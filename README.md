@@ -9,3 +9,13 @@ Install **xdesx.apk** on its own. XDesk and Termux are not required. Download th
 xdesx 的桌面和开始菜单都在外接显示器上。安卓应用、Ubuntu 应用和 Mac 共享桌面可以各占一个窗口，手机可以当触摸板。需要支持有线视频输出的 ARM64 安卓手机，系统版本 Android 11 或更高。只装 **xdesx.apk** 就能启动外屏桌面，无需先安装 XDesk 或 Termux。用到 Linux 应用时，再到全局设置下载 Ubuntu 核心。
 
 This repository hosts xdesx releases. Development continues on the [xdesx source branch](https://github.com/n2ray/xdesk/tree/xdesx), where the two projects share low-level improvements. [Source for the first preview](https://github.com/n2ray/xdesk/tree/43c2692f9904d77ecbddb0180adf7451c71587bd) · [XDesk](https://github.com/n2ray/xdesk)
+
+## Chinese input / 中文输入
+
+For a physical keyboard, we recommend **Fcitx5 for Android (小企鹅输入法)** based on tests with a Xiaomi phone, HDMI and a Logitech K380s on preview.12. In Fcitx5's candidate window settings, choose the system default. Clicking the address bar in windowed Android Chrome then kept the full keyboard hidden, and typing Pinyin showed candidates on the monitor. Without a physical keyboard, open **Desktop Controls → Phone keyboard**, then click the external text field and type on the phone. xdesx leaves this Fcitx5 preference under your control.
+
+**实体键盘**：推荐小企鹅输入法。在小企鹅设置中打开「候选窗口 → 显示候选窗口 → 系统默认」。小米接 HDMI 和 K380s 实测，鼠标点外屏安卓 Chrome 地址栏时，完整软键盘保持收起；打拼音后，外屏显示候选词。这个选项也影响手机，由你自行选择。
+
+**手机键盘**：未接实体键盘时，从「桌面控制 → 手机键盘」启用，再点外屏输入框。在手机上打拼音、点选「你好」，文字会进入外屏安卓 Chrome。
+
+**Ubuntu 应用**：已验证 Chrome 地址栏及网页输入框的候选框跟随文字光标。xfce4-terminal 第一次冷启动偶尔需要重新打开。Blender 这类未提供文字光标位置的应用会回退到最后用实体鼠标点击输入框的位置。以上是 preview.12 的测试结果，其他输入法或机型的表现可能不同。
