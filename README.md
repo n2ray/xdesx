@@ -10,6 +10,8 @@ xdesx 的桌面和开始菜单都在外接显示器上。安卓应用、Ubuntu �
 
 This repository hosts xdesx releases. Development continues on the [xdesx source branch](https://github.com/n2ray/xdesk/tree/xdesx), where the two projects share low-level improvements. [Source for 0.1.0](https://github.com/n2ray/xdesk/tree/54a79b2e2e5e883fd32af9eae0d05de39b28b940) · [XDesk](https://github.com/n2ray/xdesk)
 
+[Known issues and workarounds · 已知问题与解决办法](COMPATIBILITY.md)
+
 ## Chinese input / 中文输入
 
 For a physical keyboard, we recommend **Fcitx5 for Android (小企鹅输入法)** based on tests with a Xiaomi phone, HDMI and a Logitech K380s on preview.12. In Fcitx5's candidate window settings, choose the system default. Clicking the address bar in windowed Android Chrome then kept the full keyboard hidden, and typing Pinyin showed candidates on the monitor. Without a physical keyboard, open **Desktop Controls → Phone keyboard**, then click the external text field and type on the phone. xdesx leaves this Fcitx5 preference under your control.
