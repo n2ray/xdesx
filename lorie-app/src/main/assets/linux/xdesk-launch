@@ -56,6 +56,9 @@ case "$1" in
         export HYBRIS_VULKAN_HAL=/vendor/lib64/hw/vulkan.adreno.so
         export VK_DRIVER_FILES="$vendor_dir/vendor.json"
         export XDESX_AHB_WSI=1
+        # ANGLE on Zink/Adreno can reuse stale framebuffer contents between
+        # render targets. Submit at target changes before sampling those tiles.
+        export ANGLE_FEATURE_OVERRIDES_ENABLED="${ANGLE_FEATURE_OVERRIDES_ENABLED:+$ANGLE_FEATURE_OVERRIDES_ENABLED:}flushOnFramebufferChange"
         export LD_LIBRARY_PATH="$vendor_dir/deps${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     fi
     if [ -n "$sid" ]; then export DESKTOP_STARTUP_ID="$sid"; else unset DESKTOP_STARTUP_ID; fi

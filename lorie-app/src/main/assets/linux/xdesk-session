@@ -128,7 +128,7 @@ if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
             export LD_PRELOAD="/usr/lib/xdesk/chrome-zink/libxdesk-dri3.so${LD_PRELOAD:+:$LD_PRELOAD}"
         fi
         CHROME_FLAGS="--no-sandbox --ozone-platform=x11 --use-gl=angle --use-angle=gl --ignore-gpu-blocklist
-            --disable-gpu-rasterization --disable-partial-raster
+            --enable-gpu-rasterization --disable-partial-raster
             --disable-features=Vulkan,AcceleratedVideoDecodeLinuxZeroCopyGL,VaapiVideoMinResolutionForPerformance
             --enable-features=AcceleratedVideoDecoder,AcceleratedVideoDecodeLinuxGL,PlatformHEVCDecoderSupport
             --hardware-video-device-path=/dev/kgsl-3d0 --gtk-version=3 --force-renderer-accessibility"
