@@ -31,7 +31,7 @@ cmake -S wsi -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVULKAN_CXX_INCLUDE="
 cmake --build build --parallel 3
 cp build/libVkLayer_window_system_integration.so runtime/
 cp wsi/LICENSE runtime/LICENSE.wsi
-dest=/usr/local/lib/xdesx-vendor-v3
+dest=/usr/local/lib/xdesx-vendor-v4
 sed -E "s@(\"library_path\"[[:space:]]*:[[:space:]]*)\"[^\"]+\"@\\1\"$dest/libVkLayer_window_system_integration.so\"@" build/VkLayer_window_system_integration.json >runtime/VkLayer_window_system_integration.json
 printf '{"file_format_version":"1.0.0","ICD":{"library_path":"%s/hybris/libhybris-vulkan-icd.so.0","api_version":"1.3.0"}}\n' "$dest" >runtime/vendor.json
 ldd runtime/libVkLayer_window_system_integration.so | tee dependencies

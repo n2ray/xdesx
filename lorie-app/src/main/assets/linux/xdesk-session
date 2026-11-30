@@ -41,7 +41,7 @@ export MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_S
 # ReadPixels; sysmem keeps Turnip's tiles from flickering when SurfaceFlinger composes the screen on the GPU.
 if [ "$1" != --user ]; then
 if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
-    vendor_dir=/usr/local/lib/xdesx-vendor-v3
+    vendor_dir=/usr/local/lib/xdesx-vendor-v4
     if [ ! -r "$vendor_dir/vendor.json" ]; then
         stage=$(mktemp -d /usr/local/lib/.xdesx-vendor-XXXXXX) || exit 1
         if ! tar xzf /usr/local/bin/xdesx-vendor-v1.tgz -C "$stage" ||
@@ -116,7 +116,7 @@ if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
 if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
     export XDESK_CHROME_ZINK=0
     if [ -r /usr/lib/xdesk/chrome-zink/gl/libGL.so.1 ]; then
-        export MESA_LOADER_DRIVER_OVERRIDE=zink GALLIUM_DRIVER=zink ZINK_DESCRIPTORS=lazy XDESX_ZINK_SWAP_RB=1
+        export MESA_LOADER_DRIVER_OVERRIDE=zink GALLIUM_DRIVER=zink ZINK_DESCRIPTORS=lazy
         export LD_LIBRARY_PATH="/usr/lib/xdesk/chrome-zink/gl${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
         chrome_backend="--use-angle=gl --disable-features=Vulkan"
     else

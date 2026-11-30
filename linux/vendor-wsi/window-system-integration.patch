@@ -121,3 +121,23 @@ index 045e378..03f965e 100644
     external_memory external_mem;
     xcb_pixmap_t pixmap = XCB_PIXMAP_NONE;
  
+--- a/layer/private_data.hpp
++++ b/layer/private_data.hpp
+@@ -583,6 +583,7 @@
+ class instance_private_data
+ {
+ public:
++   bool uses_zink = false;
+    instance_private_data() = delete;
+    instance_private_data(const instance_private_data &) = delete;
+    instance_private_data &operator=(const instance_private_data &) = delete;
+--- a/layer/layer.cpp
++++ b/layer/layer.cpp
+@@ -613,3 +613,7 @@
++   const auto *app = pCreateInfo->pApplicationInfo;
++   instance_private_data::get(*pInstance).uses_zink =
++      app && app->pEngineName && !strcmp(app->pEngineName, "mesa zink");
++
+    /*
+     * Store the enabled instance extensions in order to return nullptr in
+     * vkGetInstanceProcAddr for functions of disabled extensions.

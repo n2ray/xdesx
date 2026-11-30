@@ -625,7 +625,7 @@ final class BuiltinLinux {
         updateSystem(false);
         writeAsset("xdesk-asuser");
         writeAsset("xdesk-session");
-        if (vendorDriverSelected() && !new File(rootfs, "usr/local/lib/xdesx-vendor-v3/vendor.json").isFile()) {
+        if (vendorDriverSelected() && !new File(rootfs, "usr/local/lib/xdesx-vendor-v4/vendor.json").isFile()) {
             writeAsset("xdesx-vendor-v1.tgz");
         }
         writeAsset("xdesk-launch");
