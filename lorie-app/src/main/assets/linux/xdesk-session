@@ -115,7 +115,15 @@ if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
     cat >>/etc/xdesk/chrome.sh <<'EOF'
 if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
     export XDESK_CHROME_ZINK=0
-    CHROME_FLAGS="--no-sandbox --ozone-platform=x11 --use-gl=angle --use-angle=vulkan --use-vulkan=native --enable-features=Vulkan --ignore-gpu-blocklist --disable-accelerated-video-decode --gtk-version=3 --force-renderer-accessibility"
+    if [ -r /usr/lib/xdesk/chrome-zink/gl/libGL.so.1 ]; then
+        export MESA_LOADER_DRIVER_OVERRIDE=zink GALLIUM_DRIVER=zink ZINK_DESCRIPTORS=lazy
+        export LD_LIBRARY_PATH="/usr/lib/xdesk/chrome-zink/gl${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        chrome_backend="--use-angle=gl --disable-features=Vulkan"
+    else
+        chrome_backend="--use-angle=vulkan --use-vulkan=native --enable-features=Vulkan"
+    fi
+    CHROME_FLAGS="--no-sandbox --ozone-platform=x11 --use-gl=angle $chrome_backend --ignore-gpu-blocklist --disable-accelerated-video-decode --gtk-version=3 --force-renderer-accessibility"
+    unset chrome_backend
 fi
 EOF
 fi
