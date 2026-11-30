@@ -1,0 +1,36 @@
+# Experimental Qualcomm Vulkan presentation on xdesx
+
+The Ubuntu process loads the device's Vulkan HAL through the glibc ICD from [taowen/libhybris](https://github.com/taowen/libhybris/tree/arlinux). The guest Vulkan loader supplies the XCB/Xlib surface and swapchain extensions through the patched Window System Integration layer. Keep the Android-facing libvulkan out of the glibc loader search path.
+
+## Build the guest layer
+
+Start from the X11-capable Window System Integration source in the DroidDeck system-vulkan-xclipse component. The tested licenses/wsi-source.tar.zst has SHA-256 `c4e12c7996672ef6e54f72ec441c12e19af107567e02ea3efffa84f6a5204d13`. From that extracted source tree:
+
+```sh
+git apply "$XDESX_SRC/linux/vendor-wsi/window-system-integration.patch"
+cp "$XDESX_SRC/linux/vendor-wsi/xdesx-ahb.inc" wsi/x11/
+cmake -S . -B out -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DVULKAN_CXX_INCLUDE="$VULKAN_HEADERS/include" \
+  -DBUILD_WSI_X11=ON -DBUILD_WSI_HEADLESS=OFF -DBUILD_WSI_WAYLAND=OFF \
+  -DBUILD_WSI_DISPLAY=OFF -DSELECT_EXTERNAL_ALLOCATOR=dma_buf_heaps \
+  -DWSIALLOC_MEMORY_HEAP_NAME=system -DKERNEL_HEADER_DIR=/usr/include
+cmake --build out
+```
+
+Use the resulting layer library and JSON in an isolated launch directory. Set the manifest's library_path to the built library, VK_LAYER_PATH to that directory, VK_INSTANCE_LAYERS to VK_LAYER_window_system_integration, VK_DRIVER_FILES to the glibc vendor ICD manifest and XDESX_AHB_WSI to 1 only for the test process. Run it in the dedicated vendor test Burrow session with the X server's Android UID. Ordinary Linux apps retain their configured driver.
+
+Each RGBA8 swapchain image gets one AHardwareBuffer allocation and one DRI3 import. The X server checks the socket peer UID, buffer shape, pixel format and usage. Present completion and idle handling come from the X11 layer. The current prototype waits on the render fence before presenting. Alpha-capable Chrome windows require support for X depth 32 on both ends of the import, even though RGB and ARGB windows both use 32 bits per pixel.
+
+## Xiaomi 15 Ultra, Adreno 830
+
+Ubuntu ARM64 Chrome, ANGLE Vulkan, X11, identical launch flags, local [WebGL Aquarium assets](https://github.com/WebGLSamples/WebGLSamples/tree/6d56695888ec72b1ef2674498e307f1ab4310226/aquarium). The WebGL drawing buffer measured 1024 × 1024 and the live scene contained 20,000 fish. The native Chrome X11 swapchain measured 2560 × 1551 on the vendor path. Times below are intervals between page animation callbacks over 20 seconds, including presentation pacing. GPU-only time and power were not measured.
+
+| Run order | Driver | xdesx beta | Frames | FPS | Median ms | P95 ms |
+|---|---|---|---:|---:|---:|---:|
+| 1 | Turnip | 7 | 309 | 15.43 | 66.7 | 83.4 |
+| 2 | Turnip | 7 | 322 | 16.10 | 66.6 | 83.4 |
+| 3 | Qualcomm 512.800.71 | 8 | 405 | 20.25 | 50.0 | 66.7 |
+| 4 | Qualcomm 512.800.71 | 8 | 401 | 20.05 | 50.0 | 66.7 |
+| 5 | Turnip | 8 | 320 | 15.97 | 66.6 | 83.4 |
+
+Both drivers were identified through Chrome and the live WebGL context. The vendor log recorded three successful DRI3/AHB imports and no GPU-process restart during the successful run. Pairs of XGetImage samples of the Aquarium client confirmed moving textured fish. [Turnip window sample](aquarium/turnip.png) · [Qualcomm window sample](aquarium/qualcomm.png). Camera and animation phases differ between captures.
