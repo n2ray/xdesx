@@ -30,7 +30,7 @@ git -C "$work/mesa" diff "$revision" "$turnip_revision" -- \
     src/freedreno/vulkan/tu_device.h src/freedreno/vulkan/tu_knl_kgsl.cc > "$work/turnip.patch"
 git -C "$work/mesa" apply "$work/turnip.patch"
 if [ "$mode" = vendor-glx ]; then
-    git -C "$work/mesa" apply "$source_dir/vendor-glx.patch"
+    git -C "$work/mesa" apply "$source_dir/vendor-glx.patch" "$source_dir/vendor-video-fence.patch"
 fi
 meson setup "$work/build" "$work/mesa" -Dplatforms=x11,wayland \
     -Dgallium-drivers=zink,freedreno -Dfreedreno-kmds=kgsl -Dvulkan-drivers=freedreno \

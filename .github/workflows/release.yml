@@ -51,7 +51,7 @@ jobs:
       id: cache
       with:
         path: build/vendor-glx
-        key: arm64-resolute-glx-${{ hashFiles('linux/chrome-zink/build-kopper.sh', 'linux/chrome-zink/vendor-glx.patch') }}
+        key: arm64-resolute-glx-${{ hashFiles('linux/chrome-zink/build-kopper.sh', 'linux/chrome-zink/vendor-glx.patch', 'linux/chrome-zink/vendor-video-fence.patch') }}
     - if: steps.cache.outputs.cache-hit != 'true'
       run: |
         mkdir -p build/vendor-glx

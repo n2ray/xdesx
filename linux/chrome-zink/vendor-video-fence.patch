@@ -1,0 +1,71 @@
+--- a/src/glx/glxcmds.c
++++ b/src/glx/glxcmds.c
+@@ -2435,6 +2435,52 @@
+
+ #if defined(GLX_DIRECT_RENDERING) && !defined(GLX_USE_APPLEGL) && !defined(GLX_USE_WINDOWSGL)
+
++/* Private entry point for the xdesx video consumer. The caller retains fd.
++ * Queueing the dependency does not acquire an external image's layout. */
++PUBLIC Bool
++xdesx_glx_wait_sync_file(Display *dpy, GLXContext context, int fd)
++{
++   struct glx_context *gc = __glXGetCurrentContext();
++   if (!gc || (GLXContext)gc != context || gc->currentDpy != dpy ||
++       !gc->isDirect || !gc->driContext || !gc->psc || !gc->psc->frontend_screen ||
++       fd < -1)
++      return False;
++
++   if (fd == -1)
++      return True; /* already signalled Linux sync file */
++   struct dri_screen *screen = gc->psc->frontend_screen;
++   if (!(dri_fence_get_caps(screen) & __DRI_FENCE_CAP_NATIVE_FD))
++      return False;
++
++   void *fence = dri_create_fence_fd(gc->driContext, fd);
++   if (!fence)
++      return False;
++   dri_server_wait_sync(gc->driContext, fence, 0);
++   dri_destroy_fence(screen, fence);
++   return True;
++}
++
++/* Export after the consumer's last use. A negative result is an error:
++ * it is not permission for the producer to overwrite the shared image. */
++PUBLIC int
++xdesx_glx_release_sync_file(Display *dpy, GLXContext context)
++{
++   struct glx_context *gc = __glXGetCurrentContext();
++   if (!gc || (GLXContext)gc != context || gc->currentDpy != dpy ||
++       !gc->isDirect || !gc->driContext || !gc->psc || !gc->psc->frontend_screen)
++      return -1;
++
++   struct dri_screen *screen = gc->psc->frontend_screen;
++   if (!(dri_fence_get_caps(screen) & __DRI_FENCE_CAP_NATIVE_FD))
++      return -1;
++   void *fence = dri_create_fence_fd(gc->driContext, -1);
++   if (!fence)
++      return -1;
++   int fd = dri_get_fence_fd(screen, fence);
++   dri_destroy_fence(screen, fence);
++   return fd;
++}
++
+ PUBLIC int
+ MesaGLInteropGLXQueryDeviceInfo(Display *dpy, GLXContext context,
+                                 struct mesa_glinterop_device_info *out)
+--- a/src/glx/glvnd-symbols.txt
++++ b/src/glx/glvnd-symbols.txt
+@@ -2,3 +2,5 @@
+ MesaGLInteropGLXExportObject
+ MesaGLInteropGLXFlushObjects
+ MesaGLInteropGLXQueryDeviceInfo
++xdesx_glx_release_sync_file
++xdesx_glx_wait_sync_file
+--- a/src/glx/libgl-symbols.txt
++++ b/src/glx/libgl-symbols.txt
+@@ -1372,3 +1372,5 @@
+ MesaGLInteropGLXExportObject
+ MesaGLInteropGLXFlushObjects
+ MesaGLInteropGLXQueryDeviceInfo
++xdesx_glx_release_sync_file
++xdesx_glx_wait_sync_file
