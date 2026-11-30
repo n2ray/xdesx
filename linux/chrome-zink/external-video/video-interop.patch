@@ -38,7 +38,7 @@
 +static std::atomic_uint owned_names{};
 +static std::map<std::tuple<GLXContext,GLuint,GLenum>,Slot> framebuffer_images;
 +static int release_fence() {
-+    static void *mesa=dlopen("/usr/lib/xdesk/chrome-zink/gl/libGLX_mesa.so.0",RTLD_NOLOAD|RTLD_NOW);
++    static void *mesa=dlopen("libGLX_mesa.so.0",RTLD_NOLOAD|RTLD_NOW);
 +    static auto fence=mesa?reinterpret_cast<int(*)(Display*,GLXContext)>(dlsym(mesa,"xdesx_glx_release_sync_file")):nullptr;
 +    static auto display=symbol<decltype(&glXGetCurrentDisplay)>("glXGetCurrentDisplay");
 +    return fence && display ? fence(display(),context()) : -1;
@@ -71,8 +71,8 @@
 +    submit();
 +    int fd=release_fence();
 +    static const bool trace=std::getenv("XDESX_VIDEO_STATS")!=nullptr;
-+    if(trace){static std::atomic_uint sampled;auto n=++sampled;if(n==1||n%512==0)
-+        std::fprintf(stderr,"xdesx-video sampled commands=%u native_fence=%d\n",n,fd>=0);}
++    if(trace){static std::atomic_uint sampled, fallback; if(fd<0)++fallback; auto n=++sampled;if(n==1||n%512==0)
++        std::fprintf(stderr,"xdesx-video sampled commands=%u native_fence=%d fallback_total=%u\n",n,fd>=0,fallback.load());}
 +    if(fd<0)proc<decltype(&glFinish)>("glFinish")();
 +    for(auto &slot:slots){
 +        int copy=fd<0?-1:fcntl(fd,F_DUPFD_CLOEXEC,0);

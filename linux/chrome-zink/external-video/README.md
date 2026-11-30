@@ -21,9 +21,12 @@ Allocation identity, dimensions and stride must agree before the GL wrapper
 can import an opaque FD. Each VA alias and GL texture keeps its allocation
 alive. Binding a texture retains the allocation. A draw, blit or copy that
 reads it takes a read lease at submission. The next write waits for all
-active readers and their completion fences. The
-private Mesa build exports a native sync file from the current GLX context.
-Older Mesa builds use a synchronous finish. A timed-out consumer or producer
+active readers and their completion fences. The wrapper looks up the loaded
+Mesa GLX vendor library by its ELF soname, so the launcher's choice of
+library directory is respected. The private Mesa entry point exports a
+native sync file from the current GLX context. With XDESX_VIDEO_STATS=1,
+sampled-command messages report native fence use and the cumulative export
+fallbacks for that GL entry point. Older Mesa builds use a synchronous finish. A timed-out consumer or producer
 does not gain access to the image.
 
 For performance comparisons, record the codec, coded size, hardware decoder,
