@@ -52,6 +52,9 @@ final class BuiltinLinux {
      * Where the image comes from when it is not on the phone yet: the versioned xdesx Ubuntu application image.
      * A new installation starts from it; from then on the system follows xdesk-core (xdesk-update), not new images.
      */
+    private static final String MIRROR_URL = "https://dl.xdesx.app/ubuntu/" + IMAGE_REVISION + "/" + IMAGE;
+    private static final long IMAGE_BYTES = 436854983L;
+    private static final String IMAGE_SHA256 = "eff2e8500d8eb9295e7ce4ca01ce3366898fd9a8401466ef48dda436513d4872";
     static final String IMAGE_URL = "https://github.com/n2ray/xdesx/releases/download/xdesx-ubuntu-apps-" + IMAGE_REVISION + "/" + IMAGE;
     private static final String X_NAME = "xdesk-builtin-x";
     private static final String DISPLAY = ":1";
@@ -296,11 +299,14 @@ final class BuiltinLinux {
             downloading = true;
         }
         changed();
-        String sum;
         try {
-            sum = new String(fetch(IMAGE_URL + ".sha256"), StandardCharsets.US_ASCII).trim().split("\\s+")[0];
-            if (!sum.matches("[a-fA-F0-9]{64}")) throw new IOException("Ubuntu 镜像校验信息无效");
-            transferImage(part);
+            try {
+                return downloadFrom(MIRROR_URL, part, done);
+            } catch (IOException primary) {
+                if (downloadCancelled) return null;
+                Log.w(TAG, "Ubuntu mirror unavailable, resuming from GitHub", primary);
+                return downloadFrom(IMAGE_URL, part, done);
+            }
         } catch (IOException e) {
             if (downloadCancelled) return null;
             throw e;
@@ -311,26 +317,50 @@ final class BuiltinLinux {
                 changed();
             }
         }
-        if (downloadCancelled) return null;
-        set(State.INSTALLING, c.getString(R.string.xd_bl_checking));
-        if (!sum.equalsIgnoreCase(sha256(part))) {
-            part.delete();
-            throw new IOException(c.getString(R.string.xd_bl_bad_checksum));
+    }
+
+    private File downloadFrom(String url, File part, File done) throws IOException {
+        boolean resumed = part.length() > 0;
+        for (;;) {
+            if (part.length() > IMAGE_BYTES) java.nio.file.Files.delete(part.toPath());
+            if (part.length() != IMAGE_BYTES) transferImage(url, part);
+            if (downloadCancelled) return null;
+            if (part.length() != IMAGE_BYTES) throw new IOException("Incomplete Ubuntu image");
+            set(State.INSTALLING, c.getString(R.string.xd_bl_checking));
+            if (IMAGE_SHA256.equals(sha256(part))) break;
+            java.nio.file.Files.delete(part.toPath());
+            if (!resumed || !url.equals(IMAGE_URL)) throw new IOException(c.getString(R.string.xd_bl_bad_checksum));
+            resumed = false; // The prefix from the other mirror may have been corrupt.
         }
+        if (downloadCancelled) return null;
         if (!part.renameTo(done)) throw new IOException("rename " + part);
         return done;
     }
 
-    private void transferImage(File part) throws IOException {
+    private void transferImage(String url, File part) throws IOException {
         long have = part.length();
-        HttpURLConnection conn = openDownloadConnection(IMAGE_URL);
-        conn.setInstanceFollowRedirects(true);
-        conn.setConnectTimeout(15000);
-        conn.setReadTimeout(30000);
-        if (have > 0) conn.setRequestProperty("Range", "bytes=" + have + "-");
+        HttpURLConnection conn = openDownloadConnection(url);
+        for (int redirects = 0; ; redirects++) {
+            conn.setInstanceFollowRedirects(false);
+            conn.setRequestProperty("Accept-Encoding", "identity");
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(30000);
+            if (have > 0) conn.setRequestProperty("Range", "bytes=" + have + "-");
+            try {
+                int status = conn.getResponseCode();
+                if (status < 300 || status >= 400) break;
+                String location = conn.getHeaderField("Location");
+                if (redirects >= 5 || location == null) throw new IOException("Invalid download redirect");
+                URL next = new URL(conn.getURL(), location);
+                if (!"https".equals(next.getProtocol())) throw new IOException("HTTPS required");
+                conn.disconnect();
+                conn = openDownloadConnection(next.toString());
+            } catch (IOException e) { conn.disconnect(); throw e; }
+        }
         try {
             int code = conn.getResponseCode();
-            if (code == 416 && have > 0) return; // A completed partial file is verified by the caller.
+            if (code == 206 && !("bytes " + have + "-" + (IMAGE_BYTES - 1) + "/" + IMAGE_BYTES)
+                    .equals(conn.getHeaderField("Content-Range"))) throw new IOException("Invalid download range");
             if (downloadCancelled) return;
             if (code != 200 && code != 206) throw new IOException("HTTP " + code);
             if (code == 200) have = 0;
@@ -343,6 +373,7 @@ final class BuiltinLinux {
                 long got = have, last = 0;
                 for (int n; (n = in.read(buf)) > 0; ) {
                     if (downloadCancelled) return;
+                    if (got + n > IMAGE_BYTES) throw new IOException("Oversized Ubuntu image");
                     out.write(buf, 0, n);
                     got += n;
                     long now = System.currentTimeMillis();
@@ -353,22 +384,6 @@ final class BuiltinLinux {
                             : c.getString(R.string.xd_bl_downloading, mb(got)));
                     }
                 }
-            }
-        } finally { conn.disconnect(); }
-    }
-
-    private byte[] fetch(String url) throws IOException {
-        HttpURLConnection conn = openDownloadConnection(url);
-        conn.setInstanceFollowRedirects(true);
-        conn.setConnectTimeout(15000);
-        conn.setReadTimeout(15000);
-        try {
-            if (conn.getResponseCode() != 200) throw new IOException("HTTP " + conn.getResponseCode());
-            try (InputStream in = conn.getInputStream()) {
-                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-                byte[] buf = new byte[4096];
-                for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
-                return out.toByteArray();
             }
         } finally { conn.disconnect(); }
     }
