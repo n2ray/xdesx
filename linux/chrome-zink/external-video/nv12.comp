@@ -13,7 +13,7 @@ void main() {
     uint uv = frame.uvOffset + (at.y / 2u) * frame.stride + (at.x & ~1u);
     float cb = (float(sampleByte(uv)) - 128.) / 224.;
     float cr = (float(sampleByte(uv + 1u)) - 128.) / 224.;
-    // Chromium's AR24 consumer interprets the shared bytes as B, G, R, A.
+    // Write native AR24 bytes. The direct GL texture view remaps red and blue.
     imageStore(target, ivec2(at), vec4(y + 1.8556 * cb,
                y - .187324 * cb - .468124 * cr, y + 1.5748 * cr, 1.));
 }

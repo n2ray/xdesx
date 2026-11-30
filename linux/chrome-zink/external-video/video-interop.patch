@@ -1,12 +1,15 @@
 --- a/glx.cc
 +++ b/glx.cc
-@@ -14,6 +14,18 @@
+@@ -14,6 +14,21 @@
  #include <sys/ioctl.h>
  #include <sys/mman.h>
 
 +#include <cstdio>
 +#include <memory>
 +#include <sys/stat.h>
++#include <fcntl.h>
++#include <cstdlib>
++#include <tuple>
 +#include <unistd.h>
 +
 +extern "C" void *xdesx_video_allocate(unsigned, unsigned, int *, unsigned *, unsigned long *);
@@ -19,7 +22,7 @@
  namespace {
  void *system_gl() {
      static void *handle = dlopen("/usr/lib/aarch64-linux-gnu/libGL.so.1", RTLD_NOW | RTLD_LOCAL);
-@@ -36,6 +48,94 @@
+@@ -36,6 +51,117 @@
  std::map<Drawable, FramePtr> drawables;
  std::map<Texture, Binding> textures;
 
@@ -32,31 +35,51 @@
 +    proc<decltype(&glGetIntegerv)>("glGetIntegerv")(GL_ACTIVE_TEXTURE, &u);
 +    return u;
 +}
-+static void drop_unit(int u) {
-+    auto k = std::make_pair(context(), u);
-+    auto i = active.find(k);
-+    if (i == active.end())
-+        return;
-+    static void *mesa = dlopen("/usr/lib/xdesk/chrome-zink/gl/libGLX_mesa.so.0", RTLD_NOLOAD | RTLD_NOW);
-+    static auto fence =
-+        mesa ? reinterpret_cast<int (*)(Display *, GLXContext)>(dlsym(mesa, "xdesx_glx_release_sync_file"))
-+             : nullptr;
-+    auto display = symbol<decltype(&glXGetCurrentDisplay)>("glXGetCurrentDisplay");
-+    int fd = fence && display ? fence(display(), context()) : -1;
-+    if (fd < 0)
-+        proc<decltype(&glFinish)>("glFinish")();
-+    xdesx_video_release_access(i->second.get(), false, fd);
-+    active.erase(i);
++static std::atomic_uint owned_names{};
++static std::map<std::tuple<GLXContext,GLuint,GLenum>,Slot> framebuffer_images;
++static int release_fence() {
++    static void *mesa=dlopen("/usr/lib/xdesk/chrome-zink/gl/libGLX_mesa.so.0",RTLD_NOLOAD|RTLD_NOW);
++    static auto fence=mesa?reinterpret_cast<int(*)(Display*,GLXContext)>(dlsym(mesa,"xdesx_glx_release_sync_file")):nullptr;
++    static auto display=symbol<decltype(&glXGetCurrentDisplay)>("glXGetCurrentDisplay");
++    return fence && display ? fence(display(),context()) : -1;
 +}
-+static bool acquire(int u, Slot slot) {
-+    auto k = std::make_pair(context(), u);
-+    if (active.count(k) && active[k] == slot)
-+        return true;
-+    drop_unit(u);
-+    if (!xdesx_video_acquire_access(slot.get(), false))
-+        return false;
-+    active[k] = slot;
-+    return true;
++static void drop_unit(int u){active.erase({context(),u});}
++static void bind_unit(int u,const Slot &slot){active[{context(),u}]=slot;}
++
++// Binding a texture does not read it. Keep the allocation while bound and
++// hold a read lease only from command submission to its completion fence.
++template<class Submit> void submit_read(Submit submit,GLuint named=0,bool framebuffer=false) {
++    if(!owned_names.load(std::memory_order_relaxed)){submit();return;}
++    std::set<Slot> slots;
++    auto c=context();
++    {
++        std::lock_guard<std::recursive_mutex> guard(consumer_lock);
++        for(auto it=active.lower_bound({c,0});it!=active.end() && it->first.first==c;++it)
++            if(it->second)slots.insert(it->second);
++        if(named){auto it=imported.find({c,named});if(it!=imported.end()&&it->second)slots.insert(it->second);}
++        if(framebuffer&&!framebuffer_images.empty()){
++            GLint read=0;proc<decltype(&glGetIntegerv)>("glGetIntegerv")(GL_READ_FRAMEBUFFER_BINDING,&read);
++            for(auto it=framebuffer_images.lower_bound({c,GLuint(read),0});it!=framebuffer_images.end()&&
++                std::get<0>(it->first)==c&&std::get<1>(it->first)==GLuint(read);++it)slots.insert(it->second);
++        }
++    }
++    if(slots.empty()){submit();return;}
++    for(auto it=slots.begin();it!=slots.end();++it)if(!xdesx_video_acquire_access(it->get(),false)){
++        for(auto j=slots.begin();j!=it;++j)xdesx_video_release_access(j->get(),false,-1);
++        std::fprintf(stderr,"xdesx-video read timed out\n");return;
++    }
++    submit();
++    int fd=release_fence();
++    static const bool trace=std::getenv("XDESX_VIDEO_STATS")!=nullptr;
++    if(trace){static std::atomic_uint sampled;auto n=++sampled;if(n==1||n%512==0)
++        std::fprintf(stderr,"xdesx-video sampled commands=%u native_fence=%d\n",n,fd>=0);}
++    if(fd<0)proc<decltype(&glFinish)>("glFinish")();
++    for(auto &slot:slots){
++        int copy=fd<0?-1:fcntl(fd,F_DUPFD_CLOEXEC,0);
++        if(fd>=0&&copy<0)proc<decltype(&glFinish)>("glFinish")();
++        xdesx_video_release_access(slot.get(),false,copy);
++    }
++    if(fd>=0)close(fd);
 +}
 +static bool attach_gpu(const Frame &f, GLuint id, Slot s) {
 +    auto key = Texture(context(), id);
@@ -72,13 +95,12 @@
 +                    a.st_ino == b.st_ino;
 +        if (oldfd >= 0)
 +            close(oldfd);
-+        if (same)
-+            return acquire(u, it->second);
++        if (same) {bind_unit(u,it->second);return true;}
 +        drop_unit(u);
 +        imported.erase(it);
 +    }
-+    if (!s || !acquire(u, s))
-+        return false;
++    if (!s) return false;
++    bind_unit(u,s);
 +    unsigned long bytes = 0;
 +    int fd = xdesx_video_duplicate_fd(s.get(), &bytes);
 +    if (fd < 0) {
@@ -101,6 +123,10 @@
 +    import(mem, bytes, GL_HANDLE_TYPE_OPAQUE_FD_EXT, fd);
 +    tp(GL_TEXTURE_2D, GL_TEXTURE_TILING_EXT, GL_LINEAR_TILING_EXT);
 +    storage(GL_TEXTURE_2D, 1, GL_RGBA8, f.width, f.height, mem, 0);
++    // A direct import bypasses the GLX pixmap's BGRA component mapping.
++    // The VA/KMS AR24 backing bytes remain B, G, R, A.
++    tp(GL_TEXTURE_2D,GL_TEXTURE_SWIZZLE_R,GL_BLUE);
++    tp(GL_TEXTURE_2D,GL_TEXTURE_SWIZZLE_B,GL_RED);
 +    del(1, &mem);
 +    auto err = proc<decltype(&glGetError)>("glGetError")();
 +    fprintf(stderr, "xdesx-video attach tex=%u gl=%x\n", id, err);
@@ -108,13 +134,13 @@
 +        drop_unit(u);
 +        return false;
 +    }
-+    imported[key] = s;
++    imported[key] = s; owned_names.store(imported.size()+framebuffer_images.size(),std::memory_order_relaxed);
 +    return true;
 +}
  void release(Drawable key) {
      for (auto it = textures.begin(); it != textures.end();)
          if (it->second.drawable == key) it = textures.erase(it); else ++it;
-@@ -93,34 +193,65 @@
+@@ -93,34 +219,66 @@
      next(d,p);
  }
  extern "C" void glXBindTexImageEXT(Display *d, GLXDrawable p, int b, const int *attrs) {
@@ -183,7 +209,8 @@
      Texture key{context(), t};
 +        auto gpu = imported.find(key);
 +        if (gpu != imported.end()) {
-+            if (!gpu->second || !acquire(unit(), gpu->second)) {
++            if (gpu->second) bind_unit(unit(),gpu->second);
++            else {
 +                next(target, 0);
 +                fprintf(stderr, "xdesx-video read timed out\n");
 +            }
@@ -192,7 +219,7 @@
      {
          std::lock_guard<std::mutex> guard(lock);
          auto it = textures.find(key);
-@@ -136,20 +267,51 @@
+@@ -136,21 +294,40 @@
      }
  }
  extern "C" void glDeleteTextures(GLsizei n, const GLuint *ids) {
@@ -202,6 +229,7 @@
          std::lock_guard<std::mutex> guard(lock);
          auto c = context();
 -        for (GLsizei i=0; i<n; ++i) textures.erase({c,ids[i]});
+-    }
 +        for (GLsizei i = 0; i < n; i++) {
 +            auto k = Texture(c, ids[i]);
 +            auto it = imported.find(k);
@@ -215,7 +243,8 @@
 +            }
 +            textures.erase(k);
 +        }
-     }
++    }
++    owned_names.store(imported.size()+framebuffer_images.size(),std::memory_order_relaxed);
      next(n,ids);
  }
  extern "C" void glXDestroyContext(Display *d, GLXContext c) {
@@ -225,25 +254,113 @@
          std::lock_guard<std::mutex> guard(lock);
          for (auto it = textures.begin(); it != textures.end();)
              if (it->first.first == c) it = textures.erase(it); else ++it;
-+    }
-+    for (auto i = active.begin(); i != active.end();) {
-+        auto old = i++;
-+        if (old->first.first != c)
-+            continue;
-+        if (context() == c)
-+            drop_unit(old->first.second);
-+        else {
-+            xdesx_video_release_access(old->second.get(), false, -2);
-+            active.erase(old);
-+        }
-+    }
-+    for (auto i = imported.begin(); i != imported.end();) {
-+        if (i->first.first == c)
-+            i = imported.erase(i);
-+        else
-+            ++i;
      }
++    for(auto it=active.begin();it!=active.end();){if(it->first.first==c)it=active.erase(it);else ++it;}
++    for(auto it=imported.begin();it!=imported.end();){if(it->first.first==c)it=imported.erase(it);else ++it;}
++    for(auto it=framebuffer_images.begin();it!=framebuffer_images.end();){if(std::get<0>(it->first)==c)it=framebuffer_images.erase(it);else ++it;}
++    owned_names.store(imported.size()+framebuffer_images.size(),std::memory_order_relaxed);
      next(d,c);
+ }
+ namespace {
+@@ -255,12 +432,98 @@
+     return strings.insert(list.substr(1, list.size() - 2)).first->c_str();
+ }
+
++static void update_unit(GLuint unit,GLuint texture){
++    auto key=std::make_pair(context(),int(GL_TEXTURE0+unit));
++    auto it=imported.find({key.first,texture});
++    if(it!=imported.end()&&it->second)active[key]=it->second;else active.erase(key);
++}
++extern "C" void glBindTextureUnit(GLuint unit,GLuint texture){
++    static auto next=proc<decltype(&glBindTextureUnit)>("glBindTextureUnit");next(unit,texture);
++    if(!owned_names.load(std::memory_order_relaxed))return;
++    std::lock_guard<std::recursive_mutex>g(consumer_lock);update_unit(unit,texture);
++}
++extern "C" void glBindTextures(GLuint first,GLsizei n,const GLuint*textures){
++    static auto next=proc<decltype(&glBindTextures)>("glBindTextures");next(first,n,textures);
++    if(!owned_names.load(std::memory_order_relaxed))return;
++    std::lock_guard<std::recursive_mutex>g(consumer_lock);for(GLsizei i=0;i<n;++i)update_unit(first+i,textures?textures[i]:0);
++}
++extern "C" void glFramebufferTexture2D(GLenum target, GLenum attachment, GLenum face, GLuint texture, GLint level){
++ static auto next=proc<decltype(&glFramebufferTexture2D)>("glFramebufferTexture2D");
++ next(target,attachment,face,texture,level);
++ if(!owned_names.load(std::memory_order_relaxed))return;
++ std::lock_guard<std::recursive_mutex>g(consumer_lock);
++ GLint fbo=0;proc<decltype(&glGetIntegerv)>("glGetIntegerv")(target==GL_READ_FRAMEBUFFER?GL_READ_FRAMEBUFFER_BINDING:GL_DRAW_FRAMEBUFFER_BINDING,&fbo);
++ auto key=std::make_tuple(context(),GLuint(fbo),attachment);auto it=imported.find({context(),texture});
++ if(it!=imported.end()&&it->second)framebuffer_images[key]=it->second;else framebuffer_images.erase(key);
++}
++extern "C" void glDeleteFramebuffers(GLsizei count,const GLuint* ids){
++ static auto next=proc<decltype(&glDeleteFramebuffers)>("glDeleteFramebuffers");next(count,ids);
++ std::lock_guard<std::recursive_mutex>g(consumer_lock);auto c=context();
++ for(GLsizei n=0;n<count;++n){auto it=framebuffer_images.lower_bound({c,ids[n],0});
++ while(it!=framebuffer_images.end()&&std::get<0>(it->first)==c&&std::get<1>(it->first)==ids[n])it=framebuffer_images.erase(it);}
++}
++#define VIDEO_SUBMIT(name,signature,arguments,source,fbo) \
++extern "C" void name signature { static auto next=proc<decltype(&name)>(#name); \
++    submit_read([&]{next arguments;},source,fbo); }
++VIDEO_SUBMIT(glDrawArrays,(GLenum mode,GLint first,GLsizei count),(mode,first,count),0,false)
++VIDEO_SUBMIT(glDrawElements,(GLenum mode,GLsizei count,GLenum type,const void* indices),(mode,count,type,indices),0,false)
++VIDEO_SUBMIT(glDrawRangeElements,(GLenum mode,GLuint start,GLuint end,GLsizei count,GLenum type,const void* indices),(mode,start,end,count,type,indices),0,false)
++VIDEO_SUBMIT(glDrawArraysInstanced,(GLenum mode,GLint first,GLsizei count,GLsizei instances),(mode,first,count,instances),0,false)
++VIDEO_SUBMIT(glDrawArraysInstancedBaseInstance,(GLenum mode,GLint first,GLsizei count,GLsizei instances,GLuint base),(mode,first,count,instances,base),0,false)
++VIDEO_SUBMIT(glDrawElementsInstanced,(GLenum mode,GLsizei count,GLenum type,const void* indices,GLsizei instances),(mode,count,type,indices,instances),0,false)
++VIDEO_SUBMIT(glDrawElementsBaseVertex,(GLenum mode,GLsizei count,GLenum type,const void* indices,GLint base),(mode,count,type,indices,base),0,false)
++VIDEO_SUBMIT(glDrawElementsInstancedBaseVertex,(GLenum mode,GLsizei count,GLenum type,const void* indices,GLsizei instances,GLint vertex),(mode,count,type,indices,instances,vertex),0,false)
++VIDEO_SUBMIT(glDrawElementsInstancedBaseInstance,(GLenum mode,GLsizei count,GLenum type,const void* indices,GLsizei instances,GLuint base),(mode,count,type,indices,instances,base),0,false)
++VIDEO_SUBMIT(glDrawElementsInstancedBaseVertexBaseInstance,(GLenum mode,GLsizei count,GLenum type,const void* indices,GLsizei instances,GLint vertex,GLuint base),(mode,count,type,indices,instances,vertex,base),0,false)
++VIDEO_SUBMIT(glDrawRangeElementsBaseVertex,(GLenum mode,GLuint start,GLuint end,GLsizei count,GLenum type,const void* indices,GLint base),(mode,start,end,count,type,indices,base),0,false)
++VIDEO_SUBMIT(glDrawArraysIndirect,(GLenum mode,const void* indirect),(mode,indirect),0,false)
++VIDEO_SUBMIT(glDrawElementsIndirect,(GLenum mode,GLenum type,const void* indirect),(mode,type,indirect),0,false)
++VIDEO_SUBMIT(glMultiDrawArrays,(GLenum mode,const GLint* first,const GLsizei* count,GLsizei draws),(mode,first,count,draws),0,false)
++VIDEO_SUBMIT(glMultiDrawElements,(GLenum mode,const GLsizei* count,GLenum type,const void*const* indices,GLsizei draws),(mode,count,type,indices,draws),0,false)
++VIDEO_SUBMIT(glMultiDrawElementsBaseVertex,(GLenum mode,const GLsizei* count,GLenum type,const void*const* indices,GLsizei draws,const GLint* base),(mode,count,type,indices,draws,base),0,false)
++VIDEO_SUBMIT(glMultiDrawElementsIndirect,(GLenum mode,GLenum type,const void* indirect,GLsizei draws,GLsizei stride),(mode,type,indirect,draws,stride),0,false)
++VIDEO_SUBMIT(glMultiDrawArraysIndirect,(GLenum mode,const void* indirect,GLsizei draws,GLsizei stride),(mode,indirect,draws,stride),0,false)
++VIDEO_SUBMIT(glDispatchCompute,(GLuint x,GLuint y,GLuint z),(x,y,z),0,false)
++VIDEO_SUBMIT(glDispatchComputeIndirect,(GLintptr indirect),(indirect),0,false)
++VIDEO_SUBMIT(glBlitFramebuffer,(GLint x0,GLint y0,GLint x1,GLint y1,GLint x2,GLint y2,GLint x3,GLint y3,GLbitfield mask,GLenum filter),(x0,y0,x1,y1,x2,y2,x3,y3,mask,filter),0,true)
++VIDEO_SUBMIT(glReadPixels,(GLint x,GLint y,GLsizei w,GLsizei h,GLenum format,GLenum type,void* data),(x,y,w,h,format,type,data),0,true)
++VIDEO_SUBMIT(glCopyTexSubImage2D,(GLenum target,GLint level,GLint dx,GLint dy,GLint x,GLint y,GLsizei w,GLsizei h),(target,level,dx,dy,x,y,w,h),0,true)
++VIDEO_SUBMIT(glCopyTexImage2D,(GLenum target,GLint level,GLenum format,GLint x,GLint y,GLsizei w,GLsizei h,GLint border),(target,level,format,x,y,w,h,border),0,true)
++VIDEO_SUBMIT(glGetTexImage,(GLenum target,GLint level,GLenum format,GLenum type,void* pixels),(target,level,format,type,pixels),0,false)
++VIDEO_SUBMIT(glCopyImageSubData,(GLuint src,GLenum st,GLint sl,GLint sx,GLint sy,GLint sz,GLuint dst,GLenum dt,GLint dl,GLint dx,GLint dy,GLint dz,GLsizei w,GLsizei h,GLsizei depth),(src,st,sl,sx,sy,sz,dst,dt,dl,dx,dy,dz,w,h,depth),src,false)
++#undef VIDEO_SUBMIT
+ extern "C" __GLXextFuncPtr glXGetProcAddressARB(const GLubyte *name) {
+ #define WRAPPED(fn) if (!strcmp(reinterpret_cast<const char *>(name), #fn)) return reinterpret_cast<__GLXextFuncPtr>(&fn)
+     WRAPPED(glXQueryExtensionsString); WRAPPED(glXGetMscRateOML);
+     WRAPPED(glXCreatePixmap); WRAPPED(glXDestroyPixmap); WRAPPED(glXBindTexImageEXT);
+     WRAPPED(glXReleaseTexImageEXT); WRAPPED(glBindTexture); WRAPPED(glDeleteTextures);
+-    WRAPPED(glXDestroyContext);
++    WRAPPED(glXDestroyContext); WRAPPED(glBindTextureUnit); WRAPPED(glBindTextures); WRAPPED(glFramebufferTexture2D); WRAPPED(glDeleteFramebuffers);
++    WRAPPED(glDrawArrays);
++    WRAPPED(glDrawElements);
++    WRAPPED(glDrawRangeElements);
++    WRAPPED(glDrawArraysInstanced);
++    WRAPPED(glDrawArraysInstancedBaseInstance);
++    WRAPPED(glDrawElementsInstanced);
++    WRAPPED(glDrawElementsBaseVertex);
++    WRAPPED(glDrawElementsInstancedBaseVertex);
++    WRAPPED(glDrawElementsInstancedBaseInstance);
++    WRAPPED(glDrawElementsInstancedBaseVertexBaseInstance);
++    WRAPPED(glDrawRangeElementsBaseVertex);
++    WRAPPED(glDrawArraysIndirect);
++    WRAPPED(glDrawElementsIndirect);
++    WRAPPED(glMultiDrawArrays);
++    WRAPPED(glMultiDrawElements);
++    WRAPPED(glMultiDrawElementsBaseVertex);
++    WRAPPED(glMultiDrawElementsIndirect);
++    WRAPPED(glMultiDrawArraysIndirect);
++    WRAPPED(glDispatchCompute);
++    WRAPPED(glDispatchComputeIndirect);
++    WRAPPED(glBlitFramebuffer);
++    WRAPPED(glReadPixels);
++    WRAPPED(glCopyTexSubImage2D);
++    WRAPPED(glCopyTexImage2D);
++    WRAPPED(glGetTexImage);
++    WRAPPED(glCopyImageSubData);
+ #undef WRAPPED
+     return proc<__GLXextFuncPtr>(reinterpret_cast<const char *>(name));
  }
 --- a/va.cc
 +++ b/va.cc

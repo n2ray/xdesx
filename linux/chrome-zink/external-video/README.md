@@ -19,7 +19,9 @@ queue releases the written image and signals completion before GL reads it.
 
 Allocation identity, dimensions and stride must agree before the GL wrapper
 can import an opaque FD. Each VA alias and GL texture keeps its allocation
-alive. Reuse waits for all active GL readers and their release fences. The
+alive. Binding a texture retains the allocation. A draw, blit or copy that
+reads it takes a read lease at submission. The next write waits for all
+active readers and their completion fences. The
 private Mesa build exports a native sync file from the current GLX context.
 Older Mesa builds use a synchronous finish. A timed-out consumer or producer
 does not gain access to the image.
