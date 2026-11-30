@@ -10,6 +10,8 @@ Install **xdesx.apk** on an ARM64 phone running Android 11 or later. The APK inc
 
 To run Linux apps, download the optional Ubuntu core from **Global Settings → Linux**.
 
+[Steam on Ubuntu — setup and tested games](docs/steam.md#english)
+
 ## Desktop architecture
 
 ```text

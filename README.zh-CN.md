@@ -10,6 +10,8 @@
 
 想运行 Linux 应用时，再到 **全局设置 → Linux** 下载 Ubuntu 核心。
 
+[Ubuntu 里的 Steam：运行环境与游戏实测](docs/steam.md#中文)
+
 ## 桌面架构
 
 ```text
