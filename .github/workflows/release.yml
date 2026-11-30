@@ -27,7 +27,7 @@ jobs:
     - uses: actions/upload-artifact@v7
       with:
         name: guest-sdl2
-        path: ${{ runner.temp }}/sdl/xdesx-sdl2.so
+        path: ${{ runner.temp }}/sdl/xdesx-sdl2*.so
 
   guest-caret:
     runs-on: ubuntu-24.04-arm

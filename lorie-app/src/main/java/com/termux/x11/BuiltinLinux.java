@@ -632,6 +632,8 @@ final class BuiltinLinux {
         writeAsset("xdesx-immodules.cache");
         writeAsset("xdesx-accessible-caret");
         writeAsset("xdesx-sdl2.so");
+        writeAsset("xdesx-sdl2-standard.so");
+        writeAsset("xdesx-sdl2-extended.so");
         writeAsset("xdesx-sdl2-probe");
         File module=new File(rootfs,"usr/local/lib/xdesx/im-vte-anchor.so");
         module.getParentFile().mkdirs();
