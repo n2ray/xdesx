@@ -15,5 +15,5 @@ cmake --build build --target SDL2 --parallel 3
 mkdir -p "$out"
 install -m 755 build/libSDL2-2.0.so.0 "$out/xdesx-sdl2.so"
 strip --strip-unneeded "$out/xdesx-sdl2.so"
-cc -Iinclude -Ibuild/include "$src/input-test.c" -Lbuild -Wl,-rpath,"$PWD/build" -lSDL2 -o input-test
+cc -Iinclude -Ibuild/include "$src/input-test.c" -Lbuild -Wl,-rpath,"$PWD/build" build/libSDL2-2.0.so.0 -o input-test
 SDL_VIDEODRIVER=dummy ./input-test
