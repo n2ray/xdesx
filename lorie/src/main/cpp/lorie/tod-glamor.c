@@ -396,7 +396,7 @@ PixmapPtr todGlamorPixmapFromFds(ScreenPtr screen, CARD8 num_fds, const int *fds
     PixmapPtr pixmap;
 
     if (modifier == 0x58443333ULL) {
-        if (num_fds != 1 || depth != 24 || bpp != 32 || offsets[0] || !width || !height)
+        if (num_fds != 1 || (depth != 24 && depth != 32) || bpp != 32 || offsets[0] || !width || !height)
             return NullPixmap;
         return importAndroidFrame(screen, fds[0], width, height, depth);
     }
