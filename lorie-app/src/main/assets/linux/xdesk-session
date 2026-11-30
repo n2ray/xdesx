@@ -41,7 +41,7 @@ export MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_S
 # ReadPixels; sysmem keeps Turnip's tiles from flickering when SurfaceFlinger composes the screen on the GPU.
 if [ "$1" != --user ]; then
 if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
-    vendor_dir=/usr/local/lib/xdesx-vendor-v1
+    vendor_dir=/usr/local/lib/xdesx-vendor-v2
     if [ ! -r "$vendor_dir/vendor.json" ]; then
         stage=$(mktemp -d /usr/local/lib/.xdesx-vendor-XXXXXX) || exit 1
         if ! tar xzf /usr/local/bin/xdesx-vendor-v1.tgz -C "$stage" ||

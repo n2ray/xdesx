@@ -50,7 +50,7 @@ case "$1" in
         fi
     fi
     if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
-        vendor_dir=/usr/local/lib/xdesx-vendor-v1
+        vendor_dir=/usr/local/lib/xdesx-vendor-v2
         export ANDROID_ROOT=/system ANDROID_DATA=/data ANDROID_RUNTIME_ROOT=/apex/com.android.runtime
         export HYBRIS_ANDROID_SDK_VERSION=36 HYBRIS_LINKER_DIR="$vendor_dir/hybris/libhybris/linker"
         export HYBRIS_VULKAN_HAL=/vendor/lib64/hw/vulkan.adreno.so

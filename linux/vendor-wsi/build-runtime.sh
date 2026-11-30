@@ -17,6 +17,9 @@ for lib in runtime/hybris/*.so*; do
  case "$name" in libvulkan*|libEGL*|libGLES*|libOpenCL*) continue;; esac
  ln -s "../hybris/$name" "runtime/deps/$name"
 done
+# Minimal Ubuntu has the Wayland client, but hybris also links the server library.
+cp -L /usr/lib/aarch64-linux-gnu/libwayland-server.so.0 runtime/deps/
+cp /usr/share/doc/libwayland-server0/copyright runtime/LICENSE.wayland
 tar --zstd -xf "$src/wsi-source.tar.zst" -C wsi
 (cd wsi && git apply "$src/window-system-integration.patch")
 cp "$src/xdesx-ahb.inc" wsi/wsi/x11/
@@ -28,10 +31,11 @@ cmake -S wsi -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVULKAN_CXX_INCLUDE="
 cmake --build build --parallel 3
 cp build/libVkLayer_window_system_integration.so runtime/
 cp wsi/LICENSE runtime/LICENSE.wsi
-dest=/usr/local/lib/xdesx-vendor-v1
+dest=/usr/local/lib/xdesx-vendor-v2
 sed -E "s@(\"library_path\"[[:space:]]*:[[:space:]]*)\"[^\"]+\"@\\1\"$dest/libVkLayer_window_system_integration.so\"@" build/VkLayer_window_system_integration.json >runtime/VkLayer_window_system_integration.json
 printf '{"file_format_version":"1.0.0","ICD":{"library_path":"%s/hybris/libhybris-vulkan-icd.so.0","api_version":"1.3.0"}}\n' "$dest" >runtime/vendor.json
 ldd runtime/libVkLayer_window_system_integration.so | tee dependencies
+LD_LIBRARY_PATH="$PWD/runtime/deps" ldd runtime/hybris/libhybris-vulkan-icd.so.0 | tee -a dependencies
 ! grep -q 'not found' dependencies || exit 1
 mkdir -p "$(dirname "$out")"
 tar czf "$out" -C runtime .
