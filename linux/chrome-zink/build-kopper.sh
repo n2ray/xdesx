@@ -18,7 +18,7 @@ buildapt() {
 }
 buildapt update -q
 buildapt build-dep -y --no-install-recommends mesa
-apt-get install -y --no-install-recommends git glslang-tools libxcb-shm0-dev libxfixes-dev
+apt-get install -y --no-install-recommends ca-certificates git glslang-tools libxcb-shm0-dev libxfixes-dev
 git init -q "$work/mesa"
 git -C "$work/mesa" fetch --quiet --depth=1 https://github.com/n2ray/mesa-for-android-container.git "$revision"
 git -C "$work/mesa" checkout --quiet --detach FETCH_HEAD
