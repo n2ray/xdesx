@@ -115,6 +115,7 @@ static void highlight_task(GtkWidget *button,gpointer active) {
     else gtk_style_context_remove_class(style,"active");
 }
 static void active_task_changed(WnckScreen *screen,WnckWindow *previous,Panel *p) {
+    action("x-active-changed");
     queue_anchor(p);
     update_fullscreen(p);
     gtk_container_foreach(GTK_CONTAINER(p->tasks),highlight_task,wnck_screen_get_active_window(screen));

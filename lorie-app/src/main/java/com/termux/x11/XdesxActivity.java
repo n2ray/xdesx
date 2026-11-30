@@ -208,6 +208,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 !isFinishing() && !isDestroyed() ? external : -1);
         boolean wanted=injector!=null && !isFinishing() && !isDestroyed() && !switching && !phoneImeVisible && fullWindow==null
             && ((XdesxApp)getApplication()).desktopVisible(external);
+        if (!wanted || !linuxGameAvailable()) setLinuxGameCapture(false);
         if(wanted==(desktopKeys!=null))return;
         input.resetCapturedKeys();
         if (wanted) scheduleKeyboardRefresh();
@@ -218,11 +219,27 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 if (value==1 && keyboardEditorPending && watchedEditor!=DesktopInput.view())
                     refreshKeyboardLayouts.run();
                 XdesxWindow focused=XdesxWindow.focused();
-                input.capturedKey(device,scan,value,focused==null || focused.mac(),focused==null);
+                if (linuxGameCapture && focused!=null) setLinuxGameCapture(false);
+                input.capturedKey(device,scan,value,!linuxGameCapture && (focused==null || focused.mac()),
+                        !linuxGameCapture && focused==null);
             });}
         }:null;
         if(injector!=null)try {injector.macKeyboard(desktopKeys);}
         catch(RemoteException e){desktopKeys=null;Log.w("XDesX","desktop keyboard route",e);}
+    }
+    private boolean linuxGameCapture;
+    private boolean linuxGameAvailable() {
+        return external>0 && desktopNative && !phoneMode && !casting() && !carActive && !switching &&
+                !phoneImeVisible && fullWindow==null && XdesxWindow.focused()==null;
+    }
+    private void setLinuxGameCapture(boolean on) {
+        if (on==linuxGameCapture) return;
+        MainActivity host=MainActivity.getInstance("");
+        if (on && (!linuxGameAvailable() || host==null || DesktopInput.view()==null)) return;
+        input.resetCapturedKeys();
+        linuxGameCapture=on;
+        if (host!=null) host.setLinuxGameCapture(on);
+        refreshPhoneControls();
     }
     private boolean desktopNative;
     private void routeDesktop() {
@@ -699,7 +716,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private void refreshPhoneControls() {
         updateFullscreenPad();
         if (controls != null) controls.update(panel, fullWindow != null || xFullscreen, fullWindow != null,
-                fullWindow != null && !fullWindow.mac(), gamePassthrough, idleMinutes);
+                (fullWindow != null && !fullWindow.mac()) || linuxGameAvailable() || linuxGameCapture,
+                gamePassthrough || linuxGameCapture, idleMinutes);
         if (pad != null && panel != null) pad.desktopAppearance(panel.isDark());
         if(functionKeys!=null)functionKeys.configure(getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE,panel.isDark());
     }
@@ -861,6 +879,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             }
             public void toggleGame(){
                 if(fullWindow!=null && !fullWindow.mac() && !switching) setGame(!gamePassthrough);
+                else setLinuxGameCapture(!linuxGameCapture);
             }
             public void quitApp(){
                 if(fullWindow!=null && !switching) fullWindow.stop();
@@ -1352,6 +1371,11 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         refreshPhoneControls();
     }
     private void panelAction(String action) {
+        if (action.equals("x-active-changed")) {
+            setLinuxGameCapture(false);
+            refreshPhoneControls();
+            return;
+        }
         if(action.equals("x-fullscreen-on") || action.equals("x-fullscreen-off")) {
             xFullscreen=action.equals("x-fullscreen-on");
             refreshPhoneControls();
@@ -1758,6 +1782,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
     @Override protected void onResume(){super.onResume();if(panel!=null){Style.applyAppearance(this,panel.isDark());panel.publish();refreshPhoneControls();}if(linux!=null)linux.storageStatus();phoneResumed=true;armPhoneTimeout();if(notifications!=null)notifications.refresh();}
     @Override protected void onDestroy() {
+        setLinuxGameCapture(false);
         settingsHandler.removeCallbacks(verifyPhoneSurface);
         clearViewerWait();
         settingsHandler.removeCallbacks(recoverHiddenController);
