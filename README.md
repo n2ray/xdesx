@@ -50,3 +50,16 @@ For Pinyin with a physical keyboard, we recommend Fcitx5 for Android. Set its ca
 **xdesx** starts on the monitor. Open apps from its launcher and arrange their windows there. **XDesk** starts on the phone. Pick an app or session on the phone and choose where to display it. The projects share roots, release independently and can be installed together. [Explore XDesk](https://github.com/n2ray/xdesk)
 
 We’d love to hear how xdesx works on your setup. When reporting a problem, include your phone model, Android version and how you connected the display. [Known issues](COMPATIBILITY.md) · [Share feedback](https://github.com/n2ray/xdesx/issues)
+
+## License and credits
+
+xdesx is distributed under the [GNU General Public License v3](LICENSE). Third-party components retain their own licenses and copyright notices. [Bundled notices](lorie-app/src/main/assets/licenses)
+
+Thanks to the people behind the projects that make this desktop possible:
+
+- **Desktop and windows:** XDesk, Termux:X11, Termux Packages, X.Org and Xfce (xfwm4 and xfce4-panel).
+- **Linux apps and graphics:** Burrow, Ubuntu, Debian, Mesa and termux-va.
+- **Android and input:** AOSP, Shizuku, libadb-android, scrcpy and libinput.
+- **Mac Screen Sharing:** iShareScreen, pippin and Rootshell VNC informed the protocol and input work. [Implementation credits and sources](tools/screenshare/PROVENANCE.md)
+
+For the credits shipped with your build, open **Global Settings → About & Diagnostics → Open-source credits**.

@@ -50,3 +50,16 @@
 **xdesx 尝试以外屏为中心**，从显示器上的开始菜单打开应用，在桌面上排列窗口。**XDesk 尝试以手机为中心**，先在手机上选好应用或会话，再决定送到哪块屏幕。两个项目同根，各自发版，可以装在同一台手机上。[了解 XDesk](https://github.com/n2ray/xdesk)
 
 欢迎用自己的设备试试，也欢迎分享好用的地方和遇到的问题。反馈问题时，带上手机型号、Android 版本和显示器连接方式，会更方便定位。[已知问题](COMPATIBILITY.md) · [提交反馈](https://github.com/n2ray/xdesx/issues)
+
+## 许可证与致谢
+
+xdesx 采用 [GNU 通用公共许可证第 3 版（GPLv3）](LICENSE)。第三方组件保留各自的许可证和版权声明。[随 APK 提供的许可声明](lorie-app/src/main/assets/licenses)
+
+感谢以下项目的开发者和维护者：
+
+- **桌面与窗口**：XDesk、Termux:X11、Termux Packages、X.Org，以及 Xfce 的 xfwm4 和 xfce4-panel。
+- **Linux 应用与图形**：Burrow、Ubuntu、Debian、Mesa 和 termux-va。
+- **安卓与输入**：AOSP、Shizuku、libadb-android、scrcpy 和 libinput。
+- **Mac 共享桌面**：协议和输入实现参考了 iShareScreen、pippin 和 Rootshell VNC。[实现来源与致谢](tools/screenshare/PROVENANCE.md)
+
+在「全局设置 → 关于与诊断 → 开源项目致谢」中可以查看当前安装版本随附的项目名单。
