@@ -116,7 +116,7 @@ static VkResult attach_android_buffer(layer::device_private_data &dev, VkImage i
    // XCB owns sockets[1] after the request. xdesx checks its peer UID and the AHB metadata.
    auto request = xcb_dri3_pixmap_from_buffers_checked(data.connection, pixmap, window, 1, static_cast<uint16_t>(width),
                                                        static_cast<uint16_t>(height), desc.stride * 4, 0, 0, 0, 0, 0, 0,
-                                                       0, static_cast<uint8_t>(depth), 32, 0x58443333ULL, &sockets[1]);
+                                                       0, static_cast<uint8_t>(depth), 32, getenv("XDESX_ZINK_SWAP_RB") ? 0x58443334ULL : 0x58443333ULL, &sockets[1]);
    auto *error = xcb_request_check(data.connection, request);
    if (error)
    {
