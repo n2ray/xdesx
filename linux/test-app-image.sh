@@ -14,14 +14,12 @@ runuser -u xdesk -- dbus-run-session -- sh -ec '
     dbus-send --session --type=method_call --print-reply --reply-timeout=20000 \
       --dest=org.freedesktop.portal.Desktop "$addr" org.freedesktop.DBus.Properties.Get \
       string:org.freedesktop.portal.FileChooser string:version | grep uint32
-    dbus-send --session --type=method_call --print-reply --reply-timeout=20000 \
-      --dest=org.freedesktop.impl.portal.desktop.gtk "$addr" org.freedesktop.impl.portal.FileChooser.OpenFile \
-      objpath:/org/freedesktop/portal/desktop/request/1/test string:test.app string: string:xdesx-picker-test \
-      dict:string:variant: > /tmp/picker-reply 2>&1 &
+    /tmp/test-file-chooser &
+    client=$!
+    trap "kill $client 2>/dev/null || true" EXIT
     for i in $(seq 1 50); do
         if xwininfo -root -tree | grep -F xdesx-picker-test; then exit 0; fi
         sleep 0.2
     done
-    cat /tmp/picker-reply >&2
     exit 1
 '

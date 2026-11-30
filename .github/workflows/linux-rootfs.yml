@@ -60,11 +60,12 @@ jobs:
     - name: Verify the exported image offline
       run: |
         sudo apt-get update -qq
-        sudo apt-get install -y --no-install-recommends xvfb xauth
+        sudo apt-get install -y --no-install-recommends xvfb xauth libglib2.0-dev
+        cc -Wall -Wextra -Werror linux/test-file-chooser.c $(pkg-config --cflags --libs gio-2.0) -o /tmp/test-file-chooser
         docker import xdesx-ubuntu-apps-arm64.tar.gz xdesx-r2-check
         xvfb-run -a -s "-screen 0 1024x768x24 -ac -nolisten tcp" docker run --rm --network none \
           -e DISPLAY -v /tmp/.X11-unix:/tmp/.X11-unix:ro \
-          -v "$PWD:/src:ro" xdesx-r2-check sh /src/linux/test-app-image.sh
+          -v /tmp/test-file-chooser:/tmp/test-file-chooser:ro -v "$PWD:/src:ro" xdesx-r2-check sh /src/linux/test-app-image.sh
     - uses: actions/upload-artifact@v7
       with:
         name: xdesx-ubuntu-apps-arm64
