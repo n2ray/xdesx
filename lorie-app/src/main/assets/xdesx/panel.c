@@ -27,7 +27,7 @@ typedef struct {
     GtkWidget *launcher, *main_button, *bell, *ime_button, *ime_art;
     int language, appearance, dark;
     GtkWidget *bell_art,*notification_popup;
-    GtkWidget *ubuntu_status,*ubuntu_action,*ubuntu_manage,*ubuntu_restart,*storage_status,*storage_button;
+    GtkWidget *ubuntu_cache,*ubuntu_action,*ubuntu_status,*ubuntu_manage,*ubuntu_restart,*storage_status,*storage_button;
     GtkWidget *resolution_label,*count_label,*mac_page;
     GHashTable *notify_expanded;
     int notify_access,notify_ready,notify_names,notify_unread;

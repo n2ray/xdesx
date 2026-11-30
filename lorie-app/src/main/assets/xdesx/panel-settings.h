@@ -263,6 +263,17 @@ static void update_ubuntu_controls(Panel *p) {
     gboolean downloading=state && g_str_has_prefix(state,"busy-download\n");
     gboolean paused=state && g_str_has_prefix(state,"paused\n");
     const char *status=state?strchr(state,'\n'):NULL;
+    guint64 bytes=0;
+    if (status && status[1]=='@') {
+        bytes=g_ascii_strtoull(status+2,NULL,10);
+        status=strchr(status+2,'\n');
+    }
+    gchar *size=g_format_size(bytes);
+    gchar *cache_label=bytes?g_strdup_printf(T("清除安装包缓存（%s）"),size):g_strdup(T("没有安装包缓存"));
+    gtk_button_set_label(GTK_BUTTON(p->ubuntu_cache),cache_label);
+    gtk_widget_set_sensitive(p->ubuntu_cache,bytes>0 && !busy && !downloading);
+    g_free(cache_label);
+    g_free(size);
     gtk_label_set_text(GTK_LABEL(p->ubuntu_status),status?status+1:T("正在读取安装状态"));
     gtk_button_set_label(GTK_BUTTON(p->ubuntu_action),downloading?T("取消下载"):ready?T("刷新 Linux 应用列表"):paused?T("继续下载"):T("安装 Ubuntu 核心"));
     gtk_widget_set_sensitive(p->ubuntu_action,state && !busy);
@@ -388,6 +399,11 @@ static void settings_contents(Panel *p) {
         g_signal_connect(button,"clicked",G_CALLBACK(confirm_linux),p);
         gtk_box_pack_start(GTK_BOX(p->ubuntu_manage),button,FALSE,FALSE,0);
     }
+    GtkWidget *cache_card=settings_card(linux_page);
+    gtk_box_pack_start(GTK_BOX(cache_card),notification_label(T("保留安装包可离线重置 Ubuntu。清除后可继续使用已安装的应用，下次重置时会重新下载。")),FALSE,FALSE,0);
+    p->ubuntu_cache=notify_button("","linux-clear-cache");
+    gtk_widget_set_halign(p->ubuntu_cache,GTK_ALIGN_START);
+    gtk_box_pack_start(GTK_BOX(cache_card),p->ubuntu_cache,FALSE,FALSE,0);
     LinuxControls *guest_controls=g_new0(LinuxControls,1);
     g_object_set_data_full(G_OBJECT(p->stack),"linux-controls",guest_controls,free_linux_controls);
     region_card(linux_page,guest_controls);

@@ -84,7 +84,7 @@ final class XdesxLinux implements AutoCloseable {
             if (cancelled) status = installing ? context.getString(com.termux.x11.app.R.string.xu_canceling_download) : context.getString(com.termux.x11.app.R.string.xu_download_paused_you_can_resume_it_at_any_time);
             String phase = linux.canCancelDownload() ? "busy-download" : installing ? "busy"
                     : installed ? "ready" : cancelled ? "paused" : "available";
-            publish("ubuntu-state", phase + "\n" + status);
+            publish("ubuntu-state", phase + "\n@" + linux.imageCacheBytes() + "\n" + status);
             if (installed && !installing && !checkedSshStartup) {
                 checkedSshStartup = true;
                 if (linux.sshEnabled() && !linux.sshKeys().isEmpty()) linux.startSsh();
@@ -264,6 +264,7 @@ final class XdesxLinux implements AutoCloseable {
 
     void action(String verb) {
         submit(() -> {
+            if (verb.equals("clear-cache")) { linux.clearImageCache(); return; }
             if (verb.equals("cancel")) { linux.cancelDownload(); return; }
             if (verb.equals("install")) {
                 if (!linux.installed()) linux.install();

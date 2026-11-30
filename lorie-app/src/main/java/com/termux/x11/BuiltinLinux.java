@@ -191,6 +191,32 @@ final class BuiltinLinux {
         File cached = new File(cache, IMAGE);
         return cached.isFile() ? cached : null;
     }
+    private java.util.List<File> imageCacheFiles() {
+        java.util.List<File> files = new java.util.ArrayList<>();
+        files.add(new File(cache, IMAGE));
+        File[] partials = cache.listFiles((dir, name) -> name.startsWith(IMAGE + ".") && name.endsWith(".part"));
+        if (partials != null) java.util.Collections.addAll(files, partials);
+        File external = c.getExternalFilesDir(null);
+        if (external != null) files.add(new File(external, IMAGE));
+        return files;
+    }
+
+    synchronized long imageCacheBytes() {
+        long bytes = 0;
+        for (File file : imageCacheFiles()) if (file.isFile()) bytes += file.length();
+        return bytes;
+    }
+
+    synchronized void clearImageCache() throws IOException {
+        if (busy) return;
+        try {
+            for (File file : imageCacheFiles()) java.nio.file.Files.deleteIfExists(file.toPath());
+            downloadCancelled = false;
+        } finally {
+            changed();
+        }
+    }
+
     boolean imageCached() { return localImage() != null; }
 
     private void set(State s, String p) {
@@ -229,7 +255,7 @@ final class BuiltinLinux {
         new Thread(() -> {
             boolean ok = false;
             try {
-                ok = installNow();
+                ok = installNow(true);
             } catch (Throwable t) {
                 fail(c.getString(R.string.xd_bl_install_failed), t);
             }
@@ -237,7 +263,7 @@ final class BuiltinLinux {
         }, "builtin-linux-install").start();
     }
 
-    private boolean installNow() throws IOException {
+    private boolean installNow(boolean keepHome) throws IOException {
         File image = localImage();
         if (image == null) image = download();
         if (image == null) return false;
@@ -248,6 +274,7 @@ final class BuiltinLinux {
         prepare(tmp);
         rm(rootfs);
         if (!tmp.renameTo(rootfs)) throw new IOException("rename " + tmp);
+        if (!keepHome) rm(home);
         if (!home.isDirectory()) {
             home.mkdirs();
             // The system's /etc/skel (.bashrc, .profile) is where the user xdesk's new home starts from
@@ -378,13 +405,11 @@ final class BuiltinLinux {
             try {
                 stopNow();
                 disableSshForMaintenance();
-                rm(rootfs);
-                if (!keepHome) rm(home);
-                ok = installNow();
+                ok = installNow(keepHome);
             } catch (Throwable t) {
                 fail(c.getString(R.string.xd_bl_install_failed), t);
             }
-            end(ok ? State.STOPPED : State.NOT_INSTALLED);
+            end(ok || installed() ? State.STOPPED : State.NOT_INSTALLED);
         }, "builtin-linux-reset").start();
     }
 
