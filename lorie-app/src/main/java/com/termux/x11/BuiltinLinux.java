@@ -47,11 +47,12 @@ import java.util.zip.GZIPInputStream;
 final class BuiltinLinux {
     private static final String TAG = "BuiltinLinux";
     static final String IMAGE = "xdesx-ubuntu-apps-arm64.tar.gz";
+    private static final String IMAGE_REVISION = "r2";
     /**
-     * Where the image comes from when it is not on the phone yet: n2ray/xdesk-apt's releases (Actions → Image there).
+     * Where the image comes from when it is not on the phone yet: the versioned xdesx Ubuntu application image.
      * A new installation starts from it; from then on the system follows xdesk-core (xdesk-update), not new images.
      */
-    static final String IMAGE_URL = "https://github.com/n2ray/xdesk/releases/download/xdesx-ubuntu-apps-r1/" + IMAGE;
+    static final String IMAGE_URL = "https://github.com/n2ray/xdesx/releases/download/xdesx-ubuntu-apps-" + IMAGE_REVISION + "/" + IMAGE;
     private static final String X_NAME = "xdesk-builtin-x";
     private static final String DISPLAY = ":1";
     /** termux-va's MediaCodec service, packaged as a "library" so it is installed executable. */
@@ -259,7 +260,10 @@ final class BuiltinLinux {
 
     private File download() throws IOException {
         cache.mkdirs();
-        File part = new File(cache, IMAGE + ".part"), done = new File(cache, IMAGE);
+        // A range request must never append bytes from r2 to an incomplete r1 archive.
+        File part = new File(cache, IMAGE + "." + IMAGE_REVISION + ".part"), done = new File(cache, IMAGE);
+        File legacyPart = new File(cache, IMAGE + ".part");
+        if (legacyPart.exists() && !legacyPart.delete()) Log.w(TAG, "Could not remove partial r1 download");
         synchronized (this) {
             downloadCancelled = false;
             downloading = true;

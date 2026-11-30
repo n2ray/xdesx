@@ -107,6 +107,11 @@ if [ "$1" != --user ] && getent passwd xdesk >/dev/null 2>&1; then
 fi
 mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
 cd "$HOME" 2>/dev/null
+# app-only sessions have no XDG autostart; the APK mounts a persistent home over the image.
+if [ "${XDESX_SHARED_X:-0}" = 1 ] && [ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/user-dirs.dirs" ] &&
+        command -v xdg-user-dirs-update >/dev/null; then
+    xdg-user-dirs-update
+fi
 
 # Keep one GTK sidebar entry for the Burrow binding; preserve other user bookmarks.
 bookmarks="${XDG_CONFIG_HOME:-$HOME/.config}/gtk-3.0/bookmarks"
