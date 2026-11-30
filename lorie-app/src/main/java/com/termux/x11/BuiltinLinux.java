@@ -594,6 +594,26 @@ final class BuiltinLinux {
         return containerCmd(null, script, env);
     }
 
+    // This experiment starts a separate Burrow process with the phone's read-only OS
+    // partitions at their Android paths. The desktop, SSH and other apps keep their binds.
+    void runVulkanExperiment(File desktop) throws IOException {
+        String script = "/home/xdesk/.cache/xdesx-vkab/run-vendor";
+        List<String> cmd = containerCmd(desktop, script);
+        int pos = cmd.indexOf("-w");
+        for (String path : new String[]{"/system", "/system_ext", "/product", "/vendor", "/apex", "/linkerconfig"}) {
+            cmd.add(pos++, "-b");
+            cmd.add(pos++, path);
+        }
+        ProcessBuilder b = new ProcessBuilder(cmd);
+        b.environment().remove("LD_PRELOAD");
+        b.redirectErrorStream(true).redirectOutput(new File(home, ".cache/xdesx-vkab/vendor-session.log"));
+        Process child = b.start();
+        new Thread(() -> {
+            try { Log.i(TAG, "Vulkan experiment exit " + child.waitFor()); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        }, "vulkan-experiment").start();
+    }
+
     List<String> xdesxCommand(File desktop, String script) {
         return containerCmd(desktop, "/usr/local/bin/" + script, "XDESX_SHARED_X=1");
     }

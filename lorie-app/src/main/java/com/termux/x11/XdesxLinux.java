@@ -311,6 +311,10 @@ final class XdesxLinux implements AutoCloseable {
             boolean fullscreen = verb.startsWith("full-");
             String key = keys.get(fullscreen ? verb.substring(5) : verb);
             if (key == null) throw new IOException(context.getString(com.termux.x11.app.R.string.xu_refresh_the_linux_application_list));
+            if ("builtin/xdesx-vkab-vendor".equals(key)) {
+                linux.runVulkanExperiment(desktop);
+                return;
+            }
             long start=android.os.SystemClock.elapsedRealtime();
             boolean cold=startSession();
             long ready=android.os.SystemClock.elapsedRealtime();
