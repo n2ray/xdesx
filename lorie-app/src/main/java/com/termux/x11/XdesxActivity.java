@@ -404,6 +404,18 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private PhoneDesktopViewport phoneViewport;
     private boolean phoneMode, leavePhoneRequested;
     private int phoneDisplay = -1;
+    private int boundPhoneDisplay = Display.INVALID_DISPLAY;
+    private int boundWidth, boundHeight;
+    private int surfaceChecks;
+    private final Runnable verifyPhoneSurface = new Runnable() {
+        @Override public void run() {
+            if (!phoneMode || carActive || isFinishing() || isDestroyed()) return;
+            Display d = displays.getDisplay(phoneDisplay);
+            if (d != null && d.getState() == Display.STATE_ON && boundPhoneDisplay == phoneDisplay) return;
+            bindPhoneSurface(true);
+            if (++surfaceChecks < 3) settingsHandler.postDelayed(this, 300);
+        }
+    };
     private int returnedViewerTask = -1;
     private boolean returningFromHdmi;
     private final Runnable recoverHiddenController = () -> {
@@ -446,6 +458,12 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         armPhoneTimeout();
         sizePhoneScreen();
         phoneViewport.setVisibility(View.VISIBLE);
+        bindPhoneSurface(false);
+        if (returningFromHdmi) {
+            surfaceChecks = 0;
+            settingsHandler.removeCallbacks(verifyPhoneSurface);
+            settingsHandler.postDelayed(verifyPhoneSurface, 300);
+        }
     }
     private void sizePhoneScreen() {
         WindowMetrics metrics=getWindowManager().getCurrentWindowMetrics();
@@ -505,6 +523,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         XdesxApp app = (XdesxApp)getApplication();
         if (isFinishing() || isDestroyed() || injector == null || displays == null) return;
         if (app.carSurface != null && app.carSurface.isValid() && output() == null && (external < 0 || external == phoneDisplay)) {
+            boundPhoneDisplay = Display.INVALID_DISPLAY;
             carActive = true;
             phoneMode = true;
             phoneViewport.cancelGestures();
@@ -520,14 +539,30 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             sizePhoneScreen();
             phoneViewport.setVisibility(View.VISIBLE);
             phoneScreen.requestLayout();
+            bindPhoneSurface(false);
         }
     }
 
     void carTouch(int action,float x,float y) {
         if (carActive && phoneDesktopActive()) touchPhoneScreen(action,x,y);
     }
-    private void phoneSurface(Surface surface,int width,int height) {
-        if (!carActive) desktopSurface(surface,width,height);
+    private void bindPhoneSurface(boolean force) {
+        if (!phoneMode || carActive || injector == null || isFinishing() || isDestroyed() ||
+                phoneScreen == null || !phoneScreen.isShown()) return;
+        SurfaceHolder holder = phoneScreen.getHolder();
+        Surface surface = holder.getSurface();
+        if (!surface.isValid()) return;
+        android.graphics.Rect frame = holder.getSurfaceFrame();
+        int width = frame.width(), height = frame.height();
+        if (width <= 0 || height <= 0) return;
+        if (!force && phoneDisplay >= 0 && boundPhoneDisplay == phoneDisplay &&
+                width == boundWidth && height == boundHeight) return;
+        desktopSurface(surface, width, height);
+        if (phoneMode && phoneDisplay >= 0 && !carActive) {
+            boundPhoneDisplay = phoneDisplay;
+            boundWidth = width;
+            boundHeight = height;
+        }
     }
     private void desktopSurface(Surface surface,int width,int height) {
         if (!phoneMode || injector==null || isFinishing() || isDestroyed()) return;
@@ -748,11 +783,13 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         column.addView(phoneViewport,new android.widget.LinearLayout.LayoutParams(-1,0));
         phoneScreen.getHolder().addCallback(new SurfaceHolder.Callback(){
             public void surfaceCreated(SurfaceHolder h) {}
-            public void surfaceChanged(SurfaceHolder h,int format,int w,int height){phoneSurface(h.getSurface(),w,height);}
+            public void surfaceChanged(SurfaceHolder h,int format,int w,int height){bindPhoneSurface(true);}
             public void surfaceDestroyed(SurfaceHolder h){
                 phoneViewport.cancelGestures();
                 if(screenPressed){input.button(1,false);screenPressed=false;}
-                if(!carActive && phoneDisplay>=0 && injector!=null) try { injector.setVirtualDisplaySurface(phoneDisplay,null); }
+                int attached = boundPhoneDisplay;
+                boundPhoneDisplay = Display.INVALID_DISPLAY;
+                if(!carActive && attached>=0 && attached==phoneDisplay && injector!=null) try { injector.setVirtualDisplaySurface(phoneDisplay,null); }
                 catch(RemoteException | RuntimeException e){Log.w("XDesX","detach phone surface",e);}
             }
         });
@@ -1165,6 +1202,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 |Intent.FLAG_ACTIVITY_REORDER_TO_FRONT|Intent.FLAG_ACTIVITY_NO_ANIMATION),phone.toBundle());
     }
     private void hidePhoneDesktop(boolean moved) {
+        settingsHandler.removeCallbacks(verifyPhoneSurface);
         settingsHandler.removeCallbacks(recoverHiddenController);
         returningFromHdmi=false;
         returnedViewerTask=-1;
@@ -1720,6 +1758,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
     @Override protected void onResume(){super.onResume();if(panel!=null){Style.applyAppearance(this,panel.isDark());panel.publish();refreshPhoneControls();}if(linux!=null)linux.storageStatus();phoneResumed=true;armPhoneTimeout();if(notifications!=null)notifications.refresh();}
     @Override protected void onDestroy() {
+        settingsHandler.removeCallbacks(verifyPhoneSurface);
         clearViewerWait();
         settingsHandler.removeCallbacks(recoverHiddenController);
         if (MainActivity.returnDesktopViewer==returnViewer) MainActivity.returnDesktopViewer=null;
