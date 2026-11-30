@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">XDesk 接收器</string>
+    <string name="idle_hint">在手机上打开 XDesk，选择这台显示器</string>
+    <string name="idle_address">地址：%1$s</string>
+    <string name="idle_no_network">没有网络连接</string>
+    <string name="idle_port_busy">端口 %1$d 被其他应用占用</string>
+    <string name="idle_options">长按或按菜单键打开选项 · 返回键退出</string>
+    <string name="pairing_title">与 %1$s 配对</string>
+    <string name="pairing_hint">在手机上的 XDesk 里输入这个配对码</string>
+    <string name="pairing_wrong">配对码不对，请重试</string>
+    <string name="pairing_remember">只要配对一次，以后这台手机连过来不再问</string>
+    <string name="connecting">正在连接 %1$s…</string>
+    <string name="cannot_decode">本机无法播放 %1$s 发来的视频（%2$d×%3$d）</string>
+    <string name="menu_rename">重命名这台接收器</string>
+    <string name="menu_forget">忘记已配对的手机</string>
+    <string name="options_title">接收器选项</string>
+    <string name="options_remote">遥控器：上下选择 · 确定 · 返回关闭</string>
+    <string name="forgotten">已忘记所有配对的手机，下次连接要重新输入配对码。</string>
+    <string name="ok">确定</string>
+    <string name="cancel">取消</string>
+    <string name="menu_control_on">用这台设备操作手机</string>
+    <string name="menu_control_off">不再用这台设备操作手机</string>
+    <string name="control_on">下次连接时，这台设备的触屏、鼠标和键盘可以操作手机</string>
+    <string name="control_off">下次连接时只显示画面，不操作手机</string>
+    <string name="bar_keyboard">键盘</string>
+    <string name="bar_touchpad">像电脑</string>
+    <string name="bar_direct">像平板</string>
+    <string name="bar_back">返回</string>
+    <string name="bar_home">主页</string>
+    <string name="bar_overview">启动台</string>
+    <string name="bar_switcher">切换器</string>
+    <string name="bar_disconnect">断开</string>
+    <string name="file_saved">已保存到 %1$s</string>
+</resources>

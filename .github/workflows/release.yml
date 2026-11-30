@@ -1,0 +1,155 @@
+name: xdesx signed APK
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to build, e.g. 0.2.0'
+        required: true
+        type: string
+      publish:
+        type: boolean
+        default: false
+        description: Publish this APK in this repository
+
+permissions:
+  contents: read
+
+jobs:
+  guest-caret:
+    runs-on: ubuntu-24.04-arm
+    steps:
+    - uses: actions/checkout@v7
+    - name: Compile Ubuntu caret helper
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y --no-install-recommends libatspi2.0-dev libx11-dev
+        cc -std=c11 -Wall -Wextra -Werror -O2 tools/xdesx/accessible-caret.c $(pkg-config --cflags --libs atspi-2 x11 gobject-2.0) -o xdesx-accessible-caret
+    - uses: actions/upload-artifact@v7
+      with:
+        name: ubuntu-arm64-caret
+        path: xdesx-accessible-caret
+
+  chrome-caret-test:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - name: Verify Ubuntu Chrome caret on X11
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y --no-install-recommends openbox xdotool x11-utils at-spi2-core libatspi2.0-dev libx11-dev libgtk-3-dev
+        cc -std=c11 -Wall -Wextra -Werror -O2 tools/xdesx/accessible-caret.c $(pkg-config --cflags --libs atspi-2 x11 gobject-2.0) -o /tmp/xdesx-accessible-caret
+        timeout 90 dbus-run-session -- xvfb-run -a sh tools/xdesx/test-chrome-caret.sh
+    - name: Verify settings dropdown scrolling and desktop themes
+      run: |
+        cc -std=c11 -Wall -Wextra -Werror -Wno-unused-parameter tools/xdesx/test-settings-scroll.c $(pkg-config --cflags --libs gtk+-3.0) -o /tmp/xdesx-settings-test
+        G_DEBUG=fatal-warnings dbus-run-session -- xvfb-run -a /tmp/xdesx-settings-test
+    - name: Verify live Ubuntu appearance on X11
+      run: |
+        cc -std=c11 -Wall -Wextra -Werror tools/xdesx/test-appearance.c $(pkg-config --cflags --libs gtk+-3.0 x11) -o /tmp/xdesx-test-appearance
+        timeout 30 dbus-run-session -- xvfb-run -a sh -ec '
+          sh lorie-app/src/main/assets/linux/xdesk-launch --watch-appearance &
+          exec /tmp/xdesx-test-appearance
+        '
+
+  release:
+    needs: [guest-caret, chrome-caret-test]
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        submodules: false
+        fetch-depth: 1
+    - uses: gradle/actions/wrapper-validation@v6.4.1
+    - uses: actions/setup-java@v6
+      with:
+        distribution: 'temurin'
+        java-version: '17'
+    - name: Fetch submodules
+      run: |
+        if ! git submodule update --init --recursive --jobs 8 --depth 1; then
+          # The gitlink still pins the exact upstream object when freedesktop's Pixman host is unavailable.
+          git config submodule.app/src/main/cpp/pixman.url https://github.com/NoMercy-CI-Mirrors/pixman.git
+          git submodule update --init --checkout --force --recursive --jobs 8 --depth 1
+        fi
+        test -f lorie/src/main/cpp/xorgproto/include/X11/Xpoll.h.in
+    # Protocol v3 service paired with the built-in image.
+    - uses: actions/checkout@v7
+      with:
+        repository: n2ray/termux-va
+        ref: faf10039dfc41756d16139926d323374811a322a
+        path: build/termux-va-src
+        persist-credentials: false
+    - name: Build the MediaCodec service for the built-in Linux
+      run: |
+        src=build/termux-va-src
+        cc="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang"
+        "$cc" -std=c11 -O2 -fPIE -pie -Wl,-z,max-page-size=16384 -I"$src/common" "$src/daemon/termux-va.c" \
+          -o lorie-app/src/main/jniLibs/arm64-v8a/libtermux_va.so -lmediandk -llog -landroid
+    - name: Version
+      env:
+        INPUT: ${{ inputs.version }}
+      run: |
+        [[ "$INPUT" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
+        echo "VERSION=$INPUT" >> "$GITHUB_ENV"
+    - uses: actions/download-artifact@v7
+      with:
+        name: ubuntu-arm64-caret
+        path: lorie-app/src/main/assets/linux
+    - name: Release key
+      env:
+        KEYSTORE_B64: ${{ secrets.XDESK_KEYSTORE_B64 }}
+      run: |
+        [ -n "$KEYSTORE_B64" ] || { echo "The XDESK_KEYSTORE_B64 secret is missing: refusing to build a release"; exit 1; }
+        echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/xdesk-release.jks"
+        echo "XDESK_KEYSTORE=$RUNNER_TEMP/xdesk-release.jks" >> "$GITHUB_ENV"
+    - name: Install decoration rasterizer
+      run: python3 -c "from PIL import Image" || python3 -m pip install Pillow==11.3.0
+    - name: Build
+      env:
+        XDESK_KEYSTORE_PASSWORD: ${{ secrets.XDESK_KEYSTORE_PASSWORD }}
+        XDESK_KEY_ALIAS: ${{ secrets.XDESK_KEY_ALIAS }}
+      # :input-core:test runs the shared gesture table (input-core/src/test/resources/gestures.json). In this step because
+      # configuring the other projects needs its version and key settings.
+      run: ./gradlew -PxdeskVersion="$VERSION" :input-core:test :lorie-app:assembleStandaloneRelease
+    - name: Collect release files
+      run: |
+        mkdir out
+        cp lorie-app/build/outputs/apk/standalone/release/termux-x11-universal-release.apk out/xdesx.apk
+        "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs out/xdesx.apk > "$RUNNER_TEMP/cert.txt"
+        grep -Fx "Signer #1 certificate SHA-256 digest: 889f083c828739d982442bed6fed02d69f7a381830709827dc919fa891b606d9" "$RUNNER_TEMP/cert.txt"
+        (cd out && sha256sum xdesx.apk > SHA256SUMS)
+        rm -f "$XDESK_KEYSTORE"
+    - name: Upload (manual runs)
+      if: github.event_name == 'workflow_dispatch'
+      uses: actions/upload-artifact@v7
+      with:
+        name: xdesx-release-${{ env.VERSION }}
+        path: out/
+  publish:
+    needs: release
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+    - uses: actions/download-artifact@v7
+      with:
+        name: xdesx-release-${{ inputs.version }}
+        path: out
+    - name: Publish xdesx APK
+      if: inputs.publish
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ inputs.version }}
+      run: |
+        (cd out && sha256sum -c SHA256SUMS)
+        args=()
+        if [[ "$VERSION" == *-* ]]; then args+=(--prerelease --latest=false); fi
+        notes=(--notes "Source: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA")
+        if [[ -f "release-notes/xdesx-$VERSION.md" ]]; then notes=(--notes-file "release-notes/xdesx-$VERSION.md"); fi
+        gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" "${args[@]}" \
+          --title "xdesx $VERSION" "${notes[@]}" \
+          out/xdesx.apk out/SHA256SUMS

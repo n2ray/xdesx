@@ -1,0 +1,259 @@
+package com.termux.x11;
+
+import android.content.Context;
+import android.content.ComponentName;
+import android.net.LocalServerSocket;
+import android.net.LocalSocket;
+import android.os.Process;
+import android.system.Os;
+import android.text.TextUtils;
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+import java.util.zip.*;
+import org.json.JSONObject;
+
+/** The packaged ELF files execute from nativeLibraryDir. Only resources and symlinks live in files/. */
+final class XdesxRuntime {
+    interface Menu { void selected(String key,String component); }
+    final Context context;
+    final File prefix;
+    final String socketName="xdesx-menu-"+UUID.randomUUID();
+    private final List<String> apps=new ArrayList<>();
+    private volatile LocalServerSocket socket;
+    private java.lang.Process session;
+    private volatile boolean closed;
+    private final XdesxNotifications notifications;
+    XdesxRuntime(Context c,XdesxNotifications notifications) { this.notifications=notifications; context=c.getApplicationContext(); prefix=new File(c.getFilesDir(),"xd"); }
+    private File path(String name) { return new File(prefix,name); }
+    private void text(String name,String value) throws IOException {
+        File f=path(name); f.getParentFile().mkdirs();
+        Files.write(f.toPath(),value.getBytes("UTF-8"));
+    }
+    private void unpack() throws Exception {
+        prefix.mkdirs();
+        long stamp=context.getPackageManager().getPackageInfo(context.getPackageName(),0).lastUpdateTime;
+        File done=path("installed-"+stamp);
+        if (done.exists()) return;
+        try (ZipInputStream z=new ZipInputStream(context.getAssets().open("xdesx/runtime.zip"))) {
+            ZipEntry e;
+            while ((e=z.getNextEntry())!=null) {
+                File dst=path(e.getName());
+                if (!dst.getCanonicalPath().startsWith(prefix.getCanonicalPath()+"/")) throw new IOException("invalid desktop resource");
+                dst.getParentFile().mkdirs();
+                Files.copy(z,dst.toPath(),StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+        JSONObject links=new JSONObject(new String(Files.readAllBytes(path("links.json").toPath()),"UTF-8"));
+        for (Iterator<String> it=links.keys();it.hasNext();) {
+            String name=it.next();
+            File dst=path(name);
+            dst.getParentFile().mkdirs();
+            Files.deleteIfExists(dst.toPath());
+            File elf=new File(context.getApplicationInfo().nativeLibraryDir,links.getString(name));
+            if (!elf.isFile()) throw new IOException("missing native desktop binary "+elf);
+            Os.symlink(elf.getPath(),dst.getPath());
+        }
+        try (InputStream in=context.getAssets().open("xdesx/session.sh")) {
+            Files.copy(in,path("session.sh").toPath(),StandardCopyOption.REPLACE_EXISTING);
+        }
+        File fonts=path("share/fonts");
+        fonts.mkdirs();
+        try (InputStream font=context.getResources().openRawResource(com.termux.x11.app.R.font.xdesx_sans)) {
+            Files.copy(font,new File(fonts,"SourceHanSansCN-Regular.otf").toPath(),StandardCopyOption.REPLACE_EXISTING);
+        }
+        done.createNewFile();
+    }
+    private String launcherIcon(AppCatalog catalog, AppCatalog.App entry) throws IOException {
+        android.content.pm.PackageManager pm=context.getPackageManager();
+        String pkg=entry.packageName;
+        try {
+            long version;
+            try { version=pm.getPackageInfo(pkg,0).lastUpdateTime; }
+            catch (android.content.pm.PackageManager.NameNotFoundException missingHere) {
+                if (!entry.inOtherProfile()) throw missingHere;
+                version=0;
+            }
+            String name=UUID.nameUUIDFromBytes(entry.component().getBytes("UTF-8")).toString();
+            File target=path("cache/icons/"+name+"-"+version+".png");
+            if (!target.isFile()) {
+                target.getParentFile().mkdirs();
+                android.graphics.drawable.Drawable icon=catalog.launcherDrawable(entry);
+                if (icon==null) return "applications-other";
+                android.graphics.Bitmap bitmap=android.graphics.Bitmap.createBitmap(64,64,android.graphics.Bitmap.Config.ARGB_8888);
+                icon.setBounds(0,0,64,64);
+                icon.draw(new android.graphics.Canvas(bitmap));
+                File tmp=File.createTempFile("icon",".png",target.getParentFile());
+                try {
+                    try (OutputStream out=new FileOutputStream(tmp)) {
+                        if (!bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out)) return "applications-other";
+                    }
+                    Files.move(tmp.toPath(),target.toPath(),StandardCopyOption.REPLACE_EXISTING);
+                } finally { bitmap.recycle(); tmp.delete(); }
+            }
+            return target.getAbsolutePath();
+        } catch (android.content.pm.PackageManager.NameNotFoundException | IOException | RuntimeException e) {
+            return "applications-other";
+        }
+    }
+    private void windowIcon(int index,String icon) throws IOException {
+        if (icon.startsWith("/")) {
+            File raw=new File(icon+".argb");
+            if (!raw.isFile()) {
+                android.graphics.Bitmap image=android.graphics.BitmapFactory.decodeFile(icon);
+                if (image!=null) {
+                    int[] pixels=new int[64*64];
+                    image.getPixels(pixels,0,64,0,0,64,64);
+                    image.recycle();
+                    try (DataOutputStream out=new DataOutputStream(new BufferedOutputStream(new FileOutputStream(raw)))) {
+                        for (int pixel:pixels) out.writeInt(pixel);
+                    }
+                }
+            }
+            text("titles/"+index+".icon",raw.getPath());
+        } else path("titles/"+index+".icon").delete();
+    }
+    private void configure() throws Exception {
+        for(String dir:new String[]{"tmp","run","data/applications","cache","config"}) path(dir).mkdirs();
+        String dir=prefix.getPath();
+        StringBuilder menu=new StringBuilder();
+        AppCatalog catalog=AppCatalog.get(context);
+        List<AppCatalog.App> entries=catalog.scan();
+        Set<String> profiledPackages=new HashSet<>();
+        for (AppCatalog.App app:entries) {
+            if (app.inOtherProfile()) profiledPackages.add(app.packageName);
+        }
+        Map<String,String> notificationIcons=new HashMap<>();
+        for (AppCatalog.App app:entries) {
+            int i=apps.size();
+            apps.add(app.component());
+            String label=app.label.replaceAll("[\\t\\r\\n]", " ");
+            if (!app.inOtherProfile() && profiledPackages.contains(app.packageName))
+                label=context.getString(com.termux.x11.app.R.string.xdesx_original_app,label);
+            String icon=launcherIcon(catalog,app);
+            if(icon.startsWith("/")) notificationIcons.putIfAbsent(app.packageInUser(),icon);
+            text("titles/"+i,label);
+            // Preserve existing layout keys for originals. Each profile owns its X selection.
+            text("titles/"+i+".class",app.inOtherProfile()?app.packageInUser():app.packageName);
+            windowIcon(i,icon);
+            menu.append(i).append('\t').append(label).append('\t').append(icon).append("\tandroid\t").append(app.component()).append('\n');
+        }
+        notifications.setIcons(notificationIcons);
+        int mac=apps.size();
+        apps.add(new ComponentName(context,XdesxMacActivity.class).flattenToString());
+        text("titles/"+mac,context.getString(com.termux.x11.app.R.string.xu_mac_screen_sharing));
+        text("titles/"+mac+".class","xdesx.mac");
+        File iconFile=path("cache/imac-v1.png");
+        if(!iconFile.isFile()) {
+            android.graphics.drawable.Drawable icon=context.getDrawable(com.termux.x11.app.R.drawable.xdesx_mac_display);
+            android.graphics.Bitmap bitmap=android.graphics.Bitmap.createBitmap(64,64,android.graphics.Bitmap.Config.ARGB_8888);
+            try(OutputStream out=new FileOutputStream(iconFile)){
+                icon.setBounds(0,0,64,64);
+                icon.draw(new android.graphics.Canvas(bitmap));
+                if(!bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out))throw new IOException("Mac icon");
+            } finally {bitmap.recycle();}
+        }
+        windowIcon(mac,iconFile.getAbsolutePath());
+        menu.append(mac).append("\t连接 Mac\t").append(iconFile.getAbsolutePath()).append("\tmac\n");
+        text("apps.tsv",menu.toString());
+        int scale=100;
+        List<String> state=path("run/panel-state").isFile()?Files.readAllLines(path("run/panel-state").toPath()):Collections.emptyList();
+        if(!state.isEmpty())scale=Integer.parseInt(state.get(0));
+        String[] options=state.size()>3 ? state.get(3).split(" ") : new String[0];
+        boolean dark=options.length>10 && "1".equals(options[10]);
+        text("config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml",
+            "<channel name='xfwm4' version='1.0'><property name='general' type='empty'><property name='box_resize' type='bool' value='true'/>"+
+            "<property name='theme' type='string' value='Xdesx"+(dark?"Dark":"")+scale+"'/>"+
+            "<property name='show_frame_shadow' type='bool' value='false'/><property name='show_dock_shadow' type='bool' value='false'/></property></channel>");
+        try(InputStream in=context.getAssets().open("xdesx/panel.xml"); BufferedReader r=new BufferedReader(new InputStreamReader(in))) {
+            StringBuilder xml=new StringBuilder(); String line; while((line=r.readLine())!=null) xml.append(line);
+            text("config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml",xml.toString().replace("@SIZE@",String.valueOf((36*scale+50)/100)));
+        }
+        text("fonts.conf","<fontconfig><dir>"+dir+"/share/fonts</dir><dir>/system/fonts</dir><alias><family>sans-serif</family><prefer><family>Source Han Sans CN</family><family>Roboto</family><family>Noto Sans CJK SC</family></prefer></alias><cachedir>"+dir+"/cache/fonts</cachedir></fontconfig>");
+        text("dbus.conf","<busconfig><type>session</type><listen>unix:path="+dir+"/run/bus</listen><auth>EXTERNAL</auth>"+
+            "<servicedir>"+dir+"/services</servicedir><policy context=\"default\"><allow send_destination=\"*\"/><allow receive_sender=\"*\"/><allow own=\"*\"/></policy></busconfig>");
+        text("services/org.xfce.Xfconf.service","[D-BUS Service]\nName=org.xfce.Xfconf\nExec="+dir+"/lib/xfce4/xfconf/xfconfd\n");
+    }
+    /** Use the launcher's X client so the same selection also restores a minimized window. */
+    boolean requestAppWindow(String pkg, int user) {
+        if (closed || socket == null) return false;
+        String suffix=user==android.os.Process.myUserHandle().hashCode() ? "" : "@"+user;
+        for (int i=0;i<apps.size();i++) {
+            String component=apps.get(i);
+            int at=component.lastIndexOf('@');
+            if (!component.startsWith(pkg+"/") || !(at<0?"":component.substring(at)).equals(suffix)) continue;
+            ProcessBuilder client=new ProcessBuilder(path("bin/xdesx-window").getPath(),
+                    Integer.toString(i),path("titles/"+i).getPath()).directory(prefix);
+            Map<String,String> env=client.environment();
+            env.remove("LD_PRELOAD");
+            env.put("DISPLAY",":19");
+            env.put("TMPDIR",path("tmp").getPath());
+            env.put("XDESX_MENU",socketName);
+            env.put("LD_LIBRARY_PATH",path("lib").getPath());
+            client.redirectErrorStream(true).redirectOutput(new File("/dev/null"));
+            try { client.start(); return true; }
+            catch (IOException | RuntimeException e) { android.util.Log.w("XDesX","activate notification window",e); return false; }
+        }
+        return false;
+    }
+
+    void run(Menu menu) throws Exception {
+        unpack(); configure();
+        String dir=prefix.getPath();
+        ProcessBuilder b=new ProcessBuilder("/system/bin/sh",path("session.sh").getPath()).directory(prefix);
+        Map<String,String> env=b.environment();
+        env.put("PATH",dir+"/bin:/system/bin"); env.put("HOME",dir); env.put("TMPDIR",dir+"/tmp");
+        env.put("LD_LIBRARY_PATH",dir+"/lib"); env.put("XDG_CONFIG_HOME",dir+"/config"); env.put("XDG_CONFIG_DIRS",dir+"/etc/xdg");
+        env.put("XDG_DATA_HOME",dir+"/data"); env.put("XDG_DATA_DIRS",dir+"/share"); env.put("XDG_RUNTIME_DIR",dir+"/run");
+        env.put("XDG_CACHE_HOME",dir+"/cache"); env.put("FONTCONFIG_FILE",dir+"/fonts.conf");
+        env.put("XKB_CONFIG_ROOT",dir+"/share/xkeyboard-config-2"); env.put("DBUS_SESSION_BUS_ADDRESS","unix:path="+dir+"/run/bus");
+        env.put("XCURSOR_THEME","Xdesx"); env.put("XCURSOR_PATH",dir+"/share/icons");
+        env.put("XDESK_AUDIO_SOCKET",dir+"/linux-tmp/xdesk-audio");
+        env.put("DISPLAY",":19"); env.put("GIO_USE_VFS","local"); env.put("GDK_BACKEND","x11"); env.put("NO_AT_BRIDGE","1");
+        env.put("GSETTINGS_SCHEMA_DIR",dir+"/share/glib-2.0/schemas"); env.put("CLASSPATH",context.getApplicationInfo().sourceDir);
+        env.put("TERMUX_X11_GLAMOR","1"); env.put("XDESX_MENU",socketName);
+        File logs=context.getExternalFilesDir(null);
+        b.redirectErrorStream(true).redirectOutput(logs==null?path("session.log"):new File(logs,"xdesx-session.log"));
+        synchronized(this) {
+            if (closed) return;
+            socket=new LocalServerSocket(socketName);
+            session=b.start();
+        }
+        try {
+            while (true) {
+                try(LocalSocket peer=socket.accept()) {
+                    if(peer.getPeerCredentials().getUid()!=Process.myUid()) continue;
+                    peer.setSoTimeout(2000);
+                    String line=new BufferedReader(new InputStreamReader(peer.getInputStream(),"UTF-8")).readLine();
+                    if("notify-list".equals(line)) {
+                        try {peer.getOutputStream().write(notifications.rows());} catch(IOException ignored) {}
+                        continue;
+                    }
+                    if(line!=null && line.matches("action (caret -?[0-9]{1,6} -?[0-9]{1,6} [0-9]{1,4}|notify-(access|names|summary|rebind|(open|read|dismiss)-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})|mac-save-[A-Za-z0-9+/=]{1,4096}|mac-remove-[0-9a-f]{8}|cursor-image|wallpaper-pick|linux-storage|linux-catalog|linux-restart|linux-install|linux-cancel|linux-reset|linux-remove|linux-refresh|linux-status|linux-region-[A-Za-z0-9+/=]{1,512}|linux-ssh-(on|off|lan-on|lan-off|retry|(add|del)-[A-Za-z0-9+/=]{1,8192})|linux-(full-)?[0-9a-f]{32}|recover|padprofile-[01]|(mouse|pad)-(75|100|150)|(reverse|remember)-(0|1)|limit-(0|2|3|4|6)|ime-picker|ime-set-[0-9a-f]{32}|exit-desktop|x-fullscreen-(on|off)|lang-[0-3]|appearance-[0-2]|scale-(100|133|167|200)|(rotate|keepRotation)-[0-3]|render-(50|75|100)|confirm-(50|75|100)|full-[0-9a-f]{32})")) {
+                        menu.selected("action",line.substring(7)); continue;
+                    }
+                    if(line==null || !line.matches("[0-9a-f]{32} (hdmi:)?(mac-[0-9a-f]{8}|[0-9]{1,6})")) continue;
+                    String id=line.substring(33);
+                    boolean fullscreen=id.startsWith("hdmi:");
+                    if(fullscreen) id=id.substring(5);
+                    String target;
+                    if(id.startsWith("mac-")) {
+                        String host=id.substring(4);
+                        if(com.termux.x11.screenshare.ScreenShareStore.find(context,host)==null) continue;
+                        target=new ComponentName(context,XdesxMacActivity.class).flattenToString()+"#"+host;
+                    } else {
+                        int i=Integer.parseInt(id);
+                        if(i>=apps.size()) continue;
+                        target=apps.get(i);
+                    }
+                    menu.selected(line.substring(0,32),(fullscreen?"hdmi:":"")+target);
+                }
+            }
+        } finally { close(); }
+    }
+    synchronized void close() {
+        closed=true;
+        if(socket!=null) try { socket.close(); } catch(IOException ignored) {}
+        if(session!=null) try { session.getOutputStream().close(); } catch(IOException ignored) {}
+    }
+}

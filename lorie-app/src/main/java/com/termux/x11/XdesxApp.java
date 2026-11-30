@@ -1,0 +1,156 @@
+package com.termux.x11;
+
+import android.app.Activity;
+import android.app.Application;
+import android.content.Context;
+import android.content.res.Configuration;
+import android.content.res.Resources;
+import android.os.Bundle;
+import java.util.Locale;
+import java.util.WeakHashMap;
+
+/** Apply desktop language inside our process. A framework locale relaunch tears down the X session. */
+public final class XdesxApp extends LorieApp implements Application.ActivityLifecycleCallbacks {
+    private final WeakHashMap<Activity,Boolean> screens=new WeakHashMap<>();
+
+    @Override protected boolean showX11ControlsNotification() { return false; }
+
+    @Override public void onCreate() {
+        super.onCreate();
+        refreshLanguage();
+        Style.applyAppearance(this, Style.usesDark(this, getSharedPreferences("xdesx-panel", MODE_PRIVATE).getInt("appearance", 0)));
+        registerActivityLifecycleCallbacks(this);
+    }
+    private void localize(Context screen) {
+        int choice=getSharedPreferences("xdesx-panel",MODE_PRIVATE).getInt("language",0);
+        Locale locale=choice==1?Locale.ENGLISH:choice==2?Locale.SIMPLIFIED_CHINESE:
+            choice==3?Locale.TRADITIONAL_CHINESE:Resources.getSystem().getConfiguration().getLocales().get(0);
+        Resources res=screen.getResources();
+        Configuration config=new Configuration(res.getConfiguration());
+        if(locale.equals(config.getLocales().get(0)))return;
+        config.setLocale(locale);
+        res.updateConfiguration(config,res.getDisplayMetrics());
+    }
+    private IInjector clipboardInjector;
+    private int clipboardSessions;
+
+    synchronized void clipboardInjector(IInjector injector) {
+        clipboardInjector = injector;
+        if (clipboardSessions > 0) watchClipboard(true);
+    }
+
+    public synchronized void macClipboardSession(boolean open) {
+        if (open) {
+            if (++clipboardSessions == 1) watchClipboard(true);
+        } else if (--clipboardSessions == 0) watchClipboard(false);
+    }
+
+    private void watchClipboard(boolean enable) {
+        if (clipboardInjector == null) return;
+        try { clipboardInjector.watchClipboard(enable); }
+        catch (android.os.RemoteException e) { android.util.Log.w("XDesX","Clipboard listener unavailable",e); }
+    }
+
+    XdesxActivity desktopController;
+    private XdesxCarActivity carOwner;
+    android.view.Surface carSurface;
+    int carWidth, carHeight;
+
+    void carOutput(XdesxCarActivity owner, android.view.Surface surface, int width, int height) {
+        if (surface == null && owner != carOwner) return;
+        carOwner = surface == null ? null : owner;
+        carSurface = surface;
+        carWidth = width;
+        carHeight = height;
+        if (desktopController != null) desktopController.updateCarSurface();
+    }
+
+    int activeDesktopDisplay = android.view.Display.INVALID_DISPLAY;
+    int phoneDesktopId = android.view.Display.INVALID_DISPLAY;
+    public int desktopScale(){
+        if (phoneDesktopId >= 0) return getSharedPreferences("xdesx-panel",MODE_PRIVATE).getInt("phone-desktop/scale",133);
+        android.view.Display hdmi=TargetDisplay.real(getSystemService(android.hardware.display.DisplayManager.class));
+        return hdmi==null?100:getSharedPreferences("xdesx-panel",MODE_PRIVATE).getInt(ScreenProfiles.wiredKey(hdmi)+"/scale",133);
+    }
+    void refreshLanguage() {
+        localize(this);
+        for(Activity screen:screens.keySet())localize(screen);
+    }
+    @Override public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        refreshLanguage();
+        Style.applyAppearance(this, Style.usesDark(this, getSharedPreferences("xdesx-panel", MODE_PRIVATE).getInt("appearance", 0)));
+    }
+    @Override public void onActivityPreCreated(Activity screen,Bundle state) {
+        screens.put(screen,true);
+        localize(screen);
+    }
+    @Override public void onActivityDestroyed(Activity screen){screens.remove(screen);}
+    @Override public void onActivityCreated(Activity screen,Bundle state){}
+    private Activity visibleDesktop, unfocusableHost;
+    private int editorHostDisplay=-1;
+    private final android.os.Handler main=new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable refreshEditorHost=this::syncEditorHost;
+
+    void editorHostDisplay(int display) {
+        editorHostDisplay=display;
+        syncEditorHost();
+    }
+
+    void syncEditorHost() {
+        if (android.os.Looper.myLooper()!=android.os.Looper.getMainLooper()) {
+            main.post(refreshEditorHost);
+            return;
+        }
+        XdesxWindow active=XdesxWindow.focused();
+        // A mouse down on a focusable HDMI Activity raises X before it forwards the event.
+        // Chrome dismisses the active menu on that blur. Leave X touchable and give its
+        // keyboard focus back as soon as the Android client stops owning the editor.
+        Activity target=editorHostDisplay>0 && desktopVisible(editorHostDisplay) && active!=null && active.ownsAndroidEditor()
+                ? visibleDesktop : null;
+        if (unfocusableHost==target) return;
+        int flag=android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+        if (unfocusableHost!=null) {
+            if (!unfocusableHost.isDestroyed()) unfocusableHost.getWindow().clearFlags(flag);
+            unfocusableHost=null;
+        }
+        if (target!=null && (target.getWindow().getAttributes().flags & flag)==0) {
+            target.getWindow().addFlags(flag);
+            unfocusableHost=target;
+        }
+    }
+    private final java.util.Set<Activity> externalLogins=new java.util.HashSet<>();
+    private Runnable desktopChanged;
+    void observeDesktop(Runnable listener) {desktopChanged=listener;}
+    boolean desktopVisible(int display) {
+        return externalLogins.isEmpty() && visibleDesktop!=null && visibleDesktop.getDisplay()!=null &&
+            visibleDesktop.getDisplay().getDisplayId()==display;
+    }
+    @Override public void onActivityStarted(Activity screen){
+        if(screen instanceof com.termux.x11.screenshare.ScreenShareLoginActivity &&
+                screen.getIntent().hasExtra(com.termux.x11.screenshare.ScreenShareLoginActivity.EXTRA_DISPLAY)) {
+            externalLogins.add(screen);
+            syncEditorHost();
+            if(desktopChanged!=null)desktopChanged.run();
+        }
+        if(screen instanceof MainActivity && screen.getIntent().getBooleanExtra("xdesx_quiet",false)){
+            visibleDesktop=screen;
+            syncEditorHost();
+            if(desktopChanged!=null)desktopChanged.run();
+        }
+    }
+    @Override public void onActivityResumed(Activity screen){}
+    @Override public void onActivityPaused(Activity screen){}
+    @Override public void onActivityStopped(Activity screen){
+        if(externalLogins.remove(screen)){
+            syncEditorHost();
+            if(desktopChanged!=null)desktopChanged.run();
+        }
+        if(visibleDesktop==screen){
+            visibleDesktop=null;
+            syncEditorHost();
+            if(desktopChanged!=null)desktopChanged.run();
+        }
+    }
+    @Override public void onActivitySaveInstanceState(Activity screen,Bundle state){}
+}

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- English is the default; values-zh-rCN has the same names in Simplified Chinese -->
+<resources>
+    <string name="app_name">XDesk Receiver</string>
+    <string name="idle_hint">Open XDesk on your phone and choose this display</string>
+    <string name="idle_address">Address: %1$s</string>
+    <string name="idle_no_network">No network connection</string>
+    <string name="idle_port_busy">Port %1$d is in use by another app</string>
+    <string name="idle_options">Long-press or press Menu for options · Back exits</string>
+    <string name="pairing_title">Pair with %1$s</string>
+    <string name="pairing_hint">Enter this code in XDesk on the phone</string>
+    <string name="pairing_wrong">Wrong code, try again</string>
+    <string name="pairing_remember">Pair once: this phone will not ask again</string>
+    <string name="connecting">Connecting to %1$s…</string>
+    <string name="cannot_decode">This device cannot play the video from %1$s (%2$d×%3$d)</string>
+    <string name="menu_rename">Rename this receiver</string>
+    <string name="menu_forget">Forget paired phones</string>
+    <string name="options_title">Receiver options</string>
+    <string name="options_remote">Remote: up/down to choose · OK · Back closes</string>
+    <string name="forgotten">Paired phones forgotten. They will need a new code.</string>
+    <string name="ok">OK</string>
+    <string name="cancel">Cancel</string>
+    <string name="menu_control_on">Control the phone from this device</string>
+    <string name="menu_control_off">Stop controlling the phone from this device</string>
+    <string name="control_on">From the next connection, this device\'s touch screen, mouse and keyboard control the phone</string>
+    <string name="control_off">From the next connection, this device only shows the picture</string>
+    <string name="bar_keyboard">Keyboard</string>
+    <string name="bar_touchpad">Like a computer</string>
+    <string name="bar_direct">Like a tablet</string>
+    <string name="bar_back">Back</string>
+    <string name="bar_home">Home</string>
+    <string name="bar_overview">Launchpad</string>
+    <string name="bar_switcher">Switcher</string>
+    <string name="bar_disconnect">Disconnect</string>
+    <string name="file_saved">Saved to %1$s</string>
+</resources>

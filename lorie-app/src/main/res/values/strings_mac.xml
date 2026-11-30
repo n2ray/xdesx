@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mac content (DISPLAY.md §1.3): Sill streams, pairing and settings -->
+<resources>
+    <string name="xd_mac_add">Add Mac</string>
+    <string name="xd_mac_add_address">Enter its address</string>
+    <string name="xd_mac_repair_title">Pair %1$s again?</string>
+    <string name="xd_mac_repair_address">At its saved address (%1$s)</string>
+    <string name="xd_mac_repair_note">For a Mac that changed identity</string>
+    <string name="xd_mac_add_note">Needs Sill 0.6.1 or later on the Mac. Over Tailscale use the Mac\'s 100.x address</string>
+    <string name="xd_mac_scan">Scan QR code</string>
+    <string name="xd_mac_scan_note">Scan the QR code in Sill\'s pairing window on the Mac (Pair iPhone or iPad…)</string>
+    <string name="xd_mac_ask">Ask the Mac for a code</string>
+    <string name="xd_mac_ask_asking">Asking the Mac to show a code…</string>
+    <string name="xd_mac_ask_shown">The Mac is showing a code now. Type it and pair</string>
+    <string name="xd_mac_ask_locked">The Mac is locked. Unlock it first</string>
+    <string name="xd_mac_ask_busy">The Mac is busy. Try again in a moment</string>
+    <string name="xd_mac_ask_denied">The Mac did not show a code. Choose Pair iPhone or iPad… in Sill on the Mac</string>
+    <string name="xd_mac_ask_failed">Could not reach the Mac to ask for a code</string>
+    <string name="xd_mac_bad_link">That is not a Sill pairing link</string>
+    <string name="xd_mac_link_no_address">This pairing link has no address on it. Add the Mac by its address and pair with the code instead</string>
+    <string name="xd_mac_link_title">Pair this Mac?</string>
+    <string name="xd_mac_link_trust">Only trust pairing links from your own Mac</string>
+    <string name="xd_mac_link_failed">Pairing failed: %1$s. The Mac\'s pairing window may have moved on; scan its newest code</string>
+    <string name="xd_mac_scan_unavailable">Scanning is not available here</string>
+    <string name="xd_mac_scan_busy">A scan is already open</string>
+    <string name="xd_mac_scan_title">Scan the Sill pairing code</string>
+    <string name="xd_mac_scan_status">Put the code from the Mac\'s screen in the frame</string>
+    <string name="xd_mac_scan_bad">That is not a Sill pairing code</string>
+    <string name="xd_mac_scan_camera_error">Cannot open the camera. Add the Mac by its address instead</string>
+    <string name="xd_mac_scan_no_camera">This device has no camera. Add the Mac by its address instead</string>
+    <string name="xd_mac_scan_denied">The camera is not allowed. Allow it, or add the Mac by its address instead</string>
+    <string name="xd_mac_address_note">The Mac\'s address, and its port if Sill\'s Remote Access port is not 7455</string>
+    <string name="xd_mac_next">Next</string>
+    <string name="xd_mac_code">Pairing code</string>
+    <string name="xd_mac_code_note">On the Mac choose Sill › Pair iPhone or iPad…, then type the 12 digits it shows</string>
+    <string name="xd_mac_pair">Pair</string>
+    <string name="xd_mac_bad_address">That is not an address. Write it as 100.64.0.1 or mac.local:7455</string>
+    <string name="xd_mac_bad_code">The code has 12 digits; check for a typo</string>
+    <string name="xd_mac_pairing">Pairing with the Mac…</string>
+    <string name="xd_mac_paired">Paired with %1$s</string>
+    <string name="xd_mac_wrong_code">Wrong code. Check the digits on the Mac and try again</string>
+    <string name="xd_mac_no_window">The Mac is not showing a pairing code. Choose Pair iPhone or iPad… in Sill on the Mac first</string>
+    <string name="xd_mac_busy">The Mac is busy with another pairing. Try again in a moment</string>
+    <string name="xd_mac_pair_failed">Pairing failed: %1$s</string>
+    <string name="xd_mac_fit">Fit to screen</string>
+    <string name="xd_mac_fit_note">The Mac window takes this screen\'s size while streaming</string>
+    <string name="xd_mac_phone_ime">Keyboard types with the phone\'s input method</string>
+    <string name="xd_mac_phone_ime_note">Follow global: use the Input settings\' “Keyboard through the phone\'s input method”. Off: a keyboard on the phone types with this Mac\'s own input method, its candidates on the Mac\'s picture, at the text. On: the phone\'s input method composes, candidates on the phone. The phone\'s soft keyboard always uses the phone\'s</string>
+    <string name="xd_mac_remove_note">To connect again you pair again. Remove XDesk in Sill\'s Devices on the Mac too</string>
+    <string name="xd_mac_remove_row_note">Connecting again needs pairing</string>
+    <string name="xd_mac_screen">Screen</string>
+    <string name="xd_mac_addresses">Addresses</string>
+    <string name="xd_mac_paired_address">Paired at</string>
+    <string name="xd_mac_addr_lan">Local network</string>
+    <string name="xd_mac_addr_vpn">VPN</string>
+    <string name="xd_mac_addr_vpn_tailscale">VPN (Tailscale)</string>
+    <string name="xd_mac_addr_internet">Internet</string>
+    <string name="xd_mac_addr_remembered">Remembered from an older list</string>
+    <string name="xd_mac_addr_last_worked">Last worked</string>
+    <string name="xd_mac_section_one">Mac「%1$s」</string>
+    <string name="xd_mac_desktop">%1$s desktop</string>
+    <string name="xd_mac_display">%1$s display %2$d</string>
+    <string name="xd_mac_offline">Not connected</string>
+    <string name="xd_mac_locked_short">Locked</string>
+    <string name="xd_mac_not_paired">This Mac is not paired any more</string>
+    <string name="xd_mac_cannot_connect">Cannot reach %1$s. Is the Mac awake and Sill running?</string>
+    <string name="xd_mac_cannot_connect_because">Cannot reach %1$s: %2$s</string>
+    <string name="xd_mac_connecting">Connecting to %1$s…</string>
+    <string name="xd_mac_locked">%1$s is locked. Unlock it on the Mac</string>
+    <string name="xd_mac_other_user">Another user is on this Mac\'s screen. Log in to your account on the Mac</string>
+    <string name="xd_mac_opening">Opening…</string>
+    <string name="xd_mac_launch_failed">The app did not open a window</string>
+    <string name="xd_mac_taken">Another device is showing this Mac now. Tap here to take it back</string>
+    <string name="xd_mac_waiting_picture">Waiting for %1$s to send its screen (its display may be asleep). Tap here to ask again</string>
+    <string name="xd_mac_window_closed">This window was closed on the Mac</string>
+    <!-- The app's menu bar (MACMENU.md): the ≡ button, the bar overlay, the phone's list -->
+    <string name="xd_mac_menu">Menu</string>
+    <string name="xd_mac_menu_note">The Mac\'s menu bar as a list on the phone</string>
+    <string name="xd_mac_menu_title">Mac menus</string>
+    <string name="xd_mac_menu_back">Back</string>
+    <string name="xd_mac_menu_loading">Loading…</string>
+    <string name="xd_mac_menu_changed">The menus changed. Open the menu again.</string>
+    <string name="xd_mac_menu_no_answer">The Mac did not answer.</string>
+    <string name="xd_mac_menu_unavailable">Open the Mac menu in XDesk on the phone</string>
+    <string name="xd_mac_menu_no_access">Turn on “Accessibility”: on the Mac, allow Sill under System Settings › Privacy &amp; Security › Accessibility</string>
+    <!-- Quitting an app (Sill's menu protocol, MacClient.quitApp) -->
+    <string name="xd_mac_quitting">Quitting %1$s…</string>
+    <string name="xd_mac_quit_save">%1$s has unsaved work. Please answer its dialog on the Mac</string>
+    <string name="xd_mac_quit_no_access">Turn on “Accessibility”: on the Mac, allow Sill under System Settings › Privacy &amp; Security › Accessibility, so quitting apps is reliable. This time XDesk sent ⌘Q instead</string>
+    <string name="xd_mac_quit_no_menus">The app has no menu bar to quit it from</string>
+    <string name="xd_mac_quit_no_item">The app\'s menu has no Quit item</string>
+    <string name="xd_mac_quit_no_answer">The Mac did not answer the menu request</string>
+    <string name="xd_mac_quit_failed">Could not quit %1$s: %2$s</string>
+    <string name="xd_mac_unpaired">The Mac removed XDesk. Open the Mac in XDesk settings › Devices and pair it again there</string>
+    <string name="xd_mac_identity_changed">The Mac\'s identity changed. Remove it and pair again</string>
+    <string name="xd_mac_remote_off">Remote Access is off on the Mac</string>
+    <string name="xd_mac_quit">Sill quit on the Mac</string>
+    <!-- Picture and sound: Sill's settings for one Mac (MacStreamSettings) -->
+    <string name="xd_mac_stream">Picture and sound</string>
+    <string name="xd_mac_stream_note">Quality, resolution, frame rate, sound</string>
+    <string name="xd_mac_stream_title">%1$s: picture and sound</string>
+    <string name="xd_mac_stream_now">Now</string>
+    <string name="xd_mac_stream_waiting">Connecting to the Mac to read its settings…</string>
+    <string name="xd_mac_stream_offline">Not connected. These are the settings the Mac had last time; connect to change them</string>
+    <string name="xd_mac_stream_idle">Connected. Nothing is streaming</string>
+    <string name="xd_mac_stream_running">Streaming %1$d×%2$d at %3$d fps, %4$d Mbps</string>
+    <string name="xd_mac_stream_on_virtual">From Sill\'s virtual display</string>
+    <string name="xd_mac_rtt">Round trip</string>
+    <string name="xd_mac_rtt_ms">%1$d ms</string>
+    <string name="xd_mac_rtt_none">–</string>
+    <string name="xd_mac_rtt_slow">The round trip time stays high, so the picture may be slow. Try a lower quality or resolution</string>
+    <string name="xd_mac_software_encoder">The Mac\'s hardware encoder is busy or not answering. It encodes in software for now, so quality or frame rate may be limited</string>
+    <string name="xd_mac_link_behind">The Mac reports that the connection cannot carry this quality. Try a lower quality or resolution</string>
+    <string name="xd_mac_link_behind_home">The connection cannot carry this quality. The Mac uses its at-home quality because a device at home is connected</string>
+    <string name="xd_mac_link_behind_suggest">The Mac reports that the connection cannot carry this quality</string>
+    <string name="xd_mac_link_use">Tap to use %1$s</string>
+    <string name="xd_mac_away">The Mac counts this connection as away from home: quality and resolution here set its away quality</string>
+    <string name="xd_mac_picture">Picture (the Mac\'s settings, shared by every device)</string>
+    <string name="xd_mac_quality">Quality</string>
+    <string name="xd_mac_quality_note">The bitrate doubles at 120 fps</string>
+    <string name="xd_mac_quality_fast_note">Ultra and Extreme need the USB cable or very fast Wi‑Fi; if the picture lags, step down</string>
+    <string name="xd_mac_quality_custom">Custom</string>
+    <string-array name="xd_mac_quality_names">
+        <item>Low</item>
+        <item>Efficient</item>
+        <item>Balanced</item>
+        <item>High</item>
+        <item>Pro</item>
+        <item>Ultra</item>
+        <item>Extreme</item>
+    </string-array>
+    <string name="xd_mac_scale">Resolution</string>
+    <string name="xd_mac_scale_note">Retina sends twice the pixels each way</string>
+    <string name="xd_mac_scale_retina">Retina</string>
+    <string name="xd_mac_scale_standard">Standard</string>
+    <string name="xd_mac_fps">Frame rate limit</string>
+    <string name="xd_mac_fps_note">The most the Mac sends to any device. Each device still gets its own screen\'s rate below it</string>
+    <string name="xd_mac_fps_value">%1$d fps</string>
+    <string name="xd_mac_speed">Prioritise encoding speed</string>
+    <string name="xd_mac_speed_note">Less delay; the picture may be softer</string>
+    <string name="xd_mac_virtual">Virtual display</string>
+    <string name="xd_mac_virtual_note">An invisible display for the stream</string>
+    <string name="xd_mac_virtual_unavailable">This Mac cannot use the virtual display</string>
+    <string name="xd_mac_this_device">This device</string>
+    <string name="xd_mac_cap">Frame rate asked for</string>
+    <string name="xd_mac_cap_note">A lower rate needs less of the network and of both devices. The Mac sends the highest rate any connected device asks for, up to its limit</string>
+    <string name="xd_mac_cap_screen">Screen\'s own</string>
+    <string name="xd_mac_sound">Sound</string>
+    <string name="xd_mac_send_audio">Mac sends sound (beta)</string>
+    <string name="xd_mac_send_audio_note">The Mac keeps playing it too</string>
+    <string name="xd_mac_send_audio_update">Update Sill on the Mac to use sound</string>
+    <string name="xd_mac_play_sound">Play the Mac\'s sound here (experimental)</string>
+    <string name="xd_mac_play_sound_note">Through XDesk\'s sound output</string>
+    <string name="xd_mac_play_sound_unsupported">This phone has no AAC‑ELD decoder</string>
+    <string name="xd_mac_mute">Mute this device</string>
+    <string name="xd_mac_mute_note">Does not affect the Mac</string>
+    <string name="xd_mac_sound_muted_headphones">Headphones disconnected, the Mac\'s sound is muted on this device</string>
+    <string name="xd_mac_stream_about">About these settings</string>
+    <!-- Quick quality modes (AutoQuality) and auto quality: XDesk's own, on top of the Mac's settings -->
+    <string name="xd_mac_mode">Quick quality</string>
+    <string name="xd_mac_mode_custom_now">Now: Custom (set on the Mac or by hand)</string>
+    <string name="xd_mac_mode_note">One tap between Sharp, Balanced and Smooth. These are the Mac\'s settings, so they hold for every device connected to it; with a Mac on the external screen, Ctrl+Alt+Q cycles them</string>
+    <string-array name="xd_mac_mode_names">
+        <item>Sharp</item>
+        <item>Balanced</item>
+        <item>Smooth</item>
+    </string-array>
+    <string name="xd_mac_mode_flash">Quality: %1$s</string>
+    <string name="xd_mac_auto">Lower quality automatically on a weak link</string>
+    <string name="xd_mac_auto_note">One step down when it cannot keep up; back up when steady</string>
+    <string name="xd_mac_smooth">Smooth playback</string>
+    <string name="xd_mac_smooth_note">Shown evenly, at most 50 ms later</string>
+    <string name="xd_mac_auto_lowered">Link slowed: quality lowered to %1$s</string>
+    <string name="xd_mac_auto_lowered_generic">Link slowed: quality lowered automatically</string>
+    <string name="xd_mac_auto_raised">Link recovered: quality back to %1$s</string>
+    <string name="xd_mac_stream_kept">Picture and “Mac sends sound” are the Mac\'s own settings: they hold for every device connected to it, Sill on the Mac keeps them, and its menu changes them too</string>
+    <string name="xd_mac_stream_kept_session">Picture and “Mac sends sound” are the Mac\'s own settings: they hold for every device connected to it, until Sill\'s host on the Mac quits</string>
+    <string name="xd_mac_on">On</string>
+    <string name="xd_mac_off">Off</string>
+    <string name="xd_mac_set_waiting">Waiting for the Mac…</string>
+    <string name="xd_mac_set_refused">The Mac did not take this setting</string>
+    <string name="xd_mac_set_timeout">The Mac did not confirm the setting. Try again</string>
+    <string name="xd_mac_set_failed">The setting could not be sent</string>
+</resources>

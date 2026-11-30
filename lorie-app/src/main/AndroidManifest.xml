@@ -1,0 +1,159 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- 自己打开无线调试之前，看有没有 Wi-Fi -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 外接屏上放 Mac 画面时按住 Wi-Fi 低延迟模式（MacClient） -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- 外接屏上的光标（只有运行安卓应用时用） -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- 通知中心里的勿扰开关（NOTIFY.md §4），用户在系统设置里授权 -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <!-- libadb 没写 targetSdk，manifest 合并时会替它补上这些。XDesk 用不着 -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" tools:node="remove" />
+    <queries>
+        <package android:name="com.termux" />
+        <package android:name="moe.shizuku.privileged.api" />
+        <!-- 选择界面列出可启动的安卓应用 -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+    <application android:name="com.termux.x11.XdesxApp" tools:replace="android:name"
+        android:icon="@drawable/xdesx_icon"
+        android:localeConfig="@xml/locales_config"
+        android:label="xdesx"
+        android:roundIcon="@drawable/xdesx_icon"
+        android:supportsRtl="true"
+        android:theme="@style/LorieAppTheme"
+        android:hardwareAccelerated="true"
+        android:appCategory="game">
+        <provider android:name="com.termux.x11.XdesxFiles"
+            android:authorities="${applicationId}.files" android:exported="true"
+            android:grantUriPermissions="true" android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER" /></intent-filter>
+        </provider>
+        <provider android:name="com.termux.x11.AndroidFrameProbe"
+            android:authorities="${applicationId}.androidframe"
+            android:exported="true" android:permission="android.permission.DUMP" />
+        <meta-data android:name="com.samsung.android.multidisplay.keep_process_alive" android:value="false" />
+        <activity android:name="com.termux.x11.XdesxMacActivity" android:label="@string/xu_mac_screen_sharing"
+            android:exported="false" android:allowEmbedded="true" android:resizeableActivity="true"
+            android:taskAffinity=".XdesxMac" android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden"
+            android:theme="@style/XdesxFullScreen" />
+        <activity android:name="com.termux.x11.XdesxActivity" android:label="xdesx"
+            android:theme="@style/XdesxController" android:exported="true"
+            android:launchMode="singleTask" android:taskAffinity=".Xdesx"
+            android:windowSoftInputMode="stateUnchanged|adjustNothing"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|touchscreen|keyboard|keyboardHidden|navigation|density|locale|layoutDirection|uiMode|colorMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <!-- stopWithTask 必须是 false，否则划掉任务时收不到 onTaskRemoved -->
+        <service android:name="com.termux.x11.DesktopService" android:exported="false" android:foregroundServiceType="mediaPlayback" android:stopWithTask="false" />
+        <service android:name="com.termux.x11.XdesxLinuxService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-started Ubuntu desktop application session" />
+        </service>
+        <service android:name="com.termux.x11.LinuxService" android:exported="false" android:foregroundServiceType="mediaPlayback|specialUse" android:stopWithTask="false">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled SSH access to the on-device Ubuntu environment" />
+        </service>
+        <!-- 外屏上的通知（NOTIFY.md）：系统在用户给了通知使用权后绑定它，所以必须导出（BIND 权限只允许系统绑） -->
+        <service android:name="com.termux.x11.NotifyService" android:exported="true" android:label="@string/xd_notify_service"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+        <!-- 外接屏最底层的仪表盘。自己一个任务，不进最近任务 -->
+        <activity
+            android:name="com.termux.x11.DashboardActivity"
+            android:label="XDesk"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:launchMode="singleTask"
+            android:taskAffinity=".XDeskDashboard"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation|uiMode|smallestScreenSize|screenLayout|density|fontScale|locale|layoutDirection"
+            android:exported="false" />
+        <!-- DISPLAY.md §15 的分屏原型：外接屏上两个虚拟显示器并排，各跑一个安卓应用，画面由这个窗口画 -->
+        <activity
+            android:name="com.termux.x11.SplitStageActivity"
+            android:label="XDesk"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
+            android:launchMode="singleTask"
+            android:taskAffinity=".XDeskSplit"
+            android:excludeFromRecents="true"
+            android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation|uiMode|smallestScreenSize|screenLayout|density"
+            android:exported="false" />
+        <!-- 外接屏上经 macOS 自带屏幕共享连的 Mac（H.264 硬解到 SurfaceView）。自己一个任务，不进最近任务 -->
+        <activity
+            android:name="com.termux.x11.screenshare.ScreenShareActivity"
+            android:label="Mac"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
+            android:taskAffinity=".XDeskScreenShare"
+            android:excludeFromRecents="true"
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation|uiMode|smallestScreenSize|screenLayout|density|fontScale|locale|layoutDirection"
+            android:exported="false" />
+        <!-- 手机上输入屏幕共享的 Mac 密码（只在内存里交给这次认证，不保存、不进截图） -->
+        <activity
+            android:name="com.termux.x11.screenshare.ScreenShareLoginActivity"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:taskAffinity=".XDeskScreenShareLogin"
+            android:excludeFromRecents="true"
+            android:windowSoftInputMode="stateAlwaysVisible"
+            android:exported="false" />
+        <!-- Android Auto 停车时的入口（手机 Android 15 以上）。Android Auto 目前只开放游戏这一类，所以 application 标了 game -->
+        <activity
+            android:name="com.termux.x11.XdesxCarActivity"
+            android:label="xdesx"
+            android:icon="@drawable/xdesx_icon"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:launchMode="singleTask"
+            android:taskAffinity=".XDeskCar"
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation|uiMode|smallestScreenSize|screenLayout|density"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.CAR_LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- 用户在系统设置里配对时找端口、收配对码。启动 shell 服务不靠它 -->
+        <service android:name="com.termux.x11.PairingService" android:exported="false" android:foregroundServiceType="shortService" />
+        <receiver android:name="com.termux.x11.TermuxResultReceiver" android:exported="false" />
+        <!-- 电脑端经 USB 调试发来，只有 shell 身份有这个权限 -->
+        <!-- 上游给 termux-x11-preference 用的，导出后任何应用都能改设置，比如悄悄打开无障碍服务。XDesk 和 xdesk 命令都不用它 -->
+        <receiver android:name="com.termux.x11.LoriePreferences$Receiver" android:exported="false" tools:node="merge" tools:replace="android:exported" />
+        <!-- 设置界面只由 XDesk 自己打开；上游把它导出给 termux-x11-preference，XDesk 不用那个命令 -->
+        <activity android:name="com.termux.x11.LoriePreferences" android:exported="false"
+            tools:node="merge" tools:replace="android:exported" />
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:multiprocess="false"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+        <!-- 图标和任务列表都只留 XDesk：桌面窗口只由 XDeskActivity 打开，所以不导出，别的应用打不开它。
+             车机是 Android Auto 建的虚拟显示器，别的应用要往上面放 Activity，系统要求它 allowEmbedded。
+             allowEmbedded 也让别的应用能把它放进自己的显示器，所以它只留在 TargetDisplay.allowsDesktop 认的显示器上 -->
+        <activity android:name="com.termux.x11.MainActivity" android:excludeFromRecents="true" android:allowEmbedded="true"
+            android:exported="false" android:icon="@drawable/xdesx_icon" android:roundIcon="@drawable/xdesx_icon"
+            tools:node="merge" tools:replace="android:exported,android:icon,android:roundIcon">
+            <intent-filter tools:node="removeAll" />
+        </activity>
+    </application>
+</manifest>

@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="xd_mac_add">添加 Mac</string>
+    <string name="xd_mac_add_address">输入地址</string>
+    <string name="xd_mac_repair_title">重新配对「%1$s」？</string>
+    <string name="xd_mac_repair_address">用保存的地址（%1$s）</string>
+    <string name="xd_mac_repair_note">Mac 换了身份时用</string>
+    <string name="xd_mac_add_note">Mac 上要有 Sill 0.6.1 或更新版本。经 Tailscale 连时用 Mac 的 100.x 地址</string>
+    <string name="xd_mac_scan">扫描二维码</string>
+    <string name="xd_mac_scan_note">扫描 Mac 上 Sill 配对窗口里的二维码（配对 iPhone 或 iPad…）</string>
+    <string name="xd_mac_ask">让 Mac 显示配对码</string>
+    <string name="xd_mac_ask_asking">正在让 Mac 显示配对码…</string>
+    <string name="xd_mac_ask_shown">Mac 已显示配对码，输入后点配对</string>
+    <string name="xd_mac_ask_locked">Mac 已锁定，请先在 Mac 上解锁</string>
+    <string name="xd_mac_ask_busy">Mac 正忙，稍后再试</string>
+    <string name="xd_mac_ask_denied">Mac 没有显示配对码。请在 Mac 的 Sill 里选"配对 iPhone 或 iPad…"</string>
+    <string name="xd_mac_ask_failed">没能连上 Mac 要配对码</string>
+    <string name="xd_mac_bad_link">这不是 Sill 配对链接</string>
+    <string name="xd_mac_link_no_address">这个配对链接里没有地址。请用地址添加 Mac，输配对码配对</string>
+    <string name="xd_mac_link_title">确认配对这台 Mac</string>
+    <string name="xd_mac_link_trust">只相信来自你自己 Mac 的配对链接</string>
+    <string name="xd_mac_link_failed">配对失败：%1$s。Mac 的配对窗口可能已换新码，请扫它最新的二维码</string>
+    <string name="xd_mac_scan_unavailable">这里用不了扫描</string>
+    <string name="xd_mac_scan_busy">已经在扫描了</string>
+    <string name="xd_mac_scan_title">扫描 Sill 配对码</string>
+    <string name="xd_mac_scan_status">把 Mac 屏幕上的配对码放进画面</string>
+    <string name="xd_mac_scan_bad">这不是 Sill 配对码</string>
+    <string name="xd_mac_scan_camera_error">打不开相机，请改用地址添加 Mac</string>
+    <string name="xd_mac_scan_no_camera">这台设备没有相机，请改用地址添加 Mac</string>
+    <string name="xd_mac_scan_denied">没有相机权限。请允许，或改用地址添加 Mac</string>
+    <string name="xd_mac_address_note">Mac 的地址；Sill 远程访问的端口不是 7455 时加上端口</string>
+    <string name="xd_mac_next">下一步</string>
+    <string name="xd_mac_code">配对码</string>
+    <string name="xd_mac_code_note">在 Mac 上选 Sill › 配对 iPhone 或 iPad…，输入它显示的 12 位数字</string>
+    <string name="xd_mac_pair">配对</string>
+    <string name="xd_mac_bad_address">地址不对，写成 100.64.0.1 或 mac.local:7455 这样</string>
+    <string name="xd_mac_bad_code">配对码是 12 位数字，请检查有没有输错</string>
+    <string name="xd_mac_pairing">正在和 Mac 配对…</string>
+    <string name="xd_mac_paired">已和 %1$s 配对</string>
+    <string name="xd_mac_wrong_code">配对码不对，核对 Mac 上的数字后再试</string>
+    <string name="xd_mac_no_window">Mac 上没有显示配对码。先在 Mac 的 Sill 里选"配对 iPhone 或 iPad…"</string>
+    <string name="xd_mac_busy">Mac 正在和别的设备配对，稍后再试</string>
+    <string name="xd_mac_pair_failed">配对失败：%1$s</string>
+    <string name="xd_mac_fit">适配屏幕</string>
+    <string name="xd_mac_fit_note">串流时 Mac 窗口按这块屏的大小</string>
+    <string name="xd_mac_phone_ime">实体键盘用手机输入法打字</string>
+    <string name="xd_mac_phone_ime_note">跟随全局：用输入设置里的「键盘先交给手机输入法」。关：手机上接的键盘用这台 Mac 自己的输入法，候选框在 Mac 画面里、紧挨着文字。开：由手机输入法拼字，候选在手机上。手机的软键盘始终用手机输入法</string>
+    <string name="xd_mac_remove_note">要再连就得重新配对。也请在 Mac 上 Sill 的设备列表里移除 XDesk</string>
+    <string name="xd_mac_remove_row_note">再连要重新配对</string>
+    <string name="xd_mac_screen">屏幕</string>
+    <string name="xd_mac_addresses">地址</string>
+    <string name="xd_mac_paired_address">配对地址</string>
+    <string name="xd_mac_addr_lan">局域网</string>
+    <string name="xd_mac_addr_vpn">VPN</string>
+    <string name="xd_mac_addr_vpn_tailscale">VPN（Tailscale）</string>
+    <string name="xd_mac_addr_internet">互联网</string>
+    <string name="xd_mac_addr_remembered">以前用过的地址</string>
+    <string name="xd_mac_addr_last_worked">上次可用</string>
+    <string name="xd_mac_section_one">Mac「%1$s」</string>
+    <string name="xd_mac_desktop">%1$s 桌面</string>
+    <string name="xd_mac_display">%1$s 显示器 %2$d</string>
+    <string name="xd_mac_offline">未连接</string>
+    <string name="xd_mac_locked_short">已锁定</string>
+    <string name="xd_mac_not_paired">这台 Mac 已不在配对列表里</string>
+    <string name="xd_mac_cannot_connect">连不上 %1$s。Mac 醒着吗？Sill 在运行吗？</string>
+    <string name="xd_mac_cannot_connect_because">连不上 %1$s：%2$s</string>
+    <string name="xd_mac_connecting">正在连接 %1$s…</string>
+    <string name="xd_mac_locked">%1$s 已锁定，请在 Mac 上解锁</string>
+    <string name="xd_mac_other_user">Mac 屏幕上是另一个用户。请在 Mac 上登录你的账户</string>
+    <string name="xd_mac_opening">正在打开…</string>
+    <string name="xd_mac_launch_failed">应用没有打开窗口</string>
+    <string name="xd_mac_taken">另一台设备正在看这台 Mac。点这里要回来</string>
+    <string name="xd_mac_waiting_picture">正在等 %1$s 送来画面（它的屏幕可能在睡眠）。点这里再试一次</string>
+    <string name="xd_mac_window_closed">这个窗口已在 Mac 上关闭</string>
+    <!-- The app's menu bar (MACMENU.md): the ≡ button, the bar overlay, the phone's list -->
+    <string name="xd_mac_menu">菜单</string>
+    <string name="xd_mac_menu_note">在手机上列出 Mac 的菜单栏</string>
+    <string name="xd_mac_menu_title">Mac 菜单</string>
+    <string name="xd_mac_menu_back">返回</string>
+    <string name="xd_mac_menu_loading">正在加载…</string>
+    <string name="xd_mac_menu_changed">菜单变了，再打开一次</string>
+    <string name="xd_mac_menu_no_answer">Mac 没有回应</string>
+    <string name="xd_mac_menu_unavailable">请在手机的 XDesk 里打开 Mac 菜单</string>
+    <string name="xd_mac_menu_no_access">需要打开「辅助功能」：在 Mac 的 系统设置 › 隐私与安全性 › 辅助功能 里允许 Sill</string>
+    <!-- Quitting an app (Sill's menu protocol, MacClient.quitApp) -->
+    <string name="xd_mac_quitting">正在退出 %1$s…</string>
+    <string name="xd_mac_quit_save">%1$s 有未保存的内容，请在 Mac 上处理</string>
+    <string name="xd_mac_quit_no_access">需要打开「辅助功能」：在 Mac 的 系统设置 › 隐私与安全性 › 辅助功能 里允许 Sill，退出应用才可靠。这次 XDesk 先改发 ⌘Q</string>
+    <string name="xd_mac_quit_no_menus">这个应用没有菜单栏，没法从菜单退出</string>
+    <string name="xd_mac_quit_no_item">这个应用的菜单里没有「退出」一项</string>
+    <string name="xd_mac_quit_no_answer">Mac 没有回应菜单请求</string>
+    <string name="xd_mac_quit_failed">没能退出 %1$s：%2$s</string>
+    <string name="xd_mac_unpaired">Mac 移除了 XDesk。请在 XDesk 设置 › 设备里打开这台 Mac，在那里重新配对</string>
+    <string name="xd_mac_identity_changed">Mac 的身份变了。请移除后重新配对</string>
+    <string name="xd_mac_remote_off">Mac 上的远程访问已关闭</string>
+    <string name="xd_mac_quit">Mac 上的 Sill 已退出</string>
+    <!-- Picture and sound: Sill's settings for one Mac (MacStreamSettings) -->
+    <string name="xd_mac_stream">画面和声音</string>
+    <string name="xd_mac_stream_note">画质、分辨率、帧率、声音</string>
+    <string name="xd_mac_stream_title">%1$s：画面和声音</string>
+    <string name="xd_mac_stream_now">当前</string>
+    <string name="xd_mac_stream_waiting">正在连接 Mac 读取它的设置…</string>
+    <string name="xd_mac_stream_offline">未连接。这是 Mac 上次的设置，连接后才能更改</string>
+    <string name="xd_mac_stream_idle">已连接，没有在串流</string>
+    <string name="xd_mac_stream_running">正在串流 %1$d×%2$d，%3$d fps，%4$d Mbps</string>
+    <string name="xd_mac_stream_on_virtual">来自 Sill 的虚拟显示器</string>
+    <string name="xd_mac_rtt">网络往返</string>
+    <string name="xd_mac_rtt_ms">%1$d ms</string>
+    <string name="xd_mac_rtt_none">–</string>
+    <string name="xd_mac_rtt_slow">网络往返时间持续较高，画面可能较慢；可尝试降低画质或分辨率。</string>
+    <string name="xd_mac_software_encoder">Mac 的硬件编码器忙碌或无响应，暂时使用软件编码，画质或帧率可能受限</string>
+    <string name="xd_mac_link_behind">Mac 报告连接无法稳定承载当前画质，可以降低画质或分辨率</string>
+    <string name="xd_mac_link_behind_home">连接无法稳定承载当前画质。有在家的设备连接着，Mac 正在使用在家画质</string>
+    <string name="xd_mac_link_behind_suggest">Mac 报告连接无法稳定承载当前画质</string>
+    <string name="xd_mac_link_use">点这里改用 %1$s</string>
+    <string name="xd_mac_away">Mac 把这个连接算作不在家：这里的画质和分辨率设置的是它的外出画质</string>
+    <string name="xd_mac_picture">画面（Mac 的设置，所有设备共用）</string>
+    <string name="xd_mac_quality">画质</string>
+    <string name="xd_mac_quality_note">120 fps 时码率翻倍</string>
+    <string name="xd_mac_quality_fast_note">极高和极限需要 USB 线或很快的 Wi‑Fi；画面跟不上就降一档</string>
+    <string name="xd_mac_quality_custom">自定义</string>
+    <string-array name="xd_mac_quality_names">
+        <item>低</item>
+        <item>节省</item>
+        <item>均衡</item>
+        <item>高</item>
+        <item>专业</item>
+        <item>极高</item>
+        <item>极限</item>
+    </string-array>
+    <string name="xd_mac_scale">分辨率</string>
+    <string name="xd_mac_scale_note">Retina 的像素在两个方向上都是两倍</string>
+    <string name="xd_mac_scale_retina">Retina</string>
+    <string name="xd_mac_scale_standard">标准</string>
+    <string name="xd_mac_fps">帧率上限</string>
+    <string name="xd_mac_fps_note">Mac 发给任何设备的最高帧率。每台设备仍按自己屏幕的帧率，不超过它</string>
+    <string name="xd_mac_fps_value">%1$d fps</string>
+    <string name="xd_mac_speed">优先编码速度</string>
+    <string name="xd_mac_speed_note">延迟更低，画面可能变软</string>
+    <string name="xd_mac_virtual">虚拟显示器</string>
+    <string name="xd_mac_virtual_note">串流时用一块看不见的显示器</string>
+    <string name="xd_mac_virtual_unavailable">这台 Mac 用不了虚拟显示器</string>
+    <string name="xd_mac_this_device">这台设备</string>
+    <string name="xd_mac_cap">请求的帧率</string>
+    <string name="xd_mac_cap_note">帧率低一些，网络和两边设备的负担都小。Mac 按所有已连接设备里请求的最高帧率发送，不超过它的上限</string>
+    <string name="xd_mac_cap_screen">跟随屏幕</string>
+    <string name="xd_mac_sound">声音</string>
+    <string name="xd_mac_send_audio">Mac 发送声音（测试版）</string>
+    <string name="xd_mac_send_audio_note">Mac 自己也继续播放</string>
+    <string name="xd_mac_send_audio_update">更新 Mac 上的 Sill 才能使用声音</string>
+    <string name="xd_mac_play_sound">在这里播放 Mac 的声音（实验）</string>
+    <string name="xd_mac_play_sound_note">走 XDesk 的声音输出</string>
+    <string name="xd_mac_play_sound_unsupported">这台手机没有 AAC‑ELD 解码器</string>
+    <string name="xd_mac_mute">静音这台设备</string>
+    <string name="xd_mac_mute_note">不影响 Mac</string>
+    <string name="xd_mac_sound_muted_headphones">耳机已断开，这台设备的 Mac 声音已静音</string>
+    <string name="xd_mac_stream_about">关于这些设置</string>
+    <!-- Quick quality modes (AutoQuality) and auto quality: XDesk's own, on top of the Mac's settings -->
+    <string name="xd_mac_mode">快速画质</string>
+    <string name="xd_mac_mode_custom_now">当前：自定义（在 Mac 上或手动设的）</string>
+    <string name="xd_mac_mode_note">清晰、平衡、流畅三档一键切换。改动的是 Mac 的设置，对连接它的所有设备生效；Mac 在外接屏上时，Ctrl+Alt+Q 可循环切换</string>
+    <string-array name="xd_mac_mode_names">
+        <item>清晰</item>
+        <item>均衡</item>
+        <item>流畅</item>
+    </string-array>
+    <string name="xd_mac_mode_flash">画质：%1$s</string>
+    <string name="xd_mac_auto">网络变差时自动降低画质</string>
+    <string name="xd_mac_auto_note">带不动时降一档，稳定后升回</string>
+    <string name="xd_mac_smooth">平滑播放</string>
+    <string name="xd_mac_smooth_note">均匀显示，最多晚 50 毫秒</string>
+    <string name="xd_mac_auto_lowered">网络变差，画质已切到%1$s</string>
+    <string name="xd_mac_auto_lowered_generic">网络变差，画质已自动降低</string>
+    <string name="xd_mac_auto_raised">网络已恢复，画质切回%1$s</string>
+    <string name="xd_mac_stream_kept">“画面”和“Mac 发送声音”是 Mac 自己的设置：对连接它的所有设备生效，由 Mac 上的 Sill 保存，Mac 的菜单也能改</string>
+    <string name="xd_mac_stream_kept_session">“画面”和“Mac 发送声音”是 Mac 自己的设置：对连接它的所有设备生效，到 Mac 上的 Sill 主机程序退出为止</string>
+    <string name="xd_mac_on">开</string>
+    <string name="xd_mac_off">关</string>
+    <string name="xd_mac_set_waiting">正在等待 Mac…</string>
+    <string name="xd_mac_set_refused">Mac 没有接受这个设置</string>
+    <string name="xd_mac_set_timeout">Mac 没有确认这个设置，请再试一次</string>
+    <string name="xd_mac_set_failed">设置没能发出去</string>
+</resources>

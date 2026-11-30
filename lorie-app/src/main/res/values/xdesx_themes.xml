@@ -1,0 +1,13 @@
+<resources>
+    <style name="XdesxController" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">@color/xdesx_primary_dark</item>
+        <item name="android:fontFamily">@font/xdesx_sans</item>
+    </style>
+    <style name="XdesxControllerLight" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">@color/xdesx_primary_light</item>
+        <item name="android:fontFamily">@font/xdesx_sans</item>
+    </style>
+    <style name="XdesxFullScreen" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:fontFamily">@font/xdesx_sans</item>
+    </style>
+</resources>

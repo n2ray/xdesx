@@ -1,0 +1,432 @@
+#include <X11/Xlib.h>
+#include <X11/Xlib-xcb.h>
+#include <X11/Xcursor/Xcursor.h>
+#include <X11/Xatom.h>
+#include <X11/XKBlib.h>
+#include <X11/keysym.h>
+#include <X11/Xutil.h>
+#include <xkbcommon/xkbcommon.h>
+#include <xcb/dri3.h>
+#include <arpa/inet.h>
+#include <errno.h>
+#include <sys/un.h>
+#include <sys/random.h>
+#include <stddef.h>
+#include <limits.h>
+#include <poll.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+static int event(int fd, unsigned kind, unsigned x, unsigned y) {
+    uint32_t msg[] = {htonl(kind), htonl(x), htonl(y)};
+    return send(fd, msg, sizeof(msg), MSG_NOSIGNAL) == sizeof(msg);
+}
+#include "window-wheel.h"
+
+static void window_icon(Display *d, Window w, const char *title_file) {
+    char filename[PATH_MAX], raw[PATH_MAX];
+    if (snprintf(filename,sizeof(filename),"%s.icon",title_file)>=(int)sizeof(filename)) return;
+    FILE *meta=fopen(filename,"r");
+    if (!meta) return;
+    int found=fgets(raw,sizeof(raw),meta)!=NULL;
+    fclose(meta);
+    FILE *image=found?fopen(raw,"rb"):NULL;
+    if (!image) return;
+    uint32_t pixels[4096];
+    if (fread(pixels,sizeof(*pixels),4096,image)==4096) {
+        unsigned long icon[4098]={64,64};
+        for (int i=0;i<4096;i++) icon[i+2]=ntohl(pixels[i]);
+        XChangeProperty(d,w,XInternAtom(d,"_NET_WM_ICON",False),XA_CARDINAL,32,PropModeReplace,(unsigned char*)icon,4098);
+    }
+    fclose(image);
+}
+// A Linux launch may map a new window or be handed to an existing process via D-Bus.
+// Only match a normal application window carrying this launch's ID/PID; for applications
+// that expose neither, allow the active window of an explicitly matching WM_CLASS.
+static unsigned char *property(Display *d, Window w, Atom key, Atom type, int format, unsigned long *n) {
+    unsigned long rest;
+    int actual_format;
+    Atom actual_type;
+    unsigned char *data=NULL;
+    *n=0;
+    if (XGetWindowProperty(d,w,key,0,4096,False,type,&actual_type,&actual_format,n,&rest,&data)!=Success
+            || actual_format!=format || !*n) {
+        if(data) XFree(data);
+        *n=0;
+        return NULL;
+    }
+    return data;
+}
+static unsigned long first_property(Display *d, Window w, Atom key, Atom type) {
+    unsigned long n;
+    unsigned long *words=(unsigned long*)property(d,w,key,type,32,&n);
+    unsigned long value=words?words[0]:0;
+    if(words) XFree(words);
+    return value;
+}
+static int match_startup(Display *d, Window w, Atom startup, const char *id) {
+    unsigned long n;
+    unsigned char *s=property(d,w,startup,AnyPropertyType,8,&n);
+    int match=s && n==strlen(id) && !memcmp(s,id,n);
+    if(s) XFree(s);
+    return match;
+}
+static int tolerate_closed_window(Display *d,XErrorEvent *e) {
+    return 0; // A window may disappear between enumeration and reading its properties.
+}
+static int fullscreen_linux(const char *id, const char *pid_text, const char *wmclass) {
+    unsigned long pid=strtoul(pid_text,NULL,10);
+    if(!*id || !pid) return 2;
+    Display *d=XOpenDisplay(NULL);
+    if(!d) return 1;
+    XSetErrorHandler(tolerate_closed_window);
+    Window root=DefaultRootWindow(d);
+    Atom clients=XInternAtom(d,"_NET_CLIENT_LIST_STACKING",False), active=XInternAtom(d,"_NET_ACTIVE_WINDOW",False);
+    Atom startup=XInternAtom(d,"_NET_STARTUP_ID",False), owner=XInternAtom(d,"WM_CLIENT_LEADER",False);
+    Atom pid_atom=XInternAtom(d,"_NET_WM_PID",False), type=XInternAtom(d,"_NET_WM_WINDOW_TYPE",False);
+    Atom normal=XInternAtom(d,"_NET_WM_WINDOW_TYPE_NORMAL",False), state=XInternAtom(d,"_NET_WM_STATE",False);
+    Atom full=XInternAtom(d,"_NET_WM_STATE_FULLSCREEN",False);
+    Window target=None;
+    for(int pass=0;pass<80 && !target;pass++) {
+        unsigned long count;
+        Window *list=(Window*)property(d,root,clients,XA_WINDOW,32,&count);
+        Window top=first_property(d,root,active,XA_WINDOW), fallback=None;
+        for(unsigned long i=count;i>0;i--) {
+            Window w=list[i-1], transient;
+            Atom kind=first_property(d,w,type,XA_ATOM);
+            if((kind && kind!=normal) || XGetTransientForHint(d,w,&transient)) continue;
+            if(match_startup(d,w,startup,id) || first_property(d,w,pid_atom,XA_CARDINAL)==pid) { target=w; break; }
+            Window leader=first_property(d,w,owner,XA_WINDOW);
+            if(leader && match_startup(d,leader,startup,id)) { target=w; break; }
+            if(w==top && pass>=12 && *wmclass) {
+                XClassHint hint={0};
+                if(XGetClassHint(d,w,&hint)) {
+                    if((hint.res_name && !strcasecmp(hint.res_name,wmclass)) ||
+                            (hint.res_class && !strcasecmp(hint.res_class,wmclass))) fallback=w;
+                    if(hint.res_name) XFree(hint.res_name);
+                    if(hint.res_class) XFree(hint.res_class);
+                }
+            }
+        }
+        if(list) XFree(list);
+        if(!target) target=fallback;
+        if(!target) usleep(200000);
+    }
+    if(target) {
+        XEvent message={0};
+        message.xclient=(XClientMessageEvent){.type=ClientMessage,.window=target,.message_type=state,.format=32};
+        message.xclient.data.l[0]=1; // _NET_WM_STATE_ADD, also idempotent for an existing window
+        message.xclient.data.l[1]=full;
+        message.xclient.data.l[3]=2;
+        XSendEvent(d,root,False,SubstructureNotifyMask|SubstructureRedirectMask,&message);
+        message.xclient.message_type=active;
+        message.xclient.data.l[0]=2;
+        message.xclient.data.l[1]=CurrentTime;
+        message.xclient.data.l[3]=0;
+        XSendEvent(d,root,False,SubstructureNotifyMask|SubstructureRedirectMask,&message);
+    }
+    XCloseDisplay(d);
+    return target?0:1;
+}
+
+/* The X window owns the remote sprite. Decorations, other windows and letterbox
+ * margins inherit their usual cursor; no cursor pixels enter the video frame. */
+struct picture_cursor {
+    Cursor shape;
+    int left,top,right,bottom,applied;
+};
+static void cursor_at(Display *d,Window win,struct picture_cursor *c,int x,int y) {
+    int inside=c->shape && x>=c->left && x<c->right && y>=c->top && y<c->bottom;
+    if(inside==c->applied)return;
+    XDefineCursor(d,win,inside?c->shape:None);
+    c->applied=inside;
+    XFlush(d);
+}
+static void read_picture_cursor(int fd,uint32_t bytes,Display *d,Window win,struct picture_cursor *c) {
+    uint32_t hdr[8];
+    if(bytes<sizeof(hdr) || recv(fd,hdr,sizeof(hdr),MSG_WAITALL)!=sizeof(hdr))return;
+    for(int i=0;i<8;i++)hdr[i]=ntohl(hdr[i]);
+    unsigned width=hdr[4],height=hdr[5];
+    if(width>512 || height>512 || bytes!=sizeof(hdr)+4*width*height)return;
+    Cursor next=None;
+    if(width && height){
+        if(hdr[6]>=width || hdr[7]>=height)return;
+        XcursorImage *im=XcursorImageCreate(width,height);
+        if(!im)return;
+        size_t len=width*height*sizeof(*im->pixels);
+        if(recv(fd,im->pixels,len,MSG_WAITALL)==(ssize_t)len){
+            im->xhot=hdr[6];im->yhot=hdr[7];
+            for(unsigned i=0;i<width*height;i++)im->pixels[i]=ntohl(im->pixels[i]);
+            next=XcursorImageLoadCursor(d,im);
+        }
+        XcursorImageDestroy(im);
+        if(!next)return;
+    }
+    Cursor old=c->shape;
+    c->shape=next;c->applied=-1;
+    c->left=(int)hdr[0];c->top=(int)hdr[1];c->right=(int)hdr[2];c->bottom=(int)hdr[3];
+    Window root,child;
+    int rx,ry,x,y;unsigned mask;
+    if(!XQueryPointer(d,win,&root,&child,&rx,&ry,&x,&y,&mask))x=y=INT_MIN;
+    cursor_at(d,win,c,x,y);
+    if(old)XFreeCursor(d,old);
+}
+
+int main(int argc, char **argv) {
+    if(argc==5 && !strcmp(argv[1],"--linux-fullscreen")) return fullscreen_linux(argv[2],argv[3],argv[4]);
+    if (argc == 2 && strcmp(argv[1], "--check-display") == 0) {
+        Display *probe = XOpenDisplay(NULL);
+        if (!probe) return 1;
+        XCloseDisplay(probe);
+        return 0;
+    }
+    if (argc < 3 || argc > 5) return 2;
+    int fixed1080=0, fullscreen=0;
+    for (int i=3; i<argc; i++) {
+        if (!strcmp(argv[i],"--fixed-1080") && !strncmp(argv[1],"mac-",4)) fixed1080=1;
+        else if (!strcmp(argv[i],"--fullscreen")) fullscreen=1;
+        else return 2;
+    }
+    const char *menu = getenv("XDESX_MENU"), *tmp = getenv("TMPDIR");
+    unsigned char random[16];
+    char key[33], path[108], request[160];
+    if (!menu || !tmp || strlen(menu)>95 || strlen(argv[1])>12 || getrandom(random,sizeof(random),0)!=16) return 1;
+    for (int i=0;i<16;i++) snprintf(key+2*i,3,"%02x",random[i]);
+    if (snprintf(path,sizeof(path),"%s/xdesx-%s",tmp,key)>=(int)sizeof(path)) return 1;
+    Display *d = XOpenDisplay(NULL);
+    if (!d) return 1;
+    unsigned num_mask = XkbKeysymToModifiers(d, XK_Num_Lock);
+    unsigned scroll_mask = XkbKeysymToModifiers(d, XK_Scroll_Lock);
+    int w = 800, h = fixed1080 ? 450 : 560;
+    Window win = XCreateSimpleWindow(d, DefaultRootWindow(d), 40, 70, w, h, 0, 0, 0);
+    char identity[256]="xdesx.app",metadata[PATH_MAX];
+    snprintf(metadata,sizeof(metadata),"%s.class",argv[2]);
+    FILE *identity_file=fopen(metadata,"r");
+    if (!identity_file) return 1;
+    int have_identity = fgets(identity,sizeof(identity),identity_file) != NULL;
+    fclose(identity_file);
+    if (!have_identity) return 1;
+    // Reserve the package before asking Android to create its task. The X server
+    // releases the selection when this client exits, including failed launches.
+    Atom activate = XInternAtom(d, "_XDESX_ACTIVATE", False);
+    const int mac_session = !strncmp(identity,"xdesx.mac.",10);
+    if (strcmp(identity,"xdesx.mac") != 0) {
+        char name[sizeof(identity) + 32];
+        snprintf(name,sizeof(name),"_XDESX_ANDROID_PACKAGE_%s",identity);
+        Atom selection = XInternAtom(d,name,False);
+        XGrabServer(d);
+        Window owner = XGetSelectionOwner(d,selection);
+        if (owner == None) {
+            XSetSelectionOwner(d,selection,win,CurrentTime);
+        } else {
+            XEvent msg = {0};
+            msg.xclient = (XClientMessageEvent){.type=ClientMessage,.window=owner,.message_type=activate,.format=32};
+            msg.xclient.data.l[0]=fullscreen;
+            XSendEvent(d,owner,False,NoEventMask,&msg);
+        }
+        XUngrabServer(d);
+        XFlush(d);
+        if (owner != None) { XCloseDisplay(d); return 0; }
+    }
+    struct sockaddr_un addr={.sun_family=AF_UNIX};
+    strcpy(addr.sun_path,path);
+    int listener=socket(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0);
+    if (listener<0 || bind(listener,(void*)&addr,sizeof(addr)) || listen(listener,4)) return 1;
+    int notify=socket(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0);
+    memset(addr.sun_path,0,sizeof(addr.sun_path));
+    strcpy(addr.sun_path+1,menu);
+    int size=snprintf(request,sizeof(request),"%s %s%s\n",key,fullscreen?"hdmi:":"",argv[1]);
+    if (notify<0 || connect(notify,(void*)&addr,offsetof(struct sockaddr_un,sun_path)+1+strlen(menu)) ||
+            write(notify,request,size)!=size) { unlink(path); return 1; }
+    close(notify);
+    struct pollfd start = { listener, POLLIN, 0 };
+    if (poll(&start, 1, 30000) <= 0) { unlink(path); return 1; }
+    int ctrl = accept(listener, NULL, NULL);
+    if (ctrl < 0) return 1;
+    char title[512]="Android";
+    FILE *label=fopen(argv[2],"r");
+    if (label) { if (!fgets(title,sizeof(title),label)) strcpy(title,"Android"); fclose(label); }
+    XChangeProperty(d,win,XInternAtom(d,"_XDESX_KEY",False),XA_STRING,8,PropModeReplace,(unsigned char*)key,32);
+    XClassHint hint={identity,identity};
+    XSetClassHint(d,win,&hint);
+    window_icon(d,win,argv[2]);
+    XStoreName(d, win, title);
+    XChangeProperty(d, win, XInternAtom(d,"_NET_WM_NAME",False),XInternAtom(d,"UTF8_STRING",False),
+                    8, PropModeReplace,(unsigned char *)title,strlen(title));
+    Atom del = XInternAtom(d, "WM_DELETE_WINDOW", False);
+    Atom full=XInternAtom(d,"_XDESX_NATIVE_FULLSCREEN",False), protocols[]={del,full};
+    Atom wm=XInternAtom(d,"WM_PROTOCOLS",False);
+    XSetWMProtocols(d,win,protocols,2);
+    Atom wm_state=XInternAtom(d,"WM_STATE",False);
+    int minimized=0;
+    struct picture_cursor cursor={0};
+    XSelectInput(d, win, EnterWindowMask | FocusChangeMask | PropertyChangeMask | StructureNotifyMask | PointerMotionMask | ButtonPressMask | ButtonReleaseMask | KeyPressMask | KeyReleaseMask);
+    struct window_wheel wheel={0};
+    int smooth=select_window_wheel(d,win,&wheel);
+    uint32_t initial_aspect[2];
+    if(recv(ctrl,initial_aspect,sizeof(initial_aspect),MSG_WAITALL)!=sizeof(initial_aspect))return 1;
+    int aw=fixed1080?16:(int)ntohl(initial_aspect[0]);
+    int ah=fixed1080?9:(int)ntohl(initial_aspect[1]);
+    if(aw>0 && ah>0 && aw<=32767 && ah<=32767){
+        XSizeHints hints={0};
+        hints.flags=PAspect;
+        if(fixed1080){hints.flags|=PResizeInc;hints.width_inc=16;hints.height_inc=9;}
+        hints.min_aspect.x=hints.max_aspect.x=aw;
+        hints.min_aspect.y=hints.max_aspect.y=ah;
+        XSetWMNormalHints(d,win,&hints);
+    }
+    // Reserve the X identity, but let xfwm4 place the window only when first shown.
+    int awaiting_return=fullscreen;
+    if (awaiting_return) {
+        if (!event(ctrl,1,w,h)) return 1;
+    } else XMapWindow(d, win);
+    XFlush(d);
+    xcb_connection_t *conn = XGetXCBConnection(d);
+    GC gc = XCreateGC(d, win, 0, NULL);
+    Pixmap backing = 0;
+    int bw = 0, bh = 0;
+    int mapped=0;
+    struct pollfd fds[] = {{ConnectionNumber(d), POLLIN, 0}, {listener, POLLIN, 0}, {ctrl, POLLIN, 0}};
+    for (;;) {
+        while (XPending(d)) {
+            XEvent e;
+            XNextEvent(d, &e);
+            if (smooth && e.type==GenericEvent && e.xcookie.extension==wheel.opcode && XGetEventData(d,&e.xcookie)) {
+                XIDeviceEvent *input=e.xcookie.data;
+                if (input->evtype==XI_Motion) cursor_at(d,win,&cursor,(int)input->event_x,(int)input->event_y);
+                int ok=window_wheel_event(ctrl,&wheel,input);
+                XFreeEventData(d,&e.xcookie);
+                if (!ok) return 1;
+                continue;
+            }
+            // Temporary keyboard grabs (menus, Alt+Tab) do not change the active editor.
+            if (e.xany.window==win && ((e.type==FocusOut && e.xfocus.mode==NotifyGrab) ||
+                    (e.type==FocusIn && e.xfocus.mode==NotifyUngrab)) &&
+                    !event(ctrl,11,e.type==FocusOut,0)) return 1;
+            if ((e.type==FocusIn || e.type==FocusOut) &&
+                (e.xfocus.mode==NotifyNormal || e.xfocus.mode==NotifyWhileGrabbed) &&
+                e.xfocus.detail!=NotifyInferior && !event(ctrl,9,e.type==FocusIn,0)) return 1;
+            if (e.type==ClientMessage && e.xclient.message_type==activate) {
+                if (e.xclient.data.l[0]==1 && !event(ctrl,10,0,0)) return 1;
+                XEvent msg = {0};
+                msg.xclient = (XClientMessageEvent){.type=ClientMessage,.window=win,
+                    .message_type=XInternAtom(d,"_NET_ACTIVE_WINDOW",False),.format=32};
+                msg.xclient.data.l[0]=2; // launcher activation, also restores an iconic window
+                XSendEvent(d,DefaultRootWindow(d),False,SubstructureRedirectMask|SubstructureNotifyMask,&msg);
+                XFlush(d);
+            }
+            if (e.type==ClientMessage && e.xclient.message_type==wm && e.xclient.format==32) {
+                if ((Atom)e.xclient.data.l[0]==del) return 0;
+                if ((Atom)e.xclient.data.l[0]==full && !event(ctrl,7,0,0)) return 1;
+            }
+            if (e.type==PropertyNotify && e.xproperty.atom==wm_state) {
+                Atom type; int format; unsigned long count, remaining; unsigned char *data=NULL;
+                if (XGetWindowProperty(d,win,wm_state,0,2,False,wm_state,&type,&format,&count,&remaining,&data)==Success && format==32 && count) {
+                    int hidden=((long*)data)[0]==IconicState;
+                    if (hidden!=minimized && !event(ctrl,8,hidden,0)) return 1;
+                    minimized=hidden;
+                }
+                if(data) XFree(data);
+            }
+            if (!mapped && e.type==MapNotify) {
+                XWindowAttributes attr;
+                if (!XGetWindowAttributes(d,win,&attr)) return 1;
+                w=attr.width;h=attr.height;mapped=1;
+                if (!event(ctrl,1,w,h)) return 1;
+            }
+            if (mapped && e.type == ConfigureNotify && (w != e.xconfigure.width || h != e.xconfigure.height)) {
+                w = e.xconfigure.width; h = e.xconfigure.height;
+                if (!event(ctrl, 1, w, h)) return 1;
+            }
+            if (e.type==EnterNotify) {
+                cursor_at(d,win,&cursor,e.xcrossing.x,e.xcrossing.y);
+                if (smooth) wheel_baseline(d,&wheel);
+            }
+            if (e.type==MotionNotify)cursor_at(d,win,&cursor,e.xmotion.x,e.xmotion.y);
+            if (e.type == MotionNotify && !event(ctrl,6,e.xmotion.x,e.xmotion.y)) return 1;
+            if (e.type == ButtonPress || e.type == ButtonRelease) {
+                unsigned b=e.xbutton.button;
+                if (b<=7 && !event(ctrl,(e.type==ButtonPress?16:32)+b,e.xbutton.x,e.xbutton.y)) return 1;
+            }
+            if (e.type == MappingNotify) {
+                XRefreshKeyboardMapping(&e.xmapping);
+                num_mask = XkbKeysymToModifiers(d, XK_Num_Lock);
+                scroll_mask = XkbKeysymToModifiers(d, XK_Scroll_Lock);
+            }
+            if (e.type == KeyPress || e.type == KeyRelease) {
+                unsigned consumed;
+                KeySym sym = NoSymbol;
+                // A VNC keysym names the actual symbol, including the active group, Shift and AltGr.
+                XkbLookupKeySym(d, e.xkey.keycode, e.xkey.state, &consumed, &sym);
+                // Match the fullscreen sender's Unicode encoding for legacy X11
+                // text keysyms. Keep Latin-1, dead keys, keypad and modifiers intact.
+                if (mac_session && sym > 0xff && sym < 0xfd00) {
+                    uint32_t cp = xkb_keysym_to_utf32(sym);
+                    if (cp > 0xff) sym = 0x01000000u | cp;
+                }
+                unsigned locks = !!(e.xkey.state & LockMask)
+                    | (!!(e.xkey.state & num_mask) << 1) | (!!(e.xkey.state & scroll_mask) << 2);
+                unsigned scan_and_locks = (e.xkey.keycode - 8) | (locks << 16);
+                if (!event(ctrl, e.type == KeyPress ? 4 : 5, scan_and_locks, sym)) return 1;
+            }
+        }
+        if (poll(fds, 3, -1) < 0) { if (errno == EINTR) continue; return 1; }
+        if (fds[2].revents & POLLIN) {
+            uint32_t aspect[2];
+            if (recv(ctrl, aspect, sizeof(aspect), MSG_WAITALL) != sizeof(aspect)) return 0;
+            int aw = ntohl(aspect[0]), ah = ntohl(aspect[1]);
+            if (aw == -1 && ah == 0) {
+                if (awaiting_return) {
+                    awaiting_return=0;
+                    XMapWindow(d,win);
+                    XFlush(d);
+                }
+                continue;
+            }
+            if (aw > 0 && aw < ah && ah <= 32767) {
+                XSizeHints hints = {0};
+                hints.flags = PAspect;
+                hints.min_aspect.x = hints.max_aspect.x = aw;
+                hints.min_aspect.y = hints.max_aspect.y = ah;
+                XSetWMNormalHints(d, win, &hints);
+                int width = ((long)h * aw + ah / 2) / ah;
+                if (width > 0 && width != w) XResizeWindow(d, win, width, h);
+                XFlush(d);
+            }
+        }
+        if ((fds[2].revents & (POLLERR|POLLHUP|POLLNVAL)) || (fds[0].revents & (POLLERR|POLLHUP))) return 0;
+        if (!(fds[1].revents & POLLIN)) continue;
+        int frame = accept(listener, NULL, NULL);
+        uint32_t header[2];
+        if (frame < 0 || recv(frame, header, sizeof(header), MSG_WAITALL) != sizeof(header)) return 1;
+        int fw = ntohl(header[0]), fh = ntohl(header[1]);
+        if(fw==0){
+            read_picture_cursor(frame,(uint32_t)fh,d,win,&cursor);
+            close(frame);
+            continue;
+        }
+        xcb_pixmap_t pix = xcb_generate_id(conn);
+        int fd = dup(frame);
+        xcb_void_cookie_t request = xcb_dri3_pixmap_from_buffers_checked(conn,pix,win,1,fw,fh,
+            fw*4,0,0,0,0,0,0,0,24,32,0x58443333,&fd);
+        xcb_generic_error_t *error = xcb_request_check(conn,request);
+        if (error) { fprintf(stderr,"DRI3 import failed: %d\n",error->error_code); return 1; }
+        if (bw != fw || bh != fh) {
+            if (backing) XFreePixmap(d,backing);
+            backing = XCreatePixmap(d,win,fw,fh,24);
+            XSetWindowBackgroundPixmap(d,win,backing);
+            bw = fw; bh = fh;
+        }
+        XCopyArea(d,pix,backing,gc,0,0,fw,fh,0,0);
+        XClearWindow(d,win);
+        XFreePixmap(d,pix);
+        XSync(d,False);
+        if (send(frame,"\1",1,MSG_NOSIGNAL) != 1) return 1;
+        close(frame);
+    }
+}

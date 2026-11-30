@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package com.termux.x11;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.os.*;
+import android.widget.*;
+import com.termux.x11.screenshare.*;
+
+/** Root of the Mac window task. The picture joins this task so both move together. */
+public final class XdesxMacActivity extends Activity implements ScreenShareSource.WindowResult {
+    private static final java.util.Map<String,XdesxMacActivity> owners=new java.util.HashMap<>();
+    // The proxy prepares the launch on its socket thread. Activity owners and display updates
+    // are accessed on the main thread. Each pending request belongs to exactly one X window.
+    private static final java.util.concurrent.ConcurrentMap<String,Runnable> fullscreenRequests =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    static void prepareFullscreen(String key,Runnable request) {
+        fullscreenRequests.put(key,request);
+    }
+    static void openOnDisplay(String key,int display) {
+        new Handler(Looper.getMainLooper()).post(()->{
+            XdesxMacActivity owner=owners.get(key);
+            if(owner!=null && owner.waitingForMove) {
+                // The shell has verified the move. Android can deliver display configuration
+                // to this Activity later, so use the verified display for initial video sizing.
+                owner.waitingForMove=false;
+                owner.open(display);
+            }
+        });
+    }
+    static final java.util.concurrent.ConcurrentMap<String,XdesxWindow> cursorWindows=new java.util.concurrent.ConcurrentHashMap<>();
+    public static void pictureCursor(String key,android.graphics.Bitmap bitmap,int hotX,int hotY,android.graphics.Rect picture){
+        XdesxWindow window=key==null?null:cursorWindows.get(key);
+        if(window!=null)window.pictureCursor(bitmap,hotX,hotY,picture);
+    }
+    private String key,host;
+    private boolean waitingForMove;
+    private boolean pending;
+    static void closeWindow(String key) {
+        fullscreenRequests.remove(key);
+        new Handler(Looper.getMainLooper()).post(()->{
+            XdesxMacActivity owner=owners.get(key);
+            if(owner!=null){owner.disconnect();owner.finishAndRemoveTask();}
+        });
+    }
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        key=getIntent().getStringExtra("window");
+        host=getIntent().getStringExtra("host");
+        if(key==null || host==null || ScreenShareStore.find(this,host)==null){finish();return;}
+        waitingForMove=getIntent().getBooleanExtra("hdmi_first",false) &&
+            (state==null || !state.getBoolean("hdmiReady"));
+        if(waitingForMove && !fullscreenRequests.containsKey(key)){finishAndRemoveTask();return;}
+        owners.put(key,this);
+        ScreenShareSource.start(this);
+        Button connect=new Button(this);
+        connect.setText(com.termux.x11.app.R.string.xd_ss_connect);
+        android.widget.FrameLayout page=new android.widget.FrameLayout(this);
+        page.addView(connect,new android.widget.FrameLayout.LayoutParams(-2,-2,android.view.Gravity.CENTER));
+        setContentView(page);
+        connect.setOnClickListener(v->{
+            if (!waitingForMove) open(getDisplay().getDisplayId());
+        });
+        if(!waitingForMove) open(getDisplay().getDisplayId());
+    }
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putBoolean("hdmiReady",!waitingForMove);
+    }
+    @Override protected void onPostResume() {
+        super.onPostResume();
+        if(!waitingForMove) return;
+        Runnable request=fullscreenRequests.remove(key);
+        if(request!=null) request.run();
+    }
+    private void open(int display){
+        if(pending || isFinishing())return;
+        pending=true;
+        ScreenShareSource.get().open(ScreenShareSource.key(host),display,this);
+    }
+    public void showSession(String id) {
+        if (isFinishing() || isDestroyed() || !id.equals(host)) return;
+
+        pending=false;
+        startActivity(new Intent(this,ScreenShareActivity.class)
+            .putExtra(ScreenShareActivity.EXTRA_HOST,id).putExtra("xdesx_input",true).putExtra("xdesx_window",key)
+            .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION));
+    }
+    public void shown(String key, InputSink input) { }
+    public void failed(String key,String reason) {
+        if (isDestroyed() || isFinishing()) return;
+        finishAndRemoveTask();
+        Toast.makeText(this,reason,Toast.LENGTH_LONG).show();
+    }
+    private void disconnect() {
+        if (host==null) return;
+        ScreenShareSource source=ScreenShareSource.get();
+        source.closeWindowLogin(host,this);
+        source.disconnect(host);
+        host=null;
+    }
+    @Override protected void onDestroy() {
+        if (owners.remove(key,this))disconnect();
+        super.onDestroy();
+    }
+}

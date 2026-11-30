@@ -1,0 +1,63 @@
+#!/bin/sh
+# Runs once, inside Burrow, before the controller restarts the Ubuntu GUI session.
+set -eu
+export LC_ALL=C
+language=$XDESX_LANG
+zone=$XDESX_ZONE
+case "$zone" in ""|/*|*/|*//*|*[!A-Za-z0-9_+/-]*) echo "Invalid time zone identifier" >&2; exit 1;; esac
+work=$(mktemp -d /etc/.xdesx-region.XXXXXX)
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+
+# Prepare everything before changing existing defaults. /etc/default/locale is a
+# symlink to ../locale.conf on R1; keep the link for terminal tools and the launcher.
+target=$(realpath -m /etc/default/locale)
+if [ "$XDESX_SET_LANG" = true ]; then
+    name=$(printf '%s' "$language" | sed 's/\.UTF-8/.utf8/')
+    if ! locale -a | grep -Fxiq -- "$name"; then
+        source=$(printf '%s' "$language" | sed 's/\.UTF-8//')
+        localedef -i "$source" -f UTF-8 "$language"
+    fi
+    if [ -f "$target" ]; then cp -p "$target" "$work/locale"; else install -m 644 /dev/null "$work/locale"; fi
+    update-locale --locale-file "$work/locale" "LANG=$language" LC_ALL LC_MESSAGES LANGUAGE
+fi
+
+zonefile=/usr/share/zoneinfo/$zone
+if [ ! -s "$zonefile" ]; then
+    # Android tzdata: 12-byte versioned magic, three big-endian offsets, followed by
+    # 52-byte entries (40-byte ID, offset relative to data section, length, raw offset).
+    perl -e '
+        use strict;
+        binmode STDIN;
+        local $/; my $db = <STDIN> // "";
+        die "Missing time zone data for $ARGV[0]\n" unless $db =~ /^tzdata\d{4}[a-z]\0/ && length($db) >= 24;
+        my ($index,$data,$end) = unpack("x12NNN",$db);
+        die "Invalid time zone index\n" if $index < 24 || $data < $index || $end < $data || $end > length($db) || ($data-$index)%52;
+        for (my $pos=$index; $pos<$data; $pos+=52) {
+            my ($id,$offset,$size) = unpack("Z40NN",substr($db,$pos,52));
+            next unless $id eq $ARGV[0];
+            die "Invalid time zone record\n" if $offset+$size > $end-$data || $size < 44;
+            my $tz = substr($db,$data+$offset,$size);
+            die "Invalid TZif data\n" unless substr($tz,0,4) eq "TZif";
+            print $tz or die $!;
+            exit 0;
+        }
+        die "Missing time zone $ARGV[0]\n";
+    ' "$zone" > "$work/zonefile"
+    chmod 644 "$work/zonefile"
+    mkdir -p "$(dirname "$zonefile")"
+    mv -fT "$work/zonefile" "$zonefile"
+fi
+printf '%s\n' "$zone" > "$work/timezone"
+ln -s "$zonefile" "$work/localtime"
+for item in localtime timezone; do
+    if [ -e "/etc/$item" ] || [ -L "/etc/$item" ]; then cp -a "/etc/$item" "$work/$item.old"; fi
+done
+restore() {
+    if [ -e "$work/$1.old" ] || [ -L "$work/$1.old" ]; then mv -fT "$work/$1.old" "/etc/$1"; else rm -f "/etc/$1"; fi
+}
+mv -fT "$work/localtime" /etc/localtime
+if ! mv -fT "$work/timezone" /etc/timezone; then restore localtime; exit 1; fi
+if [ "$XDESX_SET_LANG" = true ] && ! mv -fT "$work/locale" "$target"; then
+    restore timezone; restore localtime; exit 1
+fi

@@ -1,0 +1,629 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package com.termux.x11.screenshare;
+
+import android.app.Activity;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+import android.view.Gravity;
+import android.view.PixelCopy;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
+
+import com.termux.x11.app.R;
+
+/**
+ * A connected Mac's screen (macOS Screen Sharing), full screen on the display it was started on: the Mac's H.264,
+ * decoded by the phone's hardware into this SurfaceView. It only shows the picture: the connection (and XDesk's
+ * input to it, ScreenShareInput) belongs to ScreenShareSession and outlives this screen, so taking the Mac off the
+ * screen to use a Linux or Android app and coming back keeps the Mac connected. Ends itself when the connection
+ * ends.
+ */
+public final class ScreenShareActivity extends Activity implements SurfaceHolder.Callback, ScreenShareSession.PictureListener {
+    public static final String EXTRA_HOST = "host";
+
+    private static final java.util.concurrent.ConcurrentMap<String,ScreenShareActivity> viewers=new java.util.concurrent.ConcurrentHashMap<>();
+    private static ScreenShareActivity onDisplay(int display){
+        for(ScreenShareActivity a:viewers.values()) if(a.acceptsInput(display))return a;
+        return null;
+    }
+    private volatile boolean resumed;
+
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private String hostId;
+    private SurfaceView view;
+    private com.termux.x11.ScreenShareInput desktopInput;
+    private final java.util.Map<Integer, io.github.n2ray.xdesk.input.MouseButtons> mice = new java.util.HashMap<>();
+    private final int[] pictureOrigin=new int[2];
+
+    // X gives coordinates in this virtual display. Use the same Mac input session as HDMI.
+    public static boolean windowPointer(int display, int op, int x, int y) {
+        ScreenShareActivity a = onDisplay(display);
+        if (a == null || !a.acceptsInput(display)) return false;
+        boolean smoothScroll=op==12 || op==13;
+        int px=smoothScroll?(short)(x>>>16):x, py=smoothScroll?(short)x:y;
+        a.ui.post(() -> {
+            if (!a.acceptsInput(display) || a.view.getWidth() < 1 || a.view.getHeight() < 1) return;
+            if (a.phonePointer) {
+                a.phonePointer = false;
+                if (a.arrow != null) a.arrow.setVisibility(View.GONE);
+            }
+            a.view.getLocationOnScreen(a.pictureOrigin);
+            float fx = (float)(px - a.pictureOrigin[0]) / Math.max(1,a.view.getWidth()-1);
+            float fy = (float)(py - a.pictureOrigin[1]) / Math.max(1,a.view.getHeight()-1);
+            int b = op & 15;
+            boolean inside = fx >= 0 && fx <= 1 && fy >= 0 && fy <= 1;
+            if (!inside && (smoothScroll || (op < 32 && a.windowButtons == 0))) return;
+            if (smoothScroll) {
+                float delta=Float.intBitsToFloat(y);
+                if (!Float.isFinite(delta)) return;
+                a.desktopInput.scrollAt(fx,fy,op==13?delta:0,op==12?delta:0);
+                return;
+            }
+            a.desktopInput.moveToFraction(fx, fy);
+            if (op == 6) return;
+            boolean down = op < 32;
+            if (b <= 3) {
+                if (down) a.windowButtons |= 1 << b; else a.windowButtons &= ~(1 << b);
+                a.desktopInput.button(b, down);
+            } else if (down) {
+                a.desktopInput.scrollFine(b == 4 ? -1 : b == 5 ? 1 : 0,
+                        b == 6 ? -1 : b == 7 ? 1 : 0, io.github.n2ray.xdesk.input.Input.WHEEL);
+            }
+        });
+        return true;
+    }
+    private interface RemoteInput {
+        void send(com.termux.x11.ScreenShareInput input);
+    }
+
+    // Socket events arrive on the proxy thread. Serialize them with HDMI and touchpad events,
+    // and recheck the display after posting in case the activity moved during a fullscreen switch.
+    private static boolean toViewer(int display, RemoteInput event) {
+        ScreenShareActivity a = onDisplay(display);
+        if (a == null || !a.acceptsInput(display)) return false;
+        a.runOnUiThread(() -> {
+            if (a.acceptsInput(display)) event.send(a.desktopInput);
+        });
+        return true;
+    }
+
+    public static boolean sendKeysym(int display, int scan, int keysym, boolean down) {
+        return toViewer(display, input -> input.keyWithLayout(scan, keysym, down));
+    }
+
+    public static boolean sendScan(int display, int scan, boolean down) {
+        return sendKeysym(display, scan, 0, down);
+    }
+
+    public static boolean sendText(int display, String text) {
+        return toViewer(display, input -> input.text(text));
+    }
+
+    public static void releaseInput(int display) {
+        ScreenShareActivity a = onDisplay(display);
+        if (a == null || !a.acceptsInput(display)) return;
+        a.runOnUiThread(() -> {
+            if (a.acceptsInput(display)) a.releaseDesktopInput();
+        });
+    }
+
+    private void releaseDesktopInput() {
+        windowButtons = 0;
+        pictureScrollDisplay = -1;
+        mice.clear();
+        padButtons = 0;
+        if (desktopInput != null) desktopInput.releaseAll();
+    }
+
+    private int padButtons;
+    private android.hardware.input.InputManager devices;
+    private final android.hardware.input.InputManager.InputDeviceListener deviceListener =
+            new android.hardware.input.InputManager.InputDeviceListener() {
+        public void onInputDeviceAdded(int id) {}
+        public void onInputDeviceChanged(int id) {}
+        public void onInputDeviceRemoved(int id) {
+            desktopInput.releaseDevice(id);
+            mice.remove(id);
+        }
+    };
+
+    private int windowButtons;
+    private boolean acceptsInput(int display) {
+        return resumed && viewers.get(hostId) == this && desktopInput != null && getDisplay() != null
+                && getDisplay().getDisplayId() == display;
+    }
+    @Override protected void onResume() { super.onResume(); resumed = true; }
+    @Override protected void onPause() {
+        resumed = false;
+        phonePointer = false;
+        if (desktopInput != null && arrow != null) arrow.setVisibility(View.GONE);
+        releaseDesktopInput();
+        super.onPause();
+    }
+
+    public interface PadControls {
+        boolean handle(int x, int y, int op, int button, boolean down);
+    }
+    private boolean phonePointer;
+    private final float[] padPosition = new float[2];
+
+    public static boolean fullscreenPadReady(int display) {
+        ScreenShareActivity a = onDisplay(display);
+        return a != null && a.acceptsInput(display) && a.view != null &&
+                a.view.getWidth() > 0 && a.view.getHeight() > 0;
+    }
+
+    public interface PictureOverlay {
+        boolean covers(int displayX, int displayY);
+    }
+
+    private int pictureScrollDisplay = -1;
+    private float pictureScrollX, pictureScrollY;
+
+    // Phone viewport coordinates have already been transformed to target display pixels.
+    // A surface may be centered inside that display with letterbox bars.
+    private boolean picturePoint(float x, float y, PictureOverlay overlay) {
+        if (view == null || !Float.isFinite(x) || !Float.isFinite(y)) return false;
+        view.getLocationOnScreen(pictureOrigin);
+        float localX = x - pictureOrigin[0], localY = y - pictureOrigin[1];
+        int w = view.getWidth(), h = view.getHeight();
+        if (localX < 0 || localY < 0 || localX >= w || localY >= h ||
+                (overlay != null && overlay.covers((int)x, (int)y))) return false;
+        padPosition[0] = Math.min(1f, localX / Math.max(1, w - 1));
+        padPosition[1] = Math.min(1f, localY / Math.max(1, h - 1));
+        return true;
+    }
+
+    /** A live viewer owns the whole surface, including a gesture starting in a letterbox or overlay. */
+    public static boolean beginPictureScroll(int display, float x, float y, PictureOverlay overlay) {
+        ScreenShareActivity a = onDisplay(display);
+        if (a == null) return false;
+        a.pictureScrollDisplay = -1;
+        if (a.picturePoint(x, y, overlay)) {
+            a.pictureScrollDisplay = display;
+            a.pictureScrollX = x;
+            a.pictureScrollY = y;
+            a.desktopInput.moveToFraction(a.padPosition[0], a.padPosition[1]);
+        }
+        return true;
+    }
+
+    /** Wheel deltas are fractional detents, positive to the right and down. */
+    public static void scrollPicture(int display, float horizontal, float vertical, PictureOverlay overlay) {
+        ScreenShareActivity a = onDisplay(display);
+        if (a == null || a.pictureScrollDisplay != display ||
+                !Float.isFinite(horizontal) || !Float.isFinite(vertical)) return;
+        if (!a.picturePoint(a.pictureScrollX, a.pictureScrollY, overlay)) {
+            a.pictureScrollDisplay = -1;
+            return;
+        }
+        a.desktopInput.scrollAt(a.padPosition[0], a.padPosition[1], vertical, horizontal);
+    }
+
+    public static void endPictureScroll(int display) {
+        ScreenShareActivity a = onDisplay(display);
+        if (a != null) a.pictureScrollDisplay = -1;
+    }
+
+    public static boolean pictureContextClick(int display, float x, float y, PictureOverlay overlay) {
+        ScreenShareActivity a = onDisplay(display);
+        if (a == null) return false;
+        if (a.picturePoint(x, y, overlay)) {
+            a.desktopInput.moveToFraction(a.padPosition[0], a.padPosition[1]);
+            // The touchscreen must not release a right button held on a physical device or the pad.
+            a.desktopInput.deviceButton(Integer.MIN_VALUE, 3, true);
+            a.desktopInput.deviceButton(Integer.MIN_VALUE, 3, false);
+        }
+        return true;
+    }
+
+    /** The phone controller and the viewer share the main thread and the authenticated input session. */
+    public static boolean fullscreenPad(int display, int op, float x, float y, PadControls controls) {
+        ScreenShareActivity a = onDisplay(display);
+        if (!fullscreenPadReady(display)) return false;
+        a.phonePointer = true;
+        if (op == 1) a.desktopInput.moveOnPicture(x,y,a.view.getWidth(),a.view.getHeight());
+        if (!a.desktopInput.pointerPlace(a.padPosition)) return false;
+        a.view.getLocationOnScreen(a.pictureOrigin);
+        int px = a.pictureOrigin[0] + Math.round(a.padPosition[0] * (a.view.getWidth() - 1));
+        int py = a.pictureOrigin[1] + Math.round(a.padPosition[1] * (a.view.getHeight() - 1));
+        boolean handled = controls != null && controls.handle(px, py, op, (int)x, y != 0);
+        int bit = op == 2 ? 1 << (int)x : 0;
+        if (handled && !(op == 2 && y == 0 && (a.padButtons & bit) != 0)) return true;
+        if (op == 2) {
+            if (y != 0) a.padButtons |= bit; else a.padButtons &= ~bit;
+            a.desktopInput.button((int)x, y != 0);
+        }
+        if (op == 3) a.desktopInput.scrollFine(y,x,io.github.n2ray.xdesk.input.Input.WHEEL);
+        return true;
+    }
+
+    private boolean desktopPointer(android.view.MotionEvent e) {
+        if (desktopInput==null || view==null || view.getWidth()==0 || view.getHeight()==0) return false;
+        if (phonePointer) {
+            phonePointer = false;
+            if (arrow != null) arrow.setVisibility(View.GONE);
+        }
+        view.getLocationOnScreen(pictureOrigin);
+        float x=(e.getRawX()-pictureOrigin[0])/Math.max(1,view.getWidth()-1), y=(e.getRawY()-pictureOrigin[1])/Math.max(1,view.getHeight()-1);
+        int action=e.getActionMasked();
+        boolean inside=x>=0 && x<=1 && y>=0 && y<=1;
+        int device = e.getDeviceId();
+        io.github.n2ray.xdesk.input.MouseButtons buttons = mice.get(device);
+        if (!inside && (buttons == null || !buttons.holding()) && action!=android.view.MotionEvent.ACTION_UP
+                && action!=android.view.MotionEvent.ACTION_CANCEL) return true;
+        desktopInput.moveToFraction(x,y);
+        if (e.isFromSource(android.view.InputDevice.SOURCE_MOUSE)) {
+            if (buttons == null) {
+                buttons = new io.github.n2ray.xdesk.input.MouseButtons();
+                mice.put(device, buttons);
+            }
+            buttons.event(action,e.getActionButton(),e.getButtonState(),
+                (button, down) -> desktopInput.deviceButton(device, button, down));
+            if (action==android.view.MotionEvent.ACTION_SCROLL)
+                desktopInput.scrollFine(-e.getAxisValue(android.view.MotionEvent.AXIS_VSCROLL),
+                    e.getAxisValue(android.view.MotionEvent.AXIS_HSCROLL),0);
+        } else if (action==android.view.MotionEvent.ACTION_DOWN) desktopInput.deviceButton(device,1,true);
+        else if (action==android.view.MotionEvent.ACTION_UP || action==android.view.MotionEvent.ACTION_CANCEL) desktopInput.deviceButton(device,1,false);
+        return true;
+    }
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+        return desktopPointer(e) || super.dispatchTouchEvent(e);
+    }
+    @Override public boolean dispatchGenericMotionEvent(android.view.MotionEvent e) {
+        return (e.isFromSource(android.view.InputDevice.SOURCE_MOUSE) && desktopPointer(e)) || super.dispatchGenericMotionEvent(e);
+    }
+    /** Physical key delivered to the phone controller while a Mac viewer owns its target display. UI thread. */
+    public static boolean sendPhysical(int display, android.view.KeyEvent e) {
+        ScreenShareActivity a = onDisplay(display);
+        return a != null && a.acceptsInput(display) && a.physicalKey(e);
+    }
+
+    private boolean physicalKey(android.view.KeyEvent e) {
+        if (desktopInput != null && e.getScanCode() > 0 &&
+                (e.getAction() == android.view.KeyEvent.ACTION_DOWN || e.getAction() == android.view.KeyEvent.ACTION_UP)) {
+            int layoutMeta = e.getMetaState() & ~(android.view.KeyEvent.META_CTRL_MASK |
+                android.view.KeyEvent.META_META_MASK);
+            // AltGr can select a third level; ordinary Alt remains the Mac's Option shortcut.
+            if ((layoutMeta & android.view.KeyEvent.META_ALT_RIGHT_ON) == 0)
+                layoutMeta &= ~android.view.KeyEvent.META_ALT_MASK;
+            int sym = com.termux.x11.ScreenShareInput.hardwareCharacterKeysym(e.getUnicodeChar(layoutMeta));
+            if (desktopInput.deviceKey(e.getDeviceId(), e.getScanCode(), sym, e.getAction() == android.view.KeyEvent.ACTION_DOWN))
+                return true;
+        }
+        return false;
+    }
+
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {
+        return physicalKey(e) || super.dispatchKeyEvent(e);
+    }
+    @Override public void onWindowFocusChanged(boolean focus) {
+        super.onWindowFocusChanged(focus);
+        if (!focus) releaseDesktopInput();
+    }
+    /** The pointer: Screen Sharing's fast mode does not put the Mac's cursor in the picture, so it is drawn here. */
+    private ArrowView arrow;
+    private int pointerX = -1, pointerY = -1;
+    private ScreenShareSession session;
+    private boolean sampling;
+    private Runnable resizeMode,fitPicture;
+
+    public static boolean isShowing(String hostId) {
+        ScreenShareActivity a = viewers.get(hostId);
+        return a != null && hostId.equals(a.hostId) && !a.isFinishing();
+    }
+
+    /** Where XDesk's pointer is on this Mac's screen, in its pixels (ScreenShareInput). Any thread. */
+    public static void pointerAt(String hostId, int x, int y) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            new Handler(Looper.getMainLooper()).post(() -> pointerAt(hostId, x, y));
+            return;
+        }
+        ScreenShareActivity a = viewers.get(hostId);
+        if (a == null || !hostId.equals(a.hostId) || a.isFinishing()) {
+            logArrow("no screen for " + hostId + " (showing " + (a != null ? a.hostId : "none") + ")");
+            return;
+        }
+        a.pointerX = x;
+        a.pointerY = y;
+        a.placeArrow();
+    }
+
+    private static long arrowLoggedAt;
+
+    /** At most once every 2 s: the pointer is drawn or why not. */
+    private static void logArrow(String what) {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - arrowLoggedAt < 2000) return;
+        arrowLoggedAt = now;
+        Log.i(ScreenShareSession.TAG, "pointer " + what);
+    }
+
+    @Override public void cursorChanged(CursorUpdates.Shape shape) {
+        if (arrow == null) return;
+        if(desktopInput!=null && view!=null) {
+            view.setPointerIcon(shape==null?null:android.view.PointerIcon.create(shape.bitmap,Math.max(0,Math.min(shape.hotX,shape.bitmap.getWidth()-1)),Math.max(0,Math.min(shape.hotY,shape.bitmap.getHeight()-1))));
+        }
+        arrow.shape = shape;
+        publishWindowCursor();
+        arrow.invalidate();
+        placeArrow();
+    }
+
+    private CursorUpdates.Shape publishedShape;
+    private final android.graphics.Rect publishedBounds=new android.graphics.Rect();
+    private void publishWindowCursor(){
+        String key=getIntent().getStringExtra("xdesx_window");
+        if(key==null || view==null || arrow==null || view.getWidth()<1 || viewers.get(hostId)!=this)return;
+        view.getLocationOnScreen(pictureOrigin);
+        android.graphics.Rect bounds=new android.graphics.Rect(pictureOrigin[0],pictureOrigin[1],
+                pictureOrigin[0]+view.getWidth(),pictureOrigin[1]+view.getHeight());
+        CursorUpdates.Shape shape=arrow.shape;
+        if(shape==publishedShape && bounds.equals(publishedBounds))return;
+        publishedShape=shape;publishedBounds.set(bounds);
+        com.termux.x11.XdesxMacActivity.pictureCursor(key,shape==null?null:shape.bitmap,
+                shape==null?0:shape.hotX,shape==null?0:shape.hotY,bounds);
+    }
+    private void placeArrow() {
+        if (desktopInput!=null && !phonePointer) return;
+        if (arrow == null || session == null || pointerX < 0 || view.getWidth() < 2) {
+            logArrow("not drawn: arrow " + (arrow != null) + " view " + view.getWidth() + " at " + pointerX);
+            return;
+        }
+        logArrow("at " + pointerX + "," + pointerY + " in " + view.getWidth() + "x" + view.getHeight() + "+" + view.getLeft() + "," + view.getTop());
+        arrow.setVisibility(View.VISIBLE);
+        // Placed by layout, not translation: the window's transparent region (the SurfaceView's hole, which also
+        // made the system leave the whole window out of the composition) is gathered again only after a layout
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) arrow.getLayoutParams();
+        CursorUpdates.Shape shape = arrow.shape;
+        float sx = (float) view.getWidth() / session.width;
+        float sy = (float) view.getHeight() / session.height;
+        int w = shape == null ? arrow.w() : Math.max(1, Math.round(shape.bitmap.getWidth() * sx));
+        int h = shape == null ? arrow.h() : Math.max(1, Math.round(shape.bitmap.getHeight() * sy));
+        int left = Math.round(view.getLeft() + (float) pointerX * view.getWidth() / session.width - (shape == null ? arrow.tip : shape.hotX * sx));
+        int top = Math.round(view.getTop() + (float) pointerY * view.getHeight() / session.height - (shape == null ? arrow.tip : shape.hotY * sy));
+        if (lp.leftMargin != left || lp.topMargin != top || lp.width != w || lp.height != h) {
+            lp.width = w;
+            lp.height = h;
+            lp.leftMargin = left;
+            lp.topMargin = top;
+            arrow.setLayoutParams(lp);
+        }
+    }
+
+    /**
+     * The same arrow as a Sill Mac's until it sends its own (MacActivity.defaultArrow): black, white edge, the Mac's
+     * size (u: picture pixels per Mac pixel), its tip at (tip, tip).
+     */
+    private static final class ArrowView extends View {
+        final int tip;
+        CursorUpdates.Shape shape;
+        private final android.graphics.Rect bounds = new android.graphics.Rect();
+        private final android.graphics.Path path = new android.graphics.Path();
+        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final float u;
+
+        ArrowView(android.content.Context c, float u) {
+            super(c);
+            this.u = u;
+            tip = Math.round(1.5f * u);
+            path.moveTo(1.5f * u, 1.5f * u);
+            path.lineTo(1.5f * u, 19f * u);
+            path.lineTo(5.8f * u, 15f * u);
+            path.lineTo(8.8f * u, 22f * u);
+            path.lineTo(11.6f * u, 20.8f * u);
+            path.lineTo(8.7f * u, 14f * u);
+            path.lineTo(14.5f * u, 14f * u);
+            path.close();
+            paint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+            paint.setStrokeWidth(2f * u);
+        }
+
+        int w() { return Math.round(17 * u); }
+        int h() { return Math.round(25 * u); }
+
+        /**
+         * The SurfaceView marks its whole area transparent for the composition; a view without a background gives
+         * none of it back, so the window seemed empty and was left out: no arrow. Its own square is not transparent.
+         */
+        @Override public boolean gatherTransparentRegion(android.graphics.Region region) {
+            if (region != null && getVisibility() == VISIBLE) {
+                int[] at = new int[2];
+                getLocationInWindow(at);
+                region.op(at[0], at[1], at[0] + getWidth(), at[1] + getHeight(), android.graphics.Region.Op.DIFFERENCE);
+            }
+            return true;
+        }
+
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            if (shape != null) {
+                bounds.set(0, 0, getWidth(), getHeight());
+                c.drawBitmap(shape.bitmap, null, bounds, null);
+                return;
+            }
+            paint.setStyle(android.graphics.Paint.Style.STROKE);
+            paint.setColor(Color.WHITE);
+            c.drawPath(path, paint);
+            paint.setStyle(android.graphics.Paint.Style.FILL);
+            paint.setColor(Color.BLACK);
+            c.drawPath(path, paint);
+        }
+    }
+
+    public static void finishFor(String hostId) {
+        ScreenShareActivity a = viewers.get(hostId);
+        if (a != null && hostId.equals(a.hostId)) a.finish();
+    }
+
+    /** 正在连接, until the first picture. */
+    private com.termux.x11.ConnectingCard connecting;
+    private int stageShown;
+    private final Runnable showStage = new Runnable() {
+        @Override public void run() {
+            ScreenShareSession s = session;
+            com.termux.x11.ConnectingCard c = connecting;
+            if (s == null || c == null) return;
+            int now = s.stage;
+            if (now != stageShown) {
+                stageShown = now;
+                int line = now == ScreenShareSession.STAGE_LOGIN ? R.string.xd_ss_stage_login
+                    : now == ScreenShareSession.STAGE_MEDIA ? R.string.xd_ss_stage_media
+                    : now == ScreenShareSession.STAGE_PICTURE ? R.string.xd_ss_stage_picture : R.string.xd_ss_stage_connect;
+                c.step(getString(line));
+            }
+            ui.postDelayed(this, 250);
+        }
+    };
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        hostId = getIntent().getStringExtra(EXTRA_HOST);
+        ScreenShareSession s = ScreenShareSession.forHost(hostId);
+        if (hostId == null || s == null || !s.host.id.equals(hostId) || !s.alive()) {
+            finish();
+            return;
+        }
+        session = s;
+        if (getIntent().getBooleanExtra("xdesx_input",false)) {
+            desktopInput = new com.termux.x11.ScreenShareInput(hostId);
+            devices = getSystemService(android.hardware.input.InputManager.class);
+            if (devices != null) devices.registerInputDeviceListener(deviceListener, ui);
+        }
+        ScreenShareActivity previous=viewers.put(hostId,this);
+        if(previous!=null && previous!=this)previous.finish();
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+        final int width = s.width, height = s.height;
+        FrameLayout frame = new FrameLayout(this);
+        frame.setBackgroundColor(Color.BLACK);
+        view = new SurfaceView(this);
+        frame.addView(view, new FrameLayout.LayoutParams(1, 1, Gravity.CENTER));
+        // The picture as large as it fits, in its own proportions on the panel: the window's size (B) may have another
+        // shape than the output mode (P) when Android squeezes a display whose EDID millimetres are wrong (a 2560x1440
+        // AOC given 2560x1508) and PanelFit is not on; the whole window is then mapped onto the whole mode, so the
+        // picture is drawn that much narrower here and comes out right there (nx2android's external_aspect, owner
+        // 22 November). With PanelFit the window is the panel's size and the factor is 1: never corrected twice.
+        boolean desktop=getIntent().getBooleanExtra("xdesx_input",false);
+        fitPicture=()->{
+            int bw=frame.getWidth(),bh=frame.getHeight();
+            if(bw<2 || bh<2)return;
+            int[] output=ScreenShareSizing.output(getDisplay());
+            double factor=!desktop && output!=null ? ((double)output[0]/output[1])/((double)bw/bh):1;
+            if(factor<0.25 || factor>4)factor=1;
+            double cw=s.width/factor;
+            double k=Math.min(bw/cw,(double)bh/s.height);
+            int w=Math.max(1,(int)Math.round(cw*k)),h=Math.max(1,(int)Math.round(s.height*k));
+            FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)view.getLayoutParams();
+            if(lp.width!=w || lp.height!=h)view.setLayoutParams(new FrameLayout.LayoutParams(w,h,Gravity.CENTER));
+        };
+        resizeMode=()->{
+            if(isFinishing() || isDestroyed() || frame.getWidth()<64 || frame.getHeight()<64)return;
+            int scale=((com.termux.x11.XdesxApp)getApplication()).desktopScale();
+            ScreenShareSizing next=ScreenShareSizing.window(s.host.scale,frame.getWidth(),frame.getHeight(),scale);
+            s.fitWindow(next);
+            view.getHolder().setFixedSize(s.width,s.height);
+            fitPicture.run();
+        };
+        frame.addOnLayoutChangeListener((v,l,t,r,bottom,ol,ot,or,ob)->{
+            fitPicture.run();
+            boolean boundsChanged=(r-l)!=(or-ol) || (bottom-t)!=(ob-ot);
+            if(boundsChanged && desktop && !s.host.fixed1080){
+                ui.removeCallbacks(resizeMode);ui.postDelayed(resizeMode,450);
+            }
+        });
+        view.getHolder().setFixedSize(width,height);
+        view.getHolder().addCallback(this);
+        // The Mac's own pointer size: its desktop is drawn this many screen pixels per Mac point (twice as many
+        // with 大字's HiDPI, a third more with 适度放大), the picture as large as it fits
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        float u = Math.max(1f, Math.min((float) dm.widthPixels / s.sizing.desktopW, (float) dm.heightPixels / s.sizing.desktopH));
+        arrow = new ArrowView(this, u);
+        arrow.setVisibility(View.INVISIBLE);
+        frame.addView(arrow, new FrameLayout.LayoutParams(arrow.w(), arrow.h(), Gravity.TOP | Gravity.START));
+        view.addOnLayoutChangeListener((v, l, t, r, bottom, ol, ot, or, ob) -> {placeArrow();publishWindowCursor();});
+        // Black until the first picture (about ten seconds after the password): say what is going on
+        if (!s.hadPicture()) {
+            connecting = new com.termux.x11.ConnectingCard(this, getDisplay(), getString(R.string.xd_ss_connecting, s.host.label()));
+            frame.addView(connecting, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+            stageShown = -1;
+            showStage.run();
+        }
+        setContentView(frame);
+        Log.i(ScreenShareSession.TAG, "SCREEN display=" + getDisplay().getDisplayId() + " picture=" + width + "x" + height);
+    }
+
+    @Override public void surfaceCreated(SurfaceHolder h) {
+        if (session != null && session.alive()) session.attach(h.getSurface(), this);
+        else finish();
+    }
+
+    @Override public void surfaceChanged(SurfaceHolder h, int f, int w, int hh) { }
+
+    @Override public void surfaceDestroyed(SurfaceHolder h) {
+        sampling = false;
+        if (session != null && viewers.get(hostId)==this) session.detach();
+    }
+
+    @Override protected void onDestroy() {
+        ui.removeCallbacks(showStage);
+        if(resizeMode!=null)ui.removeCallbacks(resizeMode);
+        if (devices != null) devices.unregisterInputDeviceListener(deviceListener);
+        sampling = false;
+        if (session != null && viewers.get(hostId)==this) session.detach();
+        if(hostId!=null && viewers.remove(hostId,this))
+            com.termux.x11.XdesxMacActivity.pictureCursor(getIntent().getStringExtra("xdesx_window"),null,0,0,new android.graphics.Rect());
+        super.onDestroy();
+    }
+
+    @Override public void modeChanged(){
+        if(view!=null && session!=null && fitPicture!=null){
+            view.getHolder().setFixedSize(session.width,session.height);
+            fitPicture.run();
+        }
+    }
+
+    @Override public void firstFrame(long ms) {
+        if (connecting != null) {
+            ui.removeCallbacks(showStage);
+            ((android.view.ViewGroup) connecting.getParent()).removeView(connecting);
+            connecting = null;
+        }
+        final ScreenShareSession s = session;
+        if (s == null || !s.host.measure || sampling) return;
+        // Test only: the time bar read off the picture, and the numbers of the 35 seconds from here
+        s.resetStats();
+        sampling = s.clockCalibrated;
+        if (sampling) sample();
+        ui.postDelayed(() -> { if (s == session) s.summary(); }, 35000);
+    }
+
+    /** Test only: reads the Mac's time bar (Marker.swift) off the picture, against the calibrated clock. */
+    private void sample() {
+        final ScreenShareSession s = session;
+        if (!sampling || s == null || view.getWidth() < 1) return;
+        final Bitmap bm = Bitmap.createBitmap(256, 144, Bitmap.Config.ARGB_8888);
+        PixelCopy.request(view, bm, result -> {
+            long done = System.nanoTime();
+            if (sampling && result == PixelCopy.SUCCESS) {
+                long bits = 0;
+                for (int i = 0; i < 48; i++) bits = (bits << 1) | ((bm.getPixel(34 + 4 * i, 72) & 255) > 128 ? 1 : 0);
+                long tick = (bits >> 8) & 0xffffffffL;
+                if ((bits >>> 40) == 0xd3 && ((tick ^ (tick >> 8) ^ (tick >> 16) ^ (tick >> 24)) % 256) == (bits & 255)) {
+                    long age = ((done - s.offsetNs) / 1000000 - tick) & 0xffffffffL;
+                    if (age < 10000) s.addAge(age);
+                }
+            }
+            bm.recycle();
+            if (sampling) ui.postDelayed(this::sample, 100);
+        }, ui);
+    }
+}

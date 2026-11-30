@@ -1,0 +1,17 @@
+<resources>
+    <string name="xu_pad_keyboard">Keyboard</string>
+    <string name="xu_pad_more">More</string>
+    <string name="xu_pad_dim">Dim phone screen</string>
+    <string name="xu_pad_never">Never</string>
+    <string name="xu_pad_minutes">%1$d min</string>
+    <string name="xu_phone_desktop">Use desktop on phone</string>
+    <string name="xu_leave_phone_desktop">Exit phone desktop</string>
+    <string name="xu_fn_keys">Function keys</string>
+    <string name="xu_move_keys">Move function keys</string>
+    <string name="xu_customize_keys">Customize function keys</string>
+    <string name="xu_visible_keys">On the key bar</string>
+    <string name="xu_candidate_keys">Available keys</string>
+    <string name="xu_key_gesture">Tap to add or remove. Hold and drag to reorder or move between grids.</string>
+    <string name="xu_project_receiver">Cast to receiver</string>
+    <string name="xu_invalid_receiver">Enter a host name or IP address, optionally followed by a port.</string>
+</resources>

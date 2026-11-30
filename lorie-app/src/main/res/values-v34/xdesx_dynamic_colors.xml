@@ -1,0 +1,4 @@
+<resources>
+    <color name="xdesx_primary_dark">@android:color/system_primary_dark</color>
+    <color name="xdesx_primary_light">@android:color/system_primary_light</color>
+</resources>

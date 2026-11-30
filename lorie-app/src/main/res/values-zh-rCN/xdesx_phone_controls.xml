@@ -1,0 +1,18 @@
+<resources>
+    <string name="xu_pad_keyboard">键盘</string>
+    <string name="xu_pad_more">更多</string>
+    <string name="xu_pad_dim">手机屏幕变暗</string>
+    <string name="xu_pad_never">永不</string>
+    <string name="xu_pad_minutes">%1$d 分钟</string>
+    <string name="xu_phone_desktop">在手机上使用桌面</string>
+    <string name="xu_leave_phone_desktop">退出手机桌面</string>
+    <string name="xu_fn_keys">功能键</string>
+    <string name="xu_move_keys">移动功能键条</string>
+    <string name="xu_customize_keys">自定义功能键条</string>
+    <string name="xu_visible_keys">已显示的按键</string>
+    <string name="xu_candidate_keys">候选按键</string>
+    <string name="xu_key_gesture">轻点添加或移除。长按拖动可调整顺序，也可拖到另一组。</string>
+    <string name="xu_project_receiver">投射到接收器</string>
+    <string name="xu_invalid_receiver">请输入主机名或 IP 地址，可在末尾指定端口。</string>
+    <string name="xu_rotation_failed">无法旋转此外接屏幕。</string>
+</resources>

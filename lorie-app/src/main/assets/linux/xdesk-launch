@@ -1,0 +1,102 @@
+#!/bin/sh
+# XDesk's built-in Linux: opens one program for the app's launcher (the app writes this file into the system at every
+# start). The X server runs it (XWindows, BuiltinApps) with the desktop file's values:
+#   xdesk-launch STARTUP_ID TERMINAL(0|1) DIRECTORY COMMAND
+# and reads "pid N".
+#
+# The program is not started from here: Burrow ends everything a container command started once that command exits,
+# so it would close with this script. The session runs "xdesk-launch --serve" (xdesk-session), which lives as long
+# as the desktop; this hands it the request and waits for the pid. The program gets the desktop's environment
+# (xdesk-session writes it) and its D-Bus session, so it shares settings and single-instance programs with what runs
+# on the desktop, and it ends with the desktop.
+D=/tmp/xdesk-launch
+
+case "$1" in
+--watch-appearance)
+    # xprop emits the initial value and subsequent X property notifications.
+    # Keep the bridge on the same session bus and user account as the guest apps.
+    LC_ALL=C stdbuf -oL xprop -root -spy -f _XDESX_PREFER_DARK 32c _XDESX_PREFER_DARK | while IFS= read -r property; do
+        case "$property" in
+            *"= 1") scheme=prefer-dark ;;
+            *"= 0") scheme=prefer-light ;;
+            *) continue ;;
+        esac
+        [ "$scheme" = "${last_scheme:-}" ] && continue
+        gsettings set org.gnome.desktop.interface color-scheme "$scheme" && last_scheme=$scheme
+    done
+    ;;
+--serve)
+    mkdir -p "$D"
+    rm -f "$D"/*.req "$D"/*.pid "$D"/*.log "$D/req"
+    mkfifo "$D/req" || exit 1
+    while :; do
+        while IFS= read -r id; do
+            case "$id" in ''|*[!A-Za-z0-9_.-]*) continue ;; esac
+            sh "$0" --run "$id"
+        done <"$D/req"
+    done
+    ;;
+--run)
+    id=$2 f=$D/$2.req
+    { IFS= read -r sid; IFS= read -r term; IFS= read -r dir; IFS= read -r cmd; } <"$f"
+    rm -f "$f"
+    if [ "${XDESX_SHARED_X:-0}" != 1 ]; then
+        [ -r /tmp/xdesk-env ] && . /tmp/xdesk-env
+        p=$(pgrep -o -x xfce4-session 2>/dev/null)
+        [ -n "$p" ] || p=$(pgrep -o -x xfwm4 2>/dev/null)
+        if [ -n "$p" ]; then
+            a=$(tr '\0' '\n' <"/proc/$p/environ" 2>/dev/null | sed -n 's/^DBUS_SESSION_BUS_ADDRESS=//p' | head -1)
+            [ -n "$a" ] && export DBUS_SESSION_BUS_ADDRESS="$a"
+        fi
+    fi
+    if [ -n "$sid" ]; then export DESKTOP_STARTUP_ID="$sid"; else unset DESKTOP_STARTUP_ID; fi
+    cd "${dir:-$HOME}" 2>/dev/null || cd "$HOME"
+    if [ "$term" = 1 ]; then
+        set -- xfce4-terminal -x sh -c "exec $cmd"
+    else
+        set -- sh -c "exec $cmd"
+    fi
+    if [ "${XDESX_SHARED_X:-0}" = 1 ]; then
+        # On Adreno, Turnip's tiled path can leave stale regions in Blender and in
+        # SolidCraft behind its file chooser. Keep hardware rendering in sysmem mode.
+        case "$cmd" in
+            blender|blender\ *|/usr/bin/blender|/usr/bin/blender\ *|\
+            solidcraft|solidcraft\ *|/usr/bin/solidcraft|/usr/bin/solidcraft\ *)
+                if [ "${MESA_LOADER_DRIVER_OVERRIDE:-}" = zink ] && [ -e /dev/kgsl-3d0 ]; then
+                    export TU_DEBUG="${TU_DEBUG-sysmem}"
+                fi ;;
+        esac
+        case "$term:$cmd" in
+            1:*|*:xfce4-terminal|*:xfce4-terminal\ *|*:/usr/bin/xfce4-terminal|*:/usr/bin/xfce4-terminal\ *)
+                export GTK_IM_MODULE=xdesx GTK_IM_MODULE_FILE=/usr/local/bin/xdesx-immodules.cache ;;
+        esac
+    fi
+    setsid "$@" </dev/null >"$D/$id.log" 2>&1 &
+    echo $! >"$D/$id.pid.new" && mv "$D/$id.pid.new" "$D/$id.pid"
+    ;;
+*)
+    # Just started: the session sets up the server a moment after X is there
+    i=0
+    while [ ! -p "$D/req" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+    if [ ! -p "$D/req" ]; then
+        echo "The built-in Linux's desktop is not running"
+        exit 1
+    fi
+    id=$$-$(date +%s%N)
+    printf '%s\n%s\n%s\n%s\n' "$1" "$2" "$3" "$4" >"$D/$id.req"
+    # A session that is gone leaves the pipe with no reader: do not wait for ever
+    if ! timeout 5 sh -c 'echo "$1" >"$2"' sh "$id" "$D/req"; then
+        rm -f "$D/$id.req"
+        echo "The built-in Linux's desktop did not answer"
+        exit 1
+    fi
+    i=0
+    while [ ! -s "$D/$id.pid" ] && [ $i -lt 100 ]; do sleep 0.05; i=$((i + 1)); done
+    if [ ! -s "$D/$id.pid" ]; then
+        echo "The built-in Linux's desktop did not start the program"
+        exit 1
+    fi
+    echo "pid $(cat "$D/$id.pid")"
+    rm -f "$D/$id.pid"
+    ;;
+esac
