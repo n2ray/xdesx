@@ -825,6 +825,11 @@ final class BuiltinLinux {
         boolean userSession = "/usr/local/bin/xdesk-session".equals(script)
                 || "/usr/local/bin/xdesk-desktop".equals(script)
                 || "/usr/local/bin/xdesk-sshd".equals(script);
+        // This test build enables exit supervision only for an opted-in graphical session.
+        if (desktop != null && "/usr/local/bin/xdesk-session".equals(script)
+                && new File(home, ".config/burrow/robust-desktop").isFile()) {
+            cmd.add("--robust");
+        }
         boolean phoneStorage = userSession && PhoneStorage.bind(cmd, rootfs);
         File shared = XdesxFiles.sharedRoot(c);
         if (shared != null) {
