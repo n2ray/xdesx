@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="xd_bl_title">內置 Linux</string>
-    <string name="xd_bl_type_note">XDesk 自帶的 Ubuntu 和 XFCE，不用 Termux（試驗）</string>
+    <string name="xd_bl_type_note">xdesx 自帶的 Ubuntu 和 XFCE，不用 Termux（試驗）</string>
     <string name="xd_bl_row_note">Ubuntu 26.04 · XFCE</string>
     <string name="xd_bl_state_not_installed">還沒安裝</string>
     <string name="xd_bl_state_installing">處理中…</string>
     <string name="xd_bl_state_stopping">正在停止…</string>
     <string name="xd_bl_install">安裝 Ubuntu 26.04 和 XFCE</string>
-    <string name="xd_bl_install_note">只下載一次，約 470 MB。裝在 XDesk 里：卸載 XDesk 或清除它的數據會一起刪掉</string>
+    <string name="xd_bl_install_note">只下載一次，約 470 MB。裝在 xdesx 里：卸載 xdesx 或清除它的數據會一起刪掉</string>
     <string name="xd_bl_install_local_note">安裝包已經在手機上，不用下載</string>
     <string name="xd_bl_start">啓動桌面</string>
     <string name="xd_bl_start_note">啓動 XFCE，並在外接屏上打開</string>
@@ -18,7 +18,7 @@
     <string name="xd_bl_stop_confirm_title">停止內置 Linux？</string>
     <string name="xd_bl_about">這是甚麼</string>
     <string name="xd_bl_about_what">一個自己的 Linux</string>
-    <string name="xd_bl_about_what_note">Ubuntu 26.04 LTS，帶 XFCE 桌面和終端，由 XDesk 自己運行。想裝甚麼用 apt 裝（瀏覽器：apt install google-chrome-stable 或 firefox，已配好官方源）；折騰壞了，一分鐘重置。</string>
+    <string name="xd_bl_about_what_note">Ubuntu 26.04 LTS，帶 XFCE 桌面和終端，由 xdesx 自己運行。想裝甚麼用 apt 裝（瀏覽器：apt install google-chrome-stable 或 firefox，已配好官方源）；折騰壞了，一分鐘重置。</string>
     <string name="xd_bl_about_termux">Termux 不受影響</string>
     <string name="xd_bl_about_termux_note">Termux 里的桌面和它分開，照常能用。兩邊可以同時運行，外接屏一次顯示一個，在啓動台里切換。</string>
     <string name="xd_bl_graphics">圖形</string>
@@ -29,7 +29,7 @@
     <string name="xd_bl_space">佔用空間</string>
     <string name="xd_bl_space_mb">%1$d MB</string>
     <string name="xd_bl_log">日誌</string>
-    <string name="xd_bl_log_note">XDesk、X 伺服器和桌面的</string>
+    <string name="xd_bl_log_note">xdesx、X 伺服器和桌面的</string>
     <string name="xd_bl_reset">重置系統，保留我的文件</string>
     <string name="xd_bl_reset_note">系統回到剛裝好的樣子，/home/xdesk 里的文件保留。不用重新下載</string>
     <string name="xd_bl_reset_confirm_title">重置系統？</string>
@@ -51,7 +51,7 @@
     <string name="xd_bl_install_failed">沒能安裝</string>
     <string name="xd_bl_remove_failed">沒能全部刪掉</string>
     <string name="xd_bl_start_failed">沒能啓動</string>
-    <string name="xd_bl_updating">正在更新系統里的 XDesk 組件…</string>
+    <string name="xd_bl_updating">正在更新系統里的 xdesx 組件…</string>
     <string name="xd_bl_starting_x">正在啓動 X 伺服器…</string>
     <string name="xd_bl_starting_desktop">正在啓動桌面…</string>
     <string name="xd_bl_x_failed">X 伺服器退出了（%1$d），請看日誌</string>

@@ -1578,7 +1578,7 @@ final class WirelessDisplay {
             int dpi = density(width);
             int id;
             try {
-                id = i.createVirtualDisplay("XDesk wireless", width, height, dpi, input, encoderWired ? WIRED_FPS : 0);
+                id = i.createVirtualDisplay("xdesx wireless", width, height, dpi, input, encoderWired ? WIRED_FPS : 0);
             } catch (IllegalStateException e) {
                 finalMessage(R.string.xd_wireless_no_display, ShellText.localize(context, String.valueOf(e.getMessage())));
                 running = false;

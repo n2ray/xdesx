@@ -10,14 +10,14 @@
     <!-- ActivationPage, PairingService, ShellActivation -->
     <string name="xd_act_title">激活注入服务</string>
     <string name="xd_act_steps_title">怎么做</string>
-    <string name="xd_act_steps">安卓应用的键鼠转发要靠一个 shell 权限的小服务。不用 root，也不用装别的 App。配对只要做一次。\n\n1. 连上 Wi-Fi。激活时必须连着，手机自己的热点可能不算。激活之后 Wi-Fi 断了也没关系。\n\n2. 点下面的按钮进入开发者选项，打开“无线调试”，再点“使用配对码配对设备”。没有开发者选项的话，先在“关于手机”里连点版本号打开它。\n\n3. 配对框里有 6 位配对码。XDesk 的通知里可以直接输入。\n\n4. 通知里输不了的话（HyperOS 上有人遇到过），在下面输入。配对框要一直开着，切回这里时它关了的话，用分屏或小窗同时打开设置和 XDesk。</string>
+    <string name="xd_act_steps">安卓应用的键鼠转发要靠一个 shell 权限的小服务。不用 root，也不用装别的 App。配对只要做一次。\n\n1. 连上 Wi-Fi。激活时必须连着，手机自己的热点可能不算。激活之后 Wi-Fi 断了也没关系。\n\n2. 点下面的按钮进入开发者选项，打开“无线调试”，再点“使用配对码配对设备”。没有开发者选项的话，先在“关于手机”里连点版本号打开它。\n\n3. 配对框里有 6 位配对码。xdesx 的通知里可以直接输入。\n\n4. 通知里输不了的话（HyperOS 上有人遇到过），在下面输入。配对框要一直开着，切回这里时它关了的话，用分屏或小窗同时打开设置和 xdesx。</string>
     <string name="xd_act_open_wireless">打开无线调试设置</string>
     <string name="xd_act_code_title">配对码</string>
     <string name="xd_act_code_hint">6 位配对码</string>
     <string name="xd_act_port_hint">配对框里冒号后面的端口</string>
     <string name="xd_act_pair">配对</string>
     <string name="xd_act_later_title">以后</string>
-    <string name="xd_act_later">打开 XDesk 时，只要无线调试开着，它会自己启动服务。\n\n重启手机后要重新激活：系统允许的话，XDesk 会在连着 Wi-Fi 时自己打开无线调试，否则会告诉你怎么做。\n\n运行期间不要关 USB 调试或开发者选项。</string>
+    <string name="xd_act_later">打开 xdesx 时，只要无线调试开着，它会自己启动服务。\n\n重启手机后要重新激活：系统允许的话，xdesx 会在连着 Wi-Fi 时自己打开无线调试，否则会告诉你怎么做。\n\n运行期间不要关 USB 调试或开发者选项。</string>
     <string name="xd_act_use_shizuku">改用 Shizuku</string>
     <string name="xd_act_need_port">还不知道配对端口，填配对框里冒号后面的数字。</string>
     <string name="xd_act_code_length">配对码是 6 位数字。</string>
@@ -30,16 +30,16 @@
     <string name="xd_pair_received_title">正在配对</string>
     <string name="xd_pair_received">配对码已经收到。</string>
     <string name="xd_pair_timeout_title">配对等待超时</string>
-    <string name="xd_pair_timeout">回到 XDesk，再点一次“打开无线调试设置”。</string>
+    <string name="xd_pair_timeout">回到 xdesx，再点一次“打开无线调试设置”。</string>
     <string name="xd_pair_ok_title">配对成功</string>
-    <string name="xd_pair_ok">回到 XDesk 就可以继续。</string>
+    <string name="xd_pair_ok">回到 xdesx 就可以继续。</string>
     <string name="xd_pair_failed_title">配对失败</string>
-    <string name="xd_pair_failed">%1$s\n通知里输不了的话，回到 XDesk 在页面里输入。</string>
-    <string name="xd_pair_searching_title">XDesk 正在找配对端口</string>
-    <string name="xd_pair_searching">打开“无线调试”，点“使用配对码配对设备”。配对框要一直开着。找到后可以在这条通知里输入配对码。输不了的话，用分屏或小窗打开 XDesk，在它的页面里输入。</string>
+    <string name="xd_pair_failed">%1$s\n通知里输不了的话，回到 xdesx 在页面里输入。</string>
+    <string name="xd_pair_searching_title">xdesx 正在找配对端口</string>
+    <string name="xd_pair_searching">打开“无线调试”，点“使用配对码配对设备”。配对框要一直开着。找到后可以在这条通知里输入配对码。输不了的话，用分屏或小窗打开 xdesx，在它的页面里输入。</string>
     <string name="xd_pair_stop">停止</string>
     <string name="xd_pair_ask_title">找到配对端口，输入配对码</string>
-    <string name="xd_pair_ask">点“输入配对码”，填配对框里的 6 位数字。输不了的话，用分屏或小窗打开 XDesk，在它的页面里输入。</string>
+    <string name="xd_pair_ask">点“输入配对码”，填配对框里的 6 位数字。输不了的话，用分屏或小窗打开 xdesx，在它的页面里输入。</string>
     <string name="xd_pair_enter">输入配对码</string>
 
     <string name="xd_shell_interrupted">启动被打断了，再试一次。</string>
@@ -47,18 +47,18 @@
     <string name="xd_shell_cannot_connect">连不上无线调试。</string>
     <string name="xd_shell_cannot_connect_detail">连不上无线调试：%1$s</string>
     <string name="xd_shell_no_answer">注入服务启动了但没有回应，再试一次。</string>
-    <string name="xd_shell_refused">无线调试拒绝了 XDesk。如果在开发者选项里撤销过授权，到 XDesk 的设置里点「重新配对」。</string>
+    <string name="xd_shell_refused">无线调试拒绝了 xdesx。如果在开发者选项里撤销过授权，到 xdesx 的设置里点「重新配对」。</string>
     <string name="xd_shell_pair_port_gone">连不上配对端口。配对框可能已经关了，重新打开它再试。</string>
     <string name="xd_shell_pair_failed">配对失败。检查配对码，配对框要一直开着。（%1$s）</string>
     <string name="xd_shell_wireless_off">无线调试没有打开。到开发者选项里打开它（要连着 Wi-Fi），回到这里会自动继续。</string>
-    <string name="xd_shell_need_wifi">XDesk 可以自己打开无线调试，但要先连上 Wi-Fi。手机自己的热点可能不算。连上后回到这里。</string>
+    <string name="xd_shell_need_wifi">xdesx 可以自己打开无线调试，但要先连上 Wi-Fi。手机自己的热点可能不算。连上后回到这里。</string>
     <string name="xd_shell_wireless_refused">系统没有让无线调试打开。它要连着 Wi-Fi。如果弹窗问是否允许这个网络，选允许，再回到这里。</string>
 
     <!-- ShellText -->
     <string name="xd_sx_session_over">会话已经结束</string>
     <string name="xd_sx_inject_refused">系统拒绝了注入的输入。小米/红米手机需要在开发者选项里打开「USB 调试（安全设置）」。</string>
     <string name="xd_sx_no_physical_input">无法读取实体键鼠，手机触摸板仍可使用：%1$s</string>
-    <string name="xd_sx_not_connected">XDesk 没有连上注入服务</string>
+    <string name="xd_sx_not_connected">xdesx 没有连上注入服务</string>
     <string name="xd_sx_text_not_sent">有些文字无法作为按键发送给安卓应用（比如中文）</string>
     <string name="xd_sx_audio_result">setDevicesRoleForStrategy 返回 %1$s</string>
     <string name="xd_sx_audio_unsupported">这个系统版本不支持（%1$s）</string>
@@ -73,7 +73,7 @@
     <string name="xd_app_injector_gone_detail">注入服务断开了：%1$s</string>
     <string name="xd_app_no_answer">注入服务没有回应，再试一次。</string>
     <string name="xd_app_shizuku_no_start">注入服务没有启动。到 Shizuku 里确认它还在运行，再试一次。</string>
-    <string name="xd_app_running_title">XDesk 正在外接屏上运行 %1$s</string>
+    <string name="xd_app_running_title">xdesx 正在外接屏上运行 %1$s</string>
     <string name="xd_app_cannot_start_injector">无法启动注入服务：%1$s</string>
     <string name="xd_app_no_such_display">看不到显示器 %1$d</string>
     <string name="xd_app_no_car_display">无法为车机建显示器：%1$s</string>
@@ -111,7 +111,7 @@
     <string name="xd_audio_other">其他输出（类型 %1$d）</string>
     <string name="xd_audio_named">%1$s：%2$s</string>
     <string name="xd_audio_missing">选的声音输出断开了，暂时走系统默认</string>
-    <string name="xd_audio_not_honoured">系统没有听 XDesk 的，接着 HDMI 时可能指定不了输出。注入服务运行后再试</string>
+    <string name="xd_audio_not_honoured">系统没有听 xdesx 的，接着 HDMI 时可能指定不了输出。注入服务运行后再试</string>
     <string name="xd_audio_cannot_switch">无法切换系统声音：%1$s</string>
 
     <!-- TermuxCommand -->
@@ -122,15 +122,15 @@
 
     <!-- DesktopService -->
     <string name="xd_service_channel">桌面运行状态</string>
-    <string name="xd_service_title">XDesk 运行中</string>
+    <string name="xd_service_title">xdesx 运行中</string>
     <string name="xd_service_text">点击回到触摸板</string>
     <string name="xd_service_not_moved">注入服务没有运行，外接屏上的应用没能移回手机</string>
 
     <!-- DashboardView -->
     <string name="xd_dash_choose">在手机上选择一个应用</string>
-    <string name="xd_dash_no_overlay">要在这块屏上显示启动台，请允许 XDesk 显示在其他应用上层（在手机的设置里）。在那之前，请在手机上选择应用。</string>
-    <string name="xd_dash_car">车机已连接 · 在手机上用 XDesk 操作</string>
-    <string name="xd_dash_cover">回到手机上的 XDesk 继续</string>
+    <string name="xd_dash_no_overlay">要在这块屏上显示启动台，请允许 xdesx 显示在其他应用上层（在手机的设置里）。在那之前，请在手机上选择应用。</string>
+    <string name="xd_dash_car">车机已连接 · 在手机上用 xdesx 操作</string>
+    <string name="xd_dash_cover">回到手机上的 xdesx 继续</string>
     <string name="xd_dash_battery">电量 %1$d%%</string>
     <string name="xd_dash_charging">充电中</string>
     <string name="xd_dash_sound">声音：%1$s</string>
@@ -175,7 +175,7 @@
     <string name="xd_dock_more">还有 %1$d 个——在启动台里</string>
     <string name="xd_linux_title">Linux</string>
     <string name="xd_linux_no_x">X 服务器没有连上</string>
-    <string name="xd_linux_old_x">X 服务器是旧版 XDesk 起的，请结束桌面再启动</string>
+    <string name="xd_linux_old_x">X 服务器是旧版 xdesx 起的，请结束桌面再启动</string>
     <string name="xd_linux_not_found">这个程序已经不在了</string>
     <string name="xd_linux_window_gone">这个窗口已经关了</string>
     <string name="xd_linux_no_window">%1$s 15 秒内没有打开窗口。日志：Termux 在 $PREFIX/tmp/xdesk.log，内置 Linux 在它设备页的「日志」</string>
@@ -214,7 +214,7 @@
     <string name="xd_mode_mouse">像电脑</string>
     <string name="xd_mode_mouse_short">像电脑</string>
     <string name="xd_mode_touch">像平板</string>
-    <string name="xd_end_xdesk">结束 XDesk</string>
+    <string name="xd_end_xdesk">结束 xdesx</string>
     <string name="xd_end">结束</string>
     <string name="xd_stop">停止</string>
     <string name="xd_close">关闭</string>
@@ -232,14 +232,14 @@
 
     <string name="xd_no_display">请先接上外接屏。</string>
     <string name="xd_car_gone_title">车机已断开</string>
-    <string name="xd_car_gone">桌面还在运行，在车机上重新打开 XDesk 后自动恢复</string>
-    <string name="xd_car_gone_status">车机已断开。桌面还在运行，在车机上重新打开 XDesk 后自动恢复</string>
+    <string name="xd_car_gone">桌面还在运行，在车机上重新打开 xdesx 后自动恢复</string>
+    <string name="xd_car_gone_status">车机已断开。桌面还在运行，在车机上重新打开 xdesx 后自动恢复</string>
     <string name="xd_termux_no_reply">Termux 没有回应。Termux 里还没装 xdesk：先安装它，安装时会问这一项；已经装了：在 Termux 里运行 xdesk enable-app-start，然后再回来</string>
     <string name="xd_display_gone_desktop">外接屏已断开，桌面还在运行，插回后自动恢复</string>
     <string name="xd_desktop_ended">桌面已结束。</string>
     <string name="xd_desktop_crashed">桌面意外停止了，不会自动重启。</string>
     <string name="xd_desktop_ended_notice">桌面已结束。点下面的环境可以重新启动。</string>
-    <string name="xd_desktop_crashed_notice">桌面意外停止了（X 服务器退出了），XDesk 不会自动重启。未保存的内容可能已丢失。点下面的环境可以重新启动。</string>
+    <string name="xd_desktop_crashed_notice">桌面意外停止了（X 服务器退出了），xdesx 不会自动重启。未保存的内容可能已丢失。点下面的环境可以重新启动。</string>
     <string name="xd_termux_unreachable">无法调用 Termux</string>
     <string name="xd_cannot_run_on_display">无法在外接屏上运行</string>
     <string name="xd_switch_desktop_title">切换桌面？</string>
@@ -256,7 +256,7 @@
     <string name="xd_fullscreen_pad">触控区全屏</string>
 
     <string name="xd_status_no_app">外接屏上没有应用了，选一个</string>
-    <string name="xd_status_injector_gone_shell">注入服务断开了，打开无线调试后回到 XDesk</string>
+    <string name="xd_status_injector_gone_shell">注入服务断开了，打开无线调试后回到 xdesx</string>
     <string name="xd_status_injector_gone_shizuku">注入服务断开了，确认 Shizuku 还在运行</string>
     <string name="xd_status_display_gone_app">外接屏已断开，插回后 %1$s 自动回去</string>
     <string name="xd_status_no_devices">%1$s：没有外接键鼠，插上后接管</string>
@@ -275,7 +275,7 @@
 
     <string name="xd_output_car">车机上声音经 Android Auto 从车里播放，不用选输出</string>
     <string name="xd_output_system">系统默认（不指定）</string>
-    <string name="xd_output_note_shared">所有模式共用：会话进行时 Linux 桌面、安卓应用和其他媒体声音都走这里，切换也不变。结束 XDesk 后手机恢复正常，下次再按这里的选择。</string>
+    <string name="xd_output_note_shared">所有模式共用：会话进行时 Linux 桌面、安卓应用和其他媒体声音都走这里，切换也不变。结束 xdesx 后手机恢复正常，下次再按这里的选择。</string>
     <string name="xd_output_note_desktop_only">注入服务没有运行：只能尽力指定 Linux 桌面的声音，接着 HDMI 时可能不起作用，安卓应用的声音也不受影响。</string>
     <string name="xd_output_note_unverified">只是把输出指向这个设备，音质和蓝牙编码没法确认。</string>
     <string name="xd_output_title">声音从哪里播放</string>
@@ -295,7 +295,7 @@
     <string name="xd_language">语言</string>
     <string name="xd_language_system">跟随系统</string>
     <string name="xd_density_desktop">Linux 桌面显示时不改，它有自己的 DPI 设置，这时外接屏用默认值</string>
-    <string name="xd_density_desktop_range">Linux 桌面显示时 %1$d 到 %2$d dpi，决定输入法选词框的大小；桌面本身用它自己的 DPI 设置，X、Mac 和 XDesk 自己的屏按屏幕的「大小」设置走。默认 %3$d</string>
+    <string name="xd_density_desktop_range">Linux 桌面显示时 %1$d 到 %2$d dpi，决定输入法选词框的大小；桌面本身用它自己的 DPI 设置，X、Mac 和 xdesx 自己的屏按屏幕的「大小」设置走。默认 %3$d</string>
     <string name="xd_density_car">不适用于车机</string>
     <string name="xd_clipboard_sync">剪贴板同步</string>
     <string name="xd_clipboard_sync_note">Wi-Fi 下不加密</string>
@@ -321,7 +321,7 @@
     <string name="xd_x11_all">全部 X11 设置</string>
     <string name="xd_x11_all_note">英文</string>
     <string name="xd_share_label">发送到电脑或平板</string>
-    <string name="xd_share_no_computer">没有连接电脑或平板，先在 XDesk 里连上</string>
+    <string name="xd_share_no_computer">没有连接电脑或平板，先在 xdesx 里连上</string>
     <string name="xd_share_nothing">这个内容不是文件，发送不了</string>
     <string name="xd_share_sending">正在发送到 %1$s</string>
     <string name="xd_share_sent">已发送到对方的“下载”：%1$s</string>
@@ -329,7 +329,7 @@
     <string name="xd_share_send_action">发送</string>
     <string name="xd_share_confirm_note">放进对方的「下载」文件夹。</string>
     <string name="xd_share_failed">发送失败：%1$s</string>
-    <string name="xd_launcher_need_phone">先打开手机上的 XDesk</string>
+    <string name="xd_launcher_need_phone">先打开手机上的 xdesx</string>
     <string name="xd_external_dock">外接屏底部 Dock</string>
     <string name="xd_external_dock_note">光标停在底边时出现</string>
     <string name="xd_wireless">连接接收器</string>
@@ -349,16 +349,16 @@
     <string name="xd_wireless_connect">连接</string>
     <string name="xd_wireless_stop">停止投到 %1$s</string>
     <string name="xd_wireless_stop_title">停止投到这台接收器？</string>
-    <string name="xd_wireless_stop_message">接收器上不再显示 XDesk，XDesk 也不再自己连它。想再投时在这里连回来就行。</string>
+    <string name="xd_wireless_stop_message">接收器上不再显示 xdesx，xdesx 也不再自己连它。想再投时在这里连回来就行。</string>
     <string name="xd_wireless_pair_title">和 %1$s 配对</string>
     <string name="xd_wireless_pair">配对</string>
     <string name="xd_wireless_code_note">请输入 %1$s 上显示的 4 位数字</string>
     <string name="xd_wireless_code_wrong">配对码不对。请输入 %1$s 上显示的 4 位数字</string>
-    <string name="xd_wireless_need_injector">连接接收器需要注入服务：XDesk 自带的或 Shizuku</string>
+    <string name="xd_wireless_need_injector">连接接收器需要注入服务：xdesx 自带的或 Shizuku</string>
     <string name="xd_wireless_injector_lost">注入服务多次断开，接收器连接已停止</string>
     <string name="xd_wireless_lost">和 %1$s 的连接断了</string>
     <string name="xd_wireless_busy">%1$s 正在显示另一台手机</string>
-    <string name="xd_wireless_version">%1$s 和这个 XDesk 的版本不匹配，请都更新到最新版</string>
+    <string name="xd_wireless_version">%1$s 和这个 xdesx 的版本不匹配，请都更新到最新版</string>
     <string name="xd_wireless_refused">%1$s 拒绝了连接：配对码错太多次。重新连接会显示新的配对码</string>
     <string name="xd_wireless_in_use">正在投到 %1$s。要换到 %2$s，先断开，再重新插一次线</string>
     <string name="xd_wireless_closed">%1$s 上的 XDesk 接收器关掉了</string>
@@ -367,12 +367,12 @@
     <string name="xd_audio_short_wireless">无线</string>
     <string name="xd_output_system_receiver">系统默认：接收端（%1$s）</string>
     <string name="xd_output_note_follow">有线外接屏、无线显示和网页显示共用这一个设置。系统默认就是跟着屏幕：有线时一般是显示器，无线和网页时是接收端。选手机上的输出（比如耳机）声音就留在手机上。</string>
-    <string name="xd_output_foot_note">系统默认跟着屏幕走。结束 XDesk 后恢复。</string>
+    <string name="xd_output_foot_note">系统默认跟着屏幕走。结束 xdesx 后恢复。</string>
     <string name="xd_status_desktop_taken">键盘在外接屏：%1$s</string>
-    <string name="xd_take_over_needs_injector">接管要用注入服务：Shizuku 或 XDesk 自带的</string>
+    <string name="xd_take_over_needs_injector">接管要用注入服务：Shizuku 或 xdesx 自带的</string>
     <string name="xd_density_need_injector">需要注入服务</string>
     <string name="xd_density_need_app">外接屏上有安卓应用时才能改</string>
-    <string name="xd_density_range">%1$d 到 %2$d dpi，越小内容越多。只对安卓应用生效；X、Mac 和 XDesk 自己的屏按屏幕的「大小」设置走。显示器默认 %3$s</string>
+    <string name="xd_density_range">%1$d 到 %2$d dpi，越小内容越多。只对安卓应用生效；X、Mac 和 xdesx 自己的屏按屏幕的「大小」设置走。显示器默认 %3$s</string>
     <string name="xd_section_phone">通用</string>
     <string name="xd_section_input">输入</string>
     <string name="xd_section_sound">声音</string>
@@ -415,22 +415,22 @@
     <string name="xd_keys_short">键鼠</string>
     <string name="xd_mouse_speed">实体鼠标速度</string>
     <string name="xd_mouse_speed_note" formatted="false">所有内容都用；100% 是各自的默认速度</string>
-    <string name="xd_always_cursor">始终显示 XDesk 光标</string>
+    <string name="xd_always_cursor">始终显示 xdesx 光标</string>
     <string name="xd_always_cursor_note">RustDesk 里看不到光标时打开</string>
     <string name="xd_fullscreen_default">应用强制横屏全屏</string>
     <string name="xd_fullscreen_default_note">只在大屏上，应用重启后生效</string>
     <string name="xd_fullscreen_reset">撤销所有横屏全屏</string>
-    <string name="xd_fullscreen_reset_note">去掉 XDesk 给安卓应用设过的横屏全屏</string>
+    <string name="xd_fullscreen_reset_note">去掉 xdesx 给安卓应用设过的横屏全屏</string>
     <string name="xd_fullscreen_reset_title">撤销所有横屏全屏？</string>
     <string name="xd_fullscreen_reset_action">撤销</string>
     <string name="xd_display_android">安卓应用</string>
     <string name="xd_display_linux">Linux 桌面</string>
     <string name="xd_display_general">所有外屏</string>
-    <string name="xd_fullscreen_reset_message">XDesk 设过横屏全屏的应用都恢复原样，它们会被系统结束一次。默认和每个应用的选择也回到关。</string>
+    <string name="xd_fullscreen_reset_message">xdesx 设过横屏全屏的应用都恢复原样，它们会被系统结束一次。默认和每个应用的选择也回到关。</string>
     <string name="xd_fullscreen_reset_need_injector">要先连上注入服务：运行一次安卓应用后再试</string>
     <string name="xd_cover">外屏隐私</string>
-    <string name="xd_cover_note">离开 XDesk 或锁屏时只显示时钟</string>
-    <string name="xd_cover_note_no_overlay">离开 XDesk 或锁屏时只显示时钟；没有悬浮窗权限，现在遮不住</string>
+    <string name="xd_cover_note">离开 xdesx 或锁屏时只显示时钟</string>
+    <string name="xd_cover_note_no_overlay">离开 xdesx 或锁屏时只显示时钟；没有悬浮窗权限，现在遮不住</string>
     <string name="xd_diag_setting">显示诊断信息</string>
     <string name="xd_diag_setting_note">焦点和事件计数</string>
     <string name="xd_builtin">自带注入服务</string>
@@ -442,9 +442,9 @@
     <string name="xd_pair_again">重新配对</string>
     <string name="xd_pair_again_note">在开发者选项里撤销过授权，或一直连不上时用</string>
     <string name="xd_pair_again_title">重新配对？</string>
-    <string name="xd_pair_again_message">XDesk 会停止自带的注入服务并忘掉配对，然后带你在无线调试里重新配对。</string>
+    <string name="xd_pair_again_message">xdesx 会停止自带的注入服务并忘掉配对，然后带你在无线调试里重新配对。</string>
     <string name="xd_end_desktop_row">停止 Linux 桌面</string>
-    <string name="xd_end_desktop_row_note">结束 Termux、proot 或 chroot 的桌面。XDesk 不退出</string>
+    <string name="xd_end_desktop_row_note">结束 Termux、proot 或 chroot 的桌面。xdesx 不退出</string>
     <string name="xd_end_xdesk_note">应用回到手机，外接屏恢复镜像</string>
     <string name="xd_builtin_running">正在运行</string>
     <string name="xd_about_credit">n2ray 和 Claude 制作 · 基于 Termux:X11 · GPL-3.0</string>
@@ -477,13 +477,13 @@
 
     <string name="xd_termux_not_installed">没有安装 Termux，装好后点这里</string>
     <string name="xd_termux_gone_title">Termux 已被卸载</string>
-    <string name="xd_termux_gone">这台手机上已经没有 Termux 了，XDesk 移除了 Termux 设备，也清掉了记下的它的东西：桌面、程序，以及收藏和最近使用里的 Linux 项目。要再用的话，先装 Termux，再到「添加设备 › Linux」里添加。</string>
+    <string name="xd_termux_gone">这台手机上已经没有 Termux 了，xdesx 移除了 Termux 设备，也清掉了记下的它的东西：桌面、程序，以及收藏和最近使用里的 Linux 项目。要再用的话，先装 Termux，再到「添加设备 › Linux」里添加。</string>
     <string name="xd_termux_new_title">Termux 被重新安装了</string>
-    <string name="xd_termux_new">这是一个新的 Termux，里面不一定还有原来的桌面和程序。XDesk 移除了 Termux 设备，清掉了记下的旧 Termux 的东西。请到「添加设备 › Linux」里重新添加。</string>
+    <string name="xd_termux_new">这是一个新的 Termux，里面不一定还有原来的桌面和程序。xdesx 移除了 Termux 设备，清掉了记下的旧 Termux 的东西。请到「添加设备 › Linux」里重新添加。</string>
     <string name="xd_termux_install_xdesk">在 Termux 里安装 xdesk</string>
-    <string name="xd_termux_install_xdesk_note">复制安装命令并打开 Termux：长按、粘贴、回车。安装时会问是否允许别的应用在 Termux 里运行命令，XDesk 需要这一项，回答 y。装好后回到这里。</string>
+    <string name="xd_termux_install_xdesk_note">复制安装命令并打开 Termux：长按、粘贴、回车。安装时会问是否允许别的应用在 Termux 里运行命令，xdesx 需要这一项，回答 y。装好后回到这里。</string>
     <string name="xd_termux_install_copied">已复制。在 Termux 里长按，点粘贴，再回车</string>
-    <string name="xd_termux_permission">点这里允许 XDesk 读取 Termux 环境</string>
+    <string name="xd_termux_permission">点这里允许 xdesx 读取 Termux 环境</string>
     <string name="xd_termux_no_sessions">没有找到环境。在 Termux 里运行 xdesk setup 后点这里</string>
     <string name="xd_termux_cli_mismatch">xdesk 命令是 %1$s，App 是 %2$s</string>
     <string name="xd_termux_cli_old">旧版</string>
@@ -492,14 +492,14 @@
 
     <string name="xd_returning_to">正在回到 %1$s</string>
     <string name="xd_returning_to_message">桌面窗口关了，外接屏上还有这个应用。</string>
-    <string name="xd_end_xdesk_title">结束 XDesk？</string>
+    <string name="xd_end_xdesk_title">结束 xdesx？</string>
     <string name="xd_end_xdesk_message">外接屏上的应用回到手机（不关闭），外接屏恢复镜像，键鼠和声音恢复正常。Linux 桌面（Termux 的和内置的）继续运行，只是没有窗口；要停内置 Linux，在它的设备页里停。</string>
     <string name="xd_starting">正在启动</string>
     <string name="xd_starting_app">正在启动 %1$s</string>
     <string name="xd_connecting_injector">正在连接注入服务。</string>
     <string name="xd_waiting_previous_injector">等上一个注入服务结束。</string>
     <string name="xd_overlay_title">需要悬浮窗权限</string>
-    <string name="xd_overlay_message">安卓自己的光标只留在手机屏上，\nXDesk 要在外接屏上画一个光标。\n\n允许后回到这里，会自动继续。</string>
+    <string name="xd_overlay_message">安卓自己的光标只留在手机屏上，\nxdesx 要在外接屏上画一个光标。\n\n允许后回到这里，会自动继续。</string>
     <string name="xd_prompt_activate">外屏运行安卓应用要先激活一次 · 去激活</string>
     <string name="xd_prompt_starting">正在启动注入服务…</string>
     <string name="xd_prompt_start">注入服务没有运行 · 去启动</string>
@@ -514,10 +514,10 @@
     <string name="xd_shizuku_stopped">打开 Shizuku，按里面的说明用无线调试启动它，\n然后回到这里，会自动继续。</string>
     <string name="xd_shizuku_old_title">Shizuku 版本太旧</string>
     <string name="xd_shizuku_old">请升级 Shizuku 后回到这里。</string>
-    <string name="xd_shizuku_denied_title">Shizuku 拒绝了 XDesk</string>
-    <string name="xd_shizuku_denied">之前选了不再询问。在 Shizuku 的应用管理里允许 XDesk，\n然后回到这里。</string>
+    <string name="xd_shizuku_denied_title">Shizuku 拒绝了 xdesx</string>
+    <string name="xd_shizuku_denied">之前选了不再询问。在 Shizuku 的应用管理里允许 xdesx，\n然后回到这里。</string>
     <string name="xd_shizuku_ask_title">授权 Shizuku</string>
-    <string name="xd_shizuku_ask">XDesk 要通过 Shizuku 把键鼠转发给外接屏上的应用。</string>
+    <string name="xd_shizuku_ask">xdesx 要通过 Shizuku 把键鼠转发给外接屏上的应用。</string>
     <string name="xd_shizuku_ask_action">授权</string>
     <string name="xd_reattach_title">桌面正在运行</string>
     <string name="xd_reattach">正在接回 %1$s。</string>
@@ -530,13 +530,13 @@
     <string name="xd_starting_desktop_title">正在启动桌面</string>
     <string name="xd_starting_desktop">第一次启动可能要多等一会。</string>
     <string name="xd_run_command_denied_title">没有运行 Termux 命令的权限</string>
-    <string name="xd_run_command_denied">可以在 Termux 里自己运行 xdesk start，\n或者在系统设置里允许 XDesk“运行 Termux 命令”。</string>
+    <string name="xd_run_command_denied">可以在 Termux 里自己运行 xdesk start，\n或者在系统设置里允许 xdesx“运行 Termux 命令”。</string>
     <string name="xd_desktop_no_start_title">桌面没有启动</string>
     <string name="xd_desktop_no_start">在 Termux 里运行 xdesk enable-app-start 和 xdesk setup，\n也可以直接运行 xdesk start 看报错。\n日志在 $PREFIX/tmp/xdesk.log。</string>
     <string name="xd_place_failed_car">无法把桌面放到车机: %1$s</string>
     <string name="xd_place_failed_display">无法把桌面放到外屏: %1$s</string>
     <string name="xd_end_desktop_title">结束桌面</string>
-    <string name="xd_end_desktop_no_permission">XDesk 没有运行 Termux 命令的权限。请在 Termux 里运行：\n\nxdesk stop</string>
+    <string name="xd_end_desktop_no_permission">xdesx 没有运行 Termux 命令的权限。请在 Termux 里运行：\n\nxdesk stop</string>
     <string name="xd_end_desktop_confirm_title">停止 Linux 桌面？</string>
     <string name="xd_end_desktop_message">桌面会退出，上面的程序也会关闭，未保存的内容会丢失。</string>
     <!-- 网页显示：任何设备的浏览器当外接屏，无线、热点或数据线 -->
@@ -544,7 +544,7 @@
     <string name="xd_web_row_note">任何设备的浏览器当外接屏</string>
     <string name="xd_web_on">已开启</string>
     <string name="xd_web_switch_note">浏览器第一次连要输 4 位码</string>
-    <string name="xd_web_note">在浏览器里打开下面的地址，就能看到并操作外屏：画面、声音、鼠标和键盘。同一时间只能有一个浏览器或接收端。手机上要开着 XDesk。</string>
+    <string name="xd_web_note">在浏览器里打开下面的地址，就能看到并操作外屏：画面、声音、鼠标和键盘。同一时间只能有一个浏览器或接收端。手机上要开着 xdesx。</string>
     <string name="xd_web_addresses">在浏览器里打开</string>
     <string name="xd_web_no_network">没有网络</string>
     <string name="xd_web_no_network_note">连上 Wi-Fi、打开热点，或用数据线打开 USB 网络共享。</string>
@@ -570,7 +570,7 @@
     <string name="xd_web_ncm_on">已是 NCM</string>
     <string name="xd_web_ncm_off">未设置</string>
     <string name="xd_web_ncm_done">已切到 NCM，请把 USB 网络共享关掉再打开。</string>
-    <string name="xd_web_ncm_need_permission">XDesk 没有修改这项系统设置的权限。请在电脑上运行：\nadb shell settings put global tether_force_usb_functions 1\n要复制这条命令吗？</string>
+    <string name="xd_web_ncm_need_permission">xdesx 没有修改这项系统设置的权限。请在电脑上运行：\nadb shell settings put global tether_force_usb_functions 1\n要复制这条命令吗？</string>
     <string name="xd_web_tethering">打开网络共享设置</string>
     <string name="xd_web_tethering_note">热点和 USB 网络共享都在这里</string>
     <string name="xd_web_forget">忘记已配对的浏览器（%1$d 个）</string>
@@ -579,11 +579,11 @@
     <string name="xd_web_forget_action">忘记</string>
     <string name="xd_web_pairing_now">正在显示：%1$s · 配对码 %2$s</string>
     <string name="xd_web_code_title">有浏览器请求连接</string>
-    <string name="xd_web_code_note">%1$s 想显示 XDesk。请在那个浏览器里输入这个码。如果不是你在连，不用理会，码 2 分钟后失效。</string>
+    <string name="xd_web_code_note">%1$s 想显示 xdesx。请在那个浏览器里输入这个码。如果不是你在连，不用理会，码 2 分钟后失效。</string>
     <string name="xd_web_no_port">网页显示用不了端口 %1$d：%2$s</string>
     <string name="xd_web_receiver_name">网页：%1$s</string>
-    <string name="xd_web_service_title">XDesk 网页显示已开启</string>
-    <string name="xd_web_no_service">手机不让 XDesk 在后台启动。请在手机上打开 XDesk，再重新连接。</string>
+    <string name="xd_web_service_title">xdesx 网页显示已开启</string>
+    <string name="xd_web_no_service">手机不让 xdesx 在后台启动。请在手机上打开 xdesx，再重新连接。</string>
     <string name="xd_web_pairing_closed">失败次数太多，网页显示的配对已关闭。在设置里把网页显示关掉再打开即可恢复；已配对的浏览器不受影响。</string>
     <string name="xd_web_pairing_paused">浏览器输错配对码太多次：网页显示的配对暂停 10 分钟，已配对的浏览器不受影响。</string>
     <string name="xd_screen_kind">屏幕种类</string>
@@ -602,7 +602,7 @@
     <string name="xd_screen_none">接上屏幕后才能设它的大小</string>
     <string name="xd_screen_guessed">外屏按「%1$s」调好了字的大小。可以在 设置 → 外屏 里改。</string>
     <string name="xd_screen_ask_title">这块屏是什么？</string>
-    <string name="xd_screen_ask_note">XDesk 按观看距离决定字的大小。之后可以在 设置 → 外屏 里改。</string>
+    <string name="xd_screen_ask_note">xdesx 按观看距离决定字的大小。之后可以在 设置 → 外屏 里改。</string>
     <string name="xd_gamepad_short">手柄</string>
     <string name="xd_gamepad">手柄：手机当外接屏上应用的游戏手柄</string>
     <string name="xd_pad_standard">标准</string>
@@ -638,11 +638,11 @@
     <string name="xd_act_intro">安卓应用的键鼠转发要靠一个 shell 权限的小服务。不用 root，也不用装别的 App。配对只要做一次。</string>
     <string name="xd_act_step1">连上 Wi-Fi。激活时必须连着，手机自己的热点可能不算。</string>
     <string name="xd_act_step2">进入开发者选项，打开「无线调试」，再点「使用配对码配对设备」。</string>
-    <string name="xd_act_step3">配对框里有 6 位配对码。XDesk 的通知里可以直接输入，也可以填在下面。</string>
-    <string name="xd_act_later_short">打开 XDesk 时，只要无线调试开着，它会自己启动服务。重启手机后要重新激活：系统允许的话，XDesk 会在连着 Wi-Fi 时自己打开无线调试。</string>
+    <string name="xd_act_step3">配对框里有 6 位配对码。xdesx 的通知里可以直接输入，也可以填在下面。</string>
+    <string name="xd_act_later_short">打开 xdesx 时，只要无线调试开着，它会自己启动服务。重启手机后要重新激活：系统允许的话，xdesx 会在连着 Wi-Fi 时自己打开无线调试。</string>
     <string name="xd_waiting_run">在 Termux 里运行</string>
     <string name="xd_waiting_any">也可以运行任意程序：xdesk run 命令</string>
-    <string name="xd_dash_cover_hint">外屏已遮住 · 回到 XDesk 就恢复</string>
+    <string name="xd_dash_cover_hint">外屏已遮住 · 回到 xdesx 就恢复</string>
     <string name="xd_dash_cover_note">内容每分钟轻微挪动，防烧屏</string>
     <string name="xd_dash_cover_status">电量 %1$d%% · 声音已暂停 · 键鼠在手机</string>
     <string name="xd_dash_sound_paused">声音已暂停</string>
@@ -659,7 +659,7 @@
     <string name="xd_shizuku_not_installed">还没安装</string>
     <string name="xd_shizuku_step_start">启动 Shizuku</string>
     <string name="xd_shizuku_start_note">在 Shizuku 里用无线调试启动，回来会自动继续</string>
-    <string name="xd_shizuku_step_allow">允许 XDesk 使用</string>
+    <string name="xd_shizuku_step_allow">允许 xdesx 使用</string>
     <string name="xd_shizuku_allow_note">Shizuku 会弹窗问一次</string>
     <string name="xd_shizuku_other">其他情况（同一个位置换成这样）</string>
     <string name="xd_shizuku_download">去下载</string>
@@ -667,7 +667,7 @@
     <string name="xd_shizuku_old_row">Shizuku 版本太旧</string>
     <string name="xd_shizuku_old_row_note">升级后回到这里</string>
     <string name="xd_shizuku_denied_row">之前拒绝过</string>
-    <string name="xd_shizuku_denied_row_note">在 Shizuku 的应用管理里允许 XDesk</string>
+    <string name="xd_shizuku_denied_row_note">在 Shizuku 的应用管理里允许 xdesx</string>
     <string name="xd_shizuku_restart_row">重启后停了</string>
     <string name="xd_shizuku_restart_row_note">再启动一次 Shizuku</string>
     <string name="xd_shizuku_back">改回无线调试 ›</string>

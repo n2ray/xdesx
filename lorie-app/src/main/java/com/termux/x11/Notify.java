@@ -1040,7 +1040,7 @@ final class Notify implements AppSession.EdgeListener, NotifyBanner.Host, Notify
         NotifyBanner b = new NotifyBanner(dc, density, this, windows, 0);
         banners.add(0, b);
         Drawable icon = Style.letterIcon(dc, "X", density);
-        b.showNotice(icon, "XDesk", message, System.currentTimeMillis());
+        b.showNotice(icon, "xdesx", message, System.currentTimeMillis());
         try {
             windows.addView(b.view(), b.params());
             raiseArrows();

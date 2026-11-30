@@ -5,7 +5,7 @@
     <string name="xd_ss_type_note">经 macOS 自带的屏幕共享连整个 Mac 桌面，Mac 上不用装软件（试验）</string>
     <string name="xd_ss_entry_note">屏幕共享</string>
     <string name="xd_ss_add_title">经屏幕共享连 Mac</string>
-    <string name="xd_ss_add_note">先在 Mac 上打开屏幕共享（系统设置 › 通用 › 共享）。地址可以是局域网或 Tailscale 的。密码在连接时输入，可以选择保存：加密存放，每次用指纹或锁屏密码解锁。切换到别的应用时连接不断，直到你主动断开或结束 XDesk。</string>
+    <string name="xd_ss_add_note">先在 Mac 上打开屏幕共享（系统设置 › 通用 › 共享）。地址可以是局域网或 Tailscale 的。密码在连接时输入，可以选择保存：加密存放，每次用指纹或锁屏密码解锁。切换到别的应用时连接不断，直到你主动断开或结束 xdesx。</string>
     <string name="xd_ss_host">Mac 的地址（IP 或名字）</string>
     <string name="xd_ss_account">Mac 账户</string>
     <string name="xd_ss_name">名称（可不填）</string>
@@ -57,7 +57,7 @@
     <string name="xd_ss_section_test">测试</string>
     <string name="xd_ss_remove_row">删除这台 Mac</string>
     <string name="xd_ss_remove_title">删除 %1$s？</string>
-    <string name="xd_ss_remove_message">从 XDesk 删除它的设置和保存的密码，正在连着的会断开。Mac 本身不受影响。</string>
+    <string name="xd_ss_remove_message">从 xdesx 删除它的设置和保存的密码，正在连着的会断开。Mac 本身不受影响。</string>
     <string name="xd_ss_next">下一步</string>
     <string name="xd_ss_add">添加</string>
     <string name="xd_ss_save">保存</string>

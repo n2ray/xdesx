@@ -125,7 +125,7 @@ final class ChooserView extends LinearLayout {
 
         // The top row has what the touchpad page's has, so that nothing needs that page: with a mouse on the phone
         // this list is the phone's page (DEVICES.md §3.1)
-        TextView title = Style.label(c, "XDesk", Style.TEXT, Style.TEXT_TITLE);
+        TextView title = Style.label(c, "xdesx", Style.TEXT, Style.TEXT_TITLE);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setSingleLine(true);
         // 结束 XDesk 放在设置里，免得误碰

@@ -5,7 +5,7 @@
     <string name="xd_ss_type_note">The whole Mac desktop through macOS\'s own Screen Sharing; nothing to install on the Mac (experimental)</string>
     <string name="xd_ss_entry_note">Screen Sharing</string>
     <string name="xd_ss_add_title">Mac through Screen Sharing</string>
-    <string name="xd_ss_add_note">Turn on Screen Sharing on the Mac (System Settings › General › Sharing). Address on the local network or Tailscale. The password is asked when connecting; you can choose to keep it, encrypted and unlocked with your fingerprint or screen lock. The connection stays while you switch to other apps, until you disconnect it or end XDesk.</string>
+    <string name="xd_ss_add_note">Turn on Screen Sharing on the Mac (System Settings › General › Sharing). Address on the local network or Tailscale. The password is asked when connecting; you can choose to keep it, encrypted and unlocked with your fingerprint or screen lock. The connection stays while you switch to other apps, until you disconnect it or end xdesx.</string>
     <string name="xd_ss_host">Mac address (IP or name)</string>
     <string name="xd_ss_account">Mac account</string>
     <string name="xd_ss_name">Name (optional)</string>
@@ -57,7 +57,7 @@
     <string name="xd_ss_section_test">Testing</string>
     <string name="xd_ss_remove_row">Remove this Mac</string>
     <string name="xd_ss_remove_title">Remove %1$s?</string>
-    <string name="xd_ss_remove_message">Its settings and kept password are removed from XDesk, and a connection to it ends. The Mac itself is not touched.</string>
+    <string name="xd_ss_remove_message">Its settings and kept password are removed from xdesx, and a connection to it ends. The Mac itself is not touched.</string>
     <string name="xd_ss_next">Next</string>
     <string name="xd_ss_add">Add</string>
     <string name="xd_ss_save">Save</string>

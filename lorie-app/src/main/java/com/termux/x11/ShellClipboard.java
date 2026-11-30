@@ -99,7 +99,7 @@ final class ShellClipboard {
     }
 
     void setText(String text) throws ReflectiveOperationException {
-        ClipData clip = new ClipData(new ClipDescription("XDesk", new String[]{ClipDescription.MIMETYPE_TEXT_PLAIN}), new ClipData.Item(text));
+        ClipData clip = new ClipData(new ClipDescription("xdesx", new String[]{ClipDescription.MIMETYPE_TEXT_PLAIN}), new ClipData.Item(text));
         set.invoke(service, arguments(set, clip));
     }
 }

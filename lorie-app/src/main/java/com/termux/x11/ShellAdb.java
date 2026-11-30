@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 final class ShellAdb extends AbsAdbConnectionManager {
     /** What shows in the list of paired devices. */
-    private static final String DEVICE_NAME = "XDesk";
+    private static final String DEVICE_NAME = "xdesx";
     private static final int KEY_BITS = 2048;
     private static final long TIMEOUT_MS = 5000;
     /** The protocol version libadb speaks follows this. */

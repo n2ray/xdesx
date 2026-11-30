@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="xd_bl_title">Built-in Linux</string>
-    <string name="xd_bl_type_note">Ubuntu with XFCE inside XDesk, no Termux (experimental)</string>
+    <string name="xd_bl_type_note">Ubuntu with XFCE inside xdesx, no Termux (experimental)</string>
     <string name="xd_bl_row_note">Ubuntu 26.04 · XFCE</string>
     <string name="xd_bl_state_not_installed">Not installed</string>
     <string name="xd_bl_state_installing">Working…</string>
     <string name="xd_bl_state_stopping">Stopping…</string>
     <string name="xd_bl_install">Install Ubuntu 26.04 with XFCE</string>
-    <string name="xd_bl_install_note">Downloads about 470 MB once. Stays in XDesk: uninstalling XDesk or clearing its data removes it</string>
+    <string name="xd_bl_install_note">Downloads about 470 MB once. Stays in xdesx: uninstalling xdesx or clearing its data removes it</string>
     <string name="xd_bl_install_local_note">The image is already on the phone: no download</string>
     <string name="xd_bl_start">Start the desktop</string>
     <string name="xd_bl_start_note">Starts XFCE and opens it on the external screen</string>
@@ -18,7 +18,7 @@
     <string name="xd_bl_stop_confirm_title">Stop the built-in Linux?</string>
     <string name="xd_bl_about">What this is</string>
     <string name="xd_bl_about_what">A Linux of its own</string>
-    <string name="xd_bl_about_what_note">Ubuntu 26.04 LTS with the XFCE desktop and a terminal, run by XDesk itself. Install anything with apt (browsers: apt install google-chrome-stable or firefox, from their makers); break it and reset it in a minute.</string>
+    <string name="xd_bl_about_what_note">Ubuntu 26.04 LTS with the XFCE desktop and a terminal, run by xdesx itself. Install anything with apt (browsers: apt install google-chrome-stable or firefox, from their makers); break it and reset it in a minute.</string>
     <string name="xd_bl_about_termux">Termux stays as it is</string>
     <string name="xd_bl_about_termux_note">The Termux desktops are separate and keep working. Both can run at once; the external screen shows one, switch in the Launchpad.</string>
     <string name="xd_bl_graphics">Graphics</string>
@@ -29,7 +29,7 @@
     <string name="xd_bl_space">Space used</string>
     <string name="xd_bl_space_mb">%1$d MB</string>
     <string name="xd_bl_log">Logs</string>
-    <string name="xd_bl_log_note">XDesk\'s, the X server\'s and the desktop\'s</string>
+    <string name="xd_bl_log_note">xdesx\'s, the X server\'s and the desktop\'s</string>
     <string name="xd_bl_reset">Reset the system, keep my files</string>
     <string name="xd_bl_reset_note">The system goes back to how it was installed; /home/xdesk stays. No download</string>
     <string name="xd_bl_reset_confirm_title">Reset the system?</string>
@@ -51,7 +51,7 @@
     <string name="xd_bl_install_failed">Could not install</string>
     <string name="xd_bl_remove_failed">Could not remove everything</string>
     <string name="xd_bl_start_failed">Could not start</string>
-    <string name="xd_bl_updating">Updating XDesk\'s part of the system…</string>
+    <string name="xd_bl_updating">Updating xdesx\'s part of the system…</string>
     <string name="xd_bl_starting_x">Starting the X server…</string>
     <string name="xd_bl_starting_desktop">Starting the desktop…</string>
     <string name="xd_bl_x_failed">The X server ended (%1$d), see the logs</string>

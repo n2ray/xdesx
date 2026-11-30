@@ -45,7 +45,7 @@
     <string name="xd_mac_fit_note">串流時 Mac 視窗按這塊屏的大小</string>
     <string name="xd_mac_phone_ime">實體鍵盤用手機輸入法打字</string>
     <string name="xd_mac_phone_ime_note">跟隨全局：用輸入設定里的「鍵盤先交給手機輸入法」。關：手機上接的鍵盤用這台 Mac 自己的輸入法，候選框在 Mac 畫面里、緊挨著文字。開：由手機輸入法拼字，候選在手機上。手機的軟鍵盤始終用手機輸入法</string>
-    <string name="xd_mac_remove_note">要再連就得重新配對。也請在 Mac 上 Sill 的設備列表裡移除 XDesk</string>
+    <string name="xd_mac_remove_note">要再連就得重新配對。也請在 Mac 上 Sill 的設備列表裡移除 xdesx</string>
     <string name="xd_mac_remove_row_note">再連要重新配對</string>
     <string name="xd_mac_screen">螢幕</string>
     <string name="xd_mac_addresses">地址</string>
@@ -80,17 +80,17 @@
     <string name="xd_mac_menu_loading">正在加載…</string>
     <string name="xd_mac_menu_changed">菜單變了，再打開一次</string>
     <string name="xd_mac_menu_no_answer">Mac 沒有回應</string>
-    <string name="xd_mac_menu_unavailable">請在手機的 XDesk 里打開 Mac 菜單</string>
+    <string name="xd_mac_menu_unavailable">請在手機的 xdesx 里打開 Mac 菜單</string>
     <string name="xd_mac_menu_no_access">需要打開「輔助功能」：在 Mac 的 系統設定 › 隱私與安全性 › 輔助功能 里允許 Sill</string>
     <!-- Quitting an app (Sill's menu protocol, MacClient.quitApp) -->
     <string name="xd_mac_quitting">正在退出 %1$s…</string>
     <string name="xd_mac_quit_save">%1$s 有未保存的內容，請在 Mac 上處理</string>
-    <string name="xd_mac_quit_no_access">需要打開「輔助功能」：在 Mac 的 系統設定 › 隱私與安全性 › 輔助功能 里允許 Sill，退出應用才可靠。這次 XDesk 先改發 ⌘Q</string>
+    <string name="xd_mac_quit_no_access">需要打開「輔助功能」：在 Mac 的 系統設定 › 隱私與安全性 › 輔助功能 里允許 Sill，退出應用才可靠。這次 xdesx 先改發 ⌘Q</string>
     <string name="xd_mac_quit_no_menus">這個應用沒有菜單欄，沒法從菜單退出</string>
     <string name="xd_mac_quit_no_item">這個應用的菜單里沒有「退出」一項</string>
     <string name="xd_mac_quit_no_answer">Mac 沒有回應菜單請求</string>
     <string name="xd_mac_quit_failed">沒能退出 %1$s：%2$s</string>
-    <string name="xd_mac_unpaired">Mac 移除了 XDesk。請在 XDesk 設定 › 設備里打開這台 Mac，在那裡重新配對</string>
+    <string name="xd_mac_unpaired">Mac 移除了 xdesx。請在 xdesx 設定 › 設備里打開這台 Mac，在那裡重新配對</string>
     <string name="xd_mac_identity_changed">Mac 的身份變了。請移除後重新配對</string>
     <string name="xd_mac_remote_off">Mac 上的遠程訪問已關閉</string>
     <string name="xd_mac_quit">Mac 上的 Sill 已退出</string>
@@ -149,7 +149,7 @@
     <string name="xd_mac_send_audio_note">Mac 自己也繼續播放</string>
     <string name="xd_mac_send_audio_update">更新 Mac 上的 Sill 才能使用聲音</string>
     <string name="xd_mac_play_sound">在這裡播放 Mac 的聲音（實驗）</string>
-    <string name="xd_mac_play_sound_note">走 XDesk 的聲音輸出</string>
+    <string name="xd_mac_play_sound_note">走 xdesx 的聲音輸出</string>
     <string name="xd_mac_play_sound_unsupported">這台手機沒有 AAC‑ELD 解碼器</string>
     <string name="xd_mac_mute">靜音這台設備</string>
     <string name="xd_mac_mute_note">不影響 Mac</string>

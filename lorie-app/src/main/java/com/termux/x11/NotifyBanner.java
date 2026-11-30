@@ -193,7 +193,7 @@ final class NotifyBanner {
         params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         params.setFitInsetsTypes(0);
         params.windowAnimations = 0;
-        params.setTitle("XDesk notification banner");
+        params.setTitle("xdesx notification banner");
     }
 
     private TextView label(int color, float sp, boolean single) {

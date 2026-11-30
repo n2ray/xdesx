@@ -61,7 +61,7 @@ final class XdesxFullscreenBar {
         });
         // Native physical pointer movements go straight to HDMI. Only the edge needs a hit target.
         WindowManager.LayoutParams trigger = params(160 * scale / 100, 2);
-        trigger.setTitle("Xdesx fullscreen edge");
+        trigger.setTitle("xdesx fullscreen edge");
         // The empty View draws nothing. A zero-alpha Window is excluded from pointer hit testing.
         try { windows.addView(edge, trigger); edgeAttached = true; }
         catch (RuntimeException e) { android.util.Log.w("XDesX", "fullscreen edge unavailable", e); ui.post(failure); }
@@ -176,7 +176,7 @@ final class XdesxFullscreenBar {
     private synchronized void show() {
         if (closed || attached || zone != 0) return;
         WindowManager.LayoutParams p = params(-2, height);
-        p.setTitle("Xdesx fullscreen controls");
+        p.setTitle("xdesx fullscreen controls");
         try {
             windows.addView(bar, p);
             attached = true;

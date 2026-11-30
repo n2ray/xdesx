@@ -179,7 +179,7 @@ public final class ShareHub {
             if (AppSession.get(context).setClipboardText(text)) return;
             ui.post(() -> {
                 try {
-                    context.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("XDesk", text));
+                    context.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("xdesx", text));
                 } catch (RuntimeException e) {
                     Log.w(TAG, "clipboard", e);
                 }

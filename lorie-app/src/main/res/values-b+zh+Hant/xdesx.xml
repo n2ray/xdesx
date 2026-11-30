@@ -54,4 +54,5 @@
     <string name="xu_region_applying">正在套用 Ubuntu 設定…</string>
     <string name="xu_ssh_key_first">請先加入公鑰。</string>
     <string name="xu_notification_open_failed">無法在桌面視窗開啟這則通知。</string>
+    <string name="xdesx_key_interceptor">xdesx 鍵盤輸入</string>
 </resources>

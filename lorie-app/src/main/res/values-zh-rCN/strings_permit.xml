@@ -11,25 +11,25 @@
     <string name="xd_permit_details">去应用详情页 ›</string>
 
     <string name="xd_permit_notify_access">通知使用权</string>
-    <string name="xd_permit_notify_access_why">XDesk 才能把手机的通知放到外屏上。内容只在内存里，不落盘、不外传。</string>
-    <string name="xd_permit_list_path">在下一页的列表里找到 XDesk，打开开关</string>
+    <string name="xd_permit_notify_access_why">xdesx 才能把手机的通知放到外屏上。内容只在内存里，不落盘、不外传。</string>
+    <string name="xd_permit_list_path">在下一页的列表里找到 xdesx，打开开关</string>
     <string name="xd_permit_restricted_link">开关是灰的？在应用详情页右上角 ⋮ 里点「允许受限制的设置」</string>
     <string name="xd_permit_autostart">自启动</string>
-    <string name="xd_permit_autostart_why">通知服务没连上，多半是手机系统不让 XDesk 自启动，通知就进不来。开了还这样，把通知使用权关掉再打开一次。</string>
-    <string name="xd_permit_autostart_path">在下一页的列表里打开 XDesk；也可以在 设置 › 应用 › XDesk 里找到</string>
-    <string name="xd_permit_rebind_why">系统还没接上 XDesk 的通知服务。把 XDesk 的开关关掉再打开一次就好。</string>
+    <string name="xd_permit_autostart_why">通知服务没连上，多半是手机系统不让 xdesx 自启动，通知就进不来。开了还这样，把通知使用权关掉再打开一次。</string>
+    <string name="xd_permit_autostart_path">在下一页的列表里打开 xdesx；也可以在 设置 › 应用 › xdesx 里找到</string>
+    <string name="xd_permit_rebind_why">系统还没接上 xdesx 的通知服务。把 xdesx 的开关关掉再打开一次就好。</string>
     <string name="xd_permit_dnd">勿扰权限</string>
     <string name="xd_permit_dnd_why">外屏上的勿扰开关才能切换手机的勿扰，和系统快捷开关里的一样。</string>
     <string name="xd_permit_post">通知</string>
-    <string name="xd_permit_post_why">配对码可以直接在 XDesk 的通知里输入，不用在两个页面之间来回切。</string>
-    <string name="xd_permit_post_desktop_why">桌面运行时通知栏里留一条，点它就回到 XDesk。不开也能用。</string>
-    <string name="xd_permit_post_path">不开也行：分屏或小窗打开 XDesk，在它的页面里输入</string>
+    <string name="xd_permit_post_why">配对码可以直接在 xdesx 的通知里输入，不用在两个页面之间来回切。</string>
+    <string name="xd_permit_post_desktop_why">桌面运行时通知栏里留一条，点它就回到 xdesx。不开也能用。</string>
+    <string name="xd_permit_post_path">不开也行：分屏或小窗打开 xdesx，在它的页面里输入</string>
     <string name="xd_permit_overlay">显示在其他应用上层</string>
     <string name="xd_permit_overlay_cover_why">外屏锁定时才能用时钟遮住内容。</string>
     <string name="xd_permit_overlay_dash_why">这块屏上才能显示启动台。在那之前，请在手机上选择应用。</string>
     <string name="xd_permit_overlay_path">在下一页打开「允许显示在其他应用上层」</string>
     <string name="xd_permit_run_command">运行 Termux 命令</string>
-    <string name="xd_permit_run_command_why">XDesk 才能替你启动、结束 Termux 里的桌面，并列出 Termux 环境。</string>
+    <string name="xd_permit_run_command_why">xdesx 才能替你启动、结束 Termux 里的桌面，并列出 Termux 环境。</string>
     <string name="xd_permit_run_command_path">下一步由系统询问你是否允许</string>
     <string name="xd_permit_run_command_denied_path">之前拒绝过：在应用详情 › 权限 › 其他权限里允许「运行 Termux 命令」。也可以在 Termux 里自己运行 xdesk start</string>
     <string name="xd_permit_camera">相机</string>
@@ -39,7 +39,7 @@
     <string name="xd_permit_shizuku">Shizuku 授权</string>
     <string name="xd_permit_write_secure">USB 网络共享用 NCM</string>
     <string name="xd_permit_write_secure_path">在电脑上运行这条命令就设好了：\nadb shell settings put global tether_force_usb_functions 1</string>
-    <string name="xd_web_ncm_why">XDesk 自己没有改这项系统设置的权限，可以在电脑上用 adb 直接把它设好。</string>
+    <string name="xd_web_ncm_why">xdesx 自己没有改这项系统设置的权限，可以在电脑上用 adb 直接把它设好。</string>
     <string name="xd_permit_copy">复制命令</string>
 
     <!-- 权限中心（0.7.0）：列表、说明页、首次启动清单、失效提醒 -->
@@ -75,13 +75,13 @@
     <string name="xd_perm_lost_overlay">「显示在其他应用上层」被关掉了，外屏的光标和隐私遮罩用不了</string>
     <!-- ConnectFail.dc.html：安卓应用在外屏上时注入服务断开了 -->
     <string name="xd_injector_lost_title">注入服务断开了</string>
-    <string name="xd_injector_lost_line">安卓应用的键鼠要靠它。打开无线调试后回到 XDesk，它会自己连上。</string>
+    <string name="xd_injector_lost_line">安卓应用的键鼠要靠它。打开无线调试后回到 xdesx，它会自己连上。</string>
     <string name="xd_injector_lost_note">应用还在外屏上运行，只是暂时不能操作。</string>
     <string name="xd_perm_copied">命令已复制</string>
     <string name="xd_perm_no_page">这台手机上没有这个设置页</string>
     <string name="xd_perm_run_sheet_default">Linux 桌面</string>
     <string name="xd_perm_run_sheet_title">打开「%1$s」</string>
-    <string name="xd_perm_run_sheet_note">XDesk 要替你在 Termux 里启动它。系统会问一次。</string>
+    <string name="xd_perm_run_sheet_note">xdesx 要替你在 Termux 里启动它。系统会问一次。</string>
     <string name="xd_perm_run_sheet_allow">允许</string>
     <string name="xd_perm_run_sheet_or">或者自己运行</string>
     <string name="xd_perm_run_sheet_termux">在 Termux 里打开</string>
@@ -93,18 +93,18 @@
     <string name="xd_perm_injector_steps">点下面的「去激活」\n打开无线调试，输入配对码\n回来会自动连上；也可以用 Shizuku</string>
 
     <string name="xd_perm_overlay_use">外屏的光标、启动台、主页和隐私遮罩</string>
-    <string name="xd_perm_overlay_why">外屏的启动台和主页\n离开 XDesk 时遮住外屏</string>
+    <string name="xd_perm_overlay_why">外屏的启动台和主页\n离开 xdesx 时遮住外屏</string>
     <string name="xd_perm_overlay_without">外屏没有光标，也没有启动台，要在手机上选应用；隐私遮罩也遮不住。</string>
-    <string name="xd_perm_overlay_steps">点下面的「去开启」\n打开「允许显示在其他应用上层」\n返回 XDesk，会自动检测</string>
+    <string name="xd_perm_overlay_steps">点下面的「去开启」\n打开「允许显示在其他应用上层」\n返回 xdesx，会自动检测</string>
 
     <string name="xd_perm_notifications_use">配对码在通知里直接输</string>
-    <string name="xd_perm_notifications_why">配对码直接显示在 XDesk 的通知里，不用在两个页面之间来回切。</string>
-    <string name="xd_perm_notifications_without">仍然可以在 XDesk 的页面里输入配对码。</string>
-    <string name="xd_perm_notifications_steps">点下面的「去开启」\n允许 XDesk 发送通知\n之后配对码会出现在通知里</string>
+    <string name="xd_perm_notifications_why">配对码直接显示在 xdesx 的通知里，不用在两个页面之间来回切。</string>
+    <string name="xd_perm_notifications_without">仍然可以在 xdesx 的页面里输入配对码。</string>
+    <string name="xd_perm_notifications_steps">点下面的「去开启」\n允许 xdesx 发送通知\n之后配对码会出现在通知里</string>
 
     <string name="xd_perm_notify_access_use">手机通知放到外屏</string>
     <string name="xd_perm_notify_access_without">外屏上没有手机的通知；其他功能照常。通知内容不落盘、不外传。</string>
-    <string name="xd_perm_notify_access_steps">点下面的「去开启」\n在列表里找到 XDesk，打开开关\n返回 XDesk 即生效</string>
+    <string name="xd_perm_notify_access_steps">点下面的「去开启」\n在列表里找到 xdesx，打开开关\n返回 xdesx 即生效</string>
 
     <string name="xd_perm_termux_use">一键启动 Linux 桌面</string>
     <string name="xd_perm_termux_without">仍然可以在 Termux 里自己运行 xdesk start。</string>
@@ -116,17 +116,17 @@
 
     <string name="xd_perm_dnd_use">外屏上的勿扰开关</string>
     <string name="xd_perm_dnd_without">外屏的勿扰开关点了只会告诉你去哪里开。</string>
-    <string name="xd_perm_dnd_steps">点下面的「去开启」\n在列表里找到 XDesk，打开开关\n返回 XDesk 即生效</string>
+    <string name="xd_perm_dnd_steps">点下面的「去开启」\n在列表里找到 xdesx，打开开关\n返回 xdesx 即生效</string>
 
     <string name="xd_perm_autostart_use">被系统关了，通知进不来</string>
-    <string name="xd_perm_autostart_without">系统关掉它以后，通知可能进不来，直到重新打开 XDesk。</string>
-    <string name="xd_perm_autostart_steps">点下面的「去打开」\n在列表里打开 XDesk 的自启动\n也可以在 设置 › 应用 › XDesk 里找到</string>
+    <string name="xd_perm_autostart_without">系统关掉它以后，通知可能进不来，直到重新打开 xdesx。</string>
+    <string name="xd_perm_autostart_steps">点下面的「去打开」\n在列表里打开 xdesx 的自启动\n也可以在 设置 › 应用 › xdesx 里找到</string>
 
     <string name="xd_perm_usb_debug_name">USB 调试</string>
     <string name="xd_perm_usb_debug_use">Mac 接收端走 USB</string>
     <string name="xd_perm_usb_debug_why">Mac 接收端才能通过 USB 线连到手机。</string>
     <string name="xd_perm_usb_debug_without">Mac 仍然可以走 Wi-Fi。</string>
-    <string name="xd_perm_usb_debug_steps">点下面的「去开启」\n打开「USB 调试」\n返回 XDesk</string>
+    <string name="xd_perm_usb_debug_steps">点下面的「去开启」\n打开「USB 调试」\n返回 xdesx</string>
 
     <string name="xd_perm_ncm_use">网页显示走有线</string>
     <string name="xd_perm_ncm_why">USB 线连电脑时，iPad 和 Mac 只认 NCM，安卓默认用 RNDIS。</string>

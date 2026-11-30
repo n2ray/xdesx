@@ -48,7 +48,7 @@ final class ExternalCover {
         p.alpha = 1f;
         p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         p.setFitInsetsTypes(0);
-        p.setTitle("XDesk cover");
+        p.setTitle("xdesx cover");
         try {
             wm.addView(v, p);
         } catch (RuntimeException e) {

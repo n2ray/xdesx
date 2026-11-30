@@ -46,7 +46,7 @@
     <string name="xd_mac_fit_note">The Mac window takes this screen\'s size while streaming</string>
     <string name="xd_mac_phone_ime">Keyboard types with the phone\'s input method</string>
     <string name="xd_mac_phone_ime_note">Follow global: use the Input settings\' “Keyboard through the phone\'s input method”. Off: a keyboard on the phone types with this Mac\'s own input method, its candidates on the Mac\'s picture, at the text. On: the phone\'s input method composes, candidates on the phone. The phone\'s soft keyboard always uses the phone\'s</string>
-    <string name="xd_mac_remove_note">To connect again you pair again. Remove XDesk in Sill\'s Devices on the Mac too</string>
+    <string name="xd_mac_remove_note">To connect again you pair again. Remove xdesx in Sill\'s Devices on the Mac too</string>
     <string name="xd_mac_remove_row_note">Connecting again needs pairing</string>
     <string name="xd_mac_screen">Screen</string>
     <string name="xd_mac_addresses">Addresses</string>
@@ -81,17 +81,17 @@
     <string name="xd_mac_menu_loading">Loading…</string>
     <string name="xd_mac_menu_changed">The menus changed. Open the menu again.</string>
     <string name="xd_mac_menu_no_answer">The Mac did not answer.</string>
-    <string name="xd_mac_menu_unavailable">Open the Mac menu in XDesk on the phone</string>
+    <string name="xd_mac_menu_unavailable">Open the Mac menu in xdesx on the phone</string>
     <string name="xd_mac_menu_no_access">Turn on “Accessibility”: on the Mac, allow Sill under System Settings › Privacy &amp; Security › Accessibility</string>
     <!-- Quitting an app (Sill's menu protocol, MacClient.quitApp) -->
     <string name="xd_mac_quitting">Quitting %1$s…</string>
     <string name="xd_mac_quit_save">%1$s has unsaved work. Please answer its dialog on the Mac</string>
-    <string name="xd_mac_quit_no_access">Turn on “Accessibility”: on the Mac, allow Sill under System Settings › Privacy &amp; Security › Accessibility, so quitting apps is reliable. This time XDesk sent ⌘Q instead</string>
+    <string name="xd_mac_quit_no_access">Turn on “Accessibility”: on the Mac, allow Sill under System Settings › Privacy &amp; Security › Accessibility, so quitting apps is reliable. This time xdesx sent ⌘Q instead</string>
     <string name="xd_mac_quit_no_menus">The app has no menu bar to quit it from</string>
     <string name="xd_mac_quit_no_item">The app\'s menu has no Quit item</string>
     <string name="xd_mac_quit_no_answer">The Mac did not answer the menu request</string>
     <string name="xd_mac_quit_failed">Could not quit %1$s: %2$s</string>
-    <string name="xd_mac_unpaired">The Mac removed XDesk. Open the Mac in XDesk settings › Devices and pair it again there</string>
+    <string name="xd_mac_unpaired">The Mac removed xdesx. Open the Mac in xdesx settings › Devices and pair it again there</string>
     <string name="xd_mac_identity_changed">The Mac\'s identity changed. Remove it and pair again</string>
     <string name="xd_mac_remote_off">Remote Access is off on the Mac</string>
     <string name="xd_mac_quit">Sill quit on the Mac</string>
@@ -150,7 +150,7 @@
     <string name="xd_mac_send_audio_note">The Mac keeps playing it too</string>
     <string name="xd_mac_send_audio_update">Update Sill on the Mac to use sound</string>
     <string name="xd_mac_play_sound">Play the Mac\'s sound here (experimental)</string>
-    <string name="xd_mac_play_sound_note">Through XDesk\'s sound output</string>
+    <string name="xd_mac_play_sound_note">Through xdesx\'s sound output</string>
     <string name="xd_mac_play_sound_unsupported">This phone has no AAC‑ELD decoder</string>
     <string name="xd_mac_mute">Mute this device</string>
     <string name="xd_mac_mute_note">Does not affect the Mac</string>

@@ -160,7 +160,7 @@ final class SwitcherOverlay {
             PixelFormat.TRANSLUCENT);
         if (keys) p.takeKeys();
         lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
-        lp.setTitle("XDesk switcher");
+        lp.setTitle("xdesx switcher");
         try {
             p.wm.addView(p.root, lp);
         } catch (RuntimeException e) {

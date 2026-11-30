@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- 外屏上的通知，NOTIFY.md -->
-    <string name="xd_notify_service">Notifications for XDesk</string>
+    <string name="xd_notify_service">Notifications for xdesx</string>
     <string name="xd_section_notifications">Notifications</string>
     <string name="xd_notify_on">Show notifications on the external screen</string>
     <string name="xd_notify_on_note">Off: new ones are only counted</string>
@@ -37,8 +37,8 @@
     <string name="xd_notify_unlock">Please unlock the phone — then it opens</string>
     <string name="xd_notify_unlock_short">K</string>
     <string name="xd_notify_unlock_app">Locked</string>
-    <string name="xd_notify_access_offer">XDesk can show your phone\'s notifications on the external screen: banners in the top-right corner and a notification centre (rest the pointer in the top-right corner, or Ctrl+Alt+N). It needs the system\'s notification access. Nothing is stored or sent anywhere. Without it everything else works as before; you can turn it on later in XDesk settings → Notifications.</string>
-    <string name="xd_notify_access_needed">The notification centre needs the notification access: XDesk settings → Notifications</string>
+    <string name="xd_notify_access_offer">xdesx can show your phone\'s notifications on the external screen: banners in the top-right corner and a notification centre (rest the pointer in the top-right corner, or Ctrl+Alt+N). It needs the system\'s notification access. Nothing is stored or sent anywhere. Without it everything else works as before; you can turn it on later in xdesx settings → Notifications.</string>
+    <string name="xd_notify_access_needed">The notification centre needs the notification access: xdesx settings → Notifications</string>
     <string name="xd_notify_access_short_off">Off</string>
     <string name="xd_side_launchpad">Launchpad</string>
     <string name="xd_side_keys_to_phone">Keys and mouse to the phone</string>

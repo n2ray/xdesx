@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- 外屏上的通知，NOTIFY.md -->
-    <string name="xd_notify_service">XDesk 通知使用权</string>
+    <string name="xd_notify_service">xdesx 通知使用权</string>
     <string name="xd_section_notifications">通知</string>
     <string name="xd_notify_on">在外屏上显示通知</string>
     <string name="xd_notify_on_note">关了只计数</string>
@@ -37,8 +37,8 @@
     <string name="xd_notify_unlock">请在手机上解锁，解锁后接着打开</string>
     <string name="xd_notify_unlock_short">锁</string>
     <string name="xd_notify_unlock_app">已锁定</string>
-    <string name="xd_notify_access_offer">XDesk 可以把手机的通知放到外屏上：右上角弹横幅，还有通知中心（指针停在右上角或 Ctrl+Alt+N 打开）。这需要系统的「通知使用权」。内容不落盘、不外传。不开也不影响其他功能，以后可以在 XDesk 设置 → 通知 里打开。</string>
-    <string name="xd_notify_access_needed">通知中心要先开通知使用权：XDesk 设置 → 通知</string>
+    <string name="xd_notify_access_offer">xdesx 可以把手机的通知放到外屏上：右上角弹横幅，还有通知中心（指针停在右上角或 Ctrl+Alt+N 打开）。这需要系统的「通知使用权」。内容不落盘、不外传。不开也不影响其他功能，以后可以在 xdesx 设置 → 通知 里打开。</string>
+    <string name="xd_notify_access_needed">通知中心要先开通知使用权：xdesx 设置 → 通知</string>
     <string name="xd_notify_access_short_off">未开启</string>
     <string name="xd_side_launchpad">启动台</string>
     <string name="xd_side_keys_to_phone">键鼠交还手机</string>

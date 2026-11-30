@@ -392,7 +392,7 @@ public final class MacLogin {
                     | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
             lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
-            lp.setTitle("XDesk Mac password");
+            lp.setTitle("xdesx Mac password");
             return lp;
         }
 

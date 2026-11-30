@@ -14,14 +14,14 @@
     <!-- ActivationPage, PairingService, ShellActivation: activating the input service over wireless debugging -->
     <string name="xd_act_title">Activate input service</string>
     <string name="xd_act_steps_title">How to</string>
-    <string name="xd_act_steps">Forwarding mouse and keyboard to Android apps needs a small service with shell permissions. No root, and no other app to install. You only pair once.\n\n1. Connect to Wi-Fi. It must be connected while you activate; the phone\'s own hotspot may not count. Losing Wi-Fi afterwards is fine.\n\n2. Tap the button below to open Developer options, turn on “Wireless debugging”, then tap “Pair device with pairing code”. If there are no Developer options, tap the build number several times in “About phone” first.\n\n3. The pairing dialog shows a 6-digit code. You can type it straight into XDesk\'s notification.\n\n4. If the notification won\'t take it (seen on HyperOS), enter it below. Keep the pairing dialog open. If it closes when you switch back here, open Settings and XDesk together in split screen or a floating window.</string>
+    <string name="xd_act_steps">Forwarding mouse and keyboard to Android apps needs a small service with shell permissions. No root, and no other app to install. You only pair once.\n\n1. Connect to Wi-Fi. It must be connected while you activate; the phone\'s own hotspot may not count. Losing Wi-Fi afterwards is fine.\n\n2. Tap the button below to open Developer options, turn on “Wireless debugging”, then tap “Pair device with pairing code”. If there are no Developer options, tap the build number several times in “About phone” first.\n\n3. The pairing dialog shows a 6-digit code. You can type it straight into xdesx\'s notification.\n\n4. If the notification won\'t take it (seen on HyperOS), enter it below. Keep the pairing dialog open. If it closes when you switch back here, open Settings and xdesx together in split screen or a floating window.</string>
     <string name="xd_act_open_wireless">Open wireless debugging settings</string>
     <string name="xd_act_code_title">Pairing code</string>
     <string name="xd_act_code_hint">6-digit pairing code</string>
     <string name="xd_act_port_hint">Port after the colon in the pairing dialog</string>
     <string name="xd_act_pair">Pair</string>
     <string name="xd_act_later_title">From now on</string>
-    <string name="xd_act_later">When you open XDesk with wireless debugging on, it starts the service by itself.\n\nAfter the phone restarts, activate again: if the system allows it, XDesk turns on wireless debugging by itself while on Wi-Fi, otherwise it tells you what to do.\n\nDon\'t turn off USB debugging or Developer options while it runs.</string>
+    <string name="xd_act_later">When you open xdesx with wireless debugging on, it starts the service by itself.\n\nAfter the phone restarts, activate again: if the system allows it, xdesx turns on wireless debugging by itself while on Wi-Fi, otherwise it tells you what to do.\n\nDon\'t turn off USB debugging or Developer options while it runs.</string>
     <string name="xd_act_use_shizuku">Use Shizuku instead</string>
     <string name="xd_act_need_port">The pairing port is not known yet. Enter the number after the colon in the pairing dialog.</string>
     <string name="xd_act_code_length">The pairing code has 6 digits.</string>
@@ -34,16 +34,16 @@
     <string name="xd_pair_received_title">Pairing</string>
     <string name="xd_pair_received">Got the pairing code.</string>
     <string name="xd_pair_timeout_title">Pairing timed out</string>
-    <string name="xd_pair_timeout">Go back to XDesk and tap “Open wireless debugging settings” again.</string>
+    <string name="xd_pair_timeout">Go back to xdesx and tap “Open wireless debugging settings” again.</string>
     <string name="xd_pair_ok_title">Paired</string>
-    <string name="xd_pair_ok">Go back to XDesk to continue.</string>
+    <string name="xd_pair_ok">Go back to xdesx to continue.</string>
     <string name="xd_pair_failed_title">Pairing failed</string>
-    <string name="xd_pair_failed">%1$s\nIf you can\'t type in the notification, go back to XDesk and enter the code there.</string>
-    <string name="xd_pair_searching_title">XDesk is looking for the pairing port</string>
-    <string name="xd_pair_searching">Turn on “Wireless debugging” and tap “Pair device with pairing code”. Keep the pairing dialog open. Once found, you can enter the code in this notification. If you can\'t, open XDesk in split screen or a floating window and enter it there.</string>
+    <string name="xd_pair_failed">%1$s\nIf you can\'t type in the notification, go back to xdesx and enter the code there.</string>
+    <string name="xd_pair_searching_title">xdesx is looking for the pairing port</string>
+    <string name="xd_pair_searching">Turn on “Wireless debugging” and tap “Pair device with pairing code”. Keep the pairing dialog open. Once found, you can enter the code in this notification. If you can\'t, open xdesx in split screen or a floating window and enter it there.</string>
     <string name="xd_pair_stop">Stop</string>
     <string name="xd_pair_ask_title">Pairing port found, enter the code</string>
-    <string name="xd_pair_ask">Tap “Enter pairing code” and type the 6 digits from the pairing dialog. If you can\'t, open XDesk in split screen or a floating window and enter it there.</string>
+    <string name="xd_pair_ask">Tap “Enter pairing code” and type the 6 digits from the pairing dialog. If you can\'t, open xdesx in split screen or a floating window and enter it there.</string>
     <string name="xd_pair_enter">Enter pairing code</string>
 
     <string name="xd_shell_interrupted">Starting was interrupted. Try again.</string>
@@ -51,11 +51,11 @@
     <string name="xd_shell_cannot_connect">Can\'t connect to wireless debugging.</string>
     <string name="xd_shell_cannot_connect_detail">Can\'t connect to wireless debugging: %1$s</string>
     <string name="xd_shell_no_answer">The input service started but does not answer. Try again.</string>
-    <string name="xd_shell_refused">Wireless debugging refused XDesk. If you revoked the authorisation in Developer options, tap “Pair again” in XDesk\'s settings.</string>
+    <string name="xd_shell_refused">Wireless debugging refused xdesx. If you revoked the authorisation in Developer options, tap “Pair again” in xdesx\'s settings.</string>
     <string name="xd_shell_pair_port_gone">Can\'t reach the pairing port. The pairing dialog may have closed; open it again and retry.</string>
     <string name="xd_shell_pair_failed">Pairing failed. Check the code, and keep the pairing dialog open. (%1$s)</string>
-    <string name="xd_shell_wireless_off">Wireless debugging is off. Turn it on in Developer options (Wi-Fi must be connected). XDesk continues when you come back.</string>
-    <string name="xd_shell_need_wifi">XDesk can turn on wireless debugging by itself, but Wi-Fi must be connected first. The phone\'s own hotspot may not count. Come back once connected.</string>
+    <string name="xd_shell_wireless_off">Wireless debugging is off. Turn it on in Developer options (Wi-Fi must be connected). xdesx continues when you come back.</string>
+    <string name="xd_shell_need_wifi">xdesx can turn on wireless debugging by itself, but Wi-Fi must be connected first. The phone\'s own hotspot may not count. Come back once connected.</string>
     <string name="xd_shell_wireless_refused">The system did not turn on wireless debugging. It needs Wi-Fi. If a dialog asks whether to allow this network, allow it and come back.</string>
 
     <!-- ShellText: codes from the shell-uid process (InjectorService, TaskMover, AudioRouter, DensityOverride, AppDisplay).
@@ -63,7 +63,7 @@
     <string name="xd_sx_session_over">The session has already ended</string>
     <string name="xd_sx_inject_refused">The system refused the injected input. On Xiaomi and Redmi phones, turn on “USB debugging (Security settings)” in Developer options.</string>
     <string name="xd_sx_no_physical_input">Can\'t read the physical mouse and keyboard. The phone\'s touchpad still works: %1$s</string>
-    <string name="xd_sx_not_connected">XDesk is not connected to the input service</string>
+    <string name="xd_sx_not_connected">xdesx is not connected to the input service</string>
     <string name="xd_sx_text_not_sent">Some text can\'t be sent to Android apps as key presses (Chinese, for example)</string>
     <string name="xd_sx_audio_result">setDevicesRoleForStrategy returned %1$s</string>
     <string name="xd_sx_audio_unsupported">Not supported on this Android version (%1$s)</string>
@@ -78,7 +78,7 @@
     <string name="xd_app_injector_gone_detail">The input service disconnected: %1$s</string>
     <string name="xd_app_no_answer">The input service does not answer. Try again.</string>
     <string name="xd_app_shizuku_no_start">The input service did not start. Check in Shizuku that it is still running, then try again.</string>
-    <string name="xd_app_running_title">XDesk is running %1$s on the display</string>
+    <string name="xd_app_running_title">xdesx is running %1$s on the display</string>
     <string name="xd_app_cannot_start_injector">Can\'t start the input service: %1$s</string>
     <string name="xd_app_no_such_display">Display %1$d is not visible</string>
     <string name="xd_app_no_car_display">Can\'t create a display for the car: %1$s</string>
@@ -119,7 +119,7 @@
     <!-- An output and its product name -->
     <string name="xd_audio_named">%1$s: %2$s</string>
     <string name="xd_audio_missing">The chosen sound output is gone. Using the system default for now</string>
-    <string name="xd_audio_not_honoured">The system ignored XDesk\'s choice, so the output may not be settable while HDMI is connected. Try again once the input service runs</string>
+    <string name="xd_audio_not_honoured">The system ignored xdesx\'s choice, so the output may not be settable while HDMI is connected. Try again once the input service runs</string>
     <string name="xd_audio_cannot_switch">Can\'t switch the system sound: %1$s</string>
 
     <!-- TermuxCommand -->
@@ -130,15 +130,15 @@
 
     <!-- DesktopService: the notification while XDesk runs -->
     <string name="xd_service_channel">Desktop status</string>
-    <string name="xd_service_title">XDesk is running</string>
+    <string name="xd_service_title">xdesx is running</string>
     <string name="xd_service_text">Tap to go back to the touchpad</string>
     <string name="xd_service_not_moved">The input service is not running, so the apps on the display could not move back to the phone</string>
 
     <!-- DashboardView on the external display and the car -->
     <string name="xd_dash_choose">Choose an app on the phone</string>
-    <string name="xd_dash_no_overlay">To get the launcher on this screen, allow XDesk to display over other apps (Settings on the phone). Until then, choose an app on the phone.</string>
-    <string name="xd_dash_car">Car connected · Use XDesk on the phone</string>
-    <string name="xd_dash_cover">Go back to XDesk on the phone to continue</string>
+    <string name="xd_dash_no_overlay">To get the launcher on this screen, allow xdesx to display over other apps (Settings on the phone). Until then, choose an app on the phone.</string>
+    <string name="xd_dash_car">Car connected · Use xdesx on the phone</string>
+    <string name="xd_dash_cover">Go back to xdesx on the phone to continue</string>
     <string name="xd_dash_battery">Battery %1$d%%</string>
     <string name="xd_dash_charging">Charging</string>
     <string name="xd_dash_sound">Sound: %1$s</string>
@@ -183,7 +183,7 @@
     <string name="xd_dock_more">%1$d more — in the Launchpad</string>
     <string name="xd_linux_title">Linux</string>
     <string name="xd_linux_no_x">The X server is not connected</string>
-    <string name="xd_linux_old_x">The X server is from an older XDesk. End the desktop and start it again</string>
+    <string name="xd_linux_old_x">The X server is from an older xdesx. End the desktop and start it again</string>
     <string name="xd_linux_not_found">This program is no longer installed</string>
     <string name="xd_linux_window_gone">This window was closed</string>
     <string name="xd_linux_no_window">%1$s did not open a window within 15 seconds. Logs: Termux in $PREFIX/tmp/xdesk.log, the built-in Linux under Logs on its device page</string>
@@ -226,7 +226,7 @@
     <!-- Like a computer (mouse) under a small icon, about 50dp wide -->
     <string name="xd_mode_mouse_short">Computer</string>
     <string name="xd_mode_touch">Like a tablet</string>
-    <string name="xd_end_xdesk">End XDesk</string>
+    <string name="xd_end_xdesk">End xdesx</string>
     <string name="xd_end">End</string>
     <string name="xd_stop">Stop</string>
     <string name="xd_close">Close</string>
@@ -245,14 +245,14 @@
     <!-- XDeskActivity: messages and setup screens -->
     <string name="xd_no_display">Connect a display first.</string>
     <string name="xd_car_gone_title">Car disconnected</string>
-    <string name="xd_car_gone">The desktop is still running. It comes back when you open XDesk on the car again</string>
-    <string name="xd_car_gone_status">Car disconnected. The desktop is still running. It comes back when you open XDesk on the car again</string>
+    <string name="xd_car_gone">The desktop is still running. It comes back when you open xdesx on the car again</string>
+    <string name="xd_car_gone_status">Car disconnected. The desktop is still running. It comes back when you open xdesx on the car again</string>
     <string name="xd_termux_no_reply">Termux did not answer. No xdesk in Termux yet: install it, it asks for this. Already installed: run xdesk enable-app-start in Termux, then come back</string>
     <string name="xd_display_gone_desktop">Display disconnected. The desktop keeps running and comes back when you plug it in again</string>
     <string name="xd_desktop_ended">Desktop ended.</string>
     <string name="xd_desktop_crashed">The desktop stopped unexpectedly and will not restart by itself.</string>
     <string name="xd_desktop_ended_notice">Desktop ended. Tap an environment below to start it again.</string>
-    <string name="xd_desktop_crashed_notice">The desktop stopped unexpectedly (the X server exited). XDesk does not restart it by itself. Unsaved work may be lost. Tap an environment below to start it again.</string>
+    <string name="xd_desktop_crashed_notice">The desktop stopped unexpectedly (the X server exited). xdesx does not restart it by itself. Unsaved work may be lost. Tap an environment below to start it again.</string>
     <string name="xd_termux_unreachable">Can\'t use Termux</string>
     <string name="xd_cannot_run_on_display">Can\'t run on the display</string>
     <string name="xd_switch_desktop_title">Switch desktop?</string>
@@ -271,7 +271,7 @@
 
     <!-- Status line on the control screen. %1$s is an app name. -->
     <string name="xd_status_no_app">No app on the display. Choose one</string>
-    <string name="xd_status_injector_gone_shell">Input service disconnected. Turn on wireless debugging, then come back to XDesk</string>
+    <string name="xd_status_injector_gone_shell">Input service disconnected. Turn on wireless debugging, then come back to xdesx</string>
     <string name="xd_status_injector_gone_shizuku">Input service disconnected. Check that Shizuku is still running</string>
     <string name="xd_status_display_gone_app">Display disconnected. %1$s goes back when you plug it in again</string>
     <string name="xd_status_no_devices">%1$s: no mouse or keyboard plugged in. Plug one in to take over</string>
@@ -292,12 +292,12 @@
     <!-- Sound output -->
     <string name="xd_output_car">On the car, sound plays in the car through Android Auto. There is no output to choose</string>
     <string name="xd_output_system">System default (none chosen)</string>
-    <string name="xd_output_note_shared">Shared by all modes: during a session, sound from the Linux desktop, Android apps and other media goes here, also when you switch. After End XDesk the phone is back to normal, and this choice applies again next time.</string>
-    <string name="xd_output_note_desktop_only">The input service is not running: XDesk can only try to send the Linux desktop\'s sound here, which may not work while HDMI is connected. Sound from Android apps is not affected.</string>
+    <string name="xd_output_note_shared">Shared by all modes: during a session, sound from the Linux desktop, Android apps and other media goes here, also when you switch. After End xdesx the phone is back to normal, and this choice applies again next time.</string>
+    <string name="xd_output_note_desktop_only">The input service is not running: xdesx can only try to send the Linux desktop\'s sound here, which may not work while HDMI is connected. Sound from Android apps is not affected.</string>
     <string name="xd_output_note_unverified">This only points the output at the device. Sound quality and the Bluetooth codec can\'t be checked.</string>
     <string name="xd_output_title">Play sound on</string>
     <string name="xd_output_missing">This output is not connected. Using the system default for now</string>
-    <string name="xd_output_foot_note">System default follows the screen. Back to normal after End XDesk.</string>
+    <string name="xd_output_foot_note">System default follows the screen. Back to normal after End xdesx.</string>
 
     <!-- Settings -->
     <string name="xd_res_auto">Auto (recommended)</string>
@@ -317,7 +317,7 @@
     <string name="xd_language_en" translatable="false">English</string>
     <string name="xd_language_zh" translatable="false">中文</string>
     <string name="xd_density_desktop">Not changed while a Linux desktop is shown: it has its own DPI setting, and the display uses its default</string>
-    <string name="xd_density_desktop_range">While a Linux desktop is shown, %1$d to %2$d dpi. Sets the size of the input method\'s candidates; the desktop has its own DPI setting, and X, Mac and XDesk\'s own screens follow the screen\'s Size. Default %3$d</string>
+    <string name="xd_density_desktop_range">While a Linux desktop is shown, %1$d to %2$d dpi. Sets the size of the input method\'s candidates; the desktop has its own DPI setting, and X, Mac and xdesx\'s own screens follow the screen\'s Size. Default %3$d</string>
     <string name="xd_density_car">Doesn\'t apply to the car screen</string>
     <string name="xd_clipboard_sync">Share the clipboard</string>
     <string name="xd_clipboard_sync_note">Not encrypted over Wi-Fi</string>
@@ -342,7 +342,7 @@
     <string name="xd_x11_all">All X11 settings</string>
     <string name="xd_x11_all_note">In English</string>
     <string name="xd_share_label">Send to computer or tablet</string>
-    <string name="xd_share_no_computer">No computer or tablet connected. Connect one in XDesk first</string>
+    <string name="xd_share_no_computer">No computer or tablet connected. Connect one in xdesx first</string>
     <string name="xd_share_nothing">This is not a file and cannot be sent</string>
     <string name="xd_share_sending">Sending to %1$s</string>
     <string name="xd_share_confirm_title">Send to %1$s?</string>
@@ -350,7 +350,7 @@
     <string name="xd_share_confirm_note">They go into the other device\'s Downloads folder.</string>
     <string name="xd_share_sent">Sent to Downloads there: %1$s</string>
     <string name="xd_share_failed">Could not send: %1$s</string>
-    <string name="xd_launcher_need_phone">Open XDesk on the phone first</string>
+    <string name="xd_launcher_need_phone">Open xdesx on the phone first</string>
     <string name="xd_external_dock">Dock at the bottom of the display</string>
     <string name="xd_external_dock_note">Appears when the pointer rests on the bottom edge</string>
     <string name="xd_wireless">Connect to a receiver</string>
@@ -370,16 +370,16 @@
     <string name="xd_wireless_connect">Connect</string>
     <string name="xd_wireless_stop">Stop showing on %1$s</string>
     <string name="xd_wireless_stop_title">Stop showing on the receiver?</string>
-    <string name="xd_wireless_stop_message">The receiver stops showing XDesk, and XDesk forgets to reconnect to it by itself. Connect again from this page whenever you like.</string>
+    <string name="xd_wireless_stop_message">The receiver stops showing xdesx, and xdesx forgets to reconnect to it by itself. Connect again from this page whenever you like.</string>
     <string name="xd_wireless_pair_title">Pair with %1$s</string>
     <string name="xd_wireless_pair">Pair</string>
     <string name="xd_wireless_code_note">Enter the 4 digits shown on %1$s</string>
     <string name="xd_wireless_code_wrong">Wrong code. Enter the 4 digits shown on %1$s</string>
-    <string name="xd_wireless_need_injector">Connecting to a receiver needs the input service: XDesk\'s own or Shizuku</string>
+    <string name="xd_wireless_need_injector">Connecting to a receiver needs the input service: xdesx\'s own or Shizuku</string>
     <string name="xd_wireless_injector_lost">The input service stopped several times, so the receiver connection ended</string>
     <string name="xd_wireless_lost">Lost the connection to %1$s</string>
     <string name="xd_wireless_busy">%1$s is showing another phone</string>
-    <string name="xd_wireless_version">%1$s and this XDesk do not match. Update both to the latest version</string>
+    <string name="xd_wireless_version">%1$s and this xdesx do not match. Update both to the latest version</string>
     <string name="xd_wireless_refused">%1$s refused: too many wrong codes. Connect again for a new code</string>
     <string name="xd_wireless_in_use">Showing on %1$s. To use %2$s, disconnect first and plug the cable in again</string>
     <string name="xd_wireless_closed">XDesk Receiver on %1$s was closed</string>
@@ -389,10 +389,10 @@
     <string name="xd_output_system_receiver">System default: the receiver (%1$s)</string>
     <string name="xd_output_note_follow">One setting for a cable, wireless and web display. System default follows the display: usually the monitor on a cable, the receiver or browser otherwise. An output of the phone, e.g. headphones, keeps the sound here.</string>
     <string name="xd_status_desktop_taken">Keyboard on the display: %1$s</string>
-    <string name="xd_take_over_needs_injector">Taking over needs the input service: Shizuku or XDesk\'s own</string>
+    <string name="xd_take_over_needs_injector">Taking over needs the input service: Shizuku or xdesx\'s own</string>
     <string name="xd_density_need_injector">Needs the input service</string>
     <string name="xd_density_need_app">Only while an Android app is on the display</string>
-    <string name="xd_density_range">%1$d to %2$d dpi, smaller fits more. Only Android apps follow it: X, Mac and XDesk\'s own screens follow the screen\'s Size. Display default: %3$s</string>
+    <string name="xd_density_range">%1$d to %2$d dpi, smaller fits more. Only Android apps follow it: X, Mac and xdesx\'s own screens follow the screen\'s Size. Display default: %3$s</string>
     <string name="xd_section_phone">General</string>
     <string name="xd_section_input">Input</string>
     <string name="xd_section_sound">Sound</string>
@@ -436,36 +436,36 @@
     <string name="xd_keys_short">Input</string>
     <string name="xd_mouse_speed">Physical mouse speed</string>
     <string name="xd_mouse_speed_note" formatted="false">For everything on the screen; 100% is the usual speed</string>
-    <string name="xd_always_cursor">Always show the XDesk cursor</string>
+    <string name="xd_always_cursor">Always show the xdesx cursor</string>
     <string name="xd_always_cursor_note">Turn on if the cursor is invisible in RustDesk</string>
     <string name="xd_fullscreen_default">Force apps to full screen landscape</string>
     <string name="xd_fullscreen_default_note">Only on large screens; takes effect when the app restarts</string>
     <string name="xd_fullscreen_reset">Undo all landscape fullscreen</string>
-    <string name="xd_fullscreen_reset_note">Removes the landscape fullscreen XDesk gave Android apps</string>
+    <string name="xd_fullscreen_reset_note">Removes the landscape fullscreen xdesx gave Android apps</string>
     <string name="xd_fullscreen_reset_title">Undo all landscape fullscreen?</string>
     <string name="xd_fullscreen_reset_action">Undo</string>
     <string name="xd_display_android">Android apps</string>
     <string name="xd_display_linux">Linux desktop</string>
     <string name="xd_display_general">All screens</string>
-    <string name="xd_fullscreen_reset_message">Apps that XDesk made full screen landscape go back to how they were, and the system stops each of them once. The default and every app\'s choice go back to off.</string>
+    <string name="xd_fullscreen_reset_message">Apps that xdesx made full screen landscape go back to how they were, and the system stops each of them once. The default and every app\'s choice go back to off.</string>
     <string name="xd_fullscreen_reset_need_injector">Needs the input service: run an Android app once, then try again</string>
     <string name="xd_cover">External screen privacy</string>
-    <string name="xd_cover_note">When you leave XDesk or lock the phone, only a clock shows</string>
-    <string name="xd_cover_note_no_overlay">When you leave XDesk or lock the phone, only a clock shows. Without the overlay permission it cannot cover now</string>
+    <string name="xd_cover_note">When you leave xdesx or lock the phone, only a clock shows</string>
+    <string name="xd_cover_note_no_overlay">When you leave xdesx or lock the phone, only a clock shows. Without the overlay permission it cannot cover now</string>
     <string name="xd_diag_setting">Show diagnostics</string>
     <string name="xd_diag_setting_note">Focus and event counts</string>
-    <string name="xd_builtin">XDesk\'s input service</string>
+    <string name="xd_builtin">xdesx\'s input service</string>
     <string name="xd_builtin_note">Mouse &amp; keyboard for Android apps when there is no Shizuku</string>
     <string name="xd_builtin_stop">Stop the input service</string>
-    <string name="xd_builtin_stop_note">XDesk starts it again the next time you run an Android app</string>
+    <string name="xd_builtin_stop_note">xdesx starts it again the next time you run an Android app</string>
     <string name="xd_builtin_stop_title">Stop the input service?</string>
     <string name="xd_builtin_stop_message">Android apps running through it go back to the phone (not closed), and mouse, keyboard and sound are back to normal.</string>
     <string name="xd_pair_again">Pair again</string>
     <string name="xd_pair_again_note">If you revoked the authorisation in Developer options, or it keeps failing to connect</string>
     <string name="xd_pair_again_title">Pair again?</string>
-    <string name="xd_pair_again_message">XDesk stops its input service and forgets the pairing, then takes you through pairing in wireless debugging again.</string>
+    <string name="xd_pair_again_message">xdesx stops its input service and forgets the pairing, then takes you through pairing in wireless debugging again.</string>
     <string name="xd_end_desktop_row">Stop Linux desktop</string>
-    <string name="xd_end_desktop_row_note">Ends the desktop of Termux, proot or chroot. XDesk stays open</string>
+    <string name="xd_end_desktop_row_note">Ends the desktop of Termux, proot or chroot. xdesx stays open</string>
     <string name="xd_end_xdesk_note">Apps go back to the phone, and the display mirrors the phone again</string>
     <string name="xd_builtin_running">Running</string>
     <string name="xd_builtin_starting">Starting</string>
@@ -500,13 +500,13 @@
     <!-- Termux environments in the launcher -->
     <string name="xd_termux_not_installed">Termux is not installed. Install it, then tap here</string>
     <string name="xd_termux_gone_title">Termux was removed</string>
-    <string name="xd_termux_gone">Termux is no longer on this phone, so XDesk removed the Termux device and forgot what it knew of it: its desktops, programs, and the Linux favourites and recents. To use it again, install Termux and add it in Add device › Linux.</string>
+    <string name="xd_termux_gone">Termux is no longer on this phone, so xdesx removed the Termux device and forgot what it knew of it: its desktops, programs, and the Linux favourites and recents. To use it again, install Termux and add it in Add device › Linux.</string>
     <string name="xd_termux_new_title">Termux was installed again</string>
-    <string name="xd_termux_new">This is a new Termux, which need not have the old desktops or programs. XDesk removed the Termux device and forgot what it knew of the old one. Add it again in Add device › Linux.</string>
+    <string name="xd_termux_new">This is a new Termux, which need not have the old desktops or programs. xdesx removed the Termux device and forgot what it knew of the old one. Add it again in Add device › Linux.</string>
     <string name="xd_termux_install_xdesk">Install xdesk in Termux</string>
-    <string name="xd_termux_install_xdesk_note">Copies the install line and opens Termux: long-press, paste, press Enter. It asks whether to let apps run commands in Termux: XDesk needs that, answer y. Then come back here.</string>
+    <string name="xd_termux_install_xdesk_note">Copies the install line and opens Termux: long-press, paste, press Enter. It asks whether to let apps run commands in Termux: xdesx needs that, answer y. Then come back here.</string>
     <string name="xd_termux_install_copied">Copied. In Termux: long-press, Paste, Enter</string>
-    <string name="xd_termux_permission">Tap here to let XDesk read the Termux environments</string>
+    <string name="xd_termux_permission">Tap here to let xdesx read the Termux environments</string>
     <string name="xd_termux_no_sessions">No environments found. Run xdesk setup in Termux, then tap here</string>
     <string name="xd_termux_cli_mismatch">The xdesk command is %1$s, the app is %2$s</string>
     <string name="xd_termux_cli_old">too old</string>
@@ -515,14 +515,14 @@
 
     <string name="xd_returning_to">Going back to %1$s</string>
     <string name="xd_returning_to_message">The desktop window closed; this app is still on the display.</string>
-    <string name="xd_end_xdesk_title">End XDesk?</string>
+    <string name="xd_end_xdesk_title">End xdesx?</string>
     <string name="xd_end_xdesk_message">Apps on the display go back to the phone (not closed), the display mirrors the phone again, and mouse, keyboard and sound are back to normal. The Linux desktops (Termux\'s and the built-in one) keep running, just without a window; stop the built-in Linux on its device page.</string>
     <string name="xd_starting">Starting</string>
     <string name="xd_starting_app">Starting %1$s</string>
     <string name="xd_connecting_injector">Connecting to the input service.</string>
     <string name="xd_waiting_previous_injector">Waiting for the previous input service to end.</string>
     <string name="xd_overlay_title">Overlay permission needed</string>
-    <string name="xd_overlay_message">Android\'s own cursor stays on the phone screen,\nso XDesk draws a cursor on the display.\n\nAllow it and come back; XDesk continues by itself.</string>
+    <string name="xd_overlay_message">Android\'s own cursor stays on the phone screen,\nso xdesx draws a cursor on the display.\n\nAllow it and come back; xdesx continues by itself.</string>
     <!-- The prompt at the top of the launcher -->
     <string name="xd_prompt_activate">Activate once to run Android apps on the display · Activate</string>
     <string name="xd_prompt_starting">Starting the input service…</string>
@@ -535,13 +535,13 @@
     <string name="xd_shizuku_missing_title">Shizuku needed</string>
     <string name="xd_shizuku_missing">Forwarding mouse and keyboard to Android apps needs Shizuku (no root).\nThe Linux desktops don\'t need it.\n\nInstall and start Shizuku, then come back.</string>
     <string name="xd_shizuku_stopped_title">Shizuku is not running</string>
-    <string name="xd_shizuku_stopped">Open Shizuku and start it with wireless debugging as it explains,\nthen come back. XDesk continues by itself.</string>
+    <string name="xd_shizuku_stopped">Open Shizuku and start it with wireless debugging as it explains,\nthen come back. xdesx continues by itself.</string>
     <string name="xd_shizuku_old_title">Shizuku is too old</string>
     <string name="xd_shizuku_old">Update Shizuku, then come back.</string>
-    <string name="xd_shizuku_denied_title">Shizuku denied XDesk</string>
-    <string name="xd_shizuku_denied">You chose not to be asked again. Allow XDesk in Shizuku\'s app management,\nthen come back.</string>
+    <string name="xd_shizuku_denied_title">Shizuku denied xdesx</string>
+    <string name="xd_shizuku_denied">You chose not to be asked again. Allow xdesx in Shizuku\'s app management,\nthen come back.</string>
     <string name="xd_shizuku_ask_title">Authorise Shizuku</string>
-    <string name="xd_shizuku_ask">XDesk uses Shizuku to forward mouse and keyboard to the app on the display.</string>
+    <string name="xd_shizuku_ask">xdesx uses Shizuku to forward mouse and keyboard to the app on the display.</string>
     <string name="xd_shizuku_ask_action">Authorise</string>
     <string name="xd_reattach_title">Desktop running</string>
     <string name="xd_reattach">Reattaching %1$s.</string>
@@ -554,13 +554,13 @@
     <string name="xd_starting_desktop_title">Starting the desktop</string>
     <string name="xd_starting_desktop">The first start can take a little longer.</string>
     <string name="xd_run_command_denied_title">No permission to run Termux commands</string>
-    <string name="xd_run_command_denied">You can run xdesk start in Termux yourself,\nor allow XDesk to “Run commands in Termux environment” in the system settings.</string>
+    <string name="xd_run_command_denied">You can run xdesk start in Termux yourself,\nor allow xdesx to “Run commands in Termux environment” in the system settings.</string>
     <string name="xd_desktop_no_start_title">The desktop did not start</string>
     <string name="xd_desktop_no_start">Run xdesk enable-app-start and xdesk setup in Termux,\nor run xdesk start directly to see the error.\nThe log is in $PREFIX/tmp/xdesk.log.</string>
     <string name="xd_place_failed_car">Can\'t put the desktop on the car: %1$s</string>
     <string name="xd_place_failed_display">Can\'t put the desktop on the display: %1$s</string>
     <string name="xd_end_desktop_title">End desktop</string>
-    <string name="xd_end_desktop_no_permission">XDesk has no permission to run Termux commands. Run this in Termux:\n\nxdesk stop</string>
+    <string name="xd_end_desktop_no_permission">xdesx has no permission to run Termux commands. Run this in Termux:\n\nxdesk stop</string>
     <string name="xd_end_desktop_confirm_title">Stop the Linux desktop?</string>
     <string name="xd_end_desktop_message">The desktop exits, and so do its programs. Unsaved work will be lost.</string>
     <!-- Web display: any browser as the display, over Wi-Fi, the hotspot or a USB cable -->
@@ -568,7 +568,7 @@
     <string name="xd_web_row_note">Any device\'s browser as the display</string>
     <string name="xd_web_on">On</string>
     <string name="xd_web_switch_note">A browser enters a 4-digit code the first time</string>
-    <string name="xd_web_note">Open an address below in a browser to see and use the display: picture, sound, mouse and keyboard. One browser or receiver at a time. Keep XDesk open on the phone.</string>
+    <string name="xd_web_note">Open an address below in a browser to see and use the display: picture, sound, mouse and keyboard. One browser or receiver at a time. Keep xdesx open on the phone.</string>
     <string name="xd_web_addresses">Open in a browser</string>
     <string name="xd_web_no_network">No network</string>
     <string name="xd_web_no_network_note">Connect to Wi-Fi, turn on the hotspot, or USB tethering with a cable.</string>
@@ -594,7 +594,7 @@
     <string name="xd_web_ncm_on">NCM</string>
     <string name="xd_web_ncm_off">Not set</string>
     <string name="xd_web_ncm_done">Switched to NCM. Turn USB tethering off and on again.</string>
-    <string name="xd_web_ncm_need_permission">XDesk may not change this system setting. Run on a computer:\nadb shell settings put global tether_force_usb_functions 1\nCopy the command?</string>
+    <string name="xd_web_ncm_need_permission">xdesx may not change this system setting. Run on a computer:\nadb shell settings put global tether_force_usb_functions 1\nCopy the command?</string>
     <string name="xd_web_tethering">Open tethering settings</string>
     <string name="xd_web_tethering_note">Hotspot and USB tethering are there</string>
     <string name="xd_web_forget">Forget paired browsers (%1$d)</string>
@@ -603,11 +603,11 @@
     <string name="xd_web_forget_action">Forget</string>
     <string name="xd_web_pairing_now">Showing: %1$s · Pairing code %2$s</string>
     <string name="xd_web_code_title">A browser wants to connect</string>
-    <string name="xd_web_code_note">%1$s wants to show XDesk. Type this code in that browser. If it is not you, ignore it: the code expires in 2 minutes.</string>
+    <string name="xd_web_code_note">%1$s wants to show xdesx. Type this code in that browser. If it is not you, ignore it: the code expires in 2 minutes.</string>
     <string name="xd_web_no_port">Web display cannot use port %1$d: %2$s</string>
     <string name="xd_web_receiver_name">Web: %1$s</string>
-    <string name="xd_web_service_title">XDesk web display is on</string>
-    <string name="xd_web_no_service">The phone did not let XDesk start in the background. Open XDesk on the phone, then connect again.</string>
+    <string name="xd_web_service_title">xdesx web display is on</string>
+    <string name="xd_web_no_service">The phone did not let xdesx start in the background. Open xdesx on the phone, then connect again.</string>
     <string name="xd_web_pairing_closed">Web display pairing is closed after too many failed attempts. Turn Web display off and on in the settings to reopen it. Browsers already paired still connect.</string>
     <string name="xd_web_pairing_paused">Many wrong codes from browsers: web display pairing is paused for 10 minutes. Paired browsers still connect.</string>
     <string name="xd_screen_kind">Kind of screen</string>
@@ -626,7 +626,7 @@
     <string name="xd_screen_none">Connect a screen to set its size</string>
     <string name="xd_screen_guessed">The external screen is taken as a %1$s and text sized for it. You can change it in Settings, Display.</string>
     <string name="xd_screen_ask_title">What is this screen?</string>
-    <string name="xd_screen_ask_note">XDesk sizes text for how far away it is seen. You can change it later in Settings, Display.</string>
+    <string name="xd_screen_ask_note">xdesx sizes text for how far away it is seen. You can change it later in Settings, Display.</string>
     <string name="xd_gamepad_short">Gamepad</string>
     <string name="xd_gamepad">Gamepad: the phone as a game controller for the app on the external display</string>
     <string name="xd_pad_standard">Standard</string>
@@ -662,11 +662,11 @@
     <string name="xd_act_intro">Forwarding mouse and keyboard to Android apps needs a small service with shell permissions. No root, and no other app to install. You only pair once.</string>
     <string name="xd_act_step1">Connect to Wi-Fi. It must be connected while you activate; the phone\'s own hotspot may not count.</string>
     <string name="xd_act_step2">Open Developer options, turn on “Wireless debugging”, then tap “Pair device with pairing code”.</string>
-    <string name="xd_act_step3">The pairing dialog has a 6-digit code. You can type it in XDesk\'s notification, or fill it in below.</string>
-    <string name="xd_act_later_short">When you open XDesk with wireless debugging on, it starts the service by itself. After a restart, activate again: if the system allows it, XDesk turns on wireless debugging by itself while on Wi-Fi.</string>
+    <string name="xd_act_step3">The pairing dialog has a 6-digit code. You can type it in xdesx\'s notification, or fill it in below.</string>
+    <string name="xd_act_later_short">When you open xdesx with wireless debugging on, it starts the service by itself. After a restart, activate again: if the system allows it, xdesx turns on wireless debugging by itself while on Wi-Fi.</string>
     <string name="xd_waiting_run">Run in Termux</string>
     <string name="xd_waiting_any">Or run any program: xdesk run command</string>
-    <string name="xd_dash_cover_hint">External screen hidden · Back in XDesk it comes back</string>
+    <string name="xd_dash_cover_hint">External screen hidden · Back in xdesx it comes back</string>
     <string name="xd_dash_cover_note">Content moves slightly every minute, against burn-in</string>
     <string name="xd_dash_cover_status">Battery %1$d%% · Sound paused · Mouse &amp; keyboard on the phone</string>
     <string name="xd_dash_sound_paused">Sound paused</string>
@@ -682,8 +682,8 @@
     <string name="xd_shizuku_installed">Installed %1$s</string>
     <string name="xd_shizuku_not_installed">Not installed</string>
     <string name="xd_shizuku_step_start">Start Shizuku</string>
-    <string name="xd_shizuku_start_note">Start it with wireless debugging in Shizuku; XDesk continues when you come back</string>
-    <string name="xd_shizuku_step_allow">Allow XDesk to use it</string>
+    <string name="xd_shizuku_start_note">Start it with wireless debugging in Shizuku; xdesx continues when you come back</string>
+    <string name="xd_shizuku_step_allow">Allow xdesx to use it</string>
     <string name="xd_shizuku_allow_note">Shizuku asks once</string>
     <string name="xd_shizuku_other">Other cases (the same place shows these)</string>
     <string name="xd_shizuku_download">Download</string>
@@ -691,7 +691,7 @@
     <string name="xd_shizuku_old_row">Shizuku is too old</string>
     <string name="xd_shizuku_old_row_note">Update it and come back here</string>
     <string name="xd_shizuku_denied_row">Denied before</string>
-    <string name="xd_shizuku_denied_row_note">Allow XDesk in Shizuku’s app management</string>
+    <string name="xd_shizuku_denied_row_note">Allow xdesx in Shizuku’s app management</string>
     <string name="xd_shizuku_restart_row">Stopped after a restart</string>
     <string name="xd_shizuku_restart_row_note">Start Shizuku again</string>
     <string name="xd_shizuku_back">Use wireless debugging instead ›</string>

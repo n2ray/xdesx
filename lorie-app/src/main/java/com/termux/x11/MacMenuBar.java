@@ -129,7 +129,7 @@ final class MacMenuBar {
         params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         params.setFitInsetsTypes(0);
         params.windowAnimations = 0;
-        params.setTitle("XDesk Mac menu");
+        params.setTitle("xdesx Mac menu");
     }
 
     private int dp(float v) {
@@ -310,7 +310,7 @@ final class MacMenuBar {
             dropdownParams.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
             dropdownParams.setFitInsetsTypes(0);
             dropdownParams.windowAnimations = 0;
-            dropdownParams.setTitle("XDesk Mac menu items");
+            dropdownParams.setTitle("xdesx Mac menu items");
         }
         dropdown.removeAllViews();
         for (MacMenuState.Row row : flat) {

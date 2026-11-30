@@ -53,7 +53,7 @@ final class TouchDots {
         params.alpha = WINDOW_ALPHA;
         params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         params.setFitInsetsTypes(0);
-        params.setTitle("XDesk fingers");
+        params.setTitle("xdesx fingers");
     }
 
     /** Only when the size changed: a display change can come at any time, also while fingers are down. */

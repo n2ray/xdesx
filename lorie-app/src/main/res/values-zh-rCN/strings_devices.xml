@@ -61,7 +61,7 @@
     <string name="xd_dev_linux_chroot">添加 chroot 或其他系统</string>
     <string name="xd_dev_linux_chroot_note">在 Termux 里运行，CMD 是启动它桌面的命令：</string>
     <string name="xd_dev_linux_reload">重新读取</string>
-    <string name="xd_dev_linux_reload_note">运行完命令后，或者给 XDesk 运行命令的权限</string>
+    <string name="xd_dev_linux_reload_note">运行完命令后，或者给 xdesx 运行命令的权限</string>
     <string name="xd_dev_linux_found">xdesk 命令知道的环境</string>
     <string name="xd_dev_copy">复制</string>
     <string name="xd_dev_copied">已复制</string>
@@ -83,8 +83,8 @@
     <string name="xd_dev_state_starting">正在启动…</string>
     <string name="xd_dev_stop">停止</string>
     <string name="xd_dev_stop_note">关闭所有 Linux 程序和桌面</string>
-    <string name="xd_dev_remove">从 XDesk 移除</string>
-    <string name="xd_dev_remove_title">从 XDesk 移除「%1$s」？</string>
+    <string name="xd_dev_remove">从 xdesx 移除</string>
+    <string name="xd_dev_remove_title">从 xdesx 移除「%1$s」？</string>
     <string name="xd_dev_remove_action">移除</string>
     <string name="xd_dev_remove_linux_note">只去掉它的标签，环境本身不动。它在 Termux 里运行，把 Termux 从设备里移除也不会动它；可以在「添加设备 › Linux」里再加回来。</string>
     <string name="xd_dev_remove_termux_note">只去掉 Termux 这台设备。proot 和 chroot 环境各自是设备，会保留。</string>

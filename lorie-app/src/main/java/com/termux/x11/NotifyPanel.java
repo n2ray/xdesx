@@ -166,7 +166,7 @@ final class NotifyPanel {
         scrimParams.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         scrimParams.setFitInsetsTypes(0);
         scrimParams.windowAnimations = 0;
-        scrimParams.setTitle("XDesk notification scrim");
+        scrimParams.setTitle("xdesx notification scrim");
 
         // Every hover in the panel's window passes here, also over its buttons and rows, which take the hover from
         // the panel itself: Android gives the panel a hover exit when the pointer goes onto one of them, and when a
@@ -284,7 +284,7 @@ final class NotifyPanel {
         params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         params.setFitInsetsTypes(0);
         params.windowAnimations = 0;
-        params.setTitle("XDesk notification centre");
+        params.setTitle("xdesx notification centre");
     }
 
     private int dp(float v) {

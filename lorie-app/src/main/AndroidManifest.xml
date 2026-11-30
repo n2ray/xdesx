@@ -29,7 +29,7 @@
     <application android:name="com.termux.x11.XdesxApp" tools:replace="android:name"
         android:icon="@drawable/xdesx_icon"
         android:localeConfig="@xml/locales_config"
-        android:label="xdesx"
+        android:label="@string/xdesx_name"
         android:roundIcon="@drawable/xdesx_icon"
         android:supportsRtl="true"
         android:theme="@style/LorieAppTheme"
@@ -49,7 +49,7 @@
             android:taskAffinity=".XdesxMac" android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden"
             android:theme="@style/XdesxFullScreen" />
-        <activity android:name="com.termux.x11.XdesxActivity" android:label="xdesx"
+        <activity android:name="com.termux.x11.XdesxActivity" android:label="@string/xdesx_name"
             android:theme="@style/XdesxController" android:exported="true"
             android:launchMode="singleTask" android:taskAffinity=".Xdesx"
             android:windowSoftInputMode="stateUnchanged|adjustNothing"
@@ -79,7 +79,7 @@
         <!-- 外接屏最底层的仪表盘。自己一个任务，不进最近任务 -->
         <activity
             android:name="com.termux.x11.DashboardActivity"
-            android:label="XDesk"
+            android:label="@string/xdesx_name"
             android:theme="@android:style/Theme.Material.NoActionBar"
             android:launchMode="singleTask"
             android:taskAffinity=".XDeskDashboard"
@@ -89,7 +89,7 @@
         <!-- DISPLAY.md §15 的分屏原型：外接屏上两个虚拟显示器并排，各跑一个安卓应用，画面由这个窗口画 -->
         <activity
             android:name="com.termux.x11.SplitStageActivity"
-            android:label="XDesk"
+            android:label="@string/xdesx_name"
             android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
             android:launchMode="singleTask"
             android:taskAffinity=".XDeskSplit"
@@ -118,8 +118,9 @@
         <!-- Android Auto 停车时的入口（手机 Android 15 以上）。Android Auto 目前只开放游戏这一类，所以 application 标了 game -->
         <activity
             android:name="com.termux.x11.XdesxCarActivity"
-            android:label="xdesx"
-            android:icon="@drawable/xdesx_icon"
+            android:label="@string/xdesx_name"
+            android:icon="@drawable/xdesx_car_icon"
+            android:roundIcon="@drawable/xdesx_car_icon"
             android:theme="@android:style/Theme.Material.NoActionBar"
             android:launchMode="singleTask"
             android:taskAffinity=".XDeskCar"
@@ -140,6 +141,8 @@
         <!-- 设置界面只由 XDesk 自己打开；上游把它导出给 termux-x11-preference，XDesk 不用那个命令 -->
         <activity android:name="com.termux.x11.LoriePreferences" android:exported="false"
             tools:node="merge" tools:replace="android:exported" />
+        <service android:name="com.termux.x11.utils.KeyInterceptor" android:label="@string/xdesx_key_interceptor"
+            tools:replace="android:label" />
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"
@@ -150,9 +153,9 @@
         <!-- 图标和任务列表都只留 XDesk：桌面窗口只由 XDeskActivity 打开，所以不导出，别的应用打不开它。
              车机是 Android Auto 建的虚拟显示器，别的应用要往上面放 Activity，系统要求它 allowEmbedded。
              allowEmbedded 也让别的应用能把它放进自己的显示器，所以它只留在 TargetDisplay.allowsDesktop 认的显示器上 -->
-        <activity android:name="com.termux.x11.MainActivity" android:excludeFromRecents="true" android:allowEmbedded="true"
+        <activity android:name="com.termux.x11.MainActivity" android:label="@string/xdesx_name" android:excludeFromRecents="true" android:allowEmbedded="true"
             android:exported="false" android:icon="@drawable/xdesx_icon" android:roundIcon="@drawable/xdesx_icon"
-            tools:node="merge" tools:replace="android:exported,android:icon,android:roundIcon">
+            tools:node="merge" tools:replace="android:exported,android:icon,android:roundIcon,android:label">
             <intent-filter tools:node="removeAll" />
         </activity>
     </application>

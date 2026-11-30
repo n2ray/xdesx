@@ -60,7 +60,7 @@ import org.json.JSONObject;
 
 /** 打开后先选外接屏上运行什么（Termux 桌面或安卓应用），手机屏做触摸板和键盘。流程见 PLAN.md。 */
 public class XDeskActivity extends Activity {
-    private static final String TAG = "XDesk";
+    private static final String TAG = "xdesx";
     private static final String PERM = "com.termux.permission.RUN_COMMAND";
     private static final int REQ_RUN_COMMAND = 1, REQ_NOTIFICATIONS = 2, REQ_LIST_SESSIONS = 3, REQ_PERM_CENTER = 4;
     /** What waits for the Termux command permission allowed on the app's details page (none, a desktop, the list, a stop). */
@@ -1219,7 +1219,7 @@ public class XDeskActivity extends Activity {
     /** 网页显示：开关、浏览器要打开的地址（无线、热点、有线）、有线的设置、已配对的浏览器。 */
     private void addCopyRow(SettingsUi s, LinearLayout card, String title, final String text) {
         s.valueRow(card, title, text, getString(R.string.xd_web_copy), () -> {
-            getSystemService(android.content.ClipboardManager.class).setPrimaryClip(android.content.ClipData.newPlainText("XDesk", text));
+            getSystemService(android.content.ClipboardManager.class).setPrimaryClip(android.content.ClipData.newPlainText("xdesx", text));
             Toast.makeText(this, getString(R.string.xd_web_copied, text), Toast.LENGTH_SHORT).show();
         });
     }
@@ -1255,7 +1255,7 @@ public class XDeskActivity extends Activity {
                     : a.kind == WebServer.KIND_ETHERNET ? R.string.xd_web_kind_ethernet : R.string.xd_web_kind_other);
                 s.addressRow(where, kind, a.url(), getString(R.string.xd_web_copy), () -> {
                     android.content.ClipboardManager cm = getSystemService(android.content.ClipboardManager.class);
-                    cm.setPrimaryClip(android.content.ClipData.newPlainText("XDesk", a.url()));
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("xdesx", a.url()));
                     Toast.makeText(this, getString(R.string.xd_web_copied, a.url()), Toast.LENGTH_SHORT).show();
                 });
             }
@@ -2080,7 +2080,7 @@ public class XDeskActivity extends Activity {
         s.setPadding(dp(32), dp(32), dp(32), dp(32));
 
         setupBrand = new TextView(this);
-        setupBrand.setText("XDesk");
+        setupBrand.setText("xdesx");
         setupBrand.setTextColor(Style.ACCENT);
         setupBrand.setTextSize(15);
         setupBrand.setTypeface(Typeface.DEFAULT_BOLD);
@@ -4625,7 +4625,7 @@ public class XDeskActivity extends Activity {
         mark.setImageResource(R.drawable.xdesk_ic_fg);
         logo.addView(mark, new FrameLayout.LayoutParams(dp(72), dp(72)));
         brand.addView(logo, new LinearLayout.LayoutParams(dp(72), dp(72)));
-        TextView name = Style.label(this, "XDesk", Style.TEXT, 22);
+        TextView name = Style.label(this, "xdesx", Style.TEXT, 22);
         name.setTypeface(Typeface.DEFAULT_BOLD);
         LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(-2, -2);
         np.topMargin = dp(8);

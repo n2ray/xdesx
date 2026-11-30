@@ -54,4 +54,6 @@
     <string name="xu_region_applying">Applying Ubuntu settings…</string>
     <string name="xu_ssh_key_first">Add a public key first.</string>
     <string name="xu_notification_open_failed">This notification could not be opened on the desktop.</string>
+    <string name="xdesx_name" translatable="false">xdesx</string>
+    <string name="xdesx_key_interceptor">xdesx keyboard input</string>
 </resources>

@@ -22,7 +22,7 @@ final class AdbCertificate {
 
     static byte[] selfSigned(KeyPair keys) throws GeneralSecurityException {
         byte[] algorithm = der(SEQUENCE, der(OID, SHA256_WITH_RSA), der(NULL));
-        byte[] name = der(SEQUENCE, der(SET, der(SEQUENCE, der(OID, COMMON_NAME), der(UTF8, ascii("XDesk")))));
+        byte[] name = der(SEQUENCE, der(SET, der(SEQUENCE, der(OID, COMMON_NAME), der(UTF8, ascii("xdesx")))));
         byte[] validity = der(SEQUENCE, der(UTC_TIME, ascii("200101000000Z")), der(UTC_TIME, ascii("491231235959Z")));
         byte[] tbs = der(SEQUENCE,
             der(VERSION, der(INTEGER, new byte[]{2})),

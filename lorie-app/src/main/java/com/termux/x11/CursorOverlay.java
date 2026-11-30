@@ -170,7 +170,7 @@ final class CursorOverlay {
         params.gravity = Gravity.TOP | Gravity.START;
         params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         params.setFitInsetsTypes(0);
-        params.setTitle("XDesk cursor");
+        params.setTitle("xdesx cursor");
     }
 
     /** Above a window that was added after the cursor's. */
