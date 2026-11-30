@@ -261,7 +261,10 @@ struct Input {
     int fd = -1;
     unsigned width{}, height{}, uv{}, bytes{};
     VkDevice dev{};
+    void *mapped{};
+    std::mutex access;
     ~Input() {
+        if (mapped) vkUnmapMemory(dev, mem);
         if (fd >= 0)
             close(fd);
         if (buf)
@@ -271,6 +274,28 @@ struct Input {
     }
 };
 using In = std::shared_ptr<Input>;
+static std::map<Key, std::weak_ptr<Input>> inputs;
+
+// Mesa checks the source extent and transfers one complete NV12 plane.
+// Only allocations owned by this producer have a coherent Vulkan mapping.
+extern "C" bool xdesx_video_write_plane(int fd, uint64_t offset, unsigned pitch,
+                                       const void *src, unsigned stride, size_t width, unsigned rows) {
+    In in;
+    {
+        std::lock_guard<std::mutex> guard(maplock);
+        auto it = inputs.find(key(fd));
+        if (it != inputs.end()) in = it->second.lock();
+    }
+    if (!in || !in->mapped || !src || width != in->width || pitch != width || stride < width ||
+        !((offset == 0 && rows == in->height) || (offset == in->uv && rows == in->height/2)))
+        return false;
+    std::lock_guard<std::mutex> guard(in->access);
+    auto dst = static_cast<unsigned char *>(in->mapped) + offset;
+    auto source = static_cast<const unsigned char *>(src);
+    if (stride == width) memcpy(dst, source, width * rows);
+    else for (unsigned y = 0; y < rows; ++y) memcpy(dst + y*pitch, source + size_t(y)*stride, width);
+    return true;
+}
 extern "C" void *xdesx_video_allocate_nv12(unsigned w, unsigned h, int *fd, unsigned *offset,
                                            unsigned *size) {
     auto &g = gpu();
@@ -326,6 +351,13 @@ extern "C" void *xdesx_video_allocate_nv12(unsigned w, unsigned h, int *fd, unsi
         return nullptr;
     if (probe.fd >= 0)
         close(probe.fd);
+    if (vkMapMemory(x->dev, x->mem, 0, VK_WHOLE_SIZE, 0, &x->mapped) == VK_SUCCESS) {
+        std::lock_guard<std::mutex> guard(maplock);
+        for (auto it = inputs.begin(); it != inputs.end();)
+            if (it->second.expired()) it = inputs.erase(it); else ++it;
+        auto id = key(x->fd);
+        if (id.second) inputs[id] = x;
+    }
     *fd = x->fd;
     *offset = x->uv;
     *size = x->bytes;
@@ -417,6 +449,7 @@ extern "C" int xdesx_video_convert_nv12(void *source, void *dest) {
         return -1;
     std::lock_guard<std::mutex> guard(k.lock);
     auto in = *(In *)source;
+    std::lock_guard<std::mutex> input_guard(in->access);
     auto s = *(Ref *)dest;
     if (in->width != s->w || in->height != s->h)
         return -1;

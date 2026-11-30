@@ -745,6 +745,15 @@
      return status;
  }
  VAStatus terminate(VADriverContextP c) {
+@@ -91,7 +393,7 @@
+ // Keeping the underlying Mesa DSO local prevents its symbols from entering
+ // Chrome's Zink/GLX namespace. libva itself loads this small DSO globally.
+ extern "C" VAStatus __vaDriverInit_1_23(VADriverContextP c) {
+-    static void *mesa = dlopen("/usr/local/lib/xdesk-hwvideo/termuxva_drv_video.so", RTLD_NOW | RTLD_LOCAL);
++    static void *mesa = dlopen("/usr/local/bin/xdesx-video/backend/termuxva_drv_video.so", RTLD_NOW | RTLD_LOCAL);
+     static auto init = mesa ? reinterpret_cast<VAStatus(*)(VADriverContextP)>(
+         dlsym(mesa, "__vaDriverInit_1_23")) : nullptr;
+     if (!init) return VA_STATUS_ERROR_OPERATION_FAILED;
 @@ -104,6 +406,7 @@
      d->original = c->vtable;
      d->table = *c->vtable;

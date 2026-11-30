@@ -127,6 +127,11 @@ if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
             export LIBVA_DRIVERS_PATH=/usr/lib/xdesk/chrome-zink/va
             export LD_PRELOAD="/usr/lib/xdesk/chrome-zink/libxdesk-dri3.so${LD_PRELOAD:+:$LD_PRELOAD}"
         fi
+        if [ "${TERMUX_VA_BRIDGE:-}" = 1 ] && [ -r /usr/local/bin/xdesx-video/backend/termuxva_drv_video.so ]; then
+            export LIBVA_DRIVERS_PATH=/usr/local/bin/xdesx-video/va
+            export LD_PRELOAD="/usr/local/bin/xdesx-video/libxdesk-dri3.so:${LD_PRELOAD#/usr/lib/xdesk/chrome-zink/libxdesk-dri3.so:}"
+            export LD_LIBRARY_PATH="/usr/local/bin/xdesx-video/gl:$LD_LIBRARY_PATH"
+        fi
         CHROME_FLAGS="--no-sandbox --ozone-platform=x11 --use-gl=angle --use-angle=gl --ignore-gpu-blocklist
             --enable-gpu-rasterization --disable-partial-raster
             --disable-features=Vulkan,AcceleratedVideoDecodeLinuxZeroCopyGL,VaapiVideoMinResolutionForPerformance

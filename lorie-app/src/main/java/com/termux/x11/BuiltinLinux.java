@@ -628,7 +628,13 @@ final class BuiltinLinux {
         if (vendorDriverSelected() && !new File(rootfs, "usr/local/lib/xdesx-vendor-v5/vendor.json").isFile()) {
             writeAsset("xdesx-vendor-v1.tgz");
         }
-        if (vendorDriverSelected()) writeAsset("xdesx-glx/libGLX_mesa.so.0");
+        if (vendorDriverSelected()) {
+            writeAsset("xdesx-glx/libGLX_mesa.so.0");
+            for (String file : new String[]{"libxdesk-dri3.so", "gl/libGL.so.1",
+                    "va/termuxva_drv_video.so", "backend/termuxva_drv_video.so"}) {
+                writeAsset("xdesx-video/" + file);
+            }
+        }
         writeAsset("xdesk-launch");
         writeAsset("xdesx-immodules.cache");
         writeAsset("xdesx-accessible-caret");
