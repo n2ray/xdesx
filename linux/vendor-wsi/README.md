@@ -34,3 +34,9 @@ Ubuntu ARM64 Chrome, ANGLE Vulkan, X11, identical launch flags, local [WebGL Aqu
 | 5 | Turnip | 8 | 320 | 15.97 | 66.6 | 83.4 |
 
 Both drivers were identified through Chrome and the live WebGL context. The vendor log recorded three successful DRI3/AHB imports and no GPU-process restart during the successful run. Pairs of XGetImage samples of the Aquarium client confirmed moving textured fish. [Turnip window sample](aquarium/turnip.png) · [Qualcomm window sample](aquarium/qualcomm.png). Camera and animation phases differ between captures.
+
+## beta.9 integration
+
+Linux settings select the driver for the next Ubuntu graphical session. The beta enables the Qualcomm choice on Xiaomi xuanyuan running Android 16 with KGSL and a readable vendor HAL. Only a selected graphical session receives the Android system mounts. The packaged guest libraries are unpacked on first use. Apps launched by the session inherit the vendor ICD and X11 WSI. The ARM64 build inputs are in build-runtime.sh. Chrome selects ANGLE/Vulkan with software video decode for this beta. Turnip retains the existing Chrome configuration. Use Ubuntu restart after saving work to apply a change immediately.
+
+The earlier isolated Chrome video experiment selected the hardware AV1 decoder through Zink but failed to import the output into Chrome's SharedImage. The direct ANGLE/Vulkan experiment used software decoding. The hardware video path and end-to-end beta.9 menu launch require on-device validation. [CPU, GPU and GBM import probes](probes/README.md)
