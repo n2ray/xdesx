@@ -7,7 +7,7 @@ on:
       publish:
         type: boolean
         default: false
-        description: Publish the verified xdesx Ubuntu apps r1 image
+        description: Publish the verified xdesx Ubuntu apps r2 image
   push:
     branches: [builtin-linux]
     paths: ['linux/**', 'lorie-app/src/main/assets/linux/**', '.github/workflows/linux-rootfs.yml']
@@ -57,6 +57,14 @@ jobs:
         sha256sum xdesx-ubuntu-apps-arm64.tar.gz | tee xdesx-ubuntu-apps-arm64.tar.gz.sha256
         ls -la xdesx-ubuntu-apps-arm64.tar.gz
         sudo du -sh rootfs
+    - name: Verify the exported image offline
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y --no-install-recommends xvfb xauth
+        docker import xdesx-ubuntu-apps-arm64.tar.gz xdesx-r2-check
+        xvfb-run -a -s "-screen 0 1024x768x24 -ac -nolisten tcp" docker run --rm --network none \
+          -e DISPLAY -v /tmp/.X11-unix:/tmp/.X11-unix:ro \
+          -v "$PWD:/src:ro" xdesx-r2-check sh /src/linux/test-app-image.sh
     - uses: actions/upload-artifact@v7
       with:
         name: xdesx-ubuntu-apps-arm64
@@ -65,13 +73,13 @@ jobs:
           xdesx-ubuntu-apps-arm64.tar.gz.sha256
         compression-level: 0
         retention-days: 14
-    - name: Publish xdesx Ubuntu apps r1
+    - name: Publish xdesx Ubuntu apps r2
       if: inputs.publish && github.ref_name == 'main'
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
         sha256sum -c xdesx-ubuntu-apps-arm64.tar.gz.sha256
-        gh release create xdesx-ubuntu-apps-r1 --target "$GITHUB_SHA" --prerelease \
-          --title "xdesx Ubuntu 26.04 应用环境 r1" \
-          --notes "xdesx 首次启用 Linux 时下载的 ARM64 应用环境。包含 xterm、Mousepad 和图形加速支持，窗口由外屏上的 xfwm4 管理。" \
+        gh release create xdesx-ubuntu-apps-r2 --latest=false --target "$GITHUB_SHA" --prerelease \
+          --title "xdesx Ubuntu 26.04 应用环境 r2" \
+          --notes "xdesx 首次启用 Linux 时下载的 ARM64 应用环境。预装 GTK 文件选择器、标准用户目录、应用文件关联工具和彩色 Emoji 字体。已有 Ubuntu 环境无需重装。" \
           xdesx-ubuntu-apps-arm64.tar.gz xdesx-ubuntu-apps-arm64.tar.gz.sha256
