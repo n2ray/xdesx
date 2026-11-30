@@ -29,6 +29,20 @@ jobs:
         name: ubuntu-arm64-caret
         path: xdesx-accessible-caret
 
+  vendor-runtime:
+    runs-on: ubuntu-24.04-arm
+    steps:
+    - uses: actions/checkout@v7
+    - name: Build optional ARM64 vendor Vulkan runtime
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y ninja-build libdrm-dev libx11-xcb-dev libxcb-dri3-dev libxcb-present-dev libxcb-randr0-dev libxcb-shm0-dev libxcb-sync-dev libxrandr-dev libvulkan-dev libwayland-dev
+        sh linux/vendor-wsi/build-runtime.sh "$RUNNER_TEMP/xdesx-vendor-v1.tgz"
+    - uses: actions/upload-artifact@v7
+      with:
+        name: vendor-runtime
+        path: ${{ runner.temp }}/xdesx-vendor-v1.tgz
+
   chrome-caret-test:
     runs-on: ubuntu-latest
     steps:
@@ -52,7 +66,7 @@ jobs:
         '
 
   release:
-    needs: [guest-caret, chrome-caret-test]
+    needs: [guest-caret, chrome-caret-test, vendor-runtime]
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
@@ -94,6 +108,10 @@ jobs:
     - uses: actions/download-artifact@v7
       with:
         name: ubuntu-arm64-caret
+        path: lorie-app/src/main/assets/linux
+    - uses: actions/download-artifact@v7
+      with:
+        name: vendor-runtime
         path: lorie-app/src/main/assets/linux
     - name: Release key
       env:

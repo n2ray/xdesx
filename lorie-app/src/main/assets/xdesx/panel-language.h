@@ -2,6 +2,10 @@
 static int ui_language=2;
 static const char *T(const char *source) {
     static const struct { const char *source,*en,*hant; } catalog[]={
+        {"Linux 图形驱动","Linux graphics driver","Linux 圖形驅動程式"},
+        {"高通原厂（实验）","Qualcomm (experimental)","高通原廠（實驗）"},
+        {"Vulkan 驱动","Vulkan driver","Vulkan 驅動程式"},
+        {"下次启动 Ubuntu 时生效。原厂模式下 Chrome 使用软件视频解码。","Applies the next time Ubuntu starts. Chrome uses software video decoding in Qualcomm mode.","下次啟動 Ubuntu 時生效。原廠模式下 Chrome 使用軟體影片解碼。"},
         {"移动","Move","移動"},
         {"使用系统标题栏","Use system title bar","使用系統標題列"},
         {"更多窗口操作","More window actions","更多視窗操作"},

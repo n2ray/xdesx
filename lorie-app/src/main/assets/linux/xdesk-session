@@ -40,6 +40,18 @@ export MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_S
 # on GL (Zink): with Vulkan compositing WebGL and the compositor share no memory and every frame stalls on
 # ReadPixels; sysmem keeps Turnip's tiles from flickering when SurfaceFlinger composes the screen on the GPU.
 if [ "$1" != --user ]; then
+if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
+    vendor_dir=/usr/local/lib/xdesx-vendor-v1
+    if [ ! -r "$vendor_dir/vendor.json" ]; then
+        stage=$(mktemp -d /usr/local/lib/.xdesx-vendor-XXXXXX) || exit 1
+        if ! tar xzf /usr/local/bin/xdesx-vendor-v1.tgz -C "$stage" ||
+           ! chmod 755 "$stage" || ! mv -T "$stage" "$vendor_dir"; then
+            rm -rf "$stage"
+            exit 1
+        fi
+        rm -f /usr/local/bin/xdesx-vendor-v1.tgz
+    fi
+fi
 # The app starts the video service (termux-va) just before this: its socket may come a moment later, and without it
 # Chrome gets the software-decoding flags until the next start (0.8.0-beta.1, a fresh system: 23 November)
 if [ "${XDESK_GPU:-0}" = 1 ] && [ -e /dev/kgsl-3d0 ]; then
@@ -97,6 +109,15 @@ fi
 if [ "${XDESX_SHARED_X:-0}" = 1 ]; then
     echo 'export GTK_IM_MODULE=xdesx CHROMIUM_FLAGS="$CHROMIUM_FLAGS --gtk-version=3 --force-renderer-accessibility"'  >>/etc/chromium.d/xdesk
     echo 'export GTK_IM_MODULE=xdesx CHROME_FLAGS="$CHROME_FLAGS --gtk-version=3 --force-renderer-accessibility"'  >>/etc/xdesk/chrome.sh
+fi
+if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
+    # These files are also sourced outside the graphical session.
+    cat >>/etc/xdesk/chrome.sh <<'EOF'
+if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
+    export XDESK_CHROME_ZINK=0
+    CHROME_FLAGS="--no-sandbox --ozone-platform=x11 --use-gl=angle --use-angle=vulkan --use-vulkan=native --enable-features=Vulkan --ignore-gpu-blocklist --disable-accelerated-video-decode --gtk-version=3 --force-renderer-accessibility"
+fi
+EOF
 fi
 fi
 

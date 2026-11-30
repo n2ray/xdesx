@@ -594,24 +594,19 @@ final class BuiltinLinux {
         return containerCmd(null, script, env);
     }
 
-    // This experiment starts a separate Burrow process with the phone's read-only OS
-    // partitions at their Android paths. The desktop, SSH and other apps keep their binds.
-    void runVulkanExperiment(File desktop) throws IOException {
-        String script = "/home/xdesk/.cache/xdesx-vkab/run-vendor";
-        List<String> cmd = containerCmd(desktop, script);
-        int pos = cmd.indexOf("-w");
-        for (String path : new String[]{"/system", "/system_ext", "/product", "/vendor", "/apex", "/linkerconfig"}) {
-            cmd.add(pos++, "-b");
-            cmd.add(pos++, path);
-        }
-        ProcessBuilder b = new ProcessBuilder(cmd);
-        b.environment().remove("LD_PRELOAD");
-        b.redirectErrorStream(true).redirectOutput(new File(home, ".cache/xdesx-vkab/vendor-session.log"));
-        Process child = b.start();
-        new Thread(() -> {
-            try { Log.i(TAG, "Vulkan experiment exit " + child.waitFor()); }
-            catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-        }, "vulkan-experiment").start();
+    boolean supportsVendorDriver() {
+        return gpu() && "xuanyuan".equals(android.os.Build.DEVICE) && android.os.Build.VERSION.SDK_INT == 36
+                && new File("/vendor/lib64/hw/vulkan.adreno.so").canRead();
+    }
+
+    boolean vendorDriverSelected() {
+        return supportsVendorDriver() && c.getSharedPreferences(PREFS, 0).getBoolean("vendor-vulkan", false);
+    }
+
+    void selectVendorDriver(boolean vendor) throws IOException {
+        if (vendor && !supportsVendorDriver()) throw new IOException("Unsupported Vulkan driver");
+        if (!c.getSharedPreferences(PREFS, 0).edit().putBoolean("vendor-vulkan", vendor).commit())
+            throw new IOException("Could not save the Vulkan driver selection");
     }
 
     List<String> xdesxCommand(File desktop, String script) {
@@ -630,6 +625,9 @@ final class BuiltinLinux {
         updateSystem(false);
         writeAsset("xdesk-asuser");
         writeAsset("xdesk-session");
+        if (vendorDriverSelected() && !new File(rootfs, "usr/local/lib/xdesx-vendor-v1/vendor.json").isFile()) {
+            writeAsset("xdesx-vendor-v1.tgz");
+        }
         writeAsset("xdesk-launch");
         writeAsset("xdesx-immodules.cache");
         writeAsset("xdesx-accessible-caret");
@@ -842,6 +840,14 @@ final class BuiltinLinux {
         new File(rootfs, "home/xdesk").mkdirs();  // the binding's place, in a system from before too
         cmd.add("-b"); cmd.add(home.getPath() + ":/home/xdesk");
         // GUI apps inherit the session's binds. The separate launch client only writes to its request pipe.
+        boolean vendorSession = desktop != null && "/usr/local/bin/xdesk-session".equals(script)
+                && vendorDriverSelected();
+        if (vendorSession) {
+            for (String path : new String[]{"/system", "/system_ext", "/product", "/vendor", "/apex", "/linkerconfig"}) {
+                cmd.add("-b");
+                cmd.add(path);
+            }
+        }
         boolean userSession = "/usr/local/bin/xdesk-session".equals(script)
                 || "/usr/local/bin/xdesk-desktop".equals(script)
                 || "/usr/local/bin/xdesk-sshd".equals(script);
@@ -872,6 +878,7 @@ final class BuiltinLinux {
         cmd.add("PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin");
         cmd.add("HOME=/root"); cmd.add("USER=root"); cmd.add("LOGNAME=root"); cmd.add("SHELL=/bin/bash");
         cmd.add("TERM=xterm-256color");
+        if (vendorSession) cmd.add("XDESX_VENDOR_VULKAN=1");
         if (phoneStorage) cmd.add("XDESK_PHONE_STORAGE=1");
         // English; the system's own locale (update-locale, /etc/default/locale) wins in xdesk-session
         cmd.add("LANG=en_US.UTF-8");
