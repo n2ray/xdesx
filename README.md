@@ -1,5 +1,7 @@
 # xdesx
 
+[简体中文](README.zh-CN.md)
+
 An external-display-first desktop for Android. Open Android apps, Ubuntu apps and Mac Screen Sharing side by side on a connected monitor. Use a mouse and keyboard, or use the phone as a touchpad. xdesx and the phone-first XDesk app can be installed together.
 
 Install **xdesx.apk** on its own. XDesk and Termux are not required. Download the optional Ubuntu core in Global Settings only when you want to run Linux apps.
@@ -11,6 +13,34 @@ xdesx 的桌面和开始菜单都在外接显示器上。安卓应用、Ubuntu �
 This repository hosts xdesx source, issues, signed builds and releases. XDesk and xdesx share Git history, so fixes to common components can be cherry-picked between the projects. [Source for 0.1.0](https://github.com/n2ray/xdesx/tree/54a79b2e2e5e883fd32af9eae0d05de39b28b940) · [XDesk](https://github.com/n2ray/xdesk)
 
 [Known issues and workarounds · 已知问题与解决办法](COMPATIBILITY.md)
+
+## Desktop architecture
+
+```text
+                     xdesx on Android
+                            |
+        +-------------------+-------------------+
+        |                   |                   |
+   Android apps         Linux apps          Mac desktop
+   run on phone       run in Ubuntu        runs on Mac
+        |               (Burrow)                |
+   Android virtual          |            Screen Sharing
+      displays              |                   |
+        |                   |                   |
+        +-------------------+-------------------+
+                            |
+                 Built-in X11 desktop
+                 xfwm4  |  XFCE panel
+                            |
+        +-------------------+-------------------+
+        |                   |                   |
+   Phone screen        USB-C / HDMI       xdesk receiver
+                                            (wireless)
+```
+
+Unplug the monitor and keep working on the phone. Plug it back in and the same desktop and its open windows move back to the monitor.
+
+Android apps and Mac Screen Sharing can also switch from a desktop window to native fullscreen on the external display. Linux apps use X11 fullscreen.
 
 ## Chinese input / 中文输入
 
