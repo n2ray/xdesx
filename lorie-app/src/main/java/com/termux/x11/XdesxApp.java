@@ -20,6 +20,7 @@ public final class XdesxApp extends LorieApp implements Application.ActivityLife
         refreshLanguage();
         Style.applyAppearance(this, Style.usesDark(this, getSharedPreferences("xdesx-panel", MODE_PRIVATE).getInt("appearance", 0)));
         registerActivityLifecycleCallbacks(this);
+        getSystemService(android.hardware.display.DisplayManager.class).registerDisplayListener(outputConnections, null);
     }
     private void localize(Context screen) {
         int choice=getSharedPreferences("xdesx-panel",MODE_PRIVATE).getInt("language",0);
@@ -50,6 +51,16 @@ public final class XdesxApp extends LorieApp implements Application.ActivityLife
         try { clipboardInjector.watchClipboard(enable); }
         catch (android.os.RemoteException e) { android.util.Log.w("XDesX","Clipboard listener unavailable",e); }
     }
+
+    // Display ids identify a connection. Keep denials across controller recreation, and
+    // forget them on unplug even if no activity is listening at the time.
+    final java.util.Set<Integer> deniedDesktopOutputs = new java.util.HashSet<>();
+    private final android.hardware.display.DisplayManager.DisplayListener outputConnections =
+            new android.hardware.display.DisplayManager.DisplayListener() {
+        public void onDisplayAdded(int id) {}
+        public void onDisplayChanged(int id) {}
+        public void onDisplayRemoved(int id) { deniedDesktopOutputs.remove(id); }
+    };
 
     XdesxActivity desktopController;
     private XdesxCarActivity carOwner;

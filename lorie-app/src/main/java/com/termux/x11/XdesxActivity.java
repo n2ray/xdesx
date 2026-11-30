@@ -47,7 +47,11 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private Display output(){
         int id=WirelessDisplay.displayId();
         Display wireless=id>0?displays.getDisplay(id):null;
-        return wireless!=null?wireless:TargetDisplay.real(displays);
+        if (wireless!=null) return wireless;
+        XdesxApp app=(XdesxApp)getApplication();
+        for (Display d:displays.getDisplays())
+            if (TargetDisplay.isReal(d) && !app.deniedDesktopOutputs.contains(d.getDisplayId())) return d;
+        return null;
     }
     private boolean casting(){return castDisplay>0 && external==castDisplay;}
     private XdesxLinux linux;
@@ -856,7 +860,9 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         sizePhoneScreen();
         displays = getSystemService(DisplayManager.class);
         cast=new XdesxCast(this,id->{castDisplay=id;place();});
-        ((XdesxApp)getApplication()).desktopController=this;
+        XdesxApp desktopApp=(XdesxApp)getApplication();
+        resumePhoneAfterDenial=!desktopApp.deniedDesktopOutputs.isEmpty();
+        desktopApp.desktopController=this;
         displays.registerDisplayListener(this,null);
         devices=getSystemService(InputManager.class);
         devices.registerInputDeviceListener(this,settingsHandler);
@@ -1012,28 +1018,104 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         shizuku=AppSession.get(this).openDesktopController(connection);
         connecting=shizuku!=null;
     }
+    private boolean resumePhoneAfterDenial;
+    private int awaitingViewer=Display.INVALID_DISPLAY;
+    private long viewerDeadline;
+    private final Runnable checkWiredViewer=this::place;
+
+    private void clearViewerWait() {
+        awaitingViewer=Display.INVALID_DISPLAY;
+        settingsHandler.removeCallbacks(checkWiredViewer);
+    }
+
+    private void rejectOutput(Display display, String reason) {
+        clearViewerWait();
+        int id=display.getDisplayId();
+        if (displays.getDisplay(id)!=null && ((XdesxApp)getApplication()).deniedDesktopOutputs.add(id)) {
+            resumePhoneAfterDenial=!phoneMode && external<0;
+            Log.w("XDesX","Desktop handoff to "+id+" failed: "+reason);
+            Toast.makeText(this,com.termux.x11.app.R.string.xu_output_handoff_failed,Toast.LENGTH_LONG).show();
+        }
+        settingsHandler.post(checkWiredViewer);
+    }
+
+    private void launchViewer(int display) {
+        ActivityOptions opts=ActivityOptions.makeBasic();
+        opts.setLaunchDisplayId(display);
+        startActivity(new Intent(this,MainActivity.class).putExtra("xdesx_quiet",true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_NO_ANIMATION),opts.toBundle());
+    }
+
+    /** Move only our existing viewer. An accepted cold launch still needs to reach
+     * the requested display before its input route or the phone surface is changed. */
+    private boolean acceptWiredViewer(Display target) {
+        int id=target.getDisplayId();
+        MainActivity host=MainActivity.getInstance("");
+        boolean live=host!=null && !host.isFinishing() && !host.isDestroyed() &&
+                host.getIntent().getBooleanExtra("xdesx_quiet",false) && host.getDisplay()!=null;
+        if (live && host.getDisplay().getDisplayId()==id && host.getWindow().getDecorView().isAttachedToWindow()) {
+            clearViewerWait();
+            return true;
+        }
+        if (awaitingViewer!=id) {
+            if (live && external>0 && injector==null) return false;
+            awaitingViewer=id;
+            viewerDeadline=SystemClock.uptimeMillis()+5000;
+            try {
+                if (live && external>0 && host.getDisplay().getDisplayId()==external) {
+                    if (!injector.movePhoneDesktop(external,id,host.getTaskId())) {
+                        rejectOutput(target,"task move declined");
+                        return false;
+                    }
+                } else {
+                    launchViewer(id);
+                }
+            } catch (RemoteException | RuntimeException e) {
+                rejectOutput(target,e.toString());
+                return false;
+            }
+        }
+        if (SystemClock.uptimeMillis()>=viewerDeadline) rejectOutput(target,"viewer did not attach");
+        else {
+            settingsHandler.removeCallbacks(checkWiredViewer);
+            settingsHandler.postDelayed(checkWiredViewer,100);
+        }
+        return false;
+    }
+
     private void place() {
         if (isFinishing() || isDestroyed()) return;
         Display wired=output();
+        XdesxApp app=(XdesxApp)getApplication();
+        if (awaitingViewer>=0 && (wired==null || wired.getDisplayId()!=awaitingViewer)) clearViewerWait();
+        if (wired==null && resumePhoneAfterDenial && external<0 && !phoneMode && injector!=null) {
+            resumePhoneAfterDenial=false;
+            startPhoneDesktop();
+            return;
+        }
+        boolean physical=wired!=null && TargetDisplay.isReal(wired) && wired.getDisplayId()!=WirelessDisplay.displayId();
+        if (physical && external!=wired.getDisplayId()) {
+            if (switching) return;
+            if (fullWindow!=null) {toggleWindow(fullWindow);return;}
+            if (!acceptWiredViewer(wired)) return;
+            desktopNative=false;
+        }
         if ((phoneMode || phoneDisplay>=0) && (wired!=null || leavePhoneRequested)) {
             if (switching) return;
             if (fullWindow!=null) {toggleWindow(fullWindow);return;}
-            if (phoneDisplay>=0 && wired!=null) {
+            if (phoneDisplay>=0 && wired!=null && !physical) {
                 MainActivity host=MainActivity.getInstance("");
                 if (injector==null) return;
                 try {
                     if (host!=null && !host.isFinishing() && !host.isDestroyed() && host.getDisplay()!=null &&
-                            host.getDisplay().getDisplayId()==phoneDisplay && !injector.movePhoneDesktop(phoneDisplay,wired.getDisplayId(),host.getTaskId())) {
-                        Log.w("XDesX","Could not move phone desktop to "+wired.getDisplayId());
-                        return;
-                    }
+                            host.getDisplay().getDisplayId()==phoneDisplay && !injector.movePhoneDesktop(phoneDisplay,wired.getDisplayId(),host.getTaskId())) return;
                 } catch(RemoteException e){error(e.toString());return;}
             }
             hidePhoneDesktop(wired!=null);
         }
         Display d=phoneMode ? displays.getDisplay(phoneDisplay) : wired;
         if (d==null || external==d.getDisplayId()) return;
-        if(external>0 && external!=d.getDisplayId()){
+        if(!physical && external>0 && external!=d.getDisplayId()){
             if(switching)return;
             if(fullWindow!=null){toggleWindow(fullWindow);return;}
             MainActivity host=MainActivity.getInstance("");
@@ -1050,14 +1132,14 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                     returnedViewerTask=host.getTaskId();
             } catch(RemoteException e){Log.w("XDesX","reattach desktop host",e);}
         }
+        resumePhoneAfterDenial=false;
         external=d.getDisplayId();
-        ((XdesxApp)getApplication()).activeDesktopDisplay=external;
+        app.activeDesktopDisplay=external;
         if(external==WirelessDisplay.displayId())castDisplay=external;
         armPhoneTimeout();
         routeDesktop();
-        Context app=getApplicationContext();
         MainActivity.returnDesktopViewer=returnViewer;
-        MainActivity.displayAllowed=id -> id==WirelessDisplay.displayId() || id==((XdesxApp)app).phoneDesktopId || TargetDisplay.allowsDesktop(app,id);
+        MainActivity.displayAllowed=id -> id==WirelessDisplay.displayId() || id==app.phoneDesktopId || (!app.deniedDesktopOutputs.contains(id) && TargetDisplay.allowsDesktop(app,id));
         settingsHandler.removeCallbacks(revertRotation);
         attachRotation();
         panel.screen(d);
@@ -1066,13 +1148,10 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         prefs.pointerCapture.put(false);
         prefs.showAdditionalKbd.put(false);
         prefs.additionalKbdVisible.put(false);
-        ActivityOptions opts=ActivityOptions.makeBasic();
-        opts.setLaunchDisplayId(external);
         MainActivity currentHost=MainActivity.getInstance("");
         boolean reused=phoneMode && returnedViewerTask>=0 && currentHost!=null &&
                 currentHost.getTaskId()==returnedViewerTask && !currentHost.isFinishing() && !currentHost.isDestroyed();
-        if (!reused) startActivity(new Intent(this,MainActivity.class).putExtra("xdesx_quiet",true)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_NO_ANIMATION),opts.toBundle());
+        if (!physical && !reused) launchViewer(external);
         mouse.postDelayed(() -> {
             if(isDestroyed() || isFinishing() || external!=d.getDisplayId()) return;
             if (!returningFromHdmi && (!phoneResumed || !hasWindowFocus())) showPhoneController();
@@ -1641,6 +1720,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
     @Override protected void onResume(){super.onResume();if(panel!=null){Style.applyAppearance(this,panel.isDark());panel.publish();refreshPhoneControls();}if(linux!=null)linux.storageStatus();phoneResumed=true;armPhoneTimeout();if(notifications!=null)notifications.refresh();}
     @Override protected void onDestroy() {
+        clearViewerWait();
         settingsHandler.removeCallbacks(recoverHiddenController);
         if (MainActivity.returnDesktopViewer==returnViewer) MainActivity.returnDesktopViewer=null;
         ((XdesxApp)getApplication()).editorHostDisplay(-1);
