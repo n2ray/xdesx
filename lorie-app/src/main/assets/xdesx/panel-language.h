@@ -2,6 +2,9 @@
 static int ui_language=2;
 static const char *T(const char *source) {
     static const struct { const char *source,*en,*hant; } catalog[]={
+        {"移动","Move","移動"},
+        {"使用系统标题栏","Use system title bar","使用系統標題列"},
+        {"更多窗口操作","More window actions","更多視窗操作"},
         {"跟随设置已变化。下次启动 Ubuntu 时会生效，也可以现在保存并重启。","A setting Ubuntu follows has changed. It will take effect the next time Ubuntu starts, or you can save and restart now.","跟隨設定已變更。下次啟動 Ubuntu 時會生效，也可以現在儲存並重新啟動。"},
         {"跟随 xdesx 语言","Use xdesx language","跟隨 xdesx 語言"},
         {"跟随手机时区","Use phone time zone","跟隨手機時區"},
