@@ -43,6 +43,24 @@ jobs:
         name: ubuntu-arm64-caret
         path: xdesx-accessible-caret
 
+  vendor-glx:
+    runs-on: ubuntu-24.04-arm
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/cache@v5
+      id: cache
+      with:
+        path: build/vendor-glx
+        key: arm64-resolute-glx-${{ hashFiles('linux/chrome-zink/build-kopper.sh', 'linux/chrome-zink/vendor-glx.patch') }}
+    - if: steps.cache.outputs.cache-hit != 'true'
+      run: |
+        mkdir -p build/vendor-glx
+        docker run --rm -v "$PWD:/src:ro" -v "$PWD/build/vendor-glx:/out" ubuntu:26.04 sh /src/linux/chrome-zink/build-kopper.sh /out vendor-glx
+    - uses: actions/upload-artifact@v7
+      with:
+        name: vendor-glx
+        path: build/vendor-glx/libGLX_mesa.so.0
+
   vendor-runtime:
     runs-on: ubuntu-24.04-arm
     steps:
@@ -80,7 +98,7 @@ jobs:
         '
 
   release:
-    needs: [guest-caret, chrome-caret-test, vendor-runtime, sdl2-runtime]
+    needs: [guest-caret, chrome-caret-test, vendor-runtime, vendor-glx, sdl2-runtime]
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
@@ -131,6 +149,10 @@ jobs:
       with:
         name: guest-sdl2
         path: lorie-app/src/main/assets/linux
+    - uses: actions/download-artifact@v7
+      with:
+        name: vendor-glx
+        path: lorie-app/src/main/assets/linux/xdesx-glx
     - name: Release key
       env:
         KEYSTORE_B64: ${{ secrets.XDESK_KEYSTORE_B64 }}

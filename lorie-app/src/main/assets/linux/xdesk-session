@@ -41,7 +41,7 @@ export MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_S
 # ReadPixels; sysmem keeps Turnip's tiles from flickering when SurfaceFlinger composes the screen on the GPU.
 if [ "$1" != --user ]; then
 if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
-    vendor_dir=/usr/local/lib/xdesx-vendor-v4
+    vendor_dir=/usr/local/lib/xdesx-vendor-v5
     if [ ! -r "$vendor_dir/vendor.json" ]; then
         stage=$(mktemp -d /usr/local/lib/.xdesx-vendor-XXXXXX) || exit 1
         if ! tar xzf /usr/local/bin/xdesx-vendor-v1.tgz -C "$stage" ||
@@ -51,6 +51,10 @@ if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
         fi
         rm -f /usr/local/bin/xdesx-vendor-v1.tgz
     fi
+    # Proton and other child processes can select their own ICD. Only activate
+    # the AHardwareBuffer presentation layer for the matching vendor manifest.
+    mkdir -p /etc/vulkan/implicit_layer.d
+    ln -sfn "$vendor_dir/xdesx-vendor-wsi.json" /etc/vulkan/implicit_layer.d/xdesx-vendor-wsi.json || exit 1
 fi
 # The app starts the video service (termux-va) just before this: its socket may come a moment later, and without it
 # Chrome gets the software-decoding flags until the next start (0.8.0-beta.1, a fresh system: 23 November)
@@ -114,16 +118,21 @@ if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
     # These files are also sourced outside the graphical session.
     cat >>/etc/xdesk/chrome.sh <<'EOF'
 if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
-    export XDESK_CHROME_ZINK=0
-    if [ -r /usr/lib/xdesk/chrome-zink/gl/libGL.so.1 ]; then
-        export MESA_LOADER_DRIVER_OVERRIDE=zink GALLIUM_DRIVER=zink ZINK_DESCRIPTORS=lazy
-        export LD_LIBRARY_PATH="/usr/lib/xdesk/chrome-zink/gl${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-        chrome_backend="--use-angle=gl --disable-features=Vulkan"
-    else
-        chrome_backend="--use-angle=vulkan --use-vulkan=native --enable-features=Vulkan"
+    if [ -r /usr/lib/xdesk/chrome-zink/gl/libGL.so.1 ] && [ -r /usr/local/bin/xdesx-glx/libGLX_mesa.so.0 ]; then
+        # The VA bridge selects a separate KGSL allocation screen. Forcing
+        # GALLIUM_DRIVER here also redirects its NV12 allocation into Zink.
+        export XDESK_CHROME_ZINK=0 MESA_LOADER_DRIVER_OVERRIDE=kgsl XDESX_GLX_DRIVER=zink ZINK_DESCRIPTORS=lazy
+        export LD_LIBRARY_PATH="/usr/local/bin/xdesx-glx:/usr/lib/xdesk/chrome-zink/gl${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        if [ "${TERMUX_VA_BRIDGE:-}" = 1 ]; then
+            export LIBVA_DRIVERS_PATH=/usr/lib/xdesk/chrome-zink/va
+            export LD_PRELOAD="/usr/lib/xdesk/chrome-zink/libxdesk-dri3.so${LD_PRELOAD:+:$LD_PRELOAD}"
+        fi
+        CHROME_FLAGS="--no-sandbox --ozone-platform=x11 --use-gl=angle --use-angle=gl --ignore-gpu-blocklist
+            --disable-gpu-rasterization --disable-partial-raster
+            --disable-features=Vulkan,AcceleratedVideoDecodeLinuxZeroCopyGL,VaapiVideoMinResolutionForPerformance
+            --enable-features=AcceleratedVideoDecoder,AcceleratedVideoDecodeLinuxGL,PlatformHEVCDecoderSupport
+            --hardware-video-device-path=/dev/kgsl-3d0 --gtk-version=3 --force-renderer-accessibility"
     fi
-    CHROME_FLAGS="--no-sandbox --ozone-platform=x11 --use-gl=angle $chrome_backend --ignore-gpu-blocklist --disable-accelerated-video-decode --gtk-version=3 --force-renderer-accessibility"
-    unset chrome_backend
 fi
 EOF
 fi

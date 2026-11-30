@@ -4,6 +4,8 @@ set -eu
 revision=2118596185954c118db2eb42598972e2b56af672
 turnip_revision=87e393bb0366ed4b15548aeb43c4ed2270fc4836
 out=$1
+mode=${2:-bundle}
+source_dir=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 # Use a private apt source list for build-dep. The rootfs builder removes the
@@ -27,9 +29,18 @@ git -C "$work/mesa" diff "$revision" "$turnip_revision" -- \
     src/vulkan/wsi/wsi_common_x11.c src/freedreno/vulkan/tu_device.cc \
     src/freedreno/vulkan/tu_device.h src/freedreno/vulkan/tu_knl_kgsl.cc > "$work/turnip.patch"
 git -C "$work/mesa" apply "$work/turnip.patch"
+if [ "$mode" = vendor-glx ]; then
+    git -C "$work/mesa" apply "$source_dir/vendor-glx.patch"
+fi
 meson setup "$work/build" "$work/mesa" -Dplatforms=x11,wayland \
     -Dgallium-drivers=zink,freedreno -Dfreedreno-kmds=kgsl -Dvulkan-drivers=freedreno \
     -Dgallium-va=disabled -Dllvm=disabled -Degl=enabled -Dglx=dri -Dglvnd=enabled -Dbuildtype=release
+if [ "$mode" = vendor-glx ]; then
+    target=src/glx/libGLX_mesa.so.0.0.0
+    ninja -C "$work/build" -j "${JOBS:-4}" "$target"
+    install -D -s -m755 "$work/build/$target" "$out/libGLX_mesa.so.0"
+    exit 0
+fi
 target=src/gallium/targets/dri/libgallium-27.0.0-devel.so
 vk=src/freedreno/vulkan
 manifest=freedreno_icd.aarch64.json
