@@ -1,9 +1,10 @@
 --- a/src/core/linux/SDL_udev.c
 +++ b/src/core/linux/SDL_udev.c
-@@ -30,6 +30,7 @@
+@@ -30,6 +30,8 @@
  
  #ifdef SDL_USE_LIBUDEV
  
++#include "SDL_atomic.h"
 +#include <errno.h>
  #include <linux/input.h>
  #include <sys/stat.h>
