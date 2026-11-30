@@ -1,0 +1,18 @@
+#!/usr/bin/python3
+# Only override SDL2 where the real udev monitor is denied to this guest user.
+import ctypes as c
+import errno
+import sys
+try:
+    udev = c.CDLL("libudev.so.1", use_errno=True)
+    udev.udev_new.restype = c.c_void_p
+    udev.udev_monitor_new_from_netlink.argtypes = [c.c_void_p, c.c_char_p]
+    udev.udev_monitor_new_from_netlink.restype = c.c_void_p
+    ctx = udev.udev_new()
+    if ctx:
+        c.set_errno(0)
+        if not udev.udev_monitor_new_from_netlink(ctx, b"udev") and c.get_errno() in (errno.EACCES, errno.EPERM):
+            sys.exit(0)
+except (OSError, AttributeError):
+    pass
+sys.exit(1)

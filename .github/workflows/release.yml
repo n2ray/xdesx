@@ -15,6 +15,20 @@ permissions:
   contents: read
 
 jobs:
+  sdl2-runtime:
+    runs-on: ubuntu-24.04-arm
+    steps:
+    - uses: actions/checkout@v7
+    - name: Build SDL2 input runtime
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get build-dep -y libsdl2-dev || sudo apt-get install -y --no-install-recommends libasound2-dev libpulse-dev libpipewire-0.3-dev libsndio-dev libudev-dev libusb-1.0-0-dev libdbus-1-dev libibus-1.0-dev libwayland-dev libxkbcommon-dev libdrm-dev libgbm-dev libgl-dev libgles-dev libegl-dev libvulkan-dev libx11-dev libxcursor-dev libxext-dev libxi-dev libxfixes-dev libxrandr-dev libxss-dev libxxf86vm-dev libsamplerate0-dev libdecor-0-dev
+        sh linux/sdl2/build.sh "$RUNNER_TEMP/sdl"
+    - uses: actions/upload-artifact@v7
+      with:
+        name: guest-sdl2
+        path: ${{ runner.temp }}/sdl/xdesx-sdl2.so
+
   guest-caret:
     runs-on: ubuntu-24.04-arm
     steps:
@@ -66,7 +80,7 @@ jobs:
         '
 
   release:
-    needs: [guest-caret, chrome-caret-test, vendor-runtime]
+    needs: [guest-caret, chrome-caret-test, vendor-runtime, sdl2-runtime]
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
@@ -112,6 +126,10 @@ jobs:
     - uses: actions/download-artifact@v7
       with:
         name: vendor-runtime
+        path: lorie-app/src/main/assets/linux
+    - uses: actions/download-artifact@v7
+      with:
+        name: guest-sdl2
         path: lorie-app/src/main/assets/linux
     - name: Release key
       env:

@@ -631,6 +631,8 @@ final class BuiltinLinux {
         writeAsset("xdesk-launch");
         writeAsset("xdesx-immodules.cache");
         writeAsset("xdesx-accessible-caret");
+        writeAsset("xdesx-sdl2.so");
+        writeAsset("xdesx-sdl2-probe");
         File module=new File(rootfs,"usr/local/lib/xdesx/im-vte-anchor.so");
         module.getParentFile().mkdirs();
         java.nio.file.Files.copy(new File(desktop,"guest/im-vte-anchor.so").toPath(),module.toPath(),

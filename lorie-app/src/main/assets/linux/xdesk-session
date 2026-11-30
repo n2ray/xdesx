@@ -134,6 +134,11 @@ if [ "$1" != --user ] && getent passwd xdesk >/dev/null 2>&1; then
     mkdir -p "$XDG_RUNTIME_DIR" && chown xdesk:xdesk "$XDG_RUNTIME_DIR" 2>/dev/null; chmod 700 "$XDG_RUNTIME_DIR"
     exec /usr/local/bin/xdesk-asuser xdesk /bin/sh "$0" --user
 fi
+# SDL2's supported dynamic API override applies to SDL2 consumers in this desktop session.
+if [ "${XDESX_SHARED_X:-0}" = 1 ] && [ -z "${SDL_DYNAMIC_API+x}" ] &&
+   [ -r /usr/local/bin/xdesx-sdl2.so ] && /usr/local/bin/xdesx-sdl2-probe; then
+    export SDL_DYNAMIC_API=/usr/local/bin/xdesx-sdl2.so
+fi
 mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
 cd "$HOME" 2>/dev/null
 # app-only sessions have no XDG autostart; the APK mounts a persistent home over the image.
