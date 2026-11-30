@@ -1,9 +1,12 @@
 --- a/src/glx/glxcmds.c
 +++ b/src/glx/glxcmds.c
-@@ -2435,6 +2435,52 @@
+@@ -2435,6 +2435,55 @@
 
  #if defined(GLX_DIRECT_RENDERING) && !defined(GLX_USE_APPLEGL) && !defined(GLX_USE_WINDOWSGL)
 
++PUBLIC Bool xdesx_glx_wait_sync_file(Display *, GLXContext, int);
++PUBLIC int xdesx_glx_release_sync_file(Display *, GLXContext);
++
 +/* Private entry point for the xdesx video consumer. The caller retains fd.
 + * Queueing the dependency does not acquire an external image's layout. */
 +PUBLIC Bool

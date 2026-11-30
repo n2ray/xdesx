@@ -290,6 +290,11 @@ extern "C" bool xdesx_video_write_plane(int fd, uint64_t offset, unsigned pitch,
         !((offset == 0 && rows == in->height) || (offset == in->uv && rows == in->height/2)))
         return false;
     std::lock_guard<std::mutex> guard(in->access);
+    static const bool reported = [] {
+        if (getenv("XDESX_VIDEO_STATS")) fprintf(stderr, "xdesx-video coherent NV12 write active\n");
+        return true;
+    }();
+    (void)reported;
     auto dst = static_cast<unsigned char *>(in->mapped) + offset;
     auto source = static_cast<const unsigned char *>(src);
     if (stride == width) memcpy(dst, source, width * rows);
@@ -351,7 +356,9 @@ extern "C" void *xdesx_video_allocate_nv12(unsigned w, unsigned h, int *fd, unsi
         return nullptr;
     if (probe.fd >= 0)
         close(probe.fd);
-    if (vkMapMemory(x->dev, x->mem, 0, VK_WHOLE_SIZE, 0, &x->mapped) == VK_SUCCESS) {
+    void *mapped = nullptr;
+    if (vkMapMemory(x->dev, x->mem, 0, VK_WHOLE_SIZE, 0, &mapped) == VK_SUCCESS) {
+        x->mapped = mapped;
         std::lock_guard<std::mutex> guard(maplock);
         for (auto it = inputs.begin(); it != inputs.end();)
             if (it->second.expired()) it = inputs.erase(it); else ++it;
