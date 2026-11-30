@@ -1,10 +1,14 @@
 # xdesx
 
-[English](README.md)
+把安卓手机接上显示器，就能在同一个桌面并排使用安卓应用、Ubuntu 应用和 Mac 共享桌面。可以接键盘和鼠标，也可以直接用手机当触摸板和键盘。
 
-xdesx 的桌面和开始菜单都在外接显示器上。安卓应用、Ubuntu 应用和 Mac 共享桌面可以各占一个窗口，手机可以当触摸板。支持 Android 11 或更高版本的 ARM64 手机。可使用手机内屏，或连接兼容的无线接收器；使用有线外屏时，手机需支持视频输出。只装 **xdesx.apk** 就能启动外屏桌面，无需先安装 XDesk 或 Termux。用到 Linux 应用时，再到全局设置下载 Ubuntu 核心。
+**[下载 APK](https://github.com/n2ray/xdesx/releases/latest/download/xdesx.apk)** · [发布说明](https://github.com/n2ray/xdesx/releases/latest) · [English](README.md)
 
-[下载最新版 APK](https://github.com/n2ray/xdesx/releases/latest/download/xdesx.apk) · [发布说明](https://github.com/n2ray/xdesx/releases/latest) · [已知问题与解决办法](COMPATIBILITY.md)
+## 开始使用
+
+在运行 Android 11 或更高版本的 ARM64 手机上安装 **xdesx.apk** 即可，桌面已内置，无需另装 XDesk 或 Termux。有线连接需要手机支持视频输出，也可以直接使用手机内屏或兼容的无线接收器。
+
+想运行 Linux 应用时，再到 **全局设置 → Linux** 下载 Ubuntu 核心。
 
 ## 桌面架构
 
@@ -32,14 +36,17 @@ xdesx 的桌面和开始菜单都在外接显示器上。安卓应用、Ubuntu �
 
 拔掉显示器后，可以在手机上继续工作。重新接上显示器，同一个桌面会连同已打开的窗口一起移回外屏。
 
-安卓应用和 Mac 共享桌面可以从窗口切换到外屏原生全屏。Linux 应用使用 X11 全屏。
+安卓应用和 Mac 共享桌面可以切换到外屏原生全屏。Linux 应用使用 X11 全屏。
 
-本仓库维护 xdesx 的源码、问题反馈和正式版本。xdesx 可以与以手机为中心的 [XDesk](https://github.com/n2ray/xdesk) 同时安装。
+<details>
+<summary>中文输入</summary>
 
-## 中文输入
+用实体键盘打拼音，推荐小企鹅输入法。在小企鹅设置里选择「候选窗口 → 显示候选窗口 → 系统默认」。用小米手机、HDMI 和罗技 K380s 实测，安卓 Chrome 的候选框显示在外屏，Ubuntu Chrome 的候选框跟随文字光标。没有实体键盘时，从「桌面控制 → 手机键盘」启用输入，再点目标输入框。
 
-**实体键盘**：推荐小企鹅输入法。在小企鹅设置中打开「候选窗口 → 显示候选窗口 → 系统默认」。小米接 HDMI 和 K380s 实测，鼠标点外屏安卓 Chrome 地址栏时，完整软键盘保持收起；打拼音后，外屏显示候选词。这个选项也影响手机，由你自行选择。
+</details>
 
-**手机键盘**：未接实体键盘时，从「桌面控制 → 手机键盘」启用，再点外屏输入框。在手机上打拼音、点选「你好」，文字会进入外屏安卓 Chrome。
+## 同根项目与反馈
 
-**Ubuntu 应用**：已验证 Chrome 地址栏及网页输入框的候选框跟随文字光标。xfce4-terminal 第一次冷启动偶尔需要重新打开。Blender 这类未提供文字光标位置的应用会回退到最后用实体鼠标点击输入框的位置。以上是 preview.12 的测试结果，其他输入法或机型的表现可能不同。
+**xdesx 尝试以外屏为中心**，从显示器上的开始菜单打开应用，在桌面上排列窗口。**XDesk 尝试以手机为中心**，先在手机上选好应用或会话，再决定送到哪块屏幕。两个项目同根，各自发版，可以装在同一台手机上。[了解 XDesk](https://github.com/n2ray/xdesk)
+
+欢迎用自己的设备试试，也欢迎分享好用的地方和遇到的问题。反馈问题时，带上手机型号、Android 版本和显示器连接方式，会更方便定位。[已知问题](COMPATIBILITY.md) · [提交反馈](https://github.com/n2ray/xdesx/issues)
