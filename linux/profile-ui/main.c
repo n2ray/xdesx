@@ -32,6 +32,7 @@ typedef struct {
     GtkWidget *combo;          /* GtkComboBoxText with an entry */
     GtkWidget *entry;
     GtkWidget *gpu_combo;
+    GtkWidget *notes_entry;    /* read-only note of the loaded profile */
     GtkWidget *toml_view;
     GtkWidget *status;
     GtkWidget *spinner;
@@ -214,6 +215,102 @@ gpu_from_toml(const gchar *toml)
     return result;
 }
 
+/* Decode one TOML basic string (the quoted form the profile tool writes:
+ * backslashes and double quotes escaped with a backslash). The note is
+ * always a single line, so escaped control characters become spaces instead
+ * of putting a line break into the one-line Notes row. */
+static gchar *
+decode_toml_string(const gchar *value)
+{
+    GString *decoded;
+
+    if (!value || *value != '"')
+        return NULL;
+    decoded = g_string_new(NULL);
+    for (value++; *value; value++) {
+        gunichar code = 0;
+        guint digits;
+
+        if (*value == '"')
+            return g_string_free(decoded, FALSE);
+        if (*value != '\\') {
+            g_string_append_c(decoded,
+                              (guchar)*value < 0x20 || *value == 0x7F
+                                  ? ' ' : *value);
+            continue;
+        }
+        value++;
+        switch (*value) {
+        case '"':
+            g_string_append_c(decoded, '"');
+            break;
+        case '\\':
+            g_string_append_c(decoded, '\\');
+            break;
+        case 'b':
+        case 'f':
+        case 'n':
+        case 'r':
+        case 't':
+            g_string_append_c(decoded, ' ');
+            break;
+        case 'u':
+        case 'U':
+            digits = *value == 'u' ? 4 : 8;
+            for (guint i = 0; i < digits; i++) {
+                gint hex = g_ascii_xdigit_value(value[1 + i]);
+                if (hex < 0)
+                    goto failed;
+                code = (code << 4) | (guint)hex;
+            }
+            if (code == 0 || !g_unichar_validate(code) ||
+                g_unichar_iscntrl(code))
+                goto failed;
+            value += digits;
+            g_string_append_unichar(decoded, code);
+            break;
+        case '\0':
+        default:
+            goto failed;   /* not an escape the profile writer produces */
+        }
+    }
+failed:
+    g_string_free(decoded, TRUE);
+    return NULL;
+}
+
+/* The resolved TOML from `profile show` holds the note as a top-level key
+ * before the first table. An absent key is an empty note, so the caller can
+ * clear the row instead of leaving the previous profile's note behind. */
+static gchar *
+notes_from_toml(const gchar *toml)
+{
+    gchar **lines;
+    gchar *result = NULL;
+
+    if (!toml)
+        return NULL;
+    lines = g_strsplit(toml, "\n", -1);
+    for (guint i = 0; lines[i]; i++) {
+        gchar *line = g_strstrip(lines[i]);
+        gchar *equals;
+
+        if (*line == '[')
+            break;   /* top-level keys end where the tables start */
+        if (!g_str_has_prefix(line, "notes") ||
+            !(line[5] == '=' || g_ascii_isspace((guchar)line[5])))
+            continue;
+        equals = strchr(line, '=');
+        if (!equals)
+            continue;
+        result = decode_toml_string(g_strstrip(equals + 1));
+        if (result)
+            break;
+    }
+    g_strfreev(lines);
+    return result;
+}
+
 static gboolean
 path_in_export_dir(const gchar *path)
 {
@@ -291,6 +388,24 @@ handle_success(App *app, Job *job, const gchar *out)
         g_free(gpu);
 
         {
+            /* The show output already carries the note: read it from there so
+             * one async call covers the GPU and the Notes row. An empty note
+             * clears the row rather than leaving the previous one behind. */
+            gchar *note = notes_from_toml(out);
+
+            if (note && *note)
+                gtk_entry_set_text(GTK_ENTRY(app->notes_entry), note);
+            else
+                gtk_entry_set_text(GTK_ENTRY(app->notes_entry), "");
+            gtk_widget_set_tooltip_text(app->notes_entry,
+                note && *note
+                    ? note
+                    : tr("No note is saved for this profile.",
+                         "此配置没有备注。"));
+            g_free(note);
+        }
+
+        {
             gchar *message = g_strdup_printf(
                 tr("Loaded the profile for %s.", "已读取 %s 的配置。"), job->id);
             set_status(app, FALSE, "%s", message);
@@ -335,6 +450,7 @@ handle_success(App *app, Job *job, const gchar *out)
 
         gtk_text_buffer_set_text(buffer, "", -1);
         gtk_combo_box_set_active_id(GTK_COMBO_BOX(app->gpu_combo), "auto");
+        gtk_entry_set_text(GTK_ENTRY(app->notes_entry), "");
         message = g_strdup_printf(tr("Reset the profile for %s.",
                                      "已重置 %s 的配置。"), job->id);
         set_status(app, FALSE, "%s", message);
@@ -1113,9 +1229,26 @@ build_window(App *app, GtkApplication *application)
            "为此配置保存所选的 GPU。"));
     gtk_grid_attach(GTK_GRID(grid), app->save, 2, 2, 2, 1);
 
+    label = make_label(tr("Notes", "备注"), 0.0f);
+    gtk_grid_attach(GTK_GRID(grid), label, 0, 3, 1, 1);
+
+    /* Read-only: a note belongs to the profile file (written by the command
+     * line or an imported profile). Selectable so it can be copied out; the
+     * tooltip carries the whole text when the row is too narrow. */
+    app->notes_entry = gtk_entry_new();
+    gtk_widget_set_hexpand(app->notes_entry, TRUE);
+    gtk_editable_set_editable(GTK_EDITABLE(app->notes_entry), FALSE);
+    gtk_entry_set_placeholder_text(GTK_ENTRY(app->notes_entry),
+                                   tr("No note is saved for this profile.",
+                                      "此配置没有备注。"));
+    gtk_widget_set_tooltip_text(app->notes_entry,
+        tr("The note saved in this profile, shown for reference.",
+           "此配置中保存的备注，仅作显示。"));
+    gtk_grid_attach(GTK_GRID(grid), app->notes_entry, 1, 3, 3, 1);
+
     label = make_label(tr("Resolved profile (TOML)", "解析后的配置（TOML）"), 0.0f);
     gtk_style_context_add_class(gtk_widget_get_style_context(label), "heading");
-    gtk_grid_attach(GTK_GRID(grid), label, 0, 3, 4, 1);
+    gtk_grid_attach(GTK_GRID(grid), label, 0, 4, 4, 1);
 
     gtk_box_pack_start(GTK_BOX(box), grid, FALSE, FALSE, 0);
 

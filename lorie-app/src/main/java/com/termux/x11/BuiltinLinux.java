@@ -627,6 +627,14 @@ final class BuiltinLinux {
         writeAsset("xdesk-session");
         writeAsset("xdesx-gpu-run");
         writeAsset("xdesx-run");
+        File legacyProfiles = new File(rootfs, "usr/local/share/xdesx/legacy-profiles");
+        legacyProfiles.mkdirs();
+        for (String name : c.getAssets().list("linux/legacy-profiles")) {
+            try (InputStream profile = c.getAssets().open("linux/legacy-profiles/" + name)) {
+                java.nio.file.Files.copy(profile, new File(legacyProfiles, name).toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
         writeAsset("xdesx-profiles");
         File profileEntry = new File(rootfs, "usr/local/share/applications/xdesx-profiles.desktop");
         profileEntry.getParentFile().mkdirs();

@@ -7,14 +7,12 @@ Without --app, a Steam app id is taken from SteamAppId or
 STEAM_COMPAT_APP_ID.  Profiles are one TOML file per app under
 $XDG_CONFIG_HOME/xdesx/profiles (or ~/.config/xdesx/profiles):
 
-    schema = 1
-    app = "steam:1291340"
+    schema = 2
+    app = "desktop:example.desktop"
+    notes = "Optional setup instructions"
 
     [run]
     gpu = "auto"
-
-    [requires]
-    recipe = "townscaper-droiddeck-dxvk262-v1"
 
 A profile only carries data.  Commands and environment variables are not
 accepted from profile files, including files imported from Download.
@@ -41,7 +39,7 @@ except ImportError:
     sys.exit("xdesx-run: Python 3.11 or newer is required (tomllib)")
 
 
-SCHEMA = 1
+SCHEMA = 2
 GPU_VALUES = ("auto", "qualcomm", "turnip")
 GPU_TO_POLICY = {"auto": "inherit", "qualcomm": "vendor", "turnip": "turnip"}
 MAX_PROFILE_BYTES = 16 * 1024
@@ -49,23 +47,8 @@ MAX_DLL_BYTES = 64 * 1024 * 1024
 PROFILE_SUFFIX = ".toml"
 DOWNLOAD_DIR = "/mnt/phone/Download"
 
-# The recipe pins both DLLs.  They are for the 32-bit DXVK 2.6.2 drop that
-# was verified alongside DroidDeck-Proton 11-14.2 for Townscaper's Windows
-# build.  A different drop is a different recipe, not a silently accepted one.
-RECIPES = {
-    "townscaper-droiddeck-dxvk262-v1": {
-        "app": "steam:1291340",
-        "files": {
-            "d3d11.dll": "60574a0fabf6b6a6859614968522cddac7572fea294ee51f8b8a72eb5fad7c61",
-            "dxgi.dll": "96c35bc545d847432184c2f2fe8dfe4e3dd9a067a4b4683f2defaa9f91ded38d",
-        },
-    },
-}
-
-# Rules that apply even without a user profile.
-BUILTINS = {
-    "steam:1291340": {"gpu": "auto", "recipe": "townscaper-droiddeck-dxvk262-v1"},
-}
+# Read-only migration data for explicitly named schema-1 recipes.
+LEGACY_DIR = Path("/usr/local/share/xdesx/legacy-profiles")
 
 APP_DESKTOP_RE = re.compile(r"^desktop:[A-Za-z0-9][A-Za-z0-9._+@-]*\.desktop$")
 APP_STEAM_RE = re.compile(r"^steam:[1-9][0-9]{0,9}$")
@@ -81,12 +64,13 @@ class Usage(Failure):
 
 
 class Profile:
-    __slots__ = ("app", "gpu", "recipe")
+    __slots__ = ("app", "gpu", "recipe", "notes")
 
-    def __init__(self, app, gpu="auto", recipe=None):
+    def __init__(self, app, gpu="auto", recipe=None, notes=""):
         self.app = app
         self.gpu = gpu
         self.recipe = recipe
+        self.notes = notes
 
 
 USAGE = """\
@@ -136,15 +120,6 @@ def validate_gpu(value):
     return value
 
 
-def validate_recipe(name, app):
-    recipe = RECIPES.get(name)
-    if recipe is None:
-        raise Failure("unknown recipe %r" % name)
-    if recipe["app"] != app:
-        raise Failure("recipe %r is for %s, not %s" % (name, recipe["app"], app))
-    return name
-
-
 def toml_quote(value):
     """Quote a string for the small, data-only TOML this script writes."""
     out = ['"']
@@ -172,12 +147,14 @@ def format_profile(profile):
     lines = [
         "schema = %d" % SCHEMA,
         "app = %s" % toml_quote(profile.app),
-        "",
-        "[run]",
-        "gpu = %s" % toml_quote(profile.gpu),
     ]
-    if profile.recipe is not None:
-        lines.extend(["", "[requires]", "recipe = %s" % toml_quote(profile.recipe)])
+    if profile.notes:
+        lines.append("notes = " + toml_quote(profile.notes))
+    lines.extend(["", "[run]", "gpu = " + toml_quote(profile.gpu)])
+    if profile.recipe:
+        lines.extend(["", "[qualcomm.wine32_placed]"])
+        lines.extend(toml_quote(k) + " = " + toml_quote(v)
+                     for k, v in sorted(profile.recipe.items()))
     return "\n".join(lines) + "\n"
 
 
@@ -247,7 +224,7 @@ def read_limited(path, limit):
         os.close(fd)
 
 
-def parse_profile(data, source):
+def parse_profile(data, source, legacy_allowed=True):
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError as error:
@@ -257,14 +234,13 @@ def parse_profile(data, source):
     except tomllib.TOMLDecodeError as error:
         raise Failure("%s: invalid TOML: %s" % (source, error))
 
-    unknown = set(document) - {"schema", "app", "run", "requires"}
-    if unknown:
-        raise Failure("%s: unsupported key(s): %s" % (source, ", ".join(sorted(unknown))))
-
     schema = document.get("schema")
-    if type(schema) is not int or schema != SCHEMA:
-        raise Failure("%s: schema must be %d" % (source, SCHEMA))
-
+    if type(schema) is not int or schema not in ((1, 2) if legacy_allowed else (2,)):
+        raise Failure("%s: unsupported schema" % source)
+    fields = {"requires"} if schema == 1 else {"notes", "qualcomm"}
+    unknown = set(document) - {"schema", "app", "run"} - fields
+    if unknown:
+        raise Failure("%s: unsupported keys: %s" % (source, ", ".join(sorted(unknown))))
     app = validate_app(document.get("app"))
 
     run = document.get("run", {})
@@ -277,24 +253,35 @@ def parse_profile(data, source):
         )
     gpu = validate_gpu(run.get("gpu", "auto"))
 
+    notes = document.get("notes", "")
+    if not isinstance(notes, str) or len(notes) > 1024 or any(not c.isprintable() for c in notes):
+        raise Failure("notes must be a single line of up to 1024 printable characters")
     recipe = None
-    requires = document.get("requires")
-    if requires is not None:
-        if not isinstance(requires, dict):
-            raise Failure("%s: requires must be a table" % source)
-        unknown = set(requires) - {"recipe"}
-        if unknown:
-            raise Failure(
-                "%s: unsupported requires key(s): %s"
-                % (source, ", ".join(sorted(unknown)))
-            )
-        if "recipe" in requires:
-            recipe = requires["recipe"]
-            if not isinstance(recipe, str):
-                raise Failure("%s: requires.recipe must be a string" % source)
-            recipe = validate_recipe(recipe, app)
-
-    return Profile(app, gpu, recipe)
+    if "requires" in document:
+        old = document["requires"]
+        if not isinstance(old, dict) or set(old) - {"recipe"}:
+            raise Failure("invalid legacy requirements")
+        if "recipe" in old:
+            name = old["recipe"]
+            if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,95}", name):
+                raise Failure("invalid legacy recipe name")
+            path = LEGACY_DIR / (name + ".toml")
+            migrated = parse_profile(read_limited(path, MAX_PROFILE_BYTES), str(path), False)
+            if migrated.app != app:
+                raise Failure("legacy recipe belongs to another app")
+            recipe, notes = migrated.recipe, migrated.notes
+    if "qualcomm" in document:
+        settings = document["qualcomm"]
+        if not isinstance(settings, dict) or set(settings) != {"wine32_placed"}:
+            raise Failure("unsupported Qualcomm setting")
+        recipe = settings["wine32_placed"]
+        if not isinstance(recipe, dict) or not 1 <= len(recipe) <= 8:
+            raise Failure("wine32_placed requires 1 to 8 DLL checksums")
+        for dll, digest in recipe.items():
+            if (not re.fullmatch(r"[A-Za-z0-9_-]{1,64}\.dll", dll) or
+                    not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)):
+                raise Failure("invalid DLL name or SHA-256")
+    return Profile(app, gpu, recipe, notes)
 
 
 def read_user_profile(env, app):
@@ -320,15 +307,7 @@ def read_user_profile(env, app):
 
 
 def resolved_profile(env, app):
-    profile = read_user_profile(env, app)
-    if profile is None:
-        profile = Profile(app)
-    recipe = profile.recipe
-    if recipe is None:
-        builtin = BUILTINS.get(app)
-        if builtin is not None:
-            recipe = builtin["recipe"]
-    return Profile(profile.app, profile.gpu, recipe)
+    return read_user_profile(env, app) or Profile(app)
 
 
 def atomic_write(path, data, mode):
@@ -413,7 +392,7 @@ def cmd_profile_set(args, env):
     gpu = validate_gpu(args[1])
     previous = read_user_profile(env, app)
     recipe = previous.recipe if previous is not None else None
-    write_user_profile(env, Profile(app, gpu, recipe))
+    write_user_profile(env, Profile(app, gpu, recipe, previous.notes if previous else ""))
     print("%s: gpu = %s" % (app, gpu))
 
 
@@ -474,11 +453,6 @@ def cmd_profile_import(args, env):
         raise Failure("%s has set-id bits" % path)
 
     profile = parse_profile(read_limited(path, MAX_PROFILE_BYTES), str(path))
-    if profile.recipe is None:
-        builtin = BUILTINS.get(profile.app)
-        if builtin is not None:
-            profile = Profile(profile.app, profile.gpu, builtin["recipe"])
-
     destination = profile_path(env, profile.app)
     try:
         os.lstat(destination)
@@ -528,6 +502,8 @@ def cmd_profile(args, env):
         cmd_profile_export(rest, env)
     elif command == "import":
         cmd_profile_import(rest, env)
+    elif command == "notes" and len(rest) == 1:
+        print(resolved_profile(env, validate_app(rest[0])).notes)
     elif command == "reset":
         cmd_profile_reset(rest, env)
     elif command in ("-h", "--help"):
@@ -574,45 +550,12 @@ def sha256_file(path):
         os.close(fd)
 
 
-def recipe_roots(env):
-    # The DLLs are per game: the install directory Steam names, or the
-    # working directory when it did not name one (a hand-run game).
-    return [env.get("STEAM_COMPAT_INSTALL_PATH") or os.getcwd()]
-
-
-def verify_recipe(name, app, env):
-    recipe = RECIPES[name]
-    if recipe["app"] != app:
-        raise Failure("recipe %r is for %s, not %s" % (name, recipe["app"], app))
-    roots = recipe_roots(env)
-    if not roots:
-        raise Failure(
-            "cannot find the game's DXVK files; set STEAM_COMPAT_INSTALL_PATH "
-            "to the game directory"
-        )
-    failures = []
-    for root in roots:
-        problem = None
-        for relative, expected in recipe["files"].items():
-            path = os.path.join(root, relative)
-            try:
-                actual = sha256_file(path)
-            except Failure as error:
-                problem = str(error)
-                break
-            if not hmac.compare_digest(actual, expected):
-                problem = "%s: sha256 %s (recipe expects %s)" % (
-                    path,
-                    actual,
-                    expected,
-                )
-                break
-        if problem is None:
-            return root
-        failures.append(problem)
-    raise Failure(
-        "recipe %s did not verify; %s" % (name, "; ".join(failures))
-    )
+def verify_recipe(files, env):
+    root = env.get("STEAM_COMPAT_INSTALL_PATH") or os.getcwd()
+    for filename, expected in files.items():
+        path = os.path.join(root, filename)
+        if not hmac.compare_digest(sha256_file(path), expected):
+            raise Failure("%s: SHA-256 does not match the application profile" % path)
 
 
 def find_tool(name, env):
@@ -696,7 +639,7 @@ def cmd_run(args, env):
         gpu = profile.gpu if profile is not None else "auto"
     recipe = profile.recipe if profile is not None else None
     if recipe is not None and (gpu == "qualcomm" or (gpu == "auto" and env.get("XDESX_VENDOR_VULKAN") == "1")):
-        verify_recipe(recipe, app, env)
+        verify_recipe(recipe, env)
 
     dispatch(env, GPU_TO_POLICY[gpu], program[0], program[1:], recipe)
 
