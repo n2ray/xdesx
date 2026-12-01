@@ -5,11 +5,11 @@ from pathlib import Path
 import sys
 
 
-def remove_entries(env, key, entries):
+def remove_entries(env, key, entries, separator=":"):
     if key in env:
-        remaining = [v for v in env[key].split(":") if v not in entries]
+        remaining = [v for v in env[key].split(separator) if v not in entries]
         if remaining:
-            env[key] = ":".join(remaining)
+            env[key] = separator.join(remaining)
         else:
             del env[key]
 
@@ -33,9 +33,10 @@ def main():
         if not driver.is_file() or not Path("/dev/kgsl-3d0").exists():
             sys.exit("Turnip requires the installed ARM64 Freedreno ICD and KGSL.")
         if bundle:
-            remove_entries(env, "LD_LIBRARY_PATH", {bundle + "/deps", bundle + "/glx", bundle + "/video/gl"})
+            remove_entries(env, "LD_LIBRARY_PATH", {bundle + "/graphics", bundle + "/deps", bundle + "/glx", bundle + "/video/gl"})
             for key in ("VK_LAYER_PATH", "VK_ADD_LAYER_PATH"):
                 remove_entries(env, key, {bundle + "/placed"})
+        remove_entries(env, "VK_LOADER_LAYERS_ENABLE", {"VK_LAYER_window_system_integration"}, ",")
         remove_entries(env, "VK_INSTANCE_LAYERS", {"VK_LAYER_XDESX_wine_placed"})
         remove_entries(env, "ANGLE_FEATURE_OVERRIDES_ENABLED", {"flushOnFramebufferChange"})
         for key in ("XDESX_GPU_DIR", "XDESX_AHB_WSI", "XDESX_WINE_PLACED", "HYBRIS_VULKAN_HAL",

@@ -109,7 +109,7 @@ if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
         # The VA bridge selects a separate KGSL allocation screen. Forcing
         # GALLIUM_DRIVER here also redirects its NV12 allocation into Zink.
         export XDESK_CHROME_ZINK=0 MESA_LOADER_DRIVER_OVERRIDE=kgsl XDESX_GLX_DRIVER=zink ZINK_DESCRIPTORS=lazy
-        export LD_LIBRARY_PATH="$XDESX_GPU_DIR/glx:/usr/lib/xdesk/chrome-zink/gl${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        export LD_LIBRARY_PATH="$XDESX_GPU_DIR/glx:$XDESX_GPU_DIR/graphics:/usr/lib/xdesk/chrome-zink/gl${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
         if [ "${TERMUX_VA_BRIDGE:-}" = 1 ]; then
             export LIBVA_DRIVERS_PATH=/usr/lib/xdesk/chrome-zink/va
             export LD_PRELOAD="/usr/lib/xdesk/chrome-zink/libxdesk-dri3.so${LD_PRELOAD:+:$LD_PRELOAD}"
