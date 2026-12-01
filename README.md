@@ -10,7 +10,11 @@ Install **xdesx.apk** on an ARM64 phone running Android 11 or later. The APK inc
 
 To run Linux apps, download the optional Ubuntu core from **Global Settings → Linux**.
 
-[Steam on Ubuntu — setup and tested games](docs/steam.md#english)
+## Ubuntu graphics and games
+
+On the Xiaomi 15 Ultra (Adreno 830), Ubuntu apps can use the phone’s Qualcomm Vulkan driver. Choose the Ubuntu-wide driver in **Global Settings → Linux**, or use **Compatibility Profiles** to select Turnip for an individual game while Chrome keeps using the Qualcomm driver. GPU runtime updates arrive with the APK. Existing Ubuntu r2 installations can stay in place.
+
+Import a tested profile by desktop ID or Steam AppID, review its device and dependency notes, or export your own TOML to Downloads. Steam and game compatibility tools are optional installs inside Ubuntu. [Browse profiles](profiles/) · [Steam setup and tested games](docs/steam.md#english)
 
 ## Desktop architecture
 

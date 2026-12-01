@@ -10,7 +10,11 @@
 
 想运行 Linux 应用时，再到 **全局设置 → Linux** 下载 Ubuntu 核心。
 
-[Ubuntu 里的 Steam：运行环境与游戏实测](docs/steam.md#中文)
+## Ubuntu 图形与游戏
+
+在小米 15 Ultra（Adreno 830）上，Ubuntu 应用可以使用手机的高通原厂 Vulkan 驱动。在**全局设置 → Linux** 选择 Ubuntu 默认驱动，也可以在「应用兼容性配置」里单独给游戏选 Turnip，同时让 Chrome 继续用原厂驱动。图形运行库随 APK 更新，已有 Ubuntu r2 可以直接沿用。
+
+配置按桌面应用 ID 或 Steam AppID 匹配。导入前可以查看实测机型和依赖，也可以把自己的 TOML 导出到手机下载目录分享。Steam 和游戏兼容工具按需在 Ubuntu 里安装。[浏览配置库](profiles/) · [Steam 安装与游戏实测](docs/steam.md#中文)
 
 ## 桌面架构
 
