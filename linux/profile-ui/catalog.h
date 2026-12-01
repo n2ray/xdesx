@@ -270,41 +270,6 @@ preview_flow_unref(PreviewFlow *flow)
     g_free(flow);
 }
 
-/* Select the list row that belongs to this profile ID, if it has one, and
- * put its row text into the entry; an app that is not listed stays typed. */
-static void
-select_app(App *app, const gchar *id)
-{
-    GtkTreeModel *model = gtk_combo_box_get_model(GTK_COMBO_BOX(app->combo));
-    GtkTreeIter iter;
-    gboolean found = FALSE;
-    gint index = 0;
-    gchar *row = NULL;
-
-    if (model && gtk_tree_model_get_iter_first(model, &iter)) {
-        do {
-            gchar *text = NULL;
-            const gchar *mapped;
-
-            gtk_tree_model_get(model, &iter, 0, &text, NULL);
-            mapped = text ? g_hash_table_lookup(app->row_ids, text) : NULL;
-            if (mapped && g_str_equal(mapped, id)) {
-                row = text;
-                found = TRUE;
-                break;
-            }
-            g_free(text);
-            index++;
-        } while (gtk_tree_model_iter_next(model, &iter));
-    }
-
-    app->building = TRUE;
-    gtk_combo_box_set_active(GTK_COMBO_BOX(app->combo), found ? index : -1);
-    gtk_entry_set_text(GTK_ENTRY(app->entry), row ? row : id);
-    app->building = FALSE;
-    g_free(row);
-}
-
 static void
 list_status(ListFlow *flow, gboolean error, const gchar *format, ...)
 {
@@ -880,7 +845,7 @@ preview_finish_import(PreviewFlow *flow)
 
     flow->dialog = NULL;
     gtk_widget_destroy(widget);
-    select_app(flow->app, id);
+    gtk_entry_set_text(GTK_ENTRY(flow->app->entry), id);
     set_status(flow->app, FALSE, "%s", message);
     request_show(flow->app, id);
     preview_flow_unref(flow);  /* release the destroyed dialog’s reference */
