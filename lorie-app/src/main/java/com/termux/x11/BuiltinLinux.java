@@ -857,7 +857,9 @@ final class BuiltinLinux {
         cmd.add("-b"); cmd.add("/sys");
         // The home XDesk keeps (a reset leaves it) is the user xdesk's; root's own /root is the system's
         new File(rootfs, "home/xdesk").mkdirs();  // the binding's place, in a system from before too
-        cmd.add("-b"); cmd.add(home.getPath() + ":/home/xdesk");
+        // -B: symlinks in the home are guest paths. Left to the kernel (-b), an absolute one resolved on Android's
+        // tree: ~/xdesx -> /mnt/xdesx was dead, and so was every Wine prefix there (its DLLs and z: -> /).
+        cmd.add("-B"); cmd.add(home.getPath() + ":/home/xdesk");
         // GUI apps inherit the session's binds. The separate launch client only writes to its request pipe.
         boolean vendorSession = vendorDriverSelected() && ((desktop != null && "/usr/local/bin/xdesk-session".equals(script))
                 || (xdesx() && "/usr/local/bin/xdesk-sshd".equals(script)));
