@@ -48,3 +48,16 @@ Ask me for missing IDs or evidence. Use only supported fields. Put manual settin
 Omit the optional DLL table unless verified. Return importable TOML and a separate PR test summary.
 Give me the command to hash the final TOML for the catalog. Never invent hashes or test results.
 ```
+
+
+## Dependency checks · beta.25
+
+See the [Townscaper example](examples/townscaper-dependencies.toml). Use schema 3 when declaring dependencies. Under `[dependencies.ubuntu]`, enter native Ubuntu package names with `"*"` or a minimum Debian package version. Under `[dependencies]`, optional `steam_apps` lists installed Steam tool AppIDs, `steam_tools` lists custom compatibility tool directory names and `manual` lists human-readable setup steps. Only declare requirements you have verified. Notes and manual steps are displayed as text.
+
+The importer checks the local installation and previews the Ubuntu package transaction. Users can approve it, skip installation or cancel. Steam manages its own downloads and compatibility selections. Importing a profile preserves saves and prefixes.
+
+### 声明运行依赖
+
+从 beta.25 起，可参考[城镇叠叠乐示例](examples/townscaper-dependencies.toml)用 schema 3 描述实测依赖。`dependencies.ubuntu` 写 Ubuntu 本机架构的软件包及最低版本，任意版本写 `"*"`。Steam 官方工具用 `steam_apps` 写 AppID，自定义兼容工具用 `steam_tools` 写目录名。需要用户自己完成的步骤写进 `manual`。请 AI 辅助编写时，把本机实测过的包名、版本、工具和额外步骤提供给它，让它把无法确认的依赖留空。
+
+导入时会预览 APT 将安装或更新的包和大小，确认后才安装。游戏本体、Steam 组件和存档仍由用户管理。已有 schema 1、2 的配置可继续导入。
