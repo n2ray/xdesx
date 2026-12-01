@@ -17,7 +17,7 @@
 +   VkPhysicalDeviceProperties props{};
 +   device_data.instance_data.disp.GetPhysicalDeviceProperties(physicalDevice, &props);
 +   device_data.xdesx_compute_quirk = props.vendorID == 0x5143 && props.deviceID == 0x44050001 &&
-+                                     props.driverVersion == VK_MAKE_VERSION(0, 800, 71);
++                                     props.driverVersion == 0x80320047u /* Qualcomm 0.800.71 */;
     device_data.set_layer_frame_boundary_handling_enabled(should_layer_handle_frame_boundary_events);
  
     result = device_data.set_device_enabled_extensions(pCreateInfo->ppEnabledExtensionNames,
