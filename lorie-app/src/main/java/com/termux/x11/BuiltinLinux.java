@@ -626,6 +626,13 @@ final class BuiltinLinux {
         writeAsset("xdesk-asuser");
         writeAsset("xdesk-session");
         writeAsset("xdesx-gpu-run");
+        writeAsset("xdesx-run");
+        writeAsset("xdesx-profiles");
+        File profileEntry = new File(rootfs, "usr/local/share/applications/xdesx-profiles.desktop");
+        profileEntry.getParentFile().mkdirs();
+        try (InputStream entry = c.getAssets().open("linux/xdesx-profiles.desktop")) {
+            java.nio.file.Files.copy(entry, profileEntry.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
         if (vendorDriverSelected()) prepareGpuBundle();
         writeAsset("xdesk-launch");
         writeAsset("xdesx-immodules.cache");

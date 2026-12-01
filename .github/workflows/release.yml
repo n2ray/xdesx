@@ -36,12 +36,15 @@ jobs:
     - name: Compile Ubuntu caret helper
       run: |
         sudo apt-get update -qq
-        sudo apt-get install -y --no-install-recommends libatspi2.0-dev libx11-dev
+        sudo apt-get install -y --no-install-recommends libatspi2.0-dev libx11-dev libgtk-3-dev
         cc -std=c11 -Wall -Wextra -Werror -O2 tools/xdesx/accessible-caret.c $(pkg-config --cflags --libs atspi-2 x11 gobject-2.0) -o xdesx-accessible-caret
+        cc -std=gnu11 -Wall -O2 linux/profile-ui/main.c $(pkg-config --cflags --libs gtk+-3.0 gio-unix-2.0) -o xdesx-profiles
     - uses: actions/upload-artifact@v7
       with:
         name: ubuntu-arm64-caret
-        path: xdesx-accessible-caret
+        path: |
+          xdesx-accessible-caret
+          xdesx-profiles
 
   vendor-video:
     runs-on: ubuntu-24.04-arm

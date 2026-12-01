@@ -320,13 +320,14 @@ final class XdesxLinux implements AutoCloseable {
             }
             if (verb.equals("refresh")) { refreshApps(); return; }
             boolean fullscreen = verb.startsWith("full-");
-            String key = keys.get(fullscreen ? verb.substring(5) : verb);
+            boolean editProfile = verb.startsWith("profile-");
+            String key = keys.get(editProfile ? verb.substring(8) : fullscreen ? verb.substring(5) : verb);
             if (key == null) throw new IOException(context.getString(com.termux.x11.app.R.string.xu_refresh_the_linux_application_list));
             long start=android.os.SystemClock.elapsedRealtime();
             boolean cold=startSession();
             long ready=android.os.SystemClock.elapsedRealtime();
             String startupId = fullscreen ? "xdesx-"+UUID.randomUUID() : "";
-            String result = apps.launch(key, startupId, TextUtils.join("\n", linux.xdesxCommand(desktop, "xdesk-launch")));
+            String result = apps.launch(key, startupId, TextUtils.join("\n", linux.xdesxCommand(desktop, "xdesk-launch")), editProfile);
             Log.i("XDesX","Linux app launch guest="+(cold?"cold":"warm")+" prepareMs="+(ready-start)
                     +" launchToPidMs="+(android.os.SystemClock.elapsedRealtime()-ready));
             if (result.startsWith("!")) throw new IOException(result.substring(1));

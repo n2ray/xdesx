@@ -84,6 +84,7 @@ static const char *T(const char *source) {
         {"从手机选择图片…", "Choose a photo…", "從手機選擇圖片…"},
         {"保存", "Save", "保存"},
         {"保留", "Keep", "保留"},
+        {"兼容性", "Compatibility", "相容性"},
         {"应用显示大小", "App display size", "應用程式顯示大小"},
         {"跟随桌面缩放", "Use desktop scale", "跟隨桌面縮放"},
         {"关闭并重新打开此应用后生效。", "Close and reopen this app to apply.", "關閉並重新開啟此應用程式後生效。"},

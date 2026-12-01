@@ -55,3 +55,28 @@ and after entering and leaving fullscreen on the 2560×1600 HDMI desktop.
 Closing the Turnip window left the Qualcomm window rendering. The launcher
 was staged in the running beta.21 Ubuntu session for this test. Application
 profiles, Chrome and Steam overrides have not been tested through this launcher.
+
+## Application profiles (beta.22)
+
+Open **Compatibility** from a Linux app's launcher context menu, or open
+**Compatibility Profiles** in the Linux application list. Linux desktop entries
+use their full desktop-file ID. Steam games use their numeric AppID independently
+of the Steam client. For a standard Steam library entry set its Launch Options to
+`xdesx-run -- %command%`. A custom compatibility tool can call xdesx-run before
+switching HOME/XDG_CONFIG_HOME to its game prefix.
+
+```sh
+xdesx-run --app desktop:blender.desktop -- blender
+xdesx-run --gpu turnip -- blender
+xdesx-run profile show steam:1291340
+xdesx-run profile export steam:1291340 Townscaper.toml
+xdesx-run profile import Townscaper.toml
+xdesx-run profile reset steam:1291340
+```
+
+Files are editable in `~/.config/xdesx/profiles/` (or under XDG_CONFIG_HOME).
+Phone imports and exports use the authorized `/mnt/phone/Download` folder;
+enable phone storage in Linux settings and restart Ubuntu if it is not mounted.
+Copying a profile transfers settings. Games, local Proton tools, DLLs and saves
+stay in their own locations. Close all instances of a single-instance app before
+testing a new selection.

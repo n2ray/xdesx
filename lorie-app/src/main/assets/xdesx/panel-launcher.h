@@ -94,6 +94,13 @@ static void edit_app_density(GtkButton *button,GtkWidget *tile) {
     }
     gtk_widget_destroy(dialog);
 }
+static void edit_linux_profile(GtkButton *button,GtkWidget *tile) {
+    Launcher *l=g_object_get_data(G_OBJECT(tile),"launcher");
+    const char *id=g_object_get_data(G_OBJECT(tile),"app-id");
+    g_autofree gchar *op=g_strconcat("linux-profile-",id+6,NULL);
+    action(op);
+    gtk_widget_hide(l->popup);
+}
 static gboolean favorite_menu(GtkWidget *tile,GdkEventButton *event,Launcher *l) {
     if(event->button!=3)return FALSE;
     GtkWidget *menu=gtk_popover_new(tile);
@@ -103,6 +110,11 @@ static gboolean favorite_menu(GtkWidget *tile,GdkEventButton *event,Launcher *l)
     GtkWidget *full=gtk_button_new_with_label(T("直接在外屏全屏打开"));
     gtk_box_pack_start(GTK_BOX(box),full,FALSE,FALSE,0);
     gtk_box_pack_start(GTK_BOX(box),b,FALSE,FALSE,0);
+    if(g_str_has_prefix(g_object_get_data(G_OBJECT(tile),"app-id"),"linux-")){
+        GtkWidget *profile=gtk_button_new_with_label(T("兼容性"));
+        gtk_box_pack_start(GTK_BOX(box),profile,FALSE,FALSE,0);
+        g_signal_connect(profile,"clicked",G_CALLBACK(edit_linux_profile),tile);
+    }
     if(g_object_get_data(G_OBJECT(tile),"density-key")){
         GtkWidget *density=gtk_button_new_with_label(T("应用显示大小"));
         gtk_box_pack_start(GTK_BOX(box),density,FALSE,FALSE,0);
