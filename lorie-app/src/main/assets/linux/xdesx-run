@@ -64,13 +64,14 @@ class Usage(Failure):
 
 
 class Profile:
-    __slots__ = ("app", "gpu", "recipe", "notes")
+    __slots__ = ("app", "gpu", "recipe", "notes", "dependencies")
 
-    def __init__(self, app, gpu="auto", recipe=None, notes=""):
+    def __init__(self, app, gpu="auto", recipe=None, notes="", dependencies=None):
         self.app = app
         self.gpu = gpu
         self.recipe = recipe
         self.notes = notes
+        self.dependencies = dependencies or {}
 
 
 USAGE = """\
@@ -145,7 +146,7 @@ def toml_quote(value):
 
 def format_profile(profile):
     lines = [
-        "schema = %d" % SCHEMA,
+        "schema = %d" % (3 if profile.dependencies else SCHEMA),
         "app = %s" % toml_quote(profile.app),
     ]
     if profile.notes:
@@ -155,6 +156,20 @@ def format_profile(profile):
         lines.extend(["", "[qualcomm.wine32_placed]"])
         lines.extend(toml_quote(k) + " = " + toml_quote(v)
                      for k, v in sorted(profile.recipe.items()))
+    if profile.dependencies:
+        manual = profile.dependencies.get("manual", [])
+        lines.extend(["", "[dependencies]"])
+        if manual:
+            lines.append("manual = [" + ", ".join(map(toml_quote, manual)) + "]")
+        for key in ("steam_apps", "steam_tools"):
+            values = profile.dependencies.get(key, [])
+            if values:
+                quote = str if key == "steam_apps" else toml_quote
+                lines.append(key + " = [" + ", ".join(map(quote, values)) + "]")
+        packages = profile.dependencies.get("ubuntu", {})
+        if packages:
+            lines.extend(["", "[dependencies.ubuntu]"])
+            lines.extend(toml_quote(pkg) + " = " + toml_quote(ver) for pkg, ver in sorted(packages.items()))
     return "\n".join(lines) + "\n"
 
 
@@ -195,7 +210,7 @@ def ensure_profiles_dir(env):
 
 def read_limited(path, limit):
     flags = os.O_RDONLY
-    flags |= getattr(os, "O_CLOEXEC", 0)
+    flags |= getattr(os, "O_CLOEXEC", 0) | os.O_NONBLOCK
     flags |= getattr(os, "O_NOFOLLOW", 0)
     try:
         fd = os.open(path, flags)
@@ -235,9 +250,11 @@ def parse_profile(data, source, legacy_allowed=True):
         raise Failure("%s: invalid TOML: %s" % (source, error))
 
     schema = document.get("schema")
-    if type(schema) is not int or schema not in ((1, 2) if legacy_allowed else (2,)):
+    if type(schema) is not int or schema not in ((1, 2, 3) if legacy_allowed else (2, 3)):
         raise Failure("%s: unsupported schema" % source)
     fields = {"requires"} if schema == 1 else {"notes", "qualcomm"}
+    if schema == 3:
+        fields.add("dependencies")
     unknown = set(document) - {"schema", "app", "run"} - fields
     if unknown:
         raise Failure("%s: unsupported keys: %s" % (source, ", ".join(sorted(unknown))))
@@ -281,7 +298,11 @@ def parse_profile(data, source, legacy_allowed=True):
             if (not re.fullmatch(r"[A-Za-z0-9_-]{1,64}\.dll", dll) or
                     not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)):
                 raise Failure("invalid DLL name or SHA-256")
-    return Profile(app, gpu, recipe, notes)
+    dependencies = {}
+    if "dependencies" in document:
+        import xdesx_deps
+        dependencies = xdesx_deps.validate(document["dependencies"])
+    return Profile(app, gpu, recipe, notes, dependencies)
 
 
 def read_user_profile(env, app):
@@ -399,7 +420,7 @@ def cmd_profile_set(args, env):
     gpu = validate_gpu(args[1])
     previous = read_user_profile(env, app)
     recipe = previous.recipe if previous is not None else None
-    write_user_profile(env, Profile(app, gpu, recipe, previous.notes if previous else ""))
+    write_user_profile(env, Profile(app, gpu, recipe, previous.notes if previous else "", previous.dependencies if previous else {}))
     print("%s: gpu = %s" % (app, gpu))
 
 
@@ -503,6 +524,9 @@ def cmd_profile(args, env):
     command, rest = args[0], args[1:]
     if command == "set":
         cmd_profile_set(rest, env)
+    elif command == "preview" and len(rest) == 1:
+        path = download_path(rest[0])
+        sys.stdout.write(format_profile(parse_profile(read_limited(path, MAX_PROFILE_BYTES), str(path))))
     elif command == "show":
         cmd_profile_show(rest, env)
     elif command == "export":
@@ -532,7 +556,7 @@ def detect_steam_app(env):
 
 def sha256_file(path):
     flags = os.O_RDONLY
-    flags |= getattr(os, "O_CLOEXEC", 0)
+    flags |= getattr(os, "O_CLOEXEC", 0) | os.O_NONBLOCK
     flags |= getattr(os, "O_NOFOLLOW", 0)
     try:
         fd = os.open(path, flags)
@@ -738,7 +762,13 @@ def main(argv=None):
         if argv[0] in ("-h", "--help"):
             print(USAGE, end="")
             return 0
-        if argv[0] == "catalog":
+        if argv[0] == "deps":
+            import xdesx_deps
+            data = sys.stdin.buffer.read(MAX_PROFILE_BYTES + 1)
+            if len(data) > MAX_PROFILE_BYTES:
+                raise Failure("profile exceeds the size limit")
+            xdesx_deps.execute(argv[1:], parse_profile(data, "dependency check"), env, verify_recipe)
+        elif argv[0] == "catalog":
             cmd_catalog(argv[1:], env)
         elif argv[0] == "profile":
             cmd_profile(argv[1:], env)
@@ -749,7 +779,7 @@ def main(argv=None):
         print("xdesx-run: %s" % error, file=sys.stderr)
         print(USAGE, end="", file=sys.stderr)
         return 2
-    except Failure as error:
+    except (Failure, ValueError, OSError) as error:
         print("xdesx-run: %s" % error, file=sys.stderr)
         return 1
 

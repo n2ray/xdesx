@@ -16,6 +16,13 @@ enum {
     CATALOG_REPLACE
 };
 
+/* Where a preview gets its bytes: the published catalog, or one file in
+ * Phone storage that `profile preview BASENAME` resolves. */
+enum {
+    PROFILE_SOURCE_CATALOG,
+    PROFILE_SOURCE_LOCAL
+};
+
 typedef struct {
     gchar *id;
     gchar *filename;
@@ -64,8 +71,10 @@ typedef struct {
     GCancellable *cancel;
     GSubprocess *subprocess;
     gint mode;
+    gint source;
     gboolean loading;
     gboolean applying;
+    gboolean gating;           /* the dependency gate owns the next click */
 } PreviewFlow;
 
 static void preview_flow_unref(PreviewFlow *flow);
@@ -530,6 +539,10 @@ on_list_destroy(GtkWidget *widget, gpointer user_data)
 static void
 catalog_preview_open(App *app, const gchar *id, const gchar *filename,
                      const gchar *name, const gchar *tested);
+static void
+preview_dialog_open(App *app, gint source, const gchar *id,
+                    const gchar *filename, const gchar *name,
+                    const gchar *tested);
 
 static void
 on_list_response(GtkDialog *dialog, gint response, gpointer user_data)
@@ -727,16 +740,23 @@ preview_command_start(PreviewFlow *flow)
     }
 
     argv[argc++] = RUN_TOOL;
-    argv[argc++] = "catalog";
-    if (flow->mode == CATALOG_PREVIEW) {
+    if (flow->mode == CATALOG_PREVIEW && flow->source == PROFILE_SOURCE_LOCAL) {
+        /* Resolve one file into the canonical bytes the check will read. */
+        argv[argc++] = "profile";
         argv[argc++] = "preview";
-        argv[argc++] = flow->id;
         argv[argc++] = flow->filename;
     } else {
-        argv[argc++] = "apply";
-        argv[argc++] = flow->id;
-        if (flow->mode == CATALOG_REPLACE)
-            argv[argc++] = "--replace";
+        argv[argc++] = "catalog";
+        if (flow->mode == CATALOG_PREVIEW) {
+            argv[argc++] = "preview";
+            argv[argc++] = flow->id;
+            argv[argc++] = flow->filename;
+        } else {
+            argv[argc++] = "apply";
+            argv[argc++] = flow->id;
+            if (flow->mode == CATALOG_REPLACE)
+                argv[argc++] = "--replace";
+        }
     }
     argv[argc] = NULL;
 
@@ -767,8 +787,12 @@ preview_command_start(PreviewFlow *flow)
     gtk_widget_set_sensitive(flow->cancel_button, flow->loading);
     gtk_dialog_set_default_response(GTK_DIALOG(flow->dialog), GTK_RESPONSE_CANCEL);
     preview_status(flow, FALSE, "%s",
-                   flow->loading ? tr("Loading the profile…", "正在读取配置…")
-                                 : tr("Importing…", "正在导入…"));
+                   flow->loading
+                       ? (flow->source == PROFILE_SOURCE_LOCAL
+                              ? tr("Reading the profile file…",
+                                   "正在读取配置文件…")
+                              : tr("Loading the profile…", "正在读取配置…"))
+                       : tr("Importing…", "正在导入…"));
 
     preview_flow_ref(flow);
     g_subprocess_communicate_async(subprocess,
@@ -896,6 +920,43 @@ preview_show_text(PreviewFlow *flow, GBytes *out)
     g_free(text);
 }
 
+/* A local file resolves to canonical bytes; the app it names becomes the
+ * apply target, so the preview fills the ID row from the file itself. */
+static void
+preview_show_local(PreviewFlow *flow, GBytes *out)
+{
+    gchar *text = catalog_text(out);
+    gchar *id;
+
+    if (!text) {
+        preview_status(flow, TRUE, "%s",
+                       tr("The profile file is not UTF-8 text.",
+                          "配置文件不是 UTF-8 文本。"));
+        return;
+    }
+    if (g_bytes_get_size(out) > DEPS_MAX_BYTES) {
+        preview_status(flow, TRUE, "%s",
+                       tr("That profile file is too large to import.",
+                          "该配置文件过大，无法导入。"));
+        g_free(text);
+        return;
+    }
+    id = app_from_toml(text);
+    if (!valid_id(id)) {
+        preview_status(flow, TRUE, "%s",
+                       tr("The file names no app (expected app = \"steam:…\" or \"desktop:…\").",
+                          "文件中没有应用（应为 app = \"steam:…\" 或 \"desktop:…\"）。"));
+        g_free(id);
+        g_free(text);
+        return;
+    }
+    g_free(flow->id);
+    flow->id = id;
+    gtk_label_set_text(GTK_LABEL(flow->id_value), flow->id);
+    g_free(text);
+    preview_show_text(flow, out);
+}
+
 static void
 preview_command_done(GObject *source, GAsyncResult *result, gpointer user_data)
 {
@@ -943,7 +1004,9 @@ preview_command_done(GObject *source, GAsyncResult *result, gpointer user_data)
                      : -1;
 
         if (mode == CATALOG_PREVIEW) {
-            if (status == 0)
+            if (status == 0 && flow->source == PROFILE_SOURCE_LOCAL)
+                preview_show_local(flow, out);
+            else if (status == 0)
                 preview_show_text(flow, out);
             else {
                 gchar *detail = catalog_error_line(err, out);
@@ -994,6 +1057,60 @@ preview_command_done(GObject *source, GAsyncResult *result, gpointer user_data)
     preview_flow_unref(flow);
 }
 
+/* Continue means: apply exactly the bytes the gate checked. */
+static void
+preview_deps_accept(gpointer user_data)
+{
+    PreviewFlow *flow = user_data;
+
+    flow->gating = FALSE;
+    if (!flow->dialog)
+        return;
+    flow->mode = CATALOG_APPLY;
+    preview_command_start(flow);
+}
+
+static void
+preview_deps_dismiss(gpointer user_data)
+{
+    PreviewFlow *flow = user_data;
+
+    flow->gating = FALSE;
+    if (!flow->dialog || !flow->toml)
+        return;
+    gtk_widget_set_sensitive(flow->apply, TRUE);
+    gtk_widget_set_sensitive(flow->retry, TRUE);
+    gtk_dialog_set_default_response(GTK_DIALOG(flow->dialog),
+                                    GTK_RESPONSE_ACCEPT);
+    preview_status(flow, FALSE, "%s",
+                   tr("Review the profile, then import it.",
+                      "确认配置后导入。"));
+}
+
+static void
+preview_deps_release(gpointer data)
+{
+    preview_flow_unref(data);
+}
+
+static void
+preview_check_deps(PreviewFlow *flow)
+{
+    DepsCalls calls = {
+        preview_deps_accept, preview_deps_dismiss, flow, preview_deps_release
+    };
+
+    flow->gating = TRUE;
+    preview_flow_ref(flow);   /* the gate owns this reference */
+    gtk_widget_set_sensitive(flow->apply, FALSE);
+    gtk_widget_set_sensitive(flow->retry, FALSE);
+    preview_status(flow, FALSE, "%s",
+                   tr("Checking dependencies…", "正在检查依赖…"));
+    deps_gate_open(GTK_WINDOW(flow->dialog), flow->toml,
+                   flow->name && *flow->name ? flow->name : flow->id,
+                   &calls);
+}
+
 static gboolean
 on_preview_delete(GtkWidget *widget, GdkEvent *event, gpointer user_data)
 {
@@ -1032,10 +1149,10 @@ on_preview_response(GtkDialog *dialog, gint response, gpointer user_data)
         return;
 
     if (response == GTK_RESPONSE_ACCEPT) {
-        if (!flow->loading && !flow->applying && flow->toml) {
-            flow->mode = CATALOG_APPLY;
-            preview_command_start(flow);
-        }
+        /* Import now runs the dependency gate; its Continue applies these
+         * exact bytes with `catalog apply`. */
+        if (!flow->loading && !flow->applying && !flow->gating && flow->toml)
+            preview_check_deps(flow);
         return;
     }
 
@@ -1059,8 +1176,9 @@ on_preview_response(GtkDialog *dialog, gint response, gpointer user_data)
 }
 
 static void
-catalog_preview_open(App *app, const gchar *id, const gchar *filename,
-                     const gchar *name, const gchar *tested)
+preview_dialog_open(App *app, gint source, const gchar *id,
+                    const gchar *filename, const gchar *name,
+                    const gchar *tested)
 {
     PreviewFlow *flow = g_new0(PreviewFlow, 1);
     GtkWidget *content;
@@ -1072,6 +1190,7 @@ catalog_preview_open(App *app, const gchar *id, const gchar *filename,
 
     flow->refs = 1;
     flow->app = app;
+    flow->source = source;
     flow->id = g_strdup(id);
     flow->filename = g_strdup(filename);
     flow->name = g_strdup(name);
@@ -1079,7 +1198,10 @@ catalog_preview_open(App *app, const gchar *id, const gchar *filename,
     flow->mode = CATALOG_PREVIEW;
 
     flow->dialog = gtk_dialog_new_with_buttons(
-        tr("Import from GitHub", "从 GitHub 导入"), GTK_WINDOW(app->window),
+        source == PROFILE_SOURCE_LOCAL
+            ? tr("Import profile", "导入配置")
+            : tr("Import from GitHub", "从 GitHub 导入"),
+        GTK_WINDOW(app->window),
         GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
         tr("_Cancel", "_取消"), GTK_RESPONSE_CANCEL,
         tr("_Retry", "_重试"), RESPONSE_RETRY,
@@ -1122,7 +1244,9 @@ catalog_preview_open(App *app, const gchar *id, const gchar *filename,
     label = make_label(tr("ID", "ID"), 0.0f);
     gtk_style_context_add_class(gtk_widget_get_style_context(label), "dim-label");
     gtk_grid_attach(GTK_GRID(grid), label, 0, 1, 1, 1);
-    flow->id_value = gtk_label_new(flow->id);
+    flow->id_value = gtk_label_new(flow->id ? flow->id
+                                            : tr("Reading the file…",
+                                                 "正在读取文件…"));
     gtk_label_set_xalign(GTK_LABEL(flow->id_value), 0.0f);
     gtk_label_set_selectable(GTK_LABEL(flow->id_value), TRUE);
     gtk_widget_set_hexpand(flow->id_value, TRUE);
@@ -1203,6 +1327,21 @@ catalog_preview_open(App *app, const gchar *id, const gchar *filename,
 
     gtk_widget_show_all(flow->dialog);
     preview_command_start(flow);
+}
+
+static void
+catalog_preview_open(App *app, const gchar *id, const gchar *filename,
+                     const gchar *name, const gchar *tested)
+{
+    preview_dialog_open(app, PROFILE_SOURCE_CATALOG, id, filename, name, tested);
+}
+
+/* One file in Phone storage: `profile preview BASENAME` prints the canonical
+ * bytes, and the app ID in those bytes becomes the apply target. */
+static void
+catalog_preview_open_local(App *app, const gchar *basename)
+{
+    preview_dialog_open(app, PROFILE_SOURCE_LOCAL, NULL, basename, basename, "");
 }
 
 static void

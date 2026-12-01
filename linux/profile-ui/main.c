@@ -12,6 +12,7 @@
  */
 
 #include <gtk/gtk.h>
+#include <glib/gstdio.h>
 #include <stdarg.h>
 #include <string.h>
 #include <unistd.h>
@@ -42,6 +43,7 @@ typedef struct {
     GtkWidget *export_button;
     GtkWidget *import_button;
     GtkWidget *catalog_button;
+    GtkWidget *deps_button;
     GtkWidget *reset_button;
     GHashTable *row_ids;       /* list row text -> profile ID */
     gboolean busy;
@@ -102,7 +104,7 @@ set_busy(App *app, gboolean busy)
     GtkWidget *widgets[] = {
         app->combo, app->reload, app->load, app->gpu_combo, app->save,
         app->export_button, app->import_button, app->catalog_button,
-        app->reset_button
+        app->deps_button, app->reset_button
     };
 
     app->busy = busy;
@@ -306,6 +308,42 @@ notes_from_toml(const gchar *toml)
         if (!equals)
             continue;
         result = decode_toml_string(g_strstrip(equals + 1));
+        if (result)
+            break;
+    }
+    g_strfreev(lines);
+    return result;
+}
+
+/* The app ID a profile file declares. Like the note it is a top-level key,
+ * so the tables below do not count. */
+static gchar *
+app_from_toml(const gchar *toml)
+{
+    gchar **lines;
+    gchar *result = NULL;
+
+    if (!toml)
+        return NULL;
+    lines = g_strsplit(toml, "\n", -1);
+    for (guint i = 0; lines[i]; i++) {
+        gchar *line = g_strstrip(lines[i]);
+        gchar *equals;
+        gchar *value;
+
+        if (*line == '[')
+            break;   /* top-level keys end where the tables start */
+        if (!g_str_has_prefix(line, "app") ||
+            !(line[3] == '=' || g_ascii_isspace((guchar)line[3])))
+            continue;
+        equals = strchr(line, '=');
+        if (!equals)
+            continue;
+        value = decode_toml_string(g_strstrip(equals + 1));
+        if (value && valid_id(value))
+            result = value;
+        else
+            g_free(value);
         if (result)
             break;
     }
@@ -820,6 +858,34 @@ on_reload_clicked(GtkWidget *widget, gpointer user_data)
                tr("Desktop app list refreshed.", "已刷新桌面应用列表。"));
 }
 
+/* The dependency gate is shared by the GitHub preview and a local profile
+ * file, so both headers come in here: everything above makes the dialogs,
+ * and catalog.h uses the gate the same way it uses the profile command. */
+#include "deps.h"
+#include "catalog.h"
+
+/* Recheck the profile that is already saved for this app; nothing is
+ * imported, so the gate offers no Continue. */
+static void
+on_check_deps_clicked(GtkWidget *widget, gpointer user_data)
+{
+    App *app = user_data;
+    gchar *id;
+
+    (void)widget;
+    if (app->busy)
+        return;
+    id = entry_id(app);
+    if (!valid_id(id)) {
+        set_status(app, TRUE, "%s",
+                   tr("Choose an app or enter steam:<AppID> first.",
+                      "请先选择应用或输入 steam:<AppID>。"));
+    } else {
+        deps_gate_open_saved(GTK_WINDOW(app->window), id);
+    }
+    g_free(id);
+}
+
 static void
 on_save_clicked(GtkWidget *widget, gpointer user_data)
 {
@@ -994,7 +1060,6 @@ on_import_clicked(GtkWidget *widget, gpointer user_data)
     gint response;
     gchar *path = NULL;
     gchar *base;
-    Job *job;
 
     (void)widget;
     if (app->busy)
@@ -1033,6 +1098,19 @@ on_import_clicked(GtkWidget *widget, gpointer user_data)
         g_free(path);
         return;
     }
+    {
+        /* The file is only read once, and never more than one bounded
+         * profile: the preview prints canonical bytes for the check. */
+        GStatBuf info;
+
+        if (g_stat(path, &info) == 0 && info.st_size > DEPS_MAX_BYTES) {
+            set_status(app, TRUE, "%s",
+                       tr("That profile file is too large to import.",
+                          "该配置文件过大，无法导入。"));
+            g_free(path);
+            return;
+        }
+    }
     base = g_path_get_basename(path);
     g_free(path);
     if (!valid_filename(base)) {
@@ -1043,45 +1121,13 @@ on_import_clicked(GtkWidget *widget, gpointer user_data)
         return;
     }
 
-    {
-        gchar *primary = g_strdup_printf(
-            tr("Import %s and replace its profile?", "导入 %s 并替换其配置？"),
-            base);
-        gboolean confirmed = FALSE;
-
-        {
-            GtkWidget *confirm = gtk_message_dialog_new(
-                GTK_WINDOW(app->window),
-                GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
-                GTK_MESSAGE_QUESTION, GTK_BUTTONS_NONE, "%s", primary);
-            gtk_window_set_title(GTK_WINDOW(confirm),
-                                 tr("Import profile", "导入配置"));
-            gtk_message_dialog_format_secondary_text(
-                GTK_MESSAGE_DIALOG(confirm), "%s",
-                tr("The profile saved in the file replaces the existing one.",
-                   "文件中的配置将替换现有配置。"));
-            gtk_dialog_add_button(GTK_DIALOG(confirm),
-                                  tr("_Cancel", "_取消"), GTK_RESPONSE_CANCEL);
-            gtk_dialog_add_button(GTK_DIALOG(confirm),
-                                  tr("_Import", "_导入"), GTK_RESPONSE_ACCEPT);
-            gtk_dialog_set_default_response(GTK_DIALOG(confirm),
-                                            GTK_RESPONSE_CANCEL);
-            confirmed = gtk_dialog_run(GTK_DIALOG(confirm)) == GTK_RESPONSE_ACCEPT;
-            gtk_widget_destroy(confirm);
-        }
-        g_free(primary);
-        if (!confirmed) {
-            g_free(base);
-            return;
-        }
-    }
-
-    job = g_new0(Job, 1);
-    job->app = app;
-    job->op = OP_IMPORT;
-    job->filename = base;
-    set_status(app, FALSE, "%s", tr("Importing…", "正在导入…"));
-    job_start(app, job);
+    /* Read the file through the profile command, show what it resolved to,
+     * and let the preview's Import (after the dependency gate) apply those
+     * exact bytes. The Download file is never read a second time. */
+    set_status(app, FALSE, "%s", tr("Reading the profile file…",
+                                    "正在读取配置文件…"));
+    catalog_preview_open_local(app, base);
+    g_free(base);
 }
 
 static void
@@ -1141,8 +1187,6 @@ on_reset_clicked(GtkWidget *widget, gpointer user_data)
     set_status(app, FALSE, "%s", tr("Resetting…", "正在重置…"));
     job_start(app, job);
 }
-
-#include "catalog.h"
 
 static GtkWidget *
 make_label(const gchar *text, gfloat xalign)
@@ -1314,6 +1358,11 @@ build_window(App *app, GtkApplication *application)
     gtk_widget_set_tooltip_text(app->catalog_button,
         tr("Choose a profile published for an installed app and import it.",
            "为已安装应用选择一个已发布的配置并导入。"));
+    app->deps_button = gtk_button_new_with_label(
+        tr("Check dependencies…", "检查依赖…"));
+    gtk_widget_set_tooltip_text(app->deps_button,
+        tr("Check what the saved profile for this app needs on this device.",
+           "检查此应用已保存的配置在当前设备需要什么。"));
     app->reset_button = gtk_button_new_with_label(tr("Reset…", "重置…"));
     gtk_widget_set_tooltip_text(app->reset_button,
         tr("Delete this profile's saved settings.",
@@ -1323,6 +1372,7 @@ build_window(App *app, GtkApplication *application)
     gtk_box_pack_start(GTK_BOX(actions), app->export_button, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(actions), app->import_button, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(actions), app->catalog_button, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(actions), app->deps_button, FALSE, FALSE, 0);
     gtk_box_pack_end(GTK_BOX(actions), app->reset_button, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), actions, FALSE, FALSE, 0);
 
@@ -1360,6 +1410,8 @@ build_window(App *app, GtkApplication *application)
                      G_CALLBACK(on_import_clicked), app);
     g_signal_connect(app->catalog_button, "clicked",
                      G_CALLBACK(on_catalog_clicked), app);
+    g_signal_connect(app->deps_button, "clicked",
+                     G_CALLBACK(on_check_deps_clicked), app);
     g_signal_connect(app->reset_button, "clicked",
                      G_CALLBACK(on_reset_clicked), app);
     g_signal_connect(app->window, "delete-event",
