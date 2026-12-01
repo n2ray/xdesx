@@ -86,7 +86,7 @@ jobs:
     - name: Build optional ARM64 vendor Vulkan runtime
       run: |
         sudo apt-get update -qq
-        sudo apt-get install -y ninja-build libdrm-dev libx11-xcb-dev libxcb-dri3-dev libxcb-present-dev libxcb-randr0-dev libxcb-shm0-dev libxcb-sync-dev libxrandr-dev libvulkan-dev libwayland-dev
+        sudo apt-get install -y patchelf ninja-build libdrm-dev libx11-xcb-dev libxcb-dri3-dev libxcb-present-dev libxcb-randr0-dev libxcb-shm0-dev libxcb-sync-dev libxrandr-dev libvulkan-dev libwayland-dev
         sh linux/vendor-wsi/build-runtime.sh "$RUNNER_TEMP/xdesx-vendor-v1.tgz"
     - uses: actions/upload-artifact@v7
       with:
@@ -175,6 +175,16 @@ jobs:
       with:
         name: vendor-video
         path: lorie-app/src/main/assets/linux/xdesx-video
+    - name: Package immutable Ubuntu GPU bundle
+      run: |
+        assets=lorie-app/src/main/assets/linux
+        bundle=$(mktemp -d)
+        tar -xzf "$assets/xdesx-vendor-v1.tgz" -C "$bundle"
+        mv "$assets/xdesx-glx" "$bundle/glx"
+        mv "$assets/xdesx-video" "$bundle/video"
+        rm "$assets/xdesx-vendor-v1.tgz"
+        tar -C "$bundle" -czf "$assets/xdesx-gpu.tgz" .
+        sha256sum "$assets/xdesx-gpu.tgz" | cut -d' ' -f1 > "$assets/xdesx-gpu.id"
     - name: Release key
       env:
         KEYSTORE_B64: ${{ secrets.XDESK_KEYSTORE_B64 }}

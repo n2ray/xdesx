@@ -23,38 +23,8 @@ fi
 # D-Bus needs a machine id; the image has none of its own
 # The system files below are written once, as root; the --user pass has their environment already (exec keeps it)
 if [ "$1" != --user ]; then
-[ -s /etc/machine-id ] || dbus-uuidgen > /etc/machine-id 2>/dev/null
-mkdir -p /var/lib/dbus && [ -s /var/lib/dbus/machine-id ] || cp /etc/machine-id /var/lib/dbus/machine-id 2>/dev/null
-fi
-
-if [ "${XDESK_GPU:-0}" = 1 ] && [ -e /dev/kgsl-3d0 ]; then
-    # Adreno: OpenGL through Zink on Turnip (faster than freedreno on X11 in our tests)
-    export MESA_LOADER_DRIVER_OVERRIDE=zink ZINK_DESCRIPTORS=lazy vblank_mode=0
-else
-    export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
-fi
-# Firefox's sandboxes need namespaces the container does not have
-export MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_SANDBOX=1 MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1
-
-# Chromium (apt install chromium), read by Debian's launcher: no sandbox (no namespaces either). On the GPU, ANGLE
-# on GL (Zink): with Vulkan compositing WebGL and the compositor share no memory and every frame stalls on
-# ReadPixels; sysmem keeps Turnip's tiles from flickering when SurfaceFlinger composes the screen on the GPU.
-if [ "$1" != --user ]; then
 if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
-    vendor_dir=/usr/local/lib/xdesx-vendor-v5
-    if [ ! -r "$vendor_dir/vendor.json" ]; then
-        stage=$(mktemp -d /usr/local/lib/.xdesx-vendor-XXXXXX) || exit 1
-        if ! tar xzf /usr/local/bin/xdesx-vendor-v1.tgz -C "$stage" ||
-           ! chmod 755 "$stage" || ! mv -T "$stage" "$vendor_dir"; then
-            rm -rf "$stage"
-            exit 1
-        fi
-        rm -f /usr/local/bin/xdesx-vendor-v1.tgz
-    fi
-    # Proton and other child processes can select their own ICD. Only activate
-    # the AHardwareBuffer presentation layer for the matching vendor manifest.
-    mkdir -p /etc/vulkan/implicit_layer.d
-    ln -sfn "$vendor_dir/xdesx-vendor-wsi.json" /etc/vulkan/implicit_layer.d/xdesx-vendor-wsi.json || exit 1
+    . /usr/local/bin/xdesx-gpu-env || exit 1
 fi
 # The app starts the video service (termux-va) just before this: its socket may come a moment later, and without it
 # Chrome gets the software-decoding flags until the next start (0.8.0-beta.1, a fresh system: 23 November)
@@ -118,19 +88,19 @@ if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
     # These files are also sourced outside the graphical session.
     cat >>/etc/xdesk/chrome.sh <<'EOF'
 if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
-    if [ -r /usr/lib/xdesk/chrome-zink/gl/libGL.so.1 ] && [ -r /usr/local/bin/xdesx-glx/libGLX_mesa.so.0 ]; then
+    if [ -r /usr/lib/xdesk/chrome-zink/gl/libGL.so.1 ] && [ -r $XDESX_GPU_DIR/glx/libGLX_mesa.so.0 ]; then
         # The VA bridge selects a separate KGSL allocation screen. Forcing
         # GALLIUM_DRIVER here also redirects its NV12 allocation into Zink.
         export XDESK_CHROME_ZINK=0 MESA_LOADER_DRIVER_OVERRIDE=kgsl XDESX_GLX_DRIVER=zink ZINK_DESCRIPTORS=lazy
-        export LD_LIBRARY_PATH="/usr/local/bin/xdesx-glx:/usr/lib/xdesk/chrome-zink/gl${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        export LD_LIBRARY_PATH="$XDESX_GPU_DIR/glx:/usr/lib/xdesk/chrome-zink/gl${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
         if [ "${TERMUX_VA_BRIDGE:-}" = 1 ]; then
             export LIBVA_DRIVERS_PATH=/usr/lib/xdesk/chrome-zink/va
             export LD_PRELOAD="/usr/lib/xdesk/chrome-zink/libxdesk-dri3.so${LD_PRELOAD:+:$LD_PRELOAD}"
         fi
-        if [ "${TERMUX_VA_BRIDGE:-}" = 1 ] && [ -r /usr/local/bin/xdesx-video/backend/termuxva_drv_video.so ]; then
-            export LIBVA_DRIVERS_PATH=/usr/local/bin/xdesx-video/va
-            export LD_PRELOAD="/usr/local/bin/xdesx-video/libxdesk-dri3.so:${LD_PRELOAD#/usr/lib/xdesk/chrome-zink/libxdesk-dri3.so:}"
-            export LD_LIBRARY_PATH="/usr/local/bin/xdesx-video/gl:$LD_LIBRARY_PATH"
+        if [ "${TERMUX_VA_BRIDGE:-}" = 1 ] && [ -r $XDESX_GPU_DIR/video/backend/termuxva_drv_video.so ]; then
+            export LIBVA_DRIVERS_PATH=$XDESX_GPU_DIR/video/va
+            export LD_PRELOAD="$XDESX_GPU_DIR/video/libxdesk-dri3.so:${LD_PRELOAD#/usr/lib/xdesk/chrome-zink/libxdesk-dri3.so:}"
+            export LD_LIBRARY_PATH="$XDESX_GPU_DIR/video/gl:$LD_LIBRARY_PATH"
         fi
         CHROME_FLAGS="--no-sandbox --ozone-platform=x11 --use-gl=angle --use-angle=gl --ignore-gpu-blocklist
             --enable-gpu-rasterization --disable-partial-raster

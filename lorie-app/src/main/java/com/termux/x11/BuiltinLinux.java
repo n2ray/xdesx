@@ -600,7 +600,7 @@ final class BuiltinLinux {
     }
 
     boolean vendorDriverSelected() {
-        return supportsVendorDriver() && c.getSharedPreferences(PREFS, 0).getBoolean("vendor-vulkan", false);
+        return supportsVendorDriver() && c.getSharedPreferences(PREFS, 0).getBoolean("vendor-vulkan", true);
     }
 
     void selectVendorDriver(boolean vendor) throws IOException {
@@ -625,16 +625,7 @@ final class BuiltinLinux {
         updateSystem(false);
         writeAsset("xdesk-asuser");
         writeAsset("xdesk-session");
-        if (vendorDriverSelected() && !new File(rootfs, "usr/local/lib/xdesx-vendor-v5/vendor.json").isFile()) {
-            writeAsset("xdesx-vendor-v1.tgz");
-        }
-        if (vendorDriverSelected()) {
-            writeAsset("xdesx-glx/libGLX_mesa.so.0");
-            for (String file : new String[]{"libxdesk-dri3.so", "gl/libGL.so.1",
-                    "va/termuxva_drv_video.so", "backend/termuxva_drv_video.so"}) {
-                writeAsset("xdesx-video/" + file);
-            }
-        }
+        if (vendorDriverSelected()) prepareGpuBundle();
         writeAsset("xdesk-launch");
         writeAsset("xdesx-immodules.cache");
         writeAsset("xdesx-accessible-caret");
@@ -851,8 +842,8 @@ final class BuiltinLinux {
         new File(rootfs, "home/xdesk").mkdirs();  // the binding's place, in a system from before too
         cmd.add("-b"); cmd.add(home.getPath() + ":/home/xdesk");
         // GUI apps inherit the session's binds. The separate launch client only writes to its request pipe.
-        boolean vendorSession = desktop != null && "/usr/local/bin/xdesk-session".equals(script)
-                && vendorDriverSelected();
+        boolean vendorSession = vendorDriverSelected() && ((desktop != null && "/usr/local/bin/xdesk-session".equals(script))
+                || (xdesx() && "/usr/local/bin/xdesk-sshd".equals(script)));
         if (vendorSession) {
             for (String path : new String[]{"/system", "/system_ext", "/product", "/vendor", "/apex", "/linkerconfig"}) {
                 cmd.add("-b");
@@ -991,6 +982,29 @@ final class BuiltinLinux {
         marker.delete();
         if (shown) set(State.STARTING, c.getString(R.string.xd_bl_starting_x));
         if (!p.isAlive() && p.exitValue() != 0) appendLog("xdesk-update: exit " + p.exitValue());
+    }
+
+    private synchronized void prepareGpuBundle() throws IOException {
+        String id;
+        try (BufferedReader in = new BufferedReader(new java.io.InputStreamReader(
+                c.getAssets().open("linux/xdesx-gpu.id"), StandardCharsets.US_ASCII))) {
+            id = in.readLine();
+        }
+        if (id == null || !id.matches("[0-9a-f]{64}")) throw new IOException("Invalid GPU bundle ID");
+        File dir = new File(rootfs, "usr/local/lib/xdesx-gpu");
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cannot create GPU runtime directory");
+        File archive = new File(dir, id + ".tgz");
+        if (!new File(dir, id + "/.ready").isFile() && !archive.isFile()) {
+            File tmp = File.createTempFile("gpu-", ".part", dir);
+            try {
+                try (InputStream in = c.getAssets().open("linux/xdesx-gpu.tgz")) {
+                    java.nio.file.Files.copy(in, tmp.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+                java.nio.file.Files.move(tmp.toPath(), archive.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } finally { tmp.delete(); }
+        }
+        writeAsset("xdesx-gpu-env");
+        writeAsset("xdesx-gpu.id");
     }
 
     /** Scripts come with the app (assets/linux), so changing them needs no new image. */
@@ -1227,6 +1241,7 @@ final class BuiltinLinux {
                     catch (IOException e) { Log.w(TAG, "update before SSH", e); }
                 }
                 writeSshKeys();
+                if (xdesx() && vendorDriverSelected()) prepareGpuBundle();
                 writeAsset("xdesk-sshd");
                 ProcessBuilder b = new ProcessBuilder(containerCmd("/usr/local/bin/xdesk-sshd",
                     "XDESK_SSH_PORT=" + sshPort(), "XDESX_MANAGED_SSH=" + (xdesx() ? "1" : "0"), "XDESK_SSH_LAN=" + (sshLan() ? "1" : "0")));

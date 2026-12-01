@@ -31,7 +31,13 @@ cmake -S wsi -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVULKAN_CXX_INCLUDE="
 cmake --build build --parallel 3
 cp build/libVkLayer_window_system_integration.so runtime/
 cp wsi/LICENSE runtime/LICENSE.wsi
-dest=/usr/local/lib/xdesx-vendor-v5
+# Steam replaces LD_LIBRARY_PATH when launching a game.
+for lib in runtime/hybris/*.so*; do
+ [ -f "$lib" ] && [ ! -L "$lib" ] || continue
+ old=$(patchelf --print-rpath "$lib")
+ patchelf --set-rpath '$ORIGIN/../deps'"${old:+:$old}" "$lib"
+done
+dest=@XDESX_GPU_DIR@
 sed -E "s@(\"library_path\"[[:space:]]*:[[:space:]]*)\"[^\"]+\"@\\1\"$dest/libVkLayer_window_system_integration.so\"@" build/VkLayer_window_system_integration.json >runtime/VkLayer_window_system_integration.json
 python3 - "$dest" <<'PYLAYER'
 import json, sys
@@ -43,7 +49,7 @@ layer["layer"]["enable_environment"] = {"VK_DRIVER_FILES": sys.argv[1] + "/vendo
 PYLAYER
 printf '{"file_format_version":"1.0.0","ICD":{"library_path":"%s/hybris/libhybris-vulkan-icd.so.0","api_version":"1.3.0"}}\n' "$dest" >runtime/vendor.json
 ldd runtime/libVkLayer_window_system_integration.so | tee dependencies
-LD_LIBRARY_PATH="$PWD/runtime/deps" ldd runtime/hybris/libhybris-vulkan-icd.so.0 | tee -a dependencies
+ldd runtime/hybris/libhybris-vulkan-icd.so.0 | tee -a dependencies
 ! grep -q 'not found' dependencies || exit 1
 mkdir -p "$(dirname "$out")"
 tar czf "$out" -C runtime .

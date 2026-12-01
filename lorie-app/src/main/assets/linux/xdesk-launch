@@ -49,18 +49,6 @@ case "$1" in
             [ -n "$a" ] && export DBUS_SESSION_BUS_ADDRESS="$a"
         fi
     fi
-    if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
-        vendor_dir=/usr/local/lib/xdesx-vendor-v5
-        export ANDROID_ROOT=/system ANDROID_DATA=/data ANDROID_RUNTIME_ROOT=/apex/com.android.runtime
-        export HYBRIS_ANDROID_SDK_VERSION=36 HYBRIS_LINKER_DIR="$vendor_dir/hybris/libhybris/linker"
-        export HYBRIS_VULKAN_HAL=/vendor/lib64/hw/vulkan.adreno.so
-        export VK_DRIVER_FILES="$vendor_dir/vendor.json"
-        export XDESX_AHB_WSI=1
-        # ANGLE on Zink/Adreno can reuse stale framebuffer contents between
-        # render targets. Submit at target changes before sampling those tiles.
-        export ANGLE_FEATURE_OVERRIDES_ENABLED="${ANGLE_FEATURE_OVERRIDES_ENABLED:+$ANGLE_FEATURE_OVERRIDES_ENABLED:}flushOnFramebufferChange"
-        export LD_LIBRARY_PATH="$vendor_dir/deps${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-    fi
     if [ -n "$sid" ]; then export DESKTOP_STARTUP_ID="$sid"; else unset DESKTOP_STARTUP_ID; fi
     cd "${dir:-$HOME}" 2>/dev/null || cd "$HOME"
     if [ "$term" = 1 ]; then
