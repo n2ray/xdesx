@@ -3,6 +3,7 @@
 set -eu
 src=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 out=$(realpath -m "$1")
+compute_dir=$(realpath -m "${2:-.}")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
@@ -10,6 +11,11 @@ fetch() { curl -fsSL --retry 3 "$1" -o "$2"; }
 fetch https://github.com/taowen/libhybris/releases/download/arlinux-linux-hybris-debug/capsule-05d56461ba19cab6af72c738cfe2df413954debb395802ebedc8913a27dd63e3-000.zst.part bridge.zst
 echo '05d56461ba19cab6af72c738cfe2df413954debb395802ebedc8913a27dd63e3  bridge.zst' | sha256sum -c -
 mkdir -p runtime/deps wsi vh
+if [ "$#" -gt 1 ]; then
+ cp "$compute_dir/libxdesx-compute-fix.so" "$compute_dir/LICENSE.spirv-tools" runtime/
+else
+ sh "$src/build-compute.sh" "$work/runtime"
+fi
 tar --zstd -xf bridge.zst framework/build/linux/libhybris/install/usr/lib/hybris
 mv framework/build/linux/libhybris/install/usr/lib/hybris runtime/
 for lib in runtime/hybris/*.so*; do
@@ -21,7 +27,8 @@ done
 cp -L /usr/lib/aarch64-linux-gnu/libwayland-server.so.0 runtime/deps/
 cp /usr/share/doc/libwayland-server0/copyright runtime/LICENSE.wayland
 tar --zstd -xf "$src/wsi-source.tar.zst" -C wsi
-(cd wsi && git apply "$src/window-system-integration.patch")
+(cd wsi && git apply "$src/window-system-integration.patch" "$src/compute-dispatch.patch")
+cp "$src/compute-dispatch.inc" wsi/layer/
 cp "$src/xdesx-ahb.inc" wsi/wsi/x11/
 fetch https://codeload.github.com/KhronosGroup/Vulkan-Headers/tar.gz/8d6039a headers.tgz
 tar xf headers.tgz -C vh --strip-components=1

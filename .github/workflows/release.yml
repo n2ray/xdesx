@@ -117,7 +117,12 @@ jobs:
       run: |
         sudo apt-get update -qq
         sudo apt-get install -y patchelf ninja-build libdrm-dev libx11-xcb-dev libxcb-dri3-dev libxcb-present-dev libxcb-randr0-dev libxcb-shm0-dev libxcb-sync-dev libxrandr-dev libvulkan-dev libwayland-dev
-        sh linux/vendor-wsi/build-runtime.sh "$RUNNER_TEMP/xdesx-vendor-v1.tgz"
+        mkdir -p "$RUNNER_TEMP/compute"
+        docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/compute:/out" ubuntu:26.04 sh -ec '
+          apt-get update -qq
+          apt-get install -y --no-install-recommends g++ curl ca-certificates
+          sh /src/linux/vendor-wsi/build-compute.sh /out'
+        sh linux/vendor-wsi/build-runtime.sh "$RUNNER_TEMP/xdesx-vendor-v1.tgz" "$RUNNER_TEMP/compute"
     - uses: actions/upload-artifact@v7
       with:
         name: vendor-runtime
