@@ -40,3 +40,18 @@ Both drivers were identified through Chrome and the live WebGL context. The vend
 Linux settings select the driver for the next Ubuntu graphical session. The beta enables the Qualcomm choice on Xiaomi xuanyuan running Android 16 with KGSL and a readable vendor HAL. Only a selected graphical session receives the Android system mounts. The packaged guest libraries are unpacked on first use. Apps launched by the session inherit the vendor ICD and X11 WSI. The ARM64 build inputs are in build-runtime.sh. On images with the packaged Chrome Zink libraries, Chrome uses ANGLE/OpenGL and Zink over the selected Qualcomm Vulkan ICD. Other images use ANGLE/Vulkan. The vendor Chrome profile uses software video decode for this beta. Turnip retains the existing Chrome configuration. Use Ubuntu restart after saving work to apply a change immediately.
 
 The earlier isolated Chrome video experiment selected the hardware AV1 decoder through Zink but failed to import the output into Chrome's SharedImage. The direct ANGLE/Vulkan experiment used software decoding. The hardware video path and end-to-end beta.9 menu launch require on-device validation. [CPU, GPU and GBM import probes](probes/README.md)
+
+## Per-process Vulkan selection (P0, based on beta.21)
+
+From an Ubuntu desktop terminal, use `xdesx-gpu-run inherit|vendor|turnip PROGRAM [ARG ...]`.
+This starts a fresh process. In a vendor-enabled session the two explicit choices
+can run side by side. A Turnip-only session lacks the vendor system mounts and an
+explicit vendor request reports an error. Start a vendor-enabled session to use both.
+The desktop's saved preference continues to control the default for new applications.
+
+On Xiaomi 15 Ultra, two XCB vkcube processes loaded the Qualcomm HAL and
+libvulkan_freedreno respectively. Both rendered changing pixels after resize
+and after entering and leaving fullscreen on the 2560×1600 HDMI desktop.
+Closing the Turnip window left the Qualcomm window rendering. The launcher
+was staged in the running beta.21 Ubuntu session for this test. Application
+profiles, Chrome and Steam overrides have not been tested through this launcher.

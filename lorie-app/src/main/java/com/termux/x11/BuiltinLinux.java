@@ -625,6 +625,7 @@ final class BuiltinLinux {
         updateSystem(false);
         writeAsset("xdesk-asuser");
         writeAsset("xdesk-session");
+        writeAsset("xdesx-gpu-run");
         if (vendorDriverSelected()) prepareGpuBundle();
         writeAsset("xdesk-launch");
         writeAsset("xdesx-immodules.cache");

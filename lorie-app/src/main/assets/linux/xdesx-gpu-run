@@ -1,0 +1,52 @@
+#!/usr/bin/python3
+"""Select a GPU for a new child launched from the Ubuntu desktop or terminal."""
+import os
+from pathlib import Path
+import sys
+
+
+def remove_entries(env, key, entries):
+    if key in env:
+        remaining = [v for v in env[key].split(":") if v not in entries]
+        if remaining:
+            env[key] = ":".join(remaining)
+        else:
+            del env[key]
+
+
+def main():
+    if len(sys.argv) < 3 or sys.argv[1] not in ("inherit", "vendor", "turnip"):
+        sys.exit("Usage: xdesx-gpu-run inherit|vendor|turnip PROGRAM [ARG ...]")
+    policy = sys.argv[1]
+    env = os.environ.copy()
+    bundle = env.get("XDESX_GPU_DIR")
+    if policy == "vendor":
+        if not (bundle and env.get("XDESX_VENDOR_VULKAN") == "1"
+                and env.get("VK_DRIVER_FILES") == bundle + "/vendor.json"
+                and Path(bundle, "vendor.json").is_file()
+                and Path("/vendor/lib64/hw/vulkan.adreno.so").is_file()):
+            sys.exit("Start a vendor-enabled Ubuntu session before requesting the vendor GPU.")
+    if policy == "turnip":
+        driver = Path("/usr/share/vulkan/icd.d/freedreno_icd.aarch64.json")
+        if not driver.is_file():
+            driver = driver.with_name("freedreno_icd.json")
+        if not driver.is_file() or not Path("/dev/kgsl-3d0").exists():
+            sys.exit("Turnip requires the installed ARM64 Freedreno ICD and KGSL.")
+        if bundle:
+            remove_entries(env, "LD_LIBRARY_PATH", {bundle + "/deps", bundle + "/glx", bundle + "/video/gl"})
+            for key in ("VK_LAYER_PATH", "VK_ADD_LAYER_PATH"):
+                remove_entries(env, key, {bundle + "/placed"})
+        remove_entries(env, "VK_INSTANCE_LAYERS", {"VK_LAYER_XDESX_wine_placed"})
+        remove_entries(env, "ANGLE_FEATURE_OVERRIDES_ENABLED", {"flushOnFramebufferChange"})
+        for key in ("XDESX_GPU_DIR", "XDESX_AHB_WSI", "XDESX_WINE_PLACED", "HYBRIS_VULKAN_HAL",
+                    "HYBRIS_ANDROID_SDK_VERSION", "HYBRIS_LINKER_DIR"):
+            env.pop(key, None)
+        env.update(VK_DRIVER_FILES=str(driver), XDESX_VENDOR_VULKAN="0", TURNIP_KMD="kgsl")
+    try:
+        os.execvpe(sys.argv[2], sys.argv[2:], env)
+    except OSError as error:
+        sys.exit(f"Cannot launch {sys.argv[2]}: {error}")
+
+
+if __name__ == "__main__":
+    main()
