@@ -337,7 +337,7 @@ fallito:
 }
 
 // An Android producer sends a complete AHardwareBuffer handle on this connected Unix socket.
-static PixmapPtr importAndroidFrame(ScreenPtr screen, int fd, CARD16 w, CARD16 h, CARD8 depth, Bool swap_rb) {
+static PixmapPtr importAndroidFrame(ScreenPtr screen, int fd, CARD16 w, CARD16 h, CARD8 depth, uint64_t modifier) {
     struct ucred peer;
     socklen_t length = sizeof(peer);
     struct timeval timeout = { .tv_usec = 100000 };
@@ -352,8 +352,11 @@ static PixmapPtr importAndroidFrame(ScreenPtr screen, int fd, CARD16 w, CARD16 h
     EGLImageKHR image = EGL_NO_IMAGE_KHR;
     GLuint texture = 0;
     PixmapPtr pixmap = NullPixmap;
+    // 0x58443335 carries native HAL_PIXEL_FORMAT_BGRA_8888. EGL imports
+    // both native formats with their logical channel order already applied.
+    const uint32_t expected_format = modifier == 0x58443335ULL ? 5 : AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM;
     if (desc.width != w || desc.height != h || desc.layers != 1 ||
-        desc.format != AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM ||
+        desc.format != expected_format ||
         !(desc.usage & AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE) ||
         (desc.usage & AHARDWAREBUFFER_USAGE_PROTECTED_CONTENT))
         goto fail;
@@ -368,7 +371,7 @@ static PixmapPtr importAndroidFrame(ScreenPtr screen, int fd, CARD16 w, CARD16 h
     glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, image);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    if (swap_rb) {
+    if (modifier == 0x58443334ULL) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_BLUE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_RED);
     }
@@ -399,10 +402,10 @@ PixmapPtr todGlamorPixmapFromFds(ScreenPtr screen, CARD8 num_fds, const int *fds
     TodMappa m = { 0 };
     PixmapPtr pixmap;
 
-    if (modifier == 0x58443333ULL || modifier == 0x58443334ULL) {
+    if (modifier == 0x58443333ULL || modifier == 0x58443334ULL || modifier == 0x58443335ULL) {
         if (num_fds != 1 || (depth != 24 && depth != 32) || bpp != 32 || offsets[0] || !width || !height)
             return NullPixmap;
-        return importAndroidFrame(screen, fds[0], width, height, depth, modifier == 0x58443334ULL);
+        return importAndroidFrame(screen, fds[0], width, height, depth, modifier);
     }
     if (num_fds != 1 || (modifier != DRM_FORMAT_MOD_INVALID && modifier != DRM_FORMAT_MOD_LINEAR && modifier != RAW_MMAPPABLE_FD)) {
         log(ERROR, "tod-glamor: DRI3 rifiutato (%d fd, modifier %llu)", num_fds, (unsigned long long) modifier);

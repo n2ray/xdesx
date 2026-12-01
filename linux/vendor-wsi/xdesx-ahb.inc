@@ -54,7 +54,7 @@ public:
 
 static VkResult attach_android_buffer(layer::device_private_data &dev, VkImage image, x11_image_data &data,
                                       xcb_window_t window, uint32_t width, uint32_t height, int depth,
-                                      VkImageUsageFlags usage)
+                                      VkFormat format, VkImageUsageFlags usage)
 {
    static const android_buffers api = load_buffers();
    fprintf(stderr, "xdesx-ahb: attach %ux%u depth=%d usage=%u api=%d\n", width, height, depth, usage,
@@ -67,8 +67,12 @@ static VkResult attach_android_buffer(layer::device_private_data &dev, VkImage i
       dev.disp.GetDeviceProcAddr(dev.device, "vkGetAndroidHardwareBufferPropertiesANDROID").value_or(nullptr));
    if (!properties)
       return VK_ERROR_EXTENSION_NOT_PRESENT;
-   // The server imports RGBA8 and samples it when composing the window.
-   buffer_descriptor desc{ width, height, 1, 1, 0x100u | 0x200u, 0, 0, 0 };
+   // HAL_PIXEL_FORMAT_BGRA_8888 is available on the validated Qualcomm allocator.
+   constexpr uint32_t hal_rgba8 = 1, hal_bgra8 = 5;
+   if (format != VK_FORMAT_R8G8B8A8_UNORM && format != VK_FORMAT_B8G8R8A8_UNORM)
+      return VK_ERROR_FORMAT_NOT_SUPPORTED;
+   const bool bgra = format == VK_FORMAT_B8G8R8A8_UNORM;
+   buffer_descriptor desc{ width, height, 1, bgra ? hal_bgra8 : hal_rgba8, 0x100u | 0x200u, 0, 0, 0 };
    if (usage & VK_IMAGE_USAGE_STORAGE_BIT)
       return VK_ERROR_FORMAT_NOT_SUPPORTED;
    AHardwareBuffer *buffer = nullptr;
@@ -76,12 +80,15 @@ static VkResult attach_android_buffer(layer::device_private_data &dev, VkImage i
       return VK_ERROR_OUT_OF_DEVICE_MEMORY;
    std::unique_ptr<AHardwareBuffer, decltype(api.release)> hold(buffer, api.release);
    api.describe(buffer, &desc);
+   VkAndroidHardwareBufferFormatPropertiesANDROID imported_format{};
+   imported_format.sType = VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_FORMAT_PROPERTIES_ANDROID;
    VkAndroidHardwareBufferPropertiesANDROID props{};
+   props.pNext = &imported_format;
    props.sType = VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_PROPERTIES_ANDROID;
    VkResult result = properties(dev.device, buffer, &props);
    if (result != VK_SUCCESS)
       return result;
-   if (!props.memoryTypeBits)
+   if (imported_format.format != format || !props.memoryTypeBits)
       return VK_ERROR_FORMAT_NOT_SUPPORTED;
    VkMemoryDedicatedAllocateInfo dedicated{};
    dedicated.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO;
@@ -116,7 +123,7 @@ static VkResult attach_android_buffer(layer::device_private_data &dev, VkImage i
    // XCB owns sockets[1] after the request. xdesx checks its peer UID and the AHB metadata.
    auto request = xcb_dri3_pixmap_from_buffers_checked(data.connection, pixmap, window, 1, static_cast<uint16_t>(width),
                                                        static_cast<uint16_t>(height), desc.stride * 4, 0, 0, 0, 0, 0, 0,
-                                                       0, static_cast<uint8_t>(depth), 32, dev.instance_data.uses_zink ? 0x58443334ULL : 0x58443333ULL, &sockets[1]);
+                                                       0, static_cast<uint8_t>(depth), 32, bgra ? 0x58443335ULL : 0x58443333ULL, &sockets[1]);
    auto *error = xcb_request_check(data.connection, request);
    if (error)
    {
