@@ -310,7 +310,7 @@ def resolved_profile(env, app):
     return read_user_profile(env, app) or Profile(app)
 
 
-def atomic_write(path, data, mode):
+def atomic_write(path, data, mode, replace=True):
     directory = os.path.dirname(path) or "."
     fd = -1
     temporary = None
@@ -324,8 +324,15 @@ def atomic_write(path, data, mode):
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary, path)
-        temporary = None
+        if replace:
+            os.replace(temporary, path)
+            temporary = None
+        else:
+            try:
+                os.link(temporary, path)
+            except FileExistsError:
+                raise SystemExit(3)
+
         try:
             dir_fd = os.open(directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
             try:
@@ -644,6 +651,82 @@ def cmd_run(args, env):
     dispatch(env, GPU_TO_POLICY[gpu], program[0], program[1:], recipe)
 
 
+CATALOG_URL = "https://raw.githubusercontent.com/n2ray/xdesx/main/profiles/"
+
+
+def catalog_fetch(name, limit):
+    from urllib.error import URLError
+    from urllib.request import urlopen
+    try:
+        with urlopen(CATALOG_URL + name, timeout=12) as response:
+            data = response.read(limit + 1)
+    except (OSError, URLError) as error:
+        raise Failure("GitHub: %s" % error)
+    if len(data) > limit:
+        raise Failure("GitHub response exceeds the size limit")
+    return data
+
+
+def catalog_filename(name):
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,180}\.toml", name):
+        raise Failure("invalid catalog filename")
+    return name
+
+
+def catalog_list():
+    try:
+        rows = tomllib.loads(catalog_fetch("index.toml", 512 * 1024).decode("utf-8"))["profile"]
+    except (KeyError, UnicodeError, tomllib.TOMLDecodeError) as error:
+        raise Failure("invalid catalog: %s" % error)
+    if not isinstance(rows, list) or len(rows) > 1024:
+        raise Failure("invalid catalog entries")
+    output = []
+    for row in rows:
+        if not isinstance(row, dict):
+            raise Failure("invalid catalog row")
+        app = validate_app(row.get("app"))
+        name = catalog_filename(row.get("file"))
+        digest = row.get("sha256")
+        if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
+            raise Failure("invalid catalog checksum")
+        labels = [row.get(k) for k in ("name", "tested")]
+        if not all(isinstance(v, str) and 0 < len(v) <= 512 and v.isprintable() for v in labels):
+            raise Failure("invalid catalog metadata")
+        output.append("\t".join([app, name + "@" + digest, *labels]))
+    print("\n".join(output))
+
+
+def cmd_catalog(args, env):
+    if args == ["list"]:
+        catalog_list()
+        return
+    if len(args) == 3 and args[0] == "preview":
+        app = validate_app(args[1])
+        name, _, digest = args[2].partition("@")
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise Failure("invalid catalog entry")
+        data = catalog_fetch(catalog_filename(name), MAX_PROFILE_BYTES)
+        if not hmac.compare_digest(hashlib.sha256(data).hexdigest(), digest):
+            raise Failure("catalog changed or checksum mismatch; reopen the catalog")
+    elif len(args) in (2, 3) and args[0] == "apply" and args[2:] in ([], ["--replace"]):
+        app = validate_app(args[1])
+        data = sys.stdin.buffer.read(MAX_PROFILE_BYTES + 1)
+        if len(data) > MAX_PROFILE_BYTES:
+            raise Failure("profile exceeds the size limit")
+    else:
+        raise Usage("catalog list | preview APP ENTRY | apply APP [--replace]")
+    profile = parse_profile(data, "GitHub profile", False)
+    if profile.app != app:
+        raise Failure("profile belongs to another application")
+    if args[0] == "preview":
+        sys.stdout.write(format_profile(profile))
+    else:
+        ensure_profiles_dir(env)
+        atomic_write(profile_path(env, app), format_profile(profile).encode(), 0o600,
+                     replace=args[2:] == ["--replace"])
+        print(app)
+
+
 def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
@@ -655,7 +738,9 @@ def main(argv=None):
         if argv[0] in ("-h", "--help"):
             print(USAGE, end="")
             return 0
-        if argv[0] == "profile":
+        if argv[0] == "catalog":
+            cmd_catalog(argv[1:], env)
+        elif argv[0] == "profile":
             cmd_profile(argv[1:], env)
         else:
             cmd_run(argv, env)

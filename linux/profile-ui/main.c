@@ -41,6 +41,7 @@ typedef struct {
     GtkWidget *save;
     GtkWidget *export_button;
     GtkWidget *import_button;
+    GtkWidget *catalog_button;
     GtkWidget *reset_button;
     GHashTable *row_ids;       /* list row text -> profile ID */
     gboolean busy;
@@ -100,7 +101,8 @@ set_busy(App *app, gboolean busy)
 {
     GtkWidget *widgets[] = {
         app->combo, app->reload, app->load, app->gpu_combo, app->save,
-        app->export_button, app->import_button, app->reset_button
+        app->export_button, app->import_button, app->catalog_button,
+        app->reset_button
     };
 
     app->busy = busy;
@@ -690,9 +692,8 @@ compare_rows(gconstpointer left, gconstpointer right)
 }
 
 static void
-append_steam_games(App *app, GPtrArray *rows)
+append_steam_library(App *app, GPtrArray *rows, const gchar *path)
 {
-    g_autofree gchar *path = g_build_filename(g_get_user_data_dir(), "Steam", "steamapps", NULL);
     g_autoptr(GDir) dir = g_dir_open(path, 0, NULL);
     if (!dir)
         return;
@@ -712,9 +713,37 @@ append_steam_games(App *app, GPtrArray *rows)
             g_utf8_validate(content, -1, NULL) && g_regex_match(pattern, content, 0, &match)) {
             g_autofree gchar *name = g_match_info_fetch(match, 1);
             gchar *row = g_strdup_printf("%s — %s", id, name);
+            if (g_hash_table_contains(app->row_ids, row)) {
+                g_free(row);
+                continue;
+            }
             g_hash_table_insert(app->row_ids, g_strdup(row), g_strdup(id));
             g_ptr_array_add(rows, row);
         }
+    }
+}
+
+static void
+append_steam_games(App *app, GPtrArray *rows)
+{
+    g_autofree gchar *primary = g_build_filename(g_get_user_data_dir(), "Steam", "steamapps", NULL);
+    append_steam_library(app, rows, primary);
+    g_autofree gchar *vdf = g_build_filename(primary, "libraryfolders.vdf", NULL);
+    g_autofree gchar *contents = NULL;
+    if (!g_file_get_contents(vdf, &contents, NULL, NULL))
+        return;
+    g_autoptr(GRegex) paths = g_regex_new("(?m)^[ \\t]*\"path\"[ \\t]+\"((?:\\\\.|[^\"\\\\\\r\\n])+)\"", 0, 0, NULL);
+    g_autoptr(GMatchInfo) matches = NULL;
+    g_regex_match(paths, contents, 0, &matches);
+    while (g_match_info_matches(matches)) {
+        g_autofree gchar *escaped = g_match_info_fetch(matches, 1);
+        g_autofree gchar *path = g_strcompress(escaped);
+        if (g_path_is_absolute(path)) {
+            g_autofree gchar *dir = g_build_filename(path, "steamapps", NULL);
+            if (!g_str_equal(dir, primary))
+                append_steam_library(app, rows, dir);
+        }
+        g_match_info_next(matches, NULL);
     }
 }
 
@@ -1113,6 +1142,8 @@ on_reset_clicked(GtkWidget *widget, gpointer user_data)
     job_start(app, job);
 }
 
+#include "catalog.h"
+
 static GtkWidget *
 make_label(const gchar *text, gfloat xalign)
 {
@@ -1278,6 +1309,11 @@ build_window(App *app, GtkApplication *application)
     gtk_widget_set_tooltip_text(app->import_button,
         tr("Load a profile file from Phone storage/Download and replace it.",
            "从“手机存储/Download”读取配置文件并替换现有配置。"));
+    app->catalog_button = gtk_button_new_with_label(
+        tr("Import from GitHub…", "从 GitHub 导入…"));
+    gtk_widget_set_tooltip_text(app->catalog_button,
+        tr("Choose a profile published for an installed app and import it.",
+           "为已安装应用选择一个已发布的配置并导入。"));
     app->reset_button = gtk_button_new_with_label(tr("Reset…", "重置…"));
     gtk_widget_set_tooltip_text(app->reset_button,
         tr("Delete this profile's saved settings.",
@@ -1286,6 +1322,7 @@ build_window(App *app, GtkApplication *application)
                                 "destructive-action");
     gtk_box_pack_start(GTK_BOX(actions), app->export_button, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(actions), app->import_button, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(actions), app->catalog_button, FALSE, FALSE, 0);
     gtk_box_pack_end(GTK_BOX(actions), app->reset_button, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), actions, FALSE, FALSE, 0);
 
@@ -1321,6 +1358,8 @@ build_window(App *app, GtkApplication *application)
                      G_CALLBACK(on_export_clicked), app);
     g_signal_connect(app->import_button, "clicked",
                      G_CALLBACK(on_import_clicked), app);
+    g_signal_connect(app->catalog_button, "clicked",
+                     G_CALLBACK(on_catalog_clicked), app);
     g_signal_connect(app->reset_button, "clicked",
                      G_CALLBACK(on_reset_clicked), app);
     g_signal_connect(app->window, "delete-event",
