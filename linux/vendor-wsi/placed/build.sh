@@ -12,8 +12,17 @@ echo '680baf1d4088c88680b278361adc0852309b13be8898ab5cf52b1a55db4cc996  upstream
 git apply --include='hybris/vulkan/placed/*' --include=LICENSE.placed-memory upstream.patch
 git apply "$src/qualcomm.patch"
 mkdir -p "$dest"
-cc -std=gnu11 -O2 -fPIC -fvisibility=hidden -shared -I"$headers" -I"$src" \
-    hybris/vulkan/placed/placed_layer.c -ldl -lpthread -o "$dest/libxdesx-wine-placed.so"
+# Match the guest toolchain. Vulkan pNext chains carry heterogeneous structures.
+# GCC must preserve type-punned writes while forwarding the copied chain.
+docker run --rm -v "$work/hybris/vulkan/placed:/source:ro" -v "$src:/local:ro" \
+    -v "$headers:/headers:ro" ubuntu:26.04 sh -ec '
+        apt-get update -qq >&2
+        apt-get install -y --no-install-recommends gcc libc6-dev >&2
+        gcc -std=gnu11 -O2 -fno-strict-aliasing -fPIC -fvisibility=hidden -shared \
+            -I/headers -I/local /source/placed_layer.c -ldl -lpthread -o /tmp/placed.so
+        cat /tmp/placed.so
+    ' > "$dest/libxdesx-wine-placed.so"
+
 sed -e 's/VK_LAYER_DROIDDECK_placed_memory/VK_LAYER_XDESX_wine_placed/g' \
     -e 's/libVkLayer_DROIDDECK_placed_memory.so/libxdesx-wine-placed.so/g' \
     hybris/vulkan/placed/VkLayer_DROIDDECK_placed_memory.json > "$dest/xdesx-wine-placed.json"
