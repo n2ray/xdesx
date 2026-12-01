@@ -575,28 +575,9 @@ def sha256_file(path):
 
 
 def recipe_roots(env):
-    roots = []
-
-    def add(path):
-        if not path:
-            return
-        real = os.path.realpath(path)
-        if real in roots:
-            return
-        if os.path.isdir(real):
-            roots.append(real)
-
-    install = env.get("STEAM_COMPAT_INSTALL_PATH")
-    if install:
-        add(install)
-    data = env.get("STEAM_COMPAT_DATA_PATH")
-    if data:
-        add(os.path.join(data, "pfx", "drive_c", "windows", "system32"))
-        add(os.path.join(data, "pfx", "drive_c", "windows", "syswow64"))
-    # Steam starts the game with one of the variables above.  The working
-    # directory is the fallback for a hand-run game.
-    add(os.getcwd())
-    return roots
+    # The DLLs are per game: the install directory Steam names, or the
+    # working directory when it did not name one (a hand-run game).
+    return [env.get("STEAM_COMPAT_INSTALL_PATH") or os.getcwd()]
 
 
 def verify_recipe(name, app, env):
@@ -607,7 +588,7 @@ def verify_recipe(name, app, env):
     if not roots:
         raise Failure(
             "cannot find the game's DXVK files; set STEAM_COMPAT_INSTALL_PATH "
-            "or STEAM_COMPAT_DATA_PATH"
+            "to the game directory"
         )
     failures = []
     for root in roots:

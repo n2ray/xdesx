@@ -4,7 +4,7 @@ set -eu
 src=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 out=$1
 export DEBIAN_FRONTEND=noninteractive
-sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
+sed -i 's/^Types:.*/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
 apt-get update -qq
 apt-get build-dep -y --no-install-recommends mesa
 apt-get install -y --no-install-recommends git ca-certificates glslc glslang-tools libarchive-dev libxcb-shm0-dev libxfixes-dev libvulkan-dev libva-dev libgl-dev libxrandr-dev

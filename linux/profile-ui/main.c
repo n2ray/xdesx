@@ -321,6 +321,12 @@ handle_success(App *app, Job *job, const gchar *out)
             tr("Imported %s.", "已导入 %s。"), job->filename);
         set_status(app, FALSE, "%s", message);
         g_free(message);
+        g_autofree gchar *imported = g_strdup(out ? out : "");
+        g_strstrip(imported);
+        if (*imported) {
+            gtk_entry_set_text(GTK_ENTRY(app->entry), imported);
+            request_show(app, imported);
+        }
         break;
     }
     case OP_RESET: {
@@ -333,6 +339,7 @@ handle_success(App *app, Job *job, const gchar *out)
                                      "已重置 %s 的配置。"), job->id);
         set_status(app, FALSE, "%s", message);
         g_free(message);
+        request_show(app, job->id);
         break;
     }
     }
