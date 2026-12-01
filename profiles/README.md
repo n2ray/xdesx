@@ -24,3 +24,11 @@ Open a PR with one schema-2 TOML per app and a table entry above. Give the app I
 下载表格中应用的原始 TOML 到手机的 Download。启用手机存储后，打开「应用兼容性配置 → 导入」，确认应用 ID，重新启动应用即可。导出文件可直接分享；恢复默认只移除该应用的用户配置。新装默认没有应用配置。
 
 欢迎通过 PR 提交一份 TOML 并更新表格。请注明机型、GPU、驱动、运行时版本和实测结果。`notes` 用来写额外操作，例如在 CS 控制台设置 `m_rawinput 1`；由用户在游戏中设置，xdesx 不会执行备注里的文字。
+
+## GitHub catalog · 在线配置库
+
+Starting with beta.24, open **Compatibility Profiles → Import from GitHub**, select an installed app or Steam game, review its tested environment, GPU and notes, then confirm. Replacing a personal profile requires a separate confirmation. The catalog matches apps locally.
+
+从 beta.24 起，可在「应用兼容性配置」中选择「从 GitHub 导入」。列表仅显示匹配本机已安装应用的条目。点开查看实测机型、驱动和备注，确认后导入；如有个人配置，会另行询问是否覆盖。
+
+[Writing guide and AI prompts · 字段说明与 AI 提示词](AUTHORING.md) · [Complete annotated TOML · 可导入的完整示例](steam.1291340.toml)
