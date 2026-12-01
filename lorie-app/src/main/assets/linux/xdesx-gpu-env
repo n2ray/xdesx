@@ -1,0 +1,39 @@
+# Sourced once when the desktop or managed SSH session starts.
+gpu_base=/usr/local/lib/xdesx-gpu
+gpu_id=$(cat /usr/local/bin/xdesx-gpu.id) || return 1
+case "$gpu_id" in ''|*[!0-9a-f]*) return 1;; esac
+[ "${#gpu_id}" = 64 ] || return 1
+export XDESX_GPU_DIR="$gpu_base/$gpu_id"
+(
+    flock -x 9 || exit 1
+    if [ ! -f "$XDESX_GPU_DIR/.ready" ]; then
+        archive="$gpu_base/$gpu_id.tgz"
+        printf '%s  %s\n' "$gpu_id" "$archive" | sha256sum -c --status || { rm -f "$archive"; exit 1; }
+        stage=$(mktemp -d "$gpu_base/.stage-XXXXXX") || exit 1
+        trap 'rm -rf "$stage"' EXIT
+        tar -xzf "$archive" -C "$stage" || exit 1
+        for manifest in vendor.json xdesx-vendor-wsi.json VkLayer_window_system_integration.json; do
+            sed -i "s|XDESX_GPU_BUNDLE_DIRECTORY|$XDESX_GPU_DIR|g" "$stage/$manifest" || exit 1
+        done
+        # Keep the VA facade's RTLD_LOCAL backend in a different inode from
+        # the graphics DSO. The APK carries one copy of their common build.
+        mkdir -p "$stage/graphics" || exit 1
+        cp --reflink=auto "$stage/video/backend/termuxva_drv_video.so" "$stage/graphics/libgallium-27.0.0-devel.so" || exit 1
+        chmod 755 "$stage" && touch "$stage/.ready" && mv -T "$stage" "$XDESX_GPU_DIR" || exit 1
+        rm -f "$archive"
+    fi
+    mkdir -p /etc/vulkan/implicit_layer.d || exit 1
+    ln -sfn "$XDESX_GPU_DIR/xdesx-vendor-wsi.json" /etc/vulkan/implicit_layer.d/xdesx-vendor-wsi.json
+) 9>"$gpu_base/.install.lock" || return 1
+export ANDROID_ROOT=/system ANDROID_DATA=/data ANDROID_RUNTIME_ROOT=/apex/com.android.runtime
+export HYBRIS_ANDROID_SDK_VERSION=36 HYBRIS_LINKER_DIR="$XDESX_GPU_DIR/hybris/libhybris/linker"
+export HYBRIS_VULKAN_HAL=/vendor/lib64/hw/vulkan.adreno.so
+export VK_DRIVER_FILES="$XDESX_GPU_DIR/vendor.json" XDESX_AHB_WSI=1
+# This layer supplies X11 presentation for the Android ICD. Some Vulkan
+# clients disable all implicit layers, including the display backend.
+case ",${VK_LOADER_LAYERS_ENABLE:-}," in
+    *,VK_LAYER_window_system_integration,*) ;;
+    *) export VK_LOADER_LAYERS_ENABLE="${VK_LOADER_LAYERS_ENABLE:+$VK_LOADER_LAYERS_ENABLE,}VK_LAYER_window_system_integration" ;;
+esac
+export LD_LIBRARY_PATH="$XDESX_GPU_DIR/graphics:$XDESX_GPU_DIR/deps${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export ANGLE_FEATURE_OVERRIDES_ENABLED="${ANGLE_FEATURE_OVERRIDES_ENABLED:+$ANGLE_FEATURE_OVERRIDES_ENABLED:}flushOnFramebufferChange"

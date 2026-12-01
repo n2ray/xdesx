@@ -1,3 +1,4 @@
+#include "titlebar-rule.h"
 // The class group is the Android package or the Linux application's WM_CLASS.
 static void task_click(GtkButton *button, Panel *p) {
     GPtrArray *windows=g_object_get_data(G_OBJECT(button),"windows");
@@ -19,12 +20,42 @@ static void toggle_task_fullscreen(GtkMenuItem *entry,WnckWindow *w) {
     activate_window(GTK_WIDGET(entry),w);
     wnck_window_set_fullscreen(w,!fullscreen);
 }
-static GtkWidget *task_window_menu(WnckWindow *w) {
-    GtkWidget *menu=wnck_action_menu_new(w);
-    if (wnck_window_get_window_type(w)!=WNCK_WINDOW_NORMAL ||
-        g_strcmp0(wnck_window_get_class_group_name(w),"XdesxSettings")==0) return menu;
+static void move_task(GtkMenuItem *entry,WnckWindow *w) {
+    activate_window(GTK_WIDGET(entry),w);
+    wnck_window_keyboard_move(w);
+}
+static void toggle_titlebar(GtkCheckMenuItem *entry,WnckWindow *w) {
+    const char *klass=wnck_window_get_class_group_name(w);
+    char *path=desktopTitlebarPath(klass);
+    if (!path) return;
+    gboolean enabled=gtk_check_menu_item_get_active(entry);
+    gboolean saved=enabled ? (g_mkdir_with_parents("config/titlebars",0700)==0 &&
+        g_file_set_contents(path,"1",1,NULL)) : unlink(path)==0;
+    g_free(path);
+    if (!saved) { g_warning("Could not save titlebar preference"); return; }
     Display *d=GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
-    Atom type; int format; unsigned long count,remaining; unsigned char *key=NULL;
+    Atom rule=XInternAtom(d,"_XDESX_TITLEBAR_RULE",False);
+    unsigned long value=enabled;
+    gdk_x11_display_error_trap_push(gdk_display_get_default());
+    for (GList *l=wnck_screen_get_windows(wnck_window_get_screen(w));l;l=l->next) {
+        WnckWindow *other=l->data;
+        if (wnck_window_get_window_type(other)==WNCK_WINDOW_NORMAL &&
+            !g_strcmp0(klass,wnck_window_get_class_group_name(other)))
+            XChangeProperty(d,wnck_window_get_xid(other),rule,XA_CARDINAL,32,
+                PropModeReplace,(unsigned char*)&value,1);
+    }
+    gdk_x11_display_error_trap_pop_ignored(gdk_display_get_default());
+}
+static GtkWidget *task_window_menu(WnckWindow *w) {
+    GtkWidget *other=wnck_action_menu_new(w);
+    if (wnck_window_get_window_type(w)!=WNCK_WINDOW_NORMAL ||
+        g_strcmp0(wnck_window_get_class_group_name(w),"XdesxSettings")==0) return other;
+    GtkWidget *menu=gtk_menu_new();
+    GtkWidget *move=item(menu,T("移动"));
+    gtk_widget_set_sensitive(move,(wnck_window_get_actions(w)&WNCK_WINDOW_ACTION_MOVE)!=0);
+    g_signal_connect_object(move,"activate",G_CALLBACK(move_task),w,0);
+    Display *d=GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
+    Atom type=None; int format; unsigned long count,remaining; unsigned char *key=NULL;
     if (XGetWindowProperty(d,wnck_window_get_xid(w),XInternAtom(d,"_XDESX_KEY",False),0,8,
             False,XA_STRING,&type,&format,&count,&remaining,&key)==Success && type==XA_STRING && format==8 && key && count==32 && remaining==0) {
         char *op=g_strdup_printf("full-%.*s",32,key);
@@ -34,6 +65,18 @@ static GtkWidget *task_window_menu(WnckWindow *w) {
         GtkWidget *entry=item(menu,wnck_window_is_fullscreen(w)?T("返回窗口"):T("全屏"));
         g_signal_connect_object(entry,"activate",G_CALLBACK(toggle_task_fullscreen),w,0);
     }
+    const char *klass=wnck_window_get_class_group_name(w);
+    if (type==None && klass && *klass && !g_str_has_prefix(klass,"Xdesx") &&
+        !wnck_window_get_transient(w)) {
+        char *path=desktopTitlebarPath(klass);
+        GtkWidget *entry=gtk_check_menu_item_new_with_label(T("使用系统标题栏"));
+        gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(entry),g_file_test(path,G_FILE_TEST_IS_REGULAR));
+        g_free(path);
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu),entry);
+        gtk_widget_show(entry);
+        g_signal_connect_object(entry,"toggled",G_CALLBACK(toggle_titlebar),w,0);
+    }
+    gtk_menu_item_set_submenu(GTK_MENU_ITEM(item(menu,T("更多窗口操作"))),other);
     if (key) XFree(key);
     return menu;
 }
@@ -72,6 +115,7 @@ static void highlight_task(GtkWidget *button,gpointer active) {
     else gtk_style_context_remove_class(style,"active");
 }
 static void active_task_changed(WnckScreen *screen,WnckWindow *previous,Panel *p) {
+    action("x-active-changed");
     queue_anchor(p);
     update_fullscreen(p);
     gtk_container_foreach(GTK_CONTAINER(p->tasks),highlight_task,wnck_screen_get_active_window(screen));

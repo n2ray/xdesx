@@ -12,9 +12,24 @@ on:
         description: Publish this APK in this repository
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
+  sdl2-runtime:
+    runs-on: ubuntu-24.04-arm
+    steps:
+    - uses: actions/checkout@v7
+    - name: Build SDL2 input runtime
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get build-dep -y libsdl2-dev || sudo apt-get install -y --no-install-recommends libasound2-dev libpulse-dev libpipewire-0.3-dev libsndio-dev libudev-dev libusb-1.0-0-dev libdbus-1-dev libibus-1.0-dev libwayland-dev libxkbcommon-dev libdrm-dev libgbm-dev libgl-dev libgles-dev libegl-dev libvulkan-dev libx11-dev libxcursor-dev libxext-dev libxi-dev libxfixes-dev libxrandr-dev libxss-dev libxxf86vm-dev libsamplerate0-dev libdecor-0-dev
+        sh linux/sdl2/build.sh "$RUNNER_TEMP/sdl"
+    - uses: actions/upload-artifact@v7
+      with:
+        name: guest-sdl2
+        path: ${{ runner.temp }}/sdl/xdesx-sdl2*.so
+
   guest-caret:
     runs-on: ubuntu-24.04-arm
     steps:
@@ -22,12 +37,93 @@ jobs:
     - name: Compile Ubuntu caret helper
       run: |
         sudo apt-get update -qq
-        sudo apt-get install -y --no-install-recommends libatspi2.0-dev libx11-dev
+        sudo apt-get install -y --no-install-recommends libatspi2.0-dev libx11-dev libgtk-3-dev
         cc -std=c11 -Wall -Wextra -Werror -O2 tools/xdesx/accessible-caret.c $(pkg-config --cflags --libs atspi-2 x11 gobject-2.0) -o xdesx-accessible-caret
+        cc -std=gnu11 -Wall -O2 linux/profile-ui/main.c $(pkg-config --cflags --libs gtk+-3.0 gio-unix-2.0) -o xdesx-profiles
     - uses: actions/upload-artifact@v7
       with:
         name: ubuntu-arm64-caret
-        path: xdesx-accessible-caret
+        path: |
+          xdesx-accessible-caret
+          xdesx-profiles
+
+  vendor-video:
+    runs-on: ubuntu-24.04-arm
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/cache@v5
+      id: cache
+      with:
+        path: build/vendor-video
+        key: arm64-resolute-video-${{ hashFiles('linux/chrome-zink/**') }}
+    - name: Identify Mesa sources
+      id: sources
+      run: echo "tree=$(git rev-parse HEAD:linux/chrome-zink)" >> "$GITHUB_OUTPUT"
+    - name: Reuse the identical beta.21 component
+      id: seed
+      if: steps.cache.outputs.cache-hit != 'true' && steps.sources.outputs.tree == '7b9ad40eea3fbb7e4d5f34eab5f6d6ee0321ff13'
+      continue-on-error: true
+      uses: actions/download-artifact@v7
+      with:
+        name: vendor-video
+        path: build/vendor-video
+        run-id: 46643246690
+        github-token: ${{ github.token }}
+    - if: steps.cache.outputs.cache-hit != 'true' && steps.seed.outcome != 'success'
+      run: |
+        mkdir -p build/vendor-video
+        docker run --rm -v "$PWD:/src:ro" -v "$PWD/build/vendor-video:/out" ubuntu:26.04 sh /src/linux/chrome-zink/external-video/build-backend.sh /out
+    - uses: actions/upload-artifact@v7
+      with:
+        name: vendor-video
+        path: build/vendor-video
+
+  vendor-glx:
+    runs-on: ubuntu-24.04-arm
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/cache@v5
+      id: cache
+      with:
+        path: build/vendor-glx
+        key: arm64-resolute-glx-${{ hashFiles('linux/chrome-zink/build-kopper.sh', 'linux/chrome-zink/vendor-glx.patch', 'linux/chrome-zink/vendor-video-fence.patch') }}
+    - name: Identify Mesa sources
+      id: sources
+      run: echo "tree=$(git rev-parse HEAD:linux/chrome-zink)" >> "$GITHUB_OUTPUT"
+    - name: Reuse the identical beta.21 component
+      id: seed
+      if: steps.cache.outputs.cache-hit != 'true' && steps.sources.outputs.tree == '7b9ad40eea3fbb7e4d5f34eab5f6d6ee0321ff13'
+      continue-on-error: true
+      uses: actions/download-artifact@v7
+      with:
+        name: vendor-glx
+        path: build/vendor-glx
+        run-id: 46643246690
+        github-token: ${{ github.token }}
+    - if: steps.cache.outputs.cache-hit != 'true' && steps.seed.outcome != 'success'
+      run: |
+        mkdir -p build/vendor-glx
+        docker run --rm -v "$PWD:/src:ro" -v "$PWD/build/vendor-glx:/out" ubuntu:26.04 sh /src/linux/chrome-zink/build-kopper.sh /out vendor-glx
+    - uses: actions/upload-artifact@v7
+      with:
+        name: vendor-glx
+        path: build/vendor-glx/libGLX_mesa.so.0
+
+  vendor-runtime:
+    runs-on: ubuntu-24.04-arm
+    steps:
+    - uses: actions/checkout@v7
+    - name: Build optional ARM64 vendor Vulkan runtime
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y patchelf ninja-build libdrm-dev libx11-xcb-dev libxcb-dri3-dev libxcb-present-dev libxcb-randr0-dev libxcb-shm0-dev libxcb-sync-dev libxrandr-dev libvulkan-dev libwayland-dev
+        mkdir -p "$RUNNER_TEMP/compute"
+        docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/compute:/out" gcc:15-trixie sh /src/linux/vendor-wsi/build-compute.sh /out
+        sh linux/vendor-wsi/build-runtime.sh "$RUNNER_TEMP/xdesx-vendor-v1.tgz" "$RUNNER_TEMP/compute"
+    - uses: actions/upload-artifact@v7
+      with:
+        name: vendor-runtime
+        path: ${{ runner.temp }}/xdesx-vendor-v1.tgz
 
   chrome-caret-test:
     runs-on: ubuntu-latest
@@ -52,7 +148,7 @@ jobs:
         '
 
   release:
-    needs: [guest-caret, chrome-caret-test]
+    needs: [guest-caret, chrome-caret-test, vendor-runtime, vendor-glx, vendor-video, sdl2-runtime]
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
@@ -95,6 +191,32 @@ jobs:
       with:
         name: ubuntu-arm64-caret
         path: lorie-app/src/main/assets/linux
+    - uses: actions/download-artifact@v7
+      with:
+        name: vendor-runtime
+        path: lorie-app/src/main/assets/linux
+    - uses: actions/download-artifact@v7
+      with:
+        name: guest-sdl2
+        path: lorie-app/src/main/assets/linux
+    - uses: actions/download-artifact@v7
+      with:
+        name: vendor-glx
+        path: lorie-app/src/main/assets/linux/xdesx-glx
+    - uses: actions/download-artifact@v7
+      with:
+        name: vendor-video
+        path: lorie-app/src/main/assets/linux/xdesx-video
+    - name: Package immutable Ubuntu GPU bundle
+      run: |
+        assets=lorie-app/src/main/assets/linux
+        bundle=$(mktemp -d)
+        tar -xzf "$assets/xdesx-vendor-v1.tgz" -C "$bundle"
+        mv "$assets/xdesx-glx" "$bundle/glx"
+        mv "$assets/xdesx-video" "$bundle/video"
+        rm "$assets/xdesx-vendor-v1.tgz"
+        tar -C "$bundle" -czf "$assets/xdesx-gpu.tgz" .
+        sha256sum "$assets/xdesx-gpu.tgz" | cut -d' ' -f1 > "$assets/xdesx-gpu.id"
     - name: Release key
       env:
         KEYSTORE_B64: ${{ secrets.XDESK_KEYSTORE_B64 }}

@@ -2,6 +2,13 @@
 static int ui_language=2;
 static const char *T(const char *source) {
     static const struct { const char *source,*en,*hant; } catalog[]={
+        {"Linux 图形驱动","Linux graphics driver","Linux 圖形驅動程式"},
+        {"高通原厂（实验）","Qualcomm (experimental)","高通原廠（實驗）"},
+        {"Vulkan 驱动","Vulkan driver","Vulkan 驅動程式"},
+        {"下次启动 Ubuntu 时生效。原厂模式下 Chrome 使用软件视频解码。","Applies the next time Ubuntu starts. Chrome uses software video decoding in Qualcomm mode.","下次啟動 Ubuntu 時生效。原廠模式下 Chrome 使用軟體影片解碼。"},
+        {"移动","Move","移動"},
+        {"使用系统标题栏","Use system title bar","使用系統標題列"},
+        {"更多窗口操作","More window actions","更多視窗操作"},
         {"跟随设置已变化。下次启动 Ubuntu 时会生效，也可以现在保存并重启。","A setting Ubuntu follows has changed. It will take effect the next time Ubuntu starts, or you can save and restart now.","跟隨設定已變更。下次啟動 Ubuntu 時會生效，也可以現在儲存並重新啟動。"},
         {"跟随 xdesx 语言","Use xdesx language","跟隨 xdesx 語言"},
         {"跟随手机时区","Use phone time zone","跟隨手機時區"},
@@ -77,6 +84,7 @@ static const char *T(const char *source) {
         {"从手机选择图片…", "Choose a photo…", "從手機選擇圖片…"},
         {"保存", "Save", "保存"},
         {"保留", "Keep", "保留"},
+        {"兼容性", "Compatibility", "相容性"},
         {"应用显示大小", "App display size", "應用程式顯示大小"},
         {"跟随桌面缩放", "Use desktop scale", "跟隨桌面縮放"},
         {"关闭并重新打开此应用后生效。", "Close and reopen this app to apply.", "關閉並重新開啟此應用程式後生效。"},

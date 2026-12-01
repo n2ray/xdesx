@@ -1,0 +1,788 @@
+#!/usr/bin/python3
+"""Launch a program with a per-app GPU profile.
+
+    xdesx-run [--gpu auto|qualcomm|turnip] [--app APP] -- PROGRAM [ARG ...]
+
+Without --app, a Steam app id is taken from SteamAppId or
+STEAM_COMPAT_APP_ID.  Profiles are one TOML file per app under
+$XDG_CONFIG_HOME/xdesx/profiles (or ~/.config/xdesx/profiles):
+
+    schema = 2
+    app = "desktop:example.desktop"
+    notes = "Optional setup instructions"
+
+    [run]
+    gpu = "auto"
+
+A profile only carries data.  Commands and environment variables are not
+accepted from profile files, including files imported from Download.
+
+The actual GPU switch is done by xdesx-gpu-run.  Profiles with a recipe are
+also checked against the DXVK files in the game's directory or Wine prefix
+before anything is started; on a vendor session the launch goes through
+xdesx-wine-vulkan so 32-bit Vulkan mappings are placed.
+"""
+
+import hashlib
+import hmac
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import sys
+import tempfile
+
+try:
+    import tomllib
+except ImportError:
+    sys.exit("xdesx-run: Python 3.11 or newer is required (tomllib)")
+
+
+SCHEMA = 2
+GPU_VALUES = ("auto", "qualcomm", "turnip")
+GPU_TO_POLICY = {"auto": "inherit", "qualcomm": "vendor", "turnip": "turnip"}
+MAX_PROFILE_BYTES = 16 * 1024
+MAX_DLL_BYTES = 64 * 1024 * 1024
+PROFILE_SUFFIX = ".toml"
+DOWNLOAD_DIR = "/mnt/phone/Download"
+
+# Read-only migration data for explicitly named schema-1 recipes.
+LEGACY_DIR = Path("/usr/local/share/xdesx/legacy-profiles")
+
+APP_DESKTOP_RE = re.compile(r"^desktop:[A-Za-z0-9][A-Za-z0-9._+@-]*\.desktop$")
+APP_STEAM_RE = re.compile(r"^steam:[1-9][0-9]{0,9}$")
+STEAM_ID_RE = re.compile(r"^[1-9][0-9]{0,9}$")
+
+
+class Failure(Exception):
+    """An expected error: print it and exit 1."""
+
+
+class Usage(Failure):
+    """Bad command line: print usage as well."""
+
+
+class Profile:
+    __slots__ = ("app", "gpu", "recipe", "notes", "dependencies")
+
+    def __init__(self, app, gpu="auto", recipe=None, notes="", dependencies=None):
+        self.app = app
+        self.gpu = gpu
+        self.recipe = recipe
+        self.notes = notes
+        self.dependencies = dependencies or {}
+
+
+USAGE = """\
+xdesx-run - run a program with a per-app GPU profile
+
+Usage:
+  xdesx-run [--gpu auto|qualcomm|turnip] [--app APP] -- PROGRAM [ARG ...]
+
+APP is desktop:NAME.desktop or steam:APPID.  Without --app, SteamAppId or
+STEAM_COMPAT_APP_ID is used when it holds an app id.  The GPU comes from
+--gpu, then the app's profile, then auto.
+
+Profiles:
+  xdesx-run profile set APP auto|qualcomm|turnip
+  xdesx-run profile show APP
+  xdesx-run profile export APP FILE
+  xdesx-run profile import FILE [--replace]
+  xdesx-run profile reset APP
+
+Profiles are kept in $XDG_CONFIG_HOME/xdesx/profiles (or
+~/.config/xdesx/profiles).  Import and export only accept a plain file name
+directly in /mnt/phone/Download.
+"""
+
+
+def validate_app(value):
+    if not isinstance(value, str):
+        raise Failure("the app id must be a string")
+    if len(value.encode("utf-8")) > 240:
+        raise Failure("the app id is too long")
+    if (value.startswith("desktop:") and value.endswith(".desktop") and len(value) > 16
+            and not any(ch in "/\\" or ord(ch) < 32 or ord(ch) == 127 for ch in value)):
+        return value
+    if APP_STEAM_RE.fullmatch(value):
+        if int(value[6:]) <= 0xFFFFFFFF:
+            return value
+    raise Failure(
+        "invalid app id %r (expected desktop:NAME.desktop or steam:APPID)" % value
+    )
+
+
+def validate_gpu(value):
+    if not isinstance(value, str) or value not in GPU_VALUES:
+        raise Failure(
+            "invalid GPU %r (expected one of: %s)" % (value, ", ".join(GPU_VALUES))
+        )
+    return value
+
+
+def toml_quote(value):
+    """Quote a string for the small, data-only TOML this script writes."""
+    out = ['"']
+    for char in value:
+        code = ord(char)
+        if char == '"':
+            out.append('\\"')
+        elif char == "\\":
+            out.append("\\\\")
+        elif char == "\n":
+            out.append("\\n")
+        elif char == "\r":
+            out.append("\\r")
+        elif char == "\t":
+            out.append("\\t")
+        elif code < 0x20 or code == 0x7F:
+            out.append("\\u%04x" % code)
+        else:
+            out.append(char)
+    out.append('"')
+    return "".join(out)
+
+
+def format_profile(profile):
+    lines = [
+        "schema = %d" % (3 if profile.dependencies else SCHEMA),
+        "app = %s" % toml_quote(profile.app),
+    ]
+    if profile.notes:
+        lines.append("notes = " + toml_quote(profile.notes))
+    lines.extend(["", "[run]", "gpu = " + toml_quote(profile.gpu)])
+    if profile.recipe:
+        lines.extend(["", "[qualcomm.wine32_placed]"])
+        lines.extend(toml_quote(k) + " = " + toml_quote(v)
+                     for k, v in sorted(profile.recipe.items()))
+    if profile.dependencies:
+        manual = profile.dependencies.get("manual", [])
+        lines.extend(["", "[dependencies]"])
+        if manual:
+            lines.append("manual = [" + ", ".join(map(toml_quote, manual)) + "]")
+        for key in ("steam_apps", "steam_tools"):
+            values = profile.dependencies.get(key, [])
+            if values:
+                quote = str if key == "steam_apps" else toml_quote
+                lines.append(key + " = [" + ", ".join(map(quote, values)) + "]")
+        packages = profile.dependencies.get("ubuntu", {})
+        if packages:
+            lines.extend(["", "[dependencies.ubuntu]"])
+            lines.extend(toml_quote(pkg) + " = " + toml_quote(ver) for pkg, ver in sorted(packages.items()))
+    return "\n".join(lines) + "\n"
+
+
+def config_home(env):
+    xdg = env.get("XDG_CONFIG_HOME")
+    if xdg and os.path.isabs(xdg):
+        return Path(xdg)
+    home = env.get("HOME")
+    if not home or not os.path.isabs(home):
+        raise Failure("cannot find the config directory (set HOME or XDG_CONFIG_HOME)")
+    return Path(home) / ".config"
+
+
+def profiles_dir(env):
+    return config_home(env) / "xdesx" / "profiles"
+
+
+def profile_path(env, app):
+    return profiles_dir(env) / (app.replace(":", ".", 1) + PROFILE_SUFFIX)
+
+
+def ensure_profiles_dir(env):
+    directory = profiles_dir(env)
+    try:
+        os.makedirs(directory, mode=0o700, exist_ok=True)
+        info = os.stat(directory)
+    except OSError as error:
+        raise Failure("cannot create %s: %s" % (directory, error))
+    if not stat.S_ISDIR(info.st_mode):
+        raise Failure("%s is not a directory" % directory)
+    if info.st_mode & 0o077:
+        try:
+            os.chmod(directory, 0o700)
+        except OSError as error:
+            raise Failure("cannot secure %s: %s" % (directory, error))
+    return directory
+
+
+def read_limited(path, limit):
+    flags = os.O_RDONLY
+    flags |= getattr(os, "O_CLOEXEC", 0) | os.O_NONBLOCK
+    flags |= getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as error:
+        raise Failure("cannot read %s: %s" % (path, error))
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise Failure("%s is not a regular file" % path)
+        if info.st_size > limit:
+            raise Failure("%s is larger than %d bytes" % (path, limit))
+        chunks = []
+        total = 0
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > limit:
+                raise Failure("%s is larger than %d bytes" % (path, limit))
+            chunks.append(chunk)
+        return b"".join(chunks)
+    except OSError as error:
+        raise Failure("cannot read %s: %s" % (path, error))
+    finally:
+        os.close(fd)
+
+
+def parse_profile(data, source, legacy_allowed=True):
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise Failure("%s is not UTF-8: %s" % (source, error))
+    try:
+        document = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        raise Failure("%s: invalid TOML: %s" % (source, error))
+
+    schema = document.get("schema")
+    if type(schema) is not int or schema not in ((1, 2, 3) if legacy_allowed else (2, 3)):
+        raise Failure("%s: unsupported schema" % source)
+    fields = {"requires"} if schema == 1 else {"notes", "qualcomm"}
+    if schema == 3:
+        fields.add("dependencies")
+    unknown = set(document) - {"schema", "app", "run"} - fields
+    if unknown:
+        raise Failure("%s: unsupported keys: %s" % (source, ", ".join(sorted(unknown))))
+    app = validate_app(document.get("app"))
+
+    run = document.get("run", {})
+    if not isinstance(run, dict):
+        raise Failure("%s: run must be a table" % source)
+    unknown = set(run) - {"gpu"}
+    if unknown:
+        raise Failure(
+            "%s: unsupported run key(s): %s" % (source, ", ".join(sorted(unknown)))
+        )
+    gpu = validate_gpu(run.get("gpu", "auto"))
+
+    notes = document.get("notes", "")
+    if not isinstance(notes, str) or len(notes) > 1024 or any(not c.isprintable() for c in notes):
+        raise Failure("notes must be a single line of up to 1024 printable characters")
+    recipe = None
+    if "requires" in document:
+        old = document["requires"]
+        if not isinstance(old, dict) or set(old) - {"recipe"}:
+            raise Failure("invalid legacy requirements")
+        if "recipe" in old:
+            name = old["recipe"]
+            if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,95}", name):
+                raise Failure("invalid legacy recipe name")
+            path = LEGACY_DIR / (name + ".toml")
+            migrated = parse_profile(read_limited(path, MAX_PROFILE_BYTES), str(path), False)
+            if migrated.app != app:
+                raise Failure("legacy recipe belongs to another app")
+            recipe, notes = migrated.recipe, migrated.notes
+    if "qualcomm" in document:
+        settings = document["qualcomm"]
+        if not isinstance(settings, dict) or set(settings) != {"wine32_placed"}:
+            raise Failure("unsupported Qualcomm setting")
+        recipe = settings["wine32_placed"]
+        if not isinstance(recipe, dict) or not 1 <= len(recipe) <= 8:
+            raise Failure("wine32_placed requires 1 to 8 DLL checksums")
+        for dll, digest in recipe.items():
+            if (not re.fullmatch(r"[A-Za-z0-9_-]{1,64}\.dll", dll) or
+                    not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)):
+                raise Failure("invalid DLL name or SHA-256")
+    dependencies = {}
+    if "dependencies" in document:
+        import xdesx_deps
+        dependencies = xdesx_deps.validate(document["dependencies"])
+    return Profile(app, gpu, recipe, notes, dependencies)
+
+
+def read_user_profile(env, app):
+    path = profile_path(env, app)
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise Failure("cannot inspect %s: %s" % (path, error))
+    if stat.S_ISLNK(info.st_mode):
+        raise Failure("%s is a symbolic link" % path)
+    if not stat.S_ISREG(info.st_mode):
+        raise Failure("%s is not a regular file" % path)
+    if info.st_size > MAX_PROFILE_BYTES:
+        raise Failure("%s is larger than %d bytes" % (path, MAX_PROFILE_BYTES))
+    if info.st_mode & 0o022:
+        raise Failure("%s is writable by other users" % path)
+    profile = parse_profile(read_limited(path, MAX_PROFILE_BYTES), str(path))
+    if profile.app != app:
+        raise Failure("%s belongs to %s, not %s" % (path, profile.app, app))
+    return profile
+
+
+def resolved_profile(env, app):
+    return read_user_profile(env, app) or Profile(app)
+
+
+def atomic_write(path, data, mode, replace=True):
+    directory = os.path.dirname(path) or "."
+    fd = -1
+    temporary = None
+    try:
+        fd, temporary = tempfile.mkstemp(prefix=".xdesx-run-", dir=directory)
+        if mode == 0o600:
+            os.fchmod(fd, mode)
+        handle = os.fdopen(fd, "wb")
+        fd = -1
+        with handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if replace:
+            os.replace(temporary, path)
+            temporary = None
+        else:
+            try:
+                os.link(temporary, path)
+            except FileExistsError:
+                raise SystemExit(3)
+
+        try:
+            dir_fd = os.open(directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
+        except OSError:
+            pass
+    except OSError as error:
+        raise Failure("cannot write %s: %s" % (path, error))
+    finally:
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        if temporary is not None:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+
+
+def write_user_profile(env, profile):
+    directory = ensure_profiles_dir(env)
+    path = profile_path(env, profile.app)
+    atomic_write(path, format_profile(profile).encode("utf-8"), 0o600)
+
+
+def validate_download_name(name):
+    if not isinstance(name, str) or not name.lower().endswith(".toml") or name.startswith("-"):
+        raise Failure("use a .toml filename in Download")
+    if os.path.isabs(name) or name != os.path.basename(name):
+        raise Failure("only a plain file name is allowed, not a path")
+    if name in (".", "..") or "/" in name or "\\" in name or "\0" in name:
+        raise Failure("invalid file name %r" % name)
+    if any(ord(char) < 0x20 for char in name):
+        raise Failure("invalid file name %r" % name)
+    if len(name.encode("utf-8")) > 255:
+        raise Failure("the file name is too long")
+    return name
+
+
+def download_root():
+    root = os.path.realpath(DOWNLOAD_DIR)
+    if not os.path.isdir(root):
+        raise Failure("%s is not a directory" % DOWNLOAD_DIR)
+    return root
+
+
+def download_path(name):
+    name = validate_download_name(name)
+    root = download_root()
+    path = os.path.join(DOWNLOAD_DIR, name)
+    if os.path.realpath(os.path.dirname(path)) != root:
+        raise Failure("%s is not directly inside %s" % (name, DOWNLOAD_DIR))
+    return path
+
+
+def cmd_profile_set(args, env):
+    if len(args) != 2:
+        raise Usage("profile set needs APP and a GPU")
+    app = validate_app(args[0])
+    gpu = validate_gpu(args[1])
+    previous = read_user_profile(env, app)
+    recipe = previous.recipe if previous is not None else None
+    write_user_profile(env, Profile(app, gpu, recipe, previous.notes if previous else "", previous.dependencies if previous else {}))
+    print("%s: gpu = %s" % (app, gpu))
+
+
+def cmd_profile_show(args, env):
+    if len(args) != 1:
+        raise Usage("profile show needs APP")
+    app = validate_app(args[0])
+    sys.stdout.write(format_profile(resolved_profile(env, app)))
+
+
+def cmd_profile_export(args, env):
+    if len(args) != 2:
+        raise Usage("profile export needs APP and FILE")
+    app = validate_app(args[0])
+    path = download_path(args[1])
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        info = None
+    except OSError as error:
+        raise Failure("cannot inspect %s: %s" % (path, error))
+    if info is not None:
+        if stat.S_ISLNK(info.st_mode):
+            raise Failure("%s is a symbolic link" % path)
+        if not stat.S_ISREG(info.st_mode):
+            raise Failure("%s is not a regular file" % path)
+    profile = resolved_profile(env, app)
+    atomic_write(path, format_profile(profile).encode("utf-8"), 0o644)
+    print(path)
+
+
+def cmd_profile_import(args, env):
+    replace = False
+    names = []
+    for arg in args:
+        if arg == "--replace":
+            if replace:
+                raise Usage("--replace given twice")
+            replace = True
+        elif arg.startswith("-"):
+            raise Usage("unknown option %r" % arg)
+        else:
+            names.append(arg)
+    if len(names) != 1:
+        raise Usage("profile import needs FILE")
+    path = download_path(names[0])
+    try:
+        info = os.lstat(path)
+    except OSError as error:
+        raise Failure("cannot inspect %s: %s" % (path, error))
+    if stat.S_ISLNK(info.st_mode):
+        raise Failure("%s is a symbolic link" % path)
+    if not stat.S_ISREG(info.st_mode):
+        raise Failure("%s is not a regular file" % path)
+    if info.st_size > MAX_PROFILE_BYTES:
+        raise Failure("%s is larger than %d bytes" % (path, MAX_PROFILE_BYTES))
+    if info.st_mode & (stat.S_ISUID | stat.S_ISGID):
+        raise Failure("%s has set-id bits" % path)
+
+    profile = parse_profile(read_limited(path, MAX_PROFILE_BYTES), str(path))
+    destination = profile_path(env, profile.app)
+    try:
+        os.lstat(destination)
+        exists = True
+    except FileNotFoundError:
+        exists = False
+    except OSError as error:
+        raise Failure("cannot inspect %s: %s" % (destination, error))
+    if exists and not replace:
+        raise Failure(
+            "%s already has a profile; use --replace to overwrite it" % profile.app
+        )
+    write_user_profile(env, profile)
+    print(profile.app)
+
+
+def cmd_profile_reset(args, env):
+    if len(args) != 1:
+        raise Usage("profile reset needs APP")
+    app = validate_app(args[0])
+    path = profile_path(env, app)
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        print("%s: no custom profile" % app)
+        return
+    except OSError as error:
+        raise Failure("cannot inspect %s: %s" % (path, error))
+    if stat.S_ISDIR(info.st_mode):
+        raise Failure("%s is a directory" % path)
+    try:
+        os.unlink(path)
+    except OSError as error:
+        raise Failure("cannot remove %s: %s" % (path, error))
+    print("%s: profile reset" % app)
+
+
+def cmd_profile(args, env):
+    if not args:
+        raise Usage("profile needs a command")
+    command, rest = args[0], args[1:]
+    if command == "set":
+        cmd_profile_set(rest, env)
+    elif command == "preview" and len(rest) == 1:
+        path = download_path(rest[0])
+        sys.stdout.write(format_profile(parse_profile(read_limited(path, MAX_PROFILE_BYTES), str(path))))
+    elif command == "show":
+        cmd_profile_show(rest, env)
+    elif command == "export":
+        cmd_profile_export(rest, env)
+    elif command == "import":
+        cmd_profile_import(rest, env)
+    elif command == "notes" and len(rest) == 1:
+        print(resolved_profile(env, validate_app(rest[0])).notes)
+    elif command == "reset":
+        cmd_profile_reset(rest, env)
+    elif command in ("-h", "--help"):
+        print(USAGE, end="")
+    else:
+        raise Usage("unknown profile command %r" % command)
+
+
+def detect_steam_app(env):
+    for key in ("SteamAppId", "STEAM_COMPAT_APP_ID"):
+        value = env.get(key, "")
+        if not isinstance(value, str):
+            continue
+        value = value.strip()
+        if STEAM_ID_RE.fullmatch(value) and int(value) <= 0xFFFFFFFF:
+            return "steam:" + value
+    return None
+
+
+def sha256_file(path):
+    flags = os.O_RDONLY
+    flags |= getattr(os, "O_CLOEXEC", 0) | os.O_NONBLOCK
+    flags |= getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as error:
+        raise Failure("cannot open %s: %s" % (path, error))
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise Failure("%s is not a regular file" % path)
+        if info.st_size > MAX_DLL_BYTES:
+            raise Failure("%s is larger than %d bytes" % (path, MAX_DLL_BYTES))
+        digest = hashlib.sha256()
+        while True:
+            chunk = os.read(fd, 1 << 20)
+            if not chunk:
+                break
+            digest.update(chunk)
+        return digest.hexdigest()
+    except OSError as error:
+        raise Failure("cannot read %s: %s" % (path, error))
+    finally:
+        os.close(fd)
+
+
+def verify_recipe(files, env):
+    root = env.get("STEAM_COMPAT_INSTALL_PATH") or os.getcwd()
+    for filename, expected in files.items():
+        path = os.path.join(root, filename)
+        if not hmac.compare_digest(sha256_file(path), expected):
+            raise Failure("%s: SHA-256 does not match the application profile" % path)
+
+
+def find_tool(name, env):
+    candidates = []
+    found = shutil.which(name, path=env.get("PATH"))
+    if found:
+        candidates.append(found)
+    candidates.append(os.path.join("/usr/local/bin", name))
+    candidates.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), name))
+    for candidate in candidates:
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    raise Failure("cannot find %s" % name)
+
+
+def dispatch(env, policy, program, arguments, recipe):
+    gpu_run = find_tool("xdesx-gpu-run", env)
+    command = [gpu_run, policy]
+    vendor = policy == "vendor" or (
+        policy == "inherit" and env.get("XDESX_VENDOR_VULKAN") == "1"
+    )
+    if recipe is not None and vendor:
+        command.append(find_tool("xdesx-wine-vulkan", env))
+    command.append(program)
+    command.extend(arguments)
+    try:
+        os.execvpe(gpu_run, command, env)
+    except OSError as error:
+        raise Failure("cannot launch %s: %s" % (program, error))
+
+
+def cmd_run(args, env):
+    gpu = None
+    app = None
+    index = 0
+    while index < len(args):
+        argument = args[index]
+        if argument == "--":
+            index += 1
+            break
+        if argument in ("-h", "--help"):
+            print(USAGE, end="")
+            return
+        if argument == "--gpu":
+            if index + 1 >= len(args):
+                raise Usage("--gpu needs a value")
+            gpu = args[index + 1]
+            index += 2
+            continue
+        if argument.startswith("--gpu="):
+            gpu = argument[len("--gpu=") :]
+            index += 1
+            continue
+        if argument == "--app":
+            if index + 1 >= len(args):
+                raise Usage("--app needs a value")
+            app = args[index + 1]
+            index += 2
+            continue
+        if argument.startswith("--app="):
+            app = argument[len("--app=") :]
+            index += 1
+            continue
+        if argument.startswith("-"):
+            raise Usage("unknown option %r" % argument)
+        break
+
+    program = args[index:]
+    if not program:
+        raise Usage("no program to run")
+
+    if gpu is not None:
+        validate_gpu(gpu)
+    if app is not None:
+        app = validate_app(app)
+    else:
+        app = detect_steam_app(env)
+
+    profile = resolved_profile(env, app) if app is not None else None
+    if gpu is None or gpu == "auto":
+        gpu = profile.gpu if profile is not None else "auto"
+    recipe = profile.recipe if profile is not None else None
+    if recipe is not None and (gpu == "qualcomm" or (gpu == "auto" and env.get("XDESX_VENDOR_VULKAN") == "1")):
+        verify_recipe(recipe, env)
+
+    dispatch(env, GPU_TO_POLICY[gpu], program[0], program[1:], recipe)
+
+
+CATALOG_URL = "https://raw.githubusercontent.com/n2ray/xdesx/main/profiles/"
+
+
+def catalog_fetch(name, limit):
+    from urllib.error import URLError
+    from urllib.request import urlopen
+    try:
+        with urlopen(CATALOG_URL + name, timeout=12) as response:
+            data = response.read(limit + 1)
+    except (OSError, URLError) as error:
+        raise Failure("GitHub: %s" % error)
+    if len(data) > limit:
+        raise Failure("GitHub response exceeds the size limit")
+    return data
+
+
+def catalog_filename(name):
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,180}\.toml", name):
+        raise Failure("invalid catalog filename")
+    return name
+
+
+def catalog_list():
+    try:
+        rows = tomllib.loads(catalog_fetch("index.toml", 512 * 1024).decode("utf-8"))["profile"]
+    except (KeyError, UnicodeError, tomllib.TOMLDecodeError) as error:
+        raise Failure("invalid catalog: %s" % error)
+    if not isinstance(rows, list) or len(rows) > 1024:
+        raise Failure("invalid catalog entries")
+    output = []
+    for row in rows:
+        if not isinstance(row, dict):
+            raise Failure("invalid catalog row")
+        app = validate_app(row.get("app"))
+        name = catalog_filename(row.get("file"))
+        digest = row.get("sha256")
+        if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
+            raise Failure("invalid catalog checksum")
+        labels = [row.get(k) for k in ("name", "tested")]
+        if not all(isinstance(v, str) and 0 < len(v) <= 512 and v.isprintable() for v in labels):
+            raise Failure("invalid catalog metadata")
+        output.append("\t".join([app, name + "@" + digest, *labels]))
+    print("\n".join(output))
+
+
+def cmd_catalog(args, env):
+    if args == ["list"]:
+        catalog_list()
+        return
+    if len(args) == 3 and args[0] == "preview":
+        app = validate_app(args[1])
+        name, _, digest = args[2].partition("@")
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise Failure("invalid catalog entry")
+        data = catalog_fetch(catalog_filename(name), MAX_PROFILE_BYTES)
+        if not hmac.compare_digest(hashlib.sha256(data).hexdigest(), digest):
+            raise Failure("catalog changed or checksum mismatch; reopen the catalog")
+    elif len(args) in (2, 3) and args[0] == "apply" and args[2:] in ([], ["--replace"]):
+        app = validate_app(args[1])
+        data = sys.stdin.buffer.read(MAX_PROFILE_BYTES + 1)
+        if len(data) > MAX_PROFILE_BYTES:
+            raise Failure("profile exceeds the size limit")
+    else:
+        raise Usage("catalog list | preview APP ENTRY | apply APP [--replace]")
+    profile = parse_profile(data, "GitHub profile", False)
+    if profile.app != app:
+        raise Failure("profile belongs to another application")
+    if args[0] == "preview":
+        sys.stdout.write(format_profile(profile))
+    else:
+        ensure_profiles_dir(env)
+        atomic_write(profile_path(env, app), format_profile(profile).encode(), 0o600,
+                     replace=args[2:] == ["--replace"])
+        print(app)
+
+
+def main(argv=None):
+    if argv is None:
+        argv = sys.argv[1:]
+    env = os.environ.copy()
+    try:
+        if not argv:
+            print(USAGE, end="", file=sys.stderr)
+            return 2
+        if argv[0] in ("-h", "--help"):
+            print(USAGE, end="")
+            return 0
+        if argv[0] == "deps":
+            import xdesx_deps
+            data = sys.stdin.buffer.read(MAX_PROFILE_BYTES + 1)
+            if len(data) > MAX_PROFILE_BYTES:
+                raise Failure("profile exceeds the size limit")
+            xdesx_deps.execute(argv[1:], parse_profile(data, "dependency check"), env, verify_recipe)
+        elif argv[0] == "catalog":
+            cmd_catalog(argv[1:], env)
+        elif argv[0] == "profile":
+            cmd_profile(argv[1:], env)
+        else:
+            cmd_run(argv, env)
+        return 0
+    except Usage as error:
+        print("xdesx-run: %s" % error, file=sys.stderr)
+        print(USAGE, end="", file=sys.stderr)
+        return 2
+    except (Failure, ValueError, OSError) as error:
+        print("xdesx-run: %s" % error, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

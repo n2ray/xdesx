@@ -1,3 +1,4 @@
+#include "titlebar-rule.h"
 // Included from client.c before clientFrame. Saved geometry is the decorated outer frame.
 static gboolean
 desktopReadPlacement(Client *c, GdkRectangle *frame, int *maximized)

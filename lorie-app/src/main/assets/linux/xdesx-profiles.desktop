@@ -1,0 +1,21 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Compatibility Profiles
+Name[zh_CN]=应用兼容性配置
+Name[zh_TW]=應用程式相容性設定
+GenericName=Per-app GPU profile editor
+GenericName[zh_CN]=按应用配置 GPU
+GenericName[zh_TW]=依應用程式設定 GPU
+Comment=Choose the GPU for a Steam game or desktop app, and back up its profile
+Comment[zh_CN]=为 Steam 游戏或桌面应用选择 GPU，并备份或恢复其配置
+Comment[zh_TW]=為 Steam 遊戲或桌面應用程式選擇 GPU，並備份或還原其設定
+Exec=/usr/local/bin/xdesx-profiles
+TryExec=/usr/local/bin/xdesx-profiles
+Icon=preferences-system
+Terminal=false
+Categories=Settings;System;
+Keywords=GPU;Vulkan;Steam;Profile;
+Keywords[zh_CN]=显卡;Vulkan;Steam;配置;
+Keywords[zh_TW]=顯示卡;Vulkan;Steam;設定;
+StartupNotify=true

@@ -1,0 +1,19 @@
+#version 450
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(set = 0, binding = 0, std430) readonly buffer Yuv { uint packed[]; };
+layout(set = 0, binding = 1, rgba8) writeonly uniform image2D target;
+layout(push_constant) uniform Format { uint width, height, stride, uvOffset; } frame;
+uint sampleByte(uint index) {
+    return (packed[index >> 2] >> ((index & 3u) * 8u)) & 255u;
+}
+void main() {
+    uvec2 at = gl_GlobalInvocationID.xy;
+    if (at.x >= frame.width || at.y >= frame.height) return;
+    float y = (float(sampleByte(at.y * frame.stride + at.x)) - 16.) / 219.;
+    uint uv = frame.uvOffset + (at.y / 2u) * frame.stride + (at.x & ~1u);
+    float cb = (float(sampleByte(uv)) - 128.) / 224.;
+    float cr = (float(sampleByte(uv + 1u)) - 128.) / 224.;
+    // Write native AR24 bytes. The direct GL texture view remaps red and blue.
+    imageStore(target, ivec2(at), vec4(y + 1.8556 * cb,
+               y - .187324 * cb - .468124 * cr, y + 1.5748 * cr, 1.));
+}

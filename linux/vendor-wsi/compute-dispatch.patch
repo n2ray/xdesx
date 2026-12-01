@@ -1,0 +1,58 @@
+--- a/layer/layer.cpp
++++ b/layer/layer.cpp
+@@ -23,6 +23,9 @@
+  */
+ 
+ #include <cassert>
++#include <dlfcn.h>
++#include <climits>
++#include <cstdlib>
+ #include <cstdio>
+ #include <cstring>
+ #include <array>
+@@ -1004,6 +1007,10 @@
+     * vkGetDeviceProcAddr for functions of disabled extensions.
+     */
+    auto &device_data = layer::device_private_data::get(*pDevice);
++   VkPhysicalDeviceProperties props{};
++   device_data.instance_data.disp.GetPhysicalDeviceProperties(physicalDevice, &props);
++   device_data.xdesx_compute_quirk = props.vendorID == 0x5143 && props.deviceID == 0x44050001 &&
++                                     props.driverVersion == 0x80320047u /* Qualcomm 0.800.71 */;
+    device_data.set_layer_frame_boundary_handling_enabled(should_layer_handle_frame_boundary_events);
+ 
+    result = device_data.set_device_enabled_extensions(pCreateInfo->ppEnabledExtensionNames,
+@@ -1237,6 +1244,8 @@
+ {
+    layer::populate_supported_layer_features(physical_device, *pFeatures);
+ }
++
++#include "compute-dispatch.inc"
+ 
+ #define GET_PROC_ADDR(func)      \
+    if (!strcmp(funcName, #func)) \
+@@ -1260,6 +1269,7 @@
+ wsi_layer_vkGetDeviceProcAddr(VkDevice device, const char *funcName) VWL_API_POST
+ {
+    auto &device_data = layer::device_private_data::get(device);
++   if (device_data.xdesx_compute_quirk) { GET_PROC_ADDR(vkCreateShaderModule); }
+    const uint64_t api_version = device_data.instance_data.api_version;
+    const bool core_1_1 = api_version >= VK_API_VERSION_1_1;
+    if (device_data.is_device_extension_enabled(VK_KHR_SWAPCHAIN_EXTENSION_NAME))
+@@ -1383,6 +1393,7 @@
+ 
+    auto &instance_data = layer::instance_private_data::get(instance);
+    GET_PROC_ADDR(vkEnumerateDeviceExtensionProperties);
++   GET_PROC_ADDR(vkCreateShaderModule);
+ 
+    const bool core_1_1 = instance_data.api_version >= VK_API_VERSION_1_1;
+    if ((instance_data.is_instance_extension_enabled(VK_KHR_DEVICE_GROUP_EXTENSION_NAME) &&
+--- a/layer/private_data.hpp
++++ b/layer/private_data.hpp
+@@ -936,6 +936,7 @@
+     */
+    bool is_device_extension_enabled(const char *extension_name) const;
+ 
++   bool xdesx_compute_quirk = false;
+    const device_dispatch_table disp;
+    instance_private_data &instance_data;
+    const PFN_vkSetDeviceLoaderData SetDeviceLoaderData;

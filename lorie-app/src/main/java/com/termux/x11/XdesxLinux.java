@@ -180,6 +180,11 @@ final class XdesxLinux implements AutoCloseable {
                 || sessionNeedsRegion(targetLanguage, targetZone);
     }
 
+    private void publishDriver() throws IOException {
+        publish("ubuntu-driver", linux.supportsVendorDriver()
+                ? (linux.vendorDriverSelected() ? "vendor" : "turnip") : "unavailable");
+    }
+
     private void publishRegion() throws IOException {
         String language = linux.ubuntuLanguageChoice(), zone = linux.ubuntuTimeZoneChoice();
         String systemLanguage = linux.systemUbuntuLanguage(), systemZone = linux.systemUbuntuTimeZone();
@@ -276,6 +281,7 @@ final class XdesxLinux implements AutoCloseable {
                 return;
             }
             if (verb.equals("status")) {
+                publishDriver();
                 storageStatus();
                 settingsRequested = true;
                 if (linux.installed() && linux.state() != BuiltinLinux.State.INSTALLING && linux.state() != BuiltinLinux.State.STOPPING) {
@@ -286,6 +292,11 @@ final class XdesxLinux implements AutoCloseable {
             }
             if (!linux.installed()) throw new IOException(context.getString(com.termux.x11.app.R.string.xu_install_ubuntu_in_settings_first));
             if (linux.state() == BuiltinLinux.State.INSTALLING || linux.state() == BuiltinLinux.State.STOPPING) return;
+            if (verb.equals("driver-vendor") || verb.equals("driver-turnip")) {
+                linux.selectVendorDriver(verb.equals("driver-vendor"));
+                publishDriver();
+                return;
+            }
             if (verb.startsWith("region-")) { applyRegion(verb.substring(7)); return; }
             if (verb.startsWith("ssh-")) { sshAction(verb.substring(4)); return; }
             if (verb.equals("reset") || verb.equals("remove")) {
@@ -309,13 +320,14 @@ final class XdesxLinux implements AutoCloseable {
             }
             if (verb.equals("refresh")) { refreshApps(); return; }
             boolean fullscreen = verb.startsWith("full-");
-            String key = keys.get(fullscreen ? verb.substring(5) : verb);
+            boolean editProfile = verb.startsWith("profile-");
+            String key = keys.get(editProfile ? verb.substring(8) : fullscreen ? verb.substring(5) : verb);
             if (key == null) throw new IOException(context.getString(com.termux.x11.app.R.string.xu_refresh_the_linux_application_list));
             long start=android.os.SystemClock.elapsedRealtime();
             boolean cold=startSession();
             long ready=android.os.SystemClock.elapsedRealtime();
             String startupId = fullscreen ? "xdesx-"+UUID.randomUUID() : "";
-            String result = apps.launch(key, startupId, TextUtils.join("\n", linux.xdesxCommand(desktop, "xdesk-launch")));
+            String result = apps.launch(key, startupId, TextUtils.join("\n", linux.xdesxCommand(desktop, "xdesk-launch")), editProfile);
             Log.i("XDesX","Linux app launch guest="+(cold?"cold":"warm")+" prepareMs="+(ready-start)
                     +" launchToPidMs="+(android.os.SystemClock.elapsedRealtime()-ready));
             if (result.startsWith("!")) throw new IOException(result.substring(1));

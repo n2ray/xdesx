@@ -594,6 +594,21 @@ final class BuiltinLinux {
         return containerCmd(null, script, env);
     }
 
+    boolean supportsVendorDriver() {
+        return gpu() && "xuanyuan".equals(android.os.Build.DEVICE) && android.os.Build.VERSION.SDK_INT == 36
+                && new File("/vendor/lib64/hw/vulkan.adreno.so").canRead();
+    }
+
+    boolean vendorDriverSelected() {
+        return supportsVendorDriver() && c.getSharedPreferences(PREFS, 0).getBoolean("vendor-vulkan", true);
+    }
+
+    void selectVendorDriver(boolean vendor) throws IOException {
+        if (vendor && !supportsVendorDriver()) throw new IOException("Unsupported Vulkan driver");
+        if (!c.getSharedPreferences(PREFS, 0).edit().putBoolean("vendor-vulkan", vendor).commit())
+            throw new IOException("Could not save the Vulkan driver selection");
+    }
+
     List<String> xdesxCommand(File desktop, String script) {
         return containerCmd(desktop, "/usr/local/bin/" + script, "XDESX_SHARED_X=1");
     }
@@ -610,9 +625,31 @@ final class BuiltinLinux {
         updateSystem(false);
         writeAsset("xdesk-asuser");
         writeAsset("xdesk-session");
+        writeAsset("xdesx-gpu-run");
+        writeAsset("xdesx-run");
+        writeAsset("xdesx_deps.py");
+        File legacyProfiles = new File(rootfs, "usr/local/share/xdesx/legacy-profiles");
+        legacyProfiles.mkdirs();
+        for (String name : c.getAssets().list("linux/legacy-profiles")) {
+            try (InputStream profile = c.getAssets().open("linux/legacy-profiles/" + name)) {
+                java.nio.file.Files.copy(profile, new File(legacyProfiles, name).toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+        writeAsset("xdesx-profiles");
+        File profileEntry = new File(rootfs, "usr/local/share/applications/xdesx-profiles.desktop");
+        profileEntry.getParentFile().mkdirs();
+        try (InputStream entry = c.getAssets().open("linux/xdesx-profiles.desktop")) {
+            java.nio.file.Files.copy(entry, profileEntry.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+        if (vendorDriverSelected()) prepareGpuBundle();
         writeAsset("xdesk-launch");
         writeAsset("xdesx-immodules.cache");
         writeAsset("xdesx-accessible-caret");
+        writeAsset("xdesx-sdl2.so");
+        writeAsset("xdesx-sdl2-standard.so");
+        writeAsset("xdesx-sdl2-extended.so");
+        writeAsset("xdesx-sdl2-probe");
         File module=new File(rootfs,"usr/local/lib/xdesx/im-vte-anchor.so");
         module.getParentFile().mkdirs();
         java.nio.file.Files.copy(new File(desktop,"guest/im-vte-anchor.so").toPath(),module.toPath(),
@@ -822,9 +859,22 @@ final class BuiltinLinux {
         new File(rootfs, "home/xdesk").mkdirs();  // the binding's place, in a system from before too
         cmd.add("-b"); cmd.add(home.getPath() + ":/home/xdesk");
         // GUI apps inherit the session's binds. The separate launch client only writes to its request pipe.
+        boolean vendorSession = vendorDriverSelected() && ((desktop != null && "/usr/local/bin/xdesk-session".equals(script))
+                || (xdesx() && "/usr/local/bin/xdesk-sshd".equals(script)));
+        if (vendorSession) {
+            for (String path : new String[]{"/system", "/system_ext", "/product", "/vendor", "/apex", "/linkerconfig"}) {
+                cmd.add("-b");
+                cmd.add(path);
+            }
+        }
         boolean userSession = "/usr/local/bin/xdesk-session".equals(script)
                 || "/usr/local/bin/xdesk-desktop".equals(script)
                 || "/usr/local/bin/xdesk-sshd".equals(script);
+        // This test build enables exit supervision only for an opted-in graphical session.
+        if (desktop != null && "/usr/local/bin/xdesk-session".equals(script)
+                && new File(home, ".config/burrow/robust-desktop").isFile()) {
+            cmd.add("--robust");
+        }
         boolean phoneStorage = userSession && PhoneStorage.bind(cmd, rootfs);
         File shared = XdesxFiles.sharedRoot(c);
         if (shared != null) {
@@ -847,6 +897,7 @@ final class BuiltinLinux {
         cmd.add("PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin");
         cmd.add("HOME=/root"); cmd.add("USER=root"); cmd.add("LOGNAME=root"); cmd.add("SHELL=/bin/bash");
         cmd.add("TERM=xterm-256color");
+        if (vendorSession) cmd.add("XDESX_VENDOR_VULKAN=1");
         if (phoneStorage) cmd.add("XDESK_PHONE_STORAGE=1");
         // English; the system's own locale (update-locale, /etc/default/locale) wins in xdesk-session
         cmd.add("LANG=en_US.UTF-8");
@@ -948,6 +999,30 @@ final class BuiltinLinux {
         marker.delete();
         if (shown) set(State.STARTING, c.getString(R.string.xd_bl_starting_x));
         if (!p.isAlive() && p.exitValue() != 0) appendLog("xdesk-update: exit " + p.exitValue());
+    }
+
+    private synchronized void prepareGpuBundle() throws IOException {
+        String id;
+        try (BufferedReader in = new BufferedReader(new java.io.InputStreamReader(
+                c.getAssets().open("linux/xdesx-gpu.id"), StandardCharsets.US_ASCII))) {
+            id = in.readLine();
+        }
+        if (id == null || !id.matches("[0-9a-f]{64}")) throw new IOException("Invalid GPU bundle ID");
+        File dir = new File(rootfs, "usr/local/lib/xdesx-gpu");
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cannot create GPU runtime directory");
+        File archive = new File(dir, id + ".tgz");
+        if (!new File(dir, id + "/.ready").isFile() && !archive.isFile()) {
+            File tmp = File.createTempFile("gpu-", ".part", dir);
+            try {
+                try (InputStream in = c.getAssets().open("linux/xdesx-gpu.tgz")) {
+                    java.nio.file.Files.copy(in, tmp.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+                java.nio.file.Files.move(tmp.toPath(), archive.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } finally { tmp.delete(); }
+        }
+        writeAsset("xdesx-gpu-env");
+        writeAsset("xdesx-wine-vulkan");
+        writeAsset("xdesx-gpu.id");
     }
 
     /** Scripts come with the app (assets/linux), so changing them needs no new image. */
@@ -1184,6 +1259,7 @@ final class BuiltinLinux {
                     catch (IOException e) { Log.w(TAG, "update before SSH", e); }
                 }
                 writeSshKeys();
+                if (xdesx() && vendorDriverSelected()) prepareGpuBundle();
                 writeAsset("xdesk-sshd");
                 ProcessBuilder b = new ProcessBuilder(containerCmd("/usr/local/bin/xdesk-sshd",
                     "XDESK_SSH_PORT=" + sshPort(), "XDESX_MANAGED_SSH=" + (xdesx() ? "1" : "0"), "XDESK_SSH_LAN=" + (sshLan() ? "1" : "0")));

@@ -1,0 +1,49 @@
+--- a/src/core/linux/SDL_udev.c
++++ b/src/core/linux/SDL_udev.c
+@@ -30,6 +30,8 @@
+ 
+ #ifdef SDL_USE_LIBUDEV
+ 
++#include "SDL_atomic.h"
++#include <errno.h>
+ #include <linux/input.h>
+ #include <sys/stat.h>
+ 
+@@ -44,6 +45,8 @@
+ 
+ #define _THIS SDL_UDEV_PrivateData *_this
+ static _THIS = NULL;
++/* Only a denied monitor is rate limited. A live monitor keeps its normal event path. */
++static SDL_atomic_t monitor_retry_after;
+ 
+ static SDL_bool SDL_UDEV_load_sym(const char *fn, void **addr);
+ static int SDL_UDEV_load_syms(void);
+@@ -118,6 +121,10 @@
+     int retval = 0;
+ 
+     if (!_this) {
++        Uint32 retry = (Uint32)SDL_AtomicGet(&monitor_retry_after);
++        if (retry && !SDL_TICKS_PASSED(SDL_GetTicks(), retry)) {
++            return SDL_SetError("udev monitor permission denied");
++        }
+         _this = (SDL_UDEV_PrivateData *)SDL_calloc(1, sizeof(*_this));
+         if (!_this) {
+             return SDL_OutOfMemory();
+@@ -139,12 +146,17 @@
+             return SDL_SetError("udev_new() failed");
+         }
+ 
++        errno = 0;
+         _this->udev_mon = _this->syms.udev_monitor_new_from_netlink(_this->udev, "udev");
+         if (!_this->udev_mon) {
++            if (errno == EACCES || errno == EPERM) {
++                SDL_AtomicSet(&monitor_retry_after, (int)(SDL_GetTicks() + 1000));
++            }
+             SDL_UDEV_Quit();
+             return SDL_SetError("udev_monitor_new_from_netlink() failed");
+         }
+ 
++        SDL_AtomicSet(&monitor_retry_after, 0);
+         _this->syms.udev_monitor_filter_add_match_subsystem_devtype(_this->udev_mon, "input", NULL);
+         _this->syms.udev_monitor_filter_add_match_subsystem_devtype(_this->udev_mon, "sound", NULL);
+         _this->syms.udev_monitor_enable_receiving(_this->udev_mon);

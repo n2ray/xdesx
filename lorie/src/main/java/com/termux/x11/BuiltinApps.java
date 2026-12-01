@@ -282,6 +282,10 @@ public final class BuiltinApps {
      * "!reason", like xdesk launch.
      */
     public String launch(String key, String startupId, String launchCommand) {
+        return launch(key, startupId, launchCommand, false);
+    }
+
+    public String launch(String key, String startupId, String launchCommand, boolean editProfile) {
         Entry e = entry(key);
         if (e == null) return "!No app " + key;
         String cmd = command(e.get("Exec"));
@@ -293,6 +297,8 @@ public final class BuiltinApps {
         argv.add("true".equals(e.get("Terminal")) ? "1" : "0");
         argv.add(e.get("Path"));
         argv.add(cmd);
+        argv.add(e.id + ".desktop");
+        if (editProfile) argv.add("edit-profile");
         try {
             ProcessBuilder pb = new ProcessBuilder(argv).redirectErrorStream(true);
             pb.environment().remove("CLASSPATH");

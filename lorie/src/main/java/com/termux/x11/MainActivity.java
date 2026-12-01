@@ -1293,7 +1293,7 @@ public class MainActivity extends AppCompatActivity {
         KeyInterceptor.recheck();
 
         // Pointer capture ends with focus, and only a focused window can ask for it
-        if (hasFocus && takeMouse)
+        if (hasFocus && (takeMouse || linuxGameCapture))
             setCapturingEnabled(true);
 
         // The system bars come back when the window loses focus.
@@ -1600,6 +1600,16 @@ public class MainActivity extends AppCompatActivity {
         getLorieView().setCursorHidden(nativePointer);
         getLorieView().setPointerIcon(nativePointer?desktopShape:PointerIcon.getSystemIcon(this,PointerIcon.TYPE_NULL));
     }
+    private boolean linuxGameCapture;
+    public void setLinuxGameCapture(boolean on) {
+        linuxGameCapture=on;
+        if (mInputHandler==null) return;
+        mInputHandler.linuxGameCapture=on;
+        mInputHandler.forcedCapture=takeMouse || on;
+        if (on) getLorieView().requestFocus();
+        setCapturingEnabled(hasWindowFocus() && (takeMouse || on));
+    }
+
     private static boolean takeMouse;
 
     public static void setTakeMouse(boolean on) {

@@ -432,6 +432,7 @@ public class TouchInputHandler {
 
     /** XDesk took over: capture whatever the preference says, see MainActivity.setTakeMouse. */
     public boolean forcedCapture;
+    public boolean linuxGameCapture;
 
     public void setCapturingEnabled(boolean enabled) {
         enabled &= mActivity.getLorieView().connected();
@@ -1054,10 +1055,13 @@ public class TouchInputHandler {
                             break;
                     }
 
-                    x *= mInjector.capturedPointerSpeedFactor * mMetrics.density;
-                    y *= mInjector.capturedPointerSpeedFactor * mMetrics.density;
-
-                    mInjector.sendCursorMove(x, y, true);
+                    if (linuxGameCapture) {
+                        mActivity.getLorieView().sendMouseEvent(x, y, -1, false, true);
+                    } else {
+                        x *= mInjector.capturedPointerSpeedFactor * mMetrics.density;
+                        y *= mInjector.capturedPointerSpeedFactor * mMetrics.density;
+                        mInjector.sendCursorMove(x, y, true);
+                    }
                     if (axis_relative_x && mTouchpadHandler != null)
                         mTouchpadHandler.mTapDetector.onTouchEvent(e);
                 }

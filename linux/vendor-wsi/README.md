@@ -1,0 +1,82 @@
+# Experimental Qualcomm Vulkan presentation on xdesx
+
+The Ubuntu process loads the device's Vulkan HAL through the glibc ICD from [taowen/libhybris](https://github.com/taowen/libhybris/tree/arlinux). The guest Vulkan loader supplies the XCB/Xlib surface and swapchain extensions through the patched Window System Integration layer. Keep the Android-facing libvulkan out of the glibc loader search path.
+
+## Build the guest layer
+
+Start from the X11-capable Window System Integration source in the DroidDeck system-vulkan-xclipse component. The tested licenses/wsi-source.tar.zst has SHA-256 `c4e12c7996672ef6e54f72ec441c12e19af107567e02ea3efffa84f6a5204d13`. From that extracted source tree:
+
+```sh
+git apply "$XDESX_SRC/linux/vendor-wsi/window-system-integration.patch"
+cp "$XDESX_SRC/linux/vendor-wsi/xdesx-ahb.inc" wsi/x11/
+cmake -S . -B out -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DVULKAN_CXX_INCLUDE="$VULKAN_HEADERS/include" \
+  -DBUILD_WSI_X11=ON -DBUILD_WSI_HEADLESS=OFF -DBUILD_WSI_WAYLAND=OFF \
+  -DBUILD_WSI_DISPLAY=OFF -DSELECT_EXTERNAL_ALLOCATOR=dma_buf_heaps \
+  -DWSIALLOC_MEMORY_HEAP_NAME=system -DKERNEL_HEADER_DIR=/usr/include
+cmake --build out
+```
+
+Use the resulting layer library and JSON in an isolated launch directory. Set the manifest's library_path to the built library, VK_LAYER_PATH to that directory, VK_INSTANCE_LAYERS to VK_LAYER_window_system_integration, VK_DRIVER_FILES to the glibc vendor ICD manifest and XDESX_AHB_WSI to 1 only for the test process. Run it in the dedicated vendor test Burrow session with the X server's Android UID. Ordinary Linux apps retain their configured driver.
+
+Each RGBA8 swapchain image gets one AHardwareBuffer allocation and one DRI3 import. The X server checks the socket peer UID, buffer shape, pixel format and usage. Present completion and idle handling come from the X11 layer. The current prototype waits on the render fence before presenting. Alpha-capable Chrome windows require support for X depth 32 on both ends of the import, even though RGB and ARGB windows both use 32 bits per pixel.
+
+## Xiaomi 15 Ultra, Adreno 830
+
+Ubuntu ARM64 Chrome, ANGLE Vulkan, X11, identical launch flags, local [WebGL Aquarium assets](https://github.com/WebGLSamples/WebGLSamples/tree/6d56695888ec72b1ef2674498e307f1ab4310226/aquarium). The WebGL drawing buffer measured 1024 × 1024 and the live scene contained 20,000 fish. The native Chrome X11 swapchain measured 2560 × 1551 on the vendor path. Times below are intervals between page animation callbacks over 20 seconds, including presentation pacing. GPU-only time and power were not measured.
+
+| Run order | Driver | xdesx beta | Frames | FPS | Median ms | P95 ms |
+|---|---|---|---:|---:|---:|---:|
+| 1 | Turnip | 7 | 309 | 15.43 | 66.7 | 83.4 |
+| 2 | Turnip | 7 | 322 | 16.10 | 66.6 | 83.4 |
+| 3 | Qualcomm 512.800.71 | 8 | 405 | 20.25 | 50.0 | 66.7 |
+| 4 | Qualcomm 512.800.71 | 8 | 401 | 20.05 | 50.0 | 66.7 |
+| 5 | Turnip | 8 | 320 | 15.97 | 66.6 | 83.4 |
+
+Both drivers were identified through Chrome and the live WebGL context. The vendor log recorded three successful DRI3/AHB imports and no GPU-process restart during the successful run. Pairs of XGetImage samples of the Aquarium client confirmed moving textured fish. [Turnip window sample](aquarium/turnip.png) · [Qualcomm window sample](aquarium/qualcomm.png). Camera and animation phases differ between captures.
+
+## beta.9 integration
+
+Linux settings select the driver for the next Ubuntu graphical session. The beta enables the Qualcomm choice on Xiaomi xuanyuan running Android 16 with KGSL and a readable vendor HAL. Only a selected graphical session receives the Android system mounts. The packaged guest libraries are unpacked on first use. Apps launched by the session inherit the vendor ICD and X11 WSI. The ARM64 build inputs are in build-runtime.sh. On images with the packaged Chrome Zink libraries, Chrome uses ANGLE/OpenGL and Zink over the selected Qualcomm Vulkan ICD. Other images use ANGLE/Vulkan. The vendor Chrome profile uses software video decode for this beta. Turnip retains the existing Chrome configuration. Use Ubuntu restart after saving work to apply a change immediately.
+
+The earlier isolated Chrome video experiment selected the hardware AV1 decoder through Zink but failed to import the output into Chrome's SharedImage. The direct ANGLE/Vulkan experiment used software decoding. The hardware video path and end-to-end beta.9 menu launch require on-device validation. [CPU, GPU and GBM import probes](probes/README.md)
+
+## Per-process Vulkan selection (P0, based on beta.21)
+
+From an Ubuntu desktop terminal, use `xdesx-gpu-run inherit|vendor|turnip PROGRAM [ARG ...]`.
+This starts a fresh process. In a vendor-enabled session the two explicit choices
+can run side by side. A Turnip-only session lacks the vendor system mounts and an
+explicit vendor request reports an error. Start a vendor-enabled session to use both.
+The desktop's saved preference continues to control the default for new applications.
+
+On Xiaomi 15 Ultra, two XCB vkcube processes loaded the Qualcomm HAL and
+libvulkan_freedreno respectively. Both rendered changing pixels after resize
+and after entering and leaving fullscreen on the 2560×1600 HDMI desktop.
+Closing the Turnip window left the Qualcomm window rendering. The launcher
+was staged in the running beta.21 Ubuntu session for this test. Application
+profiles, Chrome and Steam overrides have not been tested through this launcher.
+
+## Application profiles (beta.22)
+
+Open **Compatibility** from a Linux app's launcher context menu, or open
+**Compatibility Profiles** in the Linux application list. Linux desktop entries
+use their full desktop-file ID. Steam games use their numeric AppID independently
+of the Steam client. For a standard Steam library entry set its Launch Options to
+`xdesx-run -- %command%`. A custom compatibility tool can call xdesx-run before
+switching HOME/XDG_CONFIG_HOME to its game prefix.
+
+```sh
+xdesx-run --app desktop:blender.desktop -- blender
+xdesx-run --gpu turnip -- blender
+xdesx-run profile show steam:1291340
+xdesx-run profile export steam:1291340 Townscaper.toml
+xdesx-run profile import Townscaper.toml
+xdesx-run profile reset steam:1291340
+```
+
+Files are editable in `~/.config/xdesx/profiles/` (or under XDG_CONFIG_HOME).
+Phone imports and exports use the authorized `/mnt/phone/Download` folder;
+enable phone storage in Linux settings and restart Ubuntu if it is not mounted.
+Copying a profile transfers settings. Games, local Proton tools, DLLs and saves
+stay in their own locations. Close all instances of a single-instance app before
+testing a new selection.
