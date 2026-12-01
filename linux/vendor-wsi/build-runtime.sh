@@ -37,7 +37,7 @@ for lib in runtime/hybris/*.so*; do
  old=$(patchelf --print-rpath "$lib")
  patchelf --set-rpath '$ORIGIN/../deps'"${old:+:$old}" "$lib"
 done
-dest=@XDESX_GPU_DIR@
+dest=XDESX_GPU_BUNDLE_DIRECTORY
 sed -E "s@(\"library_path\"[[:space:]]*:[[:space:]]*)\"[^\"]+\"@\\1\"$dest/libVkLayer_window_system_integration.so\"@" build/VkLayer_window_system_integration.json >runtime/VkLayer_window_system_integration.json
 python3 - "$dest" <<'PYLAYER'
 import json, sys

@@ -13,7 +13,7 @@ export XDESX_GPU_DIR="$gpu_base/$gpu_id"
         trap 'rm -rf "$stage"' EXIT
         tar -xzf "$archive" -C "$stage" || exit 1
         for manifest in vendor.json xdesx-vendor-wsi.json VkLayer_window_system_integration.json; do
-            sed -i "s|@XDESX_GPU_DIR@|$XDESX_GPU_DIR|g" "$stage/$manifest" || exit 1
+            sed -i "s|XDESX_GPU_BUNDLE_DIRECTORY|$XDESX_GPU_DIR|g" "$stage/$manifest" || exit 1
         done
         chmod 755 "$stage" && touch "$stage/.ready" && mv -T "$stage" "$XDESX_GPU_DIR" || exit 1
         rm -f "$archive"
