@@ -1,0 +1,20 @@
+[[profile]]
+app = "steam:1291340"
+name = "Townscaper"
+tested = "Xiaomi 15 Ultra · Adreno 830 · Qualcomm Vulkan · DroidDeck-Proton 11-14.2 · x32 DXVK 2.6.2"
+file = "steam.1291340.toml"
+sha256 = "96e13fb63debf4c1018cb495ace039140f03c6f2cdef3aae074be0784def205c"
+
+[[profile]]
+app = "steam:10"
+name = "Counter-Strike 1.6"
+tested = "Xiaomi 15 Ultra · Adreno 830 · Mesa Turnip · Steam + DroidDeck-Proton"
+file = "steam.10.toml"
+sha256 = "2b9b9fa675f85311e7f5f2cf1c0c6b477b66663ad306585473128eac2ba32ef6"
+
+[[profile]]
+app = "desktop:google-chrome.desktop"
+name = "Google Chrome"
+tested = "Xiaomi 15 Ultra · Adreno 830 · Qualcomm Vulkan · VA-API H.264 720p30"
+file = "desktop.google-chrome.desktop.toml"
+sha256 = "2b8d3fcda03d60507cb65739968caf220d236fd77882cfe86d2702b1d7280f58"
