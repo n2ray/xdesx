@@ -15,9 +15,7 @@ mkdir -p "$dest"
 # Match the guest toolchain. Vulkan pNext chains carry heterogeneous structures.
 # GCC must preserve type-punned writes while forwarding the copied chain.
 docker run --rm -v "$work/hybris/vulkan/placed:/source:ro" -v "$src:/local:ro" \
-    -v "$headers:/headers:ro" ubuntu:26.04 sh -ec '
-        apt-get update -qq >&2
-        apt-get install -y --no-install-recommends gcc libc6-dev >&2
+    -v "$headers:/headers:ro" gcc:15-trixie sh -ec '
         gcc -std=gnu11 -O2 -fno-strict-aliasing -fPIC -fvisibility=hidden -shared \
             -I/headers -I/local /source/placed_layer.c -ldl -lpthread -o /tmp/placed.so
         cat /tmp/placed.so
