@@ -1004,6 +1004,7 @@ final class BuiltinLinux {
             } finally { tmp.delete(); }
         }
         writeAsset("xdesx-gpu-env");
+        writeAsset("xdesx-wine-vulkan");
         writeAsset("xdesx-gpu.id");
     }
 

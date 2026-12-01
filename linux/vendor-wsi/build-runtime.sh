@@ -25,6 +25,7 @@ tar --zstd -xf "$src/wsi-source.tar.zst" -C wsi
 cp "$src/xdesx-ahb.inc" wsi/wsi/x11/
 fetch https://codeload.github.com/KhronosGroup/Vulkan-Headers/tar.gz/8d6039a headers.tgz
 tar xf headers.tgz -C vh --strip-components=1
+sh "$src/placed/build.sh" "$work/vh/include" "$work/runtime/placed"
 cmake -S wsi -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVULKAN_CXX_INCLUDE="$work/vh/include" \
  -DBUILD_WSI_X11=ON -DBUILD_WSI_WAYLAND=OFF -DBUILD_WSI_DISPLAY=OFF -DBUILD_WSI_HEADLESS=OFF \
  -DSELECT_EXTERNAL_ALLOCATOR=dma_buf_heaps -DWSIALLOC_MEMORY_HEAP_NAME=system -DKERNEL_HEADER_DIR=/usr/include
