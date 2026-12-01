@@ -1,0 +1,18 @@
+name: Experimental Zink build
+on:
+  push:
+    branches: [experiment/beta27-driver-check]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04-arm
+    steps:
+    - uses: actions/checkout@v7
+    - run: |
+        mkdir -p build/vendor-video
+        docker run --rm -v "$PWD:/src:ro" -v "$PWD/build/vendor-video:/out" ubuntu:26.04 sh /src/linux/chrome-zink/external-video/build-backend.sh /out
+    - uses: actions/upload-artifact@v7
+      with:
+        name: experimental-zink
+        path: build/vendor-video/backend/termuxva_drv_video.so

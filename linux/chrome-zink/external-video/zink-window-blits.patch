@@ -1,0 +1,228 @@
+diff --git a/src/gallium/drivers/zink/zink_blit.c b/src/gallium/drivers/zink/zink_blit.c
+index e44e5882..e5da36d3 100644
+--- a/src/gallium/drivers/zink/zink_blit.c
++++ b/src/gallium/drivers/zink/zink_blit.c
+@@ -373,6 +373,7 @@ zink_blit(struct pipe_context *pctx,
+           const struct pipe_blit_info *info)
+ {
+    struct zink_context *ctx = zink_context(pctx);
++   struct zink_screen *screen = zink_screen(pctx->screen);
+    const struct util_format_description *src_desc = util_format_description(info->src.format);
+    const struct util_format_description *dst_desc = util_format_description(info->dst.format);
+ 
+@@ -416,6 +417,20 @@ zink_blit(struct pipe_context *pctx,
+       src_info.src.resource = &use_src->base.b;
+    }
+ 
++   /* The affected Adreno 830 driver can lose pixels when the swapchain image
++    * is written by partial color blits and then drawn into later in the same
++    * command buffer. Record the pending blits so the next draw to a swapchain
++    * attachment can submit them first. Recursive blits from the blitter must
++    * not re-arm this, and swapchain-to-swapchain copies are not the pattern.
++    */
++   if (screen->driver_workarounds.adreno830_partial_swapchain_blit_flush &&
++       !ctx->blitting &&
++       zink_is_swapchain(dst) &&
++       !zink_is_swapchain(src) &&
++       (info->mask & PIPE_MASK_RGBA) &&
++       !util_blit_covers_whole_resource(info))
++      ctx->partial_swapchain_blit_pending = true;
++
+    if (src_desc == dst_desc ||
+        src_desc->nr_channels != 4 || src_desc->layout != UTIL_FORMAT_LAYOUT_PLAIN ||
+        (src_desc->nr_channels == 4 && src_desc->channel[3].type != UTIL_FORMAT_TYPE_VOID)) {
+diff --git a/src/gallium/drivers/zink/zink_context.c b/src/gallium/drivers/zink/zink_context.c
+index cfcfb495..50ea8d36 100644
+--- a/src/gallium/drivers/zink/zink_context.c
++++ b/src/gallium/drivers/zink/zink_context.c
+@@ -4171,6 +4171,8 @@ reset_graphics_states(struct zink_context *ctx)
+    ctx->dd.bindless_bound = false;
+    ctx->di.bindless_refs_dirty = true;
+    ctx->index_buffer = NULL;
++   /* a new batch cannot contain the blits that armed the workaround */
++   ctx->partial_swapchain_blit_pending = false;
+    zink_set_atom_dirty(ctx, ZINK_ATOM_SAMPLE_LOCATIONS, ctx->base.screen->caps.programmable_sample_locations);
+    if (screen->info.dynamic_state2_feats.extendedDynamicState2PatchControlPoints) {
+       VKCTX(CmdSetPatchControlPointsEXT)(ctx->bs->cmdbuf, ctx->gfx_pipeline_state.dyn_state2.vertices_per_patch);
+@@ -4211,6 +4213,42 @@ flush_batch(struct zink_context *ctx, bool sync)
+    util_queue_fence_signal(&ctx->flush_fence);
+ }
+ 
++bool
++zink_maybe_flush_partial_swapchain_blits(struct zink_context *ctx)
++{
++   struct zink_screen *screen = zink_screen(ctx->base.screen);
++
++   if (!screen->driver_workarounds.adreno830_partial_swapchain_blit_flush)
++      return false;
++   if (!ctx->partial_swapchain_blit_pending || ctx->blitting || ctx->unordered_blitting)
++      return false;
++
++   /* only the drawable which received the blits needs the ordering: a draw
++    * into some other framebuffer does not hit the driver bug
++    */
++   bool targets_swapchain = false;
++   for (unsigned i = 0; i < ctx->fb_state.nr_cbufs; i++) {
++      struct pipe_resource *pres = ctx->fb_state.cbufs[i].texture;
++      if (pres && zink_is_swapchain(zink_resource(pres))) {
++         targets_swapchain = true;
++         break;
++      }
++   }
++   if (!targets_swapchain)
++      return false;
++
++   /* disarm before flushing so neither a clear/blit issued by the flush nor
++    * the re-dispatched draw can trigger this again
++    */
++   ctx->partial_swapchain_blit_pending = false;
++   /* submit the blits without waiting for the GPU: glFlush semantics, not
++    * glFinish. flush_batch() starts a new command buffer and resets the
++    * graphics state, so callers must use the batch-changed draw variant.
++    */
++   flush_batch(ctx, false);
++   return true;
++}
++
+ void
+ zink_flush_queue(struct zink_context *ctx)
+ {
+diff --git a/src/gallium/drivers/zink/zink_context.h b/src/gallium/drivers/zink/zink_context.h
+index aeb1a1db..9f98f7d5 100644
+--- a/src/gallium/drivers/zink/zink_context.h
++++ b/src/gallium/drivers/zink/zink_context.h
+@@ -188,6 +188,12 @@ unsigned
+ zink_update_rendering_info(struct zink_context *ctx);
+ void
+ zink_flush_queue(struct zink_context *ctx);
++
++/* Returns true if a pending partial swapchain blit batch was submitted, which
++ * means the caller must re-dispatch through the batch-changed draw path.
++ */
++bool
++zink_maybe_flush_partial_swapchain_blits(struct zink_context *ctx);
+ bool
+ zink_update_fbfetch(struct zink_context *ctx);
+ bool
+diff --git a/src/gallium/drivers/zink/zink_draw.cpp b/src/gallium/drivers/zink/zink_draw.cpp
+index 6ad97ca4..7ae8d15e 100644
+--- a/src/gallium/drivers/zink/zink_draw.cpp
++++ b/src/gallium/drivers/zink/zink_draw.cpp
+@@ -1296,6 +1296,16 @@ zink_draw_mesh_tasks(struct pipe_context *pctx, const struct pipe_grid_info *inf
+ 
+    struct zink_context *ctx = zink_context(pctx);
+    struct zink_screen *screen = zink_screen(pctx->screen);
++
++   if (BATCH_CHANGED) {
++      zink_maybe_flush_partial_swapchain_blits(ctx);
++   } else if (zink_maybe_flush_partial_swapchain_blits(ctx)) {
++      ctx->pipeline_changed[ZINK_PIPELINE_MESH] = true;
++      zink_select_draw_mesh_tasks(ctx);
++      pctx->draw_mesh_tasks(pctx, info);
++      return;
++   }
++
+    struct zink_batch_state *bs = ctx->bs;
+    unsigned work_count = ctx->work_count;
+ 
+@@ -1420,6 +1430,18 @@ zink_draw_vbo(struct pipe_context *pctx,
+               const struct pipe_draw_start_count_bias *draws,
+               unsigned num_draws)
+ {
++   struct zink_context *ctx = zink_context(pctx);
++   if (BATCH_CHANGED) {
++      zink_maybe_flush_partial_swapchain_blits(ctx);
++   } else if (zink_maybe_flush_partial_swapchain_blits(ctx)) {
++      /* the blits were just submitted and the graphics state was reset, so
++       * re-enter through the batch-changed variant
++       */
++      ctx->pipeline_changed[ZINK_PIPELINE_GFX] = true;
++      zink_select_draw_vbo(ctx);
++      pctx->draw_vbo(pctx, info, drawid_offset, indirect, draws, num_draws);
++      return;
++   }
+    zink_draw<HAS_MULTIDRAW, DYNAMIC_STATE, BATCH_CHANGED, ZINK_VBS_BOUND>(pctx, info, drawid_offset, indirect, draws, num_draws, NULL, 0);
+ }
+ 
+@@ -1436,6 +1458,15 @@ zink_draw_vbo_buffers(struct pipe_context *pctx,
+ 
+    struct zink_context *ctx = zink_context(pctx);
+ 
++   if (BATCH_CHANGED) {
++      zink_maybe_flush_partial_swapchain_blits(ctx);
++   } else if (zink_maybe_flush_partial_swapchain_blits(ctx)) {
++      ctx->pipeline_changed[ZINK_PIPELINE_GFX] = true;
++      zink_select_draw_vbo(ctx);
++      pctx->draw_vbo_buffers(pctx, dinfo, buffers, buffer_count, draws, num_draws);
++      return;
++   }
++
+    if (ctx->in_rp)
+       ctx->can_promote_depth_op = false;
+ 
+@@ -1513,6 +1544,16 @@ zink_draw_vertex_state(struct pipe_context *pctx,
+    dinfo.instance_count = 1;
+    dinfo.index.resource = vstate->input.indexbuf;
+    struct zink_context *ctx = zink_context(pctx);
++
++   if (BATCH_CHANGED) {
++      zink_maybe_flush_partial_swapchain_blits(ctx);
++   } else if (zink_maybe_flush_partial_swapchain_blits(ctx)) {
++      ctx->pipeline_changed[ZINK_PIPELINE_GFX] = true;
++      zink_select_draw_vbo(ctx);
++      pctx->draw_vertex_state(pctx, vstate, partial_velem_mask, info, draws, num_draws);
++      return;
++   }
++
+    struct zink_resource *res = zink_resource(vstate->input.vbuffer.buffer.resource);
+    zink_screen(ctx->base.screen)->buffer_barrier(ctx, res, VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT,
+                                 VK_PIPELINE_STAGE_VERTEX_INPUT_BIT);
+diff --git a/src/gallium/drivers/zink/zink_screen.c b/src/gallium/drivers/zink/zink_screen.c
+index 0af47549..206b6b9b 100644
+--- a/src/gallium/drivers/zink/zink_screen.c
++++ b/src/gallium/drivers/zink/zink_screen.c
+@@ -3329,6 +3329,18 @@ init_driver_workarounds(struct zink_screen *screen)
+ 
+    screen->driver_workarounds.srgb_dmabufs = zink_driverid(screen) != VK_DRIVER_ID_INTEL_OPEN_SOURCE_MESA;
+ 
++   /* Adreno 830 on Qualcomm's proprietary Vulkan driver (raw driverVersion
++    * 0x80320047) loses pixels when a run of partial color blits into the
++    * swapchain image is followed by a draw into the same image within one
++    * command buffer. Gating on the exact driver version keeps this away from
++    * other Qualcomm devices and from newer drivers which may have fixed it.
++    */
++   if (zink_driverid(screen) == VK_DRIVER_ID_QUALCOMM_PROPRIETARY &&
++       screen->info.props.driverVersion == 0x80320047 &&
++       strstr(screen->info.props.deviceName, "Adreno") &&
++       strstr(screen->info.props.deviceName, "830"))
++      screen->driver_workarounds.adreno830_partial_swapchain_blit_flush = true;
++
+    /* these drivers benefit from renderpass optimization */
+    switch (zink_driverid(screen)) {
+    case VK_DRIVER_ID_MESA_LLVMPIPE:
+diff --git a/src/gallium/drivers/zink/zink_types.h b/src/gallium/drivers/zink/zink_types.h
+index 465db5fd..b0492f93 100644
+--- a/src/gallium/drivers/zink/zink_types.h
++++ b/src/gallium/drivers/zink/zink_types.h
+@@ -1648,6 +1648,12 @@ struct zink_screen {
+       bool general_layout;
+       /* intel driver is somehow broken for srgb-compatible dmabufs...but only in mesa CI */
+       bool srgb_dmabufs;
++      /* Adreno 830 on the Qualcomm proprietary driver can lose pixels when a run
++       * of partial color blits into the swapchain image is followed by a draw
++       * into that same image in the same command buffer. Submit the blits before
++       * the draw; this is a flush, not a finish.
++       */
++      bool adreno830_partial_swapchain_blit_flush;
+    } driver_workarounds;
+ 
+    VkImageUsageFlags video_output_usage;
+@@ -1934,6 +1940,8 @@ struct zink_context {
+ 
+    bool transient_msrtss; //transient_attachments is for msrtss
+    bool has_swapchain;
++   /* a partial color blit into the swapchain image was recorded in this batch */
++   bool partial_swapchain_blit_pending;
+    bool pipeline_changed[ZINK_PIPELINE_MAX]; //gfx, compute, mesh
+ 
+    struct zink_shader *gfx_stages[MESA_SHADER_MESH_STAGES];
