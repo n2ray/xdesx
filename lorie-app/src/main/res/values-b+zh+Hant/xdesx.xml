@@ -56,4 +56,5 @@
     <string name="xu_notification_open_failed">無法在桌面視窗開啟這則通知。</string>
     <string name="xdesx_key_interceptor">xdesx 鍵盤輸入</string>
     <string name="xu_output_handoff_failed">桌面無法在此外接螢幕上開啟，可繼續在手機上使用。</string>
+    <string name="xu_phone_landscape_trackpad">手機橫向桌面使用觸控板</string>
 </resources>

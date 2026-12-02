@@ -464,7 +464,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         } catch(RemoteException | RuntimeException e){Log.w("XDesX","return displaced viewer",e);return false;}
     }
 
-    private boolean screenPressed;
+    private boolean screenPressed, landscapeTrackpad, viewportUsesTrackpad;
     private int lastPhoneRotation=-1;
     private void startPhoneDesktop() {
         if (external >= 0 || phoneMode || output()!=null) return;
@@ -512,6 +512,16 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         column.setOrientation(side?android.widget.LinearLayout.HORIZONTAL:android.widget.LinearLayout.VERTICAL);
         // The rail is on a physical edge, independently of the phone language.
         column.setLayoutDirection(side?View.LAYOUT_DIRECTION_LTR:View.LAYOUT_DIRECTION_LOCALE);
+        boolean useTrackpad=side && phoneMode && !carActive && landscapeTrackpad;
+        if (viewportUsesTrackpad!=useTrackpad) {
+            phoneViewport.reset();
+            pad.cancel();
+            padCycle.finish(true);
+            viewportUsesTrackpad=useTrackpad;
+            // Keep the desktop surface full-size. Only the active recognizer receives finger events.
+            phoneViewport.setOnTouchListener(useTrackpad ? (v,event) ->
+                    event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN) && pad.onTouchEvent(event) : null);
+        }
         int padVisibility=side && phoneMode && !carActive ? View.GONE : View.VISIBLE;
         if (padVisibility==View.GONE && pad.getVisibility()!=View.GONE) {
             pad.cancel();
@@ -863,6 +873,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         });
         layout.addView(mouse,new android.widget.FrameLayout.LayoutParams(1,1));
         idleMinutes=getSharedPreferences("xdesx-phone",MODE_PRIVATE).getInt("idle-minutes",5);
+        landscapeTrackpad=getSharedPreferences("xdesx-phone",MODE_PRIVATE).getBoolean("landscape-trackpad",false);
         panel=new XdesxPanelState(this, () -> { if (linux != null) linux.regionSourceChanged(); }, this::keyboardEnvironmentChanged);
         pad.setMacTracking(panel.macTracking);
         functionKeys=new PhoneFunctionKeys(layout,pad,phoneViewport,this::functionKey,this::phoneText,getString(com.termux.x11.app.R.string.xu_move_keys));
@@ -872,6 +883,12 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             public void startPhoneDesktop(){
                 if (phoneMode) {leavePhoneRequested=true; place();}
                 else XdesxActivity.this.startPhoneDesktop();
+            }
+            public boolean landscapeTrackpad(){return landscapeTrackpad;}
+            public void setLandscapeTrackpad(boolean enabled){
+                landscapeTrackpad=enabled;
+                getSharedPreferences("xdesx-phone",MODE_PRIVATE).edit().putBoolean("landscape-trackpad",enabled).apply();
+                sizePhoneScreen();
             }
             public void functionKeys(){XdesxActivity.this.functionKeys.toggle();}
             public void keyboard(){showPhoneKeyboard();}
@@ -1370,8 +1387,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         // uiMode belongs to the phone. Only apply the selected palette to our own surfaces.
         if (value<0 || value>2) return;
         panel.appearance=value;
-        panel.saveOptions();
         Style.applyAppearance(this, panel.isDark());
+        panel.saveOptions();
         applyControllerTheme();
         refreshPhoneControls();
     }

@@ -26,6 +26,8 @@ import java.util.Locale;
 /** Phone-only controls. The session owns the timeout, fullscreen transitions and IME. */
 final class XdesxPhoneControls {
     interface Actions {
+        boolean landscapeTrackpad();
+        void setLandscapeTrackpad(boolean enabled);
         boolean canStartPhoneDesktop();
         boolean usingPhoneDesktop();
         void startPhoneDesktop();
@@ -346,6 +348,19 @@ final class XdesxPhoneControls {
             row(body,text(R.string.xu_cancel),0,null,false,() -> sheet.dismiss());
         } else {
             if (actions.usingPhoneDesktop() || actions.canStartPhoneDesktop()) row(body,text(actions.usingPhoneDesktop() ? R.string.xu_leave_phone_desktop : R.string.xu_phone_desktop),R.drawable.xd_ic_display,null,false,() -> run(actions::startPhoneDesktop));
+            android.widget.Switch inputMode=new android.widget.Switch(host);
+            inputMode.setText(text(R.string.xu_phone_landscape_trackpad));
+            inputMode.setTextColor(ink());
+            inputMode.setTextSize(16);
+            inputMode.setSwitchPadding(dp(12));
+            inputMode.setPadding(dp(14),dp(8),dp(14),dp(8));
+            inputMode.setMinHeight(dp(56));
+            inputMode.setBackground(ripple(card(),16));
+            inputMode.setChecked(actions.landscapeTrackpad());
+            inputMode.setOnCheckedChangeListener((button,checked) -> actions.setLandscapeTrackpad(checked));
+            LinearLayout.LayoutParams modeParams=new LinearLayout.LayoutParams(MATCH,WRAP);
+            modeParams.topMargin=dp(4);
+            body.addView(inputMode,modeParams);
             row(body,text(R.string.xu_project_receiver),R.drawable.xd_ic_display,null,false,() -> run(actions::cast));
             row(body,text(R.string.xu_audio_output),R.drawable.xd_ic_sound,AudioRoute.get(host).shortLabel(),false,() -> {
                 if (AudioRoute.get(host).isCar()) android.widget.Toast.makeText(host,text(R.string.xd_output_car),

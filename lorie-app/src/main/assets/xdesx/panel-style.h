@@ -24,6 +24,7 @@ static void style_desktop(Panel *p) {
         "#xdesx-volume scale slider {background:@focus_ring;border:1px solid @surface;border-radius:50%%;box-shadow:none;}"
         "#xdesx-volume scale slider:hover,#xdesx-volume scale slider:active {background:@on_selected;}"
         "#xdesx-bar button {background:transparent;padding:0 %dpx;min-height:0;}"
+        "#xdesx-bar #xdesx-status-strip button {padding:0 %dpx;min-width:0;}"
         "#xdesx-bar .task {background:@card;} #xdesx-bar .task.active,#xdesx-settings .chosen,#xdesx-launcher button:checked {background:@accent;}"
         "#xdesx-settings button:hover,#xdesx-launcher button:hover,#xdesx-notifications button:hover,#xdesx-bar button:hover,popover button:hover,menuitem:hover {background:@hover;}"
         "#xdesx-settings #settings-nav {background:@surface;} #xdesx-settings #settings-nav row {color:@ink;padding:6px;border-radius:7px;margin:2px 6px;}"
@@ -72,7 +73,7 @@ static void style_desktop(Panel *p) {
         "#xdesx-settings button:disabled,#xdesx-settings entry:disabled {background:@md_card;color:@md_muted;border-color:@md_outline;opacity:0.60;}"
         "#xdesx-bar .task,#xdesx-launcher button.app-tile {border-radius:0.22em;} #xdesx-bar .task.active {background:@accent;color:@on_selected;font-weight:600;}"
         "#settings-nav .settings-group {color:@muted;font-size:0.85em;font-weight:600;margin:0.8em 0.9em 0.25em;}"
-        "menuitem {padding:5px 9px;}",colors->str,settings_colors,14*p->scale/100,8*p->scale/100,8*p->scale/100,22*p->scale/100,p->dark?"#ff827b":"#ba322e",7*p->scale/100);
+        "menuitem {padding:5px 9px;}",colors->str,settings_colors,14*p->scale/100,8*p->scale/100,8*p->scale/100,(5*p->scale+50)/100,22*p->scale/100,p->dark?"#ff827b":"#ba322e",7*p->scale/100);
     gtk_css_provider_load_from_data(p->css,css,-1,NULL);
     g_string_free(colors,TRUE);
     g_free(css);

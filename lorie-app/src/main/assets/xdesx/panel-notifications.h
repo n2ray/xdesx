@@ -227,7 +227,7 @@ static void notify_group_view(NotifyGroup *g) {
     gtk_widget_set_visible(g->arrow,g->count>1);
     gtk_widget_set_sensitive(g->toggle,g->count>1);
     gtk_widget_set_visible(g->read,g->unread>0);
-    gtk_widget_set_visible(g->clear,g->clearable>0);
+    gtk_widget_set_visible(g->clear,g->count>1 && g->clearable>0);
     atk_object_set_description(gtk_widget_get_accessible(g->toggle),
             g->expanded?T("折叠通知组"):T("展开通知组"));
 }
@@ -388,12 +388,11 @@ static void notify_page_free(gpointer data){
     g_free(v->anchor_group);g_free(v->anchor_row);g_free(v);
 }
 static gboolean bell_draw(GtkWidget *art,cairo_t *cr,Panel *p){
-    double scale=MIN(gtk_widget_get_allocated_width(art),gtk_widget_get_allocated_height(art))/22.;
-    cairo_translate(cr,(gtk_widget_get_allocated_width(art)-22*scale)/2,(gtk_widget_get_allocated_height(art)-22*scale)/2);
-    cairo_scale(cr,scale,scale);cairo_set_line_width(cr,1.6);if(p->dark)cairo_set_source_rgb(cr,.93,.94,.96);else cairo_set_source_rgb(cr,.12,.14,.16);
-    cairo_move_to(cr,4,16);cairo_curve_to(cr,8,13,4,5,11,5);cairo_curve_to(cr,18,5,14,13,18,16);cairo_close_path(cr);cairo_stroke(cr);
-    cairo_arc(cr,11,17,2,0,G_PI);cairo_stroke(cr);
-    if(p->notify_unread){cairo_set_source_rgb(cr,.82,.23,.21);cairo_arc(cr,17,5,3,0,2*G_PI);cairo_fill(cr);}
+    status_canvas(art,cr,p);
+    cairo_move_to(cr,2.8,14.4);cairo_curve_to(cr,6.5,11.5,3.4,3.2,10,3.2);
+    cairo_curve_to(cr,16.6,3.2,13.5,11.5,17.2,14.4);cairo_close_path(cr);cairo_stroke(cr);
+    cairo_arc(cr,10,15.1,2.1,0,G_PI);cairo_stroke(cr);
+    if(p->notify_unread){cairo_set_source_rgb(cr,.82,.23,.21);cairo_arc(cr,16,4,2.7,0,2*G_PI);cairo_fill(cr);}
     return FALSE;
 }
 static void size_notification_popup(Panel *p,GtkWidget *button,GtkWidget *w) {
@@ -438,10 +437,15 @@ static void show_notifications(GtkWidget *button,Panel *p){
     gtk_box_pack_end(GTK_BOX(header),clear,FALSE,FALSE,0);
     gtk_box_pack_end(GTK_BOX(header),v->read_all,FALSE,FALSE,0);
     gtk_box_pack_start(GTK_BOX(body),header,FALSE,FALSE,0);
-    v->confirm=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,4);
-    gtk_box_pack_start(GTK_BOX(v->confirm),notification_label(T("从手机清除这些通知？")),TRUE,TRUE,0);
-    gtk_box_pack_start(GTK_BOX(v->confirm),notify_inline(T("取消"),T("取消"),G_CALLBACK(notify_cancel_clear),v),FALSE,FALSE,0);
-    gtk_box_pack_start(GTK_BOX(v->confirm),notify_inline(T("清除"),T("清除"),G_CALLBACK(notify_confirm_clear),v),FALSE,FALSE,0);
+    v->confirm=gtk_box_new(GTK_ORIENTATION_VERTICAL,4);
+    GtkWidget *prompt=notification_label(T("从手机清除这些通知？"));
+    gtk_label_set_max_width_chars(GTK_LABEL(prompt),24);
+    gtk_box_pack_start(GTK_BOX(v->confirm),prompt,FALSE,FALSE,0);
+    GtkWidget *buttons=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,4);
+    gtk_widget_set_halign(buttons,GTK_ALIGN_END);
+    gtk_box_pack_start(GTK_BOX(buttons),notify_inline(T("取消"),T("取消"),G_CALLBACK(notify_cancel_clear),v),FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(buttons),notify_inline(T("清除"),T("清除"),G_CALLBACK(notify_confirm_clear),v),FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(v->confirm),buttons,FALSE,FALSE,0);
     gtk_box_pack_start(GTK_BOX(body),v->confirm,FALSE,FALSE,0);
     v->status=notification_label("");gtk_box_pack_start(GTK_BOX(body),v->status,FALSE,FALSE,0);
     v->access=notify_button("","notify-access");gtk_box_pack_start(GTK_BOX(body),v->access,FALSE,FALSE,0);

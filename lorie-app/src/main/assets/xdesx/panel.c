@@ -19,6 +19,7 @@
 typedef struct {
     GtkWidget *tasks, *task_scroll, *separator, *status, *logo, *network_icon, *power_icon, *settings, *stack, *sidebar;
     GtkWidget *clock, *volume, *volume_popup, *network_button;
+    GtkWidget *date_label, *clock_label, *date_art, *clock_art, *volume_art, *status_strip;
     GtkAdjustment *volume_level;
     int wifi_bars;
     int mouse,pad,padprofile,limit,reverse,remember,opened,battery,charging;
@@ -77,13 +78,29 @@ static void status_clicked(GtkButton *button, gpointer command) {
     (void)button;
     action(command);
 }
-static GtkWidget *panel_icon_button(Panel *p) {
+/* Center the visible glyphs; a font line box reserves extra room for descenders. */
+static gboolean draw_status_label(GtkWidget *label,cairo_t *cr,Panel *p) {
+    PangoLayout *layout=gtk_label_get_layout(GTK_LABEL(label));
+    PangoRectangle ink;
+    pango_layout_get_pixel_extents(layout,&ink,NULL);
+    double y=round((gtk_widget_get_allocated_height(label)-ink.height)/2.-ink.y);
+    if (label==p->date_label) y+=1;
+    gtk_render_layout(gtk_widget_get_style_context(label),cr,0,y,layout);
+    return TRUE;
+}
+static GtkWidget *panel_icon_button(Panel *p,GtkWidget **art,GtkWidget **label) {
     GtkWidget *button=gtk_button_new();
-    GtkWidget *image=gtk_drawing_area_new();
-    gtk_button_set_image(GTK_BUTTON(button),image);
-    gtk_button_set_always_show_image(GTK_BUTTON(button),TRUE);
+    GtkWidget *content=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,0);
+    gtk_container_add(GTK_CONTAINER(button),content);
+    *art=gtk_drawing_area_new();
+    gtk_box_pack_start(GTK_BOX(content),*art,FALSE,FALSE,0);
+    g_signal_connect(*art,"draw",G_CALLBACK(draw_shortcut),p);
+    if (label) {
+        *label=gtk_label_new(NULL);
+        g_signal_connect(*label,"draw",G_CALLBACK(draw_status_label),p);
+        gtk_box_pack_start(GTK_BOX(content),*label,FALSE,FALSE,0);
+    }
     gtk_widget_set_focus_on_click(button,FALSE);
-    g_signal_connect(image,"draw",G_CALLBACK(draw_shortcut),p);
     return button;
 }
 static void volume_changed(GtkAdjustment *level, Panel *p) {
@@ -383,8 +400,10 @@ static void refresh(Panel *p) {
             const char *num=strchr(parts[1],' ');
             if(num) p->battery=atoi(num+1);
             char **when=g_strsplit(parts[2],"\t",2);
-            gtk_button_set_label(GTK_BUTTON(p->status),when[0]);
-            gtk_button_set_label(GTK_BUTTON(p->clock),when[1]?when[1]:"");
+            gtk_label_set_text(GTK_LABEL(p->date_label),when[0]);
+            gtk_label_set_text(GTK_LABEL(p->clock_label),when[1]?when[1]:"");
+            atk_object_set_name(gtk_widget_get_accessible(p->status),when[0]);
+            atk_object_set_name(gtk_widget_get_accessible(p->clock),when[1]?when[1]:T("时钟"));
             g_strfreev(when);
             const char *summary=fields[5]?fields[5]:fields[2];
             gtk_widget_set_tooltip_text(p->network_button,summary);
@@ -401,17 +420,22 @@ static void refresh(Panel *p) {
             if(p->scale!=scale || palette_changed || !p->dpi_owner)publish_desktop_settings(p,scale);
             p->scale=scale;
             int icon=(24*scale+50)/100;
-            GtkWidget *buttons[]={p->status,p->clock,p->volume};
-            for (guint i=0;i<G_N_ELEMENTS(buttons);i++)
-                gtk_widget_set_size_request(gtk_button_get_image(GTK_BUTTON(buttons[i])),20*scale/100,20*scale/100);
-            gtk_widget_set_size_request(p->ime_art,24*scale/100,20*scale/100);gtk_widget_set_size_request(p->logo,icon,icon);gtk_widget_set_size_request(p->network_icon,24*scale/100,20*scale/100);
-            gtk_widget_set_size_request(p->power_icon,26*scale/100,20*scale/100);
+            GtkWidget *art[]={p->ime_art,p->volume_art,p->network_icon,p->power_icon,
+                              p->date_art,p->clock_art,p->bell_art};
+            int size=(20*scale+50)/100, inset=(5*scale+50)/100;
+            for (guint i=0;i<G_N_ELEMENTS(art);i++)
+                gtk_widget_set_size_request(art[i],size,size);
+            gtk_widget_set_margin_start(p->power_icon,inset);
+            gtk_widget_set_margin_end(p->power_icon,inset);
+            gtk_box_set_spacing(GTK_BOX(p->status_strip),(3*scale+50)/100);
+            gtk_widget_set_margin_start(p->date_label,(6*scale+50)/100);
+            gtk_widget_set_margin_start(p->clock_label,(6*scale+50)/100);
+            gtk_widget_set_size_request(p->logo,icon,icon);
             style_desktop(p);
             xfconf_channel_set_uint(xfconf_channel_get("xfce4-panel"),"/panels/panel-1/size",(36*scale+50)/100);
             char theme[32];snprintf(theme,sizeof(theme),"Xdesx%s%d",dark?"Dark":"",scale);
             xfconf_channel_set_string(xfconf_channel_get("xfwm4"),"/general/theme",theme);
             xfconf_channel_set_string(xfconf_channel_get("xfwm4"),"/general/title_alignment","left");
-            gtk_widget_set_size_request(p->bell_art,MAX(16,22*scale/100),MAX(16,22*scale/100));
             desktop_cursor(p);
             schedule_tasks(p);
             const char *font="Source Han Sans CN Bold 10";
@@ -506,9 +530,9 @@ static void construct(XfcePanelPlugin *plugin) {
     gtk_widget_set_focus_on_click(p->network_button,FALSE);
     gtk_container_add(GTK_CONTAINER(p->network_button),p->network_icon);
     g_signal_connect(p->network_button,"clicked",G_CALLBACK(status_clicked),"wifi-details");
-    p->status=panel_icon_button(p);
-    p->clock=panel_icon_button(p);
-    p->volume=panel_icon_button(p);
+    p->status=panel_icon_button(p,&p->date_art,&p->date_label);
+    p->clock=panel_icon_button(p,&p->clock_art,&p->clock_label);
+    p->volume=panel_icon_button(p,&p->volume_art,NULL);
     g_signal_connect(p->status,"clicked",G_CALLBACK(open_shortcut),"run/calendar-apps");
     g_signal_connect(p->clock,"clicked",G_CALLBACK(open_shortcut),"run/clock-apps");
     p->volume_level=g_object_ref_sink(gtk_adjustment_new(0,0,100,1,10,0));
@@ -525,18 +549,17 @@ static void construct(XfcePanelPlugin *plugin) {
     GtkWidget *bell=p->bell=gtk_button_new();p->bell_art=gtk_drawing_area_new();
     gtk_widget_set_focus_on_click(bell,FALSE);
     gtk_widget_set_tooltip_text(bell,T("通知中心"));gtk_container_add(GTK_CONTAINER(bell),p->bell_art);
-    gtk_box_pack_end(GTK_BOX(bar),bell,FALSE,FALSE,0);
-    gtk_box_pack_end(GTK_BOX(bar),p->clock,FALSE,FALSE,0);
-    gtk_box_pack_end(GTK_BOX(bar),p->status,FALSE,FALSE,0);
-    gtk_box_pack_end(GTK_BOX(bar),p->power_icon,FALSE,FALSE,0);
-    gtk_box_pack_end(GTK_BOX(bar),p->network_button,FALSE,FALSE,0);
-    gtk_box_pack_end(GTK_BOX(bar),p->volume,FALSE,FALSE,0);
+    p->status_strip=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,0);
+    gtk_widget_set_name(p->status_strip,"xdesx-status-strip");
+    gtk_box_pack_end(GTK_BOX(bar),p->status_strip,FALSE,FALSE,0);
     p->ime_button=gtk_button_new();
     p->ime_art=gtk_drawing_area_new();
     gtk_container_add(GTK_CONTAINER(p->ime_button),p->ime_art);
     g_signal_connect(p->ime_art,"draw",G_CALLBACK(draw_keyboard),p);
     gtk_widget_set_focus_on_click(p->ime_button,FALSE);
-    gtk_box_pack_end(GTK_BOX(bar),p->ime_button,FALSE,FALSE,2);
+    GtkWidget *items[]={p->ime_button,p->volume,p->network_button,p->power_icon,p->status,p->clock,bell};
+    for (guint i=0;i<G_N_ELEMENTS(items);i++)
+        gtk_box_pack_start(GTK_BOX(p->status_strip),items[i],FALSE,FALSE,0);
     g_signal_connect(p->ime_button,"clicked",G_CALLBACK(pick_ime),NULL);
     g_signal_connect(p->bell_art,"draw",G_CALLBACK(bell_draw),p);
     g_signal_connect(bell,"clicked",G_CALLBACK(show_notifications),p);
