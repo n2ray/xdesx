@@ -148,7 +148,6 @@ final class XdesxWindow {
         hostId=marker<0?null:c.substring(marker+1); requestFullscreen=fs; finished=f;
     }
     private int effectiveDpi(int desktop) {
-        calibrateWechat=false;
         if (mac()) return desktop;
         int slash=component.indexOf('/'),profile=component.lastIndexOf('@');
         if (slash<=0) return desktop;
@@ -160,7 +159,6 @@ final class XdesxWindow {
             int value=Integer.parseInt(fields[0]);
             int percent=fields.length>1 ? Integer.parseInt(fields[1]) : 100;
             if(percent<50 || percent>150)percent=100;
-            calibrateWechat=fields.length>2 && fields[2].equals("1");
             return Math.round((value>=96 && value<=640?value:desktop)*percent/100f);
         } catch (IOException | NumberFormatException ignored) { return desktop; }
     }
@@ -243,7 +241,6 @@ final class XdesxWindow {
             injector.xdesxWindowFocus(display,false);
         }
     }
-    private boolean calibrateWechat;
     private volatile boolean restartingWechat;
     private float fullscreenDpiRatio=1;
     private int dpi=160;
@@ -276,7 +273,7 @@ final class XdesxWindow {
 
     private String launchWechat(int w,int h,boolean restart) throws RemoteException {
         // A 400dp phone viewport gives WeChat's width-based avatars about 48dp.
-        int startupWidth=calibrateWechat ? Math.max(200,Math.round(400f*dpi/160)) : w;
+        int startupWidth=Math.min(w,Math.max(200,Math.round(400f*dpi/160)));
         try {
             return injector.startWechatSized(display,startupWidth,Math.max(h,startupWidth),dpi,restart);
         } finally {
@@ -331,7 +328,7 @@ final class XdesxWindow {
                     context.startActivity(intent,options.toBundle());
                 } else if (!hdmiFirst) {
                     tabletStart(w,h);
-                    String failure=component.equals(WECHAT) && calibrateWechat && w<=h ? launchWechat(w,h,false) : injector.startApp(component,display);
+                    String failure=component.equals(WECHAT) && w<=h ? launchWechat(w,h,false) : injector.startApp(component,display);
                     if (failure!=null) throw new IOException(failure);
                 }
                 if (!hdmiFirst || mac()) watchTask();

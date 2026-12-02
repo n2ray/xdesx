@@ -1084,28 +1084,8 @@ public class InjectorService extends IInjector.Stub {
             String[] stop=exec(5000,"/system/bin/am","force-stop","--user",Integer.toString(user.hashCode()),pkg);
             if (stop[0]!=null) return stop[0];
         }
-        String error=startApp(component,id);
-        if (error!=null) return error;
-        // The splash reports a launch before LauncherUI initializes its cached layout.
-        long until=SystemClock.elapsedRealtime()+5000;
-        do {
-            try {
-                Object atm=TaskMover.taskManager();
-                java.util.List<?> tasks=(java.util.List<?>)atm.getClass().getMethod("getAllRootTaskInfosOnDisplay",int.class).invoke(atm,id);
-                for(Object task:tasks){
-                    android.content.ComponentName top=(android.content.ComponentName)task.getClass().getField("topActivity").get(task);
-                    if(top!=null && component.equals(top.flattenToString()) && TaskMover.visible(task)){
-                        SystemClock.sleep(350);
-                        return null;
-                    }
-                }
-            } catch (ReflectiveOperationException | RuntimeException e) {
-                Log.w(TAG,"observing WeChat startup",e);
-                break;
-            }
-            SystemClock.sleep(100);
-        } while(SystemClock.elapsedRealtime()<until);
-        return "WeChat startup layout could not be confirmed";
+        // Keep the startup width until ActivityManager observes the real activity's first draw.
+        return startApp(component,id,true);
     }
 
     /** Always sets both: the system keeps a window display's forced size and density by its name, across windows. */
@@ -1693,6 +1673,10 @@ public class InjectorService extends IInjector.Stub {
 
     /** am start is what the prototype was tested with. Windowing mode 1 is full screen. */
     @Override public String startApp(String component, int displayId) {
+        return startApp(component, displayId, false);
+    }
+
+    private String startApp(String component, int displayId, boolean waitForDraw) {
         if (sessionOver) return OVER;
         int at = component.lastIndexOf('@');
         String user = at < 0 ? "current" : component.substring(at + 1);
@@ -1709,10 +1693,15 @@ public class InjectorService extends IInjector.Stub {
                     | Intent.FLAG_ACTIVITY_NO_ANIMATION | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
                 : Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED;
         String flags = Integer.toString(launchFlags);
-        String[] r = exec(AM_TIMEOUT_MS, "/system/bin/am", "start", "--user", user, "--display", String.valueOf(displayId), "--windowingMode", "1",
+        java.util.List<String> args = new java.util.ArrayList<>();
+        java.util.Collections.addAll(args, "/system/bin/am", "start");
+        if (waitForDraw) args.add("-W");
+        java.util.Collections.addAll(args, "--user", user, "--display", String.valueOf(displayId), "--windowingMode", "1",
             "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-f", flags, "-n", component);
+        String[] r = exec(waitForDraw ? Math.max(15000, AM_TIMEOUT_MS) : AM_TIMEOUT_MS, args.toArray(new String[0]));
         if (r[0] != null) return r[0];
         if (r[1].contains("Error")) return r[1].trim();
+        if (waitForDraw && !r[1].contains("Status: ok")) return "WeChat startup layout could not be confirmed";
         if (desktopWindow) AppDisplay.followWindowOrientation(displayId);
         return null;
     }

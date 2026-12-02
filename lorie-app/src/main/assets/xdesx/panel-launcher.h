@@ -69,8 +69,8 @@ static void edit_app_density(GtkButton *button,GtkWidget *tile) {
     g_autofree gchar *path=g_build_filename("config","android-dpi",identity,NULL);
     g_autofree gchar *saved=NULL;
     g_file_get_contents(path,&saved,NULL,NULL);
-    int value=0,percent=100,calibrate=0;
-    if(saved)sscanf(saved,"%d %d %d",&value,&percent,&calibrate);
+    int value=0,percent=100;
+    if(saved)sscanf(saved,"%d %d",&value,&percent);
     if(percent<50 || percent>150)percent=100;
     Launcher *l=g_object_get_data(G_OBJECT(tile),"launcher");
     int desktop_dpi=(160*l->panel->scale+50)/100;
@@ -100,11 +100,7 @@ static void edit_app_density(GtkButton *button,GtkWidget *tile) {
     gtk_box_pack_start(GTK_BOX(row),gtk_label_new("DPI"),FALSE,FALSE,0);
     gtk_box_pack_start(GTK_BOX(row),spin,TRUE,TRUE,0);
     gtk_box_pack_start(GTK_BOX(box),row,FALSE,FALSE,0);
-    GtkWidget *calibration=NULL;
     if(!strcmp(identity,"com.tencent.mm")){
-        calibration=gtk_check_button_new_with_label(T("校准微信单栏布局"));
-        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(calibration),calibrate==1);
-        gtk_box_pack_start(GTK_BOX(box),calibration,FALSE,FALSE,0);
         gtk_dialog_add_button(GTK_DIALOG(dialog),T("保存并重启微信"),GTK_RESPONSE_APPLY);
     }
     gtk_widget_show_all(dialog);
@@ -112,8 +108,8 @@ static void edit_app_density(GtkButton *button,GtkWidget *tile) {
     if(response==GTK_RESPONSE_OK || response==GTK_RESPONSE_APPLY){
         gtk_spin_button_update(GTK_SPIN_BUTTON(spin));
         int dpi=gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(follow))?0:gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(spin));
-        char str[32];g_snprintf(str,sizeof(str),"%d %d %d",dpi,
-                (int)gtk_range_get_value(GTK_RANGE(slider)),calibration && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(calibration)));
+        char str[32];g_snprintf(str,sizeof(str),"%d %d",dpi,
+                (int)gtk_range_get_value(GTK_RANGE(slider)));
         if(g_mkdir_with_parents("config/android-dpi",0700)!=0 || !g_file_set_contents(path,str,-1,NULL))
             g_warning("Could not save app DPI");
         else action(response==GTK_RESPONSE_APPLY?"wechat-size-restart":"app-density");
