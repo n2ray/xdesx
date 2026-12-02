@@ -117,7 +117,7 @@ final class XdesxRuntime {
         } else path("titles/"+index+".icon").delete();
     }
     // Resolve the role on Android, then launch its regular catalog window on X11.
-    private void writeShortcut(String name, Intent intent, List<AppCatalog.App> entries) throws IOException {
+    private void writeShortcut(String name, Intent intent, List<AppCatalog.App> entries, Map<String,String> icons) throws IOException {
         PackageManager pm=context.getPackageManager();
         Set<String> handlers=new HashSet<>();
         for (ResolveInfo hit:pm.queryIntentActivities(intent,0)) handlers.add(hit.activityInfo.packageName);
@@ -126,7 +126,7 @@ final class XdesxRuntime {
         for (int i=0;i<entries.size();i++) {
             AppCatalog.App app=entries.get(i);
             if (app.inOtherProfile() || !handlers.remove(app.packageName)) continue;
-            String row=i+"\t"+app.label.replaceAll("[\t\r\n]"," ")+"\n";
+            String row=i+"\t"+app.label.replaceAll("[\t\r\n]"," ")+"\t"+icons.getOrDefault(app.packageInUser(),"applications-other")+"\n";
             if (preferred!=null && app.packageName.equals(preferred.activityInfo.packageName)) {
                 choices.setLength(0);
                 choices.append(row);
@@ -142,17 +142,11 @@ final class XdesxRuntime {
         StringBuilder menu=new StringBuilder();
         AppCatalog catalog=AppCatalog.get(context);
         List<AppCatalog.App> entries=catalog.scan();
-        Set<String> clonedPackages=new HashSet<>();
-        for (AppCatalog.App app:entries) {
-            if (app.cloneProfile) clonedPackages.add(app.packageName);
-        }
         Map<String,String> notificationIcons=new HashMap<>();
         for (AppCatalog.App app:entries) {
             int i=apps.size();
             apps.add(app.component());
             String label=app.label.replaceAll("[\\t\\r\\n]", " ");
-            if (!app.inOtherProfile() && clonedPackages.contains(app.packageName))
-                label=context.getString(com.termux.x11.app.R.string.xdesx_original_app,label);
             String icon=launcherIcon(catalog,app);
             if(icon.startsWith("/")) notificationIcons.putIfAbsent(app.packageInUser(),icon);
             text("titles/"+i,label);
@@ -161,8 +155,8 @@ final class XdesxRuntime {
             windowIcon(i,icon);
             menu.append(i).append('\t').append(label).append('\t').append(icon).append("\tandroid\t").append(app.component()).append('\n');
         }
-        writeShortcut("calendar-apps",new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR),entries);
-        writeShortcut("clock-apps",new Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS),entries);
+        writeShortcut("calendar-apps",new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR),entries,notificationIcons);
+        writeShortcut("clock-apps",new Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS),entries,notificationIcons);
         notifications.setIcons(notificationIcons);
         int mac=apps.size();
         apps.add(new ComponentName(context,XdesxMacActivity.class).flattenToString());

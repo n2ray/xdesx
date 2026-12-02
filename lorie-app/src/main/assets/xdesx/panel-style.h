@@ -17,8 +17,12 @@ static void style_desktop(Panel *p) {
         "@define-color md_outline @divider; @define-color md_primary @focus_ring; @define-color md_selected @accent;";
     g_object_set(gtk_settings_get_default(),"gtk-application-prefer-dark-theme",p->dark,NULL);
     char *css=g_strdup_printf("%s %s * {font-family:'Source Han Sans CN','Noto Sans CJK SC',sans-serif;font-size:%dpx;}"
-        ".xfce4-panel,#xdesx-bar,#xdesx-launcher,#xdesx-notifications,#xdesx-settings,menu,popover {background:@surface;color:@ink;}"
+        ".xfce4-panel,#xdesx-bar,#xdesx-launcher,#xdesx-notifications,#xdesx-volume,#xdesx-settings,menu,popover {background:@surface;color:@ink;}"
         "button,entry,menuitem {color:@ink;} #xdesx-launcher button,#xdesx-notifications button,#xdesx-settings button,popover button,#xdesx-bar button {background:@card;color:@ink;border:0;box-shadow:none;border-radius:6px;padding:4px %dpx;}"
+        "#xdesx-volume scale trough {background:@divider;border:0;border-radius:4px;box-shadow:none;min-height:4px;}"
+        "#xdesx-volume scale highlight {background:@focus_ring;border:0;border-radius:4px;box-shadow:none;}"
+        "#xdesx-volume scale slider {background:@focus_ring;border:1px solid @surface;border-radius:50%%;box-shadow:none;}"
+        "#xdesx-volume scale slider:hover,#xdesx-volume scale slider:active {background:@on_selected;}"
         "#xdesx-bar button {background:transparent;padding:0 %dpx;min-height:0;}"
         "#xdesx-bar .task {background:@card;} #xdesx-bar .task.active,#xdesx-settings .chosen,#xdesx-launcher button:checked {background:@accent;}"
         "#xdesx-settings button:hover,#xdesx-launcher button:hover,#xdesx-notifications button:hover,#xdesx-bar button:hover,popover button:hover,menuitem:hover {background:@hover;}"

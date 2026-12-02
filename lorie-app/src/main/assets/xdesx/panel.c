@@ -97,8 +97,10 @@ static void show_volume(GtkButton *button, Panel *p) {
     XfcePanelPlugin *plugin=XFCE_PANEL_PLUGIN(gtk_widget_get_ancestor(anchor,XFCE_TYPE_PANEL_PLUGIN));
     GtkWidget *window=p->volume_popup=gtk_window_new(GTK_WINDOW_TOPLEVEL);
     g_object_add_weak_pointer(G_OBJECT(window),(gpointer*)&p->volume_popup);
+    gtk_widget_set_name(window,"xdesx-volume");
     gtk_window_set_title(GTK_WINDOW(window),T("媒体音量"));
     GtkWidget *slider=gtk_scale_new(GTK_ORIENTATION_HORIZONTAL,p->volume_level);
+    gtk_scale_set_draw_value(GTK_SCALE(slider),FALSE);
     gtk_scale_set_digits(GTK_SCALE(slider),0);
     gtk_widget_set_size_request(slider,MAX(160,160*p->scale/100),-1);
     atk_object_set_name(gtk_widget_get_accessible(slider),T("媒体音量"));
@@ -253,7 +255,17 @@ static void open_shortcut(GtkWidget *button, gpointer path) {
         *label++=0;
         if (!rows[1]) { launch_window(*row,FALSE,FALSE); return; }
         if (!menu) menu=gtk_menu_new();
-        GtkWidget *entry=item(menu,label);
+        char *icon=strchr(label,'\t');
+        if (icon) *icon++=0;
+        GdkPixbuf *pixbuf=icon && g_path_is_absolute(icon)?gdk_pixbuf_new_from_file_at_scale(icon,24,24,TRUE,NULL):NULL;
+        GtkWidget *image=pixbuf?gtk_image_new_from_pixbuf(pixbuf):gtk_image_new_from_icon_name("applications-other",GTK_ICON_SIZE_MENU);
+        g_clear_object(&pixbuf);
+        GtkWidget *entry=gtk_menu_item_new();
+        GtkWidget *row_box=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+        gtk_box_pack_start(GTK_BOX(row_box),image,FALSE,FALSE,0);
+        gtk_box_pack_start(GTK_BOX(row_box),gtk_label_new(label),FALSE,FALSE,0);
+        gtk_container_add(GTK_CONTAINER(entry),row_box);
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu),entry);
         char *id=g_strdup(*row);
         g_object_set_data_full(G_OBJECT(entry),"shortcut-id",id,g_free);
         g_signal_connect(entry,"activate",G_CALLBACK(launch),id);
