@@ -241,7 +241,6 @@ final class XdesxWindow {
             injector.xdesxWindowFocus(display,false);
         }
     }
-    private volatile boolean restartingWechat;
     private float fullscreenDpiRatio=1;
     private int dpi=160;
     synchronized void density(int value) {
@@ -271,32 +270,16 @@ final class XdesxWindow {
     }
     private static final String WECHAT="com.tencent.mm/com.tencent.mm.ui.LauncherUI";
 
-    private String launchWechat(int w,int h,boolean restart) throws RemoteException {
+    private String launchWechat(int w,int h) throws RemoteException {
         // A 400dp phone viewport gives WeChat's width-based avatars about 48dp.
         int startupWidth=Math.min(w,Math.max(200,Math.round(400f*dpi/160)));
         try {
-            return injector.startWechatSized(display,startupWidth,Math.max(h,startupWidth),dpi,restart);
+            return injector.startWechatSized(display,startupWidth,Math.max(h,startupWidth),dpi,false);
         } finally {
             applyLogical(w,h);
         }
     }
 
-    synchronized boolean restartWechat(java.util.function.Consumer<String> report) {
-        if (!component.equals(WECHAT) || !notificationReady() || reader.getWidth()>reader.getHeight() || restartingWechat) return false;
-        restartingWechat=true;
-        new Thread(() -> {
-            String error=null;
-            try {
-                synchronized (this) {
-                    if (!stopped && !nativeFullscreen && reader!=null)
-                        error=launchWechat(reader.getWidth(),reader.getHeight(),true);
-                }
-            } catch (RemoteException | RuntimeException e) { error=e.toString(); }
-            finally { restartingWechat=false; }
-            if(error!=null)report.accept(error);
-        },"xdesx-wechat-size").start();
-        return true;
-    }
     private boolean tabletRule() { return component.startsWith("com.tencent.mm/"); }
     /** Before starting the app on a display of w x h: see logical() and IInjector.xdesxTabletStart. */
     private void tabletStart(int w,int h) throws RemoteException {
@@ -328,7 +311,7 @@ final class XdesxWindow {
                     context.startActivity(intent,options.toBundle());
                 } else if (!hdmiFirst) {
                     tabletStart(w,h);
-                    String failure=component.equals(WECHAT) && w<=h ? launchWechat(w,h,false) : injector.startApp(component,display);
+                    String failure=component.equals(WECHAT) && w<=h ? launchWechat(w,h) : injector.startApp(component,display);
                     if (failure!=null) throw new IOException(failure);
                 }
                 if (!hdmiFirst || mac()) watchTask();
@@ -349,7 +332,6 @@ final class XdesxWindow {
     private void watchTask() throws RemoteException {
         injector.watchXdesxWindow(display,new IXdesxWindowListener.Stub() {
             public void taskEnded(int fullscreenTask) {
-                if (restartingWechat) return;
                 synchronized (XdesxWindow.this) { if (nativeFullscreen ? task==fullscreenTask : fullscreenTask<0) stop(); }
             }
         });

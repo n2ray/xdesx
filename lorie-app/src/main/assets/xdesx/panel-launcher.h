@@ -64,6 +64,29 @@ static gchar *percent_label(GtkScale *scale,gdouble value,gpointer unused) {
 static void density_edited(GtkSpinButton *spin,GtkToggleButton *follow) {
     gtk_toggle_button_set_active(follow,FALSE);
 }
+typedef struct {
+    gchar *path;
+    GtkRange *slider;
+    GtkSpinButton *spin;
+    GtkToggleButton *follow;
+} DensityEditor;
+static void free_density_editor(gpointer data) {
+    DensityEditor *editor=data;
+    g_free(editor->path);
+    g_free(editor);
+}
+static void density_response(GtkDialog *dialog,gint response,DensityEditor *editor) {
+    if(response==GTK_RESPONSE_OK){
+        gtk_spin_button_update(editor->spin);
+        int dpi=gtk_toggle_button_get_active(editor->follow)?0:gtk_spin_button_get_value_as_int(editor->spin);
+        gchar value[32];
+        g_snprintf(value,sizeof(value),"%d %d",dpi,(int)gtk_range_get_value(editor->slider));
+        if(g_mkdir_with_parents("config/android-dpi",0700)!=0 || !g_file_set_contents(editor->path,value,-1,NULL))
+            g_warning("Could not save app DPI");
+        else action("app-density");
+    }
+    gtk_widget_destroy(GTK_WIDGET(dialog));
+}
 static void edit_app_density(GtkButton *button,GtkWidget *tile) {
     const char *identity=g_object_get_data(G_OBJECT(tile),"density-key");
     g_autofree gchar *path=g_build_filename("config","android-dpi",identity,NULL);
@@ -75,7 +98,7 @@ static void edit_app_density(GtkButton *button,GtkWidget *tile) {
     Launcher *l=g_object_get_data(G_OBJECT(tile),"launcher");
     int desktop_dpi=(160*l->panel->scale+50)/100;
     gtk_widget_hide(l->popup);
-    GtkWidget *dialog=gtk_dialog_new_with_buttons(T("大小调整"),NULL,GTK_DIALOG_MODAL,
+    GtkWidget *dialog=gtk_dialog_new_with_buttons(T("大小调整"),NULL,0,
         T("取消"),GTK_RESPONSE_CANCEL,T("保存"),GTK_RESPONSE_OK,NULL);
     gtk_widget_set_name(dialog,"xdesx-settings");
     GtkWidget *box=gtk_dialog_get_content_area(GTK_DIALOG(dialog));
@@ -100,21 +123,14 @@ static void edit_app_density(GtkButton *button,GtkWidget *tile) {
     gtk_box_pack_start(GTK_BOX(row),gtk_label_new("DPI"),FALSE,FALSE,0);
     gtk_box_pack_start(GTK_BOX(row),spin,TRUE,TRUE,0);
     gtk_box_pack_start(GTK_BOX(box),row,FALSE,FALSE,0);
-    if(!strcmp(identity,"com.tencent.mm")){
-        gtk_dialog_add_button(GTK_DIALOG(dialog),T("保存并重启微信"),GTK_RESPONSE_APPLY);
-    }
+    DensityEditor *editor=g_new0(DensityEditor,1);
+    editor->path=g_steal_pointer(&path);
+    editor->slider=GTK_RANGE(slider);
+    editor->spin=GTK_SPIN_BUTTON(spin);
+    editor->follow=GTK_TOGGLE_BUTTON(follow);
+    g_object_set_data_full(G_OBJECT(dialog),"density-editor",editor,free_density_editor);
+    g_signal_connect(dialog,"response",G_CALLBACK(density_response),editor);
     gtk_widget_show_all(dialog);
-    int response=gtk_dialog_run(GTK_DIALOG(dialog));
-    if(response==GTK_RESPONSE_OK || response==GTK_RESPONSE_APPLY){
-        gtk_spin_button_update(GTK_SPIN_BUTTON(spin));
-        int dpi=gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(follow))?0:gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(spin));
-        char str[32];g_snprintf(str,sizeof(str),"%d %d",dpi,
-                (int)gtk_range_get_value(GTK_RANGE(slider)));
-        if(g_mkdir_with_parents("config/android-dpi",0700)!=0 || !g_file_set_contents(path,str,-1,NULL))
-            g_warning("Could not save app DPI");
-        else action(response==GTK_RESPONSE_APPLY?"wechat-size-restart":"app-density");
-    }
-    gtk_widget_destroy(dialog);
 }
 static void edit_linux_profile(GtkButton *button,GtkWidget *tile) {
     Launcher *l=g_object_get_data(G_OBJECT(tile),"launcher");

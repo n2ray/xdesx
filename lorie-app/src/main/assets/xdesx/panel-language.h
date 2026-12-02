@@ -88,7 +88,6 @@ static const char *T(const char *source) {
         {"兼容性", "Compatibility", "相容性"},
         {"大小调整","Size adjustment","大小調整"},
         {"相对大小","Relative size","相對大小"},
-        {"保存并重启微信","Save and restart WeChat","儲存並重新啟動微信"},
         {"跟随桌面缩放", "Use desktop scale", "跟隨桌面縮放"},
         {"更改 DPI 后保存即可应用到窗口。", "Save the DPI to apply it to the window.", "更改 DPI 後儲存即可套用至視窗。"},
         {"外屏旋转", "External display rotation", "外接螢幕旋轉"},

@@ -1447,12 +1447,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             host.getSystemService(android.view.inputmethod.InputMethodManager.class).showInputMethodPicker();
             return;
         }
-        if (action.equals("app-density") || action.equals("wechat-size-restart")) {
+        if (action.equals("app-density")) {
             for (XdesxWindow window : windows.values()) window.density(Math.round(160*panel.scale/100f));
-            if (action.equals("wechat-size-restart")) {
-                for (XdesxWindow window : windows.values()) if (window.restartWechat(this::error)) return;
-                error(getString(com.termux.x11.app.R.string.xu_open_wechat_portrait));
-            }
             return;
         }
         if (action.startsWith("volume-")) {

@@ -1596,7 +1596,11 @@ public class InjectorService extends IInjector.Stub {
                     xdesxEditor = -1;
                     restorePhoneIme();
                     releaseWindowInput(id);
-                    if (desktopTarget > 0) injector.focus(desktopTarget);
+                    // The phone desktop handles launcher focus inside X. Raising its Android
+                    // task as well can relaunch the previous activity on a uiMode change.
+                    VirtualDisplay desktop=appDisplays.get(desktopTarget);
+                    boolean phoneDesktop=desktop!=null && AppDisplay.PHONE_DESKTOP.equals(desktop.getDisplay().getName());
+                    if (desktopTarget > 0 && !phoneDesktop) injector.focus(desktopTarget);
                 }
             }
         });
