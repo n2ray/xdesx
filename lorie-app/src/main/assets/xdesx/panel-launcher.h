@@ -58,6 +58,9 @@ static void open_full_tile(GtkButton *button,GtkWidget *tile) {
     } else launch_window(id,FALSE,TRUE);
     gtk_widget_hide(l->popup);
 }
+static void density_edited(GtkSpinButton *spin,GtkToggleButton *follow) {
+    gtk_toggle_button_set_active(follow,FALSE);
+}
 static void edit_app_density(GtkButton *button,GtkWidget *tile) {
     const char *identity=g_object_get_data(G_OBJECT(tile),"density-key");
     g_autofree gchar *path=g_build_filename("config","android-dpi",identity,NULL);
@@ -77,13 +80,13 @@ static void edit_app_density(GtkButton *button,GtkWidget *tile) {
     GtkWidget *spin=gtk_spin_button_new_with_range(96,640,1);
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(spin),value>=96 && value<=640?value:desktop_dpi);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(follow),value<96 || value>640);
-    g_object_bind_property(follow,"active",spin,"sensitive",G_BINDING_SYNC_CREATE|G_BINDING_INVERT_BOOLEAN);
+    g_signal_connect(spin,"value-changed",G_CALLBACK(density_edited),follow);
     gtk_box_pack_start(GTK_BOX(box),follow,FALSE,FALSE,0);
     GtkWidget *row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
     gtk_box_pack_start(GTK_BOX(row),gtk_label_new("DPI"),FALSE,FALSE,0);
     gtk_box_pack_start(GTK_BOX(row),spin,TRUE,TRUE,0);
     gtk_box_pack_start(GTK_BOX(box),row,FALSE,FALSE,0);
-    gtk_box_pack_start(GTK_BOX(box),gtk_label_new(T("关闭并重新打开此应用后生效。")),FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(box),gtk_label_new(T("更改 DPI 后保存即可应用到窗口。")),FALSE,FALSE,0);
     gtk_widget_show_all(dialog);
     if(gtk_dialog_run(GTK_DIALOG(dialog))==GTK_RESPONSE_OK){
         gtk_spin_button_update(GTK_SPIN_BUTTON(spin));
@@ -91,6 +94,7 @@ static void edit_app_density(GtkButton *button,GtkWidget *tile) {
         char str[16];g_snprintf(str,sizeof(str),"%d",dpi);
         if(g_mkdir_with_parents("config/android-dpi",0700)!=0 || !g_file_set_contents(path,str,-1,NULL))
             g_warning("Could not save app DPI");
+        else action("app-density");
     }
     gtk_widget_destroy(dialog);
 }

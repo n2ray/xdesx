@@ -1430,6 +1430,10 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             host.getSystemService(android.view.inputmethod.InputMethodManager.class).showInputMethodPicker();
             return;
         }
+        if (action.equals("app-density")) {
+            for (XdesxWindow window : windows.values()) window.density(Math.round(160*panel.scale/100f));
+            return;
+        }
         if (action.startsWith("volume-")) {
             panel.mediaVolume(Integer.parseInt(action.substring(7)));
             return;
@@ -1440,16 +1444,6 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 requestPermissions(new String[]{android.Manifest.permission.ACCESS_COARSE_LOCATION,
                         android.Manifest.permission.ACCESS_FINE_LOCATION}, REQUEST_WIFI_NAME);
             else panel.publish();
-            return;
-        }
-        if (action.equals("open-calendar") || action.equals("open-clock")) {
-            Intent intent = action.equals("open-calendar")
-                    ? new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR)
-                    : new Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS);
-            ActivityOptions options = ActivityOptions.makeBasic();
-            options.setLaunchDisplayId(Display.DEFAULT_DISPLAY);
-            try { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),options.toBundle()); }
-            catch (android.content.ActivityNotFoundException | SecurityException e) { error(e.getLocalizedMessage()); }
             return;
         }
         if(action.equals("exit-desktop")) {endDesktop();return;}

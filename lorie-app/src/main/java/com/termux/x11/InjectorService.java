@@ -959,7 +959,10 @@ public class InjectorService extends IInjector.Stub {
             synchronized (appDisplays) {
                 if (sessionOver || xdesxNativeDisplay >= 0 || !appDisplays.containsKey(id)) return;
                 InputInjector target = windowInput(id);
-                target.setDisplay(id,w,h);
+                // Positions arrive in window pixels (w,h); the display may be larger for its apps (xdesxWindowLogical).
+                android.graphics.Point logical = new android.graphics.Point();
+                appDisplays.get(id).getDisplay().getRealSize(logical);
+                target.setDisplay(id,logical.x>0?logical.x:w,logical.y>0?logical.y:h);
                 if (op==4 || op==5) {
                     // X already supplies keyboard repeat. This event belongs to the X client that received it.
                     target.windowKey(x,op==4,y);
@@ -1023,6 +1026,43 @@ public class InjectorService extends IInjector.Stub {
         String value = fixed[1].trim()+"/"+rotation[1].trim();
         return fixed[0] == null && rotation[0] == null && unique.equals(DensityOverride.uniqueId(display))
                 && value.matches("(default|disabled|enabled|enabled_if_no_auto_rotation)/(free|lock [0-3])") ? value : null;
+    }
+
+    /** Always sets both: the system keeps a window display's forced size and density by its name, across windows. */
+    @Override public void xdesxWindowLogical(int id,int width,int height,int dpi) {
+        synchronized(appDisplays) {
+            VirtualDisplay vd=appDisplays.get(id);
+            if (vd==null || !vd.getDisplay().getName().startsWith("XDesX ") || width<=0 || height<=0 || dpi<=0) return;
+            try {
+                Object wm=DensityOverride.windowManager();
+                wm.getClass().getMethod("setForcedDisplaySize",int.class,int.class,int.class).invoke(wm,id,width,height);
+                wm.getClass().getMethod("setForcedDisplayDensityForUser",int.class,int.class,int.class).invoke(wm,id,dpi,-2 /* USER_CURRENT */);
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                Log.w(TAG,"window logical size",e);
+            }
+        }
+    }
+
+    @Override public android.graphics.Point xdesxHdmiSize(int display,String id,android.graphics.Point expected,android.graphics.Point target) {
+        synchronized(appDisplays) {
+            if (display<=0 || appDisplays.containsKey(display) || id==null || !id.startsWith("local:")
+                    || !id.equals(DensityOverride.uniqueId(display))) return null;
+            try {
+                Object wm=DensityOverride.windowManager();
+                android.graphics.Point base=new android.graphics.Point();
+                java.lang.reflect.Method get=wm.getClass().getMethod("getBaseDisplaySize",int.class,android.graphics.Point.class);
+                get.invoke(wm,display,base);
+                if (base.equals(expected) && target!=null && target.x>0 && target.y>0) {
+                    wm.getClass().getMethod("setForcedDisplaySize",int.class,int.class,int.class)
+                            .invoke(wm,display,target.x,target.y);
+                    get.invoke(wm,display,base);
+                }
+                return base;
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                Log.w(TAG,"HDMI fullscreen size",e);
+                return null;
+            }
+        }
     }
 
     @Override public int xdesxHdmiDensity(int display,String unique,int expected,int target) {

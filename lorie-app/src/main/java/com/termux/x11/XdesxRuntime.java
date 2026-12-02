@@ -2,6 +2,9 @@ package com.termux.x11;
 
 import android.content.Context;
 import android.content.ComponentName;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.net.LocalServerSocket;
 import android.net.LocalSocket;
 import android.os.Process;
@@ -113,6 +116,26 @@ final class XdesxRuntime {
             text("titles/"+index+".icon",raw.getPath());
         } else path("titles/"+index+".icon").delete();
     }
+    // Resolve the role on Android, then launch its regular catalog window on X11.
+    private void writeShortcut(String name, Intent intent, List<AppCatalog.App> entries) throws IOException {
+        PackageManager pm=context.getPackageManager();
+        Set<String> handlers=new HashSet<>();
+        for (ResolveInfo hit:pm.queryIntentActivities(intent,0)) handlers.add(hit.activityInfo.packageName);
+        ResolveInfo preferred=pm.resolveActivity(intent,PackageManager.MATCH_DEFAULT_ONLY);
+        StringBuilder choices=new StringBuilder();
+        for (int i=0;i<entries.size();i++) {
+            AppCatalog.App app=entries.get(i);
+            if (app.inOtherProfile() || !handlers.remove(app.packageName)) continue;
+            String row=i+"\t"+app.label.replaceAll("[\t\r\n]"," ")+"\n";
+            if (preferred!=null && app.packageName.equals(preferred.activityInfo.packageName)) {
+                choices.setLength(0);
+                choices.append(row);
+                break;
+            }
+            choices.append(row);
+        }
+        text("run/"+name,choices.toString());
+    }
     private void configure() throws Exception {
         for(String dir:new String[]{"tmp","run","data/applications","cache","config"}) path(dir).mkdirs();
         String dir=prefix.getPath();
@@ -138,6 +161,8 @@ final class XdesxRuntime {
             windowIcon(i,icon);
             menu.append(i).append('\t').append(label).append('\t').append(icon).append("\tandroid\t").append(app.component()).append('\n');
         }
+        writeShortcut("calendar-apps",new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR),entries);
+        writeShortcut("clock-apps",new Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS),entries);
         notifications.setIcons(notificationIcons);
         int mac=apps.size();
         apps.add(new ComponentName(context,XdesxMacActivity.class).flattenToString());
@@ -233,7 +258,7 @@ final class XdesxRuntime {
                         try {peer.getOutputStream().write(notifications.rows());} catch(IOException ignored) {}
                         continue;
                     }
-                    if(line!=null && line.matches("action (caret -?[0-9]{1,6} -?[0-9]{1,6} [0-9]{1,4}|notify-(access|names|summary|rebind|(open|read|dismiss)-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})|mac-save-[A-Za-z0-9+/=]{1,4096}|mac-remove-[0-9a-f]{8}|volume-[0-9]{1,3}|open-calendar|open-clock|wifi-details|cursor-image|wallpaper-pick|linux-storage|linux-catalog|linux-restart|linux-install|linux-cancel|linux-reset|linux-clear-cache|linux-remove|linux-refresh|linux-status|linux-driver-(turnip|vendor)|linux-region-[A-Za-z0-9+/=]{1,512}|linux-ssh-(on|off|lan-on|lan-off|retry|(add|del)-[A-Za-z0-9+/=]{1,8192})|linux-((full|profile)-)?[0-9a-f]{32}|recover|padprofile-[01]|(mouse|pad)-(75|100|150)|(reverse|remember)-(0|1)|limit-(0|2|3|4|6)|ime-picker|ime-set-[0-9a-f]{32}|exit-desktop|x-fullscreen-(on|off)|lang-[0-3]|appearance-[0-2]|scale-(100|133|167|200)|(rotate|keepRotation)-[0-3]|render-(50|75|100)|confirm-(50|75|100)|full-[0-9a-f]{32})")) {
+                    if(line!=null && line.matches("action (caret -?[0-9]{1,6} -?[0-9]{1,6} [0-9]{1,4}|notify-(access|names|summary|rebind|(open|read|dismiss)-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})|mac-save-[A-Za-z0-9+/=]{1,4096}|mac-remove-[0-9a-f]{8}|app-density|volume-[0-9]{1,3}|wifi-details|cursor-image|wallpaper-pick|linux-storage|linux-catalog|linux-restart|linux-install|linux-cancel|linux-reset|linux-clear-cache|linux-remove|linux-refresh|linux-status|linux-driver-(turnip|vendor)|linux-region-[A-Za-z0-9+/=]{1,512}|linux-ssh-(on|off|lan-on|lan-off|retry|(add|del)-[A-Za-z0-9+/=]{1,8192})|linux-((full|profile)-)?[0-9a-f]{32}|recover|padprofile-[01]|(mouse|pad)-(75|100|150)|(reverse|remember)-(0|1)|limit-(0|2|3|4|6)|ime-picker|ime-set-[0-9a-f]{32}|exit-desktop|x-fullscreen-(on|off)|lang-[0-3]|appearance-[0-2]|scale-(100|133|167|200)|(rotate|keepRotation)-[0-3]|render-(50|75|100)|confirm-(50|75|100)|full-[0-9a-f]{32})")) {
                         menu.selected("action",line.substring(7)); continue;
                     }
                     if(line==null || !line.matches("[0-9a-f]{32} (hdmi:)?(mac-[0-9a-f]{8}|[0-9]{1,6})")) continue;

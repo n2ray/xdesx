@@ -318,11 +318,11 @@ final class XdesxPhoneControls {
         }
         if (page == Page.AUDIO) {
             AudioRoute route = AudioRoute.get(host);
-            row(body,text(R.string.xd_output_system),route.selectedKey().isEmpty() ? R.drawable.xu_pad_check : 0,
+            row(body,text(R.string.xd_audio_short_system),route.selectedKey().isEmpty() ? R.drawable.xu_pad_check : 0,
                     null,false,() -> route.select(AudioRoute.KEY_SYSTEM));
             AudioRoute.Output selected = route.selectedOutput();
             for (AudioRoute.Output output : route.outputs())
-                row(body,output.label,selected != null && output.key.equals(selected.key) ? R.drawable.xu_pad_check : 0,
+                row(body,output.deviceName,selected != null && output.key.equals(selected.key) ? R.drawable.xu_pad_check : 0,
                         null,false,() -> route.select(output.key));
             if (route.isMissing()) body.addView(label(text(R.string.xd_output_missing),14,muted(),false));
         } else if (page == Page.TIMEOUT) {
@@ -347,7 +347,7 @@ final class XdesxPhoneControls {
         } else {
             if (actions.usingPhoneDesktop() || actions.canStartPhoneDesktop()) row(body,text(actions.usingPhoneDesktop() ? R.string.xu_leave_phone_desktop : R.string.xu_phone_desktop),R.drawable.xd_ic_display,null,false,() -> run(actions::startPhoneDesktop));
             row(body,text(R.string.xu_project_receiver),R.drawable.xd_ic_display,null,false,() -> run(actions::cast));
-            row(body,text(R.string.xu_audio_output),0,AudioRoute.get(host).shortLabel(),false,() -> {
+            row(body,text(R.string.xu_audio_output),R.drawable.xd_ic_sound,AudioRoute.get(host).shortLabel(),false,() -> {
                 if (AudioRoute.get(host).isCar()) android.widget.Toast.makeText(host,text(R.string.xd_output_car),
                         android.widget.Toast.LENGTH_LONG).show();
                 else show(Page.AUDIO);

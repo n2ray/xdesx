@@ -2,6 +2,7 @@ package com.termux.x11;
 
 import android.os.ParcelFileDescriptor;
 import android.graphics.Bitmap;
+import android.graphics.Point;
 import android.view.Surface;
 import com.termux.x11.IInjectorListener;
 
@@ -142,4 +143,7 @@ interface IInjector {
     oneway void resizeXdesxFullscreen(int window,int target,int width,int height,boolean rotated) = 81;
     String hdmiRotationPolicy(int display, String unique, String policy) = 82;
     boolean recoverDetachedFullscreen(int window,int removed) = 83;
+    Point xdesxHdmiSize(int display, String uniqueId, in Point expected, in Point target) = 84;
+    // What apps on a window's display see, when that differs from the window's pixels (XdesxWindow.logical).
+    void xdesxWindowLogical(int display, int width, int height, int dpi) = 85;
 }

@@ -21,6 +21,34 @@ static gboolean draw_keyboard(GtkWidget *w,cairo_t *cr,Panel *p) {
     cairo_rectangle(cr,7,12,10,1.4);cairo_fill(cr);
     return FALSE;
 }
+static gboolean draw_shortcut(GtkWidget *w,cairo_t *cr,Panel *p) {
+    double k=p->scale/100.;
+    if (k<=0) return FALSE;
+    cairo_translate(cr,(gtk_widget_get_allocated_width(w)-20*k)/2,
+                       (gtk_widget_get_allocated_height(w)-20*k)/2);
+    cairo_scale(cr,k,k);
+    if(p->dark)cairo_set_source_rgb(cr,.93,.94,.96);else cairo_set_source_rgb(cr,.1,.1,.12);
+    cairo_set_line_width(cr,1.6);
+    cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);
+    cairo_set_line_join(cr,CAIRO_LINE_JOIN_ROUND);
+    if (w==gtk_button_get_image(GTK_BUTTON(p->clock))) {
+        cairo_arc(cr,10,10,7.4,0,2*G_PI); cairo_stroke(cr);
+        cairo_move_to(cr,10,5.5); cairo_line_to(cr,10,10); cairo_line_to(cr,13.2,12);
+    } else if (w==gtk_button_get_image(GTK_BUTTON(p->status))) {
+        cairo_rectangle(cr,2.7,4.2,14.6,12.9);
+        cairo_move_to(cr,3,8); cairo_line_to(cr,17,8);
+        cairo_move_to(cr,6.6,2.5); cairo_line_to(cr,6.6,5.7);
+        cairo_move_to(cr,13.4,2.5); cairo_line_to(cr,13.4,5.7);
+    } else {
+        cairo_move_to(cr,2,7.5); cairo_line_to(cr,5.5,7.5); cairo_line_to(cr,10,3.8);
+        cairo_line_to(cr,10,16.2); cairo_line_to(cr,5.5,12.5); cairo_line_to(cr,2,12.5);
+        cairo_close_path(cr); cairo_stroke(cr);
+        cairo_arc(cr,9,10,5.2,-.68,.68); cairo_stroke(cr);
+        cairo_arc(cr,9,10,8.5,-.68,.68);
+    }
+    cairo_stroke(cr);
+    return FALSE;
+}
 static gboolean draw_status(GtkWidget *w,cairo_t *cr,Panel *p) {
     double k=p->scale/100.;
     if(k<=0) return FALSE;

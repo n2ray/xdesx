@@ -38,7 +38,7 @@ public final class AudioRoute {
 
     static final class Output {
         final int type;
-        final String address, label, shortLabel, key;
+        final String address, label, deviceName, shortLabel, key;
 
         Output(Context c, AudioDeviceInfo d) {
             type = d.getType();
@@ -47,6 +47,7 @@ public final class AudioRoute {
             shortLabel = c.getString(shortName(type));
             CharSequence product = d.getProductName();
             boolean named = product != null && product.length() > 0 && type != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER;
+            deviceName = named ? product.toString() : shortLabel;
             label = named ? c.getString(R.string.xd_audio_named, longName(c, type), product) : longName(c, type);
         }
     }

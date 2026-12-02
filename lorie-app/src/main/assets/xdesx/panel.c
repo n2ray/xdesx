@@ -76,10 +76,13 @@ static void status_clicked(GtkButton *button, gpointer command) {
     (void)button;
     action(command);
 }
-static GtkWidget *status_button(const char *label, const char *command) {
-    GtkWidget *button=gtk_button_new_with_label(label);
+static GtkWidget *panel_icon_button(Panel *p) {
+    GtkWidget *button=gtk_button_new();
+    GtkWidget *image=gtk_drawing_area_new();
+    gtk_button_set_image(GTK_BUTTON(button),image);
+    gtk_button_set_always_show_image(GTK_BUTTON(button),TRUE);
     gtk_widget_set_focus_on_click(button,FALSE);
-    g_signal_connect(button,"clicked",G_CALLBACK(status_clicked),(gpointer)command);
+    g_signal_connect(image,"draw",G_CALLBACK(draw_shortcut),p);
     return button;
 }
 static void volume_changed(GtkRange *slider, Panel *p) {
@@ -220,6 +223,29 @@ static void popup(GtkWidget *menu,GtkWidget *button) {
     gtk_widget_show_all(menu);
     gtk_menu_popup_at_widget(GTK_MENU(menu),button,GDK_GRAVITY_SOUTH_WEST,GDK_GRAVITY_NORTH_WEST,NULL);
 }
+static void open_shortcut(GtkWidget *button, gpointer path) {
+    g_autofree char *data=NULL;
+    if (!g_file_get_contents(path,&data,NULL,NULL) || !*data) {
+        GtkWidget *menu=gtk_menu_new();
+        gtk_widget_set_sensitive(item(menu,T("没有可用的应用")),FALSE);
+        popup(menu,button);
+        return;
+    }
+    g_auto(GStrv) rows=g_strsplit(g_strchomp(data),"\n",-1);
+    GtkWidget *menu=NULL;
+    for (char **row=rows;*row;row++) {
+        char *label=strchr(*row,'\t');
+        if (!label) continue;
+        *label++=0;
+        if (!rows[1]) { launch_window(*row,FALSE,FALSE); return; }
+        if (!menu) menu=gtk_menu_new();
+        GtkWidget *entry=item(menu,label);
+        char *id=g_strdup(*row);
+        g_object_set_data_full(G_OBJECT(entry),"shortcut-id",id,g_free);
+        g_signal_connect(entry,"activate",G_CALLBACK(launch),id);
+    }
+    if (menu) popup(menu,button);
+}
 #include "panel-launcher.h"
 static void reposition_popup(GtkWidget *popup,GtkWidget *button) {
     XfcePanelPlugin *plugin=XFCE_PANEL_PLUGIN(gtk_widget_get_ancestor(button,XFCE_TYPE_PANEL_PLUGIN));
@@ -330,11 +356,9 @@ static void refresh(Panel *p) {
             const char *num=strchr(parts[1],' ');
             if(num) p->battery=atoi(num+1);
             char **when=g_strsplit(parts[2],"\t",2);
-            char *date=g_strconcat("▦  ",when[0],NULL);
-            char *clock=g_strconcat("◷  ",when[1]?when[1]:"",NULL);
-            gtk_button_set_label(GTK_BUTTON(p->status),date);
-            gtk_button_set_label(GTK_BUTTON(p->clock),clock);
-            g_free(date); g_free(clock); g_strfreev(when);
+            gtk_button_set_label(GTK_BUTTON(p->status),when[0]);
+            gtk_button_set_label(GTK_BUTTON(p->clock),when[1]?when[1]:"");
+            g_strfreev(when);
             const char *summary=fields[5]?fields[5]:fields[2];
             gtk_widget_set_tooltip_text(p->network_button,summary);
             atk_object_set_name(gtk_widget_get_accessible(p->network_button),summary);
@@ -346,6 +370,9 @@ static void refresh(Panel *p) {
             if(p->scale!=scale || palette_changed || !p->dpi_owner)publish_desktop_settings(p,scale);
             p->scale=scale;
             int icon=(24*scale+50)/100;
+            GtkWidget *buttons[]={p->status,p->clock,p->volume};
+            for (guint i=0;i<G_N_ELEMENTS(buttons);i++)
+                gtk_widget_set_size_request(gtk_button_get_image(GTK_BUTTON(buttons[i])),20*scale/100,20*scale/100);
             gtk_widget_set_size_request(p->ime_art,24*scale/100,20*scale/100);gtk_widget_set_size_request(p->logo,icon,icon);gtk_widget_set_size_request(p->icons,62*scale/100,20*scale/100);
             style_desktop(p);
             xfconf_channel_set_uint(xfconf_channel_get("xfce4-panel"),"/panels/panel-1/size",(36*scale+50)/100);
@@ -445,10 +472,11 @@ static void construct(XfcePanelPlugin *plugin) {
     gtk_widget_set_focus_on_click(p->network_button,FALSE);
     gtk_container_add(GTK_CONTAINER(p->network_button),p->icons);
     g_signal_connect(p->network_button,"clicked",G_CALLBACK(status_clicked),"wifi-details");
-    p->status=status_button("","open-calendar");
-    p->clock=status_button("","open-clock");
-    p->volume=gtk_button_new_with_label("🔊");
-    gtk_widget_set_focus_on_click(p->volume,FALSE);
+    p->status=panel_icon_button(p);
+    p->clock=panel_icon_button(p);
+    p->volume=panel_icon_button(p);
+    g_signal_connect(p->status,"clicked",G_CALLBACK(open_shortcut),"run/calendar-apps");
+    g_signal_connect(p->clock,"clicked",G_CALLBACK(open_shortcut),"run/clock-apps");
     p->volume_popup=gtk_popover_new(p->volume);
     p->volume_slider=gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL,0,100,1);
     gtk_widget_set_size_request(p->volume_slider,160,-1);

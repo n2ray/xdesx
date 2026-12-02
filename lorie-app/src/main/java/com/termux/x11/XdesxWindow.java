@@ -32,7 +32,6 @@ final class XdesxWindow {
     private final ICmdEntryInterface server;
     private final IInjector injector;
     private final String key, component, hostId;
-    private final int customDpi;
     private final Runnable finished, requestFullscreen;
     private final HandlerThread frames = new HandlerThread("xdesx-frames");
     private volatile ParcelFileDescriptor control;
@@ -76,15 +75,20 @@ final class XdesxWindow {
     synchronized boolean toggle(int external,android.graphics.Bitmap cursor,int hotspot,int width,int height) throws RemoteException {
         if (stopped || display<0) return false;
         boolean enter=!nativeFullscreen;
-        if (enter && !mac()) {
-            HdmiScale.enter(context,injector,external,dpi);
-            densityTarget=external;
-        }
         // GFN queries the display associated with its original UI process again
         // after migration when choosing the streaming profile for a new game.
         boolean syncGameMode=!hdmiFirst && component.startsWith("com.nvidia.geforcenow/") && reader!=null;
         boolean didMove=false;
         try {
+            if (enter && !mac()) {
+                densityTarget=external;
+                int[] seen=logical(width,height);
+                android.graphics.Point output=new android.graphics.Point(width,height);
+                android.graphics.Point size=HdmiScale.enterSize(context,injector,external,output,new android.graphics.Point(seen[0],seen[1]));
+                HdmiScale.enter(context,injector,external,size.equals(output)?dpi:seen[2]);
+                width=size.x;
+                height=size.y;
+            }
             if (syncGameMode) {
                 int sourceWidth=enter?width:reader.getWidth(), sourceHeight=enter?height:reader.getHeight();
                 injector.resizeVirtualDisplay(display,sourceWidth,sourceHeight,dpi,reader.getSurface());
@@ -139,7 +143,6 @@ final class XdesxWindow {
         if (hdmiFirst) c=c.substring(5);
         int marker=c.indexOf('#');
         component=marker<0?c:c.substring(0,marker);
-        customDpi=readCustomDpi();
         hostId=marker<0?null:c.substring(marker+1); requestFullscreen=fs; finished=f;
     }
     private int readCustomDpi() {
@@ -235,10 +238,35 @@ final class XdesxWindow {
     }
     private int dpi=160;
     synchronized void density(int value) {
-        dpi=customDpi>0?customDpi:value;
-        if (stopped || reader==null || display<0) return;
-        try { injector.resizeVirtualDisplay(display,reader.getWidth(),reader.getHeight(),dpi,minimized?null:reader.getSurface()); }
+        int custom=readCustomDpi();
+        int next=custom>0?custom:value;
+        if (stopped || dpi==next) return;
+        if (reader==null || display<0) { dpi=next; return; }
+        try {
+            injector.resizeVirtualDisplay(display,reader.getWidth(),reader.getHeight(),next,minimized?null:reader.getSurface());
+            // ponytail: while fullscreen this is the plain density, without logical()'s factor for the HDMI size; it is exact again on the next entry.
+            if (nativeFullscreen && densityTarget>0) HdmiScale.enter(context,injector,densityTarget,next);
+            dpi=next;
+            applyLogical(reader.getWidth(),reader.getHeight());
+        }
         catch (RemoteException e) { Log.w("XDesX","window density",e); }
+    }
+    /**
+     * What the app sees for a window of w x h pixels: {width, height, dpi}. Some apps pick their tablet layout from the
+     * display's pixel size alone. Size and density grow together, so the interface keeps the size the user chose and
+     * the system scales the picture into the window.
+     */
+    private int[] logical(int w,int h) {
+        // WeChat (8.0.80, measured): two panes on a landscape display at least 1650 px high, at any density.
+        int need=component.startsWith("com.tencent.mm/") && w*3>=h*4 ? 1650 : 0;
+        if (h>=need || (long)need*need*w/h>16777216L) return new int[]{w,h,dpi};
+        return new int[]{Math.round((float)w*need/h),need,Math.round((float)dpi*need/h)};
+    }
+    private boolean tabletRule() { return component.startsWith("com.tencent.mm/"); }
+    private void applyLogical(int w,int h) throws RemoteException {
+        if (!tabletRule() || display<0) return;
+        int[] seen=logical(w,h);
+        injector.xdesxWindowLogical(display,seen[0],seen[1],seen[2]);
     }
     private synchronized void resize(int w,int h) throws Exception {
         if (w<=0 || h<=0 || (long)w*h>16777216) throw new IOException("invalid window dimensions");
@@ -247,6 +275,7 @@ final class XdesxWindow {
             if (display<0) {
                 Log.i("XDesX",(hdmiFirst?"reserved return window ":"first mapped content ")+component+" "+w+"x"+h);
                 display=injector.createVirtualDisplay("XDesX "+component,w,h,dpi,next.getSurface(),0);
+                applyLogical(w,h); // before the app starts, so it starts in the layout it will keep
                 if (mac()) {
                     android.app.ActivityOptions options=android.app.ActivityOptions.makeBasic();
                     options.setLaunchDisplayId(display);
@@ -266,6 +295,7 @@ final class XdesxWindow {
             } else {
                 injector.resizeVirtualDisplay(display,w,h,dpi,minimized?null:next.getSurface());
                 Log.i("XDesX","committed resize "+w+"x"+h);
+                applyLogical(w,h);
             }
         } catch(Exception e) { next.close(); throw e; }
         ImageReader old=reader;
