@@ -17,7 +17,7 @@
 #include <string.h>
 
 typedef struct {
-    GtkWidget *tasks, *task_scroll, *separator, *status, *logo, *icons, *settings, *stack, *sidebar;
+    GtkWidget *tasks, *task_scroll, *separator, *status, *logo, *network_icon, *power_icon, *settings, *stack, *sidebar;
     GtkWidget *clock, *volume, *volume_popup, *network_button;
     GtkAdjustment *volume_level;
     int wifi_bars;
@@ -337,7 +337,7 @@ static void pick_ime(GtkButton *button, gpointer unused) {
 static void refresh(Panel *p) {
     char *data=NULL;
     if (!g_file_get_contents("run/panel-state",&data,NULL,NULL)) return;
-    char **fields=g_strsplit(data,"\n",9);
+    char **fields=g_strsplit(data,"\n",10);
     if (g_strv_length(fields)>=5) {
         int volume=0, maximum=0, fixed=0;
         p->wifi_bars=-1;
@@ -389,7 +389,11 @@ static void refresh(Panel *p) {
             const char *summary=fields[5]?fields[5]:fields[2];
             gtk_widget_set_tooltip_text(p->network_button,summary);
             atk_object_set_name(gtk_widget_get_accessible(p->network_button),summary);
-            gtk_widget_queue_draw(p->icons);
+            const char *power=g_strv_length(fields)>9 ? fields[9] : parts[1];
+            gtk_widget_set_tooltip_text(p->power_icon,power);
+            atk_object_set_name(gtk_widget_get_accessible(p->power_icon),power);
+            gtk_widget_queue_draw(p->network_icon);
+            gtk_widget_queue_draw(p->power_icon);
         }
         g_strfreev(parts);
         gboolean scale_changed=scale!=p->scale;
@@ -400,7 +404,8 @@ static void refresh(Panel *p) {
             GtkWidget *buttons[]={p->status,p->clock,p->volume};
             for (guint i=0;i<G_N_ELEMENTS(buttons);i++)
                 gtk_widget_set_size_request(gtk_button_get_image(GTK_BUTTON(buttons[i])),20*scale/100,20*scale/100);
-            gtk_widget_set_size_request(p->ime_art,24*scale/100,20*scale/100);gtk_widget_set_size_request(p->logo,icon,icon);gtk_widget_set_size_request(p->icons,62*scale/100,20*scale/100);
+            gtk_widget_set_size_request(p->ime_art,24*scale/100,20*scale/100);gtk_widget_set_size_request(p->logo,icon,icon);gtk_widget_set_size_request(p->network_icon,24*scale/100,20*scale/100);
+            gtk_widget_set_size_request(p->power_icon,26*scale/100,20*scale/100);
             style_desktop(p);
             xfconf_channel_set_uint(xfconf_channel_get("xfce4-panel"),"/panels/panel-1/size",(36*scale+50)/100);
             char theme[32];snprintf(theme,sizeof(theme),"Xdesx%s%d",dark?"Dark":"",scale);
@@ -495,10 +500,11 @@ static void construct(XfcePanelPlugin *plugin) {
     p->logo=gtk_drawing_area_new();
     g_signal_connect(p->logo,"draw",G_CALLBACK(draw_logo),p);gtk_container_add(GTK_CONTAINER(main),p->logo);
     gtk_widget_set_tooltip_text(main,T("xdesx 菜单"));
-    p->icons=gtk_drawing_area_new();g_signal_connect(p->icons,"draw",G_CALLBACK(draw_status),p);
+    p->network_icon=gtk_drawing_area_new();g_signal_connect(p->network_icon,"draw",G_CALLBACK(draw_status),p);
+    p->power_icon=gtk_drawing_area_new();g_signal_connect(p->power_icon,"draw",G_CALLBACK(draw_status),p);
     p->network_button=gtk_button_new();
     gtk_widget_set_focus_on_click(p->network_button,FALSE);
-    gtk_container_add(GTK_CONTAINER(p->network_button),p->icons);
+    gtk_container_add(GTK_CONTAINER(p->network_button),p->network_icon);
     g_signal_connect(p->network_button,"clicked",G_CALLBACK(status_clicked),"wifi-details");
     p->status=panel_icon_button(p);
     p->clock=panel_icon_button(p);
@@ -522,6 +528,7 @@ static void construct(XfcePanelPlugin *plugin) {
     gtk_box_pack_end(GTK_BOX(bar),bell,FALSE,FALSE,0);
     gtk_box_pack_end(GTK_BOX(bar),p->clock,FALSE,FALSE,0);
     gtk_box_pack_end(GTK_BOX(bar),p->status,FALSE,FALSE,0);
+    gtk_box_pack_end(GTK_BOX(bar),p->power_icon,FALSE,FALSE,0);
     gtk_box_pack_end(GTK_BOX(bar),p->network_button,FALSE,FALSE,0);
     gtk_box_pack_end(GTK_BOX(bar),p->volume,FALSE,FALSE,0);
     p->ime_button=gtk_button_new();

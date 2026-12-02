@@ -141,6 +141,7 @@ final class XdesxPanelState {
     };
     private final ConnectivityManager.NetworkCallback callback = new ConnectivityManager.NetworkCallback() {
         @Override public void onCapabilitiesChanged(Network n, NetworkCapabilities c) { publish(); }
+        @Override public void onLinkPropertiesChanged(Network n, LinkProperties links) { publish(); }
         @Override public void onLost(Network n) { publish(); }
     };
     private String connection(NetworkCapabilities n) {
@@ -174,14 +175,28 @@ final class XdesxPanelState {
         boolean dark = isDark();
         String pattern = DateFormat.getBestDateTimePattern(locale,"MMMdEEE");
         String date = new java.text.SimpleDateFormat(pattern,locale).format(now);
-        NetworkCapabilities caps = network.getNetworkCapabilities(network.getActiveNetwork());
+        Network active = network.getActiveNetwork();
+        NetworkCapabilities caps = network.getNetworkCapabilities(active);
+        Network addressNetwork = active;
+        if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+            addressNetwork = null;
+            for (Network candidate : network.getAllNetworks()) {
+                NetworkCapabilities physical = network.getNetworkCapabilities(candidate);
+                if (physical != null && physical.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                        && !physical.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                    addressNetwork = candidate;
+                    break;
+                }
+            }
+        }
         String connection = connection(caps);
         int bars = -1;
         String ssid = "";
         if (wifi != null && caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
             WifiInfo info = wifi.getConnectionInfo();
-            if (info != null && info.getRssi() > -127) {
-                bars = WifiManager.calculateSignalLevel(info.getRssi(), 4);
+            if (info != null) {
+                if (info.getRssi() > -127) bars = WifiManager.calculateSignalLevel(info.getRssi(), 4);
                 String name = info.getSSID();
                 if (name != null && !WifiManager.UNKNOWN_SSID.equals(name))
                     ssid = name.replaceAll("^\"|\"$", "").replaceAll("[\\p{Cntrl}]", " ");
@@ -189,12 +204,24 @@ final class XdesxPanelState {
         }
         int max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
         int volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
-        String tooltip=connection+" · "+battery;
-        if(effectiveLanguage==1)tooltip=tooltip.replace("移动网络","Mobile network").replace("以太网","Ethernet").replace("网络","Network").replace("离线","Offline").replace("未验证","Unverified").replace("充电","Charging").replace("电量未知","Battery unavailable").replace("电量","Battery");
-        if(effectiveLanguage==3)tooltip=tooltip.replace("移动网络","行動網路").replace("以太网","乙太網路").replace("网络","網路").replace("离线","離線").replace("未验证","未驗證").replace("电","電");
-        if (!ssid.isEmpty()) tooltip += " · " + ssid;
+        boolean wireless = caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
+        String tooltip = wireless ? ssid : connection;
+        if (!wireless && effectiveLanguage==1) tooltip=tooltip.replace("移动网络","Mobile network").replace("以太网","Ethernet").replace("网络","Network").replace("离线","Offline").replace("未验证","Unverified");
+        if (!wireless && effectiveLanguage==3) tooltip=tooltip.replace("移动网络","行動網路").replace("以太网","乙太網路").replace("网络","網路").replace("离线","離線").replace("未验证","未驗證");
+        LinkProperties links = addressNetwork == null ? null : network.getLinkProperties(addressNetwork);
+        String ip = "";
+        if (links != null) for (LinkAddress link : links.getLinkAddresses()) {
+            java.net.InetAddress address = link.getAddress();
+            if (address.isLoopbackAddress() || address.isLinkLocalAddress()) continue;
+            if (address instanceof java.net.Inet4Address) { ip = address.getHostAddress(); break; }
+            if (ip.isEmpty()) ip = address.getHostAddress();
+        }
+        if (!ip.isEmpty()) tooltip = tooltip.isEmpty() ? ip : tooltip + " · " + ip;
+        String power = battery;
+        if (effectiveLanguage==1) power=power.replace("充电","Charging").replace("电量未知","Battery unavailable").replace("电量","Battery");
+        if (effectiveLanguage==3) power=power.replace("电","電");
         String state = scale+"\n"+render+"\n"+connection+"     "+battery+"     "+date+"\t"+
-            DateFormat.getTimeFormat(context).format(now)+"\n"+mouseSpeed+" "+padSpeed+" "+limit+" "+(reverse?1:0)+" "+(remember?1:0)+" "+opened+" "+returnSequence+" "+language+" "+effectiveLanguage+" "+appearance+" "+(dark?1:0)+" "+(macTracking?1:0)+" "+rotation+"\n"+layoutKey+"\n"+tooltip+"\n"+imeName.replaceAll("[\r\n]"," ")+"\n"+Style.desktopPalette+"\n"+bars+" "+volume+" "+max+" "+(audio.isVolumeFixed()?1:0);
+            DateFormat.getTimeFormat(context).format(now)+"\n"+mouseSpeed+" "+padSpeed+" "+limit+" "+(reverse?1:0)+" "+(remember?1:0)+" "+opened+" "+returnSequence+" "+language+" "+effectiveLanguage+" "+appearance+" "+(dark?1:0)+" "+(macTracking?1:0)+" "+rotation+"\n"+layoutKey+"\n"+tooltip+"\n"+imeName.replaceAll("[\r\n]"," ")+"\n"+Style.desktopPalette+"\n"+bars+" "+volume+" "+max+" "+(audio.isVolumeFixed()?1:0)+"\n"+power;
         if (state.equals(previous)) return;
         Path tmp = new File(dir,"panel-state.tmp").toPath();
         try {

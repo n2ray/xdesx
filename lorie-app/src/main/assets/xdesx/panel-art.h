@@ -55,6 +55,13 @@ static gboolean draw_status(GtkWidget *w,cairo_t *cr,Panel *p) {
     cairo_translate(cr,0,(gtk_widget_get_allocated_height(w)-20*k)/2);
     cairo_scale(cr,k,k);
     if(p->dark)cairo_set_source_rgb(cr,.93,.94,.96);else cairo_set_source_rgb(cr,.1,.1,.12);cairo_set_line_width(cr,1.6);cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);
+    if (w == p->power_icon) {
+        cairo_rectangle(cr,1,5,21,11);cairo_stroke(cr);
+        cairo_rectangle(cr,23,8,2,5);cairo_fill(cr);
+        if (p->battery>=0) { cairo_rectangle(cr,3,7,17*p->battery/100.,7);cairo_fill(cr); }
+        if(p->charging) { cairo_set_source_rgb(cr,.38,.42,.48);cairo_move_to(cr,13,3);cairo_line_to(cr,9,11);cairo_line_to(cr,14,10);cairo_line_to(cr,11,18);cairo_stroke(cr); }
+        return FALSE;
+    }
     if (g_str_has_prefix(p->network,"Wi-Fi")) {
         for (int i=1;i<=3;i++) {
             cairo_save(cr);
@@ -71,11 +78,6 @@ static gboolean draw_status(GtkWidget *w,cairo_t *cr,Panel *p) {
         cairo_move_to(cr,6,17);cairo_line_to(cr,17,17);cairo_stroke(cr);
         if(g_str_has_prefix(p->network,"离线")) { cairo_move_to(cr,2,2);cairo_line_to(cr,22,18);cairo_stroke(cr); }
     }
-    cairo_rectangle(cr,37,5,21,11);cairo_stroke(cr);
-    cairo_rectangle(cr,59,8,2,5);cairo_fill(cr);
-    if (p->battery>=0) { cairo_rectangle(cr,39,7,17*p->battery/100.,7);cairo_fill(cr); }
-    if(p->charging) { cairo_set_source_rgb(cr,.38,.42,.48);cairo_move_to(cr,49,3);cairo_line_to(cr,45,11);cairo_line_to(cr,50,10);cairo_line_to(cr,47,18);cairo_stroke(cr); }
-    if(p->dark)cairo_set_source_rgb(cr,.93,.94,.96);else cairo_set_source_rgb(cr,.1,.1,.12);
     return FALSE;
 }
 static void desktop_cursor(Panel *p) {

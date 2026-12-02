@@ -12,14 +12,14 @@
     <string name="xu_desktop_controls">桌面控制</string>
     <string name="xu_desktop_controls_are_authorized">桌面控制已授权</string>
     <string name="xu_pad_exit_game">退出直通</string>
-    <string name="xu_direct_game_input">游戏直通</string>
+    <string name="xu_direct_game_input">键鼠直通</string>
     <string name="xu_download_paused_you_can_resume_it_at_any_time">下载已取消，可继续下载</string>
     <string name="xu_enable_pairing_notifications">开启配对通知</string>
     <string name="xu_end_session">结束桌面</string>
     <string name="xu_end_the_desktop_session">结束外屏桌面？</string>
     <string name="xu_enter_a_username">请输入账户名</string>
     <string name="xu_enter_an_address">请输入地址</string>
-    <string name="xu_game_input_hint">游戏直通 · Ctrl+Alt+G 或轻触手机退出</string>
+    <string name="xu_game_input_hint">键鼠直通 · Ctrl+Alt+G 或轻触手机退出</string>
     <string name="xu_install_ubuntu_in_settings_first">请先在全局设置中安装 Ubuntu 核心</string>
     <string name="xu_installed">已安装</string>
     <string name="xu_mac_address">Mac 地址</string>
