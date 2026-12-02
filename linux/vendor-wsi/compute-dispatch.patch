@@ -34,7 +34,7 @@
  wsi_layer_vkGetDeviceProcAddr(VkDevice device, const char *funcName) VWL_API_POST
  {
     auto &device_data = layer::device_private_data::get(device);
-+   if (device_data.xdesx_compute_quirk) { GET_PROC_ADDR(vkCreateShaderModule); }
++   if (device_data.xdesx_compute_quirk) { GET_PROC_ADDR(vkCreateShaderModule); GET_PROC_ADDR(vkCreateGraphicsPipelines); GET_PROC_ADDR(vkCreateComputePipelines); }
     const uint64_t api_version = device_data.instance_data.api_version;
     const bool core_1_1 = api_version >= VK_API_VERSION_1_1;
     if (device_data.is_device_extension_enabled(VK_KHR_SWAPCHAIN_EXTENSION_NAME))
