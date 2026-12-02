@@ -168,9 +168,7 @@ final class XdesxWindow {
         try (ParcelFileDescriptor fd=server.xdesxSocket(key);
              DataInputStream in=new DataInputStream(new ParcelFileDescriptor.AutoCloseInputStream(fd))) {
             control=fd;
-            String pkg=component.split("/",2)[0];
-            android.content.SharedPreferences ratios=context.getSharedPreferences("portrait_windows",0);
-            sendAspect(mac()?0:ratios.getInt(pkg+".w",0),mac()?0:ratios.getInt(pkg+".h",0));
+            sendAspect(0,0); // No aspect hint for Android app windows.
             while (!stopped) {
                 int op=in.readInt(), x=in.readInt(), y=in.readInt();
                 if (op==8 && !mac()) setMinimized(x!=0);
@@ -274,7 +272,6 @@ final class XdesxWindow {
         reader=next;
         Handler handler=new Handler(frames.getLooper());
         if (old!=null) { old.setOnImageAvailableListener(null,null); handler.post(old::close); }
-        if (old == null && !mac()) handler.postDelayed(() -> probePortrait(handler, null, 0), 450);
         next.setOnImageAvailableListener(this::frame,handler);
         handler.post(() -> frame(next));
         if (old==null && hdmiFirst && !mac()) requestFullscreen.run();
@@ -286,35 +283,6 @@ final class XdesxWindow {
             }
         });
     }
-    // Only sample during startup. A second matching layout excludes transient launch bounds.
-    private synchronized void probePortrait(Handler handler, android.graphics.Rect previous, int attempt) {
-        if (stopped || nativeFullscreen || control == null || reader == null) return;
-        String pkg = component.split("/", 2)[0];
-        int w = reader.getWidth(), h = reader.getHeight();
-        android.content.SharedPreferences prefs = context.getSharedPreferences("portrait_windows", 0);
-        try {
-            android.graphics.Rect bounds = injector.xdesxPortraitBounds(display, pkg);
-            boolean knownUnboxed = bounds != null && bounds.isEmpty();
-            if (bounds != null && !(bounds.width() > 0 && bounds.width() < bounds.height()
-                    && bounds.left >= 2 && w - bounds.right >= 2
-                    && bounds.top == 0 && Math.abs(h - bounds.bottom) <= 1)) bounds = null;
-            // A restored portrait window already fits. Reapply its previously measured hint.
-            int rw = prefs.getInt(pkg + ".w", 0), rh = prefs.getInt(pkg + ".h", 0);
-            boolean restored = knownUnboxed && rw > 0 && rh > 0 && Math.abs(w - (double) h * rw / rh) <= 2;
-            if (bounds != null && bounds.equals(previous)) {
-                rw = bounds.width();
-                rh = bounds.height();
-                prefs.edit().putInt(pkg + ".w", rw).putInt(pkg + ".h", rh).apply();
-            } else if (!restored) {
-                android.graphics.Rect sample = bounds;
-                if (attempt < 7) handler.postDelayed(() -> probePortrait(handler, sample, attempt + 1), 400);
-                return;
-            }
-            sendAspect(rw,rh);
-            Log.i("XDesX", "portrait window " + pkg + " aspect " + rw + "x" + rh);
-        } catch (Exception e) { if (!stopped) Log.w("XDesX", "portrait layout", e); }
-    }
-
     private synchronized void sendAspect(int width,int height) throws android.system.ErrnoException, java.io.InterruptedIOException {
         byte[] hint=java.nio.ByteBuffer.allocate(8).putInt(width).putInt(height).array();
         int sent=0;
