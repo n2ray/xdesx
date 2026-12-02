@@ -1587,7 +1587,7 @@ public class MainActivity extends AppCompatActivity {
     public static void xdesxShape(PointerIcon icon) {
         desktopShape=icon;
         MainActivity a=getInstance("");
-        if(desktopNative && !phonePointer && a!=null && a.getLorieView()!=null) a.getLorieView().setPointerIcon(icon);
+        if(desktopNative && !phonePointer && a!=null && !a.linuxGameCapture && a.getLorieView()!=null) a.getLorieView().setPointerIcon(icon);
     }
     public static void xdesxHardwareCursor(boolean enabled) {
         desktopNative=enabled;
@@ -1596,7 +1596,7 @@ public class MainActivity extends AppCompatActivity {
         if(a!=null && a.getLorieView()!=null) a.applyPointerMode();
     }
     private void applyPointerMode() {
-        boolean nativePointer=desktopNative && !phonePointer && getIntent().getBooleanExtra("xdesx_quiet",false);
+        boolean nativePointer=desktopNative && !phonePointer && !linuxGameCapture && getIntent().getBooleanExtra("xdesx_quiet",false);
         getLorieView().setCursorHidden(nativePointer);
         getLorieView().setPointerIcon(nativePointer?desktopShape:PointerIcon.getSystemIcon(this,PointerIcon.TYPE_NULL));
     }
@@ -1605,6 +1605,7 @@ public class MainActivity extends AppCompatActivity {
         linuxGameCapture=on;
         if (mInputHandler==null) return;
         mInputHandler.linuxGameCapture=on;
+        applyPointerMode();
         mInputHandler.forcedCapture=takeMouse || on;
         if (on) getLorieView().requestFocus();
         setCapturingEnabled(hasWindowFocus() && (takeMouse || on));
