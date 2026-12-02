@@ -864,10 +864,16 @@ final class BuiltinLinux {
         boolean vendorSession = vendorDriverSelected() && ((desktop != null && "/usr/local/bin/xdesk-session".equals(script))
                 || (xdesx() && "/usr/local/bin/xdesk-sshd".equals(script)));
         if (vendorSession) {
+            // -k: Qualcomm's driver loads from these and from its bundle, also inside a sandbox that pivots into a
+            // root of its own (bwrap: the Steam Runtime, Flatpak), which shares neither /usr/local nor /linkerconfig.
             for (String path : new String[]{"/system", "/system_ext", "/product", "/vendor", "/apex", "/linkerconfig"}) {
                 cmd.add("-b");
                 cmd.add(path);
+                cmd.add("-k");
+                cmd.add(path);
             }
+            cmd.add("-k");
+            cmd.add("/usr/local/lib/xdesx-gpu");
         }
         boolean userSession = "/usr/local/bin/xdesk-session".equals(script)
                 || "/usr/local/bin/xdesk-desktop".equals(script)

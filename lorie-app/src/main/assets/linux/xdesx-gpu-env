@@ -22,6 +22,18 @@ export XDESX_GPU_DIR="$gpu_base/$gpu_id"
         chmod 755 "$stage" && touch "$stage/.ready" && mv -T "$stage" "$XDESX_GPU_DIR" || exit 1
         rm -f "$archive"
     fi
+    # The ICD finds its libhybris by a RUNPATH with $ORIGIN, which the Steam Runtime's library capture does not
+    # follow ("Could not find libhybris-common.so.1"): the loader's own cache names them for everyone.
+    conf=/etc/ld.so.conf.d/xdesx-gpu.conf
+    if [ "$(cat "$conf" 2>/dev/null)" != "$XDESX_GPU_DIR/deps" ]; then
+        printf '%s\n' "$XDESX_GPU_DIR/deps" >"$conf" && ldconfig || exit 1
+    fi
+    # Bundles of earlier app versions: nothing starts from them anymore.
+    for old in "$gpu_base"/*/; do
+        old=${old%/}
+        case "${old##*/}" in "$gpu_id"|*[!0-9a-f]*) continue;; esac
+        [ "${#old}" = $((${#gpu_base} + 65)) ] && rm -rf "$old"
+    done
     mkdir -p /etc/vulkan/implicit_layer.d || exit 1
     ln -sfn "$XDESX_GPU_DIR/xdesx-vendor-wsi.json" /etc/vulkan/implicit_layer.d/xdesx-vendor-wsi.json
 ) 9>"$gpu_base/.install.lock" || return 1
