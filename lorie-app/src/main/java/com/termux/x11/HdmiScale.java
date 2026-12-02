@@ -30,17 +30,6 @@ final class HdmiScale {
         return v.length==4 ? new Point(Integer.parseInt(v[at]),Integer.parseInt(v[at+1])) : null;
     }
 
-    /** Gives the HDMI display the logical size `target` while a window's task is fullscreen on it. Returns the size in effect. */
-    static synchronized Point enterSize(Context c,IInjector service,int display,Point output,Point target) throws RemoteException {
-        String id=service.displayUniqueId(display);
-        if (id==null || !restoreSize(c,service,display,id) || target.equals(output)) return output;
-        if (!output.equals(service.xdesxHdmiSize(display,id,null,null))) return output;
-        if (!journal(c).edit().putString(id+".size",output.x+","+output.y+","+target.x+","+target.y).commit()) return output;
-        Point actual=service.xdesxHdmiSize(display,id,output,target);
-        if (!target.equals(actual)) restoreSize(c,service,display,id);
-        return actual!=null ? actual : output;
-    }
-
     private static boolean restoreSize(Context c,IInjector service,int display,String id) throws RemoteException {
         SharedPreferences prefs=journal(c);
         String key=id+".size", saved=prefs.getString(key,null);

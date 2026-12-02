@@ -543,7 +543,7 @@ public class InjectorService extends IInjector.Stub {
                     // Move first: this way apps do not have to reconfigure on a display they are leaving
                     synchronized (appDisplays) {
                         VirtualDisplay d=appDisplays.get(displayId);
-                        if (!desktopSession && displayId>=0 && ownPackage!=null && (d==null || !d.getDisplay().getName().startsWith("XDesX ")))
+                        if (!desktopSession && displayId>=0 && ownPackage!=null && (d==null || !d.getDisplay().getName().startsWith(AppDisplay.WINDOW_PREFIX)))
                             TaskMover.moveAllToPhone(displayId,ownPackage);
                     }
                     output.stop();
@@ -833,8 +833,8 @@ public class InjectorService extends IInjector.Stub {
             }
             int id = d.getDisplay().getDisplayId();
             appDisplays.put(id, d);
-            if (name.startsWith("XDesX ") && !name.endsWith("/" + XdesxMacActivity.class.getName())) {
-                String component = name.substring("XDesX ".length());
+            if (name.startsWith(AppDisplay.WINDOW_PREFIX) && !name.endsWith("/" + XdesxMacActivity.class.getName())) {
+                String component = name.substring(AppDisplay.WINDOW_PREFIX.length());
                 int profile = component.lastIndexOf('@');
                 windowRecents.begin(id, component.split("/", 2)[0], profile < 0 ? "current" : component.substring(profile + 1));
                 setWindowKeyboard(id,ImePlacement.hasPhysicalKeyboard());
@@ -903,7 +903,7 @@ public class InjectorService extends IInjector.Stub {
     @Override public int xdesxRequestPhoneIme(int window) {
         synchronized (appDisplays) {
             VirtualDisplay vd = appDisplays.get(window);
-            if (sessionOver || injector == null || vd == null || !vd.getDisplay().getName().startsWith("XDesX ")
+            if (sessionOver || injector == null || vd == null || !vd.getDisplay().getName().startsWith(AppDisplay.WINDOW_PREFIX)
                     || vd.getDisplay().getName().endsWith("/"+XdesxMacActivity.class.getName())) return -1;
             if (xdesxNativeDisplay >= 0 ? xdesxFullscreenWindow != window : xdesxEditor != window) return -1;
             int target = xdesxNativeDisplay >= 0 ? xdesxNativeDisplay : window;
@@ -937,7 +937,7 @@ public class InjectorService extends IInjector.Stub {
         post(() -> {
             synchronized (appDisplays) {
                 VirtualDisplay vd = appDisplays.get(id);
-                if (sessionOver || xdesxNativeDisplay != nativeTarget || vd == null || !vd.getDisplay().getName().startsWith("XDesX ")) return;
+                if (sessionOver || xdesxNativeDisplay != nativeTarget || vd == null || !vd.getDisplay().getName().startsWith(AppDisplay.WINDOW_PREFIX)) return;
                 InputInjector target;
                 if (xdesxNativeDisplay >= 0) {
                     if (xdesxFullscreenWindow != id || fullscreenPassthrough || injector.displayId() != nativeTarget) return;
@@ -959,7 +959,7 @@ public class InjectorService extends IInjector.Stub {
             synchronized (appDisplays) {
                 if (sessionOver || xdesxNativeDisplay >= 0 || !appDisplays.containsKey(id)) return;
                 InputInjector target = windowInput(id);
-                // Positions arrive in window pixels (w,h); the display may be larger for its apps (xdesxWindowLogical).
+                // Positions arrive in window pixels (w,h); the display may be larger for its apps.
                 android.graphics.Point logical = new android.graphics.Point();
                 appDisplays.get(id).getDisplay().getRealSize(logical);
                 target.setDisplay(id,logical.x>0?logical.x:w,logical.y>0?logical.y:h);
@@ -1026,81 +1026,6 @@ public class InjectorService extends IInjector.Stub {
         String value = fixed[1].trim()+"/"+rotation[1].trim();
         return fixed[0] == null && rotation[0] == null && unique.equals(DensityOverride.uniqueId(display))
                 && value.matches("(default|disabled|enabled|enabled_if_no_auto_rotation)/(free|lock [0-3])") ? value : null;
-    }
-
-    // Guarded by appDisplays: the process of each package that was started for the tablet layout.
-    private final HashMap<String,Integer> tabletProcess = new HashMap<>();
-
-    private static int pidOf(String pkg, android.os.UserHandle user) {
-        String[] result=exec(2000,"/system/bin/pidof",pkg);
-        if (result[0]!=null || result[1]==null) return -1;
-        for (String token:result[1].trim().split("\\s+")) {
-            try {
-                int pid=Integer.parseInt(token);
-                int uid=android.system.Os.stat("/proc/"+pid).st_uid;
-                if (android.os.UserHandle.getUserHandleForUid(uid).equals(user)) return pid;
-            } catch (NumberFormatException | android.system.ErrnoException ignored) {
-                // A process may disappear between pidof and stat.
-            }
-        }
-        return -1;
-    }
-
-    @Override public void xdesxTabletStart(String pkg) {
-        if (!"com.tencent.mm".equals(pkg)) return;
-        android.os.UserHandle user=android.os.Binder.getCallingUserHandle();
-        String key=pkg+"@"+user.hashCode();
-        synchronized(appDisplays) {
-            if (sessionOver) return;
-            int pid=pidOf(pkg,user);
-            Integer ours=tabletProcess.get(key);
-            if (pid>0 && (ours==null || ours!=pid)) {
-                Log.i(TAG,"ending "+pkg+" ("+pid+"), started for another display, to start it in its tablet layout");
-                exec(5000,"/system/bin/am","force-stop","--user",Integer.toString(user.hashCode()),pkg);
-                pid=-1;
-            }
-            if (pid>0) return;
-        }
-        // The caller starts it next: note that process once it is there.
-        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
-            int started=pidOf(pkg,user);
-            synchronized(appDisplays) { if (started>0) tabletProcess.put(key,started); else tabletProcess.remove(key); }
-        },6000);
-    }
-
-    @Override public String startWechatSized(int id,int width,int height,int dpi,boolean restart) {
-        final String pkg="com.tencent.mm", component=pkg+"/com.tencent.mm.ui.LauncherUI";
-        android.os.UserHandle user=Binder.getCallingUserHandle();
-        synchronized (appDisplays) {
-            VirtualDisplay vd=appDisplays.get(id);
-            if (sessionOver || vd==null || !("XDesX "+component).equals(vd.getDisplay().getName())
-                    || width<=0 || height<=0 || (long)width*height>16777216L || dpi<=0)
-                return "Invalid WeChat window";
-        }
-        if (restart && !pkg.equals(TaskMover.topPackage(id,ownPackage))) return "WeChat window is no longer active";
-        if (!restart && pidOf(pkg,user)>0) return startApp(component,id);
-        xdesxWindowLogical(id,width,height,dpi);
-        if (restart) {
-            String[] stop=exec(5000,"/system/bin/am","force-stop","--user",Integer.toString(user.hashCode()),pkg);
-            if (stop[0]!=null) return stop[0];
-        }
-        // Keep the startup width until ActivityManager observes the real activity's first draw.
-        return startApp(component,id,true);
-    }
-
-    /** Always sets both: the system keeps a window display's forced size and density by its name, across windows. */
-    @Override public void xdesxWindowLogical(int id,int width,int height,int dpi) {
-        synchronized(appDisplays) {
-            VirtualDisplay vd=appDisplays.get(id);
-            if (vd==null || !vd.getDisplay().getName().startsWith("XDesX ") || width<=0 || height<=0 || dpi<=0) return;
-            try {
-                Object wm=DensityOverride.windowManager();
-                wm.getClass().getMethod("setForcedDisplaySize",int.class,int.class,int.class).invoke(wm,id,width,height);
-                wm.getClass().getMethod("setForcedDisplayDensityForUser",int.class,int.class,int.class).invoke(wm,id,dpi,-2 /* USER_CURRENT */);
-            } catch (ReflectiveOperationException | RuntimeException e) {
-                Log.w(TAG,"window logical size",e);
-            }
-        }
     }
 
     @Override public android.graphics.Point xdesxHdmiSize(int display,String id,android.graphics.Point expected,android.graphics.Point target) {
@@ -1237,7 +1162,7 @@ public class InjectorService extends IInjector.Stub {
         desktopPad=null;
         if(desktopDevices!=null) desktopDevices.close();
         desktopIme.restoreAll();
-        desktopDevices=null;desktopTarget=-1;
+        desktopDevices=null;desktopTarget=-1;phoneDesktopBlurredEditor=-1;
 
     }
     private volatile boolean padPointerVisible;
@@ -1423,8 +1348,8 @@ public class InjectorService extends IInjector.Stub {
             VirtualDisplay d=appDisplays.get(window);
             if (sessionOver || d==null || external<=0 || (appDisplays.containsKey(external) &&
                     !AppDisplay.PHONE_DESKTOP.equals(appDisplays.get(external).getDisplay().getName())) ||
-                !d.getDisplay().getName().startsWith("XDesX "+pkg+"/")) return -1;
-            if (launch!=null && !("XDesX "+launch).equals(d.getDisplay().getName())) return -1;
+                !d.getDisplay().getName().startsWith(AppDisplay.WINDOW_PREFIX+pkg+"/")) return -1;
+            if (launch!=null && !(AppDisplay.WINDOW_PREFIX+launch).equals(d.getDisplay().getName())) return -1;
             if (enter ? xdesxFullscreenWindow >= 0 : xdesxFullscreenWindow != window) return -1;
             if (enter && desktopDevices==null) {
                 try { fullscreenDevices = new FullscreenDevices(external); }
@@ -1504,7 +1429,7 @@ public class InjectorService extends IInjector.Stub {
                     || android.os.Build.VERSION.SDK_INT<31 || !intent.isActivity()) return XdesxWindow.OPEN_FAILED;
             String pkg=intent.getCreatorPackage();
             android.os.UserHandle user=intent.getCreatorUserHandle();
-            if (pkg==null || user==null || !vd.getDisplay().getName().startsWith("XDesX "+pkg+"/")) return XdesxWindow.OPEN_FAILED;
+            if (pkg==null || user==null || !vd.getDisplay().getName().startsWith(AppDisplay.WINDOW_PREFIX+pkg+"/")) return XdesxWindow.OPEN_FAILED;
             long identity=Binder.clearCallingIdentity();
             try {
                 Object atm=TaskMover.taskManager();
@@ -1536,7 +1461,7 @@ public class InjectorService extends IInjector.Stub {
         android.graphics.Point size = new android.graphics.Point();
         synchronized (appDisplays) {
             VirtualDisplay vd = appDisplays.get(display);
-            if (vd == null || !vd.getDisplay().getName().startsWith("XDesX ")) return null;
+            if (vd == null || !vd.getDisplay().getName().startsWith(AppDisplay.WINDOW_PREFIX)) return null;
             vd.getDisplay().getRealSize(size);
         }
         return TaskMover.portraitBounds(display, pkg, size.x, size.y);
@@ -1547,12 +1472,13 @@ public class InjectorService extends IInjector.Stub {
     @Override public void watchXdesxWindow(int display,IXdesxWindowListener callback) {
         synchronized (appDisplays) {
             VirtualDisplay d=appDisplays.get(display);
-            if (callback!=null && d!=null && d.getDisplay().getName().startsWith("XDesX ")) xdesxTasks.add(display,callback);
+            if (callback!=null && d!=null && d.getDisplay().getName().startsWith(AppDisplay.WINDOW_PREFIX)) xdesxTasks.add(display,callback);
         }
     }
 
     // Guarded by appDisplays; ignore a late FocusOut from the previous X window.
     private int xdesxEditor = -1;
+    private int phoneDesktopBlurredEditor = -1;
     @Override public void refreshWindowKeyboard() {
         post(() -> {
             synchronized (appDisplays) {
@@ -1562,7 +1488,7 @@ public class InjectorService extends IInjector.Stub {
                 for (InputInjector target:windowInputs.values()) target.refreshKeyboardLayout();
                 for (VirtualDisplay vd:appDisplays.values()) {
                     android.view.Display display=vd.getDisplay();
-                    if (display!=null && display.getDisplayId()!=phoneImeDisplay && display.getName().startsWith("XDesX ")
+                    if (display!=null && display.getDisplayId()!=phoneImeDisplay && display.getName().startsWith(AppDisplay.WINDOW_PREFIX)
                             && !display.getName().endsWith("/"+XdesxMacActivity.class.getName()))
                         setWindowKeyboard(display.getDisplayId(),hardware);
                 }
@@ -1590,7 +1516,10 @@ public class InjectorService extends IInjector.Stub {
                     }
                     routeEditorKeyboard(id);
                     xdesxEditor = id;
-                    injector.focus(id);
+                    // Returning from an X popup restores keyboard routing. Raising the same
+                    // Android task again can make HyperOS recreate its activity.
+                    if (phoneDesktopBlurredEditor != id) injector.focus(id);
+                    phoneDesktopBlurredEditor = -1;
                 } else if (xdesxEditor == id) {
                     if (desktopDevices!=null) desktopDevices.keyboardEditor(-1);
                     xdesxEditor = -1;
@@ -1600,6 +1529,7 @@ public class InjectorService extends IInjector.Stub {
                     // task as well can relaunch the previous activity on a uiMode change.
                     VirtualDisplay desktop=appDisplays.get(desktopTarget);
                     boolean phoneDesktop=desktop!=null && AppDisplay.PHONE_DESKTOP.equals(desktop.getDisplay().getName());
+                    phoneDesktopBlurredEditor = phoneDesktop ? id : -1;
                     if (desktopTarget > 0 && !phoneDesktop) injector.focus(desktopTarget);
                 }
             }
@@ -1608,6 +1538,7 @@ public class InjectorService extends IInjector.Stub {
 
     @Override public void releaseXdesxDisplay(int id) {
         synchronized (appDisplays) {
+            if (id == phoneDesktopBlurredEditor) phoneDesktopBlurredEditor = -1;
             if (id == xdesxFullscreenWindow) closeXdesxFullscreen();
             HdmiLaunch returned=returnedHdmiLaunches.remove(id);
             if (returned!=null) returned.closeExcept(-1);
@@ -1639,6 +1570,7 @@ public class InjectorService extends IInjector.Stub {
             closeReturnedHdmiLaunches();
             closeDesktopRoute();
             xdesxTasks.clear();
+            phoneDesktopBlurredEditor = -1;
             xdesxEditor = -1;
             for (VirtualDisplay d : appDisplays.values()) {
                 windowRecents.close(d.getDisplay().getDisplayId());
@@ -1677,10 +1609,6 @@ public class InjectorService extends IInjector.Stub {
 
     /** am start is what the prototype was tested with. Windowing mode 1 is full screen. */
     @Override public String startApp(String component, int displayId) {
-        return startApp(component, displayId, false);
-    }
-
-    private String startApp(String component, int displayId, boolean waitForDraw) {
         if (sessionOver) return OVER;
         int at = component.lastIndexOf('@');
         String user = at < 0 ? "current" : component.substring(at + 1);
@@ -1690,22 +1618,17 @@ public class InjectorService extends IInjector.Stub {
         boolean desktopWindow;
         synchronized (appDisplays) {
             VirtualDisplay d = appDisplays.get(displayId);
-            desktopWindow = d != null && d.getDisplay().getName().startsWith("XDesX ");
+            desktopWindow = d != null && d.getDisplay().getName().startsWith(AppDisplay.WINDOW_PREFIX);
         }
         int launchFlags = desktopWindow
                 ? Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK
                     | Intent.FLAG_ACTIVITY_NO_ANIMATION | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
                 : Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED;
         String flags = Integer.toString(launchFlags);
-        java.util.List<String> args = new java.util.ArrayList<>();
-        java.util.Collections.addAll(args, "/system/bin/am", "start");
-        if (waitForDraw) args.add("-W");
-        java.util.Collections.addAll(args, "--user", user, "--display", String.valueOf(displayId), "--windowingMode", "1",
-            "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-f", flags, "-n", component);
-        String[] r = exec(waitForDraw ? Math.max(15000, AM_TIMEOUT_MS) : AM_TIMEOUT_MS, args.toArray(new String[0]));
+        String[] r=exec(AM_TIMEOUT_MS,"/system/bin/am","start","--user",user,"--display",String.valueOf(displayId),"--windowingMode","1",
+                "-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER","-f",flags,"-n",component);
         if (r[0] != null) return r[0];
         if (r[1].contains("Error")) return r[1].trim();
-        if (waitForDraw && !r[1].contains("Status: ok")) return "WeChat startup layout could not be confirmed";
         if (desktopWindow) AppDisplay.followWindowOrientation(displayId);
         return null;
     }

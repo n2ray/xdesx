@@ -82,13 +82,7 @@ final class XdesxWindow {
         try {
             if (enter && !mac()) {
                 densityTarget=external;
-                int[] seen=logical(width,height);
-                android.graphics.Point output=new android.graphics.Point(width,height);
-                android.graphics.Point size=HdmiScale.enterSize(context,injector,external,output,new android.graphics.Point(seen[0],seen[1]));
-                fullscreenDpiRatio=size.equals(output)?1f:(float)size.y/output.y;
-                HdmiScale.enter(context,injector,external,Math.round(dpi*fullscreenDpiRatio));
-                width=size.x;
-                height=size.y;
+                HdmiScale.enter(context,injector,external,dpi);
             }
             if (syncGameMode) {
                 int sourceWidth=enter?width:reader.getWidth(), sourceHeight=enter?height:reader.getHeight();
@@ -96,7 +90,6 @@ final class XdesxWindow {
                 Log.i("XDesX","GFN source mode "+display+" "+sourceWidth+"x"+sourceHeight+" enter="+enter);
             }
             boolean launch=enter && hdmiFirst && !mac();
-            if (launch) tabletStart(width,height);
             int moved=launch?injector.startXdesxFullscreen(display,external,component,cursor,hotspot,width,height):
                     injector.moveXdesxTask(display,external,component.split("/",2)[0],task,enter,cursor,hotspot,width,height);
             if (moved<0) return false;
@@ -241,7 +234,6 @@ final class XdesxWindow {
             injector.xdesxWindowFocus(display,false);
         }
     }
-    private float fullscreenDpiRatio=1;
     private int dpi=160;
     synchronized void density(int value) {
         int next=effectiveDpi(value);
@@ -249,46 +241,10 @@ final class XdesxWindow {
         if (reader==null || display<0) { dpi=next; return; }
         try {
             injector.resizeVirtualDisplay(display,reader.getWidth(),reader.getHeight(),next,minimized?null:reader.getSurface());
-            if (nativeFullscreen && densityTarget>0) HdmiScale.enter(context,injector,densityTarget,Math.round(next*fullscreenDpiRatio));
+            if (nativeFullscreen && densityTarget>0) HdmiScale.enter(context,injector,densityTarget,next);
             dpi=next;
-            applyLogical(reader.getWidth(),reader.getHeight());
         }
         catch (RemoteException e) { Log.w("XDesX","window density",e); }
-    }
-    /**
-     * What the app sees for a window of w x h pixels: {width, height, dpi}. Some apps pick their tablet layout from the
-     * display's pixel size alone. Size and density grow together, so the interface keeps the size the user chose and
-     * the system scales the picture into the window.
-     */
-    private int[] logical(int w,int h) {
-        // WeChat (8.0.80, measured after a reboot): it picks phone or tablet once per process, from the display it
-        // starts on: tablet (panes 30:70) from 2250 px of height in landscape, at any density; 2000 gives 50:50, 1900
-        // the phone layout. A tablet process then keeps two panes down to 1650 px, a phone process never shows them.
-        int need=tabletRule() && w*3>=h*4 ? 2250 : 0;
-        if (h>=need || (long)need*need*w/h>16777216L) return new int[]{w,h,dpi};
-        return new int[]{Math.round((float)w*need/h),need,Math.round((float)dpi*need/h)};
-    }
-    private static final String WECHAT="com.tencent.mm/com.tencent.mm.ui.LauncherUI";
-
-    private String launchWechat(int w,int h) throws RemoteException {
-        // A 400dp phone viewport gives WeChat's width-based avatars about 48dp.
-        int startupWidth=Math.min(w,Math.max(200,Math.round(400f*dpi/160)));
-        try {
-            return injector.startWechatSized(display,startupWidth,Math.max(h,startupWidth),dpi,false);
-        } finally {
-            applyLogical(w,h);
-        }
-    }
-
-    private boolean tabletRule() { return component.startsWith("com.tencent.mm/"); }
-    /** Before starting the app on a display of w x h: see logical() and IInjector.xdesxTabletStart. */
-    private void tabletStart(int w,int h) throws RemoteException {
-        if (tabletRule() && w*3>=h*4 && component.indexOf('@')<0) injector.xdesxTabletStart(component.split("/",2)[0]);
-    }
-    private void applyLogical(int w,int h) throws RemoteException {
-        if (!tabletRule() || display<0) return;
-        int[] seen=logical(w,h);
-        injector.xdesxWindowLogical(display,seen[0],seen[1],seen[2]);
     }
     private synchronized void resize(int w,int h) throws Exception {
         if (w<=0 || h<=0 || (long)w*h>16777216) throw new IOException("invalid window dimensions");
@@ -296,8 +252,7 @@ final class XdesxWindow {
         try {
             if (display<0) {
                 Log.i("XDesX",(hdmiFirst?"reserved return window ":"first mapped content ")+component+" "+w+"x"+h);
-                display=injector.createVirtualDisplay("XDesX "+component,w,h,dpi,next.getSurface(),0);
-                applyLogical(w,h); // before the app starts, so it starts in the layout it will keep
+                display=injector.createVirtualDisplay(AppDisplay.WINDOW_PREFIX+component,w,h,dpi,next.getSurface(),0);
                 if (mac()) {
                     android.app.ActivityOptions options=android.app.ActivityOptions.makeBasic();
                     options.setLaunchDisplayId(display);
@@ -310,15 +265,13 @@ final class XdesxWindow {
                     }
                     context.startActivity(intent,options.toBundle());
                 } else if (!hdmiFirst) {
-                    tabletStart(w,h);
-                    String failure=component.equals(WECHAT) && w<=h ? launchWechat(w,h) : injector.startApp(component,display);
+                    String failure=injector.startApp(component,display);
                     if (failure!=null) throw new IOException(failure);
                 }
                 if (!hdmiFirst || mac()) watchTask();
             } else {
                 injector.resizeVirtualDisplay(display,w,h,dpi,minimized?null:next.getSurface());
                 Log.i("XDesX","committed resize "+w+"x"+h);
-                applyLogical(w,h);
             }
         } catch(Exception e) { next.close(); throw e; }
         ImageReader old=reader;

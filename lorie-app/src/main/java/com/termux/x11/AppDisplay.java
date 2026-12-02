@@ -27,6 +27,8 @@ final class AppDisplay {
     private static final int FLAG_DESTROY_CONTENT_ON_REMOVAL = 1 << 8, FLAG_SUPPORTS_TOUCH = 1 << 6, FLAG_TRUSTED = 1 << 10, FLAG_OWN_DISPLAY_GROUP = 1 << 11,
         FLAG_ALWAYS_UNLOCKED = 1 << 12, FLAG_TOUCH_FEEDBACK_DISABLED = 1 << 13;
 
+    // A new name prevents HyperOS from restoring legacy forced window dimensions.
+    static final String WINDOW_PREFIX = "XDesX Window ";
     static final String PHONE_DESKTOP = "xdesx phone desktop";
 
     private AppDisplay() { }
@@ -50,8 +52,8 @@ final class AppDisplay {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             f |= FLAG_TRUSTED | FLAG_OWN_DISPLAY_GROUP | FLAG_ALWAYS_UNLOCKED | FLAG_TOUCH_FEEDBACK_DISABLED;
         }
-        if (name.startsWith("XDesX ") || PHONE_DESKTOP.equals(name)) f |= FLAG_DESTROY_CONTENT_ON_REMOVAL;
-        if (name.startsWith("XDesX ") && Build.VERSION.SDK_INT >= 34) {
+        if (name.startsWith(AppDisplay.WINDOW_PREFIX) || PHONE_DESKTOP.equals(name)) f |= FLAG_DESTROY_CONTENT_ON_REMOVAL;
+        if (name.startsWith(AppDisplay.WINDOW_PREFIX) && Build.VERSION.SDK_INT >= 34) {
             f |= 1 << 14; // OWN_FOCUS
             // A click in an Android editor must be able to make this display the IME target.
             // The Mac viewer forwards raw input; keep its display from taking top focus.
@@ -118,7 +120,7 @@ final class AppDisplay {
         android.view.Display viewport = display.getDisplay();
         android.graphics.Point size = new android.graphics.Point();
         viewport.getRealSize(size);
-        if (!"Xiaomi".equalsIgnoreCase(Build.MANUFACTURER) || !viewport.getName().startsWith("XDesX ")
+        if (!"Xiaomi".equalsIgnoreCase(Build.MANUFACTURER) || !viewport.getName().startsWith(AppDisplay.WINDOW_PREFIX)
                 || (size.x == width && size.y == height)) {
             display.resize(width, height, dpi);
             display.setSurface(surface);
