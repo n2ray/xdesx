@@ -27,6 +27,7 @@ final class XdesxCast implements WirelessDisplay.Listener {
         wireless=WirelessDisplay.get(host);
         wireless.useAsDesktopOutput();
         wireless.setListener(this);
+        AudioRoute.get(host).setWireless(wireless.capturesSound());
     }
     void show(){
         if(closed)return;
@@ -84,7 +85,10 @@ final class XdesxCast implements WirelessDisplay.Listener {
                 4,host.getString(R.string.xd_wireless_pair),code->{reply.answer(code);return true;},()->reply.answer(null));
     }
     @Override public void onWirelessDisplay(int id){output.accept(id);}
-    @Override public void onWirelessChanged(){if(!wireless.isActive())dismiss();}
+    @Override public void onWirelessChanged(){
+        AudioRoute.get(host).setWireless(wireless.capturesSound());
+        if(!wireless.isActive())dismiss();
+    }
     @Override public void onWirelessMessage(String message){Toast.makeText(host,message,Toast.LENGTH_LONG).show();}
     void close(){closed=true;wireless.setListener(null);dismiss();if(wireless.isActive())wireless.stop();}
 }

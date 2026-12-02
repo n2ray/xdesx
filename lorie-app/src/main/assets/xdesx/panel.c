@@ -18,6 +18,8 @@
 
 typedef struct {
     GtkWidget *tasks, *task_scroll, *separator, *status, *logo, *icons, *settings, *stack, *sidebar;
+    GtkWidget *clock, *volume, *volume_slider, *volume_popup, *network_button;
+    int wifi_bars;
     int mouse,pad,padprofile,limit,reverse,remember,opened,battery,charging;
     char palette[55],network[64],profile[64],options[96];
     GtkWidget *mac_manager;
@@ -69,6 +71,25 @@ static gboolean action(const char *value) {
     g_free(line);
     close(fd);
     return ok;
+}
+static void status_clicked(GtkButton *button, gpointer command) {
+    (void)button;
+    action(command);
+}
+static GtkWidget *status_button(const char *label, const char *command) {
+    GtkWidget *button=gtk_button_new_with_label(label);
+    gtk_widget_set_focus_on_click(button,FALSE);
+    g_signal_connect(button,"clicked",G_CALLBACK(status_clicked),(gpointer)command);
+    return button;
+}
+static void volume_changed(GtkRange *slider, Panel *p) {
+    char command[16];
+    snprintf(command,sizeof(command),"volume-%d",(int)round(gtk_range_get_value(slider)));
+    action(command);
+}
+static void show_volume(GtkButton *button, Panel *p) {
+    gtk_widget_show_all(p->volume_popup);
+    gtk_popover_popup(GTK_POPOVER(p->volume_popup));
 }
 /* X fullscreen stays inside X, so its edge and button must see X pointer events. */
 static void cancel_timer(guint *timer) {
@@ -263,8 +284,17 @@ static void pick_ime(GtkButton *button, gpointer unused) {
 static void refresh(Panel *p) {
     char *data=NULL;
     if (!g_file_get_contents("run/panel-state",&data,NULL,NULL)) return;
-    char **fields=g_strsplit(data,"\n",8);
+    char **fields=g_strsplit(data,"\n",9);
     if (g_strv_length(fields)>=5) {
+        int volume=0, maximum=0, fixed=0;
+        p->wifi_bars=-1;
+        if (g_strv_length(fields)>8 && sscanf(fields[8],"%d %d %d %d",&p->wifi_bars,&volume,&maximum,&fixed)==4) {
+            g_signal_handlers_block_by_func(p->volume_slider,volume_changed,p);
+            gtk_range_set_range(GTK_RANGE(p->volume_slider),0,MAX(1,maximum));
+            gtk_range_set_value(GTK_RANGE(p->volume_slider),volume);
+            g_signal_handlers_unblock_by_func(p->volume_slider,volume_changed,p);
+            gtk_widget_set_sensitive(p->volume,!fixed && maximum>0);
+        }
         int scale=atoi(fields[0]),render=atoi(fields[1]);
         gboolean settings_changed=scale!=p->scale || render!=p->render || strcmp(fields[3],p->options)!=0;
         g_strlcpy(p->options,fields[3],sizeof(p->options));
@@ -278,6 +308,10 @@ static void refresh(Panel *p) {
         const char *wire=g_strv_length(fields)>7?fields[7]:"";
         gboolean colors_changed=read_system_palette(p,wire);
         ui_language=lang; p->dark=dark;
+        gtk_widget_set_tooltip_text(p->volume,T("媒体音量"));
+        atk_object_set_name(gtk_widget_get_accessible(p->volume),T("媒体音量"));
+        gtk_widget_set_tooltip_text(p->status,T("日历"));
+        gtk_widget_set_tooltip_text(p->clock,T("时钟"));
         const char *ime=g_strv_length(fields)>6?fields[6]:"";
         gchar *tip=g_strdup_printf("%s · %s",T("切换安卓输入法"),ime);
         gtk_widget_set_tooltip_text(p->ime_button,tip);
@@ -295,8 +329,16 @@ static void refresh(Panel *p) {
             p->battery=-1;p->charging=g_str_has_prefix(parts[1],"充电");
             const char *num=strchr(parts[1],' ');
             if(num) p->battery=atoi(num+1);
-            gtk_label_set_text(GTK_LABEL(p->status),parts[2]);
-            gtk_widget_set_tooltip_text(p->icons,fields[5]?fields[5]:fields[2]);gtk_widget_queue_draw(p->icons);
+            char **when=g_strsplit(parts[2],"\t",2);
+            char *date=g_strconcat("▦  ",when[0],NULL);
+            char *clock=g_strconcat("◷  ",when[1]?when[1]:"",NULL);
+            gtk_button_set_label(GTK_BUTTON(p->status),date);
+            gtk_button_set_label(GTK_BUTTON(p->clock),clock);
+            g_free(date); g_free(clock); g_strfreev(when);
+            const char *summary=fields[5]?fields[5]:fields[2];
+            gtk_widget_set_tooltip_text(p->network_button,summary);
+            atk_object_set_name(gtk_widget_get_accessible(p->network_button),summary);
+            gtk_widget_queue_draw(p->icons);
         }
         g_strfreev(parts);
         gboolean scale_changed=scale!=p->scale;
@@ -304,7 +346,7 @@ static void refresh(Panel *p) {
             if(p->scale!=scale || palette_changed || !p->dpi_owner)publish_desktop_settings(p,scale);
             p->scale=scale;
             int icon=(24*scale+50)/100;
-            gtk_widget_set_size_request(p->ime_art,24*scale/100,20*scale/100);gtk_widget_set_size_request(p->logo,icon,icon);gtk_widget_set_size_request(p->icons,94*scale/100,20*scale/100);
+            gtk_widget_set_size_request(p->ime_art,24*scale/100,20*scale/100);gtk_widget_set_size_request(p->logo,icon,icon);gtk_widget_set_size_request(p->icons,62*scale/100,20*scale/100);
             style_desktop(p);
             xfconf_channel_set_uint(xfconf_channel_get("xfce4-panel"),"/panels/panel-1/size",(36*scale+50)/100);
             char theme[32];snprintf(theme,sizeof(theme),"Xdesx%s%d",dark?"Dark":"",scale);
@@ -364,6 +406,7 @@ static void state_changed(GFileMonitor *m,GFile *file,GFile *other,GFileMonitorE
 }
 static void destroy(XfcePanelPlugin *plugin,Panel *p) {
     remove_fullscreen_bar(p);
+    gtk_widget_destroy(p->volume_popup);
     if(p->launcher) gtk_widget_hide(p->launcher);
     if(p->notification_popup) gtk_widget_hide(p->notification_popup);
     if(p->notify_expanded) g_hash_table_unref(p->notify_expanded);
@@ -398,7 +441,21 @@ static void construct(XfcePanelPlugin *plugin) {
     g_signal_connect(p->logo,"draw",G_CALLBACK(draw_logo),p);gtk_container_add(GTK_CONTAINER(main),p->logo);
     gtk_widget_set_tooltip_text(main,T("xdesx 菜单"));
     p->icons=gtk_drawing_area_new();g_signal_connect(p->icons,"draw",G_CALLBACK(draw_status),p);
-    p->status=gtk_label_new("");
+    p->network_button=gtk_button_new();
+    gtk_widget_set_focus_on_click(p->network_button,FALSE);
+    gtk_container_add(GTK_CONTAINER(p->network_button),p->icons);
+    g_signal_connect(p->network_button,"clicked",G_CALLBACK(status_clicked),"wifi-details");
+    p->status=status_button("","open-calendar");
+    p->clock=status_button("","open-clock");
+    p->volume=gtk_button_new_with_label("🔊");
+    gtk_widget_set_focus_on_click(p->volume,FALSE);
+    p->volume_popup=gtk_popover_new(p->volume);
+    p->volume_slider=gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL,0,100,1);
+    gtk_widget_set_size_request(p->volume_slider,160,-1);
+    gtk_container_set_border_width(GTK_CONTAINER(p->volume_popup),10);
+    gtk_container_add(GTK_CONTAINER(p->volume_popup),p->volume_slider);
+    g_signal_connect(p->volume_slider,"value-changed",G_CALLBACK(volume_changed),p);
+    g_signal_connect(p->volume,"clicked",G_CALLBACK(show_volume),p);
     gtk_box_pack_start(GTK_BOX(bar),main,FALSE,FALSE,0);
     p->separator=gtk_separator_new(GTK_ORIENTATION_VERTICAL);gtk_widget_set_valign(p->separator,GTK_ALIGN_CENTER);gtk_widget_set_size_request(p->separator,1,18);gtk_box_pack_start(GTK_BOX(bar),p->separator,FALSE,FALSE,0);
     p->tasks=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,3);
@@ -411,8 +468,10 @@ static void construct(XfcePanelPlugin *plugin) {
     gtk_widget_set_focus_on_click(bell,FALSE);
     gtk_widget_set_tooltip_text(bell,T("通知中心"));gtk_container_add(GTK_CONTAINER(bell),p->bell_art);
     gtk_box_pack_end(GTK_BOX(bar),bell,FALSE,FALSE,0);
-    gtk_box_pack_end(GTK_BOX(bar),p->status,FALSE,FALSE,8);
-    gtk_box_pack_end(GTK_BOX(bar),p->icons,FALSE,FALSE,2);
+    gtk_box_pack_end(GTK_BOX(bar),p->clock,FALSE,FALSE,0);
+    gtk_box_pack_end(GTK_BOX(bar),p->status,FALSE,FALSE,0);
+    gtk_box_pack_end(GTK_BOX(bar),p->network_button,FALSE,FALSE,0);
+    gtk_box_pack_end(GTK_BOX(bar),p->volume,FALSE,FALSE,0);
     p->ime_button=gtk_button_new();
     p->ime_art=gtk_drawing_area_new();
     gtk_container_add(GTK_CONTAINER(p->ime_button),p->ime_art);

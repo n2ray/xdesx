@@ -295,6 +295,7 @@
     <string name="xd_output_note_shared">Shared by all modes: during a session, sound from the Linux desktop, Android apps and other media goes here, also when you switch. After End xdesx the phone is back to normal, and this choice applies again next time.</string>
     <string name="xd_output_note_desktop_only">The input service is not running: xdesx can only try to send the Linux desktop\'s sound here, which may not work while HDMI is connected. Sound from Android apps is not affected.</string>
     <string name="xd_output_note_unverified">This only points the output at the device. Sound quality and the Bluetooth codec can\'t be checked.</string>
+    <string name="xu_audio_output">Audio output</string>
     <string name="xd_output_title">Play sound on</string>
     <string name="xd_output_missing">This output is not connected. Using the system default for now</string>
     <string name="xd_output_foot_note">System default follows the screen. Back to normal after End xdesx.</string>

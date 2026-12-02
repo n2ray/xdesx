@@ -2,6 +2,9 @@ package com.termux.x11;
 
 import android.content.*;
 import android.net.*;
+import android.net.wifi.WifiInfo;
+import android.net.wifi.WifiManager;
+import android.media.AudioManager;
 import android.os.*;
 import android.text.format.DateFormat;
 import android.util.Log;
@@ -18,6 +21,12 @@ import java.util.Locale;
 final class XdesxPanelState {
     private final Context context;
     private final ConnectivityManager network;
+    private final WifiManager wifi;
+    private final AudioManager audio;
+    private final android.database.ContentObserver volumeObserver = new android.database.ContentObserver(
+            new Handler(Looper.getMainLooper())) {
+        @Override public void onChange(boolean selfChange) { publish(); }
+    };
     private final Handler main = new Handler(Looper.getMainLooper());
     private final SharedPreferences prefs;
     private final File dir;
@@ -50,6 +59,8 @@ final class XdesxPanelState {
         limit=prefs.getInt("limit",3);
         reverse=prefs.getBoolean("reverse",false);
         remember=prefs.getBoolean("remember",true);
+        audio = context.getSystemService(AudioManager.class);
+        wifi = context.getApplicationContext().getSystemService(WifiManager.class);
         network = context.getSystemService(ConnectivityManager.class);
         IntentFilter events = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
         events.addAction(Intent.ACTION_TIME_TICK);
@@ -57,7 +68,10 @@ final class XdesxPanelState {
         events.addAction(Intent.ACTION_TIMEZONE_CHANGED);
         events.addAction(Intent.ACTION_LOCALE_CHANGED);
         events.addAction(Intent.ACTION_CONFIGURATION_CHANGED);
+        events.addAction(WifiManager.RSSI_CHANGED_ACTION);
         context.registerReceiver(receiver, events);
+        context.getContentResolver().registerContentObserver(android.provider.Settings.System.CONTENT_URI,
+                true, volumeObserver);
         network.registerDefaultNetworkCallback(callback, main);
         context.getContentResolver().registerContentObserver(android.provider.Settings.Secure.getUriFor(
                 android.provider.Settings.Secure.DEFAULT_INPUT_METHOD), false, imeObserver);
@@ -129,14 +143,23 @@ final class XdesxPanelState {
         @Override public void onCapabilitiesChanged(Network n, NetworkCapabilities c) { publish(); }
         @Override public void onLost(Network n) { publish(); }
     };
-    private String connection() {
-        NetworkCapabilities n = network.getNetworkCapabilities(network.getActiveNetwork());
+    private String connection(NetworkCapabilities n) {
         if (n == null) return "离线";
         String name = n.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ? "Wi-Fi" :
             n.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ? "以太网" :
             n.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ? "移动网络" :
             n.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ? "VPN" : "网络";
         return n.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ? name : name+" · 未验证";
+    }
+    boolean onWifi() {
+        NetworkCapabilities caps = network.getNetworkCapabilities(network.getActiveNetwork());
+        return caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
+    }
+
+    void mediaVolume(int index) {
+        if (index < 0 || index > audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) || audio.isVolumeFixed()) return;
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, index, 0);
+        publish();
     }
     Locale locale() { return languageLocale(language); }
     static Locale languageLocale(int language) { return language==1 ? Locale.ENGLISH : language==2 ? Locale.SIMPLIFIED_CHINESE : language==3 ? Locale.TRADITIONAL_CHINESE : android.content.res.Resources.getSystem().getConfiguration().getLocales().get(0); }
@@ -151,11 +174,27 @@ final class XdesxPanelState {
         boolean dark = isDark();
         String pattern = DateFormat.getBestDateTimePattern(locale,"MMMdEEE");
         String date = new java.text.SimpleDateFormat(pattern,locale).format(now);
-        String tooltip=connection()+" · "+battery;
+        NetworkCapabilities caps = network.getNetworkCapabilities(network.getActiveNetwork());
+        String connection = connection(caps);
+        int bars = -1;
+        String ssid = "";
+        if (wifi != null && caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+            WifiInfo info = wifi.getConnectionInfo();
+            if (info != null && info.getRssi() > -127) {
+                bars = WifiManager.calculateSignalLevel(info.getRssi(), 4);
+                String name = info.getSSID();
+                if (name != null && !WifiManager.UNKNOWN_SSID.equals(name))
+                    ssid = name.replaceAll("^\"|\"$", "").replaceAll("[\\p{Cntrl}]", " ");
+            }
+        }
+        int max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        int volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
+        String tooltip=connection+" · "+battery;
         if(effectiveLanguage==1)tooltip=tooltip.replace("移动网络","Mobile network").replace("以太网","Ethernet").replace("网络","Network").replace("离线","Offline").replace("未验证","Unverified").replace("充电","Charging").replace("电量未知","Battery unavailable").replace("电量","Battery");
         if(effectiveLanguage==3)tooltip=tooltip.replace("移动网络","行動網路").replace("以太网","乙太網路").replace("网络","網路").replace("离线","離線").replace("未验证","未驗證").replace("电","電");
-        String state = scale+"\n"+render+"\n"+connection()+"     "+battery+"     "+date+"  "+
-            DateFormat.getTimeFormat(context).format(now)+"\n"+mouseSpeed+" "+padSpeed+" "+limit+" "+(reverse?1:0)+" "+(remember?1:0)+" "+opened+" "+returnSequence+" "+language+" "+effectiveLanguage+" "+appearance+" "+(dark?1:0)+" "+(macTracking?1:0)+" "+rotation+"\n"+layoutKey+"\n"+tooltip+"\n"+imeName.replaceAll("[\r\n]"," ")+"\n"+Style.desktopPalette;
+        if (!ssid.isEmpty()) tooltip += " · " + ssid;
+        String state = scale+"\n"+render+"\n"+connection+"     "+battery+"     "+date+"\t"+
+            DateFormat.getTimeFormat(context).format(now)+"\n"+mouseSpeed+" "+padSpeed+" "+limit+" "+(reverse?1:0)+" "+(remember?1:0)+" "+opened+" "+returnSequence+" "+language+" "+effectiveLanguage+" "+appearance+" "+(dark?1:0)+" "+(macTracking?1:0)+" "+rotation+"\n"+layoutKey+"\n"+tooltip+"\n"+imeName.replaceAll("[\r\n]"," ")+"\n"+Style.desktopPalette+"\n"+bars+" "+volume+" "+max+" "+(audio.isVolumeFixed()?1:0);
         if (state.equals(previous)) return;
         Path tmp = new File(dir,"panel-state.tmp").toPath();
         try {
@@ -167,6 +206,7 @@ final class XdesxPanelState {
     void close() {
         closed = true;
         context.getContentResolver().unregisterContentObserver(imeObserver);
+        context.getContentResolver().unregisterContentObserver(volumeObserver);
         context.unregisterReceiver(receiver);
         network.unregisterNetworkCallback(callback);
     }

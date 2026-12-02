@@ -278,6 +278,7 @@
     <string name="xd_output_note_shared">所有模式共用：會話進行時 Linux 桌面、安卓應用和其他媒體聲音都走這裡，切換也不變。結束 xdesx 後手機恢復正常，下次再按這裡的選擇。</string>
     <string name="xd_output_note_desktop_only">注入服務沒有運行：只能盡力指定 Linux 桌面的聲音，接著 HDMI 時可能不起作用，安卓應用的聲音也不受影響。</string>
     <string name="xd_output_note_unverified">只是把輸出指向這個設備，音質和藍牙編碼沒法確認。</string>
+    <string name="xu_audio_output">音訊輸出</string>
     <string name="xd_output_title">聲音從哪裡播放</string>
     <string name="xd_output_missing">現在沒有這個輸出設備，暫時走系統預設</string>
 

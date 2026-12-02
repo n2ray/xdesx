@@ -42,7 +42,7 @@ final class XdesxPhoneControls {
         void menuDismissed();
     }
 
-    private enum Page { MORE, TIMEOUT, KEYS, END }
+    private enum Page { MORE, TIMEOUT, KEYS, AUDIO, END }
     private static final int WRAP = -2, MATCH = -1;
     private static final int[] MINUTES = {1, 5, 10, 15, 0};
     private final Activity host;
@@ -67,6 +67,14 @@ final class XdesxPhoneControls {
         this.functionKeys = functionKeys;
         this.actions = actions;
         this.root=root;
+        AudioRoute.get(host).setListener(new AudioRoute.Listener() {
+            public void onOutputsChanged() {
+                if (showing() && (page == Page.MORE || page == Page.AUDIO)) renderSheet();
+            }
+            public void onAudioMessage(String message) {
+                android.widget.Toast.makeText(host,message,android.widget.Toast.LENGTH_LONG).show();
+            }
+        });
         bar = new LinearLayout(host) {
             @Override protected void onLayout(boolean changed,int l,int t,int r,int b) {
                 super.onLayout(changed,l,t,r,b);
@@ -153,6 +161,7 @@ final class XdesxPhoneControls {
     }
 
     void close() {
+        AudioRoute.get(host).setListener(null);
         if (sheet != null) sheet.dismiss();
         if (bar.getParent() instanceof LinearLayout) ((LinearLayout)bar.getParent()).removeView(bar);
     }
@@ -254,7 +263,7 @@ final class XdesxPhoneControls {
         attrs.dimAmount = .4f;
         window.setAttributes(attrs);
         dialog.setOnKeyListener((d, key, event) -> {
-            if (key != android.view.KeyEvent.KEYCODE_BACK || (page != Page.TIMEOUT && page != Page.KEYS)) return false;
+            if (key != android.view.KeyEvent.KEYCODE_BACK || (page != Page.TIMEOUT && page != Page.KEYS && page != Page.AUDIO)) return false;
             if (event.getAction() == android.view.KeyEvent.ACTION_UP) show(Page.MORE);
             return true;
         });
@@ -286,11 +295,11 @@ final class XdesxPhoneControls {
         header.setGravity(Gravity.CENTER_VERTICAL);
         body.addView(header, MATCH, WRAP);
         int title = page == Page.END ? R.string.xu_end_the_desktop_session :
-                page == Page.KEYS ? R.string.xu_customize_keys : page == Page.TIMEOUT ? R.string.xu_pad_dim : R.string.xu_desktop_controls;
+                page == Page.AUDIO ? R.string.xu_audio_output : page == Page.KEYS ? R.string.xu_customize_keys : page == Page.TIMEOUT ? R.string.xu_pad_dim : R.string.xu_desktop_controls;
         TextView heading = label(text(title), 24, ink(), false);
         heading.setAccessibilityHeading(true);
         header.addView(heading, new LinearLayout.LayoutParams(0, WRAP, 1));
-        boolean back = page == Page.TIMEOUT || page == Page.KEYS;
+        boolean back = page == Page.TIMEOUT || page == Page.KEYS || page == Page.AUDIO;
         ImageButton close = new ImageButton(host);
         close.setPadding(dp(12),dp(12),dp(12),dp(12));
         close.setImageDrawable(icon(back ? R.drawable.xd_ic_back : R.drawable.xd_ic_close, muted(), 22));
@@ -307,7 +316,16 @@ final class XdesxPhoneControls {
             if(sheet.isShowing())sizeWindow();
             return;
         }
-        if (page == Page.TIMEOUT) {
+        if (page == Page.AUDIO) {
+            AudioRoute route = AudioRoute.get(host);
+            row(body,text(R.string.xd_output_system),route.selectedKey().isEmpty() ? R.drawable.xu_pad_check : 0,
+                    null,false,() -> route.select(AudioRoute.KEY_SYSTEM));
+            AudioRoute.Output selected = route.selectedOutput();
+            for (AudioRoute.Output output : route.outputs())
+                row(body,output.label,selected != null && output.key.equals(selected.key) ? R.drawable.xu_pad_check : 0,
+                        null,false,() -> route.select(output.key));
+            if (route.isMissing()) body.addView(label(text(R.string.xd_output_missing),14,muted(),false));
+        } else if (page == Page.TIMEOUT) {
             for (int n : MINUTES) {
                 row(body, interval(n), n == minutes ? R.drawable.xu_pad_check : 0, null, false, () -> {
                     actions.idleMinutes(n);
@@ -329,6 +347,11 @@ final class XdesxPhoneControls {
         } else {
             if (actions.usingPhoneDesktop() || actions.canStartPhoneDesktop()) row(body,text(actions.usingPhoneDesktop() ? R.string.xu_leave_phone_desktop : R.string.xu_phone_desktop),R.drawable.xd_ic_display,null,false,() -> run(actions::startPhoneDesktop));
             row(body,text(R.string.xu_project_receiver),R.drawable.xd_ic_display,null,false,() -> run(actions::cast));
+            row(body,text(R.string.xu_audio_output),0,AudioRoute.get(host).shortLabel(),false,() -> {
+                if (AudioRoute.get(host).isCar()) android.widget.Toast.makeText(host,text(R.string.xd_output_car),
+                        android.widget.Toast.LENGTH_LONG).show();
+                else show(Page.AUDIO);
+            });
             row(body,text(R.string.xu_customize_keys),R.drawable.xu_fn_keys,null,false,() -> show(Page.KEYS));
             row(body,text(R.string.xu_pad_dim),R.drawable.xd_ic_moon,interval(minutes),false,() -> show(Page.TIMEOUT));
             row(body,text(R.string.xu_restore_native_display),R.drawable.xd_ic_display,null,false,() -> run(actions::recover));

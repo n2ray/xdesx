@@ -542,6 +542,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if (app.carSurface != null && app.carSurface.isValid() && output() == null && (external < 0 || external == phoneDisplay)) {
             boundPhoneDisplay = Display.INVALID_DISPLAY;
             carActive = true;
+            AudioRoute.get(this).setCar(true);
             phoneMode = true;
             phoneViewport.cancelGestures();
             phoneViewport.setVisibility(View.GONE);
@@ -550,6 +551,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         } else if (carActive) {
             touchPhoneScreen(MotionEvent.ACTION_CANCEL,0,0);
             carActive = false;
+            AudioRoute.get(this).setCar(false);
             if (!phoneMode) return;
             try { if (phoneDisplay >= 0) injector.setVirtualDisplaySurface(phoneDisplay, null); }
             catch (RemoteException e) { Log.w("XDesX","detach car surface",e); }
@@ -669,10 +671,10 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             if (next==null || isDestroyed()) return;
             try {
                 next.attach(fullscreenEvents,getPackageName());
-                injector=next; updateCarSurface(); attachRotation(); ((XdesxApp)getApplication()).clipboardInjector(next); place(); routeDesktop(); syncDesktopKeys(); keyboardEnvironmentChanged();
+                injector=next; AudioRoute.get(XdesxActivity.this).attachInjector(next); updateCarSurface(); attachRotation(); ((XdesxApp)getApplication()).clipboardInjector(next); place(); routeDesktop(); syncDesktopKeys(); keyboardEnvironmentChanged();
             } catch(RemoteException e) { error(e.toString()); }
         }
-        public void onServiceDisconnected(ComponentName name) { injector = null; ((XdesxApp)getApplication()).clipboardInjector(null); syncDesktopKeys(); desktopNative=false;MainActivity.xdesxHardwareCursor(false);capture(); }
+        public void onServiceDisconnected(ComponentName name) { AudioRoute.get(XdesxActivity.this).detachInjector(); injector = null; ((XdesxApp)getApplication()).clipboardInjector(null); syncDesktopKeys(); desktopNative=false;MainActivity.xdesxHardwareCursor(false);capture(); }
     };
     private XdesxPhoneControls controls;
     private TouchpadView pad;
@@ -1027,6 +1029,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         });
         settingsHandler.post(checkSetup);
     }
+    private static final int REQUEST_WIFI_NAME = 733;
     private static final int REQUEST_PAIRING_NOTIFICATIONS = 731;
     private static final int REQUEST_PAIRING_SETTINGS = 732;
 
@@ -1041,6 +1044,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
 
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] grants) {
         super.onRequestPermissionsResult(request, permissions, grants);
+        if (request == REQUEST_WIFI_NAME && panel != null) panel.publish();
         if (request == REQUEST_PAIRING_NOTIFICATIONS && grants.length > 0) openWirelessSettingsForPairing();
     }
 
@@ -1233,6 +1237,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         mouse.releasePointerCapture();
         getWindow().getInsetsController().hide(WindowInsets.Type.ime());
         carActive=false;
+        AudioRoute.get(this).setCar(false);
         phoneMode=false;
         sizePhoneScreen();
         external=-1;
@@ -1423,6 +1428,28 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 }
             }
             host.getSystemService(android.view.inputmethod.InputMethodManager.class).showInputMethodPicker();
+            return;
+        }
+        if (action.startsWith("volume-")) {
+            panel.mediaVolume(Integer.parseInt(action.substring(7)));
+            return;
+        }
+        if (action.equals("wifi-details")) {
+            if (!panel.onWifi()) return;
+            if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                requestPermissions(new String[]{android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                        android.Manifest.permission.ACCESS_FINE_LOCATION}, REQUEST_WIFI_NAME);
+            else panel.publish();
+            return;
+        }
+        if (action.equals("open-calendar") || action.equals("open-clock")) {
+            Intent intent = action.equals("open-calendar")
+                    ? new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR)
+                    : new Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS);
+            ActivityOptions options = ActivityOptions.makeBasic();
+            options.setLaunchDisplayId(Display.DEFAULT_DISPLAY);
+            try { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),options.toBundle()); }
+            catch (android.content.ActivityNotFoundException | SecurityException e) { error(e.getLocalizedMessage()); }
             return;
         }
         if(action.equals("exit-desktop")) {endDesktop();return;}
@@ -1798,6 +1825,9 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         ((XdesxApp)getApplication()).activeDesktopDisplay=Display.INVALID_DISPLAY;
         if(cast!=null)cast.close();
         controls.close();
+        AudioRoute.get(this).detachInjector();
+        AudioRoute.get(this).setWireless(false);
+        AudioRoute.get(this).setCar(false);
         closeToolbar();
         if(notifications!=null) notifications.close();
         if(macProfiles!=null) macProfiles.close();

@@ -112,6 +112,7 @@ public final class AudioRoute {
     }
 
     private void devicesChanged() {
+        WirelessDisplay.get(context).updateSound();
         boolean missing = isMissing();
         if (missing && !wasMissing && listener != null) listener.onAudioMessage(context.getString(R.string.xd_audio_missing));
         wasMissing = missing;
@@ -224,7 +225,7 @@ public final class AudioRoute {
         @Override public int type(Output o) { return o.type; }
     };
 
-    private Output selectedOutput() {
+    Output selectedOutput() {
         String k = selectedKey();
         return k.isEmpty() ? null : match(k, outputs(), OUTPUTS);
     }
@@ -292,6 +293,7 @@ public final class AudioRoute {
         wasMissing = isMissing();
         appliedKey = null;  // 再选一次也要真的设一次，比如清掉别的进程留下的
         syncSystem();
+        WirelessDisplay.get(context).updateSound();
         if (listener != null) listener.onOutputsChanged();
     }
 
