@@ -18,7 +18,8 @@
 
 typedef struct {
     GtkWidget *tasks, *task_scroll, *separator, *status, *logo, *icons, *settings, *stack, *sidebar;
-    GtkWidget *clock, *volume, *volume_slider, *volume_popup, *network_button;
+    GtkWidget *clock, *volume, *volume_popup, *network_button;
+    GtkAdjustment *volume_level;
     int wifi_bars;
     int mouse,pad,padprofile,limit,reverse,remember,opened,battery,charging;
     char palette[55],network[64],profile[64],options[96];
@@ -85,14 +86,27 @@ static GtkWidget *panel_icon_button(Panel *p) {
     g_signal_connect(image,"draw",G_CALLBACK(draw_shortcut),p);
     return button;
 }
-static void volume_changed(GtkRange *slider, Panel *p) {
+static void volume_changed(GtkAdjustment *level, Panel *p) {
     char command[16];
-    snprintf(command,sizeof(command),"volume-%d",(int)round(gtk_range_get_value(slider)));
+    snprintf(command,sizeof(command),"volume-%d",(int)round(gtk_adjustment_get_value(level)));
     action(command);
 }
 static void show_volume(GtkButton *button, Panel *p) {
-    gtk_widget_show_all(p->volume_popup);
-    gtk_popover_popup(GTK_POPOVER(p->volume_popup));
+    if (p->volume_popup) { gtk_widget_hide(p->volume_popup); return; }
+    GtkWidget *anchor=GTK_WIDGET(button);
+    XfcePanelPlugin *plugin=XFCE_PANEL_PLUGIN(gtk_widget_get_ancestor(anchor,XFCE_TYPE_PANEL_PLUGIN));
+    GtkWidget *window=p->volume_popup=gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    g_object_add_weak_pointer(G_OBJECT(window),(gpointer*)&p->volume_popup);
+    gtk_window_set_title(GTK_WINDOW(window),T("媒体音量"));
+    GtkWidget *slider=gtk_scale_new(GTK_ORIENTATION_HORIZONTAL,p->volume_level);
+    gtk_scale_set_digits(GTK_SCALE(slider),0);
+    gtk_widget_set_size_request(slider,MAX(160,160*p->scale/100),-1);
+    atk_object_set_name(gtk_widget_get_accessible(slider),T("媒体音量"));
+    gtk_container_set_border_width(GTK_CONTAINER(window),10);
+    gtk_container_add(GTK_CONTAINER(window),slider);
+    gtk_widget_show(slider);
+    xfce_panel_plugin_popup_window(plugin,GTK_WINDOW(window),anchor);
+    g_signal_connect_after(window,"hide",G_CALLBACK(gtk_widget_destroy),NULL);
 }
 /* X fullscreen stays inside X, so its edge and button must see X pointer events. */
 static void cancel_timer(guint *timer) {
@@ -261,6 +275,7 @@ static void panel_screen_size(GdkScreen *screen,Panel *p) {
         int width=MAX(100,136*p->scale/100);
         gtk_window_move(GTK_WINDOW(p->fullscreen_bar),(gdk_screen_get_width(screen)-width)/2,0);
     }
+    if (p->volume_popup) reposition_popup(p->volume_popup,p->volume);
     if (p->notification_popup) {
         size_notification_popup(p,p->bell,p->notification_popup);
         reposition_popup(p->notification_popup,p->bell);
@@ -315,11 +330,11 @@ static void refresh(Panel *p) {
         int volume=0, maximum=0, fixed=0;
         p->wifi_bars=-1;
         if (g_strv_length(fields)>8 && sscanf(fields[8],"%d %d %d %d",&p->wifi_bars,&volume,&maximum,&fixed)==4) {
-            g_signal_handlers_block_by_func(p->volume_slider,volume_changed,p);
-            gtk_range_set_range(GTK_RANGE(p->volume_slider),0,MAX(1,maximum));
-            gtk_range_set_value(GTK_RANGE(p->volume_slider),volume);
-            g_signal_handlers_unblock_by_func(p->volume_slider,volume_changed,p);
+            g_signal_handlers_block_by_func(p->volume_level,volume_changed,p);
+            gtk_adjustment_configure(p->volume_level,volume,0,MAX(1,maximum),1,10,0);
+            g_signal_handlers_unblock_by_func(p->volume_level,volume_changed,p);
             gtk_widget_set_sensitive(p->volume,!fixed && maximum>0);
+            if ((fixed || maximum<=0) && p->volume_popup) gtk_widget_hide(p->volume_popup);
         }
         int scale=atoi(fields[0]),render=atoi(fields[1]);
         gboolean settings_changed=scale!=p->scale || render!=p->render || strcmp(fields[3],p->options)!=0;
@@ -433,7 +448,8 @@ static void state_changed(GFileMonitor *m,GFile *file,GFile *other,GFileMonitorE
 }
 static void destroy(XfcePanelPlugin *plugin,Panel *p) {
     remove_fullscreen_bar(p);
-    gtk_widget_destroy(p->volume_popup);
+    if (p->volume_popup) gtk_widget_destroy(p->volume_popup);
+    g_object_unref(p->volume_level);
     if(p->launcher) gtk_widget_hide(p->launcher);
     if(p->notification_popup) gtk_widget_hide(p->notification_popup);
     if(p->notify_expanded) g_hash_table_unref(p->notify_expanded);
@@ -477,12 +493,8 @@ static void construct(XfcePanelPlugin *plugin) {
     p->volume=panel_icon_button(p);
     g_signal_connect(p->status,"clicked",G_CALLBACK(open_shortcut),"run/calendar-apps");
     g_signal_connect(p->clock,"clicked",G_CALLBACK(open_shortcut),"run/clock-apps");
-    p->volume_popup=gtk_popover_new(p->volume);
-    p->volume_slider=gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL,0,100,1);
-    gtk_widget_set_size_request(p->volume_slider,160,-1);
-    gtk_container_set_border_width(GTK_CONTAINER(p->volume_popup),10);
-    gtk_container_add(GTK_CONTAINER(p->volume_popup),p->volume_slider);
-    g_signal_connect(p->volume_slider,"value-changed",G_CALLBACK(volume_changed),p);
+    p->volume_level=g_object_ref_sink(gtk_adjustment_new(0,0,100,1,10,0));
+    g_signal_connect(p->volume_level,"value-changed",G_CALLBACK(volume_changed),p);
     g_signal_connect(p->volume,"clicked",G_CALLBACK(show_volume),p);
     gtk_box_pack_start(GTK_BOX(bar),main,FALSE,FALSE,0);
     p->separator=gtk_separator_new(GTK_ORIENTATION_VERTICAL);gtk_widget_set_valign(p->separator,GTK_ALIGN_CENTER);gtk_widget_set_size_request(p->separator,1,18);gtk_box_pack_start(GTK_BOX(bar),p->separator,FALSE,FALSE,0);

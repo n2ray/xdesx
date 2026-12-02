@@ -38,16 +38,18 @@ final class AppCatalog {
         final String label, packageName, activityName;
         /** The user it is installed in: one of XDesk's own profiles (a dual app, a work profile), or OWN_USER. */
         final int user;
+        final boolean cloneProfile;
 
         App(String label, String packageName, String activityName) {
-            this(label, packageName, activityName, OWN_USER);
+            this(label, packageName, activityName, OWN_USER, false);
         }
 
-        App(String label, String packageName, String activityName, int user) {
+        App(String label, String packageName, String activityName, int user, boolean cloneProfile) {
             this.label = label;
             this.packageName = packageName;
             this.activityName = activityName;
             this.user = user;
+            this.cloneProfile = cloneProfile;
         }
 
         /** Its key everywhere, docks and recent lists included: "package/activity", with "@<user>" for another profile. */
@@ -83,7 +85,7 @@ final class AppCatalog {
     /** UserHandle.PER_USER_RANGE, hidden. */
     private static final int PER_USER_RANGE = 100000;
     private static final String TAG = "XDesk";
-    private static final String CACHE_FILE = "apps.txt", FIELD = "\t";
+    private static final String CACHE_FILE = "apps-v2.txt", FIELD = "\t";
     private static final float ICON_DP = 40;
     private static final int ICON_CACHE_BYTES = 16 * 1024 * 1024;
 
@@ -163,10 +165,26 @@ final class AppCatalog {
         return out;
     }
 
-    /**
-     * Apps in XDesk's other profiles: HyperOS's dual apps are a clone profile (user 999), and a work profile is one too.
-     * Shown as "label (dual)", next to the original. The injector starts them with am start --user, XDesk itself through LauncherApps.
-     */
+    private int profileLabel(LauncherApps launcher, UserHandle user) {
+        // Public since API 35. Keep the existing API 34 build and older devices supported.
+        if (android.os.Build.VERSION.SDK_INT >= 35) {
+            try {
+                Object info = LauncherApps.class.getMethod("getLauncherUserInfo", UserHandle.class).invoke(launcher, user);
+                if (info != null) {
+                    Object type = info.getClass().getMethod("getUserType").invoke(info);
+                    if ("android.os.usertype.profile.CLONE".equals(type)) return R.string.xd_app_other_profile;
+                    if ("android.os.usertype.profile.MANAGED".equals(type)) return R.string.xd_app_work_profile;
+                }
+            } catch (ReflectiveOperationException | SecurityException e) {
+                Log.d(TAG, "Launcher profile type unavailable", e);
+            }
+        }
+        // Older HyperOS exposes XSpace as user 999. Unknown profiles get a neutral label.
+        if ("Xiaomi".equalsIgnoreCase(android.os.Build.MANUFACTURER) && user.hashCode() == 999)
+            return R.string.xd_app_other_profile;
+        return R.string.xd_app_profile;
+    }
+
     private void addOtherProfiles(List<App> out) {
         try {
             UserManager um = context.getSystemService(UserManager.class);
@@ -175,11 +193,12 @@ final class AppCatalog {
             for (UserHandle u : um.getUserProfiles()) {
                 if (u.equals(me)) continue;
                 int id = u.hashCode();
+                int labelId = profileLabel(la, u);
                 for (LauncherActivityInfo info : la.getActivityList(null, u)) {
                     ComponentName cn = info.getComponentName();
                     if (context.getPackageName().equals(cn.getPackageName())) continue;
-                    String label = context.getString(R.string.xd_app_other_profile, String.valueOf(info.getLabel()));
-                    out.add(new App(label, cn.getPackageName(), cn.getClassName(), id));
+                    String label = context.getString(labelId, String.valueOf(info.getLabel()));
+                    out.add(new App(label, cn.getPackageName(), cn.getClassName(), id, labelId == R.string.xd_app_other_profile));
                 }
             }
         } catch (RuntimeException e) {
@@ -194,7 +213,7 @@ final class AppCatalog {
             for (String line : Files.readAllLines(cacheFile.toPath(), StandardCharsets.UTF_8)) {
                 String[] f = line.split(FIELD);
                 if (f.length == 3) out.add(new App(f[0], f[1], f[2]));
-                else if (f.length == 4) out.add(new App(f[0], f[1], f[2], Integer.parseInt(f[3])));
+                else if (f.length == 5) out.add(new App(f[0], f[1], f[2], Integer.parseInt(f[3]), "1".equals(f[4])));
             }
         } catch (Exception e) {
             Log.w(TAG, "app cache", e);
@@ -206,7 +225,7 @@ final class AppCatalog {
         StringBuilder s = new StringBuilder();
         for (App a : list) {
             s.append(a.label.replace('\t', ' ').replace('\n', ' ')).append(FIELD).append(a.packageName).append(FIELD).append(a.activityName);
-            if (a.inOtherProfile()) s.append(FIELD).append(a.user);
+            if (a.inOtherProfile()) s.append(FIELD).append(a.user).append(FIELD).append(a.cloneProfile ? 1 : 0);
             s.append('\n');
         }
         try {

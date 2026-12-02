@@ -80,6 +80,8 @@
     <string name="xd_app_cannot_inject">无法注入输入：%1$s</string>
     <string name="xd_app_presentation">外接屏上已有别的应用在显示内容，它可能盖住 %1$s</string>
     <string name="xdesx_original_app">%1$s（原版）</string>
+    <string name="xd_app_work_profile">%1$s（工作资料）</string>
+    <string name="xd_app_profile">%1$s（其他资料）</string>
     <string name="xd_app_other_profile">%1$s（双开）</string>
     <string name="xd_app_cannot_launch">无法启动 %1$s：%2$s</string>
     <string name="xd_app_cannot_switch">无法切换到 %1$s：%2$s</string>

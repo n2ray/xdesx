@@ -142,16 +142,16 @@ final class XdesxRuntime {
         StringBuilder menu=new StringBuilder();
         AppCatalog catalog=AppCatalog.get(context);
         List<AppCatalog.App> entries=catalog.scan();
-        Set<String> profiledPackages=new HashSet<>();
+        Set<String> clonedPackages=new HashSet<>();
         for (AppCatalog.App app:entries) {
-            if (app.inOtherProfile()) profiledPackages.add(app.packageName);
+            if (app.cloneProfile) clonedPackages.add(app.packageName);
         }
         Map<String,String> notificationIcons=new HashMap<>();
         for (AppCatalog.App app:entries) {
             int i=apps.size();
             apps.add(app.component());
             String label=app.label.replaceAll("[\\t\\r\\n]", " ");
-            if (!app.inOtherProfile() && profiledPackages.contains(app.packageName))
+            if (!app.inOtherProfile() && clonedPackages.contains(app.packageName))
                 label=context.getString(com.termux.x11.app.R.string.xdesx_original_app,label);
             String icon=launcherIcon(catalog,app);
             if(icon.startsWith("/")) notificationIcons.putIfAbsent(app.packageInUser(),icon);

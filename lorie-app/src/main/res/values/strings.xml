@@ -85,6 +85,8 @@
     <string name="xd_app_cannot_inject">Can\'t inject input: %1$s</string>
     <string name="xd_app_presentation">Another app is already showing content on the display. It may cover %1$s</string>
     <string name="xdesx_original_app">%1$s (original)</string>
+    <string name="xd_app_work_profile">%1$s (work)</string>
+    <string name="xd_app_profile">%1$s (other profile)</string>
     <string name="xd_app_other_profile">%1$s (dual)</string>
     <string name="xd_app_cannot_launch">Can\'t start %1$s: %2$s</string>
     <string name="xd_app_cannot_switch">Can\'t switch to %1$s: %2$s</string>
