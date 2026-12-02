@@ -149,4 +149,5 @@ interface IInjector {
     // Before starting an app that picks its tablet layout once per process: ends a process of it that this session did
     // not start that way (one started on the phone stays in the phone layout on any display).
     void xdesxTabletStart(String pkg) = 86;
+    String startWechatSized(int display,int width,int height,int dpi,boolean restart) = 87;
 }

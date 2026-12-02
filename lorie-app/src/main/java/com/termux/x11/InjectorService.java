@@ -1068,6 +1068,46 @@ public class InjectorService extends IInjector.Stub {
         },6000);
     }
 
+    @Override public String startWechatSized(int id,int width,int height,int dpi,boolean restart) {
+        final String pkg="com.tencent.mm", component=pkg+"/com.tencent.mm.ui.LauncherUI";
+        android.os.UserHandle user=Binder.getCallingUserHandle();
+        synchronized (appDisplays) {
+            VirtualDisplay vd=appDisplays.get(id);
+            if (sessionOver || vd==null || !("XDesX "+component).equals(vd.getDisplay().getName())
+                    || width<=0 || height<=0 || (long)width*height>16777216L || dpi<=0)
+                return "Invalid WeChat window";
+        }
+        if (restart && !pkg.equals(TaskMover.topPackage(id,ownPackage))) return "WeChat window is no longer active";
+        if (!restart && pidOf(pkg,user)>0) return startApp(component,id);
+        xdesxWindowLogical(id,width,height,dpi);
+        if (restart) {
+            String[] stop=exec(5000,"/system/bin/am","force-stop","--user",Integer.toString(user.hashCode()),pkg);
+            if (stop[0]!=null) return stop[0];
+        }
+        String error=startApp(component,id);
+        if (error!=null) return error;
+        // The splash reports a launch before LauncherUI initializes its cached layout.
+        long until=SystemClock.elapsedRealtime()+5000;
+        do {
+            try {
+                Object atm=TaskMover.taskManager();
+                java.util.List<?> tasks=(java.util.List<?>)atm.getClass().getMethod("getAllRootTaskInfosOnDisplay",int.class).invoke(atm,id);
+                for(Object task:tasks){
+                    android.content.ComponentName top=(android.content.ComponentName)task.getClass().getField("topActivity").get(task);
+                    if(top!=null && component.equals(top.flattenToString()) && TaskMover.visible(task)){
+                        SystemClock.sleep(350);
+                        return null;
+                    }
+                }
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                Log.w(TAG,"observing WeChat startup",e);
+                break;
+            }
+            SystemClock.sleep(100);
+        } while(SystemClock.elapsedRealtime()<until);
+        return "WeChat startup layout could not be confirmed";
+    }
+
     /** Always sets both: the system keeps a window display's forced size and density by its name, across windows. */
     @Override public void xdesxWindowLogical(int id,int width,int height,int dpi) {
         synchronized(appDisplays) {

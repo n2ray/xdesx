@@ -19,10 +19,14 @@ if [ "${XDESK_SSH_LAN:-0}" = 1 ]; then LISTEN4=0.0.0.0 LISTEN6=::; else LISTEN4=
 if [ "${XDESX_MANAGED_SSH:-0}" = 1 ]; then
     # Only this daemon uses the panel's keys. Other Ubuntu accounts and a
     # separately installed ssh service retain their own access policy.
+    # The desktop account has a locked password. PAM checks account and session
+    # policy while AuthenticationMethods below still requires an authorized key.
+    PAM=yes
     CONFIG=/etc/xdesk/ssh/sshd_config
     INCLUDE=$CONFIG
     KEYS=/etc/xdesk/ssh/authorized_keys
 else
+    PAM=no
     CONFIG=/etc/ssh/sshd_config
     INCLUDE=/etc/ssh/sshd_config.d/00-xdesk.conf
     KEYS=".ssh/authorized_keys /etc/xdesk/ssh/authorized_keys"
@@ -37,7 +41,7 @@ PubkeyAuthentication yes
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitEmptyPasswords no
-UsePAM no
+UsePAM $PAM
 StrictModes no
 AuthorizedKeysFile $KEYS
 PidFile /run/sshd.pid
@@ -45,7 +49,7 @@ X11Forwarding no
 PrintMotd no
 EOF
 if [ "${XDESX_MANAGED_SSH:-0}" = 1 ]; then
-    printf '%s\n' 'AllowUsers root' 'AuthenticationMethods publickey' 'PermitUserEnvironment LANG' 'Subsystem sftp internal-sftp' >>"$CONFIG"
+    printf '%s\n' 'AllowUsers xdesk root' 'AuthenticationMethods publickey' 'PermitUserEnvironment LANG' 'Subsystem sftp internal-sftp' >>"$CONFIG"
 fi
 if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
     . /usr/local/bin/xdesx-gpu-env || exit 1

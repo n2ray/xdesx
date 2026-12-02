@@ -85,7 +85,8 @@ final class XdesxWindow {
                 int[] seen=logical(width,height);
                 android.graphics.Point output=new android.graphics.Point(width,height);
                 android.graphics.Point size=HdmiScale.enterSize(context,injector,external,output,new android.graphics.Point(seen[0],seen[1]));
-                HdmiScale.enter(context,injector,external,size.equals(output)?dpi:seen[2]);
+                fullscreenDpiRatio=size.equals(output)?1f:(float)size.y/output.y;
+                HdmiScale.enter(context,injector,external,Math.round(dpi*fullscreenDpiRatio));
                 width=size.x;
                 height=size.y;
             }
@@ -146,17 +147,22 @@ final class XdesxWindow {
         component=marker<0?c:c.substring(0,marker);
         hostId=marker<0?null:c.substring(marker+1); requestFullscreen=fs; finished=f;
     }
-    private int readCustomDpi() {
-        if (mac()) return 0;
+    private int effectiveDpi(int desktop) {
+        calibrateWechat=false;
+        if (mac()) return desktop;
         int slash=component.indexOf('/'),profile=component.lastIndexOf('@');
-        if (slash<=0) return 0;
+        if (slash<=0) return desktop;
         String id=component.substring(0,slash)+(profile>slash?component.substring(profile):"");
         File path=new File(context.getFilesDir(),"xd/config/android-dpi/"+id);
-        if (!path.isFile()) return 0;
+        if (!path.isFile()) return desktop;
         try {
-            int value=Integer.parseInt(new String(java.nio.file.Files.readAllBytes(path.toPath()),java.nio.charset.StandardCharsets.US_ASCII).trim());
-            return value>=96 && value<=640 ? value : 0;
-        } catch (IOException | NumberFormatException ignored) { return 0; }
+            String[] fields=new String(java.nio.file.Files.readAllBytes(path.toPath()),java.nio.charset.StandardCharsets.US_ASCII).trim().split("\\s+");
+            int value=Integer.parseInt(fields[0]);
+            int percent=fields.length>1 ? Integer.parseInt(fields[1]) : 100;
+            if(percent<50 || percent>150)percent=100;
+            calibrateWechat=fields.length>2 && fields[2].equals("1");
+            return Math.round((value>=96 && value<=640?value:desktop)*percent/100f);
+        } catch (IOException | NumberFormatException ignored) { return desktop; }
     }
     void start() {
         frames.start();
@@ -237,16 +243,17 @@ final class XdesxWindow {
             injector.xdesxWindowFocus(display,false);
         }
     }
+    private boolean calibrateWechat;
+    private volatile boolean restartingWechat;
+    private float fullscreenDpiRatio=1;
     private int dpi=160;
     synchronized void density(int value) {
-        int custom=readCustomDpi();
-        int next=custom>0?custom:value;
+        int next=effectiveDpi(value);
         if (stopped || dpi==next) return;
         if (reader==null || display<0) { dpi=next; return; }
         try {
             injector.resizeVirtualDisplay(display,reader.getWidth(),reader.getHeight(),next,minimized?null:reader.getSurface());
-            // ponytail: while fullscreen this is the plain density, without logical()'s factor for the HDMI size; it is exact again on the next entry.
-            if (nativeFullscreen && densityTarget>0) HdmiScale.enter(context,injector,densityTarget,next);
+            if (nativeFullscreen && densityTarget>0) HdmiScale.enter(context,injector,densityTarget,Math.round(next*fullscreenDpiRatio));
             dpi=next;
             applyLogical(reader.getWidth(),reader.getHeight());
         }
@@ -264,6 +271,34 @@ final class XdesxWindow {
         int need=tabletRule() && w*3>=h*4 ? 2250 : 0;
         if (h>=need || (long)need*need*w/h>16777216L) return new int[]{w,h,dpi};
         return new int[]{Math.round((float)w*need/h),need,Math.round((float)dpi*need/h)};
+    }
+    private static final String WECHAT="com.tencent.mm/com.tencent.mm.ui.LauncherUI";
+
+    private String launchWechat(int w,int h,boolean restart) throws RemoteException {
+        // A 400dp phone viewport gives WeChat's width-based avatars about 48dp.
+        int startupWidth=calibrateWechat ? Math.max(200,Math.round(400f*dpi/160)) : w;
+        try {
+            return injector.startWechatSized(display,startupWidth,Math.max(h,startupWidth),dpi,restart);
+        } finally {
+            applyLogical(w,h);
+        }
+    }
+
+    synchronized boolean restartWechat(java.util.function.Consumer<String> report) {
+        if (!component.equals(WECHAT) || !notificationReady() || reader.getWidth()>reader.getHeight() || restartingWechat) return false;
+        restartingWechat=true;
+        new Thread(() -> {
+            String error=null;
+            try {
+                synchronized (this) {
+                    if (!stopped && !nativeFullscreen && reader!=null)
+                        error=launchWechat(reader.getWidth(),reader.getHeight(),true);
+                }
+            } catch (RemoteException | RuntimeException e) { error=e.toString(); }
+            finally { restartingWechat=false; }
+            if(error!=null)report.accept(error);
+        },"xdesx-wechat-size").start();
+        return true;
     }
     private boolean tabletRule() { return component.startsWith("com.tencent.mm/"); }
     /** Before starting the app on a display of w x h: see logical() and IInjector.xdesxTabletStart. */
@@ -296,7 +331,7 @@ final class XdesxWindow {
                     context.startActivity(intent,options.toBundle());
                 } else if (!hdmiFirst) {
                     tabletStart(w,h);
-                    String failure=injector.startApp(component,display);
+                    String failure=component.equals(WECHAT) && calibrateWechat && w<=h ? launchWechat(w,h,false) : injector.startApp(component,display);
                     if (failure!=null) throw new IOException(failure);
                 }
                 if (!hdmiFirst || mac()) watchTask();
@@ -317,6 +352,7 @@ final class XdesxWindow {
     private void watchTask() throws RemoteException {
         injector.watchXdesxWindow(display,new IXdesxWindowListener.Stub() {
             public void taskEnded(int fullscreenTask) {
+                if (restartingWechat) return;
                 synchronized (XdesxWindow.this) { if (nativeFullscreen ? task==fullscreenTask : fullscreenTask<0) stop(); }
             }
         });

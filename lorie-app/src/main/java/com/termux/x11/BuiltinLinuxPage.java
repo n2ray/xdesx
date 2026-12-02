@@ -202,7 +202,8 @@ final class BuiltinLinuxPage {
     /** Where SSH can be reached: this phone only, or also its Wi-Fi / Tailscale addresses. */
     private String addresses() {
         int port = bl.sshPort();
-        StringBuilder sb = new StringBuilder("ssh -p " + port + " root@127.0.0.1");
+        String user = bl.xdesx() ? "xdesk" : "root";
+        StringBuilder sb = new StringBuilder("ssh -p " + port + " " + user + "@127.0.0.1");
         if (!bl.sshLan()) return sb.toString();
         try {
             for (java.net.NetworkInterface ni : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {

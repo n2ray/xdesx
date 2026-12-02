@@ -109,16 +109,14 @@ final class PhoneFunctionKeys extends LinearLayout {
         addKey(104,"PgUp");addKey(109,"PgDn");
         for(int i=0;i<10;i++) addKey(59+i,"F"+(i+1));
         addKey(87,"F11");addKey(88,"F12");
-        visible.addAll(catalog.keySet());
+        addKey(125,"Super");
         addKey(110,"Ins");addKey(58,"Caps");addKey(127,"Menu");
         for(String literal:new String[]{"~","|","\\","-","_","$","#","&","*","[","]","{","}"}) addText(literal,insertText);
         preferences=root.getContext().getSharedPreferences("xdesx-phone",0);
         loadPosition();
         String saved=preferences.getString("function-key-order",null);
-        if(saved!=null){
-            visible.clear();
-            for(String id:saved.split(" ")) if(catalog.containsKey(id) && !visible.contains(id)) visible.add(id);
-        }
+        String order=saved==null ? "Esc Tab Ctrl Alt ← ↓ ↑ → ↵" : saved;
+        for(String id:order.split(" ")) if(catalog.containsKey(id) && !visible.contains(id)) visible.add(id);
         rebuildRow();
         root.addView(this,new FrameLayout.LayoutParams(-1,dp(46)));
         setVisibility(GONE);
@@ -165,6 +163,7 @@ final class PhoneFunctionKeys extends LinearLayout {
         if(side!=landscape)release();
         side=landscape;dark=night;handle.setVisibility(side?VISIBLE:GONE);
         GradientDrawable bg=new GradientDrawable();bg.setColor(dark?0xff292b30:0xffeceef2);
+        bg.setAlpha(side?232:255);
         bg.setCornerRadius(dp(side?10:0));setBackground(bg);
         for(TextView key:catalog.values())key.setTextColor(dark?Color.WHITE:Color.BLACK);
         ((TextView)handle).setTextColor(dark?Color.WHITE:Color.DKGRAY);
@@ -200,13 +199,13 @@ final class PhoneFunctionKeys extends LinearLayout {
     private void promoteModifiers(Key except){
         for(Key k:keys.values())if(k!=except && k.modifier && k.tracking && !k.held){k.removeCallbacks(k.hold);k.startHold();}
     }
-    boolean shortcutArmed(){promoteModifiers(null);return keys.get(29).down || keys.get(56).down || keys.get(42).down;}
+    boolean shortcutArmed(){promoteModifiers(null);return keys.get(29).down || keys.get(56).down || keys.get(42).down || keys.get(125).down;}
     private final class Key extends TextView {
         final int scan;final boolean modifier;
         boolean down,sticky,tracking,held;
         float x,y;
         final Runnable hold=this::startHold;
-        Key(int scan,String label){super(root.getContext());this.scan=scan;modifier=scan==29||scan==56||scan==42;
+        Key(int scan,String label){super(root.getContext());this.scan=scan;modifier=scan==29||scan==56||scan==42||scan==125;
             setText(label);setGravity(Gravity.CENTER);setTextSize(14);setClickable(true);setFocusable(false);}
         void paint(){setTextColor(dark?Color.WHITE:Color.BLACK);setBackgroundColor(down?0x665990db:Color.TRANSPARENT);setSelected(down);}
         void press(){if(!down){sink.key(scan,true);down=true;}paint();}

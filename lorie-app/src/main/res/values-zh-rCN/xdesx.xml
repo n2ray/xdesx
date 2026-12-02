@@ -57,4 +57,5 @@
     <string name="xdesx_key_interceptor">xdesx 键盘输入</string>
     <string name="xu_output_handoff_failed">桌面无法在这块外屏上打开，可继续在手机上使用。</string>
     <string name="xu_phone_landscape_trackpad">横屏触摸板模式</string>
+    <string name="xu_open_wechat_portrait">请在竖向微信窗口中应用启动布局。</string>
 </resources>
