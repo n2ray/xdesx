@@ -1028,6 +1028,46 @@ public class InjectorService extends IInjector.Stub {
                 && value.matches("(default|disabled|enabled|enabled_if_no_auto_rotation)/(free|lock [0-3])") ? value : null;
     }
 
+    // Guarded by appDisplays: the process of each package that was started for the tablet layout.
+    private final HashMap<String,Integer> tabletProcess = new HashMap<>();
+
+    private static int pidOf(String pkg, android.os.UserHandle user) {
+        String[] result=exec(2000,"/system/bin/pidof",pkg);
+        if (result[0]!=null || result[1]==null) return -1;
+        for (String token:result[1].trim().split("\\s+")) {
+            try {
+                int pid=Integer.parseInt(token);
+                int uid=android.system.Os.stat("/proc/"+pid).st_uid;
+                if (android.os.UserHandle.getUserHandleForUid(uid).equals(user)) return pid;
+            } catch (NumberFormatException | android.system.ErrnoException ignored) {
+                // A process may disappear between pidof and stat.
+            }
+        }
+        return -1;
+    }
+
+    @Override public void xdesxTabletStart(String pkg) {
+        if (!"com.tencent.mm".equals(pkg)) return;
+        android.os.UserHandle user=android.os.Binder.getCallingUserHandle();
+        String key=pkg+"@"+user.hashCode();
+        synchronized(appDisplays) {
+            if (sessionOver) return;
+            int pid=pidOf(pkg,user);
+            Integer ours=tabletProcess.get(key);
+            if (pid>0 && (ours==null || ours!=pid)) {
+                Log.i(TAG,"ending "+pkg+" ("+pid+"), started for another display, to start it in its tablet layout");
+                exec(5000,"/system/bin/am","force-stop","--user",Integer.toString(user.hashCode()),pkg);
+                pid=-1;
+            }
+            if (pid>0) return;
+        }
+        // The caller starts it next: note that process once it is there.
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            int started=pidOf(pkg,user);
+            synchronized(appDisplays) { if (started>0) tabletProcess.put(key,started); else tabletProcess.remove(key); }
+        },6000);
+    }
+
     /** Always sets both: the system keeps a window display's forced size and density by its name, across windows. */
     @Override public void xdesxWindowLogical(int id,int width,int height,int dpi) {
         synchronized(appDisplays) {

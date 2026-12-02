@@ -95,6 +95,7 @@ final class XdesxWindow {
                 Log.i("XDesX","GFN source mode "+display+" "+sourceWidth+"x"+sourceHeight+" enter="+enter);
             }
             boolean launch=enter && hdmiFirst && !mac();
+            if (launch) tabletStart(width,height);
             int moved=launch?injector.startXdesxFullscreen(display,external,component,cursor,hotspot,width,height):
                     injector.moveXdesxTask(display,external,component.split("/",2)[0],task,enter,cursor,hotspot,width,height);
             if (moved<0) return false;
@@ -257,12 +258,18 @@ final class XdesxWindow {
      * the system scales the picture into the window.
      */
     private int[] logical(int w,int h) {
-        // WeChat (8.0.80, measured): two panes on a landscape display at least 1650 px high, at any density.
-        int need=component.startsWith("com.tencent.mm/") && w*3>=h*4 ? 1650 : 0;
+        // WeChat (8.0.80, measured after a reboot): it picks phone or tablet once per process, from the display it
+        // starts on: tablet (panes 30:70) from 2250 px of height in landscape, at any density; 2000 gives 50:50, 1900
+        // the phone layout. A tablet process then keeps two panes down to 1650 px, a phone process never shows them.
+        int need=tabletRule() && w*3>=h*4 ? 2250 : 0;
         if (h>=need || (long)need*need*w/h>16777216L) return new int[]{w,h,dpi};
         return new int[]{Math.round((float)w*need/h),need,Math.round((float)dpi*need/h)};
     }
     private boolean tabletRule() { return component.startsWith("com.tencent.mm/"); }
+    /** Before starting the app on a display of w x h: see logical() and IInjector.xdesxTabletStart. */
+    private void tabletStart(int w,int h) throws RemoteException {
+        if (tabletRule() && w*3>=h*4 && component.indexOf('@')<0) injector.xdesxTabletStart(component.split("/",2)[0]);
+    }
     private void applyLogical(int w,int h) throws RemoteException {
         if (!tabletRule() || display<0) return;
         int[] seen=logical(w,h);
@@ -288,6 +295,7 @@ final class XdesxWindow {
                     }
                     context.startActivity(intent,options.toBundle());
                 } else if (!hdmiFirst) {
+                    tabletStart(w,h);
                     String failure=injector.startApp(component,display);
                     if (failure!=null) throw new IOException(failure);
                 }
