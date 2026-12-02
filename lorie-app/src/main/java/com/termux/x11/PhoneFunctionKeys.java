@@ -78,7 +78,24 @@ final class PhoneFunctionKeys extends LinearLayout {
                 return true;
             }
         });
-        HorizontalScrollView scroll=new HorizontalScrollView(getContext());
+        HorizontalScrollView scroll=new HorizontalScrollView(getContext()) {
+            private int tickX;
+            private long lastTick;
+            @Override public boolean dispatchTouchEvent(MotionEvent event) {
+                int action=event.getActionMasked();
+                if (action==MotionEvent.ACTION_DOWN) tickX=getScrollX();
+                boolean handled=super.dispatchTouchEvent(event);
+                if (action==MotionEvent.ACTION_MOVE && Math.abs(getScrollX()-tickX)>=dp(44)
+                        && event.getEventTime()-lastTick>=45) {
+                    tickX=getScrollX();
+                    lastTick=event.getEventTime();
+                    performHapticFeedback(android.os.Build.VERSION.SDK_INT>=34
+                            ? android.view.HapticFeedbackConstants.SEGMENT_FREQUENT_TICK
+                            : android.view.HapticFeedbackConstants.CLOCK_TICK);
+                }
+                return handled;
+            }
+        };
         scroll.setHorizontalScrollBarEnabled(false);
         row=new LinearLayout(getContext());scroll.addView(row);
         addView(scroll,new LayoutParams(0,-1,1));

@@ -350,6 +350,8 @@ final class XdesxPhoneControls {
             if (actions.usingPhoneDesktop() || actions.canStartPhoneDesktop()) row(body,text(actions.usingPhoneDesktop() ? R.string.xu_leave_phone_desktop : R.string.xu_phone_desktop),R.drawable.xd_ic_display,null,false,() -> run(actions::startPhoneDesktop));
             android.widget.Switch inputMode=new android.widget.Switch(host);
             inputMode.setText(text(R.string.xu_phone_landscape_trackpad));
+            inputMode.setCompoundDrawablesRelative(icon(R.drawable.xu_trackpad,Style.ACCENT,24),null,null,null);
+            inputMode.setCompoundDrawablePadding(dp(12));
             inputMode.setTextColor(ink());
             inputMode.setTextSize(16);
             inputMode.setSwitchPadding(dp(12));

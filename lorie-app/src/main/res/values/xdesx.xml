@@ -57,5 +57,5 @@
     <string name="xdesx_name" translatable="false">xdesx</string>
     <string name="xdesx_key_interceptor">xdesx keyboard input</string>
     <string name="xu_output_handoff_failed">The desktop could not open on this external display. You can continue on the phone.</string>
-    <string name="xu_phone_landscape_trackpad">Use phone landscape desktop as a trackpad</string>
+    <string name="xu_phone_landscape_trackpad">Landscape trackpad mode</string>
 </resources>
