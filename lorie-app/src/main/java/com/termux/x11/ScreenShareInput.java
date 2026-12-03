@@ -41,7 +41,7 @@ public final class ScreenShareInput implements InputSink {
 
     /** The picture does not carry the Mac's cursor (fast mode): the screen draws XDesk's where it is. */
     private void shown() {
-        com.termux.x11.screenshare.ScreenShareActivity.pointerAt(hostId, x, y);
+        com.termux.x11.screenshare.ScreenShareActivity.pointerAt(hostId, x, y, buttons != 0);
     }
 
     @Override public void move(int dx, int dy) {

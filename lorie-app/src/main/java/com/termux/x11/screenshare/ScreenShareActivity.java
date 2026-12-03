@@ -115,6 +115,9 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
     }
 
     private void releaseDesktopInput() {
+        ui.removeCallbacks(endLocator);
+        shake.reset();
+        setLocating(false);
         windowButtons = 0;
         pictureScrollDisplay = -1;
         mice.clear();
@@ -321,9 +324,9 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
     }
 
     /** Where XDesk's pointer is on this Mac's screen, in its pixels (ScreenShareInput). Any thread. */
-    public static void pointerAt(String hostId, int x, int y) {
+    public static void pointerAt(String hostId, int x, int y, boolean dragging) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            new Handler(Looper.getMainLooper()).post(() -> pointerAt(hostId, x, y));
+            new Handler(Looper.getMainLooper()).post(() -> pointerAt(hostId, x, y, dragging));
             return;
         }
         ScreenShareActivity a = viewers.get(hostId);
@@ -333,7 +336,30 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         }
         a.pointerX = x;
         a.pointerY = y;
+        if (dragging || !a.resumed || (a.desktopInput!=null && desktopMediaPaused)) {
+            a.shake.reset();
+        } else if (a.session!=null && a.view!=null && a.view.getWidth()>1 && a.view.getHeight()>1) {
+            float px=(float)x*a.view.getWidth()/a.session.width;
+            float py=(float)y*a.view.getHeight()/a.session.height;
+            float travel=Math.max(12f,Math.min(a.view.getWidth(),a.view.getHeight())*0.04f);
+            if (a.shake.move(px,py,travel,android.os.SystemClock.uptimeMillis())) {
+                a.setLocating(true);
+                a.ui.removeCallbacks(a.endLocator);
+                a.ui.postDelayed(a.endLocator,700);
+            }
+        }
         a.placeArrow();
+    }
+
+    private final CursorShake shake=new CursorShake();
+    private boolean locating;
+    private CursorUpdates.Shape shownShape;
+    private final Runnable endLocator=()->setLocating(false);
+
+    private void setLocating(boolean value) {
+        if (locating==value) return;
+        locating=value;
+        updateCursor();
     }
 
     private static long arrowLoggedAt;
@@ -348,10 +374,34 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
 
     @Override public void cursorChanged(CursorUpdates.Shape shape) {
         if (arrow == null) return;
-        if(desktopInput!=null && view!=null) {
-            view.setPointerIcon(shape==null?null:android.view.PointerIcon.create(shape.bitmap,Math.max(0,Math.min(shape.hotX,shape.bitmap.getWidth()-1)),Math.max(0,Math.min(shape.hotY,shape.bitmap.getHeight()-1))));
+        arrow.shape=shape;
+        updateCursor();
+    }
+
+    private void updateCursor() {
+        if (arrow==null) return;
+        CursorUpdates.Shape shape=arrow.shape;
+        if (locating) {
+            android.graphics.Bitmap image;
+            int hotX,hotY;
+            if (shape==null) {
+                image=android.graphics.Bitmap.createBitmap(Math.max(1,arrow.w()),Math.max(1,arrow.h()),android.graphics.Bitmap.Config.ARGB_8888);
+                arrow.drawDefault(new android.graphics.Canvas(image));
+                hotX=hotY=arrow.tip;
+            } else {
+                image=shape.bitmap;
+                hotX=shape.hotX;
+                hotY=shape.hotY;
+            }
+            float factor=Math.min(3f,512f/Math.max(image.getWidth(),image.getHeight()));
+            int w=Math.max(1,Math.round(image.getWidth()*factor)), h=Math.max(1,Math.round(image.getHeight()*factor));
+            shape=new CursorUpdates.Shape(android.graphics.Bitmap.createScaledBitmap(image,w,h,true),
+                    Math.min(w-1,Math.round(hotX*factor)),Math.min(h-1,Math.round(hotY*factor)));
         }
-        arrow.shape = shape;
+        shownShape=shape;
+        arrow.displayShape=shape;
+        if(desktopInput!=null && view!=null)
+            view.setPointerIcon(shape==null?null:android.view.PointerIcon.create(shape.bitmap,Math.max(0,Math.min(shape.hotX,shape.bitmap.getWidth()-1)),Math.max(0,Math.min(shape.hotY,shape.bitmap.getHeight()-1))));
         publishWindowCursor();
         arrow.invalidate();
         placeArrow();
@@ -365,7 +415,7 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         view.getLocationOnScreen(pictureOrigin);
         android.graphics.Rect bounds=new android.graphics.Rect(pictureOrigin[0],pictureOrigin[1],
                 pictureOrigin[0]+view.getWidth(),pictureOrigin[1]+view.getHeight());
-        CursorUpdates.Shape shape=arrow.shape;
+        CursorUpdates.Shape shape=shownShape;
         if(shape==publishedShape && bounds.equals(publishedBounds))return;
         publishedShape=shape;publishedBounds.set(bounds);
         com.termux.x11.XdesxMacActivity.pictureCursor(key,shape==null?null:shape.bitmap,
@@ -382,7 +432,7 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         // Placed by layout, not translation: the window's transparent region (the SurfaceView's hole, which also
         // made the system leave the whole window out of the composition) is gathered again only after a layout
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) arrow.getLayoutParams();
-        CursorUpdates.Shape shape = arrow.shape;
+        CursorUpdates.Shape shape = shownShape;
         float sx = (float) view.getWidth() / session.width;
         float sy = (float) view.getHeight() / session.height;
         int w = shape == null ? arrow.w() : Math.max(1, Math.round(shape.bitmap.getWidth() * sx));
@@ -404,7 +454,7 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
      */
     private static final class ArrowView extends View {
         final int tip;
-        CursorUpdates.Shape shape;
+        CursorUpdates.Shape shape,displayShape;
         private final android.graphics.Rect bounds = new android.graphics.Rect();
         private final android.graphics.Path path = new android.graphics.Path();
         private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
@@ -443,11 +493,15 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         }
 
         @Override protected void onDraw(android.graphics.Canvas c) {
-            if (shape != null) {
+            if (displayShape != null) {
                 bounds.set(0, 0, getWidth(), getHeight());
-                c.drawBitmap(shape.bitmap, null, bounds, null);
+                c.drawBitmap(displayShape.bitmap, null, bounds, null);
                 return;
             }
+            drawDefault(c);
+        }
+
+        void drawDefault(android.graphics.Canvas c) {
             paint.setStyle(android.graphics.Paint.Style.STROKE);
             paint.setColor(Color.WHITE);
             c.drawPath(path, paint);
@@ -570,6 +624,7 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         desktopMediaPaused=paused;
         for (ScreenShareActivity a:viewers.values()) {
             if (a.desktopInput==null || a.session==null) continue;
+            if (paused) { a.ui.removeCallbacks(a.endLocator); a.shake.reset(); a.setLocating(false); }
             a.session.setMediaPaused(paused);
             if (!a.pictureSurfaceReady) continue;
             if (paused) a.session.detach();
