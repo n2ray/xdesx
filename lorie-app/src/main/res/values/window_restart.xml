@@ -1,0 +1,6 @@
+<resources>
+    <string name="xu_restart_size_windows">This app has another window or task open. Restarting it will close its windows on both the phone and the desktop. Save your work first.</string>
+    <string name="xu_restart_size_confirm">Restart app</string>
+    <string name="xu_restart_size_failed">Could not safely restart this app. Your size change is saved for the next launch.</string>
+    <string name="xu_restart_size_linux">This Linux app has open windows. Ask them to close and restart with the new size? Save any changes when prompted.</string>
+</resources>

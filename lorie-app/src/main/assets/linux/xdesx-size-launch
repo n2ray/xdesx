@@ -1,0 +1,215 @@
+#!/usr/bin/python3
+"""Check a pending desktop-entry restart and scope toolkit scaling to its next process."""
+import ctypes
+import hashlib
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+PROC = Path("/proc")
+
+
+def setting(value):
+    dpi, percent, revision, desktop = value.removesuffix(" confirm").split()
+    dpi, percent, desktop = map(int, (dpi, percent, desktop))
+    if (dpi and not 96 <= dpi <= 640) or not 50 <= percent <= 150 or not 40 <= desktop <= 640:
+        raise ValueError("Invalid size adjustment")
+    if not re.fullmatch(r"[a-f0-9-]{36}", revision):
+        raise ValueError("Invalid size revision")
+    return (dpi or desktop) / desktop * percent / 100, revision
+
+
+def xprop(*args):
+    return subprocess.check_output(["xprop", *args], text=True, errors="replace", timeout=3)
+
+
+def windows():
+    listed = xprop("-root", "_NET_CLIENT_LIST")
+    if "WINDOW" not in listed:
+        raise ValueError("Cannot check open desktop windows")
+    result = []
+    for window in re.findall(r"0x[0-9a-fA-F]+", listed):
+        props = xprop("-id", window, "_NET_WM_PID", "WM_CLASS")
+        pid = re.search(r"_NET_WM_PID\(CARDINAL\) = (\d+)", props)
+        result.append((int(window,16), int(pid[1]) if pid else None, set(re.findall(r'"([^"]+)"', props.lower()))))
+    return result
+
+
+def request_close(ids):
+    # Ask xfwm4 to close the clients normally so document save dialogs still work.
+    x = ctypes.CDLL("libX11.so.6")
+    ptr, ulong, integer = ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int
+    class Message(ctypes.Structure):
+        _fields_ = [("type",integer),("serial",ulong),("send_event",integer),("display",ptr),
+                    ("window",ulong),("message",ulong),("format",integer),("data",ctypes.c_long*5)]
+    class Event(ctypes.Union):
+        _fields_ = [("msg",Message),("pad",ctypes.c_long*24)]
+    x.XOpenDisplay.argtypes = [ctypes.c_char_p]
+    x.XOpenDisplay.restype = ptr
+    display = x.XOpenDisplay(None)
+    if not display:
+        raise ValueError("Cannot contact the desktop")
+    x.XCloseDisplay.argtypes = [ptr]
+    try:
+        x.XDefaultRootWindow.argtypes = [ptr]
+        x.XDefaultRootWindow.restype = ulong
+        root = x.XDefaultRootWindow(display)
+        x.XInternAtom.argtypes = [ptr,ctypes.c_char_p,integer]
+        x.XInternAtom.restype = ulong
+        atom = x.XInternAtom(display,b"_NET_CLOSE_WINDOW",0)
+        x.XSendEvent.argtypes = [ptr,ulong,integer,ctypes.c_long,ctypes.POINTER(Event)]
+        for win in ids:
+            event = Event()
+            event.msg = Message(33,0,1,display,win,atom,32,(ctypes.c_long*5)(0,2,0,0,0))
+            x.XSendEvent(display,root,0,(1<<20)|(1<<19),ctypes.byref(event))
+    finally:
+        x.XCloseDisplay(display)
+
+
+def conflict():
+    chinese = os.environ.get("LANG", "").startswith("zh")
+    raise ValueError("请先保存并退出此应用的其他窗口或后台实例，再从 xdesx 打开。"
+                     if chinese else "Save and quit the other windows or running instance of this app, then open it again from xdesx.")
+
+
+def check(app, wmclass, command, confirmed):
+    # Existing untagged instances may have been started from a terminal or via D-Bus.
+    # An executable or class match can veto a restart, but never authorizes a signal.
+    words = shlex.split(command)
+    executable = shutil.which(words[0]) if words else None
+    shared = {"env", "sh", "bash", "python3", "python", "java", "wine", "wine64", "flatpak", "gtk-launch"}
+    names = {app.removesuffix(".desktop").lower(), wmclass.lower()} - {""}
+    if executable and Path(executable).name not in shared:
+        names.add(Path(executable).name.lower())
+    else:
+        executable = None
+    tracked = {}
+    external = set()
+    tag = ("XDESX_DESKTOP_APP=" + app).encode()
+    for path in PROC.iterdir():
+        if not path.name.isdigit():
+            continue
+        try:
+            env = (path / "environ").read_bytes().split(b"\0")
+        except OSError:
+            continue
+        pid = int(path.name)
+        if tag in env:
+            # Descendants may survive the original launcher. Only stop a process
+            # within the launch session, never another inherited desktop session.
+            try:
+                session = os.getsid(pid)
+                if ("XDESX_APP_SESSION=" + str(session)).encode() not in env:
+                    conflict()
+                fd = os.pidfd_open(pid)
+                # Revalidate after acquiring the stable PID reference.
+                try:
+                    current = (path / "environ").read_bytes().split(b"\0")
+                    if tag not in current or ("XDESX_APP_SESSION=" + str(session)).encode() not in current:
+                        conflict()
+                except BaseException:
+                    os.close(fd)
+                    raise
+                tracked[pid] = fd
+            except ProcessLookupError:
+                continue
+        elif any(item.startswith(b"XDESX_DESKTOP_APP=") for item in env):
+            continue
+        elif executable:
+            try:
+                if os.path.samefile(path / "exe", executable):
+                    external.add(pid)
+            except OSError:
+                pass
+    try:
+        opened = windows()
+        # WM_CLASS alone is shared by browsers, Wine and Electron applications.
+        # It can require manual resolution, but never authorizes closing a window.
+        if any(names.intersection(classes) and pid not in tracked and pid not in external
+               for _,pid,classes in opened):
+            conflict()
+        matched = {win for win,pid,_ in opened if pid in tracked or pid in external}
+        if matched and not confirmed:
+            raise ValueError("SIZE_WINDOW_OPEN")
+        if matched:
+            request_close(matched)
+            # Do not signal a client which kept a window or opened a save dialog.
+            deadline = time.monotonic() + 4
+            while time.monotonic() < deadline:
+                if not any(w in matched or pid in tracked or pid in external
+                           for w,pid,_ in windows()):
+                    break
+                time.sleep(0.2)
+            else:
+                conflict()
+        if any((PROC / str(pid)).exists() for pid in external):
+            conflict()
+        for fd in tracked.values():
+            try:
+                signal.pidfd_send_signal(fd, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+        if tracked:
+            import select
+            poll = select.poll()
+            for fd in tracked.values():
+                poll.register(fd, select.POLLIN)
+            remaining = set(tracked.values())
+            deadline = time.monotonic() + 3
+            while remaining and time.monotonic() < deadline:
+                for fd, _ in poll.poll(100):
+                    poll.unregister(fd)
+                    remaining.discard(fd)
+            if remaining:
+                conflict()
+    finally:
+        for fd in tracked.values():
+            os.close(fd)
+
+
+def main():
+    mode, app, value, *args = sys.argv[1:]
+    factor, revision = setting(value)
+    cache = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "xdesx/app-sizes"
+    stamp = cache / hashlib.sha256(app.encode()).hexdigest()
+    if mode == "check":
+        if not stamp.is_file() or stamp.read_text() != revision:
+            check(app, *args, confirmed=value.endswith(" confirm"))
+        return
+    if mode != "run" or not args:
+        raise ValueError("Invalid launch")
+    cache.mkdir(parents=True, exist_ok=True)
+    env = os.environ.copy()
+    if factor != 1:
+        env.update(GDK_DPI_SCALE=str(factor), QT_SCALE_FACTOR=str(factor))
+    env["XDESX_APP_SESSION"] = str(os.getsid(0))
+    # A failed exec leaves the previous revision pending. Preserve the PID of the
+    # actual application for fullscreen matching by using a close-on-exec pipe.
+    read_fd, write_fd = os.pipe()
+    if os.fork() == 0:
+        os.close(write_fd)
+        if not os.read(read_fd, 1):
+            tmp = stamp.with_suffix("." + str(os.getpid()))
+            tmp.write_text(revision)
+            tmp.replace(stamp)
+        os._exit(0)
+    os.close(read_fd)
+    try:
+        os.execvpe(args[0], args, env)
+    except OSError:
+        os.write(write_fd, b"!")
+        raise
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        print(str(error), flush=True)
+        sys.exit(1)

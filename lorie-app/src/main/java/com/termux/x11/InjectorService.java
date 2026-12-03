@@ -1778,6 +1778,30 @@ public class InjectorService extends IInjector.Stub {
         }
     }
 
+    @Override public int restartResizedApp(String pkg,int user,boolean confirmed) {
+        if(user<0 || pkg==null || !pkg.matches("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+") ||
+                pkg.equals("io.github.n2ray.xdesx")) return -1;
+        try {
+            if(!confirmed){
+                Object atm=TaskMover.taskManager();
+                for(Object item:TaskMover.recentTasks(atm,user)){
+                    android.app.TaskInfo t=(android.app.TaskInfo)item;
+                    if(item.getClass().getField("userId").getInt(item)!=user || !t.isRunning) continue;
+                    if((t.baseIntent!=null && t.baseIntent.getComponent()!=null &&
+                        pkg.equals(t.baseIntent.getComponent().getPackageName())) || TaskMover.belongsTo(item,pkg)) return 1;
+                }
+                for(Object root:(java.util.List<?>)atm.getClass().getMethod("getAllRootTaskInfos").invoke(atm)){
+                    if(root.getClass().getField("userId").getInt(root)!=user) continue;
+                    if(TaskMover.belongsTo(root,pkg)) return 1;
+                    String[] children=(String[])root.getClass().getField("childTaskNames").get(root);
+                    if(children!=null) for(String child:children)
+                        if(child!=null && (child.equals(pkg) || child.startsWith(pkg+"/"))) return 1;
+                }
+            }
+            return exec(5000,"/system/bin/am","force-stop","--user",String.valueOf(user),pkg)[0]==null?0:-1;
+        } catch(ReflectiveOperationException | RuntimeException e){Log.w("XDesX","check open tasks",e);return -1;}
+    }
+
     @Override public boolean selectDesktopIme(String id) {
         if (id == null || android.content.ComponentName.unflattenFromString(id) == null || id.startsWith("-")) return false;
         String[] enabled = exec(3000, "/system/bin/ime", "list", "-s");

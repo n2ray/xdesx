@@ -27,6 +27,7 @@ final class XdesxLinux implements AutoCloseable {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Map<String,String> keys = new HashMap<>();
     private final Consumer<String> error;
+    private final Consumer<Runnable> confirmSizeRestart;
     private final BuiltinLinux.Listener listener = this::changed;
     private volatile boolean closed;
     private boolean listed;
@@ -38,9 +39,10 @@ final class XdesxLinux implements AutoCloseable {
     private final AudioRoute audioRoute;
     private AudioPlayer audio;
 
-    XdesxLinux(Context context, Consumer<String> error) throws IOException {
+    XdesxLinux(Context context, Consumer<String> error, Consumer<Runnable> confirmSizeRestart) throws IOException {
         this.context=context.getApplicationContext();
         this.error = error;
+        this.confirmSizeRestart=confirmSizeRestart;
         audioRoute = AudioRoute.get(context.getApplicationContext());
         desktop = new File(context.getFilesDir(), "xd").getCanonicalFile();
         linux = BuiltinLinux.get(context);
@@ -267,7 +269,9 @@ final class XdesxLinux implements AutoCloseable {
         publishSsh(true);
     }
 
-    void action(String verb) {
+    void action(String verb){action(verb,100);}
+    void action(String verb,int desktopScale) {action(verb,desktopScale,null);}
+    private void action(String verb,int desktopScale,String approvedSetting) {
         submit(() -> {
             if (verb.equals("clear-cache")) { linux.clearImageCache(); return; }
             if (verb.equals("cancel")) { linux.cancelDownload(); return; }
@@ -327,9 +331,22 @@ final class XdesxLinux implements AutoCloseable {
             boolean cold=startSession();
             long ready=android.os.SystemClock.elapsedRealtime();
             String startupId = fullscreen ? "xdesx-"+UUID.randomUUID() : "";
-            String result = apps.launch(key, startupId, TextUtils.join("\n", linux.xdesxCommand(desktop, "xdesk-launch")), editProfile);
+            String size="";
+            String appId=fullscreen?verb.substring(5):verb;
+            File setting=new File(desktop,"config/android-dpi/linux-"+appId);
+            if(!editProfile && setting.isFile()){
+                String saved=new String(Files.readAllBytes(setting.toPath()),StandardCharsets.US_ASCII).trim();
+                if(!saved.matches("[0-9]{1,3} [0-9]{2,3} [0-9a-f-]{36}")) throw new IOException("Invalid size adjustment");
+                size=saved+" "+Math.round(96*desktopScale/100f)+(saved.equals(approvedSetting)?" confirm":"");
+            }
+            String result = apps.launch(key, startupId, TextUtils.join("\n", linux.xdesxCommand(desktop, "xdesk-launch")), editProfile,size);
             Log.i("XDesX","Linux app launch guest="+(cold?"cold":"warm")+" prepareMs="+(ready-start)
                     +" launchToPidMs="+(android.os.SystemClock.elapsedRealtime()-ready));
+            if(result.equals("!SIZE_WINDOW_OPEN")){
+                String snapshot=size.substring(0,size.lastIndexOf(' '));
+                confirmSizeRestart.accept(()->action(verb,desktopScale,snapshot));
+                return;
+            }
             if (result.startsWith("!")) throw new IOException(result.substring(1));
             if (fullscreen) {
                 BuiltinApps.Entry entry=apps.entry(key);

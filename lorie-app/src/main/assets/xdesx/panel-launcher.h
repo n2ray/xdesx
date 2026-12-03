@@ -66,6 +66,7 @@ static void density_edited(GtkSpinButton *spin,GtkToggleButton *follow) {
 }
 typedef struct {
     gchar *path;
+    int original_dpi, original_percent;
     GtkRange *slider;
     GtkSpinButton *spin;
     GtkToggleButton *follow;
@@ -79,11 +80,17 @@ static void density_response(GtkDialog *dialog,gint response,DensityEditor *edit
     if(response==GTK_RESPONSE_OK){
         gtk_spin_button_update(editor->spin);
         int dpi=gtk_toggle_button_get_active(editor->follow)?0:gtk_spin_button_get_value_as_int(editor->spin);
-        gchar value[32];
-        g_snprintf(value,sizeof(value),"%d %d",dpi,(int)gtk_range_get_value(editor->slider));
+        int percent=(int)gtk_range_get_value(editor->slider);
+        if(dpi==editor->original_dpi && percent==editor->original_percent){
+            gtk_widget_destroy(GTK_WIDGET(dialog));
+            return;
+        }
+        g_autofree gchar *revision=g_uuid_string_random();
+        gchar value[80];
+        g_snprintf(value,sizeof(value),"%d %d %s",dpi,percent,revision);
         if(g_mkdir_with_parents("config/android-dpi",0700)!=0 || !g_file_set_contents(editor->path,value,-1,NULL))
             g_warning("Could not save app DPI");
-        else action("app-density");
+
     }
     gtk_widget_destroy(GTK_WIDGET(dialog));
 }
@@ -96,7 +103,8 @@ static void edit_app_density(GtkButton *button,GtkWidget *tile) {
     if(saved)sscanf(saved,"%d %d",&value,&percent);
     if(percent<50 || percent>150)percent=100;
     Launcher *l=g_object_get_data(G_OBJECT(tile),"launcher");
-    int desktop_dpi=(160*l->panel->scale+50)/100;
+    int base_dpi=g_str_has_prefix(identity,"linux-")?96:160;
+    int desktop_dpi=(base_dpi*l->panel->scale+50)/100;
     gtk_widget_hide(l->popup);
     GtkWidget *dialog=gtk_dialog_new_with_buttons(T("大小调整"),NULL,0,
         T("取消"),GTK_RESPONSE_CANCEL,T("保存"),GTK_RESPONSE_OK,NULL);
@@ -124,6 +132,8 @@ static void edit_app_density(GtkButton *button,GtkWidget *tile) {
     gtk_box_pack_start(GTK_BOX(row),spin,TRUE,TRUE,0);
     gtk_box_pack_start(GTK_BOX(box),row,FALSE,FALSE,0);
     DensityEditor *editor=g_new0(DensityEditor,1);
+    editor->original_dpi=value;
+    editor->original_percent=percent;
     editor->path=g_steal_pointer(&path);
     editor->slider=GTK_RANGE(slider);
     editor->spin=GTK_SPIN_BUTTON(spin);
@@ -198,6 +208,7 @@ static void app_tile(Launcher *l,const char *name,const char *id,const char *ico
     g_object_set_data(G_OBJECT(tile),"category",GINT_TO_POINTER(category));
     g_object_set_data(G_OBJECT(tile),"launcher",l);
     const char *slash=strchr(identity,'/');
+    if(category==2) g_object_set_data_full(G_OBJECT(tile),"density-key",g_strdup(id),g_free);
     if(category==1 && slash){
         g_autofree gchar *pkg=g_strndup(identity,slash-identity);
         const char *profile=strrchr(slash,'@');

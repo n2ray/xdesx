@@ -627,6 +627,7 @@ final class BuiltinLinux {
         writeAsset("xdesk-session");
         writeAsset("xdesx-gpu-run");
         writeAsset("xdesx-run");
+        writeAsset("xdesx-size-launch");
         writeAsset("xdesx_deps.py");
         File legacyProfiles = new File(rootfs, "usr/local/share/xdesx/legacy-profiles");
         legacyProfiles.mkdirs();

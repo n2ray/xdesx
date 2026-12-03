@@ -177,6 +177,29 @@ static void read_picture_cursor(int fd,uint32_t bytes,Display *d,Window win,stru
     if(old)XFreeCursor(d,old);
 }
 
+static int resize_preflight(const char *menu,const char *id,const char *title,const char *identity,const char *key) {
+    char config[PATH_MAX], revision[40];
+    const char *titles=strrchr(title,'/');
+    if(!titles || strchr(identity,'/')) return 0;
+    int n=snprintf(config,sizeof(config),"%.*s/../config/android-dpi/%s",(int)(titles-title),title,identity);
+    if(n<0 || n>=(int)sizeof(config)) return 0;
+    FILE *f=fopen(config,"r");
+    if(!f) return errno==ENOENT;
+    int revised=fscanf(f,"%*d %*d %39s",revision)==1;
+    fclose(f);
+    if(!revised) return 1;
+    int fd=socket(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0);
+    if(fd<0) return 0;
+    struct sockaddr_un addr={.sun_family=AF_UNIX};
+    strcpy(addr.sun_path+1,menu);
+    char request[80], reply=0;
+    n=snprintf(request,sizeof(request),"resize-open %s %s\n",id,key);
+    if(connect(fd,(void*)&addr,offsetof(struct sockaddr_un,sun_path)+1+strlen(menu))==0 &&
+            send(fd,request,n,MSG_NOSIGNAL)==n) (void)read(fd,&reply,1);
+    close(fd);
+    return reply=='2'?2:reply=='1';
+}
+
 int main(int argc, char **argv) {
     if(argc==5 && !strcmp(argv[1],"--linux-fullscreen")) return fullscreen_linux(argv[2],argv[3],argv[4]);
     if (argc == 2 && strcmp(argv[1], "--check-display") == 0) {
@@ -215,10 +238,19 @@ int main(int argc, char **argv) {
     // releases the selection when this client exits, including failed launches.
     Atom activate = XInternAtom(d, "_XDESX_ACTIVATE", False);
     const int mac_session = !strncmp(identity,"xdesx.mac.",10);
+    int restart=1;
+    if(argv[1][0]>='0' && argv[1][0]<='9'){
+        restart=resize_preflight(menu,argv[1],argv[2],identity,key);
+        if(!restart) return 1;
+    }
     if (strcmp(identity,"xdesx.mac") != 0) {
         char name[sizeof(identity) + 32];
         snprintf(name,sizeof(name),"_XDESX_ANDROID_PACKAGE_%s",identity);
         Atom selection = XInternAtom(d,name,False);
+        if(restart==2){
+            for(int i=0;i<100 && XGetSelectionOwner(d,selection)!=None;i++) usleep(50000);
+            if(XGetSelectionOwner(d,selection)!=None) return 1;
+        }
         XGrabServer(d);
         Window owner = XGetSelectionOwner(d,selection);
         if (owner == None) {

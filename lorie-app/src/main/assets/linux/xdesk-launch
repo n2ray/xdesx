@@ -38,7 +38,7 @@ case "$1" in
     ;;
 --run)
     id=$2 f=$D/$2.req
-    { IFS= read -r sid; IFS= read -r term; IFS= read -r dir; IFS= read -r cmd; IFS= read -r desktop_id || desktop_id=; IFS= read -r mode || mode=; } <"$f"
+    { IFS= read -r sid; IFS= read -r term; IFS= read -r dir; IFS= read -r cmd; IFS= read -r desktop_id || desktop_id=; IFS= read -r mode || mode=; IFS= read -r size || size=; IFS= read -r wmclass || wmclass=; } <"$f"
     rm -f "$f"
     if [ "${XDESX_SHARED_X:-0}" != 1 ]; then
         [ -r /tmp/xdesk-env ] && . /tmp/xdesk-env
@@ -76,6 +76,19 @@ case "$1" in
             set -- /usr/local/bin/xdesx-profiles "desktop:$desktop_id"
         else
             set -- /usr/local/bin/xdesx-run --app "desktop:$desktop_id" -- "$@"
+            if [ -n "$size" ]; then
+                # Preflight is serialized with the actual spawn in the session launcher.
+                if ! /usr/local/bin/xdesx-size-launch check "$desktop_id" "$size" "$wmclass" "$cmd" >"$D/$id.check"; then
+                    { printf '!'; cat "$D/$id.check"; } >"$D/$id.pid.new"
+                    mv "$D/$id.pid.new" "$D/$id.pid"
+                    rm -f "$D/$id.check"
+                    exit 0
+                fi
+                rm -f "$D/$id.check"
+                set -- /usr/local/bin/xdesx-size-launch run "$desktop_id" "$size" "$@"
+            fi
+            export XDESX_DESKTOP_APP="$desktop_id"
+            set -- sh -c 'export XDESX_APP_SESSION=$$; exec "$@"' sh "$@"
         fi
     fi
     setsid "$@" </dev/null >"$D/$id.log" 2>&1 &
@@ -90,7 +103,7 @@ case "$1" in
         exit 1
     fi
     id=$$-$(date +%s%N)
-    printf '%s\n%s\n%s\n%s\n%s\n%s\n' "$1" "$2" "$3" "$4" "${5:-}" "${6:-}" >"$D/$id.req"
+    printf '%s\n' "$1" "$2" "$3" "$4" "${5:-}" "${6:-}" "${7:-}" "${8:-}" >"$D/$id.req"
     # A session that is gone leaves the pipe with no reader: do not wait for ever
     if ! timeout 5 sh -c 'echo "$1" >"$2"' sh "$id" "$D/req"; then
         rm -f "$D/$id.req"
@@ -98,12 +111,15 @@ case "$1" in
         exit 1
     fi
     i=0
-    while [ ! -s "$D/$id.pid" ] && [ $i -lt 100 ]; do sleep 0.05; i=$((i + 1)); done
+    limit=100
+    [ -n "${7:-}" ] && limit=400
+    while [ ! -s "$D/$id.pid" ] && [ $i -lt "$limit" ]; do sleep 0.05; i=$((i + 1)); done
     if [ ! -s "$D/$id.pid" ]; then
         echo "The built-in Linux's desktop did not start the program"
         exit 1
     fi
-    echo "pid $(cat "$D/$id.pid")"
+    result=$(cat "$D/$id.pid")
+    case "$result" in '!'*) printf '%s\n' "$result" ;; *) printf 'pid %s\n' "$result" ;; esac
     rm -f "$D/$id.pid"
     ;;
 esac

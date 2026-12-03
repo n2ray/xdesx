@@ -1067,13 +1067,18 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         settingsHandler.post(activationChanged);
         try {macProfiles=new XdesxMacProfiles(this);} catch(IOException e){error(e.toString());}
         place();
-        try { linux = new XdesxLinux(this, this::error); }
+        try { linux = new XdesxLinux(this, this::error, retry -> runOnUiThread(()->{
+            if(!isFinishing() && !isDestroyed()) new android.app.AlertDialog.Builder(this)
+                .setMessage(com.termux.x11.app.R.string.xu_restart_size_linux)
+                .setNegativeButton(android.R.string.cancel,null)
+                .setPositiveButton(com.termux.x11.app.R.string.xu_restart_size_confirm,(d,b)->retry.run()).show();
+        })); }
         catch (IOException e) { error(e.toString()); }
         notifications=new XdesxNotifications(this);
         notifications.setOpener(this::openNotification);
         runtime=new XdesxRuntime(this,notifications);
         new Thread(() -> {
-            try { runtime.run((key,app) -> runOnUiThread(() -> openWindow(key,app,SystemClock.elapsedRealtime()+25000))); }
+            try { runtime.run((key,app) -> runOnUiThread(() -> openWindow(key,app,SystemClock.elapsedRealtime()+25000)), (key,component,reply) -> runOnUiThread(() -> prepareResizedApp(key,component,reply))); }
             catch(Exception e) { if(!isDestroyed()) error(e.toString()); }
         },"xdesx-start").start();
     }
@@ -1583,7 +1588,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if(action.equals("wallpaper-pick")) {chooseWallpaper(); return;}
         if (action.equals("linux-storage")) { PhoneStorage.settings(this); return; }
         if (action.startsWith("linux-")) {
-            if (linux != null) linux.action(action.substring(6));
+            if (linux != null) linux.action(action.substring(6),panel.scale);
             return;
         }
 
@@ -1780,6 +1785,60 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         error(getString(com.termux.x11.app.R.string.xu_notification_open_failed));
     }
 
+    private final Set<String> resizeRequests=new HashSet<>();
+    private void prepareResizedApp(String key,String component, java.util.function.IntConsumer reply) {
+        int slash=component.indexOf('/'), at=component.lastIndexOf('@');
+        String pkg=component.substring(0,slash);
+        int user=at>slash?Integer.parseInt(component.substring(at+1)):android.os.Process.myUserHandle().hashCode();
+        String id=pkg+(at>slash?component.substring(at):"");
+        String revision;
+        try {
+            revision=new String(java.nio.file.Files.readAllBytes(new File(getFilesDir(),"xd/config/android-dpi/"+id).toPath()),
+                    java.nio.charset.StandardCharsets.US_ASCII).trim();
+        } catch(IOException e){reply.accept(0);return;}
+        android.content.SharedPreferences applied=getSharedPreferences("window-size-applied",MODE_PRIVATE);
+        if(revision.equals(applied.getString(id,""))){reply.accept(1);return;}
+        if(!resizeRequests.add(id)){reply.accept(0);return;}
+        java.util.function.IntConsumer finish=result->{resizeRequests.remove(id);reply.accept(result);};
+        openInjector();
+        IInjector service=injector;
+        if(service==null || pkg.equals(getPackageName())){finish.accept(0);return;}
+        class Restart {
+            void run(boolean confirmed){
+                boolean local=windows.values().stream().anyMatch(w->w.matchesNotification(pkg,user));
+                new Thread(()->{
+                    int result=-1;
+                    try { result=local && !confirmed?1:service.restartResizedApp(pkg,user,confirmed); }
+                    catch(RemoteException e){Log.w("XDesX","restart resized app",e);}
+                    int status=result;
+                    runOnUiThread(()->{
+                        if(isFinishing() || isDestroyed()){finish.accept(0);return;}
+                        if(status==1){
+                            android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(XdesxActivity.this)
+                                .setMessage(com.termux.x11.app.R.string.xu_restart_size_windows)
+                                .setNegativeButton(android.R.string.cancel,(d,b)->finish.accept(0))
+                                .setPositiveButton(com.termux.x11.app.R.string.xu_restart_size_confirm,(d,b)->run(true))
+                                .setOnCancelListener(d->finish.accept(0)).create();
+                            dialog.show();
+                        } else if(status==0){
+                            for(XdesxWindow w:windows.values()) if(w.matchesNotification(pkg,user)) w.stop();
+                            // Only a successful subsequent Activity launch acknowledges this revision.
+                            pendingSizeLaunches.put(key,revision);
+                            settingsHandler.postDelayed(()->{
+                                if(pendingSizeLaunches.remove(key)!=null) resizeRequests.remove(id);
+                            },30000);
+                            reply.accept(2);
+                        } else {
+                            error(getString(com.termux.x11.app.R.string.xu_restart_size_failed));
+                            finish.accept(0);
+                        }
+                    });
+                },"xdesx-size-restart").start();
+            }
+        }
+        new Restart().run(false);
+    }
+    private final Map<String,String> pendingSizeLaunches=new HashMap<>();
     private void openWindow(String key,String app,long deadline) {
         if (isDestroyed()) return;
         if ("action".equals(key)) { panelAction(app); return; }
@@ -1806,6 +1865,14 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 panel.opened=androidWindowCount(); panel.publish();
             }));
         if (!w.mac() && androidLimitReached()) { error(getString(com.termux.x11.app.R.string.xu_window_limit,panel.limit)); return; }
+        String identity=w.sizeIdentity();
+        String revision=pendingSizeLaunches.get(key);
+        if(revision!=null) w.onStarted=()->runOnUiThread(()->{
+            if(pendingSizeLaunches.remove(key)!=null){
+                getSharedPreferences("window-size-applied",MODE_PRIVATE).edit().putString(identity,revision).apply();
+                resizeRequests.remove(identity);
+            }
+        });
         w.density(Math.round(160*panel.scale/100f));
         windows.put(key,w);
         updateDesktopRefresh();

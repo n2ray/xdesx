@@ -220,7 +220,8 @@ final class XdesxRuntime {
         return false;
     }
 
-    void run(Menu menu) throws Exception {
+    interface ResizeGate { void prepare(String key,String component, java.util.function.IntConsumer reply); }
+    void run(Menu menu, ResizeGate gate) throws Exception {
         unpack(); configure();
         String dir=prefix.getPath();
         ProcessBuilder b=new ProcessBuilder("/system/bin/sh",path("session.sh").getPath()).directory(prefix);
@@ -248,6 +249,17 @@ final class XdesxRuntime {
                     if(peer.getPeerCredentials().getUid()!=Process.myUid()) continue;
                     peer.setSoTimeout(2000);
                     String line=new BufferedReader(new InputStreamReader(peer.getInputStream(),"UTF-8")).readLine();
+                    if(line!=null && line.matches("resize-open [0-9]{1,6} [0-9a-f]{32}")){
+                        int index=Integer.parseInt(line.substring(12,line.lastIndexOf(' ')));
+                        if(index>=apps.size()) continue;
+                        android.os.ParcelFileDescriptor fd=android.os.ParcelFileDescriptor.dup(peer.getFileDescriptor());
+                        gate.prepare(line.substring(line.lastIndexOf(' ')+1),apps.get(index), result -> {
+                            try (OutputStream out=new android.os.ParcelFileDescriptor.AutoCloseOutputStream(fd)){
+                                out.write('0'+result);
+                            } catch(IOException e){android.util.Log.w("XDesX","size launch client exited",e);}
+                        });
+                        continue;
+                    }
                     if("notify-list".equals(line)) {
                         try {peer.getOutputStream().write(notifications.rows());} catch(IOException ignored) {}
                         continue;

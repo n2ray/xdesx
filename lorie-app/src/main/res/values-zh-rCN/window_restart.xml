@@ -1,0 +1,6 @@
+<resources>
+    <string name="xu_restart_size_windows">此应用还有打开的窗口或任务。重启会关闭它在手机和桌面上的窗口，请先保存工作。</string>
+    <string name="xu_restart_size_confirm">重启应用</string>
+    <string name="xu_restart_size_failed">无法安全重启此应用。大小设置已保留，下次打开时会重试。</string>
+    <string name="xu_restart_size_linux">这个 Linux 应用还有窗口在用。要关闭这些窗口并按新大小重启吗？如有未保存的文档，请在应用中确认保存。</string>
+</resources>

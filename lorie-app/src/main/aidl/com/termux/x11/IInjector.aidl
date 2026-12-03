@@ -144,6 +144,7 @@ interface IInjector {
     String hdmiRotationPolicy(int display, String unique, String policy) = 82;
     boolean recoverDetachedFullscreen(int window,int removed) = 83;
     Point xdesxHdmiSize(int display, String uniqueId, in Point expected, in Point target) = 84;
+    int restartResizedApp(String pkg, int user, boolean confirmed) = 90;
     // Transactions 85–87 retired.
     void phoneLoginKeyboard(boolean active) = 88;
     boolean windowPassthrough(int display, com.termux.x11.IWindowPassthrough callback) = 89;

@@ -286,6 +286,10 @@ public final class BuiltinApps {
     }
 
     public String launch(String key, String startupId, String launchCommand, boolean editProfile) {
+        return launch(key,startupId,launchCommand,editProfile,"");
+    }
+
+    public String launch(String key, String startupId, String launchCommand, boolean editProfile, String size) {
         Entry e = entry(key);
         if (e == null) return "!No app " + key;
         String cmd = command(e.get("Exec"));
@@ -298,7 +302,9 @@ public final class BuiltinApps {
         argv.add(e.get("Path"));
         argv.add(cmd);
         argv.add(e.id + ".desktop");
-        if (editProfile) argv.add("edit-profile");
+        argv.add(editProfile ? "edit-profile" : "");
+        argv.add(size);
+        argv.add(e.get("StartupWMClass").replaceAll("[\r\n]", ""));
         try {
             ProcessBuilder pb = new ProcessBuilder(argv).redirectErrorStream(true);
             pb.environment().remove("CLASSPATH");
@@ -308,6 +314,7 @@ public final class BuiltinApps {
             try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
                 for (String line; (line = r.readLine()) != null; ) {
                     if (line.startsWith("pid ")) return line.substring(4).trim();
+                    if (line.startsWith("!")) return line;
                     if (!line.trim().isEmpty()) last = line.trim();
                 }
             }

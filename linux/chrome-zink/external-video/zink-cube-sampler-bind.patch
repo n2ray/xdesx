@@ -1,0 +1,43 @@
+--- a/src/gallium/drivers/zink/zink_context.c
++++ b/src/gallium/drivers/zink/zink_context.c
+@@ -945,11 +945,10 @@
+          continue;
+       if (state->emulate_nonseamless)
+          ctx->di.emulate_nonseamless[shader] |= bit;
+-      if (state->emulate_nonseamless != (old_mask & bit) && (ctx->di.cubes[shader] & bit)) {
++      if (state->emulate_nonseamless != !!(old_mask & bit) && (ctx->di.cubes[shader] & bit)) {
+          enum pipe_format format;
+          struct zink_surface *surface = get_imageview_for_binding(ctx, shader, ZINK_DESCRIPTOR_TYPE_SAMPLER_VIEW, start_slot + i, &format);
+-         if (surface && ctx->di.images[shader][start_slot + i].imageView != surface->image_view) {
+-            ctx->di.images[shader][start_slot + i].imageView = surface->image_view;
++         if (surface && ctx->di.textures[shader][start_slot + i].imageView != surface->image_view) {
+             update_descriptor_state_sampler(ctx, shader, start_slot + i, ctx->di.descriptor_res[ZINK_DESCRIPTOR_TYPE_SAMPLER_VIEW][shader][start_slot + i]);
+             ctx->invalidate_descriptor_state(ctx, shader, ZINK_DESCRIPTOR_TYPE_SAMPLER_VIEW, start_slot + i, 1);
+          }
+@@ -2491,9 +2490,7 @@
+ {
+    struct zink_context *ctx = zink_context(pctx);
+    bool general_layout = zink_screen(ctx->base.screen)->driver_workarounds.general_layout;
+-   const uint32_t mask = BITFIELD_RANGE(start_slot, num_views);
+    uint32_t shadow_mask = ctx->di.zs_swizzle[shader_type].mask;
+-   ctx->di.cubes[shader_type] &= ~mask;
+ 
+    bool update = false;
+    bool shadow_update = false;
+@@ -2507,6 +2504,8 @@
+             continue;
+          }
+ 
++         /* An unchanged view still needs its cube bit on subsequent binds. */
++         ctx->di.cubes[shader_type] &= ~BITFIELD_BIT(start_slot + i);
+          struct zink_resource *res = b ? zink_resource(b->base.texture) : NULL;
+          if (b && b->base.texture) {
+             if (!a || zink_resource(a->base.texture) != res || a->import2d != b->import2d) {
+@@ -2595,6 +2594,7 @@
+    for (unsigned i = 0; i < unbind_num_trailing_slots; ++i) {
+       unsigned slot = start_slot + num_views + i;
+       update |= !!ctx->sampler_views[shader_type][slot];
++      ctx->di.cubes[shader_type] &= ~BITFIELD_BIT(slot);
+       unbind_samplerview(ctx, shader_type, slot);
+       pipe_sampler_view_reference(&ctx->sampler_views[shader_type][slot], NULL);
+       update_descriptor_state_sampler(ctx, shader_type, slot, NULL);

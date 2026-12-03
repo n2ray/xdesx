@@ -1,0 +1,26 @@
+--- a/src/gallium/drivers/zink/zink_lower_cubemap_to_array.c
++++ b/src/gallium/drivers/zink/zink_lower_cubemap_to_array.c
+@@ -514,8 +514,18 @@
+ bool
+ zink_lower_cubemap_to_array(nir_shader *s, uint32_t nonseamless_cube_mask)
+ {
+-   return nir_shader_lower_instructions(s,
+-                                        lower_cubemap_to_array_filter,
+-                                        lower_cubemap_to_array_impl,
+-                                        &nonseamless_cube_mask);
+-}
++   bool progress = false;
++   nir_foreach_function_impl(impl, s) {
++      if (nir_function_impl_lower_instructions(impl, lower_cubemap_to_array_filter,
++                                               lower_cubemap_to_array_impl,
++                                               &nonseamless_cube_mask)) {
++         /* Face selection can split a block before the original sample, so
++          * the replacement and sample can still share their final block.
++          * Recompute control-flow metadata before optimizing the new phis.
++          */
++         nir_progress(true, impl, nir_metadata_none);
++         progress = true;
++      }
++   }
++   return progress;
++}

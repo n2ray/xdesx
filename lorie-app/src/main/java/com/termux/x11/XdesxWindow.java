@@ -99,6 +99,7 @@ final class XdesxWindow {
             int moved=launch?injector.startXdesxFullscreen(display,external,component,cursor,hotspot,width,height):
                     injector.moveXdesxTask(display,external,component.split("/",2)[0],task,enter,cursor,hotspot,width,height);
             if (moved<0) return false;
+            if(launch) started();
             task=moved;
             nativeFullscreen=enter;
             syncHost();
@@ -145,6 +146,14 @@ final class XdesxWindow {
         int marker=c.indexOf('#');
         component=marker<0?c:c.substring(0,marker);
         hostId=marker<0?null:c.substring(marker+1); requestFullscreen=fs; finished=f;
+    }
+    Runnable onStarted;
+    private void started(){
+        if(onStarted!=null){onStarted.run();onStarted=null;}
+    }
+    String sizeIdentity(){
+        int slash=component.indexOf('/'),at=component.lastIndexOf('@');
+        return slash<0?"":component.substring(0,slash)+(at>slash?component.substring(at):"");
     }
     private int effectiveDpi(int desktop) {
         if (mac()) return desktop;
@@ -273,6 +282,7 @@ final class XdesxWindow {
                 } else if (!hdmiFirst) {
                     String failure=injector.startApp(component,display);
                     if (failure!=null) throw new IOException(failure);
+                    started();
                 }
                 if (!hdmiFirst || mac()) watchTask();
             } else {

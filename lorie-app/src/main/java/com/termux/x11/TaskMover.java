@@ -203,7 +203,7 @@ final class TaskMover {
         return null;
     }
 
-    private static boolean belongsTo(Object info, String pkg) throws ReflectiveOperationException {
+    static boolean belongsTo(Object info, String pkg) throws ReflectiveOperationException {
         for (String name : new String[]{"baseActivity", "topActivity"}) {
             ComponentName c = (ComponentName) info.getClass().getField(name).get(info);
             if (c != null && c.getPackageName().equals(pkg)) return true;
