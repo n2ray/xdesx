@@ -1,42 +1,112 @@
-# Steam on xdesx · Steam 实测记录
+# Steam on xdesx 0.3.1 · Steam 安装指南
 
 ## 中文
 
-本次在小米手机上使用 Ubuntu core r2、Adreno 830、有线外屏和实体键鼠，实测了 Townscaper 和 Counter-Strike 1.6。以下记录区分 APK 自带的能力和需要用户准备的运行环境。
-
-### xdesx 提供什么
-
-| 能力 | 所在版本 |
-| --- | --- |
-| Burrow 跟踪 guest 共享映射，在线程退出或持锁进程被杀时恢复可验证的 robust futex，并支持核验本机会话的回环连接归属 | 实验分支，已打入 beta.6 |
-| 从顶部 panel 的应用块右键移动窗口，为 Linux 应用启用系统标题栏并记住选择 | 实验分支，已打入 beta.6 |
-| HDMI 下为 Linux 游戏捕获实体鼠标相对位移，并保持实体按键的按下和释放状态 | 实验分支，已打入 beta.6 |
-
-这些改动可供其他 Linux 应用使用。0.1.3 正式包早于这批改动。可以从这里查阅[实验分支](https://github.com/n2ray/xdesx/tree/experiment/burrow-managed-maps)。
-
-### Ubuntu 和 Steam 的准备
-
-1. 在 xdesx 安装 Ubuntu 核心，使用 Ubuntu 桌面终端启动 ARM64 Steam 客户端。这样 Steam 会连接当前的 X 桌面。ARM64 客户端的获取流程可参考 [Armbian 的 Steam 文档](https://docs.armbian.com/software/steam/)。
-2. 为需要 x86 库的组件准备 FEX 和含 32 位库的 x86-64 RootFS。测试机将这份用户安装的 RootFS 提供在 `/usr/share/guestos/fex-mesa`，Steam 启动器同时向 FEX 提供其中的 x86-64 和 i386 库路径。它与 xdesx 的 Ubuntu core r2 分开维护。[FEX 项目](https://github.com/FEX-Emu/FEX)
-3. 游戏和 Wine 前缀放在 Ubuntu 的默认 Steam 库和 Linux 文件系统。这里支持前缀依赖的符号链接。在这台小米上，系统缺少嵌套用户命名空间支持，Steam Linux Runtime 的 pressure-vessel 在启动 bwrap 时失败。实测使用单独安装的 [DroidDeck-Proton](https://github.com/Droid-Deck/DroidDeck-Proton/releases) 11-14.2。
-4. 测试机为每个游戏在 `~/.local/share/Steam/compatibilitytools.d/` 注册了独立启动器。重启 Steam 后，在游戏的「属性 → 兼容性」选对应工具，再从默认库点「开始」。这些启动器、游戏和前缀均由用户安装配置，干净安装的 APK 里没有预置这些选项。
-
-### 两款游戏的配置
-
-| 游戏 | 实测配置和结果 |
-| --- | --- |
-| Townscaper（AppID 1291340） | 32 位 Windows 版，通过 DroidDeck-Proton 从默认库启动，D3D11 使用 Adreno GPU。重复启动沿用同一个前缀，测试机路径为 `~/.local/share/townscaper-test/compat-dd/pfx`。保留这个前缀即可沿用里面的存档。 |
-| Counter-Strike 1.6（AppID 10） | Linux 版是 i386，在这台设备上未能进地图。实测跑通的是 Windows 客户端和本机 HLDS，使用单独前缀 `~/.local/share/xdesx-cs-test/compat/pfx`。已进 de_dust2 选队和移动，覆盖本地对局。 |
-
-**CS 的两项兼容设置只用于这个游戏。** 在 CS 启动器中设 `LIBGL_KOPPER_DISABLE=true`，避开测试机 Zink/Kopper 的崩溃点，保留 GPU 加速。客户端和本机 HLDS 的 Wine 环境另设 `WINEDLLOVERRIDES=nsiproxy.sys=d`。排查时已看到本机 UDP 请求和回包，卡住的是 Wine 查询本地适配器的步骤。其他游戏继续使用各自的环境。
-
-**游戏键鼠。** 在 HDMI 上聚焦游戏，从手机工具栏开启游戏直通；如焦点仍在手机，点一下外屏游戏窗口。CS 控制台设 `m_rawinput 1`。实测长按 W 可连续行走，实体鼠标左右移动可平滑转动视角。联机服务器、反作弊和其他 GPU 尚待验证。
+先在 **全局设置 → Linux** 安装 Ubuntu 核心，打开 xdesx 的 Ubuntu 桌面终端。以平时玩游戏的用户（默认 `xdesk`）运行下方命令，只有安装系统依赖和设置 FEX 路径时使用 `sudo`。Steam 库和 Wine 前缀放在 Ubuntu 主目录，保留符号链接。如果 Steam 已经能登录，想添加 Proton，直接跳到[第 4 步](#proton)。
 
 ## English
 
-On a Xiaomi phone with Ubuntu core r2, an Adreno 830, HDMI and physical input devices, we tested two games from the default Steam library.
+Install the Ubuntu core under **Global Settings → Linux** and open a terminal in the xdesx Ubuntu desktop. Use your regular desktop account (normally `xdesk`). Use `sudo` only for system packages and the FEX path. Keep the Steam library and Wine prefixes in the Ubuntu home directory so symlinks work. If Steam already runs, go straight to [step 4](#proton).
 
-- **APK support.** The beta.6 experimental build includes Burrow shared-mapping tracking, robust-lock recovery and loopback connection ownership checks. The panel supports moving Linux windows and remembering a system title bar preference. Linux game input captures relative mouse motion and preserves physical key-down and key-up events. These changes postdate the 0.1.3 stable release.
-- **User setup.** Launch native ARM64 Steam from a terminal on the Ubuntu desktop. Install FEX with an x86-64 RootFS containing 32-bit libraries and keep the library and Wine prefixes on the Linux filesystem. On the test phone, stock pressure-vessel could not start bwrap because nested user namespaces were unavailable. We installed DroidDeck-Proton 11-14.2 and registered a separate launcher per game under `~/.local/share/Steam/compatibilitytools.d/`. Restart Steam, then select the launcher in the game's **Properties → Compatibility**. These launchers are local to the test installation.
-- **Townscaper (1291340).** The 32-bit Windows build launched from Steam with GPU-accelerated D3D11. Reuse its existing Wine prefix to retain saves.
-- **Counter-Strike 1.6 (10).** The working setup used the Windows client and a local HLDS server in a dedicated prefix. We set `LIBGL_KOPPER_DISABLE=true` for CS and `WINEDLLOVERRIDES=nsiproxy.sys=d` for its client and server. With `m_rawinput 1` and xdesx game input enabled, the player could turn smoothly and hold movement keys on de_dust2. This test covered local play.
+| File · 文件 | Purpose · 用途 |
+| --- | --- |
+| [xdesx.apk](https://github.com/n2ray/xdesx/releases/download/v0.3.1/xdesx.apk) · [SHA256SUMS](https://github.com/n2ray/xdesx/releases/download/v0.3.1/SHA256SUMS) | Android app · 安卓安装包 |
+| [Ubuntu core r2](https://github.com/n2ray/xdesx/releases/download/xdesx-ubuntu-apps-r2/xdesx-ubuntu-apps-arm64.tar.gz) | ARM64 desktop environment downloaded by xdesx · 应用内下载的 Ubuntu 核心 |
+| [Valve Steam ARM64 bootstrap ZIP](https://client-update.steamstatic.com/bins_linuxarm64_linuxarm64.zip.c13c3c67a90a36b03e371fa4604e85c799513b69) · [Valve manifest](https://client-update.fastly.steamstatic.com/steam_client_publicbeta_linuxarm64) | Client for the phone CPU. Valve updates the filename and SHA-256 together under `bins_linuxarm64_linuxarm64`. · 手机使用的 ARM64 客户端，更新后的文件名和 SHA-256 见清单同名条目。 |
+| [FEX Ubuntu 24.04 SquashFS](https://rootfs.fex-emu.gg/Ubuntu_24_04/2026-08-11/Ubuntu_24_04.sqsh) · [FEX image index](https://rootfs.fex-emu.gg/RootFS_links.json) | x86-64 and i386 libraries for Steam’s FEX runtime · Steam 的 FEX 运行时所需的 x86-64 和 i386 库 |
+| [DroidDeck-Proton 11-14.2 aarch64](https://github.com/Droid-Deck/DroidDeck-Proton/releases/download/DroidDeck-Proton-11-14.2/DroidDeck-Proton-11-14.2-aarch64.tar.gz) · [SHA-512](https://github.com/Droid-Deck/DroidDeck-Proton/releases/download/DroidDeck-Proton-11-14.2/DroidDeck-Proton-11-14.2-aarch64.sha512sum) | Optional Windows game compatibility tool · 可选的 Windows 游戏兼容工具 |
+
+<a id="install"></a>
+
+## 1. Prepare Ubuntu · 准备 Ubuntu
+
+Run each block in the same Ubuntu terminal. The commands target a fresh Steam installation. If you already have the corresponding component, keep it and skip its installation block. Allow room for the archives, extracted files and your games.
+
+在同一个 Ubuntu 桌面终端逐段运行。以下是首次安装的路径；已有的组件可直接沿用，跳过对应安装步骤。请预留下载、解压和游戏所需的空间。
+
+```sh
+sudo apt update
+sudo apt install ca-certificates curl libarchive-tools squashfs-tools xxhash libibus-1.0-5 libopenal1 libva2
+mkdir -p "$HOME/Downloads/xdesx-steam"
+cd "$HOME/Downloads/xdesx-steam"
+```
+
+## 2. Install the FEX image · 安装 FEX 镜像
+
+If `/usr/share/guestos/fex-mesa/usr/lib/i386-linux-gnu` already exists alongside `x86_64-linux-gnu`, continue to step 3. Steam includes the FEX executable. This image supplies its Linux libraries.
+
+如果 `/usr/share/guestos/fex-mesa/usr/lib/` 下已有 `i386-linux-gnu` 和 `x86_64-linux-gnu` 两个目录，可直接进入第 3 步。Steam 提供 FEX 程序，此处只需准备它使用的 Linux 库。
+
+```sh
+curl -fL --retry 3 -o Ubuntu_24_04.sqsh 'https://rootfs.fex-emu.gg/Ubuntu_24_04/2026-08-11/Ubuntu_24_04.sqsh'
+rootfs="$HOME/.local/share/fex-rootfs/Ubuntu_24_04"
+mkdir -p "$(dirname "$rootfs")"
+xxhsum -H3 Ubuntu_24_04.sqsh | grep -iw 3517e0e5ea25a473 &&
+  unsquashfs -no-xattrs -d "$rootfs" Ubuntu_24_04.sqsh &&
+  test -d "$rootfs/usr/lib/i386-linux-gnu" &&
+  test -d "$rootfs/usr/lib/x86_64-linux-gnu" &&
+  sudo mkdir -p /usr/share/guestos &&
+  sudo ln -sT "$rootfs" /usr/share/guestos/fex-mesa
+```
+
+## 3. Install and launch Steam · 安装并启动 Steam
+
+```sh
+steam="$HOME/.local/share/Steam"
+curl -fL --retry 3 -o steam-arm64.zip 'https://client-update.steamstatic.com/bins_linuxarm64_linuxarm64.zip.c13c3c67a90a36b03e371fa4604e85c799513b69'
+printf '%s  %s\n' 3facfd9bd9f046bdeb3e0765e031df4cc7d2b1237dba9d807e443cdb1bde6634 steam-arm64.zip | sha256sum -c - &&
+  mkdir -p "$steam/package" "$HOME/.steam" &&
+  bsdtar -xf steam-arm64.zip -C "$steam" -s ',\\,/,g' &&
+  chmod +x "$steam/steamrtarm64/steam" &&
+  printf 'publicbeta\n' > "$steam/package/beta"
+for link in root steam; do
+  [ -e "$HOME/.steam/$link" ] || ln -sT "$steam" "$HOME/.steam/$link"
+done
+[ -L "$HOME/.steam/sdkarm64" ] || ln -sT "$steam/linuxarm64" "$HOME/.steam/sdkarm64"
+```
+
+Launch from the Ubuntu desktop terminal so Steam inherits the X display and the selected graphics driver. Let it download the remaining client files and sign in. Use this same block next time you start Steam.
+
+在 Ubuntu 桌面终端启动 Steam，让它继承当前 X 显示和驱动设置。等它下载其余客户端文件后登录。以后启动 Steam 也可以运行这一段。
+
+```sh
+(
+  cd "$HOME/.local/share/Steam" || exit 1
+  unset SDL_DYNAMIC_API
+  export FEX_ENV="LD_LIBRARY_PATH=/usr/share/guestos/fex-mesa/usr/lib/x86_64-linux-gnu:/usr/share/guestos/fex-mesa/usr/lib/i386-linux-gnu"
+  export LD_LIBRARY_PATH="$PWD/steamrtarm64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+  exec /usr/local/bin/xdesx-wine-vulkan "$PWD/steamrtarm64/steam"
+)
+```
+
+<a id="proton"></a>
+
+## 4. Add DroidDeck-Proton · 添加 DroidDeck-Proton
+
+Choose **Steam → Exit**. Run the following in the Ubuntu desktop terminal under the same account. The archive already contains the top-level directory `DroidDeck-Proton 11-14.2`.
+
+先在 Steam 菜单选「退出」。用刚才登录 Steam 的 Ubuntu 用户运行下面的命令。压缩包自带名为 `DroidDeck-Proton 11-14.2` 的文件夹，直接解压即可。
+
+```sh
+mkdir -p "$HOME/Downloads/xdesx-steam"
+cd "$HOME/Downloads/xdesx-steam"
+base='https://github.com/Droid-Deck/DroidDeck-Proton/releases/download/DroidDeck-Proton-11-14.2'
+name=DroidDeck-Proton-11-14.2-aarch64
+tools="$HOME/.local/share/Steam/compatibilitytools.d"
+curl -fLO "$base/$name.tar.gz" &&
+  curl -fLO "$base/$name.sha512sum" &&
+  sha512sum -c "$name.sha512sum" &&
+  mkdir -p "$tools" &&
+  tar -xzf "$name.tar.gz" -C "$tools" &&
+  ls "$tools/DroidDeck-Proton 11-14.2/compatibilitytool.vdf"
+```
+
+Restart Steam. Open the game’s **Properties → Compatibility**, enable **Force the use of a specific Steam Play compatibility tool**, then select **DroidDeck-Proton 11-14.2**. If it is missing, check the manifest path printed above and fully restart Steam. On first launch, allow Steam to download the runtime it requests.
+
+重启 Steam，打开游戏的 **属性 → 兼容性**，勾选「强制使用特定 Steam Play 兼容性工具」，选择 **DroidDeck-Proton 11-14.2**。如果列表里找不到它，先核对上面最后一行的文件路径，再彻底退出并重启 Steam。首次启动游戏时，允许 Steam 下载所需运行库。
+
+## Game notes · 游戏实测
+
+- **Escape from Duckov · 逃离鸭科夫** (AppID 3167020). On Xiaomi 15 Ultra, entering a level worked with Turnip and Steam’s ARM64 Proton Experimental. Select Turnip for the game in Compatibility Profiles and add `/usr/local/bin/xdesx-run -- %command%` in Steam’s game launch options. 小米 15 Ultra 实测使用 Turnip 和 Steam 自带的 ARM64 Proton Experimental 可进入关卡。给游戏单独选 Turnip 后，在 Steam 游戏启动选项中填入上述命令，让配置生效。
+- **Counter-Strike 1.6** (AppID 10). The Windows client and local HLDS reached de_dust2. The test used `LIBGL_KOPPER_DISABLE=true` and `WINEDLLOVERRIDES=nsiproxy.sys=d` for CS. For physical input, focus the game on the external display, enable **Input Passthrough** on the phone and set `m_rawinput 1` in the CS console. 实测为 Windows 客户端与本机 HLDS 的本地对局。上述环境变量只给 CS 使用。外屏聚焦游戏后，在手机开启「键鼠直通」，在 CS 控制台输入 `m_rawinput 1`。
+- **Townscaper** (AppID 1291340). The 32-bit Windows build ran with GPU-accelerated D3D11. Keep the existing Wine prefix to retain its local saves. 实测 32 位 Windows 版可用 D3D11 硬件加速，保留原 Wine 前缀即可沿用本地存档。

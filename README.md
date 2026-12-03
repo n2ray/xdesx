@@ -10,11 +10,23 @@ Install **xdesx.apk** on an ARM64 phone running Android 11 or later. The APK inc
 
 To run Linux apps, download the optional Ubuntu core from **Global Settings → Linux**.
 
+## Phone desktop in 0.3.1
+
+Use the desktop on the phone itself or move it to an external display. With no other output active, leaving the phone desktop or turning off the screen pauses desktop refresh. Mac Screen Sharing pauses local video and audio and keeps the control connection for your return. Ubuntu and Android apps retain control of their own playback. In the Mac viewer, shake the pointer briefly to enlarge it. [0.3.1 release notes](release-notes/xdesx-0.3.1.md)
+
 ## Ubuntu graphics and games
 
 On the Xiaomi 15 Ultra (Adreno 830), Ubuntu apps can use the phone’s Qualcomm Vulkan driver. Choose the Ubuntu-wide driver in **Global Settings → Linux**, or use **Compatibility Profiles** to select Turnip for an individual game while Chrome keeps using the Qualcomm driver. GPU runtime updates arrive with the APK. Existing Ubuntu r2 installations can stay in place.
 
 Import a tested profile by desktop ID or Steam AppID, review its device and dependency notes, or export your own TOML to Downloads. Steam and game compatibility tools are optional installs inside Ubuntu. [Browse profiles](profiles/) · [Steam setup and tested games](docs/steam.md#english)
+
+## Install Steam and DroidDeck-Proton
+
+1. Install Ubuntu from **Global Settings → Linux**, then open a terminal **inside the xdesx Ubuntu desktop** as the regular desktop user. The r2 image supplies the ARM64 environment.
+2. Extract the FEX image for x86 libraries and make it available at `/usr/share/guestos/fex-mesa`. Install Valve’s ARM64 Steam client in `~/.local/share/Steam`, then launch it from that desktop and let it update. [Copyable installation commands](docs/steam.md#install)
+3. If you want DroidDeck-Proton, exit Steam, verify the ARM64 tarball with its SHA-512 file, and extract it directly into `~/.local/share/Steam/compatibilitytools.d/`. The archive creates its own folder. Restart Steam and choose **Library → game → Properties → Compatibility → Force the use of a specific Steam Play compatibility tool → DroidDeck-Proton 11-14.2**. Steam’s ARM64 Proton Experimental is also an option.
+
+**Downloads** · [xdesx 0.3.1 APK](https://github.com/n2ray/xdesx/releases/download/v0.3.1/xdesx.apk) · [Ubuntu core r2](https://github.com/n2ray/xdesx/releases/download/xdesx-ubuntu-apps-r2/xdesx-ubuntu-apps-arm64.tar.gz) · [Steam ARM64 ZIP](https://client-update.steamstatic.com/bins_linuxarm64_linuxarm64.zip.c13c3c67a90a36b03e371fa4604e85c799513b69) · [FEX Ubuntu 24.04 SquashFS](https://rootfs.fex-emu.gg/Ubuntu_24_04/2026-08-11/Ubuntu_24_04.sqsh) · [DroidDeck-Proton 11-14.2 ARM64](https://github.com/Droid-Deck/DroidDeck-Proton/releases/download/DroidDeck-Proton-11-14.2/DroidDeck-Proton-11-14.2-aarch64.tar.gz) · [SHA-512](https://github.com/Droid-Deck/DroidDeck-Proton/releases/download/DroidDeck-Proton-11-14.2/DroidDeck-Proton-11-14.2-aarch64.sha512sum)
 
 ## Desktop architecture
 
