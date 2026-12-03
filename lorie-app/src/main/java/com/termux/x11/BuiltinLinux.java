@@ -884,6 +884,15 @@ final class BuiltinLinux {
                 && new File(home, ".config/burrow/robust-desktop").isFile()) {
             cmd.add("--robust");
         }
+        // Opt-in syscall statistics, to profile Burrow on real workloads: the session and everything it starts
+        // count into one file per session (~/.cache/burrow/session-<time>.stats, read with Burrow's tools/stats.py).
+        if (desktop != null && "/usr/local/bin/xdesk-session".equals(script)
+                && new File(home, ".config/burrow/stats").isFile()) {
+            File dir = new File(home, ".cache/burrow");
+            dir.mkdirs();
+            cmd.add("-s");
+            cmd.add(new File(dir, "session-" + System.currentTimeMillis() / 1000 + ".stats").getPath());
+        }
         boolean phoneStorage = userSession && PhoneStorage.bind(cmd, rootfs);
         File shared = XdesxFiles.sharedRoot(c);
         if (shared != null) {
