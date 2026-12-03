@@ -32,7 +32,6 @@ final class XdesxPhoneControls {
         boolean usingPhoneDesktop();
         void startPhoneDesktop();
         void keyboard();
-        void functionKeys();
         void exitFullscreen();
         void toggleGame();
         void quitApp();
@@ -57,7 +56,7 @@ final class XdesxPhoneControls {
     private Context labels;
     private Locale locale;
     private String palette;
-    private boolean dark, fullscreen, nativeApp, gameAvailable, gameActive;
+    private boolean dark, fullscreen, nativeApp, gameAvailable, gameActive, keyboardVisible;
     private int minutes, width, height;
     private float fontScale;
     private Dialog sheet;
@@ -102,7 +101,7 @@ final class XdesxPhoneControls {
         };
         bar.setGravity(Gravity.CENTER);
         root.addView(bar, MATCH, WRAP);
-        update(null, false, false, false, false, 5);
+        update(null, false, false, false, false, false, 5);
     }
 
     void placeToolbar(boolean side,boolean left,android.graphics.Rect cutout) {
@@ -125,7 +124,7 @@ final class XdesxPhoneControls {
         renderBar();
     }
 
-    void update(XdesxPanelState panel, boolean fullscreen, boolean nativeApp, boolean gameAvailable, boolean gameActive, int idleMinutes) {
+    void update(XdesxPanelState panel, boolean fullscreen, boolean nativeApp, boolean gameAvailable, boolean gameActive, boolean keyboardVisible, int idleMinutes) {
         Configuration config = host.getResources().getConfiguration();
         Locale l = panel == null ? config.getLocales().get(0) : panel.locale();
         boolean night = panel == null ? (config.uiMode & Configuration.UI_MODE_NIGHT_MASK) ==
@@ -133,7 +132,7 @@ final class XdesxPhoneControls {
         boolean appearance = !Style.desktopPalette.equals(palette) || !l.equals(locale) || night != dark || fontScale != config.fontScale ||
                 width != config.screenWidthDp || height != config.screenHeightDp;
         boolean toolbar = appearance || fullscreen != this.fullscreen || nativeApp != this.nativeApp ||
-                gameAvailable != this.gameAvailable || gameActive != this.gameActive;
+                gameAvailable != this.gameAvailable || gameActive != this.gameActive || keyboardVisible != this.keyboardVisible;
         boolean refreshSheet = appearance || minutes != idleMinutes;
         palette = Style.desktopPalette;
         dark = night;
@@ -145,6 +144,7 @@ final class XdesxPhoneControls {
         this.nativeApp = nativeApp;
         this.gameAvailable = gameAvailable;
         this.gameActive = gameActive;
+        this.keyboardVisible = keyboardVisible;
         minutes = idleMinutes;
         if (appearance) {
             Configuration local = new Configuration(config);
@@ -212,21 +212,26 @@ final class XdesxPhoneControls {
         bar.setBackgroundColor(surface());
         if (rail) bar.setPadding(0,0,0,0);
         else bar.setPadding(dp(8), dp(4), dp(8), dp(4));
-        barAction(R.string.xu_pad_keyboard, R.drawable.xd_ic_keyboard, actions::keyboard);
-        barAction(R.string.xu_fn_keys,R.drawable.xu_fn_keys,actions::functionKeys);
-        if (fullscreen) barAction(R.string.xu_exit_fullscreen, R.drawable.xu_bar_window, actions::exitFullscreen);
+        barAction(R.string.xu_pad_keyboard, R.drawable.xd_ic_keyboard, keyboardVisible, actions::keyboard);
+        barAction(R.string.xu_fn_keys,R.drawable.xu_fn_keys,functionKeys.getVisibility()==View.VISIBLE,() -> {
+            functionKeys.toggle();
+            renderBar();
+        });
+        if (fullscreen) barAction(R.string.xu_exit_fullscreen, R.drawable.xu_bar_window, true, actions::exitFullscreen);
         if (gameAvailable) barAction(gameActive ? R.string.xu_pad_exit_game : R.string.xu_direct_game_input,
-                R.drawable.xu_bar_game, actions::toggleGame);
-        if (nativeApp) barAction(R.string.xu_quit_app, R.drawable.xu_bar_quit, actions::quitApp);
-        barAction(R.string.xu_pad_more, R.drawable.xu_pad_more, () -> show(Page.MORE));
+                R.drawable.xu_bar_game, gameActive, actions::toggleGame);
+        if (nativeApp) barAction(R.string.xu_quit_app, R.drawable.xu_bar_quit, false, actions::quitApp);
+        barAction(R.string.xu_pad_more, R.drawable.xu_pad_more, false, () -> show(Page.MORE));
     }
 
-    private void barAction(int title, int image, Runnable click) {
+    private void barAction(int title, int image, boolean active, Runnable click) {
         int color = title == R.string.xu_quit_app ? (dark ? 0xffff827b : 0xffba322e) : ink();
+        if (active) color = dark ? 0xff81d99a : 0xff196b36;
         if (rail) {
             Drawable glyph=icon(image,color,22);
             ImageButton action=new ImageButton(host);
             action.setImageDrawable(glyph);
+            action.setSelected(active);
             action.setContentDescription(text(title));
             action.setTooltipText(text(title));
             action.setBackground(ripple(surface(),10));
@@ -235,6 +240,7 @@ final class XdesxPhoneControls {
             return;
         }
         TextView button = label(text(title), nativeApp ? 12 : 13, color, true);
+        button.setSelected(active);
         button.setGravity(Gravity.CENTER);
         button.setMinHeight(dp(48));
         button.setPadding(dp(4),dp(2),dp(4),dp(2));

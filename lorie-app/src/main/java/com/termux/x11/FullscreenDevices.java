@@ -29,7 +29,20 @@ final class FullscreenDevices implements InputManager.InputDeviceListener, Displ
     private final Method add, remove;
     private final String target;
     private boolean closed;
-    private String editorDisplay, loginDisplay;
+    private String editorDisplay, loginDisplay, passthroughDisplay;
+
+    synchronized boolean passthrough(int id) {
+        try {
+            Display d=id>=0?displays.getDisplay(id):null;
+            if (closed || (id>=0 && d==null)) return false;
+            passthroughDisplay=d==null?null:(String)uniqueId.invoke(d);
+            for (int device:inputs.getInputDeviceIds()) route(device);
+            return id<0 || passthroughDisplay!=null;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            Log.w("XDesX","window passthrough association",e);
+            return false;
+        }
+    }
     private final Map<String,String> assigned = new HashMap<>();
 
     FullscreenDevices(int displayId) throws Exception {
@@ -109,6 +122,8 @@ final class FullscreenDevices implements InputManager.InputDeviceListener, Displ
                 !d.supportsSource(InputDevice.SOURCE_MOUSE) && !d.supportsSource(InputDevice.SOURCE_MOUSE_RELATIVE) &&
                 !d.supportsSource(InputDevice.SOURCE_TOUCHPAD);
         String destination = keyboard && editorDisplay!=null ? editorDisplay : target;
+        if (passthroughDisplay!=null && !"xdesx Touchpad".equals(d.getName()))
+            destination=passthroughDisplay;
         // Android associates an entire descriptor, including the pointer on a combined keyboard.
         if (loginDisplay!=null && d.getKeyboardType()==InputDevice.KEYBOARD_TYPE_ALPHABETIC)
             destination=loginDisplay;

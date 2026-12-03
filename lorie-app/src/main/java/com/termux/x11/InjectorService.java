@@ -958,6 +958,7 @@ public class InjectorService extends IInjector.Stub {
         post(() -> {
             synchronized (appDisplays) {
                 if (sessionOver || xdesxNativeDisplay >= 0 || !appDisplays.containsKey(id)) return;
+                if (id==passthroughWindow) return;
                 InputInjector target = windowInput(id);
                 // Positions arrive in window pixels (w,h); the display may be larger for its apps.
                 android.graphics.Point logical = new android.graphics.Point();
@@ -1097,9 +1098,53 @@ public class InjectorService extends IInjector.Stub {
         return routeXdesxDesktop(id);
     }
 
+    // A window session borrows the desktop's descriptor routes. Keep one owner for restoration.
+    private int passthroughWindow=-1;
+    private IWindowPassthrough passthroughClient;
+    private EvdevReader windowHotkey;
+
+    @Override public boolean windowPassthrough(int id,IWindowPassthrough callback) {
+        synchronized (appDisplays) {
+            if (callback==null) {
+                if (passthroughWindow==id) endWindowPassthrough();
+                return true;
+            }
+            VirtualDisplay window=appDisplays.get(id), desktop=appDisplays.get(desktopTarget);
+            if (sessionOver || phoneLoginActive || xdesxNativeDisplay>=0 || desktopDevices==null ||
+                    desktop==null || !AppDisplay.PHONE_DESKTOP.equals(desktop.getDisplay().getName()) ||
+                    id!=xdesxEditor || window==null || passthroughWindow>=0) return false;
+            String name=window.getDisplay().getName();
+            if (!name.startsWith(AppDisplay.WINDOW_PREFIX) || name.endsWith("/"+XdesxMacActivity.class.getName())) return false;
+            releaseWindowInput(id);
+            if (!desktopDevices.passthrough(id)) {
+                desktopDevices.passthrough(-1);
+                return false;
+            }
+            passthroughWindow=id;
+            passthroughClient=callback;
+            windowHotkey=new EvdevReader(fullscreenInput,true);
+            windowHotkey.setHotkeyEnabled(true);
+            windowHotkey.setGameMode(true);
+            windowHotkey.start();
+            post(()->{ synchronized(appDisplays) { if (passthroughClient==callback) injector.focus(id); } });
+            return true;
+        }
+    }
+
+    private void endWindowPassthrough() {
+        if (passthroughWindow<0) return;
+        passthroughWindow=-1;
+        windowHotkey.shutdown();
+        windowHotkey=null;
+        if (desktopDevices!=null) desktopDevices.passthrough(-1);
+        try { passthroughClient.ended(); } catch(RemoteException ignored) {}
+        passthroughClient=null;
+    }
+
     private boolean phoneLoginActive;
     @Override public void phoneLoginKeyboard(boolean active) {
         synchronized (appDisplays) {
+            if (active) endWindowPassthrough();
             phoneLoginActive=active;
             if (desktopDevices!=null) desktopDevices.phoneLogin(active);
         }
@@ -1167,6 +1212,7 @@ public class InjectorService extends IInjector.Stub {
     }
 
     private void closeDesktopRoute() {
+        endWindowPassthrough();
         if(desktopPad!=null) try {desktopPad.close();} catch(java.io.IOException ignored) {}
         desktopPad=null;
         if(desktopDevices!=null) desktopDevices.close();
@@ -1235,7 +1281,10 @@ public class InjectorService extends IInjector.Stub {
         public void onModifiersUp() { }
         public void onKeyboardUsed() { }
         public void onGameKey() {
-            synchronized (appDisplays) { fullscreenGame(!fullscreenPassthrough); }
+            synchronized (appDisplays) {
+                if (Thread.currentThread()==windowHotkey) endWindowPassthrough();
+                else if (Thread.currentThread()==fullscreenMouse) fullscreenGame(!fullscreenPassthrough);
+            }
         }
     };
 
@@ -1360,6 +1409,7 @@ public class InjectorService extends IInjector.Stub {
                 !d.getDisplay().getName().startsWith(AppDisplay.WINDOW_PREFIX+pkg+"/")) return -1;
             if (launch!=null && !(AppDisplay.WINDOW_PREFIX+launch).equals(d.getDisplay().getName())) return -1;
             if (enter ? xdesxFullscreenWindow >= 0 : xdesxFullscreenWindow != window) return -1;
+            endWindowPassthrough();
             if (enter && desktopDevices==null) {
                 try { fullscreenDevices = new FullscreenDevices(external); }
                 catch (Exception | LinkageError e) { Log.w(TAG, "native input association unavailable", e); }
@@ -1517,6 +1567,8 @@ public class InjectorService extends IInjector.Stub {
         post(() -> {
             synchronized (appDisplays) {
                 if (sessionOver || xdesxNativeDisplay >= 0 || !appDisplays.containsKey(id)) return;
+                if (passthroughWindow>=0 && (focused ? id!=passthroughWindow : id==passthroughWindow))
+                    endWindowPassthrough();
                 if (focused) {
                     if (xdesxEditor != id) {
                         restorePhoneIme();
@@ -1547,6 +1599,7 @@ public class InjectorService extends IInjector.Stub {
 
     @Override public void releaseXdesxDisplay(int id) {
         synchronized (appDisplays) {
+            if (id==passthroughWindow) endWindowPassthrough();
             if (id == phoneDesktopBlurredEditor) phoneDesktopBlurredEditor = -1;
             if (id == xdesxFullscreenWindow) closeXdesxFullscreen();
             HdmiLaunch returned=returnedHdmiLaunches.remove(id);

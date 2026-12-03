@@ -26,7 +26,13 @@ final class XdesxWindow {
         xGrab=false;
         if (changed || grabbed) syncHost();
     }
-    private void syncHost() { ((XdesxApp)context.getApplicationContext()).syncEditorHost(); }
+    private void syncHost() {
+        XdesxApp app=(XdesxApp)context.getApplicationContext();
+        app.syncEditorHost();
+        new Handler(Looper.getMainLooper()).post(()->{
+            if (app.desktopController!=null) app.desktopController.windowFocusChanged();
+        });
+    }
     int displayId() { return display; }
     private final android.content.Context context;
     private final ICmdEntryInterface server;

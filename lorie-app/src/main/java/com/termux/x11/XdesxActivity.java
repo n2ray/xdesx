@@ -84,6 +84,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private XdesxWindow fullWindow;
     private boolean switching, gamePassthrough, leavingGameTouch, hideImeOnReturn, phoneImeVisible;
     private void setGame(boolean on) {
+        if (on && phoneMode && !hasExternalInput()) return;
         if (injector != null) try { injector.setGameMode(on); }
         catch (RemoteException e) { error(e.toString()); }
     }
@@ -146,6 +147,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if (phoneViewport!=null) phoneViewport.cancelGestures();
         if (w.mac()) ScreenShareActivity.releaseInput(w.fullscreen()?external:w.displayId());
         switching=true;
+        stopWindowCapture();
         syncDesktopKeys();
         android.graphics.Point size=outputSize(d);
         int enteringRotation=d.getRotation();
@@ -206,7 +208,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private void syncDesktopKeys() {
         ((XdesxApp)getApplication()).editorHostDisplay(injector!=null && !switching && fullWindow==null &&
                 !isFinishing() && !isDestroyed() ? external : -1);
-        boolean wanted=injector!=null && !isFinishing() && !isDestroyed() && !switching && !phoneImeVisible && fullWindow==null
+        boolean wanted=windowCapture==null && injector!=null && !isFinishing() && !isDestroyed() && !switching && !phoneImeVisible && fullWindow==null
             && ((XdesxApp)getApplication()).desktopVisible(external);
         if (!wanted || !linuxGameAvailable()) setLinuxGameCapture(false);
         if(wanted==(desktopKeys!=null))return;
@@ -227,9 +229,62 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if(injector!=null)try {injector.macKeyboard(desktopKeys);}
         catch(RemoteException e){desktopKeys=null;Log.w("XDesX","desktop keyboard route",e);}
     }
+    private IWindowPassthrough windowCapture;
+    private int windowCaptureDisplay=-1;
+    private boolean hasExternalInput() { return !physicalPointers.isEmpty() || !keyboards.isEmpty(); }
+    private XdesxWindow phonePassthroughTarget() {
+        XdesxWindow w=XdesxWindow.focused();
+        return phoneDesktopActive() && desktopNative && fullWindow==null && !carActive && !casting() &&
+                !phoneImeVisible && !refreshPaused && hasExternalInput() && w!=null && w.ownsAndroidEditor() &&
+                ((XdesxApp)getApplication()).desktopVisible(external) ? w:null;
+    }
+
+    private void stopWindowCapture() {
+        if (windowCapture==null) return;
+        int id=windowCaptureDisplay;
+        windowCapture=null;
+        windowCaptureDisplay=-1;
+        if (injector!=null) try { injector.windowPassthrough(id,null); }
+        catch(RemoteException e) { Log.w("XDesX","release window passthrough",e); }
+        syncDesktopKeys();
+        refreshPhoneControls();
+    }
+
+    private void startWindowCapture(XdesxWindow w) {
+        if (injector==null) return;
+        if (functionKeys!=null) functionKeys.release();
+        releasePhoneKeys(-1);
+        mouse.releaseMouse();
+        windowCaptureDisplay=w.displayId();
+        windowCapture=new IWindowPassthrough.Stub() {
+            public void ended() { runOnUiThread(()->{
+                if (windowCapture!=this) return;
+                windowCapture=null;
+                windowCaptureDisplay=-1;
+                syncDesktopKeys();
+                refreshPhoneControls();
+            }); }
+        };
+        syncDesktopKeys();
+        try {
+            if (windowCapture!=null && injector.windowPassthrough(windowCaptureDisplay,windowCapture)) {
+                Toast.makeText(this,com.termux.x11.app.R.string.xu_game_input_hint,Toast.LENGTH_SHORT).show();
+                return;
+            }
+        } catch(RemoteException e) { Log.w("XDesX","start window passthrough",e); }
+        stopWindowCapture();
+        error(getString(com.termux.x11.app.R.string.xu_window_input_unavailable));
+    }
+
+    void windowFocusChanged() {
+        XdesxWindow w=phonePassthroughTarget();
+        if (windowCapture!=null && (w==null || w.displayId()!=windowCaptureDisplay)) stopWindowCapture();
+        else refreshPhoneControls();
+    }
+
     private boolean linuxGameCapture;
     private boolean linuxGameAvailable() {
-        return external>0 && desktopNative && (!phoneMode || !physicalPointers.isEmpty() || !keyboards.isEmpty()) &&
+        return external>0 && desktopNative && (!phoneMode || hasExternalInput()) &&
                 !casting() && !carActive && !switching &&
                 !phoneImeVisible && fullWindow==null && XdesxWindow.focused()==null;
     }
@@ -419,6 +474,10 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         releasePhoneKeys(id);
     }
     private void refreshInputDevices() {
+        if (phoneMode && !hasExternalInput()) {
+            stopWindowCapture();
+            if (gamePassthrough) setGame(false);
+        }
         if (phoneMode && linuxGameCapture && !linuxGameAvailable()) setLinuxGameCapture(false);
         refreshPhoneControls();
     }
@@ -567,6 +626,10 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 phone.getState()==Display.STATE_DOZE || phone.getState()==Display.STATE_DOZE_SUSPEND);
         boolean paused=phoneMode && !carActive && (!phoneVisible || screenOff) && output()==null;
         ICmdEntryInterface server=MainActivity.verifiedServer;
+        if (paused) {
+            stopWindowCapture();
+            if (gamePassthrough) setGame(false);
+        }
         if (paused && linuxGameCapture) setLinuxGameCapture(false);
         if (refreshPaused!=paused || refreshServer!=server) {
             refreshPaused=paused;
@@ -775,8 +838,9 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private void refreshPhoneControls() {
         updateFullscreenPad();
         if (controls != null) controls.update(panel, fullWindow != null || xFullscreen, fullWindow != null,
-                (fullWindow != null && !fullWindow.mac()) || linuxGameAvailable() || linuxGameCapture,
-                gamePassthrough || linuxGameCapture, idleMinutes);
+                (fullWindow != null && !fullWindow.mac() && (!phoneMode || hasExternalInput())) ||
+                        phonePassthroughTarget()!=null || windowCapture!=null || linuxGameAvailable() || linuxGameCapture,
+                gamePassthrough || windowCapture!=null || linuxGameCapture, phoneImeVisible, idleMinutes);
         if (pad != null && panel != null) pad.desktopAppearance(panel.isDark());
         if(functionKeys!=null)functionKeys.configure(getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE,panel.isDark());
     }
@@ -937,14 +1001,16 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 getSharedPreferences("xdesx-phone",MODE_PRIVATE).edit().putBoolean("landscape-trackpad",enabled).apply();
                 sizePhoneScreen();
             }
-            public void functionKeys(){XdesxActivity.this.functionKeys.toggle();}
             public void keyboard(){showPhoneKeyboard();}
             public void exitFullscreen(){
                 if(fullWindow!=null) toggleWindow(fullWindow);
                 else if(xFullscreen){panel.returnSequence++; panel.publish();}
             }
             public void toggleGame(){
-                if(fullWindow!=null && !fullWindow.mac() && !switching) setGame(!gamePassthrough);
+                XdesxWindow w=phonePassthroughTarget();
+                if(windowCapture!=null) stopWindowCapture();
+                else if(w!=null) startWindowCapture(w);
+                else if(fullWindow!=null && !fullWindow.mac() && !switching) setGame(!gamePassthrough);
                 else setLinuxGameCapture(!linuxGameCapture);
             }
             public void quitApp(){
@@ -972,6 +1038,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             boolean visible=insets.isVisible(WindowInsets.Type.ime());
             if (phoneImeVisible!=visible) {
                 phoneImeVisible=visible;
+                refreshPhoneControls();
                 if(visible) wakePhone();
                 armPhoneTimeout();
                 syncDesktopKeys();
@@ -1768,6 +1835,10 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 armPhoneTimeout();
             }
             if(consumeWake) return true;
+            if (phase==MotionEvent.ACTION_DOWN && windowCapture!=null) {
+                leavingGameTouch=true;
+                stopWindowCapture();
+            }
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN && gamePassthrough &&
                     pad != null && e.getY() < pad.getBottom() + ((View)pad.getParent()).getTop()) {
                 leavingGameTouch = true;
@@ -1779,11 +1850,11 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 return true;
             }
         }
-        if (gamePassthrough) return super.dispatchTouchEvent(e);
+        if (gamePassthrough || windowCapture!=null) return super.dispatchTouchEvent(e);
         return routeUncapturedMouse(e) || super.dispatchTouchEvent(e);
     }
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e) {
-        return (!gamePassthrough && routeUncapturedMouse(e)) || super.dispatchGenericMotionEvent(e);
+        return (!gamePassthrough && windowCapture==null && routeUncapturedMouse(e)) || super.dispatchGenericMotionEvent(e);
     }
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         return (!phoneImeVisible && routePhoneKey(e)) || super.dispatchKeyEvent(e);
@@ -1801,7 +1872,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
     private boolean routePhoneKey(KeyEvent e) {
         int scan=e.getScanCode(), action=e.getAction();
-        if (external<0 || scan<=0 || e.getKeyCode()==KeyEvent.KEYCODE_BACK || XDeskActivity.mediaKey(e.getKeyCode()) ||
+        if (windowCapture!=null || external<0 || scan<=0 || e.getKeyCode()==KeyEvent.KEYCODE_BACK || XDeskActivity.mediaKey(e.getKeyCode()) ||
                 (action!=KeyEvent.ACTION_DOWN && action!=KeyEvent.ACTION_UP)) return false;
         long id=((long)e.getDeviceId()<<32) | (scan & 0xffffffffL);
         if (action==KeyEvent.ACTION_UP) {
@@ -1872,6 +1943,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
     @Override protected void onResume(){super.onResume();if(panel!=null){Style.applyAppearance(this,panel.isDark());panel.publish();refreshPhoneControls();}if(linux!=null)linux.storageStatus();phoneResumed=true;armPhoneTimeout();if(notifications!=null)notifications.refresh();}
     @Override protected void onDestroy() {
+        stopWindowCapture();
         ScreenShareActivity.setDesktopMediaPaused(false);
         if (refreshPaused && refreshServer!=null) try {
             refreshServer.setDesktopRefreshPaused(false);
