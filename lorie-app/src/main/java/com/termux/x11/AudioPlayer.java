@@ -4,6 +4,7 @@ import android.media.AudioAttributes;
 import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
+import android.os.Build;
 import android.util.Log;
 import java.io.IOException;
 import java.io.InputStream;
@@ -18,13 +19,10 @@ final class AudioPlayer {
     private static final int FRAME = 4;
     private static final int BYTES_PER_MS = RATE * FRAME / 1000;
     private static final int CHUNK = 20 * BYTES_PER_MS;
-    private static final int MAX_BACKLOG = 200 * BYTES_PER_MS;
-    private static final int KEEP_BACKLOG = 40 * BYTES_PER_MS;
-    /**
-     * The track holds this much, and starts once PREFILL is written. With the 20 ms of a low latency track, a video
-     * starting in Chromium (decoder setup, page work) made the data late and the first seconds crackled.
-     */
-    private static final int TRACK_BUFFER = 100 * BYTES_PER_MS, PREFILL = 40 * BYTES_PER_MS;
+    private static final int MAX_BACKLOG = 80 * BYTES_PER_MS;
+    private static final int KEEP_BACKLOG = 20 * BYTES_PER_MS;
+    // Keep headroom for decoder startup while starting playback after one 20 ms chunk.
+    private static final int TRACK_BUFFER = 60 * BYTES_PER_MS, PREFILL = 20 * BYTES_PER_MS;
     /** The null-sink monitor sends digital silence for as long as the session lasts; stop the track after this. */
     private static final int SILENCE_MS = 500, SILENCE_BYTES = SILENCE_MS * BYTES_PER_MS;
 
@@ -81,7 +79,9 @@ final class AudioPlayer {
         int actualId = actual != null ? actual.getId() : NO_DEVICE;
         if (actualId != loggedRoute) {
             loggedRoute = actualId;
-            Log.i(TAG, "audio routed to type " + (actual != null ? actual.getType() : NO_DEVICE));
+            Log.i(TAG, "audio routed to type " + (actual != null ? actual.getType() : NO_DEVICE)
+                    + ", low latency=" + (t.getPerformanceMode() == AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                    + ", buffer frames=" + t.getBufferSizeInFrames() + ", session=" + t.getAudioSessionId());
         }
         AudioDeviceInfo want = route.coversSystem() ? null : route.playerDevice();
         int wantId = want != null ? want.getId() : NO_DEVICE;
@@ -118,9 +118,17 @@ final class AudioPlayer {
                 .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                 .build())
+            .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
             .setBufferSizeInBytes(Math.max(min, TRACK_BUFFER))
             .build();
+        if (t.getBufferSizeInFrames() > TRACK_BUFFER / FRAME)
+            t.setBufferSizeInFrames(TRACK_BUFFER / FRAME);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+            t.setStartThresholdInFrames(Math.min(PREFILL / FRAME, t.getBufferSizeInFrames()));
         AudioDeviceInfo want = route.coversSystem() ? null : route.playerDevice();
+        reroutes = 0;
+        loggedRoute = NO_DEVICE;
+        lastRouteCheck = 0;
         preferredId = want != null ? want.getId() : NO_DEVICE;
         t.setPreferredDevice(want);
         return t;
@@ -196,6 +204,7 @@ final class AudioPlayer {
                 coverQuiet = false;
                 try {
                     int have = 0, n;
+                    int prefill = Math.min(PREFILL, t.getBufferSizeInFrames() * FRAME);
                     int written = 0, underruns = 0;
                     boolean playing = false;
                     long silent = 0;
@@ -241,14 +250,21 @@ final class AudioPlayer {
                                     coverQuiet = quiet;
                                     t.setVolume(quiet ? 0f : 1f);
                                 }
-                                t.write(buf, 0, whole);
-                                if (!playing) {
-                                    written += whole;
-                                    if (written >= PREFILL) {
-                                        t.play();
-                                        playing = true;
+                                int offset = 0;
+                                while (offset < whole && running) {
+                                    int count = playing ? whole - offset : Math.min(whole - offset, prefill - written);
+                                    int bytes = t.write(buf, offset, count, AudioTrack.WRITE_BLOCKING);
+                                    if (bytes <= 0) throw new IOException("audio write: " + bytes);
+                                    offset += bytes;
+                                    if (!playing) {
+                                        written += bytes;
+                                        if (written >= prefill) {
+                                            t.play();
+                                            playing = true;
+                                        }
                                     }
-                                } else if (t.getUnderrunCount() != underruns) {
+                                }
+                                if (playing && t.getUnderrunCount() != underruns) {
                                     underruns = t.getUnderrunCount();
                                     Log.i(TAG, "audio underruns: " + underruns);
                                 }
