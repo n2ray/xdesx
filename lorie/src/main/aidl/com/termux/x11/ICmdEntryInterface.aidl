@@ -36,4 +36,5 @@ interface ICmdEntryInterface {
     /** A connected socket in the native Termux desktop's private runtime directory. */
     ParcelFileDescriptor xdesxSocket(String id);
     void xdesxFrame(String id, in HardwareBuffer buffer);
+    void setDesktopRefreshPaused(boolean paused);
 }

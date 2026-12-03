@@ -149,7 +149,9 @@ final class DirectSession implements Closeable {
         } finally {
             Arrays.fill(wrap, (byte)0);
         }
-        startMediaPorts();
+        startMediaProbes();
+        // Allow avconferenced to open its UDP endpoints before advertising the streams.
+        Thread.sleep(5000);
         byte[] receiveKey = random(46);
         configuringMedia = true;
         sendMediaConfiguration(receiveKey);
@@ -179,6 +181,25 @@ final class DirectSession implements Closeable {
             }
             requestFullUpdate();
         } finally {Arrays.fill(key,(byte)0);}
+    }
+
+    private boolean mediaPaused;
+    private java.util.concurrent.ScheduledFuture<?> mediaProbe;
+
+    // Run on the serial control executor. Reusing the current display mode stops the
+    // Mac media streams. A fresh media offer resumes them on the authenticated socket.
+    void setMediaPaused(boolean paused,AvcReceiver receiver) throws Exception {
+        if (mediaPaused==paused || receiver==null) return;
+        mediaPaused=paused;
+        if (paused) {
+            mediaProbe.cancel(false);
+            receiver.hide();
+            soundReceiver.suspend();
+            records.send(displayConfig());
+        } else {
+            startMediaProbes();
+            resumeMedia(receiver);
+        }
     }
 
     void hidePicture(AvcReceiver receiver) {
@@ -250,10 +271,10 @@ final class DirectSession implements Closeable {
         throw new IOException("server did not advertise a record key");
     }
 
-    private void startMediaPorts() throws InterruptedException {
+    private void startMediaProbes() {
         DatagramPacket a = new DatagramPacket(new byte[1], 1, host, 5900);
         DatagramPacket v = new DatagramPacket(new byte[1], 1, host, 5901);
-        probes.scheduleWithFixedDelay(() -> {
+        mediaProbe=probes.scheduleWithFixedDelay(() -> {
             try {
                 audio.send(a);
                 video.send(v);
@@ -261,8 +282,6 @@ final class DirectSession implements Closeable {
                 if (!control.isClosed()) close();
             }
         }, 0, 100, TimeUnit.MILLISECONDS);
-        // Allow avconferenced to open its UDP endpoints before advertising the streams.
-        Thread.sleep(5000);
     }
 
     // Single-display form of Rootshell TransportSession's MIT media configuration.

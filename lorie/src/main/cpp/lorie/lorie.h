@@ -45,6 +45,7 @@ void lorieChoreographerFrameCallback(__unused long t, AChoreographer* d);
 // Starts the vsync callback chain: it keeps itself posted while there is a connection or a
 // pending vblank, and stops otherwise (see lorieChoreographerFrameCallback).
 void lorieSetChoreographer(AChoreographer* choreographer);
+void lorieSetDesktopRefreshPaused(int paused);
 void lorieActivityConnected(void);
 void lorieSendSharedServerState(int memfd);
 void lorieRegisterBuffer(LorieBuffer* buffer);

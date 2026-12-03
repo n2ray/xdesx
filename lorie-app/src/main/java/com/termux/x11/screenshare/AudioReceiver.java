@@ -42,7 +42,7 @@ final class AudioReceiver {
     private MediaClock.Reports reports;
     private volatile SrtpStream incoming;
     private volatile boolean closed;
-    private Thread worker;
+    private volatile Thread worker;
 
     AudioReceiver(Context context, MacMediaPort socket, InetAddress host, MediaClock clock) {
         this.clock = clock;
@@ -63,8 +63,15 @@ final class AudioReceiver {
 
     synchronized void close() {
         closed = true;
-        incoming = null;
-        if (worker != null) worker.interrupt();
+        suspend();
+    }
+
+    synchronized void suspend() {
+        socket.receiver=null;
+        incoming=null;
+        Thread previous=worker;
+        worker=null;
+        if (previous!=null) previous.interrupt();
     }
 
     // Keep silent desktops interactive. Expire the presentation anchor after one second of silence.
@@ -83,7 +90,10 @@ final class AudioReceiver {
         long frames = 0, written = 0, lost = 0, late = 0;
         try {
             java.util.concurrent.ArrayBlockingQueue<byte[]> incomingAudio=new java.util.concurrent.ArrayBlockingQueue<>(256);
-            socket.receiver=(buffer,length,time)->incomingAudio.offer(java.util.Arrays.copyOf(buffer,length));
+            synchronized (this) {
+                if (Thread.currentThread()!=worker) return;
+                socket.receiver=(buffer,length,time)->incomingAudio.offer(java.util.Arrays.copyOf(buffer,length));
+            }
             MediaFormat format = MediaFormat.createAudioFormat("audio/mp4a-latm", RATE, CHANNELS);
             format.setByteBuffer("csd-0", ByteBuffer.wrap(CONFIG));
             decoder = MediaCodec.createDecoderByType("audio/mp4a-latm");
@@ -112,7 +122,7 @@ final class AudioReceiver {
             AudioTimestamp hardware = new AudioTimestamp();
             long nextTiming = 0;
             long nextRoute = 0, nextReport = SystemClock.elapsedRealtime()+10000;
-            while (!closed) {
+            while (Thread.currentThread()==worker) {
                 byte[] storage=incomingAudio.poll(10,java.util.concurrent.TimeUnit.MILLISECONDS);
                 boolean received=storage!=null;
                 SrtpStream key = incoming;
@@ -144,7 +154,7 @@ final class AudioReceiver {
                         }
                     }
                 }
-                while (!pending.isEmpty() && !closed) {
+                while (!pending.isEmpty() && Thread.currentThread()==worker) {
                     long gap = pending.firstKey() - expected;
                     if (gap > 0) {
                         long now = SystemClock.elapsedRealtime();
@@ -169,7 +179,7 @@ final class AudioReceiver {
                     frames++;
                     expected++;
                 }
-                for (int i; !closed && (i = decoder.dequeueOutputBuffer(info,0)) >= 0;) {
+                for (int i; Thread.currentThread()==worker && (i = decoder.dequeueOutputBuffer(info,0)) >= 0;) {
                     try {
                         ByteBuffer out = decoder.getOutputBuffer(i);
                         long now = System.nanoTime();
@@ -181,7 +191,7 @@ final class AudioReceiver {
                             }
                             nextTiming = now + 50000000L;
                         }
-                        while (!closed && out.hasRemaining()) {
+                        while (Thread.currentThread()==worker && out.hasRemaining()) {
                             int n = track.write(out, out.remaining(), AudioTrack.WRITE_BLOCKING);
                             if (n <= 0) throw new IOException("AudioTrack write " + n);
                             written += n;

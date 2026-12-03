@@ -81,6 +81,14 @@ public final class ScreenShareSession {
     private final boolean traceFrames = Log.isLoggable(TRACE_TAG, Log.DEBUG);
     // Read on the control executor as well as the UI thread.
     private volatile boolean pictureHidden;
+    private volatile boolean mediaPaused;
+
+    void setMediaPaused(boolean paused) {
+        if (mediaPaused==paused) return;
+        mediaPaused=paused;
+        send(d -> d.setMediaPaused(mediaPaused,receiver));
+    }
+
     private Thread drain;
     private PictureListener picture;
     private long startNs, attachNs, firstRenderNs, lastRenderNs;
@@ -212,7 +220,7 @@ public final class ScreenShareSession {
             // The Mac replaces its virtual display asynchronously. Give its media endpoints
             // time to restart before offering the new keys, without blocking keyboard input.
             ui.postDelayed(()->send(current->{
-                if(current==d && generation==modeGeneration && receiver!=null)current.resumeMedia(receiver);
+                if(current==d && generation==modeGeneration && !mediaPaused && receiver!=null)current.resumeMedia(receiver);
             }),500);
         });
         if(surface!=null && shown!=null){shown.modeChanged();attach(surface,shown);}
@@ -264,7 +272,7 @@ public final class ScreenShareSession {
         AvcReceiver r = receiver;
         if (r != null) r.wantKeyframe = true;
         send(d -> {
-            if (!pictureHidden) d.showPicture(receiver);
+            if (!pictureHidden && !mediaPaused) d.showPicture(receiver);
         });
     }
 
@@ -675,6 +683,7 @@ public final class ScreenShareSession {
                 r.feedback = d.feedback;
                 receiver = r;
                 direct = d;
+                if (mediaPaused) send(current -> current.setMediaPaused(mediaPaused,receiver));
                 // Disconnected while this was connecting (close() found no connection to close yet): it ends here
                 if (closed) {
                     d.close();

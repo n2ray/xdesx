@@ -470,6 +470,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if (external >= 0 || phoneMode || output()!=null) return;
         if (injector==null) { setup(); return; }
         phoneMode=true;
+        updateDesktopRefresh();
         phoneViewport.reset();
         wakePhone();
         armPhoneTimeout();
@@ -545,6 +546,39 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if(functionKeys!=null)functionKeys.configure(bounds.width()>bounds.height(),panel.isDark());
     }
     private boolean carActive;
+    private boolean phoneVisible, refreshPaused;
+    private ICmdEntryInterface refreshServer;
+
+    private void updateDesktopRefresh() {
+        if (displays==null || isDestroyed()) return;
+        Display phone=displays.getDisplay(Display.DEFAULT_DISPLAY);
+        boolean screenOff=phone!=null && (phone.getState()==Display.STATE_OFF ||
+                phone.getState()==Display.STATE_DOZE || phone.getState()==Display.STATE_DOZE_SUSPEND);
+        boolean paused=phoneMode && !carActive && (!phoneVisible || screenOff) && output()==null;
+        ICmdEntryInterface server=MainActivity.verifiedServer;
+        if (refreshPaused!=paused || refreshServer!=server) {
+            refreshPaused=paused;
+            for (XdesxWindow window:windows.values()) window.setRefreshPaused(paused);
+            ScreenShareActivity.setDesktopMediaPaused(paused);
+            refreshServer=null;
+            if (server!=null) try {
+                server.setDesktopRefreshPaused(paused);
+                refreshServer=server;
+            } catch (RemoteException e) { Log.w("XDesX","set desktop refresh",e); }
+        }
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        phoneVisible=true;
+        updateDesktopRefresh();
+    }
+
+    @Override protected void onStop() {
+        phoneVisible=false;
+        updateDesktopRefresh();
+        super.onStop();
+    }
 
     void updateCarSurface() {
         XdesxApp app = (XdesxApp)getApplication();
@@ -570,6 +604,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             phoneScreen.requestLayout();
             bindPhoneSurface(false);
         }
+        updateDesktopRefresh();
     }
 
     void carTouch(int action,float x,float y) {
@@ -778,7 +813,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         applyControllerTheme();
         super.onCreate(saved);
         hdmiRotation=new HdmiRotation(this);
-        ((XdesxApp)getApplication()).observeDesktop(this::syncDesktopKeys);
+        ((XdesxApp)getApplication()).observeDesktop(() -> { syncDesktopKeys(); updateDesktopRefresh(); });
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().getDecorView().setSystemUiVisibility(5894);
         android.widget.FrameLayout layout=new android.widget.FrameLayout(this);
@@ -1256,6 +1291,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         carActive=false;
         AudioRoute.get(this).setCar(false);
         phoneMode=false;
+        updateDesktopRefresh();
         sizePhoneScreen();
         external=-1;
         ((XdesxApp)getApplication()).activeDesktopDisplay=Display.INVALID_DISPLAY;
@@ -1533,8 +1569,9 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             settingsHandler.postDelayed(revertRender,15000);
         }
     }
-    public void onDisplayAdded(int id) { place(); }
+    public void onDisplayAdded(int id) { place(); updateDesktopRefresh(); }
     public void onDisplayChanged(int id) {
+        if (id==Display.DEFAULT_DISPLAY) updateDesktopRefresh();
         if(id==external && external>0 && panel!=null) {
             applyDisplay(true);
             int angle=hdmiRotation.angle();
@@ -1543,6 +1580,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if (controls!=null && getDisplay()!=null && id==getDisplay().getDisplayId()) sizePhoneScreen();
     }
     public void onDisplayRemoved(int id) {
+        updateDesktopRefresh();
         if (id==external) { if(phoneViewport!=null)phoneViewport.cancelGestures(); padCycle.finish(true); if (pad!=null) pad.cancel(); }
         if(id==castDisplay){
             castDisplay=Display.INVALID_DISPLAY;
@@ -1691,6 +1729,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if (!w.mac() && androidLimitReached()) { error(getString(com.termux.x11.app.R.string.xu_window_limit,panel.limit)); return; }
         w.density(Math.round(160*panel.scale/100f));
         windows.put(key,w);
+        updateDesktopRefresh();
+        w.setRefreshPaused(refreshPaused);
         panel.opened=androidWindowCount(); panel.publish();
         w.start();
     }
@@ -1820,6 +1860,10 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
     @Override protected void onResume(){super.onResume();if(panel!=null){Style.applyAppearance(this,panel.isDark());panel.publish();refreshPhoneControls();}if(linux!=null)linux.storageStatus();phoneResumed=true;armPhoneTimeout();if(notifications!=null)notifications.refresh();}
     @Override protected void onDestroy() {
+        ScreenShareActivity.setDesktopMediaPaused(false);
+        if (refreshPaused && refreshServer!=null) try {
+            refreshServer.setDesktopRefreshPaused(false);
+        } catch (RemoteException e) { Log.w("XDesX","restore desktop refresh",e); }
         setLinuxGameCapture(false);
         settingsHandler.removeCallbacks(verifyPhoneSurface);
         clearViewerWait();

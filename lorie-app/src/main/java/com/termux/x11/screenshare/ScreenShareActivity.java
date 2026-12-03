@@ -496,6 +496,7 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
             devices = getSystemService(android.hardware.input.InputManager.class);
             if (devices != null) devices.registerInputDeviceListener(deviceListener, ui);
         }
+        s.setMediaPaused(desktopInput!=null && desktopMediaPaused);
         ScreenShareActivity previous=viewers.put(hostId,this);
         if(previous!=null && previous!=this)previous.finish();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -561,7 +562,28 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         Log.i(ScreenShareSession.TAG, "SCREEN display=" + getDisplay().getDisplayId() + " picture=" + width + "x" + height);
     }
 
+    private static boolean desktopMediaPaused;
+    private boolean pictureSurfaceReady;
+
+    public static void setDesktopMediaPaused(boolean paused) {
+        if (desktopMediaPaused==paused) return;
+        desktopMediaPaused=paused;
+        for (ScreenShareActivity a:viewers.values()) {
+            if (a.desktopInput==null || a.session==null) continue;
+            a.session.setMediaPaused(paused);
+            if (!a.pictureSurfaceReady) continue;
+            if (paused) a.session.detach();
+            else if (a.session.alive() && a.view.getHolder().getSurface().isValid())
+                a.session.attach(a.view.getHolder().getSurface(),a);
+        }
+    }
+
     @Override public void surfaceCreated(SurfaceHolder h) {
+        pictureSurfaceReady=true;
+        if (desktopInput!=null && desktopMediaPaused) {
+            if (session!=null && session.alive()) { session.setMediaPaused(true); session.detach(); }
+            return;
+        }
         if (session != null && session.alive()) session.attach(h.getSurface(), this);
         else finish();
     }
@@ -569,6 +591,7 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
     @Override public void surfaceChanged(SurfaceHolder h, int f, int w, int hh) { }
 
     @Override public void surfaceDestroyed(SurfaceHolder h) {
+        pictureSurfaceReady=false;
         sampling = false;
         if (session != null && viewers.get(hostId)==this) session.detach();
     }

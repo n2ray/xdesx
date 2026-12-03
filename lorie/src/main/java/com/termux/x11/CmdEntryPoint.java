@@ -259,6 +259,7 @@ public class CmdEntryPoint extends ICmdEntryInterface.Stub {
         return context;
     }
 
+    @Override public native void setDesktopRefreshPaused(boolean paused);
     public native boolean start(String[] args);
     public native ParcelFileDescriptor getXConnection();
     public native ParcelFileDescriptor getLogcatOutput();

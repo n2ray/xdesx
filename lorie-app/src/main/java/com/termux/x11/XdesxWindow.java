@@ -328,15 +328,44 @@ final class XdesxWindow {
         });
     }
 
+    private volatile boolean refreshPaused;
+    // Accessed on the frame thread. Keeping one image lets a static window show its
+    // newest contents on return even if the producer never submits another frame.
+    private Image hiddenImage;
+    private ImageReader hiddenReader;
+
+    void setRefreshPaused(boolean paused) {
+        if (refreshPaused==paused) return;
+        refreshPaused=paused;
+        android.os.Looper looper=paused?null:frames.getLooper();
+        if (looper!=null) new Handler(looper).post(() -> {
+            if (!refreshPaused && reader!=null) frame(reader);
+        });
+    }
+
     private boolean logged;
     private void frame(ImageReader src) {
         if (stopped || src!=reader) return;
-        try (Image image=src.acquireLatestImage()) {
-            if (image==null || nativeFullscreen || minimized) return;
-            try (HardwareBuffer buffer=image.getHardwareBuffer(); SyncFence fence=image.getFence()) {
-                if (fence.isValid() && !fence.await(Duration.ofSeconds(1))) { stop(); return; }
-                server.xdesxFrame(key,buffer);
-                if (!logged) { logged=true; Log.i("XDesX","imported "+component+" "+buffer.getWidth()+"x"+buffer.getHeight()); }
+        try {
+            Image latest=src.acquireLatestImage();
+            if (hiddenImage!=null && (latest!=null || hiddenReader!=src)) {
+                hiddenImage.close();
+                hiddenImage=null;
+            }
+            if (latest!=null) {
+                hiddenImage=latest;
+                hiddenReader=src;
+            }
+            if (hiddenImage==null || refreshPaused) return;
+            try (Image image=hiddenImage) {
+                hiddenImage=null;
+                hiddenReader=null;
+                if (nativeFullscreen || minimized) return;
+                try (HardwareBuffer buffer=image.getHardwareBuffer(); SyncFence fence=image.getFence()) {
+                    if (fence.isValid() && !fence.await(Duration.ofSeconds(1))) { stop(); return; }
+                    server.xdesxFrame(key,buffer);
+                    if (!logged) { logged=true; Log.i("XDesX","imported "+component+" "+buffer.getWidth()+"x"+buffer.getHeight()); }
+                }
             }
         } catch(Exception e) {
             if (!stopped && src==reader) {

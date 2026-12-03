@@ -239,10 +239,15 @@ static AChoreographer* lorieChoreographer = NULL;
 static pthread_mutex_t lorieFrameLock = PTHREAD_MUTEX_INITIALIZER;
 static Bool lorieFrameScheduled = FALSE;
 
+static int desktopRefreshPaused;
+static Bool desktopRefreshEnabled(void) {
+    return !__atomic_load_n(&desktopRefreshPaused, __ATOMIC_ACQUIRE);
+}
+
 static Bool lorieFramesNeeded(void) {
     // A surface alone is not enough: without a connection the renderer has no server state and
     // surfaceAvailable is a leftover of the last connection.
-    return conn_fd != -1 || __atomic_load_n(&pvfb->vblank_pending, __ATOMIC_ACQUIRE) != 0;
+    return (conn_fd != -1 && desktopRefreshEnabled()) || __atomic_load_n(&pvfb->vblank_pending, __ATOMIC_ACQUIRE) != 0;
 }
 
 // Can be called from any thread: AChoreographer queues the callback on its own looper.
@@ -255,6 +260,11 @@ static void lorieScheduleFrame(void) {
                                          lorieChoreographer);
     }
     pthread_mutex_unlock(&lorieFrameLock);
+}
+
+void lorieSetDesktopRefreshPaused(int paused) {
+    __atomic_store_n(&desktopRefreshPaused, paused, __ATOMIC_RELEASE);
+    if (!paused) lorieScheduleFrame();
 }
 
 void lorieSetChoreographer(AChoreographer* choreographer) {
@@ -655,7 +665,7 @@ static void lorieBlockHandler(__unused void *data, __unused void *timeout) {
     // A redirected window's Present can run during vblank, with composition
     // reaching the root later in the same refresh. Publish after dispatch,
     // once the root actually has damage, while this refresh is still usable.
-    if (!pvfb->awaitRootDamage || !RegionNotEmpty(DamageRegion(pvfb->damage)))
+    if (!desktopRefreshEnabled() || !pvfb->awaitRootDamage || !RegionNotEmpty(DamageRegion(pvfb->damage)))
         return;
     pvfb->awaitRootDamage = FALSE;
     if (!lorieConnectionAlive(conn_fd) || !pvfb->state->surfaceAvailable ||
@@ -681,6 +691,9 @@ static Bool lorieRedraw(__unused ClientPtr pClient, __unused void *closure) {
     loriePerformVblanks();
 
     lorieGrantFrame(&pvfb->state->waitForNextFrame);
+
+    // Keep Present client fences moving without publishing an invisible root.
+    if (!desktopRefreshEnabled()) return TRUE;
 
     // tod: prova sul server senza app (:5): la copia nella vetrina a ogni fotogramma come sul desktop vero
     if (todGlamorAttivo() && getenv("TOD_PUBBLICA_SEMPRE")) {

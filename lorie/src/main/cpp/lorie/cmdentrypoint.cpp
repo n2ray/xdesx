@@ -821,6 +821,7 @@ void lorieListenForKnocks(int port, const char *tag) {
 void registerCmdEntryPointNatives(JNIEnv *env) {
     static JNINativeMethod methods[] = {
             {"start", "([Ljava/lang/String;)Z", (void *) &start},
+            {"setDesktopRefreshPaused", "(Z)V", (void *) +[](JNIEnv*, jobject, jboolean paused) { lorieSetDesktopRefreshPaused(paused); }},
             {"getXConnection", "()Landroid/os/ParcelFileDescriptor;", (void *) &getXConnection},
             {"getLogcatOutput", "()Landroid/os/ParcelFileDescriptor;", (void *) &getLogcatOutput},
             {"reportFatalError", "(Ljava/lang/String;)V", (void *) &reportFatalError},
