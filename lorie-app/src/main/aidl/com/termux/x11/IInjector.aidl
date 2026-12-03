@@ -145,4 +145,5 @@ interface IInjector {
     boolean recoverDetachedFullscreen(int window,int removed) = 83;
     Point xdesxHdmiSize(int display, String uniqueId, in Point expected, in Point target) = 84;
     // Transactions 85–87 retired.
+    void phoneLoginKeyboard(boolean active) = 88;
 }

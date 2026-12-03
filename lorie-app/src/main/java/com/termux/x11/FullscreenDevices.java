@@ -29,7 +29,7 @@ final class FullscreenDevices implements InputManager.InputDeviceListener, Displ
     private final Method add, remove;
     private final String target;
     private boolean closed;
-    private String editorDisplay;
+    private String editorDisplay, loginDisplay;
     private final Map<String,String> assigned = new HashMap<>();
 
     FullscreenDevices(int displayId) throws Exception {
@@ -71,6 +71,18 @@ final class FullscreenDevices implements InputManager.InputDeviceListener, Displ
         return routes;
     }
 
+    synchronized void phoneLogin(boolean active) {
+        if (closed) return;
+        try {
+            String next=active?(String)uniqueId.invoke(displays.getDisplay(Display.DEFAULT_DISPLAY)):null;
+            if (java.util.Objects.equals(next,loginDisplay)) return;
+            loginDisplay=next;
+            for (int device:inputs.getInputDeviceIds()) route(device);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            Log.w("XDesX","login keyboard association",e);
+        }
+    }
+
     synchronized void keyboardEditor(int id) {
         if (closed) return;
         Display editor=id>0?displays.getDisplay(id):null;
@@ -97,6 +109,9 @@ final class FullscreenDevices implements InputManager.InputDeviceListener, Displ
                 !d.supportsSource(InputDevice.SOURCE_MOUSE) && !d.supportsSource(InputDevice.SOURCE_MOUSE_RELATIVE) &&
                 !d.supportsSource(InputDevice.SOURCE_TOUCHPAD);
         String destination = keyboard && editorDisplay!=null ? editorDisplay : target;
+        // Android associates an entire descriptor, including the pointer on a combined keyboard.
+        if (loginDisplay!=null && d.getKeyboardType()==InputDevice.KEYBOARD_TYPE_ALPHABETIC)
+            destination=loginDisplay;
         if (destination.equals(assigned.getOrDefault(descriptor,initial.get(descriptor)))) return;
         if (!previous.containsKey(descriptor)) {
             int beforeId = (int) associatedId.invoke(d);

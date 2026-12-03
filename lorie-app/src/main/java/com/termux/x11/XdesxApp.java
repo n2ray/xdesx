@@ -37,6 +37,7 @@ public final class XdesxApp extends LorieApp implements Application.ActivityLife
 
     synchronized void clipboardInjector(IInjector injector) {
         clipboardInjector = injector;
+        syncLoginKeyboard();
         if (clipboardSessions > 0) watchClipboard(true);
     }
 
@@ -131,6 +132,18 @@ public final class XdesxApp extends LorieApp implements Application.ActivityLife
         }
     }
     private final java.util.Set<Activity> externalLogins=new java.util.HashSet<>();
+    private void syncLoginKeyboard() {
+        if (clipboardInjector==null) return;
+        boolean phoneLogin=false;
+        for (Activity login:externalLogins) {
+            if (login.getDisplay()!=null && login.getDisplay().getDisplayId()==android.view.Display.DEFAULT_DISPLAY) {
+                phoneLogin=true;
+                break;
+            }
+        }
+        try { clipboardInjector.phoneLoginKeyboard(phoneLogin); }
+        catch (android.os.RemoteException e) { android.util.Log.w("XDesX","login keyboard route",e); }
+    }
     private Runnable desktopChanged;
     void observeDesktop(Runnable listener) {desktopChanged=listener;}
     boolean desktopVisible(int display) {
@@ -143,6 +156,7 @@ public final class XdesxApp extends LorieApp implements Application.ActivityLife
             externalLogins.add(screen);
             syncEditorHost();
             if(desktopChanged!=null)desktopChanged.run();
+            syncLoginKeyboard();
         }
         if(screen instanceof MainActivity && screen.getIntent().getBooleanExtra("xdesx_quiet",false)){
             visibleDesktop=screen;
@@ -154,6 +168,7 @@ public final class XdesxApp extends LorieApp implements Application.ActivityLife
     @Override public void onActivityPaused(Activity screen){}
     @Override public void onActivityStopped(Activity screen){
         if(externalLogins.remove(screen)){
+            syncLoginKeyboard();
             syncEditorHost();
             if(desktopChanged!=null)desktopChanged.run();
         }

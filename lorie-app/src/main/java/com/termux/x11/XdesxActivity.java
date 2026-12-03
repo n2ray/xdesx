@@ -229,7 +229,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
     private boolean linuxGameCapture;
     private boolean linuxGameAvailable() {
-        return external>0 && desktopNative && !phoneMode && !casting() && !carActive && !switching &&
+        return external>0 && desktopNative && (!phoneMode || !physicalPointers.isEmpty() || !keyboards.isEmpty()) &&
+                !casting() && !carActive && !switching &&
                 !phoneImeVisible && fullWindow==null && XdesxWindow.focused()==null;
     }
     private void setLinuxGameCapture(boolean on) {
@@ -239,6 +240,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         input.resetCapturedKeys();
         linuxGameCapture=on;
         if (host!=null) host.setLinuxGameCapture(on);
+        if (on && phoneMode && injector!=null) try { injector.focusDisplay(external); }
+        catch (RemoteException e) { Log.w("XDesX","focus phone desktop for input passthrough",e); }
         refreshPhoneControls();
     }
     private boolean desktopNative;
@@ -249,6 +252,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             desktopNative=casting() ? injector.routeXdesxReceiver(external) : injector.routeXdesxDesktop(external);
             MainActivity.xdesxHardwareCursor(desktopNative && !phoneMode && !casting());
             if(desktopNative && mouse.hasPointerCapture()) mouse.releasePointerCapture();
+            refreshPhoneControls();
         } catch(RemoteException e){error(e.toString());}
     }
     private XdesxWindow phoneInputTarget() {
@@ -269,7 +273,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         boolean real=d!=null && !d.isVirtual() && d.isExternal() && !"xdesx Touchpad".equals(d.getName()) &&
                 (d.supportsSource(InputDevice.SOURCE_MOUSE) || d.supportsSource(InputDevice.SOURCE_TOUCHPAD) ||
                  d.supportsSource(InputDevice.SOURCE_MOUSE_RELATIVE));
-        if(real ? physicalPointers.add(id) : physicalPointers.remove(id)) updateFullscreenPad();
+        if (real) physicalPointers.add(id); else physicalPointers.remove(id);
     }
 
     private boolean macStreamPad() {
@@ -399,8 +403,10 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
     @Override public void onInputDeviceAdded(int id) {
         refreshPhysicalPointer(id);
-        if (!externalKeyboard(id)) return;
-        boolean added=keyboards.add(id);
+        boolean keyboard=externalKeyboard(id);
+        boolean added=keyboard && keyboards.add(id);
+        refreshInputDevices();
+        if (!keyboard) return;
         if (added && injector!=null) try { injector.xdesxRestorePhoneIme(); }
         catch (RemoteException e) { Log.w("XDesX","restore external IME",e); }
         if (added) keyboardEnvironmentChanged();
@@ -409,7 +415,12 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     @Override public void onInputDeviceRemoved(int id) {
         refreshPhysicalPointer(id);
         if (keyboards.remove(id)) scheduleKeyboardRefresh();
+        refreshInputDevices();
         releasePhoneKeys(id);
+    }
+    private void refreshInputDevices() {
+        if (phoneMode && linuxGameCapture && !linuxGameAvailable()) setLinuxGameCapture(false);
+        refreshPhoneControls();
     }
     @Override public void onInputDeviceChanged(int id) {
         if (externalKeyboard(id)) onInputDeviceAdded(id); else onInputDeviceRemoved(id);
@@ -556,6 +567,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 phone.getState()==Display.STATE_DOZE || phone.getState()==Display.STATE_DOZE_SUSPEND);
         boolean paused=phoneMode && !carActive && (!phoneVisible || screenOff) && output()==null;
         ICmdEntryInterface server=MainActivity.verifiedServer;
+        if (paused && linuxGameCapture) setLinuxGameCapture(false);
         if (refreshPaused!=paused || refreshServer!=server) {
             refreshPaused=paused;
             for (XdesxWindow window:windows.values()) window.setRefreshPaused(paused);

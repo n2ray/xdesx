@@ -1097,6 +1097,14 @@ public class InjectorService extends IInjector.Stub {
         return routeXdesxDesktop(id);
     }
 
+    private boolean phoneLoginActive;
+    @Override public void phoneLoginKeyboard(boolean active) {
+        synchronized (appDisplays) {
+            phoneLoginActive=active;
+            if (desktopDevices!=null) desktopDevices.phoneLogin(active);
+        }
+    }
+
     @Override public boolean routeXdesxDesktop(int id) {
         synchronized(appDisplays) {
             if(sessionOver || xdesxFullscreenWindow>=0) return false;
@@ -1105,6 +1113,7 @@ public class InjectorService extends IInjector.Stub {
             if(desktopDevices!=null) return true;
             try {
                 desktopDevices=new FullscreenDevices(id);
+                desktopDevices.phoneLogin(phoneLoginActive);
                 routeEditorKeyboard(xdesxEditor);
                 desktopPad=new DesktopMouse();
                 desktopTarget=id;
@@ -1568,6 +1577,7 @@ public class InjectorService extends IInjector.Stub {
         synchronized (appDisplays) {
             if (xdesxFullscreenWindow >= 0) closeXdesxFullscreen();
             closeReturnedHdmiLaunches();
+            phoneLoginActive=false;
             closeDesktopRoute();
             xdesxTasks.clear();
             phoneDesktopBlurredEditor = -1;
