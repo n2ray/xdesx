@@ -31,7 +31,7 @@ if update:
         for local, remote in [("gz","main/binary-aarch64/Packages.gz"),("contents.gz","Contents-aarch64.gz")]:
             path = CACHE / (repo+"."+local)
             if not path.exists():
-                subprocess.run(["curl","-fLsS",BASE+repo+"/dists/"+suite+"/"+remote,"-o",path],check=True)
+                subprocess.run(["curl","--retry","5","--retry-all-errors","--retry-delay","3","-fLsS",BASE+repo+"/dists/"+suite+"/"+remote,"-o",path],check=True)
         for par in gzip.open(CACHE/(repo+".gz"),"rt").read().split("\n\n"):
             fields = dict(line.split(": ",1) for line in par.splitlines() if ": " in line and not line.startswith(" "))
             if "Package" in fields:
@@ -50,7 +50,7 @@ def install(name):
     url,checksum=packages[name]
     deb=CACHE/url.rsplit("/",1)[1]
     if not deb.exists():
-        subprocess.run(["curl","--retry","3","-fLsS",url,"-o",deb],check=True)
+        subprocess.run(["curl","--retry","5","--retry-all-errors","--retry-delay","3","-fLsS",url,"-o",deb],check=True)
     if hashlib.sha256(deb.read_bytes()).hexdigest()!=checksum: raise ValueError(name+" checksum")
     archive=next(n for n in subprocess.check_output(["ar","t",deb],text=True).splitlines() if n.startswith("data.tar"))
     with tempfile.NamedTemporaryFile(suffix=archive.rstrip("/")) as f:
