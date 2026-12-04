@@ -1268,6 +1268,23 @@ void Renderer::redrawLocked(bool* waitingForBuffers) {
     prefetchGpuCopyBuffers();
     // We should signal X server to not use root window while we actively copy it
     lockServerState(state, connFd());
+    // glamor publishes into two vetrine and switches rootWindowTextureID under this lock; the one looked up above,
+    // before it, may already be the one the X server writes again. Take the one named now.
+    if (state->rootWindowTextureID != desc->id) {
+        pthread_spin_lock(&bufferLock);
+        LorieBuffer *shown = LorieBufferList_findById(&buffers, state->rootWindowTextureID);
+        pthread_spin_unlock(&bufferLock);
+        const LorieBuffer_Desc *shownDesc = shown ? LorieBuffer_description(shown) : nullptr;
+        if (!shownDesc || shownDesc->width != desc->width || shownDesc->height != desc->height) {
+            // Not attached yet, or a new size: drawRequested stays set, the next refresh sorts it out
+            lorie_mutex_unlock(&state->lock, &state->lockingPid);
+            *waitingForBuffers = !shown;
+            applyPendingGpuCopies();
+            return;
+        }
+        buffer = shown;
+        desc = shownDesc;
+    }
     if (state->rendererRelock)
         syncRootForGpu(buffer);
     // Share this draw's flush+fence below instead of a separate round trip per frame.

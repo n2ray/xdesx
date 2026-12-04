@@ -43,7 +43,7 @@ void lorieUnregisterBuffer(LorieBuffer* buffer);
 
 // XDesk: where a Present of a client's image spends its time (TERMUX_X11_MISURA=1, written with tod-misura):
 // wall time of each step of todGlamorAggiorna, and of todGlamorPubblica, summed over 5 s
-enum { TOD_ATTESA, TOD_SYNC, TOD_MEMCPY, TOD_FINE, TOD_COPIA_CPU, TOD_PUBBLICA, TOD_PASSI };
+enum { TOD_ATTESA, TOD_SYNC, TOD_MEMCPY, TOD_FINE, TOD_COPIA_CPU, TOD_PUBBLICA, TOD_PUBBLICA_CPU, TOD_MOSTRA, TOD_PASSI };
 static uint64_t todPassoNs[TOD_PASSI], todPassoN[TOD_PASSI];
 static uint64_t todAdesso(clockid_t c) {
     struct timespec t;
@@ -54,7 +54,10 @@ static uint64_t todAdesso(clockid_t c) {
 
 void todGlamorMisura(uint64_t muro) {
     static const char *nomi[TOD_PASSI] = { "waiting for the GPU to be done with the copy", "dma-buf sync start", "memcpy",
-                                           "sync end + swap", "the whole step, CPU time", "root to the shown buffer (blit + glFinish)" };
+                                           "sync end + swap", "the whole step, CPU time",
+                                           "root to a vetrina, X thread wall time (queue the blit; one vetrina: also the wait)",
+                                           "root to a vetrina, X thread CPU time",
+                                           "root to a vetrina, blit queued to shown (GPU done, polled every 1 ms)" };
     for (int i = 0; i < TOD_PASSI; i++) {
         if (todPassoN[i])
             log(INFO, "tod-misura:   present step %s: %.1f%% of the time, %llu times, %.0f us each", nomi[i],
@@ -95,6 +98,23 @@ typedef struct {
     EGLSyncKHR fine;        // signalled when the GPU is done with what was queued while this copy was shown
 } TodCopia;
 
+// XDesk: a vetrina, the root as the app shows it (see todGlamorCreaRadice)
+typedef struct {
+    LorieBuffer *lorie;     // owns its AHardwareBuffer, registered with the app under its id
+    EGLImageKHR img;
+    GLuint tex, fb;
+    RegionRec manca;        // the root's damage this vetrina has not received yet (buffer age)
+} TodVetrina;
+
+typedef struct {
+    TodVetrina v[2];
+    int n;                  // 2, or 1 (TERMUX_X11_GLAMOR_VETRINE=1, or the second could not be had)
+    int mostrata;           // the one the app is told to show (rootWindowTextureID), -1 none yet
+    int inVolo;             // -1, or the one blitted into and not shown yet
+    EGLSyncKHR fine;        // signalled when the blit into inVolo is done (EGL_NO_SYNC_KHR: done)
+    uint64_t blitNs;        // when that blit was queued
+} TodRadice;
+
 typedef struct {
     void *mappa;
     size_t lunghezza;
@@ -103,17 +123,37 @@ typedef struct {
     int fd;                 // il dma-buf (per DMA_BUF_IOCTL_SYNC), -1 se non c'è
     TodCopia copia[2];      // XDesk: the GPU's copies of a client's image
     int copie, mostrata;    // how many copies (0: none, the image is in memory), which one glamor uses
-    AHardwareBuffer *ahb;   // the root's shown buffer (with lorie)
+    AHardwareBuffer *ahb;   // an Android producer's frame (importAndroidFrame)
     EGLImageKHR img;
-    LorieBuffer *lorie;     // solo la radice: la vetrina, possiede il suo AHardwareBuffer
-    GLuint vtex, vfb;       // texture e framebuffer della vetrina
+    TodRadice *radice;      // solo la radice: le sue vetrine
 } TodMappa;
 static DevPrivateKeyRec todMappaKey;
-static LorieBuffer *todRadiceBuf;
+static TodRadice *todRadiceAttuale;   // the newest root's, registered with the app
 static DestroyPixmapProcPtr todDestroyPixmapOrig;
 
 static TodMappa *todMappa(PixmapPtr pixmap) {
     return dixGetPrivateAddr(&pixmap->devPrivates, &todMappaKey);
+}
+
+// GL names only with the server's context current (conGl)
+static void todLiberaRadice(TodRadice *r, int conGl) {
+    if (todRadiceAttuale == r)
+        todRadiceAttuale = NULL;
+    if (r->fine != EGL_NO_SYNC_KHR)
+        eglDestroySyncKHR(todDpy, r->fine);
+    for (int i = 0; i < r->n; i++) {
+        TodVetrina *v = &r->v[i];
+        if (conGl) {
+            glDeleteFramebuffers(1, &v->fb);
+            glDeleteTextures(1, &v->tex);
+        }
+        eglDestroyImageKHR(todDpy, v->img);
+        // Come la distruzione di EXA: l'app lascia il buffer della radice vecchia (audit: uno per ogni ridimensionamento)
+        lorieUnregisterBuffer(v->lorie);
+        LorieBuffer_release(v->lorie);
+        RegionUninit(&v->manca);
+    }
+    free(r);
 }
 
 // Frees a copy; its texture too unless glamor has it (conTex 0)
@@ -138,7 +178,7 @@ static Bool todDestroyPixmap(PixmapPtr pixmap) {
     TodMappa m = *todMappa(pixmap);
     Bool ultima = pixmap->refcnt == 1, r;
     // The experiment returns the source image to ImageReader after FreePixmap and an X round trip.
-    if (ultima && m.ahb && !m.lorie && m.img) {
+    if (ultima && m.ahb && m.img) {
         glamor_make_current(glamor_get_screen_private(screen));
         glFinish();
     }
@@ -148,25 +188,16 @@ static Bool todDestroyPixmap(PixmapPtr pixmap) {
     screen->DestroyPixmap = todDestroyPixmap;
     if (!ultima)
         return r;
-    if (m.vfb || m.vtex || m.copie) {
+    if (m.radice || m.copie)
         glamor_make_current(glamor_get_screen_private(screen));
-        if (m.vfb)
-            glDeleteFramebuffers(1, &m.vfb);
-        if (m.vtex)
-            glDeleteTextures(1, &m.vtex);
-    }
+    if (m.radice)
+        todLiberaRadice(m.radice, 1);
     // glamor has just deleted the shown copy's texture with its fbo
     for (int i = 0; i < m.copie; i++)
         todLiberaCopia(&m.copia[i], i != m.mostrata);
     if (m.img)
         eglDestroyImageKHR(todDpy, m.img);
-    if (m.lorie) {
-        if (todRadiceBuf == m.lorie)
-            todRadiceBuf = NULL;
-        // Come la distruzione di EXA: l'app lascia il buffer della radice vecchia (audit: uno per ogni ridimensionamento)
-        lorieUnregisterBuffer(m.lorie);
-        LorieBuffer_release(m.lorie);
-    } else if (m.ahb)
+    if (m.ahb)
         AHardwareBuffer_release(m.ahb);
     if (m.mappa)
         munmap(m.mappa, m.lunghezza);
@@ -442,148 +473,221 @@ PixmapPtr todGlamorPixmapFromFds(ScreenPtr screen, CARD8 num_fds, const int *fds
     return pixmap;
 }
 
-struct LorieBuffer *todGlamorRadice(void) {
-    return todRadiceBuf;
+// The newest root's vetrina i, NULL if it has none: the app is given both
+struct LorieBuffer *todGlamorVetrina(int i) {
+    return todRadiceAttuale && i < todRadiceAttuale->n ? todRadiceAttuale->v[i].lorie : NULL;
 }
 
-
-// La radice in due copie ("doppio buffer", come i compositori): glamor disegna in una sua immagine normale;
-// la "vetrina" è un AHardwareBuffer BGRA (come i pixel di X: l'app lo mostra senza scambiare i canali) che l'app
-// legge con il suo id. Una volta per fotogramma todGlamorPubblica copia lì, con la GPU, solo le zone cambiate,
-// sotto il lucchetto condiviso con l'app: così l'app non vede mai un disegno a metà (29 ottobre: con una sola
-// copia, scritta mentre l'app la leggeva, c'erano glitch).
-PixmapPtr todGlamorCreaRadice(ScreenPtr screen, int width, int height, int depth) {
+// A BGRA AHardwareBuffer the size of the root that the GPU draws into, with its EGLImage, texture and framebuffer
+static Bool todNuovaVetrina(TodVetrina *v, int width, int height) {
     static const EGLint attr[] = { EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE };
     AHardwareBuffer_Desc d = { .width = width, .height = height, .layers = 1,
                                .format = AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM,
                                .usage = AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE | AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT |
                                         AHARDWAREBUFFER_USAGE_CPU_READ_RARELY | AHARDWAREBUFFER_USAGE_CPU_WRITE_RARELY };
     AHardwareBuffer *ahb = NULL;
-    LorieBuffer *lorie;
-    EGLImageKHR img;
+    BoxRec box = { 0, 0, width, height };
+    Bool ok;
+
+    memset(v, 0, sizeof(*v));
+    // LorieBuffer_wrapAHardwareBuffer owns the buffer, and releases it when it fails
+    if (AHardwareBuffer_allocate(&d, &ahb) || !ahb || !(v->lorie = LorieBuffer_wrapAHardwareBuffer(ahb))) {
+        log(ERROR, "tod-glamor: vetrina %dx%d: AHardwareBuffer BGRA non allocato", width, height);
+        return FALSE;
+    }
+    while (glGetError() != GL_NO_ERROR) ;
+    v->img = eglCreateImageKHR(todDpy, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID, eglGetNativeClientBufferANDROID(ahb), attr);
+    if (!v->img) {
+        log(ERROR, "tod-glamor: vetrina: EGLImage non creata (0x%x)", eglGetError());
+        LorieBuffer_release(v->lorie);
+        return FALSE;
+    }
+    glGenTextures(1, &v->tex);
+    glBindTexture(GL_TEXTURE_2D, v->tex);
+    glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, v->img);
+    glGenFramebuffers(1, &v->fb);
+    glBindFramebuffer(GL_FRAMEBUFFER, v->fb);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, v->tex, 0);
+    ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE && glGetError() == GL_NO_ERROR;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (!ok) {
+        log(ERROR, "tod-glamor: vetrina %dx%d non utilizzabile", width, height);
+        glDeleteFramebuffers(1, &v->fb);
+        glDeleteTextures(1, &v->tex);
+        eglDestroyImageKHR(todDpy, v->img);
+        LorieBuffer_release(v->lorie);
+        return FALSE;
+    }
+    RegionInit(&v->manca, &box, 0);   // its content is undefined: it misses all of the root
+    return TRUE;
+}
+
+// La radice in più copie ("doppio buffer", come i compositori): glamor disegna in una sua immagine normale;
+// la "vetrina" è un AHardwareBuffer BGRA (come i pixel di X: l'app lo mostra senza scambiare i canali) che l'app
+// legge con il suo id (29 ottobre: con una sola copia, scritta mentre l'app la leggeva, c'erano glitch).
+// XDesk: two vetrine. todGlamorPubblica copies into the one the app does not show, without the lock and without
+// waiting for the GPU; once the GPU is done (todGlamorPronta, polled) the X server makes it the shown one under the
+// lock (lorieShowRoot). The renderer reads rootWindowTextureID under that lock and waits for its own reads before
+// letting go, so by then it is done with the other one, the next to be written. With TERMUX_X11_GLAMOR_VETRINE=1,
+// or when the second can not be had, one vetrina, written under the lock waiting for the GPU, as before.
+PixmapPtr todGlamorCreaRadice(ScreenPtr screen, int width, int height, int depth) {
+    const char *e = getenv("TERMUX_X11_GLAMOR_VETRINE");
     PixmapPtr pixmap;
-    GLuint tex, fb;
-    GLint err;
-    TodMappa *m;
+    TodRadice *r;
 
     pixmap = glamor_create_pixmap(screen, width, height, depth, 0);
     if (!pixmap || !glamor_get_pixmap_private(pixmap)->fbo)
         FatalError("tod-glamor: radice %dx%d: immagine di glamor non creata\n", width, height);
-    if (AHardwareBuffer_allocate(&d, &ahb) || !ahb)
-        FatalError("tod-glamor: radice %dx%d: AHardwareBuffer BGRA non allocato\n", width, height);
-    if (!(lorie = LorieBuffer_wrapAHardwareBuffer(ahb)))
-        FatalError("tod-glamor: radice: LorieBuffer non creato\n");
+    if (!(r = calloc(1, sizeof(*r))))
+        FatalError("tod-glamor: radice: memoria esaurita\n");
     glamor_make_current(glamor_get_screen_private(screen));
-    while (glGetError() != GL_NO_ERROR) ;
-    img = eglCreateImageKHR(todDpy, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID, eglGetNativeClientBufferANDROID(ahb), attr);
-    if (!img)
-        FatalError("tod-glamor: radice: EGLImage non creata (0x%x)\n", eglGetError());
-    glGenTextures(1, &tex);
-    glBindTexture(GL_TEXTURE_2D, tex);
-    glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, img);
-    glGenFramebuffers(1, &fb);
-    glBindFramebuffer(GL_FRAMEBUFFER, fb);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
-    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE || (err = glGetError()) != GL_NO_ERROR)
-        FatalError("tod-glamor: radice: vetrina non utilizzabile\n");
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    m = todMappa(pixmap);
-    m->ahb = ahb;
-    m->img = img;
-    m->lorie = lorie;
-    m->vtex = tex;
-    m->vfb = fb;
-    todRadiceBuf = lorie;
-    log(INFO, "tod-glamor: radice %dx%d con vetrina AHardwareBuffer BGRA (id %llu)", width, height,
-        (unsigned long long) LorieBuffer_description(lorie)->id);
+    if (!todNuovaVetrina(&r->v[0], width, height))
+        FatalError("tod-glamor: radice %dx%d: vetrina non utilizzabile\n", width, height);
+    r->n = 1;
+    if (!(e && !strcmp(e, "1"))) {
+        if (todNuovaVetrina(&r->v[1], width, height))
+            r->n = 2;
+        else
+            log(ERROR, "tod-glamor: radice: seconda vetrina non avuta, una sola (scritta sotto il lucchetto aspettando la GPU)");
+    }
+    r->mostrata = r->inVolo = -1;
+    r->fine = EGL_NO_SYNC_KHR;
+    todMappa(pixmap)->radice = r;
+    todRadiceAttuale = r;
+    log(INFO, "tod-glamor: radice %dx%d con %d vetrine AHardwareBuffer BGRA (id %llu, %llu)", width, height, r->n,
+        (unsigned long long) LorieBuffer_description(r->v[0].lorie)->id,
+        (unsigned long long) LorieBuffer_description(r->v[r->n - 1].lorie)->id);
     return pixmap;
 }
 
-// Da lorieRedraw, con il lucchetto dell'app preso: copia nella vetrina le zone cambiate e aspetta la GPU.
-void todGlamorPubblica(PixmapPtr radice, RegionPtr zona) {
-    static int errori;
+// One vetrina: todGlamorPubblica writes the one the app reads, and its caller holds the lock around it
+Bool todGlamorUnaVetrina(PixmapPtr radice) {
+    TodRadice *r = radice ? todMappa(radice)->radice : NULL;
+    return r && r->n == 1;
+}
+
+// Da lorieRedraw e lorieBlockHandler, una volta per fotogramma al più: copia con la GPU tutta la radice nella vetrina
+// che l'app non mostra, poi una fence e glFlush, senza aspettare (misurato: costa l'attesa, non la copia).
+// Si copia tutta la radice, non solo le zone segnate come cambiate (29 ottobre: con le sole zone, passando il fuoco
+// dal desktop a un'app Electron, l'app mostrava per un fotogramma la finestra a bande spostate).
+// TERMUX_X11_GLAMOR_ZONE=1: solo le zone che mancano alla vetrina (il danno della radice da quando ci si è scritto
+// l'ultima volta: ogni vetrina riceve anche il danno dei fotogrammi andati nell'altra).
+// FALSE, senza copiare, se la copia di prima non è ancora mostrata: il danno resta al chiamante.
+Bool todGlamorPubblica(PixmapPtr radice, RegionPtr zona) {
+    static int errori, scadute, intera = -1;
+    uint64_t t = todAdesso(CLOCK_MONOTONIC), cpu = todAdesso(CLOCK_THREAD_CPUTIME_ID);
     glamor_pixmap_private *priv;
-    TodMappa *m;
+    TodRadice *r;
+    TodVetrina *v;
     BoxPtr b;
     int n;
     GLint err;
 
-    uint64_t t = todAdesso(CLOCK_MONOTONIC);
-
-    if (!radice || !(m = todMappa(radice))->vfb || !(priv = glamor_get_pixmap_private(radice)) || !priv->fbo)
-        return;
+    if (!radice || !(r = todMappa(radice)->radice) || r->inVolo >= 0 ||
+        !(priv = glamor_get_pixmap_private(radice)) || !priv->fbo)
+        return FALSE;
+    if (intera < 0) {
+        const char *e = getenv("TERMUX_X11_GLAMOR_ZONE");
+        intera = !(e && !strcmp(e, "1"));
+    }
+    for (int i = 0; i < r->n; i++)
+        RegionUnion(&r->v[i].manca, &r->v[i].manca, zona);
+    v = &r->v[r->n == 2 && r->mostrata == 0 ? 1 : 0];
+    if (intera) {
+        BoxRec box = { 0, 0, radice->drawable.width, radice->drawable.height };
+        RegionReset(&v->manca, &box);
+    }
     glamor_make_current(glamor_get_screen_private(radice->drawable.pScreen));
     glBindFramebuffer(GL_READ_FRAMEBUFFER, priv->fbo->fb);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m->vfb);
-    // Si copia tutta la radice, non solo le zone segnate come cambiate (29 ottobre: con le sole zone, passando il
-    // fuoco dal desktop a un'app Electron, l'app mostrava per un fotogramma la finestra a bande spostate). Per la GPU è poco.
-    // TERMUX_X11_GLAMOR_ZONE=1: solo le zone (per confronto).
-    {
-        const char *e = getenv("TERMUX_X11_GLAMOR_ZONE");
-        if (e && !strcmp(e, "1")) {
-            b = RegionRects(zona);
-            n = RegionNumRects(zona);
-            for (int i = 0; i < n; i++)
-                glBlitFramebuffer(b[i].x1, b[i].y1, b[i].x2, b[i].y2, b[i].x1, b[i].y1, b[i].x2, b[i].y2,
-                                  GL_COLOR_BUFFER_BIT, GL_NEAREST);
-        } else {
-            int w = radice->drawable.width, h = radice->drawable.height;
-            glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-        }
-    }
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, v->fb);
+    b = RegionRects(&v->manca);
+    n = RegionNumRects(&v->manca);
+    for (int i = 0; i < n; i++)
+        glBlitFramebuffer(b[i].x1, b[i].y1, b[i].x2, b[i].y2, b[i].x1, b[i].y1, b[i].x2, b[i].y2,
+                          GL_COLOR_BUFFER_BIT, GL_NEAREST);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    // Si aspetta la fine della copia con una fence, non con glFinish: questa funzione gira sotto
-    // il lucchetto che l'app aspetta, e una GPU bloccata fermerebbe tutto il server X. Scaduto il
-    // tempo si prosegue, come il percorso di ripiego.
-    {
-        EGLSyncKHR fine = eglCreateSyncKHR(todDpy, EGL_SYNC_FENCE_KHR, NULL);
-        static int scadute;
-        glFlush();
-        if (fine != EGL_NO_SYNC_KHR) {
-            if (eglClientWaitSyncKHR(todDpy, fine, EGL_SYNC_FLUSH_COMMANDS_BIT_KHR, TOD_ATTESA_GPU_NS) == EGL_TIMEOUT_EXPIRED_KHR &&
-                scadute++ < 5)
-                log(ERROR, "tod-glamor: la GPU non ha finito la copia nella vetrina entro 100 ms, si prosegue");
-            eglDestroySyncKHR(todDpy, fine);
-        } else if (scadute++ < 5)
+    RegionEmpty(&v->manca);
+    r->inVolo = v - r->v;
+    r->fine = eglCreateSyncKHR(todDpy, EGL_SYNC_FENCE_KHR, NULL);
+    glFlush();
+    r->blitNs = todAdesso(CLOCK_MONOTONIC);
+    if (r->fine == EGL_NO_SYNC_KHR) {
+        if (scadute++ < 5)
             log(ERROR, "tod-glamor: fence non creata, non si aspetta la GPU");
+    } else if (r->n == 1) {
+        // Una sola vetrina, che l'app legge: si aspetta qui, sotto il lucchetto, con un limite (una GPU bloccata non
+        // deve fermare tutto il server X). Scaduto il tempo si prosegue, come il percorso di ripiego.
+        if (eglClientWaitSyncKHR(todDpy, r->fine, EGL_SYNC_FLUSH_COMMANDS_BIT_KHR, TOD_ATTESA_GPU_NS) == EGL_TIMEOUT_EXPIRED_KHR &&
+            scadute++ < 5)
+            log(ERROR, "tod-glamor: la GPU non ha finito la copia nella vetrina entro 100 ms, si prosegue");
+        eglDestroySyncKHR(todDpy, r->fine);
+        r->fine = EGL_NO_SYNC_KHR;
     }
     TOD_PASSO(TOD_PUBBLICA, t);
+    todPassoNs[TOD_PUBBLICA_CPU] += todAdesso(CLOCK_THREAD_CPUTIME_ID) - cpu;
+    todPassoN[TOD_PUBBLICA_CPU]++;
     if ((err = glGetError()) != GL_NO_ERROR && errori++ < 5)
         log(ERROR, "tod-glamor: copia nella vetrina non riuscita (0x%x)", err);
+    return TRUE;
+}
+
+// The vetrina the GPU has finished copying into, to be shown; NULL if there is none or the GPU is not done yet.
+// It does not wait, it only looks at the fence. It becomes the shown one with todGlamorMostrata, once the app is told.
+struct LorieBuffer *todGlamorPronta(PixmapPtr radice) {
+    TodRadice *r = radice ? todMappa(radice)->radice : NULL;
+    static int scadute;
+
+    if (!r || r->inVolo < 0)
+        return NULL;
+    if (r->fine != EGL_NO_SYNC_KHR) {
+        if (eglClientWaitSyncKHR(todDpy, r->fine, 0, 0) == EGL_TIMEOUT_EXPIRED_KHR) {
+            // as the old wait: a GPU that does not answer must not stop the screen for good
+            if (todAdesso(CLOCK_MONOTONIC) - r->blitNs < TOD_ATTESA_GPU_NS)
+                return NULL;
+            if (scadute++ < 5)
+                log(ERROR, "tod-glamor: la GPU non ha finito la copia nella vetrina entro 100 ms, la si mostra lo stesso");
+        }
+        eglDestroySyncKHR(todDpy, r->fine);
+        r->fine = EGL_NO_SYNC_KHR;
+    }
+    return r->v[r->inVolo].lorie;
+}
+
+Bool todGlamorInVolo(PixmapPtr radice) {
+    TodRadice *r = radice ? todMappa(radice)->radice : NULL;
+    return r && r->inVolo >= 0;
+}
+
+// The app now shows what todGlamorPronta gave: the other vetrina is the next to be written
+void todGlamorMostrata(PixmapPtr radice) {
+    TodRadice *r = radice ? todMappa(radice)->radice : NULL;
+    if (!r || r->inVolo < 0)
+        return;
+    r->mostrata = r->inVolo;
+    r->inVolo = -1;
+    todPassoNs[TOD_MOSTRA] += todAdesso(CLOCK_MONOTONIC) - r->blitNs;
+    todPassoN[TOD_MOSTRA]++;
 }
 
 // Chiusura dello schermo: le risorse della radice escono dalla sua immagine (che distruggerà la chiusura stessa)
 // e si liberano dopo, con todGlamorLiberaRadice.
 void *todGlamorStaccaRadice(PixmapPtr pixmap) {
-    TodMappa *m, *copia;
-    if (!pixmap || !(copia = malloc(sizeof(*copia))))
+    TodRadice *r;
+    if (!pixmap)
         return NULL;
-    m = todMappa(pixmap);
-    *copia = *m;
-    memset(m, 0, sizeof(*m));
-    return copia;
+    r = todMappa(pixmap)->radice;
+    todMappa(pixmap)->radice = NULL;
+    return r;
 }
 
+// anche la radice dell'ultima generazione: l'app la lascia (audit)
 void todGlamorLiberaRadice(void *radice) {
-    TodMappa *m = radice;
-    if (!m)
-        return;
-    if ((m->vfb || m->vtex) && eglGetCurrentContext() == todCtx) {
-        glDeleteFramebuffers(1, &m->vfb);
-        glDeleteTextures(1, &m->vtex);
-    }
-    if (m->img)
-        eglDestroyImageKHR(todDpy, m->img);
-    if (m->lorie) {
-        if (todRadiceBuf == m->lorie)
-            todRadiceBuf = NULL;
-        lorieUnregisterBuffer(m->lorie);  // anche la radice dell'ultima generazione: l'app la lascia (audit)
-        LorieBuffer_release(m->lorie);
-    }
-    free(m);
+    if (radice)
+        todLiberaRadice(radice, eglGetCurrentContext() == todCtx);
 }
 
-// XDesk: on unless TERMUX_X11_GLAMOR=0 (from 0.6.0-beta.7; the X server's environment is ~/.config/xdesk/x11-env),
+// XDesk: on unless TERMUX_X11_GLAMOR=0 (from 0.6.0-beta.7; in xdesx the X server inherits its environment from
+// lorie-app/src/main/assets/xdesx/session.sh, where the TERMUX_X11_* switches go),
 // and off again when it can not start (todGlamorSpegni): the screen is then EXA's, as before.
 static int todAttivo = -1;
 Bool todGlamorAttivo(void) {

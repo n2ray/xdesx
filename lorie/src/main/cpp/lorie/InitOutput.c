@@ -51,8 +51,12 @@ void todGlamorSpegni(void);
 void todGlamorAggiorna(PixmapPtr pixmap, RegionPtr zona);
 PixmapPtr todGlamorCreaRadice(ScreenPtr screen, int width, int height, int depth);
 int todGlamorMaxLato(void);
-struct LorieBuffer *todGlamorRadice(void);
-void todGlamorPubblica(PixmapPtr radice, RegionPtr zona);
+struct LorieBuffer *todGlamorVetrina(int i);
+Bool todGlamorUnaVetrina(PixmapPtr radice);
+Bool todGlamorPubblica(PixmapPtr radice, RegionPtr zona);
+struct LorieBuffer *todGlamorPronta(PixmapPtr radice);
+Bool todGlamorInVolo(PixmapPtr radice);
+void todGlamorMostrata(PixmapPtr radice);
 void *todGlamorStaccaRadice(PixmapPtr pixmap);
 void todGlamorLiberaRadice(void *radice);
 void todGlamorMisura(uint64_t muro);
@@ -114,6 +118,7 @@ typedef struct {
 
     Bool requestLockHeld;
     Bool awaitRootDamage;
+    Bool frameHeld;   // tod: this refresh's permit, taken from the renderer until the vetrina in flight is shown
 } lorieScreenInfo;
 
 ScreenPtr pScreenPtr;
@@ -148,8 +153,16 @@ typedef struct {
 // tod: con glamor EXA non c'è, quindi nessun dato privato di EXA
 #define LORIE_PIXMAP_PRIV_FROM_PIXMAP(pixmap) (pixmap && !todGlamorAttivo() ? ((LoriePixmapPriv*) exaGetPixmapDriverPrivate(pixmap)) : NULL)
 #define LORIE_BUFFER_FROM_PIXMAP(pixmap) (pixmap && !todGlamorAttivo() ? ((LoriePixmapPriv*) exaGetPixmapDriverPrivate(pixmap))->buffer : NULL)
-// tod: il buffer della radice che l'app mostra (con glamor lo tiene tod-glamor.c)
-#define LORIE_ROOT_BUFFER(pixmap) (todGlamorAttivo() ? todGlamorRadice() : LORIE_BUFFER_FROM_PIXMAP(pixmap))
+
+// tod: the app is given the root's buffer, with glamor its vetrine (tod-glamor.c)
+static void lorieRegisterRoot(void) {
+    if (!todGlamorAttivo()) {
+        lorieRegisterBuffer(LORIE_BUFFER_FROM_PIXMAP((PixmapPtr) pScreenPtr->devPrivate));
+        return;
+    }
+    lorieRegisterBuffer(todGlamorVetrina(0));
+    lorieRegisterBuffer(todGlamorVetrina(1));
+}
 
 static LorieBuffer *lorieEnsureGpuSampleable(PixmapPtr pixmap, int8_t type) {
     LoriePixmapPriv *priv = LORIE_PIXMAP_PRIV_FROM_PIXMAP(pixmap);
@@ -282,7 +295,7 @@ void lorieActivityConnected(void) {
     logBoth(INFO, "connected root: %s, renderer CPU relock %s",
             todGlamorAttivo() ? "glamor" : "EXA", pvfb->state->rendererRelock ? "on" : "off");
     lorieSendSharedServerState(pvfb->stateFd);
-    lorieRegisterBuffer(LORIE_ROOT_BUFFER(pScreenPtr->devPrivate));
+    lorieRegisterRoot();
     lorieScheduleFrame(); // the chain may have stopped while there was no connection
 }
 
@@ -651,12 +664,65 @@ void ddxRequestDone(void) {
     lorieRequestLockRelease();
 }
 
-static void loriePublishRoot(void) {
-    lorie_mutex_lock(&pvfb->state->lock, &pvfb->state->lockingPid, conn_fd);
-    todGlamorPubblica(pScreenPtr->devPrivate, DamageRegion(pvfb->damage));
-    lorie_mutex_unlock(&pvfb->state->lock, &pvfb->state->lockingPid);
-    DamageEmpty(pvfb->damage);
+// tod: the vetrina glamor has finished writing becomes the one the app shows. The lock is held only to switch
+// rootWindowTextureID: the renderer reads it under the lock, so after this it never samples the other vetrina,
+// which the next publish writes. FALSE while the GPU is not done, or the renderer holds the lock for its draw:
+// lorieShowTimer looks again 1 ms later, the X thread does not wait for either.
+static OsTimerPtr lorieShowTimer;
+static Bool lorieShowRoot(void) {
+    PixmapPtr root = pScreenPtr ? pScreenPtr->devPrivate : NULL;
+    LorieBuffer *shown = todGlamorPronta(root);
+
+    if (!shown)
+        return !todGlamorInVolo(root);
+    // The lock is not robust (no EOWNERDEAD in bionic): like lorie_mutex_lock, a lock held by someone else while the
+    // renderer's connection is gone means it died holding it, and lorie_mutex_lock reinitialises it (after 33 ms).
+    // Otherwise the renderer is drawing: look again 1 ms later.
+    if (pthread_mutex_trylock(&pvfb->state->lock)) {
+        if (pvfb->state->lockingPid == getpid() || lorieConnectionAlive(conn_fd))
+            return FALSE;
+        lorie_mutex_lock(&pvfb->state->lock, &pvfb->state->lockingPid, conn_fd);
+    } else
+        pvfb->state->lockingPid = getpid();
+    pvfb->state->rootWindowTextureID = LorieBuffer_description(shown)->id;
     pvfb->state->drawRequested = TRUE;
+    lorie_mutex_unlock(&pvfb->state->lock, &pvfb->state->lockingPid);
+    todGlamorMostrata(root);
+    if (pvfb->frameHeld) {
+        pvfb->frameHeld = FALSE;
+        lorieGrantFrame(&pvfb->state->waitForNextFrame);
+    }
+    pthread_cond_signal(rendererCond);
+    return TRUE;
+}
+
+static CARD32 lorieShowRootTimer(__unused OsTimerPtr timer, __unused CARD32 time, __unused void *arg) {
+    return lorieShowRoot() ? 0 : 1;
+}
+
+// tod: the root's damage into the vetrina the app does not show, without waiting for the GPU. With one vetrina
+// (TERMUX_X11_GLAMOR_VETRINE=1) it is the shown one: written under the lock, waiting, as before.
+// FALSE while the last publish is not shown yet: the damage stays for the next one.
+static Bool loriePublishRoot(void) {
+    PixmapPtr root = pScreenPtr->devPrivate;
+    Bool one = todGlamorUnaVetrina(root), queued;
+
+    if (one)
+        lorie_mutex_lock(&pvfb->state->lock, &pvfb->state->lockingPid, conn_fd);
+    queued = todGlamorPubblica(root, DamageRegion(pvfb->damage));
+    if (one)
+        lorie_mutex_unlock(&pvfb->state->lock, &pvfb->state->lockingPid);
+    if (!queued)
+        return FALSE;
+    DamageEmpty(pvfb->damage);
+    // A cursor move would have the renderer spend this refresh on the old vetrina, and the new one would wait for the
+    // next refresh. The X server takes the permit back until the new one is shown (as the lock held the renderer back
+    // while the old publish waited for the GPU); the next tick grants it again in any case.
+    if (lorieClaimFrame(&pvfb->state->waitForNextFrame))
+        pvfb->frameHeld = TRUE;
+    if (!lorieShowRoot())
+        lorieShowTimer = TimerSet(lorieShowTimer, 0, 1, lorieShowRootTimer, NULL);
+    return TRUE;
 }
 
 static void lorieBlockHandler(__unused void *data, __unused void *timeout) {
@@ -667,17 +733,14 @@ static void lorieBlockHandler(__unused void *data, __unused void *timeout) {
     // once the root actually has damage, while this refresh is still usable.
     if (!desktopRefreshEnabled() || !pvfb->awaitRootDamage || !RegionNotEmpty(DamageRegion(pvfb->damage)))
         return;
-    pvfb->awaitRootDamage = FALSE;
     if (!lorieConnectionAlive(conn_fd) || !pvfb->state->surfaceAvailable ||
-        !lorieFrameAvailable(&pvfb->state->waitForNextFrame))
+        !lorieFrameAvailable(&pvfb->state->waitForNextFrame)) {
+        pvfb->awaitRootDamage = FALSE;
         return;
-
-    LorieBuffer *rootBuffer = todGlamorRadice();
-    if (rootBuffer) {
-        loriePublishRoot();
-        pvfb->state->rootWindowTextureID = LorieBuffer_description(rootBuffer)->id;
-        pthread_cond_signal(rendererCond);
     }
+    // tod: while the last publish is not shown this is tried again on later wakes (lorieShowTimer brings them)
+    if (loriePublishRoot())
+        pvfb->awaitRootDamage = FALSE;
 }
 
 static Bool lorieRedraw(__unused ClientPtr pClient, __unused void *closure) {
@@ -691,16 +754,16 @@ static Bool lorieRedraw(__unused ClientPtr pClient, __unused void *closure) {
     loriePerformVblanks();
 
     lorieGrantFrame(&pvfb->state->waitForNextFrame);
+    pvfb->frameHeld = FALSE;
 
     // Keep Present client fences moving without publishing an invisible root.
     if (!desktopRefreshEnabled()) return TRUE;
 
     // tod: prova sul server senza app (:5): la copia nella vetrina a ogni fotogramma come sul desktop vero
     if (todGlamorAttivo() && getenv("TOD_PUBBLICA_SEMPRE")) {
-        if (RegionNotEmpty(DamageRegion(pvfb->damage)) && todGlamorRadice()) {
-            todGlamorPubblica(pScreenPtr->devPrivate, DamageRegion(pvfb->damage));
-            DamageEmpty(pvfb->damage);
-        }
+        lorieShowRoot();
+        if (RegionNotEmpty(DamageRegion(pvfb->damage)))
+            loriePublishRoot();
         return TRUE;
     }
 
@@ -710,18 +773,14 @@ static Bool lorieRedraw(__unused ClientPtr pClient, __unused void *closure) {
     nonEmpty = RegionNotEmpty(DamageRegion(pvfb->damage));
 
     if (todGlamorAttivo()) {
-        // tod: con glamor l'app legge la vetrina della radice, aggiornata qui una volta per fotogramma
-        LorieBuffer *rootBuffer = todGlamorRadice();
-        if (!rootBuffer)
-            return TRUE;
-        if (nonEmpty)
-            loriePublishRoot();
-        else
+        // tod: con glamor l'app legge una vetrina della radice, aggiornata qui una volta per fotogramma al più.
+        // rootWindowTextureID changes only in lorieShowRoot, under the lock. A publish still in flight, or damage
+        // arriving later in this refresh, is published from lorieBlockHandler.
+        lorieShowRoot();
+        if (!nonEmpty || !loriePublishRoot())
             pvfb->awaitRootDamage = TRUE;
-        if (pvfb->state->drawRequested || pvfb->state->cursor.moved || pvfb->state->cursor.updated) {
-            pvfb->state->rootWindowTextureID = LorieBuffer_description(rootBuffer)->id;
+        if (pvfb->state->drawRequested || pvfb->state->cursor.moved || pvfb->state->cursor.updated)
             pthread_cond_signal(rendererCond);
-        }
         return TRUE;
     }
 
@@ -924,7 +983,7 @@ static Bool lorieCreateScreenResources(ScreenPtr pScreen) {
     TimerSet(NULL, 0, 1000, lorieHeartbeat, NULL);
     RegisterBlockAndWakeupHandlers(lorieBlockHandler, (ServerWakeupHandlerProcPtr) NoopDDA, NULL);
 
-    lorieRegisterBuffer(LORIE_ROOT_BUFFER(pScreenPtr->devPrivate));
+    lorieRegisterRoot();
 
     return TRUE;
 }
@@ -941,6 +1000,8 @@ static Bool lorieCloseScreen(ScreenPtr pScreen) {
         free(vblank);
     }
     __atomic_store_n(&pvfb->vblank_pending, 0, __ATOMIC_RELEASE);
+    TimerFree(lorieShowTimer);   // tod: a pending show belongs to this generation's root
+    lorieShowTimer = NULL;
 
     if (todGlamorAttivo()) {
         // tod: con glamor la radice la distrugge la chiusura stessa (glamor rimette prima i suoi DestroyPixmap;
@@ -1038,7 +1099,7 @@ static Bool lorieRRScreenSetSize(ScreenPtr pScreen, CARD16 width, CARD16 height,
         pScreen->DestroyPixmap(oldPixmap);
     }
 
-    lorieRegisterBuffer(LORIE_ROOT_BUFFER(pScreenPtr->devPrivate));
+    lorieRegisterRoot();
 
     pScreen->ResizeWindow(pScreen->root, 0, 0, width, height, NULL);
     RegionReset(&pScreen->root->winSize, &box);
