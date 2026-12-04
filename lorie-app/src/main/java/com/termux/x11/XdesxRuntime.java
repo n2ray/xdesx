@@ -65,6 +65,9 @@ final class XdesxRuntime {
         try (InputStream font=context.getResources().openRawResource(com.termux.x11.app.R.font.xdesx_sans)) {
             Files.copy(font,new File(fonts,"SourceHanSansCN-Regular.otf").toPath(),StandardCopyOption.REPLACE_EXISTING);
         }
+        // One marker: the earlier installs' are stale (they piled up, one per update)
+        File[] old=prefix.listFiles((dir,name)->name.startsWith("installed-"));
+        if (old!=null) for (File f:old) f.delete();
         done.createNewFile();
     }
     private String launcherIcon(AppCatalog catalog, AppCatalog.App entry) throws IOException {
