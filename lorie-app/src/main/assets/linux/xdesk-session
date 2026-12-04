@@ -130,6 +130,10 @@ EOF
 fi
 fi
 
+# Electron apps (VS Code, Obsidian, ...) abort when their chrome-sandbox helper is not setuid root, which it cannot
+# be here, as Chrome needs --no-sandbox; Electron reads this instead of the flag, for every launch path
+export ELECTRON_DISABLE_SANDBOX=1
+
 # From here on as xdesk: the sound server, the launcher's server, the desktop. The environment so far goes with it
 if [ "$1" != --user ] && getent passwd xdesk >/dev/null 2>&1; then
     mkdir -p "$XDG_RUNTIME_DIR" && chown xdesk:xdesk "$XDG_RUNTIME_DIR" 2>/dev/null; chmod 700 "$XDG_RUNTIME_DIR"
