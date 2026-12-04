@@ -358,14 +358,20 @@ public class LorieView extends SurfaceView implements InputStub {
     static void preferFastestRate(Surface surface, Display display) {
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S
             || surface == null || !surface.isValid() || display == null) return;
-        Display.Mode now = display.getMode();
-        float fastest = now.getRefreshRate();
-        for (float r : now.getAlternativeRefreshRates()) fastest = Math.max(fastest, r);
         try {
-            surface.setFrameRate(fastest, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT, Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS);
+            surface.setFrameRate(fastestRate(display), Surface.FRAME_RATE_COMPATIBILITY_DEFAULT, Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS);
         } catch (RuntimeException e) {
             Log.w("LorieView", "no refresh rate vote", e);
         }
+    }
+
+    /** The fastest rate the display reaches seamlessly at its resolution: what preferFastestRate asks for. */
+    static float fastestRate(Display display) {
+        Display.Mode now = display.getMode();
+        float fastest = now.getRefreshRate();
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S)
+            for (float r : now.getAlternativeRefreshRates()) fastest = Math.max(fastest, r);
+        return fastest;
     }
 
     public LorieView(Context context, AttributeSet attrs) { super(context, attrs); }
@@ -513,7 +519,9 @@ public class LorieView extends SurfaceView implements InputStub {
 
     private void sendWindowChange() {
         String name;
-        int framerate = (int) (getDisplay() != null ? getDisplay().getRefreshRate() : 30);
+        // The rate the surface asked for, not the current one: when this runs the panel may still be at 60 Hz before the
+        // vote takes effect, and the X server would then pace itself at 60 for good. Its ticks follow the real screen.
+        int framerate = (int) (getDisplay() != null ? fastestRate(getDisplay()) : 30);
         if (getDisplay() != null && getDisplay().getDisplayId() == cappedDisplay)
             framerate = Math.min(framerate, cappedFramerate);
 
