@@ -1296,7 +1296,7 @@ static void lorieSetFrameCap(ScreenPtr pScreen, int cap) {
     CARD32 value = cap > 0 ? cap : 0;
     Atom atom = MakeAtom(atomName, sizeof(atomName) - 1, TRUE);
 
-    if (!pScreen->root || atom == BAD_RESOURCE)
+    if (!pScreen->root || atom == None)
         return;
     dixChangeWindowProperty(serverClient, pScreen->root, atom, XA_CARDINAL, 32, PropModeReplace, 1, &value, TRUE);
     if ((int) value != logged)
