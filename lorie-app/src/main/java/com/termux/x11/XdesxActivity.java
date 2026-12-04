@@ -1,5 +1,6 @@
 package com.termux.x11;
 
+import android.content.pm.ActivityInfo;
 import android.app.Activity;
 import android.app.ActivityOptions;
 import android.content.*;
@@ -885,9 +886,20 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private void applyControllerTheme() {
         setTheme(Style.dark ? com.termux.x11.app.R.style.XdesxController : com.termux.x11.app.R.style.XdesxControllerLight);
     }
+    private void lockPhoneOrientation(boolean landscape) {
+        setRequestedOrientation(landscape ? ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        getSharedPreferences("xdesx-phone", MODE_PRIVATE).edit()
+                .putBoolean("locked-landscape", landscape).apply();
+    }
+
     @Override public void onCreate(Bundle saved) {
         applyControllerTheme();
         super.onCreate(saved);
+        boolean startsLandscape = getResources().getConfiguration().orientation ==
+                android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        lockPhoneOrientation(getSharedPreferences("xdesx-phone", MODE_PRIVATE)
+                .getBoolean("locked-landscape", startsLandscape));
         hdmiRotation=new HdmiRotation(this);
         ((XdesxApp)getApplication()).observeDesktop(() -> { syncDesktopKeys(); updateDesktopRefresh(); });
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -1000,6 +1012,9 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 landscapeTrackpad=enabled;
                 getSharedPreferences("xdesx-phone",MODE_PRIVATE).edit().putBoolean("landscape-trackpad",enabled).apply();
                 sizePhoneScreen();
+            }
+            public void rotatePhone(boolean landscape){
+                lockPhoneOrientation(landscape);
             }
             public void keyboard(){showPhoneKeyboard();}
             public void exitFullscreen(){

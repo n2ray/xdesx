@@ -15,4 +15,6 @@
     <string name="xu_project_receiver">投射到接收器</string>
     <string name="xu_invalid_receiver">请输入主机名或 IP 地址，可在末尾指定端口。</string>
     <string name="xu_rotation_failed">无法旋转此外接屏幕。</string>
+    <string name="xu_switch_landscape">横屏</string>
+    <string name="xu_switch_portrait">竖屏</string>
 </resources>
