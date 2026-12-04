@@ -248,9 +248,12 @@ public final class InputEventSender {
         // For Enter getUnicodeChar() returns 10 (line feed), but we still
         // want to send it as KeyEvent.
         char unicode = keyCode != KEYCODE_ENTER ? (char) e.getUnicodeChar() : 0;
-        int scancode = (preferScancodes || !no_modifiers) ? e.getScanCode(): 0;
+        // Game passthrough: real key presses, held until released. As text, a held letter reaches X as a press and a
+        // release per Android key repeat: a player holding W moved a step.
+        boolean scancodes = preferScancodes || mActivity.linuxGameCapture();
+        int scancode = (scancodes || !no_modifiers) ? e.getScanCode(): 0;
 
-        if (!preferScancodes) {
+        if (!scancodes) {
             if (pressed && unicode != 0 && no_modifiers) {
                 mPressedTextKeys.add(keyCode);
                 if ((e.getMetaState() & META_ALT_RIGHT_ON) != 0)
