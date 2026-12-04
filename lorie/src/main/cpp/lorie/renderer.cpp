@@ -903,8 +903,10 @@ void Renderer::refreshContext() {
 
         // The phone's surface can still be the output of the virtual display it just stopped being: SurfaceFlinger
         // lets go of it in its next transaction. Until then connecting fails.
-        // ponytail: blocks setWindow's caller up to 200 ms on that switch; a timed retry in the loop if it shows
-        for (int attempt = 0; (sfc = eglCreateWindowSurface(egl_display, cfg, win, nullptr)) == EGL_NO_SURFACE && attempt < 20; attempt++)
+        // Seen taking 230 ms when an Android app leaves full screen (the display's density changes in the same
+        // moment); giving up left the phone on the app's last picture for good.
+        // ponytail: blocks the renderer up to 1 s on that switch; a timed retry in the loop if it shows
+        for (int attempt = 0; (sfc = eglCreateWindowSurface(egl_display, cfg, win, nullptr)) == EGL_NO_SURFACE && attempt < 100; attempt++)
             usleep(10000);
         if (sfc == EGL_NO_SURFACE) {
             printEglError("eglCreateWindowSurface failed", __LINE__);
