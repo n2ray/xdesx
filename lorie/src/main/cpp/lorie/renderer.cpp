@@ -907,6 +907,7 @@ void Renderer::refreshContext() {
             printEglError("eglCreateWindowSurface failed", __LINE__);
             sfc = defaultSfc;
             releaseWinAndSurface(&win, nullptr);
+            win = defaultWin; // as a missing surface: no drawing until the next setWindow
             transform = 0;
         }
     }
