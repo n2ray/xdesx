@@ -748,10 +748,10 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, __unused void *reserved) {
                 r->~LorieViewResources();
                 free(r);
             }},
-            {"surfaceChanged", "(JLandroid/view/Surface;)V", (void *) +[](JNIEnv *env, __unused jobject thiz, jlong ptr, jobject sfc) {
+            {"surfaceChanged", "(JLandroid/view/Surface;I)V", (void *) +[](JNIEnv *env, __unused jobject thiz, jlong ptr, jobject sfc, jint transformHint) {
                 auto* r = (LorieViewResources*) ptr;
                 if (!r || r->destroyed) return;
-                r->renderer.setWindow(env, sfc);
+                r->renderer.setWindow(env, sfc, transformHint);
             }},
             {"setViewport", "(JIIIIIII)V", (void *) +[](__unused JNIEnv *env, __unused jobject thiz, jlong ptr, jint x, jint y, jint w, jint h, jint ew, jint eh, jint hidden) {
                 auto* r = (LorieViewResources*) ptr;

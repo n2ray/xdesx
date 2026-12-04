@@ -339,6 +339,11 @@ struct Renderer {
     volatile bool stateChanged = false, windowChanged = false, viewportChanged = false;
     struct lorie_shared_server_state* pendingState = nullptr;
     ANativeWindow* pendingWin = nullptr;
+    // ANATIVEWINDOW_TRANSFORM_* the compositor applies to win's buffers. The picture is drawn turned the other way
+    // so it reaches the panel upright without the compositor rotating it. Only rotations, 0 for a view's own surface.
+    int pendingTransform = 0, transform = 0;
+    // transform while the root and the cursor are drawn, 0 for everything else (GPU copies into pixmaps)
+    int ndcTransform = 0;
     volatile int viewportX = 0, viewportY = 0, viewportW = 0, viewportH = 0, expectedW = 0, expectedH = 0;
     volatile int hiddenBottom = 0;
     volatile int zoomPercent = 100;
@@ -410,7 +415,7 @@ struct Renderer {
     void addBuffer(LorieBuffer* buf);
     void removeBuffer(uint64_t id);
     void removeAllBuffers();
-    void setWindow(JNIEnv* env, jobject jsfc);
+    void setWindow(JNIEnv* env, jobject jsfc, int transformHint);
     void setViewport(int x, int y, int w, int h, int ew, int eh, int hidden);
     void setZoom(int percent);
     void setZoomAnchor(float sourceX, float sourceY, float fracX, float fracY);

@@ -36,6 +36,7 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <sys/syscall.h>
+#include <sys/system_properties.h>
 #include <linux/futex.h>
 #include <unistd.h>
 #include "list.h"
@@ -764,13 +765,30 @@ void Renderer::removeAllBuffers() {
     pthread_spin_unlock(&bufferLock);
 }
 
-void Renderer::setWindow(JNIEnv *env, jobject jsfc) {
+// The buffer transform for a surface whose transform hint is `hint`: its inverse, as HWUI and the Vulkan loader set it.
+// debug.xdesx.prerotate=0 draws upright and leaves the turn to the compositor, =hint uses the hint itself.
+static int bufferTransformFor(int hint) {
+    if (hint != ANATIVEWINDOW_TRANSFORM_ROTATE_90 && hint != ANATIVEWINDOW_TRANSFORM_ROTATE_180 &&
+        hint != ANATIVEWINDOW_TRANSFORM_ROTATE_270)
+        return 0;
+    char prop[PROP_VALUE_MAX] = "";
+    __system_property_get("debug.xdesx.prerotate", prop);
+    if (!strcmp(prop, "0"))
+        return 0;
+    if (!strcmp(prop, "hint") || hint == ANATIVEWINDOW_TRANSFORM_ROTATE_180)
+        return hint;
+    return hint ^ ANATIVEWINDOW_TRANSFORM_ROTATE_180; // 90 <-> 270
+}
+
+void Renderer::setWindow(JNIEnv *env, jobject jsfc, int transformHint) {
     ANativeWindow* newWin = jsfc ? ANativeWindow_fromSurface(env, jsfc) : nullptr;
+    int newTransform = newWin ? bufferTransformFor(transformHint) : 0;
     if (newWin)
         ANativeWindow_acquire(newWin);
 
     pthread_mutex_lock(&stateLock);
     if (newWin && pendingWin == newWin) {
+        pendingTransform = newTransform;
         ANativeWindow_release(newWin);
         pthread_mutex_unlock(&stateLock);
         return;
@@ -780,6 +798,7 @@ void Renderer::setWindow(JNIEnv *env, jobject jsfc) {
         ANativeWindow_release(pendingWin);
 
     pendingWin = newWin;
+    pendingTransform = newTransform;
     expectedW = expectedH = 0;
     windowChanged = TRUE;
 
@@ -865,22 +884,41 @@ void Renderer::refreshContext() {
         releaseWinAndSurface(&pendingWin, nullptr);
     }
 
-    win = pendingWin;
+    win = pendingWin ? pendingWin : defaultWin;
+    transform = win != defaultWin ? pendingTransform : 0;
     pendingWin = nullptr;
     windowChanged = FALSE;
 
-    if (!win) {
-        win = defaultWin;
+    if (win != defaultWin) {
+        // Undo what an earlier turn left on this window (the phone's surface survives rotations), then give a
+        // quarter turn the buffer size the compositor turns back into the surface's size.
+        ANativeWindow_setBuffersGeometry(win, 0, 0, 0);
+        if (transform & ANATIVEWINDOW_TRANSFORM_ROTATE_90)
+            ANativeWindow_setBuffersGeometry(win, ANativeWindow_getHeight(win), ANativeWindow_getWidth(win), 0);
+        ANativeWindow_setBuffersTransform(win, transform);
+        log("Xlorie: buffer transform %d, buffers %dx%d\n", transform, ANativeWindow_getWidth(win), ANativeWindow_getHeight(win));
+
+        // The phone's surface can still be the output of the virtual display it just stopped being: SurfaceFlinger
+        // lets go of it in its next transaction. Until then connecting fails.
+        // ponytail: blocks setWindow's caller up to 200 ms on that switch; a timed retry in the loop if it shows
+        for (int attempt = 0; (sfc = eglCreateWindowSurface(egl_display, cfg, win, nullptr)) == EGL_NO_SURFACE && attempt < 20; attempt++)
+            usleep(10000);
+        if (sfc == EGL_NO_SURFACE) {
+            printEglError("eglCreateWindowSurface failed", __LINE__);
+            sfc = defaultSfc;
+            releaseWinAndSurface(&win, nullptr);
+            win = defaultWin; // as a missing surface: no drawing until the next setWindow
+            transform = 0;
+        }
+    }
+
+    if (win == defaultWin) {
         eglMakeCurrent(egl_display, defaultSfc, defaultSfc, ctx);
         if (state)
             state->surfaceAvailable = false;
         notifyGpuCopyDone(); // Wake up any GPU copy stuck waiting on a surface we no longer have.
         return;
     }
-
-    sfc = eglCreateWindowSurface(egl_display, cfg, win, nullptr);
-    if (sfc == EGL_NO_SURFACE)
-        return vprintEglError("eglCreateWindowSurface failed", __LINE__);
 
     if (eglMakeCurrent(egl_display, sfc, sfc, ctx) != EGL_TRUE) {
         if (state)
@@ -1178,8 +1216,11 @@ void Renderer::redrawLocked(bool* waitingForBuffers) {
     if (!lorieClaimFrame(&state->waitForNextFrame))
         return;
 
-    int surfaceH = ANativeWindow_getHeight(win);
-    int surfaceW = ANativeWindow_getWidth(win);
+    // Everything below is laid out on the surface as the user sees it; only the GL calls go to the turned buffer.
+    int bufferW = ANativeWindow_getWidth(win), bufferH = ANativeWindow_getHeight(win);
+    bool quarterTurn = transform & ANATIVEWINDOW_TRANSFORM_ROTATE_90;
+    int surfaceW = quarterTurn ? bufferH : bufferW;
+    int surfaceH = quarterTurn ? bufferW : bufferH;
     int renderViewportX = viewportX, renderViewportY = viewportY, renderViewportW = viewportW, renderViewportH = viewportH;
     float destinationScaleX = 1.f, destinationScaleY = 1.f;
     if (zoomPercent > 100 && viewportW > 0 && viewportH > 0) {
@@ -1255,10 +1296,19 @@ void Renderer::redrawLocked(bool* waitingForBuffers) {
     float sourceLeft = panSourceLeft, sourceTop = panSourceTop;
 
     glDisable(GL_SCISSOR_TEST);
-    glViewport(0, 0, surfaceW, surfaceH);
+    glViewport(0, 0, bufferW, bufferH);
     glClearColor(0.f, 0.f, 0.f, 1.f);
     glClear(GL_COLOR_BUFFER_BIT);
-    glViewport(renderViewportX, surfaceH - renderViewportY - renderViewportH, renderViewportW, renderViewportH);
+    {
+        // GL's origin is the bottom left. The buffer holds the surface turned back by `transform`.
+        int x = renderViewportX, y = surfaceH - renderViewportY - renderViewportH, w = renderViewportW, h = renderViewportH;
+        switch (transform) {
+            case ANATIVEWINDOW_TRANSFORM_ROTATE_90:  glViewport(surfaceH - y - h, x, h, w); break;
+            case ANATIVEWINDOW_TRANSFORM_ROTATE_180: glViewport(surfaceW - x - w, surfaceH - y - h, w, h); break;
+            case ANATIVEWINDOW_TRANSFORM_ROTATE_270: glViewport(y, surfaceW - x - w, h, w); break;
+            default: glViewport(x, y, w, h);
+        }
+    }
 
     reportViewport(renderViewportX, renderViewportY, renderViewportW, renderViewportH,
                    sourceLeft, sourceTop, logicalSourceWidth, logicalSourceHeight);
@@ -1295,6 +1345,7 @@ void Renderer::redrawLocked(bool* waitingForBuffers) {
     LorieBuffer_bindTexture(buffer);
     if (desc->type == LORIEBUFFER_FD)
         xfactor = (float) desc->width/(float) desc->stride;
+    ndcTransform = transform; // after the GPU copies above, which draw into pixmaps
     drawRegion(0, -1.f, -1.f, 1.f, 1.f,
                sourceLeft / (float) desc->width * xfactor, sourceTop / (float) desc->height,
                (sourceLeft + sourceWidth) / (float) desc->width * xfactor,
@@ -1314,6 +1365,7 @@ void Renderer::redrawLocked(bool* waitingForBuffers) {
 
     state->cursor.moved = FALSE;
     drawCursor(sourceWidth, sourceHeight, sourceLeft, sourceTop, cursorX, cursorY);
+    ndcTransform = 0;
     glFlush();
 
     // Wait until root window drawing is finished before giving control back to X server
@@ -1557,6 +1609,16 @@ void Renderer::drawRegion(GLuint id, float x0, float y0, float x1, float y1, flo
         x0, -y1, u0, v1,
         x1, -y1, u1, v1,
     };
+
+    // Turned back by the buffer transform, which the compositor applies again: same turn as glViewport's above
+    for (int i = 0; ndcTransform && i < 16; i += 4) {
+        float x = coords[i], y = coords[i + 1];
+        switch (ndcTransform) {
+            case ANATIVEWINDOW_TRANSFORM_ROTATE_90:  coords[i] = -y; coords[i + 1] = x;  break;
+            case ANATIVEWINDOW_TRANSFORM_ROTATE_180: coords[i] = -x; coords[i + 1] = -y; break;
+            case ANATIVEWINDOW_TRANSFORM_ROTATE_270: coords[i] = y;  coords[i + 1] = -x; break;
+        }
+    }
 
     GLuint p = flip ? gv_pos_bgra : gv_pos, c = flip ? gv_coords_bgra : gv_coords;
 
