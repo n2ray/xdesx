@@ -217,6 +217,11 @@ public class MainActivity extends AppCompatActivity {
                 && d != null && d.getDisplayId() == Display.DEFAULT_DISPLAY;
         if (misplacedViewer && returnDesktopViewer != null && returnDesktopViewer.test(getTaskId()))
             return true;
+        // Unplugged under us: Android is moving this task, and getDisplay() still names the removed display until the
+        // move reaches this activity. Closing then lost the phone desktop (black after unplugging HDMI under a
+        // fullscreen game: "closing, not allowed on display 2" while the task was already on the phone desktop).
+        if (d != null && !d.isValid())
+            return true;
         if (!misplacedViewer && (allowed == null || (d != null && allowed.test(d.getDisplayId()))))
             return true;
         Log.w("MainActivity", "closing, not allowed on display " + (d != null ? d.getDisplayId() : "null"));
