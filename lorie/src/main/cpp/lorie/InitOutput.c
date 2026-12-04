@@ -670,21 +670,20 @@ void ddxRequestDone(void) {
 // lorieShowTimer looks again 1 ms later, the X thread does not wait for either.
 static OsTimerPtr lorieShowTimer;
 static Bool lorieShowRoot(void) {
-    static int busy;
     PixmapPtr root = pScreenPtr ? pScreenPtr->devPrivate : NULL;
     LorieBuffer *shown = todGlamorPronta(root);
 
     if (!shown)
         return !todGlamorInVolo(root);
+    // The lock is not robust (no EOWNERDEAD in bionic): like lorie_mutex_lock, a lock held by someone else while the
+    // renderer's connection is gone means it died holding it, and lorie_mutex_lock reinitialises it (after 33 ms).
+    // Otherwise the renderer is drawing: look again 1 ms later.
     if (pthread_mutex_trylock(&pvfb->state->lock)) {
-        // ponytail: a renderer that died holding the lock is only noticed by lorie_mutex_lock, so after ~30 tries
-        // of 1 ms it is called and may wait for a draw in progress
-        if (++busy < 30)
+        if (pvfb->state->lockingPid == getpid() || lorieConnectionAlive(conn_fd))
             return FALSE;
         lorie_mutex_lock(&pvfb->state->lock, &pvfb->state->lockingPid, conn_fd);
     } else
         pvfb->state->lockingPid = getpid();
-    busy = 0;
     pvfb->state->rootWindowTextureID = LorieBuffer_description(shown)->id;
     pvfb->state->drawRequested = TRUE;
     lorie_mutex_unlock(&pvfb->state->lock, &pvfb->state->lockingPid);

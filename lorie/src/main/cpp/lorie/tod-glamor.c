@@ -566,11 +566,12 @@ Bool todGlamorUnaVetrina(PixmapPtr radice) {
     return r && r->n == 1;
 }
 
-// Da lorieRedraw e lorieBlockHandler, una volta per fotogramma al più: copia con la GPU, nella vetrina che l'app
-// non mostra, le zone che le mancano (il danno della radice da quando ci si è scritto l'ultima volta: ogni vetrina
-// riceve anche il danno dei fotogrammi andati nell'altra), poi una fence e glFlush, senza aspettare.
-// TERMUX_X11_GLAMOR_ZONE=0: tutta la radice, come prima (29 ottobre: con le sole zone, passando il fuoco dal desktop
-// a un'app Electron, l'app mostrava per un fotogramma la finestra a bande spostate; da riverificare).
+// Da lorieRedraw e lorieBlockHandler, una volta per fotogramma al più: copia con la GPU tutta la radice nella vetrina
+// che l'app non mostra, poi una fence e glFlush, senza aspettare (misurato: costa l'attesa, non la copia).
+// Si copia tutta la radice, non solo le zone segnate come cambiate (29 ottobre: con le sole zone, passando il fuoco
+// dal desktop a un'app Electron, l'app mostrava per un fotogramma la finestra a bande spostate).
+// TERMUX_X11_GLAMOR_ZONE=1: solo le zone che mancano alla vetrina (il danno della radice da quando ci si è scritto
+// l'ultima volta: ogni vetrina riceve anche il danno dei fotogrammi andati nell'altra).
 // FALSE, senza copiare, se la copia di prima non è ancora mostrata: il danno resta al chiamante.
 Bool todGlamorPubblica(PixmapPtr radice, RegionPtr zona) {
     static int errori, scadute, intera = -1;
@@ -587,7 +588,7 @@ Bool todGlamorPubblica(PixmapPtr radice, RegionPtr zona) {
         return FALSE;
     if (intera < 0) {
         const char *e = getenv("TERMUX_X11_GLAMOR_ZONE");
-        intera = e && !strcmp(e, "0");
+        intera = !(e && !strcmp(e, "1"));
     }
     for (int i = 0; i < r->n; i++)
         RegionUnion(&r->v[i].manca, &r->v[i].manca, zona);
@@ -685,7 +686,8 @@ void todGlamorLiberaRadice(void *radice) {
         todLiberaRadice(radice, eglGetCurrentContext() == todCtx);
 }
 
-// XDesk: on unless TERMUX_X11_GLAMOR=0 (from 0.6.0-beta.7; the X server's environment is ~/.config/xdesk/x11-env),
+// XDesk: on unless TERMUX_X11_GLAMOR=0 (from 0.6.0-beta.7; in xdesx the X server inherits its environment from
+// lorie-app/src/main/assets/xdesx/session.sh, where the TERMUX_X11_* switches go),
 // and off again when it can not start (todGlamorSpegni): the screen is then EXA's, as before.
 static int todAttivo = -1;
 Bool todGlamorAttivo(void) {
