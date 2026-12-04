@@ -24,6 +24,7 @@ typedef struct {
     int wifi_bars;
     int mouse,pad,padprofile,limit,reverse,remember,opened,battery,charging;
     char palette[55],network[64],profile[64],options[96];
+    char placed[64]; // the layout key (screen) the windows are placed for; profile once a screen change is relaid
     GtkWidget *mac_manager;
     WnckScreen *screen;
     GFileMonitor *monitor;
@@ -401,6 +402,8 @@ static void refresh(Panel *p) {
             if(w && wnck_window_is_fullscreen(w)) wnck_window_set_fullscreen(w,FALSE);
         }
         g_strlcpy(p->profile,fields[4],sizeof(p->profile));
+        if (!p->placed[0]) g_strlcpy(p->placed,p->profile,sizeof(p->placed));
+        else if (strcmp(p->placed,p->profile)!=0) screen_changed(p);
         gchar **parts=g_strsplit(fields[2],"     ",3);
         if(g_strv_length(parts)==3) {
             g_strlcpy(p->network,parts[0],sizeof(p->network));

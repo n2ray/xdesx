@@ -1,22 +1,35 @@
 // Track normal geometry independently of maximization. Coalesce configure bursts.
+// Every screen (panel-state's layout key) has its own memory: in this session per X window (screens), across
+// restarts per app (config/layout/<key>/<class hash>, which xfwm4 reads when a window of the app is mapped).
 typedef struct {
     Panel *panel;
     WnckWindow *window;
-    char *file;
+    char *hash;
+    GHashTable *screens; // layout key -> GdkRectangle: the window's last normal frame on that screen
     guint timer;
     int x,y,w,h;
 } Placement;
+static void remember_geometry(Placement *t,const char *screen,int max) {
+    if (t->w<=0 || t->h<=0 || !screen[0]) return;
+    GdkRectangle r={t->x,t->y,t->w,t->h};
+    g_hash_table_insert(t->screens,g_strdup(screen),g_memdup2(&r,sizeof(r)));
+    char *dir=g_build_filename("config","layout",screen,NULL),*file=g_build_filename(dir,t->hash,NULL);
+    g_mkdir_with_parents(dir,0700);
+    char line[128];
+    snprintf(line,sizeof(line),"%d %d %d %d %d",t->x,t->y,t->w,t->h,max);
+    g_file_set_contents(file,line,-1,NULL);
+    g_free(file); g_free(dir);
+}
 static gboolean save_position(gpointer data) {
     Placement *t=data;
     t->timer=0;
-    if (!t->panel->remember || wnck_window_is_fullscreen(t->window) || wnck_window_is_minimized(t->window)) return G_SOURCE_REMOVE;
+    // A relayout pending: the screen changed and this geometry is xfwm4's clamp of it, not the user's. The
+    // relayout's own move saves again, then on the new screen.
+    if (!t->panel->remember || t->panel->relayout_timer ||
+        wnck_window_is_fullscreen(t->window) || wnck_window_is_minimized(t->window)) return G_SOURCE_REMOVE;
     gboolean max=wnck_window_is_maximized(t->window);
     if (!max) wnck_window_get_geometry(t->window,&t->x,&t->y,&t->w,&t->h);
-    if (t->w>0 && t->h>0) {
-        char line[128];
-        snprintf(line,sizeof(line),"%d %d %d %d %d",t->x,t->y,t->w,t->h,max);
-        g_file_set_contents(t->file,line,-1,NULL);
-    }
+    remember_geometry(t,t->panel->placed,max);
     return G_SOURCE_REMOVE;
 }
 static void position_changed(WnckWindow *w,Placement *t) {
@@ -30,28 +43,25 @@ static void state_change(WnckWindow *w,WnckWindowState changed,WnckWindowState s
 static void free_position(gpointer data) {
     Placement *t=data;
     if (t->timer) g_source_remove(t->timer);
-    g_free(t->file); g_free(t);
+    g_hash_table_destroy(t->screens); g_free(t->hash); g_free(t);
 }
 static void watch_window(WnckScreen *screen,WnckWindow *w,Panel *p) {
     const char *klass=wnck_window_get_class_group_name(w);
     if (!klass || !*klass || wnck_window_get_window_type(w)!=WNCK_WINDOW_NORMAL || wnck_window_is_skip_tasklist(w)
         || g_object_get_data(G_OBJECT(w),"xdesx-position") || !p->profile[0]) return;
-    char *hash=g_compute_checksum_for_string(G_CHECKSUM_SHA256,klass,-1);
-    char *dir=g_build_filename("config","layout",p->profile,NULL);
-    g_mkdir_with_parents(dir,0700);
     Placement *t=g_new0(Placement,1);
-    t->panel=p; t->window=w; t->file=g_build_filename(dir,hash,NULL);
-    g_free(hash);g_free(dir);
+    t->panel=p; t->window=w; t->hash=g_compute_checksum_for_string(G_CHECKSUM_SHA256,klass,-1);
+    t->screens=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,g_free);
     wnck_window_get_geometry(w,&t->x,&t->y,&t->w,&t->h);
-    char *line=NULL; int maximized=0;
-    if (p->remember && g_file_get_contents(t->file,&line,NULL,NULL) &&
+    char *line=NULL,*file=g_build_filename("config","layout",p->profile,t->hash,NULL); int maximized=0;
+    if (p->remember && g_file_get_contents(file,&line,NULL,NULL) &&
         sscanf(line,"%d %d %d %d %d",&t->x,&t->y,&t->w,&t->h,&maximized)==5) {
         // The window manager restores the frame before mapping. Keep the saved
         // normal bounds when tracking a window that was first mapped maximized.
         if (!wnck_window_is_maximized(w))
             wnck_window_get_geometry(w,&t->x,&t->y,&t->w,&t->h);
     }
-    g_free(line);
+    g_free(line); g_free(file);
     g_object_set_data_full(G_OBJECT(w),"xdesx-position",t,free_position);
     g_signal_connect(w,"geometry-changed",G_CALLBACK(position_changed),t);
     g_signal_connect(w,"state-changed",G_CALLBACK(state_change),t);
@@ -94,20 +104,28 @@ static gboolean relayout_windows(gpointer data) {
     GdkScreen *s=gdk_screen_get_default();
     int ow=p->screen_w,oh=p->screen_h,sw=gdk_screen_get_width(s),sh=gdk_screen_get_height(s);
     p->screen_w=sw; p->screen_h=sh;
+    // Another screen (layout key) than the windows were placed on: who was on it before this session goes back to
+    // its own frame there. The others, and every window on a mere size change, keep their relative place.
+    gboolean switched=strcmp(p->placed,p->profile)!=0;
+    g_strlcpy(p->placed,p->profile,sizeof(p->placed));
     GdkRectangle a=work_area(p,sw,sh);
     int margin=MAX(4,8*p->scale/100);
     for (GList *l=wnck_screen_get_windows(p->screen);l;l=l->next) {
         WnckWindow *w=l->data;
         GdkRectangle *r=g_object_get_data(G_OBJECT(w),"xdesx-relayout");
         if (!r) continue;
-        if ((ow!=sw || oh!=sh) && ow>0 && oh>0 && a.width>2*margin && a.height>2*margin && relayout_candidate(p,w)) {
+        Placement *t=g_object_get_data(G_OBJECT(w),"xdesx-position");
+        GdkRectangle *own=switched && p->remember && t ? g_hash_table_lookup(t->screens,p->placed) : NULL;
+        if ((own || ((ow!=sw || oh!=sh) && ow>0 && oh>0)) && a.width>2*margin && a.height>2*margin &&
+            relayout_candidate(p,w)) {
             int width=r->width,height=r->height,x,y,cx,cy,cw,ch;
             WnckWindowMoveResizeMask mask=WNCK_WINDOW_CHANGE_X|WNCK_WINDOW_CHANGE_Y;
+            if (own) { width=own->width; height=own->height; mask|=WNCK_WINDOW_CHANGE_WIDTH|WNCK_WINDOW_CHANGE_HEIGHT; }
             if (width>a.width) { width=MAX(1,a.width-2*margin); mask|=WNCK_WINDOW_CHANGE_WIDTH; }
             if (height>a.height) { height=MAX(1,a.height-2*margin); mask|=WNCK_WINDOW_CHANGE_HEIGHT; }
-            double fx=CLAMP((r->x+r->width/2.)/ow,0,1),fy=CLAMP((r->y+r->height/2.)/oh,0,1);
-            x=CLAMP(a.x+(int)lround(fx*a.width-width/2.),a.x,a.x+a.width-width);
-            y=CLAMP(a.y+(int)lround(fy*a.height-height/2.),a.y,a.y+a.height-height);
+            double fx=CLAMP((r->x+r->width/2.)/MAX(1,ow),0,1),fy=CLAMP((r->y+r->height/2.)/MAX(1,oh),0,1);
+            x=own ? CLAMP(own->x,a.x,a.x+a.width-width) : CLAMP(a.x+(int)lround(fx*a.width-width/2.),a.x,a.x+a.width-width);
+            y=own ? CLAMP(own->y,a.y,a.y+a.height-height) : CLAMP(a.y+(int)lround(fy*a.height-height/2.),a.y,a.y+a.height-height);
             wnck_window_get_geometry(w,&cx,&cy,&cw,&ch);
             // libwnck takes frame geometry and converts it to the client window with
             // _NET_FRAME_EXTENTS; static gravity stops xfwm4 adding the frame again.
@@ -129,6 +147,20 @@ static void queue_relayout(Panel *p) {
         g_object_set_data_full(G_OBJECT(l->data),"xdesx-relayout",g_memdup2(&r,sizeof(r)),g_free);
     }
     p->relayout_timer=g_timeout_add(500,relayout_windows,p);
+}
+// panel-state names another screen. Its size change may come before or after this: the frames as they were before
+// either (queue_relayout's) are what the windows had on the screen they leave.
+static void screen_changed(Panel *p) {
+    queue_relayout(p);
+    if (!p->remember) return;
+    for (GList *l=wnck_screen_get_windows(p->screen);l;l=l->next) {
+        GdkRectangle *r=g_object_get_data(G_OBJECT(l->data),"xdesx-relayout");
+        Placement *t=g_object_get_data(G_OBJECT(l->data),"xdesx-position");
+        if (!r || !t) continue;
+        if (t->timer) { g_source_remove(t->timer); t->timer=0; }
+        t->x=r->x; t->y=r->y; t->w=r->width; t->h=r->height;
+        remember_geometry(t,p->placed,0);
+    }
 }
 static void stop_tracking(Panel *p) {
     if (p->relayout_timer) g_source_remove(p->relayout_timer);
