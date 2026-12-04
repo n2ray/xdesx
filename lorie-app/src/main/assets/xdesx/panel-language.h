@@ -155,6 +155,7 @@ static const char *T(const char *source) {
         {"渲染分辨率", "Render resolution", "算繪解析度"},
         {"界面大小", "Interface size", "介面大小"},
         {"帧率上限", "Frame rate limit", "影格率上限"},
+        {"自动", "Auto", "自動"},
         {"石墨", "Graphite", "石墨"},
         {"移除", "Remove", "移除"},
         {"移除收藏", "Remove from Favorites", "移除喜好項目"},

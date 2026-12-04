@@ -338,8 +338,8 @@ static void settings_contents(Panel *p) {
     const char *sc[]={T("原生"),T("小"),T("中"),T("大")},*rs[]={T("原生"),"75%","50%"},*sp[]={T("慢"),T("标准"),T("快")},*yn[]={T("开"),T("关")},*ls[]={"2","3","4","6",T("不限")};
     setting_row(view,T("界面大小"),"scale",scales,sc,4,&p->scale);
     setting_row(view,T("渲染分辨率"),"render",renders,rs,3,&p->render);
-    const int rates[]={30,60,120,0};
-    const char *rn[]={"30","60","120",T("不限")};
+    const int rates[]={0,30,60,120};
+    const char *rn[]={T("自动"),"30","60","120"}; // 0: the screen's own refresh rate, not "no limit"
     setting_row(view,T("帧率上限"),"fps",rates,rn,4,&p->fps);
     const int rotations[]={0,1,2,3};
     const char *angles[]={"0°","90°","180°","270°"};
