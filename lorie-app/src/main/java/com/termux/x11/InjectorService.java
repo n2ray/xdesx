@@ -884,6 +884,16 @@ public class InjectorService extends IInjector.Stub {
         }
     }
 
+    @Override public void setVirtualDisplayDensity(int id, int dpi) {
+        synchronized (appDisplays) {
+            VirtualDisplay d = appDisplays.get(id);
+            if (d == null) throw new IllegalArgumentException("no display " + id);
+            android.graphics.Point size = new android.graphics.Point();
+            d.getDisplay().getRealSize(size);
+            d.resize(size.x, size.y, dpi); // the size and the output surface stay what they are
+        }
+    }
+
     /** Without DESTROY_CONTENT_ON_REMOVAL the system moves what is left on them to the phone. */
     // Guarded by appDisplays. A pointer crossing into B must not synthesize key-up in A.
     private final HashMap<Integer,InputInjector> windowInputs = new HashMap<>();

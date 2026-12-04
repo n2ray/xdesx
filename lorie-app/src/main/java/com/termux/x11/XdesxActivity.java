@@ -544,7 +544,6 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                         LorieView.fastestRate(getDisplay()));
                 ((XdesxApp)getApplication()).phoneDesktopId=phoneDisplay;
                 phoneDpi=160;
-                phoneOutput=null;
             }
             if (!injector.movePhoneDesktop(Display.DEFAULT_DISPLAY,phoneDisplay,task)) return false;
             returnedViewerTask=task;
@@ -692,7 +691,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             carActive = false;
             AudioRoute.get(this).setCar(false);
             if (!phoneMode) return;
-            try { if (phoneDisplay >= 0) { injector.setVirtualDisplaySurface(phoneDisplay, null); phoneOutput=null; } }
+            try { if (phoneDisplay >= 0) { injector.setVirtualDisplaySurface(phoneDisplay, null); } }
             catch (RemoteException e) { Log.w("XDesX","detach car surface",e); }
             sizePhoneScreen();
             phoneViewport.setVisibility(View.VISIBLE);
@@ -774,12 +773,10 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                         LorieView.fastestRate(getDisplay()));
                 ((XdesxApp)getApplication()).phoneDesktopId=phoneDisplay;
                 phoneDpi=160;
-                keepPhoneOutput(surface,width,height);
                 place();
             } else {
                 // The density stays what it is: applyDisplay sets this screen's (phoneDensity) once its values are loaded
                 injector.resizeVirtualDisplay(phoneDisplay,width,height,phoneDpi,surface);
-                keepPhoneOutput(surface,width,height);
                 place();
                 applyDisplay();
             }
@@ -792,11 +789,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
     /** The phone desktop display's density, and the output it was last given (null once detached): a density change
      *  must hand the same output back, VirtualDisplay has no resize without one. */
-    private int phoneDpi=160, phoneOutputWidth, phoneOutputHeight;
-    private Surface phoneOutput;
-    private void keepPhoneOutput(Surface surface,int width,int height) {
-        phoneOutput=surface; phoneOutputWidth=width; phoneOutputHeight=height;
-    }
+    private int phoneDpi=160;
     /** 160 while the X desktop is shown there (MainActivity and its LorieView lay out as always). While an Android
      *  app is fullscreen there, the screen's 160 x UI / render, so the app is the X desktop's logical size. MainActivity
      *  is behind it then: an invisible activity is not sent the change, and it takes density changes in place anyway. */
@@ -805,9 +798,11 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         return w!=null && !w.mac() && external>=0 && external==phoneDisplay ? w.fullscreenDpi() : 160;
     }
     private void applyPhoneDensity(int dpi) {
-        if (dpi==phoneDpi || phoneDisplay<0 || injector==null || phoneOutput==null || !phoneOutput.isValid()) return;
+        if (dpi==phoneDpi || phoneDisplay<0 || injector==null) return;
         try {
-            injector.resizeVirtualDisplay(phoneDisplay,phoneOutputWidth,phoneOutputHeight,dpi,phoneOutput);
+            // Only the density: the display keeps its size and whatever output it has (the direct-drawing sink, the
+            // phone surface while an app is fullscreen, the car's). A failure leaves phoneDpi, so the next try repeats.
+            injector.setVirtualDisplayDensity(phoneDisplay,dpi);
             phoneDpi=dpi;
             Log.i("XDesX","phone desktop density "+dpi);
         } catch (RemoteException | RuntimeException e) { Log.w("XDesX","phone desktop density",e); }
@@ -1039,7 +1034,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 if(screenPressed){input.button(1,false);screenPressed=false;}
                 int attached = boundPhoneDisplay;
                 boundPhoneDisplay = Display.INVALID_DISPLAY;
-                if(!carActive && attached>=0 && attached==phoneDisplay && injector!=null) try { injector.setVirtualDisplaySurface(phoneDisplay,null); phoneOutput=null; }
+                if(!carActive && attached>=0 && attached==phoneDisplay && injector!=null) try { injector.setVirtualDisplaySurface(phoneDisplay,null); }
                 catch(RemoteException | RuntimeException e){Log.w("XDesX","detach phone surface",e);}
             }
         });
