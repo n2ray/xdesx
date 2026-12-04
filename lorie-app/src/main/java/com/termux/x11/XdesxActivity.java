@@ -1249,7 +1249,11 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if (displays.getDisplay(id)!=null && ((XdesxApp)getApplication()).deniedDesktopOutputs.add(id)) {
             resumePhoneAfterDenial=!phoneMode && external<0;
             Log.w("XDesX","Desktop handoff to "+id+" failed: "+reason);
-            Toast.makeText(this,com.termux.x11.app.R.string.xu_output_handoff_failed,Toast.LENGTH_LONG).show();
+            // A SecurityException: the system will not host app windows there (mirroring, or a display that cannot
+            // host tasks). Say what to change, once per connection.
+            if (((XdesxApp)getApplication()).toldDesktopOutputs.add(id))
+                Toast.makeText(this,reason.contains("SecurityException") ? com.termux.x11.app.R.string.xu_output_mirror_only
+                        : com.termux.x11.app.R.string.xu_output_handoff_failed,Toast.LENGTH_LONG).show();
         }
         settingsHandler.post(checkWiredViewer);
     }
@@ -1298,6 +1302,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         return false;
     }
 
+    /** A display that refused the desktop changed state: try it again. */
+    void retryOutput() { if (!isFinishing() && !isDestroyed()) place(); }
     private void place() {
         if (isFinishing() || isDestroyed()) return;
         Display wired=output();

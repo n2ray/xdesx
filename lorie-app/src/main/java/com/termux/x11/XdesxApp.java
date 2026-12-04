@@ -56,11 +56,26 @@ public final class XdesxApp extends LorieApp implements Application.ActivityLife
     // Display ids identify a connection. Keep denials across controller recreation, and
     // forget them on unplug even if no activity is listening at the time.
     final java.util.Set<Integer> deniedDesktopOutputs = new java.util.HashSet<>();
+    // Connections whose refusal the user has already been told about: a retry that fails again stays quiet
+    final java.util.Set<Integer> toldDesktopOutputs = new java.util.HashSet<>();
+    private final android.util.SparseLongArray outputRetried = new android.util.SparseLongArray();
     private final android.hardware.display.DisplayManager.DisplayListener outputConnections =
             new android.hardware.display.DisplayManager.DisplayListener() {
         public void onDisplayAdded(int id) {}
-        public void onDisplayChanged(int id) {}
-        public void onDisplayRemoved(int id) { deniedDesktopOutputs.remove(id); }
+        // A refusing display can change state without an unplug (the user switches it from mirror to extend):
+        // forget the refusal and let the controller try again, at most every 5 s per display.
+        public void onDisplayChanged(int id) {
+            long now = android.os.SystemClock.uptimeMillis();
+            if (!deniedDesktopOutputs.contains(id) || now - outputRetried.get(id, -10000) < 5000) return;
+            outputRetried.put(id, now);
+            deniedDesktopOutputs.remove(id);
+            if (desktopController != null) desktopController.retryOutput();
+        }
+        public void onDisplayRemoved(int id) {
+            deniedDesktopOutputs.remove(id);
+            toldDesktopOutputs.remove(id);
+            outputRetried.delete(id);
+        }
     };
 
     XdesxActivity desktopController;

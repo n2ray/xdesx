@@ -56,5 +56,6 @@
     <string name="xu_notification_open_failed">無法在桌面視窗開啟這則通知。</string>
     <string name="xdesx_key_interceptor">xdesx 鍵盤輸入</string>
     <string name="xu_output_handoff_failed">桌面無法在此外接螢幕上開啟，可繼續在手機上使用。</string>
+    <string name="xu_output_mirror_only">這塊外接螢幕目前只鏡像手機，桌面無法在上面開啟。請在系統設定中將其改為「延伸」或桌面模式，xdesx 會自動把桌面移過去。</string>
     <string name="xu_phone_landscape_trackpad">橫向觸控板模式</string>
 </resources>

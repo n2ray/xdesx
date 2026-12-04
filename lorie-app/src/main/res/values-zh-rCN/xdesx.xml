@@ -56,6 +56,7 @@
     <string name="xu_notification_open_failed">无法在桌面窗口打开这条通知。</string>
     <string name="xdesx_key_interceptor">xdesx 键盘输入</string>
     <string name="xu_output_handoff_failed">桌面无法在这块外屏上打开，可继续在手机上使用。</string>
+    <string name="xu_output_mirror_only">这块外屏目前只镜像手机，桌面无法在上面打开。请在系统设置里把它改成“扩展”或桌面模式，xdesx 会自动把桌面移过去。</string>
     <string name="xu_phone_landscape_trackpad">横屏触摸板模式</string>
     <string name="xu_window_input_unavailable">无法将键鼠直通到这个窗口。</string>
 </resources>
