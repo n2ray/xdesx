@@ -8,7 +8,6 @@ import android.media.AudioManager;
 import android.os.*;
 import android.text.format.DateFormat;
 import android.util.Log;
-import android.view.Display;
 
 import java.io.File;
 import java.io.IOException;
@@ -109,12 +108,23 @@ final class XdesxPanelState {
     static String imeKey(String id) {
         return java.util.UUID.nameUUIDFromBytes(id.getBytes(StandardCharsets.UTF_8)).toString().replace("-", "");
     }
-    void screen(Display d) {
-        profile = AppDisplay.PHONE_DESKTOP.equals(d.getName()) ? "phone-desktop" : ScreenProfiles.wiredKey(d);
-        layoutKey=java.util.UUID.nameUUIDFromBytes(profile.getBytes(StandardCharsets.UTF_8)).toString();
-        scale = prefs.getInt(profile + "/scale", 133);
-        render = prefs.getInt(profile + "/render", 100);
+    /** The phone desktop is two screens, one per orientation, and the car one more; an external screen is
+     *  ScreenProfiles.wiredKey. Before, the phone and the car shared PHONE. */
+    static final String PHONE = "phone-desktop", PHONE_PORTRAIT = "phone-portrait", PHONE_LANDSCAPE = "phone-landscape",
+            CAR = "car";
+
+    /** Loads the render and UI size of screen key, saved by save(). False if it already was the screen. */
+    boolean screen(String key) {
+        if (key.equals(profile)) return false;
+        profile = key;
+        // Not a wired key: one of the phone's screens. Their values start from the single phone value of before,
+        // and their windows keep one remembered placement (panel-layout.h), as before.
+        String shared = key.startsWith("w:") ? key : PHONE;
+        layoutKey=java.util.UUID.nameUUIDFromBytes(shared.getBytes(StandardCharsets.UTF_8)).toString();
+        scale = prefs.getInt(key + "/scale", prefs.getInt(shared + "/scale", 133));
+        render = prefs.getInt(key + "/render", prefs.getInt(shared + "/render", 100));
         publish();
+        return true;
     }
     void saveOptions() {
         prefs.edit().putInt("language",language).putInt("appearance",appearance).putInt("mouse",mouseSpeed).putInt("pad",padSpeed).putInt("limit",limit)

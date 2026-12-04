@@ -1411,7 +1411,6 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         MainActivity.displayAllowed=id -> id==WirelessDisplay.displayId() || id==app.phoneDesktopId || (!app.deniedDesktopOutputs.contains(id) && TargetDisplay.allowsDesktop(app,id));
         settingsHandler.removeCallbacks(revertRotation);
         attachRotation();
-        panel.screen(d);
         applyDisplay();
         Prefs prefs=((LorieApp)getApplication()).getPrefs(createDisplayContext(d));
         prefs.pointerCapture.put(false);
@@ -1484,6 +1483,15 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         try { injector.resizeXdesxFullscreen(fullWindow.displayId(),external,px.x,px.y,rotated); }
         catch(RemoteException e){Log.w("XDesX","resize fullscreen input",e);}
     }
+    /** Whose render % and UI size apply on d: an external screen's own, or the phone's in its current orientation
+     *  (sizePhoneScreen's), or the car's. */
+    private String screenKey(Display d) {
+        if (!AppDisplay.PHONE_DESKTOP.equals(d.getName())) return ScreenProfiles.wiredKey(d);
+        if (carActive) return XdesxPanelState.CAR;
+        android.graphics.Rect bounds=getWindowManager().getCurrentWindowMetrics().getBounds();
+        return bounds.width()>bounds.height() ? XdesxPanelState.PHONE_LANDSCAPE : XdesxPanelState.PHONE_PORTRAIT;
+    }
+    int uiScale() { return panel==null ? 100 : panel.scale; }
     private void applyDisplay() { applyDisplay(false); }
     private void applyDisplay(boolean onlyGeometryChanges) {
         Display d=displays.getDisplay(external);
@@ -1499,6 +1507,13 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if (changed) {
             if (toolbar!=null) toolbar.geometryChanged();
             updateFullscreenGeometry(px,rotated);
+        }
+        if (panel.screen(screenKey(d))) {
+            // The screen's own saved values are loaded together with its size: one X resize. A render % still
+            // being tried belonged to the screen before and is dropped with it.
+            settingsHandler.removeCallbacks(revertRender);
+            savedRender=0;
+            for (XdesxWindow window:windows.values()) window.density(Math.round(160*panel.scale/100f));
         }
         Prefs prefs=((LorieApp)getApplication()).getPrefs(createDisplayContext(d));
         int w=Math.max(1,Math.round(px.x*panel.render/100f)), h=Math.max(1,Math.round(px.y*panel.render/100f));
