@@ -213,8 +213,10 @@ public class MainActivity extends AppCompatActivity {
         IntPredicate allowed = displayAllowed;
         // xdesx presents X inside the controller's SurfaceView on a private display.
         // Android may reparent this viewer to display 0 before the HDMI removal callback.
-        boolean misplacedViewer = getIntent().getBooleanExtra("xdesx_quiet", false)
-                && d != null && d.getDisplayId() == Display.DEFAULT_DISPLAY;
+        boolean quiet = getIntent().getBooleanExtra("xdesx_quiet", false);
+        boolean misplacedViewer = quiet && d != null && d.getDisplayId() == Display.DEFAULT_DISPLAY;
+        if (quiet)
+            hideInTransit(misplacedViewer || (d != null && !d.isValid()));
         if (misplacedViewer && returnDesktopViewer != null && returnDesktopViewer.test(getTaskId()))
             return true;
         // Unplugged under us: Android is moving this task, and getDisplay() still names the removed display until the
@@ -228,6 +230,22 @@ public class MainActivity extends AppCompatActivity {
         finish();
         if (misplacedViewer) overridePendingTransition(0, 0);
         return false;
+    }
+
+    private boolean hiddenInTransit;
+
+    /**
+     * An unplugged screen's viewer is put on top of the phone's own display before xdesx moves it on to the phone
+     * desktop, and covered the phone controller there. Meanwhile it draws nothing (the window, its SurfaceView too, is
+     * hidden) and does not occlude what is below, so the controller stays on screen. Shown again wherever it lands.
+     */
+    private void hideInTransit(boolean hide) {
+        // No window yet (onCreate, before setContentView): onResume, before the first frame, decides
+        if (hide == hiddenInTransit || getWindow().peekDecorView() == null)
+            return;
+        hiddenInTransit = hide;
+        getWindow().getDecorView().setVisibility(hide ? View.INVISIBLE : View.VISIBLE);
+        setTranslucent(hide);
     }
 
     /** Redirects a tagged intent that landed on plain MainActivity to MainActivityTagged. Returns the parsed tag, or null if it relaunched. */
