@@ -1186,7 +1186,7 @@ static void lorieWorkingQueueCallback(int fd, int __unused ready, void __unused 
     lorieDrainWindowsRequests();
 }
 
-void lorieChoreographerFrameCallback(__unused long t, __unused AChoreographer* d) {
+void lorieChoreographerFrameCallback(long t, __unused AChoreographer* d) {
     Bool more;
 
     pthread_mutex_lock(&lorieFrameLock);
@@ -1205,9 +1205,10 @@ void lorieChoreographerFrameCallback(__unused long t, __unused AChoreographer* d
         // refreshes faster than the X screen's reported rate, only one tick per X frame is used
         // (this used to be limited to 30 Hz and less); a slower phone can not be sped up here.
         // The margin is an eighth of a frame, so that vsync jitter can't push a tick into the
-        // next one.
+        // next one. Measured on the vsync's own timestamp, not when the callback happens to run: late callbacks
+        // (a busy looper) pushed ticks past the margin, and a 60 Hz desktop on a 120 Hz phone got ~51 ticks a second.
         static uint64_t lastTick;
-        uint64_t now = GetTimeInMicros();
+        uint64_t now = t > 0 ? (uint64_t) t / 1000 : GetTimeInMicros();
         if (now - lastTick >= pvfb->vblank_interval - pvfb->vblank_interval / 8) {
             lastTick = now;
             QueueWorkProc(lorieRedraw, NULL, NULL);
