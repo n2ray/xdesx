@@ -152,7 +152,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         syncDesktopKeys();
         android.graphics.Point size=outputSize(d);
         int enteringRotation=d.getRotation();
-        View arrow=CursorOverlay.arrow(this,panel.scale/100f);
+        View arrow=CursorOverlay.arrow(this,panel.scale/(float)Math.max(25,panel.render)); // the app's dp: scale/render px
         int side=arrow.getLayoutParams().width;
         arrow.layout(0,0,side,side);
         android.graphics.Bitmap cursor=android.graphics.Bitmap.createBitmap(side,side,android.graphics.Bitmap.Config.ARGB_8888);
@@ -1563,6 +1563,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
     private void applyDisplay() { applyDisplay(false); }
     private void applyDisplay(boolean onlyGeometryChanges) {
+        readCursorShape(); // the hardware cursor's size follows this screen's render %
         Display d=displays.getDisplay(external);
         if (d==null) return;
         android.graphics.Point px=outputSize(d);
@@ -1663,7 +1664,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
     private void readCursorShape() {
         File file=new File(getFilesDir(),"xd/run/cursor-image");
-        if(file.length()>16+256*256*4) return;
+        if(!file.isFile() || file.length()>16+256*256*4) return;
         try(java.io.DataInputStream in=new java.io.DataInputStream(new java.io.BufferedInputStream(new java.io.FileInputStream(file)))) {
             int w=in.readInt(),h=in.readInt(),x=in.readInt(),y=in.readInt();
             if(w<1 || h<1 || w>256 || h>256 || x<0 || y<0 || x>=w || y>=h) return;
@@ -1677,6 +1678,13 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 pixels[i]=argb;
             }
             android.graphics.Bitmap bitmap=android.graphics.Bitmap.createBitmap(pixels,w,h,android.graphics.Bitmap.Config.ARGB_8888);
+            // In X pixels; the screen shows an X pixel as 100/render of its own
+            float k=100f/Math.max(25,panel.render);
+            if (k!=1f) {
+                int sw=Math.max(1,Math.round(w*k)), sh=Math.max(1,Math.round(h*k));
+                bitmap=android.graphics.Bitmap.createScaledBitmap(bitmap,sw,sh,true);
+                x=Math.min(sw-1,Math.round(x*k)); y=Math.min(sh-1,Math.round(y*k));
+            }
             MainActivity.xdesxShape(android.view.PointerIcon.create(bitmap,x,y));
         } catch(IOException | IllegalArgumentException e){Log.w("XDesX","cursor image",e);}
     }

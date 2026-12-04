@@ -444,12 +444,11 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         // made the system leave the whole window out of the composition) is gathered again only after a layout
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) arrow.getLayoutParams();
         CursorUpdates.Shape shape = shownShape;
-        float sx = (float) view.getWidth() / session.width;
-        float sy = (float) view.getHeight() / session.height;
-        int w = shape == null ? arrow.w() : Math.max(1, Math.round(shape.bitmap.getWidth() * sx));
-        int h = shape == null ? arrow.h() : Math.max(1, Math.round(shape.bitmap.getHeight() * sy));
-        int left = Math.round(view.getLeft() + (float) pointerX * view.getWidth() / session.width - (shape == null ? arrow.tip : shape.hotX * sx));
-        int top = Math.round(view.getTop() + (float) pointerY * view.getHeight() / session.height - (shape == null ? arrow.tip : shape.hotY * sy));
+        // shownShape is already in view pixels (updateCursor scales it like the picture)
+        int w = shape == null ? arrow.w() : shape.bitmap.getWidth();
+        int h = shape == null ? arrow.h() : shape.bitmap.getHeight();
+        int left = Math.round(view.getLeft() + (float) pointerX * view.getWidth() / session.width - (shape == null ? arrow.tip : shape.hotX));
+        int top = Math.round(view.getTop() + (float) pointerY * view.getHeight() / session.height - (shape == null ? arrow.tip : shape.hotY));
         if (lp.leftMargin != left || lp.topMargin != top || lp.width != w || lp.height != h) {
             lp.width = w;
             lp.height = h;
