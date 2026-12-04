@@ -88,7 +88,7 @@ final class XdesxWindow {
         try {
             if (enter && !mac()) {
                 densityTarget=external;
-                HdmiScale.enter(context,injector,external,dpi);
+                HdmiScale.enter(context,injector,external,fullscreenDpi()); // a no-op on the phone desktop's virtual display
             }
             if (syncGameMode) {
                 int sourceWidth=enter?width:reader.getWidth(), sourceHeight=enter?height:reader.getHeight();
@@ -250,15 +250,21 @@ final class XdesxWindow {
             injector.xdesxWindowFocus(display,false);
         }
     }
-    private int dpi=160;
-    synchronized void density(int value) {
+    // The window's density is in X pixels; render is the % of the screen's pixels that are X pixels.
+    private volatile int dpi=160, render=100;
+    /** Its density fullscreen on a screen: the window's in screen pixels, so its dp size is the X desktop's
+     *  (screen pixels x render / UI): 160 x UI / render, with the app's own android-dpi override carried along. */
+    int fullscreenDpi() { return fullscreenDpi(dpi,render); }
+    private static int fullscreenDpi(int dpi,int render) { return Math.round(dpi*100f/Math.max(1,render)); }
+    synchronized void density(int value,int render) {
         int next=effectiveDpi(value);
-        if (stopped || dpi==next) return;
-        if (reader==null || display<0) { dpi=next; return; }
+        if (stopped || (dpi==next && this.render==render)) return;
+        if (reader==null || display<0) { dpi=next; this.render=render; return; }
         try {
-            injector.resizeVirtualDisplay(display,reader.getWidth(),reader.getHeight(),next,minimized?null:reader.getSurface());
-            if (nativeFullscreen && densityTarget>0) HdmiScale.enter(context,injector,densityTarget,next);
+            if (dpi!=next) injector.resizeVirtualDisplay(display,reader.getWidth(),reader.getHeight(),next,minimized?null:reader.getSurface());
+            if (nativeFullscreen && densityTarget>0) HdmiScale.enter(context,injector,densityTarget,fullscreenDpi(next,render));
             dpi=next;
+            this.render=render;
         }
         catch (RemoteException e) { Log.w("XDesX","window density",e); }
     }

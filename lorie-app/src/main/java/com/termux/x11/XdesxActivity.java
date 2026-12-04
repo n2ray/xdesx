@@ -158,6 +158,9 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         android.graphics.Bitmap cursor=android.graphics.Bitmap.createBitmap(side,side,android.graphics.Bitmap.Config.ARGB_8888);
         arrow.draw(new android.graphics.Canvas(cursor));
         final int target=external, hotspot=CursorOverlay.arrowTipX(arrow);
+        // Like HdmiScale on HDMI: the app arrives at its density instead of being reconfigured (or relaunched) after.
+        // Leaving, the phone desktop gets 160 back once the app is gone (below).
+        if (fullWindow==null && !w.mac() && target==phoneDisplay) applyPhoneDensity(w.fullscreenDpi());
         new Thread(() -> {
             boolean ok=false;
             try { service.setMouseSpeed(panel.mouseSpeed / 100f); ok=w.toggle(target,cursor,hotspot,size.x,size.y); }
@@ -173,6 +176,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                     w.cancelInitialFullscreen();
                     error(getString(com.termux.x11.app.R.string.xu_switch_task,w.label()));
                 }
+                applyPhoneDensity(phoneDensity()); // 160 again after leaving or a failed move
                 if (displays.getDisplay(target)==null && external==target) {
                     onDisplayRemoved(target);
                     return;
@@ -539,6 +543,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                         bounds.width()>bounds.height()?bounds.height():Math.max(1,bounds.height()/2),160,null,
                         LorieView.fastestRate(getDisplay()));
                 ((XdesxApp)getApplication()).phoneDesktopId=phoneDisplay;
+                phoneDpi=160;
+                phoneOutput=null;
             }
             if (!injector.movePhoneDesktop(Display.DEFAULT_DISPLAY,phoneDisplay,task)) return false;
             returnedViewerTask=task;
@@ -686,7 +692,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             carActive = false;
             AudioRoute.get(this).setCar(false);
             if (!phoneMode) return;
-            try { if (phoneDisplay >= 0) injector.setVirtualDisplaySurface(phoneDisplay, null); }
+            try { if (phoneDisplay >= 0) { injector.setVirtualDisplaySurface(phoneDisplay, null); phoneOutput=null; } }
             catch (RemoteException e) { Log.w("XDesX","detach car surface",e); }
             sizePhoneScreen();
             phoneViewport.setVisibility(View.VISIBLE);
@@ -767,9 +773,13 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 phoneDisplay=injector.createVirtualDisplay(AppDisplay.PHONE_DESKTOP,width,height,160,surface,
                         LorieView.fastestRate(getDisplay()));
                 ((XdesxApp)getApplication()).phoneDesktopId=phoneDisplay;
+                phoneDpi=160;
+                keepPhoneOutput(surface,width,height);
                 place();
             } else {
-                injector.resizeVirtualDisplay(phoneDisplay,width,height,160,surface);
+                // The density stays what it is: applyDisplay sets this screen's (phoneDensity) once its values are loaded
+                injector.resizeVirtualDisplay(phoneDisplay,width,height,phoneDpi,surface);
+                keepPhoneOutput(surface,width,height);
                 place();
                 applyDisplay();
             }
@@ -779,6 +789,35 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             hidePhoneDesktop(false);
             place();
         }
+    }
+    /** The phone desktop display's density, and the output it was last given (null once detached): a density change
+     *  must hand the same output back, VirtualDisplay has no resize without one. */
+    private int phoneDpi=160, phoneOutputWidth, phoneOutputHeight;
+    private Surface phoneOutput;
+    private void keepPhoneOutput(Surface surface,int width,int height) {
+        phoneOutput=surface; phoneOutputWidth=width; phoneOutputHeight=height;
+    }
+    /** 160 while the X desktop is shown there (MainActivity and its LorieView lay out as always). While an Android
+     *  app is fullscreen there, the screen's 160 x UI / render, so the app is the X desktop's logical size. MainActivity
+     *  is behind it then: an invisible activity is not sent the change, and it takes density changes in place anyway. */
+    private int phoneDensity() {
+        XdesxWindow w=fullWindow;
+        return w!=null && !w.mac() && external>=0 && external==phoneDisplay ? w.fullscreenDpi() : 160;
+    }
+    private void applyPhoneDensity(int dpi) {
+        if (dpi==phoneDpi || phoneDisplay<0 || injector==null || phoneOutput==null || !phoneOutput.isValid()) return;
+        try {
+            injector.resizeVirtualDisplay(phoneDisplay,phoneOutputWidth,phoneOutputHeight,dpi,phoneOutput);
+            phoneDpi=dpi;
+            Log.i("XDesX","phone desktop density "+dpi);
+        } catch (RemoteException | RuntimeException e) { Log.w("XDesX","phone desktop density",e); }
+    }
+    /** Every Android app's density from this screen's UI size and render %: windows in X pixels, fullscreen in the
+     *  screen's (on HDMI through HdmiScale, on the phone desktop's display here). */
+    private void appDensity() {
+        int dpi=Math.round(160*panel.scale/100f);
+        for (XdesxWindow w:windows.values()) w.density(dpi,panel.render);
+        applyPhoneDensity(phoneDensity());
     }
     private int phoneScrollDisplay=Display.INVALID_DISPLAY;
     private XdesxWindow phoneScrollWindow;
@@ -1000,7 +1039,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 if(screenPressed){input.button(1,false);screenPressed=false;}
                 int attached = boundPhoneDisplay;
                 boundPhoneDisplay = Display.INVALID_DISPLAY;
-                if(!carActive && attached>=0 && attached==phoneDisplay && injector!=null) try { injector.setVirtualDisplaySurface(phoneDisplay,null); }
+                if(!carActive && attached>=0 && attached==phoneDisplay && injector!=null) try { injector.setVirtualDisplaySurface(phoneDisplay,null); phoneOutput=null; }
                 catch(RemoteException | RuntimeException e){Log.w("XDesX","detach phone surface",e);}
             }
         });
@@ -1541,8 +1580,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             // being tried belonged to the screen before and is dropped with it.
             settingsHandler.removeCallbacks(revertRender);
             savedRender=0;
-            for (XdesxWindow window:windows.values()) window.density(Math.round(160*panel.scale/100f));
         }
+        appDensity(); // also after a UI size or render % change: unchanged values cost nothing
         capDesktop();
         Prefs prefs=((LorieApp)getApplication()).getPrefs(createDisplayContext(d));
         int w=Math.max(1,Math.round(px.x*panel.render/100f)), h=Math.max(1,Math.round(px.y*panel.render/100f));
@@ -1711,7 +1750,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             return;
         }
         if (action.equals("app-density")) {
-            for (XdesxWindow window : windows.values()) window.density(Math.round(160*panel.scale/100f));
+            appDensity();
             return;
         }
         if (action.startsWith("volume-")) {
@@ -1742,7 +1781,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if (action.equals("recover")) {
             settingsHandler.removeCallbacks(revertRender);
             savedRender=0; panel.render=100; panel.scale=100; panel.save(); applyDisplay();
-            for(XdesxWindow w:windows.values()) w.density(160);
+            appDensity(); // already done unless applyDisplay found no screen
             return;
         }
         String[] parts=action.split("-",2);
@@ -1787,7 +1826,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             panel.scale=value;
             panel.save();
             applyDisplay();
-            for (XdesxWindow w:windows.values()) w.density(Math.round(160*value/100f));
+            appDensity(); // already done unless applyDisplay found no screen
         } else if (parts[0].equals("render") && panel.render!=value) {
             if (savedRender==0) savedRender=panel.render;
             panel.render=value;
@@ -2004,6 +2043,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 if (closed!=null && closed==fullWindow) {
                     if (phoneViewport!=null) phoneViewport.cancelGestures();
                     fullWindow=null;
+                    applyPhoneDensity(phoneDensity());
                     closeToolbar(); refreshPhoneControls(); syncDesktopKeys(); capture();
                 }
                 panel.opened=androidWindowCount(); panel.publish();
@@ -2017,7 +2057,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 resizeRequests.remove(identity);
             }
         });
-        w.density(Math.round(160*panel.scale/100f));
+        w.density(Math.round(160*panel.scale/100f),panel.render);
         windows.put(key,w);
         updateDesktopRefresh();
         w.setRefreshPaused(refreshPaused);
