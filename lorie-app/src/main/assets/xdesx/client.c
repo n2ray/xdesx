@@ -492,7 +492,7 @@ int main(int argc, char **argv) {
         if (fds[3].revents && fence<0) { // one frame at a time: Android waits for the ack
             if (android_frame(d,conn,win,gc,stream,&fence)) return 1;
             fds[4].fd=fence;
-            fds[3].fd=-1; // a hangup or early data would wake poll at once until the fence signals
+            if (fence>=0) fds[3].fd=-1; // a hangup or early data would wake poll at once until the fence signals
         }
         if (!(fds[1].revents & POLLIN)) continue;
         int peer = accept(listener, NULL, NULL);
