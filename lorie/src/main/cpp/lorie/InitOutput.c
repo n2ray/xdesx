@@ -1112,6 +1112,20 @@ static Bool lorieRRScreenSetSize(ScreenPtr pScreen, CARD16 width, CARD16 height,
     update_desktop_dimensions();
     pvfb->state->cursor.moved = TRUE;
 
+    // tod: the renderer refuses the old root's vetrina at the new size and waits for another one, which only a
+    // shown publish gives. Show the whole new root now: waiting for damage and a refresh tick left the screen frozen
+    // or black after a resize under a fullscreen game that did not redraw (phone to HDMI, render scale).
+    if (todGlamorAttivo()) {
+        RegionRec all;
+        RegionInit(&all, &box, 1);
+        if (todGlamorPubblica(newPixmap, &all)) {
+            DamageEmpty(pvfb->damage);
+            if (!lorieShowRoot())
+                lorieShowTimer = TimerSet(lorieShowTimer, 0, 1, lorieShowRootTimer, NULL);
+        }
+        RegionUninit(&all);
+    }
+
     return TRUE;
 }
 
