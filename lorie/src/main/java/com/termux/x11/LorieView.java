@@ -564,19 +564,31 @@ public class LorieView extends SurfaceView implements InputStub {
     private static volatile int cappedDisplay = Display.INVALID_DISPLAY;
     private static volatile int cappedFramerate;
 
-    /** The X desktop runs at no more than this on that display, whatever the display says. INVALID_DISPLAY for none. */
+    /** The X desktop runs at no more than framerate (0: no limit) on that display, whatever the display says.
+     *  INVALID_DISPLAY for none. Applies at once: the X server paces Present and vblank by the rate it is sent. */
     public static void capFramerate(int displayId, int framerate) {
+        if (displayId == cappedDisplay && framerate == cappedFramerate) return;
         cappedFramerate = framerate;
         cappedDisplay = displayId;
+        for (MainActivity a : MainActivity.getInstances()) {
+            LorieView v = a.getLorieView();
+            if (v != null && v.p.x > 0 && v.p.y > 0) v.sendWindowChange();
+        }
+    }
+
+    /** fastestRate, held to the limit when the X desktop on displayId is capped (capFramerate). */
+    public static float desktopRate(Display display, int displayId) {
+        float rate = fastestRate(display);
+        int cap = cappedFramerate;
+        return displayId == cappedDisplay && cap > 0 ? Math.min(rate, cap) : rate;
     }
 
     private void sendWindowChange() {
         String name;
         // The rate the surface asked for, not the current one: when this runs the panel may still be at 60 Hz before the
         // vote takes effect, and the X server would then pace itself at 60 for good. Its ticks follow the real screen.
-        int framerate = (int) (getDisplay() != null ? fastestRate(getDisplay()) : 30);
-        if (getDisplay() != null && getDisplay().getDisplayId() == cappedDisplay)
-            framerate = Math.min(framerate, cappedFramerate);
+        Display d = getDisplay();
+        int framerate = (int) (d != null ? desktopRate(d, d.getDisplayId()) : 30);
 
         if (getDisplay() == null || getDisplay().getDisplayId() == Display.DEFAULT_DISPLAY)
             name = "builtin";

@@ -1287,7 +1287,7 @@ static Bool lorieScreenInit(ScreenPtr pScreen, unused int argc, unused char **ar
 void lorieConfigureNotify(int width, int height, int framerate, int dpi, size_t name_size, char* name) {
     ScreenPtr pScreen = pScreenPtr;
     RROutputPtr output = RRFirstOutput(pScreen);
-    Bool sizeChanges;
+    Bool sizeChanges, rateChanges;
     framerate = framerate ? framerate : 30;
 
     if (output && name) {
@@ -1300,7 +1300,8 @@ void lorieConfigureNotify(int width, int height, int framerate, int dpi, size_t 
         output->nameLength = strlen(output->name);
     }
 
-    sizeChanges = output && width && height && (pScreen->width != width || pScreen->height != height || pvfb->root.framerate != framerate);
+    sizeChanges = output && width && height && (pScreen->width != width || pScreen->height != height);
+    rateChanges = output && width && height && pvfb->root.framerate != framerate;
 
     // XDesk: the DPI XDesk worked out for this screen (DISPLAY.md §4.1), 0 from an app that does not send one. It is
     // the physical size X reports (xdpyinfo, toolkits without Xft.dpi); only sent when it changes, never per frame
@@ -1315,16 +1316,19 @@ void lorieConfigureNotify(int width, int height, int framerate, int dpi, size_t 
         }
     }
 
-    if (sizeChanges) {
-        CARD32 mmWidth, mmHeight;
+    // XDesk: a new frame rate alone (the frame rate limit, or another screen at the same size) only changes the
+    // mode's refresh and the vblank pace. RRScreenSizeSet would replace the root pixmap for nothing.
+    if (sizeChanges || rateChanges) {
         RRModePtr mode = lorieCvt(width, height, framerate);
-        mmWidth = ((double) (mode->mode.width)) * 25.4 / monitorResolution;
-        mmHeight = ((double) (mode->mode.height)) * 25.4 / monitorResolution;
         RROutputSetModes(output, &mode, 1, 0);
         RRCrtcNotify(RRFirstEnabledCrtc(pScreen), mode, 0, 0, RR_Rotate_0, NULL, 1, &output);
-        RRScreenSizeSet(pScreen, mode->mode.width, mode->mode.height, mmWidth, mmHeight);
+        if (sizeChanges) {
+            CARD32 mmWidth = ((double) (mode->mode.width)) * 25.4 / monitorResolution;
+            CARD32 mmHeight = ((double) (mode->mode.height)) * 25.4 / monitorResolution;
+            RRScreenSizeSet(pScreen, mode->mode.width, mode->mode.height, mmWidth, mmHeight);
+        }
 
-        log(VERBOSE, "New reported framerate is %d", framerate);
+        log(INFO, "X screen frame rate %d", framerate);
         pvfb->root.framerate = framerate;
         pvfb->vblank_interval = 1000000 / pvfb->root.framerate;
     }
