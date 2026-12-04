@@ -158,6 +158,7 @@ public class MainActivity extends AppCompatActivity {
     /** Run when a window moves to another display. It handles every config change, so it moves without a stop and
      *  start, which is what the app module otherwise follows. Main thread. */
     public static volatile Runnable displayMoved;
+    private int lastDisplayId = -1;
     private String screenIdleTimeoutArmedMode = null; // numeric screenIdleTimeout mode the pending idle check reflects, or null if none pending
     private final Runnable screenIdleTimeoutCheck = this::checkScreenIdleTimeout;
     /** The server writes a heartbeat every second; checking it every 200 ms only woke the main thread up. */
@@ -1273,6 +1274,13 @@ public class MainActivity extends AppCompatActivity {
     @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        // A move to another display arrives here (View.onMovedToDisplay is not public API)
+        int display = getDisplay() != null ? getDisplay().getDisplayId() : -1;
+        if (display != lastDisplayId) {
+            lastDisplayId = display;
+            Runnable moved = displayMoved;
+            if (moved != null) moved.run();
+        }
         // Moving to another display comes here, the window handles that change itself
         if (redirected || !onAllowedDisplay())
             return;
