@@ -355,7 +355,7 @@ public class LorieView extends SurfaceView implements InputStub {
     /** Ask for the display's fastest refresh rate at its resolution. Without a vote MIUI keeps an app at 60 Hz on a
      *  120 Hz phone. SurfaceFlinger counts the vote only while the layer posts frames, so an idle desktop does not hold
      *  the panel at 120 Hz. Seamless changes only: a full mode set would blank the screen. */
-    static void preferFastestRate(Surface surface, Display display) {
+    public static void preferFastestRate(Surface surface, Display display) {
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S
             || surface == null || !surface.isValid() || display == null) return;
         try {
@@ -366,7 +366,7 @@ public class LorieView extends SurfaceView implements InputStub {
     }
 
     /** The fastest rate the display reaches seamlessly at its resolution: what preferFastestRate asks for. */
-    static float fastestRate(Display display) {
+    public static float fastestRate(Display display) {
         Display.Mode now = display.getMode();
         float fastest = now.getRefreshRate();
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S)

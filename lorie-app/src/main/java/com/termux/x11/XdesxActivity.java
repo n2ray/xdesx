@@ -525,7 +525,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 // Move the viewer first; phoneSurface attaches the real surface and dimensions.
                 android.graphics.Rect bounds=getWindowManager().getCurrentWindowMetrics().getBounds();
                 phoneDisplay=injector.createVirtualDisplay(AppDisplay.PHONE_DESKTOP,bounds.width(),
-                        bounds.width()>bounds.height()?bounds.height():Math.max(1,bounds.height()/2),160,null,0);
+                        bounds.width()>bounds.height()?bounds.height():Math.max(1,bounds.height()/2),160,null,
+                        LorieView.fastestRate(getDisplay()));
                 ((XdesxApp)getApplication()).phoneDesktopId=phoneDisplay;
             }
             if (!injector.movePhoneDesktop(Display.DEFAULT_DISPLAY,phoneDisplay,task)) return false;
@@ -695,6 +696,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         android.graphics.Rect frame = holder.getSurfaceFrame();
         int width = frame.width(), height = frame.height();
         if (width <= 0 || height <= 0) return;
+        LorieView.preferFastestRate(surface, getDisplay());
         if (!force && phoneDisplay >= 0 && boundPhoneDisplay == phoneDisplay &&
                 width == boundWidth && height == boundHeight) return;
         desktopSurface(surface, width, height);
@@ -708,7 +710,9 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if (!phoneMode || injector==null || isFinishing() || isDestroyed()) return;
         try {
             if (phoneDisplay<0) {
-                phoneDisplay=injector.createVirtualDisplay(AppDisplay.PHONE_DESKTOP,width,height,160,surface,0);
+                // At the panel's fastest rate: a virtual display defaults to 60 Hz, and the desktop inside it follows its display
+                phoneDisplay=injector.createVirtualDisplay(AppDisplay.PHONE_DESKTOP,width,height,160,surface,
+                        LorieView.fastestRate(getDisplay()));
                 ((XdesxApp)getApplication()).phoneDesktopId=phoneDisplay;
                 place();
             } else {
