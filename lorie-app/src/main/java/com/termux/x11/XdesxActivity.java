@@ -1180,6 +1180,9 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
+        // The viewer passing through this display on unplug takes the focus for a moment, and the system then shows
+        // its bars over the desktop: hide them again, as onCreate does, whenever the focus comes back
+        if(focused) getWindow().getDecorView().setSystemUiVisibility(5894);
         if(focused) capture(); else { leavingGameTouch=false; releasePhoneKeys(-1); if(mouse!=null) mouse.releaseMouse(); }
     }
     private ActivationPage activation;
