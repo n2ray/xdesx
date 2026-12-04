@@ -236,6 +236,7 @@ final class XdesxWindow {
             if (display>=0) try { injector.releaseXdesxDisplay(display); } catch(Exception ignored) {}
             frames.quitSafely();
             try { frames.join(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            if (stream!=null) try { stream.close(); } catch (IOException ignored) {}
             if (reader!=null) reader.close();
             finished.run();
         }
@@ -359,9 +360,65 @@ final class XdesxWindow {
         });
     }
 
+    // The frame stream to the window's X client (frames thread). The client imports each buffer once, by id,
+    // and acks a frame once X's GPU is done with everything up to it: the image shown before may be reused
+    // then, the one just shown stays held so X can draw it again on Expose. One frame is in flight at a time.
+    private ParcelFileDescriptor stream;
+    private ImageReader streamReader;
+    private final java.util.Set<Long> imported=new java.util.HashSet<>();
+    private Image shown, sent;
+    private static native int sendBuffer(HardwareBuffer buffer,int fd);
+    private static native long bufferId(HardwareBuffer buffer);
+
+    private void write(int... words) throws Exception {
+        java.nio.ByteBuffer bytes=java.nio.ByteBuffer.allocate(4*words.length);
+        for (int word:words) bytes.putInt(word);
+        byte[] data=bytes.array();
+        for (int done=0; done<data.length; ) done+=Os.write(stream.getFileDescriptor(),data,done,data.length-done);
+    }
+
+    private void send(ImageReader src,HardwareBuffer buffer) throws Exception {
+        if (stream==null) {
+            try { System.loadLibrary("xdesk_android_frame"); }
+            catch (UnsatisfiedLinkError e) { throw new IOException("missing AHardwareBuffer sender",e); }
+            stream=server.xdesxSocket(key);
+            write(-1,1);
+            Looper.myLooper().getQueue().addOnFileDescriptorEventListener(stream.getFileDescriptor(),
+                MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT,this::ack);
+        }
+        long id=bufferId(buffer);
+        boolean known=src==streamReader && id!=0 && imported.contains(id);
+        if (!known && (src!=streamReader || id==0 || imported.size()>=8)) {
+            write(3,0,0,0,0); // the client keeps at most 8
+            imported.clear();
+            streamReader=src;
+        }
+        write(known?1:2,buffer.getWidth(),buffer.getHeight(),(int)(id>>>32),(int)id);
+        if (known) return;
+        if (sendBuffer(buffer,stream.getFd())!=0) throw new IOException("AHardwareBuffer not sent");
+        imported.add(id);
+    }
+
+    private int ack(FileDescriptor fd,int events) {
+        if (stopped) return 0;
+        try {
+            if ((events & MessageQueue.OnFileDescriptorEventListener.EVENT_ERROR)!=0 || Os.read(fd,new byte[1],0,1)!=1)
+                throw new EOFException("X client closed the frame stream");
+        } catch (Exception e) {
+            if (!stopped) { Log.e("XDesX","frame ack "+component,e); stop(); }
+            return 0;
+        }
+        if (shown!=null) shown.close();
+        shown=sent;
+        sent=null;
+        ImageReader current=reader;
+        if (current!=null) frame(current);
+        return MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT;
+    }
+
     private boolean logged;
     private void frame(ImageReader src) {
-        if (stopped || src!=reader) return;
+        if (stopped || src!=reader || sent!=null) return; // the ack calls this again
         try {
             Image latest=src.acquireLatestImage();
             if (hiddenImage!=null && (latest!=null || hiddenReader!=src)) {
@@ -373,15 +430,20 @@ final class XdesxWindow {
                 hiddenReader=src;
             }
             if (hiddenImage==null || refreshPaused) return;
-            try (Image image=hiddenImage) {
-                hiddenImage=null;
-                hiddenReader=null;
-                if (nativeFullscreen || minimized) return;
+            Image image=hiddenImage;
+            hiddenImage=null;
+            hiddenReader=null;
+            try {
+                if (nativeFullscreen || minimized) { image.close(); return; }
                 try (HardwareBuffer buffer=image.getHardwareBuffer(); SyncFence fence=image.getFence()) {
-                    if (fence.isValid() && !fence.await(Duration.ofSeconds(1))) { stop(); return; }
-                    server.xdesxFrame(key,buffer);
+                    if (fence.isValid() && !fence.await(Duration.ofSeconds(1))) { image.close(); stop(); return; }
+                    send(src,buffer);
+                    sent=image; // closed after the next frame's ack
                     if (!logged) { logged=true; Log.i("XDesX","imported "+component+" "+buffer.getWidth()+"x"+buffer.getHeight()); }
                 }
+            } catch (Exception e) {
+                if (sent!=image) image.close();
+                throw e;
             }
         } catch(Exception e) {
             if (!stopped && src==reader) {

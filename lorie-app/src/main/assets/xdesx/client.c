@@ -20,6 +20,7 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 static int event(int fd, unsigned kind, unsigned x, unsigned y) {
@@ -177,6 +178,52 @@ static void read_picture_cursor(int fd,uint32_t bytes,Display *d,Window win,stru
     if(old)XFreeCursor(d,old);
 }
 
+/* Android frames come on one stream per window. ImageReader cycles through a few buffers: each is
+ * imported once, and copied straight into the window, whose background stays black. Android keeps the
+ * last shown image until the next frame is acknowledged, so Expose copies it again. */
+struct android_buffer { uint64_t id; xcb_pixmap_t pix; int w, h; };
+static struct android_buffer buffers[8];
+static int nbuffers, shown=-1;
+static void forget_buffers(Display *d) {
+    for (int i=0;i<nbuffers;i++) XFreePixmap(d,buffers[i].pix);
+    nbuffers=0; shown=-1;
+}
+/* A message is op, width, height, id (two words): 1 shows buffer id, 2 imports the AHardwareBuffer handle
+ * that follows as id and shows it, 3 forgets every buffer. A shown frame gives *fence, a sync_file the X
+ * server signals when its GPU is done with everything so far, this copy included; the ack waits for it.
+ * Nonzero: the stream is unusable. */
+static int android_frame(Display *d,xcb_connection_t *conn,Window win,GC gc,int stream,int *fence) {
+    uint32_t msg[5];
+    if (recv(stream,msg,sizeof(msg),MSG_WAITALL)!=sizeof(msg)) return 1;
+    unsigned op=ntohl(msg[0]);
+    int fw=(int)ntohl(msg[1]), fh=(int)ntohl(msg[2]), b=0;
+    uint64_t id=(uint64_t)ntohl(msg[3])<<32 | ntohl(msg[4]);
+    if (op==3) { forget_buffers(d); return 0; }
+    while (b<nbuffers && buffers[b].id!=id) b++;
+    if (op==2) {
+        if (b<nbuffers || nbuffers==8 || fw<=0 || fh<=0 || fw>32767 || fh>32767) return 1;
+        xcb_pixmap_t pix=xcb_generate_id(conn);
+        int fd=dup(stream); // the X server reads the handle from it; XCB closes it
+        if (fd<0) return 1;
+        xcb_generic_error_t *error=xcb_request_check(conn,xcb_dri3_pixmap_from_buffers_checked(conn,pix,win,1,fw,fh,
+            fw*4,0,0,0,0,0,0,0,24,32,0x58443333,&fd));
+        if (error) { fprintf(stderr,"DRI3 import failed: %d\n",error->error_code); free(error); return 1; }
+        struct timeval none={0}; // the X server set a receive timeout on the shared socket
+        setsockopt(stream,SOL_SOCKET,SO_RCVTIMEO,&none,sizeof(none));
+        buffers[nbuffers++]=(struct android_buffer){id,pix,fw,fh};
+    } else if (op!=1 || b==nbuffers) return 1;
+    shown=b;
+    XCopyArea(d,buffers[b].pix,win,gc,0,0,buffers[b].w,buffers[b].h,0,0);
+    xcb_dri3_buffers_from_pixmap_reply_t *reply=xcb_dri3_buffers_from_pixmap_reply(conn,
+        xcb_dri3_buffers_from_pixmap(conn,buffers[b].pix),NULL);
+    if (!reply) { fprintf(stderr,"X server gave no release fence\n"); return 1; }
+    int *fds=xcb_dri3_buffers_from_pixmap_reply_fds(conn,reply);
+    for (int i=1;i<reply->nfd;i++) close(fds[i]);
+    *fence=reply->nfd?fds[0]:-1;
+    free(reply);
+    return *fence<0;
+}
+
 static int resize_preflight(const char *menu,const char *id,const char *title,const char *identity,const char *key) {
     char config[PATH_MAX], revision[40];
     const char *titles=strrchr(title,'/');
@@ -297,7 +344,7 @@ int main(int argc, char **argv) {
     Atom wm_state=XInternAtom(d,"WM_STATE",False);
     int minimized=0;
     struct picture_cursor cursor={0};
-    XSelectInput(d, win, EnterWindowMask | FocusChangeMask | PropertyChangeMask | StructureNotifyMask | PointerMotionMask | ButtonPressMask | ButtonReleaseMask | KeyPressMask | KeyReleaseMask);
+    XSelectInput(d, win, ExposureMask | EnterWindowMask | FocusChangeMask | PropertyChangeMask | StructureNotifyMask | PointerMotionMask | ButtonPressMask | ButtonReleaseMask | KeyPressMask | KeyReleaseMask);
     struct window_wheel wheel={0};
     int smooth=select_window_wheel(d,win,&wheel);
     uint32_t initial_aspect[2];
@@ -319,11 +366,11 @@ int main(int argc, char **argv) {
     } else XMapWindow(d, win);
     XFlush(d);
     xcb_connection_t *conn = XGetXCBConnection(d);
-    GC gc = XCreateGC(d, win, 0, NULL);
-    Pixmap backing = 0;
-    int bw = 0, bh = 0;
-    int mapped=0;
-    struct pollfd fds[] = {{ConnectionNumber(d), POLLIN, 0}, {listener, POLLIN, 0}, {ctrl, POLLIN, 0}};
+    XGCValues no_exposures = {.graphics_exposures = False};
+    GC gc = XCreateGC(d, win, GCGraphicsExposures, &no_exposures);
+    int mapped=0, stream=-1, fence=-1;
+    struct pollfd fds[] = {{ConnectionNumber(d), POLLIN, 0}, {listener, POLLIN, 0}, {ctrl, POLLIN, 0},
+                           {-1, POLLIN, 0}, {-1, POLLIN, 0}}; // the frame stream, the pending release fence
     for (;;) {
         while (XPending(d)) {
             XEvent e;
@@ -375,6 +422,9 @@ int main(int argc, char **argv) {
                 w = e.xconfigure.width; h = e.xconfigure.height;
                 if (!event(ctrl, 1, w, h)) return 1;
             }
+            if (e.type==Expose && shown>=0)
+                XCopyArea(d,buffers[shown].pix,win,gc,e.xexpose.x,e.xexpose.y,e.xexpose.width,e.xexpose.height,
+                          e.xexpose.x,e.xexpose.y);
             if (e.type==EnterNotify) {
                 cursor_at(d,win,&cursor,e.xcrossing.x,e.xcrossing.y);
                 if (smooth) wheel_baseline(d,&wheel);
@@ -407,7 +457,7 @@ int main(int argc, char **argv) {
                 if (!event(ctrl, e.type == KeyPress ? 4 : 5, scan_and_locks, sym)) return 1;
             }
         }
-        if (poll(fds, 3, -1) < 0) { if (errno == EINTR) continue; return 1; }
+        if (poll(fds, 5, -1) < 0) { if (errno == EINTR) continue; return 1; }
         if (fds[2].revents & POLLIN) {
             uint32_t aspect[2];
             if (recv(ctrl, aspect, sizeof(aspect), MSG_WAITALL) != sizeof(aspect)) return 0;
@@ -432,33 +482,25 @@ int main(int argc, char **argv) {
             }
         }
         if ((fds[2].revents & (POLLERR|POLLHUP|POLLNVAL)) || (fds[0].revents & (POLLERR|POLLHUP))) return 0;
+        if (fds[4].revents) { // Android may reuse the buffers shown before the last frame
+            close(fence);
+            fence=fds[4].fd=-1;
+            if (send(stream,"\1",1,MSG_NOSIGNAL)!=1) return 1;
+        }
+        if (fds[3].revents && fence<0) { // one frame at a time: Android waits for the ack
+            if (android_frame(d,conn,win,gc,stream,&fence)) return 1;
+            fds[4].fd=fence;
+        }
         if (!(fds[1].revents & POLLIN)) continue;
-        int frame = accept(listener, NULL, NULL);
+        int peer = accept(listener, NULL, NULL);
         uint32_t header[2];
-        if (frame < 0 || recv(frame, header, sizeof(header), MSG_WAITALL) != sizeof(header)) return 1;
-        int fw = ntohl(header[0]), fh = ntohl(header[1]);
-        if(fw==0){
-            read_picture_cursor(frame,(uint32_t)fh,d,win,&cursor);
-            close(frame);
+        if (peer < 0 || recv(peer, header, sizeof(header), MSG_WAITALL) != sizeof(header)) return 1;
+        uint32_t kind = ntohl(header[0]);
+        if (kind == 0) read_picture_cursor(peer,ntohl(header[1]),d,win,&cursor);
+        if (kind == 0xffffffffu && ntohl(header[1]) == 1 && stream < 0) {
+            stream = fds[3].fd = peer; // the frame stream, for this window's life
             continue;
         }
-        xcb_pixmap_t pix = xcb_generate_id(conn);
-        int fd = dup(frame);
-        xcb_void_cookie_t request = xcb_dri3_pixmap_from_buffers_checked(conn,pix,win,1,fw,fh,
-            fw*4,0,0,0,0,0,0,0,24,32,0x58443333,&fd);
-        xcb_generic_error_t *error = xcb_request_check(conn,request);
-        if (error) { fprintf(stderr,"DRI3 import failed: %d\n",error->error_code); return 1; }
-        if (bw != fw || bh != fh) {
-            if (backing) XFreePixmap(d,backing);
-            backing = XCreatePixmap(d,win,fw,fh,24);
-            XSetWindowBackgroundPixmap(d,win,backing);
-            bw = fw; bh = fh;
-        }
-        XCopyArea(d,pix,backing,gc,0,0,fw,fh,0,0);
-        XClearWindow(d,win);
-        XFreePixmap(d,pix);
-        XSync(d,False);
-        if (send(frame,"\1",1,MSG_NOSIGNAL) != 1) return 1;
-        close(frame);
+        close(peer);
     }
 }
