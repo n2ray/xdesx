@@ -1,0 +1,122 @@
+diff --git a/wsi/x11/swapchain.cpp b/wsi/x11/swapchain.cpp
+index 03cc9b6..79d31bc 100644
+--- a/wsi/x11/swapchain.cpp
++++ b/wsi/x11/swapchain.cpp
+@@ -337,6 +337,7 @@ VkResult swapchain::init_platform(VkDevice device, const VkSwapchainCreateInfoKH
+       fprintf(stderr,"xdesx-ahb: create fmt=%d flags=%u usage=%u dri3=%d\n",swapchain_create_info->imageFormat,swapchain_create_info->flags,swapchain_create_info->imageUsage,int(m_use_dri3));
+       if (!m_use_dri3) return VK_ERROR_FEATURE_NOT_PRESENT;
+       TRY_LOG_CALL(init_image_factory(*swapchain_create_info));
++      m_xdesx_ahb = true;
+    }
+    else if (m_use_dri3)
+    {
+@@ -813,8 +814,80 @@ void swapchain::present_event_thread(std::shared_ptr<present_event_thread_contro
+    m_thread_status_cond.notify_all();
+ }
+ 
++static int64_t timespec_ns(const struct timespec &t)
++{
++   return static_cast<int64_t>(t.tv_sec) * 1000000000 + t.tv_nsec;
++}
++
++void swapchain::xdesx_pace_frame_cap()
++{
++   struct timespec now;
++   clock_gettime(CLOCK_MONOTONIC, &now);
++
++   /* One round trip a second at most. The reply carries any error (e.g. no such atom), so nothing lands in the
++    * application's event queue; a missing property or atom reads as no cap. */
++   if (m_frame_cap_checked.tv_sec == 0 || timespec_ns(now) - timespec_ns(m_frame_cap_checked) >= 1000000000)
++   {
++      m_frame_cap_checked = now;
++      if (m_frame_cap_atom == XCB_ATOM_NONE)
++      {
++         static const char name[] = "_XDESX_FRAME_CAP";
++         xcb_intern_atom_reply_t *atom =
++            xcb_intern_atom_reply(m_connection, xcb_intern_atom(m_connection, 1, sizeof(name) - 1, name), nullptr);
++         if (atom != nullptr)
++         {
++            m_frame_cap_atom = atom->atom;
++            free(atom);
++         }
++      }
++      uint32_t cap = 0;
++      if (m_frame_cap_atom != XCB_ATOM_NONE)
++      {
++         const xcb_window_t root = xcb_setup_roots_iterator(xcb_get_setup(m_connection)).data->root;
++         xcb_generic_error_t *err = nullptr;
++         xcb_get_property_reply_t *reply = xcb_get_property_reply(
++            m_connection, xcb_get_property(m_connection, 0, root, m_frame_cap_atom, XCB_ATOM_CARDINAL, 0, 1), &err);
++         if (reply != nullptr && reply->format == 32 && xcb_get_property_value_length(reply) >= 4)
++         {
++            cap = *static_cast<uint32_t *>(xcb_get_property_value(reply));
++         }
++         free(reply);
++         free(err);
++      }
++      if (cap != m_frame_cap)
++      {
++         fprintf(stderr, "xdesx-ahb: frame cap %u\n", cap);
++      }
++      m_frame_cap = cap;
++   }
++
++   if (m_frame_cap == 0 || m_frame_cap > 1000)
++   {
++      m_frame_cap_next = {};
++      return;
++   }
++
++   /* next = max(last + 1/cap, now): a late frame starts a new schedule instead of a catch-up burst. */
++   int64_t next = timespec_ns(m_frame_cap_next) + int64_t{ 1000000000 } / m_frame_cap;
++   if (next < timespec_ns(now))
++   {
++      next = timespec_ns(now);
++   }
++   m_frame_cap_next.tv_sec = static_cast<time_t>(next / 1000000000);
++   m_frame_cap_next.tv_nsec = static_cast<long>(next % 1000000000);
++   while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &m_frame_cap_next, nullptr) == EINTR)
++   {
++   }
++}
++
+ void swapchain::present_image(const pending_present_request &pending_present)
+ {
++   /* Before taking the lock: the present event thread needs it while this sleeps. */
++   if (m_xdesx_ahb)
++   {
++      xdesx_pace_frame_cap();
++   }
++
+    auto thread_status_lock = std::unique_lock<std::mutex>(m_thread_status_lock);
+ 
+    /* swapchain_base::init() has returned by the time an image can be presented, so m_swapchain_images
+diff --git a/wsi/x11/swapchain.hpp b/wsi/x11/swapchain.hpp
+index 03f965e..93d8b8b 100644
+--- a/wsi/x11/swapchain.hpp
++++ b/wsi/x11/swapchain.hpp
+@@ -44,6 +44,7 @@ extern "C" {
+ #include <chrono>
+ #include <condition_variable>
+ #include <cstdint>
++#include <ctime>
+ #include <memory>
+ #include <optional>
+ #include <sys/shm.h>
+@@ -266,6 +267,16 @@ private:
+     *  via IdleNotify. */
+    bool m_dri3_deferred_release = false;
+ 
++   /** @brief xdesx (XDESX_AHB_WSI): hold presents to the root's _XDESX_FRAME_CAP (frames per second, 0 or
++    *  absent: none), read at most once a second. Sleeps on the presenting thread, so the application blocks in
++    *  acquire once its images are queued; FIFO is paced by the server already, the sleep is harmless there. */
++   void xdesx_pace_frame_cap();
++   bool m_xdesx_ahb = false;
++   xcb_atom_t m_frame_cap_atom = XCB_ATOM_NONE;
++   uint32_t m_frame_cap = 0;
++   struct timespec m_frame_cap_checked = {};
++   struct timespec m_frame_cap_next = {};
++
+    /** @brief The X server is Xwayland, which presents by handing whole buffers to the compositor, so
+     *  presenting without waiting for vblank cannot tear. */
+    bool m_is_xwayland = false;

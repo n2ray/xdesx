@@ -19,6 +19,7 @@
 #include <libxcvt/libxcvt.h>
 #include <X11/X.h>
 #include <X11/Xmd.h>
+#include <X11/Xatom.h>
 #include <sys/wait.h>
 #include <sys/syscall.h>
 #include <linux/futex.h>
@@ -42,6 +43,7 @@
 #include "exa.h"
 #include "drm_fourcc.h"
 #include "opaque.h"
+#include "propertyst.h"
 
 #include "lorie.h"
 
@@ -1284,7 +1286,24 @@ static Bool lorieScreenInit(ScreenPtr pScreen, unused int argc, unused char **ar
     return TRUE;
 }                               /* end lorieScreenInit */
 
-void lorieConfigureNotify(int width, int height, int framerate, int dpi, size_t name_size, char* name) {
+// XDesk: the frame rate limit in force (0: none) on the root as _XDESX_FRAME_CAP. The Present/vblank pace only holds
+// clients that wait for vblank; xdesx's Vulkan WSI layer reads this to hold the others (Zink with vblank_mode=0,
+// MAILBOX/IMMEDIATE). Written on every configure (rare, never per frame), so a server reset gets it back too.
+static void lorieSetFrameCap(ScreenPtr pScreen, int cap) {
+    static const char atomName[] = "_XDESX_FRAME_CAP";
+    static int logged = -1;
+    CARD32 value = cap > 0 ? cap : 0;
+    Atom atom = MakeAtom(atomName, sizeof(atomName) - 1, TRUE);
+
+    if (!pScreen->root || atom == BAD_RESOURCE)
+        return;
+    dixChangeWindowProperty(serverClient, pScreen->root, atom, XA_CARDINAL, 32, PropModeReplace, 1, &value, TRUE);
+    if ((int) value != logged)
+        log(INFO, "X screen frame cap %u", value);
+    logged = value;
+}
+
+void lorieConfigureNotify(int width, int height, int framerate, int frameCap, int dpi, size_t name_size, char* name) {
     ScreenPtr pScreen = pScreenPtr;
     RROutputPtr output = RRFirstOutput(pScreen);
     Bool sizeChanges, rateChanges;
@@ -1332,6 +1351,9 @@ void lorieConfigureNotify(int width, int height, int framerate, int dpi, size_t 
         pvfb->root.framerate = framerate;
         pvfb->vblank_interval = 1000000 / pvfb->root.framerate;
     }
+
+    // The cap in force is the paced rate whenever a limit holds (the app sends min(display rate, limit) for both)
+    lorieSetFrameCap(pScreen, frameCap > 0 ? framerate : 0);
 }
 
 void InitOutput(ScreenInfo * screen_info, int argc, char **argv) {

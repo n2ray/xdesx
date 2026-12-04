@@ -601,6 +601,9 @@ public class LorieView extends SurfaceView implements InputStub {
         // vote takes effect, and the X server would then pace itself at 60 for good. Its ticks follow the real screen.
         Display d = getDisplay();
         int framerate = (int) (d != null ? desktopRate(d, d.getDisplayId()) : 30);
+        // The limit in force (that rate when a limit holds this desktop, else 0): the X server publishes it as
+        // _XDESX_FRAME_CAP for xdesx's Vulkan WSI layer, which holds the apps that do not wait for vblank
+        int frameCap = d != null && d.getDisplayId() == cappedDisplay && cappedFramerate > 0 ? framerate : 0;
 
         if (getDisplay() == null || getDisplay().getDisplayId() == Display.DEFAULT_DISPLAY)
             name = "builtin";
@@ -611,7 +614,7 @@ public class LorieView extends SurfaceView implements InputStub {
 
         // XDesk: the X screen's DPI goes along with its size (DISPLAY.md §4.1); 0 keeps what the X server has
         int dpi = activity.prefs != null ? activity.prefs.xdeskDpi.get() : 0;
-        sendWindowChange(mNativeContext, p.x, p.y, framerate, dpi, name);
+        sendWindowChange(mNativeContext, p.x, p.y, framerate, frameCap, dpi, name);
     }
 
     @Keep
@@ -924,7 +927,7 @@ public class LorieView extends SurfaceView implements InputStub {
     @FastNative private native void setClipboardSyncEnabled(long ptr, boolean enabled, boolean ignored);
     @FastNative private native void sendClipboardAnnounce(long ptr);
     @FastNative private native void sendClipboardEvent(long ptr, byte[] text);
-    @FastNative private native void sendWindowChange(long ptr, int width, int height, int framerate, int dpi, String name);
+    @FastNative private native void sendWindowChange(long ptr, int width, int height, int framerate, int frameCap, int dpi, String name);
     @FastNative private native void setViewport(long ptr, int x, int y, int width, int height, int expectedWidth, int expectedHeight, int hiddenBottom);
     @FastNative private native void setRendererZoom(long ptr, int percent);
     @FastNative private native void setZoomAnchor(long ptr, float sourceX, float sourceY, float fracX, float fracY);

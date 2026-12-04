@@ -26,7 +26,7 @@ extern "C" {
 
 struct lorie_shared_server_state;
 
-void lorieConfigureNotify(int width, int height, int framerate, int dpi, size_t name_size, char* name);
+void lorieConfigureNotify(int width, int height, int framerate, int frameCap, int dpi, size_t name_size, char* name);
 void lorieEnableClipboardSync(Bool enable);
 void lorieSendClipboardData(const char* data);
 void lorieInitClipboard(void);
@@ -145,11 +145,15 @@ typedef union {
         uint8_t t;
         uint16_t width, height, framerate;
         size_t name_size;
-        // On the wire this slot carries the X screen's DPI from XDesk (0: keep it); the server points it at the name it
-        // read after the event. Same layout as before, so an X server and an app of different versions still agree.
+        // On the wire this slot carries the X screen's DPI from XDesk (0: keep it) and the frame rate limit in force (0:
+        // none, also what an older app sends); the server points it at the name it read after the event. Same size and
+        // layout as before (arm64 only: 8 byte pointer), so an X server and an app of different versions still agree.
         union {
             char *name;
-            uint32_t dpi;
+            struct {
+                uint32_t dpi;
+                uint32_t frameCap;
+            };
         };
     } screenSize;
     struct {
