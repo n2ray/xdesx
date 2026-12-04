@@ -651,6 +651,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if (paused && linuxGameCapture) setLinuxGameCapture(false);
         if (refreshPaused!=paused || refreshServer!=server) {
             refreshPaused=paused;
+            // ponytail: 5 fps hidden, keeps programs alive and their windows current; 1 if it shows on the battery
+            LorieView.hideDesktop(paused?5:0);
             for (XdesxWindow window:windows.values()) window.setRefreshPaused(paused);
             ScreenShareActivity.setDesktopMediaPaused(paused);
             refreshServer=null;

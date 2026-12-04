@@ -585,6 +585,19 @@ public class LorieView extends SurfaceView implements InputStub {
         if (d != null) preferDesktopRate(ownSurface(), d, d.getDisplayId());
     }
 
+    private static volatile int hiddenFramerate;
+
+    /** While nobody sees the desktop (xdesx in the background, screen off): every X client, vsynced or not, runs at no
+     *  more than framerate. Programs keep running (audio, downloads, timers); only drawing slows. 0 lifts it. */
+    public static void hideDesktop(int framerate) {
+        if (framerate == hiddenFramerate) return;
+        hiddenFramerate = framerate;
+        for (MainActivity a : MainActivity.getInstances()) {
+            LorieView v = a.getLorieView();
+            if (v != null && v.p.x > 0 && v.p.y > 0) v.sendWindowChange();
+        }
+    }
+
     /** The X desktop's frame rate limit, 0 for none: Android windows on it are created at this rate. */
     public static int framerateCap() { return cappedDisplay != Display.INVALID_DISPLAY ? cappedFramerate : 0; }
 
@@ -604,6 +617,8 @@ public class LorieView extends SurfaceView implements InputStub {
         // The limit in force (that rate when a limit holds this desktop, else 0): the X server publishes it as
         // _XDESX_FRAME_CAP for xdesx's Vulkan WSI layer, which holds the apps that do not wait for vblank
         int frameCap = d != null && d.getDisplayId() == cappedDisplay && cappedFramerate > 0 ? framerate : 0;
+        int hidden = hiddenFramerate;
+        if (hidden > 0 && hidden < framerate) framerate = frameCap = hidden;
 
         if (getDisplay() == null || getDisplay().getDisplayId() == Display.DEFAULT_DISPLAY)
             name = "builtin";
