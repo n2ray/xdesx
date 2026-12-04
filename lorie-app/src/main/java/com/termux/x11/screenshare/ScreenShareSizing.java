@@ -87,23 +87,27 @@ public final class ScreenShareSizing {
      * Every Mac in xdesx, in an X window or that window fullscreen on a screen, w×h pixels big: no size per Mac, it
      * follows the screen (owner, 4 December).
      * <ul>
-     * <li>The UI size alone decides the desktop: w×h over (uiPercent/100), as the X desktop's (96·uiPercent/100 dpi).</li>
-     * <li>The render % decides only the pixel density: 100 → HiDPI, the frame buffer exactly twice the desktop;
-     * below 100 → 1×, the video the desktop's size (the same desktop, about a quarter of the HiDPI pixels; the phone
-     * scales it up).</li>
-     * <li>Fullscreen, w×h is the screen's pixels and renderPercent its render %. In an X window, w×h is X pixels,
-     * which already carry the render %, and renderPercent the X desktop's: below 100 the window gets 1×.</li>
-     * <li>HiDPI that the Mac's, H.264's or the decoder's limits would shrink falls back to 1× instead, so the desktop
-     * keeps the size the UI asks; the limits then shrink only a 1× picture larger than they allow.</li>
+     * <li>The desktop is the X desktop's own: w×h × render/100 ÷ uiPercent/100, so a Mac looks the size the Linux
+     * desktop does at that screen's UI size and render %.</li>
+     * <li>HiDPI (frame buffer exactly twice the desktop) whenever that is not more than the screen's pixels w×h, else 1×:
+     * the video never has more pixels than the screen. Phone 3016×1440 at UI 100, render 50: desktop 1508×720, HiDPI
+     * 3016×1440.</li>
+     * <li>w×h are the screen's physical pixels: fullscreen the picture's own; in an X window its X pixels × 100/render
+     * (XdesxApp.macScreenPixels).</li>
+     * <li>A limit (Mac, H.264, decoder) that would shrink HiDPI gives 1× at the asked desktop; the limits then shrink
+     * only a 1× picture larger than they allow.</li>
      * </ul>
      * tier is uiPercent here (logged as such), not NATIVE..LARGE.
      */
     public static ScreenShareSizing window(int w,int h,int uiPercent,int renderPercent) {
-        int ui=Math.max(100,Math.min(200,uiPercent));
-        ScreenShareSizing s=scaled(ui,w,h,ui/100.0,renderPercent>=100);
-        // HiDPI that a limit shrinks would change the desktop (bigger UI than asked) for more pixels than the screen
-        // has (phone 3016x1440 at UI 133: 3840x1832 for a 1920x916 desktop): 1x keeps the asked desktop, far lighter.
-        return s.hidpi && s.limited ? scaled(ui,w,h,ui/100.0,false) : s;
+        int ui=Math.max(100,Math.min(200,uiPercent)), render=Math.max(25,Math.min(100,renderPercent));
+        // The Mac's desktop is the X desktop's: w×h × render/ui (owner, 4 December: it looks the size the Linux desktop
+        // does). HiDPI when twice that still fits the screen's pixels, so the video never has more pixels than the
+        // screen shows; 1× otherwise.
+        double factor=(double)ui/render;
+        ScreenShareSizing s=scaled(ui,w,h,factor,2/factor<=1.0001);
+        // HiDPI that a limit shrinks would change the desktop: 1× at the asked desktop instead
+        return s.hidpi && s.limited ? scaled(ui,w,h,factor,false) : s;
     }
 
     private static ScreenShareSizing scaled(int tier,int screenW,int screenH,double factor,boolean hidpi) {

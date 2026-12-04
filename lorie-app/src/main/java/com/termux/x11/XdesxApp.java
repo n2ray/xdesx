@@ -107,6 +107,14 @@ public final class XdesxApp extends LorieApp implements Application.ActivityLife
     }
     /** The current desktop screen's render %: a Mac on it, in an X window or fullscreen, is HiDPI only at 100
      *  (ScreenShareSizing.window). */
+    /** Physical screen pixels for a Mac picture w×h on displayId: fullscreen it is the screen's own; in an X window
+     *  its pixels are X pixels, which the render % makes fewer than the screen shows (ScreenShareSizing.window). */
+    public int[] macScreenPixels(int displayId,int w,int h){
+        XdesxActivity controller = desktopController;
+        if (controller == null || activeDesktopDisplay < 0 || controller.fullscreenDisplay(displayId)) return new int[]{w,h};
+        int render = Math.max(25, controller.uiRender());
+        return new int[]{Math.round(w * 100f / render), Math.round(h * 100f / render)};
+    }
     public int desktopRender(){
         XdesxActivity controller = desktopController;
         return controller != null && activeDesktopDisplay >= 0 ? controller.uiRender() : 100;
