@@ -94,7 +94,7 @@ index 03cc9b6..bffa6c0 100644
  
     /* swapchain_base::init() has returned by the time an image can be presented, so m_swapchain_images
 diff --git a/wsi/x11/swapchain.hpp b/wsi/x11/swapchain.hpp
-index 03f965e..93d8b8b 100644
+index 03f965e..66a48c8 100644
 --- a/wsi/x11/swapchain.hpp
 +++ b/wsi/x11/swapchain.hpp
 @@ -44,6 +44,7 @@ extern "C" {
@@ -110,7 +110,7 @@ index 03f965e..93d8b8b 100644
     bool m_dri3_deferred_release = false;
  
 +   /** @brief xdesx (XDESX_AHB_WSI): hold presents to the root's _XDESX_FRAME_CAP (frames per second, 0 or
-+    *  absent: none), read at most once a second. Sleeps on the presenting thread, so the application blocks in
++    *  absent: none), read at most every 250 ms. Sleeps on the presenting thread, so the application blocks in
 +    *  acquire once its images are queued; FIFO is paced by the server already, the sleep is harmless there. */
 +   void xdesx_pace_frame_cap();
 +   bool m_xdesx_ahb = false;
