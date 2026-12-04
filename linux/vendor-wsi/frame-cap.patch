@@ -1,5 +1,5 @@
 diff --git a/wsi/x11/swapchain.cpp b/wsi/x11/swapchain.cpp
-index 03cc9b6..79d31bc 100644
+index 03cc9b6..2eb60e0 100644
 --- a/wsi/x11/swapchain.cpp
 +++ b/wsi/x11/swapchain.cpp
 @@ -337,6 +337,7 @@ VkResult swapchain::init_platform(VkDevice device, const VkSwapchainCreateInfoKH
@@ -10,7 +10,7 @@ index 03cc9b6..79d31bc 100644
     }
     else if (m_use_dri3)
     {
-@@ -813,8 +814,80 @@ void swapchain::present_event_thread(std::shared_ptr<present_event_thread_contro
+@@ -813,8 +814,82 @@ void swapchain::present_event_thread(std::shared_ptr<present_event_thread_contro
     m_thread_status_cond.notify_all();
  }
  
@@ -67,9 +67,11 @@ index 03cc9b6..79d31bc 100644
 +      return;
 +   }
 +
-+   /* next = max(last + 1/cap, now): a late frame starts a new schedule instead of a catch-up burst. */
-+   int64_t next = timespec_ns(m_frame_cap_next) + int64_t{ 1000000000 } / m_frame_cap;
-+   if (next < timespec_ns(now))
++   /* Slots every 1/cap: a frame a little late keeps the schedule (no sleep), so the average stays at the cap; one
++    * more than a slot late starts a new schedule instead of a catch-up burst. */
++   const int64_t period = int64_t{ 1000000000 } / m_frame_cap;
++   int64_t next = timespec_ns(m_frame_cap_next) + period;
++   if (next < timespec_ns(now) - period)
 +   {
 +      next = timespec_ns(now);
 +   }
