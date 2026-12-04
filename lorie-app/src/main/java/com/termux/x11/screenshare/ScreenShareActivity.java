@@ -597,7 +597,7 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
             com.termux.x11.XdesxApp app=(com.termux.x11.XdesxApp)getApplication();
             int[] px=app.macScreenPixels(getDisplay()!=null?getDisplay().getDisplayId():-1,frame.getWidth(),frame.getHeight());
             ScreenShareSizing next=ScreenShareSizing.window(px[0],px[1],app.desktopScale(),app.desktopRender());
-            s.fitWindow(next);
+            s.fitWindow(next); updateCursor(); // the cursor scales by the desktop size, which may change alone
             view.getHolder().setFixedSize(s.width,s.height);
             fitPicture.run();
         };

@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Check a pending desktop-entry restart and scope toolkit scaling to its next process."""
 import ctypes
+import errno
 import hashlib
 import os
 from pathlib import Path
@@ -73,9 +74,11 @@ def request_close(ids):
 
 
 def conflict():
-    chinese = os.environ.get("LANG", "").startswith("zh")
+    lang = os.environ.get("LANG", "")
+    if lang.startswith(("zh_TW", "zh_HK", "zh_MO")):
+        raise ValueError("請先儲存並結束此應用程式的其他視窗或背景執行個體，再從 xdesx 開啟。")
     raise ValueError("请先保存并退出此应用的其他窗口或后台实例，再从 xdesx 打开。"
-                     if chinese else "Save and quit the other windows or running instance of this app, then open it again from xdesx.")
+                     if lang.startswith("zh") else "Save and quit the other windows or running instance of this app, then open it again from xdesx.")
 
 
 def check(app, wmclass, command, confirmed):
@@ -107,14 +110,21 @@ def check(app, wmclass, command, confirmed):
                 session = os.getsid(pid)
                 if ("XDESX_APP_SESSION=" + str(session)).encode() not in env:
                     conflict()
-                fd = os.pidfd_open(pid)
+                try:
+                    fd = os.pidfd_open(pid)
+                except OSError as e:
+                    if e.errno == errno.ESRCH:
+                        raise ProcessLookupError from e
+                    fd = None  # Linux before 5.3 (Android 11 phones on 4.19): by pid, rechecked below
+
                 # Revalidate after acquiring the stable PID reference.
                 try:
                     current = (path / "environ").read_bytes().split(b"\0")
                     if tag not in current or ("XDESX_APP_SESSION=" + str(session)).encode() not in current:
                         conflict()
                 except BaseException:
-                    os.close(fd)
+                    if fd is not None:
+                        os.close(fd)
                     raise
                 tracked[pid] = fd
             except ProcessLookupError:
@@ -150,27 +160,34 @@ def check(app, wmclass, command, confirmed):
                 conflict()
         if any((PROC / str(pid)).exists() for pid in external):
             conflict()
-        for fd in tracked.values():
+        for pid, fd in tracked.items():
             try:
-                signal.pidfd_send_signal(fd, signal.SIGTERM)
+                if fd is not None:
+                    signal.pidfd_send_signal(fd, signal.SIGTERM)
+                else:
+                    os.kill(pid, signal.SIGTERM)
             except ProcessLookupError:
                 pass
         if tracked:
             import select
             poll = select.poll()
             for fd in tracked.values():
-                poll.register(fd, select.POLLIN)
-            remaining = set(tracked.values())
+                if fd is not None:
+                    poll.register(fd, select.POLLIN)
+            remaining = {fd for fd in tracked.values() if fd is not None}
+            by_pid = {pid for pid, fd in tracked.items() if fd is None}
             deadline = time.monotonic() + 3
-            while remaining and time.monotonic() < deadline:
+            while (remaining or by_pid) and time.monotonic() < deadline:
                 for fd, _ in poll.poll(100):
                     poll.unregister(fd)
                     remaining.discard(fd)
-            if remaining:
+                by_pid = {pid for pid in by_pid if (PROC / str(pid)).exists()}
+            if remaining or by_pid:
                 conflict()
     finally:
         for fd in tracked.values():
-            os.close(fd)
+            if fd is not None:
+                os.close(fd)
 
 
 def main():
