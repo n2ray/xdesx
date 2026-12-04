@@ -111,7 +111,7 @@ public final class XdesxApp extends LorieApp implements Application.ActivityLife
      *  its pixels are X pixels, which the render % makes fewer than the screen shows (ScreenShareSizing.window). */
     public int[] macScreenPixels(int displayId,int w,int h){
         XdesxActivity controller = desktopController;
-        if (controller == null || activeDesktopDisplay < 0 || controller.fullscreenDisplay(displayId)) return new int[]{w,h};
+        if (controller == null || activeDesktopDisplay < 0 || !controller.xWindowDisplay(displayId)) return new int[]{w,h};
         int render = Math.max(25, controller.uiRender());
         return new int[]{Math.round(w * 100f / render), Math.round(h * 100f / render)};
     }

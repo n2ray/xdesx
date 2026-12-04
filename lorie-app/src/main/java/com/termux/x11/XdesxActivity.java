@@ -1546,8 +1546,13 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
     int uiScale() { return panel==null ? 100 : panel.scale; }
     int uiRender() { return panel==null ? 100 : panel.render; }
-    /** True if displayId is the fullscreen window's own display (a Mac fullscreen: its pixels are the screen's). */
-    boolean fullscreenDisplay(int displayId) { return fullWindow!=null && fullWindow.displayId()==displayId; }
+    /** True if displayId is an X window's own display and that window is not fullscreen: what is drawn there is in X
+     *  pixels. A Mac taken fullscreen is moved to another display, so asking "is it the fullscreen one" missed it. */
+    boolean xWindowDisplay(int displayId) {
+        for (XdesxWindow w:windows.values())
+            if (w.displayId()==displayId) return w!=fullWindow && !w.fullscreen();
+        return false;
+    }
     /** The frame rate limit of the screen the desktop is on: the X server paces vsynced clients to it, and the
      *  phone's panel is asked for it instead of its fastest rate (an external screen's vote is LorieView's own). */
     private void capDesktop() {
