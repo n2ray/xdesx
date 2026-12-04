@@ -82,9 +82,28 @@ final class XdesxPhoneControls {
         bar = new LinearLayout(host) {
             @Override protected void onLayout(boolean changed,int l,int t,int r,int b) {
                 super.onLayout(changed,l,t,r,b);
-                if (!rail || getChildCount()==0) return;
+                if (getChildCount()==0) return;
                 int[] pos=new int[2];
                 getLocationInWindow(pos);
+                if (!rail) {
+                    // Portrait: a strip along the top edge, the buttons left and right of the camera hole
+                    int w=getWidth(), height=getHeight(), count=getChildCount();
+                    boolean hole=!camera.isEmpty() && camera.top<pos[1]+height && camera.bottom>pos[1];
+                    int start=hole?Math.max(0,Math.min(w,camera.left-pos[0]-dp(6))):w;
+                    int end=hole?Math.max(start,Math.min(w,camera.right-pos[0]+dp(6))):w;
+                    int usable=start+w-end;
+                    int before=usable>0?Math.round(count*(float)start/usable):0;
+                    for (int i=0;i<count;i++) {
+                        boolean lefter=i<before;
+                        int slots=lefter?before:count-before;
+                        int slot=lefter?i:i-before;
+                        int space=lefter?start:w-end;
+                        int size=Math.min(dp(56),space/Math.max(1,slots));
+                        int x=(lefter?0:end)+(space-size*slots)/2+slot*size;
+                        getChildAt(i).layout(x,0,x+size,height);
+                    }
+                    return;
+                }
                 int h=getHeight(), count=getChildCount();
                 boolean intersects=!camera.isEmpty() && camera.left<pos[0]+getWidth() && camera.right>pos[0];
                 int start=intersects?Math.max(0,Math.min(h,camera.top-pos[1]-dp(4))):h;
@@ -107,14 +126,18 @@ final class XdesxPhoneControls {
         update(null, false, false, false, false, false, 5);
     }
 
+    /** Landscape: a rail on the camera's edge. Portrait: a strip at the top as tall as the camera hole, where a
+     *  two-handed grip does not reach (the bottom corners did, and opened More by mistake). */
     void placeToolbar(boolean side,boolean left,android.graphics.Rect cutout) {
-        boolean moved=rail!=side || (side && railLeft!=left);
+        boolean moved=rail!=side || railLeft!=left || root.indexOfChild(bar)!=(side && !left?root.getChildCount()-1:0);
         if (!camera.equals(cutout)) {camera.set(cutout);bar.requestLayout();}
         int width=side?Math.max(dp(48),camera.width()):MATCH;
+        int height=side?MATCH:Math.max(dp(44),camera.bottom);
         if (!moved) {
-            if (side && bar.getLayoutParams().width!=width) {
-                bar.getLayoutParams().width=width;
-                bar.requestLayout();
+            android.view.ViewGroup.LayoutParams lp=bar.getLayoutParams();
+            if (lp.width!=width || lp.height!=height) {
+                lp.width=width; lp.height=height;
+                bar.setLayoutParams(lp);
             }
             return;
         }
@@ -122,8 +145,7 @@ final class XdesxPhoneControls {
         railLeft=left;
         root.removeView(bar);
         bar.setOrientation(side?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
-        root.addView(bar,side && left?0:root.getChildCount(),
-                new LinearLayout.LayoutParams(width,side?MATCH:WRAP));
+        root.addView(bar,side && !left?root.getChildCount():0,new LinearLayout.LayoutParams(width,height));
         renderBar();
     }
 

@@ -502,7 +502,6 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
     private int external = -1;
     private android.widget.LinearLayout column;
-    private int normalCutout;
     private SurfaceView phoneScreen;
     private PhoneDesktopViewport phoneViewport;
     private boolean phoneMode, leavePhoneRequested;
@@ -576,7 +575,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         android.graphics.Rect bounds=metrics.getBounds();
         boolean side=bounds.width()>bounds.height();
         WindowManager.LayoutParams attrs=getWindow().getAttributes();
-        int cutoutMode=side?WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS:normalCutout;
+        // Both orientations reach into the camera's edge: the controls' rail (landscape) or strip (portrait) sits there
+        int cutoutMode=WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         if (attrs.layoutInDisplayCutoutMode!=cutoutMode) {
             attrs.layoutInDisplayCutoutMode=cutoutMode;
             getWindow().setAttributes(attrs);
@@ -597,6 +597,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 left=!l.isEmpty();
                 camera.set(left?l:r);
             }
+        } else if (cutout!=null) {
+            camera.set(cutout.getBoundingRectTop()); // empty without a hole at the top: a plain 44 dp strip
         }
         column.setOrientation(side?android.widget.LinearLayout.HORIZONTAL:android.widget.LinearLayout.VERTICAL);
         // The rail is on a physical edge, independently of the phone language.
@@ -998,7 +1000,6 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().getDecorView().setSystemUiVisibility(5894);
         android.widget.FrameLayout layout=new android.widget.FrameLayout(this);
-        normalCutout=getWindow().getAttributes().layoutInDisplayCutoutMode;
         column=new android.widget.LinearLayout(this);
         column.setOrientation(android.widget.LinearLayout.VERTICAL);
         layout.addView(column,new android.widget.FrameLayout.LayoutParams(-1,-1));
