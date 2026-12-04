@@ -708,7 +708,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         android.graphics.Rect frame = holder.getSurfaceFrame();
         int width = frame.width(), height = frame.height();
         if (width <= 0 || height <= 0) return;
-        LorieView.preferFastestRate(surface, getDisplay());
+        LorieView.preferDesktopRate(surface, getDisplay(), phoneDisplay);
         // An Android app full screen on the phone desktop is only on its virtual display: then SurfaceFlinger
         // composites that display into phoneScreen as before. Otherwise the renderer draws into phoneScreen itself.
         boolean direct = fullWindow == null;
@@ -761,7 +761,9 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if (!phoneMode || injector==null || isFinishing() || isDestroyed()) return;
         try {
             if (phoneDisplay<0) {
-                // At the panel's fastest rate: a virtual display defaults to 60 Hz, and the desktop inside it follows its display
+                // At the panel's fastest rate: a virtual display defaults to 60 Hz, and the desktop inside it follows its display.
+                // Not the frame rate limit: the display keeps its rate for life and the limit may be raised later; the
+                // limit is applied by the X server's pacing and phoneScreen's vote (capDesktop).
                 phoneDisplay=injector.createVirtualDisplay(AppDisplay.PHONE_DESKTOP,width,height,160,surface,
                         LorieView.fastestRate(getDisplay()));
                 ((XdesxApp)getApplication()).phoneDesktopId=phoneDisplay;
@@ -1510,6 +1512,12 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
     int uiScale() { return panel==null ? 100 : panel.scale; }
     int uiRender() { return panel==null ? 100 : panel.render; }
+    /** The frame rate limit of the screen the desktop is on: the X server paces vsynced clients to it, and the
+     *  phone's panel is asked for it instead of its fastest rate (an external screen's vote is LorieView's own). */
+    private void capDesktop() {
+        LorieView.capFramerate(external, panel.fps);
+        if (phoneScreen != null) LorieView.preferDesktopRate(phoneScreen.getHolder().getSurface(), getDisplay(), phoneDisplay);
+    }
     private void applyDisplay() { applyDisplay(false); }
     private void applyDisplay(boolean onlyGeometryChanges) {
         Display d=displays.getDisplay(external);
@@ -1533,6 +1541,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             savedRender=0;
             for (XdesxWindow window:windows.values()) window.density(Math.round(160*panel.scale/100f));
         }
+        capDesktop();
         Prefs prefs=((LorieApp)getApplication()).getPrefs(createDisplayContext(d));
         int w=Math.max(1,Math.round(px.x*panel.render/100f)), h=Math.max(1,Math.round(px.y*panel.render/100f));
         String size=w+"x"+h;
@@ -1761,6 +1770,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 pad.setMacTracking(value==1); panel.macTracking=value==1; updateFullscreenPad(); panel.saveOptions(); return;
             case "pad": panel.padSpeed=value; panel.saveOptions(); return;
             case "limit": panel.limit=value; panel.saveOptions(); return;
+            case "fps": panel.fps=value; panel.save(); capDesktop(); return;
             case "reverse": panel.reverse=value==1; panel.saveOptions(); return;
             case "remember": panel.remember=value==1; panel.saveOptions(); return;
         }
