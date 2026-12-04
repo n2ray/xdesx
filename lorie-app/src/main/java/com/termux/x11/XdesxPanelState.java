@@ -119,7 +119,8 @@ final class XdesxPanelState {
         profile = key;
         // Not a wired key: one of the phone's screens. Their values start from the single phone value of before,
         // and their windows keep one remembered placement (panel-layout.h), as before.
-        String shared = key.startsWith("w:") ? key : PHONE;
+        boolean phone = key.equals(PHONE_PORTRAIT) || key.equals(PHONE_LANDSCAPE) || key.equals(CAR);
+        String shared = phone ? PHONE : key; // an external screen's key is "w:" (uniqueId) or "r:" (name and size)
         layoutKey=java.util.UUID.nameUUIDFromBytes(shared.getBytes(StandardCharsets.UTF_8)).toString();
         scale = prefs.getInt(key + "/scale", prefs.getInt(shared + "/scale", 133));
         render = prefs.getInt(key + "/render", prefs.getInt(shared + "/render", 100));
