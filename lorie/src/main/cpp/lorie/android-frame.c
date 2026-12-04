@@ -24,7 +24,3 @@ JNIEXPORT jlong JNICALL Java_com_termux_x11_XdesxWindow_bufferId(JNIEnv *env, jc
     uint64_t id = 0;
     return native && getId && !getId(native, &id) ? (jlong) id : 0;
 }
-
-JNIEXPORT jint JNICALL Java_com_termux_x11_CmdEntryPoint_sendXdesxBuffer(JNIEnv *env, jclass type, jobject buffer, jint fd) {
-    return Java_com_termux_x11_AndroidFrameProbe_send(env, type, buffer, fd);
-}

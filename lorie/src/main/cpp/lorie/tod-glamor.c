@@ -177,11 +177,8 @@ static Bool todDestroyPixmap(PixmapPtr pixmap) {
     ScreenPtr screen = pixmap->drawable.pScreen;
     TodMappa m = *todMappa(pixmap);
     Bool ultima = pixmap->refcnt == 1, r;
-    // The experiment returns the source image to ImageReader after FreePixmap and an X round trip.
-    if (ultima && m.ahb && m.img) {
-        glamor_make_current(glamor_get_screen_private(screen));
-        glFinish();
-    }
+    // No glFinish for an Android frame: the EGLImage keeps its buffer alive while the GPU still reads it, and
+    // the producer learns when it may write again from todGlamorFenceFromPixmap
     screen->DestroyPixmap = todDestroyPixmapOrig;
     r = screen->DestroyPixmap(pixmap);
     todDestroyPixmapOrig = screen->DestroyPixmap;
