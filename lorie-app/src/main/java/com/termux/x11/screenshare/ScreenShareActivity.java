@@ -610,7 +610,7 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         });
         view.getHolder().setFixedSize(width,height);
         view.getHolder().addCallback(this);
-        view.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{ if (r-l!=or-ol) updateCursor(); }); // the cursor scales with it
+        view.addOnLayoutChangeListener((lv,l0,t0,r0,b0,l1,t1,r1,b1)->{ if (r0-l0!=r1-l1) updateCursor(); }); // the cursor scales with it
         // The Mac's own pointer size: its desktop is drawn this many screen pixels per Mac point (twice as many
         // with 大字's HiDPI, a third more with 适度放大), the picture as large as it fits
         android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
