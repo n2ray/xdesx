@@ -224,7 +224,7 @@ final class XdesxPhoneControls {
         if (nativeApp) barAction(R.string.xu_quit_app, R.drawable.xu_bar_quit, false, actions::quitApp);
         boolean landscape = host.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
         barAction(landscape ? R.string.xu_switch_portrait : R.string.xu_switch_landscape,
-                landscape ? R.drawable.xu_rotate_to_portrait : R.drawable.xu_rotate_to_landscape, false, () -> actions.rotatePhone(!landscape));
+                landscape ? R.drawable.xu_rotate_to_landscape : R.drawable.xu_rotate_to_portrait, false, () -> actions.rotatePhone(!landscape));
         barAction(R.string.xu_pad_more, R.drawable.xu_pad_more, false, () -> show(Page.MORE));
     }
 
