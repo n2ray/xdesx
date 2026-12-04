@@ -17,4 +17,13 @@
     <string name="xu_rotation_failed">无法旋转此外接屏幕。</string>
     <string name="xu_switch_landscape">横屏</string>
     <string name="xu_switch_portrait">竖屏</string>
+    <string name="xu_toolbar_help">工具栏帮助</string>
+    <string name="xu_help_keyboard">显示或收起手机键盘。</string>
+    <string name="xu_help_keys">显示或收起浮动功能键条。</string>
+    <string name="xu_help_fullscreen">返回桌面窗口，应用继续运行。</string>
+    <string name="xu_help_input">将键鼠输入直接发给应用，再点一次退出直通。</string>
+    <string name="xu_help_quit">关闭当前原生全屏应用。</string>
+    <string name="xu_help_landscape">将手机桌面从竖屏切换到横屏。</string>
+    <string name="xu_help_portrait">将手机桌面从横屏切换到竖屏。</string>
+    <string name="xu_help_more">打开桌面控制菜单和设置。</string>
 </resources>

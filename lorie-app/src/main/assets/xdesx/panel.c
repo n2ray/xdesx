@@ -442,6 +442,10 @@ static void refresh(Panel *p) {
             xfconf_channel_set_string(xfconf_channel_get("xfwm4"),"/general/title_font",font);
         }
         if(colors_changed && !scale_changed && !palette_changed && !language_changed)style_desktop(p);
+        if(palette_changed){
+            if(p->settings) gtk_window_set_icon_from_file(GTK_WINDOW(p->settings),settings_icon_path(p),NULL);
+            if(p->launcher) update_launcher_gear(g_object_get_data(G_OBJECT(p->launcher),"launcher"));
+        }
         if(language_changed){
             gtk_widget_set_tooltip_text(p->main_button,T("应用"));
             gtk_widget_set_tooltip_text(p->bell,T("通知中心"));

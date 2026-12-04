@@ -295,7 +295,7 @@ final class Permissions {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
             PendingIntent tap = PendingIntent.getActivity(c, 0, open, PendingIntent.FLAG_IMMUTABLE);
             Notification n = new Notification.Builder(c, CHANNEL)
-                .setSmallIcon(R.drawable.xdesk_ic_mono)
+                .setSmallIcon(R.drawable.xdesx_notification)
                 .setContentTitle(c.getString(R.string.xd_perm_lost_notification))
                 .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text))

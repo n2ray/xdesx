@@ -84,7 +84,7 @@ public class DesktopService extends Service {
         Icon actionIcon = Icon.createWithResource(this, R.drawable.xdesk_ic_mono);
         String title = intent != null ? intent.getStringExtra(EXTRA_TITLE) : null;
         Notification n = new Notification.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_menu_gallery)
+            .setSmallIcon(R.drawable.xdesx_notification)
             .setContentTitle(title != null ? title : getString(R.string.xd_service_title))
             .setContentText(getString(R.string.xd_service_text))
             .setContentIntent(open)

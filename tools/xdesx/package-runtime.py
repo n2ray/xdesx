@@ -127,6 +127,7 @@ with zipfile.ZipFile(assets/"runtime.zip","w",zipfile.ZIP_DEFLATED) as z:
     z.write(anchor,"guest/im-vte-anchor.so")
     theme.write(z)
     z.write(ROOT/"tools/xdesx/art/settings.png","share/xdesx/settings.png")
+    z.write(HERE/"art/settings-white.png","share/xdesx/settings-white.png")
     z.write(HERE/"art/power.png","share/xdesx/power.png")
     z.write(HERE/"art/fonts/LICENSE.txt","share/licenses/source-han-sans/LICENSE.txt")
     z.write(assets/"xdesx.desktop","share/xfce4/panel/plugins/xdesx.desktop")

@@ -9,7 +9,7 @@ static gboolean category_mark(GtkWidget *widget,cairo_t *cr,gpointer data) {
     GdkRGBA color;
     gtk_style_context_get_color(gtk_widget_get_style_context(widget),GTK_STATE_FLAG_NORMAL,&color);
     gdk_cairo_set_source_rgba(cr,&color);
-    cairo_set_line_width(cr,1.8);cairo_set_line_join(cr,CAIRO_LINE_JOIN_ROUND);cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);
+    cairo_set_line_width(cr,2.4);cairo_set_line_join(cr,CAIRO_LINE_JOIN_ROUND);cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);
     if(!strcmp(id,"display") || !strcmp(id,"mac")){
         cairo_rectangle(cr,4,5,24,17);cairo_move_to(cr,16,22);cairo_line_to(cr,16,27);
         cairo_move_to(cr,10,27);cairo_line_to(cr,22,27);
@@ -439,7 +439,7 @@ static void settings_open(GtkWidget *unused,Panel *p) {
         p->settings=gtk_window_new(GTK_WINDOW_TOPLEVEL);
         gtk_window_set_title(GTK_WINDOW(p->settings),T("全局设置"));
         gtk_window_set_wmclass(GTK_WINDOW(p->settings),"xdesx-settings","XdesxSettings");
-        gtk_window_set_icon_from_file(GTK_WINDOW(p->settings),"share/xdesx/settings.png",NULL);
+        gtk_window_set_icon_from_file(GTK_WINDOW(p->settings),settings_icon_path(p),NULL);
         gtk_widget_set_name(p->settings,"xdesx-settings");
         gtk_window_set_default_size(GTK_WINDOW(p->settings),MIN(wnck_screen_get_width(p->screen)-24,760*p->scale/100),MIN(wnck_screen_get_height(p->screen)-64,470*p->scale/100));
         g_signal_connect(p->settings,"destroy",G_CALLBACK(settings_closed),p);
