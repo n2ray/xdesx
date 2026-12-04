@@ -585,6 +585,9 @@ public class LorieView extends SurfaceView implements InputStub {
         if (d != null) preferDesktopRate(ownSurface(), d, d.getDisplayId());
     }
 
+    /** The X desktop's frame rate limit, 0 for none: Android windows on it are created at this rate. */
+    public static int framerateCap() { return cappedDisplay != Display.INVALID_DISPLAY ? cappedFramerate : 0; }
+
     /** fastestRate, held to the limit when the X desktop on displayId is capped (capFramerate). */
     public static float desktopRate(Display display, int displayId) {
         float rate = fastestRate(display);
