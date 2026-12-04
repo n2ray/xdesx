@@ -678,6 +678,10 @@ public class LorieView extends SurfaceView implements InputStub {
             firstDesktopKeyPending=false;
             reportCaret();
         }
+        // Game passthrough: a held key must reach X as held. An IME (Fcitx5 with a physical keyboard) turns a letter
+        // into committed text, so a held W arrived as a tap per key repeat and the player moved one step.
+        if (activity.linuxGameCapture())
+            return activity.handleKey(event);
         if (activity.getIntent().getBooleanExtra("xdesx_quiet",false))
             return false; // The associated Android IME gets the first chance to compose Linux text.
         if (imeBuggyKeys.contains(event.getKeyCode())) {

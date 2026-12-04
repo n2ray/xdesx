@@ -1601,8 +1601,11 @@ public class MainActivity extends AppCompatActivity {
         getLorieView().setPointerIcon(nativePointer?desktopShape:PointerIcon.getSystemIcon(this,PointerIcon.TYPE_NULL));
     }
     private boolean linuxGameCapture;
+    public boolean linuxGameCapture() { return linuxGameCapture; }
     public void setLinuxGameCapture(boolean on) {
         linuxGameCapture=on;
+        // The keys go to the game raw (LorieView.dispatchKeyEventPreIme): no soft keyboard over it
+        if (on && getLorieView()!=null) getLorieView().setKeyboardVisible(false);
         if (mInputHandler==null) return;
         mInputHandler.linuxGameCapture=on;
         applyPointerMode();
