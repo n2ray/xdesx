@@ -93,14 +93,17 @@ public final class ScreenShareSizing {
      * scales it up).</li>
      * <li>Fullscreen, w×h is the screen's pixels and renderPercent its render %. In an X window, w×h is X pixels,
      * which already carry the render %, and renderPercent the X desktop's: below 100 the window gets 1×.</li>
-     * <li>The Mac's, H.264's and the decoder's limits shrink desktop and video by one factor, as for of() (HiDPI kept
-     * exactly 2:1): at UI 100 % HiDPI asks twice the screen and the limits decide.</li>
+     * <li>HiDPI that the Mac's, H.264's or the decoder's limits would shrink falls back to 1× instead, so the desktop
+     * keeps the size the UI asks; the limits then shrink only a 1× picture larger than they allow.</li>
      * </ul>
      * tier is uiPercent here (logged as such), not NATIVE..LARGE.
      */
     public static ScreenShareSizing window(int w,int h,int uiPercent,int renderPercent) {
         int ui=Math.max(100,Math.min(200,uiPercent));
-        return scaled(ui,w,h,ui/100.0,renderPercent>=100);
+        ScreenShareSizing s=scaled(ui,w,h,ui/100.0,renderPercent>=100);
+        // HiDPI that a limit shrinks would change the desktop (bigger UI than asked) for more pixels than the screen
+        // has (phone 3016x1440 at UI 133: 3840x1832 for a 1920x916 desktop): 1x keeps the asked desktop, far lighter.
+        return s.hidpi && s.limited ? scaled(ui,w,h,ui/100.0,false) : s;
     }
 
     private static ScreenShareSizing scaled(int tier,int screenW,int screenH,double factor,boolean hidpi) {

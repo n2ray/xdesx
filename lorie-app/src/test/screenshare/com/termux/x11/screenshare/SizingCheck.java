@@ -17,10 +17,8 @@ public final class SizingCheck {
         expect(ScreenShareSizing.window(2560, 1600, 200, 50), 1280, 800, 1280, 800, false);
         // phone landscape 3016x1440 at UI 133: 1x is 3016/1.33 x 1440/1.33
         expect(ScreenShareSizing.window(3016, 1440, 133, 75), 2268, 1082, 2268, 1082, false);
-        // ... HiDPI would be 4535 wide: the Mac's 3840 limit shrinks desktop and video by one factor, still 2:1
-        ScreenShareSizing z = ScreenShareSizing.window(3016, 1440, 133, 100);
-        expect(z, 1920, 916, 3840, 1832, true);
-        if (!z.limited) throw new AssertionError("not limited: " + z);
+        // ... render 100: HiDPI would be 4535 wide, over the Mac's 3840: 1x at the desktop the UI asks instead
+        expect(ScreenShareSizing.window(3016, 1440, 133, 100), 2268, 1082, 2268, 1082, false);
         // UI 100 at render 100: twice the screen, the limits decide (2160 high)
         expect(ScreenShareSizing.window(2560, 1600, 100, 100), 1728, 1080, 3456, 2160, true);
         // UI 100 below render 100: the screen's size, 1x
