@@ -28,6 +28,8 @@ final class XdesxPhoneControls {
     interface Actions {
         boolean landscapeTrackpad();
         void setLandscapeTrackpad(boolean enabled);
+        boolean leaveFullscreenOnChange();
+        void setLeaveFullscreenOnChange(boolean enabled);
         boolean canStartPhoneDesktop();
         boolean usingPhoneDesktop();
         void startPhoneDesktop();
@@ -357,21 +359,10 @@ final class XdesxPhoneControls {
             row(body,text(R.string.xu_cancel),0,null,false,() -> sheet.dismiss());
         } else {
             if (actions.usingPhoneDesktop() || actions.canStartPhoneDesktop()) row(body,text(actions.usingPhoneDesktop() ? R.string.xu_leave_phone_desktop : R.string.xu_phone_desktop),R.drawable.xd_ic_display,null,false,() -> run(actions::startPhoneDesktop));
-            android.widget.Switch inputMode=new android.widget.Switch(host);
-            inputMode.setText(text(R.string.xu_phone_landscape_trackpad));
-            inputMode.setCompoundDrawablesRelative(icon(R.drawable.xu_trackpad,Style.ACCENT,24),null,null,null);
-            inputMode.setCompoundDrawablePadding(dp(12));
-            inputMode.setTextColor(ink());
-            inputMode.setTextSize(16);
-            inputMode.setSwitchPadding(dp(12));
-            inputMode.setPadding(dp(14),dp(8),dp(14),dp(8));
-            inputMode.setMinHeight(dp(56));
-            inputMode.setBackground(ripple(card(),16));
-            inputMode.setChecked(actions.landscapeTrackpad());
-            inputMode.setOnCheckedChangeListener((button,checked) -> actions.setLandscapeTrackpad(checked));
-            LinearLayout.LayoutParams modeParams=new LinearLayout.LayoutParams(MATCH,WRAP);
-            modeParams.topMargin=dp(4);
-            body.addView(inputMode,modeParams);
+            switchRow(body,R.string.xu_phone_landscape_trackpad,R.drawable.xu_trackpad,actions.landscapeTrackpad(),
+                    actions::setLandscapeTrackpad);
+            switchRow(body,R.string.xu_leave_fullscreen_on_screen_change,R.drawable.xd_ic_fullscreen,
+                    actions.leaveFullscreenOnChange(),actions::setLeaveFullscreenOnChange);
             row(body,text(R.string.xu_project_receiver),R.drawable.xd_ic_display,null,false,() -> run(actions::cast));
             row(body,text(R.string.xu_audio_output),R.drawable.xd_ic_sound,AudioRoute.get(host).shortLabel(),false,() -> {
                 if (AudioRoute.get(host).isCar()) android.widget.Toast.makeText(host,text(R.string.xd_output_car),
@@ -387,6 +378,25 @@ final class XdesxPhoneControls {
         }
         sheet.setContentView(scroller);
         if (sheet.isShowing()) sizeWindow();
+    }
+
+    private void switchRow(LinearLayout body, int title, int image, boolean checked,
+                           java.util.function.Consumer<Boolean> changed) {
+        android.widget.Switch toggle=new android.widget.Switch(host);
+        toggle.setText(text(title));
+        toggle.setCompoundDrawablesRelative(icon(image,Style.ACCENT,24),null,null,null);
+        toggle.setCompoundDrawablePadding(dp(12));
+        toggle.setTextColor(ink());
+        toggle.setTextSize(16);
+        toggle.setSwitchPadding(dp(12));
+        toggle.setPadding(dp(14),dp(8),dp(14),dp(8));
+        toggle.setMinHeight(dp(56));
+        toggle.setBackground(ripple(card(),16));
+        toggle.setChecked(checked);
+        toggle.setOnCheckedChangeListener((button,on) -> changed.accept(on));
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(MATCH,WRAP);
+        params.topMargin=dp(4);
+        body.addView(toggle,params);
     }
 
     private void helpRow(LinearLayout body, int title, int image, int description) {

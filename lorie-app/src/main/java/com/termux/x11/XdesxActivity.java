@@ -365,8 +365,12 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
 
     private float padScale(boolean inX) {
         float scale=panel.scale/100f;
-        // The X framebuffer may be rendered below HDMI resolution.
-        return inX ? scale*panel.render/100f : scale;
+        if (!inX) return scale;
+        // X pixels per pixel of the picture: the render % (X may be rendered below the screen's resolution), or
+        // more or less while a fullscreen X window keeps its size letterboxed on another screen.
+        LorieView v=DesktopInput.view();
+        int shown=v==null ? 0 : v.getInputViewport().width(), x=v==null ? 0 : v.screenSize().x;
+        return scale*(shown>0 && x>0 ? (float)x/shown : panel.render/100f);
     }
 
     private void gestureMove(int x,int y) {
@@ -1049,6 +1053,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         layout.addView(mouse,new android.widget.FrameLayout.LayoutParams(1,1));
         idleMinutes=getSharedPreferences("xdesx-phone",MODE_PRIVATE).getInt("idle-minutes",5);
         landscapeTrackpad=getSharedPreferences("xdesx-phone",MODE_PRIVATE).getBoolean("landscape-trackpad",false);
+        leaveFullscreenOnChange=getSharedPreferences("xdesx-phone",MODE_PRIVATE).getBoolean("leave-fullscreen",false);
         panel=new XdesxPanelState(this, () -> { if (linux != null) linux.regionSourceChanged(); }, this::keyboardEnvironmentChanged);
         pad.setMacTracking(panel.macTracking);
         functionKeys=new PhoneFunctionKeys(layout,pad,phoneViewport,this::functionKey,this::phoneText,getString(com.termux.x11.app.R.string.xu_move_keys));
@@ -1064,6 +1069,11 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 landscapeTrackpad=enabled;
                 getSharedPreferences("xdesx-phone",MODE_PRIVATE).edit().putBoolean("landscape-trackpad",enabled).apply();
                 sizePhoneScreen();
+            }
+            public boolean leaveFullscreenOnChange(){return leaveFullscreenOnChange;}
+            public void setLeaveFullscreenOnChange(boolean enabled){
+                leaveFullscreenOnChange=enabled;
+                getSharedPreferences("xdesx-phone",MODE_PRIVATE).edit().putBoolean("leave-fullscreen",enabled).apply();
             }
             public void rotatePhone(boolean landscape){
                 lockPhoneOrientation(landscape);
@@ -1467,6 +1477,10 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         armPhoneTimeout();
     }
     private int geometryDisplay=-1, geometryWidth, geometryHeight, geometryRotation;
+    /** What the X screen was last given ("WxH" and DPI): kept while an X window is fullscreen. */
+    private String xSize;
+    private int xDpi;
+    private boolean leaveFullscreenOnChange, leavingFullscreen;
     private android.graphics.Point outputSize(Display d) {
         android.graphics.Point px=new android.graphics.Point();
         d.getRealSize(px);
@@ -1517,17 +1531,36 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         }
         Prefs prefs=((LorieApp)getApplication()).getPrefs(createDisplayContext(d));
         int w=Math.max(1,Math.round(px.x*panel.render/100f)), h=Math.max(1,Math.round(px.y*panel.render/100f));
-        prefs.displayResolutionMode.put("custom");
-        prefs.displayResolutionCustom.put(w+"x"+h);
-        prefs.displayFilteringMode.put("bilinear");
+        String size=w+"x"+h;
         int dpi=Math.round(96*panel.scale/100f);
+        if (xFullscreen && xSize!=null && (!size.equals(xSize) || dpi!=xDpi)) {
+            // Many fullscreen games never take a new size (Unity keeps its swapchain): the X screen keeps its size
+            // and the renderer letterboxes it, input mapped through the same viewport (LorieView.updateViewport).
+            // x-fullscreen-off applies this screen's own. Or the WM is asked to leave fullscreen first.
+            if (leaveFullscreenOnChange && !leavingFullscreen) {
+                leavingFullscreen=true;
+                panel.returnSequence++;
+                panel.publish();
+            }
+            Log.i("XDesX","fullscreen X window: X screen kept at "+xSize+" instead of "+size);
+            size=xSize;
+            dpi=xDpi;
+        }
+        xSize=size;
+        xDpi=dpi;
+        prefs.displayResolutionMode.put("custom");
+        prefs.displayResolutionCustom.put(size);
+        prefs.displayFilteringMode.put("bilinear");
+        // A kept size must keep its aspect and orientation on the new screen: never stretched or turned.
+        prefs.displayStretch.put(false);
+        prefs.adjustResolution.put(false);
         prefs.putInt("xdeskDpi",dpi);
         DesktopScale.applyDpi(dpi);
         MainActivity host=MainActivity.getInstance("");
         // LorieView.onMeasure rereads the output dimensions without requesting input focus.
         if(host!=null && host.getDisplay()!=null && host.getDisplay().getDisplayId()==external
                 && host.getLorieView()!=null) host.getLorieView().requestLayout();
-        Log.i("XDesX","panel scale="+panel.scale+" render="+w+"x"+h);
+        Log.i("XDesX","panel scale="+panel.scale+" render="+size);
     }
     private void chooseWallpaper() {
         Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
@@ -1608,6 +1641,9 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         }
         if(action.equals("x-fullscreen-on") || action.equals("x-fullscreen-off")) {
             xFullscreen=action.equals("x-fullscreen-on");
+            leavingFullscreen=false;
+            // Ended (left, or its window closed or lost the focus): the X screen takes this screen's own size
+            if (!xFullscreen && external>=0) applyDisplay();
             refreshPhoneControls();
             return;
         }

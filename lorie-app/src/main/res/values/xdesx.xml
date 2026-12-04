@@ -59,5 +59,6 @@
     <string name="xu_output_handoff_failed">The desktop could not open on this external display. You can continue on the phone.</string>
     <string name="xu_output_mirror_only">This display only mirrors the phone, so the desktop cannot open there. Switch the display to Extend or desktop mode in the system settings; xdesx then moves the desktop over.</string>
     <string name="xu_phone_landscape_trackpad">Landscape trackpad mode</string>
+    <string name="xu_leave_fullscreen_on_screen_change">Leave fullscreen when the screen changes</string>
     <string name="xu_window_input_unavailable">Could not route the keyboard and mouse to this window.</string>
 </resources>
