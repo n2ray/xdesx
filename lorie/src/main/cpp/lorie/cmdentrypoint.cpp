@@ -16,6 +16,7 @@
 #include <sys/ioctl.h>
 #include <libgen.h>
 #include <cerrno>
+#include <atomic>
 extern "C" {
 #include <globals.h>
 #define class lorie_reserved_class
@@ -312,10 +313,98 @@ static void disconnectLorie(int fd) {
     lorieEventWriteUnlock();
 }
 
-void handleLorieEvents(int fd, __unused int ready, __unused void *ignored) {
+// Key events reach X from the server thread (a work proc: keysym keys change the keymap), pointer events from the
+// input thread straight into mieq. Ctrl+click read in one batch then reached X as a click before the Ctrl. Input work
+// procs queued and not yet run are counted; while there are any, pointer events queue behind them in the work queue.
+static std::atomic<int> pendingInput;
+
+static void queuePointerEvent(lorieEvent &e) {
     ValuatorMask mask;
-    lorieEvent e = {0};
     valuator_mask_zero(&mask);
+    if (e.type == EVENT_STYLUS) {
+        static int buttons_prev = 0;
+        uint32_t released, pressed, diff;
+        DeviceIntPtr device = e.stylus.mouse ? lorieMouse : (e.stylus.eraser ? lorieEraser : loriePen);
+        if (!device) {
+            if (lorieDebugEnabled)
+                __android_log_print(ANDROID_LOG_DEBUG, "LorieNative", "got stylus event but device is not requested\n");
+            return;
+        }
+        if (lorieDebugEnabled)
+            __android_log_print(ANDROID_LOG_DEBUG, "LorieNative", "got stylus event %f %f %d %d %d %d %s\n", e.stylus.x, e.stylus.y, e.stylus.pressure, e.stylus.tilt_x, e.stylus.tilt_y, e.stylus.orientation,
+                                device == lorieMouse ? "lorieMouse" : (device == loriePen ? "loriePen" : "lorieEraser"));
+
+        valuator_mask_set_double(&mask, 0, max(min(e.stylus.x, pScreenPtr->width), 0));
+        valuator_mask_set_double(&mask, 1, max(min(e.stylus.y, pScreenPtr->height), 0));
+        if (device != lorieMouse) {
+            valuator_mask_set_double(&mask, 2, e.stylus.pressure);
+            valuator_mask_set_double(&mask, 3, e.stylus.tilt_x);
+            valuator_mask_set_double(&mask, 4, e.stylus.tilt_y);
+            valuator_mask_set_double(&mask, 5, e.stylus.orientation);
+        }
+        QueuePointerEvents(device, MotionNotify, 0, POINTER_ABSOLUTE | POINTER_DESKTOP | (device == lorieMouse ? POINTER_NORAW : 0), &mask);
+
+        diff = buttons_prev ^ e.stylus.buttons;
+        released = diff & ~e.stylus.buttons;
+        pressed = diff & e.stylus.buttons;
+
+        for (int i=0; i<3; i++) {
+            if (released & 0x1) {
+                QueuePointerEvents(device, ButtonRelease, i + 1, POINTER_RELATIVE, nullptr);
+                if (lorieDebugEnabled)
+                    __android_log_print(ANDROID_LOG_DEBUG, "LorieNative", "sending %d press", i+1);
+            }
+            if (pressed & 0x1) {
+                QueuePointerEvents(device, ButtonPress, i + 1, POINTER_RELATIVE, nullptr);
+                if (lorieDebugEnabled)
+                    __android_log_print(ANDROID_LOG_DEBUG, "LorieNative", "sending %d release", i+1);
+            }
+            released >>= 1;
+            pressed >>= 1;
+        }
+        buttons_prev = e.stylus.buttons;
+        return;
+    }
+
+    int flags;
+    lorieSetCursorVisible(TRUE);
+    switch(e.mouse.detail) {
+        case 255: // Calibrated phone pad delta (Java detail -1): skip the X pointer curve.
+        case 0: // BUTTON_UNDEFINED
+            flags = (e.mouse.relative) ? POINTER_RELATIVE | POINTER_ACCELERATE : POINTER_ABSOLUTE | POINTER_SCREEN | POINTER_NORAW;
+            if (e.mouse.detail == 255) flags = POINTER_RELATIVE;
+            if (!e.mouse.relative) {
+                e.mouse.x = max(0, min(e.mouse.x, pScreenPtr->width));
+                e.mouse.y = max(0, min(e.mouse.y, pScreenPtr->height));
+            }
+            valuator_mask_set_double(&mask, 0, (double) e.mouse.x);
+            valuator_mask_set_double(&mask, 1, (double) e.mouse.y);
+            QueuePointerEvents(lorieMouse, MotionNotify, 0, flags, &mask);
+            break;
+        case 1: // BUTTON_LEFT
+        case 2: // BUTTON_MIDDLE
+        case 3: // BUTTON_RIGHT
+        case 8: // back (XDesk: a mouse's side button), X button 8 like a real X mouse's
+        case 9: // forward
+            QueuePointerEvents(lorieMouse, e.mouse.down ? ButtonPress : ButtonRelease, e.mouse.detail, POINTER_RELATIVE, nullptr);
+            break;
+        case 4: // BUTTON_SCROLL
+            if (e.mouse.x != 0.0f) {
+                valuator_mask_zero(&mask);
+                valuator_mask_set_double(&mask, 2, (double) e.mouse.x / 120);
+                QueuePointerEvents(lorieMouse, MotionNotify, 0, POINTER_RELATIVE, &mask);
+            }
+            if (e.mouse.y != 0.0f) {
+                valuator_mask_zero(&mask);
+                valuator_mask_set_double(&mask, 3, (double) e.mouse.y / 120);
+                QueuePointerEvents(lorieMouse, MotionNotify, 0, POINTER_RELATIVE, &mask);
+            }
+            break;
+    }
+}
+
+void handleLorieEvents(int fd, __unused int ready, __unused void *ignored) {
+    lorieEvent e = {0};
 
     if (ready & X_NOTIFY_ERROR) {
         disconnectLorie(fd);
@@ -371,51 +460,25 @@ void handleLorieEvents(int fd, __unused int ready, __unused void *ignored) {
                 lorieWakeServer();
                 break;
             }
-            case EVENT_STYLUS: {
-                static int buttons_prev = 0;
-                uint32_t released, pressed, diff;
-                DeviceIntPtr device = e.stylus.mouse ? lorieMouse : (e.stylus.eraser ? lorieEraser : loriePen);
-                if (!device) {
-                    if (lorieDebugEnabled)
-                        __android_log_print(ANDROID_LOG_DEBUG, "LorieNative", "got stylus event but device is not requested\n");
-                    break;
-                }
-                if (lorieDebugEnabled)
-                    __android_log_print(ANDROID_LOG_DEBUG, "LorieNative", "got stylus event %f %f %d %d %d %d %s\n", e.stylus.x, e.stylus.y, e.stylus.pressure, e.stylus.tilt_x, e.stylus.tilt_y, e.stylus.orientation,
-                                        device == lorieMouse ? "lorieMouse" : (device == loriePen ? "loriePen" : "lorieEraser"));
-
-                valuator_mask_set_double(&mask, 0, max(min(e.stylus.x, pScreenPtr->width), 0));
-                valuator_mask_set_double(&mask, 1, max(min(e.stylus.y, pScreenPtr->height), 0));
-                if (device != lorieMouse) {
-                    valuator_mask_set_double(&mask, 2, e.stylus.pressure);
-                    valuator_mask_set_double(&mask, 3, e.stylus.tilt_x);
-                    valuator_mask_set_double(&mask, 4, e.stylus.tilt_y);
-                    valuator_mask_set_double(&mask, 5, e.stylus.orientation);
-                }
-                QueuePointerEvents(device, MotionNotify, 0, POINTER_ABSOLUTE | POINTER_DESKTOP | (device == lorieMouse ? POINTER_NORAW : 0), &mask);
-
-                diff = buttons_prev ^ e.stylus.buttons;
-                released = diff & ~e.stylus.buttons;
-                pressed = diff & e.stylus.buttons;
-
-                for (int i=0; i<3; i++) {
-                    if (released & 0x1) {
-                        QueuePointerEvents(device, ButtonRelease, i + 1, POINTER_RELATIVE, nullptr);
-                        if (lorieDebugEnabled)
-                            __android_log_print(ANDROID_LOG_DEBUG, "LorieNative", "sending %d press", i+1);
-                    }
-                    if (pressed & 0x1) {
-                        QueuePointerEvents(device, ButtonPress, i + 1, POINTER_RELATIVE, nullptr);
-                        if (lorieDebugEnabled)
-                            __android_log_print(ANDROID_LOG_DEBUG, "LorieNative", "sending %d release", i+1);
-                    }
-                    released >>= 1;
-                    pressed >>= 1;
-                }
-                buttons_prev = e.stylus.buttons;
-
+            case EVENT_STYLUS:
+            case EVENT_MOUSE:
+                if (pendingInput.load() > 0) {
+                    // A key is still on its way to X through the work queue: the pointer goes behind it
+                    auto *copy = (lorieEvent*) calloc(1, sizeof(lorieEvent));
+                    if (!copy) break;
+                    memcpy(copy, &e, sizeof(e));
+                    pendingInput++;
+                    QueueWorkProc(+[](__unused ClientPtr pClient, void *closure) -> Bool {
+                        queuePointerEvent(*(lorieEvent*) closure);
+                        free(closure);
+                        mieqProcessInputEvents();
+                        pendingInput--;
+                        return TRUE;
+                    }, nullptr, copy);
+                    lorieWakeServer();
+                } else
+                    queuePointerEvent(e);
                 break;
-            }
             case EVENT_CURSOR_HIDDEN: {
                 lorieSetCursorHidden(e.cursorHidden.hidden);
                 break;
@@ -424,53 +487,17 @@ void handleLorieEvents(int fd, __unused int ready, __unused void *ignored) {
                 lorieSetStylusEnabled(e.stylusEnable.enable);
                 break;
             }
-            case EVENT_MOUSE: {
-                int flags;
-                lorieSetCursorVisible(TRUE);
-                switch(e.mouse.detail) {
-                    case 255: // Calibrated phone pad delta (Java detail -1): skip the X pointer curve.
-                    case 0: // BUTTON_UNDEFINED
-                        flags = (e.mouse.relative) ? POINTER_RELATIVE | POINTER_ACCELERATE : POINTER_ABSOLUTE | POINTER_SCREEN | POINTER_NORAW;
-                        if (e.mouse.detail == 255) flags = POINTER_RELATIVE;
-                        if (!e.mouse.relative) {
-                            e.mouse.x = max(0, min(e.mouse.x, pScreenPtr->width));
-                            e.mouse.y = max(0, min(e.mouse.y, pScreenPtr->height));
-                        }
-                        valuator_mask_set_double(&mask, 0, (double) e.mouse.x);
-                        valuator_mask_set_double(&mask, 1, (double) e.mouse.y);
-                        QueuePointerEvents(lorieMouse, MotionNotify, 0, flags, &mask);
-                        break;
-                    case 1: // BUTTON_LEFT
-                    case 2: // BUTTON_MIDDLE
-                    case 3: // BUTTON_RIGHT
-                    case 8: // back (XDesk: a mouse's side button), X button 8 like a real X mouse's
-                    case 9: // forward
-                        QueuePointerEvents(lorieMouse, e.mouse.down ? ButtonPress : ButtonRelease, e.mouse.detail, POINTER_RELATIVE, nullptr);
-                        break;
-                    case 4: // BUTTON_SCROLL
-                        if (e.mouse.x != 0.0f) {
-                            valuator_mask_zero(&mask);
-                            valuator_mask_set_double(&mask, 2, (double) e.mouse.x / 120);
-                            QueuePointerEvents(lorieMouse, MotionNotify, 0, POINTER_RELATIVE, &mask);
-                        }
-                        if (e.mouse.y != 0.0f) {
-                            valuator_mask_zero(&mask);
-                            valuator_mask_set_double(&mask, 3, (double) e.mouse.y / 120);
-                            QueuePointerEvents(lorieMouse, MotionNotify, 0, POINTER_RELATIVE, &mask);
-                        }
-                        break;
-                }
-                break;
-            }
             case EVENT_LAYOUT_KEY: {
                 // The largest Unicode X keysym is 0x0110ffff, leaving room for the down bit on 32-bit hosts.
                 if (!e.layoutKey.sym || e.layoutKey.sym > 0x0110ffff) break;
                 uintptr_t payload = ((uintptr_t) e.layoutKey.sym << 1) | !!e.layoutKey.state;
+                pendingInput++;
                 QueueWorkProc(+[](__unused ClientPtr pClient, void *closure) -> Bool {
                     uintptr_t key = (uintptr_t) closure;
                     KeySym sym = key >> 1;
                     if ((sym & 0xff000000) == 0x01000000) sym = ucs2keysym(sym & 0xffffff);
                     lorieKeysymKeyboardEvent(sym, key & 1);
+                    pendingInput--;
                     return TRUE;
                 }, nullptr, (void*) payload);
                 lorieWakeServer();
@@ -480,6 +507,7 @@ void handleLorieEvents(int fd, __unused int ready, __unused void *ignored) {
             case EVENT_UNICODE: {
                 // UTF-32 code points span at most 21 bits (max 0x10FFFF), so shifting left by 1 is safe even on a 32-bit uintptr_t.
                 uintptr_t payload = e.type == EVENT_KEY ? 1u | ((uintptr_t) e.key.state << 1) | ((uintptr_t) e.key.key << 2) : ((uintptr_t) e.unicode.code << 1);
+                pendingInput++;
                 QueueWorkProc(+[](__unused ClientPtr pClient, void *closure) -> Bool {
                     // This must be done only on X server thread (touches XKB state directly).
                     uintptr_t payload = (uintptr_t) closure;
@@ -489,10 +517,10 @@ void handleLorieEvents(int fd, __unused int ready, __unused void *ignored) {
                             for (size_t i = 0; i < lorieExtendedKeysCount; i++)
                                 if (lorieExtendedKeys[i].code == keycode - 8)
                                     lorieKeysymKeyboardEvent(lorieExtendedKeys[i].keysym, payload >> 1 & 1);
-                            return TRUE;
+                        } else {
+                            QueueKeyboardEvents(lorieKeyboard, (payload >> 1 & 1) ? KeyPress : KeyRelease, keycode);
+                            mieqProcessInputEvents();
                         }
-                        QueueKeyboardEvents(lorieKeyboard, (payload >> 1 & 1) ? KeyPress : KeyRelease, keycode);
-                        mieqProcessInputEvents();
                     } else {
                         int ks = ucs2keysym((long) (payload >> 1));
                         if (lorieDebugEnabled)
@@ -500,6 +528,7 @@ void handleLorieEvents(int fd, __unused int ready, __unused void *ignored) {
                         lorieKeysymKeyboardEvent(ks, TRUE);
                         lorieKeysymKeyboardEvent(ks, FALSE);
                     }
+                    pendingInput--;
                     return TRUE;
                 }, nullptr, (void*) payload);
                 lorieWakeServer();

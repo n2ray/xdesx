@@ -49,8 +49,15 @@ Cell ring[kRingSize];
 size_t enqueuePos;
 size_t dequeuePos;
 
+/*
+ * Order: once an item spills, later items spill too until the list is empty
+ * (QueueWorkProc), and the list only runs once every ring item queued before
+ * the first spill has (spillPos). Input events are work items: a key press and
+ * its release must not swap.
+ */
 OverflowNode *overflowHead;
 OverflowNode **overflowLast = &overflowHead;
+size_t spillPos; /* enqueuePos when the list last went from empty to non-empty */
 pthread_spinlock_t overflowLock;
 
 __attribute__((constructor)) void initWorkQueue() {
@@ -131,10 +138,16 @@ bool overflowPush(Bool (*function)(ClientPtr, void *), ClientPtr client, void *c
     node->next = nullptr;
 
     pthread_spin_lock(&overflowLock);
+    if (!overflowHead)
+        spillPos = __atomic_load_n(&enqueuePos, __ATOMIC_RELAXED);
     *overflowLast = node;
     overflowLast = &node->next;
     pthread_spin_unlock(&overflowLock);
     return true;
+}
+
+inline __always_inline bool spilling() {
+    return __atomic_load_n(&overflowHead, __ATOMIC_ACQUIRE) != nullptr;
 }
 
 /* Best effort: put an already-owned item back for a later retry. On OOM
@@ -149,7 +162,7 @@ inline __always_inline void requeue(Bool (*function)(ClientPtr, void *), ClientP
 extern "C" {
 
 Bool QueueWorkProc(Bool (*function)(ClientPtr, void *), ClientPtr client, void *closure) {
-    return ringPush(function, client, closure) || overflowPush(function, client, closure) ? TRUE : FALSE;
+    return (!spilling() && ringPush(function, client, closure)) || overflowPush(function, client, closure) ? TRUE : FALSE;
 }
 
 void ProcessWorkQueue(void) {
@@ -168,12 +181,20 @@ void ProcessWorkQueue(void) {
     }
 
     pthread_spin_lock(&overflowLock);
+    /* Ring items older than the spilled ones are still queued: they go first, on a later call. */
+    if (overflowHead && (ptrdiff_t) (__atomic_load_n(&dequeuePos, __ATOMIC_RELAXED) - spillPos) < 0) {
+        pthread_spin_unlock(&overflowLock);
+        return;
+    }
     OverflowNode *q, **p = &overflowHead;
     while ((q = *p)) {
         pthread_spin_unlock(&overflowLock);
         if (q->item.function(q->item.client, q->item.closure)) {
             pthread_spin_lock(&overflowLock);
             *p = q->next;
+            /* A producer appends through overflowLast while the lock is free: never leave it in a freed node */
+            if (overflowLast == &q->next)
+                overflowLast = p;
             free(q);
         } else {
             pthread_spin_lock(&overflowLock);

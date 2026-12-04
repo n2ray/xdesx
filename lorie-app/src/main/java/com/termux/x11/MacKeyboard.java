@@ -17,6 +17,12 @@ final class MacKeyboard extends Thread {
     private final HashSet<Integer> dropped = new HashSet<>();
     private final CapturedKeys held = new CapturedKeys();
     private volatile boolean active = true;
+    /** Open, not grabbed: a keyboard node that also reports a pointer. Taken on its first letter key. */
+    private final HashSet<Integer> probing = new HashSet<>();
+    /** Nodes that moved or clicked: the pointer path's mouse, never taken while the node exists. */
+    private final HashSet<String> pointers = new HashSet<>();
+    /** Last logged outcome per node: a node rejected on every scan is logged once. */
+    private final HashMap<String, String> verdicts = new HashMap<>();
 
     MacKeyboard(IMacKeyboard target) {
         super("xdesk-mac-keyboard");
@@ -29,21 +35,68 @@ final class MacKeyboard extends Thread {
         try { join(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
     }
 
+    private void log(String node, String verdict) {
+        if (!verdict.equals(verdicts.put(node, verdict))) Log.i("XDeskInjector", "keyboard " + node + " " + verdict);
+    }
+
+    private String node(int fd) {
+        for (java.util.Map.Entry<String, Integer> e : devices.entrySet()) if (e.getValue() == fd) return e.getKey();
+        return "?";
+    }
+
     private void scan() {
         String[] nodes = new File("/dev/input").list();
         if (nodes == null) return;
+        java.util.List<String> present = java.util.Arrays.asList(nodes);
+        pointers.retainAll(present);
+        verdicts.keySet().retainAll(present);
         for (String node : nodes) {
-            if (!node.startsWith("event") || devices.containsKey(node) || devices.size() >= 32) continue;
+            if (!node.startsWith("event") || devices.containsKey(node) || pointers.contains(node) || devices.size() >= 32) continue;
             int fd = Evdev.open("/dev/input/" + node);
-            if (fd < 0) continue;
+            if (fd < 0) {
+                log(node, "rejected: cannot open (" + fd + ")");
+                continue;
+            }
             String name = Evdev.name(fd);
+            int caps = Evdev.capabilities(fd);
             // Never take a mouse or a touchscreen away from its existing pointer path.
-            if (Evdev.capabilities(fd) == Evdev.CAP_KEYBOARD && !UhidKeyboard.owned(name)
-                    && Evdev.grabIdleKeyboard(fd)) {
-                devices.put(node, fd);
-                names.put(fd, name);
-            } else Evdev.close(fd);
+            String why = (caps & Evdev.CAP_KEYBOARD) == 0 ? "no letter keys, capabilities " + caps
+                    : UhidKeyboard.owned(name) ? "XDesk's own keyboard" : null;
+            if (why != null) {
+                Evdev.close(fd);
+                log(node, "rejected (" + why + "): " + name);
+                continue;
+            }
+            devices.put(node, fd);
+            names.put(fd, name);
+            if (caps != Evdev.CAP_KEYBOARD) {
+                // Letter keys and a pointer in one node: Logitech merges a device's HID collections, so a keyboard can
+                // claim a mouse and a mouse a keyboard. What it sends decides (run).
+                probing.add(fd);
+                log(node, "opened, taken on its first letter key unless it moves first: " + name);
+            } else if (Evdev.grabIdleKeyboard(fd)) {
+                log(node, "grabbed: " + name);
+            } else {
+                devices.remove(node);
+                names.remove(fd);
+                Evdev.close(fd);
+                log(node, "rejected (grab refused or a key held): " + name);
+            }
         }
+    }
+
+    private static boolean letter(int code) {
+        return code >= 16 && code <= 25 || code >= 30 && code <= 38 || code >= 44 && code <= 50; // KEY_Q..P, A..L, Z..M
+    }
+
+    /** Closes a node, releasing in X the keys it still holds. Closing ends a grab. */
+    private void forget(int fd) throws RemoteException {
+        devices.values().remove(fd);
+        Evdev.close(fd);
+        for (int scan : held.heldBy(fd)) sendKey(fd, scan, 0);
+        names.remove(fd);
+        dropped.remove(fd);
+        probing.remove(fd);
     }
 
     @Override public void run() {
@@ -70,12 +123,25 @@ final class MacKeyboard extends Thread {
                     if (!names.containsKey(fd)) continue;
                     int type = events[offset + 1], code = events[offset + 2];
                     if (type == Evdev.GONE) {
-                        devices.values().remove(fd);
-                        Evdev.close(fd);
-                        for (int scan : held.heldBy(fd)) sendKey(fd, scan, 0);
-                        names.remove(fd);
-                        dropped.remove(fd);
+                        forget(fd);
                         nextScan = 0;
+                        continue;
+                    }
+                    if (type == Evdev.EV_REL && (code == Evdev.REL_X || code == Evdev.REL_Y)
+                            || type == Evdev.EV_KEY && code == Evdev.BTN_LEFT) {
+                        // Only nodes that also report a pointer get here: give it back to the pointer path for good
+                        String node = node(fd);
+                        pointers.add(node);
+                        log(node, "rejected (moved or clicked, a pointer): " + names.get(fd));
+                        forget(fd);
+                        continue;
+                    }
+                    if (probing.contains(fd)) {
+                        // Android still has its keys. A letter key coming up shows a keyboard; take it once idle.
+                        if (type == Evdev.EV_KEY && events[offset + 3] == 0 && letter(code) && Evdev.grabIdleKeyboard(fd)) {
+                            probing.remove(fd);
+                            log(node(fd), "grabbed: " + names.get(fd));
+                        }
                         continue;
                     }
                     if (type == Evdev.EV_SYN && code == 3) dropped.add(fd); // SYN_DROPPED

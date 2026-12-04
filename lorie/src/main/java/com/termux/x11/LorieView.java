@@ -788,7 +788,11 @@ public class LorieView extends SurfaceView implements InputStub {
 
         requestFocus();
         if (hasFocus) desktopEditorChanged();
-        else removeCallbacks(replayDesktopCaret);
+        else {
+            removeCallbacks(replayDesktopCaret);
+            // Keys held now never get their release here, Android sends it with FLAG_CANCELED or not at all
+            activity.mInputHandler.releaseKeys();
+        }
 
         if (clipboardSyncEnabled && hasFocus) {
             clipboard.addPrimaryClipChangedListener(clipboardListener);
@@ -797,6 +801,13 @@ public class LorieView extends SurfaceView implements InputStub {
             clipboard.removePrimaryClipChangedListener(clipboardListener);
 
         activity.mInputHandler.refreshInputDevices();
+    }
+
+    @Override
+    public void onMovedToDisplay(int displayId, android.content.res.Configuration config) {
+        super.onMovedToDisplay(displayId, config);
+        Runnable moved = MainActivity.displayMoved;
+        if (moved != null) moved.run();
     }
 
     @Override

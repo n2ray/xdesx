@@ -20,6 +20,11 @@ public final class XdesxApp extends LorieApp implements Application.ActivityLife
         refreshLanguage();
         Style.applyAppearance(this, Style.usesDark(this, getSharedPreferences("xdesx-panel", MODE_PRIVATE).getInt("appearance", 0)));
         registerActivityLifecycleCallbacks(this);
+        // desktopVisible() reads the desktop window's display: follow a move as a start would be followed
+        MainActivity.displayMoved = () -> {
+            syncEditorHost();
+            if (desktopChanged != null) desktopChanged.run();
+        };
         getSystemService(android.hardware.display.DisplayManager.class).registerDisplayListener(outputConnections, null);
     }
     private void localize(Context screen) {

@@ -262,6 +262,11 @@ public class TouchInputHandler {
             mTouchpadHandler.onDestroy();
     }
 
+    /** Releases in X every key still held from this window's key events. */
+    public void releaseKeys() {
+        mInjector.releaseAllKeys();
+    }
+
     public void refreshInputDevices() {
         AtomicBoolean stylusAvailable = new AtomicBoolean(false);
         AtomicBoolean externalKeyboardAvailable = new AtomicBoolean(false);
@@ -384,8 +389,9 @@ public class TouchInputHandler {
                     break;
 
                 case MotionEvent.ACTION_SCROLL:
-                    float scrollY = -100 * event.getAxisValue(MotionEvent.AXIS_VSCROLL);
-                    float scrollX = -100 * event.getAxisValue(MotionEvent.AXIS_HSCROLL);
+                    // X takes 120 per step: one notch (axis 1.0) is exactly one step, fractions stay smooth
+                    float scrollY = -120 * event.getAxisValue(MotionEvent.AXIS_VSCROLL);
+                    float scrollX = -120 * event.getAxisValue(MotionEvent.AXIS_HSCROLL);
 
                     mInjector.sendMouseWheelEvent(scrollX, scrollY);
                     return true;
@@ -1019,8 +1025,9 @@ public class TouchInputHandler {
         @SuppressLint("ClickableViewAccessibility")
         boolean onTouch(View v, MotionEvent e) {
             if (e.getAction() == MotionEvent.ACTION_SCROLL) {
-                float scrollY = -100 * e.getAxisValue(MotionEvent.AXIS_VSCROLL);
-                float scrollX = -100 * e.getAxisValue(MotionEvent.AXIS_HSCROLL);
+                // X takes 120 per step: one notch (axis 1.0) is exactly one step, fractions stay smooth
+                float scrollY = -120 * e.getAxisValue(MotionEvent.AXIS_VSCROLL);
+                float scrollX = -120 * e.getAxisValue(MotionEvent.AXIS_HSCROLL);
 
                 mInjector.sendMouseWheelEvent(scrollX, scrollY);
                 return true;

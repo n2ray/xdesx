@@ -209,9 +209,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private void syncDesktopKeys() {
         ((XdesxApp)getApplication()).editorHostDisplay(injector!=null && !switching && fullWindow==null &&
                 !isFinishing() && !isDestroyed() ? external : -1);
-        boolean wanted=windowCapture==null && injector!=null && !isFinishing() && !isDestroyed() && !switching && !phoneImeVisible && fullWindow==null
-            && ((XdesxApp)getApplication()).desktopVisible(external);
-        if (!wanted || !linuxGameAvailable()) setLinuxGameCapture(false);
+        boolean wanted=desktopKeysWanted();
+        if (!linuxGameAvailable()) setLinuxGameCapture(false);
         if(wanted==(desktopKeys!=null))return;
         input.resetCapturedKeys();
         if (wanted) scheduleKeyboardRefresh();
@@ -284,8 +283,14 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
 
     private boolean linuxGameCapture;
+    /** The physical keyboard goes to X through the grab route (desktopKeys). */
+    private boolean desktopKeysWanted() {
+        return windowCapture==null && injector!=null && !isFinishing() && !isDestroyed() && !switching && !phoneImeVisible && fullWindow==null
+            && ((XdesxApp)getApplication()).desktopVisible(external);
+    }
+    // Passthrough sends the keys raw through the grab route: never on without it
     private boolean linuxGameAvailable() {
-        return external>0 && desktopNative && (!phoneMode || hasExternalInput()) &&
+        return desktopKeysWanted() && external>0 && desktopNative && (!phoneMode || hasExternalInput()) &&
                 !casting() && !carActive && !switching &&
                 !phoneImeVisible && fullWindow==null && XdesxWindow.focused()==null;
     }
@@ -988,7 +993,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 movePointer(dx*gain,dy*gain);
             }
             public void mouseButton(int b,boolean down) { if (!padInput(2,b,down?1:0)) input.button(b,down); }
-            public void mouseScroll(float v,float h) { float k=panel!=null && panel.reverse?-1:1; if (!padInput(3,h*k,-v*k)) input.scrollFine(-v*k,h*k,0); }
+            public void mouseScroll(float v,float h) { float k=panel!=null && panel.reverse?-1:1; if (!padInput(3,h*k,-v*k)) input.scrollFine(-2*v*k,2*h*k,0); } // a notch is 2 DesktopInput units, one X step
             public void captureChanged(boolean has) { if(!has) { mouse.releaseMouse(); mouse.postDelayed(XdesxActivity.this::capture,200); } }
             public Object target() { XdesxWindow w=phoneInputTarget(); return w==null?input:w; }
             public boolean latched() { return false; }
