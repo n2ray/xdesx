@@ -100,7 +100,7 @@ static gboolean relayout_windows(gpointer data) {
         WnckWindow *w=l->data;
         GdkRectangle *r=g_object_get_data(G_OBJECT(w),"xdesx-relayout");
         if (!r) continue;
-        if ((ow!=sw || oh!=sh) && ow>0 && oh>0 && relayout_candidate(p,w)) {
+        if ((ow!=sw || oh!=sh) && ow>0 && oh>0 && a.width>2*margin && a.height>2*margin && relayout_candidate(p,w)) {
             int width=r->width,height=r->height,x,y,cx,cy,cw,ch;
             WnckWindowMoveResizeMask mask=WNCK_WINDOW_CHANGE_X|WNCK_WINDOW_CHANGE_Y;
             if (width>a.width) { width=MAX(1,a.width-2*margin); mask|=WNCK_WINDOW_CHANGE_WIDTH; }
@@ -132,6 +132,7 @@ static void queue_relayout(Panel *p) {
 }
 static void stop_tracking(Panel *p) {
     if (p->relayout_timer) g_source_remove(p->relayout_timer);
+    p->relayout_timer=0;
     for (GList *l=wnck_screen_get_windows(p->screen);l;l=l->next) {
         g_object_set_data(G_OBJECT(l->data),"xdesx-relayout",NULL);
         Placement *t=g_object_get_data(G_OBJECT(l->data),"xdesx-position");
