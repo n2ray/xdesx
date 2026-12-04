@@ -7,6 +7,7 @@ package com.termux.x11;
 final class Evdev {
     static final int CAP_MOUSE = 1, CAP_KEYBOARD = 2;
     static final int EV_SYN = 0, EV_KEY = 1, EV_REL = 2;
+    static final int REL_X = 0, REL_Y = 1, BTN_LEFT = 0x110;
     /** type in the poll result when the device is gone. */
     static final int GONE = -1, DEVICES_CHANGED = -2;
     /** Values per event in the poll result: device index, type, code, value. */
