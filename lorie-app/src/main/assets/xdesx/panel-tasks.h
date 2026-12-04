@@ -142,7 +142,8 @@ static gboolean rebuild_tasks(gpointer data) {
             GdkPixbuf *original=wnck_window_get_icon(w);
             int side=MAX(16,(24*p->scale+50)/100);
             if (original) {
-                GdkPixbuf *icon=gdk_pixbuf_scale_simple(original,side,side,GDK_INTERP_BILINEAR);
+                int ow=gdk_pixbuf_get_width(original),oh=gdk_pixbuf_get_height(original);
+                GdkPixbuf *icon=gdk_pixbuf_scale_simple(original,ow>=oh?side:MAX(1,side*ow/oh),oh>=ow?side:MAX(1,side*oh/ow),GDK_INTERP_HYPER);
                 gtk_box_pack_start(GTK_BOX(box),gtk_image_new_from_pixbuf(icon),FALSE,FALSE,0);
                 g_object_unref(icon);
             }

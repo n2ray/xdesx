@@ -581,6 +581,9 @@ static void construct(XfcePanelPlugin *plugin) {
     g_signal_connect(bell,"clicked",G_CALLBACK(show_notifications),p);
     gtk_container_add(GTK_CONTAINER(plugin),bar);
     xfce_panel_plugin_set_expand(plugin,TRUE);
+    // Window icons from the largest size apps offer, scaled down to the task button: libwnck's default 32 px was
+    // scaled to the button blurred, and squashed when not square
+    wnck_set_default_icon_size(96);
     p->screen=wnck_screen_get_default(); wnck_screen_force_update(p->screen);
     p->accessible_anchor_atom=XInternAtom(GDK_DISPLAY_XDISPLAY(gdk_display_get_default()),"_XDESX_ACCESSIBLE_INSERTION_RECT",False);
     p->anchor_atom=XInternAtom(GDK_DISPLAY_XDISPLAY(gdk_display_get_default()),"_XDESX_INSERTION_RECT",False);
