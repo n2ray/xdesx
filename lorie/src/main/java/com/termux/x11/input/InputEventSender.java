@@ -326,7 +326,8 @@ public final class InputEventSender {
         else
             mPressedKeys.remove(keyCode);
 
-        if (keyCode == KEYCODE_ESCAPE && !pressed && e.hasNoModifiers())
+        // Not in game passthrough: games use Esc, and the pointer would stay free until the window lost focus
+        if (keyCode == KEYCODE_ESCAPE && !pressed && e.hasNoModifiers() && !mActivity.linuxGameCapture())
             mActivity.setCapturingEnabled(false);
 
         // We try to send all other key codes to the host directly.
