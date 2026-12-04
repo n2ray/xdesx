@@ -214,6 +214,7 @@ static int android_frame(Display *d,xcb_connection_t *conn,Window win,GC gc,int 
     } else if (op!=1 || b==nbuffers) return 1;
     shown=b;
     XCopyArea(d,buffers[b].pix,win,gc,0,0,buffers[b].w,buffers[b].h,0,0);
+    XFlush(d); // the copy must reach the server before the xcb request whose fence covers it
     xcb_dri3_buffers_from_pixmap_reply_t *reply=xcb_dri3_buffers_from_pixmap_reply(conn,
         xcb_dri3_buffers_from_pixmap(conn,buffers[b].pix),NULL);
     if (!reply) { fprintf(stderr,"X server gave no release fence\n"); return 1; }
@@ -485,11 +486,13 @@ int main(int argc, char **argv) {
         if (fds[4].revents) { // Android may reuse the buffers shown before the last frame
             close(fence);
             fence=fds[4].fd=-1;
+            fds[3].fd=stream; // listen for the next frame again
             if (send(stream,"\1",1,MSG_NOSIGNAL)!=1) return 1;
         }
         if (fds[3].revents && fence<0) { // one frame at a time: Android waits for the ack
             if (android_frame(d,conn,win,gc,stream,&fence)) return 1;
             fds[4].fd=fence;
+            fds[3].fd=-1; // a hangup or early data would wake poll at once until the fence signals
         }
         if (!(fds[1].revents & POLLIN)) continue;
         int peer = accept(listener, NULL, NULL);
