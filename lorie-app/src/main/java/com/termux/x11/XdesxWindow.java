@@ -274,7 +274,7 @@ final class XdesxWindow {
         try {
             if (display<0) {
                 Log.i("XDesX",(hdmiFirst?"reserved return window ":"first mapped content ")+component+" "+w+"x"+h);
-                display=injector.createVirtualDisplay(AppDisplay.WINDOW_PREFIX+component,w,h,dpi,next.getSurface(),LorieView.framerateCap());
+                display=injector.createVirtualDisplay(AppDisplay.WINDOW_PREFIX+component,w,h,dpi,next.getSurface(),0); // the default rate: at a requested one HyperOS delivered ~12 fps of 60
                 if (mac()) {
                     android.app.ActivityOptions options=android.app.ActivityOptions.makeBasic();
                     options.setLaunchDisplayId(display);
