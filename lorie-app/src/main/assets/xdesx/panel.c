@@ -39,7 +39,7 @@ typedef struct {
     guint32 dpi_serial;
     Pixmap wallpaper;
     int cursor_event;
-    int scale, render, return_sequence, rotation;
+    int scale, render, return_sequence, rotation, fps;
     GtkWidget *rotation_card;
     gboolean mac_open_full;
     GtkWidget *fullscreen_bar, *fullscreen_reveal;
@@ -380,7 +380,7 @@ static void refresh(Panel *p) {
         int seq=0;
         int lang=2, dark=0;
         p->rotation=-1;
-        sscanf(fields[3],"%d %d %d %d %d %d %d %d %d %d %d %d %d",&p->mouse,&p->pad,&p->limit,&p->reverse,&p->remember,&p->opened,&seq,&p->language,&lang,&p->appearance,&dark,&p->padprofile,&p->rotation);
+        sscanf(fields[3],"%d %d %d %d %d %d %d %d %d %d %d %d %d %d",&p->mouse,&p->pad,&p->limit,&p->reverse,&p->remember,&p->opened,&seq,&p->language,&lang,&p->appearance,&dark,&p->padprofile,&p->rotation,&p->fps);
         gboolean language_changed=lang!=ui_language;
         gboolean palette_changed=dark!=p->dark;
         const char *wire=g_strv_length(fields)>7?fields[7]:"";

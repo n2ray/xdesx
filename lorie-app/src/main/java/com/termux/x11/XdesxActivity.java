@@ -1509,6 +1509,10 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         return bounds.width()>bounds.height() ? XdesxPanelState.PHONE_LANDSCAPE : XdesxPanelState.PHONE_PORTRAIT;
     }
     int uiScale() { return panel==null ? 100 : panel.scale; }
+    /** The frame rate limit of the screen the desktop is on: the X server paces vsynced clients to it. */
+    private void capDesktop() {
+        LorieView.capFramerate(external, panel.fps);
+    }
     private void applyDisplay() { applyDisplay(false); }
     private void applyDisplay(boolean onlyGeometryChanges) {
         Display d=displays.getDisplay(external);
@@ -1532,6 +1536,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             savedRender=0;
             for (XdesxWindow window:windows.values()) window.density(Math.round(160*panel.scale/100f));
         }
+        capDesktop();
         Prefs prefs=((LorieApp)getApplication()).getPrefs(createDisplayContext(d));
         int w=Math.max(1,Math.round(px.x*panel.render/100f)), h=Math.max(1,Math.round(px.y*panel.render/100f));
         String size=w+"x"+h;
@@ -1760,6 +1765,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 pad.setMacTracking(value==1); panel.macTracking=value==1; updateFullscreenPad(); panel.saveOptions(); return;
             case "pad": panel.padSpeed=value; panel.saveOptions(); return;
             case "limit": panel.limit=value; panel.saveOptions(); return;
+            case "fps": panel.fps=value; panel.save(); capDesktop(); return;
             case "reverse": panel.reverse=value==1; panel.saveOptions(); return;
             case "remember": panel.remember=value==1; panel.saveOptions(); return;
         }

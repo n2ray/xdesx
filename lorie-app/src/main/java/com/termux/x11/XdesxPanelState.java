@@ -37,6 +37,7 @@ final class XdesxPanelState {
     int language, appearance;
     int rotation = -1; // Only offered on a wired display with a connected controller.
     int scale = 100, render = 100;
+    int fps; // frame rate limit of the current screen, 0 for none
     private boolean closed;
 
     private final Runnable regionChanged;
@@ -124,6 +125,9 @@ final class XdesxPanelState {
         layoutKey=java.util.UUID.nameUUIDFromBytes(shared.getBytes(StandardCharsets.UTF_8)).toString();
         scale = prefs.getInt(key + "/scale", prefs.getInt(shared + "/scale", 133));
         render = prefs.getInt(key + "/render", prefs.getInt(shared + "/render", 100));
+        // The phone's own screens default to 60 (the panel may drop to 60 Hz), the car to what it always had, an
+        // external screen to none: it shows the display's own rate.
+        fps = prefs.getInt(key + "/fps", key.equals(CAR) ? (int) AppSession.CAR_REFRESH_HZ : phone ? 60 : 0);
         publish();
         return true;
     }
@@ -133,7 +137,7 @@ final class XdesxPanelState {
         publish();
     }
     void save() {
-        prefs.edit().putInt(profile + "/scale", scale).putInt(profile + "/render", render).apply();
+        prefs.edit().putInt(profile + "/scale", scale).putInt(profile + "/render", render).putInt(profile + "/fps", fps).apply();
         publish();
     }
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
@@ -232,7 +236,7 @@ final class XdesxPanelState {
         if (effectiveLanguage==1) power=power.replace("充电","Charging").replace("电量未知","Battery unavailable").replace("电量","Battery");
         if (effectiveLanguage==3) power=power.replace("电","電");
         String state = scale+"\n"+render+"\n"+connection+"     "+battery+"     "+date+"\t"+
-            DateFormat.getTimeFormat(context).format(now)+"\n"+mouseSpeed+" "+padSpeed+" "+limit+" "+(reverse?1:0)+" "+(remember?1:0)+" "+opened+" "+returnSequence+" "+language+" "+effectiveLanguage+" "+appearance+" "+(dark?1:0)+" "+(macTracking?1:0)+" "+rotation+"\n"+layoutKey+"\n"+tooltip+"\n"+imeName.replaceAll("[\r\n]"," ")+"\n"+Style.desktopPalette+"\n"+bars+" "+volume+" "+max+" "+(audio.isVolumeFixed()?1:0)+"\n"+power;
+            DateFormat.getTimeFormat(context).format(now)+"\n"+mouseSpeed+" "+padSpeed+" "+limit+" "+(reverse?1:0)+" "+(remember?1:0)+" "+opened+" "+returnSequence+" "+language+" "+effectiveLanguage+" "+appearance+" "+(dark?1:0)+" "+(macTracking?1:0)+" "+rotation+" "+fps+"\n"+layoutKey+"\n"+tooltip+"\n"+imeName.replaceAll("[\r\n]"," ")+"\n"+Style.desktopPalette+"\n"+bars+" "+volume+" "+max+" "+(audio.isVolumeFixed()?1:0)+"\n"+power;
         if (state.equals(previous)) return;
         Path tmp = new File(dir,"panel-state.tmp").toPath();
         try {
