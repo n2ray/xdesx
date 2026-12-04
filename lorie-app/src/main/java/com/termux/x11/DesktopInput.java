@@ -236,7 +236,10 @@ final class DesktopInput implements InputSink {
     }
     private boolean dispatchImeKey(KeyEvent event) {
         MainActivity host=MainActivity.getInstance("");
-        if (host==null || host.getLorieView()!=capturedView || !capturedView.hasWindowFocus()) return false;
+        // An up goes in without the focus too: its down may already be in X (Enter, arrows, Backspace the IME did not
+        // take). Android hands an unfocused window an up as cancelled, and InputEventSender releases the key for that.
+        if (host==null || host.getLorieView()!=capturedView ||
+                (event.getAction()!=KeyEvent.ACTION_UP && !capturedView.hasWindowFocus())) return false;
         host.getWindow().injectInputEvent(event);
         return true;
     }
