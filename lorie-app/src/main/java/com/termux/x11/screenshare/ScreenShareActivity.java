@@ -381,6 +381,17 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
     private void updateCursor() {
         if (arrow==null) return;
         CursorUpdates.Shape shape=arrow.shape;
+        // The Mac sends its cursor in points (the arrow is 17x23 on a HiDPI session too), and the picture shows
+        // desktopW points across the view: drawn 1:1 it stayed the Mac's 1x size next to a desktop scaled for the
+        // screen (half size on a HiDPI picture, unchanged by the UI size). Scale it like the picture, here (pointer
+        // icon) and for the X window's cursor, whose view is in X pixels.
+        ScreenShareSizing z=session==null?null:session.sizing;
+        float picture=z==null || z.desktopW<1 || view==null || view.getWidth()<1 ? 1f : (float)view.getWidth()/z.desktopW;
+        if (shape!=null && Math.abs(picture-1f)>0.02f) {
+            int w=Math.max(1,Math.round(shape.bitmap.getWidth()*picture)), h=Math.max(1,Math.round(shape.bitmap.getHeight()*picture));
+            shape=new CursorUpdates.Shape(android.graphics.Bitmap.createScaledBitmap(shape.bitmap,w,h,true),
+                    Math.min(w-1,Math.round(shape.hotX*picture)),Math.min(h-1,Math.round(shape.hotY*picture)));
+        }
         if (locating) {
             android.graphics.Bitmap image;
             int hotX,hotY;
@@ -600,6 +611,7 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         });
         view.getHolder().setFixedSize(width,height);
         view.getHolder().addCallback(this);
+        view.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{ if (r-l!=or-ol) updateCursor(); }); // the cursor scales with it
         // The Mac's own pointer size: its desktop is drawn this many screen pixels per Mac point (twice as many
         // with 大字's HiDPI, a third more with 适度放大), the picture as large as it fits
         android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
