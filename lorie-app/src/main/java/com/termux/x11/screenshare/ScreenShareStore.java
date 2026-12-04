@@ -27,15 +27,9 @@ public final class ScreenShareStore {
         public final boolean fixed1080;
         /** Test only: clock calibration and the time-bar sampling (needs the Mac's test tools). */
         public final boolean measure;
-        /** 桌面缩放: ScreenShareSizing.NATIVE, MODERATE or LARGE, chosen per Mac. */
-        public final int scale;
+        // No size per Mac: it follows the screen (ScreenShareSizing.window). A stored "scale" is no longer read.
 
         public Host(String id, String name, String host, String account, boolean fixed1080, boolean measure) {
-            this(id, name, host, account, fixed1080, measure, ScreenShareSizing.NATIVE);
-        }
-
-        public Host(String id, String name, String host, String account, boolean fixed1080, boolean measure, int scale) {
-            this.scale = scale;
             this.id = id;
             this.name = name;
             this.host = host;
@@ -62,7 +56,7 @@ public final class ScreenShareStore {
             for (int i = 0; i < a.length(); i++) {
                 JSONObject o = a.getJSONObject(i);
                 out.add(new Host(o.getString("id"), o.optString("name"), o.getString("host"), o.optString("account"),
-                    o.optBoolean("fixed1080", false), o.optBoolean("measure", false), o.optInt("scale", ScreenShareSizing.NATIVE)));
+                    o.optBoolean("fixed1080", false), o.optBoolean("measure", false)));
             }
         } catch (JSONException ignored) { }
         return out;
@@ -75,17 +69,17 @@ public final class ScreenShareStore {
 
     /** Adds (id null) or replaces one. Returns its id. */
     public static synchronized String save(Context c, String id, String name, String host, String account,
-                                           boolean fixed1080, boolean measure, int scale) {
+                                           boolean fixed1080, boolean measure) {
         if (id == null) id = UUID.randomUUID().toString().substring(0, 8);
         JSONArray out = new JSONArray();
         boolean replaced = false;
         try {
             for (Host h : all(c)) {
-                Host w = h.id.equals(id) ? new Host(id, name, host, account, fixed1080, measure, scale) : h;
+                Host w = h.id.equals(id) ? new Host(id, name, host, account, fixed1080, measure) : h;
                 if (h.id.equals(id)) replaced = true;
                 out.put(json(w));
             }
-            if (!replaced) out.put(json(new Host(id, name, host, account, fixed1080, measure, scale)));
+            if (!replaced) out.put(json(new Host(id, name, host, account, fixed1080, measure)));
         } catch (JSONException ignored) { }
         prefs(c).edit().putString(KEY, out.toString()).apply();
         return id;
@@ -124,6 +118,6 @@ public final class ScreenShareStore {
 
     private static JSONObject json(Host h) throws JSONException {
         return new JSONObject().put("id", h.id).put("name", h.name).put("host", h.host).put("account", h.account)
-            .put("fixed1080", h.fixed1080).put("measure", h.measure).put("scale", h.scale);
+            .put("fixed1080", h.fixed1080).put("measure", h.measure);
     }
 }

@@ -585,8 +585,8 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
             // Each time the picture's bounds settle (into or out of fullscreen, another screen, a turn): that screen's
             // UI size and render % (ScreenShareSizing.window)
             com.termux.x11.XdesxApp app=(com.termux.x11.XdesxApp)getApplication();
-            ScreenShareSizing next=ScreenShareSizing.window(s.host.scale,frame.getWidth(),frame.getHeight(),
-                app.desktopScale(),app.desktopRender(getDisplay().getDisplayId()));
+            ScreenShareSizing next=ScreenShareSizing.window(frame.getWidth(),frame.getHeight(),
+                app.desktopScale(),app.desktopRender());
             s.fitWindow(next);
             view.getHolder().setFixedSize(s.width,s.height);
             fitPicture.run();

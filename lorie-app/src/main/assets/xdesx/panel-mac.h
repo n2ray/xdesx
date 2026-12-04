@@ -18,18 +18,12 @@ static void edit_mac(GtkButton *button,Panel *p) {
     gtk_container_set_border_width(GTK_CONTAINER(grid),18);
     gtk_container_add(GTK_CONTAINER(gtk_dialog_get_content_area(GTK_DIALOG(d))),GTK_WIDGET(grid));
     GtkWidget *name=mac_field(grid,0,T("设备名称"),v[1]),*host=mac_field(grid,1,T("Mac 地址"),v[2]),*account=mac_field(grid,2,T("账户"),v[3]);
-    GtkWidget *scale=settings_combo(gtk_combo_box_text_new());
-    const char *tiers[]={T("跟随桌面"),"1.33×","2×","1×"};
-    for(int i=0;i<4;i++) gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(scale),tiers[i]);
-    gtk_combo_box_set_active(GTK_COMBO_BOX(scale),CLAMP(atoi(v[4]),0,3));
-    gtk_grid_attach(grid,gtk_label_new(T("共享桌面缩放")),0,3,1,1);gtk_grid_attach(grid,scale,1,3,1,1);
+    // No size here: a Mac always follows the screen's UI size and render % (ScreenShareSizing.window).
     GtkWidget *fixed=gtk_check_button_new_with_label(T("固定 1080p")),*measure=gtk_check_button_new_with_label(T("记录性能数据"));
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(fixed),atoi(v[5]));
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(measure),atoi(v[6]));
-    g_object_bind_property(fixed,"active",scale,"sensitive",G_BINDING_SYNC_CREATE|G_BINDING_INVERT_BOOLEAN);
     gtk_widget_set_tooltip_text(fixed,T("下次连接使用 1920×1080 原生桌面，窗口保持 16∶9。"));
-    gtk_widget_set_tooltip_text(scale,T("下次连接时调整 Mac 桌面的文字和控件大小。"));
-    gtk_grid_attach(grid,fixed,1,4,1,1);gtk_grid_attach(grid,measure,1,5,1,1);
+    gtk_grid_attach(grid,fixed,1,3,1,1);gtk_grid_attach(grid,measure,1,4,1,1);
     gtk_widget_show_all(d);
     for(;;){
         int response=gtk_dialog_run(GTK_DIALOG(d));
@@ -44,8 +38,9 @@ static void edit_mac(GtkButton *button,Panel *p) {
         if(response==GTK_RESPONSE_OK){
             const char *address=gtk_entry_get_text(GTK_ENTRY(host)),*user=gtk_entry_get_text(GTK_ENTRY(account));
             if(!*address || !*user){gtk_widget_grab_focus(!*address?host:account);continue;}
-            gchar *record=g_strdup_printf("%s\t%s\t%s\t%s\t%d\t%d\t%d",v[0],gtk_entry_get_text(GTK_ENTRY(name)),address,user,
-                gtk_combo_box_get_active(GTK_COMBO_BOX(scale)),gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(fixed)),gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(measure)));
+            // The fifth field, once the Mac's size, stays in the record as 0 and is not read.
+            gchar *record=g_strdup_printf("%s\t%s\t%s\t%s\t0\t%d\t%d",v[0],gtk_entry_get_text(GTK_ENTRY(name)),address,user,
+                gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(fixed)),gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(measure)));
             gchar *encoded=g_base64_encode((guchar*)record,strlen(record)),*op=g_strconcat("mac-save-",encoded,NULL);
             action(op);g_free(op);g_free(encoded);g_free(record);
         }

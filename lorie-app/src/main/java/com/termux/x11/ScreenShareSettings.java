@@ -34,7 +34,7 @@ final class ScreenShareSettings {
                 if (host.isEmpty()) return false;
                 s.input(c.getString(R.string.xd_ss_account), null, "", "", PERSON, c.getString(R.string.xd_ss_add), account -> {
                     if (account.isEmpty()) return false;
-                    String id = ScreenShareStore.save(c, null, "", host, account, false, false, ScreenShareSizing.NATIVE);
+                    String id = ScreenShareStore.save(c, null, "", host, account, false, false);
                     changed(c);
                     edit(c, id);
                     return true;
@@ -79,7 +79,7 @@ final class ScreenShareSettings {
             s.input(c.getString(R.string.xd_ss_host), null, "192.168.1.10", h.host, URI, c.getString(R.string.xd_ss_save), v -> {
                 if (v.isEmpty()) return false;
                 if (!v.equals(h.host)) ScreenSharePasswords.forget(c, h.id);
-                save(c, h, v, h.account, h.name, h.fixed1080, h.measure, h.scale);
+                save(c, h, v, h.account, h.name, h.fixed1080, h.measure);
                 refill.run();
                 return true;
             }, null));
@@ -87,28 +87,22 @@ final class ScreenShareSettings {
             s.input(c.getString(R.string.xd_ss_account), null, "", h.account, PERSON, c.getString(R.string.xd_ss_save), v -> {
                 if (v.isEmpty()) return false;
                 if (!v.equals(h.account)) ScreenSharePasswords.forget(c, h.id);
-                save(c, h, h.host, v, h.name, h.fixed1080, h.measure, h.scale);
+                save(c, h, h.host, v, h.name, h.fixed1080, h.measure);
                 refill.run();
                 return true;
             }, null));
         s.valueRow(conn, c.getString(R.string.xd_ss_name_short), null, h.name != null && !h.name.isEmpty() ? h.name : unset, () ->
             s.input(c.getString(R.string.xd_ss_name), null, h.host, h.name != null ? h.name : "", InputType.TYPE_CLASS_TEXT,
                 c.getString(R.string.xd_ss_save), v -> {
-                    save(c, h, h.host, h.account, v, h.fixed1080, h.measure, h.scale);
+                    save(c, h, h.host, h.account, v, h.fixed1080, h.measure);
                     refill.run();
                     return true;
                 }, null));
 
-        // Desktop scaling: three short choices, and what the chosen one gives on the screen attached now
+        // Desktop scaling: no choice per Mac, it follows the screen (ScreenShareSizing.window); only the test baseline
         LinearLayout scale = s.section(content, c.getString(R.string.xd_ss_scale));
-        String[] tiers = {c.getString(R.string.xd_ss_scale_native), c.getString(R.string.xd_ss_scale_moderate),
-            c.getString(R.string.xd_ss_scale_large)};
-        s.segmentedRow(scale, c.getString(R.string.xd_ss_scale), scaleLine(c, h, h.scale, h.fixed1080), tiers, h.scale, which -> {
-            save(c, h, h.host, h.account, h.name, h.fixed1080, h.measure, which);
-            refill.run();
-        });
         s.switchRow(scale, c.getString(R.string.xd_ss_fixed1080), null, h.fixed1080, on -> {
-            save(c, h, h.host, h.account, h.name, on, h.measure, h.scale);
+            save(c, h, h.host, h.account, h.name, on, h.measure);
             refill.run();
         });
 
@@ -126,7 +120,7 @@ final class ScreenShareSettings {
 
         LinearLayout test = s.section(content, c.getString(R.string.xd_ss_section_test));
         s.switchRow(test, c.getString(R.string.xd_ss_measure), null, h.measure, on -> {
-            save(c, h, h.host, h.account, h.name, h.fixed1080, on, h.scale);
+            save(c, h, h.host, h.account, h.name, h.fixed1080, on);
             refill.run();
         });
 
@@ -145,33 +139,9 @@ final class ScreenShareSettings {
     }
 
     private static void save(Context c, ScreenShareStore.Host h, String host, String account, String name,
-                             boolean fixed, boolean measure, int scale) {
-        ScreenShareStore.save(c, h.id, name != null ? name.trim() : "", host, account, fixed, measure, scale);
+                             boolean fixed, boolean measure) {
+        ScreenShareStore.save(c, h.id, name != null ? name.trim() : "", host, account, fixed, measure);
         changed(c);
-    }
-
-    /**
-     * What a tier gives, as numbers: on the external screen attached now ("桌面 1280×800 · 视频 2560×1600 · HiDPI"), or
-     * on an assumed 1920×1080 one; and what the last connection really got, when the Mac gave another size than asked.
-     */
-    static String scaleLine(Context c, ScreenShareStore.Host old, int tier, boolean fixed) {
-        Display d = TargetDisplay.real(c.getSystemService(DisplayManager.class));
-        ScreenShareSizing z = fixed ? ScreenShareSizing.fixed1080()
-            : d != null ? ScreenShareSource.sizing(c, d.getDisplayId(), tier) : ScreenShareSizing.of(tier, 0, 0);
-        String how = z.hidpi ? c.getString(R.string.xd_ss_scale_hidpi)
-            : z.upscaled() ? c.getString(R.string.xd_ss_scale_upscaled) : null;
-        StringBuilder s = new StringBuilder(c.getString(R.string.xd_ss_scale_result, z.desktopW + "×" + z.desktopH,
-            z.videoW + "×" + z.videoH));
-        if (how != null) s.append(" · ").append(how);
-        if (z.limited) s.append(" · ").append(c.getString(R.string.xd_ss_scale_limited));
-        if (fixed) return s.toString();  // the test baseline follows no screen
-        if (d != null) s.append("\n").append(c.getString(R.string.xd_ss_scale_on, z.screenW + "×" + z.screenH));
-        else s.append("\n").append(c.getString(R.string.xd_ss_scale_no_screen));
-        int[] r = old != null ? ScreenShareStore.result(c, old.id) : null;
-        // The last connection: [tier, desktop w, h, video asked w, h, hidpi, video got w, h]
-        if (r != null && (r[6] != r[3] || r[7] != r[4]))
-            s.append("\n").append(c.getString(R.string.xd_ss_scale_got, r[3] + "×" + r[4], r[6] + "×" + r[7]));
-        return s.toString();
     }
 
     private static void changed(Context c) {

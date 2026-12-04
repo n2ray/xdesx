@@ -40,8 +40,9 @@ final class XdesxMacProfiles implements SharedPreferences.OnSharedPreferenceChan
             Files.write(new File(titles,title+".class").toPath(),("xdesx.mac."+h.id).getBytes(StandardCharsets.UTF_8));
             File icon=new File(directory.getParentFile(),"cache/imac-v1.png.argb");
             Files.write(new File(titles,title+".icon").toPath(),icon.getAbsolutePath().getBytes(StandardCharsets.UTF_8));
+            // The fifth field, once the Mac's size, stays 0 so the others stay where panel-mac.h reads them
             rows.append(h.id).append('\t').append(field(h.name)).append('\t').append(field(h.host)).append('\t')
-                .append(field(h.account)).append('\t').append(h.scale).append('\t').append(h.fixed1080?1:0)
+                .append(field(h.account)).append("\t0\t").append(h.fixed1080?1:0)
                 .append('\t').append(h.measure?1:0).append('\n');
         }
         File tmp=File.createTempFile("devices",".tmp",directory);
@@ -70,6 +71,6 @@ final class XdesxMacProfiles implements SharedPreferences.OnSharedPreferenceChan
             if(old==null) throw new IllegalArgumentException(context.getString(com.termux.x11.app.R.string.xu_the_device_has_been_removed));
             if(!old.host.equals(v[2]) || !old.account.equals(v[3])) ScreenSharePasswords.forget(context,id);
         }
-        ScreenShareStore.save(context,id,v[1].trim(),v[2].trim(),v[3].trim(),v[5].equals("1"),v[6].equals("1"),Integer.parseInt(v[4]));
+        ScreenShareStore.save(context,id,v[1].trim(),v[2].trim(),v[3].trim(),v[5].equals("1"),v[6].equals("1"));
     }
 }

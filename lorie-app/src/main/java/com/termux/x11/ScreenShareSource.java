@@ -214,8 +214,8 @@ final class ScreenShareSource implements ContentSource {
             android.graphics.Point size=new android.graphics.Point();
             window.getRealSize(size);
             XdesxApp app=(XdesxApp)context;
-            z=ScreenShareSizing.window(h.scale,size.x,size.y,app.desktopScale(),app.desktopRender(displayId));
-        } else z=sizing(context,displayId,h.scale);
+            z=ScreenShareSizing.window(size.x,size.y,app.desktopScale(),app.desktopRender());
+        } else z=sizing(context,displayId,ScreenShareSizing.NATIVE); // the viewer outside xdesx: no size per Mac
         ScreenShareSession.start(context, h, password, z, sessions);
         show(hostId, displayId, (String) p[0], (Result) p[2]);
         notifyChanged();
