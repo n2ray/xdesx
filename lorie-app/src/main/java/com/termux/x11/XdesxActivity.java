@@ -993,7 +993,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 movePointer(dx*gain,dy*gain);
             }
             public void mouseButton(int b,boolean down) { if (!padInput(2,b,down?1:0)) input.button(b,down); }
-            public void mouseScroll(float v,float h) { float k=panel!=null && panel.reverse?-1:1; if (!padInput(3,h*k,-v*k)) input.scrollFine(-v*k,h*k,0); }
+            public void mouseScroll(float v,float h) { float k=panel!=null && panel.reverse?-1:1; if (!padInput(3,h*k,-v*k)) input.scrollFine(-2*v*k,2*h*k,0); } // a notch is 2 DesktopInput units, one X step
             public void captureChanged(boolean has) { if(!has) { mouse.releaseMouse(); mouse.postDelayed(XdesxActivity.this::capture,200); } }
             public Object target() { XdesxWindow w=phoneInputTarget(); return w==null?input:w; }
             public boolean latched() { return false; }
