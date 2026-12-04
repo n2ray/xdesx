@@ -43,6 +43,7 @@ typedef struct {
     GtkWidget *rotation_card;
     gboolean mac_open_full;
     GtkWidget *fullscreen_bar, *fullscreen_reveal;
+    gboolean hold; // a fullscreen window is up somewhere: xdesx keeps the X size across screen changes
     Atom anchor_atom, accessible_anchor_atom;
     int anchor_x,anchor_y,anchor_h;
     guint anchor_idle, click_watch;
@@ -167,6 +168,11 @@ static void remove_fullscreen_bar(Panel *p) {
     p->fullscreen_bar = p->fullscreen_reveal = NULL;
 }
 static void update_fullscreen(Panel *p) {
+    // Any fullscreen window, not only the active one: a game left in the background by alt-tab is still sized
+    gboolean hold = FALSE;
+    for (GList *l = wnck_screen_get_windows(p->screen); l; l = l->next)
+        if (wnck_window_is_fullscreen(l->data) && !wnck_window_is_minimized(l->data)) hold = TRUE;
+    if (hold != p->hold) { p->hold = hold; action(hold ? "x-hold-on" : "x-hold-off"); }
     WnckWindow *w = wnck_screen_get_active_window(p->screen);
     if (!w || !wnck_window_is_fullscreen(w)) {
         remove_fullscreen_bar(p);

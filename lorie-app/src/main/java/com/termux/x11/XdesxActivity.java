@@ -887,7 +887,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         }
         return false;
     }
-    private boolean xFullscreen, phoneResumed, touching, waking;
+    private boolean xFullscreen, xHold, phoneResumed, touching, waking;
     private int idleMinutes;
     private float previousBrightness;
 
@@ -1533,7 +1533,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         int w=Math.max(1,Math.round(px.x*panel.render/100f)), h=Math.max(1,Math.round(px.y*panel.render/100f));
         String size=w+"x"+h;
         int dpi=Math.round(96*panel.scale/100f);
-        if (xFullscreen && xSize!=null && (!size.equals(xSize) || dpi!=xDpi)) {
+        if (xHold && xSize!=null && (!size.equals(xSize) || dpi!=xDpi)) {
             // Many fullscreen games never take a new size (Unity keeps its swapchain): the X screen keeps its size
             // and the renderer letterboxes it, input mapped through the same viewport (LorieView.updateViewport).
             // x-fullscreen-off applies this screen's own. Or the WM is asked to leave fullscreen first.
@@ -1641,10 +1641,14 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         }
         if(action.equals("x-fullscreen-on") || action.equals("x-fullscreen-off")) {
             xFullscreen=action.equals("x-fullscreen-on");
-            leavingFullscreen=false;
-            // Ended (left, or its window closed or lost the focus): the X screen takes this screen's own size
-            if (!xFullscreen && external>=0) applyDisplay();
             refreshPhoneControls();
+            return;
+        }
+        if(action.equals("x-hold-on") || action.equals("x-hold-off")) {
+            xHold=action.equals("x-hold-on");
+            leavingFullscreen=false;
+            // No fullscreen window left (left, closed, minimized): the X screen takes this screen's own size
+            if (!xHold && external>=0) applyDisplay();
             return;
         }
         if(action.startsWith("caret ")) {
