@@ -289,7 +289,7 @@ static void update_ubuntu_controls(Panel *p) {
 }
 static void update_setting_values(Panel *p) {
     update_option(p->stack,NULL);
-    gchar *text=g_strdup_printf(T("桌面当前渲染尺寸   %d × %d"),wnck_screen_get_width(p->screen),wnck_screen_get_height(p->screen));
+    gchar *text=g_strdup_printf(T("桌面当前渲染尺寸   %d × %d"),gdk_screen_get_width(gdk_screen_get_default()),gdk_screen_get_height(gdk_screen_get_default()));
     gtk_label_set_text(GTK_LABEL(p->resolution_label),text);g_free(text);
     text=g_strdup_printf(T("已打开 %d 个安卓应用窗口"),p->opened);
     gtk_label_set_text(GTK_LABEL(p->count_label),text);g_free(text);

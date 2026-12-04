@@ -309,6 +309,7 @@ static void reposition_popup(GtkWidget *popup,GtkWidget *button) {
 static void panel_screen_size(GdkScreen *screen,Panel *p) {
     queue_relayout(p);
     paint_wallpaper(p);
+    if (p->settings) update_setting_values(p);  // the resolution shown is the screen's, not the last one's
     if (p->fullscreen_bar) {
         int width=MAX(100,136*p->scale/100);
         gtk_window_move(GTK_WINDOW(p->fullscreen_bar),(gdk_screen_get_width(screen)-width)/2,0);
