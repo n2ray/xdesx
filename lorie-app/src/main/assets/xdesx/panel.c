@@ -48,7 +48,8 @@ typedef struct {
     guint anchor_idle, click_watch;
     Display *click_display;
     int xi_opcode;
-    guint tasks_idle;
+    guint tasks_idle, relayout_timer;
+    int screen_w, screen_h;
     guint reveal_timer, hide_timer;
 } Panel;
 
@@ -299,6 +300,7 @@ static void reposition_popup(GtkWidget *popup,GtkWidget *button) {
 }
 
 static void panel_screen_size(GdkScreen *screen,Panel *p) {
+    queue_relayout(p);
     paint_wallpaper(p);
     if (p->fullscreen_bar) {
         int width=MAX(100,136*p->scale/100);
@@ -590,6 +592,8 @@ static void construct(XfcePanelPlugin *plugin) {
     g_signal_connect(p->screen,"window-opened",G_CALLBACK(watch_window),p);
     for(GList *l=wnck_screen_get_windows(p->screen);l;l=l->next) watch_window(p->screen,l->data,p);
     paint_wallpaper(p);watch_cursor(p);
+    p->screen_w=gdk_screen_get_width(gdk_screen_get_default());
+    p->screen_h=gdk_screen_get_height(gdk_screen_get_default());
     g_signal_connect(gdk_screen_get_default(),"size-changed",G_CALLBACK(panel_screen_size),p);
     gtk_widget_show_all(bar);
     gtk_widget_set_no_show_all(p->task_scroll,TRUE);
