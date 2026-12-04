@@ -1,5 +1,5 @@
 diff --git a/wsi/x11/swapchain.cpp b/wsi/x11/swapchain.cpp
-index 03cc9b6..2eb60e0 100644
+index 03cc9b6..bffa6c0 100644
 --- a/wsi/x11/swapchain.cpp
 +++ b/wsi/x11/swapchain.cpp
 @@ -337,6 +337,7 @@ VkResult swapchain::init_platform(VkDevice device, const VkSwapchainCreateInfoKH
@@ -24,9 +24,9 @@ index 03cc9b6..2eb60e0 100644
 +   struct timespec now;
 +   clock_gettime(CLOCK_MONOTONIC, &now);
 +
-+   /* One round trip a second at most. The reply carries any error (e.g. no such atom), so nothing lands in the
++   /* One round trip every 250 ms at most (a desktop coming back from 5 fps catches up within it). The reply carries any error (e.g. no such atom), so nothing lands in the
 +    * application's event queue; a missing property or atom reads as no cap. */
-+   if (m_frame_cap_checked.tv_sec == 0 || timespec_ns(now) - timespec_ns(m_frame_cap_checked) >= 1000000000)
++   if (m_frame_cap_checked.tv_sec == 0 || timespec_ns(now) - timespec_ns(m_frame_cap_checked) >= 250000000)
 +   {
 +      m_frame_cap_checked = now;
 +      if (m_frame_cap_atom == XCB_ATOM_NONE)
