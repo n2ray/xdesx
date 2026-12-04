@@ -105,6 +105,12 @@ public final class XdesxApp extends LorieApp implements Application.ActivityLife
         android.view.Display hdmi=TargetDisplay.real(getSystemService(android.hardware.display.DisplayManager.class));
         return hdmi==null?100:getSharedPreferences("xdesx-panel",MODE_PRIVATE).getInt(ScreenProfiles.wiredKey(hdmi)+"/scale",133);
     }
+    /** The current desktop screen's render %: a Mac on it, in an X window or fullscreen, is HiDPI only at 100
+     *  (ScreenShareSizing.window). */
+    public int desktopRender(){
+        XdesxActivity controller = desktopController;
+        return controller != null && activeDesktopDisplay >= 0 ? controller.uiRender() : 100;
+    }
     void refreshLanguage() {
         localize(this);
         for(Activity screen:screens.keySet())localize(screen);

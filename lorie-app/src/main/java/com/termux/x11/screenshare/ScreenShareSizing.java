@@ -7,16 +7,16 @@ import android.view.Display;
 import android.view.Surface;
 
 /**
- * 桌面缩放 for a Mac through Screen Sharing (owner, 22 November): from the external screen's real output and the
- * user's choice, the three sizes of one session, every one in the screen's own proportions —
+ * 桌面缩放 for a Mac through Screen Sharing (owner, 22 November): from the screen's real output and, in xdesx, the
+ * screen's UI size and render % (window(); outside xdesx a tier, of()), the three sizes of one session, every one in
+ * the screen's own proportions —
  * <ul>
  * <li>the screen: the pixels the picture is shown on (its current mode, turned as the display is);</li>
  * <li>the desktop: the Mac's logical size in points, its work area;</li>
  * <li>the video: the Mac's frame buffer in pixels, which is what H.264 carries (twice the desktop for HiDPI).</li>
  * </ul>
  * A limit (the Mac's virtual display, the H.264 level, the phone's decoder) scales width and height by one factor,
- * then both are made even (HiDPI keeps its exact 2:1). Pure arithmetic apart from the decoder's word, so the same
- * numbers show in the settings before a connection and are asked for at it.
+ * then both are made even (HiDPI keeps its exact 2:1). Pure arithmetic apart from the decoder's word.
  */
 public final class ScreenShareSizing {
     /** 原生大小 (the behaviour before), 适度放大 (about 1.33×), 大字 (2×, HiDPI first). */
@@ -28,6 +28,7 @@ public final class ScreenShareSizing {
     /** H.264 level 5.1/5.2: at most 36864 macroblocks a frame (4096×2304). */
     static final int MAX_MACROBLOCKS = 36864;
 
+    /** of(): NATIVE, MODERATE or LARGE; window(): the UI size %. */
     public final int tier;
     /** The screen's output, turned as shown. 0 when not known (no such display). */
     public final int screenW, screenH;
@@ -79,20 +80,37 @@ public final class ScreenShareSizing {
     /** For a screen of screenW×screenH (0×0: not known, a 1920×1080 one is assumed). */
     public static ScreenShareSizing of(int tier, int screenW, int screenH) {
         if (tier < NATIVE || tier > LARGE) tier = NATIVE;
-        return scaled(tier,screenW,screenH,FACTOR[tier]);
+        return scaled(tier,screenW,screenH,FACTOR[tier],tier==LARGE);
     }
 
-    public static ScreenShareSizing window(int preference,int w,int h,int desktopPercent) {
-        double factor=preference==0?desktopPercent/100.0:preference==1?4.0/3:preference==2?2:1;
-        return scaled(preference,w,h,Math.max(1,Math.min(2,factor)));
+    /**
+     * Every Mac in xdesx, in an X window or that window fullscreen on a screen, w×h pixels big: no size per Mac, it
+     * follows the screen (owner, 4 December).
+     * <ul>
+     * <li>The UI size alone decides the desktop: w×h over (uiPercent/100), as the X desktop's (96·uiPercent/100 dpi).</li>
+     * <li>The render % decides only the pixel density: 100 → HiDPI, the frame buffer exactly twice the desktop;
+     * below 100 → 1×, the video the desktop's size (the same desktop, about a quarter of the HiDPI pixels; the phone
+     * scales it up).</li>
+     * <li>Fullscreen, w×h is the screen's pixels and renderPercent its render %. In an X window, w×h is X pixels,
+     * which already carry the render %, and renderPercent the X desktop's: below 100 the window gets 1×.</li>
+     * <li>HiDPI that the Mac's, H.264's or the decoder's limits would shrink falls back to 1× instead, so the desktop
+     * keeps the size the UI asks; the limits then shrink only a 1× picture larger than they allow.</li>
+     * </ul>
+     * tier is uiPercent here (logged as such), not NATIVE..LARGE.
+     */
+    public static ScreenShareSizing window(int w,int h,int uiPercent,int renderPercent) {
+        int ui=Math.max(100,Math.min(200,uiPercent));
+        ScreenShareSizing s=scaled(ui,w,h,ui/100.0,renderPercent>=100);
+        // HiDPI that a limit shrinks would change the desktop (bigger UI than asked) for more pixels than the screen
+        // has (phone 3016x1440 at UI 133: 3840x1832 for a 1920x916 desktop): 1x keeps the asked desktop, far lighter.
+        return s.hidpi && s.limited ? scaled(ui,w,h,ui/100.0,false) : s;
     }
 
-    private static ScreenShareSizing scaled(int tier,int screenW,int screenH,double factor) {
+    private static ScreenShareSizing scaled(int tier,int screenW,int screenH,double factor,boolean hidpi) {
         int sw = screenW > 0 && screenH > 0 ? screenW : 1920, sh = screenW > 0 && screenH > 0 ? screenH : 1080;
-        boolean hidpi = factor >= 2;
-        // What the tier asks: the desktop the screen's size over the factor; the frame buffer twice it for HiDPI
+        // What is asked: the desktop the screen's size over the factor; the frame buffer twice it for HiDPI
         double desk = 1.0 / factor;
-        double video = hidpi ? 2 * desk : desk;   // as a share of the screen: 1, 0.75, 1
+        double video = hidpi ? 2 * desk : desk;   // as a share of the screen
         double vw = sw * video, vh = sh * video;
         // The one factor every limit agrees to
         double k = 1;
