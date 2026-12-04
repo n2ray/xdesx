@@ -384,6 +384,12 @@ public class LorieView extends SurfaceView implements InputStub {
         Display d = getDisplay();
         boolean phone = phoneOutput != null && d != null && d.getDisplayId() == phoneOutputDisplay;
         Surface target = phone ? phoneOutput : own;
+        // xdesx's viewer never belongs on the phone's own display (the phone desktop is its virtual display): there it
+        // is only passing through, after an unplug, until xdesx moves it. Drawing into its own surface there showed the
+        // HDMI-sized picture askew over the whole phone for ~0.75 s. Same for a display that was just removed.
+        if (!phone && d != null && (d.getDisplayId() == Display.DEFAULT_DISPLAY || !d.isValid())
+                && activity.getIntent().getBooleanExtra("xdesx_quiet", false))
+            target = null;
         int serial = phone ? phoneOutputSerial : 0;
         if (target == presented && serial == presentedSerial && (phone || !ownChanged))
             return;
