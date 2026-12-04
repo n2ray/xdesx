@@ -166,8 +166,10 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 switching=false;
-                if (moved) fullWindow=w.fullscreen() && windows.containsValue(w)?w:null;
-                else {
+                if (moved) {
+                    fullWindow=w.fullscreen() && windows.containsValue(w)?w:null;
+                    bindPhoneSurface(false); // the app is shown by its display, the desktop by the renderer
+                } else {
                     w.cancelInitialFullscreen();
                     error(getString(com.termux.x11.app.R.string.xu_switch_task,w.label()));
                 }
@@ -673,6 +675,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             phoneViewport.cancelGestures();
             phoneViewport.setVisibility(View.GONE);
             sizePhoneScreen();
+            LorieView.setPhoneOutput(null, 0, Display.INVALID_DISPLAY); // the car shows the display itself
             desktopSurface(app.carSurface, app.carWidth, app.carHeight);
         } else if (carActive) {
             touchPhoneScreen(MotionEvent.ACTION_CANCEL,0,0);
@@ -702,14 +705,53 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         int width = frame.width(), height = frame.height();
         if (width <= 0 || height <= 0) return;
         LorieView.preferFastestRate(surface, getDisplay());
+        // An Android app full screen on the phone desktop is only on its virtual display: then SurfaceFlinger
+        // composites that display into phoneScreen as before. Otherwise the renderer draws into phoneScreen itself.
+        boolean direct = fullWindow == null;
+        int hint = phoneTransformHint();
         if (!force && phoneDisplay >= 0 && boundPhoneDisplay == phoneDisplay &&
-                width == boundWidth && height == boundHeight) return;
-        desktopSurface(surface, width, height);
+                width == boundWidth && height == boundHeight && direct == boundDirect && hint == boundHint) return;
+        if (!direct) LorieView.setPhoneOutput(null, 0, Display.INVALID_DISPLAY); // the renderer lets go of it first
+        desktopSurface(direct ? phoneSink(width, height) : surface, width, height);
         if (phoneMode && phoneDisplay >= 0 && !carActive) {
             boundPhoneDisplay = phoneDisplay;
             boundWidth = width;
             boundHeight = height;
+            boundDirect = direct;
+            boundHint = hint;
+            if (direct) LorieView.setPhoneOutput(surface, hint, phoneDisplay);
         }
+    }
+    private boolean boundDirect, hintWatched;
+    private int boundHint;
+    private android.media.ImageReader phoneSink;
+    /** The phone desktop display's output while its picture goes straight to phoneScreen. It keeps the display on, so
+     *  MainActivity stays resumed with its input and focus; SurfaceFlinger composites into it only when something
+     *  there changes, and the renderer no longer draws there. Frames are dropped as they come. */
+    private Surface phoneSink(int width, int height) {
+        if (phoneSink == null || phoneSink.getWidth() != width || phoneSink.getHeight() != height) {
+            android.media.ImageReader old = phoneSink;
+            phoneSink = android.media.ImageReader.newInstance(width, height, android.graphics.PixelFormat.RGBA_8888, 2,
+                    android.hardware.HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE);
+            phoneSink.setOnImageAvailableListener(r -> {
+                try (android.media.Image image = r.acquireLatestImage()) { /* dropped */ }
+                catch (RuntimeException e) { Log.w("XDesX", "phone desktop sink", e); }
+            }, settingsHandler);
+            if (old != null) settingsHandler.postDelayed(old::close, 1000); // once the display has moved to the new one
+        }
+        return phoneSink.getSurface();
+    }
+    /** What the system wants buffers on phoneScreen turned by; the renderer draws pre-rotated for it. */
+    private int phoneTransformHint() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return 0;
+        android.view.AttachedSurfaceControl root = phoneScreen.getRootSurfaceControl();
+        if (root == null) return 0;
+        if (!hintWatched) {
+            // A half turn between the two landscapes keeps the size: nothing else says the picture must turn
+            root.addOnBufferTransformHintChangedListener(h -> bindPhoneSurface(false));
+            hintWatched = true;
+        }
+        return root.getBufferTransformHint();
     }
     private void desktopSurface(Surface surface,int width,int height) {
         if (!phoneMode || injector==null || isFinishing() || isDestroyed()) return;
@@ -947,6 +989,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             public void surfaceCreated(SurfaceHolder h) {}
             public void surfaceChanged(SurfaceHolder h,int format,int w,int height){bindPhoneSurface(true);}
             public void surfaceDestroyed(SurfaceHolder h){
+                LorieView.setPhoneOutput(null, 0, Display.INVALID_DISPLAY); // the renderer lets go before it is gone
                 phoneViewport.cancelGestures();
                 if(screenPressed){input.button(1,false);screenPressed=false;}
                 int attached = boundPhoneDisplay;
@@ -2087,6 +2130,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             }
             try { injector.shutdown(); } catch(RemoteException e) { Log.w("XDesX","shutdown",e); }
         }
+        if (phoneSink!=null) phoneSink.close();
         if (shizuku!=null) AppSession.get(this).closeDesktopController(connection,shizuku);
         AppSession.get(this).removeSourceObserver(activationChanged);
         settingsHandler.removeCallbacks(activationChanged);
