@@ -79,20 +79,31 @@ public final class ScreenShareSizing {
     /** For a screen of screenW×screenH (0×0: not known, a 1920×1080 one is assumed). */
     public static ScreenShareSizing of(int tier, int screenW, int screenH) {
         if (tier < NATIVE || tier > LARGE) tier = NATIVE;
-        return scaled(tier,screenW,screenH,FACTOR[tier]);
+        return scaled(tier,screenW,screenH,1);
     }
 
-    public static ScreenShareSizing window(int preference,int w,int h,int desktopPercent) {
-        double factor=preference==0?desktopPercent/100.0:preference==1?4.0/3:preference==2?2:1;
-        return scaled(preference,w,h,Math.max(1,Math.min(2,factor)));
+    /**
+     * A Mac in an xdesx window, or that window fullscreen on a screen, w×h big. The Mac's stored preference (the X
+     * panel's 共享桌面缩放): 1 适度放大, 2 大字, 3 1× (原生, chosen); 0, 跟随桌面, is also what a Mac never set has, and
+     * takes the tier from the screen's UI size (XdesxPanelState.scale): 100 → NATIVE, 133 → MODERATE, 167 and 200 →
+     * LARGE (HiDPI). renderPercent, the screen's render % (100 in a window: its size is X pixels, rendered already),
+     * shrinks desktop and video alike on each side, as the X desktop is at that render %: the phone scales the picture
+     * up, the Mac's text as large as the X desktop's. HiDPI stays exactly 2:1 (half the video, rounded down to even).
+     */
+    public static ScreenShareSizing window(int preference,int w,int h,int desktopPercent,int renderPercent) {
+        int tier=preference==1?MODERATE:preference==2?LARGE:preference!=0?NATIVE
+            :desktopPercent>=167?LARGE:desktopPercent>=133?MODERATE:NATIVE;
+        return scaled(tier,w,h,Math.max(25,Math.min(100,renderPercent))/100.0);
     }
 
-    private static ScreenShareSizing scaled(int tier,int screenW,int screenH,double factor) {
+    private static ScreenShareSizing scaled(int tier,int screenW,int screenH,double render) {
         int sw = screenW > 0 && screenH > 0 ? screenW : 1920, sh = screenW > 0 && screenH > 0 ? screenH : 1080;
-        boolean hidpi = factor >= 2;
-        // What the tier asks: the desktop the screen's size over the factor; the frame buffer twice it for HiDPI
-        double desk = 1.0 / factor;
-        double video = hidpi ? 2 * desk : desk;   // as a share of the screen: 1, 0.75, 1
+        double factor = FACTOR[tier];
+        boolean hidpi = tier == LARGE;
+        // What the tier asks: the desktop the screen's size over the factor; the frame buffer twice it for HiDPI;
+        // both times the render share
+        double desk = render / factor;
+        double video = hidpi ? 2 * desk : desk;   // as a share of the screen at render 1: 1, 0.75, 1
         double vw = sw * video, vh = sh * video;
         // The one factor every limit agrees to
         double k = 1;

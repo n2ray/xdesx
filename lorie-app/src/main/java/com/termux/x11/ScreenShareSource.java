@@ -213,7 +213,8 @@ final class ScreenShareSource implements ContentSource {
             if(window==null){Arrays.fill(password,(char)0);((Result)p[2]).failed((String)p[0],context.getString(R.string.xd_ss_cancelled));return;}
             android.graphics.Point size=new android.graphics.Point();
             window.getRealSize(size);
-            z=ScreenShareSizing.window(h.scale,size.x,size.y,((XdesxApp)context).desktopScale());
+            XdesxApp app=(XdesxApp)context;
+            z=ScreenShareSizing.window(h.scale,size.x,size.y,app.desktopScale(),app.desktopRender(displayId));
         } else z=sizing(context,displayId,h.scale);
         ScreenShareSession.start(context, h, password, z, sessions);
         show(hostId, displayId, (String) p[0], (Result) p[2]);

@@ -1506,6 +1506,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         return bounds.width()>bounds.height() ? XdesxPanelState.PHONE_LANDSCAPE : XdesxPanelState.PHONE_PORTRAIT;
     }
     int uiScale() { return panel==null ? 100 : panel.scale; }
+    int uiRender() { return panel==null ? 100 : panel.render; }
     private void applyDisplay() { applyDisplay(false); }
     private void applyDisplay(boolean onlyGeometryChanges) {
         Display d=displays.getDisplay(external);
