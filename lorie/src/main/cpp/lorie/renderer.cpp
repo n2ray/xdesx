@@ -771,9 +771,12 @@ static int bufferTransformFor(int hint) {
     if (hint != ANATIVEWINDOW_TRANSFORM_ROTATE_90 && hint != ANATIVEWINDOW_TRANSFORM_ROTATE_180 &&
         hint != ANATIVEWINDOW_TRANSFORM_ROTATE_270)
         return 0;
+    // Off by default: Adreno's EGL already pre-rotates to the hint by itself (Xiaomi 15 Ultra: the layer is DEVICE,
+    // buffer 1440x3020, picture upright; turning it here as well left the landscape desktop black). "on"/"hint" keep
+    // the manual turn for drivers that do not.
     char prop[PROP_VALUE_MAX] = "";
     __system_property_get("debug.xdesx.prerotate", prop);
-    if (!strcmp(prop, "0"))
+    if (strcmp(prop, "on") && strcmp(prop, "hint"))
         return 0;
     if (!strcmp(prop, "hint") || hint == ANATIVEWINDOW_TRANSFORM_ROTATE_180)
         return hint;
