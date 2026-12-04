@@ -804,6 +804,13 @@ public class LorieView extends SurfaceView implements InputStub {
     }
 
     @Override
+    public void onMovedToDisplay(int displayId, android.content.res.Configuration config) {
+        super.onMovedToDisplay(displayId, config);
+        Runnable moved = MainActivity.displayMoved;
+        if (moved != null) moved.run();
+    }
+
+    @Override
     public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
         monitorCaret=false;
         desktopEditorChanged();

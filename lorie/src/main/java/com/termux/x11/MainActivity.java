@@ -155,6 +155,9 @@ public class MainActivity extends AppCompatActivity {
     }
 
     public static volatile DesktopConnectionListener desktopConnectionListener;
+    /** Run when a window moves to another display. It handles every config change, so it moves without a stop and
+     *  start, which is what the app module otherwise follows. Main thread. */
+    public static volatile Runnable displayMoved;
     private String screenIdleTimeoutArmedMode = null; // numeric screenIdleTimeout mode the pending idle check reflects, or null if none pending
     private final Runnable screenIdleTimeoutCheck = this::checkScreenIdleTimeout;
     /** The server writes a heartbeat every second; checking it every 200 ms only woke the main thread up. */
