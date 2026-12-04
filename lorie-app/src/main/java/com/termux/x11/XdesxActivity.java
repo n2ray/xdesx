@@ -891,7 +891,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         setTheme(Style.dark ? com.termux.x11.app.R.style.XdesxController : com.termux.x11.app.R.style.XdesxControllerLight);
     }
     private void lockPhoneOrientation(boolean landscape) {
-        setRequestedOrientation(landscape ? ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        setRequestedOrientation(landscape ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         getSharedPreferences("xdesx-phone", MODE_PRIVATE).edit()
                 .putBoolean("locked-landscape", landscape).apply();

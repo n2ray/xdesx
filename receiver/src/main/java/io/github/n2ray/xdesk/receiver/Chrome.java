@@ -271,12 +271,11 @@ final class Chrome {
         p.setStrokeJoin(Paint.Join.ROUND);
         switch (icon) {
             case KEYBOARD:
-                c.drawRoundRect(new RectF(2, 7, 22, 18), 2, 2, p);
-                dot(c, p, 6, 11);
-                dot(c, p, 10, 11);
-                dot(c, p, 14, 11);
-                dot(c, p, 18, 11);
-                c.drawLine(7, 15, 17, 15, p);
+                c.drawRoundRect(new RectF(2.5f, 5.5f, 21.5f, 18.5f), 2, 2, p);
+                dot(c, p, 7, 10);
+                dot(c, p, 12, 10);
+                dot(c, p, 17, 10);
+                c.drawLine(7.5f, 14, 16.5f, 14, p);
                 break;
             case TABLET:
                 c.drawRoundRect(new RectF(6, 3, 18, 21), 2, 2, p);

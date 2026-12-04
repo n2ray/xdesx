@@ -44,7 +44,7 @@ final class XdesxPhoneControls {
         void menuDismissed();
     }
 
-    private enum Page { MORE, TIMEOUT, KEYS, AUDIO, END }
+    private enum Page { MORE, TIMEOUT, KEYS, AUDIO, HELP, END }
     private static final int WRAP = -2, MATCH = -1;
     private static final int[] MINUTES = {1, 5, 10, 15, 0};
     private final Activity host;
@@ -231,29 +231,15 @@ final class XdesxPhoneControls {
     private void barAction(int title, int image, boolean active, Runnable click) {
         int color = title == R.string.xu_quit_app ? (dark ? 0xffff827b : 0xffba322e) : ink();
         if (active) color = dark ? 0xff81d99a : 0xff196b36;
-        if (rail) {
-            Drawable glyph=icon(image,color,22);
-            ImageButton action=new ImageButton(host);
-            action.setImageDrawable(glyph);
-            action.setSelected(active);
-            action.setContentDescription(text(title));
-            action.setTooltipText(text(title));
-            action.setBackground(ripple(surface(),10));
-            action.setOnClickListener(v -> click.run());
-            bar.addView(action,new LinearLayout.LayoutParams(MATCH,dp(52)));
-            return;
-        }
-        TextView button = label(text(title), nativeApp ? 12 : 13, color, true);
+        ImageButton button = new ImageButton(host);
+        button.setImageDrawable(icon(image, color, 22));
         button.setSelected(active);
-        button.setGravity(Gravity.CENTER);
-        button.setMinHeight(dp(48));
-        button.setPadding(dp(4),dp(2),dp(4),dp(2));
-        button.setCompoundDrawables(null, icon(image, color, 20), null, null);
-        button.setCompoundDrawablePadding(dp(2));
+        button.setContentDescription(text(title));
+        button.setTooltipText(text(title));
         button.setBackground(ripple(surface(), 10));
-        button.setFocusable(true);
         button.setOnClickListener(v -> click.run());
-        bar.addView(button, new LinearLayout.LayoutParams(0, WRAP, 1));
+        bar.addView(button, rail ? new LinearLayout.LayoutParams(MATCH, dp(52)) :
+                new LinearLayout.LayoutParams(0, dp(48), 1));
     }
 
     private void show(Page requested) {
@@ -275,13 +261,17 @@ final class XdesxPhoneControls {
         attrs.dimAmount = .4f;
         window.setAttributes(attrs);
         dialog.setOnKeyListener((d, key, event) -> {
-            if (key != android.view.KeyEvent.KEYCODE_BACK || (page != Page.TIMEOUT && page != Page.KEYS && page != Page.AUDIO)) return false;
+            if (key != android.view.KeyEvent.KEYCODE_BACK || !hasParentPage()) return false;
             if (event.getAction() == android.view.KeyEvent.ACTION_UP) show(Page.MORE);
             return true;
         });
         renderSheet();
         dialog.show();
         sizeWindow();
+    }
+
+    private boolean hasParentPage() {
+        return page == Page.TIMEOUT || page == Page.KEYS || page == Page.AUDIO || page == Page.HELP;
     }
 
     private void sizeWindow() {
@@ -307,11 +297,11 @@ final class XdesxPhoneControls {
         header.setGravity(Gravity.CENTER_VERTICAL);
         body.addView(header, MATCH, WRAP);
         int title = page == Page.END ? R.string.xu_end_the_desktop_session :
-                page == Page.AUDIO ? R.string.xu_audio_output : page == Page.KEYS ? R.string.xu_customize_keys : page == Page.TIMEOUT ? R.string.xu_pad_dim : R.string.xu_desktop_controls;
+                page == Page.HELP ? R.string.xu_toolbar_help : page == Page.AUDIO ? R.string.xu_audio_output : page == Page.KEYS ? R.string.xu_customize_keys : page == Page.TIMEOUT ? R.string.xu_pad_dim : R.string.xu_desktop_controls;
         TextView heading = label(text(title), 24, ink(), false);
         heading.setAccessibilityHeading(true);
         header.addView(heading, new LinearLayout.LayoutParams(0, WRAP, 1));
-        boolean back = page == Page.TIMEOUT || page == Page.KEYS || page == Page.AUDIO;
+        boolean back = hasParentPage();
         ImageButton close = new ImageButton(host);
         close.setPadding(dp(12),dp(12),dp(12),dp(12));
         close.setImageDrawable(icon(back ? R.drawable.xd_ic_back : R.drawable.xd_ic_close, muted(), 22));
@@ -328,7 +318,16 @@ final class XdesxPhoneControls {
             if(sheet.isShowing())sizeWindow();
             return;
         }
-        if (page == Page.AUDIO) {
+        if (page == Page.HELP) {
+            helpRow(body, R.string.xu_pad_keyboard, R.drawable.xd_ic_keyboard, R.string.xu_help_keyboard);
+            helpRow(body, R.string.xu_fn_keys, R.drawable.xu_fn_keys, R.string.xu_help_keys);
+            helpRow(body, R.string.xu_exit_fullscreen, R.drawable.xu_bar_window, R.string.xu_help_fullscreen);
+            helpRow(body, R.string.xu_direct_game_input, R.drawable.xu_bar_game, R.string.xu_help_input);
+            helpRow(body, R.string.xu_quit_app, R.drawable.xu_bar_quit, R.string.xu_help_quit);
+            helpRow(body, R.string.xu_switch_landscape, R.drawable.xu_rotate_to_portrait, R.string.xu_help_landscape);
+            helpRow(body, R.string.xu_switch_portrait, R.drawable.xu_rotate_to_landscape, R.string.xu_help_portrait);
+            helpRow(body, R.string.xu_pad_more, R.drawable.xu_pad_more, R.string.xu_help_more);
+        } else if (page == Page.AUDIO) {
             AudioRoute route = AudioRoute.get(host);
             row(body,text(R.string.xd_audio_short_system),route.selectedKey().isEmpty() ? R.drawable.xu_pad_check : 0,
                     null,false,() -> route.select(AudioRoute.KEY_SYSTEM));
@@ -383,10 +382,28 @@ final class XdesxPhoneControls {
             row(body,text(R.string.xu_pad_dim),R.drawable.xd_ic_moon,interval(minutes),false,() -> show(Page.TIMEOUT));
             row(body,text(R.string.xu_restore_native_display),R.drawable.xd_ic_display,null,false,() -> run(actions::recover));
             row(body,text(R.string.xu_connection_permissions),R.drawable.xd_ic_shield,null,false,() -> run(actions::permissions));
+            row(body,text(R.string.xu_toolbar_help),R.drawable.xu_toolbar_help,null,false,() -> show(Page.HELP));
             row(body,text(R.string.xu_end_session),R.drawable.xu_pad_power,null,true,() -> run(actions::endSession));
         }
         sheet.setContentView(scroller);
         if (sheet.isShowing()) sizeWindow();
+    }
+
+    private void helpRow(LinearLayout body, int title, int image, int description) {
+        LinearLayout row = new LinearLayout(host);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPaddingRelative(dp(12), dp(8), dp(12), dp(8));
+        row.setScreenReaderFocusable(true);
+        android.widget.ImageView glyph = new android.widget.ImageView(host);
+        glyph.setImageDrawable(icon(image, title == R.string.xu_quit_app ? danger() : ink(), 24));
+        row.addView(glyph, dp(24), dp(24));
+        LinearLayout copy = new LinearLayout(host);
+        copy.setOrientation(LinearLayout.VERTICAL);
+        copy.setPaddingRelative(dp(14), 0, 0, 0);
+        copy.addView(label(text(title), 16, ink(), true));
+        copy.addView(label(text(description), 14, muted(), false));
+        row.addView(copy, new LinearLayout.LayoutParams(0, WRAP, 1));
+        body.addView(row, MATCH, WRAP);
     }
 
     private void run(Runnable action) {

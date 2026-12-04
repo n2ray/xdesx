@@ -1,3 +1,6 @@
+static const char *settings_icon_path(const Panel *p) {
+    return p->dark ? "share/xdesx/settings-white.png" : "share/xdesx/settings.png";
+}
 static gboolean draw_logo(GtkWidget *w,cairo_t *cr,Panel *p) {
     double width=gtk_widget_get_allocated_width(w), size=.85*width, ink=.2*size, edge=ink/2, mid=size/2;
     double gap=(ink+1)/sqrt(2.);
@@ -19,7 +22,7 @@ static void status_canvas(GtkWidget *w,cairo_t *cr,Panel *p) {
     GtkStyleContext *style=gtk_widget_get_style_context(w);
     gtk_style_context_get_color(style,gtk_style_context_get_state(style),&ink);
     gdk_cairo_set_source_rgba(cr,&ink);
-    cairo_set_line_width(cr,1.6);
+    cairo_set_line_width(cr,1.5);
     cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);
     cairo_set_line_join(cr,CAIRO_LINE_JOIN_ROUND);
 }

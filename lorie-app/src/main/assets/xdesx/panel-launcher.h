@@ -1,10 +1,17 @@
 // The launcher and its thumbnails live only while the menu window is open.
 typedef struct {
     Panel *panel;
-    GtkWidget *popup, *grid, *search, *empty, *scroll;
+    GtkWidget *popup, *grid, *search, *empty, *scroll, *gear;
     int tab;
     GKeyFile *favorites;
 } Launcher;
+
+static void update_launcher_gear(Launcher *l) {
+    int size=(16*l->panel->scale+50)/100;
+    GdkPixbuf *gear=gdk_pixbuf_new_from_file_at_scale(settings_icon_path(l->panel),size,size,TRUE,NULL);
+    gtk_image_set_from_pixbuf(GTK_IMAGE(l->gear),gear);
+    if(gear) g_object_unref(gear);
+}
 
 static void size_launcher(Panel *p, GtkWidget *scroll) {
     GdkScreen *screen=gtk_widget_get_screen(scroll);
@@ -338,12 +345,10 @@ static void main_menu(GtkWidget *button,Panel *p) {
     row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);
     GtkWidget *settings=gtk_button_new_with_label(T("全局设置"));
     int gear_size=(16*p->scale+50)/100;
-    GdkPixbuf *gear=gdk_pixbuf_new_from_file_at_scale("share/xdesx/settings.png",gear_size,gear_size,TRUE,NULL);
-    if (gear) {
-        gtk_button_set_image(GTK_BUTTON(settings),gtk_image_new_from_pixbuf(gear));
-        gtk_button_set_always_show_image(GTK_BUTTON(settings),TRUE);
-        g_object_unref(gear);
-    }
+    l->gear=gtk_image_new();
+    update_launcher_gear(l);
+    gtk_button_set_image(GTK_BUTTON(settings),l->gear);
+    gtk_button_set_always_show_image(GTK_BUTTON(settings),TRUE);
     GtkWidget *exit=gtk_button_new_with_label(T("退出 xdesx"));
     GdkPixbuf *power=gdk_pixbuf_new_from_file_at_scale("share/xdesx/power.png",gear_size,gear_size,TRUE,NULL);
     if(power){
