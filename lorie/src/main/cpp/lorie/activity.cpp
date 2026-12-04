@@ -822,7 +822,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, __unused void *reserved) {
                     env->ReleaseByteArrayElements(text, str, JNI_ABORT);
                 }
             }},
-            {"sendWindowChange", "(JIIIILjava/lang/String;)V", (void *) +[](__unused JNIEnv* env, __unused jobject cls, jlong ptr, jint width, jint height, jint framerate, jint dpi, jstring jname) {
+            {"sendWindowChange", "(JIIIIILjava/lang/String;)V", (void *) +[](__unused JNIEnv* env, __unused jobject cls, jlong ptr, jint width, jint height, jint framerate, jint frameCap, jint dpi, jstring jname) {
                 auto* r = (LorieViewResources*) ptr;
                 if (r && r->connFd != -1) {
                     const char *name = (!jname || width <= 0 || height <= 0) ? nullptr : env->GetStringUTFChars(jname, JNI_FALSE);
@@ -833,6 +833,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, __unused void *reserved) {
                     e.screenSize.framerate = (uint16_t) framerate;
                     e.screenSize.name_size = name ? strlen(name) : 0;
                     e.screenSize.dpi = dpi > 0 ? (uint32_t) dpi : 0;
+                    e.screenSize.frameCap = frameCap > 0 ? (uint32_t) frameCap : 0;
                     lorieSendEvent(r, e, name, name ? strlen(name) : 0);
                     if (name)
                         env->ReleaseStringUTFChars(jname, name);

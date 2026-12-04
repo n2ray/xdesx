@@ -415,10 +415,11 @@ void handleLorieEvents(int fd, __unused int ready, __unused void *ignored) {
     if (readFully(fd, &e, sizeof(e))) {
         switch(e.type) {
             case EVENT_SCREEN_SIZE: {
-                // The DPI shares its slot with the name pointer (see lorie.h), so it goes after the name and its zero
+                // The DPI and frame cap share their slot with the name pointer (see lorie.h), so they go after the name
+                // and its zero
                 size_t nameSize = e.screenSize.name_size;
                 size_t tail, alloc;
-                uint32_t dpi = e.screenSize.dpi;
+                uint32_t dpiCap[2] = { e.screenSize.dpi, e.screenSize.frameCap };
                 lorieEvent* copy;
 
                 // A name bigger than the X server can ever use is a corrupt event; the addition
@@ -426,7 +427,7 @@ void handleLorieEvents(int fd, __unused int ready, __unused void *ignored) {
                 if (nameSize > 65536 ||
                     __builtin_add_overflow(sizeof(lorieEvent), nameSize, &tail) ||
                     __builtin_add_overflow(tail, 1, &tail) ||
-                    __builtin_add_overflow(tail, sizeof(uint32_t), &alloc) ||
+                    __builtin_add_overflow(tail, sizeof(dpiCap), &alloc) ||
                     !(copy = (lorieEvent*) calloc(1, alloc))) {
                     log(ERROR, "Screen size event with a bad name size %zu", nameSize);
                     disconnectLorie(fd);
@@ -439,14 +440,14 @@ void handleLorieEvents(int fd, __unused int ready, __unused void *ignored) {
                     disconnectLorie(fd);
                     return;
                 }
-                memcpy((char*) copy + tail, &dpi, sizeof(dpi));
+                memcpy((char*) copy + tail, dpiCap, sizeof(dpiCap));
                 QueueWorkProc(+[](__unused ClientPtr pClient, void *closure) -> Bool {
                     // This must be done only on X server thread.
                     auto* e = (lorieEvent*) closure;
-                    uint32_t dpi;
-                    memcpy(&dpi, (char*) (e + 1) + e->screenSize.name_size + 1, sizeof(dpi));
-                    __android_log_print(ANDROID_LOG_ERROR, "tx11-request", "window changed: %d %d %u dpi %s", e->screenSize.width, e->screenSize.height, dpi, e->screenSize.name);
-                    lorieConfigureNotify(e->screenSize.width, e->screenSize.height, e->screenSize.framerate, (int) dpi, e->screenSize.name_size, e->screenSize.name);
+                    uint32_t dpiCap[2];
+                    memcpy(dpiCap, (char*) (e + 1) + e->screenSize.name_size + 1, sizeof(dpiCap));
+                    __android_log_print(ANDROID_LOG_ERROR, "tx11-request", "window changed: %d %d %u dpi cap %u %s", e->screenSize.width, e->screenSize.height, dpiCap[0], dpiCap[1], e->screenSize.name);
+                    lorieConfigureNotify(e->screenSize.width, e->screenSize.height, e->screenSize.framerate, (int) dpiCap[1], (int) dpiCap[0], e->screenSize.name_size, e->screenSize.name);
                     free(e);
                     return TRUE;
                 }, nullptr, copy);
