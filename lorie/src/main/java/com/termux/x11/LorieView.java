@@ -339,7 +339,7 @@ public class LorieView extends SurfaceView implements InputStub {
 
         @Override public void surfaceChanged(@NonNull SurfaceHolder holder, int f, int width, int height) {
             preferFastestRate(holder.getSurface(), getDisplay());
-            LorieView.this.surfaceChanged(mNativeContext, holder.getSurface());
+            LorieView.this.surfaceChanged(mNativeContext, holder.getSurface(), 0);
             width = getMeasuredWidth();
             height = getMeasuredHeight();
 
@@ -348,7 +348,7 @@ public class LorieView extends SurfaceView implements InputStub {
         }
 
         @Override public void surfaceDestroyed(@NonNull SurfaceHolder holder) {
-            LorieView.this.surfaceChanged(mNativeContext, null);
+            LorieView.this.surfaceChanged(mNativeContext, null, 0);
         }
     };
 
@@ -841,7 +841,8 @@ public class LorieView extends SurfaceView implements InputStub {
     @FastNative private native long nativeInit();
     // Not @FastNative: it joins the renderer thread and runs JNI code while tearing the view down
     private native void nativeDestroy(long ptr);
-    @FastNative private native void surfaceChanged(long ptr, Surface surface);
+    /** transformHint: the surface's buffer transform hint (SurfaceControl.BUFFER_TRANSFORM_*), the renderer draws pre-rotated for it. */
+    @FastNative private native void surfaceChanged(long ptr, Surface surface, int transformHint);
     @FastNative private native void setFiltering(long ptr, int filtering);
     @FastNative private native void setClipboardSyncEnabled(long ptr, boolean enabled, boolean ignored);
     @FastNative private native void sendClipboardAnnounce(long ptr);
