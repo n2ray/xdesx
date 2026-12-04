@@ -19,6 +19,8 @@ import com.termux.x11.MainActivity;
 
 import java.util.List;
 import java.util.Set;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
@@ -52,7 +54,8 @@ public final class InputEventSender {
 
     /** Set of pressed keys for which we've sent TextEvent. */
     private final TreeSet<Integer> mPressedTextKeys;
-    private final TreeSet<Integer> mPressedKeys;
+    /** Keys X holds down from here: Android key code to the scan code its press went out with (0 for none). */
+    private final TreeMap<Integer, Integer> mPressedKeys;
 
     /** Last Caps/Num/Scroll Lock state sent to the host, or -1 if none has been sent yet. */
     private int mLockKeysState = -1;
@@ -63,7 +66,7 @@ public final class InputEventSender {
         mActivity = activity;
         mInjector = injector;
         mPressedTextKeys = new TreeSet<>();
-        mPressedKeys = new TreeSet<>();
+        mPressedKeys = new TreeMap<>();
     }
 
     private static final int[][] MODIFIER_KEYS = {
@@ -87,8 +90,9 @@ public final class InputEventSender {
         for (int[] mod : MODIFIER_KEYS) {
             if ((eventMetaState & mod[0]) == 0) {
                 for (int i = 1; i < mod.length; i++) {
-                    if (mPressedKeys.remove(mod[i]))
-                        mInjector.sendKeyEvent(0, mod[i], false);
+                    Integer scancode = mPressedKeys.remove(mod[i]);
+                    if (scancode != null)
+                        mInjector.sendKeyEvent(scancode, mod[i], false);
                 }
             }
         }
@@ -109,6 +113,14 @@ public final class InputEventSender {
             mLockKeysState = state;
             mInjector.sendLockKeysState(state);
         }
+    }
+
+    /** Lets go of every key X still holds from here, e.g. when the window loses focus. Each release goes out with its
+     *  press's scan code: a release X maps to another key leaves the key down, auto-repeating. */
+    public void releaseAllKeys() {
+        mPressedTextKeys.clear();
+        for (Map.Entry<Integer, Integer> key; (key = mPressedKeys.pollFirstEntry()) != null; )
+            mInjector.sendKeyEvent(key.getValue(), key.getKey(), false);
     }
 
     private static final List<Integer> buttons = List.of(BUTTON_UNDEFINED, BUTTON_LEFT, BUTTON_MIDDLE, BUTTON_RIGHT);
@@ -222,6 +234,14 @@ public final class InputEventSender {
             // Never the event itself: ACTION_MULTIPLE carries the typed characters
             android.util.Log.d("KeyEvent", "We've got key event with FLAG_CANCELED, it will not be consumed. action="
                     + e.getAction() + " keyCode=" + e.getKeyCode() + " flags=" + e.getFlags());
+            // Android cancels a key held while the window loses focus. Its press reached X, so X still needs the
+            // release, or the key stays down there and auto-repeats.
+            if (e.getAction() == KeyEvent.ACTION_UP) {
+                mPressedTextKeys.remove(keyCode);
+                Integer scancode = mPressedKeys.remove(keyCode);
+                if (scancode != null)
+                    mInjector.sendKeyEvent(scancode, keyCode, false);
+            }
             return true;
         }
 
@@ -298,11 +318,11 @@ public final class InputEventSender {
         // Ignoring Android's autorepeat.
         // But some weird IMEs (or firmwares) send first event with repeatCount=1 (not 0)
         // Probably related to preceding event with FLAG_CANCELLED flag
-        if (e.getRepeatCount() > 0 && mPressedKeys.contains(keyCode))
+        if (e.getRepeatCount() > 0 && mPressedKeys.containsKey(keyCode))
             return true;
 
         if (pressed)
-            mPressedKeys.add(keyCode);
+            mPressedKeys.put(keyCode, scancode);
         else
             mPressedKeys.remove(keyCode);
 

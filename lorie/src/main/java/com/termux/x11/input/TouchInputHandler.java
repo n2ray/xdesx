@@ -262,6 +262,11 @@ public class TouchInputHandler {
             mTouchpadHandler.onDestroy();
     }
 
+    /** Releases in X every key still held from this window's key events. */
+    public void releaseKeys() {
+        mInjector.releaseAllKeys();
+    }
+
     public void refreshInputDevices() {
         AtomicBoolean stylusAvailable = new AtomicBoolean(false);
         AtomicBoolean externalKeyboardAvailable = new AtomicBoolean(false);
