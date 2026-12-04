@@ -338,7 +338,7 @@ public class LorieView extends SurfaceView implements InputStub {
         @Override public void surfaceCreated(@NonNull SurfaceHolder holder) {}
 
         @Override public void surfaceChanged(@NonNull SurfaceHolder holder, int f, int width, int height) {
-            preferFastestRate(holder.getSurface(), getDisplay());
+            voteRate();
             present(holder.getSurface(), true);
             width = getMeasuredWidth();
             height = getMeasuredHeight();
@@ -404,20 +404,22 @@ public class LorieView extends SurfaceView implements InputStub {
         present(ownSurface(), false); // a move to another display arrives here
     }
 
-    /** Ask for the display's fastest refresh rate at its resolution. Without a vote MIUI keeps an app at 60 Hz on a
-     *  120 Hz phone. SurfaceFlinger counts the vote only while the layer posts frames, so an idle desktop does not hold
-     *  the panel at 120 Hz. Seamless changes only: a full mode set would blank the screen. */
-    public static void preferFastestRate(Surface surface, Display display) {
+    /** Ask for the display's fastest refresh rate at its resolution, or the desktop's frame rate limit when the
+     *  desktop on desktopDisplay is capped (desktopRate): a 60 limit lets a 120 Hz panel drop to 60 Hz. Without a vote
+     *  MIUI keeps an app at 60 Hz on a 120 Hz phone. SurfaceFlinger counts the vote only while the layer posts frames,
+     *  so an idle desktop does not hold the panel at 120 Hz. Seamless changes only: a full mode set would blank the
+     *  screen. */
+    public static void preferDesktopRate(Surface surface, Display display, int desktopDisplay) {
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S
             || surface == null || !surface.isValid() || display == null) return;
         try {
-            surface.setFrameRate(fastestRate(display), Surface.FRAME_RATE_COMPATIBILITY_DEFAULT, Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS);
+            surface.setFrameRate(desktopRate(display, desktopDisplay), Surface.FRAME_RATE_COMPATIBILITY_DEFAULT, Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS);
         } catch (RuntimeException e) {
             Log.w("LorieView", "no refresh rate vote", e);
         }
     }
 
-    /** The fastest rate the display reaches seamlessly at its resolution: what preferFastestRate asks for. */
+    /** The fastest rate the display reaches seamlessly at its resolution: what preferDesktopRate asks for without a limit. */
     public static float fastestRate(Display display) {
         Display.Mode now = display.getMode();
         float fastest = now.getRefreshRate();
@@ -572,8 +574,15 @@ public class LorieView extends SurfaceView implements InputStub {
         cappedDisplay = displayId;
         for (MainActivity a : MainActivity.getInstances()) {
             LorieView v = a.getLorieView();
-            if (v != null && v.p.x > 0 && v.p.y > 0) v.sendWindowChange();
+            if (v == null) continue;
+            v.voteRate();
+            if (v.p.x > 0 && v.p.y > 0) v.sendWindowChange();
         }
+    }
+
+    private void voteRate() {
+        Display d = getDisplay();
+        if (d != null) preferDesktopRate(ownSurface(), d, d.getDisplayId());
     }
 
     /** fastestRate, held to the limit when the X desktop on displayId is capped (capFramerate). */
