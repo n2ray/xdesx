@@ -270,7 +270,7 @@ final class XdesxWindow {
     }
     private synchronized void resize(int w,int h) throws Exception {
         if (w<=0 || h<=0 || (long)w*h>16777216) throw new IOException("invalid window dimensions");
-        ImageReader next=ImageReader.newInstance(w,h,PixelFormat.RGBA_8888,3,HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE);
+        ImageReader next=ImageReader.newInstance(w,h,PixelFormat.RGBA_8888,5,HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE);
         try {
             if (display<0) {
                 Log.i("XDesX",(hdmiFirst?"reserved return window ":"first mapped content ")+component+" "+w+"x"+h);
@@ -423,6 +423,8 @@ final class XdesxWindow {
     }
 
     private boolean logged;
+    private int sentFrames;
+    private long countedSince;
     private void frame(ImageReader src) {
         if (stopped || src!=reader || sent!=null) return; // the ack calls this again
         try {
@@ -445,6 +447,12 @@ final class XdesxWindow {
                     if (fence.isValid() && !fence.await(Duration.ofSeconds(1))) { image.close(); stop(); return; }
                     send(src,buffer);
                     sent=image; // closed after the next frame's ack
+                    sentFrames++;
+                    long now=android.os.SystemClock.uptimeMillis();
+                    if (now-countedSince>=5000) {
+                        Log.i("XDesX","window "+component+": "+sentFrames+" frames to X in "+(now-countedSince)+" ms");
+                        sentFrames=0; countedSince=now;
+                    }
                     if (!logged) { logged=true; Log.i("XDesX","imported "+component+" "+buffer.getWidth()+"x"+buffer.getHeight()); }
                 }
             } catch (Exception e) {
