@@ -339,7 +339,7 @@ public class LorieView extends SurfaceView implements InputStub {
 
         @Override public void surfaceChanged(@NonNull SurfaceHolder holder, int f, int width, int height) {
             preferFastestRate(holder.getSurface(), getDisplay());
-            LorieView.this.surfaceChanged(mNativeContext, holder.getSurface(), 0);
+            present(holder.getSurface(), true);
             width = getMeasuredWidth();
             height = getMeasuredHeight();
 
@@ -348,9 +348,55 @@ public class LorieView extends SurfaceView implements InputStub {
         }
 
         @Override public void surfaceDestroyed(@NonNull SurfaceHolder holder) {
-            LorieView.this.surfaceChanged(mNativeContext, null, 0);
+            present(null, true);
         }
     };
+
+    // XDesk phone: this view sits on a virtual display nobody looks at, and its picture goes straight into the phone
+    // UI's SurfaceView instead. SurfaceFlinger then has no virtual display to composite every frame.
+    private static Surface phoneOutput;
+    private static int phoneOutputDisplay = Display.INVALID_DISPLAY, phoneOutputHint, phoneOutputSerial;
+    private Surface presented;
+    private int presentedSerial;
+
+    /** The view on display {@code displayId} draws into {@code surface}, whose buffer transform hint is {@code hint},
+     *  instead of its own surface; null puts every view back on its own. Publish again whenever the surface changes.
+     *  When this returns no renderer draws into the previous surface any more. */
+    public static void setPhoneOutput(Surface surface, int hint, int displayId) {
+        phoneOutput = surface;
+        phoneOutputHint = hint;
+        phoneOutputDisplay = surface == null ? Display.INVALID_DISPLAY : displayId;
+        phoneOutputSerial++;
+        for (MainActivity a : MainActivity.getInstances()) {
+            LorieView v = a.getLorieView();
+            if (v != null) v.present(v.ownSurface(), false);
+        }
+    }
+
+    private Surface ownSurface() {
+        Surface s = getHolder().getSurface();
+        return s != null && s.isValid() ? s : null;
+    }
+
+    /** Hands the renderer the phone's surface while this view is on its display, else {@code own}. ownChanged: own
+     *  was just created or resized, the renderer takes it again as it always did. */
+    private void present(Surface own, boolean ownChanged) {
+        Display d = getDisplay();
+        boolean phone = phoneOutput != null && d != null && d.getDisplayId() == phoneOutputDisplay;
+        Surface target = phone ? phoneOutput : own;
+        int serial = phone ? phoneOutputSerial : 0;
+        if (target == presented && serial == presentedSerial && (phone || !ownChanged))
+            return;
+        presented = target;
+        presentedSerial = serial;
+        surfaceChanged(mNativeContext, target, phone ? phoneOutputHint : 0);
+    }
+
+    @Override
+    protected void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        present(ownSurface(), false); // a move to another display arrives here
+    }
 
     /** Ask for the display's fastest refresh rate at its resolution. Without a vote MIUI keeps an app at 60 Hz on a
      *  120 Hz phone. SurfaceFlinger counts the vote only while the layer posts frames, so an idle desktop does not hold
@@ -408,6 +454,7 @@ public class LorieView extends SurfaceView implements InputStub {
         super.onDetachedFromWindow();
         nativeDestroy(mNativeContext);
         mNativeContext = 0;
+        presented = null; // the next native side has been given nothing yet
     }
 
     public void setCallback(Callback callback) {
