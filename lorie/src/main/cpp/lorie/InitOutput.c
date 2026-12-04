@@ -62,6 +62,8 @@ void todGlamorLiberaRadice(void *radice);
 void todGlamorMisura(uint64_t muro);
 PixmapPtr todGlamorPixmapFromFds(ScreenPtr screen, CARD8 num_fds, const int *fds, CARD16 width, CARD16 height,
                                  const CARD32 *strides, const CARD32 *offsets, CARD8 depth, CARD8 bpp, CARD64 modifier);
+int todGlamorFenceFromPixmap(ScreenPtr screen, PixmapPtr pixmap, int *fds, uint32_t *strides, uint32_t *offsets,
+                             uint64_t *modifier);
 
 #define DRM_FORMAT_MOD_LINEAR 0
 
@@ -1228,6 +1230,7 @@ static Bool lorieScreenInit(ScreenPtr pScreen, unused int argc, unused char **ar
         // tod: con glamor niente copie Present sulla GPU dell'app (usano i dati di EXA) e DRI3 importato da glamor
         pvfb->gpuPresentDisabled = TRUE;
         lorieDri3Info.pixmap_from_fds = todGlamorPixmapFromFds;
+        lorieDri3Info.fds_from_pixmap = todGlamorFenceFromPixmap;   // answers 0 (BadPixmap) without glamor
     }
 
     if (eventFd == -1)

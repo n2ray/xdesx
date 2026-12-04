@@ -427,6 +427,37 @@ fail:
     return NullPixmap;
 }
 
+// XDesk: DRI3 BuffersFromPixmap on an Android producer's frame answers a sync_file (modifier XD3F) instead of
+// the buffer. It signals when the GPU has done everything queued so far, so the window client gives the frame
+// back to ImageReader only after X's reads of it, and the X thread does not wait (it used to glFinish).
+int todGlamorFenceFromPixmap(ScreenPtr screen, PixmapPtr pixmap, int *fds, uint32_t *strides, uint32_t *offsets,
+                             uint64_t *modifier) {
+    static const EGLint attr[] = { EGL_SYNC_NATIVE_FENCE_FD_ANDROID, EGL_NO_NATIVE_FENCE_FD_ANDROID, EGL_NONE };
+    EGLSyncKHR sync;
+    int fd = -1;
+
+    if (!todGlamorAttivo() || !todMappa(pixmap)->ahb)
+        return 0;
+    glamor_make_current(glamor_get_screen_private(screen));
+    sync = eglCreateSyncKHR(todDpy, EGL_SYNC_NATIVE_FENCE_ANDROID, attr);
+    glFlush();   // the fence's fd exists once it is flushed
+    if (sync != EGL_NO_SYNC_KHR) {
+        fd = eglDupNativeFenceFDANDROID(todDpy, sync);
+        eglDestroySyncKHR(todDpy, sync);
+    }
+    if (fd < 0) {
+        log(ERROR, "android-window: no native fence (0x%x), glFinish", eglGetError());
+        glFinish();
+        fd = open("/dev/null", O_RDONLY | O_CLOEXEC);   // always readable: already done
+        if (fd < 0)
+            return 0;
+    }
+    fds[0] = fd;
+    strides[0] = offsets[0] = 0;
+    *modifier = 0x58443346ULL;
+    return 1;
+}
+
 PixmapPtr todGlamorPixmapFromFds(ScreenPtr screen, CARD8 num_fds, const int *fds, CARD16 width, CARD16 height,
                                  const CARD32 *strides, const CARD32 *offsets, CARD8 depth, CARD8 bpp, CARD64 modifier) {
     const CARD64 RAW_MMAPPABLE_FD = 1274;
