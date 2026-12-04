@@ -1563,7 +1563,6 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
     private void applyDisplay() { applyDisplay(false); }
     private void applyDisplay(boolean onlyGeometryChanges) {
-        readCursorShape(); // the hardware cursor's size follows this screen's render %
         Display d=displays.getDisplay(external);
         if (d==null) return;
         android.graphics.Point px=outputSize(d);
@@ -1584,6 +1583,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             settingsHandler.removeCallbacks(revertRender);
             savedRender=0;
         }
+        readCursorShape(); // the hardware cursor's size follows this screen's render %, now loaded
         appDensity(); // also after a UI size or render % change: unchanged values cost nothing
         capDesktop();
         Prefs prefs=((LorieApp)getApplication()).getPrefs(createDisplayContext(d));
@@ -1821,7 +1821,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 pad.setMacTracking(value==1); panel.macTracking=value==1; updateFullscreenPad(); panel.saveOptions(); return;
             case "pad": panel.padSpeed=value; panel.saveOptions(); return;
             case "limit": panel.limit=value; panel.saveOptions(); return;
-            case "fps": panel.fps=value; panel.save(); capDesktop(); return;
+            case "fps": if (savedRender!=0) revertRender.run(); // save() must not keep a render % on trial
+                panel.fps=value; panel.save(); capDesktop(); return;
             case "reverse": panel.reverse=value==1; panel.saveOptions(); return;
             case "remember": panel.remember=value==1; panel.saveOptions(); return;
         }
@@ -2054,6 +2055,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                     if (phoneViewport!=null) phoneViewport.cancelGestures();
                     fullWindow=null;
                     applyPhoneDensity(phoneDensity());
+                    bindPhoneSurface(false); // the renderer draws into phoneScreen again, as after a toggle
                     closeToolbar(); refreshPhoneControls(); syncDesktopKeys(); capture();
                 }
                 panel.opened=androidWindowCount(); panel.publish();
@@ -2204,6 +2206,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
     @Override protected void onResume(){super.onResume();if(panel!=null){Style.applyAppearance(this,panel.isDark());panel.publish();refreshPhoneControls();}if(linux!=null)linux.storageStatus();phoneResumed=true;armPhoneTimeout();if(notifications!=null)notifications.refresh();}
     @Override protected void onDestroy() {
+        LorieView.hideDesktop(0); // static: must not outlive this controller at 5 fps
         stopWindowCapture();
         ScreenShareActivity.setDesktopMediaPaused(false);
         if (refreshPaused && refreshServer!=null) try {

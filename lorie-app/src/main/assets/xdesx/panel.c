@@ -534,6 +534,7 @@ static void destroy(XfcePanelPlugin *plugin,Panel *p) {
 }
 static void construct(XfcePanelPlugin *plugin) {
     Panel *p=g_new0(Panel,1);
+    p->hold=-1; // unknown: the first check tells xdesx either way (a restarted panel must clear a stale hold)
     GtkWidget *bar=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,4);
     gtk_widget_set_name(bar,"xdesx-bar");
     GtkWidget *main=p->main_button=gtk_button_new();
