@@ -40,13 +40,17 @@ final class XdesxLinux implements AutoCloseable {
     private AudioPlayer audio;
     private LinuxMic mic;
     private final Runnable askMic;
+    private LinuxCamera camera;
+    private final Runnable askCamera;
 
-    /** askMic: ask for the microphone permission, then call microphoneAnswered (LinuxMic). */
-    XdesxLinux(Context context, Consumer<String> error, Consumer<Runnable> confirmSizeRestart, Runnable askMic) throws IOException {
+    /** askMic, askCamera: ask for that permission, then call microphoneAnswered / cameraAnswered (LinuxMic, LinuxCamera). */
+    XdesxLinux(Context context, Consumer<String> error, Consumer<Runnable> confirmSizeRestart, Runnable askMic,
+               Runnable askCamera) throws IOException {
         this.context=context.getApplicationContext();
         this.error = error;
         this.confirmSizeRestart=confirmSizeRestart;
         this.askMic = askMic;
+        this.askCamera = askCamera;
         audioRoute = AudioRoute.get(context.getApplicationContext());
         desktop = new File(context.getFilesDir(), "xd").getCanonicalFile();
         linux = BuiltinLinux.get(context);
@@ -404,6 +408,7 @@ final class XdesxLinux implements AutoCloseable {
             stopAudio();
             audio = new AudioPlayer(new File(tmp,"xdesk-audio"),audioRoute);
             mic = new LinuxMic(context, tmp, askMic);
+            camera = new LinuxCamera(context, tmp, askCamera);
         } catch (IOException e) {
             if (video != null) video.destroy();
             throw e;
@@ -430,10 +435,18 @@ final class XdesxLinux implements AutoCloseable {
             mic.close();
             mic = null;
         }
+        if (camera != null) {
+            camera.close();
+            camera = null;
+        }
     }
 
     synchronized void microphoneAnswered() {
         if (mic != null) mic.update();
+    }
+
+    synchronized void cameraAnswered() {
+        if (camera != null) camera.update();
     }
 
     @Override public synchronized void close() {
