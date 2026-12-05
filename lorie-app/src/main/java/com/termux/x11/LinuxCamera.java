@@ -18,7 +18,6 @@ import android.media.Image;
 import android.media.ImageReader;
 import android.net.LocalSocket;
 import android.net.LocalSocketAddress;
-import android.os.FileObserver;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.system.ErrnoException;
@@ -55,13 +54,12 @@ final class LinuxCamera implements AutoCloseable {
     private final Context context;
     private final File sock;
     private final Runnable ask;
-    private final FileObserver observer;
     private final HandlerThread thread = new HandlerThread("xdesk-camera");
     private final Handler handler;
     private final Cam[] cams = { new Cam(0, CameraCharacteristics.LENS_FACING_BACK),
             new Cam(1, CameraCharacteristics.LENS_FACING_FRONT) };
     private LocalSocket socket;
-    private boolean asked, retried;
+    private boolean asked;
     private volatile boolean closed;
 
     /** ask: request the permission (XdesxActivity), then call update(). Once per session. */
@@ -71,18 +69,13 @@ final class LinuxCamera implements AutoCloseable {
         sock = new File(tmp, SOCK);
         thread.start();
         handler = new Handler(thread.getLooper());
-        // The guest's publisher (re)starts with the session's PipeWire and makes the socket anew
-        observer = new FileObserver(tmp, FileObserver.CREATE | FileObserver.MOVED_TO) {
-            @Override public void onEvent(int event, String path) {
-                if (SOCK.equals(path)) handler.post(LinuxCamera.this::reconnect);
-            }
-        };
-        observer.startWatching();
+        // No FileObserver here: LinuxMic watches this directory, and two FileObservers on one path share one inotify
+        // watch (the second replaced the first's mask and took its events: the microphone never turned on). Until
+        // the publisher's socket answers, connect() tries again every 2 s.
         handler.post(this::reconnect);
     }
 
     private void reconnect() {
-        retried = false;
         connect();
     }
 
@@ -95,7 +88,6 @@ final class LinuxCamera implements AutoCloseable {
 
     @Override public void close() {
         closed = true;
-        observer.stopWatching();
         handler.post(() -> {
             for (Cam c : cams) c.stop();
             if (socket != null) lost(socket);
@@ -111,12 +103,8 @@ final class LinuxCamera implements AutoCloseable {
             s.connect(new LocalSocketAddress(sock.getPath(), LocalSocketAddress.Namespace.FILESYSTEM));
         } catch (IOException e) {
             try { s.close(); } catch (IOException ignored) { }
-            // No publisher (yet): its socket's creation calls again. That comes at bind, a moment before it listens
-            // (once: a stale socket of a publisher that is gone refuses for good)
-            if (!retried && sock.exists()) {
-                retried = true;
-                handler.postDelayed(this::connect, 500);
-            }
+            // No publisher (yet), or one restarting with the session's PipeWire: try again
+            handler.postDelayed(this::connect, 2000);
             return;
         }
         socket = s;
