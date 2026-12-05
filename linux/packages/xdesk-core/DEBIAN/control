@@ -1,12 +1,13 @@
 Package: xdesk-core
-Version: 12
+Version: 13
 Architecture: arm64
 Maintainer: n2ray <n2ray@users.noreply.github.com>
 Section: misc
 Priority: optional
-Depends: perl-base, passwd, util-linux, dpkg (>= 1.19), ca-certificates, curl, libstdc++6, libxcb1, libxrandr2
+Depends: perl-base, passwd, util-linux, dpkg (>= 1.19), ca-certificates, curl, libstdc++6, libxcb1, libxrandr2, pipewire, wireplumber, pipewire-pulse, pipewire-v4l2
 Description: XDesk's built-in Ubuntu: what it needs to run inside the XDesk app
- The user xdesk (the desktop's, with a sudo that works without setuid), apt
+ The user xdesk (the desktop's, with a sudo that works without setuid), PipeWire
+ for sound, the phone's microphone and camera (the app starts it), apt
  under the app's fake root, no snaps (Firefox and Chrome from their makers'
  repositories), the Adreno GPU drivers (lfdevs' Mesa over Ubuntu's, termuxva),
  Chrome's flags for the phone's GPU, xfwm4 without GLX vblank, and XDesk's own

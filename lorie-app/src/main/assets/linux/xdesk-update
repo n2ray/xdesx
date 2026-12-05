@@ -5,7 +5,7 @@
 # xdesx also supplies Ubuntu's on-demand GTK file chooser for application-only sessions. The
 # rest of the system (Ubuntu, Mesa) is the user's apt upgrade. A newer app may need a newer xdesk-core, never the
 # other way: xdesk-core does not know the app's version.
-NEED=12    # = Version in linux/packages/xdesk-core/DEBIAN/control when this app needs it
+NEED=13   # = Version in linux/packages/xdesk-core/DEBIAN/control when this app needs it
 SRC=/etc/apt/sources.list.d/xdesk.sources
 KEY=/usr/share/keyrings/xdesk-archive.asc
 REPO_URL=https://n2ray.github.io/xdesk-apt
