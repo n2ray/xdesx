@@ -28,10 +28,34 @@ final class AudioPlayer {
     private static final int FRAME = 4;
     private static final int BYTES_PER_MS = RATE * FRAME / 1000;
     private static final int CHUNK = 20 * BYTES_PER_MS;
-    private static final int MAX_BACKLOG = 80 * BYTES_PER_MS;
-    private static final int KEEP_BACKLOG = 20 * BYTES_PER_MS;
-    // Keep headroom for decoder startup while starting playback after one 20 ms chunk.
-    private static final int TRACK_BUFFER = 60 * BYTES_PER_MS, PREFILL = 20 * BYTES_PER_MS;
+    /**
+     * What the track holds is the latency: the writes block when it is full, so it stays near full. It starts at
+     * MIN_MS and grows by STEP_MS for each underrun while sound flows (the guest's PipeWire has no realtime priority:
+     * idle it writes every 10 ms within ~4 ms, under load gaps reach 50-70 ms now and then), up to the capacity
+     * TRACK_MS; SHRINK_MS without one gives a step back if the track never got that close to empty. MIN_MS: one
+     * PipeWire quantum (10 ms, xdesk-session) plus a FastMixer burst (4 ms) and the jitter of an idle phone. After an
+     * underrun the track is filled up again before it plays on: one gap instead of a run of them at an empty buffer
+     * (simulated with 50-70 ms stalls twice a minute: 20 underruns in 10 minutes against 93, 25 ms against 60).
+     */
+    private static final int MIN_MS = 20, STEP_MS = 5, TRACK_MS = 60, SHRINK_MS = 30_000;
+    /** A FastMixer cycle (4 ms at 48 kHz): what the track must still hold when the next read comes. */
+    private static final int BURST = 192;
+    private static final int TRACK_BUFFER = TRACK_MS * BYTES_PER_MS;
+    /**
+     * An underrun after a pause between reads longer than the buffer plus this is a stall or the sound stopping: a
+     * larger buffer would not have helped (a stalled PipeWire loses that time, it does not catch up), so no growth.
+     */
+    private static final int GAP_MS = 10;
+    /**
+     * Once per BACKLOG_MS, from what was not played yet (track, this read, FIFO/socket) before each write: its minimum
+     * over the buffer size was never needed. Past SLACK (a burst, sound piled up) that is dropped at once, so the
+     * latency comes back down; Termux's PulseAudio sends 300 ms bursts and right before each little is left, so they
+     * are never cut. Past LOW it is clock drift (the guest's clock against the output's, ~90 ppm on HDMI: 4 frames a
+     * second): NUDGE frames are dropped, or repeated when even the maximum stayed LOW under the buffer size. A 0.17 ms
+     * step, where a 20 ms buffer would otherwise run dry every few minutes (its margin over one quantum, a FastMixer
+     * burst and jitter is ~1 ms) or grow by a 10 ms jump.
+     */
+    private static final int BACKLOG_MS = 1000, SLACK = 5 * RATE / 1000, NUDGE = 8, LOW = 48;
     /**
      * PulseAudio's null-sink monitor sends digital silence for as long as the session lasts, PipeWire's FIFO nothing
      * while its sink is idle: either way, stop the track after this.
@@ -118,6 +142,15 @@ final class AudioPlayer {
         t.setPreferredDevice(want);
     }
 
+    /** The track's buffer size in frames, learned per player (a new track for the same output keeps it). */
+    private int target = MIN_MS * RATE / 1000;
+
+    /** Sets the buffer size between the floor and the capacity; the size the track took. */
+    private static int resize(AudioTrack t, int frames) {
+        int r = t.setBufferSizeInFrames(Math.max(MIN_MS * RATE / 1000, Math.min(frames, TRACK_BUFFER / FRAME)));
+        return r > 0 ? r : t.getBufferSizeInFrames();
+    }
+
     private AudioTrack newTrack() {
         int min = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
         AudioTrack t = new AudioTrack.Builder()
@@ -133,10 +166,12 @@ final class AudioPlayer {
             .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
             .setBufferSizeInBytes(Math.max(min, TRACK_BUFFER))
             .build();
-        if (t.getBufferSizeInFrames() > TRACK_BUFFER / FRAME)
-            t.setBufferSizeInFrames(TRACK_BUFFER / FRAME);
+        // Without a fast track (Bluetooth, some outputs) the mixer takes 20 ms at a time: start at the capacity there
+        if (t.getPerformanceMode() != AudioTrack.PERFORMANCE_MODE_LOW_LATENCY) target = TRACK_BUFFER / FRAME;
+        target = resize(t, target);
+        // play() comes after the prefill anyway; at the floor this never exceeds the buffer size, which would never start
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-            t.setStartThresholdInFrames(Math.min(PREFILL / FRAME, t.getBufferSizeInFrames()));
+            t.setStartThresholdInFrames(Math.min(MIN_MS * RATE / 1000, t.getBufferSizeInFrames()));
         AudioDeviceInfo want = route.coversSystem() ? null : route.playerDevice();
         reroutes = 0;
         loggedRoute = NO_DEVICE;
@@ -233,6 +268,12 @@ final class AudioPlayer {
     private boolean coverQuiet;
 
     private void loop() {
+        // A late wake-up here is a gap in the sound: the priority AudioTrack's own callback threads get
+        try {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "audio priority: " + e);
+        }
         byte[] buf = new byte[CHUNK], scratch = new byte[CHUNK];
         StructPollfd[] poll = { new StructPollfd() };
         poll[0].events = (short) OsConstants.POLLIN;
@@ -250,10 +291,12 @@ final class AudioPlayer {
                 coverQuiet = false;
                 try {
                     int have = 0, n;
-                    int prefill = Math.min(PREFILL, t.getBufferSizeInFrames() * FRAME);
-                    int written = 0, underruns = 0;
+                    // written: bytes of the prefill; frames: since the last flush, against the play head (0 after one)
+                    // lowest: the least not played, right before a read went in, since the buffer size last changed
+                    int written = 0, frames = 0, underruns = 0, minUnplayed = 0, maxUnplayed = 0;
+                    int lowest = Integer.MAX_VALUE;
                     boolean playing = false;
-                    long silent = 0, highSince = 0;
+                    long silent = 0, lastRead = 0, window = 0, steady = 0;
                     while (running) {
                         if (quiet(poll)) {
                             // PipeWire writes nothing while its sink is idle: the track would play underruns for good
@@ -261,8 +304,9 @@ final class AudioPlayer {
                                 t.pause();
                                 t.flush();
                                 playing = false;
-                                written = 0;
+                                written = frames = 0;
                             }
+                            window = 0;
                             // A FIFO whose writer never came (no PipeWire holds it) is never reported by poll: ask it
                             // (bytes this read gets are sound: kept, frame alignment depends on it)
                             n = c.fifo ? read(fd, buf, have, buf.length - have) : -1;
@@ -273,18 +317,9 @@ final class AudioPlayer {
                         if (n < 0) continue;
                         have += n;
                         int whole = have - have % FRAME;
-                        // 积压太多就丢掉，保持声音和画面同步
-                        int backlog = c.in.available();
-                        // Termux's PulseAudio hands a client's sound over in bursts as long as that client's latency
-                        // (300 ms for paplay and most defaults): a burst is not a backlog. Only one that stays high is
-                        // dropped. PipeWire's FIFO comes every few ms; a backlog there is clock drift.
                         long nowMs = android.os.SystemClock.elapsedRealtime();
-                        if (backlog <= MAX_BACKLOG) highSince = 0;
-                        else if (highSince == 0) highSince = nowMs;
-                        if (backlog > MAX_BACKLOG && nowMs - highSince >= 400) {
-                            highSince = 0;
-                            discard(fd, backlog - KEEP_BACKLOG, scratch);
-                        }
+                        boolean flowing = nowMs - lastRead < target * 1000L / RATE + GAP_MS;
+                        lastRead = nowMs;
                         if (whole > 0) {
                             if (isSilent(buf, 0, whole))
                                 silent += whole;
@@ -297,8 +332,9 @@ final class AudioPlayer {
                                     t.pause();
                                     t.flush();
                                     playing = false;
-                                    written = 0;
+                                    written = frames = 0;
                                 }
+                                window = 0;
                             } else {
                                 // 外屏隐私盖着：音量 0，流照常走（SoundCover）
                                 boolean quiet = SoundCover.covered();
@@ -306,23 +342,84 @@ final class AudioPlayer {
                                     coverQuiet = quiet;
                                     t.setVolume(quiet ? 0f : 1f);
                                 }
-                                int offset = 0;
-                                while (offset < whole && running) {
-                                    int count = playing ? whole - offset : Math.min(whole - offset, prefill - written);
-                                    int bytes = t.write(buf, offset, count, AudioTrack.WRITE_BLOCKING);
-                                    if (bytes <= 0) throw new IOException("audio write: " + bytes);
-                                    offset += bytes;
-                                    if (!playing) {
-                                        written += bytes;
-                                        if (written >= prefill) {
-                                            t.play();
-                                            playing = true;
+                                int offset = 0, end = whole, prefill = target * FRAME;
+                                boolean repeat = false;
+                                if (playing) {
+                                    // 积压太多就丢掉，保持声音和画面同步 (BACKLOG_MS): all not played yet, this read too
+                                    int head = t.getPlaybackHeadPosition(), queued = frames - head;
+                                    // A head that jumped (the track rebuilt for another output) would read as a
+                                    // backlog for good: take the track as full then
+                                    if (queued < 0 || queued > TRACK_BUFFER / FRAME + NUDGE) {
+                                        frames = head + target;
+                                        queued = target;
+                                    }
+                                    int unplayed = queued + (whole + c.in.available()) / FRAME;
+                                    if (window == 0) {
+                                        window = nowMs;
+                                        minUnplayed = maxUnplayed = unplayed;
+                                    }
+                                    minUnplayed = Math.min(minUnplayed, unplayed);
+                                    maxUnplayed = Math.max(maxUnplayed, unplayed);
+                                    lowest = Math.min(lowest, unplayed - whole / FRAME);
+                                    if (nowMs - window >= BACKLOG_MS) {
+                                        window = 0;
+                                        int excess = minUnplayed - target;
+                                        if (excess > SLACK) {
+                                            int cut = Math.min(excess, whole / FRAME);
+                                            end = whole - cut * FRAME;
+                                            discard(fd, (long) (excess - cut) * FRAME, scratch);
+                                        } else if (excess > LOW) {
+                                            end = whole - Math.min(NUDGE, whole / FRAME) * FRAME;
+                                        } else if (maxUnplayed < target - LOW
+                                                && t.getPerformanceMode() == AudioTrack.PERFORMANCE_MODE_LOW_LATENCY) {
+                                            repeat = true;
                                         }
                                     }
                                 }
+                                while (running) {
+                                    if (!playing && written >= prefill) {
+                                        t.play();
+                                        playing = true;
+                                        underruns = t.getUnderrunCount();  // the starved end of the last sound
+                                        if (steady == 0) steady = nowMs;
+                                    }
+                                    if (offset == end) break;
+                                    int count = playing ? end - offset : Math.min(end - offset, prefill - written);
+                                    int bytes = t.write(buf, offset, count, AudioTrack.WRITE_BLOCKING);
+                                    if (bytes <= 0) throw new IOException("audio write: " + bytes);
+                                    offset += bytes;
+                                    frames += bytes / FRAME;
+                                    if (!playing) written += bytes;
+                                }
+                                if (repeat) {
+                                    for (int i = 0; i < NUDGE; i++)  // the last frame again
+                                        System.arraycopy(buf, whole - FRAME, scratch, i * FRAME, FRAME);
+                                    if (t.write(scratch, 0, NUDGE * FRAME, AudioTrack.WRITE_BLOCKING) > 0)
+                                        frames += NUDGE;
+                                }
                                 if (playing && t.getUnderrunCount() != underruns) {
                                     underruns = t.getUnderrunCount();
-                                    Log.i(TAG, "audio underruns: " + underruns);
+                                    // Starved: what the track holds now is about this read. Fill it up to the buffer
+                                    // size again before playing on (one gap, not a run of small ones at an empty
+                                    // buffer); a larger one if this was jitter, not the sound stopping
+                                    if (flowing) {
+                                        target = resize(t, target + STEP_MS * RATE / 1000);
+                                        Log.i(TAG, "audio underrun " + underruns + ", buffer " + target * 1000 / RATE + " ms");
+                                    }
+                                    t.pause();
+                                    playing = false;
+                                    written = end;
+                                    steady = nowMs;
+                                    lowest = Integer.MAX_VALUE;
+                                    window = 0;
+                                } else if (playing && nowMs - steady >= SHRINK_MS && target > MIN_MS * RATE / 1000) {
+                                    // Only with room for it: else the step back would be the next underrun
+                                    if (lowest - STEP_MS * RATE / 1000 >= BURST) {
+                                        target = resize(t, target - STEP_MS * RATE / 1000);
+                                        Log.i(TAG, "audio buffer " + target * 1000 / RATE + " ms");
+                                    }
+                                    steady = nowMs;
+                                    lowest = Integer.MAX_VALUE;
                                 }
                             }
                             if (playing)
