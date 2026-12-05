@@ -202,12 +202,13 @@ final class AudioPlayer {
 
     /** True when nothing came for SILENCE_MS. */
     private static boolean quiet(StructPollfd[] poll) throws IOException {
-        poll[0].revents = 0;
-        try {
-            return Os.poll(poll, SILENCE_MS) == 0;
-        } catch (ErrnoException e) {
-            if (e.errno == OsConstants.EINTR) return false;
-            throw e.rethrowAsIOException();
+        while (true) { // a signal must not turn into a blocking read on a quiet socket
+            poll[0].revents = 0;
+            try {
+                return Os.poll(poll, SILENCE_MS) == 0;
+            } catch (ErrnoException e) {
+                if (e.errno != OsConstants.EINTR) throw e.rethrowAsIOException();
+            }
         }
     }
 
@@ -263,10 +264,11 @@ final class AudioPlayer {
                                 written = 0;
                             }
                             // A FIFO whose writer never came (no PipeWire holds it) is never reported by poll: ask it
-                            if (c.fifo && read(fd, buf, have, buf.length - have) == 0) break;
-                            continue;
-                        }
-                        n = read(fd, buf, have, buf.length - have);
+                            // (bytes this read gets are sound: kept, frame alignment depends on it)
+                            n = c.fifo ? read(fd, buf, have, buf.length - have) : -1;
+                            if (n == 0) break;
+                            if (n < 0) continue;
+                        } else n = read(fd, buf, have, buf.length - have);
                         if (n == 0) break;
                         if (n < 0) continue;
                         have += n;
