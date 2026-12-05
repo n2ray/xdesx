@@ -195,10 +195,13 @@ if command -v pulseaudio >/dev/null 2>&1; then
             -L "module-native-protocol-unix socket=/tmp/xdesk-pulse auth-anonymous=1" \
             -L "module-null-sink sink_name=xdesk rate=48000 channels=2" \
             -L "module-simple-protocol-unix socket=/tmp/xdesk-audio source=xdesk.monitor record=true playback=false format=s16le rate=48000 channels=2" \
-            -L module-always-sink >/tmp/pulseaudio.log 2>&1 && break
+            -L module-always-sink -L "module-null-source source_name=xdesk-mic" \
+            --log-target=newfile:/tmp/pulseaudio.log >/dev/null 2>&1 && break
         sleep 1
     done
     pactl set-default-sink xdesk >/dev/null 2>&1
+    # No phone microphone reaches Linux: a silent one, not the desktop's own sound (xdesk.monitor) fed back to calls
+    pactl set-default-source xdesk-mic >/dev/null 2>&1
 fi
 
 # xdesx already owns X, the WM, panel, DPI and cursor. The guest owns its application bus.

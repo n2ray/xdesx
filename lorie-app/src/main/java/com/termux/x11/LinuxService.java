@@ -47,6 +47,9 @@ public class LinuxService extends Service {
         boolean ssh = !appSession() && linux.xdesx() && linux.sshEnabled();
         if (ssh || appSession()) {
             type = android.os.Build.VERSION.SDK_INT >= 34 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE : 0;
+            // The Ubuntu session's sound is played by this app: media playback too, or Android's background
+            // playback hardening (logged for xdesx already) mutes it once enforced
+            if (appSession() && android.os.Build.VERSION.SDK_INT >= 34) type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK;
         }
         startForeground(appSession() ? 7141 : ID, notification(ssh), type);
         return START_NOT_STICKY;

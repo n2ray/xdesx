@@ -112,6 +112,7 @@ final class AudioReceiver {
             AudioRoute route = AudioRoute.forScreenSharing(context);
             track.setPreferredDevice(route.screenSharingDevice());
             boolean playing = false;
+            long quietSince = 0;
 
 
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
@@ -182,6 +183,15 @@ final class AudioReceiver {
                 for (int i; Thread.currentThread()==worker && (i = decoder.dequeueOutputBuffer(info,0)) >= 0;) {
                     try {
                         ByteBuffer out = decoder.getOutputBuffer(i);
+                        // The Mac sends audio all the time: after 1 s of silence stop the track instead of playing
+                        // zeros (HyperOS flagged 'long time zero data'); decoding goes on, so timing stays right
+                        long quietNow = SystemClock.elapsedRealtime();
+                        if (audible(out)) quietSince = 0;
+                        else if (quietSince == 0) quietSince = quietNow;
+                        if (quietSince != 0 && quietNow - quietSince >= 1000) {
+                            if (playing) { track.pause(); track.flush(); playing = false; written = 0; }
+                            continue;
+                        }
                         long now = System.nanoTime();
                         if (playing && now >= nextTiming && audible(out) && track.getTimestamp(hardware)) {
                             long due = hardware.nanoTime + (written / 4 - hardware.framePosition) * 1000000000L / RATE;

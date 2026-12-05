@@ -207,13 +207,19 @@ final class AudioPlayer {
                     int prefill = Math.min(PREFILL, t.getBufferSizeInFrames() * FRAME);
                     int written = 0, underruns = 0;
                     boolean playing = false;
-                    long silent = 0;
+                    long silent = 0, highSince = 0;
                     while (running && (n = in.read(buf, have, buf.length - have)) >= 0) {
                         have += n;
                         int whole = have - have % FRAME;
                         // 积压太多就丢掉，保持声音和画面同步
                         int backlog = in.available();
-                        if (backlog > MAX_BACKLOG) {
+                        // Pulse hands a client's sound over in bursts as long as that client's latency (300 ms for
+                        // paplay and most defaults): a burst is not a backlog. Only one that stays high is dropped.
+                        long nowMs = android.os.SystemClock.elapsedRealtime();
+                        if (backlog <= MAX_BACKLOG) highSince = 0;
+                        else if (highSince == 0) highSince = nowMs;
+                        if (backlog > MAX_BACKLOG && nowMs - highSince >= 400) {
+                            highSince = 0;
                             long drop = backlog - KEEP_BACKLOG;
                             drop -= drop % FRAME;  // 只丢整数帧，左右声道才不会错位
                             while (drop > 0 && running) {
