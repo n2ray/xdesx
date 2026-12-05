@@ -70,6 +70,19 @@ final class XdesxRuntime {
         if (old!=null) for (File f:old) f.delete();
         done.createNewFile();
     }
+    /** The X server of :19 (session.sh names it xdesx-x11) is alive, from this app process or an earlier one. */
+    private static boolean xServerRunning() {
+        File[] procs=new File("/proc").listFiles();
+        if (procs!=null) for (File p:procs) {
+            if (!p.getName().matches("\\d+")) continue;
+            try (java.io.FileInputStream in=new java.io.FileInputStream(new File(p,"cmdline"))) {
+                byte[] b=new byte[16]; int n=in.read(b);
+                if (n>0 && new String(b,0,n,java.nio.charset.StandardCharsets.UTF_8).startsWith("xdesx-x11")) return true;
+            } catch (IOException ignored) { }
+        }
+        return false;
+    }
+
     private String launcherIcon(AppCatalog catalog, AppCatalog.App entry) throws IOException {
         android.content.pm.PackageManager pm=context.getPackageManager();
         String pkg=entry.packageName;
@@ -96,6 +109,10 @@ final class XdesxRuntime {
                     }
                     Files.move(tmp.toPath(),target.toPath(),StandardCopyOption.REPLACE_EXISTING);
                 } finally { bitmap.recycle(); tmp.delete(); }
+                // The app was updated: its earlier icons (and their .argb) are not used any more
+                String[] old=target.getParentFile().list();
+                if (old!=null) for (String n:old)
+                    if (n.startsWith(name+"-") && !n.startsWith(target.getName())) new File(target.getParentFile(),n).delete();
             }
             return target.getAbsolutePath();
         } catch (android.content.pm.PackageManager.NameNotFoundException | IOException | RuntimeException e) {
@@ -141,6 +158,14 @@ final class XdesxRuntime {
     }
     private void configure() throws Exception {
         for(String dir:new String[]{"tmp","run","data/applications","cache","config"}) path(dir).mkdirs();
+        if (!xServerRunning()) {
+            // A killed app leaves the X lock and socket of :19 (a reused pid makes Xorg think it still runs) and the
+            // window clients' sockets (one per window ever opened) behind
+            new File(path("tmp"),".X19-lock").delete();
+            new File(path("tmp"),".X11-unix/X19").delete();
+            String[] names=path("tmp").list();
+            if (names!=null) for (String n:names) if (n.startsWith("xdesx-")) new File(path("tmp"),n).delete();
+        }
         String dir=prefix.getPath();
         StringBuilder menu=new StringBuilder();
         AppCatalog catalog=AppCatalog.get(context);
