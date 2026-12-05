@@ -438,6 +438,7 @@ final class BuiltinLinux {
                 stopNow();
                 disableSshForMaintenance();
                 rm(base);
+                rm(new File(c.getFilesDir(), "xd/linux-tmp")); // the guest's /tmp lives with the desktop
                 File ext = c.getExternalFilesDir(null);
                 if (ext != null) new File(ext, IMAGE).delete();
             } catch (Throwable t) {
@@ -616,6 +617,16 @@ final class BuiltinLinux {
     void prepareXdesx(File desktop) throws IOException, InterruptedException {
         if (!installed()) throw new IOException("请先安装 Ubuntu 核心");
         File tmp = new File(desktop, "linux-tmp");
+        // /tmp and /dev/shm outlive the processes that wrote them (4.3 GB of Steam/FEX shm and 1.4 GB of /tmp seen
+        // on the test phone). With nothing of the guest running but SSH's own server, nobody can still need them.
+        List<Integer> running = ours(true);
+        running.removeIf(pid -> { // the app's video helper is restarted with the session and keeps nothing in /tmp
+            try { return Os.readlink("/proc/" + pid + "/exe").endsWith("/" + VIDEO_HELPER); }
+            catch (ErrnoException e) { return false; } });
+        if (running.isEmpty()) {
+            clearExcept(tmp, ".X11-unix", "xdesk-audio", "termux-va");
+            clearExcept(shm());
+        }
         new File(tmp, ".X11-unix").mkdirs();
         Os_chmod(tmp, 01777);
         shm().mkdirs();
@@ -1539,6 +1550,16 @@ final class BuiltinLinux {
         // Read-only directories (a package may leave some) would stop rm: open them first
         run(null, "/system/bin/chmod", "-R", "u+rwX", f.getPath());
         run(null, "/system/bin/rm", "-rf", f.getPath());
+    }
+
+    /** Removes what is in dir, not dir itself, keeping the names given (sockets the app owns). */
+    private void clearExcept(File dir, String... keep) {
+        String[] names = dir.list();
+        if (names == null) return;
+        java.util.Set<String> kept = new java.util.HashSet<>(java.util.Arrays.asList(keep));
+        int n = 0;
+        for (String name : names) if (!kept.contains(name)) { rm(new File(dir, name)); n++; }
+        if (n > 0) appendLog("cleared " + n + " leftovers in " + dir.getName());
     }
 
     private static boolean isLink(File f) {
