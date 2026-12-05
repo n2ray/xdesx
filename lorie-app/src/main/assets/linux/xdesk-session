@@ -46,6 +46,14 @@ if [ "$1" = --audio ]; then
     # For as long as this PipeWire runs: again when the Pulse server was late or went away
     (while kill -0 $pw 2>/dev/null; do
         pactl subscribe | while read -r _ _ _ kind _; do
+            # A program's stream left on no sink plays into nothing: Steam's per-game audio group (made under
+            # PipeWire only) lost CS's stream on its second start and WirePlumber never linked it. To the default
+            if [ "$kind" = sink-input ]; then
+                pactl list short sink-inputs | awk '$2 == 4294967295 { print $1 }' | while read -r i; do
+                    pactl move-sink-input "$i" @DEFAULT_SINK@ 2>/dev/null
+                done
+                continue
+            fi
             [ "$kind" = source-output ] || continue
             mic=$(pactl list short sources | awk '$2 == "xdesk-mic" { print $1 }')
             if pactl list short source-outputs | awk -v m="$mic" '$2 == m { f = 1 } END { exit !f }'; then
