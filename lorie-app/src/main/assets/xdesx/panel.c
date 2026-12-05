@@ -583,6 +583,7 @@ static void construct(XfcePanelPlugin *plugin) {
     g_signal_connect(bell,"clicked",G_CALLBACK(show_notifications),p);
     gtk_container_add(GTK_CONTAINER(plugin),bar);
     xfce_panel_plugin_set_expand(plugin,TRUE);
+    action("linux-warm"); // X is up: xdesx starts Ubuntu's base session now, ready before the first program
     // Window icons from the largest size apps offer, scaled down to the task button: libwnck's default 32 px was
     // scaled to the button blurred, and squashed when not square
     wnck_set_default_icon_size(96);

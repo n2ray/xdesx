@@ -282,6 +282,13 @@ final class XdesxLinux implements AutoCloseable {
     private void action(String verb,int desktopScale,String approvedSetting) {
         submit(() -> {
             if (verb.equals("clear-cache")) { linux.clearImageCache(); return; }
+            // The panel is up, so is X: start the base session (sound, microphone, camera, portals) now, not with the
+            // first program, which raced it (Chrome opened its microphone before the session's watcher listened)
+            if (verb.equals("warm")) {
+                if (linux.installed() && linux.state() != BuiltinLinux.State.INSTALLING
+                        && linux.state() != BuiltinLinux.State.STOPPING) startSession();
+                return;
+            }
             if (verb.equals("cancel")) { linux.cancelDownload(); return; }
             if (verb.equals("install")) {
                 if (!linux.installed()) linux.install();
