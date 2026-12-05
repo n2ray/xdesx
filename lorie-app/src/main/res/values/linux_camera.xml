@@ -1,0 +1,3 @@
+<resources>
+    <string name="xu_linux_camera_denied">XDesk has no camera permission: Linux apps get no picture from the phone\'s cameras. Allow it in Android\'s app settings.</string>
+</resources>

@@ -53,13 +53,16 @@ public class LinuxService extends Service {
         }
         // The phone's microphone for Linux programs (LinuxMic), which Android allows a service in the background
         // only with this type, given while the app is in the foreground
-        int mic = appSession() && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+        int sensors = appSession() && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
                 == android.content.pm.PackageManager.PERMISSION_GRANTED ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE : 0;
+        // The same for the phone's cameras (LinuxCamera)
+        if (appSession() && checkSelfPermission(android.Manifest.permission.CAMERA)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED) sensors |= ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA;
         try {
-            startForeground(appSession() ? 7141 : ID, notification(ssh), type | mic);
+            startForeground(appSession() ? 7141 : ID, notification(ssh), type | sensors);
         } catch (SecurityException e) {
-            // Started from the background (Android 14+): no microphone while the app is not shown
-            android.util.Log.w("XDesk", "foreground service without the microphone", e);
+            // Started from the background (Android 14+): no microphone or camera while the app is not shown
+            android.util.Log.w("XDesk", "foreground service without the microphone and camera", e);
             startForeground(appSession() ? 7141 : ID, notification(ssh), type);
         }
         return START_NOT_STICKY;

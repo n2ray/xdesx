@@ -1,0 +1,3 @@
+<resources>
+    <string name="xu_linux_camera_denied">XDesk 沒有相機權限，Linux 應用程式拿不到手機鏡頭的畫面。可在 Android 的應用程式設定中允許。</string>
+</resources>

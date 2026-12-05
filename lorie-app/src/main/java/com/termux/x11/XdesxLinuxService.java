@@ -10,8 +10,8 @@ public final class XdesxLinuxService extends LinuxService {
 
     @Override protected boolean appSession() { return true; }
 
-    /** The microphone was just allowed, with the app in front: the running service takes its type (LinuxService). */
-    static synchronized void microphoneAllowed(Context context) {
+    /** The microphone or camera was just allowed, with the app in front: the running service takes its type (LinuxService). */
+    static synchronized void permissionAllowed(Context context) {
         if (owner == null) return;
         try {
             context.startForegroundService(new Intent(context, XdesxLinuxService.class));

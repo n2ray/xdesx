@@ -1188,10 +1188,9 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 .setMessage(com.termux.x11.app.R.string.xu_restart_size_linux)
                 .setNegativeButton(android.R.string.cancel,null)
                 .setPositiveButton(com.termux.x11.app.R.string.xu_restart_size_confirm,(d,b)->retry.run()).show();
-        }), () -> runOnUiThread(() -> {
-            // A Linux program wants the microphone (LinuxMic): answered in onRequestPermissionsResult
-            if(!isFinishing() && !isDestroyed()) requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQUEST_MICROPHONE);
-        })); }
+        }), // A Linux program wants the microphone (LinuxMic) or streams a camera (LinuxCamera)
+            () -> runOnUiThread(() -> askLinuxPermission(android.Manifest.permission.RECORD_AUDIO, REQUEST_MICROPHONE)),
+            () -> runOnUiThread(() -> askLinuxPermission(android.Manifest.permission.CAMERA, REQUEST_CAMERA))); }
         catch (IOException e) { error(e.toString()); }
         notifications=new XdesxNotifications(this);
         notifications.setOpener(this::openNotification);
@@ -1293,6 +1292,25 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private static final int REQUEST_MICROPHONE = 734;
     /** Said once per process: Linux programs hear silence without the microphone permission. */
     private static boolean toldMicDenied;
+    private static final int REQUEST_CAMERA = 735;
+    /** Said once per process: Linux programs get no picture without the camera permission. */
+    private static boolean toldCameraDenied;
+    /** A video call wants the microphone and a camera at once, but Android answers a second request made while the
+     *  first is shown with nothing: it waits here. Answered in onRequestPermissionsResult. */
+    private boolean askingLinux;
+    private String waitingPermission;
+    private int waitingRequest;
+
+    private void askLinuxPermission(String permission, int request) {
+        if (isFinishing() || isDestroyed()) return;
+        if (askingLinux) {
+            waitingPermission = permission;
+            waitingRequest = request;
+            return;
+        }
+        askingLinux = true;
+        requestPermissions(new String[]{permission}, request);
+    }
 
     private void beginWirelessPairing() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
@@ -1309,12 +1327,27 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if (request == REQUEST_PAIRING_NOTIFICATIONS && grants.length > 0) openWirelessSettingsForPairing();
         if (request == REQUEST_MICROPHONE && grants.length > 0) {
             if (grants[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                XdesxLinuxService.microphoneAllowed(this);  // first: capturing in the background needs its type
+                XdesxLinuxService.permissionAllowed(this);  // first: capturing in the background needs its type
             } else if (!toldMicDenied) {
                 toldMicDenied = true;
                 error(getString(com.termux.x11.app.R.string.xu_linux_mic_denied));
             }
             if (linux != null) linux.microphoneAnswered();
+        }
+        if (request == REQUEST_CAMERA && grants.length > 0) {
+            if (grants[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                XdesxLinuxService.permissionAllowed(this);  // first: the camera in the background needs its type
+            } else if (!toldCameraDenied) {
+                toldCameraDenied = true;
+                error(getString(com.termux.x11.app.R.string.xu_linux_camera_denied));
+            }
+            if (linux != null) linux.cameraAnswered();
+        }
+        if (request == REQUEST_MICROPHONE || request == REQUEST_CAMERA) {
+            askingLinux = false;
+            String next = waitingPermission;
+            waitingPermission = null;
+            if (next != null) askLinuxPermission(next, waitingRequest);
         }
     }
 

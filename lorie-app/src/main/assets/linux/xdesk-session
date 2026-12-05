@@ -27,7 +27,7 @@ if [ "$1" = --audio ]; then
     command -v pipewire >/dev/null 2>&1 || exit 0
     # Burrow owns the shared session's process tree; a desktop's may outlive it (as pulseaudio did, see below)
     if [ "${XDESX_SHARED_X:-0}" != 1 ]; then
-        pkill -x pipewire-pulse; pkill -x wireplumber; pkill -x pipewire; pkill -x pulseaudio
+        pkill -x pipewire-pulse; pkill -x wireplumber; pkill -x pipewire; pkill -x pulseaudio; pkill -x xdesk-camera
         i=0
         while [ $i -lt 30 ] && pgrep -x 'pipewire|wireplumber|pipewire-pulse|pulseaudio' >/dev/null 2>&1; do
             sleep 0.1; i=$((i+1))
@@ -57,6 +57,9 @@ if [ "$1" = --audio ]; then
         rm -f /tmp/xdesk-mic-on
         sleep 1
     done) </dev/null >/dev/null 2>&1 &
+    # The phone's cameras as PipeWire cameras (linux/camera/xdesk-camera.c; XDesk's LinuxCamera connects to its socket
+    # /tmp/xdesk-camera.sock and opens a camera only while a program streams it). It ends with this PipeWire
+    [ -x /usr/local/bin/xdesk-camera ] && /usr/local/bin/xdesk-camera >/tmp/xdesk-camera.log 2>&1 </dev/null &
     exit 0
 fi
 # D-Bus needs a machine id; the image has none of its own
@@ -92,11 +95,16 @@ mkdir -p /etc/chromium.d
 if [ "${XDESK_GPU:-0}" = 1 ] && [ -e /dev/kgsl-3d0 ]; then
     cat >/etc/chromium.d/xdesk <<'EOF'
 export TU_DEBUG="${TU_DEBUG:-sysmem}"
-export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --no-sandbox --disable-gpu-sandbox --ignore-gpu-blocklist --use-angle=gl --disable-features=Vulkan"
+export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --no-sandbox --disable-gpu-sandbox --ignore-gpu-blocklist --use-angle=gl --disable-features=Vulkan --enable-features=WebRtcPipeWireCamera"
 EOF
 else
-    echo 'export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --no-sandbox"' >/etc/chromium.d/xdesk
+    echo 'export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --no-sandbox --enable-features=WebRtcPipeWireCamera"' >/etc/chromium.d/xdesk
 fi
+# The phone's cameras reach browsers through PipeWire's camera portal (xdesk-camera, "--audio" below): Chrome and
+# Chromium need WebRtcPipeWireCamera (in every --enable-features list here: only one of them counts), Firefox this pref
+for d in /usr/lib/firefox/defaults/pref /usr/lib/firefox-esr/defaults/pref /opt/firefox/defaults/pref; do
+    [ -d "$d" ] && echo 'pref("media.webrtc.camera.allow-pipewire", true);' >"$d/xdesk-camera.js"
+done
 # Hardware video decoding: Mesa's termuxva VA-API driver, which hands the stream to the app's MediaCodec service
 # (termux-va, started by the app; it listens on /tmp/termux-va/termux-va.sock, where the driver looks by default).
 [ -S /tmp/termux-va/termux-va.sock ] && export LIBVA_DRIVER_NAME=termuxva
@@ -129,7 +137,7 @@ else
 fi
 CHROME_FLAGS="--no-sandbox --ozone-platform=x11 --use-gl=angle --use-angle=gles-egl --ignore-gpu-blocklist
  --disable-gpu-rasterization --enable-gpu-compositing --enable-zero-copy --enable-native-gpu-memory-buffers
- --enable-features=AcceleratedVideoDecoder,AcceleratedVideoDecodeLinuxGL,PlatformHEVCDecoderSupport
+ --enable-features=AcceleratedVideoDecoder,AcceleratedVideoDecodeLinuxGL,PlatformHEVCDecoderSupport,WebRtcPipeWireCamera
  --disable-features=AcceleratedVideoDecodeLinuxZeroCopyGL,VaapiVideoMinResolutionForPerformance
  --hardware-video-device-path=/dev/kgsl-3d0"
 EOF
@@ -161,7 +169,7 @@ if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
         CHROME_FLAGS="--no-sandbox --ozone-platform=x11 --use-gl=angle --use-angle=gl --ignore-gpu-blocklist
             --enable-gpu-rasterization --disable-partial-raster
             --disable-features=Vulkan,AcceleratedVideoDecodeLinuxZeroCopyGL,VaapiVideoMinResolutionForPerformance
-            --enable-features=AcceleratedVideoDecoder,AcceleratedVideoDecodeLinuxGL,PlatformHEVCDecoderSupport
+            --enable-features=AcceleratedVideoDecoder,AcceleratedVideoDecodeLinuxGL,PlatformHEVCDecoderSupport,WebRtcPipeWireCamera
             --hardware-video-device-path=/dev/kgsl-3d0 --gtk-version=3 --force-renderer-accessibility"
     fi
 fi

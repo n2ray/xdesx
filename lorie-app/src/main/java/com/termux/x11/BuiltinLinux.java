@@ -674,6 +674,12 @@ final class BuiltinLinux {
         writeAsset("xdesk-launch");
         writeAsset("xdesx-immodules.cache");
         writeAsset("xdesx-accessible-caret");
+        // The phone's cameras in PipeWire (linux/camera, LinuxCamera): compiled by CI (release.yml), not in the tree
+        try {
+            writeAsset("xdesk-camera");
+        } catch (java.io.FileNotFoundException e) {
+            Log.i(TAG, "this build has no xdesk-camera: no phone cameras in Linux");
+        }
         writeAsset("xdesx-sdl2.so");
         writeAsset("xdesx-sdl2-standard.so");
         writeAsset("xdesx-sdl2-extended.so");
