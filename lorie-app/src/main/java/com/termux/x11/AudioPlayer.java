@@ -147,16 +147,23 @@ final class AudioPlayer {
     }
 
     private static final class Connection implements java.io.Closeable {
-        /** Non-blocking (AudioPipe), so a quiet sink cannot hold the loop. */
         final FileDescriptor fd;
+        /** PipeWire's, non-blocking (AudioPipe); sockets block. */
+        final boolean fifo;
         /** Only for available(); the descriptor is raw's. */
         final FileInputStream in;
         private final ParcelFileDescriptor raw;
 
-        Connection(ParcelFileDescriptor raw) {
+        Connection(ParcelFileDescriptor raw) throws IOException {
             this.raw = raw;
             fd = raw.getFileDescriptor();
             in = new FileInputStream(fd);
+            try {
+                fifo = OsConstants.S_ISFIFO(Os.fstat(fd).st_mode);
+            } catch (ErrnoException e) {
+                raw.close();
+                throw e.rethrowAsIOException();
+            }
         }
 
         @Override public void close() throws IOException {
@@ -179,18 +186,11 @@ final class AudioPlayer {
         try (Socket s = new Socket()) {
             s.setTcpNoDelay(true);
             s.connect(new InetSocketAddress("127.0.0.1", port), 1000);
-            ParcelFileDescriptor fd = ParcelFileDescriptor.fromSocket(s);
-            try {
-                Os.fcntlInt(fd.getFileDescriptor(), OsConstants.F_SETFL, OsConstants.O_NONBLOCK);
-            } catch (ErrnoException e) {
-                fd.close();
-                throw e.rethrowAsIOException();
-            }
-            return new Connection(fd);
+            return new Connection(ParcelFileDescriptor.fromSocket(s));
         }
     }
 
-    /** Bytes read, 0 at the end (the writer is gone: also a FIFO no PipeWire holds, which poll never reports), -1 for none now. */
+    /** Bytes read, 0 at the end (the writer is gone), -1 for none now (a non-blocking FIFO). Only after poll, or on a FIFO. */
     private static int read(FileDescriptor fd, byte[] b, int off, int len) throws IOException {
         try {
             return Os.read(fd, b, off, len);
@@ -254,19 +254,21 @@ final class AudioPlayer {
                     boolean playing = false;
                     long silent = 0, highSince = 0;
                     while (running) {
-                        boolean idle = quiet(poll);
-                        n = read(fd, buf, have, buf.length - have);
-                        if (n == 0) break;
-                        if (n < 0) {
+                        if (quiet(poll)) {
                             // PipeWire writes nothing while its sink is idle: the track would play underruns for good
-                            if (idle && (playing || written > 0)) {
+                            if (playing || written > 0) {
                                 t.pause();
                                 t.flush();
                                 playing = false;
                                 written = 0;
                             }
+                            // A FIFO whose writer never came (no PipeWire holds it) is never reported by poll: ask it
+                            if (c.fifo && read(fd, buf, have, buf.length - have) == 0) break;
                             continue;
                         }
+                        n = read(fd, buf, have, buf.length - have);
+                        if (n == 0) break;
+                        if (n < 0) continue;
                         have += n;
                         int whole = have - have % FRAME;
                         // 积压太多就丢掉，保持声音和画面同步

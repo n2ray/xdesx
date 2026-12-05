@@ -25,8 +25,6 @@ import java.io.IOException;
 final class LinuxMic implements AutoCloseable {
     private static final String TAG = "XDesk";
     private static final int RATE = 48000, CHUNK = RATE / 100 * 2;  // 10 ms of 16-bit mono
-    /** Linux's F_SETPIPE_SZ (not in OsConstants). */
-    private static final int F_SETPIPE_SZ = 1031;
     private static final String FLAG = "xdesk-mic-on";
     private final Context context;
     private final File fifo, flag;
@@ -84,9 +82,7 @@ final class LinuxMic implements AutoCloseable {
         try {
             // Non-blocking: without PipeWire holding it this fails (ENXIO) instead of waiting, and a PipeWire that
             // does not read drops 10 ms at a time instead of stopping the microphone
-            out = Os.open(fifo.getPath(), OsConstants.O_WRONLY | OsConstants.O_NONBLOCK | OsConstants.O_CLOEXEC, 0);
-            // At most ~85 ms waiting in the FIFO if the phone's clock runs ahead of PipeWire's (64 KiB = 0.7 s)
-            try { Os.fcntlInt(out, F_SETPIPE_SZ, 8192); } catch (ErrnoException ignored) { }
+            out = Os.open(fifo.getPath(), OsConstants.O_WRONLY | OsConstants.O_NONBLOCK, 0);
             int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
             rec = new AudioRecord.Builder()
                     .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
@@ -115,9 +111,18 @@ final class LinuxMic implements AutoCloseable {
             if (rec != null) rec.release();
             if (out != null) try { Os.close(out); } catch (ErrnoException ignored) { }
             Log.i(TAG, "microphone off");
-            synchronized (this) {
-                if (thread == self) thread = null;
-            }
         }
+        if (thread != self) return;
+        // Failed while still wanted (PipeWire not there yet, the microphone busy): again in a second, as the flag stays
+        // and no event would come. After a session that died with it, the retries only open the FIFO (ENXIO, the
+        // microphone stays off) until close() or the next start, which removes the flag
+        try {
+            Thread.sleep(1000);
+        } catch (InterruptedException ignored) { }
+        synchronized (this) {
+            if (thread != self) return;
+            thread = null;
+        }
+        update();
     }
 }

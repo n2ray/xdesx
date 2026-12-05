@@ -36,19 +36,26 @@ if [ "$1" = --audio ]; then
     rm -f "$XDG_RUNTIME_DIR/pipewire-0" "$XDG_RUNTIME_DIR/pipewire-0-manager" /tmp/xdesk-pulse /tmp/xdesk-mic-on
     for f in /tmp/xdesk-audio /tmp/xdesk-mic; do [ -p $f ] || rm -f $f; done
     pipewire >/tmp/pipewire.log 2>&1 </dev/null &
-    i=0; while [ $i -lt 50 ] && [ ! -S "$XDG_RUNTIME_DIR/pipewire-0" ]; do sleep 0.1; i=$((i+1)); done
+    pw=$!
+    # 0.1 s each on the phone; the cap is for a slow start under Burrow (both clients exit without their server)
+    i=0; while [ $i -lt 150 ] && [ ! -S "$XDG_RUNTIME_DIR/pipewire-0" ]; do sleep 0.1; i=$((i+1)); done
     wireplumber >/tmp/wireplumber.log 2>&1 </dev/null &
     pipewire-pulse >/tmp/pipewire-pulse.log 2>&1 </dev/null &
-    i=0; while [ $i -lt 50 ] && [ ! -S /tmp/xdesk-pulse ]; do sleep 0.1; i=$((i+1)); done
-    # XDesk turns the phone's microphone on only while a program records from xdesk-mic (LinuxMic watches this file)
-    (pactl subscribe | while read -r _ _ _ kind _; do
-        [ "$kind" = source-output ] || continue
-        mic=$(pactl list short sources | awk '$2 == "xdesk-mic" { print $1 }')
-        if pactl list short source-outputs | awk -v m="$mic" '$2 == m { f = 1 } END { exit !f }'; then
-            [ -e /tmp/xdesk-mic-on ] || : >/tmp/xdesk-mic-on
-        else
-            rm -f /tmp/xdesk-mic-on
-        fi
+    i=0; while [ $i -lt 150 ] && [ ! -S /tmp/xdesk-pulse ]; do sleep 0.1; i=$((i+1)); done
+    # XDesk turns the phone's microphone on only while a program records from xdesk-mic (LinuxMic watches this file).
+    # For as long as this PipeWire runs: again when the Pulse server was late or went away
+    (while kill -0 $pw 2>/dev/null; do
+        pactl subscribe | while read -r _ _ _ kind _; do
+            [ "$kind" = source-output ] || continue
+            mic=$(pactl list short sources | awk '$2 == "xdesk-mic" { print $1 }')
+            if pactl list short source-outputs | awk -v m="$mic" '$2 == m { f = 1 } END { exit !f }'; then
+                [ -e /tmp/xdesk-mic-on ] || : >/tmp/xdesk-mic-on
+            else
+                rm -f /tmp/xdesk-mic-on
+            fi
+        done
+        rm -f /tmp/xdesk-mic-on
+        sleep 1
     done) </dev/null >/dev/null 2>&1 &
     exit 0
 fi
