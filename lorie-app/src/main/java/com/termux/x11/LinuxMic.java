@@ -30,7 +30,13 @@ final class LinuxMic implements AutoCloseable {
      * PipeWire's source takes one quantum a cycle, never more: what its late cycles (no realtime priority) leave in the
      * FIFO stays, up to the FIFO's 64 KiB (0.7 s behind). Past MAX nothing is written until it is under KEEP again.
      */
-    private static final int MAX_BACKLOG = 6 * CHUNK, KEEP_BACKLOG = 2 * CHUNK;
+    private static final int MAX_BACKLOG = 12 * CHUNK, KEEP_BACKLOG = 4 * CHUNK;
+    /**
+     * PipeWire's pipe source takes what the FIFO holds each cycle and nothing waits: an empty FIFO at a cycle is a gap
+     * in the recording. AudioRecord hands 10-20 ms at a time and the guest's cycles are late now and then, so the FIFO
+     * starts this far ahead (silence) and the backlog is kept between it and MAX instead of near zero.
+     */
+    private static final int CUSHION = 4 * CHUNK;
     private static final String FLAG = "xdesk-mic-on";
     private final Context context;
     private final File fifo, flag;
@@ -111,6 +117,11 @@ final class LinuxMic implements AutoCloseable {
             FileInputStream queued = new FileInputStream(out);
             boolean skipping = false;
             byte[] buf = new byte[CHUNK];
+            try {
+                Os.write(out, new byte[CUSHION], 0, CUSHION);
+            } catch (ErrnoException e) {
+                if (e.errno != OsConstants.EAGAIN) throw e;
+            }
             while (thread == self) {
                 int n = rec.read(buf, 0, buf.length);
                 if (n < 0) throw new IOException("AudioRecord.read " + n);
