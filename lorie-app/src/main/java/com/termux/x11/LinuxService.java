@@ -51,7 +51,17 @@ public class LinuxService extends Service {
             // playback hardening (logged for xdesx already) mutes it once enforced
             if (appSession() && android.os.Build.VERSION.SDK_INT >= 34) type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK;
         }
-        startForeground(appSession() ? 7141 : ID, notification(ssh), type);
+        // The phone's microphone for Linux programs (LinuxMic), which Android allows a service in the background
+        // only with this type, given while the app is in the foreground
+        int mic = appSession() && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE : 0;
+        try {
+            startForeground(appSession() ? 7141 : ID, notification(ssh), type | mic);
+        } catch (SecurityException e) {
+            // Started from the background (Android 14+): no microphone while the app is not shown
+            android.util.Log.w("XDesk", "foreground service without the microphone", e);
+            startForeground(appSession() ? 7141 : ID, notification(ssh), type);
+        }
         return START_NOT_STICKY;
     }
 

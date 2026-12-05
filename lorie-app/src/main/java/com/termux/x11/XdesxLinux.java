@@ -38,11 +38,15 @@ final class XdesxLinux implements AutoCloseable {
     private String sessionLanguage, sessionZone;
     private final AudioRoute audioRoute;
     private AudioPlayer audio;
+    private LinuxMic mic;
+    private final Runnable askMic;
 
-    XdesxLinux(Context context, Consumer<String> error, Consumer<Runnable> confirmSizeRestart) throws IOException {
+    /** askMic: ask for the microphone permission, then call microphoneAnswered (LinuxMic). */
+    XdesxLinux(Context context, Consumer<String> error, Consumer<Runnable> confirmSizeRestart, Runnable askMic) throws IOException {
         this.context=context.getApplicationContext();
         this.error = error;
         this.confirmSizeRestart=confirmSizeRestart;
+        this.askMic = askMic;
         audioRoute = AudioRoute.get(context.getApplicationContext());
         desktop = new File(context.getFilesDir(), "xd").getCanonicalFile();
         linux = BuiltinLinux.get(context);
@@ -399,6 +403,7 @@ final class XdesxLinux implements AutoCloseable {
             XdesxLinuxService.started(context, session);
             stopAudio();
             audio = new AudioPlayer(new File(tmp,"xdesk-audio"),audioRoute);
+            mic = new LinuxMic(context, tmp, askMic);
         } catch (IOException e) {
             if (video != null) video.destroy();
             throw e;
@@ -421,6 +426,14 @@ final class XdesxLinux implements AutoCloseable {
             audio.close();
             audio = null;
         }
+        if (mic != null) {
+            mic.close();
+            mic = null;
+        }
+    }
+
+    synchronized void microphoneAnswered() {
+        if (mic != null) mic.update();
     }
 
     @Override public synchronized void close() {

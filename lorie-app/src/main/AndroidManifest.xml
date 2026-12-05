@@ -4,6 +4,9 @@
     <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- 手机麦克风给内置 Ubuntu 的程序（LinuxMic），只在有程序录音时打开 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 自己打开无线调试之前，看有没有 Wi-Fi -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -69,7 +72,7 @@
         </activity>
         <!-- stopWithTask 必须是 false，否则划掉任务时收不到 onTaskRemoved -->
         <service android:name="com.termux.x11.DesktopService" android:exported="false" android:foregroundServiceType="mediaPlayback" android:stopWithTask="false" />
-        <service android:name="com.termux.x11.XdesxLinuxService" android:exported="false" android:foregroundServiceType="mediaPlayback|specialUse">
+        <service android:name="com.termux.x11.XdesxLinuxService" android:exported="false" android:foregroundServiceType="mediaPlayback|specialUse|microphone">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-started Ubuntu desktop application session" />
         </service>

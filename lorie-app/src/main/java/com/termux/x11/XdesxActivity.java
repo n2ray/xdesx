@@ -1188,6 +1188,9 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 .setMessage(com.termux.x11.app.R.string.xu_restart_size_linux)
                 .setNegativeButton(android.R.string.cancel,null)
                 .setPositiveButton(com.termux.x11.app.R.string.xu_restart_size_confirm,(d,b)->retry.run()).show();
+        }), () -> runOnUiThread(() -> {
+            // A Linux program wants the microphone (LinuxMic): answered in onRequestPermissionsResult
+            if(!isFinishing() && !isDestroyed()) requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQUEST_MICROPHONE);
         })); }
         catch (IOException e) { error(e.toString()); }
         notifications=new XdesxNotifications(this);
@@ -1287,6 +1290,9 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private static final int REQUEST_WIFI_NAME = 733;
     private static final int REQUEST_PAIRING_NOTIFICATIONS = 731;
     private static final int REQUEST_PAIRING_SETTINGS = 732;
+    private static final int REQUEST_MICROPHONE = 734;
+    /** Said once per process: Linux programs hear silence without the microphone permission. */
+    private static boolean toldMicDenied;
 
     private void beginWirelessPairing() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
@@ -1301,6 +1307,15 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         super.onRequestPermissionsResult(request, permissions, grants);
         if (request == REQUEST_WIFI_NAME && panel != null) panel.publish();
         if (request == REQUEST_PAIRING_NOTIFICATIONS && grants.length > 0) openWirelessSettingsForPairing();
+        if (request == REQUEST_MICROPHONE && grants.length > 0) {
+            if (grants[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                XdesxLinuxService.microphoneAllowed(this);  // first: capturing in the background needs its type
+            } else if (!toldMicDenied) {
+                toldMicDenied = true;
+                error(getString(com.termux.x11.app.R.string.xu_linux_mic_denied));
+            }
+            if (linux != null) linux.microphoneAnswered();
+        }
     }
 
     private void openWirelessSettingsForPairing() {
