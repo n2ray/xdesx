@@ -1,7 +1,7 @@
 #!/bin/sh
 # XDesk's built-in Linux: the desktop session (the app writes this file into the system at every start). The app starts it in the container with DISPLAY, LANG and
-# XDESK_GPU set, after its own X server is up. Sound goes the way the Termux desktop's does: a null sink whose
-# monitor XDesk reads from /tmp/xdesk-audio (through its X server).
+# XDESK_GPU set, after its own X server is up. Sound: PipeWire ("--audio" below), whose sink XDesk reads from the FIFO
+# /tmp/xdesk-audio and whose source it feeds the phone's microphone into (/tmp/xdesk-mic).
 # The system's own language when the user has set one (sudo update-locale LANG=...), else the app's English
 if [ -r /etc/default/locale ]; then
     . /etc/default/locale
@@ -19,6 +19,38 @@ if [ "${XDESX_SHARED_X:-0}" = 1 ]; then
     export ACCESSIBILITY_ENABLED=1 QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1
 else
     export NO_AT_BRIDGE=1
+fi
+# "--audio": the sound server, from inside the session's bus (dbus-run-session, dbus-launch; started below, as xdesk):
+# PipeWire, its session manager, its Pulse server; back once Pulse's socket is there, so the programs started next
+# have sound. The FIFOs stay as long as they are FIFOs: XDesk may have one open already (an old pulseaudio's sockets go)
+if [ "$1" = --audio ]; then
+    command -v pipewire >/dev/null 2>&1 || exit 0
+    # Burrow owns the shared session's process tree; a desktop's may outlive it (as pulseaudio did, see below)
+    if [ "${XDESX_SHARED_X:-0}" != 1 ]; then
+        pkill -x pipewire-pulse; pkill -x wireplumber; pkill -x pipewire; pkill -x pulseaudio
+        i=0
+        while [ $i -lt 30 ] && pgrep -x 'pipewire|wireplumber|pipewire-pulse|pulseaudio' >/dev/null 2>&1; do
+            sleep 0.1; i=$((i+1))
+        done
+    fi 2>/dev/null
+    rm -f "$XDG_RUNTIME_DIR/pipewire-0" "$XDG_RUNTIME_DIR/pipewire-0-manager" /tmp/xdesk-pulse /tmp/xdesk-mic-on
+    for f in /tmp/xdesk-audio /tmp/xdesk-mic; do [ -p $f ] || rm -f $f; done
+    pipewire >/tmp/pipewire.log 2>&1 </dev/null &
+    i=0; while [ $i -lt 50 ] && [ ! -S "$XDG_RUNTIME_DIR/pipewire-0" ]; do sleep 0.1; i=$((i+1)); done
+    wireplumber >/tmp/wireplumber.log 2>&1 </dev/null &
+    pipewire-pulse >/tmp/pipewire-pulse.log 2>&1 </dev/null &
+    i=0; while [ $i -lt 50 ] && [ ! -S /tmp/xdesk-pulse ]; do sleep 0.1; i=$((i+1)); done
+    # XDesk turns the phone's microphone on only while a program records from xdesk-mic (LinuxMic watches this file)
+    (pactl subscribe | while read -r _ _ _ kind _; do
+        [ "$kind" = source-output ] || continue
+        mic=$(pactl list short sources | awk '$2 == "xdesk-mic" { print $1 }')
+        if pactl list short source-outputs | awk -v m="$mic" '$2 == m { f = 1 } END { exit !f }'; then
+            [ -e /tmp/xdesk-mic-on ] || : >/tmp/xdesk-mic-on
+        else
+            rm -f /tmp/xdesk-mic-on
+        fi
+    done) </dev/null >/dev/null 2>&1 &
+    exit 0
 fi
 # D-Bus needs a machine id; the image has none of its own
 # The system files below are written once, as root; the --user pass has their environment already (exec keeps it)
@@ -128,6 +160,39 @@ if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
 fi
 EOF
 fi
+# Sound and microphone through PipeWire (xdesk-core brings it; "--audio" below starts it): one graph at 48 kHz in 10 ms
+# steps, a sink "xdesk" whose sound XDesk reads from the FIFO /tmp/xdesk-audio (AudioPlayer; nobody reading drops it,
+# nothing waits), a mono source "xdesk-mic" XDesk writes the phone's microphone into (/tmp/xdesk-mic, LinuxMic;
+# nothing written is silence), and the Pulse socket at a fixed place for every client (PULSE_SERVER, sudo too)
+if command -v pipewire >/dev/null 2>&1; then
+    mkdir -p /etc/pipewire/pipewire.conf.d /etc/pipewire/pipewire-pulse.conf.d
+    cat >/etc/pipewire/pipewire.conf.d/xdesk.conf <<'EOF'
+# Written by XDesk at every start (/usr/local/bin/xdesk-session)
+context.properties = {
+    default.clock.rate = 48000
+    default.clock.allowed-rates = [ 48000 ]
+    default.clock.quantum = 480
+    default.clock.min-quantum = 480
+    default.clock.max-quantum = 480
+}
+context.modules = [
+    { name = libpipewire-module-pipe-tunnel flags = [ nofail ]
+      args = { tunnel.mode = sink pipe.filename = "/tmp/xdesk-audio"
+               audio.format = S16LE audio.rate = 48000 audio.channels = 2 audio.position = [ FL FR ]
+               stream.props = { node.name = xdesk node.description = "XDesk" priority.session = 2000 } } }
+    { name = libpipewire-module-pipe-tunnel flags = [ nofail ]
+      args = { tunnel.mode = source pipe.filename = "/tmp/xdesk-mic"
+               audio.format = S16LE audio.rate = 48000 audio.channels = 1 audio.position = [ MONO ]
+               stream.props = { node.name = xdesk-mic node.description = "Phone microphone" priority.session = 2000 } } }
+]
+EOF
+    cat >/etc/pipewire/pipewire-pulse.conf.d/xdesk.conf <<'EOF'
+# Written by XDesk at every start (/usr/local/bin/xdesk-session)
+pulse.properties = {
+    server.address = [ "unix:/tmp/xdesk-pulse" ]
+}
+EOF
+fi
 fi
 
 # Electron apps (VS Code, Obsidian, ...) abort when their chrome-sandbox helper is not setuid root, which it cannot
@@ -175,7 +240,9 @@ fi
 # Its socket at a fixed place, for every client through PULSE_SERVER: one place for the desktop's programs and for those
 # run as root (sudo), whose runtime directories differ
 export PULSE_SERVER=unix:/tmp/xdesk-pulse
-if command -v pulseaudio >/dev/null 2>&1; then
+# PipeWire starts inside the session's bus ("--audio" above). Without it (a system xdesk-core has not brought it to
+# yet): PulseAudio as before, with a silent microphone
+if ! command -v pipewire >/dev/null 2>&1 && command -v pulseaudio >/dev/null 2>&1; then
     # One still going away makes the new one fail ("Daemon startup failed", no sound at all); --kill and --check go
     # through that runtime directory too, so by name
     # Burrow owns the shared session process tree. A stale guest PID may have
@@ -208,6 +275,7 @@ fi
 # EOF on the controller pipe (including Android process death) ends the Burrow process tree.
 if [ "${XDESX_SHARED_X:-0}" = 1 ]; then
     exec dbus-run-session -- sh -c '
+        /bin/sh /usr/local/bin/xdesk-session --audio
         /bin/sh /usr/local/bin/xdesk-launch --watch-appearance &
         appearance=$!
         /bin/sh /usr/local/bin/xdesk-launch --serve &
@@ -245,6 +313,6 @@ esac
 # "Apps only" (a program was opened from XDesk's launcher with the system not running): the window manager and the
 # settings daemon, no panel or desktop. Opening the whole desktop later adds those (xdesk-desktop)
 if [ "${XDESK_APPS_ONLY:-0}" = 1 ]; then
-    exec dbus-launch --exit-with-session sh -c 'xfsettingsd --daemon >/dev/null 2>&1; exec xfwm4'
+    exec dbus-launch --exit-with-session sh -c '/bin/sh /usr/local/bin/xdesk-session --audio; xfsettingsd --daemon >/dev/null 2>&1; exec xfwm4'
 fi
-exec dbus-launch --exit-with-session startxfce4
+exec dbus-launch --exit-with-session sh -c '/bin/sh /usr/local/bin/xdesk-session --audio; exec startxfce4'

@@ -249,13 +249,12 @@ public class CmdEntryPoint extends ICmdEntryInterface.Stub {
     public native ParcelFileDescriptor getLogcatOutput();
     public native void reportFatalError(String message);
 
-    /** Connects to PulseAudio's socket in Termux's private directory, which the app itself cannot reach. */
+    /** The desktop's sound (AudioPipe): PulseAudio's socket in Termux's private directory, which the app itself cannot reach, or the built-in Linux's FIFO. */
     @Override public ParcelFileDescriptor getAudioConnection() {
         String path = System.getenv("XDESK_AUDIO_SOCKET");
         if (path == null) return null;
-        try (LocalSocket s = new LocalSocket()) {
-            s.connect(new LocalSocketAddress(path, LocalSocketAddress.Namespace.FILESYSTEM));
-            return ParcelFileDescriptor.dup(s.getFileDescriptor());
+        try {
+            return AudioPipe.open(path);
         } catch (IOException | RuntimeException e) {
             return null;
         }

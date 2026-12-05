@@ -5,13 +5,22 @@ import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
 import android.os.Build;
+import android.os.ParcelFileDescriptor;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
+import android.system.StructPollfd;
 import android.util.Log;
+import java.io.FileDescriptor;
+import java.io.FileInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 
-/** 从本机端口取 PCM（48k 16 位立体声）播放。输出设备见 AudioRoute：有系统路由就跟着它，没有才对音轨指定设备。 */
+/**
+ * 取 PCM（48k 16 位立体声）播放：内置 Linux 的 PipeWire FIFO（AudioPipe），或 PulseAudio 的 socket/端口。
+ * 输出设备见 AudioRoute：有系统路由就跟着它，没有才对音轨指定设备。
+ */
 final class AudioPlayer {
     private static final String TAG = "XDesk";
     private static final int RATE = 48000;
@@ -23,7 +32,10 @@ final class AudioPlayer {
     private static final int KEEP_BACKLOG = 20 * BYTES_PER_MS;
     // Keep headroom for decoder startup while starting playback after one 20 ms chunk.
     private static final int TRACK_BUFFER = 60 * BYTES_PER_MS, PREFILL = 20 * BYTES_PER_MS;
-    /** The null-sink monitor sends digital silence for as long as the session lasts; stop the track after this. */
+    /**
+     * PulseAudio's null-sink monitor sends digital silence for as long as the session lasts, PipeWire's FIFO nothing
+     * while its sink is idle: either way, stop the track after this.
+     */
     private static final int SILENCE_MS = 500, SILENCE_BYTES = SILENCE_MS * BYTES_PER_MS;
 
     private final int port;
@@ -135,12 +147,16 @@ final class AudioPlayer {
     }
 
     private static final class Connection implements java.io.Closeable {
-        final InputStream in;
-        private final java.io.Closeable raw;
+        /** Non-blocking (AudioPipe), so a quiet sink cannot hold the loop. */
+        final FileDescriptor fd;
+        /** Only for available(); the descriptor is raw's. */
+        final FileInputStream in;
+        private final ParcelFileDescriptor raw;
 
-        Connection(InputStream in, java.io.Closeable raw) {
-            this.in = in;
+        Connection(ParcelFileDescriptor raw) {
             this.raw = raw;
+            fd = raw.getFileDescriptor();
+            in = new FileInputStream(fd);
         }
 
         @Override public void close() throws IOException {
@@ -148,36 +164,60 @@ final class AudioPlayer {
         }
     }
 
-    /** Through the X server, which can reach PulseAudio's private socket. The port is only there with an older xdesk command. */
+    /** Through the X server when only it can reach the sound (Termux's PulseAudio). The port is only there with an older xdesk command. */
     private Connection connect() throws IOException {
-        if (socket != null) {
-            android.net.LocalSocket local = new android.net.LocalSocket();
-            try {
-                local.connect(new android.net.LocalSocketAddress(socket.getAbsolutePath(),
-                        android.net.LocalSocketAddress.Namespace.FILESYSTEM));
-                return new Connection(local.getInputStream(), local);
-            } catch (IOException e) {
-                local.close();
-                throw e;
-            }
-        }
+        if (socket != null) return new Connection(AudioPipe.open(socket.getPath()));
         ICmdEntryInterface x = MainActivity.verifiedServer;
         if (x != null) {
             try {
-                android.os.ParcelFileDescriptor fd = x.getAudioConnection();
-                if (fd != null) return new Connection(new java.io.FileInputStream(fd.getFileDescriptor()), fd);
+                ParcelFileDescriptor fd = x.getAudioConnection();
+                if (fd != null) return new Connection(fd);
             } catch (android.os.RemoteException | RuntimeException e) {
                 Log.d(TAG, "audio: " + e);
             }
         }
-        Socket s = new Socket();
-        try {
+        try (Socket s = new Socket()) {
             s.setTcpNoDelay(true);
             s.connect(new InetSocketAddress("127.0.0.1", port), 1000);
-            return new Connection(s.getInputStream(), s);
-        } catch (IOException e) {
-            s.close();
-            throw e;
+            ParcelFileDescriptor fd = ParcelFileDescriptor.fromSocket(s);
+            try {
+                Os.fcntlInt(fd.getFileDescriptor(), OsConstants.F_SETFL, OsConstants.O_NONBLOCK);
+            } catch (ErrnoException e) {
+                fd.close();
+                throw e.rethrowAsIOException();
+            }
+            return new Connection(fd);
+        }
+    }
+
+    /** Bytes read, 0 at the end (the writer is gone: also a FIFO no PipeWire holds, which poll never reports), -1 for none now. */
+    private static int read(FileDescriptor fd, byte[] b, int off, int len) throws IOException {
+        try {
+            return Os.read(fd, b, off, len);
+        } catch (ErrnoException e) {
+            if (e.errno == OsConstants.EAGAIN || e.errno == OsConstants.EINTR) return -1;
+            throw e.rethrowAsIOException();
+        }
+    }
+
+    /** True when nothing came for SILENCE_MS. */
+    private static boolean quiet(StructPollfd[] poll) throws IOException {
+        poll[0].revents = 0;
+        try {
+            return Os.poll(poll, SILENCE_MS) == 0;
+        } catch (ErrnoException e) {
+            if (e.errno == OsConstants.EINTR) return false;
+            throw e.rethrowAsIOException();
+        }
+    }
+
+    /** Drops up to this many bytes, whole frames only (左右声道才不会错位). */
+    private static void discard(FileDescriptor fd, long bytes, byte[] scratch) throws IOException {
+        bytes -= bytes % FRAME;
+        while (bytes > 0) {
+            int r = read(fd, scratch, 0, (int) Math.min(bytes, scratch.length));
+            if (r <= 0) return;
+            bytes -= r;
         }
     }
 
@@ -193,12 +233,17 @@ final class AudioPlayer {
 
     private void loop() {
         byte[] buf = new byte[CHUNK], scratch = new byte[CHUNK];
+        StructPollfd[] poll = { new StructPollfd() };
+        poll[0].events = (short) OsConstants.POLLIN;
         while (running) {
             try (Connection c = connect()) {
                 connection = c;
                 if (!running) break;
                 Log.i(TAG, "audio connected");
-                InputStream in = c.in;
+                FileDescriptor fd = c.fd;
+                poll[0].fd = fd;
+                // A FIFO keeps what nobody read (PipeWire's: up to 64 KiB, a third of a second): old sound
+                discard(fd, c.in.available(), scratch);
                 AudioTrack t = newTrack();
                 track = t;
                 coverQuiet = false;
@@ -208,32 +253,33 @@ final class AudioPlayer {
                     int written = 0, underruns = 0;
                     boolean playing = false;
                     long silent = 0, highSince = 0;
-                    while (running && (n = in.read(buf, have, buf.length - have)) >= 0) {
+                    while (running) {
+                        boolean idle = quiet(poll);
+                        n = read(fd, buf, have, buf.length - have);
+                        if (n == 0) break;
+                        if (n < 0) {
+                            // PipeWire writes nothing while its sink is idle: the track would play underruns for good
+                            if (idle && (playing || written > 0)) {
+                                t.pause();
+                                t.flush();
+                                playing = false;
+                                written = 0;
+                            }
+                            continue;
+                        }
                         have += n;
                         int whole = have - have % FRAME;
                         // 积压太多就丢掉，保持声音和画面同步
-                        int backlog = in.available();
-                        // Pulse hands a client's sound over in bursts as long as that client's latency (300 ms for
-                        // paplay and most defaults): a burst is not a backlog. Only one that stays high is dropped.
+                        int backlog = c.in.available();
+                        // Termux's PulseAudio hands a client's sound over in bursts as long as that client's latency
+                        // (300 ms for paplay and most defaults): a burst is not a backlog. Only one that stays high is
+                        // dropped. PipeWire's FIFO comes every few ms; a backlog there is clock drift.
                         long nowMs = android.os.SystemClock.elapsedRealtime();
                         if (backlog <= MAX_BACKLOG) highSince = 0;
                         else if (highSince == 0) highSince = nowMs;
                         if (backlog > MAX_BACKLOG && nowMs - highSince >= 400) {
                             highSince = 0;
-                            long drop = backlog - KEEP_BACKLOG;
-                            drop -= drop % FRAME;  // 只丢整数帧，左右声道才不会错位
-                            while (drop > 0 && running) {
-                                long skipped = in.skip(drop);
-                                if (skipped > 0) {
-                                    drop -= skipped;
-                                    continue;
-                                }
-                                // 有的流不会 skip：按实际读掉的字节数补齐，否则下一次读从帧中间开始
-                                int r = in.read(scratch, 0, (int) Math.min(drop, scratch.length));
-                                if (r < 0)
-                                    break;
-                                drop -= r;
-                            }
+                            discard(fd, backlog - KEEP_BACKLOG, scratch);
                         }
                         if (whole > 0) {
                             if (isSilent(buf, 0, whole))
