@@ -190,7 +190,8 @@ if command -v pulseaudio >/dev/null 2>&1; then
     fi
     rm -f /tmp/xdesk-audio /tmp/xdesk-pulse
     for try in 1 2 3; do
-        pulseaudio --use-pid-file="$pulse_pid_file" --daemonize=yes --exit-idle-time=-1 -n \
+        # Started before the session bus exists: with no address libdbus would autolaunch a second bus for it
+        DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent pulseaudio --use-pid-file="$pulse_pid_file" --daemonize=yes --exit-idle-time=-1 -n \
             -L "module-native-protocol-unix socket=/tmp/xdesk-pulse auth-anonymous=1" \
             -L "module-null-sink sink_name=xdesk rate=48000 channels=2" \
             -L "module-simple-protocol-unix socket=/tmp/xdesk-audio source=xdesk.monitor record=true playback=false format=s16le rate=48000 channels=2" \

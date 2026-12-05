@@ -188,11 +188,19 @@ final class BuiltinLinux {
     void setGpu(boolean on) { c.getSharedPreferences(PREFS, 0).edit().putBoolean(PREF_GPU, on).apply(); }
 
     /** The image already on the phone: a copy put in the app's external files (tests), or the downloaded one. */
+    /**
+     * The kept image, only if it is this app's revision: its file name carries no revision, and a reset after a
+     * new image would otherwise quietly reinstall the old one. The size tells revisions apart at no cost; the
+     * SHA-256 is still checked when the image is unpacked from a download.
+     */
     private File localImage() {
         File ext = c.getExternalFilesDir(null);
-        if (ext != null && new File(ext, IMAGE).isFile()) return new File(ext, IMAGE);
+        if (ext != null && current(new File(ext, IMAGE))) return new File(ext, IMAGE);
         File cached = new File(cache, IMAGE);
-        return cached.isFile() ? cached : null;
+        return current(cached) ? cached : null;
+    }
+    private static boolean current(File image) {
+        return image.isFile() && image.length() == IMAGE_BYTES;
     }
     private java.util.List<File> imageCacheFiles() {
         java.util.List<File> files = new java.util.ArrayList<>();
