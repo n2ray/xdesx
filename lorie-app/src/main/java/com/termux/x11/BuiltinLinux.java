@@ -626,6 +626,13 @@ final class BuiltinLinux {
         if (running.isEmpty()) {
             clearExcept(tmp, ".X11-unix", "xdesk-audio", "termux-va");
             clearExcept(shm());
+        } else {
+            StringBuilder who = new StringBuilder();
+            for (int pid : running) {
+                String cmd = cmdline(pid);
+                who.append(' ').append(pid).append('=').append(cmd.substring(Math.max(0, cmd.length() - 60)));
+            }
+            appendLog("kept /tmp and /dev/shm, guest running:" + who);
         }
         new File(tmp, ".X11-unix").mkdirs();
         Os_chmod(tmp, 01777);
