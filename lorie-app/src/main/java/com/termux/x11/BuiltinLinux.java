@@ -626,6 +626,7 @@ final class BuiltinLinux {
         if (running.isEmpty()) {
             discard(tmp, ".X11-unix", "xdesk-audio", "termux-va");
             discard(shm());
+            clearSystemTmp();
         } else {
             StringBuilder who = new StringBuilder();
             for (int pid : running) {
@@ -1283,6 +1284,7 @@ final class BuiltinLinux {
             try {
                 try { c.startForegroundService(new Intent(c, LinuxService.class)); }
                 catch (RuntimeException e) { throw new IOException("Could not start SSH foreground service", e); }
+                clearSystemTmp();
                 shm().mkdirs();
                 Os_chmod(shm(), 01777);
                 writeResolvConf();
@@ -1517,6 +1519,10 @@ final class BuiltinLinux {
         File d = c.getExternalFilesDir("logs");
         if (d == null) d = base;
         d.mkdirs();
+        // Logs are appended to for good: past 1 MB one becomes name.1 (the one before goes), at most 2 MB each
+        File[] logs = d.listFiles((dir, name) -> name.endsWith(".log"));
+        if (logs != null) for (File f : logs)
+            if (f.length() > (1 << 20)) f.renameTo(new File(d, f.getName() + ".1"));
         return d;
     }
 
@@ -1597,6 +1603,17 @@ final class BuiltinLinux {
         }
         appendLog("cleared " + n + " leftovers in " + dir.getName());
         deleteInBackground(trash);
+    }
+
+    /**
+     * The image's own /tmp (rootfs/tmp): what runs without the desktop (SSH and its sessions, updates, region) uses
+     * it, 536 MB of leftovers on the test phone. Cleared only when nothing of the guest runs, SSH included.
+     */
+    private void clearSystemTmp() {
+        if (!ours(false).isEmpty()) return;
+        File tmp = new File(rootfs, "tmp");
+        discard(tmp);
+        Os_chmod(tmp, 01777);
     }
 
     private void deleteInBackground(File trash) {
