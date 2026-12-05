@@ -212,8 +212,8 @@
     "af0845006a2526e40209e79a80bd63d953ed4be36f46499b7515fc3a6ae0bea8"
   ],
   "pango": [
-    "https://packages-cf.termux.dev/apt/termux-main/pool/main/p/pango/pango_1.58.2_aarch64.deb",
-    "3089e2de505f3aed90b60235af7723bdc6e90bd0dd954bcd8083848a5d9c19e9"
+    "https://packages-cf.termux.dev/apt/termux-main/pool/main/p/pango/pango_1.58.3_aarch64.deb",
+    "cfb675b1bfdf0c42a92eeaa4fc58de550fc6f8e24f2ab1aabd06df63bb9de253"
   ],
   "pcre2": [
     "https://packages-cf.termux.dev/apt/termux-main/pool/main/p/pcre2/pcre2_10.49_aarch64.deb",
