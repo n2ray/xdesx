@@ -45,7 +45,11 @@ if [ "$1" = --audio ]; then
     # XDesk turns the phone's microphone on only while a program records from xdesk-mic (LinuxMic watches this file).
     # For as long as this PipeWire runs: again when the Pulse server was late or went away
     (while kill -0 $pw 2>/dev/null; do
-        pactl subscribe | while read -r _ _ _ kind _; do
+        # Events only tell what changes after this starts: a program that already records or plays (Chrome opened
+        # with the session, its stream made before this subscribed) would never turn the microphone on. One look
+        # at the state as it is, once subscribed, then the events
+        (pactl subscribe & sub=$!; sleep 0.3; echo "Event 'new' on source-output #0"; echo "Event 'new' on sink-input #0"
+         wait $sub) | while read -r _ _ _ kind _; do
             # A program's stream left on no sink plays into nothing: Steam's per-game audio group (made under
             # PipeWire only) lost CS's stream on its second start and WirePlumber never linked it. To the default
             if [ "$kind" = sink-input ]; then
