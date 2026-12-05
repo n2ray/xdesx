@@ -10,11 +10,23 @@
 
 想运行 Linux 应用时，再到 **全局设置 → Linux** 下载 Ubuntu 核心。
 
+## 0.3.1 的手机桌面
+
+桌面既可以在内屏使用，也可以移到外屏。只用内屏时，划回主屏或息屏会暂停桌面刷新。Mac 共享桌面也会暂停本地音视频，保留控制连接，回来后继续使用。Ubuntu 和安卓应用仍自行控制播放。在 Mac 画面里快速来回甩动指针，光标会短暂放大。[0.3.1 发布说明](release-notes/xdesx-0.3.1.md)
+
 ## Ubuntu 图形与游戏
 
 在小米 15 Ultra（Adreno 830）上，Ubuntu 应用可以使用手机的高通原厂 Vulkan 驱动。在**全局设置 → Linux** 选择 Ubuntu 默认驱动，也可以在「应用兼容性配置」里单独给游戏选 Turnip，同时让 Chrome 继续用原厂驱动。图形运行库随 APK 更新，已有 Ubuntu r2 可以直接沿用。
 
 配置按桌面应用 ID 或 Steam AppID 匹配。导入前可以查看实测机型和依赖，也可以把自己的 TOML 导出到手机下载目录分享。Steam 和游戏兼容工具按需在 Ubuntu 里安装。[浏览配置库](profiles/) · [Steam 安装与游戏实测](docs/steam.md#中文)
+
+## 安装 Steam 和 DroidDeck-Proton
+
+1. 在 **全局设置 → Linux** 安装 Ubuntu，然后以普通桌面用户打开 **xdesx 的 Ubuntu 桌面终端**。r2 核心提供 ARM64 环境。
+2. 解压提供 x86 运行库的 FEX 镜像，让 `/usr/share/guestos/fex-mesa` 指向它。把 Valve 的 ARM64 Steam 客户端装进 `~/.local/share/Steam`，从桌面终端启动，等它更新后登录。[可复制的分步安装命令](docs/steam.md#install)
+3. 如需 DroidDeck-Proton，先从 Steam 菜单彻底退出客户端，用 SHA-512 文件校验 ARM64 压缩包，再直接解压到 `~/.local/share/Steam/compatibilitytools.d/`。压缩包会自己创建子目录。重新打开 Steam，在 **库 → 游戏 → 属性 → 兼容性** 勾选「强制使用特定 Steam Play 兼容性工具」，选择 **DroidDeck-Proton 11-14.2**。也可以选 Steam 自带的 ARM64 Proton Experimental。
+
+**文件下载** · [xdesx 0.3.1 APK](https://github.com/n2ray/xdesx/releases/download/v0.3.1/xdesx.apk) · [Ubuntu core r2](https://github.com/n2ray/xdesx/releases/download/xdesx-ubuntu-apps-r2/xdesx-ubuntu-apps-arm64.tar.gz) · [Steam ARM64 ZIP](https://client-update.steamstatic.com/bins_linuxarm64_linuxarm64.zip.c13c3c67a90a36b03e371fa4604e85c799513b69) · [FEX Ubuntu 24.04 SquashFS](https://rootfs.fex-emu.gg/Ubuntu_24_04/2026-08-11/Ubuntu_24_04.sqsh) · [DroidDeck-Proton 11-14.2 ARM64](https://github.com/Droid-Deck/DroidDeck-Proton/releases/download/DroidDeck-Proton-11-14.2/DroidDeck-Proton-11-14.2-aarch64.tar.gz) · [SHA-512](https://github.com/Droid-Deck/DroidDeck-Proton/releases/download/DroidDeck-Proton-11-14.2/DroidDeck-Proton-11-14.2-aarch64.sha512sum)
 
 ## 桌面架构
 
