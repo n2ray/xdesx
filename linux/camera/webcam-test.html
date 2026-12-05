@@ -1,0 +1,19 @@
+<!doctype html>
+<!-- Camera check for xdesk-camera: lists the cameras, opens the default one at 1280x720 and reports the track's
+     settings and three pixels (with fake-phone.py: top-left white, top-right red, bottom grey). Shows the picture too. -->
+<html><body><pre id=o>wait</pre><video id=v autoplay muted playsinline width=640></video><canvas id=c width=64 height=36 hidden></canvas><script>
+const o = document.getElementById('o');
+(async () => {
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({video: {width: 1280, height: 720}});
+    const d = await navigator.mediaDevices.enumerateDevices();
+    const t = s.getVideoTracks()[0];
+    const v = document.getElementById('v'); v.srcObject = s; await v.play();
+    await new Promise(r => setTimeout(r, 1500));
+    const c = document.getElementById('c').getContext('2d'); c.drawImage(v, 0, 0, 64, 36);
+    const p = (x, y) => Array.from(c.getImageData(x, y, 1, 1).data.slice(0, 3)).join(',');
+    o.textContent = 'OK ' + JSON.stringify(d.filter(x => x.kind == 'videoinput').map(x => x.label)) + ' ' +
+      t.label + ' ' + JSON.stringify(t.getSettings()) + ' TL=' + p(10, 5) + ' TR=' + p(54, 5) + ' B=' + p(32, 30);
+  } catch (e) { o.textContent = 'ERR ' + e.name + ' ' + e.message; }
+})();
+</script></body></html>
