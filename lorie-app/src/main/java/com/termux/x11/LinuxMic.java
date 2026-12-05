@@ -14,6 +14,7 @@ import android.util.Log;
 
 import java.io.File;
 import java.io.FileDescriptor;
+import java.io.FileInputStream;
 import java.io.IOException;
 
 /**
@@ -25,6 +26,11 @@ import java.io.IOException;
 final class LinuxMic implements AutoCloseable {
     private static final String TAG = "XDesk";
     private static final int RATE = 48000, CHUNK = RATE / 100 * 2;  // 10 ms of 16-bit mono
+    /**
+     * PipeWire's source takes one quantum a cycle, never more: what its late cycles (no realtime priority) leave in the
+     * FIFO stays, up to the FIFO's 64 KiB (0.7 s behind). Past MAX nothing is written until it is under KEEP again.
+     */
+    private static final int MAX_BACKLOG = 6 * CHUNK, KEEP_BACKLOG = 2 * CHUNK;
     private static final String FLAG = "xdesk-mic-on";
     private final Context context;
     private final File fifo, flag;
@@ -95,10 +101,26 @@ final class LinuxMic implements AutoCloseable {
                     .build();
             rec.startRecording();
             Log.i(TAG, "microphone on");
+            try {
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO);
+            } catch (RuntimeException e) {
+                Log.w(TAG, "microphone priority: " + e);
+            }
+            // FIONREAD works on either end of a pipe: the backlog without a reader of our own (which would keep the
+            // FIFO open after PipeWire is gone)
+            FileInputStream queued = new FileInputStream(out);
+            boolean skipping = false;
             byte[] buf = new byte[CHUNK];
             while (thread == self) {
                 int n = rec.read(buf, 0, buf.length);
                 if (n < 0) throw new IOException("AudioRecord.read " + n);
+                int backlog = queued.available();
+                if (skipping ? backlog > KEEP_BACKLOG : backlog > MAX_BACKLOG) {
+                    if (!skipping) Log.i(TAG, "microphone: " + backlog * 1000 / (2 * RATE) + " ms queued, dropping");
+                    skipping = true;
+                    continue;
+                }
+                skipping = false;
                 try {
                     Os.write(out, buf, 0, n);
                 } catch (ErrnoException e) {
