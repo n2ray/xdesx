@@ -19,8 +19,8 @@ import java.io.IOException;
 /**
  * The phone's microphone for the Ubuntu session's programs. PipeWire's source "xdesk-mic" reads the FIFO
  * /tmp/xdesk-mic (mono, 48 kHz, s16le; xdesk-session); this writes into it, and only while a program records from
- * that source: xdesk-session keeps /tmp/xdesk-mic-on then, watched here. VOICE_COMMUNICATION: Android's echo
- * cancellation and noise suppression apply. Whatever is not written (no permission, the app gone) is silence there.
+ * that source: xdesk-session keeps /tmp/xdesk-mic-on then, watched here. The plain microphone, unprocessed, as a PC
+ * gives it. Whatever is not written (no permission, the app gone) is silence there.
  */
 final class LinuxMic implements AutoCloseable {
     private static final String TAG = "XDesk";
@@ -85,7 +85,10 @@ final class LinuxMic implements AutoCloseable {
             out = Os.open(fifo.getPath(), OsConstants.O_WRONLY | OsConstants.O_NONBLOCK, 0);
             int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
             rec = new AudioRecord.Builder()
-                    .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+                    // The plain microphone: Linux programs do their own echo cancelling, noise suppression and gain (WebRTC
+                    // in Chrome/Firefox, PipeWire filters), as on a PC. VOICE_COMMUNICATION's processing on top gave
+                    // -45 dB speech with 200-260 ms of digital silence cut into it (measured, HyperOS)
+                    .setAudioSource(MediaRecorder.AudioSource.MIC)
                     .setAudioFormat(new AudioFormat.Builder()
                             .setSampleRate(RATE)
                             .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
