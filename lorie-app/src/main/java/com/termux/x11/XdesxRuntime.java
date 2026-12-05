@@ -109,11 +109,12 @@ final class XdesxRuntime {
                     }
                     Files.move(tmp.toPath(),target.toPath(),StandardCopyOption.REPLACE_EXISTING);
                 } finally { bitmap.recycle(); tmp.delete(); }
-                // The app was updated: its earlier icons (and their .argb) are not used any more
-                String[] old=target.getParentFile().list();
-                if (old!=null) for (String n:old)
-                    if (n.startsWith(name+"-") && !n.startsWith(target.getName())) new File(target.getParentFile(),n).delete();
             }
+            // Earlier icons of an updated app (and their .argb) are not used any more; also those from before this
+            // cleanup existed. ponytail: one listing per app and refresh, fine for a few hundred apps
+            String[] old=target.getParentFile().list();
+            if (old!=null) for (String n:old)
+                if (n.startsWith(name+"-") && !n.startsWith(target.getName())) new File(target.getParentFile(),n).delete();
             return target.getAbsolutePath();
         } catch (android.content.pm.PackageManager.NameNotFoundException | IOException | RuntimeException e) {
             return "applications-other";
