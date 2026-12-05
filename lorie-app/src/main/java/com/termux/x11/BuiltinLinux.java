@@ -624,8 +624,8 @@ final class BuiltinLinux {
             try { return Os.readlink("/proc/" + pid + "/exe").endsWith("/" + VIDEO_HELPER); }
             catch (ErrnoException e) { return false; } });
         if (running.isEmpty()) {
-            clearExcept(tmp, ".X11-unix", "xdesk-audio", "termux-va");
-            clearExcept(shm());
+            discard(tmp, ".X11-unix", "xdesk-audio", "termux-va");
+            discard(shm());
         } else {
             StringBuilder who = new StringBuilder();
             for (int pid : running) {
@@ -1559,14 +1559,48 @@ final class BuiltinLinux {
         run(null, "/system/bin/rm", "-rf", f.getPath());
     }
 
-    /** Removes what is in dir, not dir itself, keeping the names given (sockets the app owns). */
-    private void clearExcept(File dir, String... keep) {
+    private static final String TRASH = ".trash-";
+
+    /**
+     * Empties dir at once, keeping the names given (sockets the app owns): dir is renamed aside (atomic, same
+     * directory), a new one takes its place, the kept names are renamed back, and the old tree is deleted in the
+     * background. Deleting entry by entry before the session took minutes for 2797 leftovers. Any failed rename
+     * puts everything back and skips this time. Trash an earlier run left (the app killed mid-delete) goes too.
+     */
+    private void discard(File dir, String... keep) {
+        File parent = dir.getParentFile();
+        String prefix = "." + dir.getName() + TRASH;
+        String[] siblings = parent.list();
+        if (siblings != null) for (String name : siblings)
+            if (name.startsWith(prefix)) deleteInBackground(new File(parent, name));
         String[] names = dir.list();
-        if (names == null) return;
         java.util.Set<String> kept = new java.util.HashSet<>(java.util.Arrays.asList(keep));
         int n = 0;
-        for (String name : names) if (!kept.contains(name)) { rm(new File(dir, name)); n++; }
-        if (n > 0) appendLog("cleared " + n + " leftovers in " + dir.getName());
+        if (names != null) for (String name : names) if (!kept.contains(name)) n++;
+        if (n == 0) return;
+        File trash = new File(parent, prefix + System.currentTimeMillis());
+        if (!dir.renameTo(trash)) { appendLog("could not clear " + dir.getName()); return; }
+        boolean ok = dir.mkdir();
+        for (String name : keep) {
+            File from = new File(trash, name);
+            if ((from.exists() || isLink(from)) && ok) ok = from.renameTo(new File(dir, name));
+        }
+        if (!ok) { // put the old directory back as it was: the kept names first, then the directory
+            for (String name : keep) {
+                File back = new File(dir, name);
+                if (back.exists() || isLink(back)) back.renameTo(new File(trash, name));
+            }
+            rm(dir);
+            if (!trash.renameTo(dir)) appendLog("could not restore " + dir.getName());
+            appendLog("could not clear " + dir.getName());
+            return;
+        }
+        appendLog("cleared " + n + " leftovers in " + dir.getName());
+        deleteInBackground(trash);
+    }
+
+    private void deleteInBackground(File trash) {
+        new Thread(() -> rm(trash), "builtin-linux-trash").start();
     }
 
     private static boolean isLink(File f) {
