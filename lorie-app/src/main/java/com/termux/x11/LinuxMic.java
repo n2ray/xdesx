@@ -105,6 +105,12 @@ final class LinuxMic implements AutoCloseable {
                             .build())
                     .setBufferSizeInBytes(Math.max(min, 4 * CHUNK))
                     .build();
+            // Quiet through Linux (-34 dB peaks on a WebRTC test): Android's gain control where the phone has one
+            if (android.media.audiofx.AutomaticGainControl.isAvailable()) {
+                android.media.audiofx.AutomaticGainControl agc =
+                        android.media.audiofx.AutomaticGainControl.create(rec.getAudioSessionId());
+                if (agc != null) agc.setEnabled(true);
+            }
             rec.startRecording();
             Log.i(TAG, "microphone on");
             try {

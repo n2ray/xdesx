@@ -52,6 +52,13 @@ final class LinuxCamera implements AutoCloseable {
     private static final String SOCK = "xdesk-camera.sock";
     private static final int SLOTS = 3;  // the guest copies a frame out when told; it has two more frames' time
     private final Context context;
+    /**
+     * How the phone is held, from the accelerometer (0/90/180/270, -1 unknown). The picture follows the hand, not the
+     * screen: xdesx keeps its own orientation (a landscape desktop on a phone held any way, or a phone lying flat
+     * next to an external screen), and the camera should still be upright for the person in front of it.
+     */
+    private volatile int held = -1;
+    private final android.view.OrientationEventListener orientation;
     private final File sock;
     private final Runnable ask;
     private final HandlerThread thread = new HandlerThread("xdesk-camera");
@@ -68,6 +75,14 @@ final class LinuxCamera implements AutoCloseable {
         this.ask = ask;
         sock = new File(tmp, SOCK);
         thread.start();
+        orientation = new android.view.OrientationEventListener(context) {
+            @Override public void onOrientationChanged(int deg) {
+                if (deg == ORIENTATION_UNKNOWN) return; // lying flat: keep the last
+                int q = ((deg + 45) / 90 % 4) * 90;
+                int away = Math.abs(((deg - held) % 360 + 540) % 360 - 180); // degrees from the current quarter
+                if (held < 0 || away > 60) held = q; // 15° past the halfway point before it turns
+            }
+        };
         handler = new Handler(thread.getLooper());
         // No FileObserver here: LinuxMic watches this directory, and two FileObservers on one path share one inotify
         // watch (the second replaced the first's mask and took its events: the microphone never turned on). Until
@@ -86,7 +101,13 @@ final class LinuxCamera implements AutoCloseable {
         });
     }
 
+    /** The accelerometer only while a camera streams. */
+    private void holdWatch(boolean on) {
+        if (on && orientation.canDetectOrientation()) orientation.enable(); else orientation.disable();
+    }
+
     @Override public void close() {
+        holdWatch(false);
         closed = true;
         handler.post(() -> {
             for (Cam c : cams) c.stop();
@@ -184,6 +205,9 @@ final class LinuxCamera implements AutoCloseable {
         void stop() {
             wantW = wantH = 0;
             release();
+            boolean any = false;
+            for (Cam c : cams) any |= c.wantW > 0;
+            if (!any) holdWatch(false);
         }
 
         private void release() {
@@ -224,6 +248,7 @@ final class LinuxCamera implements AutoCloseable {
         void open() {
             if (wantW == 0 || device != null || closed) return;
             if (context.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return;
+            holdWatch(true);
             CameraManager cm = context.getSystemService(CameraManager.class);
             try {
                 String id = null;
@@ -344,8 +369,12 @@ final class LinuxCamera implements AutoCloseable {
 
         /** Clockwise degrees that turn the sensor's picture upright for the way the phone's screen is turned now. */
         private int rotation() {
-            Display d = context.getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
-            int screen = d != null ? d.getRotation() * 90 : 0;
+            int h = held, screen;
+            if (h >= 0) screen = (360 - h) % 360; // as Display.getRotation counts it: opposite to the hand's turn
+            else {
+                Display d = context.getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
+                screen = d != null ? d.getRotation() * 90 : 0;
+            }
             return facing == CameraCharacteristics.LENS_FACING_FRONT ? (sensor + screen) % 360 : (sensor - screen + 360) % 360;
         }
     }
