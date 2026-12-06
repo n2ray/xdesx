@@ -4,6 +4,7 @@ import android.Manifest;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.graphics.ImageFormat;
+import android.graphics.SurfaceTexture;
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraCaptureSession;
 import android.hardware.camera2.CameraCharacteristics;
@@ -27,6 +28,7 @@ import android.util.Log;
 import android.util.Range;
 import android.util.Size;
 import android.view.Display;
+import android.view.Surface;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -43,9 +45,11 @@ import java.util.Collections;
  * The phone's cameras for the Ubuntu session's programs. The guest's xdesk-camera (linux/camera/xdesk-camera.c, which
  * documents the protocol) publishes "Phone back camera" and "Phone front camera" in PipeWire and listens on
  * /tmp/xdesk-camera.sock; this connects there. Only while a Linux program streams a camera does it say "start", and
- * this opens that camera (Camera2, YUV_420_888 at about the size asked for) until "stop", the connection's end or
- * close(). Frames go into a memfd the guest maps, as Android gives them; the guest rotates them upright (the rotation
- * is sent with each frame) and converts them. All camera work is on one thread.
+ * this opens that camera at about the size asked for until "stop", the connection's end or close(). Frames go into a
+ * memfd the guest maps. When the guest names its format (a fourth word in "start"), the camera writes to the GPU and
+ * CameraGl makes each frame exactly as the guest's PipeWire buffer wants it ("p" lines): the camera HAL then does no
+ * CPU conversion. Otherwise, or once GL failed, ImageReader's YUV_420_888 planes go as Android gives them ("f" lines)
+ * and the guest rotates (the rotation is sent with each frame) and converts them. Camera work is on one thread.
  */
 final class LinuxCamera implements AutoCloseable {
     private static final String TAG = "XDesk";
@@ -67,6 +71,7 @@ final class LinuxCamera implements AutoCloseable {
             new Cam(1, CameraCharacteristics.LENS_FACING_FRONT) };
     private LocalSocket socket;
     private boolean asked;
+    private boolean noGpu;  // GL failed once in this session: the guest converts from then on
     private volatile boolean closed;
 
     /** ask: request the permission (XdesxActivity), then call update(). Once per session. */
@@ -155,7 +160,7 @@ final class LinuxCamera implements AutoCloseable {
         String[] w = line.split(" ");
         try {
             Cam c = cams[Integer.parseInt(w[1])];
-            if (w[0].equals("start")) c.start(Integer.parseInt(w[2]), Integer.parseInt(w[3]));
+            if (w[0].equals("start")) c.start(Integer.parseInt(w[2]), Integer.parseInt(w[3]), w.length > 4 ? w[4] : null);
             else if (w[0].equals("stop")) c.stop();
         } catch (RuntimeException e) {
             Log.w(TAG, "camera publisher said " + line, e);
@@ -175,10 +180,13 @@ final class LinuxCamera implements AutoCloseable {
     private final class Cam {
         final int index, facing;
         int wantW, wantH;
+        String format;  // the guest's ("NV12", "I420", "YUY2"); null: an older guest, which takes only "f" frames
         int generation;  // callbacks of a camera opened before the last stop() find it changed
         CameraDevice device;
         CameraCaptureSession session;
         ImageReader reader;
+        CameraGl gpu;
+        Surface target;  // reader's or gpu's
         FileChannel shm;
         FileDescriptor shmFd;
         long slot;
@@ -191,10 +199,11 @@ final class LinuxCamera implements AutoCloseable {
             this.facing = facing;
         }
 
-        void start(int w, int h) {
+        void start(int w, int h, String fmt) {
             stop();
             wantW = w;
             wantH = h;
+            format = fmt;
             if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) open();
             else if (!asked) {
                 asked = true;
@@ -219,10 +228,13 @@ final class LinuxCamera implements AutoCloseable {
                 Log.i(TAG, "camera " + index + " off");
             }
             if (reader != null) reader.close();
+            if (gpu != null) gpu.release();  // closes the memfd's descriptor it was given
             closeShm();
             session = null;
             device = null;
             reader = null;
+            gpu = null;
+            target = null;
         }
 
         /** The guest keeps its own mapping until the next "buf". FileOutputStream(fd) does not own the memfd. */
@@ -246,7 +258,8 @@ final class LinuxCamera implements AutoCloseable {
         }
 
         void open() {
-            if (wantW == 0 || device != null || closed) return;
+            // target: opening already (update() on the permission's answer while openCamera is under way)
+            if (wantW == 0 || device != null || target != null || closed) return;
             if (context.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return;
             holdWatch(true);
             CameraManager cm = context.getSystemService(CameraManager.class);
@@ -268,12 +281,39 @@ final class LinuxCamera implements AutoCloseable {
                 Integer so = ch.get(CameraCharacteristics.SENSOR_ORIENTATION);
                 sensor = so != null ? so : 0;
                 StreamConfigurationMap map = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
-                Size size = pick(map.getOutputSizes(ImageFormat.YUV_420_888), wantW, wantH);
                 Range<Integer> fps = pickFps(ch.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES));
                 final int gen = generation;
-                reader = ImageReader.newInstance(size.getWidth(), size.getHeight(), ImageFormat.YUV_420_888, 3);
-                reader.setOnImageAvailableListener(r -> frame(r, gen), handler);
-                Log.i(TAG, "camera " + index + " (" + id + ") on at " + size + " for " + wantW + "x" + wantH + ", " + fps + " fps");
+                Size size = null;
+                int bytes = noGpu ? 0 : CameraGl.bytes(wantW, wantH, format);
+                if (bytes > 0) {
+                    size = pick(map.getOutputSizes(SurfaceTexture.class), wantW, wantH);
+                    newShm((bytes + 4095L) & ~4095L);
+                    FileDescriptor fd = shmFd;
+                    shmFd = null;
+                    closeShm();  // the channel only: the descriptor is CameraGl's now, it closes it
+                    try {
+                        gpu = new CameraGl(size, wantW, wantH, format, fd, slot, SLOTS, this::rotation,
+                                off -> handler.post(() -> packed(gen, off)),
+                                e -> handler.post(() -> {
+                                    if (gen != generation) return;
+                                    noGpu = true;
+                                    failed("GPU conversion (the guest converts from now on)", e);
+                                }));
+                        target = gpu.surface();
+                    } catch (Exception e) {  // GL's own failure comes wrapped (ExecutionException), or a timeout
+                        noGpu = true;
+                        gpu = null;  // frame() makes a memfd for the planes
+                        Log.w(TAG, "camera " + index + ": no GPU conversion, the guest converts", e);
+                    }
+                }
+                if (gpu == null) {
+                    size = pick(map.getOutputSizes(ImageFormat.YUV_420_888), wantW, wantH);
+                    reader = ImageReader.newInstance(size.getWidth(), size.getHeight(), ImageFormat.YUV_420_888, 3);
+                    reader.setOnImageAvailableListener(r -> frame(r, gen), handler);
+                    target = reader.getSurface();
+                }
+                Log.i(TAG, "camera " + index + " (" + id + ") on at " + size + " for " + wantW + "x" + wantH + " "
+                        + (gpu != null ? format + " made on the GPU" : "from YUV_420_888") + ", " + fps + " fps");
                 cm.openCamera(id, new CameraDevice.StateCallback() {
                     @Override public void onOpened(CameraDevice d) {
                         if (gen != generation) {
@@ -293,7 +333,7 @@ final class LinuxCamera implements AutoCloseable {
                         if (gen == generation) failed("error " + error, null);
                     }
                 }, handler);
-            } catch (CameraAccessException | RuntimeException e) {  // SecurityException: in the background without the type
+            } catch (CameraAccessException | ErrnoException | IOException | RuntimeException e) {  // SecurityException: in the background without the type
                 failed("open", e);
             }
         }
@@ -301,7 +341,7 @@ final class LinuxCamera implements AutoCloseable {
         private void configure(CameraDevice d, Range<Integer> fps, int gen) {
             try {
                 d.createCaptureSession(new SessionConfiguration(SessionConfiguration.SESSION_REGULAR,
-                        Collections.singletonList(new OutputConfiguration(reader.getSurface())), handler::post,
+                        Collections.singletonList(new OutputConfiguration(target)), handler::post,
                         new CameraCaptureSession.StateCallback() {
                             @Override public void onConfigured(CameraCaptureSession s) {
                                 if (gen != generation) {
@@ -313,7 +353,7 @@ final class LinuxCamera implements AutoCloseable {
                                     // Preview, as Chrome's own Android capture: RECORD turned on the HAL's video
                                     // processing (stabilisation, noise reduction) at 63% CPU for a video call
                                     CaptureRequest.Builder b = d.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
-                                    b.addTarget(reader.getSurface());
+                                    b.addTarget(target);
                                     if (fps != null) b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fps);
                                     s.setRepeatingRequest(b.build(), null, handler);
                                     failures = 0;
@@ -341,14 +381,7 @@ final class LinuxCamera implements AutoCloseable {
                 // ponytail: U and V of a semi-planar frame overlap and are written each in full (a quarter more than
                 // needed); one interleaved write when the copy shows in a profile
                 long need = (yl + ul + vl + 4095L) & ~4095L;
-                if (shm == null || slot < need) {
-                    closeShm();
-                    shmFd = Os.memfd_create("xdesk-camera", OsConstants.MFD_CLOEXEC);
-                    shm = new FileOutputStream(shmFd).getChannel();
-                    Os.ftruncate(shmFd, SLOTS * need);
-                    send("buf " + index + " " + SLOTS * need + "\n", shmFd);
-                    slot = need;
-                }
+                if (shm == null || slot < need) newShm(need);
                 long off = (next++ % SLOTS) * slot;
                 write(y, off);
                 write(u, off + yl);
@@ -362,6 +395,27 @@ final class LinuxCamera implements AutoCloseable {
                 if (socket != null) lost(socket);
             } finally {
                 img.close();
+            }
+        }
+
+        /** A ring of SLOTS slots of need bytes each, handed to the guest */
+        private void newShm(long need) throws ErrnoException, IOException {
+            closeShm();
+            shmFd = Os.memfd_create("xdesk-camera", OsConstants.MFD_CLOEXEC);
+            shm = new FileOutputStream(shmFd).getChannel();
+            Os.ftruncate(shmFd, SLOTS * need);
+            send("buf " + index + " " + SLOTS * need + "\n", shmFd);
+            slot = need;
+        }
+
+        /** CameraGl made a frame at off: the guest copies it as it is */
+        private void packed(int gen, long off) {
+            if (gen != generation || socket == null) return;
+            try {
+                send("p " + index + " " + off + " " + wantW + " " + wantH + " " + format + "\n", null);
+            } catch (IOException e) {
+                Log.w(TAG, "camera " + index + " frame", e);
+                lost(socket);
             }
         }
 
