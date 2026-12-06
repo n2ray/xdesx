@@ -52,6 +52,8 @@
     <string name="xd_bl_remove_failed">沒能全部刪掉</string>
     <string name="xd_bl_start_failed">沒能啓動</string>
     <string name="xd_bl_updating">正在更新系統里的 xdesx 組件…</string>
+    <string name="xd_bl_installing_core">正在安裝 xdesx 核心組件和更新（聲音、攝像頭、應用啟動器）…</string>
+    <string name="xd_bl_core_failed">Ubuntu 已安裝，但 xdesx 核心組件沒有裝上（可能沒有網絡）。下次啟動桌面時會再試。</string>
     <string name="xd_bl_starting_x">正在啓動 X 伺服器…</string>
     <string name="xd_bl_starting_desktop">正在啓動桌面…</string>
     <string name="xd_bl_x_failed">X 伺服器退出了（%1$d），請看日誌</string>

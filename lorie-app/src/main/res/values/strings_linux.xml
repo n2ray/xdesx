@@ -52,6 +52,8 @@
     <string name="xd_bl_remove_failed">Could not remove everything</string>
     <string name="xd_bl_start_failed">Could not start</string>
     <string name="xd_bl_updating">Updating xdesx\'s part of the system…</string>
+    <string name="xd_bl_installing_core">Installing xdesx\'s core and updates (sound, camera, app launcher)…</string>
+    <string name="xd_bl_core_failed">Ubuntu is installed, but xdesx\'s core could not be installed (no network?). The next desktop start tries again.</string>
     <string name="xd_bl_starting_x">Starting the X server…</string>
     <string name="xd_bl_starting_desktop">Starting the desktop…</string>
     <string name="xd_bl_x_failed">The X server ended (%1$d), see the logs</string>

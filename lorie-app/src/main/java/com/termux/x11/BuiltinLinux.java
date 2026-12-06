@@ -267,6 +267,7 @@ final class BuiltinLinux {
             boolean ok = false;
             try {
                 ok = installNow(true);
+                if (ok) installCore();
             } catch (Throwable t) {
                 fail(c.getString(R.string.xd_bl_install_failed), t);
             }
@@ -429,6 +430,7 @@ final class BuiltinLinux {
                 stopNow();
                 disableSshForMaintenance();
                 ok = installNow(keepHome);
+                if (ok) installCore();
             } catch (Throwable t) {
                 fail(c.getString(R.string.xd_bl_install_failed), t);
             }
@@ -1019,8 +1021,35 @@ final class BuiltinLinux {
         updateSystem(true);
     }
 
+    /**
+     * The install's third step, after unpacking: xdesx's core (xdesk-core: the user, PipeWire, python3 for the app
+     * launcher, the GPU drivers) and the file chooser, so the first desktop start finds a complete system instead of
+     * installing them while the user waits on a program. Without network the install still ends (the next desktop
+     * start tries again) and says so.
+     */
+    private void installCore() throws InterruptedException {
+        set(State.INSTALLING, c.getString(R.string.xd_bl_installing_core));
+        int exit;
+        try {
+            writeResolvConf();
+            exit = updateSystem(false, true);
+        } catch (IOException e) {
+            Log.w(TAG, "xdesk-update", e);
+            exit = -1;
+        }
+        if (exit != 0) {
+            error = c.getString(R.string.xd_bl_core_failed);
+            appendLog("ERROR " + error);
+        }
+    }
+
     /** @param shows whether the state says it is updating (a desktop's start); SSH alone changes no state */
     private void updateSystem(boolean shows) throws IOException, InterruptedException {
+        updateSystem(shows, false);
+    }
+
+    /** @return xdesk-update's exit status, -1 when it was stopped at the deadline */
+    private int updateSystem(boolean shows, boolean install) throws IOException, InterruptedException {
         writeAsset("xdesk-update");
         File marker = new File(rootfs, "tmp/xdesk-updating");
         marker.delete();
@@ -1049,7 +1078,10 @@ final class BuiltinLinux {
         }
         marker.delete();
         if (shown) set(State.STARTING, c.getString(R.string.xd_bl_starting_x));
-        if (!p.isAlive() && p.exitValue() != 0) appendLog("xdesk-update: exit " + p.exitValue());
+        int exit = p.isAlive() ? -1 : p.exitValue();
+        if (exit != 0) appendLog("xdesk-update: exit " + exit);
+        else if (c.getString(R.string.xd_bl_core_failed).equals(error)) error = null;  // a later start installed it
+        return exit;
     }
 
     private synchronized void prepareGpuBundle() throws IOException {

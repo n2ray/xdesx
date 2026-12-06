@@ -29,6 +29,7 @@ final class XdesxLinux implements AutoCloseable {
     private final Consumer<String> error;
     private final Consumer<Runnable> confirmSizeRestart;
     private final BuiltinLinux.Listener listener = this::changed;
+    private boolean wasInstalling;
     private volatile boolean closed;
     private boolean listed;
     private Map<File,String> listedFiles = new HashMap<>();
@@ -89,7 +90,7 @@ final class XdesxLinux implements AutoCloseable {
             boolean installing = state == BuiltinLinux.State.INSTALLING || state == BuiltinLinux.State.STOPPING;
             String status = installed ? context.getString(com.termux.x11.app.R.string.xu_installed) : context.getString(com.termux.x11.app.R.string.xu_not_installed);
             if (installing && linux.progress() != null) status = linux.progress();
-            else if (!installed && linux.error() != null) status = linux.error();
+            else if (linux.error() != null) status = linux.error();
             boolean cancelled = linux.downloadCancelled();
             if (cancelled) status = installing ? context.getString(com.termux.x11.app.R.string.xu_canceling_download) : context.getString(com.termux.x11.app.R.string.xu_download_paused_you_can_resume_it_at_any_time);
             String phase = linux.canCancelDownload() ? "busy-download" : installing ? "busy"
@@ -104,6 +105,9 @@ final class XdesxLinux implements AutoCloseable {
                 publishSsh(installed);
             }
             if (installed && !installing && !listed) refreshApps();
+            // An install or reset just ended: the base session comes up now, as at each desktop start (warm)
+            if (wasInstalling && installed && state == BuiltinLinux.State.STOPPED) startSession();
+            wasInstalling = state == BuiltinLinux.State.INSTALLING;
             if (!installed) {
                 keys.clear();
                 listed = false;
