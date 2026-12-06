@@ -10,9 +10,9 @@
 
 想运行 Linux 应用时，再到 **全局设置 → Linux** 下载 Ubuntu 核心。
 
-## 0.3.3 的手机桌面
+## 0.3.4 的手机桌面
 
-桌面可以在内屏按屏幕最高刷新率使用，也可以移到外屏，横竖屏都行。每块屏幕各自记住渲染分辨率、界面大小、帧率上限（自动 / 30 / 60 / 120）和窗口位置。Mac 共享桌面和安卓应用全屏都跟随当前屏幕的大小。桌面不可见时，Linux 应用降到每秒 5 帧并继续运行。Ubuntu 的声音改用 PipeWire，手机话筒和摄像头可以在浏览器、视频会议等 Linux 程序中使用。[0.3.3 发布说明](release-notes/xdesx-0.3.3.md)
+桌面可以在内屏按屏幕最高刷新率使用，也可以移到外屏，横竖屏都行。每块屏幕各自记住渲染分辨率、界面大小、帧率上限（自动 / 30 / 60 / 120）和窗口位置。Mac 共享桌面和安卓应用全屏都跟随当前屏幕的大小。桌面不可见时，Linux 应用降到每秒 5 帧并继续运行。Ubuntu 的声音改用 PipeWire，手机话筒和摄像头可以在浏览器、视频会议等 Linux 程序中使用。新装的 Ubuntu 一次装齐所需组件，程序马上就能打开。[0.3.4 发布说明](release-notes/xdesx-0.3.4.md)
 
 ## Ubuntu 图形与游戏
 
@@ -26,7 +26,7 @@
 2. 解压提供 x86 运行库的 FEX 镜像，让 `/usr/share/guestos/fex-mesa` 指向它。把 Valve 的 ARM64 Steam 客户端装进 `~/.local/share/Steam`，从桌面终端启动，等它更新后登录。[可复制的分步安装命令](docs/steam.md#install)
 3. 如需 DroidDeck-Proton，先从 Steam 菜单彻底退出客户端，用 SHA-512 文件校验 ARM64 压缩包，再直接解压到 `~/.local/share/Steam/compatibilitytools.d/`。压缩包会自己创建子目录。重新打开 Steam，在 **库 → 游戏 → 属性 → 兼容性** 勾选「强制使用特定 Steam Play 兼容性工具」，选择 **DroidDeck-Proton 11-14.2**。也可以选 Steam 自带的 ARM64 Proton Experimental。
 
-**文件下载** · [xdesx 0.3.3 APK](https://github.com/n2ray/xdesx/releases/download/v0.3.3/xdesx.apk) · [Ubuntu core r2](https://github.com/n2ray/xdesx/releases/download/xdesx-ubuntu-apps-r2/xdesx-ubuntu-apps-arm64.tar.gz) · [Steam ARM64 ZIP](https://client-update.steamstatic.com/bins_linuxarm64_linuxarm64.zip.c13c3c67a90a36b03e371fa4604e85c799513b69) · [FEX Ubuntu 24.04 SquashFS](https://rootfs.fex-emu.gg/Ubuntu_24_04/2026-08-11/Ubuntu_24_04.sqsh) · [DroidDeck-Proton 11-14.2 ARM64](https://github.com/Droid-Deck/DroidDeck-Proton/releases/download/DroidDeck-Proton-11-14.2/DroidDeck-Proton-11-14.2-aarch64.tar.gz) · [SHA-512](https://github.com/Droid-Deck/DroidDeck-Proton/releases/download/DroidDeck-Proton-11-14.2/DroidDeck-Proton-11-14.2-aarch64.sha512sum)
+**文件下载** · [xdesx 0.3.4 APK](https://github.com/n2ray/xdesx/releases/download/v0.3.4/xdesx.apk) · [Ubuntu core r2](https://github.com/n2ray/xdesx/releases/download/xdesx-ubuntu-apps-r2/xdesx-ubuntu-apps-arm64.tar.gz) · [Steam ARM64 ZIP](https://client-update.steamstatic.com/bins_linuxarm64_linuxarm64.zip.c13c3c67a90a36b03e371fa4604e85c799513b69) · [FEX Ubuntu 24.04 SquashFS](https://rootfs.fex-emu.gg/Ubuntu_24_04/2026-08-11/Ubuntu_24_04.sqsh) · [DroidDeck-Proton 11-14.2 ARM64](https://github.com/Droid-Deck/DroidDeck-Proton/releases/download/DroidDeck-Proton-11-14.2/DroidDeck-Proton-11-14.2-aarch64.tar.gz) · [SHA-512](https://github.com/Droid-Deck/DroidDeck-Proton/releases/download/DroidDeck-Proton-11-14.2/DroidDeck-Proton-11-14.2-aarch64.sha512sum)
 
 ## 桌面架构
 
