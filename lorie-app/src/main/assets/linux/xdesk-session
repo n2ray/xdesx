@@ -42,6 +42,12 @@ if [ "$1" = --audio ]; then
     wireplumber >/tmp/wireplumber.log 2>&1 </dev/null &
     pipewire-pulse >/tmp/pipewire-pulse.log 2>&1 </dev/null &
     i=0; while [ $i -lt 150 ] && [ ! -S /tmp/xdesk-pulse ]; do sleep 0.1; i=$((i+1)); done
+    # The phone's microphone as the default input. WirePlumber does not pick the pipe source on its own: a new home
+    # (fresh install, reset) had the speakers' monitor as default, and browsers recorded that. A choice the user made
+    # (WirePlumber keeps it in default-nodes) stays
+    if ! grep -qs '^default.configured.audio.source=' "${XDG_STATE_HOME:-$HOME/.local/state}/wireplumber/default-nodes"; then
+        i=0; until pactl set-default-source xdesk-mic 2>/dev/null || [ $i -ge 30 ]; do sleep 0.1; i=$((i+1)); done
+    fi
     # XDesk turns the phone's microphone on only while a program records from xdesk-mic (LinuxMic watches this file).
     # For as long as this PipeWire runs: again when the Pulse server was late or went away
     (while kill -0 $pw 2>/dev/null; do
