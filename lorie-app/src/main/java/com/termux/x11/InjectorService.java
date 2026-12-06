@@ -1072,7 +1072,8 @@ public class InjectorService extends IInjector.Stub {
             if (sessionOver || task<0 || xdesxFullscreenWindow>=0) return false;
             if (source==android.view.Display.DEFAULT_DISPLAY) {
                 VirtualDisplay phone=appDisplays.get(target);
-                return phone!=null && AppDisplay.PHONE_DESKTOP.equals(phone.getDisplay().getName())
+                if (phone==null) return target>0 && TaskMover.moveWindowTask(source,target,ownPackage,task)==task;
+                return AppDisplay.PHONE_DESKTOP.equals(phone.getDisplay().getName())
                         && TaskMover.returnDesktopHost(target,ownPackage,task);
             }
             VirtualDisplay phone=appDisplays.get(source);

@@ -1428,14 +1428,18 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             if (live && external>0 && injector==null) return false;
             awaitingViewer=id;
             viewerDeadline=SystemClock.uptimeMillis()+5000;
+            int from=live ? host.getDisplay().getDisplayId() : -1;
             try {
-                if (live && external>0 && host.getDisplay().getDisplayId()==external) {
-                    if (!injector.movePhoneDesktop(external,id,host.getTaskId())) {
+                if (from>0 && (from==external || from==phoneDisplay)) {
+                    if (!injector.movePhoneDesktop(from,id,host.getTaskId())) {
                         rejectOutput(target,"task move declined");
                         return false;
                     }
-                } else {
+                } else try {
                     launchViewer(id);
+                } catch (SecurityException e) {
+                    // Android 17 refuses launches onto displays that cannot host tasks; moving our task still works.
+                    if (!live || injector==null || !injector.movePhoneDesktop(from,id,host.getTaskId())) throw e;
                 }
             } catch (RemoteException | RuntimeException e) {
                 rejectOutput(target,e.toString());
