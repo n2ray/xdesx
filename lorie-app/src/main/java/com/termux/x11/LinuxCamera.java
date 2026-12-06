@@ -310,7 +310,9 @@ final class LinuxCamera implements AutoCloseable {
                                 }
                                 session = s;
                                 try {
-                                    CaptureRequest.Builder b = d.createCaptureRequest(CameraDevice.TEMPLATE_RECORD);
+                                    // Preview, as Chrome's own Android capture: RECORD turned on the HAL's video
+                                    // processing (stabilisation, noise reduction) at 63% CPU for a video call
+                                    CaptureRequest.Builder b = d.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
                                     b.addTarget(reader.getSurface());
                                     if (fps != null) b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fps);
                                     s.setRepeatingRequest(b.build(), null, handler);
@@ -393,12 +395,15 @@ final class LinuxCamera implements AutoCloseable {
         return same != null ? same : cover != null ? cover : largest;
     }
 
-    /** Up to 30 fps, allowed to drop to 15 in the dark rather than stay dark; null: the template's own. */
+    /**
+     * Up to 30 fps, allowed to drop as far as the camera lets it in the dark, as a webcam does: the phone offered
+     * nothing between [25, 30] and its slower ranges, and 1/25 s left a dim room black. Null: the template's own.
+     */
     private static Range<Integer> pickFps(Range<Integer>[] ranges) {
         Range<Integer> best = null;
         if (ranges == null) return null;
         for (Range<Integer> r : ranges) {
-            if (r.getUpper() != 30 || r.getLower() < 15) continue;
+            if (r.getUpper() != 30) continue;
             if (best == null || r.getLower() < best.getLower()) best = r;
         }
         return best;
