@@ -198,7 +198,7 @@ static const char *T(const char *source) {
         {"重置", "Reset", "重置"},
         {"重置 Ubuntu 系统？", "Reset Ubuntu?", "重置 Ubuntu 系統？"},
         {"重置系统…", "Reset System…", "重置系統…"},
-        {"首次使用需要联网下载并校验 ARM64 镜像，再解压到本机。建议使用 Wi-Fi 并预留数 GB 空间。安装后即可从应用菜单启动 Linux 应用。", "The ARM64 image will be downloaded, verified and installed on this device. Use Wi-Fi and allow several GB of free space. Linux apps will appear in the launcher.", "首次使用需要聯網下載並校驗 ARM64 鏡像，再解壓到本機。建議使用 Wi-Fi 並預留數 GB 空間。安裝後即可從應用程式菜單啓動 Linux 應用程式。"},
+        {"需要联网下载 Ubuntu 并安装到本机，建议使用 Wi-Fi，并留出足够的存储空间。安装后即可从应用菜单启动 Linux 应用。", "Ubuntu will be downloaded and installed on this device. Use Wi-Fi and keep enough free storage. Linux apps will appear in the launcher.", "需要聯網下載 Ubuntu 並安裝到本機，建議使用 Wi-Fi，並留出足夠的儲存空間。安裝後即可從應用程式菜單啓動 Linux 應用程式。"},
         {"默认灰", "Gray", "預設灰"},
         {"没有可用的应用", "No available app", "沒有可用的應用程式"},
         {"媒体音量", "Media volume", "媒體音量"},
