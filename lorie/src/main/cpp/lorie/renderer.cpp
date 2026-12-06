@@ -19,6 +19,7 @@
 #include <EGL/eglext.h>
 #include <GLES2/gl2.h>
 #include <GLES2/gl2ext.h>
+#include "adreno-framegen/adreno_framegen.h"
 #include <android/native_window_jni.h>
 #include <android/log.h>
 #include <android/trace.h>
@@ -197,6 +198,12 @@ void Renderer::reportViewport(int dstX, int dstY, int dstW, int dstH, float left
     }
 }
 
+// Frame generation (GAMING.md §7). The setting (Java, any thread), whether this GPU has GL_QCOM_motion_estimation, and a failure that ends it for the
+// process. All renderers share them: the X server is told through framegenAllowed.
+static volatile bool framegenEnabled = false, framegenSupported = false, framegenFailed = false;
+void rendererSetFramegen(bool enabled) { framegenEnabled = enabled; }
+bool rendererFramegenSupported() { return framegenSupported; }
+
 static const EGLint ctxattribs[] = {
         EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE
 };
@@ -302,7 +309,11 @@ void* Renderer::run() {
         eglChooseConfig(egl_display, configAttribs, &cfg, 1, &numConfigs) != EGL_TRUE)
         return printEglError("eglChooseConfig failed", __LINE__);
 
-    ctx = eglCreateContext(egl_display, cfg, nullptr, ctxattribs);
+    // ES 3 where the driver gives it (frame generation needs it), the ES 2 context everything else is written for otherwise
+    static const EGLint es3attribs[] = { EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE };
+    ctx = eglCreateContext(egl_display, cfg, nullptr, es3attribs);
+    if (ctx == EGL_NO_CONTEXT)
+        ctx = eglCreateContext(egl_display, cfg, nullptr, ctxattribs);
     if (ctx == EGL_NO_CONTEXT)
         return printEglError("eglCreateContext failed", __LINE__);
 
@@ -333,6 +344,11 @@ void* Renderer::run() {
 
     glActiveTexture(GL_TEXTURE0);
     glGenTextures(1, &cursor.id);
+
+    const char *version = (const char *) glGetString(GL_VERSION), *extensions = (const char *) glGetString(GL_EXTENSIONS);
+    framegenSupported = version && !strncmp(version, "OpenGL ES 3", 11) && extensions &&
+                        strstr(extensions, "GL_QCOM_motion_estimation") && eglGetProcAddress("glTexEstimateMotionQCOM");
+    log("Xlorie: %s, frame generation %s\n", version ? version : "?", framegenSupported ? "supported" : "not supported");
 
     threadLoop();
     return nullptr;
@@ -1177,6 +1193,135 @@ static float panToCursor(float offset, float cursor, float shown, float total) {
     return fmaxf(0.f, fminf(offset, total - shown));
 }
 
+// --- Frame generation (adreno-framegen, GAMING.md §7) ---
+
+struct Framegen {
+    afg_context afg;
+    GLuint frame[2], out, fbo;
+    int w, h, current;
+    uint64_t lastNs; // when the last real frame was shown, to notice a gap (pause, the X server pacing normally again)
+};
+
+static uint64_t monotonicNs() {
+    struct timespec t = {};
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint64_t) t.tv_sec * 1000000000ull + (uint64_t) t.tv_nsec;
+}
+
+void Renderer::framegenRelease() {
+    if (!framegen)
+        return;
+    afg_destroy(&framegen->afg);
+    glDeleteTextures(2, framegen->frame);
+    glDeleteTextures(1, &framegen->out);
+    glDeleteFramebuffers(1, &framegen->fbo);
+    delete framegen;
+    framegen = nullptr;
+}
+
+// Copies the root, whole and upright as GL sees it (row 0 at the bottom), into the next real frame. False when frame
+// generation can not run; the caller then draws the root as usual. The root is bound already (binding an FD buffer
+// again uploads it again), and stays bound.
+bool Renderer::framegenCopy(LorieBuffer *buffer, const LorieBuffer_Desc *desc, float xfactor) {
+    if (framegenFailed || !framegenSupported)
+        return false;
+    GLint root = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &root);
+    int w = (int) desc->width, h = (int) desc->height;
+    if (framegen && (framegen->w != w || framegen->h != h))
+        framegenRelease();
+    if (!framegen) {
+        framegen = new Framegen{};
+        framegen->w = w;
+        framegen->h = h;
+        // ponytail: motion is estimated on half-size luma above 720p; debug.xdesx.framegen.scale=1|2 overrides it
+        char prop[PROP_VALUE_MAX] = "";
+        __system_property_get("debug.xdesx.framegen.scale", prop);
+        framegen->afg.scale = !strcmp(prop, "1") ? 1 : !strcmp(prop, "2") ? 2 : w * h > 1280 * 720 ? 2 : 1;
+        GLuint textures[3];
+        glGenTextures(3, textures);
+        for (int i = 0; i < 3; i++) {
+            glBindTexture(GL_TEXTURE_2D, textures[i]);
+            glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h);
+            afg_texture_params(GL_LINEAR);
+        }
+        framegen->frame[0] = textures[0];
+        framegen->frame[1] = textures[1];
+        framegen->out = textures[2];
+        glGenFramebuffers(1, &framegen->fbo);
+        if (!afg_init(&framegen->afg, w, h)) {
+            log("Xlorie: frame generation can not start at %dx%d, the desktop is shown as usual\n", w, h);
+            framegenFailed = true;
+            framegenRelease();
+            glBindTexture(GL_TEXTURE_2D, (GLuint) root);
+            return false;
+        }
+        log("Xlorie: frame generation %dx%d, %dx%d blocks, luma scale %d\n", w, h, framegen->afg.bx, framegen->afg.by, framegen->afg.scale);
+    }
+    framegen->current ^= 1;
+    glBindFramebuffer(GL_FRAMEBUFFER, framegen->fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, framegen->frame[framegen->current], 0);
+    glViewport(0, 0, w, h);
+    ndcTransform = 0;
+    glBindTexture(GL_TEXTURE_2D, (GLuint) root);
+    drawRegion(0, -1.f, -1.f, 1.f, 1.f, 0.f, 0.f, xfactor, 1.f, LorieBuffer_isRgba(buffer));
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    return true;
+}
+
+// Shows the generated frame now and the real one a display frame later, or only the real one while the generator
+// has no previous frame. The copies are upside down for drawRegion, which expects the root's row order.
+void Renderer::framegenPresent(uint64_t period, const GLint viewport[4], int bufferW, int bufferH, float sourceLeft, float sourceTop,
+                               float sourceWidth, float sourceHeight, float cursorX, float cursorY) {
+    Framegen *g = framegen;
+    uint64_t now = monotonicNs();
+    if (g->lastNs && now - g->lastNs > 3 * 2 * period)
+        afg_reset(&g->afg);
+    GLuint real = g->frame[g->current];
+    // drawRegion leaves its own filtering on what it drew; the generator samples bilinearly
+    for (GLuint t : g->frame) {
+        glBindTexture(GL_TEXTURE_2D, t);
+        afg_texture_params(GL_LINEAR);
+    }
+    // Client-side arrays drawRegion left enabled must not be read by the generator's attribute-less draws
+    GLuint attributes[] = {gv_pos, gv_coords, gv_pos_bgra, gv_coords_bgra};
+    for (GLuint a : attributes)
+        glDisableVertexAttribArray(a);
+    int generated = afg_process(&g->afg, g->frame[g->current ^ 1], real, g->out);
+    if (generated < 0) {
+        log("Xlorie: frame generation failed, the desktop is shown as usual\n");
+        framegenFailed = true;
+        state->framegenAllowed = false;
+    }
+
+    auto show = [&](GLuint texture) {
+        glViewport(0, 0, bufferW, bufferH);
+        glClearColor(0.f, 0.f, 0.f, 1.f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+        ndcTransform = transform;
+        auto w = (float) g->w, h = (float) g->h;
+        drawRegion(texture, -1.f, -1.f, 1.f, 1.f, sourceLeft / w, 1.f - sourceTop / h,
+                   (sourceLeft + sourceWidth) / w, 1.f - (sourceTop + sourceHeight) / h, false);
+        drawCursor(sourceWidth, sourceHeight, sourceLeft, sourceTop, cursorX, cursorY);
+        ndcTransform = 0;
+    };
+    static auto presentAt = (PFNEGLPRESENTATIONTIMEANDROIDPROC) eglGetProcAddress("eglPresentationTimeANDROID");
+    if (generated > 0) {
+        show(g->out);
+        if (eglSwapBuffers(egl_display, sfc) != EGL_TRUE)
+            printEglError("Failed to swap buffers", __LINE__);
+        // The X server's tick, and so this frame, follows a vsync closely: the generated frame makes the next refresh,
+        // the real one is held for the refresh after it.
+        if (presentAt)
+            presentAt(egl_display, sfc, (EGLnsecsANDROID) (now + period));
+    }
+    show(real);
+    if (eglSwapBuffers(egl_display, sfc) != EGL_TRUE)
+        printEglError("Failed to swap buffers", __LINE__);
+    g->lastNs = now;
+}
+
 void Renderer::redrawLocked(bool* waitingForBuffers) {
     float xfactor = 1.f;
     const LorieBuffer_Desc *desc = nullptr;
@@ -1350,12 +1495,21 @@ void Renderer::redrawLocked(bool* waitingForBuffers) {
     LorieBuffer_bindTexture(buffer);
     if (desc->type == LORIEBUFFER_FD)
         xfactor = (float) desc->width/(float) desc->stride;
-    ndcTransform = transform; // after the GPU copies above, which draw into pixmaps
-    drawRegion(0, -1.f, -1.f, 1.f, 1.f,
-               sourceLeft / (float) desc->width * xfactor, sourceTop / (float) desc->height,
-               (sourceLeft + sourceWidth) / (float) desc->width * xfactor,
-               (sourceTop + sourceHeight) / (float) desc->height,
-               LorieBuffer_isRgba(buffer));
+    GLint windowViewport[4];
+    glGetIntegerv(GL_VIEWPORT, windowViewport);
+    // While the X server paces clients for frame generation the root is only copied here; the frames are drawn
+    // after the lock is given back.
+    // The period is read once: the X server may stop frame generation as soon as the lock is given back
+    uint64_t framegenPeriod = state->framegenPeriodNs;
+    bool generating = framegenPeriod && framegenCopy(buffer, desc, xfactor);
+    if (!generating) {
+        ndcTransform = transform; // after the GPU copies above, which draw into pixmaps
+        drawRegion(0, -1.f, -1.f, 1.f, 1.f,
+                   sourceLeft / (float) desc->width * xfactor, sourceTop / (float) desc->height,
+                   (sourceLeft + sourceWidth) / (float) desc->width * xfactor,
+                   (sourceTop + sourceHeight) / (float) desc->height,
+                   LorieBuffer_isRgba(buffer));
+    }
     fence = eglCreateSyncKHR(egl_display, EGL_SYNC_FENCE_KHR, nullptr);
     glFlush();
 
@@ -1369,7 +1523,8 @@ void Renderer::redrawLocked(bool* waitingForBuffers) {
     }
 
     state->cursor.moved = FALSE;
-    drawCursor(sourceWidth, sourceHeight, sourceLeft, sourceTop, cursorX, cursorY);
+    if (!generating)
+        drawCursor(sourceWidth, sourceHeight, sourceLeft, sourceTop, cursorX, cursorY);
     ndcTransform = 0;
     glFlush();
 
@@ -1387,7 +1542,9 @@ void Renderer::redrawLocked(bool* waitingForBuffers) {
     }
     lorie_mutex_unlock(&state->lock, &state->lockingPid);
 
-    if (eglSwapBuffers(egl_display, sfc) != EGL_TRUE)
+    if (generating)
+        framegenPresent(framegenPeriod, windowViewport, bufferW, bufferH, sourceLeft, sourceTop, sourceWidth, sourceHeight, cursorX, cursorY);
+    else if (eglSwapBuffers(egl_display, sfc) != EGL_TRUE)
         printEglError("Failed to swap buffers", __LINE__);
 
     // Perform a little drawing operation to make sure the next buffer is ready on the next invocation of drawing
@@ -1497,6 +1654,9 @@ void Renderer::threadLoop() {
         }
         pthread_spin_unlock(&bufferLock);
 
+        if (state)
+            state->framegenAllowed = framegenEnabled && framegenSupported && !framegenFailed;
+
         pthread_cond_signal(&stateChangeFinishCond);
         pthread_mutex_unlock(&stateLock);
 
@@ -1534,6 +1694,7 @@ void Renderer::threadLoop() {
     glDeleteProgram(g_texture_program);
     glDeleteProgram(g_texture_program_bgra);
     glDeleteTextures(1, &cursor.id);
+    framegenRelease();
     if (gpuCopyFbo)
         glDeleteFramebuffers(1, &gpuCopyFbo);
     // The Renderer can be initialised again with a new context, which must not reuse these names.

@@ -40,8 +40,8 @@ typedef struct {
     guint32 dpi_serial;
     Pixmap wallpaper;
     int cursor_event;
-    int scale, render, return_sequence, rotation, fps;
-    GtkWidget *rotation_card;
+    int scale, render, return_sequence, rotation, fps, framegen;
+    GtkWidget *rotation_card, *framegen_card;
     gboolean mac_open_full;
     GtkWidget *fullscreen_bar, *fullscreen_reveal;
     gboolean hold; // a fullscreen window is up somewhere: xdesx keeps the X size across screen changes
@@ -383,7 +383,8 @@ static void refresh(Panel *p) {
         int lang=2, dark=0;
         p->rotation=-1;
         p->fps=0; // an older line has no limit field: Unlimited, not the previous screen's
-        sscanf(fields[3],"%d %d %d %d %d %d %d %d %d %d %d %d %d %d",&p->mouse,&p->pad,&p->limit,&p->reverse,&p->remember,&p->opened,&seq,&p->language,&lang,&p->appearance,&dark,&p->padprofile,&p->rotation,&p->fps);
+        p->framegen=-1; // -1: this GPU can not generate frames, the setting is not offered
+        sscanf(fields[3],"%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d",&p->mouse,&p->pad,&p->limit,&p->reverse,&p->remember,&p->opened,&seq,&p->language,&lang,&p->appearance,&dark,&p->padprofile,&p->rotation,&p->fps,&p->framegen);
         gboolean language_changed=lang!=ui_language;
         gboolean palette_changed=dark!=p->dark;
         const char *wire=g_strv_length(fields)>7?fields[7]:"";
@@ -474,6 +475,7 @@ static void refresh(Panel *p) {
         }
         if(p->settings && settings_changed) {
             gtk_widget_set_visible(p->rotation_card,p->rotation>=0);
+            gtk_widget_set_visible(p->framegen_card,p->framegen>=0);
             update_setting_values(p);
         }
     }

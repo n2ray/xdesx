@@ -44,6 +44,7 @@
 #include "drm_fourcc.h"
 #include "opaque.h"
 #include "propertyst.h"
+#include "windowstr.h"
 
 #include "lorie.h"
 
@@ -111,6 +112,9 @@ typedef struct {
     int rendererRelock;
 
     uint64_t vblank_interval;
+    // Frame generation pacing (lorieUpdateFramegen): read by the Choreographer's thread for the tick interval
+    volatile Bool framegen;
+    int frameCap; // the cap lorieConfigureNotify set, to put back when frame generation stops
     struct xorg_list vblank_queue;
     // Queued vblanks, for lorieFramesNeeded(): it runs on the Choreographer's thread and must not
     // walk a list the server thread is changing.
@@ -747,11 +751,47 @@ static void lorieBlockHandler(__unused void *data, __unused void *timeout) {
         pvfb->awaitRootDamage = FALSE;
 }
 
+static void lorieSetFrameCap(ScreenPtr pScreen, int cap);
+
+// XDesk: true when the topmost window that takes input covers the whole screen, a fullscreen game or video. Menus and
+// tooltips (override-redirect and smaller) are looked through, and so is the compositor's overlay, which takes no input.
+static Bool lorieFullscreenOnTop(ScreenPtr pScreen) {
+    WindowPtr w;
+    for (w = pScreen->root ? pScreen->root->firstChild : NULL; w; w = w->nextSib) {
+        RegionPtr input = wInputShape(w);
+        int bw = wBorderWidth(w);
+        if (!w->viewable || w->drawable.class == InputOnly || (input && !RegionNotEmpty(input)))
+            continue;
+        if (w->drawable.x - bw <= 0 && w->drawable.y - bw <= 0 &&
+            w->drawable.x + w->drawable.width + bw >= pScreen->width &&
+            w->drawable.y + w->drawable.height + bw >= pScreen->height)
+            return TRUE;
+        if (!w->overrideRedirect)
+            return FALSE;
+    }
+    return FALSE;
+}
+
+// XDesk: frame generation (GAMING.md §7). While the renderer allows it and a fullscreen window is on top, clients are
+// paced at half the display rate (vblank ticks, and the cap for xdesx's Vulkan layer); the renderer fills in the rest.
+static void lorieUpdateFramegen(void) {
+    struct lorie_shared_server_state *s = pvfb->state;
+    // ponytail: below a 50 Hz display the real frames would come at 25 or fewer, too far apart to fill in well
+    Bool active = s->framegenAllowed && pvfb->root.framerate >= 50 && lorieFullscreenOnTop(pScreenPtr);
+    if (active == pvfb->framegen)
+        return;
+    pvfb->framegen = active;
+    s->framegenPeriodNs = active ? 1000000000u / pvfb->root.framerate : 0;
+    lorieSetFrameCap(pScreenPtr, active ? (int) pvfb->root.framerate / 2 : pvfb->frameCap);
+    log(INFO, "frame generation %s at %u Hz", active ? "on" : "off", pvfb->root.framerate);
+}
+
 static Bool lorieRedraw(__unused ClientPtr pClient, __unused void *closure) {
     int status, nonEmpty;
     LoriePixmapPriv* priv;
     PixmapPtr root = pScreenPtr && pScreenPtr->root ? pScreenPtr->GetWindowPixmap(pScreenPtr->root) : NULL;
 
+    lorieUpdateFramegen();
     pvfb->awaitRootDamage = FALSE;
     lorieRequestLockRelease();
     pvfb->current_msc++;
@@ -1209,7 +1249,9 @@ void lorieChoreographerFrameCallback(long t, __unused AChoreographer* d) {
         // (a busy looper) pushed ticks past the margin, and a 60 Hz desktop on a 120 Hz phone got ~51 ticks a second.
         static uint64_t lastTick;
         uint64_t now = t > 0 ? (uint64_t) t / 1000 : GetTimeInMicros();
-        if (now - lastTick >= pvfb->vblank_interval - pvfb->vblank_interval / 8) {
+        // Frame generation: clients run at half the rate, the renderer shows a generated frame in between
+        uint64_t interval = pvfb->framegen ? 2 * pvfb->vblank_interval : pvfb->vblank_interval;
+        if (now - lastTick >= interval - interval / 8) {
             lastTick = now;
             QueueWorkProc(lorieRedraw, NULL, NULL);
             lorieWakeServer();
@@ -1354,7 +1396,12 @@ void lorieConfigureNotify(int width, int height, int framerate, int frameCap, in
     }
 
     // The cap in force is the paced rate whenever a limit holds (the app sends min(display rate, limit) for both)
-    lorieSetFrameCap(pScreen, frameCap > 0 ? framerate : 0);
+    pvfb->frameCap = frameCap > 0 ? framerate : 0;
+    lorieSetFrameCap(pScreen, pvfb->frameCap);
+    // A new rate: frame generation starts again from it on the next tick
+    pvfb->framegen = FALSE;
+    if (pvfb->state)
+        pvfb->state->framegenPeriodNs = 0;
 }
 
 void InitOutput(ScreenInfo * screen_info, int argc, char **argv) {

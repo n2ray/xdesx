@@ -33,6 +33,7 @@ final class XdesxPanelState {
     private String battery = "电量未知", previous = "";
     int mouseSpeed,padSpeed,limit,opened,returnSequence;
     boolean reverse,remember,macTracking;
+    boolean framegen; // frame generation on fullscreen windows (GAMING.md §7), offered where the GPU can do it
     String layoutKey="default";
     int language, appearance;
     int rotation = -1; // Only offered on a wired display with a connected controller.
@@ -56,6 +57,7 @@ final class XdesxPanelState {
         mouseSpeed=prefs.getInt("mouse",100);
         padSpeed=prefs.getInt("pad",100);
         macTracking=prefs.getBoolean("macTracking",true);
+        framegen=prefs.getBoolean("framegen",false);
         limit=prefs.getInt("limit",3);
         reverse=prefs.getBoolean("reverse",false);
         remember=prefs.getBoolean("remember",true);
@@ -134,7 +136,7 @@ final class XdesxPanelState {
     }
     void saveOptions() {
         prefs.edit().putInt("language",language).putInt("appearance",appearance).putInt("mouse",mouseSpeed).putInt("pad",padSpeed).putInt("limit",limit)
-            .putBoolean("macTracking",macTracking).putBoolean("reverse",reverse).putBoolean("remember",remember).apply();
+            .putBoolean("macTracking",macTracking).putBoolean("reverse",reverse).putBoolean("remember",remember).putBoolean("framegen",framegen).apply();
         publish();
     }
     void save() {
@@ -237,7 +239,7 @@ final class XdesxPanelState {
         if (effectiveLanguage==1) power=power.replace("充电","Charging").replace("电量未知","Battery unavailable").replace("电量","Battery");
         if (effectiveLanguage==3) power=power.replace("电","電");
         String state = scale+"\n"+render+"\n"+connection+"     "+battery+"     "+date+"\t"+
-            DateFormat.getTimeFormat(context).format(now)+"\n"+mouseSpeed+" "+padSpeed+" "+limit+" "+(reverse?1:0)+" "+(remember?1:0)+" "+opened+" "+returnSequence+" "+language+" "+effectiveLanguage+" "+appearance+" "+(dark?1:0)+" "+(macTracking?1:0)+" "+rotation+" "+fps+"\n"+layoutKey+"\n"+tooltip+"\n"+imeName.replaceAll("[\r\n]"," ")+"\n"+Style.desktopPalette+"\n"+bars+" "+volume+" "+max+" "+(audio.isVolumeFixed()?1:0)+"\n"+power;
+            DateFormat.getTimeFormat(context).format(now)+"\n"+mouseSpeed+" "+padSpeed+" "+limit+" "+(reverse?1:0)+" "+(remember?1:0)+" "+opened+" "+returnSequence+" "+language+" "+effectiveLanguage+" "+appearance+" "+(dark?1:0)+" "+(macTracking?1:0)+" "+rotation+" "+fps+" "+(LorieView.framegenSupported()?(framegen?1:0):-1)+"\n"+layoutKey+"\n"+tooltip+"\n"+imeName.replaceAll("[\r\n]"," ")+"\n"+Style.desktopPalette+"\n"+bars+" "+volume+" "+max+" "+(audio.isVolumeFixed()?1:0)+"\n"+power;
         if (state.equals(previous)) return;
         Path tmp = new File(dir,"panel-state.tmp").toPath();
         try {

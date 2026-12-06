@@ -898,6 +898,12 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, __unused void *reserved) {
             {"markUserActivity", "()V", (void *) +[](__unused JNIEnv* env, __unused jclass clazz) {
                 lastInputTimestampMs = nowMs();
             }},
+            {"setFramegen", "(Z)V", (void *) +[](__unused JNIEnv* env, __unused jclass clazz, jboolean enabled) {
+                rendererSetFramegen(enabled);
+            }},
+            {"framegenSupported", "()Z", (void *) +[](__unused JNIEnv* env, __unused jclass clazz) -> jboolean {
+                return rendererFramegenSupported();
+            }},
     };
     vm->AttachCurrentThread(&env, nullptr);
     jclass cls = env->FindClass("com/termux/x11/LorieView");

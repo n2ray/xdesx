@@ -68,6 +68,9 @@ void registerCmdEntryPointNatives(JNIEnv *env);
 void lorieListenForKnocks(int port, const char *tag);
 
 __unused void rendererTestCapabilities(int* legacy_drawing, int* gpu_present_disabled, int* renderer_relock);
+// Frame generation (renderer.cpp): the setting, and whether this GPU can do it (known once a renderer has started)
+void rendererSetFramegen(bool enabled);
+bool rendererFramegenSupported(void);
 int rendererRelockProbeChild(int fd);
 
 static inline __always_inline void lorie_mutex_lock(pthread_mutex_t* mutex, pid_t* lockingPid, int connFd) {
@@ -246,7 +249,7 @@ typedef struct {
  * Bump LORIE_SHARED_STATE_VERSION whenever struct lorie_shared_server_state (or anything in it) changes.
  */
 #define LORIE_SHARED_STATE_MAGIC 0x4b534458u /* "XDSK" */
-#define LORIE_SHARED_STATE_VERSION 1u
+#define LORIE_SHARED_STATE_VERSION 2u
 
 struct lorie_shared_server_state {
     // Set by the X server once the state is mapped: LORIE_SHARED_STATE_MAGIC, _VERSION and sizeof(the state).
@@ -316,6 +319,14 @@ struct lorie_shared_server_state {
         // Signals to renderer to update cursor's texture or its coordinates
         volatile uint8_t updated, moved, visible;
     } cursor;
+
+    /*
+     * Frame generation (adreno-framegen). The renderer sets framegenAllowed while the setting is on and the GPU can do
+     * it. The X server then paces clients at half the display rate while a window covers the whole screen, and sets
+     * framegenPeriodNs to the display's frame time; the renderer shows a generated frame between every two real ones.
+     */
+    volatile uint8_t framegenAllowed;
+    volatile uint32_t framegenPeriodNs;
 };
 
 #ifdef __cplusplus
@@ -381,6 +392,13 @@ struct Renderer {
 
     // FBO used to blit deferred Present "copy" entries (see lorieTryScheduleGpuCopy) into the root texture.
     GLuint gpuCopyFbo = 0;
+
+    // Frame generation (renderer.cpp, renderer thread only). Null until the X server first asks for it.
+    struct Framegen *framegen = nullptr;
+    bool framegenCopy(LorieBuffer *buffer, const LorieBuffer_Desc *desc, float xfactor);
+    void framegenPresent(uint64_t period, const GLint viewport[4], int bufferW, int bufferH, float sourceLeft, float sourceTop,
+                         float sourceWidth, float sourceHeight, float cursorX, float cursorY);
+    void framegenRelease();
 
     GLuint g_texture_program = 0, gv_pos = 0, gv_coords = 0;
     GLuint g_texture_program_bgra = 0, gv_pos_bgra = 0, gv_coords_bgra = 0;

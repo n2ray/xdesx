@@ -58,3 +58,25 @@ INPUT.md §15 写着「手柄不在范围内」，指的是 XDesk 不转发手�
 - 一碰手机屏，焦点就回手机，键盘跟着回去。
 
 所以实现可以很小：Ctrl+Alt+G = 注入服务放开独占（继续只读听 Ctrl+Alt+G）+ `focusDisplay(外屏)` + 藏起 XDesk 的光标；退出 = 重新独占 + 恢复。§3 的设计不变，只是不依赖指针捕获。
+
+## 7. Ubuntu 全屏游戏插帧（2026-12-06）
+
+用的是 n2ray/adreno-framegen（v0.2.0，在 `lorie/src/main/cpp/lorie/adreno-framegen/`，只从测过的 tag 复制，不在这里改）。高通的 `GL_QCOM_motion_estimation` 估算运动，库按前后两张真帧生成中间帧。目的是降温：游戏只渲染一半的帧，屏幕上的帧率不变。
+
+- **开关：** 设置 › 显示 ›「插帧（全屏游戏）」，全局一个，默认关。只在渲染器的 GLES 3 上下文有这个扩展时才显示（`LorieView.framegenSupported()`，面板状态行最后一个数字是 -1 / 0 / 1）。
+- **什么时候生效：** 渲染器在共享状态里写 `framegenAllowed`（开关打开、GPU 支持、没有失败过）。X 每个 tick 看最上面那个接受输入的窗口是不是盖满整个屏，看的时候跳过菜单和提示（override-redirect、比屏小），也跳过合成器的 overlay（它不接受输入）。屏幕刷新率要不低于 50 Hz。三个条件都满足时：
+  - X 的 vblank 每两个刷新才走一格，`_XDESX_FRAME_CAP` 也降到一半，不等 vblank 的 Vulkan 程序同样被 xdesx 的层限住；
+  - X 把刷新周期写进 `framegenPeriodNs`。
+  - 例：帧率上限 60 → 游戏 30 → 屏幕 60。
+- **渲染器：**
+  - 把根窗口拷到两张 RGBA8 纹理里轮流用，调用 `afg_process`；
+  - 先显示中间帧，再用 `eglPresentationTimeANDROID` 把真帧排到一个刷新周期之后；
+  - 光标两帧里都画，不参与插帧；
+  - 两张真帧之间隔了 6 个刷新以上（暂停、刚开始），就把历史清掉重来；
+  - 库失败一次，这个进程里就不再用，X 回到全速。
+- **代价：** 操作延迟大约多一张真帧（30 帧时约 33 ms）。全屏期间光标跟着 X 的节拍，也是半频。
+- **可调：** `debug.xdesx.framegen.scale=1|2` 决定运动估算用的亮度图的缩小倍数。默认超过 720p 用 2。
+- **要测的：**
+  - 用 town 测：上限 60，开和关两种情况下的 SoC 温度和画面帧率；
+  - 竖屏和横屏手机、外接屏各测一遍（DISPLAY 的交接矩阵）；
+  - 全屏进出时 X 的节拍有没有跟着切换（logcat 里的 `frame generation on/off`）。

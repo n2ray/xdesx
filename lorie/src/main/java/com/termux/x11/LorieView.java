@@ -1074,6 +1074,10 @@ public class LorieView extends SurfaceView implements InputStub {
 
     @CriticalNative public static native long getLastInputTimestamp();
     @CriticalNative public static native void markUserActivity();
+    /** Frame generation on fullscreen windows (GAMING.md §7); ignored where framegenSupported() is false. */
+    @FastNative public static native void setFramegen(boolean enabled);
+    /** Whether this GPU can generate frames; false until a renderer has started. */
+    @FastNative public static native boolean framegenSupported();
 
     static {
         System.loadLibrary("Xlorie");

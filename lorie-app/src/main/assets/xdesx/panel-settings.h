@@ -341,6 +341,12 @@ static void settings_contents(Panel *p) {
     const int rates[]={0,30,60,120};
     const char *rn[]={T("自动"),"30","60","120"}; // 0: the screen's own refresh rate, not "no limit"
     setting_row(view,T("帧率上限"),"fps",rates,rn,4,&p->fps);
+    // Offered only where the GPU can do it (Snapdragon with GL_QCOM_motion_estimation): GAMING.md §7
+    p->framegen_card=choice_card(view,T("插帧（全屏游戏）"),"framegen",yesno,yn,NULL,2,&p->framegen);
+    gtk_box_pack_start(GTK_BOX(p->framegen_card),notification_label(T("全屏时游戏按帧率上限的一半渲染，中间帧由 GPU 生成：画面帧率不变，手机更凉。游戏要开垂直同步或限帧；操作延迟多约一帧。")),FALSE,FALSE,0);
+    gtk_widget_show_all(p->framegen_card);
+    gtk_widget_set_no_show_all(p->framegen_card,TRUE);
+    gtk_widget_set_visible(p->framegen_card,p->framegen>=0);
     const int rotations[]={0,1,2,3};
     const char *angles[]={"0°","90°","180°","270°"};
     p->rotation_card=choice_card(view,T("外屏旋转"),"rotate",rotations,angles,NULL,4,&p->rotation);

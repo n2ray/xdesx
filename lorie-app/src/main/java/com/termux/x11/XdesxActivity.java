@@ -1095,6 +1095,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         leaveFullscreenOnChange=getSharedPreferences("xdesx-phone",MODE_PRIVATE).getBoolean("leave-fullscreen",false);
         panel=new XdesxPanelState(this, () -> { if (linux != null) linux.regionSourceChanged(); }, this::keyboardEnvironmentChanged);
         pad.setMacTracking(panel.macTracking);
+        LorieView.setFramegen(panel.framegen);
         functionKeys=new PhoneFunctionKeys(layout,pad,phoneViewport,this::functionKey,this::phoneText,getString(com.termux.x11.app.R.string.xu_move_keys));
         controls=new XdesxPhoneControls(this,column,functionKeys,new XdesxPhoneControls.Actions() {
             public boolean canStartPhoneDesktop(){return external<0 && !phoneMode && displays!=null && output()==null;}
@@ -1872,6 +1873,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             case "limit": panel.limit=value; panel.saveOptions(); return;
             case "fps": if (savedRender!=0) revertRender.run(); // save() must not keep a render % on trial
                 panel.fps=value; panel.save(); capDesktop(); return;
+            case "framegen": panel.framegen=value==1; LorieView.setFramegen(panel.framegen); panel.saveOptions(); return;
             case "reverse": panel.reverse=value==1; panel.saveOptions(); return;
             case "remember": panel.remember=value==1; panel.saveOptions(); return;
         }
