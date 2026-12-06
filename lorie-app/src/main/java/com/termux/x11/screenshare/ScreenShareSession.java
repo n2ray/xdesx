@@ -715,8 +715,6 @@ public final class ScreenShareSession {
                         return false;
                     }
                 };
-                com.termux.x11.XdesxApp desktop = context instanceof com.termux.x11.XdesxApp
-                        ? (com.termux.x11.XdesxApp)context : null;
                 boolean sharing = hub.on();
                 try {
                     if (sharing) {
@@ -724,7 +722,6 @@ public final class ScreenShareSession {
                             if (!closed && direct == d) hub.put(text, clipboard);
                         };
                         hub.joinScreen(clipboard, "screen:" + host.id);
-                        if (desktop != null) desktop.macClipboardSession(true);
                         d.records.send(DirectSession.b(0x15,0,0,1,0,0,0,0));
                     }
                     r.run(reader, 0, this::frame);
@@ -736,7 +733,6 @@ public final class ScreenShareSession {
                     if (sharing) {
                         d.clipboardChanged = null;
                         hub.leave(clipboard);
-                        if (desktop != null) desktop.macClipboardSession(false);
                     }
                 }
             }

@@ -38,24 +38,18 @@ public final class XdesxApp extends LorieApp implements Application.ActivityLife
         res.updateConfiguration(config,res.getDisplayMetrics());
     }
     private IInjector clipboardInjector;
-    private int clipboardSessions;
 
+    /** The phone's copies reach Ubuntu and every Mac through the injector's watch, also while an Android window inside
+     * the desktop has the focus and xdesx itself cannot read the clipboard. */
     synchronized void clipboardInjector(IInjector injector) {
         clipboardInjector = injector;
         syncLoginKeyboard();
-        if (clipboardSessions > 0) watchClipboard(true);
-    }
-
-    public synchronized void macClipboardSession(boolean open) {
-        if (open) {
-            if (++clipboardSessions == 1) watchClipboard(true);
-        } else if (--clipboardSessions == 0) watchClipboard(false);
-    }
-
-    private void watchClipboard(boolean enable) {
-        if (clipboardInjector == null) return;
-        try { clipboardInjector.watchClipboard(enable); }
-        catch (android.os.RemoteException e) { android.util.Log.w("XDesX","Clipboard listener unavailable",e); }
+        if (injector == null) return;
+        try {
+            injector.watchClipboard(true);
+            ShareHub hub = ShareHub.peek();
+            if (hub != null) hub.phone(injector.clipboardText());
+        } catch (android.os.RemoteException | RuntimeException e) { android.util.Log.w("XDesX","Clipboard listener unavailable",e); }
     }
 
     // Display ids identify a connection. Keep denials across controller recreation, and
