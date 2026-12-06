@@ -4,12 +4,17 @@
  * portal shows to Chrome and Firefox and pw-v4l2 to V4L2 programs.
  *
  * The phone side is XDesk's LinuxCamera. It connects to /tmp/xdesk-camera.sock; while a consumer streams a node this
- * sends "start <cam> <width> <height>", when none does any more "stop <cam>". XDesk answers with a memfd
- * ("buf <cam> <bytes>", the descriptor attached) that it writes the camera's YUV 4:2:0 planes into, as Android gives
- * them (any size, strides, interleaving), and one line per frame saying where they are and how to turn them upright:
- * "f <cam> <offset> <width> <height> <rotation> <y-stride> <u-offset> <v-offset> <uv-stride> <uv-pixel-stride>".
- * Here they are rotated, fitted (black bars when the aspect differs) and converted into the negotiated format in the
- * one copy into PipeWire's buffer. No frame data goes through the socket.
+ * sends "start <cam> <width> <height> <format>" (format NV12, I420 or YUY2, as negotiated), when none does any more
+ * "stop <cam>". XDesk answers with a memfd ("buf <cam> <bytes>", the descriptor attached) and one line per frame:
+ * - "p <cam> <offset> <width> <height> <format>": the frame is ready at offset exactly as PipeWire's buffer wants it
+ *   (rotated, fitted and converted on the phone's GPU; planes back to back, luma stride = width). Only copied here,
+ *   and only when width, height and format are the ones negotiated now (else dropped: a frame from before a change).
+ * - "f <cam> <offset> <width> <height> <rotation> <y-stride> <u-offset> <v-offset> <uv-stride> <uv-pixel-stride>":
+ *   the camera's YUV 4:2:0 planes as Android gives them (any size, strides, interleaving: XDesk's fallback when its
+ *   GPU path cannot, and all an XDesk older than the format word sends). Rotated, fitted (black bars when the aspect
+ *   differs) and converted here, in the one copy into PipeWire's buffer.
+ * An older XDesk reads only the three numbers of "start" and sends "f"; an older xdesk-camera names no format, and
+ * XDesk then never sends it "p" (which it would ignore anyway). No frame data goes through the socket.
  *
  * Model: PipeWire's examples/video-src.c. Build: cc -O2 xdesk-camera.c $(pkg-config --cflags --libs libpipewire-0.3)
  */
@@ -46,7 +51,8 @@ struct cam {
     int have_fmt, streaming;
     uint8_t *shm;
     size_t shm_size;
-    int pending;
+    int pending;  /* 1: an "f" frame to convert, 2: a "p" frame to copy from poff */
+    long poff;
     uint64_t seq;
     struct frame f;
     /* source offsets per output row (A) and column (B), luma and chroma; -1: black. Rebuilt when the geometry changes */
@@ -79,10 +85,17 @@ static void say(const char *fmt, ...)
     if (client >= 0 && n > 0) send(client, buf, (size_t)n, MSG_NOSIGNAL | MSG_DONTWAIT);
 }
 
+static const char *fmt_name(uint32_t fmt)
+{
+    return fmt == SPA_VIDEO_FORMAT_NV12 ? "NV12" : fmt == SPA_VIDEO_FORMAT_I420 ? "I420"
+        : fmt == SPA_VIDEO_FORMAT_YUY2 ? "YUY2" : "?";
+}
+
 static void ask(int i)
 {
     struct cam *c = &cams[i];
-    if (c->streaming && c->have_fmt) say("start %d %u %u\n", i, c->fmt.size.width, c->fmt.size.height);
+    if (c->streaming && c->have_fmt)
+        say("start %d %u %u %s\n", i, c->fmt.size.width, c->fmt.size.height, fmt_name(c->fmt.format));
     else say("stop %d\n", i);
 }
 
@@ -228,11 +241,18 @@ static void on_process(void *data)
     if (!c->pending || !c->have_fmt || !c->shm) return;
     struct pw_buffer *b = pw_stream_dequeue_buffer(c->stream);
     if (!b) return;  /* the consumer holds them all: this frame is skipped */
+    int kind = c->pending;
     c->pending = 0;
     struct spa_data *d = &b->buffer->datas[0];
     uint32_t W = c->fmt.size.width, H = c->fmt.size.height;
     size_t size = frame_size(W, H, c->fmt.format);
-    long stride = d->data && d->maxsize >= size ? convert(c, d->data, W, H, c->fmt.format) : 0;
+    long stride = 0;
+    if (d->data && d->maxsize >= size && kind == 2) {
+        memcpy(d->data, c->shm + c->poff, size);
+        stride = c->fmt.format == SPA_VIDEO_FORMAT_YUY2 ? W * 2 : W;
+    } else if (d->data && d->maxsize >= size) {
+        stride = convert(c, d->data, W, H, c->fmt.format);
+    }
     d->chunk->offset = 0;
     d->chunk->size = stride ? (uint32_t)size : 0;
     d->chunk->stride = (int32_t)stride;
@@ -285,10 +305,10 @@ static void on_param_changed(void *data, uint32_t id, const struct spa_pod *para
         SPA_PARAM_BUFFERS_stride, SPA_POD_Int((int32_t)(c->fmt.format == SPA_VIDEO_FORMAT_YUY2 ? W * 2 : W)),
         SPA_PARAM_BUFFERS_dataType, SPA_POD_CHOICE_FLAGS_Int((1 << SPA_DATA_MemFd) | (1 << SPA_DATA_MemPtr)));
     pw_stream_update_params(c->stream, params, 2);
-    fprintf(stderr, "%s: %ux%u %s\n", c->name, W, H,
-            c->fmt.format == SPA_VIDEO_FORMAT_NV12 ? "NV12" : c->fmt.format == SPA_VIDEO_FORMAT_I420 ? "I420" : "YUY2");
-    /* Another size while streaming: XDesk picks the camera's size again */
-    if (c->streaming && (!had || old.size.width != W || old.size.height != H)) ask((int)(c - cams));
+    fprintf(stderr, "%s: %ux%u %s\n", c->name, W, H, fmt_name(c->fmt.format));
+    /* Another size or format while streaming: XDesk picks the camera's size again, and makes frames in this format */
+    if (c->streaming && (!had || old.size.width != W || old.size.height != H || old.format != c->fmt.format))
+        ask((int)(c - cams));
 }
 
 static const struct pw_stream_events stream_events = {
@@ -318,15 +338,30 @@ static int frame_fits(const struct cam *c, const struct frame *f)
         && f->off + f->vo + c_end <= (long long)c->shm_size;
 }
 
+/* A "p" frame has the negotiated size and format and lies inside the memory XDesk gave */
+static int packed_fits(const struct cam *c, long off, long w, long h, const char *fmt)
+{
+    return c->shm && c->have_fmt && w == (long)c->fmt.size.width && h == (long)c->fmt.size.height
+        && !strcmp(fmt, fmt_name(c->fmt.format)) && off >= 0
+        && (size_t)off <= c->shm_size
+        && frame_size(c->fmt.size.width, c->fmt.size.height, c->fmt.format) <= c->shm_size - (size_t)off;
+}
+
 static void handle(const char *s)
 {
     int i;
-    long size;
+    long size, off, w, h;
+    char fmt[8];
     struct frame f;
     if (parse_frame(s, &i, &f)) {
         if (i < 0 || i > 1 || !cams[i].shm || !frame_fits(&cams[i], &f)) return;
         cams[i].f = f;
         cams[i].pending = 1;
+        pw_stream_trigger_process(cams[i].stream);
+    } else if (sscanf(s, "p %d %ld %ld %ld %7s", &i, &off, &w, &h, fmt) == 5) {
+        if (i < 0 || i > 1 || !packed_fits(&cams[i], off, w, h, fmt)) return;
+        cams[i].poff = off;
+        cams[i].pending = 2;
         pw_stream_trigger_process(cams[i].stream);
     } else if (sscanf(s, "buf %d %ld", &i, &size) == 2 && i >= 0 && i <= 1 && size > 0 && pending_fd >= 0) {
         drop_shm(&cams[i]);
