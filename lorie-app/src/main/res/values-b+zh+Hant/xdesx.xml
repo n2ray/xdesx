@@ -45,6 +45,7 @@
     <string name="xu_window_limit">已達到 Android 應用程式視窗上限（%1$d）。請先關閉一個 Android 視窗，或在設定中調整上限。</string>
     <string name="xu_wireless_pairing_failed">無法開啓無線配對：</string>
     <string name="xu_application">應用程式</string>
+    <string name="xu_storage_after_restart">重啟 Ubuntu 後手機存儲才會出現在 /mnt/phone：關閉 Ubuntu 裡的程序，或在設置裡重啟 Ubuntu。</string>
     <string name="xu_guest_busy">Linux 應用程式仍在關閉，請稍後再試。</string>
     <string name="xu_ime_phone_target">請點選外接螢幕上應用程式的輸入欄位，以手機鍵盤輸入。</string>
     <string name="xu_ime_external_target">輸入法已切回外接螢幕。</string>

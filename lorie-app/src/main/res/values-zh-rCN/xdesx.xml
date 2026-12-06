@@ -45,6 +45,7 @@
     <string name="xu_window_limit">已达到安卓应用窗口上限（%1$d）。请先关闭一个安卓窗口，或在设置中调整上限。</string>
     <string name="xu_wireless_pairing_failed">无法开启无线配对：</string>
     <string name="xu_application">应用</string>
+    <string name="xu_storage_after_restart">重启 Ubuntu 后手机存储才会出现在 /mnt/phone：关闭 Ubuntu 里的程序，或在设置里重启 Ubuntu。</string>
     <string name="xu_guest_busy">Linux 应用仍在关闭，请稍后重试。</string>
     <string name="xu_ime_phone_target">请轻点外屏应用的输入框，使用手机键盘输入。</string>
     <string name="xu_ime_external_target">输入法已切回外屏。</string>

@@ -116,8 +116,28 @@ final class XdesxLinux implements AutoCloseable {
         });
     }
 
+    private Boolean storageGranted;
+
     void storageStatus() {
-        submit(() -> publish("ubuntu-storage", android.os.Environment.isExternalStorageManager() ? "1" : "0"));
+        submit(() -> {
+            boolean now = android.os.Environment.isExternalStorageManager();
+            publish("ubuntu-storage", now ? "1" : "0");
+            Boolean was = storageGranted;
+            storageGranted = now;
+            if (was != null && !was && now) phoneStorageGranted();
+        });
+    }
+
+    /** Burrow maps the phone's storage when the session starts: one already running gets it by a restart, done here
+     * while no program of the user's runs, else left to the user. (Revoking needs nothing: Android ends the app.) */
+    private void phoneStorageGranted() throws IOException, InterruptedException {
+        synchronized (this) { if (session == null || !session.isAlive()) return; }
+        if (linux.guestProgramsRunning()) {
+            error.accept(context.getString(com.termux.x11.app.R.string.xu_storage_after_restart));
+            return;
+        }
+        stopGuestForMaintenance();
+        startSession();
     }
 
     private void refreshApps() throws IOException { refreshApps(false); }

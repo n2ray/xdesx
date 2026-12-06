@@ -45,6 +45,7 @@
     <string name="xu_window_limit">Android window limit reached (%1$d). Close an Android window or change the limit in Settings.</string>
     <string name="xu_wireless_pairing_failed">Wireless pairing failed: </string>
     <string name="xu_application">Application</string>
+    <string name="xu_storage_after_restart">Phone storage appears in Ubuntu (/mnt/phone) once Ubuntu restarts: close its programs, or restart Ubuntu in Settings.</string>
     <string name="xu_guest_busy">Linux is still closing. Try again in a moment.</string>
     <string name="xu_ime_phone_target">Tap the text field on the external display to type with the phone keyboard.</string>
     <string name="xu_ime_external_target">Input method returned to the external display.</string>

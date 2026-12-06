@@ -1485,6 +1485,33 @@ final class BuiltinLinux {
     }
 
     /** Our uid's processes that are the built-in Linux: Burrow runs every program in the container as itself. */
+    /** What xdesx's desktop and Ubuntu's base session run; anything else of this app's user is a program the user opened. */
+    // ponytail: a name list, so an unknown helper counts as a program; the cost is a notice instead of a restart
+    private static final java.util.Set<String> BASE_PROCESSES = new java.util.HashSet<>(java.util.Arrays.asList(
+            "sh", "bash", "sleep", "stdbuf", "xprop", "pactl", "dbus-daemon", "dbus-run-sessio", "xfconfd", "xfwm4",
+            "xfce4-panel", "xdesx-x11", "xdesx-window", "xdesx-accessibl", "xdesk-camera", "libburrow.so",
+            "libtermux_va.so", "pipewire", "wireplumber", "pipewire-pulse", "at-spi-bus-laun", "at-spi2-registr",
+            "xdg-permission-", "xdg-desktop-por", "xdg-document-po", "gvfsd", "gvfsd-fuse", "dconf-service",
+            "sshd", "sshd-session"));
+
+    boolean guestProgramsRunning() {
+        int me = android.os.Process.myPid(), uid = android.os.Process.myUid();
+        File[] procs = new File("/proc").listFiles();
+        if (procs == null) return true;
+        for (File p : procs) {
+            int pid;
+            try { pid = Integer.parseInt(p.getName()); } catch (NumberFormatException e) { continue; }
+            if (pid == me) continue;
+            try {
+                if (Os.stat(p.getPath()).st_uid != uid) continue;
+                String comm = new String(java.nio.file.Files.readAllBytes(new File(p, "comm").toPath()),
+                        StandardCharsets.UTF_8).trim();
+                if (!BASE_PROCESSES.contains(comm)) return true;
+            } catch (ErrnoException | IOException gone) { /* ended meanwhile */ }
+        }
+        return false;
+    }
+
     private List<Integer> ours() {
         List<Integer> out = new ArrayList<>();
         String burrow = burrow();
