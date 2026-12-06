@@ -266,8 +266,7 @@ final class BuiltinLinux {
         new Thread(() -> {
             boolean ok = false;
             try {
-                ok = installNow(true);
-                if (ok) installCore();
+                ok = installNow(true) && installCore();
             } catch (Throwable t) {
                 fail(c.getString(R.string.xd_bl_install_failed), t);
             }
@@ -293,7 +292,6 @@ final class BuiltinLinux {
             File skel = new File(rootfs, "etc/skel");
             run(null, "/system/bin/cp", "-a", (skel.isDirectory() ? skel : new File(rootfs, "root")).getPath() + "/.", home.getPath());
         }
-        new FileOutputStream(new File(rootfs, ".xdesk-ok")).close();
         return true;
     }
 
@@ -429,8 +427,7 @@ final class BuiltinLinux {
             try {
                 stopNow();
                 disableSshForMaintenance();
-                ok = installNow(keepHome);
-                if (ok) installCore();
+                ok = installNow(keepHome) && installCore();
             } catch (Throwable t) {
                 fail(c.getString(R.string.xd_bl_install_failed), t);
             }
@@ -1024,10 +1021,10 @@ final class BuiltinLinux {
     /**
      * The install's third step, after unpacking: xdesx's core (xdesk-core: the user, PipeWire, python3 for the app
      * launcher, the GPU drivers) and the file chooser, so the first desktop start finds a complete system instead of
-     * installing them while the user waits on a program. Without network the install still ends (the next desktop
-     * start tries again) and says so.
+     * installing them while the user waits on a program. Ubuntu counts as installed (.xdesk-ok) only after it: a
+     * failure is a failed install, retried from the kept image.
      */
-    private void installCore() throws InterruptedException {
+    private boolean installCore() throws IOException, InterruptedException {
         set(State.INSTALLING, c.getString(R.string.xd_bl_installing_core));
         int exit;
         try {
@@ -1040,7 +1037,10 @@ final class BuiltinLinux {
         if (exit != 0) {
             error = c.getString(R.string.xd_bl_core_failed);
             appendLog("ERROR " + error);
+            return false;
         }
+        new FileOutputStream(new File(rootfs, ".xdesk-ok")).close();
+        return true;
     }
 
     /** @param shows whether the state says it is updating (a desktop's start); SSH alone changes no state */
@@ -1080,7 +1080,6 @@ final class BuiltinLinux {
         if (shown) set(State.STARTING, c.getString(R.string.xd_bl_starting_x));
         int exit = p.isAlive() ? -1 : p.exitValue();
         if (exit != 0) appendLog("xdesk-update: exit " + exit);
-        else if (c.getString(R.string.xd_bl_core_failed).equals(error)) error = null;  // a later start installed it
         return exit;
     }
 

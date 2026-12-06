@@ -90,7 +90,7 @@ final class XdesxLinux implements AutoCloseable {
             boolean installing = state == BuiltinLinux.State.INSTALLING || state == BuiltinLinux.State.STOPPING;
             String status = installed ? context.getString(com.termux.x11.app.R.string.xu_installed) : context.getString(com.termux.x11.app.R.string.xu_not_installed);
             if (installing && linux.progress() != null) status = linux.progress();
-            else if (linux.error() != null) status = linux.error();
+            else if (!installed && linux.error() != null) status = linux.error();
             boolean cancelled = linux.downloadCancelled();
             if (cancelled) status = installing ? context.getString(com.termux.x11.app.R.string.xu_canceling_download) : context.getString(com.termux.x11.app.R.string.xu_download_paused_you_can_resume_it_at_any_time);
             String phase = linux.canCancelDownload() ? "busy-download" : installing ? "busy"
