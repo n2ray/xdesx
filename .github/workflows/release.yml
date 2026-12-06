@@ -227,6 +227,11 @@ jobs:
         [ -n "$KEYSTORE_B64" ] || { echo "The XDESK_KEYSTORE_B64 secret is missing: refusing to build a release"; exit 1; }
         echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/xdesk-release.jks"
         echo "XDESK_KEYSTORE=$RUNNER_TEMP/xdesk-release.jks" >> "$GITHUB_ENV"
+    # The pinned Termux debs: Termux deletes a build once a newer one is out, so keep what was fetched (checksummed)
+    - uses: actions/cache@v5
+      with:
+        path: /tmp/xdesx-pkgs
+        key: xdesx-pkgs-${{ hashFiles('tools/xdesx/packages.lock.json') }}
     - name: Install decoration rasterizer
       run: python3 -c "from PIL import Image" || python3 -m pip install Pillow==11.3.0
     - name: Build
