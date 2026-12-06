@@ -349,7 +349,8 @@ final class XdesxLinux implements AutoCloseable {
                 keys.clear();
                 publish("ubuntu-apps","");
                 listed=false;
-                if (verb.equals("reset")) linux.reset(true); else linux.removeAll();
+                // A reset is a clean Ubuntu: a kept home held configuration of programs that were gone (owner, 6 December)
+                if (verb.equals("reset")) linux.reset(false); else linux.removeAll();
                 return;
             }
             if (verb.equals("restart")) {

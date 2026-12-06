@@ -301,7 +301,7 @@ static void confirm_linux(GtkButton *button,Panel *p) {
         GTK_MESSAGE_QUESTION,GTK_BUTTONS_NONE,"%s",restarting?T("重启 Ubuntu？"):removing?T("删除 Ubuntu 应用环境？"):T("重置 Ubuntu 系统？"));
     gtk_widget_set_name(dialog,"xdesx-settings");
     gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dialog),"%s",restarting?T("所有打开的 Linux 应用将关闭，请先保存工作。安卓和 Mac 窗口会保留。"):removing?
-        T("将关闭 Linux 应用，删除系统、主目录中的文件和已下载的镜像。"):T("将关闭 Linux 应用并重新安装系统。保留主目录中的文件，已安装的软件需要重新安装。"));
+        T("将关闭 Linux 应用，删除系统、主目录中的文件和已下载的镜像。"):T("将关闭 Linux 应用，清空系统和主目录，还原成全新的 Ubuntu。共享文件夹 /mnt/xdesx 和手机存储不受影响。"));
     gtk_dialog_add_buttons(GTK_DIALOG(dialog),T("取消"),GTK_RESPONSE_CANCEL,restarting?T("重启 Ubuntu"):removing?T("删除"):T("重置"),GTK_RESPONSE_ACCEPT,NULL);
     gtk_dialog_set_default_response(GTK_DIALOG(dialog),GTK_RESPONSE_CANCEL);
     if(run_dialog(GTK_DIALOG(dialog))==GTK_RESPONSE_ACCEPT) action(op);

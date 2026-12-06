@@ -115,7 +115,7 @@ static const char *T(const char *source) {
         {"大", "Large", "大"},
         {"安卓", "Android", "Android"},
         {"安装 Ubuntu 核心", "Install Ubuntu", "安裝 Ubuntu 核心"},
-        {"将关闭 Linux 应用并重新安装系统。保留主目录中的文件，已安装的软件需要重新安装。", "Linux apps will close and Ubuntu will be reinstalled. Your home folder will be kept. You will need to reinstall applications.", "將關閉 Linux 應用程式並重新安裝系統。保留主目錄中的檔案，已安裝的軟件需要重新安裝。"},
+        {"将关闭 Linux 应用，清空系统和主目录，还原成全新的 Ubuntu。共享文件夹 /mnt/xdesx 和手机存储不受影响。", "Linux apps will close. The system and home folder are cleared and Ubuntu starts fresh. The shared folder /mnt/xdesx and phone storage are not touched.", "將關閉 Linux 應用程式，清空系統和主目錄，還原成全新的 Ubuntu。共享資料夾 /mnt/xdesx 和手機儲存空間不受影響。"},
         {"将关闭 Linux 应用，删除系统、主目录中的文件和已下载的镜像。", "Linux apps will close. The system, home folder and downloaded image will be deleted.", "將關閉 Linux 應用程式，刪除系統、主目錄中的檔案和已下載的鏡像。"},
         {"将窗口移回屏幕内", "Bring Windows Back on Screen", "將視窗移回螢幕內"},
         {"小", "Small", "小"},
