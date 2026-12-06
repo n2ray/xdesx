@@ -215,6 +215,21 @@ static gboolean timeout_dialog(gpointer d) {
     gtk_dialog_response(GTK_DIALOG(d),GTK_RESPONSE_CANCEL);
     return G_SOURCE_REMOVE;
 }
+/* The resolution/rotation confirmation opens just before the X screen changes size: placed on the old screen (and
+ * moved with the windows' relayout) it ended up outside the new one, its button unreachable. Centred on the screen
+ * as it is, again after each size change and once the relayout has run. */
+static gboolean center_dialog_now(gpointer data) {
+    GtkWindow *w=GTK_WINDOW(data);
+    if (!gtk_widget_get_visible(GTK_WIDGET(w))) return G_SOURCE_REMOVE; // answered meanwhile
+    int dw,dh; gtk_window_get_size(w,&dw,&dh);
+    GdkScreen *s=gdk_screen_get_default();
+    gtk_window_move(w,MAX(0,(gdk_screen_get_width(s)-dw)/2),MAX(0,(gdk_screen_get_height(s)-dh)/2));
+    return G_SOURCE_REMOVE;
+}
+static void center_dialog(GdkScreen *screen,gpointer data) {
+    center_dialog_now(data);
+    g_timeout_add_full(G_PRIORITY_DEFAULT,700,center_dialog_now,g_object_ref(data),g_object_unref);
+}
 static void selected(GtkWidget *i,gpointer unused) {
     const char *op=g_object_get_data(G_OBJECT(i),"action");
     if (!strcmp(op,"linux-install")) {
@@ -234,7 +249,11 @@ static void selected(GtkWidget *i,gpointer unused) {
     gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(d),"%s",T("15 秒后自动恢复原设置。"));
     gtk_dialog_add_button(GTK_DIALOG(d),T("保留"),GTK_RESPONSE_OK);
     guint timer=g_timeout_add_seconds(14,timeout_dialog,d);
+    gtk_window_set_position(GTK_WINDOW(d),GTK_WIN_POS_CENTER);
+    gtk_window_set_keep_above(GTK_WINDOW(d),TRUE);
+    gulong resized=g_signal_connect(gdk_screen_get_default(),"size-changed",G_CALLBACK(center_dialog),d);
     if (gtk_dialog_run(GTK_DIALOG(d))==GTK_RESPONSE_OK) action(confirm);
+    g_signal_handler_disconnect(gdk_screen_get_default(),resized);
     if (g_main_context_find_source_by_id(NULL,timer)) g_source_remove(timer);
     gtk_widget_destroy(d);
     g_free(confirm);
