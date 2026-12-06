@@ -203,6 +203,9 @@ void Renderer::reportViewport(int dstX, int dstY, int dstW, int dstH, float left
 static volatile bool framegenEnabled = false, framegenSupported = false, framegenFailed = false;
 void rendererSetFramegen(bool enabled) { framegenEnabled = enabled; }
 bool rendererFramegenSupported() { return framegenSupported; }
+// Looked up in run(): a function-local static would need libc++'s guards
+static PFNEGLPRESENTATIONTIMEANDROIDPROC presentAt;
+
 
 static const EGLint ctxattribs[] = {
         EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE
@@ -348,6 +351,7 @@ void* Renderer::run() {
     const char *version = (const char *) glGetString(GL_VERSION), *extensions = (const char *) glGetString(GL_EXTENSIONS);
     framegenSupported = version && !strncmp(version, "OpenGL ES 3", 11) && extensions &&
                         strstr(extensions, "GL_QCOM_motion_estimation") && eglGetProcAddress("glTexEstimateMotionQCOM");
+    presentAt = (PFNEGLPRESENTATIONTIMEANDROIDPROC) eglGetProcAddress("eglPresentationTimeANDROID");
     log("Xlorie: %s, frame generation %s\n", version ? version : "?", framegenSupported ? "supported" : "not supported");
 
     threadLoop();
@@ -1215,7 +1219,7 @@ void Renderer::framegenRelease() {
     glDeleteTextures(2, framegen->frame);
     glDeleteTextures(1, &framegen->out);
     glDeleteFramebuffers(1, &framegen->fbo);
-    delete framegen;
+    free(framegen);
     framegen = nullptr;
 }
 
@@ -1231,7 +1235,9 @@ bool Renderer::framegenCopy(LorieBuffer *buffer, const LorieBuffer_Desc *desc, f
     if (framegen && (framegen->w != w || framegen->h != h))
         framegenRelease();
     if (!framegen) {
-        framegen = new Framegen{};
+        framegen = (Framegen *) calloc(1, sizeof(Framegen)); // no libc++ here (-nostdlib++): no new
+        if (!framegen)
+            return false;
         framegen->w = w;
         framegen->h = h;
         // ponytail: motion is estimated on half-size luma above 720p; debug.xdesx.framegen.scale=1|2 overrides it
@@ -1306,7 +1312,6 @@ void Renderer::framegenPresent(uint64_t period, const GLint viewport[4], int buf
         drawCursor(sourceWidth, sourceHeight, sourceLeft, sourceTop, cursorX, cursorY);
         ndcTransform = 0;
     };
-    static auto presentAt = (PFNEGLPRESENTATIONTIMEANDROIDPROC) eglGetProcAddress("eglPresentationTimeANDROID");
     if (generated > 0) {
         show(g->out);
         if (eglSwapBuffers(egl_display, sfc) != EGL_TRUE)
