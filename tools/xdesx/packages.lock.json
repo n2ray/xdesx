@@ -92,8 +92,8 @@
     "ac744cb7cd047997da4410ca11d356ca9c952aa474b14a0032414d5677e0fbf1"
   ],
   "libffi": [
-    "https://packages-cf.termux.dev/apt/termux-main/pool/main/libf/libffi/libffi_3.8.2_aarch64.deb",
-    "24e32ef321a2c8969cece066422d94928b1062f8fb4ed44b2e3d55bd85903863"
+    "https://packages-cf.termux.dev/apt/termux-main/pool/main/libf/libffi/libffi_3.8.3_aarch64.deb",
+    "b02d4d1ce52c70c621f2c550d4b79b465b5ab4b89a0f29719657ccef946de73b"
   ],
   "libgraphite": [
     "https://packages-cf.termux.dev/apt/termux-main/pool/main/libg/libgraphite/libgraphite_1.3.15_aarch64.deb",
