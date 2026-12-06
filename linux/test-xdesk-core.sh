@@ -23,6 +23,8 @@ for g in sudo audio video; do id -nG xdesk | tr ' ' '\n' | grep -qx $g || no "xd
 [ "$(readlink -f /usr/bin/sudo)" = /usr/lib/xdesk/sudo ] && ok "sudo alternative" || no "sudo is $(readlink -f /usr/bin/sudo)"
 dpkg-query -W pipewire wireplumber pipewire-pulse pipewire-v4l2 >/dev/null && ok "PipeWire" || no "PipeWire not installed"
 command -v python3 >/dev/null && ok "python3 (xdesx-run)" || no "python3 not installed"
+command -v gsettings >/dev/null && ok "gsettings" || no "gsettings not installed"
+command -v xfce4-terminal >/dev/null && ok "xfce4-terminal" || no "xfce4-terminal not installed"
 # sudo from the user with all ids the user's (as xdesk-asuser leaves them), through the set-user-ID setpriv copy
 [ "$(stat -c %a:%U /usr/lib/xdesk/setpriv-root)" = 4755:root ] && ok "setpriv-root" || no "setpriv-root: $(stat -c %a:%U /usr/lib/xdesk/setpriv-root)"
 asx() { setpriv --reuid=xdesk --regid=xdesk --init-groups env USER=xdesk HOME=/home/xdesk PATH=/usr/bin:/bin "$@"; }
