@@ -20,6 +20,7 @@ PREFIX = b"/data/data/com.termux/files/usr"
 # Every native desktop child starts in its private prefix, including GIO desktop entries.
 RELOCATED = b"/proc/self/cwd".ljust(len(PREFIX), b"/")
 BASE = "https://packages-cf.termux.dev/apt/termux-"
+MIRRORS = ["https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-","https://mirrors.aliyun.com/termux/termux-","https://mirror.mwt.me/termux/"]
 SDK = Path(os.environ["ANDROID_NDK_HOME"]) / "toolchains/llvm/prebuilt"
 BIN = next(SDK.glob("*/bin"))
 CACHE.mkdir(parents=True, exist_ok=True)
@@ -50,7 +51,13 @@ def install(name):
     url,checksum=packages[name]
     deb=CACHE/url.rsplit("/",1)[1]
     if not deb.exists():
-        subprocess.run(["curl","--retry","5","--retry-all-errors","--retry-delay","3","-fLsS",url,"-o",deb],check=True)
+        # Termux keeps only the newest build of a package; mirrors keep a pinned one a while longer. The checksum
+        # below decides, whichever served it. ponytail: no archive of our own, add one when the mirrors drop them too
+        part=deb.with_suffix(".part")
+        for source in [url]+[url.replace(BASE,m) for m in MIRRORS]:
+            if subprocess.run(["curl","--retry","3","--retry-delay","3","-fLsS",source,"-o",part]).returncode==0:
+                part.rename(deb); break
+        else: raise RuntimeError(name+": no source has "+url)
     if hashlib.sha256(deb.read_bytes()).hexdigest()!=checksum: raise ValueError(name+" checksum")
     archive=next(n for n in subprocess.check_output(["ar","t",deb],text=True).splitlines() if n.startswith("data.tar"))
     with tempfile.NamedTemporaryFile(suffix=archive.rstrip("/")) as f:
