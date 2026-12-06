@@ -86,11 +86,13 @@ for (W, H, w, h) in [(64, 48, 64, 48), (64, 36, 80, 60), (32, 24, 40, 30)]:
             assert len(a) == len(b) == (W * H * 2 if fmt == 'YUY2' else W * H * 3 // 2), (len(a), len(b))
             worst = 0
             edges = 0
+            fx, fy, fw, fh = fit(W, H, w, h, rot)
+            scale = math.ceil(max((h if rot % 180 else w) / fw, (w if rot % 180 else h) / fh))  # sensor px per output px
             for x, y in zip(a, b):
                 if x[0] != y[0]: worst = 99; break
                 if (x[1] is None) != (y[1] is None): edges += 1  # a bar's edge a pixel off (centre vs truncation)
                 if x[1] is None or y[1] is None: continue
-                tol = 1 if x[0] == 'Y' else 2
+                tol = scale * (1 if x[0] == 'Y' else 2)  # one output pixel: centre sampling vs truncation
                 d = max(abs(x[1][0] - y[1][0]), abs(x[1][1] - y[1][1]))
                 if d > tol + 1: worst = max(worst, d)
             if edges > 4 * (W + H): worst = max(worst, 98)  # more than a bar edge: the bars are wrong
