@@ -255,6 +255,17 @@ case "${LC_ALL:-${LC_MESSAGES:-$LANG}}" in
     zh*) phone_label='手机存储' ;;
     *) phone_label='Phone storage' ;;
 esac
+# The shared folder (/mnt/xdesx, Android's xdesx files): always there, so always in the sidebar, once
+case "${LC_ALL:-${LC_MESSAGES:-$LANG}}" in
+    zh_TW*|zh_HK*|zh_Hant*) shared_label='xdesx 共享資料夾' ;;
+    zh*) shared_label='xdesx 共享文件夹' ;;
+    *) shared_label='xdesx shared' ;;
+esac
+if [ -d /mnt/xdesx ]; then
+    mkdir -p "${bookmarks%/*}"
+    grep -Eq '^file:///mnt/xdesx( |$)' "$bookmarks" 2>/dev/null ||
+        printf '%s %s\n' file:///mnt/xdesx "$shared_label" >> "$bookmarks"
+fi
 if [ "${XDESK_PHONE_STORAGE:-0}" = 1 ]; then
     mkdir -p "${bookmarks%/*}"
     grep -Eq '^file:///mnt/phone( |$)' "$bookmarks" 2>/dev/null ||
