@@ -55,6 +55,18 @@ typedef struct {
     guint reveal_timer, hide_timer;
 } Panel;
 
+/* gtk_dialog_run's modal grab blocks every window in the dialog's window group, by default all of the panel's: a
+ * dialog left open (an SSH key waiting for its paste) froze the launcher, which then held the dialog too. A dialog
+ * shares a group with its own parent only, so it blocks just the window it belongs to. */
+static gint run_dialog(GtkDialog *d) {
+    GtkWindow *parent=gtk_window_get_transient_for(GTK_WINDOW(d));
+    GtkWindowGroup *g=parent && gtk_window_has_group(parent) ? g_object_ref(gtk_window_get_group(parent)) : gtk_window_group_new();
+    if(parent && !gtk_window_has_group(parent)) gtk_window_group_add_window(g,parent);
+    gtk_window_group_add_window(g,GTK_WINDOW(d));
+    gint response=gtk_dialog_run(d);
+    g_object_unref(g);
+    return response;
+}
 #include "panel-language.h"
 #include "panel-art.h"
 
@@ -237,7 +249,7 @@ static void selected(GtkWidget *i,gpointer unused) {
         gtk_widget_set_name(d,"xdesx-settings");
         gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(d),"%s",T("需要联网下载 Ubuntu 并安装到本机，建议使用 Wi-Fi，并留出足够的存储空间。安装后即可从应用菜单启动 Linux 应用。"));
         gtk_dialog_add_buttons(GTK_DIALOG(d),T("取消"),GTK_RESPONSE_CANCEL,T("下载并安装"),GTK_RESPONSE_OK,NULL);
-        gboolean install=gtk_dialog_run(GTK_DIALOG(d))==GTK_RESPONSE_OK;
+        gboolean install=run_dialog(GTK_DIALOG(d))==GTK_RESPONSE_OK;
         gtk_widget_destroy(d);
         if (!install) return;
     }
@@ -252,7 +264,7 @@ static void selected(GtkWidget *i,gpointer unused) {
     gtk_window_set_position(GTK_WINDOW(d),GTK_WIN_POS_CENTER);
     gtk_window_set_keep_above(GTK_WINDOW(d),TRUE);
     gulong resized=g_signal_connect(gdk_screen_get_default(),"size-changed",G_CALLBACK(center_dialog),d);
-    if (gtk_dialog_run(GTK_DIALOG(d))==GTK_RESPONSE_OK) action(confirm);
+    if (run_dialog(GTK_DIALOG(d))==GTK_RESPONSE_OK) action(confirm);
     g_signal_handler_disconnect(gdk_screen_get_default(),resized);
     if (g_main_context_find_source_by_id(NULL,timer)) g_source_remove(timer);
     gtk_widget_destroy(d);

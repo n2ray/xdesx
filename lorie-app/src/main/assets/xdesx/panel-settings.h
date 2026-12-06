@@ -304,7 +304,7 @@ static void confirm_linux(GtkButton *button,Panel *p) {
         T("将关闭 Linux 应用，删除系统、主目录中的文件和已下载的镜像。"):T("将关闭 Linux 应用并重新安装系统。保留主目录中的文件，已安装的软件需要重新安装。"));
     gtk_dialog_add_buttons(GTK_DIALOG(dialog),T("取消"),GTK_RESPONSE_CANCEL,restarting?T("重启 Ubuntu"):removing?T("删除"):T("重置"),GTK_RESPONSE_ACCEPT,NULL);
     gtk_dialog_set_default_response(GTK_DIALOG(dialog),GTK_RESPONSE_CANCEL);
-    if(gtk_dialog_run(GTK_DIALOG(dialog))==GTK_RESPONSE_ACCEPT) action(op);
+    if(run_dialog(GTK_DIALOG(dialog))==GTK_RESPONSE_ACCEPT) action(op);
     gtk_widget_destroy(dialog);
 }
 static void settings_contents(Panel *p) {

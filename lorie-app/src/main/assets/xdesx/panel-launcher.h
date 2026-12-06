@@ -245,7 +245,7 @@ static void launcher_exit(GtkButton *b,Launcher *l) {
     gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(d),"%s",T("所有桌面窗口都将关闭。请先保存正在进行的工作。"));
     gtk_dialog_add_buttons(GTK_DIALOG(d),T("取消"),GTK_RESPONSE_CANCEL,T("结束桌面"),GTK_RESPONSE_ACCEPT,NULL);
     gtk_dialog_set_default_response(GTK_DIALOG(d),GTK_RESPONSE_CANCEL);
-    if(gtk_dialog_run(GTK_DIALOG(d))==GTK_RESPONSE_ACCEPT) action("exit-desktop");
+    if(run_dialog(GTK_DIALOG(d))==GTK_RESPONSE_ACCEPT) action("exit-desktop");
     gtk_widget_destroy(d);
 }
 static void add_linux_tiles(Launcher *l) {

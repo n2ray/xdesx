@@ -27,7 +27,7 @@ static gboolean linux_confirm(GtkWidget *w,const char *title,const char *detail,
     gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dialog),"%s",detail);
     gtk_dialog_add_buttons(GTK_DIALOG(dialog),T("取消"),GTK_RESPONSE_CANCEL,accept,GTK_RESPONSE_ACCEPT,NULL);
     gtk_dialog_set_default_response(GTK_DIALOG(dialog),GTK_RESPONSE_CANCEL);
-    gboolean confirmed=gtk_dialog_run(GTK_DIALOG(dialog))==GTK_RESPONSE_ACCEPT;
+    gboolean confirmed=run_dialog(GTK_DIALOG(dialog))==GTK_RESPONSE_ACCEPT;
     gtk_widget_destroy(dialog);
     return confirmed;
 }
@@ -316,7 +316,7 @@ static void add_public_key(GtkWidget *button,Panel *panel) {
     gtk_dialog_set_response_sensitive(GTK_DIALOG(dialog),GTK_RESPONSE_ACCEPT,FALSE);
     gtk_widget_show_all(content);
     gtk_window_set_focus(GTK_WINDOW(dialog),entry);
-    while(gtk_dialog_run(GTK_DIALOG(dialog))==GTK_RESPONSE_ACCEPT){
+    while(run_dialog(GTK_DIALOG(dialog))==GTK_RESPONSE_ACCEPT){
         const char *key=g_object_get_data(G_OBJECT(dialog),"public-key");
         if(!key)continue;
         g_autofree gchar *encoded=g_base64_encode((const guchar*)key,strlen(key));
