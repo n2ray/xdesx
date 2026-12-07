@@ -156,7 +156,7 @@ static const char *T(const char *source) {
         {"清除此通知", "Dismiss notification", "清除此通知"},
         {"渲染分辨率", "Render resolution", "算繪解析度"},
         {"缩放方式", "Scaling", "縮放方式"},
-        {"平滑", "Smooth", "平滑"},
+        {"关闭", "Off", "關閉"},
         {"清晰", "Sharp", "清晰"},
         {"像素", "Pixel", "像素"},
         {"界面大小", "Interface size", "介面大小"},

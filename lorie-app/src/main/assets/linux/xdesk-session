@@ -90,8 +90,9 @@ mkdir -p /var/lib/dbus && [ -s /var/lib/dbus/machine-id ] || cp /etc/machine-id 
 # Linux programs in the phone's own UI font, as xdesx's panel (XdesxRuntime's fonts.conf; owner, 7 December: one look
 # for the whole desktop). Only those files of Android's font folders, not Roboto and the rest. 55: after the user's own
 # (50-user.conf, ~/.config/fontconfig, which still wins) and before Ubuntu's 60-latin, whose sans-serif it comes first of.
-# Rendered for a desktop shown scaled up: grey anti-aliasing (subpixel colour smears when scaled), light hinting, the
-# auto-hinter for fonts with no hints of their own (MiSans VF, Noto CJK). Only what differs is written
+# Latin in the vendor's font, Chinese in Noto Sans CJK (at small sizes MiSans' Chinese is thinner and greyer). Rendered
+# for a desktop shown scaled up: grey anti-aliasing (subpixel colour smears when scaled), light hinting. Only what
+# differs is written
 if [ -d /etc/fonts/conf.d ]; then
     cat >/tmp/xdesk-fonts.conf <<'FONTS'
 <?xml version="1.0"?>
@@ -106,7 +107,7 @@ if [ -d /etc/fonts/conf.d ]; then
   </selectfont>
   <alias binding="strong">
     <family>sans-serif</family>
-    <prefer><family>MiSans VF</family><family>MiSans</family><family>HarmonyOS Sans SC</family><family>OPlusSans 3.0</family><family>Noto Sans CJK SC</family></prefer>
+    <prefer><family>MiSans Latin VF</family><family>Noto Sans CJK SC</family><family>MiSans VF</family><family>HarmonyOS Sans SC</family><family>OPlusSans 3.0</family></prefer>
   </alias>
   <match target="font">
     <edit name="antialias" mode="assign"><bool>true</bool></edit>
@@ -114,7 +115,6 @@ if [ -d /etc/fonts/conf.d ]; then
     <edit name="hintstyle" mode="assign"><const>hintslight</const></edit>
     <edit name="rgba" mode="assign"><const>none</const></edit>
     <edit name="lcdfilter" mode="assign"><const>lcdnone</const></edit>
-    <edit name="autohint" mode="assign"><bool>true</bool></edit>
   </match>
 </fontconfig>
 FONTS

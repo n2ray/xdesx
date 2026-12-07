@@ -220,17 +220,19 @@ final class XdesxRuntime {
         }
         // The phone's own UI font (owner, 7 December: near-native, and MiSans and the like are made for screens): the
         // vendors' first, then Android's Noto Sans CJK, which every phone has; no font in the APK. Rendering for a
-        // desktop that is scaled up: grey anti-aliasing (subpixel colour would smear when scaled), light hinting, the
-        // auto-hinter for fonts without hints of their own (MiSans VF, Noto CJK), so small text keeps firm stems.
-        final String UI_FONTS="<family>MiSans VF</family><family>MiSans</family><family>HarmonyOS Sans SC</family>"
-            +"<family>OPlusSans 3.0</family><family>Noto Sans CJK SC</family><family>Roboto</family>";
+        // desktop that is scaled up: grey anti-aliasing (subpixel colour would smear when scaled), light hinting (the
+        // auto-hinter forced on bent Chinese strokes at small sizes).
+        // Latin in the vendor's UI font, Chinese in Noto Sans CJK (Source Han's design): at the desktop's small sizes
+        // MiSans' Chinese came out thinner and greyer than Noto's (owner and a side-by-side, 7 December)
+        final String UI_FONTS="<family>MiSans Latin VF</family><family>Noto Sans CJK SC</family><family>MiSans VF</family>"
+            +"<family>HarmonyOS Sans SC</family><family>OPlusSans 3.0</family><family>Roboto</family>";
         text("fonts.conf","<fontconfig><dir>/system/fonts</dir><dir>/product/fonts</dir>"
             +"<alias binding=\"strong\"><family>sans-serif</family><prefer>"+UI_FONTS+"</prefer></alias>"
             // GTK and xfwm4 ask for "Sans", which only Ubuntu's conf.d makes sans-serif; there is none here
             +"<alias binding=\"strong\"><family>Sans</family><prefer>"+UI_FONTS+"</prefer></alias>"
             +"<match target=\"font\"><edit name=\"antialias\" mode=\"assign\"><bool>true</bool></edit><edit name=\"hinting\" mode=\"assign\"><bool>true</bool></edit>"
             +"<edit name=\"hintstyle\" mode=\"assign\"><const>hintslight</const></edit><edit name=\"rgba\" mode=\"assign\"><const>none</const></edit>"
-            +"<edit name=\"lcdfilter\" mode=\"assign\"><const>lcdnone</const></edit><edit name=\"autohint\" mode=\"assign\"><bool>true</bool></edit></match>"
+            +"<edit name=\"lcdfilter\" mode=\"assign\"><const>lcdnone</const></edit></match>"
             +"<cachedir>"+dir+"/cache/fonts</cachedir></fontconfig>");
         text("dbus.conf","<busconfig><type>session</type><listen>unix:path="+dir+"/run/bus</listen><auth>EXTERNAL</auth>"+
             "<servicedir>"+dir+"/services</servicedir><policy context=\"default\"><allow send_destination=\"*\"/><allow receive_sender=\"*\"/><allow own=\"*\"/></policy></busconfig>");
