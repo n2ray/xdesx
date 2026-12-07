@@ -335,6 +335,10 @@ struct Renderer {
     ANativeWindow *defaultWin = nullptr, *win = nullptr;
     struct xorg_list addedBuffers{}, buffers{}, removedBuffers{};
     volatile jint filtering = GL_NEAREST;
+    /** The root's upscaler when it is not shown 1:1: 0 the filter above, 1 Catmull-Rom, 2 FSR 1 EASU. */
+    volatile jint upscale = 0;
+    /** Per upscaler (1, 2) and channel order (RGBA, BGRA); 0 when it did not build (the plain program then). */
+    GLuint g_upscale_program[2][2] = {{0, 0}, {0, 0}};
 
     pthread_t thread = 0;
     volatile bool stopping = false;
@@ -440,7 +444,8 @@ struct Renderer {
     void bindTexture(GLuint id) const;
     void notifyGpuCopyDone() const;
     void reportViewport(int dstX, int dstY, int dstW, int dstH, float left, float top, float width, float height);
-    void drawRegion(GLuint id, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, uint8_t flip);
+    void drawRegion(GLuint id, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, uint8_t flip,
+                    GLuint program = 0);
     void drawCursor(float displayWidth, float displayHeight, float sourceLeft, float sourceTop, float cursorX, float cursorY);
 };
 #endif

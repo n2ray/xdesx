@@ -807,7 +807,9 @@ public class LorieView extends SurfaceView implements InputStub {
 
     public void reloadPreferences(Prefs p) {
         String filtering = p.displayFilteringMode.get();
-        setFiltering(mNativeContext, "nearest".equals(filtering) ? GLES20.GL_NEAREST : GLES20.GL_LINEAR);
+        // 1 and 2 are the renderer's own upscalers (Catmull-Rom, FSR EASU), which sample linearly
+        setFiltering(mNativeContext, "nearest".equals(filtering) ? GLES20.GL_NEAREST : "sharp".equals(filtering) ? 1
+                : "fsr".equals(filtering) ? 2 : GLES20.GL_LINEAR);
         setFollowCursorPan(mNativeContext, p.zoomFollowsCursor.get());
         hardwareKbdScancodesWorkaround = p.hardwareKbdScancodesWorkaround.get();
         clipboardSyncEnabled = p.clipboardEnable.get();

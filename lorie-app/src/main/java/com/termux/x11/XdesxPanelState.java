@@ -38,6 +38,10 @@ final class XdesxPanelState {
     int rotation = -1; // Only offered on a wired display with a connected controller.
     int scale = 100, render = 100;
     int fps; // frame rate limit of the current screen, 0 for none
+    /** How the X desktop is scaled up to the screen below render 100: 0 smooth, 1 sharp (Catmull-Rom), 2 FSR (EASU),
+     *  3 pixel (nearest). Per screen, like render. */
+    int filter = DEFAULT_FILTER;
+    static final int DEFAULT_FILTER = 1;
     private boolean closed;
 
     private final Runnable regionChanged;
@@ -145,6 +149,8 @@ final class XdesxPanelState {
         // Values of an earlier set (133, 167, 75): the defaults again (owner, 7 December: no carrying over)
         if (!valid(SCALES, scale)) scale = DEFAULT_SCALE;
         if (!valid(RENDERS, render)) render = defaultRender(key);
+        filter = prefs.getInt(key + "/filter", DEFAULT_FILTER);
+        if (filter < 0 || filter > 3) filter = DEFAULT_FILTER;
         // The phone's own screens default to 60 (the panel may drop to 60 Hz), the car to what it always had, an
         // external screen to none: it shows the display's own rate.
         fps = prefs.getInt(key + "/fps", key.equals(CAR) ? (int) AppSession.CAR_REFRESH_HZ : phone ? 60 : 0);
@@ -157,7 +163,7 @@ final class XdesxPanelState {
         publish();
     }
     void save() {
-        prefs.edit().putInt(profile + "/scale", scale).putInt(profile + "/render", render).putInt(profile + "/fps", fps).apply();
+        prefs.edit().putInt(profile + "/scale", scale).putInt(profile + "/render", render).putInt(profile + "/fps", fps).putInt(profile + "/filter", filter).apply();
         publish();
     }
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
@@ -256,7 +262,7 @@ final class XdesxPanelState {
         if (effectiveLanguage==1) power=power.replace("充电","Charging").replace("电量未知","Battery unavailable").replace("电量","Battery");
         if (effectiveLanguage==3) power=power.replace("电","電");
         String state = scale+"\n"+render+"\n"+connection+"     "+battery+"     "+date+"\t"+
-            DateFormat.getTimeFormat(context).format(now)+"\n"+mouseSpeed+" "+padSpeed+" "+limit+" "+(reverse?1:0)+" "+(remember?1:0)+" "+opened+" "+returnSequence+" "+language+" "+effectiveLanguage+" "+appearance+" "+(dark?1:0)+" "+(macTracking?1:0)+" "+rotation+" "+fps+"\n"+layoutKey+"\n"+tooltip+"\n"+imeName.replaceAll("[\r\n]"," ")+"\n"+Style.desktopPalette+"\n"+bars+" "+volume+" "+max+" "+(audio.isVolumeFixed()?1:0)+"\n"+power;
+            DateFormat.getTimeFormat(context).format(now)+"\n"+mouseSpeed+" "+padSpeed+" "+limit+" "+(reverse?1:0)+" "+(remember?1:0)+" "+opened+" "+returnSequence+" "+language+" "+effectiveLanguage+" "+appearance+" "+(dark?1:0)+" "+(macTracking?1:0)+" "+rotation+" "+fps+" "+filter+"\n"+layoutKey+"\n"+tooltip+"\n"+imeName.replaceAll("[\r\n]"," ")+"\n"+Style.desktopPalette+"\n"+bars+" "+volume+" "+max+" "+(audio.isVolumeFixed()?1:0)+"\n"+power;
         if (state.equals(previous)) return;
         Path tmp = new File(dir,"panel-state.tmp").toPath();
         try {

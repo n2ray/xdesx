@@ -149,6 +149,121 @@ static const char vertexShaderSrc[] =
 static const char fragmentShaderSrc[] = FRAGMENT_SHADER();
 static const char fragmentShaderBgraSrc[] = FRAGMENT_SHADER(".bgra");
 
+/*
+ * The root's upscalers below render 100 (XdesxPanelState.filter). texSize: the texture's size in texels (a stride-wide
+ * CPU buffer counts its stride); bounds: the centres of its first and last valid texels, in texture units, so no tap
+ * reads the stride's padding or wraps. T(p) reads the texel whose centre is p (in texels).
+ */
+#define UPSCALE_HEADER(swizzle) \
+    "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n" \
+    "varying vec2 outTexCoords;\n" \
+    "uniform sampler2D texture;\n" \
+    "uniform vec2 texSize;\n" \
+    "uniform vec4 bounds;\n" \
+    "vec3 T(vec2 p) { return texture2D(texture, clamp(p / texSize, bounds.xy, bounds.zw))" swizzle ".rgb; }\n"
+
+/* Catmull-Rom bicubic in 9 bilinear taps (the weights of the middle two texels folded into one linear tap). */
+#define SHARP_SHADER(swizzle) UPSCALE_HEADER(swizzle) \
+    "void main(void) {\n" \
+    "   vec2 p = outTexCoords * texSize;\n" \
+    "   vec2 t1 = floor(p - 0.5) + 0.5;\n" \
+    "   vec2 f = p - t1;\n" \
+    "   vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));\n" \
+    "   vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);\n" \
+    "   vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));\n" \
+    "   vec2 w3 = f * f * (-0.5 + 0.5 * f);\n" \
+    "   vec2 w12 = w1 + w2;\n" \
+    "   vec2 t0 = t1 - 1.0, t3 = t1 + 2.0, t12 = t1 + w2 / w12;\n" \
+    "   vec3 c = (T(vec2(t0.x, t0.y)) * w0.x + T(vec2(t12.x, t0.y)) * w12.x + T(vec2(t3.x, t0.y)) * w3.x) * w0.y\n" \
+    "          + (T(vec2(t0.x, t12.y)) * w0.x + T(vec2(t12.x, t12.y)) * w12.x + T(vec2(t3.x, t12.y)) * w3.x) * w12.y\n" \
+    "          + (T(vec2(t0.x, t3.y)) * w0.x + T(vec2(t12.x, t3.y)) * w12.x + T(vec2(t3.x, t3.y)) * w3.x) * w3.y;\n" \
+    "   gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);\n" \
+    "}\n"
+
+/*
+ * AMD FidelityFX Super Resolution 1.0, its upscaler EASU (edge-adaptive spatial upsampling), one pass, as AMD's
+ * FsrEasuF with 12 taps. Copyright (c) 2021 Advanced Micro Devices, Inc. MIT licence: permission is granted free of
+ * charge to deal in the Software without restriction, provided this notice is kept. RCAS (the sharpening pass) is not
+ * used: EASU alone keeps text edges sharp at 1.5x and 2x.
+ */
+#define FSR_SHADER(swizzle) UPSCALE_HEADER(swizzle) \
+    "float L(vec3 c) { return c.b * 0.5 + (c.r * 0.5 + c.g); }\n" \
+    "void setF(inout vec2 dir, inout float len, float w, float lA, float lB, float lC, float lD, float lE) {\n" \
+    "   float dc = lD - lC, cb = lC - lB;\n" \
+    "   float lenX = max(abs(dc), abs(cb));\n" \
+    "   lenX = lenX > 0.0 ? 1.0 / lenX : 0.0;\n" \
+    "   float dirX = lD - lB;\n" \
+    "   dir.x += dirX * w;\n" \
+    "   lenX = clamp(abs(dirX) * lenX, 0.0, 1.0); lenX *= lenX; len += lenX * w;\n" \
+    "   float ec = lE - lC, ca = lC - lA;\n" \
+    "   float lenY = max(abs(ec), abs(ca));\n" \
+    "   lenY = lenY > 0.0 ? 1.0 / lenY : 0.0;\n" \
+    "   float dirY = lE - lA;\n" \
+    "   dir.y += dirY * w;\n" \
+    "   lenY = clamp(abs(dirY) * lenY, 0.0, 1.0); lenY *= lenY; len += lenY * w;\n" \
+    "}\n" \
+    "void tap(inout vec3 aC, inout float aW, vec2 off, vec2 dir, vec2 len2, float lob, float clp, vec3 c) {\n" \
+    "   vec2 v = vec2(dot(off, dir), dot(off, vec2(-dir.y, dir.x))) * len2;\n" \
+    "   float d2 = min(dot(v, v), clp);\n" \
+    "   float wB = 0.4 * d2 - 1.0, wA = lob * d2 - 1.0;\n" \
+    "   wB *= wB; wA *= wA;\n" \
+    "   wB = 1.5625 * wB - 0.5625;\n" \
+    "   float w = wB * wA;\n" \
+    "   aC += c * w; aW += w;\n" \
+    "}\n" \
+    "void main(void) {\n" \
+    "   vec2 pp = outTexCoords * texSize - 0.5;\n" \
+    "   vec2 fp = floor(pp);\n" \
+    "   pp -= fp;\n" \
+    "   vec2 q = fp + 0.5;\n" \
+    /*     b c        texels around the pixel: f is the one up and left of it                                      */ \
+    /*   e f g h                                                                                                    */ \
+    /*   i j k l                                                                                                    */ \
+    /*     n o                                                                                                      */ \
+    "   vec3 b = T(q + vec2(0.0, -1.0)), c = T(q + vec2(1.0, -1.0));\n" \
+    "   vec3 e = T(q + vec2(-1.0, 0.0)), f = T(q), g = T(q + vec2(1.0, 0.0)), h = T(q + vec2(2.0, 0.0));\n" \
+    "   vec3 i = T(q + vec2(-1.0, 1.0)), j = T(q + vec2(0.0, 1.0)), k = T(q + vec2(1.0, 1.0)), l = T(q + vec2(2.0, 1.0));\n" \
+    "   vec3 n = T(q + vec2(0.0, 2.0)), o = T(q + vec2(1.0, 2.0));\n" \
+    "   float bL = L(b), cL = L(c), eL = L(e), fL = L(f), gL = L(g), hL = L(h);\n" \
+    "   float iL = L(i), jL = L(j), kL = L(k), lL = L(l), nL = L(n), oL = L(o);\n" \
+    "   vec2 dir = vec2(0.0); float len = 0.0;\n" \
+    "   setF(dir, len, (1.0 - pp.x) * (1.0 - pp.y), bL, eL, fL, gL, jL);\n" \
+    "   setF(dir, len, pp.x * (1.0 - pp.y), cL, fL, gL, hL, kL);\n" \
+    "   setF(dir, len, (1.0 - pp.x) * pp.y, fL, iL, jL, kL, nL);\n" \
+    "   setF(dir, len, pp.x * pp.y, gL, jL, kL, lL, oL);\n" \
+    "   vec2 dir2 = dir * dir;\n" \
+    "   float dirR = dir2.x + dir2.y;\n" \
+    "   bool zro = dirR < 1.0 / 32768.0;\n" \
+    "   dirR = zro ? 1.0 : inversesqrt(dirR);\n" \
+    "   dir.x = zro ? 1.0 : dir.x;\n" \
+    "   dir *= dirR;\n" \
+    "   len = len * 0.5; len *= len;\n" \
+    "   float stretch = dot(dir, dir) / max(abs(dir.x), abs(dir.y));\n" \
+    "   vec2 len2 = vec2(1.0 + (stretch - 1.0) * len, 1.0 - 0.5 * len);\n" \
+    "   float lob = 0.5 + ((1.0 / 4.0 - 0.04) - 0.5) * len;\n" \
+    "   float clp = 1.0 / lob;\n" \
+    "   vec3 mn = min(min(f, g), min(j, k)), mx = max(max(f, g), max(j, k));\n" \
+    "   vec3 aC = vec3(0.0); float aW = 0.0;\n" \
+    "   tap(aC, aW, vec2(0.0, -1.0) - pp, dir, len2, lob, clp, b);\n" \
+    "   tap(aC, aW, vec2(1.0, -1.0) - pp, dir, len2, lob, clp, c);\n" \
+    "   tap(aC, aW, vec2(-1.0, 1.0) - pp, dir, len2, lob, clp, i);\n" \
+    "   tap(aC, aW, vec2(0.0, 1.0) - pp, dir, len2, lob, clp, j);\n" \
+    "   tap(aC, aW, vec2(0.0, 0.0) - pp, dir, len2, lob, clp, f);\n" \
+    "   tap(aC, aW, vec2(-1.0, 0.0) - pp, dir, len2, lob, clp, e);\n" \
+    "   tap(aC, aW, vec2(1.0, 1.0) - pp, dir, len2, lob, clp, k);\n" \
+    "   tap(aC, aW, vec2(2.0, 1.0) - pp, dir, len2, lob, clp, l);\n" \
+    "   tap(aC, aW, vec2(2.0, 0.0) - pp, dir, len2, lob, clp, h);\n" \
+    "   tap(aC, aW, vec2(1.0, 0.0) - pp, dir, len2, lob, clp, g);\n" \
+    "   tap(aC, aW, vec2(1.0, 2.0) - pp, dir, len2, lob, clp, o);\n" \
+    "   tap(aC, aW, vec2(0.0, 2.0) - pp, dir, len2, lob, clp, n);\n" \
+    "   gl_FragColor = vec4(min(mx, max(mn, aC / aW)), 1.0);\n" \
+    "}\n"
+
+static const char sharpShaderSrc[] = SHARP_SHADER("");
+static const char sharpShaderBgraSrc[] = SHARP_SHADER(".bgra");
+static const char fsrShaderSrc[] = FSR_SHADER("");
+static const char fsrShaderBgraSrc[] = FSR_SHADER(".bgra");
+
 // Notifies activity.cpp's end of the GUI<->X server socket immediately when a GPU copy batch
 // finishes, instead of it waiting for the next vblank-tick poll. The fd is read under the event
 // lock so connect()/teardown can not close it between the check and the write.
@@ -328,6 +443,16 @@ void* Renderer::run() {
     gv_pos = (GLuint) glGetAttribLocation(g_texture_program, "position");
     gv_coords = (GLuint) glGetAttribLocation(g_texture_program, "texCoords");
 
+    // The upscalers: one that does not build leaves 0, and the root is drawn with the plain program instead
+    g_upscale_program[0][0] = createProgram(vertexShaderSrc, sharpShaderSrc);
+    g_upscale_program[0][1] = createProgram(vertexShaderSrc, sharpShaderBgraSrc);
+    g_upscale_program[1][0] = createProgram(vertexShaderSrc, fsrShaderSrc);
+    g_upscale_program[1][1] = createProgram(vertexShaderSrc, fsrShaderBgraSrc);
+    for (int m = 0; m < 2; m++)
+        for (int o = 0; o < 2; o++)
+            if (!g_upscale_program[m][o])
+                log("Xlorie: GLESv2: upscaler %d/%d did not build, plain scaling instead.\n", m + 1, o);
+
     gv_pos_bgra = (GLuint) glGetAttribLocation(g_texture_program_bgra, "position");
     gv_coords_bgra = (GLuint) glGetAttribLocation(g_texture_program_bgra, "texCoords");
 
@@ -394,7 +519,9 @@ int Renderer::getWakeupCondFd() const {
 }
 
 void Renderer::setFiltering(jint f) {
-    filtering = f;
+    // 1 and 2: the upscalers, which sample linearly; else a GL filter
+    upscale = f == 1 || f == 2 ? f : 0;
+    filtering = upscale ? GL_LINEAR : f;
 }
 
 static const int relockProbeSize = 64;
@@ -1351,11 +1478,26 @@ void Renderer::redrawLocked(bool* waitingForBuffers) {
     if (desc->type == LORIEBUFFER_FD)
         xfactor = (float) desc->width/(float) desc->stride;
     ndcTransform = transform; // after the GPU copies above, which draw into pixmaps
-    drawRegion(0, -1.f, -1.f, 1.f, 1.f,
-               sourceLeft / (float) desc->width * xfactor, sourceTop / (float) desc->height,
-               (sourceLeft + sourceWidth) / (float) desc->width * xfactor,
-               (sourceTop + sourceHeight) / (float) desc->height,
-               LorieBuffer_isRgba(buffer));
+    {
+        // Scaled (render below 100, a kept fullscreen size): the user's upscaler; 1:1 plainly, which it would only blur
+        GLuint program = 0;
+        int mode = upscale;
+        bool scaled = fabsf(sourceWidth - (float) renderViewportW) > 0.5f || fabsf(sourceHeight - (float) renderViewportH) > 0.5f;
+        if (mode && scaled)
+            program = g_upscale_program[mode - 1][LorieBuffer_isRgba(buffer) ? 1 : 0];
+        if (program) {
+            float texW = (float) (desc->type == LORIEBUFFER_FD ? desc->stride : desc->width), texH = (float) desc->height;
+            glUseProgram(program);
+            glUniform2f(glGetUniformLocation(program, "texSize"), texW, texH);
+            glUniform4f(glGetUniformLocation(program, "bounds"), 0.5f / texW, 0.5f / texH,
+                        ((float) desc->width - 0.5f) / texW, ((float) desc->height - 0.5f) / texH);
+        }
+        drawRegion(0, -1.f, -1.f, 1.f, 1.f,
+                   sourceLeft / (float) desc->width * xfactor, sourceTop / (float) desc->height,
+                   (sourceLeft + sourceWidth) / (float) desc->width * xfactor,
+                   (sourceTop + sourceHeight) / (float) desc->height,
+                   LorieBuffer_isRgba(buffer), program);
+    }
     fence = eglCreateSyncKHR(egl_display, EGL_SYNC_FENCE_KHR, nullptr);
     glFlush();
 
@@ -1533,6 +1675,11 @@ void Renderer::threadLoop() {
 
     glDeleteProgram(g_texture_program);
     glDeleteProgram(g_texture_program_bgra);
+    for (int m = 0; m < 2; m++)
+        for (int o = 0; o < 2; o++) {
+            glDeleteProgram(g_upscale_program[m][o]);
+            g_upscale_program[m][o] = 0;
+        }
     glDeleteTextures(1, &cursor.id);
     if (gpuCopyFbo)
         glDeleteFramebuffers(1, &gpuCopyFbo);
@@ -1607,7 +1754,8 @@ static GLuint createProgram(const char* p_vertex_source, const char* p_fragment_
     return 0;
 }
 
-void Renderer::drawRegion(GLuint id, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, uint8_t flip) {
+void Renderer::drawRegion(GLuint id, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, uint8_t flip,
+                          GLuint program) {
     float coords[16] = {
         x0, -y0, u0, v0,
         x1, -y0, u1, v0,
@@ -1626,9 +1774,13 @@ void Renderer::drawRegion(GLuint id, float x0, float y0, float x1, float y1, flo
     }
 
     GLuint p = flip ? gv_pos_bgra : gv_pos, c = flip ? gv_coords_bgra : gv_coords;
+    if (program) {
+        p = (GLuint) glGetAttribLocation(program, "position");
+        c = (GLuint) glGetAttribLocation(program, "texCoords");
+    }
 
     glActiveTexture(GL_TEXTURE0);
-    glUseProgram(flip ? g_texture_program_bgra : g_texture_program);
+    glUseProgram(program ? program : flip ? g_texture_program_bgra : g_texture_program);
     if (id)
         glBindTexture(GL_TEXTURE_2D, id);
 

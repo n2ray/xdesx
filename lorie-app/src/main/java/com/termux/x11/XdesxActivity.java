@@ -1714,10 +1714,9 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         xDpi=dpi;
         prefs.displayResolutionMode.put("custom");
         prefs.displayResolutionCustom.put(size);
-        // 50% is an exact 2x: each X pixel as 2x2 screen pixels (nearest), sharp at the phone's 520 ppi; any other
-        // ratio, or a kept fullscreen size letterboxed, is smoothed
-        boolean exact2x=size.equals(Math.round(px.x/2f)+"x"+Math.round(px.y/2f)) && px.x%2==0 && px.y%2==0;
-        prefs.displayFilteringMode.put(exact2x ? "nearest" : "bilinear");
+        // How the desktop is scaled up, the user's choice per screen (XdesxPanelState.filter; the renderer draws 1:1
+        // pictures plainly whatever it is)
+        prefs.displayFilteringMode.put(new String[]{"bilinear","sharp","fsr","nearest"}[panel.filter]);
         // A kept size must keep its aspect and orientation on the new screen: never stretched or turned.
         prefs.displayStretch.put(false);
         prefs.adjustResolution.put(false);
@@ -1931,6 +1930,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 pad.setMacTracking(value==1); panel.macTracking=value==1; updateFullscreenPad(); panel.saveOptions(); return;
             case "pad": panel.padSpeed=value; panel.saveOptions(); return;
             case "limit": panel.limit=value; panel.saveOptions(); return;
+            case "filter": if (savedRender!=0) revertRender.run();
+                panel.filter=value; panel.save(); applyDisplay(); panel.publish(); return;
             case "fps": if (savedRender!=0) revertRender.run(); // save() must not keep a render % on trial
                 panel.fps=value; panel.save(); capDesktop(); return;
             case "reverse": panel.reverse=value==1; panel.saveOptions(); return;
