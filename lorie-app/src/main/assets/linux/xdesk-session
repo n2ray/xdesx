@@ -14,6 +14,8 @@ getent passwd xdesk >/dev/null 2>&1 || export HOME=/home/xdesk
 export XDG_RUNTIME_DIR=/tmp/runtime-xdesk
 export XDG_CONFIG_DIRS=/etc/xdg XDG_DATA_DIRS=/usr/local/share:/usr/share
 if [ "${XDESX_SHARED_X:-0}" = 1 ]; then
+    # Android mounts removable media; the guest has no UDisks system bus.
+    export GIO_USE_VOLUME_MONITOR=unix
     unset NO_AT_BRIDGE
     export GTK_IM_MODULE_FILE=/usr/local/bin/xdesx-immodules.cache
     export ACCESSIBILITY_ENABLED=1 QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1
@@ -279,6 +281,26 @@ if [ "${XDESK_PHONE_STORAGE:-0}" = 1 ]; then
 elif [ -f "$bookmarks" ] && grep -Eq '^file:///mnt/phone (Phone storage|手机存储|手機儲存空間)$' "$bookmarks"; then
     if clean=$(mktemp "${bookmarks}.XXXXXX"); then
         sed -E '\@^file:///mnt/phone (Phone storage|手机存储|手機儲存空間)$@d' "$bookmarks" > "$clean" &&
+            mv "$clean" "$bookmarks"
+        rm -f "$clean"
+    fi
+fi
+
+usb_uri=file:///mnt/usb
+case "${LC_ALL:-${LC_MESSAGES:-$LANG}}" in
+    zh_TW*|zh_HK*|zh_Hant*) usb_label='卸除式儲存裝置' ;;
+    zh*) usb_label='可移动存储' ;;
+    *) usb_label='Removable storage' ;;
+esac
+if [ "${XDESX_REMOVABLE_STORAGE:-0}" = 1 ]; then
+    mkdir -p "${bookmarks%/*}"
+    if ! grep -Eq '^file:///mnt/usb( |$)' "$bookmarks" 2>/dev/null; then
+        if [ -s "$bookmarks" ] && [ -n "$(tail -c 1 "$bookmarks")" ]; then printf '\n' >> "$bookmarks"; fi
+        printf '%s %s\n' "$usb_uri" "$usb_label" >> "$bookmarks"
+    fi
+elif [ -f "$bookmarks" ] && grep -Eq '^file:///mnt/usb (Removable storage|可移动存储|卸除式儲存裝置)$' "$bookmarks"; then
+    if clean=$(mktemp "${bookmarks}.XXXXXX"); then
+        sed -E '\@^file:///mnt/usb (Removable storage|可移动存储|卸除式儲存裝置)$@d' "$bookmarks" > "$clean" &&
             mv "$clean" "$bookmarks"
         rm -f "$clean"
     fi

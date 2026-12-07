@@ -112,6 +112,8 @@ final class BuiltinLinux {
         return instance;
     }
 
+    private final PhoneStorage removableStorage;
+
     private BuiltinLinux(Context c) {
         this.c = c;
         // The real path: /data/user/0 is a link to /data/data, and the kernel's getcwd gives the real one, which Burrow
@@ -119,6 +121,7 @@ final class BuiltinLinux {
         File files = c.getFilesDir();
         try { files = files.getCanonicalFile(); } catch (IOException ignored) { }
         base = new File(files, "linux");
+        removableStorage = new PhoneStorage(c, base);
         rootfs = new File(base, "rootfs");
         home = new File(base, "home");
         cache = new File(base, "cache");
@@ -926,6 +929,7 @@ final class BuiltinLinux {
             cmd.add(new File(dir, "session-" + System.currentTimeMillis() / 1000 + ".stats").getPath());
         }
         boolean phoneStorage = userSession && PhoneStorage.bind(cmd, rootfs);
+        boolean removable = userSession && removableStorage.bindRemovable(cmd, rootfs);
         File shared = XdesxFiles.sharedRoot(c);
         if (shared != null) {
             new File(rootfs, "mnt/xdesx").mkdirs();
@@ -949,6 +953,7 @@ final class BuiltinLinux {
         cmd.add("TERM=xterm-256color");
         if (vendorSession) cmd.add("XDESX_VENDOR_VULKAN=1");
         if (phoneStorage) cmd.add("XDESK_PHONE_STORAGE=1");
+        if (removable) cmd.add("XDESX_REMOVABLE_STORAGE=1");
         // English; the system's own locale (update-locale, /etc/default/locale) wins in xdesk-session
         cmd.add("LANG=en_US.UTF-8");
         cmd.add("DISPLAY=" + (desktop == null ? DISPLAY : ":19"));
