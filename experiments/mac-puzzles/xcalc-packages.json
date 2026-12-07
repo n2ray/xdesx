@@ -1,0 +1,18 @@
+{
+  "libxaw": [
+    "https://packages-cf.termux.dev/apt/termux-x11/pool/main/libx/libxaw/libxaw_1.0.16-1_aarch64.deb",
+    "44c679106865424f286764a332d9bf9cc455afafcacc55819e30d77e50c56bf6"
+  ],
+  "libxt": [
+    "https://packages-cf.termux.dev/apt/termux-main/pool/main/libx/libxt/libxt_1.3.1-1_aarch64.deb",
+    "a59d9ee74f702d3152e3ee0c1d645e7e133f6a274f9ad3e127b610a35e2771ed"
+  ],
+  "libxmu": [
+    "https://packages-cf.termux.dev/apt/termux-x11/pool/main/libx/libxmu/libxmu_1.3.1_aarch64.deb",
+    "5bf2de73cfb5f1967560e52d374e934c8664d16ac7a42ad50e61a9891394fcf8"
+  ],
+  "libxpm": [
+    "https://packages-cf.termux.dev/apt/termux-x11/pool/main/libx/libxpm/libxpm_3.5.20_aarch64.deb",
+    "37d4940f4615ca836ca8eafeeed09c332a35957124bfbe7cb713cf940a55d7da"
+  ]
+}

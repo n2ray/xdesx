@@ -65,6 +65,20 @@ final class XdesxRuntime {
         try (InputStream font=context.getResources().openRawResource(com.termux.x11.app.R.font.xdesx_sans)) {
             Files.copy(font,new File(fonts,"SourceHanSansCN-Regular.otf").toPath(),StandardCopyOption.REPLACE_EXISTING);
         }
+        File nativeDir = new File(context.getApplicationInfo().nativeLibraryDir);
+        if (new File(nativeDir, "libXaw.so").isFile()) {
+            for (String resource : new String[]{"xcalc", "defaults/XCalc"}) {
+                path(resource).getParentFile().mkdirs();
+                try (InputStream in = context.getAssets().open("mac-xcalc/" + resource)) {
+                    Files.copy(in, path(resource).toPath(), StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+            for (String lib : new String[]{"libXaw.so", "libXt.so", "libXmu.so", "libXpm.so"}) {
+                File link = path("lib/" + lib);
+                Files.deleteIfExists(link.toPath());
+                Os.symlink(new File(nativeDir, lib).getPath(), link.getPath());
+            }
+        }
         // One marker: the earlier installs' are stale (they piled up, one per update)
         File[] old=prefix.listFiles((dir,name)->name.startsWith("installed-"));
         if (old!=null) for (File f:old) f.delete();
@@ -210,9 +224,11 @@ final class XdesxRuntime {
             text("titles/"+index,"Puzzles · Fifteen");
             text("titles/"+index+".class","xdesx.puzzles");
             windowIcon(index,"applications-games");
-            menu.append(index).append("\tPuzzles · Fifteen\tapplications-games\tandroid\t")
+            menu.append(index).append("\tPuzzles · Fifteen\tapplications-games\tmac-local\t")
                 .append(component).append('\n');
         }
+        if (path("xcalc").isFile())
+            menu.append("mac-xcalc\txcalc · Calculator\taccessories-calculator\tmac-local\txquartz.xcalc\n");
         text("apps.tsv",menu.toString());
         int scale=100;
         List<String> state=path("run/panel-state").isFile()?Files.readAllLines(path("run/panel-state").toPath()):Collections.emptyList();
@@ -272,6 +288,7 @@ final class XdesxRuntime {
         env.put("XKB_CONFIG_ROOT",dir+"/share/xkeyboard-config-2"); env.put("DBUS_SESSION_BUS_ADDRESS","unix:path="+dir+"/run/bus");
         env.put("XCURSOR_THEME","Xdesx"); env.put("XCURSOR_PATH",dir+"/share/icons");
         env.put("XDESK_AUDIO_SOCKET",dir+"/linux-tmp/xdesk-audio");
+        env.put("XDESX_MAC_HOST",new File(context.getApplicationInfo().nativeLibraryDir,"libpuzzles_host.so").getPath());
         env.put("DISPLAY",":19"); env.put("GIO_USE_VFS","local"); env.put("GDK_BACKEND","x11"); env.put("NO_AT_BRIDGE","1");
         env.put("GSETTINGS_SCHEMA_DIR",dir+"/share/glib-2.0/schemas"); env.put("CLASSPATH",context.getApplicationInfo().sourceDir);
         env.put("TERMUX_X11_GLAMOR","1"); env.put("XDESX_MENU",socketName);

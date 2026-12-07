@@ -276,6 +276,17 @@ static void command(GtkWidget *menu,const char *name,const char *value) {
     g_signal_connect(i,"activate",G_CALLBACK(selected),NULL);
 }
 static void launch_window(const char *id,gboolean fixed1080,gboolean fullscreen) {
+    if (!strcmp(id,"mac-xcalc")) {
+        char *argv[]={(char *)g_getenv("XDESX_MAC_HOST"), "./xcalc", "-xrm", "*font: fixed",
+                      "-xrm", "XCalc*ti.button3.label: sqrt", "-xrm", "XCalc*ti.button21.label: pi",
+                      "-xrm", "XCalc*ti.button35.label: /", NULL};
+        GError *error=NULL;
+        if (argv[0] && !g_spawn_async(NULL,argv,NULL,0,NULL,NULL,NULL,&error)) {
+            g_warning("Launching xcalc: %s",error->message);
+            g_error_free(error);
+        }
+        return;
+    }
     char *title=g_build_filename(g_get_home_dir(),"titles",id,NULL);
     char *argv[6]={"xdesx-window",(char*)id,title,NULL,NULL,NULL};
     int n=3;

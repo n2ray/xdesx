@@ -16,6 +16,26 @@ import java.util.ArrayList;
  */
 public class PuzzlesActivity extends Activity {
   private Board board;
+  private LinearLayout menus;
+  private final java.util.LinkedHashMap<String, PopupMenu> guestMenus = new java.util.LinkedHashMap<>();
+  private void addMenuItem(String line) {
+    String[] fields = line.substring(5).split("\t", 3);
+    if (fields.length != 3) return;
+    int id = Integer.parseInt(fields[0]);
+    PopupMenu menu = guestMenus.get(fields[1]);
+    if (menu == null) {
+      Button button = new Button(this, null, android.R.attr.borderlessButtonStyle);
+      button.setText(fields[1]);
+      button.setAllCaps(false);
+      menus.addView(button);
+      PopupMenu popup = new PopupMenu(this, button);
+      button.setOnClickListener(v -> popup.show());
+      popup.setOnMenuItemClickListener(item -> { send("menu " + item.getItemId()); return true; });
+      guestMenus.put(fields[1], popup);
+      menu = popup;
+    }
+    menu.getMenu().add(0, id, 0, fields[2]);
+  }
   private TextView status;
   private volatile Process child;
   private volatile boolean closed;
@@ -29,12 +49,10 @@ public class PuzzlesActivity extends Activity {
     status = new TextView(this);
     status.setText("Opening Puzzles…");
     layout.addView(status);
+    menus = new LinearLayout(this);
+    layout.addView(menus);
     board = new Board();
     layout.addView(board, new LinearLayout.LayoutParams(-1, 0, 1));
-    Button undo = new Button(this);
-    undo.setText("Undo");
-    undo.setOnClickListener(v -> send("undo"));
-    layout.addView(undo);
     setContentView(layout);
     new Thread(this::runGuest, "puzzles-guest").start();
   }
@@ -92,6 +110,11 @@ public class PuzzlesActivity extends Activity {
         ArrayList<String> batch = new ArrayList<>();
         String s;
         while (!closed && (s = output.readLine()) != null) {
+          if (s.startsWith("menu ")) {
+            String item = s;
+            runOnUiThread(() -> { if (!closed) addMenuItem(item); });
+            continue;
+          }
           if (s.startsWith("present ") || s.equals("frame")) {
             ArrayList<String> draw = batch;
             batch = new ArrayList<>();

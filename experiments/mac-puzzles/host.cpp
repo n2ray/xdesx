@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <poll.h>
+#include <dlfcn.h>
 #include <string>
 #include <unistd.h>
 #include <unordered_map>
@@ -31,6 +32,8 @@ struct State {
   Rect frame{};
   int color{}, pixels{16};
   std::vector<Point> path;
+  std::vector<Id> items;
+  Id submenu{};
 };
 static std::unordered_map<Id, State> state;
 static Id app, window, view, fifteen, undoItem, timerTarget, timerAction;
@@ -127,6 +130,24 @@ static void invoke(Id target, Id fn, Id arg) {
   reinterpret_cast<void (*)(Id, SEL, Id)>(&cyp_objc_msgSend)(target, (SEL)fn,
                                                              arg);
 }
+// IDs stay local to the child. Export only actions whose complete host
+// services are available; the Mac binary owns the titles, targets and selectors.
+static std::vector<Id> menuActions;
+static bool supportedAction(Id item) {
+  const char *action = (const char *)state[item].action;
+  return action && (!strcmp(action, "undoMove:") || !strcmp(action, "redoMove:") ||
+                    !strcmp(action, "newGame:"));
+}
+static void publishMenu() {
+  for (Id top : state[state[app].mainMenu].items) {
+    for (Id item : state[state[top].submenu].items) {
+      if (!supportedAction(item)) continue;
+      std::printf("menu %zu\t%s\t%s\n", menuActions.size(),
+                  state[top].text.c_str(), state[item].text.c_str());
+      menuActions.push_back(item);
+    }
+  }
+}
 static void run(Id, SEL) {
   if (!fifteen || !undoItem) {
     std::fprintf(stderr, "Missing menu actions\n");
@@ -137,6 +158,7 @@ static void run(Id, SEL) {
     std::fprintf(stderr, "Guest did not create its window\n");
     std::exit(3);
   }
+  publishMenu();
   std::printf("present %.0f %.0f\n", state[state[view].image].frame.size.w,
               height);
   std::fflush(stdout);
@@ -153,12 +175,16 @@ static void run(Id, SEL) {
       if (!std::fgets(line, sizeof(line), stdin))
         break;
       double x, y;
+      size_t menuId;
       if (std::sscanf(line, "click %lf %lf", &x, &y) == 2) {
         Id e = object("NSEvent");
         state[e].point = {x, height - 1 - y};
         invoke(view, (Id) "mouseDown:", e);
         invoke(view, (Id) "mouseUp:", e);
         release_object((ObjcObject *)e);
+      } else if (std::sscanf(line, "menu %zu", &menuId) == 1 && menuId < menuActions.size()) {
+        Id item = menuActions[menuId];
+        invoke(state[item].target ? state[item].target : window, state[item].action, item);
       } else if (!std::strcmp(line, "undo\n"))
         invoke(window, state[undoItem].action, undoItem);
       else if (!std::strcmp(line, "quit\n"))
@@ -207,6 +233,12 @@ static void registerCocoa(loader::SymbolResolver &r) {
       +[](Id a, SEL) { return state[a].mainMenu; });
   method("NSApplication", "run", run);
   method("NSMenu", "initWithTitle:", same);
+  method("NSMenu", "addItem:", +[](Id menu, SEL, Id item) {
+    if (item) state[menu].items.push_back(item);
+  });
+  method("NSMenuItem", "setSubmenu:", +[](Id item, SEL, Id menu) {
+    state[item].submenu = menu;
+  });
   method("NSMenuItem", "initWithTitle:action:keyEquivalent:", initItem);
   method(
       "NSMenuItem",
@@ -279,13 +311,45 @@ int main(int argc, char **argv) {
   // poll must observe every pending command, including a tap and Undo in one
   // write.
   setvbuf(stdin, nullptr, _IONBF, 0);
-  if (argc != 2)
+  if (argc < 2)
     return 2;
   loader::SymbolResolver resolver;
   loader::DyldRuntime dyld(resolver);
   register_objc_runtime(resolver);
   darwin::register_darwin_symbols(resolver, &dyld, argv[1]);
-  registerCocoa(resolver);
+  bool xcalc = std::string(argv[1]).ends_with("/xcalc");
+  if (xcalc) {
+    setenv("XFILESEARCHPATH", "./defaults/%N", 1);
+    // These imports use the same LP64 C ABI on macOS and Android. The
+    // Darwin variadic libc calls still go through CyPort's stack adapters.
+    auto bind = [&](const char *mac, const char *elf, std::initializer_list<const char *> symbols) {
+      void *lib = dlopen(elf, RTLD_NOW | RTLD_LOCAL);
+      if (!lib) { std::fprintf(stderr, "%s\n", dlerror()); return false; }
+      for (const char *symbol : symbols) {
+        void *address = dlsym(lib, symbol);
+        if (!address) { std::fprintf(stderr, "%s\n", dlerror()); return false; }
+        resolver.register_host_library_symbol(mac, std::string("_") + symbol, address);
+      }
+      return true;
+    };
+    if (!bind("libX11.6.dylib", "libX11.so", {
+          "XBell","XCreatePixmapFromBitmapData","XDefineCursor","XInternAtom",
+          "XMapWindow","XSetWMProtocols","XUnmapWindow"}) ||
+        !bind("libXt.6.dylib", "libXt.so", {
+          "XtAppAddActions","XtAppInitialize","XtAppMainLoop","XtCreateManagedWidget",
+          "XtDestroyApplicationContext","XtDisplay","XtGetApplicationResources",
+          "XtGetValues","XtOverrideTranslations","XtOwnSelection","XtParseTranslationTable",
+          "XtRealizeWidget","XtScreen","XtSetKeyboardFocus","XtSetLanguageProc",
+          "XtSetValues","XtShellStrings","XtStrings","XtWindow"}) ||
+        !bind("libXaw.7.dylib", "libXaw.so", {
+          "XawToggleUnsetCurrent","commandWidgetClass","formWidgetClass","labelWidgetClass","toggleWidgetClass"}) ||
+        !bind("libSystem.B.dylib", "libc.so", {"__strlcpy_chk"}))
+      return 1;
+    resolver.register_host_library_symbol("libSystem.B.dylib", "_index",
+        (void *)(static_cast<const char *(*)(const char *, int)>(&std::strchr)));
+  } else {
+    registerCocoa(resolver);
+  }
   resolver.set_unresolved_handler(
       [](const std::string &lib, const std::string &sym) -> void * {
         std::fprintf(stderr, "Missing %s in %s\n", sym.c_str(), lib.c_str());
@@ -297,8 +361,8 @@ int main(int argc, char **argv) {
     std::fprintf(stderr, "%s\n", error.c_str());
     return 1;
   }
-  register_macho_objc_metadata(*img);
+  if (!xcalc) register_macho_objc_metadata(*img);
   dyld.run_all_initializers();
-  return reinterpret_cast<int (*)(int, char **)>(img->entry_point())(1,
+  return reinterpret_cast<int (*)(int, char **)>(img->entry_point())(argc - 1,
                                                                      argv + 1);
 }

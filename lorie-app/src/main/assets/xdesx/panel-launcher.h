@@ -162,8 +162,11 @@ static gboolean favorite_menu(GtkWidget *tile,GdkEventButton *event,Launcher *l)
     const char *key=g_object_get_data(G_OBJECT(tile),"favorite-key");
     GtkWidget *b=gtk_button_new_with_label(g_key_file_has_key(l->favorites,"apps",key,NULL)?T("移除收藏"):T("添加到收藏"));
     GtkWidget *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,2);
-    GtkWidget *full=gtk_button_new_with_label(T("直接在外屏全屏打开"));
-    gtk_box_pack_start(GTK_BOX(box),full,FALSE,FALSE,0);
+    if (strcmp(g_object_get_data(G_OBJECT(tile),"app-id"),"mac-xcalc")) {
+        GtkWidget *full=gtk_button_new_with_label(T("直接在外屏全屏打开"));
+        gtk_box_pack_start(GTK_BOX(box),full,FALSE,FALSE,0);
+        g_signal_connect(full,"clicked",G_CALLBACK(open_full_tile),tile);
+    }
     gtk_box_pack_start(GTK_BOX(box),b,FALSE,FALSE,0);
     if(g_str_has_prefix(g_object_get_data(G_OBJECT(tile),"app-id"),"linux-")){
         GtkWidget *profile=gtk_button_new_with_label(T("兼容性"));
@@ -176,7 +179,6 @@ static gboolean favorite_menu(GtkWidget *tile,GdkEventButton *event,Launcher *l)
         g_signal_connect(density,"clicked",G_CALLBACK(edit_app_density),tile);
     }
     gtk_container_add(GTK_CONTAINER(menu),box);
-    g_signal_connect(full,"clicked",G_CALLBACK(open_full_tile),tile);
     g_signal_connect(b,"clicked",G_CALLBACK(toggle_favorite),tile);
     g_signal_connect(menu,"closed",G_CALLBACK(gtk_widget_destroy),NULL);
     gtk_widget_show_all(menu);
@@ -335,7 +337,7 @@ static void main_menu(GtkWidget *button,Panel *p) {
             gchar **f=g_strsplit(lines[i],"\t",5);
             if(g_strv_length(f)>=4){
                 gboolean mac=!strcmp(f[3],"mac");
-                app_tile(l,mac?T("共享桌面"):f[1],mac?"mac-manager":f[0],f[2],mac?3:1,mac?"xdesx.mac":f[4]?f[4]:f[1]);
+                app_tile(l,mac?T("共享桌面"):f[1],mac?"mac-manager":f[0],f[2],(mac || !strcmp(f[3],"mac-local"))?3:1,mac?"xdesx.mac":f[4]?f[4]:f[1]);
             }
             g_strfreev(f);
         }
