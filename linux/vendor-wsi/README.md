@@ -1,6 +1,12 @@
-# Experimental Qualcomm Vulkan presentation on xdesx
+# Qualcomm Vulkan presentation on xdesx
 
 The Ubuntu process loads the device's Vulkan HAL through the glibc ICD from [taowen/libhybris](https://github.com/taowen/libhybris/tree/arlinux). The guest Vulkan loader supplies the XCB/Xlib surface and swapchain extensions through the patched Window System Integration layer. Keep the Android-facing libvulkan out of the glibc loader search path.
+
+## Ubuntu driver selection in 0.3.6
+
+Turnip is the default on supported Adreno devices. On Android 16 with KGSL and a readable Qualcomm HAL, open the Ubuntu graphics driver settings and choose **Test Qualcomm driver**. The guest loads the packaged ICD and X11 layer, checks the proprietary driver identity, and reads back red and green frames before and after resizing a small window. A pass unlocks the Qualcomm option for the next Ubuntu session. The result is tied to the Android build fingerprint and the packaged GPU runtime. A previously saved Qualcomm choice resumes once the new combination passes. Failure leaves Turnip available and writes diagnostics to the app's Linux log directory in `vendor-probe.log`.
+
+Ubuntu Chrome supports VA-API hardware video decoding with the vendor renderer on compatible devices. The graphics test checks window presentation only. [Verified Xiaomi AV1 playback](../../release-notes/xdesx-0.2.0.md)
 
 ## Build the guest layer
 

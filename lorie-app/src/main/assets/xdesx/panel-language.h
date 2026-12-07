@@ -2,10 +2,12 @@
 static int ui_language=2;
 static const char *T(const char *source) {
     static const struct { const char *source,*en,*hant; } catalog[]={
+        {"检测高通原厂驱动","Test Qualcomm driver","檢測高通原廠驅動程式"},
+        {"检测中…","Testing…","檢測中…"},
         {"Linux 图形驱动","Linux graphics driver","Linux 圖形驅動程式"},
-        {"高通原厂（实验）","Qualcomm (experimental)","高通原廠（實驗）"},
+        {"高通原厂","Qualcomm","高通原廠"},
         {"Vulkan 驱动","Vulkan driver","Vulkan 驅動程式"},
-        {"下次启动 Ubuntu 时生效。原厂模式下 Chrome 使用软件视频解码。","Applies the next time Ubuntu starts. Chrome uses software video decoding in Qualcomm mode.","下次啟動 Ubuntu 時生效。原廠模式下 Chrome 使用軟體影片解碼。"},
+        {"检测通过后可选择高通原厂驱动，下次启动 Ubuntu 时生效。支持的设备上，Chrome 可使用硬件视频解码。","After a successful test, you can select Qualcomm for the next Ubuntu session. Chrome supports hardware video decoding on compatible devices.","檢測通過後可選擇高通原廠驅動程式，下次啟動 Ubuntu 時生效。支援的裝置上，Chrome 可使用硬體影片解碼。"},
         {"移动","Move","移動"},
         {"使用系统标题栏","Use system title bar","使用系統標題列"},
         {"更多窗口操作","More window actions","更多視窗操作"},

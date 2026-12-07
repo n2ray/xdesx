@@ -22,6 +22,8 @@ export XDESX_GPU_DIR="$gpu_base/$gpu_id"
         chmod 755 "$stage" && touch "$stage/.ready" && mv -T "$stage" "$XDESX_GPU_DIR" || exit 1
         rm -f "$archive"
     fi
+    # A test uses a process-local layer directory and library path. Leave active sessions alone.
+    [ "${XDESX_GPU_PROBE:-0}" != 1 ] || exit 0
     # The ICD finds its libhybris by a RUNPATH with $ORIGIN, which the Steam Runtime's library capture does not
     # follow ("Could not find libhybris-common.so.1"): the loader's own cache names them for everyone.
     conf=/etc/ld.so.conf.d/xdesx-gpu.conf

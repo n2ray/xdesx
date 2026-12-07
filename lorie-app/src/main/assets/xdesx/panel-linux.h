@@ -1,6 +1,6 @@
 /* The Ubuntu controls belong to their page; updates never rebuild the navigation. */
 typedef struct {
-    GtkWidget *driver;
+    GtkWidget *driver, *driver_test;
     GtkWidget *region, *language, *zone, *region_hint, *save;
     GtkWidget *ssh, *enable, *network, *status, *keys, *retry;
     gchar *region_state, *ssh_state;
@@ -130,8 +130,11 @@ static GtkWidget *region_field(GtkWidget *card,const char *name,GtkWidget *combo
 static void load_driver(LinuxControls *c) {
     if (!c || !c->driver) return;
     g_autofree gchar *state=NULL;
-    gboolean available=g_file_get_contents("run/ubuntu-driver",&state,NULL,NULL) &&
-        (!g_strcmp0(state,"vendor") || !g_strcmp0(state,"turnip"));
+    g_file_get_contents("run/ubuntu-driver",&state,NULL,NULL);
+    gboolean available=!g_strcmp0(state,"vendor") || !g_strcmp0(state,"turnip");
+    gboolean testing=!g_strcmp0(state,"testing");
+    gtk_button_set_label(GTK_BUTTON(c->driver_test),testing?T("检测中…"):T("检测高通原厂驱动"));
+    gtk_widget_set_sensitive(c->driver_test,!g_strcmp0(state,"untested"));
     c->updating=TRUE;
     gtk_combo_box_set_active_id(GTK_COMBO_BOX(c->driver),available?state:"turnip");
     gtk_widget_set_sensitive(c->driver,available);
@@ -144,16 +147,24 @@ static void driver_changed(GtkComboBox *combo,LinuxControls *c) {
     if(id)action(!strcmp(id,"vendor")?"linux-driver-vendor":"linux-driver-turnip");
 }
 
+static void test_driver(GtkButton *button,gpointer unused) {
+    gtk_widget_set_sensitive(GTK_WIDGET(button),FALSE);
+    action("linux-driver-test");
+}
+
 static void driver_card(GtkWidget *page,LinuxControls *c) {
     GtkWidget *card=settings_card(page);
     linux_heading(card,T("Linux 图形驱动"));
     c->driver=gtk_combo_box_text_new();
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(c->driver),"turnip","Mesa Turnip");
-    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(c->driver),"vendor",T("高通原厂（实验）"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(c->driver),"vendor",T("高通原厂"));
     region_field(card,T("Vulkan 驱动"),c->driver);
-    GtkWidget *hint=notification_label(T("下次启动 Ubuntu 时生效。原厂模式下 Chrome 使用软件视频解码。"));
+    GtkWidget *hint=notification_label(T("检测通过后可选择高通原厂驱动，下次启动 Ubuntu 时生效。支持的设备上，Chrome 可使用硬件视频解码。"));
     gtk_label_set_line_wrap(GTK_LABEL(hint),TRUE);
     gtk_box_pack_start(GTK_BOX(card),hint,FALSE,FALSE,0);
+    c->driver_test=gtk_button_new_with_label(T("检测高通原厂驱动"));
+    gtk_box_pack_start(GTK_BOX(card),c->driver_test,FALSE,FALSE,0);
+    g_signal_connect(c->driver_test,"clicked",G_CALLBACK(test_driver),NULL);
     load_driver(c);
     g_signal_connect(c->driver,"changed",G_CALLBACK(driver_changed),c);
 }
