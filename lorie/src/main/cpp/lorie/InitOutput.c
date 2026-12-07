@@ -249,9 +249,6 @@ void lorieSetRendererWakeupCond(int fd) {
     lorieWakeServer();
 }
 
-// The vsync callback chain runs only while it has something to do: it re-posts itself from the
-// callback as long as there is a connection or a vblank a client is waiting for. Without one it
-// stops, instead of waking the server 60-120 times a second on an idle desktop.
 static AChoreographer* lorieChoreographer = NULL;
 static pthread_mutex_t lorieFrameLock = PTHREAD_MUTEX_INITIALIZER;
 static Bool lorieFrameScheduled = FALSE;
@@ -261,10 +258,16 @@ static Bool desktopRefreshEnabled(void) {
     return !__atomic_load_n(&desktopRefreshPaused, __ATOMIC_ACQUIRE);
 }
 
+// Keep a short tail so related damage, fence completions and cursor changes share
+// one callback chain. Only the server thread examines the X damage region.
+static unsigned desktopTicksLeft;
+static int frameClockIdle;
+static uint64_t lastMscTick;
+
 static Bool lorieFramesNeeded(void) {
-    // A surface alone is not enough: without a connection the renderer has no server state and
-    // surfaceAvailable is a leftover of the last connection.
-    return (conn_fd != -1 && desktopRefreshEnabled()) || __atomic_load_n(&pvfb->vblank_pending, __ATOMIC_ACQUIRE) != 0;
+    return __atomic_load_n(&pvfb->vblank_pending, __ATOMIC_ACQUIRE) ||
+           (conn_fd != -1 && desktopRefreshEnabled() &&
+            __atomic_load_n(&desktopTicksLeft, __ATOMIC_ACQUIRE) != 0);
 }
 
 // Can be called from any thread: AChoreographer queues the callback on its own looper.
@@ -279,9 +282,19 @@ static void lorieScheduleFrame(void) {
     pthread_mutex_unlock(&lorieFrameLock);
 }
 
+static void lorieRequestDesktopFrame(void) {
+    if (conn_fd == -1 || !desktopRefreshEnabled())
+        return;
+    if (!__atomic_exchange_n(&desktopTicksLeft, 3, __ATOMIC_ACQ_REL))
+        lorieScheduleFrame();
+}
+
 void lorieSetDesktopRefreshPaused(int paused) {
     __atomic_store_n(&desktopRefreshPaused, paused, __ATOMIC_RELEASE);
-    if (!paused) lorieScheduleFrame();
+    if (!paused) {
+        lorieRequestDesktopFrame();
+        lorieScheduleFrame(); // a pause can leave ticks pending with the chain stopped
+    }
 }
 
 void lorieSetChoreographer(AChoreographer* choreographer) {
@@ -300,7 +313,8 @@ void lorieActivityConnected(void) {
             todGlamorAttivo() ? "glamor" : "EXA", pvfb->state->rendererRelock ? "on" : "off");
     lorieSendSharedServerState(pvfb->stateFd);
     lorieRegisterRoot();
-    lorieScheduleFrame(); // the chain may have stopped while there was no connection
+    lorieRequestDesktopFrame();
+    lorieScheduleFrame(); // reconnect even if the previous connection left ticks pending
 }
 
 static Bool TrueNoop() { return TRUE; }
@@ -540,6 +554,7 @@ void lorieSetCursorVisible(Bool visible) {
 
     pvfb->state->cursor.visible = now;
     pvfb->state->cursor.moved = TRUE;
+    lorieRequestDesktopFrame();
     pthread_cond_signal(rendererCond);
 }
 
@@ -550,6 +565,7 @@ static void lorieMoveCursor(DeviceIntPtr pDev, unused ScreenPtr pScr, int x, int
     pvfb->state->cursor.x = x;
     pvfb->state->cursor.y = y;
     pvfb->state->cursor.moved = TRUE;
+    lorieRequestDesktopFrame();
     // No need to explicitly lock the mutex, it will cause waiting for rendering to be finished.
     // We are simply signaling the renderer in the case if it sleeps.
     pthread_cond_signal(rendererCond);
@@ -608,6 +624,7 @@ static void lorieSetCursor(DeviceIntPtr pDev, unused ScreenPtr pScr, CursorPtr p
         pvfb->state->cursor.width = pvfb->state->cursor.height = 0;
     }
     pvfb->state->cursor.updated = true;
+    lorieRequestDesktopFrame();
     lorie_mutex_unlock(&pvfb->state->cursor.lock, &pvfb->state->cursor.lockingPid);
 
     lorieMoveCursor(NULL, NULL, x0, y0);
@@ -732,6 +749,10 @@ static Bool loriePublishRoot(void) {
 static void lorieBlockHandler(__unused void *data, __unused void *timeout) {
     ddxRequestDone();
 
+    if (pvfb->damage && pvfb->state->surfaceAvailable &&
+        RegionNotEmpty(DamageRegion(pvfb->damage)))
+        lorieRequestDesktopFrame();
+
     // A redirected window's Present can run during vblank, with composition
     // reaching the root later in the same refresh. Publish after dispatch,
     // once the root actually has damage, while this refresh is still usable.
@@ -747,6 +768,18 @@ static void lorieBlockHandler(__unused void *data, __unused void *timeout) {
         pvfb->awaitRootDamage = FALSE;
 }
 
+// Present's media stream counter continues to describe elapsed refreshes even
+// while there are no callbacks. Keep the existing per-tick pacing while active.
+static uint64_t syncIdleMsc(uint64_t now) {
+    if (!__atomic_load_n(&frameClockIdle, __ATOMIC_ACQUIRE) ||
+        !lastMscTick || !pvfb->vblank_interval || now <= lastMscTick)
+        return 0;
+    uint64_t elapsed = (now - lastMscTick) / pvfb->vblank_interval;
+    pvfb->current_msc += elapsed;
+    lastMscTick += elapsed * pvfb->vblank_interval;
+    return elapsed;
+}
+
 static Bool lorieRedraw(__unused ClientPtr pClient, __unused void *closure) {
     int status, nonEmpty;
     LoriePixmapPriv* priv;
@@ -754,7 +787,11 @@ static Bool lorieRedraw(__unused ClientPtr pClient, __unused void *closure) {
 
     pvfb->awaitRootDamage = FALSE;
     lorieRequestLockRelease();
-    pvfb->current_msc++;
+    uint64_t now = GetTimeInMicros();
+    if (!syncIdleMsc(now))
+        pvfb->current_msc++;
+    __atomic_store_n(&frameClockIdle, 0, __ATOMIC_RELEASE);
+    lastMscTick = now;
     loriePerformVblanks();
 
     lorieGrantFrame(&pvfb->state->waitForNextFrame);
@@ -1113,6 +1150,7 @@ static Bool lorieRRScreenSetSize(ScreenPtr pScreen, CARD16 width, CARD16 height,
     RRScreenSizeNotify(pScreen);
     update_desktop_dimensions();
     pvfb->state->cursor.moved = TRUE;
+    lorieRequestDesktopFrame();
 
     // tod: the renderer refuses the old root's vetrina at the new size and waits for another one, which only a
     // shown publish gives. Show the whole new root now: waiting for damage and a refresh tick left the screen frozen
@@ -1211,10 +1249,14 @@ void lorieChoreographerFrameCallback(long t, __unused AChoreographer* d) {
         uint64_t now = t > 0 ? (uint64_t) t / 1000 : GetTimeInMicros();
         if (now - lastTick >= pvfb->vblank_interval - pvfb->vblank_interval / 8) {
             lastTick = now;
+            if (__atomic_load_n(&desktopTicksLeft, __ATOMIC_ACQUIRE))
+                __atomic_sub_fetch(&desktopTicksLeft, 1, __ATOMIC_ACQ_REL);
             QueueWorkProc(lorieRedraw, NULL, NULL);
             lorieWakeServer();
         }
         lorieScheduleFrame();
+    } else {
+        __atomic_store_n(&frameClockIdle, 1, __ATOMIC_RELEASE);
     }
 }
 
@@ -1400,6 +1442,7 @@ static RRCrtcPtr loriePresentGetCrtc(WindowPtr w) {
 
 static int loriePresentGetUstMsc(__unused RRCrtcPtr crtc, uint64_t *ust, uint64_t *msc) {
     *ust = GetTimeInMicros();
+    syncIdleMsc(*ust);
     *msc = pvfb->current_msc;
     return Success;
 }
@@ -1629,7 +1672,9 @@ void loriePresentAfterFlip(__unused RRCrtcPtr crtc, uint64_t event_id, uint64_t 
     // adds some delay which may be easily avoided this way.
     static BoxRec box = { 0, 0, 1, 1 }; // lorieRedraw only checks if it is empty or not.
     RegionReset(DamageRegion(pvfb->damage), &box);
-    pvfb->current_msc = min(pvfb->current_msc + 1, target_msc);
+    syncIdleMsc(GetTimeInMicros());
+    if (pvfb->current_msc < target_msc)
+        pvfb->current_msc++;
     present_event_notify(event_id, ust, pvfb->current_msc);
 }
 
