@@ -462,7 +462,7 @@ static void refresh(Panel *p) {
         }
         g_strfreev(parts);
         gboolean scale_changed=scale!=p->scale;
-        if ((scale_changed || palette_changed || language_changed) && (scale==100 || scale==125 || scale==150 || scale==175 || scale==200)) {
+        if ((scale_changed || palette_changed || language_changed) && (scale==100 || scale==125 || scale==150 || scale==175 || scale==200 || scale==250 || scale==300)) {
             if(p->scale!=scale || palette_changed || !p->dpi_owner)publish_desktop_settings(p,scale);
             p->scale=scale;
             int icon=(24*scale+50)/100;

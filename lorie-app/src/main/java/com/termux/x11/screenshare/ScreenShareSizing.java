@@ -105,7 +105,7 @@ public final class ScreenShareSizing {
     static final double HIDPI_OVER = 1.25;
 
     public static ScreenShareSizing window(int w,int h,int uiPercent,int renderPercent) {
-        int ui=Math.max(100,Math.min(200,uiPercent)), render=Math.max(25,Math.min(100,renderPercent));
+        int ui=Math.max(100,Math.min(300,uiPercent)), render=Math.max(25,Math.min(100,renderPercent));
         // The Mac's desktop is the X desktop's: w×h × render/ui (owner, 4 December: it looks the size the Linux desktop
         // does). HiDPI when twice that still fits the screen's pixels, so the video never has more pixels than the
         // screen shows; 1× otherwise.

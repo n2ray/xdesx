@@ -123,8 +123,13 @@ final class XdesxPanelState {
      * Electron draw best (1.25, 1.5, 1.75, 2); render 67 is 1.5x (cleaner than 75's 1.33x), 50 an exact 2x drawn with
      * nearest sampling (XdesxActivity.applyDisplay). Every fullscreen (Android app, Mac, X) follows the same pair.
      */
-    static final int[] SCALES = {100, 125, 150, 175, 200}, RENDERS = {100, 67, 50};
+    static final int[] SCALES = {100, 125, 150, 175, 200, 250, 300}, RENDERS = {100, 67, 50};
     static final int DEFAULT_SCALE = 100;
+    /** The phone's own screens: 2.5x at 50% (owner, 7 December: 2x read small next to Android's ~3.25x). */
+    static final int PHONE_SCALE = 125;
+    static int defaultScale(String key) {
+        return key.equals(PHONE_PORTRAIT) || key.equals(PHONE_LANDSCAPE) || key.equals(PHONE) ? PHONE_SCALE : DEFAULT_SCALE;
+    }
     /** The phone's own screens 2x at 50% (sharp at 520 ppi, a quarter of the pixels); others their native pixels. */
     static int defaultRender(String key) {
         return key.equals(PHONE_PORTRAIT) || key.equals(PHONE_LANDSCAPE) || key.equals(PHONE) ? 50 : 100;
@@ -144,10 +149,10 @@ final class XdesxPanelState {
         // Every screen remembers its own window frames (panel-layout.h); a change of this key is the switch. An
         // external screen's stays what it was; the phone's screens start empty (before, they shared PHONE's).
         layoutKey=java.util.UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
-        scale = prefs.getInt(key + "/scale", prefs.getInt(shared + "/scale", DEFAULT_SCALE));
+        scale = prefs.getInt(key + "/scale", prefs.getInt(shared + "/scale", defaultScale(key)));
         render = prefs.getInt(key + "/render", prefs.getInt(shared + "/render", defaultRender(key)));
         // Values of an earlier set (133, 167, 75): the defaults again (owner, 7 December: no carrying over)
-        if (!valid(SCALES, scale)) scale = DEFAULT_SCALE;
+        if (!valid(SCALES, scale)) scale = defaultScale(key);
         if (!valid(RENDERS, render)) render = defaultRender(key);
         filter = prefs.getInt(key + "/filter", DEFAULT_FILTER);
         if (filter < 0 || filter > 3) filter = DEFAULT_FILTER;

@@ -30,23 +30,31 @@ static void publish_desktop_settings(Panel *p,int scale) {
     Window owner=XGetSelectionOwner(d,selection);
     if(owner && owner!=p->dpi_owner)return;
     if(!p->dpi_owner)p->dpi_owner=XCreateSimpleWindow(d,root,0,0,1,1,0,0,0);
-    /* Little-endian XSETTINGS packet on arm64: serial, Xft/DPI (integer) and Net/ThemeName (string), padded to four bytes. */
+    /* Little-endian XSETTINGS packet on arm64: serial, then each setting (type, name, serial, value), padded to four
+     * bytes. GTK programs of Ubuntu draw at a whole window scale (Gdk/WindowScalingFactor: 2 from 200%, 3 at 300%), their
+     * icons and images at that density as on a GNOME HiDPI screen, the fonts at Gdk/UnscaledDPI times it; Chrome and
+     * Qt read Xft/DPI. xdesx's own GTK (GDK_SCALE=1, session.sh) sizes itself and reads Xft/DPI. */
     guint32 serial=++p->dpi_serial;
-    unsigned char packet[72]={0};
-    guint32 count=2, value=dpi*1024;
-    guint16 length=7;
+    gint32 window_scale=MAX(1,scale/100), unscaled=dpi*1024/window_scale;
+    unsigned char packet[160]={0};
+    gsize at=12;
+    guint32 count=4;
     memcpy(packet+4,&serial,4);memcpy(packet+8,&count,4);
-    memcpy(packet+14,&length,2);memcpy(packet+16,"Xft/DPI",7);
-    memcpy(packet+24,&serial,4);memcpy(packet+28,&value,4);
+    #define XS_INT(name,v) do{ guint16 n=strlen(name); gint32 value=(v); packet[at]=0; memcpy(packet+at+2,&n,2); \
+        memcpy(packet+at+4,name,n); at+=4+((n+3)&~3u); memcpy(packet+at,&serial,4); memcpy(packet+at+4,&value,4); at+=8; }while(0)
+    XS_INT("Xft/DPI",dpi*1024);
+    XS_INT("Gdk/WindowScalingFactor",window_scale);
+    XS_INT("Gdk/UnscaledDPI",unscaled);
+    #undef XS_INT
     const char *theme=p->dark?"Adwaita-dark":"Adwaita";
     guint32 theme_len=strlen(theme);
-    packet[32]=1; /* XSETTINGS string */
-    length=13;
-    memcpy(packet+34,&length,2);memcpy(packet+36,"Net/ThemeName",length);
-    memcpy(packet+52,&serial,4);memcpy(packet+56,&theme_len,4);
-    memcpy(packet+60,theme,theme_len);
+    guint16 n=13;
+    packet[at]=1; /* XSETTINGS string */
+    memcpy(packet+at+2,&n,2);memcpy(packet+at+4,"Net/ThemeName",n); at+=4+16;
+    memcpy(packet+at,&serial,4);memcpy(packet+at+4,&theme_len,4); at+=8;
+    memcpy(packet+at,theme,theme_len); at+=(theme_len+3)&~3u;
     Atom prop=XInternAtom(d,"_XSETTINGS_SETTINGS",False);
-    XChangeProperty(d,p->dpi_owner,prop,prop,8,PropModeReplace,packet,60+((theme_len+3)&~3u));
+    XChangeProperty(d,p->dpi_owner,prop,prop,8,PropModeReplace,packet,at);
     if(!owner){
         XSetSelectionOwner(d,selection,p->dpi_owner,CurrentTime);
         XEvent message={0};

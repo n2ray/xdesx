@@ -352,9 +352,9 @@ static void settings_contents(Panel *p) {
     gtk_list_box_select_row(GTK_LIST_BOX(p->sidebar),GTK_LIST_BOX_ROW(gtk_list_box_get_row_at_index(GTK_LIST_BOX(p->sidebar),0)));
     p->resolution_label=gtk_label_new(NULL);
     gtk_box_pack_start(GTK_BOX(view),p->resolution_label,FALSE,FALSE,4);
-    const int scales[]={100,125,150,175,200},renders[]={100,67,50},speed[]={75,100,150},yesno[]={1,0},limits[]={2,3,4,6,0};
-    const char *sc[]={"100%","125%","150%","175%","200%"},*rs[]={T("原生"),"67%","50%"},*sp[]={T("慢"),T("标准"),T("快")},*yn[]={T("开"),T("关")},*ls[]={"2","3","4","6",T("不限")};
-    setting_row(view,T("界面大小"),"scale",scales,sc,5,&p->scale);
+    const int scales[]={100,125,150,175,200,250,300},renders[]={100,67,50},speed[]={75,100,150},yesno[]={1,0},limits[]={2,3,4,6,0};
+    const char *sc[]={"100%","125%","150%","175%","200%","250%","300%"},*rs[]={T("原生"),"67%","50%"},*sp[]={T("慢"),T("标准"),T("快")},*yn[]={T("开"),T("关")},*ls[]={"2","3","4","6",T("不限")};
+    setting_row(view,T("界面大小"),"scale",scales,sc,7,&p->scale);
     setting_row(view,T("渲染分辨率"),"render",renders,rs,3,&p->render);
     const int filters[]={0,1,2,3};
     const char *fl[]={T("关闭"),T("清晰"),"FSR",T("像素")};
