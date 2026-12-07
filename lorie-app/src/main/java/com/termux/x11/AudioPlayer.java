@@ -57,7 +57,8 @@ final class AudioPlayer {
      * grow by a 10 ms jump. They are spread one frame per read by stretching that read (stretch()): repeating the last
      * frame 8 times or cutting 8 off left a step in the wave once a second, heard as a light click (0.3.6 handoff).
      */
-    private static final int BACKLOG_MS = 1000, SLACK = 5 * RATE / 1000, NUDGE = 8, LOW = 48;
+    private static final int BACKLOG_MS = 1000, SLACK = 5 * RATE / 1000, NUDGE = 8, LOW = 48,
+            MAX_DRIFT = 4 * RATE / 1000;  // 4000 ppm: one frame per read of 256 at most, 0.4% for that read
     /**
      * PulseAudio's null-sink monitor sends digital silence for as long as the session lasts, PipeWire's FIFO nothing
      * while its sink is idle: either way, stop the track after this.
@@ -337,7 +338,8 @@ final class AudioPlayer {
                     int lowest = Integer.MAX_VALUE;
                     boolean playing = false;
                     // drift: frames still to add (> 0) or take away (< 0) for clock drift, one per read (stretch())
-                    int drift = 0;
+                    int drift = 0, windows = 0;
+                    long inFrames = 0, rateSince = 0;
                     long silent = 0, lastRead = 0, window = 0, steady = 0;
                     while (running) {
                         if (quiet(poll)) {
@@ -397,6 +399,8 @@ final class AudioPlayer {
                                         queued = target;
                                     }
                                     int unplayed = queued + (whole + c.in.available()) / FRAME;
+                                    if (rateSince == 0) rateSince = nowMs;
+                                    else inFrames += whole / FRAME;
                                     if (window == 0) {
                                         window = nowMs;
                                         minUnplayed = maxUnplayed = unplayed;
@@ -412,10 +416,19 @@ final class AudioPlayer {
                                             end = whole - cut * FRAME;
                                             discard(fd, (long) (excess - cut) * FRAME, scratch);
                                         } else if (excess > LOW) {
-                                            drift = -NUDGE;
+                                            drift = -Math.min(excess - LOW + NUDGE, MAX_DRIFT);
                                         } else if (maxUnplayed < target - LOW
                                                 && t.getPerformanceMode() == AudioTrack.PERFORMANCE_MODE_LOW_LATENCY) {
-                                            drift = NUDGE;
+                                            // As much as is missing: 8 a second (170 ppm) was too little on the
+                                            // phone, the guest's sound came short by more and drained 60 ms
+                                            drift = Math.min(target - LOW - maxUnplayed + NUDGE, MAX_DRIFT);
+                                        }
+                                        if (++windows % 10 == 0) {
+                                            long ms = nowMs - rateSince;
+                                            Log.i(TAG, "audio in " + (inFrames * 1000 / Math.max(1, ms) - RATE) * 1_000_000 / RATE
+                                                    + " ppm, unplayed " + minUnplayed + "-" + maxUnplayed + " of " + target);
+                                            inFrames = 0;
+                                            rateSince = nowMs;
                                         }
                                     }
                                     if (drift != 0 && end == whole && whole / FRAME >= 64) {
@@ -424,7 +437,7 @@ final class AudioPlayer {
                                         src = scratch;
                                         drift -= step;
                                     }
-                                } else drift = 0;
+                                } else { drift = 0; rateSince = 0; inFrames = 0; }
                                 while (running) {
                                     if (!playing && written >= prefill) {
                                         t.play();
