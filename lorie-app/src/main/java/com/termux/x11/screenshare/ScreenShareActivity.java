@@ -339,8 +339,8 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         if (dragging || !a.resumed || (a.desktopInput!=null && desktopMediaPaused)) {
             a.shake.reset();
         } else if (a.session!=null && a.view!=null && a.view.getWidth()>1 && a.view.getHeight()>1) {
-            float px=(float)x*a.view.getWidth()/a.session.width;
-            float py=(float)y*a.view.getHeight()/a.session.height;
+            float px=(float)x*a.view.getWidth()/a.session.pictureW();
+            float py=(float)y*a.view.getHeight()/a.session.pictureH();
             float travel=Math.max(12f,Math.min(a.view.getWidth(),a.view.getHeight())*0.04f);
             if (a.shake.move(px,py,travel,android.os.SystemClock.uptimeMillis())) {
                 a.setLocating(true);
@@ -386,7 +386,9 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         // screen (half size on a HiDPI picture, unchanged by the UI size). Scale it like the picture, here (pointer
         // icon) and for the X window's cursor, whose view is in X pixels.
         ScreenShareSizing z=session==null?null:session.sizing;
-        float picture=z==null || z.desktopW<1 || view==null || view.getWidth()<1 ? 1f : (float)view.getWidth()/z.desktopW;
+        // The Mac's own desktop when it made another mode than asked: the asked one scaled by the picture it sent
+        float desktopW=z==null || session.width<1 ? 0 : (float)z.desktopW*session.pictureW()/session.width;
+        float picture=desktopW<1 || view==null || view.getWidth()<1 ? 1f : view.getWidth()/desktopW;
         if (shape!=null && Math.abs(picture-1f)>0.02f) {
             int w=Math.max(1,Math.round(shape.bitmap.getWidth()*picture)), h=Math.max(1,Math.round(shape.bitmap.getHeight()*picture));
             shape=new CursorUpdates.Shape(android.graphics.Bitmap.createScaledBitmap(shape.bitmap,w,h,true),
@@ -584,9 +586,9 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
             int[] output=ScreenShareSizing.output(getDisplay());
             double factor=!desktop && output!=null ? ((double)output[0]/output[1])/((double)bw/bh):1;
             if(factor<0.25 || factor>4)factor=1;
-            double cw=s.width/factor;
-            double k=Math.min(bw/cw,(double)bh/s.height);
-            int w=Math.max(1,(int)Math.round(cw*k)),h=Math.max(1,(int)Math.round(s.height*k));
+            double cw=s.pictureW()/factor;
+            double k=Math.min(bw/cw,(double)bh/s.pictureH());
+            int w=Math.max(1,(int)Math.round(cw*k)),h=Math.max(1,(int)Math.round(s.pictureH()*k));
             FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)view.getLayoutParams();
             if(lp.width!=w || lp.height!=h)view.setLayoutParams(new FrameLayout.LayoutParams(w,h,Gravity.CENTER));
         };
@@ -598,7 +600,7 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
             int[] px=app.macScreenPixels(getDisplay()!=null?getDisplay().getDisplayId():-1,frame.getWidth(),frame.getHeight());
             ScreenShareSizing next=ScreenShareSizing.window(px[0],px[1],app.desktopScale(),app.desktopRender());
             s.fitWindow(next); updateCursor(); // the cursor scales by the desktop size, which may change alone
-            view.getHolder().setFixedSize(s.width,s.height);
+            view.getHolder().setFixedSize(s.pictureW(),s.pictureH());
             fitPicture.run();
         };
         frame.addOnLayoutChangeListener((v,l,t,r,bottom,ol,ot,or,ob)->{
@@ -678,8 +680,9 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
 
     @Override public void modeChanged(){
         if(view!=null && session!=null && fitPicture!=null){
-            view.getHolder().setFixedSize(session.width,session.height);
+            view.getHolder().setFixedSize(session.pictureW(),session.pictureH());
             fitPicture.run();
+            updateCursor();
         }
     }
 

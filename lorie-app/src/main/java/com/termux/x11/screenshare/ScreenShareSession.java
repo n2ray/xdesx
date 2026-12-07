@@ -67,6 +67,11 @@ public final class ScreenShareSession {
     private volatile int modeGeneration;
     /** The picture's size as the decoder found it in the stream (0 until then): the Mac may give another than asked. */
     public volatile int actualW, actualH;
+
+    /** The picture as the Mac sends it: its own size once known (it may not make the mode asked, e.g. 1600x1200 for a
+     * portrait window), else the size asked. The screen shows it in these proportions, never stretched to the window. */
+    public int pictureW() { int w = actualW; return w > 0 && actualH > 0 ? w : width; }
+    public int pictureH() { int h = actualH; return h > 0 && actualW > 0 ? h : height; }
     private final Context context;
     private final Listener listener;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -213,6 +218,7 @@ public final class ScreenShareSession {
 
     private void changeMode(ScreenShareSizing next){
         sizing=next;width=next.videoW;height=next.videoH;
+        actualW=actualH=0;  // the new mode's own size comes with its stream
         int generation=++modeGeneration;
         send(d->{
             if(modeGeneration!=generation)return;
@@ -438,6 +444,7 @@ public final class ScreenShareSession {
         actualH = h;
         boolean asked = w == width && h == height;
         Log.i(TAG, "VIDEO " + w + "x" + h + (asked ? " as asked" : " (asked " + width + "x" + height + ")"));
+        ui.post(() -> { if (!closed && shown != null) shown.modeChanged(); });  // fitted to what came
         ScreenShareStore.setResult(context, host.id, sizing, w, h);
     }
 
