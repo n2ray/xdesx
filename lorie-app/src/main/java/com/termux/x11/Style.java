@@ -108,8 +108,13 @@ final class Style {
         desktopPalette=wire.toString();
     }
 
+    /**
+     * Follow the system: the phone's own night mode (Resources.getSystem()), one answer for every caller. Each
+     * context's configuration gave its own: on a density change (render % or UI size) the application's said light
+     * under HyperOS's automatic dark mode while the desktop's said dark, and the light palette won (owner, 7 December).
+     */
     static boolean usesDark(Context c, int choice) {
-        return choice == 2 || (choice == 0 && (c.getResources().getConfiguration().uiMode
+        return choice == 2 || (choice == 0 && (android.content.res.Resources.getSystem().getConfiguration().uiMode
                 & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES);
     }
 
