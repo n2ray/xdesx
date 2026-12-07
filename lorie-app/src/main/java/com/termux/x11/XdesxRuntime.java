@@ -60,11 +60,8 @@ final class XdesxRuntime {
         try (InputStream in=context.getAssets().open("xdesx/session.sh")) {
             Files.copy(in,path("session.sh").toPath(),StandardCopyOption.REPLACE_EXISTING);
         }
-        File fonts=path("share/fonts");
-        fonts.mkdirs();
-        try (InputStream font=context.getResources().openRawResource(com.termux.x11.app.R.font.xdesx_sans)) {
-            Files.copy(font,new File(fonts,"SourceHanSansCN-Regular.otf").toPath(),StandardCopyOption.REPLACE_EXISTING);
-        }
+        // The UI font is the phone's own (fonts.conf below); the Source Han Sans copy of before goes
+        Files.deleteIfExists(path("share/fonts/SourceHanSansCN-Regular.otf").toPath());
         // One marker: the earlier installs' are stale (they piled up, one per update)
         File[] old=prefix.listFiles((dir,name)->name.startsWith("installed-"));
         if (old!=null) for (File f:old) f.delete();
@@ -221,7 +218,20 @@ final class XdesxRuntime {
             StringBuilder xml=new StringBuilder(); String line; while((line=r.readLine())!=null) xml.append(line);
             text("config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml",xml.toString().replace("@SIZE@",String.valueOf((36*scale+50)/100)));
         }
-        text("fonts.conf","<fontconfig><dir>"+dir+"/share/fonts</dir><dir>/system/fonts</dir><alias><family>sans-serif</family><prefer><family>Source Han Sans CN</family><family>Roboto</family><family>Noto Sans CJK SC</family></prefer></alias><cachedir>"+dir+"/cache/fonts</cachedir></fontconfig>");
+        // The phone's own UI font (owner, 7 December: near-native, and MiSans and the like are made for screens): the
+        // vendors' first, then Android's Noto Sans CJK, which every phone has; no font in the APK. Rendering for a
+        // desktop that is scaled up: grey anti-aliasing (subpixel colour would smear when scaled), light hinting, the
+        // auto-hinter for fonts without hints of their own (MiSans VF, Noto CJK), so small text keeps firm stems.
+        final String UI_FONTS="<family>MiSans VF</family><family>MiSans</family><family>HarmonyOS Sans SC</family>"
+            +"<family>OPlusSans 3.0</family><family>Noto Sans CJK SC</family><family>Roboto</family>";
+        text("fonts.conf","<fontconfig><dir>/system/fonts</dir><dir>/product/fonts</dir>"
+            +"<alias binding=\"strong\"><family>sans-serif</family><prefer>"+UI_FONTS+"</prefer></alias>"
+            // GTK and xfwm4 ask for "Sans", which only Ubuntu's conf.d makes sans-serif; there is none here
+            +"<alias binding=\"strong\"><family>Sans</family><prefer>"+UI_FONTS+"</prefer></alias>"
+            +"<match target=\"font\"><edit name=\"antialias\" mode=\"assign\"><bool>true</bool></edit><edit name=\"hinting\" mode=\"assign\"><bool>true</bool></edit>"
+            +"<edit name=\"hintstyle\" mode=\"assign\"><const>hintslight</const></edit><edit name=\"rgba\" mode=\"assign\"><const>none</const></edit>"
+            +"<edit name=\"lcdfilter\" mode=\"assign\"><const>lcdnone</const></edit><edit name=\"autohint\" mode=\"assign\"><bool>true</bool></edit></match>"
+            +"<cachedir>"+dir+"/cache/fonts</cachedir></fontconfig>");
         text("dbus.conf","<busconfig><type>session</type><listen>unix:path="+dir+"/run/bus</listen><auth>EXTERNAL</auth>"+
             "<servicedir>"+dir+"/services</servicedir><policy context=\"default\"><allow send_destination=\"*\"/><allow receive_sender=\"*\"/><allow own=\"*\"/></policy></busconfig>");
         text("services/org.xfce.Xfconf.service","[D-BUS Service]\nName=org.xfce.Xfconf\nExec="+dir+"/lib/xfce4/xfconf/xfconfd\n");

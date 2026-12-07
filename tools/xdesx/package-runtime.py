@@ -125,7 +125,7 @@ with zipfile.ZipFile(assets/"runtime.zip","w",zipfile.ZIP_DEFLATED) as z:
         "Android Open Source Project · AndroidX / Jetpack · Kotlin · AndroidSVG · Shizuku · libadb-android · LSPosed HiddenApiBypass",
         "Rootshell VNC — Rootshell LLC / Kit Knox · Sill — Noah Saffer · Sall — n2ray",
         "Burrow · Ubuntu / Debian · Mesa (Freedreno, Turnip, Zink) · lfdevs · termux-va · PulseAudio · OpenSSH · XTerm · Mousepad",
-        "Source Han Sans — Adobe · Noto · DejaVu",
+        "Fonts: the phone's own (Noto Sans CJK, the vendor's UI font)",
         "Android / JVM\n" + os.environ.get("XDESX_ANDROID_LIBRARIES","AndroidX · Kotlin · kotlinx.coroutines"),
         "X.Org / X11\n" + " · ".join(xorg),
         "Termux / Bionic\n" + " · ".join(sorted(selected)),

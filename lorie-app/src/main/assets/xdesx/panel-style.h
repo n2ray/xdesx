@@ -16,7 +16,7 @@ static void style_desktop(Panel *p) {
         "@define-color md_surface @canvas; @define-color md_card @surface; @define-color md_ink @ink; @define-color md_muted @muted; "
         "@define-color md_outline @divider; @define-color md_primary @focus_ring; @define-color md_selected @accent;";
     g_object_set(gtk_settings_get_default(),"gtk-application-prefer-dark-theme",p->dark,NULL);
-    char *css=g_strdup_printf("%s %s * {font-family:'Source Han Sans CN','Noto Sans CJK SC',sans-serif;font-size:%dpx;}"
+    char *css=g_strdup_printf("%s %s * {font-family:sans-serif;font-size:%dpx;}"
         ".xfce4-panel,#xdesx-bar,#xdesx-launcher,#xdesx-notifications,#xdesx-volume,#xdesx-settings,menu,popover {background:@surface;color:@ink;}"
         "button,entry,menuitem {color:@ink;} #xdesx-launcher button,#xdesx-notifications button,#xdesx-settings button,popover button,#xdesx-bar button {background:@card;color:@ink;border:0;box-shadow:none;border-radius:6px;padding:4px %dpx;}"
         "#xdesx-volume scale trough {background:@divider;border:0;border-radius:4px;box-shadow:none;min-height:4px;}"

@@ -483,7 +483,7 @@ static void refresh(Panel *p) {
             xfconf_channel_set_string(xfconf_channel_get("xfwm4"),"/general/title_alignment","left");
             desktop_cursor(p);
             schedule_tasks(p);
-            const char *font="Source Han Sans CN Bold 10";
+            const char *font="Sans Bold 10";
             xfconf_channel_set_string(xfconf_channel_get("xfwm4"),"/general/title_font",font);
         }
         if(colors_changed && !scale_changed && !palette_changed && !language_changed)style_desktop(p);
