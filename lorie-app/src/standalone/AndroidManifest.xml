@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- The desktop's shell injector launches this explicit component on its virtual display. -->
+        <activity android:name="com.termux.x11.puzzles.PuzzlesActivity"
+            android:exported="true" android:allowEmbedded="true" android:resizeableActivity="true"
+            android:taskAffinity=".MacPuzzles" android:label="Mac Puzzles"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+    </application>
+</manifest>

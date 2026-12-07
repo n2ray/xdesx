@@ -203,6 +203,16 @@ final class XdesxRuntime {
         }
         windowIcon(mac,iconFile.getAbsolutePath());
         menu.append(mac).append("\t连接 Mac\t").append(iconFile.getAbsolutePath()).append("\tmac\n");
+        if (new File(context.getApplicationInfo().nativeLibraryDir,"libpuzzles_host.so").isFile()) {
+            int index=apps.size();
+            String component=new ComponentName(context,"com.termux.x11.puzzles.PuzzlesActivity").flattenToString();
+            apps.add(component);
+            text("titles/"+index,"Puzzles · Fifteen");
+            text("titles/"+index+".class","xdesx.puzzles");
+            windowIcon(index,"applications-games");
+            menu.append(index).append("\tPuzzles · Fifteen\tapplications-games\tandroid\t")
+                .append(component).append('\n');
+        }
         text("apps.tsv",menu.toString());
         int scale=100;
         List<String> state=path("run/panel-state").isFile()?Files.readAllLines(path("run/panel-state").toPath()):Collections.emptyList();

@@ -54,6 +54,12 @@ android {
         }
     }
 
+    sourceSets.named('standalone') {
+        java.srcDir rootProject.file('experiments/mac-puzzles/java')
+        assets.srcDir file('build/puzzles/assets')
+        jniLibs.srcDir file('build/puzzles/jniLibs')
+    }
+
     signingConfigs.debug {
         storeFile file('testkey_untrusted.jks')
         keyAlias 'alias'
