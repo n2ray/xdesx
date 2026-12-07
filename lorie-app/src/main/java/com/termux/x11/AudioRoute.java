@@ -85,6 +85,13 @@ public final class AudioRoute {
 
     private final Context context;
 
+    /** The player's buffer that output needed last (AudioPlayer), in frames; 0 when none was learned. */
+    int learnedBuffer(int deviceType) { return prefs.getInt("buffer_" + deviceType, 0); }
+    void learnBuffer(int deviceType, int frames) { prefs.edit().putInt("buffer_" + deviceType, frames).apply(); }
+    /** The output the player played to last, for a new player's first track before Android says where it goes. */
+    int lastPlayerOutput() { return prefs.getInt("player_output", -1); }
+    void playerOutput(int deviceType) { prefs.edit().putInt("player_output", deviceType).apply(); }
+
     private AudioRoute(Context c) {
         context = c;
         audio = c.getSystemService(AudioManager.class);

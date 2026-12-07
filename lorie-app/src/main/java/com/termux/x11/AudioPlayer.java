@@ -116,6 +116,12 @@ final class AudioPlayer {
         int actualId = actual != null ? actual.getId() : NO_DEVICE;
         if (actualId != loggedRoute) {
             loggedRoute = actualId;
+            int type = actual != null ? actual.getType() : NO_DEVICE;
+            if (type != routedType && type != NO_DEVICE) route.playerOutput(type);
+            routedType = type;
+            // What this output needed before: from there, not from the floor again (an underrun or two per session)
+            int learned = route.learnedBuffer(routedType);
+            if (learned > target) target = resize(t, learned);
             Log.i(TAG, "audio routed to type " + (actual != null ? actual.getType() : NO_DEVICE)
                     + ", low latency=" + (t.getPerformanceMode() == AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
                     + ", buffer frames=" + t.getBufferSizeInFrames() + ", session=" + t.getAudioSessionId());
@@ -143,8 +149,15 @@ final class AudioPlayer {
         t.setPreferredDevice(want);
     }
 
-    /** The track's buffer size in frames, learned per player (a new track for the same output keeps it). */
+    /** The track's buffer size in frames, learned per output (AudioRoute keeps it for the next session). */
     private int target = MIN_MS * RATE / 1000;
+    private int routedType = NO_DEVICE;
+
+    private int learn(AudioTrack t, int frames) {
+        int r = resize(t, frames);
+        if (routedType != NO_DEVICE) route.learnBuffer(routedType, r);
+        return r;
+    }
 
     /** Sets the buffer size between the floor and the capacity; the size the track took. */
     private static int resize(AudioTrack t, int frames) {
@@ -169,6 +182,9 @@ final class AudioPlayer {
             .build();
         // Without a fast track (Bluetooth, some outputs) the mixer takes 20 ms at a time: start at the capacity there
         if (t.getPerformanceMode() != AudioTrack.PERFORMANCE_MODE_LOW_LATENCY) target = TRACK_BUFFER / FRAME;
+        // A new player (each Ubuntu session) starts where the last one on this output ended up, before the prefill
+        if (routedType == NO_DEVICE) routedType = route.lastPlayerOutput();
+        if (routedType != NO_DEVICE) target = Math.max(target, route.learnedBuffer(routedType));
         target = resize(t, target);
         // play() comes after the prefill anyway; at the floor this never exceeds the buffer size, which would never start
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
@@ -428,7 +444,7 @@ final class AudioPlayer {
                                     // size again before playing on (one gap, not a run of small ones at an empty
                                     // buffer); a larger one if this was jitter, not the sound stopping
                                     if (flowing) {
-                                        target = resize(t, target + STEP_MS * RATE / 1000);
+                                        target = learn(t, target + STEP_MS * RATE / 1000);
                                         Log.i(TAG, "audio underrun " + underruns + ", buffer " + target * 1000 / RATE + " ms");
                                     }
                                     t.pause();
@@ -440,7 +456,7 @@ final class AudioPlayer {
                                 } else if (playing && nowMs - steady >= SHRINK_MS && target > MIN_MS * RATE / 1000) {
                                     // Only with room for it: else the step back would be the next underrun
                                     if (lowest - STEP_MS * RATE / 1000 >= BURST) {
-                                        target = resize(t, target - STEP_MS * RATE / 1000);
+                                        target = learn(t, target - STEP_MS * RATE / 1000);
                                         Log.i(TAG, "audio buffer " + target * 1000 / RATE + " ms");
                                     }
                                     steady = nowMs;
