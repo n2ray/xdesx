@@ -29,6 +29,7 @@ cp /usr/share/doc/libwayland-server0/copyright runtime/LICENSE.wayland
 tar --zstd -xf "$src/wsi-source.tar.zst" -C wsi
 (cd wsi && git apply "$src/window-system-integration.patch" "$src/compute-dispatch.patch" "$src/frame-cap.patch")
 cp "$src/compute-dispatch.inc" "$src/bitfield-lower.inc" wsi/layer/
+cc -std=gnu11 -Wall -Wextra -Werror -O2 "$src/probes/vendor-present.c" -lvulkan -lX11 -o runtime/vendor-present
 cp "$src/xdesx-ahb.inc" wsi/wsi/x11/
 fetch https://codeload.github.com/KhronosGroup/Vulkan-Headers/tar.gz/8d6039a headers.tgz
 tar xf headers.tgz -C vh --strip-components=1
@@ -55,6 +56,8 @@ layer = json.loads((root / "VkLayer_window_system_integration.json").read_text()
 layer["layer"]["enable_environment"] = {"VK_DRIVER_FILES": sys.argv[1] + "/vendor.json"}
 (root / "xdesx-vendor-wsi.json").write_text(json.dumps(layer) + "\n")
 PYLAYER
+mkdir runtime/probe-layers
+ln -s ../xdesx-vendor-wsi.json runtime/probe-layers/xdesx-vendor-wsi.json
 printf '{"file_format_version":"1.0.0","ICD":{"library_path":"%s/hybris/libhybris-vulkan-icd.so.0","api_version":"1.3.0"}}\n' "$dest" >runtime/vendor.json
 ldd runtime/libVkLayer_window_system_integration.so | tee dependencies
 ldd runtime/hybris/libhybris-vulkan-icd.so.0 | tee -a dependencies

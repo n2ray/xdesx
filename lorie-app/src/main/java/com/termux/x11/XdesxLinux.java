@@ -101,6 +101,7 @@ final class XdesxLinux implements AutoCloseable {
                 if (linux.sshEnabled() && !linux.sshKeys().isEmpty()) linux.startSsh();
             }
             if (settingsRequested && !installing) {
+                publishDriver();
                 if (installed && !listed) publishRegion();
                 publishSsh(installed);
             }
@@ -216,7 +217,7 @@ final class XdesxLinux implements AutoCloseable {
 
     private void publishDriver() throws IOException {
         publish("ubuntu-driver", linux.supportsVendorDriver()
-                ? (linux.vendorDriverSelected() ? "vendor" : "turnip") : "unavailable");
+                ? (linux.vendorDriverSelected() ? "vendor" : "turnip") : (linux.canProbeVendorDriver() ? "untested" : "unavailable"));
     }
 
     private void publishRegion() throws IOException {
@@ -335,6 +336,16 @@ final class XdesxLinux implements AutoCloseable {
             }
             if (!linux.installed()) throw new IOException(context.getString(com.termux.x11.app.R.string.xu_install_ubuntu_in_settings_first));
             if (linux.state() == BuiltinLinux.State.INSTALLING || linux.state() == BuiltinLinux.State.STOPPING) return;
+            if (verb.equals("driver-test")) {
+                if (linux.supportsVendorDriver()) { publishDriver(); return; }
+                publish("ubuntu-driver", "testing");
+                try {
+                    linux.probeVendorDriver(desktop);
+                } finally {
+                    publishDriver();
+                }
+                return;
+            }
             if (verb.equals("driver-vendor") || verb.equals("driver-turnip")) {
                 linux.selectVendorDriver(verb.equals("driver-vendor"));
                 publishDriver();

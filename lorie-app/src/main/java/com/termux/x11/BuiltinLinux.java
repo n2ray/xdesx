@@ -605,17 +605,65 @@ final class BuiltinLinux {
         return containerCmd(null, script, env);
     }
 
+    private static final String VENDOR_PROBE = "/usr/local/bin/xdesx-probe-vulkan";
+    private String gpuBundleId;
+
+    private synchronized String gpuBundleId() throws IOException {
+        if (gpuBundleId == null) {
+            try (BufferedReader in = new BufferedReader(new java.io.InputStreamReader(
+                    c.getAssets().open("linux/xdesx-gpu.id"), StandardCharsets.US_ASCII))) {
+                String id = in.readLine();
+                if (id == null || !id.matches("[0-9a-f]{64}")) throw new IOException("Invalid GPU bundle ID");
+                gpuBundleId = id;
+            }
+        }
+        return gpuBundleId;
+    }
+
+    boolean canProbeVendorDriver() {
+        return installed() && gpu() && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R
+                && new File("/dev/kgsl-3d0").exists() && new File("/vendor/lib64/hw/vulkan.adreno.so").canRead();
+    }
+
+    private String vendorProbeKey() throws IOException {
+        return android.os.Build.FINGERPRINT + "/" + gpuBundleId();
+    }
+
     boolean supportsVendorDriver() {
-        return gpu() && "xuanyuan".equals(android.os.Build.DEVICE) && android.os.Build.VERSION.SDK_INT == 36
-                && new File("/vendor/lib64/hw/vulkan.adreno.so").canRead();
+        if (!canProbeVendorDriver()) return false;
+        try {
+            return vendorProbeKey().equals(c.getSharedPreferences(PREFS, 0).getString("vendor-probe", ""));
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     boolean vendorDriverSelected() {
-        return supportsVendorDriver() && c.getSharedPreferences(PREFS, 0).getBoolean("vendor-vulkan", true);
+        return c.getSharedPreferences(PREFS, 0).getBoolean("vendor-vulkan", false) && supportsVendorDriver();
+    }
+
+    void probeVendorDriver(File desktop) throws IOException, InterruptedException {
+        if (!canProbeVendorDriver()) throw new IOException("Qualcomm Vulkan is unavailable");
+        prepareGpuBundle();
+        writeAsset("xdesk-asuser");
+        writeAsset("xdesx-probe-vulkan");
+        ProcessBuilder builder = new ProcessBuilder(containerCmd(desktop, VENDOR_PROBE));
+        builder.environment().remove("LD_PRELOAD");
+        builder.redirectErrorStream(true).redirectOutput(new File(logDir(), "vendor-probe.log"));
+        Process process = builder.start();
+        try {
+            if (!process.waitFor(90, java.util.concurrent.TimeUnit.SECONDS))
+                throw new IOException("Qualcomm Vulkan test timed out");
+            if (process.exitValue() != 0) throw new IOException("Qualcomm Vulkan test failed (vendor-probe.log)");
+        } finally {
+            if (process.isAlive()) process.destroyForcibly();
+        }
+        if (!c.getSharedPreferences(PREFS, 0).edit().putString("vendor-probe", vendorProbeKey()).commit())
+            throw new IOException("Could not save Vulkan test result");
     }
 
     void selectVendorDriver(boolean vendor) throws IOException {
-        if (vendor && !supportsVendorDriver()) throw new IOException("Unsupported Vulkan driver");
+        if (vendor && !supportsVendorDriver()) throw new IOException("Test the Qualcomm Vulkan driver first");
         if (!c.getSharedPreferences(PREFS, 0).edit().putBoolean("vendor-vulkan", vendor).commit())
             throw new IOException("Could not save the Vulkan driver selection");
     }
@@ -897,8 +945,10 @@ final class BuiltinLinux {
         // tree: ~/xdesx -> /mnt/xdesx was dead, and so was every Wine prefix there (its DLLs and z: -> /).
         cmd.add("-B"); cmd.add(home.getPath() + ":/home/xdesk");
         // GUI apps inherit the session's binds. The separate launch client only writes to its request pipe.
-        boolean vendorSession = vendorDriverSelected() && ((desktop != null && "/usr/local/bin/xdesk-session".equals(script))
-                || (xdesx() && "/usr/local/bin/xdesk-sshd".equals(script)));
+        boolean usesVendorPreference = (desktop != null && "/usr/local/bin/xdesk-session".equals(script))
+                || (xdesx() && "/usr/local/bin/xdesk-sshd".equals(script));
+        boolean vendorSession = (desktop != null && VENDOR_PROBE.equals(script))
+                || (usesVendorPreference && vendorDriverSelected());
         if (vendorSession) {
             // -k: Qualcomm's driver loads from these and from its bundle, also inside a sandbox that pivots into a
             // root of its own (bwrap: the Steam Runtime, Flatpak), which shares neither /usr/local nor /linkerconfig.
@@ -954,7 +1004,10 @@ final class BuiltinLinux {
         cmd.add("PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin");
         cmd.add("HOME=/root"); cmd.add("USER=root"); cmd.add("LOGNAME=root"); cmd.add("SHELL=/bin/bash");
         cmd.add("TERM=xterm-256color");
-        if (vendorSession) cmd.add("XDESX_VENDOR_VULKAN=1");
+        if (vendorSession) {
+            cmd.add("XDESX_VENDOR_VULKAN=1");
+            cmd.add("HYBRIS_ANDROID_SDK_VERSION=" + android.os.Build.VERSION.SDK_INT);
+        }
         if (phoneStorage) cmd.add("XDESK_PHONE_STORAGE=1");
         if (removable) cmd.add("XDESX_REMOVABLE_STORAGE=1");
         // English; the system's own locale (update-locale, /etc/default/locale) wins in xdesk-session
@@ -1092,12 +1145,7 @@ final class BuiltinLinux {
     }
 
     private synchronized void prepareGpuBundle() throws IOException {
-        String id;
-        try (BufferedReader in = new BufferedReader(new java.io.InputStreamReader(
-                c.getAssets().open("linux/xdesx-gpu.id"), StandardCharsets.US_ASCII))) {
-            id = in.readLine();
-        }
-        if (id == null || !id.matches("[0-9a-f]{64}")) throw new IOException("Invalid GPU bundle ID");
+        String id = gpuBundleId();
         File dir = new File(rootfs, "usr/local/lib/xdesx-gpu");
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cannot create GPU runtime directory");
         File archive = new File(dir, id + ".tgz");
