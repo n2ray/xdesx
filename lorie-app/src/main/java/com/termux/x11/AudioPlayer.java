@@ -51,9 +51,10 @@ final class AudioPlayer {
      * over the buffer size was never needed. Past SLACK (a burst, sound piled up) that is dropped at once, so the
      * latency comes back down; Termux's PulseAudio sends 300 ms bursts and right before each little is left, so they
      * are never cut. Past LOW it is clock drift (the guest's clock against the output's, ~90 ppm on HDMI: 4 frames a
-     * second): NUDGE frames are dropped, or repeated when even the maximum stayed LOW under the buffer size. A 0.17 ms
-     * step, where a 20 ms buffer would otherwise run dry every few minutes (its margin over one quantum, a FastMixer
-     * burst and jitter is ~1 ms) or grow by a 10 ms jump.
+     * second): NUDGE frames fewer, or more when even the maximum stayed LOW under the buffer size, where a 20 ms buffer
+     * would otherwise run dry every few minutes (its margin over one quantum, a FastMixer burst and jitter is ~1 ms) or
+     * grow by a 10 ms jump. They are spread one frame per read by stretching that read (stretch()): repeating the last
+     * frame 8 times or cutting 8 off left a step in the wave once a second, heard as a light click (0.3.6 handoff).
      */
     private static final int BACKLOG_MS = 1000, SLACK = 5 * RATE / 1000, NUDGE = 8, LOW = 48;
     /**
@@ -264,6 +265,28 @@ final class AudioPlayer {
         return true;
     }
 
+    /**
+     * in's n stereo frames (16-bit LE) as m frames into out, by linear interpolation: the first and the last frame stay
+     * as they are, so the wave goes on without a step into the next read. One frame in a read of 5-20 ms is a pitch
+     * change of 0.1-0.4% for that read, not heard. Returns m.
+     */
+    static int stretch(byte[] in, int n, byte[] out, int m) {
+        long den = m - 1, num = n - 1;
+        for (int j = 0; j < m; j++) {
+            long pos = j * num;  // in units of 1/den frames
+            int i = (int) (pos / den), f = (int) (pos % den);
+            int i2 = Math.min(i + 1, n - 1);
+            for (int ch = 0; ch < 2; ch++) {
+                int a = (short) ((in[i * FRAME + ch * 2] & 0xff) | (in[i * FRAME + ch * 2 + 1] << 8));
+                int b = (short) ((in[i2 * FRAME + ch * 2] & 0xff) | (in[i2 * FRAME + ch * 2 + 1] << 8));
+                int v = (int) (a + (long) (b - a) * f / den);
+                out[j * FRAME + ch * 2] = (byte) v;
+                out[j * FRAME + ch * 2 + 1] = (byte) (v >> 8);
+            }
+        }
+        return m;
+    }
+
     /** 这条音轨现在是否因外屏隐私静音；新音轨从有声开始。 */
     private boolean coverQuiet;
 
@@ -274,7 +297,7 @@ final class AudioPlayer {
         } catch (RuntimeException e) {
             Log.w(TAG, "audio priority: " + e);
         }
-        byte[] buf = new byte[CHUNK], scratch = new byte[CHUNK];
+        byte[] buf = new byte[CHUNK], scratch = new byte[CHUNK + FRAME];
         StructPollfd[] poll = { new StructPollfd() };
         poll[0].events = (short) OsConstants.POLLIN;
         while (running) {
@@ -296,6 +319,8 @@ final class AudioPlayer {
                     int written = 0, frames = 0, underruns = 0, minUnplayed = 0, maxUnplayed = 0;
                     int lowest = Integer.MAX_VALUE;
                     boolean playing = false;
+                    // drift: frames still to add (> 0) or take away (< 0) for clock drift, one per read (stretch())
+                    int drift = 0;
                     long silent = 0, lastRead = 0, window = 0, steady = 0;
                     while (running) {
                         if (quiet(poll)) {
@@ -343,7 +368,7 @@ final class AudioPlayer {
                                     t.setVolume(quiet ? 0f : 1f);
                                 }
                                 int offset = 0, end = whole, prefill = target * FRAME;
-                                boolean repeat = false;
+                                byte[] src = buf;
                                 if (playing) {
                                     // 积压太多就丢掉，保持声音和画面同步 (BACKLOG_MS): all not played yet, this read too
                                     int head = t.getPlaybackHeadPosition(), queued = frames - head;
@@ -369,13 +394,19 @@ final class AudioPlayer {
                                             end = whole - cut * FRAME;
                                             discard(fd, (long) (excess - cut) * FRAME, scratch);
                                         } else if (excess > LOW) {
-                                            end = whole - Math.min(NUDGE, whole / FRAME) * FRAME;
+                                            drift = -NUDGE;
                                         } else if (maxUnplayed < target - LOW
                                                 && t.getPerformanceMode() == AudioTrack.PERFORMANCE_MODE_LOW_LATENCY) {
-                                            repeat = true;
+                                            drift = NUDGE;
                                         }
                                     }
-                                }
+                                    if (drift != 0 && end == whole && whole / FRAME >= 64) {
+                                        int step = drift > 0 ? 1 : -1;
+                                        end = stretch(buf, whole / FRAME, scratch, whole / FRAME + step) * FRAME;
+                                        src = scratch;
+                                        drift -= step;
+                                    }
+                                } else drift = 0;
                                 while (running) {
                                     if (!playing && written >= prefill) {
                                         t.play();
@@ -385,17 +416,11 @@ final class AudioPlayer {
                                     }
                                     if (offset == end) break;
                                     int count = playing ? end - offset : Math.min(end - offset, prefill - written);
-                                    int bytes = t.write(buf, offset, count, AudioTrack.WRITE_BLOCKING);
+                                    int bytes = t.write(src, offset, count, AudioTrack.WRITE_BLOCKING);
                                     if (bytes <= 0) throw new IOException("audio write: " + bytes);
                                     offset += bytes;
                                     frames += bytes / FRAME;
                                     if (!playing) written += bytes;
-                                }
-                                if (repeat) {
-                                    for (int i = 0; i < NUDGE; i++)  // the last frame again
-                                        System.arraycopy(buf, whole - FRAME, scratch, i * FRAME, FRAME);
-                                    if (t.write(scratch, 0, NUDGE * FRAME, AudioTrack.WRITE_BLOCKING) > 0)
-                                        frames += NUDGE;
                                 }
                                 if (playing && t.getUnderrunCount() != underruns) {
                                     underruns = t.getUnderrunCount();
