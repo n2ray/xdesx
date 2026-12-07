@@ -930,7 +930,10 @@ final class BuiltinLinux {
         }
         boolean phoneStorage = userSession && PhoneStorage.bind(cmd, rootfs);
         boolean removable = userSession && removableStorage.bindRemovable(cmd, rootfs);
-        File shared = XdesxFiles.sharedRoot(c);
+        // A launcher client only hands a request to the session FIFO. Resolving Android's
+        // external files directory here can wait on removable media before the app even starts.
+        boolean launchClient = "/usr/local/bin/xdesk-launch".equals(script);
+        File shared = launchClient ? null : XdesxFiles.sharedRoot(c);
         if (shared != null) {
             new File(rootfs, "mnt/xdesx").mkdirs();
             cmd.add("-b"); cmd.add(shared.getPath() + ":/mnt/xdesx");
