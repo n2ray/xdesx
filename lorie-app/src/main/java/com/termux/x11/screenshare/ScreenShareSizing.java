@@ -110,6 +110,11 @@ public final class ScreenShareSizing {
         return s.hidpi && s.limited ? scaled(ui,w,h,factor,false) : s;
     }
 
+    ScreenShareSizing withTestBackingScale(int scale) {
+        return new ScreenShareSizing(tier, screenW, screenH, desktopW, desktopH,
+                desktopW * scale, desktopH * scale, scale == 2, limited);
+    }
+
     private static ScreenShareSizing scaled(int tier,int screenW,int screenH,double factor,boolean hidpi) {
         int sw = screenW > 0 && screenH > 0 ? screenW : 1920, sh = screenW > 0 && screenH > 0 ? screenH : 1080;
         // What is asked: the desktop the screen's size over the factor; the frame buffer twice it for HiDPI

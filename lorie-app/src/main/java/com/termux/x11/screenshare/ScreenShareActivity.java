@@ -317,6 +317,19 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
     private ScreenShareSession session;
     private boolean sampling;
     private Runnable resizeMode,fitPicture;
+    private ScreenShareSizing comparisonMode;
+    private boolean testTwoX;
+    private final Runnable advanceComparison=()->{
+        if (isFinishing() || isDestroyed() || !inFirstComparison()) return;
+        testTwoX=true;
+        resizeMode.run();
+    };
+
+    private boolean inFirstComparison() {
+        return !testTwoX && comparisonMode!=null && session!=null
+                && session.width==comparisonMode.videoW && session.height==comparisonMode.videoH
+                && session.sizing.desktopW==comparisonMode.desktopW && session.sizing.desktopH==comparisonMode.desktopH;
+    }
 
     public static boolean isShowing(String hostId) {
         ScreenShareActivity a = viewers.get(hostId);
@@ -598,9 +611,16 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
             int[] px=app.macScreenPixels(getDisplay()!=null?getDisplay().getDisplayId():-1,frame.getWidth(),frame.getHeight());
             boolean portraitTest=getDisplay()!=null && app.isPhoneDesktopOutput(getDisplay().getDisplayId())
                     && frame.getWidth()==1440 && frame.getHeight()==1600;
-            ScreenShareSizing next=portraitTest ? ScreenShareSizing.of(ScreenShareSizing.NATIVE,1440,1600)
-                    : ScreenShareSizing.window(px[0],px[1],app.desktopScale(),app.desktopRender());
-            if(portraitTest) Log.i(ScreenShareSession.TAG,"PORTRAIT_1X "+next);
+            ScreenShareSizing next=ScreenShareSizing.window(px[0],px[1],app.desktopScale(),app.desktopRender());
+            if(portraitTest && next.desktopW==646 && next.desktopH==718){
+                next=next.withTestBackingScale(testTwoX?2:1);
+                comparisonMode=next;
+                Log.i(ScreenShareSession.TAG,"PORTRAIT_AB "+(testTwoX?"2x ":"1x ")+next);
+            } else {
+                ui.removeCallbacks(advanceComparison);
+                comparisonMode=null;
+                testTwoX=false;
+            }
             s.fitWindow(next); updateCursor(); // the cursor scales by the desktop size, which may change alone
             view.getHolder().setFixedSize(s.width,s.height);
             fitPicture.run();
@@ -671,6 +691,7 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
 
     @Override protected void onDestroy() {
         ui.removeCallbacks(showStage);
+        ui.removeCallbacks(advanceComparison);
         if(resizeMode!=null)ui.removeCallbacks(resizeMode);
         if (devices != null) devices.unregisterInputDeviceListener(deviceListener);
         sampling = false;
@@ -688,6 +709,10 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
     }
 
     @Override public void firstFrame(long ms) {
+        if (inFirstComparison()) {
+            ui.removeCallbacks(advanceComparison);
+            ui.postDelayed(advanceComparison,5000);
+        }
         if (connecting != null) {
             ui.removeCallbacks(showStage);
             ((android.view.ViewGroup) connecting.getParent()).removeView(connecting);
