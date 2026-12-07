@@ -625,14 +625,18 @@ final class BuiltinLinux {
                 && new File("/dev/kgsl-3d0").exists() && new File("/vendor/lib64/hw/vulkan.adreno.so").canRead();
     }
 
-    private String vendorProbeKey() throws IOException {
-        return android.os.Build.FINGERPRINT + "/" + gpuBundleId();
-    }
-
     boolean supportsVendorDriver() {
         if (!canProbeVendorDriver()) return false;
+        String fingerprint = android.os.Build.FINGERPRINT;
+        String saved = c.getSharedPreferences(PREFS, 0).getString("vendor-probe", "");
+        if (saved.isEmpty()) return false;
+        // Earlier releases recorded fingerprint/bundle-sha256. The probe still counts
+        // after an APK upgrade on the same Android build, even if the bundle changed.
+        if (!fingerprint.equals(saved) && !(saved.startsWith(fingerprint + "/")
+                && saved.substring(fingerprint.length() + 1).matches("[0-9a-f]{64}"))) return false;
         try {
-            return vendorProbeKey().equals(c.getSharedPreferences(PREFS, 0).getString("vendor-probe", ""));
+            gpuBundleId();
+            return true;
         } catch (IOException e) {
             return false;
         }
@@ -658,7 +662,7 @@ final class BuiltinLinux {
         } finally {
             if (process.isAlive()) process.destroyForcibly();
         }
-        if (!c.getSharedPreferences(PREFS, 0).edit().putString("vendor-probe", vendorProbeKey()).commit())
+        if (!c.getSharedPreferences(PREFS, 0).edit().putString("vendor-probe", android.os.Build.FINGERPRINT).commit())
             throw new IOException("Could not save Vulkan test result");
     }
 
