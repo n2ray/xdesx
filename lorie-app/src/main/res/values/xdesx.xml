@@ -62,4 +62,5 @@
     <string name="xu_phone_landscape_trackpad">Landscape trackpad mode</string>
     <string name="xu_leave_fullscreen_on_screen_change">Leave fullscreen when the screen changes</string>
     <string name="xu_window_input_unavailable">Could not route the keyboard and mouse to this window.</string>
+    <string name="xu_removable_drive">Removable drive</string>
 </resources>

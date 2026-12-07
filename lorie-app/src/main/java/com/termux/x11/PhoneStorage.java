@@ -17,9 +17,13 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.HashSet;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.StandardCopyOption;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.List;
-import java.util.Set;
 
 /** Storage remains owned by Android. Burrow maps it for the lifetime of each new guest process tree. */
 final class PhoneStorage {
@@ -37,10 +41,12 @@ final class PhoneStorage {
     private static final String VOLUMES = "/mnt/.android-storage";
     private static final String REMOVABLE = "/mnt/usb";
 
+    private final Context context;
     private final StorageManager manager;
     private final File index;
 
     PhoneStorage(Context context, File base) {
+        this.context = context;
         manager = context.getSystemService(StorageManager.class);
         index = new File(base, "removable-volumes");
         manager.registerStorageVolumeCallback(context.getMainExecutor(), new StorageManager.StorageVolumeCallback() {
@@ -66,7 +72,7 @@ final class PhoneStorage {
 
     private synchronized void refresh() {
         if (!index.isDirectory() && !index.mkdirs()) return;
-        Set<String> mounted = new HashSet<>();
+        Map<String,String> labels = new TreeMap<>();
         if (Environment.isExternalStorageManager()) {
             for (StorageVolume volume : manager.getStorageVolumes()) {
                 File dir = volume.getDirectory();
@@ -74,22 +80,55 @@ final class PhoneStorage {
                 if (volume.isPrimary() || !volume.isRemovable() || dir == null ||
                         !"/storage".equals(dir.getParent()) ||
                         !(Environment.MEDIA_MOUNTED.equals(state) || Environment.MEDIA_MOUNTED_READ_ONLY.equals(state))) continue;
-                mounted.add(dir.getName());
+                String label = volume.getDescription(context);
+                label = label == null ? "" : label.replaceAll("[/\\p{Cntrl}\\p{Cf}]", "_").trim();
+                if (label.isEmpty() || label.startsWith(".") || label.equalsIgnoreCase(dir.getName()))
+                    label = context.getString(R.string.xu_removable_drive);
+                // Leave room for a suffix and stay within the filesystem's UTF-8 name limit.
+                labels.put(dir.getName(), label.substring(0, label.offsetByCodePoints(0,
+                        Math.min(50, label.codePointCount(0, label.length())))));
             }
         }
+        Map<String,String> links = new HashMap<>();
+        Map<String,Integer> counts = new HashMap<>();
+        for (String id : labels.keySet()) {
+            links.put(id, id);
+            counts.merge(labels.get(id), 1, Integer::sum);
+        }
+        for (Map.Entry<String,String> item : labels.entrySet()) {
+            String id = item.getKey(), label = item.getValue();
+            String name = label;
+            if (counts.get(label) > 1 || links.containsKey(name)) name = label + " (" + id + ")";
+            while (links.containsKey(name)) name += "_";
+            links.put(name, id);
+        }
         try {
-            for (String name : mounted) {
-                Path link = new File(index, name).toPath();
-                if (!Files.exists(link, java.nio.file.LinkOption.NOFOLLOW_LINKS))
-                    Files.createSymbolicLink(link, Paths.get(VOLUMES, name));
-            }
             File[] entries = index.listFiles();
             if (entries == null) return;
             for (File entry : entries) {
                 Path link = entry.toPath();
-                if (!mounted.contains(entry.getName()) && Files.isSymbolicLink(link) &&
-                        Paths.get(VOLUMES, entry.getName()).equals(Files.readSymbolicLink(link)))
+                if (!Files.isSymbolicLink(link)) continue;
+                Path target = Files.readSymbolicLink(link);
+                if (Paths.get(VOLUMES).equals(target.getParent()) &&
+                        !target.getFileName().toString().equals(links.get(entry.getName())))
                     Files.deleteIfExists(link);
+            }
+            for (Map.Entry<String,String> item : links.entrySet()) {
+                Path link = new File(index, item.getKey()).toPath();
+                if (!Files.exists(link, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+                    Files.createSymbolicLink(link, Paths.get(VOLUMES, item.getValue()));
+            }
+            // GTK hides the stable aliases from normal listings. Scripts and saved
+            // paths can still open /mnt/usb/<UUID> after the volume is renamed.
+            Path hidden = new File(index, ".hidden").toPath();
+            byte[] names = android.text.TextUtils.join("\n", labels.keySet()).getBytes(StandardCharsets.UTF_8);
+            if (!Files.isRegularFile(hidden, java.nio.file.LinkOption.NOFOLLOW_LINKS) ||
+                    !Arrays.equals(names, Files.readAllBytes(hidden))) {
+                Path tmp = Files.createTempFile(index.toPath(), ".hidden-", ".tmp");
+                try {
+                    Files.write(tmp, names);
+                    Files.move(tmp, hidden, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } finally { Files.deleteIfExists(tmp); }
             }
         } catch (IOException e) {
             Log.w("XDesX", "Refresh removable storage", e);
