@@ -87,6 +87,41 @@ fi
 if [ "$1" != --user ]; then
 [ -s /etc/machine-id ] || dbus-uuidgen > /etc/machine-id 2>/dev/null
 mkdir -p /var/lib/dbus && [ -s /var/lib/dbus/machine-id ] || cp /etc/machine-id /var/lib/dbus/machine-id 2>/dev/null
+# Linux programs in the phone's own UI font, as xdesx's panel (XdesxRuntime's fonts.conf; owner, 7 December: one look
+# for the whole desktop). Only those files of Android's font folders, not Roboto and the rest. 55: after the user's own
+# (50-user.conf, ~/.config/fontconfig, which still wins) and before Ubuntu's 60-latin, whose sans-serif it comes first of.
+# Rendered for a desktop shown scaled up: grey anti-aliasing (subpixel colour smears when scaled), light hinting, the
+# auto-hinter for fonts with no hints of their own (MiSans VF, Noto CJK). Only what differs is written
+if [ -d /etc/fonts/conf.d ]; then
+    cat >/tmp/xdesk-fonts.conf <<'FONTS'
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<!-- Written by xdesx at every start (/usr/local/bin/xdesk-session): the phone's own UI font. -->
+<fontconfig>
+  <dir>/product/fonts</dir>
+  <dir>/system/fonts</dir>
+  <selectfont>
+    <rejectfont><glob>/product/fonts/*</glob><glob>/system/fonts/*</glob></rejectfont>
+    <acceptfont><glob>*/MiSans*</glob><glob>*/HarmonyOS*</glob><glob>*/OPlusSans*</glob></acceptfont>
+  </selectfont>
+  <alias binding="strong">
+    <family>sans-serif</family>
+    <prefer><family>MiSans VF</family><family>MiSans</family><family>HarmonyOS Sans SC</family><family>OPlusSans 3.0</family><family>Noto Sans CJK SC</family></prefer>
+  </alias>
+  <match target="font">
+    <edit name="antialias" mode="assign"><bool>true</bool></edit>
+    <edit name="hinting" mode="assign"><bool>true</bool></edit>
+    <edit name="hintstyle" mode="assign"><const>hintslight</const></edit>
+    <edit name="rgba" mode="assign"><const>none</const></edit>
+    <edit name="lcdfilter" mode="assign"><const>lcdnone</const></edit>
+    <edit name="autohint" mode="assign"><bool>true</bool></edit>
+  </match>
+</fontconfig>
+FONTS
+    cmp -s /tmp/xdesk-fonts.conf /etc/fonts/conf.d/55-xdesx-phone-font.conf ||
+        cp /tmp/xdesk-fonts.conf /etc/fonts/conf.d/55-xdesx-phone-font.conf
+    rm -f /tmp/xdesk-fonts.conf
+fi
 fi
 
 if [ "${XDESK_GPU:-0}" = 1 ] && [ -e /dev/kgsl-3d0 ]; then
