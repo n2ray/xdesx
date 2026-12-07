@@ -878,20 +878,72 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         }
     }
     private IInjector injector;
-    private Boolean shizuku;
-    private boolean connecting;
-    private final ServiceConnection connection = new ServiceConnection() {
+    private DesktopConnection connection;
+    private boolean restorePhoneDesktop;
+    private int controllerFailures;
+
+    private final class DesktopConnection implements ServiceConnection {
+        Boolean viaShizuku;
+        IBinder binder;
+        final IBinder.DeathRecipient died=() -> settingsHandler.post(this::lost);
+
         public void onServiceConnected(ComponentName name, IBinder service) {
-            connecting = false;
+            if (connection!=this || isFinishing() || isDestroyed() || binder==service) return;
             IInjector next=IInjector.Stub.asInterface(service);
-            if (next==null || isDestroyed()) return;
             try {
+                service.linkToDeath(died,0);
+                binder=service;
                 next.attach(fullscreenEvents,getPackageName());
-                injector=next; AudioRoute.get(XdesxActivity.this).attachInjector(next); updateCarSurface(); attachRotation(); ((XdesxApp)getApplication()).clipboardInjector(next); place(); routeDesktop(); syncDesktopKeys(); keyboardEnvironmentChanged();
-            } catch(RemoteException e) { error(e.toString()); }
+            } catch(RemoteException e) {
+                lost();
+                return;
+            }
+            controllerFailures=0;
+            injector=next;
+            AudioRoute.get(XdesxActivity.this).attachInjector(next);
+            ((XdesxApp)getApplication()).clipboardInjector(next);
+            updateCarSurface();
+            attachRotation();
+            place();
+            restorePhoneIfReady();
+            routeDesktop();
+            syncDesktopKeys();
+            keyboardEnvironmentChanged();
         }
-        public void onServiceDisconnected(ComponentName name) { AudioRoute.get(XdesxActivity.this).detachInjector(); injector = null; ((XdesxApp)getApplication()).clipboardInjector(null); syncDesktopKeys(); desktopNative=false;MainActivity.xdesxHardwareCursor(false);capture(); }
-    };
+
+        public void onServiceDisconnected(ComponentName name) { lost(); }
+
+        void close() {
+            if (binder!=null && binder.isBinderAlive()) {
+                try { binder.unlinkToDeath(died,0); }
+                catch (NoSuchElementException ignored) { /* Already detached. */ }
+            }
+            if (viaShizuku!=null) AppSession.get(XdesxActivity.this).closeDesktopController(this,viaShizuku);
+        }
+
+        void lost() {
+            if (connection!=this || isFinishing() || isDestroyed()) return;
+            connection=null;
+            injector=null;
+            close();
+            AudioRoute.get(XdesxActivity.this).detachInjector();
+            ((XdesxApp)getApplication()).clipboardInjector(null);
+            desktopNative=false;
+            MainActivity.xdesxHardwareCursor(false);
+            syncDesktopKeys();
+            capture();
+            if (phoneResumed) {
+                AppSession.get(XdesxActivity.this).activateIfPaired();
+                if (++controllerFailures<=3) settingsHandler.postDelayed(activationChanged,500L*controllerFailures);
+            }
+        }
+    }
+
+    private void restorePhoneIfReady() {
+        if (!restorePhoneDesktop || !phoneResumed || injector==null) return;
+        restorePhoneDesktop=false;
+        if (output()==null) startPhoneDesktop();
+    }
     private XdesxPhoneControls controls;
     private TouchpadView pad;
     private PhoneFunctionKeys functionKeys;
@@ -1232,7 +1284,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private final Runnable activationChanged=this::refreshActivation;
     private void refreshActivation() {
         settingsHandler.removeCallbacks(activationChanged);
-        if (isFinishing() || isDestroyed() || injector!=null || connecting) return;
+        if (isFinishing() || isDestroyed() || connection!=null) return;
         AppSession session=AppSession.get(this);
         if (session.injectorReady()) {
             offerStartupSetup=false;
@@ -1377,9 +1429,11 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
 
     private void openInjector() {
-        if (injector!=null || connecting) return;
-        shizuku=AppSession.get(this).openDesktopController(connection);
-        connecting=shizuku!=null;
+        if (connection!=null) return;
+        DesktopConnection pending=new DesktopConnection();
+        connection=pending;
+        pending.viaShizuku=AppSession.get(this).openDesktopController(pending);
+        if (pending.viaShizuku==null) connection=null;
     }
     private boolean resumePhoneAfterDenial;
     private int awaitingViewer=Display.INVALID_DISPLAY;
@@ -1947,6 +2001,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             ((XdesxApp)getApplication()).activeDesktopDisplay=external;
             desktopNative=false;
             MainActivity.xdesxHardwareCursor(false);
+            if (connection!=null && connection.binder!=null && !connection.binder.isBinderAlive()) connection.lost();
             if (injector!=null) try {injector.routeXdesxDesktop(-1);}
             catch(RemoteException e){Log.w("XDesX","release detached HDMI input",e);}
             syncDesktopKeys();
@@ -1961,8 +2016,11 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 phoneDisplay=Display.INVALID_DISPLAY;
                 ((XdesxApp)getApplication()).phoneDesktopId=phoneDisplay;
                 phoneMode=false;
+                boundPhoneDisplay=Display.INVALID_DISPLAY;
+                LorieView.setPhoneOutput(null,0,Display.INVALID_DISPLAY);
                 phoneViewport.setVisibility(View.GONE);
-                startPhoneDesktop();
+                restorePhoneDesktop=true;
+                restorePhoneIfReady();
             }
         }
     }
@@ -2257,7 +2315,14 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private void confirmEndDesktop() {
         controls.confirmEnd(this::endDesktop);
     }
-    @Override protected void onResume(){super.onResume();if(panel!=null){Style.applyAppearance(this,panel.isDark());panel.publish();refreshPhoneControls();}if(linux!=null)linux.storageStatus();phoneResumed=true;armPhoneTimeout();if(notifications!=null)notifications.refresh();}
+    @Override protected void onResume(){super.onResume();if(panel!=null){Style.applyAppearance(this,panel.isDark());panel.publish();refreshPhoneControls();}if(linux!=null)linux.storageStatus();phoneResumed=true;
+        if (connection==null) {
+            controllerFailures=0;
+            AppSession.get(this).activateIfPaired();
+            refreshActivation();
+        }
+        restorePhoneIfReady();
+        armPhoneTimeout();if(notifications!=null)notifications.refresh();}
     @Override protected void onDestroy() {
         LorieView.hideDesktop(0); // static: must not outlive this controller at 5 fps
         stopWindowCapture();
@@ -2308,7 +2373,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             try { injector.shutdown(); } catch(RemoteException e) { Log.w("XDesX","shutdown",e); }
         }
         if (phoneSink!=null) phoneSink.close();
-        if (shizuku!=null) AppSession.get(this).closeDesktopController(connection,shizuku);
+        if (connection!=null) { connection.close(); connection=null; }
         AppSession.get(this).removeSourceObserver(activationChanged);
         settingsHandler.removeCallbacks(activationChanged);
         settingsHandler.removeCallbacks(checkSetup);if(activation!=null) activation.close();

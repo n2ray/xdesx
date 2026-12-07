@@ -235,13 +235,14 @@ final class ShellActivation {
      */
     void openSplitSession(final ServiceConnection c) {
         final IShellServer s = server;
-        if (s == null) return;
+        if (s == null) { ui.post(() -> c.onServiceDisconnected(null)); return; }
         new Thread(() -> {
             try {
                 final IBinder injector = s.newSplitSession().asBinder();
                 ui.post(() -> c.onServiceConnected(null, injector));
             } catch (RemoteException | RuntimeException e) {
                 Log.w(TAG, "split session", e);
+                ui.post(() -> c.onServiceDisconnected(null));
             }
         }, "xdesk-shell-split").start();
     }
