@@ -492,7 +492,10 @@ static void refresh(Panel *p) {
             if(p->settings) gtk_window_set_icon_from_file(GTK_WINDOW(p->settings),settings_icon_path(p),NULL);
             if(p->launcher) update_launcher_gear(g_object_get_data(G_OBJECT(p->launcher),"launcher"));
         }
-        if(language_changed){
+        // A new UI size: the launcher and the settings' contents were sized at the one they were made at (their icons,
+        // side bar and spacing stayed small at 250%; only the CSS text followed). Made again, on the same page
+        if(scale_changed && !language_changed && p->launcher) gtk_widget_destroy(p->launcher);
+        if(language_changed || scale_changed){
             gtk_widget_set_tooltip_text(p->main_button,T("应用"));
             gtk_widget_set_tooltip_text(p->bell,T("通知中心"));
             if(p->launcher) gtk_widget_hide(p->launcher);
