@@ -101,7 +101,7 @@ def cursor_images(kind):
     return result+b"".join(data for _,data in entries)
 
 def write(z):
-    for scale in (100,133,167,200):
+    for scale in (100,125,150,175,200):
         for dark in (False,True): decorations(z,scale,dark)
     for kind,names in {"arrow":"left_ptr default arrow top_left_arrow","text":"xterm text",
         "horizontal":"left_side right_side sb_h_double_arrow ew-resize w-resize e-resize",
