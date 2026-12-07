@@ -109,6 +109,12 @@ public final class XdesxApp extends LorieApp implements Application.ActivityLife
         int render = Math.max(25, controller.uiRender());
         return new int[]{Math.round(w * 100f / render), Math.round(h * 100f / render)};
     }
+    /** The X desktop's UI size as a factor (1 at 100%) when displayId shows an X window, else 0. */
+    float xWindowScale(int displayId){
+        XdesxActivity controller = desktopController;
+        if (controller == null || activeDesktopDisplay < 0 || !controller.xWindowDisplay(displayId)) return 0f;
+        return controller.uiScale() / 100f;
+    }
     public int desktopRender(){
         XdesxActivity controller = desktopController;
         return controller != null && activeDesktopDisplay >= 0 ? controller.uiRender() : 100;

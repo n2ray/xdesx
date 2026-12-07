@@ -145,6 +145,19 @@ public final class Sizing {
      * changes (WirelessDisplay.shellStamp). What it deliberately does not follow: the density override Android apps
      * put on the display, and the font scale. Main thread.
      */
+    /**
+     * For content in an X window of xdesx's desktop: its display's pixels are X pixels, as many as the render % makes
+     * them, so a size from the screen's profile grew as the render % went down (the Mac's "Connecting" card at 50%).
+     * There it follows the X desktop's UI size, as the panel does; elsewhere shell().
+     */
+    public static Shell content(Context c, Display d) {
+        if (d != null && c.getApplicationContext() instanceof XdesxApp) {
+            float f = ((XdesxApp) c.getApplicationContext()).xWindowScale(d.getDisplayId());
+            if (f > 0f) return new Shell(f);
+        }
+        return shell(c, d);
+    }
+
     public static Shell shell(Context c, Display d) {
         if (d == null) return new Shell(1f);
         ScreenProfiles profiles = ScreenProfiles.get(c);

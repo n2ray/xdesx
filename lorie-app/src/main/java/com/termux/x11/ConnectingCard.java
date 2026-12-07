@@ -24,7 +24,7 @@ public final class ConnectingCard extends LinearLayout {
 
     public ConnectingCard(Context c, Display d, String title) {
         super(c);
-        Sizing.Shell s = Sizing.shell(c, d);
+        Sizing.Shell s = Sizing.content(c, d);
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER_VERTICAL);
         setBackground(Style.shell(s.density, 18));
