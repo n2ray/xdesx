@@ -32,12 +32,13 @@ final class AudioPlayer {
      * What the track holds is the latency: the writes block when it is full, so it stays near full. It starts at
      * MIN_MS and grows by STEP_MS for each underrun while sound flows (the guest's PipeWire has no realtime priority:
      * idle it writes every 10 ms within ~4 ms, under load gaps reach 50-70 ms now and then), up to the capacity
-     * TRACK_MS; SHRINK_MS without one gives a step back if the track never got that close to empty. MIN_MS: one
+     * TRACK_MS; SHRINK_MS without one gives a step back if the track never got that close to empty (30 s grew and shrank
+     * the buffer by turns on the phone in 0.3.6, an underrun each time; the size is kept per output, AudioRoute). MIN_MS: one
      * PipeWire quantum (10 ms, xdesk-session) plus a FastMixer burst (4 ms) and the jitter of an idle phone. After an
      * underrun the track is filled up again before it plays on: one gap instead of a run of them at an empty buffer
      * (simulated with 50-70 ms stalls twice a minute: 20 underruns in 10 minutes against 93, 25 ms against 60).
      */
-    private static final int MIN_MS = 20, STEP_MS = 5, TRACK_MS = 60, SHRINK_MS = 30_000;
+    private static final int MIN_MS = 20, STEP_MS = 5, TRACK_MS = 60, SHRINK_MS = 600_000;
     /** A FastMixer cycle (4 ms at 48 kHz): what the track must still hold when the next read comes. */
     private static final int BURST = 192;
     private static final int TRACK_BUFFER = TRACK_MS * BYTES_PER_MS;
@@ -359,7 +360,8 @@ final class AudioPlayer {
                         have += n;
                         int whole = have - have % FRAME;
                         long nowMs = android.os.SystemClock.elapsedRealtime();
-                        boolean flowing = nowMs - lastRead < target * 1000L / RATE + GAP_MS;
+                        long gap = nowMs - lastRead;
+                        boolean flowing = gap < target * 1000L / RATE + GAP_MS;
                         lastRead = nowMs;
                         if (whole > 0) {
                             if (isSilent(buf, 0, whole))
@@ -446,6 +448,8 @@ final class AudioPlayer {
                                     if (flowing) {
                                         target = learn(t, target + STEP_MS * RATE / 1000);
                                         Log.i(TAG, "audio underrun " + underruns + ", buffer " + target * 1000 / RATE + " ms");
+                                    } else {
+                                        Log.i(TAG, "audio underrun " + underruns + " after " + gap + " ms without sound");
                                     }
                                     t.pause();
                                     playing = false;
