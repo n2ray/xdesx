@@ -50,6 +50,9 @@ static void style_desktop(Panel *p) {
         "#xdesx-settings button:focus,#xdesx-settings entry:focus,#xdesx-settings switch:focus {border-color:@focus_ring;}"
         "#xdesx-settings .dialog-action-area,#xdesx-settings .dialog-action-box {background:@surface;color:@ink;}"
         "window.completion-popup,window.completion-popup treeview,menu menuitem {background:@surface;color:@ink;}"
+        /* A long menu's scroll arrows (the UI size list) are their own nodes, white in Adwaita's light colours */
+        "menu arrow,.menu arrow {background:@surface;color:@ink;border-color:@surface;}"
+        "menu arrow:hover,.menu arrow:hover {background:@hover;} menu arrow:disabled,.menu arrow:disabled {color:alpha(@ink,0.3);}"
         ".guide-heading {font-weight:bold;font-size:1.18em;margin-bottom:0.25em;} .guide-marker {font-weight:bold;color:@ink;background:@accent;border-radius:6px;min-width:1.55em;padding:0.1em;}"
         "#xdesx-settings button.add-device {background:@card;border:1px dashed @divider;border-radius:12px;} #xdesx-settings button.add-device:hover {background:@hover;} .add-symbol {font-size:2em;color:@ink;}"
         "#xdesx-launcher #xdesx-power {color:%s;font-weight:bold;} #xdesx-launcher entry {background:@card;color:@ink;}"
