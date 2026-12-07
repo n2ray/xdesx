@@ -1791,7 +1791,7 @@ public class InjectorService extends IInjector.Stub {
 
     @Override public int restartResizedApp(String pkg,int user,boolean confirmed) {
         if(user<0 || pkg==null || !pkg.matches("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+") ||
-                pkg.equals("io.github.n2ray.xdesx")) return -1;
+                (pkg.equals(BuildConfig.APPLICATION_ID) || pkg.equals("io.github.n2ray.xdesx"))) return -1;
         try {
             if(!confirmed){
                 Object atm=TaskMover.taskManager();

@@ -55,7 +55,7 @@
     <string name="xu_region_applying">Applying Ubuntu settings…</string>
     <string name="xu_ssh_key_first">Add a public key first.</string>
     <string name="xu_notification_open_failed">This notification could not be opened on the desktop.</string>
-    <string name="xdesx_name" translatable="false">xdesx</string>
+    <string name="xdesx_name" translatable="false">xdesx Mac Lab</string>
     <string name="xdesx_key_interceptor">xdesx keyboard input</string>
     <string name="xu_output_handoff_failed">The desktop could not open on this external display. You can continue on the phone.</string>
     <string name="xu_output_mirror_only">This display only mirrors the phone, so the desktop cannot open there. Switch the display to Extend or desktop mode in the system settings; xdesx then moves the desktop over.</string>
