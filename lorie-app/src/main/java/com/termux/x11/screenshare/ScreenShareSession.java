@@ -86,6 +86,8 @@ public final class ScreenShareSession {
     private final boolean traceFrames = Log.isLoggable(TRACE_TAG, Log.DEBUG);
     // Read on the control executor as well as the UI thread.
     private volatile boolean pictureHidden;
+    /** Media restarts for a picture that did not come back (armFirstFrameTimer), since the last picture: at most 2. */
+    private int mediaRestarts;
     private volatile boolean mediaPaused;
 
     void setMediaPaused(boolean paused) {
@@ -368,6 +370,7 @@ public final class ScreenShareSession {
             // Regular sessions need just the first presentation on each newly attached decoder.
             if (!host.measure && !traceFrames) c.setOnFrameRenderedListener(null,null);
             pictureSeen = true;
+            mediaRestarts = 0;
             lastRenderedSize = sizing;
             cancelFirstFrameTimer();
             l = picture;
@@ -536,6 +539,14 @@ public final class ScreenShareSession {
                     if (anyPicture && lastRenderedSize != null && lastRenderedSize != sizing) {
                         Log.w(TAG, "No frame after resize "+(receiver==null?"disconnected":receiver.progress())+"; restoring last rendered mode " + lastRenderedSize);
                         changeMode(lastRenderedSize);
+                        return;
+                    }
+                    // Back on screen after a long while (left xdesx, the Mac's display asleep): asking for a keyframe
+                    // twice brought nothing, the Mac's media had stopped; it stayed black until a turn or a resize
+                    // sent its display mode and a new media offer. The same here, at the size it has
+                    if (anyPicture && !mediaPaused && mediaRestarts++ < 2) {
+                        Log.w(TAG, "No frame after showing again "+(receiver==null?"disconnected":receiver.progress())+"; restarting the Mac's media");
+                        changeMode(sizing);
                         return;
                     }
                 }
