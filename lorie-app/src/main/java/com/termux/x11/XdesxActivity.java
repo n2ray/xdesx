@@ -1714,7 +1714,10 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         xDpi=dpi;
         prefs.displayResolutionMode.put("custom");
         prefs.displayResolutionCustom.put(size);
-        prefs.displayFilteringMode.put("bilinear");
+        // 50% is an exact 2x: each X pixel as 2x2 screen pixels (nearest), sharp at the phone's 520 ppi; any other
+        // ratio, or a kept fullscreen size letterboxed, is smoothed
+        boolean exact2x=size.equals(Math.round(px.x/2f)+"x"+Math.round(px.y/2f)) && px.x%2==0 && px.y%2==0;
+        prefs.displayFilteringMode.put(exact2x ? "nearest" : "bilinear");
         // A kept size must keep its aspect and orientation on the new screen: never stretched or turned.
         prefs.displayStretch.put(false);
         prefs.adjustResolution.put(false);

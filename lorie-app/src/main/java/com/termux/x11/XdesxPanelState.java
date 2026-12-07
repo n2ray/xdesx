@@ -114,6 +114,22 @@ final class XdesxPanelState {
     static final String PHONE = "phone-desktop", PHONE_PORTRAIT = "phone-portrait", PHONE_LANDSCAPE = "phone-landscape",
             CAR = "car";
 
+    /**
+     * UI size (X DPI 96 x scale) and render % (X pixels = screen x render). The UI sizes are the ones Chrome and
+     * Electron draw best (1.25, 1.5, 1.75, 2); render 67 is 1.5x (cleaner than 75's 1.33x), 50 an exact 2x drawn with
+     * nearest sampling (XdesxActivity.applyDisplay). Every fullscreen (Android app, Mac, X) follows the same pair.
+     */
+    static final int[] SCALES = {100, 125, 150, 175, 200}, RENDERS = {100, 67, 50};
+    static final int DEFAULT_SCALE = 100;
+    /** The phone's own screens 2x at 50% (sharp at 520 ppi, a quarter of the pixels); others their native pixels. */
+    static int defaultRender(String key) {
+        return key.equals(PHONE_PORTRAIT) || key.equals(PHONE_LANDSCAPE) || key.equals(PHONE) ? 50 : 100;
+    }
+    static boolean valid(int[] values, int v) {
+        for (int x : values) if (x == v) return true;
+        return false;
+    }
+
     /** Loads the render and UI size of screen key, saved by save(). False if it already was the screen. */
     boolean screen(String key) {
         if (key.equals(profile)) return false;
@@ -124,8 +140,11 @@ final class XdesxPanelState {
         // Every screen remembers its own window frames (panel-layout.h); a change of this key is the switch. An
         // external screen's stays what it was; the phone's screens start empty (before, they shared PHONE's).
         layoutKey=java.util.UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
-        scale = prefs.getInt(key + "/scale", prefs.getInt(shared + "/scale", 133));
-        render = prefs.getInt(key + "/render", prefs.getInt(shared + "/render", 100));
+        scale = prefs.getInt(key + "/scale", prefs.getInt(shared + "/scale", DEFAULT_SCALE));
+        render = prefs.getInt(key + "/render", prefs.getInt(shared + "/render", defaultRender(key)));
+        // Values of an earlier set (133, 167, 75): the defaults again (owner, 7 December: no carrying over)
+        if (!valid(SCALES, scale)) scale = DEFAULT_SCALE;
+        if (!valid(RENDERS, render)) render = defaultRender(key);
         // The phone's own screens default to 60 (the panel may drop to 60 Hz), the car to what it always had, an
         // external screen to none: it shows the display's own rate.
         fps = prefs.getInt(key + "/fps", key.equals(CAR) ? (int) AppSession.CAR_REFRESH_HZ : phone ? 60 : 0);
