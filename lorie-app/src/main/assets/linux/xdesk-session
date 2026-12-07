@@ -107,7 +107,7 @@ if [ -d /etc/fonts/conf.d ]; then
   </selectfont>
   <alias binding="strong">
     <family>sans-serif</family>
-    <prefer><family>MiSans Latin VF</family><family>Noto Sans CJK SC</family><family>MiSans VF</family><family>HarmonyOS Sans SC</family><family>OPlusSans 3.0</family></prefer>
+    <prefer><family>Sarasa UI SC</family><family>MiSans Latin VF</family><family>Noto Sans CJK SC</family><family>MiSans VF</family><family>HarmonyOS Sans SC</family><family>OPlusSans 3.0</family></prefer>
   </alias>
   <match target="font">
     <edit name="antialias" mode="assign"><bool>true</bool></edit>
@@ -115,6 +115,12 @@ if [ -d /etc/fonts/conf.d ]; then
     <edit name="hintstyle" mode="assign"><const>hintslight</const></edit>
     <edit name="rgba" mode="assign"><const>none</const></edit>
     <edit name="lcdfilter" mode="assign"><const>lcdnone</const></edit>
+  </match>
+  <!-- Sarasa UI SC, when downloaded in xdesx's settings (/usr/local/share/fonts/xdesx): its own hints, fully -->
+  <match target="font">
+    <test name="family" compare="contains"><string>Sarasa</string></test>
+    <edit name="hintstyle" mode="assign"><const>hintfull</const></edit>
+    <edit name="autohint" mode="assign"><bool>false</bool></edit>
   </match>
 </fontconfig>
 FONTS

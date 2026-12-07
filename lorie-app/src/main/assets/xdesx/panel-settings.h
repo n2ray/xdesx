@@ -248,6 +248,24 @@ static void bring_back(GtkButton *b,Panel *p) {
 }
 #include "panel-mac.h"
 #include "panel-linux.h"
+/* The optional small-text font (UiFont): run/ui-font says none, busy <percent>, ready or error. */
+static void update_ui_font(Panel *p) {
+    if(!p->font_status)return;
+    g_autofree gchar *state=NULL;
+    g_file_get_contents("run/ui-font",&state,NULL,NULL);
+    if(state)g_strstrip(state);
+    gboolean ready=!g_strcmp0(state,"ready"), busy=state && g_str_has_prefix(state,"busy ");
+    g_autofree gchar *line=busy?g_strdup_printf(T("正在下载：%s%%"),state+5):
+        g_strdup(ready?T("已安装。重新打开桌面和 Linux 程序后生效。"):!g_strcmp0(state,"error")?T("下载失败，请检查网络后重试。"):T("未安装"));
+    gtk_label_set_text(GTK_LABEL(p->font_status),line);
+    gtk_button_set_label(GTK_BUTTON(p->font_button),ready?T("删除字体"):T("下载（约 25 MB）"));
+    g_object_set_data_full(G_OBJECT(p->font_button),"op",g_strdup(ready?"font-remove":"font-get"),g_free);
+    gtk_widget_set_sensitive(p->font_button,!busy);
+}
+static void font_clicked(GtkButton *b,gpointer unused) {
+    const char *op=g_object_get_data(G_OBJECT(b),"op");
+    if(op)action(op);
+}
 static void update_storage(Panel *p) {
     g_autofree gchar *state=NULL;
     gboolean known=g_file_get_contents("run/ubuntu-storage",&state,NULL,NULL);
@@ -356,6 +374,18 @@ static void settings_contents(Panel *p) {
     setting_row(view,T("语言"),"lang",languages,langs,4,&p->language);
     setting_row(view,T("外观"),"appearance",appearances,looks,3,&p->appearance);
     gtk_box_pack_start(GTK_BOX(view),notification_label(T("此设置用于 xdesx 桌面。安卓应用使用手机或应用内的主题。")),FALSE,FALSE,0);
+    GtkWidget *font_card=settings_card(view);
+    GtkWidget *font_title=notification_label(T("小字优化字体"));
+    gtk_style_context_add_class(gtk_widget_get_style_context(font_title),"card-title");
+    gtk_box_pack_start(GTK_BOX(font_card),font_title,FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(font_card),notification_label(T("更纱黑体 UI：专为屏幕小字微调，中文更清晰，用于 xdesx 和 Linux 程序。下载约 25 MB，占用约 48 MB。开源字体（SIL OFL）。")),FALSE,FALSE,0);
+    p->font_status=notification_label("");
+    gtk_box_pack_start(GTK_BOX(font_card),p->font_status,FALSE,FALSE,0);
+    p->font_button=gtk_button_new_with_label("");
+    gtk_widget_set_halign(p->font_button,GTK_ALIGN_START);
+    g_signal_connect(p->font_button,"clicked",G_CALLBACK(font_clicked),NULL);
+    gtk_box_pack_start(GTK_BOX(font_card),p->font_button,FALSE,FALSE,0);
+    update_ui_font(p);
     wallpaper_controls(settings_card(page(p,"wallpaper",T("桌面背景"))),p);
     view=page(p,"windows",T("桌面与窗口"));
     setting_row(view,T("记住窗口布局"),"remember",yesno,yn,2,&p->remember);

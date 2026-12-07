@@ -704,6 +704,7 @@ final class BuiltinLinux {
         writeResolvConf();
         syncRegionAtStartup();
         updateSystem(false);
+        UiFont.linkIntoUbuntu(c);  // the downloaded small-text font into this system (a reset has none)
         writeAsset("xdesk-asuser");
         writeAsset("xdesk-session");
         writeAsset("xdesx-gpu-run");

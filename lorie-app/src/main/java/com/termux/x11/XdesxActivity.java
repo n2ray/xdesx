@@ -1887,6 +1887,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if(action.equals("exit-desktop")) {endDesktop();return;}
         if(action.equals("cursor-image")) {readCursorShape();return;}
         if(action.equals("wallpaper-pick")) {chooseWallpaper(); return;}
+        if(action.equals("font-get")) {UiFont.download(this); return;}
+        if(action.equals("font-remove")) {UiFont.remove(this); return;}
         if (action.equals("linux-storage")) { PhoneStorage.settings(this); return; }
         if (action.startsWith("linux-")) {
             if (linux != null) linux.action(action.substring(6),panel.scale);
@@ -2319,7 +2321,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private void confirmEndDesktop() {
         controls.confirmEnd(this::endDesktop);
     }
-    @Override protected void onResume(){super.onResume();if(panel!=null){Style.applyAppearance(this,panel.isDark());panel.publish();refreshPhoneControls();}if(linux!=null)linux.storageStatus();phoneResumed=true;
+    @Override protected void onResume(){super.onResume();UiFont.publish(this);if(panel!=null){Style.applyAppearance(this,panel.isDark());panel.publish();refreshPhoneControls();}if(linux!=null)linux.storageStatus();phoneResumed=true;
         if (connection==null) {
             controllerFailures=0;
             AppSession.get(this).activateIfPaired();

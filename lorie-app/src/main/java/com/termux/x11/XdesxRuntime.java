@@ -224,15 +224,19 @@ final class XdesxRuntime {
         // auto-hinter forced on bent Chinese strokes at small sizes).
         // Latin in the vendor's UI font, Chinese in Noto Sans CJK (Source Han's design): at the desktop's small sizes
         // MiSans' Chinese came out thinner and greyer than Noto's (owner and a side-by-side, 7 December)
-        final String UI_FONTS="<family>MiSans Latin VF</family><family>Noto Sans CJK SC</family><family>MiSans VF</family>"
+        // Sarasa UI SC first when the user downloaded it (UiFont, Settings, Appearance): hinted for small screen text
+        final String UI_FONTS="<family>Sarasa UI SC</family><family>MiSans Latin VF</family><family>Noto Sans CJK SC</family><family>MiSans VF</family>"
             +"<family>HarmonyOS Sans SC</family><family>OPlusSans 3.0</family><family>Roboto</family>";
-        text("fonts.conf","<fontconfig><dir>/system/fonts</dir><dir>/product/fonts</dir>"
+        text("fonts.conf","<fontconfig><dir>"+dir+"/share/fonts</dir><dir>/system/fonts</dir><dir>/product/fonts</dir>"
             +"<alias binding=\"strong\"><family>sans-serif</family><prefer>"+UI_FONTS+"</prefer></alias>"
             // GTK and xfwm4 ask for "Sans", which only Ubuntu's conf.d makes sans-serif; there is none here
             +"<alias binding=\"strong\"><family>Sans</family><prefer>"+UI_FONTS+"</prefer></alias>"
             +"<match target=\"font\"><edit name=\"antialias\" mode=\"assign\"><bool>true</bool></edit><edit name=\"hinting\" mode=\"assign\"><bool>true</bool></edit>"
             +"<edit name=\"hintstyle\" mode=\"assign\"><const>hintslight</const></edit><edit name=\"rgba\" mode=\"assign\"><const>none</const></edit>"
             +"<edit name=\"lcdfilter\" mode=\"assign\"><const>lcdnone</const></edit></match>"
+            // Sarasa's own hints are made for full hinting: its strokes on whole pixels, the point of it
+            +"<match target=\"font\"><test name=\"family\" compare=\"contains\"><string>Sarasa</string></test>"
+            +"<edit name=\"hintstyle\" mode=\"assign\"><const>hintfull</const></edit><edit name=\"autohint\" mode=\"assign\"><bool>false</bool></edit></match>"
             +"<cachedir>"+dir+"/cache/fonts</cachedir></fontconfig>");
         text("dbus.conf","<busconfig><type>session</type><listen>unix:path="+dir+"/run/bus</listen><auth>EXTERNAL</auth>"+
             "<servicedir>"+dir+"/services</servicedir><policy context=\"default\"><allow send_destination=\"*\"/><allow receive_sender=\"*\"/><allow own=\"*\"/></policy></busconfig>");
@@ -305,7 +309,7 @@ final class XdesxRuntime {
                         try {peer.getOutputStream().write(notifications.rows());} catch(IOException ignored) {}
                         continue;
                     }
-                    if(line!=null && line.matches("action (caret -?[0-9]{1,6} -?[0-9]{1,6} [0-9]{1,4}|notify-(access|names|summary|rebind|(open|read|dismiss)-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})|mac-save-[A-Za-z0-9+/=]{1,4096}|mac-remove-[0-9a-f]{8}|app-density|volume-[0-9]{1,3}|wifi-details|cursor-image|wallpaper-pick|linux-storage|linux-warm|linux-catalog|linux-restart|linux-install|linux-cancel|linux-reset|linux-clear-cache|linux-remove|linux-refresh|linux-status|linux-driver-(turnip|vendor|test)|linux-region-[A-Za-z0-9+/=]{1,512}|linux-ssh-(on|off|lan-on|lan-off|retry|(add|del)-[A-Za-z0-9+/=]{1,8192})|linux-((full|profile)-)?[0-9a-f]{32}|recover|padprofile-[01]|(mouse|pad)-(75|100|150)|(reverse|remember)-(0|1)|limit-(0|2|3|4|6)|ime-picker|ime-set-[0-9a-f]{32}|exit-desktop|x-fullscreen-(on|off)|x-hold-(on|off)|lang-[0-3]|appearance-[0-2]|scale-(100|125|150|175|200)|(rotate|keepRotation)-[0-3]|render-(50|67|100)|fps-(0|30|60|120)|filter-[0-3]|confirm-(50|67|100)|full-[0-9a-f]{32})")) {
+                    if(line!=null && line.matches("action (caret -?[0-9]{1,6} -?[0-9]{1,6} [0-9]{1,4}|notify-(access|names|summary|rebind|(open|read|dismiss)-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})|mac-save-[A-Za-z0-9+/=]{1,4096}|mac-remove-[0-9a-f]{8}|app-density|volume-[0-9]{1,3}|wifi-details|cursor-image|wallpaper-pick|font-(get|remove)|linux-storage|linux-warm|linux-catalog|linux-restart|linux-install|linux-cancel|linux-reset|linux-clear-cache|linux-remove|linux-refresh|linux-status|linux-driver-(turnip|vendor|test)|linux-region-[A-Za-z0-9+/=]{1,512}|linux-ssh-(on|off|lan-on|lan-off|retry|(add|del)-[A-Za-z0-9+/=]{1,8192})|linux-((full|profile)-)?[0-9a-f]{32}|recover|padprofile-[01]|(mouse|pad)-(75|100|150)|(reverse|remember)-(0|1)|limit-(0|2|3|4|6)|ime-picker|ime-set-[0-9a-f]{32}|exit-desktop|x-fullscreen-(on|off)|x-hold-(on|off)|lang-[0-3]|appearance-[0-2]|scale-(100|125|150|175|200)|(rotate|keepRotation)-[0-3]|render-(50|67|100)|fps-(0|30|60|120)|filter-[0-3]|confirm-(50|67|100)|full-[0-9a-f]{32})")) {
                         menu.selected("action",line.substring(7)); continue;
                     }
                     if(line==null || !line.matches("[0-9a-f]{32} (hdmi:)?(mac-[0-9a-f]{8}|[0-9]{1,6})")) continue;

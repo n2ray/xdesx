@@ -33,6 +33,7 @@ typedef struct {
     int language, appearance, dark;
     GtkWidget *bell_art,*notification_popup;
     GtkWidget *ubuntu_cache,*ubuntu_action,*ubuntu_status,*ubuntu_manage,*ubuntu_restart,*storage_status,*storage_button;
+    GtkWidget *font_status,*font_button;
     GtkWidget *resolution_label,*count_label,*mac_page;
     GHashTable *notify_expanded;
     int notify_access,notify_ready,notify_names,notify_unread;
@@ -526,6 +527,8 @@ static void state_changed(GFileMonitor *m,GFile *file,GFile *other,GFileMonitorE
         reload_linux_tiles(p);
     if(p->settings && (!g_strcmp0(name,"ubuntu-storage") || !g_strcmp0(target,"ubuntu-storage")))
         update_storage(p);
+    if(p->settings && (!g_strcmp0(name,"ui-font") || !g_strcmp0(target,"ui-font")))
+        update_ui_font(p);
     if (p->settings && (!g_strcmp0(name,"ubuntu-state") || !g_strcmp0(target,"ubuntu-state")))
         update_ubuntu_controls(p);
     if(p->settings && (!g_strcmp0(name,"ubuntu-driver") || !g_strcmp0(target,"ubuntu-driver")))
