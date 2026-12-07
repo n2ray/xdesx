@@ -109,6 +109,9 @@ public final class XdesxApp extends LorieApp implements Application.ActivityLife
         int render = Math.max(25, controller.uiRender());
         return new int[]{Math.round(w * 100f / render), Math.round(h * 100f / render)};
     }
+    public boolean isPhoneDesktopOutput(int displayId) {
+        return displayId >= 0 && displayId == phoneDesktopId && displayId == activeDesktopDisplay;
+    }
     public int desktopRender(){
         XdesxActivity controller = desktopController;
         return controller != null && activeDesktopDisplay >= 0 ? controller.uiRender() : 100;
