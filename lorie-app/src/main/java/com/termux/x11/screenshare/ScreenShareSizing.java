@@ -99,12 +99,20 @@ public final class ScreenShareSizing {
      * </ul>
      * tier is uiPercent here (logged as such), not NATIVE..LARGE.
      */
+    /** Points on the desktop's short side the Mac makes in any shape (phone portrait fullscreen at UI 100: 720x1600). */
+    static final int MIN_DESKTOP = 720;
+
     public static ScreenShareSizing window(int w,int h,int uiPercent,int renderPercent) {
         int ui=Math.max(100,Math.min(200,uiPercent)), render=Math.max(25,Math.min(100,renderPercent));
         // The Mac's desktop is the X desktop's: w×h × render/ui (owner, 4 December: it looks the size the Linux desktop
         // does). HiDPI when twice that still fits the screen's pixels, so the video never has more pixels than the
         // screen shows; 1× otherwise.
         double factor=(double)ui/render;
+        // A desktop under MIN_DESKTOP on its short side the Mac does not make: it sent its own 800x600 mode (1600x1200)
+        // for a portrait window asking 386x450 at UI 167 / render 75, a landscape picture squeezed into it. In the
+        // screen's proportions, just large enough (a smaller UI than the X desktop's then, never another shape)
+        int shortPx=Math.max(1,Math.min(w,h));
+        if (shortPx/factor < MIN_DESKTOP) factor=Math.max(0.5,(double)shortPx/MIN_DESKTOP);
         ScreenShareSizing s=scaled(ui,w,h,factor,2/factor<=1.0001);
         // HiDPI that a limit shrinks would change the desktop: 1× at the asked desktop instead
         return s.hidpi && s.limited ? scaled(ui,w,h,factor,false) : s;
