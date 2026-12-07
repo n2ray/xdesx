@@ -1,4 +1,6 @@
 # Sourced once when the desktop or managed SSH session starts.
+# Burrow passes the host Android SDK to the probe, desktop and SSH processes.
+case "${HYBRIS_ANDROID_SDK_VERSION:-}" in ''|*[!0-9]*) return 1;; esac
 gpu_base=/usr/local/lib/xdesx-gpu
 gpu_id=$(cat /usr/local/bin/xdesx-gpu.id) || return 1
 case "$gpu_id" in ''|*[!0-9a-f]*) return 1;; esac
@@ -40,7 +42,7 @@ export XDESX_GPU_DIR="$gpu_base/$gpu_id"
     ln -sfn "$XDESX_GPU_DIR/xdesx-vendor-wsi.json" /etc/vulkan/implicit_layer.d/xdesx-vendor-wsi.json
 ) 9>"$gpu_base/.install.lock" || return 1
 export ANDROID_ROOT=/system ANDROID_DATA=/data ANDROID_RUNTIME_ROOT=/apex/com.android.runtime
-export HYBRIS_ANDROID_SDK_VERSION=36 HYBRIS_LINKER_DIR="$XDESX_GPU_DIR/hybris/libhybris/linker"
+export HYBRIS_LINKER_DIR="$XDESX_GPU_DIR/hybris/libhybris/linker"
 export HYBRIS_VULKAN_HAL=/vendor/lib64/hw/vulkan.adreno.so
 export VK_DRIVER_FILES="$XDESX_GPU_DIR/vendor.json" XDESX_AHB_WSI=1
 # This layer supplies X11 presentation for the Android ICD. Some Vulkan

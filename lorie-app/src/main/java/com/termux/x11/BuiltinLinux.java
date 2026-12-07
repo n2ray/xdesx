@@ -621,7 +621,7 @@ final class BuiltinLinux {
     }
 
     boolean canProbeVendorDriver() {
-        return installed() && gpu() && android.os.Build.VERSION.SDK_INT == 36
+        return installed() && gpu() && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R
                 && new File("/dev/kgsl-3d0").exists() && new File("/vendor/lib64/hw/vulkan.adreno.so").canRead();
     }
 
@@ -1004,7 +1004,10 @@ final class BuiltinLinux {
         cmd.add("PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin");
         cmd.add("HOME=/root"); cmd.add("USER=root"); cmd.add("LOGNAME=root"); cmd.add("SHELL=/bin/bash");
         cmd.add("TERM=xterm-256color");
-        if (vendorSession) cmd.add("XDESX_VENDOR_VULKAN=1");
+        if (vendorSession) {
+            cmd.add("XDESX_VENDOR_VULKAN=1");
+            cmd.add("HYBRIS_ANDROID_SDK_VERSION=" + android.os.Build.VERSION.SDK_INT);
+        }
         if (phoneStorage) cmd.add("XDESK_PHONE_STORAGE=1");
         if (removable) cmd.add("XDESX_REMOVABLE_STORAGE=1");
         // English; the system's own locale (update-locale, /etc/default/locale) wins in xdesk-session
