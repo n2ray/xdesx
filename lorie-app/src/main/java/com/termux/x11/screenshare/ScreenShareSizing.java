@@ -99,8 +99,10 @@ public final class ScreenShareSizing {
      * </ul>
      * tier is uiPercent here (logged as such), not NATIVE..LARGE.
      */
-    /** Points on the desktop's short side below which the Mac makes no HiDPI mode (720x1600 and 1508x720 it does). */
-    static final int MIN_HIDPI = 720;
+    /** The smallest HiDPI desktop the Mac makes, either way round; how much more than the screen's pixels a HiDPI video
+     *  grown to it may have. */
+    static final int HIDPI_SHORT = 600, HIDPI_LONG = 800;
+    static final double HIDPI_OVER = 1.25;
 
     public static ScreenShareSizing window(int w,int h,int uiPercent,int renderPercent) {
         int ui=Math.max(100,Math.min(200,uiPercent)), render=Math.max(25,Math.min(100,renderPercent));
@@ -108,14 +110,16 @@ public final class ScreenShareSizing {
         // does). HiDPI when twice that still fits the screen's pixels, so the video never has more pixels than the
         // screen shows; 1× otherwise.
         double factor=(double)ui/render;
-        // The Mac makes no HiDPI mode under MIN_HIDPI points on the short side (asked 386x450 HiDPI it sent its 800x600
-        // one, 1600x1200, a landscape picture in a portrait window; 646x652 it doubled), while 1x it makes any size
-        // (360x574 as asked). Where the screen has the pixels, the desktop grows to MIN_HIDPI in the same shape and stays
-        // sharp (UI a little smaller than the X desktop's); in a small window it keeps its size at 1x
-        int shortPx=Math.max(1,Math.min(w,h));
+        // The Mac makes no HiDPI mode smaller than 800x600 either way round (measured: 720x800, 720x1600, 1508x720 as
+        // asked; 720x726, 646x652, 386x450 came back as its 800x600 mode, a landscape picture in a portrait window),
+        // while 1x it makes any size (286x450 as asked). Short of that, the desktop grows to it in the same shape and
+        // stays HiDPI if the video is then at most HIDPI_OVER the screen's pixels (still sharp, scaled down a little);
+        // else 1x at the desktop asked
+        int shortPx=Math.max(1,Math.min(w,h)), longPx=Math.max(w,h);
         boolean hidpi=2/factor<=1.0001;
-        if (hidpi && shortPx/factor < MIN_HIDPI) {
-            if (shortPx >= 2*MIN_HIDPI) factor=(double)shortPx/MIN_HIDPI;
+        if (hidpi && (shortPx/factor < HIDPI_SHORT || longPx/factor < HIDPI_LONG)) {
+            double grown=Math.min((double)shortPx/HIDPI_SHORT,(double)longPx/HIDPI_LONG);
+            if (2/grown<=HIDPI_OVER) factor=grown;
             else hidpi=false;
         }
         ScreenShareSizing s=scaled(ui,w,h,factor,hidpi);
