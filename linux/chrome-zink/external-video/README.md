@@ -18,10 +18,12 @@ to `graphics/` and `deps/`.
 
 | File | What it does |
 |---|---|
-| `build-backend.sh` | the Mesa build (commit `b67039566476`), the four patches below applied, gallium-VA target installed as `backend/termuxva_drv_video.so` |
+| `build-backend.sh` | the Mesa build (commit `b67039566476`), the six patches below applied, gallium-VA target installed as `backend/termuxva_drv_video.so` |
 | `coherent-write.patch` | the host-visible, coherent write the decoder's NV12 plane needs |
 | `zink-window-blits.patch` | Zink's window-system blits on XDesk's X server |
 | `zink-cubemap-cfg.patch`, `zink-cube-sampler-bind.patch` | cubemap sampling fixes the desktop's GL clients need |
+| `va-bridge-screen-x11.patch` | on an X11 display, a session that named `TERMUX_VA_GPU_BACKEND=kgsl`/`sw` decodes on the bridge's own screen instead of the display driver |
+| `va-bridge-x11-no-backend.patch` | the same for a program that named no backend at all (SSH login, service, a helper that inherited no environment): unset, empty and `auto` count as the bridge's |
 
 ## What is no longer here
 

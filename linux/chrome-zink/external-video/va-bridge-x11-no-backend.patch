@@ -1,0 +1,46 @@
+diff --git a/src/gallium/frontends/va/tva_bridge.c b/src/gallium/frontends/va/tva_bridge.c
+index 0bb43511..273db844 100644
+--- a/src/gallium/frontends/va/tva_bridge.c
++++ b/src/gallium/frontends/va/tva_bridge.c
+@@ -139,8 +139,15 @@ bool tva_bridge_active(void)
+ bool tva_bridge_owns_screen(void)
+ {
+     const char *backend = os_get_option("TERMUX_VA_GPU_BACKEND");
+-    if (!backend || !*backend)
+-        return false;
++
++    /* A session that named no backend at all is the common case outside the desktop: an SSH login, a service, a
++     * browser helper that inherited no environment.  On X11 the automatic choice is the screen built from the X
++     * server's DRI3 fd - the *display* driver - and that one cannot take the bridge's LINEAR dma-buf.  Measured on
++     * 0.3.8-beta.10 (8 December): import-probe.py with TERMUX_VA_GPU_BACKEND unset prints no export line and dies
++     * inside vaExportSurfaceHandle, and with =kgsl the same probe exports the frame it just decoded
++     * ("export: 1920x1080 NV12, 2 layers, 1 object(s)"). */
++    if (!backend || !*backend || strcmp(backend, "auto") == 0)
++        return true;
+     return strcmp(backend, "kgsl") == 0 || strcmp(backend, "sw") == 0;
+ }
+ 
+diff --git a/src/gallium/frontends/va/tva_bridge.h b/src/gallium/frontends/va/tva_bridge.h
+index df30b135..792324b6 100644
+--- a/src/gallium/frontends/va/tva_bridge.h
++++ b/src/gallium/frontends/va/tva_bridge.h
+@@ -40,11 +40,14 @@ extern "C" {
+  */
+ bool tva_bridge_active(void);
+ 
+-/* Whether the session named a backend the bridge must provide its own screen
+- * for (`TERMUX_VA_GPU_BACKEND=kgsl` or `sw`).  On X11 that screen is otherwise
+- * built from the server's DRI3 fd, which is the display driver (zink over
+- * Turnip): its surfaces cannot take the bridge's LINEAR dma-buf import and are
+- * exported as planes with size 0 / DRM_FORMAT_MOD_INVALID. */
++/* Whether the bridge must provide its own screen on this display: the session
++ * named `TERMUX_VA_GPU_BACKEND=kgsl` or `sw`, or named nothing at all (`unset`,
++ * empty, `auto` - every program started outside the desktop session).  On X11
++ * the screen is otherwise built from the server's DRI3 fd, which is the display
++ * driver (zink over Turnip): its surfaces cannot take the bridge's LINEAR
++ * dma-buf import and are exported as planes with size 0 /
++ * DRM_FORMAT_MOD_INVALID.  A session that named another backend (`drm`) keeps
++ * the screen it asked for. */
+ bool tva_bridge_owns_screen(void);
+ 
+ /* Complete AVC/HEVC decoder output before VA context teardown releases its
