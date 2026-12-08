@@ -133,13 +133,12 @@ class VaDrmPrimeObject(ctypes.Structure):
     _fields_ = [("fd", ctypes.c_int), ("size", ctypes.c_uint32), ("drm_format_modifier", ctypes.c_uint64)]
 
 
-class VaDrmPrimePlane(ctypes.Structure):
-    _fields_ = [("object_index", ctypes.c_uint32), ("offset", ctypes.c_uint32), ("pitch", ctypes.c_uint32)]
-
-
 class VaDrmPrimeLayer(ctypes.Structure):
+    # va/va_drmcommon.h: three parallel arrays, not one array of per-plane structs - reading them as interleaved
+    # gives pitch 0 and offset equal to the next plane's object index.
     _fields_ = [("drm_format", ctypes.c_uint32), ("num_planes", ctypes.c_uint32),
-                ("planes", VaDrmPrimePlane * 4)]
+                ("object_index", ctypes.c_uint32 * 4), ("offset", ctypes.c_uint32 * 4),
+                ("pitch", ctypes.c_uint32 * 4)]
 
 
 class VaDrmPrimeDescriptor(ctypes.Structure):
@@ -231,14 +230,29 @@ def stage_x11(facts):
 # ------------------------------------------------------------------------------------------------------- stage va
 def stage_va(facts, width, height):
     section("va - what the decoder exports for one surface")
-    if not facts.get("display"):
-        say("no X display: libva names its driver from the display, so this stage needs one", 0)
-        return None
+    # vaGetDisplay lives in libva-x11, vaGetDisplayDRM in libva-drm: libva.so.2 has neither, and ctypes' lookup on
+    # the wrong DSO fails with "undefined symbol: vaGetDisplay".
     va, path = load("libva.so.2")
     if va is None:
         return None
-    va.vaGetDisplay.argtypes = [ctypes.c_void_p]
-    va.vaGetDisplay.restype = ctypes.c_void_p
+
+    class Chain:
+        """libva splits its display constructors over three DSOs; the earliest one that has the symbol answers."""
+
+        def __init__(self, *libs):
+            self.libs = [lib for lib in libs if lib is not None]
+
+        def __getattr__(self, name):
+            for lib in self.libs:
+                try:
+                    return getattr(lib, name)
+                except AttributeError:
+                    continue
+            raise AttributeError(name)
+
+    va_x11, path_x11 = load("libva-x11.so.2")
+    va_drm, path_drm = load("libva-drm.so.2")
+    va = Chain(va, va_x11, va_drm)
     va.vaInitialize.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
     va.vaInitialize.restype = ctypes.c_int
     va.vaQueryVendorString.argtypes = [ctypes.c_void_p]
@@ -259,10 +273,31 @@ def stage_va(facts, width, height):
                                          ctypes.POINTER(VaDrmPrimeDescriptor)]
     va.vaExportSurfaceHandle.restype = ctypes.c_int
 
-    dpy = va.vaGetDisplay(ctypes.c_void_p(facts["display"]))
-    if not dpy:
-        say("vaGetDisplay failed (LIBVA_DRIVER_NAME=%s)" % os.environ.get("LIBVA_DRIVER_NAME", "<unset>"), 0)
-        return None
+    drm_fd = None
+    if facts.get("display"):
+        va.vaGetDisplay.argtypes = [ctypes.c_void_p]
+        va.vaGetDisplay.restype = ctypes.c_void_p
+        dpy = va.vaGetDisplay(ctypes.c_void_p(facts["display"]))
+        if not dpy:
+            say("vaGetDisplay failed (LIBVA_DRIVER_NAME=%s)" % os.environ.get("LIBVA_DRIVER_NAME", "<unset>"), 0)
+            return None
+    else:
+        # No X display (SSH, a headless debug run): the DRM constructor reaches the same VA driver and the same
+        # surface allocation/export, which is all this stage needs. Chrome and mpv use the X11 one.
+        node = os.environ.get("LIBVA_DRM_DEVICE", "/dev/kgsl-3d0")
+        try:
+            drm_fd = os.open(node, os.O_RDWR | os.O_CLOEXEC)
+        except OSError as error:
+            say("no X display and cannot open %s: %s" % (node, error), 0)
+            return None
+        va.vaGetDisplayDRM.argtypes = [ctypes.c_int]
+        va.vaGetDisplayDRM.restype = ctypes.c_void_p
+        dpy = va.vaGetDisplayDRM(drm_fd)
+        if not dpy:
+            say("vaGetDisplayDRM(%s) failed (LIBVA_DRIVER_NAME=%s)" % (node,
+                                                                     os.environ.get("LIBVA_DRIVER_NAME", "<unset>")), 0)
+            return None
+        say("no X display: using the DRM constructor on %s (surface allocation and export are the same calls)" % node, 0)
     major, minor = ctypes.c_int(), ctypes.c_int()
     status = va.vaInitialize(ctypes.c_void_p(dpy), ctypes.byref(major), ctypes.byref(minor))
     if status != 0:
@@ -334,11 +369,10 @@ def stage_va(facts, width, height):
         layer = desc.layers[layer_index]
         say("layer %d: %s, %d plane(s)" % (layer_index, fourcc_name(layer.drm_format), layer.num_planes))
         for plane_index in range(min(layer.num_planes, 4)):
-            plane = layer.planes[plane_index]
-            fd = desc.objects[plane.object_index].fd
-            frame.planes.append((fd, plane.offset, plane.pitch))
-            say("  plane %d: object %d, offset %u, pitch %u" % (plane_index, plane.object_index,
-                                                                plane.offset, plane.pitch))
+            object_index, offset, pitch = layer.object_index[plane_index], layer.offset[plane_index], layer.pitch[plane_index]
+            fd = desc.objects[object_index].fd
+            frame.planes.append((fd, offset, pitch))
+            say("  plane %d: object %d, offset %u, pitch %u" % (plane_index, object_index, offset, pitch))
     facts["va"], facts["va_dpy"], facts["surface"] = va, dpy, surface.value
     return frame
 
@@ -767,6 +801,12 @@ def main():
     if "x11" in stages or "va" in stages or "dri3" in stages or "angle" in stages:
         stage_x11(facts)
     frame = stage_va(facts, arguments.width, arguments.height) if "va" in stages else None
+    if not facts.get("display"):
+        # The frame and its export need no X; the X server's and EGL's side do. Over SSH (no display) run just "va".
+        for stage in ("dri3", "egl", "angle"):
+            if stage in stages:
+                say("\n%s: skipped, there is no X display to ask (the VA stage above needs none)" % stage, 0)
+        stages = [s for s in stages if s not in ("dri3", "egl", "angle")]
     synthetic = frame is None and "dri3" in stages
     if synthetic:
         frame = synthetic_frame(arguments.width, arguments.height)
