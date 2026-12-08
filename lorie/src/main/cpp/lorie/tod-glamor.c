@@ -4,8 +4,10 @@
 // Acceso solo con TERMUX_X11_GLAMOR=1: il server apre un suo contesto GLES 3 (EGL di Android, senza superficie)
 // e glamor prende il posto di EXA, cioè del disegno con la CPU. Senza la variabile non cambia niente.
 // Tappa 2a: la radice è una texture di glamor (non ancora l'AHardwareBuffer che l'app mostra).
-// DRI3: le immagini dei client (Turnip: dma-buf LINEAR) sono mappate in memoria e glamor le carica sulla GPU
-// quando servono (una copia, ma la composizione è sulla GPU). Android non ha EGL_EXT_image_dma_buf_import.
+// DRI3: le immagini dei client (Turnip: dma-buf LINEAR) sono mappate in memoria; da lì glamor le carica sulla GPU
+// quando servono. Android non ha EGL_EXT_image_dma_buf_import, quindi una copia in un AHardwareBuffer resta
+// l'unico modo di averle su una texture dell'EGL di Android (Adreno) - ma si fa solo per le immagini da cui
+// qualcosa disegna davvero (todAggiungiCopie), non per ogni pixmap che un client crea.
 
 #include <epoxy/egl.h>
 #include <epoxy/gl.h>
@@ -85,9 +87,11 @@ int todGlamorMaxLato(void) {
 }
 
 // DRI3: ogni immagine importata (dma-buf lineare di Turnip) è mappata in memoria. Con glamor:
-//  - via AHardwareBuffer (predefinita): la GPU legge una copia dell'immagine in un AHardwareBuffer lineare
-//    (EGLImage), aggiornata a ogni Present (todGlamorAggiorna, memcpy);
-//  - ripiego, o con TERMUX_X11_GLAMOR_COPIA=1: immagine in memoria, che glamor carica da sé a ogni uso.
+//  - le copie in AHardwareBuffer si creano quando qualcosa disegna dall'immagine (todAggiungiCopie: al primo
+//    Present della pixmap), non quando la pixmap nasce: un client che la crea solo per legarla come texture
+//    (Chrome: una pixmap per fotogramma decodificato, mai compositata dal server) non ne paga nessuna;
+//  - ripiego, o con TERMUX_X11_GLAMOR_COPIA=1: immagine in memoria per tutta la sua vita, che glamor carica da sé
+//    a ogni uso (lento se poi la si disegna davvero).
 // (Android non ha EGL_EXT_image_dma_buf_import, e Adreno rifiuta texture su memoria di Turnip importata con
 // GL_EXT_memory_object_fd: provato il 29 ottobre, and again by XDesk on 17 November.)
 // XDesk: the copy is in two AHardwareBuffers, written in turn. They are uncached (CPU_WRITE_RARELY) and stay
@@ -301,16 +305,29 @@ static void todScrivi(TodMappa *m, TodCopia *c, int larghezza, int altezza, uint
 // Mesa) usano 2-3 buffer a turno e in ognuno ridisegnano ciò che è cambiato dall'ultima volta che hanno usato
 // QUEL buffer, più di quanto dichiarano (29 ottobre: in un'app Electron ricomparivano pezzi di fotogrammi vecchi).
 // XDesk: written into the copy glamor is not using, which then becomes the one it uses.
+static Bool todAggiungiCopie(PixmapPtr pixmap);   // defined below: the copies an image gets when it is first drawn
 void todGlamorAggiorna(PixmapPtr pixmap, RegionPtr zona) {
     TodMappa *m = todMappa(pixmap);
-    glamor_pixmap_private *priv = glamor_get_pixmap_private(pixmap);
+    glamor_pixmap_private *priv;
     int w = pixmap->drawable.width, h = pixmap->drawable.height;
-    uint64_t t = todAdesso(CLOCK_MONOTONIC), cpu = todAdesso(CLOCK_THREAD_CPUTIME_ID);
+    uint64_t t, cpu;
     TodCopia *vecchia, *nuova;
     (void) zona;
 
+    // XDesk: an image imported from a client's dma-buf carries no copies until something draws from it (see
+    // todImportaAhb). This is that moment - a Present copies out of it - and from here on it is an ordinarily
+    // imported image whose copies todGlamorAggiorna keeps up to date. An image nothing ever draws from (Chrome's
+    // per-frame video pixmaps) never gets here, and its 8 MB a frame are never copied. The copy just written is
+    // already the one glamor's fbo points at, so this Present needs no second one.
+    if (!m->copie) {
+        todAggiungiCopie(pixmap);
+        return;
+    }
+    priv = glamor_get_pixmap_private(pixmap);
     if (!m->copie || !priv || !priv->fbo)
         return;
+    t = todAdesso(CLOCK_MONOTONIC);
+    cpu = todAdesso(CLOCK_THREAD_CPUTIME_ID);
     glamor_make_current(glamor_get_screen_private(pixmap->drawable.pScreen));
     vecchia = &m->copia[m->mostrata];
     if (m->copie == 1) {
@@ -351,31 +368,51 @@ void todGlamorAggiorna(PixmapPtr pixmap, RegionPtr zona) {
     todPassoN[TOD_COPIA_CPU]++;
 }
 
+// Whether the copies in AHardwareBuffer can be had on this device: -1 to be tried, 0 no (once refused, every later
+// image stays in memory and glamor uploads it - the slow path - with one line in the log, not one per frame)
+static int todCopiaStato = -1;
+
+// The copies an image is given the first time something draws from it: two AHardwareBuffers of its size, each with
+// its EGLImage and texture, alternating. FALSE: none (the pixmap keeps glamor's own upload path).
+static Bool todNuoveCopie(TodMappa *m, int larghezza, int altezza) {
+    if (todCopiaStato == 0)
+        return FALSE;
+    if (!todNuovaCopia(&m->copia[0], larghezza, altezza)) {
+        todCopiaStato = 0;
+        log(ERROR, "tod-glamor: AHardwareBuffer per una copia non avuto: le immagini dei client restano in memoria "
+                   "(glamor le carica da sé, più lento) per questo server");
+        return FALSE;
+    }
+    m->copie = 1;
+    if (todNuovaCopia(&m->copia[1], larghezza, altezza))
+        m->copie = 2;
+    m->mostrata = 0;
+    return TRUE;
+}
+
+// XDesk 0.6.0-beta.15: an image imported from a client's dma-buf is imported *when it is drawn*, not when the pixmap
+// is created. Chrome asks for a pixmap for every frame it decodes (49 VA surfaces, one X pixmap per dma-buf) and
+// only ever binds it as a texture in its own process; this server never composites from it. Importing it eagerly
+// cost two AHardwareBuffers, two EGLImages and a full-frame memcpy (8 MB at 1080p) per frame, in the app's process,
+// for pixels nothing here read - and 16 MB of GPU memory per pixmap alive. The pixmap is now the client's own
+// mapped memory (glamor's CPU path, as good as an unimported image) and todAggiungiCopie gives it the copies the
+// first time a Present actually copies out of it. TERMUX_X11_GLAMOR_EAGER=1 imports at creation, as before, to
+// compare the two on one build.
+static Bool todCopiaSubito(void) {
+    const char *e = getenv("TERMUX_X11_GLAMOR_EAGER");
+    return e && !strcmp(e, "1");
+}
+
 static PixmapPtr todImportaAhb(ScreenPtr screen, TodMappa *m, CARD16 width, CARD16 height, CARD8 depth) {
-    static int stato = -1;   // -1 da provare, 0 non va, 1 va
-    const char *e = getenv("TERMUX_X11_GLAMOR_COPIA");
     PixmapPtr pixmap = NullPixmap;
     glamor_pixmap_fbo *fbo;
     uint64_t t = 0;
 
-    if (stato == 0 || (e && !strcmp(e, "1"))) {
-        // The AHB copy failed once on this server: every later import is the slow one, and this used to be the one
-        // refusal with no line at all (round 5: every import refused, nothing in the log to read).
-        static Bool detto;
-        if (!detto && !(e && !strcmp(e, "1"))) {
-            log(WARN, "tod-glamor: copia AHardwareBuffer non disponibile da un import precedente, "
-                      "si importa in memoria (lento) per questo server");
-            detto = TRUE;
-        }
+    if (!todCopiaSubito())
         return NullPixmap;
-    }
     glamor_make_current(glamor_get_screen_private(screen));
-    if (!todNuovaCopia(&m->copia[0], width, height))
+    if (!todNuoveCopie(m, width, height))
         goto fallito;
-    m->copie = 1;
-    if (todNuovaCopia(&m->copia[1], width, height))
-        m->copie = 2;
-    m->mostrata = 0;
     todScrivi(m, &m->copia[0], width, height, &t);
     pixmap = glamor_create_pixmap(screen, width, height, depth, GLAMOR_CREATE_PIXMAP_NO_TEXTURE);
     if (!pixmap) {
@@ -389,9 +426,6 @@ static PixmapPtr todImportaAhb(ScreenPtr screen, TodMappa *m, CARD16 width, CARD
     }
     glamor_pixmap_attach_fbo(pixmap, fbo);   // copia[0].tex is now glamor's, as mostrata says
     *todMappa(pixmap) = *m;
-    if (stato < 0)
-        log(INFO, "tod-glamor: DRI3 via AHardwareBuffer attivo (%ux%u, %d copie)", width, height, m->copie);
-    stato = 1;
     return pixmap;
 
 fallito:
@@ -400,9 +434,54 @@ fallito:
     for (int i = 0; i < 2; i++)
         todLiberaCopia(&m->copia[i], 1);
     m->copie = 0;
-    if (stato < 0)
-        stato = 0;
     return NullPixmap;
+}
+
+// XDesk: the first draw out of a client's image gives it the GPU copies (see todImportaAhb's comment). It is called
+// from the Present hook, before glamor copies from the pixmap, so from here on the pixmap's texture is an
+// AHardwareBuffer holding the frame, exactly as an eagerly imported one. FALSE: nothing changed, the pixmap keeps
+// the memory glamor uploads from - correct, just slower - and todGlamorAggiorna does nothing.
+static Bool todAggiungiCopie(PixmapPtr pixmap) {
+    static int subito = -1;   // -1 da leggere, 0 copie mai, 1 copie al primo disegno
+    ScreenPtr screen = pixmap->drawable.pScreen;
+    TodMappa *m = todMappa(pixmap);
+    glamor_pixmap_fbo *fbo = NULL;
+    int w = pixmap->drawable.width, h = pixmap->drawable.height;
+    uint64_t t = 0;
+    static unsigned fatte;
+
+    if (subito < 0) {
+        const char *e = getenv("TERMUX_X11_GLAMOR_COPIA");
+        subito = e && !strcmp(e, "1");
+    }
+    if (subito || m->copie || !m->mappa || m->radice || m->ahb)
+        return FALSE;
+    if (todCopiaStato == 0)
+        return FALSE;
+    glamor_make_current(glamor_get_screen_private(screen));
+    if (!todNuoveCopie(m, w, h))
+        return FALSE;
+    todScrivi(m, &m->copia[0], w, h, &t);
+    // The fbo first: if it can not be made, the pixmap keeps the one it has and nothing is lost
+    if (!(fbo = glamor_create_fbo_from_tex(glamor_get_screen_private(screen), pixmap, w, h, m->copia[0].tex, 0))) {
+        log(ERROR, "tod-glamor: glamor non accetta la texture della copia, l'immagine resta in memoria");
+        goto fallito;
+    }
+    glamor_pixmap_destroy_fbo(pixmap);   // glamor's own upload of the image, not needed any more
+    glamor_set_pixmap_type(pixmap, GLAMOR_TEXTURE_DRM);
+    glamor_pixmap_attach_fbo(pixmap, fbo);   // copia[0].tex is now glamor's
+    if (fatte++ < 3)
+        log(INFO, "tod-glamor: copie GPU di un'immagine del client create al primo disegno (%dx%d, %d copie)", w, h, m->copie);
+    return TRUE;
+
+fallito:
+    if (fbo)
+        glamor_destroy_fbo(glamor_get_screen_private(screen), fbo);
+    for (int i = 0; i < 2; i++)
+        todLiberaCopia(&m->copia[i], fbo == NULL);   // fbo NULL: their textures are still ours
+    m->copie = 0;
+    m->mostrata = 0;
+    return FALSE;
 }
 
 // An Android producer sends a complete AHardwareBuffer handle on this connected Unix socket.
@@ -561,11 +640,12 @@ PixmapPtr todGlamorPixmapFromFds(ScreenPtr screen, CARD8 num_fds, const int *fds
     m.fd = fcntl(fds[0], F_DUPFD_CLOEXEC, 3);
     if ((pixmap = todImportaAhb(screen, &m, width, height, depth)))
         return pixmap;
-    // The CPU path below is the one that used to refuse without a word: the server answered AllocError to the client
-    // and nothing was logged, so a frame that never became a pixmap could only be seen from the client's side.
+    // XDesk 0.6.0-beta.15: this is the ordinary import, not a fallback. The pixmap is the client's own mapped
+    // dma-buf; the AHardwareBuffer copies are built the first time something draws from it (todAggiungiCopie), so a
+    // client that only binds the pixmap as a texture - Chrome's video frames - never makes the server copy it at all.
     pixmap = screen->CreatePixmap(screen, 0, 0, depth, GLAMOR_CREATE_PIXMAP_CPU);
     if (!pixmap || !screen->ModifyPixmapHeader(pixmap, width, height, depth, bpp, strides[0], m.dati)) {
-        log(ERROR, "tod-glamor: DRI3 rifiutato (nessun pixmap: AHardwareBuffer e ripiego in memoria, %ux%u a %d bit)",
+        log(ERROR, "tod-glamor: DRI3 rifiutato (nessun pixmap per l'immagine in memoria, %ux%u a %d bit)",
             width, height, depth);
         if (pixmap)
             screen->DestroyPixmap(pixmap);
@@ -577,7 +657,8 @@ PixmapPtr todGlamorPixmapFromFds(ScreenPtr screen, CARD8 num_fds, const int *fds
     {
         static unsigned inMemoria;
         if (!inMemoria++)
-            log(INFO, "tod-glamor: DRI3 importato in memoria (nessuna copia AHardwareBuffer, %ux%u)", width, height);
+            log(INFO, "tod-glamor: DRI3: un'immagine del client resta nella sua memoria finché qualcosa non la disegna "
+                      "(%ux%u; le copie AHardwareBuffer arrivano al primo Present)", width, height);
     }
     *todMappa(pixmap) = m;
     return pixmap;

@@ -160,6 +160,36 @@ reading the root's `_XDESX_FRAME_CAP` - a layer only the vendor Vulkan path load
 The check is `vblank_mode=1 glxgears`: at the screen's rate the server paces correctly and the rest is the session's
 choice.
 
+### The eager import of a client's image (round 12, b14)
+
+b14 (APK 0.3.8-beta.14, xdesk-core 20, xdesk2) put the `no dma-buf implicit sync` line away and left the frame
+numbers where they were: 57 of 891 frames dropped (6.4 %, steady, about four a second), 60 % of a core in the
+browser, against 4 of 900 and 47 % of the old private stack. What the X server did per frame, in the app's
+process, was this: every `DRI3 PixmapFromBuffers` the browser made - one per decoded frame, for its X11 native
+pixmap binding - got two `AHardwareBuffer`s, two `EGLImage`s and a full-frame copy into the first of them
+(`tod-glamor.c`, `todImportaAhb`: 8.3 MB at 1080p, 60 times a second). Those pixels were never read here. The
+browser binds that pixmap as a texture in its own process (`glXBindTexImageEXT` -> `BuffersFromPixmap` -> the
+client's own dma-buf, zero copy) and composites it itself; the server only ever sees the *window's* back buffer
+in a Present.
+
+So the import is now lazy (`todAggiungiCopie`): the pixmap is the client's own mapping, which is what glamor
+uploads from when a client has nothing better, and the two copies are built the first time a Present actually
+copies out of that image - once, then reused per buffer exactly as before (`todGlamorAggiorna`). Two switches,
+for one build to compare:
+
+| Variable | What it does |
+|---|---|
+| `TERMUX_X11_GLAMOR_EAGER=1` | imports at creation, as before round 12: the A/B for the same binary |
+| `TERMUX_X11_GLAMOR_COPIA=1` | never builds the copies: the image stays in the client's memory and glamor uploads it at every use |
+
+Expected, to be measured: for the video pixmaps the X thread's 8.3 MB memcpy a frame, and 16 MB of GPU memory
+per live pixmap, both stop existing; the browser's own 60 % should not move, since that copy was never in its
+process. The window's back buffer (1280x720, 3.7 MB) still takes one copy a Present - that is the copy the screen
+is actually made of, and if the drops stay after this they are not this copy's. `chrome-drop.sh` (next to this
+file) is what measures it: per-thread CPU of the X server, the browser's own CPU, and the three clocks the page
+reports (decoder, presented, composited) for hardware decode at 60 and 30 frames a second, software decode, and
+a small window - with `adb logcat -d | grep LorieNative` for the server's own five-second counters.
+
 ## What is left for a program, if anything
 
 - Chrome: `--no-sandbox` (the container has no user namespaces, so its sandbox cannot run; no file of Chrome's carries
