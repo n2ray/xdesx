@@ -90,9 +90,10 @@ unset LIBVA_DRIVER_NAME LIBVA_DRIVERS_PATH
 vainfo --display drm --device /dev/kgsl-3d0 >/tmp/vainfo 2>&1 || true
 grep -q 'Trying to open .*kgsl_drv_video\.so' /tmp/vainfo && ok "vainfo: libva names the driver after the node" || no "vainfo: $(cat /tmp/vainfo)"
 grep -q 'Found init function __vaDriverInit_' /tmp/vainfo && ok "vainfo: the driver's entry point" || no "vainfo init: $(cat /tmp/vainfo)"
-# No XDESX_GPU_DIR here: the facade opened xdesk-gpu's install under /usr/local instead of the app's own build, and
-# says so on stderr - a session that decodes with an older driver is not silent about it
-grep -q 'xdesk-va: backend XDESX_GPU_DIR unset, using /usr/local/lib/xdesk-hwvideo/termuxva_drv_video.so' /tmp/vainfo &&
+# No XDESX_GPU_DIR here: the facade falls back from the app's own build (to xdesk-gpu's install under /usr/local, which
+# this container does not have either) and says so on stderr - a session that decodes with another driver is not
+# silent about it
+grep -q 'xdesk-va: backend XDESX_GPU_DIR unset' /tmp/vainfo &&
     ok "facade: the fallback is said" || no "facade fallback line: $(grep xdesk-va /tmp/vainfo)"
 rm -f /dev/kgsl-3d0
 [ ! -e /etc/apt/preferences.d/xdesk-no-snap ] && ok "old preferences gone" || no "old preferences"
