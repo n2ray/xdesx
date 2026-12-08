@@ -39,6 +39,14 @@ The real driver is a whole libgallium, and libva loads drivers `RTLD_GLOBAL`: in
 application's own Mesa (Zink on Vulkan, which is what draws the desktop). Two libgalliums in one namespace call each
 other's symbols. The small DSO libva opens instead opens the real one `RTLD_LOCAL`, and that is over.
 
+The two names in libva's directory are this package's, and nothing else's. lfdevs' Mesa tarball - which `xdesk-gpu`
+unpacks over the whole system - carries a `dri/termuxva_drv_video.so` of its own, a symlink into its libgallium, and
+unpacked there it stood in for the facade: libva then loaded that gallium globally, the very collision above, and the
+phone decoded with a driver that was not even XDesk's build. `xdesk-gpu` unpacks everything in that tarball except these
+two names; the package keeps its own copy at `/usr/lib/xdesk/hwvideo/va-facade.so`, and its postinst - and its trigger
+on `/usr/lib/aarch64-linux-gnu/dri`, for what a version up to 16 left, or a package that put the directory back - restores
+both files from it.
+
 A decoded frame then has to reach the screen without a copy. The client (Chrome, mpv, anyone) exports the VA surface as
 a dma-buf and creates an X pixmap from it with DRI3; the X server imports it as a `LorieBuffer` and composites from
 there. For the client to *sample* that pixmap on the GPU it asks the server for the buffer behind it - DRI3

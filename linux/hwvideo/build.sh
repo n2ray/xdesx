@@ -6,6 +6,8 @@
 #                                               directory is named first in /etc/ld.so.conf.d/00-xdesk-hwvideo.conf
 #   usr/lib/aarch64-linux-gnu/dri/*_drv_video.so the VA-API driver libva finds with no configuration (va-facade.cc),
 #                                               under the two names it asks for: termuxva and kgsl
+#   usr/lib/xdesk/hwvideo/va-facade.so          the same facade, out of libva's directory: its postinst puts it back
+#                                               there when something else replaced it
 # Run in an arm64 Ubuntu 26.04 (build-debs.sh): needs a C and C++ compiler, libdrm-dev, libva-dev.
 set -eu
 src=$(dirname "$0")
@@ -42,4 +44,8 @@ compilexx "$src/va-facade.cc" -DXDESK_VA_INIT="$va_init" -ldl \
 # libva names a DRM display's driver after drmGetVersion; XDesk's libdrm says "kgsl" for the phone's GPU node.
 # The same file under both names: libva opens whichever its display type asks for, and nothing picks between them.
 cp "$root/$L/dri/termuxva_drv_video.so" "$root/$L/dri/kgsl_drv_video.so"
+# Out of libva's directory, this package's own copy of the facade: its postinst puts it back there when something else
+# replaced it, and lfdevs' Mesa tarball - which xdesk-gpu unpacks over the whole system - carries a
+# dri/termuxva_drv_video.so of its own (a symlink into its libgallium) that did, up to xdesk-core 16.
+install -D -m 755 "$root/$L/dri/termuxva_drv_video.so" "$root/usr/lib/xdesk/hwvideo/va-facade.so"
 echo "hwvideo: libdrm.so.2, $va_init"

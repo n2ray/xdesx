@@ -40,7 +40,21 @@ hwvideo() {
         printf '%s\n' "$line" >> /etc/environment
     done
 }
-if [ "$1" = triggered ]; then vblank; rootway; hwvideo; /usr/lib/xdesk/xdesk-gpu; exit 0; fi
+# libva's two driver names are this package's files (linux/hwvideo/va-facade.cc), and lfdevs' Mesa tarball - which
+# xdesk-gpu unpacks over the whole system - carries a dri/termuxva_drv_video.so of its own: a symlink into its
+# libgallium, which libva then loaded globally beside the application's own Mesa, the collision the facade exists to
+# prevent (up to this version xdesk-gpu unpacked that name too, so the phone decoded with a gallium that was not even
+# XDesk's build). xdesk-gpu no longer unpacks either name; on a system from before this, or when a package put that
+# directory back, this package's own copy goes back in - and the trigger keeps it so after Mesa comes and goes.
+vaheal() {
+    [ -f /usr/lib/xdesk/hwvideo/va-facade.so ] || return 0    # this package's copy gone: nothing to put back
+    for f in termuxva_drv_video.so kgsl_drv_video.so; do
+        d=/usr/lib/aarch64-linux-gnu/dri/$f
+        [ -f "$d" ] && [ ! -L "$d" ] && cmp -s /usr/lib/xdesk/hwvideo/va-facade.so "$d" && continue
+        install -D -m 755 /usr/lib/xdesk/hwvideo/va-facade.so "$d"
+    done
+}
+if [ "$1" = triggered ]; then vblank; rootway; hwvideo; /usr/lib/xdesk/xdesk-gpu; vaheal; exit 0; fi
 [ "$1" = configure ] || exit 0
 OLD=$2
 vblank
@@ -101,6 +115,7 @@ if [ -L /usr/local/bin/sudo ] || grep -qs "XDesk's built-in Linux: sudo" /usr/lo
 
 # The GPU drivers (xdesk-gpu says which and why); without network now, the app's next start tries again
 /usr/lib/xdesk/xdesk-gpu || true
+vaheal
 
 # Steps for one version only go below, each under: if [ -n "$OLD" ] && dpkg --compare-versions "$OLD" lt N; then ...
 exit 0

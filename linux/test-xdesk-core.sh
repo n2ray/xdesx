@@ -39,9 +39,18 @@ grep -qx 'CHROME_FLAGS=--no-sandbox' /usr/bin/google-chrome-stable && ok "chrome
 # Hardware video decoding, for every program (linux/hwvideo): the VA-API driver where libva looks for it, under both
 # names libva can ask for, and a libdrm that knows the phone's GPU node first in the loader's search order
 L=/usr/lib/aarch64-linux-gnu
-for lib in "$L/dri/termuxva_drv_video.so" "$L/dri/kgsl_drv_video.so" /usr/lib/xdesk/libdrm/libdrm.so.2; do
-    [ -r "$lib" ] || no "missing $lib"
-done
+[ -r /usr/lib/xdesk/libdrm/libdrm.so.2 ] || no "missing /usr/lib/xdesk/libdrm/libdrm.so.2"
+# Both names libva asks for are this package's own regular files, byte for byte the package's copy of the facade: lfdevs'
+# Mesa tarball (which xdesk-gpu unpacks over the whole system) carries a dri/termuxva_drv_video.so that is a symlink into
+# its libgallium, and where that stood in for the facade libva loaded a second gallium globally, beside the application's
+# own Mesa - the collision the facade exists to prevent, and what the phone decoded with until xdesk-core 17.
+facade() {
+    for f in termuxva_drv_video.so kgsl_drv_video.so; do
+        d=$L/dri/$f
+        [ -f "$d" ] && [ ! -L "$d" ] && cmp -s /usr/lib/xdesk/hwvideo/va-facade.so "$d" || return 1
+    done
+}
+facade && ok "VA drivers: the package's own files" || no "VA drivers: $(ls -l "$L"/dri/termuxva_drv_video.so "$L"/dri/kgsl_drv_video.so 2>&1)"
 [ "$(ldconfig -p | awk '/libdrm\.so\.2 /{print $NF; exit}')" = /usr/lib/xdesk/libdrm/libdrm.so.2 ] &&
     ok "xdesk-libdrm first in the search order" || no "libdrm: $(ldconfig -p | grep 'libdrm\.so\.2 ' | head -2)"
 # It stands in front of the distribution's libdrm by an absolute NEEDED entry, so that one has to come with this package
@@ -81,6 +90,10 @@ unset LIBVA_DRIVER_NAME LIBVA_DRIVERS_PATH
 vainfo --display drm --device /dev/kgsl-3d0 >/tmp/vainfo 2>&1 || true
 grep -q 'Trying to open .*kgsl_drv_video\.so' /tmp/vainfo && ok "vainfo: libva names the driver after the node" || no "vainfo: $(cat /tmp/vainfo)"
 grep -q 'Found init function __vaDriverInit_' /tmp/vainfo && ok "vainfo: the driver's entry point" || no "vainfo init: $(cat /tmp/vainfo)"
+# No XDESX_GPU_DIR here: the facade opened xdesk-gpu's install under /usr/local instead of the app's own build, and
+# says so on stderr - a session that decodes with an older driver is not silent about it
+grep -q 'xdesk-va: backend XDESX_GPU_DIR unset, using /usr/local/lib/xdesk-hwvideo/termuxva_drv_video.so' /tmp/vainfo &&
+    ok "facade: the fallback is said" || no "facade fallback line: $(grep xdesk-va /tmp/vainfo)"
 rm -f /dev/kgsl-3d0
 [ ! -e /etc/apt/preferences.d/xdesk-no-snap ] && ok "old preferences gone" || no "old preferences"
 grep -q packages.mozilla.org /etc/apt/sources.list.d/mozilla.list && grep -q dl.google.com /etc/apt/sources.list.d/google-chrome.list && ok "browser sources" || no "browser sources"
@@ -106,11 +119,23 @@ apt-get install -y -q --no-install-recommends libgl1-mesa-dri libglx-mesa0 libeg
 kgsl() { grep -aq /dev/kgsl-3d0 /usr/lib/aarch64-linux-gnu/libvulkan_freedreno.so; }
 kgsl && ok "lfdevs Turnip (KGSL) over Ubuntu's" || no "Turnip is Ubuntu's"
 [ -e /usr/lib/aarch64-linux-gnu/dri/kgsl_dri.so ] && [ -e /usr/local/lib/xdesk-hwvideo/termuxva_drv_video.so ] && ok "kgsl_dri, termuxva" || no "kgsl_dri or termuxva missing"
+facade && ok "VA drivers after Ubuntu's Mesa (trigger)" || no "VA drivers after Ubuntu's Mesa: $(ls -l "$L"/dri/termuxva_drv_video.so "$L"/dri/kgsl_drv_video.so 2>&1)"
 apt-cache policy mesa-vulkan-drivers | grep -q '1001' && ok "Ubuntu's Mesa pinned" || no "not pinned: $(apt-cache policy mesa-vulkan-drivers)"
 # XDesk's repository at Ubuntu's priority (12): only xdesk-gpu's Mesa file pins above it
 grep -qs "o=XDesk" /etc/apt/preferences.d/xdesk && no "XDesk's repository still pinned" || ok "XDesk's repository at Ubuntu's priority"
 apt-get install -y -q --reinstall mesa-vulkan-drivers libglx-mesa0
 kgsl && ok "back over a reinstall (trigger)" || no "reinstall left Ubuntu's Turnip"
+facade && ok "VA drivers after a reinstall (trigger)" || no "VA drivers replaced by a reinstall"
+# What lfdevs' tarball left in place of the facade on every system up to version 17: a symlink into its libgallium. A
+# Mesa package touching libva's directory brings xdesk-core's trigger, and this package's own file comes back
+ln -sfn ../libgallium-27.0.0-devel.so "$L/dri/termuxva_drv_video.so"
+apt-get install -y -q --reinstall mesa-vulkan-drivers >/dev/null
+facade && ok "a replaced VA driver is put back (trigger)" || no "VA driver still a symlink: $(ls -l "$L/dri/termuxva_drv_video.so" 2>&1)"
+# And a full run of xdesk-gpu (state removed, so it unpacks lfdevs' Mesa tarball again): the two names libva asks for
+# are in that tarball too, as symlinks into its libgallium, and must not come out of it
+rm -f /var/lib/xdesk/gpu
+if /usr/lib/xdesk/xdesk-gpu >/dev/null && facade; then ok "VA drivers after xdesk-gpu unpacks its Mesa"
+else no "xdesk-gpu's tarball replaced a VA driver: $(ls -l "$L"/dri/termuxva_drv_video.so "$L"/dri/kgsl_drv_video.so 2>&1)"; fi
 /usr/lib/xdesk/xdesk-gpu | grep -q . && no "a run with nothing to do did something" || ok "nothing to do: quiet"
 
 apt-get install -y -q --reinstall "$DEB" && ok "reinstall"

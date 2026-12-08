@@ -59,7 +59,14 @@ get() {  # url sha256 file: the cached copy if it is the right one, else downloa
 
 ok=1
 if get "$MESA_URL" "$MESA_SHA" "$CACHE/mesa-$MESA_ID.tar.gz"; then
-    tar -xzf "$CACHE/mesa-$MESA_ID.tar.gz" -C / && ldconfig || ok=0
+    # Unpacked over the whole system, except into libva's directory: the tarball's own dri/termuxva_drv_video.so is a
+    # symlink into its libgallium, and unpacked there it replaced this package's facade (up to version 16) - libva then
+    # loaded a second gallium globally, beside the desktop's own Mesa, which is exactly what the facade exists to
+    # prevent, and the phone decoded with that gallium instead of XDesk's build. Both names libva asks for (termuxva,
+    # kgsl) are this package's, in libva's directory and in /usr/lib/xdesk/hwvideo/ (its own copy, which postinst puts
+    # back where a system from before this still has one of them replaced).
+    tar -xzf "$CACHE/mesa-$MESA_ID.tar.gz" \
+        --exclude='*dri/termuxva_drv_video.so' --exclude='*dri/kgsl_drv_video.so' -C / && ldconfig || ok=0
     # Only the one wanted: an older download goes
     for f in "$CACHE"/mesa-*.tar.gz; do [ "$f" = "$CACHE/mesa-$MESA_ID.tar.gz" ] || rm -f "$f"; done
 else ok=0; fi

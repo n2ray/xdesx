@@ -56,7 +56,13 @@ void *open_backend() {
             if (void *mesa = dlopen(path, RTLD_NOW | RTLD_LOCAL)) return mesa;
         }
     }
-    return dlopen(installed, RTLD_NOW | RTLD_LOCAL);
+    // The fallback, said out loud - once, and only when it happens: an install under /usr/local is not the build this
+    // app ships (older, or absent), and a session that decodes with it, or not at all, would otherwise be silent.
+    const char *why = dir && *dir ? "not in the GPU bundle" : "XDESX_GPU_DIR unset";
+    void *mesa = dlopen(installed, RTLD_NOW | RTLD_LOCAL);
+    if (mesa) fprintf(stderr, "xdesk-va: backend %s, using %s\n", why, installed);
+    else fprintf(stderr, "xdesk-va: backend %s, and %s does not open either\n", why, installed);
+    return mesa;
 }
 
 // libva asks for the entry point of its own API version (__vaDriverInit_1_<libva's minor>). The backend is a
