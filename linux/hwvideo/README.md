@@ -112,6 +112,34 @@ whether `eglBindTexImage` on it reaches the client's own context, and whether Zi
 probe answers each of those three with the call's own return value - that, and not another log, is what says which one
 to fix.
 
+### The remaining dropped frames (b13, xdesk1)
+
+With the frame imported on the GPU, the run of 2026-12-08 (APK 0.3.8-beta.13, xdesk-core 19, Mesa xdesk1) decoded all
+four codecs in hardware and dropped 62 of 894 frames — 6.9 %, against 4 of 900 with the old private stack. The rate is
+steady, not a burst: 23, 41, 62 dropped at 5, 10 and 15 s, so about 4 a second while 59.6 frames a second are presented,
+and the browser held 59 % of a core (target < 1 % and ~47 %).
+
+The number the page reports is `getVideoPlaybackQuality().droppedVideoFrames`: frames the renderer threw away because
+they were already older than the frame it had to render (`media/filters/video_renderer_algorithm.cc`, `Render`'s
+deadline) — that is, the composite slipped a frame's worth of time about four times a second, not the decoder.
+
+What the log says about it is nothing, and that is worth knowing before another run: `chrome-hw.log` is at
+`--log-level=0`, and media's per-drop lines ("Dropping unrendered frame", the deadline) are `DVLOG`, which is compiled
+out of a release Chrome — `--vmodule` cannot bring them back (the ozone and ANGLE lines the earlier rounds used are
+`VLOG`). What the log does hold, per frame, is the failed calibrated-timestamp call (fixed in xdesk2: `zink-timestamp-
+without-the-gpu.patch`), which is not 16 ms of lateness.
+
+So the order to look in, once xdesk2 is on the phone, is:
+
+1. `linux/hwvideo/phone-check.sh` d) again: the dma-buf fences the Turnip patch restores are the one thing that changed
+   between the frame being ready and the server's copy of it being waited for. If the drops stay, this is not it.
+2. The X server's own import of each frame: Chrome's X11 binding makes a pixmap per frame, and `tod-glamor.c`'s
+   `todImportaAhb` imports a foreign pixmap eagerly — two AHardwareBuffers, two EGL images, two textures and a
+   full-frame copy per pixmap (8 MB at 1080p, 60 times a second). That cost is in the app's process, not in Chrome's
+   59 %, and it is the next thing a `xdesx-gpu-run` / logcat measurement can put a number on.
+3. Only then Chrome's side (compositor scheduling), with a trace rather than a vmodule run: `--trace-startup` is
+   compiled in, `DVLOG` is not.
+
 Two consequences worth knowing before the next round:
 
 - The only route that avoids all of this is ANGLE's Vulkan backend, which advertises `EGL_EXT_image_dma_buf_import`
