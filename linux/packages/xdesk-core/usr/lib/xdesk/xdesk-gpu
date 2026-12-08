@@ -19,7 +19,7 @@ set -u
 # until it is filled in nothing is installed (linux/hwvideo/README.md, "The system Mesa", says how to publish).
 MESA_ID=2026-12-08-b84f02a451-xdesk2
 MESA_URL=https://github.com/n2ray/mesa-for-android-container/releases/download/xdesk-mesa-2026-12-08-b84f02a451-xdesk2/mesa-for-android-container_27.0.0-devel-20261025-r2-xdesk2_ubuntu_resolute_arm64.tar.gz
-MESA_SHA=PENDING   # xdesk2 is not built yet: run linux-apt.yml's system-mesa job, publish it, put its sha here
+MESA_SHA=c2db61b9e87e52515130853ea0e86e4ee20f8abf7235b0b262f05e434147208a
 VA_ID=b67039566476
 VA_URL=https://github.com/n2ray/mesa-for-android-container/releases/download/xdesk-2026-11-22-b67039566476/termuxva_drv_video.so
 VA_SHA=9299ac1978dd2b0c6f36ed4748a19109552375882eef460db3a0ef5c7de2c14b
