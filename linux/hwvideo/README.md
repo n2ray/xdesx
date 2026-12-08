@@ -44,7 +44,9 @@ a dma-buf and creates an X pixmap from it with DRI3; the X server imports it as 
 there. For the client to *sample* that pixmap on the GPU it asks the server for the buffer behind it - DRI3
 `BuffersFromPixmap` - and imports the file descriptor itself. The server used to refuse (Mesa's GLX then drew nothing,
 which is why a client-side shim in Chrome used to upload the frames through the CPU); it now answers with the client's
-own dma-buf, so every client gets the zero-copy path, not just Chrome with a preload. Under glamor that hook also
+own dma-buf, so the server is no longer what stands in the way - what a client then does with that descriptor is the
+client's own import path, and those are the next things to fix (Chrome's is refused, mpv's crashes: see "Where a
+decoded frame stops being zero-copy"). Under glamor that hook also
 carries the fence protocol for Android's producer frames; those keep it, a client's own dma-buf gets its buffer.
 
 Before any of that, a client has to find the GPU at all, and on an X display it asks the server for it. Mesa's EGL
@@ -58,6 +60,55 @@ that descriptor is the lookup it does everywhere else: `drmGetVersion` answers `
 driver is `kgsl_dri.so`, the freedreno driver Ubuntu ships next to `zink_dri.so`; the session's
 `MESA_LOADER_DRIVER_OVERRIDE=zink` makes it Zink on Turnip, which is what draws the desktop. Neither choice is llvmpipe,
 so no `drirc` entry or driver mapping is needed - with or without the session's override, an X client lands on the GPU.
+
+## Where a decoded frame stops being zero-copy
+
+Decoding on the phone is solved; sampling the decoded frame on the GPU is not, for Chrome. The frame is a dma-buf, and
+a client samples it by importing that dma-buf as a texture. Chrome on X11 has exactly two ways to do that, and both are
+chosen from what its EGL display says, not from what the X server can do
+(`ui/ozone/platform/x11/x11_surface_factory.cc`, `GetNativePixmapSupportType`):
+
+| Chrome's route | Chosen when | What it does | State here |
+|---|---|---|---|
+| dma-buf straight into EGL (`NativePixmapEGLBinding`) | the EGL display has `EGL_EXT_image_dma_buf_import` | `eglCreateImageKHR(EGL_LINUX_DMA_BUF_EXT)`, `glEGLImageTargetTexture2DOES` | never taken: Chrome's GL display is ANGLE's, and ANGLE's OpenGL (GLX) backend does not advertise that extension - only its Vulkan backend does (`src/libANGLE/renderer/vulkan/linux/DisplayVkLinux.cpp`, `generateExtensions`: it needs `VK_EXT_external_memory_dma_buf` **and** `VK_EXT_image_drm_format_modifier` on the device) |
+| an X pixmap (`NativePixmapEGLX11Binding`) | DRI3 and GLX are both present | DRI3 `PixmapFromBuffer`, `eglCreatePixmapSurface`, `eglBindTexImage` | what runs, and what fails - below |
+
+On every composited frame Chrome is refused a GL representation of the frame it just decoded
+(`gpu/command_buffer/service/shared_image/ozone_image_backing.cc`, `ProduceSkiaGanesh`, once per frame: 1145 in the
+19 s Turnip run, and `shared_image_manager.cc` reports the backing as incompatible right after), and it composites
+that frame through the CPU instead. That is the 94 % of a core and the 2.8 % dropped frames. All three of the X11
+binding's refusals - the pixmap, the EGL config, the EGL surface, the texture bind - are `VLOG(1)`, so the reason is
+invisible at `--log-level=0`; `--vmodule=native_pixmap_egl_x11_binding=1` prints it, and `hwvideo-debug.sh` runs it.
+
+Neither side of the pixmap route is refused by this repository's code before it reaches ANGLE:
+`todGlamorPixmapFromFds` (`lorie/tod-glamor.c`) takes one fd, `bpp` 32, a stride that holds a row and a linear or
+unspecified modifier, and `todGlamorFdsFromPixmap` answers `BuffersFromPixmap` with the client's own dma-buf, so
+`glXBindTexImageEXT` (Mesa: `src/glx/glxcmds.c`, `dri_bind_tex_image`, then
+`src/gallium/frontends/dri/loader_dri3_helper.c`, `loader_dri3_get_pixmap_buffer`) has something to import. What is
+left over is on the other side: whether ANGLE can make a pixmap surface out of a DRI3 pixmap on this server at all,
+whether `eglBindTexImage` on it reaches the client's own context, and whether Zink can import what comes back. The
+probe answers each of those three with the call's own return value - that, and not another log, is what says which one
+to fix.
+
+Two consequences worth knowing before the next round:
+
+- The only route that avoids all of this is ANGLE's Vulkan backend, which advertises `EGL_EXT_image_dma_buf_import`
+  when Turnip has both Vulkan extensions - it does. ANGLE also takes a default backend from the environment
+  (`ANGLE_DEFAULT_PLATFORM=vulkan`, `src/libANGLE/Display.cpp`, `GetDisplayTypeFromEnvironment`), and Chrome passes no
+  backend attribute unless told to, so that variable is the one way to give every Chromium-based application the
+  Vulkan route without a flag. It has not been run on the phone yet, so it is a one-line experiment in
+  `hwvideo-debug.sh`, not a change to the session.
+- Until the frame is imported, a decoded frame costs more than a software one: the server's own import of a foreign
+  pixmap is eager (`tod-glamor.c`, `todImportaAhb`: two AHardwareBuffers, two EGL images, two textures and a
+  full-frame copy per pixmap), so a client that creates a pixmap from every frame and then throws it away pays for all
+  of that in the X server as well. That is measured by `xdesx-gpu-run` runs, not assumed.
+
+`glxgears` at 2557 fps on Turnip (60 on the vendor Vulkan) is not Zink ignoring the swap interval nor this server's
+Present: the session exports `vblank_mode=0` (`lorie-app/src/main/assets/linux/xdesk-session`), so no client swaps in
+step with anything unless it asks, and the frame-rate cap that holds the others lives in `linux/vendor-wsi`'s layer
+reading the root's `_XDESX_FRAME_CAP` - a layer only the vendor Vulkan path loads. Mesa's WSI on Turnip never sees it.
+The check is `vblank_mode=1 glxgears`: at the screen's rate the server paces correctly and the rest is the session's
+choice.
 
 ## What is left for a program, if anything
 
@@ -80,6 +131,8 @@ driver itself (`linux/chrome-va`), and are in the session environment so that ev
 ```
 sudo apt install vainfo mpv gstreamer1.0-tools gstreamer1.0-va gstreamer1.0-gl mesa-utils-extra x11-utils
 linux/hwvideo/phone-check.sh                       # a) EGL renderer, b) DRI3 + DRI3Open, c) mpv, d) e) Chrome, PASS/FAIL
+linux/hwvideo/hwvideo-debug.sh                     # why a frame is not zero-copy: the frame, each import of it, Chrome's
+                                                   # backends, mpv's backtrace, the vblank pacing (run it when d) fails)
 vainfo                                             # the phone's profiles, no LIBVA_*, no --device
 vainfo --display drm --device /dev/kgsl-3d0         # the same through the node
 drm_info | head -20                                # one device, /dev/kgsl-3d0, bus PCI
