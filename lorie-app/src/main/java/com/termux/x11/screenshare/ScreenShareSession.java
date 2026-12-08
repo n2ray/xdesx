@@ -86,6 +86,9 @@ public final class ScreenShareSession {
     private final boolean traceFrames = Log.isLoggable(TRACE_TAG, Log.DEBUG);
     // Read on the control executor as well as the UI thread.
     private volatile boolean pictureHidden;
+    private static final long STALL_MS = 25_000, ANSWER_MS = 3_000;
+    /** Uptime of the last frame shown, of the last stall check and of the last restart it made (inputSent). */
+    private volatile long lastFrameMs, lastStallCheckMs, lastStallRestartMs;
     /** Media restarts for a picture that did not come back (armFirstFrameTimer), since the last picture: at most 2. */
     private int mediaRestarts;
     private volatile boolean mediaPaused;
@@ -354,6 +357,7 @@ public final class ScreenShareSession {
 
     private void rendered(MediaCodec c, long pts, long ns) {
         if (pts <= 0) return;
+        lastFrameMs = android.os.SystemClock.uptimeMillis();
         long delivered = System.nanoTime();
         if (traceFrames) Log.d(TRACE_TAG,"render id="+System.identityHashCode(c)+" pts="+pts+" rendered="+ns+" callback="+delivered);
         PictureListener l;
@@ -583,16 +587,41 @@ public final class ScreenShareSession {
 
     /** Apple pointer: mask bits 1 left, 2 right, 4 middle, 8/16 wheel up/down, 32/64 left/right; x, y in pixels. */
     public void pointer(int mask, int x, int y) {
+        if (mask != 0) inputSent();
         send(d -> d.pointer(mask, x, y));
     }
 
     public void wheel(int buttons, int wheel, int x, int y, int points) {
+        inputSent();
         send(d -> d.wheel(buttons, wheel, x, y, Math.min(384, points)));
     }
 
     /** An X keysym down or up. */
     public void key(boolean down, int keysym) {
+        if (down) inputSent();
         send(d -> d.key(down, keysym));
+    }
+
+    /**
+     * A stream the Mac stopped while the picture stayed on screen (its display asleep after a while idle: the last
+     * frame stays, pink or black, and a click brings nothing): a click, a key or a scroll after STALL_MS without a
+     * frame that gets none within ANSWER_MS restarts the Mac's media as a turn would (changeMode at this size). An idle
+     * Mac still sends a frame now and then (seen: every 1 to 21 s); the pointer's moves alone change nothing on its
+     * screen (the cursor is drawn here), so they do not count. At most once a minute.
+     */
+    private void inputSent() {
+        final long at = android.os.SystemClock.uptimeMillis();
+        if (at - lastFrameMs < STALL_MS || at - lastStallCheckMs < ANSWER_MS) return;
+        lastStallCheckMs = at;
+        ui.postDelayed(() -> {
+            synchronized (this) {
+                if (closed || pictureHidden || mediaPaused || codec == null || !anyPicture || lastFrameMs >= at) return;
+                if (android.os.SystemClock.uptimeMillis() - lastStallRestartMs < 60_000) return;
+                lastStallRestartMs = android.os.SystemClock.uptimeMillis();
+            }
+            Log.w(TAG, "No frame for " + (at - lastFrameMs) / 1000 + " s and none after input: restarting the Mac's media");
+            changeMode(sizing);
+        }, ANSWER_MS);
     }
 
     private interface Write { void run(DirectSession d) throws Exception; }
