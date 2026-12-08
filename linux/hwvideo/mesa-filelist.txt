@@ -1,0 +1,94 @@
+# The file list of lfdevs' r2 tarball (mesa-for-android-container_27.0.0-devel-20261025-r2_ubuntu_resolute_arm64.tar.gz,
+# sha256 4798c8e3...), which linux/hwvideo/build-system-gl.sh must reproduce: type, path, symlink target, one per
+# line, relative and sorted. check-mesa-filelist.sh diffs the build against this. Only the files change, never the
+# list: a difference means the build or the source is not the one this package was tested with.
+d	usr	
+d	usr/include	
+d	usr/include/EGL	
+d	usr/include/GL	
+d	usr/include/GL/internal	
+d	usr/lib	
+d	usr/lib/aarch64-linux-gnu	
+d	usr/lib/aarch64-linux-gnu/dri	
+d	usr/lib/aarch64-linux-gnu/gbm	
+d	usr/lib/aarch64-linux-gnu/pkgconfig	
+d	usr/share	
+d	usr/share/drirc.d	
+d	usr/share/glvnd	
+d	usr/share/glvnd/egl_vendor.d	
+d	usr/share/vulkan	
+d	usr/share/vulkan/icd.d	
+f	usr/include/EGL/eglext_angle.h	
+f	usr/include/EGL/eglmesaext.h	
+f	usr/include/GL/internal/dri_interface.h	
+f	usr/include/gbm.h	
+f	usr/include/gbm_backend_abi.h	
+f	usr/lib/aarch64-linux-gnu/dri/libdril_dri.so	
+f	usr/lib/aarch64-linux-gnu/gbm/dri_gbm.so	
+f	usr/lib/aarch64-linux-gnu/libEGL_mesa.so.0.0.0	
+f	usr/lib/aarch64-linux-gnu/libGLX_mesa.so.0.0.0	
+f	usr/lib/aarch64-linux-gnu/libgallium-27.0.0-devel.so	
+f	usr/lib/aarch64-linux-gnu/libgbm.so.1.0.0	
+f	usr/lib/aarch64-linux-gnu/libtva_drm_shim_wayland.so	
+f	usr/lib/aarch64-linux-gnu/libvulkan_freedreno.so	
+f	usr/lib/aarch64-linux-gnu/pkgconfig/dri.pc	
+f	usr/lib/aarch64-linux-gnu/pkgconfig/gbm.pc	
+f	usr/share/drirc.d/00-mesa-defaults.conf	
+f	usr/share/drirc.d/00-msm-defaults.conf	
+f	usr/share/drirc.d/00-turnip-defaults.conf	
+f	usr/share/drirc.d/00-virtio_gpu-defaults.conf	
+f	usr/share/drirc.d/00-zink-defaults.conf	
+f	usr/share/glvnd/egl_vendor.d/50_mesa.json	
+f	usr/share/vulkan/icd.d/freedreno_icd.aarch64.json	
+l	usr/lib/aarch64-linux-gnu/dri/apple_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/armada-drm_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/exynos_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/gm12u320_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/hdlcd_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/hx8357d_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/ili9163_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/ili9225_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/ili9341_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/ili9486_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/imx-dcss_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/imx-drm_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/imx-lcdif_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/ingenic-drm_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/kgsl_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/kirin_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/kms_swrast_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/komeda_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/mali-dp_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/mcde_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/mediatek_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/meson_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/mi0283qt_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/msm_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/mxsfb-drm_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/panel-mipi-dbi_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/pl111_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/rcar-du_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/repaper_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/rockchip_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/rzg2l-du_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/ssd130x_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/st7586_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/st7735r_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/sti_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/stm_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/sun4i-drm_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/swrast_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/termuxva_drv_video.so	../libgallium-27.0.0-devel.so
+l	usr/lib/aarch64-linux-gnu/dri/udl_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/virtio_gpu_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/virtio_gpu_drv_video.so	../libgallium-27.0.0-devel.so
+l	usr/lib/aarch64-linux-gnu/dri/vkms_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/zink_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/zink_drv_video.so	../libgallium-27.0.0-devel.so
+l	usr/lib/aarch64-linux-gnu/dri/zynqmp-dpsub_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/libEGL_mesa.so	libEGL_mesa.so.0
+l	usr/lib/aarch64-linux-gnu/libEGL_mesa.so.0	libEGL_mesa.so.0.0.0
+l	usr/lib/aarch64-linux-gnu/libGLX_mesa.so	libGLX_mesa.so.0
+l	usr/lib/aarch64-linux-gnu/libGLX_mesa.so.0	libGLX_mesa.so.0.0.0
+l	usr/lib/aarch64-linux-gnu/libgbm.so	libgbm.so.1
+l	usr/lib/aarch64-linux-gnu/libgbm.so.1	libgbm.so.1.0.0

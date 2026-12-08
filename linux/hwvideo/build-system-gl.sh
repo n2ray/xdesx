@@ -1,0 +1,98 @@
+#!/bin/sh
+# The system's Mesa: lfdevs' tarball, rebuilt from its source with this tree's patches (xdesk-gpu installs it).
+#
+# What xdesk-gpu was installing until now is lfdevs' prebuilt tarball
+#   mesa-for-android-container_27.0.0-devel-20261025-r2_ubuntu_resolute_arm64.tar.gz
+# (github.com/lfdevs/mesa-for-android-container, tag mesa-27.0.0-devel-20261025-r2, source commit b84f02a451), whose
+# zink has the crashes this tree's patches fix. This script rebuilds exactly that tarball: the same source commit, the
+# same meson options as lfdevs' own .github/workflows/build.yml (job ubuntu-resolute), the same install-and-tar
+# packaging, so the layout and the file list stay theirs (linux/hwvideo/mesa-filelist.txt, which
+# check-mesa-filelist.sh diffs a build against) - and only the code changes: the patches below.
+#
+# Which patches, and why (all in linux/chrome-zink/external-video, applied in this order):
+#   zink-window-blits             zink's window-system blits on XDesk's X server (the desktop's GL is zink)
+#   zink-cubemap-cfg              cubemap sampling: the lowering left stale control-flow metadata
+#   zink-cube-sampler-bind        ...and the cube bit was cleared on a rebind the desktop then sampled from
+#   va-bridge-screen-x11          the VA bridge's own screen on X11 (the tarball's termuxva driver is the same
+#   va-bridge-x11-no-backend       libgallium; xdesk-gpu excludes the name, but the code in it is this build's)
+#   zink-dmabuf-semaphore-guard   no call through a NULL vkImportSemaphoreFdKHR: Turnip without dma-buf sync
+#   zink-kms-handle-without-prime no drmPrimeFDToHandle on KGSL, which has dma-bufs and no GEM handles
+# coherent-write.patch is not applied: it added a hook for XDesk's private video artifact, which no longer exists
+# (linux/chrome-zink/external-video/README.md), and the r2 source does that direct copy itself (tva_bridge.c,
+# tva_direct_copy_plane).
+#
+# Run in an arm64 Ubuntu 26.04 container (the distribution lfdevs' resolute tarball is for): build-system-gl.sh OUT
+# writes OUT/mesa-for-android-container_<release>-<revision>_ubuntu_resolute_arm64.tar.gz and OUT/sha256sums.txt.
+set -eu
+src=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+patchdir=$src/../chrome-zink/external-video
+out=$1
+
+# The upstream build this rebuilds, and this rebuild's own name (what xdesk-gpu's MESA_ID/MESA_URL name)
+SOURCE=b84f02a4514983ea9b2d96971cde72720c377320
+RELEASE=27.0.0-devel-20261025-r2
+REVISION=xdesk1
+name=mesa-for-android-container_${RELEASE}-${REVISION}_ubuntu_resolute_arm64
+patches="zink-window-blits zink-cubemap-cfg zink-cube-sampler-bind va-bridge-screen-x11 va-bridge-x11-no-backend
+         zink-dmabuf-semaphore-guard zink-kms-handle-without-prime"
+
+export DEBIAN_FRONTEND=noninteractive
+# lfdevs' build job installs exactly this and nothing else: the dependencies of Ubuntu's own mesa, git, ccache,
+# libxfixes-dev and libarchive-dev. A different set builds a different tarball.
+sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
+apt-get update -qq
+apt-get build-dep -y --no-install-recommends mesa
+apt-get install -y --no-install-recommends git ca-certificates libxfixes-dev libarchive-dev
+
+mesa=$(mktemp -d)
+trap 'rm -rf "$mesa"' EXIT
+cd "$mesa"
+git init -q
+git fetch -q --depth=1 https://github.com/n2ray/mesa-for-android-container.git "$SOURCE"
+git checkout -q --detach FETCH_HEAD
+[ "$(git rev-parse HEAD)" = "$SOURCE" ] || { echo "build-system-gl.sh: not the source commit $SOURCE" >&2; exit 1; }
+[ "$(sed -n '1p' VERSION)" = 27.0.0-devel ] || { echo "build-system-gl.sh: VERSION is not 27.0.0-devel" >&2; exit 1; }
+
+for p in $patches; do
+    git apply "$patchdir/$p.patch" || { echo "build-system-gl.sh: $p.patch does not apply to $SOURCE" >&2; exit 1; }
+    echo "applied $p"
+done
+
+# lfdevs' options, unchanged (their build.yml, job ubuntu-resolute): freedreno+turnip for the phone's GPU, zink for the
+# desktop's GL, gallium-VA with the termux-va bridge, glvnd, GLX over DRI. llvmpipe is what VK_ICD-less programs fall
+# back to; virgl is what a VM session draws with.
+LLVM_CONFIG="$(find /usr/lib -maxdepth 3 -path '/usr/lib/llvm-*/bin/llvm-config' -type f | sort -V | tail -n 1)"
+test -x "$LLVM_CONFIG"
+export LLVM_CONFIG
+meson setup build/ \
+    --prefix=/usr \
+    -Dplatforms=x11,wayland \
+    -Dgallium-drivers=freedreno,zink,virgl,llvmpipe \
+    -Dgallium-va=enabled \
+    -Dtermux-va-bridge=enabled \
+    -Dtermux-va-wayland-shim=enabled \
+    -Dvideo-codecs=all \
+    -Dgallium-mediafoundation=disabled \
+    -Dvulkan-drivers=freedreno \
+    -Dvulkan-layers= \
+    -Degl=enabled \
+    -Dgles2=enabled \
+    -Dglvnd=enabled \
+    -Dglx=dri \
+    -Dlibunwind=disabled \
+    -Dintel-rt=disabled \
+    -Dmicrosoft-clc=disabled \
+    -Dvalgrind=disabled \
+    -Dgles1=disabled \
+    -Dfreedreno-kmds=kgsl \
+    -Dbuildtype=release
+ninja -C build/
+
+# Installed to a directory and tarred from it, as lfdevs do (DESTDIR + "tar -C dir ."): the tarball is unpacked over /
+mkdir -p "$out"
+DESTDIR=$PWD/install meson install -C build/
+tar -zcf "$out/$name.tar.gz" -C install .
+rm -rf install
+cd "$out"
+sha256sum "$name.tar.gz" > sha256sums.txt
+cat sha256sums.txt

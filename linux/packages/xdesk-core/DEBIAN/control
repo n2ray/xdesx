@@ -1,5 +1,5 @@
 Package: xdesk-core
-Version: 18
+Version: 19
 Architecture: arm64
 Maintainer: n2ray <n2ray@users.noreply.github.com>
 Section: misc
@@ -11,7 +11,8 @@ Description: XDesk's built-in Ubuntu: what it needs to run inside the XDesk app
  xdesx's app launcher, gsettings for the light/dark theme, xfce4-terminal for
  programs that run in a terminal, apt
  under the app's fake root, no snaps (Firefox and Chrome from their makers'
- repositories), the Adreno GPU drivers (lfdevs' Mesa over Ubuntu's, termuxva),
+ repositories), the Adreno GPU drivers (XDesk's build of lfdevs' Mesa, with the
+ zink fixes this desktop needs, over Ubuntu's; termuxva),
  hardware video decoding for every program (a libdrm that knows the phone's GPU
  node, and the VA-API driver in libva's own directory), xfwm4 without GLX
  vblank, and XDesk's own repository. Nothing about the look: XFCE stays as it

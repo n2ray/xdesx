@@ -1,19 +1,25 @@
 #!/bin/sh
 # XDesk's built-in Ubuntu (xdesk-core): the GPU drivers for an Adreno under Android, over Ubuntu's own.
-#   Mesa: lfdevs' build (Turnip and Freedreno on KGSL, Zink; https://github.com/lfdevs/mesa-for-android-container),
-#         unpacked over Ubuntu's Mesa packages, which are pinned to the version installed so an upgrade does not
-#         take it back (a pin, not apt-mark hold: this runs under dpkg, whose lock apt-mark would need). Ubuntu's Mesa
-#         cannot drive an Adreno here (no KGSL; tested 2026-11-23), and packaging lfdevs' tree ourselves costs more
-#         than this (owner, 23 November).
+#   Mesa: XDesk's build of lfdevs' tree (Turnip and Freedreno on KGSL, Zink; lfdevs' source commit b84f02a451, the one
+#         their mesa-27.0.0-devel-20261025-r2 tarball is), with this tree's zink patches (linux/chrome-zink/
+#         external-video: the desktop's GL is zink, and lfdevs' zink as it ships crashes Chrome and mpv here - no call
+#         through a missing semaphore entry, no drmPrimeFDToHandle on KGSL, window blits, cubemaps). Built and listed
+#         by linux/hwvideo/build-system-gl.sh, which also says which patches and why. Unpacked over Ubuntu's Mesa
+#         packages, which are pinned to the version installed so an upgrade does not take it back (a pin, not
+#         apt-mark hold: this runs under dpkg, whose lock apt-mark would need). Ubuntu's Mesa cannot drive an Adreno
+#         here (no KGSL; tested 2026-11-23).
 #   termuxva: the VA-API driver Chrome's hardware video goes through (XDesk's build of lfdevs/termux-va).
 # What is installed is recorded in /var/lib/xdesk/gpu; a run does something only when that differs from the
 # versions below or when a package put its own files back (dpkg triggers this: xdesk-core's "triggers").
 # A new version: change it here, raise xdesk-core's version and the app's NEED (xdesk-update).
 # Run by xdesk-core's postinst and trigger, and at each start by xdesk-update; no network leaves things as they are.
 set -u
-MESA_ID=lfdevs-27.0.0-devel-20261025-r2
-MESA_URL=https://github.com/lfdevs/mesa-for-android-container/releases/download/mesa-27.0.0-devel-20261025-r2/mesa-for-android-container_27.0.0-devel-20261025-r2_ubuntu_resolute_arm64.tar.gz
-MESA_SHA=4798c8e3b6063142b6d484b85cb91e30b97eff8833efde32655f9a6e0e8a929c
+# Our Mesa: the tarball linux/hwvideo/build-system-gl.sh builds (same source and file list as lfdevs' r2, plus the
+# patches), published as a release of XDesk's fork of their repository. MESA_SHA is that release's sha256sums.txt;
+# until it is filled in nothing is installed (linux/hwvideo/README.md, "The system Mesa", says how to publish).
+MESA_ID=2026-12-08-b84f02a451-xdesk1
+MESA_URL=https://github.com/n2ray/mesa-for-android-container/releases/download/xdesk-mesa-2026-12-08-b84f02a451-xdesk1/mesa-for-android-container_27.0.0-devel-20261025-r2-xdesk1_ubuntu_resolute_arm64.tar.gz
+MESA_SHA=PENDING    # 64 hex digits from the release's sha256sums.txt, filled in after publishing
 VA_ID=b67039566476
 VA_URL=https://github.com/n2ray/mesa-for-android-container/releases/download/xdesk-2026-11-22-b67039566476/termuxva_drv_video.so
 VA_SHA=9299ac1978dd2b0c6f36ed4748a19109552375882eef460db3a0ef5c7de2c14b
@@ -26,7 +32,7 @@ HELD="libgl1-mesa-dri libglx-mesa0 libegl-mesa0 libgbm1 mesa-vulkan-drivers mesa
 PIN=/etc/apt/preferences.d/xdesk-mesa
 mkdir -p "$(dirname "$STATE")" "$CACHE"
 
-# Ubuntu's Mesa packages stay at the version installed (their files are lfdevs'): written when it changes
+# Ubuntu's Mesa packages stay at the version installed (their files are the tarball's): written when it changes
 pins=$(for p in $HELD; do
     v=$(dpkg-query -W -f='${Status} ${Version}' "$p" 2>/dev/null | sed -n 's/^[a-z]* ok installed //p')
     [ -n "$v" ] && printf 'Package: %s\nPin: version %s\nPin-Priority: 1001\n\n' "$p" "$v"
@@ -58,7 +64,12 @@ get() {  # url sha256 file: the cached copy if it is the right one, else downloa
 }
 
 ok=1
-if get "$MESA_URL" "$MESA_SHA" "$CACHE/mesa-$MESA_ID.tar.gz"; then
+if [ "$MESA_SHA" = PENDING ]; then
+    # Not published yet (linux/hwvideo/README.md, "The system Mesa"): nothing is unpacked, so a system that has a
+    # working Mesa keeps it; the state file goes, and the next start tries again.
+    echo "xdesk-gpu: MESA_SHA is not filled in yet: no Mesa installed (linux/hwvideo/README.md)" >&2
+    ok=0
+elif get "$MESA_URL" "$MESA_SHA" "$CACHE/mesa-$MESA_ID.tar.gz"; then
     # Unpacked over the whole system, except into libva's directory: the tarball's own dri/termuxva_drv_video.so is a
     # symlink into its libgallium, and unpacked there it replaced this package's facade (up to version 16) - libva then
     # loaded a second gallium globally, beside the desktop's own Mesa, which is exactly what the facade exists to

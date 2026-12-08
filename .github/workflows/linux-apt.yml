@@ -1,8 +1,10 @@
 name: Built-in Linux packages
 
 # XDesk's own packages for its built-in Ubuntu (linux/packages: xdesk-core), tested in a fresh ubuntu:26.04 (new and
-# from an old image), and an unsigned repository made from them, as an artifact. The published repository (with
-# xdesk-mesa, signed) is n2ray/xdesk-apt's: its Publish workflow builds from this tree.
+# from an old image), an unsigned repository made from them, as an artifact; and the system's Mesa (lfdevs' tarball
+# rebuilt from their source with this tree's patches: linux/hwvideo/build-system-gl.sh), which is an artifact to
+# publish as the release xdesk-gpu's MESA_URL names. The published repository (with xdesk-mesa, signed) is
+# n2ray/xdesk-apt's: its Publish workflow builds from this tree.
 on:
   workflow_dispatch:
   push:
@@ -38,4 +40,31 @@ jobs:
       with:
         name: xdesk-apt
         path: repo
+        retention-days: 14
+
+  # The system's Mesa: lfdevs' tarball (their source commit b84f02a451, their meson options) rebuilt with this tree's
+  # zink patches, in the distribution it is for. Same file list as lfdevs' tarball or the job fails (mesa-filelist.txt).
+  # The artifact is what the owner publishes: linux/hwvideo/README.md, "The system Mesa", has the steps.
+  system-mesa:
+    runs-on: ubuntu-24.04-arm
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        fetch-depth: 1
+    - name: Build
+      run: |
+        docker run --rm --platform linux/arm64 -v "$PWD:/src" ubuntu:26.04 \
+          sh /src/linux/hwvideo/build-system-gl.sh /src/mesa
+        ls -la mesa
+    - name: The file list is lfdevs'
+      run: docker run --rm --platform linux/arm64 -v "$PWD:/src:ro" ubuntu:26.04 \
+          sh /src/linux/hwvideo/check-mesa-filelist.sh "/src/mesa/$(cd mesa && ls *.tar.gz)" /src/linux/hwvideo/mesa-filelist.txt
+    - name: What to publish, and the SHA xdesk-gpu wants
+      run: |
+        sed -n 's/^MESA_ID=/release tag: xdesk-mesa-/p;s/^MESA_URL=/the asset: /p' linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu
+        cat mesa/sha256sums.txt
+    - uses: actions/upload-artifact@v7
+      with:
+        name: xdesk-mesa
+        path: mesa
         retention-days: 14
