@@ -96,3 +96,10 @@ rm -rf install
 cd "$out"
 sha256sum "$name.tar.gz" > sha256sums.txt
 cat sha256sums.txt
+
+# What the tarball needs from the system and does not carry, as packages (mesa-needs-packages.sh): it is `meson
+# install`'s output, not a .deb, so nothing installs the libgallium's libLLVM.so.22.1 for us - xdesk-core has to Depend
+# on it, and linux-apt.yml's packages job fails when its Depends is missing one of these. Written next to the tarball:
+# the artifact carries both, and the list is only derivable where the tarball was built (that is where dpkg -S names
+# the packages).
+sh "$src/mesa-needs-packages.sh" "$out/$name.tar.gz" "$out/packages.txt"

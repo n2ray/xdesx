@@ -78,6 +78,14 @@ elif get "$MESA_URL" "$MESA_SHA" "$CACHE/mesa-$MESA_ID.tar.gz"; then
     # back where a system from before this still has one of them replaced).
     tar -xzf "$CACHE/mesa-$MESA_ID.tar.gz" \
         --exclude='*dri/termuxva_drv_video.so' --exclude='*dri/kgsl_drv_video.so' -C / && ldconfig || ok=0
+    # What the tarball links against has to be on the system already: it is not a package, so xdesk-core's Depends is
+    # what installs it (linux/hwvideo/mesa-needs-packages.sh derives that list). A system that still lacks one has GL
+    # clients without a visual and no reason in any log - say it here, once, at the unpack.
+    for f in "$L/libgallium-27.0.0-devel.so" "$L/libvulkan_freedreno.so"; do
+        [ -e "$f" ] || continue
+        lacking=$(ldd "$f" 2>/dev/null | sed -n 's/^[[:space:]]*\([^ ]*\) => not found$/\1/p' | tr '\n' ' ')
+        [ -z "$lacking" ] || echo "xdesk-gpu: ${f##*/} needs what is not installed: ${lacking% } - xdesk-core's Depends should have (raise it, or install them)" >&2
+    done
     # Only the one wanted: an older download goes
     for f in "$CACHE"/mesa-*.tar.gz; do [ "$f" = "$CACHE/mesa-$MESA_ID.tar.gz" ] || rm -f "$f"; done
 else ok=0; fi

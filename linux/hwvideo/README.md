@@ -201,8 +201,29 @@ the code differs — seven of the patches in `linux/chrome-zink/external-video`,
 and the r2 source does the direct dma-buf copy itself (`tva_bridge.c`, `tva_direct_copy_plane`).
 
 `linux-apt.yml`'s job `system-mesa` builds it and fails if the file list is not the one above
-(`linux/hwvideo/check-mesa-filelist.sh`, run in the same container), then uploads `mesa` (the tarball and
-`sha256sums.txt`) as the artifact `xdesk-mesa`. It is not a release: publishing is the owner's.
+(`linux/hwvideo/check-mesa-filelist.sh`, run in the same container), then uploads `mesa` (the tarball,
+`sha256sums.txt` and `packages.txt`) as the artifact `xdesk-mesa`. It is not a release: publishing is the owner's.
+
+### What the tarball needs, and who installs it
+
+The tarball is `meson install`'s output, not a `.deb`: dpkg does not know a single thing about it, so a system that
+gets it through `xdesk-gpu` gets none of the libraries its files link against either. `libgallium-27.0.0-devel.so`
+NEEDs `libLLVM.so.22.1`, the phone's Ubuntu had `libllvm21`, and from xdesk-core 19 on every GL client failed with
+"couldn't get an RGB, Double-buffered visual" until `libllvm22` was installed by hand — the container CI ran in got the
+newest Ubuntu packages, so it never saw it.
+
+`xdesk-core` is what carries them, in its `Depends`, and the list is derived rather than written by hand
+(`linux/hwvideo/mesa-needs-packages.sh`): every ELF file in the tarball → its `DT_NEEDED` sonames → the ones the
+tarball does not carry itself → `dpkg -S` for the package that owns each. It runs where the tarball was built
+(`build-system-gl.sh`, in the same container, which is the only place `dpkg -S` can name those packages) and writes
+`packages.txt` next to the tarball. That is measured, not assumed: the tarball's only link outside itself that the
+`Depends` of xdesk-core 19 lacked was libLLVM, and the rest were already there.
+
+Two checks keep it that way: `linux-apt.yml`'s `packages` job runs `linux/hwvideo/check-mesa-depends.sh` against the
+`packages.txt` of the artifact it downloads and fails when `xdesk-core`'s `Depends` is missing one of them, and
+`test-xdesk-core.sh` purges `libllvm22` first in its "old image" run (that is the phone's image), requires xdesk-core's
+install to bring it back, requires `xdesk-gpu` to leave nothing of the tarball with a library it cannot load (`ldd`),
+and `xdesk-gpu` itself says on stderr when something it just unpacked cannot load.
 
 ### Publishing it (the owner)
 
@@ -222,7 +243,9 @@ cannot drive an Adreno (no KGSL).
 4. Replace `MESA_SHA=PENDING` in `linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu` with that hash and commit. The
    `linux-apt` test skips the Mesa assertions while it says PENDING and exercises them once it does not
    (`test-xdesk-core.sh`, `mesa_published`).
-5. Only then publish xdesk-core 19 (the repository, and an app whose `NEED` is 19). The image build fails on purpose
+5. Only then publish xdesk-core 20 (the repository, and an app whose `NEED` is 20). Its `Depends` is what installs the
+   tarball's own libraries: the `packages.txt` in the artifact is the list the `packages` job checks it against, so a
+   new build that needs a new package fails CI instead of the phone. The image build fails on purpose
    until then: `linux/build-rootfs.sh` checks that the installed Turnip is the phone's (`/dev/kgsl-3d0` in
    `libvulkan_freedreno.so`), and with no Mesa installed that is Ubuntu's.
 6. Check on a phone: `/usr/lib/xdesk/xdesk-gpu` prints `xdesk-gpu: 2026-12-08-b84f02a451-xdesk1, termuxva b67039566476`,

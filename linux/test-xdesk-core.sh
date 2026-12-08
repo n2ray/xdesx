@@ -14,8 +14,19 @@ if [ "${2:-}" = old ]; then
     printf 'Package: snapd\nPin: release a=*\nPin-Priority: -10\n' > /etc/apt/preferences.d/xdesk-no-snap
     echo 'export PULSE_SERVER=unix:/tmp/xdesk-pulse' > /etc/profile.d/xdesk-pulse.sh
     printf 'APT::Sandbox::User "root";\n' > /etc/apt/apt.conf.d/99xdesk
+    # The phone's Ubuntu had libllvm21 and not the libLLVM.so.22.1 that XDesk's libgallium NEEDs: every GL client
+    # failed ("couldn't get an RGB, Double-buffered visual") until libllvm22 was installed by hand, because the Mesa
+    # tarball is not a package and nothing else brought it in. This run starts from that image - whatever the test
+    # container came with goes - so what brings it back is xdesk-core's Depends, and the checks below say whether it did.
+    apt-get purge -y -q libllvm22 >/dev/null 2>&1 || true
+    [ -z "$(ldconfig -p | grep 'libLLVM\.so\.22' || true)" ] && ok "old image: no libLLVM.so.22" || no "libLLVM.so.22 is still installed after purging libllvm22"
 fi
 apt-get install -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$DEB"
+# What the published Mesa tarball links against, from the package that has to bring it (the one that was missing on the
+# phone; the list is linux/hwvideo/mesa-needs-packages.sh's, and linux-apt.yml's packages job keeps it next to this)
+[ -n "$(ldconfig -p | grep 'libLLVM\.so\.22\.' || true)" ] &&
+    ok "libLLVM.so.22 (what libgallium needs) came with the package" ||
+    no "libLLVM.so.22 is not installed: a system that unpacks the Mesa tarball cannot load it"
 
 getent passwd xdesk | grep -q ':1000:' && ok "user xdesk is 1000" || no "user xdesk"
 for g in sudo audio video; do id -nG xdesk | tr ' ' '\n' | grep -qx $g || no "xdesk not in $g"; done; ok "groups"
@@ -149,8 +160,16 @@ if mesa_published; then
     if /usr/lib/xdesk/xdesk-gpu >/dev/null && facade; then ok "VA drivers after xdesk-gpu unpacks its Mesa"
     else no "xdesk-gpu's tarball replaced a VA driver: $(ls -l "$L"/dri/termuxva_drv_video.so "$L"/dri/kgsl_drv_video.so 2>&1)"; fi
     /usr/lib/xdesk/xdesk-gpu | grep -q . && no "a run with nothing to do did something" || ok "nothing to do: quiet"
+    # And nothing the tarball links against is missing: the failure of xdesk-core 19 was exactly this - one library the
+    # tarball NEEDs and the package did not depend on - and it showed up only on a phone, as every GL client without a
+    # visual. ldd answers for what the tarball carries, so a Depends left out of the list fails here.
+    broken=$(for f in "$L/libgallium-27.0.0-devel.so" "$L/libvulkan_freedreno.so" "$L/libGLX_mesa.so.0" \
+                       "$L/libEGL_mesa.so.0" "$L/libgbm.so.1" "$L/dri/libdril_dri.so"; do
+        if [ -e "$f" ]; then ldd "$f" 2>&1 | grep 'not found' | sed "s|^|${f##*/}: |"; fi
+    done; true)
+    [ -z "$broken" ] && ok "the tarball's libraries load: nothing missing" || no "the tarball needs what is not installed: $broken"
 else
-    echo "skip: xdesk-gpu's unpack, its exclusion of the VA names, and a quiet second run (MESA_SHA PENDING)"
+    echo "skip: xdesk-gpu's unpack, its exclusion of the VA names, a quiet second run, and whether what it links against is installed (MESA_SHA PENDING)"
 fi
 
 apt-get install -y -q --reinstall "$DEB" && ok "reinstall"
