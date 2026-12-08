@@ -14,10 +14,12 @@
  * else's reach.
  *
  * The real driver is in one of two places, and the first that opens is used:
- *   /usr/local/lib/xdesk-hwvideo/termuxva_drv_video.so   xdesk-gpu's install of the pinned build (the one
- *                                                       xdesk-session keys its driver switches on);
- *   $XDESX_GPU_DIR/video/backend/termuxva_drv_video.so   the GPU bundle the app unpacked (xdesx-gpu-env names the
- *                                                       directory), there when the install above is not (offline).
+ *   $XDESX_GPU_DIR/video/backend/termuxva_drv_video.so   the GPU bundle this app ships and unpacks at every start
+ *                                                       (xdesx-gpu-env names the directory) - the pinned Mesa of the
+ *                                                       release that installed this facade, whatever Vulkan driver the
+ *                                                       session runs on;
+ *   /usr/local/lib/xdesk-hwvideo/termuxva_drv_video.so   xdesk-gpu's install of it, which can be an older download
+ *                                                       (there when the bundle is not: offline, or not unpacked yet).
  * Neither there: the entry point below fails and libva reports it, which is the whole extent of it - nothing else in
  * the process is affected.
  *
@@ -43,13 +45,18 @@ const char *const bundled = "/video/backend/termuxva_drv_video.so";
 using Init = VAStatus (*)(VADriverContextP);
 
 void *open_backend() {
-    if (void *mesa = dlopen(installed, RTLD_NOW | RTLD_LOCAL)) return mesa;
+    // The bundle first: it is the build of the release that installed this facade, on every session (a Turnip
+    // session unpacks it too - xdesk-session sources xdesx-gpu-env for that file alone). An install under /usr/local
+    // is only a fallback: nothing refreshes it with the app, and an old one there must not win over the app's own.
     const char *dir = getenv("XDESX_GPU_DIR");
-    if (!dir || !*dir) return nullptr;
     static char path[4096];
-    int n = snprintf(path, sizeof path, "%s%s", dir, bundled);
-    if (n <= 0 || n >= (int) sizeof path) return nullptr;
-    return dlopen(path, RTLD_NOW | RTLD_LOCAL);
+    if (dir && *dir) {
+        int n = snprintf(path, sizeof path, "%s%s", dir, bundled);
+        if (n > 0 && n < (int) sizeof path) {
+            if (void *mesa = dlopen(path, RTLD_NOW | RTLD_LOCAL)) return mesa;
+        }
+    }
+    return dlopen(installed, RTLD_NOW | RTLD_LOCAL);
 }
 
 // libva asks for the entry point of its own API version (__vaDriverInit_1_<libva's minor>). The backend is a

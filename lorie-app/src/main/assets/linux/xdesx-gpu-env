@@ -1,4 +1,10 @@
 # Sourced once when the desktop or managed SSH session starts.
+#   . xdesx-gpu-env         the whole GPU bundle: the vendor Vulkan driver (its ICD, its WSI layer, the loader path)
+#                           and the video backend inside it;
+#   . xdesx-gpu-env video   the bundle unpacked and XDESX_GPU_DIR named, nothing else. The VA driver the app ships is
+#                           what every session decodes with, whatever Vulkan driver was chosen (linux/hwvideo: the
+#                           facade libva opens prefers $XDESX_GPU_DIR/video/backend/termuxva_drv_video.so over any
+#                           installed copy), so a Turnip session needs this directory and none of the vendor exports.
 # Burrow passes the host Android SDK to the probe, desktop and SSH processes.
 case "${HYBRIS_ANDROID_SDK_VERSION:-}" in ''|*[!0-9]*) return 1;; esac
 gpu_base=/usr/local/lib/xdesx-gpu
@@ -24,6 +30,19 @@ export XDESX_GPU_DIR="$gpu_base/$gpu_id"
         chmod 755 "$stage" && touch "$stage/.ready" && mv -T "$stage" "$XDESX_GPU_DIR" || exit 1
         rm -f "$archive"
     fi
+    # Bundles of earlier app versions: nothing starts from them anymore - and an upgrade must not leave the video
+    # backend of the previous release behind for the facade to find.
+    for old in "$gpu_base"/*/; do
+        old=${old%/}
+        case "${old##*/}" in "$gpu_id"|*[!0-9a-f]*) continue;; esac
+        [ "${#old}" = $((${#gpu_base} + 65)) ] && rm -rf "$old"
+    done
+) 9>"$gpu_base/.install.lock" || return 1
+if [ "${1:-}" = video ]; then
+    return 0
+fi
+(
+    flock -x 9 || exit 1
     # A test uses a process-local layer directory and library path. Leave active sessions alone.
     [ "${XDESX_GPU_PROBE:-0}" != 1 ] || exit 0
     # The ICD finds its libhybris by a RUNPATH with $ORIGIN, which the Steam Runtime's library capture does not
@@ -32,12 +51,6 @@ export XDESX_GPU_DIR="$gpu_base/$gpu_id"
     if [ "$(cat "$conf" 2>/dev/null)" != "$XDESX_GPU_DIR/deps" ]; then
         printf '%s\n' "$XDESX_GPU_DIR/deps" >"$conf" && ldconfig || exit 1
     fi
-    # Bundles of earlier app versions: nothing starts from them anymore.
-    for old in "$gpu_base"/*/; do
-        old=${old%/}
-        case "${old##*/}" in "$gpu_id"|*[!0-9a-f]*) continue;; esac
-        [ "${#old}" = $((${#gpu_base} + 65)) ] && rm -rf "$old"
-    done
     mkdir -p /etc/vulkan/implicit_layer.d || exit 1
     ln -sfn "$XDESX_GPU_DIR/xdesx-vendor-wsi.json" /etc/vulkan/implicit_layer.d/xdesx-vendor-wsi.json
 ) 9>"$gpu_base/.install.lock" || return 1

@@ -725,7 +725,9 @@ final class BuiltinLinux {
         try (InputStream entry = c.getAssets().open("linux/xdesx-profiles.desktop")) {
             java.nio.file.Files.copy(entry, profileEntry.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         }
-        if (vendorDriverSelected()) prepareGpuBundle();
+        // The bundle carries the app's own VA-API backend (video/backend), which every session decodes with, not only
+        // a vendor-enabled one: without it a Turnip session found an older driver under /usr/local, or none.
+        prepareGpuBundle();
         writeAsset("xdesk-launch");
         writeAsset("xdesx-immodules.cache");
         writeAsset("xdesx-accessible-caret");
@@ -1403,7 +1405,8 @@ final class BuiltinLinux {
                     catch (IOException e) { Log.w(TAG, "update before SSH", e); }
                 }
                 writeSshKeys();
-                if (xdesx() && vendorDriverSelected()) prepareGpuBundle();
+                // Same for a session that only has SSH: its video backend is the bundle's too (see prepareXdesx).
+                if (xdesx()) prepareGpuBundle();
                 writeAsset("xdesk-sshd");
                 ProcessBuilder b = new ProcessBuilder(containerCmd("/usr/local/bin/xdesk-sshd",
                     "XDESK_SSH_PORT=" + sshPort(), "XDESX_MANAGED_SSH=" + (xdesx() ? "1" : "0"), "XDESK_SSH_LAN=" + (sshLan() ? "1" : "0")));

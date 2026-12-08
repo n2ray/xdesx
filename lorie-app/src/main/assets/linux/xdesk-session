@@ -146,8 +146,13 @@ export MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_S
 # --enable-features list only (Chromium reads just one of the files here), and nothing about the GPU: that is the
 # session's environment above and the system's drivers (xdesk-gpu, linux/hwvideo).
 if [ "$1" != --user ]; then
+# The vended GPU bundle carries the video backend as well as the Vulkan driver: its video/backend is the VA-API
+# driver every session decodes with (linux/hwvideo: the facade prefers that copy over any installed one), so the
+# bundle is unpacked here for a Turnip session too - and only for that file, not the vendor Vulkan environment.
 if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
     . /usr/local/bin/xdesx-gpu-env || exit 1
+else
+    . /usr/local/bin/xdesx-gpu-env video || true
 fi
 mkdir -p /etc/chromium.d
 cat >/etc/chromium.d/xdesk <<'EOF'
@@ -173,17 +178,18 @@ if [ "${XDESK_GPU:-0}" = 1 ] && [ -e /dev/kgsl-3d0 ]; then
     # a phone has a GPU but no DRM device, only xdesk-libdrm makes the one it has look like one
     export MOZ_DRM_DEVICE=/dev/kgsl-3d0
     # The driver is built separately for Ubuntu 26.04; an older one keeps the conservative profile. libva opens
-    # xdesk-core's facade (linux/hwvideo), which looks in these same two places: xdesk-gpu's install of the pinned
-    # build, then the GPU bundle's own copy (the app unpacked it; xdesx-gpu-env names the directory).
+    # xdesk-core's facade (linux/hwvideo), which looks in these same two places: the GPU bundle's own copy first
+    # (this app's build of the pinned Mesa; xdesx-gpu-env names the directory), then xdesk-gpu's install of it.
     unset TERMUX_VA_DISABLE_AVC TERMUX_VA_DISABLE_AV1
-    drv=/usr/local/lib/xdesk-hwvideo/termuxva_drv_video.so
-    if [ ! -r "$drv" ] && [ -n "${XDESX_GPU_DIR:-}" ]; then
-        drv=$XDESX_GPU_DIR/video/backend/termuxva_drv_video.so
+    drv=${XDESX_GPU_DIR:-/nonexistent}/video/backend/termuxva_drv_video.so
+    if [ ! -r "$drv" ]; then
+        drv=/usr/local/lib/xdesk-hwvideo/termuxva_drv_video.so
     fi
     if [ -r "$drv" ]; then
         export XDESK_VPP_WAIT=1
-        # xdesk-gpu's install records the revision it pinned; the bundle's copy is this app's own build of the same
-        # Mesa, so only an install without that record is the earlier experimental driver.
+        # The bundle's copy is this app's own build of the pinned Mesa, so every codec it knows is on. Only the
+        # install under /usr/local can be the earlier experimental driver - and only while it carries no record of
+        # the revision xdesk-gpu pinned.
         if [ "$drv" != /usr/local/lib/xdesk-hwvideo/termuxva_drv_video.so ] ||
            [ -r /usr/local/lib/xdesk-hwvideo/revision ]; then
             unset TERMUX_VA_DISABLE_HEVC XDESK_AV1_LIMIT_1080

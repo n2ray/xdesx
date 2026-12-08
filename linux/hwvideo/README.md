@@ -7,7 +7,7 @@ that happen, and all three are the system's:
 | Piece | Where | What it does |
 |---|---|---|
 | `libdrm.so.2` (`libdrm-compat.c`) | `/usr/lib/xdesk/libdrm/`, first in the loader's search order | makes the phone's GPU node (`/dev/kgsl-3d0`) a DRM render node: `drmGetVersion` says `kgsl`, `drmGetNodeTypeFromFd` says render node, `drmGetDevices2` lists it as PCI, and `drmIoctl` answers `DRM_IOCTL_VERSION`/`DRM_IOCTL_GET_CAP` |
-| the VA-API driver (`va-facade.cc`) | `/usr/lib/aarch64-linux-gnu/dri/termuxva_drv_video.so` and `kgsl_drv_video.so` | what libva finds on its own; opens the real driver (Mesa's termuxva build, which `xdesk-gpu` installs to `/usr/local/lib/xdesk-hwvideo/`, or the GPU bundle's `video/backend/` when that install is not there) `RTLD_LOCAL`, so it does not collide with the application's own Mesa |
+| the VA-API driver (`va-facade.cc`) | `/usr/lib/aarch64-linux-gnu/dri/termuxva_drv_video.so` and `kgsl_drv_video.so` | what libva finds on its own; opens the real driver (the GPU bundle's `video/backend/` copy first - the build the app that installed this facade ships, on every session whatever Vulkan driver is chosen - then `xdesk-gpu`'s install under `/usr/local/lib/xdesk-hwvideo/`) `RTLD_LOCAL`, so it does not collide with the application's own Mesa |
 | DRI3 `Open` and `BuffersFromPixmap` | the X server (`lorie/InitOutput.c`, `lorie/tod-glamor.c`) | `Open` hands a client the GPU node it is to render on - without it Mesa has no device on an X display at all; `BuffersFromPixmap` hands a client the dma-buf behind a pixmap it drew, so the client samples a decoded frame on the GPU instead of through the CPU |
 
 ## Why each one is needed
@@ -70,8 +70,19 @@ chosen from what its EGL display says, not from what the X server can do
 
 | Chrome's route | Chosen when | What it does | State here |
 |---|---|---|---|
-| dma-buf straight into EGL (`NativePixmapEGLBinding`) | the EGL display has `EGL_EXT_image_dma_buf_import` | `eglCreateImageKHR(EGL_LINUX_DMA_BUF_EXT)`, `glEGLImageTargetTexture2DOES` | never taken: Chrome's GL display is ANGLE's, and ANGLE's OpenGL (GLX) backend does not advertise that extension - only its Vulkan backend does (`src/libANGLE/renderer/vulkan/linux/DisplayVkLinux.cpp`, `generateExtensions`: it needs `VK_EXT_external_memory_dma_buf` **and** `VK_EXT_image_drm_format_modifier` on the device) |
+| dma-buf straight into EGL (`NativePixmapEGLBinding`) | the EGL display has `EGL_EXT_image_dma_buf_import` | `eglCreateImageKHR(EGL_LINUX_DMA_BUF_EXT)`, `glEGLImageTargetTexture2DOES` | never taken with the session as it is: Chrome's GL display is ANGLE's, and ANGLE's OpenGL (GLX) backend does not advertise that extension - only its Vulkan backend does (`src/libANGLE/renderer/vulkan/linux/DisplayVkLinux.cpp`, `generateExtensions`: it needs `VK_EXT_external_memory_dma_buf` **and** `VK_EXT_image_drm_format_modifier` on the device) |
 | an X pixmap (`NativePixmapEGLX11Binding`) | DRI3 and GLX are both present | DRI3 `PixmapFromBuffer`, `eglCreatePixmapSurface`, `eglBindTexImage` | what runs, and what fails - below |
+
+Which *pixel format* Chrome asks the decoder for follows from that, and it is why the driver log of that run is full of
+RGB32 surfaces: `media/mojo/services/gpu_mojo_media_client_linux.cc`, `GetPreferredRenderableFourccs` offers NV12 and
+P010 to the decoder only when the GL stack says it can import them (`gpu_feature_info.supports_nv12_gl_native_pixmap`,
+i.e. `EGL_EXT_image_dma_buf_import`), and always offers AR24 and BGR4 ("Support 1-copy argb textures"). On this X11
+server it picks AR24, so `VaapiVideoDecoder` allocates `VA_RT_FORMAT_RGB32` surfaces
+(`media/gpu/vaapi/vaapi_video_decoder.cc`, `AllocateCustomFrame`, `PIXEL_FORMAT_ARGB`) and our driver's VideoProc
+pipeline fills them from NV12 (`format=0x20000` in `tva-va: create surfaces`, `format=111` in `allocate surface` =
+PIPE_FORMAT_A8R8G8B8; the decoder's own frames stay `format=134`, NV12). `native_pixmap_egl_x11_binding.cc` takes
+BGRA/BGRX only, so a BGRA frame from the VPP is exactly what the X11 route needs - ARGB, not NV12, is the format this
+server has to be good at.
 
 On every composited frame Chrome is refused a GL representation of the frame it just decoded
 (`gpu/command_buffer/service/shared_image/ozone_image_backing.cc`, `ProduceSkiaGanesh`, once per frame: 1145 in the
@@ -79,6 +90,8 @@ On every composited frame Chrome is refused a GL representation of the frame it 
 that frame through the CPU instead. That is the 94 % of a core and the 2.8 % dropped frames. All three of the X11
 binding's refusals - the pixmap, the EGL config, the EGL surface, the texture bind - are `VLOG(1)`, so the reason is
 invisible at `--log-level=0`; `--vmodule=native_pixmap_egl_x11_binding=1` prints it, and `hwvideo-debug.sh` runs it.
+So do the two drivers' own logs in the same run (`DMD_VA_PROBE=1 DMD_VA_LOG=1`: what Chrome asked VA-API for, and what
+the export produced), which is what pairs the frame with the refusal.
 
 Neither side of the pixmap route is refused by this repository's code before it reaches ANGLE:
 `todGlamorPixmapFromFds` (`lorie/tod-glamor.c`) takes one fd, `bpp` 32, a stride that holds a row and a linear or
