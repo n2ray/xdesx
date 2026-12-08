@@ -14,11 +14,21 @@ rootway() {
     install -m 4755 /usr/bin/setpriv /usr/lib/xdesk/setpriv-root.new && mv -f /usr/lib/xdesk/setpriv-root.new /usr/lib/xdesk/setpriv-root
 }
 # Hardware video decoding, for every program (linux/hwvideo says why and how): a libdrm that knows the phone's GPU node,
-# in a directory /etc/ld.so.conf.d/00-xdesk-hwvideo.conf names first, and the VA-API driver in libva's own directory.
-# Both are files of this package; what makes the libdrm one take effect is ldconfig having read that file, which it has
-# not on a first install and at an image build (no ldconfig runs there). Whoever installs libdrm2 later makes ldconfig
-# run again, and our directory is in the list it reads.
+# and the VA-API driver in libva's own directory. Our libdrm stands in front of the distribution's by an absolute NEEDED
+# entry (/usr/lib/aarch64-linux-gnu/libdrm.so.2, DEBIAN/control's libdrm2) - which every process loads, so the directory
+# that makes it the libdrm.so.2 of the whole system (/etc/ld.so.conf.d/00-xdesk-hwvideo.conf) is only in the loader's
+# search order while that file is there: without it, nothing that links libdrm could start at all, and one program's
+# decoder is not worth every program's linking. Depends has dpkg install libdrm2 first; this check is for a system
+# whose libdrm2 was forced out since (hardware decoding off, everything else as it was), and a reinstall puts it back.
+REAL_LIBDRM=/usr/lib/aarch64-linux-gnu/libdrm.so.2
 hwvideo() {
+    conf=/etc/ld.so.conf.d/00-xdesk-hwvideo.conf
+    if [ -e "$REAL_LIBDRM" ]; then
+        mkdir -p /etc/ld.so.conf.d
+        printf '/usr/lib/xdesk/libdrm\n' > "$conf"
+    else
+        rm -f "$conf"
+    fi
     ldconfig || true
     # The same two variables the desktop session exports, for programs started outside it (an SSH login): libva needs
     # the driver's name on the X11 display path, and Firefox looks for its decode device at MOZ_DRM_DEVICE. Neither is

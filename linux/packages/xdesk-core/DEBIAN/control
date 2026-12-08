@@ -1,10 +1,10 @@
 Package: xdesk-core
-Version: 15
+Version: 16
 Architecture: arm64
 Maintainer: n2ray <n2ray@users.noreply.github.com>
 Section: misc
 Priority: optional
-Depends: perl-base, passwd, util-linux, dpkg (>= 1.19), ca-certificates, curl, libstdc++6, libxcb1, libxrandr2, pipewire, wireplumber, pipewire-pulse, pipewire-v4l2, python3, libglib2.0-bin, xfce4-terminal
+Depends: perl-base, passwd, util-linux, dpkg (>= 1.19), ca-certificates, curl, libstdc++6, libdrm2, libxcb1, libxrandr2, pipewire, wireplumber, pipewire-pulse, pipewire-v4l2, python3, libglib2.0-bin, xfce4-terminal
 Description: XDesk's built-in Ubuntu: what it needs to run inside the XDesk app
  The user xdesk (the desktop's, with a sudo that works without setuid), PipeWire
  for sound, the phone's microphone and camera (the app starts it), python3 for

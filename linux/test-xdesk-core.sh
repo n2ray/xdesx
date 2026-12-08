@@ -44,6 +44,13 @@ for lib in "$L/dri/termuxva_drv_video.so" "$L/dri/kgsl_drv_video.so" /usr/lib/xd
 done
 [ "$(ldconfig -p | awk '/libdrm\.so\.2 /{print $NF; exit}')" = /usr/lib/xdesk/libdrm/libdrm.so.2 ] &&
     ok "xdesk-libdrm first in the search order" || no "libdrm: $(ldconfig -p | grep 'libdrm\.so\.2 ' | head -2)"
+# It stands in front of the distribution's libdrm by an absolute NEEDED entry, so that one has to come with this package
+# (a fresh Ubuntu has no libdrm2) and has to be there: of the two, the one that can be given up is ours
+dpkg-query -W -f='${Depends}' xdesk-core | tr ',' '\n' | grep -qE '^ *libdrm2 *($|\()' &&
+    ok "Depends: libdrm2" || no "libdrm2 is not a dependency: $(dpkg-query -W -f='${Depends}' xdesk-core)"
+ldd /usr/lib/xdesk/libdrm/libdrm.so.2 | grep -q '/usr/lib/aarch64-linux-gnu/libdrm\.so\.2 (' &&
+    ok "xdesk-libdrm forwards to the distribution's" ||
+    no "xdesk-libdrm does not find /usr/lib/aarch64-linux-gnu/libdrm.so.2: $(ldd /usr/lib/xdesk/libdrm/libdrm.so.2 2>&1)"
 # Nothing configured and nothing preloaded: the node libdrm offers is the one Chrome's VA-API discovery accepts (a PCI
 # render node), which only xdesk-libdrm answers for a character device without a DRM subsystem. /dev/null's numbers
 # stand in for the phone's GPU node: what matters is that the node can be opened and that its name is not a DRM node's.
