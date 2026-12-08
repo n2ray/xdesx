@@ -190,6 +190,28 @@ file) is what measures it: per-thread CPU of the X server, the browser's own CPU
 reports (decoder, presented, composited) for hardware decode at 60 and 30 frames a second, software decode, and
 a small window - with `adb logcat -d | grep LorieNative` for the server's own five-second counters.
 
+## The frame clock: three measurements, one run
+
+Chrome's begin-frame clock is built from two separate things on X11, and a desktop that ticks at 56.5 Hz instead
+of 60 can be either. `linux/hwvideo/frame-clock.sh` (copy it, `frame-clock-oml.c` and `drop.html` to `~/cbt` and
+run it in the desktop's terminal) measures them separately, and writes `~/cbt/frame-clock.txt`:
+
+| What | Where it comes from | What a wrong answer means |
+|---|---|---|
+| `dotClock/(hTotal*vTotal)` of the mode in force | `xrandr --current --verbose`, computed by the script | `XrandrIntervalOnlyVSyncProvider` is always preferred on X11 and takes its interval from exactly this: every client gets the wrong interval, and the mode line (`lorieCvt`) is the fix |
+| the mode as `XFree86-VidMode` reports it | `xvidtune -show`, when the phone has it (nothing is installed) | the same numbers through a second extension, so a disagreement is in the server's answers, not in the mode |
+| `glXGetSyncValuesOML` × 100 | `frame-clock-oml.c`, a GLX client through Present's NotifyMSC | the pair the client reads: `glXGetMscRateOML`'s rate, the interval the UST/MSC deltas imply, and whether one MSC ever comes with two USTs (it must not - that is what walks a timebase) |
+
+and one run of `drop.html` for what the compositor actually achieves (RAF, VRF). The X server's own counters are
+the fourth: `frame clock: N callbacks ... M ticks ... on a 60 Hz screen` every five seconds, on logcat.
+
+```
+adb logcat -d | grep -E 'LorieNative.*(frame clock|frames in)'
+```
+
+The tick interval in that line is what the X screen's rate really is: above the screen's own interval means the
+looper did not deliver a callback for the tick, and the callback interval next to it says which.
+
 ## What is left for a program, if anything
 
 - Chrome: `--no-sandbox` (the container has no user namespaces, so its sandbox cannot run; no file of Chrome's carries
@@ -357,6 +379,8 @@ sudo apt install vainfo mpv gstreamer1.0-tools gstreamer1.0-va gstreamer1.0-gl m
 linux/hwvideo/phone-check.sh                       # a) EGL renderer, b) DRI3 + DRI3Open, c) mpv, d) e) Chrome, PASS/FAIL
 linux/hwvideo/hwvideo-debug.sh                     # why a frame is not zero-copy: the frame, each import of it, Chrome's
                                                    # backends, mpv's backtrace, the vblank pacing (run it when d) fails)
+linux/hwvideo/frame-clock.sh                       # the frame clock three ways: the RandR mode's own numbers, the
+                                                   # OML pair, Chrome's rAF (see "The frame clock" above)
 vainfo                                             # the phone's profiles, no LIBVA_*, no --device
 vainfo --display drm --device /dev/kgsl-3d0         # the same through the node
 drm_info | head -20                                # one device, /dev/kgsl-3d0, bus PCI
