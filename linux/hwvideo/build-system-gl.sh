@@ -108,4 +108,4 @@ cat sha256sums.txt
 # on it, and linux-apt.yml's packages job fails when its Depends is missing one of these. Written next to the tarball:
 # the artifact carries both, and the list is only derivable where the tarball was built (that is where dpkg -S names
 # the packages).
-sh "$src/mesa-needs-packages.sh" "$out/$name.tar.gz" "$out/packages.txt"
+sh "$src/mesa-needs-packages.sh" "$name.tar.gz" packages.txt
