@@ -19,6 +19,8 @@ final class DirectSession implements Closeable {
     final InetAddress host;
     final SecureRandom rng=new SecureRandom();
     final Socket control=new Socket();
+    /** SHA-256 of the Mac's RSA key, once the login has fetched it (MacLan: the same Mac at another address). */
+    volatile String serverKey;
     final MacMediaPort video, audio;
     private final AudioReceiver soundReceiver;
     final MediaClock clock = new MediaClock();

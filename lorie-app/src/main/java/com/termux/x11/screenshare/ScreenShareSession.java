@@ -674,7 +674,9 @@ public final class ScreenShareSession {
     private void connect(char[] password) throws Exception {
         final int my = ++attempt;
         mediaFailed = false;
-        try (DirectSession d = new DirectSession(context, host.host, width, height, sizing.desktopW, sizing.desktopH, !host.fixed1080)) {
+        // At home, straight over the local network when this Mac's key answers there (MacLan); else the saved address
+        String address = MacLan.pick(context, host);
+        try (DirectSession d = new DirectSession(context, address, width, height, sizing.desktopW, sizing.desktopH, !host.fixed1080)) {
             if (closed) return;
             d.cursorChanged = shape -> ui.post(() -> {
                 if (closed || my != attempt) return;
@@ -696,6 +698,9 @@ public final class ScreenShareSession {
                     Arrays.fill(password, (char) 0);
                 }
                 stage = STAGE_PICTURE;
+                // Logged in: the key is this Mac's. Learn where it is at home, for the next connection
+                MacLan.rememberKey(context, host.id, d.serverKey);
+                if (address.equals(host.host)) MacLan.learn(context, host);
                 AvcReceiver r = new AvcReceiver(seed, d.clock);
                 if (d.hevc) r.hevc = new HevcPicture();
                 r.feedback = d.feedback;

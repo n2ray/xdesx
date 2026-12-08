@@ -38,9 +38,16 @@ final class AppleLogin {
     }
 
     private PublicKey publicKey() throws Exception {
+        PublicKey k = requestKey(socket.in, socket.out);
+        socket.serverKey = MacLan.fingerprint(k);
+        return k;
+    }
+
+    /** The Mac's RSA key: its answer to the RSA1 hello, the first step of the login (also MacLan's probe). */
+    static PublicKey requestKey(java.io.DataInputStream in, java.io.OutputStream out) throws Exception {
         byte[] hello = cat(u16(256), str("RSA1"), u32(0));
-        socket.out.write(cat(b(33), u32(hello.length), hello));
-        ByteBuffer response = ByteBuffer.wrap(socket.packet());
+        out.write(cat(b(33), u32(hello.length), hello));
+        ByteBuffer response = ByteBuffer.wrap(DirectSession.read(in, in.readInt()));
         response.getShort();
         byte[] encoded = bytes(response, response.getInt());
         KeyFactory factory = KeyFactory.getInstance("RSA");
