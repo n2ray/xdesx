@@ -222,8 +222,8 @@ the code differs — nine of the patches in `linux/chrome-zink/external-video`, 
 | `zink-cubemap-cfg.patch` | lowering cubemaps to arrays left stale control-flow metadata: cubemap sampling in a desktop GL client could read a block that is not the one it is in |
 | `zink-cube-sampler-bind.patch` | the cube (nonseamless) bit was cleared on a rebind of an unchanged view |
 | `zink-dmabuf-semaphore-guard.patch` | no call through a NULL `vkImportSemaphoreFdKHR` on a device without `VK_KHR_external_semaphore_fd`: a crash in Chrome and mpv |
-| `turnip-external-semaphore-fd.patch` | `VK_KHR_external_semaphore_fd` to every client: zink's dma-buf implicit sync is that extension (SYNC_FD binary semaphores, which KGSL has), and it was hidden whenever `TERMUX_VA_BRIDGE` was set — which the session sets for everything, so zink had no implicit sync and Chrome dropped 7 % of its frames |
-| `zink-timestamp-without-the-gpu.patch` | KGSL cannot read the GPU's timestamp counter, so zink's calibrated call failed once per composited frame (1101 lines in one 20 s Chrome run) and returned an uninitialized value: said once now, answered from the host clock |
+| `turnip-external-semaphore-fd.patch` | `VK_KHR_external_semaphore_fd` to every client: zink's dma-buf implicit sync is that extension (SYNC_FD binary semaphores, which KGSL has), and it was hidden whenever `TERMUX_VA_BRIDGE` was set — which the session sets for everything, so zink had no implicit sync at all, the state b13 measured 7 % dropped frames in (whether the sync is what drops them is what the next run answers, not this patch) |
+| `zink-timestamp-without-the-gpu.patch` | KGSL cannot read the GPU's timestamp counter, so zink's calibrated call failed once per frame (1101 lines in one 20 s Chrome run of 894 video frames) and returned an uninitialized value: said once now, answered from the host clock |
 | `zink-kms-handle-without-prime.patch` | KGSL has dma-bufs and no GEM handles: no `drmPrimeFDToHandle` per image query, and the query that can answer without one does |
 | `va-bridge-screen-x11.patch`, `va-bridge-x11-no-backend.patch` | the VA bridge's own screen on X11. `xdesk-gpu` excludes the tarball's `dri/termuxva_drv_video.so` (this repository's facade is libva's driver), but that symlink points at this libgallium, and a system where something loads it should decode as well as the bundle's driver does |
 
@@ -246,8 +246,9 @@ newest Ubuntu packages, so it never saw it.
 (`linux/hwvideo/mesa-needs-packages.sh`): every ELF file in the tarball → its `DT_NEEDED` sonames → the ones the
 tarball does not carry itself → `dpkg -S` for the package that owns each. It runs where the tarball was built
 (`build-system-gl.sh`, in the same container, which is the only place `dpkg -S` can name those packages) and writes
-`packages.txt` next to the tarball. That is measured, not assumed: the tarball's only link outside itself that the
-`Depends` of xdesk-core 19 lacked was libLLVM, and the rest were already there.
+`packages.txt` next to the tarball. On the phone exactly one of them was missing — `libLLVM.so.22.1`, because Ubuntu's
+Mesa links libLLVM 21, a different soname — and the rest happened to be installed already by Ubuntu's Mesa and the
+desktop's own packages. "Happened to be there" is what a `Depends` is for replacing.
 
 Two checks keep it that way: `linux-apt.yml`'s `packages` job runs `linux/hwvideo/check-mesa-depends.sh` against the
 `packages.txt` of the artifact it downloads and fails when `xdesk-core`'s `Depends` is missing one of them, and
