@@ -160,8 +160,14 @@ if want chrome && [ -n "$chrome" ]; then
         vlog=$work/chrome-vlog.log
         vmodules=native_pixmap_egl_x11_binding=1,native_pixmap_egl_binding=1,x11_surface_factory=1
         vmodules=$vmodules,ozone_image_backing=1,ozone_image_gl_textures_holder=1,shared_image_manager=1
-        result=$(chrome_run "$vlog" --hardware-video-device-path=/dev/kgsl-3d0 --vmodule="$vmodules")
+        # DMD_VA_PROBE/DMD_VA_LOG: the driver's own account of what Chrome asked it for (surface attributes,
+        # imported buffers, every export) in the same log as the GL-side rejection - the two halves of one frame.
+        result=$(DMD_VA_PROBE=1 DMD_VA_LOG=1 chrome_run "$vlog" \
+            --hardware-video-device-path=/dev/kgsl-3d0 --vmodule="$vmodules")
         chrome_report "same backend as today" "$result" "$vlog"
+        for what in 'create surfaces format=0x20000' 'tva-export plane=0' 'tva-va: prime'; do
+            found "driver log: $(grep -c -- "$what" "$vlog") line(s) with \"$what\""
+        done
         # The one line that names the failing call, from ui/ozone/platform/x11/native_pixmap_egl_x11_binding.cc
         why=$(grep -oE '(Could not import the dma-buf as an XPixmap[^"]*|Unable to initialize binding from pixmap|Unable to bind the GL texture|Format [0-9A-Za-z_]+ is unsupported[^"]*|The native pixmap size[^"]*)' \
             "$vlog" | sort | uniq -c | sort -rn | head -4)
@@ -218,11 +224,33 @@ if want mpv; then
                 --args mpv "${mpv_args[@]}" "$clip" >"$work/mpv.gdb" 2>&1
             grep -E '^#([0-9]|1[0-9]|2[0-4]) ' "$work/mpv.gdb" | head -25 | sed 's/^/   /'
             grep -E 'Program received signal' "$work/mpv.gdb" | head -2 | sed 's/^/   /'
+            if ! grep -q 'Program received signal' "$work/mpv.gdb"; then
+                oops "gdb got no signal (Burrow refuses guest ptrace): the preload below does not need it"
+            fi
             found "gdb output: $work/mpv.gdb (kept: $HOME/cbt/mpv.gdb)"
             cp "$work/mpv.gdb" "$HOME/cbt/mpv.gdb" 2>/dev/null
         else
             oops "no gdb: sudo apt install gdb, then run this section again (-ex run -ex bt is all it needs)"
-            oops "or: sudo apt install systemd-coredump, then coredumpctl debug mpv"
+        fi
+        # The one that works under Burrow: a signal handler inside mpv, no ptrace. Each frame carries the module
+        # dladdr() found it in and the offset into it, which addr2line/objdump turn back into a line.
+        if [ -r "$here/segv-backtrace.c" ] && command -v cc >/dev/null; then
+            cc -shared -fPIC -O1 -g -o "$work/segv-backtrace.so" "$here/segv-backtrace.c" -ldl 2>"$work/segv-build.log" \
+                || oops "segv-backtrace.c did not compile: $(head -2 "$work/segv-build.log")"
+            if [ -r "$work/segv-backtrace.so" ]; then
+                LD_PRELOAD="$work/segv-backtrace.so" timeout 60 mpv "${mpv_args[@]}" "$clip" \
+                    >"$work/mpv.segv" 2>&1
+                segv_status=$?
+                found "with segv-backtrace preloaded: status $segv_status$([ "$segv_status" -eq 139 ] && echo ' (segfault)')"
+                sed -n '/== segv-backtrace: signal/,$p' "$work/mpv.segv" | head -40 | sed 's/^/   /'
+                if ! grep -q '== segv-backtrace: signal' "$work/mpv.segv"; then
+                    found "no signal: it did not crash this time ($work/mpv.segv)"
+                fi
+                cp "$work/mpv.segv" "$HOME/cbt/mpv.segv" 2>/dev/null
+                found "segv output: $work/mpv.segv (kept: ~/cbt/mpv.segv)"
+            fi
+        else
+            oops "no segv-backtrace.c next to this script (or no cc): the stack needs one of the two"
         fi
     fi
 fi

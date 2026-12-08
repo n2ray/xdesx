@@ -12,6 +12,14 @@ parties touch that frame, and each can refuse it for its own reason -
                            ui/ozone/platform/x11/x11_surface_factory.cc takes the only other route, kX11Pixmap =
                            NativePixmapEGLX11Binding: DRI3 pixmap, eglCreatePixmapSurface, eglBindTexImage.
 
+Stages 2 and 4 are about a 32bpp frame, because that is what Chrome hands them: with GL it asks VA-API for ARGB
+output (media/mojo/services/gpu_mojo_media_client_linux.cc, GetPreferredRenderableFourccs: "1-copy argb textures"),
+gets a VA_RT_FORMAT_RGB32 surface filled by the driver's VPP, and its X11 binding takes BGRA/BGRX only
+(native_pixmap_egl_x11_binding.cc). An NV12 buffer can never be a 32bpp X pixmap - a row is `stride` bytes and such a
+pixmap needs `width * 4` of them - so when the exported frame is NV12 those two stages use a plain 32bpp buffer and
+say so. What they test is the calls, not the pixels; linux/hwvideo/va-probe.c exports the driver's own VPP output for
+when the pixels are the question.
+
 This runs all four on the frame the phone's decoder actually produces, and prints what each one answered - every line
 is the return value or the EGL/X error of the call the client itself makes.
 
@@ -79,10 +87,15 @@ EGL_BACK_BUFFER = 0x3084
 EGL_BIND_TO_TEXTURE_RGB = 0x3039
 EGL_BIND_TO_TEXTURE_RGBA = 0x303A
 EGL_CONTEXT_CLIENT_VERSION = 0x3098
+EGL_CONTEXT_MAJOR_VERSION = 0x3098
+EGL_CONTEXT_MINOR_VERSION = 0x30FB
 EGL_OPENGL_ES_API = 0x30A0
+EGL_OPENGL_API = 0x30A2
+EGL_OPENGL_BIT = 0x0008
 EGL_PLATFORM_ANGLE_ANGLE = 0x3202
 EGL_PLATFORM_ANGLE_TYPE_ANGLE = 0x3203
 EGL_PLATFORM_ANGLE_TYPE_OPENGL_ANGLE = 0x320E
+EGL_PLATFORM_SURFACELESS_MESA = 0x31DD
 EGL_LINUX_DMA_BUF_EXT = 0x3270
 EGL_LINUX_DRM_FOURCC_EXT = 0x3271
 EGL_DMA_BUF_PLANE0_FD_EXT = 0x3272
@@ -93,6 +106,8 @@ EGL_DMA_BUF_PLANE1_OFFSET_EXT = 0x3276
 EGL_DMA_BUF_PLANE1_PITCH_EXT = 0x3277
 EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT = 0x3443
 EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT = 0x3444
+EGL_DMA_BUF_PLANE1_MODIFIER_LO_EXT = 0x3445
+EGL_DMA_BUF_PLANE1_MODIFIER_HI_EXT = 0x3446
 EGL_TEXTURE_TARGET_EXT = EGL_TEXTURE_TARGET
 GL_TEXTURE_2D = 0x0DE1
 GL_TEXTURE_EXTERNAL_OES = 0x8D65
@@ -396,6 +411,10 @@ def egl_query_text(egl, dpy, which):
 def declare_egl(egl):
     egl.eglGetDisplay.argtypes = [ctypes.c_void_p]
     egl.eglGetDisplay.restype = ctypes.c_void_p
+    egl.eglGetPlatformDisplay.argtypes = [ctypes.c_uint, ctypes.c_void_p, ctypes.POINTER(ctypes.c_int)]
+    egl.eglGetPlatformDisplay.restype = ctypes.c_void_p
+    egl.eglGetProcAddress.argtypes = [ctypes.c_char_p]
+    egl.eglGetProcAddress.restype = ctypes.c_void_p
     egl.eglInitialize.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
     egl.eglInitialize.restype = ctypes.c_uint
     egl.eglQueryString.argtypes = [ctypes.c_void_p, ctypes.c_int]
@@ -416,39 +435,56 @@ def declare_egl(egl):
 
 
 def make_current(egl, dpy):
-    """A GLES3 context to hold the texture; surfaceless when the platform has it, else a 1x1 pbuffer."""
+    """A GL context to hold the texture; surfaceless when the platform has it, else a 1x1 pbuffer.
+
+    GLES3 first (what a compositor uses), then desktop GL: on the surfaceless platform zink is happiest with a
+    desktop context, and it is the API mpv's vo_gpu asks for.
+    """
     extensions = egl_extension_text(egl, dpy)
     surfaceless = "EGL_KHR_surfaceless_context" in extensions
-    choose = [EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT] + ([] if surfaceless else [EGL_SURFACE_TYPE, EGL_PBUFFER_BIT])
-    choose += [EGL_NONE]
-    config = ctypes.c_void_p(0)
-    count = ctypes.c_int(0)
-    if not egl.eglChooseConfig(dpy, (ctypes.c_int * len(choose))(*choose), ctypes.byref(config), 1,
-                               ctypes.byref(count)) or count.value < 1:
-        say("eglChooseConfig(GLES3) found nothing: %s" % egl_error_text(egl), 0)
-        return None
-    egl.eglBindAPI(EGL_OPENGL_ES_API)
-    context = egl.eglCreateContext(dpy, config, None, (ctypes.c_int * 3)(EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE))
-    if not context:
-        say("eglCreateContext(GLES3): %s" % egl_error_text(egl), 0)
-        return None
-    surface = None
-    if not surfaceless:
-        surface = egl.eglCreatePbufferSurface(dpy, config, (ctypes.c_int * 5)(EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE))
-    if not egl.eglMakeCurrent(dpy, surface, surface, context):
-        say("eglMakeCurrent: %s" % egl_error_text(egl), 0)
-        return None
-    return context
+    for api, renderable, version in ((EGL_OPENGL_ES_API, EGL_OPENGL_ES3_BIT, [EGL_CONTEXT_CLIENT_VERSION, 3]),
+                                     (EGL_OPENGL_API, EGL_OPENGL_BIT, [EGL_CONTEXT_MAJOR_VERSION, 3,
+                                                                       EGL_CONTEXT_MINOR_VERSION, 3])):
+        # A config still needs a surface type: surfaceless contexts are made current without one, but the configs
+        # are only offered for a surface type that exists (pbuffer). Asking for none finds nothing at all.
+        choose = [EGL_RENDERABLE_TYPE, renderable, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_NONE]
+        config = ctypes.c_void_p(0)
+        count = ctypes.c_int(0)
+        if not egl.eglChooseConfig(dpy, (ctypes.c_int * len(choose))(*choose), ctypes.byref(config), 1,
+                                   ctypes.byref(count)) or count.value < 1:
+            say("eglChooseConfig(%s) found nothing: %s"
+                % ("GLES3" if api == EGL_OPENGL_ES_API else "OpenGL", egl_error_text(egl)), 0)
+            continue
+        egl.eglBindAPI(api)
+        context = egl.eglCreateContext(dpy, config, None,
+                                       (ctypes.c_int * (len(version) + 1))(*(version + [EGL_NONE])))
+        if not context:
+            say("eglCreateContext(%s): %s" % ("GLES3" if api == EGL_OPENGL_ES_API else "OpenGL",
+                                              egl_error_text(egl)), 0)
+            continue
+        surface = None
+        if not surfaceless:
+            surface = egl.eglCreatePbufferSurface(dpy, config,
+                                                  (ctypes.c_int * 5)(EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE))
+        if not egl.eglMakeCurrent(dpy, surface, surface, context):
+            say("eglMakeCurrent: %s" % egl_error_text(egl), 0)
+            return None, False
+        say("a %s context is current" % ("GLES3" if api == EGL_OPENGL_ES_API else "OpenGL"), 0)
+        return context, api == EGL_OPENGL_API
+    return None, False
 
 
-def gl_library(beside=None):
+def gl_library(beside=None, desktop=False):
     """The GL a context belongs to. ANGLE ships its own libGLESv2.so next to its libEGL.so: Mesa's would be the wrong
     dispatch table for an ANGLE context."""
     candidates = []
     if beside:
         directory = os.path.dirname(beside)
         candidates += [os.path.join(directory, "libGLESv2.so"), os.path.join(directory, "libGLESv2.so.2")]
-    candidates += ["libGLESv2.so.2", "libGL.so.1", "libGLESv2.so"]
+    # libGL and libGLESv2 are two dispatch tables: a desktop context goes through libGL, an ES one through
+    # libGLESv2 (calling one with the other's symbols reads the wrong dispatch table).
+    candidates += ["libGL.so.1", "libGLESv2.so.2", "libGLESv2.so"] if desktop else \
+                  ["libGLESv2.so.2", "libGL.so.1", "libGLESv2.so"]
     for name in candidates:
         library, _ = load(name)
         if library is not None:
@@ -467,9 +503,29 @@ def gl_string(gl, name):
     return value.decode() if value else "?"
 
 
+def egl_proc(egl, name, restype=None, argtypes=None):
+    """An extension function: libEGL exports only the core entry points, so eglGetProcAddress is where
+    eglCreateImageKHR/eglQueryDmaBufFormatsEXT live (a plain getattr on the DSO fails with
+    "undefined symbol: eglCreateImageKHR", which is what this probe used to do)."""
+    restype = restype or ctypes.c_void_p
+    address = egl.eglGetProcAddress(name.encode())
+    if address:
+        return ctypes.CFUNCTYPE(restype, *(argtypes or []))(address)
+    if hasattr(egl, name):
+        function = getattr(egl, name)
+        function.restype = restype
+        if argtypes:
+            function.argtypes = argtypes
+        return function
+    return None
+
+
 def stage_egl(facts, frame):
-    """Mesa's EGL on X11: the import mpv, VLC and GStreamer make."""
-    section("egl - Mesa's EGL on X11 imports the frame (mpv's path)")
+    """Mesa's EGL imports the frame: EGL_LINUX_DMA_BUF_EXT, the import mpv, VLC and GStreamer make."""
+    if facts.get("display"):
+        section("egl - Mesa's EGL on X11 imports the frame (mpv's path)")
+    else:
+        section("egl - Mesa's EGL, surfaceless, imports the frame (mpv's import without a window)")
     if frame is None:
         say("no exported frame (stage va): nothing to import", 0)
         return
@@ -477,15 +533,29 @@ def stage_egl(facts, frame):
     if egl is None:
         return
     declare_egl(egl)
-    egl.eglCreateImageKHR.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p,
-                                      ctypes.POINTER(ctypes.c_int)]
-    egl.eglCreateImageKHR.restype = ctypes.c_void_p
-    egl.eglDestroyImageKHR.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-    for name in ("eglQueryDmaBufFormatsEXT", "eglQueryDmaBufModifiersEXT"):
-        if hasattr(egl, name):
-            getattr(egl, name).restype = ctypes.c_uint
+    create_image = egl_proc(egl, "eglCreateImageKHR", ctypes.c_void_p,
+                            [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p,
+                             ctypes.POINTER(ctypes.c_int)])
+    destroy_image = egl_proc(egl, "eglDestroyImageKHR", ctypes.c_uint, [ctypes.c_void_p, ctypes.c_void_p])
+    query_formats = egl_proc(egl, "eglQueryDmaBufFormatsEXT", ctypes.c_uint,
+                             [ctypes.c_void_p, ctypes.c_int, ctypes.POINTER(ctypes.c_int),
+                              ctypes.POINTER(ctypes.c_int)])
+    query_modifiers = egl_proc(egl, "eglQueryDmaBufModifiersEXT", ctypes.c_uint,
+                               [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_uint64),
+                                ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_int)])
+    if create_image is None:
+        say("this libEGL has no eglCreateImageKHR, not even through eglGetProcAddress", 0)
+        return
 
-    dpy = egl.eglGetDisplay(ctypes.c_void_p(facts["display"]))
+    if facts.get("display"):
+        dpy = egl.eglGetDisplay(ctypes.c_void_p(facts["display"]))
+    else:
+        # No X display (SSH, a headless debug run): the same Mesa EGL and the same dma-buf import on its surfaceless
+        # platform. mpv's crash is in this import, and it does not need the window to happen.
+        dpy = egl.eglGetPlatformDisplay(EGL_PLATFORM_SURFACELESS_MESA, None, None)
+        if not dpy:
+            say("eglGetPlatformDisplay(SURFACELESS_MESA) -> none (%s)" % egl_error_text(egl), 0)
+            return
     major, minor = ctypes.c_int(), ctypes.c_int()
     if not egl.eglInitialize(dpy, ctypes.byref(major), ctypes.byref(minor)):
         say("eglInitialize: %s" % egl_error_text(egl), 0)
@@ -500,36 +570,36 @@ def stage_egl(facts, frame):
         say("%-36s %s" % (name, "yes" if name in extensions else "NO"))
 
     importable = []
-    if "EGL_EXT_image_dma_buf_import_modifiers" in extensions and hasattr(egl, "eglQueryDmaBufFormatsEXT"):
+    if "EGL_EXT_image_dma_buf_import_modifiers" in extensions and query_formats is not None:
         count = ctypes.c_int(0)
-        egl.eglQueryDmaBufFormatsEXT(dpy, 0, None, ctypes.byref(count))
+        query_formats(dpy, 0, None, ctypes.byref(count))
         formats = (ctypes.c_int * max(count.value, 1))()
-        egl.eglQueryDmaBufFormatsEXT(dpy, count.value, formats, ctypes.byref(count))
+        query_formats(dpy, count.value, formats, ctypes.byref(count))
         importable = list(formats[:count.value])
         say("importable formats (%d): %s" % (count.value, " ".join(fourcc_name(f) for f in importable)))
         say("the frame's %s is %simportable" % (fourcc_name(frame.fourcc),
                                                 "" if frame.fourcc in importable else "NOT "))
-        if frame.fourcc in importable:
+        if frame.fourcc in importable and query_modifiers is not None:
             count = ctypes.c_int(0)
-            egl.eglQueryDmaBufModifiersEXT(dpy, frame.fourcc, 0, None, None, ctypes.byref(count))
+            query_modifiers(dpy, frame.fourcc, 0, None, None, ctypes.byref(count))
             modifiers = (ctypes.c_uint64 * max(count.value, 1))()
             external_only = (ctypes.c_uint32 * max(count.value, 1))()
-            egl.eglQueryDmaBufModifiersEXT(dpy, frame.fourcc, count.value, modifiers, external_only,
-                                           ctypes.byref(count))
+            query_modifiers(dpy, frame.fourcc, count.value, modifiers, external_only,
+                            ctypes.byref(count))
             shown = ["0x%x%s" % (modifiers[i], " ext-only" if external_only[i] else "")
                      for i in range(min(count.value, 8))]
             say("modifiers it accepts: %s%s" % (" ".join(shown) or "none", " ..." if count.value > 8 else ""))
             say("the frame's modifier 0x%x is %sin that list"
-                % (frame.modifier, "" if frame.modifier in list(modifiers[:count.value]) else "NOT "))
+                % (frame.modifier or 0, "" if (frame.modifier or 0) in list(modifiers[:count.value]) else "NOT "))
 
-    context = make_current(egl, dpy)
-    gl = gl_library()
+    context, desktop = make_current(egl, dpy)
+    gl = gl_library(desktop=desktop)
     if context:
         say("GL: %s | %s" % (gl_string(gl, 0x1F01), gl_string(gl, 0x1F02)))
 
     def import_image(attributes, label, external):
         values = (ctypes.c_int * len(attributes))(*attributes)
-        image = egl.eglCreateImageKHR(dpy, None, EGL_LINUX_DMA_BUF_EXT, None, values)
+        image = create_image(dpy, None, EGL_LINUX_DMA_BUF_EXT, None, values)
         if not image:
             say("%s: eglCreateImageKHR -> NO IMAGE (%s)" % (label, egl_error_text(egl)))
             return
@@ -546,24 +616,30 @@ def stage_egl(facts, frame):
             gl.glEGLImageTargetTexture2DOES(target, ctypes.c_void_p(image))
             error = gl.glGetError()
             say("%s: glGetError 0x%x%s" % (label, error, "" if error == 0 else "   <-- FAILED"))
-        egl.eglDestroyImageKHR(dpy, ctypes.c_void_p(image))
+        (destroy_image or egl.eglDestroyImageKHR)(dpy, ctypes.c_void_p(image))
 
     if frame.planes:
         fd, offset, pitch = frame.planes[0]
+        modifiers = []
+        low = high = 0
+        if frame.modifier not in (None, DRM_FORMAT_MOD_INVALID):
+            low, high = frame.modifier & 0xffffffff, (frame.modifier >> 32) & 0xffffffff
+            modifiers = [EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT, low, EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT, high]
         base = [EGL_LINUX_DRM_FOURCC_EXT, frame.fourcc, EGL_WIDTH, frame.width, EGL_HEIGHT, frame.height,
                 EGL_DMA_BUF_PLANE0_FD_EXT, fd, EGL_DMA_BUF_PLANE0_OFFSET_EXT, offset,
                 EGL_DMA_BUF_PLANE0_PITCH_EXT, pitch]
-        modifier_attributes = []
-        if frame.modifier not in (None, DRM_FORMAT_MOD_INVALID):
-            modifier_attributes = [EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT, frame.modifier & 0xffffffff,
-                                   EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT, (frame.modifier >> 32) & 0xffffffff]
-        import_image(base + modifier_attributes + [EGL_NONE], "plane 0 on its own", False)
+        import_image(base + modifiers + [EGL_NONE], "plane 0 on its own", False)
         if len(frame.planes) > 1:
             fd1, offset1, pitch1 = frame.planes[1]
-            two = base + modifier_attributes + [EGL_DMA_BUF_PLANE1_FD_EXT, fd1,
-                                                EGL_DMA_BUF_PLANE1_OFFSET_EXT, offset1,
-                                                EGL_DMA_BUF_PLANE1_PITCH_EXT, pitch1, EGL_NONE]
-            import_image(two, "both planes as one image", True)
+            two = base + modifiers + [EGL_DMA_BUF_PLANE1_FD_EXT, fd1,
+                                      EGL_DMA_BUF_PLANE1_OFFSET_EXT, offset1,
+                                      EGL_DMA_BUF_PLANE1_PITCH_EXT, pitch1]
+            if modifiers:
+                # Every plane carries its own modifier attributes; plane 1 without them is EGL_BAD_MATCH even when
+                # plane 0 has them - and this two-plane import is exactly what mpv makes.
+                two += [EGL_DMA_BUF_PLANE1_MODIFIER_LO_EXT, low,
+                        EGL_DMA_BUF_PLANE1_MODIFIER_HI_EXT, high]
+            import_image(two + [EGL_NONE], "both planes as one image", True)
     if context:
         egl.eglMakeCurrent(dpy, None, None, None)
         egl.eglDestroyContext(dpy, ctypes.c_void_p(context))
@@ -624,7 +700,10 @@ def stage_dri3(facts, frame):
     if frame is None:
         say("no exported frame (stage va): nothing to import", 0)
         return
-    depth = 24 if not frame.bgra_like() else 32
+    frame = pixmap_frame(frame)
+    if frame is None:
+        return
+    depth = 32 if frame.bgra_like() else 24
     pixmap = dri3_pixmap_from_frame(facts, frame, depth)
     if pixmap is None:
         return
@@ -682,6 +761,9 @@ def stage_angle(facts, frame, angle_path):
     if frame is None:
         say("no exported frame (stage va): nothing to import", 0)
         return
+    frame = pixmap_frame(frame)
+    if frame is None:
+        return
     path = angle_path or find_angle()
     if not path:
         say("no ANGLE libEGL.so found (install Chrome, or pass --angle /path/to/libEGL.so)", 0)
@@ -715,7 +797,7 @@ def stage_angle(facts, frame, angle_path):
     say("EGL_EXT_image_dma_buf_import %s  <- what would make Chrome take the dma-buf path instead of this one"
         % ("present" if has_dmabuf else "ABSENT"), 0)
 
-    context = make_current(egl, dpy)
+    context, _desktop = make_current(egl, dpy)
     say("context is current" if context else "no context: eglBindTexImage needs one", 0)
 
     has_alpha = frame.bgra_like()
@@ -763,7 +845,7 @@ def stage_angle(facts, frame, angle_path):
         % texture.value, 0)
 
 
-def synthetic_frame(width, height):
+def synthetic_frame(width, height, why=None):
     """A plain BGRA buffer in memory, for when no decoded frame can be exported.
 
     It is not a dma-buf: only the X server's side of the import can be tested with it (it maps and copies whatever
@@ -782,9 +864,28 @@ def synthetic_frame(width, height):
     frame.width, frame.height = width, height
     frame.planes = [(fd, 0, pitch)]
     frame.modifier = DRM_FORMAT_MOD_INVALID
-    say("no decoded frame: using a plain memory buffer at %dx%u - the X server's side can be tested, EGL's cannot"
-        % (width, height), 0)
+    say(why or "no decoded frame: using a plain memory buffer at %dx%u - the X server's side can be tested, EGL's "
+        "cannot" % (width, height), 0)
     return frame
+
+
+def pixmap_frame(frame):
+    """The frame to hand to a 32bpp X pixmap, and a line to print when it is not the decoder's own.
+
+    An X pixmap from a dma-buf is 32 bits a pixel (tod-glamor.c: bpp 32, stride at least width*4) because the server
+    copies rows of it; an NV12 frame's rows are 1.5 bytes a pixel, so the server's BadAlloc is the correct answer for
+    that frame and not something to work around. Chrome never asks the X server to hold one: it asks the decoder for
+    ARGB and gets BGRA rows. The steps below test calls, not pixels, so any 32bpp buffer answers them.
+    """
+    if frame is None or frame.bgra_like():
+        return frame
+    row = "stride %u B against width*4 = %u B" % (frame.planes[0][2] if frame.planes else 0, frame.width * 4)
+    stand = synthetic_frame(frame.width, frame.height,
+                            "the exported frame is %s (%s): no 32bpp X pixmap can hold it, so this step uses a plain "
+                            "32bpp buffer in its place - Chrome's frame here is the driver's VA_RT_FORMAT_RGB32 VPP "
+                            "output (BGRA), which linux/hwvideo/va-probe.c exports"
+                            % (fourcc_name(frame.fourcc), row))
+    return stand
 
 
 def main():
@@ -800,25 +901,27 @@ def main():
     facts = {}
     if "x11" in stages or "va" in stages or "dri3" in stages or "angle" in stages:
         stage_x11(facts)
-    frame = stage_va(facts, arguments.width, arguments.height) if "va" in stages else None
+    decoded = stage_va(facts, arguments.width, arguments.height) if "va" in stages else None
     if not facts.get("display"):
-        # The frame and its export need no X; the X server's and EGL's side do. Over SSH (no display) run just "va".
-        for stage in ("dri3", "egl", "angle"):
+        # The frame, its export and Mesa's EGL dma-buf import need no X (EGL's surfaceless platform is the same
+        # import mpv makes); only the X server's side and ANGLE's need the display.
+        for stage in ("dri3", "angle"):
             if stage in stages:
                 say("\n%s: skipped, there is no X display to ask (the VA stage above needs none)" % stage, 0)
-        stages = [s for s in stages if s not in ("dri3", "egl", "angle")]
-    synthetic = frame is None and "dri3" in stages
-    if synthetic:
+        stages = [s for s in stages if s not in ("dri3", "angle")]
+    # The X server's and ANGLE's steps need a 32bpp frame, which they make for themselves when the decoder exported
+    # something else (pixmap_frame). Mesa's EGL needs the decoder's own dma-buf: a memory buffer is not one.
+    frame = decoded
+    if frame is None and stages:
         frame = synthetic_frame(arguments.width, arguments.height)
     if "dri3" in stages:
         stage_dri3(facts, frame)
-    if not synthetic:
-        if "egl" in stages:
-            stage_egl(facts, frame)
-        if "angle" in stages:
-            stage_angle(facts, frame, arguments.angle)
-    else:
-        say("\nthe EGL stages need the frame itself: play a video (/dev/kgsl-3d0) and run this again", 0)
+    if "egl" in stages and decoded is not None:
+        stage_egl(facts, decoded)
+    elif "egl" in stages:
+        say("\nthe egl stage needs the frame the driver exported: play a video (/dev/kgsl-3d0) and run this again", 0)
+    if "angle" in stages:
+        stage_angle(facts, frame, arguments.angle)
     print("\n== done", flush=True)
     return 0
 

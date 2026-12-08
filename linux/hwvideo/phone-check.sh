@@ -5,7 +5,8 @@
 #
 #   a) EGL on X11 has a GPU renderer, not llvmpipe: the DRI3 device an X client gets is a real GPU.
 #   b) DRI3 is there and DRI3Open hands a client a file descriptor - the call this X server answered BadMatch.
-#   c) mpv decodes on the phone's decoder: VA-API, no fallback, drawn through EGL.
+#   c) mpv decodes on the phone's decoder: VA-API, no fallback, drawn through EGL - and stays alive. A segfault after
+#      "Using hardware decoding" is a failure, not a pass: the frame's import is where it dies.
 #   d) Chrome with the GPU node named decodes every stream in hardware, drops almost nothing, keeps its GPU process.
 #      A frame that decodes but cannot become a GL texture is named as such: those frames go through the CPU, which is
 #      where a whole core of CPU and the dropped frames come from (linux/hwvideo/hwvideo-debug.sh names the call).
@@ -190,22 +191,24 @@ else
         --msg-level=vd=info,vo=info,vo/gpu=info "$clip" >"$mpv_log" 2>&1
     status=$?
     grep -iE 'using hardware decoding|using software decoding|fallback|VO: \[|error|failed' "$mpv_log" | evidence || true
-    if grep -qi 'using hardware decoding (vaapi)' "$mpv_log"; then
+    # A crash after "Using hardware decoding" is still a crash: it used to be reported as a pass because the decoder
+    # line came first, and the frame's import (the whole point of the check) is where it dies.
+    if [ "$status" -eq 139 ] || [ "$status" -eq 134 ]; then
+        fail "c) mpv started on the decoder and then crashed (status $status) on the frame's import"
+        evidence "$mpv_log" | tail -5
+        warn "   the stack: LD_PRELOAD of linux/hwvideo/segv-backtrace.c, or hwvideo-debug.sh's mpv section"
+    elif grep -qi 'using hardware decoding (vaapi)' "$mpv_log"; then
         if grep -qiE 'using software decoding|falling back|Falling back' "$mpv_log"; then
             fail "c) hardware decoding started and then fell back: $(grep -iE 'software decoding|falling back' "$mpv_log" | head -1)"
         elif [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
             fail "c) mpv did not stop after --length=8 (timeout, status $status)"
+        elif [ "$status" -ne 0 ]; then
+            fail "c) mpv exited $status after decoding in hardware: $(tail -2 "$mpv_log" | head -1)"
         else
             pass "c) $(grep -i 'using hardware decoding' "$mpv_log" | head -1)"
         fi
     else
-        # status 139 is the import (or the export) crashing inside mpv's own process: hwvideo-debug.sh runs it under
-        # gdb and prints the backtrace, which is the only thing that says which of the two.
-        if [ "$status" -eq 139 ]; then
-            fail "c) mpv died on the frame's import (status 139): the backtrace is in linux/hwvideo/hwvideo-debug.sh"
-        else
-            fail "c) mpv did not decode on the phone's decoder (status $status)"
-        fi
+        fail "c) mpv did not decode on the phone's decoder (status $status)"
         evidence "$mpv_log" | tail -20
     fi
 fi
@@ -270,6 +273,13 @@ else
     # it. When it cannot, it composites that frame through the CPU instead: that is where the dropped frames and the
     # whole core of CPU come from, and the lines below are the reason. hwvideo-debug.sh names the call that refuses.
     representations=$(grep -c 'OzoneImageBacking::ProduceSkiaGanesh failed to create GL representation' "$hw_log" 2>/dev/null)
+    # What the driver was asked for, and therefore which of Chrome's two paths ran: with GL on X11 it takes the
+    # AR24 (BGRA) route - a VA_RT_FORMAT_RGB32 surface per frame, filled by the driver's VPP - because its X11
+    # binding takes BGRA/BGRX pixmaps only. NV12 straight through needs EGL_EXT_image_dma_buf_import, which ANGLE's
+    # GLX backend does not have (native_pixmap_egl_x11_binding.cc, GetNativePixmapSupportType).
+    argb=$(grep -c 'create surfaces format=0x20000' "$hw_log" 2>/dev/null)
+    vpp=$(grep -c 'begin picture context=.* target=' "$hw_log" 2>/dev/null)
+    [ "${argb:-0}" -gt 0 ] && echo "   the decoder was asked for ARGB: $argb VA_RT_FORMAT_RGB32 surface(s), $vpp picture(s)"
     if [ "${representations:-0}" -gt 0 ]; then
         fail "d) every frame failed to become a GL texture ($representations times): the video runs through the CPU"
         grep -m1 'incompatible backing' "$hw_log" | sed -e 's/^/     /'
