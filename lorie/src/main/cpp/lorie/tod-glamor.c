@@ -12,6 +12,7 @@
 #include <dix-config.h>
 #include <android/log.h>
 #include <errno.h>
+#include <poll.h>
 #include <stdlib.h>
 #include <time.h>
 #include <stdio.h>
@@ -40,6 +41,12 @@ void lorieUnregisterBuffer(LorieBuffer* buffer);
 // Attese della GPU con un limite: girano sotto il lucchetto condiviso con l'app, una GPU che non
 // risponde non deve fermare tutto il server X (come il renderer, 100 ms e si prosegue).
 #define TOD_ATTESA_GPU_NS 100000000LL
+
+// XDesk: how long todScrivi waits for the client's GPU to be done with its dma-buf before reading it.
+// DMA_BUF_IOCTL_SYNC waits for the writer's fences without a limit and this copy runs in the X server,
+// under the lock it shares with the app: a client GPU that never signals must not stop the whole server
+// (buffer.c bounds the same wait with the same number; past it the copy goes ahead, see todScrivi).
+#define TOD_DMA_BUF_WAIT_MS 50
 
 // XDesk: where a Present of a client's image spends its time (TERMUX_X11_MISURA=1, written with tod-misura):
 // wall time of each step of todGlamorAggiorna, and of todGlamorPubblica, summed over 5 s
@@ -121,6 +128,7 @@ typedef struct {
     char *dati;             // inizio dell'immagine nella mappa
     CARD32 passo;           // byte per riga nel dma-buf
     int fd;                 // il dma-buf (per DMA_BUF_IOCTL_SYNC), -1 se non c'è
+    Bool syncScaduto;       // XDesk: the bounded wait for the client's GPU expired once, and was logged
     TodCopia copia[2];      // XDesk: the GPU's copies of a client's image
     int copie, mostrata;    // how many copies (0: none, the image is in memory), which one glamor uses
     AHardwareBuffer *ahb;   // an Android producer's frame (importAndroidFrame)
@@ -250,17 +258,39 @@ fallito:
     return FALSE;
 }
 
+// Waits, but not without a limit, for the client's GPU: poll() on the dma-buf tells whether its writers are done
+// (POLLIN), and the ioctl that would wait for the same fences itself has no bound. False: still busy after
+// TOD_DMA_BUF_WAIT_MS, and the caller reads anyway - the frame may be one that is still being drawn (a torn frame,
+// as before the sync was added) rather than the server stopped for good.
+static Bool todAspettaDmaBuf(int fd) {
+    struct pollfd pfd = { .fd = fd, .events = POLLIN };
+    int ret;
+    do {
+        ret = poll(&pfd, 1, TOD_DMA_BUF_WAIT_MS);
+    } while (ret == -1 && errno == EINTR);
+    return ret > 0;
+}
+
 // The client's image into a copy, all of it (see todGlamorAggiorna)
 static void todScrivi(TodMappa *m, TodCopia *c, int larghezza, int altezza, uint64_t *t) {
     struct dma_buf_sync s = { DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ };
     // la GPU del client potrebbe non aver finito di disegnare nel dma-buf: si aspetta (sincronizzazione implicita)
-    if (m->fd > 0)
+    Bool sync = m->fd > 0;
+    if (sync && !todAspettaDmaBuf(m->fd)) {
+        if (!m->syncScaduto) {
+            m->syncScaduto = TRUE;
+            log(ERROR, "tod-glamor: la GPU del client non ha finito con il dma-buf entro %d ms, si copia lo stesso "
+                       "(senza DMA_BUF_SYNC: il fotogramma può essere a metà)", TOD_DMA_BUF_WAIT_MS);
+        }
+        sync = FALSE;
+    }
+    if (sync)
         ioctl(m->fd, DMA_BUF_IOCTL_SYNC, &s);
     TOD_PASSO(TOD_SYNC, *t);
     for (int y = 0; y < altezza; y++)
         memcpy(c->dati + (size_t) y * c->passo * 4, m->dati + (size_t) y * m->passo, (size_t) larghezza * 4);
     TOD_PASSO(TOD_MEMCPY, *t);
-    if (m->fd > 0) {
+    if (sync) {
         s.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ;
         ioctl(m->fd, DMA_BUF_IOCTL_SYNC, &s);
     }
