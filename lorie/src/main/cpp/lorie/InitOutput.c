@@ -122,6 +122,9 @@ typedef struct {
     // walk a list the server thread is changing.
     volatile uint32_t vblank_pending;
     uint64_t current_msc;
+    // The vsync time current_msc counts (CLOCK_MONOTONIC, microseconds). Present is given the two as one pair,
+    // so a client's timebase is the refresh that has happened, not the moment the server read the clock.
+    uint64_t msc_ust;
 
     uint64_t gpuCopySerialCounter;
     uint64_t rootGpuCopyPending;
@@ -268,7 +271,11 @@ static Bool desktopRefreshEnabled(void) {
 // one callback chain. Only the server thread examines the X damage region.
 static unsigned desktopTicksLeft;
 static int frameClockIdle;
-static uint64_t lastMscTick;
+// Ticks the Choreographer's callback took but lorieRedraw has not counted yet, and the vsync time of the
+// last of them. The callback stamps a tick, the server thread counts it: a redraw that runs late still
+// reports the refresh its tick stood for.
+static uint32_t ticksPending;
+static uint64_t tickUst;
 
 static Bool lorieFramesNeeded(void) {
     return __atomic_load_n(&pvfb->vblank_pending, __ATOMIC_ACQUIRE) ||
@@ -775,14 +782,17 @@ static void lorieBlockHandler(__unused void *data, __unused void *timeout) {
 }
 
 // Present's media stream counter continues to describe elapsed refreshes even
-// while there are no callbacks. Keep the existing per-tick pacing while active.
+// while there are no callbacks. Keep the existing per-tick pacing while active,
+// with the timestamp moved on the same grid as the counter: the pair stays a pair.
 static uint64_t syncIdleMsc(uint64_t now) {
     if (!__atomic_load_n(&frameClockIdle, __ATOMIC_ACQUIRE) ||
-        !lastMscTick || !pvfb->vblank_interval || now <= lastMscTick)
+        !pvfb->msc_ust || !pvfb->vblank_interval || now <= pvfb->msc_ust)
         return 0;
-    uint64_t elapsed = (now - lastMscTick) / pvfb->vblank_interval;
+    uint64_t elapsed = (now - pvfb->msc_ust) / pvfb->vblank_interval;
+    if (!elapsed)
+        return 0;
     pvfb->current_msc += elapsed;
-    lastMscTick += elapsed * pvfb->vblank_interval;
+    pvfb->msc_ust += elapsed * pvfb->vblank_interval;
     return elapsed;
 }
 
@@ -793,11 +803,20 @@ static Bool lorieRedraw(__unused ClientPtr pClient, __unused void *closure) {
 
     pvfb->awaitRootDamage = FALSE;
     lorieRequestLockRelease();
+    // Present's clock: the ticks this redraw stands for, each stamped with the vsync it was taken at -- not
+    // with the moment this work proc finally ran, which is what Present would otherwise time its whole
+    // timebase from. One redraw after a stall counts every tick queued behind it.
+    unsigned ticks = __atomic_exchange_n(&ticksPending, 0, __ATOMIC_ACQ_REL);
+    uint64_t ust = tickUst;
     uint64_t now = GetTimeInMicros();
-    if (!syncIdleMsc(now))
-        pvfb->current_msc++;
+    if (!ticks) {
+        ticks = 1;
+        ust = now;
+    }
+    syncIdleMsc(now);
+    pvfb->current_msc += ticks;
+    pvfb->msc_ust = ust;
     __atomic_store_n(&frameClockIdle, 0, __ATOMIC_RELEASE);
-    lastMscTick = now;
     loriePerformVblanks();
 
     lorieGrantFrame(&pvfb->state->waitForNextFrame);
@@ -1259,6 +1278,10 @@ void lorieChoreographerFrameCallback(long t, __unused AChoreographer* d) {
         uint64_t now = t > 0 ? (uint64_t) t / 1000 : GetTimeInMicros();
         if (now - lastTick >= pvfb->vblank_interval - pvfb->vblank_interval / 8) {
             lastTick = now;
+            // The vsync this tick counts is the one the callback was made for: lorieRedraw hands it to Present
+            // unchanged (on the server thread, after this), and advances the counter by the ticks queued here.
+            tickUst = now;
+            __atomic_add_fetch(&ticksPending, 1, __ATOMIC_RELEASE);
             if (__atomic_load_n(&desktopTicksLeft, __ATOMIC_ACQUIRE))
                 __atomic_sub_fetch(&desktopTicksLeft, 1, __ATOMIC_ACQ_REL);
             QueueWorkProc(lorieRedraw, NULL, NULL);
@@ -1464,8 +1487,10 @@ static RRCrtcPtr loriePresentGetCrtc(WindowPtr w) {
 }
 
 static int loriePresentGetUstMsc(__unused RRCrtcPtr crtc, uint64_t *ust, uint64_t *msc) {
-    *ust = GetTimeInMicros();
-    syncIdleMsc(*ust);
+    // The pair, unchanged: the vsync time the counter counts, not the moment of this call. A client that
+    // samples the clock twice with no tick between gets the same answer, which is what its timebase assumes.
+    syncIdleMsc(GetTimeInMicros());
+    *ust = pvfb->msc_ust;
     *msc = pvfb->current_msc;
     return Success;
 }
@@ -1503,7 +1528,7 @@ static void loriePerformVblanks(void) {
     struct vblank *vblank, *tmp;
     xorg_list_for_each_entry_safe(vblank, tmp, &pvfb->vblank_queue, link) {
         if (vblank->msc <= pvfb->current_msc) {
-            present_event_notify(vblank->id, GetTimeInMicros(), pvfb->current_msc);
+            present_event_notify(vblank->id, pvfb->msc_ust, pvfb->current_msc);
             xorg_list_del(&vblank->link);
             free (vblank);
             __atomic_sub_fetch(&pvfb->vblank_pending, 1, __ATOMIC_RELEASE);
@@ -1688,7 +1713,7 @@ Bool loriePresentFlip(__unused RRCrtcPtr crtc, __unused uint64_t event_id, __unu
     return TRUE;
 }
 
-void loriePresentAfterFlip(__unused RRCrtcPtr crtc, uint64_t event_id, uint64_t ust, uint64_t target_msc, __unused PixmapPtr pixmap) {
+void loriePresentAfterFlip(__unused RRCrtcPtr crtc, uint64_t event_id, __unused uint64_t ust, uint64_t target_msc, __unused PixmapPtr pixmap) {
     // X server was patched to call this function right after finishing all present_flip shenanigans
     // Since we do not invoke DRM API or anything similar we do not need to implement this as callback
     // For some reason calling present_event_notify in BlockHandler or as QueueWorkProc/eventfd callback
@@ -1696,9 +1721,11 @@ void loriePresentAfterFlip(__unused RRCrtcPtr crtc, uint64_t event_id, uint64_t 
     static BoxRec box = { 0, 0, 1, 1 }; // lorieRedraw only checks if it is empty or not.
     RegionReset(DamageRegion(pvfb->damage), &box);
     syncIdleMsc(GetTimeInMicros());
-    if (pvfb->current_msc < target_msc)
+    if (pvfb->current_msc < target_msc) {
         pvfb->current_msc++;
-    present_event_notify(event_id, ust, pvfb->current_msc);
+        pvfb->msc_ust += pvfb->vblank_interval;
+    }
+    present_event_notify(event_id, pvfb->msc_ust, pvfb->current_msc);
 }
 
 void loriePresentUnflip(__unused ScreenPtr screen, uint64_t event_id) {
