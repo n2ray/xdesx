@@ -19,7 +19,7 @@ set -u
 # until it is filled in nothing is installed (linux/hwvideo/README.md, "The system Mesa", says how to publish).
 MESA_ID=2026-12-08-b84f02a451-xdesk1
 MESA_URL=https://github.com/n2ray/mesa-for-android-container/releases/download/xdesk-mesa-2026-12-08-b84f02a451-xdesk1/mesa-for-android-container_27.0.0-devel-20261025-r2-xdesk1_ubuntu_resolute_arm64.tar.gz
-MESA_SHA=PENDING    # 64 hex digits from the release's sha256sums.txt, filled in after publishing
+MESA_SHA=d13eeac4f75571f687063f814425c46becd0ccb5d707a043f09e4931b20b68c0
 VA_ID=b67039566476
 VA_URL=https://github.com/n2ray/mesa-for-android-container/releases/download/xdesk-2026-11-22-b67039566476/termuxva_drv_video.so
 VA_SHA=9299ac1978dd2b0c6f36ed4748a19109552375882eef460db3a0ef5c7de2c14b
