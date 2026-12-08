@@ -75,7 +75,9 @@ final class MacLan {
     static String probeKey(InetAddress a) throws Exception {
         try (Socket s = new Socket()) {
             s.connect(new InetSocketAddress(a, 5900), PROBE_MS);
-            s.setSoTimeout(PROBE_MS * 2);
+            // A Mac whose sharing service slept answers its banner late (DirectSession wakes it first for the
+            // same reason): reachable within PROBE_MS, then up to 4 s for the key
+            s.setSoTimeout(4000);
             DataInputStream in = new DataInputStream(s.getInputStream());
             OutputStream out = s.getOutputStream();
             byte[] version = new byte[12];

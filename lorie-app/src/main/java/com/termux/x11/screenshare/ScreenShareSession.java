@@ -357,7 +357,6 @@ public final class ScreenShareSession {
 
     private void rendered(MediaCodec c, long pts, long ns) {
         if (pts <= 0) return;
-        lastFrameMs = android.os.SystemClock.uptimeMillis();
         long delivered = System.nanoTime();
         if (traceFrames) Log.d(TRACE_TAG,"render id="+System.identityHashCode(c)+" pts="+pts+" rendered="+ns+" callback="+delivered);
         PictureListener l;
@@ -411,6 +410,9 @@ public final class ScreenShareSession {
                     if (!end && info.size > 0) {
                         long submit=System.nanoTime();
                         c.releaseOutputBuffer(idx, submit);
+                        // Every picture passes here; onFrameRendered reports only some on this phone (the cover came
+                        // up with pictures still arriving)
+                        lastFrameMs = android.os.SystemClock.uptimeMillis();
                         if (traceFrames) {
                             long released=System.nanoTime();
                             Log.d(TRACE_TAG,"out id="+System.identityHashCode(c)+" pts="+info.presentationTimeUs+
