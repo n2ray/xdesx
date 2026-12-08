@@ -67,10 +67,11 @@ drm.drmFreeDevices.argtypes = [ctypes.POINTER(ctypes.POINTER(Device)), ctypes.c_
 devices = (ctypes.POINTER(Device) * 8)()
 count = drm.drmGetDevices2(0, devices, 8)
 assert count >= 0, "drmGetDevices2: %d" % count
-found = [d.contents for d in devices[:count] if d and d.contents.nodes[2] == b"/dev/kgsl-3d0"]
+# Read what is needed before drmFreeDevices: the structures are libdrm's memory
+found = [d.contents.bustype for d in devices[:count] if d and d.contents.nodes[2] == b"/dev/kgsl-3d0"]
 drm.drmFreeDevices(devices, count)
 assert found, "not among %d device(s)" % count
-assert found[0].bustype == 0, "bustype %d" % found[0].bustype   # DRM_BUS_PCI
+assert found[0] == 0, "bustype %d" % found[0]   # DRM_BUS_PCI
 PY
 # And libva with nothing in its environment at all: the node's name (drmGetVersion, "kgsl") is the driver it looks for,
 # this package's driver is there under that name, and it has the entry point this libva asks for. The init fails here
