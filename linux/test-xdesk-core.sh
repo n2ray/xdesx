@@ -76,7 +76,7 @@ PY
 # And libva with nothing in its environment at all: the node's name (drmGetVersion, "kgsl") is the driver it looks for,
 # this package's driver is there under that name, and it has the entry point this libva asks for. The init fails here
 # and only here: the driver the facade opens is the one xdesk-gpu downloads.
-apt-get install -y -q --no-install-recommends libva-utils >/dev/null
+apt-get install -y -q --no-install-recommends vainfo >/dev/null
 unset LIBVA_DRIVER_NAME LIBVA_DRIVERS_PATH
 vainfo --display drm --device /dev/kgsl-3d0 >/tmp/vainfo 2>&1 || true
 grep -q 'Trying to open .*kgsl_drv_video\.so' /tmp/vainfo && ok "vainfo: libva names the driver after the node" || no "vainfo: $(cat /tmp/vainfo)"
