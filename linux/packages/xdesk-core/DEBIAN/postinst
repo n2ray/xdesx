@@ -44,6 +44,7 @@ if [ "$1" = triggered ]; then vblank; rootway; hwvideo; /usr/lib/xdesk/xdesk-gpu
 [ "$1" = configure ] || exit 0
 OLD=$2
 vblank
+hwvideo
 
 # The desktop's user: xdesk (1000), in the groups sudo, audio, video. The Ubuntu image's own "ubuntu" (1000) becomes
 # it. XDesk binds the home it keeps at /home/xdesk; a new one (the image) starts from /etc/skel
