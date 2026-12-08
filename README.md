@@ -10,11 +10,11 @@ Install **xdesx.apk** on an ARM64 phone running Android 11 or later. The APK inc
 
 To run Linux apps, download the optional Ubuntu core from **Global Settings → Linux**.
 
-## Phone desktop in 0.3.6
+## Phone desktop in 0.3.7
 
-The phone desktop reconnects to open Ubuntu windows after ADB restarts. Android-mounted USB drives now appear by name in Thunar and under `/mnt/usb`. Launching Ubuntu apps skips a redundant storage lookup.
+Text is larger and sharper: new UI sizes up to 300%, a choice of upscaler (Sharp, FSR) below native render, the phone's own UI font, HiDPI icons for GTK programs and an optional small-text font. Mac Screen Sharing keeps its proportions in portrait and recovers after a long absence. Ubuntu's sound no longer clicks.
 
-Use the desktop on the phone at its full refresh rate or move it to an external display, in portrait or landscape. Every screen remembers its own render resolution, UI size, frame rate limit (Auto / 30 / 60 / 120) and window positions. Mac Screen Sharing and Android apps fullscreen follow the size of the current screen. When nobody sees the desktop, Linux apps slow to 5 frames per second and keep running. Ubuntu's sound runs on PipeWire, and the phone's microphone and cameras work in Linux programs such as browsers and video calls. A new Ubuntu installs with everything it needs and opens programs at once. [0.3.6 release notes](release-notes/xdesx-0.3.6.md)
+Use the desktop on the phone at its full refresh rate or move it to an external display, in portrait or landscape. Every screen remembers its own render resolution, UI size, frame rate limit (Auto / 30 / 60 / 120) and window positions. Mac Screen Sharing and Android apps fullscreen follow the size of the current screen. When nobody sees the desktop, Linux apps slow to 5 frames per second and keep running. Ubuntu's sound runs on PipeWire, and the phone's microphone and cameras work in Linux programs such as browsers and video calls. A new Ubuntu installs with everything it needs and opens programs at once. [0.3.7 release notes](release-notes/xdesx-0.3.7.md)
 
 ## Ubuntu graphics and games
 
@@ -28,7 +28,7 @@ Import a tested profile by desktop ID or Steam AppID, review its device and depe
 2. Extract the FEX image for x86 libraries and make it available at `/usr/share/guestos/fex-mesa`. Install Valve’s ARM64 Steam client in `~/.local/share/Steam`, then launch it from that desktop and let it update. [Copyable installation commands](docs/steam.md#install)
 3. If you want DroidDeck-Proton, exit Steam, verify the ARM64 tarball with its SHA-512 file, and extract it directly into `~/.local/share/Steam/compatibilitytools.d/`. The archive creates its own folder. Restart Steam and choose **Library → game → Properties → Compatibility → Force the use of a specific Steam Play compatibility tool → DroidDeck-Proton 11-14.2**. Steam’s ARM64 Proton Experimental is also an option.
 
-**Downloads** · [xdesx 0.3.6 APK](https://github.com/n2ray/xdesx/releases/download/v0.3.6/xdesx.apk) · [Ubuntu core r2](https://github.com/n2ray/xdesx/releases/download/xdesx-ubuntu-apps-r2/xdesx-ubuntu-apps-arm64.tar.gz) · [Steam ARM64 ZIP](https://client-update.steamstatic.com/bins_linuxarm64_linuxarm64.zip.c13c3c67a90a36b03e371fa4604e85c799513b69) · [FEX Ubuntu 24.04 SquashFS](https://rootfs.fex-emu.gg/Ubuntu_24_04/2026-08-11/Ubuntu_24_04.sqsh) · [DroidDeck-Proton 11-14.2 ARM64](https://github.com/Droid-Deck/DroidDeck-Proton/releases/download/DroidDeck-Proton-11-14.2/DroidDeck-Proton-11-14.2-aarch64.tar.gz) · [SHA-512](https://github.com/Droid-Deck/DroidDeck-Proton/releases/download/DroidDeck-Proton-11-14.2/DroidDeck-Proton-11-14.2-aarch64.sha512sum)
+**Downloads** · [xdesx 0.3.7 APK](https://github.com/n2ray/xdesx/releases/download/v0.3.7/xdesx.apk) · [Ubuntu core r2](https://github.com/n2ray/xdesx/releases/download/xdesx-ubuntu-apps-r2/xdesx-ubuntu-apps-arm64.tar.gz) · [Steam ARM64 ZIP](https://client-update.steamstatic.com/bins_linuxarm64_linuxarm64.zip.c13c3c67a90a36b03e371fa4604e85c799513b69) · [FEX Ubuntu 24.04 SquashFS](https://rootfs.fex-emu.gg/Ubuntu_24_04/2026-08-11/Ubuntu_24_04.sqsh) · [DroidDeck-Proton 11-14.2 ARM64](https://github.com/Droid-Deck/DroidDeck-Proton/releases/download/DroidDeck-Proton-11-14.2/DroidDeck-Proton-11-14.2-aarch64.tar.gz) · [SHA-512](https://github.com/Droid-Deck/DroidDeck-Proton/releases/download/DroidDeck-Proton-11-14.2/DroidDeck-Proton-11-14.2-aarch64.sha512sum)
 
 ## Desktop architecture
 

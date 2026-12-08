@@ -452,7 +452,13 @@ static void settings_contents(Panel *p) {
     gtk_box_pack_start(GTK_BOX(view),p->count_label,FALSE,FALSE,4);
     setting_row(view,T("安卓应用窗口上限"),"limit",limits,ls,5,&p->limit);
     view=settings_card(page(p,"about",T("关于与诊断")));
-    gtk_box_pack_start(GTK_BOX(view),gtk_label_new("xdesx · xfwm4 4.20.0 · xfce4-panel 4.20"),FALSE,FALSE,2);
+    g_autofree gchar *version=NULL;
+    g_file_get_contents("run/xdesx-version",&version,NULL,NULL);
+    if(version)g_strstrip(version);
+    g_autofree gchar *about=g_strdup_printf("xdesx %s · xfwm4 4.20.0 · xfce4-panel 4.20",version&&*version?version:"");
+    GtkWidget *about_label=gtk_label_new(about);
+    gtk_label_set_selectable(GTK_LABEL(about_label),TRUE);
+    gtk_box_pack_start(GTK_BOX(view),about_label,FALSE,FALSE,2);
     GtkWidget *credits=gtk_expander_new(T("开源项目致谢"));
     gtk_box_pack_start(GTK_BOX(view),credits,FALSE,FALSE,4);
     gchar *projects=NULL;

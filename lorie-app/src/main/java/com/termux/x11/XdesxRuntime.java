@@ -227,6 +227,7 @@ final class XdesxRuntime {
         // Sarasa UI SC first when the user downloaded it (UiFont, Settings, Appearance): hinted for small screen text
         final String UI_FONTS="<family>Sarasa UI SC</family><family>MiSans Latin VF</family><family>Noto Sans CJK SC</family><family>MiSans VF</family>"
             +"<family>HarmonyOS Sans SC</family><family>OPlusSans 3.0</family><family>Roboto</family>";
+        text("run/xdesx-version",com.termux.x11.BuildConfig.VERSION_NAME);  // the About page shows it
         text("fonts.conf","<fontconfig><dir>"+dir+"/share/fonts</dir><dir>/system/fonts</dir><dir>/product/fonts</dir>"
             +"<alias binding=\"strong\"><family>sans-serif</family><prefer>"+UI_FONTS+"</prefer></alias>"
             // GTK and xfwm4 ask for "Sans", which only Ubuntu's conf.d makes sans-serif; there is none here
