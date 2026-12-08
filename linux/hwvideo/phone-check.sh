@@ -7,6 +7,8 @@
 #   b) DRI3 is there and DRI3Open hands a client a file descriptor - the call this X server answered BadMatch.
 #   c) mpv decodes on the phone's decoder: VA-API, no fallback, drawn through EGL.
 #   d) Chrome with the GPU node named decodes every stream in hardware, drops almost nothing, keeps its GPU process.
+#      A frame that decodes but cannot become a GL texture is named as such: those frames go through the CPU, which is
+#      where a whole core of CPU and the dropped frames come from (linux/hwvideo/hwvideo-debug.sh names the call).
 #   e) The same Chrome without the node (expected to fail until discovery finds it): the line that says why.
 #
 # Needs: ~/cbt/v.mp4 (1080p H.264) and ~/cbt/t.html, which logs "HWDEC <codec> <true|false>" and
@@ -197,7 +199,13 @@ else
             pass "c) $(grep -i 'using hardware decoding' "$mpv_log" | head -1)"
         fi
     else
-        fail "c) mpv did not decode on the phone's decoder (status $status)"
+        # status 139 is the import (or the export) crashing inside mpv's own process: hwvideo-debug.sh runs it under
+        # gdb and prints the backtrace, which is the only thing that says which of the two.
+        if [ "$status" -eq 139 ]; then
+            fail "c) mpv died on the frame's import (status 139): the backtrace is in linux/hwvideo/hwvideo-debug.sh"
+        else
+            fail "c) mpv did not decode on the phone's decoder (status $status)"
+        fi
         evidence "$mpv_log" | tail -20
     fi
 fi
@@ -253,9 +261,21 @@ else
     decodes=$(hwdec_lines "$hw_log")
     video=$(video_line "$hw_log")
     echo "   CPU: $held % of one core"
+    renderer=$(grep -oE '"RENDERER [^"]+' "$hw_log" | head -1)
+    [ -n "$renderer" ] && echo "   ${renderer#\"}"
     [ -n "$decodes" ] && echo "$decodes" | evidence
     [ -n "$video" ] && echo "   $video"
     problems=0
+    # The frame the decoder produced is a dma-buf, and Chrome has to turn it into a GL texture once per frame to draw
+    # it. When it cannot, it composites that frame through the CPU instead: that is where the dropped frames and the
+    # whole core of CPU come from, and the lines below are the reason. hwvideo-debug.sh names the call that refuses.
+    representations=$(grep -c 'OzoneImageBacking::ProduceSkiaGanesh failed to create GL representation' "$hw_log" 2>/dev/null)
+    if [ "${representations:-0}" -gt 0 ]; then
+        fail "d) every frame failed to become a GL texture ($representations times): the video runs through the CPU"
+        grep -m1 'incompatible backing' "$hw_log" | sed -e 's/^/     /'
+        warn "   which call refuses, and what the frame is: linux/hwvideo/hwvideo-debug.sh"
+        problems=1
+    fi
     [ -n "$decodes" ] || { fail "d) no HWDEC line: the page did not run, or it is not at $page"; problems=1; }
     if [ -n "$decodes" ] && echo "$decodes" | grep -q false; then
         fail "d) not every stream decoded in hardware: $(echo "$decodes" | grep false | tr '\n' ' ')"; problems=1
