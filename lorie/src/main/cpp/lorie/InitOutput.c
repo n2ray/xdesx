@@ -44,6 +44,10 @@
 #include "drm_fourcc.h"
 #include "opaque.h"
 #include "propertyst.h"
+#include "extension.h"
+#ifdef XF86VIDMODE
+#include <X11/extensions/xf86vmproto.h>
+#endif
 
 #include "lorie.h"
 
@@ -1148,6 +1152,7 @@ static Bool lorieRRScreenSetSize(ScreenPtr pScreen, CARD16 width, CARD16 height,
     SetRootClip(pScreen, ROOT_CLIP_FULL);
 
     RRScreenSizeNotify(pScreen);
+    lorieVidModeUpdate(pScreen, pvfb->root.framerate);
     update_desktop_dimensions();
     pvfb->state->cursor.moved = TRUE;
     lorieRequestDesktopFrame();
@@ -1169,9 +1174,12 @@ static Bool lorieRRScreenSetSize(ScreenPtr pScreen, CARD16 width, CARD16 height,
     return TRUE;
 }
 
-static Bool lorieRRCrtcSet(unused ScreenPtr pScreen, RRCrtcPtr crtc, RRModePtr mode, int x, int y,
+static Bool lorieRRCrtcSet(ScreenPtr pScreen, RRCrtcPtr crtc, RRModePtr mode, int x, int y,
                Rotation rotation, int numOutput, RROutputPtr *outputs) {
-    return (crtc && mode) ? RRCrtcNotify(crtc, mode, x, y, rotation, NULL, numOutput, outputs) : FALSE;
+    if (!crtc || !mode || !RRCrtcNotify(crtc, mode, x, y, rotation, NULL, numOutput, outputs))
+        return FALSE;
+    lorieVidModeUpdate(pScreen, pvfb->root.framerate);
+    return TRUE;
 }
 
 static Bool lorieRRGetInfo(unused ScreenPtr pScreen, Rotation *rotations) {
@@ -1313,6 +1321,7 @@ static Bool lorieScreenInit(ScreenPtr pScreen, unused int argc, unused char **ar
           || !fbPictureInit(pScreen, 0, 0)
           || !(todGlamorAttivo() ? todGlamorPrepara(pScreen) || lorieWithoutGlamor(pScreen) : exaDriverInit(pScreen, &lorieExa))   // tod
           || !lorieRandRInit(pScreen)
+          || !lorieVidModeInit(pScreen, pvfb->root.framerate)
           || !miPointerInitialize(pScreen, &loriePointerSpriteFuncs, &loriePointerCursorFuncs, TRUE)
           || !fbCreateDefColormap(pScreen)
           || !present_screen_init(pScreen, &loriePresentInfo))
@@ -1393,6 +1402,7 @@ void lorieConfigureNotify(int width, int height, int framerate, int frameCap, in
         log(INFO, "X screen frame rate %d", framerate);
         pvfb->root.framerate = framerate;
         pvfb->vblank_interval = 1000000 / pvfb->root.framerate;
+        lorieVidModeUpdate(pScreen, pvfb->root.framerate);
     }
 
     // The cap in force is the paced rate whenever a limit holds (the app sends min(display rate, limit) for both)
@@ -1428,6 +1438,14 @@ void InitOutput(ScreenInfo * screen_info, int argc, char **argv) {
     xorgGlxCreateVendor();
     lorieInitClipboard();
     lorieInitWindows();
+#ifdef XF86VIDMODE
+    if (serverGeneration == 1) {
+        static const ExtensionModule lorieExtensions[] = {
+            { lorieVidModeExtensionInit, XF86VIDMODENAME, NULL },
+        };
+        LoadExtensionList(lorieExtensions, ARRAY_SIZE(lorieExtensions), TRUE);
+    }
+#endif
 
     if (-1 == AddScreen(lorieScreenInit, argc, argv)) {
         FatalError("Couldn't add screen\n");

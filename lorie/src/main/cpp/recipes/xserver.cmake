@@ -285,6 +285,7 @@ add_library(Xlorie SHARED
         "lorie/shm/shmem.c"
         "lorie/clipboard.c"
         "lorie/xwindows.c"
+        "lorie/vidmode.c"
         "lorie/InitOutput.c"
         "lorie/InitInput.c"
         "lorie/InputXKB.c"
