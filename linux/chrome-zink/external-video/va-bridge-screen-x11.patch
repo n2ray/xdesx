@@ -1,0 +1,66 @@
+diff --git a/src/gallium/frontends/va/context.c b/src/gallium/frontends/va/context.c
+index fbfb128a..ce2e9eb5 100644
+--- a/src/gallium/frontends/va/context.c
++++ b/src/gallium/frontends/va/context.c
+@@ -159,8 +159,17 @@ VA_DRIVER_INIT_FUNC(VADriverContextP ctx)
+       return VA_STATUS_ERROR_UNIMPLEMENTED;
+    case VA_DISPLAY_GLX:
+    case VA_DISPLAY_X11:
++      /* A session that named a bridge backend (TERMUX_VA_GPU_BACKEND=kgsl|sw) gets the bridge's own screen first: its
++       * frames are dma-heap/linear buffers the bridge allocates and exports itself.  Building one from the X server's
++       * DRI3 fd instead lands on the *display* driver (MESA_LOADER_DRIVER_OVERRIDE=zink), and there
++       * resource_from_handle refuses the LINEAR dma-buf import and resource_get_handle reports size 0 with
++       * DRM_FORMAT_MOD_INVALID: Chrome's DRI3 PixmapFromBuffer then refuses every frame (AllocError) and mpv dies in
++       * the same export.  Before DRI3Open answered clients, vl_dri3_screen_create failed and the bridge's own screen
++       * was used anyway, which is why this only appeared once the server stopped refusing. */
++      if (tva_bridge_active() && tva_bridge_owns_screen())
++         drv->vscreen = tva_bridge_vscreen_create(-1, false);
+ #ifdef GALLIUM_ZINK
+-      if (zink)
++      if (!drv->vscreen && zink)
+          drv->vscreen = vl_kopper_screen_create_x11(ctx->native_dpy, ctx->x11_screen);
+ #endif
+       if (!drv->vscreen)
+diff --git a/src/gallium/frontends/va/tva_bridge.c b/src/gallium/frontends/va/tva_bridge.c
+index 018df0b2..508ad9a9 100644
+--- a/src/gallium/frontends/va/tva_bridge.c
++++ b/src/gallium/frontends/va/tva_bridge.c
+@@ -130,6 +130,20 @@ bool tva_bridge_active(void)
+     return def && stat(def, &st) == 0 && S_ISSOCK(st.st_mode);
+ }
+ 
++/* True when the session named a backend only the bridge can provide: `kgsl` (KGSL directly, no DRM render node,
++ * dma-heap buffers) or `sw` (llvmpipe).  For those the bridge's own vscreen is the one the frames were designed for.
++ * An X11 screen built from the server's DRI3 fd is the *display* driver instead (MESA_LOADER_DRIVER_OVERRIDE=zink on
++ * XDesk), and on zink resource_from_handle refuses the LINEAR dma-buf import, so vaExportSurfaceHandle falls back to
++ * per-plane resources and reports two objects of size 0 with DRM_FORMAT_MOD_INVALID - an export no importer can use
++ * (Chrome's DRI3 PixmapFromBuffer answers AllocError for every frame; mpv dies in the same export). */
++bool tva_bridge_owns_screen(void)
++{
++    const char *backend = os_get_option("TERMUX_VA_GPU_BACKEND");
++    if (!backend || !*backend)
++        return false;
++    return strcmp(backend, "kgsl") == 0 || strcmp(backend, "sw") == 0;
++}
++
+ static bool
+ tva_dbg(void)
+ {
+diff --git a/src/gallium/frontends/va/tva_bridge.h b/src/gallium/frontends/va/tva_bridge.h
+index c62f6185..df30b135 100644
+--- a/src/gallium/frontends/va/tva_bridge.h
++++ b/src/gallium/frontends/va/tva_bridge.h
+@@ -40,6 +40,13 @@ extern "C" {
+  */
+ bool tva_bridge_active(void);
+ 
++/* Whether the session named a backend the bridge must provide its own screen
++ * for (`TERMUX_VA_GPU_BACKEND=kgsl` or `sw`).  On X11 that screen is otherwise
++ * built from the server's DRI3 fd, which is the display driver (zink over
++ * Turnip): its surfaces cannot take the bridge's LINEAR dma-buf import and are
++ * exported as planes with size 0 / DRM_FORMAT_MOD_INVALID. */
++bool tva_bridge_owns_screen(void);
++
+ /* Complete AVC/HEVC decoder output before VA context teardown releases its
+  * codec reference. Called on the application thread with drv->mutex held. */
+ void tva_bridge_finish_decode(struct pipe_video_codec *codec);
