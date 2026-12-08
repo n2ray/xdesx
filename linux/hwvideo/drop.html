@@ -1,0 +1,100 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>drop</title>
+<style>html,body{margin:0;background:#111;overflow:hidden}video{width:100vw;height:100vh;display:block}</style>
+</head><body>
+<video id="v" src="v.mp4" muted loop playsinline autoplay></video>
+<script>
+// What this page is for: the three clocks that decide whether a video frame is shown or thrown away.
+//
+//   MEDIA  frames the decoder produced          (getVideoPlaybackQuality().totalVideoFrames)
+//   VRF    frames the compositor actually put on screen (requestVideoFrameCallback, once per shown frame)
+//   RAF    the compositor's own begin-frame clock (requestAnimationFrame, once per composited frame)
+//
+// Blink drops a frame when the composite it was meant for is late (video_renderer_algorithm.cc, Render's
+// deadline); droppedVideoFrames counts those. The three rates tell the three cases apart without guessing:
+//   RAF < 60 while VRF stays at 60   - the compositor is missing its own deadlines (GPU work, present)
+//   VRF < 60 while RAF stays at 60   - frames arrive late or are dropped before compositing (decode, import)
+//   MEDIA at 60 with VRF at 57       - decoding is fine, presentation is not
+// Every 5 s one line of each kind; a FINAL line after ${SECS:-20} s sums the run up for the shell script.
+//
+// Hash: #rate=0.5 plays at half speed, #secs=20 sets the run's length.
+const opt = new URLSearchParams(location.hash.replace(/^#/, ''));
+const rate = parseFloat(opt.get('rate') || '1');
+const secs = parseFloat(opt.get('secs') || '20');
+const v = document.getElementById('v');
+const say = (...a) => console.log(...a);
+
+function stats(a) {                       // sorted copy: [median, p95, max]
+    if (!a.length) return [0, 0, 0];
+    const s = a.slice().sort((x, y) => x - y);
+    const at = p => s[Math.min(s.length - 1, Math.floor(p * s.length))];
+    return [at(0.5), at(0.95), s[s.length - 1]];
+}
+
+// RAF: the compositor's clock. A gap over 25 ms is a missed begin-frame (16.7 ms nominal).
+let rafN = 0, rafT0 = performance.now(), rafLast = 0, rafGaps = [], rafLong = 0, rafTotal = 0;
+function raf(now) {
+    rafTotal++;
+    if (rafLast && now > rafLast) {
+        const d = now - rafLast;
+        rafGaps.push(d);
+        if (d > 25) rafLong++;
+    }
+    rafLast = now;
+    if (++rafN >= 1 && now - rafT0 >= 5000) {
+        const [p50, p95, max] = stats(rafGaps);
+        say('RAF fps=' + (rafN * 1000 / (now - rafT0)).toFixed(1) + ' n=' + rafN +
+            ' p50=' + p50.toFixed(1) + ' p95=' + p95.toFixed(1) + ' max=' + max.toFixed(1) +
+            ' over25ms=' + rafLong);
+        rafN = 0; rafT0 = now; rafGaps = []; rafLong = 0;
+    }
+    requestAnimationFrame(raf);
+}
+
+// VRF: frames that reached the screen. The interval between them is the presented cadence.
+let vrfN = 0, vrfT0 = performance.now(), vrfLast = 0, vrfGaps = [], vrfLong = 0, vrfTotal = 0;
+function vrf(now, meta) {
+    vrfTotal++;
+    if (vrfLast && now > vrfLast) {
+        const d = now - vrfLast;
+        vrfGaps.push(d);
+        if (d > 25) vrfLong++;
+    }
+    vrfLast = now;
+    if (now - vrfT0 >= 5000) {
+        const [p50, p95, max] = stats(vrfGaps);
+        say('VRF fps=' + (vrfN * 1000 / (now - vrfT0)).toFixed(1) + ' n=' + vrfN +
+            ' p50=' + p50.toFixed(1) + ' p95=' + p95.toFixed(1) + ' max=' + max.toFixed(1) +
+            ' over25ms=' + vrfLong + ' presented=' + meta.presentedFrames);
+        vrfN = 0; vrfT0 = now; vrfGaps = []; vrfLong = 0;
+    }
+    v.presentedFrames = meta.presentedFrames;
+    if ('requestVideoFrameCallback' in v) v.requestVideoFrameCallback(vrf);
+}
+
+// MEDIA: what the decoder handed over, and what Blink says it threw away.
+let lastTotal = 0, lastDropped = 0;
+const media = setInterval(() => {
+    const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : {};
+    const total = q.totalVideoFrames || 0, dropped = q.droppedVideoFrames || 0;
+    say('VIDEO total ' + total + ' dropped ' + dropped +
+        ' rate=' + (total - lastTotal) + '/5s dropped+' + (dropped - lastDropped) +
+        ' decodedFps=' + ((total - lastTotal) / 5).toFixed(1));
+    lastTotal = total; lastDropped = dropped;
+}, 5000);
+
+v.playbackRate = rate;
+v.play().catch(e => say('PLAY failed ' + e.name + ': ' + e.message));
+v.addEventListener('error', () => say('VIDEO error ' + (v.error && v.error.message)));
+if ('requestVideoFrameCallback' in v) v.requestVideoFrameCallback(vrf);
+requestAnimationFrame(raf);
+
+setTimeout(() => {
+    const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : {};
+    say('FINAL rate=' + rate + ' secs=' + secs +
+        ' media=' + (q.totalVideoFrames || 0) + ' dropped=' + (q.droppedVideoFrames || 0) +
+        ' raf=' + rafTotal + ' vrf=' + vrfTotal +
+        ' presented=' + (v.presentedFrames || 0));
+}, secs * 1000);
+</script>
+</body></html>
