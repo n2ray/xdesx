@@ -131,110 +131,67 @@ fi
 fi
 
 if [ "${XDESK_GPU:-0}" = 1 ] && [ -e /dev/kgsl-3d0 ]; then
-    # Adreno: OpenGL through Zink on Turnip (faster than freedreno on X11 in our tests)
-    export MESA_LOADER_DRIVER_OVERRIDE=zink ZINK_DESCRIPTORS=lazy vblank_mode=0
+    # Adreno: OpenGL through Zink on Turnip (faster than freedreno on X11 in our tests). sysmem keeps Turnip's tiles
+    # from flickering when SurfaceFlinger composes the screen on the GPU: every Vulkan program in the session, not
+    # just the browsers
+    export MESA_LOADER_DRIVER_OVERRIDE=zink ZINK_DESCRIPTORS=lazy vblank_mode=0 TU_DEBUG="${TU_DEBUG:-sysmem}"
 else
     export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
 fi
 # Firefox's sandboxes need namespaces the container does not have
 export MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_SANDBOX=1 MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1
 
-# Chromium (apt install chromium), read by Debian's launcher: no sandbox (no namespaces either). On the GPU, ANGLE
-# on GL (Zink): with Vulkan compositing WebGL and the compositor share no memory and every frame stalls on
-# ReadPixels; sysmem keeps Turnip's tiles from flickering when SurfaceFlinger composes the screen on the GPU.
+# Debian's Chromium reads this (apt install chromium): --no-sandbox, since the container has no namespaces for its
+# sandbox, and WebRtcPipeWireCamera, which is how the phone's cameras reach it (xdesk-camera, "--audio" below). One
+# --enable-features list only (Chromium reads just one of the files here), and nothing about the GPU: that is the
+# session's environment above and the system's drivers (xdesk-gpu, linux/hwvideo).
 if [ "$1" != --user ]; then
 if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
     . /usr/local/bin/xdesx-gpu-env || exit 1
 fi
-# The app starts the video service (termux-va) just before this: its socket may come a moment later, and without it
-# Chrome gets the software-decoding flags until the next start (0.8.0-beta.1, a fresh system: 23 November)
-if [ "${XDESK_GPU:-0}" = 1 ] && [ -e /dev/kgsl-3d0 ]; then
-    i=0
-    while [ $i -lt 30 ] && [ ! -S /tmp/termux-va/termux-va.sock ]; do sleep 0.1; i=$((i+1)); done
-fi
 mkdir -p /etc/chromium.d
-if [ "${XDESK_GPU:-0}" = 1 ] && [ -e /dev/kgsl-3d0 ]; then
-    cat >/etc/chromium.d/xdesk <<'EOF'
-export TU_DEBUG="${TU_DEBUG:-sysmem}"
-export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --no-sandbox --disable-gpu-sandbox --ignore-gpu-blocklist --use-angle=gl --disable-features=Vulkan --enable-features=WebRtcPipeWireCamera"
+cat >/etc/chromium.d/xdesk <<'EOF'
+# Written by XDesk at every start (/usr/local/bin/xdesk-session)
+export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --no-sandbox --enable-features=WebRtcPipeWireCamera"
 EOF
-else
-    echo 'export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --no-sandbox --enable-features=WebRtcPipeWireCamera"' >/etc/chromium.d/xdesk
-fi
 # The phone's cameras reach browsers through PipeWire's camera portal (xdesk-camera, "--audio" below): Chrome and
 # Chromium need WebRtcPipeWireCamera (in every --enable-features list here: only one of them counts), Firefox this pref
 for d in /usr/lib/firefox/defaults/pref /usr/lib/firefox-esr/defaults/pref /opt/firefox/defaults/pref; do
     [ -d "$d" ] && echo 'pref("media.webrtc.camera.allow-pipewire", true);' >"$d/xdesk-camera.js"
 done
-# Hardware video decoding: Mesa's termuxva VA-API driver, which hands the stream to the app's MediaCodec service
-# (termux-va, started by the app; it listens on /tmp/termux-va/termux-va.sock, where the driver looks by default).
-[ -S /tmp/termux-va/termux-va.sock ] && export LIBVA_DRIVER_NAME=termuxva
-
-# Google Chrome (apt install google-chrome-stable), read by the image's wrapper /usr/bin/google-chrome-stable.
-# On the GPU, termux-va's recipe for Termux:X11 (docs/termux-va.rst in lfdevs' Mesa): GL on Freedreno over KGSL,
-# ANGLE on EGL (it can import dma-bufs; GLX shows imported buffers black), and its preload, which answers Chrome's
-# DRI3 Open (that XDesk's X refuses) with a KGSL descriptor so Chrome can allocate buffers for decoded video.
-mkdir -p /etc/xdesk
-if [ "${XDESK_GPU:-0}" = 1 ] && [ -e /dev/kgsl-3d0 ] && [ -S /tmp/termux-va/termux-va.sock ]; then
-    cat >/etc/xdesk/chrome.sh <<'EOF'
-export LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libtva_drm_shim_wayland.so
-export LIBVA_DRIVER_NAME=termuxva TERMUX_VA_BRIDGE=1 TERMUX_VA_GPU_BACKEND=kgsl TERMUX_VA_X11_DRI3=1
-export MESA_LOADER_DRIVER_OVERRIDE=kgsl TURNIP_KMD=kgsl
-# The experimental VA driver is built separately for Ubuntu 26.04.
-# Older images use the stock profile mask to keep Chrome responsive.
-if [ -r /usr/local/lib/xdesk-hwvideo/termuxva_drv_video.so ]; then
-    export LIBVA_DRIVERS_PATH=/usr/local/lib/xdesk-hwvideo XDESK_VPP_WAIT=1
+# Hardware video decoding, for every program (linux/hwvideo says how it is installed): the VA-API driver in libva's own
+# directory, which hands the stream to the app's MediaCodec service (termux-va, started by the app; it listens on
+# /tmp/termux-va/termux-va.sock, where the driver looks by default). What follows are the driver's own switches -
+# XDesk's build of it, linux/chrome-va - and the two values libva and Firefox cannot work out for themselves here.
+if [ "${XDESK_GPU:-0}" = 1 ] && [ -e /dev/kgsl-3d0 ]; then
+    # libva takes a driver name from its display, and an X server has none to give (only a DRM node names one, which
+    # xdesk-libdrm answers "kgsl" for): the X11 display path - mpv, VLC, GStreamer with an X display - is told here.
+    # The DRM path (Chrome, Firefox, GStreamer on a node) needs nothing: kgsl_drv_video.so is the name it looks for.
+    export LIBVA_DRIVER_NAME=termuxva
+    export TERMUX_VA_BRIDGE=1 TERMUX_VA_GPU_BACKEND=kgsl TERMUX_VA_X11_DRI3=1
+    # Firefox takes its decode device from the EGL device string, and its own override when there is none to be had:
+    # a phone has a GPU but no DRM device, only xdesk-libdrm makes the one it has look like one
+    export MOZ_DRM_DEVICE=/dev/kgsl-3d0
+    # The driver is built separately for Ubuntu 26.04; an older one keeps the conservative profile
     unset TERMUX_VA_DISABLE_AVC TERMUX_VA_DISABLE_AV1
-    if [ -r /usr/local/lib/xdesk-hwvideo/revision ]; then
-        unset TERMUX_VA_DISABLE_HEVC XDESK_AV1_LIMIT_1080
-        export XDESK_VA_BATCH_WRITE=1
+    if [ -r /usr/local/lib/xdesk-hwvideo/termuxva_drv_video.so ]; then
+        export XDESK_VPP_WAIT=1
+        if [ -r /usr/local/lib/xdesk-hwvideo/revision ]; then
+            unset TERMUX_VA_DISABLE_HEVC XDESK_AV1_LIMIT_1080
+            export XDESK_VA_BATCH_WRITE=1
+        else
+            # Earlier experimental drivers used a shorter PRIME producer timeout.
+            export TERMUX_VA_DISABLE_HEVC=1 XDESK_AV1_LIMIT_1080=1
+        fi
+        export XDESK_AV1_PACKET=1 DMD_AV1_OUTPUT_HIDDEN=0 DMD_AV1_INLINE_SHOW=1
     else
-        # Earlier experimental drivers used a shorter PRIME producer timeout.
-        export TERMUX_VA_DISABLE_HEVC=1 XDESK_AV1_LIMIT_1080=1
+        export TERMUX_VA_DISABLE_AVC=1 TERMUX_VA_DISABLE_AV1=1 TERMUX_VA_DISABLE_HEVC=1
     fi
-    export XDESK_AV1_PACKET=1 DMD_AV1_OUTPUT_HIDDEN=0 DMD_AV1_INLINE_SHOW=1
-else
-    export TERMUX_VA_DISABLE_AVC=1 TERMUX_VA_DISABLE_AV1=1 TERMUX_VA_DISABLE_HEVC=1
-fi
-CHROME_FLAGS="--no-sandbox --ozone-platform=x11 --use-gl=angle --use-angle=gles-egl --ignore-gpu-blocklist
- --disable-gpu-rasterization --enable-gpu-compositing --enable-zero-copy --enable-native-gpu-memory-buffers
- --enable-features=AcceleratedVideoDecoder,AcceleratedVideoDecodeLinuxGL,PlatformHEVCDecoderSupport,WebRtcPipeWireCamera
- --disable-features=AcceleratedVideoDecodeLinuxZeroCopyGL,VaapiVideoMinResolutionForPerformance
- --hardware-video-device-path=/dev/kgsl-3d0"
-EOF
-else
-    sed 's/CHROMIUM_FLAGS/CHROME_FLAGS/g' /etc/chromium.d/xdesk >/etc/xdesk/chrome.sh
 fi
 if [ "${XDESX_SHARED_X:-0}" = 1 ]; then
+    # An application-only session: Chromium's dialogs as GTK3, and the accessibility tree the caret reader follows.
+    # Chrome's wrapper adds those two itself (xdesk-core's /usr/bin/google-chrome-stable: it takes no file for flags)
     echo 'export GTK_IM_MODULE=xdesx CHROMIUM_FLAGS="$CHROMIUM_FLAGS --gtk-version=3 --force-renderer-accessibility"'  >>/etc/chromium.d/xdesk
-    echo 'export GTK_IM_MODULE=xdesx CHROME_FLAGS="$CHROME_FLAGS --gtk-version=3 --force-renderer-accessibility"'  >>/etc/xdesk/chrome.sh
-fi
-if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
-    # These files are also sourced outside the graphical session.
-    cat >>/etc/xdesk/chrome.sh <<'EOF'
-if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
-    if [ -r /usr/lib/xdesk/chrome-zink/gl/libGL.so.1 ] && [ -r $XDESX_GPU_DIR/glx/libGLX_mesa.so.0 ]; then
-        # The VA bridge selects a separate KGSL allocation screen. Forcing
-        # GALLIUM_DRIVER here also redirects its NV12 allocation into Zink.
-        export XDESK_CHROME_ZINK=0 MESA_LOADER_DRIVER_OVERRIDE=kgsl XDESX_GLX_DRIVER=zink ZINK_DESCRIPTORS=lazy
-        export LD_LIBRARY_PATH="$XDESX_GPU_DIR/glx:$XDESX_GPU_DIR/graphics:/usr/lib/xdesk/chrome-zink/gl${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-        if [ "${TERMUX_VA_BRIDGE:-}" = 1 ]; then
-            export LIBVA_DRIVERS_PATH=/usr/lib/xdesk/chrome-zink/va
-            export LD_PRELOAD="/usr/lib/xdesk/chrome-zink/libxdesk-dri3.so${LD_PRELOAD:+:$LD_PRELOAD}"
-        fi
-        if [ "${TERMUX_VA_BRIDGE:-}" = 1 ] && [ -r $XDESX_GPU_DIR/video/backend/termuxva_drv_video.so ]; then
-            export LIBVA_DRIVERS_PATH=$XDESX_GPU_DIR/video/va
-            export LD_PRELOAD="$XDESX_GPU_DIR/video/libxdesk-dri3.so:${LD_PRELOAD#/usr/lib/xdesk/chrome-zink/libxdesk-dri3.so:}"
-            export LD_LIBRARY_PATH="$XDESX_GPU_DIR/video/gl:$LD_LIBRARY_PATH"
-        fi
-        CHROME_FLAGS="--no-sandbox --ozone-platform=x11 --use-gl=angle --use-angle=gl --ignore-gpu-blocklist
-            --enable-gpu-rasterization --disable-partial-raster
-            --disable-features=Vulkan,AcceleratedVideoDecodeLinuxZeroCopyGL,VaapiVideoMinResolutionForPerformance
-            --enable-features=AcceleratedVideoDecoder,AcceleratedVideoDecodeLinuxGL,PlatformHEVCDecoderSupport,WebRtcPipeWireCamera
-            --hardware-video-device-path=/dev/kgsl-3d0 --gtk-version=3 --force-renderer-accessibility"
-    fi
-fi
-EOF
 fi
 # Sound and microphone through PipeWire (xdesk-core brings it; "--audio" below starts it): one graph at 48 kHz in 10 ms
 # steps, a sink "xdesk" whose sound XDesk reads from the FIFO /tmp/xdesk-audio (AudioPlayer; nobody reading drops it,

@@ -1,10 +1,19 @@
 #!/bin/sh
-# XDesk (xdesk-core): Google Chrome with the flags for this container (/etc/xdesk/chrome.sh, written by xdesk-session
-# at each start for this phone's GPU). Chrome's own launcher reads none, so this takes the command's place; Chrome's
-# package puts its link aside (dpkg-divert), and its updates keep that.
-CHROME_FLAGS=
-[ -r /etc/xdesk/chrome.sh ] && . /etc/xdesk/chrome.sh
-. /usr/lib/xdesk/chrome-zink.sh
+# XDesk (xdesk-core): Google Chrome, with the one flag this container cannot live without.
+#
+# --no-sandbox: the container has no user namespaces (Burrow), so neither Chrome's namespace sandbox nor its setuid
+# one can run. Chrome has no file it reads flags from and its own launcher takes none, so this wrapper does; Chrome's
+# package puts its link aside (dpkg-divert) and its updates keep that.
+#
+# Nothing else about the GPU or video: the phone's drivers are the system's (xdesk-gpu's Mesa, linux/hwvideo's libdrm
+# and VA-API driver under libva's own directory), the X server imports and hands out dma-bufs itself (DRI3), and the
+# session's environment - the GL stack, the VA driver name - is in every program's. Chrome needs no per-application
+# setup.
+CHROME_FLAGS=--no-sandbox
+# With XDesk's own X (an application-only session): GTK3 dialogs and the accessibility tree its caret reader follows
+if [ "${XDESX_SHARED_X:-0}" = 1 ]; then
+    CHROME_FLAGS="$CHROME_FLAGS --gtk-version=3 --force-renderer-accessibility"
+fi
 if [ ! -x /opt/google/chrome/google-chrome ]; then
     echo "Google Chrome is not installed: sudo apt install google-chrome-stable" >&2
     exit 127
