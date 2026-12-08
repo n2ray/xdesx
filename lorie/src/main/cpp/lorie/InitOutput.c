@@ -25,6 +25,8 @@
 #include <linux/futex.h>
 #include <present.h>
 #include <sys/mman.h>
+#include <fcntl.h>
+#include <unistd.h>
 #include <dri3.h>
 #include <sys/stat.h>
 #include <dlfcn.h>
@@ -1997,8 +1999,38 @@ static int lorieFdsFromPixmap(__unused ScreenPtr screen, PixmapPtr pixmap, int *
     return 1;
 }
 
+// DRI3 Open: the GPU node a client is to render on. Without it dri3_screen.c answers every DRI3Open with BadMatch
+// (lorieDri3Info had no .open), and then Mesa has no device for an X display at all: EGL says "Could not get DRI3
+// device", GLX "does not appear to be DRI3 capable", and the client draws with llvmpipe; Chrome's GBMSupportX11 cannot
+// create a native pixmap either, so its GPU process ends with "Could not find SharedImageBackingFactory" and is
+// restarted, over and over. The X server runs inside the app, so it can open the phone's GPU node by name - the only
+// device a phone has - and xdesk-libdrm (linux/hwvideo/libdrm-compat.c) makes it look like a render node to whoever
+// gets the descriptor: Mesa's loader names it "kgsl" and finds kgsl_dri.so (freedreno over KGSL) or zink_dri.so (Zink
+// over Turnip), never llvmpipe. A fresh open per request, so that a client has its own file description and nothing of
+// the server's; both drawing paths (EXA, and glamor's import) take the same node, and nothing here draws on it.
+static int lorieDri3Open(__unused ScreenPtr screen, __unused RRProviderPtr provider, int *fd) {
+    // A Linux PC has a DRM node and nothing else; a phone has no /dev/dri at all, only the character device its GPU
+    // driver is opened by. Mali is not a KGSL phone: it answered "mali" (see libdrm-compat.c) and its own DRI driver.
+    static const char *const nodes[] = {"/dev/dri/renderD128", "/dev/kgsl-3d0", "/dev/mali0"};
+    for (size_t i = 0; i < ARRAY_SIZE(nodes); i++) {
+        int node = open(nodes[i], O_RDWR | O_CLOEXEC);
+        if (node < 0)
+            continue;
+        static Bool announced = FALSE;
+        if (!announced) {
+            logBoth(INFO, "DRI3: clients get %s as their GPU node", nodes[i]);
+            announced = TRUE;
+        }
+        *fd = node;
+        return Success;
+    }
+    logBoth(WARN, "DRI3: no GPU node could be opened for a client");
+    return BadMatch;
+}
+
 static dri3_screen_info_rec lorieDri3Info = {
         .version = 2,
+        .open = lorieDri3Open,
         .fds_from_pixmap = lorieFdsFromPixmap,
         .pixmap_from_fds = loriePixmapFromFds,
         .get_formats = lorieGetFormats,
