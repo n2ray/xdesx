@@ -52,6 +52,7 @@
 #endif
 
 #include "lorie.h"
+#include "tick-grid.h"
 
 Bool todGlamorAttivo(void);   // tod-glamor.c
 Bool todGlamorPrepara(ScreenPtr screen);
@@ -276,6 +277,10 @@ static int frameClockIdle;
 // reports the refresh its tick stood for.
 static uint32_t ticksPending;
 static uint64_t tickUst;
+
+// The tick grid (nanoseconds, on the vsync's clock): the vsync time the next tick is meant for. One interval
+// apart, so a late or an early callback cannot move it; see lorieTickAt (tick-grid.h).
+static uint64_t tickGrid;
 
 static Bool lorieFramesNeeded(void) {
     return __atomic_load_n(&pvfb->vblank_pending, __ATOMIC_ACQUIRE) ||
@@ -1271,16 +1276,18 @@ void lorieChoreographerFrameCallback(long t, __unused AChoreographer* d) {
         // These ticks follow the phone's own screen, whatever the X display is. When the phone
         // refreshes faster than the X screen's reported rate, only one tick per X frame is used
         // (this used to be limited to 30 Hz and less); a slower phone can not be sped up here.
-        // The margin is an eighth of a frame, so that vsync jitter can't push a tick into the
-        // next one. Measured on the vsync's own timestamp, not when the callback happens to run: late callbacks
-        // (a busy looper) pushed ticks past the margin, and a 60 Hz desktop on a 120 Hz phone got ~51 ticks a second.
-        static uint64_t lastTick;
-        uint64_t now = t > 0 ? (uint64_t) t / 1000 : GetTimeInMicros();
-        if (now - lastTick >= pvfb->vblank_interval - pvfb->vblank_interval / 8) {
-            lastTick = now;
-            // The vsync this tick counts is the one the callback was made for: lorieRedraw hands it to Present
-            // unchanged (on the server thread, after this), and advances the counter by the ticks queued here.
-            tickUst = now;
+        //
+        // The grid decides which callback is a tick (tick-grid.h has the reasoning and the host test): it is
+        // measured on the vsync's own timestamps (frameTimeNanos, the same clock as GetTimeInMicros), never on
+        // when the callback happened to run.
+        uint64_t interval = lorieTickIntervalNs(pvfb->root.framerate);
+        uint64_t now = t > 0 ? (uint64_t) t : GetTimeInMicros() * 1000;
+        uint64_t vsync = lorieTickAt(&tickGrid, interval, now);
+
+        if (vsync) {
+            // The vsync this tick counts is the one the grid names: lorieRedraw hands it to Present unchanged
+            // (on the server thread, after this), and advances the counter by the ticks queued here.
+            tickUst = vsync / 1000;
             __atomic_add_fetch(&ticksPending, 1, __ATOMIC_RELEASE);
             if (__atomic_load_n(&desktopTicksLeft, __ATOMIC_ACQUIRE))
                 __atomic_sub_fetch(&desktopTicksLeft, 1, __ATOMIC_ACQ_REL);
@@ -1428,8 +1435,13 @@ void lorieConfigureNotify(int width, int height, int framerate, int frameCap, in
         }
 
         log(INFO, "X screen frame rate %d", framerate);
+        uint64_t oldInterval = lorieTickIntervalNs(pvfb->root.framerate);
         pvfb->root.framerate = framerate;
         pvfb->vblank_interval = 1000000 / pvfb->root.framerate;
+        // The tick grid moves with the rate: the next tick is one new interval after the last accepted one, so a
+        // drop to 30 Hz does not tick a frame early and a rise to 60 does not wait out a 30 Hz frame.
+        if (tickGrid)
+            tickGrid = tickGrid - oldInterval + lorieTickIntervalNs(pvfb->root.framerate);
         lorieVidModeUpdate(pScreen, pvfb->root.framerate);
     }
 
