@@ -282,6 +282,55 @@ static uint64_t tickUst;
 // apart, so a late or an early callback cannot move it; see lorieTickAt (tick-grid.h).
 static uint64_t tickGrid;
 
+// What the frame clock did since lorieFramecounter last printed it: callbacks it saw, ticks it took, and the
+// intervals between them. Written on the Choreographer's thread, printed and cleared on the server's.
+static uint32_t clockCallbacks, clockTicks;
+static uint32_t clockCallbackGaps, clockTickGaps;
+static uint64_t clockCallbackSum, clockCallbackMin = ~0ull, clockCallbackMax;
+static uint64_t clockTickSum, clockTickMin = ~0ull, clockTickMax;
+static uint64_t clockLastCallback, clockLastTick;
+
+static void clockMin(uint64_t *slot, uint64_t value) {
+    uint64_t current = __atomic_load_n(slot, __ATOMIC_RELAXED);
+    while (value < current &&
+           !__atomic_compare_exchange_n(slot, &current, value, 1, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
+        ;
+}
+
+static void clockMax(uint64_t *slot, uint64_t value) {
+    uint64_t current = __atomic_load_n(slot, __ATOMIC_RELAXED);
+    while (value > current &&
+           !__atomic_compare_exchange_n(slot, &current, value, 1, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
+        ;
+}
+
+// One callback of the frame clock, for lorieFramecounter's five-second line. A gap over a second is a pause of
+// the tick chain (nobody needed a frame) or a stall, not an interval, so it is not counted.
+static void clockSawCallback(uint64_t now) {
+    uint64_t previous = clockLastCallback;
+    clockLastCallback = now;
+    __atomic_add_fetch(&clockCallbacks, 1, __ATOMIC_RELAXED);
+    if (!previous || now <= previous || now - previous >= 1000000000ull)
+        return;
+    __atomic_add_fetch(&clockCallbackSum, now - previous, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&clockCallbackGaps, 1, __ATOMIC_RELAXED);
+    clockMin(&clockCallbackMin, now - previous);
+    clockMax(&clockCallbackMax, now - previous);
+}
+
+// A tick, with the vsync it was taken for: the interval between ticks is what the X screen's rate really is.
+static void clockSawTick(uint64_t vsync) {
+    uint64_t previous = clockLastTick;
+    clockLastTick = vsync;
+    __atomic_add_fetch(&clockTicks, 1, __ATOMIC_RELAXED);
+    if (!previous || vsync <= previous || vsync - previous >= 1000000000ull)
+        return;
+    __atomic_add_fetch(&clockTickSum, vsync - previous, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&clockTickGaps, 1, __ATOMIC_RELAXED);
+    clockMin(&clockTickMin, vsync - previous);
+    clockMax(&clockTickMax, vsync - previous);
+}
+
 static Bool lorieFramesNeeded(void) {
     return __atomic_load_n(&pvfb->vblank_pending, __ATOMIC_ACQUIRE) ||
            (conn_fd != -1 && desktopRefreshEnabled() &&
@@ -1022,6 +1071,33 @@ static CARD32 lorieFramecounter(unused OsTimerPtr timer, unused CARD32 time, unu
             (unsigned long long) dmaBufSyncs, (unsigned long long) dmaBufSyncWaits, (unsigned long long) dmaBufSyncMaxWaitUs);
     dmaBufSyncs = dmaBufSyncWaits = dmaBufSyncMaxWaitUs = 0;
 
+    // The frame clock as the ticks saw it: what Chrome's rAF clock is made of. A tick interval longer than the
+    // screen's own interval is a tick the looper did not deliver a callback for, so these two lines say whether
+    // a low frame rate is the panel, the callback chain or the rate the X screen paces at.
+    unsigned callbacks = __atomic_exchange_n(&clockCallbacks, 0, __ATOMIC_ACQ_REL);
+    unsigned ticks = __atomic_exchange_n(&clockTicks, 0, __ATOMIC_ACQ_REL);
+    uint64_t callbackSum = __atomic_exchange_n(&clockCallbackSum, 0, __ATOMIC_ACQ_REL);
+    uint64_t callbackMin = __atomic_exchange_n(&clockCallbackMin, ~0ull, __ATOMIC_ACQ_REL);
+    uint64_t callbackMax = __atomic_exchange_n(&clockCallbackMax, 0, __ATOMIC_ACQ_REL);
+    uint64_t tickSum = __atomic_exchange_n(&clockTickSum, 0, __ATOMIC_ACQ_REL);
+    uint64_t tickMin = __atomic_exchange_n(&clockTickMin, ~0ull, __ATOMIC_ACQ_REL);
+    uint64_t tickMax = __atomic_exchange_n(&clockTickMax, 0, __ATOMIC_ACQ_REL);
+    if (callbacks) {
+        unsigned callbackGaps = __atomic_exchange_n(&clockCallbackGaps, 0, __ATOMIC_ACQ_REL);
+        unsigned tickGaps = __atomic_exchange_n(&clockTickGaps, 0, __ATOMIC_ACQ_REL);
+        log(INFO, "frame clock: %u callbacks in 5.0 seconds, %llu/%llu/%llu us apart (mean/min/max), and "
+                  "%u ticks, %llu/%llu/%llu us apart, on a %u Hz screen",
+            callbacks,
+            (unsigned long long) (callbackGaps ? callbackSum / callbackGaps : 0),
+            (unsigned long long) (callbackGaps ? callbackMin : 0),
+            (unsigned long long) (callbackGaps ? callbackMax : 0),
+            ticks,
+            (unsigned long long) (tickGaps ? tickSum / tickGaps : 0),
+            (unsigned long long) (tickGaps ? tickMin : 0),
+            (unsigned long long) (tickGaps ? tickMax : 0),
+            (unsigned) pvfb->root.framerate);
+    }
+
     if (pvfb->state->renderedFrames || gpuCopyAttempts)
         log(INFO, gpuCopyAttempts ? "%d frames in 5.0 seconds = %.1f FPS, %llu/%llu present copies offloaded to GPU (CPU fallback: %llu too many rects, %llu queue full, %llu other)"
                                    : "%d frames in 5.0 seconds = %.1f FPS",
@@ -1282,9 +1358,12 @@ void lorieChoreographerFrameCallback(long t, __unused AChoreographer* d) {
         // when the callback happened to run.
         uint64_t interval = lorieTickIntervalNs(pvfb->root.framerate);
         uint64_t now = t > 0 ? (uint64_t) t : GetTimeInMicros() * 1000;
-        uint64_t vsync = lorieTickAt(&tickGrid, interval, now);
+        uint64_t vsync;
 
+        clockSawCallback(now);
+        vsync = lorieTickAt(&tickGrid, interval, now);
         if (vsync) {
+            clockSawTick(vsync);
             // The vsync this tick counts is the one the grid names: lorieRedraw hands it to Present unchanged
             // (on the server thread, after this), and advances the counter by the ticks queued here.
             tickUst = vsync / 1000;
