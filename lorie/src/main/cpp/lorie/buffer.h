@@ -65,6 +65,18 @@ LorieBuffer* _Nullable LorieBuffer_allocate(int32_t width, int32_t height, int8_
 LorieBuffer* _Nullable LorieBuffer_wrapFileDescriptor(int32_t width, int32_t stride, int32_t height, int8_t format, int fd, off_t offset);
 
 /**
+ * Gives out a new file descriptor for the memory fragment this buffer was wrapped around (LorieBuffer_wrapFileDescriptor),
+ * so that a client can import the buffer itself: DRI3's BuffersFromPixmap, which a client asks for a pixmap it drew
+ * in order to sample it on its own GPU. The caller owns the returned descriptor.
+ *
+ * @param buffer a buffer wrapped around a file descriptor
+ * @param stride receives the row length in bytes
+ * @param offset receives the image's offset inside the fragment, in bytes
+ * @return the file descriptor, or -1 for any other kind of buffer
+ */
+int LorieBuffer_dupFileDescriptor(LorieBuffer* _Nullable buffer, uint32_t* _Nullable stride, uint32_t* _Nullable offset);
+
+/**
  * Wraps given AHardwareBuffer into LorieBuffer.
  * Takes ownership on the given AHardwareBuffer.
  *

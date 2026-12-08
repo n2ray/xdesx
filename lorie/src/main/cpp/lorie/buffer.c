@@ -322,6 +322,24 @@ __LIBC_HIDDEN__ LorieBuffer* LorieBuffer_wrapFileDescriptor(int32_t width, int32
     return allocate(width, stride, height, format, LORIEBUFFER_FD, NULL, fd, size, offset, false);
 }
 
+__LIBC_HIDDEN__ int LorieBuffer_dupFileDescriptor(LorieBuffer* buffer, uint32_t* stride, uint32_t* offset) {
+    int fd;
+
+    if (!buffer || buffer->desc.type != LORIEBUFFER_FD || buffer->fd < 0 ||
+        buffer->offset < 0 || buffer->offset > (off_t) UINT32_MAX)
+        return -1;
+
+    // CLOEXEC: a client that execs must not keep the server's reference to its own buffer.
+    if ((fd = fcntl(buffer->fd, F_DUPFD_CLOEXEC, 0)) < 0)
+        return -1;
+
+    if (stride)
+        *stride = (uint32_t) buffer->desc.stride * sizeof(uint32_t);
+    if (offset)
+        *offset = (uint32_t) buffer->offset;
+    return fd;
+}
+
 __LIBC_HIDDEN__ LorieBuffer* LorieBuffer_wrapAHardwareBuffer(AHardwareBuffer* buffer) {
     return allocate(0, 0, 0, 0, LORIEBUFFER_AHARDWAREBUFFER, buffer, -1, 0, 0, false);
 }

@@ -68,8 +68,8 @@ void todGlamorLiberaRadice(void *radice);
 void todGlamorMisura(uint64_t muro);
 PixmapPtr todGlamorPixmapFromFds(ScreenPtr screen, CARD8 num_fds, const int *fds, CARD16 width, CARD16 height,
                                  const CARD32 *strides, const CARD32 *offsets, CARD8 depth, CARD8 bpp, CARD64 modifier);
-int todGlamorFenceFromPixmap(ScreenPtr screen, PixmapPtr pixmap, int *fds, uint32_t *strides, uint32_t *offsets,
-                             uint64_t *modifier);
+int todGlamorFdsFromPixmap(ScreenPtr screen, PixmapPtr pixmap, int *fds, uint32_t *strides, uint32_t *offsets,
+                           uint64_t *modifier);
 
 #define DRM_FORMAT_MOD_LINEAR 0
 
@@ -1270,6 +1270,8 @@ void lorieChoreographerFrameCallback(long t, __unused AChoreographer* d) {
 
 static PixmapPtr loriePixmapFromFds(ScreenPtr screen, CARD8 num_fds, const int *fds, CARD16 width, CARD16 height,
                                     const CARD32 *strides, const CARD32 *offsets, CARD8 depth, CARD8 bpp, CARD64 modifier);
+static int lorieFdsFromPixmap(ScreenPtr screen, PixmapPtr pixmap, int *fds, uint32_t *strides, uint32_t *offsets,
+                              uint64_t *modifier);
 /** What gpuPresentDisabled was before glamor took Present's copies over: EXA gets it back. */
 static Bool lorieGpuPresentWasDisabled;
 
@@ -1279,6 +1281,7 @@ static Bool lorieWithoutGlamor(ScreenPtr pScreen) {
     log(ERROR, "tod-glamor: glamor could not start, drawing with EXA (the CPU) as before");
     todGlamorSpegni();
     lorieDri3Info.pixmap_from_fds = loriePixmapFromFds;
+    lorieDri3Info.fds_from_pixmap = lorieFdsFromPixmap;
     pvfb->gpuPresentDisabled = lorieGpuPresentWasDisabled;
     return exaDriverInit(pScreen, &lorieExa);
 }
@@ -1297,7 +1300,7 @@ static Bool lorieScreenInit(ScreenPtr pScreen, unused int argc, unused char **ar
         // tod: con glamor niente copie Present sulla GPU dell'app (usano i dati di EXA) e DRI3 importato da glamor
         pvfb->gpuPresentDisabled = TRUE;
         lorieDri3Info.pixmap_from_fds = todGlamorPixmapFromFds;
-        lorieDri3Info.fds_from_pixmap = todGlamorFenceFromPixmap;   // answers 0 (BadPixmap) without glamor
+        lorieDri3Info.fds_from_pixmap = todGlamorFdsFromPixmap;   // answers 0 (BadPixmap) without glamor
     }
 
     if (eventFd == -1)
@@ -1972,9 +1975,31 @@ static int lorieGetModifiers(__unused ScreenPtr screen, uint32_t format, uint32_
     return TRUE;
 }
 
+// DRI3 BuffersFromPixmap (1.2), and through it BufferFromPixmap (1.0): a client that draws into its pixmap on the
+// GPU asks the server for the buffer behind it and imports that file descriptor itself, instead of the server handing
+// it pixels. Mesa's GLX is the first client of this: without it glXBindTexImageEXT on a pixmap the client created
+// from its own dma-buf (a decoded video frame, a camera frame) draws nothing, which is why a client-side shim used to
+// upload those frames through the CPU in Chrome only. Only a pixmap imported from a client's file descriptor can be
+// named this way: it is the buffer the client handed over, and the pixmap's LorieBuffer holds the reference.
+static int lorieFdsFromPixmap(__unused ScreenPtr screen, PixmapPtr pixmap, int *fds, uint32_t *strides,
+                              uint32_t *offsets, uint64_t *modifier) {
+    LoriePixmapPriv *priv = exaGetPixmapDriverPrivate(pixmap);
+    if (!priv || !priv->imported)
+        return 0;
+
+    int fd = LorieBuffer_dupFileDescriptor(priv->buffer, &strides[0], &offsets[0]);
+    if (fd < 0)
+        return 0;
+
+    fds[0] = fd;
+    // Imported as a raw fd: no modifier came with it, and the mapping is row-major (see loriePixmapFromFds).
+    *modifier = DRM_FORMAT_MOD_INVALID;
+    return 1;
+}
+
 static dri3_screen_info_rec lorieDri3Info = {
         .version = 2,
-        .fds_from_pixmap = FalseNoop,
+        .fds_from_pixmap = lorieFdsFromPixmap,
         .pixmap_from_fds = loriePixmapFromFds,
         .get_formats = lorieGetFormats,
         .get_modifiers = lorieGetModifiers,

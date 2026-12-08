@@ -178,7 +178,7 @@ static Bool todDestroyPixmap(PixmapPtr pixmap) {
     TodMappa m = *todMappa(pixmap);
     Bool ultima = pixmap->refcnt == 1, r;
     // No glFinish for an Android frame: the EGLImage keeps its buffer alive while the GPU still reads it, and
-    // the producer learns when it may write again from todGlamorFenceFromPixmap
+    // the producer learns when it may write again from todGlamorFdsFromPixmap
     screen->DestroyPixmap = todDestroyPixmapOrig;
     r = screen->DestroyPixmap(pixmap);
     todDestroyPixmapOrig = screen->DestroyPixmap;
@@ -424,17 +424,34 @@ fail:
     return NullPixmap;
 }
 
-// XDesk: DRI3 BuffersFromPixmap on an Android producer's frame answers a sync_file (modifier XD3F) instead of
-// the buffer. It signals when the GPU has done everything queued so far, so the window client gives the frame
-// back to ImageReader only after X's reads of it, and the X thread does not wait (it used to glFinish).
-int todGlamorFenceFromPixmap(ScreenPtr screen, PixmapPtr pixmap, int *fds, uint32_t *strides, uint32_t *offsets,
-                             uint64_t *modifier) {
+// XDesk: DRI3 BuffersFromPixmap, which with glamor is asked for two different things.
+//  - an Android producer's frame answers a sync_file (modifier XD3F) instead of the buffer. It signals when the GPU
+//    has done everything queued so far, so the window client gives the frame back to ImageReader only after X's reads
+//    of it, and the X thread does not wait (it used to glFinish);
+//  - any other image a client handed the server (a decoded video frame, a camera frame: a dma-buf in linear memory)
+//    answers that dma-buf, the one the client drew. Its buffer is what the client imports to sample it on its own
+//    GPU - Mesa's GLX does that for glXBindTexImageEXT - and it is not the copies glamor composites with (todScrivi).
+int todGlamorFdsFromPixmap(ScreenPtr screen, PixmapPtr pixmap, int *fds, uint32_t *strides, uint32_t *offsets,
+                           uint64_t *modifier) {
     static const EGLint attr[] = { EGL_SYNC_NATIVE_FENCE_FD_ANDROID, EGL_NO_NATIVE_FENCE_FD_ANDROID, EGL_NONE };
     EGLSyncKHR sync;
+    TodMappa *m;
     int fd = -1;
 
-    if (!todGlamorAttivo() || !todMappa(pixmap)->ahb)
+    if (!todGlamorAttivo())
         return 0;
+    m = todMappa(pixmap);
+    if (!m->ahb) {
+        if (m->fd < 0 || m->radice || m->passo < (uint32_t) pixmap->drawable.width * 4)
+            return 0;
+        if ((fd = fcntl(m->fd, F_DUPFD_CLOEXEC, 3)) < 0)
+            return 0;
+        fds[0] = fd;
+        strides[0] = m->passo;
+        offsets[0] = (uint32_t) (m->dati - (char *) m->mappa);
+        *modifier = DRM_FORMAT_MOD_INVALID;   // a raw fd came in with no modifier, in row order
+        return 1;
+    }
     glamor_make_current(glamor_get_screen_private(screen));
     sync = eglCreateSyncKHR(todDpy, EGL_SYNC_NATIVE_FENCE_ANDROID, attr);
     glFlush();   // the fence's fd exists once it is flushed
