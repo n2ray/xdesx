@@ -186,7 +186,7 @@ The list, with types and symlink targets, is `mesa-filelist.txt`. lfdevs' other 
 
 `linux/hwvideo/build-system-gl.sh OUT` does the same thing in an arm64 `ubuntu:26.04` container (= resolute): same
 commit (fetched from XDesk's fork), same dependencies, same meson options, same `DESTDIR` + `tar`, same file list. Only
-the code differs — seven of the patches in `linux/chrome-zink/external-video`, the ones that apply to the system's GL:
+the code differs — eight of the patches in `linux/chrome-zink/external-video`, the ones that apply to the system's GL:
 
 | Patch | Why it is in this build |
 |---|---|
@@ -194,6 +194,7 @@ the code differs — seven of the patches in `linux/chrome-zink/external-video`,
 | `zink-cubemap-cfg.patch` | lowering cubemaps to arrays left stale control-flow metadata: cubemap sampling in a desktop GL client could read a block that is not the one it is in |
 | `zink-cube-sampler-bind.patch` | the cube (nonseamless) bit was cleared on a rebind of an unchanged view |
 | `zink-dmabuf-semaphore-guard.patch` | no call through a NULL `vkImportSemaphoreFdKHR` on a device without `VK_KHR_external_semaphore_fd`: a crash in Chrome and mpv |
+| `turnip-external-semaphore-fd.patch` | `VK_KHR_external_semaphore_fd` to every client: zink's dma-buf implicit sync is that extension (SYNC_FD binary semaphores, which KGSL has), and it was hidden whenever `TERMUX_VA_BRIDGE` was set — which the session sets for everything, so zink had no implicit sync and Chrome dropped 7 % of its frames |
 | `zink-kms-handle-without-prime.patch` | KGSL has dma-bufs and no GEM handles: no `drmPrimeFDToHandle` per image query, and the query that can answer without one does |
 | `va-bridge-screen-x11.patch`, `va-bridge-x11-no-backend.patch` | the VA bridge's own screen on X11. `xdesk-gpu` excludes the tarball's `dri/termuxva_drv_video.so` (this repository's facade is libva's driver), but that symlink points at this libgallium, and a system where something loads it should decode as well as the bundle's driver does |
 
@@ -225,19 +226,49 @@ Two checks keep it that way: `linux-apt.yml`'s `packages` job runs `linux/hwvide
 install to bring it back, requires `xdesk-gpu` to leave nothing of the tarball with a library it cannot load (`ldd`),
 and `xdesk-gpu` itself says on stderr when something it just unpacked cannot load.
 
+### Implicit sync on the dma-bufs
+
+A decoded frame crosses the session as a dma-buf, and both sides of it use the buffer's implicit fences: zink waits for
+the decoder's fence before it samples a frame (`zink_batch.c`, `zink_screen_export_dmabuf_semaphore`:
+`DMA_BUF_IOCTL_EXPORT_SYNC_FILE` → `vkImportSemaphoreFdKHR`, `VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT`) and
+hands its own fence to whoever reads a buffer it wrote (`zink_screen_import_dmabuf_semaphore`). Both calls are
+`VK_KHR_external_semaphore_fd`, at device level; without it zink answers "no sync file" (`no_dma_buf_sync_file`) and
+nothing in the system waits for anything.
+
+On this phone Turnip used to hide that extension: `get_device_extensions` set it to `!termux_va_bridge_active()`, and
+the session exports `TERMUX_VA_BRIDGE=1` to everything, so zink had no implicit sync at all — while the same Turnip
+under plain SSH (no `TERMUX_VA_BRIDGE`) advertises it, which is why `vulkaninfo` said yes and every GL client's log said:
+
+```
+MESA: error: zink: no dma-buf implicit sync: VK_KHR_external_semaphore_fd is missing and vkImportSemaphoreFdKHR is not loaded (driver: Adreno (TM) 830v1)
+```
+
+The reason it was hidden is real but not this extension's: KGSL has binary `SYNC_FD` semaphores and no `OPAQUE_FD`
+timeline ones, and an FFmpeg that sees `VK_KHR_external_semaphore_fd` concludes that the timeline import its Vulkan
+hwcontext does will work. Which handle types a device supports is a property of the handle type, though, and
+`vkGetPhysicalDeviceExternalSemaphoreProperties` answers per type (the KGSL sync type in `tu_knl_kgsl.cc` has
+`import_sync_file`/`export_sync_file` and no opaque fd) — so the extension can stay advertised and FFmpeg's question
+still gets the right answer. `turnip-external-semaphore-fd.patch` is that: the desktop keeps its implicit sync.
+
+```
+TERMUX_VA_BRIDGE=1 vulkaninfo 2>/dev/null | grep -w VK_KHR_external_semaphore_fd   # must list it now
+mpv --hwdec=vaapi --vo=gpu clip1080p.mp4 2>&1 | grep -c 'no dma-buf implicit sync' # must be 0
+```
+
 ### Publishing it (the owner)
 
 The artifact has to be a release before the package that names it ships, because `xdesk-gpu` with `MESA_SHA=PENDING`
-installs no Mesa at all — a system that got xdesk-core 19 before the release would draw with Ubuntu's Mesa, which
+installs no Mesa at all — a system that got xdesk-core 20 before the release would draw with Ubuntu's Mesa, which
 cannot drive an Adreno (no KGSL).
 
 1. Run the workflow on the branch: Actions → *Built-in Linux packages* → *Run workflow* (`workflow_dispatch`), job
    `system-mesa`. Download the artifact `xdesk-mesa`; it holds
-   `mesa-for-android-container_27.0.0-devel-20261025-r2-xdesk1_ubuntu_resolute_arm64.tar.gz` and `sha256sums.txt`.
+   `mesa-for-android-container_27.0.0-devel-20261025-r2-xdesk2_ubuntu_resolute_arm64.tar.gz`, `sha256sums.txt` and
+   `packages.txt`.
    (Or build it by hand: `docker run --rm --platform linux/arm64 -v "$PWD:/src" ubuntu:26.04 sh
    /src/linux/hwvideo/build-system-gl.sh /src/mesa`.)
 2. `sha256sum -c` the tarball against the `sha256sums.txt` in the artifact; that hash goes into `xdesk-gpu` below.
-3. In `n2ray/mesa-for-android-container`, create a release tagged `xdesk-mesa-2026-12-08-b84f02a451-xdesk1` — the tag
+3. In `n2ray/mesa-for-android-container`, create a release tagged `xdesk-mesa-2026-12-08-b84f02a451-xdesk2` — the tag
    `xdesk-gpu`'s `MESA_ID` and `MESA_URL` already name — and upload the tarball and `sha256sums.txt`. Assets must be
    public; `xdesk-gpu` downloads them without credentials.
 4. Replace `MESA_SHA=PENDING` in `linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu` with that hash and commit. The
@@ -248,13 +279,16 @@ cannot drive an Adreno (no KGSL).
    new build that needs a new package fails CI instead of the phone. The image build fails on purpose
    until then: `linux/build-rootfs.sh` checks that the installed Turnip is the phone's (`/dev/kgsl-3d0` in
    `libvulkan_freedreno.so`), and with no Mesa installed that is Ubuntu's.
-6. Check on a phone: `/usr/lib/xdesk/xdesk-gpu` prints `xdesk-gpu: 2026-12-08-b84f02a451-xdesk1, termuxva b67039566476`,
+6. Check on a phone: `/usr/lib/xdesk/xdesk-gpu` prints `xdesk-gpu: 2026-12-08-b84f02a451-xdesk2, termuxva b67039566476`,
    `/var/lib/xdesk/gpu` names it, and `linux/hwvideo/phone-check.sh` passes.
 
 A rebuild never reproduces the same bytes (the tarball carries `meson install`'s timestamps), so the hash in
 `xdesk-gpu` is the one from the artifact that was uploaded, not one this tree can compute again. Change the source
-commit, the options or the patch list and it is a new build: `REVISION` (the `-xdesk1` in the name), `MESA_ID`,
+commit, the options or the patch list and it is a new build: `REVISION` (the `-xdesk2` in the name), `MESA_ID`,
 `MESA_URL` and `MESA_SHA` change together, and `mesa-filelist.txt` is updated only if lfdevs' own list changed.
+
+xdesk2 is the first build that does not carry lfdevs' Turnip unchanged: `turnip-external-semaphore-fd.patch` (zink's
+implicit sync), so its `MESA_SHA` is `PENDING` until the owner has published it.
 
 ## Verifying on a phone
 

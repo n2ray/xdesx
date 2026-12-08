@@ -16,6 +16,9 @@
 #   va-bridge-screen-x11          the VA bridge's own screen on X11 (the tarball's termuxva driver is the same
 #   va-bridge-x11-no-backend       libgallium; xdesk-gpu excludes the name, but the code in it is this build's)
 #   zink-dmabuf-semaphore-guard   no call through a NULL vkImportSemaphoreFdKHR: Turnip without dma-buf sync
+#   turnip-external-semaphore-fd  VK_KHR_external_semaphore_fd advertised to every client: zink's dma-buf implicit
+#                                 sync is that extension, and it was hidden whenever TERMUX_VA_BRIDGE was set - which
+#                                 the session sets for everything
 #   zink-kms-handle-without-prime no drmPrimeFDToHandle on KGSL, which has dma-bufs and no GEM handles
 # coherent-write.patch is not applied: it added a hook for XDesk's private video artifact, which no longer exists
 # (linux/chrome-zink/external-video/README.md), and the r2 source does that direct copy itself (tva_bridge.c,
@@ -31,10 +34,10 @@ out=$1
 # The upstream build this rebuilds, and this rebuild's own name (what xdesk-gpu's MESA_ID/MESA_URL name)
 SOURCE=b84f02a4514983ea9b2d96971cde72720c377320
 RELEASE=27.0.0-devel-20261025-r2
-REVISION=xdesk1
+REVISION=xdesk2
 name=mesa-for-android-container_${RELEASE}-${REVISION}_ubuntu_resolute_arm64
 patches="zink-window-blits zink-cubemap-cfg zink-cube-sampler-bind va-bridge-screen-x11 va-bridge-x11-no-backend
-         zink-dmabuf-semaphore-guard zink-kms-handle-without-prime"
+         zink-dmabuf-semaphore-guard turnip-external-semaphore-fd zink-kms-handle-without-prime"
 
 export DEBIAN_FRONTEND=noninteractive
 # lfdevs' build job installs exactly this and nothing else: the dependencies of Ubuntu's own mesa, git, ccache,
