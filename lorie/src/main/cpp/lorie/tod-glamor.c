@@ -328,8 +328,17 @@ static PixmapPtr todImportaAhb(ScreenPtr screen, TodMappa *m, CARD16 width, CARD
     glamor_pixmap_fbo *fbo;
     uint64_t t = 0;
 
-    if (stato == 0 || (e && !strcmp(e, "1")))
+    if (stato == 0 || (e && !strcmp(e, "1"))) {
+        // The AHB copy failed once on this server: every later import is the slow one, and this used to be the one
+        // refusal with no line at all (round 5: every import refused, nothing in the log to read).
+        static Bool detto;
+        if (!detto && !(e && !strcmp(e, "1"))) {
+            log(WARN, "tod-glamor: copia AHardwareBuffer non disponibile da un import precedente, "
+                      "si importa in memoria (lento) per questo server");
+            detto = TRUE;
+        }
         return NullPixmap;
+    }
     glamor_make_current(glamor_get_screen_private(screen));
     if (!todNuovaCopia(&m->copia[0], width, height))
         goto fallito;
@@ -339,8 +348,10 @@ static PixmapPtr todImportaAhb(ScreenPtr screen, TodMappa *m, CARD16 width, CARD
     m->mostrata = 0;
     todScrivi(m, &m->copia[0], width, height, &t);
     pixmap = glamor_create_pixmap(screen, width, height, depth, GLAMOR_CREATE_PIXMAP_NO_TEXTURE);
-    if (!pixmap)
+    if (!pixmap) {
+        log(ERROR, "tod-glamor: glamor non crea un pixmap %ux%u a %d bit", width, height, depth);
         goto fallito;
+    }
     glamor_set_pixmap_type(pixmap, GLAMOR_TEXTURE_DRM);
     if (!(fbo = glamor_create_fbo_from_tex(glamor_get_screen_private(screen), pixmap, width, height, m->copia[0].tex, 0))) {
         log(ERROR, "tod-glamor: glamor non accetta la texture");
@@ -475,16 +486,30 @@ int todGlamorFdsFromPixmap(ScreenPtr screen, PixmapPtr pixmap, int *fds, uint32_
 PixmapPtr todGlamorPixmapFromFds(ScreenPtr screen, CARD8 num_fds, const int *fds, CARD16 width, CARD16 height,
                                  const CARD32 *strides, const CARD32 *offsets, CARD8 depth, CARD8 bpp, CARD64 modifier) {
     const CARD64 RAW_MMAPPABLE_FD = 1274;
+    // Chrome's native pixmap handle has no modifier to give and fills the field with ones
+    // (gl::NativePixmapHandle::kInvalidModifier, ANGLE's and Chrome's), which is not DRM's 56-bit
+    // DRM_FORMAT_MOD_INVALID: a frame that names no modifier is a linear one, which is what the rest of this function
+    // assumes anyway. Chrome asks for a pixmap of every frame it decodes, so refusing this refused the whole path.
+    const CARD64 NO_MODIFIER = ~0ULL;
     TodMappa m = { 0 };
     PixmapPtr pixmap;
 
     if (modifier == 0x58443333ULL || modifier == 0x58443334ULL || modifier == 0x58443335ULL) {
-        if (num_fds != 1 || (depth != 24 && depth != 32) || bpp != 32 || offsets[0] || !width || !height)
+        if (num_fds != 1 || (depth != 24 && depth != 32) || bpp != 32 || offsets[0] || !width || !height) {
+            log(ERROR, "tod-glamor: DRI3 rifiutato (frame Android: %d fd, %d bit, bpp %d, offset %u, %ux%u)",
+                num_fds, depth, bpp, offsets[0], width, height);
             return NullPixmap;
+        }
         return importAndroidFrame(screen, fds[0], width, height, depth, modifier);
     }
-    if (num_fds != 1 || (modifier != DRM_FORMAT_MOD_INVALID && modifier != DRM_FORMAT_MOD_LINEAR && modifier != RAW_MMAPPABLE_FD)) {
-        log(ERROR, "tod-glamor: DRI3 rifiutato (%d fd, modifier %llu)", num_fds, (unsigned long long) modifier);
+    if (modifier == NO_MODIFIER)
+        modifier = DRM_FORMAT_MOD_LINEAR;
+    if (num_fds != 1 || (modifier != DRM_FORMAT_MOD_INVALID && modifier != DRM_FORMAT_MOD_LINEAR &&
+                         modifier != RAW_MMAPPABLE_FD)) {
+        // One line for the refusal, with everything the caller did send: a client asking again is not readable
+        // otherwise, and this is the line that was missing when every import was refused and nothing said why.
+        log(ERROR, "tod-glamor: DRI3 rifiutato (%d fd, modifier %llu, %ux%u a %d bit, bpp %d, passo %u, offset %u)",
+            num_fds, (unsigned long long) modifier, width, height, depth, bpp, strides[0], offsets[0]);
         return NullPixmap;
     }
     // todScrivi copia width*4 byte per riga: un'immagine a 16 bit o un passo più corto leggerebbe
@@ -506,14 +531,24 @@ PixmapPtr todGlamorPixmapFromFds(ScreenPtr screen, CARD8 num_fds, const int *fds
     m.fd = fcntl(fds[0], F_DUPFD_CLOEXEC, 3);
     if ((pixmap = todImportaAhb(screen, &m, width, height, depth)))
         return pixmap;
+    // The CPU path below is the one that used to refuse without a word: the server answered AllocError to the client
+    // and nothing was logged, so a frame that never became a pixmap could only be seen from the client's side.
     pixmap = screen->CreatePixmap(screen, 0, 0, depth, GLAMOR_CREATE_PIXMAP_CPU);
-    if (!pixmap) {
+    if (!pixmap || !screen->ModifyPixmapHeader(pixmap, width, height, depth, bpp, strides[0], m.dati)) {
+        log(ERROR, "tod-glamor: DRI3 rifiutato (nessun pixmap: AHardwareBuffer e ripiego in memoria, %ux%u a %d bit)",
+            width, height, depth);
+        if (pixmap)
+            screen->DestroyPixmap(pixmap);
         if (m.fd > 0)
             close(m.fd);
         munmap(m.mappa, m.lunghezza);
         return NullPixmap;
     }
-    screen->ModifyPixmapHeader(pixmap, width, height, depth, bpp, strides[0], m.dati);
+    {
+        static unsigned inMemoria;
+        if (!inMemoria++)
+            log(INFO, "tod-glamor: DRI3 importato in memoria (nessuna copia AHardwareBuffer, %ux%u)", width, height);
+    }
     *todMappa(pixmap) = m;
     return pixmap;
 }
