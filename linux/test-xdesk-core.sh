@@ -93,7 +93,7 @@ apt-cache policy snapd | grep -q 'Candidate: (none)' && ok "no snapd" || no "sna
 if [ "${2:-}" = old ]; then
     apt-get install -y -q --no-install-recommends xfwm4
 fi
-apt-get install -y -q --no-install-recommends "$1"/xfwm4_*_arm64.deb sudo-rs sudo
+apt-get install -y -q --allow-downgrades --no-install-recommends "$1"/xfwm4_*_arm64.deb sudo-rs sudo
 [ "$(dpkg-query -W -f='${Version}' xfwm4)" = "$(dpkg-deb -f "$1"/xfwm4_*_arm64.deb Version)" ] || no "xfwm4 version"
 grep -qx 'vblank_mode=off' /usr/share/xfwm4/defaults && ok "xfwm4 vblank off (trigger)" || no "vblank: $(grep vblank /usr/share/xfwm4/defaults)"
 [ "$(readlink -f /usr/bin/sudo)" = /usr/lib/xdesk/sudo ] && ok "sudo still ours" || no "sudo is $(readlink -f /usr/bin/sudo)"
