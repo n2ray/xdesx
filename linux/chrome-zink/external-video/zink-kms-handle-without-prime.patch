@@ -1,0 +1,80 @@
+diff --git a/src/gallium/drivers/zink/zink_bo.c b/src/gallium/drivers/zink/zink_bo.c
+index 6243bd53..c1fdb450 100644
+--- a/src/gallium/drivers/zink/zink_bo.c
++++ b/src/gallium/drivers/zink/zink_bo.c
+@@ -1270,6 +1270,8 @@ zink_bo_get_kms_handle(struct zink_screen *screen, struct zink_bo *bo, int fd, u
+ {
+ #ifdef ZINK_USE_DMABUF
+    assert(bo->mem && !bo->u.real.use_reusable_pool);
++   if (screen->no_kms_handle)
++      return false;
+    simple_mtx_lock(&bo->u.real.export_lock);
+    list_for_each_entry(struct bo_export, export, &bo->u.real.exports, link) {
+       if (export->drm_fd == fd) {
+@@ -1289,8 +1291,20 @@ zink_bo_get_kms_handle(struct zink_screen *screen, struct zink_bo *bo, int fd, u
+       export->gem_handle = *handle;
+       export->drm_fd = fd;
+    } else {
+-      mesa_loge("zink: failed drmPrimeFDToHandle %s", strerror(errno));
++      int err = errno;
+       FREE(export);
++      /* KGSL has a dma-buf and no GEM handles: the node answers ENOTTY to
++       * the prime ioctl. Say so once instead of on every image query (Chrome
++       * asked 194 times in one run), and let the caller answer the query from
++       * the resource - a GEM handle is only one of the attributes it wants.
++       */
++      if (err == ENOTTY || err == EINVAL || err == ENOSYS) {
++         screen->no_kms_handle = true;
++         mesa_loge("zink: this screen has no GEM handles (%s); KMS image queries answer "
++                   "stride, offset and modifier from the resource", strerror(err));
++      } else {
++         mesa_loge("zink: failed drmPrimeFDToHandle %s", strerror(err));
++      }
+    }
+    simple_mtx_unlock(&bo->u.real.export_lock);
+    return success;
+diff --git a/src/gallium/drivers/zink/zink_resource.c b/src/gallium/drivers/zink/zink_resource.c
+index 3b0885d3..15b7e640 100644
+--- a/src/gallium/drivers/zink/zink_resource.c
++++ b/src/gallium/drivers/zink/zink_resource.c
+@@ -2471,7 +2471,7 @@ zink_resource_get_handle(struct pipe_screen *pscreen,
+       struct zink_resource_object *obj = res->obj;
+ 
+ #if !defined(_WIN32)
+-      if (whandle->type == WINSYS_HANDLE_TYPE_KMS && screen->drm_fd == -1) {
++      if (whandle->type == WINSYS_HANDLE_TYPE_KMS && (screen->drm_fd == -1 || screen->no_kms_handle)) {
+          whandle->handle = -1;
+       } else {
+          if (!res->obj->exportable) {
+@@ -2513,9 +2513,12 @@ zink_resource_get_handle(struct pipe_screen *pscreen,
+             uint32_t h;
+             bool ret = zink_bo_get_kms_handle(screen, obj->bo, fd, &h);
+             close(fd);
+-            if (!ret)
+-               return false;
+-            fd = h;
++            /* No GEM handle on this screen: -1 is "none", as it is for a
++             * screen without a DRM fd, and the stride, offset and modifier
++             * below still answer what the caller may be after. Failing the
++             * whole query here is what made Chrome log 194 errors a run.
++             */
++            fd = ret ? (int) h : -1;
+          }
+ 
+          whandle->handle = fd;
+diff --git a/src/gallium/drivers/zink/zink_types.h b/src/gallium/drivers/zink/zink_types.h
+index f0c91a63..03474171 100644
+--- a/src/gallium/drivers/zink/zink_types.h
++++ b/src/gallium/drivers/zink/zink_types.h
+@@ -1490,6 +1490,11 @@ struct zink_screen {
+ 
+    bool device_lost;
+    int drm_fd;
++   /* The DRM node behind drm_fd cannot make GEM handles out of dma-buf fds
++    * (KGSL, and any node that is not a DRM device proper answers ENOTTY):
++    * prime the DRI image queries once, then answer them from the resource.
++    */
++   bool no_kms_handle;
+ #ifdef HAVE_LIBDRM
+    struct renderonly *ro;
+ #endif

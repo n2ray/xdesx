@@ -1,0 +1,74 @@
+diff --git a/src/gallium/drivers/zink/zink_fence.c b/src/gallium/drivers/zink/zink_fence.c
+index 0d16b648..57fb7d7f 100644
+--- a/src/gallium/drivers/zink/zink_fence.c
++++ b/src/gallium/drivers/zink/zink_fence.c
+@@ -343,6 +343,15 @@ zink_create_fence_fd(struct pipe_context *pctx, struct pipe_fence_handle **pfenc
+    assert(fd >= 0);
+    *pfence = NULL;
+ 
++   /* An fd becomes a fence only by importing it into a semaphore; a device
++    * without VK_KHR_external_semaphore_fd (or a screen without the entry
++    * point) can answer only "no fence", never a call through NULL.
++    */
++   if (!screen->vk.ImportSemaphoreFdKHR) {
++      mesa_loge("ZINK: no fence from a file descriptor: VK_KHR_external_semaphore_fd is not available");
++      return;
++   }
++
+    struct zink_tc_fence *mfence = zink_semaphore_fence_create(pctx->screen, semtype[type]);
+    if (!mfence)
+       return;
+diff --git a/src/gallium/drivers/zink/zink_screen.c b/src/gallium/drivers/zink/zink_screen.c
+index 5b1ae767..70806952 100644
+--- a/src/gallium/drivers/zink/zink_screen.c
++++ b/src/gallium/drivers/zink/zink_screen.c
+@@ -2600,6 +2600,22 @@ zink_screen_export_dmabuf_semaphore(struct zink_screen *screen, struct zink_reso
+    if (no_dma_buf_sync_file)
+       return sem;
+ 
++   /* The dma-buf's fences only become a VkSemaphore through
++    * VK_KHR_external_semaphore_fd at device level. A device that does not
++    * offer it (or a screen whose table never got the entry point) has no
++    * implicit sync to give: the callers already treat a NULL semaphore as
++    * "no sync file", so answer that instead of calling a NULL entry point.
++    */
++   if (!screen->info.have_KHR_external_semaphore_fd || !screen->vk.ImportSemaphoreFdKHR) {
++      no_dma_buf_sync_file = true;
++      mesa_loge("zink: no dma-buf implicit sync: VK_KHR_external_semaphore_fd is %s and "
++                "vkImportSemaphoreFdKHR is %s (driver: %s)",
++                screen->info.have_KHR_external_semaphore_fd ? "advertised" : "missing",
++                screen->vk.ImportSemaphoreFdKHR ? "loaded" : "not loaded",
++                screen->info.props.deviceName);
++      return sem;
++   }
++
+    struct dma_buf_export_sync_file export = {
+       .flags = write ? DMA_BUF_SYNC_RW : DMA_BUF_SYNC_READ,
+       .fd = -1,
+@@ -2624,6 +2640,10 @@ zink_screen_export_dmabuf_semaphore(struct zink_screen *screen, struct zink_reso
+    }
+ 
+    sem = zink_create_exportable_semaphore(screen);
++   if (sem == VK_NULL_HANDLE) {
++      close(export.fd);
++      return VK_NULL_HANDLE;
++   }
+ 
+    const VkImportSemaphoreFdInfoKHR sdi = {
+       .sType = VK_STRUCTURE_TYPE_IMPORT_SEMAPHORE_FD_INFO_KHR,
+@@ -2653,6 +2673,15 @@ zink_screen_import_dmabuf_semaphore(struct zink_screen *screen, struct zink_reso
+    if (no_dma_buf_sync_file)
+       return sem;
+ 
++   /* Same requirement as the export above: without the entry point there is
++    * no sync file to put on the dma-buf, and the caller treats the return
++    * value as "not synced" anyway.
++    */
++   if (!screen->info.have_KHR_external_semaphore_fd || !screen->vk.GetSemaphoreFdKHR) {
++      no_dma_buf_sync_file = true;
++      return false;
++   }
++
+    const VkSemaphoreGetFdInfoKHR get_fd_info = {
+       .sType = VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR,
+       .semaphore = sem,

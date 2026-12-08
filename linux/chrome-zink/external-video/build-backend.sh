@@ -20,7 +20,7 @@ cd "$mesa"
 git init -q
 git fetch -q --depth=1 https://github.com/n2ray/mesa-for-android-container.git b67039566476b60f826249430b01203c495d41a8
 git checkout -q --detach FETCH_HEAD
-git apply "$src/coherent-write.patch" "$src/zink-window-blits.patch" "$src/zink-cubemap-cfg.patch" "$src/zink-cube-sampler-bind.patch" "$src/va-bridge-screen-x11.patch" "$src/va-bridge-x11-no-backend.patch"
+git apply "$src/coherent-write.patch" "$src/zink-window-blits.patch" "$src/zink-cubemap-cfg.patch" "$src/zink-cube-sampler-bind.patch" "$src/va-bridge-screen-x11.patch" "$src/va-bridge-x11-no-backend.patch" "$src/zink-dmabuf-semaphore-guard.patch" "$src/zink-kms-handle-without-prime.patch"
 meson setup out -Dplatforms=x11,wayland -Dgallium-drivers=freedreno,zink \
     -Dfreedreno-kmds=kgsl -Dgallium-va=enabled -Dtermux-va-bridge=enabled \
     -Dtermux-va-wayland-shim=enabled -Dvideo-codecs=all -Dvulkan-drivers= \
