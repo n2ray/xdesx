@@ -154,7 +154,7 @@ if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
 else
     # In a subshell: under set -e a failing dot script ends this script too (dash), and the video backend is no
     # reason to lose SSH or the desktop. Without the bundle the facade falls back to the installed driver.
-    XDESX_GPU_DIR=$( . /usr/local/bin/xdesx-gpu-env video >/dev/null 2>&1 && printf %s "$XDESX_GPU_DIR" ) || XDESX_GPU_DIR=
+    XDESX_GPU_DIR=$( set -- video; . /usr/local/bin/xdesx-gpu-env >/dev/null 2>&1 && printf %s "$XDESX_GPU_DIR" ) || XDESX_GPU_DIR=
     [ -n "$XDESX_GPU_DIR" ] && export XDESX_GPU_DIR || unset XDESX_GPU_DIR
 fi
 mkdir -p /etc/chromium.d
