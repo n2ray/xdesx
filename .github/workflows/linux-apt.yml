@@ -57,8 +57,9 @@ jobs:
           sh /src/linux/hwvideo/build-system-gl.sh /src/mesa
         ls -la mesa
     - name: The file list is lfdevs'
-      run: docker run --rm --platform linux/arm64 -v "$PWD:/src:ro" ubuntu:26.04 \
-          sh /src/linux/hwvideo/check-mesa-filelist.sh "/src/mesa/$(cd mesa && ls *.tar.gz)" /src/linux/hwvideo/mesa-filelist.txt
+      run: >-
+        docker run --rm --platform linux/arm64 -v "$PWD:/src:ro" ubuntu:26.04
+        sh /src/linux/hwvideo/check-mesa-filelist.sh "/src/mesa/$(cd mesa && ls *.tar.gz)" /src/linux/hwvideo/mesa-filelist.txt
     - name: What to publish, and the SHA xdesk-gpu wants
       run: |
         sed -n 's/^MESA_ID=/release tag: xdesk-mesa-/p;s/^MESA_URL=/the asset: /p' linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu

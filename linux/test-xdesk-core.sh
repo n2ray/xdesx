@@ -121,7 +121,7 @@ apt-get install -y -q --reinstall util-linux
 # it are skipped and the rest (the pin, the VA drivers) still run.
 apt-get install -y -q --no-install-recommends libgl1-mesa-dri libglx-mesa0 libegl-mesa0 libgbm1 mesa-vulkan-drivers
 kgsl() { grep -aq /dev/kgsl-3d0 /usr/lib/aarch64-linux-gnu/libvulkan_freedreno.so; }
-mesa_published() { ! sed -n 's/^MESA_SHA=//p' /usr/lib/xdesk/xdesk-gpu | grep -qx PENDING; }
+mesa_published() { sed -n 's/^MESA_SHA=\([^ #]*\).*/\1/p' /usr/lib/xdesk/xdesk-gpu | grep -qxE '[0-9a-f]{64}'; }
 if mesa_published; then
     kgsl && ok "XDesk's Turnip (KGSL) over Ubuntu's" || no "Turnip is Ubuntu's"
 else
