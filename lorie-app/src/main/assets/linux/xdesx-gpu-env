@@ -5,8 +5,6 @@
 #                           what every session decodes with, whatever Vulkan driver was chosen (linux/hwvideo: the
 #                           facade libva opens prefers $XDESX_GPU_DIR/video/backend/termuxva_drv_video.so over any
 #                           installed copy), so a Turnip session needs this directory and none of the vendor exports.
-# Burrow passes the host Android SDK to the probe, desktop and SSH processes.
-case "${HYBRIS_ANDROID_SDK_VERSION:-}" in ''|*[!0-9]*) return 1;; esac
 gpu_base=/usr/local/lib/xdesx-gpu
 gpu_id=$(cat /usr/local/bin/xdesx-gpu.id) || return 1
 case "$gpu_id" in ''|*[!0-9a-f]*) return 1;; esac
@@ -41,6 +39,9 @@ export XDESX_GPU_DIR="$gpu_base/$gpu_id"
 if [ "${1:-}" = video ]; then
     return 0
 fi
+# The vendor driver needs the host Android SDK, which Burrow passes to the probe, desktop and SSH processes of a
+# vendor-enabled session (the video backend above does not)
+case "${HYBRIS_ANDROID_SDK_VERSION:-}" in ''|*[!0-9]*) return 1;; esac
 (
     flock -x 9 || exit 1
     # A test uses a process-local layer directory and library path. Leave active sessions alone.

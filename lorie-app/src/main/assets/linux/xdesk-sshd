@@ -62,7 +62,10 @@ if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
 else
     # Not the vendor Vulkan driver, but still the video backend the app ships: a session that only has SSH (no
     # desktop) decodes with the bundle's copy too (linux/hwvideo: the facade prefers it).
-    . /usr/local/bin/xdesx-gpu-env video || true
+    # In a subshell: under set -e a failing dot script ends this script too (dash), and the video backend is no
+    # reason to lose SSH or the desktop. Without the bundle the facade falls back to the installed driver.
+    XDESX_GPU_DIR=$( . /usr/local/bin/xdesx-gpu-env video >/dev/null 2>&1 && printf %s "$XDESX_GPU_DIR" ) || XDESX_GPU_DIR=
+    [ -n "$XDESX_GPU_DIR" ] && export XDESX_GPU_DIR || unset XDESX_GPU_DIR
     if [ -n "${XDESX_GPU_DIR:-}" ]; then
         printf 'SetEnv XDESX_GPU_DIR=%s\n' "$XDESX_GPU_DIR" >>"$CONFIG"
     fi
