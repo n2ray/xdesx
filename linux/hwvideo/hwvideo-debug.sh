@@ -111,6 +111,22 @@ if want probe; then
     else
         oops "no import-probe.py next to this script"
     fi
+    # The driver's own ARGB frame (NV12 -> VideoProc -> dma-buf), which is what Chrome's X11 binding is handed: the
+    # export, the plane, the stride and whether an X server could map it - no X needed, so this half also answers
+    # over SSH.
+    if [ -r "$here/va-probe.c" ] && command -v cc >/dev/null; then
+        if cc -O1 -g -o "$work/va-probe" "$here/va-probe.c" -lva -lva-drm 2>"$work/va-probe-build.log"; then
+            timeout 120 "$work/va-probe" >"$work/va-probe.log" 2>&1
+            found "va-probe: status $? (0 all steps, 2 a named failure, 139 a crash)"
+            grep -E '^>|FAIL' "$work/va-probe.log" | sed 's/^/   /' | tail -40
+            cp "$work/va-probe.log" "$HOME/cbt/va-probe.log" 2>/dev/null
+        else
+            oops "va-probe.c did not compile: $(head -3 "$work/va-probe-build.log")"
+            oops "   it needs libva-dev: sudo apt install libva-dev"
+        fi
+    else
+        oops "no va-probe.c next to this script (or no cc): the exported ARGB frame is not tested"
+    fi
 fi
 
 # -------------------------------------------------------------------------------------------------- 3. chrome
