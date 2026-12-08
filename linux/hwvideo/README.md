@@ -7,7 +7,7 @@ that happen, and all three are the system's:
 | Piece | Where | What it does |
 |---|---|---|
 | `libdrm.so.2` (`libdrm-compat.c`) | `/usr/lib/xdesk/libdrm/`, first in the loader's search order | makes the phone's GPU node (`/dev/kgsl-3d0`) a DRM render node: `drmGetVersion` says `kgsl`, `drmGetNodeTypeFromFd` says render node, `drmGetDevices2` lists it as PCI, and `drmIoctl` answers `DRM_IOCTL_VERSION`/`DRM_IOCTL_GET_CAP` |
-| the VA-API driver (`va-facade.cc`) | `/usr/lib/aarch64-linux-gnu/dri/termuxva_drv_video.so` and `kgsl_drv_video.so` | what libva finds on its own; opens the real driver (Mesa's termuxva build, which `xdesk-gpu` installs to `/usr/local/lib/xdesk-hwvideo/`) `RTLD_LOCAL`, so it does not collide with the application's own Mesa |
+| the VA-API driver (`va-facade.cc`) | `/usr/lib/aarch64-linux-gnu/dri/termuxva_drv_video.so` and `kgsl_drv_video.so` | what libva finds on its own; opens the real driver (Mesa's termuxva build, which `xdesk-gpu` installs to `/usr/local/lib/xdesk-hwvideo/`, or the GPU bundle's `video/backend/` when that install is not there) `RTLD_LOCAL`, so it does not collide with the application's own Mesa |
 | DRI3 `BuffersFromPixmap` | the X server (`lorie/InitOutput.c`, `lorie/tod-glamor.c`) | hands a client the dma-buf behind a pixmap it drew, so the client samples a decoded frame on the GPU instead of through the CPU |
 
 ## Why each one is needed
@@ -24,6 +24,12 @@ is installed in a directory that `/etc/ld.so.conf.d/00-xdesk-hwvideo.conf` names
 `libdrm.so.2` that every process gets: no `LD_PRELOAD` (which glibc honours in set-user-ID programs too, and which any
 process can drop), no per-application wrapper, no environment variable. `apt` still keeps the real libdrm up to date
 underneath; removing that one file (or the package) puts the distribution's libdrm back.
+
+That absolute entry is what makes `libdrm2` a dependency of `xdesk-core` (a fresh Ubuntu does not have it until
+something asks), and what keeps the search-order entry conditional: `xdesk-core`'s postinst writes
+`/etc/ld.so.conf.d/00-xdesk-hwvideo.conf` only while `/usr/lib/aarch64-linux-gnu/libdrm.so.2` is there. Without that
+file our libdrm cannot load, and because it would be the libdrm of the whole system, *nothing* that links libdrm could
+start - not only the programs that decode video. Missing, the override is simply absent and hardware decoding is off.
 
 libva, then, has two ways to name a driver. On a DRM display it asks `drmGetVersion` - `kgsl` - and looks for
 `kgsl_drv_video.so` in its own driver directory; on an X11 display it cannot ask the server anything, so the session's

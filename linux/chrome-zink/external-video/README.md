@@ -1,35 +1,30 @@
-# Qualcomm video texture experiment
+# The phone's VA-API driver (Mesa's termuxva build)
 
-This is an opt-in build for the private Linux Chrome launcher on arm64. Run
-`sh linux/chrome-zink/external-video/build.sh /path/to/empty/output` inside
-the Chrome wrapper's Ubuntu build environment with Vulkan headers, glslc,
-patch and Python 3 available. Start an isolated browser profile with the
-built libxdesk-dri3.so replacing the launcher's existing DRI3 preload,
-the output gl directory first in LD_LIBRARY_PATH, and LIBVA_DRIVERS_PATH
-pointing to the output va directory. XDESX_VIDEO_STATS=1 reports whether
-real video frames entered the compute path.
+The GPU bundle's `video/` directory carries one file, `backend/termuxva_drv_video.so`: Mesa's gallium-VA target built
+from lfdevs' termux-va fork, which decodes on MediaCodec. `xdesk-gpu` installs the same build to
+`/usr/local/lib/xdesk-hwvideo/termuxva_drv_video.so`, and `linux/hwvideo`'s facade opens whichever of the two is there
+`RTLD_LOCAL` - so the driver is libva's for every program in the system (Chrome, Firefox, mpv, VLC, GStreamer), not one
+application's.
 
-The VA decoder writes linear NV12 to a host-visible, coherent buffer
-allocated by Vulkan. The conversion reads that buffer on the Qualcomm GPU
-and writes the same external image that Zink imports for Chrome. The shader
-handles full-frame, 8-bit, limited-range BT.709 at the original size. Other
-VPP operations use the existing VA processor. The source is synchronized
-against the decoder's actual VA surface ID before dispatch. The compute
-queue releases the written image and signals completion before GL reads it.
+`sh linux/chrome-zink/external-video/build-backend.sh /path/to/empty/output` builds it in an arm64 Ubuntu 26.04
+container (mesa's build dependencies, `glslc`, `git`) and writes `output/backend/termuxva_drv_video.so`. The release
+workflow's vendor-video job uploads that directory as the bundle's `video/` component; `xdesx-gpu-env` unpacks it next
+to `graphics/` and `deps/`.
 
-Allocation identity, dimensions and stride must agree before the GL wrapper
-can import an opaque FD. Each VA alias and GL texture keeps its allocation
-alive. Binding a texture retains the allocation. A draw, blit or copy that
-reads it takes a read lease at submission. The next write waits for all
-active readers and their completion fences. The wrapper looks up the loaded
-Mesa GLX vendor library by its ELF soname, so the launcher's choice of
-library directory is respected. The private Mesa entry point exports a
-native sync file from the current GLX context. With XDESX_VIDEO_STATS=1,
-sampled-command messages report native fence use and the cumulative export
-fallbacks for that GL entry point. Older Mesa builds use a synchronous finish. A timed-out consumer or producer
-does not gain access to the image.
+## What is here
 
-For performance comparisons, record the codec, coded size, hardware decoder,
-GPU renderer, wall time, elapsed media time and frame counter deltas. Video
-without audio can slow its media clock under load, so a lower dropped-frame
-percentage alone does not establish realtime playback.
+| File | What it does |
+|---|---|
+| `build-backend.sh` | the Mesa build (commit `b67039566476`), the four patches below applied, gallium-VA target installed as `backend/termuxva_drv_video.so` |
+| `coherent-write.patch` | the host-visible, coherent write the decoder's NV12 plane needs |
+| `zink-window-blits.patch` | Zink's window-system blits on XDesk's X server |
+| `zink-cubemap-cfg.patch`, `zink-cube-sampler-bind.patch` | cubemap sampling fixes the desktop's GL clients need |
+
+## What is no longer here
+
+The rest of the experiment was Chrome's own: a DRI3 pixmap rewriter (`libxdesk-dri3.so`), a private GLX that uploaded
+the frames through the CPU, a private VA facade, and a GLSL compute pass that converted NV12 on the vendor Vulkan
+driver. All of it was preloaded into one browser, and all of it went with xdesk-core 15: DRI3 `BuffersFromPixmap` is
+the X server's (`lorie/tod-glamor.c`), the DSO libva opens is xdesk-core's (`linux/hwvideo`), and a decoded frame
+reaches the screen as a dma-buf the client samples itself. The sources are in this directory's history (`b95f29c1`,
+`cece41d8`).

@@ -9,7 +9,8 @@ Chrome, with `--no-sandbox` and nothing else, decodes and presents on the phone'
 
 What remains is the Qualcomm Vulkan/vendor path, still an experiment behind `XDESX_VENDOR_VULKAN=1`:
 
-- `external-video/` - the video compute path for the vendor Vulkan driver (`external-video/README.md`);
+- `external-video/` - the phone's VA-API driver: the Mesa termuxva build the GPU bundle carries as `video/backend/`
+  (`external-video/README.md`);
 - `build-kopper.sh` - builds the private GLX (Kopper) library and, in bundle mode, the private Gallium/Vulkan libraries
   that the APK's GPU bundle carries;
 - `vendor-glx.patch`, `vendor-video-fence.patch` - the two changes those builds need in Mesa.

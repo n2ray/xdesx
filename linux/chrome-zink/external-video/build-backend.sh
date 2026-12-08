@@ -1,5 +1,11 @@
 #!/bin/sh
-# Build the same VA backend as Ubuntu r2, with a scoped coherent-plane writer.
+# The phone's VA-API driver: one Mesa build (lfdevs' termux-va fork) whose gallium-VA target decodes on MediaCodec.
+#
+# The artifact this makes is the GPU bundle's video/ directory, and it holds one file:
+#   backend/termuxva_drv_video.so
+# Nothing else is per-application any more: DRI3 BuffersFromPixmap is the X server's (lorie/tod-glamor.c), and the
+# DSO libva opens is xdesk-core's, installed system-wide by linux/hwvideo (a facade that opens this one RTLD_LOCAL).
+# Build in an arm64 Ubuntu 26.04 container: build-backend.sh OUT
 set -eu
 src=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 out=$1
@@ -23,4 +29,3 @@ meson setup out -Dplatforms=x11,wayland -Dgallium-drivers=freedreno,zink \
 target=src/gallium/targets/dri/libgallium-27.0.0-devel.so
 ninja -C out "$target"
 install -D -s -m 755 "out/$target" "$out/backend/termuxva_drv_video.so"
-sh "$src/build.sh" "$out"

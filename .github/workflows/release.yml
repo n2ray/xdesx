@@ -58,21 +58,8 @@ jobs:
       id: cache
       with:
         path: build/vendor-video
-        key: arm64-resolute-video-${{ hashFiles('linux/chrome-zink/**') }}
-    - name: Identify Mesa sources
-      id: sources
-      run: echo "tree=$(git rev-parse HEAD:linux/chrome-zink)" >> "$GITHUB_OUTPUT"
-    - name: Reuse the identical beta.21 component
-      id: seed
-      if: steps.cache.outputs.cache-hit != 'true' && steps.sources.outputs.tree == '7b9ad40eea3fbb7e4d5f34eab5f6d6ee0321ff13'
-      continue-on-error: true
-      uses: actions/download-artifact@v7
-      with:
-        name: vendor-video
-        path: build/vendor-video
-        run-id: 46643246690
-        github-token: ${{ github.token }}
-    - if: steps.cache.outputs.cache-hit != 'true' && steps.seed.outcome != 'success'
+        key: arm64-resolute-video-${{ hashFiles('linux/chrome-zink/external-video/**') }}
+    - if: steps.cache.outputs.cache-hit != 'true'
       run: |
         mkdir -p build/vendor-video
         docker run --rm -v "$PWD:/src:ro" -v "$PWD/build/vendor-video:/out" ubuntu:26.04 sh /src/linux/chrome-zink/external-video/build-backend.sh /out

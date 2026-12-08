@@ -172,11 +172,20 @@ if [ "${XDESK_GPU:-0}" = 1 ] && [ -e /dev/kgsl-3d0 ]; then
     # Firefox takes its decode device from the EGL device string, and its own override when there is none to be had:
     # a phone has a GPU but no DRM device, only xdesk-libdrm makes the one it has look like one
     export MOZ_DRM_DEVICE=/dev/kgsl-3d0
-    # The driver is built separately for Ubuntu 26.04; an older one keeps the conservative profile
+    # The driver is built separately for Ubuntu 26.04; an older one keeps the conservative profile. libva opens
+    # xdesk-core's facade (linux/hwvideo), which looks in these same two places: xdesk-gpu's install of the pinned
+    # build, then the GPU bundle's own copy (the app unpacked it; xdesx-gpu-env names the directory).
     unset TERMUX_VA_DISABLE_AVC TERMUX_VA_DISABLE_AV1
-    if [ -r /usr/local/lib/xdesk-hwvideo/termuxva_drv_video.so ]; then
+    drv=/usr/local/lib/xdesk-hwvideo/termuxva_drv_video.so
+    if [ ! -r "$drv" ] && [ -n "${XDESX_GPU_DIR:-}" ]; then
+        drv=$XDESX_GPU_DIR/video/backend/termuxva_drv_video.so
+    fi
+    if [ -r "$drv" ]; then
         export XDESK_VPP_WAIT=1
-        if [ -r /usr/local/lib/xdesk-hwvideo/revision ]; then
+        # xdesk-gpu's install records the revision it pinned; the bundle's copy is this app's own build of the same
+        # Mesa, so only an install without that record is the earlier experimental driver.
+        if [ "$drv" != /usr/local/lib/xdesk-hwvideo/termuxva_drv_video.so ] ||
+           [ -r /usr/local/lib/xdesk-hwvideo/revision ]; then
             unset TERMUX_VA_DISABLE_HEVC XDESK_AV1_LIMIT_1080
             export XDESK_VA_BATCH_WRITE=1
         else
