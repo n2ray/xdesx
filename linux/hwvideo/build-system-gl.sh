@@ -16,6 +16,8 @@
 #   va-bridge-screen-x11          the VA bridge's own screen on X11 (the tarball's termuxva driver is the same
 #   va-bridge-x11-no-backend       libgallium; xdesk-gpu excludes the name, but the code in it is this build's)
 #   zink-dmabuf-semaphore-guard   no call through a NULL vkImportSemaphoreFdKHR: Turnip without dma-buf sync
+#   zink-timestamp-without-the-gpu a timestamp the driver cannot read (KGSL's device counter) is said once and answered
+#                                 from the host clock, not 60 times a second as an error line and a stack value
 #   turnip-external-semaphore-fd  VK_KHR_external_semaphore_fd advertised to every client: zink's dma-buf implicit
 #                                 sync is that extension, and it was hidden whenever TERMUX_VA_BRIDGE was set - which
 #                                 the session sets for everything
@@ -37,7 +39,8 @@ RELEASE=27.0.0-devel-20261025-r2
 REVISION=xdesk2
 name=mesa-for-android-container_${RELEASE}-${REVISION}_ubuntu_resolute_arm64
 patches="zink-window-blits zink-cubemap-cfg zink-cube-sampler-bind va-bridge-screen-x11 va-bridge-x11-no-backend
-         zink-dmabuf-semaphore-guard turnip-external-semaphore-fd zink-kms-handle-without-prime"
+         zink-dmabuf-semaphore-guard zink-timestamp-without-the-gpu turnip-external-semaphore-fd
+         zink-kms-handle-without-prime"
 
 export DEBIAN_FRONTEND=noninteractive
 # lfdevs' build job installs exactly this and nothing else: the dependencies of Ubuntu's own mesa, git, ccache,

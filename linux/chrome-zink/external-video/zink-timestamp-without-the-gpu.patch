@@ -1,0 +1,33 @@
+diff --git a/src/gallium/drivers/zink/zink_query.c b/src/gallium/drivers/zink/zink_query.c
+index 1fa2b03a7..517ff623e 100644
+--- a/src/gallium/drivers/zink/zink_query.c
++++ b/src/gallium/drivers/zink/zink_query.c
+@@ -6,6 +6,7 @@
+ #include "zink_resource.h"
+ #include "zink_screen.h"
+ 
++#include "util/os_time.h"
+ #include "util/u_dump.h"
+ #include "util/u_inlines.h"
+ #include "util/u_memory.h"
+@@ -1516,7 +1517,19 @@ zink_get_timestamp(struct pipe_screen *pscreen)
+       cti.timeDomain = VK_TIME_DOMAIN_DEVICE_EXT;
+       VkResult result = VKSCR(GetCalibratedTimestampsEXT)(screen->dev, 1, &cti, &timestamp, &deviation);
+       if (result != VK_SUCCESS) {
+-         mesa_loge("ZINK: vkGetCalibratedTimestampsEXT failed (%s)", vk_Result_to_str(result));
++         /* The device's time domain is what the driver advertises, but not every backend can read the GPU's
++          * counter: KGSL answers an error here, once per frame while something is composited (1101 times in
++          * one 20 s Chrome run on the phone), and each answer went to stderr. Say it once, and return a host
++          * clock - monotonic nanoseconds as well, so a caller can still measure how old a frame is - instead of
++          * handing back whatever was on the stack.
++          */
++         static bool said;
++         if (!said) {
++            said = true;
++            mesa_loge("ZINK: vkGetCalibratedTimestampsEXT failed (%s); timestamps come from the host clock",
++                      vk_Result_to_str(result));
++         }
++         return os_time_get_nano();
+       }
+    } else {
+       zink_screen_lock_context(screen);

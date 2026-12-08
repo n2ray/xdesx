@@ -186,7 +186,7 @@ The list, with types and symlink targets, is `mesa-filelist.txt`. lfdevs' other 
 
 `linux/hwvideo/build-system-gl.sh OUT` does the same thing in an arm64 `ubuntu:26.04` container (= resolute): same
 commit (fetched from XDesk's fork), same dependencies, same meson options, same `DESTDIR` + `tar`, same file list. Only
-the code differs — eight of the patches in `linux/chrome-zink/external-video`, the ones that apply to the system's GL:
+the code differs — nine of the patches in `linux/chrome-zink/external-video`, the ones that apply to the system's GL:
 
 | Patch | Why it is in this build |
 |---|---|
@@ -195,6 +195,7 @@ the code differs — eight of the patches in `linux/chrome-zink/external-video`,
 | `zink-cube-sampler-bind.patch` | the cube (nonseamless) bit was cleared on a rebind of an unchanged view |
 | `zink-dmabuf-semaphore-guard.patch` | no call through a NULL `vkImportSemaphoreFdKHR` on a device without `VK_KHR_external_semaphore_fd`: a crash in Chrome and mpv |
 | `turnip-external-semaphore-fd.patch` | `VK_KHR_external_semaphore_fd` to every client: zink's dma-buf implicit sync is that extension (SYNC_FD binary semaphores, which KGSL has), and it was hidden whenever `TERMUX_VA_BRIDGE` was set — which the session sets for everything, so zink had no implicit sync and Chrome dropped 7 % of its frames |
+| `zink-timestamp-without-the-gpu.patch` | KGSL cannot read the GPU's timestamp counter, so zink's calibrated call failed once per composited frame (1101 lines in one 20 s Chrome run) and returned an uninitialized value: said once now, answered from the host clock |
 | `zink-kms-handle-without-prime.patch` | KGSL has dma-bufs and no GEM handles: no `drmPrimeFDToHandle` per image query, and the query that can answer without one does |
 | `va-bridge-screen-x11.patch`, `va-bridge-x11-no-backend.patch` | the VA bridge's own screen on X11. `xdesk-gpu` excludes the tarball's `dri/termuxva_drv_video.so` (this repository's facade is libva's driver), but that symlink points at this libgallium, and a system where something loads it should decode as well as the bundle's driver does |
 
