@@ -24,6 +24,8 @@
     <string name="xd_ss_login_keys">Type on the phone · Enter connects · Esc cancels</string>
     <string name="xd_ss_login_keys_keep">Type on the phone · Enter connects · Tab remembers · Esc cancels</string>
     <string name="xd_ss_login_on_screen">Type the Mac password: the box is on the external screen</string>
+    <string name="xd_ss_asleep">Asleep. Tap to wake</string>
+    <string name="xd_ss_waking">Waking…</string>
     <string name="xd_ss_connecting">Connecting to %1$s…</string>
     <string name="xd_ss_stage_connect">Reaching the Mac</string>
     <string name="xd_ss_stage_login">Checking the password</string>

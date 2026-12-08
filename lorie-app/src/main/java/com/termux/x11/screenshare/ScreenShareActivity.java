@@ -142,9 +142,37 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         return resumed && viewers.get(hostId) == this && desktopInput != null && getDisplay() != null
                 && getDisplay().getDisplayId() == display;
     }
-    @Override protected void onResume() { super.onResume(); resumed = true; }
+    @Override protected void onResume() { super.onResume(); resumed = true; ui.removeCallbacks(sleepCheck); ui.postDelayed(sleepCheck, 5000); }
+
+    /** No picture from the Mac for this long (an idle Mac still sends one every few seconds, at most ~20 s apart). */
+    private static final long ASLEEP_MS = 60_000;
+    private com.termux.x11.SleepCover sleepCover;
+    private final Runnable sleepCheck = new Runnable() {
+        @Override public void run() {
+            ScreenShareSession s = session;
+            if (s == null || isFinishing() || isDestroyed()) return;
+            FrameLayout frame = view != null && view.getParent() instanceof FrameLayout ? (FrameLayout) view.getParent() : null;
+            if (sleepCover == null && frame != null && connecting == null && s.idleFor(ASLEEP_MS)) {
+                s.asleep = true;
+                sleepCover = new com.termux.x11.SleepCover(ScreenShareActivity.this, getDisplay(), getString(R.string.xd_ss_asleep));
+                sleepCover.setOnClickListener(v -> s.wake());
+                frame.addView(sleepCover, new FrameLayout.LayoutParams(-1, -1));
+            } else if (sleepCover != null) {
+                if (s.asleep) {
+                    // still asleep: wait for a press
+                } else if (s.lastFrameMs() > s.wokenMs) {
+                    ((android.view.ViewGroup) sleepCover.getParent()).removeView(sleepCover);  // a picture again
+                    sleepCover = null;
+                } else {
+                    sleepCover.text(getString(R.string.xd_ss_waking));
+                }
+            }
+            ui.postDelayed(this, sleepCover != null ? 1000 : 5000);
+        }
+    };
     @Override protected void onPause() {
         resumed = false;
+        ui.removeCallbacks(sleepCheck);
         phonePointer = false;
         if (desktopInput != null && arrow != null) arrow.setVisibility(View.GONE);
         releaseDesktopInput();

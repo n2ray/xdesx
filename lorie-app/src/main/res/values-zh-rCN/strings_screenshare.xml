@@ -24,6 +24,8 @@
     <string name="xd_ss_login_keys">在手机上打字 · 回车连接 · Esc 取消</string>
     <string name="xd_ss_login_keys_keep">在手机上打字 · 回车连接 · Tab 记住密码 · Esc 取消</string>
     <string name="xd_ss_login_on_screen">输入 Mac 密码：密码框在外接屏上</string>
+    <string name="xd_ss_asleep">已休眠，点击恢复</string>
+    <string name="xd_ss_waking">正在恢复…</string>
     <string name="xd_ss_connecting">正在连接 %1$s…</string>
     <string name="xd_ss_stage_connect">正在联系 Mac</string>
     <string name="xd_ss_stage_login">正在验证密码</string>

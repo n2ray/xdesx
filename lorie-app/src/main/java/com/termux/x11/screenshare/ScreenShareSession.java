@@ -587,17 +587,20 @@ public final class ScreenShareSession {
 
     /** Apple pointer: mask bits 1 left, 2 right, 4 middle, 8/16 wheel up/down, 32/64 left/right; x, y in pixels. */
     public void pointer(int mask, int x, int y) {
+        if (asleep) { if (mask != 0) ui.post(this::wake); return; }  // the waking click is not the Mac's
         if (mask != 0) inputSent();
         send(d -> d.pointer(mask, x, y));
     }
 
     public void wheel(int buttons, int wheel, int x, int y, int points) {
+        if (asleep) { ui.post(this::wake); return; }
         inputSent();
         send(d -> d.wheel(buttons, wheel, x, y, Math.min(384, points)));
     }
 
     /** An X keysym down or up. */
     public void key(boolean down, int keysym) {
+        if (asleep) { if (down) ui.post(this::wake); return; }
         if (down) inputSent();
         send(d -> d.key(down, keysym));
     }
@@ -609,6 +612,29 @@ public final class ScreenShareSession {
      * Mac still sends a frame now and then (seen: every 1 to 21 s); the pointer's moves alone change nothing on its
      * screen (the cursor is drawn here), so they do not count. At most once a minute.
      */
+    /** Asleep: the screen shows SleepCover (ScreenShareActivity), the next press wakes and is not sent. */
+    public volatile boolean asleep;
+    /** Uptime of the last wake, so the cover knows when a picture came after it. */
+    public volatile long wokenMs;
+
+    /** A picture was shown before, it is on screen, and the Mac has sent none for ms. */
+    public boolean idleFor(long ms) {
+        return anyPicture && !pictureHidden && !mediaPaused && codec != null && lastFrameMs > 0
+                && android.os.SystemClock.uptimeMillis() - lastFrameMs > ms;
+    }
+
+    public long lastFrameMs() { return lastFrameMs; }
+
+    /** The Mac stopped long ago: restart its media now (as a turn), no waiting for an answer to a click. UI thread. */
+    public void wake() {
+        if (!asleep || closed) return;
+        asleep = false;
+        wokenMs = android.os.SystemClock.uptimeMillis();
+        lastStallRestartMs = wokenMs;
+        Log.i(TAG, "Woken after " + (wokenMs - lastFrameMs) / 1000 + " s without a frame: restarting the Mac's media");
+        changeMode(sizing);
+    }
+
     private void inputSent() {
         final long at = android.os.SystemClock.uptimeMillis();
         if (at - lastFrameMs < STALL_MS || at - lastStallCheckMs < ANSWER_MS) return;
