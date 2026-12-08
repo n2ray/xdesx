@@ -6,5 +6,10 @@ remove|abort-install)
     # Ubuntu's Mesa free again (lfdevs' files stay until it is reinstalled: apt install --reinstall mesa-vulkan-drivers ...)
     rm -f /etc/apt/preferences.d/xdesk-mesa /var/lib/xdesk/gpu
     rm -f /usr/lib/xdesk/setpriv-root
+    # The system's own libdrm again (postinst installed ours): its directory goes out of the search order, and the
+    # variables /etc/environment was given for the programs outside the desktop session go with it
+    rm -f /etc/ld.so.conf.d/00-xdesk-hwvideo.conf
+    sed -i '/^LIBVA_DRIVER_NAME=termuxva$/d; /^MOZ_DRM_DEVICE=\/dev\/kgsl-3d0$/d' /etc/environment 2>/dev/null || true
+    ldconfig || true
     ;;
 esac

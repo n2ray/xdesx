@@ -16,7 +16,7 @@ GOOGLE_KEY=EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796
 
 # Also used by xdesk-apt's publisher in a minimal Ubuntu build container.
 [ "$(dpkg --print-architecture)" = arm64 ] || { echo "build in an arm64 Ubuntu container" >&2; exit 1; }
-apt-get install -y --no-install-recommends g++ libva-dev libglx-dev libgl-dev libxcb1-dev libxrandr-dev
+apt-get install -y --no-install-recommends g++ libva-dev libdrm-dev
 mkdir -p "$OUT"
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
@@ -35,8 +35,9 @@ for p in "$SRC"/packages/*/; do
     t=$W/$name
     cp -a "$p" "$t"
     if [ "$name" = xdesk-core ]; then
-        sh "$SRC/chrome-zink/build.sh" "$t/usr/lib/xdesk/chrome-zink"
-        sh "$SRC/chrome-zink/build-kopper.sh" "$t/usr/lib/xdesk/chrome-zink/gl"
+        # Hardware video decoding for every program: the libdrm that knows the phone's GPU node, and the VA-API driver
+        # libva finds on its own (linux/hwvideo)
+        sh "$SRC/hwvideo/build.sh" "$t"
         mkdir -p "$t/usr/share/xdesk/keyrings"
         fetch_key https://packages.mozilla.org/apt/repo-signing-key.gpg "$MOZILLA_KEY" "$t/usr/share/xdesk/keyrings/packages.mozilla.org.gpg"
         fetch_key https://dl.google.com/linux/linux_signing_key.pub "$GOOGLE_KEY" "$t/usr/share/xdesk/keyrings/google-chrome.gpg"

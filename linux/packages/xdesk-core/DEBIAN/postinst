@@ -13,7 +13,24 @@ vblank() {
 rootway() {
     install -m 4755 /usr/bin/setpriv /usr/lib/xdesk/setpriv-root.new && mv -f /usr/lib/xdesk/setpriv-root.new /usr/lib/xdesk/setpriv-root
 }
-if [ "$1" = triggered ]; then vblank; rootway; /usr/lib/xdesk/xdesk-gpu; exit 0; fi
+# Hardware video decoding, for every program (linux/hwvideo says why and how): a libdrm that knows the phone's GPU node,
+# in a directory /etc/ld.so.conf.d/00-xdesk-hwvideo.conf names first, and the VA-API driver in libva's own directory.
+# Both are files of this package; what makes the libdrm one take effect is ldconfig having read that file, which it has
+# not on a first install and at an image build (no ldconfig runs there). Whoever installs libdrm2 later makes ldconfig
+# run again, and our directory is in the list it reads.
+hwvideo() {
+    ldconfig || true
+    # The same two variables the desktop session exports, for programs started outside it (an SSH login): libva needs
+    # the driver's name on the X11 display path, and Firefox looks for its decode device at MOZ_DRM_DEVICE. Neither is
+    # used unless the node and the driver are there. /etc/environment is PAM's file, not this package's: each line is
+    # added once and taken out again on removal (postrm).
+    for line in LIBVA_DRIVER_NAME=termuxva MOZ_DRM_DEVICE=/dev/kgsl-3d0; do
+        grep -qxF "$line" /etc/environment 2>/dev/null && continue
+        [ -s /etc/environment ] && [ -n "$(tail -c 1 /etc/environment 2>/dev/null)" ] && printf '\n' >> /etc/environment
+        printf '%s\n' "$line" >> /etc/environment
+    done
+}
+if [ "$1" = triggered ]; then vblank; rootway; hwvideo; /usr/lib/xdesk/xdesk-gpu; exit 0; fi
 [ "$1" = configure ] || exit 0
 OLD=$2
 vblank

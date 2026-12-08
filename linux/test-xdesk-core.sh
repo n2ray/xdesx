@@ -32,14 +32,48 @@ asx() { setpriv --reuid=xdesk --regid=xdesk --init-groups env USER=xdesk HOME=/h
 [ "$(asx sudo sh -c 'echo $SUDO_USER:$SUDO_UID:$HOME')" = xdesk:1000:/root ] && ok "sudo: SUDO_USER, HOME" || no "sudo env: $(asx sudo env 2>&1)"
 [ "$(asx sudo -u xdesk id -u):$(asx sudo -i pwd)" = 1000:/root ] && ok "sudo -u, -i" || no "sudo -u/-i"
 [ "$(dpkg-divert --listpackage /usr/bin/google-chrome-stable)" = xdesk-core ] && ok "chrome diversion" || no "chrome diversion"
-grep -q 'CHROME_FLAGS' /usr/bin/google-chrome-stable && ok "chrome wrapper" || no "chrome wrapper"
-# Exercise the fallback in the same unprivileged shell as the desktop.
-asx sh -ec 'CHROME_FLAGS=original; XDESK_CHROME_ZINK=0; . /usr/lib/xdesk/chrome-zink.sh
-    test "$CHROME_FLAGS" = original' && ok "Chrome opt-out"
-z=/usr/lib/xdesk/chrome-zink
-for lib in "$z/libxdesk-dri3.so" "$z/gl/libGL.so.1" "$z/va/termuxva_drv_video.so"; do
+# Chrome needs one flag (no user namespaces in the container) and nothing else: the GPU and video are the system's
+grep -qx 'CHROME_FLAGS=--no-sandbox' /usr/bin/google-chrome-stable && ok "chrome wrapper: --no-sandbox" || no "chrome wrapper: $(sed -n 's/^CHROME_FLAGS=//p' /usr/bin/google-chrome-stable)"
+[ ! -e /usr/lib/xdesk/chrome-zink.sh ] && [ ! -e /usr/lib/xdesk/chrome-zink ] && ok "no Chrome-only video scripts" || no "chrome-zink left behind"
+
+# Hardware video decoding, for every program (linux/hwvideo): the VA-API driver where libva looks for it, under both
+# names libva can ask for, and a libdrm that knows the phone's GPU node first in the loader's search order
+L=/usr/lib/aarch64-linux-gnu
+for lib in "$L/dri/termuxva_drv_video.so" "$L/dri/kgsl_drv_video.so" /usr/lib/xdesk/libdrm/libdrm.so.2; do
     [ -r "$lib" ] || no "missing $lib"
 done
+[ "$(ldconfig -p | awk '/libdrm\.so\.2 /{print $NF; exit}')" = /usr/lib/xdesk/libdrm/libdrm.so.2 ] &&
+    ok "xdesk-libdrm first in the search order" || no "libdrm: $(ldconfig -p | grep 'libdrm\.so\.2 ' | head -2)"
+# Nothing configured and nothing preloaded: the node libdrm offers is the one Chrome's VA-API discovery accepts (a PCI
+# render node), which only xdesk-libdrm answers for a character device without a DRM subsystem. /dev/null's numbers
+# stand in for the phone's GPU node: what matters is that the node can be opened and that its name is not a DRM node's.
+mknod /dev/kgsl-3d0 c 1 3 && chmod 666 /dev/kgsl-3d0
+python3 - <<'PY' && ok "libdrm: /dev/kgsl-3d0 is a PCI render node" || no "libdrm does not know /dev/kgsl-3d0"
+import ctypes
+drm = ctypes.CDLL("libdrm.so.2")
+class Device(ctypes.Structure):
+    _fields_ = [("nodes", ctypes.POINTER(ctypes.c_char_p)), ("available_nodes", ctypes.c_int),
+                ("bustype", ctypes.c_int), ("businfo", ctypes.c_void_p), ("deviceinfo", ctypes.c_void_p)]
+drm.drmGetDevices2.restype = ctypes.c_int
+drm.drmGetDevices2.argtypes = [ctypes.c_uint32, ctypes.POINTER(ctypes.POINTER(Device)), ctypes.c_int]
+drm.drmFreeDevices.argtypes = [ctypes.POINTER(ctypes.POINTER(Device)), ctypes.c_int]
+devices = (ctypes.POINTER(Device) * 8)()
+count = drm.drmGetDevices2(0, devices, 8)
+assert count >= 0, "drmGetDevices2: %d" % count
+found = [d.contents for d in devices[:count] if d and d.contents.nodes[2] == b"/dev/kgsl-3d0"]
+drm.drmFreeDevices(devices, count)
+assert found, "not among %d device(s)" % count
+assert found[0].bustype == 0, "bustype %d" % found[0].bustype   # DRM_BUS_PCI
+PY
+# And libva with nothing in its environment at all: the node's name (drmGetVersion, "kgsl") is the driver it looks for,
+# this package's driver is there under that name, and it has the entry point this libva asks for. The init fails here
+# and only here: the driver the facade opens is the one xdesk-gpu downloads.
+apt-get install -y -q --no-install-recommends libva-utils >/dev/null
+unset LIBVA_DRIVER_NAME LIBVA_DRIVERS_PATH
+vainfo --display drm --device /dev/kgsl-3d0 >/tmp/vainfo 2>&1 || true
+grep -q 'Trying to open .*kgsl_drv_video\.so' /tmp/vainfo && ok "vainfo: libva names the driver after the node" || no "vainfo: $(cat /tmp/vainfo)"
+grep -q 'Found init function __vaDriverInit_' /tmp/vainfo && ok "vainfo: the driver's entry point" || no "vainfo init: $(cat /tmp/vainfo)"
+rm -f /dev/kgsl-3d0
 [ ! -e /etc/apt/preferences.d/xdesk-no-snap ] && ok "old preferences gone" || no "old preferences"
 grep -q packages.mozilla.org /etc/apt/sources.list.d/mozilla.list && grep -q dl.google.com /etc/apt/sources.list.d/google-chrome.list && ok "browser sources" || no "browser sources"
 grep -qs 'directory = \*' /etc/gitconfig && ok "git safe.directory" || no "gitconfig"
@@ -59,14 +93,6 @@ for f in xfce4-power-manager light-locker xscreensaver blueman; do [ ! -e /etc/x
 apt-get install -y -q --reinstall util-linux
 [ "$(stat -c %a /usr/lib/xdesk/setpriv-root)" = 4755 ] && cmp -s /usr/bin/setpriv /usr/lib/xdesk/setpriv-root && [ "$(asx sudo id -u)" = 0 ] && ok "setpriv-root after util-linux (trigger)" || no "setpriv-root after util-linux"
 
-test -s /usr/lib/xdesk/chrome-zink/gl/libgallium-27.0.0-devel.so &&
-    ok "private Kopper driver packaged" || no "private Kopper driver missing"
-
-private_vk=/usr/lib/xdesk/chrome-zink/vk
-test -s "$private_vk/libvulkan_freedreno.so" &&
-    grep -Fq "$private_vk/libvulkan_freedreno.so" "$private_vk/freedreno_icd.aarch64.json" &&
-    ok "private Turnip and manifest packaged" || no "private Turnip missing or incorrect manifest"
-
 # The GPU: lfdevs' Mesa over Ubuntu's as soon as Ubuntu's comes, pinned, and back after a reinstall of Ubuntu's
 apt-get install -y -q --no-install-recommends libgl1-mesa-dri libglx-mesa0 libegl-mesa0 libgbm1 mesa-vulkan-drivers
 kgsl() { grep -aq /dev/kgsl-3d0 /usr/lib/aarch64-linux-gnu/libvulkan_freedreno.so; }
@@ -80,7 +106,11 @@ kgsl && ok "back over a reinstall (trigger)" || no "reinstall left Ubuntu's Turn
 /usr/lib/xdesk/xdesk-gpu | grep -q . && no "a run with nothing to do did something" || ok "nothing to do: quiet"
 
 apt-get install -y -q --reinstall "$DEB" && ok "reinstall"
+# The system's libdrm again, and the search order without ours: ldconfig's first libdrm.so.2 is not ours any more
 apt-get remove -y -q xdesk-core
+[ ! -e /etc/ld.so.conf.d/00-xdesk-hwvideo.conf ] && ok "ld.so.conf.d entry removed" || no "ld.so.conf.d entry left"
+! grep -qx 'LIBVA_DRIVER_NAME=termuxva' /etc/environment && ok "environment given back" || no "/etc/environment left"
+[ "$(ldconfig -p | awk '/libdrm\.so\.2 /{print $NF; exit}')" != /usr/lib/xdesk/libdrm/libdrm.so.2 ] && ok "distribution libdrm again" || no "libdrm still ours"
 [ "$(dpkg-divert --listpackage /usr/bin/google-chrome-stable)" = "" ] && ok "diversion removed" || no "diversion left"
 [ "$(readlink -f /usr/bin/sudo)" != /usr/lib/xdesk/sudo ] && ok "sudo given back" || no "sudo still ours"
 [ ! -e /usr/lib/xdesk/setpriv-root ] && ok "setpriv-root removed" || no "setpriv-root left"
