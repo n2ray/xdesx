@@ -187,8 +187,6 @@ if [ "$fresh" = 1 ]; then
             s=$(status)
             [ "$(f "$s" desktop)" = 1 ] && pass "2) the whole desktop runs (xfce4-panel)"
             [ "$(f "$s" dpkg_bad)" = 0 ] && pass "2) dpkg is clean after the install"
-            if [ "$(f "$s" browser)" = 1 ]; then pass "2) a browser is running in it"
-            else note "2) no browser yet: apt install firefox or google-chrome-stable in the desktop, then re-check"; fi
             case $(f "$s" gpu) in -) note "2) no GPU driver recorded yet (xdesk-gpu runs on the first start)" ;; esac
         elif [ -z "${ok:-}" ]; then
             fail "2) no running desktop ${timeout_s}s after the install"

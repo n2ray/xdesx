@@ -125,8 +125,6 @@ else
         pass "a) the desktop is RUNNING with xdesx in the background"
         if [ "$(f "$s" desktop)" = 1 ]; then pass "a) the whole desktop runs (xfce4-panel), not only applications"
         else note "a) apps-only session: no panel (open the desktop once for the full check)"; fi
-        if [ "$(f "$s" browser)" = 1 ]; then pass "a) a browser is one of its programs"
-        else note "a) no browser running: start one in the desktop for the 1.0 case (a desktop with a browser)"; fi
     else
         fail "a) the desktop did not come up: state=$state error=$(f "$s" error)"
     fi
@@ -338,7 +336,7 @@ else
     start_desktop; sleep 5
     to_background
     s0=$(status); p0=$(f "$s0" procs); r0=$(f "$s0" rss_mb); lost=""
-    pass "g) starting the soak with $p0 processes, $r0 MB, desktop=$(f "$s0" desktop) browser=$(f "$s0" browser)"
+    pass "g) starting the soak with $p0 processes, $r0 MB, desktop=$(f "$s0" desktop)"
     i=0
     while [ $i -lt "$soak" ]; do
         sleep 60; i=$((i + 1))

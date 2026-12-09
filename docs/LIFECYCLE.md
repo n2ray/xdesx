@@ -111,7 +111,7 @@ adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd clear-cache
 `cmd status` logs one line (`Log.i("BuiltinLinux", "status …")`) with everything a must-have needs:
 
 ```
-state= installed= error= wanted= pending= desktop= browser= procs= rss_mb= interactive= wake= battery= phantom= limit=
+state= installed= error= wanted= pending= desktop= procs= rss_mb= interactive= wake= battery= phantom= limit=
 cpu= core_found= core_need= pkgs= core= dpkg_bad= dpkg_journal= mesa= gpu= home= apk=
 ```
 

@@ -716,7 +716,6 @@ final class BuiltinLinux {
         sb.append(" wanted=").append(wanted() ? 1 : 0);
         sb.append(" pending=").append(installPending() ? 1 : 0);
         sb.append(" desktop=").append(wholeDesktop() ? 1 : 0);
-        sb.append(" browser=").append(browserRunning() ? 1 : 0);
         sb.append(" procs=").append(load[0]).append(" rss_mb=").append(load[1]);
         PowerManager pm = c.getSystemService(PowerManager.class);
         sb.append(" interactive=").append(pm != null && pm.isInteractive() ? 1 : 0);
@@ -736,29 +735,6 @@ final class BuiltinLinux {
         sb.append(" home=").append(homeEntries());
         sb.append(" apk=").append(apkVersion());
         return sb.toString();
-    }
-
-    /** A program of the user's that is one of the browsers: what "a desktop with a browser" means to a check. */
-    private boolean browserRunning() {
-        return commRunning("chrome", "chromium", "firefox", "Web Content", "Isolated Web Co", "chrome_crashpad");
-    }
-
-    private boolean commRunning(String... names) {
-        int me = android.os.Process.myPid(), uid = android.os.Process.myUid();
-        File[] procs = new File("/proc").listFiles();
-        if (procs == null) return false;
-        for (File p : procs) {
-            int pid;
-            try { pid = Integer.parseInt(p.getName()); } catch (NumberFormatException e) { continue; }
-            if (pid == me) continue;
-            try {
-                if (Os.stat(p.getPath()).st_uid != uid) continue;
-                String comm = new String(java.nio.file.Files.readAllBytes(new File(p, "comm").toPath()),
-                        StandardCharsets.UTF_8).trim();
-                for (String name : names) if (comm.equals(name)) return true;
-            } catch (ErrnoException | IOException gone) { /* ended meanwhile */ }
-        }
-        return false;
     }
 
     /** Entries in the guest's home: a reset keeps them (the page's own promise), so a check compares before and after. */
