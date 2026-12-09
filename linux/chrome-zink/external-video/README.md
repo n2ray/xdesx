@@ -10,7 +10,11 @@ it for the vendor Vulkan driver as well), and `linux/hwvideo`'s facade opens the
 facade rather than whatever download happens to be in `/usr/local`.
 
 `sh linux/chrome-zink/external-video/build-backend.sh /path/to/empty/output` builds it in an arm64 Ubuntu 26.04
-container (mesa's build dependencies, `glslc`, `git`) and writes `output/backend/termuxva_drv_video.so`. The release
+container (mesa's build dependencies, `glslc`, `git`) and writes `output/backend/termuxva_drv_video.so`. It configures
+Mesa with `--prefix=/usr --sysconfdir=/etc`, not meson's `/usr/local`: in a vendor session this same DSO is the GL
+driver too (`xdesx-gpu-env` copies it to `graphics/libgallium` and puts that directory first in `LD_LIBRARY_PATH`), and
+Mesa takes its driconf files from `DATADIR/drirc.d` - the build prefix - so only that prefix reads the
+`00-zink-defaults.conf` xdesk-core installs in `/usr/share/drirc.d` (`zink-drirc-chromium.patch`). The release
 workflow's vendor-video job uploads that directory as the bundle's `video/` component; `xdesx-gpu-env` unpacks it next
 to `graphics/` and `deps/`.
 
@@ -18,7 +22,7 @@ to `graphics/` and `deps/`.
 
 | File | What it does |
 |---|---|
-| `build-backend.sh` | the Mesa build (commit `b67039566476`), the patches below applied, gallium-VA target installed as `backend/termuxva_drv_video.so` |
+| `build-backend.sh` | the Mesa build (commit `b67039566476`, `--prefix=/usr --sysconfdir=/etc` so its driconf directory is the system's `/usr/share/drirc.d`), the patches below applied, gallium-VA target installed as `backend/termuxva_drv_video.so` |
 | `coherent-write.patch` | the host-visible, coherent write the decoder's NV12 plane needs |
 | `zink-window-blits.patch` | Zink's window-system blits on XDesk's X server |
 | `zink-cubemap-cfg.patch`, `zink-cube-sampler-bind.patch` | cubemap sampling fixes the desktop's GL clients need |

@@ -5,6 +5,16 @@
 #   backend/termuxva_drv_video.so
 # Nothing else is per-application any more: DRI3 BuffersFromPixmap is the X server's (lorie/tod-glamor.c), and the
 # DSO libva opens is xdesk-core's, installed system-wide by linux/hwvideo (a facade that opens this one RTLD_LOCAL).
+#
+# --prefix=/usr, not meson's /usr/local: xdesx-gpu-env also copies this DSO to the bundle's graphics/ and puts that
+# directory first in LD_LIBRARY_PATH, so in a vendor session libGLX_mesa/libEGL_mesa load it as their libgallium - it is
+# the GL driver there, not only the VA backend. Mesa reads its driconf files from DATADIR/drirc.d, and DATADIR is the
+# build prefix: at /usr/local that is /usr/local/share/drirc.d, which nothing installs, so the zink entry in
+# zink-drirc-chromium.patch was never read in a vendor session and Chrome's GPU process kept dying on ANGLE's Qualcomm
+# path (measured on the phone: the bundle reports GL_VENDOR "Mesa"; with DRIRC_CONFIGDIR=/usr/share/drirc.d the same DSO
+# reports "angleisbroken (Vivante)"). /usr and /etc are also what build-system-gl.sh builds with, so both libgalliums
+# read the same files. Nothing else in this build depends on the prefix: the DSO's only other absolute path is
+# /usr/lib/xdesk/hwvideo/libxdesk-ahbfd.so.
 # Build in an arm64 Ubuntu 26.04 container: build-backend.sh OUT
 set -eu
 src=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
@@ -22,11 +32,15 @@ git fetch -q --depth=1 https://github.com/n2ray/mesa-for-android-container.git b
 git checkout -q --detach FETCH_HEAD
 git apply "$src/coherent-write.patch" "$src/zink-window-blits.patch" "$src/zink-cubemap-cfg.patch" "$src/zink-cube-sampler-bind.patch" "$src/va-bridge-screen-x11.patch" "$src/va-bridge-x11-no-backend.patch" "$src/zink-dmabuf-semaphore-guard.patch" "$src/zink-kms-handle-without-prime.patch" \
     "$src/va-bridge-ahb-rgb.patch" "$src/va-bridge-ahb-nv12.patch" "$src/zink-ahb-import.patch" "$src/zink-drirc-chromium.patch"
-meson setup out -Dplatforms=x11,wayland -Dgallium-drivers=freedreno,zink \
+meson setup out --prefix=/usr --sysconfdir=/etc -Dplatforms=x11,wayland -Dgallium-drivers=freedreno,zink \
     -Dfreedreno-kmds=kgsl -Dgallium-va=enabled -Dtermux-va-bridge=enabled \
     -Dtermux-va-wayland-shim=enabled -Dvideo-codecs=all -Dvulkan-drivers= \
     -Dllvm=disabled -Dbuildtype=release -Dglx=dri -Degl=disabled \
     -Dgles1=disabled -Dgles2=disabled -Dopengl=true
 target=src/gallium/targets/dri/libgallium-27.0.0-devel.so
 ninja -C out "$target"
+# The prefix is the fix and a wrong one is silent until a phone's GPU process dies: refuse a build whose libgallium does
+# not name the system's driconf directory (DATADIR/drirc.d), where xdesk-core installs 00-zink-defaults.conf.
+grep -aq -- '/usr/share/drirc.d' "out/$target" ||
+    { echo "build-backend.sh: $target does not read /usr/share/drirc.d (meson prefix is not /usr)" >&2; exit 1; }
 install -D -s -m 755 "out/$target" "$out/backend/termuxva_drv_video.so"

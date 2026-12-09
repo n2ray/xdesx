@@ -332,7 +332,10 @@ else
     # naming a vendor ANGLE knows, it does not turn on explicitFragmentLocations, and Skia's dual-source shader -
     # which ANGLE would then compile into a link error that kills the GPU process - links as it should. Ask Mesa
     # here, in this process wearing Chrome's name (MESA_DRICONF_EXECUTABLE_OVERRIDE is how), so the answer does not
-    # depend on what this run happened to draw.
+    # depend on what this run happened to draw. In a vendor session the GL driver asked is the GPU bundle's own
+    # libgallium (xdesx-gpu-env puts graphics/ first in LD_LIBRARY_PATH), which reads the entry from DATADIR/drirc.d of
+    # its build prefix: /usr/share/drirc.d only when build-backend.sh configured it with --prefix=/usr; meson's default
+    # /usr/local put it at /usr/local/share/drirc.d, where nothing installs anything.
     if [ -n "$display" ] && command -v glxinfo >/dev/null; then
         vendor=$(MESA_DRICONF_EXECUTABLE_OVERRIDE=chrome glxinfo -B 2>/dev/null | sed -n 's/^OpenGL vendor string: //p' | head -1)
         case "$vendor" in
@@ -341,7 +344,8 @@ else
             "")
                 warn "d) could not ask Mesa what vendor it reports on $display: is glxinfo working?" ;;
             *)
-                warn "d) the zink drirc entry is not in effect (system Mesa older than xdesk5, or DRIRC_CONFIGDIR set):"
+                warn "d) the zink drirc entry is not in effect (system Mesa older than xdesk5, DRIRC_CONFIGDIR set, or the"
+                warn "   app's GPU bundle was built without --prefix=/usr and so reads /usr/local/share/drirc.d):"
                 warn "   Mesa reports \"$vendor\" to Chrome, so ANGLE falls back to the PCI vendor id (0x5143, Qualcomm)"
                 warn "   and can build the shader that kills the GPU process" ;;
         esac

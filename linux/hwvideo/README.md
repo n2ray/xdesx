@@ -817,10 +817,19 @@ dual-source available to Skia.
    `REVISION` is `xdesk5`). This is the build that installs `usr/share/drirc.d/00-zink-defaults.conf`, i.e. the entry.
    Then the release, then `MESA_ID`/`MESA_URL`/`MESA_SHA` in `linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu`.
 2. **The bundle's video backend** — `sh linux/chrome-zink/external-video/build-backend.sh out` (bundle pin
-   `b67039566476`, twelve patches). It produces one `.so` and no `drirc.d`, so nothing of the entry ships from here;
-   the patch is in that series so the two libgalliums are built from the same patched source (and so a bundle that ever
-   ships a `drirc.d` is already right).
-3. **xdesk-core — no new version for the entry itself.** No file and no `Depends` changes; only the Mesa pin in
+   `b67039566476`, twelve patches). This is the build a *vendor* session's GL is, not only its VA backend:
+   `xdesx-gpu-env` copies the DSO to `graphics/libgallium-27.0.0-devel.so` and puts that directory first in
+   `LD_LIBRARY_PATH`, so `libGLX_mesa`/`libEGL_mesa` load it instead of the system libgallium. Mesa takes its driconf
+   files from `DATADIR/drirc.d` - the build prefix - and this script used meson's default `/usr/local`, so the bundle
+   read `/usr/local/share/drirc.d` (nothing installs it) and never saw the entry in
+   `/usr/share/drirc.d/00-zink-defaults.conf`: in effect in a plain session, not in a vendor one. It is now configured
+   `--prefix=/usr --sysconfdir=/etc`, the same as `build-system-gl.sh`, and refuses a build whose libgallium does not
+   name `/usr/share/drirc.d`. Measured on the phone before the change, with `eglinfo -B -p surfaceless` (no window):
+   default `OpenGL core profile vendor: Mesa`; with `DRIRC_CONFIGDIR=/usr/share/drirc.d`, same DSO and same zink,
+   `angleisbroken (Vivante)`.
+3. **The APK** — the bundle is built by the release workflow's vendor-video job and packed into the APK, so a new APK is
+   what carries this fix. The system Mesa (xdesk5) and xdesk-core do not change; neither does Turnip.
+4. **xdesk-core — no new version for the entry itself.** No file and no `Depends` changes; only the Mesa pin in
    `xdesk-gpu` moves when the xdesk5 release exists.
 
 Both series were applied in order on their pins and compiled in the 26.04 arm64 VM: thirteen patches on `b84f02a451`
@@ -829,10 +838,18 @@ the conf each pin now carries.
 
 ### On the phone
 
-Three runs in the vendor session, then the A/B on the entry itself:
+Three runs of the check in the vendor session with the entry installed in `/usr/share/drirc.d` all printed the same
+NOTE - `Mesa reports "Mesa" to Chrome` - and the GPU process died three times in each run with the link error above.
+The other d) failures in those runs follow from those exits, not from the video stack: `hev1` - the one codec whose only
+decoder is the GPU process's hardware one - answered `false` right after the first exit, and in the run where no
+AHardwareBuffer surface was registered the frames had run on the CPU (120-130 % of a core, dropped frames). The finding
+is the bundle's prefix: a vendor session's GL is the bundle's libgallium, which read
+`/usr/local/share/drirc.d`. `eglinfo -B -p surfaceless` says it in one line, without a window: `Mesa` by default, and
+`angleisbroken (Vivante)` with `DRIRC_CONFIGDIR=/usr/share/drirc.d` — same DSO, same zink. After the APK with the
+`--prefix=/usr` bundle, the acceptance test is the check with nothing set:
 
 ```
-linux/hwvideo/phone-check.sh                                  # 3x: d) PASS, GPU process alive
+linux/hwvideo/phone-check.sh                                  # d) the entry is in effect; GPU process alive
 DRIRC_CONFIGDIR=/nonexistent linux/hwvideo/phone-check.sh     # the entry off: the vendor line says Mesa again
 ```
 
