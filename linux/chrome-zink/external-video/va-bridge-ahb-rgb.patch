@@ -1,5 +1,5 @@
 diff --git a/src/gallium/frontends/va/tva_bridge.c b/src/gallium/frontends/va/tva_bridge.c
-index dde88b47..9cadfadb 100644
+index dde88b47..51299a91 100644
 --- a/src/gallium/frontends/va/tva_bridge.c
 +++ b/src/gallium/frontends/va/tva_bridge.c
 @@ -60,6 +60,7 @@
@@ -26,7 +26,7 @@ index dde88b47..9cadfadb 100644
  #include "vl/vl_video_buffer.h"
  #include "vl/vl_compositor_proc.h"
  #include "vl/vl_winsys.h"
-@@ -1330,6 +1334,313 @@ tva_alloc_dmabuf(size_t size)
+@@ -1330,6 +1334,325 @@ tva_alloc_dmabuf(size_t size)
     return (int)alloc.fd;
  }
  
@@ -319,6 +319,7 @@ index dde88b47..9cadfadb 100644
 +        return NULL;
 +    }
 +
++    bool owned = false;
 +    simple_mtx_lock(&tva_ahb_vbs_lock);
 +    for (unsigned i = 0; i < TVA_AHB_VB_MAX; i++) {
 +        if (tva_ahb_vbs[i].vb)
@@ -327,9 +328,20 @@ index dde88b47..9cadfadb 100644
 +        tva_ahb_vbs[i].chain_destroy = buffer->destroy;
 +        tva_ahb_vbs[i].ahb = ahb;
 +        buffer->destroy = tva_ahb_vb_destroy;
++        owned = true;
 +        break;
 +    }
 +    simple_mtx_unlock(&tva_ahb_vbs_lock);
++    if (!owned) {
++        /* 64 live AHB surfaces is far past what a decoder holds; if it ever happens, the buffer is still correct and
++         * only its AHardwareBuffer is never released - said once rather than leaked silently. */
++        static bool said;
++        if (!said) {
++            said = true;
++            fprintf(stderr, "tva: no free slot for this AHardwareBuffer (TVA_AHB_VB_MAX=%d): it is not released "
++                    "when its surface goes\n", TVA_AHB_VB_MAX);
++        }
++    }
 +
 +    if (tva_dbg())
 +        fprintf(stderr, "tva: AHardwareBuffer %s %ux%u stride=%u fd=%d registered\n",
@@ -340,7 +352,7 @@ index dde88b47..9cadfadb 100644
  /* Allocate a linear NV12 buffer backed by one dma-buf and import each plane
   * as a separate Gallium resource with an explicit offset.  The resources
   * intentionally have independent KGSL BO wrappers, but their exported FDs
-@@ -4873,4 +5184,12 @@ tva_pipe_create_video_buffer(struct pipe_context *context,
+@@ -4873,4 +5196,12 @@ tva_pipe_create_video_buffer(struct pipe_context *context,
  #if defined(__linux__)
 +    /* Chrome's RGB32 output surfaces: an AHardwareBuffer in a vendor session, so the client's zink can import what it
 +     * exports ("AHardwareBuffer output surfaces" above).  Anything this does not take - NV12, no allocator in the

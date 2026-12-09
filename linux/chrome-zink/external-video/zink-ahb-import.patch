@@ -13,7 +13,7 @@ index 87d94a81..f11a4a2f 100644
                alias="bda",
                features=True),
 diff --git a/src/gallium/drivers/zink/zink_resource.c b/src/gallium/drivers/zink/zink_resource.c
-index 15b7e640..c5a82272 100644
+index 15b7e640..95776a15 100644
 --- a/src/gallium/drivers/zink/zink_resource.c
 +++ b/src/gallium/drivers/zink/zink_resource.c
 @@ -21,6 +21,8 @@
@@ -299,6 +299,32 @@ index 15b7e640..c5a82272 100644
        res->linear = linear;
        res->aspect = aspect_from_format(templ->format);
     }
+@@ -2559,8 +2744,14 @@ zink_resource_from_handle(struct pipe_screen *pscreen,
+ {
+ #ifdef ZINK_USE_DMABUF
+    struct zink_screen *screen = zink_screen(pscreen);
+-
+-   if (whandle->modifier != DRM_FORMAT_MOD_INVALID &&
++   /* An fd this session's VA bridge registered as an AHardwareBuffer: its layout is the allocator's, so neither
++    * modifier check below ("the display server must do modifiers", "the driver must swap INVALID<->LINEAR") is about
++    * it.  The same fd is looked up again in resource_object_create, where the import is decided; one fstat per import
++    * is not worth a side channel. */
++   bool ahb_fd = whandle->type == WINSYS_HANDLE_TYPE_FD && zink_screen_imports_ahb(screen) &&
++                 xdesk_ahb_lookup_fd(whandle->handle, NULL);
++
++   if (!ahb_fd && whandle->modifier != DRM_FORMAT_MOD_INVALID &&
+        !screen->info.have_EXT_image_drm_format_modifier)
+       return NULL;
+ 
+@@ -2575,7 +2766,7 @@ zink_resource_from_handle(struct pipe_screen *pscreen,
+    } else {
+       if (whandle->modifier != DRM_FORMAT_MOD_INVALID)
+          modifier = whandle->modifier;
+-      else {
++      else if (!ahb_fd) {
+          if (!zink_screen(pscreen)->driver_workarounds.can_do_invalid_linear_modifier) {
+             mesa_loge("zink: display server doesn't support DRI3 modifiers and driver can't handle INVALID<->LINEAR!");
+             return NULL;
 diff --git a/src/gallium/drivers/zink/zink_screen.c b/src/gallium/drivers/zink/zink_screen.c
 index 70806952..4da51282 100644
 --- a/src/gallium/drivers/zink/zink_screen.c
