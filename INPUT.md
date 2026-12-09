@@ -301,8 +301,8 @@ Target {
 
 ## 9. 代码结构
 
-1.0 之前在跑的是 `XDeskActivity` 那一套（`Router`/`InputSink`），但它已经不在 `AndroidManifest.xml` 里；真正在跑的是
-`XdesxActivity`。1.0 把同一个 Router 接进了在跑的那一层，下面这张表就是把当前代码的真实归属写下来。
+1.0 之前在跑的是 `XDeskActivity` 那一套（`Router`/`InputSink`），1.0 起它和它那一套界面已经从树里删掉（round 37）；
+真正在跑的只有 `XdesxActivity`。下面这张表是把当前代码的真实归属写下来。
 
 ```
 input-core（纯 Java 模块，手机、接收器共用，不依赖界面）
@@ -321,8 +321,8 @@ lorie-app（手机）
   DesktopInput  X：指针、滚轮、键、文字、物理键盘的布局/AltGr/死键解析（§5.1、§5.5）
 ```
 
-- `XDeskActivity`（7348 行）和它那一套 `ChooserView`/`LaunchpadView`/`SwitcherOverlay`/`Notify*` 仍然在树里，但不在
-  manifest 里，也没有任何入口：1.0 的清账对象。shell 名字出现在文档里的时候，先确认它在不在跑（`AndroidManifest.xml`）。
+- 旧外壳（`XDeskActivity`、`ChooserView`/`LaunchpadView`/`SwitcherOverlay`/`Notify*`/`Switchboard`、它的设备页）在 round 37
+  删掉了：没有 manifest 入口，也没有别的东西引用。文档里出现旧外壳的名字时，那讲的是 1.0 的设计，不是树里有的代码。
 - 接收器协议 v3 直接传 §2 的事件；v2 的 IN_* 保留一段时间做兼容。
 - 网页端 `xdesk.js` 按同一张手势表重写，用同一组测试数据核对。
 - **测试：** 录下真实的触摸序列和期望的事件输出，做成测试数据（`input-core/src/test/resources/gestures.json`）；手机、接收器、网页端都要跑过。

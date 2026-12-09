@@ -11,9 +11,9 @@ XDesk 只占 **Ctrl+Alt+字母** 这一组，其余按键原样交给外屏上�
 | 按键 | 作用 | 什么时候 | 状态 | 出处 |
 |---|---|---|---|---|
 | Ctrl+Alt+M | 键鼠在外屏和手机之间切换 | 任何时候 | ✅ | `EvdevReader.handleKey`（注入服务里，实体键盘被抓住时也听得到） |
-| Ctrl+Alt+Q | 循环切换快速画质（清晰 → 平衡 → 流畅） | 外屏上是 Mac 时 | 🚧 旧外壳的 `XDeskActivity.physicalKey` / `AutoQuality`，在跑的外壳里没有入口 | INPUT.md §7 |
-| Ctrl+Alt+N | 打开 / 关上通知中心 | 外屏上任何内容 | 🚧 旧外壳的 `Notify.hotkey`（749 行那个类不在 manifest 里），在跑的外壳里没有入口 | NOTIFY.md §4.1 |
-| Ctrl+Alt+Space | 打开 Mac 应用的菜单 | 外屏上是单个 Mac 窗口或应用时 | 🚧 旧外壳的 `MacMenus.hotkey`，在跑的外壳里没有入口 | MACMENU.md §3 |
+| Ctrl+Alt+Q | 循环切换快速画质（清晰 → 平衡 → 流畅） | 外屏上是 Mac 时 | 📝 没有实现：旧外壳删掉后没有按键入口（画质本身还在 `mac/AutoQuality`） | INPUT.md §7 |
+| Ctrl+Alt+N | 打开 / 关上通知中心 | 外屏上任何内容 | 📝 没有实现：旧外壳的通知中心随它删掉了，新面板还没有接这个键 | NOTIFY.md §4.1 |
+| Ctrl+Alt+Space | 打开 Mac 应用的菜单 | 外屏上是单个 Mac 窗口或应用时 | 📝 没有实现：旧外壳的 Mac 菜单随它删掉了 | MACMENU.md §3 |
 | Ctrl+Alt+S（暂定） | 打开文件中转架 | 外屏上任何内容 | 📝 | SHELF.md §3 |
 | Ctrl+Alt+G | 游戏直通：键鼠不经 XDesk，直接交给外屏上的安卓应用，再按一次或碰一下手机退出 | 外屏上是安卓应用、键鼠在外屏时 | ✅ | `EvdevReader.handleKey`、`InjectorService.game` |
 

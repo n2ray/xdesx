@@ -506,7 +506,7 @@ public class MainActivity extends AppCompatActivity {
         initStylusAuxButtons();
         initMouseAuxButtons();
 
-        // XDesk: the notification permission is asked by XDeskActivity, explained first in its PermitCard (2026-11-18);
+        // XDesk: the notification permission is asked by the shell, explained first in its PermitCard (2026-11-18);
         // asking here too put a second, unexplained system dialog over the desktop window
 
         findViewById(android.R.id.content).addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> makeSureHelpersAreVisibleAndInScreenBounds());

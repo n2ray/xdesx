@@ -270,7 +270,7 @@ public class CmdEntryPoint extends ICmdEntryInterface.Stub {
     @Override public String launchStatus(int pid) { return XWindows.launchStatus(pid); }
 
     /**
-     * This build's code: the app compares the X server's with its own (XServerBuild). An X server started before XDesk
+     * This build's code: the app compares the X server's with its own. An X server started before XDesk
      * was updated keeps running the old APK's code, which does not work with the new app (a black desktop).
      */
     public static String buildId() { return BuildConfig.VERSION_NAME + " " + BuildConfig.COMMIT; }

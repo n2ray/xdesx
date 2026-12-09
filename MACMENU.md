@@ -2,6 +2,11 @@
 
 状态：v1（2026-11-15 实现：§2–§5，§8 的关闭和退出已先行）；依赖 Sill 菜单协议的客户端（kind 24 / 27 / 25，为「退出应用」移植，见 SALL-SYNC.md）和通知的角落按钮（NOTIFY.md §4.1 的铃铛，抽成共用的 `CornerButton`）。
 
+> **2026-12-09（round 37）：** 本文写的实现是旧外壳（`XDeskActivity` 与 `ChooserView`/`Switchboard`/`SwitcherOverlay`/
+> `Notify`/`MacMenus`/`ExternalDock`、设备页等）。它已经从树里删掉了（没有 manifest 入口，也没有别的东西引用），
+> 所以这些界面和按钮**现在没有实现**：本文是 1.0 的设计，不是对现有代码的描述。
+
+
 ## 1. 问题
 
 外屏上单开一个 Mac 窗口或应用时，Mac 顶部的菜单栏不在画面里，应用的很多功能（文件、编辑、显示、窗口……）够不着。Sall 有菜单，XDesk 还没有。
