@@ -144,6 +144,12 @@ class App:
         self.send(MSG_LAT, self.args.latency)
         for _ in range(prime):
             kind, n, payload = self.recv_msg()
+            while kind == MSG_MIC:          # the device may say something about the microphone at any time
+                if n:
+                    self.mic_start()
+                else:
+                    self.mic_stop_now()
+                kind, n, payload = self.recv_msg()
             if kind != MSG_PCM:
                 print(f"expected PCM while priming, got {kind}", file=sys.stderr)
                 return 2
@@ -187,7 +193,7 @@ class App:
             due += self.period_frames / rate
             if arrived - self.args.latency / 1e6 > last_lat + 0.25:
                 self.send(MSG_LAT, self.args.latency)
-                self.send(MSG_ROUTE, len(b"2 phone speaker"), b"2 phone speaker")
+                self.send(MSG_ROUTE, len(b"phone speaker"), b"phone speaker")
                 last_lat = arrived
 
         self.mic_stop_now()

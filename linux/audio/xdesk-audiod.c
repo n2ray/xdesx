@@ -529,8 +529,9 @@ static void on_app_accept(void *userdata, int fd, uint32_t mask)
         atomic_store(&a->budget, 0);
         a->out.rd = a->out.wr = 0;
         a->trigger_pending = 0;
-        /* A program that was already recording when this app connected: the next tick must tell it */
-        a->mic_reported = -1;
+        /* A program that was already recording when this app connected must be told; nothing else needs a first
+         * word about the microphone (it starts off) */
+        a->mic_reported = a->mic_on ? -1 : 0;
         char hello[64];
         int n = snprintf(hello, sizeof hello, "XA1 %d %d s16le %d", RATE, CHANNELS, PERIOD);
         send_msg(c, MSG_HELLO, (uint32_t)n, hello);
