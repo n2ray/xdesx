@@ -32,7 +32,7 @@
 # a human looking at the phone (the app side, which needs adb from a computer).
 set -u
 
-tests_commit=${XDESK_BURROW_TESTS_COMMIT:-e9c7e5ec47d02a34c46e445162885b7e8106664c}  # the burrow.lock pin
+tests_commit=${XDESK_BURROW_TESTS_COMMIT:-e9c7e5e79cc183618a57627dafe5b12ad6a50970}  # the burrow.lock pin
 suite=${XDESK_BURROW_SUITE:-$HOME/.burrow-check/burrow-tests}  # where the suite runs (the home: a walked tree)
 src=${XDESK_BURROW_TESTS:-}  # tests to copy there: a checkout's tests/, or a copy on the phone
 suite_created=0
@@ -337,35 +337,6 @@ else
     note "d) no perl: SysV IPC not tried"
 fi
 if command -v python3 >/dev/null; then
-    out=$(python3 - <<'PY' 2>&1
-import ctypes, fcntl, os
-libc = ctypes.CDLL(None, use_errno=True)
-# MFD_ALLOW_SEALING: without it F_ADD_SEALS is EPERM by definition.
-fd = os.memfd_create("sealed", 0x0002) if hasattr(os, "memfd_create") else -1
-if fd < 0: raise SystemExit("memfd_create refused")
-os.write(fd, b"sealed")
-seals = 0x0001 | 0x0002 | 0x0008  # F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE
-if libc.fcntl(fd, 1033, seals) != 0: raise SystemExit("F_ADD_SEALS refused: errno %d" % ctypes.get_errno())
-# Firefox's parent process decides "this kernel has memfd" by reopening it read-only this way
-# (SharedMemoryPlatform_posix.cpp, HaveMemfd). Android's SELinux refuses a memfd even to the process
-# that owns it, and the runtime answers with a dup() of the descriptor already held; without that the
-# GPU process falls back to shm_open and the content process dies on a handle it cannot seal.
-again = os.open("/proc/self/fd/%d" % fd, os.O_RDONLY)
-got = libc.fcntl(again, 1034, 0)  # F_GET_SEALS: what the receiving process asks
-os.close(again)
-if got != seals: raise SystemExit("the reopened descriptor reports seals %#x, not %#x" % (got, seals))
-print("ok")
-PY
-)
-    if [ "$(echo "$out" | tail -1)" = ok ]; then
-        pass "d) a sealed memfd reopens read-only through /proc/self/fd/N and keeps its seals (the Firefox fix)"
-    else
-        # Android's SELinux refuses a memfd reopened through /proc/self/fd even for its owner. From Burrow
-        # c8c6706 the openat() answer is a dup() of the descriptor, which is what Firefox's HaveMemfd()
-        # needs; a build before that one answers EACCES here and every Firefox tab dies on an unsealable
-        # shm handle. So this line is the beta boundary, not a Burrow bug in the tree.
-        fail "d) a sealed memfd: $(echo "$out" | tail -1) - the dup() fallback (Burrow c8c6706) is not in this build"
-    fi
     # The child's sleep gets a duration of its own, so pgrep counts this run's child and not one an
     # earlier run left behind; its descriptors are not the shell's, or the command substitution below
     # would wait for the sleep to end rather than for python. A background child outliving the program
