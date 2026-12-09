@@ -96,6 +96,15 @@
     <string name="xd_bl_added">Added</string>
     <string name="xd_bl_added_note">It is in your devices: tap it there to start, stop, reset or remove it</string>
     <string name="xd_bl_manage">Open its device page</string>
+    <string name="xd_bl_security_section">Security</string>
+    <string name="xd_bl_security_boundary">Not a sandbox: one user</string>
+    <string name="xd_bl_security_boundary_note">Android holds the phone; inside this desktop every program is the same user and reads the others. Install only what you would run as yourself</string>
+    <string name="xd_bl_security_storage">Your phone\'s files</string>
+    <string name="xd_bl_security_storage_note">When storage is granted, every program in the desktop can read and change the phone\'s pictures and documents</string>
+    <string name="xd_bl_security_mic">Microphone and camera</string>
+    <string name="xd_bl_security_mic_note">A program can start them without asking: a flag file and a socket inside the desktop are the whole switch</string>
+    <string name="xd_bl_security_page">Security and privacy</string>
+    <string name="xd_bl_security_page_note">The boundary in one page, and what to do about it</string>
     <string name="xd_bl_ssh_section">SSH access</string>
     <string name="xd_bl_ssh">SSH access</string>
     <string name="xd_bl_ssh_note">The way in for tools and agents to manage this system. Port %1$d, keys only, never passwords</string>

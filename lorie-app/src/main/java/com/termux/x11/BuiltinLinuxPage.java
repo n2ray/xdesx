@@ -133,6 +133,8 @@ final class BuiltinLinuxPage {
                 android.widget.Toast.makeText(c, R.string.xd_bl_gpu_restart, android.widget.Toast.LENGTH_LONG).show();
         });
 
+        fillSecurity(content);
+
         DeviceSettings.phoneImeSection(c, content, Devices.LINUX + Devices.BUILTIN);
 
         fillSsh();
@@ -166,6 +168,23 @@ final class BuiltinLinuxPage {
                 s.confirm(c.getString(R.string.xd_bl_remove_confirm_title), c.getString(R.string.xd_bl_remove_confirm),
                     c.getString(R.string.xd_bl_remove_action), SettingsUi.LEVEL_DANGER, () -> { bl.removeAll(); measureLater(); }));
         }
+    }
+
+    /**
+     * What this desktop is not (docs/security.md): the boundary a user has to know before installing a
+     * Linux program - Android holds the phone, the desktop is one user, and the programs in it trust
+     * each other. Three lines and the page, no setting: a section of its own so the rest of this page
+     * can change around it.
+     */
+    private void fillSecurity(LinearLayout content) {
+        LinearLayout sec = s.section(content, c.getString(R.string.xd_bl_security_section));
+        s.infoRow(sec, c.getString(R.string.xd_bl_security_boundary), c.getString(R.string.xd_bl_security_boundary_note), null);
+        s.infoRow(sec, c.getString(R.string.xd_bl_security_storage), c.getString(R.string.xd_bl_security_storage_note), null);
+        s.infoRow(sec, c.getString(R.string.xd_bl_security_mic), c.getString(R.string.xd_bl_security_mic_note), null);
+        s.linkRow(sec, c.getString(R.string.xd_bl_security_page), c.getString(R.string.xd_bl_security_page_note), "", () ->
+            c.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                android.net.Uri.parse("https://github.com/n2ray/xdesk/blob/main/docs/security.md"))
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)));
     }
 
     /**

@@ -93,6 +93,15 @@
     <string name="xd_bl_added">已添加</string>
     <string name="xd_bl_added_note">已經在你的設備里：在設備列表裡點它，可以啓動、停止、重置或刪除</string>
     <string name="xd_bl_manage">打開它的設備頁</string>
+    <string name="xd_bl_security_section">安全</string>
+    <string name="xd_bl_security_boundary">不是沙盒：只有一個使用者</string>
+    <string name="xd_bl_security_boundary_note">Android 守著這台手機；這個桌面裡每個程式都是同一個使用者，能讀彼此的記憶體。只裝你自己會以本機身分執行的程式</string>
+    <string name="xd_bl_security_storage">手機上的檔案</string>
+    <string name="xd_bl_security_storage_note">授權儲存後，桌面裡的任何程式都能讀寫手機的照片和文件</string>
+    <string name="xd_bl_security_mic">麥克風與相機</string>
+    <string name="xd_bl_security_mic_note">程式可以不經詢問就打開它們：桌面裡的一個旗標檔和一個 socket 就是全部的開關</string>
+    <string name="xd_bl_security_page">安全與隱私</string>
+    <string name="xd_bl_security_page_note">邊界的一頁說明，以及該怎麼辦</string>
     <string name="xd_bl_ssh_section">SSH 訪問</string>
     <string name="xd_bl_ssh">SSH 訪問</string>
     <string name="xd_bl_ssh_note">工具和 AI 管理這個系統的入口。端口 %1$d，只認密鑰，不用密碼</string>

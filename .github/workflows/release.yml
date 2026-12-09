@@ -108,6 +108,114 @@ jobs:
         path: lorie-app/src/main/jniLibs/arm64-v8a/libburrow.so
         if-no-files-found: error
 
+  # Burrow's own suite, built the way the APK builds it and run in the three ways the lab runs it:
+  # as the phone answers a program (hard links refused, openat2 unavailable), as plain Linux, and
+  # with --robust. A failure here fails the release: the runtime under the desktop is only as good as
+  # its syscall layer, and a phone cannot test a candidate in place (a nested Burrow corrupts its link
+  # chains), so this job and burrow-lab/check.sh are the only places a Burrow change is measured
+  # before it ships. The lab adds the DRI fixture and a Lima VM; this needs neither.
+  burrow-suite:
+    runs-on: ubuntu-24.04-arm
+    steps:
+    - uses: actions/checkout@v7
+    - name: The pin, from jniLibs/burrow.lock (the one place it is written)
+      id: pin
+      run: |
+        . lorie-app/src/main/jniLibs/burrow.lock
+        printf 'repository=%s\ncommit=%s\n' "$repository" "$commit" >> "$GITHUB_OUTPUT"
+    - uses: actions/checkout@v7
+      with:
+        repository: ${{ steps.pin.outputs.repository }}
+        ref: ${{ steps.pin.outputs.commit }}
+        path: build/burrow-src
+        persist-credentials: false
+    - name: Toolchain
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y --no-install-recommends clang-18 lld-18 lld make
+    - name: Build
+      run: cd build/burrow-src && make CC=clang-18
+    - uses: actions/setup-go@v5
+      with:
+        go-version: stable
+    - name: Build the Go test, as Burrow's own CI does
+      working-directory: build/burrow-src/tests/go
+      run: CGO_ENABLED=0 GO111MODULE=off go build -o burrowtest main.go
+    # The two answers Android gives an app's process that change what Burrow does, and that the lab's
+    # burrow-lab/android-sim.c gives it there: linkat is EPERM (SELinux: the runtime falls back to
+    # symlink chains) and openat2 is ENOSYS (Android 14/15 trap it, so paths are resolved by Burrow).
+    - name: android-sim, the phone's two answers
+      run: |
+        cat > "$RUNNER_TEMP/android-sim.c" <<'SHIM'
+        // The two kernel answers Android gives an app (burrow-lab/android-sim.c, without the rest).
+        #include <errno.h>
+        #include <linux/audit.h>
+        #include <linux/filter.h>
+        #include <linux/seccomp.h>
+        #include <stddef.h>
+        #include <stdio.h>
+        #include <sys/prctl.h>
+        #include <sys/syscall.h>
+        #include <unistd.h>
+        #define DENY(nr, err) BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, (nr), 0, 1), \
+                              BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | (err))
+        int main(int argc, char **argv) {
+            if (argc < 2) { fprintf(stderr, "usage: android-sim CMD [ARGS...]\n"); return 2; }
+            struct sock_filter f[] = {
+                BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, arch)),
+                BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AUDIT_ARCH_AARCH64, 1, 0),
+                BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+                BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
+                DENY(__NR_linkat, EPERM),
+                DENY(__NR_openat2, ENOSYS),
+                BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+            };
+            struct sock_fprog prog = { sizeof f / sizeof f[0], f };
+            if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) || prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &prog)) {
+                perror("android-sim: seccomp"); return 1;
+            }
+            execvp(argv[1], argv + 1);
+            perror("android-sim: exec");
+            return 127;
+        }
+        SHIM
+        cc -O2 -o "$RUNNER_TEMP/android-sim" "$RUNNER_TEMP/android-sim.c"
+    - name: A rootfs with what the suite needs (perl, python3, a C compiler for sigctx)
+      run: |
+        printf 'FROM debian:trixie\nRUN apt-get update && apt-get install -y --no-install-recommends perl python3 gcc libc6-dev && rm -rf /var/lib/apt/lists/*\n' |
+            docker build -t burrow-rootfs -
+        docker create --name rootfs burrow-rootfs
+        mkdir -p "$RUNNER_TEMP/rootfs"
+        docker export rootfs | tar -x -C "$RUNNER_TEMP/rootfs" --exclude='dev/*'
+    - name: The suite, in all three modes
+      run: |
+        set -eu
+        src=$PWD/build/burrow-src
+        for mode in android linux robust; do
+          rootfs=$(mktemp -d "$RUNNER_TEMP/rootfs-$mode.XXXXXX")
+          cp -a "$RUNNER_TEMP/rootfs/." "$rootfs/"
+          pre=
+          robust=
+          [ "$mode" != linux ] && pre=$RUNNER_TEMP/android-sim
+          [ "$mode" = robust ] && robust=--robust
+          set +e
+          $pre "$src/burrow" $robust -r "$rootfs" -b /dev -b /proc -b /sys \
+              -b "$src/tests:/tmp/burrow-tests" -k /tmp/burrow-tests -x /tmp/burrow-tests/x86-interp.py -w /root -- \
+              /usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin BURROW_TEST_KEPT=/tmp/burrow-tests \
+              /bin/sh /tmp/burrow-tests/run.sh > "$RUNNER_TEMP/$mode.log" 2>&1
+          rc=$?
+          set -e
+          ok=$(grep -c '^ok' "$RUNNER_TEMP/$mode.log" || true)
+          bad=$(grep -c '^FAIL' "$RUNNER_TEMP/$mode.log" || true)
+          echo "$mode: rc=$rc, $ok ok, $bad failed"
+          grep '^FAIL' "$RUNNER_TEMP/$mode.log" || true
+          grep -E '^(SKIP|skip)' "$RUNNER_TEMP/$mode.log" || true
+          if [ "$rc" -ne 0 ] || [ "$bad" -ne 0 ] || ! grep -q 'all passed' "$RUNNER_TEMP/$mode.log"; then
+            echo "::error::Burrow's suite failed in $mode mode - see the log above"
+            exit 1
+          fi
+        done
+
   chrome-caret-test:
     runs-on: ubuntu-latest
     steps:
@@ -131,7 +239,7 @@ jobs:
         '
 
   release:
-    needs: [burrow-runtime, guest-caret, chrome-caret-test, vendor-runtime, sdl2-runtime]
+    needs: [burrow-runtime, burrow-suite, guest-caret, chrome-caret-test, vendor-runtime, sdl2-runtime]
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7

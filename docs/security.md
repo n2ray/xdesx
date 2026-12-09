@@ -1,0 +1,116 @@
+
+# Security and privacy
+
+<p align="center"><b>Android holds the phone. Inside the Linux desktop there is one user, and the programs in it trust each other.</b></p>
+
+XDesk's container runtime is not a security boundary — no more than proot, which it replaces. What
+holds is Android: the app runs as its own uid under `untrusted_app`, so a Linux program cannot reach
+the app's data, other apps, or the rest of the phone. Inside that border there is one uid, one X
+display and one clipboard for every program you install. Treat the desktop like a laptop where every
+program runs as the same account with everything mounted: install what you would run there.
+
+## What the border is
+
+| | |
+|---|---|
+| Held by Android | The app's data, other apps, `/data`, the system. A guest program that reads the app's memory gets `EPERM`; `/proc` shows it only its own processes. |
+| Not held | Isolation between the programs in the desktop. `process_vm_readv` between two of them is not refused: a browser's cookies, a password manager's vault and a Steam login are readable by any other program in the same desktop. |
+| Not held | A permission model in the guest. Every file in the Linux system is owned by the app's uid, so the kernel's owner check passes whatever the mode bits say: the guest's "root" is emulated, and any program can read or rewrite `/etc/shadow`, the SSH host keys and `authorized_keys`. |
+| Not held | Browser sandboxes. Chromium runs with `--no-sandbox`, Electron with `ELECTRON_DISABLE_SANDBOX=1`, and Firefox's content, GMP, RDD and socket-process sandboxes are off: a renderer bug is a program in your desktop, not a sandbox escape. |
+
+## What a user has to know before installing something
+
+- **Your phone's storage.** When storage access is granted, the phone's own files are mounted for the
+  whole session (`/mnt/phone`): every program in the desktop can read, change, encrypt or upload your
+  pictures and documents. Other apps' `Android/data` is refused; that is the only scoping there is.
+- **Microphone and camera.** A program starts them by creating a file in the guest (`/tmp/xdesk-mic-on`)
+  or connecting to a socket (`/tmp/xdesk-camera.sock`) — there is no per-program question, only the
+  app's one Android permission.
+- **SSH.** The desktop's SSH accepts keys only, never passwords, and the keys it accepts are written by
+  the app, not kept in the guest. But any program in the guest can add a key to the guest's
+  `authorized_keys` or replace the host keys, and `sudo` does not ask for a password: guest code
+  execution is root over SSH, and with "LAN access" on, root on your network.
+- **A post-install script is root.** `apt install` runs maintainer scripts inside the guest: a package
+  you did not mean to install is as dangerous as on a laptop, more so because the desktop has your
+  phone's storage mounted.
+- **Untrusted pages belong in Android Chrome.** A drive-by in a Linux browser escapes only to the
+  guest — from where it reads your session, your files and your logins.
+
+## What to do
+
+1. Install only software you would run as yourself, and prefer the distribution's packages to scripts
+   piped from the internet.
+2. Keep SSH's "LAN access" off unless you use it, and keep its key list to keys you know.
+3. Open untrusted links in Android Chrome, not in the Linux browser.
+4. Grant storage when you need it; a session without it has no access to the phone's files.
+5. Watch what a program does: the app's log, and `/tmp` in the guest, are where its output and its
+   errors land.
+
+## What 1.0 does not have yet
+
+Per-program storage and microphone/camera consent with an audit line; `process_vm_readv` refused
+between guest programs; secrets kept in the Android keystore instead of the guest; and a locked-phone
+policy that stops the X server accepting new programs while the screen is locked. Each one is a
+change to the app and to the runtime, not a setting: until they exist, the paragraph at the top of
+this page is the whole guarantee.
+
+## Reporting a vulnerability
+
+The app packages Termux:X11's X server: see https://termux.dev/security for that part. For XDesk
+itself, open an issue in this repository; do not attach a guest's private keys, and remember that a
+report about "a Linux program did X" starts from one uid that can do X by design.
+
+---
+
+# 安全与隐私
+
+<p align="center"><b>Android 守着这台手机。Linux 桌面里只有一个用户，桌面里的程序彼此信任。</b></p>
+
+XDesk 的容器运行时不是安全边界——它取代的 proot 也不是。真正起作用的是 Android：应用以自己的
+uid 跑在 `untrusted_app` 下，Linux 程序够不到应用的数据、其他应用和手机的其他部分。在这个边界
+里面，你装的每个程序共用一个 uid、一个 X 显示、一个剪贴板。把它当成一台"每个程序都以同一个账号
+运行、什么盘都挂着"的笔记本：只装你在那种机器上愿意跑的东西。
+
+## 边界在哪里
+
+| | |
+|---|---|
+| Android 守住的 | 应用自己的数据、其他应用、`/data`、系统。客人程序读应用的内存会被 `EPERM` 拒绝；`/proc` 只给它看自己的进程。 |
+| 没有守住的 | 桌面里程序之间的隔离。程序之间的 `process_vm_readv` 不被拒绝：浏览器的 cookie、密码管理器的库、Steam 登录，桌面里任何别的程序都能读。 |
+| 没有守住的 | 客人里的权限模型。Linux 系统里每个文件都属于应用的 uid，所以不管权限位怎么写，内核的属主检查都能过：客人的 root 是模拟的，任何程序都能读或改 `/etc/shadow`、SSH 主机密钥和 `authorized_keys`。 |
+| 没有守住的 | 浏览器沙箱。Chromium 用 `--no-sandbox`，Electron 用 `ELECTRON_DISABLE_SANDBOX=1`，Firefox 的内容、GMP、RDD 和 socket 进程沙箱都关着：渲染进程的一个漏洞就是你桌面里的一个程序。 |
+
+## 装东西之前要知道的
+
+- **手机上的存储。** 一旦授权存储，手机自己的文件就为整个会话挂着（`/mnt/phone`）：桌面里每个
+  程序都能读、改、加密或上传你的照片和文档。其他应用的 `Android/data` 会被拒绝，这是唯一的
+  范围限制。
+- **麦克风和相机。** 程序在客人里创建一个文件（`/tmp/xdesk-mic-on`）或连一个套接字
+  （`/tmp/xdesk-camera.sock`）就打开了它们——没有逐程序的询问，只有应用那一层 Android 权限。
+- **SSH。** 桌面的 SSH 只认密钥、不认密码，密钥由应用保管而不是放在客人里。但客人里的任何程序
+  都能往客人的 `authorized_keys` 里加一把钥匙或者换掉主机密钥，`sudo` 又不问密码：客人的代码执行
+  就是 SSH 上的 root，开着"局域网访问"时就是你网络上的 root。
+- **安装脚本就是 root。** `apt install` 在客人里跑维护脚本：装错一个包，后果和笔记本上一样严重，
+  而且桌面还挂着手机存储。
+- **不可信的网页留给 Android 版 Chrome。** Linux 浏览器里的恶意页面最多逃到客人里——而客人里有你
+  的会话、文件和登录。
+
+## 该怎么做
+
+1. 只装你自己会以本机身份运行的东西，优先发行版的包，少用从网上直管道进来的脚本。
+2. 不用 SSH 时把"局域网访问"关掉，密钥列表只留自己认识的。
+3. 不可信的链接用 Android 版 Chrome 打开，别用 Linux 里的浏览器。
+4. 需要时才授权存储；没有授权就没有对手机文件的访问。
+5. 看程序在做什么：应用的日志和客人里的 `/tmp` 是它输出和报错落地的地方。
+
+## 1.0 还没有的
+
+逐程序的存储与麦克风/相机授权和审计记录；程序之间拒绝 `process_vm_readv`；把密钥放进 Android
+keystore 而不是客人里；锁屏时让 X 服务器不再接受新程序的策略。每一条都要改应用和运行时，不是
+一个开关：在它们存在之前，这一页最上面那段话就是全部保证。
+
+## 报告漏洞
+
+应用打包的是 Termux:X11 的 X 服务器，那部分见 https://termux.dev/security。XDesk 本身请在本仓库
+开 issue；不要附上客人的私钥，也请记得"某个 Linux 程序做了 X"这类报告，起点是一个本来就能做 X 的
+uid。
