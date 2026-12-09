@@ -1,5 +1,5 @@
 diff --git a/src/gallium/frontends/va/tva_bridge.c b/src/gallium/frontends/va/tva_bridge.c
-index 6f3c4aec..77f84dd5 100644
+index 6f3c4ae..20587bf 100644
 --- a/src/gallium/frontends/va/tva_bridge.c
 +++ b/src/gallium/frontends/va/tva_bridge.c
 @@ -60,6 +60,7 @@
@@ -23,7 +23,7 @@ index 6f3c4aec..77f84dd5 100644
  #include "vl/vl_video_buffer.h"
  #include "vl/vl_compositor_proc.h"
  #include "vl/vl_winsys.h"
-@@ -1333,6 +1336,332 @@ tva_alloc_dmabuf(size_t size)
+@@ -1333,6 +1336,339 @@ tva_alloc_dmabuf(size_t size)
     return (int)alloc.fd;
  }
  
@@ -87,7 +87,20 @@ index 6f3c4aec..77f84dd5 100644
 +
 +static simple_mtx_t tva_ahb_api_lock = SIMPLE_MTX_INITIALIZER;
 +
-+/* Vendor session, or a test that says so: XDESK_VA_AHB=0/1 overrides. */
++/* The session's GL is zink over the vendor Vulkan driver: xdesx-gpu-env exports XDESX_AHB_WSI only for that driver,
++ * and only that session has /system and the hybris linker (HYBRIS_LINKER_DIR).  Without them libhybris' own
++ * constructor exits the process, so this is not a gate that can be relaxed: it is what keeps every other session away
++ * from it.  It is also what that driver can import - AHardwareBuffers and no dma-buf (zink-ahb-import.patch) - which
++ * is the one thing a derived image has to be shaped for (tva_bridge_contiguous_copy). */
++static bool
++tva_ahb_gl_session(void)
++{
++    const char *wsi = getenv("XDESX_AHB_WSI");
++    const char *linker = getenv("HYBRIS_LINKER_DIR");
++    return wsi && !strcmp(wsi, "1") && linker && *linker;
++}
++
++/* Vendor session, or a test that says so: XDESK_VA_AHB=0/1 overrides what the frames are, not what the GL imports. */
 +static bool
 +tva_ahb_output_enabled(void)
 +{
@@ -95,13 +108,7 @@ index 6f3c4aec..77f84dd5 100644
 +    if (force && *force)
 +        return !(strcmp(force, "0") == 0 || strcmp(force, "false") == 0 ||
 +                 strcmp(force, "off") == 0);
-+
-+    /* xdesx-gpu-env exports XDESX_AHB_WSI only for the vendor Vulkan driver, and only that session has /system and
-+     * the hybris linker (HYBRIS_LINKER_DIR).  Without them libhybris' own constructor exits the process, so this is
-+     * not a gate that can be relaxed: it is what keeps every other session away from it. */
-+    const char *wsi = getenv("XDESX_AHB_WSI");
-+    const char *linker = getenv("HYBRIS_LINKER_DIR");
-+    return wsi && !strcmp(wsi, "1") && linker && *linker;
++    return tva_ahb_gl_session();
 +}
 +
 +/* The allocator, through libhybris: AHardwareBuffer_allocate cannot be called from a glibc process any other way.
@@ -356,7 +363,7 @@ index 6f3c4aec..77f84dd5 100644
  /* Allocate a linear NV12 buffer backed by one dma-buf and import each plane
   * as a separate Gallium resource with an explicit offset.  The resources
   * intentionally have independent KGSL BO wrappers, but their exported FDs
-@@ -5048,6 +5377,14 @@ tva_pipe_create_video_buffer(struct pipe_context *context,
+@@ -5048,6 +5384,14 @@ tva_pipe_create_video_buffer(struct pipe_context *context,
                  templat ? templat->width : 0, templat ? templat->height : 0,
                  templat ? templat->bind : 0);
  #if defined(__linux__)

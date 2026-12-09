@@ -1,5 +1,5 @@
 diff --git a/src/gallium/frontends/va/image.c b/src/gallium/frontends/va/image.c
-index 50956762..3fea6430 100644
+index 5095676..3fea643 100644
 --- a/src/gallium/frontends/va/image.c
 +++ b/src/gallium/frontends/va/image.c
 @@ -38,6 +38,7 @@
@@ -135,10 +135,10 @@ index 50956762..3fea6430 100644
     mtx_unlock(&drv->mutex);
     return status;
 diff --git a/src/gallium/frontends/va/tva_bridge.c b/src/gallium/frontends/va/tva_bridge.c
-index 63c986fb..8a1fddd2 100644
+index 1961b44..71c85b0 100644
 --- a/src/gallium/frontends/va/tva_bridge.c
 +++ b/src/gallium/frontends/va/tva_bridge.c
-@@ -2391,6 +2391,221 @@ tva_copy_plane(struct pipe_context *pipe, struct pipe_resource *res,
+@@ -2332,6 +2332,238 @@ tva_copy_plane(struct pipe_context *pipe, struct pipe_resource *res,
      return true;
  }
  
@@ -231,7 +231,8 @@ index 63c986fb..8a1fddd2 100644
 +}
 +
 +/* One linear dma-buf holding @src's planes, for vaDeriveImage().  Made once per derive; NULL when
-+ * the session is not the bridge's, the buffer cannot be allocated, or a plane cannot be mapped. */
++ * the session is not the bridge's, the buffer cannot be allocated, a plane cannot be mapped, or the
++ * session's GL imports only AHardwareBuffers (tva_ahb_gl_session) and so could not take a dma-buf. */
 +struct pipe_video_buffer *
 +tva_bridge_contiguous_copy(struct pipe_context *pipe,
 +                           struct pipe_video_buffer *src)
@@ -244,6 +245,22 @@ index 63c986fb..8a1fddd2 100644
 +
 +    if (!pipe || !src || !tva_bridge_active())
 +        return NULL;
++
++    /* A session whose GL is zink over the vendor Vulkan driver imports AHardwareBuffers and no dma-buf
++     * (zink-ahb-import.patch): it would refuse this copy's fd, and the client would fail in the middle of its EGL
++     * import with nothing to show for it.  There is no shape to copy *to* either - a derived image is one object with
++     * its planes at offsets in it, which an AHardwareBuffer import cannot express (one whole buffer, one format, no
++     * offset).  Answering OPERATION_FAILED here is what lets such a client fall back before it builds an image it
++     * cannot have; the surface's own export (vaExportSurfaceHandle) stays the zero-copy path on that driver. */
++    if (tva_ahb_gl_session()) {
++        static bool said;
++        if (!said) {
++            said = true;
++            fprintf(stderr, "tva: vaDeriveImage: this session's GL imports AHardwareBuffers only, and a derived "
++                            "image is one dma-buf with its planes at offsets in it: no image is derived\n");
++        }
++        return NULL;
++    }
 +
 +    templat = *src;
 +    templat.interlaced = false; /* vaDeriveImage() refuses interlaced surfaces */
@@ -361,7 +378,7 @@ index 63c986fb..8a1fddd2 100644
   * threaded_context.  The bridge fence is the completion point exposed to VA
   * clients, so make the queued resource writes visible before signaling it. */
 diff --git a/src/gallium/frontends/va/tva_bridge.h b/src/gallium/frontends/va/tva_bridge.h
-index 792324b6..2704b682 100644
+index 792324b..d1341e4 100644
 --- a/src/gallium/frontends/va/tva_bridge.h
 +++ b/src/gallium/frontends/va/tva_bridge.h
 @@ -18,11 +18,13 @@
@@ -378,7 +395,7 @@ index 792324b6..2704b682 100644
  
  #ifdef __cplusplus
  extern "C" {
-@@ -87,6 +89,27 @@ void tva_bridge_pipe_set_codec_hooks(struct pipe_context *pipe);
+@@ -87,6 +89,28 @@ void tva_bridge_pipe_set_codec_hooks(struct pipe_context *pipe);
   */
  struct vl_screen *tva_bridge_vscreen_create(int fd, bool honor_dri_prime);
  
@@ -389,7 +406,8 @@ index 792324b6..2704b682 100644
 + * derives an NV12 image and imports image.offsets[]/pitches[] as EGLImages.  The copy is made
 + * through each plane's own dma-buf, the path the decode copy already uses on both sessions, so the
 + * surface keeps its layout and no driver transfer is involved.  NULL when the bridge cannot make
-+ * one (not active, no dma-heap, a plane that will not map).
++ * one (not active, no dma-heap, a plane that will not map), and always on a session whose GL takes
++ * only AHardwareBuffers - a derived image is a dma-buf, and no AHB import can be one.
 + */
 +struct pipe_video_buffer *tva_bridge_contiguous_copy(struct pipe_context *pipe,
 +                                                    struct pipe_video_buffer *src);

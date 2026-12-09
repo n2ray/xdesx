@@ -1228,3 +1228,79 @@ Why the base is `b84f02a451`, which of the bundle's commits came over as patches
 above. What this round changes for a check: `linux/check/display-check.sh` asserts the invariant this round exists for -
 libva's two names and the GL driver are one file - in whichever kind of session it is run, and `phone-check.sh` still
 does a)-d).
+
+### What beta.25 left red, and what answers it
+
+**VLC, both sessions.** VLC 3's `glconv_vaapi_x11` decides whether to use VA-API by *deriving* an image from the first
+surface of the pool, and the image it derives is one object with the planes at offsets in it
+(`tc_vaegl_get_pool`, `modules/video_output/opengl/converter_vaapi.c`). A plain session can take that shape: zink over
+Turnip imports dma-bufs. A vendor session cannot - the Qualcomm ICD imports *AHardwareBuffers*, one whole buffer per
+import, one format each, no offset into an allocation - so no copy the bridge makes could ever be imported there, and
+round 30's "copy the planes into one dma-heap dma-buf" produced an image whose import was refused at the first
+`eglCreateImageKHR` (that is the `zink: fd 55 ... is not an AHardwareBuffer of this session's VA bridge` line).
+
+The driver now answers that question itself, before any import: `tva_bridge_contiguous_copy()` refuses on a session
+whose GL is zink over the vendor ICD (`tva_ahb_gl_session()`, i.e. `XDESX_AHB_WSI` + the hybris linker - the same gate
+that makes the surfaces AHBs, and *not* `XDESK_VA_AHB`, which is a test's switch for what the frames are). It says so
+once - `tva: vaDeriveImage: this session's GL imports AHardwareBuffers only, and a derived image is one dma-buf with
+its planes at offsets in it: no image is derived` - and `vaDeriveImage()` answers `OPERATION_FAILED`, which is VLC's
+own clean fallback path: it drops the converter and plays the file without a failed import in the middle. The surface's
+own export (`vaExportSurfaceHandle`, two objects, one per plane - what mpv imports) is untouched and stays zero-copy,
+so nothing about *decoding* changes; what a vendor session does not get is VLC's zero-copy *display*, and
+`display-check i)` reports that as a NOTE with the reason instead of a FAIL.
+
+The check also had the wrong instrument. VLC at its default verbosity prints errors only: "using glconv module
+glconv_vaapi_x11", "Can't create Image KHR: kernel too old ?" and "Using vaapi for hardware decoding" are info and
+warning lines, and the driver's own lines are not VLC's at all. So a run that fell back could leave a log with nothing
+in it to read - and so could a run that *worked*: the two lines a plain session would have left (the bridge's
+"tva: derived image copy", from `DMD_VA_LOG`, and VLC's info-level hardware-decode line) were both outside the old
+grep, which is why round 30's plain session was a FAIL with an empty reason and could not be told apart from a
+fallback. `i)` now runs `vlc -vv --play-and-exit --run-time=8`, keeps the exit status, and judges from named lines:
+the converter chosen, the hardware-decode line, the bridge's copy, and whichever step refused. A crash is a FAIL with
+its signal; a plain session's fallback is a FAIL with the reason; a vendor session's is the NOTE above.
+
+**Chrome, both sessions.** Not the display, and not this stream's code: a browser that dies ~1.5 s in, in *every* one
+of its processes, at the same instruction. What was measured, over SSH, with no display and no GPU:
+
+- `--headless=new --disable-gpu` reproduces it (exit 133), so no X, no EGL, no Mesa, no VA-API is involved;
+- `env -i`, a fresh `HOME`, the binary started directly, `--no-zygote`, `--disable-features=VaapiVideoDecoder`: the
+  same death every time (exit 133 = SIGTRAP);
+- a `LD_PRELOAD` SIGTRAP handler (`~/cbt/r30/trapcatch.c`) shows browser, zygote and renderer all trapping at
+  `/opt/google/chrome/chrome+0x6025000`, `si_code=1` (a `brk #0`), with nothing printed first and no tombstone in
+  `logcat` (the container's runtime is the tracer, so `debuggerd` never sees it);
+- that address disassembles to the `brk #0`/`hlt #0` block of the function that references
+  `../../base/memory/platform_shared_memory_region_posix.cc`, `Writable and read-only inodes don't match; bailing`,
+  `/proc/self/fd/` and the `/dev/shm` permissions hint - i.e. Chromium's shared-memory setup, in the branch that
+  compares the writable and the read-only descriptor of a region;
+- the operations Chrome needs all answer correctly in this guest when asked directly: `memfd_create` with
+  `MFD_ALLOW_SEALING`, `F_ADD_SEALS` (`0xb` back), `SCM_RIGHTS` passing (same inode, seals kept), reopening
+  `/proc/self/fd/N` (`O_RDONLY`, same inode) and a read-only `mmap` of that fd. So the syscalls are there and the
+  emulation answers them - what fails is one step Chrome takes on top of them, and that belongs to the runtime
+  (Burrow/proot), not to the GPU stack: it is the same class as round 29's "a memfd cannot be reopened here", which the
+  runtime's pin fixed for Firefox.
+
+It started today between 11:15 (Chrome worked: `VIDEO total 893 dropped 6`, four streams in hardware) and 19:59, with
+the same Chrome binary (`/opt/google/chrome/chrome` is from 1 December) and the one Mesa landing at 18:52 - so what to
+bisect is the session's runtime and the packages installed around it, not the driver. `phone-check d)` now reports the
+death as the death (signal, page messages, the log's own last lines) and does not add "the page did not run" on top of
+it: the page never had a browser.
+
+In the desktop's own terminal, once per session (vendor: Settings -> Linux -> Vulkan driver "高通原厂"; plain:
+"Turnip"):
+
+```
+sh ~/cbt/r30/desktop.sh
+# display-check i) on a plain session: PASS "VLC decoded in hardware: Using vaapi for hardware decoding", and
+#   "tva: derived image copy 1920x1080" above it.  On a vendor session: NOTE with
+#   "tva: vaDeriveImage: this session's GL imports AHardwareBuffers only ...".
+# phone-check d) prints "Chrome died on its own: signal 5 ..." while the runtime bug is there; the page's lines can
+#   only come back when it is fixed.
+```
+
+One thing that desktop run cannot see, and the next one should: on a plain session zink imports the derived image's
+*second* plane from the same fd at `offsets[1]`, and `zink_resource_from_handle()` uses `whandle->offset` only when it
+imports with a DRM format modifier (`setup_image_pnext`, `VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT`) - for an
+`EGL_EXT_image_dma_buf_import` without modifiers the offset is dropped, so VLC's chroma plane would be sampled from
+byte 0 of the image. VLC's probe creates both EGLImages and the picture is what would show it, so the check says
+"hardware" and the screen says whether it is right; the fix, if it is wrong, is a zink patch that imports a linear
+dma-buf at a plane offset, and it needs a phone run to verify.
