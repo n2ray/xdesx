@@ -1585,6 +1585,10 @@ final class BuiltinLinux {
      */
     void repairSystem() {
         try {
+            // containerCmd binds /dev/shm: it has to exist even for a script that never touches it (a fresh install's
+            // first repair runs before any session made it)
+            shm().mkdirs();
+            Os_chmod(shm(), 01777);
             writeAsset("xdesk-repair");
             ProcessBuilder b = new ProcessBuilder(containerCmd("/usr/local/bin/xdesk-repair"));
             b.environment().remove("LD_PRELOAD");

@@ -62,6 +62,11 @@ instead of pausing at 40%.
 `LinuxService`'s old private wake lock is now `KEEP_AWAKE` in the same place, so `dumpsys power` has one answer and
 `linux/check/lifecycle-check.sh` item c can assert "no wake lock of xdesk with the screen off" without exceptions.
 
+`AUDIO` follows `AudioPlayer`'s track — it is held while a track actually plays, which covers every sound the app plays
+itself (the applications session, and the Termux desktop). A session whose sound reaches Android some other way is not
+covered by it; item c prints the `wake=` value it measured, so a phone that plays sound with no `audio` in that field
+is a finding, not an assumption.
+
 ## Install, update, reset
 
 - **Under a foreground service.** `InstallService` (type `specialUse`) runs from the first byte of the download to the
