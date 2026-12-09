@@ -10,10 +10,12 @@ interrupted*. This page is the map; the code it describes is `Background`, `Xdes
 |---|---|---|
 | The user starts the desktop | `BuiltinLinux.start()`; `desktop_wanted=true` is saved | — |
 | The user stops it (page, notification) | `stop()`; `desktop_wanted=false` | The user's decision is not undone by anything |
-| The screen has been off for 30 min and nothing of the user's runs, no SSH | `stop()` with a "user stop" stamp; `desktop_wanted=false` | An unused X session held 400 MB and a 5 fps draw loop (survey 8.3, gap 4) |
 | The X server dies mid-session | Reported to the UI (≤5 s), **never restarted** | Restarting a dying X hides the bug behind a black screen (bc5943b7, f1ad882e) |
-| Android kills the app (cleaner, memory, phantom processes); then the app starts again | `resumeAfterKill()`: the desktop starts again, an interrupted install continues | One relaunch restores the session (must-have 8d). Only when `desktop_wanted` is still set — a stop or an idle end cleared it |
+| Android kills the app (cleaner, memory, phantom processes); then the app starts again | `resumeAfterKill()`: the desktop starts again, an interrupted install continues | One relaunch restores the session (must-have 8d). Only when `desktop_wanted` is still set — a stop cleared it |
 | `am broadcast … --es cmd start` (adb) | `start()` | The acceptance scripts' way in |
+
+Nothing else ends the desktop: with the screen off it keeps running (must-have 8c is "no wake lock of ours", not "nothing
+runs"), and ending a session nobody is watching is a product decision that is not this app's to make.
 
 `stoppedByUserRecently()` (20 s window, kept from 0.3.8) is what tells a deliberate end from a crash, and
 `resumeAfterKill` never starts a desktop the user ended.

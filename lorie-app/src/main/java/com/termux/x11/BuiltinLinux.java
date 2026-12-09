@@ -85,13 +85,6 @@ final class BuiltinLinux {
     private static final long INSTALL_UPDATE_WAIT_MS = 15 * 60 * 1000;
     /** xdesk-repair: finishing an interrupted dpkg (seconds when there is nothing to do). */
     private static final long REPAIR_WAIT_MS = 3 * 60 * 1000;
-    /**
-     * An X session with nothing running in it and the screen off for this long is ended (survey 8.3, gap 4): a desktop
-     * nobody uses held 400 MB and a 5 fps draw loop. Programs of the user's own keep it alive, so a browser or a
-     * download is never ended; a panel and a window manager alone are.
-     */
-    private static final long IDLE_STOP_MS = 30 * 60 * 1000;
-    private static final long IDLE_TICK_MS = 60 * 1000;
 
     enum State { NOT_INSTALLED, INSTALLING, STOPPED, STARTING, RUNNING, STOPPING }
 
@@ -586,7 +579,6 @@ final class BuiltinLinux {
         if (!begin()) return;
         errorCode = null;
         setWanted(false);
-        main.removeCallbacks(idleCheck);
         set(State.INSTALLING, c.getString(R.string.xd_bl_resetting));
         // A reset unpacks 3.5 GB: the same foreground service and wakelock an install has, for the same reasons
         InstallService.begin(c, c.getString(R.string.xd_bl_resetting));
@@ -614,7 +606,6 @@ final class BuiltinLinux {
         if (!begin()) return;
         setWanted(false);
         setFlag(PREF_INSTALL_PENDING, false);
-        main.removeCallbacks(idleCheck);
         set(State.STOPPING, c.getString(R.string.xd_bl_removing));
         new Thread(() -> {
             try {
@@ -656,9 +647,9 @@ final class BuiltinLinux {
 
     /**
      * Called when the app starts: a desktop that was running when Android killed the app comes back by itself, and an
-     * install that was cut off continues from the byte it reached. Both only when the user asked for them — a stop, an
-     * idle end and a failed start all clear the flag — so nothing is ever restarted behind the user's back (the rule
-     * that X dying mid-session is never restarted stays as it is: this is the app's own start, not a crash).
+     * install that was cut off continues from the byte it reached. Both only when the user asked for them — a stop and a
+     * failed start clear the flag — so nothing is ever restarted behind the user's back (the rule that X dying
+     * mid-session is never restarted stays as it is: this is the app's own start, not a crash).
      */
     void resumeAfterKill() {
         if (installPending() && !installed()) {
@@ -671,36 +662,6 @@ final class BuiltinLinux {
         appendLog("the desktop was running when xdesx ended, starting it again");
         start();
     }
-
-    private long idleSince;
-
-    /** Checks once a minute whether an unused session should end: screen off, nothing of the user's running, no SSH. */
-    private void scheduleIdleCheck() {
-        main.removeCallbacks(idleCheck);
-        main.postDelayed(idleCheck, IDLE_TICK_MS);
-    }
-
-    private final Runnable idleCheck = new Runnable() {
-        @Override public void run() {
-            if (state() != State.RUNNING) return;
-            PowerManager pm = c.getSystemService(PowerManager.class);
-            boolean interactive = pm == null || pm.isInteractive();
-            if (interactive) {
-                idleSince = 0;
-            } else if (idleSince == 0) {
-                idleSince = android.os.SystemClock.elapsedRealtime();
-            } else if (android.os.SystemClock.elapsedRealtime() - idleSince >= IDLE_STOP_MS
-                    && !guestProgramsRunning() && sshPhase == SSH_IDLE && !sshRunning()) {
-                appendLog("idle: the screen has been off for " + IDLE_STOP_MS / 60000 + " min with nothing running, ending the desktop");
-                // A deliberate end, not a crash: no notice, and no restart until the user asks for one again
-                setWanted(false);
-                userStopAt = android.os.SystemClock.elapsedRealtime();
-                stop();
-                return;
-            }
-            main.postDelayed(this, IDLE_TICK_MS);
-        }
-    };
 
     /**
      * One line the acceptance scripts assert on (adb logcat -s BuiltinLinux, or xdesk.log): the state, what the phone
@@ -838,7 +799,6 @@ final class BuiltinLinux {
             if (appsOnly && desktopWanted) showDesktop();
             // SSH access on: it comes with the desktop (kept if it was already running alone)
             startSsh();
-            scheduleIdleCheck();
             // The child-process limit, again after the start: the shell server that writes it is up by now
             Background.ensureExemptions(c);
             Runnable attach = attachHook;
@@ -1655,7 +1615,6 @@ final class BuiltinLinux {
         if (!begin()) return;
         // The user's own end: nothing brings it back by itself
         setWanted(false);
-        main.removeCallbacks(idleCheck);
         set(State.STOPPING, null);
         new Thread(() -> {
             // With SSH access on, stopping the desktop leaves SSH running: the way in without a screen (owner,
