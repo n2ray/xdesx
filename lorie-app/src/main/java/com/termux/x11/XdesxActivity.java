@@ -1030,7 +1030,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         return real>1 || (castDisplay>0 && !casting()) || carActive;
     }
     private boolean windowCycleAvailable() {
-        return external>0 && !switching && fullWindow==null && !gamePassthrough
+        // The list is X's own (Alt+Tab): an app's window or a Mac picture in front has none of it
+        return phoneInputTarget()==null && external>0 && !switching && fullWindow==null && !gamePassthrough
             && ((XdesxApp)getApplication()).desktopVisible(external);
     }
     private void cycleWindows(int arg) {
@@ -1062,8 +1063,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             default: break;
         }
     }
-    /** The window list let go if it is still up (the fingers that asked for it are long gone). */
-    private final Runnable cycleLetGo=() -> { padCycle.finish(false); viewportCycle.finish(false); };
+    /** The window list let go without switching (Esc): the fingers that asked for it are long gone. */
+    private final Runnable cycleLetGo=() -> { padCycle.finish(true); viewportCycle.finish(true); };
     private void phoneText(String s) {
         if (switching || gamePassthrough) return;
         if(shortcutText(s))return;
