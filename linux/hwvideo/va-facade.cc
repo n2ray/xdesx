@@ -101,7 +101,7 @@ void *open_backend() {
     // silent about why.
     const char *why = named ? "not in the GPU bundle"
                             : have_id ? "XDESX_GPU_DIR unset and the bundle it names is gone"
-                                      : "XDESX_GPU_DIR unset and no bundle id at /usr/local/bin/xdesk-gpu.id";
+                                      : "XDESX_GPU_DIR unset and no bundle id at /usr/local/bin/xdesx-gpu.id";
     fprintf(stderr, "xdesk-va: backend %s: no VA-API driver\n", why);
     return nullptr;
 }

@@ -52,7 +52,7 @@ both files from it.
 The real driver is not a download any more. `xdesk-gpu` used to fetch one (`termuxva`) into `/usr/local/lib/xdesk-hwvideo/`
 and record its revision there; the app's GPU bundle carries it now (`video/backend/termuxva_drv_video.so`, unpacked at
 every start by `xdesx-gpu-env`, `linux/chrome-zink/external-video`), and the facade opens that copy alone - by
-`XDESX_GPU_DIR`, or by the id the app writes to `/usr/local/bin/xdesk-gpu.id` for the programs no session environment
+`XDESX_GPU_DIR`, or by the id the app writes to `/usr/local/bin/xdesx-gpu.id` for the programs no session environment
 reaches. xdesk-core 26 stopped the download and removes what an older one left, because a copy nothing refreshed could
 be an older build than the one the app ships; a session with neither - an APK from before the bundle carried the
 backend - has no VA-API driver at all, and says so on stderr instead of decoding with something else.
