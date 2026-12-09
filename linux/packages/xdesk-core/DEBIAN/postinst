@@ -42,6 +42,10 @@ hwvideo() {
         [ -s /etc/environment ] && [ -n "$(tail -c 1 /etc/environment 2>/dev/null)" ] && printf '\n' >> /etc/environment
         printf '%s\n' "$line" >> /etc/environment
     done
+    # MOZ_DRM_DEVICE was one of them until Mesa xdesk9: Firefox takes its decode device from the EGL device string,
+    # and the override named the same node (/dev/kgsl-3d0) a second way. A system that has the line from an older
+    # install loses it here.
+    sed -i '/^MOZ_DRM_DEVICE=\/dev\/kgsl-3d0$/d' /etc/environment 2>/dev/null || true
 }
 # The VA-API driver is the system Mesa's own file, in libva's own directory: dri/termuxva_drv_video.so (and
 # kgsl_drv_video.so beside it) are symlinks into its libgallium - the same file the desktop's GL is, which is what makes
