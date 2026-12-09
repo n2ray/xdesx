@@ -34,11 +34,11 @@ hwvideo() {
     # the driver's name on the X11 display path, and Firefox looks for its decode device at MOZ_DRM_DEVICE. Neither
     # is used unless the node and the driver are there. /etc/environment is PAM's file, not this package's: each
     # line is added once and taken out again on removal (postrm).
-    # MOZ_SHM_NO_SEALS is gone: it stood in for Burrow's refusal of the /proc/self/fd/N reopen Firefox's memfd test
-    # makes (xdesk-session says why), and the runtime answers that reopen with a dup() now. A system upgraded from a
-    # package that wrote it still has the line, so take it out of PAM's file here.
-    sed -i '/^MOZ_SHM_NO_SEALS=1$/d' /etc/environment 2>/dev/null || true
-    for line in LIBVA_DRIVER_NAME=termuxva MOZ_DRM_DEVICE=/dev/kgsl-3d0; do
+    # MOZ_SHM_NO_SEALS: Android's SELinux refuses Firefox's read-only reopen of a memfd through /proc/self/fd/N, so
+    # its parent falls back to POSIX shm while a content process still expects seals and aborts. Burrow cannot stand
+    # in for that reopen (a dup() keeps O_RDWR, and Chrome checks the read-only fd really is one), so Firefox is told
+    # to use unsealed shm everywhere - the configuration Mozilla supports for systems without that reopen.
+    for line in LIBVA_DRIVER_NAME=termuxva MOZ_DRM_DEVICE=/dev/kgsl-3d0 MOZ_SHM_NO_SEALS=1; do
         grep -qxF "$line" /etc/environment 2>/dev/null && continue
         [ -s /etc/environment ] && [ -n "$(tail -c 1 /etc/environment 2>/dev/null)" ] && printf '\n' >> /etc/environment
         printf '%s\n' "$line" >> /etc/environment
