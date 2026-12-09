@@ -83,6 +83,11 @@ jobs:
         distribution: 'temurin'
         java-version: '17'
 
+    - name: JVM checks (screen sharing receive)
+      # Packet assembly, sizing and the frame buffer on a JVM: the only guard on code whose failure a phone shows as a
+      # black or frozen picture. Same script a person runs: sh lorie-app/src/test/screenshare/run.sh
+      run: sh lorie-app/src/test/screenshare/run.sh
+
     - name: Restore cache
       uses: actions/cache@v6
       with:
