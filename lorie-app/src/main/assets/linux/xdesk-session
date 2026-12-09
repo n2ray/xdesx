@@ -65,6 +65,16 @@ if [ "$1" = --audio ]; then
     if [ -x /usr/local/bin/xdesk-audiod ] && ! pgrep -x xdesk-audiod >/dev/null 2>&1; then
         /usr/local/bin/xdesk-audiod >/tmp/xdesk-audiod.log 2>&1 </dev/null &
     fi
+    # A device that went with a PipeWire that restarted comes back by itself: sound must not need a new session. It
+    # binds its sockets again, the app reconnects to them, and there is never more than one (the check is by name).
+    if [ -x /usr/local/bin/xdesk-audiod ]; then
+        (while :; do
+            sleep 5
+            if pgrep -x pipewire >/dev/null 2>&1 && ! pgrep -x xdesk-audiod >/dev/null 2>&1; then
+                /usr/local/bin/xdesk-audiod >>/tmp/xdesk-audiod.log 2>&1 </dev/null &
+            fi
+        done) </dev/null >/dev/null 2>&1 &
+    fi
     # A program's stream left on no sink plays into nothing: Steam's per-game audio group (made under PipeWire only)
     # lost CS's stream on its second start and WirePlumber never linked it. To the default. (The microphone needs no
     # watcher: xdesk-audiod owns that source and asks the app for the microphone while a program records from it.)
