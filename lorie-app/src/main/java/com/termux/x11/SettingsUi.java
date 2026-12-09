@@ -44,7 +44,7 @@ final class SettingsUi {
 
     /**
      * 所有用 page() 打开的整屏设置页。XDesk 关闭设置时要把它们一起关掉：设备页、画面和声音页这些不是
-     * XDeskActivity 自己开的，关设置时也得走。
+     * 外壳自己开的，关设置时也得走。
      */
     private static final ArrayList<Dialog> openPages = new ArrayList<>();
 
@@ -123,7 +123,7 @@ final class SettingsUi {
         return d;
     }
 
-    /** 关掉所有用 page() 打开的设置页：XDeskActivity.closeSettings 用它收走设备页这些不在自己栈里的页。 */
+    /** 关掉所有用 page() 打开的设置页：收走设备页这些不在自己栈里的页。 */
     static void closePages() {
         for (Dialog d : new ArrayList<>(openPages)) d.dismiss();
     }
@@ -378,7 +378,7 @@ final class SettingsUi {
 
     /**
      * The same, and something to do when it is closed without the action (Cancel, Back, a touch outside). It is not
-     * called after the action. ShareToComputer needs it: closing means nothing is sent and the activity goes.
+     * called after the action.
      */
     Dialog confirm(String title, String message, String action, int level, final Runnable onConfirm,
                    final Runnable onCancel) {
@@ -605,7 +605,7 @@ final class SettingsUi {
             need, onFix, onTap);
     }
 
-    /** A row whose value is a ▾ choice: the current choice in a pill, tapping it picks another (SetNotifyApps). */
+    /** A row whose value is a ▾ choice: the current choice in a pill, tapping it picks another. */
     TextView selectRow(LinearLayout card, String label, String value, int valueColor, final Runnable onTap) {
         return selectRow(card, label, null, value, valueColor, onTap);
     }

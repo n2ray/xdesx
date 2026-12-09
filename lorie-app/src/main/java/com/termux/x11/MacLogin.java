@@ -185,7 +185,7 @@ public final class MacLogin {
 
     // --- the external screen's card ---
 
-    /** XDeskActivity: the card takes the input while it is up, and gives it back. */
+    /** The shell: the card takes the input while it is up, and gives it back. */
     interface Host {
         /** The card is up: it is the input target now, the phone's connection a password field. */
         void loginTaken();
@@ -257,7 +257,7 @@ public final class MacLogin {
     }
 
     /**
-     * A physical keyboard's key while the card is up (XDeskActivity.physicalKey, before anything else): text in the
+     * A physical keyboard's key while the card is up (the shell, before anything else): text in the
      * phone's layout, Backspace, Enter connects, Esc cancels. Every key is taken: none reaches what is under it.
      */
     static boolean key(KeyEvent e) {

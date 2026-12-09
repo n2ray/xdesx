@@ -445,7 +445,7 @@ public final class MacStore {
         if (changed) save(c, macs);
     }
 
-    // --- picture and sound (MacStreamSettings) ---
+    // --- picture and sound ---
 
     private static final String STREAM = "stream_";
 

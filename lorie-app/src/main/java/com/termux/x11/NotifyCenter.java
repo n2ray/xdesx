@@ -24,7 +24,7 @@ import java.util.Map;
 /**
  * The notification centre's model (NOTIFY.md §2, §7): what the phone's notifications are now, grouped by app, the
  * unread count, the settings that say what shows where, and the phone's battery for the panel's header. NotifyService
- * feeds it; Notify's windows (the banners, the panel, the bell) draw it, as Switchboard's views draw the Switchboard.
+ * feeds it; XdesxNotifications draws it.
  *
  * Everything here is in memory: a notification's content is never written anywhere or logged — logs say package
  * names and events only (NOTIFY.md §6). Main thread.

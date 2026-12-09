@@ -125,7 +125,7 @@ final class BuiltinLinux {
         return downloadConnection = (HttpURLConnection) new URL(url).openConnection();
     }
 
-    /** Opens the desktop on the external screen once it runs (XDeskActivity sets it while it lives). */
+    /** Opens the desktop on the external screen once it runs. */
     static volatile Runnable attachHook;
 
     static synchronized BuiltinLinux get(Context c) {

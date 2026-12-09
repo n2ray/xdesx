@@ -2,6 +2,11 @@
 
 状态：已实现，随 0.6.3 发布（2026-11-18）。用户在 15 Ultra 上验收：外屏 GeForce NOW 里玩原神，操作正常（游戏认成手柄，按手机屏不抢焦点）。经 Codex 和 DeepSeek 审计，P0 在 15 Ultra 上实测了设备部分（§8）；焦点和 GeForce NOW 在测试版里验收。
 来源：用户想在手机屏上放一个可以自己摆布局的虚拟手柄，外屏上的安卓游戏（含 GeForce NOW）把它当成真手柄。
+
+> **2026-12-09（round 37）：** 本文写的实现是旧外壳（`XDeskActivity` 与 `ChooserView`/`Switchboard`/`SwitcherOverlay`/
+> `Notify`/`MacMenus`/`ExternalDock`、设备页等）。它已经从树里删掉了（没有 manifest 入口，也没有别的东西引用），
+> 所以这些界面和按钮**现在没有实现**：本文是 1.0 的设计，不是对现有代码的描述。
+
 相关：GAMING.md（游戏直通，键鼠给游戏）、INPUT.md §15、`UhidKeyboard.java`（同样的 uhid 做法）。布局模型借鉴 nx2android 的屏上手柄（`nxnative/dm/android/overlay_default.tsv`、`overlay_layout.h`）；设备身份和描述符同 scrcpy 3.1 的 uhid 手柄（`app/src/uhid/gamepad_uhid.c`、`app/src/hid/hid_gamepad.c`）。
 
 ## 1. 目标和范围

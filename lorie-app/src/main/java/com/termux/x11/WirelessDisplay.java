@@ -450,7 +450,7 @@ final class WirelessDisplay {
         return web;
     }
 
-    /** Where the browser's mouse and keyboard go, set by XDeskActivity. Called on the main thread. */
+    /** Where the browser's mouse and keyboard go. Called on the main thread. */
     void setWebInput(InputSink sink) {
         webInput = sink;
     }
@@ -1113,7 +1113,7 @@ final class WirelessDisplay {
     /** Whether the computer is looking at the Termux desktop, which takes any text, or at Android apps. */
     private volatile boolean desktopShown;
     private volatile int sentInputMode = -1;
-    /** The input settings of INPUT.md §12 as SETTINGS (type 19) JSON, set by XDeskActivity, sent on change and at every session start. */
+    /** The input settings of INPUT.md §12 as SETTINGS (type 19) JSON, sent on change and at every session start. */
     private volatile String settingsJson;
 
     // Where the phone's input method is on a tablet's picture: there a tablet touches the keys, elsewhere it may be a
@@ -1192,26 +1192,6 @@ final class WirelessDisplay {
         if (on) ShareHub.get(context).desktopShown();
     }
 
-    /** The desktop content's cursor is in the picture (a Mac, the switchboard, the driven Dock). Set by XDeskActivity. */
-    private volatile boolean desktopCursor;
-
-    void setDesktopCursor(boolean on) {
-        desktopCursor = on;
-        placedAbsolutely(absolutePlacement);
-    }
-
-    /** Whether the external Dock has the pointer now (XDeskActivity): its arrow is in the picture. */
-    private volatile java.util.function.BooleanSupplier dockDriven;
-
-    void setDockDriven(java.util.function.BooleanSupplier s) {
-        dockDriven = s;
-    }
-
-    private boolean dockDriven() {
-        java.util.function.BooleanSupplier s = dockDriven;
-        return s != null && s.getAsBoolean();
-    }
-
     /** The last pointer message placed the pointer absolutely: over X the X cursor is hidden then (DesktopInput). */
     private volatile boolean absolutePlacement;
 
@@ -1222,8 +1202,7 @@ final class WirelessDisplay {
      */
     private void placedAbsolutely(boolean on) {
         absolutePlacement = on;
-        // Not over a Mac's picture: its cursor is in it, and the receiver hides its pointer there anyway
-        CursorOverlay.receiverPointer = on && (computer || web) && !desktopCursor;
+        CursorOverlay.receiverPointer = on && (computer || web);
     }
 
     /** An Android receiver (codecs bits 7 and 6): it hides its own pointer when the picture has a cursor, so the
@@ -1234,19 +1213,13 @@ final class WirelessDisplay {
 
     private void sendInputMode() {
         // INPUT_MODE 3, for a receiver with FEATURES bit 3: the desktop's cursor is in the picture (X driven by
-        // relative moves, a Mac re-encoded, the switchboard, the Dock), hide this device's own pointer. 1: the
-        // desktop's cursor is hidden (X placed absolutely), show it. A computer knows 0 and 1 and takes anything
-        // else as the desktop.
-        // The Launchpad and a driven Dock draw their own arrow whatever is under them, also with no X and over an
-        // Android app (the home Launchpad): 3 then too, or a computer or a browser shows its pointer beside it
-        // (MACAPP.md §1). XDesk Receiver hides its pointer over Android content anyway, and keeps its touch mode (2)
+        // relative moves), hide this device's own pointer. 1: the desktop's cursor is hidden (X placed
+        // absolutely), show it. A computer knows 0 and 1 and takes anything else as the desktop. XDesk Receiver
+        // hides its pointer over Android content anyway, and keeps its touch mode (2).
         // Worked out, compared and sent under the write lock: three threads call this, and a mode sent out of order
         // against the one recorded was never sent again (no pointer at all on the receiver)
         synchronized (writeLock) {
-            // The Launchpad's and the Dock's arrows are not drawn while the receiver shows its own pointer
-            boolean drawn = desktopCursor || (SwitcherOverlay.isShown() || dockDriven()) && !CursorOverlay.receiverPointer;
-            int mode = drawn && (computer || web) ? 3 : !desktopShown ? touchMode && !computer ? 2 : 0
-                    : drawn || !absolutePlacement ? 3 : 1;
+            int mode = !desktopShown ? touchMode && !computer ? 2 : 0 : !absolutePlacement ? 3 : 1;
             if (mode == sentInputMode || webLost) return;
             try {
                 writeMessage(INPUT_MODE, new byte[]{(byte) mode}, 0, 1);

@@ -14,4 +14,3 @@
 # xdesx ships full-desktop Screen Sharing only. Catch accidental reachability from legacy entry points.
 -checkdiscard class com.termux.x11.mac.SillTls
 -checkdiscard class com.termux.x11.mac.MacDiscovery
--checkdiscard class com.termux.x11.mac.MacPairing

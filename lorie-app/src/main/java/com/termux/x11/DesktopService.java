@@ -14,7 +14,7 @@ import com.termux.x11.app.R;
 
 /** 前台服务：切到别的 App 或界面被回收时，保住进程里的 DesktopSession。 */
 public class DesktopService extends Service {
-    /** The running notification's channel. The lost-permission reminder has its own (Permissions.CHANNEL). */
+    /** The running notification's channel. */
     static final String CHANNEL = "desktop";
     private static final int NOTIFICATION = 1;
     /** 通知的标题，不给就是桌面。 */
@@ -68,7 +68,7 @@ public class DesktopService extends Service {
         PendingIntent open = PendingIntent.getActivity(this, 0,
             new Intent(this, XdesxActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
             PendingIntent.FLAG_IMMUTABLE);
-        // PhoneNotify.dc.html: the two actions go through the activity's existing paths (showSwitcher, End XDesk)
+        // PhoneNotify.dc.html: both actions open the activity, one asking for the launchpad, one to end XDesk
         PendingIntent launchpad = PendingIntent.getActivity(this, REQUEST_LAUNCHPAD,
             new Intent(this, XdesxActivity.class)
                 .setAction("com.termux.x11.action.LAUNCHPAD")
@@ -126,7 +126,6 @@ public class DesktopService extends Service {
         for (MainActivity m : new java.util.ArrayList<>(MainActivity.getInstances())) m.finishAndRemoveTask();
         // A Mac's screen is XDesk's own activity on the external display: it would stay there, streaming
         com.termux.x11.mac.MacActivity.finishAll();
-        SwitcherOverlay.hide(null);
         // 外接屏上的安卓应用移回手机。车机上的应用在 XDesk 自己的显示器上，AppSession 自己移回；Android Auto 的显示器上的东西不动
         android.view.Display real = TargetDisplay.real(app.getSystemService(android.hardware.display.DisplayManager.class));
         int external = real != null ? real.getDisplayId() : -1;

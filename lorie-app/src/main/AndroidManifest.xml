@@ -172,7 +172,7 @@
             android:enabled="true"
             android:exported="true"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
-        <!-- 图标和任务列表都只留 XDesk：桌面窗口只由 XDeskActivity 打开，所以不导出，别的应用打不开它。
+        <!-- 图标和任务列表都只留 XDesk：桌面窗口只由 XdesxActivity 打开，所以不导出，别的应用打不开它。
              车机是 Android Auto 建的虚拟显示器，别的应用要往上面放 Activity，系统要求它 allowEmbedded。
              allowEmbedded 也让别的应用能把它放进自己的显示器，所以它只留在 TargetDisplay.allowsDesktop 认的显示器上 -->
         <activity android:name="com.termux.x11.MainActivity" android:label="@string/xdesx_name" android:excludeFromRecents="true" android:allowEmbedded="true"

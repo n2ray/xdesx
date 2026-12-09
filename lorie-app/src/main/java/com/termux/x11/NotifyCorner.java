@@ -5,8 +5,8 @@ package com.termux.x11;
  * side is {@code corner} pixels (48 shell dp). At the top-right corner: on the right edge inside it the push goes
  * right, on the top edge inside it the push goes up (NOTIFY.md §4.1). At the top-left: left and up (MACMENU.md
  * §3). Anywhere else along those edges is the content's own (a tab bar, a scrollbar, a window's traffic lights),
- * and the centre or the menu must not open there. AppSession and Notify share the right corner, DockPointer and
- * MacMenus the left one, so the injector's pushes and the driven pointer judge each corner the same way.
+ * and the centre must not open there. AppSession owns the right corner, so the injector's pushes and the
+ * driven pointer judge it the same way.
  */
 final class NotifyCorner {
     private NotifyCorner() { }

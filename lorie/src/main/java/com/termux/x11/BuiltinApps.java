@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
 /**
  * The built-in Linux's programs (XDesk's own Ubuntu, BuiltinLinux), read straight from its files: the system is the
  * app's, so no command inside it is needed to list them. The same catalog format as xdesk's (CLI.md §3), with keys
- * "builtin/DESKTOP-ID", so LinuxSource treats them like any environment's. Used by the app (the list) and by the
+ * "builtin/DESKTOP-ID", like any environment's programs. Used by the app (the list) and by the
  * built-in Linux's X server (XWindows: opening one, through the launch command the app gave it).
  */
 @SuppressWarnings("WeakerAccess")

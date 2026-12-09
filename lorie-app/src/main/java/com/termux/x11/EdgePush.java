@@ -18,15 +18,15 @@ import android.os.SystemClock;
  * when the pointer reaches the edge: there the push is DESKTOP_DWELL_MS and DESKTOP_PUSH, long after the Mac's Dock
  * has come, so a touch of the edge is the Mac's and a push kept up is XDesk's.
  *
- * The one implementation of the rule: DockPointer feeds it over X and a Mac (the phone's own moves, the content
- * draws the pointer), ExternalDock and Notify over an Android app (the injector's moves, reported from its process).
+ * The one implementation of the rule: the injector reports the pointer's moves over an Android app (from its own
+ * process), the shell's own surfaces do it for the moves they send.
  * Whether the pointer is at the edge and whether a button is held is the caller's to know: it calls forget() when
  * not. Main thread.
  */
 final class EdgePush {
     /** The edges the rule is told apart by. BOTTOM pushes down (the Dock), TOP up and RIGHT right (the centre),
      *  LEFT left (the Mac menu's corner). Never 0: everywhere an edge is passed around, 0 means "at no edge"
-     *  (InputInjector.reportPush, NotifyCorner, DockPointer). BOTTOM was 0 once, and the injector then never reported
+     *  (InputInjector.reportPush, NotifyCorner). BOTTOM was 0 once, and the injector then never reported
      *  a push at the bottom: no Dock over Android apps (2026-11-15). */
     static final int NONE = 0, BOTTOM = 4, TOP = 1, RIGHT = 2, LEFT = 3;
 
@@ -45,7 +45,7 @@ final class EdgePush {
         push = 0;
     }
 
-    /** How far the push is towards opening, 0 to 1, for showing it (ExternalDock.pushProgress). */
+    /** How far the push is towards opening, 0 to 1, for a surface that shows it. */
     float progress(boolean desktop) {
         if (edgeSince == 0 || SystemClock.uptimeMillis() - lastPush > GAP_MS) return 0;
         float t = (float) (SystemClock.uptimeMillis() - edgeSince) / (desktop ? DESKTOP_DWELL_MS : DWELL_MS);

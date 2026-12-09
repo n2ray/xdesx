@@ -231,7 +231,7 @@ public final class MacClient {
     private boolean menuSubscribed;
     /** Who hears tops and answers for the menu bar UI; all get every one, the quit machine's slot stays its own. */
     private final java.util.List<MenuListener> menuListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
-    /** What the menu bar UI hears (MacMenuBar, the phone's dialog), on the UI thread. */
+    /** What a menu bar UI would hear, on the UI thread. */
     public interface MenuListener {
         /** The top level came or moved (read it afresh), and the requests the host answered. */
         void menusChanged(MacMenuState.Top top, java.util.List<MacMenuState.Done> done);
@@ -1815,7 +1815,7 @@ public final class MacClient {
         }
     }
 
-    // --- Sill's settings (kinds 16 and 17) and sound (kind 43): MacStreamSettings is the page ---
+    // --- Sill's settings (kinds 16 and 17) and sound (kind 43) ---
 
     /** What a settings page hears, on the UI thread. */
     public interface SettingsListener {
@@ -1830,7 +1830,7 @@ public final class MacClient {
     /** HostSettingsChange.token: strictly increasing for the process, never reset, whichever Mac it goes to. */
     private static final java.util.concurrent.atomic.AtomicInteger settingsToken = new java.util.concurrent.atomic.AtomicInteger();
     private volatile HostSettings hostState;
-    /** Who follows the settings: the stream page, the mode rows (MacModeRow) on other pages. UI thread. */
+    /** Who follows the settings. UI thread. */
     private final java.util.List<SettingsListener> settingsListeners = new java.util.ArrayList<>();
     // The one change the Mac has not answered yet (Sall's pendingSettings*), UI thread. A quality mode is one
     // HostSettingsChange with several fields (Sill's HostSettingsChange takes them together), so one token and
@@ -1851,7 +1851,7 @@ public final class MacClient {
     private volatile byte[] lastAudioFormat;
     /** This device's mute (Sall's LocalAudioControl), from the first session with sound to shutdown. */
     private volatile AudioMute mute;
-    /** Where XDesk's sound setting sends sound (AudioRoute, set by MacSource); null: the system's choice. */
+    /** Where XDesk's sound setting sends sound (AudioRoute); null: the system's choice. */
     public static volatile java.util.function.Supplier<android.media.AudioDeviceInfo> audioDevice;
 
     /** The Mac's settings as this connection last heard them; null while not connected or before the Mac said. */
@@ -2787,7 +2787,7 @@ public final class MacClient {
         key(HidKeys.LEFT_GUI, false, 0);
     }
 
-    // --- the menu bar UI (MacMenuBar, the phone's dialog): the same state the quit machine drives ---
+    // --- the menu bar state the quit machine drives ---
 
     public void addMenuListener(MenuListener l) {
         menuListeners.add(l);

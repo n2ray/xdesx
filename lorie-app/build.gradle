@@ -138,7 +138,7 @@ dependencies {
     implementation 'com.caverock:androidsvg-aar:1.4'
     // The gesture engine, shared with the receiver
     implementation project(':input-core')
-    // XDeskActivity 要用 MainActivity，它的父类 AppCompatActivity 经 preference 传递而来
+    // The settings pages (LoriePreferences, upstream) are androidx.preference's; AppCompatActivity comes with it
     implementation "androidx.preference:preference:1.2.1"
     // Android apps on the external display: runs the input injector as the shell user
     implementation "dev.rikka.shizuku:api:13.1.5"

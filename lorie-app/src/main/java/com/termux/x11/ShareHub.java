@@ -37,7 +37,7 @@ public final class ShareHub {
 
     private static ShareHub instance;
 
-    /** The hub if it was made (XDeskActivity makes it at the start), for a listener with no Context at hand. */
+    /** The hub if someone made it already (get() does), for a listener with no Context at hand. */
     static synchronized ShareHub peek() {
         return instance;
     }

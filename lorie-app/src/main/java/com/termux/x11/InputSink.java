@@ -32,7 +32,7 @@ interface InputSink {
     /** TOUCH_MODE (35, PROTOCOL.md): the receiver's 像电脑 / 像平板 for the app in front, true 像平板. */
     default void touchMode(boolean tablet) { }
     /**
-     * Where this target's own pointer is, for the Dock over it (DockPointer): out[0] across the screen, 0 to 1, and
+     * Where this target's own pointer is, for a surface drawn over it: out[0] across the screen, 0 to 1, and
      * out[1] down the way it can go, 1 at the lowest place it reaches. False when the target draws no pointer of its
      * own or its place is not known.
      */
