@@ -1058,6 +1058,12 @@ final class BuiltinLinux {
         } catch (java.io.FileNotFoundException e) {
             Log.i(TAG, "this build has no xdesk-camera: no phone cameras in Linux");
         }
+        // The sound device (linux/audio, AudioSink, LinuxMic): also compiled by CI; without it the guest has no sink
+        try {
+            writeAsset("xdesk-audiod");
+        } catch (java.io.FileNotFoundException e) {
+            Log.i(TAG, "this build has no xdesk-audiod: no sound in Linux");
+        }
         writeAsset("xdesx-sdl2.so");
         writeAsset("xdesx-sdl2-standard.so");
         writeAsset("xdesx-sdl2-extended.so");

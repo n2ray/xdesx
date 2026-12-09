@@ -1,7 +1,7 @@
 #!/bin/sh
 # XDesk's built-in Linux: the desktop session (the app writes this file into the system at every start). The app starts it in the container with DISPLAY, LANG and
-# XDESK_GPU set, after its own X server is up. Sound: PipeWire ("--audio" below), whose sink XDesk reads from the FIFO
-# /tmp/xdesk-audio and whose source it feeds the phone's microphone into (/tmp/xdesk-mic).
+# XDESK_GPU set, after its own X server is up. Sound: PipeWire ("--audio" below), whose device is xdesk-audiod's sink
+# "xdesk" and source "xdesk-mic" (linux/audio); the app is the DAC's end of that device.
 # The system's own language when the user has set one (sudo update-locale LANG=...), else the app's English
 if [ -r /etc/default/locale ]; then
     . /etc/default/locale
@@ -26,60 +26,68 @@ else
     export NO_AT_BRIDGE=1
 fi
 # "--audio": the sound server, from inside the session's bus (dbus-run-session, dbus-launch; started below, as xdesk):
-# PipeWire, its session manager, its Pulse server; back once Pulse's socket is there, so the programs started next
-# have sound. The FIFOs stay as long as they are FIFOs: XDesk may have one open already (an old pulseaudio's sockets go)
+# PipeWire, its session manager, its Pulse server, and the sound device itself (xdesk-audiod, linux/audio/README.md).
+# Back once Pulse's socket answers, so the programs started next have sound.
 if [ "$1" = --audio ]; then
     command -v pipewire >/dev/null 2>&1 || exit 0
-    # Burrow owns the shared session's process tree; a desktop's may outlive it (as pulseaudio did, see below)
-    if [ "${XDESX_SHARED_X:-0}" != 1 ]; then
-        pkill -x pipewire-pulse; pkill -x wireplumber; pkill -x pipewire; pkill -x pulseaudio; pkill -x xdesk-camera
-        i=0
-        while [ $i -lt 30 ] && pgrep -x 'pipewire|wireplumber|pipewire-pulse|pulseaudio' >/dev/null 2>&1; do
-            sleep 0.1; i=$((i+1))
-        done
-    fi 2>/dev/null
-    rm -f "$XDG_RUNTIME_DIR/pipewire-0" "$XDG_RUNTIME_DIR/pipewire-0-manager" /tmp/xdesk-pulse /tmp/xdesk-mic-on
-    for f in /tmp/xdesk-audio /tmp/xdesk-mic; do [ -p $f ] || rm -f $f; done
-    pipewire >/tmp/pipewire.log 2>&1 </dev/null &
-    pw=$!
-    # 0.1 s each on the phone; the cap is for a slow start under Burrow (both clients exit without their server)
-    i=0; while [ $i -lt 150 ] && [ ! -S "$XDG_RUNTIME_DIR/pipewire-0" ]; do sleep 0.1; i=$((i+1)); done
-    wireplumber >/tmp/wireplumber.log 2>&1 </dev/null &
-    pipewire-pulse >/tmp/pipewire-pulse.log 2>&1 </dev/null &
-    i=0; while [ $i -lt 150 ] && [ ! -S /tmp/xdesk-pulse ]; do sleep 0.1; i=$((i+1)); done
+    export PULSE_SERVER=unix:/tmp/xdesk-pulse
+    # The sound server belongs to this runtime directory - this desktop - not to the machine. A server that answers
+    # is adopted (an apps-only session, or this session started again): a second graph would mean two sinks, two
+    # clocks and two of everything. One that does not answer is a leftover: its sockets go. Nothing is killed by
+    # name any more, which is what made two desktops fight over one sound server (xdesk-session pkill, 0.3.x).
+    adopt=1
+    if [ -S "$XDG_RUNTIME_DIR/pipewire-0" ] && command -v pw-cli >/dev/null 2>&1 &&
+            pw-cli info 0 >/dev/null 2>&1; then
+        :
+    else
+        adopt=0
+        rm -f "$XDG_RUNTIME_DIR/pipewire-0" "$XDG_RUNTIME_DIR/pipewire-0-manager" /tmp/xdesk-pulse
+    fi
+    if [ "$adopt" = 0 ]; then
+        pipewire >/tmp/pipewire.log 2>&1 </dev/null &
+        # 0.1 s each on the phone; the cap is for a slow start under Burrow (both clients exit without their server)
+        i=0; while [ $i -lt 150 ] && [ ! -S "$XDG_RUNTIME_DIR/pipewire-0" ]; do sleep 0.1; i=$((i+1)); done
+    fi
+    pgrep -x wireplumber >/dev/null 2>&1 || wireplumber >/tmp/wireplumber.log 2>&1 </dev/null &
+    # The Pulse socket, asked of the server itself: a file that is there but does not answer is the case that used
+    # to leave a session silent ("Connection refused") until someone killed the old daemon by hand
+    if ! pactl info >/dev/null 2>&1; then
+        pipewire-pulse >/tmp/pipewire-pulse.log 2>&1 </dev/null &
+        i=0; until pactl info >/dev/null 2>&1 || [ $i -ge 150 ]; do sleep 0.1; i=$((i+1)); done
+    fi
     # The phone's microphone as the default input. WirePlumber does not pick the pipe source on its own: a new home
     # (fresh install, reset) had the speakers' monitor as default, and browsers recorded that. A choice the user made
     # (WirePlumber keeps it in default-nodes) stays
     if ! grep -qs '^default.configured.audio.source=' "${XDG_STATE_HOME:-$HOME/.local/state}/wireplumber/default-nodes"; then
         i=0; until pactl set-default-source xdesk-mic 2>/dev/null || [ $i -ge 30 ]; do sleep 0.1; i=$((i+1)); done
     fi
-    # XDesk turns the phone's microphone on only while a program records from xdesk-mic (LinuxMic watches this file).
-    # For as long as this PipeWire runs: again when the Pulse server was late or went away
-    (while kill -0 $pw 2>/dev/null; do
-        # Events only tell what changes after this starts: a program that already records or plays (Chrome opened
-        # with the session, its stream made before this subscribed) would never turn the microphone on. One look
-        # at the state as it is, once subscribed, then the events
-        (pactl subscribe & sub=$!; sleep 0.3; echo "Event 'new' on source-output #0"; echo "Event 'new' on sink-input #0"
-         wait $sub) | while read -r _ _ _ kind _; do
-            # A program's stream left on no sink plays into nothing: Steam's per-game audio group (made under
-            # PipeWire only) lost CS's stream on its second start and WirePlumber never linked it. To the default
-            if [ "$kind" = sink-input ]; then
-                pactl list short sink-inputs | awk '$2 == 4294967295 { print $1 }' | while read -r i; do
-                    pactl move-sink-input "$i" @DEFAULT_SINK@ 2>/dev/null
-                done
-                continue
+    # The sound device: the sink "xdesk" (and the source "xdesk-mic"), clocked by the phone's DAC - the app is asked
+    # for room before every period, so the guest's graph runs at the DAC's rate (linux/audio). The device creates its
+    # sockets itself; while one from this session is alive it is reused, which is also what makes a session restart
+    # need no kill: the old daemon goes with its session, the app reconnects to the new one
+    if [ -x /usr/local/bin/xdesk-audiod ] && ! pgrep -x xdesk-audiod >/dev/null 2>&1; then
+        /usr/local/bin/xdesk-audiod >/tmp/xdesk-audiod.log 2>&1 </dev/null &
+    fi
+    # A device that went with a PipeWire that restarted comes back by itself: sound must not need a new session. It
+    # binds its sockets again, the app reconnects to them, and there is never more than one (the check is by name).
+    if [ -x /usr/local/bin/xdesk-audiod ]; then
+        (while :; do
+            sleep 5
+            if pgrep -x pipewire >/dev/null 2>&1 && ! pgrep -x xdesk-audiod >/dev/null 2>&1; then
+                /usr/local/bin/xdesk-audiod >>/tmp/xdesk-audiod.log 2>&1 </dev/null &
             fi
-            [ "$kind" = source-output ] || continue
-            mic=$(pactl list short sources | awk '$2 == "xdesk-mic" { print $1 }')
-            if pactl list short source-outputs | awk -v m="$mic" '$2 == m { f = 1 } END { exit !f }'; then
-                [ -e /tmp/xdesk-mic-on ] || : >/tmp/xdesk-mic-on
-            else
-                rm -f /tmp/xdesk-mic-on
-            fi
-        done
-        rm -f /tmp/xdesk-mic-on
-        sleep 1
-    done) </dev/null >/dev/null 2>&1 &
+        done) </dev/null >/dev/null 2>&1 &
+    fi
+    # A program's stream left on no sink plays into nothing: Steam's per-game audio group (made under PipeWire only)
+    # lost CS's stream on its second start and WirePlumber never linked it. To the default. (The microphone needs no
+    # watcher: xdesk-audiod owns that source and asks the app for the microphone while a program records from it.)
+    (pactl subscribe & sub=$!; sleep 0.3; echo "Event 'new' on sink-input #0"; wait $sub) |
+        while read -r _ _ _ kind _; do
+            [ "$kind" = sink-input ] || continue
+            pactl list short sink-inputs | awk '$2 == 4294967295 { print $1 }' | while read -r i; do
+                pactl move-sink-input "$i" @DEFAULT_SINK@ 2>/dev/null
+            done
+        done </dev/null >/dev/null 2>&1 &
     # The phone's cameras as PipeWire cameras (linux/camera/xdesk-camera.c; XDesk's LinuxCamera connects to its socket
     # /tmp/xdesk-camera.sock and opens a camera only while a program streams it). It ends with this PipeWire
     [ -x /usr/local/bin/xdesk-camera ] && /usr/local/bin/xdesk-camera >/tmp/xdesk-camera.log 2>&1 </dev/null &
@@ -196,10 +204,11 @@ if [ "${XDESX_SHARED_X:-0}" = 1 ]; then
     # Chrome's wrapper adds those two itself (xdesk-core's /usr/bin/google-chrome-stable: it takes no file for flags)
     echo 'export GTK_IM_MODULE=xdesx CHROMIUM_FLAGS="$CHROMIUM_FLAGS --gtk-version=3 --force-renderer-accessibility"'  >>/etc/chromium.d/xdesk
 fi
-# Sound and microphone through PipeWire (xdesk-core brings it; "--audio" below starts it): one graph at 48 kHz in 10 ms
-# steps, a sink "xdesk" whose sound XDesk reads from the FIFO /tmp/xdesk-audio (AudioPlayer; nobody reading drops it,
-# nothing waits), a mono source "xdesk-mic" XDesk writes the phone's microphone into (/tmp/xdesk-mic, LinuxMic;
-# nothing written is silence), and the Pulse socket at a fixed place for every client (PULSE_SERVER, sudo too)
+# Sound: PipeWire, whose device is xdesk-audiod (linux/audio): the sink "xdesk" and the source "xdesk-mic" are the
+# phone's card - clocked by the app's DAC, not by a timer - and the Pulse socket is at a fixed place for every client
+# (PULSE_SERVER, sudo too). 48 kHz in 256-frame quanta (5.33 ms): the device's period, so every buffer in the graph is
+# a whole number of them. max-quantum 1024 is the largest cycle the device can take on one go (its ring is 16 of the
+# 256-frame periods, and a client that wants more than 1024 gets it in its own buffer instead).
 if command -v pipewire >/dev/null 2>&1; then
     mkdir -p /etc/pipewire/pipewire.conf.d /etc/pipewire/pipewire-pulse.conf.d
     cat >/etc/pipewire/pipewire.conf.d/xdesk.conf <<'EOF'
@@ -207,23 +216,10 @@ if command -v pipewire >/dev/null 2>&1; then
 context.properties = {
     default.clock.rate = 48000
     default.clock.allowed-rates = [ 48000 ]
-    default.clock.quantum = 480
-    default.clock.min-quantum = 480
-    default.clock.max-quantum = 480
-    # PipeWire rounds 480 down to 256 (5.3 ms) and that is kept: forcing 480 (no power-of-two) left the microphone's
-    # pipe source short of 960 bytes at a cycle again and again (recordings full of gaps, then silent; beta.10-14),
-    # while 256 recorded cleanly. Playback copes with 256 through AudioPlayer's adaptive buffer
+    default.clock.quantum = 256
+    default.clock.min-quantum = 64
+    default.clock.max-quantum = 1024
 }
-context.modules = [
-    { name = libpipewire-module-pipe-tunnel flags = [ nofail ]
-      args = { tunnel.mode = sink pipe.filename = "/tmp/xdesk-audio"
-               audio.format = S16LE audio.rate = 48000 audio.channels = 2 audio.position = [ FL FR ]
-               stream.props = { node.name = xdesk node.description = "XDesk" priority.session = 2000 } } }
-    { name = libpipewire-module-pipe-tunnel flags = [ nofail ]
-      args = { tunnel.mode = source pipe.filename = "/tmp/xdesk-mic"
-               audio.format = S16LE audio.rate = 48000 audio.channels = 1 audio.position = [ MONO ]
-               stream.props = { node.name = xdesk-mic node.description = "Phone microphone" priority.session = 2000 } } }
-]
 EOF
     cat >/etc/pipewire/pipewire-pulse.conf.d/xdesk.conf <<'EOF'
 # Written by XDesk at every start (/usr/local/bin/xdesk-session)
@@ -310,36 +306,8 @@ fi
 # Its socket at a fixed place, for every client through PULSE_SERVER: one place for the desktop's programs and for those
 # run as root (sudo), whose runtime directories differ
 export PULSE_SERVER=unix:/tmp/xdesk-pulse
-# PipeWire starts inside the session's bus ("--audio" above). Without it (a system xdesk-core has not brought it to
-# yet): PulseAudio as before, with a silent microphone
-if ! command -v pipewire >/dev/null 2>&1 && command -v pulseaudio >/dev/null 2>&1; then
-    # One still going away makes the new one fail ("Daemon startup failed", no sound at all); --kill and --check go
-    # through that runtime directory too, so by name
-    # Burrow owns the shared session process tree. A stale guest PID may have
-    # been reused by an unrelated Android process whose identity is unreadable.
-    pulse_pid_file=yes
-    if [ "${XDESX_SHARED_X:-0}" = 1 ]; then
-        pulse_pid_file=no
-    else
-        pkill -x pulseaudio 2>/dev/null
-        i=0
-        while [ $i -lt 30 ] && pgrep -x pulseaudio >/dev/null 2>&1; do sleep 0.1; i=$((i+1)); done
-    fi
-    rm -f /tmp/xdesk-audio /tmp/xdesk-pulse
-    for try in 1 2 3; do
-        # Started before the session bus exists: with no address libdbus would autolaunch a second bus for it
-        DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent pulseaudio --use-pid-file="$pulse_pid_file" --daemonize=yes --exit-idle-time=-1 -n \
-            -L "module-native-protocol-unix socket=/tmp/xdesk-pulse auth-anonymous=1" \
-            -L "module-null-sink sink_name=xdesk rate=48000 channels=2" \
-            -L "module-simple-protocol-unix socket=/tmp/xdesk-audio source=xdesk.monitor record=true playback=false format=s16le rate=48000 channels=2" \
-            -L module-always-sink -L "module-null-source source_name=xdesk-mic" \
-            --log-target=newfile:/tmp/pulseaudio.log >/dev/null 2>&1 && break
-        sleep 1
-    done
-    pactl set-default-sink xdesk >/dev/null 2>&1
-    # No phone microphone reaches Linux: a silent one, not the desktop's own sound (xdesk.monitor) fed back to calls
-    pactl set-default-source xdesk-mic >/dev/null 2>&1
-fi
+# No PipeWire, no sound: xdesk-core depends on it, and the FIFO this script used to leave behind for a PulseAudio
+# without it is gone (linux/audio). A system that old gets no sound rather than a second, unclocked path.
 
 # xdesx already owns X, the WM, panel, DPI and cursor. The guest owns its application bus.
 # EOF on the controller pipe (including Android process death) ends the Burrow process tree.
