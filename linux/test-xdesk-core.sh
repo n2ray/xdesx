@@ -74,9 +74,20 @@ ldd /usr/lib/xdesk/libdrm/libdrm.so.2 | grep -q '/usr/lib/aarch64-linux-gnu/libd
 # Nothing configured and nothing preloaded: the node libdrm offers is the one Chrome's VA-API discovery accepts (a PCI
 # render node), which only xdesk-libdrm answers for a character device without a DRM subsystem. /dev/null's numbers
 # stand in for the phone's GPU node: what matters is that the node can be opened and that its name is not a DRM node's.
+# A guest that presents a render node of its own (Burrow does, from the app's tree) is the other case, and there the
+# overlay has to stay out of the way - no second, ID-less device beside the guest's - so that is what is asserted.
 mknod /dev/kgsl-3d0 c 1 3 && chmod 666 /dev/kgsl-3d0
-python3 - <<'PY' && ok "libdrm: /dev/kgsl-3d0 is a PCI render node" || no "libdrm does not know /dev/kgsl-3d0"
+python3 - <<'PY' && ok "libdrm: /dev/kgsl-3d0 is a PCI render node, or the guest's own node is left alone" || no "libdrm does not know /dev/kgsl-3d0"
 import ctypes
+import os
+import stat
+# The overlay's own test for "the guest presents a render node" (libdrm's drmNodeIsDRM): a character device whose
+# /sys/dev/char/MAJ:MIN has a device/drm directory.
+present = False
+if os.path.exists("/dev/dri/renderD128"):
+    st = os.stat("/dev/dri/renderD128")
+    present = stat.S_ISCHR(st.st_mode) and os.path.isdir(
+        "/sys/dev/char/%d:%d/device/drm" % (os.major(st.st_rdev), os.minor(st.st_rdev)))
 drm = ctypes.CDLL("libdrm.so.2")
 class Device(ctypes.Structure):
     _fields_ = [("nodes", ctypes.POINTER(ctypes.c_char_p)), ("available_nodes", ctypes.c_int),
@@ -90,8 +101,11 @@ assert count >= 0, "drmGetDevices2: %d" % count
 # Read what is needed before drmFreeDevices: the structures are libdrm's memory
 found = [d.contents.bustype for d in devices[:count] if d and d.contents.nodes[2] == b"/dev/kgsl-3d0"]
 drm.drmFreeDevices(devices, count)
-assert found, "not among %d device(s)" % count
-assert found[0] == 0, "bustype %d" % found[0]   # DRM_BUS_PCI
+if present:
+    assert not found, "the guest's own render node is there; the overlay must add none, got %r" % (found,)
+else:
+    assert found, "not among %d device(s)" % count
+    assert found[0] == 0, "bustype %d" % found[0]   # DRM_BUS_PCI
 PY
 # And libva with nothing in its environment at all: the node's name (drmGetVersion, "kgsl") is the driver it looks for,
 # this package's driver is there under that name, and it has the entry point this libva asks for. The init fails here
