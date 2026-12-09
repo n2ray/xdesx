@@ -38,7 +38,7 @@ final class XdesxLinux implements AutoCloseable {
     private Process session, video;
     private String sessionLanguage, sessionZone;
     private final AudioRoute audioRoute;
-    private AudioPlayer audio;
+    private AudioSink audio;
     private LinuxMic mic;
     private final Runnable askMic;
     private LinuxCamera camera;
@@ -452,8 +452,9 @@ final class XdesxLinux implements AutoCloseable {
             session = b.start();
             XdesxLinuxService.started(context, session);
             stopAudio();
-            audio = new AudioPlayer(new File(tmp,"xdesk-audio"),audioRoute);
+            /* The sound device is xdesk-audiod's (linux/audio): it owns the socket, this end is the DAC's side */
             mic = new LinuxMic(context, tmp, askMic);
+            audio = new AudioSink(new File(tmp, "xdesk-audio.sock"), audioRoute, mic::setWanted);
             camera = new LinuxCamera(context, tmp, askCamera);
         } catch (IOException e) {
             if (video != null) video.destroy();
