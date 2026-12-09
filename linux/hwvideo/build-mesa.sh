@@ -58,6 +58,12 @@
 #                                  handle for the image and imports image.offsets[]/pitches[] as two EGLImages)
 #   va-bridge-nv12-single-write    ...and the two planes of a spaced NV12 allocation are one dma-buf: one write section
 #                                  per frame, not one per plane (XDESK_VA_BATCH_WRITE)
+#   va-bridge-defaults             the driver needs no environment: the bridge is the decoder this Mesa has (nothing
+#                                  else can be behind libva's driver here), it decodes on KGSL, exports through DRI3,
+#                                  waits for the producer's fence in the VPP, writes once per frame and passes Chrome's
+#                                  AV1 OBUs as they come - each is the default now, not a switch.  A program started
+#                                  from the desktop, from SSH or from a systemd unit decodes the same; only libva's
+#                                  driver *name* (LIBVA_DRIVER_NAME: an X display cannot give it one) is still told
 #
 # Run in an arm64 Ubuntu 26.04 container (the distribution lfdevs' resolute tarball is for): build-mesa.sh OUT writes
 # OUT/mesa-for-android-container_<release>-<revision>_ubuntu_resolute_arm64.tar.gz, OUT/sha256sums.txt and
@@ -70,7 +76,7 @@ out=$1
 # The upstream build this is, and this build's own name (what xdesk-gpu's MESA_ID/MESA_URL name)
 SOURCE=b84f02a4514983ea9b2d96971cde72720c377320
 RELEASE=27.0.0-devel-20261025-r2
-REVISION=xdesk8
+REVISION=xdesk9
 name=mesa-for-android-container_${RELEASE}-${REVISION}_ubuntu_resolute_arm64
 patches="zink-window-blits zink-cubemap-cfg zink-cube-sampler-bind
          zink-dmabuf-semaphore-guard zink-timestamp-without-the-gpu zink-kms-handle-without-prime
@@ -78,7 +84,8 @@ patches="zink-window-blits zink-cubemap-cfg zink-cube-sampler-bind
          turnip-external-semaphore-fd
          va-bridge-screen-x11 va-bridge-x11-no-backend va-bridge-vpp-producer-fence
          va-bridge-h264-pps-defaults va-bridge-av1-obus
-         va-bridge-ahb-rgb va-bridge-ahb-nv12 va-bridge-derive-image va-bridge-nv12-single-write"
+         va-bridge-ahb-rgb va-bridge-ahb-nv12 va-bridge-derive-image va-bridge-nv12-single-write
+         va-bridge-defaults"
 
 export DEBIAN_FRONTEND=noninteractive
 # lfdevs' build job installs exactly this and nothing else: the dependencies of Ubuntu's own mesa, git, ccache,

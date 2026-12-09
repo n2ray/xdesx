@@ -14,7 +14,7 @@
  * show garbage.
  *
  *   gcc -O2 -o derive-vlc derive-vlc.c -lva -lva-drm -ldl -l:libdrm.so.2
- *   LIBVA_DRIVER_NAME=termuxva TERMUX_VA_BRIDGE=1 TERMUX_VA_GPU_BACKEND=kgsl ./derive-vlc
+ *   LIBVA_DRIVER_NAME=termuxva ./derive-vlc
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>

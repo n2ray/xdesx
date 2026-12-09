@@ -269,18 +269,22 @@ looper did not deliver a callback for the tick, and the callback interval next t
 - Chrome: `--no-sandbox` (the container has no user namespaces, so its sandbox cannot run; no file of Chrome's carries
   a flag). That is all - `linux/packages/xdesk-core/usr/bin/google-chrome-stable` adds it.
 - Chromium: `--no-sandbox` in `/etc/chromium.d/xdesk`, which `xdesk-session` writes.
-- Firefox: `MOZ_DRM_DEVICE=/dev/kgsl-3d0` (its decode device normally comes from the EGL device string, and there is
-  no EGL device to name here). `xdesk-session` exports it; `xdesk-core`'s postinst adds it to `/etc/environment` for
-  sessions started outside the desktop (SSH).
-- Firefox's IPC shared memory: nothing any more. It needed `MOZ_SHM_NO_SEALS=1` until the runtime reopened
-  `/proc/self/fd/N` the way Firefox's memfd test asks (Burrow `c8c6706`, round 29); see "Firefox's shared memory".
-- mpv, VLC, GStreamer on an X display: `LIBVA_DRIVER_NAME=termuxva`, from the same two places.
+- mpv, VLC, GStreamer on an X display: `LIBVA_DRIVER_NAME=termuxva`. It is the one thing libva cannot work out here -
+  an X display names no driver for it - so `xdesk-session` exports it and `xdesk-core`'s postinst puts it in
+  `/etc/environment` for sessions started outside the desktop (SSH).
+- Firefox's IPC shared memory: `MOZ_SHM_NO_SEALS=1`, from the same two places. Android's SELinux refuses Firefox's
+  read-only reopen of a memfd through `/proc/self/fd/N`, and Burrow cannot stand in for it (a `dup()` keeps `O_RDWR`,
+  and Chrome checks that a read-only fd really is one), so Firefox is told to use unsealed shm everywhere - the
+  configuration Mozilla supports for systems without that reopen (`Burrow e9c7e5e`, `docs/SECURITY.md`).
 - Qualcomm's Vulkan driver (**Global Settings → Linux → Linux graphics driver**, `XDESX_VENDOR_VULKAN=1`) cannot carry
   video: it has no `VK_EXT_external_memory_dma_buf`, so a decoded frame cannot be imported as an image - no zero-copy,
   and Zink on it reports no dma-buf support at all. Hardware video needs Mesa Turnip.
 
-Everything else (`TERMUX_VA_*`, `XDESK_VA_*`, `DMD_AV1_*` in `xdesk-session`) are switches of XDesk's build of the
-driver itself (`linux/chrome-va`), and are in the session environment so that every program gets the same ones.
+Nothing else. The video driver's behaviour - the bridge as the decoder, KGSL, DRI3, the VPP waiting for the producer's
+fence, one dma-buf write section per frame, Chrome's AV1 OBUs as they come - is this Mesa's own default
+(`va-bridge-defaults.patch`, Mesa xdesk9), not a switch a session exports: a program started from the desktop, from
+SSH, from a systemd unit or from a browser helper processes without any environment decodes the same. The three
+values above are the ones no driver can supply for itself.
 
 ## Firefox and VLC (round 28, APK beta.24, xdesk-core 26, Mesa xdesk6)
 
@@ -311,7 +315,7 @@ acquire, `mmap` the exported fd to check the pixels through the image's pitches 
 
 ```
 gcc -O2 -o ~/cbt/derive-vlc derive-vlc.c -lva -lva-drm -ldl -l:libdrm.so.2
-LIBVA_DRIVER_NAME=termuxva TERMUX_VA_BRIDGE=1 TERMUX_VA_GPU_BACKEND=kgsl ~/cbt/derive-vlc
+LIBVA_DRIVER_NAME=termuxva ~/cbt/derive-vlc
 ```
 
 (The driver it opens is the system Mesa's, libva's own `dri/termuxva_drv_video.so` - one build of this patch worth
@@ -474,16 +478,17 @@ other; the zink ones are independent):
 | `zink-ahb-import.patch` | the vendor driver imports an AHardwareBuffer and not a dma-buf: zink imports one through the fd table libgallium holds (`src/util/xdesk_ahb.c`), and says dma-buf import only where there is no dma-buf import at all |
 | `zink-drirc-chromium.patch` | Chrome's GPU process: see "Chrome's GPU process" below - the vendor string from the drirc entry keeps ANGLE off a path that miscompiles its shaders |
 | `zink-pdev-without-drm-props.patch` | zink's device choice with a render-node fd no Vulkan driver can name (Turnip does not advertise `VK_EXT_physical_device_drm` on KGSL): the screen fell back to llvmpipe, taking `gbm_bo_import` with it |
-| `turnip-external-semaphore-fd.patch` | `VK_KHR_external_semaphore_fd` to every client: zink's dma-buf implicit sync is that extension (SYNC_FD binary semaphores, which KGSL has), and upstream hides it whenever `TERMUX_VA_BRIDGE` is set - which the session sets for everything, so zink had no implicit sync at all |
-| `va-bridge-screen-x11.patch` | on an X11 display, a session that named `TERMUX_VA_GPU_BACKEND=kgsl`/`sw` decodes on the bridge's own screen instead of the display driver |
+| `turnip-external-semaphore-fd.patch` | `VK_KHR_external_semaphore_fd` to every client: zink's dma-buf implicit sync is that extension (SYNC_FD binary semaphores, which KGSL has), and upstream hides it whenever `TERMUX_VA_BRIDGE` is set - which a session used to set for everything, so zink had no implicit sync at all |
+| `va-bridge-screen-x11.patch` | on an X11 display the bridge decodes on its own screen instead of the display driver (DRI3 fd → zink cannot take the bridge's LINEAR dma-buf; Chrome's `PixmapFromBuffer` refused every frame, mpv died in the same export) |
 | `va-bridge-x11-no-backend.patch` | ...and the same for a program that named no backend at all (SSH login, a service, a helper that inherited no environment) |
-| `va-bridge-vpp-producer-fence.patch` | the VPP waits for the producer's fence when it samples an imported PRIME buffer (`XDESK_VPP_WAIT`): Chrome can import the buffer before its first decode, and after a paused seek it sampled the old picture |
+| `va-bridge-vpp-producer-fence.patch` | the VPP waits for the producer's fence when it samples an imported PRIME buffer: Chrome can import the buffer before its first decode, and after a paused seek it sampled the old picture |
 | `va-bridge-h264-pps-defaults.patch` | H.264 PPS default reference counts from the slice's override flag: a wrong default made the decoder read the slice header at the wrong bit offset, and H.264 with B-frames stalled after a few frames |
 | `va-bridge-av1-obus.patch` | Chrome's own AV1 OBUs instead of rebuilt ones (rebuilt OBUs did not decode, and waiting for the next descriptor to infer the refresh masks stalled for 5 s) |
 | `va-bridge-ahb-rgb.patch` | Chrome's RGB32 output surfaces are AHardwareBuffers in a vendor session (the vendor ICD imports those and not dma-bufs) |
 | `va-bridge-ahb-nv12.patch` | ...and a decoded NV12 surface is two of them, one per plane (Y `R8`, UV `R8G8`), the shape mpv's per-plane EGL import needs |
 | `va-bridge-derive-image.patch` | `vaDeriveImage()` for a surface that is not one buffer: the bridge copies the planes into one linear dma-buf, because a VA image's planes are offsets into its buffer (VLC 3's X11 converter derives NV12 before it decides to use VA-API at all) |
-| `va-bridge-nv12-single-write.patch` | the two planes of a spaced NV12 allocation are one dma-buf: one write section per frame (`XDESK_VA_BATCH_WRITE`), not one nested pair per plane |
+| `va-bridge-nv12-single-write.patch` | the two planes of a spaced NV12 allocation are one dma-buf: one write section per frame, not one nested pair per plane |
+| `va-bridge-defaults.patch` | the driver needs no environment: every one of the switches above is this build's default (the bridge decodes, on KGSL, through DRI3, waiting for the producer's fence in the VPP, one write section per frame, Chrome's AV1 OBUs as they come), so a program started from the desktop, from SSH or from a systemd unit decodes the same. `LIBVA_DRIVER_NAME` stays - an X display cannot name libva's driver - and so do the two upstream test knobs (`TERMUX_VA_SOCKET`, `TERMUX_VA_GPU_BACKEND=sw`/`drm`/`auto`) |
 
 `linux-apt.yml`'s job `system-mesa` builds it and fails if the file list is not the one above
 (`linux/hwvideo/check-mesa-filelist.sh`, run in the same container), and the build itself refuses a libgallium without
@@ -522,8 +527,9 @@ hands its own fence to whoever reads a buffer it wrote (`zink_screen_import_dmab
 nothing in the system waits for anything.
 
 On this phone Turnip used to hide that extension: `get_device_extensions` set it to `!termux_va_bridge_active()`, and
-the session exports `TERMUX_VA_BRIDGE=1` to everything, so zink had no implicit sync at all — while the same Turnip
-under plain SSH (no `TERMUX_VA_BRIDGE`) advertises it, which is why `vulkaninfo` said yes and every GL client's log said:
+the session used to export `TERMUX_VA_BRIDGE=1` to everything, so zink had no implicit sync at all — while the same
+Turnip under plain SSH (no `TERMUX_VA_BRIDGE`) advertises it, which is why `vulkaninfo` said yes and every GL client's
+log said:
 
 ```
 MESA: error: zink: no dma-buf implicit sync: VK_KHR_external_semaphore_fd is missing and vkImportSemaphoreFdKHR is not loaded (driver: Adreno (TM) 830v1)
@@ -1188,7 +1194,7 @@ DISPLAY=:19 /usr/lib/firefox/gfxtest vaapi -d /dev/dri/renderD128   # VAAPI_SUPP
 
 # B. VLC: with xdesk7 installed, no software fallback.  DMD_VA_LOG names the copy; a zink line about
 #    "is not an AHardwareBuffer" is the import, not the derive (see B above)
-DMD_VA_LOG=1 TERMUX_VA_X11_DRI3=1 vlc ~/cbt/v.mp4 --play-and-exit 2>&1 | tee /tmp/vlc.log
+DMD_VA_LOG=1 vlc ~/cbt/v.mp4 --play-and-exit 2>&1 | tee /tmp/vlc.log
 grep -E 'derived image copy|vaDeriveImage|glconv_vaapi_x11|Using hardware decoding|is not an AHardwareBuffer|Can.t create Image' /tmp/vlc.log
 # the same sequence on its own, against the installed one Mesa:
 LIBVA_DRIVER_NAME=termuxva ~/cbt/derive-vlc    # NV12 ... offsets=0/<aligned>

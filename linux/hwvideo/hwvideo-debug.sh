@@ -55,7 +55,7 @@ if want env; then
     step "env: what this session gives a client"
     found "$(uname -sr), $(getconf LONG_BIT)-bit"
     for name in DISPLAY XDG_SESSION_TYPE MESA_LOADER_DRIVER_OVERRIDE ZINK_DESCRIPTORS TU_DEBUG vblank_mode \
-                LIBVA_DRIVER_NAME TERMUX_VA_BRIDGE TERMUX_VA_GPU_BACKEND TERMUX_VA_X11_DRI3 VK_DRIVER_FILES \
+                LIBVA_DRIVER_NAME VK_DRIVER_FILES \
                 ANGLE_DEFAULT_PLATFORM LD_PRELOAD; do
         eval "value=\${$name-}"
         [ -n "$value" ] && found "$name=$value"

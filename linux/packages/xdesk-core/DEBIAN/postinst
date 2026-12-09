@@ -30,15 +30,14 @@ hwvideo() {
         rm -f "$conf"
     fi
     ldconfig || true
-    # The same variables the desktop session exports, for programs started outside it (an SSH login): libva needs
-    # the driver's name on the X11 display path, and Firefox looks for its decode device at MOZ_DRM_DEVICE. Neither
-    # is used unless the node and the driver are there. /etc/environment is PAM's file, not this package's: each
-    # line is added once and taken out again on removal (postrm).
+    # The one value libva cannot work out here: an X display names no driver, and its X11 path is what mpv, VLC and
+    # GStreamer use. /etc/environment is PAM's file, not this package's: each line is added once and taken out again
+    # on removal (postrm).
     # MOZ_SHM_NO_SEALS: Android's SELinux refuses Firefox's read-only reopen of a memfd through /proc/self/fd/N, so
     # its parent falls back to POSIX shm while a content process still expects seals and aborts. Burrow cannot stand
     # in for that reopen (a dup() keeps O_RDWR, and Chrome checks the read-only fd really is one), so Firefox is told
     # to use unsealed shm everywhere - the configuration Mozilla supports for systems without that reopen.
-    for line in LIBVA_DRIVER_NAME=termuxva MOZ_DRM_DEVICE=/dev/kgsl-3d0 MOZ_SHM_NO_SEALS=1; do
+    for line in LIBVA_DRIVER_NAME=termuxva MOZ_SHM_NO_SEALS=1; do
         grep -qxF "$line" /etc/environment 2>/dev/null && continue
         [ -s /etc/environment ] && [ -n "$(tail -c 1 /etc/environment 2>/dev/null)" ] && printf '\n' >> /etc/environment
         printf '%s\n' "$line" >> /etc/environment

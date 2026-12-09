@@ -1,0 +1,584 @@
+diff --git a/src/egl/main/eglapi.c b/src/egl/main/eglapi.c
+index d844041..f857823 100644
+--- a/src/egl/main/eglapi.c
++++ b/src/egl/main/eglapi.c
+@@ -85,6 +85,7 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include <unistd.h>
+ #include "c11/threads.h"
+ #include "mesa/glapi/glapi/glapi.h"
+ #include "util/detect_os.h"
+@@ -684,8 +685,7 @@ eglInitialize(EGLDisplay dpy, EGLint *major, EGLint *minor)
+                  "Found 'LIBGL_ALWAYS_SOFTWARE' set, will use a CPU renderer");
+ 
+       const char *env = os_get_option("MESA_LOADER_DRIVER_OVERRIDE");
+-      const char *backend = os_get_option("TERMUX_VA_GPU_BACKEND");
+-      const bool kgsl_backend = backend && !strcmp(backend, "kgsl");
++      const bool kgsl_backend = access("/dev/kgsl-3d0", F_OK) == 0;
+       if (!env && kgsl_backend &&
+           setenv("MESA_LOADER_DRIVER_OVERRIDE", "kgsl", 0) == 0)
+          env = os_get_option("MESA_LOADER_DRIVER_OVERRIDE");
+diff --git a/src/gallium/drivers/freedreno/freedreno_resource.c b/src/gallium/drivers/freedreno/freedreno_resource.c
+index 6abf427..aa65c1c 100644
+--- a/src/gallium/drivers/freedreno/freedreno_resource.c
++++ b/src/gallium/drivers/freedreno/freedreno_resource.c
+@@ -188,17 +188,12 @@ fd_resource_changed(struct pipe_screen *pscreen, struct pipe_resource *prsc) ass
+    rsc->tva_external_barrier_pending = true;
+    fd_resource_unlock(rsc);
+ 
+-   /* The termux-va bridge writes a stable linear imported resource in place.
+-    * Its sampler descriptor does not change between frames, so invalidate
+-    * only the external cache handoff instead of rebuilding every shader
+-    * state object on each frame.  Keep the normal rebind path for all other
+-    * external-image users. */
+-   const char *bridge_env = getenv("TERMUX_VA_BRIDGE");
+-   const bool tva_in_place = rsc->b.is_shared && bridge_env &&
+-                             strcmp(bridge_env, "0") != 0 &&
+-                             strcmp(bridge_env, "false") != 0 &&
+-                             strcmp(bridge_env, "off") != 0;
+-   if (!tva_in_place) {
++   /* A shared resource (a dma-buf: this system's one decoder writes the
++    * bridge's frames into them, frame after frame, at the same address) does
++    * not change its sampler descriptor between frames, so invalidate only
++    * the external cache handoff instead of rebuilding every shader state
++    * object.  A resource the driver allocated itself keeps the normal path. */
++   if (!rsc->b.is_shared) {
+       fd_resource_set_usage(prsc, FD_DIRTY_TEX);
+       rebind_resource(rsc);
+    }
+diff --git a/src/gallium/drivers/freedreno/freedreno_screen.c b/src/gallium/drivers/freedreno/freedreno_screen.c
+index 90895c2..55a8395 100644
+--- a/src/gallium/drivers/freedreno/freedreno_screen.c
++++ b/src/gallium/drivers/freedreno/freedreno_screen.c
+@@ -97,29 +97,19 @@ bool fd_binning_enabled = true;
+ static bool
+ fd_kgsl_dmabuf_enabled(void)
+ {
+-   /* The PRoot/container path has no DRM render node, so applications select
+-    * the KGSL backend explicitly through TERMUX_VA_GPU_BACKEND.  Honor that
+-    * selection before the screen is created; enabling it from the VA bridge
+-    * would be too late for ANGLE's GBM allocations. */
+-   const char *backend = getenv("TERMUX_VA_GPU_BACKEND");
+-   return debug_get_bool_option("FD_KGSL_ENABLE_DMABUF", false) ||
+-          debug_get_bool_option("XWAYLAND_FORCE_KGSL_SURFACELESS", false) ||
+-          (backend && strcmp(backend, "kgsl") == 0);
++   /* A KGSL device shares allocations through dma-bufs this Mesa makes
++    * importable at screen creation: enabling it from the VA bridge would be
++    * too late for ANGLE's GBM allocations. */
++   return debug_get_bool_option("FD_KGSL_ENABLE_DMABUF", true) ||
++          debug_get_bool_option("XWAYLAND_FORCE_KGSL_SURFACELESS", false);
+ }
+ 
+ static bool
+ fd_termux_va_bridge_active(void)
+ {
+-   const char *force = os_get_option("TERMUX_VA_BRIDGE");
+-   if (force && *force)
+-      return strcmp(force, "0") != 0 && strcmp(force, "false") != 0 &&
+-             strcmp(force, "off") != 0;
+-
+-   /* The daemon socket can remain present for the whole desktop session.
+-    * Use the VA driver's process-level selection to distinguish a VA client
+-    * from an unrelated OpenGL application in the same session. */
+-   const char *driver = os_get_option("LIBVA_DRIVER_NAME");
+-   return driver && strcmp(driver, "termuxva") == 0;
++   /* Every process in this system shares one decoder (the termux-va
++    * bridge): a dma-buf it wrote is stable in place, whoever reads it. */
++   return true;
+ }
+ 
+ static const char *
+diff --git a/src/gallium/frontends/dri/dri2.c b/src/gallium/frontends/dri/dri2.c
+index bada0e9..364e9de 100644
+--- a/src/gallium/frontends/dri/dri2.c
++++ b/src/gallium/frontends/dri/dri2.c
+@@ -28,6 +28,8 @@
+  *    <wallbraker@gmail.com> Chia-I Wu <olv@lunarg.com>
+  */
+ 
++#include <unistd.h>
++
+ #include "util/libdrm.h"
+ #include "git_sha1.h"
+ #include "GL/mesa_glinterop.h"
+@@ -605,9 +607,7 @@ dri_create_image_from_winsys(struct dri_screen *screen,
+        * R8_G8B8_420 resource can produce stale or incorrectly sampled
+        * frames even though the underlying dma-buf planes are valid.  Use the
+        * native R8/GR88 plane resources for that Android backend. */
+-      const char *backend = getenv("TERMUX_VA_GPU_BACKEND");
+-      if (backend && (!strcmp(backend, "kgsl") ||
+-                      !strcmp(backend, "KGSL")))
++      if (access("/dev/kgsl-3d0", F_OK) == 0)
+          use_lowered = true;
+       if (getenv("DMD_VA_LOG"))
+          fprintf(stderr, "tva-dri import fallback NV12 -> %s\n",
+@@ -968,14 +968,12 @@ dri_create_image(struct dri_screen *screen,
+    if (map->nplanes > 1) {
+       struct pipe_resource *next = NULL;
+       unsigned plane_width = width;
+-      const char *backend = getenv("TERMUX_VA_GPU_BACKEND");
+ 
+       /* KGSL aligns the R8 and RG8 planes to 64 texels, giving chroma a
+        * 128-byte pitch alignment. Pad both allocations to that byte width
+        * so Chromium's NV12 layout validation never sees UV stride > Y
+        * stride. The DRI image keeps the application's visible dimensions. */
+-      if (map->dri_fourcc == DRM_FORMAT_NV12 && backend &&
+-          (!strcmp(backend, "kgsl") || !strcmp(backend, "KGSL")))
++      if (map->dri_fourcc == DRM_FORMAT_NV12 && access("/dev/kgsl-3d0", F_OK) == 0)
+          plane_width = align(width, 128);
+ 
+       /* Planar GBM allocations are represented by one resource per plane.
+diff --git a/src/gallium/frontends/va/context.c b/src/gallium/frontends/va/context.c
+index b61ad8b..3f1d855 100644
+--- a/src/gallium/frontends/va/context.c
++++ b/src/gallium/frontends/va/context.c
+@@ -160,26 +160,18 @@ VA_DRIVER_INIT_FUNC(VADriverContextP ctx)
+       return VA_STATUS_ERROR_UNIMPLEMENTED;
+    case VA_DISPLAY_GLX:
+    case VA_DISPLAY_X11:
+-      /* A session that named a bridge backend (TERMUX_VA_GPU_BACKEND=kgsl|sw) gets the bridge's own screen first: its
+-       * frames are dma-heap/linear buffers the bridge allocates and exports itself.  Building one from the X server's
+-       * DRI3 fd instead lands on the *display* driver (MESA_LOADER_DRIVER_OVERRIDE=zink), and there
+-       * resource_from_handle refuses the LINEAR dma-buf import and resource_get_handle reports size 0 with
+-       * DRM_FORMAT_MOD_INVALID: Chrome's DRI3 PixmapFromBuffer then refuses every frame (AllocError) and mpv dies in
+-       * the same export.  Before DRI3Open answered clients, vl_dri3_screen_create failed and the bridge's own screen
+-       * was used anyway, which is why this only appeared once the server stopped refusing. */
+-      if (tva_bridge_active() && tva_bridge_owns_screen())
+-         drv->vscreen = tva_bridge_vscreen_create(-1, false);
++      /* The bridge's own screen first: its frames are dma-heap/linear buffers it allocates and exports itself.
++       * Building one from the X server's DRI3 fd instead lands on the *display* driver (MESA_LOADER_DRIVER_OVERRIDE=
++       * zink), and there resource_from_handle refuses the LINEAR dma-buf import and resource_get_handle reports size 0
++       * with DRM_FORMAT_MOD_INVALID: Chrome's DRI3 PixmapFromBuffer then refuses every frame (AllocError) and mpv dies
++       * in the same export.  The display driver is the fallback for a system where the bridge cannot make one. */
++      drv->vscreen = tva_bridge_vscreen_create(-1, false);
+ #ifdef GALLIUM_ZINK
+       if (!drv->vscreen && zink)
+          drv->vscreen = vl_kopper_screen_create_x11(ctx->native_dpy, ctx->x11_screen);
+ #endif
+       if (!drv->vscreen)
+          drv->vscreen = vl_dri3_screen_create(ctx->native_dpy, ctx->x11_screen);
+-      /* PRoot exposes KGSL but no DRM render node.  When the normal X11
+-       * DRI3 path cannot obtain a render device, let the termux-va bridge
+-       * create its screen directly. */
+-      if (!drv->vscreen && tva_bridge_active())
+-         drv->vscreen = tva_bridge_vscreen_create(-1, false);
+       break;
+    case VA_DISPLAY_WAYLAND:
+    case VA_DISPLAY_DRM:
+diff --git a/src/gallium/frontends/va/postproc.c b/src/gallium/frontends/va/postproc.c
+index 0795a44..f99052b 100644
+--- a/src/gallium/frontends/va/postproc.c
++++ b/src/gallium/frontends/va/postproc.c
+@@ -565,7 +565,7 @@ vlVaHandleVAProcPipelineParameterBufferType(vlVaDriver *drv, vlVaContext *contex
+     * and this internal VPP synchronization path. */
+    if (vlVaSurfaceNoWait())
+       sync_timeout = 0;
+-   if (src_surface->is_prime_import && getenv("XDESK_VPP_WAIT")) {
++   if (src_surface->is_prime_import) {
+       /* Chrome can import the shared buffer before its first decode. Use
+        * the decoder fence current when VPP actually consumes this buffer. */
+       producer = src_surface->sync_surface;
+@@ -575,23 +575,6 @@ vlVaHandleVAProcPipelineParameterBufferType(vlVaDriver *drv, vlVaContext *contex
+        * Chromium treats timeout here as a terminal decode error. */
+       if (!vlVaSurfaceNoWait())
+          sync_timeout = 1000000000;
+-   } else if (src_surface->is_prime_import) {
+-      if (src_surface->sync_surface &&
+-          src_surface->prime_fence &&
+-          src_surface->sync_surface->fence == src_surface->prime_fence) {
+-         producer = src_surface->sync_surface;
+-      } else if (!src_surface->sync_surface) {
+-         /* No producer was visible at import time.  Retry only in that case;
+-         * if the snapshot became stale, the dma-buf already belongs to an
+-         * older frame and waiting on the replacement fence would deadlock. */
+-         producer = surface_find_prime_producer_for_surface(drv, src_surface);
+-         /* A producer found only at sampling time may still be waiting for
+-          * the decoder pipeline to accept more input.  Do not block the
+-          * application thread on that unverified generation: a later VPP
+-          * submission will retry and copy it once the fence is ready. */
+-         if (producer)
+-            sync_timeout = 0;
+-      }
+    }
+    VAStatus sync_status = vlVaSyncSurfaceObjectLocked(
+       drv, producer ? producer : src_surface, sync_timeout);
+diff --git a/src/gallium/frontends/va/surface.c b/src/gallium/frontends/va/surface.c
+index 7db1a51..6a3ee38 100644
+--- a/src/gallium/frontends/va/surface.c
++++ b/src/gallium/frontends/va/surface.c
+@@ -62,13 +62,6 @@ vl_va_export_debug_enabled(void)
+    return e && strcmp(e, "1") == 0;
+ }
+ 
+-static bool
+-vl_va_bridge_skip_clear(void)
+-{
+-   const char *e = getenv("TERMUX_VA_BRIDGE");
+-   return e && (!strcmp(e, "1") || !strcmp(e, "true"));
+-}
+-
+ static bool
+ vl_va_export_no_wait(void)
+ {
+@@ -1006,9 +999,6 @@ vlVaHandleSurfaceAllocate(vlVaDriver *drv, vlVaSurface *surface,
+                           const uint64_t *modifiers,
+                           unsigned modifiers_count)
+ {
+-   struct pipe_surface *surfaces;
+-   unsigned i;
+-
+    if (vl_va_log_enabled())
+       fprintf(stderr, "tva-va: allocate surface=%p format=%d size=%ux%u modifiers=%u\n",
+               (void *)surface,
+@@ -1041,36 +1031,6 @@ vlVaHandleSurfaceAllocate(vlVaDriver *drv, vlVaSurface *surface,
+     * surface.  Avoid submitting the generic Gallium clear for these linear
+     * resources: the clear fence can otherwise serialize the independent
+     * KGSL Gallium and Vulkan queues before the first decoded frame. */
+-   if (vl_va_bridge_skip_clear())
+-      return VA_STATUS_SUCCESS;
+-
+-   if (drv->pipe->screen->get_video_param(drv->pipe->screen,
+-                                          PIPE_VIDEO_PROFILE_UNKNOWN,
+-                                          PIPE_VIDEO_ENTRYPOINT_UNKNOWN,
+-                                          PIPE_VIDEO_CAP_SKIP_CLEAR_SURFACE))
+-      return VA_STATUS_SUCCESS;
+-
+-   surfaces = surface->buffer->get_surfaces(surface->buffer);
+-   if (surfaces[0].texture) {
+-      for (i = 0; i < VL_MAX_SURFACES; ++i) {
+-         union pipe_color_union c;
+-         memset(&c, 0, sizeof(c));
+-
+-         if (!surfaces[i].texture)
+-            continue;
+-
+-         if (i > !!surface->buffer->interlaced)
+-            c.f[0] = c.f[1] = c.f[2] = c.f[3] = 0.5f;
+-
+-         unsigned width, height;
+-         pipe_surface_size(&surfaces[i], &width, &height);
+-         drv->pipe->clear_render_target(drv->pipe, &surfaces[i], &c, 0, 0,
+-                  width, height,
+-                  false);
+-      }
+-      vlVaSurfaceFlush(drv, surface);
+-   }
+-
+    return VA_STATUS_SUCCESS;
+ }
+ 
+diff --git a/src/gallium/frontends/va/tva_bridge.c b/src/gallium/frontends/va/tva_bridge.c
+index 912485e..a8d1dde 100644
+--- a/src/gallium/frontends/va/tva_bridge.c
++++ b/src/gallium/frontends/va/tva_bridge.c
+@@ -113,45 +113,13 @@ static unsigned tva_pipeline_depth_default = 6;
+ /* ----------------------------------------------------------- activation */
+ bool tva_bridge_active(void)
+ {
+-    const char *force = os_get_option("TERMUX_VA_BRIDGE");
+-    if (force && *force) {
+-        return !(strcmp(force, "0") == 0 || strcmp(force, "false") == 0 ||
+-                 strcmp(force, "off") == 0);
+-    }
+-
+-    const char *ep = os_get_option("TERMUX_VA_SOCKET");
+-    if (ep && *ep)
+-        return true;
+-    ep = os_get_option("TERMUX_VA_SOCKET_DIR");
+-    if (ep && *ep)
+-        return true;
+-
+-    /* Auto-detect: the daemon's default endpoint seen through the shared tmp */
+-    char buf[300];
+-    const char *def = tva_default_endpoint(buf, sizeof(buf));
+-    struct stat st;
+-    return def && stat(def, &st) == 0 && S_ISSOCK(st.st_mode);
+-}
+-
+-/* True when the session named a backend only the bridge can provide: `kgsl` (KGSL directly, no DRM render node,
+- * dma-heap buffers) or `sw` (llvmpipe).  For those the bridge's own vscreen is the one the frames were designed for.
+- * An X11 screen built from the server's DRI3 fd is the *display* driver instead (MESA_LOADER_DRIVER_OVERRIDE=zink on
+- * XDesk), and on zink resource_from_handle refuses the LINEAR dma-buf import, so vaExportSurfaceHandle falls back to
+- * per-plane resources and reports two objects of size 0 with DRM_FORMAT_MOD_INVALID - an export no importer can use
+- * (Chrome's DRI3 PixmapFromBuffer answers AllocError for every frame; mpv dies in the same export). */
+-bool tva_bridge_owns_screen(void)
+-{
+-    const char *backend = os_get_option("TERMUX_VA_GPU_BACKEND");
+-
+-    /* A session that named no backend at all is the common case outside the desktop: an SSH login, a service, a
+-     * browser helper that inherited no environment.  On X11 the automatic choice is the screen built from the X
+-     * server's DRI3 fd - the *display* driver - and that one cannot take the bridge's LINEAR dma-buf.  Measured on
+-     * 0.3.8-beta.10 (8 December): import-probe.py with TERMUX_VA_GPU_BACKEND unset prints no export line and dies
+-     * inside vaExportSurfaceHandle, and with =kgsl the same probe exports the frame it just decoded
+-     * ("export: 1920x1080 NV12, 2 layers, 1 object(s)"). */
+-    if (!backend || !*backend || strcmp(backend, "auto") == 0)
+-        return true;
+-    return strcmp(backend, "kgsl") == 0 || strcmp(backend, "sw") == 0;
++    /* The bridge is this Mesa's decoder: the phone's GPU decodes through the
++     * vendor's MediaCodec service, not through gallium, and libva's driver
++     * here has no other path to a codec.  A program started from the desktop,
++     * from SSH or from a systemd unit therefore decodes the same; where the
++     * daemon listens is tva_client's business (TERMUX_VA_SOCKET), not a
++     * switch for the frontend. */
++    return true;
+ }
+ 
+ static bool
+@@ -532,7 +500,6 @@ struct tva_av1_frame {
+ 
+ struct tva_codec {
+     struct pipe_video_codec base;
+-    bool batch_writes;   /* XDESK_VA_BATCH_WRITE: one dma-buf write section per frame */
+ 
+     bool encoder;
+     uint32_t encode_bitrate;
+@@ -1138,15 +1105,11 @@ tva_h264_bootstrap_flush(struct tva_codec *c)
+  * show_existing_frame can display it.  The Qualcomm decoder only returns
+  * output buffers for show_frame pictures, so mark hidden pictures as shown
+  * in the reconstructed stream and pair those extra output buffers with their
+- * original VA surfaces.  DMD_AV1_OUTPUT_HIDDEN=0 restores the legacy path. */
++ * original VA surfaces. */
+ static bool
+ tva_av1_output_hidden(void)
+ {
+-    const char *e = getenv("DMD_AV1_OUTPUT_HIDDEN");
+-    if (!e || !*e)
+-        return true;
+-    return !(!strcmp(e, "0") || !strcmp(e, "false") ||
+-             !strcmp(e, "off"));
++    return false;
+ }
+ 
+ static bool
+@@ -1160,9 +1123,7 @@ tva_av1_synthetic_show_existing(void)
+ static bool
+ tva_av1_inline_show_existing(void)
+ {
+-    const char *e = getenv("DMD_AV1_INLINE_SHOW");
+-    return e && (!strcmp(e, "1") || !strcmp(e, "true") ||
+-                 !strcmp(e, "on"));
++    return true;
+ }
+ 
+ static bool
+@@ -2284,11 +2245,10 @@ tva_copy_frame_direct(struct tva_codec *c, struct tva_pending *p,
+    if (!screen)
+       return false;
+    struct tva_dma_write batch = {.fd = -1};
+-   struct tva_dma_write *access = c->batch_writes ? &batch : NULL;
+    bool copied = tva_direct_copy_plane(screen, p->resources[0], src + y_offset,
+-                                       w, h, (unsigned)p->stride, access) &&
++                                       w, h, (unsigned)p->stride, &batch) &&
+                  tva_direct_copy_plane(screen, p->resources[1], src + uv_offset,
+-                                       uv_w, uv_h, (unsigned)p->stride, access);
++                                       uv_w, uv_h, (unsigned)p->stride, &batch);
+    /* A failed plane leaves its section open on this frame's batch. */
+    tva_end_dma_write(&batch);
+    return copied;
+@@ -5319,19 +5279,18 @@ hevc_csd_done:
+         struct tva_av1_picture *current =
+             &frame->pictures[frame->picture_count];
+         memset(current, 0, sizeof(*current));
+-        const bool raw = tva_option_enabled("XDESK_AV1_PACKET") &&
+-                         tva_av1_inline_show_existing() && !tva_av1_output_hidden();
+-        if (raw) {
+-            current->original_size = tva_av1_copy_frame(c, av1, key_frame,
+-                                                        &current->original);
+-            if (!current->original_size) {
+-                debug_printf("tva: missing original AV1 frame (packet=%zu tile=%u first=%02x)\n",
+-                             c->acc_len, av1->slice_parameter.slice_data_offset[0],
+-                             c->acc[0]);
+-                free(tile_data);
+-                tva_mark_broken(c);
+-                return -1;
+-            }
++        /* Chrome's own OBUs, as they came: rebuilt ones did not decode and
++         * made the daemon wait for the next descriptor to infer the refresh
++         * masks. */
++        current->original_size = tva_av1_copy_frame(c, av1, key_frame,
++                                                    &current->original);
++        if (!current->original_size) {
++            debug_printf("tva: missing original AV1 frame (packet=%zu tile=%u first=%02x)\n",
++                         c->acc_len, av1->slice_parameter.slice_data_offset[0],
++                         c->acc[0]);
++            free(tile_data);
++            tva_mark_broken(c);
++            return -1;
+         }
+         current->target = target;
+         tva_av1_normalize_picture(c, &va_pic);
+@@ -5438,7 +5397,7 @@ hevc_csd_done:
+             tva_av1_inline_show_existing())
+             last_vcl = pending && pending->unit_seq ? pending->unit_seq :
+                        (uint32_t)(c->next_unit + 1);
+-        if (raw && show_frame && tva_av1_flush_pending(c, false))
++        if (show_frame && tva_av1_flush_pending(c, false))
+             return -1;
+     } else {
+         /* Chromium splits VP9 superframes into individual pictures.  Hidden
+@@ -6035,7 +5994,6 @@ tva_pipe_create_video_codec(struct pipe_context *context,
+     tva_dbg_seq++;
+     if (!encoder) {
+         TVA_TRACE("session create codec=%d %dx%d", codec_id, templat->width, templat->height);
+-        c->batch_writes = tva_option_enabled("XDESK_VA_BATCH_WRITE");
+         c->sess = tva_session_create(&cfg, &err);
+         if (!c->sess) {
+             debug_printf("tva: session create failed: %s\n",
+@@ -6190,8 +6148,11 @@ tva_bridge_vscreen_create(int fd, bool honor_dri_prime)
+ {
+     const char *backend = os_get_option("TERMUX_VA_GPU_BACKEND");
+     int opened_fd = -1;
+-    if (!backend || !*backend || !strcmp(backend, "auto"))
+-        backend = "auto";
++    /* The phone's GPU is KGSL: the screen the bridge's buffers were designed
++     * on, and what every program gets unless it asks for another backend by
++     * name (an explicit `auto` still means the stock selection). */
++    if (!backend || !*backend)
++        backend = "kgsl";
+     else if (strcmp(backend, "kgsl") != 0 &&
+              strcmp(backend, "sw") != 0 &&
+              strcmp(backend, "drm") != 0) {
+diff --git a/src/gallium/frontends/va/tva_bridge.h b/src/gallium/frontends/va/tva_bridge.h
+index d1341e4..efb47e4 100644
+--- a/src/gallium/frontends/va/tva_bridge.h
++++ b/src/gallium/frontends/va/tva_bridge.h
+@@ -31,27 +31,13 @@ extern "C" {
+ #endif
+ 
+ /*
+- * Whether the bridge should take over VA decoding in this process.
+- *
+- * Activation order:
+- *   - TERMUX_VA_BRIDGE=0            -> never
+- *   - TERMUX_VA_BRIDGE=1 (or true)  -> always
+- *   - otherwise: active when TERMUX_VA_SOCKET / TERMUX_VA_SOCKET_DIR is set,
+- *     or when the default endpoint exists as a socket
+- *     (/tmp/termux-va/termux-va.sock)
++ * Whether the bridge should take over VA decoding in this process.  This
++ * Mesa's libva driver has no other decoder, so it always does: no program
++ * has to be told (an SSH login, a service and the desktop's own clients all
++ * decode the same).  Where the daemon listens is tva_client's business.
+  */
+ bool tva_bridge_active(void);
+ 
+-/* Whether the bridge must provide its own screen on this display: the session
+- * named `TERMUX_VA_GPU_BACKEND=kgsl` or `sw`, or named nothing at all (`unset`,
+- * empty, `auto` - every program started outside the desktop session).  On X11
+- * the screen is otherwise built from the server's DRI3 fd, which is the display
+- * driver (zink over Turnip): its surfaces cannot take the bridge's LINEAR
+- * dma-buf import and are exported as planes with size 0 /
+- * DRM_FORMAT_MOD_INVALID.  A session that named another backend (`drm`) keeps
+- * the screen it asked for. */
+-bool tva_bridge_owns_screen(void);
+-
+ /* Complete AVC/HEVC decoder output before VA context teardown releases its
+  * codec reference. Called on the application thread with drv->mutex held. */
+ void tva_bridge_finish_decode(struct pipe_video_codec *codec);
+diff --git a/src/glx/glxext.c b/src/glx/glxext.c
+index 864343e..e85e633 100644
+--- a/src/glx/glxext.c
++++ b/src/glx/glxext.c
+@@ -18,6 +18,7 @@
+ #include <stdbool.h>
+ #include <stdarg.h>
+ #include <stdlib.h>
++#include <unistd.h>
+ 
+ #include "glxclient.h"
+ #include <X11/extensions/Xext.h>
+@@ -991,10 +992,8 @@ __glXInitialize(Display * dpy)
+ 
+    enum glx_driver glx_driver = 0;
+    const char *env = os_get_option("MESA_LOADER_DRIVER_OVERRIDE");
+-   const char *termux_backend = os_get_option("TERMUX_VA_GPU_BACKEND");
+-   const bool termux_kgsl = termux_backend &&
+-                            !strcmp(termux_backend, "kgsl");
+-   if (!env && termux_kgsl && setenv("MESA_LOADER_DRIVER_OVERRIDE", "kgsl", 0) == 0)
++   const bool kgsl = access("/dev/kgsl-3d0", F_OK) == 0;
++   if (!env && kgsl && setenv("MESA_LOADER_DRIVER_OVERRIDE", "kgsl", 0) == 0)
+       env = os_get_option("MESA_LOADER_DRIVER_OVERRIDE");
+ 
+ #if defined(GLX_DIRECT_RENDERING)
+@@ -1087,7 +1086,7 @@ __glXInitialize(Display * dpy)
+ #endif /* GLX_DIRECT_RENDERING */
+ 
+    if (!AllocAndFetchScreenConfigs(dpy, dpyPriv, glx_driver,
+-                                   !env && !termux_kgsl)) {
++                                   !env && !kgsl)) {
+       Bool fail = True;
+ #if defined(GLX_DIRECT_RENDERING)
+       if (glx_driver & GLX_DRIVER_ZINK_INFER) {
+diff --git a/src/loader/loader.c b/src/loader/loader.c
+index a7e96f0..374dc0a 100644
+--- a/src/loader/loader.c
++++ b/src/loader/loader.c
+@@ -802,8 +802,7 @@ loader_get_driver_for_fd(int fd)
+        * MESA_LOADER_DRIVER_OVERRIDE=kgsl for that device, but keep the
+        * selection limited to an actual KGSL descriptor so unrelated DRM
+        * fds are still inferred normally. */
+-      const char *backend = os_get_option("TERMUX_VA_GPU_BACKEND");
+-      if (backend && !strcmp(backend, "kgsl")) {
++      {
+ #ifdef __linux__
+          struct stat fd_stat, kgsl_stat;
+          if (fstat(fd, &fd_stat) == 0 &&
+diff --git a/src/termux-va/tva_dri3_shim.c b/src/termux-va/tva_dri3_shim.c
+index b488882..739bf12 100644
+--- a/src/termux-va/tva_dri3_shim.c
++++ b/src/termux-va/tva_dri3_shim.c
+@@ -52,19 +52,11 @@ load_symbols(void)
+    real_disconnect = dlsym(RTLD_NEXT, "xcb_disconnect");
+ }
+ 
+-static bool
+-enabled(void)
+-{
+-   const char *value = getenv("TERMUX_VA_X11_DRI3");
+-   return value && (!strcmp(value, "1") || !strcasecmp(value, "true") ||
+-                    !strcasecmp(value, "on"));
+-}
+-
+ static uint8_t
+ open_opcode(xcb_connection_t *connection, int flags, struct iovec *vector,
+             const xcb_protocol_request_t *request)
+ {
+-   if (!enabled() || !(flags & XCB_REQUEST_CHECKED) ||
++   if (!(flags & XCB_REQUEST_CHECKED) ||
+        !(flags & XCB_REQUEST_REPLY_FDS) || !request || request->isvoid ||
+        !request->count || !vector || !vector[0].iov_base || vector[0].iov_len < 4)
+       return 0;
+@@ -111,8 +103,6 @@ track_open(xcb_connection_t *connection, uint64_t sequence, uint8_t opcode)
+ static bool
+ is_pending_open(xcb_connection_t *connection, uint64_t sequence)
+ {
+-   if (!enabled())
+-      return false;
+    bool found = false;
+    pthread_mutex_lock(&pending_mutex);
+    for (unsigned i = 0; i < sizeof(pending) / sizeof(pending[0]); i++) {
+@@ -129,8 +119,6 @@ static void
+ complete_open(xcb_connection_t *connection, uint64_t sequence, void **reply,
+               xcb_generic_error_t **error)
+ {
+-   if (!enabled())
+-      return;
+    uint8_t opcode = 0;
+    pthread_mutex_lock(&pending_mutex);
+    for (unsigned i = 0; i < sizeof(pending) / sizeof(pending[0]); i++) {
+diff --git a/src/x11/x11_dri3.c b/src/x11/x11_dri3.c
+index 45badc9..5158606 100644
+--- a/src/x11/x11_dri3.c
++++ b/src/x11/x11_dri3.c
+@@ -50,9 +50,7 @@ x11_dri3_open(xcb_connection_t *conn,
+    const xcb_query_extension_reply_t *extension;
+ 
+    const char *env = getenv("MESA_LOADER_DRIVER_OVERRIDE");
+-   const char *backend = getenv("TERMUX_VA_GPU_BACKEND");
+-   if ((env && !strcmp(env, "kgsl")) ||
+-       (backend && !strcmp(backend, "kgsl"))) {
++   if ((env && !strcmp(env, "kgsl")) || access("/dev/kgsl-3d0", F_OK) == 0) {
+       fd = open("/dev/kgsl-3d0", O_RDWR | O_CLOEXEC);
+       if (fd >= 0)
+          return fd;

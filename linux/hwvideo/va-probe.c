@@ -16,7 +16,7 @@
  * the converted frame out, which is how a conversion that ran can be told from one that produced nothing.
  *
  *   gcc -O1 -g -o va-probe va-probe.c -lva -lva-drm
- *   LIBVA_DRIVER_NAME=termuxva TERMUX_VA_BRIDGE=1 TERMUX_VA_GPU_BACKEND=kgsl ./va-probe
+ *   LIBVA_DRIVER_NAME=termuxva ./va-probe
  *   LIBVA_DRIVER_NAME=termuxva ... VA_PROBE_PPM=frame.ppm ./va-probe
  *   LIBVA_DRIVER_NAME=termuxva ... LD_PRELOAD=./segv-backtrace.so ./va-probe
  *
