@@ -173,7 +173,7 @@ final class BuiltinLinux {
                 }
                 if ("install".equals(cmd)) { bl.install(i.getBooleanExtra("start", false)); }
                 else if ("clear-cache".equals(cmd)) bl.clearCacheDebug();
-                else if ("start".equals(cmd)) bl.start(i.getBooleanExtra("measure", false), false);
+                else if ("start".equals(cmd)) bl.start(i.getBooleanExtra("measure", false));
                 else if ("stop".equals(cmd)) bl.stop();
                 else if ("reset".equals(cmd)) bl.reset(true);
                 else if ("repair".equals(cmd)) bl.repairDebug();
@@ -780,15 +780,11 @@ final class BuiltinLinux {
 
     // ---- Start and stop ----
 
-    /** The whole desktop (XFCE with its panel). */
-    void start() { start(false, false); }
+    /** The desktop: XFCE, its panel and the window manager. One system, one session (see stopNow). */
+    void start() { start(false); }
 
-    /** "Apps only": X, the window manager and the settings daemon, for programs opened from XDesk's launcher. */
-    void startApps() { start(false, true); }
-
-    private void start(boolean measurePresent, boolean appsOnly) {
+    private void start(boolean measurePresent) {
         if (!installed() || !begin()) return;
-        desktopWanted = !appsOnly;
         desktopCheckedAt = 0;
         // From here on a killed app brings the desktop back at its next start (stop() takes this away again)
         setWanted(true);
@@ -797,7 +793,7 @@ final class BuiltinLinux {
         new Thread(() -> {
             boolean ok = false;
             try {
-                ok = startNow(gpu, measurePresent, appsOnly);
+                ok = startNow(gpu, measurePresent);
             } catch (Throwable t) {
                 fail(c.getString(R.string.xd_bl_start_failed), t);
             }
@@ -814,8 +810,6 @@ final class BuiltinLinux {
             appendLog("cpu: " + Background.cpuCaps());
             // The guest's network files follow the phone's from now on, not only at this start (survey 6.2, risk 1)
             watchGuestNetwork();
-            // The whole desktop was asked for while "apps only" started
-            if (appsOnly && desktopWanted) showDesktop();
             // SSH access on: it comes with the desktop (kept if it was already running alone)
             startSsh();
             // The child-process limit, again after the start: the shell server that writes it is up by now
@@ -825,7 +819,7 @@ final class BuiltinLinux {
         }, "builtin-linux-start").start();
     }
 
-    private boolean startNow(boolean gpu, boolean measurePresent, boolean appsOnly) throws IOException, InterruptedException {
+    private boolean startNow(boolean gpu, boolean measurePresent) throws IOException, InterruptedException {
         try {
             c.startForegroundService(new Intent(c, LinuxService.class));
         } catch (RuntimeException e) {
@@ -882,7 +876,7 @@ final class BuiltinLinux {
         writeAsset("xdesk-session");
         // The desktop runs as xdesk (xdesk-asuser says how; sudo comes with xdesk-core)
         writeAsset("xdesk-asuser");
-        ProcessBuilder s = new ProcessBuilder(containerCmd("/usr/local/bin/xdesk-session", "XDESK_APPS_ONLY=" + (appsOnly ? 1 : 0)));
+        ProcessBuilder s = new ProcessBuilder(containerCmd("/usr/local/bin/xdesk-session"));
         s.environment().remove("LD_PRELOAD");
         s.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(new File(logDir(), "session.log")));
         appendLog("starting the session (gpu " + gpu + ")");
@@ -1299,7 +1293,6 @@ final class BuiltinLinux {
             cmd.add("/usr/local/lib/xdesx-gpu");
         }
         boolean userSession = "/usr/local/bin/xdesk-session".equals(script)
-                || "/usr/local/bin/xdesk-desktop".equals(script)
                 || "/usr/local/bin/xdesk-sshd".equals(script);
         // This test build enables exit supervision only for an opted-in graphical session.
         if (desktop != null && "/usr/local/bin/xdesk-session".equals(script)
@@ -2127,11 +2120,10 @@ final class BuiltinLinux {
         return out;
     }
 
-    private volatile boolean desktopWanted;
     private volatile long desktopCheckedAt;
     private volatile boolean desktopSeen;
 
-    /** Its whole desktop runs (the panel is there), not only "apps only". Looked up at most every 2 s (the lists ask often). */
+    /** The panel is up: the whole desktop runs, not a bare X with programs on it. Looked up at most every 2 s (the lists ask often). */
     boolean wholeDesktop() {
         long now = android.os.SystemClock.uptimeMillis();
         if (now - desktopCheckedAt < 2000) return desktopSeen;
@@ -2140,36 +2132,6 @@ final class BuiltinLinux {
         desktopSeen = seen;
         desktopCheckedAt = now;
         return seen;
-    }
-
-    /**
-     * The whole desktop over a running "apps only" session: the panel and desktop added, the open programs stay.
-     * While it starts, once it runs.
-     */
-    void showDesktop() {
-        State st = state();
-        if (st == State.STARTING) {
-            desktopWanted = true;
-            return;
-        }
-        if (st != State.RUNNING) return;
-        new Thread(() -> {
-            desktopCheckedAt = 0;
-            if (wholeDesktop()) return;
-            try {
-                writeAsset("xdesk-desktop");
-                ProcessBuilder b = new ProcessBuilder(containerCmd("/usr/local/bin/xdesk-desktop"));
-                b.environment().remove("LD_PRELOAD");
-                b.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(new File(logDir(), "session.log")));
-                appendLog("adding the whole desktop");
-                b.start();
-                Thread.sleep(1500);
-            } catch (IOException | InterruptedException e) {
-                Log.w(TAG, "desktop", e);
-            }
-            desktopCheckedAt = 0;
-            changed();
-        }, "builtin-linux-desktop").start();
     }
 
     private static boolean isX(int pid) {
