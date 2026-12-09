@@ -39,6 +39,7 @@ class App:
         self.sock = None
         self.period_frames = 0
         self.frames = 0
+        self.wav_frames = 0
         self.wav = None
         self.mic_stop = None
         self.arrivals = []
@@ -206,7 +207,9 @@ class App:
         return 0 if self.gaps <= self.args.max_gaps else 1
 
     def write_audio(self, payload):
-        self.wav.writeframes(payload)
+        if self.wav_frames < self.args.wav_seconds * 48000:
+            self.wav.writeframes(payload)
+            self.wav_frames += len(payload) // 4
         self.frames += len(payload) // 4
         if payload.count(0) == len(payload):
             self.silent += 1
@@ -220,6 +223,8 @@ def main():
     ap.add_argument("--out", default="/tmp/fake-audio.wav")
     ap.add_argument("--latency", type=int, default=25000, help="µs the app would report")
     ap.add_argument("--max-gaps", type=int, default=0, help="periods that may arrive late")
+    ap.add_argument("--wav-seconds", type=float, default=60,
+                    help="seconds kept in the WAV (a long run needs the numbers, not a 300 MB file)")
     ap.add_argument("--trace", action="store_true")
     args = ap.parse_args()
     return App(args).run()

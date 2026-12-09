@@ -6,6 +6,8 @@ export XDG_STATE_HOME=$(mktemp -d /tmp/fac-state.XXXXXX)
 chmod 700 "$XDG_RUNTIME_DIR"
 unset PULSE_SERVER
 cd /tmp
+export TMPDIR=${TMPDIR:-$HOME/audio-test}
+mkdir -p "$TMPDIR"
 pipewire >/tmp/ac-pw.log 2>&1 & PWPID=$!
 for i in $(seq 50); do [ -S "$XDG_RUNTIME_DIR/pipewire-0" ] && break; sleep 0.1; done
 wireplumber >/tmp/ac-wp.log 2>&1 & WPPID=$!

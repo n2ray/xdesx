@@ -220,7 +220,8 @@ fi
 # Sound: PipeWire, whose device is xdesk-audiod (linux/audio): the sink "xdesk" and the source "xdesk-mic" are the
 # phone's card - clocked by the app's DAC, not by a timer - and the Pulse socket is at a fixed place for every client
 # (PULSE_SERVER, sudo too). 48 kHz in 256-frame quanta (5.33 ms): the device's period, so every buffer in the graph is
-# a whole number of them.
+# a whole number of them. max-quantum 1024 is the largest cycle the device can take on one go (its ring is 16 of the
+# 256-frame periods, and a client that wants more than 1024 gets it in its own buffer instead).
 if command -v pipewire >/dev/null 2>&1; then
     mkdir -p /etc/pipewire/pipewire.conf.d /etc/pipewire/pipewire-pulse.conf.d
     cat >/etc/pipewire/pipewire.conf.d/xdesk.conf <<'EOF'
