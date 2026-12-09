@@ -68,8 +68,10 @@ in logcat: `adb -s <phone> logcat -d | grep -E "audio (latency|underrun|buffer)"
 ## The wire protocol (`/tmp/xdesk-audio.sock`, one connection)
 
 `xdesk-audiod` listens; XDesk (the app) connects. Every message is an 8-byte little-endian header — a `uint32 kind`, a
-`uint32 param` — followed by `param` bytes of payload. Fixed-size headers cost 8 bytes per 1 KiB period and make every
-direction, including the control direction, one stream.
+`uint32 param` — followed by a payload. In the daemon's direction `param` is the payload's length (PCM: one period;
+ROUTE: text); in the app's direction it is the value itself (frames, microseconds, 0/1) and only ROUTE carries text.
+Fixed-size headers cost 8 bytes per 1 KiB period and make every direction, including the control direction, one
+stream.
 
 Daemon → app:
 
