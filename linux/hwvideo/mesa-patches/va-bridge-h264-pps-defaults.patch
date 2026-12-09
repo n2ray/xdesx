@@ -1,19 +1,3 @@
-From ac1c77ecd852cf8e78909e3127d751a75bd7ab4a Mon Sep 17 00:00:00 2001
-From: n2ray <n2ray@users.noreply.github.com>
-Date: Sun, 22 Nov 2026 16:05:00 +0100
-Subject: [PATCH] frontends/va/tva: H.264 PPS default reference counts from the
- slice's override flag
-
-The rebuilt PPS guessed num_ref_idx_l0/l1_default_active from the DPB size; when a slice does not override them, the VA slice parameters carry the real defaults. A wrong default made the decoder read the slice header at the wrong bit offset: H.264 with B-frames stalled after a few frames.
-
-Found and verified on a Xiaomi 15 Ultra (SM8750) with Google Chrome 158 in XDesk's built-in Ubuntu; see n2ray/xdesk-linux experiments/hwvideo/bframes-av1.md.
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-(cherry picked from commit 6fc1df274a8d273574e94ccf1dd1a315fac5ff24)
----
- src/gallium/frontends/va/tva_bridge.c | 68 ++++++++++++++++++++++++++-
- 1 file changed, 67 insertions(+), 1 deletion(-)
-
 diff --git a/src/gallium/frontends/va/tva_bridge.c b/src/gallium/frontends/va/tva_bridge.c
 index 9e8e8fa2..705effca 100644
 --- a/src/gallium/frontends/va/tva_bridge.c

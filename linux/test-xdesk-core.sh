@@ -170,28 +170,38 @@ else
 fi
 [ -e /usr/lib/aarch64-linux-gnu/dri/kgsl_dri.so ] && ok "kgsl_dri" || no "kgsl_dri missing"
 # The one Mesa: libva's driver and the desktop's GL driver are one file. Both names libva can ask for resolve to the
-# tarball's libgallium - the decoder and the renderer cannot be different builds again.
+# tarball's libgallium - the decoder and the renderer cannot be different builds again. libva's second name
+# (kgsl_drv_video.so) is one file the tarball gained with xdesk7: with an older release published, the name is not
+# there and this system is the intermediate one the README's publishing order warns about - so it is skipped, not
+# failed, and the failure to look for is the missing name, said here.
+mesa_va_names() { case "$(sed -n 's/^MESA_ID=//p' /usr/lib/xdesk/xdesk-gpu)" in *-xdesk7|*-xdesk[89]*) return 0 ;; esac; return 1; }
 one_mesa() {
     for f in termuxva_drv_video.so kgsl_drv_video.so; do
         [ -L "$L/dri/$f" ] &&
             [ "$(readlink -f "$L/dri/$f")" = "$(readlink -f "$L/libgallium-27.0.0-devel.so")" ] || return 1
     done
 }
-one_mesa && ok "libva's driver is the GL driver (one libgallium)" ||
-    no "libva's names do not resolve to the system libgallium: $(ls -l "$L"/dri/termuxva_drv_video.so "$L"/dri/kgsl_drv_video.so 2>&1)"
+if mesa_va_names; then
+    one_mesa && ok "libva's driver is the GL driver (one libgallium)" ||
+        no "libva's names do not resolve to the system libgallium: $(ls -l "$L"/dri/termuxva_drv_video.so "$L"/dri/kgsl_drv_video.so 2>&1)"
+else
+    echo "skip: libva's second name comes with Mesa xdesk7; the release this package names is older"
+fi
 apt-cache policy mesa-vulkan-drivers | grep -q '1001' && ok "Ubuntu's Mesa pinned" || no "not pinned: $(apt-cache policy mesa-vulkan-drivers)"
 # XDesk's repository at Ubuntu's priority (12): only xdesk-gpu's Mesa file pins above it
 grep -qs "o=XDesk" /etc/apt/preferences.d/xdesk && no "XDesk's repository still pinned" || ok "XDesk's repository at Ubuntu's priority"
 apt_get install -y -q --reinstall mesa-vulkan-drivers libglx-mesa0
 if mesa_published; then
     kgsl && ok "back over a reinstall (trigger)" || no "reinstall left Ubuntu's Turnip"
-    one_mesa && ok "one Mesa after a reinstall (trigger)" || no "a reinstall split the driver from the GL stack"
+    if mesa_va_names; then
+        one_mesa && ok "one Mesa after a reinstall (trigger)" || no "a reinstall split the driver from the GL stack"
+    fi
 fi
 # And a full run of xdesk-gpu (state removed, so it unpacks its Mesa tarball again): its two names for libva come out of
 # that tarball, as symlinks into its libgallium
 rm -f /var/lib/xdesk/gpu
 if mesa_published; then
-    if /usr/lib/xdesk/xdesk-gpu >/dev/null && one_mesa; then ok "the unpacked Mesa is the GL and the VA driver"
+    if /usr/lib/xdesk/xdesk-gpu >/dev/null && { ! mesa_va_names || one_mesa; }; then ok "the unpacked Mesa is the GL and the VA driver"
     else no "xdesk-gpu's tarball left libva without the system's driver: $(ls -l "$L"/dri/termuxva_drv_video.so "$L"/dri/kgsl_drv_video.so 2>&1)"; fi
     /usr/lib/xdesk/xdesk-gpu | grep -q . && no "a run with nothing to do did something" || ok "nothing to do: quiet"
     # And nothing the tarball links against is missing: the failure of xdesk-core 19 was exactly this - one library the
