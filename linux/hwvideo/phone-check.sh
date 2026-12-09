@@ -10,7 +10,8 @@
 #   d) Chrome with the GPU node named decodes every stream in hardware, drops almost nothing, keeps its GPU process.
 #      A frame that decodes but cannot become a GL texture is named as such: those frames go through the CPU, which is
 #      where a whole core of CPU and the dropped frames come from (linux/hwvideo/hwvideo-debug.sh names the call).
-#   e) The same Chrome without the node (expected to fail until discovery finds it): the line that says why.
+#   e) The same Chrome without the node: the phone's GPU found the way a Linux program finds one - /dev/dri/renderD128,
+#      which Burrow presents for the KGSL device with the sysfs PCI identity Chrome's GPU scan and libdrm both read.
 #
 # Needs: ~/cbt/v.mp4 (1080p H.264) and ~/cbt/t.html, which logs "HWDEC <codec> <true|false>" and
 # "VIDEO total <N> dropped <M>" when it is opened as file://$HOME/cbt/t.html#video.
@@ -310,10 +311,13 @@ else
     echo "   log: $hw_log"
     cp "$hw_log" "$HOME/cbt/chrome-hw.log" 2>/dev/null && echo "   kept: ~/cbt/chrome-hw.log"
 
-    # e) The same without the node. Expected to fail for now: what matters here is the reason, which is the line the
-    # GPU stack prints when it cannot find the phone's decoder.
+    # e) The same without the node: what a user gets. Chrome links its own libdrm and enumerates /dev/dri itself, so this
+    # is the check that the node Burrow presents is found and is the phone's decoder - no flag, no per-application setting.
+    # Its own GPU scan has to name the same device: Chrome compares the two, and that comparison is why libpci3 is a
+    # dependency (ANGLE's PCI scan reads the same sysfs tree libdrm does; without it the scan is Vulkan's, whose 32-bit
+    # device id no PCI device can carry).
     echo
-    echo "e) the same without --hardware-video-device-path (expected to fail for now)"
+    echo "e) the same without --hardware-video-device-path"
     no_log=$work/chrome-nohw.log
     held=$(chrome_run "$no_log")
     decodes=$(hwdec_lines "$no_log")
@@ -329,9 +333,14 @@ else
         warn "e) the log names no device: $(wc -l <"$no_log") lines, see $no_log"
     fi
     if [ -z "$decodes" ] || echo "$decodes" | grep -q false; then
-        echo "${yellow}EXPECTED${plain} e) no hardware decoding without the node"
+        fail "e) no hardware decoding without the node: discovery did not find the phone's decoder"
+        if ! test -e /usr/lib/aarch64-linux-gnu/libpci.so.3; then
+            warn "   libpci3 is missing: Chrome's GPU scan falls back to Vulkan, whose device id cannot be a PCI one, so"
+            warn "   the device libdrm reports never matches it (xdesk-core depends on libpci3 for this)"
+        fi
+        warn "   the node has to be there: ls -l /dev/dri, cat /sys/dev/char/226:128/device/uevent"
     else
-        echo "${yellow}UNEXPECTED${plain} e) hardware decoding worked without the node - discovery now finds it, check d)"
+        pass "e) hardware decoding without the node: discovery finds the phone's decoder ($(echo "$decodes" | grep -c true) stream(s) in hardware)"
     fi
     cp "$no_log" "$HOME/cbt/chrome-nodevice.log" 2>/dev/null && echo "   kept: ~/cbt/chrome-nodevice.log"
 fi

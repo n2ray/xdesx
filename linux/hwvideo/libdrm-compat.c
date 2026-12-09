@@ -36,6 +36,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <unistd.h>
 
 #include <xf86drm.h>
@@ -58,6 +59,8 @@ static char *(*real_drmGetDeviceNameFromFd)(int);
 static char *(*real_drmGetRenderDeviceNameFromFd)(int);
 static char *(*real_drmGetPrimaryDeviceNameFromFd)(int);
 
+static bool has_render_node(void);
+static bool is_kgsl_device_fd(int fd);
 static bool is_kgsl_fd(int fd);
 static bool is_mali_fd(int fd);
 
@@ -96,11 +99,12 @@ logging(void)
    return enabled != 0;
 }
 
-/* The node this file speaks for, or NULL for any other file descriptor. */
+/* The node this file speaks for, or NULL for any other file descriptor - by device number, whether or not the guest
+ * has a real render node: the ioctl answers below are what a container does not provide for the KGSL node either way. */
 static const char *
 compat_device_path_for_fd(int fd)
 {
-   if (is_kgsl_fd(fd))
+   if (is_kgsl_device_fd(fd))
       return kgsl_path;
    if (is_mali_fd(fd))
       return mali_path;
@@ -113,8 +117,9 @@ compat_driver_name_for_fd(int fd)
    return is_mali_fd(fd) ? "mali" : "kgsl";
 }
 
+/* Whether this fd is the phone's GPU node, by device number alone. */
 static bool
-is_kgsl_fd(int fd)
+is_kgsl_device_fd(int fd)
 {
    struct stat fd_st;
    struct stat kgsl_st;
@@ -123,12 +128,45 @@ is_kgsl_fd(int fd)
           S_ISCHR(fd_st.st_mode) && fd_st.st_rdev == kgsl_st.st_rdev;
 }
 
+/* ...unless the guest already has the node as a real DRM render node, which is the case under a container that presents
+ * one (Burrow: /dev/dri/renderD128 opening the KGSL device, with the sysfs tree libdrm asks for). Then libdrm's own
+ * enumeration finds the GPU, and this file must not add a second, ID-less device beside it or answer for its fd. The
+ * test is libdrm's own (xf86drm.c, drmNodeIsDRM): a render node is a character device whose /sys/dev/char/MAJ:MIN has a
+ * device/drm directory. The answer cannot change while the process runs, so it is worked out once.
+ *
+ * What is left for this file on such a guest is the ioctl answers (VERSION, and the GET_CAP a GBM probe needs), which
+ * the container does not provide: those go by device number alone, below. */
+static bool
+has_render_node(void)
+{
+   static int present = -1;
+   struct stat st;
+   char path[64];
+
+   if (present >= 0)
+      return present;
+   present = 0;
+   if (stat("/dev/dri/renderD128", &st) == 0 && S_ISCHR(st.st_mode)) {
+      snprintf(path, sizeof path, "/sys/dev/char/%u:%u/device/drm", major(st.st_rdev), minor(st.st_rdev));
+      present = access(path, F_OK) == 0;
+   }
+   if (present && logging())
+      fprintf(stderr, "xdesk-drm: /dev/dri/renderD128 is the guest's render node: deferring to libdrm\n");
+   return present;
+}
+
+static bool
+is_kgsl_fd(int fd)
+{
+   return !has_render_node() && is_kgsl_device_fd(fd);
+}
+
 static bool
 is_kgsl_dev(dev_t dev)
 {
    struct stat st;
 
-   return stat(kgsl_path, &st) == 0 && st.st_rdev == dev;
+   return !has_render_node() && stat(kgsl_path, &st) == 0 && st.st_rdev == dev;
 }
 
 /* Mali is accepted only when an application opens /dev/mali0 itself (through --hardware-video-device-path, for
@@ -290,6 +328,8 @@ compat_node_path(void)
 {
    struct stat st;
 
+   if (has_render_node())
+      return NULL;
    if (stat(kgsl_path, &st) == 0)
       return kgsl_path;
    if (stat(mali_path, &st) == 0)
@@ -449,7 +489,7 @@ drmGetNodeTypeFromFd(int fd)
 static char *
 device_name(int fd)
 {
-   const char *path = compat_device_path_for_fd(fd);
+   const char *path = has_render_node() ? NULL : compat_device_path_for_fd(fd);
 
    return path ? strdup(path) : NULL;
 }
@@ -509,7 +549,7 @@ drmGetVersion(int fd)
 {
    init_real();
 
-   const char *device_path = compat_device_path_for_fd(fd);
+   const char *device_path = has_render_node() ? NULL : compat_device_path_for_fd(fd);
    if (!device_path)
       return real_drmGetVersion ? real_drmGetVersion(fd) : NULL;
 
@@ -532,7 +572,7 @@ drmFreeVersion(drmVersionPtr version)
 {
    init_real();
 
-   if (version && version->name && version->name_len == 4 &&
+   if (!has_render_node() && version && version->name && version->name_len == 4 &&
        (memcmp(version->name, "kgsl", 4) == 0 || memcmp(version->name, "mali", 4) == 0)) {
       free(version->name);
       free(version);

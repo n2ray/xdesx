@@ -7,7 +7,8 @@ that happen, and all three are the system's:
 | Piece | Where | What it does |
 |---|---|---|
 | Mesa (`build-system-gl.sh`) | `/usr/lib/aarch64-linux-gnu/`, unpacked there by `xdesk-gpu` | the GL and Vulkan drivers themselves: Turnip on the phone's KGSL node, and Zink over it, which is the desktop's GL. XDesk's rebuild of lfdevs' tarball - same source, same file list, this tree's patches ("The system Mesa", below) |
-| `libdrm.so.2` (`libdrm-compat.c`) | `/usr/lib/xdesk/libdrm/`, first in the loader's search order | makes the phone's GPU node (`/dev/kgsl-3d0`) a DRM render node: `drmGetVersion` says `kgsl`, `drmGetNodeTypeFromFd` says render node, `drmGetDevices2` lists it as PCI, and `drmIoctl` answers `DRM_IOCTL_VERSION`/`DRM_IOCTL_GET_CAP` |
+| `libdrm.so.2` (`libdrm-compat.c`) | `/usr/lib/xdesk/libdrm/`, first in the loader's search order | makes the phone's GPU node (`/dev/kgsl-3d0`) a DRM render node: `drmGetVersion` says `kgsl`, `drmGetNodeTypeFromFd` says render node, `drmGetDevices2` lists it as PCI, and `drmIoctl` answers `DRM_IOCTL_VERSION`/`DRM_IOCTL_GET_CAP` - and steps out of the way (all but the ioctls) when the container presents the node itself |
+| the node the container presents (`DriBindings.java`, `assets/linux/prepare-dri.sh`) | bound by Burrow into a session: `/dev/dri/renderD128`, `/sys/class/drm`, `/sys/bus/pci`, `/sys/dev/char` | the phone's GPU where a program that looks at `/dev/dri` finds it - libdrm's own enumeration, and therefore a browser's: the node opens `/dev/kgsl-3d0`, has one identity (`226:128`), and comes with the sysfs PCI tree that makes it a device (see "The node Chrome finds by itself") |
 | the VA-API driver (`va-facade.cc`) | `/usr/lib/aarch64-linux-gnu/dri/termuxva_drv_video.so` and `kgsl_drv_video.so` | what libva finds on its own; opens the real driver (the GPU bundle's `video/backend/` copy first - the build the app that installed this facade ships, on every session whatever Vulkan driver is chosen - then `xdesk-gpu`'s install under `/usr/local/lib/xdesk-hwvideo/`) `RTLD_LOCAL`, so it does not collide with the application's own Mesa |
 | DRI3 `Open` and `BuffersFromPixmap` | the X server (`lorie/InitOutput.c`, `lorie/tod-glamor.c`) | `Open` hands a client the GPU node it is to render on - without it Mesa has no device on an X display at all; `BuffersFromPixmap` hands a client the dma-buf behind a pixmap it drew, so the client samples a decoded frame on the GPU instead of through the CPU |
 
@@ -69,6 +70,50 @@ that descriptor is the lookup it does everywhere else: `drmGetVersion` answers `
 driver is `kgsl_dri.so`, the freedreno driver Ubuntu ships next to `zink_dri.so`; the session's
 `MESA_LOADER_DRIVER_OVERRIDE=zink` makes it Zink on Turnip, which is what draws the desktop. Neither choice is llvmpipe,
 so no `drirc` entry or driver mapping is needed - with or without the session's override, an X client lands on the GPU.
+
+## The node Chrome finds by itself
+
+The DRI3 route above is how a client gets the GPU *from the server*. A browser that decodes video does not use it: it
+enumerates `/dev/dri` with the libdrm it links itself (`drmGetDevices2`), and on the phone there was nothing there to
+find - `/dev/kgsl-3d0` is not named `renderD%d`, has no DRM class in sysfs and no PCI identity - so Chrome said
+"drmGetDevices2() has not found any devices" and left every stream to the CPU unless it was told
+`--hardware-video-device-path=/dev/kgsl-3d0`.
+
+That is what the node Burrow presents is for, and making the node is the container's job rather than this package's:
+Burrow binds a `/dev/dri/renderD128` that opens `/dev/kgsl-3d0`, gives the device one identity (`226:128`) in `stat`,
+`fstat` and `statx` of every alias of it, lists it in the directory, and answers `DRM_IOCTL_VERSION` with `kgsl`. The
+app prepares the backing files (`lorie-app/src/main/assets/linux/prepare-dri.sh`, `DriBindings.java`): an empty
+`/dev/dri/renderD128` so the name is in the listing, and a small sysfs tree in the kernel's PCI shape - the device in
+the PCI bus tree (`/sys/bus/pci/devices/0000:00:00.0/`, with vendor, device, class and the `PCI_SLOT_NAME` uevent
+libdrm requires), `/sys/dev/char/226:128` and `/sys/class/drm/renderD128` as links to it - because a node is only a
+device to libdrm once that tree says so.
+
+The tree's shape is what a Burrow binding can carry. Its spec is `-b HOST:GUEST`, split at the first `:`, and the
+device's own names have one: binding `/sys/dev/char/226:128` put a cut-in-the-middle path in the guest, and the guest
+saw Android's sysfs instead (four of Burrow's `tests/dri.py` checks failed on exactly that in the lab). Only
+`/sys/bus/pci`, `/sys/dev/char` and `/sys/class/drm` - no colons - are bound, and the links between them are absolute
+*guest* paths, so the three names join up inside the guest.
+
+Two things then have to agree, and they are what this section is for:
+
+- **The identity in the tree.** Chrome compares the device libdrm enumerates against the GPU its own scan found
+  (`media/gpu/vaapi/vaapi_wrapper.cc`: `vendor_id` *and* `device_id` have to be equal). Both read the same sysfs tree -
+  libdrm through `/sys/dev/char/226:128`, the scan through `/sys/bus/pci/devices` - so they agree by construction. The
+  default is `5143:0001` (Qualcomm, and no entry in Chrome's driver-bug or software-rendering lists matches it on
+  Linux); `~/.config/burrow/dri-pci-id` overrides it with `VVVV:DDDD`.
+- **libpci3**, in `xdesk-core`'s dependencies. ANGLE's scan asks libpci first and falls back to Vulkan, and Vulkan's
+  device id is the phone's 32-bit chip id (`0x44050001`), which no PCI device can carry: with the fallback Chrome
+  compares libdrm's device against that, finds no match, and skips every device there is. With libpci the scan reads
+  the same tree, and the two names agree.
+
+The libdrm above (`libdrm-compat.c`) steps out of the way once that node is there: it withholds the ID-less device it
+used to append to `drmGetDevices2` and the fd lookups it used to answer, because libdrm now finds a device of its own
+and answering for it would give Chrome two. What it keeps is the ioctl side, which the container does not provide:
+`DRM_IOCTL_VERSION` (the `kgsl` name libva loads its driver by) and the `DRM_IOCTL_GET_CAP` a GBM probe asks for. On a
+guest without the node - an older Burrow, or a Linux PC - it behaves exactly as before.
+
+What this buys is discovery, not display: with the node found, VA-API decodes as it did with the flag, and a decoded
+frame still has to become a GL texture - the next section.
 
 ## Where a decoded frame stops being zero-copy
 
