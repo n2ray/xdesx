@@ -15,6 +15,16 @@
 # reports "angleisbroken (Vivante)"). /usr and /etc are also what build-system-gl.sh builds with, so both libgalliums
 # read the same files. Nothing else in this build depends on the prefix: the DSO's only other absolute path is
 # /usr/lib/xdesk/hwvideo/libxdesk-ahbfd.so.
+#
+# gles2 stays enabled even though nothing here draws with GLES: the DSO is the whole GL of a vendor session, and
+# Firefox asks it for an OpenGL ES context. glxtest's EGL probe (toolkit/xre/gfxtest/glxtest.cpp, get_egl_gl_status)
+# chooses a config with EGL_OPENGL_ES2_BIT and creates an ES3 context on every aarch64 build - aarch64 means GLES to
+# Firefox, always - and only after that does it query the display's EGLDevice for EGL_DRM_DEVICE_FILE_EXT /
+# EGL_DRM_RENDER_NODE_FILE_EXT, the node it hands to its VA-API test. A libgallium without GLES (HAVE_OPENGL_ES_2=0,
+# _mesa_initialize_context() returning GL_FALSE for API_OPENGLES2) fails that context creation, so the probe never
+# reaches the device query, glxtest falls back to glx_probe (which records no DRM_RENDERDEVICE at all), and Firefox's
+# VA-API test gets an empty path: "vaapitest: VA-API test failed: failed to open renderDeviceFD". The system Mesa is
+# built with -Dgles2=enabled already; this is the same one line for the bundle.
 # Build in an arm64 Ubuntu 26.04 container: build-backend.sh OUT
 set -eu
 src=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
@@ -36,7 +46,11 @@ meson setup out --prefix=/usr --sysconfdir=/etc -Dplatforms=x11,wayland -Dgalliu
     -Dfreedreno-kmds=kgsl -Dgallium-va=enabled -Dtermux-va-bridge=enabled \
     -Dtermux-va-wayland-shim=enabled -Dvideo-codecs=all -Dvulkan-drivers= \
     -Dllvm=disabled -Dbuildtype=release -Dglx=dri -Degl=disabled \
-    -Dgles1=disabled -Dgles2=disabled -Dopengl=true
+    -Dgles1=disabled -Dgles2=enabled -Dopengl=true
+# A build whose libgallium has no ES state tracker passes every other check and then fails a browser's EGL probe:
+# refuse it here, where the option is written.
+grep -aq -- '-DHAVE_OPENGL_ES_2=1' out/build.ninja ||
+    { echo "build-backend.sh: libgallium is built without OpenGL ES (gles2)" >&2; exit 1; }
 target=src/gallium/targets/dri/libgallium-27.0.0-devel.so
 ninja -C out "$target"
 # The prefix is the fix and a wrong one is silent until a phone's GPU process dies: refuse a build whose libgallium does
