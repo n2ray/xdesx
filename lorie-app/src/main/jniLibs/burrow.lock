@@ -4,11 +4,11 @@
 #
 # It is built in the form its first builds were: `make` at the root of n2ray/burrow, with a native arm64 Ubuntu 24.04
 # (the runner ubuntu-24.04-arm) and clang 18.1.3 + LLD 18.1.3 from that distribution's archive. So built, the source is
-# byte-reproducible: an Ubuntu 24.04.5 arm64 VM with those packages built this commit (c8c6706, the reopen of
-# /proc/self/fd/N, one commit on 9c7f7fb - the merge of feat/upstream-port, tree-identical to f484cb7) to the sha256
+# byte-reproducible: an Ubuntu 24.04.5 arm64 VM with those packages built this commit (744c04e, integ/xdesx: the reopen of
+# /proc/self/fd/N and the netstore stream on 9c7f7fb) to the sha256
 # below, from two fresh checkouts. The job fails on any other hash: a different toolchain is a decision taken here,
 # with a new hash written down, not a difference that reaches the APK unnoticed.
 # A new Burrow: the commit, this hash (from a build in that environment) and the README next to it change together.
 repository=n2ray/burrow
-commit=c8c6706c47d02a34c46e445162885b7e8106664c
-sha256=cd350b9ff5a10c4eda1c1a45b50194f1909786f2a2a034ddcd43463d8c0b8650
+commit=744c04e33bfc43e7221d3e77788f6d16d5e5daa0
+sha256=59a0a3b59da450611ce40546a82410c2696334f414f52b9fd9a490f57b29f09b
