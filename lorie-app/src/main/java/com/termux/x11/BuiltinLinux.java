@@ -991,6 +991,20 @@ final class BuiltinLinux {
         // external files directory here can wait on removable media before the app even starts.
         boolean launchClient = "/usr/local/bin/xdesk-launch".equals(script);
         File shared = launchClient ? null : XdesxFiles.sharedRoot(c);
+        // The phone's GPU where a Linux program looks for one: /dev/dri/renderD128 and the sysfs tree that makes it a
+        // PCI display device (DriBindings). A session that draws through the vendor driver keeps its own stack, and a
+        // launch client only writes to the session's FIFO - neither has anything to do with the node.
+        if (!launchClient && !vendorSession && DriBindings.phoneGpu()) {
+            try (InputStream dri = c.getAssets().open("linux/prepare-dri.sh")) {
+                DriBindings.add(cmd, base, home, dri);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("GPU node preparation interrupted", e);
+            } catch (IOException e) {
+                // The session runs without it, as before: /dev/kgsl-3d0 is still there for --hardware-video-device-path.
+                Log.w(TAG, "No discoverable GPU node", e);
+            }
+        }
         if (shared != null) {
             new File(rootfs, "mnt/xdesx").mkdirs();
             cmd.add("-b"); cmd.add(shared.getPath() + ":/mnt/xdesx");
