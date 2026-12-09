@@ -7,7 +7,7 @@ static const char *T(const char *source) {
         {"Linux 图形驱动","Linux graphics driver","Linux 圖形驅動程式"},
         {"高通原厂","Qualcomm","高通原廠"},
         {"Vulkan 驱动","Vulkan driver","Vulkan 驅動程式"},
-        {"检测通过后可选择高通原厂驱动，下次启动 Ubuntu 时生效。支持的设备上，Chrome 可使用硬件视频解码。","After a successful test, you can select Qualcomm for the next Ubuntu session. Chrome supports hardware video decoding on compatible devices.","檢測通過後可選擇高通原廠驅動程式，下次啟動 Ubuntu 時生效。支援的裝置上，Chrome 可使用硬體影片解碼。"},
+        {"切换驱动后需要重启 Ubuntu 才会生效。高通原厂驱动需先检测通过。","A new driver takes effect after Ubuntu restarts. Qualcomm's driver has to pass the test first.","切換驅動程式後需重新啟動 Ubuntu 才會生效。高通原廠驅動程式需先檢測通過。"},
         {"移动","Move","移動"},
         {"使用系统标题栏","Use system title bar","使用系統標題列"},
         {"更多窗口操作","More window actions","更多視窗操作"},

@@ -159,7 +159,7 @@ static void driver_card(GtkWidget *page,LinuxControls *c) {
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(c->driver),"turnip","Mesa Turnip");
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(c->driver),"vendor",T("高通原厂"));
     region_field(card,T("Vulkan 驱动"),c->driver);
-    GtkWidget *hint=notification_label(T("检测通过后可选择高通原厂驱动，下次启动 Ubuntu 时生效。支持的设备上，Chrome 可使用硬件视频解码。"));
+    GtkWidget *hint=notification_label(T("切换驱动后需要重启 Ubuntu 才会生效。高通原厂驱动需先检测通过。"));
     gtk_label_set_line_wrap(GTK_LABEL(hint),TRUE);
     gtk_box_pack_start(GTK_BOX(card),hint,FALSE,FALSE,0);
     c->driver_test=gtk_button_new_with_label(T("检测高通原厂驱动"));
