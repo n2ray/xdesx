@@ -1,5 +1,5 @@
 `arm64-v8a/libburrow.so` is Burrow, the container runtime of XDesk's built-in Linux (GPL-3.0), built from
-https://github.com/n2ray/burrow/commit/ddae571 (branch feat/dri-render-node: 93d7aa6 over n2ray, which brought: the phone's GPU node
+https://github.com/n2ray/burrow/commit/afc0df8 (n2ray, merging feat/dri-render-node ddae571: 93d7aa6, which brought: the phone's GPU node
 presented as a DRM render node the guest can discover - `/dev/dri/renderD128` opening `/dev/kgsl-3d0`, one identity (`226:128`) in
 `stat`, `fstat`, `statx` and the directory listing of the node and all its aliases, the host keeping the real one, over the small
 sysfs tree the app prepares (render node, DRM class link, PCI bus, device IDs, uevent) so that libdrm's own enumeration - and a
