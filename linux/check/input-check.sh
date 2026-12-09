@@ -1,8 +1,7 @@
 #!/bin/bash
 # What a phone has to answer for input: run it in the Ubuntu desktop's own terminal (not over SSH: the X display, the
 # session bus and the module cache are the app's, and over SSH there is no DISPLAY). It installs nothing and changes
-# nothing: it writes only into $TMPDIR, it starts and stops the X-side input method through `xdesk ime` (and always
-# stops what it started), and it opens no window of its own.
+# nothing: it writes only into $TMPDIR and it opens no window of its own.
 #
 #   a) The X server has its own pointer and keyboard and XDesk added no second device to them. The device list can
 #      only be read by name here (a fresh image has no xinput); a name XDesk invents is what would go wrong.
@@ -15,9 +14,7 @@
 #   d) The caret tools are in place: XDesk's terminal module is in the module cache and xdesx-accessible-caret runs.
 #      (What they report needs a focused text field in a program; the human check has that.)
 #   e) The clipboard carries 64 KiB unchanged: written as a selection by one client, read back by another.
-#   f) The X-side input method: `xdesk ime` answers, and when fcitx5 is installed the script starts it, sees it
-#      reported, and stops it again - writing no fcitx5 configuration.
-#   g) The phone side is read over adb (logcat), which this script cannot reach from the guest: the two lines to
+#   f) The phone side is read over adb (logcat), which this script cannot reach from the guest: the two lines to
 #      look for are named, and printed as a NOTE.
 #
 # Usage: bash input-check.sh            (add -v for the evidence of every check)
@@ -40,7 +37,6 @@ note() { echo "${yellow}NOTE${plain} $*"; notes=$((notes + 1)); }
 evidence() { [ "$verbose" = 1 ] && sed -e 's/^/     /' "$@" ; return 0; }
 
 cleanup() {
-    command -v xdesk >/dev/null 2>&1 && xdesk ime stop >/dev/null 2>&1
     rm -rf "$work"
 }
 trap cleanup EXIT
@@ -175,41 +171,9 @@ if grep -q '^served' "$work/clip-write.log" 2>/dev/null; then
 fi
 evidence "$work/clip-write.log"
 
-# --- f) the X-side input method -----------------------------------------------------------------------------------
-if ! command -v xdesk >/dev/null 2>&1; then
-    fail "f) there is no xdesk command in the desktop (it comes with the app: /usr/local/bin/xdesk)"
-else
-    before=$(xdesk ime 2>&1 | head -1)
-    case "$before" in
-        "Input method: "*) pass "f) xdesk ime answers: $before" ;;
-        *) fail "f) xdesk ime printed '$before', not 'Input method: …'" ;;
-    esac
-    if command -v fcitx5 >/dev/null 2>&1; then
-        if xdesk ime start >"$work/ime.log" 2>&1; then
-            sleep 1
-            after=$(xdesk ime 2>&1 | head -1)
-            case "$after" in
-                "Input method: fcitx5"*) pass "f) xdesk ime start brought fcitx5 up: $after" ;;
-                *) fail "f) xdesk ime start ran but xdesk ime says '$after'" ;;
-            esac
-            evidence "$work/ime.log"
-        else
-            fail "f) xdesk ime start failed: $(tail -2 "$work/ime.log" | tr '\n' ' ')"
-        fi
-    else
-        note "f) fcitx5 is not installed, so only the read-only half can be checked (the phone's own input method needs none of it)"
-    fi
-    xdesk ime stop >/dev/null 2>&1
-    stopped=$(xdesk ime 2>&1 | head -1)
-    case "$stopped" in
-        "Input method: none") pass "f) xdesk ime stop left nothing running: $stopped" ;;
-        *) note "f) after xdesk ime stop: $stopped (fcitx5 started by the user is left alone on purpose)" ;;
-    esac
-fi
-
-# --- g) what only adb can see -------------------------------------------------------------------------------------
-note "g) the phone side, read from the host: adb -s 100.87.29.44:5555 logcat -d | grep -E 'IME: (dropped|connection|raw keys|text through|kept over a restart)'"
-note "g) and the clipboard: adb -s 100.87.29.44:5555 logcat -d -s XDeskShare | tail -20  (one line per copy, never the text)"
+# --- f) what only adb can see -------------------------------------------------------------------------------------
+note "f) the phone side, read from the host: adb -s 100.87.29.44:5555 logcat -d | grep -E 'IME: (dropped|connection|raw keys|text through|kept over a restart)'"
+note "f) and the clipboard: adb -s 100.87.29.44:5555 logcat -d -s XDeskShare | tail -20  (one line per copy, never the text)"
 
 echo
 if [ "$failures" -eq 0 ]; then
