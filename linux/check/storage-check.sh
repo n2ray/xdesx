@@ -118,35 +118,11 @@ rm -f "$h/b"
 [ "$(cat "$h/a")" = one ] && ok "one unlink leaves the other name readable" || bad "unlinking one name broke the other"
 if ls -a "$h" | grep -q '\.l2s'; then bad "the listing shows Burrow's .l2s bookkeeping"; else ok "no .l2s in a plain listing"; fi
 
-group "d) the tooling a fresh install must have"
+group "d) what a fresh install ships, nothing more"
 if command -v python3 >/dev/null 2>&1; then
-    if python3 -m venv "$tmp/venv" >/dev/null 2>&1 && "$tmp/venv/bin/python" -c 'import sys' 2>/dev/null; then
-        ok "python3 -m venv creates a working environment"
-    else
-        bad "python3 -m venv fails (python3-venv is in xdesk-core's Depends)"
-    fi
+    ok "python3 runs ($(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])'))"
 else
-    bad "python3 is missing"
-fi
-if command -v git >/dev/null 2>&1; then
-    mkdir -p "$tmp/repo" && ( cd "$tmp/repo" && git init -q . && echo hi >f && git add f &&
-        git -c user.email=c@example.com -c user.name=c commit -qm one ) >/dev/null 2>&1
-    if git clone -q "$tmp/repo" "$tmp/clone" 2>/dev/null && [ -f "$tmp/clone/f" ]; then
-        ok "git clone of a local repository works (objects, index, checkout)"
-    else
-        bad "git clone fails (git is in xdesk-core's Depends)"
-    fi
-else
-    bad "git is missing (needs xdesk-core Depends: git)"
-fi
-if command -v npm >/dev/null 2>&1; then
-    if ( cd "$tmp" && PATH="$tmp/venv/bin:$PATH" npm --version ) >/dev/null 2>&1; then
-        ok "npm runs ($(npm --version))"
-    else
-        bad "npm does not run"
-    fi
-else
-    bad "npm is missing (needs xdesk-core Depends: nodejs, npm)"
+    bad "python3 is missing (xdesk-core's Depends carries it: xdesx's launcher runs on it)"
 fi
 if command -v dpkg >/dev/null 2>&1; then
     v=$(dpkg -V 2>&1 | grep -v '^missing' | head -3)
@@ -156,6 +132,7 @@ if command -v dpkg >/dev/null 2>&1; then
         note "dpkg -V: $(printf '%s' "$v" | tr '\n' ';')"
     fi
 fi
+note "git, python3-venv, nodejs and npm are not part of the image: the user installs the tools they want"
 
 group "e) the shared volume says what it cannot do, and the manual agrees"
 ln "$tmp/roundtrip.bin" /mnt/xdesx/.xdesk-check-link 2>"$tmp/err1" && bad "a hard link was created in /mnt/xdesx" \
