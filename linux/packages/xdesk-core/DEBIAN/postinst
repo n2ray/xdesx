@@ -30,11 +30,12 @@ hwvideo() {
         rm -f "$conf"
     fi
     ldconfig || true
-    # The same two variables the desktop session exports, for programs started outside it (an SSH login): libva needs
-    # the driver's name on the X11 display path, and Firefox looks for its decode device at MOZ_DRM_DEVICE. Neither is
-    # used unless the node and the driver are there. /etc/environment is PAM's file, not this package's: each line is
-    # added once and taken out again on removal (postrm).
-    for line in LIBVA_DRIVER_NAME=termuxva MOZ_DRM_DEVICE=/dev/kgsl-3d0; do
+    # The same variables the desktop session exports, for programs started outside it (an SSH login): libva needs
+    # the driver's name on the X11 display path, Firefox looks for its decode device at MOZ_DRM_DEVICE, and it needs
+    # MOZ_SHM_NO_SEALS wherever its IPC shared memory cannot be sealed (xdesk-session says why: the memfd test's
+    # /proc/self/fd reopen is refused here). None is used unless the node and the driver are there. /etc/environment
+    # is PAM's file, not this package's: each line is added once and taken out again on removal (postrm).
+    for line in LIBVA_DRIVER_NAME=termuxva MOZ_DRM_DEVICE=/dev/kgsl-3d0 MOZ_SHM_NO_SEALS=1; do
         grep -qxF "$line" /etc/environment 2>/dev/null && continue
         [ -s /etc/environment ] && [ -n "$(tail -c 1 /etc/environment 2>/dev/null)" ] && printf '\n' >> /etc/environment
         printf '%s\n' "$line" >> /etc/environment

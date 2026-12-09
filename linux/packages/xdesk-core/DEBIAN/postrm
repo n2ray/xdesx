@@ -9,7 +9,7 @@ remove|abort-install)
     # The system's own libdrm again (postinst installed ours): its directory goes out of the search order, and the
     # variables /etc/environment was given for the programs outside the desktop session go with it
     rm -f /etc/ld.so.conf.d/00-xdesk-hwvideo.conf
-    sed -i '/^LIBVA_DRIVER_NAME=termuxva$/d; /^MOZ_DRM_DEVICE=\/dev\/kgsl-3d0$/d' /etc/environment 2>/dev/null || true
+    sed -i '/^LIBVA_DRIVER_NAME=termuxva$/d; /^MOZ_DRM_DEVICE=\/dev\/kgsl-3d0$/d; /^MOZ_SHM_NO_SEALS=1$/d' /etc/environment 2>/dev/null || true
     ldconfig || true
     ;;
 esac

@@ -140,6 +140,16 @@ else
 fi
 # Firefox's sandboxes need namespaces the container does not have
 export MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_SANDBOX=1 MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1
+# ...and its IPC shared memory cannot be sealed here.  Firefox's parent process decides between memfd and POSIX
+# shm by test-creating a memfd and then reopening it read-only through /proc/self/fd/N (HaveMemfd, DupReadOnly in
+# ipc/glue/SharedMemoryPlatform_posix.cpp); Android's SELinux refuses that reopen (EPERM) for a memfd - it allows it
+# for files and pipes - so the parent falls back to shm_open, while a content process, which skips the test, still
+# believes memfd is in use and rejects every shm handle it receives as "Shared memory PlatformHandle is not safe to
+# map": every tab crashed on signal 11.  Firefox reads this variable itself (it skips MFD_ALLOW_SEALING, so no
+# process asks for or expects seals) - the same switch other containers of this stack ship.  Burrow reopens
+# /proc/self/fd/N as a dup() in the meantime, after which this line is not needed - but it is harmless: shm_open
+# without seals is what runs today.
+export MOZ_SHM_NO_SEALS=1
 
 # Debian's Chromium reads this (apt install chromium): --no-sandbox, since the container has no namespaces for its
 # sandbox, and WebRtcPipeWireCamera, which is how the phone's cameras reach it (xdesk-camera, "--audio" below). One
