@@ -20,9 +20,9 @@ set -u
 # Our Mesa: the tarball linux/hwvideo/build-mesa.sh builds (lfdevs' source, options and file list, plus the patches),
 # published as a release of XDesk's fork of their repository. MESA_SHA is that release's sha256sums.txt; until it is
 # filled in nothing is installed (linux/hwvideo/README.md, "The one Mesa", says how to publish).
-MESA_ID=2026-12-09-b84f02a451-xdesk6
-MESA_URL=https://github.com/n2ray/mesa-for-android-container/releases/download/xdesk-mesa-2026-12-09-b84f02a451-xdesk6/mesa-for-android-container_27.0.0-devel-20261025-r2-xdesk6_ubuntu_resolute_arm64.tar.gz
-MESA_SHA=fd62bc5c3ed316b5ade570fcc2e1deb53849b8a6ccadddf02ce6782f6333df46
+MESA_ID=2026-12-09-b84f02a451-xdesk7
+MESA_URL=https://github.com/n2ray/mesa-for-android-container/releases/download/xdesk-mesa-2026-12-09-b84f02a451-xdesk7/mesa-for-android-container_27.0.0-devel-20261025-r2-xdesk7_ubuntu_resolute_arm64.tar.gz
+MESA_SHA=0ad9811589a1f3d8857a999c9c7f4a7cdfbe5bef9a5f8b8107c3227071d5ce76
 
 L=/usr/lib/aarch64-linux-gnu
 STATE=/var/lib/xdesk/gpu
