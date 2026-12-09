@@ -57,7 +57,28 @@ on_exit() {
     if [ "${store_preexisted:-1}" = 0 ] && [ -d "$HOME/.l2s" ]; then rm -rf "$HOME/.l2s"; fi
     cleanup
 }
-trap on_exit EXIT INT TERM
+# A test's output goes to a file, and what is waited for is a pid, never a pipe: a test's forked
+# children inherit its stdout, so a test that dies leaves whoever reads a pipe of it waiting for
+# them - chroot.py hung a run for 15 minutes that way, with the shell blocked in its substitution,
+# where bash runs no trap until the foreground command (or its substitution) is done. Waiting on a
+# pid, a signal reaches the trap at once.
+child=
+run() { # run <dir> <log file> <command...>: the command in <dir>, output in the file, its status
+    local dir=$1 log=$2 rc
+    shift 2
+    (cd "$dir" && exec "$@") >"$log" 2>&1 & child=$!
+    wait "$child"; rc=$?
+    child=
+    return "$rc"
+}
+on_signal() { # 128+the signal's number, its name; what this run started is stopped, then it leaves
+    [ -n "$child" ] && kill -TERM "$child" 2>/dev/null && wait "$child" 2>/dev/null
+    echo "stopped by SIG$2"
+    exit "$1"
+}
+trap on_exit EXIT
+trap 'on_signal 143 TERM' TERM
+trap 'on_signal 130 INT' INT
 
 # The suite wants root: a guest's root is what chroot(), mount() and setresuid() answer to, and
 # Burrow fakes ids only for it. sudo -n, or say so and go on as the user (the tests that need root
@@ -67,8 +88,12 @@ if [ "$(id -u)" != 0 ]; then
     if sudo -n true 2>/dev/null; then
         # An absolute path: sudo runs it with root's PATH, and $0 may be relative.
         self=$(cd "$(dirname "$0")" 2>/dev/null && pwd)/$(basename "$0")
-        # Keep what the session said across sudo's reset: the kind of session is what this run reports.
-        exec sudo -n env XDESX_VENDOR_VULKAN="${XDESX_VENDOR_VULKAN:-}" DISPLAY="${DISPLAY:-}" \
+        # Keep what the session said across sudo's reset: the kind of session is what this run reports,
+        # and HOME must stay the guest user's home. That is where the suite runs: the home is a walked
+        # binding, and paths.py's two chain checks need a binding for "a link in a binding must not
+        # touch the rootfs's own store" to mean anything. sudo would reset HOME to /root, which is in
+        # the rootfs - the checks then see their own file's chain in the store they forbid, and fail.
+        exec sudo -n env HOME="$HOME" XDESX_VENDOR_VULKAN="${XDESX_VENDOR_VULKAN:-}" DISPLAY="${DISPLAY:-}" \
             XDESK_BURROW_TESTS="${XDESK_BURROW_TESTS:-}" XDESK_BURROW_TESTS_COMMIT="$tests_commit" XDESK_BURROW_KEEP="${XDESK_BURROW_KEEP:-}" \
             "$self" "$@"
     fi
@@ -239,18 +264,25 @@ else
         # by the host, and in the store of the tree it is in for a walked binding - which the home is
         # (paths.py asserts the rootfs's own store is not touched).
         total_ok=0; suite_fail=0
+        [ -n "$work" ] || work=$(mktemp -d "${TMPDIR:-/tmp}/burrow-check.XXXXXX")
         for t in paths.py ids.py exec.py sockets.py chroot.py links.py rename.py sharedmap.py execmod.py \
                  signals.py kcmp.py robust.py dri.py dri-libdrm.py sysv.pl; do
             [ -f "$suite/$t" ] || continue
-            case $t in *.py) run=python3 ;; *) run=perl ;; esac
-            out=$(cd "$suite" && timeout 180 $( [ "$(id -u)" = 0 ] || echo sudo -n) $run "$t" 2>&1)
+            case $t in *.py) interp=python3 ;; *) interp=perl ;; esac
+            run "$suite" "$work/$t.log" timeout 180 $( [ "$(id -u)" = 0 ] || echo sudo -n) $interp "$t"
             rc=$?
+            out=$(cat "$work/$t.log")
             ok=$(echo "$out" | grep -c '^ok')
             bad=$(echo "$out" | grep -c '^FAIL')
             total_ok=$((total_ok + ok))
             if [ "$bad" -gt 0 ] || [ "$rc" -ne 0 ]; then
                 fail "c) $t: $bad failed, rc=$rc"
-                echo "$out" | grep '^FAIL' | sed 's/^/       /'
+                if [ "$bad" -gt 0 ]; then
+                    echo "$out" | grep '^FAIL' | sed 's/^/       /'
+                else
+                    # No FAIL line: the test itself died (a traceback). Its own last lines say where.
+                    echo "$out" | tail -3 | sed 's/^/       /'
+                fi
                 suite_fail=$((suite_fail + 1))
             elif [ "$ok" -gt 0 ]; then
                 printf '     %-16s %3s ok\n' "$t" "$ok"
@@ -260,13 +292,16 @@ else
         done
         if [ "$suite_fail" -eq 0 ]; then pass "c) the suite: $total_ok checks, none failed"; fi
         if [ -f "$suite/go/burrowtest" ]; then
-            ( cd "$suite" && chmod +x go/burrowtest && timeout 120 sudo -n ./go/burrowtest ) >/dev/null 2>&1 || \
+            chmod +x "$suite/go/burrowtest"
+            run "$suite" "$work/go.log" timeout 120 sudo -n ./go/burrowtest || \
                 note "c) the Go test failed: see '$suite/go/burrowtest'"
         else
             note "c) the Go test needs Go in the guest (GOOS=linux GOARCH=arm64 go build -o go/burrowtest main.go)"
         fi
         if command -v cc >/dev/null; then
-            if ( cd "$suite" && cc -O1 -o "$suite/sigctx" sigctx.c -lpthread 2>/dev/null && timeout 120 ./sigctx ); then
+            if ( cd "$suite" && cc -O1 -o "$suite/sigctx" sigctx.c -lpthread 2>/dev/null ) &&
+               run "$suite" "$work/sigctx.log" timeout 120 ./sigctx; then
+                cat "$work/sigctx.log"
                 pass "c) sigctx: a guest signal handler sees the guest's context, never Burrow's"
             else
                 fail "c) sigctx: a signal handler saw a context that is not the guest's (a handler ran inside Burrow)"
@@ -276,7 +311,6 @@ else
         fi
         [ "${XDESK_BURROW_KEEP:-0}" = 1 ] && suite_created=0  # keep it: cleanup() leaves it then
         if [ "${XDESK_BURROW_KEEP:-0}" = 1 ]; then echo "   suite kept at $suite"; fi
-        suite=
     fi
 fi
 
