@@ -166,7 +166,7 @@ if [ -d /sys/class/thermal ] && ls /sys/class/thermal/thermal_zone*/temp >/dev/n
         fail "e) the thermal zones are there but none reports a temperature"
     fi
 else
-    fail "e) no thermal zone is readable in the guest: throttling stays invisible (DEVICES.md)"
+    fail "e) no thermal zone is readable in the guest: throttling stays invisible, and 1.0 wants it in the panel and in a file here"
 fi
 
 # --- f) what only adb can see -------------------------------------------------------------------------------------
