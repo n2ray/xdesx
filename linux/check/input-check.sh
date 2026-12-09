@@ -11,8 +11,9 @@
 #      already or can be added to a spare keycode, which is how XDesk sends text the phone's keyboard composed.
 #   c) A relative pointer move is exactly the distance asked for: X has no acceleration on it, and a touchpad that
 #      moves 100 px must move the desktop's pointer 100 px.
-#   d) The caret tools are in place: XDesk's terminal module is in the module cache and xdesx-accessible-caret runs.
-#      (What they report needs a focused text field in a program; the human check has that.)
+#   d) The caret tools are in place: XDesk's terminal module is in the module cache and xdesx-accessible-caret is
+#      listening. A helper that stopped says here (and in /tmp/xdesx-caret.log) why; what it reports needs a focused
+#      text field in a program, which the human check has.
 #   e) The clipboard carries 64 KiB unchanged: written as a selection by one client, read back by another.
 #   f) The phone side is read over adb (logcat), which this script cannot reach from the guest: the two lines to
 #      look for are named, and printed as a NOTE.
@@ -127,17 +128,24 @@ else
 fi
 
 # --- d) the caret tools --------------------------------------------------------------------------------------------
-caret_ok=0
-if grep -q 'im-vte-anchor' /usr/local/bin/xdesx-immodules.cache 2>/dev/null; then caret_ok=$((caret_ok + 1)); fi
-if [ -x /usr/local/bin/xdesx-accessible-caret ]; then
-    if timeout 3 /usr/local/bin/xdesx-accessible-caret >/dev/null 2>&1 || [ $? -eq 124 ]; then
-        caret_ok=$((caret_ok + 1))
-    fi
-fi
-if [ "$caret_ok" -eq 2 ]; then
-    pass "d) the terminal module is in the module cache and xdesx-accessible-caret runs (a focused text field is the human check)"
+caret=/usr/local/bin/xdesx-accessible-caret
+module=missing
+grep -q 'im-vte-anchor' /usr/local/bin/xdesx-immodules.cache 2>/dev/null && module=present
+if [ ! -x "$caret" ]; then
+    fail "d) $caret is not installed, so nothing publishes the caret (the terminal module cache entry is $module)"
 else
-    fail "d) the caret tools are incomplete: module cache entry $([ "$caret_ok" -ge 1 ] && echo present || echo missing), xdesx-accessible-caret $(command -v /usr/local/bin/xdesx-accessible-caret >/dev/null && echo present || echo missing)"
+    # The helper listens until something kills it, so 124 is a helper that works. Any other exit is a helper that
+    # stopped, and the line it left says why - the session starts it with the same words in /tmp/xdesx-caret.log.
+    timeout 6 "$caret" >"$work/caret.out" 2>"$work/caret.err"
+    status=$?
+    reason=$(grep -v '^$' "$work/caret.err" | tail -1)
+    if [ "$status" -eq 124 ]; then
+        pass "d) the terminal module is in the module cache ($module) and xdesx-accessible-caret is listening for caret events (a focused text field is the human check)"
+    else
+        [ -n "$reason" ] || reason=$(grep -v '^$' /tmp/xdesx-caret.log 2>/dev/null | tail -1)
+        fail "d) the terminal module is $module, but xdesx-accessible-caret stopped (exit $status): ${reason:-it said nothing}"
+    fi
+    evidence "$work/caret.err"
 fi
 
 # --- e) clipboard, 64 KiB both ways -------------------------------------------------------------------------------
