@@ -118,4 +118,12 @@ if [ -L /usr/local/bin/sudo ] || grep -qs "XDesk's built-in Linux: sudo" /usr/lo
 vaheal
 
 # Steps for one version only go below, each under: if [ -n "$OLD" ] && dpkg --compare-versions "$OLD" lt N; then ...
+# 26: the VA-API driver is the app's own GPU bundle's (video/backend/termuxva_drv_video.so, unpacked at every start),
+# and xdesk-gpu downloads none: what it used to fetch into /usr/local/lib/xdesk-hwvideo/ goes, with its record of the
+# revision. Nothing opens that directory any more (linux/hwvideo/va-facade.cc), and a copy that nothing refreshes is
+# older than the build the app ships. The cache's downloads go with it.
+if [ -n "$OLD" ] && dpkg --compare-versions "$OLD" lt 26; then
+    rm -rf /usr/local/lib/xdesk-hwvideo
+    rm -f /var/cache/xdesk/termuxva-*.so
+fi
 exit 0

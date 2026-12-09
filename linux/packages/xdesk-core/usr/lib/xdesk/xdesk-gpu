@@ -8,9 +8,14 @@
 #         packages, which are pinned to the version installed so an upgrade does not take it back (a pin, not
 #         apt-mark hold: this runs under dpkg, whose lock apt-mark would need). Ubuntu's Mesa cannot drive an Adreno
 #         here (no KGSL; tested 2026-11-23).
-#   termuxva: the VA-API driver Chrome's hardware video goes through (XDesk's build of lfdevs/termux-va).
-# What is installed is recorded in /var/lib/xdesk/gpu; a run does something only when that differs from the
-# versions below or when a package put its own files back (dpkg triggers this: xdesk-core's "triggers").
+# There is one download: this Mesa. The VA-API driver Chrome's hardware video goes through is not one any more - the
+# APK carries it in its GPU bundle (video/backend/termuxva_drv_video.so, unpacked by xdesx-gpu-env at every start),
+# and the facade libva opens (va-facade.cc) finds it there, by XDESX_GPU_DIR or by the id the app writes into
+# /usr/local/bin/xdesx-gpu.id. This file used to download it, as termuxva, into /usr/local/lib/xdesk-hwvideo/; that
+# install is gone (xdesk-core 26's postinst removes one left on a system from before it), because the copy it fetched
+# could be older than the app's own build of it.
+# What is installed is recorded in /var/lib/xdesk/gpu; a run does something only when that differs from the version
+# below or when a package put its own files back (dpkg triggers this: xdesk-core's "triggers").
 # A new version: change it here, raise xdesk-core's version and the app's NEED (xdesk-update).
 # Run by xdesk-core's postinst and trigger, and at each start by xdesk-update; no network leaves things as they are.
 set -u
@@ -20,10 +25,6 @@ set -u
 MESA_ID=2026-12-09-b84f02a451-xdesk6
 MESA_URL=https://github.com/n2ray/mesa-for-android-container/releases/download/xdesk-mesa-2026-12-09-b84f02a451-xdesk6/mesa-for-android-container_27.0.0-devel-20261025-r2-xdesk6_ubuntu_resolute_arm64.tar.gz
 MESA_SHA=fd62bc5c3ed316b5ade570fcc2e1deb53849b8a6ccadddf02ce6782f6333df46
-VA_ID=b67039566476
-VA_URL=https://github.com/n2ray/mesa-for-android-container/releases/download/xdesk-2026-11-22-b67039566476/termuxva_drv_video.so
-VA_SHA=9299ac1978dd2b0c6f36ed4748a19109552375882eef460db3a0ef5c7de2c14b
-VA_DIR=/usr/local/lib/xdesk-hwvideo    # where xdesk-session looks for it (Chrome's environment)
 
 L=/usr/lib/aarch64-linux-gnu
 STATE=/var/lib/xdesk/gpu
@@ -45,13 +46,12 @@ fi
 
 # What the system has now: each driver file's size and time (a package that puts its own back changes them)
 stamp() {
-    for f in $L/libvulkan_freedreno.so $L/dri/kgsl_dri.so $L/libGLX_mesa.so.0 $VA_DIR/termuxva_drv_video.so; do
+    for f in $L/libvulkan_freedreno.so $L/dri/kgsl_dri.so $L/libGLX_mesa.so.0; do
         stat -L -c '%n %s %Y' "$f" 2>/dev/null || echo "$f missing"
     done
 }
-want="mesa $MESA_ID
-va $VA_ID"
-if [ -f "$STATE" ] && [ "$(sed -n '1,2p' "$STATE")" = "$want" ] && [ "$(sed '1,2d' "$STATE")" = "$(stamp)" ]; then
+want="mesa $MESA_ID"
+if [ -f "$STATE" ] && [ "$(sed -n '1p' "$STATE")" = "$want" ] && [ "$(sed '1d' "$STATE")" = "$(stamp)" ]; then
     exit 0
 fi
 
@@ -89,13 +89,9 @@ elif get "$MESA_URL" "$MESA_SHA" "$CACHE/mesa-$MESA_ID.tar.gz"; then
     # Only the one wanted: an older download goes
     for f in "$CACHE"/mesa-*.tar.gz; do [ "$f" = "$CACHE/mesa-$MESA_ID.tar.gz" ] || rm -f "$f"; done
 else ok=0; fi
-if get "$VA_URL" "$VA_SHA" "$CACHE/termuxva-$VA_ID.so"; then
-    install -D -m 755 "$CACHE/termuxva-$VA_ID.so" "$VA_DIR/termuxva_drv_video.so" && echo "$VA_ID" > "$VA_DIR/revision" || ok=0
-    for f in "$CACHE"/termuxva-*.so; do [ "$f" = "$CACHE/termuxva-$VA_ID.so" ] || rm -f "$f"; done
-else ok=0; fi
 if [ $ok = 1 ]; then
     printf '%s\n%s\n' "$want" "$(stamp)" > "$STATE"
-    echo "xdesk-gpu: $MESA_ID, termuxva $VA_ID"
+    echo "xdesk-gpu: $MESA_ID"
 else
     rm -f "$STATE"    # the next run tries again
 fi

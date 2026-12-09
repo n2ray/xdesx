@@ -13,7 +13,7 @@
  * this small DSO globally, and this DSO opens the real driver locally: the same driver, its symbols out of everything
  * else's reach.
  *
- * The real driver is in one of three places, and the first that opens is used:
+ * The real driver is in one of two places, and the first that opens is used:
  *   $XDESX_GPU_DIR/video/backend/termuxva_drv_video.so   the GPU bundle this app ships and unpacks at every start
  *                                                       (xdesx-gpu-env names the directory) - the pinned Mesa of the
  *                                                       release that installed this facade, whatever Vulkan driver the
@@ -22,11 +22,12 @@
  *                                                       /usr/local/bin/xdesx-gpu.id at every start - for the programs
  *                                                       no session environment reaches (the desktop's launcher:
  *                                                       xfce4-panel starts programs through xdesk-launch, not
- *                                                       through xdesk-session's shell);
- *   /usr/local/lib/xdesk-hwvideo/termuxva_drv_video.so   xdesk-gpu's install of it, which can be an older download
- *                                                       (there when the bundle is not: offline, or not unpacked yet).
- * None of them: the entry point below fails and libva reports it, which is the whole extent of it - nothing else in
- * the process is affected.
+ *                                                       through xdesk-session's shell); whether the two are the same
+ *                                                       build does not matter: they are the same directory.
+ * Neither: the entry point below fails and libva reports it, which is the whole extent of it - nothing else in the
+ * process is affected. There is no third, system-wide install: xdesk-gpu used to download the driver into
+ * /usr/local/lib/xdesk-hwvideo/, and xdesk-core 26 both stopped doing that and removes what an older one left
+ * (postinst) - a copy nothing refreshes, older than the app's own, was the one thing worse than none.
  *
  * Nothing else lives here. The stream itself, the surfaces and their buffers are the driver's business.
  */
@@ -46,7 +47,6 @@
 #define XDESK_VA_INIT_NAME XDESK_STR(XDESK_VA_INIT)
 
 namespace {
-const char *const installed = "/usr/local/lib/xdesk-hwvideo/termuxva_drv_video.so";
 const char *const bundled = "/video/backend/termuxva_drv_video.so";
 // Where the app keeps the GPU bundle it unpacks, and the id that names this release's directory in it.
 const char *const gpu_base = "/usr/local/lib/xdesx-gpu/";
@@ -96,15 +96,14 @@ void *open_backend() {
     if (have_id) {
         if (void *mesa = open_in(id_dir)) return mesa;
     }
-    // The fallback, said out loud - once, and only when it happens: an install under /usr/local is not the build this
-    // app ships (older, or absent), and a session that decodes with it, or not at all, would otherwise be silent.
+    // The fallback, said out loud - once, and only when it happens: no bundle opened, so nothing decodes, and a
+    // session that runs without a driver (or with one of its own, named by LIBVA_DRIVERS_PATH) would otherwise be
+    // silent about why.
     const char *why = named ? "not in the GPU bundle"
                             : have_id ? "XDESX_GPU_DIR unset and the bundle it names is gone"
-                                      : "XDESX_GPU_DIR unset";
-    void *mesa = dlopen(installed, RTLD_NOW | RTLD_LOCAL);
-    if (mesa) fprintf(stderr, "xdesk-va: backend %s, using %s\n", why, installed);
-    else fprintf(stderr, "xdesk-va: backend %s, and %s does not open either\n", why, installed);
-    return mesa;
+                                      : "XDESX_GPU_DIR unset and no bundle id at /usr/local/bin/xdesk-gpu.id";
+    fprintf(stderr, "xdesk-va: backend %s: no VA-API driver\n", why);
+    return nullptr;
 }
 
 // libva asks for the entry point of its own API version (__vaDriverInit_1_<libva's minor>). The backend is a

@@ -109,17 +109,17 @@ else:
 PY
 # And libva with nothing in its environment at all: the node's name (drmGetVersion, "kgsl") is the driver it looks for,
 # this package's driver is there under that name, and it has the entry point this libva asks for. The init fails here
-# and only here: the driver the facade opens is the one xdesk-gpu downloads.
+# and only here: no GPU bundle is unpacked in this container, and that is the only place the driver is any more (on a
+# phone the app has unpacked it; xdesk-gpu downloads none).
 apt-get install -y -q --no-install-recommends vainfo >/dev/null
 unset LIBVA_DRIVER_NAME LIBVA_DRIVERS_PATH
 vainfo --display drm --device /dev/kgsl-3d0 >/tmp/vainfo 2>&1 || true
 grep -q 'Trying to open .*kgsl_drv_video\.so' /tmp/vainfo && ok "vainfo: libva names the driver after the node" || no "vainfo: $(cat /tmp/vainfo)"
 grep -q 'Found init function __vaDriverInit_' /tmp/vainfo && ok "vainfo: the driver's entry point" || no "vainfo init: $(cat /tmp/vainfo)"
-# No XDESX_GPU_DIR here: the facade falls back from the app's own build (to xdesk-gpu's install under /usr/local, which
-# this container does not have either) and says so on stderr - a session that decodes with another driver is not
-# silent about it
+# No XDESX_GPU_DIR here and no bundle id either: the facade has nothing to open and says so on stderr - a session
+# that decodes with no driver, or with one of its own, is not silent about it
 grep -q 'xdesk-va: backend XDESX_GPU_DIR unset' /tmp/vainfo &&
-    ok "facade: the fallback is said" || no "facade fallback line: $(grep xdesk-va /tmp/vainfo)"
+    ok "facade: the missing bundle is said" || no "facade line: $(grep xdesk-va /tmp/vainfo)"
 rm -f /dev/kgsl-3d0
 [ ! -e /etc/apt/preferences.d/xdesk-no-snap ] && ok "old preferences gone" || no "old preferences"
 grep -q packages.mozilla.org /etc/apt/sources.list.d/mozilla.list && grep -q dl.google.com /etc/apt/sources.list.d/google-chrome.list && ok "browser sources" || no "browser sources"
@@ -152,7 +152,16 @@ if mesa_published; then
 else
     echo "skip: XDesk's Turnip for KGSL: its Mesa is not published yet (MESA_SHA PENDING)"
 fi
-[ -e /usr/lib/aarch64-linux-gnu/dri/kgsl_dri.so ] && [ -e /usr/local/lib/xdesk-hwvideo/termuxva_drv_video.so ] && ok "kgsl_dri, termuxva" || no "kgsl_dri or termuxva missing"
+[ -e /usr/lib/aarch64-linux-gnu/dri/kgsl_dri.so ] && ok "kgsl_dri" || no "kgsl_dri missing"
+# The VA driver is the app's GPU bundle's, and xdesk-gpu installs none: what a version before 26 downloaded into
+# /usr/local/lib/xdesk-hwvideo (and its record of the revision) is removed by that upgrade. This container has no app,
+# so the install is made by hand and postinst is run as the upgrade would run it - the same configure steps, told the
+# version they come from (they can run again, DEBIAN/postinst).
+mkdir -p /usr/local/lib/xdesk-hwvideo
+: > /usr/local/lib/xdesk-hwvideo/termuxva_drv_video.so; : > /usr/local/lib/xdesk-hwvideo/revision
+/var/lib/dpkg/info/xdesk-core.postinst configure 25 >/dev/null
+[ ! -e /usr/local/lib/xdesk-hwvideo ] && ok "the VA driver from before 26 is removed on upgrade" ||
+    no "xdesk-hwvideo left: $(ls -l /usr/local/lib/xdesk-hwvideo 2>&1)"
 facade && ok "VA drivers after Ubuntu's Mesa (trigger)" || no "VA drivers after Ubuntu's Mesa: $(ls -l "$L"/dri/termuxva_drv_video.so "$L"/dri/kgsl_drv_video.so 2>&1)"
 apt-cache policy mesa-vulkan-drivers | grep -q '1001' && ok "Ubuntu's Mesa pinned" || no "not pinned: $(apt-cache policy mesa-vulkan-drivers)"
 # XDesk's repository at Ubuntu's priority (12): only xdesk-gpu's Mesa file pins above it

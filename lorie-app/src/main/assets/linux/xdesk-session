@@ -147,13 +147,14 @@ export MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_S
 # session's environment above and the system's drivers (xdesk-gpu, linux/hwvideo).
 if [ "$1" != --user ]; then
 # The vended GPU bundle carries the video backend as well as the Vulkan driver: its video/backend is the VA-API
-# driver every session decodes with (linux/hwvideo: the facade prefers that copy over any installed one), so the
-# bundle is unpacked here for a Turnip session too - and only for that file, not the vendor Vulkan environment.
+# driver every session decodes with (linux/hwvideo: the facade opens the bundle's copy, and the bundle's is the only
+# one there is), so the bundle is unpacked here for a Turnip session too - and only for that file, not the vendor
+# Vulkan environment.
 if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
     . /usr/local/bin/xdesx-gpu-env || exit 1
 else
     # In a subshell: under set -e a failing dot script ends this script too (dash), and the video backend is no
-    # reason to lose SSH or the desktop. Without the bundle the facade falls back to the installed driver.
+    # reason to lose SSH or the desktop. Without the bundle there is no driver, and the facade says so on stderr.
     XDESX_GPU_DIR=$( set -- video; . /usr/local/bin/xdesx-gpu-env >/dev/null 2>&1 && printf %s "$XDESX_GPU_DIR" ) || XDESX_GPU_DIR=
     [ -n "$XDESX_GPU_DIR" ] && export XDESX_GPU_DIR || unset XDESX_GPU_DIR
 fi
@@ -180,27 +181,17 @@ if [ "${XDESK_GPU:-0}" = 1 ] && [ -e /dev/kgsl-3d0 ]; then
     # Firefox takes its decode device from the EGL device string, and its own override when there is none to be had:
     # a phone has a GPU but no DRM device, only xdesk-libdrm makes the one it has look like one
     export MOZ_DRM_DEVICE=/dev/kgsl-3d0
-    # The driver is built separately for Ubuntu 26.04; an older one keeps the conservative profile. libva opens
-    # xdesk-core's facade (linux/hwvideo), which looks in these same two places: the GPU bundle's own copy first
-    # (this app's build of the pinned Mesa; xdesx-gpu-env names the directory), then xdesk-gpu's install of it.
+    # libva opens xdesk-core's facade (linux/hwvideo), which opens the GPU bundle's own copy: this app's build of the
+    # pinned Mesa (xdesx-gpu-env names the directory), the only install of it there is - xdesk-gpu downloads no
+    # driver of its own any more (xdesk-core 26).
     unset TERMUX_VA_DISABLE_AVC TERMUX_VA_DISABLE_AV1
     drv=${XDESX_GPU_DIR:-/nonexistent}/video/backend/termuxva_drv_video.so
-    if [ ! -r "$drv" ]; then
-        drv=/usr/local/lib/xdesk-hwvideo/termuxva_drv_video.so
-    fi
     if [ -r "$drv" ]; then
         export XDESK_VPP_WAIT=1
-        # The bundle's copy is this app's own build of the pinned Mesa, so every codec it knows is on. Only the
-        # install under /usr/local can be the earlier experimental driver - and only while it carries no record of
-        # the revision xdesk-gpu pinned.
-        if [ "$drv" != /usr/local/lib/xdesk-hwvideo/termuxva_drv_video.so ] ||
-           [ -r /usr/local/lib/xdesk-hwvideo/revision ]; then
-            unset TERMUX_VA_DISABLE_HEVC XDESK_AV1_LIMIT_1080
-            export XDESK_VA_BATCH_WRITE=1
-        else
-            # Earlier experimental drivers used a shorter PRIME producer timeout.
-            export TERMUX_VA_DISABLE_HEVC=1 XDESK_AV1_LIMIT_1080=1
-        fi
+        # Every codec this build knows is on: it is this app's own build of the pinned Mesa, and there is no other
+        # driver to be conservative for (the earlier experimental download had a shorter PRIME producer timeout).
+        unset TERMUX_VA_DISABLE_HEVC XDESK_AV1_LIMIT_1080
+        export XDESK_VA_BATCH_WRITE=1
         export XDESK_AV1_PACKET=1 DMD_AV1_OUTPUT_HIDDEN=0 DMD_AV1_INLINE_SHOW=1
     else
         export TERMUX_VA_DISABLE_AVC=1 TERMUX_VA_DISABLE_AV1=1 TERMUX_VA_DISABLE_HEVC=1

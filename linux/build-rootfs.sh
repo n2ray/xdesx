@@ -64,9 +64,10 @@ rm -rf /tmp/debs
 # English by default; other languages are the user's to add (language-pack-*, update-locale): translations are kept
 locale-gen en_US.UTF-8
 
-# The Adreno drivers (XDesk's build of lfdevs' Mesa over Ubuntu's; termuxva) come with xdesk-core: its trigger put
-# them over the Mesa packages just installed (linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu). While that build has
-# no release yet (xdesk-gpu's MESA_SHA=PENDING) nothing is installed and this is where the image build stops.
+# The Adreno GPU drivers (XDesk's build of lfdevs' Mesa over Ubuntu's) come with xdesk-core: its trigger put them over
+# the Mesa packages just installed (linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu). The VA-API driver is not here
+# and not xdesk-gpu's: the app's GPU bundle carries it, and the facade xdesk-core installs opens it. While that build
+# has no release yet (xdesk-gpu's MESA_SHA=PENDING) nothing is installed and this is where the image build stops.
 grep -aq /dev/kgsl-3d0 /usr/lib/aarch64-linux-gnu/libvulkan_freedreno.so || { echo "no KGSL Turnip: xdesk-gpu failed" >&2; exit 1; }
 cat /var/lib/xdesk/gpu
 

@@ -9,7 +9,7 @@ that happen, and all three are the system's:
 | Mesa (`build-system-gl.sh`) | `/usr/lib/aarch64-linux-gnu/`, unpacked there by `xdesk-gpu` | the GL and Vulkan drivers themselves: Turnip on the phone's KGSL node, and Zink over it, which is the desktop's GL. XDesk's rebuild of lfdevs' tarball - same source, same file list, this tree's patches ("The system Mesa", below) |
 | `libdrm.so.2` (`libdrm-compat.c`) | `/usr/lib/xdesk/libdrm/`, first in the loader's search order | makes the phone's GPU node (`/dev/kgsl-3d0`) a DRM render node: `drmGetVersion` says `kgsl`, `drmGetNodeTypeFromFd` says render node, `drmGetDevices2` lists it as PCI, and `drmIoctl` answers `DRM_IOCTL_VERSION`/`DRM_IOCTL_GET_CAP` - and steps out of the way (all but the ioctls) when the container presents the node itself |
 | the node the container presents (`DriBindings.java`, `assets/linux/prepare-dri.sh`) | bound by Burrow into a session: `/dev/dri/renderD128`, `/sys/class/drm`, `/sys/bus/pci`, `/sys/dev/char` | the phone's GPU where a program that looks at `/dev/dri` finds it - libdrm's own enumeration, and therefore a browser's: the node opens `/dev/kgsl-3d0`, has one identity (`226:128`), and comes with the sysfs PCI tree that makes it a device (see "The node Chrome finds by itself") |
-| the VA-API driver (`va-facade.cc`) | `/usr/lib/aarch64-linux-gnu/dri/termuxva_drv_video.so` and `kgsl_drv_video.so` | what libva finds on its own; opens the real driver (the GPU bundle's `video/backend/` copy first - the build the app that installed this facade ships, on every session whatever Vulkan driver is chosen - then `xdesk-gpu`'s install under `/usr/local/lib/xdesk-hwvideo/`) `RTLD_LOCAL`, so it does not collide with the application's own Mesa |
+| the VA-API driver (`va-facade.cc`) | `/usr/lib/aarch64-linux-gnu/dri/termuxva_drv_video.so` and `kgsl_drv_video.so` | what libva finds on its own; opens the real driver (the GPU bundle's `video/backend/` copy - the build the app that installed this facade ships, on every session whatever Vulkan driver is chosen, found by `XDESX_GPU_DIR` or by the id the app writes) `RTLD_LOCAL`, so it does not collide with the application's own Mesa |
 | DRI3 `Open` and `BuffersFromPixmap` | the X server (`lorie/InitOutput.c`, `lorie/tod-glamor.c`) | `Open` hands a client the GPU node it is to render on - without it Mesa has no device on an X display at all; `BuffersFromPixmap` hands a client the dma-buf behind a pixmap it drew, so the client samples a decoded frame on the GPU instead of through the CPU |
 
 ## Why each one is needed
@@ -48,6 +48,14 @@ phone decoded with a driver that was not even XDesk's build. `xdesk-gpu` unpacks
 two names; the package keeps its own copy at `/usr/lib/xdesk/hwvideo/va-facade.so`, and its postinst - and its trigger
 on `/usr/lib/aarch64-linux-gnu/dri`, for what a version up to 16 left, or a package that put the directory back - restores
 both files from it.
+
+The real driver is not a download any more. `xdesk-gpu` used to fetch one (`termuxva`) into `/usr/local/lib/xdesk-hwvideo/`
+and record its revision there; the app's GPU bundle carries it now (`video/backend/termuxva_drv_video.so`, unpacked at
+every start by `xdesx-gpu-env`, `linux/chrome-zink/external-video`), and the facade opens that copy alone - by
+`XDESX_GPU_DIR`, or by the id the app writes to `/usr/local/bin/xdesk-gpu.id` for the programs no session environment
+reaches. xdesk-core 26 stopped the download and removes what an older one left, because a copy nothing refreshed could
+be an older build than the one the app ships; a session with neither - an APK from before the bundle carried the
+backend - has no VA-API driver at all, and says so on stderr instead of decoding with something else.
 
 A decoded frame then has to reach the screen without a copy. The client (Chrome, mpv, anyone) exports the VA surface as
 a dma-buf and creates an X pixmap from it with DRI3; the X server imports it as a `LorieBuffer` and composites from
@@ -414,7 +422,7 @@ cannot drive an Adreno (no KGSL).
    new build that needs a new package fails CI instead of the phone. The image build fails on purpose
    until then: `linux/build-rootfs.sh` checks that the installed Turnip is the phone's (`/dev/kgsl-3d0` in
    `libvulkan_freedreno.so`), and with no Mesa installed that is Ubuntu's.
-6. Check on a phone: `/usr/lib/xdesk/xdesk-gpu` prints `xdesk-gpu: 2026-12-09-b84f02a451-xdesk3, termuxva b67039566476`,
+6. Check on a phone: `/usr/lib/xdesk/xdesk-gpu` prints `xdesk-gpu: 2026-12-09-b84f02a451-xdesk3`,
    `/var/lib/xdesk/gpu` names it, and `linux/hwvideo/phone-check.sh` passes.
 
 A rebuild never reproduces the same bytes (the tarball carries `meson install`'s timestamps), so the hash in

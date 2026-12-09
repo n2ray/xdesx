@@ -4,10 +4,11 @@ The GPU bundle's `video/` directory carries one file, `backend/termuxva_drv_vide
 from lfdevs' termux-va fork, which decodes on MediaCodec. It is the driver every session decodes with, whatever Vulkan
 driver that session chose: the app unpacks the bundle at every start (`BuiltinLinux.prepareXdesx`, `startSsh`), the
 session names the directory for the VA facade (`xdesk-session` sources `xdesx-gpu-env video`; `xdesx-gpu-env` unpacks
-it for the vendor Vulkan driver as well), and `linux/hwvideo`'s facade opens the bundle's copy `RTLD_LOCAL` before
-`xdesk-gpu`'s install under `/usr/local/lib/xdesk-hwvideo/` - so the driver is libva's for every program in the system
-(Chrome, Firefox, mpv, VLC, GStreamer), not one application's, and it is the build of the release that installed that
-facade rather than whatever download happens to be in `/usr/local`.
+it for the vendor Vulkan driver as well), and `linux/hwvideo`'s facade opens the bundle's copy `RTLD_LOCAL` - by
+`XDESX_GPU_DIR`, or by the id the app writes to `/usr/local/bin/xdesx-gpu.id` - so the driver is libva's for every
+program in the system (Chrome, Firefox, mpv, VLC, GStreamer), not one application's, and it is the build of the release
+that installed that facade. There is no other: `xdesk-gpu` used to download a `termuxva` DSO into
+`/usr/local/lib/xdesk-hwvideo/`, and xdesk-core 26 stopped that and removes what an older one left (`linux/hwvideo`).
 
 `sh linux/chrome-zink/external-video/build-backend.sh /path/to/empty/output` builds it in an arm64 Ubuntu 26.04
 container (mesa's build dependencies, `glslc`, `git`) and writes `output/backend/termuxva_drv_video.so`. It configures
