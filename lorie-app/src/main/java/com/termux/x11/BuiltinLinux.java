@@ -1755,9 +1755,37 @@ final class BuiltinLinux {
         }, "builtin-linux-stop").start();
     }
 
-    /** Ends the session and the X server: every process of ours running Burrow or named as the X server. */
+    /**
+     * Ends the session and the X server: every process of ours running Burrow or named as the X server. One system
+     * has one session, so this is also what ends the *other* one: whichever started last wins (BuiltinLinux owns the
+     * rootfs, the home and /dev/shm for both).
+     */
     private void stopNow() {
         stopNow(false);
+    }
+
+    /**
+     * The app session (XdesxLinux) is starting: the desktop ends first. Both would be one system's session — one
+     * rootfs, one /dev/shm, one home, one dpkg, one sound server — and nothing stopped two of them running at once
+     * (survey 8.2). The other direction needs nothing here: the desktop's start ends everything of ours already
+     * (stopNow), so every session ends through this class, whichever product started it.
+     *
+     * <p>Synchronous, for the caller that is about to start: SSH stays if it runs on its own, as after a user stop.
+     *
+     * @return true when a desktop ran and was ended
+     */
+    synchronized boolean endForAppSession() {
+        if (!running()) return false;
+        boolean keepSsh = sshEnabled() && sshRunning();
+        appendLog("the app session starts: ending the desktop (one session per system)"
+                + (keepSsh ? ", SSH kept" : ""));
+        // A deliberate end like the user's own: nothing brings the desktop back, and X dying is not an incident here
+        userStopAt = android.os.SystemClock.elapsedRealtime();
+        setWanted(false);
+        stopNow(keepSsh);
+        if (!keepSsh) c.stopService(new Intent(c, LinuxService.class));
+        changed();
+        return true;
     }
     /**
      * As stopNow(); keepSsh leaves the SSH server and its sessions running (the desktop restarting, not the system

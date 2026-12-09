@@ -429,6 +429,8 @@ final class XdesxLinux implements AutoCloseable {
             if (session != null && session.isAlive()) return false;
         }
         String oldLanguage = linux.ubuntuLanguage();
+        // One system, one session: a desktop that runs ends here, as the app session takes the system over
+        linux.endForAppSession();
         linux.prepareXdesx(desktop);
         launchSession();
         if (!oldLanguage.equals(linux.ubuntuLanguage())) refreshApps();
