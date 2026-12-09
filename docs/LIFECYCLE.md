@@ -2,7 +2,7 @@
 
 Two subsystems, one question each: *what may Android do to a running desktop*, and *what happens when an install is
 interrupted*. This page is the map; the code it describes is `Background`, `XdeskWake`, `InstallService`,
-`SystemHealth`, `BuiltinLinux`, and the two acceptance scripts in `linux/check/`.
+`SystemHealth`, `BuiltinLinux`, `XdesxLinux`, `LinuxService`, and the acceptance scripts in `linux/check/`.
 
 ## Who may (re)start what
 
@@ -10,6 +10,7 @@ interrupted*. This page is the map; the code it describes is `Background`, `Xdes
 |---|---|---|
 | The user starts the desktop | `BuiltinLinux.start()`; `desktop_wanted=true` is saved | — |
 | The user stops it (page, notification) | `stop()`; `desktop_wanted=false` | The user's decision is not undone by anything |
+| A Linux program is opened from the panel | `XdesxLinux` starts the app session; a running desktop ends first (`BuiltinLinux.endForAppSession()`, `desktop_wanted=false`) | One system, one session — see below |
 | The X server dies mid-session | Reported to the UI (≤5 s), **never restarted** | Restarting a dying X hides the bug behind a black screen (bc5943b7, f1ad882e) |
 | Android kills the app (cleaner, memory, phantom processes); then the app starts again | `resumeAfterKill()`: the desktop starts again, an interrupted install continues | One relaunch restores the session (must-have 8d). Only when `desktop_wanted` is still set — a stop cleared it |
 | `am broadcast … --es cmd start` (adb) | `start()` | The acceptance scripts' way in |
@@ -19,6 +20,28 @@ runs"), and ending a session nobody is watching is a product decision that is no
 
 `stoppedByUserRecently()` (20 s window, kept from 0.3.8) is what tells a deliberate end from a crash, and
 `resumeAfterKill` never starts a desktop the user ended.
+
+## One system, one session
+
+The app has two products on one Ubuntu system — the XFCE desktop (`BuiltinLinux`, X at `:1`) and Linux programs opened
+as their own windows (`XdesxLinux`, the guest's programs on xdesk's X at `:19`, with a guest base session for sound, the
+microphone, the cameras and the portals). Both start a container session, and both start it over the **same** rootfs,
+`/dev/shm`, `/home/xdesk` and package database. Two of them at once is two sound graphs over one runtime directory, two
+`apt` writers over one dpkg, and two xfconf writers in one home; on the test phone both ran and nothing said so
+(survey 8.2).
+
+So there is one session, and `BuiltinLinux` owns it — it owns the rootfs, the home, `/dev/shm`, the install and SSH.
+Both directions end through `stopNow()`:
+
+- the desktop's start ends everything of ours already (it deletes the X socket and the launch pipe and kills what was
+  running), which also ends a running app session;
+- the app session's start calls `endForAppSession()` first: it ends the desktop the way a user stop would (SSH kept if
+  it runs on its own, `desktop_wanted` cleared so nothing brings it back) and returns before the new session starts.
+
+The foreground service is part of that: one `LinuxService`, whichever session runs, with the notification naming it and
+the microphone and camera types only while it is the app session's. `BuiltinLinux.sessions()` counts the sessions that
+run (the desktop and the app session) and is published as `sessions=` in the status line, so
+`linux/check/lifecycle-check.sh` can assert "exactly one" on a phone instead of inferring it from service bookkeeping.
 
 ## The two Android exemptions (`Background`)
 
@@ -120,7 +143,7 @@ Those are the commands and nothing else: each one is there because an item of `l
 `cmd status` logs one line (`Log.i("BuiltinLinux", "status …")`) with only the fields those items assert:
 
 ```
-state= installed= error= wanted= desktop= procs= rss_mb= wake= phantom= cpu=
+state= installed= error= wanted= desktop= sessions= procs= rss_mb= wake= phantom= cpu=
 pkgs= core= dpkg_bad= dpkg_journal= mesa= gpu= home=
 ```
 
