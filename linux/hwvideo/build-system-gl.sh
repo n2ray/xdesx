@@ -28,6 +28,10 @@
 #                                 is the shape mpv's per-plane EGL import needs on that driver
 #   zink-ahb-import               ...and zink imports one of them, through the fd table xdesk-core's
 #                                 libxdesk-ahbfd.so holds; says dma-buf import only where there is no dma-buf import
+#   zink-drirc-chromium           Chrome's GPU process: ANGLE takes the PCI vendor id for the GPU's vendor (0x5143,
+#                                 which XDesk presents so Chrome's VA-API scan and libdrm agree), turns on
+#                                 explicitFragmentLocations and miscompiles Skia's dual-source shaders into a link
+#                                 error; zink reports a vendor ANGLE knows instead ("angleisbroken (Vivante)")
 # coherent-write.patch is not applied: it added a hook for XDesk's private video artifact, which no longer exists
 # (linux/chrome-zink/external-video/README.md), and the r2 source does that direct copy itself (tva_bridge.c,
 # tva_direct_copy_plane).
@@ -42,11 +46,12 @@ out=$1
 # The upstream build this rebuilds, and this rebuild's own name (what xdesk-gpu's MESA_ID/MESA_URL name)
 SOURCE=b84f02a4514983ea9b2d96971cde72720c377320
 RELEASE=27.0.0-devel-20261025-r2
-REVISION=xdesk4
+REVISION=xdesk5
 name=mesa-for-android-container_${RELEASE}-${REVISION}_ubuntu_resolute_arm64
 patches="zink-window-blits zink-cubemap-cfg zink-cube-sampler-bind va-bridge-screen-x11 va-bridge-x11-no-backend
          zink-dmabuf-semaphore-guard zink-timestamp-without-the-gpu turnip-external-semaphore-fd
-         zink-kms-handle-without-prime va-bridge-ahb-rgb va-bridge-ahb-nv12 zink-ahb-import"
+         zink-kms-handle-without-prime va-bridge-ahb-rgb va-bridge-ahb-nv12 zink-ahb-import
+         zink-drirc-chromium"
 
 export DEBIAN_FRONTEND=noninteractive
 # lfdevs' build job installs exactly this and nothing else: the dependencies of Ubuntu's own mesa, git, ccache,

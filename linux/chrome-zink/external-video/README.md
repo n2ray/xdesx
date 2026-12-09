@@ -29,6 +29,7 @@ to `graphics/` and `deps/`.
 | `va-bridge-ahb-rgb.patch` | in a vendor session, Chrome's RGB32 output surfaces are AHardwareBuffers and registered in xdesk-core's `libxdesk-ahbfd.so` (`linux/hwvideo`) - the qualcomm ICD imports those and not dma-bufs |
 | `va-bridge-ahb-nv12.patch` | ...and a decoded NV12 surface is two of them, one per plane (Y `R8_UNORM`, UV Qualcomm `HAL_PIXEL_FORMAT_RG_88`), because mpv imports each plane as its own EGLImage (`R8` / `GR88`) |
 | `zink-ahb-import.patch` | zink imports such an fd with `VkImportAndroidHardwareBufferInfoANDROID`, and reports dma-buf *import* only where the driver has no dma-buf import at all |
+| `zink-drirc-chromium.patch` | zink's `00-zink-defaults.conf` reports Chrome a vendor ANGLE knows (`angleisbroken (Vivante)`) instead of letting it fall back to the PCI vendor id 0x5143 (XDesk's identity for Chrome's VA-API scan): ANGLE then keeps off its Qualcomm `explicitFragmentLocations` path, which miscompiles Skia's dual-source shaders into a link error that kills the GPU process |
 
 ## What is no longer here
 

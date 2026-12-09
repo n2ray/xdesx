@@ -1,0 +1,52 @@
+--- a/src/gallium/drivers/zink/00-zink-defaults.conf
++++ b/src/gallium/drivers/zink/00-zink-defaults.conf
+@@ -1,6 +1,49 @@
+ <?xml version="1.0"?>
+ <driconf>
+     <device driver="zink">
++        <!--
++             Chrome's GPU process dies on this stack (exit_code 8704, "the GPU stack broke") whenever Skia draws an
++             advanced blend mode, and the shader that fails says whose bug it is:
++
++                error: overlapping component is assigned to fragment shader outputs _usk_FragColor and
++                       _ufsSecondaryColorOut (component=0)
++
++             That is Skia's dual-source shader, translated by ANGLE with layout(location = 0) on both outputs and no
++             index = 1; Mesa's linker is right to reject it. What writes it is ANGLE's explicitFragmentLocations, which
++             is on whenever ANGLE classifies the GPU as Qualcomm (ANGLE issue 431097618). That classification is not
++             only the GL strings: GetVendorID() looks for NVIDIA/AMD/Radeon/Qualcomm/Intel/Imagination/Vivante/Mali in
++             GL_VENDOR + GL_RENDERER (case-sensitively, so zink's "QUALCOMM_PROPRIETARY" does not count), and when
++             none matches it takes the vendor of the active GPU from angle::GetSystemInfo() - libpci's scan of
++             /sys/bus/pci on Chrome's build, the same tree libpci3 is in xdesk-core's Depends for. XDesk presents
++             5143:0001 so that Chrome's VA-API device scan and libdrm agree, so ANGLE gets 0x5143: Qualcomm.
++
++             Mesa's freedreno entries for Chromium spoof GL_VENDOR to "angleisbroken" and that does not work here: on
++             Android GetSystemInfo() is skipped, so an unrecognised string is the last word, while on a Linux build it
++             falls through to the same PCI id. The spoof has to name a vendor ANGLE knows, and Vivante is the one whose
++             name it never acts on: the only IsVivante() in the GL backend tests a device id, not the vendor, and no
++             feature condition mentions it - so this turns off the Qualcomm-only workarounds and adds none. Those
++             workarounds are for Qualcomm's own GL driver, not for the Mesa that is the GL driver here (isMesa stays
++             true, so its "!isMesa && isQualcomm" ones were off either way). The native renderer string keeps saying
++             Adreno, so nothing claims the GPU is a Vivante one either; "angleisbroken" is in the value to say why the
++             vendor is not the real one, and a phone that reports a Vivante GPU is obviously reporting a workaround.
++
++             Measured with Chrome 158.0.8127.107 (the phone's build) on Ubuntu 26.04 arm64, Xvfb + llvmpipe, a page
++             that draws canvas blend modes: with this entry's vendor forced to Qualcomm instead, the GPU process
++             exited three times in one 18 s run, exactly this line; with "angleisbroken (Vivante)" there were no link
++             errors at all. Removing the capability instead (disable_blend_func_extended, or a -GL_EXT_*
++             mesa_extension_override) is not an option: ARB_blend_func_extended is one of Mesa's requirements for GL
++             3.3 (version.c, ver_3_3), so the desktop version drops to 3.2, ANGLE can no longer back an ES3 context
++             ("GLES3 is unsupported and ES version fallback is disabled") and Chrome's GPU process fails to start.
++        -->
++        <application name="Chromium" executable="chrome">
++            <option name="force_gl_vendor" value="angleisbroken (Vivante)"/>
++        </application>
++        <application name="Chromium" executable="chromium">
++            <option name="force_gl_vendor" value="angleisbroken (Vivante)"/>
++        </application>
++        <application name="Chromium" executable="chromium-browser">
++            <option name="force_gl_vendor" value="angleisbroken (Vivante)"/>
++        </application>
+         <application name="Hyperdimension Neptunia Re;Birth1" executable="NeptuniaReBirth1.exe">
+             <!-- glthread uploads need too much vram and exceed 32bit VA limit -->
+             <!-- https://gitlab.freedesktop.org/mesa/mesa/-/issues/8333 -->
