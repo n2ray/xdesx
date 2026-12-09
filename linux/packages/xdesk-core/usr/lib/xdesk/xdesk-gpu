@@ -82,6 +82,14 @@ elif get "$MESA_URL" "$MESA_SHA" "$CACHE/mesa-$MESA_ID.tar.gz"; then
     done
     # Only the one wanted: an older download goes
     for f in "$CACHE"/mesa-*.tar.gz; do [ "$f" = "$CACHE/mesa-$MESA_ID.tar.gz" ] || rm -f "$f"; done
+    # libva's driver, under both names it asks for: dri/termuxva_drv_video.so (the tarball's) and dri/kgsl_drv_video.so
+    # (xdesk7 and later; libva derives it from the node). A tarball without the second one is not broken - the X11 path
+    # and the session's LIBVA_DRIVER_NAME still work - but the DRM path (Chrome, Firefox) would find no driver: it is the
+    # reason the package that installs this must name a release which has the name (linux/hwvideo/README.md,
+    # "Publishing it").
+    if [ ! -e "$L/dri/kgsl_drv_video.so" ]; then
+        echo "xdesk-gpu: $MESA_ID carries no dri/kgsl_drv_video.so (xdesk7 and later do): libva's DRM path finds no driver" >&2
+    fi
 else ok=0; fi
 if [ $ok = 1 ]; then
     printf '%s\n%s\n' "$want" "$(stamp)" > "$STATE"
