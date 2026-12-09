@@ -390,23 +390,23 @@ cannot drive an Adreno (no KGSL).
 
 1. Run the workflow on the branch: Actions → *Built-in Linux packages* → *Run workflow* (`workflow_dispatch`), job
    `system-mesa`. Download the artifact `xdesk-mesa`; it holds
-   `mesa-for-android-container_27.0.0-devel-20261025-r2-xdesk2_ubuntu_resolute_arm64.tar.gz`, `sha256sums.txt` and
+   `mesa-for-android-container_27.0.0-devel-20261025-r2-xdesk3_ubuntu_resolute_arm64.tar.gz`, `sha256sums.txt` and
    `packages.txt`.
    (Or build it by hand: `docker run --rm --platform linux/arm64 -v "$PWD:/src" ubuntu:26.04 sh
    /src/linux/hwvideo/build-system-gl.sh /src/mesa`.)
 2. `sha256sum -c` the tarball against the `sha256sums.txt` in the artifact; that hash goes into `xdesk-gpu` below.
-3. In `n2ray/mesa-for-android-container`, create a release tagged `xdesk-mesa-2026-12-08-b84f02a451-xdesk2` — the tag
-   `xdesk-gpu`'s `MESA_ID` and `MESA_URL` already name — and upload the tarball and `sha256sums.txt`. Assets must be
-   public; `xdesk-gpu` downloads them without credentials.
-4. Replace `MESA_SHA=PENDING` in `linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu` with that hash and commit. The
-   `linux-apt` test skips the Mesa assertions while it says PENDING and exercises them once it does not
+3. In `n2ray/mesa-for-android-container`, create a release tagged `xdesk-mesa-2026-12-09-b84f02a451-xdesk3` and
+   upload the tarball and `sha256sums.txt`. Assets must be public; `xdesk-gpu` downloads them without credentials.
+4. Replace `MESA_SHA=PENDING` in `linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu` with that hash and commit —
+   together with `MESA_ID` and `MESA_URL`, which still name xdesk2 (`xdesk-gpu` refuses a release whose hash does not
+   match). The `linux-apt` test skips the Mesa assertions while it says PENDING and exercises them once it does not
    (`test-xdesk-core.sh`, `mesa_published`).
-5. Only then publish xdesk-core 20 (the repository, and an app whose `NEED` is 20). Its `Depends` is what installs the
+5. Only then publish xdesk-core 22 (the repository, and an app whose `NEED` is 22). Its `Depends` is what installs the
    tarball's own libraries: the `packages.txt` in the artifact is the list the `packages` job checks it against, so a
    new build that needs a new package fails CI instead of the phone. The image build fails on purpose
    until then: `linux/build-rootfs.sh` checks that the installed Turnip is the phone's (`/dev/kgsl-3d0` in
    `libvulkan_freedreno.so`), and with no Mesa installed that is Ubuntu's.
-6. Check on a phone: `/usr/lib/xdesk/xdesk-gpu` prints `xdesk-gpu: 2026-12-08-b84f02a451-xdesk2, termuxva b67039566476`,
+6. Check on a phone: `/usr/lib/xdesk/xdesk-gpu` prints `xdesk-gpu: 2026-12-09-b84f02a451-xdesk3, termuxva b67039566476`,
    `/var/lib/xdesk/gpu` names it, and `linux/hwvideo/phone-check.sh` passes.
 
 A rebuild never reproduces the same bytes (the tarball carries `meson install`'s timestamps), so the hash in
@@ -414,8 +414,11 @@ A rebuild never reproduces the same bytes (the tarball carries `meson install`'s
 commit, the options or the patch list and it is a new build: `REVISION` (the `-xdesk2` in the name), `MESA_ID`,
 `MESA_URL` and `MESA_SHA` change together, and `mesa-filelist.txt` is updated only if lfdevs' own list changed.
 
-xdesk2 is the first build that does not carry lfdevs' Turnip unchanged: `turnip-external-semaphore-fd.patch` (zink's
-implicit sync), so its `MESA_SHA` is `PENDING` until the owner has published it.
+xdesk3 is the first build whose zink imports an AHardwareBuffer at all (`zink-ahb-import.patch`, read with
+`va-bridge-ahb-rgb.patch` as one change), so `REVISION` in `build-system-gl.sh` is already xdesk3 while `xdesk-gpu`
+still names xdesk2 and its published hash: a phone keeps xdesk2 until the xdesk3 release exists, and `MESA_ID`,
+`MESA_URL` and `MESA_SHA` (step 4) change together with it. xdesk2's own content is unchanged — it was the first
+build that did not carry lfdevs' Turnip unchanged (`turnip-external-semaphore-fd.patch`).
 
 ## Verifying on a phone
 
@@ -512,8 +515,8 @@ or `=1` overrides the gate, which is also how the A/B below is run from one bina
    `b67039566476`, now ten patches). The release workflow's vendor-video job uploads `out/video/`; the app's bundle id
    changes with it (`xdesx-gpu-env` unpacks `video/backend/termuxva_drv_video.so` and reflinks it to
    `graphics/libgallium`).
-2. **The system Mesa, as xdesk3** — `sh linux/hwvideo/build-system-gl.sh out` (pin `b84f02a451`, now eleven patches),
-   then `REVISION=xdesk3` and a release, then `MESA_ID`/`MESA_URL`/`MESA_SHA` in
+2. **The system Mesa, as xdesk3** — `sh linux/hwvideo/build-system-gl.sh out` (pin `b84f02a451`, now eleven patches;
+   `REVISION` is already `xdesk3`), then the release, then `MESA_ID`/`MESA_URL`/`MESA_SHA` in
    `linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu` (the README section above says how). Without this the *system*
    libgallium has no AHB import and a client that loads it (anything not started from the session) still refuses the
    frame; the bundle's copy does, so a session is testable without it — but "the desktop's GL is the bundle's gallium"
