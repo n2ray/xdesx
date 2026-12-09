@@ -18,8 +18,11 @@
 #   f) VA-API: libva finds the driver with nothing in its environment, and the node's own name is the one it asks for.
 #   g) mpv decodes in hardware and stays alive (the frame's import, not the decoder, is what used to crash).
 #   h) Firefox's EGL probe reaches the device and its VA-API test agrees - the round-29 fix, on whatever build is
-#      installed.
-#   i) VLC's derived image: its probe passes, so its glconv uses VA-API (VLC derives NV12 before it decides).
+#      installed.  glxtest answers in key/value pairs on separate lines, which is what this reads (a "KEY value" grep
+#      finds the keys and never a value).
+#   i) VLC's derived image: its probe passes, so its glconv uses VA-API (VLC derives NV12 before it decides).  That
+#      probe hands one fd to two plane imports, which a driver with dma-buf import can take; the vendor ICD imports
+#      AHardwareBuffers only, so this one is a plain session's check and a named limitation in a vendor one.
 #
 # It installs and changes nothing; it opens windows (mpv, VLC, Firefox-if-asked) and closes them again.
 # Usage: display-check.sh [--with-firefox] [--with-vlc]   (both default to on when the programs and the clip exist)
@@ -259,7 +262,7 @@ fi
 echo
 echo "h) Firefox's EGL probe"
 gfxtest=""
-for p in /usr/lib/firefox/gfxtest /opt/firefox/gfxtest /usr/lib/firefox-esr/gfxtest; do
+for p in /usr/lib/firefox/gfxtest /opt/firefox/gfxtest /usr/lib/firefox-esr/gfxtest /usr/lib/firefox/glxtest; do
     [ -x "$p" ] && { gfxtest=$p; break; }
 done
 if [ "$with_firefox" -eq 0 ] || [ -z "$gfxtest" ]; then
@@ -268,15 +271,36 @@ elif [ -z "$display" ]; then
     note "h) no DISPLAY: skipped"
 else
     DISPLAY="$display" MOZ_GFX_DEBUG=1 timeout 60 "$gfxtest" glx >"$work/ffglx.log" 2>&1
-    grep -E 'GLX_TEST|TEST_TYPE|DRM_RENDERDEVICE|DRI_DRIVER|RENDERER' "$work/ffglx.log" | evidence
-    if grep -q 'TEST_TYPE EGL' "$work/ffglx.log" && grep -q 'DRM_RENDERDEVICE /dev/dri/renderD128' "$work/ffglx.log"; then
-        pass "h) the EGL probe reached the device (/dev/dri/renderD128)"
-        DISPLAY="$display" timeout 60 "$gfxtest" vaapi -d /dev/dri/renderD128 >"$work/ffva.log" 2>&1
-        grep -q 'VAAPI_SUPPORTED TRUE' "$work/ffva.log" && pass "h) Firefox's VA-API test: TRUE" ||
-            { fail "h) Firefox's VA-API test did not pass:"; evidence "$work/ffva.log" | tail -5; }
+    # glxtest answers with a key on one line and its value on the next (record_value() writes "KEY\nVALUE\n" in
+    # toolkit/xre/gfxtest/glxtest.cpp), so a run reads as "DRM_RENDERDEVICE" "/dev/dri/renderD128".  This check
+    # grepped "DRM_RENDERDEVICE /dev/dri/renderD128" on one line until round 30 and could never match: the keys it
+    # found were the whole answer, the values were on the lines in between.  Read the pairs - by the names Firefox's
+    # own parser knows (widget/gtk/GfxInfo.cpp), because a value can be "EGL" or "TRUE" and a bare token would
+    # otherwise pass for a key.
+    pairs=$(awk '
+        BEGIN {
+            n = split("VENDOR RENDERER VERSION TFP DRI_DRIVER DRM_RENDERDEVICE TEST_TYPE DDX_DRIVER " \
+                      "MESA_VENDOR_ID MESA_DEVICE_ID MESA_ACCELERATED MESA_VRAM PCI_VENDOR_ID PCI_DEVICE_ID " \
+                      "VAAPI_SUPPORTED VULKAN_SUPPORTED", names, " ")
+            for (i = 1; i <= n; i++) key_name[names[i]] = 1
+        }
+        key_name[$1] && NF == 1 { if (key != "") print key "="; key = $1; next }
+        key != ""               { print key "=" $0; key = "" }
+    ' "$work/ffglx.log")
+    echo "$pairs" | grep -E '^(TEST_TYPE|DRM_RENDERDEVICE|DRI_DRIVER|RENDERER)=' | head -6 | evidence
+    test_type=$(echo "$pairs" | sed -n 's/^TEST_TYPE=//p' | head -1)
+    node=$(echo "$pairs" | sed -n 's/^DRM_RENDERDEVICE=//p' | tail -1)
+    if [ "$test_type" = EGL ] && [ -n "$node" ] && [ -e "$node" ]; then
+        pass "h) the EGL probe reached the device ($node)"
+        [ "$node" = /dev/dri/renderD128 ] ||
+            note "h) Firefox renders on $node, not on the node the container presents (/dev/dri/renderD128)"
+        DISPLAY="$display" timeout 60 "$gfxtest" vaapi -d "$node" >"$work/ffva.log" 2>&1
+        grep -q 'VAAPI_SUPPORTED=TRUE' "$work/ffva.log" && pass "h) Firefox's VA-API test: TRUE" ||
+            { fail "h) Firefox's VA-API test did not pass on $node:"
+              grep -E '^(ERROR|VAAPI_SUPPORTED)=' "$work/ffva.log" | head -4 | evidence; }
     else
-        fail "h) the EGL probe did not record a render node (an ES context failed, or EGL_DEVICE_EXT answered nothing):"
-        grep -E 'eglCreateContext|EGL_' "$work/ffglx.log" | evidence || true
+        fail "h) the EGL probe recorded no render node (the EGL display, the ES3 context or the device query failed):"
+        echo "$pairs" | grep -E '^(TEST_TYPE|DRM_RENDERDEVICE|DRI_DRIVER|ERROR|WARNING)=' | head -8 | evidence
     fi
 fi
 
@@ -296,7 +320,18 @@ else
         grep -m3 -iE 'derived image|vaDeriveImage|Using hardware' "$work/vlc.log" | evidence
     else
         fail "i) VLC fell back (its derive probe or the import was refused):"
-        grep -iE 'no hw decoder|vaDeriveImage|not an AHardwareBuffer|Can.t create Image' "$work/vlc.log" | evidence | head -5
+        grep -iE 'no hw decoder|vaDeriveImage|not an AHardwareBuffer|Can.t create Image' "$work/vlc.log" | head -5 | evidence
+        if [ "$vendor_session" -eq 1 ] && grep -q 'not an AHardwareBuffer' "$work/vlc.log"; then
+            # The one failure Mesa cannot fix: VLC asks for a shape this driver has no way to express.
+            note "i) the vendor driver is where this stops, and no Mesa change reaches it: VLC's pool check"
+            note "   (converter_vaapi.c, tc_vaegl_get_pool) derives ONE image - one fd, luma at offsets[0] as R8, chroma at"
+            note "   offsets[1] as GR88 - and imports both planes from that fd. The Qualcomm ICD imports AHardwareBuffers"
+            note "   only: one whole buffer per import, one format each, no offset into an allocation, and a 420_888 AHB"
+            note "   comes back as an external-format YUV image (sampler conversion), not as planes zink can sample."
+            note "   VLC's per-frame path (vaExportSurfaceHandle, one object per plane) would work - it is what mpv uses -"
+            note "   but the pool check refuses before it is reached. A one-fd image with two plane formats is a VLC-side"
+            note "   requirement this driver cannot meet."
+        fi
     fi
 fi
 

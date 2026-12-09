@@ -271,8 +271,8 @@ ticks() {   # CPU ticks of every process of one Chrome profile
     done
     echo "$total"
 }
-chrome_run() {  # $1 log, extra arguments after it; prints the CPU percentage of the 15 s window
-    local log=$1 profile pidfile launcher before after held tck
+chrome_run() {  # $1 log, extra arguments after it; prints the CPU percentage of the 15 s window and the browser's status
+    local log=$1 profile pidfile launcher before after held tck status
     shift
     profile=$(mktemp -d "$work/profile.XXXXXX")
     profiles+=("$profile")
@@ -297,9 +297,13 @@ chrome_run() {  # $1 log, extra arguments after it; prints the CPU percentage of
     after=$(ticks "$profile")
     kill -TERM -- "-$(cat "$pidfile" 2>/dev/null)" 2>/dev/null
     wait "$launcher" 2>/dev/null
+    # 143/137: the browser was still there when the kill above arrived (what a working run looks like). 124: it
+    # outlived timeout. Anything else is the browser's own exit - a Chrome that dies is why a run can produce no page
+    # at all, and the number says which way it died.
+    status=$?
     tck=$(getconf CLK_TCK)
     held=$(( (after - before) * 100 / (tck * 15) ))
-    echo "$held"
+    echo "$held $status"
 }
 hwdec_lines() { grep -oE 'HWDEC [A-Za-z0-9._-]+ (true|false)' "$1" | sort -u; }
 video_line() { grep -oE 'VIDEO total [0-9]+ dropped [0-9]+' "$1" | tail -1; }
@@ -309,10 +313,24 @@ else
     echo
     echo "d) $chrome, plain, 20 s"
     log=$work/chrome.log
-    held=$(chrome_run "$log")
+    run=$(chrome_run "$log")
+    held=${run%% *}; status=${run##* }
     decodes=$(hwdec_lines "$log")
     video=$(video_line "$log")
-    echo "   CPU: $held % of one core"
+    consoles=$(grep -c 'INFO:CONSOLE' "$log" 2>/dev/null || true)
+    echo "   CPU: $held % of one core, $consoles page message(s)"
+    # What the browser did on its own: it was killed by the run above (143/137) or outlived timeout (124) when it
+    # stayed up, and anything else is the exit a browser that died hands back - 133 is SIGTRAP, which is how a
+    # Chromium CHECK stops. A run that never reaches the page is that, not a page that ran and said nothing.
+    if [ "$status" != 143 ] && [ "$status" != 137 ] && [ "$status" != 124 ]; then
+        if [ "$status" -gt 128 ]; then
+            fail "d) Chrome died on its own: signal $((status - 128)) on $(uname -m), after $consoles page message(s)"
+        else
+            fail "d) Chrome exited on its own with status $status, after $consoles page message(s)"
+        fi
+        tail -3 "$log" | evidence
+        warn "   nothing else of this check can run: the page never got a browser. The log is kept below."
+    fi
     renderer=$(grep -oE '"RENDERER [^"]+' "$log" | head -1)
     renderer=${renderer#\"RENDERER }
     if [ -n "$renderer" ]; then
@@ -386,7 +404,13 @@ else
         warn "   which call refuses, and what the frame is: linux/hwvideo/hwvideo-debug.sh"
         problems=1
     fi
-    [ -n "$decodes" ] || { fail "d) no HWDEC line: the page did not run, or it is not at $page"; problems=1; }
+    [ -n "$decodes" ] || {
+        if [ "${consoles:-0}" -eq 0 ]; then
+            fail "d) no HWDEC line: Chrome never ran the page at $page (not one page message in its log)"; problems=1
+        else
+            fail "d) no HWDEC line: the page ran and logged no decoder verdict (is it at $page?)"; problems=1
+        fi
+    }
     if [ -n "$decodes" ] && echo "$decodes" | grep -q false; then
         fail "d) not every stream decoded in hardware: $(echo "$decodes" | grep false | tr '\n' ' ')"; problems=1
     fi
