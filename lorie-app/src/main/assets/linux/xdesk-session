@@ -150,8 +150,9 @@ else
     export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
 fi
 # Firefox's sandboxes need namespaces the container does not have
-export MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_SANDBOX=1 MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1
-# MOZ_SHM_NO_SEALS is in /etc/environment (xdesk-core's postinst says why).
+export MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_SANDBOX=1 MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1 MOZ_SHM_NO_SEALS=1
+# and its memfd reopen through /proc/self/fd/N (MOZ_SHM_NO_SEALS: xdesk-core's postinst says why; it puts the same in
+# /etc/environment for logins, which this session does not read)
 
 # Debian's Chromium reads this (apt install chromium): --no-sandbox, since the container has no namespaces for its
 # sandbox, and WebRtcPipeWireCamera, which is how the phone's cameras reach it (xdesk-camera, "--audio" below). One
