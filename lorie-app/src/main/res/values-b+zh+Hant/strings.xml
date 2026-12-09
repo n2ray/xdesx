@@ -44,7 +44,7 @@
     <string name="xd_shell_cannot_connect">連不上無線調試。</string>
     <string name="xd_shell_cannot_connect_detail">連不上無線調試：%1$s</string>
     <string name="xd_shell_no_answer">注入服務啓動了但沒有回應，再試一次。</string>
-    <string name="xd_shell_refused">無線調試拒絕了 xdesx。如果在開發者選項里撤銷過授權，到 xdesx 的設定里點「重新配對」。</string>
+    <string name="xd_shell_refused">無線調試拒絕了 xdesx 的金鑰。如果在開發者選項里撤銷過授權，重新配對一次。</string>
     <string name="xd_shell_pair_port_gone">連不上配對端口。配對框可能已經關了，重新打開它再試。</string>
     <string name="xd_shell_pair_failed">配對失敗。檢查配對碼，配對框要一直開著。（%1$s）</string>
     <string name="xd_shell_wireless_off">無線調試沒有打開。到開發者選項里打開它（要連著 Wi-Fi），回到這裡會自動繼續。</string>

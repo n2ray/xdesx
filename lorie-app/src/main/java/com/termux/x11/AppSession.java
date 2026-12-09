@@ -665,9 +665,9 @@ final class AppSession {
      */
     boolean shizukuArriving() {
         if (!installed()) return false;
-        // Was on Shizuku before: it is remembered, or the built-in server is not paired, so nothing else could have
-        // given the injector that was on
-        if (!previouslyUsedShizuku() && shell.isPaired()) return false;
+        // Was on Shizuku before: it is remembered, or the built-in server has no key, so nothing else could have given
+        // the injector that was on
+        if (!previouslyUsedShizuku() && shell.hasKey()) return false;
         try {
             return !Shizuku.pingBinder();
         } catch (RuntimeException e) {

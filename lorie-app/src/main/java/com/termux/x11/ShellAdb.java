@@ -29,6 +29,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 final class ShellAdb extends AbsAdbConnectionManager {
     /** What shows in the list of paired devices. */
     private static final String DEVICE_NAME = "xdesx";
+    private static final String KEY_FILE = "adb_key", CERT_FILE = "adb_cert";
     private static final int KEY_BITS = 2048;
     private static final long TIMEOUT_MS = 5000;
     /** The protocol version libadb speaks follows this. */
@@ -37,11 +38,21 @@ final class ShellAdb extends AbsAdbConnectionManager {
     private final PrivateKey privateKey;
     private final Certificate certificate;
 
+    /**
+     * True when XDesk has a key: made when it first tried to pair, so it says a pairing was attempted, not that adbd
+     * accepted it. That, and nothing else, decides whether a start is worth trying — an update, a reboot or an adbd that
+     * restarted says nothing about the key.
+     */
+    static boolean hasKey(Context context) {
+        File dir = context.getNoBackupFilesDir();
+        return new File(dir, KEY_FILE).exists() && new File(dir, CERT_FILE).exists();
+    }
+
     ShellAdb(Context context) throws GeneralSecurityException, IOException {
         setApi(API);
         setTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS);
         setThrowOnUnauthorised(true);
-        File keyFile = new File(context.getNoBackupFilesDir(), "adb_key"), certFile = new File(context.getNoBackupFilesDir(), "adb_cert");
+        File keyFile = new File(context.getNoBackupFilesDir(), KEY_FILE), certFile = new File(context.getNoBackupFilesDir(), CERT_FILE);
         if (!keyFile.exists() || !certFile.exists()) {
             KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
             generator.initialize(KEY_BITS);
