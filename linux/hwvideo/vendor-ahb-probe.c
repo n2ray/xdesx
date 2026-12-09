@@ -90,12 +90,20 @@ typedef struct
    int data[];
 } ahb_native_handle;
 
-/* android/hardware_buffer.h, stable since API 26. */
+/* android/hardware_buffer.h, stable since API 26.  R8_UNORM (0x38) is what a Y plane would be; there is no
+ * AHARDWAREBUFFER_FORMAT_R8G8_UNORM in that header (the two-channel entries are R16_UINT 0x39 and R16G16_UINT 0x3a,
+ * i.e. 16 bits per channel), so a GR88 plane can only be an AHB through a format the platform's gralloc still knows
+ * under another name - Qualcomm's HAL_PIXEL_FORMAT_RG_88, 0x10e in its own headers, which its display code maps to
+ * ADRENO_PIXELFORMAT_R8G8_UNORM.  Both are tried below rather than assumed. */
 enum
 {
    AHB_FORMAT_RGBA_8888 = 1,
    AHB_FORMAT_BGRA_8888 = 5,
    AHB_FORMAT_YCBCR_420_888 = 0x23,
+   AHB_FORMAT_R8_UNORM = 0x38,
+   AHB_FORMAT_R16_UINT = 0x39,
+   AHB_FORMAT_R16G16_UINT = 0x3a,
+   AHB_FORMAT_RG_88_VENDOR = 0x10e, /* Qualcomm HAL_PIXEL_FORMAT_RG_88, not in the public AHB enum */
    AHB_USAGE_CPU_READ_OFTEN = 0x03,
    AHB_USAGE_CPU_WRITE_OFTEN = 0x03 << 4,
    AHB_USAGE_GPU_SAMPLED_IMAGE = 1u << 8,
@@ -215,6 +223,10 @@ static const char *format_name(VkFormat format)
    case VK_FORMAT_B8G8R8A8_UNORM: return "B8G8R8A8_UNORM";
    case VK_FORMAT_A8B8G8R8_UNORM_PACK32: return "A8B8G8R8_UNORM_PACK32";
    case VK_FORMAT_R8_UNORM: return "R8_UNORM";
+   case VK_FORMAT_R8G8_UNORM: return "R8G8_UNORM";
+   case VK_FORMAT_R8_UINT: return "R8_UINT";
+   case VK_FORMAT_R16_UINT: return "R16_UINT";
+   case VK_FORMAT_R16G16_UINT: return "R16G16_UINT";
    case VK_FORMAT_G8_B8R8_2PLANE_420_UNORM: return "G8_B8R8_2PLANE_420_UNORM";
    default: return "other";
    }
@@ -242,7 +254,7 @@ struct verdict
    char detail[200];
 };
 
-static struct verdict verdicts[12];
+static struct verdict verdicts[16];
 static int verdict_count;
 
 static void record(const char *name, const char *state, const char *fmt, ...)
@@ -934,6 +946,305 @@ static void case_ahb(struct gpu *g, const char *name, uint32_t hal_format, const
    if (b.mapping)
       munmap(b.mapping, b.mapping_size);
    ahb.release(b.handle);
+}
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * Per-plane AHBs: the Y plane as R8 and the interleaved chroma as a two-channel 8-bit buffer
+ *
+ * round 23's question.  mpv exports a VA surface as DRM_PRIME_2 with SEPARATE_LAYERS and imports *each plane* as its
+ * own EGLImage - NV12's planes relabelled DRM_FORMAT_R8 and DRM_FORMAT_GR88 (video/out/hwdec/dmabuf_interop_gl.c,
+ * vaapi_gl_map).  On the vendor ICD a plane can only be imported if it is an AHardwareBuffer, so the design is one AHB
+ * per plane.  Three things have to be true, and the probe decides the first two:
+ *
+ *  1. gralloc allocates an R8 AHB and a two-channel 8-bit one with CPU_WRITE|CPU_READ|GPU_SAMPLED in a layout the CPU
+ *     can write (not UBWC), with a real stride, and its fd is mappable;
+ *  2. vkGetAndroidHardwareBufferPropertiesANDROID names a VkFormat for each (R8_UNORM and R8G8_UNORM), the image
+ *     imports LINEAR and sampling gives back the bytes that were written - in channel order, because the VA export
+ *     declares GR88 and nothing in the import swizzles;
+ *  3. (implementation) the bridge's decode copy is already per plane and the VA export already reports one object per
+ *     distinct dma-buf, so no new copy and no export change is needed.
+ *
+ * The two-channel case is the one that may not exist: the public AHardwareBuffer enum has no R8G8_UNORM, so A5 tries
+ * Qualcomm's own HAL_PIXEL_FORMAT_RG_88 (0x10e) and A5b the public 0x3a (R16G16_UINT - a different buffer, expected
+ * to refuse R8G8_UNORM).  A6 then runs the real shape: two buffers, one surface, each plane sampled at its own size.
+ * ---------------------------------------------------------------------------------------------------------------- */
+
+/* One plane of a frame, allocated and written the way the bridge would. */
+struct plane_buffer
+{
+   AHardwareBuffer *handle;
+   ahb_desc desc;
+   ahb_planes planes;
+   int fd;
+   int locked;
+   void *mapping;
+   size_t mapping_size;
+   uint32_t width, height;
+   unsigned channels; /* bytes per texel: 1 for R8, 2 for GR88 */
+};
+
+/* Set once a two-channel AHB format has been proven, so A6 pairs the Y plane with the one that worked. */
+static uint32_t chroma_format_ok;
+
+static uint8_t pat_plane(uint32_t x, uint32_t y) { return (uint8_t)(0x11 + ((x * 7 + y * 13) % 0xC0)); }
+
+static void plane_release(struct plane_buffer *b)
+{
+   if (b->locked && b->handle)
+      ahb.unlock(b->handle, NULL);
+   b->locked = 0;
+   if (b->mapping)
+      munmap(b->mapping, b->mapping_size);
+   b->mapping = NULL;
+   if (b->handle)
+      ahb.release(b->handle);
+   b->handle = NULL;
+}
+
+/* Allocate, describe, lock, write the pattern through the lock and map the fd.  0 on success; on failure *why names
+ * the step that refused. */
+static int plane_prepare(struct plane_buffer *b, uint32_t hal_format, const char *hal_name, uint32_t width,
+                         uint32_t height, unsigned channels, const char **why)
+{
+   *why = "";
+   memset(b, 0, sizeof(*b));
+   b->fd = -1;
+   b->width = width;
+   b->height = height;
+   b->channels = channels;
+
+   memset(&b->desc, 0, sizeof(b->desc));
+   b->desc.width = width;
+   b->desc.height = height;
+   b->desc.layers = 1;
+   b->desc.format = hal_format;
+   b->desc.usage = AHB_USAGE_CPU_READ_OFTEN | AHB_USAGE_CPU_WRITE_OFTEN | AHB_USAGE_GPU_SAMPLED_IMAGE;
+   int allocated = ahb.allocate(&b->desc, &b->handle);
+   if (allocated != 0 || !b->handle)
+   {
+      say("     allocate  : %s format=%#x usage=%#llx -> %d - gralloc does not offer it", hal_name, hal_format,
+          (unsigned long long)b->desc.usage, allocated);
+      *why = "gralloc refuses this format with these usage flags";
+      b->handle = NULL;
+      return -1;
+   }
+
+   ahb.describe(b->handle, &b->desc);
+   const ahb_native_handle *native = ahb.native_handle(b->handle);
+   if (native && native->num_fds > 0)
+      b->fd = native->data[0];
+   say("     describe  : w=%u h=%u format=%#x stride=%u px numFds=%d", b->desc.width, b->desc.height, b->desc.format,
+       b->desc.stride, native ? native->num_fds : -1);
+
+   memset(&b->planes, 0, sizeof(b->planes));
+   int locked = ahb.lock_planes ? ahb.lock_planes(b->handle, AHB_USAGE_CPU_WRITE_OFTEN, -1, NULL, &b->planes) : -1;
+   if (locked != 0 || !b->planes.plane_count || !b->planes.plane[0].data)
+   {
+      say("     lockPlanes: -> %d, %u plane(s)", locked, b->planes.plane_count);
+      *why = "lockPlanes refused the buffer";
+      return -1;
+   }
+   b->locked = 1;
+   say("     planes    : %u", b->planes.plane_count);
+   for (uint32_t p = 0; p < b->planes.plane_count && p < 4; ++p)
+      say("                 %u: rowStride=%u pixelStride=%u", p, b->planes.plane[p].row_stride,
+          b->planes.plane[p].pixel_stride);
+
+   const ahb_plane *plane = &b->planes.plane[0];
+   if (plane->pixel_stride != channels || plane->row_stride < (uint64_t)width * channels)
+   {
+      say("     layout    : pixelStride %u (wanted %u), rowStride %u for %u texels - not the packed %s layout", plane->pixel_stride,
+          channels, plane->row_stride, width, hal_name);
+      *why = "the locked layout is not the packed layout the import assumes (tiled allocation?)";
+      return -1;
+   }
+   for (uint32_t y = 0; y < height; ++y)
+   {
+      uint8_t *row = (uint8_t *)plane->data + (size_t)y * plane->row_stride;
+      for (uint32_t x = 0; x < width; ++x)
+      {
+         uint8_t *texel = row + (size_t)x * plane->pixel_stride;
+         texel[0] = pat_plane(x, y);
+         if (channels > 1)
+            texel[1] = pat_g(x, y);
+      }
+   }
+   ahb.unlock(b->handle, NULL);
+   b->locked = 0;
+   say("     lock      : ok, %u x %u texels written through lockPlanes (%u byte(s) each)", width, height, channels);
+
+   if (b->fd < 0)
+   {
+      *why = "the buffer has no fd";
+      return -1;
+   }
+   b->mapping_size = (size_t)plane->row_stride * height;
+   b->mapping = mmap(NULL, b->mapping_size, PROT_READ | PROT_WRITE, MAP_SHARED, b->fd, 0);
+   if (b->mapping == MAP_FAILED)
+   {
+      b->mapping = NULL;
+      say("     mmap      : FAILED (%s) - the decode copy and the X server both need this mapping", strerror(errno));
+      *why = "the fd is not mmap-able";
+      return -1;
+   }
+   uint32_t cx = width / 2, cy = height / 2;
+   const uint8_t *centre = (const uint8_t *)b->mapping + (size_t)cy * plane->row_stride + (size_t)cx * channels;
+   int match = centre[0] == pat_plane(cx, cy) && (channels == 1 || centre[1] == pat_g(cx, cy));
+   say("     mmap      : ok, centre texel %02x%s, which %s the lock write", centre[0], channels > 1 ? "+1" : "",
+       match ? "matches" : "DIFFERS FROM");
+   return match ? 0 : -1;
+}
+
+/* Import one plane, sample it and compare the bytes.  Writes a one-line result into detail. */
+static int plane_import_and_sample(struct gpu *g, struct plane_buffer *b, VkFormat wanted_format, char *detail,
+                                   size_t detail_size)
+{
+   const char *stage = "?";
+   VkAndroidHardwareBufferPropertiesANDROID props;
+   VkAndroidHardwareBufferFormatPropertiesANDROID format_props;
+   VkImageTiling order[2] = {VK_IMAGE_TILING_LINEAR, VK_IMAGE_TILING_OPTIMAL};
+   VkImage image = VK_NULL_HANDLE;
+   VkDeviceMemory memory = VK_NULL_HANDLE;
+   VkResult result = VK_ERROR_UNKNOWN, props_result = VK_ERROR_UNKNOWN;
+   VkImageTiling used_tiling = VK_IMAGE_TILING_LINEAR;
+
+   for (int attempt = 0; attempt < 2; ++attempt)
+   {
+      used_tiling = order[attempt];
+      result = import_ahb(g, b->handle, wanted_format, 0, b->width, b->height, used_tiling, VK_IMAGE_USAGE_SAMPLED_BIT,
+                          &memory, &image, &props, &format_props, &stage, &props_result);
+      if (props_result == VK_SUCCESS)
+         say("     vulkan    : allocationSize=%llu memoryTypeBits=%#x format=%s externalFormat=%#llx features=%#x",
+             (unsigned long long)props.allocationSize, props.memoryTypeBits, format_name(format_props.format),
+             (unsigned long long)format_props.externalFormat, format_props.formatFeatures);
+      if (result == VK_SUCCESS)
+         break;
+      say("     import    : %s -> %s at %s", tiling_name(used_tiling), vk_name(result), stage);
+      if (result == VK_ERROR_FORMAT_NOT_SUPPORTED)
+      {
+         VkFormatProperties fp;
+         vkGetPhysicalDeviceFormatProperties(g->physical, wanted_format, &fp);
+         say("     formats   : %s linearFeatures=%#x optimalFeatures=%#x", format_name(wanted_format),
+             fp.linearTilingFeatures, fp.optimalTilingFeatures);
+      }
+      image = VK_NULL_HANDLE;
+      memory = VK_NULL_HANDLE;
+   }
+   if (result != VK_SUCCESS)
+   {
+      snprintf(detail, detail_size, "AHB format %#x will not import as %s (%s at %s)", b->desc.format,
+               format_name(wanted_format), vk_name(result), stage);
+      return -1;
+   }
+   VkFormat view_format = format_props.format != VK_FORMAT_UNDEFINED ? format_props.format : wanted_format;
+   int format_matches = props_result != VK_SUCCESS || format_props.format == wanted_format;
+   say("     import    : ok as %s tiling=%s%s", format_name(view_format), tiling_name(used_tiling),
+       format_matches ? "" : " - BUT the driver names a different format for this buffer");
+
+   float *pixels = calloc((size_t)b->width * b->height * 4, sizeof(float));
+   int matched = 0, swapped = 0, reported = 0;
+   result = sample_image(g, g->device, g->pool, g->queue, image, view_format, VK_NULL_HANDLE, b->width, b->height,
+                         pixels, &stage);
+   if (result == VK_SUCCESS)
+   {
+      for (uint32_t y = 0; y < b->height; ++y)
+         for (uint32_t x = 0; x < b->width; ++x)
+         {
+            const float *p = pixels + ((size_t)y * b->width + x) * 4;
+            int c0 = (int)(p[0] * 255.0f + 0.5f), c1 = (int)(p[1] * 255.0f + 0.5f);
+            int c2 = (int)(p[2] * 255.0f + 0.5f), a = (int)(p[3] * 255.0f + 0.5f);
+            int expect0 = pat_plane(x, y), expect1 = b->channels > 1 ? pat_g(x, y) : 0;
+            if (abs(c0 - expect0) <= 1 && abs(c1 - expect1) <= 1 && c2 == 0 && a == 255)
+               ++matched;
+            else if (b->channels > 1 && abs(c0 - pat_g(x, y)) <= 1 && abs(c1 - pat_plane(x, y)) <= 1)
+               ++swapped;
+            else if (reported++ < 4)
+               say("       tear at (%u,%u): sampled %d,%d (third %d, alpha %d), written %d,%d", x, y, c0, c1, c2, a,
+                   expect0, expect1);
+         }
+   }
+   int texels = (int)(b->width * b->height);
+   if (result != VK_SUCCESS)
+      snprintf(detail, detail_size, "import ok, sampling failed: %s at %s", vk_name(result), stage);
+   else if (matched == texels)
+      snprintf(detail, detail_size, "%s %ux%u stride=%u: %d/%d texels match, in channel order",
+               format_name(wanted_format), b->width, b->height, b->planes.plane[0].row_stride, matched, texels);
+   else if (swapped)
+      snprintf(detail, detail_size,
+               "%s %ux%u stride=%u: %d/%d texels match only with the two channels swapped - the export declares "
+               "GR88, so that would change the colour", format_name(wanted_format), b->width, b->height,
+               b->planes.plane[0].row_stride, swapped, texels);
+   else
+      snprintf(detail, detail_size, "%s %ux%u stride=%u: only %d/%d texels match", format_name(wanted_format),
+               b->width, b->height, b->planes.plane[0].row_stride, matched, texels);
+
+   free(pixels);
+   vkDestroyImage(g->device, image, NULL);
+   vkFreeMemory(g->device, memory, NULL);
+   return (result == VK_SUCCESS && matched == texels) ? 0 : -1;
+}
+
+static void case_ahb_plane(struct gpu *g, const char *name, uint32_t hal_format, const char *hal_name,
+                           VkFormat wanted_format, unsigned channels, uint32_t width, uint32_t height)
+{
+   say("\n[%s] AHB %s %ux%u (%u byte(s) per texel), usage CPU_R|CPU_W|GPU_SAMPLED, written on the CPU", name, hal_name,
+       width, height, channels);
+   if (!ahb.allocate || !ahb.lock_planes)
+   {
+      record(name, "FAIL", "libnativewindow has no AHardwareBuffer_allocate/lockPlanes (%s)", ahb_status);
+      return;
+   }
+   struct plane_buffer b;
+   const char *why = "";
+   if (plane_prepare(&b, hal_format, hal_name, width, height, channels, &why) != 0)
+   {
+      record(name, "FAIL", "%s %ux%u: %s", hal_name, width, height, *why ? why : "the buffer is not usable");
+      plane_release(&b);
+      return;
+   }
+   char detail[320];
+   int ok = plane_import_and_sample(g, &b, wanted_format, detail, sizeof(detail));
+   record(name, ok == 0 ? "PASS" : "FAIL", "%s", detail);
+   if (ok == 0 && channels == 2 && !chroma_format_ok)
+      chroma_format_ok = hal_format;
+   plane_release(&b);
+}
+
+/* The design's real shape: one surface, two buffers - Y in an R8 AHB, the interleaved chroma in a two-channel one -
+ * allocated, written and sampled the way the bridge and mpv would.  Each plane is checked at its own size, which is
+ * also the stride test: a wrong chroma stride or a half-size mistake moves whole rows. */
+static void case_nv12_planes(struct gpu *g, uint32_t width, uint32_t height)
+{
+   const char *name = "A6";
+   uint32_t chroma_width = (width + 1) / 2, chroma_height = (height + 1) / 2;
+   say("\n[%s] one NV12 surface as two AHBs: Y %ux%u R8 + UV %ux%u two-channel, written on the CPU", name, width, height,
+       chroma_width, chroma_height);
+   if (!chroma_format_ok)
+   {
+      record(name, "SKIP", "no two-channel AHB format was proven above (A5/A5b) - nothing to pair the Y plane with");
+      return;
+   }
+   struct plane_buffer y, uv;
+   const char *why = "";
+   if (plane_prepare(&y, AHB_FORMAT_R8_UNORM, "R8_UNORM", width, height, 1, &why) != 0)
+   {
+      record(name, "FAIL", "Y plane: %s", *why ? why : "not usable");
+      plane_release(&y);
+      return;
+   }
+   if (plane_prepare(&uv, chroma_format_ok, "UV", chroma_width, chroma_height, 2, &why) != 0)
+   {
+      record(name, "FAIL", "UV plane: %s", *why ? why : "not usable");
+      plane_release(&y);
+      plane_release(&uv);
+      return;
+   }
+   char y_detail[320], uv_detail[320];
+   int y_ok = plane_import_and_sample(g, &y, VK_FORMAT_R8_UNORM, y_detail, sizeof(y_detail));
+   int uv_ok = plane_import_and_sample(g, &uv, VK_FORMAT_R8G8_UNORM, uv_detail, sizeof(uv_detail));
+   record(name, (y_ok == 0 && uv_ok == 0) ? "PASS" : "FAIL", "Y %s. UV %s", y_detail, uv_detail);
+   plane_release(&y);
+   plane_release(&uv);
 }
 
 /* ------------------------------------------------------------------------------------------------------------------
@@ -1671,6 +1982,7 @@ int main(void)
        g.features11.samplerYcbcrConversion ? "yes" : "no");
 
    static const VkFormat formats[] = {VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM,
+                                      VK_FORMAT_R8_UNORM, VK_FORMAT_R8G8_UNORM,
                                       VK_FORMAT_G8_B8R8_2PLANE_420_UNORM};
    for (unsigned i = 0; i < sizeof(formats) / sizeof(formats[0]); ++i)
    {
@@ -1695,6 +2007,12 @@ int main(void)
       case_ahb(&g, "A1", AHB_FORMAT_BGRA_8888, "BGRA_8888", VK_FORMAT_B8G8R8A8_UNORM, 322, 181);
       case_ahb(&g, "A2", AHB_FORMAT_RGBA_8888, "RGBA_8888", VK_FORMAT_R8G8B8A8_UNORM, 320, 180);
       case_nv12(&g, 320, 180);
+      /* Per-plane AHBs (round 23): the Y plane as R8, then every two-channel candidate the platform might still
+       * know, then the pair that is an NV12 surface. */
+      case_ahb_plane(&g, "A4", AHB_FORMAT_R8_UNORM, "R8_UNORM (0x38)", VK_FORMAT_R8_UNORM, 1, 322, 181);
+      case_ahb_plane(&g, "A5", AHB_FORMAT_RG_88_VENDOR, "HAL RG_88 (0x10e)", VK_FORMAT_R8G8_UNORM, 2, 161, 91);
+      case_ahb_plane(&g, "A5b", AHB_FORMAT_R16G16_UINT, "R16G16_UINT (0x3a)", VK_FORMAT_R8G8_UNORM, 2, 160, 90);
+      case_nv12_planes(&g, 320, 180);
    }
    case_fd(&g, 320, 180);
 
@@ -1703,6 +2021,8 @@ int main(void)
       say("  %-4s %-4s %s", verdicts[i].name, verdicts[i].state, verdicts[i].detail);
 
    const struct verdict *a1 = find_verdict("A1"), *a2 = find_verdict("A2"), *a3 = find_verdict("A3");
+   const struct verdict *a4 = find_verdict("A4"), *a5 = find_verdict("A5"), *a5b = find_verdict("A5b"),
+                         *a6 = find_verdict("A6");
    const struct verdict *whole_a = find_verdict("A");
    const struct verdict *b1 = find_verdict("B1"), *b2 = find_verdict("B2");
    int a_ok = (a1 && !strcmp(a1->state, "PASS")) || (a2 && !strcmp(a2->state, "PASS"));
@@ -1724,6 +2044,22 @@ int main(void)
       say("              NV12 was %s - %s", a3 ? a3->state : "not run",
           (a3 && !strcmp(a3->state, "PASS")) ? "the external-format path is open for mpv's phase 2."
                                              : "phase 2 stays optional; the BGRA path is the one Chrome needs.");
+      /* The round-23 question: one NV12 surface as two AHBs, which is what mpv's per-plane EGL import needs. */
+      int y_ok = a4 && !strcmp(a4->state, "PASS");
+      const struct verdict *uv = (a5 && !strcmp(a5->state, "PASS")) ? a5
+                                : (a5b && !strcmp(a5b->state, "PASS")) ? a5b : NULL;
+      int pair_ok = a6 && !strcmp(a6->state, "PASS");
+      if (y_ok && uv && pair_ok)
+         say("              Per-plane AHBs: YES - Y imports as R8 and the chroma plane imports as R8G8_UNORM (%s), so "
+             "one NV12 surface can be two buffers and mpv's per-plane import has an AHardwareBuffer for each.",
+             uv->name);
+      else if (y_ok && !uv)
+         say("              Per-plane AHBs: NO - the Y plane imports as R8, but no two-channel 8-bit AHardwareBuffer "
+             "this platform allocates imports as R8G8_UNORM (A5, A5b), so the chroma plane has nowhere to live. "
+             "NV12 cannot be split into AHBs; the generic answer is the RGB32/VPP path that already exists.");
+      else
+         say("              Per-plane AHBs: NO - not even the R8 Y plane is an importable AHardwareBuffer here (%s).",
+             a4 ? a4->detail : "A4 did not run");
    }
    else if (a_no)
    {
