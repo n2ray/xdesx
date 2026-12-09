@@ -10,7 +10,6 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.PowerManager;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
@@ -154,9 +153,10 @@ final class BuiltinLinux {
     private static boolean debugRegistered;
 
     /**
-     * For testing over adb: am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd install|start|stop|reset|state.
-     * Only the shell and the system hold the permission the receiver asks for — which is why it is registered in release
-     * builds too: the acceptance scripts (linux/check) have no other way in, and the permission guard is the door.
+     * For testing over adb: am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd status|install|clear-cache|
+     * start|stop|reset|update|repair|kill-x. Only the shell and the system hold the permission the receiver asks for —
+     * which is why it is registered in release builds too: the acceptance scripts (linux/check) have no other way in, and
+     * the permission guard is the door.
      */
     static synchronized void registerDebug(Context ctx) {
         if (debugRegistered) return;
@@ -174,24 +174,11 @@ final class BuiltinLinux {
                 if ("install".equals(cmd)) { bl.install(i.getBooleanExtra("start", false)); }
                 else if ("clear-cache".equals(cmd)) bl.clearCacheDebug();
                 else if ("start".equals(cmd)) bl.start(i.getBooleanExtra("measure", false), false);
-                else if ("start-apps".equals(cmd)) bl.start(false, true);
-                else if ("desktop".equals(cmd)) bl.showDesktop();
                 else if ("stop".equals(cmd)) bl.stop();
                 else if ("reset".equals(cmd)) bl.reset(true);
                 else if ("repair".equals(cmd)) bl.repairDebug();
                 else if ("update".equals(cmd)) bl.updateDebug();
                 else if ("kill-x".equals(cmd)) bl.killXDebug();
-                else if ("background".equals(cmd)) bl.applyExemptionsDebug();
-                else if ("gpu-on".equals(cmd)) bl.setGpu(true);
-                else if ("gpu-off".equals(cmd)) bl.setGpu(false);
-                else if ("bench".equals(cmd)) bl.bench();
-                else if ("run".equals(cmd)) bl.runDebugScript(i.getBooleanExtra("stats", false));
-                // Screen Sharing's codec test (HEVC fallback): avc, hevc-config-fail, hevc-no-output; none for normal
-                else if ("ss-codec".equals(cmd)) {
-                    String m = i.getStringExtra("mode");
-                    com.termux.x11.screenshare.ScreenShareSession.testCodec = m == null || m.equals("none") ? null : m;
-                    Log.i(TAG, "screen sharing codec test: " + com.termux.x11.screenshare.ScreenShareSession.testCodec);
-                }
                 Log.i(TAG, "debug " + cmd + ": " + bl.state() + " " + bl.progress() + " " + bl.error());
             }
         };
@@ -665,8 +652,8 @@ final class BuiltinLinux {
 
     /**
      * One line the acceptance scripts assert on (adb logcat -s BuiltinLinux, or xdesk.log): the state, what the phone
-     * allows, what it costs, and the guest's own bookkeeping. Everything a must-have of (8) and (9) needs to be checked
-     * without a shell into the container.
+     * allows, what it costs, and the guest's own bookkeeping — only the fields an item of linux/check reads, so every
+     * field has a must-have behind it.
      */
     String statusLine() {
         long[] load = Background.load(c);
@@ -675,26 +662,19 @@ final class BuiltinLinux {
         sb.append(" installed=").append(installed() ? 1 : 0);
         sb.append(" error=").append(errorCode == null ? "-" : errorCode);
         sb.append(" wanted=").append(wanted() ? 1 : 0);
-        sb.append(" pending=").append(installPending() ? 1 : 0);
         sb.append(" desktop=").append(wholeDesktop() ? 1 : 0);
         sb.append(" procs=").append(load[0]).append(" rss_mb=").append(load[1]);
-        PowerManager pm = c.getSystemService(PowerManager.class);
-        sb.append(" interactive=").append(pm != null && pm.isInteractive() ? 1 : 0);
         sb.append(" wake=").append(XdeskWake.names().isEmpty() ? "-" : XdeskWake.names());
-        sb.append(" battery=").append(Background.battery(c));
-        // The limit is only readable as the shell user: fill it in here (on a worker thread) instead of guessing
+        // The limit is only readable as the shell user, and phantom= is read from it: filled in here, off the main thread
         if (Background.phantomLimit() < 0) Background.readPhantomLimit(c);
         sb.append(" phantom=").append(Background.childProcesses(c));
-        sb.append(" limit=").append(Background.phantomLimit());
         sb.append(" cpu=").append(Background.cpuCaps().replace(' ', ':'));
-        sb.append(" core_found=").append(coreFound).append(" core_need=").append(coreNeed);
         SystemHealth health = SystemHealth.of(rootfs);
         sb.append(" pkgs=").append(health.packages).append(" core=").append(health.core.isEmpty() ? "-" : health.core);
         sb.append(" dpkg_bad=").append(health.broken).append(" dpkg_journal=").append(health.journal);
         sb.append(" mesa=").append(health.mesaPinned ? "pinned" : "-");
         sb.append(" gpu=").append(health.gpu.isEmpty() ? "-" : health.gpuTag());
         sb.append(" home=").append(homeEntries());
-        sb.append(" apk=").append(apkVersion());
         return sb.toString();
     }
 
@@ -702,15 +682,6 @@ final class BuiltinLinux {
     private int homeEntries() {
         String[] names = home.list();
         return names == null ? -1 : names.length;
-    }
-
-    private String apkVersion() {
-        try {
-            android.content.pm.PackageInfo info = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
-            return info.getLongVersionCode() + "/" + info.versionName;
-        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
-            return "?";
-        }
     }
 
     // ---- The shell's test commands (registerDebug): each one logs, so a script reads the answer from logcat ----
@@ -749,16 +720,6 @@ final class BuiltinLinux {
         } catch (IOException e) {
             Log.w(TAG, "clear cache", e);
         }
-    }
-
-    /** Asks for the two exemptions the way the page does, and says what the phone answered. */
-    void applyExemptionsDebug() {
-        new Thread(() -> {
-            StringBuilder detail = new StringBuilder();
-            Background.State after = Background.applyChildProcessExemption(c, detail);
-            Log.i(TAG, "background child_processes=" + after + " detail=" + detail
-                    + " battery=" + Background.battery(c));
-        }, "builtin-linux-background").start();
     }
 
     // ---- Start and stop ----
@@ -1341,57 +1302,6 @@ final class BuiltinLinux {
         for (String e : env) cmd.add(e);
         cmd.add("/bin/sh"); cmd.add(script);
         return cmd;
-    }
-
-    /**
-     * Debug only (the shell's broadcast): runs the bundled benchmark inside the running desktop's container, the
-     * same one run against native Termux, and writes logs/bench.log.
-     */
-    void bench() {
-        if (state() != State.RUNNING) { Log.w(TAG, "bench: desktop not running"); return; }
-        new Thread(() -> {
-            try {
-                writeAsset("xdesk-bench");
-                ProcessBuilder b = new ProcessBuilder(containerCmd("/usr/local/bin/xdesk-bench"));
-                b.environment().remove("LD_PRELOAD");
-                b.redirectErrorStream(true).redirectOutput(new File(logDir(), "bench.log"));
-                Log.i(TAG, "bench done " + b.start().waitFor());
-            } catch (Exception e) {
-                Log.w(TAG, "bench", e);
-            }
-        }, "builtin-linux-bench").start();
-    }
-
-    /**
-     * Debug only (the shell's broadcast): runs debug.sh from the app's external files (where the shell can put it)
-     * inside the container with the session's environment, output in logs/run.log.
-     */
-    void runDebugScript(boolean countSyscalls) {
-        File src = new File(c.getExternalFilesDir(null), "debug.sh");
-        if (!src.isFile()) { Log.w(TAG, "run: no " + src); return; }
-        new Thread(() -> {
-            try {
-                File dst = new File(rootfs, "tmp/xdesk-debug.sh");
-                dst.getParentFile().mkdirs();
-                try (InputStream in = new java.io.FileInputStream(src); OutputStream out = new FileOutputStream(dst)) {
-                    byte[] buf = new byte[8192];
-                    for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
-                }
-                List<String> cmd = containerCmd("/tmp/xdesk-debug.sh");
-                if (countSyscalls) {
-                    // Burrow aggregates this run and its child processes in a shared counter file.
-                    File stats = File.createTempFile("burrow-", ".stats", logDir());
-                    cmd.add(1, "-s");
-                    cmd.add(2, stats.getAbsolutePath());
-                }
-                ProcessBuilder b = new ProcessBuilder(cmd);
-                b.environment().remove("LD_PRELOAD");
-                b.redirectErrorStream(true).redirectOutput(new File(logDir(), "run.log"));
-                Log.i(TAG, "run done " + b.start().waitFor());
-            } catch (Exception e) {
-                Log.w(TAG, "run", e);
-            }
-        }, "builtin-linux-run").start();
     }
 
     /**

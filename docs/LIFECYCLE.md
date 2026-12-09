@@ -87,8 +87,9 @@ is a finding, not an assumption.
   marker in `/var/lib/xdesk/installing` and `dpkg --audit` are what make it run. The install's own deadline was raised
   from 5 to 15 minutes, and the process is stopped with `TERM` first so dpkg stops at a package boundary.
 - **The version skew is loud.** `xdesk-update` prints `xdesk-update: result=up-to-date|updated|repo-behind found=N
-  need=N`, and the app reads it into its status line (`core_found=`, `core_need=`). `linux/check/check-need.sh` fails a
-  release whose `NEED` is ahead of the tree's `xdesk-core` (`--published` also checks the repository).
+  need=N`, and the app reads it into its log (`xdesk-update: core N, this app needs N`; `cmd update` answers with
+  `update exit= found= need=`). `linux/check/check-need.sh` fails a release whose `NEED` is ahead of the tree's
+  `xdesk-core` (`--published` also checks the repository).
 - **Reset == fresh, home kept.** The page's reset is `reset(true)`: image re-unpacked, core reinstalled, `/home/xdesk`
   untouched; `linux/check/install-check.sh --reset` compares the home and the package count before and after.
 
@@ -103,18 +104,23 @@ A="-s <serial> shell"
 adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd status   # logcat -s BuiltinLinux
 adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd start
 adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd install --ez start 1   # install, then a desktop
+adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd stop
+adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd reset    # back to the image, /home/xdesk kept
 adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd update    # xdesk-update, exit and versions logged
 adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd repair    # finish an interrupted dpkg
 adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd kill-x    # kill only the X server
-adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd background # apply + verify the exemptions
 adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd clear-cache
 ```
 
-`cmd status` logs one line (`Log.i("BuiltinLinux", "status …")`) with everything a must-have needs:
+Those are the commands and nothing else: each one is there because an item of `linux/check/lifecycle-check.sh` or
+`install-check.sh` runs it, so the debug surface cannot grow past what is actually checked. `start` also takes
+`--ez measure 1`, which turns on the native request timings (`TERMUX_X11_MISURA`) for decoder measurements.
+
+`cmd status` logs one line (`Log.i("BuiltinLinux", "status …")`) with only the fields those items assert:
 
 ```
-state= installed= error= wanted= pending= desktop= procs= rss_mb= interactive= wake= battery= phantom= limit=
-cpu= core_found= core_need= pkgs= core= dpkg_bad= dpkg_journal= mesa= gpu= home= apk=
+state= installed= error= wanted= desktop= procs= rss_mb= wake= phantom= cpu=
+pkgs= core= dpkg_bad= dpkg_journal= mesa= gpu= home=
 ```
 
 `linux/check/lifecycle-check.sh` and `linux/check/install-check.sh` read it, and each of their items names the
