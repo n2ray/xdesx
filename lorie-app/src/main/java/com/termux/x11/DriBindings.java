@@ -93,8 +93,10 @@ final class DriBindings {
     }
 
     private static boolean prepared(File tree) {
+        // Not File.exists(): two of these are links to guest paths (/sys/bus/pci/...), which do not exist on Android's
+        // side, so following them would call every finished tree incomplete
         for (String path : REQUIRED)
-            if (!new File(tree, path).exists())
+            if (!Files.exists(new File(tree, path).toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS))
                 return false;
         return true;
     }
