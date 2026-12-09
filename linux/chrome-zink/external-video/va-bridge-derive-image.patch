@@ -1,5 +1,5 @@
 diff --git a/src/gallium/frontends/va/image.c b/src/gallium/frontends/va/image.c
-index 50956762..5024a2af 100644
+index 50956762..3fea6430 100644
 --- a/src/gallium/frontends/va/image.c
 +++ b/src/gallium/frontends/va/image.c
 @@ -38,6 +38,7 @@
@@ -10,14 +10,21 @@ index 50956762..5024a2af 100644
  
  static const VAImageFormat formats[] =
  {
-@@ -305,17 +306,30 @@ vlVaDeriveImage(VADriverContextP ctx, VASurfaceID surface, VAImage *image)
+@@ -277,6 +278,8 @@ vlVaDeriveImage(VADriverContextP ctx, VASurfaceID surface, VAImage *image)
+    VAStatus status;
+    struct pipe_screen *screen;
+    struct pipe_resource *buf_resources[VL_NUM_COMPONENTS];
++   struct pipe_video_buffer *buffer = NULL;
++   struct pipe_video_buffer *copy_buffer = NULL;
+    int i;
+ 
+    if (!ctx)
+@@ -305,17 +308,27 @@ vlVaDeriveImage(VADriverContextP ctx, VASurfaceID surface, VAImage *image)
        goto exit_on_error;
     }
  
 -   if (util_format_get_num_planes(surf->buffer->buffer_format) >= 2 &&
-+   struct pipe_video_buffer *buffer = surf->buffer;
-+   bool copy = false;
-+
++   buffer = surf->buffer;
 +   if (util_format_get_num_planes(buffer->buffer_format) >= 2 &&
         (!screen->get_video_param(screen, PIPE_VIDEO_PROFILE_UNKNOWN,
                                           PIPE_VIDEO_ENTRYPOINT_BITSTREAM,
@@ -26,18 +33,17 @@ index 50956762..5024a2af 100644
 -      status = VA_STATUS_ERROR_OPERATION_FAILED;
 -      goto exit_on_error;
 +        !buffer->contiguous_planes)) {
-+      /* The surface is one buffer per plane, and an image cannot be: its
-+       * planes are offsets into the image buffer, which is how a client that
-+       * imports the derived buffer as an image reads it (VLC 3 on X11 derives
-+       * NV12 and hands image.offsets[]/pitches[] to EGL).  The bridge copies
-+       * the planes into one linear dma-buf for exactly this call; the surface
-+       * itself keeps its layout. */
-+      buffer = tva_bridge_contiguous_copy(drv->pipe, surf->buffer);
-+      if (!buffer) {
++      /* The surface is one buffer per plane, and an image cannot be: its planes are offsets into
++       * the image buffer, which is how a client that imports the derived buffer as an image reads
++       * it (VLC 3 on X11 derives NV12 and hands image.offsets[]/pitches[] to EGL).  The bridge
++       * copies the planes into one linear dma-buf for exactly this call; the surface itself keeps
++       * its layout. */
++      copy_buffer = tva_bridge_contiguous_copy(drv->pipe, buffer);
++      if (!copy_buffer) {
 +         status = VA_STATUS_ERROR_OPERATION_FAILED;
 +         goto exit_on_error;
 +      }
-+      copy = true;
++      buffer = copy_buffer;
     }
  
     memset(buf_resources, 0, sizeof(buf_resources));
@@ -46,7 +52,7 @@ index 50956762..5024a2af 100644
  
     if (!buf_resources[0]) {
        status = VA_STATUS_ERROR_ALLOCATION_FAILED;
-@@ -328,14 +342,14 @@ vlVaDeriveImage(VADriverContextP ctx, VASurfaceID surface, VAImage *image)
+@@ -328,14 +341,14 @@ vlVaDeriveImage(VADriverContextP ctx, VASurfaceID surface, VAImage *image)
        goto exit_on_error;
     }
  
@@ -63,127 +69,188 @@ index 50956762..5024a2af 100644
  
     for (i = 0; i < ARRAY_SIZE(formats); ++i) {
        if (img->format.fourcc == formats[i].fourcc) {
-@@ -344,7 +358,14 @@ vlVaDeriveImage(VADriverContextP ctx, VASurfaceID surface, VAImage *image)
+@@ -344,7 +357,26 @@ vlVaDeriveImage(VADriverContextP ctx, VASurfaceID surface, VAImage *image)
        }
     }
  
 -   if (!surf->data_size) {
-+   /* A copied buffer's pitches and offsets are its own, not the surface's:
-+    * the image is a snapshot, and the surface's cached ones describe its
-+    * per-plane buffers. */
++   /* A copied buffer's pitches, offsets and size are the buffer's own, not the surface's: the
++    * image is a snapshot of one dma-buf, and the surface's cached values describe its per-plane
++    * buffers. */
 +   unsigned strides[VL_NUM_COMPONENTS] = {0};
 +   unsigned offsets[VL_NUM_COMPONENTS] = {0};
++   unsigned layout_planes = 0;
 +   size_t data_size = 0;
 +
-+   if (copy || !surf->data_size) {
++   if (copy_buffer) {
++      /* The layout the client imports: planes at their offsets in the one dma-buf (the allocator
++       * keeps a page between them) and the object's whole size.  Reading it from the export is
++       * also what makes the offsets right - a transfer of each plane would report the planes
++       * stacked with no gap. */
++      if (!tva_bridge_contiguous_layout(copy_buffer, strides, offsets,
++                                        &layout_planes, &data_size) ||
++          layout_planes != img->num_planes) {
++         status = VA_STATUS_ERROR_OPERATION_FAILED;
++         goto exit_on_error;
++      }
++   } else if (!surf->data_size) {
        unsigned offset = 0;
        struct pipe_transfer *transfer;
  
-@@ -362,20 +383,33 @@ vlVaDeriveImage(VADriverContextP ctx, VASurfaceID surface, VAImage *image)
-             goto exit_on_error;
-          }
- 
--         surf->strides[i] = transfer->stride;
--         surf->offsets[i] = offset;
-+         strides[i] = transfer->stride;
-+         offsets[i] = offset;
-          offset += transfer->layer_stride;
- 
-          drv->pipe->texture_unmap(drv->pipe, transfer);
-       }
--      surf->data_size = offset;
-+      data_size = offset;
-+      if (!copy) {
-+         for (i = 0; i < img->num_planes; i++) {
-+            surf->strides[i] = strides[i];
-+            surf->offsets[i] = offsets[i];
-+         }
-+         surf->data_size = data_size;
-+      }
-+   } else {
-+      for (i = 0; i < img->num_planes; i++) {
-+         strides[i] = surf->strides[i];
-+         offsets[i] = surf->offsets[i];
-+      }
-+      data_size = surf->data_size;
+@@ -372,10 +404,10 @@ vlVaDeriveImage(VADriverContextP ctx, VASurfaceID surface, VAImage *image)
     }
  
     for (i = 0; i < img->num_planes; i++) {
 -      img->pitches[i] = surf->strides[i];
 -      img->offsets[i] = surf->offsets[i];
-+      img->pitches[i] = strides[i];
-+      img->offsets[i] = offsets[i];
++      img->pitches[i] = copy_buffer ? strides[i] : surf->strides[i];
++      img->offsets[i] = copy_buffer ? offsets[i] : surf->offsets[i];
     }
 -   img->data_size = surf->data_size;
-+   img->data_size = data_size;
++   img->data_size = copy_buffer ? data_size : surf->data_size;
  
     img_buf = CALLOC(1, sizeof(vlVaBuffer));
     if (!img_buf) {
-@@ -389,9 +423,14 @@ vlVaDeriveImage(VADriverContextP ctx, VASurfaceID surface, VAImage *image)
-    img_buf->size = img->data_size;
-    img_buf->num_elements = 1;
- 
-+   /* A copy's buffer goes here: the reference below keeps its dma-buf, and
-+    * the image outlives the buffer it was copied from. */
+@@ -392,6 +424,13 @@ vlVaDeriveImage(VADriverContextP ctx, VASurfaceID surface, VAImage *image)
     pipe_resource_reference(&img_buf->derived_surface.resource, buf_resources[0]);
     img_buf->derived_surface.entrypoint = surf->entrypoint;
  
-+   if (copy)
-+      buffer->destroy(buffer);
++   /* The image keeps the copy's dma-buf through that reference; the buffer wrapper and its
++    * imported plane resources are not part of the image. */
++   if (copy_buffer) {
++      copy_buffer->destroy(copy_buffer);
++      copy_buffer = NULL;
++   }
 +
     img->buf = handle_table_add(VL_VA_DRIVER(ctx)->htab, img_buf);
     mtx_unlock(&drv->mutex);
  
+@@ -400,6 +439,8 @@ vlVaDeriveImage(VADriverContextP ctx, VASurfaceID surface, VAImage *image)
+    return VA_STATUS_SUCCESS;
+ 
+ exit_on_error:
++   if (copy_buffer)
++      copy_buffer->destroy(copy_buffer);
+    FREE(img);
+    mtx_unlock(&drv->mutex);
+    return status;
 diff --git a/src/gallium/frontends/va/tva_bridge.c b/src/gallium/frontends/va/tva_bridge.c
-index 018df0b2..90c5686b 100644
+index 63c986fb..8a1fddd2 100644
 --- a/src/gallium/frontends/va/tva_bridge.c
 +++ b/src/gallium/frontends/va/tva_bridge.c
-@@ -130,6 +130,20 @@ bool tva_bridge_active(void)
-     return def && stat(def, &st) == 0 && S_ISSOCK(st.st_mode);
- }
- 
-+/* True when the session named a backend only the bridge can provide: `kgsl` (KGSL directly, no DRM render node,
-+ * dma-heap buffers) or `sw` (llvmpipe).  For those the bridge's own vscreen is the one the frames were designed for.
-+ * An X11 screen built from the server's DRI3 fd is the *display* driver instead (MESA_LOADER_DRIVER_OVERRIDE=zink on
-+ * XDesk), and on zink resource_from_handle refuses the LINEAR dma-buf import, so vaExportSurfaceHandle falls back to
-+ * per-plane resources and reports two objects of size 0 with DRM_FORMAT_MOD_INVALID - an export no importer can use
-+ * (Chrome's DRI3 PixmapFromBuffer answers AllocError for every frame; mpv dies in the same export). */
-+bool tva_bridge_owns_screen(void)
-+{
-+    const char *backend = os_get_option("TERMUX_VA_GPU_BACKEND");
-+    if (!backend || !*backend)
-+        return false;
-+    return strcmp(backend, "kgsl") == 0 || strcmp(backend, "sw") == 0;
-+}
-+
- static bool
- tva_dbg(void)
- {
-@@ -1781,6 +1795,62 @@ tva_copy_plane(struct pipe_context *pipe, struct pipe_resource *res,
+@@ -2391,6 +2391,221 @@ tva_copy_plane(struct pipe_context *pipe, struct pipe_resource *res,
      return true;
  }
  
-+/* One linear dma-buf holding @src's planes, for vaDeriveImage().  Surfaces are
-+ * one object per plane here - two AHardwareBuffers in a vendor session, two
-+ * dma-buf imports otherwise - and a VA image cannot be: its planes are offsets
-+ * into one buffer, which is what a client importing the derived buffer as an
-+ * image (VLC 3 on X11) reads.  The copy is the only way to have both, and it
-+ * is made once per derive, with the bridge's own CPU transfer path. */
++/* ----------------------------------------- vaDeriveImage()'s one buffer
++ *
++ * A VA image is one buffer whose planes are offsets in it; a decoded surface here is one buffer per
++ * plane - two dma-heap allocations in a plain session, two AHardwareBuffers in a vendor one
++ * (tva_create_ahb_nv12_buffer).  VLC 3's glconv_vaapi_x11 is the client that needs the image shape:
++ * it derives an NV12 image, acquires one DRM_PRIME handle for it and creates an EGLImage per plane
++ * from image.offsets[]/pitches[].  So the derived image is a copy: the surface's planes into one
++ * linear dma-buf, the surface keeping its own layout beside it.
++ *
++ * The copy reads and writes each plane's own dma-buf (resource_get_handle), which is exactly what
++ * the decode path already does on both kinds of surface (tva_direct_copy_plane maps the plane it
++ * writes).  pipe->texture_map() is not used for this: it is a driver transfer, and on a resource
++ * imported from an AHardwareBuffer it is a staging blit whose rows and tiling belong to the
++ * driver - the bridge wants the allocator's bytes at the allocator's stride, which is what the fd
++ * has (vendor-ahb-probe A1 mapped an AHardwareBuffer's fd and read the pattern back).
++ */
++
++/* One plane as a client would import it: the dma-buf behind the resource, its offset in it, its
++ * row stride and the object's size.  @usage is the pipe_screen usage mask of the caller. */
++struct tva_plane_fd {
++    int fd;
++    unsigned stride;
++    uint64_t offset;
++    uint64_t size;
++};
++
++static bool
++tva_plane_fd_get(struct pipe_resource *res, unsigned usage,
++                 struct tva_plane_fd *plane)
++{
++    struct winsys_handle whandle;
++
++    if (!res || !res->screen || !res->screen->resource_get_handle)
++        return false;
++
++    memset(&whandle, 0, sizeof(whandle));
++    whandle.type = WINSYS_HANDLE_TYPE_FD;
++    if (!res->screen->resource_get_handle(res->screen, NULL, res, &whandle,
++                                          usage) || whandle.handle < 0)
++        return false;
++
++    plane->fd = whandle.handle;
++    plane->stride = whandle.stride;
++    plane->offset = whandle.offset;
++    plane->size = whandle.size;
++    return true;
++}
++
++struct tva_plane_map {
++    void *map;      /* what munmap() takes */
++    size_t len;
++    uint8_t *base;  /* the plane's first row */
++};
++
++/* @rows rows of @row_bytes at @stride, mapped from the plane's own dma-buf.  The plane's offset
++ * is not necessarily page-aligned (the contiguous allocator aligns the gap between its planes,
++ * an AHardwareBuffer's plane starts at 0), and mmap() only takes a page-aligned offset. */
++static bool
++tva_plane_map(struct tva_plane_fd *plane, unsigned row_bytes, unsigned rows,
++              unsigned stride, bool write, struct tva_plane_map *m)
++{
++    long page = sysconf(_SC_PAGESIZE);
++    uint64_t map_offset, delta, need;
++
++    if (page <= 0)
++        page = 4096;
++    if (!row_bytes || !rows || stride < row_bytes ||
++        (uint64_t)(rows - 1) > (UINT64_MAX - row_bytes) / stride)
++        return false;
++
++    need = (uint64_t)(rows - 1) * stride + row_bytes;
++    map_offset = plane->offset & ~((uint64_t)page - 1);
++    delta = plane->offset - map_offset;
++    if (delta > plane->size || need > plane->size - delta ||
++        delta + need > SIZE_MAX)
++        return false;
++
++    m->len = (size_t)(delta + need);
++    m->map = mmap(NULL, m->len, write ? (PROT_READ | PROT_WRITE) : PROT_READ,
++                  MAP_SHARED, plane->fd, (off_t)map_offset);
++    if (m->map == MAP_FAILED) {
++        m->map = NULL;
++        return false;
++    }
++    m->base = (uint8_t *)m->map + delta;
++    return true;
++}
++
++/* One linear dma-buf holding @src's planes, for vaDeriveImage().  Made once per derive; NULL when
++ * the session is not the bridge's, the buffer cannot be allocated, or a plane cannot be mapped. */
 +struct pipe_video_buffer *
 +tva_bridge_contiguous_copy(struct pipe_context *pipe,
 +                           struct pipe_video_buffer *src)
 +{
++#ifndef _WIN32
++    struct pipe_resource *src_resources[VL_NUM_COMPONENTS] = {0};
++    struct pipe_resource *copy_resources[VL_NUM_COMPONENTS] = {0};
++    struct pipe_video_buffer templat;
++    struct pipe_video_buffer *copy;
++
 +    if (!pipe || !src || !tva_bridge_active())
 +        return NULL;
 +
-+    struct pipe_video_buffer templat = *src;
++    templat = *src;
 +    templat.interlaced = false; /* vaDeriveImage() refuses interlaced surfaces */
-+    struct pipe_video_buffer *copy = tva_create_contiguous_video_buffer(pipe, &templat);
++    copy = tva_create_contiguous_video_buffer(pipe, &templat);
 +    if (!copy)
 +        return NULL;
 +
-+    struct pipe_resource *src_resources[VL_NUM_COMPONENTS] = {0};
-+    struct pipe_resource *copy_resources[VL_NUM_COMPONENTS] = {0};
 +    src->get_resources(src, src_resources);
 +    copy->get_resources(copy, copy_resources);
 +
@@ -191,42 +258,119 @@ index 018df0b2..90c5686b 100644
 +    for (unsigned plane = 0; plane < 2 && ok; plane++) {
 +        struct pipe_resource *s = src_resources[plane];
 +        struct pipe_resource *d = copy_resources[plane];
-+        if (!s || !d || !pipe->texture_map || !pipe->texture_unmap) {
-+            ok = false;
-+            break;
++        struct tva_plane_fd src_fd = { .fd = -1 }, dst_fd = { .fd = -1 };
++        struct tva_plane_map src_map = {0}, dst_map = {0};
++        unsigned w, h, row_bytes;
++        struct dma_buf_sync sync = {
++            .flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE,
++        };
++        bool synced = false;
++
++        ok = s && d && tva_plane_fd_get(s, 0, &src_fd) &&
++             tva_plane_fd_get(d, PIPE_HANDLE_USAGE_FRAMEBUFFER_WRITE, &dst_fd);
++        if (ok) {
++            w = MIN2(s->width0, d->width0);
++            h = MIN2(s->height0, d->height0);
++            row_bytes = w * util_format_get_blocksize(s->format);
++            /* Both planes of an NV12 buffer are one-plane formats of their own (R8 and R8G8), and the
++             * copy reproduces them byte for byte: a destination with another texel size would write
++             * rows at the wrong pitch. */
++            ok = row_bytes && util_format_get_blocksize(d->format) ==
++                                 util_format_get_blocksize(s->format) &&
++                 tva_plane_map(&src_fd, row_bytes, h, src_fd.stride, false, &src_map) &&
++                 tva_plane_map(&dst_fd, row_bytes, h, dst_fd.stride, true, &dst_map);
 +        }
-+        unsigned w = MIN2(s->width0, d->width0);
-+        unsigned h = MIN2(s->height0, d->height0);
-+        struct pipe_box box = { .width = (int)w, .height = (int)h, .depth = 1 };
-+        struct pipe_transfer *transfer = NULL;
-+        uint8_t *data = pipe->texture_map(pipe, s, 0, PIPE_MAP_READ, &box, &transfer);
-+        if (!data || !transfer) {
-+            if (transfer)
-+                pipe->texture_unmap(pipe, transfer);
-+            ok = false;
-+            break;
++        if (ok) {
++            /* KGSL has no implicit CPU-to-GPU transition; the sync is the same bracket the decode
++             * copy uses, and a kernel without it answers ENOTTY, which is not an error here. */
++            synced = ioctl(dst_fd.fd, DMA_BUF_IOCTL_SYNC, &sync) == 0;
++            for (unsigned y = 0; y < h; y++)
++                memcpy(dst_map.base + (size_t)y * dst_fd.stride,
++                       src_map.base + (size_t)y * src_fd.stride, row_bytes);
++            if (synced) {
++                sync.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_WRITE;
++                ioctl(dst_fd.fd, DMA_BUF_IOCTL_SYNC, &sync);
++            }
 +        }
-+        ok = tva_copy_plane(pipe, d, data, w, h, (unsigned)transfer->stride);
-+        pipe->texture_unmap(pipe, transfer);
++        if (src_map.map)
++            munmap(src_map.map, src_map.len);
++        if (dst_map.map)
++            munmap(dst_map.map, dst_map.len);
++        if (src_fd.fd >= 0)
++            close(src_fd.fd);
++        if (dst_fd.fd >= 0)
++            close(dst_fd.fd);
 +    }
 +
 +    if (!ok) {
++        if (getenv("DMD_VA_LOG"))
++            fprintf(stderr, "tva: derived image copy: a plane of %ux%u could not be copied\n",
++                    templat.width, templat.height);
 +        copy->destroy(copy);
 +        return NULL;
 +    }
 +    if (getenv("DMD_VA_LOG"))
 +        fprintf(stderr, "tva: derived image copy %ux%u\n", templat.width, templat.height);
 +    return copy;
++#else
++    (void)pipe;
++    (void)src;
++    return NULL;
++#endif
++}
++
++/* The layout of the buffer tva_bridge_contiguous_copy() returned, as a client imports it:
++ * pitches[] and offsets[] per plane in the one dma-buf, and the object's size.  The allocator puts a
++ * page between the planes, so deriving the offsets from the resources' transfer layer strides (as
++ * the surface's own layout does) would report the planes closer together than they are. */
++bool
++tva_bridge_contiguous_layout(struct pipe_video_buffer *buffer,
++                             unsigned *pitches, unsigned *offsets,
++                             unsigned *num_planes, size_t *size)
++{
++    struct pipe_resource *resources[VL_NUM_COMPONENTS] = {0};
++    unsigned count, i;
++
++    if (!buffer || !buffer->get_resources || !num_planes)
++        return false;
++
++    buffer->get_resources(buffer, resources);
++    count = util_format_get_num_planes(buffer->buffer_format);
++    if (count < 1 || count > VL_NUM_COMPONENTS)
++        return false;
++
++    for (i = 0; i < count; i++) {
++        struct tva_plane_fd plane;
++
++        if (!tva_plane_fd_get(resources[i], 0, &plane))
++            return false;
++        if (pitches)
++            pitches[i] = plane.stride;
++        if (offsets)
++            offsets[i] = (unsigned)plane.offset;
++        if (i == 0 && size)
++            *size = plane.size;
++        close(plane.fd);
++    }
++
++    *num_planes = count;
++    return true;
 +}
 +
  /* texture_subdata() is asynchronous when the real context is wrapped by
   * threaded_context.  The bridge fence is the completion point exposed to VA
   * clients, so make the queued resource writes visible before signaling it. */
 diff --git a/src/gallium/frontends/va/tva_bridge.h b/src/gallium/frontends/va/tva_bridge.h
-index c62f6185..974a34f0 100644
+index 792324b6..2704b682 100644
 --- a/src/gallium/frontends/va/tva_bridge.h
 +++ b/src/gallium/frontends/va/tva_bridge.h
-@@ -23,6 +23,7 @@ struct vl_screen;
+@@ -18,11 +18,13 @@
+ #define TVA_BRIDGE_H
+ 
+ #include <stdbool.h>
++#include <stddef.h>
+ 
+ struct vl_screen;
  struct pipe_context;
  struct pipe_screen;
  struct pipe_video_codec;
@@ -234,38 +378,30 @@ index c62f6185..974a34f0 100644
  
  #ifdef __cplusplus
  extern "C" {
-@@ -40,6 +41,13 @@ extern "C" {
-  */
- bool tva_bridge_active(void);
- 
-+/* Whether the session named a backend the bridge must provide its own screen
-+ * for (`TERMUX_VA_GPU_BACKEND=kgsl` or `sw`).  On X11 that screen is otherwise
-+ * built from the server's DRI3 fd, which is the display driver (zink over
-+ * Turnip): its surfaces cannot take the bridge's LINEAR dma-buf import and are
-+ * exported as planes with size 0 / DRM_FORMAT_MOD_INVALID. */
-+bool tva_bridge_owns_screen(void);
-+
- /* Complete AVC/HEVC decoder output before VA context teardown releases its
-  * codec reference. Called on the application thread with drv->mutex held. */
- void tva_bridge_finish_decode(struct pipe_video_codec *codec);
-@@ -77,6 +85,21 @@ void tva_bridge_pipe_set_codec_hooks(struct pipe_context *pipe);
+@@ -87,6 +89,27 @@ void tva_bridge_pipe_set_codec_hooks(struct pipe_context *pipe);
   */
  struct vl_screen *tva_bridge_vscreen_create(int fd, bool honor_dri_prime);
  
 +/*
-+ * @src's planes as one linear dma-buf, in the layout vaDeriveImage() needs
-+ * when the surface itself is not one buffer: the image a client derives has to
-+ * be a single object whose planes are offsets in it (VLC 3's X11 converter
-+ * derives an NV12 image and imports it as EGL_LINUX_DMA_BUF_EXT at
-+ * image.offsets[]/pitches[]), and a vendor session's decoded surface is two
-+ * AHardwareBuffers.
-+ *
-+ * A copy, made on the CPU through the bridge's own transfer path, so the
-+ * caller gets a snapshot: the surface's layout is untouched.  NULL when the
-+ * bridge cannot make one (not active, no dma-heap, no texture_map).
++ * @src's planes as one linear dma-buf, for vaDeriveImage() when the surface is not one buffer.
++ * A VA image's planes are offsets into one object, and a decoded surface here is one object per
++ * plane (two dma-heap buffers, or two AHardwareBuffers in a vendor session); VLC 3's X11 converter
++ * derives an NV12 image and imports image.offsets[]/pitches[] as EGLImages.  The copy is made
++ * through each plane's own dma-buf, the path the decode copy already uses on both sessions, so the
++ * surface keeps its layout and no driver transfer is involved.  NULL when the bridge cannot make
++ * one (not active, no dma-heap, a plane that will not map).
 + */
 +struct pipe_video_buffer *tva_bridge_contiguous_copy(struct pipe_context *pipe,
 +                                                    struct pipe_video_buffer *src);
++
++/*
++ * The layout of a buffer tva_bridge_contiguous_copy() returned: per-plane row pitches and offsets
++ * in the one dma-buf, the number of planes, and the object's size - what a client that imports the
++ * buffer as a VA image reads.  false when the layout cannot be read.
++ */
++bool tva_bridge_contiguous_layout(struct pipe_video_buffer *buffer,
++                                  unsigned *pitches, unsigned *offsets,
++                                  unsigned *num_planes, size_t *size);
 +
  #ifdef __cplusplus
  }

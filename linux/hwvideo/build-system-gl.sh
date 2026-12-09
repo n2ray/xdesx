@@ -27,9 +27,11 @@
 #   va-bridge-ahb-nv12            ...and a decoded NV12 surface is two of them, one per plane (Y R8, UV R8G8), which
 #                                 is the shape mpv's per-plane EGL import needs on that driver
 #   va-bridge-derive-image        vaDeriveImage() for a surface that is not one buffer: the bridge copies the planes
-#                                 into one linear dma-buf, which is the only shape a derived image can have (VLC 3's
-#                                 X11 converter derives NV12, acquires a DRM_PRIME handle for the image, and imports
-#                                 image.offsets[]/pitches[] as two EGLImages - without this VLC decodes in software)
+#                                 into one linear dma-buf (through each plane's own dma-buf, so an imported
+#                                 AHardwareBuffer is copied the same way as a dma-heap surface), which is the only shape
+#                                 a derived image can have (VLC 3's X11 converter derives NV12, acquires a DRM_PRIME
+#                                 handle for the image, and imports image.offsets[]/pitches[] as two EGLImages - without
+#                                 this VLC decodes in software)
 #   zink-ahb-import               ...and zink imports one of them, through the fd table xdesk-core's
 #                                 libxdesk-ahbfd.so holds; says dma-buf import only where there is no dma-buf import
 #   zink-drirc-chromium           Chrome's GPU process: ANGLE takes the PCI vendor id for the GPU's vendor (0x5143,
@@ -54,7 +56,7 @@ out=$1
 # The upstream build this rebuilds, and this rebuild's own name (what xdesk-gpu's MESA_ID/MESA_URL name)
 SOURCE=b84f02a4514983ea9b2d96971cde72720c377320
 RELEASE=27.0.0-devel-20261025-r2
-REVISION=xdesk6
+REVISION=xdesk7
 name=mesa-for-android-container_${RELEASE}-${REVISION}_ubuntu_resolute_arm64
 patches="zink-window-blits zink-cubemap-cfg zink-cube-sampler-bind va-bridge-screen-x11 va-bridge-x11-no-backend
          zink-dmabuf-semaphore-guard zink-timestamp-without-the-gpu turnip-external-semaphore-fd
