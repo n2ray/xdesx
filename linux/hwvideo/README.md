@@ -471,7 +471,7 @@ other; the zink ones are independent):
 | `zink-dmabuf-semaphore-guard.patch` | no call through a NULL `vkImportSemaphoreFdKHR` on a device without `VK_KHR_external_semaphore_fd`: a crash in Chrome and mpv |
 | `zink-timestamp-without-the-gpu.patch` | KGSL cannot read the GPU's timestamp counter, so zink's calibrated call failed once per frame (1101 lines in one 20 s Chrome run of 894 video frames) and returned an uninitialized value: said once now, answered from the host clock |
 | `zink-kms-handle-without-prime.patch` | KGSL has dma-bufs and no GEM handles: no `drmPrimeFDToHandle` per image query, and the query that can answer without one does |
-| `zink-ahb-import.patch` | the vendor driver imports an AHardwareBuffer and not a dma-buf: zink imports one through the fd table xdesk-core's `libxdesk-ahbfd.so` holds, and says dma-buf import only where there is no dma-buf import at all |
+| `zink-ahb-import.patch` | the vendor driver imports an AHardwareBuffer and not a dma-buf: zink imports one through the fd table libgallium holds (`src/util/xdesk_ahb.c`), and says dma-buf import only where there is no dma-buf import at all |
 | `zink-drirc-chromium.patch` | Chrome's GPU process: see "Chrome's GPU process" below - the vendor string from the drirc entry keeps ANGLE off a path that miscompiles its shaders |
 | `zink-pdev-without-drm-props.patch` | zink's device choice with a render-node fd no Vulkan driver can name (Turnip does not advertise `VK_EXT_physical_device_drm` on KGSL): the screen fell back to llvmpipe, taking `gbm_bo_import` with it |
 | `turnip-external-semaphore-fd.patch` | `VK_KHR_external_semaphore_fd` to every client: zink's dma-buf implicit sync is that extension (SYNC_FD binary semaphores, which KGSL has), and upstream hides it whenever `TERMUX_VA_BRIDGE` is set - which the session sets for everything, so zink had no implicit sync at all |
@@ -680,11 +680,11 @@ external-format route exists on this driver — whether it is worth zink's cost 
 the probe gives is about the driver, not about zink.
 
 What phase 1 does with that, in three pieces (all in `linux/hwvideo`: the patches are in `mesa-patches`, the table in
-`xdesk-ahbfd.c`):
+`util/xdesk_ahb.c` of the same libgallium):
 
 | Piece | Where | What it is |
 |---|---|---|
-| the table | `linux/hwvideo/xdesk-ahbfd.c` → `/usr/lib/xdesk/hwvideo/libxdesk-ahbfd.so` (xdesk-core) | `(st_dev, st_ino)` of an fd → the AHardwareBuffer it belongs to. A DSO, not a static: the driver and the probe share it by absolute path, and a process can have more than one libgallium |
+| the table | `zink-ahb-import.patch` (`src/util/xdesk_ahb.c`) | `(st_dev, st_ino)` of an fd → the AHardwareBuffer it belongs to. A static table in libgallium, because a session runs one libgallium and both ends - the VA bridge and zink - are in it |
 | the producer | `va-bridge-ahb-rgb.patch` (`tva_bridge.c`) | in a vendor session, Chrome's `VA_RT_FORMAT_RGB32` surfaces are allocated with `AHardwareBuffer_allocate`, imported into the bridge's own freedreno screen as before, and registered in that table. The export does not change: KGSL hands back a dup of the same dma-buf, so the fd Chrome gets over DRI3 *is* the AHB's, with the allocator's stride |
 | the consumer | `zink-ahb-import.patch` (`zink_resource.c`, `zink_screen.c`) | `zink_resource_from_handle` imports an fd found in the table with `VkImportAndroidHardwareBufferInfoANDROID`; `caps.dmabuf` reports `DRM_PRIME_CAP_IMPORT` (never export) where the screen has the AHB extension and no `VK_EXT_external_memory_dma_buf`. That one word is what makes `dri2_from_dma_bufs`, EGL's `EGL_EXT_image_dma_buf_import` and `gbm_bo_import` reach zink instead of refusing first |
 
@@ -699,16 +699,15 @@ or `=1` overrides the gate, which is also how the A/B below is run from one bina
 ### What has to be rebuilt and published
 
 Since round 30 this is one build: `sh linux/hwvideo/build-mesa.sh out` (pin `b84f02a451`, the one series; the AHB
-patches `va-bridge-ahb-rgb`/`-nv12` and `zink-ahb-import` are in it), then the release, then
-`MESA_ID`/`MESA_URL`/`MESA_SHA` in `linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu` (the README section above says
-how). And `linux/build-debs.sh` for xdesk-core (`libxdesk-ahbfd.so` + its header come from `linux/hwvideo`), whose
-version and the app's `NEED` rise together (`xdesk-update`). A phone with the table missing has the importer and no
-table: every import then misses, with the one-line miss log below, and falls back to the dma-buf behaviour.
+patches `va-bridge-ahb-rgb`/`-nv12` and `zink-ahb-import` are in it, and the fd table is inside the libgallium it
+builds), then the release, then `MESA_ID`/`MESA_URL`/`MESA_SHA` in
+`linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu` (the README section above says how). And `linux/build-debs.sh` for
+xdesk-core, whose version and the app's `NEED` rise together (`xdesk-update`). Nothing of the table is a package file
+any more: an xdesk-core that still installs `libxdesk-ahbfd.so` installs a file nothing loads.
 
 What is verified so far, and what is not: the one series applies in order on `b84f02a451` (`build-mesa.sh` does it, and
 refuses a patch that does not), the whole libgallium - zink, the VA bridge, freedreno - compiles and links with
-`meson setup` + lfdevs' own options on Ubuntu 26.04.1 arm64, and `libxdesk-ahbfd.so` builds with
-`-Wall -Wextra -Werror`.
+`meson setup` + lfdevs' own options on Ubuntu 26.04.1 arm64.
 
 Then it ran on the phone (APK beta.19, xdesk-core 22, Mesa xdesk3, vendor session), and the numbers are the frame's,
 not the build's: plain Chrome, all four streams decoding in hardware, 6 of 893 frames dropped (0.67 %), 56 % of one
@@ -800,7 +799,7 @@ The change is one patch, `va-bridge-ahb-nv12.patch` (`tva_bridge.c`), applied af
 
 | Piece | What it does |
 |---|---|
-| `tva_create_ahb_nv12_buffer` | in a vendor session, a `PIPE_FORMAT_NV12` surface is allocated as two AHBs — Y `R8` at the plane's own size, UV `RG_88` at half width and height — each imported into the bridge's own freedreno screen with the allocator's stride, each registered in the `libxdesk-ahbfd` table by its own fd |
+| `tva_create_ahb_nv12_buffer` | in a vendor session, a `PIPE_FORMAT_NV12` surface is allocated as two AHBs — Y `R8` at the plane's own size, UV `RG_88` at half width and height — each imported into the bridge's own freedreno screen with the allocator's stride, each registered in the libgallium fd table by its own fd |
 | `tva_ahb_plane_create` | one plane: allocate, `describe()` (the descriptor's stride is in **texels**, so bytes = stride × bytes-per-texel, with the row-length check that refuses a surprise), `resource_from_handle`, register, and the same `(st_dev, st_ino)` check against the exported fd that the BGRA path does |
 | nothing else | the decode copy is already per plane (`tva_copy_frame_direct` → `tva_direct_copy_plane` maps each resource's own fd), `vlVaExportSurfaceHandle` already reports **one object per distinct dma-buf** — which is now two, offset 0 each — and the layer formats it reports come from the plane resources: `DRM_FORMAT_R8` and `DRM_FORMAT_GR88` |
 

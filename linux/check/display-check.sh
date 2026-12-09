@@ -134,8 +134,6 @@ if [ "$vendor_session" -eq 1 ]; then
     else
         fail "b) a vendor session without an unpacked bundle (XDESX_GPU_DIR=${bundle:-unset})"
     fi
-    [ -r /usr/lib/xdesk/hwvideo/libxdesk-ahbfd.so ] && pass "b) the fd -> AHardwareBuffer table (libxdesk-ahbfd.so)" ||
-        fail "b) libxdesk-ahbfd.so is missing: the vendor driver's frames cannot be imported"
 fi
 
 # c) OpenGL ES, at run time: es2_info creates an ES2 context on the X display, eglCreateContext with ES3 is what

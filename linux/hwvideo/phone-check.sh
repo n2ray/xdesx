@@ -383,7 +383,7 @@ else
     vpp=$(grep -c 'begin picture context=.* target=' "$log" 2>/dev/null)
     [ "${argb:-0}" -gt 0 ] && echo "   the decoder was asked for ARGB: $argb VA_RT_FORMAT_RGB32 surface(s), $vpp picture(s)"
     # Which route the frame took to become a texture. In a vendor session the bridge allocates each surface as an
-    # AHardwareBuffer and registers its dma-buf in libxdesk-ahbfd's table, which is what zink imports; a plain session
+    # AHardwareBuffer and registers its dma-buf in libgallium's fd table, which is what zink imports; a plain session
     # keeps the dma-heap buffer and zink imports that. Registered once per surface, not per frame.
     surfaces=$(grep -oE 'xdesk-ahb: register .* ino=[0-9]+' "$log" 2>/dev/null | grep -oE 'ino=[0-9]+' | sort -u | wc -l)
     if [ "$vendor_session" -eq 1 ]; then

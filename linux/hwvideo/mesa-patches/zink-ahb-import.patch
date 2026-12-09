@@ -1,5 +1,5 @@
 diff --git a/src/gallium/drivers/zink/zink_resource.c b/src/gallium/drivers/zink/zink_resource.c
-index 15b7e640..5f3fac39 100644
+index 15b7e640..cb4b60ab 100644
 --- a/src/gallium/drivers/zink/zink_resource.c
 +++ b/src/gallium/drivers/zink/zink_resource.c
 @@ -21,6 +21,8 @@
@@ -15,7 +15,7 @@ index 15b7e640..5f3fac39 100644
  #include "util/u_memory.h"
  #include "util/u_upload_mgr.h"
  #include "util/os_file.h"
-+#include "util/xdesk_ahb_registry.h"
++#include "util/xdesk_ahb.h"
  #include "frontend/winsys_handle.h"
  
  #if !defined(__APPLE__)
@@ -40,21 +40,20 @@ index 15b7e640..5f3fac39 100644
  #endif
  
  
-@@ -1131,6 +1142,42 @@ get_format_feature_flags(VkImageCreateInfo ici, struct zink_screen *screen, cons
+@@ -1131,6 +1142,41 @@ get_format_feature_flags(VkImageCreateInfo ici, struct zink_screen *screen, cons
     #define ZINK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_BIT VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT
  #endif
  
 +/* A screen with AHardwareBuffer import and no dma-buf import - the Qualcomm vendor ICD: for an fd that is one of the
 + * VA bridge's AHardwareBuffers, the AHB import is the only one that can work.  For any other fd nothing changes (the
 + * dma-buf import below still refuses it, as it did before), and a screen that has dma-buf import - Turnip - never
-+ * takes this branch at all, so its behaviour is exactly what it was (linux/hwvideo, "The registry DSO").
++ * takes this branch at all, so its behaviour is exactly what it was (linux/hwvideo, "The fd -> AHardwareBuffer
++ * table").
 + */
 +static inline bool
 +zink_screen_imports_ahb(struct zink_screen *screen)
 +{
-+   return screen->have_ahb &&
-+          !screen->info.have_EXT_external_memory_dma_buf &&
-+          xdesk_ahb_available();
++   return screen->have_ahb && !screen->info.have_EXT_external_memory_dma_buf;
 +}
 +
 +/* One line, once, for a screen that cannot import dma-bufs and got an fd the VA bridge did not make: what the fd is,
@@ -83,17 +82,17 @@ index 15b7e640..5f3fac39 100644
  
  struct mem_alloc_info {
     struct winsys_handle *whandle;
-@@ -1141,6 +1188,9 @@ struct mem_alloc_info {
+@@ -1141,6 +1187,9 @@ struct mem_alloc_info {
     const void *user_mem;
     VkExternalMemoryHandleTypeFlags external;
     VkExternalMemoryHandleTypeFlags export_types;
-+   /* The fd is the dma-buf of one of the VA bridge's AHardwareBuffers (xdesk_ahb_registry.h): imported through
++   /* The fd is the dma-buf of one of the VA bridge's AHardwareBuffers (util/xdesk_ahb.h): imported through
 +    * VkImportAndroidHardwareBufferInfoANDROID instead of VkImportMemoryFdInfoKHR.  Borrowed: the producer owns it. */
 +   struct AHardwareBuffer *ahb;
  };
  
  static inline bool
-@@ -1149,6 +1199,15 @@ get_export_flags(struct zink_screen *screen, const struct pipe_resource *templ,
+@@ -1149,6 +1198,15 @@ get_export_flags(struct zink_screen *screen, const struct pipe_resource *templ,
     bool is_video_image = (templ->bind & ZINK_BIND_VIDEO) && templ->target != PIPE_BUFFER;
     bool needs_export = templ->flags & ZINK_RESOURCE_FLAG_INTERNAL_ONLY ? false : is_video_image || (templ->bind & ZINK_BIND_DMABUF);
     if (alloc_info->whandle) {
@@ -109,7 +108,7 @@ index 15b7e640..5f3fac39 100644
        if (alloc_info->whandle->type == WINSYS_HANDLE_TYPE_FD ||
            alloc_info->whandle->type == ZINK_EXTERNAL_MEMORY_HANDLE)
           needs_export |= true;
-@@ -1194,6 +1253,29 @@ allocate_bo(struct zink_screen *screen, const struct pipe_resource *templ,
+@@ -1194,6 +1252,29 @@ allocate_bo(struct zink_screen *screen, const struct pipe_resource *templ,
     mai.pNext = NULL;
     mai.allocationSize = reqs->size;
     enum zink_heap heap = zink_heap_from_domain_flags(alloc_info->flags, alloc_info->aflags);
@@ -139,7 +138,7 @@ index 15b7e640..5f3fac39 100644
     if (templ->flags & PIPE_RESOURCE_FLAG_MAP_COHERENT) {
        if (!(vk_domain_from_heap(heap) & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
           heap = zink_heap_from_domain_flags(alloc_info->flags & ~VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, alloc_info->aflags);
-@@ -1212,7 +1294,8 @@ allocate_bo(struct zink_screen *screen, const struct pipe_resource *templ,
+@@ -1212,7 +1293,8 @@ allocate_bo(struct zink_screen *screen, const struct pipe_resource *templ,
     }
  
     VkExportMemoryAllocateInfo emai;
@@ -149,11 +148,11 @@ index 15b7e640..5f3fac39 100644
        emai.sType = VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO;
        emai.handleTypes = alloc_info->export_types;
  
-@@ -1760,6 +1843,91 @@ setup_format_list(struct zink_screen *screen, const struct pipe_resource *templ,
+@@ -1760,6 +1842,91 @@ setup_format_list(struct zink_screen *screen, const struct pipe_resource *templ,
     return srgb;
  }
  
-+/* An image over one of the VA bridge's AHardwareBuffers (util/xdesk_ahb_registry.h).
++/* An image over one of the VA bridge's AHardwareBuffers (util/xdesk_ahb.h).
 + *
 + * The Qualcomm vendor ICD has no dma-buf import, but it does import AHardwareBuffers - and the buffer the bridge
 + * allocated *is* the dma-buf the display server maps and the client hand back, so there is nothing to copy and no
@@ -241,7 +240,7 @@ index 15b7e640..5f3fac39 100644
  static inline enum resource_object_create_result
  create_image(struct zink_screen *screen, struct zink_resource_object *obj,
               const struct pipe_resource *templ, bool *linear,
-@@ -1767,6 +1935,11 @@ create_image(struct zink_screen *screen, struct zink_resource_object *obj,
+@@ -1767,6 +1934,11 @@ create_image(struct zink_screen *screen, struct zink_resource_object *obj,
               struct mem_alloc_info *alloc_info)
  {
     VkMemoryRequirements reqs = {0};
@@ -253,15 +252,15 @@ index 15b7e640..5f3fac39 100644
     bool winsys_modifier = (alloc_info->export_types & VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT) &&
                            alloc_info->whandle &&
                            alloc_info->whandle->modifier != DRM_FORMAT_MOD_INVALID;
-@@ -1925,6 +2098,15 @@ resource_object_create(struct zink_screen *screen, const struct pipe_resource *t
+@@ -1925,6 +2097,15 @@ resource_object_create(struct zink_screen *screen, const struct pipe_resource *t
           break;
     }
  
-+   /* Is this fd one of the VA bridge's AHardwareBuffers?  (util/xdesk_ahb_registry.h: the bridge registered the fd it
++   /* Is this fd one of the VA bridge's AHardwareBuffers?  (util/xdesk_ahb.h: the bridge registered the fd it
 +    * exported, and a dma-buf keeps its (st_dev, st_ino) across every dup - DRI3, SCM_RIGHTS, the driver's own.)
 +    */
 +   if (whandle && whandle->type == WINSYS_HANDLE_TYPE_FD && zink_screen_imports_ahb(screen)) {
-+      alloc_info.ahb = xdesk_ahb_lookup_fd(whandle->handle, NULL);
++      alloc_info.ahb = xdesk_ahb_lookup(whandle->handle, NULL);
 +      if (!alloc_info.ahb)
 +         zink_ahb_miss_log(whandle->handle);
 +   }
@@ -269,7 +268,7 @@ index 15b7e640..5f3fac39 100644
     if (!get_export_flags(screen, templ, &alloc_info)) {
        /* can't export anything, fail early */
        return NULL;
-@@ -2090,10 +2272,13 @@ resource_create(struct pipe_screen *pscreen,
+@@ -2090,10 +2271,13 @@ resource_create(struct pipe_screen *pscreen,
           res->need_2D = (screen->need_2D_zs && util_format_is_depth_or_stencil(templ->format)) ||
                          (screen->need_2D_sparse && (templ->flags & PIPE_RESOURCE_FLAG_SPARSE));
        }
@@ -285,7 +284,7 @@ index 15b7e640..5f3fac39 100644
        res->linear = linear;
        res->aspect = aspect_from_format(templ->format);
     }
-@@ -2559,8 +2744,14 @@ zink_resource_from_handle(struct pipe_screen *pscreen,
+@@ -2559,8 +2743,14 @@ zink_resource_from_handle(struct pipe_screen *pscreen,
  {
  #ifdef ZINK_USE_DMABUF
     struct zink_screen *screen = zink_screen(pscreen);
@@ -296,13 +295,13 @@ index 15b7e640..5f3fac39 100644
 +    * it.  The same fd is looked up again in resource_object_create, where the import is decided; one fstat per import
 +    * is not worth a side channel. */
 +   bool ahb_fd = whandle->type == WINSYS_HANDLE_TYPE_FD && zink_screen_imports_ahb(screen) &&
-+                 xdesk_ahb_lookup_fd(whandle->handle, NULL);
++                 xdesk_ahb_lookup(whandle->handle, NULL);
 +
 +   if (!ahb_fd && whandle->modifier != DRM_FORMAT_MOD_INVALID &&
         !screen->info.have_EXT_image_drm_format_modifier)
        return NULL;
  
-@@ -2575,7 +2766,7 @@ zink_resource_from_handle(struct pipe_screen *pscreen,
+@@ -2575,7 +2765,7 @@ zink_resource_from_handle(struct pipe_screen *pscreen,
     } else {
        if (whandle->modifier != DRM_FORMAT_MOD_INVALID)
           modifier = whandle->modifier;
@@ -312,14 +311,14 @@ index 15b7e640..5f3fac39 100644
              mesa_loge("zink: display server doesn't support DRI3 modifiers and driver can't handle INVALID<->LINEAR!");
              return NULL;
 diff --git a/src/gallium/drivers/zink/zink_screen.c b/src/gallium/drivers/zink/zink_screen.c
-index 70806952..49faa3da 100644
+index 70806952..3b0f0431 100644
 --- a/src/gallium/drivers/zink/zink_screen.c
 +++ b/src/gallium/drivers/zink/zink_screen.c
 @@ -48,6 +48,7 @@
  #include "util/u_transfer_helper.h"
  #include "util/hex.h"
  #include "util/xmlconfig.h"
-+#include "util/xdesk_ahb_registry.h"
++#include "util/xdesk_ahb.h"
  
  #include "util/u_cpu_detect.h"
  
@@ -337,7 +336,7 @@ index 70806952..49faa3da 100644
 +       screen->info.have_EXT_external_memory_dma_buf &&
 +       screen->info.have_EXT_queue_family_foreign) {
 +      caps->dmabuf = DRM_PRIME_CAP_IMPORT | DRM_PRIME_CAP_EXPORT;
-+   } else if (screen->have_ahb && xdesk_ahb_available()) {
++   } else if (screen->have_ahb) {
 +      /* A driver that imports AHardwareBuffers and not dma-bufs - the Qualcomm vendor ICD.  Import only, and only for
 +       * the fds this session's VA bridge registered (zink_resource_from_handle).  This one word is what EGL, gbm and
 +       * the DRI image path read (EGL_EXT_image_dma_buf_import, gbm's has_dmabuf_import, dri2_from_dma_bufs'
@@ -480,171 +479,274 @@ index 03474171..cf8a55e8 100644
     bool threaded;
     bool threaded_submit;
     bool is_cpu;
-diff --git a/src/util/xdesk_ahb_registry.h b/src/util/xdesk_ahb_registry.h
+diff --git a/src/util/meson.build b/src/util/meson.build
+index cf4dc51b..5cd3a3ad 100644
+--- a/src/util/meson.build
++++ b/src/util/meson.build
+@@ -179,6 +179,8 @@ files_mesa_util = files(
+   'vl_zscan_data.c',
+   'vma.c',
+   'vma.h',
++  'xdesk_ahb.c',
++  'xdesk_ahb.h',
+   'xxhash.h',
+   'mesa_cache_db.c',
+   'mesa_cache_db.h',
+diff --git a/src/util/xdesk_ahb.c b/src/util/xdesk_ahb.c
 new file mode 100644
-index 00000000..b972be2d
+index 00000000..8370d910
 --- /dev/null
-+++ b/src/util/xdesk_ahb_registry.h
-@@ -0,0 +1,162 @@
++++ b/src/util/xdesk_ahb.c
+@@ -0,0 +1,188 @@
 +/* SPDX-License-Identifier: MIT */
 +/*
-+ * The fd -> AHardwareBuffer table: xdesk-core's /usr/lib/xdesk/hwvideo/libxdesk-ahbfd.so, opened by absolute path.
++ * The fd -> AHardwareBuffer table: xdesk_ahb.h says who fills it and who reads it.
 + *
-+ * A process can have more than one libgallium mapped on purpose: a game runtime that brings its own Mesa is the case
-+ * that matters, and the VA bridge (in one) and zink (in another) would each keep a static table of their own - the
-+ * producer filling one and the consumer reading the other.  One file, dlopen'd by absolute path from each, is one
-+ * mapping and one table.
-+ *
-+ * The authoritative header, with the same struct and the same entry points, is xdesk-core's
-+ * linux/hwvideo/xdesk-ahbfd.h; this copy exists because a Mesa build cannot include a file from that repository.  Both
-+ * assert sizeof(struct xdesk_ahb_desc) == 88 and both check XDESK_AHB_DESC_VERSION at load: change one, change the
-+ * other.
-+ *
-+ * The table is only ever *used* where a screen has VK_ANDROID_external_memory_android_hardware_buffer and no dma-buf
-+ * import (the Qualcomm vendor ICD), so a screen without it - Turnip, a desktop GPU - never opens the DSO's table for a
-+ * decision, and nothing here changes what such a screen does.
++ * Both ends are in this libgallium, so this is a plain table with a lock: one definition, no version, no load-time
++ * check.  A dma-buf's (st_dev, st_ino) is the key - it is the same for every dup of the buffer, which is what makes a
++ * lookup work across DRI3, SCM_RIGHTS and a driver's own dup.
 + */
-+#ifndef XDESK_AHB_REGISTRY_H
-+#define XDESK_AHB_REGISTRY_H
-+
 +#include <stdbool.h>
-+#include <stdint.h>
 +#include <stdio.h>
 +#include <stdlib.h>
++#include <string.h>
++#include <sys/stat.h>
++#include <unistd.h>
 +
 +#include "util/macros.h"
 +#include "util/simple_mtx.h"
-+#include "util/u_dl.h"
++#include "util/xdesk_ahb.h"
 +
-+#define XDESK_AHB_DESC_VERSION 1
++#define MAX_ENTRIES 64
 +
-+#define XDESK_AHB_PATH "/usr/lib/xdesk/hwvideo/libxdesk-ahbfd.so"
-+
-+/* What a call reports; negative values are the DSO's own reasons, not errno. */
-+#define XDESK_AHB_ENOENT (-2)
-+#define XDESK_AHB_EBADF  (-3)
-+#define XDESK_AHB_EINVAL (-4)
-+#define XDESK_AHB_ENOSPC (-5)
-+
-+struct xdesk_ahb_desc {
-+   uint32_t version;
-+   uint32_t width;
-+   uint32_t height;
-+   uint32_t format;          /* HAL_PIXEL_FORMAT_* */
-+   uint64_t usage;
-+   uint32_t planes;
-+   uint32_t stride[4];       /* bytes between rows, per plane */
-+   uint32_t offset[4];       /* bytes from the start of the mapping, per plane */
-+   uint32_t pixel_stride[4]; /* bytes between neighbouring samples; 0 = packed */
-+   uint32_t reserved[3];
++struct entry {
++   bool used;
++   unsigned long long dev;
++   unsigned long long ino;
++   unsigned long long size;
++   void *ahb;
++   struct xdesk_ahb_desc desc;
 +};
 +
-+_Static_assert(sizeof(struct xdesk_ahb_desc) == 88, "struct xdesk_ahb_desc is the ABI shared with libxdesk-ahbfd.so");
++static struct entry entries[MAX_ENTRIES];
++static simple_mtx_t lock = SIMPLE_MTX_INITIALIZER;
 +
-+struct xdesk_ahb_api {
-+   int  (*abi)(void);
-+   int  (*desc_size)(void);
-+   int  (*register_fd)(int fd, const struct xdesk_ahb_desc *desc, void *ahb);
-+   int  (*lookup)(int fd, struct xdesk_ahb_desc *desc, void **ahb);
-+   void (*forget)(void *ahb);
-+   int  (*known)(unsigned long long *dev, unsigned long long *ino, int max);
-+};
-+
-+static inline const struct xdesk_ahb_api *
-+xdesk_ahb_api_get(void)
++/* XDESK_AHB_DEBUG=1 adds one line per registration, lookup and release: it is how a run says which route the frames
++ * took (linux/hwvideo/phone-check.sh reads them).  It changes no behaviour. */
++static bool
++debug_on(void)
 +{
-+   static simple_mtx_t lock = SIMPLE_MTX_INITIALIZER;
-+   static struct xdesk_ahb_api api;
-+   static int state; /* 0: not tried, 1: ready, -1: absent or not ours */
++   static int on = -1;
 +
-+   if (state)
-+      return state > 0 ? &api : NULL;
++   if (on < 0) {
++      const char *e = getenv("XDESK_AHB_DEBUG");
++      on = e && *e && strcmp(e, "0") != 0;
++   }
++   return on;
++}
++
++static bool
++identify(int fd, unsigned long long *dev, unsigned long long *ino, unsigned long long *size)
++{
++   struct stat st;
++
++   if (fd < 0 || fstat(fd, &st) != 0)
++      return false;
++   *dev = (unsigned long long)st.st_dev;
++   *ino = (unsigned long long)st.st_ino;
++   *size = (unsigned long long)st.st_size;
++   return true;
++}
++
++int
++xdesk_ahb_register(int fd, const struct xdesk_ahb_desc *desc, void *ahb)
++{
++   unsigned long long dev, ino, size;
++   int slot = -1, free_slot = -1;
++
++   if (!ahb || !identify(fd, &dev, &ino, &size))
++      return -1;
 +
 +   simple_mtx_lock(&lock);
-+   if (!state) {
-+      const char *path = getenv("XDESK_AHB_REGISTRY");
-+      struct util_dl_library *lib = util_dl_open(path && *path ? path : XDESK_AHB_PATH);
-+      if (lib) {
-+         api.abi = (int (*)(void))util_dl_get_proc_address(lib, "xdesk_ahb_abi");
-+         api.desc_size = (int (*)(void))util_dl_get_proc_address(lib, "xdesk_ahb_desc_size");
-+         api.register_fd = (int (*)(int, const struct xdesk_ahb_desc *, void *))
-+            util_dl_get_proc_address(lib, "xdesk_ahb_register");
-+         api.lookup = (int (*)(int, struct xdesk_ahb_desc *, void **))
-+            util_dl_get_proc_address(lib, "xdesk_ahb_lookup");
-+         api.forget = (void (*)(void *))util_dl_get_proc_address(lib, "xdesk_ahb_forget");
-+         api.known = (int (*)(unsigned long long *, unsigned long long *, int))
-+            util_dl_get_proc_address(lib, "xdesk_ahb_known");
-+         if (api.abi && api.desc_size && api.register_fd && api.lookup && api.forget && api.known &&
-+             api.abi() == XDESK_AHB_DESC_VERSION &&
-+             api.desc_size() == (int)sizeof(struct xdesk_ahb_desc)) {
-+            state = 1;
-+         } else {
-+            fprintf(stderr, "zink: %s is not the ABI this build was made for (version %d, %d bytes)\n",
-+                    path && *path ? path : XDESK_AHB_PATH,
-+                    api.abi ? api.abi() : -1, api.desc_size ? api.desc_size() : -1);
-+            state = -1;
-+         }
-+         /* The handle stays open: the table has to outlive this load. */
-+      } else {
-+         state = -1;
++   for (int i = 0; i < MAX_ENTRIES; i++) {
++      if (!entries[i].used) {
++         if (free_slot < 0)
++            free_slot = i;
++         continue;
 +      }
++      if (entries[i].dev == dev && entries[i].ino == ino) {
++         slot = i;
++         break;
++      }
++   }
++   /* One fd of a handle that is already registered under another fd: nothing new to say. */
++   if (slot < 0) {
++      for (int i = 0; i < MAX_ENTRIES; i++)
++         if (entries[i].used && entries[i].ahb == ahb) {
++            slot = i;
++            break;
++         }
++   }
++   if (slot < 0)
++      slot = free_slot;
++   if (slot < 0) {
++      simple_mtx_unlock(&lock);
++      return -1;
++   }
++
++   entries[slot].used = true;
++   entries[slot].dev = dev;
++   entries[slot].ino = ino;
++   entries[slot].size = size;
++   entries[slot].ahb = ahb;
++   if (desc)
++      entries[slot].desc = *desc;
++   else
++      memset(&entries[slot].desc, 0, sizeof(entries[slot].desc));
++   simple_mtx_unlock(&lock);
++
++   if (debug_on())
++      fprintf(stderr, "xdesk-ahb: register %p %ux%u format=%#x stride=%u offset=%u dev=%llu ino=%llu size=%llu\n",
++              ahb, desc ? desc->width : 0, desc ? desc->height : 0, desc ? desc->format : 0,
++              desc ? desc->stride[0] : 0, desc ? desc->offset[0] : 0, dev, ino, size);
++   return 0;
++}
++
++void *
++xdesk_ahb_lookup(int fd, struct xdesk_ahb_desc *desc)
++{
++   unsigned long long dev, ino, size;
++   void *ahb = NULL;
++
++   if (!identify(fd, &dev, &ino, &size))
++      return NULL;
++
++   simple_mtx_lock(&lock);
++   for (int i = 0; i < MAX_ENTRIES; i++) {
++      if (!entries[i].used || entries[i].dev != dev || entries[i].ino != ino)
++         continue;
++      if (desc)
++         *desc = entries[i].desc;
++      ahb = entries[i].ahb;
++      break;
 +   }
 +   simple_mtx_unlock(&lock);
 +
-+   return state > 0 ? &api : NULL;
++   if (debug_on())
++      fprintf(stderr, "xdesk-ahb: lookup fd=%d dev=%llu ino=%llu size=%llu: %s\n",
++              fd, dev, ino, size, ahb ? "hit" : "miss");
++   return ahb;
 +}
 +
-+/* Is there a table at all?  A screen may offer AHB import only if the producer could have filled one. */
-+static inline bool
-+xdesk_ahb_available(void)
-+{
-+   return xdesk_ahb_api_get() != NULL;
-+}
-+
-+/* Which AHB is this fd, if any.  The pointer is borrowed: import it now, do not cache it. */
-+static inline void *
-+xdesk_ahb_lookup_fd(int fd, struct xdesk_ahb_desc *desc)
-+{
-+   const struct xdesk_ahb_api *api = xdesk_ahb_api_get();
-+   void *ahb = NULL;
-+
-+   if (!api)
-+      return NULL;
-+   return api->lookup(fd, desc, &ahb) == 0 ? ahb : NULL;
-+}
-+
-+static inline int
-+xdesk_ahb_register_fd(int fd, const struct xdesk_ahb_desc *desc, void *ahb)
-+{
-+   const struct xdesk_ahb_api *api = xdesk_ahb_api_get();
-+
-+   return api ? api->register_fd(fd, desc, ahb) : XDESK_AHB_ENOENT;
-+}
-+
-+static inline void
++void
 +xdesk_ahb_forget(void *ahb)
 +{
-+   const struct xdesk_ahb_api *api = xdesk_ahb_api_get();
++   if (!ahb)
++      return;
 +
-+   if (api && ahb)
-+      api->forget(ahb);
++   simple_mtx_lock(&lock);
++   for (int i = 0; i < MAX_ENTRIES; i++) {
++      if (!entries[i].used || entries[i].ahb != ahb)
++         continue;
++      if (debug_on())
++         fprintf(stderr, "xdesk-ahb: forget %p (dev=%llu ino=%llu)\n", ahb, entries[i].dev, entries[i].ino);
++      memset(&entries[i], 0, sizeof(entries[i]));
++   }
++   simple_mtx_unlock(&lock);
 +}
 +
-+/* The one line a miss deserves: which (dev, ino) pairs the table does know.  Returns the length written. */
-+static inline int
++int
++xdesk_ahb_known(unsigned long long *dev, unsigned long long *ino, int max)
++{
++   int n = 0;
++
++   simple_mtx_lock(&lock);
++   for (int i = 0; i < MAX_ENTRIES && n < max; i++) {
++      if (!entries[i].used)
++         continue;
++      dev[n] = entries[i].dev;
++      ino[n] = entries[i].ino;
++      n++;
++   }
++   simple_mtx_unlock(&lock);
++   return n;
++}
++
++int
 +xdesk_ahb_describe_known(char *buf, size_t size)
 +{
-+   const struct xdesk_ahb_api *api = xdesk_ahb_api_get();
 +   unsigned long long dev[8], ino[8];
-+   int n, len = 0;
++   int n, len;
 +
-+   if (!api || !size)
++   if (!buf || !size)
 +      return 0;
-+   n = api->known(dev, ino, ARRAY_SIZE(dev));
++   n = xdesk_ahb_known(dev, ino, ARRAY_SIZE(dev));
 +   len = snprintf(buf, size, "%d fd(s) registered", n);
 +   for (int i = 0; i < n && (size_t)len < size; i++)
 +      len += snprintf(buf + len, size - len, " %llu:%llu", dev[i], ino[i]);
 +   return len;
 +}
+diff --git a/src/util/xdesk_ahb.h b/src/util/xdesk_ahb.h
+new file mode 100644
+index 00000000..0597e071
+--- /dev/null
++++ b/src/util/xdesk_ahb.h
+@@ -0,0 +1,58 @@
++/* SPDX-License-Identifier: MIT */
++/*
++ * Which dma-buf is which AHardwareBuffer: one table, for the VA bridge (which makes them) and for zink (which imports
++ * them).
++ *
++ * The vendor Vulkan driver - the Qualcomm ICD - imports AHardwareBuffers and has no dma-buf import at all, so a frame
++ * that is to become a texture on it has to be an AHardwareBuffer. The VA bridge allocates its surfaces as
++ * AHardwareBuffers (frontends/va/tva_bridge.c) and registers the fd it exports here; zink looks the fd up by
++ * (st_dev, st_ino), which a dma-buf keeps across every dup (DRI3, SCM_RIGHTS, a driver's own dup), and imports the
++ * AHardwareBuffer instead of a dma-buf it cannot import (drivers/zink/zink_resource.c).
++ *
++ * This is a table inside libgallium, not a shared object of its own: a session runs one libgallium, so the producer
++ * and the consumer are the same library - one table, no ABI version to check and no dlopen by absolute path.
++ *
++ * Lifetime: an entry holds a *borrowed* pointer. The producer owns the AHardwareBuffer and calls xdesk_ahb_forget()
++ * before releasing it; until then a consumer that imports the AHB (vkAllocateMemory with
++ * VkImportAndroidHardwareBufferInfoANDROID) takes its own reference inside the driver, so it only needs the pointer to
++ * be valid for the duration of that call. A consumer therefore imports immediately after a hit and does not cache.
++ */
++#ifndef XDESK_AHB_H
++#define XDESK_AHB_H
 +
-+#endif /* XDESK_AHB_REGISTRY_H */
++#include <stddef.h>
++#include <stdint.h>
++
++/* The buffer as the platform's allocator describes it: AHardwareBuffer_describe() plus the planes
++ * AHardwareBuffer_lockPlanes() reports.  The producer fills it in per registered fd; a consumer that wants the geometry
++ * rather than just the handle asks for it in xdesk_ahb_lookup(). */
++struct xdesk_ahb_desc {
++   uint32_t width;
++   uint32_t height;
++   uint32_t format;          /* HAL_PIXEL_FORMAT_*: 1 RGBA_8888, 5 BGRA_8888, 0x38 R8, 0x10e RG_88, 0x23 YCbCr_420_888 */
++   uint32_t planes;
++   uint64_t usage;           /* AHARDWAREBUFFER_USAGE_* */
++   uint32_t stride[4];       /* bytes between rows, per plane */
++   uint32_t offset[4];       /* bytes from the start of the mapping, per plane */
++   uint32_t pixel_stride[4]; /* bytes between neighbouring samples in a plane; 0 = packed */
++};
++
++
++/* Producer side: this fd's dma-buf object now *is* this AHardwareBuffer.  Returns 0, or -1 when the fd cannot be
++ * identified or the table is full - in which case the client's import will not find it, and the one log line zink
++ * prints for a miss names the fds that are registered.  @desc is what the allocator says the buffer is: it is kept
++ * with the entry, so a consumer that asks for it learns the geometry the producer measured, not a guess. */
++int xdesk_ahb_register(int fd, const struct xdesk_ahb_desc *desc, void *ahb);
++
++/* Consumer side: the AHardwareBuffer this fd belongs to, or NULL.  @desc (may be NULL) receives the registered
++ * geometry. */
++void *xdesk_ahb_lookup(int fd, struct xdesk_ahb_desc *desc);
++
++/* Drop every fd registered for this AHardwareBuffer (before AHardwareBuffer_release). */
++void xdesk_ahb_forget(void *ahb);
++
++/* The (dev, ino) pairs the table holds, and the one line a miss deserves: "2 fd(s) registered 9:683199 9:683201". */
++int xdesk_ahb_known(unsigned long long *dev, unsigned long long *ino, int max);
++int xdesk_ahb_describe_known(char *buf, size_t size);
++
++#endif /* XDESK_AHB_H */

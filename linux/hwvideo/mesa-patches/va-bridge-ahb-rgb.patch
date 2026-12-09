@@ -1,5 +1,5 @@
 diff --git a/src/gallium/frontends/va/tva_bridge.c b/src/gallium/frontends/va/tva_bridge.c
-index dde88b47..51299a91 100644
+index 6f3c4aec..77f84dd5 100644
 --- a/src/gallium/frontends/va/tva_bridge.c
 +++ b/src/gallium/frontends/va/tva_bridge.c
 @@ -60,6 +60,7 @@
@@ -10,9 +10,7 @@ index dde88b47..51299a91 100644
  #include <errno.h>
  #include <dirent.h>
  #include <fcntl.h>
-@@ -85,12 +86,14 @@
- #include "c11/threads.h"
- #include "util/cnd_monotonic.h"
+@@ -87,10 +88,12 @@
  #include "util/format/u_format.h"
  #include "util/os_misc.h"
  #include "util/os_time.h"
@@ -21,11 +19,11 @@ index dde88b47..51299a91 100644
  #include "util/u_debug.h"
  #include "util/u_memory.h"
  #include "util/u_video.h"
-+#include "util/xdesk_ahb_registry.h"
++#include "util/xdesk_ahb.h"
  #include "vl/vl_video_buffer.h"
  #include "vl/vl_compositor_proc.h"
  #include "vl/vl_winsys.h"
-@@ -1330,6 +1333,335 @@ tva_alloc_dmabuf(size_t size)
+@@ -1333,6 +1336,332 @@ tva_alloc_dmabuf(size_t size)
     return (int)alloc.fd;
  }
  
@@ -45,9 +43,8 @@ index dde88b47..51299a91 100644
 + *             client both need (the VideoProc renders into it through KGSL, which does not consult the usage word);
 + *   import    fd[0] into the bridge's own freedreno/KGSL screen, exactly as the dma-heap buffer was imported, so
 + *             every existing copy/export/render path works unchanged;
-+ *   register  (st_dev, st_ino) of that fd -> the AHardwareBuffer in the session's table (libxdesk-ahbfd.so,
-+ *             util/xdesk_ahb_registry.h), which is how the client's zink - a different libgallium, see that header -
-+ *             learns that this fd can be imported after all.
++ *   register  (st_dev, st_ino) of that fd -> the AHardwareBuffer in the session's fd table (util/xdesk_ahb.h, the
++ *             same libgallium), which is how the client's zink learns that this fd can be imported after all.
 + *
 + * The export does not change: KGSL hands back a dup of the same dma-buf (kgsl_bo_dmabuf), so the fd Chrome gets over
 + * DRI3 is the AHardwareBuffer's own fd, with the stride the allocator chose.  The X server maps it as it mapped the
@@ -283,7 +280,6 @@ index dde88b47..51299a91 100644
 +
 +    /* Register before the buffer is handed out: a client may import the first frame before this function returns. */
 +    memset(&desc, 0, sizeof(desc));
-+    desc.version = XDESK_AHB_DESC_VERSION;
 +    desc.width = hal.width;
 +    desc.height = hal.height;
 +    desc.format = hal.format;
@@ -292,9 +288,8 @@ index dde88b47..51299a91 100644
 +    desc.stride[0] = stride;
 +    desc.offset[0] = 0;
 +    desc.pixel_stride[0] = 4;
-+    if (xdesk_ahb_register_fd(handle->data[0], &desc, ahb) != 0)
-+        fprintf(stderr, "tva: the fd -> AHardwareBuffer table is not there (%s): this frame will not be importable\n",
-+                XDESK_AHB_PATH);
++    if (xdesk_ahb_register(handle->data[0], &desc, ahb) != 0)
++        fprintf(stderr, "tva: the fd -> AHardwareBuffer table is full: this frame will not be importable\n");
 +
 +    /* The contract the consumer relies on: the fd the client gets back is the AHardwareBuffer's own dma-buf, because
 +     * that identity is the key the table is read by.  Compared as (st_dev, st_ino) - the table's own key - and not
@@ -311,7 +306,7 @@ index dde88b47..51299a91 100644
 +        if (fstat(handle->data[0], &ahb_stat) != 0 || fstat(check.handle, &exported_stat) != 0 ||
 +            ahb_stat.st_dev != exported_stat.st_dev || ahb_stat.st_ino != exported_stat.st_ino) {
 +            static bool said;
-+            xdesk_ahb_register_fd(check.handle, &desc, ahb);
++            xdesk_ahb_register(check.handle, &desc, ahb);
 +            if (!said) {
 +                said = true;
 +                fprintf(stderr, "tva: the resource's dma-buf is not the AHardwareBuffer's fd for this AHB "
@@ -361,7 +356,9 @@ index dde88b47..51299a91 100644
  /* Allocate a linear NV12 buffer backed by one dma-buf and import each plane
   * as a separate Gallium resource with an explicit offset.  The resources
   * intentionally have independent KGSL BO wrappers, but their exported FDs
-@@ -4873,4 +5205,12 @@ tva_pipe_create_video_buffer(struct pipe_context *context,
+@@ -5048,6 +5377,14 @@ tva_pipe_create_video_buffer(struct pipe_context *context,
+                 templat ? templat->width : 0, templat ? templat->height : 0,
+                 templat ? templat->bind : 0);
  #if defined(__linux__)
 +    /* Chrome's RGB32 output surfaces: an AHardwareBuffer in a vendor session, so the client's zink can import what it
 +     * exports ("AHardwareBuffer output surfaces" above).  Anything this does not take - NV12, no allocator in the

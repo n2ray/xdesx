@@ -1,15 +1,15 @@
 #!/bin/sh
 # XDesk's hardware video decoding, built into an xdesk-core package tree: build.sh PACKAGE_ROOT
 #
-# Two DSOs, both for every program in the system rather than for one:
+# One DSO, for every program in the system rather than for one:
 #   usr/lib/xdesk/libdrm/libdrm.so.2            libdrm that knows the phone's GPU node (libdrm-compat.c); the
 #                                               directory is named first in /etc/ld.so.conf.d/00-xdesk-hwvideo.conf
-#   usr/lib/xdesk/hwvideo/libxdesk-ahbfd.so     the fd -> AHardwareBuffer table (xdesk-ahbfd.c): the VA bridge fills it,
-#                                               zink reads it; loaded by absolute path from libgallium, so this path is
-#                                               the ABI (linux/hwvideo/mesa-patches/zink-ahb-import.patch)
-#   usr/include/xdesk/xdesk-ahbfd.h             that DSO's ABI, for a probe that has to register an AHB by hand
 #
-# The VA-API driver is not built here any more, and neither is a facade around one: the phone has one Mesa, and libva's
+# The fd -> AHardwareBuffer table is not one of them any more: it lives in the libgallium the VA bridge and zink are
+# both in (linux/hwvideo/mesa-patches/zink-ahb-import.patch, src/util/xdesk_ahb.c), so there is no second copy of it to
+# load by absolute path.
+#
+# The VA-API driver is not built here either, and neither is a facade around one: the phone has one Mesa, and libva's
 # driver (dri/termuxva_drv_video.so, and kgsl_drv_video.so beside it) is a symlink into its libgallium - the file the
 # desktop's GL is (linux/hwvideo/build-mesa.sh, mesa-filelist.txt).
 # Run in an arm64 Ubuntu 26.04 (build-debs.sh): needs a C compiler and libdrm-dev.
@@ -34,9 +34,4 @@ install -d "$root/usr/lib/xdesk/libdrm"
 compile $drm_cflags "$src/libdrm-compat.c" -L"$work" -Wl,--no-as-needed -lforward -ldl \
     -Wl,-soname,libdrm.so.2 -o "$root/usr/lib/xdesk/libdrm/libdrm.so.2"
 
-# The fd -> AHardwareBuffer table, and the header that says what it is.  libgallium dlopens this path, so it is an
-# absolute-path ABI: /usr/lib/xdesk/hwvideo/libxdesk-ahbfd.so (its own comment says why a DSO and not a static).
-install -d "$root/usr/lib/xdesk/hwvideo" "$root/usr/include/xdesk"
-compile -Wl,-soname,libxdesk-ahbfd.so -o "$root/usr/lib/xdesk/hwvideo/libxdesk-ahbfd.so" "$src/xdesk-ahbfd.c"
-install -m 644 "$src/xdesk-ahbfd.h" "$root/usr/include/xdesk/xdesk-ahbfd.h"
-echo "hwvideo: libdrm.so.2, libxdesk-ahbfd.so"
+echo "hwvideo: libdrm.so.2"

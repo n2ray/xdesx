@@ -24,8 +24,8 @@
 #   zink-timestamp-without-the-gpu a timestamp the driver cannot read (KGSL's device counter) is said once and answered
 #                                  from the host clock, not 60 times a second as an error line and a stack value
 #   zink-kms-handle-without-prime  no drmPrimeFDToHandle on KGSL, which has dma-bufs and no GEM handles
-#   zink-ahb-import                an AHardwareBuffer as a dma-buf, and zink importing one: through the fd table
-#                                  xdesk-core's libxdesk-ahbfd.so holds; says dma-buf import only where there is none
+#   zink-ahb-import                an AHardwareBuffer as a dma-buf, and zink importing one: through the fd table this
+#                                  same libgallium holds (src/util/xdesk_ahb.c); says dma-buf import only where there is none
 #   zink-drirc-chromium            Chrome's GPU process: ANGLE takes the PCI vendor id for the GPU's vendor (0x5143,
 #                                  which XDesk presents so Chrome's VA-API scan and libdrm agree), turns on
 #                                  explicitFragmentLocations and miscompiles Skia's dual-source shaders into a link
@@ -70,7 +70,7 @@ out=$1
 # The upstream build this is, and this build's own name (what xdesk-gpu's MESA_ID/MESA_URL name)
 SOURCE=b84f02a4514983ea9b2d96971cde72720c377320
 RELEASE=27.0.0-devel-20261025-r2
-REVISION=xdesk7
+REVISION=xdesk8
 name=mesa-for-android-container_${RELEASE}-${REVISION}_ubuntu_resolute_arm64
 patches="zink-window-blits zink-cubemap-cfg zink-cube-sampler-bind
          zink-dmabuf-semaphore-guard zink-timestamp-without-the-gpu zink-kms-handle-without-prime
