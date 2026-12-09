@@ -46,9 +46,10 @@ A phone's defaults kill a desktop that nobody is looking at, in two independent 
    back, and `Background.childProcesses()` reports `ON`/`OFF`/`UNKNOWN` from what the system actually says.
 
    It is deliberately **not** frozen with `device_config set_sync_disabled_for_tests persistent`, which would stop
-   *every* remote-config update on the user's phone: the limit is re-applied at each app start and after each desktop
-   start (`Background.ensureExemptions`), which is free when it is still in force. The desktop only exists while the
-   app runs, so a value a reboot or a remote config takes back is restored before the session needs it.
+   *every* remote-config update on the user's phone. Instead `Background.ensureExemptions` — at every app start and after
+   every desktop start — reads the limit and writes only when the reported value is below what a desktop needs (any real
+   session has more processes than the default 32), then logs the before and after once: a phone that is already fine
+   costs one read and no write.
 
    Where the app cannot do it (no shell, refused), the page opens Developer options at AOSP's switch and says so. The
    user sees one screen: **devices › built-in Linux › Background & power**.

@@ -137,22 +137,16 @@ final class Background {
      * setting untouched), the global setting second (AOSP). Never both silently: the log says which one took.
      *
      * <p>Deliberately no {@code device_config set_sync_disabled_for_tests persistent}: that would freeze every
-     * DeviceConfig namespace on the user's phone, not only this one. The limit is therefore re-applied at each app start
-     * ({@link #ensureExemptions}) — the desktop only exists while the app runs, so a value a remote config resets is
-     * put back before the session needs it.
+     * DeviceConfig namespace on the user's phone, not only this one. The limit is therefore raised again whenever a
+     * phone's value is below what a desktop needs ({@link #ensureExemptions}), which the app reads at every start.
      */
     static State applyChildProcessExemption(Context c, StringBuilder detail) {
         State before = childProcesses(c);
-        boolean wroteFlag = false, wroteLimit = false;
-        String limitOut = ShellActivation.get(c).execAsShell(
-                "/system/bin/device_config put activity_manager max_phantom_processes " + HUGE + "; "
-                + "/system/bin/device_config get activity_manager max_phantom_processes");
-        if (limitOut != null) {
-            wroteLimit = true;
-            if (detail != null) detail.append("device_config max_phantom_processes=").append(tail(limitOut, 80)).append(' ');
-        }
+        boolean wroteLimit = raiseLimit(c), wroteFlag = false;
         // The limit is what the system enforces next: read it back rather than trust the write
         readPhantomLimit(c);
+        if (detail != null) detail.append("device_config max_phantom_processes=")
+                .append(wroteLimit ? phantomLimit() : "unreachable").append(' ');
         // AOSP's switch, and the only thing some ROMs honour. Written only when the limit path is not available or did
         // not make the exemption visible: on HyperOS this key is not read at all, so it stays as the ROM left it.
         if (childProcesses(c) != State.ON) {
@@ -180,15 +174,25 @@ final class Background {
     }
 
     /**
-     * Puts the child-process exemption back if the phone lost it (a reboot, a remote config, an OEM cleaner): called at
-     * every app start and after a desktop start, off the main thread. Silent and cheap when it is already in force —
-     * one settings read, no shell.
+     * Puts the child-process limit back where a desktop needs it — a reboot, a remote config or an OEM cleaner can take
+     * it away. Called at every app start and after every desktop start, off the main thread: one shell read when the
+     * phone is already above it, and the write (with one line: before -> after) only when the value is below it.
      */
     static void ensureExemptions(Context c) {
-        if (childProcesses(c) == State.ON) return;
-        StringBuilder detail = new StringBuilder();
-        State after = applyChildProcessExemption(c, detail);
-        Log.i(TAG, "exemptions checked at start: child processes " + after + " (" + detail + ")");
+        int before = readPhantomLimit(c);
+        // Below 0: no shell to ask with, so nothing can be written either. RAISED is what a desktop needs.
+        if (before < 0 || before >= RAISED) return;
+        raiseLimit(c);
+        Log.i(TAG, "child-process limit: " + before + " -> " + readPhantomLimit(c));
+    }
+
+    /**
+     * {@code device_config put activity_manager max_phantom_processes}, which only the shell user may do. False when no
+     * shell server answered: the caller then has the global setting or the Developer options screen.
+     */
+    private static boolean raiseLimit(Context c) {
+        return ShellActivation.get(c).execAsShell(
+                "/system/bin/device_config put activity_manager max_phantom_processes " + HUGE) != null;
     }
 
     /** The exact line a page or a log shows: what is missing, in the phone's own terms. */
@@ -293,10 +297,5 @@ final class Background {
         } catch (java.io.IOException | RuntimeException e) {
             return -1;
         }
-    }
-
-    private static String tail(String s, int max) {
-        String t = s.replace('\n', ' ').trim();
-        return t.length() <= max ? t : t.substring(t.length() - max);
     }
 }
