@@ -80,6 +80,25 @@ driver_name() {
     esac
 }
 
+# glxtest answers with a key on one line and its value on the next (record_value() writes "KEY\nVALUE\n" in
+# toolkit/xre/gfxtest/glxtest.cpp, for the GL probe and the VA-API one alike), so a run reads as "DRM_RENDERDEVICE"
+# "/dev/dri/renderD128" and "VAAPI_SUPPORTED" "TRUE".  Read the pairs - by the names Firefox's own parser knows
+# (widget/gtk/GfxInfo.cpp), because a value can be "EGL" or "TRUE" and a bare token would otherwise pass for a key.
+# A "KEY=value" grep reads the keys and never a value (round 30's bug; round 33 found the same one in h)s VA-API test,
+# where it made a passing test a FAIL with an empty reason).
+gfxtest_pairs() {
+    awk '
+        BEGIN {
+            n = split("VENDOR RENDERER VERSION TFP DRI_DRIVER DRM_RENDERDEVICE TEST_TYPE DDX_DRIVER " \
+                      "MESA_VENDOR_ID MESA_DEVICE_ID MESA_ACCELERATED MESA_VRAM PCI_VENDOR_ID PCI_DEVICE_ID " \
+                      "VAAPI_SUPPORTED VAAPI_HWCODECS VULKAN_SUPPORTED", names, " ")
+            for (i = 1; i <= n; i++) key_name[names[i]] = 1
+        }
+        key_name[$1] && NF == 1 { if (key != "") print key "="; key = $1; next }
+        key != ""               { print key "=" $0; key = "" }
+    ' "$1"
+}
+
 # a) The one Mesa: libva's driver and the GL driver are one file.
 echo
 echo "a) one Mesa"
@@ -271,22 +290,7 @@ elif [ -z "$display" ]; then
     note "h) no DISPLAY: skipped"
 else
     DISPLAY="$display" MOZ_GFX_DEBUG=1 timeout 60 "$gfxtest" glx >"$work/ffglx.log" 2>&1
-    # glxtest answers with a key on one line and its value on the next (record_value() writes "KEY\nVALUE\n" in
-    # toolkit/xre/gfxtest/glxtest.cpp), so a run reads as "DRM_RENDERDEVICE" "/dev/dri/renderD128".  This check
-    # grepped "DRM_RENDERDEVICE /dev/dri/renderD128" on one line until round 30 and could never match: the keys it
-    # found were the whole answer, the values were on the lines in between.  Read the pairs - by the names Firefox's
-    # own parser knows (widget/gtk/GfxInfo.cpp), because a value can be "EGL" or "TRUE" and a bare token would
-    # otherwise pass for a key.
-    pairs=$(awk '
-        BEGIN {
-            n = split("VENDOR RENDERER VERSION TFP DRI_DRIVER DRM_RENDERDEVICE TEST_TYPE DDX_DRIVER " \
-                      "MESA_VENDOR_ID MESA_DEVICE_ID MESA_ACCELERATED MESA_VRAM PCI_VENDOR_ID PCI_DEVICE_ID " \
-                      "VAAPI_SUPPORTED VULKAN_SUPPORTED", names, " ")
-            for (i = 1; i <= n; i++) key_name[names[i]] = 1
-        }
-        key_name[$1] && NF == 1 { if (key != "") print key "="; key = $1; next }
-        key != ""               { print key "=" $0; key = "" }
-    ' "$work/ffglx.log")
+    pairs=$(gfxtest_pairs "$work/ffglx.log")
     echo "$pairs" | grep -E '^(TEST_TYPE|DRM_RENDERDEVICE|DRI_DRIVER|RENDERER)=' | head -6 | evidence
     test_type=$(echo "$pairs" | sed -n 's/^TEST_TYPE=//p' | head -1)
     node=$(echo "$pairs" | sed -n 's/^DRM_RENDERDEVICE=//p' | tail -1)
@@ -294,10 +298,18 @@ else
         pass "h) the EGL probe reached the device ($node)"
         [ "$node" = /dev/dri/renderD128 ] ||
             note "h) Firefox renders on $node, not on the node the container presents (/dev/dri/renderD128)"
-        DISPLAY="$display" timeout 60 "$gfxtest" vaapi -d "$node" >"$work/ffva.log" 2>&1
-        grep -q 'VAAPI_SUPPORTED=TRUE' "$work/ffva.log" && pass "h) Firefox's VA-API test: TRUE" ||
-            { fail "h) Firefox's VA-API test did not pass on $node:"
-              grep -E '^(ERROR|VAAPI_SUPPORTED)=' "$work/ffva.log" | head -4 | evidence; }
+        # MOZ_GFX_DEBUG=1 for the reason on failure as well: vaapitest's own lines ("vaInitialize failed N", the
+        # driver's error) are log(), not record_*(), so without it a failing run says nothing at all - a FAIL with
+        # no reason after it, which is what this check printed before.
+        DISPLAY="$display" MOZ_GFX_DEBUG=1 timeout 60 "$gfxtest" vaapi -d "$node" >"$work/ffva.log" 2>&1
+        status=$?
+        va_supported=$(gfxtest_pairs "$work/ffva.log" | sed -n 's/^VAAPI_SUPPORTED=//p' | head -1)
+        if [ "$va_supported" = TRUE ]; then
+            pass "h) Firefox's VA-API test: TRUE ($(gfxtest_pairs "$work/ffva.log" | sed -n 's/^VAAPI_HWCODECS=//p' | head -1) = the codecs it may decode)"
+        else
+            fail "h) Firefox's VA-API test did not pass on $node (exit $status, VAAPI_SUPPORTED=${va_supported:-none}):"
+            evidence "$work/ffva.log"
+        fi
     else
         fail "h) the EGL probe recorded no render node (the EGL display, the ES3 context or the device query failed):"
         echo "$pairs" | grep -E '^(TEST_TYPE|DRM_RENDERDEVICE|DRI_DRIVER|ERROR|WARNING)=' | head -8 | evidence
@@ -318,7 +330,7 @@ elif [ -z "$display" ]; then
 elif [ ! -r "$clip" ]; then
     note "i) no $clip (set XDESK_CLIP)"
 else
-    DMD_VA_LOG=1 TERMUX_VA_X11_DRI3=1 timeout 90 vlc -vv --play-and-exit --run-time=8 "$clip" >"$work/vlc.log" 2>&1
+    DMD_VA_LOG=1 timeout 90 vlc -vv --play-and-exit --run-time=8 "$clip" >"$work/vlc.log" 2>&1
     status=$?
     converter=$(grep -m1 -E 'using glconv module "glconv_vaapi_x11"' "$work/vlc.log")
     hwdecode=$(grep -m1 -iE 'Using .* for hardware decoding' "$work/vlc.log")
