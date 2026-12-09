@@ -137,7 +137,7 @@ else
         fail "1) xdesk-core is ${core:-missing}, this app needs $need_version (a desktop without its side of the system)"
     fi
     case $(f "$s" mesa) in
-        pinned) pass "1) exactly one Mesa, recorded in /var/lib/xdesk/gpu, and Ubuntu's pinned (docs/MESA.md)" ;;
+        pinned) pass "1) exactly one Mesa, recorded in /var/lib/xdesk/gpu, and Ubuntu's pinned (/etc/apt/preferences.d/xdesk-mesa)" ;;
         *) fail "1) /etc/apt/preferences.d/xdesk-mesa is missing: Ubuntu's Mesa is free to overwrite the pinned driver" ;;
     esac
     case $(f "$s" gpu) in

@@ -35,7 +35,7 @@ final class SystemHealth {
     final String core;
     /** The driver recorded by xdesk-gpu ("mesa 2026-…-xdesk6"), "" when none. */
     final String gpu;
-    /** True when Ubuntu's Mesa packages are pinned (the security trade-off, docs/MESA.md). */
+    /** True when Ubuntu's Mesa packages are pinned, in /etc/apt/preferences.d/xdesk-mesa (written by xdesk-gpu). */
     final boolean mesaPinned;
 
     private SystemHealth(int packages, int broken, int journal, String core, String gpu, boolean mesaPinned) {
