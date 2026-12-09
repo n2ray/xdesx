@@ -143,8 +143,10 @@ final class BuiltinLinuxPage {
             c.getString(R.string.xd_bl_space_free, BuiltinLinux.size(bl.freeBytes(bl.rootfs))));
         // The shared folder is a second volume on the same phone, with the same limits: what a copy into it costs is
         // what /data has left (survey 5.3, gap 4).
+        java.io.File shared = XdesxFiles.sharedRoot(c);
         s.infoRow(keep, "/mnt/xdesx", null,
-            c.getString(R.string.xd_bl_space_free_note, BuiltinLinux.size(bl.freeBytes(XdesxFiles.sharedRoot(c)))));
+            shared == null ? c.getString(R.string.xd_dev_state_not_running)
+                : c.getString(R.string.xd_bl_space_free_note, BuiltinLinux.size(bl.freeBytes(shared))));
         s.linkRow(keep, c.getString(R.string.xd_bl_log), c.getString(R.string.xd_bl_log_note), "", this::showLog);
         if (idle) {
             // The one thing an uninstall cannot take with it: a copy of /home/xdesk on the phone's own storage.
