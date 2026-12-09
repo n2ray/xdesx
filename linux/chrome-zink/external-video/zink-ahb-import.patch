@@ -1,19 +1,5 @@
-diff --git a/src/gallium/drivers/zink/zink_device_info.py b/src/gallium/drivers/zink/zink_device_info.py
-index 87d94a81..f11a4a2f 100644
---- a/src/gallium/drivers/zink/zink_device_info.py
-+++ b/src/gallium/drivers/zink/zink_device_info.py
-@@ -105,6 +105,9 @@ EXTENSIONS = [
-     Extension("VK_KHR_external_memory_win32"),
-     Extension("VK_KHR_external_semaphore_win32"),
-     Extension("VK_EXT_external_memory_dma_buf"),
-+    # The vendor ICD's way into a dma-buf-like buffer (zink_resource_from_handle, util/xdesk_ahb_registry.h).  Not
-+    # required: a driver without it (Turnip) simply never imports one.
-+    Extension("VK_ANDROID_external_memory_android_hardware_buffer"),
-     Extension("VK_KHR_buffer_device_address",
-               alias="bda",
-               features=True),
 diff --git a/src/gallium/drivers/zink/zink_resource.c b/src/gallium/drivers/zink/zink_resource.c
-index 15b7e640..95776a15 100644
+index 15b7e640..5f3fac39 100644
 --- a/src/gallium/drivers/zink/zink_resource.c
 +++ b/src/gallium/drivers/zink/zink_resource.c
 @@ -21,6 +21,8 @@
@@ -66,7 +52,7 @@ index 15b7e640..95776a15 100644
 +static inline bool
 +zink_screen_imports_ahb(struct zink_screen *screen)
 +{
-+   return screen->info.have_ANDROID_external_memory_android_hardware_buffer &&
++   return screen->have_ahb &&
 +          !screen->info.have_EXT_external_memory_dma_buf &&
 +          xdesk_ahb_available();
 +}
@@ -198,7 +184,7 @@ index 15b7e640..95776a15 100644
 +   if (!init_ici(screen, &ici, templ, templ->bind, 0))
 +      return roc_fail_and_free_object;
 +
-+   result = VKSCR(GetAndroidHardwareBufferPropertiesANDROID)(screen->dev, alloc_info->ahb, &props);
++   result = screen->ahb_props(screen->dev, alloc_info->ahb, &props);
 +   if (result != VK_SUCCESS || !props.memoryTypeBits) {
 +      mesa_loge("ZINK: vkGetAndroidHardwareBufferPropertiesANDROID failed (%d)", (int)result);
 +      return roc_fail_and_free_object;
@@ -240,7 +226,7 @@ index 15b7e640..95776a15 100644
 +      *linear = true;
 +
 +   /* The driver's own numbers for this buffer: nothing is allocated, and the alignment is the buffer's. */
-+   reqs.allocationSize = props.allocationSize;
++   reqs.size = props.allocationSize;
 +   reqs.memoryTypeBits = props.memoryTypeBits;
 +   reqs.alignment = 1;
 +   alloc_info->flags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
@@ -326,7 +312,7 @@ index 15b7e640..95776a15 100644
              mesa_loge("zink: display server doesn't support DRI3 modifiers and driver can't handle INVALID<->LINEAR!");
              return NULL;
 diff --git a/src/gallium/drivers/zink/zink_screen.c b/src/gallium/drivers/zink/zink_screen.c
-index 70806952..4da51282 100644
+index 70806952..49faa3da 100644
 --- a/src/gallium/drivers/zink/zink_screen.c
 +++ b/src/gallium/drivers/zink/zink_screen.c
 @@ -48,6 +48,7 @@
@@ -351,7 +337,7 @@ index 70806952..4da51282 100644
 +       screen->info.have_EXT_external_memory_dma_buf &&
 +       screen->info.have_EXT_queue_family_foreign) {
 +      caps->dmabuf = DRM_PRIME_CAP_IMPORT | DRM_PRIME_CAP_EXPORT;
-+   } else if (screen->info.have_ANDROID_external_memory_android_hardware_buffer && xdesk_ahb_available()) {
++   } else if (screen->have_ahb && xdesk_ahb_available()) {
 +      /* A driver that imports AHardwareBuffers and not dma-bufs - the Qualcomm vendor ICD.  Import only, and only for
 +       * the fds this session's VA bridge registered (zink_resource_from_handle).  This one word is what EGL, gbm and
 +       * the DRI image path read (EGL_EXT_image_dma_buf_import, gbm's has_dmabuf_import, dri2_from_dma_bufs'
@@ -378,11 +364,101 @@ index 70806952..4da51282 100644
     switch (zink_driverid(screen)) {
     case VK_DRIVER_ID_INTEL_OPEN_SOURCE_MESA:
        caps->linear_image_pitch_alignment = 1;
+@@ -2983,6 +2996,28 @@ get_device(struct zink_screen *screen, VkDeviceCreateInfo *dci)
+    return zdev;
+ }
+ 
++/* Does the physical device advertise this device extension?  (What zink_device_info's generated list answers for the
++ * extensions it knows; the AHB one is not in it - see below.) */
++static bool
++zink_pdev_has_extension(struct zink_screen *screen, const char *name)
++{
++   uint32_t count = 0;
++   bool found = false;
++
++   if (VKSCR(EnumerateDeviceExtensionProperties)(screen->pdev, NULL, &count, NULL) != VK_SUCCESS || !count)
++      return false;
++   VkExtensionProperties *props = MALLOC(sizeof(*props) * count);
++   if (props &&
++       VKSCR(EnumerateDeviceExtensionProperties)(screen->pdev, NULL, &count, props) == VK_SUCCESS)
++      for (uint32_t i = 0; i < count; i++)
++         if (!strcmp(props[i].extensionName, name)) {
++            found = true;
++            break;
++         }
++   free(props);
++   return found;
++}
++
+ static struct zink_device*
+ zink_create_logical_device(struct zink_screen *screen)
+ {
+@@ -3015,12 +3050,39 @@ zink_create_logical_device(struct zink_screen *screen)
+       dci.pEnabledFeatures = &screen->info.feats.features;
+    }
+ 
++   /* VK_ANDROID_external_memory_android_hardware_buffer, by name: zink's one way into a buffer on a driver that
++    * imports AHardwareBuffers and not dma-bufs (the Qualcomm vendor ICD, zink_resource_from_handle).  It is not in
++    * zink_device_info's generated list because Mesa's dispatch table types the extension's two commands as
++    * PFN_vkVoidFunction outside an Android build, so the generator's stub loading cannot type them; they are enabled
++    * here and resolved with vkGetDeviceProcAddr after the device exists (zink_screen_ahb_init). */
++   if (screen->info.num_extensions < ARRAY_SIZE(screen->info.extensions) &&
++       zink_pdev_has_extension(screen, "VK_ANDROID_external_memory_android_hardware_buffer"))
++      screen->info.extensions[screen->info.num_extensions++] = "VK_ANDROID_external_memory_android_hardware_buffer";
++
+    dci.ppEnabledExtensionNames = screen->info.extensions;
+    dci.enabledExtensionCount = screen->info.num_extensions;
+ 
+    return get_device(screen, &dci);
+ }
+ 
++/* The one command zink needs from VK_ANDROID_external_memory_android_hardware_buffer, resolved by hand (see
++ * zink_create_logical_device).  have_ahb is the whole gate for the import in zink_resource_from_handle. */
++static void
++zink_screen_ahb_init(struct zink_screen *screen)
++{
++   for (unsigned i = 0; i < screen->info.num_extensions; i++) {
++      if (strcmp(screen->info.extensions[i], "VK_ANDROID_external_memory_android_hardware_buffer"))
++         continue;
++      screen->ahb_props = (PFN_vkGetAndroidHardwareBufferPropertiesANDROID)
++         screen->vk_GetDeviceProcAddr(screen->dev, "vkGetAndroidHardwareBufferPropertiesANDROID");
++      screen->have_ahb = screen->ahb_props != NULL;
++      if (!screen->have_ahb)
++         mesa_loge("ZINK: VK_ANDROID_external_memory_android_hardware_buffer is enabled but the driver has no "
++                   "vkGetAndroidHardwareBufferPropertiesANDROID");
++      break;
++   }
++}
++
+ static void
+ check_base_requirements(struct zink_screen *screen)
+ {
+@@ -3898,6 +3960,7 @@ zink_internal_create_screen(const struct pipe_screen_config *config, int64_t dev
+    init_queue(screen);
+ 
+    zink_verify_device_extensions(screen);
++   zink_screen_ahb_init(screen);
+ 
+    /* descriptor set indexing is determined by 'compact' descriptor mode:
+     * by default, 6 sets are used to provide more granular updating
 diff --git a/src/gallium/drivers/zink/zink_types.h b/src/gallium/drivers/zink/zink_types.h
-index 03474171..bf41c93e 100644
+index 03474171..cf8a55e8 100644
 --- a/src/gallium/drivers/zink/zink_types.h
 +++ b/src/gallium/drivers/zink/zink_types.h
-@@ -1297,6 +1297,8 @@ struct zink_resource_object {
+@@ -29,6 +29,12 @@
+ 
+ #include <vulkan/vulkan_core.h>
+ 
++/* PFN_vkGetAndroidHardwareBufferPropertiesANDROID: VK_ANDROID_external_memory_android_hardware_buffer is declared in
++ * vulkan_android.h, and only there (vulkan_core.h leaves those commands to the platform header). */
++#if defined(__linux__)
++#include <vulkan/vulkan_android.h>
++#endif
++
+ #include "compiler/nir/nir_defines.h"
+ #include "compiler/nir/nir_shader_compiler_options.h"
+ 
+@@ -1297,6 +1303,8 @@ struct zink_resource_object {
     bool is_buffer;
     bool exportable;
     bool exportable_dmabuf;
@@ -391,6 +467,19 @@ index 03474171..bf41c93e 100644
  
     /* TODO: this should be a union */
     int handle;
+@@ -1452,6 +1460,12 @@ struct zink_screen {
+    PFN_vkGetInstanceProcAddr vk_GetInstanceProcAddr;
+    PFN_vkGetDeviceProcAddr vk_GetDeviceProcAddr;
+ 
++   /* VK_ANDROID_external_memory_android_hardware_buffer: enabled by name in zink_create_logical_device (its two
++    * commands are PFN_vkVoidFunction in Mesa's dispatch table outside an Android build) and its properties call
++    * resolved there, so this is both "the driver has it" and "we can call it" (zink_resource_from_handle). */
++   bool have_ahb;
++   PFN_vkGetAndroidHardwareBufferPropertiesANDROID ahb_props;
++
+    bool threaded;
+    bool threaded_submit;
+    bool is_cpu;
 diff --git a/src/util/xdesk_ahb_registry.h b/src/util/xdesk_ahb_registry.h
 new file mode 100644
 index 00000000..b972be2d
