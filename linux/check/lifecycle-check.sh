@@ -1,5 +1,5 @@
 #!/bin/bash
-# Acceptance: a stock Android 16 / HyperOS phone keeps the built-in desktop, and reaches idle when nobody uses it.
+# Acceptance: a stock Android 16 / HyperOS phone keeps the built-in desktop alive, one session at a time.
 #
 # Run it from a machine with adb (the phone over Wi-Fi debugging or USB):
 #
@@ -13,7 +13,8 @@
 # itself (item b), which is the must-have.
 #
 # Every item is one must-have of the 1.0 bar (survey 8.6), and each says what it measured:
-#   a) the desktop runs with the app in the background, under a foreground service declared specialUse
+#   a) the desktop runs with the app in the background, under one foreground service declared specialUse, and it is
+#      the system's only session: the desktop and the app session (Linux programs as windows) never both run
 #   b) the two Android exemptions the session needs are in force — and *how* (device_config, the AOSP setting, or a
 #      hand-tuned phone is not an answer: PASS names the source, and says when the setting was left alone)
 #   c) with the screen off the phone reaches mWakefulness=Asleep in 2 minutes and no wake lock of ours is held
@@ -124,30 +125,40 @@ else
     if [ "$state" = RUNNING ]; then
         pass "a) the desktop is RUNNING with xdesx in the background"
         if [ "$(f "$s" desktop)" = 1 ]; then pass "a) the whole desktop runs (xfce4-panel), not only applications"
-        else note "a) apps-only session: no panel (open the desktop once for the full check)"; fi
+        else note "a) RUNNING without an xfce4-panel: still starting, or a session without its desktop"; fi
     else
         fail "a) the desktop did not come up: state=$state error=$(f "$s" error)"
     fi
-    # isForeground=true foregroundId=7140 types=0x40000000 …  (0x40000000 = FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+    # isForeground=true foregroundId=7140 types=0x40000002 …  (0x40000000 = FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
     fg=$(shell dumpsys activity services "$pkg" | sed -n 's/.*isForeground=true foregroundId=\([0-9]*\) types=0x\([0-9A-Fa-f]*\).*/\1 0x\2/p')
     if [ -z "$fg" ]; then
         fail "a) no foreground service for the desktop (it would be frozen in the background)"
     else
         echo "$fg" | sed 's/^/     notification /' | evidence
-        special=1 n=0
+        services=$(printf '%s\n' "$fg" | grep -c .)
+        if [ "$services" = 1 ]; then
+            pass "a) one foreground service keeps the session alive (one system, one session)"
+        else
+            fail "a) $services foreground services for one system: the desktop and the app session are two sessions of one rootfs"
+        fi
+        special=1
         while read -r id hex; do
-            n=$((n + 1))
             [ $(( hex & 0x40000000 )) -ne 0 ] || special=0
         done <<< "$fg"
         if [ "$special" = 1 ]; then
-            pass "a) each foreground service of the session declares specialUse ($n of them)"
+            pass "a) the service declares specialUse (the desktop of a system this app owns)"
         else
-            note "a) a foreground service without the specialUse type: on Android 14+ that is a start that can be refused"
-        fi
-        if [ "$n" -gt 1 ]; then
-            note "a) $n sessions run at once (LinuxService and XdesxLinuxService): \"one desktop\" is not enforced"
+            fail "a) the foreground service has no specialUse type: on Android 14+ that start can be refused"
         fi
     fi
+    # One system, one session: the desktop (:1) and the app session (XdesxLinux, programs on xdesk's :19) each run a
+    # guest session over the same rootfs, /dev/shm, home and dpkg, so exactly one may be alive (survey 8.2: both were).
+    sessions=$(f "$s" sessions)
+    case ${sessions:-?} in
+        1) pass "a) exactly one session of the system runs (sessions=1)" ;;
+        0) fail "a) the app counts no session although the desktop says RUNNING" ;;
+        *) fail "a) ${sessions:-?} sessions run at once: the desktop and the app session share one rootfs, /dev/shm and home" ;;
+    esac
 fi
 
 # ---- b) the exemptions, verified, and how they are in force ----------------------------------------------------

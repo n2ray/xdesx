@@ -173,7 +173,7 @@ final class BuiltinLinux {
                 }
                 if ("install".equals(cmd)) { bl.install(i.getBooleanExtra("start", false)); }
                 else if ("clear-cache".equals(cmd)) bl.clearCacheDebug();
-                else if ("start".equals(cmd)) bl.start(i.getBooleanExtra("measure", false), false);
+                else if ("start".equals(cmd)) bl.start(i.getBooleanExtra("measure", false));
                 else if ("stop".equals(cmd)) bl.stop();
                 else if ("reset".equals(cmd)) bl.reset(true);
                 else if ("repair".equals(cmd)) bl.repairDebug();
@@ -666,6 +666,8 @@ final class BuiltinLinux {
         sb.append(" error=").append(errorCode == null ? "-" : errorCode);
         sb.append(" wanted=").append(wanted() ? 1 : 0);
         sb.append(" desktop=").append(wholeDesktop() ? 1 : 0);
+        // How many sessions of the system run now: the desktop and the app session, one at most (survey 8.2)
+        sb.append(" sessions=").append(sessions());
         sb.append(" procs=").append(load[0]).append(" rss_mb=").append(load[1]);
         sb.append(" wake=").append(XdeskWake.names().isEmpty() ? "-" : XdeskWake.names());
         // The limit is only readable as the shell user, and phantom= is read from it: filled in here, off the main thread
@@ -780,15 +782,11 @@ final class BuiltinLinux {
 
     // ---- Start and stop ----
 
-    /** The whole desktop (XFCE with its panel). */
-    void start() { start(false, false); }
+    /** The desktop: XFCE, its panel and the window manager. One system, one session (see stopNow). */
+    void start() { start(false); }
 
-    /** "Apps only": X, the window manager and the settings daemon, for programs opened from XDesk's launcher. */
-    void startApps() { start(false, true); }
-
-    private void start(boolean measurePresent, boolean appsOnly) {
+    private void start(boolean measurePresent) {
         if (!installed() || !begin()) return;
-        desktopWanted = !appsOnly;
         desktopCheckedAt = 0;
         // From here on a killed app brings the desktop back at its next start (stop() takes this away again)
         setWanted(true);
@@ -797,7 +795,7 @@ final class BuiltinLinux {
         new Thread(() -> {
             boolean ok = false;
             try {
-                ok = startNow(gpu, measurePresent, appsOnly);
+                ok = startNow(gpu, measurePresent);
             } catch (Throwable t) {
                 fail(c.getString(R.string.xd_bl_start_failed), t);
             }
@@ -814,8 +812,6 @@ final class BuiltinLinux {
             appendLog("cpu: " + Background.cpuCaps());
             // The guest's network files follow the phone's from now on, not only at this start (survey 6.2, risk 1)
             watchGuestNetwork();
-            // The whole desktop was asked for while "apps only" started
-            if (appsOnly && desktopWanted) showDesktop();
             // SSH access on: it comes with the desktop (kept if it was already running alone)
             startSsh();
             // The child-process limit, again after the start: the shell server that writes it is up by now
@@ -825,9 +821,9 @@ final class BuiltinLinux {
         }, "builtin-linux-start").start();
     }
 
-    private boolean startNow(boolean gpu, boolean measurePresent, boolean appsOnly) throws IOException, InterruptedException {
+    private boolean startNow(boolean gpu, boolean measurePresent) throws IOException, InterruptedException {
         try {
-            c.startForegroundService(new Intent(c, LinuxService.class));
+            LinuxService.start(c, false);
         } catch (RuntimeException e) {
             Log.w(TAG, "no foreground service", e);
         }
@@ -882,7 +878,7 @@ final class BuiltinLinux {
         writeAsset("xdesk-session");
         // The desktop runs as xdesk (xdesk-asuser says how; sudo comes with xdesk-core)
         writeAsset("xdesk-asuser");
-        ProcessBuilder s = new ProcessBuilder(containerCmd("/usr/local/bin/xdesk-session", "XDESK_APPS_ONLY=" + (appsOnly ? 1 : 0)));
+        ProcessBuilder s = new ProcessBuilder(containerCmd("/usr/local/bin/xdesk-session"));
         s.environment().remove("LD_PRELOAD");
         s.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(new File(logDir(), "session.log")));
         appendLog("starting the session (gpu " + gpu + ")");
@@ -1299,7 +1295,6 @@ final class BuiltinLinux {
             cmd.add("/usr/local/lib/xdesx-gpu");
         }
         boolean userSession = "/usr/local/bin/xdesk-session".equals(script)
-                || "/usr/local/bin/xdesk-desktop".equals(script)
                 || "/usr/local/bin/xdesk-sshd".equals(script);
         // This test build enables exit supervision only for an opted-in graphical session.
         if (desktop != null && "/usr/local/bin/xdesk-session".equals(script)
@@ -1757,15 +1752,44 @@ final class BuiltinLinux {
             // 23 November). Its own switch stops it; reset and remove stop everything
             boolean keepSsh = sshEnabled() && sshRunning();
             stopNow(keepSsh);
-            if (!keepSsh) c.stopService(new Intent(c, LinuxService.class));
+            if (!keepSsh) LinuxService.stopIfIdle(c);
             end(installed() ? State.STOPPED : State.NOT_INSTALLED);
         }, "builtin-linux-stop").start();
     }
 
-    /** Ends the session and the X server: every process of ours running Burrow or named as the X server. */
+    /**
+     * Ends the session and the X server: every process of ours running Burrow or named as the X server. One system
+     * has one session, so this is also what ends the *other* one: whichever started last wins (BuiltinLinux owns the
+     * rootfs, the home and /dev/shm for both).
+     */
     private void stopNow() {
         stopNow(false);
     }
+
+    /**
+     * The app session (XdesxLinux) is starting: the desktop ends first. Both would be one system's session — one
+     * rootfs, one /dev/shm, one home, one dpkg, one sound server — and nothing stopped two of them running at once
+     * (survey 8.2). The other direction needs nothing here: the desktop's start ends everything of ours already
+     * (stopNow), so every session ends through this class, whichever product started it.
+     *
+     * <p>Synchronous, for the caller that is about to start: SSH stays if it runs on its own, as after a user stop.
+     *
+     * @return true when a desktop ran and was ended
+     */
+    synchronized boolean endForAppSession() {
+        if (!running()) return false;
+        boolean keepSsh = sshEnabled() && sshRunning();
+        appendLog("the app session starts: ending the desktop (one session per system)"
+                + (keepSsh ? ", SSH kept" : ""));
+        // A deliberate end like the user's own: nothing brings the desktop back, and X dying is not an incident here
+        userStopAt = android.os.SystemClock.elapsedRealtime();
+        setWanted(false);
+        stopNow(keepSsh);
+        LinuxService.stopIfIdle(c);
+        changed();
+        return true;
+    }
+
     /**
      * As stopNow(); keepSsh leaves the SSH server and its sessions running (the desktop restarting, not the system
      * stopping).
@@ -1919,7 +1943,7 @@ final class BuiltinLinux {
         setSshPhase(SSH_STARTING);
         new Thread(() -> {
             try {
-                try { c.startForegroundService(new Intent(c, LinuxService.class)); }
+                try { LinuxService.start(c, false); }
                 catch (RuntimeException e) { throw new IOException("Could not start SSH foreground service", e); }
                 clearSystemTmp();
                 // A dpkg left half-done by a kill is finished before anything else touches the package database
@@ -1955,7 +1979,7 @@ final class BuiltinLinux {
                 watchSshExit(sshd);
             } catch (IOException | InterruptedException e) {
                 fail(c.getString(R.string.xd_bl_ssh_failed), e);
-                if (!running()) c.stopService(new Intent(c, LinuxService.class));
+                LinuxService.stopIfIdle(c);
             } finally {
                 setSshPhase(SSH_IDLE);
             }
@@ -1967,8 +1991,8 @@ final class BuiltinLinux {
             try { process.waitFor(); }
             catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
             synchronized (this) {
-                if (sshPhase == SSH_IDLE && !sshRunning() && !running()) {
-                    c.stopService(new Intent(c, LinuxService.class));
+                if (sshPhase == SSH_IDLE && !sessionRunning()) {
+                    LinuxService.stopIfIdle(c);
                     unwatchGuestNetwork();
                 }
             }
@@ -1992,7 +2016,7 @@ final class BuiltinLinux {
             try {
                 boolean any = endSsh();
                 if (any) appendLog("SSH stopped");
-                if (!running()) c.stopService(new Intent(c, LinuxService.class));
+                LinuxService.stopIfIdle(c);
                 if (then != null) then.run();
             } finally {
                 setSshPhase(SSH_IDLE);
@@ -2078,6 +2102,18 @@ final class BuiltinLinux {
         return false;
     }
 
+    /**
+     * The sessions of the system that run: the desktop (X at :1) and the app session (XdesxLinux's guest). One at most
+     * (endForAppSession); count > 1 is the state survey 8.2 found and nothing noticed.
+     */
+    int sessions() { return (running() ? 1 : 0) + (LinuxService.appsRunning() ? 1 : 0); }
+
+    /**
+     * True while anything of the system runs or is coming up — a session, SSH on its own, a desktop that is starting:
+     * what LinuxService keeps the app alive for.
+     */
+    boolean sessionRunning() { return sessions() > 0 || sshRunning() || state() == State.STARTING; }
+
     private static void kill(int pid, int sig) {
         try { Os.kill(pid, sig); } catch (ErrnoException ignored) { }
     }
@@ -2127,11 +2163,10 @@ final class BuiltinLinux {
         return out;
     }
 
-    private volatile boolean desktopWanted;
     private volatile long desktopCheckedAt;
     private volatile boolean desktopSeen;
 
-    /** Its whole desktop runs (the panel is there), not only "apps only". Looked up at most every 2 s (the lists ask often). */
+    /** The panel is up: the whole desktop runs, not a bare X with programs on it. Looked up at most every 2 s (the lists ask often). */
     boolean wholeDesktop() {
         long now = android.os.SystemClock.uptimeMillis();
         if (now - desktopCheckedAt < 2000) return desktopSeen;
@@ -2140,36 +2175,6 @@ final class BuiltinLinux {
         desktopSeen = seen;
         desktopCheckedAt = now;
         return seen;
-    }
-
-    /**
-     * The whole desktop over a running "apps only" session: the panel and desktop added, the open programs stay.
-     * While it starts, once it runs.
-     */
-    void showDesktop() {
-        State st = state();
-        if (st == State.STARTING) {
-            desktopWanted = true;
-            return;
-        }
-        if (st != State.RUNNING) return;
-        new Thread(() -> {
-            desktopCheckedAt = 0;
-            if (wholeDesktop()) return;
-            try {
-                writeAsset("xdesk-desktop");
-                ProcessBuilder b = new ProcessBuilder(containerCmd("/usr/local/bin/xdesk-desktop"));
-                b.environment().remove("LD_PRELOAD");
-                b.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(new File(logDir(), "session.log")));
-                appendLog("adding the whole desktop");
-                b.start();
-                Thread.sleep(1500);
-            } catch (IOException | InterruptedException e) {
-                Log.w(TAG, "desktop", e);
-            }
-            desktopCheckedAt = 0;
-            changed();
-        }, "builtin-linux-desktop").start();
     }
 
     private static boolean isX(int pid) {

@@ -336,9 +336,6 @@ case "$dpi" in
             /etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml 2>/dev/null
         printf 'Xft.dpi: %s\n' "$dpi" | xrdb -merge 2>/dev/null ;;
 esac
-# "Apps only" (a program was opened from XDesk's launcher with the system not running): the window manager and the
-# settings daemon, no panel or desktop. Opening the whole desktop later adds those (xdesk-desktop)
-if [ "${XDESK_APPS_ONLY:-0}" = 1 ]; then
-    exec dbus-launch --exit-with-session sh -c '/bin/sh /usr/local/bin/xdesk-session --audio; xfsettingsd --daemon >/dev/null 2>&1; exec xfwm4'
-fi
+# The desktop (the app starts it with the session's DISPLAY and, later, the screen's size): XFCE's session, its panel
+# and the window manager. One session per system — the app ends a running app session before it starts this one.
 exec dbus-launch --exit-with-session sh -c '/bin/sh /usr/local/bin/xdesk-session --audio; exec startxfce4'

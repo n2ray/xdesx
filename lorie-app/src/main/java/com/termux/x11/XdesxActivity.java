@@ -1485,7 +1485,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if (request == REQUEST_PAIRING_NOTIFICATIONS && grants.length > 0) openWirelessSettingsForPairing();
         if (request == REQUEST_MICROPHONE && grants.length > 0) {
             if (grants[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                XdesxLinuxService.permissionAllowed(this);  // first: capturing in the background needs its type
+                LinuxService.appsPermissionGranted(this);  // first: capturing in the background needs its type
             } else if (!toldMicDenied) {
                 toldMicDenied = true;
                 error(getString(com.termux.x11.app.R.string.xu_linux_mic_denied));
@@ -1494,7 +1494,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         }
         if (request == REQUEST_CAMERA && grants.length > 0) {
             if (grants[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                XdesxLinuxService.permissionAllowed(this);  // first: the camera in the background needs its type
+                LinuxService.appsPermissionGranted(this);  // first: the camera in the background needs its type
             } else if (!toldCameraDenied) {
                 toldCameraDenied = true;
                 error(getString(com.termux.x11.app.R.string.xu_linux_camera_denied));

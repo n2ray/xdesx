@@ -7241,8 +7241,6 @@ public class XDeskActivity extends Activity {
         IBinder x = XServers.builtin();
         if (bl.state() == BuiltinLinux.State.RUNNING && x != null) {
             XServers.switchTo(x);
-            // Running "apps only": its panel and desktop come in beside the open programs
-            bl.showDesktop();
             if (session.isActive() && session.isConnected()) {
                 showOpened();
                 updateStatus();
@@ -7252,8 +7250,7 @@ public class XDeskActivity extends Activity {
             }
             return;
         }
-        if (bl.state() == BuiltinLinux.State.STARTING) bl.showDesktop();
-        else bl.start();
+        bl.start();
         showBuiltinWaiting();
     }
 
@@ -7267,8 +7264,8 @@ public class XDeskActivity extends Activity {
             if (!session.isActive() && d != null) attachDisplay(d);
             return;
         }
-        // Not running: only what its programs need (X and the window manager), as Termux's "+apps"
-        if (bl.state() != BuiltinLinux.State.STARTING && bl.state() != BuiltinLinux.State.STOPPING) bl.startApps();
+        // Not running: the desktop starts as the whole desktop, as from its own page
+        if (bl.state() != BuiltinLinux.State.STARTING && bl.state() != BuiltinLinux.State.STOPPING) bl.start();
         else if (bl.state() == BuiltinLinux.State.STOPPING) desktopFailedToConnect();
     }
 
