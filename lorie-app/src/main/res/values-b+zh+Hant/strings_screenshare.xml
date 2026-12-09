@@ -32,16 +32,6 @@
     <string name="xd_ss_stage_media">正在準備畫面和聲音</string>
     <string name="xd_ss_stage_picture">正在等第一幀畫面</string>
     <string name="xd_ss_scale">桌面縮放</string>
-    <string name="xd_ss_scale_native">原生</string>
-    <string name="xd_ss_scale_moderate">1.33×</string>
-    <string name="xd_ss_scale_large">2×</string>
-    <string name="xd_ss_scale_result">桌面 %1$s · 視頻 %2$s</string>
-    <string name="xd_ss_scale_hidpi">HiDPI</string>
-    <string name="xd_ss_scale_upscaled">降低解析度後放大顯示</string>
-    <string name="xd_ss_scale_limited">受上限縮小</string>
-    <string name="xd_ss_scale_on">按當前外接屏（%1$s）計算，每次連接時重新計算。</string>
-    <string name="xd_ss_scale_no_screen">沒接外接屏：按 1920×1080 估算，連接時按實際螢幕重新計算。</string>
-    <string name="xd_ss_scale_got">上次連接：請求視頻 %1$s，Mac 實際給了 %2$s。</string>
     <string name="xd_ss_save_title">為 %1$s 保存密碼</string>
     <string name="xd_ss_not_saved">密碼沒有保存，繼續連接</string>
     <string name="xd_ss_unlock_title">連接 %1$s</string>

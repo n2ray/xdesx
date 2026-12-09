@@ -456,7 +456,6 @@ public final class ScreenShareSession {
         boolean asked = w == width && h == height;
         Log.i(TAG, "VIDEO " + w + "x" + h + (asked ? " as asked" : " (asked " + width + "x" + height + ")"));
         ui.post(() -> { if (!closed && shown != null) shown.modeChanged(); });  // fitted to what came
-        ScreenShareStore.setResult(context, host.id, sizing, w, h);
     }
 
     /** One access unit from the Mac: to the decoder if a screen shows the picture and it has had its IDR. */
