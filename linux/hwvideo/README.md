@@ -527,6 +527,12 @@ or `=1` overrides the gate, which is also how the A/B below is run from one bina
 
 Rebuild order for a phone: bundle (it is what a session loads) → system Mesa → xdesk-core, then restart Ubuntu.
 
+What is verified so far, and what is not: both series apply in order from their pins (`git apply --check` on
+`b84f02a451` with nine patches then these two, and on `b67039566476` with eight then these two), the whole libgallium -
+zink, the VA bridge, freedreno - compiles and links with `meson setup` + lfdevs' own options on Ubuntu 26.04.1 arm64,
+and `libxdesk-ahbfd.so` builds with `-Wall -Wextra -Werror`. Nothing has been run on the phone yet: the first run is
+the one below, and until it exists these are claims about a build, not about a frame.
+
 ### On the phone (vendor session: Settings → Linux → Vulkan driver "高通原厂")
 
 No typing is needed for any of this except the commands themselves, in the desktop terminal; nothing here writes to
