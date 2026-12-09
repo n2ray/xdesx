@@ -22,7 +22,7 @@ import java.util.Map;
 /**
  * Untrusted pairing links (sill://pair?…), what Sill's pairing window shows in its QR code and what a camera app
  * hands over when it reads that code. Parsing never establishes trust or opens a connection: the link names the
- * Mac and carries its key (`fingerprint`) and the QR path's one-time secret, and MacPairing uses both.
+ * Mac and carries its key (`fingerprint`) and the QR path's one-time secret.
  */
 public final class PairLink {
     /** One address to try, in the Mac's dial order. port 0: use the link's own port. */

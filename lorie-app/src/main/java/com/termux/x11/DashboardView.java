@@ -29,10 +29,9 @@ import java.util.Random;
  * What is at the bottom of the external display: the clock, the date and the state of XDesk. Used by DashboardActivity
  * (the dashboard behind everything), ExternalCover (the privacy cover) and CarActivity (Android Auto, ExtCar.dc.html).
  *
- * With nothing else on the screen the switchboard (SwitcherOverlay's home) lies over it, so the dashboard is seen while
+ * Something else lies over it (an Android app's window, a Mac's picture, the content), so the dashboard is seen when
  * that is not there: the moment before it comes, on the car's cover, and without the permission to draw over other apps,
- * when the hint says so. It has nothing to open things with: that is the switchboard's. Call start while it is on
- * screen and stop when it is not.
+ * when the hint says so. It has nothing to open things with. Call start while it is on screen and stop when it is not.
  *
  * All sizes are dp from the screen's shell factor (Sizing.shell, §4.1: b·u), so the display's Android density and
  * the system's font scale do not size it. The dp values are the old parts of the window's size on a 1080 screen at
@@ -302,23 +301,6 @@ final class DashboardView extends FrameLayout {
         return day(new Date()).toString();
     }
 
-    /**
-     * The battery, the sound output and where the keys and the mouse are, in one line (ExtHome.dc.html's bottom-right,
-     * the dashboard's line, and the cover's own). {@code home}: the Launchpad's home has the keyboard and mouse.
-     */
-    static String statusLine(Context c, boolean home) {
-        SpannableStringBuilder s = new SpannableStringBuilder();
-        // ExtHome.dc.html's order: where the keys are, the sound, the phone's battery
-        s.append(inputLine(c, home));
-        s.append("   ·   ").append(c.getString(R.string.xd_dash_sound, AudioRoute.get(c).shortLabel()));
-        int level = batteryLevel(c);
-        if (level >= 0) {
-            s.append("   ·   ").append(c.getString(R.string.xd_dash_battery, level));
-            if (batteryCharging(c)) s.append(' ').append(c.getString(R.string.xd_dash_charging));
-        }
-        return s.toString();
-    }
-
     private static Intent battery(Context c) {
         return c.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
     }
@@ -353,7 +335,7 @@ final class DashboardView extends FrameLayout {
                 carBattery.setTextColor(level >= 0 && level <= 15 && !batteryCharging(c) ? Style.WARN : Style.TEXT_SOFT);
             }
             if (carSound != null) carSound.setText(c.getString(R.string.xd_dash_sound, AudioRoute.get(c).shortLabel()));
-            if (carInput != null) carInput.setText(inputLine(c, false));
+            if (carInput != null) carInput.setText(inputLine(c));
             return;
         }
         SpannableStringBuilder s = new SpannableStringBuilder();
@@ -372,7 +354,7 @@ final class DashboardView extends FrameLayout {
             return;
         }
         s.append("   ·   ");
-        String input = inputLine(c, SwitcherOverlay.isHome());
+        String input = inputLine(c);
         s.append(input);
         status.setText(s);
         if (!input.equals(lastInput)) {
@@ -381,11 +363,10 @@ final class DashboardView extends FrameLayout {
         }
     }
 
-    /** Where the keys and the mouse are, as the dashboard says it; home: the Launchpad has them. */
-    private static String inputLine(Context c, boolean home) {
+    /** Where the keys and the mouse are, as the dashboard says it. */
+    private static String inputLine(Context c) {
         AppSession apps = AppSession.get(c);
-        return c.getString(home ? R.string.xd_dash_input_home
-            : apps.isForwarding() ? R.string.xd_dash_input_display
+        return c.getString(apps.isForwarding() ? R.string.xd_dash_input_display
             : apps.hasInjector() ? R.string.xd_dash_input_phone_hotkey : R.string.xd_dash_input_phone);
     }
 

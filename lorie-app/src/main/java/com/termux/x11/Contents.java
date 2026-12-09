@@ -8,14 +8,14 @@ import java.util.List;
 
 /**
  * The window exchange's registry (DISPLAY.md §0, §1.5): every ContentSource other than Android apps
- * and Termux sessions (those keep their own paths in XDeskActivity) registers here, and the
+ * and Termux sessions (those keep their own paths in the shell) registers here, and the
  * chooser lists them. Phase 1: one content full screen on the target display.
  *
  * UI thread only, except register(), which may come from any thread.
  */
 final class Contents {
 
-    /** What a source may ask of XDeskActivity. Implemented there; all calls on the UI thread. */
+    /** What a source may ask of the shell; all calls on the UI thread. */
     interface Host {
         /** The display contents go to now (TargetDisplay), or Display.INVALID_DISPLAY. */
         int targetDisplayId();
@@ -89,26 +89,6 @@ final class Contents {
     static ContentSource sourceOf(String key) {
         if (key == null) return null;
         for (ContentSource s : sources) if (key.startsWith(s.prefix())) return s;
-        return null;
-    }
-
-    static ContentSource.Entry find(String key) {
-        ContentSource s = sourceOf(key);
-        if (s == null) return null;
-        for (ContentSource.Entry e : s.windows()) if (e.key.equals(key)) return e;
-        for (ContentSource.Entry e : s.apps()) if (e.key.equals(key)) return e;
-        // A Mac's desktop saved as one (a favourite, what ran) while it now lists one per display, or saved on a
-        // display while it lists one desktop (not connected, one display): the desktop as it is listed now
-        if (ChooserView.isDesktopKey(key)) {
-            String base = ChooserView.desktopDisplay(key) > 0 ? key.substring(0, key.lastIndexOf(':')) : key;
-            ContentSource.Entry any = null;
-            for (ContentSource.Entry e : s.windows()) {
-                if (!e.key.equals(base) && !e.key.startsWith(base + ":")) continue;
-                if (e.running || e.key.equals(base)) return e;
-                if (any == null) any = e;
-            }
-            return any;
-        }
         return null;
     }
 }

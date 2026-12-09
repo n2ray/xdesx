@@ -13,8 +13,8 @@ import java.util.Objects;
 
 /**
  * One connection's mirrored Mac menus: the streamed app's menu bar, read on the Mac over Accessibility.
- * Sall's row shaping is ported too ({@link Row}, {@link Content}, topRows, sections): the menu bar overlay
- * (MacMenuBar) and the phone's list dialog draw these, and MacClient.quitApp uses the state machine below
+ * Sall's row shaping is ported too ({@link Row}, {@link Content}, topRows, sections): a menu bar UI draws these,
+ * and MacClient.quitApp uses the state machine below
  * them. Plain Java, no Android imports: the test in /tmp compiles and runs this class alone (as
  * AutoQuality's does).
  *

@@ -554,7 +554,7 @@ final class AppSession {
         /** Whether anything is on the screen that needs to know where the pointer is. */
         boolean wantsPlace();
         void placed(int x, int y);
-        /** The pointer came into the top-right corner's rest box, or left it (Notify.REST_BOX_DP). */
+        /** The pointer came into the top-right corner's rest box, or left it (NotifyCorner). */
         default void cornerRest(boolean in) { }
         /** Whether a place in pixels of the screen is in that box. */
         default boolean inRestBox(int x, int y) { return false; }
@@ -581,7 +581,7 @@ final class AppSession {
 
     private volatile Runnable pointerUse;
 
-    /** Told of every move and scroll of the pointer over the apps, on whatever thread it comes (ExternalDock.pointerUsed). */
+    /** Told of every move and scroll of the pointer over the apps, on whatever thread it comes. */
     void setPointerUseListener(Runnable r) {
         pointerUse = r;
     }
@@ -612,7 +612,7 @@ final class AppSession {
         // From any thread (the injector's, a browser's): the corner and the shell's factor are read on the main one
         ui.post(() -> {
             EdgeListener l = cornerEdge;
-            // Resting in the very corner opens the side panel (Notify.cornerRest), a mouse's or the touchpad's pointer
+            // Resting in the very corner is reported (NotifyCorner), a mouse's or the touchpad's pointer
             boolean rest = push && l != null && l.inRestBox(x, y);
             if (rest != pointerResting) {
                 pointerResting = rest;

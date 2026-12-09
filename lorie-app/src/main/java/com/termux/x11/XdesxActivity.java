@@ -2358,7 +2358,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
     private boolean routePhoneKey(KeyEvent e) {
         int scan=e.getScanCode(), action=e.getAction();
-        if (windowCapture!=null || external<0 || scan<=0 || e.getKeyCode()==KeyEvent.KEYCODE_BACK || XDeskActivity.mediaKey(e.getKeyCode()) ||
+        if (windowCapture!=null || external<0 || scan<=0 || e.getKeyCode()==KeyEvent.KEYCODE_BACK || InputInjector.mediaKey(e.getKeyCode()) ||
                 (action!=KeyEvent.ACTION_DOWN && action!=KeyEvent.ACTION_UP)) return false;
         long id=((long)e.getDeviceId()<<32) | (scan & 0xffffffffL);
         if (action==KeyEvent.ACTION_UP) {

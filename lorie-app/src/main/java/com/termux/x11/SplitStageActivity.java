@@ -31,7 +31,7 @@ import rikka.shizuku.Shizuku;
  * quality: it exists to answer whether this runs smoothly and whether the mouse works each side separately.
  *
  * <p>It does NOT start the injector's evdev reader (no configure): the phone's captured mouse and keys come from
- * XDeskActivity as an InputSink, like X and Mac content. XDeskActivity routes them here while {@link #isActive()}.
+ * the shell as an InputSink, like X and Mac content. The shell routes them here while {@link #isActive()}.
  */
 public final class SplitStageActivity extends Activity {
     private static final String TAG = "XDeskSplit";
@@ -43,10 +43,10 @@ public final class SplitStageActivity extends Activity {
     private static final long ESC_ESC_MS = 700;
     private static final long READOUT_MS = 500, FAIL_DELAY_MS = 3000, BIND_TIMEOUT_MS = 15000;
 
-    // --- The one stage, seen by XDeskActivity (all on the main thread) ---
+    // --- The one stage, seen by the shell (all on the main thread) ---
 
     private static volatile SplitStageActivity active;
-    /** Set once by XDeskActivity; runs on the main thread when the stage is created or destroyed. */
+    /** Set once by the shell; runs on the main thread when the stage is created or destroyed. */
     private static volatile Runnable observer;
 
     static boolean isActive() {
@@ -62,7 +62,7 @@ public final class SplitStageActivity extends Activity {
         if (r != null) r.run();
     }
 
-    /** Where XDeskActivity's Router sends the captured mouse and the phone's keys while the stage is up. */
+    /** Where the shell's Router sends the captured mouse and the phone's keys while the stage is up. */
     static final InputSink input = new InputSink() {
         @Override public void move(int dx, int dy) {
             SplitStageActivity a = active;

@@ -15,12 +15,12 @@ import android.widget.TextView;
 import com.termux.x11.app.R;
 
 /**
- * The X desktop's size on its screen, DISPLAY.md §4.1 (glue for XDeskActivity, main thread):
+ * The X desktop's size on its screen, DISPLAY.md §4.1 (glue for the shell, main thread):
  * <ul>
  *   <li>the X screen's DPI, in the display's Prefs next to its resolution, so LorieView sends both together;</li>
  *   <li>the X server's DPI and the cursor size, in memory only (no XFCE setting and no preference is written):
  *       xdesk scale in the X server's process (ICmdEntryInterface.setScale), once the desktop is connected and
- *       whenever the DPI changes, never while a size is dragged (XDeskActivity commits a size only once it has
+ *       whenever the DPI changes, never while a size is dragged (the shell commits a size only once it has
  *       settled);</li>
  *   <li>the screen's kind and size u in the display settings, and the question a new wired screen gets once.</li>
  * </ul>
@@ -37,7 +37,7 @@ final class DesktopScale {
 
     private DesktopScale() { }
 
-    /** The width of the screen's own pixels, as XDeskActivity.desktopSize takes it (landscape). */
+    /** The width of the screen's own pixels, as the shell's desktopSize takes it (landscape). */
     static int nativeWidth(Display d) {
         Point p = new Point();
         d.getRealSize(p);
@@ -45,7 +45,7 @@ final class DesktopScale {
         return p.x;
     }
 
-    /** With the size XDeskActivity.applySize puts in p: the X DPI for the desktop drawn width pixels wide on d. */
+    /** With the size the shell's applySize puts in p: the X DPI for the desktop drawn width pixels wide on d. */
     static void apply(Activity a, Prefs p, Display d, int width) {
         int dpi = Sizing.desktopDpi(a, d, width, nativeWidth(d));
         // Unchanged values change nothing: SharedPreferences only tells listeners about real changes

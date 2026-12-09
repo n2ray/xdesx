@@ -70,7 +70,7 @@ public final class ScreenShareInput implements InputSink {
     }
 
     /**
-     * For the Dock and the notification centre (DockPointer): where the pointer is, 0 to 1 across, and down 1 at the
+     * For a surface drawn over the content: where the pointer is, 0 to 1 across, and down 1 at the
      * bottom row it stops at. The picture fills the screen it is shown on (the Mac's virtual screen is made its size).
      */
     @Override public boolean pointerPlace(float[] out) {
