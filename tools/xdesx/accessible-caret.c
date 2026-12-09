@@ -120,7 +120,16 @@ static int stale_window(Display *d, XErrorEvent *e) {
 int main(void) {
     trace = g_getenv("XDESX_CARET_TRACE") != NULL;
     display = XOpenDisplay(NULL);
-    if (!display || atspi_init() != 0) return 1;
+    if (!display) {
+        const char *name = g_getenv("DISPLAY");
+        g_printerr("no X display %s\n", name ? name : "(unset)");
+        return 1;
+    }
+    if (atspi_init() != 0) {
+        // The accessibility bus is D-Bus-activated by the session bus: no session, no caret.
+        g_printerr("no AT-SPI accessibility bus\n");
+        return 1;
+    }
     XSetErrorHandler(stale_window);
     root = DefaultRootWindow(display);
     active_atom = XInternAtom(display, "_NET_ACTIVE_WINDOW", False);
@@ -128,7 +137,10 @@ int main(void) {
     anchor = XInternAtom(display, "_XDESX_ACCESSIBLE_INSERTION_RECT", False);
     AtspiEventListener *listener = atspi_event_listener_new(on_event, NULL, NULL);
     if (!atspi_event_listener_register(listener, "object:state-changed:focused", NULL) ||
-        !atspi_event_listener_register(listener, "object:text-caret-moved", NULL)) return 1;
+        !atspi_event_listener_register(listener, "object:text-caret-moved", NULL)) {
+        g_printerr("the accessibility registry took no event listener\n");
+        return 1;
+    }
     atspi_event_main();
     return 0;
 }
