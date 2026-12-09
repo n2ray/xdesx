@@ -13,13 +13,12 @@ import android.system.OsConstants;
 import android.system.StructPollfd;
 import android.util.Log;
 import java.io.FileDescriptor;
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 
 /**
- * 取 PCM（48k 16 位立体声）播放：内置 Linux 的 PipeWire FIFO（AudioPipe），或 PulseAudio 的 socket/端口。
+ * 取 PCM（48k 16 位立体声）播放：PulseAudio 的 simple protocol（TCP 端口，xdesk 命令为显示器起来的会话）。
  * 输出设备见 AudioRoute：有系统路由就跟着它，没有才对音轨指定设备。
  */
 final class AudioPlayer {
@@ -49,7 +48,7 @@ final class AudioPlayer {
      */
     private static final int GAP_MS = 10;
     /**
-     * Once per BACKLOG_MS, from what was not played yet (track, this read, FIFO/socket) before each write: its minimum
+     * Once per BACKLOG_MS, from what was not played yet (track, this read, the socket) before each write: its minimum
      * over the buffer size was never needed. Past SLACK (a burst, sound piled up) that is dropped at once, so the
      * latency comes back down; Termux's PulseAudio sends 300 ms bursts and right before each little is left, so they
      * are never cut. Past LOW it is clock drift (the guest's clock against the output's, ~90 ppm on HDMI: 4 frames a
@@ -61,13 +60,11 @@ final class AudioPlayer {
     private static final int BACKLOG_MS = 1000, SLACK = 5 * RATE / 1000, NUDGE = 8, LOW = 48,
             MAX_DRIFT = 4 * RATE / 1000;  // 4000 ppm: one frame per read of 256 at most, 0.4% for that read
     /**
-     * PulseAudio's null-sink monitor sends digital silence for as long as the session lasts, PipeWire's FIFO nothing
-     * while its sink is idle: either way, stop the track after this.
+     * PulseAudio's null-sink monitor sends digital silence for as long as the session lasts: stop the track after this.
      */
     private static final int SILENCE_MS = 500, SILENCE_BYTES = SILENCE_MS * BYTES_PER_MS;
 
     private final int port;
-    private final java.io.File socket;
     private volatile boolean running = true;
     private final AudioRoute route;
     private static final int NO_DEVICE = -1;
@@ -83,15 +80,6 @@ final class AudioPlayer {
     private final Thread thread;
 
     AudioPlayer(int port, AudioRoute route) {
-        this(port, null, route);
-    }
-
-    AudioPlayer(java.io.File socket, AudioRoute route) {
-        this(0, socket, route);
-    }
-
-    private AudioPlayer(int port, java.io.File socket, AudioRoute route) {
-        this.socket = socket;
         this.port = port;
         this.route = route;
         this.context = route.context();
@@ -220,22 +208,11 @@ final class AudioPlayer {
 
     private static final class Connection implements java.io.Closeable {
         final FileDescriptor fd;
-        /** PipeWire's, non-blocking (AudioPipe); sockets block. */
-        final boolean fifo;
-        /** Only for available(); the descriptor is raw's. */
-        final FileInputStream in;
         private final ParcelFileDescriptor raw;
 
-        Connection(ParcelFileDescriptor raw) throws IOException {
+        Connection(ParcelFileDescriptor raw) {
             this.raw = raw;
             fd = raw.getFileDescriptor();
-            in = new FileInputStream(fd);
-            try {
-                fifo = OsConstants.S_ISFIFO(Os.fstat(fd).st_mode);
-            } catch (ErrnoException e) {
-                raw.close();
-                throw e.rethrowAsIOException();
-            }
         }
 
         @Override public void close() throws IOException {
@@ -243,9 +220,9 @@ final class AudioPlayer {
         }
     }
 
-    /** Through the X server when only it can reach the sound (Termux's PulseAudio). The port is only there with an older xdesk command. */
+    /** PulseAudio's simple protocol on the loopback (the session xdesk starts), or its socket in Termux's private
+     * directory, which only the X server can open: raw PCM, one frame after the other. */
     private Connection connect() throws IOException {
-        if (socket != null) return new Connection(AudioPipe.open(socket.getPath()));
         ICmdEntryInterface x = MainActivity.verifiedServer;
         if (x != null) {
             try {
@@ -255,14 +232,13 @@ final class AudioPlayer {
                 Log.d(TAG, "audio: " + e);
             }
         }
-        try (Socket s = new Socket()) {
-            s.setTcpNoDelay(true);
-            s.connect(new InetSocketAddress("127.0.0.1", port), 1000);
-            return new Connection(ParcelFileDescriptor.fromSocket(s));
-        }
+        Socket s = new Socket();
+        s.setTcpNoDelay(true);
+        s.connect(new InetSocketAddress("127.0.0.1", port), 1000);
+        return new Connection(ParcelFileDescriptor.fromSocket(s));
     }
 
-    /** Bytes read, 0 at the end (the writer is gone), -1 for none now (a non-blocking FIFO). Only after poll, or on a FIFO. */
+    /** Bytes read, 0 at the end (the peer is gone), -1 for none now. Only after poll. */
     private static int read(FileDescriptor fd, byte[] b, int off, int len) throws IOException {
         try {
             return Os.read(fd, b, off, len);
@@ -343,8 +319,6 @@ final class AudioPlayer {
                 Log.i(TAG, "audio connected");
                 FileDescriptor fd = c.fd;
                 poll[0].fd = fd;
-                // A FIFO keeps what nobody read (PipeWire's: up to 64 KiB, a third of a second): old sound
-                discard(fd, c.in.available(), scratch);
                 AudioTrack t = newTrack();
                 track = t;
                 coverQuiet = false;
@@ -363,7 +337,8 @@ final class AudioPlayer {
                         // Sound playing or not, once per read: the AUDIO wake lock follows the track, not the session
                         setAudioWake(playing);
                         if (quiet(poll)) {
-                            // PipeWire writes nothing while its sink is idle: the track would play underruns for good
+                            // PulseAudio sends only what plays: a window without sound means the stream is idle, and
+                            // the track would play underruns for good
                             if (playing || written > 0) {
                                 t.pause();
                                 t.flush();
@@ -371,12 +346,9 @@ final class AudioPlayer {
                                 written = frames = 0;
                             }
                             window = 0;
-                            // A FIFO whose writer never came (no PipeWire holds it) is never reported by poll: ask it
-                            // (bytes this read gets are sound: kept, frame alignment depends on it)
-                            n = c.fifo ? read(fd, buf, have, buf.length - have) : -1;
-                            if (n == 0) break;
-                            if (n < 0) continue;
-                        } else n = read(fd, buf, have, buf.length - have);
+                            continue;  // the next poll says whether that was silence or the end (POLLHUP: read 0)
+                        }
+                        n = read(fd, buf, have, buf.length - have);
                         if (n == 0) break;
                         if (n < 0) continue;
                         have += n;
@@ -418,7 +390,7 @@ final class AudioPlayer {
                                         frames = head + target;
                                         queued = target;
                                     }
-                                    int unplayed = queued + (whole + c.in.available()) / FRAME;
+                                    int unplayed = queued + whole / FRAME;
                                     if (rateSince == 0) rateSince = nowMs;
                                     else inFrames += whole / FRAME;
                                     if (window == 0) {

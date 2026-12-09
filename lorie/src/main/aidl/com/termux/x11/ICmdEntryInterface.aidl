@@ -7,7 +7,8 @@ interface ICmdEntryInterface {
     ParcelFileDescriptor getXConnection();
     ParcelFileDescriptor getLogcatOutput();
     void reportFatalError(String message);
-    // A connection to the desktop sound (PCM), or null. Last, so an older X server just answers null.
+    // The desktop sound of a Termux-side session (PCM, from PulseAudio's socket), or null. Last, so an older X
+    // server just answers null.
     ParcelFileDescriptor getAudioConnection();
 
     // XDesk: programs as apps and windows as contents (DISPLAY.md §1.5), see XWindows. Added at the end, so an

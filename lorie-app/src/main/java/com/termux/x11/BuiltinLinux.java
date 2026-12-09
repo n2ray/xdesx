@@ -855,7 +855,6 @@ final class BuiltinLinux {
         x.environment().put("CLASSPATH", ai.sourceDir);
         x.environment().put("TMPDIR", tmp.getPath());
         x.environment().put("XKB_CONFIG_ROOT", new File(rootfs, "usr/share/X11/xkb").getPath());
-        x.environment().put("XDESK_AUDIO_SOCKET", new File(tmp, "xdesk-audio").getPath());
         // Its programs for XDesk's launcher (XWindows, BuiltinApps): read from the system's files, opened in it
         writeAsset("xdesk-launch");
         x.environment().put("XDESK_BUILTIN_ROOT", rootfs.getPath());
@@ -1017,6 +1016,10 @@ final class BuiltinLinux {
             }
             appendLog("kept /tmp and /dev/shm, guest running:" + who);
         }
+        // 0.3.x's sound was a FIFO here, written by PipeWire's pipe-tunnel and read by the app; the device is
+        // xdesk-audiod's socket now (linux/audio, AudioSink). A guest is nearly always running when a session starts
+        // (sshd is one), so /tmp survives - and the old FIFO would outlive the update forever: it goes every time.
+        new File(tmp, "xdesk-audio").delete();
         new File(tmp, ".X11-unix").mkdirs();
         Os_chmod(tmp, 01777);
         shm().mkdirs();
