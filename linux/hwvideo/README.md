@@ -544,11 +544,11 @@ or `=1` overrides the gate, which is also how the A/B below is run from one bina
 ### What has to be rebuilt and published
 
 1. **The GPU bundle's video backend** — `sh linux/chrome-zink/external-video/build-backend.sh out` (bundle pin
-   `b67039566476`, now eleven patches). The release workflow's vendor-video job uploads `out/video/`; the app's bundle
+   `b67039566476`, now twelve patches). The release workflow's vendor-video job uploads `out/video/`; the app's bundle
    id changes with it (`xdesx-gpu-env` unpacks `video/backend/termuxva_drv_video.so` and reflinks it to
    `graphics/libgallium`).
-2. **The system Mesa, as xdesk4** — `sh linux/hwvideo/build-system-gl.sh out` (pin `b84f02a451`, now twelve patches;
-   `REVISION` is already `xdesk3`), then the release, then `MESA_ID`/`MESA_URL`/`MESA_SHA` in
+2. **The system Mesa, as xdesk5** — `sh linux/hwvideo/build-system-gl.sh out` (pin `b84f02a451`, now thirteen patches;
+   `REVISION` is `xdesk5`), then the release, then `MESA_ID`/`MESA_URL`/`MESA_SHA` in
    `linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu` (the README section above says how). Without this the *system*
    libgallium has no AHB import and a client that loads it (anything not started from the session) still refuses the
    frame; the bundle's copy does, so a session is testable without it — but "the desktop's GL is the bundle's gallium"
@@ -670,17 +670,17 @@ xdesk-core does not need a new version for this (`NEED` stays 22).
 
 ### What to rebuild, in order
 
-1. **The bundle's video backend** — `sh linux/chrome-zink/external-video/build-backend.sh out` (eleven patches now).
+1. **The bundle's video backend** — `sh linux/chrome-zink/external-video/build-backend.sh out` (twelve patches now).
    Publish it as usual; the app's bundle id changes with it. This is the half a *session* loads, and the only half this
    change needs: the VA bridge lives there.
-2. **The system Mesa (xdesk3 rebuild, same `REVISION`)** — `sh linux/hwvideo/build-system-gl.sh out`, then the release,
+2. **The system Mesa (xdesk5)** — `sh linux/hwvideo/build-system-gl.sh out`, then the release,
    then `MESA_ID`/`MESA_URL`/`MESA_SHA` in `linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu`. Strictly speaking the
    NV12 branch only matters in a session (it needs the vendor ICD's AHB import, i.e. the bundle's zink and the app's
    environment), but leaving the system copy without it would make the two libgalliums differ in the VA bridge again.
 3. **xdesk-core — no new version.** The table's ABI and the DSO are untouched; 22 is still right.
 
-Both pins were compile-checked after the change: the eleven-patch backend series applies to `b67039566476` and the
-twelve-patch system series to `b84f02a451`, and `libgallium-27.0.0-devel.so` (zink, the VA bridge, freedreno) compiles
+Both pins were compile-checked after the change: the twelve-patch backend series applies to `b67039566476` and the
+thirteen-patch system series to `b84f02a451`, and `libgallium-27.0.0-devel.so` (zink, the VA bridge, freedreno) compiles
 and links from each with `-Wall -Wextra` and no new warning. The probe binary itself builds on the phone with
 `sh ~/cbt/build-vendor-ahb-probe.sh`.
 
@@ -733,3 +733,124 @@ Chrome unchanged). `adb logcat -d | grep -E 'AHardwareBuffer|dma-buf'` should sh
 4. **A surface count past the table.** Two fds per NV12 surface and 64 entries: a decoder holding more than ~30 NV12
    surfaces would start missing, which `tva: the fd -> AHardwareBuffer table is not there` or zink's one-line miss log
    would name. mpv holds six.
+
+## Chrome's GPU process: ANGLE's Qualcomm path, and the vendor string that keeps it off
+
+`linux/hwvideo/phone-check.sh` d) in a vendor session, on beta.20 / xdesk-core 23 / Mesa xdesk4, decoded all four
+streams in hardware and imported the frames from AHBs — and the GPU process died three times in that one run:
+
+```
+[18850:18850:1209/125304.285578:ERROR:content/browser/gpu/gpu_process_host.cc:1042] GPU process exited unexpectedly: exit_code=8704
+ProgramGL.cpp:828 (checkLinkStatus): Program link or binary loading failed: error: overlapping component is assigned to
+fragment shader outputs _usk_FragColor and _ufsSecondaryColorOut (component=0)
+```
+
+**The shader is not Mesa's fault.** `_ufsSecondaryColorOut` is the second colour of a dual-source blend: Skia builds its
+advanced blend modes that way when the driver offers `GL_EXT_blend_func_extended`. ANGLE translated it with
+`layout(location = 0)` on both fragment outputs and no `index = 1`, and Mesa's linker rejects that — correctly: two
+outputs at location 0 without an index are not a dual-source pair. Round 17's probe (`~/cbt/dualprobe.c`) had already
+shown that the legal spellings link (`glBindFragDataLocation(0, "sk_FragColor")` +
+`glBindFragDataLocationIndexed(0, 1, "fsSecondaryColorOut")`, or `layout(location = 0)` +
+`layout(location = 0, index = 1)`), so nothing here patches a linker.
+
+**Why ANGLE writes it that way.** Its `explicitFragmentLocations` is on whenever it classifies the GPU as Qualcomm
+(`ANGLE_FEATURE_CONDITION(features, explicitFragmentLocations, isQualcomm)`, ANGLE at chromium/8127; the bug is ANGLE
+issue 431097618). And the classification is not only the GL strings:
+
+- `GetVendorID()` concatenates `GL_VENDOR` and `GL_RENDERER` and looks for NVIDIA, ATI/AMD/Radeon, Qualcomm, Intel,
+  Imagination, Vivante, Mali — case-sensitively. zink's answer is `"Mesa"` + `"zink Vulkan 1.3(Adreno (TM) 830
+  (QUALCOMM_PROPRIETARY))"`, which matches none of them: `QUALCOMM` is upper case there.
+- On anything but Android it then calls `angle::GetSystemInfo()` and, when the strings named no vendor, takes the
+  vendor id of the active GPU from there. Chrome's build gets that scan from libpci — the same `/sys/bus/pci` tree that
+  `libpci3` is in xdesk-core's `Depends` for — and the device XDesk presents is `5143:0001`, so ANGLE gets 0x5143:
+  Qualcomm.
+
+**Why freedreno's Chromium entry does not transfer.** Mesa's `00-msm-defaults.conf` spoofs `force_gl_vendor =
+"angleisbroken"` for `chrome`/`chromium`. On Android `GetSystemInfo()` is skipped outright (`!IsAndroid()`), so an
+unrecognised string is the last word; on a Linux build the same string falls through to that PCI id and arrives at
+Qualcomm anyway. The spoof has to name a vendor ANGLE knows, and Vivante is the one it never acts on: ANGLE's GL backend
+has no feature condition that mentions it (its one `IsVivante()` tests a device id, and this GPU's device id is 0), so
+the entry turns the Qualcomm-only workarounds off and adds none. Those workarounds are for Qualcomm's own GL driver,
+not for the Mesa zink that is the GL driver here — and the ones gated on `!isMesa` were already off, since `isMesa`
+stays true. The native renderer string still says `Adreno`, so nothing claims the GPU is a Vivante one either; the
+`angleisbroken` part of the value says why the vendor is not the real one, and a phone that reports a Vivante GPU is
+obviously reporting a workaround. (AMD was the first choice — zink over AMD is at least a real configuration — but
+`isAMD` turns on five more features on Linux, among them `doesSRGBClearsOnLinearFramebufferAttachments` and
+`clampArrayAccess`; Vivante turns on none.)
+
+`zink-drirc-chromium.patch` is that entry, under `<device driver="zink">` and for `chrome`, `chromium` and
+`chromium-browser` (Chrome's GPU process is the `chrome` binary, and Mesa matches on the executable name,
+`parseAppAttr`):
+
+```
+<application name="Chromium" executable="chrome">
+    <option name="force_gl_vendor" value="angleisbroken (Vivante)"/>
+</application>
+```
+
+**Reproduced, and the fix measured, with the phone's own Chrome.** In the Ubuntu 26.04 arm64 VM (Xvfb, Mesa 26.2.4
+llvmpipe, GL 4.6), `google-chrome-stable` 158.0.8127.107 — the build the phone has (apt names `158.0.8127.107-1`, from
+dl.google.com's arm64 repository) — on a page that draws canvas blend modes:
+
+| the chrome process's drirc | ANGLE's renderer string | GPU process |
+|---|---|---|
+| none | `ANGLE (Mesa, llvmpipe ..., OpenGL 4.6)` | alive |
+| vendor forced to `Qualcomm` | `ANGLE (Qualcomm, llvmpipe ..., OpenGL 4.6)` | **dead 3x, exit_code=8704, six lines of that link error** |
+| `angleisbroken (Vivante)` | `ANGLE (angleisbroken (Vivante), llvmpipe ..., OpenGL 4.6)` | alive, no link error, WebGL 2.0 |
+
+The classification alone is the trigger: same Mesa, same page, same Chrome, only `GL_VENDOR` differs. (The VM's GL
+driver is llvmpipe, so those runs put the same options in a per-process drirc directory, `DRIRC_CONFIGDIR`, rather than
+in the shipped zink-scoped file; the patch and `xmllint` below check the file itself, and the phone run tests it in
+place.)
+
+**What does not work: removing dual-source instead of the vendor.** `disable_blend_func_extended` (Mesa's "Disable dual
+source blending") does hide the extension, but `ARB_blend_func_extended` is one of Mesa's requirements for GL 3.3
+(`version.c`, `ver_3_3`): the desktop context drops to 3.2, ANGLE can no longer back an ES3 context, Chrome logs
+`GLES3 is unsupported and ES version fallback is disabled` / `CollectGraphicsInfo failed`, and the GPU process exits
+during initialization. `mesa_extension_override = -GL_EXT_blend_func_extended` (remove only the ES spelling) loses the
+desktop version the same way. Both were measured in that VM; the entry above keeps the desktop version at 4.6 and
+dual-source available to Skia.
+
+### What has to be rebuilt and published
+
+1. **The system Mesa, as xdesk5** — `sh linux/hwvideo/build-system-gl.sh out` (pin `b84f02a451`, now thirteen patches;
+   `REVISION` is `xdesk5`). This is the build that installs `usr/share/drirc.d/00-zink-defaults.conf`, i.e. the entry.
+   Then the release, then `MESA_ID`/`MESA_URL`/`MESA_SHA` in `linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu`.
+2. **The bundle's video backend** — `sh linux/chrome-zink/external-video/build-backend.sh out` (bundle pin
+   `b67039566476`, twelve patches). It produces one `.so` and no `drirc.d`, so nothing of the entry ships from here;
+   the patch is in that series so the two libgalliums are built from the same patched source (and so a bundle that ever
+   ships a `drirc.d` is already right).
+3. **xdesk-core — no new version for the entry itself.** No file and no `Depends` changes; only the Mesa pin in
+   `xdesk-gpu` moves when the xdesk5 release exists.
+
+Both series were applied in order on their pins and compiled in the 26.04 arm64 VM: thirteen patches on `b84f02a451`
+(`libgallium-27.0.0-devel.so` and `termuxva_drv_video.so` build), twelve on `b67039566476` (the same), with `xmllint` on
+the conf each pin now carries.
+
+### On the phone
+
+Three runs in the vendor session, then the A/B on the entry itself:
+
+```
+linux/hwvideo/phone-check.sh                                  # 3x: d) PASS, GPU process alive
+DRIRC_CONFIGDIR=/nonexistent linux/hwvideo/phone-check.sh     # the entry off: the vendor line says Mesa again
+```
+
+d) now prints what Mesa reports to a process wearing Chrome's name
+(`MESA_DRICONF_EXECUTABLE_OVERRIDE=chrome glxinfo -B`): `GL vendor under Chrome's name: angleisbroken (Vivante) - the
+zink drirc entry is in effect`, or a NOTE that says the
+entry is not in effect and what follows from that. The `GL renderer:` line d) already prints is the other half: with the
+entry in place it reads `ANGLE (angleisbroken (Vivante), zink Vulkan 1.3(Adreno (TM) 830 ...), OpenGL 4.6)` — that is
+ANGLE's own view of the vendor, i.e. the spoof reaching the process that crashed. That line is the difference between
+"the GPU process happened not to crash this time" and "the path that crashed it is off"; the A/B should show both going
+from the spoofed string back to `Mesa/X.org` and `ANGLE (Mesa, ...)`. The A/B's crash is not guaranteed in one run — it
+depends on what Skia draws (beta.19's single run did not
+hit it, beta.20's hit it three times) — so a passing A/B means the entry is gone, not that the bug is not there.
+
+The entry stays until ANGLE stops putting `layout(location = 0)` on a dual-source pair (issue 431097618); then it is one
+block to delete, and nothing else depends on it.
+
+If the entry is not installed yet and the crash is what you want to name, ANGLE's own feature override does it without a
+rebuild: `ANGLE_FEATURE_OVERRIDES_DISABLED=explicitFragmentLocations linux/hwvideo/phone-check.sh` (the variable reaches
+Chrome through `chrome_run`'s `env`). In the VM, with the vendor forced to Qualcomm, that turned the three GPU-process
+exits into zero — the same evidence the driconf entry gives, one run at a time.
