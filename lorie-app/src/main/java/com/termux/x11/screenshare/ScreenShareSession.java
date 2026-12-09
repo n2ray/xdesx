@@ -46,6 +46,8 @@ public final class ScreenShareSession {
         void connected(ScreenShareSession s);
         /** It ended: by close() (reason null) or by an error (the reason to show). */
         void ended(ScreenShareSession s, String reason);
+        /** The Mac's sound is not a format this build plays, once per connection (it plays AAC-ELD 48 kHz stereo). */
+        default void audioUnsupported(ScreenShareSession s) {}
     }
 
     /** The picture's, for the screen showing it (ScreenShareActivity). On the UI thread. */
@@ -742,6 +744,9 @@ public final class ScreenShareSession {
             });
             d.cursorChanged.accept(null);
             d.hevc = hevc;
+            d.audioUnsupported = () -> ui.post(() -> {
+                if (!closed && my == attempt) listener.audioUnsupported(this);
+            });
             if (host.measure && my == 1) calibrate(d.host);
             try (AvcReceiver.Reader reader = new AvcReceiver.Reader(d.video)) {
                 byte[] seed;

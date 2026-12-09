@@ -48,6 +48,7 @@
     <string name="xd_ss_password_invalidated">The kept password can no longer be unlocked (fingerprints or screen lock changed): type it again</string>
     <string name="xd_ss_forget">Forget the kept password</string>
     <string name="xd_ss_ended">%1$s disconnected: %2$s</string>
+    <string name="xd_ss_audio_unsupported">The Mac\'s sound cannot be played: this build plays AAC-ELD 48 kHz stereo only.</string>
     <string name="xd_ss_section_connection">Connection</string>
     <string name="xd_ss_host_short">Address</string>
     <string name="xd_ss_account_short">Account</string>

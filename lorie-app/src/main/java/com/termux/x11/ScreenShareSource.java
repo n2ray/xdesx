@@ -63,6 +63,9 @@ final class ScreenShareSource implements ContentSource {
             if (host != null && wasShown) host.contentEnded(key(id));
             notifyChanged();
         }
+        @Override public void audioUnsupported(ScreenShareSession s) {
+            Toast.makeText(context, context.getString(R.string.xd_ss_audio_unsupported), Toast.LENGTH_LONG).show();
+        }
     };
 
     private ScreenShareSource(Context c) {

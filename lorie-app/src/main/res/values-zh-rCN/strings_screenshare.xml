@@ -48,6 +48,7 @@
     <string name="xd_ss_password_invalidated">保存的密码已无法解锁（指纹或锁屏有变动），请重新输入</string>
     <string name="xd_ss_forget">忘记已保存的密码</string>
     <string name="xd_ss_ended">%1$s 已断开：%2$s</string>
+    <string name="xd_ss_audio_unsupported">Mac 的声音放不出来：这个版本只支持 AAC-ELD 48 kHz 立体声。</string>
     <string name="xd_ss_section_connection">连接</string>
     <string name="xd_ss_host_short">地址</string>
     <string name="xd_ss_account_short">账户</string>
