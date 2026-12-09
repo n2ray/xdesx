@@ -26,10 +26,10 @@ and a local `assembleStandaloneRelease` needs it put there first.
 
 ## The source it is built from
 
-`9c7f7fb` is the merge of `feat/upstream-port` into `n2ray/burrow` (PR #26), tree-identical to `f484cb7` - the tree
-the phone's binary came from. On top of upstream RickyTr99/burrow: `afc0df8` plus `0b35981` /proc mounts, `f9ed279` +
-`746e8ea` netlink routes and the host name, `3835435` recv past the filter, part of `e0ba63e`; and, merged from
-`feat/dri-render-node` as `ddae571`:
+`c8c6706` is `9c7f7fb` - the merge of `feat/upstream-port` into `n2ray/burrow` (PR #26), tree-identical to `f484cb7`
+- plus the reopen of `/proc/self/fd/N` (below). On top of upstream RickyTr99/burrow: `afc0df8` plus `0b35981` /proc
+mounts, `f9ed279` + `746e8ea` netlink routes and the host name, `3835435` recv past the filter, part of `e0ba63e`;
+and, merged from `feat/dri-render-node` as `ddae571`:
 
 - the phone's GPU node presented as a DRM render node the guest can discover - `/dev/dri/renderD128` opening
   `/dev/kgsl-3d0`, one identity (`226:128`) in `stat`, `fstat`, `statx` and the directory listing of the node and all
@@ -57,4 +57,22 @@ kept in its own store; interface ioctls on Unix sockets.
 
 That tree's own suite passes (burrow-lab's `check.sh`: 331 ok, 0 fail in each of android, linux and robust), and it
 builds byte for byte: `e7f30514…` from `9c7f7fb` / `f484cb7` in the 24.04 arm64 environment above, which is the
-binary the phone has been running and the hash `burrow.lock` holds.
+binary the phone has been running and the hash `burrow.lock` held.
+
+## The reopen of /proc/self/fd/N (c8c6706)
+
+Android's SELinux lets an app readlink and `O_PATH` `/proc/self/fd/N`, and open it when it names a pipe or a regular
+file, but refuses a memfd - EPERM for the very process that owns it. Programs use that answer to decide whether they
+have memfd, and Firefox decides wrongly when its two kinds of process disagree: the parent test-creates a memfd and
+reopens it read-only through `/proc/self/fd` (`HaveMemfd`/`DupReadOnly`, `ipc/glue/SharedMemoryPlatform_posix.cpp`),
+and refused, falls back to POSIX shared memory; a content process skips that test, still expects seals on every
+handle it receives, finds `F_GET_SEALS` `EINVAL` on an `shm_open` descriptor, and dies with "Shared memory
+PlatformHandle is not safe to map" - SIGSEGV for every tab. A descriptor the process already holds needs no
+permission it does not have, so NR_openat answers a refused `/proc/self/fd/N` (or `/dev/fd/N`) read-only open with a
+`dup()` of N, with the caller's `O_CLOEXEC`; the fallback only runs where the kernel said `EACCES`/`EPERM`.
+
+`tests/procfd.py` covers the reopen of a memfd, a regular file, a pipe and the two error cases; that tree's suite is
+361 ok, 0 fail in each of android, linux and robust. With the fix in the runtime, the desktop session no longer
+carries `MOZ_SHM_NO_SEALS` (`xdesk-session`, and `xdesk-core`'s postinst): the memfd test passes, Firefox uses memfd
+and the parent and content processes agree. It builds byte for byte: `cd350b9f…` from `c8c6706` in the 24.04 arm64
+environment above, from two fresh checkouts, which is the hash `burrow.lock` holds.
