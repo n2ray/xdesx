@@ -270,7 +270,7 @@ index 7db1a51..6a3ee38 100644
  }
  
 diff --git a/src/gallium/frontends/va/tva_bridge.c b/src/gallium/frontends/va/tva_bridge.c
-index 912485e..a8d1dde 100644
+index 912485e..b23bcf1 100644
 --- a/src/gallium/frontends/va/tva_bridge.c
 +++ b/src/gallium/frontends/va/tva_bridge.c
 @@ -113,45 +113,13 @@ static unsigned tva_pipeline_depth_default = 6;
@@ -334,12 +334,25 @@ index 912485e..a8d1dde 100644
  
      bool encoder;
      uint32_t encode_bitrate;
-@@ -1138,15 +1105,11 @@ tva_h264_bootstrap_flush(struct tva_codec *c)
-  * show_existing_frame can display it.  The Qualcomm decoder only returns
-  * output buffers for show_frame pictures, so mark hidden pictures as shown
-  * in the reconstructed stream and pair those extra output buffers with their
+@@ -1132,21 +1099,18 @@ tva_h264_bootstrap_flush(struct tva_codec *c)
+     return 0;
+ }
+ 
+-/* AV1 show_existing_frame packets do not enter the VA decode callbacks.  A
+- * hidden reference picture therefore has no consumer-visible callback even
+- * though its surface must still contain decoded pixels before a later
+- * show_existing_frame can display it.  The Qualcomm decoder only returns
+- * output buffers for show_frame pictures, so mark hidden pictures as shown
+- * in the reconstructed stream and pair those extra output buffers with their
 - * original VA surfaces.  DMD_AV1_OUTPUT_HIDDEN=0 restores the legacy path. */
-+ * original VA surfaces. */
++/* How Chrome's AV1 stream meets the daemon's decoder.  These were DMD_AV1_*
++ * switches; the path that decodes is the one measured (0.3.8-beta.26: four
++ * AV1 streams in hardware, one frame dropped in 897), so what it selects is
++ * what is left.  A hidden picture is not marked as shown and paired with an
++ * output buffer of its own (that was DMD_AV1_OUTPUT_HIDDEN=1 and the
++ * reconstructed stream it needs), and show_existing_frame pictures carry
++ * their own OBUs (DMD_AV1_INLINE_SHOW=1) rather than waiting for the next
++ * descriptor to infer the refresh masks. */
  static bool
  tva_av1_output_hidden(void)
  {
@@ -352,7 +365,7 @@ index 912485e..a8d1dde 100644
  }
  
  static bool
-@@ -1160,9 +1123,7 @@ tva_av1_synthetic_show_existing(void)
+@@ -1160,9 +1124,7 @@ tva_av1_synthetic_show_existing(void)
  static bool
  tva_av1_inline_show_existing(void)
  {
@@ -363,7 +376,7 @@ index 912485e..a8d1dde 100644
  }
  
  static bool
-@@ -2284,11 +2245,10 @@ tva_copy_frame_direct(struct tva_codec *c, struct tva_pending *p,
+@@ -2284,11 +2246,10 @@ tva_copy_frame_direct(struct tva_codec *c, struct tva_pending *p,
     if (!screen)
        return false;
     struct tva_dma_write batch = {.fd = -1};
@@ -377,7 +390,7 @@ index 912485e..a8d1dde 100644
     /* A failed plane leaves its section open on this frame's batch. */
     tva_end_dma_write(&batch);
     return copied;
-@@ -5319,19 +5279,18 @@ hevc_csd_done:
+@@ -5319,19 +5280,18 @@ hevc_csd_done:
          struct tva_av1_picture *current =
              &frame->pictures[frame->picture_count];
          memset(current, 0, sizeof(*current));
@@ -409,7 +422,7 @@ index 912485e..a8d1dde 100644
          }
          current->target = target;
          tva_av1_normalize_picture(c, &va_pic);
-@@ -5438,7 +5397,7 @@ hevc_csd_done:
+@@ -5438,7 +5398,7 @@ hevc_csd_done:
              tva_av1_inline_show_existing())
              last_vcl = pending && pending->unit_seq ? pending->unit_seq :
                         (uint32_t)(c->next_unit + 1);
@@ -418,7 +431,7 @@ index 912485e..a8d1dde 100644
              return -1;
      } else {
          /* Chromium splits VP9 superframes into individual pictures.  Hidden
-@@ -6035,7 +5994,6 @@ tva_pipe_create_video_codec(struct pipe_context *context,
+@@ -6035,7 +5995,6 @@ tva_pipe_create_video_codec(struct pipe_context *context,
      tva_dbg_seq++;
      if (!encoder) {
          TVA_TRACE("session create codec=%d %dx%d", codec_id, templat->width, templat->height);
@@ -426,7 +439,7 @@ index 912485e..a8d1dde 100644
          c->sess = tva_session_create(&cfg, &err);
          if (!c->sess) {
              debug_printf("tva: session create failed: %s\n",
-@@ -6190,8 +6148,11 @@ tva_bridge_vscreen_create(int fd, bool honor_dri_prime)
+@@ -6190,8 +6149,11 @@ tva_bridge_vscreen_create(int fd, bool honor_dri_prime)
  {
      const char *backend = os_get_option("TERMUX_VA_GPU_BACKEND");
      int opened_fd = -1;
