@@ -10,11 +10,10 @@ index dde88b47..51299a91 100644
  #include <errno.h>
  #include <dirent.h>
  #include <fcntl.h>
-@@ -85,12 +86,15 @@
+@@ -85,12 +86,14 @@
  #include "c11/threads.h"
  #include "util/cnd_monotonic.h"
  #include "util/format/u_format.h"
-+#include "util/os_file.h"
  #include "util/os_misc.h"
  #include "util/os_time.h"
 +#include "util/simple_mtx.h"
@@ -26,7 +25,7 @@ index dde88b47..51299a91 100644
  #include "vl/vl_video_buffer.h"
  #include "vl/vl_compositor_proc.h"
  #include "vl/vl_winsys.h"
-@@ -1330,6 +1334,325 @@ tva_alloc_dmabuf(size_t size)
+@@ -1330,6 +1333,335 @@ tva_alloc_dmabuf(size_t size)
     return (int)alloc.fd;
  }
  
@@ -297,17 +296,27 @@ index dde88b47..51299a91 100644
 +        fprintf(stderr, "tva: the fd -> AHardwareBuffer table is not there (%s): this frame will not be importable\n",
 +                XDESK_AHB_PATH);
 +
-+    /* The contract the consumer relies on: the fd the client gets back is the AHardwareBuffer's own dma-buf.  If it is
-+     * not, the client's fd is registered as well - and said once, because that assumption is what the whole route is
-+     * built on (linux/vendor-wsi/placed/ahb.inc makes the same one for the swapchain). */
++    /* The contract the consumer relies on: the fd the client gets back is the AHardwareBuffer's own dma-buf, because
++     * that identity is the key the table is read by.  Compared as (st_dev, st_ino) - the table's own key - and not
++     * with os_same_file_description(), which asks whether the two descriptors are the same *file description*: on the
++     * phone's kernel it cannot answer at all (fcntl(F_DUPFD_QUERY) returns EINVAL, kcmp(KCMP_FILE) returns ENOSYS,
++     * measured in the guest), so it calls every surface different.  If the two really are different objects the
++     * client's fd is registered as well, and said once: the export being one object is what the whole route is built
++     * on (linux/vendor-wsi/placed/ahb.inc makes the same assumption for the swapchain). */
 +    memset(&check, 0, sizeof(check));
 +    check.type = WINSYS_HANDLE_TYPE_FD;
 +    if (screen->resource_get_handle(screen, NULL, resources[0], &check, PIPE_HANDLE_USAGE_FRAMEBUFFER_WRITE) &&
 +        check.handle >= 0) {
-+        if (os_same_file_description(check.handle, handle->data[0]) != 0) {
++        struct stat ahb_stat, exported_stat;
++        if (fstat(handle->data[0], &ahb_stat) != 0 || fstat(check.handle, &exported_stat) != 0 ||
++            ahb_stat.st_dev != exported_stat.st_dev || ahb_stat.st_ino != exported_stat.st_ino) {
++            static bool said;
 +            xdesk_ahb_register_fd(check.handle, &desc, ahb);
-+            fprintf(stderr, "tva: the resource's dma-buf is not the AHardwareBuffer's fd for this AHB "
-+                    "(dev/ino differ): its own fd is registered too, and the export is not one object\n");
++            if (!said) {
++                said = true;
++                fprintf(stderr, "tva: the resource's dma-buf is not the AHardwareBuffer's fd for this AHB "
++                        "(dev/ino differ): its own fd is registered too, and the export is not one object\n");
++            }
 +        }
 +        close(check.handle);
 +    }
@@ -352,7 +361,7 @@ index dde88b47..51299a91 100644
  /* Allocate a linear NV12 buffer backed by one dma-buf and import each plane
   * as a separate Gallium resource with an explicit offset.  The resources
   * intentionally have independent KGSL BO wrappers, but their exported FDs
-@@ -4873,4 +5196,12 @@ tva_pipe_create_video_buffer(struct pipe_context *context,
+@@ -4873,4 +5205,12 @@ tva_pipe_create_video_buffer(struct pipe_context *context,
  #if defined(__linux__)
 +    /* Chrome's RGB32 output surfaces: an AHardwareBuffer in a vendor session, so the client's zink can import what it
 +     * exports ("AHardwareBuffer output surfaces" above).  Anything this does not take - NV12, no allocator in the

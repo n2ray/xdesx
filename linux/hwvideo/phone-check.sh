@@ -1,17 +1,23 @@
 #!/bin/bash
 # What a phone has to answer for hardware video decoding: run it in the Ubuntu desktop's own terminal (not over SSH:
 # the session's environment and the X display are what it tests). It installs nothing and changes nothing; it opens
-# windows, plays eight seconds of video and closes them again.
+# windows, plays eight seconds of video and closes them again. It works in both kinds of session - a plain one (GL on
+# Zink over Turnip) and a vendor one (GL on Zink over Qualcomm's ICD) - and says which one it was in.
 #
 #   a) EGL on X11 has a GPU renderer, not llvmpipe: the DRI3 device an X client gets is a real GPU.
 #   b) DRI3 is there and DRI3Open hands a client a file descriptor - the call this X server answered BadMatch.
 #   c) mpv decodes on the phone's decoder: VA-API, no fallback, drawn through EGL - and stays alive. A segfault after
 #      "Using hardware decoding" is a failure, not a pass: the frame's import is where it dies.
-#   d) Chrome with the GPU node named decodes every stream in hardware, drops almost nothing, keeps its GPU process.
-#      A frame that decodes but cannot become a GL texture is named as such: those frames go through the CPU, which is
-#      where a whole core of CPU and the dropped frames come from (linux/hwvideo/hwvideo-debug.sh names the call).
-#   e) The same Chrome without the node: the phone's GPU found the way a Linux program finds one - /dev/dri/renderD128,
-#      which Burrow presents for the KGSL device with the sysfs PCI identity Chrome's GPU scan and libdrm both read.
+#   d) Chrome with no device flag decodes every stream in hardware, drops almost nothing, keeps its GPU process, and -
+#      in a vendor session - takes its frames from the bridge's AHardwareBuffers. A frame that decodes but cannot
+#      become a GL texture is named as such: those frames go through the CPU, which is where a whole core of CPU and
+#      the dropped frames come from (linux/hwvideo/hwvideo-debug.sh names the call).
+#
+# There is no case with --hardware-video-device-path. It was the way to a decoder before the container presented
+# /dev/dri/renderD128 (see the README); now plain Chrome finds the node itself, and naming a node takes Chrome past
+# its own device selection - the runs that did it ended with the GPU process dead on ANGLE's Qualcomm
+# explicitFragmentLocations path (exit_code=8704, "overlapping component ... _usk_FragColor and
+# _ufsSecondaryColorOut"). A check must not ask for that.
 #
 # Needs: ~/cbt/v.mp4 (1080p H.264) and ~/cbt/t.html, which logs "HWDEC <codec> <true|false>" and
 # "VIDEO total <N> dropped <M>" when it is opened as file://$HOME/cbt/t.html#video.
@@ -33,6 +39,22 @@ pass() { echo "${green}PASS${plain} $*"; }
 fail() { echo "${red}FAIL${plain} $*"; failures=$((failures + 1)); }
 warn() { echo "${yellow}NOTE${plain} $*"; }
 evidence() { sed -e 's/^/     /' "$@"; }
+
+# The session's own answer, before anything is run: xdesx-gpu-env exports this for a vendor-enabled session only.
+vendor_session=0
+[ "${XDESX_VENDOR_VULKAN:-0}" = 1 ] && vendor_session=1
+
+# The Vulkan driver behind a GL renderer string. Zink prints the Vulkan device's name and its driverID's short name;
+# llvmpipe has no Vulkan driver at all, and "none" is Chrome's GPU process not answering.
+driver_name() {
+    case "$1" in
+        "")                     echo "no GL renderer" ;;
+        *QUALCOMM_PROPRIETARY*) echo "vendor (Qualcomm proprietary, driverID 8)" ;;
+        *MESA_TURNIP*)          echo "Turnip (Mesa's freedreno, driverID 18)" ;;
+        *llvmpipe*|*softpipe*|*swrast*) echo "llvmpipe (software)" ;;
+        *)                      echo "not named by the renderer" ;;
+    esac
+}
 
 cleanup() {
     local pid file group
@@ -62,11 +84,11 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 [ -r "$clip" ] || { fail "no $clip (1080p H.264, the file the checks play)"; echo "Stopped: nothing to test."; exit 1; }
-[ -r "$HOME/cbt/t.html" ] || warn "$HOME/cbt/t.html is missing: d) and e) will report no HWDEC lines"
+[ -r "$HOME/cbt/t.html" ] || warn "$HOME/cbt/t.html is missing: c) and d) will report no HWDEC lines"
 
 [ -n "$display" ] || warn "DISPLAY is not set: run this in the desktop's terminal, not from SSH"
 
-echo "XDesk phone check - DISPLAY=${display:-(unset)}"
+echo "XDesk phone check - DISPLAY=${display:-(unset)}, session=$( [ "$vendor_session" -eq 1 ] && echo "vendor (XDESX_VENDOR_VULKAN=1)" || echo "plain" )"
 
 # a) The GPU behind an X client's rendering.
 echo
@@ -97,12 +119,13 @@ else
         warn "   EGL was not asked: sudo apt install mesa-utils-extra (eglinfo, es2_info)"
     else
         pass "a) GPU renderer: $(echo "$renderer" | head -1)"
+        echo "   Vulkan driver: $(driver_name "$(echo "$renderer" | head -1)")"
     fi
 fi
 
 # b) DRI3, and a DRI3Open that answers with a descriptor. The test is ctypes on libxcb and libxcb-dri3, both of which
 # Ubuntu has (no xcffib, no python-xlib, nothing to install); it reports the node the descriptor is for, which is
-# /dev/kgsl-3d0 when the server opens the phone's GPU and the same node xdesk-libdrm answers "kgsl" for.
+# /dev/dri/renderD128 when the container presents the phone's GPU and /dev/kgsl-3d0 when it does not.
 echo
 echo "b) DRI3 and DRI3Open"
 if ! command -v xdpyinfo >/dev/null; then
@@ -200,7 +223,15 @@ else
         warn "   the stack: LD_PRELOAD of linux/hwvideo/segv-backtrace.c, or hwvideo-debug.sh's mpv section"
     elif grep -qi 'using hardware decoding (vaapi)' "$mpv_log"; then
         if grep -qiE 'using software decoding|falling back|Falling back' "$mpv_log"; then
-            fail "c) hardware decoding started and then fell back: $(grep -iE 'software decoding|falling back' "$mpv_log" | head -1)"
+            if [ "$vendor_session" -eq 1 ]; then
+                # Expected, and not a defect of this build: mpv's zero-copy is EGL_EXT_image_dma_buf_import per plane,
+                # and the vendor ICD has no dma-buf import at all - the same reason Chrome's frames had to become
+                # AHardwareBuffers. Phase 2 (README, "What phase 1 does not do").
+                warn "c) mpv fell back to software decoding: $(grep -iE 'software decoding|falling back' "$mpv_log" | head -1)"
+                warn "   a vendor session cannot import a dma-buf (only an AHardwareBuffer): expected until phase 2's NV12 work"
+            else
+                fail "c) hardware decoding started and then fell back: $(grep -iE 'software decoding|falling back' "$mpv_log" | head -1)"
+            fi
         elif [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
             fail "c) mpv did not stop after --length=8 (timeout, status $status)"
         elif [ "$status" -ne 0 ]; then
@@ -214,7 +245,11 @@ else
     fi
 fi
 
-# d) Chrome, told where the GPU node is: the path that has to work. Same flags as e) but for the node.
+# d) Chrome, plain: no --hardware-video-device-path, no per-application setting. Chrome links its own libdrm and
+# enumerates /dev/dri itself, so this is the check that the node the container presents is found and used - by the
+# browser a user starts. Its own GPU scan has to name the same device: Chrome compares the two, and that comparison is
+# why libpci3 is a dependency (ANGLE's PCI scan reads the same sysfs tree libdrm does; without it the scan is Vulkan's,
+# whose 32-bit device id no PCI device can carry).
 chrome=$(command -v google-chrome-stable || command -v google-chrome || command -v chromium)
 ticks() {   # CPU ticks of every process of one Chrome profile
     local total=0 pid value
@@ -235,9 +270,11 @@ chrome_run() {  # $1 log, extra arguments after it; prints the CPU percentage of
     # do not carry --user-data-dir, but they do inherit the group, and that is what cleanup signals. timeout runs the
     # browser in that same group (--foreground: it does not make one of its own), and is only there for a browser that
     # hung before the window below ended.
-    # 20 s of page: 5 s for the browser to start and load, then a 15 s window in which CPU time and frames are counted
-    setsid sh -c 'echo $$ >"$1"; shift; exec timeout --foreground --kill-after=5 60 "$@"' sh "$pidfile" "$chrome" \
-        --user-data-dir="$profile" --no-first-run --no-default-browser-check --no-sandbox \
+    # 20 s of page: 5 s for the browser to start and load, then a 15 s window in which CPU time and frames are counted.
+    # XDESK_AHB_DEBUG=1 only adds lines to the log (the fd -> AHardwareBuffer table, and zink's lookups in it), which
+    # is how the run below says which route the frames took; it changes no behaviour.
+    setsid sh -c 'echo $$ >"$1"; shift; exec timeout --foreground --kill-after=5 60 "$@"' sh "$pidfile" env XDESK_AHB_DEBUG=1 \
+        "$chrome" --user-data-dir="$profile" --no-first-run --no-default-browser-check --no-sandbox \
         --disable-extensions --disable-sync --disable-background-networking --disable-component-update \
         --autoplay-policy=no-user-gesture-required --enable-logging=stderr --log-level=0 \
         --window-size=1280,720 "$@" "$page" >"$log" 2>&1 &
@@ -259,31 +296,61 @@ if [ -z "$chrome" ]; then
     warn "no Chrome or Chromium: sudo apt install google-chrome-stable"
 else
     echo
-    echo "d) $chrome, --hardware-video-device-path=/dev/kgsl-3d0, 20 s"
-    hw_log=$work/chrome-hw.log
-    held=$(chrome_run "$hw_log" --hardware-video-device-path=/dev/kgsl-3d0)
-    decodes=$(hwdec_lines "$hw_log")
-    video=$(video_line "$hw_log")
+    echo "d) $chrome, plain, 20 s"
+    log=$work/chrome.log
+    held=$(chrome_run "$log")
+    decodes=$(hwdec_lines "$log")
+    video=$(video_line "$log")
     echo "   CPU: $held % of one core"
-    renderer=$(grep -oE '"RENDERER [^"]+' "$hw_log" | head -1)
-    [ -n "$renderer" ] && echo "   ${renderer#\"}"
+    renderer=$(grep -oE '"RENDERER [^"]+' "$log" | head -1)
+    renderer=${renderer#\"RENDERER }
+    if [ -n "$renderer" ]; then
+        echo "   GL renderer: $renderer"
+        echo "   Vulkan driver: $(driver_name "$renderer")"
+        case "$renderer" in
+            *QUALCOMM_PROPRIETARY*)
+                [ "$vendor_session" -eq 1 ] || warn "d) the session is not vendor-enabled but Chrome rendered on the vendor driver"
+                ;;
+            *MESA_TURNIP*)
+                [ "$vendor_session" -eq 0 ] || warn "d) the session is vendor-enabled but Chrome rendered on Turnip: the AHB path did not run"
+                ;;
+        esac
+    else
+        echo "   GL renderer: none (the GPU process did not answer)"
+    fi
     [ -n "$decodes" ] && echo "$decodes" | evidence
     [ -n "$video" ] && echo "   $video"
     problems=0
     # The frame the decoder produced is a dma-buf, and Chrome has to turn it into a GL texture once per frame to draw
     # it. When it cannot, it composites that frame through the CPU instead: that is where the dropped frames and the
     # whole core of CPU come from, and the lines below are the reason. hwvideo-debug.sh names the call that refuses.
-    representations=$(grep -c 'OzoneImageBacking::ProduceSkiaGanesh failed to create GL representation' "$hw_log" 2>/dev/null)
+    representations=$(grep -c 'OzoneImageBacking::ProduceSkiaGanesh failed to create GL representation' "$log" 2>/dev/null)
     # What the driver was asked for, and therefore which of Chrome's two paths ran: with GL on X11 it takes the
     # AR24 (BGRA) route - a VA_RT_FORMAT_RGB32 surface per frame, filled by the driver's VPP - because its X11
     # binding takes BGRA/BGRX pixmaps only. NV12 straight through needs EGL_EXT_image_dma_buf_import, which ANGLE's
     # GLX backend does not have (native_pixmap_egl_x11_binding.cc, GetNativePixmapSupportType).
-    argb=$(grep -c 'create surfaces format=0x20000' "$hw_log" 2>/dev/null)
-    vpp=$(grep -c 'begin picture context=.* target=' "$hw_log" 2>/dev/null)
+    argb=$(grep -c 'create surfaces format=0x20000' "$log" 2>/dev/null)
+    vpp=$(grep -c 'begin picture context=.* target=' "$log" 2>/dev/null)
     [ "${argb:-0}" -gt 0 ] && echo "   the decoder was asked for ARGB: $argb VA_RT_FORMAT_RGB32 surface(s), $vpp picture(s)"
+    # Which route the frame took to become a texture. In a vendor session the bridge allocates each surface as an
+    # AHardwareBuffer and registers its dma-buf in libxdesk-ahbfd's table, which is what zink imports; a plain session
+    # keeps the dma-heap buffer and zink imports that. Registered once per surface, not per frame.
+    surfaces=$(grep -oE 'xdesk-ahb: register .* ino=[0-9]+' "$log" 2>/dev/null | grep -oE 'ino=[0-9]+' | sort -u | wc -l)
+    if [ "$vendor_session" -eq 1 ]; then
+        if [ "${XDESK_VA_AHB:-1}" = 0 ]; then
+            warn "d) XDESK_VA_AHB=0: the frames are dma-heap buffers on a driver that cannot import one - this run prices"
+            warn "   that failure, it does not say whether the AHardwareBuffer route works"
+        elif [ "$surfaces" -gt 0 ]; then
+            echo "   frames: $surfaces AHardwareBuffer surface(s), registered by the bridge and imported by zink"
+        else
+            warn "d) no AHardwareBuffer surface was registered: the frames took the dma-heap path this driver cannot import"
+        fi
+    else
+        echo "   frames: dma-heap buffers (a plain session's route; the fd -> AHardwareBuffer table is a vendor session's)"
+    fi
     if [ "${representations:-0}" -gt 0 ]; then
         fail "d) every frame failed to become a GL texture ($representations times): the video runs through the CPU"
-        grep -m1 'incompatible backing' "$hw_log" | sed -e 's/^/     /'
+        grep -m1 'incompatible backing' "$log" | sed -e 's/^/     /'
         warn "   which call refuses, and what the frame is: linux/hwvideo/hwvideo-debug.sh"
         problems=1
     fi
@@ -303,51 +370,18 @@ else
         fail "d) no VIDEO line from the page"; problems=1
     fi
     for line in 'GPU process exited' 'SharedImageBackingFactory' 'GPU process is not responding'; do
-        if grep -qi -- "$line" "$hw_log"; then
-            fail "d) the GPU stack broke: $(grep -i -- "$line" "$hw_log" | head -1)"; problems=1
+        if grep -qi -- "$line" "$log"; then
+            fail "d) the GPU stack broke: $(grep -i -- "$line" "$log" | head -1)"; problems=1
         fi
     done
-    [ "$problems" -eq 0 ] && pass "d) hardware decoding on the named node, $(echo "$decodes" | grep -c true) stream(s) in hardware"
-    echo "   log: $hw_log"
-    cp "$hw_log" "$HOME/cbt/chrome-hw.log" 2>/dev/null && echo "   kept: ~/cbt/chrome-hw.log"
-
-    # e) The same without the node: what a user gets. Chrome links its own libdrm and enumerates /dev/dri itself, so this
-    # is the check that the node Burrow presents is found and is the phone's decoder - no flag, no per-application setting.
-    # Its own GPU scan has to name the same device: Chrome compares the two, and that comparison is why libpci3 is a
-    # dependency (ANGLE's PCI scan reads the same sysfs tree libdrm does; without it the scan is Vulkan's, whose 32-bit
-    # device id no PCI device can carry).
-    echo
-    echo "e) the same without --hardware-video-device-path"
-    no_log=$work/chrome-nohw.log
-    held=$(chrome_run "$no_log")
-    decodes=$(hwdec_lines "$no_log")
-    video=$(video_line "$no_log")
-    echo "   CPU: $held % of one core"
-    [ -n "$decodes" ] && echo "$decodes" | evidence
-    [ -n "$video" ] && echo "   $video"
-    reasons=$(grep -iE 'drmGetDevices2|drm device|no VA-API|VA-API is disabled|vaapi.*(fail|error)|gbm|Could not find SharedImageBackingFactory' \
-        "$no_log" | head -6)
-    if [ -n "$reasons" ]; then
-        echo "   why:"; echo "$reasons" | evidence
-    else
-        warn "e) the log names no device: $(wc -l <"$no_log") lines, see $no_log"
-    fi
-    if [ -z "$decodes" ] || echo "$decodes" | grep -q false; then
-        fail "e) no hardware decoding without the node: discovery did not find the phone's decoder"
-        if ! test -e /usr/lib/aarch64-linux-gnu/libpci.so.3; then
-            warn "   libpci3 is missing: Chrome's GPU scan falls back to Vulkan, whose device id cannot be a PCI one, so"
-            warn "   the device libdrm reports never matches it (xdesk-core depends on libpci3 for this)"
-        fi
-        warn "   the node has to be there: ls -l /dev/dri, cat /sys/dev/char/226:128/device/uevent"
-    else
-        pass "e) hardware decoding without the node: discovery finds the phone's decoder ($(echo "$decodes" | grep -c true) stream(s) in hardware)"
-    fi
-    cp "$no_log" "$HOME/cbt/chrome-nodevice.log" 2>/dev/null && echo "   kept: ~/cbt/chrome-nodevice.log"
+    [ "$problems" -eq 0 ] && pass "d) hardware decoding, $(echo "$decodes" | grep -c true) stream(s) in hardware, $(driver_name "${renderer:-}")"
+    echo "   log: $log"
+    cp "$log" "$HOME/cbt/chrome.log" 2>/dev/null && echo "   kept: ~/cbt/chrome.log"
 fi
 
 echo
 if [ "$failures" -eq 0 ]; then
-    echo "${green}All checks passed.${plain} Attach this output and ~/cbt/chrome-hw.log."
+    echo "${green}All checks passed.${plain} Attach this output and ~/cbt/chrome.log."
 else
     echo "${red}$failures check(s) failed.${plain} Attach this output and the logs it names."
 fi

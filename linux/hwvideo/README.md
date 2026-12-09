@@ -76,8 +76,16 @@ so no `drirc` entry or driver mapping is needed - with or without the session's 
 The DRI3 route above is how a client gets the GPU *from the server*. A browser that decodes video does not use it: it
 enumerates `/dev/dri` with the libdrm it links itself (`drmGetDevices2`), and on the phone there was nothing there to
 find - `/dev/kgsl-3d0` is not named `renderD%d`, has no DRM class in sysfs and no PCI identity - so Chrome said
-"drmGetDevices2() has not found any devices" and left every stream to the CPU unless it was told
-`--hardware-video-device-path=/dev/kgsl-3d0`.
+"drmGetDevices2() has not found any devices" and left every stream to the CPU. Until the node below existed, the only
+way to a decoder was `--hardware-video-device-path=/dev/kgsl-3d0`.
+
+That flag is obsolete, and `phone-check.sh` no longer has a case for it. Plain Chrome finds the node by itself (that
+is what the node is for), and the runs that used the flag ended with the GPU process dead — `exit_code=8704` after
+ANGLE's GL program failed to link, "overlapping component is assigned to fragment shader outputs `_usk_FragColor` and
+`_ufsSecondaryColorOut`", i.e. ANGLE's Qualcomm `explicitFragmentLocations` path sending Mesa two outputs at
+`location=0` (the analysis, the probe that showed Mesa is right to reject it, and the `force_gl_vendor=angleisbroken`
+entry freedreno ships for Chromium but zink never gets, are in the notebook, `hermes-zc17`). The flag is not the cause
+of that failure; it is a second, unsupported route to a device that a check has no reason to keep.
 
 That is what the node Burrow presents is for, and making the node is the container's job rather than this package's:
 Burrow binds a `/dev/dri/renderD128` that opens `/dev/kgsl-3d0`, gives the device one identity (`226:128`) in `stat`,
@@ -168,7 +176,7 @@ The number the page reports is `getVideoPlaybackQuality().droppedVideoFrames`: f
 they were already older than the frame it had to render (`media/filters/video_renderer_algorithm.cc`, `Render`'s
 deadline) — that is, the composite slipped a frame's worth of time about four times a second, not the decoder.
 
-What the log says about it is nothing, and that is worth knowing before another run: `chrome-hw.log` is at
+What the log says about it is nothing, and that is worth knowing before another run: `chrome.log` is at
 `--log-level=0`, and media's per-drop lines ("Dropping unrendered frame", the deadline) are `DVLOG`, which is compiled
 out of a release Chrome — `--vmodule` cannot bring them back (the ozone and ANGLE lines the earlier rounds used are
 `VLOG`). What the log does hold, per frame, is the failed calibrated-timestamp call (fixed in xdesk2: `zink-timestamp-
@@ -424,7 +432,7 @@ build that did not carry lfdevs' Turnip unchanged (`turnip-external-semaphore-fd
 
 ```
 sudo apt install vainfo mpv gstreamer1.0-tools gstreamer1.0-va gstreamer1.0-gl mesa-utils-extra x11-utils
-linux/hwvideo/phone-check.sh                       # a) EGL renderer, b) DRI3 + DRI3Open, c) mpv, d) e) Chrome, PASS/FAIL
+linux/hwvideo/phone-check.sh                       # a) EGL renderer, b) DRI3 + DRI3Open, c) mpv, d) Chrome, PASS/FAIL
 linux/hwvideo/hwvideo-debug.sh                     # why a frame is not zero-copy: the frame, each import of it, Chrome's
                                                    # backends, mpv's backtrace, the vblank pacing (run it when d) fails)
 linux/hwvideo/frame-clock.sh                       # the frame clock three ways: the RandR mode's own numbers, the
@@ -530,8 +538,15 @@ Rebuild order for a phone: bundle (it is what a session loads) → system Mesa �
 What is verified so far, and what is not: both series apply in order from their pins (`git apply --check` on
 `b84f02a451` with nine patches then these two, and on `b67039566476` with eight then these two), the whole libgallium -
 zink, the VA bridge, freedreno - compiles and links with `meson setup` + lfdevs' own options on Ubuntu 26.04.1 arm64,
-and `libxdesk-ahbfd.so` builds with `-Wall -Wextra -Werror`. Nothing has been run on the phone yet: the first run is
-the one below, and until it exists these are claims about a build, not about a frame.
+and `libxdesk-ahbfd.so` builds with `-Wall -Wextra -Werror`.
+
+Then it ran on the phone (APK beta.19, xdesk-core 22, Mesa xdesk3, vendor session), and the numbers are the frame's,
+not the build's: plain Chrome, all four streams decoding in hardware, 6 of 893 frames dropped (0.67 %), 56 % of one
+core for the whole browser, GPU process alive, picture smooth to the owner's eye. The A/B on the same binaries with
+`XDESK_VA_AHB=0` gives a black picture and a dead GPU process, which is what that driver does with a dma-heap fd it
+cannot import — so the route is what is being measured, not something else. 17 `tva: the resource's dma-buf is not the
+AHardwareBuffer's fd …` lines appeared, one per surface: they were a false alarm (see the note below the list), not a
+second export. mpv in that session still falls back to software decoding, which is the phase-2 item below.
 
 ### On the phone (vendor session: Settings → Linux → Vulkan driver "高通原厂")
 
@@ -563,6 +578,24 @@ What to look for, in this order:
   what is being measured is whether the import is now GPU-side, not a copy. The A/B is `XDESK_VA_AHB=0` vs default on
   the same binaries — same Chrome, same driver, only the buffer.
 - no GPU-process restart in the run (`chrome-drop.sh` says if the GPU process died).
+
+`phone-check.sh` d) is the same run without the vmodule flags: it prints the renderer and the Vulkan driver it was on
+(so the same script is meaningful in a Turnip session and in a vendor one), the AHardwareBuffer surfaces the bridge
+registered, and the frame/CPU numbers. It has no `--hardware-video-device-path` case any more — see "The node Chrome
+finds by itself" — and in a vendor session it reports mpv's fallback as a NOTE rather than a failure, because that
+driver has no dma-buf import at all: the FAIL there would be about phase 2, not about the run.
+
+**The one line that was noise.** `tva: the resource's dma-buf is not the AHardwareBuffer's fd for this AHB (dev/ino
+differ): its own fd is registered too, and the export is not one object` appeared 17 times in that run — once per
+surface, not per frame — and it is a false alarm. The check behind it was `os_same_file_description()`, whose only ways
+to answer are `fcntl(F_DUPFD_QUERY)` and `kcmp(KCMP_FILE)`; on this kernel both are missing, measured in the guest with
+a three-line probe: `fcntl(F_DUPFD_QUERY) = -1 errno=22 (Invalid argument)` and `kcmp(KCMP_FILE) = -1 errno=38
+(Function not implemented)`. It therefore called every surface different, whatever the fds were. What the two fds
+actually are, the table itself says: `xdesk-ahb: register … ino=683199` twice per surface, the second time for the
+*exported* fd, with the same `(dev, ino)` — one dma-buf object, exactly the contract the route is built on. The
+producer now compares `fstat`'s `st_dev`/`st_ino` (the table's own key) and only says the line, once, when they really
+differ; `va-bridge-ahb-rgb.patch` carries it, so the quenched version needs the bundle and xdesk3 rebuilt like any
+other change to that file.
 
 ### What phase 1 does not do
 
