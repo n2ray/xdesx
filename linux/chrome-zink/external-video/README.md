@@ -27,6 +27,7 @@ to `graphics/` and `deps/`.
 | `zink-dmabuf-semaphore-guard.patch`, `zink-kms-handle-without-prime.patch`, `zink-timestamp-without-the-gpu.patch` | the desktop zink fixes `build-system-gl.sh` also applies, so the bundle's gallium and the system's behave the same (that script says what each one is) |
 | `turnip-external-semaphore-fd.patch` | the system build's; not in the bundle, whose zink is over the vendor ICD |
 | `va-bridge-ahb-rgb.patch` | in a vendor session, Chrome's RGB32 output surfaces are AHardwareBuffers and registered in xdesk-core's `libxdesk-ahbfd.so` (`linux/hwvideo`) - the qualcomm ICD imports those and not dma-bufs |
+| `va-bridge-ahb-nv12.patch` | ...and a decoded NV12 surface is two of them, one per plane (Y `R8_UNORM`, UV Qualcomm `HAL_PIXEL_FORMAT_RG_88`), because mpv imports each plane as its own EGLImage (`R8` / `GR88`) |
 | `zink-ahb-import.patch` | zink imports such an fd with `VkImportAndroidHardwareBufferInfoANDROID`, and reports dma-buf *import* only where the driver has no dma-buf import at all |
 
 ## What is no longer here

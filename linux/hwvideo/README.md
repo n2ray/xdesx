@@ -477,6 +477,10 @@ vendor WSI layer out of the instance - worth one rerun if a case fails inside `v
 | A1 | BGRA8 AHB, 322x181 (a width that forces a padded stride), usage `CPU_READ|CPU_WRITE|GPU_SAMPLED`, written through `AHardwareBuffer_lock`, imported as `B8G8R8A8_UNORM` (`LINEAR`, `OPTIMAL` if that fails), sampled, read back | the frame the bridge would produce is sampleable on the vendor driver: design A works, nothing else is needed |
 | A2 | the same with RGBA8 / `R8G8B8A8_UNORM`, 320x180 | as A1, without the channel swap |
 | A3 | NV12 (`YCbCr_420_888`), imported as an external format with a sampler YCbCr conversion, plane values fixed and luma varying | NV12 is available for a client that samples YUV directly: PASS on the vendor ICD (BT.601 limited, mean error 0/255) with the conversion bound as the spec requires, an immutable sampler. SKIP means the ICD offers no external format |
+| A4 | **one plane**: `AHARDWAREBUFFER_FORMAT_R8_UNORM` (0x38), 322x181, written through `lockPlanes`, imported as `VK_FORMAT_R8_UNORM` | the Y plane of an NV12 frame can be its own buffer and the vendor ICD samples it: the first half of mpv's per-plane import |
+| A5 | **the chroma plane**: Qualcomm's `HAL_PIXEL_FORMAT_RG_88` (0x10e) - there is no public AHB constant for two 8-bit channels - 161x91, imported as `VK_FORMAT_R8G8_UNORM` | the interleaved UV plane can be its own buffer too, and the two bytes come back in channel order (the export declares `DRM_FORMAT_GR88`, nothing in the path may swap them) |
+| A5b | the same as a public AHB format instead: `0x3a`, which AOSP calls `R16G16_UINT` | a control, and it says why the vendor constant is needed: this gralloc refuses 0x3a with these usage flags, and it is a 16-bit buffer anyway |
+| A6 | **the real shape**: one 320x180 NV12 surface as two AHBs (Y `320x180` R8 + UV `160x90` two-channel), both written through their locks, imported and sampled separately | mpv's path exists on this driver: two objects, offset 0 each, the plane formats `DRM_FORMAT_R8` and `DRM_FORMAT_GR88` the VA export already reports |
 | B  | `R8G8B8A8_UNORM` 320x180, `LINEAR`, host-visible, exported `OPAQUE_FD`; the pattern is written through `vkMapMemory`, the fd is `mmap`ed and compared, then the exporting image is sampled as a control | the fallback's producer half works and the fd is `mmap`-able, which the X server's `todGlamorPixmapFromFds` requires |
 | B1 | the same fd imported as an image on the same `VkDevice` | `VK_KHR_external_memory_fd` import works at all |
 | B2 | the same fd imported on a **second** `VkDevice` of the same ICD | the zink shape: producer and consumer are different devices, as the bridge and every GL client are |
@@ -490,6 +494,16 @@ Measured on Turnip (`Mesa 27.0.0-devel`, `b84f02a451`), which has no AHB extensi
 PASS with 57600/57600 texels, `fd mmap` matching, so the harness, the export/import pair and the pixel comparison are
 exercised end to end. Measured on the vendor ICD (the same binary, a vendor-enabled shell): A1, A2 **and A3** PASS,
 B1 and B2 PASS, exit 0 — that run is the one this probe exists for, and after the fixes above it needs no caveats.
+
+The per-plane cases (round 23) were measured the same way, from the vendor-enabled SSH shell of beta.19's successor
+bundle (vendor ICD `driverID=8`, `Adreno (TM) 830`, `api=1.3.284`, `VK_ANDROID_external_memory_android_hardware_buffer`
+present, `R8_UNORM` and `R8G8_UNORM` both LINEAR-sampleable): **A4, A5 and A6 PASS, A5b FAIL**, exit 2 for the control
+alone. The numbers: R8 at 322x181 got `stride=384` (64-byte aligned from 322), reported `VK_FORMAT_R8_UNORM`, sampled
+58282/58282 texels in order; RG_88 at 161x91 got `describe().stride=192` **texels** (384 bytes) and
+`lockPlanes.rowStride=384`, reported `VK_FORMAT_R8G8_UNORM`, 14651/14651 texels in order; and the pair (320x180 Y +
+160x90 UV) sampled 57600/57600 and 14400/14400. The one thing the public AHB enum does *not* offer is a two-channel
+8-bit format: 0x3a there is `R16G16_UINT` and this gralloc refuses it outright — the chroma plane exists only through
+Qualcomm's own `HAL_PIXEL_FORMAT_RG_88`, which its display code maps to `ADRENO_PIXELFORMAT_R8G8_UNORM`.
 
 ## Design A, phase 1: the vendor driver's frames are AHardwareBuffers
 
@@ -530,10 +544,10 @@ or `=1` overrides the gate, which is also how the A/B below is run from one bina
 ### What has to be rebuilt and published
 
 1. **The GPU bundle's video backend** — `sh linux/chrome-zink/external-video/build-backend.sh out` (bundle pin
-   `b67039566476`, now ten patches). The release workflow's vendor-video job uploads `out/video/`; the app's bundle id
-   changes with it (`xdesx-gpu-env` unpacks `video/backend/termuxva_drv_video.so` and reflinks it to
+   `b67039566476`, now eleven patches). The release workflow's vendor-video job uploads `out/video/`; the app's bundle
+   id changes with it (`xdesx-gpu-env` unpacks `video/backend/termuxva_drv_video.so` and reflinks it to
    `graphics/libgallium`).
-2. **The system Mesa, as xdesk3** — `sh linux/hwvideo/build-system-gl.sh out` (pin `b84f02a451`, now eleven patches;
+2. **The system Mesa, as xdesk3** — `sh linux/hwvideo/build-system-gl.sh out` (pin `b84f02a451`, now twelve patches;
    `REVISION` is already `xdesk3`), then the release, then `MESA_ID`/`MESA_URL`/`MESA_SHA` in
    `linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu` (the README section above says how). Without this the *system*
    libgallium has no AHB import and a client that loads it (anything not started from the session) still refuses the
@@ -546,7 +560,7 @@ or `=1` overrides the gate, which is also how the A/B below is run from one bina
 Rebuild order for a phone: bundle (it is what a session loads) → system Mesa → xdesk-core, then restart Ubuntu.
 
 What is verified so far, and what is not: both series apply in order from their pins (`git apply --check` on
-`b84f02a451` with nine patches then these two, and on `b67039566476` with eight then these two), the whole libgallium -
+`b84f02a451` with ten patches then these two, and on `b67039566476` with nine then these two), the whole libgallium -
 zink, the VA bridge, freedreno - compiles and links with `meson setup` + lfdevs' own options on Ubuntu 26.04.1 arm64,
 and `libxdesk-ahbfd.so` builds with `-Wall -Wextra -Werror`.
 
@@ -609,13 +623,113 @@ other change to that file.
 
 ### What phase 1 does not do
 
-- **NV12 stays dma-heap** (mpv's zero-copy format): the probe now shows the driver takes an NV12 AHB as an external
-  format with a sampler YCbCr conversion, but the conversion has to be an *immutable* sampler in the descriptor set
-  layout, and zink's descriptor sets exist to bind any sampler to any texture. Phase 2's note
-  (`vendor-ahb-design.md`) is about that cost, and about mpv's cheaper answer: an RGB32 (ARGB/BGRA) surface from the
-  bridge's own VPP, which is the path this phase already proves for Chrome.
+- **NV12 was dma-heap in phase 1** (mpv's zero-copy format), and phase 2 (the section below) makes it two
+  AHardwareBuffers in a vendor session instead. The probe shows the driver also takes an NV12 AHB as a *single*
+  external-format buffer with a sampler YCbCr conversion, but the conversion has to be an *immutable* sampler in the
+  descriptor set layout, and zink's descriptor sets exist to bind any sampler to any texture — so that route is not the
+  one taken: mpv does its own YUV→RGB and wants the planes apart.
 - **No implicit sync on this path.** The vendor ICD has no dma-buf fences and the AHB import carries none either: the
   producer's freedreno work and the consumer's sampling are ordered by KGSL's own timeline and by the frame already
   being complete when it is exported, exactly as with the dma-heap buffer today. If the numbers show tearing or a
   frame late, that is the first suspect and it is a phase-2 item (a `VK_KHR_external_semaphore_fd` handshake), not a
   defect of the import.
+
+## Design A, phase 2: a decoded NV12 surface is two AHardwareBuffers
+
+mpv is the client here, and it does not import a *buffer*: `hwdec=vaapi` exports the surface with
+`vaExportSurfaceHandle(..., DRM_PRIME_2, VA_EXPORT_SURFACE_SEPARATE_LAYERS)` and then creates **one EGLImage per plane**,
+relabelling NV12's planes `DRM_FORMAT_R8` and `DRM_FORMAT_GR88` and doing the YUV→RGB in its own shader
+(`video/out/hwdec/dmabuf_interop_gl.c`, `vaapi_gl_map`; the single-plane case relabels ARGB/BGRA and is what Chrome's
+VPP path already covers). For that shape the only question is whether each *plane* can be an AHardwareBuffer on the
+vendor driver, because that is the only import zink has there.
+
+The probe answers it (A4/A5/A6 above, measured on the phone): **yes** — the Y plane as `AHARDWAREBUFFER_FORMAT_R8_UNORM`
+and the interleaved chroma as Qualcomm's `HAL_PIXEL_FORMAT_RG_88` (0x10e, `R8G8_UNORM`), both allocated
+`CPU_READ|CPU_WRITE|GPU_SAMPLED`, linear, stride-aligned, imported LINEAR and sampled byte for byte in channel order.
+The public AHB enum has no two-channel 8-bit format — 0x3a is `R16G16_UINT` and this gralloc refuses it (A5b) — so the
+chroma plane's constant is a vendor one; that is the whole price of the route, and it is one `#define` in the bridge,
+not a client-visible difference.
+
+The change is one patch, `va-bridge-ahb-nv12.patch` (`tva_bridge.c`), applied after `va-bridge-ahb-rgb` in both series:
+
+| Piece | What it does |
+|---|---|
+| `tva_create_ahb_nv12_buffer` | in a vendor session, a `PIPE_FORMAT_NV12` surface is allocated as two AHBs — Y `R8` at the plane's own size, UV `RG_88` at half width and height — each imported into the bridge's own freedreno screen with the allocator's stride, each registered in the `libxdesk-ahbfd` table by its own fd |
+| `tva_ahb_plane_create` | one plane: allocate, `describe()` (the descriptor's stride is in **texels**, so bytes = stride × bytes-per-texel, with the row-length check that refuses a surprise), `resource_from_handle`, register, and the same `(st_dev, st_ino)` check against the exported fd that the BGRA path does |
+| nothing else | the decode copy is already per plane (`tva_copy_frame_direct` → `tva_direct_copy_plane` maps each resource's own fd), `vlVaExportSurfaceHandle` already reports **one object per distinct dma-buf** — which is now two, offset 0 each — and the layer formats it reports come from the plane resources: `DRM_FORMAT_R8` and `DRM_FORMAT_GR88` |
+
+**What stays exactly as it was.** Chrome's `VA_RT_FORMAT_RGB32` surfaces keep the single-BGRA-AHB path (the NV12 branch
+runs after it and returns `NULL` for anything that is not NV12). The VPP reads those NV12 surfaces through the same
+freedreno resources as before, so its input is unchanged in kind — only the memory behind it (gralloc instead of
+dma-heap). A Turnip session never enters the function (`tva_ahb_output_enabled()` is false: no `XDESX_AHB_WSI`, no
+`/system`), and there the one-dma-buf contiguous NV12 path is what mpv has always used. **zink needs no change at all** —
+the R8/R8G8 images go through `create_image_ahb` exactly as BGRA does — and **the registry ABI is unchanged**, so
+xdesk-core does not need a new version for this (`NEED` stays 22).
+
+`XDESK_VA_AHB_NV12=0` keeps the old dma-heap path in a vendor session, which is the A/B for the run below.
+
+### What to rebuild, in order
+
+1. **The bundle's video backend** — `sh linux/chrome-zink/external-video/build-backend.sh out` (eleven patches now).
+   Publish it as usual; the app's bundle id changes with it. This is the half a *session* loads, and the only half this
+   change needs: the VA bridge lives there.
+2. **The system Mesa (xdesk3 rebuild, same `REVISION`)** — `sh linux/hwvideo/build-system-gl.sh out`, then the release,
+   then `MESA_ID`/`MESA_URL`/`MESA_SHA` in `linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu`. Strictly speaking the
+   NV12 branch only matters in a session (it needs the vendor ICD's AHB import, i.e. the bundle's zink and the app's
+   environment), but leaving the system copy without it would make the two libgalliums differ in the VA bridge again.
+3. **xdesk-core — no new version.** The table's ABI and the DSO are untouched; 22 is still right.
+
+Both pins were compile-checked after the change: the eleven-patch backend series applies to `b67039566476` and the
+twelve-patch system series to `b84f02a451`, and `libgallium-27.0.0-devel.so` (zink, the VA bridge, freedreno) compiles
+and links from each with `-Wall -Wextra` and no new warning. The probe binary itself builds on the phone with
+`sh ~/cbt/build-vendor-ahb-probe.sh`.
+
+### The phone test (vendor session: Settings → Linux → Vulkan driver "高通原厂")
+
+The probe first, because it is one command and it re-answers the premise on the build that is installed:
+
+```
+sh ~/cbt/build-vendor-ahb-probe.sh
+sh ~/cbt/vendor-ahb-probe.sh > /tmp/ahb-probe.out 2>&1; echo $?
+grep -E '^  A[456]' /tmp/ahb-probe.out
+#   A4   PASS ... R8_UNORM ... in channel order
+#   A5   PASS ... R8G8_UNORM ... in channel order
+#   A5b  FAIL ...                      (the control; exit 2 is this line alone)
+#   A6   PASS ... Y R8_UNORM ... UV R8G8_UNORM ...
+```
+
+Then mpv, which is the client this exists for — no option that changes the pipeline, just hardware decoding:
+
+```
+DMD_VA_LOG=1 mpv --hwdec=vaapi --vo=gpu --gpu-api=opengl --gpu-context=x11egl --length=8 ~/cbt/v.mp4 2>&1 | tee /tmp/mpv.out
+grep -c 'mapping VAAPI EGL image failed' /tmp/mpv.out        # must be 0
+grep -E 'Using hardware decoding|VO:|Using EGL dmabuf interop' /tmp/mpv.out
+```
+
+What a PASS looks like: `Using hardware decoding (vaapi)`, `Using EGL dmabuf interop via GL_EXT_EGL_image_storage`, a
+`VO:` line **without** `--vf` and **without** a `vaapi-copy`/software fallback, `grep -c` zero, and with `DMD_VA_LOG=1`
+two registrations per surface and no `is not an AHardwareBuffer` line from zink. Then the A/B on the same binaries:
+
+```
+XDESK_VA_AHB_NV12=0 mpv --hwdec=vaapi ...        # the dma-heap planes: zink refuses them, mpv reports the fallback
+```
+
+and the regressions: `linux/hwvideo/phone-check.sh` in the same session (Chrome's numbers unchanged — 0.3-0.7 % dropped,
+one stream per codec in hardware, GPU process alive), then the same script in a Turnip session (mpv zero-copy as before,
+Chrome unchanged). `adb logcat -d | grep -E 'AHardwareBuffer|dma-buf'` should show nothing per frame.
+
+### What could still be wrong, in the order it would show
+
+1. **A Vulkan import narrower than its AHB.** mpv asks EGL for each plane at `mp_image_plane_w/h` of the surface — for
+   a codec whose surface is aligned taller than the displayed height, that can be *smaller* than the AHB the bridge
+   allocated (which is `align(height, VL_MACROBLOCK_HEIGHT) / 2`). Sub-region import is legal for an AHB, but this is
+   the one place the two sizes come from different lines of code. Symptom: `vkCreateImage`/`vkBindImageMemory` refuses,
+   zink says the AHB would not import, mpv falls back — and the fix is to allocate the plane at the size the client will
+   ask for (the VA surface's own `templat`, not the aligned one).
+2. **Channel order on the chroma plane.** Measured in order (A5/A6), but if mpv's picture is red-blue-swapped the UV
+   bytes are being read the other way round; the probe's `swapped` branch is what would say so.
+3. **The stride round trip through KGSL.** `resource_get_handle` reports the pitch freedreno computed at import, and the
+   decode copy writes rows at that pitch; A1 already proved the same round trip for BGRA at a padded width (322 → 384).
+4. **A surface count past the table.** Two fds per NV12 surface and 64 entries: a decoder holding more than ~30 NV12
+   surfaces would start missing, which `tva: the fd -> AHardwareBuffer table is not there` or zink's one-line miss log
+   would name. mpv holds six.

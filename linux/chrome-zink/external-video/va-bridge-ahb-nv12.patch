@@ -1,0 +1,311 @@
+--- a/src/gallium/frontends/va/tva_bridge.c
++++ b/src/gallium/frontends/va/tva_bridge.c
+@@ -1454,11 +1454,12 @@
+ 
+ /* The AHB a client is about to import has to stay alive until it has imported it: the video buffer owns it.  The
+  * destroy hook below is how a buffer created by vl_video_buffer_create_ex2 gets an owner (its own destroy only
+- * releases the pipe_resources). */
++ * releases the pipe_resources).  Two slots: an NV12 surface is two buffers (one AHB per plane, see
++ * tva_create_ahb_nv12_buffer). */
+ struct tva_ahb_vb {
+     struct pipe_video_buffer *vb;
+     void (*chain_destroy)(struct pipe_video_buffer *);
+-    void *ahb;
++    void *ahb[2];
+ };
+ #define TVA_AHB_VB_MAX 64
+ static struct tva_ahb_vb tva_ahb_vbs[TVA_AHB_VB_MAX];
+@@ -1484,9 +1485,13 @@
+         /* Not ours: nothing to release, and the caller may have replaced destroy itself. */
+         return;
+     }
+-    xdesk_ahb_forget(entry.ahb);
+-    if (api)
+-        api->release(entry.ahb);
++    for (unsigned i = 0; i < ARRAY_SIZE(entry.ahb); i++) {
++        if (!entry.ahb[i])
++            continue;
++        xdesk_ahb_forget(entry.ahb[i]);
++        if (api)
++            api->release(entry.ahb[i]);
++    }
+     entry.chain_destroy(buffer);
+ }
+ 
+@@ -1639,7 +1644,7 @@
+             continue;
+         tva_ahb_vbs[i].vb = buffer;
+         tva_ahb_vbs[i].chain_destroy = buffer->destroy;
+-        tva_ahb_vbs[i].ahb = ahb;
++        tva_ahb_vbs[i].ahb[0] = ahb;
+         buffer->destroy = tva_ahb_vb_destroy;
+         owned = true;
+         break;
+@@ -1659,7 +1664,250 @@
+     if (tva_dbg())
+         fprintf(stderr, "tva: AHardwareBuffer %s %ux%u stride=%u fd=%d registered\n",
+                 util_format_short_name(templat->buffer_format), hal.width, hal.height, stride, handle->data[0]);
++    return buffer;
++}
++
++/* ----------------------------------------- NV12 surfaces as two AHardwareBuffers
++ *
++ * mpv is the client this exists for, and it never asks for a YUV *buffer*: its VA-API interop exports the surface as
++ * DRM_PRIME_2 with separate layers and imports each plane as its own EGLImage, relabelling NV12's planes
++ * DRM_FORMAT_R8 and DRM_FORMAT_GR88 (mpv video/out/hwdec/dmabuf_interop_gl.c, vaapi_gl_map; the same split this file
++ * already exports for the dma-heap path).  On the vendor Vulkan driver zink can only import an AHardwareBuffer, so a
++ * surface mpv can take has to be one AHB per plane:
++ *
++ *   Y    AHARDWAREBUFFER_FORMAT_R8_UNORM (0x38), 1 byte per texel
++ *   UV   Qualcomm HAL_PIXEL_FORMAT_RG_88 (0x10e) - R8G8_UNORM.  There is no public AHB constant for a two-channel
++ *        8-bit buffer: the public enum's two-channel entries are R16_UINT (0x39) and R16G16_UINT (0x3a), which are
++ *        other buffers, and this gralloc refuses 0x3a outright with these usage flags (measured, probe case A5b).
++ *
++ * Both were measured on the phone before this code was written (vendor-ahb-probe A4, A5, A6): gralloc allocates them
++ * with CPU_READ|CPU_WRITE|GPU_SAMPLED, keeps them linear, 64-byte aligns the row stride (322 texels -> 384 for R8;
++ * 161 texels -> 192 texels / 384 bytes for RG_88), the vendor ICD names them VK_FORMAT_R8_UNORM and
++ * VK_FORMAT_R8G8_UNORM, and sampling gives back every byte in channel order.
++ *
++ * Nothing else has to change: the decode copy already copies plane by plane into each resource's own mapping
++ * (tva_copy_frame_direct -> tva_direct_copy_plane), the resources are imported into the bridge's own freedreno screen
++ * exactly like the dma-heap ones, and vlVaExportSurfaceHandle reports one object per distinct dma-buf - which is now
++ * two, each at offset 0, with the layer formats DRM_FORMAT_R8 and DRM_FORMAT_GR88 that mpv asks EGL for.  The BGRA
++ * path above is untouched (Chrome's RGB32 surfaces keep the single-AHB shape), and a Turnip session never reaches
++ * this function: tva_ahb_output_enabled() is false there, and there the one-dma-buf NV12 path works as it always did.
++ */
++#define TVA_HAL_PIXEL_FORMAT_R8_UNORM 0x38u  /* AHARDWAREBUFFER_FORMAT_R8_UNORM */
++#define TVA_HAL_PIXEL_FORMAT_RG_88    0x10eu /* Qualcomm HAL_PIXEL_FORMAT_RG_88: two 8-bit channels, R8G8_UNORM */
++
++struct tva_ahb_plane {
++    void *ahb;
++    struct pipe_resource *res;
++    uint32_t format;       /* HAL_PIXEL_FORMAT_* */
++    uint32_t bytes;        /* bytes per texel */
++    uint32_t width, height;
++    uint32_t stride;       /* bytes between rows, as the allocator reports it */
++    struct xdesk_ahb_desc desc;
++};
++
++/* One plane's AHardwareBuffer for a decoded NV12 surface: allocate it, learn its layout, import it into this screen
++ * and register its fd in the session's table.  false (with *why set) when gralloc or the screen refuses, so the
++ * caller can fall back to the paths this function has always had. */
++static bool
++tva_ahb_plane_create(struct pipe_screen *screen, struct tva_ahb_plane *plane, uint32_t hal_format, uint32_t bytes,
++                     const struct pipe_resource *res_templ, const char **why)
++{
++    const struct tva_ahb_api *api = tva_ahb_api();
++    struct tva_hal_desc hal;
++    const struct tva_native_handle *handle;
++    struct winsys_handle whandle, check;
++    uint32_t stride;
++    int fd;
++
++    memset(&hal, 0, sizeof(hal));
++    hal.width = res_templ->width0;
++    hal.height = res_templ->height0;
++    hal.layers = 1;
++    hal.format = hal_format;
++    hal.usage = TVA_AHB_USAGE_CPU_READ_OFTEN | TVA_AHB_USAGE_CPU_WRITE_OFTEN | TVA_AHB_USAGE_GPU_SAMPLED;
++    if (api->allocate(&hal, &plane->ahb) != 0 || !plane->ahb) {
++        *why = "AHardwareBuffer_allocate refused the plane";
++        return false;
++    }
++
++    api->describe(plane->ahb, &hal);
++    handle = api->get_native_handle(plane->ahb);
++    /* AHardwareBuffer_Desc.stride is in texels, not bytes (161 R8G8 texels come back as 192), so the row stride in
++     * bytes is that times the texel size.  A short stride would mean the allocator and this code disagree about the
++     * format, and writing rows at that stride would run off the mapping. */
++    stride = hal.stride ? hal.stride * bytes : res_templ->width0 * bytes;
++    if (hal.format != hal_format || !handle || handle->numFds < 1 || hal.width < res_templ->width0 ||
++        hal.height < res_templ->height0 || stride < res_templ->width0 * bytes) {
++        *why = "the allocator came back with another format, size or row stride";
++        return false;
++    }
++
++    fd = dup(handle->data[0]);
++    if (fd < 0) {
++        *why = "dup of the AHardwareBuffer's fd failed";
++        return false;
++    }
++
++    /* The same import the dma-heap planes get: freedreno on its own KGSL screen, one plane, linear. */
++    memset(&whandle, 0, sizeof(whandle));
++    whandle.type = WINSYS_HANDLE_TYPE_FD;
++    whandle.handle = fd;
++    whandle.size = (uint64_t)stride * res_templ->height0;
++    whandle.stride = stride;
++    whandle.offset = 0;
++    whandle.format = res_templ->format;
++    whandle.modifier = DRM_FORMAT_MOD_LINEAR;
++    plane->res = screen->resource_from_handle(screen, res_templ, &whandle, PIPE_HANDLE_USAGE_FRAMEBUFFER_WRITE);
++    close(fd);
++    if (!plane->res) {
++        *why = "importing the plane into the bridge's screen failed";
++        return false;
++    }
++
++    plane->format = hal.format;
++    plane->bytes = bytes;
++    plane->width = hal.width;
++    plane->height = hal.height;
++    plane->stride = stride;
++
++    /* Registered before the buffer is handed out: a client may import the first frame before this function returns.
++     * Offset 0 in both planes - each one is its own buffer, which is the difference from the dma-buf path. */
++    memset(&plane->desc, 0, sizeof(plane->desc));
++    plane->desc.version = XDESK_AHB_DESC_VERSION;
++    plane->desc.width = hal.width;
++    plane->desc.height = hal.height;
++    plane->desc.format = hal.format;
++    plane->desc.usage = hal.usage;
++    plane->desc.planes = 1;
++    plane->desc.stride[0] = stride;
++    plane->desc.offset[0] = 0;
++    plane->desc.pixel_stride[0] = bytes;
++    if (xdesk_ahb_register_fd(handle->data[0], &plane->desc, plane->ahb) != 0) {
++        *why = "the fd -> AHardwareBuffer table is not there";
++        return false;
++    }
++
++    /* The identity the consumer relies on: the fd the client gets back is this AHardwareBuffer's own dma-buf.  If it
++     * is not, the exported fd is registered as well and said once - the same check, and the same reason, as the BGRA
++     * path above (os_same_file_description() cannot answer on this kernel; fstat's (dev, ino) is the table's key). */
++    memset(&check, 0, sizeof(check));
++    check.type = WINSYS_HANDLE_TYPE_FD;
++    if (screen->resource_get_handle(screen, NULL, plane->res, &check, PIPE_HANDLE_USAGE_FRAMEBUFFER_WRITE) &&
++        check.handle >= 0) {
++        struct stat ahb_stat, exported_stat;
++        if (fstat(handle->data[0], &ahb_stat) != 0 || fstat(check.handle, &exported_stat) != 0 ||
++            ahb_stat.st_dev != exported_stat.st_dev || ahb_stat.st_ino != exported_stat.st_ino) {
++            static bool said;
++            xdesk_ahb_register_fd(check.handle, &plane->desc, plane->ahb);
++            if (!said) {
++                said = true;
++                fprintf(stderr, "tva: an NV12 plane's resource is not the AHardwareBuffer's own dma-buf (dev/ino "
++                        "differ): its fd is registered too, and the export is not one object\n");
++            }
++        }
++        close(check.handle);
++    }
++    return true;
++}
++
++/* An NV12 surface the way mpv needs it on the vendor driver: two AHardwareBuffers, one per plane. */
++static struct pipe_video_buffer *
++tva_create_ahb_nv12_buffer(struct pipe_context *context, const struct pipe_video_buffer *templat)
++{
++    struct pipe_screen *screen = context ? context->screen : NULL;
++    const struct tva_ahb_api *api = tva_ahb_api();
++    struct pipe_video_buffer bridge_templ;
++    struct pipe_resource res_templ;
++    struct pipe_resource *resources[VL_NUM_COMPONENTS] = {0};
++    struct tva_ahb_plane planes[2];
++    enum pipe_format formats[VL_NUM_COMPONENTS] = {0};
++    enum pipe_video_chroma_format chroma;
++    const char *why = "";
++    void *ahb[2] = {0};
++    struct pipe_video_buffer *buffer;
++
++    if (!screen || !screen->resource_from_handle || !screen->resource_get_handle || !api || !templat ||
++        templat->interlaced || templat->buffer_format != PIPE_FORMAT_NV12)
++        return NULL;
++
++    /* Only the split mpv relabels R8 and GR88.  Anything else keeps the code paths below. */
++    vl_get_video_buffer_formats(screen, templat->buffer_format, formats);
++    if (formats[0] != PIPE_FORMAT_R8_UNORM || formats[1] != PIPE_FORMAT_R8G8_UNORM)
++        return NULL;
++
++    chroma = pipe_format_to_chroma_format(templat->buffer_format);
++    bridge_templ = *templat;
++    bridge_templ.bind |= PIPE_BIND_SHARED | PIPE_BIND_LINEAR;
++    bridge_templ.width = align(templat->width, VL_MACROBLOCK_WIDTH);
++    bridge_templ.height = align(templat->height, VL_MACROBLOCK_HEIGHT);
++
++    memset(planes, 0, sizeof(planes));
++    for (unsigned plane = 0; plane < 2; plane++) {
++        const uint32_t hal_format = plane ? TVA_HAL_PIXEL_FORMAT_RG_88 : TVA_HAL_PIXEL_FORMAT_R8_UNORM;
++        const uint32_t bytes = plane ? 2 : 1;
++
++        memset(&res_templ, 0, sizeof(res_templ));
++        vl_video_buffer_template(&res_templ, &bridge_templ, formats[plane], 1, 1, PIPE_USAGE_DEFAULT, plane, chroma);
++        res_templ.bind |= PIPE_BIND_SHARED | PIPE_BIND_LINEAR;
++
++        if (!tva_ahb_plane_create(screen, &planes[plane], hal_format, bytes, &res_templ, &why))
++            goto fail;
++        resources[plane] = planes[plane].res;
++        planes[plane].res = NULL;
++        ahb[plane] = planes[plane].ahb;
++    }
++
++    buffer = vl_video_buffer_create_ex2(context, &bridge_templ, resources);
++    if (!buffer)
++        goto fail;
++
++    /* contiguous_planes stays false on purpose: the two planes are two dma-buf objects, and that is what makes
++     * vlVaExportSurfaceHandle report two objects, each at offset 0 - the shape mpv imports per plane. */
++    bool owned = false;
++    simple_mtx_lock(&tva_ahb_vbs_lock);
++    for (unsigned i = 0; i < TVA_AHB_VB_MAX; i++) {
++        if (tva_ahb_vbs[i].vb)
++            continue;
++        tva_ahb_vbs[i].vb = buffer;
++        tva_ahb_vbs[i].chain_destroy = buffer->destroy;
++        tva_ahb_vbs[i].ahb[0] = ahb[0];
++        tva_ahb_vbs[i].ahb[1] = ahb[1];
++        buffer->destroy = tva_ahb_vb_destroy;
++        owned = true;
++        break;
++    }
++    simple_mtx_unlock(&tva_ahb_vbs_lock);
++    if (!owned) {
++        static bool said;
++        if (!said) {
++            said = true;
++            fprintf(stderr, "tva: no free slot for this NV12 surface's AHardwareBuffers (TVA_AHB_VB_MAX=%d): they "
++                    "are not released when its surface goes\n", TVA_AHB_VB_MAX);
++        }
++    }
++
++    if (tva_dbg())
++        fprintf(stderr, "tva: AHardwareBuffer NV12 %ux%u planes %ux%u stride=%u and %ux%u stride=%u registered\n",
++                bridge_templ.width, bridge_templ.height, planes[0].width, planes[0].height, planes[0].stride,
++                planes[1].width, planes[1].height, planes[1].stride);
+     return buffer;
++
++fail:
++    if (tva_dbg())
++        fprintf(stderr, "tva: NV12 as two AHardwareBuffers failed (%s); using the dma-buf path\n",
++                *why ? why : "unknown step");
++    for (unsigned plane = 0; plane < 2; plane++) {
++        if (planes[plane].res)
++            pipe_resource_reference(&planes[plane].res, NULL);
++        if (planes[plane].ahb) {
++            xdesk_ahb_forget(planes[plane].ahb);
++            if (api)
++                api->release(planes[plane].ahb);
++        }
++        if (resources[plane])
++            pipe_resource_reference(&resources[plane], NULL);
++    }
++    return NULL;
+ }
+ 
+ /* Allocate a linear NV12 buffer backed by one dma-buf and import each plane
+@@ -5210,6 +5458,16 @@
+         struct pipe_video_buffer *buffer = tva_create_ahb_rgb_buffer(context, templat);
+         if (buffer)
+             return buffer;
++
++        /* ...and a decoded NV12 surface as two AHardwareBuffers, one per plane, which is the only shape mpv's
++         * per-plane EGL import can take from this driver ("NV12 surfaces as two AHardwareBuffers" above).  Off with
++         * XDESK_VA_AHB_NV12=0, for an A/B run that keeps the RGB path and the dma-buf one. */
++        const char *nv12 = getenv("XDESK_VA_AHB_NV12");
++        if (!nv12 || (strcmp(nv12, "0") && strcmp(nv12, "false") && strcmp(nv12, "off"))) {
++            buffer = tva_create_ahb_nv12_buffer(context, templat);
++            if (buffer)
++                return buffer;
++        }
+     }
+     if (tva_contiguous_dmabuf_enabled()) {
+         struct pipe_video_buffer *buffer =

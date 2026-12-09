@@ -224,11 +224,14 @@ else
     elif grep -qi 'using hardware decoding (vaapi)' "$mpv_log"; then
         if grep -qiE 'using software decoding|falling back|Falling back' "$mpv_log"; then
             if [ "$vendor_session" -eq 1 ]; then
-                # Expected, and not a defect of this build: mpv's zero-copy is EGL_EXT_image_dma_buf_import per plane,
-                # and the vendor ICD has no dma-buf import at all - the same reason Chrome's frames had to become
-                # AHardwareBuffers. Phase 2 (README, "What phase 1 does not do").
+                # mpv's zero-copy is EGL_EXT_image_dma_buf_import per plane, and the vendor ICD has no dma-buf import at
+                # all - which is why the bridge now hands it two AHardwareBuffers, one per plane (README, "Design A,
+                # phase 2"). On a build with that change this is a real defect; on an older bundle it is expected. The
+                # log line below says which build is installed.
                 warn "c) mpv fell back to software decoding: $(grep -iE 'software decoding|falling back' "$mpv_log" | head -1)"
-                warn "   a vendor session cannot import a dma-buf (only an AHardwareBuffer): expected until phase 2's NV12 work"
+                warn "   a vendor session can only import an AHardwareBuffer; the NV12 planes are two of them since phase 2."
+                warn "   Tell the builds apart with: DMD_VA_LOG=1 mpv --hwdec=vaapi ... 2>&1 | grep 'AHardwareBuffer NV12'"
+                warn "   (two 'registered' lines per surface = the new path; none = this bundle predates it)"
             else
                 fail "c) hardware decoding started and then fell back: $(grep -iE 'software decoding|falling back' "$mpv_log" | head -1)"
             fi
