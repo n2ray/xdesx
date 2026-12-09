@@ -48,7 +48,7 @@
     <string name="xd_shell_cannot_connect">Can\'t connect to wireless debugging.</string>
     <string name="xd_shell_cannot_connect_detail">Can\'t connect to wireless debugging: %1$s</string>
     <string name="xd_shell_no_answer">The input service started but does not answer. Try again.</string>
-    <string name="xd_shell_refused">Wireless debugging refused xdesx. If you revoked the authorisation in Developer options, tap “Pair again” in xdesx\'s settings.</string>
+    <string name="xd_shell_refused">Wireless debugging refused xdesx\'s key. If you revoked it in Developer options, pair again.</string>
     <string name="xd_shell_pair_port_gone">Can\'t reach the pairing port. The pairing dialog may have closed; open it again and retry.</string>
     <string name="xd_shell_pair_failed">Pairing failed. Check the code, and keep the pairing dialog open. (%1$s)</string>
     <string name="xd_shell_wireless_off">Wireless debugging is off. Turn it on in Developer options (Wi-Fi must be connected). xdesx continues when you come back.</string>

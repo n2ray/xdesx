@@ -43,10 +43,14 @@ import org.lsposed.hiddenapibypass.HiddenApiBypass;
  * whenever XDesk opens and none is running. Only ever writes adb_wifi_enabled, and turns it off again when it was XDesk
  * that turned it on. It leaves adb_enabled and adb_allowed_connection_time alone: changing those would affect every
  * paired device, and the user did not choose that.
+ *
+ * Whether the key is there decides if a start is attempted, never a remembered "paired": an app update, a reboot or an
+ * adbd that restarted says nothing about the key, and only a refused connection does. That is also why a refusal does not
+ * throw the key away — the next start simply tries again.
  */
 final class ShellActivation {
     private static final String TAG = "XDeskShell";
-    private static final String PREFS = "shell_activation", PREF_PAIRED = "paired", PREF_PORT = "knock_port";
+    private static final String PREFS = "shell_activation", PREF_PORT = "knock_port";
     /** adbd's certificate when it last started the server, and the boot it was in: adbd makes a new key when it starts. */
     private static final String PREF_ADBD = "adbd_cert", PREF_ADBD_BOOT = "adbd_cert_boot";
     /** XDesk turned wireless debugging on and has not turned it off again yet. Kept in case the app dies in between. */
@@ -124,12 +128,12 @@ final class ShellActivation {
         listener = l;
     }
 
-    boolean isPaired() { return prefs.getBoolean(PREF_PAIRED, false); }
+    boolean hasKey() { return ShellAdb.hasKey(context); }
     /** Not any more once the user stopped it, even before it is gone. */
     boolean isRunning() { return server != null && !stoppedByUser; }
     boolean isStarting() { return starting; }
     boolean isPairing() { return pairing; }
-    /** adbd no longer accepted our key, which is why pairing is asked for again. */
+    /** adbd refused the key, so only a pairing can help. Cleared again by the next start that works. */
     boolean pairingLost() { return pairingLost; }
     /** What the user has to do before it can start, or null. */
     String problem() { return problem; }
@@ -141,15 +145,9 @@ final class ShellActivation {
         changed();
     }
 
-    void forgetPairing() {
-        prefs.edit().putBoolean(PREF_PAIRED, false).apply();
-        problem = null;
-        changed();
-    }
-
-    /** Main thread. Starts the server if it is paired and none is running. Says what happened through the listener. */
+    /** Main thread. Starts the server when the key is there and none is running. Says what happened through the listener. */
     void start() {
-        if (stoppedByUser || !isPaired() || isRunning() || starting || pairing) return;
+        if (stoppedByUser || !hasKey() || isRunning() || starting || pairing) return;
         starting = true;
         problem = null;
         worker.execute(this::runStart);
@@ -202,7 +200,6 @@ final class ShellActivation {
             final String error = runPair(port, code);
             if (error == null) {
                 pairingLost = false;
-                prefs.edit().putBoolean(PREF_PAIRED, true).apply();
                 if (!isRunning()) {
                     starting = true;
                     problem = null;
@@ -387,6 +384,7 @@ final class ShellActivation {
                     if (!awaitServer(0, SERVER_START_WAIT_MS)) return context.getString(R.string.xd_shell_no_answer);
                     // Only adbd can start a server that reaches XDesk, see ShellServer
                     rememberAdbd(identity);
+                    pairingLost = false;
                     return null;
                 }
                 failure = context.getString(R.string.xd_shell_cannot_connect);
@@ -403,9 +401,9 @@ final class ShellActivation {
                     continue;
                 }
                 Log.w(TAG, "adbd no longer knows this key", e);
+                // The key stays: adbd may know it again at the next start, and only a new pairing can bring it back
                 pairingLost = true;
-                prefs.edit().putBoolean(PREF_PAIRED, false).apply();
-                return null;
+                return null;  // the pairing page says what a refusal means, see xd_act_pairing_lost
             } catch (java.security.GeneralSecurityException | IOException | RuntimeException e) {
                 Log.w(TAG, "connect to port " + candidate, e);
                 failure = context.getString(R.string.xd_shell_cannot_connect_detail, e.getMessage());

@@ -22,6 +22,9 @@
 #   e) killing only the X server is reported within 5 s and never restarted
 #   f) the CPU clocks are read at every start and said once
 #   g) N minutes in the background: still the same session, same process set (no phantom-killer trimming)
+#   h) the injection service comes back by itself after it is killed — the path an app update takes (the update deletes
+#      the APK the old process runs from, so the service is gone and a fresh install's version must be started again).
+#      It must not cost a pairing: with the key that is already there, a start is enough.
 set -u
 
 serial=${XDESK_SERIAL:-100.87.29.44:5555}
@@ -365,6 +368,41 @@ else
         pass "g) still RUNNING after $soak minutes in the background ($(f "$s" procs) processes, $(f "$s" rss_mb) MB)"
         if [ "$(f "$s" procs)" -gt $((p0 + 10)) ] 2>/dev/null; then
             note "g) $(( $(f "$s" procs) - p0 )) processes appeared during the soak: check them by hand"
+        fi
+    fi
+fi
+
+# ---- h) an update must not cost the desktop: the app starts the injection service again by itself ------------------
+# An APK update deletes the file the running service executes, so the service is gone (ShellServer exits when its APK
+# is gone) and the new install's version has to be started. Killing the service here is the same event without an
+# install, and the phone must come back without the pairing page.
+echo
+echo "h) the injection service comes back by itself"
+if [ "$guest" = 1 ]; then
+    note "h) needs adb (kill, pidof): run it from the host"
+elif ! shell pidof xdesx_shell >/dev/null 2>&1; then
+    note "h) no injection service is running (a Shizuku phone, or one whose wireless debugging was never paired): nothing to kill"
+else
+    shell am start -n "$activity" >/dev/null 2>&1; sleep 3
+    before=$(shell pidof xdesx_shell | tr -d '\r')
+    wireless=$(shell settings get global adb_wifi_enabled | tr -d '\r')
+    shell pkill xdesx_shell >/dev/null 2>&1
+    sleep 2
+    if shell pidof xdesx_shell >/dev/null 2>&1; then
+        note "h) the service is still there (pid $(shell pidof xdesx_shell | tr -d '\r')): adb is not the shell user here, so nothing was killed"
+    else
+        t0=$(date +%s); back=""
+        while [ $(( $(date +%s) - t0 )) -lt 90 ]; do
+            sleep 3
+            now=$(shell pidof xdesx_shell 2>/dev/null | tr -d '\r')
+            [ -n "$now" ] && { back=$(( $(date +%s) - t0 )); break; }
+        done
+        if [ -n "$back" ]; then
+            pass "h) a killed injection service (pid $before) was started again by the app in ${back}s (pid $now); wireless debugging was ${wireless} before the kill"
+            note "h) look at the phone: only the touchpad, not the pairing page (激活注入服务) — a pairing must not be asked for"
+        else
+            fail "h) 90s after the injection service died the app had not started it again: an app update costs the desktop"
+            note "h) wireless debugging was ${wireless} before the kill; logcat -d -s XDeskShell says why"
         fi
     fi
 fi

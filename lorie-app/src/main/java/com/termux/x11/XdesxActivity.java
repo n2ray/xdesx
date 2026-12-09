@@ -605,7 +605,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private int lastPhoneRotation=-1;
     private void startPhoneDesktop() {
         if (external >= 0 || phoneMode || output()!=null) return;
-        if (injector==null) { setup(); return; }
+        // No injector yet: the desktop starts as soon as one is there, see restorePhoneIfReady
+        if (injector==null) { restorePhoneDesktop=true; setup(); return; }
         phoneMode=true;
         updateDesktopRefresh();
         phoneViewport.reset();
@@ -1291,7 +1292,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 if(fullWindow!=null && !switching) fullWindow.stop();
             }
             public void recover(){panelAction("recover");}
-            public void permissions(){setup();}
+            public void permissions(){connectionPage();}
             public void cast(){if(injector==null)setup();else cast.show();}
             public void endSession(){confirmEndDesktop();}
             public void menuDismissed(){armPhoneTimeout();}
@@ -1412,9 +1413,9 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             return;
         }
         offerStartupSetup=false;
-        if (binderPending && session.previouslyUsedShizuku() && !shell.isPaired()) {
+        if (binderPending && session.previouslyUsedShizuku() && !shell.hasKey()) {
             error(getString(com.termux.x11.app.R.string.xu_start_shizuku_then_return_to_xdesx));
-        } else if (!shell.isPaired()) setup();
+        } else if (!shell.hasKey() || shell.pairingLost()) setup();
         else if (shell.problem()!=null) error(ShellText.localize(this,shell.problem()));
     }
     private final Runnable checkSetup=new Runnable() {
@@ -1428,11 +1429,32 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         }
     };
     private void setup() {
-        offerStartupSetup=false;
-        if(activation!=null) return;
         AppSession session=AppSession.get(this);
-        if(session.injectorReady()){openInjector();error(getString(com.termux.x11.app.R.string.xu_desktop_controls_are_authorized));return;}
-        activation=new ActivationPage(this,new SettingsUi(this),session.shell(),session.shizukuInstalled(),new ActivationPage.Actions(){
+        if(openAuthorizedIfReady(session)) return;
+        ShellActivation shell=session.shell();
+        // With a key that adbd has not refused, a missing server is a start, not a pairing: the page's steps would ask for
+        // a pairing the key already has. offerStartupSetup says the outcome of that start, in a line (see refreshActivation).
+        if (shell.hasKey() && !shell.pairingLost()) { offerStartupSetup=true; shell.retry(); return; }
+        pairingPage(session);
+    }
+    /** The panel's connection item: the page itself, without a start first. Whoever gets there may want to pair again. */
+    private void connectionPage() {
+        AppSession session=AppSession.get(this);
+        if(!openAuthorizedIfReady(session)) pairingPage(session);
+    }
+    /** True when there is nothing to pair: the injector is there, so the page would only repeat that. */
+    private boolean openAuthorizedIfReady(AppSession session) {
+        if(!session.injectorReady()) return false;
+        offerStartupSetup=false;
+        openInjector();
+        error(getString(com.termux.x11.app.R.string.xu_desktop_controls_are_authorized));
+        return true;
+    }
+    private void pairingPage(AppSession session) {
+        if(activation!=null) return;
+        ShellActivation shell=session.shell();
+        offerStartupSetup=false;
+        activation=new ActivationPage(this,new SettingsUi(this),shell,session.shizukuInstalled(),new ActivationPage.Actions(){
             public void openPairingSettings(){
                 beginWirelessPairing();
             }
