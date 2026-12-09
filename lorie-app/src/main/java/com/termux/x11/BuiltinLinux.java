@@ -1005,7 +1005,7 @@ final class BuiltinLinux {
             try { return Os.readlink("/proc/" + pid + "/exe").endsWith("/" + VIDEO_HELPER); }
             catch (ErrnoException e) { return false; } });
         if (running.isEmpty()) {
-            discard(tmp, ".X11-unix", "xdesk-audio", "termux-va");
+            discard(tmp, ".X11-unix", "termux-va");
             discard(shm());
             clearSystemTmp();
         } else {
