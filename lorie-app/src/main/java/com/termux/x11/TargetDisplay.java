@@ -57,6 +57,9 @@ public final class TargetDisplay {
      */
     static boolean isReal(Display d) {
         if (d == null || d.getDisplayId() == Display.DEFAULT_DISPLAY || isCar(d)) return false;
+        // Another app's private display (Android Auto's "Dashboard", a cast session's) is not one the desktop may use:
+        // nothing but its owner can show a window there, and its presentation flag made it look like a monitor.
+        if ((d.getFlags() & Display.FLAG_PRIVATE) != 0) return false;
         try {
             int type = (Integer) Display.class.getMethod("getType").invoke(d);
             return type == TYPE_EXTERNAL || type == TYPE_WIFI || type == TYPE_OVERLAY;
