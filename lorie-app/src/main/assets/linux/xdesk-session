@@ -297,12 +297,6 @@ export PULSE_SERVER=unix:/tmp/xdesk-pulse
 # No PipeWire, no sound: xdesk-core depends on it, and the FIFO this script used to leave behind for a PulseAudio
 # without it is gone (linux/audio). A system that old gets no sound rather than a second, unclocked path.
 
-# The X server can outlive the session that drew on it: "restart Ubuntu" starts a new session and its bus while the
-# app's X stays. Its root window still names the last session's accessibility bus, and a program asks that name before
-# its own session bus (libatspi: AT_SPI_BUS, then org.a11y.Bus), so every GTK program here and the caret helper would
-# connect to a socket that went with the session and give up. at-spi-bus-launcher deletes the name when it exits
-# cleanly, which a session ended from outside never reaches; this session's launcher writes its own.
-xprop -root -remove AT_SPI_BUS >/dev/null 2>&1 || :
 
 # xdesx already owns X, the WM, panel, DPI and cursor. The guest owns its application bus.
 # EOF on the controller pipe (including Android process death) ends the Burrow process tree.

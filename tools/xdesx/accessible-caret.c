@@ -133,6 +133,10 @@ int main(void) {
         g_printerr("no X display %s\n", name ? name : "(unset)");
         return 1;
     }
+    // The X server outlives an Ubuntu restart, and its AT_SPI_BUS property still names the last session's bus, which
+    // libatspi would take over asking this session's org.a11y.Bus: drop it (no xprop needed in the image).
+    XDeleteProperty(display, DefaultRootWindow(display), XInternAtom(display, "AT_SPI_BUS", False));
+    XFlush(display);
     if (!connect_bus() || atspi_init() != 0) {
         // The accessibility bus is D-Bus-activated by the session bus: no session, no caret.
         g_printerr("no AT-SPI accessibility bus\n");
