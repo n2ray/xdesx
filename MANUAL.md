@@ -229,7 +229,9 @@ No cable? Install **XDesk Receiver** (`xdesk-receiver.apk` from the [releases](h
 
 ## Mac
 
-Two ways to use a Mac, both with a Mac with Apple silicon. Pairing (on the phone, in **Add device › Mac**, or settings → **Connect device**) takes the Mac's address and the 12-digit code Sill shows, or scans the QR code in Sill's pairing window, or opens a `sill://` pairing link from the Mac. Or tap **Ask the Mac for a code**, and Sill shows one for you. The Mac needs [Sill](https://github.com/Saffsanity/sill) 0.6.1 or later.
+Three ways to use a Mac. The first two bring a Mac window or the Mac's desktop to your display through [Sill](https://github.com/Saffsanity/sill), a Mac with Apple silicon, 0.6.1 or later; the third needs nothing on the Mac at all, only macOS's own Screen Sharing ([the Mac's own desktop](#the-macs-own-desktop-with-nothing-installed-there)).
+
+Pairing (on the phone, in **Add device › Mac**, or settings → **Connect device**) takes the Mac's address and the 12-digit code Sill shows, or scans the QR code in Sill's pairing window, or opens a `sill://` pairing link from the Mac. Or tap **Ask the Mac for a code**, and Sill shows one for you. The Mac needs [Sill](https://github.com/Saffsanity/sill) 0.6.1 or later.
 
 ### XDesk on the Mac as the big screen
 
@@ -247,6 +249,16 @@ Pair a Mac as a device and its tab lists the whole desktop, its open windows and
 - **Typing.** A physical keyboard on the phone types with the Mac's own input method by default: the keys go to the Mac as keys, the Mac composes, and its candidates show in the Mac's picture, at the text. The per-Mac switch **Keyboard types with the phone's input method** changes that. On a PC keyboard Ctrl works as ⌘, Win as Ctrl, Alt as ⌥.
 - **Picture.** **Quick quality** switches Sharp / Balanced / Smooth in one tap — the Mac's own settings, so every device connected to it follows, and Sill's menu on the Mac changes them too. With a Mac on the display, Ctrl+Alt+Q cycles the modes. **Lower quality automatically on a weak link** steps the quality down when the Mac reports that the link cannot carry the picture, and back up after it has kept up for a while. The picture and sound page also shows the **round trip** to the Mac, with advice when it stays high.
 - **Sound.** **Play the Mac's sound here (experimental)** is on by default and needs the Mac's own **Send Audio** turned on in Sill; the sound then follows XDesk's sound setting. Muting is per device: **Mute this device**, and pulling the wired or Bluetooth headphones the sound goes to mutes it until you unmute. The sound plays without lip sync.
+
+### The Mac's own desktop, with nothing installed there
+
+macOS's own Screen Sharing, in its high performance mode: the whole Mac desktop as the content on your display, with the Mac's windows, and no app on the Mac. Turn on **System Settings › General › Sharing › Screen Sharing** there, and know the account and its password.
+
+- **Connecting:** settings → **Connect device** → **+ Add device** → **Mac** → **Shared desktop**. The address is the Mac's name or IP on your network, or its Tailscale name away from home; the account is the Mac's short user name. The password is typed on the phone at the first connect and can be kept — encrypted on the phone, unlocked with your fingerprint or screen lock each time. From then on the Mac is a device like any other, and its desktop is a content you can put on a screen.
+- **The picture** is one virtual display the Mac creates for you, the size of the screen here (portrait or landscape, HiDPI when that fits the screen's pixels), so the Mac's windows move onto it while you are connected and back when you disconnect. **1920×1080 instead of this screen's size** asks for that size on any screen. HEVC when the phone has a hardware decoder for the size, H.264 otherwise; rotating, or changing the UI size or render %, re-negotiates the display once.
+- **Input and clipboard.** The phone is the touchpad and the keyboard: the Mac's pointer, its buttons and the wheel, and keys as the X keyboard lays them out, with Ctrl as ⌘ and Alt as ⌥. Text on the clipboard goes both ways while the session is up; images and files do not.
+- **Away and back.** With nothing drawn for a minute the last frame is covered by a black card, and the next tap or key brings the picture back and does not reach the Mac. If the Mac's display went to sleep, the connection restarts its media for you and the picture returns within a few seconds.
+- **What is known not to work.** About ten seconds pass from the password to the first picture (the Mac's sharing service is woken, then the picture and sound are negotiated), with a black screen and a text card meanwhile. Any network change ends the session — a Wi-Fi roam, flight mode, a Mac restart or a Mac asleep too long: connect again (a kept password saves the typing, not the wait), and only one connection per Mac exists at a time. The Mac's sound is understood in one format, AAC-ELD 48 kHz stereo; anything else stays silent and XDesk says so. There is no mute switch and no headphone policy on this path (the Mac's sound follows the phone's route, loudspeaker included). The pointer is absolute only, so it is a desktop for documents, not for games.
 
 ## Web display
 
@@ -274,7 +286,7 @@ It shares its machinery with the wireless display, so there is one browser or re
 - One switchboard: the list on the phone, the display's home (the Launchpad) and the docks are one model, with tabs for running items, favourites, the phone and every device, shared between the screens, and search across every device. Resting the pointer on the bottom edge opens the dock over any content
 - Devices added on demand: the phone's own apps come first, then Linux in Termux (each proot or chroot its own device), and Macs, each with its tab, status and settings
 - Linux programs as apps, opened one by one with a light X and no desktop, GPU acceleration on Adreno (Turnip, zink) offered by the installer
-- Mac windows, apps and the desktop on the display, and XDesk on the Mac as the big screen, with text and files shared. See [Mac](#mac)
+- Mac windows, apps and the desktop on the display, and XDesk on the Mac as the big screen, with text and files shared; or the Mac's own desktop through macOS's Screen Sharing, with nothing installed on the Mac. See [Mac](#mac)
 - Wireless display: the same over Wi-Fi to XDesk Receiver on a projector, TV box or old phone, with sound, and the receiver's handle has Back, Home, Launchpad and Switcher
 - Audio output you can switch: phone speaker, HDMI, Bluetooth, USB, wired, or system default. It is one setting for every mode and survives switching. With the injector service running, it sets the system's preferred media device, which covers desktops, Android apps and everything else, and clears it when you return to the chooser or exit. The next session applies your choice again. Without it, this is best effort for desktop audio only: on the test phone it could not bring sound back to the phone speaker while HDMI was connected. It only points output at the device, and says nothing about quality or Bluetooth codecs. If XDesk is killed so hard that it cannot clear the preference, choose system default in XDesk once, or reboot
 - Resolution presets, sensitivity, portrait or landscape touch screen, dim the phone when idle
@@ -334,6 +346,7 @@ Logs are in `$PREFIX/tmp/xdesk.log`.
 - XDesk is tested mainly on one phone (the European Xiaomi 15 Ultra) and the Mac app on one M4 Mac; other phones may behave differently, and proot and chroot environments are little tested
 - Android apps need activation through wireless debugging or Shizuku, and only one full screen app or desktop can use the display at a time. Split screen, several windows and multiple displays come later (phase 2), as do Windows support and receiver protocol v3
 - Mac sound plays without lip sync
+- Mac Screen Sharing — the Mac's own desktop, nothing installed on the Mac — allows one connection per Mac and takes about ten seconds to the first picture, and any network change ends it ([the Mac section](#the-macs-own-desktop-with-nothing-installed-there))
 - Android Auto: only while parked. When Android Auto closes XDesk or disconnects, the desktop keeps running without its window, and Android apps keep running and come back when XDesk is opened on the car again. DRM video (some streaming apps) may be black on the car. Android apps on the car need activation, as on an external display, and go back to the phone when the session ends
 - Termux and XDesk must both stay alive. Aggressive system cleaners can kill them
 - Wireless display: one phone per receiver, picture and sound only, and only as smooth as the Wi-Fi. Tested with a 32-bit Android 9 projector
