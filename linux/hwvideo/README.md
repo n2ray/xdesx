@@ -435,3 +435,47 @@ gst-launch-1.0 filesrc location=clip1080p.mp4 ! qtdemux ! h264parse ! vah264dec 
 
 and no environment variable anywhere: `env | grep -e LIBVA -e TERMUX_VA -e LD_PRELOAD` in a plain terminal shows
 nothing but what the desktop session exported.
+
+## The vendor driver and a linear AHardwareBuffer: one probe, one answer
+
+The vendor (Qualcomm) session imports AHardwareBuffers for its swapchain, but that is a GPU-written, TILING_OPTIMAL
+buffer with no CPU usage. A video frame is the other shape: a **linear**, CPU-written gralloc buffer that a client
+samples. Whether the vendor ICD accepts that decides the design of zero-copy video on the vendor driver
+(design A: the bridge allocates its frame as an AHB, zink imports it through
+`VK_ANDROID_external_memory_android_hardware_buffer`; design B, the fallback: a Vulkan-allocated linear buffer
+exported `OPAQUE_FD` and imported again; design C: copy import). `vendor-ahb-probe.c` answers it in one run, with
+no display and no swapchain - its only GPU work is a compute dispatch that samples the image at texel centres and
+writes the result into a storage buffer.
+
+```
+# build, on the phone (the image has libvulkan1, not libvulkan-dev: the four Khronos headers and vk_video/ sit in
+# ~/cbt/inc, copied from a host that has them; libvulkan-dev in /usr/include would work the same way)
+sh ~/cbt/build-vendor-ahb-probe.sh
+
+# run, in the desktop terminal of the vendor session (Settings -> Linux -> Vulkan driver "高通原厂", Ubuntu restart)
+sh ~/cbt/vendor-ahb-probe.sh > /tmp/ahb-probe.out 2>&1
+```
+
+The wrapper sources `xdesx-gpu-env` (the desktop already has it; a plain root shell does not), takes the SDK level
+from `/system/build.prop` when the session did not pass it, and runs the probe. `AHB_PROBE_NO_LAYER=1` takes the
+vendor WSI layer out of the instance - worth one rerun if a case fails inside `vkCreateShaderModule` or
+`vkCreateComputePipelines`.
+
+| Case | What it does | What PASS means |
+|---|---|---|
+| A1 | BGRA8 AHB, 322x181 (a width that forces a padded stride), usage `CPU_READ|CPU_WRITE|GPU_SAMPLED`, written through `AHardwareBuffer_lock`, imported as `B8G8R8A8_UNORM` (`LINEAR`, `OPTIMAL` if that fails), sampled, read back | the frame the bridge would produce is sampleable on the vendor driver: design A works, nothing else is needed |
+| A2 | the same with RGBA8 / `R8G8B8A8_UNORM`, 320x180 | as A1, without the channel swap |
+| A3 | NV12 (`YCbCr_420_888`), imported as an external format with a sampler YCbCr conversion, plane values fixed and luma varying | NV12 is available for mpv's path (phase 2); SKIP means the ICD offers no external format |
+| B  | `R8G8B8A8_UNORM` 320x180, `LINEAR`, host-visible, exported `OPAQUE_FD`; the pattern is written through `vkMapMemory`, the fd is `mmap`ed and compared, then the exporting image is sampled as a control | the fallback's producer half works and the fd is `mmap`-able, which the X server's `todGlamorPixmapFromFds` requires |
+| B1 | the same fd imported as an image on the same `VkDevice` | `VK_KHR_external_memory_fd` import works at all |
+| B2 | the same fd imported on a **second** `VkDevice` of the same ICD | the zink shape: producer and consumer are different devices, as the bridge and every GL client are |
+
+Output is one block per case with the driver's own numbers (`describe()`, the native-handle fds and their
+`st_dev`/`st_ino`, `vkGetAndroidHardwareBufferPropertiesANDROID`, the format feature masks, every `VkResult`), then
+`summary` with PASS/FAIL/SKIP per case and a `verdict` line. Exit status 0 (all executed cases passed), 2 (a case
+failed), 3 (not the vendor driver, or no instance).
+
+Measured on Turnip (`Mesa 27.0.0-devel`, `b84f02a451`), which is what the managed SSH session draws with and which
+has no AHB extension at all: A1/A2/A3 SKIP, B1 and B2 PASS with 57600/57600 texels, `fd mmap` matching, so the
+harness, the export/import pair and the pixel comparison are exercised end to end. The AHB half needs the vendor
+session; that run is the one this probe exists for.

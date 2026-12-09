@@ -1,0 +1,14 @@
+// Sample one 2D image (plain or YCbCr-converted) into an RGBA8 result buffer.
+#version 450
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(push_constant) uniform sizes { uint width; uint height; } size;
+layout(set = 0, binding = 0) uniform sampler2D source_image;
+layout(set = 0, binding = 1, std430) writeonly buffer result { vec4 pixel[]; };
+void main()
+{
+    uvec2 p = gl_GlobalInvocationID.xy;
+    if (p.x >= size.width || p.y >= size.height)
+        return;
+    vec2 uv = (vec2(p) + vec2(0.5)) / vec2(size.width, size.height);
+    pixel[p.y * size.width + p.x] = texture(source_image, uv);
+}
