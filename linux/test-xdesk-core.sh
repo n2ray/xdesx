@@ -7,7 +7,29 @@ export DEBIAN_FRONTEND=noninteractive
 DEB=$(ls "$1"/xdesk-core_*_arm64.deb)
 ok() { echo "ok: $*"; }
 no() { echo "FAIL: $*" >&2; exit 1; }
-apt-get update -q
+# apt-get, retried: Ubuntu's mirror rotates a package (libheif, twice in one day here), and for a moment the index that
+# names it and the pool that serves it disagree - a 404 that is the mirror's race, not a failure of anything here. The
+# indexes are refreshed between attempts; the third failure is a failure.
+apt_get() {
+    n=0
+    until apt-get "$@"; do
+        n=$((n + 1))
+        [ "$n" -lt 3 ] || no "apt-get $* (3 attempts)"
+        echo "retry $n: apt-get update, then apt-get $*" >&2
+        sleep 5
+        apt-get update -q || sleep 10
+    done
+}
+apt_update() {  # apt-get update -q, everything it says into $1, retried the same way (the warnings are checked below)
+    n=0
+    until apt-get update -q >"$1" 2>&1; do
+        n=$((n + 1))
+        [ "$n" -lt 3 ] || { cat "$1" >&2; no "apt-get update (3 attempts)"; }
+        echo "retry $n: apt-get update" >&2
+        sleep 5
+    done
+}
+apt_update /tmp/upd
 if [ "${2:-}" = old ]; then
     dpkg-divert --local --rename --add --divert /usr/bin/google-chrome-stable.real /usr/bin/google-chrome-stable
     printf '#!/bin/sh\necho old wrapper\n' > /usr/bin/google-chrome-stable; chmod 755 /usr/bin/google-chrome-stable
@@ -18,10 +40,10 @@ if [ "${2:-}" = old ]; then
     # failed ("couldn't get an RGB, Double-buffered visual") until libllvm22 was installed by hand, because the Mesa
     # tarball is not a package and nothing else brought it in. This run starts from that image - whatever the test
     # container came with goes - so what brings it back is xdesk-core's Depends, and the checks below say whether it did.
-    apt-get purge -y -q libllvm22 >/dev/null 2>&1 || true
+    apt_get purge -y -q libllvm22 >/dev/null 2>&1 || true
     [ -z "$(ldconfig -p | grep 'libLLVM\.so\.22' || true)" ] && ok "old image: no libLLVM.so.22" || no "libLLVM.so.22 is still installed after purging libllvm22"
 fi
-apt-get install -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$DEB"
+apt_get install -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$DEB"
 # What the published Mesa tarball links against, from the package that has to bring it (the one that was missing on the
 # phone; the list is linux/hwvideo/mesa-needs-packages.sh's, and linux-apt.yml's packages job keeps it next to this)
 [ -n "$(ldconfig -p | grep 'libLLVM\.so\.22\.' || true)" ] &&
@@ -111,7 +133,7 @@ PY
 # this package's driver is there under that name, and it has the entry point this libva asks for. The init fails here
 # and only here: no GPU bundle is unpacked in this container, and that is the only place the driver is any more (on a
 # phone the app has unpacked it; xdesk-gpu downloads none).
-apt-get install -y -q --no-install-recommends vainfo >/dev/null
+apt_get install -y -q --no-install-recommends vainfo >/dev/null
 unset LIBVA_DRIVER_NAME LIBVA_DRIVERS_PATH
 vainfo --display drm --device /dev/kgsl-3d0 >/tmp/vainfo 2>&1 || true
 grep -q 'Trying to open .*kgsl_drv_video\.so' /tmp/vainfo && ok "vainfo: libva names the driver after the node" || no "vainfo: $(cat /tmp/vainfo)"
@@ -125,26 +147,26 @@ rm -f /dev/kgsl-3d0
 grep -q packages.mozilla.org /etc/apt/sources.list.d/mozilla.list && grep -q dl.google.com /etc/apt/sources.list.d/google-chrome.list && ok "browser sources" || no "browser sources"
 grep -qs 'directory = \*' /etc/gitconfig && ok "git safe.directory" || no "gitconfig"
 # (XDesk's own repository aside: this tests a build that may not be published yet)
-apt-get update -q 2>&1 | tee /tmp/upd; ! grep '^[EW]:' /tmp/upd | grep -qv n2ray.github.io && ok "apt update clean" || no "apt update warns"
+apt_update /tmp/upd; ! grep '^[EW]:' /tmp/upd | grep -qv n2ray.github.io && ok "apt update clean" || no "apt update warns"
 apt-cache policy snapd | grep -q 'Candidate: (none)' && ok "no snapd" || no "snapd installable"
 
 # The trigger: xfwm4's defaults get vblank off however xfwm4 comes; then the packaged sudos stay below ours
 if [ "${2:-}" = old ]; then
-    apt-get install -y -q --no-install-recommends xfwm4
+    apt_get install -y -q --no-install-recommends xfwm4
 fi
-apt-get install -y -q --allow-downgrades --no-install-recommends "$1"/xfwm4_*_arm64.deb sudo-rs sudo
+apt_get install -y -q --allow-downgrades --no-install-recommends "$1"/xfwm4_*_arm64.deb sudo-rs sudo
 [ "$(dpkg-query -W -f='${Version}' xfwm4)" = "$(dpkg-deb -f "$1"/xfwm4_*_arm64.deb Version)" ] || no "xfwm4 version"
 grep -qx 'vblank_mode=off' /usr/share/xfwm4/defaults && ok "xfwm4 vblank off (trigger)" || no "vblank: $(grep vblank /usr/share/xfwm4/defaults)"
 [ "$(readlink -f /usr/bin/sudo)" = /usr/lib/xdesk/sudo ] && ok "sudo still ours" || no "sudo is $(readlink -f /usr/bin/sudo)"
 for f in xfce4-power-manager light-locker xscreensaver blueman; do [ ! -e /etc/xdg/autostart/$f.desktop ] || no "autostart $f"; done
-apt-get install -y -q --reinstall util-linux
+apt_get install -y -q --reinstall util-linux
 [ "$(stat -c %a /usr/lib/xdesk/setpriv-root)" = 4755 ] && cmp -s /usr/bin/setpriv /usr/lib/xdesk/setpriv-root && [ "$(asx sudo id -u)" = 0 ] && ok "setpriv-root after util-linux (trigger)" || no "setpriv-root after util-linux"
 
 # The GPU: XDesk's Mesa (lfdevs' source and layout, this tree's patches) over Ubuntu's as soon as Ubuntu's Mesa comes,
 # pinned, and back after a reinstall of Ubuntu's. Until that tarball is published (xdesk-gpu's MESA_SHA is PENDING:
 # linux/hwvideo/README.md, "The system Mesa") a run installs no Mesa and leaves what is there, so the checks that need
 # it are skipped and the rest (the pin, the VA drivers) still run.
-apt-get install -y -q --no-install-recommends libgl1-mesa-dri libglx-mesa0 libegl-mesa0 libgbm1 mesa-vulkan-drivers
+apt_get install -y -q --no-install-recommends libgl1-mesa-dri libglx-mesa0 libegl-mesa0 libgbm1 mesa-vulkan-drivers
 kgsl() { grep -aq /dev/kgsl-3d0 /usr/lib/aarch64-linux-gnu/libvulkan_freedreno.so; }
 mesa_published() { sed -n 's/^MESA_SHA=\([^ #]*\).*/\1/p' /usr/lib/xdesk/xdesk-gpu | grep -qxE '[0-9a-f]{64}'; }
 if mesa_published; then
@@ -166,7 +188,7 @@ facade && ok "VA drivers after Ubuntu's Mesa (trigger)" || no "VA drivers after 
 apt-cache policy mesa-vulkan-drivers | grep -q '1001' && ok "Ubuntu's Mesa pinned" || no "not pinned: $(apt-cache policy mesa-vulkan-drivers)"
 # XDesk's repository at Ubuntu's priority (12): only xdesk-gpu's Mesa file pins above it
 grep -qs "o=XDesk" /etc/apt/preferences.d/xdesk && no "XDesk's repository still pinned" || ok "XDesk's repository at Ubuntu's priority"
-apt-get install -y -q --reinstall mesa-vulkan-drivers libglx-mesa0
+apt_get install -y -q --reinstall mesa-vulkan-drivers libglx-mesa0
 if mesa_published; then
     kgsl && ok "back over a reinstall (trigger)" || no "reinstall left Ubuntu's Turnip"
 fi
@@ -174,7 +196,7 @@ facade && ok "VA drivers after a reinstall (trigger)" || no "VA drivers replaced
 # What the Mesa tarball left in place of the facade on every system up to version 17: a symlink into its libgallium. A
 # Mesa package touching libva's directory brings xdesk-core's trigger, and this package's own file comes back
 ln -sfn ../libgallium-27.0.0-devel.so "$L/dri/termuxva_drv_video.so"
-apt-get install -y -q --reinstall mesa-vulkan-drivers >/dev/null
+apt_get install -y -q --reinstall mesa-vulkan-drivers >/dev/null
 facade && ok "a replaced VA driver is put back (trigger)" || no "VA driver still a symlink: $(ls -l "$L/dri/termuxva_drv_video.so" 2>&1)"
 # And a full run of xdesk-gpu (state removed, so it unpacks its Mesa tarball again): the two names libva asks for are in
 # that tarball too, as symlinks into its libgallium, and must not come out of it
@@ -195,9 +217,9 @@ else
     echo "skip: xdesk-gpu's unpack, its exclusion of the VA names, a quiet second run, and whether what it links against is installed (MESA_SHA PENDING)"
 fi
 
-apt-get install -y -q --reinstall "$DEB" && ok "reinstall"
+apt_get install -y -q --reinstall "$DEB" && ok "reinstall"
 # The system's libdrm again, and the search order without ours: ldconfig's first libdrm.so.2 is not ours any more
-apt-get remove -y -q xdesk-core
+apt_get remove -y -q xdesk-core
 [ ! -e /etc/ld.so.conf.d/00-xdesk-hwvideo.conf ] && ok "ld.so.conf.d entry removed" || no "ld.so.conf.d entry left"
 ! grep -qx 'LIBVA_DRIVER_NAME=termuxva' /etc/environment && ok "environment given back" || no "/etc/environment left"
 [ "$(ldconfig -p | awk '/libdrm\.so\.2 /{print $NF; exit}')" != /usr/lib/xdesk/libdrm/libdrm.so.2 ] && ok "distribution libdrm again" || no "libdrm still ours"
