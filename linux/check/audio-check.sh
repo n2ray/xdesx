@@ -118,7 +118,7 @@ for name in pipewire wireplumber pipewire-pulse xdesk-audiod xdesk-camera; do
         xdesk-camera:0) note "a) no camera publisher (this build has none)" ;;
         *:1) pass "a) one $name" ;;
         *:0) note "a) no $name running" ;;
-        *) fail "a) $n copies of $name running: a leftover from an older session" ;;
+        *) fail "a) $n copies of $name running: a leftover from an older session (pgrep counts the whole machine: a second isolated graph, as in the VM harness, reads the same way)" ;;
     esac
 done
 
