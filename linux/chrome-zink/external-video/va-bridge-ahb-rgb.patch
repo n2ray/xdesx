@@ -1,0 +1,355 @@
+diff --git a/src/gallium/frontends/va/tva_bridge.c b/src/gallium/frontends/va/tva_bridge.c
+index dde88b47..9cadfadb 100644
+--- a/src/gallium/frontends/va/tva_bridge.c
++++ b/src/gallium/frontends/va/tva_bridge.c
+@@ -60,6 +60,7 @@
+ #include <va/va.h>
+ #include <va/va_dec_av1.h>
+ #ifndef _WIN32
++#include <dlfcn.h>
+ #include <errno.h>
+ #include <dirent.h>
+ #include <fcntl.h>
+@@ -85,12 +86,15 @@
+ #include "c11/threads.h"
+ #include "util/cnd_monotonic.h"
+ #include "util/format/u_format.h"
++#include "util/os_file.h"
+ #include "util/os_misc.h"
+ #include "util/os_time.h"
++#include "util/simple_mtx.h"
+ #include "util/timespec.h"
+ #include "util/u_debug.h"
+ #include "util/u_memory.h"
+ #include "util/u_video.h"
++#include "util/xdesk_ahb_registry.h"
+ #include "vl/vl_video_buffer.h"
+ #include "vl/vl_compositor_proc.h"
+ #include "vl/vl_winsys.h"
+@@ -1330,6 +1334,313 @@ tva_alloc_dmabuf(size_t size)
+    return (int)alloc.fd;
+ }
+ 
++
++/* ----------------------------------------- AHardwareBuffer output surfaces
++ *
++ * Chrome on XDesk's X server asks the decoder for VA_RT_FORMAT_RGB32 surfaces and lets the driver's VideoProc fill
++ * them from NV12 (linux/hwvideo/README.md, "Where a decoded frame stops being zero-copy"), then exports each one as a
++ * dma-buf over DRI3 and samples it with glXBindTexImageEXT.  On the vendor Vulkan driver zink cannot import that
++ * dma-buf: the Qualcomm ICD has no VK_EXT_external_memory_dma_buf.  It does import AHardwareBuffers - measured on the
++ * phone, 58282/58282 texels of a linear, CPU-written BGRA_8888 buffer read back - so in a vendor session the buffer
++ * these surfaces live in *is* an AHardwareBuffer:
++ *
++ *   allocate  AHardwareBuffer_allocate (gralloc), CPU_READ|CPU_WRITE|GPU_SAMPLED, HAL_PIXEL_FORMAT_BGRA_8888;
++ *             the same usage the probe proved, and a usage without GPU_FRAMEBUFFER on purpose: the only thing that
++ *             has to stay true is that the buffer is linear and mmap-able, which is what the X server and the
++ *             client both need (the VideoProc renders into it through KGSL, which does not consult the usage word);
++ *   import    fd[0] into the bridge's own freedreno/KGSL screen, exactly as the dma-heap buffer was imported, so
++ *             every existing copy/export/render path works unchanged;
++ *   register  (st_dev, st_ino) of that fd -> the AHardwareBuffer in the session's table (libxdesk-ahbfd.so,
++ *             util/xdesk_ahb_registry.h), which is how the client's zink - a different libgallium, see that header -
++ *             learns that this fd can be imported after all.
++ *
++ * The export does not change: KGSL hands back a dup of the same dma-buf (kgsl_bo_dmabuf), so the fd Chrome gets over
++ * DRI3 is the AHardwareBuffer's own fd, with the stride the allocator chose.  The X server maps it as it mapped the
++ * dma-heap one.
++ *
++ * A Turnip session is untouched.  There the dma-buf import works, /system is not mounted (no libhybris, no allocator),
++ * and the gate below is false: XDESX_AHB_WSI is exported by xdesx-gpu-env's vendor branch only.  "Always" is not an
++ * option for the same reason - without hybris the allocation cannot even be attempted - and would be a behaviour
++ * change on a path that already works.
++ */
++#define TVA_HAL_PIXEL_FORMAT_RGBA_8888 0x1u
++#define TVA_HAL_PIXEL_FORMAT_BGRA_8888 0x5u
++#define TVA_AHB_USAGE_CPU_READ_OFTEN   (1ull << 0 | 1ull << 1)     /* AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN  = 0x3 */
++#define TVA_AHB_USAGE_CPU_WRITE_OFTEN  (1ull << 4 | 1ull << 5)     /* AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN = 0x30 */
++#define TVA_AHB_USAGE_GPU_SAMPLED      (1ull << 8)                 /* AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE = 0x100 */
++
++/* AHardwareBuffer_Desc (libnativewindow.h) and native_handle_t (libcutils/native_handle.h) as libnativewindow lays
++ * them out.  Neither header is on a build host and neither struct is interpreted here beyond these fields. */
++struct tva_hal_desc {
++    uint32_t width, height, layers, format;
++    uint64_t usage;
++    uint32_t stride;          /* pixels per row, as the allocator reports it */
++    uint32_t rfu0;
++    uint64_t rfu1;
++};
++
++struct tva_native_handle {
++    int version;
++    int numFds;
++    int numInts;
++    int data[1];
++};
++
++struct tva_ahb_api {
++    int (*allocate)(const struct tva_hal_desc *desc, void **buffer);
++    void (*release)(void *buffer);
++    void (*describe)(const void *buffer, struct tva_hal_desc *desc);
++    const struct tva_native_handle *(*get_native_handle)(const void *buffer);
++};
++
++static simple_mtx_t tva_ahb_api_lock = SIMPLE_MTX_INITIALIZER;
++
++/* Vendor session, or a test that says so: XDESK_VA_AHB=0/1 overrides. */
++static bool
++tva_ahb_output_enabled(void)
++{
++    const char *force = getenv("XDESK_VA_AHB");
++    if (force && *force)
++        return !(strcmp(force, "0") == 0 || strcmp(force, "false") == 0 ||
++                 strcmp(force, "off") == 0);
++
++    /* xdesx-gpu-env exports XDESX_AHB_WSI only for the vendor Vulkan driver, and only that session has /system and
++     * the hybris linker (HYBRIS_LINKER_DIR).  Without them libhybris' own constructor exits the process, so this is
++     * not a gate that can be relaxed: it is what keeps every other session away from it. */
++    const char *wsi = getenv("XDESX_AHB_WSI");
++    const char *linker = getenv("HYBRIS_LINKER_DIR");
++    return wsi && !strcmp(wsi, "1") && linker && *linker;
++}
++
++/* The allocator, through libhybris: AHardwareBuffer_allocate cannot be called from a glibc process any other way.
++ * Loaded once per process; NULL when the session has no Android tree (tva_ahb_output_enabled() should have said so). */
++static const struct tva_ahb_api *
++tva_ahb_api(void)
++{
++    static struct tva_ahb_api api;
++    static bool tried, usable;
++
++    simple_mtx_lock(&tva_ahb_api_lock);
++    if (!tried) {
++        tried = true;
++        if (access("/system/lib64/libnativewindow.so", R_OK) == 0) {
++            void *bridge = dlopen("libhybris-common.so.1", RTLD_NOW | RTLD_LOCAL);
++            void *(*open_android)(const char *, int) =
++                bridge ? (void *(*)(const char *, int))dlsym(bridge, "hybris_dlopen") : NULL;
++            void *(*android_symbol)(void *, const char *) =
++                bridge ? (void *(*)(void *, const char *))dlsym(bridge, "hybris_dlsym") : NULL;
++            void *lib = open_android ? open_android("/system/lib64/libnativewindow.so", RTLD_NOW) : NULL;
++
++            if (lib && android_symbol) {
++                api.allocate = (int (*)(const struct tva_hal_desc *, void **))
++                    android_symbol(lib, "AHardwareBuffer_allocate");
++                api.release = (void (*)(void *))android_symbol(lib, "AHardwareBuffer_release");
++                api.describe = (void (*)(const void *, struct tva_hal_desc *))
++                    android_symbol(lib, "AHardwareBuffer_describe");
++                api.get_native_handle = (const struct tva_native_handle *(*)(const void *))
++                    android_symbol(lib, "AHardwareBuffer_getNativeHandle");
++                usable = api.allocate && api.release && api.describe && api.get_native_handle;
++            }
++            if (!usable)
++                fprintf(stderr, "tva: libnativewindow has no AHardwareBuffer entry points: "
++                        "output surfaces stay dma-heap buffers\n");
++        } else if (tva_dbg()) {
++            fprintf(stderr, "tva: no /system/lib64/libnativewindow.so: output surfaces stay dma-heap buffers\n");
++        }
++    }
++    simple_mtx_unlock(&tva_ahb_api_lock);
++
++    return usable ? &api : NULL;
++}
++
++/* The AHB a client is about to import has to stay alive until it has imported it: the video buffer owns it.  The
++ * destroy hook below is how a buffer created by vl_video_buffer_create_ex2 gets an owner (its own destroy only
++ * releases the pipe_resources). */
++struct tva_ahb_vb {
++    struct pipe_video_buffer *vb;
++    void (*chain_destroy)(struct pipe_video_buffer *);
++    void *ahb;
++};
++#define TVA_AHB_VB_MAX 64
++static struct tva_ahb_vb tva_ahb_vbs[TVA_AHB_VB_MAX];
++static simple_mtx_t tva_ahb_vbs_lock = SIMPLE_MTX_INITIALIZER;
++
++static void
++tva_ahb_vb_destroy(struct pipe_video_buffer *buffer)
++{
++    struct tva_ahb_vb entry = {0};
++    const struct tva_ahb_api *api = tva_ahb_api();
++
++    simple_mtx_lock(&tva_ahb_vbs_lock);
++    for (unsigned i = 0; i < TVA_AHB_VB_MAX; i++) {
++        if (tva_ahb_vbs[i].vb == buffer) {
++            entry = tva_ahb_vbs[i];
++            memset(&tva_ahb_vbs[i], 0, sizeof(tva_ahb_vbs[i]));
++            break;
++        }
++    }
++    simple_mtx_unlock(&tva_ahb_vbs_lock);
++
++    if (!entry.vb) {
++        /* Not ours: nothing to release, and the caller may have replaced destroy itself. */
++        return;
++    }
++    xdesk_ahb_forget(entry.ahb);
++    if (api)
++        api->release(entry.ahb);
++    entry.chain_destroy(buffer);
++}
++
++static struct pipe_video_buffer *
++tva_create_ahb_rgb_buffer(struct pipe_context *context, const struct pipe_video_buffer *templat)
++{
++    struct pipe_screen *screen = context ? context->screen : NULL;
++    const struct tva_ahb_api *api = tva_ahb_api();
++    struct pipe_video_buffer bridge_templ;
++    struct pipe_resource res_templ;
++    struct pipe_resource *resources[VL_NUM_COMPONENTS] = {0};
++    struct tva_hal_desc hal;
++    struct xdesk_ahb_desc desc;
++    struct winsys_handle whandle, check;
++    const struct tva_native_handle *handle;
++    unsigned hal_format, stride;
++    void *ahb = NULL;
++    int fd;
++
++    if (!screen || !screen->resource_from_handle || !screen->resource_get_handle || !api || !templat ||
++        templat->interlaced)
++        return NULL;
++
++    /* BGRA in memory: what the X11 native-pixmap route takes (native_pixmap_egl_x11_binding.cc), and what Chrome's
++     * AR24 fourcc and VA's PIXEL_FORMAT_ARGB both mean on little endian.  A8R8G8B8 and B8G8R8A8 are the same bytes. */
++    switch (templat->buffer_format) {
++    case PIPE_FORMAT_A8R8G8B8_UNORM:
++    case PIPE_FORMAT_B8G8R8A8_UNORM:
++    case PIPE_FORMAT_B8G8R8X8_UNORM:
++        hal_format = TVA_HAL_PIXEL_FORMAT_BGRA_8888;
++        break;
++    case PIPE_FORMAT_R8G8B8A8_UNORM:
++    case PIPE_FORMAT_R8G8B8X8_UNORM:
++        hal_format = TVA_HAL_PIXEL_FORMAT_RGBA_8888;
++        break;
++    default:
++        return NULL;
++    }
++
++    bridge_templ = *templat;
++    bridge_templ.bind |= PIPE_BIND_SHARED | PIPE_BIND_LINEAR;
++    bridge_templ.width = align(templat->width, VL_MACROBLOCK_WIDTH);
++    bridge_templ.height = align(templat->height, VL_MACROBLOCK_HEIGHT);
++
++    memset(&hal, 0, sizeof(hal));
++    hal.width = bridge_templ.width;
++    hal.height = bridge_templ.height;
++    hal.layers = 1;
++    hal.format = hal_format;
++    hal.usage = TVA_AHB_USAGE_CPU_READ_OFTEN | TVA_AHB_USAGE_CPU_WRITE_OFTEN | TVA_AHB_USAGE_GPU_SAMPLED;
++    if (api->allocate(&hal, &ahb) != 0 || !ahb) {
++        if (tva_dbg())
++            fprintf(stderr, "tva: AHardwareBuffer_allocate %ux%u format=%#x usage=%#llx failed\n",
++                    hal.width, hal.height, hal.format, (unsigned long long)hal.usage);
++        return NULL;
++    }
++
++    api->describe(ahb, &hal);
++    handle = api->get_native_handle(ahb);
++    stride = hal.stride ? hal.stride * 4 : bridge_templ.width * 4;
++    if (hal.format != hal_format || !handle || handle->numFds < 1 ||
++        hal.width < bridge_templ.width || hal.height < bridge_templ.height) {
++        fprintf(stderr, "tva: AHardwareBuffer came back %ux%u format=%#x numFds=%d, wanted %ux%u format=%#x\n",
++                hal.width, hal.height, hal.format, handle ? handle->numFds : -1,
++                bridge_templ.width, bridge_templ.height, hal_format);
++        api->release(ahb);
++        return NULL;
++    }
++
++    fd = dup(handle->data[0]);
++    if (fd < 0) {
++        api->release(ahb);
++        return NULL;
++    }
++
++    /* The same import the dma-heap buffer got: freedreno on its own KGSL screen, one plane, linear. */
++    memset(&res_templ, 0, sizeof(res_templ));
++    vl_video_buffer_template(&res_templ, &bridge_templ, templat->buffer_format, 1, 1, PIPE_USAGE_DEFAULT, 0,
++                             pipe_format_to_chroma_format(bridge_templ.buffer_format));
++    res_templ.bind |= PIPE_BIND_SHARED | PIPE_BIND_LINEAR;
++    memset(&whandle, 0, sizeof(whandle));
++    whandle.type = WINSYS_HANDLE_TYPE_FD;
++    whandle.handle = fd;
++    whandle.size = (uint64_t)stride * res_templ.height0;
++    whandle.stride = stride;
++    whandle.offset = 0;
++    whandle.format = templat->buffer_format;
++    whandle.modifier = DRM_FORMAT_MOD_LINEAR;
++    resources[0] = screen->resource_from_handle(screen, &res_templ, &whandle,
++                                               PIPE_HANDLE_USAGE_FRAMEBUFFER_WRITE);
++    close(fd);
++    if (!resources[0]) {
++        fprintf(stderr, "tva: importing the AHardwareBuffer (stride=%u, format=%s) into the bridge's screen failed\n",
++                stride, util_format_short_name(templat->buffer_format));
++        api->release(ahb);
++        return NULL;
++    }
++
++    /* Register before the buffer is handed out: a client may import the first frame before this function returns. */
++    memset(&desc, 0, sizeof(desc));
++    desc.version = XDESK_AHB_DESC_VERSION;
++    desc.width = hal.width;
++    desc.height = hal.height;
++    desc.format = hal.format;
++    desc.usage = hal.usage;
++    desc.planes = 1;
++    desc.stride[0] = stride;
++    desc.offset[0] = 0;
++    desc.pixel_stride[0] = 4;
++    if (xdesk_ahb_register_fd(handle->data[0], &desc, ahb) != 0)
++        fprintf(stderr, "tva: the fd -> AHardwareBuffer table is not there (%s): this frame will not be importable\n",
++                XDESK_AHB_PATH);
++
++    /* The contract the consumer relies on: the fd the client gets back is the AHardwareBuffer's own dma-buf.  If it is
++     * not, the client's fd is registered as well - and said once, because that assumption is what the whole route is
++     * built on (linux/vendor-wsi/placed/ahb.inc makes the same one for the swapchain). */
++    memset(&check, 0, sizeof(check));
++    check.type = WINSYS_HANDLE_TYPE_FD;
++    if (screen->resource_get_handle(screen, NULL, resources[0], &check, PIPE_HANDLE_USAGE_FRAMEBUFFER_WRITE) &&
++        check.handle >= 0) {
++        if (os_same_file_description(check.handle, handle->data[0]) != 0) {
++            xdesk_ahb_register_fd(check.handle, &desc, ahb);
++            fprintf(stderr, "tva: the resource's dma-buf is not the AHardwareBuffer's fd for this AHB "
++                    "(dev/ino differ): its own fd is registered too, and the export is not one object\n");
++        }
++        close(check.handle);
++    }
++
++    struct pipe_video_buffer *buffer = vl_video_buffer_create_ex2(context, &bridge_templ, resources);
++    if (!buffer) {
++        xdesk_ahb_forget(ahb);
++        api->release(ahb);
++        return NULL;
++    }
++
++    simple_mtx_lock(&tva_ahb_vbs_lock);
++    for (unsigned i = 0; i < TVA_AHB_VB_MAX; i++) {
++        if (tva_ahb_vbs[i].vb)
++            continue;
++        tva_ahb_vbs[i].vb = buffer;
++        tva_ahb_vbs[i].chain_destroy = buffer->destroy;
++        tva_ahb_vbs[i].ahb = ahb;
++        buffer->destroy = tva_ahb_vb_destroy;
++        break;
++    }
++    simple_mtx_unlock(&tva_ahb_vbs_lock);
++
++    if (tva_dbg())
++        fprintf(stderr, "tva: AHardwareBuffer %s %ux%u stride=%u fd=%d registered\n",
++                util_format_short_name(templat->buffer_format), hal.width, hal.height, stride, handle->data[0]);
++    return buffer;
++}
++
+ /* Allocate a linear NV12 buffer backed by one dma-buf and import each plane
+  * as a separate Gallium resource with an explicit offset.  The resources
+  * intentionally have independent KGSL BO wrappers, but their exported FDs
+@@ -4873,4 +5184,12 @@ tva_pipe_create_video_buffer(struct pipe_context *context,
+ #if defined(__linux__)
++    /* Chrome's RGB32 output surfaces: an AHardwareBuffer in a vendor session, so the client's zink can import what it
++     * exports ("AHardwareBuffer output surfaces" above).  Anything this does not take - NV12, no allocator in the
++     * session, an allocation that failed - falls through to the paths this function had before. */
++    if (tva_ahb_output_enabled()) {
++        struct pipe_video_buffer *buffer = tva_create_ahb_rgb_buffer(context, templat);
++        if (buffer)
++            return buffer;
++    }
+     if (tva_contiguous_dmabuf_enabled()) {
+         struct pipe_video_buffer *buffer =
+             tva_create_contiguous_video_buffer(context, templat);

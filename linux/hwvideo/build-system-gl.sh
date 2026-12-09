@@ -22,6 +22,10 @@
 #                                 sync is that extension, and it was hidden whenever TERMUX_VA_BRIDGE was set - which
 #                                 the session sets for everything
 #   zink-kms-handle-without-prime no drmPrimeFDToHandle on KGSL, which has dma-bufs and no GEM handles
+#   va-bridge-ahb-rgb             the VA bridge's RGB32 output surfaces are AHardwareBuffers in a vendor session
+#                                 (Chrome's path on the vendor Vulkan driver: zink cannot import its dma-buf)
+#   zink-ahb-import               ...and zink imports one of them, through the fd table xdesk-core's
+#                                 libxdesk-ahbfd.so holds; says dma-buf import only where there is no dma-buf import
 # coherent-write.patch is not applied: it added a hook for XDesk's private video artifact, which no longer exists
 # (linux/chrome-zink/external-video/README.md), and the r2 source does that direct copy itself (tva_bridge.c,
 # tva_direct_copy_plane).
@@ -40,7 +44,7 @@ REVISION=xdesk2
 name=mesa-for-android-container_${RELEASE}-${REVISION}_ubuntu_resolute_arm64
 patches="zink-window-blits zink-cubemap-cfg zink-cube-sampler-bind va-bridge-screen-x11 va-bridge-x11-no-backend
          zink-dmabuf-semaphore-guard zink-timestamp-without-the-gpu turnip-external-semaphore-fd
-         zink-kms-handle-without-prime"
+         zink-kms-handle-without-prime va-bridge-ahb-rgb zink-ahb-import"
 
 export DEBIAN_FRONTEND=noninteractive
 # lfdevs' build job installs exactly this and nothing else: the dependencies of Ubuntu's own mesa, git, ccache,
