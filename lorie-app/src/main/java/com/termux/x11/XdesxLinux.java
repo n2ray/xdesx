@@ -452,7 +452,7 @@ final class XdesxLinux implements AutoCloseable {
             sessionLanguage = linux.ubuntuLanguage();
             sessionZone = linux.ubuntuTimeZone();
             session = b.start();
-            XdesxLinuxService.started(context, session);
+            LinuxService.appsStarted(context, session);
             stopAudio();
             /* The sound device is xdesk-audiod's (linux/audio): it owns the socket, this end is the DAC's side */
             mic = new LinuxMic(context, tmp, askMic);

@@ -666,6 +666,8 @@ final class BuiltinLinux {
         sb.append(" error=").append(errorCode == null ? "-" : errorCode);
         sb.append(" wanted=").append(wanted() ? 1 : 0);
         sb.append(" desktop=").append(wholeDesktop() ? 1 : 0);
+        // How many sessions of the system run now: the desktop and the app session, one at most (survey 8.2)
+        sb.append(" sessions=").append(sessions());
         sb.append(" procs=").append(load[0]).append(" rss_mb=").append(load[1]);
         sb.append(" wake=").append(XdeskWake.names().isEmpty() ? "-" : XdeskWake.names());
         // The limit is only readable as the shell user, and phantom= is read from it: filled in here, off the main thread
@@ -821,7 +823,7 @@ final class BuiltinLinux {
 
     private boolean startNow(boolean gpu, boolean measurePresent) throws IOException, InterruptedException {
         try {
-            c.startForegroundService(new Intent(c, LinuxService.class));
+            LinuxService.start(c, false);
         } catch (RuntimeException e) {
             Log.w(TAG, "no foreground service", e);
         }
@@ -1750,7 +1752,7 @@ final class BuiltinLinux {
             // 23 November). Its own switch stops it; reset and remove stop everything
             boolean keepSsh = sshEnabled() && sshRunning();
             stopNow(keepSsh);
-            if (!keepSsh) c.stopService(new Intent(c, LinuxService.class));
+            if (!keepSsh) LinuxService.stopIfIdle(c);
             end(installed() ? State.STOPPED : State.NOT_INSTALLED);
         }, "builtin-linux-stop").start();
     }
@@ -1783,7 +1785,7 @@ final class BuiltinLinux {
         userStopAt = android.os.SystemClock.elapsedRealtime();
         setWanted(false);
         stopNow(keepSsh);
-        if (!keepSsh) c.stopService(new Intent(c, LinuxService.class));
+        LinuxService.stopIfIdle(c);
         changed();
         return true;
     }
@@ -1940,7 +1942,7 @@ final class BuiltinLinux {
         setSshPhase(SSH_STARTING);
         new Thread(() -> {
             try {
-                try { c.startForegroundService(new Intent(c, LinuxService.class)); }
+                try { LinuxService.start(c, false); }
                 catch (RuntimeException e) { throw new IOException("Could not start SSH foreground service", e); }
                 clearSystemTmp();
                 // A dpkg left half-done by a kill is finished before anything else touches the package database
@@ -1976,7 +1978,7 @@ final class BuiltinLinux {
                 watchSshExit(sshd);
             } catch (IOException | InterruptedException e) {
                 fail(c.getString(R.string.xd_bl_ssh_failed), e);
-                if (!running()) c.stopService(new Intent(c, LinuxService.class));
+                LinuxService.stopIfIdle(c);
             } finally {
                 setSshPhase(SSH_IDLE);
             }
@@ -1988,8 +1990,8 @@ final class BuiltinLinux {
             try { process.waitFor(); }
             catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
             synchronized (this) {
-                if (sshPhase == SSH_IDLE && !sshRunning() && !running()) {
-                    c.stopService(new Intent(c, LinuxService.class));
+                if (sshPhase == SSH_IDLE && !sessionRunning()) {
+                    LinuxService.stopIfIdle(c);
                     unwatchGuestNetwork();
                 }
             }
@@ -2013,7 +2015,7 @@ final class BuiltinLinux {
             try {
                 boolean any = endSsh();
                 if (any) appendLog("SSH stopped");
-                if (!running()) c.stopService(new Intent(c, LinuxService.class));
+                LinuxService.stopIfIdle(c);
                 if (then != null) then.run();
             } finally {
                 setSshPhase(SSH_IDLE);
@@ -2098,6 +2100,17 @@ final class BuiltinLinux {
         for (int p : ours()) if (isX(p)) return true;
         return false;
     }
+
+    /**
+     * The sessions of the system that run: the desktop (X at :1) and the app session (XdesxLinux's guest). One at most
+     * (endForAppSession); count > 1 is the state survey 8.2 found and nothing noticed.
+     */
+    int sessions() { return (running() ? 1 : 0) + (LinuxService.appsRunning() ? 1 : 0); }
+
+    /**
+     * True while anything of the system runs — a session, or SSH on its own: what LinuxService keeps the app alive for.
+     */
+    boolean sessionRunning() { return sessions() > 0 || sshRunning(); }
 
     private static void kill(int pid, int sig) {
         try { Os.kill(pid, sig); } catch (ErrnoException ignored) { }
