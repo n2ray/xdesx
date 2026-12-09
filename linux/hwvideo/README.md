@@ -871,3 +871,94 @@ If the entry is not installed yet and the crash is what you want to name, ANGLE'
 rebuild: `ANGLE_FEATURE_OVERRIDES_DISABLED=explicitFragmentLocations linux/hwvideo/phone-check.sh` (the variable reaches
 Chrome through `chrome_run`'s `env`). In the VM, with the vendor forced to Qualcomm, that turned the three GPU-process
 exits into zero — the same evidence the driconf entry gives, one run at a time.
+
+## The render node zink cannot name: a Turnip session's GL (round 26, xdesk6)
+
+A Turnip session's check (beta.22, xdesk5: `scratchpad/zc26/b21.txt`) failed a) and d) where beta.18's had passed a):
+`eglinfo -B -p x11` answered `llvmpipe (LLVM 22.1.2)` and plain Chrome's GPU process died after one frame, with
+
+```
+MESA: error: ZINK: failed to choose pdev
+... nullptr returned from gbm_bo_import
+... CreateSharedImage: could not create backing.
+```
+
+while the same log's WebGL line said `ANGLE (angleisbroken (Vivante), zink Vulkan 1.4(Adreno (TM) 830v1
+(MESA_TURNIP)), OpenGL 4.6)` — so zink *could* reach the GPU in that process, on the displays that were not made from
+the render node. The chain, each link measured on the phone over SSH (`~/cbt`, no X needed):
+
+1. **The node is a DRM render node to libdrm.** `/dev/dri/renderD128` is `226:128` (Burrow's binding of `/dev/kgsl-3d0`,
+   with the sysfs tree under it), so Mesa's `zink_render_rdev()` (`drmGetDevice2()` + `stat()` of the render node)
+   answers `dev_major = 226` and zink turns its DRM device matching on.
+2. **The match can never answer on KGSL.** `zink_get_display_device()` compares `VkPhysicalDeviceDrmPropertiesEXT`'s
+   `renderMajor`/`renderMinor` against that; Turnip does not advertise `VK_EXT_physical_device_drm` on KGSL at all
+   (`tu_device.cc`: `.EXT_physical_device_drm = !is_kgsl(instance)`), and no patch of this tree changes that. So the
+   match returns -1 for every device.
+3. **The only relaxation was "exactly one device".** `choose_pdev()` had
+   `if (idx == -1 && !adapter_luid && !cpu && pdev_count == 1) idx = 0;` — and the guest enumerates **three**: Turnip
+   twice (Ubuntu's `mesa-vulkan-drivers` ships `freedreno_icd.json`, the Mesa tarball ships
+   `freedreno_icd.aarch64.json`, both naming the same `libvulkan_freedreno.so`) and lavapipe (Ubuntu's `lvp_icd.json`).
+   `vulkaninfo --summary` in a Turnip session: `GPU0` Turnip, `GPU1` Turnip, `GPU2` llvmpipe.
+4. **So every display made from the node became llvmpipe**, and with it `gbm_bo_import()` — a software device has no
+   dma-buf import, which is the NULL Chrome dies on. Displays made from no node (ANGLE's) took the first device instead
+   and got Turnip: the log's two halves.
+
+Measured, on the phone, in the Turnip environment (`env -u VK_DRIVER_FILES -u XDESX_VENDOR_VULKAN -u
+LD_LIBRARY_PATH`, `MESA_LOADER_DRIVER_OVERRIDE=zink`):
+
+| run | EGL renderer (surfaceless and GBM) |
+|---|---|
+| the session's own ICD list | `llvmpipe` + `MESA: error: ZINK: failed to choose pdev` |
+| `VK_DRIVER_FILES=freedreno_icd.json:freedreno_icd.aarch64.json` (two Turnips, no lavapipe) | `llvmpipe` — so it is the count, not the CPU device |
+| `VK_DRIVER_FILES=freedreno_icd.aarch64.json` (one, what `xdesx-gpu-run turnip` sets) | `zink Vulkan 1.4(Adreno (TM) 830v1 (MESA_TURNIP))` |
+| `MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE_DRI3=1` (lfdevs' escape hatch: no matching, device 0) | `zink ... (MESA_TURNIP)` |
+
+A single ICD is enough to pass — `xdesx-gpu-run turnip` names one for every child it starts, which is a workaround, not
+the fix: a session names none, and beta.18's check ran `eglinfo` straight in the session too. So what differs is that
+session's enumeration, not the way the check starts its client (see "What is not established").
+
+### The fix
+
+`zink-pdev-without-drm-props` (system Mesa, xdesk6): when the DRM match finds nothing, take the device if there is
+exactly **one distinct** non-CPU device — the same answer the single-device relaxation gives, for a system that has
+other devices beside it; the same device enumerated twice (two ICD manifests, one library) counts as one, and two
+devices that differ still fail, because with no DRM metadata there is nothing to choose between them with. The vendor
+session is unaffected: its `vendor.json` names one ICD, so its one device is chosen exactly as before.
+
+### What to rebuild, in order
+
+1. **The system Mesa, as xdesk6** — `sh linux/hwvideo/build-system-gl.sh out` (pin `b84f02a451`, fourteen patches;
+   `REVISION` is `xdesk6`), then the release, then `MESA_ID`/`MESA_URL`/`MESA_SHA` in
+   `linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu`. This is the whole fix: a Turnip session's GL is the system
+   libgallium, and `xdesk-gpu` unpacks it for every session.
+2. **xdesk-core 25** — the Mesa pin in `xdesk-gpu` and the app's `NEED` (`xdesk-update`).
+3. **The APK — not for this.** The bundle's gallium is the *vendor* session's GL, which enumerates one device and is
+   already right; a Turnip session never loads it for GL. Rebuilding the APK is only needed for a change to the bundle.
+
+### The check (Turnip session: Settings → Linux → Vulkan driver "Turnip")
+
+```
+linux/hwvideo/phone-check.sh          # a) zink Vulkan 1.4(Adreno (TM) 830v1 (MESA_TURNIP)); d) GPU process alive
+```
+
+and, over SSH in the same session, the two probes this round used — they need no X and answer a) and the GBM half of d)
+directly:
+
+```
+cd ~/cbt && ./nodedisplay     # surfaceless + gbm: renderer must be zink ... (MESA_TURNIP), no "failed to choose pdev"
+cd ~/cbt && ./gbmimport       # the GBM display's GL must be the same zink (the dma-buf half of d)
+```
+
+`./nodedisplay` and `./gbmimport` are this round's harness (source in the round's scratchpad, rebuilt with
+`gcc -O2 -o nodedisplay nodedisplay.c -ldl` and `gcc -O2 -o gbmimport gbmimport.c -ldl`); `MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE_DRI3=1`
+is the A/B that needs no rebuild — with xdesk6 neither is needed, and with it the session's own ICD list must give zink
+without any variable.
+
+### What is not established
+
+Which of the three devices, or which answer from `drmGetDevice2()`, differs from beta.18 — the guest keeps no record of
+the beta.18 enumeration (the state file names the Mesa build, not its device list), and both inputs are outside Mesa:
+the ICD set comes from Ubuntu's packages plus the tarball's manifest, the `226:128` answer from the container's node.
+What is established is that the answer no longer depends on either: with the patch, one GPU behind one node is chosen
+whether it is enumerated once or twice, and beside a software device.
+

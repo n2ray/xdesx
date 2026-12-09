@@ -1,0 +1,79 @@
+diff --git a/src/gallium/drivers/zink/zink_screen.c b/src/gallium/drivers/zink/zink_screen.c
+index 0af4754..533a13c 100644
+--- a/src/gallium/drivers/zink/zink_screen.c
++++ b/src/gallium/drivers/zink/zink_screen.c
+@@ -1816,6 +1816,46 @@ zink_get_display_device(const struct zink_screen *screen, uint32_t pdev_count,
+    return -1;
+ }
+ 
++/* The GPU behind a DRM fd that no Vulkan driver can name.
++ *
++ * KGSL exposes the phone's GPU as a character device, so Turnip does not advertise VK_EXT_physical_device_drm there
++ * (tu_device.cc: ".EXT_physical_device_drm = !is_kgsl(instance)") and the render-node match above can never answer:
++ * every EGL display created from that fd fell back to llvmpipe, and GBM's dma-buf import (gbm_bo_import returns
++ * NULL on a software device) with it.  A single GPU is not ambiguous, and an ICD installed twice - Ubuntu's
++ * freedreno_icd.json next to the build's freedreno_icd.aarch64.json, both naming one library - enumerates the same
++ * device twice; both answer the question the match was asked.  Two devices that differ stay an error: with no DRM
++ * metadata there is nothing to choose between them with.
++ */
++static int
++zink_get_unambiguous_gpu(const struct zink_screen *screen, uint32_t pdev_count,
++                         const VkPhysicalDevice *pdevs)
++{
++   VkPhysicalDeviceProperties props;
++   VkPhysicalDeviceProperties first;
++   int idx = -1;
++
++   for (uint32_t i = 0; i < pdev_count; ++i) {
++      VKSCR(GetPhysicalDeviceProperties)(pdevs[i], &props);
++      if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU)
++         continue;
++
++      if (idx == -1) {
++         idx = (int) i;
++         first = props;
++         continue;
++      }
++
++      if (props.vendorID != first.vendorID ||
++          props.deviceID != first.deviceID ||
++          props.driverVersion != first.driverVersion ||
++          props.deviceType != first.deviceType ||
++          strcmp(props.deviceName, first.deviceName))
++         return -1;
++   }
++
++   return idx;
++}
++
+ static int
+ zink_get_cpu_device_type(const struct zink_screen *screen, uint32_t pdev_count,
+                          const VkPhysicalDevice *pdevs)
+@@ -1892,14 +1932,21 @@ choose_pdev(struct zink_screen *screen, int64_t dev_major, int64_t dev_minor, ui
+          idx = zink_match_adapter_luid(screen, pdev_count, pdevs, adapter_luid);
+       else if (cpu)
+          idx = zink_get_cpu_device_type(screen, pdev_count, pdevs);
+-      else
++      else {
+          idx = zink_get_display_device(screen, pdev_count, pdevs, dev_major,
+                                        dev_minor);
+-      /* Not all Vulkan implementations expose DRM device information through
+-       * VK_EXT_physical_device_drm. When DRM matching is requested with a
+-       * valid render node and only a single Vulkan physical device is
+-       * available, select that device rather than failing due to the lack
+-       * of DRM metadata.
++         /* Not all Vulkan implementations expose DRM device information
++          * through VK_EXT_physical_device_drm - zink_get_unambiguous_gpu
++          * says which one here cannot. A valid render node with one GPU
++          * behind it (or the same GPU enumerated twice) still names a
++          * device, and failing that match is what left every EGL display
++          * made from the phone's node on llvmpipe.
++          */
++         if (idx == -1)
++            idx = zink_get_unambiguous_gpu(screen, pdev_count, pdevs);
++      }
++      /* A single device is taken as it is, even if it is the CPU's: the
++       * software check below refuses that one unless it was asked for.
+        */
+       if (idx == -1 && !adapter_luid && !cpu && pdev_count == 1)
+          idx = 0;

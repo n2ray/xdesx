@@ -34,6 +34,7 @@ to `graphics/` and `deps/`.
 | `va-bridge-ahb-nv12.patch` | ...and a decoded NV12 surface is two of them, one per plane (Y `R8_UNORM`, UV Qualcomm `HAL_PIXEL_FORMAT_RG_88`), because mpv imports each plane as its own EGLImage (`R8` / `GR88`) |
 | `zink-ahb-import.patch` | zink imports such an fd with `VkImportAndroidHardwareBufferInfoANDROID`, and reports dma-buf *import* only where the driver has no dma-buf import at all |
 | `zink-drirc-chromium.patch` | zink's `00-zink-defaults.conf` reports Chrome a vendor ANGLE knows (`angleisbroken (Vivante)`) instead of letting it fall back to the PCI vendor id 0x5143 (XDesk's identity for Chrome's VA-API scan): ANGLE then keeps off its Qualcomm `explicitFragmentLocations` path, which miscompiles Skia's dual-source shaders into a link error that kills the GPU process |
+| `zink-pdev-without-drm-props.patch` | zink's device choice with a render-node fd that no Vulkan driver can name: on KGSL Turnip does not advertise `VK_EXT_physical_device_drm`, so the major/minor match never answers, and with more than one physical device enumerated (Ubuntu's freedreno manifest beside the tarball's, plus lavapipe) the screen fell back to llvmpipe — taking `gbm_bo_import` with it (`linux/hwvideo/README.md`, round 26) |
 
 ## What is no longer here
 
