@@ -935,24 +935,37 @@ session is unaffected: its `vendor.json` names one ICD, so its one device is cho
 3. **The APK — not for this.** The bundle's gallium is the *vendor* session's GL, which enumerates one device and is
    already right; a Turnip session never loads it for GL. Rebuilding the APK is only needed for a change to the bundle.
 
+The xdesk6 tarball this tree built (`sha256 8bb811bf…107e0cde`) applies all fourteen patches to `b84f02a451`, keeps
+lfdevs' shape exactly (`check-mesa-filelist.sh`: 90 entries, the same list) and needs no new package
+(`mesa-needs-packages.sh`: the 24, all already in xdesk-core's `Depends`). The decision itself was also run as a
+table, outside Mesa, on the six shapes that matter — two Turnips and lavapipe, one manifest, lavapipe alone (still an
+error: no GPU to take), two *different* GPUs (still an error), the vendor ICD alone, and the CPU device first.
+
 ### The check (Turnip session: Settings → Linux → Vulkan driver "Turnip")
 
 ```
 linux/hwvideo/phone-check.sh          # a) zink Vulkan 1.4(Adreno (TM) 830v1 (MESA_TURNIP)); d) GPU process alive
 ```
 
-and, over SSH in the same session, the two probes this round used — they need no X and answer a) and the GBM half of d)
-directly:
+and, over SSH in the same session, the probe this round used — it needs no X and answers a), and the GBM half of d),
+directly (`linux/hwvideo/pdev-probe.c`):
 
 ```
-cd ~/cbt && ./nodedisplay     # surfaceless + gbm: renderer must be zink ... (MESA_TURNIP), no "failed to choose pdev"
-cd ~/cbt && ./gbmimport       # the GBM display's GL must be the same zink (the dma-buf half of d)
+gcc -O2 -o ~/cbt/pdev-probe linux/hwvideo/pdev-probe.c -ldl     # on the phone, from a copy of this tree
+cd ~/cbt && MESA_LOADER_DRIVER_OVERRIDE=zink ./pdev-probe       # surfaceless and gbm: zink ... (MESA_TURNIP), no
+                                                               # "MESA: error: ZINK: failed to choose pdev"
 ```
 
-`./nodedisplay` and `./gbmimport` are this round's harness (source in the round's scratchpad, rebuilt with
-`gcc -O2 -o nodedisplay nodedisplay.c -ldl` and `gcc -O2 -o gbmimport gbmimport.c -ldl`); `MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE_DRI3=1`
-is the A/B that needs no rebuild — with xdesk6 neither is needed, and with it the session's own ICD list must give zink
-without any variable.
+Measured this round, in the Turnip environment and with the session's own ICD list: the **installed** xdesk5
+libgallium printed `failed to choose pdev` twice and `renderer=llvmpipe (LLVM 22.1.2, 128 bits)`; the **xdesk6
+tarball**, unpacked in `~/cbt` and put on `LD_LIBRARY_PATH` instead of installed (`LD_LIBRARY_PATH=~/cbt/mesa6/usr/lib/aarch64-linux-gnu
+LIBGL_DRIVERS_PATH=$.../dri`), printed `renderer=zink Vulkan 1.4(Adreno (TM) 830v1 (MESA_TURNIP))` for the surfaceless
+display and an EGL display on the GBM device with no error at all — the whole fix, on the phone, without installing
+anything. The same probe in a vendor session (the shell's own environment, `VK_DRIVER_FILES` from `vendor.json`) gives
+`zink Vulkan 1.3(Adreno (TM) 830 (QUALCOMM_PROPRIETARY))` with both libgalliums: the vendor path does not move.
+`MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE_DRI3=1` is the A/B on xdesk5 that needs no rebuild (lfdevs' escape hatch:
+it skips the matching and takes the first device); with xdesk6 no variable is needed, and the check must pass with
+none.
 
 ### What is not established
 
