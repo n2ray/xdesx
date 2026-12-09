@@ -175,6 +175,44 @@ A physical keyboard types into Linux through the input method of the X side when
 
 The keyboard layout of XDesk's keyboard is remembered: `xdesk keyboard layout NAME` (an XKB name such as `us`, `de`, `de-nodeadkeys`; `auto` to forget it; `xdesk ime layout` is the same command), also set from the row on the Linux device page. It is set with `setxkbmap` on XDesk's own X server, at X start and when changed, and never on another X answering on the same display. A fresh X server starts with `us`, so a non-US keyboard needs this once. Your fcitx5 profile is not edited.
 
+## Built-in Linux: where your files are
+
+xdesx runs Ubuntu inside the app, and its disks are three places with three different rules. Knowing which is which is the difference between "my work is safe" and "my work is gone".
+
+| Where | What it is | Keeps |
+|---|---|---|
+| `/home/xdesk` (`~`) | A real Linux filesystem (f2fs) on the phone: symlinks, hard links, owners, modes, `.git`, virtualenvs, `node_modules`, Steam libraries. | A **reset** keeps it. **Remove everything** deletes it (after copying it out, below). Uninstalling xdesx deletes it. |
+| `/mnt/xdesx` (`~/xdesx`) | Android's shared folder, `Android/data/io.github.n2ray.xdesx/files/shared`, also visible in Android's Files app as **xdesx**. | Uninstalling xdesx deletes it. It is **not** a Linux filesystem: no symlinks, no hard links, no owners, no extended attributes, and every file is `u0_a...:ext_data_rw`. |
+| `/mnt/phone` | The phone's own storage (`/storage/emulated/0`), read and written as it is. | Everything. It appears only when xdesx has **All files access** (Android 11 and later: Settings › Apps › xdesx › Permissions), and only in a desktop or SSH session. |
+
+Rules that follow from that table:
+
+- **Work in `~`.** A document opened from `~`, saved from LibreOffice, and reopened tomorrow is safe across resets. `git clone`, `python3 -m venv`, `npm install` and a Steam library belong there too: `/mnt/xdesx` cannot hold them (no symlinks or hard links, and every file has the same owner), which is why they were never meant to live there.
+- **`/mnt/xdesx` is the bridge, not the archive.** It is how a file gets from Android (Files, Gmail, a download) into Ubuntu and back: save there, open it in Android's Files; share from Android into it, open it in Ubuntu. Keep copies of what matters in `~` or on the phone.
+- **`/mnt/phone` is the phone itself.** It is the right place for photos and downloads the phone already has, and the only place a backup can go that an uninstall cannot take with it.
+- Hard links and symlinks in `~` are real: `ln a b` gives two names for one inode (`st_nlink` 2), `mv` and `rsync -H` keep them, and no `.l2s` bookkeeping is visible. On the shared folder both fail, by design, with `EPERM`.
+- **Back up before you remove.** **Back up my files** on the device page copies `/home/xdesk` to `xdesk-backup-<date>` on the phone's storage (`/storage/emulated/0`, or the shared folder when the app may not write there), and **Remove everything** runs the same copy first. A reset keeps the home and needs no backup.
+
+### Space
+
+The system, `~`, `/tmp`, `/dev/shm`, the downloaded image and `/mnt/xdesx` all live on the phone's one `/data`, which Android needs too.
+
+- The device page shows the space the system uses and the free space on `/` and on `/mnt/xdesx`; both are the same `/data` figure seen from two mounts (`df` in Ubuntu says so too, because the guest has no mount namespace).
+- An install refuses to start without three times the image size free (the image, the new system beside the old one, and the old one until it is renamed), instead of filling the phone and taking everything else down with it.
+- `/dev/shm` and `/tmp` are cleared at every session start; while a session runs they are yours to fill, so a runaway program can still fill the phone - `df -h /` in a terminal tells you.
+
+## Network: the phone's network, and what xdesx adds
+
+Ubuntu has no network of its own: it uses the phone's interfaces, addresses and routes. A server you start in Ubuntu is a server on the phone, reachable at the phone's address; `127.0.0.1` in Ubuntu is the phone's loopback, shared with Android's apps.
+
+- **Names** follow the active network. `/etc/resolv.conf` is rewritten at every start and again within seconds of a network change (Wi-Fi, mobile, a VPN, Tailscale), with that network's DNS servers, its search domains and `ndots:2`. A VPN's DNS is what the guest gets while the tunnel is up; split DNS names resolve through it.
+- **The guest's own name** is `xdesk` (or what `/etc/hostname` says): `uname -n`, `hostname -I`, `getent hosts xdesk` and Java's `InetAddress.getLocalHost()` all work.
+- **IPv6**: when the phone has an IPv6 default route the guest uses IPv6 end to end; when it does not, `/etc/gai.conf` makes IPv4 the first address of a name, so an AAAA answer never costs a wait.
+- **Proxy**: when Android has an HTTP proxy for the active network, Ubuntu gets it (`http_proxy`, `https_proxy`, `no_proxy` in the session and in login shells, and `Acquire::http::Proxy` for apt). A PAC file is passed on as `XDESK_PROXY_PAC`; apt does not use it.
+- **`ip`, `ss` and `/proc/net`** work: Burrow answers the netlink route requests Android refuses and makes up the `/proc/net` files Android hides, so `ip address`, `ip route`, `ss -ltn` and `netstat` show the truth. The counters in `/proc/net/dev` (bytes, packets, errors) are the one exception: Android does not let an app read them, so they read zero.
+- **Loopback is shared, so ports are a policy.** Ubuntu may not connect to the app's own local servers: xdesx's web server (47150), the receiver (7892) and adb (5555) refuse a connection from inside Ubuntu, which cannot be lifted from the app (it is Burrow's `--allow-app-ports`). Everything else on `127.0.0.1` is reachable both ways.
+- **SSH** (device page › SSH access) listens on `127.0.0.1` and `::1` only, with keys only and no passwords, until **Allow from the local network** is on; then it listens on every address (both families) and the page lists them, Tailscale's included. `StrictModes` is on: `~` must not be writable by group or others, and `~/.ssh` (0700) and its keys (0600) must stay that way. `MaxAuthTries 3` and a 20 second login grace limit guessing.
+
 ## Wireless display
 
 No cable? Install **XDesk Receiver** (`xdesk-receiver.apk` from the [releases](https://github.com/n2ray/xdesk/releases)) on another device on the same network: an old phone, a projector or a TV box, Android 5.0 or later. XDesk then streams a display to it over Wi-Fi, and everything works as on a cable: Android apps, a Termux desktop and the sound. On a tablet or old phone the receiver can also control the phone: in mouse mode its screen is a touchpad, in touch mode you tap where you want, and the phone's own keyboard opens on the picture. A projector or TV box only shows the picture and plays the sound; see [receiver/README.md](receiver/README.md).

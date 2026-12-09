@@ -28,6 +28,8 @@
     <string name="xd_bl_upkeep">維護</string>
     <string name="xd_bl_space">佔用空間</string>
     <string name="xd_bl_space_mb">%1$d MB</string>
+    <string name="xd_bl_space_free">%1$s 可用</string>
+    <string name="xd_bl_space_free_note">/mnt/xdesx 可用 %1$s</string>
     <string name="xd_bl_log">日誌</string>
     <string name="xd_bl_log_note">xdesx、X 伺服器和桌面的</string>
     <string name="xd_bl_reset">重置系統，保留我的文件</string>

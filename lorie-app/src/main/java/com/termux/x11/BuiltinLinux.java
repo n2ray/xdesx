@@ -598,6 +598,9 @@ final class BuiltinLinux {
             try {
                 stopNow();
                 disableSshForMaintenance();
+                // The home goes with the rest: copied out first, to the one place an uninstall cannot take with it.
+                File backup = backupHome();
+                if (backup != null) appendLog("home copied to " + backup + " before removing");
                 rm(base);
                 rm(new File(c.getFilesDir(), "xd/linux-tmp")); // the guest's /tmp lives with the desktop
                 File ext = c.getExternalFilesDir(null);
@@ -722,6 +725,59 @@ final class BuiltinLinux {
         }
     }
 
+    /** Free bytes of the volume @where is on, or -1 (statfs answers the truth even under Burrow). */
+    long freeBytes(File where) {
+        try {
+            return new android.os.StatFs(where.getAbsolutePath()).getAvailableBytes();
+        } catch (RuntimeException e) {
+            return -1;
+        }
+    }
+
+    /** Where a copy of the home goes: the phone's own storage, which an uninstall leaves; else the shared folder. */
+    private File backupRoot() {
+        List<File> roots = new ArrayList<>();
+        roots.add(new File("/storage/emulated/0"));
+        File shared = XdesxFiles.sharedRoot(c);
+        if (shared != null) roots.add(shared);
+        for (File dir : roots) {
+            if (dir == null || !dir.isDirectory()) continue;
+            File probe = new File(dir, ".xdesk-write-test");
+            try {
+                if (probe.createNewFile()) {
+                    probe.delete();
+                    return dir;
+                }
+            } catch (IOException ignored) {
+                // not this one
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Copies /home/xdesk out of the app's storage: a reset keeps it, but a removal or an uninstall of the app takes
+     * it (Android/data and the shared folder go with the app). One tap in the panel, and "Remove everything" runs
+     * it first. Where it went, or null.
+     */
+    File backupHome() {
+        File root = backupRoot();
+        if (root == null || !home.isDirectory()) return null;
+        String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmm", Locale.ROOT).format(new java.util.Date());
+        File dest = new File(root, "xdesk-backup-" + stamp);
+        if (!dest.isDirectory() && !dest.mkdirs()) return null;
+        run(null, "/system/bin/cp", "-a", home.getPath() + "/.", dest.getPath());
+        appendLog("home copied to " + dest);
+        return dest;
+    }
+
+    /** @bytes as the panel shows it: GB with one decimal, MB below. */
+    static String size(long bytes) {
+        if (bytes < 0) return "?";
+        if (bytes >= 1000000000L) return String.format(Locale.ROOT, "%.1f GB", bytes / 1e9);
+        return String.format(Locale.ROOT, "%d MB", bytes / 1000000);
+    }
+
     // ---- Start and stop ----
 
     /** The whole desktop (XFCE with its panel). */
@@ -756,6 +812,8 @@ final class BuiltinLinux {
             // The phone's governor, read at every start and said once in the log: a desktop at 70% of its clocks is the
             // user's answer to "why is it slow", and only the app can see it (survey 8.2, gap 5)
             appendLog("cpu: " + Background.cpuCaps());
+            // The guest's network files follow the phone's from now on, not only at this start (survey 6.2, risk 1)
+            watchGuestNetwork();
             // The whole desktop was asked for while "apps only" started
             if (appsOnly && desktopWanted) showDesktop();
             // SSH access on: it comes with the desktop (kept if it was already running alone)
@@ -781,7 +839,7 @@ final class BuiltinLinux {
         new File(tmp, ".X1-lock").delete();
         // The last session's launch pipe: xdesk-launch waits for this session's own (xdesk-session)
         new File(tmp, "xdesk-launch/req").delete();
-        writeResolvConf();
+        writeGuestNetwork();
         updateSystem();
         // Android's /dev has no shm: Chromium (and glibc's shm_open) need one, emptied at each start
         File shm = shm();
@@ -963,7 +1021,7 @@ final class BuiltinLinux {
         Os_chmod(tmp, 01777);
         shm().mkdirs();
         Os_chmod(shm(), 01777);
-        writeResolvConf();
+        writeGuestNetwork();
         syncRegionAtStartup();
         updateSystem(false);
         UiFont.linkIntoUbuntu(c);  // the downloaded small-text font into this system (a reset has none)
@@ -1324,7 +1382,7 @@ final class BuiltinLinux {
         set(State.INSTALLING, c.getString(R.string.xd_bl_installing_core));
         int exit;
         try {
-            writeResolvConf();
+            writeGuestNetwork();
             // A dpkg the last attempt left half-configured (or the user's own apt, interrupted) is finished first
             repairSystem();
             exit = updateSystem(false, true);
@@ -1488,25 +1546,183 @@ final class BuiltinLinux {
 
     private String burrow() { return c.getApplicationInfo().nativeLibraryDir + "/libburrow.so"; }
 
-    /** The phone's DNS servers for the container (Android has no resolv.conf of its own). */
-    private void writeResolvConf() {
-        StringBuilder sb = new StringBuilder();
+    // ---- The guest's view of the phone's network ------------------------------------------------------------
+    //
+    // The guest has no network namespace: it is the phone's stack, interfaces and routes. What it cannot have by
+    // itself is Android's *policy* - nameservers, search domains, an HTTP proxy, whether IPv6 is routable - and that
+    // changes while a session runs (Wi-Fi to mobile to a VPN), which used to leave a stale /etc/resolv.conf behind
+    // (survey 6.2, risk 1). Written here, at every start and again on every default-network change.
+
+    /** Registered while a session runs: the default network changed, so the guest's network files are stale. */
+    private ConnectivityManager.NetworkCallback guestNetwork;
+
+    /** Starts following the default network; called when a session (desktop or SSH) comes up. */
+    private void watchGuestNetwork() {
+        if (guestNetwork != null) return;
+        ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
+        if (cm == null) return;
+        ConnectivityManager.NetworkCallback callback = new ConnectivityManager.NetworkCallback() {
+            @Override public void onAvailable(Network network) { writeGuestNetwork(); }
+            @Override public void onLinkPropertiesChanged(Network network, LinkProperties links) { writeGuestNetwork(); }
+            @Override public void onLost(Network network) { main.post(() -> writeGuestNetwork()); }
+        };
         try {
-            ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
-            Network n = cm.getActiveNetwork();
-            LinkProperties lp = n != null ? cm.getLinkProperties(n) : null;
-            if (lp != null)
+            cm.registerDefaultNetworkCallback(callback, main);
+            guestNetwork = callback;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "network callback", e);
+        }
+    }
+
+    /** Stops following it: no session is left to tell. */
+    private void unwatchGuestNetwork() {
+        ConnectivityManager.NetworkCallback callback = guestNetwork;
+        if (callback == null) return;
+        guestNetwork = null;
+        try { c.getSystemService(ConnectivityManager.class).unregisterNetworkCallback(callback); }
+        catch (RuntimeException e) { Log.w(TAG, "network callback", e); }
+    }
+
+    /**
+     * The phone's DNS servers, search domains, proxy and IPv6 policy for the container (Android has no resolv.conf
+     * of its own). A VPN's LinkProperties are what getDnsServers() answers while the tunnel is the default network,
+     * so split DNS arrives here too; a name that is not in the search list is still tried as-is (ndots:2 keeps the
+     * common `host.example.com` from being tried as `host.example.com.<search>` first).
+     */
+    private void writeGuestNetwork() {
+        ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
+        Network n = cm == null ? null : cm.getActiveNetwork();
+        LinkProperties lp = n == null ? null : cm.getLinkProperties(n);
+        StringBuilder sb = new StringBuilder();
+        StringBuilder search = new StringBuilder();
+        boolean ipv6Route = false;
+        try {
+            if (lp != null) {
                 for (InetAddress a : lp.getDnsServers()) sb.append("nameserver ").append(a.getHostAddress()).append('\n');
+                String domains = lp.getDomains();
+                if (domains != null && !domains.trim().isEmpty()) search.append(domains.trim().replace(',', ' '));
+                for (android.net.RouteInfo route : lp.getRoutes())
+                    if (route.isDefaultRoute() && route.getDestination().getAddress() instanceof java.net.Inet6Address)
+                        ipv6Route = true;
+            }
         } catch (RuntimeException e) {
             Log.w(TAG, "dns", e);
         }
         if (sb.length() == 0) sb.append("nameserver 1.1.1.1\nnameserver 8.8.8.8\n");
-        File f = new File(rootfs, "etc/resolv.conf");
-        f.delete();
-        try (FileWriter w = new FileWriter(f)) {
-            w.write(sb.toString());
+        sb.append(search.length() > 0 ? "search " + search + "\n" : "");
+        sb.append("options edns0 ndots:2\n");
+        writeGuestFile("etc/resolv.conf", sb.toString(), 0644);
+        writeGuestHosts();
+        // IPv6 end to end, or not at all: without a v6 default route every AAAA answer is a stall (a client tries it,
+        // waits, then falls back). gai.conf's precedence makes IPv4 the first address a name resolves to; with a v6
+        // route the file is the system's again.
+        if (ipv6Route) {
+            new File(rootfs, "etc/gai.conf").delete();
+        } else {
+            writeGuestFile("etc/gai.conf",
+                "# Written by XDesk: this phone has no IPv6 default route, so a name's IPv4 address is preferred and\n"
+                + "# an AAAA answer never costs a wait. XDesk removes this file when IPv6 is routable.\n"
+                + "precedence ::ffff:0:0/96  100\n", 0644);
+        }
+        writeGuestProxy(lp == null ? null : lp.getHttpProxy());
+    }
+
+    /** /etc/hosts: the guest's own name, so `getent hosts <name>` and InetAddress.getLocalHost() work (survey 6.2). */
+    private void writeGuestHosts() {
+        File file = new File(rootfs, "etc/hosts");
+        String name = "xdesk";
+        try {
+            String host = new String(java.nio.file.Files.readAllBytes(new File(rootfs, "etc/hostname").toPath()),
+                StandardCharsets.UTF_8).trim();
+            if (!host.isEmpty()) name = host.split("\\s+")[0];
+        } catch (IOException | RuntimeException ignored) {
+            // the image's default name, as uname() reports it
+        }
+        StringBuilder sb = new StringBuilder();
+        try {
+            if (file.isFile()) {
+                boolean ours = false;
+                for (String line : java.nio.file.Files.readAllLines(file.toPath(), StandardCharsets.UTF_8)) {
+                    if (line.startsWith(HOSTS_BEGIN)) { ours = true; continue; }
+                    if (line.startsWith(HOSTS_END)) { ours = false; continue; }
+                    if (!ours) sb.append(line).append('\n');
+                }
+            }
         } catch (IOException e) {
-            Log.w(TAG, "resolv.conf", e);
+            Log.w(TAG, "hosts", e);
+        }
+        if (sb.length() == 0 || sb.indexOf("localhost") < 0)
+            sb.insert(0, "127.0.0.1 localhost\n::1 localhost ip6-localhost ip6-loopback\n");
+        sb.append(HOSTS_BEGIN).append('\n');
+        sb.append("127.0.1.1 ").append(name).append('\n');
+        sb.append(HOSTS_END).append('\n');
+        writeGuestFile("etc/hosts", sb.toString(), 0644);
+    }
+
+    /**
+     * Android's HTTP proxy, when it has one: the environment a desktop program and apt read. A PAC file cannot be
+     * turned into a fixed proxy; the environment says where it is and apt stays direct (a NOTE, MANUAL.md).
+     */
+    private void writeGuestProxy(android.net.ProxyInfo proxy) {
+        File apt = new File(rootfs, "etc/apt/apt.conf.d/50-xdesk-proxy");
+        File env = new File(rootfs, "etc/xdesk/proxy.env");
+        File profile = new File(rootfs, "etc/profile.d/xdesk-proxy.sh");
+        if (proxy == null) {
+            env.delete();
+            apt.delete();
+            profile.delete();
+            return;
+        }
+        String host = proxy.getHost();
+        int port = proxy.getPort();
+        String pac = proxy.getPacFileUrl() == null ? "" : proxy.getPacFileUrl().toString();
+        StringBuilder sb = new StringBuilder();
+        sb.append("# Written by XDesk from Android's network settings; read by xdesk-session.\n");
+        if (host != null && !host.isEmpty()) {
+            String url = "http://" + host + ":" + port;
+            sb.append("export http_proxy=").append(url).append('\n');
+            sb.append("export https_proxy=").append(url).append('\n');
+            sb.append("export HTTP_PROXY=$http_proxy HTTPS_PROXY=$https_proxy\n");
+            sb.append("export no_proxy=localhost,127.0.0.1,::1\n").append("export NO_PROXY=$no_proxy\n");
+            writeGuestFile("etc/apt/apt.conf.d/50-xdesk-proxy",
+                "// Written by XDesk from Android's network settings: the proxy apt uses.\n"
+                + "Acquire::http::Proxy \"" + url + "\";\nAcquire::https::Proxy \"" + url + "\";\n", 0644);
+            // A login shell over SSH, and the desktop's terminal, read /etc/profile.d: the same values without sshd's
+            // SetEnv (OpenSSH keeps only its first SetEnv line, which the GPU variables already use).
+            writeGuestFile("etc/profile.d/xdesk-proxy.sh", sb.toString(), 0644);
+        } else {
+            if (!pac.isEmpty()) sb.append("export XDESK_PROXY_PAC=").append(pac).append('\n');
+            apt.delete();
+            profile.delete();
+        }
+        writeGuestFile("etc/xdesk/proxy.env", sb.toString(), 0644);
+    }
+
+    private static final String HOSTS_BEGIN = "# >>> XDesk";
+    private static final String HOSTS_END = "# <<< XDesk";
+
+    /** Writes a file of the guest's system, atomically, with its mode. */
+    private void writeGuestFile(String path, String text, int mode) {
+        File file = new File(rootfs, path);
+        File dir = file.getParentFile();
+        if (dir != null) dir.mkdirs();
+        File tmp = new File(dir, file.getName() + ".xdesk-tmp");
+        try {
+            try (FileWriter w = new FileWriter(tmp)) {
+                w.write(text);
+            }
+            Os_chmod(tmp, mode);
+            try {
+                java.nio.file.Files.move(tmp.toPath(), file.toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                java.nio.file.Files.move(tmp.toPath(), file.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException e) {
+            Log.w(TAG, "write " + path, e);
+        } finally {
+            tmp.delete();
         }
     }
 
@@ -1554,6 +1770,7 @@ final class BuiltinLinux {
             try { Thread.sleep(100); } catch (InterruptedException e) { break; }
         }
         for (int p : ours(keepSsh)) kill(p, OsConstants.SIGKILL);
+        if (!keepSsh) unwatchGuestNetwork();
     }
 
     private List<Integer> ours(boolean keepSsh) {
@@ -1700,7 +1917,7 @@ final class BuiltinLinux {
                 repairSystem();
                 shm().mkdirs();
                 Os_chmod(shm(), 01777);
-                writeResolvConf();
+                writeGuestNetwork();
                 // Without a desktop (no screen, SSH alone) the system is kept current all the same: xdesk-core at the
                 // version this app needs (quick when it is; after a desktop start it already is)
                 if (xdesx()) {
@@ -1725,6 +1942,7 @@ final class BuiltinLinux {
                     throw new IOException(tail(new File(logDir(), "ssh.log"), 2).trim());
                 }
                 appendLog("SSH started (port " + sshPort() + (sshLan() ? ", network" : ", this phone only") + ")");
+                watchGuestNetwork();
                 watchSshExit(sshd);
             } catch (IOException | InterruptedException e) {
                 fail(c.getString(R.string.xd_bl_ssh_failed), e);
@@ -1740,8 +1958,10 @@ final class BuiltinLinux {
             try { process.waitFor(); }
             catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
             synchronized (this) {
-                if (sshPhase == SSH_IDLE && !sshRunning() && !running())
+                if (sshPhase == SSH_IDLE && !sshRunning() && !running()) {
                     c.stopService(new Intent(c, LinuxService.class));
+                    unwatchGuestNetwork();
+                }
             }
             changed();
         }, "builtin-linux-ssh-exit").start();

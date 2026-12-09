@@ -195,6 +195,36 @@ xdesk enable-app-start
 
 XDesk 这台 X 的键盘布局会被记住：`xdesk keyboard layout 名字`（XKB 的名字，如 `us`、`de`、`de-nodeadkeys`；`auto` 取消；`xdesk ime layout 名字` 是同一条命令），也可以直接在 Linux 设备页那一行里改。它用 `setxkbmap` 设在 XDesk 自己的 X 上：X 起来时，以及改的时候；同一个显示号上是别人的 X 时不改。新起的 X 默认是 `us`，所以非美式键盘需要设一次。用户自己的 fcitx5 profile 不会被改写。
 
+## 内置 Linux：文件放在哪
+
+xdesx 在应用里跑一个 Ubuntu，它的「磁盘」是三个地方，三种规则。弄清楚哪个是哪个，就是「东西不会丢」和「东西没了」的区别。
+
+| 位置 | 是什么 | 什么时候会没 |
+|---|---|---|
+| `/home/xdesk`（`~`） | 手机上真正的 Linux 文件系统（f2fs）：软链接、硬链接、所有者、权限、`.git`、virtualenv、`node_modules`、Steam 库都能用。 | **重置**会保留；**全部删除**会先复制出来再删；卸载 xdesx 会删掉。 |
+| `/mnt/xdesx`（`~/xdesx`） | 安卓的共享文件夹 `Android/data/io.github.n2ray.xdesx/files/shared`，在安卓「文件」里显示为 **xdesx**。 | 卸载 xdesx 就没了。它**不是** Linux 文件系统：没有软链接、没有硬链接、没有所有者、没有扩展属性。 |
+| `/mnt/phone` | 手机自己的存储（`/storage/emulated/0`）。 | 什么都不会没。只有在 xdesx 拿到**所有文件访问权限**、并且是桌面或 SSH 会话时才出现。 |
+
+由此而来的规矩：
+
+- **工作放在 `~` 里。** 文档、`git clone`、`python3 -m venv`、`npm install`、Steam 库都放这儿；`/mnt/xdesx` 放不了它们（没有软硬链接，所有文件同一个所有者）。
+- **`/mnt/xdesx` 是桥，不是仓库。** 它是文件在安卓和 Ubuntu 之间来回的路：存那儿，用安卓「文件」打开；在安卓里分享进去，在 Ubuntu 里打开。重要的东西在 `~` 或手机上再留一份。
+- **`/mnt/phone` 就是手机本身**，也是唯一一个卸载也带不走的备份位置。
+- 设备页上的「**备份我的文件**」把 `/home/xdesk` 复制到手机存储的 `xdesk-backup-<日期>`；「全部删除」会先跑同一份复制。重置保留 home，不用备份。
+- 空间：系统、`~`、`/tmp`、`/dev/shm`、下载的镜像和 `/mnt/xdesx` 都在手机同一个 `/data` 上。设备页显示系统占用，以及 `/` 和 `/mnt/xdesx` 的剩余空间；装系统前如果剩余空间不到镜像的三倍，会直接拒绝，而不是把手机塞满。`/dev/shm` 和 `/tmp` 每次会话启动都会清空。
+
+## 网络：手机的网，和 xdesx 加的东西
+
+Ubuntu 没有自己的网：它用手机的网卡、地址和路由。在 Ubuntu 里起的服务就是手机上的服务；Ubuntu 里的 `127.0.0.1` 就是手机的本地回环，和安卓应用共用。
+
+- **域名**跟着当前网络走：`/etc/resolv.conf` 每次启动写一遍，网络一变（Wi-Fi、移动数据、VPN、Tailscale）几秒内再写一遍，带上那个网络的 DNS、搜索域和 `ndots:2`。VPN 在时就是 VPN 的 DNS，分离 DNS 也能用。
+- **本机名字**是 `xdesk`（或 `/etc/hostname` 写的）：`uname -n`、`hostname -I`、`getent hosts xdesk`、Java 的 `InetAddress.getLocalHost()` 都能用。
+- **IPv6**：手机有 IPv6 默认路由时就端到端用 IPv6；没有时 `/etc/gai.conf` 让 IPv4 排在前面，AAAA 记录不会带来等待。
+- **代理**：安卓当前网络设了 HTTP 代理时，Ubuntu 也会有（会话和登录 shell 的 `http_proxy`/`https_proxy`/`no_proxy`，以及 apt 的 `Acquire::http::Proxy`）。PAC 文件只以 `XDESK_PROXY_PAC` 传进来，apt 不用它。
+- **`ip`、`ss` 和 `/proc/net`** 都能用：安卓不给应用的 netlink 路由请求和 `/proc/net` 文件，由 Burrow 补上。唯一例外是 `/proc/net/dev` 里的流量计数（安卓不允许应用读），读出来是 0。
+- **回环共用，所以端口要有政策**：Ubuntu 里连不上 xdesx 自己的服务（网页服务 47150、接收器 7892、adb 5555），应用里也关不掉（是 Burrow 的 `--allow-app-ports`）。`127.0.0.1` 上别的端口双向都通。
+- **SSH**（设备页 › SSH 访问）默认只听 `127.0.0.1` 和 `::1`，只用密钥、不用密码；打开「**允许本地网络访问**」后听所有地址（两种协议族），页面上会列出这些地址，Tailscale 的也在内。`StrictModes` 是开的：`~` 不能让组或其他用户可写，`~/.ssh`（0700）和密钥（0600）要保持如此。`MaxAuthTries 3`、登录宽限 20 秒。
+
 ## 连接接收器
 
 没有线的话，可以在同一网络的另一台设备上装 **XDesk 接收器**（[发布页](https://github.com/n2ray/xdesk/releases)里的 `xdesk-receiver.apk`），旧手机、投影、电视盒子都行，要求安卓 5.0 及以上。用起来和接线一样，安卓应用、Termux 桌面和声音都有。平板或旧手机上的接收器还能直接操作手机：键鼠模式下它的屏幕就是触摸板，触控模式下点哪是哪，点输入框时手机自己的键盘会出现在画面里。投影、电视盒子只负责显示画面和播放声音，详见 [receiver/README.md](receiver/README.md)。
