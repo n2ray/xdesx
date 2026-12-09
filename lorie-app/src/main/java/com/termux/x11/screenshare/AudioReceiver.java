@@ -39,16 +39,19 @@ final class AudioReceiver {
     private final MacMediaPort socket;
     private final InetAddress host;
     private final MediaClock clock;
+    /** Run once when the Mac's sound turns out not to be the one format this build plays. */
+    private final Runnable unsupported;
     private MediaClock.Reports reports;
     private volatile SrtpStream incoming;
     private volatile boolean closed;
     private volatile Thread worker;
 
-    AudioReceiver(Context context, MacMediaPort socket, InetAddress host, MediaClock clock) {
+    AudioReceiver(Context context, MacMediaPort socket, InetAddress host, MediaClock clock, Runnable unsupported) {
         this.clock = clock;
         this.context = context;
         this.socket = socket;
         this.host = host;
+        this.unsupported = unsupported;
     }
 
     synchronized void setKey(byte[] key) throws GeneralSecurityException {
@@ -88,6 +91,7 @@ final class AudioReceiver {
         MediaCodec decoder = null;
         AudioTrack track = null;
         long frames = 0, written = 0, lost = 0, late = 0;
+        long decoded = 0;
         try {
             java.util.concurrent.ArrayBlockingQueue<byte[]> incomingAudio=new java.util.concurrent.ArrayBlockingQueue<>(256);
             synchronized (this) {
@@ -113,6 +117,8 @@ final class AudioReceiver {
             track.setPreferredDevice(route.screenSharingDevice());
             boolean playing = false;
             long quietSince = 0;
+            long started = SystemClock.elapsedRealtime();
+            boolean said = false;
 
 
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
@@ -183,6 +189,7 @@ final class AudioReceiver {
                 for (int i; Thread.currentThread()==worker && (i = decoder.dequeueOutputBuffer(info,0)) >= 0;) {
                     try {
                         ByteBuffer out = decoder.getOutputBuffer(i);
+                        if (info.size > 0) decoded++;
                         // The Mac sends audio all the time: after 1 s of silence stop the track instead of playing
                         // zeros (HyperOS flagged 'long time zero data'); decoding goes on, so timing stays right
                         long quietNow = SystemClock.elapsedRealtime();
@@ -212,6 +219,13 @@ final class AudioReceiver {
                         }
                     } finally { decoder.releaseOutputBuffer(i,false); }
                 }
+                // The Mac sends one format (AAC-ELD/SBR, 48 kHz, stereo). Any other decodes to nothing, which used to
+                // show only as a silent session: say it once, with the numbers, instead of leaving it to be guessed.
+                if (!said && frames > 0 && decoded == 0 && SystemClock.elapsedRealtime() - started > 5000) {
+                    said = true;
+                    Log.w(TAG, "AUDIO_UNSUPPORTED au=" + frames + " pcm=0: the Mac's sound is not AAC-ELD 48 kHz stereo");
+                    unsupported.run();
+                }
                 long now = SystemClock.elapsedRealtime();
                 if (now >= nextRoute) {
                     AudioDeviceInfo want = route.screenSharingDevice();
@@ -230,7 +244,14 @@ final class AudioReceiver {
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         } catch (IOException | GeneralSecurityException | RuntimeException failure) {
-            if (!closed) Log.w(TAG,"Audio playback stopped",failure);
+            if (!closed) {
+                Log.w(TAG,"Audio playback stopped",failure);
+                // A decoder that never took one access unit: no AAC-ELD decoder here, or the sound is not what it says
+                if (frames == 0) {
+                    Log.w(TAG, "AUDIO_UNSUPPORTED decoder=" + failure);
+                    unsupported.run();
+                }
+            }
         } finally {
             if (track != null) track.release();
             if (decoder != null) decoder.release();

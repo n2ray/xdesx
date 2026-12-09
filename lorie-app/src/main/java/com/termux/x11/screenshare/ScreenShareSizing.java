@@ -53,11 +53,6 @@ public final class ScreenShareSizing {
         this.limited = limited;
     }
 
-    /** The video is smaller than the screen: the phone scales it up (not HiDPI, a lower resolution). */
-    public boolean upscaled() {
-        return !hidpi && screenW > 0 && videoW < screenW * 0.98;
-    }
-
     /** The output a display is driven at now, turned as it is shown (a portrait monitor gives a tall size). */
     public static int[] output(Display d) {
         if (d == null) return null;

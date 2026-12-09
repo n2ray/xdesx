@@ -88,7 +88,10 @@ final class DirectSession implements Closeable {
         Log.i("XDeskScreenShare","Virtual display limit "+maxW+"x"+maxH+" initial "+w+"x"+sizeY);
         audio=MacMediaPort.open(5900,host);
         try {video=MacMediaPort.open(5901,host);}catch(Exception e){audio.close();throw e;}
-        soundReceiver = new AudioReceiver(context, audio, host, clock);
+        soundReceiver = new AudioReceiver(context, audio, host, clock, () -> {
+            Runnable report = audioUnsupported;
+            if (report != null) report.run();
+        });
     }
     public void close(){probes.shutdownNow();audio.close();soundReceiver.close();video.close();try{control.close();}catch(IOException ignored){}}
     byte[] asset(String n)throws IOException{try(InputStream s=assets.open("screenshare/"+n)){ByteArrayOutputStream b=new ByteArrayOutputStream();byte[] buf=new byte[1024];int len;while((len=s.read(buf))!=-1)b.write(buf,0,len);return b.toByteArray();}}
@@ -316,6 +319,8 @@ final class DirectSession implements Closeable {
     }
 
     volatile java.util.function.Consumer<String> clipboardChanged;
+    /** Told once when the Mac's sound cannot be played (AudioReceiver): the user is to hear of it. */
+    volatile Runnable audioUnsupported;
 
     private void monitorControl() {
         CursorUpdates updates = new CursorUpdates();

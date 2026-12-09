@@ -86,34 +86,11 @@ public final class ScreenShareStore {
     }
 
     public static synchronized void remove(Context c, String id) {
-        prefs(c).edit().remove("result." + id).apply();
         JSONArray out = new JSONArray();
         try {
             for (Host h : all(c)) if (!h.id.equals(id)) out.put(json(h));
         } catch (JSONException ignored) { }
         prefs(c).edit().putString(KEY, out.toString()).apply();
-    }
-
-    /** What the last connection got: the tier and sizes asked, and the video the Mac really sent (VIDEO in the log). */
-    public static void setResult(Context c, String id, ScreenShareSizing asked, int videoW, int videoH) {
-        prefs(c).edit().putString("result." + id, asked.tier + " " + asked.desktopW + " " + asked.desktopH + " " + asked.videoW
-            + " " + asked.videoH + " " + (asked.hidpi ? 1 : 0) + " " + videoW + " " + videoH).apply();
-    }
-
-    /**
-     * The last connection's {tier, desktop w, h, video asked w, h, hidpi, video got w, h}, or null.
-     */
-    public static int[] result(Context c, String id) {
-        String s = prefs(c).getString("result." + id, null);
-        if (s == null) return null;
-        try {
-            String[] p = s.split(" ");
-            int[] v = new int[p.length];
-            for (int i = 0; i < p.length; i++) v[i] = Integer.parseInt(p[i]);
-            return v.length == 8 ? v : null;
-        } catch (NumberFormatException e) {
-            return null;
-        }
     }
 
     private static JSONObject json(Host h) throws JSONException {

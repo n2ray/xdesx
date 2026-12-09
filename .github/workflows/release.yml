@@ -334,6 +334,10 @@ jobs:
       run: |
         sh linux/check/check-need.sh --published ||
           { echo "retrying once (the repository index is a network fetch)"; sleep 10; sh linux/check/check-need.sh --published; }
+    - name: JVM checks
+      # The screen-sharing receive path (packet assembly, sizing, the frame buffer) on a JVM, before anything is built
+      # or signed: it also runs on every push and pull request, in debug_build.yml.
+      run: sh lorie-app/src/test/screenshare/run.sh
     - name: Build
       env:
         XDESK_KEYSTORE_PASSWORD: ${{ secrets.XDESK_KEYSTORE_PASSWORD }}

@@ -46,6 +46,8 @@ public final class ScreenShareSession {
         void connected(ScreenShareSession s);
         /** It ended: by close() (reason null) or by an error (the reason to show). */
         void ended(ScreenShareSession s, String reason);
+        /** The Mac's sound is not a format this build plays, once per connection (it plays AAC-ELD 48 kHz stereo). */
+        default void audioUnsupported(ScreenShareSession s) {}
     }
 
     /** The picture's, for the screen showing it (ScreenShareActivity). On the UI thread. */
@@ -454,7 +456,6 @@ public final class ScreenShareSession {
         boolean asked = w == width && h == height;
         Log.i(TAG, "VIDEO " + w + "x" + h + (asked ? " as asked" : " (asked " + width + "x" + height + ")"));
         ui.post(() -> { if (!closed && shown != null) shown.modeChanged(); });  // fitted to what came
-        ScreenShareStore.setResult(context, host.id, sizing, w, h);
     }
 
     /** One access unit from the Mac: to the decoder if a screen shows the picture and it has had its IDR. */
@@ -742,6 +743,9 @@ public final class ScreenShareSession {
             });
             d.cursorChanged.accept(null);
             d.hevc = hevc;
+            d.audioUnsupported = () -> ui.post(() -> {
+                if (!closed && my == attempt) listener.audioUnsupported(this);
+            });
             if (host.measure && my == 1) calibrate(d.host);
             try (AvcReceiver.Reader reader = new AvcReceiver.Reader(d.video)) {
                 byte[] seed;

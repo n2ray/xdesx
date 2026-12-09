@@ -2,7 +2,7 @@
 <resources>
     <string name="xd_ss_title">Mac 屏幕共享</string>
     <string name="xd_ss_type">共享桌面</string>
-    <string name="xd_ss_type_note">经 macOS 自带的屏幕共享连整个 Mac 桌面，Mac 上不用装软件（试验）</string>
+    <string name="xd_ss_type_note">经 macOS 自带的屏幕共享连整个 Mac 桌面，Mac 上不用装软件</string>
     <string name="xd_ss_entry_note">屏幕共享</string>
     <string name="xd_ss_add_title">经屏幕共享连 Mac</string>
     <string name="xd_ss_add_note">先在 Mac 上打开屏幕共享（系统设置 › 通用 › 共享）。地址可以是局域网或 Tailscale 的。密码在连接时输入，可以选择保存：加密存放，每次用指纹或锁屏密码解锁。切换到别的应用时连接不断，直到你主动断开或结束 xdesx。</string>
@@ -32,22 +32,13 @@
     <string name="xd_ss_stage_media">正在准备画面和声音</string>
     <string name="xd_ss_stage_picture">正在等第一帧画面</string>
     <string name="xd_ss_scale">桌面缩放</string>
-    <string name="xd_ss_scale_native">原生</string>
-    <string name="xd_ss_scale_moderate">1.33×</string>
-    <string name="xd_ss_scale_large">2×</string>
-    <string name="xd_ss_scale_result">桌面 %1$s · 视频 %2$s</string>
-    <string name="xd_ss_scale_hidpi">HiDPI</string>
-    <string name="xd_ss_scale_upscaled">降低分辨率后放大显示</string>
-    <string name="xd_ss_scale_limited">受上限缩小</string>
-    <string name="xd_ss_scale_on">按当前外接屏（%1$s）计算，每次连接时重新计算。</string>
-    <string name="xd_ss_scale_no_screen">没接外接屏：按 1920×1080 估算，连接时按实际屏幕重新计算。</string>
-    <string name="xd_ss_scale_got">上次连接：请求视频 %1$s，Mac 实际给了 %2$s。</string>
     <string name="xd_ss_save_title">为 %1$s 保存密码</string>
     <string name="xd_ss_not_saved">密码没有保存，继续连接</string>
     <string name="xd_ss_unlock_title">连接 %1$s</string>
     <string name="xd_ss_password_invalidated">保存的密码已无法解锁（指纹或锁屏有变动），请重新输入</string>
     <string name="xd_ss_forget">忘记已保存的密码</string>
     <string name="xd_ss_ended">%1$s 已断开：%2$s</string>
+    <string name="xd_ss_audio_unsupported">Mac 的声音放不出来：这个版本只支持 AAC-ELD 48 kHz 立体声。</string>
     <string name="xd_ss_section_connection">连接</string>
     <string name="xd_ss_host_short">地址</string>
     <string name="xd_ss_account_short">账户</string>

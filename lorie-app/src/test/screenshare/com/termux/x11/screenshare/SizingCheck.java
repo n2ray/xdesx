@@ -14,8 +14,9 @@ public final class SizingCheck {
     public static void main(String[] a) {
         // HDMI 2560x1600 at UI 200, render 100: desktop 1280x800, HiDPI fills the screen's pixels
         expect(ScreenShareSizing.window(2560, 1600, 200, 100), 1280, 800, 2560, 1600, true);
-        // ... render 50: the X desktop is 1280x800 at UI 200, so 640x400, HiDPI 1280x800
-        expect(ScreenShareSizing.window(2560, 1600, 200, 50), 640, 400, 1280, 800, true);
+        // ... render 50: the X desktop is 1280x800 at UI 200, so 640x400 points, under the Mac's 800x600 HiDPI floor and
+        // grown to it in the screen's shape: 960x600 points, HiDPI 1920x1200
+        expect(ScreenShareSizing.window(2560, 1600, 200, 50), 960, 600, 1920, 1200, true);
         // phone landscape 3016x1440 at UI 100, render 50 (the owner's): 1508x720, HiDPI at the screen's pixels
         expect(ScreenShareSizing.window(3016, 1440, 100, 50), 1508, 720, 3016, 1440, true);
         // UI 133, render 100: HiDPI would be 1.5x the screen: 1x at 3016/1.33
@@ -31,6 +32,5 @@ public final class SizingCheck {
         // of(), the viewer outside xdesx, as before
         expect(ScreenShareSizing.of(ScreenShareSizing.LARGE, 2560, 1600), 1280, 800, 2560, 1600, true);
         expect(ScreenShareSizing.of(ScreenShareSizing.MODERATE, 2560, 1600), 1920, 1200, 1920, 1200, false);
-        System.out.println("SizingCheck ok");
     }
 }

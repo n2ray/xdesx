@@ -2,7 +2,7 @@
 <resources>
     <string name="xd_ss_title">Mac Screen Sharing</string>
     <string name="xd_ss_type">Shared desktop</string>
-    <string name="xd_ss_type_note">The whole Mac desktop through macOS\'s own Screen Sharing; nothing to install on the Mac (experimental)</string>
+    <string name="xd_ss_type_note">The whole Mac desktop through macOS\'s own Screen Sharing; nothing to install on the Mac</string>
     <string name="xd_ss_entry_note">Screen Sharing</string>
     <string name="xd_ss_add_title">Mac through Screen Sharing</string>
     <string name="xd_ss_add_note">Turn on Screen Sharing on the Mac (System Settings › General › Sharing). Address on the local network or Tailscale. The password is asked when connecting; you can choose to keep it, encrypted and unlocked with your fingerprint or screen lock. The connection stays while you switch to other apps, until you disconnect it or end xdesx.</string>
@@ -32,22 +32,13 @@
     <string name="xd_ss_stage_media">Setting up picture and sound</string>
     <string name="xd_ss_stage_picture">Waiting for the first picture</string>
     <string name="xd_ss_scale">Desktop scaling</string>
-    <string name="xd_ss_scale_native">Native</string>
-    <string name="xd_ss_scale_moderate">1.33×</string>
-    <string name="xd_ss_scale_large">2×</string>
-    <string name="xd_ss_scale_result">Desktop %1$s · video %2$s</string>
-    <string name="xd_ss_scale_hidpi">HiDPI</string>
-    <string name="xd_ss_scale_upscaled">lower resolution, enlarged on the screen</string>
-    <string name="xd_ss_scale_limited">reduced to fit the limits</string>
-    <string name="xd_ss_scale_on">On the external screen now (%1$s); counted again at each connection.</string>
-    <string name="xd_ss_scale_no_screen">No external screen attached: shown for a 1920×1080 one; counted again when connecting.</string>
-    <string name="xd_ss_scale_got">Last connection: asked for video %1$s, the Mac sent %2$s.</string>
     <string name="xd_ss_save_title">Keep the password for %1$s</string>
     <string name="xd_ss_not_saved">The password was not kept; connecting anyway</string>
     <string name="xd_ss_unlock_title">Connect to %1$s</string>
     <string name="xd_ss_password_invalidated">The kept password can no longer be unlocked (fingerprints or screen lock changed): type it again</string>
     <string name="xd_ss_forget">Forget the kept password</string>
     <string name="xd_ss_ended">%1$s disconnected: %2$s</string>
+    <string name="xd_ss_audio_unsupported">The Mac\'s sound cannot be played: this build plays AAC-ELD 48 kHz stereo only.</string>
     <string name="xd_ss_section_connection">Connection</string>
     <string name="xd_ss_host_short">Address</string>
     <string name="xd_ss_account_short">Account</string>
