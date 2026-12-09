@@ -32,7 +32,7 @@
 # a human looking at the phone (the app side, which needs adb from a computer).
 set -u
 
-tests_commit=${XDESK_BURROW_TESTS_COMMIT:-264782f4626b91d22d8f907f246874d7770dacca}  # the burrow.lock pin
+tests_commit=${XDESK_BURROW_TESTS_COMMIT:-b26c20d5aa91cd3bc7ee36f9fb2ffe60316f9d12}  # the burrow.lock pin
 suite=${XDESK_BURROW_SUITE:-$HOME/.burrow-check/burrow-tests}  # where the suite runs (the home: a walked tree)
 src=${XDESK_BURROW_TESTS:-}  # tests to copy there: a checkout's tests/, or a copy on the phone
 suite_created=0
@@ -266,7 +266,7 @@ else
         total_ok=0; suite_fail=0
         [ -n "$work" ] || work=$(mktemp -d "${TMPDIR:-/tmp}/burrow-check.XXXXXX")
         for t in paths.py ids.py exec.py sockets.py chroot.py links.py rename.py sharedmap.py execmod.py \
-                 signals.py kcmp.py robust.py dri.py dri-libdrm.py sysv.pl; do
+                 signals.py kcmp.py robust.py dri.py dri-libdrm.py mounts.py net.py sysv.pl; do
             [ -f "$suite/$t" ] || continue
             case $t in *.py) interp=python3 ;; *) interp=perl ;; esac
             run "$suite" "$work/$t.log" timeout 180 $( [ "$(id -u)" = 0 ] || echo sudo -n) $interp "$t"
