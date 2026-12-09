@@ -224,6 +224,23 @@ final class ShellActivation {
         open(c, false);
     }
 
+    /**
+     * One command as the shell user, through the running built-in server: the only route to the settings only the shell
+     * may write (device_config). Blocking — call it off the main thread. Null when no server is running (Shizuku users,
+     * or a phone whose adb pairing is off): the caller then offers the system screen instead.
+     */
+    String execAsShell(String command) {
+        final IShellServer s = server;
+        if (s == null) return null;
+        try {
+            return s.run(command);
+        } catch (android.os.RemoteException | RuntimeException e) {
+            // An older server (another APK): the method is there since this build only
+            Log.w(TAG, "shell command", e);
+            return null;
+        }
+    }
+
     /** The wireless display's session, next to the app session: its end and the server's death are its owner's business. */
     void openWirelessSession(final ServiceConnection c) {
         open(c, true);

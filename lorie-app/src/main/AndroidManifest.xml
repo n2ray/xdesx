@@ -13,6 +13,9 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- The one exemption a desktop in the background needs (Background.java): asked for, never assumed. Not
+         granted automatically; the system dialog or the battery-optimisation list decides. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- 自己打开无线调试之前，看有没有 Wi-Fi -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- 外接屏上放 Mac 画面时按住 Wi-Fi 低延迟模式（MacClient） -->
@@ -84,6 +87,12 @@
         <service android:name="com.termux.x11.LinuxService" android:exported="false" android:foregroundServiceType="mediaPlayback|specialUse" android:stopWithTask="false">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-enabled SSH access to the on-device Ubuntu environment" />
+        </service>
+        <!-- An install, a reset or an update, which must not be frozen because the user looked at another app -->
+        <service android:name="com.termux.x11.InstallService" android:exported="false"
+            android:foregroundServiceType="specialUse" android:stopWithTask="false">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-started download and install of the on-device Ubuntu system image" />
         </service>
         <!-- 外屏上的通知（NOTIFY.md）：系统在用户给了通知使用权后绑定它，所以必须导出（BIND 权限只允许系统绑） -->
         <service android:name="com.termux.x11.NotifyService" android:exported="true" android:label="@string/xd_notify_service"

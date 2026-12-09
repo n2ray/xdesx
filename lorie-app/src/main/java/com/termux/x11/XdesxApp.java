@@ -26,6 +26,12 @@ public final class XdesxApp extends LorieApp implements Application.ActivityLife
             if (desktopChanged != null) desktopChanged.run();
         };
         getSystemService(android.hardware.display.DisplayManager.class).registerDisplayListener(outputConnections, null);
+        // The shell's hooks (install/start/status/kill-x over adb): guarded by a permission only shell and system hold,
+        // so they exist in release builds too — the acceptance scripts in linux/check have no other way in
+        BuiltinLinux.registerDebug(this);
+        // A desktop that was running when Android killed the app, and an install that was cut off: both continue here,
+        // when the user asked for them (BuiltinLinux.resumeAfterKill)
+        BuiltinLinux.get(this).resumeAfterKill();
     }
     private void localize(Context screen) {
         int choice=getSharedPreferences("xdesx-panel",MODE_PRIVATE).getInt("language",0);
