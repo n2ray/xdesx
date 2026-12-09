@@ -1,13 +1,18 @@
 #!/bin/sh
 # XDesk's hardware video decoding, built into an xdesk-core package tree: build.sh PACKAGE_ROOT
 #
-# Two DSOs, both for every program in the system rather than for one:
+# Three DSOs, all for every program in the system rather than for one:
 #   usr/lib/xdesk/libdrm/libdrm.so.2            libdrm that knows the phone's GPU node (libdrm-compat.c); the
 #                                               directory is named first in /etc/ld.so.conf.d/00-xdesk-hwvideo.conf
 #   usr/lib/aarch64-linux-gnu/dri/*_drv_video.so the VA-API driver libva finds with no configuration (va-facade.cc),
 #                                               under the two names it asks for: termuxva and kgsl
 #   usr/lib/xdesk/hwvideo/va-facade.so          the same facade, out of libva's directory: its postinst puts it back
 #                                               there when something else replaced it
+#   usr/lib/xdesk/hwvideo/libxdesk-ahbfd.so     the fd -> AHardwareBuffer table (xdesk-ahbfd.c): the VA bridge fills it,
+#                                               zink reads it, and neither can be a static because a session maps two
+#                                               libgallium copies.  Loaded by absolute path from both, so this path is
+#                                               the ABI (linux/chrome-zink/external-video/zink-ahb-import.patch).
+#   usr/include/xdesk/xdesk-ahbfd.h             that DSO's ABI, for a probe that has to register an AHB by hand
 # Run in an arm64 Ubuntu 26.04 (build-debs.sh): needs a C and C++ compiler, libdrm-dev, libva-dev.
 set -eu
 src=$(dirname "$0")
@@ -48,4 +53,10 @@ cp "$root/$L/dri/termuxva_drv_video.so" "$root/$L/dri/kgsl_drv_video.so"
 # replaced it, and lfdevs' Mesa tarball - which xdesk-gpu unpacks over the whole system - carries a
 # dri/termuxva_drv_video.so of its own (a symlink into its libgallium) that did, up to xdesk-core 16.
 install -D -m 755 "$root/$L/dri/termuxva_drv_video.so" "$root/usr/lib/xdesk/hwvideo/va-facade.so"
-echo "hwvideo: libdrm.so.2, $va_init"
+
+# The fd -> AHardwareBuffer table, and the header that says what it is.  Both libgallium copies dlopen this path, so
+# it is an absolute-path ABI: /usr/lib/xdesk/hwvideo/libxdesk-ahbfd.so (its own comment says why a DSO and not a static).
+install -d "$root/usr/lib/xdesk/hwvideo" "$root/usr/include/xdesk"
+compile -Wl,-soname,libxdesk-ahbfd.so -o "$root/usr/lib/xdesk/hwvideo/libxdesk-ahbfd.so" "$src/xdesk-ahbfd.c"
+install -m 644 "$src/xdesk-ahbfd.h" "$root/usr/include/xdesk/xdesk-ahbfd.h"
+echo "hwvideo: libdrm.so.2, $va_init, libxdesk-ahbfd.so"
