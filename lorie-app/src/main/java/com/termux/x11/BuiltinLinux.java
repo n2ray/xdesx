@@ -251,10 +251,14 @@ final class BuiltinLinux {
     private java.util.List<File> imageCacheFiles() {
         java.util.List<File> files = new java.util.ArrayList<>();
         files.add(new File(cache, IMAGE));
+        files.add(new File(cache, IMAGE + MARK_SHA));
         File[] partials = cache.listFiles((dir, name) -> name.startsWith(IMAGE + ".") && name.endsWith(".part"));
         if (partials != null) java.util.Collections.addAll(files, partials);
         File external = c.getExternalFilesDir(null);
-        if (external != null) files.add(new File(external, IMAGE));
+        if (external != null) {
+            files.add(new File(external, IMAGE));
+            files.add(new File(external, IMAGE + MARK_SHA));
+        }
         return files;
     }
 
@@ -391,6 +395,8 @@ final class BuiltinLinux {
         if (image != null && !imageIntact(image)) {
             appendLog("the kept image is not the pinned one, downloading it again");
             java.nio.file.Files.deleteIfExists(image.toPath());
+            // The marker goes with it: it is what made the file trusted without hashing it
+            java.nio.file.Files.deleteIfExists(new File(image.getPath() + MARK_SHA).toPath());
             image = null;
         }
         if (image == null) image = download();
@@ -857,6 +863,8 @@ final class BuiltinLinux {
             // SSH access on: it comes with the desktop (kept if it was already running alone)
             startSsh();
             scheduleIdleCheck();
+            // The child-process limit, again after the start: the shell server that writes it is up by now
+            Background.ensureExemptions(c);
             Runnable attach = attachHook;
             if (attach != null) main.post(attach);
         }, "builtin-linux-start").start();
@@ -1508,7 +1516,8 @@ final class BuiltinLinux {
         marker.delete();
         File installing = new File(rootfs, MARK_INSTALLING);
         try {
-            new File(installing.getParentFile(), "").mkdirs();
+            File dir = installing.getParentFile();
+            if (dir != null && !dir.isDirectory()) dir.mkdirs();
             installing.createNewFile();
         } catch (IOException e) {
             Log.w(TAG, "install marker", e);

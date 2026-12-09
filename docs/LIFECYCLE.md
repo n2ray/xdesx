@@ -35,13 +35,18 @@ A phone's defaults kill a desktop that nobody is looking at, in two independent 
 
    | Path | Where | Honoured by |
    |---|---|---|
-   | `device_config put activity_manager max_phantom_processes 2147483647` (+ `set_sync_disabled_for_tests persistent`) | shell user only; the app asks its own shell server (`IShellServer.run`) | AOSP 12+ **and HyperOS/MIUI/ColorOS/MagicOS/OriginOS**, which ignore the setting below |
+   | `device_config put activity_manager max_phantom_processes 2147483647` | shell user only; the app asks its own shell server (`IShellServer.run`) | AOSP 12+ **and HyperOS/MIUI/ColorOS/MagicOS/OriginOS**, which ignore the setting below |
    | `settings put global settings_enable_monitor_phantom_procs 0` | app, with `WRITE_SECURE_SETTINGS` (granted by `ShellServer`); the Developer options switch writes the same key | AOSP 12L+; **not read on HyperOS** (often `null`) |
 
    The app applies the `device_config` path first, which leaves `settings_enable_monitor_phantom_procs` exactly as the
    ROM had it — the 1.0 bar asks for a phone with that setting untouched. The global setting is a fallback for ROMs
    where `device_config` is not reachable (no shell server: a Shizuku user whose server is down). The result is read
    back, and `Background.childProcesses()` reports `ON`/`OFF`/`UNKNOWN` from what the system actually says.
+
+   It is deliberately **not** frozen with `device_config set_sync_disabled_for_tests persistent`, which would stop
+   *every* remote-config update on the user's phone: the limit is re-applied at each app start and after each desktop
+   start (`Background.ensureExemptions`), which is free when it is still in force. The desktop only exists while the
+   app runs, so a value a reboot or a remote config takes back is restored before the session needs it.
 
    Where the app cannot do it (no shell, refused), the page opens Developer options at AOSP's switch and says so. The
    user sees one screen: **devices › built-in Linux › Background & power**.

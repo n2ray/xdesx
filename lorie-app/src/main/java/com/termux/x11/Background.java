@@ -135,13 +135,17 @@ final class Background {
      *
      * <p>Order matters on the phones this ships to: the device_config limit first (HyperOS — and it leaves the named
      * setting untouched), the global setting second (AOSP). Never both silently: the log says which one took.
+     *
+     * <p>Deliberately no {@code device_config set_sync_disabled_for_tests persistent}: that would freeze every
+     * DeviceConfig namespace on the user's phone, not only this one. The limit is therefore re-applied at each app start
+     * ({@link #ensureExemptions}) — the desktop only exists while the app runs, so a value a remote config resets is
+     * put back before the session needs it.
      */
     static State applyChildProcessExemption(Context c, StringBuilder detail) {
         State before = childProcesses(c);
         boolean wroteFlag = false, wroteLimit = false;
         String limitOut = ShellActivation.get(c).execAsShell(
-                "/system/bin/device_config set_sync_disabled_for_tests persistent; "
-                + "/system/bin/device_config put activity_manager max_phantom_processes " + HUGE + "; "
+                "/system/bin/device_config put activity_manager max_phantom_processes " + HUGE + "; "
                 + "/system/bin/device_config get activity_manager max_phantom_processes");
         if (limitOut != null) {
             wroteLimit = true;
@@ -173,6 +177,18 @@ final class Background {
     /** The Developer options screen that holds AOSP's switch, for the ROMs where the app cannot do it itself. */
     static Intent developerOptions() {
         return new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS);
+    }
+
+    /**
+     * Puts the child-process exemption back if the phone lost it (a reboot, a remote config, an OEM cleaner): called at
+     * every app start and after a desktop start, off the main thread. Silent and cheap when it is already in force —
+     * one settings read, no shell.
+     */
+    static void ensureExemptions(Context c) {
+        if (childProcesses(c) == State.ON) return;
+        StringBuilder detail = new StringBuilder();
+        State after = applyChildProcessExemption(c, detail);
+        Log.i(TAG, "exemptions checked at start: child processes " + after + " (" + detail + ")");
     }
 
     /** The exact line a page or a log shows: what is missing, in the phone's own terms. */

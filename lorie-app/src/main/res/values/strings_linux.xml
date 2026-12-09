@@ -61,7 +61,7 @@
     <string name="xd_bl_battery_on">Unrestricted</string>
     <string name="xd_bl_battery_off">Restricted — tap to allow</string>
     <string name="xd_bl_children">Child-process limit of Android</string>
-    <string name="xd_bl_children_note">Android 12 and later kill the processes an app starts above a limit: 32 by default, for every app together. A desktop with a browser has more than that. This removes the limit for xdesx.</string>
+    <string name="xd_bl_children_note">Android 12 and later kill the processes an app starts above a limit: 32 by default, for every app together. A desktop with a browser has more than that. This removes the limit for xdesx, and puts it back at each start, since a reboot can reset it.</string>
     <string name="xd_bl_children_on">Not limited</string>
     <string name="xd_bl_children_off">Limited to 32 — tap to remove</string>
     <string name="xd_bl_children_unknown">The limit cannot be read here — tap to check</string>
