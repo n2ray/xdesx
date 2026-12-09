@@ -334,6 +334,14 @@ final class XdesxLinux implements AutoCloseable {
                 }
                 return;
             }
+            // The driver is a saved choice the next start reads: kept whatever the system is doing now. Below the
+            // INSTALLING/STOPPING return it was dropped without a word, so a switch made while Ubuntu was stopping or
+            // starting did not stick (owner, 8 December: Turnip chosen, the next session was the vendor's again).
+            if (verb.equals("driver-vendor") || verb.equals("driver-turnip")) {
+                linux.selectVendorDriver(verb.equals("driver-vendor"));
+                publishDriver();
+                return;
+            }
             if (!linux.installed()) throw new IOException(context.getString(com.termux.x11.app.R.string.xu_install_ubuntu_in_settings_first));
             if (linux.state() == BuiltinLinux.State.INSTALLING || linux.state() == BuiltinLinux.State.STOPPING) return;
             if (verb.equals("driver-test")) {
@@ -344,11 +352,6 @@ final class XdesxLinux implements AutoCloseable {
                 } finally {
                     publishDriver();
                 }
-                return;
-            }
-            if (verb.equals("driver-vendor") || verb.equals("driver-turnip")) {
-                linux.selectVendorDriver(verb.equals("driver-vendor"));
-                publishDriver();
                 return;
             }
             if (verb.startsWith("region-")) { applyRegion(verb.substring(7)); return; }
