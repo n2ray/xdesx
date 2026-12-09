@@ -60,7 +60,14 @@ final class MacMediaPort implements AutoCloseable {
                     Receiver target=peer==null?null:peer.receiver;
                     if(target!=null)target.packet(buffer,p.getLength(),System.nanoTime());
                 }
-            } catch(IOException stopped){socket.close();}
+            } catch(IOException stopped){
+                socket.close();
+                // The socket can close under a live session (receive() reports an ICMP port-unreachable from the Mac's
+                // own UDP port as an IOException). Forget the hub, so the next connection binds a fresh socket instead
+                // of being handed one that no longer reads: that left the Mac with no picture or sound until xdesx
+                // itself was restarted.
+                synchronized(MacMediaPort.class){if(ports.get(port)==this)ports.remove(port);}
+            }
         }
     }
 }

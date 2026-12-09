@@ -14,7 +14,6 @@ public final class FrameAssemblyCheck {
     public static void main(String[] args) throws Exception {
         avc();
         hevc();
-        System.out.println("FrameAssemblyCheck ok");
     }
 
     private static void avc() throws Exception {

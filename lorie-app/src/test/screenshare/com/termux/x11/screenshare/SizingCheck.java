@@ -32,6 +32,5 @@ public final class SizingCheck {
         // of(), the viewer outside xdesx, as before
         expect(ScreenShareSizing.of(ScreenShareSizing.LARGE, 2560, 1600), 1280, 800, 2560, 1600, true);
         expect(ScreenShareSizing.of(ScreenShareSizing.MODERATE, 2560, 1600), 1920, 1200, 1920, 1200, false);
-        System.out.println("SizingCheck ok");
     }
 }
