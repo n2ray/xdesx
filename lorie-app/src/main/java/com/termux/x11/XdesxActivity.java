@@ -12,7 +12,9 @@ import android.util.Base64;
 import android.util.Log;
 import android.view.*;
 import android.widget.Toast;
+import io.github.n2ray.xdesk.input.Caps;
 import io.github.n2ray.xdesk.input.GestureOutput;
+import io.github.n2ray.xdesk.input.PadActions;
 import com.termux.x11.screenshare.ScreenShareActivity;
 import java.io.*;
 import java.util.*;
@@ -40,8 +42,56 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             held=false;
             steps=0;
         }
+
+        /** The list up for a moment and let go again: a look at every window without stepping (three/four fingers up). */
+        void show() {
+            step(1);
+            settingsHandler.removeCallbacks(cycleLetGo);
+            settingsHandler.postDelayed(cycleLetGo,CYCLE_SHOW_MS);
+        }
     }
     private final WindowCycle viewportCycle=new WindowCycle(), padCycle=new WindowCycle();
+    /** How long the window list stays up for a peek (three or four fingers up) before it lets go. */
+    private static final long CYCLE_SHOW_MS=1500;
+
+    // --- One input pipeline (INPUT.md §9): every device of the phone reaches the content through the Router, which
+    // keeps what each of them holds, lets go of exactly that when the input leaves (§2 cancel), and turns semantic
+    // actions into keys for a whole desktop (Alt+Tab held, Ctrl+Alt+D) or asks this shell for the rest. What the shell
+    // does with those is PadActions (input-core), where a test holds every action against SHORTCUTS.md §5.
+    private final Router router = new Router(new Router.Host() {
+        @Override public InputSink current() { return content; }
+        @Override public void hostAction(InputSink target,int action,int arg) { shellAction(action,arg); }
+        @Override public void caretMayMove() { if (mouse!=null) mouse.bridge().forgetSoon(); }
+    });
+    /** The phone's touchpad and its key row, one device each, so cancel lets go of each surface on its own. */
+    private final Router.Device padIn=router.device(Router.PHONE_PAD), keysIn=router.device(Router.PHONE_KEYS);
+
+    /**
+     * The content under the phone's pointer as the Router's target. Each call does exactly what the shell did per
+     * event before; the Router only adds what a press holds and what cancel lets go of.
+     */
+    private final InputSink content=new InputSink() {
+        @Override public Caps caps() {
+            XdesxWindow w=phoneInputTarget();
+            return w==null ? Caps.X11_DESKTOP : w.mac() ? Caps.MAC_WINDOW : Caps.ANDROID_APP;
+        }
+        @Override public void move(int dx,int dy) { movePointer(dx,dy); }
+        @Override public void moveToFraction(float x,float y) { input.moveToFraction(x,y); }
+        @Override public void warpTo(float x,float y) { input.warpTo(x,y); }
+        @Override public boolean pointerPlace(float[] out) { return input.pointerPlace(out); }
+        @Override public void pointerGone() { input.pointerGone(); }
+        @Override public void button(int button,boolean down) { if (!gestureInput(2,button,down?1:0)) input.button(button,down); }
+        @Override public void click(int button) { button(button,true); button(button,false); }
+        @Override public void scroll(int dy,int dx) { if (!padInput(3,dx,dy)) input.scroll(dy,dx); }
+        @Override public boolean scrollFine(float dy,float dx,int phase) {
+            return padInput(3,dx,dy) || input.scrollFine(dy,dx,phase);
+        }
+        @Override public void key(int scan,boolean down) { phoneKey(scan,down); }
+        @Override public boolean takesRepeats() { return false; } // X repeats a held key by itself (INPUT.md §5.4)
+        @Override public void tapKey(int scan) { phoneTapKey(scan); }
+        @Override public void text(String s) { phoneText(s); }
+    };
+
     private XdesxRuntime runtime;
     private XdesxCast cast;
     private int castDisplay=Display.INVALID_DISPLAY;
@@ -949,11 +999,71 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private PhoneFunctionKeys functionKeys;
     private View blankScreen;
     private void functionKey(int scan,boolean down) {
+        keysIn.key(scan,down);
+    }
+    /** A key of the phone's own key row (Esc, Tab, arrows, a latched modifier), to wherever the content is. */
+    private void phoneKey(int scan,boolean down) {
         if (external<0 || switching || gamePassthrough) return;
         XdesxWindow target=phoneInputTarget();
         if (target!=null && target.mac() && ScreenShareActivity.sendScan(phoneInputDisplay(target),scan,down)) return;
         if(!nativeInput(4,scan,down?1:0)) input.key(scan,down);
     }
+    private void phoneTapKey(int scan) {
+        if (switching || gamePassthrough) return;
+        XdesxWindow target=phoneInputTarget();
+        if (target!=null && target.mac() && ScreenShareActivity.sendScan(phoneInputDisplay(target),scan,true)) {
+            ScreenShareActivity.sendScan(phoneInputDisplay(target),scan,false);
+        } else if (!nativeInput(4,scan,1)) input.tapKey(scan);
+        else nativeInput(4,scan,0);
+    }
+
+    /** The content in front is a whole desktop (X, a Mac), not one app's window. */
+    private boolean contentDesktop() {
+        XdesxWindow w=phoneInputTarget();
+        return w==null || w.mac();
+    }
+    /** Another screen is there to switch to: a second display, a cast or the car. */
+    private boolean secondScreen() {
+        if (displays==null) return false;
+        int real=0;
+        for (Display d:displays.getDisplays()) if (TargetDisplay.isReal(d)) real++;
+        return real>1 || (castDisplay>0 && !casting()) || carActive;
+    }
+    private boolean windowCycleAvailable() {
+        return external>0 && !switching && fullWindow==null && !gamePassthrough
+            && ((XdesxApp)getApplication()).desktopVisible(external);
+    }
+    private void cycleWindows(int arg) {
+        boolean available=windowCycleAvailable();
+        if (!available || arg==0) padCycle.finish(!available);
+        else padCycle.step(-arg); // Match the viewport: swipe left to select the next X window.
+    }
+    /** Three or four fingers up: the window list, up for a moment and let go again (CYCLE_SHOW_MS). */
+    private void peekWindows() {
+        if (!windowCycleAvailable()) { padCycle.finish(true); return; }
+        padCycle.show();
+    }
+
+    /**
+     * What XDesk itself does with a semantic action (INPUT.md §3.4). The Router sends keys to a whole desktop and asks
+     * here for everything else; every outcome is PadActions', so no gesture can fall through a switch and do nothing.
+     */
+    private void shellAction(int action,int arg) {
+        switch (PadActions.plan(action,arg,contentDesktop(),secondScreen())) {
+            case PadActions.WINDOW_STEP: cycleWindows(arg); break;
+            case PadActions.WINDOW_LIST: peekWindows(); break;
+            case PadActions.SHOW_DESKTOP: if(windowCapture!=null) stopWindowCapture(); break;
+            case PadActions.BACK: phoneTapKey(158); break; // Android's own Back, as the key an app understands
+            case PadActions.LEAVE_CONTENT: if(fullWindow!=null && !switching) fullWindow.stop(); break;
+            case PadActions.SCREEN_STEP:
+                // SHORTCUTS.md §5 still marks screen switching as planned: one content screen is all this shell has
+                Log.i("XDesX","switch screen "+(arg>0?"next":"previous")+": no second content screen");
+                break;
+            default: break;
+        }
+    }
+    /** The window list let go if it is still up (the fingers that asked for it are long gone). */
+    private final Runnable cycleLetGo=() -> { padCycle.finish(false); viewportCycle.finish(false); };
     private void phoneText(String s) {
         if (switching || gamePassthrough) return;
         if(shortcutText(s))return;
@@ -1095,17 +1205,16 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         });
         pad=new TouchpadView(this, new GestureOutput() {
             @Override public void action(int action,int arg) {
-                if (action!=io.github.n2ray.xdesk.input.Input.SWITCH_APP) return;
-                boolean available=external>0 && !switching && fullWindow==null && !gamePassthrough
-                    && ((XdesxApp)getApplication()).desktopVisible(external);
-                if (!available || arg==0) padCycle.finish(!available);
-                else padCycle.step(-arg); // Match the viewport: swipe left to select the next X window.
+                // The Router decides: keys for a whole desktop, this shell (PadActions) for everything else. Before
+                // 1.0 this handler returned for every action but app switching, so three fingers up and all the
+                // four-finger gestures did nothing at all (INPUT.md 2.2.1).
+                padIn.action(action,arg);
             }
             public void move(int x,int y) {
                 gestureMove(x,y);
             }
             public void button(int b,boolean down) {
-                if (!gestureInput(2,b,down?1:0)) input.button(b,down);
+                padIn.button(b,down);
                 if(down)padButtons|=1<<b;else padButtons&=~(1<<b);
                 if(padButtons==0)updateFullscreenPad();
             }
@@ -1119,11 +1228,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             public void text(String s) { phoneText(s); }
             public void tapKey(int scan) {
                 if (switching || gamePassthrough) return;
-                XdesxWindow target=phoneInputTarget();
-                if (target!=null && target.mac() && ScreenShareActivity.sendScan(phoneInputDisplay(target),scan,true)) {
-                    ScreenShareActivity.sendScan(phoneInputDisplay(target),scan,false);
-                } else if (!nativeInput(4,scan,1)) input.tapKey(scan);
-                else nativeInput(4,scan,0);
+                keysIn.tapKey(scan);
                 if(functionKeys!=null)functionKeys.chordUsed();
             }
             public void mouseMove(float dx,float dy) {
@@ -1276,7 +1381,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         // The viewer passing through this display on unplug takes the focus for a moment, and the system then shows
         // its bars over the desktop: hide them again, as onCreate does, whenever the focus comes back
         if(focused) getWindow().getDecorView().setSystemUiVisibility(5894);
-        if(focused) capture(); else { leavingGameTouch=false; releasePhoneKeys(-1); if(mouse!=null) mouse.releaseMouse(); }
+        if(focused) capture(); else { leavingGameTouch=false; releasePhoneKeys(-1); router.cancelAll(); if(mouse!=null) mouse.releaseMouse(); }
     }
     private ActivationPage activation;
     private boolean offerStartupSetup=true;
@@ -1972,7 +2077,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
     public void onDisplayRemoved(int id) {
         updateDesktopRefresh();
-        if (id==external) { if(phoneViewport!=null)phoneViewport.cancelGestures(); padCycle.finish(true); if (pad!=null) pad.cancel(); }
+        if (id==external) { if(phoneViewport!=null)phoneViewport.cancelGestures(); padCycle.finish(true); if (pad!=null) pad.cancel(); router.cancelAll(); }
         if(id==castDisplay){
             castDisplay=Display.INVALID_DISPLAY;
             if(external!=id)return;
@@ -2268,12 +2373,16 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private void deliverPhoneKey(KeyEvent e) {
         if (fullWindow!=null && fullWindow.mac() && ScreenShareActivity.sendPhysical(external,e)) return;
         boolean down=e.getAction()==KeyEvent.ACTION_DOWN;
+        // A key that is not a character can move the caret: the text bridge forgets what it typed (INPUT.md §5.3)
+        if (down && mouse!=null && InputInjector.metaOf(e.getScanCode())==0) mouse.bridge().forgetSoon();
         if (!nativeInput(4,e.getScanCode(),down?1:0)) input.key(e.getScanCode(),down);
     }
     @Override protected void onPause() {
         padCycle.finish(true);
+        settingsHandler.removeCallbacks(cycleLetGo);
         if (pad!=null) pad.cancel();
         if(functionKeys!=null)functionKeys.release();
+        router.cancelAll();
         if(phoneViewport!=null)phoneViewport.cancelGestures();
         phoneResumed=false; touching=false; waking=false;
         settingsHandler.removeCallbacks(dimPhone);
@@ -2363,6 +2472,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         displays.unregisterDisplayListener(this);
         ((XdesxApp)getApplication()).phoneDesktopId=-1;
         devices.unregisterInputDeviceListener(this);
+        settingsHandler.removeCallbacks(cycleLetGo);
+        router.cancelAll();
         watchKeyboardEditor(null);
         settingsHandler.removeCallbacks(refreshKeyboardLayouts);
         if (linux != null) linux.close();
