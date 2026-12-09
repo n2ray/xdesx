@@ -199,13 +199,12 @@ Mac 接收器就是这么做的。手机的实体键盘走这条路时（开关�
 4. **X 目标（Linux 桌面、Linux 窗口）、X 这边有输入法在运行、手机上接了实体键盘：** 和第 3 条同一个做法，键原样以 `key`（扫描码，`DesktopInput.key`）发给 X，由 X 这边的输入法（用户自己启动的，比如 fcitx5）拼字，候选框画在外屏上、紧挨着文字。X 这边没有输入法时还是 §5.1（手机输入法拼字）。
    - **判断（`XDeskActivity.xRawKeys`）：** 目标是 X 桌面或 Linux 窗口，`xdesk status` 报告有输入法（`Input method: fcitx5 …`，没有时是 `Input method: none`；老版本 xdesk 没有这一行，当作没有），这个 Linux 设备没有打开"实体键盘用手机输入法打字"，手机上接着实体键盘，软键盘没开也没刚点键盘按钮。软键盘、启动台搜索、Ctrl+Alt+M、Ctrl+Alt+Q 都不变。
    - **状态什么时候更新：** `xdesk status` 本来就在这些时候读（`parseTermuxState`）：X 连上后 6 秒和 27 秒、打开手机上的列表、开桌面和 Linux 程序之前、桌面停止之后；为这件事加了两处：回到手机窗口时（`onResume`，比如刚在终端里启动了 X 这边的输入法）、接上一个实体键盘时。读到变化，`Devices.setXIme` 通知监听者，`syncKeyMode` 立刻换模式（日志一行 `IME: raw keys…` / `IME: text through…`，不记按了什么键）。
-   - **一个输入法管所有环境：** Termux、proot、chroot 的程序都是同一个 X 服务器（`:9`）的客户端。X 这边的输入法（比如 Termux 里的 fcitx5）**是用户自己的**：在会话里自己启动、自己配置，`XMODIFIERS`、`GTK_IM_MODULE` 这些环境变量和 fcitx5 的 profile 都由用户自己写；XDesk 不启动、不停止、不配置、不监视它，也不写 `~/.config/fcitx5` 的任何文件。用户想让一个 fcitx5 服务所有环境，按它自己的方式配就行：同一条 D-Bus 总线上的 Termux 程序用 GTK/Qt 模块，其他程序用 XIM（只靠 X 连接）；Qt 5/6 没有 XIM，那些环境里的 Qt 程序用不了 X 这边的输入法，要打中文就用那个设备的「实体键盘用手机输入法打字」开关。XIM 要程序跑在 UTF-8 的 locale 下。
+   - **一个输入法管所有环境：** Termux、proot、chroot 的程序都是同一个 X 服务器（`:9`）的客户端。X 这边的输入法（比如 fcitx5）**是用户自己的**：装哪个、配哪些语言、候选框和快捷键怎么设都由用户自己写；XDesk 不写 `~/.config/fcitx5` 的任何文件，也不监视它，也不替它启动——桌面是 Ubuntu，输入法按 Ubuntu 自己的方式装和起（见下）。用户想让一个 fcitx5 服务所有环境，按它自己的方式配就行：同一条 D-Bus 总线上的 Termux 程序用 GTK/Qt 模块，其他程序用 XIM（只靠 X 连接）；Qt 5/6 没有 XIM，那些环境里的 Qt 程序用不了 X 这边的输入法，要打中文就用那个设备的「实体键盘用手机输入法打字」开关。XIM 要程序跑在 UTF-8 的 locale 下。
    - **XDesk 只读地看有没有：** `xdesk ime` 和 `xdesk status` 报告显示上有没有 fcitx5 在跑（谁启动的都算，`Input method: fcitx5 …` / `Input method: none`）。有就按上面的规则把实体键盘的键原样发；没有就还是 §5.1。手机的输入法始终经 XDesk 的文字通道进 X，与 X 这边有没有输入法无关。
    - **布局是 XDesk 这台 X 的键盘属性：** 原样的键按 X 服务器的 XKB 布局出字（和键盘直接插在一台 Linux 电脑上一样）。lorie 的 X 服务器默认是 `evdev` 规则、`pc105`、`us`；扫描码 +8 就是 X 的 keycode，和 PC 键盘的 evdev 键位一致。新起的 X 总是 `us`，所以不是美式键盘时布局要写成设置：`xdesk keyboard layout NAME` 存进 `~/.config/xdesk/keyboard-layout`（`NAME` 是 XKB 的名字，如 `de-nodeadkeys` 就是 `de(nodeadkeys)`；不带 NAME 看现在的设置，`auto` 取消），用 `setxkbmap` 设在 **XDesk 自己的 X** 上：X 起来时，以及改的时候。App 的「键盘布局」一行调的是旧名字 `xdesk ime layout NAME`，效果一样。`$DPY` 上是别人的 X 时不改（`x_is_ours`），只记住选择。它不改用户的 fcitx5 profile：fcitx5 自己若按 profile 改了 X 的布局，那是用户输入法的行为，不归 XDesk 管。走 §5.1 时布局是 Android 那边的，和 X 无关。
    - 每个 Linux 设备一个开关"实体键盘用手机输入法打字"（默认关 = 上面的自动判断），打开就回到 §5.1。
+   - **输入法和布局都是 Ubuntu 自己的：** 桌面就是 Ubuntu，按它的方式装和起：`apt install fcitx5 fcitx5-chinese-addons` 之类，装好后 im-config 把 `XMODIFIERS`/`GTK_IM_MODULE` 等变量设好，用户在自己的会话里启动 fcitx5；键盘布局在 XFCE 的键盘设置里改（同一台 X 上的 `setxkbmap`）。XDesk 不启动、不停止、不配置输入法，也不写布局文件。
    - **手机软键盘还是 §5.1：** 它的字经文字桥变成 X 的按键事件。这时 X 这边的 fcitx5 如果正处在拼音状态，软键盘打的英文字母会被它再拼一次；fcitx5 默认是英文状态，切到拼音后又改用软键盘才会遇到，切回英文即可。
-   - **用户自己起 Termux 的 fcitx5 时要知道的（给用户的提示，XDesk 不做）：** Termux 的 fcitx5 是按 Android 编的，启动时处在“屏幕键盘”模式（`src/lib/fcitx/instance_p.h`：`isAndroid() ? OnScreenKeyboard : PhysicalKeyboard`），这个模式下只接受 D-Bus 上的虚拟键盘做界面，没有就不显示候选框。切到实体键盘模式的代码属于虚拟键盘接口，只有总线名 `org.fcitx.Fcitx5.VirtualKeyboard` 有主人时才运行。所以在同一个会话里、fcitx5 之前先运行 `dbus-test-tool echo --session --name=org.fcitx.Fcitx5.VirtualKeyboard &`（dbus 自带，对每个调用回空答复），第一下真按键之后 classicui 就画候选框。0.6.5 以前 XDesk 替用户做这一步。
-   - 命令：`xdesk ime`（只读状态）、`xdesk keyboard layout [NAME|auto]`（键盘布局，见上；`xdesk ime layout` 是给 App 留的同义名字；`xdesk status` 的 `Keyboard layout:` 一行报给应用）。X 输入法怎么装、怎么启动、怎么配（包括候选框和快捷键）都是用户自己的事，文档不再给 XDesk 的命令。
 
 ### 5.3 文字桥（目标不是 Android 时）
 
@@ -302,24 +301,31 @@ Target {
 
 ## 9. 代码结构
 
+1.0 之前在跑的是 `XDeskActivity` 那一套（`Router`/`InputSink`），但它已经不在 `AndroidManifest.xml` 里；真正在跑的是
+`XdesxActivity`。1.0 把同一个 Router 接进了在跑的那一层，下面这张表就是把当前代码的真实归属写下来。
+
 ```
 input-core（纯 Java 模块，手机、接收器共用，不依赖界面）
-  Gestures    触摸板 + 直接点 + 三/四指判定 + 惯性 + 一笔只认一个用途
-              （合并 TouchpadView、DirectTouchView、Control.onPad，加上 sall 的
-               MultiFingerGesture、ScrollMomentum、PictureStroke）
-  TextBridge  sall RemoteTextState + KeyInputView/ImeView 的 InputConnection，合成一份
-  Keys        Android 键码 / Linux 扫描码 / Mac 键码 ⇄ HID；修饰键翻译
-  Events      §2
+  Touchpad / DirectTouch / CursorTouch / MultiFinger
+              触摸板 + 直接点 + 三/四指判定 + 惯性 + 一笔只认一个用途（§3）
+  RemoteTextState 文字桥的状态机（§5.3），和界面无关，JVM 上可测
+  TextEdits   文字桥发出去的东西：一段文字，或换行/Tab 这两个键
+  PadActions  §5 的手势定下来以后，XDesk 自己那半边怎么处理（窗口列表、离开内容、切屏）；一张表，JVM 上逐行测
 
 lorie-app（手机）
-  Router      当前屏 → 格子（指针给指针下的格子，键盘给焦点格）→ 目标、模式推导、按设备记账、绑定手势、cancel、动作分发
-  Ownership   §7
-  targets/    X11Target、AndroidTarget、MacTarget（以后加 WindowsTarget）
+  XdesxActivity  手机上的外壳（唯一在跑的；manifest 里的 launcher）
+  Router      每个设备 → 当前内容；按设备记着按下了什么、按下时绑到哪个内容、cancel 放掉的就是这些；
+              语义动作对整块桌面变成按键，其余的交给外壳（§3.4）
+  InputSink   一个内容的输入口：DesktopInput（X）、AppSession（安卓应用）、MacInput（Mac）、
+              以及外壳里的那一个（XdesxActivity.content，X 或某个窗口）
+  DesktopInput  X：指针、滚轮、键、文字、物理键盘的布局/AltGr/死键解析（§5.1、§5.5）
 ```
 
+- `XDeskActivity`（7348 行）和它那一套 `ChooserView`/`LaunchpadView`/`SwitcherOverlay`/`Notify*` 仍然在树里，但不在
+  manifest 里，也没有任何入口：1.0 的清账对象。shell 名字出现在文档里的时候，先确认它在不在跑（`AndroidManifest.xml`）。
 - 接收器协议 v3 直接传 §2 的事件；v2 的 IN_* 保留一段时间做兼容。
 - 网页端 `xdesk.js` 按同一张手势表重写，用同一组测试数据核对。
-- **测试：** 录下真实的触摸序列和期望的事件输出，做成测试数据；手机、接收器、网页端都要跑过。现在四份实现里长按时长、点后拖动的时间窗各不相同，就是因为没有共用测试。
+- **测试：** 录下真实的触摸序列和期望的事件输出，做成测试数据（`input-core/src/test/resources/gestures.json`）；手机、接收器、网页端都要跑过。
 
 ## 10. 场景验收表
 

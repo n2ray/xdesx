@@ -122,7 +122,7 @@ final class FullscreenDevices implements InputManager.InputDeviceListener, Displ
                 !d.supportsSource(InputDevice.SOURCE_MOUSE) && !d.supportsSource(InputDevice.SOURCE_MOUSE_RELATIVE) &&
                 !d.supportsSource(InputDevice.SOURCE_TOUCHPAD);
         String destination = keyboard && editorDisplay!=null ? editorDisplay : target;
-        if (passthroughDisplay!=null && !"xdesx Touchpad".equals(d.getName()))
+        if (passthroughDisplay!=null && !DesktopMouse.ours(d))
             destination=passthroughDisplay;
         // Android associates an entire descriptor, including the pointer on a combined keyboard.
         if (loginDisplay!=null && d.getKeyboardType()==InputDevice.KEYBOARD_TYPE_ALPHABETIC)

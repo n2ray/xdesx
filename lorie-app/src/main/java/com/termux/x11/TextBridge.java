@@ -18,6 +18,7 @@ import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 
 import com.termux.x11.mac.RemoteTextState;
+import io.github.n2ray.xdesk.input.TextEdits;
 
 /**
  * The text bridge (INPUT.md §5.3) for a target that is not Android: an X desktop or window, a Mac. The phone's input
@@ -50,9 +51,11 @@ final class TextBridge {
         default boolean physicalKey(KeyEvent e) { return false; }
     }
 
-    private static final int SCAN_ESC = 1, SCAN_BACKSPACE = 14, SCAN_TAB = 15, SCAN_ENTER = 28, SCAN_UP = 103,
-        SCAN_LEFT = 105, SCAN_RIGHT = 106, SCAN_DOWN = 108, SCAN_HOME = 102, SCAN_END = 107, SCAN_PAGE_UP = 104,
-        SCAN_PAGE_DOWN = 109, SCAN_DELETE = 111;
+    private static final int SCAN_ESC = TextEdits.SCAN_ESC, SCAN_BACKSPACE = TextEdits.SCAN_BACKSPACE,
+        SCAN_TAB = TextEdits.SCAN_TAB, SCAN_ENTER = TextEdits.SCAN_ENTER, SCAN_UP = TextEdits.SCAN_UP,
+        SCAN_LEFT = TextEdits.SCAN_LEFT, SCAN_RIGHT = TextEdits.SCAN_RIGHT, SCAN_DOWN = TextEdits.SCAN_DOWN,
+        SCAN_HOME = TextEdits.SCAN_HOME, SCAN_END = TextEdits.SCAN_END, SCAN_PAGE_UP = TextEdits.SCAN_PAGE_UP,
+        SCAN_PAGE_DOWN = TextEdits.SCAN_PAGE_DOWN, SCAN_DELETE = TextEdits.SCAN_DELETE;
 
     private final View view;
     private final Out out;
@@ -242,21 +245,13 @@ final class TextBridge {
 
     /** New text for the target. A line break or a tab in it is the key: targets type those reliably only as keys. */
     private void emit(String t) {
-        int from = 0;
-        for (int i = 0; i < t.length(); i++) {
-            char c = t.charAt(i);
-            if (c != '\n' && c != '\r' && c != '\t') continue;
-            if (i > from) out.text(t.substring(from, i));
-            if (c == '\t') out.tapKey(SCAN_TAB);
-            else if (c == '\r' || i == 0 || t.charAt(i - 1) != '\r') out.tapKey(SCAN_ENTER);
-            from = i + 1;
-        }
-        if (from == 0) {
-            if (!t.isEmpty()) out.text(t);
-        } else if (from < t.length()) {
-            out.text(t.substring(from));
-        }
+        TextEdits.emit(t, editOut);
     }
+
+    private final TextEdits.Out editOut = new TextEdits.Out() {
+        @Override public void text(String s) { out.text(s); }
+        @Override public void tapKey(int scan) { out.tapKey(scan); }
+    };
 
     private void backspaces(int n) {
         for (int i = 0; i < n; i++) out.tapKey(SCAN_BACKSPACE);

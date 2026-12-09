@@ -10,12 +10,12 @@ XDesk 只占 **Ctrl+Alt+字母** 这一组，其余按键原样交给外屏上�
 
 | 按键 | 作用 | 什么时候 | 状态 | 出处 |
 |---|---|---|---|---|
-| Ctrl+Alt+M | 键鼠在外屏和手机之间切换 | 任何时候 | ✅ | INPUT.md §7，`Ownership` |
-| Ctrl+Alt+Q | 循环切换快速画质（清晰 → 平衡 → 流畅） | 外屏上是 Mac 时 | ✅ | INPUT.md §7，`XDeskActivity.physicalKey` |
-| Ctrl+Alt+N | 打开 / 关上通知中心 | 外屏上任何内容 | ✅ | NOTIFY.md §4.1，`Notify.hotkey` |
-| Ctrl+Alt+Space | 打开 Mac 应用的菜单 | 外屏上是单个 Mac 窗口或应用时 | ✅ | MACMENU.md §3，`MacMenus.hotkey` |
+| Ctrl+Alt+M | 键鼠在外屏和手机之间切换 | 任何时候 | ✅ | `EvdevReader.handleKey`（注入服务里，实体键盘被抓住时也听得到） |
+| Ctrl+Alt+Q | 循环切换快速画质（清晰 → 平衡 → 流畅） | 外屏上是 Mac 时 | 🚧 旧外壳的 `XDeskActivity.physicalKey` / `AutoQuality`，在跑的外壳里没有入口 | INPUT.md §7 |
+| Ctrl+Alt+N | 打开 / 关上通知中心 | 外屏上任何内容 | 🚧 旧外壳的 `Notify.hotkey`（749 行那个类不在 manifest 里），在跑的外壳里没有入口 | NOTIFY.md §4.1 |
+| Ctrl+Alt+Space | 打开 Mac 应用的菜单 | 外屏上是单个 Mac 窗口或应用时 | 🚧 旧外壳的 `MacMenus.hotkey`，在跑的外壳里没有入口 | MACMENU.md §3 |
 | Ctrl+Alt+S（暂定） | 打开文件中转架 | 外屏上任何内容 | 📝 | SHELF.md §3 |
-| Ctrl+Alt+G | 游戏直通：键鼠不经 XDesk，直接交给外屏上的安卓应用，再按一次或碰一下手机退出 | 外屏上是安卓应用、键鼠在外屏时 | ✅ | GAMING.md §3，`EvdevReader`、`InjectorService.game` |
+| Ctrl+Alt+G | 游戏直通：键鼠不经 XDesk，直接交给外屏上的安卓应用，再按一次或碰一下手机退出 | 外屏上是安卓应用、键鼠在外屏时 | ✅ | `EvdevReader.handleKey`、`InjectorService.game` |
 
 已经用掉的 Ctrl+Alt 字母：M、Q、N、Space、G；暂定 S。新的先查这里。
 
@@ -41,7 +41,7 @@ XDesk 只占 **Ctrl+Alt+字母** 这一组，其余按键原样交给外屏上�
 
 macOS 原生屏幕共享：键鼠归外屏、手机窗口有焦点且注入服务可用时，外接键盘由 Mac 接管。Alt+Tab 和 ⌘Tab 均发送 ⌘Tab。Ctrl+空格和 ⌘+空格随「修饰键翻译」设置发送，由 Mac 的输入源和 Spotlight 设置决定动作。Ctrl+Alt+M 交还手机后，Android 恢复处理实体键盘。
 
-Linux 整个桌面接管外接键盘时，Alt+Tab 和 Alt+Shift+Tab 交给 XFCE 切换窗口。Ctrl+Alt+M 把键鼠交还手机。单个 Linux 窗口继续使用原来的切换逻辑。
+Linux 整个桌面接管外接键盘时，Alt+Tab 和 Alt+Shift+Tab 交给 XFCE 切换窗口。Ctrl+Alt+M 把键鼠交还手机。单个 Linux 窗口继续使用原来的切换逻辑。X 这边的输入法是 Ubuntu 自己的 fcitx5（按 Ubuntu 的方式装和启动），键盘布局在 XFCE 的键盘设置里改；XDesk 不管这两件。
 
 ## 4. 鼠标
 
@@ -61,9 +61,16 @@ Linux 整个桌面接管外接键盘时，Alt+Tab 和 Alt+Shift+Tab 交给 XFCE 
 | 一指移动 / 轻点 / 二指轻点 / 二指滑 | 移动 / 左键 / 右键 / 滚动 | ✅ |
 | 长按或点住再拖 | 拖动 | ✅ |
 | 三指轻点 | 中键 | ✅ |
-| 三指上滑 / 下滑 / 左右滑 | 总览 / 回桌面 / 切应用 | ✅ |
-| 四指上滑 | XDesk 切换器（启动台） | ✅ |
-| 四指左右滑 | 切换当前屏（有多块屏时） | 📝 |
+| 三指上滑 | 窗口列表（X 的 Alt+Tab 列表，1.5 秒后自动收起，不切换） | ✅ |
+| 三指下滑 | 回桌面（X 桌面：Ctrl+Alt+D；安卓窗口：离开这个窗口） | ✅ |
+| 三指左右滑 | 切应用（按住 Alt 逐个 Tab，松手落在那个窗口） | ✅ |
+| 四指上滑 | 同「三指上滑」：窗口列表 | ✅ |
+| 四指左右滑 | 切换当前屏（有多块屏时） | 📝 外壳只有一块内容屏，现在只记一行日志 |
+
+手势定下来以后谁做什么：`input-core` 的手势引擎只发 `Input` 里的语义动作（`OVERVIEW`/`HOME`/`SWITCHER`/`SWITCH_APP`/`SWITCH_SCREEN`），
+`Router` 决定整块桌面是不是把这些换成按键，剩下的是 `PadActions` 这一张表（`input-core/.../PadActions.java`），
+`XdesxActivity.shellAction` 照着做。这张表和引擎发得出的动作都由 JVM 测试核对（`PadActionsTest`、`gestures.json`）：
+哪一个动作没有下文，测试就红。
 
 ## 6. 直接触摸外屏或车机（只认鼠标的内容：Linux、Mac）
 

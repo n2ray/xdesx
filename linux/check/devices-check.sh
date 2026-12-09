@@ -1,0 +1,183 @@
+#!/bin/bash
+# What a phone has to answer for its device integration: run it in the Ubuntu desktop's own terminal (not over SSH:
+# the session bus and the portal belong to the session, and over SSH there is neither). It installs nothing; it opens
+# one file chooser through the portal and closes it again by cancelling the request, and it writes only into $TMPDIR.
+#
+#   a) A file dialog opens on a fresh install with no manual apt step: the portal answers a FileChooser request, the
+#      chooser window appears in the X window list, cancelling the request takes it away again. This is the path a
+#      sandboxed program (and Chrome's portal-enabled dialog) uses; an image without xdg-desktop-portal-gtk, or with
+#      a backend the portal does not select, fails right here.
+#   b) The phone's storage is in the dialog's sidebar: /mnt/xdesx and /mnt/phone are directories, are in the GTK
+#      bookmarks GTK-based dialogs read, and gio can list them.
+#   c) The camera is there only while a program streams: no /dev/video* while nothing does.
+#   d) The clipboard carries 64 KiB unchanged between two clients (the same hub the phone and the Mac use).
+#   e) Thermal status is visible in the guest: the phone's thermal zones are readable and a temperature comes out of
+#      them (the panel's half of this is on the phone; see the NOTEs).
+#   f) What only adb can see is printed as the exact command: the notification listener bound, the battery, the
+#      Android windows in the desktop.
+#
+# Usage: bash devices-check.sh [-v]
+set -u
+
+here=$(cd "$(dirname "$0")" && pwd)
+probe=$here/xprobe.py
+work=$(mktemp -d "${TMPDIR:-/tmp}/xdesk-devices-check.XXXXXX")
+verbose=0
+[ "${1:-}" = -v ] && verbose=1
+failures=0
+notes=0
+
+red=$(printf '\033[31m'); green=$(printf '\033[32m'); yellow=$(printf '\033[33m'); plain=$(printf '\033[0m')
+if [ ! -t 1 ]; then red=; green=; yellow=; plain=; fi
+
+pass() { echo "${green}PASS${plain} $*"; }
+fail() { echo "${red}FAIL${plain} $*"; failures=$((failures + 1)); }
+note() { echo "${yellow}NOTE${plain} $*"; notes=$((notes + 1)); }
+evidence() { [ "$verbose" = 1 ] && sed -e 's/^/     /' "$@" ; return 0; }
+
+cleanup() { rm -rf "$work"; }
+trap cleanup EXIT
+
+if [ -z "${DISPLAY:-}" ]; then
+    echo "${red}FAIL${plain} no DISPLAY: run this in the desktop's own terminal"; exit 1
+fi
+xdpyinfo >/dev/null 2>&1 || { echo "${red}FAIL${plain} the X display $DISPLAY does not answer"; exit 1; }
+echo "Checking the device integration on $DISPLAY of $(hostname), $(date)"
+echo
+
+windows() { xwininfo -root -tree 2>/dev/null | awk '/^     0x/ {print $1}' | sort; }
+
+# --- a) a file dialog through the portal --------------------------------------------------------------------------
+if ! command -v gdbus >/dev/null 2>&1; then
+    note "a) gdbus is not installed, so the portal cannot be asked from here"
+else
+    windows >"$work/before"
+    if reply=$(gdbus call --session --dest org.freedesktop.portal.Desktop \
+            --object-path /org/freedesktop/portal/desktop \
+            --method org.freedesktop.portal.FileChooser.OpenDialog "" "Open" \
+            "{'handle_token': <'xdeskcheck'>}" 2>"$work/portal.err"); then
+        handle=$(printf '%s' "$reply" | sed -n "s/.*objectpath '\([^']*\)'.*/\1/p")
+        if [ -z "$handle" ]; then
+            fail "a) the portal answered without a request handle: $reply"
+        else
+            pass "a) the portal opened a FileChooser request: $handle"
+            opened=0
+            for i in $(seq 1 30); do
+                windows >"$work/during"
+                new=$(comm -13 "$work/before" "$work/during" | head -1)
+                if [ -n "$new" ]; then opened=1; break; fi
+                sleep 0.5
+            done
+            if [ "$opened" = 1 ]; then
+                pass "a) the chooser window appeared in the X window list ($new)"
+                printf '     %s\n' "$(xprop -id "$new" WM_NAME WM_CLASS 2>/dev/null | tr '\n' ' ')" >>"$work/window"
+                evidence "$work/window"
+            else
+                fail "a) no chooser window appeared within 15 s: the dialog is dead even though the portal answered (the backend is not selected?)"
+            fi
+            gdbus call --session --dest org.freedesktop.portal.Desktop --object-path "$handle" \
+                --method org.freedesktop.portal.Request.Close >/dev/null 2>&1 || \
+                fail "a) the request could not be cancelled: a dialog may be left open"
+            gone=0
+            for i in $(seq 1 20); do
+                windows >"$work/after"
+                [ -z "$(comm -13 "$work/before" "$work/after")" ] && { gone=1; break; }
+                sleep 0.25
+            done
+            if [ "$gone" = 1 ]; then
+                pass "a) cancelling the request took the dialog away again"
+            elif [ "$opened" = 1 ]; then
+                fail "a) the dialog stayed after the request was cancelled (close it by hand and note which program it was)"
+            fi
+        fi
+    else
+        note "a) the portal could not be asked: $(head -2 "$work/portal.err" | tr '\n' ' ')"
+    fi
+fi
+
+# --- b) the phone in the dialog's sidebar -------------------------------------------------------------------------
+bookmarks=${XDG_CONFIG_HOME:-$HOME/.config}/gtk-3.0/bookmarks
+missing=""
+for path in /mnt/xdesx /mnt/phone; do
+    if [ ! -d "$path" ]; then
+        missing="$missing $path(not mounted)"
+        continue
+    fi
+    if ! grep -Eq "^file://$path( |$)" "$bookmarks" 2>/dev/null; then
+        missing="$missing $path(not in the sidebar)"
+        continue
+    fi
+    if ! gio list "$path" >/dev/null 2>&1; then
+        missing="$missing $path(gio cannot list it)"
+    fi
+done
+if [ -z "$missing" ]; then
+    pass "b) /mnt/xdesx and /mnt/phone are mounted, in the dialog's sidebar and listable"
+elif [ "$(echo "$missing" | grep -c 'not mounted')" = 2 ]; then
+    fail "b) neither the shared folder nor the phone's storage is mounted:$missing"
+else
+    fail "b) a place a dialog should offer is missing:$missing"
+fi
+evidence "$bookmarks"
+
+# --- c) the camera only while something streams -------------------------------------------------------------------
+video=$(ls /dev/video* 2>/dev/null)
+if [ -z "$video" ]; then
+    pass "c) no camera node while nothing streams (the camera appears through the portal for the program that asks)"
+else
+    fail "c) a camera node is there with nothing streaming: $video"
+fi
+if command -v pw-v4l2 >/dev/null 2>&1 && command -v ffmpeg >/dev/null 2>&1; then
+    note "c) the streaming half (a non-black frame out of pw-v4l2) is not run by this script: it needs a program streaming; ffmpeg is there, the human check has the picture"
+else
+    note "c) a real frame cannot be checked here: ffmpeg is not installed (the picture is the human check)"
+fi
+
+# --- d) clipboard, 64 KiB -----------------------------------------------------------------------------------------
+text=$work/clip.txt
+{
+    printf 'Gerät 集成 检查 € ß é 😀\n'
+    for i in $(seq 1 4000); do printf 'Zeile %04d mit Umlauten äöü und CJK 中文测试\n' "$i"; done
+} >"$work/clip-all.txt"
+head -c 65536 "$work/clip-all.txt" >"$text"
+size=$(wc -c <"$text")
+want=$(sha256sum "$text" | cut -d' ' -f1)
+python3 "$probe" clip-write "$text" >"$work/clip-write.log" 2>"$work/clip-write.err" &
+writer=$!
+sleep 2
+if got=$(python3 "$probe" clip-read 2>"$work/clip-read.err"); then
+    if [ "${got%% *}" = "$want" ]; then
+        pass "d) $size bytes of text came back from the CLIPBOARD selection unchanged"
+    else
+        fail "d) the clipboard changed the text (${got##* } bytes back, hash differs)"
+    fi
+else
+    fail "d) nothing could be read back from the CLIPBOARD selection: $(head -1 "$work/clip-read.err")"
+fi
+kill "$writer" 2>/dev/null
+
+# --- e) thermal ---------------------------------------------------------------------------------------------------
+if [ -d /sys/class/thermal ] && ls /sys/class/thermal/thermal_zone*/temp >/dev/null 2>&1; then
+    hottest=$(cat /sys/class/thermal/thermal_zone*/temp 2>/dev/null | sort -n | tail -1)
+    zones=$(ls -d /sys/class/thermal/thermal_zone* 2>/dev/null | wc -l)
+    if [ -n "$hottest" ] && [ "$hottest" -gt 0 ]; then
+        pass "e) the phone's thermal zones are readable in the guest: $zones zones, hottest ${hottest} millidegrees (1.0 wants this used to cap the render percent)"
+    else
+        fail "e) the thermal zones are there but none reports a temperature"
+    fi
+else
+    fail "e) no thermal zone is readable in the guest: throttling stays invisible, and 1.0 wants it in the panel and in a file here"
+fi
+
+# --- f) what only adb can see -------------------------------------------------------------------------------------
+note "f) notification listener bound:        adb -s 100.87.29.44:5555 shell dumpsys notification | grep -A3 -i xdesx"
+note "f) battery the panel must match:       adb -s 100.87.29.44:5555 shell dumpsys battery | grep -E 'level|status|AC powered'"
+note "f) Android windows in the desktop:     adb -s 100.87.29.44:5555 shell dumpsys display | grep -i xdesx"
+
+echo
+if [ "$failures" -eq 0 ]; then
+    echo "${green}All device checks passed.${plain} $notes note(s)."
+else
+    echo "${red}$failures device check(s) failed.${plain} $notes note(s)."
+fi
+exit "$failures"
