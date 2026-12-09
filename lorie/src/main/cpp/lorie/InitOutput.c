@@ -53,6 +53,7 @@
 
 #include "lorie.h"
 #include "tick-grid.h"
+#include "tick-handoff.h"
 
 Bool todGlamorAttivo(void);   // tod-glamor.c
 Bool todGlamorPrepara(ScreenPtr screen);
@@ -272,11 +273,12 @@ static Bool desktopRefreshEnabled(void) {
 // one callback chain. Only the server thread examines the X damage region.
 static unsigned desktopTicksLeft;
 static int frameClockIdle;
-// Ticks the Choreographer's callback took but lorieRedraw has not counted yet, and the vsync time of the
-// last of them. The callback stamps a tick, the server thread counts it: a redraw that runs late still
-// reports the refresh its tick stood for.
-static uint32_t ticksPending;
-static uint64_t tickUst;
+// Ticks the Choreographer's callback took but lorieRedraw has not counted yet. The callback publishes the vsync
+// time of each and a running count as one pair, and the server thread counts an MSC for every tick it finds and
+// gives Present the last one's time, so a redraw that runs late still reports the refreshes its ticks stood for.
+// A count and a stamp published as two words can be read a tick apart, and that is an MSC stamped with a vsync
+// it does not count: see tick-handoff.h and the host test (lorie/tests/tick-handoff.c).
+static LorieTickHandoff tickHandoff;
 
 // The tick grid (nanoseconds, on the vsync's clock): the vsync time the next tick is meant for. One interval
 // apart, so a late or an early callback cannot move it; see lorieTickAt (tick-grid.h).
@@ -860,13 +862,9 @@ static Bool lorieRedraw(__unused ClientPtr pClient, __unused void *closure) {
     // Present's clock: the ticks this redraw stands for, each stamped with the vsync it was taken at -- not
     // with the moment this work proc finally ran, which is what Present would otherwise time its whole
     // timebase from. One redraw after a stall counts every tick queued behind it.
-    unsigned ticks = __atomic_exchange_n(&ticksPending, 0, __ATOMIC_ACQ_REL);
-    uint64_t ust = tickUst;
     uint64_t now = GetTimeInMicros();
-    if (!ticks) {
-        ticks = 1;
-        ust = now;
-    }
+    uint64_t ust;
+    unsigned ticks = lorieTickTake(&tickHandoff, now, &ust);
     syncIdleMsc(now);
     pvfb->current_msc += ticks;
     pvfb->msc_ust = ust;
@@ -1365,9 +1363,8 @@ void lorieChoreographerFrameCallback(long t, __unused AChoreographer* d) {
         if (vsync) {
             clockSawTick(vsync);
             // The vsync this tick counts is the one the grid names: lorieRedraw hands it to Present unchanged
-            // (on the server thread, after this), and advances the counter by the ticks queued here.
-            tickUst = vsync / 1000;
-            __atomic_add_fetch(&ticksPending, 1, __ATOMIC_RELEASE);
+            // (on the server thread, after this), and advances the counter by the ticks published here.
+            lorieTickPublish(&tickHandoff, vsync / 1000);
             if (__atomic_load_n(&desktopTicksLeft, __ATOMIC_ACQUIRE))
                 __atomic_sub_fetch(&desktopTicksLeft, 1, __ATOMIC_ACQ_REL);
             QueueWorkProc(lorieRedraw, NULL, NULL);
