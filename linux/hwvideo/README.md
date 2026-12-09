@@ -281,8 +281,8 @@ looper did not deliver a callback for the tick, and the callback interval next t
 - Firefox: `MOZ_DRM_DEVICE=/dev/kgsl-3d0` (its decode device normally comes from the EGL device string, and there is
   no EGL device to name here). `xdesk-session` exports it; `xdesk-core`'s postinst adds it to `/etc/environment` for
   sessions started outside the desktop (SSH).
-- Firefox's IPC shared memory: `MOZ_SHM_NO_SEALS=1`, from the same two places - see "Firefox's shared memory" below
-  for what it is refused.
+- Firefox's IPC shared memory: nothing any more. It needed `MOZ_SHM_NO_SEALS=1` until the runtime reopened
+  `/proc/self/fd/N` the way Firefox's memfd test asks (Burrow `c8c6706`, round 29); see "Firefox's shared memory".
 - mpv, VLC, GStreamer on an X display: `LIBVA_DRIVER_NAME=termuxva`, from the same two places.
 - Qualcomm's Vulkan driver (**Global Settings → Linux → Linux graphics driver**, `XDESX_VENDOR_VULKAN=1`) cannot carry
   video: it has no `VK_EXT_external_memory_dma_buf`, so a decoded frame cannot be imported as an image - no zero-copy,
@@ -308,8 +308,12 @@ plane - two dma-bufs, or two AHardwareBuffers in a vendor session (`va-bridge-ah
 glconv_vaapi_x11" then "removing module glconv_vaapi_x11", then "no hw decoder modules matched" and software avcodec).
 
 `va-bridge-derive-image.patch` adds the one thing that can be both: when the surface is not contiguous, the bridge
-copies its planes into a linear dma-buf of its own (`tva_bridge_contiguous_copy`, the bridge's CPU transfer path) and
-derives from that, so the image VLC gets is one object with `offsets[1]` at the UV plane. The surface keeps its
+copies its planes into a linear dma-buf of its own (`tva_bridge_contiguous_copy`) and derives from that, so the image
+VLC gets is one object with `offsets[1]` at the UV plane. The copy goes through **each plane's own dma-buf**
+(`resource_get_handle`, the same call the decode path already writes through), not through a pipe transfer: a vendor
+session's source is an imported AHardwareBuffer, and its bytes at the allocator's stride are what the image has to
+reproduce - a driver transfer of an imported buffer is a staging blit whose rows belong to the driver, and on that
+screen it is the one step that need not answer at all (see round 29 below). The surface keeps its
 layout; the frame path (`vaExportSurfaceHandle`) is untouched, so a client that derives pays one copy per derive and
 one that exports pays none. `linux/hwvideo/derive-vlc.c` walks VLC's sequence - `vaPutImage` a pattern, derive,
 acquire, `mmap` the exported fd to check the pixels through the image's pitches and offsets:
@@ -348,9 +352,8 @@ Two answers, both here:
   an SSH shell, which has the same refusals: `MOZ_HEADLESS=1 firefox --headless --screenshot out.png "data:..."` never
   finishes without the variable (every content process `exited on signal 11` after that IPDL line) and renders the
   page with it.
-- Burrow reopens `/proc/self/fd/N` as a `dup()` of N when the kernel refuses it (`fix/procfd-reopen`, one branch of
-  this round): then the memfd test passes, Firefox uses memfd, and the variable above is no longer needed. It is
-  harmless while both are there - only the seal check differs.
+- Burrow reopens `/proc/self/fd/N` as a `dup()` of N when the kernel refuses it (`c8c6706`, the runtime this app now
+  pins): then the memfd test passes, Firefox uses memfd, and the variable above is gone from the session (round 29).
 
 ### Firefox's DRM device: `/dev` cannot be listed, and that is not this
 
@@ -368,16 +371,33 @@ Two things in the log are red herrings and one is real:
   resolves it through `drmGetDevices2` and records it as `DRM_RENDERDEVICE`. With no device recorded the path is
   empty and the child prints exactly this. The pieces work in isolation on this build: `egldev.c` (surfaceless)
   prints `EGL_DRM_RENDER_NODE_FILE_EXT: /dev/dri/renderD128`, and `gfxtest vaapi -d /dev/dri/renderD128` with the
-  session's environment answers `VAAPI_SUPPORTED TRUE` (codecs 14128). So the open question is what glxtest sees on
-  the *X display*, and it needs one run in the desktop:
+  session's environment answers `VAAPI_SUPPORTED TRUE` (codecs 14128).
+
+  The run in the desktop (round 28, vendor session) answered it, and the answer is not the device query: glxtest's
+  `x11_egltest` failed at `get_egl_gl_status` and fell back to `glx_probe`, which records no `DRM_RENDERDEVICE` at
+  all - hence no device line in the output, and a `MESA_VENDOR_ID` that came from GLX's `GLX_MESA_query_renderer`
+  rather than from EGL. `get_egl_gl_status` fails before it ever asks for `EGL_DEVICE_EXT`, because on every aarch64
+  build Firefox's `useGles` is true: it chooses a config with `EGL_OPENGL_ES2_BIT` and creates an **OpenGL ES 3**
+  context. A vendor session's GL is the app's bundle libgallium, and `build-backend.sh` built it with
+  `-Dgles2=disabled`: `HAVE_OPENGL_ES_2=0`, so `_mesa_initialize_context(API_OPENGLES2)` returns `GL_FALSE` and
+  `eglCreateContext` fails - `eglChooseConfig` still answers (the config's renderable bits come from the screen's
+  caps, not from the build), which is why the failure is one call later than it looks. The system Mesa has
+  `-Dgles2=enabled` and its EGL probe passes; only the bundle was missing it.
+
+  The fix is that one option (`build-backend.sh` now builds `-Dgles2=enabled` and refuses a build whose
+  `build.ninja` does not carry `-DHAVE_OPENGL_ES_2=1`). `egldev.c` now runs glxtest's GL test in its order - the ES2
+  config, the ES3/ES2 context, the surfaceless make-current - before the device query, so one run names which of the
+  three steps answers:
 
   ```
   cd /root && DISPLAY=:19 MOZ_GFX_DEBUG=1 /usr/lib/firefox/gfxtest glx 2>&1 | grep -E 'GLX_TEST|DRM_RENDERDEVICE|DRI_DRIVER|RENDERER|VENDOR|MESA_ACCELERATED'
   DISPLAY=:19 /home/xdesk/cbt/egldev
   ```
 
-  The first line that is missing from glxtest's output names the step: `x11_egltest` failing falls back to
-  `glx_probe`, which never records a render device at all.
+  With the rebuilt bundle, `gfxtest glx` records `DRM_RENDERDEVICE /dev/dri/renderD128` and `TEST_TYPE EGL`, and
+  `egldev` prints the config, a non-NULL context and the render node. Without it, `egldev` prints
+  `eglCreateContext(ES): (nil) err=0x3009` (`EGL_BAD_MATCH`, the DRI driver's `__DRI_CTX_ERROR_BAD_API`) on the line
+  after the config - the step that failed.
 
 ### Window titles: "(on xdesk)" on every window
 
@@ -1084,4 +1104,103 @@ the beta.18 enumeration (the state file names the Mesa build, not its device lis
 the ICD set comes from Ubuntu's packages plus the tarball's manifest, the `226:128` answer from the container's node.
 What is established is that the answer no longer depends on either: with the patch, one GPU behind one node is chosen
 whether it is enumerated once or twice, and beside a software device.
+
+## Round 29: three things a vendor session was missing
+
+Round 28 left three answers open. This round finds the first one's real cause and fixes it where it is built, takes
+the second as far as a build can without a phone, and pins the third's runtime and removes the variable it stood in
+for. All three are measured in the **vendor session** (Settings → Linux → Vulkan driver "高通原厂"), because that is
+where the differences are.
+
+### Firefox's VA-API device: the bundle had no OpenGL ES (A)
+
+The full analysis is in "Firefox's DRM device" above: glxtest's EGL probe fails at `eglCreateContext` of an **ES3**
+context because the bundle's libgallium was built `-Dgles2=disabled`, so it never reaches the `EGL_DEVICE_EXT` query
+that would have recorded `/dev/dri/renderD128`, falls back to `glx_probe`, and hands its VA-API test an empty device
+path. `build-backend.sh` builds it `-Dgles2=enabled` now and refuses a build whose `build.ninja` does not say
+`-DHAVE_OPENGL_ES_2=1`; `egldev.c` runs the same three steps before the device query, so the failing call is one line
+of its output. Nothing else changes: the system Mesa already had GLES, and a Turnip session's GL is the system Mesa.
+
+### VLC's derive: the copy does not go through a driver transfer any more (B)
+
+VLC 3's `glconv_vaapi_x11` derives an image from the first surface of the pool **only as a capability probe**
+(`tc_vaegl_get_pool`); its per-frame path uses `vaExportSurfaceHandle(PRIME_2)`. The probe still has to succeed, and
+it creates one EGLImage per plane from `image.offsets[]`/`pitches[]`, so the derived image must be one object with the
+UV plane at a real offset in it. `va-bridge-derive-image.patch` copies the surface's planes into one linear dma-buf
+for that call. Round 28's version of that copy used `pipe->texture_map()` on the source, which was written against a
+plain session's surfaces (freedreno allocations) and was never exercised on a vendor session's - there the source
+planes are imported AHardwareBuffers (`va-bridge-ahb-nv12.patch`), and that is a different transfer: the image must
+reproduce the allocator's bytes at the allocator's stride, not a staging blit of an imported buffer.
+
+The copy now reads and writes each plane through `resource_get_handle()` - the plane's own dma-buf, the same call
+`tva_direct_copy_plane` already writes a decoded frame through, on both kinds of surface - and the image's
+`pitches[]`/`offsets[]` come from `tva_bridge_contiguous_layout()`, i.e. from the buffer's export: the page the
+allocator keeps between the planes is reported, which the old "layer stride" arithmetic got wrong for any height whose
+Y plane is not a whole number of pages (a 360p surface, for one). The surface's own layout is untouched and
+`vaExportSurfaceHandle` does not change.
+
+What the desktop run still has to answer is the *import* VLC's probe makes next, and it is a different question from
+derive: on a vendor session the GL is zink over the Qualcomm ICD, which has no dma-buf import, and a derived image is
+one dma-buf by definition - importable there only if it is an AHardwareBuffer the session's table knows
+(`zink-ahb-import.patch`). The copy is a dma-heap buffer, so if the probe's `eglCreateImageKHR` refuses it, zink says
+one line (`... is not an AHardwareBuffer of this session's VA bridge ...; this screen has no dma-buf import`) and VLC
+falls back to software with it - that line, not the derive result, is what says whether VLC is zero-copy in a vendor
+session. A Turnip session's zink has real dma-buf import and takes the copy as it is.
+
+### Firefox's shared memory: the runtime is the fix, and the variable is gone (C)
+
+`burrow.lock` now pins `c8c6706` (the reopen of `/proc/self/fd/N` as a `dup()`, one commit on the previous pin) with
+the sha256 a build in the lock's documented environment produces (`cd350b9f…`, verified byte for byte from two fresh
+checkouts in an Ubuntu 24.04.5 arm64 VM with clang/LLD 18.1.3). With that runtime Firefox's memfd test passes, so
+`xdesk-session` no longer exports `MOZ_SHM_NO_SEALS` and `xdesk-core`'s postinst no longer writes it - and removes the
+line from `/etc/environment` on a system upgraded from the package that did (nothing per application).
+
+### What to rebuild, and what to run in the desktop
+
+1. **The GPU bundle** (A and B's patch): `sh linux/chrome-zink/external-video/build-backend.sh out` - thirteen
+   patches (unchanged in number; the derive patch is a new one in that list) and `-Dgles2=enabled`. The release
+   workflow's vendor-video job uploads `out/video/`; the app's bundle id changes with it. The same build check refuses
+   a libgallium without GLES.
+2. **The system Mesa (xdesk7)** (B's patch, and the same GLES for a client that loads the system gallium):
+   `sh linux/hwvideo/build-system-gl.sh out` with `REVISION=xdesk7`, then the release, then
+   `MESA_ID`/`MESA_URL`/`MESA_SHA` in `linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu` (the owner's step).
+3. **The APK** (C's runtime, and the bundle from 1): `burrow.lock` is read by the release workflow's `burrow-runtime`
+   job, so the same APK carries the fixed runtime.
+4. **xdesk-core** (C's `/etc/environment`): a new package version, because the postinst changed.
+
+Both Mesa series were applied in order on their pins with the new patch (`git apply --check`: thirteen patches on
+`b67039566476`, fifteen on `b84f02a451`) and both `libgallium-27.0.0-devel.so` targets build in an Ubuntu 26.04 arm64
+VM (the bundle's configuration, with `-Dgles2=enabled`, and the system's). `build-system-gl.sh`'s `REVISION` is now
+`xdesk7`: round 28 added the derive patch to that series without renaming the build, and a tarball with a patch list
+that differs from xdesk6's must not carry xdesk6's name (`xdesk-gpu` refuses a hash that does not match, and a
+rebuild never reproduces the bytes).
+
+In the desktop's own terminal (vendor session):
+
+```
+# A. Firefox's glxtest: TEST_TYPE EGL and DRM_RENDERDEVICE /dev/dri/renderD128 after the APK;
+#    eglCreateContext(ES): (nil) err=0x3009 before it
+cd /root && DISPLAY=:19 MOZ_GFX_DEBUG=1 /usr/lib/firefox/gfxtest glx 2>&1 | tee /tmp/ffglx.txt >/dev/null
+grep -E 'GLX_TEST|TEST_TYPE|DRM_RENDERDEVICE|DRI_DRIVER|RENDERER|VENDOR|MESA_ACCELERATED' /tmp/ffglx.txt
+DISPLAY=:19 /home/xdesk/cbt/egldev | grep -E 'eglChooseConfig|eglCreateContext|eglMakeCurrent|EGL_DRM|drmGetDevices2'
+
+# ...and the VA-API test the same process then runs against that path (must be TRUE)
+DISPLAY=:19 /usr/lib/firefox/gfxtest vaapi -d /dev/dri/renderD128   # VAAPI_SUPPORTED TRUE
+
+# B. VLC: with the rebuilt bundle, no software fallback.  DMD_VA_LOG names the copy; a zink line about
+#    "is not an AHardwareBuffer" is the import, not the derive (see B above)
+DMD_VA_LOG=1 TERMUX_VA_X11_DRI3=1 vlc ~/cbt/v.mp4 --play-and-exit 2>&1 | tee /tmp/vlc.log
+grep -E 'derived image copy|vaDeriveImage|glconv_vaapi_x11|Using hardware decoding|is not an AHardwareBuffer|Can.t create Image' /tmp/vlc.log
+# the same sequence on its own, from a driver build (~/cbt/gpu7 is one of this patch):
+XDESX_GPU_DIR=$HOME/cbt/gpu7 LIBVA_DRIVER_NAME=termuxva ~/cbt/derive-vlc    # NV12 ... offsets=0/<aligned>
+
+# C. Firefox with no MOZ_SHM_NO_SEALS anywhere (the APK carries the fixed runtime):
+grep -c '^MOZ_SHM_NO_SEALS=' /etc/environment                  # 0 after xdesk-core's postinst has run
+firefox https://example.com & sleep 20; pgrep -c -f 'firefox.*contentproc'   # content processes alive
+```
+
+A note on what "hardware" means in B: VLC's own update path is `vaExportSurfaceHandle(PRIME_2)`, which in a vendor
+session exports the two AHardwareBuffers the surface already is - the same objects mpv imports - so VLC's frames are
+importable even when the probe's derived image is not. What the probe decides is whether the `vaapi` glconv is used at
+all.
 
