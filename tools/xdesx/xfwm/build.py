@@ -16,6 +16,9 @@ subprocess.run(["tar", "-xjf", archive, "-C", work], check=True)
 src = work / "xfwm4-4.20.0"
 with (here / "fullscreen.patch").open() as patch:
     subprocess.run(["patch", "-p1"], cwd=src, stdin=patch, check=True)
+# The guest's own host name, so its windows are not titled "(on xdesk)": see the patch.
+with (here / "local-hostname.patch").open() as patch:
+    subprocess.run(["patch", "-p1"], cwd=src, stdin=patch, check=True)
 (src/"src/xdesx-placement.h").write_bytes((here/"placement.h").read_bytes())
 (src/"src/titlebar-rule.h").write_bytes((here/"titlebar-rule.h").read_bytes())
 features = "COMPOSITOR EPOXY LIBSTARTUP_NOTIFICATION PRESENT_EXTENSION RANDR RENDER XI2 XRES XSYNC LIBX11"

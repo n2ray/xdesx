@@ -27,6 +27,16 @@ for i in $(seq 1 120); do
   sleep .1
 done
 [ "$ready" = true ] || exit 1
+# The guest's host name, for the window manager below: it runs here, outside the guest, and every window of a guest
+# program names that program's nodename in WM_CLIENT_MACHINE (Burrow's, from the guest's /etc/hostname).  Without it
+# xfwm4 takes each of them for a window of another machine and titles it "name (on xdesk)".  A guest image without
+# the file simply names nothing, and titles stay as they were.
+if [ -r "$PWD/../linux/rootfs/etc/hostname" ]; then
+    guest_hostname=""
+    if read -r guest_hostname < "$PWD/../linux/rootfs/etc/hostname" && [ -n "$guest_hostname" ]; then
+        export XDESX_LOCAL_HOSTS="$guest_hostname"
+    fi
+fi
 "$PWD/lib/xfce4/xfconf/xfconfd" &
 children="$! $children"
 "$PWD/bin/xfwm4" --compositor=on &

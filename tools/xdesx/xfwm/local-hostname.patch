@@ -1,0 +1,55 @@
+--- a/src/client.c
++++ b/src/client.c
+@@ -193,7 +193,43 @@
+     {
+         c->cmap_windows = NULL;
+         c->ncmap = 0;
++    }
++}
++
++/* Whether @hostname, the host a client names in WM_CLIENT_MACHINE, is this
++ * display's own.  The WM runs outside the guest whose windows it manages: the
++ * session gives it the guest's name in XDESX_LOCAL_HOSTS (a colon- or
++ * comma-separated list, xdesk's session.sh fills it from the guest's
++ * /etc/hostname), because the guest's programs gethostname() to a nodename this
++ * side never has.  Without it every window of the guest was titled
++ * "name (on xdesk)".
++ *
++ * Only the title uses this: clientTerminate() still wants the display's own
++ * name before it signals a pid, since a guest's pid is not a pid here. */
++static gboolean
++clientHostnameIsLocal (DisplayInfo *display_info, const gchar *hostname)
++{
++    gchar **names;
++    gboolean local;
++
++    if (!hostname || !*hostname)
++    {
++        return TRUE;
++    }
++    if (display_info->hostname && !g_ascii_strcasecmp (display_info->hostname, hostname))
++    {
++        return TRUE;
++    }
++
++    local = FALSE;
++    names = g_strsplit_set (g_getenv ("XDESX_LOCAL_HOSTS") ? g_getenv ("XDESX_LOCAL_HOSTS") : "", ":,", -1);
++    for (gchar **name = names; *name && !local; name++)
++    {
++        local = (**name != '\0' && !g_ascii_strcasecmp (*name, hostname));
+     }
++    g_strfreev (names);
++
++    return local;
+ }
+ 
+ static gchar*
+@@ -209,7 +245,7 @@
+     screen_info = c->screen_info;
+     display_info = screen_info->display_info;
+ 
+-    if (strlen (hostname) && (display_info->hostname) && (g_ascii_strcasecmp (display_info->hostname, hostname)))
++    if (!clientHostnameIsLocal (display_info, hostname))
+     {
+         /* TRANSLATORS: "(on %s)" is like "running on" the name of the other host */
+         title = g_strdup_printf (_("%s (on %s)"), name, hostname);
