@@ -281,6 +281,8 @@ looper did not deliver a callback for the tick, and the callback interval next t
 - Firefox: `MOZ_DRM_DEVICE=/dev/kgsl-3d0` (its decode device normally comes from the EGL device string, and there is
   no EGL device to name here). `xdesk-session` exports it; `xdesk-core`'s postinst adds it to `/etc/environment` for
   sessions started outside the desktop (SSH).
+- Firefox's IPC shared memory: `MOZ_SHM_NO_SEALS=1`, from the same two places - see "Firefox's shared memory" below
+  for what it is refused.
 - mpv, VLC, GStreamer on an X display: `LIBVA_DRIVER_NAME=termuxva`, from the same two places.
 - Qualcomm's Vulkan driver (**Global Settings → Linux → Linux graphics driver**, `XDESX_VENDOR_VULKAN=1`) cannot carry
   video: it has no `VK_EXT_external_memory_dma_buf`, so a decoded frame cannot be imported as an image - no zero-copy,
@@ -288,6 +290,106 @@ looper did not deliver a callback for the tick, and the callback interval next t
 
 Everything else (`TERMUX_VA_*`, `XDESK_VA_*`, `DMD_AV1_*` in `xdesk-session`) are switches of XDesk's build of the
 driver itself (`linux/chrome-va`), and are in the session environment so that every program gets the same ones.
+
+## Firefox and VLC (round 28, APK beta.24, xdesk-core 26, Mesa xdesk6)
+
+Two programs that decode video in the guest did not: VLC used software avcodec at 77 % of a core, and Firefox's
+VA-API test failed at startup. Firefox also lost every content process. Three separate causes, one probe each.
+
+### VLC: the image it derives has to be one buffer
+
+VLC 3's `glconv_vaapi_x11` does not take a VA surface straight to EGL. When it opens a stream it asks the driver to
+*derive* an image from the first surface of the pool, acquires a `DRM_PRIME` handle for that image and creates one
+EGLImage per plane from `image.offsets[]` and `image.pitches[]` (`modules/video_output/opengl/converter_vaapi.c`,
+`tc_vaegl_get_pool`; the 3.0.23 in Ubuntu does this even though its own update path uses `vaExportSurfaceHandle`).
+Derive is the one call that needs the two planes to be *offsets in one buffer*: a surface here is one buffer per
+plane - two dma-bufs, or two AHardwareBuffers in a vendor session (`va-bridge-ahb-nv12.patch`) - so
+`vlVaDeriveImage()` answered `OPERATION_FAILED` and VLC dropped the VAAPI chroma ("using glconv module
+glconv_vaapi_x11" then "removing module glconv_vaapi_x11", then "no hw decoder modules matched" and software avcodec).
+
+`va-bridge-derive-image.patch` adds the one thing that can be both: when the surface is not contiguous, the bridge
+copies its planes into a linear dma-buf of its own (`tva_bridge_contiguous_copy`, the bridge's CPU transfer path) and
+derives from that, so the image VLC gets is one object with `offsets[1]` at the UV plane. The surface keeps its
+layout; the frame path (`vaExportSurfaceHandle`) is untouched, so a client that derives pays one copy per derive and
+one that exports pays none. `linux/hwvideo/derive-vlc.c` walks VLC's sequence - `vaPutImage` a pattern, derive,
+acquire, `mmap` the exported fd to check the pixels through the image's pitches and offsets:
+
+```
+gcc -O2 -o ~/cbt/derive-vlc derive-vlc.c -lva -lva-drm -ldl -l:libdrm.so.2
+XDESX_GPU_DIR=$HOME/cbt/gpu7 LIBVA_DRIVER_NAME=termuxva TERMUX_VA_BRIDGE=1 TERMUX_VA_GPU_BACKEND=kgsl ~/cbt/derive-vlc
+```
+
+(`~/cbt/gpu7/video/backend/termuxva_drv_video.so` is a build of this patch, so the probe and `vlc` can be run against it
+before a release carries one: the facade opens `$XDESX_GPU_DIR/video/backend/termuxva_drv_video.so` when the variable is
+set, and the session's `LD_LIBRARY_PATH` for GL stays as it is.)
+
+On beta.24's driver it fails at `vaDeriveImage`; with a build of this patch it prints the image as
+`NV12 1920x1080 planes=2 pitches=1920/1920 offsets=0/2088960` and both planes hold the pattern. The EGL import the
+probe also tries fails for *both* the derived image and the surface's own export in an SSH shell (`EGL_BAD_MATCH`: no
+dma-buf import on that display there), which is why the probe prints it as a note - mpv's own import of that kind of
+fd is the proof that the shape is importable, and VLC on the desktop is the end-to-end check.
+
+### Firefox's shared memory: a memfd cannot be reopened here
+
+Every content process died (`exited on signal 11`) right after "IPDL protocol error: Shared memory PlatformHandle is
+not safe to map". Not sealing: `linux/hwvideo/shmprobe.c` (same file as `memfd_create`, `ftruncate`, `F_ADD_SEALS`,
+`F_GET_SEALS`, the reopen) shows seals work here (7 = `SHRINK|GROW|SEAL`). What does not work is the *reopen*:
+`open("/proc/self/fd/N", O_RDONLY)` of a memfd is refused (EPERM, Android's SELinux; pipes and regular files are
+allowed). Firefox's parent process uses exactly that as its memfd test (`HaveMemfd`, `DupReadOnly`,
+`ipc/glue/SharedMemoryPlatform_posix.cpp`): refused, it falls back to `shm_open`, while a content process - the test
+is only made in the parent and the GPU process - still expects seals on every handle it receives, finds `F_GET_SEALS`
+EINVAL on the POSIX shm descriptor and kills itself with that message.
+
+Two answers, both here:
+
+- `MOZ_SHM_NO_SEALS=1` in `xdesk-session` (and `/etc/environment`): Firefox's own switch, it clears `MFD_ALLOW_SEALING`
+  so no process asks for or expects seals. `shm_open` without seals is what runs, and tabs live. This is what is in
+  this release; Firefox itself documents the variable as "opting out of seals for testing". Verified on the phone in
+  an SSH shell, which has the same refusals: `MOZ_HEADLESS=1 firefox --headless --screenshot out.png "data:..."` never
+  finishes without the variable (every content process `exited on signal 11` after that IPDL line) and renders the
+  page with it.
+- Burrow reopens `/proc/self/fd/N` as a `dup()` of N when the kernel refuses it (`fix/procfd-reopen`, one branch of
+  this round): then the memfd test passes, Firefox uses memfd, and the variable above is no longer needed. It is
+  harmless while both are there - only the seal check differs.
+
+### Firefox's DRM device: `/dev` cannot be listed, and that is not this
+
+Two things in the log are red herrings and one is real:
+
+- `[GFX1-]: Could not list /dev` is Firefox's V4L2 probe (`GfxInfo.cpp`, `GetDataV4L2`): it `opendir("/dev")`s and
+  looks for `/dev/video*`. Android's SELinux refuses to *open* `/dev` as a directory for an app (an `O_PATH` open and
+  the entries themselves are allowed; `linux/hwvideo/devlist-probe.c` prints exactly that, also as root - root in the
+  guest is still `untrusted_app`), and Burrow passes `/dev` through as it is. Nothing on the VA-API path
+  lists `/dev`: Chrome and Firefox find the node through libdrm's sysfs walk (`/sys/class/drm`, bound), which works.
+  The probe would find no V4L2 device in the container either way, so a made-up listing would only hide the note.
+- `vaapitest: VA-API test failed: failed to open renderDeviceFD` is `open()` of the path Firefox's *glxtest* recorded.
+  It is not `MOZ_DRM_DEVICE` (that one is for `DMABufDevice` and the decoder); glxtest takes the path from the EGL
+  display's device (`EGL_DRM_DEVICE_FILE_EXT` / `EGL_DRM_RENDER_NODE_FILE_EXT`, `toolkit/xre/gfxtest/glxtest.cpp`),
+  resolves it through `drmGetDevices2` and records it as `DRM_RENDERDEVICE`. With no device recorded the path is
+  empty and the child prints exactly this. The pieces work in isolation on this build: `egldev.c` (surfaceless)
+  prints `EGL_DRM_RENDER_NODE_FILE_EXT: /dev/dri/renderD128`, and `gfxtest vaapi -d /dev/dri/renderD128` with the
+  session's environment answers `VAAPI_SUPPORTED TRUE` (codecs 14128). So the open question is what glxtest sees on
+  the *X display*, and it needs one run in the desktop:
+
+  ```
+  cd /root && DISPLAY=:19 MOZ_GFX_DEBUG=1 /usr/lib/firefox/gfxtest glx 2>&1 | grep -E 'GLX_TEST|DRM_RENDERDEVICE|DRI_DRIVER|RENDERER|VENDOR|MESA_ACCELERATED'
+  DISPLAY=:19 /home/xdesk/cbt/egldev
+  ```
+
+  The first line that is missing from glxtest's output names the step: `x11_egltest` failing falls back to
+  `glx_probe`, which never records a render device at all.
+
+### Window titles: "(on xdesk)" on every window
+
+The desktop's window manager runs on this side (`tools/xdesx/xfwm`, the Bionic xfwm4 4.20 the app ships), and Burrow
+gives the guest its own nodename from `/etc/hostname` (`xdesk`). Every guest program puts that name in
+`WM_CLIENT_MACHINE`, and xfwm4 titles a client whose machine differs from *its own* `gethostname()` as remote:
+`name (on xdesk)` on every window (`src/client.c`, `clientCreateTitleName`). Neither name is wrong - the WM is not in
+the guest - so the session tells the WM the guest's name: `session.sh` exports `XDESX_LOCAL_HOSTS` from the guest's
+`/etc/hostname`, and `local-hostname.patch` treats the names in it as local for the title. Only the title:
+`clientTerminate()` still wants the WM's own name before it signals a pid, because a guest pid is not a pid on this
+side. `tools/xdesx/xfwm/hostname-rule.c` is the rule on its own, with its tests.
+
 
 ## The system Mesa: the tarball `xdesk-gpu` installs
 
