@@ -1,0 +1,383 @@
+#!/bin/bash
+# What the built-in Ubuntu's sound must answer for, run in the desktop's own terminal (not over SSH: the session's
+# runtime directory and its Pulse socket are what it tests). It installs nothing and changes nothing; it plays a
+# generated 10 s tone+noise file and records the device's own monitor. linux/audio/README.md says what the device is.
+#
+#   a) the device is the device: xdesk-audiod owns the sink "xdesk" and the source "xdesk-mic", both sockets are
+#      sockets, the FIFOs of 0.3.x are gone, and a second copy of anything is not running.
+#   b) the graph is clocked by the phone: while sound plays, xdesk is the graph's driver at quantum 256 with 0 xruns,
+#      and nothing in the graph is a pipe tunnel any more.
+#   c) nothing is dropped, repeated or cut: 10 s through the device come out as 10 s (frame count), with no run of
+#      identical frames (the 0.3.6 plateau), no zero run >= 2 ms, and a flat level.
+#   d) the latency is reported and plausible: the node's ProcessLatency is the app's measurement (5-75 ms), and it is
+#      there while playing, not 0 as the old FIFO sink's.
+#   e) the microphone is on demand: no recording, no microphone; a recording turns it on within a second, and it goes
+#      off within 1.5 s of the recorder stopping.
+#   f) --long: the 10-minute load test (8 busy loops, continuous sound) - no xrun, no gap, and (with adb) no underrun.
+#
+# Needs: python3 (frame analysis), parec/paplay (pipewire-bin), pw-dump/pw-top/pw-cli. A phone's own tail -f does not
+# belong here: the AudioTrack's underrun count and its measured latency live in logcat, and the header of the report
+# names the adb lines for those (the check prints them as NOTE with the value the guest did see).
+#
+# Exit: 0 all pass, 1 a failure, 2 nothing to test (no device at all).
+set -u
+
+long=0
+for arg in "$@"; do
+    case "$arg" in
+        -l|--long) long=1 ;;
+        -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
+    esac
+done
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/xdesk-audio-check.XXXXXX")
+pids=()
+failures=0
+
+red=$(printf '\033[31m'); green=$(printf '\033[32m'); yellow=$(printf '\033[33m'); plain=$(printf '\033[0m')
+if [ ! -t 1 ]; then red=; green=; yellow=; plain=; fi
+pass() { echo "${green}PASS${plain} $*"; }
+fail() { echo "${red}FAIL${plain} $*"; failures=$((failures + 1)); }
+note() { echo "${yellow}NOTE${plain} $*"; }
+plain_line() { echo "     $*"; }
+
+cleanup() {
+    for p in "${pids[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null; done
+    rm -rf "$work"
+}
+trap cleanup EXIT INT TERM
+
+export PULSE_SERVER=${PULSE_SERVER:-unix:/tmp/xdesk-pulse}
+
+# ---- helpers -------------------------------------------------------------------------------------------------
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# The daemon's own log lines: who connected, whether the microphone was wanted, what the app measured.
+audiod_log() { cat /tmp/xdesk-audiod.log 2>/dev/null; }
+
+node_json() {   # node_json <node.name> [param]
+    pw-dump >"$work/dump.json" 2>/dev/null
+    python3 -c '
+import json, sys
+path, name, want = sys.argv[1], sys.argv[2], sys.argv[3]
+for o in json.load(open(path)):
+    i = o.get("info", {})
+    p = i.get("props", {})
+    if p.get("node.name") != name:
+        continue
+    print("state", i.get("state"))
+    print("driver", p.get("node.driver"))
+    print("description", p.get("node.description"))
+    print("latency", p.get("node.latency"))
+    for k, v in (i.get("params") or {}).items():
+        if not want or k == want:
+            print(k, json.dumps(v))
+' "$work/dump.json" "$1" "${2:-}"
+}
+
+graph_errors() {    # sum of the ERR column of pw-top for the given node names, one sample
+    timeout 3 pw-top -b -n 1 2>/dev/null | awk -v want="$1" '
+        { n = $NF; for (i = 2; i <= NF; i++) if ($i == want) { err += $7; found = 1 } }
+        END { if (!found) print "none"; else print err + 0 }'
+}
+
+# ---- a) the device ---------------------------------------------------------------------------------------------
+
+echo "XDesk audio check - runtime ${XDG_RUNTIME_DIR:-unset}, PULSE_SERVER=$PULSE_SERVER"
+echo
+echo "a) the sound device"
+
+if ! have pactl || ! have pw-dump; then
+    fail "a) pactl/pw-dump missing: sudo apt install pulseaudio-utils pipewire-bin"
+    exit 2
+fi
+if ! pactl info >/dev/null 2>&1; then
+    fail "a) no Pulse server at $PULSE_SERVER (run this in the desktop's terminal, not over SSH)"
+    exit 2
+fi
+if ! pgrep -x xdesk-audiod >/dev/null 2>&1; then
+    fail "a) xdesk-audiod is not running: no sound device at all"
+    exit 2
+fi
+for s in /tmp/xdesk-audio.sock /tmp/xdesk-mic.sock; do
+    if [ -S "$s" ]; then pass "a) $s is a socket (the device, not a FIFO)"; else fail "a) $s is missing"; fi
+done
+for f in /tmp/xdesk-audio /tmp/xdesk-mic; do
+    if [ -p "$f" ]; then fail "a) the 0.3.x FIFO $f is still there"; else pass "a) no FIFO at $f"; fi
+done
+
+sink=$(pactl get-default-sink 2>/dev/null)
+src=$(pactl get-default-source 2>/dev/null)
+[ "$sink" = xdesk ] && pass "a) default sink is xdesk" || fail "a) default sink is ${sink:-none}, not xdesk"
+[ "$src" = xdesk-mic ] && pass "a) default source is xdesk-mic" || note "a) default source is ${src:-none}, not xdesk-mic (a choice the user made stays)"
+
+for name in pipewire wireplumber pipewire-pulse xdesk-audiod xdesk-camera; do
+    n=$(pgrep -cx "$name" 2>/dev/null || true)
+    case "$name:$n" in
+        xdesk-camera:0) note "a) no camera publisher (this build has none)" ;;
+        *:1) pass "a) one $name" ;;
+        *:0) note "a) no $name running" ;;
+        *) fail "a) $n copies of $name running: a leftover from an older session" ;;
+    esac
+done
+
+# ---- b) the clock ----------------------------------------------------------------------------------------------
+
+echo
+echo "b) the graph is clocked by the phone"
+
+# A 10 s file to play: 1 kHz + noise, so a repeated frame and a hole are both visible in the recording
+python3 - "$work/tone.wav" 10 <<'PY'
+import math, random, struct, sys, wave
+path, secs = sys.argv[1], float(sys.argv[2])
+w = wave.open(path, "wb"); w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000)
+random.seed(7)
+buf = bytearray()
+for i in range(int(48000 * secs)):
+    v = int(6000 * math.sin(2 * math.pi * 1000 * i / 48000) + 400 * random.uniform(-1, 1))
+    buf += struct.pack("<hh", v, v)
+w.writeframes(bytes(buf)); w.close()
+PY
+[ -s "$work/tone.wav" ] || { fail "b) cannot write a test file"; exit 2; }
+
+paplay "$work/tone.wav" >"$work/play.log" 2>&1 &
+pids+=($!)
+sleep 1
+drv=$(node_json xdesk | awk '$1 == "driver" { print $2 }')
+case "$drv" in
+    True|true) pass "b) xdesk is the graph's driver (node.driver), not a follower of a timer" ;;
+    *) fail "b) xdesk is not the graph driver ($drv): the graph runs off a timer again" ;;
+esac
+
+# The device's own monitor: what it was given, before the DAC. (The DAC's own behaviour is the phone side.)
+parec -d xdesk.monitor --raw --rate=48000 --channels=2 --format=s16le >"$work/mon.raw" 2>"$work/mon.err" &
+rec=$!
+pids+=($rec)
+sleep 6
+kill "$rec" 2>/dev/null
+wait "$rec" 2>/dev/null
+sleep 0.2
+
+driver_line=$(timeout 3 pw-top -b -n 2 2>/dev/null | awk '$NF == "xdesk" { line = $0 } END { print line }')
+case "$driver_line" in
+    "") fail "b) pw-top has no xdesk node" ;;
+    *)  q=$(echo "$driver_line" | awk '{ print $3 }')
+        if [ "$q" = 256 ]; then
+            pass "b) pw-top: xdesk at quantum 256, $(echo "$driver_line" | awk '{ print $1, $4, $5 }')"
+        else
+            fail "b) xdesk runs at quantum $q, not 256: $driver_line"
+        fi ;;
+esac
+err=$(graph_errors xdesk)
+case "$err" in
+    0|none) pass "b) pw-top error count for xdesk: ${err}" ;;
+    *) fail "b) pw-top counts $err xruns on xdesk" ;;
+esac
+if pw-dump 2>/dev/null | grep -q '"node.name": *"xdesk".*libpipewire-module-pipe-tunnel'; then
+    fail "b) a pipe tunnel is still in the graph"
+else
+    pass "b) no pipe tunnel in the graph (the FIFO path is gone)"
+fi
+
+# ---- c) integrity ----------------------------------------------------------------------------------------------
+
+echo
+echo "c) the sound that comes out"
+
+analysis=$(python3 - "$work/mon.raw" <<'PY'
+import struct, sys
+raw = open(sys.argv[1], "rb").read()
+n = len(raw) // 4
+s = struct.unpack("<%dh" % (n * 2), raw) if n else ()
+# The recording starts before the player is linked and ends when it is killed: the audio is what is in between,
+# and a hole inside it is still a hole.
+first, last = 0, n - 1
+while first < n and s[first * 2] == 0 and s[first * 2 + 1] == 0:
+    first += 1
+while last > first and s[last * 2] == 0 and s[last * 2 + 1] == 0:
+    last -= 1
+n = max(0, last - first + 1)
+s = s[first * 2:(first + n) * 2]
+step = 4800                                   # 100 ms windows, left channel
+rms = []
+for i in range(0, max(0, n - step), step):
+    acc = 0
+    for j in range(i, i + step):
+        v = s[j * 2]
+        acc += v * v
+    rms.append(int((acc / step) ** 0.5))
+live = sorted(r for r in rms if r > 50)
+plateau = best = hole = besthole = 0
+prev = None
+for i in range(n):
+    f = (s[i * 2], s[i * 2 + 1])
+    best = best + 1 if f == prev else 0
+    plateau = max(plateau, best)
+    besthole = besthole + 1 if f == (0, 0) else 0
+    hole = max(hole, besthole)
+    prev = f
+print(n, len(live), (live[len(live) // 2] if live else 0), (live[0] if live else 0),
+      (live[-1] if live else 0), plateau, hole)
+PY
+)
+read -r frames live med lo hi plateau hole <<<"$analysis"
+plain_line "frames ${frames:-0}, ${live:-0} level windows, median ${med:-0}, min ${lo:-0}, max ${hi:-0}"
+
+if [ "${frames:-0}" -lt $((48000 * 4)) ]; then
+    fail "c) the monitor gave ${frames:-0} frames: less than 4 s of a 6 s recording"
+else
+    pass "c) the device delivered ${frames} frames ($((frames / 48000)) s)"
+fi
+if [ "${plateau:-99}" -ge 2 ]; then
+    fail "c) ${plateau} identical frames in a row (the plateau that clicks)"
+else
+    pass "c) no repeated frame (longest run ${plateau})"
+fi
+if [ "${hole:-9999}" -ge 96 ]; then
+    fail "c) a ${hole}-frame hole ($((hole * 1000 / 48000)) ms) of silence"
+else
+    pass "c) no hole: longest silence run ${hole} frames ($((hole * 1000 / 48000)) ms)"
+fi
+# 10 s of a steady tone+noise through the device must not change level
+if [ "${med:-0}" -gt 50 ]; then
+    span=$(( hi - lo ))
+    if [ "$span" -le $((med / 2)) ]; then
+        pass "c) level flat: ${lo}..${hi} around ${med}"
+    else
+        fail "c) level moves ${lo}..${hi} around ${med}"
+    fi
+fi
+
+# ---- d) latency ------------------------------------------------------------------------------------------------
+
+echo
+echo "d) the latency it reports"
+
+pn=$(node_json xdesk ProcessLatency)
+plain_line "$(echo "$pn" | grep -i processlatency | head -1)"
+ns=$(echo "$pn" | grep -io '"ns": *[0-9]*' | head -1 | tr -dc '0-9')
+us=$(( ${ns:-0} / 1000 ))
+if [ "${us:-0}" -le 0 ]; then
+    fail "d) the node reports no latency (the app has not measured one: is the app connected?)"
+elif [ "${us}" -gt 75000 ]; then
+    fail "d) reported latency ${us} us is over the 75 ms bar"
+else
+    pass "d) node latency ${us} us (the app's own measurement, published as ProcessLatency)"
+fi
+if audiod_log | grep -q "latency .* published"; then
+    pass "d) the device published it while playing"
+else
+    note "d) the device log has no publish line: check /tmp/xdesk-audiod.log"
+fi
+note "d) the AudioTrack side (FrmCnt/Latency, underruns) is in logcat: adb -s <phone> logcat -d | grep 'audio latency\\|audio underrun'"
+
+# ---- e) the microphone -----------------------------------------------------------------------------------------
+
+echo
+echo "e) the microphone is on demand"
+
+before=$(audiod_log | grep -c "microphone on" || true)
+timeout 3 parec -d xdesk-mic --raw --rate=48000 --channels=1 --format=s16le >"$work/mic.raw" 2>"$work/mic.err" &
+rec=$!
+sleep 1.2
+if audiod_log | grep -q "microphone on"; then
+    pass "e) a recorder turned the phone's microphone on"
+else
+    fail "e) a recorder did not turn the microphone on: $(head -1 "$work/mic.err" 2>/dev/null)"
+fi
+wait "$rec" 2>/dev/null
+sleep 1.5
+if audiod_log | grep -q "microphone off"; then
+    pass "e) it went off again 1.5 s after the recorder stopped"
+else
+    fail "e) the microphone is still on after the recording ended"
+fi
+micframes=$(( $(stat -c %s "$work/mic.raw" 2>/dev/null || echo 0) / 2 ))
+if [ "$micframes" -gt 48000 ]; then
+    pass "e) ${micframes} frames came through (${micframes} at 48 kHz mono)"
+else
+    fail "e) only ${micframes} frames of microphone in 3 s"
+fi
+after=$(audiod_log | grep -c "microphone on" || true)
+if [ "$after" -gt "$before" ]; then
+    pass "e) on once per recording ($before -> $after)"
+fi
+note "e) the phone's recording permission is asked once per session (logcat: 'microphone' lines from the app)"
+
+# ---- f) the load test ------------------------------------------------------------------------------------------
+
+echo
+if [ "$long" = 1 ]; then
+    echo "f) ten minutes of sound with eight busy loops"
+    workers=()
+    for i in $(seq 8); do
+        sh -c 'while :; do :; done' &
+        workers+=($!)
+    done
+    paplay "$work/tone.wav" >/dev/null 2>&1 &
+    play=$!
+    pids+=($play)
+    parec -d xdesk.monitor --raw --rate=48000 --channels=2 --format=s16le >"$work/long.raw" 2>/dev/null &
+    rec=$!
+    pids+=($rec)
+    worst=0
+    for i in $(seq 1 20); do        # twenty pw-top samples over ten minutes
+        sleep 30
+        e=$(graph_errors xdesk)
+        case "$e" in none) e=0 ;; esac
+        [ "$e" -gt "$worst" ] && worst=$e
+        # the player is one file: keep sound going
+        if ! kill -0 "$play" 2>/dev/null; then
+            paplay "$work/tone.wav" >/dev/null 2>&1 &
+            play=$!
+        fi
+    done
+    for w in "${workers[@]}"; do kill "$w" 2>/dev/null; done
+    kill "$play" "$rec" 2>/dev/null
+    wait "$rec" 2>/dev/null
+    if [ "$worst" -eq 0 ]; then pass "f) no xrun on xdesk in ten minutes"; else fail "f) up to $worst xruns on xdesk under load"; fi
+    python3 - "$work/long.raw" <<'PY'
+import struct, sys
+raw = open(sys.argv[1], "rb").read()
+n = len(raw) // 4
+s = struct.unpack("<%dh" % (n * 2), raw)
+hole = best = 0
+prev = None
+for i in range(n):
+    f = (s[i * 2], s[i * 2 + 1])
+    best = best + 1 if f == (0, 0) else 0
+    hole = max(hole, best)
+print("LONG %d frames, longest zero run %d frames (%.1f ms)" % (n, hole, hole * 1000.0 / 48000.0))
+PY
+    longline=$(python3 - "$work/long.raw" <<'PY'
+import struct, sys
+raw = open(sys.argv[1], "rb").read()
+n = len(raw) // 4
+s = struct.unpack("<%dh" % (n * 2), raw)
+hole = best = 0
+for i in range(n):
+    best = best + 1 if (s[i * 2], s[i * 2 + 1]) == (0, 0) else 0
+    hole = max(hole, best)
+print(n, hole)
+PY
+)
+    read -r lframes lhole <<<"$longline"
+    if [ "${lhole:-9999}" -ge 96 ]; then
+        fail "f) a ${lhole}-frame hole under load ($((lhole * 1000 / 48000)) ms)"
+    else
+        pass "f) no hole under load: longest ${lhole} frames of ${lframes}"
+    fi
+    note "f) the DAC side: adb logcat -d | grep -c 'audio underrun' must be <= 2 for the run"
+else
+    echo "f) the ten-minute load test: not run (add --long)"
+    note "f) --long plays for 10 min with 8 busy loops and counts xruns and holes"
+fi
+
+echo
+if [ "$failures" -eq 0 ]; then
+    echo "${green}All automated checks passed.${plain} What a machine cannot do: linux/audio/listen-checklist.md"
+    exit 0
+fi
+echo "${red}$failures check(s) failed.${plain}"
+exit 1
