@@ -476,7 +476,7 @@ vendor WSI layer out of the instance - worth one rerun if a case fails inside `v
 |---|---|---|
 | A1 | BGRA8 AHB, 322x181 (a width that forces a padded stride), usage `CPU_READ|CPU_WRITE|GPU_SAMPLED`, written through `AHardwareBuffer_lock`, imported as `B8G8R8A8_UNORM` (`LINEAR`, `OPTIMAL` if that fails), sampled, read back | the frame the bridge would produce is sampleable on the vendor driver: design A works, nothing else is needed |
 | A2 | the same with RGBA8 / `R8G8B8A8_UNORM`, 320x180 | as A1, without the channel swap |
-| A3 | NV12 (`YCbCr_420_888`), imported as an external format with a sampler YCbCr conversion, plane values fixed and luma varying | NV12 is available for mpv's path (phase 2); SKIP means the ICD offers no external format |
+| A3 | NV12 (`YCbCr_420_888`), imported as an external format with a sampler YCbCr conversion, plane values fixed and luma varying | NV12 is available for a client that samples YUV directly: PASS on the vendor ICD (BT.601 limited, mean error 0/255) with the conversion bound as the spec requires, an immutable sampler. SKIP means the ICD offers no external format |
 | B  | `R8G8B8A8_UNORM` 320x180, `LINEAR`, host-visible, exported `OPAQUE_FD`; the pattern is written through `vkMapMemory`, the fd is `mmap`ed and compared, then the exporting image is sampled as a control | the fallback's producer half works and the fd is `mmap`-able, which the X server's `todGlamorPixmapFromFds` requires |
 | B1 | the same fd imported as an image on the same `VkDevice` | `VK_KHR_external_memory_fd` import works at all |
 | B2 | the same fd imported on a **second** `VkDevice` of the same ICD | the zink shape: producer and consumer are different devices, as the bridge and every GL client are |
@@ -486,10 +486,10 @@ Output is one block per case with the driver's own numbers (`describe()`, the na
 `summary` with PASS/FAIL/SKIP per case and a `verdict` line. Exit status 0 (all executed cases passed), 2 (a case
 failed), 3 (not the vendor driver, or no instance).
 
-Measured on Turnip (`Mesa 27.0.0-devel`, `b84f02a451`), which is what the managed SSH session draws with and which
-has no AHB extension at all: A1/A2/A3 SKIP, B1 and B2 PASS with 57600/57600 texels, `fd mmap` matching, so the
-harness, the export/import pair and the pixel comparison are exercised end to end. The AHB half needs the vendor
-session; that run is the one this probe exists for.
+Measured on Turnip (`Mesa 27.0.0-devel`, `b84f02a451`), which has no AHB extension at all: A1/A2/A3 SKIP, B1 and B2
+PASS with 57600/57600 texels, `fd mmap` matching, so the harness, the export/import pair and the pixel comparison are
+exercised end to end. Measured on the vendor ICD (the same binary, a vendor-enabled shell): A1, A2 **and A3** PASS,
+B1 and B2 PASS, exit 0 — that run is the one this probe exists for, and after the fixes above it needs no caveats.
 
 ## Design A, phase 1: the vendor driver's frames are AHardwareBuffers
 
@@ -497,9 +497,19 @@ The probe answered the one open question (`zc20/ahb.txt`): the vendor ICD import
 `BGRA_8888` AHB with usage `CPU_READ|CPU_WRITE|GPU_SAMPLED` and samples it back exactly — 58282/58282 texels at
 322x181 (a width that forces a padded stride, 1536 bytes a row) and 57600/57600 with `RGBA_8888`. `describe()`
 reported `stride=384 px` for 322 columns, `lock()` agreed with it, the AHB's `fd[0]` `mmap`s to the same pixels, and
-the import came out `B8G8R8A8_UNORM`, `tiling=LINEAR`, no GPU restart. NV12 crashed the probe itself (the
-`AHardwareBuffer_lockPlanes` struct layout in the probe is wrong, not the driver): that is phase 2's first fix, and
-nothing in phase 1 depends on it.
+the import came out `B8G8R8A8_UNORM`, `tiling=LINEAR`, no GPU restart.
+
+Its NV12 case crashed the probe itself on that run, and the reason was the probe: `AHardwareBuffer_Planes` is a
+`planeCount` followed by four `{void *data; uint32_t pixelStride; uint32_t rowStride;}` — the count was missing, so
+every field was read eight bytes early, and the two strides are in that order, not "stride then pixel stride". With
+both right (and a `_Static_assert` on the two sizes so a third mistake cannot be silent), the case now matters: the
+vendor ICD reports `externalFormat=0x287` for an NV12 AHB, imports it, and samples it through a
+`VkSamplerYcbcrConversion` with **BT.601 limited, mean error 0/255** — as long as the conversion is bound where the
+spec says it must be, as an **immutable** sampler in the descriptor set layout (a mutable combined-image-sampler
+binding makes the driver hand back the raw plane bytes: `(V, Y, U)`). It is also unclamped on the way out: the first
+texel, Y=10 U=90 V=200, comes back r=108 g=-50 b=-83, which is BT.601 limited arithmetic taken past 0. So the NV12
+external-format route exists on this driver — whether it is worth zink's cost is phase 2's question, and the answer
+the probe gives is about the driver, not about zink.
 
 What phase 1 does with that, in three pieces (all in `linux/chrome-zink/external-video` and `linux/hwvideo`):
 
@@ -599,9 +609,11 @@ other change to that file.
 
 ### What phase 1 does not do
 
-- **NV12 stays dma-heap** (mpv's zero-copy format): an NV12 AHB has no `VkFormat`, it imports as an external format
-  plus a sampler YCbCr conversion, and zink has no external-format image path. Phase 2, with the probe's
-  `lockPlanes` struct fixed first.
+- **NV12 stays dma-heap** (mpv's zero-copy format): the probe now shows the driver takes an NV12 AHB as an external
+  format with a sampler YCbCr conversion, but the conversion has to be an *immutable* sampler in the descriptor set
+  layout, and zink's descriptor sets exist to bind any sampler to any texture. Phase 2's note
+  (`vendor-ahb-design.md`) is about that cost, and about mpv's cheaper answer: an RGB32 (ARGB/BGRA) surface from the
+  bridge's own VPP, which is the path this phase already proves for Chrome.
 - **No implicit sync on this path.** The vendor ICD has no dma-buf fences and the AHB import carries none either: the
   producer's freedreno work and the consumer's sampling are ordered by KGSL's own timeline and by the frame already
   being complete when it is exported, exactly as with the dma-heap buffer today. If the numbers show tearing or a

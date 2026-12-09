@@ -63,12 +63,26 @@ typedef struct
 typedef struct
 {
    void *data;
-   uint32_t stride, pixel_stride;
+   uint32_t pixel_stride;
+   uint32_t row_stride;
 } ahb_plane;
+/* AHardwareBuffer_Planes (android/hardware_buffer.h, API 26): the plane count, then four plane descriptors.  Both
+ * mistakes this probe made on its first run are here: the count is the first member and is not optional (without it
+ * every field is read eight bytes early and plane[0].data is a pointer assembled from the count and padding), and the
+ * two strides are *pixelStride* then *rowStride* - the opposite of the order a name like "stride" invites.  Read the
+ * other way round, a 320-wide Y plane reports row stride 1 and pixel stride 320, and filling it writes past the
+ * mapping (zc20/ahb.txt: "planes 0: stride=394723328 pixelStride=113", exit=139). */
 typedef struct
 {
+   uint32_t plane_count;
    ahb_plane plane[4];
 } ahb_planes;
+/* The ABI above, checked at compile time rather than at the first write: a uint32 count, four bytes of padding to the
+ * pointer's alignment, and four 16-byte {void*, uint32, uint32} descriptors = 72 bytes on LP64.  android's struct is
+ * the same shape; the crash this probe began with was that assertion missing. */
+_Static_assert(sizeof(ahb_plane) == 16, "AHardwareBuffer_Plane is a pointer and two uint32");
+_Static_assert(sizeof(ahb_planes) == 72, "AHardwareBuffer_Planes is a count and four plane descriptors");
+_Static_assert(sizeof(ahb_desc) == 40, "AHardwareBuffer_Desc is 40 bytes");
 /* native_handle_t: fds first in data[], then ints. */
 typedef struct
 {
@@ -430,6 +444,12 @@ static VkResult sample_image(struct gpu *g, VkDevice device, VkCommandPool pool,
    bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
    bindings[0].descriptorCount = 1;
    bindings[0].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+   /* A Y'CBCR conversion is fixed at pipeline creation time: the spec says so for a sampler carrying
+    * VkSamplerYcbcrConversionInfo, and the only way to fix it is an immutable sampler here.  With a mutable binding the
+    * driver may sample the plane data as it is, which is what the first correct run over SSH looked like: the texel
+    * came back (V, Y, U) - the three plane bytes in order - instead of a converted colour. */
+   if (conversion)
+      bindings[0].pImmutableSamplers = &sampler;
    bindings[1].binding = 1;
    bindings[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
    bindings[1].descriptorCount = 1;
@@ -514,7 +534,7 @@ static VkResult sample_image(struct gpu *g, VkDevice device, VkCommandPool pool,
    *stage = "vkAllocateDescriptorSets";
    if ((result = vkAllocateDescriptorSets(device, &set_info, &set)) != VK_SUCCESS)
       return result;
-   VkDescriptorImageInfo image_info = {sampler, view, VK_IMAGE_LAYOUT_GENERAL};
+   VkDescriptorImageInfo image_info = {conversion ? VK_NULL_HANDLE : sampler, view, VK_IMAGE_LAYOUT_GENERAL};
    VkDescriptorBufferInfo descriptor_buffer = {buffer, 0, VK_WHOLE_SIZE};
    VkWriteDescriptorSet writes[2];
    memset(writes, 0, sizeof(writes));
@@ -922,6 +942,9 @@ static void case_ahb(struct gpu *g, const char *name, uint32_t hal_format, const
 
 static void ycbcr_to_rgb(int y, int u, int v, int full_range, int bt709, float rgb[3])
 {
+   /* Not clamped to [0, 1]: what the driver hands a compute shader that reads the image is its raw conversion, and
+    * Adreno's runs past the ends for strong chroma (a texel of Y=10 U=90 V=200 comes back with g = -50).  Clamping
+    * here would blame the driver for arithmetic it did right; the shader and the texture path clamp, this does not. */
    double luma = full_range ? y / 255.0 : (y - 16) / 219.0;
    double cb = full_range ? (u - 128) / 255.0 : (u - 128) / 224.0;
    double cr = full_range ? (v - 128) / 255.0 : (v - 128) / 224.0;
@@ -938,9 +961,9 @@ static void ycbcr_to_rgb(int y, int u, int v, int full_range, int bt709, float r
       g = luma - 0.344136 * cb - 0.714136 * cr;
       b = luma + 1.772 * cb;
    }
-   rgb[0] = (float)(r < 0 ? 0 : r > 1 ? 1 : r);
-   rgb[1] = (float)(g < 0 ? 0 : g > 1 ? 1 : g);
-   rgb[2] = (float)(b < 0 ? 0 : b > 1 ? 1 : b);
+   rgb[0] = (float)r;
+   rgb[1] = (float)g;
+   rgb[2] = (float)b;
    rgb[3] = 1.0f;
 }
 
@@ -986,27 +1009,67 @@ static void case_nv12(struct gpu *g, uint32_t width, uint32_t height)
    ahb_planes planes;
    memset(&planes, 0, sizeof(planes));
    int locked = ahb.lock_planes(handle, AHB_USAGE_CPU_WRITE_OFTEN, -1, NULL, &planes);
-   if (locked != 0 || !planes.plane[0].data)
+   if (locked != 0)
    {
       record(name, "FAIL", "AHardwareBuffer_lockPlanes returned %d", locked);
       ahb.release(handle);
       return;
    }
-   say("     planes    : 0: stride=%u pixelStride=%u 1: stride=%u pixelStride=%u", planes.plane[0].stride,
-       planes.plane[0].pixel_stride, planes.plane[1].stride, planes.plane[1].pixel_stride);
+   say("     planes    : %u", planes.plane_count);
+   for (uint32_t p = 0; p < planes.plane_count && p < 4; ++p)
+      say("                 %u: data=%p (+%ld) rowStride=%u pixelStride=%u", p, planes.plane[p].data,
+          planes.plane[p].data && planes.plane[0].data
+             ? (long)((uint8_t *)planes.plane[p].data - (uint8_t *)planes.plane[0].data)
+             : 0L,
+          planes.plane[p].row_stride, planes.plane[p].pixel_stride);
+   /* 2 planes: Y, then interleaved UV (U at +0, V at +1).  3 planes: Y, U, V, the last two a byte apart in one
+    * buffer - this platform reports U first (plane 1 at +1, plane 2 at +0).  Anything else is not a 4:2:0 layout this
+    * probe knows how to fill, and guessing at it would be the same mistake the plane count and the stride order were.
+    * plane[].data already points at the plane's first byte (it is adjusted for the crop rectangle), so only the two
+    * strides are applied here. */
+   if (planes.plane_count < 2 || planes.plane_count > 3 || !planes.plane[0].data || !planes.plane[1].data ||
+       (planes.plane_count == 3 && !planes.plane[2].data))
+   {
+      record(name, "FAIL", "AHardwareBuffer_lockPlanes gave %u plane(s), 2 or 3 expected", planes.plane_count);
+      ahb.unlock(handle, NULL);
+      ahb.release(handle);
+      return;
+   }
+   if (planes.plane_count == 2 && planes.plane[1].pixel_stride != 2)
+   {
+      record(name, "FAIL", "two planes and a chroma pixel stride of %u: not an interleaved NV12 UV plane",
+             planes.plane[1].pixel_stride);
+      ahb.unlock(handle, NULL);
+      ahb.release(handle);
+      return;
+   }
    for (uint32_t y = 0; y < height; ++y)
    {
-      uint8_t *row = (uint8_t *)planes.plane[0].data + (size_t)y * planes.plane[0].stride;
+      uint8_t *row = (uint8_t *)planes.plane[0].data + (size_t)y * planes.plane[0].row_stride;
       for (uint32_t x = 0; x < width; ++x)
          row[(size_t)x * planes.plane[0].pixel_stride] = pat_y(x, y);
    }
    for (uint32_t y = 0; y < height / 2; ++y)
    {
-      uint8_t *row = (uint8_t *)planes.plane[1].data + (size_t)y * planes.plane[1].stride;
-      for (uint32_t x = 0; x < width / 2; ++x)
+      const ahb_plane *u = &planes.plane[1];
+      uint8_t *urow = (uint8_t *)u->data + (size_t)y * u->row_stride;
+      if (planes.plane_count == 3)
       {
-         row[(size_t)x * planes.plane[1].pixel_stride] = NV12_U;
-         row[(size_t)x * planes.plane[1].pixel_stride + 1] = NV12_V;
+         const ahb_plane *v = &planes.plane[2];
+         uint8_t *vrow = (uint8_t *)v->data + (size_t)y * v->row_stride;
+         for (uint32_t x = 0; x < width / 2; ++x)
+         {
+            urow[(size_t)x * u->pixel_stride] = NV12_U;
+            vrow[(size_t)x * v->pixel_stride] = NV12_V;
+         }
+      }
+      else
+      {
+         for (uint32_t x = 0; x < width / 2; ++x)
+         {
+            urow[(size_t)x * u->pixel_stride] = NV12_U;
+            urow[(size_t)x * u->pixel_stride + 1] = NV12_V;
+         }
       }
    }
    ahb.unlock(handle, NULL);
