@@ -79,9 +79,16 @@ PY
 fi
 
 group "c) sockets: ss, /proc/net"
+# ss asks the kernel's SOCK_DIAG for its rows; Android's SELinux refuses an app that socket, so it reads /proc/net
+# instead (Burrow makes those files up from the sockets the guest bound and connected). One note, not one line per call.
+listen() { ss -ltn 2>/dev/null; }
 if ! command -v ss >/dev/null 2>&1; then
     bad "ss is not installed (xdesk-core Depends: iproute2)"
 elif ms 2 ss -ltn; then
+    case $out in
+    *"Cannot open netlink socket"*)
+        note "SOCK_DIAG is refused to an app (SELinux), so ss reads /proc/net/tcp{,6}: the guest's own sockets, made up by Burrow" ;;
+    esac
     if printf '%s\n' "$out" | grep -q ":$port "; then
         ok "ss -ltn in ${last} ms, with sshd on $port"
     else
@@ -114,7 +121,7 @@ if command -v python3 >/dev/null 2>&1; then
         bad "a server on 127.0.0.1 in the guest does not answer from the guest"
     fi
     if command -v ss >/dev/null 2>&1; then
-        if ss -ltn | grep -q '127.0.0.1:18080'; then
+        if listen | grep -q '127.0.0.1:18080'; then
             ok "it listens on 127.0.0.1 only, as bound"
         else
             bad "the test server is not on 127.0.0.1:18080"
@@ -126,8 +133,8 @@ else
     note "python3 missing: the loopback test was not run"
 fi
 note "the same port is reachable from Android's side (loopback is shared, by design); the check for another host is the panel's SSH row, not this script"
-if command -v ss >/dev/null 2>&1 && ss -ltn | grep -qE '(^|[^0-9])(0\.0\.0\.0|\*|\[::\]):'; then
-    note "a listener is on every address: $(ss -ltn | awk '$4 ~ /^(0\.0\.0\.0|\*|\[::\])/ {print $4}' | tr '\n' ' ')(the SSH LAN switch puts sshd there)"
+if command -v ss >/dev/null 2>&1 && listen | grep -qE '(^|[^0-9])(0\.0\.0\.0|\*|\[::\]):'; then
+    note "a listener is on every address: $(listen | awk '$4 ~ /^(0\.0\.0\.0|\*|\[::\])/ {print $4}' | tr '\n' ' ')(the SSH LAN switch puts sshd there)"
 fi
 
 group "e) Android's HTTP proxy"
@@ -251,7 +258,7 @@ for p in $app_ports; do
     fi
 done
 if command -v ss >/dev/null 2>&1; then
-    wide=$(ss -ltn | awk '$4 ~ /^(0\.0\.0\.0|\*|\[::\]):/ {split($4, a, ":"); print a[length(a)]}' | sort -u | tr '\n' ' ')
+    wide=$(listen | awk '$4 ~ /^(0\.0\.0\.0|\*|\[::\]):/ {split($4, a, ":"); print a[length(a)]}' | sort -u | tr '\n' ' ')
     if [ -n "$wide" ]; then
         note "ports listening on every address: $wide (allowed: $port with the LAN switch on)"
     fi
