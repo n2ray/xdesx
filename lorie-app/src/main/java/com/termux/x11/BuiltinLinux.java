@@ -563,9 +563,6 @@ final class BuiltinLinux {
         writeAsset("xdesk-session");
         // The desktop runs as xdesk (xdesk-asuser says how; sudo comes with xdesk-core)
         writeAsset("xdesk-asuser");
-        // `xdesk` in the desktop: the X-side input method (INPUT.md §5.2) and what the App reads from it
-        writeAsset("xdesk");
-        writeAsset("xdesk-vkbd.c");
         ProcessBuilder s = new ProcessBuilder(containerCmd("/usr/local/bin/xdesk-session", "XDESK_APPS_ONLY=" + (appsOnly ? 1 : 0)));
         s.environment().remove("LD_PRELOAD");
         s.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(new File(logDir(), "session.log")));

@@ -269,16 +269,6 @@ if [ "${XDESX_SHARED_X:-0}" = 1 ] && [ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/u
     xdg-user-dirs-update
 fi
 
-# The X-side input method the user asked for with `xdesk ime start` (INPUT.md §5.2): the session's own programs get
-# the input module and the X modifier, so a GTK/Qt program started from the desktop menu composes with fcitx5 too.
-# Without the file the session stays exactly as it was: no module, no X modifier, the phone's own input method only.
-if [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/xdesk/ime" ]; then
-    export XMODIFIERS=@im=fcitx GTK_IM_MODULE=fcitx QT_IM_MODULE=fcitx SDL_IM_MODULE=fcitx
-fi
-# A layout the user chose with `xdesk keyboard layout de-nodeadkeys`: XDesk's X starts as us every time.
-if [ -s "${XDG_CONFIG_HOME:-$HOME/.config}/xdesk/keyboard-layout" ] && command -v setxkbmap >/dev/null 2>&1; then
-    setxkbmap "$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/xdesk/keyboard-layout")" 2>/dev/null || true
-fi
 # Keep one GTK sidebar entry for the Burrow binding; preserve other user bookmarks.
 bookmarks="${XDG_CONFIG_HOME:-$HOME/.config}/gtk-3.0/bookmarks"
 phone_uri=file:///mnt/phone
