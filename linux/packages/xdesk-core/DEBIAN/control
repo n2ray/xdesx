@@ -4,7 +4,7 @@ Architecture: arm64
 Maintainer: n2ray <n2ray@users.noreply.github.com>
 Section: misc
 Priority: optional
-Depends: perl-base, passwd, util-linux, dpkg (>= 1.19), ca-certificates, curl, libstdc++6, libc6, libgcc-s1, libdrm2, libxcb1, libxrandr2, libx11-6, libx11-xcb1, libxcb-dri3-0, libxcb-glx0, libxcb-present0, libxcb-randr0, libxcb-shm0, libxcb-sync1, libxcb-xfixes0, libxext6, libxshmfence1, libxxf86vm1, libexpat1, libwayland-client0, libdisplay-info3, libllvm22, libpci3, libsensors5, zlib1g, libzstd1, pipewire, wireplumber, pipewire-pulse, pipewire-v4l2, python3, libglib2.0-bin, xfce4-terminal
+Depends: perl-base, passwd, util-linux, dpkg (>= 1.19), ca-certificates, curl, libstdc++6, libc6, libgcc-s1, libdrm2, libxcb1, libxrandr2, libx11-6, libx11-xcb1, libxcb-dri3-0, libxcb-glx0, libxcb-present0, libxcb-randr0, libxcb-shm0, libxcb-sync1, libxcb-xfixes0, libxext6, libxshmfence1, libxxf86vm1, libexpat1, libwayland-client0, libdisplay-info3, libllvm22, libpci3, libsensors5, zlib1g, libzstd1, pipewire, wireplumber, pipewire-pulse, pipewire-v4l2, python3, libglib2.0-bin, xfce4-terminal, iproute2, git, python3-venv, nodejs, npm
 Description: XDesk's built-in Ubuntu: what it needs to run inside the XDesk app
  The user xdesk (the desktop's, with a sudo that works without setuid), PipeWire
  for sound, the phone's microphone and camera (the app starts it), python3 for

@@ -138,10 +138,23 @@ final class BuiltinLinuxPage {
         fillSsh();
 
         LinearLayout keep = s.section(content, c.getString(R.string.xd_bl_upkeep));
-        s.infoRow(keep, c.getString(R.string.xd_bl_space), null,
-            usageMb < 0 ? "…" : c.getString(R.string.xd_bl_space_mb, usageMb));
+        s.infoRow(keep, c.getString(R.string.xd_bl_space),
+            usageMb < 0 ? null : c.getString(R.string.xd_bl_space_mb, usageMb),
+            c.getString(R.string.xd_bl_space_free, BuiltinLinux.size(bl.freeBytes(bl.rootfs))));
+        // The shared folder is a second volume on the same phone, with the same limits: what a copy into it costs is
+        // what /data has left (survey 5.3, gap 4).
+        s.infoRow(keep, "/mnt/xdesx", null,
+            c.getString(R.string.xd_bl_space_free_note, BuiltinLinux.size(bl.freeBytes(XdesxFiles.sharedRoot(c)))));
         s.linkRow(keep, c.getString(R.string.xd_bl_log), c.getString(R.string.xd_bl_log_note), "", this::showLog);
         if (idle) {
+            // The one thing an uninstall cannot take with it: a copy of /home/xdesk on the phone's own storage.
+            s.linkRow(keep, c.getString(R.string.xd_bl_backup), c.getString(R.string.xd_bl_backup_note), "",
+                () -> new Thread(() -> {
+                    java.io.File dir = bl.backupHome();
+                    String text = dir != null ? dir.getPath() : c.getString(R.string.xd_bl_backup_failed);
+                    new android.os.Handler(android.os.Looper.getMainLooper())
+                        .post(() -> android.widget.Toast.makeText(c, text, android.widget.Toast.LENGTH_LONG).show());
+                }, "xdesk-home-backup").start());
             s.linkRow(keep, c.getString(R.string.xd_bl_reset), c.getString(R.string.xd_bl_reset_note), "", () ->
                 s.confirm(c.getString(R.string.xd_bl_reset_confirm_title), c.getString(R.string.xd_bl_reset_confirm),
                     c.getString(R.string.xd_bl_reset_action), SettingsUi.LEVEL_STOP, () -> { bl.reset(true); measureLater(); }));
@@ -209,7 +222,10 @@ final class BuiltinLinuxPage {
             for (java.net.NetworkInterface ni : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
                 if (!ni.isUp() || ni.isLoopback()) continue;
                 for (java.net.InetAddress a : java.util.Collections.list(ni.getInetAddresses())) {
-                    if (!(a instanceof java.net.Inet4Address) || a.isLinkLocalAddress()) continue;
+                    // sshd listens on both families when it listens at all (:: covers v4 too): a global v6 address is
+                    // as reachable as a v4 one, and the panel said IPv4 only (survey 6.1).
+                    if (a.isLinkLocalAddress() || a.isLoopbackAddress() || a.isMulticastAddress()) continue;
+                    if (!(a instanceof java.net.Inet4Address) && !(a instanceof java.net.Inet6Address)) continue;
                     sb.append("\n").append(ni.getName().startsWith("tun") ? "Tailscale " : ni.getName() + " ")
                         .append(a.getHostAddress());
                 }

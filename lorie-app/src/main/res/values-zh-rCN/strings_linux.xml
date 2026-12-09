@@ -28,8 +28,14 @@
     <string name="xd_bl_upkeep">维护</string>
     <string name="xd_bl_space">占用空间</string>
     <string name="xd_bl_space_mb">%1$d MB</string>
+    <string name="xd_bl_space_free">%1$s 可用</string>
+    <string name="xd_bl_space_free_note">/mnt/xdesx 可用 %1$s</string>
+    <string name="xd_bl_no_space">空间不足：需要 %1$d MB（镜像、与旧系统并存的新系统，以及旧系统），当前可用 %2$d MB。请清理手机空间后重试。</string>
     <string name="xd_bl_log">日志</string>
     <string name="xd_bl_log_note">xdesx、X 服务器和桌面的</string>
+    <string name="xd_bl_backup">备份我的文件</string>
+    <string name="xd_bl_backup_note">把 /home/xdesk 复制到手机存储：重置会保留，卸载 xdesx 则不会</string>
+    <string name="xd_bl_backup_failed">无法复制主目录：手机上找不到可写位置</string>
     <string name="xd_bl_reset">重置系统，保留我的文件</string>
     <string name="xd_bl_reset_note">系统回到刚装好的样子，/home/xdesk 里的文件保留。不用重新下载</string>
     <string name="xd_bl_reset_confirm_title">重置系统？</string>

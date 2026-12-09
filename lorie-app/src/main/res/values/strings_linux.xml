@@ -28,8 +28,14 @@
     <string name="xd_bl_upkeep">Upkeep</string>
     <string name="xd_bl_space">Space used</string>
     <string name="xd_bl_space_mb">%1$d MB</string>
+    <string name="xd_bl_space_free">%1$s free</string>
+    <string name="xd_bl_space_free_note">%1$s free on /mnt/xdesx</string>
+    <string name="xd_bl_no_space">Not enough space: %1$d MB needed (the image, the new system beside the old one, and the old one), %2$d MB free. Free space on the phone and install again.</string>
     <string name="xd_bl_log">Logs</string>
     <string name="xd_bl_log_note">xdesx\'s, the X server\'s and the desktop\'s</string>
+    <string name="xd_bl_backup">Back up my files</string>
+    <string name="xd_bl_backup_note">Copies /home/xdesk to the phone\'s storage: a reset keeps it, an uninstall of xdesx does not</string>
+    <string name="xd_bl_backup_failed">Could not copy the home: no writable place on the phone</string>
     <string name="xd_bl_reset">Reset the system, keep my files</string>
     <string name="xd_bl_reset_note">The system goes back to how it was installed; /home/xdesk stays. No download</string>
     <string name="xd_bl_reset_confirm_title">Reset the system?</string>

@@ -41,8 +41,13 @@ PubkeyAuthentication yes
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitEmptyPasswords no
+MaxAuthTries 3
+LoginGraceTime 20
 UsePAM $PAM
-StrictModes no
+# The home is XDesk's own directory tree and its modes mean what they say (0700 for ~/.ssh, 0600 for keys), so the
+# checks that refused logins under one shared uid are on. A file Burrow reports as root's is root's here: the guest's
+# ids are emulated (README, "Ids"), and sshd runs as root for them.
+StrictModes yes
 AuthorizedKeysFile $KEYS
 PidFile /run/sshd.pid
 X11Forwarding no
