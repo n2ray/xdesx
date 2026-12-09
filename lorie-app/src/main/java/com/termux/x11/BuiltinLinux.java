@@ -992,9 +992,11 @@ final class BuiltinLinux {
         boolean launchClient = "/usr/local/bin/xdesk-launch".equals(script);
         File shared = launchClient ? null : XdesxFiles.sharedRoot(c);
         // The phone's GPU where a Linux program looks for one: /dev/dri/renderD128 and the sysfs tree that makes it a
-        // PCI display device (DriBindings). A session that draws through the vendor driver keeps its own stack, and a
-        // launch client only writes to the session's FIFO - neither has anything to do with the node.
-        if (!launchClient && !vendorSession && DriBindings.phoneGpu()) {
+        // PCI display device (DriBindings), whichever Vulkan driver the session draws with: finding the GPU is not
+        // drawing with it, and libpci (xdesk-core's Depends) makes Chrome's GPU process exit when /sys/bus/pci cannot be
+        // read. The vendor driver's probe and a launch client (which only writes to the session's FIFO) need no node.
+        boolean vendorProbe = desktop != null && VENDOR_PROBE.equals(script);
+        if (!launchClient && !vendorProbe && DriBindings.phoneGpu()) {
             try (InputStream dri = c.getAssets().open("linux/prepare-dri.sh")) {
                 DriBindings.add(cmd, base, home, dri);
             } catch (InterruptedException e) {
