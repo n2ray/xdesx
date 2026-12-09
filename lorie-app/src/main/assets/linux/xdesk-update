@@ -5,7 +5,7 @@
 # xdesx also supplies Ubuntu's on-demand GTK file chooser for application-only sessions. The
 # rest of the system (Ubuntu, Mesa) is the user's apt upgrade. A newer app may need a newer xdesk-core, never the
 # other way: xdesk-core does not know the app's version.
-NEED=28   # = Version in linux/packages/xdesk-core/DEBIAN/control when this app needs it
+NEED=29   # = Version in linux/packages/xdesk-core/DEBIAN/control when this app needs it
           # (20: the Mesa tarball's own libraries, libLLVM.so.22.1 among them, are xdesk-core's Depends;
           #  21: libpci3, which is how a browser's own GPU scan finds the node Burrow presents, so that video decodes
           #  without --hardware-video-device-path;
@@ -16,7 +16,8 @@ NEED=28   # = Version in linux/packages/xdesk-core/DEBIAN/control when this app 
           #  cannot answer its DRM match, which a Turnip session needs for GL (and for gbm_bo_import) at all;
           #  27: one Mesa - the VA-API driver is the system Mesa's own, in libva's directory (linux/hwvideo/build-mesa.sh);
           #  28: the fd -> AHardwareBuffer table is libgallium's own (Mesa xdesk8, src/util/xdesk_ahb.c) and
-          #  libxdesk-ahbfd.so is gone - an older core's file is simply not loaded any more)
+          #  libxdesk-ahbfd.so is gone - an older core's file is simply not loaded any more;
+          #  29: Mesa xdesk9 - the VA driver needs no environment; MOZ_SHM_NO_SEALS, no MOZ_DRM_DEVICE)
 SRC=/etc/apt/sources.list.d/xdesk.sources
 KEY=/usr/share/keyrings/xdesk-archive.asc
 REPO_URL=https://n2ray.github.io/xdesk-apt
