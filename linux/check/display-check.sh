@@ -78,7 +78,10 @@ driver_name() {
 # a) The one Mesa: libva's driver and the GL driver are one file.
 echo
 echo "a) one Mesa"
-gl_driver=$(readlink -f "$L"/libgallium-*.so 2>/dev/null | head -1)
+# The GL driver is what dri/zink_drv_video.so resolves to - the name Mesa's loader loads for zink, in either session -
+# not the first libgallium-*.so in the directory: Ubuntu's own Mesa may still be beside the tarball's.
+gl_driver=$(readlink -f "$L/dri/zink_drv_video.so" 2>/dev/null)
+[ -e "$gl_driver" ] || gl_driver=$(ls -1 "$L"/libgallium-*.so 2>/dev/null | sort -V | tail -1)
 if [ -z "$gl_driver" ] || [ ! -e "$gl_driver" ]; then
     fail "a) no libgallium in $L: the system Mesa (xdesk-gpu) is not installed"
 else
@@ -94,11 +97,11 @@ else
         fi
     done
     [ "$mesa_ok" -eq 1 ] && pass "a) libva's two names and the GL driver are one libgallium"
-    # The GLES the one build must have (c) is compiled into that file; ask the build's own record first.
-    if grep -aq -- '-DHAVE_OPENGL_ES_2=1' "$gl_driver" 2>/dev/null; then
+    # The GLES the one build must have (c) is compiled into that file; a build without it has no GLSL ES compiler.
+    if grep -aq 'OpenGL ES GLSL ES' "$gl_driver" 2>/dev/null; then
         pass "a) the driver was built with OpenGL ES"
     else
-        note "a) cannot read the build flag out of the driver (stripped); es2_info below is the runtime answer"
+        note "a) the driver carries no GLSL ES compiler: a build without -Dgles2?"
     fi
 fi
 
@@ -201,6 +204,10 @@ echo
 echo "f) VA-API"
 if ! command -v vainfo >/dev/null; then
     note "f) vainfo is missing: sudo apt install vainfo"
+elif [ -z "$display" ]; then
+    # libva picks a display of its own to probe and these fail without one; the same calls in the desktop's terminal are
+    # what this asserts.
+    note "f) no DISPLAY: skipped (run this in the desktop's terminal)"
 else
     if ( unset LIBVA_DRIVER_NAME LIBVA_DRIVERS_PATH; timeout 30 vainfo >"$work/vainfo.log" 2>&1 ); then
         pass "f) vainfo answered with no LIBVA_* set ($(grep -c 'VAProfile' "$work/vainfo.log") profiles)"
