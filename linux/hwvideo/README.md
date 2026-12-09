@@ -360,7 +360,8 @@ Two things in the log are red herrings and one is real:
   lists `/dev`: Chrome and Firefox find the node through libdrm's sysfs walk (`/sys/class/drm`, bound), which works.
   The probe would find no V4L2 device in the container either way, so a made-up listing would only hide the note.
 - `vaapitest: VA-API test failed: failed to open renderDeviceFD` is `open()` of the path Firefox's *glxtest* recorded.
-  It is not `MOZ_DRM_DEVICE` (that one is for `DMABufDevice` and the decoder); glxtest takes the path from the EGL
+  It is not `MOZ_DRM_DEVICE` (that one was for `DMABufDevice` and the decoder, and is gone with Mesa xdesk9: the EGL
+  device is the render node Firefox should use); glxtest takes the path from the EGL
   display's device (`EGL_DRM_DEVICE_FILE_EXT` / `EGL_DRM_RENDER_NODE_FILE_EXT`, `toolkit/xre/gfxtest/glxtest.cpp`),
   resolves it through `drmGetDevices2` and records it as `DRM_RENDERDEVICE`. With no device recorded the path is
   empty and the child prints exactly this. The pieces work in isolation on this build: `egldev.c` (surfaceless)
@@ -1310,3 +1311,45 @@ imports with a DRM format modifier (`setup_image_pnext`, `VK_IMAGE_TILING_DRM_FO
 byte 0 of the image. VLC's probe creates both EGLImages and the picture is what would show it, so the check says
 "hardware" and the screen says whether it is right; the fix, if it is wrong, is a zink patch that imports a linear
 dma-buf at a plane offset, and it needs a phone run to verify.
+
+## Round 33: the driver's behaviour is its default (Mesa xdesk9)
+
+Beta.26's display-check h) failed in both sessions with nothing after the colon, while the same call over SSH answered
+`VAAPI_SUPPORTED TRUE`. Two separate facts, and the second was the interesting one:
+
+- **The check could not pass.** `vaapitest` answers in key/value pairs on separate lines (`VAAPI_SUPPORTED` then
+  `TRUE`), and h) grepped `VAAPI_SUPPORTED=TRUE`. The value was always on the next line, so a working test read as a
+  FAIL - the same mistake round 30 fixed for `DRM_RENDERDEVICE` in the same block. h) now parses the pairs (one
+  function, `gfxtest_pairs`, for both probes), prints the codec mask, and on failure prints gfxtest's own log - which
+  `vaapitest` writes through `log()`, output that only appears with `MOZ_GFX_DEBUG=1`, so the reason (`vaInitialize
+  failed N`, the driver's error) is part of the FAIL now.
+- **Why SSH and the desktop differed was the environment, and it should not have.** Every switch `xdesk-session`
+  exported for the driver was a property of this device: the bridge is the decoder libva's driver has here, the GPU is
+  KGSL, the X server answers DRI3, the VPP has to wait for the producer's fence, a spaced NV12 surface is one dma-buf,
+  and Chrome's AV1 OBUs are what the daemon decodes. `va-bridge-defaults.patch` makes each one the driver's default and
+  deletes the lookups (`tva_bridge_active()` and the KGSL/EGL/GLX decisions now ask the device, `access("/dev/kgsl-3d0")`,
+  not the environment). Measured on the phone, xdesk9's libgallium unpacked in `~/cbt/r33/m`, with `LIBVA_DRIVERS_PATH`
+  as the only variable - no `LIBVA_DRIVER_NAME`, no `TERMUX_VA_*`:
+
+```
+env -u LIBVA_DRIVER_NAME -u TERMUX_VA_BRIDGE -u TERMUX_VA_GPU_BACKEND \
+    LIBVA_DRIVERS_PATH=$HOME/cbt/r33/m/usr/lib/aarch64-linux-gnu/dri \
+    /usr/lib/firefox/gfxtest vaapi -d /dev/dri/renderD128      # VAAPI_SUPPORTED TRUE, codecs 14128
+# the installed xdesk8 driver, the same way: no answer at all (vaInitialize failed 2)
+# vainfo --display drm --device /dev/dri/renderD128: "Trying to open .../kgsl_drv_video.so", va_openDriver() returns 0
+# eglinfo -B -p surfaceless on the same libgallium: Adreno (TM) 830v1 without an override, zink/Turnip with
+#   MESA_LOADER_DRIVER_OVERRIDE=zink - what the desktop gets either way
+```
+
+`xdesk-session` still exports two things, and only two: `LIBVA_DRIVER_NAME=termuxva` (libva takes its driver's name from
+its display, and an X display has none to give - the X11 path is what mpv, VLC and GStreamer use) and
+`MOZ_SHM_NO_SEALS` for Firefox. `MOZ_DRM_DEVICE=/dev/kgsl-3d0` is gone from the session and from xdesk-core's
+`/etc/environment`: glxtest records the render node from the EGL device (`/dev/dri/renderD128`, in beta.26's own log,
+with the override set), and that is the device Firefox's `DMABufDevice` and decoder should use - the override could only
+name the same node a second way.
+
+An empty `LIBVA_DRIVER_NAME=` reports nothing at all, and it is libva's, not the driver's: the variable is not the
+driver's *name* to libva unless it is set, an empty one makes it `dlopen("_drv_video.so")`, and `vaInitialize` answers
+`-1` before any Mesa code runs. `vaapitest` logs that line only with `MOZ_GFX_DEBUG=1`, which is why it looked like a
+crash; h) now prints it either way.
+
