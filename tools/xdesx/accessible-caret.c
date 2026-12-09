@@ -117,6 +117,14 @@ static int stale_window(Display *d, XErrorEvent *e) {
     return 0;
 }
 
+// The accessibility bus is D-Bus-activated by the session bus, which starts the helper in the same breath: a bus that is
+// not there yet is asked again after a moment. atspi_init() latches, so it can only be called once the bus answers.
+static gboolean connect_bus(void) {
+    if (atspi_get_a11y_bus()) return TRUE;
+    g_usleep(2 * G_USEC_PER_SEC);
+    return atspi_get_a11y_bus() != NULL;
+}
+
 int main(void) {
     trace = g_getenv("XDESX_CARET_TRACE") != NULL;
     display = XOpenDisplay(NULL);
@@ -125,7 +133,7 @@ int main(void) {
         g_printerr("no X display %s\n", name ? name : "(unset)");
         return 1;
     }
-    if (atspi_init() != 0) {
+    if (!connect_bus() || atspi_init() != 0) {
         // The accessibility bus is D-Bus-activated by the session bus: no session, no caret.
         g_printerr("no AT-SPI accessibility bus\n");
         return 1;
@@ -141,6 +149,7 @@ int main(void) {
         g_printerr("the accessibility registry took no event listener\n");
         return 1;
     }
+    g_printerr("listening for caret events\n");
     atspi_event_main();
     return 0;
 }
