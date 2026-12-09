@@ -45,7 +45,7 @@ Connect a monitor with a USB-C to HDMI cable or dock, and open **XDesk**. The ph
 ### Then add what you want
 
 - [Linux desktops](#linux-desktops-with-termux), through Termux, added in **Add device › Linux**
-- [Mac windows and the Mac desktop](#mac), paired as a device, and [a Mac as the big screen](#mac)
+- [Mac windows and the Mac desktop](#mac), paired as a device, and [a Mac as the big screen](#mac); or a Mac's own desktop through macOS's Screen Sharing, with nothing installed on the Mac
 - [Another Android device as the display](#wireless-display), over Wi-Fi with XDesk Receiver
 - [Any browser as the display](#web-display)
 - A car through Android Auto, parked only (see [What you get](#what-you-get))
