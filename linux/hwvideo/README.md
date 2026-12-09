@@ -547,7 +547,7 @@ or `=1` overrides the gate, which is also how the A/B below is run from one bina
    `b67039566476`, now eleven patches). The release workflow's vendor-video job uploads `out/video/`; the app's bundle
    id changes with it (`xdesx-gpu-env` unpacks `video/backend/termuxva_drv_video.so` and reflinks it to
    `graphics/libgallium`).
-2. **The system Mesa, as xdesk3** — `sh linux/hwvideo/build-system-gl.sh out` (pin `b84f02a451`, now twelve patches;
+2. **The system Mesa, as xdesk4** — `sh linux/hwvideo/build-system-gl.sh out` (pin `b84f02a451`, now twelve patches;
    `REVISION` is already `xdesk3`), then the release, then `MESA_ID`/`MESA_URL`/`MESA_SHA` in
    `linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu` (the README section above says how). Without this the *system*
    libgallium has no AHB import and a client that loads it (anything not started from the session) still refuses the
