@@ -1,0 +1,109 @@
+# Lifecycle and install: what keeps the desktop alive, and what may end it
+
+Two subsystems, one question each: *what may Android do to a running desktop*, and *what happens when an install is
+interrupted*. This page is the map; the code it describes is `Background`, `XdeskWake`, `InstallService`,
+`SystemHealth`, `BuiltinLinux`, and the two acceptance scripts in `linux/check/`.
+
+## Who may (re)start what
+
+| Event | What runs | Why |
+|---|---|---|
+| The user starts the desktop | `BuiltinLinux.start()`; `desktop_wanted=true` is saved | — |
+| The user stops it (page, notification) | `stop()`; `desktop_wanted=false` | The user's decision is not undone by anything |
+| The screen has been off for 30 min and nothing of the user's runs, no SSH | `stop()` with a "user stop" stamp; `desktop_wanted=false` | An unused X session held 400 MB and a 5 fps draw loop (survey 8.3, gap 4) |
+| The X server dies mid-session | Reported to the UI (≤5 s), **never restarted** | Restarting a dying X hides the bug behind a black screen (bc5943b7, f1ad882e) |
+| Android kills the app (cleaner, memory, phantom processes); then the app starts again | `resumeAfterKill()`: the desktop starts again, an interrupted install continues | One relaunch restores the session (must-have 8d). Only when `desktop_wanted` is still set — a stop or an idle end cleared it |
+| `am broadcast … --es cmd start` (adb) | `start()` | The acceptance scripts' way in |
+
+`stoppedByUserRecently()` (20 s window, kept from 0.3.8) is what tells a deliberate end from a crash, and
+`resumeAfterKill` never starts a desktop the user ended.
+
+## The two Android exemptions (`Background`)
+
+A phone's defaults kill a desktop that nobody is looking at, in two independent ways.
+
+1. **Doze / app standby.** A foreground service keeps the process alive, but Doze suspends the network and the app's
+   jobs, which stops downloads and updates. The exemption is the system's own battery-optimisation one, asked for with
+   one dialog (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`); the app only ever *reads* whether it is in force
+   (`PowerManager.isIgnoringBatteryOptimizations`).
+2. **Android's child-process limit** ("phantom process killer", Android 12+). Every process the app starts is a
+   *phantom process* to ActivityManager (it is in the app's cgroup, but AMS never started it). When the device has more
+   than `ActivityManagerConstants.MAX_PHANTOM_PROCESSES` of them — **32 by default, for all apps together** — the
+   surplus is `SIGKILL`ed, least important app's first (`PhantomProcessList.trimPhantomProcessesIfNecessary`, AOSP 16).
+   A desktop with a browser has 40 or more. There are two exemption paths, and which one the phone uses depends on the
+   ROM:
+
+   | Path | Where | Honoured by |
+   |---|---|---|
+   | `device_config put activity_manager max_phantom_processes 2147483647` (+ `set_sync_disabled_for_tests persistent`) | shell user only; the app asks its own shell server (`IShellServer.run`) | AOSP 12+ **and HyperOS/MIUI/ColorOS/MagicOS/OriginOS**, which ignore the setting below |
+   | `settings put global settings_enable_monitor_phantom_procs 0` | app, with `WRITE_SECURE_SETTINGS` (granted by `ShellServer`); the Developer options switch writes the same key | AOSP 12L+; **not read on HyperOS** (often `null`) |
+
+   The app applies the `device_config` path first, which leaves `settings_enable_monitor_phantom_procs` exactly as the
+   ROM had it — the 1.0 bar asks for a phone with that setting untouched. The global setting is a fallback for ROMs
+   where `device_config` is not reachable (no shell server: a Shizuku user whose server is down). The result is read
+   back, and `Background.childProcesses()` reports `ON`/`OFF`/`UNKNOWN` from what the system actually says.
+
+   Where the app cannot do it (no shell, refused), the page opens Developer options at AOSP's switch and says so. The
+   user sees one screen: **devices › built-in Linux › Background & power**.
+
+## The wake lock (`XdeskWake`)
+
+One `PARTIAL_WAKE_LOCK` named `xdesk:work`, with named reasons: `INSTALL` (an install or reset is writing to disk),
+`TRANSFER` (a download is in flight), `AUDIO` (an `AudioTrack` is actually playing), `KEEP_AWAKE` (the user's switch in
+the running notification, for SSH). Nothing else holds the CPU: a desktop that merely runs does not, so with the screen
+off the phone reaches `mWakefulness=Asleep` (must-have 8c), while a download or a download's install keeps it awake
+instead of pausing at 40%.
+
+`LinuxService`'s old private wake lock is now `KEEP_AWAKE` in the same place, so `dumpsys power` has one answer and
+`linux/check/lifecycle-check.sh` item c can assert "no wake lock of xdesk with the screen off" without exceptions.
+
+## Install, update, reset
+
+- **Under a foreground service.** `InstallService` (type `specialUse`) runs from the first byte of the download to the
+  end of the core install, holds `INSTALL`, and shows a cancel action. Without it the process is frozen when the user
+  looks at another app, and a 437 MB download dies at the read timeout.
+- **Refused before the work starts**, each with its own words and code (`BuiltinLinux.errorCode()`):
+  `space` (needs ≈ image + 4.1 GB unpacked + core, `StatFs` on the app's files), `network` (no network that can reach
+  the internet and no cached image), `checksum` (pinned SHA-256), `core` (the repository has no xdesk-core as new as
+  the app needs — `xdesk-update` exit 4), `unpack` (anything else).
+- **A cached image is hashed once**, and the answer is written next to it (`<image>.sha256`): a reset after a damaged
+  download used to unpack the damage.
+- **Resumable across a kill.** The partial file (`<image>.r2.part`) survives, `install_pending` is saved, and the next
+  app start continues from the byte reached (`download: resuming at N MB` in `xdesk.log`).
+- **A killed update cannot leave a half-configured dpkg.** Before an install and before every start, the app writes
+  `xdesk-repair` into the system and runs it as root (`dpkg --configure -a`, then `apt-get -f install` when needed); a
+  marker in `/var/lib/xdesk/installing` and `dpkg --audit` are what make it run. The install's own deadline was raised
+  from 5 to 15 minutes, and the process is stopped with `TERM` first so dpkg stops at a package boundary.
+- **The version skew is loud.** `xdesk-update` prints `xdesk-update: result=up-to-date|updated|repo-behind found=N
+  need=N`, and the app reads it into its status line (`core_found=`, `core_need=`). `linux/check/check-need.sh` fails a
+  release whose `NEED` is ahead of the tree's `xdesk-core` (`--published` also checks the repository).
+- **Reset == fresh, home kept.** The page's reset is `reset(true)`: image re-unpacked, core reinstalled, `/home/xdesk`
+  untouched; `linux/check/install-check.sh --reset` compares the home and the package count before and after.
+
+## Reading it from adb
+
+The debug receiver (`io.github.n2ray.xdesk.BUILTIN_LINUX`) is registered in **release** builds too: it asks for
+`android.permission.INTERACT_ACROSS_USERS_FULL`, which only shell and the system hold, and the acceptance scripts have
+no other way in.
+
+```sh
+A="-s <serial> shell"
+adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd status   # logcat -s BuiltinLinux
+adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd start
+adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd install --ez start 1   # install, then a desktop
+adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd update    # xdesk-update, exit and versions logged
+adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd repair    # finish an interrupted dpkg
+adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd kill-x    # kill only the X server
+adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd background # apply + verify the exemptions
+adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd clear-cache
+```
+
+`cmd status` logs one line (`Log.i("BuiltinLinux", "status …")`) with everything a must-have needs:
+
+```
+state= installed= error= wanted= pending= desktop= browser= procs= rss_mb= interactive= wake= battery= phantom= limit=
+cpu= core_found= core_need= pkgs= core= dpkg_bad= dpkg_journal= mesa= gpu= home= apk=
+```
+
+`linux/check/lifecycle-check.sh` and `linux/check/install-check.sh` read it, and each of their items names the
+must-have it stands for.

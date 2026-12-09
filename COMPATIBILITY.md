@@ -12,7 +12,7 @@ Use this page to look up a symptom, the devices tested and a workaround for inst
 sudo apt install --no-install-recommends xdg-desktop-portal xdg-desktop-portal-gtk
 ```
 
-If APT cannot locate the packages, run `sudo apt update` and try again. Save your Linux work, then choose **Global Settings → Linux → Restart Ubuntu**. The tested SolidCraft session displayed the chooser after restarting Ubuntu. / 如果 APT 找不到包，先运行 `sudo apt update`。保存 Linux 应用里的工作，再到「通用设置 → Linux → 重启 Ubuntu」。实测重启后即可打开文件选择框。
+If APT cannot locate the packages, run `sudo apt update` and try again. Save your Linux work, then end the desktop and start it again (stop it from its notification, or in xdesx: devices › built-in Linux › stop, then start). The tested SolidCraft session displayed the chooser after restarting Ubuntu. / 如果 APT 找不到包，先运行 `sudo apt update`。保存 Linux 应用里的工作，然后结束桌面再重新启动（通知栏里停止，或在 xdesx 的设备 › 内置 Linux 里先停止再启动）。实测重启后即可打开文件选择框。
 
 ## SolidCraft flickers behind the chooser · 移动鼠标时 SolidCraft 左侧闪花屏
 
