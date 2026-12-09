@@ -102,7 +102,14 @@ fi
 echo
 echo "a) a desktop that runs while the app is in the background"
 if [ "$guest" = 1 ]; then
-    note "a) needs adb (dumpsys): run it from the host"
+    # Inside the desktop: the container's side of "the session is alive". The Android side (foreground service, home
+    # button) needs adb and is worth nothing here.
+    alive=""
+    for p in xfce4-panel xfwm4; do pgrep -x "$p" >/dev/null 2>&1 && alive="$alive $p"; done
+    if [ -n "$alive" ]; then pass "a) the desktop's own processes run:$alive"
+    else fail "a) no panel and no window manager: the desktop is not running"; fi
+    [ -e /tmp/.X11-unix/X1 ] && pass "a) the X server's socket is there (/tmp/.X11-unix/X1)"
+    note "a) the foreground service, a desktop in the background and a browser: run it from the host with adb"
 else
     state=$(f "$s" state)
     start_desktop
@@ -148,6 +155,9 @@ fi
 # ---- b) the exemptions, verified, and how they are in force ----------------------------------------------------
 echo
 echo "b) what Android may do to a session in the background"
+if [ "$guest" = 1 ]; then
+    note "b) needs adb (settings, device_config, deviceidle): run it from the host — this is the must-have that fails on a stock phone"
+else
 flag=$(shell settings get global settings_enable_monitor_phantom_procs | tr -d '\r')
 limit=$(shell device_config get activity_manager max_phantom_processes | tr -d '\r')
 echo "     settings_enable_monitor_phantom_procs=${flag:-null}  activity_manager.max_phantom_processes=${limit:-null}" | evidence
@@ -175,6 +185,7 @@ if [ "$guest" = 0 ]; then
         ON) pass "b) the app agrees: it reads the exemptions itself and says ON" ;;
         *) fail "b) the app reads child processes as ${phantom:-?}: it must say ON when the system says so" ;;
     esac
+fi
 fi
 
 # ---- c) screen off is a real idle -----------------------------------------------------------------------------
@@ -295,6 +306,17 @@ fi
 # ---- f) the clocks are read at every start --------------------------------------------------------------------
 echo
 echo "f) the CPU clocks"
+if [ "$guest" = 1 ]; then
+    # Readable in the container too (/sys is the phone's): the caps themselves, without the app's answer
+    caps=""
+    for c in 0 6 7; do
+        m=$(cat "/sys/devices/system/cpu/cpu$c/cpufreq/scaling_max_freq" 2>/dev/null)
+        t=$(cat "/sys/devices/system/cpu/cpu$c/cpufreq/cpuinfo_max_freq" 2>/dev/null)
+        [ -n "$m" ] && [ -n "$t" ] && caps="$caps cpu$c $((m / 1000))/$((t / 1000))"
+    done
+    if [ -n "$caps" ]; then note "f) clock caps right now:$caps (the app's own report needs adb)"
+    else note "f) no cpufreq here (the kernel does not expose it): run it from the host"; fi
+else
 caps=$(f "$s" cpu)
 case $caps in
     ""|unknown) fail "f) the app does not read the CPU clocks at a start" ;;
@@ -303,6 +325,7 @@ case $caps in
     full*) pass "f) read at the last start: ${caps//:/ }" ;;
     *) note "f) cpu=$caps" ;;
 esac
+fi
 
 # ---- g) the background soak -----------------------------------------------------------------------------------
 echo
