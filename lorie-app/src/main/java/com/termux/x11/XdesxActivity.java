@@ -387,7 +387,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
 
     private void refreshPhysicalPointer(int id) {
         InputDevice d=InputDevice.getDevice(id);
-        boolean real=d!=null && !d.isVirtual() && d.isExternal() && !"xdesx Touchpad".equals(d.getName()) &&
+        boolean real=d!=null && !d.isVirtual() && d.isExternal() && !DesktopMouse.ours(d) &&
                 (d.supportsSource(InputDevice.SOURCE_MOUSE) || d.supportsSource(InputDevice.SOURCE_TOUCHPAD) ||
                  d.supportsSource(InputDevice.SOURCE_MOUSE_RELATIVE));
         if (real) physicalPointers.add(id); else physicalPointers.remove(id);
