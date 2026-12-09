@@ -115,6 +115,45 @@ jobs:
         name: vendor-runtime
         path: ${{ runner.temp }}/xdesx-vendor-v1.tgz
 
+  burrow-runtime:
+    runs-on: ubuntu-24.04-arm
+    steps:
+    - uses: actions/checkout@v7
+    - name: The pin, from jniLibs/burrow.lock (the one place it is written)
+      id: pin
+      run: |
+        . lorie-app/src/main/jniLibs/burrow.lock
+        printf 'repository=%s\ncommit=%s\nsha256=%s\n' "$repository" "$commit" "$sha256" >> "$GITHUB_OUTPUT"
+    - uses: actions/checkout@v7
+      with:
+        repository: ${{ steps.pin.outputs.repository }}
+        ref: ${{ steps.pin.outputs.commit }}
+        path: build/burrow-src
+        persist-credentials: false
+    # The toolchain the binary was first built with, and the one the lock's sha256 is a statement about: Ubuntu 24.04's
+    # own clang 18.1.3 and LLD 18.1.3 (`lld` is the package that puts ld.lld where -fuse-ld=lld finds it).
+    - name: Toolchain
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y --no-install-recommends clang-18 lld-18 lld make
+        clang-18 --version | head -1
+        ld.lld --version
+    - name: Build, and check it is the pinned bytes
+      env:
+        SHA256: ${{ steps.pin.outputs.sha256 }}
+        COMMIT: ${{ steps.pin.outputs.commit }}
+      run: |
+        cd build/burrow-src
+        test "$(git rev-parse HEAD)" = "$COMMIT"
+        make CC=clang-18
+        echo "$SHA256  burrow" | sha256sum -c -
+        install -D -m 755 burrow "$GITHUB_WORKSPACE/lorie-app/src/main/jniLibs/arm64-v8a/libburrow.so"
+    - uses: actions/upload-artifact@v7
+      with:
+        name: burrow-runtime
+        path: lorie-app/src/main/jniLibs/arm64-v8a/libburrow.so
+        if-no-files-found: error
+
   chrome-caret-test:
     runs-on: ubuntu-latest
     steps:
@@ -138,7 +177,7 @@ jobs:
         '
 
   release:
-    needs: [guest-caret, chrome-caret-test, vendor-runtime, vendor-glx, vendor-video, sdl2-runtime]
+    needs: [burrow-runtime, guest-caret, chrome-caret-test, vendor-runtime, vendor-glx, vendor-video, sdl2-runtime]
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
@@ -171,6 +210,10 @@ jobs:
         cc="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang"
         "$cc" -std=c11 -O2 -fPIE -pie -Wl,-z,max-page-size=16384 -I"$src/common" "$src/daemon/termux-va.c" \
           -o lorie-app/src/main/jniLibs/arm64-v8a/libtermux_va.so -lmediandk -llog -landroid
+    - uses: actions/download-artifact@v7
+      with:
+        name: burrow-runtime
+        path: lorie-app/src/main/jniLibs/arm64-v8a
     - name: Version
       env:
         INPUT: ${{ inputs.version }}
@@ -221,6 +264,12 @@ jobs:
         key: xdesx-pkgs-${{ hashFiles('tools/xdesx/packages.lock.json') }}
     - name: Install decoration rasterizer
       run: python3 -c "from PIL import Image" || python3 -m pip install Pillow==11.3.0
+    - name: The runtime in the APK is the pinned build
+      # burrow-runtime put it there, and this job does not start without that job's artifact: the file is no longer in
+      # the repository, so nothing else can stand in for it.
+      run: |
+        . lorie-app/src/main/jniLibs/burrow.lock
+        echo "$sha256  lorie-app/src/main/jniLibs/arm64-v8a/libburrow.so" | sha256sum -c -
     - name: Build
       env:
         XDESK_KEYSTORE_PASSWORD: ${{ secrets.XDESK_KEYSTORE_PASSWORD }}

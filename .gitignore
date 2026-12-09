@@ -42,4 +42,7 @@ app/.cxx/*
 .agent-tmp/
 
 /lorie-app/src/main/jniLibs/arm64-v8a/libxd*.so
+# Built by the workflows (release.yml and debug_build.yml, job burrow-runtime), from the pin in
+# lorie-app/src/main/jniLibs/burrow.lock: an APK in CI cannot be built without that job's artifact
+/lorie-app/src/main/jniLibs/arm64-v8a/libburrow.so
 /lorie-app/src/main/assets/xdesx/runtime.zip

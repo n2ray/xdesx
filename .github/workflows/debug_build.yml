@@ -20,8 +20,49 @@ permissions:
   contents: write
   
 jobs:
+  burrow-runtime:
+    # The release workflow's job (release.yml, burrow-runtime), for a debug APK: libburrow.so is built, not committed
+    # (lorie-app/src/main/jniLibs/burrow.lock is the one place the commit and its sha256 are written), so both
+    # workflows build it the same way from the same pin.
+    runs-on: ubuntu-24.04-arm
+    steps:
+    - uses: actions/checkout@v7
+    - name: The pin, from jniLibs/burrow.lock (the one place it is written)
+      id: pin
+      run: |
+        . lorie-app/src/main/jniLibs/burrow.lock
+        printf 'repository=%s\ncommit=%s\nsha256=%s\n' "$repository" "$commit" "$sha256" >> "$GITHUB_OUTPUT"
+    - uses: actions/checkout@v7
+      with:
+        repository: ${{ steps.pin.outputs.repository }}
+        ref: ${{ steps.pin.outputs.commit }}
+        path: build/burrow-src
+        persist-credentials: false
+    - name: Toolchain
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y --no-install-recommends clang-18 lld-18 lld make
+        clang-18 --version | head -1
+        ld.lld --version
+    - name: Build, and check it is the pinned bytes
+      env:
+        SHA256: ${{ steps.pin.outputs.sha256 }}
+        COMMIT: ${{ steps.pin.outputs.commit }}
+      run: |
+        cd build/burrow-src
+        test "$(git rev-parse HEAD)" = "$COMMIT"
+        make CC=clang-18
+        echo "$SHA256  burrow" | sha256sum -c -
+        install -D -m 755 burrow "$GITHUB_WORKSPACE/lorie-app/src/main/jniLibs/arm64-v8a/libburrow.so"
+    - uses: actions/upload-artifact@v7
+      with:
+        name: burrow-runtime
+        path: lorie-app/src/main/jniLibs/arm64-v8a/libburrow.so
+        if-no-files-found: error
+
   build:
     name: "Build"
+    needs: [burrow-runtime]
     runs-on: ubuntu-latest
     steps:
     - name: Clone repository
@@ -29,6 +70,10 @@ jobs:
       with:
         submodules: false
         fetch-depth: 1
+    - uses: actions/download-artifact@v7
+      with:
+        name: burrow-runtime
+        path: lorie-app/src/main/jniLibs/arm64-v8a
     - name: Validation
       uses: gradle/actions/wrapper-validation@v6.4.1
 

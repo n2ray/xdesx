@@ -1,14 +1,60 @@
 `arm64-v8a/libburrow.so` is Burrow, the container runtime of XDesk's built-in Linux (GPL-3.0), built from
-branch feat/upstream-port f484cb7 of https://github.com/n2ray/burrow (afc0df8 plus upstream RickyTr99/burrow 0b35981 /proc mounts, f9ed279 + 746e8ea netlink routes and the host name, 3835435 recv past the filter, part of e0ba63e; sha256 e7f30514; on top of afc0df8, merging feat/dri-render-node ddae571: 93d7aa6, which brought: the phone's GPU node
-presented as a DRM render node the guest can discover - `/dev/dri/renderD128` opening `/dev/kgsl-3d0`, one identity (`226:128`) in
-`stat`, `fstat`, `statx` and the directory listing of the node and all its aliases, the host keeping the real one, over the small
-sysfs tree the app prepares (render node, DRM class link, PCI bus, device IDs, uevent) so that libdrm's own enumeration - and a
-browser's - finds it; `kcmp(KCMP_FILE)` answered from `F_DUPFD_QUERY` for the caller's own descriptors or from the host's `kcmp`,
-and as an error rather than a guess otherwise; parent components of a guest path resolved across bindings; a link in a binding
-kept whole only where links are faked; the tests on Python 3.14. On top of what 2fea1d0 brought: symlink-free directories memoised under walked bindings; guest ptrace attach refused; robust futexes recovered without ptrace, with a recovery log; paths with .. tidied after a proven directory; the guest gets every CPU its cgroup allows; semop keeps its sets mapped; hard links faked without asking the kernel on a device that refused one; without openat2 (Android) a path's first symlink and its resolution remembered, validated by one lstat; paths through a Wine prefix's dosdevices/c: resolved from the longest symlink-free directory; guest paths of costly traps sampled into the statistics file; sendto without a destination not trapped; a chain's second-to-last unlink collapses it at once; with --robust only shared or fixed mmaps, munmap and mremap trapped, madvise not, mprotect only for PROT_EXEC; untrapped syscalls decided from their number alone, so the kernel's seccomp cache skips the filter; without --robust the mmap family is not trapped; a hard link of a symlink made as a symlink, so a hard-link copy no longer breaks relative symlinks; cheaper emulated hard links and slow path walks; no sigaltstack switch per trap when the guest has none; supervised robust futexes with pinned task identities and verified Steam socket ownership; guest signals delivered at the trapped syscall, also around the calls that wait; openat2 without a resolve; written file mappings made executable; bwrap's sandboxes without kernel namespaces, with kept paths (-k) a loopback for --unshare-net and descriptors kept across pivot_root; hard links of the bound home kept in its own store; interface ioctls on Unix sockets; compiled with clang 18.1.3 and LLD 18.1.3 in an AArch64 Ubuntu 24.04 VM). ddae571 adds nothing to the runtime: it keeps the render node's names to
-colon-free binding roots in the prepared tree, runs the dri tests - the whole DRM facade, stock libdrm's enumeration included - as part of
-the suite, and makes burrow-lab's check.sh fail there instead of skipping. That tree's own
-suite passes here (burrow-lab's check.sh: 331 ok, 0 fail in each of android, linux and robust), and the binary builds byte for byte
-from it (sha256 b46bc233; the same bytes 86c1cc3 builds).
-It is a program, not a library: the `lib*.so` name puts it in the app's native library directory, the one place
-an app may run a program from.
+`n2ray/burrow` at the commit `burrow.lock` pins. It is a program, not a library: the `lib*.so` name puts it in the
+app's native library directory, the one place an app may run a program from.
+
+**It is not in this repository.** The release workflow builds it (job `burrow-runtime`,
+`.github/workflows/release.yml`) and the release job cannot start without that artifact - it is downloaded into this
+directory, checked against the lock's sha256, and packed into the APK; the debug workflow builds it the same way.
+`burrow.lock` is the one place the pin is written: the commit, the sha256 that build must produce, and the toolchain
+it is a statement about.
+
+## Building it by hand
+
+The bytes are reproducible, so this is the whole of it, in a native arm64 Ubuntu 24.04 with its own clang 18 and
+lld 18 (`apt install clang-18 lld-18 lld make`; the `lld` package is what puts `ld.lld` where `-fuse-ld=lld` finds
+it):
+
+```
+git clone https://github.com/n2ray/burrow && cd burrow && git checkout <commit from burrow.lock>
+make CC=clang-18
+sha256sum burrow                                   # must equal burrow.lock's sha256
+install -D -m 755 burrow <this repository>/lorie-app/src/main/jniLibs/arm64-v8a/libburrow.so
+```
+
+An APK built without the file has no container runtime for the built-in Linux; the workflows are what guarantee one,
+and a local `assembleStandaloneRelease` needs it put there first.
+
+## The source it is built from
+
+`9c7f7fb` is the merge of `feat/upstream-port` into `n2ray/burrow` (PR #26), tree-identical to `f484cb7` - the tree
+the phone's binary came from. On top of upstream RickyTr99/burrow: `afc0df8` plus `0b35981` /proc mounts, `f9ed279` +
+`746e8ea` netlink routes and the host name, `3835435` recv past the filter, part of `e0ba63e`; and, merged from
+`feat/dri-render-node` as `ddae571`:
+
+- the phone's GPU node presented as a DRM render node the guest can discover - `/dev/dri/renderD128` opening
+  `/dev/kgsl-3d0`, one identity (`226:128`) in `stat`, `fstat`, `statx` and the directory listing of the node and all
+  its aliases, the host keeping the real one, over the small sysfs tree the app prepares (render node, DRM class link,
+  PCI bus, device IDs, uevent) so that libdrm's own enumeration - and a browser's - finds it;
+- `kcmp(KCMP_FILE)` answered from `F_DUPFD_QUERY` for the caller's own descriptors or from the host's `kcmp`, and as
+  an error rather than a guess otherwise; parent components of a guest path resolved across bindings; a link in a
+  binding kept whole only where links are faked; the tests on Python 3.14.
+
+On top of what `2fea1d0` brought: symlink-free directories memoised under walked bindings; guest ptrace attach refused;
+robust futexes recovered without ptrace, with a recovery log; paths with `..` tidied after a proven directory; the guest
+gets every CPU its cgroup allows; `semop` keeps its sets mapped; hard links faked without asking the kernel on a device
+that refused one; without `openat2` (Android) a path's first symlink and its resolution remembered, validated by one
+`lstat`; paths through a Wine prefix's `dosdevices/c:` resolved from the longest symlink-free directory; guest paths of
+costly traps sampled into the statistics file; `sendto` without a destination not trapped; a chain's second-to-last
+`unlink` collapses it at once; with `--robust` only shared or fixed `mmap`s, `munmap` and `mremap` trapped, `madvise`
+not, `mprotect` only for `PROT_EXEC`; untrapped syscalls decided from their number alone, so the kernel's seccomp
+cache skips the filter; without `--robust` the `mmap` family is not trapped; a hard link of a symlink made as a
+symlink, so a hard-link copy no longer breaks relative symlinks; cheaper emulated hard links and slow path walks; no
+`sigaltstack` switch per trap when the guest has none; supervised robust futexes with pinned task identities and
+verified Steam socket ownership; guest signals delivered at the trapped syscall, also around the calls that wait;
+`openat2` without a resolve; written file mappings made executable; bwrap's sandboxes without kernel namespaces, with
+kept paths (`-k`) a loopback for `--unshare-net` and descriptors kept across `pivot_root`; hard links of the bound home
+kept in its own store; interface ioctls on Unix sockets.
+
+That tree's own suite passes (burrow-lab's `check.sh`: 331 ok, 0 fail in each of android, linux and robust), and it
+builds byte for byte: `e7f30514…` from `9c7f7fb` / `f484cb7` in the 24.04 arm64 environment above, which is the
+binary the phone has been running and the hash `burrow.lock` holds.
