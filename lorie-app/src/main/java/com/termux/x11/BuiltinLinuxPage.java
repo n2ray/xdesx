@@ -137,6 +137,8 @@ final class BuiltinLinuxPage {
 
         fillSsh();
 
+        fillBackground();
+
         LinearLayout keep = s.section(content, c.getString(R.string.xd_bl_upkeep));
         s.infoRow(keep, c.getString(R.string.xd_bl_space), null,
             usageMb < 0 ? "…" : c.getString(R.string.xd_bl_space_mb, usageMb));
@@ -216,6 +218,69 @@ final class BuiltinLinuxPage {
             }
         } catch (java.net.SocketException ignored) { }
         return sb.toString();
+    }
+
+    /**
+     * "Background &amp; power": the two things Android is allowed to do to a desktop nobody is looking at, what happens
+     * without them, and one tap each to remove them. It also says what the phone's governor is doing to the clocks, read
+     * at the last start — the difference between a slow desktop and a throttled one.
+     */
+    private void fillBackground() {
+        LinearLayout bg = s.section(content, c.getString(R.string.xd_bl_background));
+        if (Background.batteryExempt(c)) {
+            s.infoRow(bg, c.getString(R.string.xd_bl_battery), c.getString(R.string.xd_bl_battery_note),
+                c.getString(R.string.xd_bl_battery_on));
+        } else {
+            s.linkRow(bg, c.getString(R.string.xd_bl_battery), c.getString(R.string.xd_bl_battery_note),
+                c.getString(R.string.xd_bl_battery_off), this::askBatteryExemption);
+        }
+        Background.State children = Background.childProcesses(c);
+        String value = c.getString(children == Background.State.ON ? R.string.xd_bl_children_on
+                : children == Background.State.OFF ? R.string.xd_bl_children_off : R.string.xd_bl_children_unknown);
+        s.linkRow(bg, c.getString(R.string.xd_bl_children), c.getString(R.string.xd_bl_children_note), value,
+            this::applyChildProcessExemption);
+        String caps = Background.cpuCaps();
+        s.infoRow(bg, c.getString(R.string.xd_bl_cpu), c.getString(R.string.xd_bl_cpu_note),
+            caps.startsWith("capped") ? c.getString(R.string.xd_bl_cpu_capped, caps.substring(7))
+                : caps.startsWith("full") ? c.getString(R.string.xd_bl_cpu_full, caps.substring(5).trim())
+                : c.getString(R.string.xd_bl_cpu_unknown));
+        long[] load = Background.load(c);
+        s.infoRow(bg, c.getString(R.string.xd_bl_procs), c.getString(R.string.xd_bl_procs_note),
+            load[0] + " · " + load[1] + " MB");
+    }
+
+    private void askBatteryExemption() {
+        if (c instanceof android.app.Activity) Background.requestBatteryExemption((android.app.Activity) c);
+        else try {
+            c.startActivity(new android.content.Intent(
+                    android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (RuntimeException e) {
+            android.widget.Toast.makeText(c, R.string.xd_bl_children_failed, android.widget.Toast.LENGTH_LONG).show();
+        }
+        // The dialog answers later; the row is right again when the page is opened next
+    }
+
+    /**
+     * Removes Android's child-process limit the ways the ROMs allow: {@code device_config} through the shell server
+     * (HyperOS and the other Chinese ROMs, which ignore the setting and leave it untouched), then AOSP's setting. The
+     * result is read back, not assumed; when the phone refuses, Developer options is opened at the switch.
+     */
+    private void applyChildProcessExemption() {
+        new Thread(() -> {
+            StringBuilder detail = new StringBuilder();
+            Background.State after = Background.applyChildProcessExemption(c, detail);
+            content.post(() -> {
+                fill();
+                if (after == Background.State.ON) {
+                    android.widget.Toast.makeText(c, R.string.xd_bl_children_applied, android.widget.Toast.LENGTH_LONG).show();
+                } else {
+                    android.widget.Toast.makeText(c, R.string.xd_bl_children_failed, android.widget.Toast.LENGTH_LONG).show();
+                    try { c.startActivity(Background.developerOptions().addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); }
+                    catch (RuntimeException ignored) { }
+                }
+            });
+        }, "xdesx-child-processes").start();
     }
 
     private void measureLater() {

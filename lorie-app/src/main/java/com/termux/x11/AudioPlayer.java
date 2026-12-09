@@ -4,6 +4,7 @@ import android.media.AudioAttributes;
 import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
+import android.content.Context;
 import android.os.Build;
 import android.os.ParcelFileDescriptor;
 import android.system.ErrnoException;
@@ -75,6 +76,9 @@ final class AudioPlayer {
     private int preferredId = NO_DEVICE, reroutes, loggedRoute = NO_DEVICE;
     private long lastRouteCheck;
     private volatile AudioTrack track;
+    private final Context context;
+    /** Whether sound is playing now: the state XdeskWake's AUDIO reason follows. */
+    private boolean audioWake;
     private volatile java.io.Closeable connection;
     private final Thread thread;
 
@@ -90,10 +94,23 @@ final class AudioPlayer {
         this.socket = socket;
         this.port = port;
         this.route = route;
+        this.context = route.context();
         thread = new Thread(new Runnable() {
             @Override public void run() { loop(); }
         }, "xdesk-audio");
         thread.start();
+    }
+
+    /**
+     * Sound is playing: the CPU stays awake, or a phone that would otherwise sleep makes it stutter. Held only while a
+     * track actually plays (XdeskWake), so a silent desktop never keeps the phone up — and it is one of the two
+     * reasons the acceptance check allows with the screen off.
+     */
+    private void setAudioWake(boolean playing) {
+        if (playing == audioWake) return;
+        audioWake = playing;
+        if (playing) XdeskWake.on(context, XdeskWake.Reason.AUDIO);
+        else XdeskWake.off(context, XdeskWake.Reason.AUDIO);
     }
 
     /** Another X server shows now (XServers): its sound from now on. The loop connects again, through it. */
@@ -104,6 +121,7 @@ final class AudioPlayer {
 
     void close() {
         running = false;
+        setAudioWake(false);
         thread.interrupt();
         java.io.Closeable c = connection;
         if (c != null) try { c.close(); } catch (IOException ignored) { }
@@ -342,6 +360,8 @@ final class AudioPlayer {
                     long inFrames = 0, rateSince = 0;
                     long silent = 0, lastRead = 0, window = 0, steady = 0;
                     while (running) {
+                        // Sound playing or not, once per read: the AUDIO wake lock follows the track, not the session
+                        setAudioWake(playing);
                         if (quiet(poll)) {
                             // PipeWire writes nothing while its sink is idle: the track would play underruns for good
                             if (playing || written > 0) {

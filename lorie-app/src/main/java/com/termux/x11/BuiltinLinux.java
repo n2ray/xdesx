@@ -7,6 +7,7 @@ import android.content.pm.ApplicationInfo;
 import android.net.ConnectivityManager;
 import android.net.LinkProperties;
 import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.os.Handler;
 import android.os.Looper;
 import android.system.ErrnoException;
@@ -55,12 +56,23 @@ final class BuiltinLinux {
     private static final String MIRROR_URL = "https://dl.xdesx.app/ubuntu/" + IMAGE_REVISION + "/" + IMAGE;
     private static final long IMAGE_BYTES = 436854983L;
     private static final String IMAGE_SHA256 = "eff2e8500d8eb9295e7ce4ca01ce3366898fd9a8401466ef48dda436513d4872";
+    /** The unpacked image plus xdesk-core's packages: what an install needs free, measured on the test phone (4.1 GB). */
+    private static final long IMAGE_UNPACKED_BYTES = 4_100_000_000L;
+    private static final long CORE_BYTES = 300_000_000L;
+    /** Written next to a checked image, so 437 MB is hashed once and not at every start. */
+    private static final String MARK_SHA = ".sha256";
+    /** In the rootfs, in the guest's /var/lib/xdesk: an install or update is (or was) writing to dpkg's database. */
+    private static final String MARK_INSTALLING = "var/lib/xdesk/installing";
     static final String IMAGE_URL = "https://github.com/n2ray/xdesx/releases/download/xdesx-ubuntu-apps-" + IMAGE_REVISION + "/" + IMAGE;
     private static final String X_NAME = "xdesk-builtin-x";
     private static final String DISPLAY = ":1";
     /** termux-va's MediaCodec service, packaged as a "library" so it is installed executable. */
     private static final String VIDEO_HELPER = "libtermux_va.so";
     private static final String PREFS = "builtin_linux", PREF_GPU = "gpu";
+    /** An install was started and is not finished: this process died, or the phone did. Resumed at the next start. */
+    private static final String PREF_INSTALL_PENDING = "install_pending";
+    /** The user wants a desktop: it comes back by itself after the app was killed (never after a stop or a crash). */
+    private static final String PREF_DESKTOP_WANTED = "desktop_wanted";
     /** SSH access (docs/design-ssh-access.md in n2ray/xdesk-linux): on or off, also from the network, the public keys. */
     private static final String PREF_SSH = "ssh", PREF_SSH_LAN = "ssh_lan", PREF_SSH_KEYS = "ssh_keys";
     boolean xdesx() { return "io.github.n2ray.xdesx".equals(c.getPackageName()); }
@@ -68,6 +80,10 @@ final class BuiltinLinux {
     private static final int X_WAIT_MS = 20000;
     /** xdesk-update: how long a start waits for the system's XDesk package (it starts the desktop either way) */
     private static final long UPDATE_WAIT_MS = 5 * 60 * 1000;
+    /** An install's core step gets longer: five minutes could cut dpkg in the middle of configuring packages. */
+    private static final long INSTALL_UPDATE_WAIT_MS = 15 * 60 * 1000;
+    /** xdesk-repair: finishing an interrupted dpkg (seconds when there is nothing to do). */
+    private static final long REPAIR_WAIT_MS = 3 * 60 * 1000;
 
     enum State { NOT_INSTALLED, INSTALLING, STOPPED, STARTING, RUNNING, STOPPING }
 
@@ -81,6 +97,11 @@ final class BuiltinLinux {
     final File base, rootfs, home, cache;
     private volatile State state;
     private volatile String progress, error;
+    /**
+     * Which of the reasons a check can tell apart: space, network, checksum, core, unpack. The panel shows the words,
+     * the log and linux/check/install-check.sh read the code, so "it failed" is never the only thing anybody knows.
+     */
+    private volatile String errorCode;
     private volatile boolean busy;
     private volatile boolean downloading, downloadCancelled;
     private HttpURLConnection downloadConnection;
@@ -132,8 +153,10 @@ final class BuiltinLinux {
     private static boolean debugRegistered;
 
     /**
-     * For testing over adb: am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd install|start|stop|reset|state.
-     * Only the shell and the system hold the permission the receiver asks for.
+     * For testing over adb: am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd status|install|clear-cache|
+     * start|stop|reset|update|repair|kill-x. Only the shell and the system hold the permission the receiver asks for —
+     * which is why it is registered in release builds too: the acceptance scripts (linux/check) have no other way in, and
+     * the permission guard is the door.
      */
     static synchronized void registerDebug(Context ctx) {
         if (debugRegistered) return;
@@ -142,22 +165,20 @@ final class BuiltinLinux {
         android.content.BroadcastReceiver r = new android.content.BroadcastReceiver() {
             @Override public void onReceive(Context x, Intent i) {
                 String cmd = i.getStringExtra("cmd");
-                if ("install".equals(cmd)) bl.install();
+                // Everything that reads /proc or the disk belongs off the main thread: a status line is a full pass
+                // over the app's processes and the guest's package database.
+                if ("status".equals(cmd)) {
+                    new Thread(() -> Log.i(TAG, "status " + bl.statusLine()), "builtin-linux-status").start();
+                    return;
+                }
+                if ("install".equals(cmd)) { bl.install(i.getBooleanExtra("start", false)); }
+                else if ("clear-cache".equals(cmd)) bl.clearCacheDebug();
                 else if ("start".equals(cmd)) bl.start(i.getBooleanExtra("measure", false), false);
-                else if ("start-apps".equals(cmd)) bl.start(false, true);
-                else if ("desktop".equals(cmd)) bl.showDesktop();
                 else if ("stop".equals(cmd)) bl.stop();
                 else if ("reset".equals(cmd)) bl.reset(true);
-                else if ("gpu-on".equals(cmd)) bl.setGpu(true);
-                else if ("gpu-off".equals(cmd)) bl.setGpu(false);
-                else if ("bench".equals(cmd)) bl.bench();
-                else if ("run".equals(cmd)) bl.runDebugScript(i.getBooleanExtra("stats", false));
-                // Screen Sharing's codec test (HEVC fallback): avc, hevc-config-fail, hevc-no-output; none for normal
-                else if ("ss-codec".equals(cmd)) {
-                    String m = i.getStringExtra("mode");
-                    com.termux.x11.screenshare.ScreenShareSession.testCodec = m == null || m.equals("none") ? null : m;
-                    Log.i(TAG, "screen sharing codec test: " + com.termux.x11.screenshare.ScreenShareSession.testCodec);
-                }
+                else if ("repair".equals(cmd)) bl.repairDebug();
+                else if ("update".equals(cmd)) bl.updateDebug();
+                else if ("kill-x".equals(cmd)) bl.killXDebug();
                 Log.i(TAG, "debug " + cmd + ": " + bl.state() + " " + bl.progress() + " " + bl.error());
             }
         };
@@ -183,6 +204,8 @@ final class BuiltinLinux {
     }
     String progress() { return progress; }
     String error() { return error; }
+    /** "space", "network", "checksum", "core", "unpack", or null when the last failure had no name of its own. */
+    String errorCode() { return errorCode; }
     boolean installed() { return new File(rootfs, ".xdesk-ok").exists(); }
 
     boolean gpu() {
@@ -208,10 +231,14 @@ final class BuiltinLinux {
     private java.util.List<File> imageCacheFiles() {
         java.util.List<File> files = new java.util.ArrayList<>();
         files.add(new File(cache, IMAGE));
+        files.add(new File(cache, IMAGE + MARK_SHA));
         File[] partials = cache.listFiles((dir, name) -> name.startsWith(IMAGE + ".") && name.endsWith(".part"));
         if (partials != null) java.util.Collections.addAll(files, partials);
         File external = c.getExternalFilesDir(null);
-        if (external != null) files.add(new File(external, IMAGE));
+        if (external != null) {
+            files.add(new File(external, IMAGE));
+            files.add(new File(external, IMAGE + MARK_SHA));
+        }
         return files;
     }
 
@@ -256,29 +283,102 @@ final class BuiltinLinux {
     }
 
     private void fail(String why, Throwable t) {
+        fail(why, null, t);
+    }
+
+    /** A failure with one of the codes a check can assert: space, network, checksum, core, unpack. */
+    private void fail(String why, String code, Throwable t) {
         Log.e(TAG, why, t);
+        errorCode = code;
         error = why + (t != null && t.getMessage() != null ? ": " + t.getMessage() : "");
-        appendLog("ERROR " + error);
+        appendLog("ERROR " + (code != null ? code + " " : "") + error);
     }
 
     // ---- Install, reset, remove ----
 
-    void install() {
+    void install() { install(false); }
+
+    /**
+     * Downloads (or reuses the kept image), unpacks it and installs xdesk's core, under a foreground service and with
+     * the CPU held awake: an install that pauses because the user looked at another app is an install that failed.
+     *
+     * <p>Refused before anything is downloaded, each with its own words: not enough space, no network. A cached image is
+     * checked against the pinned SHA-256 before it is unpacked (it used to be trusted by file size alone).
+     *
+     * @param startAfter a desktop nobody has to tap for once this is done: the shell's debug command asks for it, so a
+     *     fresh install can be measured end to end.
+     */
+    void install(final boolean startAfter) {
         if (!begin()) return;
+        errorCode = null;
         set(State.INSTALLING, c.getString(R.string.xd_bl_preparing));
+        InstallService.begin(c, c.getString(R.string.xd_bl_install_note));
+        // The next app start resumes this if this process dies: a 437 MB download must not need a fresh tap
+        c.getSharedPreferences(PREFS, 0).edit().putBoolean(PREF_INSTALL_PENDING, true).apply();
         new Thread(() -> {
             boolean ok = false;
             try {
-                ok = installNow(true) && installCore();
+                if (refuseInstall()) ok = installNow(true) && installCore();
+            } catch (Refusal r) {
+                fail(r.getMessage(), r.code, null);
             } catch (Throwable t) {
-                fail(c.getString(R.string.xd_bl_install_failed), t);
+                fail(c.getString(R.string.xd_bl_install_failed), "unpack", t);
+            } finally {
+                InstallService.end(c);
+                // Resumed by the next app start only when the phone, not the user, was in the way: a network that was
+                // down. A refusal the user has to act on (space, core, checksum) must not retry at every start.
+                if (!"network".equals(errorCode))
+                    c.getSharedPreferences(PREFS, 0).edit().putBoolean(PREF_INSTALL_PENDING, false).apply();
             }
             end(ok ? State.STOPPED : State.NOT_INSTALLED);
+            appendLog("install: " + (ok ? "done" : "failed") + (errorCode != null ? " (" + errorCode + ")" : ""));
+            if (ok && startAfter) start();
         }, "builtin-linux-install").start();
+    }
+
+    /**
+     * The two refusals that used to surface as "Could not install" after a 437 MB download or halfway through unpacking.
+     * @return false when there is nothing to do, the error and its code already set.
+     */
+    private boolean refuseInstall() {
+        File image = localImage();
+        long need = (image == null ? IMAGE_BYTES : 0) + IMAGE_UNPACKED_BYTES + CORE_BYTES;
+        long have = -1;
+        try {
+            have = new android.os.StatFs(base.getPath()).getAvailableBytes();
+        } catch (RuntimeException e) {
+            Log.w(TAG, "free space", e);
+        }
+        appendLog("install: needs " + mb(need) + " MB" + (image == null ? " (image + system)" : " (system only)")
+                + ", " + mb(have) + " MB free");
+        if (have > 0 && have < need) {
+            fail(c.getString(R.string.xd_bl_no_space, need / (1024 * 1024), have / (1024 * 1024)), "space", null);
+            return false;
+        }
+        if (image == null && !online()) {
+            fail(c.getString(R.string.xd_bl_no_network), "network", null);
+            return false;
+        }
+        return true;
+    }
+
+    /** The phone is on a network that can reach the internet (not merely associated with an access point). */
+    private boolean online() {
+        ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
+        Network n = cm != null ? cm.getActiveNetwork() : null;
+        NetworkCapabilities caps = n != null ? cm.getNetworkCapabilities(n) : null;
+        return caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
     }
 
     private boolean installNow(boolean keepHome) throws IOException {
         File image = localImage();
+        if (image != null && !imageIntact(image)) {
+            appendLog("the kept image is not the pinned one, downloading it again");
+            java.nio.file.Files.deleteIfExists(image.toPath());
+            // The marker goes with it: it is what made the file trusted without hashing it
+            java.nio.file.Files.deleteIfExists(new File(image.getPath() + MARK_SHA).toPath());
+            image = null;
+        }
         if (image == null) image = download();
         if (image == null) return false;
         File tmp = new File(base, "rootfs.new");
@@ -298,6 +398,33 @@ final class BuiltinLinux {
         return true;
     }
 
+    /**
+     * The kept image against the pinned SHA-256, at most once per file: the answer is written next to it. A reset after a
+     * damaged download used to unpack the damage and fail three minutes later with a generic message.
+     */
+    private boolean imageIntact(File image) throws IOException {
+        File mark = new File(image.getPath() + MARK_SHA);
+        if (mark.isFile()) {
+            try {
+                if (IMAGE_SHA256.equals(new String(java.nio.file.Files.readAllBytes(mark.toPath()), StandardCharsets.US_ASCII).trim()))
+                    return true;
+            } catch (IOException ignored) { }
+        }
+        set(State.INSTALLING, c.getString(R.string.xd_bl_checking));
+        if (!IMAGE_SHA256.equals(sha256(image))) return false;
+        writeText(mark, IMAGE_SHA256 + "\n");
+        return true;
+    }
+
+    private static void writeText(File f, String text) throws IOException {
+        File tmp = new File(f.getPath() + ".tmp");
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
+            out.write(text.getBytes(StandardCharsets.US_ASCII));
+        }
+        java.nio.file.Files.move(tmp.toPath(), f.toPath(),
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+    }
+
     private File download() throws IOException {
         cache.mkdirs();
         // A range request must never append bytes from r2 to an incomplete r1 archive.
@@ -308,6 +435,8 @@ final class BuiltinLinux {
             downloadCancelled = false;
             downloading = true;
         }
+        // The download survives the screen going off: 437 MB at a phone's speed is minutes of a sleeping CPU otherwise
+        XdeskWake.on(c, XdeskWake.Reason.TRANSFER);
         changed();
         try {
             try {
@@ -321,6 +450,7 @@ final class BuiltinLinux {
             if (downloadCancelled) return null;
             throw e;
         } finally {
+            XdeskWake.off(c, XdeskWake.Reason.TRANSFER);
             synchronized (this) {
                 downloading = false;
                 downloadConnection = null;
@@ -329,26 +459,36 @@ final class BuiltinLinux {
         }
     }
 
+    /** A failure that carries one of the codes a check asserts, through the download and unpack paths. */
+    static final class Refusal extends IOException {
+        final String code;
+        Refusal(String message, String code) { super(message); this.code = code; }
+    }
+
     private File downloadFrom(String url, File part, File done) throws IOException {
         boolean resumed = part.length() > 0;
         for (;;) {
             if (part.length() > IMAGE_BYTES) java.nio.file.Files.delete(part.toPath());
             if (part.length() != IMAGE_BYTES) transferImage(url, part);
             if (downloadCancelled) return null;
-            if (part.length() != IMAGE_BYTES) throw new IOException("Incomplete Ubuntu image");
+            if (part.length() != IMAGE_BYTES) throw new Refusal(c.getString(R.string.xd_bl_incomplete), "network");
             set(State.INSTALLING, c.getString(R.string.xd_bl_checking));
             if (IMAGE_SHA256.equals(sha256(part))) break;
             java.nio.file.Files.delete(part.toPath());
-            if (!resumed || !url.equals(IMAGE_URL)) throw new IOException(c.getString(R.string.xd_bl_bad_checksum));
+            if (!resumed || !url.equals(IMAGE_URL))
+                throw new Refusal(c.getString(R.string.xd_bl_bad_checksum), "checksum");
             resumed = false; // The prefix from the other mirror may have been corrupt.
         }
         if (downloadCancelled) return null;
         if (!part.renameTo(done)) throw new IOException("rename " + part);
+        // Checked once, then trusted by this marker: a reset does not hash 437 MB again
+        writeText(new File(done.getPath() + MARK_SHA), IMAGE_SHA256 + "\n");
         return done;
     }
 
     private void transferImage(String url, File part) throws IOException {
         long have = part.length();
+        appendLog("download: " + (have > 0 ? "resuming at " + mb(have) + " MB" : "starting") + " from " + url);
         HttpURLConnection conn = openDownloadConnection(url);
         for (int redirects = 0; ; redirects++) {
             conn.setInstanceFollowRedirects(false);
@@ -424,17 +564,26 @@ final class BuiltinLinux {
     void reset(final boolean keepHome) {
         userStopAt = android.os.SystemClock.elapsedRealtime();
         if (!begin()) return;
+        errorCode = null;
+        setWanted(false);
         set(State.INSTALLING, c.getString(R.string.xd_bl_resetting));
+        // A reset unpacks 3.5 GB: the same foreground service and wakelock an install has, for the same reasons
+        InstallService.begin(c, c.getString(R.string.xd_bl_resetting));
         new Thread(() -> {
             boolean ok = false;
             try {
                 stopNow();
                 disableSshForMaintenance();
                 ok = installNow(keepHome) && installCore();
+            } catch (Refusal r) {
+                fail(r.getMessage(), r.code, null);
             } catch (Throwable t) {
-                fail(c.getString(R.string.xd_bl_install_failed), t);
+                fail(c.getString(R.string.xd_bl_install_failed), "unpack", t);
+            } finally {
+                InstallService.end(c);
             }
             end(ok || installed() ? State.STOPPED : State.NOT_INSTALLED);
+            appendLog("reset: " + (ok ? "done" : "failed") + (errorCode != null ? " (" + errorCode + ")" : ""));
         }, "builtin-linux-reset").start();
     }
 
@@ -442,6 +591,8 @@ final class BuiltinLinux {
     void removeAll() {
         userStopAt = android.os.SystemClock.elapsedRealtime();
         if (!begin()) return;
+        setWanted(false);
+        setFlag(PREF_INSTALL_PENDING, false);
         set(State.STOPPING, c.getString(R.string.xd_bl_removing));
         new Thread(() -> {
             try {
@@ -468,6 +619,109 @@ final class BuiltinLinux {
         }
     }
 
+    // ---- Surviving the phone: what comes back by itself, and what is allowed to end ----
+
+    private boolean flag(String key, boolean fallback) { return c.getSharedPreferences(PREFS, 0).getBoolean(key, fallback); }
+
+    private void setFlag(String key, boolean value) { c.getSharedPreferences(PREFS, 0).edit().putBoolean(key, value).apply(); }
+
+    /** A desktop the user started and did not stop: the app may bring it back after it was killed. */
+    private void setWanted(boolean wanted) { setFlag(PREF_DESKTOP_WANTED, wanted); }
+
+    boolean wanted() { return flag(PREF_DESKTOP_WANTED, false); }
+
+    boolean installPending() { return flag(PREF_INSTALL_PENDING, false); }
+
+    /**
+     * Called when the app starts: a desktop that was running when Android killed the app comes back by itself, and an
+     * install that was cut off continues from the byte it reached. Both only when the user asked for them — a stop and a
+     * failed start clear the flag — so nothing is ever restarted behind the user's back (the rule that X dying
+     * mid-session is never restarted stays as it is: this is the app's own start, not a crash).
+     */
+    void resumeAfterKill() {
+        if (installPending() && !installed()) {
+            appendLog("resuming the install that was interrupted");
+            install(false);
+            return;
+        }
+        if (!installed() || !wanted() || state() != State.STOPPED) return;
+        if (stoppedByUserRecently()) { setWanted(false); return; }
+        appendLog("the desktop was running when xdesx ended, starting it again");
+        start();
+    }
+
+    /**
+     * One line the acceptance scripts assert on (adb logcat -s BuiltinLinux, or xdesk.log): the state, what the phone
+     * allows, what it costs, and the guest's own bookkeeping — only the fields an item of linux/check reads, so every
+     * field has a must-have behind it.
+     */
+    String statusLine() {
+        long[] load = Background.load(c);
+        StringBuilder sb = new StringBuilder();
+        sb.append("state=").append(state());
+        sb.append(" installed=").append(installed() ? 1 : 0);
+        sb.append(" error=").append(errorCode == null ? "-" : errorCode);
+        sb.append(" wanted=").append(wanted() ? 1 : 0);
+        sb.append(" desktop=").append(wholeDesktop() ? 1 : 0);
+        sb.append(" procs=").append(load[0]).append(" rss_mb=").append(load[1]);
+        sb.append(" wake=").append(XdeskWake.names().isEmpty() ? "-" : XdeskWake.names());
+        // The limit is only readable as the shell user, and phantom= is read from it: filled in here, off the main thread
+        if (Background.phantomLimit() < 0) Background.readPhantomLimit(c);
+        sb.append(" phantom=").append(Background.childProcesses(c));
+        sb.append(" cpu=").append(Background.cpuCaps().replace(' ', ':'));
+        SystemHealth health = SystemHealth.of(rootfs);
+        sb.append(" pkgs=").append(health.packages).append(" core=").append(health.core.isEmpty() ? "-" : health.core);
+        sb.append(" dpkg_bad=").append(health.broken).append(" dpkg_journal=").append(health.journal);
+        sb.append(" mesa=").append(health.mesaPinned ? "pinned" : "-");
+        sb.append(" gpu=").append(health.gpu.isEmpty() ? "-" : health.gpuTag());
+        sb.append(" home=").append(homeEntries());
+        return sb.toString();
+    }
+
+    /** Entries in the guest's home: a reset keeps them (the page's own promise), so a check compares before and after. */
+    private int homeEntries() {
+        String[] names = home.list();
+        return names == null ? -1 : names.length;
+    }
+
+    // ---- The shell's test commands (registerDebug): each one logs, so a script reads the answer from logcat ----
+
+    void repairDebug() {
+        new Thread(() -> {
+            appendLog("repair: asked over adb");
+            repairSystem();
+            Log.i(TAG, "repair " + SystemHealth.of(rootfs).line());
+        }, "builtin-linux-repair").start();
+    }
+
+    void updateDebug() {
+        new Thread(() -> {
+            try {
+                int exit = updateSystem(true, false);
+                Log.i(TAG, "update exit=" + exit + " found=" + coreFound + " need=" + coreNeed
+                        + " " + SystemHealth.of(rootfs).line());
+            } catch (IOException | InterruptedException e) {
+                Log.w(TAG, "update", e);
+            }
+        }, "builtin-linux-update").start();
+    }
+
+    /** Kills only the X server: the session's death must be seen and must not be restarted (must-have 8e). */
+    void killXDebug() {
+        for (int p : ours()) if (isX(p)) kill(p, OsConstants.SIGKILL);
+        appendLog("killed the X server (adb)");
+    }
+
+    /** Empties the kept image (the resume test starts from nothing). */
+    void clearCacheDebug() {
+        try {
+            clearImageCache();
+            Log.i(TAG, "cache cleared, image cached=" + (imageCached() ? 1 : 0));
+        } catch (IOException e) {
+            Log.w(TAG, "clear cache", e);
+        }
+    }
+
     // ---- Start and stop ----
 
     /** The whole desktop (XFCE with its panel). */
@@ -480,6 +734,8 @@ final class BuiltinLinux {
         if (!installed() || !begin()) return;
         desktopWanted = !appsOnly;
         desktopCheckedAt = 0;
+        // From here on a killed app brings the desktop back at its next start (stop() takes this away again)
+        setWanted(true);
         set(State.STARTING, c.getString(R.string.xd_bl_starting_x));
         final boolean gpu = gpu();
         new Thread(() -> {
@@ -491,15 +747,21 @@ final class BuiltinLinux {
             }
             if (!ok) {
                 stopNow();
+                setWanted(false);
                 end(State.STOPPED);
                 return;
             }
             end(State.RUNNING);
             desktopCheckedAt = 0;
+            // The phone's governor, read at every start and said once in the log: a desktop at 70% of its clocks is the
+            // user's answer to "why is it slow", and only the app can see it (survey 8.2, gap 5)
+            appendLog("cpu: " + Background.cpuCaps());
             // The whole desktop was asked for while "apps only" started
             if (appsOnly && desktopWanted) showDesktop();
             // SSH access on: it comes with the desktop (kept if it was already running alone)
             startSsh();
+            // The child-process limit, again after the start: the shell server that writes it is up by now
+            Background.ensureExemptions(c);
             Runnable attach = attachHook;
             if (attach != null) main.post(attach);
         }, "builtin-linux-start").start();
@@ -1044,57 +1306,6 @@ final class BuiltinLinux {
     }
 
     /**
-     * Debug only (the shell's broadcast): runs the bundled benchmark inside the running desktop's container, the
-     * same one run against native Termux, and writes logs/bench.log.
-     */
-    void bench() {
-        if (state() != State.RUNNING) { Log.w(TAG, "bench: desktop not running"); return; }
-        new Thread(() -> {
-            try {
-                writeAsset("xdesk-bench");
-                ProcessBuilder b = new ProcessBuilder(containerCmd("/usr/local/bin/xdesk-bench"));
-                b.environment().remove("LD_PRELOAD");
-                b.redirectErrorStream(true).redirectOutput(new File(logDir(), "bench.log"));
-                Log.i(TAG, "bench done " + b.start().waitFor());
-            } catch (Exception e) {
-                Log.w(TAG, "bench", e);
-            }
-        }, "builtin-linux-bench").start();
-    }
-
-    /**
-     * Debug only (the shell's broadcast): runs debug.sh from the app's external files (where the shell can put it)
-     * inside the container with the session's environment, output in logs/run.log.
-     */
-    void runDebugScript(boolean countSyscalls) {
-        File src = new File(c.getExternalFilesDir(null), "debug.sh");
-        if (!src.isFile()) { Log.w(TAG, "run: no " + src); return; }
-        new Thread(() -> {
-            try {
-                File dst = new File(rootfs, "tmp/xdesk-debug.sh");
-                dst.getParentFile().mkdirs();
-                try (InputStream in = new java.io.FileInputStream(src); OutputStream out = new FileOutputStream(dst)) {
-                    byte[] buf = new byte[8192];
-                    for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
-                }
-                List<String> cmd = containerCmd("/tmp/xdesk-debug.sh");
-                if (countSyscalls) {
-                    // Burrow aggregates this run and its child processes in a shared counter file.
-                    File stats = File.createTempFile("burrow-", ".stats", logDir());
-                    cmd.add(1, "-s");
-                    cmd.add(2, stats.getAbsolutePath());
-                }
-                ProcessBuilder b = new ProcessBuilder(cmd);
-                b.environment().remove("LD_PRELOAD");
-                b.redirectErrorStream(true).redirectOutput(new File(logDir(), "run.log"));
-                Log.i(TAG, "run done " + b.start().waitFor());
-            } catch (Exception e) {
-                Log.w(TAG, "run", e);
-            }
-        }, "builtin-linux-run").start();
-    }
-
-    /**
      * XDesk's side of the system (the package xdesk-core) at the version this app needs: xdesk-update checks, and
      * installs from XDesk's repository when it is older. Quick when nothing is to do; while it installs, the status
      * says so. Whatever happens the desktop starts (a system without the package runs as before).
@@ -1114,17 +1325,21 @@ final class BuiltinLinux {
         int exit;
         try {
             writeResolvConf();
+            // A dpkg the last attempt left half-configured (or the user's own apt, interrupted) is finished first
+            repairSystem();
             exit = updateSystem(false, true);
         } catch (IOException e) {
             Log.w(TAG, "xdesk-update", e);
             exit = -1;
         }
         if (exit != 0) {
-            error = c.getString(R.string.xd_bl_core_failed);
-            appendLog("ERROR " + error);
+            errorCode = "core";
+            error = c.getString(exit == 4 ? R.string.xd_bl_core_unavailable : R.string.xd_bl_core_failed);
+            appendLog("ERROR core " + error + " (xdesk-update exit " + exit + ")");
             return false;
         }
         new FileOutputStream(new File(rootfs, ".xdesk-ok")).close();
+        appendLog("install: xdesk-core " + coreFound + " (needed " + coreNeed + ")");
         return true;
     }
 
@@ -1133,17 +1348,33 @@ final class BuiltinLinux {
         updateSystem(shows, false);
     }
 
-    /** @return xdesk-update's exit status, -1 when it was stopped at the deadline */
+    /**
+     * Runs xdesk-update in the container. It is killed at a deadline rather than left to hang, but nothing it wrote may
+     * be left half-done: the marker in the system says an install was in progress, and the next start — and the next
+     * install — runs {@link #repairSystem()} first. An install gets longer than a start's five minutes, because that
+     * deadline could cut dpkg in the middle of configuring packages.
+     *
+     * @return xdesk-update's exit status, -1 when it was stopped at the deadline. 4: the repository has no xdesk-core
+     *     as new as this app needs (the app is ahead of what was published).
+     */
     private int updateSystem(boolean shows, boolean install) throws IOException, InterruptedException {
         writeAsset("xdesk-update");
         File marker = new File(rootfs, "tmp/xdesk-updating");
         marker.delete();
+        File installing = new File(rootfs, MARK_INSTALLING);
+        try {
+            File dir = installing.getParentFile();
+            if (dir != null && !dir.isDirectory()) dir.mkdirs();
+            installing.createNewFile();
+        } catch (IOException e) {
+            Log.w(TAG, "install marker", e);
+        }
         ProcessBuilder u = new ProcessBuilder(containerCmd("/usr/local/bin/xdesk-update",
                 "XDESX_APPS_ONLY=" + (xdesx() ? "1" : "0")));
         u.environment().remove("LD_PRELOAD");
         u.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(new File(logDir(), "update.log")));
         Process p = u.start();
-        long deadline = System.currentTimeMillis() + UPDATE_WAIT_MS;
+        long deadline = System.currentTimeMillis() + (install ? INSTALL_UPDATE_WAIT_MS : UPDATE_WAIT_MS);
         boolean shown = false;
         try {
             while (!p.waitFor(200, java.util.concurrent.TimeUnit.MILLISECONDS)) {
@@ -1152,20 +1383,74 @@ final class BuiltinLinux {
                     set(State.STARTING, c.getString(R.string.xd_bl_updating));
                 }
                 if (System.currentTimeMillis() > deadline) {
-                    appendLog("xdesk-update: still running after " + UPDATE_WAIT_MS / 1000 + " s, starting without it");
+                    appendLog("xdesk-update: still running after " + (install ? INSTALL_UPDATE_WAIT_MS : UPDATE_WAIT_MS) / 1000
+                            + " s, starting without it (the next start finishes it)");
+                    // Its own child writes the package database: a TERM first, so dpkg stops at a package boundary
                     p.destroy();
+                    if (!p.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) p.destroyForcibly();
                     break;
                 }
             }
         } catch (InterruptedException interrupted) {
             p.destroy();
             throw interrupted;
+        } finally {
+            marker.delete();
         }
-        marker.delete();
         if (shown) set(State.STARTING, c.getString(R.string.xd_bl_starting_x));
         int exit = p.isAlive() ? -1 : p.exitValue();
+        readUpdateResult();
         if (exit != 0) appendLog("xdesk-update: exit " + exit);
+        if (exit == 0) new File(rootfs, MARK_INSTALLING).delete();
         return exit;
+    }
+
+    /**
+     * xdesk-update's last word about the core: which version it found and the version this app needs. Read from
+     * update.log's tail, where the guest writes it ("xdesk-update: result=up-to-date found=26 need=26"): a silent
+     * version skew was how a desktop kept running an older core with nothing saying so.
+     */
+    private String coreFound = "?", coreNeed = "?";
+
+    private void readUpdateResult() {
+        String log = tail(new File(logDir(), "update.log"), 40);
+        for (String line : log.split("\n")) {
+            int at = line.indexOf("xdesk-update: result=");
+            if (at < 0) continue;
+            for (String field : line.substring(at).split(" ")) {
+                if (field.startsWith("found=")) coreFound = field.substring(6);
+                else if (field.startsWith("need=")) coreNeed = field.substring(5);
+            }
+        }
+        Log.i(TAG, "xdesk-update: core " + coreFound + ", this app needs " + coreNeed);
+    }
+
+    /**
+     * Finishes whatever dpkg was doing when the app was killed: xdesk-repair inside the container (a no-op that returns
+     * in a fraction of a second when the database is coherent). Cheap enough for every start, and the reason a killed
+     * update no longer means a system that never installs anything again.
+     */
+    void repairSystem() {
+        try {
+            // containerCmd binds /dev/shm: it has to exist even for a script that never touches it (a fresh install's
+            // first repair runs before any session made it)
+            shm().mkdirs();
+            Os_chmod(shm(), 01777);
+            writeAsset("xdesk-repair");
+            ProcessBuilder b = new ProcessBuilder(containerCmd("/usr/local/bin/xdesk-repair"));
+            b.environment().remove("LD_PRELOAD");
+            b.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(new File(logDir(), "update.log")));
+            Process p = b.start();
+            if (!p.waitFor(REPAIR_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                appendLog("xdesk-repair: still running, the next start finishes it");
+                p.destroyForcibly();
+            } else if (p.exitValue() != 0) {
+                appendLog("xdesk-repair: exit " + p.exitValue());
+            }
+            new File(rootfs, MARK_INSTALLING).delete();
+        } catch (IOException | InterruptedException e) {
+            appendLog("xdesk-repair: " + e);
+        }
     }
 
     private synchronized void prepareGpuBundle() throws IOException {
@@ -1239,6 +1524,8 @@ final class BuiltinLinux {
     void stop() {
         userStopAt = android.os.SystemClock.elapsedRealtime();
         if (!begin()) return;
+        // The user's own end: nothing brings it back by itself
+        setWanted(false);
         set(State.STOPPING, null);
         new Thread(() -> {
             // With SSH access on, stopping the desktop leaves SSH running: the way in without a screen (owner,
@@ -1254,7 +1541,6 @@ final class BuiltinLinux {
     private void stopNow() {
         stopNow(false);
     }
-
     /**
      * As stopNow(); keepSsh leaves the SSH server and its sessions running (the desktop restarting, not the system
      * stopping).
@@ -1410,6 +1696,8 @@ final class BuiltinLinux {
                 try { c.startForegroundService(new Intent(c, LinuxService.class)); }
                 catch (RuntimeException e) { throw new IOException("Could not start SSH foreground service", e); }
                 clearSystemTmp();
+                // A dpkg left half-done by a kill is finished before anything else touches the package database
+                repairSystem();
                 shm().mkdirs();
                 Os_chmod(shm(), 01777);
                 writeResolvConf();

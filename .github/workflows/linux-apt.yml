@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
   push:
     branches: [builtin-linux]
-    paths: ['linux/packages/**', 'linux/hwvideo/**', 'linux/xfwm4/**', 'linux/build-debs.sh', 'linux/make-repo.sh', 'linux/test-xdesk-core.sh', '.github/workflows/linux-apt.yml']
+    paths: ['linux/packages/**', 'linux/hwvideo/**', 'linux/xfwm4/**', 'linux/build-debs.sh', 'linux/make-repo.sh', 'linux/test-xdesk-core.sh', 'linux/check/check-need.sh', 'lorie-app/src/main/assets/linux/xdesk-update', '.github/workflows/linux-apt.yml']
 
 jobs:
   packages:
@@ -40,6 +40,10 @@ jobs:
       run: |
         cat mesa/packages.txt
         sh linux/hwvideo/check-mesa-depends.sh mesa/packages.txt linux/packages/xdesk-core/DEBIAN/control
+    - name: The app does not need a newer xdesk-core than this
+      # NEED in the app's xdesk-update against this tree's control file: a release is refused rather than shipped with
+      # a desktop that runs an older core (survey 9.2: the app needed 15, the repository had 14).
+      run: sh linux/check/check-need.sh
     - name: Test, new system
       run: docker run --rm --platform linux/arm64 -v "$PWD:/src:ro" ubuntu:26.04 sh /src/linux/test-xdesk-core.sh /src/debs
     - name: Test, system from an old image

@@ -52,12 +52,24 @@ mark_updating() {
 
 update_core() {
     have=$(dpkg-query -W -f='${Version}' xdesk-core 2>/dev/null)
-    [ -n "$have" ] && dpkg --compare-versions "$have" ge "$NEED" && return 0
+    if [ -n "$have" ] && dpkg --compare-versions "$have" ge "$NEED"; then
+        echo "xdesk-update: result=up-to-date found=$have need=$NEED"
+        return 0
+    fi
     echo "xdesk-update: xdesk-core ${have:-not installed}, this app needs $NEED"
     mark_updating
     apt-get update -o Dir::Etc::SourceList="$SRC" -o Dir::Etc::SourceParts=- -o APT::Get::List-Cleanup=0 &&
-        apt-get install -y $opts xdesk-core && return 0
-    apt-get update && apt-get install -y $opts xdesk-core
+        apt-get install -y $opts xdesk-core ||
+        { apt-get update && apt-get install -y $opts xdesk-core; }
+    # What apt answered is not the question: with an older repository it says "already the newest version" and exits 0,
+    # which is how a desktop kept running a core older than its app with nothing saying so (update.log, 12-08).
+    after=$(dpkg-query -W -f='${Version}' xdesk-core 2>/dev/null)
+    if [ -n "$after" ] && dpkg --compare-versions "$after" ge "$NEED"; then
+        echo "xdesk-update: result=updated from=${have:-none} found=$after need=$NEED"
+        return 0
+    fi
+    echo "xdesk-update: result=repo-behind found=${after:-none} need=$NEED"
+    return 4
 }
 
 ensure_file_chooser() {

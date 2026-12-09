@@ -193,4 +193,17 @@ public final class ShellServer extends IShellServer.Stub {
         String[] r = InjectorService.exec(PM_TIMEOUT_MS, "/system/bin/pm", "grant", BuildConfig.APPLICATION_ID, WRITE_SECURE_SETTINGS);
         if (r[0] != null) Log.w(TAG, "not granted: " + r[0]);
     }
+
+    /** The app's one command as the shell user (IShellServer.run): 15 s, the longest a device_config or dumpsys takes. */
+    private static final long RUN_TIMEOUT_MS = 15000, RUN_MAX_CHARS = 4000;
+
+    @Override public String run(String command) {
+        if (command == null || command.isEmpty() || command.length() > RUN_MAX_CHARS) return null;
+        String[] r = InjectorService.exec(RUN_TIMEOUT_MS, "/system/bin/sh", "-c", command);
+        if (r[0] != null) {
+            Log.w(TAG, "run failed: " + r[0]);
+            return null;
+        }
+        return r[1] != null ? r[1] : "";
+    }
 }

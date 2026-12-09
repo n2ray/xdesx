@@ -14,4 +14,10 @@ interface IShellServer {
     IInjector newWirelessSession() = 4;
     /** Ends any earlier split-stage session and returns an injector for a new one: see SplitStageActivity (DISPLAY.md §15). */
     IInjector newSplitSession() = 5;
+    /**
+     * Runs one command as the shell user in this process and returns its output ("" on success with no output, null
+     * when the command could not run). The app is the only caller (onTransact checks its uid); it needs this for the
+     * few things only the shell user may do: device_config, dumpsys.
+     */
+    String run(String command) = 6;
 }

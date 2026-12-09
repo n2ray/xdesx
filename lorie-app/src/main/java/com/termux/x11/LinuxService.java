@@ -24,7 +24,6 @@ public class LinuxService extends Service {
     private static final String ACTION_STOP = "stop", ACTION_STOP_SSH = "stop-ssh", ACTION_WAKE = "wake";
     private static final int ID = 7140;
     protected boolean appSession() { return false; }
-    private PowerManager.WakeLock wake;
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent != null ? intent.getAction() : null;
@@ -34,12 +33,9 @@ public class LinuxService extends Service {
         } else if (ACTION_STOP.equals(action)) {
             linux.stop();
         } else if (ACTION_WAKE.equals(action)) {
-            if (wake == null) {
-                wake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "xdesk:linux");
-                wake.setReferenceCounted(false);
-            }
-            if (wake.isHeld()) wake.release();
-            else wake.acquire();
+            // The same one wake lock the rest of the app holds (XdeskWake): "why is the CPU awake" has one answer
+            if (XdeskWake.held(XdeskWake.Reason.KEEP_AWAKE)) XdeskWake.off(this, XdeskWake.Reason.KEEP_AWAKE);
+            else XdeskWake.on(this, XdeskWake.Reason.KEEP_AWAKE);
         }
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(CHANNEL, getString(R.string.xd_bl_title), NotificationManager.IMPORTANCE_LOW));
@@ -69,7 +65,7 @@ public class LinuxService extends Service {
     }
 
     private Notification notification(boolean ssh) {
-        boolean awake = wake != null && wake.isHeld();
+        boolean awake = XdeskWake.held(XdeskWake.Reason.KEEP_AWAKE);
         PendingIntent open = PendingIntent.getActivity(this, 0,
                 new Intent(this, XdesxActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop = PendingIntent.getService(this, 1,
@@ -89,7 +85,7 @@ public class LinuxService extends Service {
     }
 
     @Override public void onDestroy() {
-        if (wake != null && wake.isHeld()) wake.release();
+        XdeskWake.off(this, XdeskWake.Reason.KEEP_AWAKE);
         super.onDestroy();
     }
 
