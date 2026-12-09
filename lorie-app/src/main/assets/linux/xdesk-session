@@ -1,7 +1,7 @@
 #!/bin/sh
 # XDesk's built-in Linux: the desktop session (the app writes this file into the system at every start). The app starts it in the container with DISPLAY, LANG and
-# XDESK_GPU set, after its own X server is up. Sound: PipeWire ("--audio" below), whose sink XDesk reads from the FIFO
-# /tmp/xdesk-audio and whose source it feeds the phone's microphone into (/tmp/xdesk-mic).
+# XDESK_GPU set, after its own X server is up. Sound: PipeWire ("--audio" below), whose device is xdesk-audiod's sink
+# "xdesk" and source "xdesk-mic" (linux/audio); the app is the DAC's end of that device.
 # The system's own language when the user has set one (sudo update-locale LANG=...), else the app's English
 if [ -r /etc/default/locale ]; then
     . /etc/default/locale
@@ -42,7 +42,6 @@ if [ "$1" = --audio ]; then
     fi
     if [ "$adopt" = 0 ]; then
         pipewire >/tmp/pipewire.log 2>&1 </dev/null &
-        pw=$!
         # 0.1 s each on the phone; the cap is for a slow start under Burrow (both clients exit without their server)
         i=0; while [ $i -lt 150 ] && [ ! -S "$XDG_RUNTIME_DIR/pipewire-0" ]; do sleep 0.1; i=$((i+1)); done
     fi
