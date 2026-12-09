@@ -3,7 +3,6 @@ package com.termux.x11;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.PowerManager;
 import android.provider.Settings;
@@ -44,8 +43,6 @@ final class Background {
     private static final String TAG = "XDeskBackground";
     /** ActivityManagerConstants' own feature flag name, backed by a global setting on AOSP. */
     static final String PHANTOM_SETTING = "settings_enable_monitor_phantom_procs";
-    /** ActivityManagerConstants.DEFAULT_MAX_PHANTOM_PROCESSES. */
-    static final int DEFAULT_PHANTOM_LIMIT = 32;
     /** What counts as "raised": any real phone's phantom count stays far below it. */
     private static final int RAISED = 100000;
     private static final int HUGE = 2147483647;
@@ -60,10 +57,6 @@ final class Background {
     static boolean batteryExempt(Context c) {
         PowerManager pm = c.getSystemService(PowerManager.class);
         return pm != null && pm.isIgnoringBatteryOptimizations(c.getPackageName());
-    }
-
-    static State battery(Context c) {
-        return batteryExempt(c) ? State.ON : State.OFF;
     }
 
     /**
@@ -82,11 +75,6 @@ final class Background {
                 Log.w(TAG, "battery exemption list", again);
             }
         }
-    }
-
-    static boolean canRequestBatteryExemption(Context c) {
-        return c.getPackageManager().checkPermission("android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
-                c.getPackageName()) == PackageManager.PERMISSION_GRANTED;
     }
 
     // ---- Android's child-process limit ----
@@ -195,26 +183,6 @@ final class Background {
                 "/system/bin/device_config put activity_manager max_phantom_processes " + HUGE) != null;
     }
 
-    /** The exact line a page or a log shows: what is missing, in the phone's own terms. */
-    static String describe(Context c) {
-        State p = childProcesses(c);
-        int limit = phantomLimit();
-        boolean battery = batteryExempt(c);
-        StringBuilder sb = new StringBuilder();
-        sb.append("battery ").append(battery ? "unrestricted" : "restricted");
-        sb.append(", child processes ").append(p == State.ON ? "protected" : p == State.OFF ? "not protected" : "state unknown");
-        if (limit > 0) sb.append(" (limit ").append(limit).append(')');
-        sb.append(", ").append(processes(c)).append(" processes");
-        return sb.toString();
-    }
-
-    // ---- What this session costs, as the check scripts see it ----
-
-    /** Processes of this app's uid other than the app process itself: exactly what Android counts as children. */
-    static int processes(Context c) {
-        return (int) load(c)[0];
-    }
-
     /** Process count and RSS of this app's uid, as Android's own accounting sees it. */
     static long[] load(Context c) {
         long pages = 0;
@@ -271,10 +239,6 @@ final class Background {
         }
         if (capped.length() == 0) return "full cpu" + id[0] + " " + max[0] / 1000 + '/' + top[0] / 1000;
         return "capped " + capped;
-    }
-
-    static boolean cpuCapped() {
-        return cpuCaps().startsWith("capped");
     }
 
     // ---- helpers ----
