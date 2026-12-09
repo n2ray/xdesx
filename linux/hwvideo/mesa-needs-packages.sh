@@ -10,7 +10,7 @@
 #   every ELF file in the tarball -> its DT_NEEDED sonames -> the ones the tarball does not carry itself -> dpkg -S
 #
 # It has to run where the tarball was built, in the container that has the build's dependencies installed: that is
-# where dpkg -S can name the package behind each soname (linux/hwvideo/build-system-gl.sh runs it there, and writes
+# where dpkg -S can name the package behind each soname (linux/hwvideo/build-mesa.sh runs it there, and writes
 # OUT next to the tarball; linux-apt.yml's packages job fails when xdesk-core's Depends is missing one of them).
 #
 # Prints the packages, sorted, one per line; writes them to OUT when given. A soname no package in this container

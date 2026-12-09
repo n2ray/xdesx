@@ -59,16 +59,6 @@ if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
         printf ' %s=%s' "$variable" "$(printenv "$variable")" >>"$CONFIG"
     done
     echo ' MESA_LOADER_DRIVER_OVERRIDE=zink' >>"$CONFIG"
-else
-    # Not the vendor Vulkan driver, but still the video backend the app ships: a session that only has SSH (no
-    # desktop) decodes with the bundle's copy too (linux/hwvideo: the facade prefers it).
-    # In a subshell: under set -e a failing dot script ends this script too (dash), and the video backend is no
-    # reason to lose SSH or the desktop. Without the bundle the facade falls back to the installed driver.
-    XDESX_GPU_DIR=$( set -- video; . /usr/local/bin/xdesx-gpu-env >/dev/null 2>&1 && printf %s "$XDESX_GPU_DIR" ) || XDESX_GPU_DIR=
-    [ -n "$XDESX_GPU_DIR" ] && export XDESX_GPU_DIR || unset XDESX_GPU_DIR
-    if [ -n "${XDESX_GPU_DIR:-}" ]; then
-        printf 'SetEnv XDESX_GPU_DIR=%s\n' "$XDESX_GPU_DIR" >>"$CONFIG"
-    fi
 fi
 /usr/sbin/sshd -t -f "$CONFIG" || exit 4
 echo "sshd on port $PORT, listening on $LISTEN4 and $LISTEN6, $(grep -c . /etc/xdesk/ssh/authorized_keys 2>/dev/null || echo 0) key(s) from XDesk"

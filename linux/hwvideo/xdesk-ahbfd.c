@@ -1,14 +1,15 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * libxdesk-ahbfd.so: which dma-buf is which AHardwareBuffer — one table, shared by every libgallium in a session.
+ * libxdesk-ahbfd.so: which dma-buf is which AHardwareBuffer — one table, for the driver and for a probe.
  *
- * Why a DSO and not a static in libgallium: a session maps *two* copies of libgallium on purpose.  In a vendor
- * session the VA backend is the GPU bundle's video/backend/termuxva_drv_video.so (opened RTLD_LOCAL by the facade)
- * and every GL client's zink is graphics/libgallium-27.0.0-devel.so, a `cp --reflink` of the same file — a different
- * inode.  A static map would have the producer writing into one copy and the consumer reading the other, silently.
- * A Turnip session has the same two copies (the system's libgallium for GL, the bundle's for VA).  One file opened by
- * absolute path from both is one mapping, so one table: /usr/lib/xdesk/hwvideo/libxdesk-ahbfd.so, installed by
- * xdesk-core (linux/packages/xdesk-core), loaded by both with dlopen(RTLD_LOCAL).
+ * Why a DSO and not a static in libgallium: the producer (the VA bridge) and the consumer (zink) are both in the one
+ * libgallium a session runs - the system Mesa's, in both kinds of session - but the table is also what a program outside
+ * Mesa uses to say "this fd is that AHardwareBuffer" (linux/hwvideo/vendor-ahb-probe.c, the probe that measured the
+ * vendor driver's import), and a process can have a second libgallium loaded by a program that brings its own (a
+ * vendored Mesa in a game runtime): a static map would have the producer writing into one copy and the consumer reading
+ * the other, silently. One file opened by absolute path from each is one mapping, so one table:
+ * /usr/lib/xdesk/hwvideo/libxdesk-ahbfd.so, installed by xdesk-core (linux/packages/xdesk-core), loaded with
+ * dlopen(RTLD_LOCAL).
  *
  * The producer is the VA bridge (src/gallium/frontends/va/tva_bridge.c, patch va-bridge-ahb-rgb.patch): it allocates
  * Chrome's RGB32 surfaces as AHardwareBuffers and registers (st_dev, st_ino) -> AHB for the fd it exports.

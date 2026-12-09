@@ -1,7 +1,8 @@
 # xfwm4's defaults come back with each xfwm4 update: vblank off again (postinst "triggered")
 interest-noawait /usr/share/xfwm4/defaults
-# Ubuntu's Mesa putting its own drivers back (a reinstall, a new package): lfdevs' again (xdesk-gpu) - and this
-# package's own two VA drivers back in libva's directory, when something put a symlink there instead (postinst vaheal)
+# Ubuntu's Mesa putting its own drivers back (a reinstall, a new package): ours again (xdesk-gpu). The directory is
+# also where libva's driver is - a symlink into our libgallium that an unpack replaces - so this is the trigger that
+# keeps the VA-API driver and the GL driver the same file (linux/hwvideo/build-mesa.sh).
 interest-noawait /usr/lib/aarch64-linux-gnu/dri
 interest-noawait /usr/lib/aarch64-linux-gnu/libvulkan_freedreno.so
 interest-noawait /usr/lib/aarch64-linux-gnu/libGLX_mesa.so.0

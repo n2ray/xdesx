@@ -33,7 +33,7 @@ def main():
         if not driver.is_file() or not Path("/dev/kgsl-3d0").exists():
             sys.exit("Turnip requires the installed ARM64 Freedreno ICD and KGSL.")
         if bundle:
-            remove_entries(env, "LD_LIBRARY_PATH", {bundle + "/graphics", bundle + "/deps", bundle + "/glx"})
+            remove_entries(env, "LD_LIBRARY_PATH", {bundle + "/deps"})
             for key in ("VK_LAYER_PATH", "VK_ADD_LAYER_PATH"):
                 remove_entries(env, key, {bundle + "/placed"})
         remove_entries(env, "VK_LOADER_LAYERS_ENABLE", {"VK_LAYER_window_system_integration"}, ",")

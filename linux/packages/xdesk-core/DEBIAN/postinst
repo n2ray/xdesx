@@ -44,23 +44,13 @@ hwvideo() {
         printf '%s\n' "$line" >> /etc/environment
     done
 }
-# libva's two driver names are this package's files (linux/hwvideo/va-facade.cc), and lfdevs' Mesa tarball - which
-# xdesk-gpu unpacks over the whole system - carries a dri/termuxva_drv_video.so of its own: a symlink into its
-# libgallium, which libva then loaded globally beside the application's own Mesa, the collision the facade exists to
-# prevent (up to this version xdesk-gpu unpacked that name too, so the phone decoded with a gallium that was not even
-# XDesk's build). xdesk-gpu no longer unpacks either name; on a system from before this, or when a package put that
-# directory back, this package's own copy goes back in - and the trigger keeps it so after Mesa comes and goes.
-vaheal() {
-    [ -f /usr/lib/xdesk/hwvideo/va-facade.so ] || return 0    # this package's copy gone: nothing to put back
-    for f in termuxva_drv_video.so kgsl_drv_video.so; do
-        d=/usr/lib/aarch64-linux-gnu/dri/$f
-        [ -f "$d" ] && [ ! -L "$d" ] && cmp -s /usr/lib/xdesk/hwvideo/va-facade.so "$d" && continue
-        install -D -m 755 /usr/lib/xdesk/hwvideo/va-facade.so "$d"
-    done
-}
-if [ "$1" = triggered ]; then vblank; rootway; hwvideo; /usr/lib/xdesk/xdesk-gpu; vaheal; exit 0; fi
+# The VA-API driver is the system Mesa's own file, in libva's own directory: dri/termuxva_drv_video.so (and
+# kgsl_drv_video.so beside it) are symlinks into its libgallium - the same file the desktop's GL is, which is what makes
+# one Mesa possible at all (linux/hwvideo/build-mesa.sh). Nothing here puts a driver there any more: there is no facade
+# and no second gallium, so nothing to put back when a Mesa package touches that directory. What does come back is the
+# Mesa: the trigger on it below runs xdesk-gpu again.
+if [ "$1" = triggered ]; then vblank; rootway; hwvideo; /usr/lib/xdesk/xdesk-gpu; exit 0; fi
 [ "$1" = configure ] || exit 0
-OLD=$2
 vblank
 hwvideo
 
@@ -119,15 +109,4 @@ if [ -L /usr/local/bin/sudo ] || grep -qs "XDesk's built-in Linux: sudo" /usr/lo
 
 # The GPU drivers (xdesk-gpu says which and why); without network now, the app's next start tries again
 /usr/lib/xdesk/xdesk-gpu || true
-vaheal
-
-# Steps for one version only go below, each under: if [ -n "$OLD" ] && dpkg --compare-versions "$OLD" lt N; then ...
-# 26: the VA-API driver is the app's own GPU bundle's (video/backend/termuxva_drv_video.so, unpacked at every start),
-# and xdesk-gpu downloads none: what it used to fetch into /usr/local/lib/xdesk-hwvideo/ goes, with its record of the
-# revision. Nothing opens that directory any more (linux/hwvideo/va-facade.cc), and a copy that nothing refreshes is
-# older than the build the app ships. The cache's downloads go with it.
-if [ -n "$OLD" ] && dpkg --compare-versions "$OLD" lt 26; then
-    rm -rf /usr/local/lib/xdesk-hwvideo
-    rm -f /var/cache/xdesk/termuxva-*.so
-fi
 exit 0

@@ -1,9 +1,10 @@
 #!/bin/sh
 # Our Mesa tarball against the file list it must have: check-mesa-filelist.sh TARBALL LINUX/HWVIDEO/MESA-FILELIST.TXT
 #
-# The list is lfdevs' (mesa-filelist.txt: type, path, symlink target, one per line, relative and sorted); our build
-# changes code, not what is installed. A difference is either a build that is not the one xdesk-gpu was tested with or
-# a source/option change - look, and only then update the list, saying why.
+# The list is lfdevs' (mesa-filelist.txt: type, path, symlink target, one per line, relative and sorted) with the one
+# symlink of ours in it (dri/kgsl_drv_video.so): our build changes code, not what else is installed. A difference is
+# either a build that is not the one xdesk-gpu was tested with or a source/option change - look, and only then update
+# the list, saying why.
 # Needs GNU find (-printf): run in the build's Ubuntu container, not on a Mac.
 set -eu
 tar=$1

@@ -1,7 +1,8 @@
 # The file list of lfdevs' r2 tarball (mesa-for-android-container_27.0.0-devel-20261025-r2_ubuntu_resolute_arm64.tar.gz,
-# sha256 4798c8e3...), which linux/hwvideo/build-system-gl.sh must reproduce: type, path, symlink target, one per
-# line, relative and sorted. check-mesa-filelist.sh diffs the build against this. Only the files change, never the
-# list: a difference means the build or the source is not the one this package was tested with.
+# sha256 4798c8e3...), which linux/hwvideo/build-mesa.sh must reproduce: type, path, symlink target, one per
+# line, relative and sorted. check-mesa-filelist.sh diffs the build against this. The list changes only when what is
+# installed changes on purpose - the one line of ours is dri/kgsl_drv_video.so (libva's other name for the driver, the
+# same libgallium termuxva is; build-mesa.sh says why) - and a difference that is not that is a build to look at.
 d	usr	
 d	usr/include	
 d	usr/include/EGL	
@@ -55,6 +56,7 @@ l	usr/lib/aarch64-linux-gnu/dri/imx-drm_dri.so	libdril_dri.so
 l	usr/lib/aarch64-linux-gnu/dri/imx-lcdif_dri.so	libdril_dri.so
 l	usr/lib/aarch64-linux-gnu/dri/ingenic-drm_dri.so	libdril_dri.so
 l	usr/lib/aarch64-linux-gnu/dri/kgsl_dri.so	libdril_dri.so
+l	usr/lib/aarch64-linux-gnu/dri/kgsl_drv_video.so	termuxva_drv_video.so
 l	usr/lib/aarch64-linux-gnu/dri/kirin_dri.so	libdril_dri.so
 l	usr/lib/aarch64-linux-gnu/dri/kms_swrast_dri.so	libdril_dri.so
 l	usr/lib/aarch64-linux-gnu/dri/komeda_dri.so	libdril_dri.so

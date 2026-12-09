@@ -3,8 +3,8 @@
  * The ABI of libxdesk-ahbfd.so (xdesk-ahbfd.c): the fd -> AHardwareBuffer table the VA bridge fills and zink reads.
  *
  * This header is the authoritative copy.  Mesa carries the same struct and the same three entry points in
- * src/util/xdesk_ahb_registry.h, added by linux/chrome-zink/external-video/zink-ahb-import.patch, because a Mesa
- * build cannot include a file from this repository; both sides assert sizeof(struct xdesk_ahb_desc) == 88 and the
+ * src/util/xdesk_ahb_registry.h, added by linux/hwvideo/mesa-patches/zink-ahb-import.patch, because a Mesa build cannot
+ * include a file from this repository; both sides assert sizeof(struct xdesk_ahb_desc) == 88 and the
  * version below, and xdesk_ahb_register() refuses a descriptor whose version differs.
  *
  * How to call it (in a probe, or in anything else that has to hand an AHardwareBuffer to a GL client):

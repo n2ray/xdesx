@@ -1,0 +1,127 @@
+diff --git a/src/gallium/frontends/va/tva_bridge.c b/src/gallium/frontends/va/tva_bridge.c
+index 507f89c3..2efd3f18 100644
+--- a/src/gallium/frontends/va/tva_bridge.c
++++ b/src/gallium/frontends/va/tva_bridge.c
+@@ -532,6 +532,7 @@ struct tva_av1_frame {
+ 
+ struct tva_codec {
+     struct pipe_video_codec base;
++    bool batch_writes;   /* XDESK_VA_BATCH_WRITE: one dma-buf write section per frame */
+ 
+     bool encoder;
+     uint32_t encode_bitrate;
+@@ -2084,6 +2085,31 @@ tva_reader_copy_enabled(void)
+             !strcmp(e, "off"));
+ }
+ 
++/* Both NV12 planes may refer to the same exported object (a spaced NV12
++ * allocation is one dma-buf whose planes are offsets in it): START it once,
++ * while the first plane is written, and END it when the last one is done -
++ * including when a write fails, so the buffer is never left in a write
++ * section.  The batch belongs to the frame, not to the plane. */
++struct tva_dma_write {
++   int fd;
++   dev_t dev;
++   ino_t ino;
++};
++
++static void
++tva_end_dma_write(struct tva_dma_write *batch)
++{
++   if (!batch || batch->fd < 0)
++      return;
++
++   struct dma_buf_sync sync = {.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_WRITE};
++   if (ioctl(batch->fd, DMA_BUF_IOCTL_SYNC, &sync) < 0 && tva_dbg())
++      fprintf(stderr, "tva: direct dma-buf sync end failed fd=%d errno=%d\n",
++              batch->fd, errno);
++   close(batch->fd);
++   batch->fd = -1;
++}
++
+ /* Copy directly into a linear dma-buf without touching pipe_context.  The
+  * reader thread can therefore complete a surface as soon as the daemon
+  * output arrives, while the application-thread Gallium path remains available
+@@ -2091,7 +2117,7 @@ tva_reader_copy_enabled(void)
+ static bool
+ tva_direct_copy_plane(struct pipe_screen *screen, struct pipe_resource *res,
+                       const uint8_t *data, unsigned w, unsigned h,
+-                      unsigned src_stride)
++                      unsigned src_stride, struct tva_dma_write *batch)
+ {
+    if (!screen || !screen->resource_get_handle || !res || !data || !w || !h)
+       return false;
+@@ -2142,11 +2168,17 @@ tva_direct_copy_plane(struct pipe_screen *screen, struct pipe_resource *res,
+       return false;
+    }
+ 
++   struct stat st;
++   bool identified = batch && fstat(fd, &st) == 0 && st.st_ino;
++   bool shared = identified && batch->fd >= 0 &&
++                 batch->dev == st.st_dev && batch->ino == st.st_ino;
+    bool synced = false;
+    struct dma_buf_sync sync = {
+       .flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE,
+    };
+-   if (ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync) == 0) {
++   if (shared) {
++      synced = true;
++   } else if (ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync) == 0) {
+       synced = true;
+    } else if (errno != ENOTTY && errno != EOPNOTSUPP && errno != ENOSYS &&
+               tva_dbg()) {
+@@ -2163,14 +2195,16 @@ tva_direct_copy_plane(struct pipe_screen *screen, struct pipe_resource *res,
+                 data + (size_t)y * src_stride, row_bytes);
+    }
+ 
+-   if (synced) {
+-      sync.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_WRITE;
+-      if (ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync) < 0 && tva_dbg())
+-         fprintf(stderr, "tva: direct dma-buf sync end failed fd=%d errno=%d\n",
+-                 fd, errno);
++   if (synced && identified && batch->fd < 0) {
++      /* This frame's first write: its END comes after the last plane. */
++      *batch = (struct tva_dma_write){.fd = fd, .dev = st.st_dev, .ino = st.st_ino};
++   } else if (synced && !shared) {
++      struct tva_dma_write one = {.fd = fd};
++      tva_end_dma_write(&one);
++   } else {
++      close(fd);
+    }
+    munmap(map, map_len);
+-   close(fd);
+    return true;
+ }
+ 
+@@ -2244,13 +2278,17 @@ tva_copy_frame_direct(struct tva_codec *c, struct tva_pending *p,
+       return false;
+ 
+    struct pipe_screen *screen = c->pipe->screen;
+-   if (!tva_direct_copy_plane(screen, p->resources[0], src + y_offset,
+-                               w, h, (unsigned)p->stride))
+-      return false;
+-   if (!tva_direct_copy_plane(screen, p->resources[1], src + uv_offset,
+-                              uv_w, uv_h, (unsigned)p->stride))
++   if (!screen)
+       return false;
+-   return true;
++   struct tva_dma_write batch = {.fd = -1};
++   struct tva_dma_write *access = c->batch_writes ? &batch : NULL;
++   bool copied = tva_direct_copy_plane(screen, p->resources[0], src + y_offset,
++                                       w, h, (unsigned)p->stride, access) &&
++                 tva_direct_copy_plane(screen, p->resources[1], src + uv_offset,
++                                       uv_w, uv_h, (unsigned)p->stride, access);
++   /* A failed plane leaves its section open on this frame's batch. */
++   tva_end_dma_write(&batch);
++   return copied;
+ }
+ #endif
+ 
+@@ -5977,6 +6015,7 @@ tva_pipe_create_video_codec(struct pipe_context *context,
+     tva_dbg_seq++;
+     if (!encoder) {
+         TVA_TRACE("session create codec=%d %dx%d", codec_id, templat->width, templat->height);
++        c->batch_writes = tva_option_enabled("XDESK_VA_BATCH_WRITE");
+         c->sess = tva_session_create(&cfg, &err);
+         if (!c->sess) {
+             debug_printf("tva: session create failed: %s\n",

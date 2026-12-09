@@ -1,8 +1,8 @@
 name: Built-in Linux packages
 
 # XDesk's own packages for its built-in Ubuntu (linux/packages: xdesk-core), tested in a fresh ubuntu:26.04 (new and
-# from an old image), an unsigned repository made from them, as an artifact; and the system's Mesa (lfdevs' tarball
-# rebuilt from their source with this tree's patches: linux/hwvideo/build-system-gl.sh), which is an artifact to
+# from an old image), an unsigned repository made from them, as an artifact; and the phone's Mesa (lfdevs' tarball
+# rebuilt from their source with this tree's patch series: linux/hwvideo/build-mesa.sh), which is an artifact to
 # publish as the release xdesk-gpu's MESA_URL names. The published repository (with xdesk-mesa, signed) is
 # n2ray/xdesk-apt's: its Publish workflow builds from this tree.
 #
@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
   push:
     branches: [builtin-linux]
-    paths: ['linux/packages/**', 'linux/hwvideo/**', 'linux/chrome-zink/**', 'linux/xfwm4/**', 'linux/build-debs.sh', 'linux/make-repo.sh', 'linux/test-xdesk-core.sh', '.github/workflows/linux-apt.yml']
+    paths: ['linux/packages/**', 'linux/hwvideo/**', 'linux/xfwm4/**', 'linux/build-debs.sh', 'linux/make-repo.sh', 'linux/test-xdesk-core.sh', '.github/workflows/linux-apt.yml']
 
 jobs:
   packages:
@@ -58,9 +58,10 @@ jobs:
         path: repo
         retention-days: 14
 
-  # The system's Mesa: lfdevs' tarball (their source commit b84f02a451, their meson options) rebuilt with this tree's
-  # zink patches, in the distribution it is for. Same file list as lfdevs' tarball or the job fails (mesa-filelist.txt).
-  # The artifact is what the owner publishes: linux/hwvideo/README.md, "The system Mesa", has the steps.
+  # The phone's Mesa: lfdevs' tarball (their source commit b84f02a451, their meson options) rebuilt with this tree's
+  # patch series, in the distribution it is for. Same file list as lfdevs' tarball plus one symlink of ours or the job
+  # fails (mesa-filelist.txt). The artifact is what the owner publishes: linux/hwvideo/README.md, "The one Mesa", has
+  # the steps.
   system-mesa:
     runs-on: ubuntu-24.04-arm
     steps:
@@ -70,7 +71,7 @@ jobs:
     - name: Build
       run: |
         docker run --rm --platform linux/arm64 -v "$PWD:/src" ubuntu:26.04 \
-          sh /src/linux/hwvideo/build-system-gl.sh /src/mesa
+          sh /src/linux/hwvideo/build-mesa.sh /src/mesa
         ls -la mesa
     - name: The file list is lfdevs'
       run: >-

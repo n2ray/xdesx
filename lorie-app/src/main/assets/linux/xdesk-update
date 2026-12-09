@@ -14,9 +14,9 @@ NEED=26   # = Version in linux/packages/xdesk-core/DEBIAN/control when this app 
           #  Mesa nothing looks for it;
           #  25: the Mesa pin, xdesk6 - zink chooses the phone's GPU behind the node Burrow presents even though Turnip
           #  cannot answer its DRM match, which a Turnip session needs for GL (and for gbm_bo_import) at all;
-          #  26: xdesk-gpu downloads no VA-API driver any more - this app's GPU bundle carries it (video/backend/),
-          #  which the facade libva opens finds by XDESX_GPU_DIR or by the id this app writes. An install under
-          #  /usr/local/lib/xdesk-hwvideo a system from before has is removed on upgrade)
+          #  26: xdesk-gpu downloads no VA-API driver any more: the one Mesa it installs carries it, in libva's own
+          #  directory (linux/hwvideo/build-mesa.sh). An install under /usr/local/lib/xdesk-hwvideo a system from before
+          #  has is removed on upgrade)
 SRC=/etc/apt/sources.list.d/xdesk.sources
 KEY=/usr/share/keyrings/xdesk-archive.asc
 REPO_URL=https://n2ray.github.io/xdesk-apt

@@ -725,8 +725,9 @@ final class BuiltinLinux {
         try (InputStream entry = c.getAssets().open("linux/xdesx-profiles.desktop")) {
             java.nio.file.Files.copy(entry, profileEntry.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         }
-        // The bundle carries the app's own VA-API backend (video/backend), which every session decodes with, not only
-        // a vendor-enabled one: without it a Turnip session found an older driver under /usr/local, or none.
+        // The bundle the app ships is the vendor Vulkan runtime of the APK (its ICD, libhybris, the WSI layer), unpacked
+        // by xdesx-gpu-env at the start of a vendor-enabled session. Mesa is not in it: GL, GLES, Turnip and the VA-API
+        // driver are the system's, one build installed by xdesk-gpu (linux/hwvideo/build-mesa.sh).
         prepareGpuBundle();
         writeAsset("xdesk-launch");
         writeAsset("xdesx-immodules.cache");
@@ -1421,7 +1422,7 @@ final class BuiltinLinux {
                     catch (IOException e) { Log.w(TAG, "update before SSH", e); }
                 }
                 writeSshKeys();
-                // Same for a session that only has SSH: its video backend is the bundle's too (see prepareXdesx).
+                // Same for a session that only has SSH: a vendor-enabled one unpacks the bundle for its Vulkan runtime.
                 if (xdesx()) prepareGpuBundle();
                 writeAsset("xdesk-sshd");
                 ProcessBuilder b = new ProcessBuilder(containerCmd("/usr/local/bin/xdesk-sshd",

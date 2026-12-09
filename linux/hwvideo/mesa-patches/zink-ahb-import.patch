@@ -490,10 +490,10 @@ index 00000000..b972be2d
 +/*
 + * The fd -> AHardwareBuffer table: xdesk-core's /usr/lib/xdesk/hwvideo/libxdesk-ahbfd.so, opened by absolute path.
 + *
-+ * Two libgallium copies are mapped in one session on purpose (the GPU bundle's video/backend/termuxva_drv_video.so is
-+ * the VA backend, opened RTLD_LOCAL by xdesk-core's facade; graphics/libgallium-27.0.0-devel.so is the GL clients' zink
-+ * and a reflink - a different inode - of the same file).  A static table in either would have the VA bridge filling one
-+ * copy and zink reading the other.  One file, dlopen'd by absolute path from both, is one mapping and one table.
++ * A process can have more than one libgallium mapped on purpose: a game runtime that brings its own Mesa is the case
++ * that matters, and the VA bridge (in one) and zink (in another) would each keep a static table of their own - the
++ * producer filling one and the consumer reading the other.  One file, dlopen'd by absolute path from each, is one
++ * mapping and one table.
 + *
 + * The authoritative header, with the same struct and the same entry points, is xdesk-core's
 + * linux/hwvideo/xdesk-ahbfd.h; this copy exists because a Mesa build cannot include a file from that repository.  Both

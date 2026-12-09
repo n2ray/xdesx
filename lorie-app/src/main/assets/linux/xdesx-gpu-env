@@ -1,10 +1,8 @@
-# Sourced once when the desktop or managed SSH session starts.
-#   . xdesx-gpu-env         the whole GPU bundle: the vendor Vulkan driver (its ICD, its WSI layer, the loader path)
-#                           and the video backend inside it;
-#   . xdesx-gpu-env video   the bundle unpacked and XDESX_GPU_DIR named, nothing else. The VA driver the app ships is
-#                           what every session decodes with, whatever Vulkan driver was chosen (linux/hwvideo: the
-#                           facade libva opens prefers $XDESX_GPU_DIR/video/backend/termuxva_drv_video.so over any
-#                           installed copy), so a Turnip session needs this directory and none of the vendor exports.
+# Sourced once when the desktop or managed SSH session starts, for a vendor-enabled session only.
+#   . xdesx-gpu-env         the vendor Vulkan runtime: its ICD, its WSI layer, libhybris, the loader path
+# It carries no Mesa: the GL and the VA-API driver of both kinds of session are the system's (xdesk-gpu installs
+# linux/hwvideo/build-mesa.sh's tarball), and nothing in this directory is on the library path before the vendor
+# driver's own dependencies.
 gpu_base=/usr/local/lib/xdesx-gpu
 gpu_id=$(cat /usr/local/bin/xdesx-gpu.id) || return 1
 case "$gpu_id" in ''|*[!0-9a-f]*) return 1;; esac
@@ -21,26 +19,18 @@ export XDESX_GPU_DIR="$gpu_base/$gpu_id"
         for manifest in vendor.json xdesx-vendor-wsi.json VkLayer_window_system_integration.json; do
             sed -i "s|XDESX_GPU_BUNDLE_DIRECTORY|$XDESX_GPU_DIR|g" "$stage/$manifest" || exit 1
         done
-        # Keep the VA facade's RTLD_LOCAL backend in a different inode from
-        # the graphics DSO. The APK carries one copy of their common build.
-        mkdir -p "$stage/graphics" || exit 1
-        cp --reflink=auto "$stage/video/backend/termuxva_drv_video.so" "$stage/graphics/libgallium-27.0.0-devel.so" || exit 1
         chmod 755 "$stage" && touch "$stage/.ready" && mv -T "$stage" "$XDESX_GPU_DIR" || exit 1
         rm -f "$archive"
     fi
-    # Bundles of earlier app versions: nothing starts from them anymore - and an upgrade must not leave the video
-    # backend of the previous release behind for the facade to find.
+    # Bundles of earlier app versions: nothing starts from them any more.
     for old in "$gpu_base"/*/; do
         old=${old%/}
         case "${old##*/}" in "$gpu_id"|*[!0-9a-f]*) continue;; esac
         [ "${#old}" = $((${#gpu_base} + 65)) ] && rm -rf "$old"
     done
 ) 9>"$gpu_base/.install.lock" || return 1
-if [ "${1:-}" = video ]; then
-    return 0
-fi
 # The vendor driver needs the host Android SDK, which Burrow passes to the probe, desktop and SSH processes of a
-# vendor-enabled session (the video backend above does not)
+# vendor-enabled session
 case "${HYBRIS_ANDROID_SDK_VERSION:-}" in ''|*[!0-9]*) return 1;; esac
 (
     flock -x 9 || exit 1
@@ -65,5 +55,7 @@ case ",${VK_LOADER_LAYERS_ENABLE:-}," in
     *,VK_LAYER_window_system_integration,*) ;;
     *) export VK_LOADER_LAYERS_ENABLE="${VK_LOADER_LAYERS_ENABLE:+$VK_LOADER_LAYERS_ENABLE,}VK_LAYER_window_system_integration" ;;
 esac
-export LD_LIBRARY_PATH="$XDESX_GPU_DIR/graphics:$XDESX_GPU_DIR/deps${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# libhybris's own libraries, and nothing else: the GL and VA-API drivers are the system Mesa's, which the loader finds
+# by soname (libgallium, libEGL_mesa, libGLX_mesa in /usr/lib/aarch64-linux-gnu) in both kinds of session.
+export LD_LIBRARY_PATH="$XDESX_GPU_DIR/deps${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export ANGLE_FEATURE_OVERRIDES_ENABLED="${ANGLE_FEATURE_OVERRIDES_ENABLED:+$ANGLE_FEATURE_OVERRIDES_ENABLED:}flushOnFramebufferChange"

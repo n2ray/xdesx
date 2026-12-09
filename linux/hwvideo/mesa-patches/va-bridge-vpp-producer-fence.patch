@@ -1,0 +1,23 @@
+diff --git a/src/gallium/frontends/va/postproc.c b/src/gallium/frontends/va/postproc.c
+index 32a47722..0795a44b 100644
+--- a/src/gallium/frontends/va/postproc.c
++++ b/src/gallium/frontends/va/postproc.c
+@@ -565,7 +565,17 @@ vlVaHandleVAProcPipelineParameterBufferType(vlVaDriver *drv, vlVaContext *contex
+     * and this internal VPP synchronization path. */
+    if (vlVaSurfaceNoWait())
+       sync_timeout = 0;
+-   if (src_surface->is_prime_import) {
++   if (src_surface->is_prime_import && getenv("XDESK_VPP_WAIT")) {
++      /* Chrome can import the shared buffer before its first decode. Use
++       * the decoder fence current when VPP actually consumes this buffer. */
++      producer = src_surface->sync_surface;
++      if (!producer)
++         producer = surface_find_prime_producer_for_surface(drv, src_surface);
++      /* A delayed 4K frame can take over 600 ms to reach the reader.
++       * Chromium treats timeout here as a terminal decode error. */
++      if (!vlVaSurfaceNoWait())
++         sync_timeout = 1000000000;
++   } else if (src_surface->is_prime_import) {
+       if (src_surface->sync_surface &&
+           src_surface->prime_fence &&
+           src_surface->sync_surface->fence == src_surface->prime_fence) {

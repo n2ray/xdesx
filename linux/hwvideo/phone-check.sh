@@ -232,13 +232,14 @@ else
         if grep -qiE 'using software decoding|falling back|Falling back' "$mpv_log"; then
             if [ "$vendor_session" -eq 1 ]; then
                 # mpv's zero-copy is EGL_EXT_image_dma_buf_import per plane, and the vendor ICD has no dma-buf import at
-                # all - which is why the bridge now hands it two AHardwareBuffers, one per plane (README, "Design A,
-                # phase 2"). On a build with that change this is a real defect; on an older bundle it is expected. The
-                # log line below says which build is installed.
+                # all - which is why the bridge hands it two AHardwareBuffers, one per plane (README, "Design A,
+                # phase 2"). The Mesa that does it is the system's (xdesk-gpu installed it); a fallback means its zink
+                # refused the AHB import, and the log line below says so.
                 warn "c) mpv fell back to software decoding: $(grep -iE 'software decoding|falling back' "$mpv_log" | head -1)"
-                warn "   a vendor session can only import an AHardwareBuffer; the NV12 planes are two of them since phase 2."
-                warn "   Tell the builds apart with: DMD_VA_LOG=1 mpv --hwdec=vaapi ... 2>&1 | grep 'AHardwareBuffer NV12'"
-                warn "   (two 'registered' lines per surface = the new path; none = this bundle predates it)"
+                warn "   a vendor session can only import an AHardwareBuffer; the NV12 planes are two of them (phase 2)."
+                warn "   Tell them apart with: DMD_VA_LOG=1 mpv --hwdec=vaapi ... 2>&1 | grep 'AHardwareBuffer NV12'"
+                warn "   (two 'registered' lines per surface = the AHB path; a zink line about 'not an AHardwareBuffer' is"
+                warn "   the import itself)"
             else
                 fail "c) hardware decoding started and then fell back: $(grep -iE 'software decoding|falling back' "$mpv_log" | head -1)"
             fi
@@ -332,10 +333,9 @@ else
     # naming a vendor ANGLE knows, it does not turn on explicitFragmentLocations, and Skia's dual-source shader -
     # which ANGLE would then compile into a link error that kills the GPU process - links as it should. Ask Mesa
     # here, in this process wearing Chrome's name (MESA_DRICONF_EXECUTABLE_OVERRIDE is how), so the answer does not
-    # depend on what this run happened to draw. In a vendor session the GL driver asked is the GPU bundle's own
-    # libgallium (xdesx-gpu-env puts graphics/ first in LD_LIBRARY_PATH), which reads the entry from DATADIR/drirc.d of
-    # its build prefix: /usr/share/drirc.d only when build-backend.sh configured it with --prefix=/usr; meson's default
-    # /usr/local put it at /usr/local/share/drirc.d, where nothing installs anything.
+    # depend on what this run happened to draw. There is one GL driver in either kind of session - the system Mesa's
+    # libgallium, built with --prefix=/usr - so the entry is read from /usr/share/drirc.d, where xdesk-core installs
+    # it; a build with another prefix would read another directory and report the PCI vendor id to Chrome.
     if [ -n "$display" ] && command -v glxinfo >/dev/null; then
         vendor=$(MESA_DRICONF_EXECUTABLE_OVERRIDE=chrome glxinfo -B 2>/dev/null | sed -n 's/^OpenGL vendor string: //p' | head -1)
         case "$vendor" in
@@ -344,8 +344,8 @@ else
             "")
                 warn "d) could not ask Mesa what vendor it reports on $display: is glxinfo working?" ;;
             *)
-                warn "d) the zink drirc entry is not in effect (system Mesa older than xdesk5, DRIRC_CONFIGDIR set, or the"
-                warn "   app's GPU bundle was built without --prefix=/usr and so reads /usr/local/share/drirc.d):"
+                warn "d) the zink drirc entry is not in effect (Mesa older than xdesk5, DRIRC_CONFIGDIR set, or a build"
+                warn "   whose prefix is not /usr and so reads another share/drirc.d):"
                 warn "   Mesa reports \"$vendor\" to Chrome, so ANGLE falls back to the PCI vendor id (0x5143, Qualcomm)"
                 warn "   and can build the shader that kills the GPU process" ;;
         esac

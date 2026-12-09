@@ -153,17 +153,11 @@ export MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_S
 # --enable-features list only (Chromium reads just one of the files here), and nothing about the GPU: that is the
 # session's environment above and the system's drivers (xdesk-gpu, linux/hwvideo).
 if [ "$1" != --user ]; then
-# The vended GPU bundle carries the video backend as well as the Vulkan driver: its video/backend is the VA-API
-# driver every session decodes with (linux/hwvideo: the facade opens the bundle's copy, and the bundle's is the only
-# one there is), so the bundle is unpacked here for a Turnip session too - and only for that file, not the vendor
-# Vulkan environment.
+# The GPU bundle is the vendor Vulkan runtime, and only that: a Turnip session exports nothing of it. A vendor session's
+# environment (its ICD, the WSI layer, libhybris, the loader path) comes from xdesx-gpu-env; the GL and the VA-API driver
+# are the system Mesa's in both kinds of session (xdesk-gpu installs it, linux/hwvideo/build-mesa.sh).
 if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
     . /usr/local/bin/xdesx-gpu-env || exit 1
-else
-    # In a subshell: under set -e a failing dot script ends this script too (dash), and the video backend is no
-    # reason to lose SSH or the desktop. Without the bundle there is no driver, and the facade says so on stderr.
-    XDESX_GPU_DIR=$( set -- video; . /usr/local/bin/xdesx-gpu-env >/dev/null 2>&1 && printf %s "$XDESX_GPU_DIR" ) || XDESX_GPU_DIR=
-    [ -n "$XDESX_GPU_DIR" ] && export XDESX_GPU_DIR || unset XDESX_GPU_DIR
 fi
 mkdir -p /etc/chromium.d
 cat >/etc/chromium.d/xdesk <<'EOF'
@@ -175,10 +169,11 @@ EOF
 for d in /usr/lib/firefox/defaults/pref /usr/lib/firefox-esr/defaults/pref /opt/firefox/defaults/pref; do
     [ -d "$d" ] && echo 'pref("media.webrtc.camera.allow-pipewire", true);' >"$d/xdesk-camera.js"
 done
-# Hardware video decoding, for every program (linux/hwvideo says how it is installed): the VA-API driver in libva's own
-# directory, which hands the stream to the app's MediaCodec service (termux-va, started by the app; it listens on
-# /tmp/termux-va/termux-va.sock, where the driver looks by default). What follows are the driver's own switches -
-# XDesk's build of it, linux/chrome-va - and the two values libva and Firefox cannot work out for themselves here.
+# Hardware video decoding, for every program (linux/hwvideo says how it is installed): libva's driver in its own
+# directory is a symlink into the system Mesa's libgallium - the driver the desktop draws with - and hands the stream to
+# the app's MediaCodec service (termux-va, started by the app; it listens on /tmp/termux-va/termux-va.sock, where the
+# driver looks by default). What follows are the driver's own switches, and the two values libva and Firefox cannot work
+# out for themselves here.
 if [ "${XDESK_GPU:-0}" = 1 ] && [ -e /dev/kgsl-3d0 ]; then
     # libva takes a driver name from its display, and an X server has none to give (only a DRM node names one, which
     # xdesk-libdrm answers "kgsl" for): the X11 display path - mpv, VLC, GStreamer with an X display - is told here.
@@ -188,21 +183,10 @@ if [ "${XDESK_GPU:-0}" = 1 ] && [ -e /dev/kgsl-3d0 ]; then
     # Firefox takes its decode device from the EGL device string, and its own override when there is none to be had:
     # a phone has a GPU but no DRM device, only xdesk-libdrm makes the one it has look like one
     export MOZ_DRM_DEVICE=/dev/kgsl-3d0
-    # libva opens xdesk-core's facade (linux/hwvideo), which opens the GPU bundle's own copy: this app's build of the
-    # pinned Mesa (xdesx-gpu-env names the directory), the only install of it there is - xdesk-gpu downloads no
-    # driver of its own any more (xdesk-core 26).
-    unset TERMUX_VA_DISABLE_AVC TERMUX_VA_DISABLE_AV1
-    drv=${XDESX_GPU_DIR:-/nonexistent}/video/backend/termuxva_drv_video.so
-    if [ -r "$drv" ]; then
-        export XDESK_VPP_WAIT=1
-        # Every codec this build knows is on: it is this app's own build of the pinned Mesa, and there is no other
-        # driver to be conservative for (the earlier experimental download had a shorter PRIME producer timeout).
-        unset TERMUX_VA_DISABLE_HEVC XDESK_AV1_LIMIT_1080
-        export XDESK_VA_BATCH_WRITE=1
-        export XDESK_AV1_PACKET=1 DMD_AV1_OUTPUT_HIDDEN=0 DMD_AV1_INLINE_SHOW=1
-    else
-        export TERMUX_VA_DISABLE_AVC=1 TERMUX_VA_DISABLE_AV1=1 TERMUX_VA_DISABLE_HEVC=1
-    fi
+    # The decoder's own switches, for the one build that knows them (this Mesa, every session): every codec on, the
+    # VPP waiting for the producer's fence before it samples an imported frame, one dma-buf write section per frame, and
+    # Chrome's AV1 OBUs passed through as they come.
+    export XDESK_VPP_WAIT=1 XDESK_VA_BATCH_WRITE=1 XDESK_AV1_PACKET=1 DMD_AV1_OUTPUT_HIDDEN=0 DMD_AV1_INLINE_SHOW=1
 fi
 if [ "${XDESX_SHARED_X:-0}" = 1 ]; then
     # An application-only session: Chromium's dialogs as GTK3, and the accessibility tree the caret reader follows.

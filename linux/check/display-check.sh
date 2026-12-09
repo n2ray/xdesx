@@ -1,0 +1,302 @@
+#!/bin/bash
+# One Mesa: the GPU stack of XDesk's built-in Ubuntu, in whichever kind of session this is run - a plain one (GL on
+# Zink over Turnip) or a vendor one (Zink over the Qualcomm ICD). Run it in the desktop's terminal (the session's
+# environment and the X display are part of what it measures) or over SSH for the checks that need no display.
+#
+# What it asserts, and why each one is a must-have for 1.0:
+#
+#   a) one Mesa: libva's two names in its own directory and the GL driver a client gets are one file. This is the
+#      whole point of the round that removed the second build - a decoder and a renderer that can differ again are
+#      the bug class (driconf read from the wrong prefix, a libgallium without GLES) that cost two rounds to find.
+#   b) nothing of the old two-build layout is left: no Mesa in the APK's GPU bundle, no graphics/ on the library
+#      path, no facade DSO.
+#   c) OpenGL ES exists in that one libgallium: Firefox's glxtest creates an ES3 context before it asks EGL for the
+#      render node, and a build without GLES leaves Firefox without a VA-API device.
+#   d) the zink drirc entry is in effect: it is what keeps ANGLE off a path that miscompiles Skia's shaders and kills
+#      Chrome's GPU process.
+#   e) the renderer is the GPU's, not llvmpipe, in the session this runs in.
+#   f) VA-API: libva finds the driver with nothing in its environment, and the node's own name is the one it asks for.
+#   g) mpv decodes in hardware and stays alive (the frame's import, not the decoder, is what used to crash).
+#   h) Firefox's EGL probe reaches the device and its VA-API test agrees - the round-29 fix, on whatever build is
+#      installed.
+#   i) VLC's derived image: its probe passes, so its glconv uses VA-API (VLC derives NV12 before it decides).
+#
+# It installs and changes nothing; it opens windows (mpv, VLC, Firefox-if-asked) and closes them again.
+# Usage: display-check.sh [--with-firefox] [--with-vlc]   (both default to on when the programs and the clip exist)
+set -u
+
+clip=${XDESK_CLIP:-$HOME/cbt/v.mp4}
+display=${DISPLAY:-}
+work=$(mktemp -d "${TMPDIR:-/tmp}/xdesk-display-check.XXXXXX")
+pids=()
+failures=0
+with_firefox=1 with_vlc=1
+
+for arg in "$@"; do
+    case "$arg" in
+        --with-firefox) with_firefox=1 ;;
+        --without-firefox) with_firefox=0 ;;
+        --with-vlc) with_vlc=1 ;;
+        --without-vlc) with_vlc=0 ;;
+        *) echo "usage: $0 [--with-firefox|--without-firefox] [--with-vlc|--without-vlc]" >&2; exit 2 ;;
+    esac
+done
+
+red=$(printf '\033[31m'); green=$(printf '\033[32m'); yellow=$(printf '\033[33m'); plain=$(printf '\033[0m')
+if [ ! -t 1 ]; then red=; green=; yellow=; plain=; fi
+pass() { echo "${green}PASS${plain} $*"; }
+fail() { echo "${red}FAIL${plain} $*"; failures=$((failures + 1)); }
+note() { echo "${yellow}NOTE${plain} $*"; }
+evidence() { sed -e 's/^/     /' "$@"; }
+
+cleanup() {
+    local pid
+    for pid in "${pids[@]:-}"; do [ -n "$pid" ] && kill "$pid" 2>/dev/null; done
+    sleep 1
+    for pid in "${pids[@]:-}"; do [ -n "$pid" ] && kill -KILL "$pid" 2>/dev/null; done
+    for pid in $(pgrep -f 'xdesk-display-check\.' 2>/dev/null); do kill -KILL "$pid" 2>/dev/null; done
+    rm -rf "$work"
+}
+trap cleanup EXIT INT TERM
+
+L=/usr/lib/aarch64-linux-gnu
+vendor_session=0
+[ "${XDESX_VENDOR_VULKAN:-0}" = 1 ] && vendor_session=1
+tarball_id=$(sed -n 's/^MESA_ID=//p' /usr/lib/xdesk/xdesk-gpu 2>/dev/null)
+echo "XDesk display check - DISPLAY=${display:-(unset)}, session=$( [ "$vendor_session" -eq 1 ] && echo "vendor (XDESX_VENDOR_VULKAN=1)" || echo "plain" ), Mesa=${tarball_id:-<none>}"
+
+driver_name() {
+    case "$1" in
+        "")                             echo "no GL renderer" ;;
+        *QUALCOMM_PROPRIETARY*)         echo "vendor (Qualcomm proprietary)" ;;
+        *MESA_TURNIP*)                  echo "Turnip" ;;
+        *llvmpipe*|*softpipe*|*swrast*) echo "llvmpipe (software)" ;;
+        *)                              echo "not named by the renderer" ;;
+    esac
+}
+
+# a) The one Mesa: libva's driver and the GL driver are one file.
+echo
+echo "a) one Mesa"
+gl_driver=$(readlink -f "$L"/libgallium-*.so 2>/dev/null | head -1)
+if [ -z "$gl_driver" ] || [ ! -e "$gl_driver" ]; then
+    fail "a) no libgallium in $L: the system Mesa (xdesk-gpu) is not installed"
+else
+    echo "   GL driver: $gl_driver"
+    mesa_ok=1
+    for name in termuxva_drv_video.so kgsl_drv_video.so; do
+        if [ ! -L "$L/dri/$name" ]; then
+            fail "a) $L/dri/$name is not a symlink into the system libgallium: $(ls -l "$L/dri/$name" 2>&1)"
+            mesa_ok=0
+        elif [ "$(readlink -f "$L/dri/$name")" != "$gl_driver" ]; then
+            fail "a) $L/dri/$name -> $(readlink -f "$L/dri/$name"), not $gl_driver: a decoder and a GL driver that differ"
+            mesa_ok=0
+        fi
+    done
+    [ "$mesa_ok" -eq 1 ] && pass "a) libva's two names and the GL driver are one libgallium"
+    # The GLES the one build must have (c) is compiled into that file; ask the build's own record first.
+    if grep -aq -- '-DHAVE_OPENGL_ES_2=1' "$gl_driver" 2>/dev/null; then
+        pass "a) the driver was built with OpenGL ES"
+    else
+        note "a) cannot read the build flag out of the driver (stripped); es2_info below is the runtime answer"
+    fi
+fi
+
+# b) Nothing of the old two-build layout.
+echo
+echo "b) no second Mesa"
+leftovers=""
+for d in /usr/local/lib/xdesk-gpu/*/graphics /usr/local/lib/xdesk-gpu/*/video /usr/local/lib/xdesk-gpu/*/glx; do
+    [ -e "$d" ] && leftovers="$leftovers $d"
+done
+[ -e /usr/lib/xdesk/hwvideo/va-facade.so ] && leftovers="$leftovers /usr/lib/xdesk/hwvideo/va-facade.so"
+case ":${LD_LIBRARY_PATH:-}:" in
+    *"/graphics/"*|*/graphics:*) leftovers="$leftovers LD_LIBRARY_PATH=$LD_LIBRARY_PATH" ;;
+esac
+if [ -n "$leftovers" ]; then
+    fail "b) the old layout is still here:$leftovers"
+else
+    pass "b) the GPU bundle carries no Mesa, and nothing of the facade is left"
+fi
+if [ "$vendor_session" -eq 1 ]; then
+    bundle=${XDESX_GPU_DIR:-}
+    if [ -n "$bundle" ] && [ -e "$bundle/vendor.json" ]; then
+        pass "b) the vendor session's bundle is the Vulkan runtime ($bundle)"
+        for f in vendor.json xdesx-vendor-wsi.json deps; do
+            [ -e "$bundle/$f" ] || note "b) $bundle/$f is missing: the vendor driver needs it"
+        done
+    else
+        fail "b) a vendor session without an unpacked bundle (XDESX_GPU_DIR=${bundle:-unset})"
+    fi
+    [ -r /usr/lib/xdesk/hwvideo/libxdesk-ahbfd.so ] && pass "b) the fd -> AHardwareBuffer table (libxdesk-ahbfd.so)" ||
+        fail "b) libxdesk-ahbfd.so is missing: the vendor driver's frames cannot be imported"
+fi
+
+# c) OpenGL ES, at run time: es2_info creates an ES2 context on the X display, eglCreateContext with ES3 is what
+# Firefox's glxtest does, and a libgallium without the ES state tracker fails both.
+echo
+echo "c) OpenGL ES"
+if [ -z "$display" ]; then
+    note "c) no DISPLAY: skipped (run this in the desktop's terminal)"
+elif command -v es2_info >/dev/null; then
+    if timeout 20 es2_info >"$work/es2.log" 2>&1 && grep -qiE '^GL_RENDERER' "$work/es2.log"; then
+        pass "c) $(grep -iE '^GL_RENDERER' "$work/es2.log" | head -1)"
+        echo "   driver: $(driver_name "$(grep -iE '^GL_RENDERER' "$work/es2.log" | head -1)")"
+    else
+        fail "c) es2_info could not create an ES context (a libgallium without GLES):"
+        evidence "$work/es2.log" | tail -5
+    fi
+else
+    note "c) es2_info is missing: sudo apt install mesa-utils-extra"
+fi
+
+# d) The zink drirc entry, asked in Chrome's name so the answer does not depend on what this run drew.
+echo
+echo "d) the zink drirc entry (Chrome's GPU process)"
+if [ -z "$display" ] || ! command -v glxinfo >/dev/null; then
+    note "d) needs glxinfo and a display: sudo apt install mesa-utils"
+elif [ ! -r /usr/share/drirc.d/00-zink-defaults.conf ]; then
+    fail "d) /usr/share/drirc.d/00-zink-defaults.conf is missing (xdesk-core installs it)"
+else
+    vendor=$(MESA_DRICONF_EXECUTABLE_OVERRIDE=chrome timeout 20 glxinfo -B 2>/dev/null | sed -n 's/^OpenGL vendor string: //p' | head -1)
+    case "$vendor" in
+        *angleisbroken*) pass "d) Mesa reports \"$vendor\" to Chrome: the entry is in effect" ;;
+        "")              note "d) glxinfo answered nothing on $display" ;;
+        *)               fail "d) Mesa reports \"$vendor\" to Chrome, not the drirc entry's vendor: ANGLE can kill the GPU process" ;;
+    esac
+fi
+
+# e) The renderer is the GPU's.
+echo
+echo "e) the renderer"
+if [ -z "$display" ]; then
+    note "e) no DISPLAY: skipped"
+else
+    renderer=""
+    for program in "eglinfo -B -p x11" "glxinfo -B"; do
+        command -v "${program%% *}" >/dev/null || continue
+        # shellcheck disable=SC2086 # the program and its options above are meant to be split
+        timeout 30 $program >"$work/egl.log" 2>&1 || continue
+        renderer=$(grep -iE 'renderer' "$work/egl.log" | head -1)
+        [ -n "$renderer" ] && break
+    done
+    if [ -z "$renderer" ]; then
+        note "e) nothing answered: sudo apt install mesa-utils-extra"
+    elif echo "$renderer" | grep -qiE 'llvmpipe|softpipe|swrast|software rasterizer'; then
+        fail "e) the renderer is the CPU's: $renderer"
+    else
+        pass "e) $renderer"
+        echo "   Vulkan driver: $(driver_name "$renderer")"
+        if [ "$vendor_session" -eq 1 ] && echo "$renderer" | grep -q MESA_TURNIP; then
+            note "e) a vendor session rendering on Turnip: XDESX_VENDOR_VULKAN is set but the ICD is not in effect"
+        fi
+        if [ "$vendor_session" -eq 0 ] && echo "$renderer" | grep -q QUALCOMM_PROPRIETARY; then
+            note "e) a plain session rendering on the vendor driver: is XDESX_VENDOR_VULKAN in the environment?"
+        fi
+    fi
+fi
+
+# f) VA-API: the driver is found with nothing in libva's environment, and the node's own name is what libva asks for.
+echo
+echo "f) VA-API"
+if ! command -v vainfo >/dev/null; then
+    note "f) vainfo is missing: sudo apt install vainfo"
+else
+    if ( unset LIBVA_DRIVER_NAME LIBVA_DRIVERS_PATH; timeout 30 vainfo >"$work/vainfo.log" 2>&1 ); then
+        pass "f) vainfo answered with no LIBVA_* set ($(grep -c 'VAProfile' "$work/vainfo.log") profiles)"
+        grep -m3 'VAProfile' "$work/vainfo.log" | evidence
+    else
+        fail "f) vainfo failed with nothing set:"
+        evidence "$work/vainfo.log" | tail -5
+    fi
+    # The DRM path names the driver after the node (drmGetVersion says "kgsl" through xdesk-core's libdrm).
+    if [ -e /dev/dri/renderD128 ]; then
+        ( unset LIBVA_DRIVER_NAME LIBVA_DRIVERS_PATH
+          timeout 30 vainfo --display drm --device /dev/dri/renderD128 >"$work/vainfo-drm.log" 2>&1 ) &&
+            grep -q 'Trying to open .*kgsl_drv_video\.so' "$work/vainfo-drm.log" &&
+            pass "f) the DRM path asks for kgsl_drv_video.so and gets a driver" ||
+            note "f) the DRM path did not answer (vainfo --display drm --device /dev/dri/renderD128)"
+    else
+        note "f) /dev/dri/renderD128 is not there: is the container's GPU node bound?"
+    fi
+fi
+
+# g) mpv: hardware decode, EGL window, and it must not die on the frame's import.
+echo
+echo "g) mpv, 8 s"
+if ! command -v mpv >/dev/null; then
+    note "g) mpv is missing: sudo apt install mpv"
+elif [ -z "$display" ]; then
+    note "g) no DISPLAY: skipped"
+elif [ ! -r "$clip" ]; then
+    note "g) no $clip (set XDESK_CLIP)"
+else
+    timeout 60 mpv --hwdec=vaapi --vo=gpu --gpu-api=opengl --gpu-context=x11egl --length=8 \
+        --msg-level=vd=info,vo=info "$clip" >"$work/mpv.log" 2>&1
+    status=$?
+    if [ "$status" -eq 139 ] || [ "$status" -eq 134 ]; then
+        fail "g) mpv crashed (status $status) on the decoded frame's import"
+        evidence "$work/mpv.log" | tail -5
+    elif grep -qi 'using hardware decoding (vaapi)' "$work/mpv.log"; then
+        pass "g) $(grep -i 'using hardware decoding' "$work/mpv.log" | head -1)"
+        if grep -qiE 'falling back|using software decoding' "$work/mpv.log"; then
+            fail "g) ...and it fell back to software"
+        fi
+    else
+        fail "g) mpv did not decode in hardware (status $status):"
+        evidence "$work/mpv.log" | tail -10
+    fi
+fi
+
+# h) Firefox: glxtest's EGL probe records the render node, and its VA-API test agrees (round 29's A).
+echo
+echo "h) Firefox's EGL probe"
+gfxtest=""
+for p in /usr/lib/firefox/gfxtest /opt/firefox/gfxtest /usr/lib/firefox-esr/gfxtest; do
+    [ -x "$p" ] && { gfxtest=$p; break; }
+done
+if [ "$with_firefox" -eq 0 ] || [ -z "$gfxtest" ]; then
+    note "h) skipped: no gfxtest (only Firefox packages it) or --without-firefox"
+elif [ -z "$display" ]; then
+    note "h) no DISPLAY: skipped"
+else
+    DISPLAY="$display" MOZ_GFX_DEBUG=1 timeout 60 "$gfxtest" glx >"$work/ffglx.log" 2>&1
+    grep -E 'GLX_TEST|TEST_TYPE|DRM_RENDERDEVICE|DRI_DRIVER|RENDERER' "$work/ffglx.log" | evidence
+    if grep -q 'TEST_TYPE EGL' "$work/ffglx.log" && grep -q 'DRM_RENDERDEVICE /dev/dri/renderD128' "$work/ffglx.log"; then
+        pass "h) the EGL probe reached the device (/dev/dri/renderD128)"
+        DISPLAY="$display" timeout 60 "$gfxtest" vaapi -d /dev/dri/renderD128 >"$work/ffva.log" 2>&1
+        grep -q 'VAAPI_SUPPORTED TRUE' "$work/ffva.log" && pass "h) Firefox's VA-API test: TRUE" ||
+            { fail "h) Firefox's VA-API test did not pass:"; evidence "$work/ffva.log" | tail -5; }
+    else
+        fail "h) the EGL probe did not record a render node (an ES context failed, or EGL_DEVICE_EXT answered nothing):"
+        grep -E 'eglCreateContext|EGL_' "$work/ffglx.log" | evidence || true
+    fi
+fi
+
+# i) VLC: its own converter derives NV12 before it decides to use VA-API; refused, it decodes in software.
+echo
+echo "i) VLC, 8 s"
+if [ "$with_vlc" -eq 0 ] || ! command -v vlc >/dev/null; then
+    note "i) skipped: no vlc or --without-vlc"
+elif [ -z "$display" ]; then
+    note "i) no DISPLAY: skipped"
+elif [ ! -r "$clip" ]; then
+    note "i) no $clip (set XDESK_CLIP)"
+else
+    DMD_VA_LOG=1 TERMUX_VA_X11_DRI3=1 timeout 60 vlc --play-and-exit --run-time=8 "$clip" >"$work/vlc.log" 2>&1
+    if grep -qiE 'Using hardware decoding|vaapi' "$work/vlc.log" && ! grep -qiE 'no hw decoder modules matched' "$work/vlc.log"; then
+        pass "i) VLC used its VA-API converter"
+        grep -m3 -iE 'derived image|vaDeriveImage|Using hardware' "$work/vlc.log" | evidence
+    else
+        fail "i) VLC fell back (its derive probe or the import was refused):"
+        grep -iE 'no hw decoder|vaDeriveImage|not an AHardwareBuffer|Can.t create Image' "$work/vlc.log" | evidence | head -5
+    fi
+fi
+
+echo
+if [ "$failures" -eq 0 ]; then
+    echo "${green}All checks passed.${plain}"
+else
+    echo "${red}$failures check(s) failed.${plain} Run linux/hwvideo/phone-check.sh as well (a)-d): Chrome, mpv, DRI3)."
+fi
+exit "$failures"
