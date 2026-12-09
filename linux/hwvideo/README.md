@@ -584,6 +584,8 @@ series without those four patches and without the second name for libva.
 
 ```
 sudo apt install vainfo mpv gstreamer1.0-tools gstreamer1.0-va gstreamer1.0-gl mesa-utils-extra x11-utils
+linux/check/display-check.sh                       # the GPU stack itself: one Mesa, GLES, drirc, renderer, VA in both
+                                                   # sessions, mpv, Firefox's glxtest, VLC - PASS/FAIL/NOTE
 linux/hwvideo/phone-check.sh                       # a) EGL renderer, b) DRI3 + DRI3Open, c) mpv, d) Chrome, PASS/FAIL
 linux/hwvideo/hwvideo-debug.sh                     # why a frame is not zero-copy: the frame, each import of it, Chrome's
                                                    # backends, mpv's backtrace, the vblank pacing (run it when d) fails)
