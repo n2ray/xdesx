@@ -479,3 +479,89 @@ Measured on Turnip (`Mesa 27.0.0-devel`, `b84f02a451`), which is what the manage
 has no AHB extension at all: A1/A2/A3 SKIP, B1 and B2 PASS with 57600/57600 texels, `fd mmap` matching, so the
 harness, the export/import pair and the pixel comparison are exercised end to end. The AHB half needs the vendor
 session; that run is the one this probe exists for.
+
+## Design A, phase 1: the vendor driver's frames are AHardwareBuffers
+
+The probe answered the one open question (`zc20/ahb.txt`): the vendor ICD imports a **linear, CPU-written**
+`BGRA_8888` AHB with usage `CPU_READ|CPU_WRITE|GPU_SAMPLED` and samples it back exactly — 58282/58282 texels at
+322x181 (a width that forces a padded stride, 1536 bytes a row) and 57600/57600 with `RGBA_8888`. `describe()`
+reported `stride=384 px` for 322 columns, `lock()` agreed with it, the AHB's `fd[0]` `mmap`s to the same pixels, and
+the import came out `B8G8R8A8_UNORM`, `tiling=LINEAR`, no GPU restart. NV12 crashed the probe itself (the
+`AHardwareBuffer_lockPlanes` struct layout in the probe is wrong, not the driver): that is phase 2's first fix, and
+nothing in phase 1 depends on it.
+
+What phase 1 does with that, in three pieces (all in `linux/chrome-zink/external-video` and `linux/hwvideo`):
+
+| Piece | Where | What it is |
+|---|---|---|
+| the table | `linux/hwvideo/xdesk-ahbfd.c` → `/usr/lib/xdesk/hwvideo/libxdesk-ahbfd.so` (xdesk-core) | `(st_dev, st_ino)` of an fd → the AHardwareBuffer it belongs to. A DSO, not a static: a session maps two libgallium copies, deliberately, and both open this file by absolute path |
+| the producer | `va-bridge-ahb-rgb.patch` (`tva_bridge.c`) | in a vendor session, Chrome's `VA_RT_FORMAT_RGB32` surfaces are allocated with `AHardwareBuffer_allocate`, imported into the bridge's own freedreno screen as before, and registered in that table. The export does not change: KGSL hands back a dup of the same dma-buf, so the fd Chrome gets over DRI3 *is* the AHB's, with the allocator's stride |
+| the consumer | `zink-ahb-import.patch` (`zink_resource.c`, `zink_screen.c`) | `zink_resource_from_handle` imports an fd found in the table with `VkImportAndroidHardwareBufferInfoANDROID`; `caps.dmabuf` reports `DRM_PRIME_CAP_IMPORT` (never export) where the screen has the AHB extension and no `VK_EXT_external_memory_dma_buf`. That one word is what makes `dri2_from_dma_bufs`, EGL's `EGL_EXT_image_dma_buf_import` and `gbm_bo_import` reach zink instead of refusing first |
+
+**Why gated on the vendor session and not "always, if harmless on Turnip".** It is not merely unwise there, it is
+impossible: allocating an AHB needs libhybris and `/system`, which only a vendor-enabled session has (`xdesx-gpu-env`
+returns before those exports for a plain session, and the managed SSH session does not see `/system` at all), and
+libhybris' constructor `exit(1)`s when it cannot find its linker. So the gate is three things at once — `XDESX_AHB_WSI=1`
+(the vendor branch's own switch), `HYBRIS_LINKER_DIR`, and `/system/lib64/libnativewindow.so` — and a Turnip session
+takes none of the new code: its dma-buf import already works and its frames stay dma-heap buffers. `XDESK_VA_AHB=0`
+or `=1` overrides the gate, which is also how the A/B below is run from one binary.
+
+### What has to be rebuilt and published
+
+1. **The GPU bundle's video backend** — `sh linux/chrome-zink/external-video/build-backend.sh out` (bundle pin
+   `b67039566476`, now ten patches). The release workflow's vendor-video job uploads `out/video/`; the app's bundle id
+   changes with it (`xdesx-gpu-env` unpacks `video/backend/termuxva_drv_video.so` and reflinks it to
+   `graphics/libgallium`).
+2. **The system Mesa, as xdesk3** — `sh linux/hwvideo/build-system-gl.sh out` (pin `b84f02a451`, now eleven patches),
+   then `REVISION=xdesk3` and a release, then `MESA_ID`/`MESA_URL`/`MESA_SHA` in
+   `linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu` (the README section above says how). Without this the *system*
+   libgallium has no AHB import and a client that loads it (anything not started from the session) still refuses the
+   frame; the bundle's copy does, so a session is testable without it — but "the desktop's GL is the bundle's gallium"
+   is not something to leave half-done.
+3. **xdesk-core 22** — `linux/build-debs.sh` builds it (`libxdesk-ahbfd.so` + its header come from `linux/hwvideo`),
+   and the app's `NEED` is 22 (`xdesk-update`). A phone with xdesk-core 21 and Mesa xdesk3 has the importer and no
+   table: every import then misses, with the one-line miss log below, and falls back to today's behaviour.
+
+Rebuild order for a phone: bundle (it is what a session loads) → system Mesa → xdesk-core, then restart Ubuntu.
+
+### On the phone (vendor session: Settings → Linux → Vulkan driver "高通原厂")
+
+No typing is needed for any of this except the commands themselves, in the desktop terminal; nothing here writes to
+`/system` and no `adb pull` is involved.
+
+```
+DMD_VA_LOG=1 DMD_VA_PROBE=1 linux/hwvideo/hwvideo-debug.sh       # one Chrome run, all the logs
+adb logcat -d | grep -E 'AHardwareBuffer|dma-buf|LorieNative'    # the app side, read-only
+
+# the same binary, the other path: no AHB, the dma-heap buffer of today
+XDESK_VA_AHB=0 linux/hwvideo/chrome-drop.sh
+# and with it (the default in a vendor session)
+linux/hwvideo/chrome-drop.sh
+```
+
+What to look for, in this order:
+
+- `tva: AHardwareBuffer B8G8R8A8 1280x720 stride=… registered` once per surface, at the first frame — not once per
+  frame (`AHardwareBuffer_allocate` runs in `create_video_buffer`, and Chrome allocates a handful of surfaces per
+  video, not per frame).
+- **no** `zink: fd N (dev D ino I) is not an AHardwareBuffer of this session's VA bridge: …` line. That line is said
+  once, prints the fds the table does hold, and means the two halves are looking at different objects; it is the
+  first thing to read if a frame still refuses.
+- the per-frame refusal in `hwvideo-debug.sh` (`ozone_image_backing.cc`, `ProduceSkiaGanesh`, one line per composited
+  frame) at zero, and the `OzoneImageBacking` "incompatible" line at zero with it.
+- `tva-dri from_dma_bufs fourcc=0x34325241 … ok` (AR24) followed by the texture bind, in `DMD_VA_LOG`.
+- `chrome-drop.sh`'s numbers against the Turnip baseline (`droppedVideoFrames` 0.3-0.6 %, browser < 1 % of a core):
+  what is being measured is whether the import is now GPU-side, not a copy. The A/B is `XDESK_VA_AHB=0` vs default on
+  the same binaries — same Chrome, same driver, only the buffer.
+- no GPU-process restart in the run (`chrome-drop.sh` says if the GPU process died).
+
+### What phase 1 does not do
+
+- **NV12 stays dma-heap** (mpv's zero-copy format): an NV12 AHB has no `VkFormat`, it imports as an external format
+  plus a sampler YCbCr conversion, and zink has no external-format image path. Phase 2, with the probe's
+  `lockPlanes` struct fixed first.
+- **No implicit sync on this path.** The vendor ICD has no dma-buf fences and the AHB import carries none either: the
+  producer's freedreno work and the consumer's sampling are ordered by KGSL's own timeline and by the frame already
+  being complete when it is exported, exactly as with the dma-heap buffer today. If the numbers show tearing or a
+  frame late, that is the first suspect and it is a phase-2 item (a `VK_KHR_external_semaphore_fd` handshake), not a
+  defect of the import.

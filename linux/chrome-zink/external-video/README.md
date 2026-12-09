@@ -18,12 +18,16 @@ to `graphics/` and `deps/`.
 
 | File | What it does |
 |---|---|
-| `build-backend.sh` | the Mesa build (commit `b67039566476`), the six patches below applied, gallium-VA target installed as `backend/termuxva_drv_video.so` |
+| `build-backend.sh` | the Mesa build (commit `b67039566476`), the patches below applied, gallium-VA target installed as `backend/termuxva_drv_video.so` |
 | `coherent-write.patch` | the host-visible, coherent write the decoder's NV12 plane needs |
 | `zink-window-blits.patch` | Zink's window-system blits on XDesk's X server |
 | `zink-cubemap-cfg.patch`, `zink-cube-sampler-bind.patch` | cubemap sampling fixes the desktop's GL clients need |
 | `va-bridge-screen-x11.patch` | on an X11 display, a session that named `TERMUX_VA_GPU_BACKEND=kgsl`/`sw` decodes on the bridge's own screen instead of the display driver |
 | `va-bridge-x11-no-backend.patch` | the same for a program that named no backend at all (SSH login, service, a helper that inherited no environment): unset, empty and `auto` count as the bridge's |
+| `zink-dmabuf-semaphore-guard.patch`, `zink-kms-handle-without-prime.patch`, `zink-timestamp-without-the-gpu.patch` | the desktop zink fixes `build-system-gl.sh` also applies, so the bundle's gallium and the system's behave the same (that script says what each one is) |
+| `turnip-external-semaphore-fd.patch` | the system build's; not in the bundle, whose zink is over the vendor ICD |
+| `va-bridge-ahb-rgb.patch` | in a vendor session, Chrome's RGB32 output surfaces are AHardwareBuffers and registered in xdesk-core's `libxdesk-ahbfd.so` (`linux/hwvideo`) - the qualcomm ICD imports those and not dma-bufs |
+| `zink-ahb-import.patch` | zink imports such an fd with `VkImportAndroidHardwareBufferInfoANDROID`, and reports dma-buf *import* only where the driver has no dma-buf import at all |
 
 ## What is no longer here
 
