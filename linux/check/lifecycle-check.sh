@@ -1,0 +1,346 @@
+#!/bin/bash
+# Acceptance: a stock Android 16 / HyperOS phone keeps the built-in desktop, and reaches idle when nobody uses it.
+#
+# Run it from a machine with adb (the phone over Wi-Fi debugging or USB):
+#
+#   linux/check/lifecycle-check.sh                  # everything but the soak
+#   linux/check/lifecycle-check.sh --soak 60        # and one hour in the background
+#   XDESK_SERIAL=192.168.1.9:5555 linux/check/lifecycle-check.sh
+#   linux/check/lifecycle-check.sh --guest          # inside the desktop's terminal: the guest-side items only
+#
+# It changes state on purpose (it starts the desktop, presses the power button, kills the app): that is what a
+# lifecycle check has to do. It installs nothing and touches no settings except the two exemptions through the app
+# itself (item b), which is the must-have.
+#
+# Every item is one must-have of the 1.0 bar (survey 8.6), and each says what it measured:
+#   a) the desktop runs with the app in the background, under a foreground service declared specialUse
+#   b) the two Android exemptions the session needs are in force — and *how* (device_config, the AOSP setting, or a
+#      hand-tuned phone is not an answer: PASS names the source, and says when the setting was left alone)
+#   c) with the screen off the phone reaches mWakefulness=Asleep in 2 minutes and no wake lock of ours is held
+#   d) children: a killed app leaves no orphan process, and one relaunch brings the desktop back
+#   e) killing only the X server is reported within 5 s and never restarted
+#   f) the CPU clocks are read at every start and said once
+#   g) N minutes in the background: still the same session, same process set (no phantom-killer trimming)
+set -u
+
+serial=${XDESK_SERIAL:-100.87.29.44:5555}
+pkg=io.github.n2ray.xdesx
+action=io.github.n2ray.xdesk.BUILTIN_LINUX
+activity=$pkg/com.termux.x11.XdesxActivity
+guest=0
+soak=0
+while [ $# -gt 0 ]; do
+    case $1 in
+        --soak) soak=${2:-60}; shift ;;
+        --guest) guest=1 ;;
+        -h|--help) sed -n '1,40p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) echo "unknown option $1 (see --help)" >&2; exit 2 ;;
+    esac
+    shift
+done
+
+red=$(printf '\033[31m'); green=$(printf '\033[32m'); yellow=$(printf '\033[33m'); plain=$(printf '\033[0m')
+if [ ! -t 1 ]; then red=; green=; yellow=; plain=; fi
+failures=0; notes=0
+pass() { echo "${green}PASS${plain} $*"; }
+fail() { echo "${red}FAIL${plain} $*"; failures=$((failures + 1)); }
+note() { echo "${yellow}NOTE${plain} $*"; notes=$((notes + 1)); }
+evidence() { sed -e 's/^/     /'; }
+
+adbx() { adb -s "$serial" "$@"; }
+shell() { adb -s "$serial" shell "$@" 2>/dev/null; }
+
+if [ "$guest" = 0 ]; then
+    if ! command -v adb >/dev/null 2>&1; then
+        echo "No adb here. In the desktop's terminal run: $0 --guest" >&2
+        exit 2
+    fi
+    if ! adbx get-state >/dev/null 2>&1; then
+        echo "No phone at $serial (XDESK_SERIAL to name another; adb devices lists them)" >&2
+        exit 2
+    fi
+fi
+
+# ---- the app's own answer, read once per question --------------------------------------------------------------
+# BuiltinLinux.statusLine() is logged at Log.i("BuiltinLinux"): key=value, one line, everything an item asserts.
+status() {
+    adbx logcat -c >/dev/null 2>&1
+    shell am broadcast -a "$action" --es cmd status >/dev/null
+    local i line
+    for i in $(seq 1 30); do
+        line=$(adbx logcat -d -s BuiltinLinux:I 2>/dev/null | sed -n 's/.*status state=/state=/p' | tail -1)
+        if [ -n "$line" ]; then echo "$line"; return 0; fi
+        sleep 0.5
+    done
+    return 1
+}
+# field NAME of a status line
+f() { printf '%s\n' "$1" | tr ' ' '\n' | sed -n "s/^$2=//p" | head -1; }
+
+# The receiver is registered by the app process: a dead app answers nothing, so start it first (and give it time)
+ensure_app() {
+    [ -n "${s:-}" ] && return 0
+    local i
+    for i in 1 2 3; do
+        s=$(status) && return 0
+        shell am start -n "$activity" >/dev/null 2>&1
+        sleep 5
+    done
+    return 1
+}
+
+start_desktop() { shell am broadcast -a "$action" --es cmd start >/dev/null; }
+to_background() { shell input keyevent KEYCODE_HOME >/dev/null; sleep 2; }
+
+echo "XDesk lifecycle check — $([ "$guest" = 1 ] && echo "guest" || echo "adb $serial")"
+if [ "$guest" = 0 ]; then
+    ensure_app || { echo "The app did not answer cmd=status: is this the build with the checklist hooks? (docs/LIFECYCLE.md)" >&2; exit 2; }
+    echo "     $(echo "$s" | cut -c1-150)…"
+fi
+
+# ---- a) a running desktop, under a foreground service, with the app in the background -------------------------
+echo
+echo "a) a desktop that runs while the app is in the background"
+if [ "$guest" = 1 ]; then
+    note "a) needs adb (dumpsys): run it from the host"
+else
+    state=$(f "$s" state)
+    start_desktop
+    for i in $(seq 1 60); do
+        s=$(status) || break
+        [ "$(f "$s" state)" = RUNNING ] && break
+        sleep 2
+    done
+    to_background
+    s=$(status)
+    state=$(f "$s" state)
+    if [ "$state" = RUNNING ]; then
+        pass "a) the desktop is RUNNING with xdesx in the background"
+        if [ "$(f "$s" desktop)" = 1 ]; then pass "a) the whole desktop runs (xfce4-panel), not only applications"
+        else note "a) apps-only session: no panel (open the desktop once for the full check)"; fi
+        if [ "$(f "$s" browser)" = 1 ]; then pass "a) a browser is one of its programs"
+        else note "a) no browser running: start one in the desktop for the 1.0 case (a desktop with a browser)"; fi
+    else
+        fail "a) the desktop did not come up: state=$state error=$(f "$s" error)"
+    fi
+    # isForeground=true foregroundId=7140 types=0x40000000 …  (0x40000000 = FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+    fg=$(shell dumpsys activity services "$pkg" | sed -n 's/.*isForeground=true foregroundId=\([0-9]*\) types=0x\([0-9A-Fa-f]*\).*/\1 0x\2/p')
+    if [ -z "$fg" ]; then
+        fail "a) no foreground service for the desktop (it would be frozen in the background)"
+    else
+        echo "$fg" | sed 's/^/     notification /' | evidence
+        special=1 n=0
+        while read -r id hex; do
+            n=$((n + 1))
+            [ $(( hex & 0x40000000 )) -ne 0 ] || special=0
+        done <<< "$fg"
+        if [ "$special" = 1 ]; then
+            pass "a) each foreground service of the session declares specialUse ($n of them)"
+        else
+            note "a) a foreground service without the specialUse type: on Android 14+ that is a start that can be refused"
+        fi
+        if [ "$n" -gt 1 ]; then
+            note "a) $n sessions run at once (LinuxService and XdesxLinuxService): \"one desktop\" is not enforced"
+        fi
+    fi
+fi
+
+# ---- b) the exemptions, verified, and how they are in force ----------------------------------------------------
+echo
+echo "b) what Android may do to a session in the background"
+flag=$(shell settings get global settings_enable_monitor_phantom_procs | tr -d '\r')
+limit=$(shell device_config get activity_manager max_phantom_processes | tr -d '\r')
+echo "     settings_enable_monitor_phantom_procs=${flag:-null}  activity_manager.max_phantom_processes=${limit:-null}" | evidence
+if [ -n "${limit:-}" ] && [ "$limit" != null ] && [ "$limit" -gt 1000 ] 2>/dev/null; then
+    pass "b) Android's child-process limit is raised through device_config ($limit): the desktop's processes are not trimmed"
+    if [ "${flag:-null}" = null ] || [ "${flag:-null}" = 1 ]; then
+        pass "b) settings_enable_monitor_phantom_procs left as the ROM has it (${flag:-null}) — the HyperOS path, which the 1.0 bar asks for"
+    fi
+elif [ "${flag:-}" = 0 ]; then
+    pass "b) the AOSP child-process switch is off (settings_enable_monitor_phantom_procs=0)"
+else
+    n=$(f "$s" procs)
+    fail "b) Android will trim this app's child processes above 32 (monitoring ${flag:-unknown}, limit ${limit:-unknown}, $n processes now)"
+    note "b) in the app: device page › Background & power › child-process limit — one tap; HyperOS has no Developer-options switch"
+fi
+if shell dumpsys deviceidle whitelist | grep -q "$pkg"; then
+    pass "b) the battery exemption is there (doze and standby leave the app alone)"
+else
+    fail "b) no battery exemption: Doze cuts the network and the desktop's updates in the background"
+    note "b) in the app: device page › Background & power › no battery restriction"
+fi
+if [ "$guest" = 0 ]; then
+    phantom=$(f "$s" phantom)
+    case $phantom in
+        ON) pass "b) the app agrees: it reads the exemptions itself and says ON" ;;
+        *) fail "b) the app reads child processes as ${phantom:-?}: it must say ON when the system says so" ;;
+    esac
+fi
+
+# ---- c) screen off is a real idle -----------------------------------------------------------------------------
+echo
+echo "c) the screen off is an idle, not a 5 fps desktop"
+if [ "$guest" = 1 ]; then
+    note "c) needs adb (the power manager): run it from the host"
+else
+    wake=$(f "$s" wake)
+    if [ -n "$wake" ] && [ "$wake" != - ]; then
+        note "c) xdesk holds a wake lock before the test ($wake): the user's keep-awake switch, or sound playing"
+    fi
+    out=$(shell dumpsys power | sed -n 's/.*mWakefulness=\([A-Za-z]*\).*/\1/p' | head -1)
+    echo "     mWakefulness before: $out" | evidence
+    shell input keyevent KEYCODE_POWER >/dev/null
+    asleep=""; i=0
+    while [ $i -lt 24 ]; do
+        sleep 5; i=$((i + 1))
+        out=$(shell dumpsys power | sed -n 's/.*mWakefulness=\([A-Za-z]*\).*/\1/p' | head -1)
+        [ "$out" = Asleep ] && { asleep=$((i * 5)); break; }
+    done
+    if [ -n "$asleep" ]; then
+        pass "c) mWakefulness=Asleep ${asleep}s after the screen went off (inside the 2 minutes)"
+    else
+        fail "c) still '$out' 120s after the screen went off: something holds the phone awake"
+    fi
+    if shell dumpsys power | sed -n '/^Wake Locks: size=/,/^$/p' | grep -q "xdesk:"; then
+        fail "c) a wake lock of xdesk is held with the screen off:"
+        shell dumpsys power | sed -n '/^Wake Locks: size=/,/^$/p' | grep "xdesk:" | evidence
+    else
+        pass "c) no wake lock of xdesk is held with the screen off"
+    fi
+    s2=$(status)
+    if [ "$(f "$s2" state)" = RUNNING ]; then
+        pass "c) the desktop is still RUNNING with the screen off (asleep, not stopped)"
+    else
+        fail "c) the desktop ended when the screen went off: state=$(f "$s2" state)"
+    fi
+    # back to the user: wake, dismiss the keyguard (a test phone has none), and the desktop is where it was
+    shell input keyevent KEYCODE_WAKEUP >/dev/null; shell wm dismiss-keyguard >/dev/null 2>&1
+    shell input keyevent KEYCODE_MENU >/dev/null 2>&1
+    sleep 2
+    if [ "$(shell dumpsys power | sed -n 's/.*mWakefulness=\([A-Za-z]*\).*/\1/p' | head -1)" = Awake ]; then
+        pass "c) the screen came back on and the phone is Awake again"
+    else
+        note "c) the screen did not come back by itself: wake it by hand and rerun"
+    fi
+fi
+
+# ---- d) a killed app leaves nothing behind, and one relaunch restores the desktop -----------------------------
+echo
+echo "d) a killed app: no orphans, one relaunch restores the desktop"
+if [ "$guest" = 1 ]; then
+    note "d) needs adb (kill/start): run it from the host"
+else
+    to_background
+    shell am kill "$pkg" >/dev/null 2>&1
+    sleep 3
+    if shell pidof "$pkg" >/dev/null 2>&1; then
+        # An app with a foreground service is not "safe to kill" for am kill: force-stop is what an OEM cleaner does
+        shell am force-stop "$pkg" >/dev/null 2>&1
+        sleep 3
+        note "d) am kill refused (the foreground service protects it); used force-stop, which is what a cleaner does"
+    fi
+    leftovers=$(shell ps -A -o NAME | grep -E "libburrow|xdesk-builtin-x|xdesk-session|termux_va" | tr -d '\r')
+    if [ -z "$leftovers" ]; then
+        pass "d) no process of the session outlived the app"
+    else
+        fail "d) processes outlived the app (an orphan holds the session's files):"
+        echo "$leftovers" | evidence
+    fi
+    shell am start -n "$activity" >/dev/null
+    ok=""
+    for i in $(seq 1 30); do
+        sleep 2
+        s=$(status) || continue
+        [ "$(f "$s" state)" = RUNNING ] && { ok=$((i * 2)); break; }
+    done
+    if [ -n "$ok" ]; then
+        pass "d) one relaunch had the desktop RUNNING again in ${ok}s (wanted=$(f "$s" wanted))"
+    else
+        fail "d) after the relaunch the desktop did not come back: state=$(f "$s" state) error=$(f "$s" error)"
+    fi
+fi
+
+# ---- e) the X server's death is reported and never restarted --------------------------------------------------
+echo
+echo "e) X dying is said, not hidden"
+if [ "$guest" = 1 ]; then
+    note "e) needs adb: run it from the host"
+else
+    start_desktop; sleep 5
+    shell am broadcast -a "$action" --es cmd kill-x >/dev/null
+    t0=$(date +%s); seen=""
+    while [ $(( $(date +%s) - t0 )) -lt 10 ]; do
+        sleep 0.5
+        s=$(status) || continue
+        st=$(f "$s" state)
+        if [ "$st" != RUNNING ]; then seen=$(( $(date +%s) - t0 )); break; fi
+    done
+    if [ -n "$seen" ] && [ "$seen" -le 5 ]; then
+        pass "e) the app said the desktop stopped ${seen}s after the X server died (≤5 s)"
+    elif [ -n "$seen" ]; then
+        fail "e) the death took ${seen}s to be reported (must be ≤5 s)"
+    else
+        fail "e) the app still said RUNNING 10s after the X server was killed"
+    fi
+    sleep 30
+    s=$(status)
+    if [ "$(f "$s" state)" = RUNNING ]; then
+        fail "e) the desktop restarted itself after X died (it must only start when the user asks)"
+    else
+        pass "e) nothing restarted it: state=$(f "$s" state) 30s later"
+    fi
+    start_desktop
+fi
+
+# ---- f) the clocks are read at every start --------------------------------------------------------------------
+echo
+echo "f) the CPU clocks"
+caps=$(f "$s" cpu)
+case $caps in
+    ""|unknown) fail "f) the app does not read the CPU clocks at a start" ;;
+    capped*) pass "f) read at the last start, and the phone is capping them: ${caps//:/ }"
+             note "f) a HyperOS phone caps the prime cores outside Game Turbo; the app now says so" ;;
+    full*) pass "f) read at the last start: ${caps//:/ }" ;;
+    *) note "f) cpu=$caps" ;;
+esac
+
+# ---- g) the background soak -----------------------------------------------------------------------------------
+echo
+echo "g) $soak minutes in the background"
+if [ "$soak" -le 0 ]; then
+    note "g) skipped (--soak 60 for the 1.0 hour)"
+elif [ "$guest" = 1 ]; then
+    note "g) needs adb: run it from the host"
+else
+    start_desktop; sleep 5
+    to_background
+    s0=$(status); p0=$(f "$s0" procs); r0=$(f "$s0" rss_mb); lost=""
+    pass "g) starting the soak with $p0 processes, $r0 MB, desktop=$(f "$s0" desktop) browser=$(f "$s0" browser)"
+    i=0
+    while [ $i -lt "$soak" ]; do
+        sleep 60; i=$((i + 1))
+        s=$(status) || { lost="$i: no answer"; break; }
+        if [ "$(f "$s" state)" != RUNNING ]; then
+            lost="$i: state=$(f "$s" state) error=$(f "$s" error)"
+            break
+        fi
+        printf '     %2d min  procs=%s rss=%s MB  wake=%s\n' "$i" "$(f "$s" procs)" "$(f "$s" rss_mb)" "$(f "$s" wake)"
+    done
+    if [ -n "$lost" ]; then
+        fail "g) the session was lost at minute $lost"
+    else
+        s=$(status)
+        pass "g) still RUNNING after $soak minutes in the background ($(f "$s" procs) processes, $(f "$s" rss_mb) MB)"
+        if [ "$(f "$s" procs)" -gt $((p0 + 10)) ] 2>/dev/null; then
+            note "g) $(( $(f "$s" procs) - p0 )) processes appeared during the soak: check them by hand"
+        fi
+    fi
+fi
+
+echo
+if [ "$failures" -gt 0 ]; then
+    echo "${red}$failures FAIL${plain}, $notes NOTE — the 1.0 bar is not met."
+    exit 1
+fi
+echo "${green}PASS${plain} — $notes NOTE."
+exit 0

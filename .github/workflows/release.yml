@@ -272,6 +272,14 @@ jobs:
       run: |
         . lorie-app/src/main/jniLibs/burrow.lock
         echo "$sha256  lorie-app/src/main/jniLibs/arm64-v8a/libburrow.so" | sha256sum -c -
+    - name: The app's NEED is not ahead of the published xdesk-core
+      # A phone installs xdesk-core from https://n2ray.github.io/xdesk-apt. The app must not need more than that
+      # repository has: the release is refused here rather than shipped as a desktop that runs an older core
+      # (survey 9.2: the app needed 15 while only 14 was published, and apt said "already the newest version").
+      # Published first, app second — the other order ships the skew.
+      run: |
+        sh linux/check/check-need.sh --published ||
+          { echo "retrying once (the repository index is a network fetch)"; sleep 10; sh linux/check/check-need.sh --published; }
     - name: Build
       env:
         XDESK_KEYSTORE_PASSWORD: ${{ secrets.XDESK_KEYSTORE_PASSWORD }}
