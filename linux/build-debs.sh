@@ -16,7 +16,9 @@ GOOGLE_KEY=EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796
 
 # Also used by xdesk-apt's publisher in a minimal Ubuntu build container.
 [ "$(dpkg --print-architecture)" = arm64 ] || { echo "build in an arm64 Ubuntu container" >&2; exit 1; }
-apt-get install -y --no-install-recommends g++ libva-dev libdrm-dev
+# Ubuntu's mirrors 404 a package for a while when it is replaced (libheif, cups on 9 December): refresh and retry
+apt_retry() { for _try in 1 2 3; do "$@" && return 0; sleep 5; apt-get update -qq || true; done; return 1; }
+apt_retry apt-get install -y --no-install-recommends g++ libva-dev libdrm-dev
 mkdir -p "$OUT"
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT

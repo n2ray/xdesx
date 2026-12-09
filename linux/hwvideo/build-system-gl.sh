@@ -62,8 +62,10 @@ export DEBIAN_FRONTEND=noninteractive
 # libxfixes-dev and libarchive-dev. A different set builds a different tarball.
 sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
 apt-get update -qq
-apt-get build-dep -y --no-install-recommends mesa
-apt-get install -y --no-install-recommends git ca-certificates libxfixes-dev libarchive-dev
+# Ubuntu's mirrors 404 a package for a while when it is replaced (libheif, cups on 9 December): refresh and retry
+apt_retry() { for _try in 1 2 3; do "$@" && return 0; sleep 5; apt-get update -qq || true; done; return 1; }
+apt_retry apt-get build-dep -y --no-install-recommends mesa
+apt_retry apt-get install -y --no-install-recommends git ca-certificates libxfixes-dev libarchive-dev
 
 mesa=$(mktemp -d)
 trap 'rm -rf "$mesa"' EXIT

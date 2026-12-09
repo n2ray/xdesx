@@ -208,6 +208,8 @@ jobs:
       run: |
         src=build/termux-va-src
         cc="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang"
+        # The directory holds no committed binary any more (libburrow.so comes from burrow-runtime)
+        mkdir -p lorie-app/src/main/jniLibs/arm64-v8a
         "$cc" -std=c11 -O2 -fPIE -pie -Wl,-z,max-page-size=16384 -I"$src/common" "$src/daemon/termux-va.c" \
           -o lorie-app/src/main/jniLibs/arm64-v8a/libtermux_va.so -lmediandk -llog -landroid
     - uses: actions/download-artifact@v7

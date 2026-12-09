@@ -12,10 +12,12 @@ sed 's/^Types: deb$/Types: deb-src/' /etc/apt/sources.list.d/ubuntu.sources > "$
 chmod 755 "$work"
 srcapt() { apt-get -o "Dir::Etc::sourcelist=$work/source.sources" -o Dir::Etc::sourceparts=- "$@"; }
 srcapt update --list-cleanup=0
-apt-get install -y --no-install-recommends build-essential dpkg-dev fakeroot
+# Ubuntu's mirrors 404 a package for a while when it is replaced (libheif, cups on 9 December): refresh and retry
+apt_retry() { for _try in 1 2 3; do "$@" && return 0; sleep 5; apt-get update -qq || true; done; return 1; }
+apt_retry apt-get install -y --no-install-recommends build-essential dpkg-dev fakeroot
 srcapt source xfwm4
 cd xfwm4-*/
-apt-get build-dep -y --no-install-recommends .
+apt_retry apt-get build-dep -y --no-install-recommends .
 patch -p1 < "$srcdir/window-icons.patch"
 version=$(dpkg-parsechangelog -S Version)
 {
