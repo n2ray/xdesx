@@ -317,19 +317,27 @@ else
     held=${run%% *}; status=${run##* }
     decodes=$(hwdec_lines "$log")
     video=$(video_line "$log")
-    consoles=$(grep -c 'INFO:CONSOLE' "$log" 2>/dev/null || true)
+    consoles=$(grep -ac 'INFO:CONSOLE' "$log" 2>/dev/null || true)
     echo "   CPU: $held % of one core, $consoles page message(s)"
     # What the browser did on its own: it was killed by the run above (143/137) or outlived timeout (124) when it
     # stayed up, and anything else is the exit a browser that died hands back - 133 is SIGTRAP, which is how a
     # Chromium CHECK stops. A run that never reaches the page is that, not a page that ran and said nothing.
+    died=0
     if [ "$status" != 143 ] && [ "$status" != 137 ] && [ "$status" != 124 ]; then
+        died=1
         if [ "$status" -gt 128 ]; then
             fail "d) Chrome died on its own: signal $((status - 128)) on $(uname -m), after $consoles page message(s)"
         else
             fail "d) Chrome exited on its own with status $status, after $consoles page message(s)"
         fi
+        if grep -qiE 'Check failed|FATAL:' "$log"; then
+            grep -iE 'Check failed|FATAL:' "$log" | head -2 | evidence
+        else
+            warn "   it trapped without a CHECK line: the last lines below are all it said (a browser that dies before"
+            warn "   the page: the container's shared-memory setup, the GPU stack, or the browser itself, not this check)"
+        fi
         tail -3 "$log" | evidence
-        warn "   nothing else of this check can run: the page never got a browser. The log is kept below."
+        warn "   the page never got a browser: its lines cannot be here, so only the death is reported."
     fi
     renderer=$(grep -oE '"RENDERER [^"]+' "$log" | head -1)
     renderer=${renderer#\"RENDERER }
@@ -404,33 +412,36 @@ else
         warn "   which call refuses, and what the frame is: linux/hwvideo/hwvideo-debug.sh"
         problems=1
     fi
-    [ -n "$decodes" ] || {
-        if [ "${consoles:-0}" -eq 0 ]; then
-            fail "d) no HWDEC line: Chrome never ran the page at $page (not one page message in its log)"; problems=1
+    # A page that never got a browser has no lines to report (died=1 above): what the page would have said is not a
+    # second failure, it is the same one.
+    if [ "$died" -eq 0 ]; then
+        if [ -z "$decodes" ]; then
+            if [ "${consoles:-0}" -eq 0 ]; then
+                fail "d) no HWDEC line: Chrome never ran the page at $page (not one page message in its log)"; problems=1
+            else
+                fail "d) no HWDEC line: the page ran and logged no decoder verdict (is it at $page?)"; problems=1
+            fi
+        elif echo "$decodes" | grep -q false; then
+            fail "d) not every stream decoded in hardware: $(echo "$decodes" | grep false | tr '\n' ' ')"; problems=1
+        fi
+        if [ -n "$video" ]; then
+            total=$(echo "$video" | awk '{print $3}'); dropped=$(echo "$video" | awk '{print $5}')
+            # 1 % of the frames: 1080p60 over 20 s is 1200 frames, so one frame in a hundred is the line
+            if [ "$total" -eq 0 ]; then
+                fail "d) $video"; problems=1
+            elif [ $((dropped * 100)) -ge "$total" ]; then
+                fail "d) more than 1 % of the frames dropped: $video"; problems=1
+            fi
         else
-            fail "d) no HWDEC line: the page ran and logged no decoder verdict (is it at $page?)"; problems=1
+            fail "d) no VIDEO line from the page"; problems=1
         fi
-    }
-    if [ -n "$decodes" ] && echo "$decodes" | grep -q false; then
-        fail "d) not every stream decoded in hardware: $(echo "$decodes" | grep false | tr '\n' ' ')"; problems=1
-    fi
-    if [ -n "$video" ]; then
-        total=$(echo "$video" | awk '{print $3}'); dropped=$(echo "$video" | awk '{print $5}')
-        # 1 % of the frames: 1080p60 over 20 s is 1200 frames, so one frame in a hundred is the line
-        if [ "$total" -eq 0 ]; then
-            fail "d) $video"; problems=1
-        elif [ $((dropped * 100)) -ge "$total" ]; then
-            fail "d) more than 1 % of the frames dropped: $video"; problems=1
-        fi
-    else
-        fail "d) no VIDEO line from the page"; problems=1
     fi
     for line in 'GPU process exited' 'SharedImageBackingFactory' 'GPU process is not responding'; do
         if grep -qi -- "$line" "$log"; then
             fail "d) the GPU stack broke: $(grep -i -- "$line" "$log" | head -1)"; problems=1
         fi
     done
-    [ "$problems" -eq 0 ] && pass "d) hardware decoding, $(echo "$decodes" | grep -c true) stream(s) in hardware, $(driver_name "${renderer:-}")"
+    [ "$died" -eq 0 ] && [ "$problems" -eq 0 ] && pass "d) hardware decoding, $(echo "$decodes" | grep -c true) stream(s) in hardware, $(driver_name "${renderer:-}")"
     echo "   log: $log"
     cp "$log" "$HOME/cbt/chrome.log" 2>/dev/null && echo "   kept: ~/cbt/chrome.log"
 fi

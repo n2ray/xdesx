@@ -20,9 +20,11 @@
 #   h) Firefox's EGL probe reaches the device and its VA-API test agrees - the round-29 fix, on whatever build is
 #      installed.  glxtest answers in key/value pairs on separate lines, which is what this reads (a "KEY value" grep
 #      finds the keys and never a value).
-#   i) VLC's derived image: its probe passes, so its glconv uses VA-API (VLC derives NV12 before it decides).  That
-#      probe hands one fd to two plane imports, which a driver with dma-buf import can take; the vendor ICD imports
-#      AHardwareBuffers only, so this one is a plain session's check and a named limitation in a vendor one.
+#   i) VLC: its VA-API converter derives an NV12 image before it decides anything, then imports one fd as two planes -
+#      a shape a dma-buf-importing driver takes (a plain session).  On the vendor ICD, which imports AHardwareBuffers
+#      only, no derived image can become a texture, so the bridge refuses the derive there before the client builds an
+#      image it cannot have; VLC plays in software and this is a NOTE with the reason, not a FAIL.  The verdict comes
+#      from VLC's own -vv log and its exit code - see i) below.
 #
 # It installs and changes nothing; it opens windows (mpv, VLC, Firefox-if-asked) and closes them again.
 # Usage: display-check.sh [--with-firefox] [--with-vlc]   (both default to on when the programs and the clip exist)
@@ -303,6 +305,10 @@ else
 fi
 
 # i) VLC: its own converter derives NV12 before it decides to use VA-API; refused, it decodes in software.
+#    Asked with -vv, and its exit is read: at VLC's default verbosity only errors are printed, and every line that
+#    says which step refused ("using glconv module", "Can't create Image KHR", zink's refusal) is a warning, an info
+#    line or a driver's.  A run that fell back therefore leaves nothing behind to say why - round 30's plain session
+#    left an empty log and a FAIL with no reason in it, which is a check that cannot be answered.
 echo
 echo "i) VLC, 8 s"
 if [ "$with_vlc" -eq 0 ] || ! command -v vlc >/dev/null; then
@@ -312,24 +318,36 @@ elif [ -z "$display" ]; then
 elif [ ! -r "$clip" ]; then
     note "i) no $clip (set XDESK_CLIP)"
 else
-    DMD_VA_LOG=1 TERMUX_VA_X11_DRI3=1 timeout 60 vlc --play-and-exit --run-time=8 "$clip" >"$work/vlc.log" 2>&1
-    if grep -qiE 'Using hardware decoding|vaapi' "$work/vlc.log" && ! grep -qiE 'no hw decoder modules matched' "$work/vlc.log"; then
-        pass "i) VLC used its VA-API converter"
-        grep -m3 -iE 'derived image|vaDeriveImage|Using hardware' "$work/vlc.log" | evidence
+    DMD_VA_LOG=1 TERMUX_VA_X11_DRI3=1 timeout 90 vlc -vv --play-and-exit --run-time=8 "$clip" >"$work/vlc.log" 2>&1
+    status=$?
+    converter=$(grep -m1 -E 'using glconv module "glconv_vaapi_x11"' "$work/vlc.log")
+    hwdecode=$(grep -m1 -iE 'Using .* for hardware decoding' "$work/vlc.log")
+    derived=$(grep -m1 'derived image copy' "$work/vlc.log")
+    # The one thing VLC's converter cannot work around, named by whoever refused: the driver's note (tva:, the vendor
+    # session's answer before an import is tried), zink's refusal of an fd, or VLC's own warning about the EGL image.
+    refused=$(grep -m1 -iE 'tva: vaDeriveImage:|vaDeriveImage: operation failed|not an AHardwareBuffer|Can.t create Image|no hw decoder modules matched' "$work/vlc.log")
+    if [ "$status" -gt 128 ]; then
+        fail "i) VLC died on signal $((status - 128)) before it played anything:"
+        tail -5 "$work/vlc.log" | evidence
+    elif [ -n "$hwdecode" ] && [ -n "$converter" ]; then
+        pass "i) VLC decoded in hardware: $(echo "$hwdecode" | sed -e 's/^[^:]*: //' -e 's/ *$//')"
+        [ -n "$derived" ] && echo "   $(echo "$derived" | sed -e 's/^tva: //')"
+        echo "   its converter: $(echo "$converter" | sed -e 's/^[^:]*: using //' -e 's/ *$//')"
+    elif [ "$vendor_session" -eq 1 ] && [ -n "$refused" ]; then
+        # The one failure Mesa cannot fix, and now says so before anything is imported: VLC asks for a shape this
+        # driver has no way to express.
+        note "i) VLC plays in software on this driver, by design: $(echo "$refused" | sed -e 's/^[^:]*: //' -e 's/ *$//')"
+        note "   (converter_vaapi.c, tc_vaegl_get_pool) derives ONE image - one fd, luma at offsets[0] as R8, chroma at"
+        note "   offsets[1] as GR88 - and imports both planes from that fd.  The Qualcomm ICD imports AHardwareBuffers"
+        note "   only: one whole buffer per import, one format each, no offset into an allocation, and a 420_888 AHB"
+        note "   comes back as an external-format YUV image (sampler conversion), not as planes zink can sample.  So the"
+        note "   bridge answers vaDeriveImage() with OPERATION_FAILED on that driver and VLC takes its own path without"
+        note "   a failed import; the surface's own export (vaExportSurfaceHandle, what mpv imports) is untouched and"
+        note "   still zero-copy.  A one-fd image with two plane formats is a VLC-side requirement this driver cannot meet."
     else
-        fail "i) VLC fell back (its derive probe or the import was refused):"
-        grep -iE 'no hw decoder|vaDeriveImage|not an AHardwareBuffer|Can.t create Image' "$work/vlc.log" | head -5 | evidence
-        if [ "$vendor_session" -eq 1 ] && grep -q 'not an AHardwareBuffer' "$work/vlc.log"; then
-            # The one failure Mesa cannot fix: VLC asks for a shape this driver has no way to express.
-            note "i) the vendor driver is where this stops, and no Mesa change reaches it: VLC's pool check"
-            note "   (converter_vaapi.c, tc_vaegl_get_pool) derives ONE image - one fd, luma at offsets[0] as R8, chroma at"
-            note "   offsets[1] as GR88 - and imports both planes from that fd. The Qualcomm ICD imports AHardwareBuffers"
-            note "   only: one whole buffer per import, one format each, no offset into an allocation, and a 420_888 AHB"
-            note "   comes back as an external-format YUV image (sampler conversion), not as planes zink can sample."
-            note "   VLC's per-frame path (vaExportSurfaceHandle, one object per plane) would work - it is what mpv uses -"
-            note "   but the pool check refuses before it is reached. A one-fd image with two plane formats is a VLC-side"
-            note "   requirement this driver cannot meet."
-        fi
+        fail "i) VLC fell back to software decoding:"
+        { [ -n "$refused" ] && echo "$refused"; grep -m3 -iE 'gl error|warning:|removing module' "$work/vlc.log"; } | head -5 | evidence
+        tail -3 "$work/vlc.log" | evidence
     fi
 fi
 
