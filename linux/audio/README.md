@@ -138,5 +138,6 @@ for what is asserted on the phone.
 |---|---|
 | `xdesk-audiod.c` | the device: PipeWire driver sink + source, the socket protocol, microphone demand |
 | `fake-audio.py` | a stand-in for the app, for a VM without a phone |
+| `test-vm.sh` | an isolated graph (own runtime dir) + device + fake app + `audio-check.sh`, for a VM |
 | `listen-checklist.md` | the short manual listening list a machine cannot do |
 | `../check/audio-check.sh` | the acceptance script, run in the desktop's terminal |

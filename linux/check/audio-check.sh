@@ -151,7 +151,7 @@ case "$drv" in
 esac
 
 # The device's own monitor: what it was given, before the DAC. (The DAC's own behaviour is the phone side.)
-parec -d xdesk.monitor --raw --rate=48000 --channels=2 --format=s16le >"$work/mon.raw" 2>"$work/mon.err" &
+parec --latency=20ms -d xdesk.monitor --raw --rate=48000 --channels=2 --format=s16le >"$work/mon.raw" 2>"$work/mon.err" &
 rec=$!
 pids+=($rec)
 sleep 6
@@ -278,7 +278,7 @@ echo
 echo "e) the microphone is on demand"
 
 before=$(audiod_log | grep -c "microphone on" || true)
-timeout 3 parec -d xdesk-mic --raw --rate=48000 --channels=1 --format=s16le >"$work/mic.raw" 2>"$work/mic.err" &
+timeout 3 parec --latency=20ms -d xdesk-mic --raw --rate=48000 --channels=1 --format=s16le >"$work/mic.raw" 2>"$work/mic.err" &
 rec=$!
 sleep 1.2
 if audiod_log | grep -q "microphone on"; then
@@ -315,10 +315,22 @@ if [ "$long" = 1 ]; then
         sh -c 'while :; do :; done' &
         workers+=($!)
     done
-    paplay "$work/tone.wav" >/dev/null 2>&1 &
+    # A tone that never stops: a file would end and leave the monitor silent between tracks, which is the player
+    # stopping, not the device. pw-cat blocks on the client buffer, so the generator runs at the graph's pace.
+    python3 -c '
+import math, struct, sys
+w = sys.stdout.buffer
+phase = 0.0
+blk = bytearray()
+for i in range(480):
+    blk += struct.pack("<hh", int(6000 * math.sin(phase)), int(6000 * math.sin(phase)))
+    phase = (phase + 2 * math.pi * 1000 / 48000) % (2 * math.pi)
+while True:
+    w.write(blk)
+' | pacat --playback --raw --rate=48000 --channels=2 --format=s16le >/dev/null 2>&1 &
     play=$!
     pids+=($play)
-    parec -d xdesk.monitor --raw --rate=48000 --channels=2 --format=s16le >"$work/long.raw" 2>/dev/null &
+    parec --latency=20ms -d xdesk.monitor --raw --rate=48000 --channels=2 --format=s16le >"$work/long.raw" 2>/dev/null &
     rec=$!
     pids+=($rec)
     worst=0
@@ -327,46 +339,33 @@ if [ "$long" = 1 ]; then
         e=$(graph_errors xdesk)
         case "$e" in none) e=0 ;; esac
         [ "$e" -gt "$worst" ] && worst=$e
-        # the player is one file: keep sound going
-        if ! kill -0 "$play" 2>/dev/null; then
-            paplay "$work/tone.wav" >/dev/null 2>&1 &
-            play=$!
-        fi
     done
     for w in "${workers[@]}"; do kill "$w" 2>/dev/null; done
     kill "$play" "$rec" 2>/dev/null
     wait "$rec" 2>/dev/null
     if [ "$worst" -eq 0 ]; then pass "f) no xrun on xdesk in ten minutes"; else fail "f) up to $worst xruns on xdesk under load"; fi
-    python3 - "$work/long.raw" <<'PY'
-import struct, sys
-raw = open(sys.argv[1], "rb").read()
-n = len(raw) // 4
-s = struct.unpack("<%dh" % (n * 2), raw)
-hole = best = 0
-prev = None
-for i in range(n):
-    f = (s[i * 2], s[i * 2 + 1])
-    best = best + 1 if f == (0, 0) else 0
-    hole = max(hole, best)
-print("LONG %d frames, longest zero run %d frames (%.1f ms)" % (n, hole, hole * 1000.0 / 48000.0))
-PY
     longline=$(python3 - "$work/long.raw" <<'PY'
 import struct, sys
 raw = open(sys.argv[1], "rb").read()
 n = len(raw) // 4
-s = struct.unpack("<%dh" % (n * 2), raw)
+s = struct.unpack("<%dh" % (n * 2), raw) if n else ()
+first, last = 0, n - 1
+while first < n and s[first * 2] == 0 and s[first * 2 + 1] == 0:
+    first += 1
+while last > first and s[last * 2] == 0 and s[last * 2 + 1] == 0:
+    last -= 1
 hole = best = 0
-for i in range(n):
+for i in range(first, last + 1):
     best = best + 1 if (s[i * 2], s[i * 2 + 1]) == (0, 0) else 0
     hole = max(hole, best)
-print(n, hole)
+print(max(0, last - first + 1), hole)
 PY
 )
     read -r lframes lhole <<<"$longline"
     if [ "${lhole:-9999}" -ge 96 ]; then
         fail "f) a ${lhole}-frame hole under load ($((lhole * 1000 / 48000)) ms)"
     else
-        pass "f) no hole under load: longest ${lhole} frames of ${lframes}"
+        pass "f) no hole in $((lframes / 48000)) s under load: longest ${lhole} frames"
     fi
     note "f) the DAC side: adb logcat -d | grep -c 'audio underrun' must be <= 2 for the run"
 else

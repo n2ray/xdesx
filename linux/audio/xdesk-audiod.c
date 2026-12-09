@@ -97,7 +97,8 @@ struct audiod {
      * the process count is exactly "a program records from xdesk-mic". */
     _Atomic unsigned long mic_cycles;
     unsigned long mic_cycles_seen;
-    int mic_on;
+    int mic_on;                        /* what the source is doing now */
+    int mic_reported;                  /* what this app has been told; -1 after a new connection */
 
     int64_t latency_us;                /* measured by the app, published on the node */
     int trace;
@@ -190,6 +191,7 @@ static void app_close(struct audiod *a)
     a->out.rd = a->out.wr = 0;
     a->mic_cycles_seen = atomic_load(&a->mic_cycles);
     a->mic_on = 0;
+    a->mic_reported = -1;
 }
 
 /* ---- the graph ------------------------------------------------------------------------------------------ */
@@ -527,6 +529,8 @@ static void on_app_accept(void *userdata, int fd, uint32_t mask)
         atomic_store(&a->budget, 0);
         a->out.rd = a->out.wr = 0;
         a->trigger_pending = 0;
+        /* A program that was already recording when this app connected: the next tick must tell it */
+        a->mic_reported = -1;
         char hello[64];
         int n = snprintf(hello, sizeof hello, "XA1 %d %d s16le %d", RATE, CHANNELS, PERIOD);
         send_msg(c, MSG_HELLO, (uint32_t)n, hello);
@@ -598,9 +602,10 @@ static void on_tick(void *userdata, uint64_t expirations)
     unsigned long cycles = atomic_load(&a->mic_cycles);
     int wanted = cycles != a->mic_cycles_seen;
     if (wanted) a->mic_cycles_seen = cycles;
-    if (wanted == a->mic_on) return;
     a->mic_on = wanted;
-    if (a->app_fd >= 0) send_msg(a->app_fd, MSG_MIC, (uint32_t)wanted, NULL);
+    if (a->app_fd < 0 || wanted == a->mic_reported) return;
+    a->mic_reported = wanted;
+    send_msg(a->app_fd, MSG_MIC, (uint32_t)wanted, NULL);
     fprintf(stderr, "xdesk-audiod: microphone %s\n", wanted ? "on" : "off");
     if (!wanted) mic_close(a);
 }

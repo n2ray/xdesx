@@ -14,7 +14,7 @@ sleep 1.5
 ./xdesk-audiod -v >/tmp/xdesk-audiod.log 2>&1 & APID=$!
 sleep 0.5
 # the app: 10 s of credits and a latency report every 250 ms
-python3 /tmp/fake-audio.py --seconds 60 --out /tmp/ac-recv.wav --latency 25000 >/tmp/ac-fake.log 2>&1 & FPID=$!
+python3 /tmp/fake-audio.py --seconds 1800 --out /tmp/ac-recv.wav --latency 25000 >/tmp/ac-fake.log 2>&1 & FPID=$!
 sleep 0.5
 echo "== check =="
 PULSE_SERVER=$XDG_RUNTIME_DIR/pulse/native bash /tmp/audio-check.sh "$@"
