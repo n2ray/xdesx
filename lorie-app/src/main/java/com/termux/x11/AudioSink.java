@@ -211,7 +211,10 @@ final class AudioSink implements AutoCloseable {
             Log.w(TAG, "audio priority: " + e);
         }
         while (running) {
-            try (LocalSocket s = connect()) {
+            LocalSocket s = null;
+            AudioTrack t = null;
+            try {
+                s = connect();
                 connection = s;
                 if (!running) break;
                 InputStream in = s.getInputStream();
@@ -229,7 +232,7 @@ final class AudioSink implements AutoCloseable {
                 period = Integer.parseInt(w[4]);
                 if (pcm.length < period * FRAME) pcm = new byte[period * FRAME];
 
-                AudioTrack t = newTrack(target);
+                t = newTrack(target);
                 track = t;
                 coverQuiet = false;
                 long underruns = 0;
@@ -283,12 +286,12 @@ final class AudioSink implements AutoCloseable {
                                 + ", routed " + routedType);
                     }
                 }
-                track = null;
-                t.release();
             } catch (IOException e) {
-                track = null;
                 if (running) Log.i(TAG, "audio: " + e.getMessage() + ", reconnecting");
             } finally {
+                track = null;
+                if (t != null) try { t.release(); } catch (RuntimeException ignored) { }
+                if (s != null) try { s.close(); } catch (IOException ignored) { }
                 connection = null;
             }
             try {
