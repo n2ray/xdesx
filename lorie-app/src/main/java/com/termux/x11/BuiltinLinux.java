@@ -1789,6 +1789,7 @@ final class BuiltinLinux {
         changed();
         return true;
     }
+
     /**
      * As stopNow(); keepSsh leaves the SSH server and its sessions running (the desktop restarting, not the system
      * stopping).
@@ -2108,9 +2109,10 @@ final class BuiltinLinux {
     int sessions() { return (running() ? 1 : 0) + (LinuxService.appsRunning() ? 1 : 0); }
 
     /**
-     * True while anything of the system runs — a session, or SSH on its own: what LinuxService keeps the app alive for.
+     * True while anything of the system runs or is coming up — a session, SSH on its own, a desktop that is starting:
+     * what LinuxService keeps the app alive for.
      */
-    boolean sessionRunning() { return sessions() > 0 || sshRunning(); }
+    boolean sessionRunning() { return sessions() > 0 || sshRunning() || state() == State.STARTING; }
 
     private static void kill(int pid, int sig) {
         try { Os.kill(pid, sig); } catch (ErrnoException ignored) { }
