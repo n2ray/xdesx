@@ -94,6 +94,13 @@
 #                                  none keeps no fence.  The appended show_existing_frame moved every picture's output
 #                                  onto the unit before it, so Chrome's frames never reached its surfaces and it fell
 #                                  back to software once its twelve-picture pipeline filled (round 68)
+#   va-bridge-av1-hidden-output    ...except that a hidden picture the encoder shows later has to produce an output
+#                                  after all: Chrome renders those frames from the surface the hidden picture was
+#                                  decoded into, and a picture the decoder does not answer leaves it empty - half of
+#                                  a YouTube stream's shown frames come through show_existing_frame, and they showed
+#                                  the previous picture (round 75).  The bridge ends such a unit with a
+#                                  show_existing_frame naming the slot the picture refreshes, read from the picture's
+#                                  own header, and records that output on the picture's own unit
 #
 # Chrome's GPU process is not in this list any more. ANGLE writes layout(location = 0) on every fragment output
 # without a location of its own when its explicitFragmentLocations is on, so Skia's dual-source blend shader carries
@@ -116,7 +123,7 @@ out=$1
 # The upstream build this is, and this build's own name (what xdesk-gpu's MESA_ID/MESA_URL name)
 SOURCE=b84f02a4514983ea9b2d96971cde72720c377320
 RELEASE=27.0.0-devel-20261025-r2
-REVISION=xdesk17
+REVISION=xdesk16
 name=mesa-for-android-container_${RELEASE}-${REVISION}_ubuntu_resolute_arm64
 patches="zink-window-blits zink-cubemap-cfg zink-cube-sampler-bind
          zink-dmabuf-semaphore-guard zink-timestamp-without-the-gpu zink-kms-handle-without-prime
@@ -127,7 +134,7 @@ patches="zink-window-blits zink-cubemap-cfg zink-cube-sampler-bind
          va-bridge-ahb-rgb va-bridge-ahb-nv12 va-bridge-derive-image va-bridge-nv12-single-write
          va-bridge-defaults va-bridge-never-withhold va-bridge-av1-rebuild
          va-bridge-av1-rebuild-fix va-bridge-av1-refresh-and-motion va-bridge-av1-shown-refresh
-         va-bridge-av1-obu-passthrough"
+         va-bridge-av1-obu-passthrough va-bridge-av1-hidden-output"
 
 export DEBIAN_FRONTEND=noninteractive
 # lfdevs' build job installs exactly this and nothing else: the dependencies of Ubuntu's own mesa, git, ccache,

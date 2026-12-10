@@ -1,0 +1,609 @@
+--- a/src/gallium/frontends/va/av1_bitstream.c
++++ b/src/gallium/frontends/va/av1_bitstream.c
+@@ -1454,3 +1454,326 @@
+         return 0;
+     return 1 + n;
+ }
++
++/* ---------------------------------------------------- reading a client's OBUs */
++
++/* The bit reader and the two header parses below exist for one field:
++ * refresh_frame_flags.  A hidden picture produces no output buffer in the
++ * vendor decoder, so the client's own surface for it stays empty - and the
++ * encoder shows that picture later through a show_existing_frame, which the
++ * client renders from exactly that surface.  The bridge therefore ends a
++ * hidden picture's unit with a show_existing_frame of its own, so the decoded
++ * picture comes back once and reaches the surface it belongs to; the slot that
++ * frame must name is in the picture's own header, and nowhere else: VA-API's
++ * AV1 descriptor has no refresh mask, and the reference map Chrome ships is
++ * indexed by reference *type*, not by the decoder's eight slots. */
++
++struct dmd_av1_bits {
++    const unsigned char *data;
++    size_t               bits;
++    size_t               pos;
++    bool                 overrun;
++};
++
++static void
++dmd_ab_init(struct dmd_av1_bits *b, const unsigned char *data, size_t len)
++{
++    b->data = data;
++    b->bits = len * 8;
++    b->pos = 0;
++    b->overrun = false;
++}
++
++/* f(n), MSB first (AV1 specification 4.10.2). */
++static uint32_t
++dmd_ab_read(struct dmd_av1_bits *b, unsigned n)
++{
++    uint32_t v = 0;
++
++    for (unsigned i = 0; i < n; i++) {
++        if (b->pos >= b->bits) {
++            b->overrun = true;
++            return 0;
++        }
++        v = (v << 1) | ((b->data[b->pos >> 3] >> (7 - (b->pos & 7))) & 1u);
++        b->pos++;
++    }
++    return v;
++}
++
++/* uvlc() (AV1 specification 4.10.3). */
++static bool
++dmd_ab_uvlc(struct dmd_av1_bits *b, uint32_t *out)
++{
++    unsigned leading = 0;
++
++    while (leading < 32 && !dmd_ab_read(b, 1))
++        leading++;
++    if (leading >= 32 || b->overrun)
++        return false;
++    const uint32_t rest = leading ? dmd_ab_read(b, leading) : 0;
++    if (b->overrun)
++        return false;
++    *out = (uint32_t)(((1ull << leading) - 1) + rest);
++    return true;
++}
++
++/* The payload of a complete OBU (header, obu_size and extension included in
++ * the range): where it starts, how long it is, and its extension byte. */
++static bool
++dmd_av1_obu_payload(const unsigned char *obu, size_t len,
++                    const unsigned char **payload, size_t *payload_len,
++                    unsigned *ext)
++{
++    if (!obu || len < 2 || (obu[0] & 0x82) != 0x02)
++        return false;
++    size_t pos = 1;
++    *ext = 0;
++    if (obu[0] & 0x04) {
++        if (pos >= len)
++            return false;
++        *ext = obu[pos++];
++    }
++    uint64_t size = 0;
++    for (unsigned shift = 0; ; shift += 7) {
++        if (pos >= len || shift >= 56)
++            return false;
++        const unsigned byte = obu[pos++];
++        size |= (uint64_t)(byte & 127) << shift;
++        if (!(byte & 128))
++            break;
++    }
++    if (size > len - pos)
++        return false;
++    *payload = obu + pos;
++    *payload_len = (size_t)size;
++    return true;
++}
++
++bool
++dmd_av1_parse_sequence_header(const unsigned char *obu, size_t len,
++                              struct dmd_av1_seq_info *out)
++{
++    const unsigned char *payload;
++    size_t payload_len;
++    unsigned ext;
++    struct dmd_av1_bits b;
++
++    if (!out || !dmd_av1_obu_payload(obu, len, &payload, &payload_len, &ext))
++        return false;
++    memset(out, 0, sizeof(*out));
++    /* Section 5.9.2: a sequence header that selects neither value reads the
++     * choice from each frame. */
++    out->force_screen_content_tools = 2;
++    out->force_integer_mv = 2;
++    dmd_ab_init(&b, payload, payload_len);
++
++    if (dmd_ab_read(&b, 3) > 2)                 /* seq_profile */
++        return false;
++    const unsigned still_picture = dmd_ab_read(&b, 1);
++    const unsigned reduced = dmd_ab_read(&b, 1);
++    out->reduced_still_picture_header = reduced != 0;
++
++    if (reduced) {
++        /* Section 5.5.1: a reduced header is a still picture with one
++         * operating point and both choices left to the frame. */
++        if (!still_picture)
++            return false;
++        out->operating_points = 1;
++        dmd_ab_read(&b, 5);                     /* seq_level_idx[0] */
++    } else {
++        if (dmd_ab_read(&b, 1)) {               /* timing_info_present_flag */
++            dmd_ab_read(&b, 32);                /* num_units_in_display_tick */
++            dmd_ab_read(&b, 32);                /* time_scale */
++            out->equal_picture_interval = dmd_ab_read(&b, 1) != 0;
++            if (out->equal_picture_interval) {
++                uint32_t ticks;
++                if (!dmd_ab_uvlc(&b, &ticks))
++                    return false;
++            }
++            if (dmd_ab_read(&b, 1)) {           /* decoder_model_info_present */
++                out->decoder_model_info_present = true;
++                const unsigned delay_bits = 1 + dmd_ab_read(&b, 5);
++                dmd_ab_read(&b, 32);            /* num_units_in_decoding_tick */
++                out->buffer_removal_time_length = 1 + dmd_ab_read(&b, 5);
++                out->frame_presentation_time_length = 1 + dmd_ab_read(&b, 5);
++                out->buffer_delay_length = delay_bits;
++            }
++        }
++        const unsigned initial_display_delay = dmd_ab_read(&b, 1);
++        out->operating_points = 1 + dmd_ab_read(&b, 5);
++        if (out->operating_points > DMD_AV1_MAX_OPERATING_POINTS)
++            return false;
++        for (unsigned i = 0; i < out->operating_points; i++) {
++            out->op_idc[i] = (uint8_t)dmd_ab_read(&b, 12);
++            const unsigned level = dmd_ab_read(&b, 5);
++            if (level > 7)
++                dmd_ab_read(&b, 1);             /* seq_tier */
++            if (out->decoder_model_info_present) {
++                out->op_decoder_model[i] = dmd_ab_read(&b, 1) != 0;
++                if (out->op_decoder_model[i]) {
++                    dmd_ab_read(&b, out->buffer_delay_length);
++                    dmd_ab_read(&b, out->buffer_delay_length);
++                    dmd_ab_read(&b, 1);         /* low_delay_mode_flag */
++                }
++            }
++            if (initial_display_delay && dmd_ab_read(&b, 1))
++                dmd_ab_read(&b, 4);             /* initial_display_delay */
++        }
++    }
++
++    const unsigned width_bits = 1 + dmd_ab_read(&b, 4);
++    const unsigned height_bits = 1 + dmd_ab_read(&b, 4);
++    dmd_ab_read(&b, width_bits);                /* max_frame_width_minus_1 */
++    dmd_ab_read(&b, height_bits);               /* max_frame_height_minus_1 */
++    if (!reduced && dmd_ab_read(&b, 1)) {       /* frame_id_numbers_present */
++        const unsigned delta = 2 + dmd_ab_read(&b, 4);
++        const unsigned extra = dmd_ab_read(&b, 3);
++        out->frame_id_length_bits = delta + 1 + extra;
++        if (out->frame_id_length_bits > 16)
++            return false;
++    }
++    dmd_ab_read(&b, 1);                         /* use_128x128_superblock */
++    dmd_ab_read(&b, 1);                         /* enable_filter_intra */
++    dmd_ab_read(&b, 1);                         /* enable_intra_edge_filter */
++    if (!reduced) {
++        dmd_ab_read(&b, 1);                     /* enable_interintra_compound */
++        dmd_ab_read(&b, 1);                     /* enable_masked_compound */
++        dmd_ab_read(&b, 1);                     /* enable_warped_motion */
++        dmd_ab_read(&b, 1);                     /* enable_dual_filter */
++        const unsigned order_hint = dmd_ab_read(&b, 1);
++        if (order_hint) {
++            dmd_ab_read(&b, 1);                 /* enable_jnt_comp */
++            dmd_ab_read(&b, 1);                 /* enable_ref_frame_mvs */
++        }
++        if (dmd_ab_read(&b, 1)) {               /* seq_choose_screen_content */
++            out->force_screen_content_tools = 2;
++        } else {
++            out->force_screen_content_tools = dmd_ab_read(&b, 1);
++        }
++        if (out->force_screen_content_tools > 0) {
++            if (dmd_ab_read(&b, 1))             /* seq_choose_integer_mv */
++                out->force_integer_mv = 2;
++            else
++                out->force_integer_mv = dmd_ab_read(&b, 1);
++        } else {
++            out->force_integer_mv = 2;
++        }
++        if (order_hint)
++            out->order_hint_bits = 1 + dmd_ab_read(&b, 3);
++    }
++    if (b.overrun)
++        return false;
++    out->valid = true;
++    return true;
++}
++
++bool
++dmd_av1_parse_frame_header(const unsigned char *obu, size_t len,
++                           const struct dmd_av1_seq_info *seq,
++                           struct dmd_av1_frame_info *out)
++{
++    const unsigned char *payload;
++    size_t payload_len;
++    unsigned ext;
++    struct dmd_av1_bits b;
++
++    if (!seq || !seq->valid || !out ||
++        !dmd_av1_obu_payload(obu, len, &payload, &payload_len, &ext))
++        return false;
++    memset(out, 0, sizeof(*out));
++    dmd_ab_init(&b, payload, payload_len);
++
++    /* Section 5.9.2 uncompressed_header(), up to refresh_frame_flags. */
++    if (dmd_ab_read(&b, 1))                     /* show_existing_frame */
++        return false;                           /* no picture, nothing to show */
++    const unsigned frame_type = dmd_ab_read(&b, 2);
++    if (frame_type > 3)
++        return false;
++    const bool intra = frame_type == 0 || frame_type == 2;   /* KEY, INTRA_ONLY */
++    const unsigned show_frame = dmd_ab_read(&b, 1);
++    if (show_frame) {
++        out->showable_frame = frame_type != 0;
++        if (seq->decoder_model_info_present && !seq->equal_picture_interval)
++            dmd_ab_read(&b, seq->frame_presentation_time_length);
++    } else {
++        out->showable_frame = dmd_ab_read(&b, 1);
++    }
++    bool error_resilient;
++    if (frame_type == 3 || (frame_type == 0 && show_frame))
++        error_resilient = true;                 /* inferred, not coded */
++    else
++        error_resilient = dmd_ab_read(&b, 1) != 0;
++    dmd_ab_read(&b, 1);                         /* disable_cdf_update */
++    bool allow_sct;
++    if (seq->force_screen_content_tools == 2)
++        allow_sct = dmd_ab_read(&b, 1) != 0;
++    else
++        allow_sct = seq->force_screen_content_tools != 0;
++    if (allow_sct && seq->force_integer_mv == 2)
++        dmd_ab_read(&b, 1);                     /* force_integer_mv */
++    if (seq->frame_id_length_bits)
++        dmd_ab_read(&b, seq->frame_id_length_bits);   /* current_frame_id */
++    if (frame_type != 3 && !seq->reduced_still_picture_header)
++        dmd_ab_read(&b, 1);                     /* frame_size_override_flag */
++    const unsigned order_hint = seq->order_hint_bits
++        ? dmd_ab_read(&b, seq->order_hint_bits) : 0;
++    if (!intra && !error_resilient)
++        dmd_ab_read(&b, 3);                     /* primary_ref_frame */
++    if (seq->decoder_model_info_present && dmd_ab_read(&b, 1)) {
++        /* buffer_removal_time is coded for the operating points this OBU's
++         * own layers belong to. */
++        const unsigned temporal_id = (ext >> 3) & 7;
++        const unsigned spatial_id = ext & 3;
++        for (unsigned i = 0; i < seq->operating_points; i++) {
++            if (!seq->op_decoder_model[i])
++                continue;
++            const unsigned idc = seq->op_idc[i];
++            if (idc != 0 && (!((idc >> temporal_id) & 1u) ||
++                             !((idc >> (spatial_id + 3)) & 1u)))
++                continue;
++            dmd_ab_read(&b, seq->buffer_removal_time_length);
++        }
++    }
++    unsigned refresh;
++    if (frame_type == 3 || (frame_type == 0 && show_frame))
++        refresh = 0xff;                         /* allFrames, not coded */
++    else
++        refresh = dmd_ab_read(&b, 8);
++    if (b.overrun)
++        return false;
++
++    out->frame_type = frame_type;
++    out->show_frame = show_frame;
++    out->refresh_frame_flags = refresh;
++    out->order_hint = order_hint;
++    out->valid = true;
++    return true;
++}
++
++size_t
++dmd_av1_build_show_existing(unsigned map_idx, unsigned char *out, size_t out_cap)
++{
++    if (!out || out_cap < 4 || map_idx >= 8)
++        return 0;
++
++    /* Section 5.9.2: with show_existing_frame set, the header is
++     * frame_to_show_map_idx alone when the sequence header codes neither
++     * frame ids nor decoder-model times (the caller refuses such a stream). */
++    unsigned char body[2];
++    struct dmd_bitwriter bw;
++    dmd_bw_init(&bw, body, sizeof(body));
++    dmd_bw_put_flag(&bw, 1);                    /* show_existing_frame */
++    dmd_bw_put_bits(&bw, map_idx, 3);           /* frame_to_show_map_idx */
++    dmd_av1_trailing_bits(&bw);
++    if (bw.overflow)
++        return 0;
++
++    const size_t body_len = dmd_bw_bytes(&bw);
++    const size_t hdr = dmd_av1_obu_header(DMD_OBU_FRAME_HEADER,
++                                          body_len, out, out_cap);
++    if (!hdr || hdr + body_len > out_cap)
++        return 0;
++    memcpy(out + hdr, body, body_len);
++    return hdr + body_len;
++}
+--- a/src/gallium/frontends/va/av1_bitstream.h
++++ b/src/gallium/frontends/va/av1_bitstream.h
+@@ -179,4 +179,65 @@
+ size_t dmd_av1_obu_header(int obu_type, size_t payload_len,
+                           unsigned char *out, size_t out_cap);
+ 
++/* ------------------------------------- reading the client's own AV1 headers */
++
++/* A hidden picture produces no output buffer in the vendor decoder, so the
++ * client's surface for it stays empty - and the encoder shows that picture
++ * later with a show_existing_frame, which the client renders from exactly that
++ * surface.  To give it back, the bridge ends a hidden picture's unit with a
++ * show_existing_frame naming the slot the picture refreshes, and that slot is
++ * only in the picture's own header: VA-API's AV1 descriptor has no refresh mask
++ * (VADecPictureParameterBufferAV1 in VA-API 2.23 and libva master), and the
++ * reference map Chrome ships is indexed by reference type rather than by the
++ * decoder's eight slots, so no pair of descriptors can name it either.
++ *
++ * Only the fields up to refresh_frame_flags are read, and both parses run over
++ * a complete OBU (header, obu_size and extension included).  The frame parse
++ * needs the sequence header's own choices - which fields a frame header codes
++ * - so the caller parses that once per sequence header and keeps it. */
++
++#define DMD_AV1_MAX_OPERATING_POINTS 32
++
++struct dmd_av1_seq_info {
++    bool     valid;
++    unsigned order_hint_bits;               /* 0 when order hints are off */
++    unsigned force_screen_content_tools;    /* 0, 1 or 2 (2: per frame) */
++    unsigned force_integer_mv;              /* 0, 1 or 2 (2: per frame) */
++    unsigned frame_id_length_bits;          /* 0 when frame ids are absent */
++    unsigned buffer_delay_length;           /* decoder model, when present */
++    unsigned buffer_removal_time_length;
++    unsigned frame_presentation_time_length;
++    unsigned operating_points;
++    uint8_t  op_idc[DMD_AV1_MAX_OPERATING_POINTS];
++    bool     op_decoder_model[DMD_AV1_MAX_OPERATING_POINTS];
++    bool     reduced_still_picture_header;
++    bool     decoder_model_info_present;
++    bool     equal_picture_interval;
++};
++
++struct dmd_av1_frame_info {
++    bool     valid;
++    unsigned frame_type;                    /* 0 KEY, 1 INTER, 2 INTRA_ONLY, 3 SWITCH */
++    unsigned show_frame;
++    unsigned showable_frame;
++    unsigned refresh_frame_flags;
++    unsigned order_hint;
++};
++
++bool dmd_av1_parse_sequence_header(const unsigned char *obu, size_t len,
++                                   struct dmd_av1_seq_info *out);
++
++bool dmd_av1_parse_frame_header(const unsigned char *obu, size_t len,
++                                const struct dmd_av1_seq_info *seq,
++                                struct dmd_av1_frame_info *out);
++
++/* A complete OBU_FRAME_HEADER carrying show_existing_frame for one slot: the
++ * OBU that makes the decoder produce an output for the picture that filled it.
++ * Only a sequence header that codes neither frame ids nor decoder-model times
++ * can be re-shown this way - a frame id or a buffer_removal_time would have to
++ * be written from the decoder's own state - so the caller refuses a stream
++ * whose sequence header codes either. */
++size_t dmd_av1_build_show_existing(unsigned map_idx,
++                                   unsigned char *out, size_t out_cap);
++
+ #endif
+--- a/src/gallium/frontends/va/tva_bridge.c
++++ b/src/gallium/frontends/va/tva_bridge.c
+@@ -491,6 +491,7 @@
+     size_t original_size;
+     uint8_t refresh_frame_flags;
+     bool sequence;              /* carries the sequence header (once) */
++    bool forces_output;         /* ends with a show_existing_frame of its own */
+ };
+ 
+ struct tva_av1_frame {
+@@ -571,6 +572,10 @@
+      * against.  set[] is false for a slot no picture has refreshed yet. */
+     int32_t av1_gm[8][7][6];
+     bool av1_gm_set[8];
++    /* The sequence header the client's own OBUs carry, parsed for the fields a
++     * frame header's layout depends on (see tva_av1_hidden_slot()).  Updated
++     * whenever the client sends one, so a sequence change is followed. */
++    struct dmd_av1_seq_info av1_client_sequence;
+     struct tva_av1_frame av1_pending;
+     /* The picture that closed the last temporal unit, sent without its refresh
+      * because the map that names the slots it fills is in the descriptor the
+@@ -4174,14 +4179,69 @@
+     }
+ }
+ 
++/* The slot a hidden client-OBU picture fills, when the bridge can give that
++ * picture back to the client.
++ *
++ * A hidden picture produces no output buffer in the vendor decoder, so the VA
++ * surface the client gave it stays empty - and the encoder shows that picture
++ * later with a show_existing_frame, which Chrome renders from exactly that
++ * surface.  Half of a YouTube stream's displayed frames come that way, which is
++ * why forwarding a hidden picture untouched shows fifteen frames a second out
++ * of thirty.
++ *
++ * The way back is one OBU the bridge writes itself: a show_existing_frame
++ * naming the slot the picture refreshes, appended to the picture's unit.  The
++ * decoder then answers that unit with the picture it just decoded, the daemon
++ * copies it into the client's surface, and the picture is where the client will
++ * look for it.  The slot is the one thing the descriptor does not carry, so it
++ * is read from the picture's own header (dmd_av1_parse_frame_header()), and the
++ * parse is cross-checked against the descriptor, which read the same header: a
++ * header this driver reads wrongly must not become a frame naming the wrong
++ * slot.
++ *
++ * Three pictures have no such frame: a picture the stream shows (it is answered
++ * anyway), a hidden picture the encoder never marks showable (the spec forbids
++ * showing it), and a hidden key or intra-only picture (showing one refreshes
++ * every slot, which a bare show_existing_frame cannot say). */
++static bool
++tva_av1_hidden_slot(struct tva_codec *c,
++                    const VADecPictureParameterBufferAV1 *desc,
++                    const uint8_t *obu, size_t obu_len, unsigned *slot)
++{
++    const struct dmd_av1_seq_info *seq = &c->av1_client_sequence;
++    struct dmd_av1_frame_info frame;
++    const unsigned order_mask = seq->order_hint_bits
++        ? (1u << seq->order_hint_bits) - 1u : 0u;
++
++    if (!seq->valid || seq->frame_id_length_bits ||
++        seq->decoder_model_info_present ||
++        !dmd_av1_parse_frame_header(obu, obu_len, seq, &frame))
++        return false;
++    if (frame.frame_type != desc->pic_info_fields.bits.frame_type ||
++        frame.show_frame != desc->pic_info_fields.bits.show_frame ||
++        frame.order_hint != (desc->order_hint & order_mask))
++        return false;
++    if (frame.frame_type != 1 || frame.show_frame ||
++        !frame.showable_frame || !frame.refresh_frame_flags)
++        return false;
++    *slot = (unsigned)__builtin_ctz(frame.refresh_frame_flags);
++    return true;
++}
++
+ /* Chrome supplies the complete packet as VASliceDataBuffer. Select the
+  * OBU_FRAME containing this VA picture's tiles. A single packet can back
+  * several VA pictures. Copy only the matching frame and the sequence header
+- * for key frames; never copy another picture's tiles. */
++ * for key frames; never copy another picture's tiles.
++ *
++ * The copy is the picture as the client wrote it, with one exception: a hidden
++ * picture is followed by the show_existing_frame that makes the decoder produce
++ * the output the client's surface needs (tva_av1_hidden_slot()), and
++ * forces_output says so to the caller. */
+ static size_t
+-tva_av1_copy_frame(const struct tva_codec *c,
+-                   const struct pipe_av1_picture_desc *av1, bool key,
+-                   uint8_t **out)
++tva_av1_copy_frame(struct tva_codec *c,
++                   const struct pipe_av1_picture_desc *av1,
++                   const VADecPictureParameterBufferAV1 *desc, bool key,
++                   uint8_t **out, bool *forces_output)
+ {
+     size_t seq = 0, seq_len = 0;
+     const unsigned tiles = av1->slice_parameter.slice_count;
+@@ -4208,6 +4268,10 @@
+             return 0;
+         size_t end = pos + size;
+         if (type == 1) {
++            /* The sequence header the frame headers below are read against. */
++            if (!dmd_av1_parse_sequence_header(c->acc + start, end - start,
++                                               &c->av1_client_sequence))
++                c->av1_client_sequence.valid = false;
+             seq = start;
+             seq_len = end - start;
+         }
+@@ -4223,15 +4287,26 @@
+                 seq_len = 0;
+             if (key && !seq_len && !c->av1_sequence_sent)
+                 return 0;
+-            size_t frame_len = end - start;
+-            if (seq_len + frame_len + 2 > MAX_FRAME)
++            const size_t frame_len = end - start;
++            if (seq_len + frame_len + 4 > MAX_FRAME)
+                 return 0;
+-            *out = malloc(seq_len + frame_len);
++            *out = calloc(1, seq_len + frame_len + 4);
+             if (!*out)
+                 return 0;
+             memcpy(*out, c->acc + seq, seq_len);
+             memcpy(*out + seq_len, c->acc + start, frame_len);
+-            return seq_len + frame_len;
++            size_t len = seq_len + frame_len;
++            unsigned slot;
++            if (!key && tva_av1_hidden_slot(c, desc, c->acc + start, frame_len,
++                                            &slot)) {
++                const size_t n = dmd_av1_build_show_existing(slot,
++                                                             *out + len, 4);
++                if (n) {
++                    len += n;
++                    *forces_output = true;
++                }
++            }
++            return len;
+         }
+         pos = end;
+     }
+@@ -5016,8 +5091,9 @@
+          * header), which no OBU parse can read.  Whatever the parse does not
+          * find is rebuilt from the descriptor in tva_av1_send_pending(), so
+          * the copy is an optimization, not a requirement. */
+-        current->original_size = tva_av1_copy_frame(c, av1, key_frame,
+-                                                    &current->original);
++        current->original_size = tva_av1_copy_frame(c, av1, &va_pic, key_frame,
++                                                    &current->original,
++                                                    &current->forces_output);
+         current->target = target;
+         tva_av1_normalize_picture(c, &va_pic);
+         current->picture = va_pic;
+@@ -5032,11 +5108,14 @@
+ 
+         /* Hidden AV1 frames normally update the decoder's reference state but
+          * do not produce an output buffer.  A rebuilt picture is submitted
+-         * shown and does produce one; a picture that carries the client's own
+-         * OBUs produces an output exactly when the stream shows it, because it
+-         * goes out as the client wrote it. */
++         * shown and does produce one; a client's own picture produces one when
++         * the stream shows it, and a hidden one carries the
++         * show_existing_frame that asks for it (tva_av1_hidden_slot()) - the
++         * client's surface for a hidden picture has to hold the picture for the
++         * show_existing_frame the encoder sends later. */
+         struct tva_fence *fence = NULL;
+-        const bool outputs = show_frame || !current->original;
++        const bool outputs = show_frame || !current->original ||
++                             current->forces_output;
+         if (outputs) {
+             fence = CALLOC_STRUCT(tva_fence);
+             if (!fence) {
+@@ -5089,10 +5168,11 @@
+             current->pending = pending;
+         }
+ 
+-        TVA_TRACE("AV1 group append picture=%u show=%u tiles=%u payload=%zu%s%s",
++        TVA_TRACE("AV1 group append picture=%u show=%u tiles=%u payload=%zu%s%s%s",
+                   frame->picture_count, show_frame, tile_count, tile_bytes,
+                   current->original ? " client-obus" : " rebuilt",
+-                  show_frame ? " output" : " hidden");
++                  show_frame ? " output" : " hidden",
++                  current->forces_output ? " show-existing" : "");
+ 
+         if (picture && picture->out_fence && outputs) {
+             if (*picture->out_fence)
+@@ -5112,10 +5192,25 @@
+         /* The shown picture closes the temporal unit, and it is the frame the
+          * client waits for before it sends the descriptor whose map would name
+          * the slots this picture fills: send it now, without them. */
+-        if (show_frame && tva_av1_send_shown(c)) {
+-            c->acc_len = 0;
+-            tva_mark_broken(c);
+-            return -1;
++        if (show_frame) {
++            if (tva_av1_send_shown(c)) {
++                c->acc_len = 0;
++                tva_mark_broken(c);
++                return -1;
++            }
++        } else if (current->original) {
++            /* A hidden picture the client wrote itself goes out as soon as it
++             * arrives: its refresh came from its own header, so nothing about it
++             * waits for the next descriptor, and the fence the client may hold
++             * for its surface (the encoder shows this picture later) must not
++             * sit behind the rest of the temporal unit - a client that waits for
++             * every picture it displays would ask for it before the unit's shown
++             * picture has been sent at all. */
++            if (tva_av1_flush_pending(c, false)) {
++                c->acc_len = 0;
++                tva_mark_broken(c);
++                return -1;
++            }
+         }
+     } else {
+         /* Chromium splits VP9 superframes into individual pictures.  Hidden
