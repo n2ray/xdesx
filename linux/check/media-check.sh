@@ -172,8 +172,10 @@ else
     note "b) no v4l2-ctl (apt install v4l-utils): the device's own answers are unchecked"
 fi
 if command -v ffmpeg >/dev/null 2>&1; then
-    if timeout 30 ffmpeg -loglevel error -f v4l2 -i /dev/video0 -frames:v 5 -y "$work/camera.raw" 2>"$work/camera.log" &&
-            [ -s "$work/camera.raw" ]; then
+    # A raw file has no extension to name its format by, so the format is said: -f rawvideo. Five frames is what the
+    # must-have asks for, and the device's own format comes out as it is (a browser converts them itself).
+    if timeout 30 ffmpeg -loglevel error -f v4l2 -i /dev/video0 -frames:v 5 -f rawvideo -y "$work/camera.raw" \
+            2>"$work/camera.log" && [ -s "$work/camera.raw" ]; then
         pass "b) ffmpeg -f v4l2 took five frames from /dev/video0 ($(stat -c %s "$work/camera.raw") bytes)"
     else
         fail "b) ffmpeg -f v4l2 could not read /dev/video0: $(head -3 "$work/camera.log" | tr '\n' ' ')"
