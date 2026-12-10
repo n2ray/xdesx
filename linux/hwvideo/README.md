@@ -490,6 +490,7 @@ other; the zink ones are independent):
 | `va-bridge-derive-image.patch` | `vaDeriveImage()` for a surface that is not one buffer: the bridge copies the planes into one linear dma-buf, because a VA image's planes are offsets into its buffer (VLC 3's X11 converter derives NV12 before it decides to use VA-API at all) |
 | `va-bridge-nv12-single-write.patch` | the two planes of a spaced NV12 allocation are one dma-buf: one write section per frame, not one nested pair per plane |
 | `va-bridge-defaults.patch` | the driver needs no environment: every one of the switches above is this build's default (the bridge decodes, on KGSL, through DRI3, waiting for the producer's fence in the VPP, one write section per frame, Chrome's AV1 OBUs as they come), so a program started from the desktop, from SSH or from a systemd unit decodes the same. `LIBVA_DRIVER_NAME` stays - an X display cannot name libva's driver - and so do the two upstream test knobs (`TERMUX_VA_SOCKET`, `TERMUX_VA_GPU_BACKEND=sw`/`drm`/`auto`) |
+| `va-bridge-never-withhold.patch` | an access unit is submitted when the client gives it: the H.264 PPS-default hold is gone (the default comes from the picture being submitted, and the CSD is re-sent when it changes), and a picture the decoder does not produce fails after an idle interval instead of waiting forever - see "Round 44" below, where a withheld access unit froze mpv on a window that could not be closed |
 
 `linux-apt.yml`'s job `system-mesa` builds it and fails if the file list is not the one above
 (`linux/hwvideo/check-mesa-filelist.sh`, run in the same container), and the build itself refuses a libgallium without
@@ -1352,4 +1353,109 @@ An empty `LIBVA_DRIVER_NAME=` reports nothing at all, and it is libva's, not the
 driver's *name* to libva unless it is set, an empty one makes it `dlopen("_drv_video.so")`, and `vaInitialize` answers
 `-1` before any Mesa code runs. `vaapitest` logs that line only with `MOZ_GFX_DEBUG=1`, which is why it looked like a
 crash; h) now prints it either way.
+
+## Round 44: mpv froze on a portrait clip (Mesa xdesk10)
+
+The report (beta.32, Turnip session): a clip that VLC plays makes mpv hang - the window stays and cannot be closed,
+SIGTERM is ignored, `kill -9` is needed. The clip is `h264 720x1280 60 fps` (portrait); the 1920x1080 test clip plays.
+`/etc/mpv/mpv.conf` carries `hwdec=vaapi`, and the log reaches `VO: [gpu] 720x1280 vaapi[nv12]` / `Using FBO format
+rgba16f` and stops there.
+
+### What the two logs say
+
+mpv's log is all init: the decoder is set up, the VO is reconfigured once, no frame is ever drawn. The *decoder
+daemon's* own log (`/mnt/phone/Android/data/io.github.n2ray.xdesx/files/logs/video.log`) says what the client did:
+
+```
+[13] client connected
+[13] SHM handed over: 8 slots x 3686400 bytes
+[13] handshake ok: decoder video/avc 720x1280 transport=SHM
+... three minutes later, when the process was killed ...
+[13] output format 720x1280 stride=720 slice=1280 color=0x15 layout=NV12 crop=(0,0)-(719,1279)
+[13] failed to send format descriptor
+[13] session end: 0 units in, 0 frames out
+```
+
+**0 units in**: not one access unit ever reached the decoder. The daemon was idle, with nothing to answer. The socket,
+the SHM pool, the 1280-high surfaces and the frame rate are innocent - no byte of the stream got that far. The same
+clip decoded in other sessions minutes earlier (`[8] session end: 1046 units in, 1042 frames out`), so the clip is
+not what changed either.
+
+### What the bridge did with the pictures
+
+`tva_codec_end_frame()` (lfdevs' code, the base of this series) does not submit the first access units of an H.264
+stream whose SPS advertises **5 or more DPB references**: it queues them in `h264_bootstrap[]` (up to 8) and waits for
+a slice whose effective L0 list shows the full DPB, so that the PPS it synthesizes as MediaCodec's CSD carries the
+right reference default. This clip's SPS says `max_num_ref_frames=8` (`maxrefs=8` in the bridge's own trace), so every
+picture went into that queue and nothing was sent.
+
+The client is handed frame N by ffmpeg as soon as `end_frame` returns, and mpv maps it: `av_hwframe_map(READ)` for the
+dmabuf interop calls `vaSyncSurface()` first, which is the frontend's `fence_wait(..., VA_TIMEOUT_INFINITE)`. mpv does
+not feed access unit N+1 until it has map(N), so the access units that would flush the bootstrap are the ones the
+client cannot send. A deadlock - and the fence of a queued unit is in no pending entry, so the wait had no bound and
+not even a failed `vaSyncSurface` to fall back from. That is the frozen window, and why only `kill -9` ended it.
+
+Nothing of this is about the clip's shape, size or rate: it is the SPS's reference count, and a client that syncs what
+it is given before it gives more.
+
+### The fix: no picture is withheld, and no wait is unbounded
+
+- **No access unit is held.** `end_frame` submits the picture it was given, and the PPS default is decided from *that*
+  picture: `tva_h264_observe_defaults()` already parses the first slice's RBSP and takes the exact default from a slice
+  that does not carry the override flag (and the effective list size as the best guess when it does). The CSD is
+  rebuilt per picture and re-sent when it changes, which the code already did, so a corrected default reaches the
+  decoder *before* the access unit that needs it. For this clip the CSD is byte-identical to what the hold produced
+  (`defaults=2/0`), sent with picture 1 instead of picture 6.
+- **A picture the session cannot produce fails.** `fence_wait` gives up when no frame at all has arrived since the
+  wait began - after the idle interval the terminal drain already uses (`DMD_REORDER_DRAIN_IDLE_MS`, 5 s; twice that
+  when a drain was attempted) - and answers `VA_STATUS_ERROR_OPERATION_FAILED`. ffmpeg's map then returns an error and
+  mpv drops the hwdec path and plays with software: a decoder that cannot decode a stream is a fallback, not a freeze.
+  The same bound covers HEVC's bootstrap hold and AV1's terminal cases, which had the same unbounded wait.
+
+`h264_bootstrap[]`, its queue and flush functions, its fences and `TVA_H264_BOOTSTRAP_MAX_UNITS` are gone. No switch,
+no new default (`va-bridge-never-withhold.patch`).
+
+### Verified without a display, and without the daemon
+
+`va-decode-probe.c` is the same ffmpeg VA-API path mpv takes (libavcodec -> vaBeginPicture/vaRenderPicture/
+vaEndPicture/vaSyncSurface) with no X; `DEC_SYNC=1` gives it mpv's shape (sync every frame before feeding the next).
+`va-stub-daemon.py` speaks the daemon's handshake and then never answers - the state the owner's mpv was in.
+`va-client-check.sh` is the check:
+
+```
+# on the phone, in ~/cbt/r44 (inc/: libavcodec's headers from the same distribution, e.g. libavcodec-dev)
+gcc -O1 -g -o va-decode-probe va-decode-probe.c -I inc -l:libavformat.so.62 -l:libavcodec.so.62 -l:libavutil.so.60 -lva
+sh va-client-check.sh                                    # the installed driver
+M=~/cbt/r44/m/usr/lib/aarch64-linux-gnu; LD_LIBRARY_PATH=$M LIBGL_DRIVERS_PATH=$M/dri LIBVA_DRIVERS_PATH=$M/dri \
+    sh va-client-check.sh                                # a tarball unpacked there instead
+```
+
+| build | a) units reaching the daemon, mpv's shape | b) the wait for a picture that never comes | c) plain decoding |
+|---|---|---|---|
+| xdesk9 (beta.32, installed) | 0 - held back | never returned (killed at 40 s) | 4 frames, **0 units** for them (all held) |
+| xdesk10 (this build) | 7 | `vaSyncSurface -> 38` (OPERATION_FAILED) at ~5 s | 4 frames, 8 units |
+
+(26 s for the three-frame sync shape: one 5 s bound per picture; mpv needs only the first.)
+
+### What to rebuild, in order
+
+1. **The one Mesa (xdesk10)** - `sh linux/hwvideo/build-mesa.sh out`: 21 patches on `b84f02a451`, 91 entries
+   (`check-mesa-filelist.sh`), the same 24 packages (`packages.txt`). The tarball built for this round is
+   `sha256 e250d414792d9efe81be6a3991ab6dcf5d3af66c41b1e7cc7826168718919895`.
+2. **xdesk-gpu's Mesa pin** - `MESA_ID`/`MESA_URL`/`MESA_SHA` in `linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu`,
+   after the release is published. The tarball's name changed (`-xdesk10`), so the pin has to; this tree does not bump
+   xdesk-core itself, and `xdesk-gpu` refuses a hash that does not match.
+3. **The APK - nothing.** The bridge is the system Mesa in both kinds of session.
+
+### On the phone, in the desktop
+
+```
+sh ~/cbt/r44/desk.sh                        # the portrait clip and the 1080p control, mpv with hwdec, PASS/FAIL
+MESA=~/cbt/r44/m sh ~/cbt/r44/desk.sh       # the same on the tarball above, before it is installed
+```
+
+What it must say: `PASS portrait` - hardware decoding, and the daemon's `session end: N units in, M frames out` with
+N > 0 - and `PASS control1080p`. That the picture is the right picture is the one thing no headless run can show: the
+CSD this clip is given is byte-identical to the one the hold produced, which is what the desktop run is for.
+
 

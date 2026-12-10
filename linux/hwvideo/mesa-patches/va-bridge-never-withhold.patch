@@ -1,0 +1,353 @@
+diff --git a/src/gallium/frontends/va/tva_bridge.c b/src/gallium/frontends/va/tva_bridge.c
+index b23bcf13..42f5245e 100644
+--- a/src/gallium/frontends/va/tva_bridge.c
++++ b/src/gallium/frontends/va/tva_bridge.c
+@@ -459,7 +459,6 @@ struct tva_fence {
+ #define TVA_FENCE_DESTROY_WAIT_MS 200
+ #define TVA_HEVC_MAX_RPS 64
+ #define TVA_HEVC_BOOTSTRAP_MAX_UNITS 32
+-#define TVA_H264_BOOTSTRAP_MAX_UNITS 8
+ 
+ struct tva_h265_rps {
+     bool valid;
+@@ -546,9 +545,6 @@ struct tva_codec {
+     struct tva_bootstrap_unit hevc_bootstrap[TVA_HEVC_BOOTSTRAP_MAX_UNITS];
+     unsigned hevc_bootstrap_count;
+     bool hevc_bootstrap_done;
+-    struct tva_bootstrap_unit h264_bootstrap[TVA_H264_BOOTSTRAP_MAX_UNITS];
+-    unsigned h264_bootstrap_count;
+-    bool h264_bootstrap_done;
+     bool av1_sequence_sent;
+     bool av1_enable_restoration;
+     /* Some FFmpeg/libva AV1 streams omit reduced_tx_set_used on the
+@@ -1024,81 +1020,6 @@ tva_hevc_bootstrap_flush(struct tva_codec *c)
+     return 0;
+ }
+ 
+-static int
+-tva_h264_bootstrap_queue(struct tva_codec *c,
+-                         struct pipe_video_buffer *target,
+-                         struct pipe_picture_desc *picture)
+-{
+-    if (c->h264_bootstrap_count >= ARRAY_SIZE(c->h264_bootstrap))
+-        return -1;
+-    struct tva_bootstrap_unit *unit =
+-        &c->h264_bootstrap[c->h264_bootstrap_count];
+-    unit->data = malloc(c->acc_len);
+-    if (!unit->data)
+-        return -1;
+-    memcpy(unit->data, c->acc, c->acc_len);
+-    unit->len = c->acc_len;
+-    if (target) {
+-        struct pipe_resource *res[4] = {0};
+-        target->get_resources(target, res);
+-        for (unsigned i = 0; i < ARRAY_SIZE(unit->resources); i++)
+-            if (res[i])
+-                pipe_resource_reference(&unit->resources[i], res[i]);
+-    }
+-    unit->fence = CALLOC_STRUCT(tva_fence);
+-    if (!unit->fence) {
+-        tva_bootstrap_release(unit);
+-        return -1;
+-    }
+-    unit->fence->magic = TVA_FENCE_MAGIC;
+-    unit->fence->codec = c;
+-    unit->fence->queued = true;
+-    if (picture && picture->out_fence) {
+-        if (*picture->out_fence)
+-            tva_codec_destroy_fence(&c->base, *picture->out_fence);
+-        *picture->out_fence = (struct pipe_fence_handle *)unit->fence;
+-    }
+-    c->h264_bootstrap_count++;
+-    return 0;
+-}
+-
+-static int
+-tva_h264_bootstrap_flush(struct tva_codec *c)
+-{
+-    for (unsigned i = 0; i < c->h264_bootstrap_count; i++) {
+-        struct tva_bootstrap_unit *unit = &c->h264_bootstrap[i];
+-        struct tva_fence *fence = unit->fence;
+-        uint32_t seq = (uint32_t)c->next_unit + 1;
+-        mtx_lock(&c->pend_mutex);
+-        struct tva_pending *pending =
+-            tva_pend_reserve_locked(c, seq, NULL, fence);
+-        if (pending) {
+-            for (unsigned p = 0; p < ARRAY_SIZE(pending->resources); p++)
+-                if (unit->resources[p])
+-                    pipe_resource_reference(&pending->resources[p],
+-                                            unit->resources[p]);
+-            if (fence)
+-                fence->queued = false;
+-            u_cnd_monotonic_broadcast(&c->pend_cond);
+-        }
+-        mtx_unlock(&c->pend_mutex);
+-        if (!pending || tva_send_unit(c, unit->data, unit->len) != TVA_OK) {
+-            if (fence)
+-                fence->failed = true;
+-            tva_bootstrap_release(unit);
+-            for (unsigned j = i + 1; j < c->h264_bootstrap_count; j++)
+-                tva_bootstrap_release(&c->h264_bootstrap[j]);
+-            c->h264_bootstrap_count = 0;
+-            tva_mark_broken(c);
+-            return -1;
+-        }
+-        c->next_unit++;
+-        tva_bootstrap_release(unit);
+-    }
+-    c->h264_bootstrap_count = 0;
+-    return 0;
+-}
+-
+ /* How Chrome's AV1 stream meets the daemon's decoder.  These were DMD_AV1_*
+  * switches; the path that decodes is the one measured (0.3.8-beta.26: four
+  * AV1 streams in hardware, one frame dropped in 897), so what it selects is
+@@ -4797,7 +4718,6 @@ tva_codec_end_frame(struct pipe_video_codec *codec,
+     enum pipe_video_format format = u_reduce_video_profile(c->base.profile);
+     struct tva_pending *pending = NULL;
+     bool hevc_hold = false;
+-    bool h264_hold = false;
+     TVA_TRACE("end_frame enter acc=%zu profile=%d format=%d", c->acc_len,
+               (int)c->base.profile, (int)format);
+     uint32_t last_vcl = 0;
+@@ -4812,21 +4732,6 @@ tva_codec_end_frame(struct pipe_video_codec *codec,
+             struct pipe_h264_picture_desc *h264 =
+                 (struct pipe_h264_picture_desc *)picture;
+             if (h264 && h264->pps && h264->pps->sps) {
+-                if (!c->h264_bootstrap_done &&
+-                    c->base.max_references >= 5) {
+-                    if (h264->num_ref_idx_l0_active_minus1 >=
+-                            c->base.max_references - 1 ||
+-                        c->h264_bootstrap_count + 1 >=
+-                            ARRAY_SIZE(c->h264_bootstrap)) {
+-                        c->h264_bootstrap_done = true;
+-                    } else {
+-                        h264_hold = true;
+-                    }
+-                } else {
+-                    c->h264_bootstrap_done = true;
+-                }
+-                if (h264_hold)
+-                    goto h264_csd_done;
+                 uint8_t *sps_rbsp = NULL, *pps_rbsp = NULL;
+                 static const uint8_t sc[4] = { 0, 0, 0, 1 };
+                 if (!c->h264_pps_defaults_valid) {
+@@ -4844,14 +4749,18 @@ tva_codec_end_frame(struct pipe_video_codec *codec,
+                     c->h264_pps_l1_default = 0;
+                     c->h264_pps_defaults_valid = true;
+                 }
+-                /* A stream with a larger DPB can still use the full L0 list
+-                 * as its PPS default.  VA-API exposes only the effective list
+-                 * size for each slice, so promote the stable fallback only
+-                 * after a slice demonstrates the complete configured DPB.
+-                 * This keeps streams such as Bilibili's seven-reference SPS
+-                 * with a two-reference PPS default unchanged while allowing
+-                 * the five-reference vertical AVC stream to select its
+-                 * five-entry default before subsequent no-override slices. */
++                /* VA-API exposes the effective list size of a slice and not
++                 * the PPS default it was coded against, so the default comes
++                 * from two places: a slice that carries the override flag
++                 * shows the full configured DPB and is the best guess until
++                 * a slice without it says the exact value
++                 * (tva_h264_observe_defaults, below).  Either way the CSD is
++                 * rebuilt for every picture and re-sent when these values
++                 * change, so a corrected default reaches the decoder before
++                 * the access unit that needs it - and no access unit is ever
++                 * held back while the answer is being looked for: mpv maps a
++                 * frame before it feeds the next one, so a withheld picture
++                 * is a picture its decoder is never given. */
+                 if (!c->h264_l0_observed && c->base.max_references >= 5 &&
+                     h264->num_ref_idx_l0_active_minus1 >=
+                     c->base.max_references - 1 &&
+@@ -4931,7 +4840,6 @@ tva_codec_end_frame(struct pipe_video_codec *codec,
+                 free(sps_buf);
+                 free(pps_buf);
+             }
+-h264_csd_done:
+             if (tva_codec_is_broken(c))
+                 return -1;
+         } else if (format == PIPE_VIDEO_FORMAT_HEVC) {
+@@ -5087,11 +4995,6 @@ hevc_csd_done:
+             if (tva_hevc_bootstrap_flush(c) != 0)
+                 return -1;
+         }
+-        if (format == PIPE_VIDEO_FORMAT_MPEG4_AVC &&
+-            c->h264_bootstrap_done && c->h264_bootstrap_count) {
+-            if (tva_h264_bootstrap_flush(c) != 0)
+-                return -1;
+-        }
+         uint32_t picture_unit = have_vcl ? (uint32_t)c->next_unit + 1
+                                          : (uint32_t)c->next_unit;
+         if (c->acc_len > MAX_FRAME) {
+@@ -5101,11 +5004,8 @@ hevc_csd_done:
+             tva_mark_broken(c);
+             return -1;
+         }
+-        if (have_vcl && (hevc_hold || h264_hold)) {
+-            int queue_ret = format == PIPE_VIDEO_FORMAT_HEVC
+-                ? tva_hevc_bootstrap_queue(c, target, picture)
+-                : tva_h264_bootstrap_queue(c, target, picture);
+-            if (queue_ret != 0) {
++        if (have_vcl && hevc_hold) {
++            if (tva_hevc_bootstrap_queue(c, target, picture) != 0) {
+                 c->acc_len = 0;
+                 tva_mark_broken(c);
+                 return -1;
+@@ -5509,6 +5409,9 @@ tva_codec_fence_wait(struct pipe_video_codec *codec,
+                      PIPE_VIDEO_FORMAT_AV1;
+ 
+     mtx_lock(&c->pend_mutex);
++    const uint64_t frames_at_start = c->frames_done;
++    const uint64_t idle_ns = (uint64_t)tva_reorder_drain_idle_ms() * 1000000ull;
++    const uint64_t queued_start_ns = os_time_get_nano();
+     while (fence->queued && !c->broken) {
+         if (!infinite && timeout == 0) {
+             mtx_unlock(&c->pend_mutex);
+@@ -5519,6 +5422,18 @@ tva_codec_fence_wait(struct pipe_video_codec *codec,
+             mtx_unlock(&c->pend_mutex);
+             return 0;
+         }
++        /* A unit this codec queues instead of submitting it (HEVC's RPS
++         * bootstrap) is submitted by a later picture.  If the session has
++         * produced no frame at all since this wait began, that picture is not
++         * coming either, and the client cannot see the difference between a
++         * unit that waits and a decoder that hangs. */
++        if (c->frames_done == frames_at_start &&
++            now - queued_start_ns >= idle_ns) {
++            TVA_TRACE("queued fence idle=%.3f ms; not submitted, giving up",
++                      (double)(now - queued_start_ns) / 1000000.0);
++            fence->failed = true;
++            break;
++        }
+         uint64_t wake_ns = infinite ? now + 200000000ull :
+                            MIN2(deadline_ns, now + 200000000ull);
+         struct timespec ts;
+@@ -5542,7 +5457,7 @@ tva_codec_fence_wait(struct pipe_video_codec *codec,
+     p->waiters++;
+     const uint64_t wait_start_ns = os_time_get_nano();
+     const uint64_t drain_after_ns = (uint64_t)tva_av1_drain_idle_ms() * 1000000ull;
+-    uint64_t reorder_drain_start_ns = 0;
++    bool drain_attempted = false;
+     while (!p->ready) {
+         if (!infinite && timeout == 0) {
+             ret = 0;
+@@ -5577,6 +5492,7 @@ tva_codec_fence_wait(struct pipe_video_codec *codec,
+                 ret = 0;
+                 break;
+             }
++            drain_attempted = true;
+             continue;
+         }
+ 
+@@ -5604,6 +5520,7 @@ tva_codec_fence_wait(struct pipe_video_codec *codec,
+                 ret = 0;
+                 break;
+             }
++            drain_attempted = true;
+             continue;
+         }
+ 
+@@ -5619,43 +5536,45 @@ tva_codec_fence_wait(struct pipe_video_codec *codec,
+             u_reduce_video_profile(c->base.profile);
+         const bool reordered = format == PIPE_VIDEO_FORMAT_MPEG4_AVC ||
+                                format == PIPE_VIDEO_FORMAT_HEVC;
+-        const uint64_t reorder_idle_ns =
+-            (uint64_t)tva_reorder_drain_idle_ms() * 1000000ull;
+         if (reordered && p->unit_seq + 1 >= c->next_unit &&
+-            now - wait_start_ns >= reorder_idle_ns) {
+-            if (!c->reorder_drain_sent) {
+-                c->reorder_drain_sent = true;
+-                TVA_TRACE("terminal reordered fence unit=%u idle=%.3f ms; "
+-                          "sending drain", p->unit_seq,
+-                          (double)(now - wait_start_ns) / 1000000.0);
+-                mtx_unlock(&c->pend_mutex);
+-                int drain_ret = tva_send_drain(c);
+-                mtx_lock(&c->pend_mutex);
+-                if (drain_ret != TVA_OK) {
+-                    TVA_TRACE("terminal reordered drain failed: %d", drain_ret);
+-                    p->ready = true;
+-                    p->failed = true;
+-                    u_cnd_monotonic_broadcast(&c->pend_cond);
+-                    ret = 0;
+-                    break;
+-                }
+-                reorder_drain_start_ns = os_time_get_nano();
+-                continue;
+-            }
+-
+-            /* A compliant decoder should release the tail promptly after
+-             * EOS.  If it still has no matching output after another idle
+-             * interval, abandon only this terminal fence so context teardown
+-             * cannot deadlock forever on a vendor-dropped picture. */
+-            if (now - reorder_drain_start_ns >= reorder_idle_ns) {
+-                TVA_TRACE("terminal reordered fence unit=%u still not ready "
+-                          "after drain; abandoning", p->unit_seq);
++            now - wait_start_ns >= idle_ns && !c->reorder_drain_sent) {
++            c->reorder_drain_sent = true;
++            TVA_TRACE("terminal reordered fence unit=%u idle=%.3f ms; "
++                      "sending drain", p->unit_seq,
++                      (double)(now - wait_start_ns) / 1000000.0);
++            mtx_unlock(&c->pend_mutex);
++            int drain_ret = tva_send_drain(c);
++            mtx_lock(&c->pend_mutex);
++            if (drain_ret != TVA_OK) {
++                TVA_TRACE("terminal reordered drain failed: %d", drain_ret);
+                 p->ready = true;
+                 p->failed = true;
+                 u_cnd_monotonic_broadcast(&c->pend_cond);
+                 ret = 0;
+                 break;
+             }
++            drain_attempted = true;
++            continue;
++        }
++
++        /* A picture the decoder never produces must not keep the client
++         * forever: the frontend's vaSyncSurface is an infinite wait, and mpv
++         * maps a frame before it feeds the next access unit, so a decoder that
++         * produces nothing freezes the player in a window that cannot be
++         * closed.  The drains above get one idle interval to make a frame
++         * arrive; if the session has still produced no frame at all since this
++         * wait began, this picture is not going to arrive - fail it and let the
++         * client fall back to software. */
++        if (c->frames_done == frames_at_start &&
++            now - wait_start_ns >= (drain_attempted ? 2 : 1) * idle_ns) {
++            TVA_TRACE("fence unit=%u idle=%.3f ms, no frame since the wait "
++                      "began; giving up", p->unit_seq,
++                      (double)(now - wait_start_ns) / 1000000.0);
++            p->ready = true;
++            p->failed = true;
++            u_cnd_monotonic_broadcast(&c->pend_cond);
++            ret = 0;
++            break;
+         }
+         uint64_t wake_ns = infinite ? now + 200000000ull :
+                            MIN2(deadline_ns, now + 200000000ull);
+@@ -5699,12 +5618,6 @@ tva_codec_destroy_fence(struct pipe_video_codec *codec,
+                 break;
+             }
+         }
+-        for (unsigned i = 0; i < c->h264_bootstrap_count; i++) {
+-            if (c->h264_bootstrap[i].fence == fence) {
+-                c->h264_bootstrap[i].fence = NULL;
+-                break;
+-            }
+-        }
+         fence->queued = false;
+         u_cnd_monotonic_broadcast(&c->pend_cond);
+     }
+@@ -5787,14 +5700,6 @@ tva_codec_destroy(struct pipe_video_codec *codec)
+         tva_bootstrap_release(&c->hevc_bootstrap[i]);
+     }
+     c->hevc_bootstrap_count = 0;
+-    for (unsigned i = 0; i < c->h264_bootstrap_count; i++) {
+-        if (c->h264_bootstrap[i].fence) {
+-            c->h264_bootstrap[i].fence->queued = false;
+-            c->h264_bootstrap[i].fence->failed = true;
+-        }
+-        tva_bootstrap_release(&c->h264_bootstrap[i]);
+-    }
+-    c->h264_bootstrap_count = 0;
+     tva_av1_pending_clear(&c->av1_pending);
+     mtx_destroy(&c->io_mutex);
+     mtx_destroy(&c->av1_mutex);
