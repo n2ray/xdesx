@@ -16,27 +16,36 @@ ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 CACHE = Path(os.environ.get("XDESX_PACKAGE_CACHE", "/tmp/xdesx-pkgs"))
 LOCK = HERE / "packages.lock.json"
+# Only --lock reads the upstream repositories: it locks the builds it fetches there.
+UPSTREAM = "https://packages-cf.termux.dev/apt/termux-"
 PREFIX = b"/data/data/com.termux/files/usr"
 # Every native desktop child starts in its private prefix, including GIO desktop entries.
 RELOCATED = b"/proc/self/cwd".ljust(len(PREFIX), b"/")
-BASE = "https://packages-cf.termux.dev/apt/termux-"
-MIRRORS = ["https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-","https://mirrors.aliyun.com/termux/termux-","https://mirror.mwt.me/termux/"]
 SDK = Path(os.environ["ANDROID_NDK_HOME"]) / "toolchains/llvm/prebuilt"
 BIN = next(SDK.glob("*/bin"))
 CACHE.mkdir(parents=True, exist_ok=True)
 update = "--lock" in sys.argv
-packages = {} if update else json.loads(LOCK.read_text())
+if update and sys.argv[-1] == "--lock": sys.exit("--lock needs the base URL of the release that will hold the debs")
+# Every deb comes from the project's own archive of the pinned builds, never from a Termux mirror: Termux keeps only
+# the newest build of a package and its mirrors follow within hours, so a pinned version vanishes from all of them
+# (glib 2.90.1 did). The archive is one base URL for every file; XDESX_PACKAGE_CACHE is only a cache in front of it.
+if update:
+    # The base URL of the release that will hold the builds locked in this run.
+    BASE, packages = sys.argv[sys.argv.index("--lock")+1], {}
+else:
+    lock = json.loads(LOCK.read_text())
+    BASE, packages = lock["release"], lock["packages"]
 owners = {}
 if update:
     for repo, suite in [("main","stable"),("x11","x11")]:
         for local, remote in [("gz","main/binary-aarch64/Packages.gz"),("contents.gz","Contents-aarch64.gz")]:
             path = CACHE / (repo+"."+local)
             if not path.exists():
-                subprocess.run(["curl","--retry","5","--retry-all-errors","--retry-delay","3","-fLsS",BASE+repo+"/dists/"+suite+"/"+remote,"-o",path],check=True)
+                subprocess.run(["curl","--retry","5","--retry-all-errors","--retry-delay","3","-fLsS",UPSTREAM+repo+"/dists/"+suite+"/"+remote,"-o",path],check=True)
         for par in gzip.open(CACHE/(repo+".gz"),"rt").read().split("\n\n"):
             fields = dict(line.split(": ",1) for line in par.splitlines() if ": " in line and not line.startswith(" "))
             if "Package" in fields:
-                packages[fields["Package"]]=[BASE+repo+"/"+fields["Filename"],fields["SHA256"]]
+                packages[fields["Package"]]=[UPSTREAM+repo+"/"+fields["Filename"],fields["SHA256"]]
         for line in gzip.open(CACHE/(repo+".contents.gz"),"rt"):
             path, _, owner = line.strip().rpartition(" ")
             if path.startswith(PREFIX.decode()[1:]+"/lib/"):
@@ -48,17 +57,15 @@ native=ROOT/"lorie-app/src/main/jniLibs/arm64-v8a"
 selected=set()
 def install(name):
     if name in selected: return
-    url,checksum=packages[name]
+    leaf,checksum=packages[name]
+    # --lock collects upstream URLs; a lock in the tree holds just the file name, resolved against the archive.
+    url=leaf if leaf.startswith("http") else BASE+"/"+leaf
     deb=CACHE/url.rsplit("/",1)[1]
     if not deb.exists():
-        # Termux keeps only the newest build of a package; mirrors keep a pinned one a while longer. The checksum
-        # below decides, whichever served it. ponytail: no archive of our own, add one when the mirrors drop them too
         part=deb.with_suffix(".part")
-        for source in [url]+[url.replace(BASE,m) for m in MIRRORS]:
-            if subprocess.run(["curl","--retry","3","--retry-delay","3","-fLsS",source,"-o",part]).returncode==0:
-                part.rename(deb); break
-        else: raise RuntimeError(name+": no source has "+url)
-    if hashlib.sha256(deb.read_bytes()).hexdigest()!=checksum: raise ValueError(name+" checksum")
+        subprocess.run(["curl","--retry","5","--retry-all-errors","--retry-delay","3","-fLsS",url,"-o",part],check=True)
+        part.rename(deb)
+    if hashlib.sha256(deb.read_bytes()).hexdigest()!=checksum: raise ValueError(name+" checksum "+url)
     archive=next(n for n in subprocess.check_output(["ar","t",deb],text=True).splitlines() if n.startswith("data.tar"))
     with tempfile.NamedTemporaryFile(suffix=archive.rstrip("/")) as f:
         subprocess.run([BIN/"llvm-ar","p",deb,archive.rstrip("/")],stdout=f,check=True); f.seek(0)
@@ -139,6 +146,8 @@ with zipfile.ZipFile(assets/"runtime.zip","w",zipfile.ZIP_DEFLATED) as z:
     z.write(HERE/"art/fonts/LICENSE.txt","share/licenses/source-han-sans/LICENSE.txt")
     z.write(assets/"xdesx.desktop","share/xfce4/panel/plugins/xdesx.desktop")
     z.writestr("links.json",json.dumps(links))
-if update: LOCK.write_text(json.dumps({n:packages[n] for n in sorted(selected)},indent=2)+"\n")
+if update:
+    LOCK.write_text(json.dumps({"release":BASE, "packages":{n:[packages[n][0].rsplit("/",1)[1],packages[n][1]]
+                                                          for n in sorted(selected)}},indent=2)+"\n")
 shutil.rmtree(work)
 print(len(links),"ELF files from",len(selected),"packages")
