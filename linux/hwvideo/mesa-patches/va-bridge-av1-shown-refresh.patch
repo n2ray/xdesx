@@ -1,0 +1,557 @@
+diff --git a/src/gallium/frontends/va/tva_bridge.c b/src/gallium/frontends/va/tva_bridge.c
+index 323776e..71103b5 100644
+--- a/src/gallium/frontends/va/tva_bridge.c
++++ b/src/gallium/frontends/va/tva_bridge.c
+@@ -490,15 +490,12 @@ struct tva_av1_picture {
+     uint8_t *original;
+     size_t original_size;
+     uint8_t refresh_frame_flags;
++    bool sequence;              /* carries the sequence header (once) */
+ };
+ 
+ struct tva_av1_frame {
+-    bool valid;
+     struct tva_av1_picture pictures[TVA_AV1_GROUP_MAX_FRAMES];
+     unsigned picture_count;
+-    bool include_sequence;
+-    bool have_show_frame;
+-    bool hidden_since_show_frame;
+ };
+ 
+ struct tva_codec {
+@@ -575,6 +572,12 @@ struct tva_codec {
+     int32_t av1_gm[8][7][6];
+     bool av1_gm_set[8];
+     struct tva_av1_frame av1_pending;
++    /* The picture that closed the last temporal unit, sent without its refresh
++     * because the map that names the slots it fills is in the descriptor the
++     * client sends only after it has that frame.  It waits here for the map and
++     * is dropped as soon as the refresh is applied. */
++    struct tva_av1_picture av1_held;
++    bool av1_held_valid;
+ 
+     bool broken;                  /* session error, further decodes fail */
+ 
+@@ -4251,18 +4254,142 @@ tva_av1_copy_frame(const struct tva_codec *c,
+     return 0;
+ }
+ 
++static void
++tva_av1_held_clear(struct tva_codec *c)
++{
++    free(c->av1_held.original);
++    free(c->av1_held.tile_data);
++    memset(&c->av1_held, 0, sizeof(c->av1_held));
++    c->av1_held_valid = false;
++}
++
++/* Send one picture as its own daemon unit.
++ *
++ * A rebuilt picture goes out *shown* even when the encoder kept it hidden:
++ * MediaCodec produces an output buffer only for a picture the stream shows, and
++ * the encoder's own show_existing_frame pictures never reach the bridge through
++ * libavcodec.  as_hidden is the other direction - a picture sent a second time
++ * to fill the reference slots its first submission could not name, which must
++ * not produce a second output. */
++static int
++tva_av1_send_picture(struct tva_codec *c, struct tva_av1_picture *pic,
++                     bool as_hidden)
++{
++    const size_t unit_cap = pic->original ? pic->original_size + 32 :
++                            pic->tile_bytes + 8192u + 64u;
++    if (unit_cap < pic->tile_bytes || unit_cap > MAX_FRAME) {
++        debug_printf("tva: AV1 picture is too large (%zu bytes)\n",
++                     pic->tile_bytes);
++        return -1;
++    }
++
++    uint8_t *unit = malloc(unit_cap);
++    if (!unit)
++        return -1;
++
++    size_t unit_len = dmd_av1_obu_header(DMD_OBU_TEMPORAL_DELIMITER, 0,
++                                         unit, unit_cap);
++    if (!unit_len)
++        goto fail;
++
++    if (pic->sequence) {
++        if (!pic->original) {
++            size_t n = dmd_av1_build_sequence_header(&pic->picture,
++                                                    unit + unit_len,
++                                                    unit_cap - unit_len);
++            if (!n)
++                goto fail;
++            unit_len += n;
++        }
++        pic->sequence = false;
++        c->av1_sequence_sent = true;
++    }
++
++    size_t n;
++    if (pic->original) {
++        n = pic->original_size;
++        memcpy(unit + unit_len, pic->original, n);
++    } else {
++        VADecPictureParameterBufferAV1 header = pic->picture;
++        header.pic_info_fields.bits.show_frame = as_hidden ? 0 : 1;
++        /* The transforms are coded against the frame this picture loads its
++         * entropy context from; PRIMARY_REF_NONE (7) and a slot no picture has
++         * refreshed both mean the decoder's defaults. */
++        const int32_t *prior_gm = NULL;
++        if (header.primary_ref_frame < 7) {
++            const unsigned slot =
++                header.ref_frame_idx[header.primary_ref_frame];
++            if (c->av1_gm_set[slot])
++                prior_gm = c->av1_gm[slot][0];
++        }
++        n = dmd_av1_build_frame(&header, pic->tiles, (int)pic->tile_count,
++                                pic->refresh_frame_flags, c->av1_ref_hint,
++                                prior_gm, unit + unit_len,
++                                unit_cap - unit_len);
++    }
++    if (!n)
++        goto fail;
++    unit_len += n;
++
++    const bool hidden = !pic->picture.pic_info_fields.bits.show_frame;
++    const bool abandoned = pic->original && hidden && !pic->refresh_frame_flags;
++    const bool inline_output = pic->original && hidden && !abandoned;
++    if (inline_output) {
++        const uint8_t slot = (uint8_t)__builtin_ctz(pic->refresh_frame_flags);
++        n = dmd_av1_build_show_existing(slot, unit + unit_len,
++                                        unit_cap - unit_len);
++        if (!n)
++            goto fail;
++        unit_len += n;
++    }
++    if (pic->pending) {
++        /* Which submitted unit produces this picture's output: its own, unless
++         * it went out as the encoder wrote it - hidden - and the
++         * show_existing_frame appended to that same unit is what the decoder
++         * presents.  A rebuilt picture is submitted shown, so it produces its
++         * own output and needs no second unit. */
++        const uint64_t output_unit = c->next_unit + 1 + (inline_output ? 1 : 0);
++        if (output_unit > UINT32_MAX)
++            goto fail;
++        mtx_lock(&c->pend_mutex);
++        if (abandoned) {
++            /* On seek Chrome can discard the remaining reference map.  This
++             * hidden picture has no known display slot. */
++            pic->pending->failed = true;
++            pic->pending->ready = true;
++            u_cnd_monotonic_broadcast(&c->pend_cond);
++        } else {
++            pic->pending->unit_seq = (uint32_t)output_unit;
++        }
++        mtx_unlock(&c->pend_mutex);
++    }
++
++    TVA_TRACE("AV1 picture unit=%u show=%u hidden=%u refresh=%02x",
++              (unsigned)c->next_unit + 1,
++              pic->picture.pic_info_fields.bits.show_frame, as_hidden,
++              pic->refresh_frame_flags);
++    if (tva_send_unit(c, unit, unit_len) != TVA_OK) {
++        debug_printf("tva: AV1 picture send failed: %s\n",
++                     tva_session_last_error(c->sess));
++        goto fail;
++    }
++    free(unit);
++    c->next_unit++;
++    tva_av1_note_refresh(c, pic);
++    return 0;
++
++fail:
++    free(unit);
++    return -1;
++}
++
+ static int
+ tva_av1_send_pending(struct tva_codec *c)
+ {
+     struct tva_av1_frame *frame = &c->av1_pending;
+-    if (!frame->valid)
++    if (!frame->picture_count)
+         return 0;
+ 
+-    /* Submit one temporal unit per decoded picture, appending a
+-     * show_existing_frame OBU immediately after hidden pictures.  Keeping
+-     * the synthetic presentation next to the frame which refreshes the
+-     * reference slot prevents a later temporal unit from changing the map
+-     * before the Qualcomm decoder has emitted the hidden surface. */
+     if (frame->picture_count > UINT32_MAX - c->next_unit) {
+         debug_printf("tva: AV1 picture sequence overflow\n");
+         tva_mark_broken(c);
+@@ -4271,146 +4398,73 @@ tva_av1_send_pending(struct tva_codec *c)
+     }
+ 
+     for (unsigned i = 0; i < frame->picture_count; i++) {
+-        struct tva_av1_picture *pic = &frame->pictures[i];
+-        size_t unit_cap = pic->original ? pic->original_size + 32 :
+-                          pic->tile_bytes + 8192u + 64u;
+-        if (unit_cap < pic->tile_bytes || unit_cap > MAX_FRAME) {
+-            debug_printf("tva: AV1 picture is too large (%zu bytes)\n",
+-                         pic->tile_bytes);
+-            tva_mark_broken(c);
++        if (tva_av1_send_picture(c, &frame->pictures[i], false)) {
+             tva_av1_pending_clear(frame);
+-            return -1;
+-        }
+-
+-        uint8_t *unit = malloc(unit_cap);
+-        if (!unit) {
+             tva_mark_broken(c);
+-            tva_av1_pending_clear(frame);
+             return -1;
+         }
++    }
+ 
+-        size_t unit_len = 0;
+-        size_t n = dmd_av1_obu_header(DMD_OBU_TEMPORAL_DELIMITER, 0,
+-                                      unit, unit_cap);
+-        if (!n) {
+-            free(unit);
+-            tva_mark_broken(c);
+-            tva_av1_pending_clear(frame);
+-            return -1;
+-        }
+-        unit_len += n;
+-        if (!pic->original && i == 0 && frame->include_sequence) {
+-            n = dmd_av1_build_sequence_header(&pic->picture,
+-                                              unit + unit_len,
+-                                              unit_cap - unit_len);
+-            if (!n) {
+-                free(unit);
+-                tva_mark_broken(c);
+-                tva_av1_pending_clear(frame);
+-                return -1;
+-            }
+-            unit_len += n;
+-        }
++    tva_av1_pending_clear(frame);
++    return 0;
++}
+ 
+-        if (pic->original) {
+-            n = pic->original_size;
+-            memcpy(unit + unit_len, pic->original, n);
+-        } else {
+-            /* A picture the encoder kept hidden must still reach the client as
+-             * a frame: MediaCodec produces an output buffer only for a picture
+-             * the stream shows, and the encoder's own show_existing_frame
+-             * pictures never reach the bridge through libavcodec.  Submit it as
+-             * a shown frame - showable_frame leaves the header, the tile data
+-             * and the reference slots it refreshes stay as the encoder wrote
+-             * them. */
+-            VADecPictureParameterBufferAV1 shown = pic->picture;
+-            if (!shown.pic_info_fields.bits.show_frame)
+-                shown.pic_info_fields.bits.show_frame = 1;
+-            /* The transforms are coded against the frame this picture loads
+-             * its entropy context from; PRIMARY_REF_NONE (7) and a slot no
+-             * picture has refreshed both mean the decoder's defaults. */
+-            const int32_t *prior_gm = NULL;
+-            if (pic->picture.primary_ref_frame < 7) {
+-                const unsigned slot =
+-                    pic->picture.ref_frame_idx[pic->picture.primary_ref_frame];
+-                if (c->av1_gm_set[slot])
+-                    prior_gm = c->av1_gm[slot][0];
+-            }
+-            n = dmd_av1_build_frame(&shown, pic->tiles,
+-                                    (int)pic->tile_count,
+-                                    pic->refresh_frame_flags,
+-                                    c->av1_ref_hint, prior_gm,
+-                                    unit + unit_len, unit_cap - unit_len);
+-        }
+-        if (!n) {
+-            free(unit);
+-            tva_mark_broken(c);
+-            tva_av1_pending_clear(frame);
+-            return -1;
+-        }
+-        unit_len += n;
++/* Apply the refresh of the picture that closed the last temporal unit, now that
++ * a map names the slots it fills.  A picture that refreshes nothing, a key
++ * frame (whose mask the decoder infers as all eight) and the client's own OBUs,
++ * which carried the mask themselves, need no second submission - only the
++ * bridge's view of the slots, which is what tva_av1_note_refresh() keeps for the
++ * headers it rebuilds afterwards. */
++static int
++tva_av1_apply_held(struct tva_codec *c, uint8_t mask)
++{
++    struct tva_av1_picture *held = &c->av1_held;
++    const bool key = held->picture.pic_info_fields.bits.frame_type == 0;
++    int ret = 0;
+ 
+-        const bool hidden = !pic->picture.pic_info_fields.bits.show_frame;
+-        bool abandoned = pic->original && hidden && !pic->refresh_frame_flags;
+-        bool inline_output = pic->original && hidden && !abandoned;
+-        if (inline_output) {
+-            uint8_t slot = (uint8_t)__builtin_ctz(pic->refresh_frame_flags);
+-            n = dmd_av1_build_show_existing(slot, unit + unit_len, unit_cap - unit_len);
+-            if (!n) {
+-                free(unit);
+-                tva_av1_pending_clear(frame);
+-                tva_mark_broken(c);
+-                return -1;
+-            }
+-            unit_len += n;
+-        }
+-        if (pic->pending) {
+-            /* Which submitted unit produces this picture's output: its own,
+-             * unless it went out as the encoder wrote it - hidden - and the
+-             * show_existing_frame appended to that same unit is what the
+-             * decoder presents.  A rebuilt picture is submitted shown, so it
+-             * produces its own output and needs no second unit. */
+-            const uint64_t output_unit = c->next_unit + 1 + (inline_output ? 1 : 0);
+-            if (output_unit > UINT32_MAX) {
+-                free(unit);
+-                tva_mark_broken(c);
+-                tva_av1_pending_clear(frame);
+-                return -1;
+-            }
+-            mtx_lock(&c->pend_mutex);
+-            if (abandoned) {
+-                /* On seek Chrome can discard the remaining reference
+-                 * map. This hidden picture has no known display slot. */
+-                pic->pending->failed = true;
+-                pic->pending->ready = true;
+-                u_cnd_monotonic_broadcast(&c->pend_cond);
+-            } else {
+-                pic->pending->unit_seq = (uint32_t)output_unit;
+-            }
+-            mtx_unlock(&c->pend_mutex);
+-        }
++    mtx_lock(&c->av1_mutex);
++    held->refresh_frame_flags = mask;
++    if (!mask || held->original || key)
++        tva_av1_note_refresh(c, held);
++    else
++        ret = tva_av1_send_picture(c, held, true);
++    tva_av1_held_clear(c);
++    mtx_unlock(&c->av1_mutex);
++    return ret;
++}
+ 
+-        TVA_TRACE("AV1 inline picture=%u unit=%u show=%u refresh=%02x",
+-                  i + 1, (unsigned)c->next_unit + 1,
+-                  pic->picture.pic_info_fields.bits.show_frame,
+-                  pic->refresh_frame_flags);
+-        if (tva_send_unit(c, unit, unit_len) != TVA_OK) {
+-            debug_printf("tva: AV1 inline send failed: %s\n",
+-                         tva_session_last_error(c->sess));
+-            free(unit);
+-            tva_av1_pending_clear(frame);
+-            tva_mark_broken(c);
+-            return -1;
+-        }
+-        free(unit);
+-        c->next_unit++;
+-        tva_av1_note_refresh(c, pic);
++/* Send the picture that closes a temporal unit.  Everything before it in the
++ * unit has its refresh - each was named by the descriptor of the picture after
++ * it - and the shown picture has not: the slots it fills are only visible in
++ * the map of the descriptor after it, and the client does not send that one
++ * until it has this frame (Firefox's vaSyncSurface/export, mpv's hwdec=vaapi
++ * map).  Holding the picture for the map therefore costs one picture per drain
++ * interval - the frame is only flushed end-to-end after that timer - so it goes
++ * out now without a refresh, and the refresh is applied by
++ * tva_av1_apply_held() as soon as the map names it. */
++static int
++tva_av1_send_shown(struct tva_codec *c)
++{
++    struct tva_av1_frame *frame = &c->av1_pending;
++    int ret;
+ 
+-    }
++    if (!frame->picture_count)
++        return 0;
+ 
+-    c->av1_sequence_sent |= frame->include_sequence;
+-    tva_av1_pending_clear(frame);
+-    return 0;
++    mtx_lock(&c->av1_mutex);
++    tva_av1_held_clear(c);
++    c->av1_held = frame->pictures[frame->picture_count - 1];
++    memset(&frame->pictures[frame->picture_count - 1], 0, sizeof(c->av1_held));
++    frame->picture_count--;
++    c->av1_held_valid = true;
++
++    ret = tva_av1_send_pending(c);
++    if (!ret)
++        ret = tva_av1_send_picture(c, &c->av1_held, false);
++    if (!ret)
++        c->av1_held.pending = NULL;    /* its output is claimed here */
++    mtx_unlock(&c->av1_mutex);
++    return ret;
+ }
+ 
+ /* Flush a temporal unit while serializing access to the AV1 assembly state.
+@@ -4430,9 +4484,10 @@ tva_av1_flush_pending(struct tva_codec *c, bool terminal)
+     if (!c)
+         return -1;
+     mtx_lock(&c->av1_mutex);
+-    if (terminal && c->av1_pending.picture_count)
+-        c->av1_pending.pictures[c->av1_pending.picture_count - 1]
+-            .refresh_frame_flags = 0;
++    /* A picture held for a map that will never arrive (end of stream) keeps no
++     * refresh: it has been sent, and nothing follows it. */
++    if (terminal)
++        tva_av1_held_clear(c);
+     ret = tva_av1_send_pending(c);
+     mtx_unlock(&c->av1_mutex);
+     return ret;
+@@ -4924,42 +4979,38 @@ hevc_csd_done:
+ 
+         struct tva_av1_frame *frame = &c->av1_pending;
+ 
+-        /* The VA descriptor has no temporal-delimiter marker.  Chromium's
+-         * AV1 parser presents each temporal unit as either one displayed
+-         * frame, or a run of hidden reference frames followed by one displayed
+-         * frame.  Once a displayed frame has been seen without a hidden frame
+-         * after it, the next descriptor (hidden or displayed) starts the next
+-         * temporal unit.  This keeps a displayed key frame separate from the
+-         * hidden references of the following unit. */
+-        bool boundary = frame->valid && frame->picture_count &&
+-                        frame->have_show_frame &&
+-                        !frame->hidden_since_show_frame;
+-        if (frame->valid && frame->picture_count) {
+-            struct tva_av1_picture *previous =
+-                &frame->pictures[frame->picture_count - 1];
+-            previous->refresh_frame_flags =
+-                tva_av1_refresh_mask(c->av1_ref_map, av1->ref);
+-        }
++        /* The VA descriptor has no temporal-delimiter marker.  Chromium's AV1
++         * parser presents each temporal unit as either one displayed frame, or
++         * a run of hidden reference frames followed by one displayed frame, so
++         * a shown picture is what ends a unit: the hidden ones gathered here
++         * are its prefix and are sent with it. */
++        /* This descriptor's map is the slot state *before* its picture, so the
++         * slots that differ from the previous map are exactly the ones the
++         * picture gathered last refreshed.  That picture is either still
++         * gathered here - the hidden references of the unit in progress - or it
++         * is the one that closed the previous unit and went out without its
++         * refresh (tva_av1_send_shown()). */
++        const uint8_t previous_mask =
++            tva_av1_refresh_mask(c->av1_ref_map, av1->ref);
+         memcpy(c->av1_ref_map, av1->ref, sizeof(c->av1_ref_map));
+-        /* A shown picture closes the temporal unit, but the slot it refreshes is
+-         * only visible in the next picture's reference map.  The references
+-         * gathered so far have theirs, so they are sent now; the shown picture
+-         * stays pending for one more descriptor - one packet, which is the
+-         * least a mask can cost - and the boundary flush above sends it. */
++        if (frame->picture_count) {
++            frame->pictures[frame->picture_count - 1].refresh_frame_flags =
++                previous_mask;
++        } else if (c->av1_held_valid) {
++            if (tva_av1_apply_held(c, previous_mask)) {
++                c->acc_len = 0;
++                tva_mark_broken(c);
++                return -1;
++            }
++        }
++        /* A shown picture closes the temporal unit: the hidden references
++         * gathered so far have their masks and go now, and the shown picture
++         * itself goes out as the unit's last one. */
+         if (show_frame && frame->picture_count &&
+             tva_av1_flush_pending(c, false)) {
+             c->acc_len = 0;
+             return -1;
+         }
+-        if (boundary) {
+-            TVA_TRACE("AV1 group flush before show frame: pictures=%u",
+-                      frame->picture_count);
+-            if (tva_av1_flush_pending(c, false)) {
+-                c->acc_len = 0;
+-                return -1;
+-            }
+-            frame = &c->av1_pending;
+-        }
+         if (frame->picture_count >= TVA_AV1_GROUP_MAX_FRAMES) {
+             debug_printf("tva: AV1 temporal unit has too many frames (%u)\n",
+                          frame->picture_count);
+@@ -5004,15 +5055,8 @@ hevc_csd_done:
+         for (uint32_t i = 0; i < tile_count; i++)
+             current->tiles[i] = tiles[i];
+ 
+-        frame->valid = true;
+         frame->picture_count++;
+-        frame->include_sequence |= include_sequence;
+-        if (show_frame) {
+-            frame->have_show_frame = true;
+-            frame->hidden_since_show_frame = false;
+-        } else {
+-            frame->hidden_since_show_frame = true;
+-        }
++        current->sequence = include_sequence;
+ 
+         /* Hidden AV1 frames normally update the decoder's reference state but
+          * do not produce an output buffer.  In hidden-output mode the
+@@ -5100,7 +5144,17 @@ hevc_csd_done:
+             tva_av1_synthetic_show_existing() ||
+             tva_av1_inline_show_existing())
+             last_vcl = pending && pending->unit_seq ? pending->unit_seq :
+-                       (uint32_t)(c->next_unit + 1);    } else {
++                       (uint32_t)(c->next_unit + 1);
++
++        /* The shown picture closes the temporal unit, and it is the frame the
++         * client waits for before it sends the descriptor whose map would name
++         * the slots this picture fills: send it now, without them. */
++        if (show_frame && tva_av1_send_shown(c)) {
++            c->acc_len = 0;
++            tva_mark_broken(c);
++            return -1;
++        }
++    } else {
+         /* Chromium splits VP9 superframes into individual pictures.  Hidden
+          * reference pictures must reach MediaCodec, but they do not produce
+          * an output buffer.  Reserving a pending entry for them would leave a
+@@ -5171,7 +5225,7 @@ static void
+ tva_codec_flush(struct pipe_video_codec *codec)
+ {
+     struct tva_codec *c = tva_codec(codec);
+-    if (!c->av1_pending.valid || tva_codec_is_broken(c))
++    if (tva_codec_is_broken(c))
+         return;
+ 
+     (void)tva_av1_flush_pending(c, true);
+@@ -5287,33 +5341,6 @@ tva_codec_fence_wait(struct pipe_video_codec *codec,
+             break;
+         }
+ 
+-        /* A final AV1 picture is held until the next VA descriptor so its
+-         * refresh mask can be inferred from the following reference map.  At
+-         * EOF there is no next descriptor.  Only flush after the same
+-         * conservative idle period used by the EOS fallback; ordinary
+-         * temporal-unit fences can therefore wait for their next descriptor
+-         * without being submitted out of order. */
+-        if (av1 && c->av1_pending.valid && p->unit_seq > c->next_unit &&
+-            now - wait_start_ns >= drain_after_ns) {
+-            TVA_TRACE("flushing terminal AV1 unit=%u idle=%.3f ms",
+-                      p->unit_seq,
+-                      (double)(now - wait_start_ns) / 1000000.0);
+-            mtx_unlock(&c->pend_mutex);
+-            int flush_ret = tva_av1_flush_pending(c, true);
+-            mtx_lock(&c->pend_mutex);
+-            if (flush_ret != 0) {
+-                TVA_TRACE("terminal AV1 flush failed: %d", flush_ret);
+-                c->broken = true;
+-                p->ready = true;
+-                p->failed = true;
+-                u_cnd_monotonic_broadcast(&c->pend_cond);
+-                ret = 0;
+-                break;
+-            }
+-            drain_attempted = true;
+-            continue;
+-        }
+-
+         /* Qualcomm's AV1 decoder may hold the terminal showable picture until
+          * input EOS.  VA-API does not expose an explicit decoder flush, and
+          * waiting for the fence before destroying the context therefore
+@@ -5519,6 +5546,7 @@ tva_codec_destroy(struct pipe_video_codec *codec)
+     }
+     c->hevc_bootstrap_count = 0;
+     tva_av1_pending_clear(&c->av1_pending);
++    tva_av1_held_clear(c);
+     mtx_destroy(&c->io_mutex);
+     mtx_destroy(&c->av1_mutex);
+     mtx_destroy(&c->pend_mutex);
