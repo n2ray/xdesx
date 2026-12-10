@@ -12,7 +12,9 @@
 #   d) the latency is reported and plausible: the node's ProcessLatency is the app's measurement (5-75 ms), and it is
 #      there while playing, not 0 as the old FIFO sink's.
 #   e) the microphone is on demand: no recording, no microphone; a recording turns it on within a second, and it goes
-#      off within 1.5 s of the recorder stopping.
+#      off within 1.5 s of the recorder stopping - and the sound in those frames is the phone's (the app connected to
+#      the device and the samples are not digital silence), so a device that fills silence for a phone that never
+#      recorded cannot pass.
 #   f) --long: the 10-minute load test (8 busy loops, continuous sound) - no xrun, no gap, and (with adb) no underrun.
 #
 # Needs: python3 (frame analysis), parec/paplay (pipewire-bin), pw-dump/pw-top/pw-cli. A phone's own tail -f does not
@@ -26,7 +28,7 @@ long=0
 for arg in "$@"; do
     case "$arg" in
         -l|--long) long=1 ;;
-        -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     esac
 done
 
@@ -277,6 +279,11 @@ note "d) the AudioTrack side (FrmCnt/Latency, underruns) is in logcat: adb -s <p
 echo
 echo "e) the microphone is on demand"
 
+# The frames alone say nothing: the device fills silence when the phone does not record, so a broken microphone
+# looks exactly like a working one that is quiet (that is how a pass with 143360 silent frames happened). What a
+# pass needs is the app's own connection to the device (LinuxMic connects only after xdesk-audiod asked it to
+# record) and samples that are not digital silence (an AudioRecord on the phone, not a ring that nobody feeds).
+conn_before=$(audiod_log | grep -c "microphone connected" || true)
 before=$(audiod_log | grep -c "microphone on" || true)
 timeout 3 parec --latency=20ms -d xdesk-mic --raw --rate=48000 --channels=1 --format=s16le >"$work/mic.raw" 2>"$work/mic.err" &
 rec=$!
@@ -293,17 +300,42 @@ if audiod_log | grep -q "microphone off"; then
 else
     fail "e) the microphone is still on after the recording ended"
 fi
-micframes=$(( $(stat -c %s "$work/mic.raw" 2>/dev/null || echo 0) / 2 ))
-if [ "$micframes" -gt 48000 ]; then
+
+mic=$(python3 - "$work/mic.raw" <<'PY'
+import struct, sys
+raw = open(sys.argv[1], "rb").read()
+n = len(raw) // 2
+s = struct.unpack("<%dh" % n, raw) if n else ()
+quiet = blocks = 0
+for i in range(0, n - 479, 480):              # 10 ms blocks: a block that peaks at 0 is a block of nothing
+    blocks += 1
+    if not any(s[i:i + 480]):
+        quiet += 1
+print(n, max((abs(v) for v in s), default=0), len(set(s)), blocks - quiet, blocks)
+PY
+)
+read -r micframes micpeak micvalues miclive micblocks <<<"$mic"
+if [ "${micframes:-0}" -gt 48000 ]; then
     pass "e) ${micframes} frames came through (${micframes} at 48 kHz mono)"
 else
-    fail "e) only ${micframes} frames of microphone in 3 s"
+    fail "e) only ${micframes:-0} frames of microphone in 3 s"
+fi
+if [ "${micpeak:-0}" -gt 0 ] && [ "${micvalues:-0}" -ge 8 ] && [ "${miclive:-0}" -gt $(( ${micblocks:-0} / 10 )) ]; then
+    pass "e) the phone recorded: peak ${micpeak}, ${micvalues} distinct values, ${miclive}/${micblocks} blocks with sound"
+else
+    fail "e) ${micframes:-0} frames of digital silence (peak ${micpeak:-0}, ${micvalues:-0} distinct values):" \
+         "no AudioRecord on the phone - it was never asked (MSG_MIC lost) or could not start (see logcat)"
+fi
+if [ "$(audiod_log | grep -c "microphone connected" || true)" -gt "${conn_before:-0}" ]; then
+    pass "e) the app connected to the device's microphone socket (LinuxMic was told, and recording)"
+else
+    fail "e) the device asked for the microphone and no app connection came: the request never reached LinuxMic"
 fi
 after=$(audiod_log | grep -c "microphone on" || true)
 if [ "$after" -gt "$before" ]; then
     pass "e) on once per recording ($before -> $after)"
 fi
-note "e) the phone's recording permission is asked once per session (logcat: 'microphone' lines from the app)"
+note "e) on the phone: adb -s <phone> shell appops get io.github.n2ray.xdesx RECORD_AUDIO (time must be seconds, not days)"
 
 # ---- f) the load test ------------------------------------------------------------------------------------------
 
@@ -362,7 +394,11 @@ print(max(0, last - first + 1), hole)
 PY
 )
     read -r lframes lhole <<<"$longline"
-    if [ "${lhole:-9999}" -ge 96 ]; then
+    # A capture that holds nothing is a broken measurement, not a quiet ten minutes: the tone or the monitor did not
+    # run, and the hole test would pass on an empty file (it did: "no hole in 0 s").
+    if [ "${lframes:-0}" -lt 60 ]; then
+        fail "f) the monitor gave ${lframes:-0} s of sound in ten minutes: the load test measured nothing (player or recorder died)"
+    elif [ "${lhole:-9999}" -ge 96 ]; then
         fail "f) a ${lhole}-frame hole under load ($((lhole * 1000 / 48000)) ms)"
     else
         pass "f) no hole in $((lframes / 48000)) s under load: longest ${lhole} frames"
