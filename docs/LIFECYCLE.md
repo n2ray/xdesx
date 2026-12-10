@@ -38,6 +38,19 @@ Both directions end through `stopNow()`:
 - the app session's start calls `endForAppSession()` first: it ends the desktop the way a user stop would (SSH kept if
   it runs on its own, `desktop_wanted` cleared so nothing brings it back) and returns before the new session starts.
 
+"The session's processes" is not a name list: a session is the trees of the Burrow loaders the app started for the
+system — every orphan of the container ends up in one of them (a loader is a subreaper) and SIGTERM to a loader ends its
+whole tree (`main.c` `kill_tree`) — plus the desktop's X server and the app's video helper, which are restarted with it
+(`BuiltinLinux.ours()`). A guest program cannot be identified by its own `/proc` entry on Android: its command line is
+the guest's (`pipewire`, `sh` — names the app's own shell uses too), and `/proc/<pid>/exe` of another process cannot be
+read (app processes are not dumpable), so the loaders are what is asked for, by the command line the app gave them. The
+app's own shell — `XdesxRuntime`'s `:19` desktop and its windows — is deliberately not among them: that is the app, not
+the session, and nothing would start it again.
+
+`stopNow()` sends them SIGTERM, then SIGKILL after two seconds, and writes what is still there afterwards to
+`xdesk.log`. A leftover is not cosmetic: `/tmp` (the runtime directory with the sound server's and the camera's
+sockets) is cleared before the next session, so a process that outlived its session is a desktop with no microphone.
+
 The foreground service is part of that: one `LinuxService`, whichever session runs, with the notification naming it and
 the microphone and camera types only while it is the app session's. `BuiltinLinux.sessions()` counts the sessions that
 run (the desktop and the app session) and is published as `sessions=` in the status line, so
