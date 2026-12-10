@@ -26,10 +26,6 @@
 #   zink-kms-handle-without-prime  no drmPrimeFDToHandle on KGSL, which has dma-bufs and no GEM handles
 #   zink-ahb-import                an AHardwareBuffer as a dma-buf, and zink importing one: through the fd table this
 #                                  same libgallium holds (src/util/xdesk_ahb.c); says dma-buf import only where there is none
-#   zink-drirc-chromium            Chrome's GPU process: ANGLE takes the PCI vendor id for the GPU's vendor (0x5143,
-#                                  which XDesk presents so Chrome's VA-API scan and libdrm agree), turns on
-#                                  explicitFragmentLocations and miscompiles Skia's dual-source shaders into a link
-#                                  error; zink reports a vendor ANGLE knows instead ("angleisbroken (Vivante)")
 #   zink-pdev-without-drm-props    zink's own device choice with a render-node fd that no Vulkan driver can name: on
 #                                  KGSL Turnip does not advertise VK_EXT_physical_device_drm, so the major/minor match
 #                                  never answers and every EGL display made from /dev/dri/renderD128 fell back to
@@ -99,6 +95,16 @@
 #                                  onto the unit before it, so Chrome's frames never reached its surfaces and it fell
 #                                  back to software once its twelve-picture pipeline filled (round 68)
 #
+# Chrome's GPU process is not in this list any more. ANGLE writes layout(location = 0) on every fragment output
+# without a location of its own when its explicitFragmentLocations is on, so Skia's dual-source blend shader carries
+# two outputs at location 0 and index 0 and Mesa rightly refuses to link it (GLSL 4.60 4.4.2: a location without an
+# index is index 0). No Mesa change makes that shader legal, and zink is not what decides it - llvmpipe with the same
+# feature forced on fails identically. The session turns the feature off for every Chromium process instead
+# (xdesk-session: ANGLE_FEATURE_OVERRIDES_DISABLED=explicitFragmentLocations, since ANGLE's own Qualcomm workarounds
+# are gated "!isMesa && isQualcomm" and this one is not), so the entry this series used to carry - a drirc entry
+# spoofing GL_VENDOR for the executables named chrome/chromium - is gone: it could never cover steamwebhelper or an
+# Electron app, and the phone now reports the vendor it has.
+#
 # Run in an arm64 Ubuntu 26.04 container (the distribution lfdevs' resolute tarball is for): build-mesa.sh OUT writes
 # OUT/mesa-for-android-container_<release>-<revision>_ubuntu_resolute_arm64.tar.gz, OUT/sha256sums.txt and
 # OUT/packages.txt.
@@ -110,11 +116,11 @@ out=$1
 # The upstream build this is, and this build's own name (what xdesk-gpu's MESA_ID/MESA_URL name)
 SOURCE=b84f02a4514983ea9b2d96971cde72720c377320
 RELEASE=27.0.0-devel-20261025-r2
-REVISION=xdesk15
+REVISION=xdesk17
 name=mesa-for-android-container_${RELEASE}-${REVISION}_ubuntu_resolute_arm64
 patches="zink-window-blits zink-cubemap-cfg zink-cube-sampler-bind
          zink-dmabuf-semaphore-guard zink-timestamp-without-the-gpu zink-kms-handle-without-prime
-         zink-ahb-import zink-drirc-chromium zink-pdev-without-drm-props
+         zink-ahb-import zink-pdev-without-drm-props
          turnip-external-semaphore-fd
          va-bridge-screen-x11 va-bridge-x11-no-backend va-bridge-vpp-producer-fence
          va-bridge-h264-pps-defaults va-bridge-av1-obus
@@ -187,8 +193,8 @@ ninja -C build/
 mkdir -p "$out"
 DESTDIR=$PWD/install meson install -C build/
 # The prefix is the fix and a wrong one is silent until a phone's GPU process dies: refuse a build whose libgallium does
-# not name the system's driconf directory (DATADIR/drirc.d), where xdesk-core installs 00-zink-defaults.conf and where
-# zink-drirc-chromium.patch's entry is read from.
+# not name the system's driconf directory (DATADIR/drirc.d), where xdesk-core installs 00-zink-defaults.conf - the
+# file the desktop's zink reads its own defaults from (cubemap quirks, the Neptunia entry).
 grep -aq -- '/usr/share/drirc.d' install/usr/lib/aarch64-linux-gnu/libgallium-27.0.0-devel.so ||
     { echo "build-mesa.sh: libgallium does not read /usr/share/drirc.d (meson prefix is not /usr)" >&2; exit 1; }
 # libva names a DRM display's driver after drmGetVersion, and XDesk's libdrm says "kgsl" for the phone's GPU node, so

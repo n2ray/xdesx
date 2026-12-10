@@ -12,8 +12,10 @@
 #      path, no facade DSO.
 #   c) OpenGL ES exists in that one libgallium: Firefox's glxtest creates an ES3 context before it asks EGL for the
 #      render node, and a build without GLES leaves Firefox without a VA-API device.
-#   d) the zink drirc entry is in effect: it is what keeps ANGLE off a path that miscompiles Skia's shaders and kills
-#      Chrome's GPU process.
+#   d) ANGLE's Qualcomm fragment-output path is off and no drirc entry spoofs the vendor: the session exports
+#      ANGLE_FEATURE_OVERRIDES_DISABLED=explicitFragmentLocations, which is what keeps ANGLE from writing Skia's
+#      dual-source shader as two outputs at location 0 (a link error that kills Chrome's, and Steam's webhelper's,
+#      GPU process).
 #   e) the renderer is the GPU's, not llvmpipe, in the session this runs in.
 #   f) VA-API: libva finds the driver with nothing in its environment, and the node's own name is the one it asks for.
 #   g) mpv decodes in hardware and stays alive (the frame's import, not the decoder, is what used to crash).
@@ -198,22 +200,26 @@ elif need es2_info "c) es2_info is missing (sudo apt install mesa-utils): OpenGL
     fi
 fi
 
-# d) The zink drirc entry, asked in Chrome's name so the answer does not depend on what this run drew.
+# d) ANGLE's Qualcomm fragment-output path, and that no per-executable entry answers ANGLE's vendor question any more.
 echo
-echo "d) the zink drirc entry (Chrome's GPU process)"
+echo "d) ANGLE's Qualcomm fragment-output path (Chrome's and Steam's GPU processes)"
+case "${ANGLE_FEATURE_OVERRIDES_DISABLED:-}" in
+    *explicitFragmentLocations*)
+        pass "d) the session turns explicitFragmentLocations off (ANGLE_FEATURE_OVERRIDES_DISABLED), so every Chromium-based program links Skia's dual-source shader" ;;
+    "")
+        fail "d) ANGLE_FEATURE_OVERRIDES_DISABLED is not set in this session (xdesk-session exports it): ANGLE writes Skia's dual-source shader as two outputs at location 0 and the GPU process dies on the link error" ;;
+    *)
+        fail "d) ANGLE_FEATURE_OVERRIDES_DISABLED is \"$ANGLE_FEATURE_OVERRIDES_DISABLED\", which does not turn explicitFragmentLocations off" ;;
+esac
 if [ -z "$display" ]; then
-    note "d) no DISPLAY: skipped (run this in the desktop's terminal)"
-elif need glxinfo "d) glxinfo is missing (sudo apt install mesa-utils): the drirc entry was not asked"; then
-    if [ ! -r /usr/share/drirc.d/00-zink-defaults.conf ]; then
-        fail "d) /usr/share/drirc.d/00-zink-defaults.conf is missing (xdesk-core installs it)"
-    else
-        vendor=$(MESA_DRICONF_EXECUTABLE_OVERRIDE=chrome timeout 20 glxinfo -B 2>/dev/null | sed -n 's/^OpenGL vendor string: //p' | head -1)
-        case "$vendor" in
-            *angleisbroken*) pass "d) Mesa reports \"$vendor\" to Chrome: the entry is in effect" ;;
-            "")              fail "d) glxinfo answered nothing on $display: the drirc entry was not read" ;;
-            *)               fail "d) Mesa reports \"$vendor\" to Chrome, not the drirc entry's vendor: ANGLE can kill the GPU process" ;;
-        esac
-    fi
+    note "d) no DISPLAY: the GL vendor was not asked (run this in the desktop's terminal)"
+elif need glxinfo "d) glxinfo is missing (sudo apt install mesa-utils): the GL vendor was not asked"; then
+    vendor=$(MESA_DRICONF_EXECUTABLE_OVERRIDE=chrome timeout 20 glxinfo -B 2>/dev/null | sed -n 's/^OpenGL vendor string: //p' | head -1)
+    case "$vendor" in
+        *angleisbroken*) fail "d) a drirc entry still spoofs the GL vendor for Chrome's name (\"$vendor\"); the phone reports the vendor it has now (zink-drirc-chromium.patch is deleted)" ;;
+        "")              fail "d) glxinfo answered nothing on $display: the GL vendor was not read" ;;
+        *)               pass "d) Mesa reports \"$vendor\" under Chrome's name: its own answer, no Chromium-only entry" ;;
+    esac
 fi
 
 # e) The renderer is the GPU's.

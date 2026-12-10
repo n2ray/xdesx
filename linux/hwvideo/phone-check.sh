@@ -13,12 +13,14 @@
 #      become a GL texture is named as such: those frames go through the CPU, which is where a whole core of CPU and
 #      the dropped frames come from (linux/hwvideo/hwvideo-debug.sh names the call).
 #
-#      d) also asks whether the zink drirc entry that keeps ANGLE off its Qualcomm path is installed
-#      (zink-drirc-chromium.patch): ANGLE reads GL_VENDOR, finds no vendor it knows, falls back to the PCI vendor id
-#      0x5143 (XDesk's identity for Chrome's VA-API scan), turns on explicitFragmentLocations and miscompiles Skia's
-#      dual-source shader into a link error that kills the GPU process (exit_code=8704, "overlapping component ...
-#      _usk_FragColor and _ufsSecondaryColorOut"). The entry reports a vendor ANGLE knows instead.
-#      DRIRC_CONFIGDIR=/nonexistent is the A/B: the entry is not read and the fallback is back.
+#      d) also asks whether ANGLE's Qualcomm fragment-output path is off, which is the session's
+#      ANGLE_FEATURE_OVERRIDES_DISABLED=explicitFragmentLocations (xdesk-session; zink-drirc-chromium.patch is gone):
+#      ANGLE reads GL_VENDOR, finds no vendor it knows, falls back to the PCI vendor id 0x5143 (XDesk's identity for
+#      Chrome's VA-API scan), turns on explicitFragmentLocations and writes Skia's dual-source shader as two outputs at
+#      location 0 - a link error that kills the GPU process (exit_code=8704, "overlapping component ...
+#      _usk_FragColor and _ufsSecondaryColorOut"). The check reads that line out of Chrome's own log, and asks Mesa
+#      whether any drirc entry still spoofs the vendor for chrome's name. ANGLE_FEATURE_OVERRIDES_DISABLED= is the
+#      A/B: the feature is back on and d) fails on the link error.
 #
 # There is no case with --hardware-video-device-path. It was the way to a decoder before the container presented
 # /dev/dri/renderD128 (see the README); now plain Chrome finds the node itself, and naming a node takes Chrome past
@@ -360,25 +362,35 @@ else
     else
         echo "   GL renderer: none (the GPU process did not answer)"
     fi
-    # The zink drirc entry (zink-drirc-chromium.patch) is what keeps ANGLE off its Qualcomm path: with GL_VENDOR
-    # naming a vendor ANGLE knows, it does not turn on explicitFragmentLocations, and Skia's dual-source shader -
-    # which ANGLE would then compile into a link error that kills the GPU process - links as it should. Ask Mesa
-    # here, in this process wearing Chrome's name (MESA_DRICONF_EXECUTABLE_OVERRIDE is how), so the answer does not
-    # depend on what this run happened to draw. There is one GL driver in either kind of session - the system Mesa's
-    # libgallium, built with --prefix=/usr - so the entry is read from /usr/share/drirc.d, where xdesk-core installs
-    # it; a build with another prefix would read another directory and report the PCI vendor id to Chrome.
+    # ANGLE's explicitFragmentLocations writes layout(location = 0) on every fragment output that has no location of
+    # its own, so Skia's dual-source blend shader reaches Mesa as two outputs at location 0 index 0 and fails to link
+    # ("overlapping component is assigned to fragment shader outputs"). ANGLE turns that workaround on when it
+    # classifies the GPU as Qualcomm's own driver - here it does, from the PCI identity XDesk presents - so the session
+    # turns the one feature off for every Chromium process (xdesk-session, ANGLE_FEATURE_OVERRIDES_DISABLED). This log
+    # is the evidence, whether or not this run happened to draw a blend: Mesa's linker line appears in it the moment
+    # such a program is linked.
+    overlaps=$(grep -c 'overlapping component is assigned to fragment shader outputs' "$log" 2>/dev/null)
+    if [ "${overlaps:-0}" -gt 0 ]; then
+        fail "d) ANGLE's Qualcomm fragment-output path is on: $overlaps link error(s), each of which kills the GPU process. The session must export ANGLE_FEATURE_OVERRIDES_DISABLED=explicitFragmentLocations (xdesk-session; this run has \"${ANGLE_FEATURE_OVERRIDES_DISABLED:-nothing}\")"
+        grep -m1 'overlapping component' "$log" | sed -e 's/^/     /'
+    else
+        echo "   ANGLE's Qualcomm fragment-output path: off (no 'overlapping component' link error in this run)"
+    fi
+    # And the vendor is the phone's own again: no drirc entry answers ANGLE's vendor question for chrome's name
+    # (zink-drirc-chromium.patch is deleted, xdesk17). Asked in Chrome's name so the answer does not depend on what
+    # this run drew; there is one GL driver in either kind of session, the system Mesa's libgallium.
     if [ -n "$display" ] && command -v glxinfo >/dev/null; then
         vendor=$(MESA_DRICONF_EXECUTABLE_OVERRIDE=chrome glxinfo -B 2>/dev/null | sed -n 's/^OpenGL vendor string: //p' | head -1)
         case "$vendor" in
             *angleisbroken*)
-                echo "   GL vendor under Chrome's name: $vendor - the zink drirc entry is in effect" ;;
+                fail "d) a drirc entry still spoofs the GL vendor for Chrome's name (\"$vendor\"): the phone is meant to report the vendor it has (zink-drirc-chromium.patch was deleted in xdesk17)" ;;
             "")
                 unmet "d) could not ask Mesa what vendor it reports on $display: is glxinfo working?" ;;
             *)
-                fail "d) the zink drirc entry is not in effect: Mesa reports \"$vendor\" to Chrome, so ANGLE falls back to the PCI vendor id (0x5143) and can build the shader that kills the GPU process (a Mesa older than xdesk5, DRIRC_CONFIGDIR set, or a prefix that is not /usr)" ;;
+                echo "   GL vendor under Chrome's name: $vendor - Mesa's own answer, no Chromium-only entry" ;;
         esac
     else
-        unmet "d) glxinfo or a display is missing (sudo apt install mesa-utils; run it in the desktop's terminal): the zink drirc entry was not asked"
+        unmet "d) glxinfo or a display is missing (sudo apt install mesa-utils; run it in the desktop's terminal): the GL vendor was not asked"
     fi
     [ -n "$decodes" ] && echo "$decodes" | evidence
     [ -n "$video" ] && echo "   $video"
