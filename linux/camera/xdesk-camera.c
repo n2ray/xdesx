@@ -29,10 +29,15 @@
  * queued its buffers, and a VIDIOC_DQBUF that finds none waits - that is where a program waits for a frame, as it
  * would with a camera. No frame is asked for while no program streams: the camera stays off, as the battery wants.
  *
+ * A session lives as long as the program's descriptor does: while another open needs the room, the ones whose ring is
+ * nowhere in the session's /proc are let go (reap()). A browser's enumeration opens every camera and closes it again
+ * on every pass, and its own S_FMT/STREAMON must never answer for a camera another program is looking at.
+ *
  * Usage: xdesk-camera [DIRECTORY]      (both sockets are made there; default /tmp)
  * Build: cc -O2 -Wall -o xdesk-camera xdesk-camera.c
  */
 #define _GNU_SOURCE
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/videodev2.h>
@@ -53,6 +58,7 @@
 
 #define SOCK_APP "xdesk-camera.sock"
 #define SOCK_VIDEO "xdesk-video.sock"
+#define RING "xdesk-video-" /* a session's ring: the memfd Burrow answers a program's open() with, named by its session */
 #define UDEV_DATA "/run/udev/data" /* where libudev looks a device's properties up */
 #define MAX_CAMS 16
 #define MAX_SIZES 24
@@ -94,7 +100,7 @@ struct camera {
 enum { FREE, QUEUED, DONE };
 
 struct session {
-    int id, node, ring, streaming, pending, buffers;
+    int id, node, ring, streaming, pending, buffers, held; /* held: a program still has the ring (reap) */
     uint32_t width, height, format;
     uint32_t sequence; /* the frame count a DQBUF answers with: only grows, as a camera's does */
     size_t length; /* sizeimage: one frame */
@@ -320,7 +326,7 @@ static int ring_make(struct session *s)
     s->base_size = 0;
     if (s->ring >= 0) close(s->ring);
     char name[32];
-    snprintf(name, sizeof name, "xdesk-video-%d", s->id);
+    snprintf(name, sizeof name, RING "%d", s->id);
     s->ring = memfd_create(name, MFD_CLOEXEC);
     return s->ring;
 }
@@ -643,20 +649,76 @@ static int read_all(int fd, void *data, size_t length)
     return 0;
 }
 
-static struct session *session_open(int node)
+/* A program is done with the camera: it goes off, the DQBUF it was waiting for ends, and the session is free. The ring
+ * is the descriptor the program held (Burrow answers open() with it), so closing it here is the last reference. */
+static void forget(struct session *s)
 {
-    struct session *s = NULL;
-    for (int i = 0; i < MAX_SESSIONS && !s; i++)
-        if (!sessions[i].id) s = &sessions[i];
-    if (!s) /* every one of them taken: the ones nothing streams are the ones whose program is gone */
-        for (int i = 0; i < MAX_SESSIONS && !s; i++)
-            if (!sessions[i].streaming) s = &sessions[i];
-    if (!s) return NULL;
+    if (s->streaming) say("stop %d\n", s->node);
+    if (s->pending >= 0) respond(s->pending, -ENODEV, NULL, 0, -1);
+    if (s->base) munmap(s->base, s->base_size);
+    if (s->ring >= 0) close(s->ring);
     free(s->row_y);
     free(s->column_y);
     free(s->row_uv);
     free(s->column_uv);
     memset(s, 0, sizeof *s);
+    s->id = 0;
+    s->pending = -1;
+    s->ring = -1;
+}
+
+/* The sessions no program holds any more. A session's ring is a descriptor of the program that opened it, so once that
+ * program has closed it the ring is nowhere in the session's /proc - and a browser that enumerates the cameras opens
+ * each node and closes it again, over and over. A session has only MAX_SESSIONS of them, and the one a program is still
+ * using must never be handed to the next open: its S_FMT and STREAMON would answer for another camera. Nothing is
+ * taken away when /proc cannot be read: then nothing is known. */
+static void reap(void)
+{
+    for (int i = 0; i < MAX_SESSIONS; i++) sessions[i].held = 0;
+    DIR *proc = opendir("/proc");
+    if (!proc) return;
+    int readable = 0, self = (int)getpid();
+    struct dirent *entry;
+    while ((entry = readdir(proc))) {
+        if (entry->d_name[0] < '0' || entry->d_name[0] > '9' || atoi(entry->d_name) == self) continue;
+        char dir[32], path[64], target[256];
+        snprintf(dir, sizeof dir, "/proc/%.16s/fd", entry->d_name);
+        DIR *fds = opendir(dir);
+        if (!fds) continue;
+        readable = 1;
+        struct dirent *fd;
+        while ((fd = readdir(fds))) {
+            snprintf(path, sizeof path, "%s/%.16s", dir, fd->d_name);
+            ssize_t n = readlink(path, target, sizeof target - 1);
+            if (n <= 0) continue;
+            target[n] = 0;
+            const char *name = strstr(target, "/memfd:" RING); /* the ring's own name, this service's */
+            struct session *s = name ? session_by_id(atoi(name + strlen("/memfd:" RING))) : NULL;
+            if (s) s->held = 1;
+        }
+        closedir(fds);
+    }
+    closedir(proc);
+    if (!readable) return;
+    for (int i = 0; i < MAX_SESSIONS; i++)
+        if (sessions[i].id && !sessions[i].held) forget(&sessions[i]);
+}
+
+static struct session *free_session(void)
+{
+    for (int i = 0; i < MAX_SESSIONS; i++)
+        if (!sessions[i].id) return &sessions[i];
+    return NULL;
+}
+
+static struct session *session_open(int node)
+{
+    struct session *s = free_session();
+    if (!s) {
+        reap(); /* the ones the programs are done with */
+        s = free_session();
+    }
+    if (!s) return NULL;
     s->id = next_id++;
     if (next_id > 999999) next_id = 1;
     s->node = node;
