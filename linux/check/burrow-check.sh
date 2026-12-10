@@ -32,7 +32,7 @@
 # a human looking at the phone (the app side, which needs adb from a computer).
 set -u
 
-tests_commit=${XDESK_BURROW_TESTS_COMMIT:-f0c6da66f51279e0d488487ff2535d1adcb67074}  # the burrow.lock pin
+tests_commit=${XDESK_BURROW_TESTS_COMMIT:-b15e791b5370635595f67db06f326f43b4db7be2}  # the burrow.lock pin
 suite=${XDESK_BURROW_SUITE:-$HOME/.burrow-check/burrow-tests}  # where the suite runs (the home: a walked tree)
 src=${XDESK_BURROW_TESTS:-}  # tests to copy there: a checkout's tests/, or a copy on the phone
 suite_created=0
