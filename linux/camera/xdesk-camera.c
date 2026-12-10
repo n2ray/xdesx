@@ -673,6 +673,18 @@ static void forget(struct session *s)
     s->ring = -1;
 }
 
+/* Whether the descriptor @path names (a link in /proc/<pid>/fd) is @s's own ring: the same file. Another session's
+ * service names its rings the same way - one camera service per session, and a probe can start a second one - and a
+ * name alone does not say whose. A descriptor whose own identity cannot be read counts as held: a session is never
+ * taken away on a guess. */
+static int our_ring(const char *path, const struct session *s)
+{
+    struct stat other, ours;
+    if (s->ring < 0 || fstat(s->ring, &ours) < 0) return 0;
+    if (stat(path, &other) < 0) return 1;
+    return other.st_dev == ours.st_dev && other.st_ino == ours.st_ino;
+}
+
 /* The sessions no program holds any more. A session's ring is a descriptor of the program that opened it, so once that
  * program has closed it the ring is nowhere in the session's /proc - and a browser that enumerates the cameras opens
  * each node and closes it again, over and over. A session has only MAX_SESSIONS of them, and the one a program is still
@@ -700,7 +712,7 @@ static void reap(void)
             target[n] = 0;
             const char *name = strstr(target, "/memfd:" RING); /* the ring's own name, this service's */
             struct session *s = name ? session_by_id(atoi(name + strlen("/memfd:" RING))) : NULL;
-            if (s) s->held = 1;
+            if (s && our_ring(path, s)) s->held = 1;
         }
         closedir(fds);
     }
