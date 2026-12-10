@@ -59,15 +59,18 @@ for tool in xwininfo xprop gdbus gio; do
 done
 
 # --- a) a file dialog through the portal --------------------------------------------------------------------------
+# The portal's FileChooser has OpenFile/SaveFile/SaveFiles (1.21): OpenDialog was removed long ago, and asking for it
+# answers UnknownMethod on an image where file dialogs otherwise work. The request's own object answers a Response
+# signal (0 chosen, 1 cancelled, 2 failed): asking for the dialog and cancelling it exercises both ends.
 if ! command -v gdbus >/dev/null 2>&1; then
     unmet "a) gdbus is missing (sudo apt install libglib2.0-bin), so the portal cannot be asked from here"
 else
     windows >"$work/before"
     if reply=$(gdbus call --session --dest org.freedesktop.portal.Desktop \
             --object-path /org/freedesktop/portal/desktop \
-            --method org.freedesktop.portal.FileChooser.OpenDialog "" "Open" \
-            "{'handle_token': <'xdeskcheck'>}" 2>"$work/portal.err"); then
-        handle=$(printf '%s' "$reply" | sed -n "s/.*objectpath '\([^']*\)'.*/\1/p")
+            --method org.freedesktop.portal.FileChooser.OpenFile "" "Open" \
+            "{'handle_token': <'xdeskcheck'>, 'multiple': <false>}" 2>"$work/portal.err"); then
+        handle=$(printf '%s' "$reply" | sed -n "s/.*objectpath '\\([^']*\\)'.*/\\1/p")
         if [ -z "$handle" ]; then
             fail "a) the portal answered without a request handle: $reply"
         else
@@ -86,6 +89,10 @@ else
             else
                 fail "a) no chooser window appeared within 15 s: the dialog is dead even though the portal answered (the backend is not selected?)"
             fi
+            # The request's Response signal is the other half of the call: a portal that hands out a handle but never
+            # answers leaves a program waiting for a choice that cannot come.
+            gdbus monitor --session --dest org.freedesktop.portal.Desktop --object-path "$handle" >"$work/response" 2>&1 &
+            monitor=$!
             gdbus call --session --dest org.freedesktop.portal.Desktop --object-path "$handle" \
                 --method org.freedesktop.portal.Request.Close >/dev/null 2>&1 || \
                 fail "a) the request could not be cancelled: a dialog may be left open"
@@ -99,6 +106,16 @@ else
                 pass "a) cancelling the request took the dialog away again"
             elif [ "$opened" = 1 ]; then
                 fail "a) the dialog stayed after the request was cancelled (close it by hand and note which program it was)"
+            fi
+            for i in $(seq 1 20); do grep -q "Response" "$work/response" 2>/dev/null && break; sleep 0.25; done
+            kill "$monitor" 2>/dev/null
+            wait "$monitor" 2>/dev/null
+            if grep -q "Response (uint32 1" "$work/response"; then
+                pass "a) the request answered: Response(1), cancelled, on $handle"
+            elif grep -q "Response" "$work/response"; then
+                fail "a) the request answered $(grep -m1 Response "$work/response" | sed 's/^ *//'), not 1 (cancelled)"
+            else
+                fail "a) no Response on $handle within 5 s of the cancel: the portal never finished the request"
             fi
         fi
     else

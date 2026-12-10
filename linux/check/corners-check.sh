@@ -1,25 +1,23 @@
 #!/bin/bash
-# The panel's ends against the phone display's rounded corners. Run it in the desktop's terminal, or over SSH (it only
-# reads the state the app publishes for the panel).
+# The panel's ends against the phone display's rounded corners. Run it in the desktop's terminal (the X server of the
+# session is bound into that session only, so over SSH there is no display).
 #
 # What it asserts, and why each one is a must-have:
 #
-#   a) the state the app publishes carries the two ends at all: the panel's menu icon (the top-left X) and its bell
-#      (top-right) sit in a bar at the very top of the X screen, where a phone's rounded corner cuts in. One broken
-#      link (an ignored line, a stale file) and the icons are under the corner again with nothing to see for it.
-#   b) the ends are 0 whenever the desktop is not on the phone's own screen: an external monitor, the Mac viewer and
-#      the car have no rounded corners, and an inset there would eat panel width for nothing.
-#   c) on the phone's own screen the ends stay in proportion to the X screen: the room a corner takes is a few dozen
-#      screen pixels, so a value near the screen's width is a wrong unit or the wrong rotation's corner.
+#   a) the panel window of the session is a dock at the very top of the X screen and as wide as the screen: that is
+#      the geometry a phone's rounded corner cuts into, and the reason the panel's ends exist at all. A session whose
+#      panel is elsewhere, or narrower, cannot be clearing a corner over an icon.
+#   b) the X screen the ends are measured in: its width and height, and the output whose rotation decides which
+#      corners are over the panel, printed so that the ends below can be read against them.
 #
-# What only a human (a screencap from a computer) can judge, as MANUAL: the icons clear both corners in both
-# landscape rotations and in portrait. The geometry can be right and the panel still not move by it - the margin is
-# applied inside the plugin, which nothing here can see.
+# What the guest cannot see, and why it is MANUAL: the ends themselves. The app publishes them in
+# files/xd/run/panel-state -- its own private directory beside the runtime, not inside the guest -- and applies them
+# inside the panel's plugin, so neither the file nor the result is in the X server. The app logs them when they
+# change ("panel ends L/R X px"), and a screencap shows the icons: both are human items, with the exact commands.
 #
 # It changes nothing.
 set -u
 
-state=${XDESX_PANEL_STATE:-run/panel-state}
 failures=0
 red=$(printf '\033[31m'); green=$(printf '\033[32m'); yellow=$(printf '\033[33m'); plain=$(printf '\033[0m')
 if [ ! -t 1 ]; then red=; green=; yellow=; plain=; fi
@@ -31,43 +29,61 @@ unmet() { # a question the check could not ask: a NOTE by hand, a FAIL in the ga
     note "$*"
     [ "${XDESK_CHECK_GATE:-0}" = 1 ] && fail "unverified: $*"
 }
-number() { [ -n "$1" ] && [ -z "${1//[0-9]/}" ]; }
 
-if [ ! -r "$state" ]; then
-    unmet "no panel state at $state: this area reads the state the desktop publishes, so it needs xdesx running here"
-    exit 1
+if [ -z "${DISPLAY:-}" ]; then
+    echo "${red}FAIL${plain} no DISPLAY: run this in the desktop's own terminal"; exit 1
 fi
+xwininfo -root >/dev/null 2>&1 || { echo "${red}FAIL${plain} the X display $DISPLAY does not answer"; exit 1; }
 
-# The last line is the panel's ends in X pixels, the fifth the screen the desktop is on (XdesxPanelState.publish)
-ends=$(tail -n 1 "$state")
-layout=$(sed -n '5p' "$state")
-left= right= extra=
-read -r left right extra <<<"$ends" 2>/dev/null || true
-if ! number "${left:-}" || ! number "${right:-}" || [ -n "${extra:-}" ]; then
-    fail "the panel's ends are not published: the state's last line is '$ends', not two numbers"
+root=$(xwininfo -root 2>/dev/null)
+width=$(printf '%s\n' "$root" | sed -n 's/^ *Width: \([0-9][0-9]*\)$/\1/p')
+height=$(printf '%s\n' "$root" | sed -n 's/^ *Height: \([0-9][0-9]*\)$/\1/p')
+if [ -n "$width" ] && [ -n "$height" ]; then
+    pass "b) the X screen the ends are measured in: $width x $height"
 else
-    pass "the panel's ends are published: $left $right X px, screen '$layout'"
-    case "$layout" in
-        phone-landscape|phone-portrait|phone-desktop)
-            width=$(xwininfo -root 2>/dev/null | sed -n 's/^  Width: \([0-9][0-9]*\).*/\1/p')
-            if [ -z "$width" ]; then
-                unmet "xwininfo did not answer: the X screen's width is unknown"
-            elif [ $((left + right)) -ge $((width / 4)) ]; then
-                fail "the ends ask for $left+$right X px of a $width px wide screen: not a corner's worth"
-            else
-                pass "the ends stay in proportion to the $width px screen"
-            fi
-            ;;
-        *)
-            if [ "$left" -eq 0 ] && [ "$right" -eq 0 ]; then
-                pass "no rounded corner on '$layout': both ends 0"
-            else
-                fail "'$layout' is not the phone's own screen, yet it asks for $left+$right X px of corner room"
-            fi
-            ;;
-    esac
+    unmet "b) xwininfo did not give the X screen's size"
 fi
 
+# The output's rotation: the phone's own screen keeps its corners in both landscape rotations (xrandr's own line).
+if command -v xrandr >/dev/null 2>&1; then
+    outputs=$(xrandr --current 2>/dev/null | grep -E '^[^ ]+ connected' | sed 's/  */ /g' | tr '\n' ';')
+    [ -n "$outputs" ] && pass "b) the connected output(s): ${outputs%;}" ||
+        unmet "b) xrandr lists no connected output: the rotation the corners depend on is unknown"
+else
+    unmet "b) xrandr is missing (sudo apt install x11-xserver-utils)"
+fi
+
+# a) the panel: xfce4-panel's own window in the window tree, with the geometry the tree prints beside it. Its
+# plugins are windows too, so the widest of its windows is the panel itself.
+geometry=$(xwininfo -root -tree 2>/dev/null | grep -Ei '\("xfce4-panel"|"xdesk[a-z-]*panel"' | awk '
+    {
+        for (f = 1; f <= NF; f++)
+            if ($f ~ /^[0-9]+x[0-9]+\+[-0-9]+\+[-0-9]+$/) {
+                split($f, p, /[x+]/)
+                if (p[1] + 0 > w) { w = p[1] + 0; h = p[2] + 0; x = p[3] + 0; y = p[4] + 0 }
+            }
+    }
+    END { if (w) printf "%d %d %d %d\n", w, h, x, y }')
+if [ -z "$geometry" ]; then
+    unmet "a) no window of xfce4-panel in the X window list: the panel the ends are for is not there"
+else
+    read -r panel_width panel_height panel_x panel_y <<<"$geometry"
+    pass "a) the panel window is there: ${panel_width}x${panel_height}+${panel_x}+${panel_y}"
+    if [ "$panel_y" -le 8 ]; then
+        pass "a) it sits at the top of the screen (y=$panel_y), where a phone's rounded corners are"
+    else
+        fail "a) the panel is at y=$panel_y, not at the top of the screen: no corner reaches it and its ends are moot"
+    fi
+    if [ -n "$width" ] && [ $((panel_width * 100)) -ge $((width * 95)) ]; then
+        pass "a) it spans the screen: $panel_width of $width px wide"
+    elif [ -n "$width" ]; then
+        fail "a) the panel is $panel_width of $width px wide: too narrow for an end to be a corner's"
+    fi
+fi
+
+manual "the app's published ends: adb -s 100.87.29.44:5555 logcat -d | grep 'panel ends' (two numbers, X px)"
+manual "  read against the X screen above: both ends 0 off the phone's screen (external display, viewer, car), each"
+manual "  a few dozen px at most on it (a value near the screen's width is a wrong unit or the wrong rotation)"
 manual "the icons clear the corners: screencap the phone's own screen in both landscape rotations and in portrait"
 manual "  (adb exec-out screencap -p > corners.png) and look at the top-left X and the top-right bell"
 
