@@ -1466,6 +1466,25 @@ static void lorieSetFrameCap(ScreenPtr pScreen, int cap) {
     logged = value;
 }
 
+// XDesk: the kind of Android display the desktop is drawn on, on the root as _XDESX_TARGET_DISPLAY ("external", or
+// "builtin" for the phone's own screen). The X server has one output whichever display hosts it, so this is the only
+// place that says whether the 1.0 bar's external display is what the desktop is on: the app knows (TargetDisplay) and
+// names the output, and display-check.sh j) reads it. Written on every configure (rare, never per frame), so a server
+// reset gets it back too.
+static void lorieSetTargetDisplay(ScreenPtr pScreen, int len, const char *name) {
+    static const char atomName[] = "_XDESX_TARGET_DISPLAY";
+    static char logged[64];
+    Atom atom = MakeAtom(atomName, sizeof(atomName) - 1, TRUE);
+
+    if (!pScreen->root || atom == None || len <= 0)
+        return;
+    dixChangeWindowProperty(serverClient, pScreen->root, atom, XA_STRING, 8, PropModeReplace, len, (void *) name, TRUE);
+    if (strncmp(logged, name, sizeof(logged) - 1) != 0) {
+        snprintf(logged, sizeof(logged), "%.*s", (int) sizeof(logged) - 1, name);
+        log(INFO, "X screen display %s", logged);
+    }
+}
+
 void lorieConfigureNotify(int width, int height, int framerate, int frameCap, int dpi, size_t name_size, char* name) {
     ScreenPtr pScreen = pScreenPtr;
     RROutputPtr output = RRFirstOutput(pScreen);
@@ -1480,6 +1499,7 @@ void lorieConfigureNotify(int width, int height, int framerate, int frameCap, in
         strncpy(output->name, name, name_size < 1024 ? name_size : 1024);
         output->name[1023] = '\0';
         output->nameLength = strlen(output->name);
+        lorieSetTargetDisplay(pScreen, output->nameLength, output->name);
     }
 
     sizeChanges = output && width && height && (pScreen->width != width || pScreen->height != height);

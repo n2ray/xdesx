@@ -16,6 +16,9 @@
 #      the device and the samples are not digital silence), so a device that fills silence for a phone that never
 #      recorded cannot pass.
 #   f) --long: the 10-minute load test (8 busy loops, continuous sound) - no xrun, no gap, and (with adb) no underrun.
+#   g) the buffer policy on a JVM, where a checkout is: the track starts at its floor, grows by half again on an
+#      underrun up to the cap the bar allows, and gives the latency back after quiet minutes - a policy that only shows
+#      itself over an hour of underruns cannot be a gate.
 #
 # Needs: python3 (frame analysis), parec/paplay (pipewire-bin), pw-dump/pw-top/pw-cli. A phone's own tail -f does not
 # belong here: the AudioTrack's underrun count and its measured latency live in logcat, and the header of the report
@@ -28,7 +31,7 @@ long=0
 for arg in "$@"; do
     case "$arg" in
         -l|--long) long=1 ;;
-        -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
     esac
 done
 
@@ -419,6 +422,22 @@ PY
 else
     echo "f) the ten-minute load test: not run (add --long)"
     manual "f) the ten-minute load test was not run: --long plays 10 min with 8 busy loops and counts xruns and holes"
+fi
+
+# ---- g) the buffer policy ----------------------------------------------------------------------------------------
+
+# The bar's 75 ms are only kept in a long session if the track gives the latency back after a bad stretch, and that
+# policy is arithmetic, not a device: lorie-app/src/test/audio checks it on a JVM. It runs where a checkout is, and
+# where there is none this says so rather than inventing a verdict.
+echo
+echo "g) the buffer policy (JVM)"
+here=$(cd "$(dirname "$0")" && pwd)
+if ! command -v javac >/dev/null 2>&1 || [ ! -f "$here/../../lorie-app/src/test/audio/run.sh" ]; then
+    note "g) no javac or no checkout here: sh lorie-app/src/test/audio/run.sh where the repo is built"
+elif sh "$here/../../lorie-app/src/test/audio/run.sh" > "$work/jvm.txt" 2>&1; then
+    pass "g) $(grep -c . "$work/jvm.txt") lines, the policy holds: $(head -1 "$work/jvm.txt")"
+else
+    fail "g) the buffer policy check fails: $(tail -3 "$work/jvm.txt" | tr '\n' ' ')"
 fi
 
 # The rest of the audio bar is a sense, not a measurement.

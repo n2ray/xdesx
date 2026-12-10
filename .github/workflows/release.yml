@@ -339,6 +339,10 @@ jobs:
       # The screen-sharing receive path (packet assembly, sizing, SRTP against the RFC vectors, the frame buffer) on a
       # JVM, before anything is built or signed: it also runs on every push and pull request, in debug_build.yml.
       run: sh lorie-app/src/test/screenshare/run.sh
+    - name: JVM checks (audio buffer policy)
+      # What the AudioTrack holds is what a stream's latency is made of: the growth on an underrun, the cap the 75 ms
+      # bar leaves, and the shrink after quiet minutes. Arithmetic, so it is checked here and not only on a phone.
+      run: sh lorie-app/src/test/audio/run.sh
     - name: Capability resources match their generator
       # The Mac client's five assets are generated, not edited (docs/mac-share-provenance.md).
       run: python3 tools/screenshare/capabilities.py --check

@@ -61,9 +61,16 @@ in logcat: `adb -s <phone> logcat -d | grep -E "audio (latency|underrun|buffer)"
 * **Latency**: XDesk measures `written − playhead + device delay` from the `AudioTrack` and sends it every 250 ms; the
   daemon publishes it as `SPA_PARAM_Latency` on the sink node (`min_rate/max_rate = 1/48000`, `min_ns/max_ns`), which
   is what `pw-top`'s LAT column, `pw-dump` and `pactl list sinks` show. This is a measurement, not an estimate.
-* **Underrun policy**: the app owns it, because the app is the only one that can see the DAC. The track starts at three
-  periods and grows by one period per underrun to a cap of 60 ms, and it shrinks after ten quiet minutes. When it grows
-  it sends `reset`, so the graph throws away what was queued for the old player instead of playing it late.
+* **Underrun policy**: the app owns it, because the app is the only one that can see the DAC, and it is `AudioBuffer`
+  in the app: the track starts at three periods (16 ms: one in flight, two held, and at least one native mixer buffer
+  from `PROPERTY_OUTPUT_FRAMES_PER_BUFFER`), an underrun grows it by half again (3, 5, 7 ...) up to a 40 ms cap, and it
+  gives a period back after two quiet minutes. A period given back is a probe: an underrun within a minute of it means
+  that size is too small for this stream, so the size that held for a whole quiet window becomes the floor and nothing
+  probes below it again. The cap is 40 ms because what the app reports is the buffer plus the device's own delay (about
+  25 ms on the speaker) and the bar is 75 ms; the rule this replaced grew one period per underrun to 60 ms and shrank
+  one period per ten quiet minutes with no memory, which took eighty minutes to give a bad start's latency back (beta
+  0.3.8-43: 58 ms buffer, 82 ms reported). When it grows it sends `reset`, so the graph throws away what was queued for
+  the old player instead of playing it late. `linux/check/audio-check.sh` g) runs the policy's JVM checks.
 
 ## The wire protocol (`/tmp/xdesk-audio.sock`, one connection)
 
