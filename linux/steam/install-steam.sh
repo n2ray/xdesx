@@ -37,13 +37,13 @@ say "1/4 Ubuntu packages"
 sudo apt-get update
 # Exactly what the ARM64 client's own binaries need and this image does not ship: the sonames the ELFs
 # Valve installs link against, and the libraries they load by name (linux/check/steam-check.sh re-runs
-# that scan). libnss3/libnspr4: libcef.so links them, so steamwebhelper cannot even load the browser
+# that scan; lsof: the client finds which process owns its webhelper's loopback socket with /usr/bin/lsof). libnss3/libnspr4: libcef.so links them, so steamwebhelper cannot even load the browser
 # helper's library without them. libsdl2: gldriverquery links it, and the update window runs on SDL.
 # libgtk2.0-0t64: steamui.so and vgui2_s.so load GTK 2 by name for the menus and the tray icon.
 # libnm0: steamclient.so's network state. libibus-1.0-5, libopenal1, libva2: linked by steamwebhelper,
 # libaudio/libmiles and the video paths. The pressure-vessel runtime and Proton bring their own /usr.
 sudo apt-get install -y ca-certificates curl libarchive-tools squashfs-tools xxhash \
-    libibus-1.0-5 libopenal1 libva2 libgtk2.0-0t64 libnm0 libnspr4 libnss3 libsdl2-2.0-0
+    libibus-1.0-5 libopenal1 libva2 libgtk2.0-0t64 libnm0 libnspr4 libnss3 libsdl2-2.0-0 lsof
 mkdir -p "$work"
 cd "$work"
 
