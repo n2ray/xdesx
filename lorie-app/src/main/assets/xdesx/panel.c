@@ -42,6 +42,9 @@ typedef struct {
     Pixmap wallpaper;
     int cursor_event;
     int scale, render, return_sequence, rotation, fps, filter;
+    // The room the panel's ends need for the phone display's rounded corners: the menu icon's inset on the left,
+    // the bell's on the right (X pixels, 0 where no corner is over them)
+    int end_left, end_right;
     GtkWidget *rotation_card;
     gboolean mac_open_full;
     GtkWidget *fullscreen_bar, *fullscreen_reveal;
@@ -396,8 +399,19 @@ static void pick_ime(GtkButton *button, gpointer unused) {
 static void refresh(Panel *p) {
     char *data=NULL;
     if (!g_file_get_contents("run/panel-state",&data,NULL,NULL)) return;
-    char **fields=g_strsplit(data,"\n",10);
+    char **fields=g_strsplit(data,"\n",12);
     if (g_strv_length(fields)>=5) {
+        // The room the phone display's rounded corners need at each end of the panel (X pixels): how far the
+        // icons stay inside, computed from the corners themselves on the phone's own screen
+        if (g_strv_length(fields)>10) {
+            int left=0,right=0;
+            sscanf(fields[10],"%d %d",&left,&right);
+            if (left!=p->end_left || right!=p->end_right) {
+                p->end_left=left; p->end_right=right;
+                gtk_widget_set_margin_start(p->main_button,left);
+                gtk_widget_set_margin_end(p->bell,right);
+            }
+        }
         int volume=0, maximum=0, fixed=0;
         p->wifi_bars=-1;
         if (g_strv_length(fields)>8 && sscanf(fields[8],"%d %d %d %d",&p->wifi_bars,&volume,&maximum,&fixed)==4) {

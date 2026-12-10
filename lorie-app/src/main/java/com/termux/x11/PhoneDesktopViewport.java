@@ -79,6 +79,12 @@ final class PhoneDesktopViewport extends FrameLayout {
         setTransform(1,0,0);
     }
 
+    /** Where the desktop's picture is, in this viewport's coordinates: the surface fills it, panned and zoomed. */
+    android.graphics.Rect picture() {
+        return new android.graphics.Rect(Math.round(left),Math.round(top),
+                Math.round(left+getWidth()*zoom),Math.round(top+getHeight()*zoom));
+    }
+
     void cancelGestures() { gestures.cancel(); }
 
     private void setTransform(float scale,float x,float y) {

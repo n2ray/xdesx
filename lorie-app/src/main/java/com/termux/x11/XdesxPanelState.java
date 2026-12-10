@@ -37,6 +37,9 @@ final class XdesxPanelState {
     int language, appearance;
     int rotation = -1; // Only offered on a wired display with a connected controller.
     int scale = 100, render = 100;
+    /** How far the panel's ends stay inside the X screen so its icons clear the phone's rounded corners, in X
+     *  pixels: 0 where no corner is over them (XdesxActivity.panelEnds). */
+    int endLeft, endRight;
     int fps; // frame rate limit of the current screen, 0 for none
     /** How the X desktop is scaled up to the screen below render 100: 0 smooth, 1 sharp (Catmull-Rom), 2 FSR (EASU),
      *  3 pixel (nearest). Per screen, like render. */
@@ -212,6 +215,14 @@ final class XdesxPanelState {
     static Locale languageLocale(int language) { return language==1 ? Locale.ENGLISH : language==2 ? Locale.SIMPLIFIED_CHINESE : language==3 ? Locale.TRADITIONAL_CHINESE : android.content.res.Resources.getSystem().getConfiguration().getLocales().get(0); }
     boolean isDark() { return Style.usesDark(context, appearance); }
 
+    /** The room the panel's two ends need to clear the phone's rounded corners (X pixels, 0 for none). */
+    void panelEnds(int left,int right) {
+        if (left==endLeft && right==endRight) return;
+        Log.i("XDesX","panel ends "+left+"/"+right+" X px: rounded corners");
+        endLeft=left; endRight=right;
+        publish();
+    }
+
     void publish() {
         if (closed) return;
         Date now = new Date();
@@ -268,6 +279,8 @@ final class XdesxPanelState {
         if (effectiveLanguage==3) power=power.replace("电","電");
         String state = scale+"\n"+render+"\n"+connection+"     "+battery+"     "+date+"\t"+
             DateFormat.getTimeFormat(context).format(now)+"\n"+mouseSpeed+" "+padSpeed+" "+limit+" "+(reverse?1:0)+" "+(remember?1:0)+" "+opened+" "+returnSequence+" "+language+" "+effectiveLanguage+" "+appearance+" "+(dark?1:0)+" "+(macTracking?1:0)+" "+rotation+" "+fps+" "+filter+"\n"+layoutKey+"\n"+tooltip+"\n"+imeName.replaceAll("[\r\n]"," ")+"\n"+Style.desktopPalette+"\n"+bars+" "+volume+" "+max+" "+(audio.isVolumeFixed()?1:0)+"\n"+power;
+        // The panel's ends (X pixels) on a last line, so the fields before it keep their places
+        state += "\n" + endLeft + " " + endRight;
         if (state.equals(previous)) return;
         Path tmp = new File(dir,"panel-state.tmp").toPath();
         try {

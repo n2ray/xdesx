@@ -685,6 +685,54 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         }
         controls.placeToolbar(side,left,camera);
         if(functionKeys!=null)functionKeys.configure(bounds.width()>bounds.height(),panel.isDark());
+        updatePanelEnds();
+    }
+    /** An icon's top edge, in UI pixels below the X screen's top: the panel is 36 UI px tall with 24 UI px icons
+     *  centred in it (panel.c), so a rounded corner only reaches the icons' top rows. */
+    private static final int PANEL_ICON_TOP = 6;
+
+    /** The room the panel's two ends need to clear the phone display's rounded corners in the current rotation, in
+     *  X pixels: how far a corner's arc reaches in at the icons' top line, less what the picture is already kept
+     *  from the display's edge (panned, zoomed or letterboxed). 0 for an end with no corner over it, and everywhere
+     *  the desktop is not on the phone's own screen: an external display, the Mac viewer and the car have no
+     *  rounded corners. */
+    private void updatePanelEnds() {
+        if (!phoneDesktopActive() || carActive || phoneViewport==null || Build.VERSION.SDK_INT<Build.VERSION_CODES.S) {
+            panel.panelEnds(0,0);
+            return;
+        }
+        WindowMetrics metrics=getWindowManager().getCurrentWindowMetrics();
+        WindowInsets insets=metrics.getWindowInsets();
+        int width=metrics.getBounds().width();
+        // The panel's ends are the picture's top corners, not the window's: the picture is what the desktop is on.
+        // Before the first layout it has no size yet and the desktop fills the phone's screen, as it does then.
+        android.graphics.Rect picture=phoneViewport.picture();
+        if (picture.width()<=0) picture.set(0,0,width,metrics.getBounds().height());
+        else {
+            int[] at=new int[2];
+            phoneViewport.getLocationInWindow(at);
+            picture.offset(at[0],at[1]);
+        }
+        // The icons' top line, in window pixels: X pixels are 100/render of the screen's
+        int y=picture.top+Math.round(PANEL_ICON_TOP*panel.scale/100f*100f/panel.render);
+        int reachLeft=cornerReach(insets.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT),y,width,true);
+        int reachRight=cornerReach(insets.getRoundedCorner(RoundedCorner.POSITION_TOP_RIGHT),y,width,false);
+        panel.panelEnds(xEnd(reachLeft-picture.left),xEnd(reachRight-(width-picture.right)));
+    }
+    /** How far the corner's arc reaches in from its edge of the display at height y (window pixels), 0 when the
+     *  corner ends above it. */
+    private static int cornerReach(RoundedCorner corner,int y,int width,boolean left) {
+        if (corner==null || corner.getRadius()<=0) return 0;
+        int radius=corner.getRadius(),dy=corner.getCenter().y-y;
+        if (Math.abs(dy)>=radius) return 0;
+        double arc=Math.sqrt((double)radius*radius-(double)dy*dy);
+        int edge=left?corner.getCenter().x:width-corner.getCenter().x;
+        return (int)Math.ceil(Math.max(0,edge-arc));
+    }
+    /** Screen pixels as X pixels - the desktop is the screen at render % - rounded up so the icons never end a
+     *  pixel under the corner. */
+    private int xEnd(int screenPixels) {
+        return (int)Math.ceil(Math.max(0,screenPixels)*panel.render/100.0);
     }
     private boolean carActive;
     private boolean phoneVisible, refreshPaused;
@@ -1855,6 +1903,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if(host!=null && host.getDisplay()!=null && host.getDisplay().getDisplayId()==external
                 && host.getLorieView()!=null) host.getLorieView().requestLayout();
         Log.i("XDesX","panel scale="+panel.scale+" render="+size);
+        updatePanelEnds();
     }
     private void chooseWallpaper() {
         Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");

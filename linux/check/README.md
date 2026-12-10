@@ -21,10 +21,14 @@ What the areas assert, and the two rules they follow:
 - what only a human can judge is a `MANUAL` line, so the table says "not verified" instead of counting it as PASS.
 
 The areas are `browsers-check.sh`, `media-check.sh`, `display-check.sh`, `../hwvideo/phone-check.sh`, `network-check.sh`,
-`storage-check.sh`, `input-check.sh`, `devices-check.sh`, `burrow-check.sh`, `audio-check.sh`, `lifecycle-check.sh` and
-`steam-check.sh`. `install-check.sh` and `macshare-check.sh` need adb and an APK or a Mac, so the gate lists them as
-MANUAL; run them by hand where they apply. `check-need.sh` compares the app's NEED with xdesk-core (also in CI), and
-`xprobe.py` is the probe the input and device checks share.
+`storage-check.sh`, `input-check.sh`, `devices-check.sh`, `corners-check.sh`, `burrow-check.sh`, `audio-check.sh`,
+`lifecycle-check.sh` and `steam-check.sh`. `install-check.sh` and `macshare-check.sh` need adb and an APK or a Mac, so the
+gate lists them as MANUAL; run them by hand where they apply. `check-need.sh` compares the app's NEED with xdesk-core
+(also in CI), and `xprobe.py` is the probe the input and device checks share.
+
+`corners-check.sh` reads the panel's state, so it asserts the two links between Android's rounded corners and the
+panel's ends (published, and 0 off the phone's own screen); whether the icons actually clear the corners is a MANUAL
+screencap item - the margin is applied inside the panel plugin, which the guest cannot see.
 
 `media-check.sh` is the one check whose browsers run headless: it needs no display, only the session's environment
 (`/tmp/xdesk-env`), so it says what Chrome and Firefox *see* of the phone's microphone and cameras - the Pulse source,

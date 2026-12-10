@@ -169,6 +169,7 @@ area network bash check/network-check.sh
 area storage bash check/storage-check.sh
 area input bash check/input-check.sh
 area devices bash check/devices-check.sh
+area corners bash check/corners-check.sh
 area burrow bash check/burrow-check.sh
 # shellcheck disable=SC2046 # one optional argument
 area audio bash check/audio-check.sh $( [ "$long" = 1 ] && echo --long )
