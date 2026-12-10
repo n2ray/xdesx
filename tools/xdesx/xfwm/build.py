@@ -1,4 +1,8 @@
-"""Build the window manager against the same relocated Bionic sysroot as the desktop."""
+"""Build the window manager against the same relocated Bionic sysroot as the desktop.
+
+This is the xfwm4 the APK runs: the lock's xfwm4 deb is what it links against, and where its data files
+(share/xfwm4/defaults, the Default theme) come from - not the binary.
+"""
 import hashlib
 from pathlib import Path
 import re
@@ -14,11 +18,12 @@ if hashlib.sha256(archive.read_bytes()).hexdigest() != "a58b63e49397aa0d8d1dcf06
     raise ValueError("xfwm4 source checksum")
 subprocess.run(["tar", "-xjf", archive, "-C", work], check=True)
 src = work / "xfwm4-4.20.0"
-with (here / "fullscreen.patch").open() as patch:
-    subprocess.run(["patch", "-p1"], cwd=src, stdin=patch, check=True)
-# The guest's own host name, so its windows are not titled "(on xdesk)": see the patch.
-with (here / "local-hostname.patch").open() as patch:
-    subprocess.run(["patch", "-p1"], cwd=src, stdin=patch, check=True)
+# The series this window manager is built with, in order: fullscreen.patch gives xdesx's own frames and fullscreen
+# behaviour, fullscreen-csd.patch the geometry a client that draws its own frame needs in fullscreen, window-icons.patch
+# drops the icon work that has no visible result, local-hostname.patch the guest's host name (each file says why).
+for name in ("fullscreen.patch", "fullscreen-csd.patch", "window-icons.patch", "local-hostname.patch"):
+    with (here / name).open() as patch:
+        subprocess.run(["patch", "-p1"], cwd=src, stdin=patch, check=True)
 (src/"src/xdesx-placement.h").write_bytes((here/"placement.h").read_bytes())
 (src/"src/titlebar-rule.h").write_bytes((here/"titlebar-rule.h").read_bytes())
 features = "COMPOSITOR EPOXY LIBSTARTUP_NOTIFICATION PRESENT_EXTENSION RANDR RENDER XI2 XRES XSYNC LIBX11"
