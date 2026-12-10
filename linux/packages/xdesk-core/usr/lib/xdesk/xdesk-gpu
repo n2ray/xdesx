@@ -42,6 +42,13 @@ $pins"
     [ "$(cat "$PIN" 2>/dev/null)" = "$new" ] || printf '%s\n' "$new" > "$PIN"
 fi
 
+# The tarball names its Turnip ICD freedreno_icd.aarch64.json, Ubuntu's mesa-vulkan-drivers names one freedreno_icd.json:
+# both load the same libvulkan_freedreno.so, and the loader then lists the GPU twice (Blender, Steam, vulkaninfo). One
+# file, at Ubuntu's name; done on every run, before the "nothing changed" exit, so a system unpacked earlier is fixed too.
+ICD=/usr/share/vulkan/icd.d
+unduplicate() { [ ! -e "$ICD/freedreno_icd.aarch64.json" ] || mv -f "$ICD/freedreno_icd.aarch64.json" "$ICD/freedreno_icd.json"; }
+unduplicate
+
 # What the system has now: each driver file's size and time (a package that puts its own back changes them)
 stamp() {
     for f in $L/libvulkan_freedreno.so $L/dri/kgsl_dri.so $L/libGLX_mesa.so.0; do
@@ -71,7 +78,7 @@ elif get "$MESA_URL" "$MESA_SHA" "$CACHE/mesa-$MESA_ID.tar.gz"; then
     # Unpacked over the whole system, libva's directory included: dri/termuxva_drv_video.so and dri/kgsl_drv_video.so
     # are the tarball's own symlinks into its libgallium, which is the point - the decoder and the GL driver are one
     # file, and libva loading it adds nothing to the process that the desktop's GL has not already loaded.
-    tar -xzf "$CACHE/mesa-$MESA_ID.tar.gz" -C / && ldconfig || ok=0
+    tar -xzf "$CACHE/mesa-$MESA_ID.tar.gz" -C / && ldconfig && unduplicate || ok=0
     # What the tarball links against has to be on the system already: it is not a package, so xdesk-core's Depends is
     # what installs it (linux/hwvideo/mesa-needs-packages.sh derives that list). A system that still lacks one has GL
     # clients without a visual and no reason in any log - say it here, once, at the unpack.
