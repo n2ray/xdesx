@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""One FileChooser request over the desktop portal, made and cancelled by the same client.
+
+The portal hands a request to the program that asked for it: every other bus name is refused ("Unmatched caller"), so a
+check that opens the dialog with one gdbus and cancels it with the next one proves nothing about either end. This
+speaks the whole exchange on one connection, in the order a program does:
+
+  open      OpenFile: the request object path, then the dialog on screen
+  close     Request.Close (what a program calls to take back a dialog it opened): the dialog gone, Response back
+  escape    Escape pressed into the dialog (what a person does with the Cancel button): the same
+
+Both cancellations are run, so a request that cannot be taken back and a dialog whose Cancel does nothing are told
+apart. Facts come out as key=value lines; the last one is "verdict=". Exit 0 when the exchange held. It installs
+nothing and writes nothing; it needs python3-gi, which the gate installs as a test tool.
+
+  xportal.py cancel close|escape
+"""
+import os
+import subprocess
+import sys
+import time
+
+import gi
+
+gi.require_version("Gio", "2.0")
+gi.require_version("GLib", "2.0")
+from gi.repository import Gio, GLib
+
+PORTAL = "org.freedesktop.portal.Desktop"
+PORTAL_PATH = "/org/freedesktop/portal/desktop"
+TOKEN = "xdeskcheck"
+CLASS = "xdg-desktop-portal"
+PROBE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "xprobe.py")
+
+
+def run(*command):
+    return subprocess.run(command, capture_output=True, text=True).stdout
+
+
+def chooser():
+    """The chooser's window id and its line in the tree, or None. The backend is the only program that names itself
+    so; the dialog sits inside the window manager's frame, so the whole tree is searched, not the root's children."""
+    for line in run("xwininfo", "-root", "-tree").splitlines():
+        stripped = line.strip()
+        if stripped.startswith("0x") and CLASS in stripped:
+            return stripped.split()[0]
+    return None
+
+
+class Request:
+    """The Response signal of one request object, as the calling program would hear it."""
+
+    def __init__(self, connection, path):
+        self.response = None
+        connection.signal_subscribe(PORTAL, "org.freedesktop.portal.Request", "Response", path, None,
+                                   Gio.DBusSignalFlags.NONE, self.on_response)
+
+    def on_response(self, connection, sender, path, interface, signal, parameters):
+        self.response = parameters.unpack()[0]
+
+    def wait(self, seconds):
+        deadline = time.time() + seconds
+        context = GLib.MainContext.default()
+        while self.response is None and time.time() < deadline:
+            context.iteration(False)
+            time.sleep(0.02)
+        return self.response
+
+
+def call(connection, path, interface, method, parameters, timeout=30):
+    return connection.call_sync(PORTAL, path, interface, method, parameters, None,
+                                Gio.DBusCallFlags.NONE, timeout, None)
+
+
+def main(argv):
+    if len(argv) != 3 or argv[1] != "cancel" or argv[2] not in ("close", "escape"):
+        sys.stderr.write(__doc__)
+        return 2
+    how = argv[2]
+    connection = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+
+    options = {"handle_token": GLib.Variant("s", TOKEN), "multiple": GLib.Variant("b", False)}
+    reply = call(connection, PORTAL_PATH, "org.freedesktop.portal.FileChooser", "OpenFile",
+                 GLib.Variant("(ssa{sv})", ("", "Open", options)))
+    handle = reply.unpack()[0]
+    request = Request(connection, handle)
+    print("request=%s" % handle)
+
+    dialog = None
+    deadline = time.time() + 15
+    while time.time() < deadline and dialog is None:
+        dialog = chooser()
+        if dialog is None:
+            time.sleep(0.25)
+    if dialog is None:
+        print("dialog=none")
+        print("verdict=the portal took the request but no chooser window was mapped within 15 s")
+        return 1
+    print("dialog=%s" % dialog)
+
+    started = time.time()
+    if how == "close":
+        try:
+            call(connection, handle, "org.freedesktop.portal.Request", "Close", GLib.Variant("()", ()))
+            print("close=accepted")
+        except GLib.Error as error:
+            # The portal's own words, in full: "Unmatched caller" is a request asked for by another program.
+            print("close=refused: %s" % " ".join(error.message.split()))
+            print("verdict=the portal refused to end its own request, so the dialog cannot be taken back")
+            return 1
+    else:
+        subprocess.run(["python3", PROBE, "activate", dialog], check=False)
+        time.sleep(0.3)
+        if subprocess.run(["python3", PROBE, "key", "Escape"]).returncode != 0:
+            print("escape=not sent")
+            return 1
+        print("escape=sent")
+
+    while time.time() - started < 5 and chooser() == dialog:
+        time.sleep(0.1)
+    gone = chooser() != dialog
+    print("dialog_gone=%s" % ("yes" if gone else "no"))
+    response = request.wait(5)
+    print("response=%s" % ("none" if response is None else response))
+    print("after_ms=%d" % int((time.time() - started) * 1000))
+    if gone and response is not None:
+        print("verdict=the request ended: the dialog is gone and Response(%s) came back" % response)
+        return 0
+    print("verdict=%s" % ("the dialog stayed on screen" if not gone
+                          else "the dialog closed but the portal never answered the program"))
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

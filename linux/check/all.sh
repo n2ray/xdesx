@@ -6,9 +6,9 @@
 #   XDESK_CHECK_TIMEOUT=900 linux/check/all.sh   # seconds per area (400 by default, 1800 with --long)
 #
 # The areas, in this order: the two browsers headless, the microphone and the cameras as the browsers see them, the
-# display, the phone's video decode, the network, storage, input, devices, Burrow, audio, the lifecycle's guest-side
-# items, and Steam. Each area is the check script that owns it, run the way it runs by hand, under a timeout; its output
-# is printed as it comes and kept in full in ~/xdesk-gate-<time>.log.
+# display, the phone's video decode, the network, storage, input, devices, windows (a fullscreen client that draws its
+# own frame), Burrow, audio, the lifecycle's guest-side items, and Steam. Each area is the check script that owns it, run
+# the way it runs by hand, under a timeout; its output is printed as it comes and kept in full in ~/xdesk-gate-<time>.log.
 #
 # A verdict is worth something only when every assertion actually ran, so:
 #   - the test tools the areas need are installed here, from one list (apt; what was installed is appended to
@@ -53,7 +53,7 @@ say() { printf '%s\n' "$@" | tee -a "$log"; }
 # wants: every command an area calls. One that is not in pkgs belongs to the image under test, so its absence is a
 # FAIL - installing it would hide the very thing the area asserts.
 pkgs="v4l-utils ffmpeg vainfo mpv vlc mesa-utils x11-utils x11-xserver-utils libglib2.0-bin pulseaudio-utils
-      pipewire-bin procps gcc perl-base curl"
+      pipewire-bin procps gcc perl-base curl python3-gi"
 wants="v4l2-ctl ffmpeg vainfo mpv vlc es2_info eglinfo glxinfo pactl pw-dump pw-top pw-cat pacat parec paplay
        xprop xwininfo xdpyinfo xrandr xmodmap gdbus gio ip ss curl ldd ldconfig od gcc perl python3 pgrep
        dpkg apt-get sudo firefox google-chrome-stable"
@@ -169,6 +169,7 @@ area network bash check/network-check.sh
 area storage bash check/storage-check.sh
 area input bash check/input-check.sh
 area devices bash check/devices-check.sh
+area window bash check/window-check.sh
 area corners bash check/corners-check.sh
 area burrow bash check/burrow-check.sh
 # shellcheck disable=SC2046 # one optional argument
