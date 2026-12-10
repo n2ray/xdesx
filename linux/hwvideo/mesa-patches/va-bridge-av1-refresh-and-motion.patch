@@ -1,0 +1,508 @@
+diff --git a/src/gallium/frontends/va/av1_bitstream.c b/src/gallium/frontends/va/av1_bitstream.c
+index 53fb1da..be394c9 100644
+--- a/src/gallium/frontends/va/av1_bitstream.c
++++ b/src/gallium/frontends/va/av1_bitstream.c
+@@ -726,10 +726,230 @@ dmd_av1_relative_hint(int a, int b, int m)
+  *   OBU_FRAME (6)        uses byte_alignment (specification 5.10.1).
+  * This distinction was found through testing: the wrong terminator shifts
+  * the tile_group start and makes dav1d report "Failed to read unit". */
++/* ------------------------------------------------------------ global motion
++ *
++ * global_motion_params() (5.9.24) codes one transform per reference, and codes
++ * every parameter relative to the same parameter of the frame the picture
++ * loads its entropy context from (the frame primary_ref_frame names).  The
++ * relative value is recentred so that near-identical transforms cost a few
++ * bits, then written with primitive_subexpfin().
++ *
++ * The widths are the specification's (5.9.24 constants); DMD_GM_PREC_BITS is
++ * WARPEDMODEL_PREC_BITS. */
++#define DMD_GM_IDENTITY              0
++#define DMD_GM_TRANSLATION           1
++#define DMD_GM_ROTZOOM               2
++#define DMD_GM_AFFINE                3
++
++#define DMD_GM_ABS_ALPHA_BITS       12
++#define DMD_GM_ALPHA_PREC_BITS      15
++#define DMD_GM_ABS_TRANS_ONLY_BITS   9
++#define DMD_GM_TRANS_ONLY_PREC_BITS  3
++#define DMD_GM_ABS_TRANS_BITS       12
++#define DMD_GM_TRANS_PREC_BITS       6
++#define DMD_GM_PREC_BITS            16
++
++static unsigned
++dmd_av1_log2(uint32_t v)
++{
++    unsigned n = 0;
++
++    while (v >>= 1)
++        n++;
++    return n;
++}
++
++/* The widths a parameter is coded with: the translation of a picture that is
++ * only translated has its own (smaller) set, and the chroma diagonal entries
++ * (idx 2 and 5) are coded relative to unity. */
++static void
++dmd_av1_gm_widths(int type, int idx, int allow_high_precision_mv,
++                  unsigned *abs_bits, unsigned *prec_bits)
++{
++    if (idx < 2 && type == DMD_GM_TRANSLATION) {
++        *abs_bits = DMD_GM_ABS_TRANS_ONLY_BITS - !allow_high_precision_mv;
++        *prec_bits = DMD_GM_TRANS_ONLY_PREC_BITS - !allow_high_precision_mv;
++    } else if (idx < 2) {
++        *abs_bits = DMD_GM_ABS_TRANS_BITS;
++        *prec_bits = DMD_GM_TRANS_PREC_BITS;
++    } else {
++        *abs_bits = DMD_GM_ABS_ALPHA_BITS;
++        *prec_bits = DMD_GM_ALPHA_PREC_BITS;
++    }
++}
++
++/* The decoder reconstructs a parameter as (coded << prec_diff) + round, so a
++ * value the descriptor carries is expressible only on that grid and inside the
++ * coded range.  A picture that is not is one this rebuild cannot write. */
++bool
++dmd_av1_gm_expressible(unsigned frame_type, unsigned allow_high_precision_mv,
++                       unsigned wmtype, const int32_t *wmmat)
++{
++    if (frame_type == 0 || frame_type == 2)     /* KEY_FRAME, INTRA_ONLY_FRAME */
++        return true;                            /* no transform is coded */
++    if (wmtype > DMD_GM_AFFINE)
++        return false;
++
++    const int nparams = wmtype == DMD_GM_TRANSLATION ? 2
++                      : wmtype == DMD_GM_ROTZOOM ? 4 : 6;
++
++    for (int idx = 0; idx < nparams; idx++) {
++        unsigned abs_bits, prec_bits;
++
++        dmd_av1_gm_widths((int)wmtype, idx, (int)allow_high_precision_mv,
++                          &abs_bits, &prec_bits);
++        const int prec_diff = DMD_GM_PREC_BITS - (int)prec_bits;
++        const int32_t round = (idx % 3 == 2) ? (1 << DMD_GM_PREC_BITS) : 0;
++        const int32_t mx = 1 << abs_bits;
++        const int32_t scaled = wmmat[idx] - round;
++
++        if (scaled & ((1 << prec_diff) - 1))
++            return false;
++        if ((scaled >> prec_diff) < -mx || (scaled >> prec_diff) > mx)
++            return false;
++    }
++    return true;
++}
++
++/* The codeword that makes the decoder's inverse_recenter() (specification
++ * 7.11.3.3) reconstruct y from reference r. */
++static uint32_t
++dmd_av1_recenter(int r, int y)
++{
++    if (y < r)
++        return (uint32_t)(2 * (r - y) - 1);
++
++    const int v = 2 * (y - r);
++
++    return (uint32_t)(v <= 2 * r ? v : y);
++}
++
++static uint32_t
++dmd_av1_gm_codeword(int value, int mx, int ref)
++{
++    if ((ref << 1) <= mx)
++        return dmd_av1_recenter(ref, value);
++    return dmd_av1_recenter(mx - 1 - ref, mx - 1 - value);
++}
++
++/* primitive_subexpfin() with k = SUBEXPFIN_K (2): subexp_more_bits, then either
++ * a fixed-width value or, in the top bin, a non-symmetric one. */
++static void
++dmd_av1_put_subexp(struct dmd_bitwriter *bw, uint32_t range_max, uint32_t value)
++{
++    const unsigned max_len = dmd_av1_log2(range_max - 1) - 3;
++    unsigned len, range_bits, range_offset;
++
++    if (value < 8) {
++        len = 0;
++        range_bits = 3;
++        range_offset = 0;
++    } else {
++        range_bits = dmd_av1_log2(value);
++        len = range_bits - 2;
++        if (len > max_len) {
++            /* The top bin is combined with the one below it. */
++            range_bits--;
++            len = max_len;
++        }
++        range_offset = 1u << range_bits;
++    }
++
++    /* increment(0, max_len, len): len ones, then a zero unless the top bin. */
++    for (unsigned i = 0; i < len; i++)
++        dmd_bw_put_flag(bw, 1);
++    if (len < max_len)
++        dmd_bw_put_flag(bw, 0);
++
++    const uint32_t rest = value - range_offset;
++
++    if (len < max_len) {
++        dmd_bw_put_bits(bw, rest, (int)range_bits);
++    } else {
++        const uint32_t n = range_max - range_offset;
++        const unsigned w = dmd_av1_log2(n) + 1;
++        const uint32_t m = (1u << w) - n;
++
++        if (rest < m) {
++            if (w > 1)
++                dmd_bw_put_bits(bw, rest, (int)(w - 1));
++        } else {
++            dmd_bw_put_bits(bw, m + ((rest - m) >> 1), (int)(w - 1));
++            dmd_bw_put_flag(bw, (int)((rest - m) & 1));
++        }
++    }
++}
++
++/* One transform parameter, coded against the same parameter of the primary
++ * reference frame.  prior_gm is that frame's parameters (7 references x 6
++ * values); NULL means the defaults a decoder starts from, which is what
++ * primary_ref_frame == PRIMARY_REF_NONE and a slot no picture has refreshed
++ * give it. */
++static void
++dmd_av1_put_gm_param(struct dmd_bitwriter *bw,
++                     const VADecPictureParameterBufferAV1 *p,
++                     const int32_t *prior_gm, int type, int ref, int idx)
++{
++    unsigned abs_bits, prec_bits;
++
++    dmd_av1_gm_widths(type, idx,
++                      (int)p->pic_info_fields.bits.allow_high_precision_mv,
++                      &abs_bits, &prec_bits);
++    const int prec_diff = DMD_GM_PREC_BITS - (int)prec_bits;
++    const int32_t round = (idx % 3 == 2) ? (1 << DMD_GM_PREC_BITS) : 0;
++    const int32_t sub = (idx % 3 == 2) ? (1 << (int)prec_bits) : 0;
++    const int mx = 1 << abs_bits;
++    const int32_t prior = prior_gm ? prior_gm[ref * 6 + idx]
++                                  : ((idx % 3 == 2) ? (1 << DMD_GM_PREC_BITS) : 0);
++    const int ref_value = (int)(prior >> prec_diff) - (int)sub;
++    const int value = (int)((p->wm[ref].wmmat[idx] - round) >> prec_diff);
++
++    dmd_av1_put_subexp(bw, (uint32_t)(2 * mx + 1),
++                       dmd_av1_gm_codeword(value + mx, 2 * mx + 1,
++                                           ref_value + mx));
++}
++
++/* global_motion_params() (5.9.24).  Only an inter frame carries it, and only a
++ * reference with a transform of its own writes that transform. */
++static void
++dmd_av1_put_global_motion_params(struct dmd_bitwriter *bw,
++                                 const VADecPictureParameterBufferAV1 *p,
++                                 const int32_t *prior_gm)
++{
++    for (int ref = 0; ref < 7; ref++) {
++        const int type = (int)p->wm[ref].wmtype;
++
++        dmd_bw_put_flag(bw, type != DMD_GM_IDENTITY);
++        if (type == DMD_GM_IDENTITY)
++            continue;
++
++        if (type >= DMD_GM_ROTZOOM) {
++            dmd_bw_put_flag(bw, 1);                    /* is_rot_zoom */
++        } else {
++            dmd_bw_put_flag(bw, 0);                    /* is_rot_zoom */
++            dmd_bw_put_flag(bw, type == DMD_GM_TRANSLATION);  /* is_translation */
++        }
++
++        if (type >= DMD_GM_ROTZOOM) {
++            dmd_av1_put_gm_param(bw, p, prior_gm, type, ref, 2);
++            dmd_av1_put_gm_param(bw, p, prior_gm, type, ref, 3);
++            if (type == DMD_GM_AFFINE) {
++                dmd_av1_put_gm_param(bw, p, prior_gm, type, ref, 4);
++                dmd_av1_put_gm_param(bw, p, prior_gm, type, ref, 5);
++            }
++        }
++        if (type >= DMD_GM_TRANSLATION) {
++            dmd_av1_put_gm_param(bw, p, prior_gm, type, ref, 0);
++            dmd_av1_put_gm_param(bw, p, prior_gm, type, ref, 1);
++        }
++    }
++}
++
+ static void put_uncompressed_header(struct dmd_bitwriter *bwp,
+                                     const VADecPictureParameterBufferAV1 *p,
+                                     uint8_t refresh_frame_flags,
+                                     const uint8_t *ref_order_hints,
++                                    const int32_t *prior_gm,
+                                     unsigned tile_size_bytes)
+ {
+     /* struct dmd_bitwriter is a value type: buf points to the caller's
+@@ -1079,16 +1299,10 @@ static void put_uncompressed_header(struct dmd_bitwriter *bwp,
+         dmd_bw_put_flag(&bw, (int)p->mode_control_fields.bits.reduced_tx_set_used);
+     }
+ 
+-    /* global_motion_params() (5.9.24): write is_global for each reference on
+-     * inter frames.  VA-API supplies transform parameters in wm[], but
+-     * encoding them back requires the complete differential coding and
+-     * reference projection logic.  Write is_global=0 (IDENTITY) for every
+-     * reference instead; the known simplification loses global-motion
+-     * compensation and is documented at the end of this file. */
+-    if (!intra_only) {
+-        for (int i = 0; i < 7; i++)
+-            dmd_bw_put_flag(&bw, 0);     /* is_global[LAST+i] = 0 */
+-    }
++    /* global_motion_params() (5.9.24): an inter frame codes one transform per
++     * reference, each parameter relative to the primary reference frame's. */
++    if (!intra_only)
++        dmd_av1_put_global_motion_params(&bw, p, prior_gm);
+ 
+     /* film_grain_params() (5.9.30): the section is absent when the sequence
+      * header's film_grain_params_present is zero.  Mirror that condition here. */
+@@ -1116,12 +1330,13 @@ static size_t build_frame_header_obu(const VADecPictureParameterBufferAV1 *p,
+                                      size_t *body_len_out,
+                                      uint8_t refresh_frame_flags,
+                                      const uint8_t *ref_order_hints,
++                                     const int32_t *prior_gm,
+                                      unsigned tile_size_bytes)
+ {
+     struct dmd_bitwriter bw;
+     dmd_bw_init(&bw, body, body_cap);
+     put_uncompressed_header(&bw, p, refresh_frame_flags, ref_order_hints,
+-                            tile_size_bytes);
++                            prior_gm, tile_size_bytes);
+ 
+     if (obu_type == DMD_OBU_FRAME)
+         dmd_av1_byte_align(&bw);      /* zero padding only, no marker bit */
+@@ -1138,6 +1353,7 @@ size_t dmd_av1_build_frame(const void *pic_v,
+                            const struct dmd_av1_tile *tiles, int num_tiles,
+                            uint8_t refresh_frame_flags,
+                            const uint8_t *ref_order_hints,
++                           const int32_t *prior_gm,
+                            unsigned char *out, size_t out_cap)
+ {
+     const VADecPictureParameterBufferAV1 *p = pic_v;
+@@ -1154,7 +1370,7 @@ size_t dmd_av1_build_frame(const void *pic_v,
+     if (build_frame_header_obu(p, DMD_OBU_FRAME,
+                               fh, sizeof(fh), &fh_len,
+                               refresh_frame_flags,
+-                              ref_order_hints,
++                              ref_order_hints, prior_gm,
+                               tile_size_bytes) == 0)
+         return 0;
+     /* tile_group_obu() payload (specification 5.11.1):
+diff --git a/src/gallium/frontends/va/av1_bitstream.h b/src/gallium/frontends/va/av1_bitstream.h
+index d7b7d9d..c4de06b 100644
+--- a/src/gallium/frontends/va/av1_bitstream.h
++++ b/src/gallium/frontends/va/av1_bitstream.h
+@@ -34,6 +34,7 @@
+ #ifndef DMD_AV1_BITSTREAM_H
+ #define DMD_AV1_BITSTREAM_H
+ 
++#include <stdbool.h>
+ #include <stddef.h>
+ #include <stdint.h>
+ 
+@@ -148,8 +149,21 @@ size_t dmd_av1_build_frame(const void *pic,
+                            const struct dmd_av1_tile *tiles, int num_tiles,
+                            uint8_t refresh_frame_flags,
+                            const uint8_t *ref_order_hints,
++                           const int32_t *prior_gm,
+                            unsigned char *out, size_t out_cap);
+ 
++/* True when every transform this picture carries can be written into a rebuilt
++ * frame header: the decoder reconstructs each parameter as (coded << shift) +
++ * round, so a value off that grid, or one outside the coded range, is a picture
++ * this rebuild cannot express - and one it must refuse rather than write with
++ * an identity in its place, because the decoder reads the tile data of a
++ * reference differently depending on the transform's type (a translated
++ * reference keeps its subpel-filter bits, a warped one drops the motion mode).
++ * frame_type and allow_high_precision_mv are the descriptor's (PIC_INFO);
++ * wmtype and wmmat are one wm[] entry (VAAV1TransformationType). */
++bool dmd_av1_gm_expressible(unsigned frame_type, unsigned allow_high_precision_mv,
++                            unsigned wmtype, const int32_t *wmmat);
++
+ /* Build an OBU_FRAME_HEADER carrying show_existing_frame for a reference
+  * slot.  The synthetic sequence header emitted by the bridge does not carry
+  * frame IDs, timing information, or a decoder model, so the payload consists
+diff --git a/src/gallium/frontends/va/tva_bridge.c b/src/gallium/frontends/va/tva_bridge.c
+index e739675..323776e 100644
+--- a/src/gallium/frontends/va/tva_bridge.c
++++ b/src/gallium/frontends/va/tva_bridge.c
+@@ -564,6 +564,16 @@ struct tva_codec {
+      * skipModeAllowed the way the decoder will.  Zero for a slot no picture
+      * has refreshed yet, as a decoder starts. */
+     uint8_t av1_ref_hint[8];
++    /* The reference map the last descriptor carried: the slot state *before*
++     * that picture's own refresh.  The slots that differ between two
++     * consecutive maps are the ones the earlier picture refreshed, which is
++     * refresh_frame_flags - a field VA-API does not carry. */
++    struct pipe_video_buffer *av1_ref_map[8];
++    /* The global motion each slot's picture carries (its own 7 transforms of 6
++     * parameters), which the next picture's header codes its transforms
++     * against.  set[] is false for a slot no picture has refreshed yet. */
++    int32_t av1_gm[8][7][6];
++    bool av1_gm_set[8];
+     struct tva_av1_frame av1_pending;
+ 
+     bool broken;                  /* session error, further decodes fail */
+@@ -3905,11 +3915,27 @@ tva_av1_to_va_picture(const struct pipe_av1_picture_desc *src,
+      * 10-bit stream written into an 8-bit surface. */
+     if (p->bit_depth_idx != 0)
+         return false;
++
++    for (unsigned i = 0; i < 7; i++) {
++        dst->wm[i].wmtype = p->wm[i].wmtype;
++        dst->wm[i].invalid = p->wm[i].invalid;
++        memcpy(dst->wm[i].wmmat, p->wm[i].wmmat, sizeof(dst->wm[i].wmmat));
++    }
+     /* The rebuilt sequence header does not offer superres (enable_superres 0):
+      * a frame that scales its coded width would have to carry a coded_denom the
+      * rebuilt header has no room for, so it is refused here instead. */
+     if (p->pic_info_fields.use_superres)
+         return false;
++    /* A transform off the coding grid is the third thing this rebuild cannot
++     * write.  Refuse the picture here, on the client's own vaEndPicture: a
++     * stream the rebuild cannot express has to cost the client one frame, not
++     * a session that stalls until its drain intervals run out. */
++    for (unsigned i = 0; i < 7; i++) {
++        if (!dmd_av1_gm_expressible(p->pic_info_fields.frame_type,
++                                    p->pic_info_fields.allow_high_precision_mv,
++                                    p->wm[i].wmtype, p->wm[i].wmmat))
++            return false;
++    }
+     dst->bit_depth_idx = p->bit_depth_idx;
+     dst->matrix_coefficients = p->matrix_coefficients;
+     dst->seq_info_fields.fields.still_picture = 0;
+@@ -4120,16 +4146,21 @@ tva_av1_normalize_picture(struct tva_codec *c,
+     }
+ }
+ 
++/* The slots whose contents differ between two consecutive reference maps.
++ * A decoder is given the map as it stands *before* the picture it describes,
++ * so the delta with the next picture's map is exactly the slots the earlier
++ * picture refreshed - refresh_frame_flags, which VA-API does not carry and
++ * which only the next descriptor can reveal.  Comparing surface identities
++ * instead answers the same for ordinary streams but also matches a slot that
++ * has held the same surface since an earlier refresh. */
+ static uint8_t
+-tva_av1_refresh_mask(const struct pipe_av1_picture_desc *next,
+-                     const struct pipe_video_buffer *target)
++tva_av1_refresh_mask(struct pipe_video_buffer *const *before,
++                     struct pipe_video_buffer *const *after)
+ {
+-    if (!next || !target)
+-        return 0;
+-
+     uint8_t mask = 0;
++
+     for (unsigned i = 0; i < 8; i++) {
+-        if (next->ref[i] == target)
++        if (before[i] != after[i])
+             mask |= (uint8_t)(1u << i);
+     }
+     return mask;
+@@ -4146,8 +4177,13 @@ tva_av1_note_refresh(struct tva_codec *c, const struct tva_av1_picture *pic)
+                      pic->picture.pic_info_fields.bits.show_frame;
+     const unsigned mask = key ? 0xffu : pic->refresh_frame_flags;
+     for (unsigned i = 0; i < 8; i++) {
+-        if (mask & (1u << i))
+-            c->av1_ref_hint[i] = (uint8_t)pic->picture.order_hint;
++        if (!(mask & (1u << i)))
++            continue;
++        c->av1_ref_hint[i] = (uint8_t)pic->picture.order_hint;
++        for (unsigned ref = 0; ref < 7; ref++)
++            memcpy(c->av1_gm[i][ref], pic->picture.wm[ref].wmmat,
++                   sizeof(c->av1_gm[i][ref]));
++        c->av1_gm_set[i] = true;
+     }
+ }
+ 
+@@ -4290,10 +4326,20 @@ tva_av1_send_pending(struct tva_codec *c)
+             VADecPictureParameterBufferAV1 shown = pic->picture;
+             if (!shown.pic_info_fields.bits.show_frame)
+                 shown.pic_info_fields.bits.show_frame = 1;
++            /* The transforms are coded against the frame this picture loads
++             * its entropy context from; PRIMARY_REF_NONE (7) and a slot no
++             * picture has refreshed both mean the decoder's defaults. */
++            const int32_t *prior_gm = NULL;
++            if (pic->picture.primary_ref_frame < 7) {
++                const unsigned slot =
++                    pic->picture.ref_frame_idx[pic->picture.primary_ref_frame];
++                if (c->av1_gm_set[slot])
++                    prior_gm = c->av1_gm[slot][0];
++            }
+             n = dmd_av1_build_frame(&shown, pic->tiles,
+                                     (int)pic->tile_count,
+                                     pic->refresh_frame_flags,
+-                                    c->av1_ref_hint,
++                                    c->av1_ref_hint, prior_gm,
+                                     unit + unit_len, unit_cap - unit_len);
+         }
+         if (!n) {
+@@ -4319,11 +4365,12 @@ tva_av1_send_pending(struct tva_codec *c)
+             unit_len += n;
+         }
+         if (pic->pending) {
+-            /* A hidden frame itself has no output.  Its synthetic
+-             * show_existing_frame is sent as the following temporal unit,
+-             * matching the layout emitted by real AV1 streams and the
+-             * input expected by Pixel's C2 decoder. */
+-            const uint64_t output_unit = c->next_unit + 1 + (hidden && !inline_output ? 1 : 0);
++            /* Which submitted unit produces this picture's output: its own,
++             * unless it went out as the encoder wrote it - hidden - and the
++             * show_existing_frame appended to that same unit is what the
++             * decoder presents.  A rebuilt picture is submitted shown, so it
++             * produces its own output and needs no second unit. */
++            const uint64_t output_unit = c->next_unit + 1 + (inline_output ? 1 : 0);
+             if (output_unit > UINT32_MAX) {
+                 free(unit);
+                 tva_mark_broken(c);
+@@ -4890,8 +4937,19 @@ hevc_csd_done:
+         if (frame->valid && frame->picture_count) {
+             struct tva_av1_picture *previous =
+                 &frame->pictures[frame->picture_count - 1];
+-            previous->refresh_frame_flags = tva_av1_refresh_mask(av1,
+-                                                                  previous->target);
++            previous->refresh_frame_flags =
++                tva_av1_refresh_mask(c->av1_ref_map, av1->ref);
++        }
++        memcpy(c->av1_ref_map, av1->ref, sizeof(c->av1_ref_map));
++        /* A shown picture closes the temporal unit, but the slot it refreshes is
++         * only visible in the next picture's reference map.  The references
++         * gathered so far have theirs, so they are sent now; the shown picture
++         * stays pending for one more descriptor - one packet, which is the
++         * least a mask can cost - and the boundary flush above sends it. */
++        if (show_frame && frame->picture_count &&
++            tva_av1_flush_pending(c, false)) {
++            c->acc_len = 0;
++            return -1;
+         }
+         if (boundary) {
+             TVA_TRACE("AV1 group flush before show frame: pictures=%u",
+@@ -4983,12 +5041,12 @@ hevc_csd_done:
+              * daemon units.  Reserve the sequence number this picture will
+              * receive within the accumulated temporal unit; the normal path
+              * keeps one sequence number for the whole group. */
+-            uint64_t pending_seq = c->next_unit + 1;
+-            if (tva_av1_output_hidden())
+-                pending_seq = c->next_unit + frame->picture_count;
+-            else if (tva_av1_synthetic_show_existing() ||
+-                     tva_av1_inline_show_existing())
+-                pending_seq = 0; /* assigned when the group is flushed */
++            /* The unit this picture will be submitted as: the ones already in
++             * the group go first, and one picture is one unit.  Naming it here
++             * rather than at the flush lets a client that waits for the picture
++             * before it sends the next descriptor be answered by the drain
++             * instead of waiting on a sequence number nothing owns. */
++            uint64_t pending_seq = c->next_unit + frame->picture_count;
+             if (pending_seq > UINT32_MAX) {
+                 FREE(fence);
+                 tva_av1_pending_clear(frame);
+@@ -5042,10 +5100,7 @@ hevc_csd_done:
+             tva_av1_synthetic_show_existing() ||
+             tva_av1_inline_show_existing())
+             last_vcl = pending && pending->unit_seq ? pending->unit_seq :
+-                       (uint32_t)(c->next_unit + 1);
+-        if (show_frame && tva_av1_flush_pending(c, false))
+-            return -1;
+-    } else {
++                       (uint32_t)(c->next_unit + 1);    } else {
+         /* Chromium splits VP9 superframes into individual pictures.  Hidden
+          * reference pictures must reach MediaCodec, but they do not produce
+          * an output buffer.  Reserving a pending entry for them would leave a

@@ -1590,3 +1590,73 @@ sh linux/hwvideo/av1-units-decode.sh yt398.mp4 yt398
 The clip is fetched on the host with `yt-dlp -f 398 --download-sections '*0-25'` (1280x720) or `-f 397`
 (854x480) from any public video; the bridge sees the same bitstream the browser does.
 
+## Round 58: the masks and the transforms - YouTube's AV1 decodes (Mesa xdesk13)
+
+Round 54 left one gap: `refresh_frame_flags` is not in the VA descriptor, the mask was inferred from the *next*
+picture's reference map, and the picture that closes a temporal unit - the shown one, the one the client displays -
+was flushed before that map existed, so it always went out with mask 0.  Every picture after it then loaded its
+entropy context from a slot holding a different frame and was refused.  Behind that sat a second fault with the same
+shape: what a rebuilt frame header must carry that VA-API does not hand over.
+
+| what the rebuild wrote | what the decoder did |
+|---|---|
+| the shown picture's `refresh_frame_flags` as 0 | the slot the encoder wrote never got the picture, so the next frame that loads CDFs from it decoded against another frame and was rejected |
+| `global_motion_params()` as the identity for every reference | a GLOBALMV block of a *translation* reference keeps its subpel-filter bits in the tile data, and one of a *warped* transform skips the motion mode: the identity makes the decoder read every tile after that block one field off |
+
+Measured on the units the bridge submits (`av1-units.sh` + `av1-units-decode.sh`, decoded with dav1d on the host):
+
+| stream | xdesk11 | xdesk12 | xdesk13 |
+|---|---|---|---|
+| YouTube av01 1280x720 60 fps | 1 of 22 frames | 7 of 8, then refused | **32 of 32, no error**, 16 of 16 shown pictures byte-identical |
+| YouTube av01 854x480 30 fps | 1 of 46 frames | 1 of 32 | **32 of 32, no error**, 17 of 18 shown pictures byte-identical |
+| SVT-AV1 1080p / 360p | 30 of 30 | 30 of 30 | **29 of 29, no error** |
+
+`refresh_frame_flags` is the delta of two consecutive reference maps: the decoder is given the map as it stands
+*before* the picture it describes, so the slots that differ in the next picture's map are exactly the ones this one
+refreshed.  Only the closing picture of a temporal unit is a problem - its map is in the next packet - so it stays
+pending for one descriptor and the boundary flush sends it: one packet of latency, which is the least an exact mask
+can cost, and the client is never asked to wait for a picture the daemon has not been given.
+
+`global_motion_params()` (5.9.24) is written from the descriptor's `wm[]`: one transform per reference, each
+parameter coded against the same parameter of the frame the picture loads its entropy context from, through the
+recentering and `primitive_subexpfin()` the syntax uses.  The bridge therefore tracks the transform each reference
+slot holds, as it already tracked order hints, and a picture whose transform does not fit the coding grid is refused
+in `tva_av1_to_va_picture()` - the client's own `vaEndPicture` fails on that picture.
+
+The rebuild now reproduces the stream rather than approximating it: for every picture the encoder shows, the rebuilt
+`OBU_FRAME` is byte-identical to the encoder's - header, transforms, restoration parameters and tiles.  The one
+854x480 picture that differs is the key frame and one bit, `force_integer_mv`, where the client's descriptor says 1
+and the stream says 0; the bridge writes the client's value, and nothing else in that header differs.
+
+A stream the rebuild cannot express still costs one frame.  The 10-bit lab clip is turned away on its first picture -
+`AV1 picture refused: profile=0 depth=1`, 2.2 ms after the client's first packet, no access unit submitted - which is
+the path an inexpressible transform takes too.
+
+Streams that use neither restoration nor warped motion carry a few zero bits per frame that the encoder does not
+write, because the rebuilt sequence header advertises both capabilities (round 54: YouTube's key frame restores
+nothing while its inter frames do).  The lab clips' headers are one byte longer than the encoder's for that reason;
+their pictures are bit-identical.
+
+### What to rebuild, in order
+
+1. **The one Mesa (xdesk13)** - `sh linux/hwvideo/build-mesa.sh out`: 24 patches on `b84f02a451`, 91 entries
+   (`check-mesa-filelist.sh`), the same packages as xdesk12 (`check-mesa-depends.sh`: 24 of 24).  The tarball built
+   for this round is `sha256 85ceebae3da60dcb50b607ca34a59630ba781a10488f05305bb04b362b263308`.
+2. **xdesk-gpu's Mesa pin** - `MESA_ID`/`MESA_URL`/`MESA_SHA` after the release is published; this tree does not bump
+   xdesk-core itself.
+3. **The APK - nothing.**
+
+### Reproducing it
+
+```
+# on the phone, over SSH: the units the bridge builds for a clip, from an unpacked tarball
+sh /home/xdesk/cbt/r58/av1-units.sh ~/cbt/r54/yt398.mp4 yt398 ~/cbt/r58/m13rel
+
+# on the host: decode them and check them against the clip
+sh linux/hwvideo/av1-units-decode.sh yt398.mp4 yt398
+```
+
+`av1-units-decode.sh` fails when the decoder refuses a frame and notes the pictures the clip never displays (the
+rebuild submits a hidden reference as a shown picture, so those have no output to compare with).  A stream whose
+pictures decode but are wrong is caught by the byte comparison above, which is a measurement, not a check.
+
