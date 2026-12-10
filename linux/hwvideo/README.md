@@ -1838,12 +1838,16 @@ The real decoder's half, which is what the desktop session can answer:
 sh /home/xdesk/cbt/r49/desk.sh     # Chrome and Firefox on YouTube: Qin per second, Drop, Render
 ```
 
-## Round 75: the frames a stream shows through show_existing_frame (Mesa xdesk16)
+## Round 75: the frames a stream shows through show_existing_frame (Mesa xdesk18)
 
 Chrome's AV1 juddered on xdesk15, and the daemon's own numbers said why: `c2.qti.av1.decoder` counted `Qin:150`
 per 5 s and `DQout:77` - thirty pictures in, fifteen out, for a 30 fps stream.  On xdesk11-13 the same counters read
 150 and 150.  Round 68 had just stopped the bridge appending a `show_existing_frame` to a hidden picture, and that is
 exactly what took the half away.
+
+(The brief for this round named the build xdesk16.  stream/cefgl's "no Chromium-only drirc entry" landed as xdesk17
+while this round's patch was in the tree, so the series that carries both is xdesk18 - `849b5f2a`, which says the same
+thing.)
 
 ### What the half is
 
@@ -1900,14 +1904,14 @@ behaves like the vendor decoder: it answers a unit only when that unit shows a p
 with the unit index it answered.  So a run says *which* picture reached *which* surface, and a picture whose output
 was recorded one unit off shows up as its neighbour's number.
 
-`av1-clients.sh` runs both client shapes and five checks; the fifth is new.  Against the xdesk16 tarball unpacked in
+`av1-clients.sh` runs both client shapes and five checks; the fifth is new.  Against the xdesk18 tarball unpacked in
 the lab VM (llvmpipe over `vgem`/`vkms`), yt480's whole 975-picture stream:
 
 ```
 PASS tile-units: every unit carries the encoder's own refreshes
-PASS tile groups, waiting client: done: 949 frames in 309.7 ms = 3063.86 fps (stream 30.000 fps) PASS
+PASS tile groups, waiting client: done: 949 frames in 248.0 ms = 3827.32 fps (stream 30.000 fps) PASS
 PASS obu-units: every unit is the client's own OBU, and every displayed picture asks for its output
-PASS OBUs, waiting client: done: 975 of 975 pictures in 401.0 ms = 2431.37 fps PASS, worst gap 2.5 ms
+PASS OBUs, waiting client: done: 975 of 975 pictures in 254.9 ms = 3824.78 fps PASS, worst gap 0.8 ms
 PASS OBUs, every displayed picture: 949 of 949 displayed pictures (975 of 975 submitted) PASS
 ```
 
@@ -1927,9 +1931,10 @@ descriptors, and a fixture's answers change which surfaces the client recycles.
 
 ### What to rebuild, in order
 
-1. **The one Mesa (xdesk16)** - `sh linux/hwvideo/build-mesa.sh out`: 27 patches on `b84f02a451`, 91 entries
-   (`check-mesa-filelist.sh`), the same packages as xdesk15 (`check-mesa-depends.sh`: 24 of 24).  The tarball built
-   for this round is `sha256 1f4726baa4a86588be95c689a16b7b136ee3d7094b1fdd6e25f6ca64a4b51330`.
+1. **The one Mesa (xdesk18)** - `sh linux/hwvideo/build-mesa.sh out`: 26 patches on `b84f02a451` (it is xdesk17 plus
+   this round's patch), 91 entries (`check-mesa-filelist.sh`), the same packages as xdesk15 (`check-mesa-depends.sh`:
+   24 of 24).  The tarball built for this round is
+   `sha256 433c6bf3de2f0cd5ee7d80bf784d61a21171b23eed0e01441d2b50ba0f52c89b`.
 2. **xdesk-gpu's Mesa pin** - after the release is published; this tree does not bump xdesk-core itself.
 3. **The APK - nothing.**
 
