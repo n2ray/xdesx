@@ -146,6 +146,20 @@ static size_t frame_size(uint32_t width, uint32_t height, uint32_t format)
     return format == V4L2_PIX_FMT_YUYV ? (size_t)width * height * 2 : (size_t)width * height * 3 / 2;
 }
 
+/* A format as this device hands it over: the size and the format it carries, and the line and frame lengths that
+ * follow from them. */
+static void fill_pix(struct v4l2_format *f, unsigned width, unsigned height, uint32_t format)
+{
+    f->fmt.pix.width = width;
+    f->fmt.pix.height = height;
+    f->fmt.pix.pixelformat = format;
+    f->fmt.pix.field = V4L2_FIELD_NONE;
+    f->fmt.pix.bytesperline = width * (format == V4L2_PIX_FMT_YUYV ? 2 : 1);
+    f->fmt.pix.sizeimage = (uint32_t)frame_size(width, height, format);
+    f->fmt.pix.colorspace = V4L2_COLORSPACE_JPEG;
+    f->fmt.pix.priv = 0;
+}
+
 /* One buffer of the ring: the frame, rounded up to a page, since mmap() takes page-aligned offsets */
 static size_t slot_size(uint32_t width, uint32_t height, uint32_t format)
 {
@@ -430,7 +444,7 @@ static int32_t answer(struct session *s, uint32_t cmd, uint8_t *p, uint32_t leng
         memset(cap, 0, sizeof *cap);
         snprintf((char *)cap->driver, sizeof cap->driver, "xdesk");
         snprintf((char *)cap->card, sizeof cap->card, "%s", c->name);
-        snprintf((char *)cap->bus_info, sizeof cap->bus_info, "xdesk");
+        snprintf((char *)cap->bus_info, sizeof cap->bus_info, "xdesk:%d", s->node);
         cap->version = 6 << 16; /* 6.0.0: what libv4l's and v4l2-ctl's checks read */
         cap->capabilities = V4L2_CAP_VIDEO_CAPTURE | V4L2_CAP_STREAMING | V4L2_CAP_DEVICE_CAPS;
         cap->device_caps = V4L2_CAP_VIDEO_CAPTURE | V4L2_CAP_STREAMING;
@@ -447,38 +461,39 @@ static int32_t answer(struct session *s, uint32_t cmd, uint8_t *p, uint32_t leng
         *reply = length;
         return 0;
     }
-    case VIDIOC_G_FMT:
-    case VIDIOC_S_FMT:
-    case VIDIOC_TRY_FMT: {
+    case VIDIOC_G_FMT: {
         if (length != sizeof(struct v4l2_format)) return -EINVAL;
         struct v4l2_format *f = (void *)p;
         if (f->type != V4L2_BUF_TYPE_VIDEO_CAPTURE) return -EINVAL;
-        if (cmd != VIDIOC_G_FMT) {
-            /* The app fits whatever a program asks for into the size it names, so any size this device can carry
-             * is one it has; what ENUM_FRAMESIZES lists is the camera's own. */
-            if (f->fmt.pix.pixelformat != V4L2_PIX_FMT_NV12 && f->fmt.pix.pixelformat != V4L2_PIX_FMT_YUYV)
-                f->fmt.pix.pixelformat = V4L2_PIX_FMT_NV12;
-            if (f->fmt.pix.width < 2) f->fmt.pix.width = 2;
-            if (f->fmt.pix.height < 2) f->fmt.pix.height = 2;
-            if (f->fmt.pix.width > 8192) f->fmt.pix.width = 8192;
-            if (f->fmt.pix.height > 8192) f->fmt.pix.height = 8192;
-            f->fmt.pix.width &= ~1u;
-            f->fmt.pix.height &= ~1u;
-            if (cmd == VIDIOC_S_FMT) {
-                s->width = f->fmt.pix.width;
-                s->height = f->fmt.pix.height;
-                s->format = f->fmt.pix.pixelformat;
-                if (!s->streaming && s->buffers) ring_size(s, s->buffers);
-            }
+        fill_pix(f, s->width, s->height, s->format);
+        *reply = length;
+        return 0;
+    }
+    case VIDIOC_S_FMT:
+    case VIDIOC_TRY_FMT: {
+        /* The app fits whatever a program asks for into the size it names, so any size this device can carry is one
+         * it has; what ENUM_FRAMESIZES lists is the camera's own. A format it does not carry is refused, not
+         * substituted: a program that asks what the device can do (Firefox builds its whole list of sizes out of
+         * TRY_FMT, and reads a substituted format as one the camera has) would then ask to stream a format that
+         * never comes. And the answer is the request as it would be applied - the session's own format is G_FMT's,
+         * so asking about 640x480 here says 640x480, not whatever a stream is set to now. */
+        if (length != sizeof(struct v4l2_format)) return -EINVAL;
+        struct v4l2_format *f = (void *)p;
+        if (f->type != V4L2_BUF_TYPE_VIDEO_CAPTURE) return -EINVAL;
+        uint32_t format = f->fmt.pix.pixelformat;
+        if (format != V4L2_PIX_FMT_NV12 && format != V4L2_PIX_FMT_YUYV) return -EINVAL;
+        unsigned width = f->fmt.pix.width, height = f->fmt.pix.height;
+        if (width < 2) width = 2;
+        if (height < 2) height = 2;
+        if (width > 8192) width = 8192;
+        if (height > 8192) height = 8192;
+        fill_pix(f, width & ~1u, height & ~1u, format);
+        if (cmd == VIDIOC_S_FMT) {
+            s->width = f->fmt.pix.width;
+            s->height = f->fmt.pix.height;
+            s->format = format;
+            if (!s->streaming && s->buffers) ring_size(s, s->buffers);
         }
-        f->fmt.pix.width = s->width;
-        f->fmt.pix.height = s->height;
-        f->fmt.pix.pixelformat = s->format;
-        f->fmt.pix.field = V4L2_FIELD_NONE;
-        f->fmt.pix.bytesperline = s->width * (s->format == V4L2_PIX_FMT_YUYV ? 2 : 1);
-        f->fmt.pix.sizeimage = (uint32_t)frame_size(s->width, s->height, s->format);
-        f->fmt.pix.colorspace = V4L2_COLORSPACE_JPEG;
-        f->fmt.pix.priv = 0;
         *reply = length;
         return 0;
     }
@@ -635,6 +650,10 @@ static struct session *session_open(int node)
     if (next_id > 999999) next_id = 1;
     s->node = node;
     s->pending = -1;
+    /* No ring yet. Not 0, which is a descriptor like any other: ring_make() closes the session's old ring, and with 0
+     * it closed the service's own stdin, then every later memfd came back as 0 as well - so each session's ring was
+     * the same descriptor, and the one a program had mapped was the one another session truncated. */
+    s->ring = -1;
     s->width = cameras[node].count ? cameras[node].sizes[0].width : 1280;
     s->height = cameras[node].count ? cameras[node].sizes[0].height : 720;
     s->format = V4L2_PIX_FMT_NV12;
