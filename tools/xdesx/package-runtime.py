@@ -130,7 +130,12 @@ with zipfile.ZipFile(assets/"runtime.zip","w",zipfile.ZIP_DEFLATED) as z:
         "XDesk · xdesx · Termux:X11 · Termux Packages · X.Org / glamor · Xfce",
         "termux_on_dex — PietroCav501 · libinput · scrcpy — Genymobile",
         "Android Open Source Project · AndroidX / Jetpack · Kotlin · AndroidSVG · Shizuku · libadb-android · LSPosed HiddenApiBypass",
-        "Rootshell VNC — Rootshell LLC / Kit Knox · Sill — Noah Saffer · Sall — n2ray",
+        # The Mac screen-sharing session runs on Rootshell's MIT control records and sends its pointer and key
+        # messages in Rootshell's two formats: name the parts, not just the project, and say where the text is.
+        "Rootshell VNC — Rootshell LLC / Kit Knox (MIT): the encrypted control records of the Mac session, and its\n"
+        "pointer and key messages. That licence's text is share/licenses/rootshell-vnc-MIT.txt, next to every other\n"
+        "bundled third-party licence text",
+        "Sill — Noah Saffer · Sall — n2ray",
         "Burrow · Ubuntu / Debian · Mesa (Freedreno, Turnip, Zink) · lfdevs · termux-va · PulseAudio · OpenSSH · XTerm · Mousepad",
         "Fonts: the phone's own (Noto Sans CJK, the vendor's UI font)",
         "Android / JVM\n" + os.environ.get("XDESX_ANDROID_LIBRARIES","AndroidX · Kotlin · kotlinx.coroutines"),
@@ -138,6 +143,7 @@ with zipfile.ZipFile(assets/"runtime.zip","w",zipfile.ZIP_DEFLATED) as z:
         "Termux / Bionic\n" + " · ".join(sorted(selected)),
     ]
     z.writestr("share/xdesx/credits.txt", "\n\n".join(credits)+"\n")
+    z.write(ROOT/"LICENSES/rootshell-vnc-MIT.txt","share/licenses/rootshell-vnc-MIT.txt")
     z.write(anchor,"guest/im-vte-anchor.so")
     theme.write(z)
     z.write(ROOT/"tools/xdesx/art/settings.png","share/xdesx/settings.png")
