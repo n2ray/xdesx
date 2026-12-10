@@ -1663,3 +1663,96 @@ sh linux/hwvideo/av1-units-decode.sh yt398.mp4 yt398
 rebuild submits a hidden reference as a shown picture, so those have no output to compare with).  A stream whose
 pictures decode but are wrong is caught by the byte comparison above, which is a measurement, not a check.
 
+## Round 64: the picture that closes a temporal unit (Mesa xdesk14)
+
+xdesk13 rebuilt YouTube's AV1 exactly and Firefox still showed one picture every five seconds (`Qin:1` per drain
+interval in the daemon's stats).  The reason was a scheduling choice, not a header field: a picture's
+`refresh_frame_flags` is only visible in the *next* descriptor's reference map, so the picture that closes a temporal
+unit - the one the encoder shows, the one the client displays - was held until that descriptor arrived.  It never
+arrived: a client that waits for the picture before it sends the next packet (Firefox syncs and exports the VA
+surface; mpv's `hwdec=vaapi` maps it) waits on a fence for a picture the daemon had not been given yet, so the frame
+only appeared when the drain interval expired - five seconds, one picture.
+
+Measured with a daemon that answers every access unit at once (`va-stub-frames.py`, new) and the probe in that
+client's shape (`DEC_SYNC`+`DEC_EXPORT`: sync and export each picture before the next packet):
+
+| stream | xdesk13 | xdesk14 |
+|---|---|---|
+| YouTube 1280x720 60 fps (yt398) | **0.30 fps** - 6 pictures in 20.1 s, one per drain interval | **1370 fps** - 600 pictures in 438 ms |
+| YouTube 854x480 30 fps (yt480) | **0.35 fps** - 33 pictures in 95.2 s, the probe's own timeout | **1876 fps** - 600 pictures in 320 ms |
+
+Those numbers are the bridge's ceiling, not the decoder's: the fixture answers instantly, so what they say is that the
+bridge no longer limits a client that waits - 20x the stream's own rate instead of 1/200th of it.  The half only the
+desktop can answer is the real decoder's throughput under the extra submission (below); `fps.sh` is the check.
+
+The picture now goes out the moment its own descriptor arrives, without the refresh - what the client waits for is the
+pixels, not the slots - and the refresh is applied by submitting the same picture once more, *hidden*, as soon as the
+next map names it.  A hidden submission produces no output buffer, so the client's frame count is unchanged; what it
+spends is one extra picture decode per temporal unit that closes with a refreshing shown picture (yt398: 47 units for
+32 pictures, yt480: 48 for 32).  Streams whose shown pictures refresh nothing - both SVT-AV1 lab clips - see no extra
+submission at all.
+
+### Why the mask is not simply known
+
+`refresh_frame_flags` is not in VA-API's AV1 descriptor: `VADecPictureParameterBufferAV1` (VA-API 2.23 and libva
+master) carries `primary_ref_frame` and `order_hint` and no refresh mask, and the descriptor's `ref_frame_map[]` is
+the slot state *before* its own picture.  It is not a function of the frame header either, so the next map is the only
+source: over 400 pictures of yt398, aom's first-free-slot rule predicts the encoder's slot for 269 of them, and
+"oldest/youngest slot" for 20 and 57.  A wrong guess writes the picture into a slot a later picture still reads, which
+is corruption rather than a slow frame - so the picture carries no refresh first and the refresh is applied exactly,
+one descriptor later.
+
+`global_motion_params()` and the rest of the header are unchanged from xdesk13; the transform each slot holds, the
+order hints and the sequence header are tracked exactly as before.
+
+### What the units look like now
+
+`av1-units-refresh.py` (new) walks the captured units against the stream they came from, picture by picture: every
+unit carries the encoder's own fields, a shown inter picture is followed by a hidden submission carrying exactly the
+encoder's `refresh_frame_flags`, and every other picture is submitted with its mask directly.  It reports the two
+field differences that are the client's own values rather than failing on them (the 854x480 key frame's
+`force_integer_mv` and the 1080p clip's `allow_warped_motion`, both from round 58).
+
+| stream | units | pictures | refreshes after the frame | check |
+|---|---|---|---|---|
+| yt398 1280x720 60 fps | 47 | 32 | 15 | PASS |
+| yt480 854x480 30 fps | 48 | 32 | 16 | PASS |
+| SVT-AV1 1080p | 30 | 30 | 0 | PASS |
+| SVT-AV1 360p | 30 | 30 | 0 | PASS |
+
+`av1-units-decode.sh` still passes on all four (32/32/30/30 frames decoded, no decoder error, every frame a picture of
+the clip; the hidden references the rebuild submits shown are reported as notes).
+
+The boundary bookkeeping went away with the fix: a temporal unit's group now only ever holds hidden reference pictures,
+because a shown picture is sent as the unit's last picture instead of waiting in it (`have_show_frame`,
+`hidden_since_show_frame` and the boundary flush are gone).
+
+### What to rebuild, in order
+
+1. **The one Mesa (xdesk14)** - `sh linux/hwvideo/build-mesa.sh out`: 25 patches on `b84f02a451`, 91 entries
+   (`check-mesa-filelist.sh`), the same packages as xdesk13 (`check-mesa-depends.sh`: 24 of 24).  The tarball built
+   for this round is `sha256 fc9f686a0ad4109a9b09b38ea70bc2cbf998593df6e34e35bec5e4fa3f66e084`.
+2. **xdesk-gpu's Mesa pin** - after the release is published; this tree does not bump xdesk-core itself.
+3. **The APK - nothing.**
+
+### Reproducing it
+
+```
+# on the phone, over SSH, with an unpacked tarball: the rate a client that waits for every picture gets
+sh linux/hwvideo/fps.sh /path/to/xdesk14 ~/cbt/r54/yt398.mp4 ~/cbt/r54/yt480.mp4
+
+# the units the bridge builds, and the refreshes they carry
+sh linux/hwvideo/av1-units.sh ~/cbt/r54/yt398.mp4 yt398 40 /path/to/xdesk14
+python3 linux/hwvideo/av1-units-refresh.py yt398.ivf out-yt398     # on the host
+sh linux/hwvideo/av1-units-decode.sh yt398.mp4 yt398
+```
+
+`fps.sh` prints PASS/FAIL per clip against the stream's own rate and exits non-zero on FAIL; the probe's last line is
+the measurement.  The clip's IVF for `av1-units-refresh.py` is `ffmpeg -c copy -f ivf yt398.mp4 yt398.ivf`.
+
+The real decoder's half (the desktop session's own daemon socket is inside the app's sandbox and not reachable over
+SSH):
+
+```
+sh /home/xdesk/cbt/r49/desk.sh     # Firefox on the local clips; read the daemon's stats and render counters
+```
