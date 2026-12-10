@@ -50,6 +50,13 @@ One stream is one open: the camera is opened when a program starts streaming a n
 app's camera list is rebuilt only when the phone's cameras change — Android's availability callback also fires for our
 own open, and rebuilding it there closed and reopened the camera under a running stream.
 
+A session (the state of one program's open node: format, buffers, ring) is freed when the program is done with its
+descriptor: `open()` answers with the ring's memfd, so once the program has closed it the ring is in no process's
+`/proc` any more, and the next `open()` that needs the room lets those go (`reap()`, at most `MAX_SESSIONS` at a
+time). A browser's enumeration opens every camera and closes it again on every pass, and the session a program *is*
+using must never be handed to another open: its `S_FMT`/`STREAMON` would then answer for a different camera — which
+is how a browser ends up opening one camera for both of its listed devices.
+
 Formats: **NV12** and **YUYV**, the two a browser takes without converting, at 30 fps. A size the camera does not
 have is made by fitting the picture into it with black bars; the picture is turned upright for the way the phone's
 screen is turned when the frame is taken, and the camera writes to the GPU when it can (`CameraGl`), so the HAL does
@@ -72,6 +79,10 @@ which reads the timestamp, and with every frame at zero takes them all for the f
 - **OBS, cheese, `ffmpeg -f v4l2 -i /dev/video0 …`, `v4l2-ctl`**: open the node directly.
 - One program streams a camera at a time (`VIDIOC_STREAMON` on a camera another program streams is `EBUSY`, as with a
   camera of its own). The camera is off whenever nothing streams.
+
+What the device tells the app — `start <node> <w> <h> <format>`, `stop <node>` — it writes to its own log as well
+(`/tmp/xdesk-camera.log`, as `xdesk-session` starts it): which camera a program opened is the first thing to look at
+when a browser will not use one of the cameras it lists, and the app's log is the phone's, not the session's.
 
 ## Testing without the app
 
