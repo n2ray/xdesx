@@ -141,8 +141,8 @@
         <activity
             android:name="com.termux.x11.XdesxCarActivity"
             android:label="@string/xdesx_name"
-            android:icon="@drawable/xdesx_car_icon"
-            android:roundIcon="@drawable/xdesx_car_icon"
+            android:icon="@drawable/xdesx_icon"
+            android:roundIcon="@drawable/xdesx_icon"
             android:theme="@android:style/Theme.Material.NoActionBar"
             android:launchMode="singleTask"
             android:taskAffinity=".XDeskCar"

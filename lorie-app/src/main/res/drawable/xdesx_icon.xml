@@ -4,5 +4,5 @@
             <path android:fillColor="#11151C" android:pathData="M24,0h60q24,0 24,24v60q0,24 -24,24h-60q-24,0 -24,-24v-60q0,-24 24,-24z"/>
         </vector>
     </item>
-    <item android:drawable="@drawable/xdesx_car_icon"/>
+    <item android:drawable="@drawable/xdesx_mark"/>
 </layer-list>
