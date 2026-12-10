@@ -1,0 +1,69 @@
+--- a/src/client.c
++++ b/src/client.c
+@@ -3033,6 +3033,33 @@
+     }
+ }
+ 
++/* The insets a client draws its own frame with (_GTK_FRAME_EXTENTS: its shadow and resize borders), as positive widths.
++   xfwm4's frameExtent* helpers return the box those insets leave inside the window; a fullscreen window needs the
++   other direction, which is why these are kept apart from them. */
++static int
++clientFrameExtentLeft (Client *c)
++{
++    return FLAG_TEST (c->flags, CLIENT_FLAG_HAS_FRAME_EXTENTS) ? MAX (0, c->frame_extents[SIDE_LEFT]) : 0;
++}
++
++static int
++clientFrameExtentRight (Client *c)
++{
++    return FLAG_TEST (c->flags, CLIENT_FLAG_HAS_FRAME_EXTENTS) ? MAX (0, c->frame_extents[SIDE_RIGHT]) : 0;
++}
++
++static int
++clientFrameExtentTop (Client *c)
++{
++    return FLAG_TEST (c->flags, CLIENT_FLAG_HAS_FRAME_EXTENTS) ? MAX (0, c->frame_extents[SIDE_TOP]) : 0;
++}
++
++static int
++clientFrameExtentBottom (Client *c)
++{
++    return FLAG_TEST (c->flags, CLIENT_FLAG_HAS_FRAME_EXTENTS) ? MAX (0, c->frame_extents[SIDE_BOTTOM]) : 0;
++}
++
+ void
+ clientUpdateFullscreenSize (Client *c)
+ {
+@@ -3067,10 +3094,14 @@
+             myScreenFindMonitorAtPoint (screen_info, cx, cy, &rect);
+         }
+ 
+-        c->x = rect.x;
+-        c->y = rect.y;
+-        c->width = rect.width;
+-        c->height = rect.height;
++        /* A window that draws its own frame (Chrome, Electron, GTK's shadow) keeps those insets while it is
++           fullscreen, and draws its content inside them: give it the whole screen plus those insets, placed outside
++           it, so what it draws covers the screen and no part of its shadow lands on it. A client that drops them
++           (GTK does, and Chrome does when it fullscreens itself) gets the screen alone. */
++        c->x = rect.x - clientFrameExtentLeft (c);
++        c->y = rect.y - clientFrameExtentTop (c);
++        c->width = rect.width + clientFrameExtentLeft (c) + clientFrameExtentRight (c);
++        c->height = rect.height + clientFrameExtentTop (c) + clientFrameExtentBottom (c);
+     }
+     else
+     {
+--- a/src/events.c
++++ b/src/events.c
+@@ -1819,6 +1819,11 @@
+                 {
+                     clientUpdateTileSize (c);
+                 }
++                else if (FLAG_TEST (c->flags, CLIENT_FLAG_FULLSCREEN))
++                {
++                    /* Where a fullscreen window sits depends on these insets too (clientUpdateFullscreenSize) */
++                    clientUpdateFullscreenSize (c);
++                }
+             }
+         }
+         else if (ev->atom == display_info->atoms[GTK_HIDE_TITLEBAR_WHEN_MAXIMIZED])
