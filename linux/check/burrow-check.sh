@@ -228,7 +228,6 @@ if ! command -v python3 >/dev/null; then
     note "c) no python3 in the guest: the suite needs it and perl (sudo apt install python3 perl)"
 else
     [ -n "$src" ] && [ -d "$src" ] || src=
-    if [ -z "$src" ] && [ -d "$HOME/cbt/security/burrow-tests" ]; then src=$HOME/cbt/security/burrow-tests; fi
     if [ -n "$src" ] && [ -d "$suite" ] && [ "$(cd "$src" && pwd)" = "$(cd "$suite" && pwd)" ]; then
         note "c) the suite directory and XDESK_BURROW_TESTS are the same ($suite): nothing to copy"
         suite=
