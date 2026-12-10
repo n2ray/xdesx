@@ -12,7 +12,9 @@ driver must both decode, and this writes everything the first one says:
 
     OUTDIR/blob.bin    the clip's packets, back to back
     OUTDIR/plan.txt    one line per picture: its frame header's fields, the
-                       packet it belongs to, its own frame OBU, its tiles
+                       packet it belongs to, its own frame OBU, its tiles, and
+                       whether the stream displays that picture (by decoding it
+                       or by a later show_existing_frame)
 
 The frame headers come from ffmpeg's trace_headers, which parses them exactly.
 The OBU layout, the packet boundaries and the frame OBU of each picture are read
@@ -107,6 +109,36 @@ def ivf_packets(path):
     return width, height, packets
 
 
+def display_flags(headers):
+    """Which pictures the stream displays, in decode order.
+
+    A stream shows a picture either by decoding it with show_frame set or - for
+    an alt-ref, and for every other picture a rearranging encoder sends this way
+    - by naming it later in a show_existing_frame.  Both count: the picture has
+    to reach the client's surface in either case, and only the first kind puts
+    it there by itself.  This is what round 75 measured: 431 of yt480's 949
+    shown frames come through show_existing, and they showed nothing at all
+    while the bridge forwarded the hidden pictures they name untouched.
+    """
+    shown = [False] * len(headers)
+    slots = {}
+    for k, h in enumerate(headers):
+        if h.get("show_existing_frame") == "1":
+            slot = int(h.get("frame_to_show_map_idx", "0")) & 7
+            if slot in slots:
+                shown[slots[slot]] = True
+            continue
+        if h.get("show_frame") == "1":
+            shown[k] = True
+        mask = int(h.get("refresh_frame_flags", "0"))
+        if h.get("frame_type") == "0" and h.get("show_frame") == "1":
+            mask = 0xff
+        for s in range(8):
+            if mask & (1 << s):
+                slots[s] = k
+    return shown
+
+
 def main():
     if len(sys.argv) < 3:
         raise SystemExit(__doc__.split("\n")[2].strip())
@@ -115,6 +147,7 @@ def main():
 
     width, height, packets = ivf_packets(src)
     headers = frame_headers(src)
+    shown = display_flags(headers)
     layout = [obus(packet) for packet in packets]
     frames = [(pi, start, payload, size)
               for pi, obus_of_packet in enumerate(layout)
@@ -130,12 +163,14 @@ def main():
         at += len(packet)
 
     pictures = []
-    for (pi, obu_start, payload_start, payload_len), hdr in zip(frames, headers):
+    for k, ((pi, obu_start, payload_start, payload_len), hdr) in \
+            enumerate(zip(frames, headers)):
         if hdr.get("show_existing_frame") == "1":
             continue
         if len(pictures) >= limit:
             break
         pictures.append(dict(
+            shown=int(shown[k]),
             show=hdr.get("show_frame", "0"), type=hdr.get("frame_type", "0"),
             order=hdr.get("order_hint", "0"),
             primary=hdr.get("primary_ref_frame", "0"),
@@ -163,13 +198,15 @@ def main():
                            step if i + 1 < p["tiles"] else
                            p["payload_len"] - i * step)
                 for i in range(p["tiles"]))
-            f.write("PIC %s %s %s %s %s %s %s %d %d %d %d %d %s %s\n" % (
+            f.write("PIC %s %s %s %s %s %s %s %d %d %d %d %d %d %s %s\n" % (
                 p["show"], p["type"], p["order"], p["primary"], p["refresh"],
                 p["tclog2"], p["trlog2"],
                 offsets[p["packet"]], len(packets[p["packet"]]), p["tiles"],
-                p["obu_start"], p["obu_len"], " ".join(p["refs"]), tiles))
-    print("%s: %d pictures of %d packets -> %s (%.1f kB blob)"
-          % (src, len(pictures), len(packets), outdir,
+                p["obu_start"], p["obu_len"], p["shown"],
+                " ".join(p["refs"]), tiles))
+    print("%s: %d pictures of %d packets, %d displayed -> %s (%.1f kB blob)"
+          % (src, len(pictures), len(packets),
+             sum(p["shown"] for p in pictures), outdir,
              sum(len(p) for p in packets) / 1024.0))
 
 

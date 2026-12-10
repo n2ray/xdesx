@@ -1837,3 +1837,116 @@ The real decoder's half, which is what the desktop session can answer:
 ```
 sh /home/xdesk/cbt/r49/desk.sh     # Chrome and Firefox on YouTube: Qin per second, Drop, Render
 ```
+
+## Round 75: the frames a stream shows through show_existing_frame (Mesa xdesk16)
+
+Chrome's AV1 juddered on xdesk15, and the daemon's own numbers said why: `c2.qti.av1.decoder` counted `Qin:150`
+per 5 s and `DQout:77` - thirty pictures in, fifteen out, for a 30 fps stream.  On xdesk11-13 the same counters read
+150 and 150.  Round 68 had just stopped the bridge appending a `show_existing_frame` to a hidden picture, and that is
+exactly what took the half away.
+
+### What the half is
+
+yt480 854x480 (31.6 s) is 949 temporal units and 975 pictures.  Four hundred and thirty-one of the 949 frames it
+displays are not decoded when they are shown: the encoder sends the picture earlier as a hidden alt-ref and displays
+it later with a `show_existing_frame` naming the slot it fills.  The other 518 are shown by decoding them.
+
+Chrome never gives the driver a picture for a `show_existing_frame` (`media/gpu/av1_decoder.cc` duplicates
+`ref_frames_[frame_to_show]` and submits nothing), and the duplicated frame is backed by **the surface the hidden
+picture was decoded into**.  A driver that hands that surface over in its VA-API `current_frame` is therefore obliged
+to put the decoded picture in it - which is why the rebuild path has submitted a hidden picture *shown* since round
+58.  Round 68 stopped doing it for the client that writes its own OBUs, because the appended `show_existing_frame`
+had also been recording the output on the wrong unit.  With it gone the vendor decoder answered nothing for a hidden
+picture: `DQout` became the 518 that show by decoding (16.4 per second) while `Qin` stayed the 975 pictures (30.8 per
+second), every such surface stayed empty, and the 431 frames that render it showed the previous picture.
+
+### The fix
+
+A hidden picture that carries the client's own OBUs now ends its unit with one OBU the bridge writes itself: a
+`show_existing_frame` naming the slot the picture refreshes.  The decoder answers the unit with the picture it just
+decoded, the daemon copies it into the client's surface, and the picture is where the client will look for it.
+
+The slot is the whole difficulty, and it is in the picture's own header - nowhere else.  `refresh_frame_flags` is not
+in VA-API's AV1 descriptor (round 64), and Chrome's `ref_frame_map[]` is indexed by reference *type*, not by the
+decoder's eight slots (round 68).  So `av1_bitstream.c` gained a bit reader and two parses: the sequence header (the
+choices that decide which fields a frame header codes - `order_hint_bits`, `force_screen_content_tools`,
+`force_integer_mv`, frame ids, decoder-model times) and a frame header up to `refresh_frame_flags`.  Both run over the
+OBU the client already gave, and the frame parse is cross-checked against the descriptor that parsed the same header
+(`frame_type`, `show_frame`, `order_hint`): a header this driver reads wrongly is one it declines to act on, never one
+that makes a frame name the wrong slot.
+
+Both parses agree with ffmpeg's `trace_headers` on every picture of four streams - yt480 (975), yt398 (1549), the
+SVT-AV1 1080p and 360p lab clips (120 each) - on `frame_type`, `show_frame`, `showable_frame`,
+`refresh_frame_flags` and `order_hint`.
+
+Three pictures get no frame of their own, each for a reason the format states rather than a choice: a picture the
+stream shows is answered anyway; a hidden picture whose header does not mark it `showable_frame` may not be shown at
+all; and a hidden key or intra-only picture refreshes every slot when shown, which a bare `show_existing_frame`
+cannot say.  A stream whose sequence header codes frame ids or decoder-model times is left alone too, because such a
+frame would have to carry values the bridge does not track.
+
+Two things keep the unit arithmetic straight: one picture is one unit, and the pending entry that takes the output is
+named with that unit's own sequence number when the picture is appended (round 68's `+1` is what broke it).  A hidden
+picture the client wrote itself is also sent as soon as it arrives instead of waiting for the unit's shown picture -
+nothing about it needs the next descriptor any more, and a client that waits for every picture it displays would
+otherwise ask for it before that shown picture had been sent at all.
+
+### The measurement, both shapes
+
+`av1-obu-plan.py` now marks, per picture, whether the stream *displays* it - by decoding it or by a later
+`show_existing_frame`.  `va-obu-client` reads each displayed picture's surface back (`vaGetImage`, which works where
+`vaDeriveImage` has no dma-buf to derive, i.e. on the lab VM's llvmpipe).  `va-stub-shown.py` (new) is a daemon that
+behaves like the vendor decoder: it answers a unit only when that unit shows a picture, and stamps each frame it sends
+with the unit index it answered.  So a run says *which* picture reached *which* surface, and a picture whose output
+was recorded one unit off shows up as its neighbour's number.
+
+`av1-clients.sh` runs both client shapes and five checks; the fifth is new.  Against the xdesk16 tarball unpacked in
+the lab VM (llvmpipe over `vgem`/`vkms`), yt480's whole 975-picture stream:
+
+```
+PASS tile-units: every unit carries the encoder's own refreshes
+PASS tile groups, waiting client: done: 949 frames in 309.7 ms = 3063.86 fps (stream 30.000 fps) PASS
+PASS obu-units: every unit is the client's own OBU, and every displayed picture asks for its output
+PASS OBUs, waiting client: done: 975 of 975 pictures in 401.0 ms = 2431.37 fps PASS, worst gap 2.5 ms
+PASS OBUs, every displayed picture: 949 of 949 displayed pictures (975 of 975 submitted) PASS
+```
+
+and against xdesk15, same clip, same tools:
+
+| yt480, 975 pictures | xdesk15 | xdesk16 |
+|---|---|---|
+| `obu-units` | FAIL: 431 displayed pictures whose unit asks for no output | PASS |
+| `OBUs, every displayed picture` | FAIL: 518 of 949 (the ones that show by decoding) | PASS: 949 of 949 |
+
+518 + 431 = 949, which is the 75-and-150 in the daemon's stats.  yt398 (720p60) passes the same five checks.
+
+`unit-dump.py` answers each unit it records when `UNIT_DUMP_ANSWER` is set, which the OBU check needs: a client whose
+975 pictures are never answered waits out the bridge's surface-recycle interval on every surface it reuses.  The
+rebuild path's check runs without it, because that path infers a picture's refresh from the surface identity in two
+descriptors, and a fixture's answers change which surfaces the client recycles.
+
+### What to rebuild, in order
+
+1. **The one Mesa (xdesk16)** - `sh linux/hwvideo/build-mesa.sh out`: 27 patches on `b84f02a451`, 91 entries
+   (`check-mesa-filelist.sh`), the same packages as xdesk15 (`check-mesa-depends.sh`: 24 of 24).  The tarball built
+   for this round is `sha256 1f4726baa4a86588be95c689a16b7b136ee3d7094b1fdd6e25f6ca64a4b51330`.
+2. **xdesk-gpu's Mesa pin** - after the release is published; this tree does not bump xdesk-core itself.
+3. **The APK - nothing.**
+
+### Reproducing it
+
+```
+# both client shapes, all five checks, against one driver
+sh linux/hwvideo/av1-clients.sh /path/to/xdesk16 ~/cbt/r54/yt480.ivf 975
+
+# the outputs check alone: a daemon that answers only the units that show
+python3 linux/hwvideo/av1-obu-plan.py yt480.ivf /tmp/plan480
+python3 linux/hwvideo/va-stub-shown.py /tmp/s.sock &
+TERMUX_VA_SOCKET=/tmp/s.sock OBU_SYNC=1 OBU_STAMP=1 ./va-obu-client /tmp/plan480
+```
+
+The real decoder's half, which is what the desktop session can answer:
+
+```
+sh /home/xdesk/cbt/r49/desk.sh     # Chrome on YouTube: Qin per second, DQout, Drop, Render
+```

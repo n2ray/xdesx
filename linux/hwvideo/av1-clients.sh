@@ -29,7 +29,13 @@
 #                              per picture, each the client's own OBU_FRAME;
 #   4. OBUs, pictures           the same stub daemon, Chrome's client, waiting
 #                              for every shown picture: all of them must arrive,
-#                              and none may cost a drain interval.
+#                              and none may cost a drain interval;
+#   5. OBUs, outputs            a daemon that answers a unit only when it shows a
+#                              picture - what the vendor decoder does - and a
+#                              client that reads back which picture landed in each
+#                              surface: every frame the stream displays, by
+#                              decoding it or through a later show_existing_frame,
+#                              must produce exactly one output, its own.
 #
 # DRIVER_DIR is a tarball unpacked in the xdesk-gpu layout (DIR/usr/lib/aarch64-linux-gnu).
 # CLIP_OR_PLANDIR is an AV1 clip in IVF form (`ffmpeg -c copy -f ivf yt480.mp4 yt480.ivf`,
@@ -120,10 +126,16 @@ case $line in
 *)      fail "tile groups, waiting client: ${line#*: }" ;;
 esac
 
-# 3. Chrome's OBUs: one unit per picture, each the client's own OBU_FRAME.
+# 3. Chrome's OBUs: one unit per picture, each the client's own OBU_FRAME and,
+#    for a hidden picture the stream shows later, one show_existing_frame naming
+#    the slot it refreshes.  The daemon answers each unit, so a long stream does
+#    not spend the recycle interval on every surface it recycles.
+UNIT_DUMP_ANSWER=1
+export UNIT_DUMP_ANSWER
 start_daemon obu-units unit-dump.py "$work/obu-units" "$pictures"
 TERMUX_VA_SOCKET=$sock DMD_VA_LOG=1 timeout 120 "$obu" "$plan" >"$work/obu-units.client.log" 2>&1
 stop_daemon
+unset UNIT_DUMP_ANSWER
 python3 "$here/av1-obu-units.py" "$plan" "$work/obu-units" >"$work/obu-units.out" 2>&1
 judge obu-units
 
@@ -146,6 +158,24 @@ case $line in
             pass "OBUs, waiting client: ${line#*: }, worst gap ${gap} ms"
         fi ;;
 *)      fail "OBUs, waiting client: ${line#*: } (log $work/obu-frames.client.log)" ;;
+esac
+
+# 5. Chrome's OBUs: the frames the stream shows.  A daemon that answers only the
+#    units that show something is the vendor decoder's own behaviour - a hidden
+#    picture produces no output buffer - and the client reads back which unit's
+#    frame landed in each surface.  Every picture the stream displays, decoded
+#    here or shown later by a show_existing_frame, must produce exactly one
+#    output, its own: that is what round 75 fixed and round 68 broke, and half of
+#    a YouTube stream's shown frames come through show_existing.
+start_daemon obu-outputs va-stub-shown.py
+TERMUX_VA_SOCKET=$sock DMD_VA_LOG=1 OBU_SYNC=1 OBU_STAMP=1 timeout 300 \
+    "$obu" "$plan" >"$work/obu-outputs.client.log" 2>&1
+stop_daemon
+line=$(sed -n 's/^ *[0-9.]* ms: \(outputs: .*\)/\1/p' "$work/obu-outputs.client.log" | tail -1)
+case $line in
+*PASS*) pass "OBUs, every displayed picture: ${line#outputs: }" ;;
+*)      fail "OBUs, every displayed picture: ${line:-no summary} $(sed -n 's/^ *[0-9.]* ms: *//p' \
+            "$work/obu-outputs.client.log" | grep -E 'no output|another unit' | head -2 | tr '\n' ' ')" ;;
 esac
 
 if [ "$failures" -gt 0 ]; then

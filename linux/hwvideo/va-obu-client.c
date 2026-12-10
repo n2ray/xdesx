@@ -15,11 +15,13 @@
  *                                    # what a renderer that composites does
  *
  * DIR/plan.txt, per picture: show type order primary refresh tile_cols_log2 tile_rows_log2
- * packet_offset packet_length tile_count obu_offset obu_length ref[7] tile(offset length)...
+ * packet_offset packet_length tile_count obu_offset obu_length displayed ref[7] tile(offset length)...
  * DIR/blob.bin: the clip's packets back to back.
  *
  * Env: OBU_SYNC=1 waits for each shown surface before the next picture (the measurement fps.sh makes),
  *      OBU_EXPORT=1 exports it the way a renderer importing it does, OBU_VERBOSE=1 logs every picture,
+ *      OBU_STAMP=1 reads back what va-stub-shown.py stamped into each answered frame, so the
+ *      run can say that every displayed picture reached its own surface (round 75),
  *      OBU_DEVICE=/dev/dri/renderD128.
  */
 #define _GNU_SOURCE
@@ -39,6 +41,7 @@
 
 #define MAX_TILES 256u
 #define SURFACES  16u              /* Chrome's pool is its pipeline plus seven references */
+#define STAMP_MAGIC 0x58444553u    /* what va-stub-shown.py writes after the unit index */
 
 static struct timespec t0;
 
@@ -56,6 +59,7 @@ struct picture {
     unsigned tile_cols_log2, tile_rows_log2;
     unsigned packet_offset, packet_length, tiles;
     unsigned obu_offset, obu_length;
+    unsigned shown;             /* the stream displays this picture */
     unsigned refs[7];
     unsigned tile_offset[MAX_TILES], tile_size[MAX_TILES];
 };
@@ -96,17 +100,18 @@ static uint8_t *read_file(const char *path, size_t *size)
     return buf;
 }
 
-/* One PIC line: 12 numbers, then ref[7], then a tile count's worth of (offset,
+/* One PIC line: 13 numbers, then ref[7], then a tile count's worth of (offset,
  * length) pairs.  The line is already NUL-terminated by the caller's split. */
 static bool plan_picture(struct picture *pic, char *line)
 {
-    unsigned *fields[12] = {
+    unsigned *fields[13] = {
         &pic->show, &pic->type, &pic->order, &pic->primary, &pic->refresh,
         &pic->tile_cols_log2, &pic->tile_rows_log2, &pic->packet_offset,
         &pic->packet_length, &pic->tiles, &pic->obu_offset, &pic->obu_length,
+        &pic->shown,
     };
     char *save = NULL, *num = strtok_r(line, " ", &save);
-    for (unsigned f = 0; f < 12; f++, num = strtok_r(NULL, " ", &save)) {
+    for (unsigned f = 0; f < 13; f++, num = strtok_r(NULL, " ", &save)) {
         if (!num)
             return false;
         *fields[f] = (unsigned)strtoul(num, NULL, 10);
@@ -126,6 +131,83 @@ static bool plan_picture(struct picture *pic, char *line)
         else
             pic->tile_offset[i / 2] = (unsigned)strtoul(num, NULL, 10);
     }
+    return true;
+}
+
+/* The first bytes of a picture's surface, read the way ffmpeg's own transfer
+ * does (vaGetImage into a NV12 image), with the sample layout the surface has
+ * (NV12: two planes, luma first).  vaDeriveImage would be one call fewer, but a
+ * session whose surfaces are not one dma-buf (the lab VM's llvmpipe) has no
+ * derived image at all, and a check that only runs on the phone is a check that
+ * cannot fail before the release. */
+static bool
+surface_bytes(VADisplay dpy, VASurfaceID surface, unsigned width,
+              unsigned height, unsigned char out[8])
+{
+    static VAImageFormat nv12;
+    static bool have_format;
+    if (!have_format) {
+        const int max = vaMaxNumImageFormats(dpy);
+        VAImageFormat *formats = calloc((size_t)(max > 0 ? max : 1),
+                                        sizeof(*formats));
+        int count = max;
+        if (!formats || vaQueryImageFormats(dpy, formats, &count) != VA_STATUS_SUCCESS) {
+            free(formats);
+            return false;
+        }
+        for (int i = 0; i < count; i++)
+            if (formats[i].fourcc == VA_FOURCC_NV12)
+                nv12 = formats[i];
+        free(formats);
+        have_format = nv12.fourcc == VA_FOURCC_NV12;
+        if (!have_format)
+            return false;
+    }
+
+    VAImage image;
+    VAStatus st = vaCreateImage(dpy, &nv12, width, height, &image);
+    if (st != VA_STATUS_SUCCESS) {
+        if (getenv("OBU_STAMP_DEBUG"))
+            LOG("stamp: vaCreateImage: %s", vaErrorStr(st));
+        return false;
+    }
+    st = vaGetImage(dpy, surface, 0, 0, width, height, image.image_id);
+    if (st != VA_STATUS_SUCCESS && getenv("OBU_STAMP_DEBUG"))
+        LOG("stamp: vaGetImage: %s", vaErrorStr(st));
+    void *mapped = NULL;
+    if (st == VA_STATUS_SUCCESS)
+        st = vaMapBuffer(dpy, image.buf, &mapped);
+    if (st == VA_STATUS_SUCCESS) {
+        memcpy(out, (const unsigned char *)mapped + image.offsets[0], 8);
+        vaUnmapBuffer(dpy, image.buf);
+    }
+    vaDestroyImage(dpy, image.image_id);
+    return st == VA_STATUS_SUCCESS;
+}
+
+/* The two words va-stub-shown.py stamps into the frame it answers with: the
+ * unit index the daemon gave that frame, and a magic.  Reading them back from a
+ * picture's surface is what turns "an output came" into "the output for this
+ * picture came": a surface the decoder never answered still holds the previous
+ * picture's words, and a picture whose output was recorded one unit off holds
+ * its neighbour's. */
+static bool
+surface_stamp(VADisplay dpy, VASurfaceID surface, unsigned width,
+              unsigned height, unsigned *unit)
+{
+    unsigned char b[8];
+    if (!surface_bytes(dpy, surface, width, height, b))
+        return false;
+    const uint32_t index = (uint32_t)b[0] << 24 | (uint32_t)b[1] << 16 |
+                           (uint32_t)b[2] << 8 | b[3];
+    const uint32_t magic = (uint32_t)b[4] << 24 | (uint32_t)b[5] << 16 |
+                           (uint32_t)b[6] << 8 | b[7];
+    if (getenv("OBU_STAMP_DEBUG"))
+        LOG("stamp: %02x %02x %02x %02x %02x %02x %02x %02x", b[0], b[1],
+            b[2], b[3], b[4], b[5], b[6], b[7]);
+    if (magic != STAMP_MAGIC)
+        return false;
+    *unit = index;
     return true;
 }
 
@@ -177,6 +259,7 @@ int main(int argc, char **argv)
     const char *dir = argc > 1 ? argv[1] : ".";
     const bool sync = getenv("OBU_SYNC") != NULL;
     const bool export_surface = getenv("OBU_EXPORT") != NULL;
+    const bool stamp = getenv("OBU_STAMP") != NULL;
     const bool verbose = getenv("OBU_VERBOSE") != NULL;
     const char *dev = getenv("OBU_DEVICE") ? getenv("OBU_DEVICE") : "/dev/dri/renderD128";
 
@@ -247,6 +330,8 @@ int main(int argc, char **argv)
         slots[i] = VA_INVALID_SURFACE;
 
     unsigned next_surface = 0, submitted = 0, failures = 0;
+    unsigned displayed = 0, outputs = 0, missing = 0, misplaced = 0;
+    unsigned exported = 0, export_failed = 0;
     double worst_gap = 0.0, last_picture_ms = now_ms();
 
     for (unsigned i = 0; i < plan.count; i++) {
@@ -363,7 +448,10 @@ int main(int argc, char **argv)
             worst_gap = gap;
         last_picture_ms = now;
 
-        if (p->show && sync) {
+        /* A client that waits for the pictures it displays waits for this one
+         * too, whether the stream shows it by decoding it or later; that is
+         * what the frame rate below is measured under. */
+        if (sync && (p->show || p->shown)) {
             st = vaSyncSurface(dpy, surface);
             if (st != VA_STATUS_SUCCESS) {
                 LOG("picture %u vaSyncSurface: %s", i, vaErrorStr(st));
@@ -378,9 +466,42 @@ int main(int argc, char **argv)
                                            VA_EXPORT_SURFACE_SEPARATE_LAYERS,
                                            &desc);
                 if (st != VA_STATUS_SUCCESS) {
-                    LOG("picture %u vaExportSurfaceHandle: %s", i, vaErrorStr(st));
-                    failures++;
-                    break;
+                    /* A session whose surfaces are not dma-bufs (llvmpipe in the
+                     * lab VM) cannot export any of them; that is the session,
+                     * not the decoder, and it is said once below. */
+                    export_failed++;
+                    st = VA_STATUS_SUCCESS;
+                } else {
+                    exported++;
+                }
+            }
+        }
+
+        /* A picture the stream displays - by decoding it here, or later through
+         * a show_existing_frame the encoder sends instead of a picture - has to
+         * reach its own surface.  A hidden alt-ref reaches it only if the driver
+         * asked the decoder for it, which is the whole of round 75.  The daemon
+         * that answered stamps each frame with the unit index it answered, so
+         * the check is "this surface holds this picture", not "something
+         * arrived". */
+        if (p->shown) {
+            displayed++;
+            if (sync) {
+                unsigned answered = 0;
+                if (stamp && !surface_stamp(dpy, surface, plan.width,
+                                            plan.height, &answered)) {
+                    if (missing++ < 3)
+                        LOG("picture %u (unit %u, %s) has no output: its surface "
+                            "never received the picture", i, submitted,
+                            p->show ? "shown" : "hidden, displayed later");
+                } else if (stamp) {
+                    if (answered != submitted) {
+                        if (misplaced++ < 3)
+                            LOG("picture %u got unit %u's output, not unit %u's",
+                                i, answered, submitted);
+                    } else {
+                        outputs++;
+                    }
                 }
             }
         }
@@ -391,11 +512,45 @@ int main(int argc, char **argv)
     }
 
     const double elapsed = now_ms();
+    if (export_surface) {
+        if (!exported) {
+            LOG("NOTE export: this session exported none of its %u surfaces "
+                "(no dma-buf export); the sync was what ran", export_failed);
+        } else if (export_failed) {
+            LOG("FAIL export: %u of %u surfaces did not export", export_failed,
+                exported + export_failed);
+            failures++;
+        } else {
+            LOG("export: %u surfaces exported as a renderer imports them",
+                exported);
+        }
+    }
     LOG("done: %u of %u pictures in %.1f ms = %.2f fps%s",
         submitted, plan.count, elapsed,
         elapsed > 0 ? submitted * 1000.0 / elapsed : 0.0,
         failures ? " FAIL" : " PASS");
     LOG("worst gap between pictures: %.1f ms", worst_gap);
+    /* The frames the stream shows, and how many of them reached their own
+     * surface: every displayed picture must produce exactly one output, which
+     * is what a stream that shows a third of its pictures through
+     * show_existing_frame breaks when a hidden picture is forwarded untouched. */
+    if (stamp && sync) {
+        const bool ok = !failures && displayed && outputs == displayed;
+        LOG("outputs: %u of %u displayed pictures (%u of %u submitted) %s",
+            outputs, displayed, submitted, plan.count, ok ? "PASS" : "FAIL");
+        if (missing)
+            LOG("  %u displayed picture(s) produced no output at all", missing);
+        if (misplaced)
+            LOG("  %u displayed picture(s) received another unit's output",
+                misplaced);
+        if (ok)
+            failures = 0;
+        else if (!failures)
+            failures = 1;
+    } else {
+        LOG("outputs: not measured (%s)", stamp ? "OBU_SYNC is off"
+                                                : "no OBU_STAMP");
+    }
 
     vaDestroySurfaces(dpy, surfaces, SURFACES);
     vaDestroyContext(dpy, context);
