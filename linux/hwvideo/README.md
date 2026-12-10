@@ -1615,7 +1615,10 @@ Measured on the units the bridge submits (`av1-units.sh` + `av1-units-decode.sh`
 *before* the picture it describes, so the slots that differ in the next picture's map are exactly the ones this one
 refreshed.  Only the closing picture of a temporal unit is a problem - its map is in the next packet - so it stays
 pending for one descriptor and the boundary flush sends it: one packet of latency, which is the least an exact mask
-can cost, and the client is never asked to wait for a picture the daemon has not been given.
+can cost, and the client is never asked to wait for a picture the daemon has not been given.  A picture is one
+submitted unit again (the synthetic `show_existing_frame` unit is gone since xdesk12), so its pending entry is named
+when it is reserved rather than at the flush, and a client that waits for the shown picture before it sends the next
+descriptor is answered by the drain instead of by a sequence number nothing owns.
 
 `global_motion_params()` (5.9.24) is written from the descriptor's `wm[]`: one transform per reference, each
 parameter coded against the same parameter of the frame the picture loads its entropy context from, through the
@@ -1641,7 +1644,7 @@ their pictures are bit-identical.
 
 1. **The one Mesa (xdesk13)** - `sh linux/hwvideo/build-mesa.sh out`: 24 patches on `b84f02a451`, 91 entries
    (`check-mesa-filelist.sh`), the same packages as xdesk12 (`check-mesa-depends.sh`: 24 of 24).  The tarball built
-   for this round is `sha256 85ceebae3da60dcb50b607ca34a59630ba781a10488f05305bb04b362b263308`.
+   for this round is `sha256 454c650a6b34f27f5cb6496dfef29a268bb6cf3470c20091495a55c81198b338`.
 2. **xdesk-gpu's Mesa pin** - `MESA_ID`/`MESA_URL`/`MESA_SHA` after the release is published; this tree does not bump
    xdesk-core itself.
 3. **The APK - nothing.**
