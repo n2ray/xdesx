@@ -8,23 +8,20 @@ import java.util.Arrays;
 import javax.crypto.Cipher;
 import javax.crypto.Mac;
 import javax.crypto.spec.IvParameterSpec;
-import javax.crypto.spec.SecretKeySpec;
 
 /** RFC 3550 sender reports relate independent RTP clocks; audio presentation anchors local time. */
 final class MediaClock {
     static final class Reports {
-        private final SecretKeySpec key;
+        private final SrtpKeys keys;
         private final byte[] salt;
         private final Mac auth;
         private int newest = -1;
 
         Reports(byte[] material) throws GeneralSecurityException {
-            SecretKeySpec master = new SecretKeySpec(material, 0, 32, "AES");
-            byte[] base = Arrays.copyOfRange(material, 32, 48);
-            key = new SecretKeySpec(SrtpStream.expand(master, base, 3, 32), "AES");
+            keys = new SrtpKeys(material, 3);    // the host's SRTCP direction: labels 3, 4, 5
             auth = Mac.getInstance("HmacSHA1");
-            auth.init(new SecretKeySpec(SrtpStream.expand(master, base, 4, 20), "HmacSHA1"));
-            salt = Arrays.copyOf(SrtpStream.expand(master, base, 5, 14), 16);
+            auth.init(keys.authentication);
+            salt = Arrays.copyOf(keys.salt, 16);
         }
 
         void accept(byte[] data, int length, Mapping target) throws GeneralSecurityException {
@@ -42,11 +39,12 @@ final class MediaClock {
             int ssrc = bytes.getInt(4);
             byte[] timing = Arrays.copyOfRange(data, 8, 20);
             if (trailer < 0) {
+                // SRTCP's counter: RFC 3711 sections 4.1.1 and 4.3.2, with the 31-bit SRTCP index as i
                 ByteBuffer nonce = ByteBuffer.wrap(salt.clone());
                 nonce.putInt(4, nonce.getInt(4) ^ ssrc);
                 nonce.putInt(10, nonce.getInt(10) ^ index);
                 Cipher cipher = Cipher.getInstance("AES/CTR/NoPadding");
-                cipher.init(Cipher.DECRYPT_MODE, key, new IvParameterSpec(nonce.array()));
+                cipher.init(Cipher.DECRYPT_MODE, keys.encryption, new IvParameterSpec(nonce.array()));
                 timing = cipher.doFinal(timing);
             }
             newest = index;
