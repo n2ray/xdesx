@@ -24,8 +24,8 @@
 #   g) N minutes in the background: still the same session, same process set (no phantom-killer trimming)
 #   h) the injection service comes back by itself after it is killed — the path an app update takes (the update deletes
 #      the APK the old process runs from, so the service is gone and a fresh install's version must be started again).
-#      It must not cost a pairing: with the key that is already there, a start is enough — and it must not cost Wi-Fi
-#      either when adb over network answers on the phone. Every decision of that start is one XDeskShell line.
+#      It must not cost a pairing: with the key that is already there, a start is enough. Every decision of that start is
+#      one XDeskShell line.
 set -u
 
 serial=${XDESK_SERIAL:-100.87.29.44:5555}
@@ -387,7 +387,6 @@ else
     shell am start -n "$activity" >/dev/null 2>&1; sleep 3
     before=$(shell pidof xdesx_shell | tr -d '\r')
     wireless=$(shell settings get global adb_wifi_enabled | tr -d '\r')
-    network=$(shell getprop service.adb.tcp.port | tr -d '\r')
     shell pkill xdesx_shell >/dev/null 2>&1
     sleep 2
     if shell pidof xdesx_shell >/dev/null 2>&1; then
@@ -400,14 +399,14 @@ else
             [ -n "$now" ] && { back=$(( $(date +%s) - t0 )); break; }
         done
         if [ -n "$back" ]; then
-            pass "h) a killed injection service (pid $before) was started again by the app in ${back}s (pid $now); wireless debugging was ${wireless}, adb over network ${network:-off}"
+            pass "h) a killed injection service (pid $before) was started again by the app in ${back}s (pid $now); wireless debugging was ${wireless}"
             note "h) look at the phone: only the touchpad, not the pairing page (激活注入服务) — a pairing must not be asked for"
             if [ "$(shell logcat -d -t 400 -s XDeskShell | grep -c 'start: ')" = 0 ]; then
                 note "h) the app logged no decision of that start: it must say why it started the server (tag XDeskShell)"
             fi
         else
             fail "h) 90s after the injection service died the app had not started it again: an app update costs the desktop"
-            note "h) wireless debugging was ${wireless}, adb over network ${network:-off}; logcat -d -s XDeskShell says why"
+            note "h) wireless debugging was ${wireless}; logcat -d -s XDeskShell says why"
         fi
     fi
 fi

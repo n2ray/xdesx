@@ -40,8 +40,8 @@ import org.lsposed.hiddenapibypass.HiddenApiBypass;
 
 /**
  * Gets an injector without Shizuku: pairs with this device's own adbd once, then starts ShellServer as the shell user
- * whenever XDesk opens and none is running. A start needs no setting and no Wi-Fi as long as adbd answers on a port of
- * its own (adb over network); wireless debugging's port is the other route, and the one that needs Wi-Fi. Only ever
+ * whenever XDesk opens and none is running. adbd is reached over wireless debugging, whose port it announces while it is
+ * on; when nothing is announced, the loopback range is scanned for the TLS handshake only adbd makes. Only ever
  * writes adb_wifi_enabled, and turns it off again when it was XDesk that turned it on. It leaves adb_enabled and
  * adb_allowed_connection_time alone: changing those would affect every paired device, and the user did not choose that.
  *
@@ -64,11 +64,6 @@ final class ShellActivation {
     private static final String STARTED_MARKER = "xdesk_started";
     private static final String CONSCRYPT_PREFIX = "Lcom/android/org/conscrypt/";
     private static final int KNOCK_TIMEOUT_MS = 300;
-    /**
-     * adb over network ("adb tcpip") serves this phone's adbd on a port of its own, the same key store, no setting and no
-     * Wi-Fi. A phone whose owner turned it on can be started after an update even where wireless debugging cannot.
-     */
-    private static final int NETWORK_ADB_PORT = 5555;
     private static final int PROBE_TIMEOUT_MS = 2000;
     /** How long a running server gets to answer a knock. */
     private static final long ANSWER_WAIT_MS = 1500;
@@ -370,11 +365,11 @@ final class ShellActivation {
             prefs.edit().remove(PREF_PORT).apply();
         }
 
-        // An adbd that is already serving takes the key XDesk has, and a refusal from it is about the key. adb over
-        // network serves without any setting and without Wi-Fi; wireless debugging only announces its port while on.
+        // adbd takes the key XDesk has, and a refusal from it is about the key. Wireless debugging announces its port
+        // only while it is on, so a start on a phone with it off has to wake it first.
         List<Integer> ports = adbdPorts(FIND_PORT_MS);
         if (ports.isEmpty() && !wirelessOn()) {
-            Log.i(TAG, "start: no adbd on a port of its own, turning wireless debugging on");
+            Log.i(TAG, "start: wireless debugging is off, turning it on");
             String why = turnWirelessOn();
             if (why != null) {
                 Log.i(TAG, "start: wireless debugging cannot be turned on: " + why);
@@ -450,13 +445,12 @@ final class ShellActivation {
     }
 
     /**
-     * The ports where this phone's adbd may already be serving, and so take the key XDesk has: adb over network on its
-     * own port, and wireless debugging's announced one while it is on. Nothing has to be turned on for the first.
+     * The port where this phone's adbd announces itself while wireless debugging is on — the only route XDesk has to
+     * adbd: on port 5555 adbd speaks the legacy RSA AUTH instead of TLS, which libadb here does not, so that route never
+     * reaches a server. Wireless debugging announces its port only while it is on.
      */
     private List<Integer> adbdPorts(long mdnsTimeoutMs) throws InterruptedException {
         List<Integer> ports = new ArrayList<>();
-        if (knock(NETWORK_ADB_PORT)) ports.add(NETWORK_ADB_PORT);
-        else Log.i(TAG, "start: no adb over network at " + NETWORK_ADB_PORT);
         if (!wirelessOn()) return ports;
         int announced = ShellAdb.findPort(context, AdbMdns.SERVICE_TYPE_TLS_CONNECT, mdnsTimeoutMs);
         if (announced > 0) ports.add(announced);
