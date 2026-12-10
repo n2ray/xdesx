@@ -37,15 +37,26 @@ def run(*command):
     return subprocess.run(command, capture_output=True, text=True).stdout
 
 
-def chooser():
-    """The chooser's window id, or None. The backend is the only program that names itself so, and it has two windows
-    with that class: a 10x10 one it only mothers the dialog with, and the dialog. The dialog is the viewable one."""
+def choosers():
+    """Every window the portal's backend names itself with, whether viewable or not: it has two, a 10x10 one it only
+    mothers the dialog with, and the dialog."""
+    found = []
     for line in run("xwininfo", "-root", "-tree").splitlines():
         stripped = line.strip()
         if stripped.startswith("0x") and CLASS in stripped:
-            window = stripped.split()[0]
-            if "IsViewable" in run("xwininfo", "-id", window):
-                return window
+            found.append(stripped.split()[0])
+    return found
+
+
+def chooser(skip=()):
+    """The viewable one, which is the dialog — and, with `skip`, only one that was not on screen before this request:
+    a dialog left behind by an earlier run is not this request's, and treating it as the answer would judge the wrong
+    window (it is what a check that says "the dialog is gone" while a dialog is plainly there looks like)."""
+    for window in choosers():
+        if window in skip:
+            continue
+        if "IsViewable" in run("xwininfo", "-id", window):
+            return window
     return None
 
 
@@ -69,9 +80,13 @@ class Request:
         return self.response
 
 
-def call(connection, path, interface, method, parameters, timeout=30):
+def call(connection, path, interface, method, parameters, timeout_ms=30000):
+    # GDBus wants milliseconds here, and it is not forgiving: 30 (what this said through round 82) is thirty
+    # milliseconds, which OpenFile sometimes answers in time and a Close, that has to round-trip through the backend,
+    # does not — it comes back as "Timeout was reached" and reads exactly like a portal that refuses to close its own
+    # request.
     return connection.call_sync(PORTAL, path, interface, method, parameters, None,
-                                Gio.DBusCallFlags.NONE, timeout, None)
+                                Gio.DBusCallFlags.NONE, timeout_ms, None)
 
 
 def main(argv):
@@ -80,6 +95,8 @@ def main(argv):
         return 2
     how = argv[2]
     connection = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    # What the dialog will be told apart from: a chooser left on screen by an earlier run belongs to that run.
+    already = set(choosers())
 
     options = {"handle_token": GLib.Variant("s", TOKEN), "multiple": GLib.Variant("b", False)}
     try:
@@ -97,7 +114,7 @@ def main(argv):
     dialog = None
     deadline = time.time() + 15
     while time.time() < deadline and dialog is None:
-        dialog = chooser()
+        dialog = chooser(already)
         if dialog is None:
             time.sleep(0.25)
     if dialog is None:
@@ -110,10 +127,13 @@ def main(argv):
     if how == "close":
         try:
             call(connection, handle, "org.freedesktop.portal.Request", "Close", GLib.Variant("()", ()))
-            print("close=accepted")
+            print("close=accepted after %d ms" % int((time.time() - started) * 1000))
         except GLib.Error as error:
-            # The portal's own words, in full: "Unmatched caller" is a request asked for by another program.
-            print("close=refused: %s" % " ".join(error.message.split()))
+            # The portal's own words, in full, and how long it took to say them: "Unmatched caller" is a request asked
+            # for by another program, a timeout is a portal or a backend that never answered, and either is a different
+            # bug. The caller is the one that made the request, so a refusal is the portal's, not this program's.
+            print("close=refused after %d ms: %s"
+                  % (int((time.time() - started) * 1000), " ".join(error.message.split())))
             print("verdict=the portal refused to end its own request, so the dialog cannot be taken back")
             return 1
     else:
@@ -124,9 +144,9 @@ def main(argv):
             return 1
         print("escape=sent")
 
-    while time.time() - started < 5 and chooser() == dialog:
+    while time.time() - started < 5 and dialog in choosers():
         time.sleep(0.1)
-    gone = chooser() != dialog
+    gone = dialog not in choosers()
     print("dialog_gone=%s" % ("yes" if gone else "no"))
     # The portal's Request.Close says it plainly: "A Response signal will not be emitted in this case." Escape is the
     # other way round: the dialog answers the call, and that answer is what the program has been waiting for.

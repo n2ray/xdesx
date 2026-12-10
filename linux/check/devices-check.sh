@@ -77,6 +77,9 @@ else
         dialog=$(sed -n 's/^dialog=//p' "$log" | head -1)
         verdict=$(sed -n 's/^verdict=//p' "$log" | head -1)
         response=$(sed -n 's/^response=//p' "$log" | head -1)
+        # The portal's own words and how long it took to say them, kept for the FAIL below: a refusal at once and a
+        # portal that never answers are different bugs in different places.
+        refusal=$(sed -n 's/^close=refused \(.*\): /\1: /p' "$log" | head -1)
         if [ -z "$request" ]; then
             fail "a) $2: the portal did not take a request: $(head -1 "$log")"
         elif [ -z "$dialog" ] || [ "$dialog" = none ]; then
@@ -88,6 +91,9 @@ else
             if [ "$1" = escape ] && [ "$response" != 1 ]; then
                 note "a) the dialog answered Response($response) to Escape; 1 (cancelled) is what the spec names"
             fi
+        elif [ -n "$refusal" ]; then
+            fail "a) $2: the portal refused to end the request ($refusal) — a program that closes its own file dialog
+     (Firefox, Chrome, a save-as cancelled) is told the same, and the dialog stays on screen"
         else
             fail "a) $2: $verdict (request $request, dialog $dialog, Response ${response:-none})"
         fi
