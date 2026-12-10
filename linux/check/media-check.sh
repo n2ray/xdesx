@@ -172,8 +172,10 @@ else
     note "b) no v4l2-ctl (apt install v4l-utils): the device's own answers are unchecked"
 fi
 if command -v ffmpeg >/dev/null 2>&1; then
-    if timeout 30 ffmpeg -loglevel error -f v4l2 -i /dev/video0 -frames:v 5 -y "$work/camera.raw" 2>"$work/camera.log" &&
-            [ -s "$work/camera.raw" ]; then
+    # A raw file has no extension to name its format by, so the format is said: -f rawvideo. Five frames is what the
+    # must-have asks for, and the device's own format comes out as it is (a browser converts them itself).
+    if timeout 30 ffmpeg -loglevel error -f v4l2 -i /dev/video0 -frames:v 5 -f rawvideo -y "$work/camera.raw" \
+            2>"$work/camera.log" && [ -s "$work/camera.raw" ]; then
         pass "b) ffmpeg -f v4l2 took five frames from /dev/video0 ($(stat -c %s "$work/camera.raw") bytes)"
     else
         fail "b) ffmpeg -f v4l2 could not read /dev/video0: $(head -3 "$work/camera.log" | tr '\n' ' ')"
@@ -236,6 +238,16 @@ fi
 if command -v firefox >/dev/null 2>&1; then
     mkdir -p "$work/firefox-profile"
     echo 'user_pref("media.navigator.permission.disabled", true);' >"$work/firefox-profile/user.js"
+    # Firefox on Linux has two camera backends, and the PipeWire one gives a placeholder at best in this guest: PipeWire
+    # has no camera nodes here (the cameras are V4L2 devices) and no camera portal, so with that backend Firefox lists
+    # no camera at all. It is off by default; a file in the browser's own defaults that turns it on breaks d) without
+    # anything being wrong with the device, so the reason is said here.
+    for pref in /usr/lib/firefox/defaults/pref/*.js /etc/firefox/pref/*.js; do
+        [ -e "$pref" ] || continue
+        grep -qE 'allow-pipewire"[[:space:]]*,[[:space:]]*true' "$pref" 2>/dev/null &&
+            note "d) $pref turns Firefox's PipeWire camera backend on, and this guest has no cameras on PipeWire:
+    no camera can be listed until it is off (rm that file, or make it false)"
+    done
     browser "d" firefox --headless --new-instance --no-remote --profile "$work/firefox-profile" "$url"
     for d in "$HOME/.config/mozilla/firefox"/*/minidumps "$HOME/.mozilla/firefox"/*/minidumps; do
         [ -d "$d" ] || continue

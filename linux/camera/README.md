@@ -35,7 +35,12 @@ sizes come from its own `StreamConfigurationMap`, up to 1080p, with 1280x720 fir
 `/sys/class/video4linux` is written by XDesk too (one entry per camera, with the kernel's `name`, `index`, `dev`,
 `uevent` and `subsystem`) and bound there by the session, for the tools that enumerate by sysfs; `xdesk-camera` also
 writes the udev properties (`/run/udev/data/c81:N`: `ID_V4L_CAPABILITIES=:capture:`) for the ones that enumerate by
-udev — GStreamer's device provider, PipeWire's v4l2 monitor. `/dev`'s own listing gets the nodes from Burrow: Android
+udev — GStreamer's device provider, PipeWire's v4l2 monitor. And `/sys/dev/char/81:N` names each camera by the number
+`stat()` gives its node, which is how a program that already holds one finds out what it is: `v4l2-ctl` reads
+`/sys/dev/char/<major>:<minor>/uevent` before it will say anything about a device at all (libmedia_dev's
+`mi_media_detect_type`), and so do libv4l's and udev's lookups. That link lives in the session's one `/sys/dev/char`,
+beside the GPU's `226:128` (`CharTree.java`), because a Burrow binding's guest path cannot hold the `':'` the names
+have. `/dev`'s own listing gets the nodes from Burrow: Android
 lets no program read `/dev` (it is the phone's own `/dev`, bound in), so Burrow serves the listing there — the rootfs's
 empty `/dev` with the nodes added — and `stat()`, `access()`, `open()` and `getdents64()` of a node answer alike, under
 every spelling of the directory a program uses (`/dev`, `/dev/` — which is what a shell's glob of `/dev/video*` opens —
@@ -54,6 +59,10 @@ camera has — and `TRY_FMT` answers the request itself, not the format a stream
 
 Each camera answers with its own `bus_info` (`xdesk:0`, `xdesk:1`): it is the id a program knows a camera by, and
 Firefox uses it as the device's unique id — two cameras that answer with the same one are one camera to it.
+
+`VIDIOC_DQBUF` answers the frame's `sequence` and `timestamp` (the kernel's monotonic clock, named in the buffer's
+flags), as a camera's driver does: a program that records frames builds the file's timing out of them, and ffmpeg —
+which reads the timestamp, and with every frame at zero takes them all for the first one — drops the rest otherwise.
 
 ## Programs
 
