@@ -394,7 +394,11 @@ print(max(0, last - first + 1), hole)
 PY
 )
     read -r lframes lhole <<<"$longline"
-    if [ "${lhole:-9999}" -ge 96 ]; then
+    # A capture that holds nothing is a broken measurement, not a quiet ten minutes: the tone or the monitor did not
+    # run, and the hole test would pass on an empty file (it did: "no hole in 0 s").
+    if [ "${lframes:-0}" -lt 60 ]; then
+        fail "f) the monitor gave ${lframes:-0} s of sound in ten minutes: the load test measured nothing (player or recorder died)"
+    elif [ "${lhole:-9999}" -ge 96 ]; then
         fail "f) a ${lhole}-frame hole under load ($((lhole * 1000 / 48000)) ms)"
     else
         pass "f) no hole in $((lframes / 48000)) s under load: longest ${lhole} frames"
