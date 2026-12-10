@@ -1288,6 +1288,12 @@ final class BuiltinLinux {
         }
         boolean userSession = "/usr/local/bin/xdesk-session".equals(script)
                 || "/usr/local/bin/xdesk-sshd".equals(script);
+        // Exit supervision recovers a dead thread's robust futexes; it cannot be had without trapping mmap,
+        // munmap and mremap in every program of the session, so it is opt-in: the marker file asks for it.
+        if (desktop != null && "/usr/local/bin/xdesk-session".equals(script)
+                && new File(home, ".config/burrow/robust-desktop").isFile()) {
+            cmd.add("--robust");
+        }
         // Opt-in syscall statistics, to profile Burrow on real workloads: the session and everything it starts
         // count into one file per session (~/.cache/burrow/session-<time>.stats, read with Burrow's tools/stats.py).
         if (desktop != null && "/usr/local/bin/xdesk-session".equals(script)

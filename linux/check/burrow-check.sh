@@ -16,9 +16,9 @@
 #   d) The compat lines a desktop depends on: sudo, apt, bwrap (and a driver kept inside a sandbox),
 #      hard links, SysV semaphores, a program's exit status and its children, the memfd reopen
 #      Firefox needed.
-#   e) Robustness: a trapped call interrupted by SIGTERM ends in under a second, and nothing of ours is
-#      left stopped or dead. (That a killed thread's robust mutex gives the next locker EOWNERDEAD is
-#      robust.py's, in c): the supervisor that recovers it runs in every session.)
+#   e) Robustness: a trapped call interrupted by SIGTERM ends in under a second, nothing of ours is
+#      left stopped or dead, and whether this session recovers a dead thread's robust futexes (--robust,
+#      off by default: c) runs robust.py's recovery cases only then).
 #
 # It installs nothing and changes no setting. It needs python3 and a C compiler in the guest (the
 # base image has both); without them the suite and the cost probe say so and the rest still runs.
@@ -33,7 +33,7 @@
 # a human looking at the phone (the app side, which needs adb from a computer).
 set -u
 
-tests_commit=${XDESK_BURROW_TESTS_COMMIT:-b15e791b5370635595f67db06f326f43b4db7be2}  # the burrow.lock pin
+tests_commit=${XDESK_BURROW_TESTS_COMMIT:-a14a8671bddb2abc3692f4f2a8ae721ecc94eb2a}  # the burrow.lock pin
 suite=${XDESK_BURROW_SUITE:-$HOME/.burrow-check/burrow-tests}  # where the suite runs (the home: a walked tree)
 src=${XDESK_BURROW_TESTS:-}  # tests to copy there: a checkout's tests/, or a copy on the phone
 suite_created=0
@@ -264,6 +264,9 @@ else
     if [ -n "${suite:-}" ] && [ -d "$suite" ]; then
         store_preexisted=1
         [ -d "$HOME/.l2s" ] || store_preexisted=0
+        # robust.py runs its recovery cases only when the session runs Burrow with --robust; the app adds that
+        # for a session that opts in with this marker (BuiltinLinux), so the marker is what says so here.
+        if [ -f "$HOME/.config/burrow/robust-desktop" ]; then export BURROW_TEST_ROBUST=1; fi
         # Where the suite is matters: a faked link keeps its chain beside the file in a directory bound
         # by the host, and in the store of the tree it is in for a walked binding - which the home is
         # (paths.py asserts the rootfs's own store is not touched).
@@ -465,8 +468,14 @@ if [ -z "$left" ]; then
 else
     note "e) stopped or dead in the guest, not this run's: $(echo "$left" | tr '\n' ' ')"
 fi
-# The supervisor that recovers a dead thread's robust futexes is not a mode any more: every session runs it, and c)
-# answers for it (robust.py: EOWNERDEAD for the next locker, after a thread exit and after SIGKILL).
+# The supervisor that recovers a dead thread's robust futexes is a switch, off for the desktop session by default:
+# it cannot be had without trapping mmap/munmap/mremap in every program, and only libc's own use, libtdb and Wine's
+# PulseAudio driver were found to need it. With the marker, c) runs robust.py's recovery cases and they answered.
+if [ -f "$HOME/.config/burrow/robust-desktop" ]; then
+    pass "e) robust futex recovery: on for this session (--robust, the marker): c) ran the recovery cases"
+else
+    note "e) robust futex recovery: off in desktop sessions (documented): a killed thread's mutex stays locked (a hang); ~/.config/burrow/robust-desktop turns --robust on, and c) then runs the recovery cases"
+fi
 
 echo
 echo "f) the app side - a human, or adb from a computer, not this script"

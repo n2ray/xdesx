@@ -245,7 +245,7 @@ seccomp rule; "2 cache" = the probe+walk share above applied to the phone overhe
 
 The filter already allow-lists everything a scalar argument can prove: `ioctl` by
 request number and V4L2 type, `ppoll/pselect6/epoll_pwait*` only with a mask,
-`clone` only with namespace flags, `mmap` only shared/fixed, `recvfrom` only
+`clone` only with namespace flags, `mmap` only shared/fixed (`--robust`), `recvfrom` only
 with an address, `mprotect` only `PROT_EXEC`, `openat2`/`mount`-family by nr. seccomp
 cannot dereference a pointer, so a rule cannot ask "is this path inside the rootfs?",
 "is this socket AF_UNIX?", or "is this fd a binding?" — which is exactly what decides
