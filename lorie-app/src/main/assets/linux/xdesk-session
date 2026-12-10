@@ -129,6 +129,18 @@ if [ "${XDESK_GPU:-0}" = 1 ] && [ -e /dev/kgsl-3d0 ]; then
 else
     export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
 fi
+# Every Chromium-based program draws through ANGLE (Chrome; CEF and Electron: Steam's webhelper, VS Code, Discord).
+# ANGLE writes layout(location = 0) on every fragment output that has no location of its own when its
+# explicitFragmentLocations is on, so Skia's dual-source blend shader carries two outputs at location 0 - a genuine
+# link error (GLSL 4.60 4.4.2: a location without an index is index 0) that kills Chrome's GPU process with
+# "overlapping component is assigned to fragment shader outputs" and leaves the window black. ANGLE turns that
+# workaround on whenever it classifies the GPU as Qualcomm's own GL driver: the GL strings name no vendor ("Mesa" +
+# "zink Vulkan ... (Adreno (TM) ... (PROPRIETARY))"), so on a Linux build it falls back to angle::GetSystemInfo, and
+# the PCI identity XDesk presents for Chrome's VA-API scan (5143, lorie's DriBindings) says Qualcomm. The GL driver
+# here is Mesa and ANGLE knows it (isMesa) - every other Qualcomm workaround of its is gated "!isMesa && isQualcomm",
+# this one is not - so the session turns that one off for every Chromium process instead of answering ANGLE's vendor
+# question with a lie. Delete this when ANGLE gates the feature on !isMesa. hwvideo's README has the measurement.
+export ANGLE_FEATURE_OVERRIDES_DISABLED=explicitFragmentLocations
 # Firefox's sandboxes need namespaces the container does not have
 export MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_SANDBOX=1 MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1 MOZ_SHM_NO_SEALS=1
 # and its memfd reopen through /proc/self/fd/N (MOZ_SHM_NO_SEALS: xdesk-core's postinst says why; it puts the same in
