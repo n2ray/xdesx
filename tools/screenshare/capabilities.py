@@ -28,6 +28,7 @@ configuration from the offer and ignored those strings (an HEVC offer carrying t
 """
 from pathlib import Path
 import json
+import re
 import struct
 import sys
 
@@ -120,19 +121,40 @@ def group():
 
 # --- media profile -------------------------------------------------------------------------------------------------
 # MediaOffer.java encodes this into the 0x1c media configuration. A codec bank carries the payload type the Mac must
-# use, one format record, the encoder options (none: the Mac ignored the two strings the old profile carried) and an
-# image description: 1 means the access units come with an avcC description, 14 means the HEVC parameter sets travel
-# in band, which is what HevcPicture reads.
+# use, its format records, the encoder's feature list and an image description: 1 means the access units come with an
+# avcC description, 14 means the HEVC parameter sets travel in band, which is what HevcPicture reads.
+#
+# This is the field set the M4 negotiated, not a minimal one. beta.43 trimmed it by inference (one format record, one
+# transport mode, no feature list, and the negotiator's name changed) and the Mac accepted the session and sent no
+# media at all - not one packet on either UDP port: its negotiator builds the answer from this blob and had nothing to
+# build. Anything here that looks redundant is a field some measured session carried.
 MEDIA_PROFILE = {
-    # The negotiator version a viewer reports. The daemon picked its configuration from it in every measured session.
-    "negotiator": "Victory 1.7.0",
-    # One bandwidth mode, the bitrate the Mac derived for a 1080p offer of this shape (txMaxBitrate 60000000). This
-    # client cannot choose between modes, so declaring more would be a menu nobody can open.
+    # The negotiator version a viewer reports (field 6). The M4's sessions record exactly this string.
+    "negotiator": "Viceroy 1.7.0",
+    # The rate the Mac's negotiator derives for a screen-sharing offer of this shape (txMaxBitrate 60000000 in
+    # rev/NOTES.md). The Mac owns the bitrate: nothing here sends it, and the OFFER line prints it as the expectation.
     "bitrate": 60000000,
     "video": {
         "tiles": 1,                      # one tile: what the daemon's encoder logged for the native client too
-        "h264": {"mode": 7, "payload": 123, "format": 1, "formatField3": 50115, "description": 1, "field8": 255},
-        "hevc": {"mode": 7, "payload": 100, "format": 1, "formatField3": 50115, "description": 14, "field8": 1},
+        # Two format records per bank, and four in the H.264 one: the Mac's own 1080p offer repeats them (a 4:2:0 and
+        # its 4:4:4 sibling), and the daemon reads the list, not one entry of it.
+        "h264": {"mode": 7, "payload": 123, "formats": [1, 2, 1, 2], "formatField3": 50115, "description": 1,
+                 "field8": 255,
+                 "features": "FLS;MS:-1;LF:-1;LTR;CABAC;POS:0;EOD:1;HTS:2;RR:3;SW:4;AR:8/5,5/8;XR:8/5,5/8;"},
+        "hevc": {"mode": 7, "payload": 100, "formats": [1, 2], "formatField3": 50115, "description": 14,
+                 "field8": 1,
+                 "features": "FLS;LF:-1;POS:5;EOD:1;HTS:2;RR:3;POSE:4;AR:16/9,5/8;XR:16/9,5/8;"},
+    },
+    # Field 9: the transport modes the Mac may encode for, each (flag, max bit/s, min bit/s) as the port has read them
+    # since (the maximum is the one with a measured echo: the 60000000 the Mac derives is the wired-screen entry), in
+    # the order the M4's sessions declared them per direction. The negotiator picks its mode from this list and the
+    # daemon logs the result as videoconfig txMaxBitrate.
+    "tiers": {
+        "video": [[4074, 0, 16384], [0, 75000000, 524288], [0, 20000000, 98304], [1, 299], [0, 40000000, 12288],
+                  [0, 60000000, 262144], [16, 4100], [4, 6500], [0, 100000000, 1048576], [0, 6000000, 131072]],
+        "audio": [[4074, 0, 16384], [0, 75000000, 524288], [0, 20000000, 98304], [0, 40000000, 12288],
+                  [0, 60000000, 262144], [1, 299], [0, 100000000, 1048576], [16, 4100], [0, 6000000, 131072],
+                  [4, 6500]],
     },
     "audio": {
         "mode": 8,                        # the audio half of the negotiation (the video half is mode 7)
@@ -147,8 +169,16 @@ def resources():
         "display": display(),
         "encodings": encodings(),
         "group": group(),
-        "media-profile.json": (json.dumps(MEDIA_PROFILE, indent=2, ensure_ascii=False) + "\n").encode(),
+        "media-profile.json": profile_json(),
     }
+
+
+def profile_json():
+    """The profile as JSON, with a numeric array on one line: a transport mode is one value, and ten of them expanded
+    to four lines each is a file nobody reads."""
+    text = json.dumps(MEDIA_PROFILE, indent=2, ensure_ascii=False)
+    text = re.sub(r"\[\s*(\d[\d,\s]*)\]", lambda m: "[" + ", ".join(p.strip() for p in m.group(1).split(",")) + "]", text)
+    return (text + "\n").encode()
 
 
 def main(argv):

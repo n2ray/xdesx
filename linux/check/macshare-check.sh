@@ -20,9 +20,10 @@
 #   h) Idle: a Mac that stopped sending either kept sending frames, or one restart/wake brought the picture back.
 #   i) Teardown, with adb: nothing listens on 5900/5901 and no screen-sharing thread survives a Disconnect.
 #   j) The JVM checks (lorie-app/src/test/screenshare/run.sh) exit 0.
-#   k) The media offer the generated resources produce: one tile, one 4:2:0 format, the payload type of the codec
-#      chosen, the 60 Mbit/s mode, at the size asked (OFFER, one line per media configuration). See
-#      docs/mac-share-provenance.md for the resources and what to change if this is where it stops.
+#   k) The media offer the generated resources produce: one tile, the codec bank's format records and encoder feature
+#      list, ten transport modes, the payload type of the codec chosen, the 60 Mbit/s mode, at the size asked (OFFER,
+#      one line per media configuration). See docs/mac-share-provenance.md for the resources and what to change if this
+#      is where it stops.
 #
 # Exit: 0 all pass, 1 a failure, 2 nothing to test (no log and no device).
 set -u
@@ -234,6 +235,7 @@ else
     codec=$(first 'CODEC ' | sed 's/.*CODEC //' | awk '{print $1}')
     problems=
     echo "$body" | grep -q 'tiles=1' || problems="$problems, more than one tile"
+    echo "$body" | grep -q 'tiers=10' || problems="$problems, not the ten transport modes"
     echo "$body" | grep -q 'bitrate=60000000' || problems="$problems, another bandwidth mode than the one generated"
     case "$codec" in
         hevc) echo "$body" | grep -q '^hevc payload=100 ' || problems="$problems, no HEVC bank 100" ;;

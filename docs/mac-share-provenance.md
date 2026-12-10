@@ -39,20 +39,58 @@ Each value is one of:
   sets in band, which is what `HevcPicture` reads);
 * **a number our own tests on the M4 produced** (`rev/NOTES.md`, "macOS 27.0.1 的 1080p 视频描述", and
   `phone-probe/README.md`): payload type 123 H.264 and 100 HEVC, the video description's field 4 and 5 as width and
-  height, field 2 zero, field 8 255, one tile, and an offer of that shape yielding `txMaxBitrate 60000000` — the one
-  bandwidth mode the offer now declares;
-* **a decision of this client** — one 4:2:0 format per codec bank (we decode nothing else, so offering 4:4:4 was
-  wrong as well as copied), one display mode (the viewer patches the size per connection), three encodings
-  (the record layer's key and the two high-performance media encodings; the viewer adds the cursor one at login);
+  height, field 2 zero, field 8 255, one tile, the negotiator name the sessions carried, and an offer of that shape
+  yielding `txMaxBitrate 60000000`;
+* **a decision of this client** — the size of the display it asks for, the codec bank it picks, one display mode (the
+  viewer patches the size per connection), three encodings (the record layer's key and the two high-performance media
+  encodings; the viewer adds the cursor one at login);
 * **the SRP group** — RFC 3526 §5, byte-identical to the prime the test Mac offered.
 
 Two values are still unexplained and are kept because the offer that interoperated with the M4 carried them:
-`formatField3: 50115` in the format record and `audio.field4: 7807` in the audio description. If the Mac test below
-shows an offer problem, they are the first two candidates; they are written once, in the generator.
+`formatField3: 50115` in the format record and `audio.field4: 7807` in the audio description. So is the meaning of the
+tuples in field 9: the generator's comment reads each as a flag and a maximum and a minimum bit rate, and the only one
+of those numbers with a measured echo is `60000000`, the `txMaxBitrate` the Mac printed for an offer of this shape.
+They are written once, in the generator.
 
-The encoder option strings are no longer sent at all. The evidence that they are not needed: the ported client sent
-the *H.264* string in its HEVC bank (which expects different tokens) and the picture decoded, so the Mac builds its
-encoder configuration from the offer, not from that string.
+## The media offer is the field set the M4 negotiated
+
+beta.43 sent a *minimal* offer instead: one format record per codec bank, no encoder feature list, one transport mode
+instead of ten, and the negotiator's name changed from `Viceroy 1.7.0` to `Victory 1.7.0`. Each of those was an
+inference from "the client does not use it", and the inference was wrong: the Mac accepted the session — the control
+channel, the display and the media configuration all went through, `CONNECTED`, `STREAM start` — and then sent **no
+media at all**. Not one RTP packet arrived on the video port or the audio port in four seconds (the log's `DETACH`
+line now states exactly that: `video rtp=0 … | no picture: the Mac sent no media for this offer`). Its negotiator
+builds the answer configuration from this blob; a blob it cannot build one from produces a session that connects and
+stays black, with nothing in the log to say why.
+
+What the differential test showed (beta.42's encoder against beta.43's on the same SSRC and size; the tree since
+restores the first column and a JVM check pins it):
+
+| In the media blob | beta.42 (picture) | beta.43 (no picture) |
+|---|---|---|
+| field 6, the negotiator a viewer reports | `Viceroy 1.7.0` | `Victory 1.7.0` |
+| format records per codec bank (field 5.3.2) | 2 (HEVC), 4 (H.264) | 1 |
+| field 5.3.3, the encoder's feature list | `FLS;LF:-1;POS:5;EOD:1;…` | absent |
+| field 9, transport modes (flag, max bit/s, min bit/s) | 10 per direction | 1, `(0, 60000000)` |
+| deflated video blob | 267 B (HEVC) | 89 B |
+
+The feature list is the one place where "the Mac ignored it" had evidence: the ported prototype sent the *H.264*
+token string in its HEVC bank and the picture decoded, so the *tokens* are not validated. That says nothing about the
+field being absent, and it is not: `ScreensharingAgent` logs the negotiated `videoconfig txCodecFeatureListString`,
+which is what a bank without field 5.3.3 would leave empty.
+
+The transport modes and the negotiator name are protocol constants of Apple's, not ours. They came into this tree
+with the port, which is why they were on the review's list; the review's fix (delete what we cannot justify) turned
+out to delete what the Mac needs. The honest record is this: they are kept, unchanged and in the order the measured
+sessions declared them, as the values a Mac is known to accept, and the way to re-derive them from Apple's side rather
+than from another client's table is to ask a Mac for its own offer — `AVCMediaStreamNegotiator` hands one out
+(`phone-probe/CaptureOffers.m` in the prototype does it for modes 7 and 8). That measurement has not been made here,
+and until it is, the table stays as measured-by-interoperation rather than as copied-by-assumption.
+
+Every field is now pinned twice: `tools/screenshare/capabilities.py --check` keeps the asset equal to the generator,
+and `MediaOfferCheck` (JVM, `lorie-app/src/test/screenshare/run.sh`) encodes the offer with `MediaOffer` and reads the
+protobuf back — the ten modes, the format records, the feature list, the negotiator, the payload type and the image
+description. Removing any of them fails the build.
 
 ## The MIT notice
 
@@ -73,9 +111,10 @@ The resources cannot be verified without a Mac, and a wrong offer shows as "no p
 covers the connection; for these resources specifically:
 
 1. `adb logcat -d -s XDeskScreenShare:I | grep 'OFFER'` — one line per media configuration, naming the codec, the
-   payload type, the mode, the tile count, the bitrate, the size and the audio mode. It is what the client sent.
-2. A picture within 12 s of the password: the new offer was accepted. `VIDEO WxH as asked` afterwards: the Mac encoded
-   at the size asked.
+   payload type, the mode, the tile count, the transport-mode count, the bitrate, the size and the audio mode. It is
+   what the client sent: `hevc payload=100 mode=7 tiles=1 tiers=10 bitrate=60000000 1576x1600 audio=mode 8`.
+2. A picture within 12 s of the password: the offer was accepted. `VIDEO WxH as asked` afterwards: the Mac encoded at
+   the size asked.
 3. Rotate the phone or change the UI size: `WINDOW_MODE`, then a new `OFFER` and a picture again — the offer is
    rebuilt per mode change, so a change of display size exercises the whole path twice.
 4. If there is no picture, the session's `DETACH` line says which end stopped it, in one place:
