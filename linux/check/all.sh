@@ -4,7 +4,8 @@
 #   linux/check/all.sh                          # every area, one after the other, one table at the end
 #   XDESK_CHECK_TIMEOUT=900 linux/check/all.sh  # seconds per area (400 by default)
 #
-# The areas, in this order: the two browsers headless, the display, the phone's video decode, the network, storage,
+# The areas, in this order: the two browsers headless, the microphone and the cameras as the browsers see them, the
+# display, the phone's video decode, the network, storage,
 # input, devices, Burrow, audio, and the lifecycle's guest-side items. Each area is the check script that owns it, run
 # the way it runs by hand, under a timeout; its output is printed as it comes and kept in full in
 # ~/xdesk-check-<time>.log. The table at the end names each area, PASS or FAIL, and the first FAIL line of a failing
@@ -50,6 +51,7 @@ say "xdesk 1.0 acceptance, $(date)"
 say "log: $log"
 
 area browsers bash check/browsers-check.sh
+area media bash check/media-check.sh
 area display bash check/display-check.sh
 area video bash hwvideo/phone-check.sh
 area network bash check/network-check.sh

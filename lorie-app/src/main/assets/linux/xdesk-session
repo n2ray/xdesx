@@ -15,6 +15,10 @@ fi
 # (xdesk-core not installed, no network for xdesk-update) stays as root, as before, in the home XDesk keeps.
 getent passwd xdesk >/dev/null 2>&1 || export HOME=/home/xdesk
 export XDG_RUNTIME_DIR=/tmp/runtime-xdesk
+# The app clears the guest's /tmp before a session starts and keeps this one directory (BuiltinLinux.prepareXdesx):
+# the sound server's sockets are here and outlive the session that started them, so a new session finds the server it
+# must adopt. PULSE_SERVER is unset on purpose: a Pulse client's own default is $XDG_RUNTIME_DIR/pulse/native, and
+# root's or SSH's shells get the full path from xdesk-core's /etc/profile.d/xdesk-pulse.sh
 export XDG_CONFIG_DIRS=/etc/xdg XDG_DATA_DIRS=/usr/local/share:/usr/share
 if [ "${XDESX_SHARED_X:-0}" = 1 ]; then
     # Android mounts removable media; the guest has no UDisks system bus.
@@ -30,7 +34,6 @@ fi
 # Back once Pulse's socket answers, so the programs started next have sound.
 if [ "$1" = --audio ]; then
     command -v pipewire >/dev/null 2>&1 || exit 0
-    export PULSE_SERVER=unix:/tmp/xdesk-pulse
     # The sound server belongs to this runtime directory - this desktop - not to the machine. A server that answers
     # is adopted (an apps-only session, or this session started again): a second graph would mean two sinks, two
     # clocks and two of everything. One that does not answer is a leftover: its sockets go. Nothing is killed by
@@ -41,7 +44,7 @@ if [ "$1" = --audio ]; then
         :
     else
         adopt=0
-        rm -f "$XDG_RUNTIME_DIR/pipewire-0" "$XDG_RUNTIME_DIR/pipewire-0-manager" /tmp/xdesk-pulse
+        rm -f "$XDG_RUNTIME_DIR/pipewire-0" "$XDG_RUNTIME_DIR/pipewire-0-manager"
     fi
     if [ "$adopt" = 0 ]; then
         pipewire >/tmp/pipewire.log 2>&1 </dev/null &
@@ -193,12 +196,15 @@ if [ "${XDESX_SHARED_X:-0}" = 1 ]; then
     echo 'export GTK_IM_MODULE=xdesx CHROMIUM_FLAGS="$CHROMIUM_FLAGS --gtk-version=3 --force-renderer-accessibility"'  >>/etc/chromium.d/xdesk
 fi
 # Sound: PipeWire, whose device is xdesk-audiod (linux/audio): the sink "xdesk" and the source "xdesk-mic" are the
-# phone's card - clocked by the app's DAC, not by a timer - and the Pulse socket is at a fixed place for every client
-# (PULSE_SERVER, sudo too). 48 kHz in 256-frame quanta (5.33 ms): the device's period, so every buffer in the graph is
-# a whole number of them. max-quantum 1024 is the largest cycle the device can take on one go (its ring is 16 of the
-# 256-frame periods, and a client that wants more than 1024 gets it in its own buffer instead).
+# phone's card - clocked by the app's DAC, not by a timer. The Pulse socket is the one every Pulse client looks for by
+# itself, $XDG_RUNTIME_DIR/pulse/native (no PULSE_SERVER: see the top of this script). 48 kHz in 256-frame quanta
+# (5.33 ms): the device's period, so every buffer in the graph is a whole number of them. max-quantum 1024 is the
+# largest cycle the device can take on one go (its ring is 16 of the 256-frame periods, and a client that wants more
+# than 1024 gets it in its own buffer instead).
 if command -v pipewire >/dev/null 2>&1; then
-    mkdir -p /etc/pipewire/pipewire.conf.d /etc/pipewire/pipewire-pulse.conf.d
+    mkdir -p /etc/pipewire/pipewire.conf.d
+    # The Pulse socket at a path of its own, as beta.32 and before had it: the server binds the client default now
+    rm -f /etc/pipewire/pipewire-pulse.conf.d/xdesk.conf
     cat >/etc/pipewire/pipewire.conf.d/xdesk.conf <<'EOF'
 # Written by XDesk at every start (/usr/local/bin/xdesk-session)
 context.properties = {
@@ -207,12 +213,6 @@ context.properties = {
     default.clock.quantum = 256
     default.clock.min-quantum = 64
     default.clock.max-quantum = 1024
-}
-EOF
-    cat >/etc/pipewire/pipewire-pulse.conf.d/xdesk.conf <<'EOF'
-# Written by XDesk at every start (/usr/local/bin/xdesk-session)
-pulse.properties = {
-    server.address = [ "unix:/tmp/xdesk-pulse" ]
 }
 EOF
 fi
@@ -291,9 +291,6 @@ elif [ -f "$bookmarks" ] && grep -Eq '^file:///mnt/usb (Removable storage|可移
     fi
 fi
 
-# Its socket at a fixed place, for every client through PULSE_SERVER: one place for the desktop's programs and for those
-# run as root (sudo), whose runtime directories differ
-export PULSE_SERVER=unix:/tmp/xdesk-pulse
 # No PipeWire, no sound: xdesk-core depends on it, and the FIFO this script used to leave behind for a PulseAudio
 # without it is gone (linux/audio). A system that old gets no sound rather than a second, unclocked path.
 

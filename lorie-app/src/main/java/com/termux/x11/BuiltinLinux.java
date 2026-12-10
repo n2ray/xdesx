@@ -1001,7 +1001,10 @@ final class BuiltinLinux {
             try { return Os.readlink("/proc/" + pid + "/exe").endsWith("/" + VIDEO_HELPER); }
             catch (ErrnoException e) { return false; } });
         if (running.isEmpty()) {
-            discard(tmp, ".X11-unix", "termux-va");
+            // runtime-xdesk is the sound server's, not this session's: its sockets are how the next session finds the
+            // PipeWire that outlived this one and adopts it (xdesk-session). Cleared here, a restart would bring up a
+            // second, device-less graph - a desktop whose browsers have no camera and no microphone.
+            discard(tmp, ".X11-unix", "termux-va", "runtime-xdesk");
             discard(shm());
             clearSystemTmp();
         } else {
