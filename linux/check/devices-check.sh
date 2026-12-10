@@ -1,12 +1,13 @@
 #!/bin/bash
 # What a phone has to answer for its device integration: run it in the Ubuntu desktop's own terminal (not over SSH:
 # the session bus and the portal belong to the session, and over SSH there is neither). It installs nothing; it opens
-# one file chooser through the portal and closes it again by cancelling the request, and it writes only into $TMPDIR.
+# one file chooser through the portal and ends it twice, and it writes only into $TMPDIR.
 #
 #   a) A file dialog opens on a fresh install with no manual apt step: the portal answers a FileChooser request, the
-#      chooser window appears in the X window list, cancelling the request takes it away again. This is the path a
-#      sandboxed program (and Chrome's portal-enabled dialog) uses; an image without xdg-desktop-portal-gtk, or with
-#      a backend the portal does not select, fails right here.
+#      chooser window is mapped, and both ways a person or a program ends it - closing the request, Escape in the
+#      dialog - take it away and answer the program that asked. This is the path a sandboxed program (and Chrome's
+#      portal-enabled dialog) uses; an image without xdg-desktop-portal-gtk, with a backend the portal does not select,
+#      or with a backend that never answers its requests, fails right here.
 #   b) The phone's storage is in the dialog's sidebar: /mnt/xdesx and /mnt/phone are directories, are in the GTK
 #      bookmarks GTK-based dialogs read, and gio can list them.
 #   c) The cameras are the guest's devices (/dev/video0 and up, the video major - 81, which stat prints as 51, in hex),
@@ -51,9 +52,7 @@ xdpyinfo >/dev/null 2>&1 || { echo "${red}FAIL${plain} the X display $DISPLAY do
 echo "Checking the device integration on $DISPLAY of $(hostname), $(date)"
 echo
 
-windows() { xwininfo -root -tree 2>/dev/null | awk '/^     0x/ {print $1}' | sort; }
-
-for tool in xwininfo xprop gdbus gio; do
+for tool in xwininfo xprop gio; do
     command -v "$tool" >/dev/null 2>&1 ||
         unmet "x11-utils and libglib2.0-bin are needed here: $tool is missing (sudo apt install x11-utils libglib2.0-bin)"
 done
@@ -61,66 +60,40 @@ done
 # --- a) a file dialog through the portal --------------------------------------------------------------------------
 # The portal's FileChooser has OpenFile/SaveFile/SaveFiles (1.21): OpenDialog was removed long ago, and asking for it
 # answers UnknownMethod on an image where file dialogs otherwise work. The request's own object answers a Response
-# signal (0 chosen, 1 cancelled, 2 failed): asking for the dialog and cancelling it exercises both ends.
-if ! command -v gdbus >/dev/null 2>&1; then
-    unmet "a) gdbus is missing (sudo apt install libglib2.0-bin), so the portal cannot be asked from here"
+# signal (0 chosen, 1 cancelled, 2 failed), and the portal only lets the program that made the request end it: a
+# second bus client is told "Unmatched caller". So one process (xportal.py) opens the dialog and cancels it, the way a
+# program does: once by closing the request, once by pressing Escape in the dialog (the Cancel button's key). Both must
+# take the dialog away and answer the program.
+if ! python3 -c 'import gi' 2>/dev/null; then
+    unmet "a) python3-gi is missing (sudo apt install python3-gi), so the portal cannot be asked from here"
+elif ! command -v xprop >/dev/null 2>&1; then
+    unmet "a) xprop is missing (sudo apt install x11-utils)"
 else
-    windows >"$work/before"
-    if reply=$(gdbus call --session --dest org.freedesktop.portal.Desktop \
-            --object-path /org/freedesktop/portal/desktop \
-            --method org.freedesktop.portal.FileChooser.OpenFile "" "Open" \
-            "{'handle_token': <'xdeskcheck'>, 'multiple': <false>}" 2>"$work/portal.err"); then
-        handle=$(printf '%s' "$reply" | sed -n "s/.*objectpath '\\([^']*\\)'.*/\\1/p")
-        if [ -z "$handle" ]; then
-            fail "a) the portal answered without a request handle: $reply"
+    portal_case() {     # how (close|escape), what a person or a program would call it
+        log=$work/portal-$1.log
+        python3 "$here/xportal.py" cancel "$1" >"$log" 2>&1 || true
+        evidence "$log"
+        request=$(sed -n 's/^request=//p' "$log" | head -1)
+        dialog=$(sed -n 's/^dialog=//p' "$log" | head -1)
+        verdict=$(sed -n 's/^verdict=//p' "$log" | head -1)
+        response=$(sed -n 's/^response=//p' "$log" | head -1)
+        if [ -z "$request" ]; then
+            fail "a) $2: the portal did not take a request: $(head -1 "$log")"
+        elif [ -z "$dialog" ] || [ "$dialog" = none ]; then
+            fail "a) $2: no chooser window appeared within 15 s ($verdict)"
+        elif grep -q "^verdict=the request ended" "$log"; then
+            pass "a) $2: $verdict"
+            # A closed request answers nobody (the portal's own words), an escape answers with the dialog's response:
+            # 1 is cancelled, and anything else is the backend's, not the program's, idea of what happened.
+            if [ "$1" = escape ] && [ "$response" != 1 ]; then
+                note "a) the dialog answered Response($response) to Escape; 1 (cancelled) is what the spec names"
+            fi
         else
-            pass "a) the portal opened a FileChooser request: $handle"
-            opened=0
-            for i in $(seq 1 30); do
-                windows >"$work/during"
-                new=$(comm -13 "$work/before" "$work/during" | head -1)
-                if [ -n "$new" ]; then opened=1; break; fi
-                sleep 0.5
-            done
-            if [ "$opened" = 1 ]; then
-                pass "a) the chooser window appeared in the X window list ($new)"
-                printf '     %s\n' "$(xprop -id "$new" WM_NAME WM_CLASS 2>/dev/null | tr '\n' ' ')" >>"$work/window"
-                evidence "$work/window"
-            else
-                fail "a) no chooser window appeared within 15 s: the dialog is dead even though the portal answered (the backend is not selected?)"
-            fi
-            # The request's Response signal is the other half of the call: a portal that hands out a handle but never
-            # answers leaves a program waiting for a choice that cannot come.
-            gdbus monitor --session --dest org.freedesktop.portal.Desktop --object-path "$handle" >"$work/response" 2>&1 &
-            monitor=$!
-            gdbus call --session --dest org.freedesktop.portal.Desktop --object-path "$handle" \
-                --method org.freedesktop.portal.Request.Close >/dev/null 2>&1 || \
-                fail "a) the request could not be cancelled: a dialog may be left open"
-            gone=0
-            for i in $(seq 1 20); do
-                windows >"$work/after"
-                [ -z "$(comm -13 "$work/before" "$work/after")" ] && { gone=1; break; }
-                sleep 0.25
-            done
-            if [ "$gone" = 1 ]; then
-                pass "a) cancelling the request took the dialog away again"
-            elif [ "$opened" = 1 ]; then
-                fail "a) the dialog stayed after the request was cancelled (close it by hand and note which program it was)"
-            fi
-            for i in $(seq 1 20); do grep -q "Response" "$work/response" 2>/dev/null && break; sleep 0.25; done
-            kill "$monitor" 2>/dev/null
-            wait "$monitor" 2>/dev/null
-            if grep -q "Response (uint32 1" "$work/response"; then
-                pass "a) the request answered: Response(1), cancelled, on $handle"
-            elif grep -q "Response" "$work/response"; then
-                fail "a) the request answered $(grep -m1 Response "$work/response" | sed 's/^ *//'), not 1 (cancelled)"
-            else
-                fail "a) no Response on $handle within 5 s of the cancel: the portal never finished the request"
-            fi
+            fail "a) $2: $verdict (request $request, dialog $dialog, Response ${response:-none})"
         fi
-    else
-        fail "a) the portal could not be asked: $(head -2 "$work/portal.err" | tr '\n' ' ')"
-    fi
+    }
+    portal_case close "closing the request"
+    portal_case escape "Cancel in the dialog"
 fi
 
 # --- b) the phone in the dialog's sidebar -------------------------------------------------------------------------

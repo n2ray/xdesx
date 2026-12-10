@@ -14,7 +14,9 @@
 #   d) The caret tools are in place: XDesk's terminal module is in the module cache and xdesx-accessible-caret is
 #      listening. A helper that stopped says here (and in /tmp/xdesx-caret.log) why; what it reports needs a focused
 #      text field in a program, which the human check has.
-#   e) The clipboard carries 64 KiB unchanged: written as a selection by one client, read back by another.
+#   e) The clipboard carries 64 KiB unchanged: written as a selection by one client, read back by another. A failure
+#      names the side it failed on: the writer (XDesk never asked it), XDesk (it holds the selection with nothing in
+#      it: the phone's clipboard did not come back), or nobody (the writer let go and nothing took over).
 #   f) The phone side is read over adb (logcat), which this script cannot reach from the guest: the two lines to
 #      look for are named, and printed as a NOTE.
 #
@@ -165,7 +167,7 @@ size=$(wc -c <"$text")
 want=$(sha256sum "$text" | cut -d' ' -f1)
 python3 "$probe" clip-write "$text" >"$work/clip-write.log" 2>"$work/clip-write.err" &
 writer=$!
-sleep 2
+for i in $(seq 1 50); do grep -q '^owner' "$work/clip-write.log" 2>/dev/null && break; sleep 0.1; done
 # Read it three times and keep the fastest: one read pays for a process start and a Python import, and the bar is what
 # a program that reads the clipboard waits for (< 100 ms for 64 KiB). The old check printed the number and passed
 # whatever it was.
@@ -189,11 +191,16 @@ if [ -n "$got" ]; then
         pass "e) $size bytes of text came back unchanged from the CLIPBOARD selection in ${best} ms (1.0 asks for < 100 ms)"
     fi
 else
+    # clip-read says which side it could not get the text from: the writer (the X server never asked it), XDesk (it
+    # holds the selection but has nothing in it), or nobody (the writer let go and nothing took over).
     fail "e) nothing could be read back from the CLIPBOARD selection: $(head -1 "$work/clip-read.err")"
 fi
 kill "$writer" 2>/dev/null
-if grep -q '^served' "$work/clip-write.log" 2>/dev/null; then
-    note "e) the selection was asked $(grep -c '^served' "$work/clip-write.log") time(s): if XDesk took it over, this went through the phone's clipboard and back"
+wait "$writer" 2>/dev/null
+if grep -q '^cleared' "$work/clip-write.log" 2>/dev/null; then
+    note "e) the writer was asked $(grep -c '^served' "$work/clip-write.log") time(s) and XDesk took the selection over $(sed -n 's/^cleared //p' "$work/clip-write.log" | head -1) ms later: the text went through the phone's clipboard"
+elif [ -s "$work/clip-write.log" ]; then
+    note "e) the writer was asked $(grep -c '^served' "$work/clip-write.log") time(s) and kept the selection: XDesk never read it back through the phone"
 fi
 evidence "$work/clip-write.log"
 
