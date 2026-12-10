@@ -1756,3 +1756,95 @@ SSH):
 ```
 sh /home/xdesk/cbt/r49/desk.sh     # Firefox on the local clips; read the daemon's stats and render counters
 ```
+
+## Round 68: the client that writes its own OBUs (Mesa xdesk15)
+
+xdesk14 fixed Firefox's AV1 and broke Chrome's.  The daemon log showed what Chrome's decoder did with it: the
+`c2.qti.av1.decoder` session was created, fed eleven or twelve pictures, and released, and the renderer went back to
+software (about a quarter of a core).  Twelve is Chrome's own pipeline depth, so the decoder was not erroring - it was
+waiting for pictures that never arrived.
+
+Both clients are VA-API AV1 clients and they hand the driver different bytes.  libavcodec - Firefox, mpv - gives a tile
+group's payload alone, with no OBU header and no frame header, so the bridge rebuilds the picture from the descriptor.
+Chrome gives the *whole packet* as its slice buffer, one VA picture per frame header, hidden reference pictures
+included, and the bridge forwards the OBU_FRAME its slice offsets point into (`tva_av1_copy_frame`).  The picture
+Chrome got was right.  What the bridge invented around it was not: for every hidden picture that came with the
+client's own OBUs it appended a `show_existing_frame` OBU, so that the unit would produce an output buffer at all, and
+it recorded that output one unit later (`unit_seq = next_unit + 1 + inline`).  The daemon numbers its frames by the
+input unit they came from, so from the first hidden picture on nothing matched: the frame arrived for a unit whose
+pending entry had already been moved to the next one, `tva_pend_find_locked()` answered "abandoned", and the surface
+the client syncs never became ready.  On the rebuild path the same pictures are submitted *shown* instead, produce
+their own output and are matched exactly - which is why only Chrome was broken, and why measuring one client shape is
+not measuring the driver.
+
+xdesk15 stops inventing.  A picture that carries the client's own OBUs is forwarded as it is, and a picture that
+produces no output keeps no fence; `dmd_av1_build_show_existing()`, `DMD_AV1_INLINE_SHOW`, `DMD_AV1_SYNTHETIC_SHOW`
+and the "abandoned on seek" fallback go away with it.  The rebuilt path is unchanged: a rebuilt hidden picture is
+still submitted shown, and the shown picture of a rebuilt temporal unit still goes out at its own descriptor with its
+refresh applied one descriptor later (round 64).
+
+| client, against a daemon that answers every unit at once | xdesk14 | xdesk15 |
+|---|---|---|
+| Chrome's shape: yt480 854x480, 975 pictures, waiting for every shown one | 6 pictures, then one drain interval per picture; the run times out | **975 pictures in 308 ms**, worst gap between pictures 10.4 ms |
+| libavcodec's shape: 300 frames, `DEC_SYNC`+`DEC_EXPORT` | 957 fps | 831 fps |
+
+The second row is the fixture's ceiling, not the bridge's, and the difference between the two columns is noise: the
+rebuild path is byte-for-byte the same bitstream as xdesk14 (`av1-units-refresh.py` on yt480: 32 pictures from 48
+units, 16 refreshes after the frame, 0 problems - the same line round 64 printed).
+
+### The Chrome shape is now part of the tools
+
+The reason this regression went unnoticed is that every AV1 tool in this directory spoke libavcodec.  Four new files
+speak Chrome:
+
+- `av1-obu-plan.py CLIP.ivf DIR` - what a Chrome-shaped client submits, read out of the real stream: the frame headers
+  via ffmpeg's `trace_headers`, the OBU layout and packet boundaries directly, one line per picture (`blob.bin` is the
+  clip's packets back to back).
+- `va-obu-client.c` - that client.  One VA picture per frame header, the whole packet as the slice buffer, one slice
+  parameter per tile with its offset inside it, and the reference map indexed by reference *type* with an identity
+  `ref_frame_idx[]`, which is what Chrome sends and what makes its descriptor unusable for inferring a refresh mask.
+  `OBU_SYNC=1` waits for each shown picture before the next one, as a renderer that composites does.
+- `av1-obu-units.py PLANDIR UNITSDIR` - the units that client's run produced, against its plan: one unit per picture,
+  each a temporal delimiter and the picture's own OBU_FRAME byte for byte (a sequence header may precede it, on the
+  picture that carries one).  A driver that appends, rebuilds or drops is a FAIL here.
+- `av1-clients.sh DRIVER_DIR CLIP` - both shapes in one run: tile-group units against the stream, tile-group
+  throughput, OBU units against the plan, and OBU pictures with a waiting client.  Against xdesk14 it fails two of the
+  four; against xdesk15 all four pass:
+
+```
+PASS tile-units: every unit carries the encoder's own refreshes
+PASS tile groups, waiting client: done: 60 frames in 44.9 ms = 1335.19 fps (stream 30.000 fps) PASS
+PASS obu-units: every unit is the client's own OBU
+PASS OBUs, waiting client: done: 60 of 60 pictures in 95.8 ms = 625.99 fps PASS, worst gap 6.7 ms
+```
+
+### What to rebuild, in order
+
+1. **The one Mesa (xdesk15)** - `sh linux/hwvideo/build-mesa.sh out`: 26 patches on `b84f02a451`, 91 entries
+   (`check-mesa-filelist.sh`), the same packages as xdesk14 (`check-mesa-depends.sh`: 24 of 24).  The tarball built
+   for this round is `sha256 60c3f4996528992337e9b42e31901be780a4078f0771bac4dcba3fa2ad2b7b78`.
+2. **xdesk-gpu's Mesa pin** - after the release is published; this tree does not bump xdesk-core itself.
+3. **The APK - nothing.**
+
+### Reproducing it
+
+```
+# both client shapes against one driver, on the phone or in a lab VM
+sh linux/hwvideo/av1-clients.sh /path/to/xdesk15 ~/cbt/r54/yt480.ivf 60
+
+# or one shape at a time
+python3 linux/hwvideo/av1-obu-plan.py yt480.ivf /tmp/plan480
+python3 unit-dump.py /tmp/s.sock /tmp/units 60 &
+TERMUX_VA_SOCKET=/tmp/s.sock ./va-obu-client /tmp/plan480
+python3 linux/hwvideo/av1-obu-units.py /tmp/plan480 /tmp/units
+```
+
+`va-decode-probe` and `va-obu-client` are built next to this file (`gcc -O1 -o va-obu-client va-obu-client.c -lva
+-lva-drm`, and the probe's own line in its header).  On a machine with no GPU the bridge can run on llvmpipe
+(`TERMUX_VA_GPU_BACKEND=sw`) against a `vkms`/`vgem` render node, which is how the numbers above were taken.
+
+The real decoder's half, which is what the desktop session can answer:
+
+```
+sh /home/xdesk/cbt/r49/desk.sh     # Chrome and Firefox on YouTube: Qin per second, Drop, Render
+```
