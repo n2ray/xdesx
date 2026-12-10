@@ -36,9 +36,40 @@ final class AvcReceiver {
     int gaps, reordered;
     private volatile int epoch, wirePackets, verifiedPackets;
     private volatile boolean keySeen;
+    /** Since the media configuration: octets of RTP, when the first arrived, and what SRTP refused. For DETACH. */
+    private volatile long bytes, firstPacketNs, sentAtNs;
+    private volatile int rejected;
+    private volatile int epochFrames;
+
+    /** Pictures delivered since the media configuration. */
+    int epochFrames() { return epochFrames; }
 
     String progress() {
         return "epoch="+epoch+" rtp="+wirePackets+" verified="+verifiedPackets+" keyframe="+keySeen;
+    }
+
+    /**
+     * What this stream got since the last media configuration, for the DETACH line: the packets the Mac sent, how many
+     * of them authenticated, how many it refused, how much they were, when the first one came (ms after the
+     * configuration went out) and how many pictures came out of them.
+     */
+    String received() {
+        return "rtp=" + wirePackets + " ok=" + verifiedPackets + " rejected=" + rejected + " bytes=" + bytes
+                + " first=" + (firstPacketNs == 0 ? "-" : (firstPacketNs - sentAtNs) / 1000000 + "ms")
+                + " frames=" + epochFrames + " keyframe=" + keySeen;
+    }
+
+    /**
+     * Why no picture came out of those numbers, as far as they can tell: nothing arrived (the Mac's negotiator builds
+     * its encoder from the offer we sent, so a session it accepts and never feeds is an offer problem), everything
+     * arrived and nothing authenticated (the key, or packets of another stream), or RTP that never assembled.
+     */
+    String noPicture() {
+        if (wirePackets == 0) return "the Mac sent no media for this offer (not one RTP packet on the video port)";
+        if (verifiedPackets == 0) return rejected > 0
+                ? "every RTP packet failed SRTP authentication"
+                : "RTP arrived, none of it this stream's (another SSRC)";
+        return "RTP authenticated but no access unit was complete (missing packets or parameter sets)";
     }
 
     private void keyframeReceived() {
@@ -64,9 +95,11 @@ final class AvcReceiver {
         this.clock = clock;
         reports = new MediaClock.Reports(seed);
         stream = new SrtpStream(seed);
+        sentAtNs = System.nanoTime();
     }
     synchronized void restart(byte[] key,KeyframeFeedback next)throws Exception {
         epoch++; wirePackets=0; verifiedPackets=0; keySeen=false;
+        bytes=0; firstPacketNs=0; rejected=0; epochFrames=0; sentAtNs=System.nanoTime();
         Log.i("XDeskScreenShare","STREAM start epoch="+epoch);
         pending.clear();gapSince=0;
         stream=new SrtpStream(key); reports=new MediaClock.Reports(key);
@@ -90,7 +123,10 @@ final class AvcReceiver {
         }
         if (n < 22 || (p[0]&0xc0)!=0x80) return;
         if (++wirePackets==1) Log.i("XDeskScreenShare","STREAM first candidate RTP epoch="+epoch);
+        bytes += n;
+        if (firstPacketNs == 0) firstPacketNs = ns;
         SrtpStream.Payload payload = stream.open(p, n);
+        rejected = stream.rejected;
         if (payload == null) return;
         if (++verifiedPackets==1) Log.i("XDeskScreenShare","STREAM first authenticated RTP epoch="+epoch);
         if (suspended) return;
@@ -193,6 +229,7 @@ final class AvcReceiver {
                 sink.frame(Arrays.copyOf(h.bytes(), h.size()), firstNs, h.key ? 1 : 0,
                         clock.presentAt(mediaSsrc, (int) stamp, System.nanoTime()));
                 frames++;
+                epochFrames++;
             }
             return;
         }
@@ -225,7 +262,7 @@ final class AvcReceiver {
                 if(sps.length<=512) Log.d("XdesxFrame","avcSps="+android.util.Base64.encodeToString(sps,android.util.Base64.NO_WRAP));
             }
             if(idr)data=cat(b(0,0,0,1),sps,b(0,0,0,1),pps,data);
-            sink.frame(data,firstNs,idr?1:0,clock.presentAt(mediaSsrc,(int)stamp,System.nanoTime()));frames++;
+            sink.frame(data,firstNs,idr?1:0,clock.presentAt(mediaSsrc,(int)stamp,System.nanoTime()));frames++;epochFrames++;
         }
     }
     static final class Incoming {

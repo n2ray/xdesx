@@ -78,8 +78,14 @@ covers the connection; for these resources specifically:
    at the size asked.
 3. Rotate the phone or change the UI size: `WINDOW_MODE`, then a new `OFFER` and a picture again — the offer is
    rebuilt per mode change, so a change of display size exercises the whole path twice.
-4. If there is no picture and the log shows the offer followed by nothing: remove the two unexplained values one at a
-   time — `formatField3`, then `audio.field4` — regenerating with `tools/screenshare/capabilities.py` after each. If
-   an offer without an encoder option string is refused (it is not sent at all now), the string has to be written
-   from what that Mac accepts, not taken from another client: the field is one line in `MediaOffer.video` and the
-   test is the same OFFER line and first picture.
+4. If there is no picture, the session's `DETACH` line says which end stopped it, in one place:
+   * `video rtp=0 … | no picture: the Mac sent no media for this offer` — the Mac took the session and never started
+     an encoder. The offer is what it builds one from: compare the `OFFER` line with what the resources generate, and
+     the Mac's own log (`log show --predicate 'process == "ScreensharingAgent"'`) says whether it refused the offer
+     (`unable to create video1 answer negotiator`).
+   * `video rtp=N ok=0 rejected=N` — the media arrived and SRTP refused all of it: the keys, or the direction.
+   * `video rtp=N ok=N frames=0` — authenticated RTP that never made one access unit: missing packets, or parameter
+     sets that never came.
+
+   The line names every stream (video and audio) with the packets it got, what SRTP refused, the octets and the time
+   the first packet took, so a black screen costs one log read instead of a build round.

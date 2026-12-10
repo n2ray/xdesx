@@ -9,7 +9,8 @@
 #
 #   a) CODEC: the codec chosen before the connection, HEVC with a hardware decoder for the size, else H.264.
 #   b) The first picture: CONNECTED and FIRST_FRAME within 12 s of asking (10 s is what it costs today; the 1.4 s
-#      and 5 s sleeps in DirectSession plus an IDR).
+#      and 5 s sleeps in DirectSession plus an IDR). No picture: the DETACH line says why - the RTP each stream got,
+#      what SRTP refused of it, the octets and the first packet's time (beta.43: video rtp=0, the Mac sent nothing).
 #   c) The picture is the size asked, or the log says which other size the Mac made (VIDEO ... (asked WxH)).
 #   d) Coming back: FIRST_FRAME ... (shown again) within 1.5 s and no new CONNECTED (the session was kept, not remade).
 #   e) Every WINDOW_MODE (a rotation, a resize) is followed by a picture, and no mode change repeats without one.
@@ -108,10 +109,16 @@ fi
 first_frame=$(first 'FIRST_FRAME.*(connect)' | field 'ms=')
 if [ -z "$first_frame" ]; then
     fail "b) no first picture on the first connection"
+    detach=$(first 'DETACH ' | sed 's/.*DETACH //')
+    if [ -n "$detach" ]; then
+        line "the DETACH line says: $detach"
+    else
+        line "and no DETACH line: nothing says what the media did (docs/mac-share-provenance.md, step 4)"
+    fi
 elif [ "$first_frame" -le 12000 ]; then
-    pass "b) first picture after ${first_frame} ms"
+    pass "b) first picture after $first_frame ms"
 else
-    fail "b) first picture after ${first_frame} ms, over 12 s"
+    fail "b) first picture after $first_frame ms, over 12 s"
 fi
 
 # --- c) the size --------------------------------------------------------------------------------------------------

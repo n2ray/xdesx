@@ -207,6 +207,11 @@ final class DirectSession implements Closeable {
         }
     }
 
+    /** The sound's numbers for the DETACH line (ScreenShareSession): packets, refusals, octets, first packet's time. */
+    String audioReceived() {
+        return soundReceiver.received();
+    }
+
     void hidePicture(AvcReceiver receiver) {
         // The same-size display reconfiguration stops audio as well as video on M4.
         if (receiver != null) receiver.hide();
