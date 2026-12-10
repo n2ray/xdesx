@@ -203,6 +203,7 @@ static int (*origProcConvertSelection)(ClientPtr) = NULL;
 static Atom xaTIMESTAMP = 0, xaTEXT = 0, xaCLIPBOARD = 0, xaTARGETS = 0, xaSTRING = 0, xaUTF8_STRING = 0;
 static Bool clipboardEnabled = FALSE;
 static const char* cachedData = NULL;
+static int lorieOwnSelection(Atom selection);
 
 struct LorieDataTarget {
     ClientPtr client;
@@ -244,6 +245,19 @@ static Bool lorieHasAtom(Atom atom, const Atom list[], size_t size) {
     return FALSE;
 }
 
+/* A copy made in an X client is ours from now on: the phone has it (lorieSendClipboardData), and the selection is held
+ * here with the bytes, so the next paste is answered by this X server itself. Waiting for the phone to announce the
+ * change back would put four processes, a binder call and the app's foreground state between a copy and its paste; a
+ * client that pastes does not wait that long, and the gate read an empty selection for it. */
+static void lorieAdoptClipboard(char *data) {
+    if (cachedData)
+        free((void*) cachedData);
+    cachedData = data;
+
+    if (lorieOwnSelection(xaCLIPBOARD) != Success)
+        log(ERROR, "Could not take the CLIPBOARD selection over");
+}
+
 static void lorieHandleSelection(Atom target) {
     PropertyPtr prop;
     if (target != xaTARGETS && target != xaSTRING && target != xaUTF8_STRING)
@@ -280,7 +294,7 @@ static void lorieHandleSelection(Atom target) {
         log(DEBUG, "Sending clipboard to clients (%zu bytes)\n", strlen(utf8));
         lorieSendClipboardData(utf8);
         free(filtered);
-        free(utf8);
+        lorieAdoptClipboard(utf8);      /* the cache owns utf8 now */
     } else if (target == xaUTF8_STRING && prop->type == xaUTF8_STRING && prop->format == 8) {
         if (!lorieCheckUTF8(prop->data, prop->size)) {
             dprintf(2, "Invalid UTF-8 sequence in clipboard\n");
@@ -297,7 +311,7 @@ static void lorieHandleSelection(Atom target) {
 
         log(DEBUG, "Sending clipboard to clients (%zu bytes)\n", strlen(filtered));
         lorieSendClipboardData(filtered);
-        free(filtered);
+        lorieAdoptClipboard(filtered);  /* the cache owns filtered now */
     }
 }
 
