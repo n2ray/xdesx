@@ -112,10 +112,9 @@ src=$(pactl get-default-source 2>/dev/null)
 [ "$sink" = xdesk ] && pass "a) default sink is xdesk" || fail "a) default sink is ${sink:-none}, not xdesk"
 [ "$src" = xdesk-mic ] && pass "a) default source is xdesk-mic" || note "a) default source is ${src:-none}, not xdesk-mic (a choice the user made stays)"
 
-for name in pipewire wireplumber pipewire-pulse xdesk-audiod xdesk-camera; do
+for name in pipewire wireplumber pipewire-pulse xdesk-audiod; do
     n=$(pgrep -cx "$name" 2>/dev/null || true)
     case "$name:$n" in
-        xdesk-camera:0) note "a) no camera publisher (this build has none)" ;;
         *:1) pass "a) one $name" ;;
         *:0) note "a) no $name running" ;;
         *) fail "a) $n copies of $name running: a leftover from an older session (pgrep counts the whole machine: a second isolated graph, as in the VM harness, reads the same way)" ;;

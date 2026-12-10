@@ -13,6 +13,7 @@ The areas are `browsers-check.sh`, `media-check.sh`, `display-check.sh`, `../hwv
 `install-check.sh` and `macshare-check.sh` are run by hand where they apply, `check-need.sh` compares the app's NEED with
 xdesk-core (also in CI), and `xprobe.py` is the probe they share.
 
-`media-check.sh` is the one check whose browsers run headless: it needs no display, only the session's bus
-(`/tmp/xdesk-env`), so it says what Chrome and Firefox *see* of the phone's microphone and cameras - the graph, the
-camera portal, and each browser's own device list - over SSH as well as in the desktop.
+`media-check.sh` is the one check whose browsers run headless: it needs no display, only the session's environment
+(`/tmp/xdesk-env`), so it says what Chrome and Firefox *see* of the phone's microphone and cameras - the Pulse source,
+the cameras as V4L2 devices of the guest (the sysfs entries, `/dev/video0`, `v4l2-ctl` and `ffmpeg -f v4l2`), and each
+browser's own device list - over SSH as well as in the desktop.

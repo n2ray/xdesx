@@ -23,9 +23,9 @@ program runs as the same account with everything mounted: install what you would
 - **Your phone's storage.** When storage access is granted, the phone's own files are mounted for the
   whole session (`/mnt/phone`): every program in the desktop can read, change, encrypt or upload your
   pictures and documents. Other apps' `Android/data` is refused; that is the only scoping there is.
-- **Microphone and camera.** A program starts them by creating a file in the guest (`/tmp/xdesk-mic-on`)
-  or connecting to a socket (`/tmp/xdesk-camera.sock`) — there is no per-program question, only the
-  app's one Android permission.
+- **Microphone and camera.** A program starts the microphone by creating a file in the guest
+  (`/tmp/xdesk-mic-on`), and the cameras by opening `/dev/video0` and up, which are V4L2 devices
+  Burrow presents — there is no per-program question, only the app's one Android permission.
 - **SSH.** The desktop's SSH accepts keys only, never passwords, and the keys it accepts are written by
   the app, not kept in the guest. But any program in the guest can add a key to the guest's
   `authorized_keys` or replace the host keys, and `sudo` does not ask for a password: guest code
@@ -85,8 +85,9 @@ uid 跑在 `untrusted_app` 下，Linux 程序够不到应用的数据、其他�
 - **手机上的存储。** 一旦授权存储，手机自己的文件就为整个会话挂着（`/mnt/phone`）：桌面里每个
   程序都能读、改、加密或上传你的照片和文档。其他应用的 `Android/data` 会被拒绝，这是唯一的
   范围限制。
-- **麦克风和相机。** 程序在客人里创建一个文件（`/tmp/xdesk-mic-on`）或连一个套接字
-  （`/tmp/xdesk-camera.sock`）就打开了它们——没有逐程序的询问，只有应用那一层 Android 权限。
+- **麦克风和相机。** 程序在客人里创建一个文件（`/tmp/xdesk-mic-on`）就打开麦克风；打开
+  `/dev/video0` 及之后的节点就打开相机——它们是 Burrow 呈现的 V4L2 设备，没有逐程序的询问，
+  只有应用那一层 Android 权限。
 - **SSH。** 桌面的 SSH 只认密钥、不认密码，密钥由应用保管而不是放在客人里。但客人里的任何程序
   都能往客人的 `authorized_keys` 里加一把钥匙或者换掉主机密钥，`sudo` 又不问密码：客人的代码执行
   就是 SSH 上的 root，开着"局域网访问"时就是你网络上的 root。

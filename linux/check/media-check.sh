@@ -1,16 +1,15 @@
 #!/bin/bash
-# The phone's microphone and cameras where a browser looks for them. It needs no display: the browsers run headless,
-# the portal is reached over the session bus, and both answers come back as text over 127.0.0.1. It runs in the
-# desktop's terminal or over SSH, writes only into $TMPDIR, and changes nothing (except that the portal may put its
-# "use the camera?" question on the desktop, once per session - see b).
+# The phone's microphone and cameras where a browser looks for them. It needs no display: the browsers run headless
+# and their answers come back as text over 127.0.0.1. It runs in the desktop's terminal or over SSH, writes only into
+# $TMPDIR, and changes nothing.
 #
-#   a) the graph: PipeWire has the phone's microphone as a source and both cameras as Video/Source nodes with
-#      media.role Camera (what the camera portal and both browsers enumerate by), and the Pulse socket answers at
-#      $XDG_RUNTIME_DIR/pulse/native, the place every Pulse client looks without being told
-#   b) the camera portal sees the cameras (IsCameraPresent) and gives out a PipeWire connection (OpenPipeWireRemote)
+#   a) PipeWire has the phone's microphone as a source, and the Pulse socket answers at $XDG_RUNTIME_DIR/pulse/native,
+#      the place every Pulse client looks without being told
+#   b) the cameras are V4L2 devices of the guest: /sys/class/video4linux names them, /dev/video0 is a character
+#      device of the video major, and v4l2-ctl and ffmpeg (when installed) read a camera through it
 #   c) Google Chrome - xdesk-core's wrapper, the one the menu starts - lists the microphone and both cameras
-#   d) Firefox lists the same and is still alive afterwards: its camera path is the portal's, and a browser that goes
-#      away there has failed the must-have whether or not it left a crash report
+#   d) Firefox lists the same and is still alive afterwards; a browser that goes away there has failed the
+#      must-have whether or not it left a crash report
 #
 # Usage: bash media-check.sh [-v]     (-v prints what the browsers reported)
 set -u
@@ -20,7 +19,6 @@ verbose=0
 [ "${1:-}" = -v ] && verbose=1
 failures=0
 notes=0
-denied=0
 server= chrome= firefox=
 
 red=$(printf '\033[31m'); green=$(printf '\033[32m'); yellow=$(printf '\033[33m'); plain=$(printf '\033[0m')
@@ -99,40 +97,47 @@ if echo "$sources" | grep -qw xdesk-mic; then
 else
     fail "a) PipeWire has no xdesk-mic source: $(echo "$sources" | head -1)"
 fi
-cameras=$(pw-dump 2>/dev/null | grep -c '"media.role": "Camera"')
-if [ "$cameras" -ge 2 ]; then
-    pass "a) PipeWire has both cameras (Video/Source, media.role Camera)"
-else
-    fail "a) $cameras camera nodes in the graph, expected 2: xdesk-camera is not running, or not in this graph"
-fi
 if [ -S "$XDG_RUNTIME_DIR/pulse/native" ]; then
     pass "a) the Pulse socket is where every client looks for it ($XDG_RUNTIME_DIR/pulse/native)"
 else
     fail "a) no Pulse socket at $XDG_RUNTIME_DIR/pulse/native: only clients told PULSE_SERVER would have sound"
 fi
 
-# ---- b) the camera portal ---------------------------------------------------------------------------------------
-portal() {
-    timeout 20 gdbus call --session --dest org.freedesktop.portal.Desktop \
-        --object-path /org/freedesktop/portal/desktop "$@" 2>&1
-}
-if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
-    note "b) no session bus here: the portal cannot be asked (the desktop terminal has one, SSH does not)"
+# ---- b) the cameras as V4L2 devices ------------------------------------------------------------------------------
+names=$(grep -h . /sys/class/video4linux/*/name 2>/dev/null | tr '\n' ',')
+if [ -n "$names" ]; then
+    pass "b) /sys/class/video4linux names the cameras ($names)"
 else
-    present=$(portal --method org.freedesktop.DBus.Properties.Get org.freedesktop.portal.Camera IsCameraPresent)
-    case "$present" in
-        *true*) pass "b) the camera portal reports a camera present" ;;
-        *false*) fail "b) the camera portal says no camera is present, though the graph has $(echo "$cameras")" ;;
-        *) fail "b) the camera portal does not answer: $(echo "$present" | head -1)" ;;
+    fail "b) /sys/class/video4linux has no camera: xdesk-camera is not running, or the app has no camera to offer"
+fi
+if [ -e /dev/video0 ]; then
+    pass "b) /dev/video0 exists, and stat() calls it a character device ($(stat -c '%F %t:%T' /dev/video0 2>/dev/null))"
+else
+    fail "b) no /dev/video0: a program that opens one finds no camera"
+fi
+if command -v v4l2-ctl >/dev/null 2>&1; then
+    info=$(timeout 10 v4l2-ctl -d /dev/video0 --info 2>&1)
+    case $info in
+        *"Phone back camera"*) pass "b) v4l2-ctl reads the back camera: $(echo "$info" | grep -m1 'Card type')" ;;
+        *) fail "b) v4l2-ctl -d /dev/video0 --info: $(echo "$info" | head -1)" ;;
     esac
-    remote=$(portal --method org.freedesktop.portal.Camera.OpenPipeWireRemote "{}")
-    case "$remote" in
-        *handle*) pass "b) the portal hands out a PipeWire connection for the cameras" ;;
-        *"Permission denied"*)
-            denied=1
-            note "b) the camera permission has not been answered in this session: accept the portal's dialog on the desktop once (desk.sh -camera does), then run this again" ;;
-        *) fail "b) OpenPipeWireRemote failed: $(echo "$remote" | head -1)" ;;
+    fmts=$(timeout 10 v4l2-ctl -d /dev/video0 --list-formats 2>&1)
+    case $fmts in
+        *"NV12"*|*"YUYV"*) pass "b) v4l2-ctl lists the formats a browser takes" ;;
+        *) fail "b) v4l2-ctl --list-formats: $(echo "$fmts" | head -2 | tr '\n' ' ')" ;;
     esac
+else
+    note "b) no v4l2-ctl (apt install v4l-utils): the device's own answers are unchecked"
+fi
+if command -v ffmpeg >/dev/null 2>&1; then
+    if timeout 30 ffmpeg -loglevel error -f v4l2 -i /dev/video0 -frames:v 5 -y "$work/camera.raw" 2>"$work/camera.log" &&
+            [ -s "$work/camera.raw" ]; then
+        pass "b) ffmpeg -f v4l2 took five frames from /dev/video0 ($(stat -c %s "$work/camera.raw") bytes)"
+    else
+        fail "b) ffmpeg -f v4l2 could not read /dev/video0: $(head -3 "$work/camera.log" | tr '\n' ' ')"
+    fi
+else
+    note "b) no ffmpeg (apt install ffmpeg): no frame was read through V4L2"
 fi
 
 # ---- c) and d) the browsers --------------------------------------------------------------------------------------
@@ -143,8 +148,6 @@ judge() {   # judge <what> <lines-file>
     mic=$(grep -c '^dev audioinput Phone microphone' "$lines")
     if [ "$front" -ge 1 ] && [ "$back" -ge 1 ] && [ "$mic" -ge 1 ]; then
         pass "$what lists the microphone and both cameras"
-    elif [ "$denied" = 1 ]; then
-        note "$what lists $front/1 front camera, $back/1 back camera, $mic/1 microphone: the camera permission was not answered this session"
     else
         fail "$what lists $front/1 front camera, $back/1 back camera, $mic/1 microphone ($(grep -m1 '^enumerate' "$lines"))"
     fi
@@ -177,14 +180,17 @@ browser() {  # browser <name> <command...>
 }
 
 if [ -x /usr/bin/google-chrome-stable ]; then
-    # The wrapper (xdesk-core) is what the menu starts; --no-sandbox and WebRtcPipeWireCamera are its flags
-    browser "c" /usr/bin/google-chrome-stable --headless=new --user-data-dir="$work/chrome-data" "$url"
+    # The wrapper (xdesk-core) is what the menu starts; --no-sandbox is its flag. The permission prompt has nobody to
+    # answer it here, and Chrome hides every label until it is granted: the fake UI answers it, as a user would.
+    browser "c" /usr/bin/google-chrome-stable --headless=new --use-fake-ui-for-media-stream \
+        --user-data-dir="$work/chrome-data" "$url"
 else
     note "c) no Google Chrome installed: sudo apt install google-chrome-stable"
 fi
 
 if command -v firefox >/dev/null 2>&1; then
     mkdir -p "$work/firefox-profile"
+    echo 'user_pref("media.navigator.permission.disabled", true);' >"$work/firefox-profile/user.js"
     browser "d" firefox --headless --new-instance --no-remote --profile "$work/firefox-profile" "$url"
     for d in "$HOME/.config/mozilla/firefox"/*/minidumps "$HOME/.mozilla/firefox"/*/minidumps; do
         [ -d "$d" ] || continue

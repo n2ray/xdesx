@@ -40,8 +40,8 @@ jobs:
         sudo apt-get install -y --no-install-recommends libatspi2.0-dev libx11-dev libgtk-3-dev libpipewire-0.3-dev
         cc -std=c11 -Wall -Wextra -Werror -O2 tools/xdesx/accessible-caret.c $(pkg-config --cflags --libs atspi-2 x11 gobject-2.0) -o xdesx-accessible-caret
         cc -std=gnu11 -Wall -O2 linux/profile-ui/main.c $(pkg-config --cflags --libs gtk+-3.0 gio-unix-2.0) -o xdesx-profiles
-        # The phone's cameras in PipeWire (Ubuntu 26.04 runs it against its own libpipewire 1.6)
-        cc -std=gnu11 -Wall -O2 linux/camera/xdesk-camera.c $(pkg-config --cflags --libs libpipewire-0.3) -o xdesk-camera
+        # The phone's cameras as V4L2 devices (no libraries: Burrow is what makes the nodes, this answers V4L2)
+        cc -std=gnu11 -Wall -Wextra -Werror -O2 linux/camera/xdesk-camera.c -o xdesk-camera
         # The sound device: the sink/source the guest's graph runs on, clocked by the phone's DAC (linux/audio)
         cc -std=gnu11 -Wall -Wextra -O2 linux/audio/xdesk-audiod.c $(pkg-config --cflags --libs libpipewire-0.3) -o xdesk-audiod
     - uses: actions/upload-artifact@v7
