@@ -68,8 +68,12 @@ in logcat: `adb -s <phone> logcat -d | grep -E "audio (latency|underrun|buffer)"
 ## The wire protocol (`/tmp/xdesk-audio.sock`, one connection)
 
 `xdesk-audiod` listens; XDesk (the app) connects. Every message is an 8-byte little-endian header — a `uint32 kind`, a
-`uint32 param` — followed by a payload. In the daemon's direction `param` is the payload's length (PCM: one period;
-ROUTE: text); in the app's direction it is the value itself (frames, microseconds, 0/1) and only ROUTE carries text.
+`uint32 param` — followed by a payload. In the daemon's direction `param` is the payload's length where there is a
+payload (PCM: one period; HELLO, ROUTE: text) and the value itself where there is none (`MIC`: 0/1); in the app's
+direction it is the value itself (frames, microseconds, 0/1) and only ROUTE carries text. A `param` is never a length
+unless a payload comes with it — reading it as one where there is no payload is how `MIC` was once written as nine
+bytes from a null pointer, failed with `EFAULT`, and left the phone's microphone unasked for while the check counted
+frames.
 Fixed-size headers cost 8 bytes per 1 KiB period and make every direction, including the control direction, one
 stream.
 
@@ -97,7 +101,11 @@ not said it can take, so nothing is ever dropped and nothing has to be resampled
 
 The microphone has its own socket, `/tmp/xdesk-mic.sock`, in the other direction: the daemon listens, the app connects
 **only while it has been asked for** (`MIC 1`), sends mono S16LE 48 kHz at the rate an `AudioRecord` gives it, and
-disconnects on `MIC 0`. A connection is a recording; there is no flag file and no `pactl subscribe`.
+disconnects on `MIC 0`. A connection is a recording — the app connects after `AudioRecord.startRecording()` and not
+before — and it is also the acknowledgement: a `MIC` the app has been told is not repeated, but while `MIC 1` is
+wanted and no connection came the daemon asks again every tick (4×/s), and a message the socket could not take (its
+send buffer is four periods, so a busy app leaves no room) is forgotten and retried rather than counted as said.
+There is no flag file and no `pactl subscribe`.
 
 ## Why this is not just a smaller buffer
 

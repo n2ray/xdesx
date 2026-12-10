@@ -98,7 +98,7 @@ struct audiod {
     _Atomic unsigned long mic_cycles;
     unsigned long mic_cycles_seen;
     int mic_on;                        /* what the source is doing now */
-    int mic_reported;                  /* what this app has been told; -1 after a new connection */
+    int mic_reported;                  /* what this app has been told and took; -1: nothing yet */
 
     int64_t latency_us;                /* measured by the app, published on the node */
     int trace;
@@ -118,14 +118,18 @@ static void trace(struct audiod *a, const char *fmt, ...)
     fputc('\n', stderr);
 }
 
+/* A header, and the payload after it when there is one. In the daemon's direction a message without a payload
+ * carries its value in param (MIC: 0 or 1) - a length must never be assumed, or the write is nine bytes from a
+ * NULL pointer and fails with EFAULT while every caller believes it was sent. */
 static int send_msg(int fd, uint32_t kind, uint32_t param, const void *payload)
 {
     struct msg m = { kind, param };
-    struct iovec iov[2] = { { &m, sizeof m }, { (void *)payload, param } };
-    struct msghdr h = { .msg_iov = iov, .msg_iovlen = param ? 2 : 1 };
+    uint32_t len = payload ? param : 0;
+    struct iovec iov[2] = { { &m, sizeof m }, { (void *)payload, len } };
+    struct msghdr h = { .msg_iov = iov, .msg_iovlen = len ? 2 : 1 };
     for (;;) {
         ssize_t r = sendmsg(fd, &h, MSG_NOSIGNAL | MSG_DONTWAIT);
-        if (r == (ssize_t)(sizeof m + param)) return 0;
+        if (r == (ssize_t)(sizeof m + len)) return 0;
         if (r >= 0) return -1;         /* a short write on a stream socket: the app is not behaving */
         if (errno == EINTR) continue;
         return -1;                     /* EAGAIN and a real error are the same here: the app is gone or stuck */
@@ -190,7 +194,6 @@ static void app_close(struct audiod *a)
     atomic_store(&a->budget, 0);
     a->out.rd = a->out.wr = 0;
     a->mic_cycles_seen = atomic_load(&a->mic_cycles);
-    a->mic_on = 0;
     a->mic_reported = -1;
 }
 
@@ -415,6 +418,10 @@ static void pump(struct audiod *a)
         return;
     }
     app_io_mask(a, blocked);
+    /* The microphone is state, not an event, and it goes out where the periods do: when the socket takes it.
+     * LinuxMic ignores a state it already has; on_tick forgets a state the app has not acknowledged. */
+    if (!blocked && a->mic_on != a->mic_reported)
+        if (send_msg(a->app_fd, MSG_MIC, (uint32_t)a->mic_on, NULL) == 0) a->mic_reported = a->mic_on;
     if (a->sink == NULL || a->trigger_pending || atomic_load(&a->budget) <= 0) return;
     if (ring_room(&a->out) < 2 * PERIOD_BYTES) return;
     if (!pw_stream_is_driving(a->sink)) {
@@ -529,14 +536,15 @@ static void on_app_accept(void *userdata, int fd, uint32_t mask)
         atomic_store(&a->budget, 0);
         a->out.rd = a->out.wr = 0;
         a->trigger_pending = 0;
-        /* A program that was already recording when this app connected must be told; nothing else needs a first
-         * word about the microphone (it starts off) */
-        a->mic_reported = a->mic_on ? -1 : 0;
+        /* Nothing has been said to this connection yet: pump() says the microphone's state as soon as the socket
+         * takes it, so a program that was already recording when the app connected is not missed */
+        a->mic_reported = -1;
         char hello[64];
         int n = snprintf(hello, sizeof hello, "XA1 %d %d s16le %d", RATE, CHANNELS, PERIOD);
         send_msg(c, MSG_HELLO, (uint32_t)n, hello);
         a->app_src = pw_loop_add_io(pw_main_loop_get_loop(a->loop), c, SPA_IO_IN, false, on_app_io, a);
         fprintf(stderr, "xdesk-audiod: app connected\n");
+        pump(a);
     }
 }
 
@@ -595,7 +603,8 @@ static void on_mic_accept(void *userdata, int fd, uint32_t mask)
 
 /* Does a program record from xdesk-mic? Our source is only processed while one is linked, so a change in the
  * process count since the last tick is exactly that. Two quiet ticks (0.5 s) turn the phone's microphone off;
- * one busy tick turns it on, which is what keeps a recording's first 0.25 s from being silence. */
+ * one busy tick turns it on, which is what keeps a recording's first 0.25 s from being silence. Telling the app is
+ * pump()'s business, because only the socket's own writability can say when the word will fit. */
 static void on_tick(void *userdata, uint64_t expirations)
 {
     struct audiod *a = userdata;
@@ -603,12 +612,16 @@ static void on_tick(void *userdata, uint64_t expirations)
     unsigned long cycles = atomic_load(&a->mic_cycles);
     int wanted = cycles != a->mic_cycles_seen;
     if (wanted) a->mic_cycles_seen = cycles;
-    a->mic_on = wanted;
-    if (a->app_fd < 0 || wanted == a->mic_reported) return;
-    a->mic_reported = wanted;
-    send_msg(a->app_fd, MSG_MIC, (uint32_t)wanted, NULL);
-    fprintf(stderr, "xdesk-audiod: microphone %s\n", wanted ? "on" : "off");
-    if (!wanted) mic_close(a);
+    if (wanted != a->mic_on) {
+        a->mic_on = wanted;
+        fprintf(stderr, "xdesk-audiod: microphone %s\n", wanted ? "on" : "off");
+        if (!wanted) mic_close(a);
+    }
+    /* The app's connection is the acknowledgement (a connection is a recording). While it is wanted and none came,
+     * what the app was told is forgotten, so pump() asks again as soon as the socket takes a word: one request lost
+     * to a full socket costs a quarter of a second, not the recording. */
+    if (a->mic_on && a->mic_fd < 0) a->mic_reported = -1;
+    pump(a);
 }
 
 /* ---- events --------------------------------------------------------------------------------------------- */
