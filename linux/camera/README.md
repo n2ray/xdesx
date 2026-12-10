@@ -35,7 +35,9 @@ sizes come from its own `StreamConfigurationMap`, up to 1080p, with 1280x720 fir
 `/sys/class/video4linux` is written by XDesk too (one entry per camera, with the kernel's `name`, `index`, `dev`,
 `uevent` and `subsystem`) and bound there by the session, for the tools that enumerate by sysfs; `xdesk-camera` also
 writes the udev properties (`/run/udev/data/c81:N`: `ID_V4L_CAPABILITIES=:capture:`) for the ones that enumerate by
-udev — GStreamer's device provider, PipeWire's v4l2 monitor. `/dev`'s own listing gets the nodes from Burrow.
+udev — GStreamer's device provider, PipeWire's v4l2 monitor. `/dev`'s own listing gets the nodes from Burrow: Android
+lets no program read `/dev` (it is the phone's own `/dev`, bound in), so Burrow serves the listing there — the rootfs's
+empty `/dev` with the nodes added — and `stat()`, `access()` and `open()` of a node answer alike.
 
 Formats: **NV12** and **YUYV**, the two a browser takes without converting, at 30 fps. A size the camera does not
 have is made by fitting the picture into it with black bars; the picture is turned upright for the way the phone's
