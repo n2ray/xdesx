@@ -16,6 +16,16 @@ Install the Ubuntu core under **Global Settings → Linux** and open a terminal 
 | [FEX Ubuntu 24.04 SquashFS](https://rootfs.fex-emu.gg/Ubuntu_24_04/2026-08-11/Ubuntu_24_04.sqsh) · [FEX image index](https://rootfs.fex-emu.gg/RootFS_links.json) | x86-64 and i386 libraries for Steam’s FEX runtime · Steam 的 FEX 运行时所需的 x86-64 和 i386 库 |
 | [DroidDeck-Proton 11-14.2 aarch64](https://github.com/Droid-Deck/DroidDeck-Proton/releases/download/DroidDeck-Proton-11-14.2/DroidDeck-Proton-11-14.2-aarch64.tar.gz) · [SHA-512](https://github.com/Droid-Deck/DroidDeck-Proton/releases/download/DroidDeck-Proton-11-14.2/DroidDeck-Proton-11-14.2-aarch64.sha512sum) | Optional Windows game compatibility tool · 可选的 Windows 游戏兼容工具 |
 
+**One command instead of steps 1–4 · 一条命令完成第 1–4 步**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/n2ray/xdesx/main/linux/steam/install-steam.sh | sh -s -- --proton
+```
+
+Run it in the Ubuntu desktop terminal as your normal account; it asks for `sudo` only where the steps below do, keeps what is already installed, and adds the command `xdesx-steam` and the menu entry **Steam (xdesx)** to start Steam. Leave out `--proton` to skip DroidDeck-Proton. The steps below are what it runs.
+
+在 Ubuntu 桌面终端用平时的账户运行；只在下面步骤需要的地方用 `sudo`，已装好的部分会保留，并加上启动命令 `xdesx-steam` 和菜单项 **Steam (xdesx)**。不加 `--proton` 则不装 DroidDeck-Proton。下面各步就是它执行的内容。
+
 <a id="install"></a>
 
 ## 1. Prepare Ubuntu · 准备 Ubuntu
@@ -41,7 +51,7 @@ If `/usr/share/guestos/fex-mesa/usr/lib/i386-linux-gnu` already exists alongside
 curl -fL --retry 3 -o Ubuntu_24_04.sqsh 'https://rootfs.fex-emu.gg/Ubuntu_24_04/2026-08-11/Ubuntu_24_04.sqsh'
 rootfs="$HOME/.local/share/fex-rootfs/Ubuntu_24_04"
 mkdir -p "$(dirname "$rootfs")"
-xxhsum -H3 Ubuntu_24_04.sqsh | grep -iw 3517e0e5ea25a473 &&
+[ "$(xxhsum -H3 Ubuntu_24_04.sqsh | awk '{print $1}')" = XXH3_3517e0e5ea25a473 ] &&
   unsquashfs -no-xattrs -d "$rootfs" Ubuntu_24_04.sqsh &&
   test -d "$rootfs/usr/lib/i386-linux-gnu" &&
   test -d "$rootfs/usr/lib/x86_64-linux-gnu" &&
