@@ -40,9 +40,13 @@ import org.lsposed.hiddenapibypass.HiddenApiBypass;
 
 /**
  * Gets an injector without Shizuku: pairs with this device's own adbd once, then starts ShellServer as the shell user
- * whenever XDesk opens and none is running. Only ever writes adb_wifi_enabled, and turns it off again when it was XDesk
- * that turned it on. It leaves adb_enabled and adb_allowed_connection_time alone: changing those would affect every
- * paired device, and the user did not choose that.
+ * whenever XDesk opens and none is running. A start needs no setting and no Wi-Fi as long as adbd answers on a port of
+ * its own (adb over network); wireless debugging's port is the other route, and the one that needs Wi-Fi. Only ever
+ * writes adb_wifi_enabled, and turns it off again when it was XDesk that turned it on. It leaves adb_enabled and
+ * adb_allowed_connection_time alone: changing those would affect every paired device, and the user did not choose that.
+ *
+ * Every decision of a start is one line under XDeskShell, so a phone that does not come back says why:
+ * "adb logcat -d -s XDeskShell".
  *
  * Whether the key is there decides if a start is attempted, never a remembered "paired": an app update, a reboot or an
  * adbd that restarted says nothing about the key, and only a refused connection does. That is also why a refusal does not
@@ -60,6 +64,11 @@ final class ShellActivation {
     private static final String STARTED_MARKER = "xdesk_started";
     private static final String CONSCRYPT_PREFIX = "Lcom/android/org/conscrypt/";
     private static final int KNOCK_TIMEOUT_MS = 300;
+    /**
+     * adb over network ("adb tcpip") serves this phone's adbd on a port of its own, the same key store, no setting and no
+     * Wi-Fi. A phone whose owner turned it on can be started after an update even where wireless debugging cannot.
+     */
+    private static final int NETWORK_ADB_PORT = 5555;
     private static final int PROBE_TIMEOUT_MS = 2000;
     /** How long a running server gets to answer a knock. */
     private static final long ANSWER_WAIT_MS = 1500;
@@ -147,7 +156,11 @@ final class ShellActivation {
 
     /** Main thread. Starts the server when the key is there and none is running. Says what happened through the listener. */
     void start() {
-        if (stoppedByUser || !hasKey() || isRunning() || starting || pairing) return;
+        if (stoppedByUser) { Log.i(TAG, "start: the user stopped the server, only they start it again"); return; }
+        if (!hasKey()) { Log.i(TAG, "start: no key yet, pairing comes first"); return; }
+        if (isRunning()) { Log.i(TAG, "start: the server is already running"); return; }
+        if (starting) { Log.i(TAG, "start: a start is already under way"); return; }
+        if (pairing) { Log.i(TAG, "start: pairing right now"); return; }
         starting = true;
         problem = null;
         worker.execute(this::runStart);
@@ -337,33 +350,49 @@ final class ShellActivation {
             restoreWireless();
         }
         starting = false;
-        if (!isRunning()) problem = result;
+        if (!isRunning()) {
+            problem = result;
+            Log.i(TAG, "start: no server" + (result == null ? ", the key was refused" : ": " + result));
+        }
         changed();
     }
 
     /** Returns what the user should know when there is still no server, or null. */
     private String tryStart() throws InterruptedException {
+        Log.i(TAG, "start: looking for adbd — wireless debugging " + (wirelessOn() ? "on" : "off")
+            + ", Wi-Fi " + (wifiConnected() ? "connected" : "not connected"));
         int oldPort = prefs.getInt(PREF_PORT, 0);
         if (oldPort > 0) {
+            Log.i(TAG, "start: knocking at " + oldPort);
             if (knock(oldPort) && awaitServer(oldPort, ANSWER_WAIT_MS)) return null;
+            Log.i(TAG, "start: nothing answers at " + oldPort + " any more");
             // No server of ours there: it ended, or something else has the port now
             prefs.edit().remove(PREF_PORT).apply();
         }
 
-        boolean justEnabled = false;
-        if (!wirelessOn()) {
+        // An adbd that is already serving takes the key XDesk has, and a refusal from it is about the key. adb over
+        // network serves without any setting and without Wi-Fi; wireless debugging only announces its port while on.
+        List<Integer> ports = adbdPorts(FIND_PORT_MS);
+        if (ports.isEmpty() && !wirelessOn()) {
+            Log.i(TAG, "start: no adbd on a port of its own, turning wireless debugging on");
             String why = turnWirelessOn();
-            if (why != null) return why;
-            justEnabled = true;
+            if (why != null) {
+                Log.i(TAG, "start: wireless debugging cannot be turned on: " + why);
+                return why;
+            }
+            ports = adbdPorts(FIND_PORT_AFTER_ENABLE_MS);
         }
-        int port = ShellAdb.findPort(context, AdbMdns.SERVICE_TYPE_TLS_CONNECT, justEnabled ? FIND_PORT_AFTER_ENABLE_MS : FIND_PORT_MS);
-        List<Integer> ports = new ArrayList<>();
-        if (port > 0) ports.add(port);
-        else ports.addAll(openLoopbackPorts());
-        // A scanned port can be the pairing port or another service: its refusal says nothing about our key
-        final boolean found = port > 0;
+        final boolean found = !ports.isEmpty();
+        if (!found) {
+            ports = openLoopbackPorts();
+            Log.i(TAG, "start: nothing announced itself, " + ports.size() + " loopback ports answer");
+        }
         ports.remove(Integer.valueOf(oldPort));
-        if (ports.isEmpty()) return context.getString(R.string.xd_shell_no_port);
+        if (ports.isEmpty()) {
+            Log.i(TAG, "start: no port to try");
+            return context.getString(R.string.xd_shell_no_port);
+        }
+        Log.i(TAG, "start: trying " + ports);
 
         String failure = null;
         for (int candidate : ports.subList(0, Math.min(ports.size(), SCAN_MAX_TRIES))) {
@@ -380,13 +409,19 @@ final class ShellActivation {
                 ShellAdb a = adb();
                 a.disconnect();
                 if (a.connect(LOOPBACK, candidate)) {
+                    Log.i(TAG, "start: adbd on " + candidate + " took the key, starting the server");
                     launchServer(a);
-                    if (!awaitServer(0, SERVER_START_WAIT_MS)) return context.getString(R.string.xd_shell_no_answer);
+                    if (!awaitServer(0, SERVER_START_WAIT_MS)) {
+                        Log.i(TAG, "start: the server did not reach XDesk in " + SERVER_START_WAIT_MS / 1000 + " s");
+                        return context.getString(R.string.xd_shell_no_answer);
+                    }
                     // Only adbd can start a server that reaches XDesk, see ShellServer
                     rememberAdbd(identity);
                     pairingLost = false;
+                    Log.i(TAG, "start: the server is up");
                     return null;
                 }
+                Log.i(TAG, "start: adbd on " + candidate + " did not take the connection");
                 failure = context.getString(R.string.xd_shell_cannot_connect);
             } catch (AdbPairingRequiredException | AdbAuthenticationFailedException e) {
                 if (!found) {
@@ -412,6 +447,21 @@ final class ShellActivation {
             }
         }
         return failure;
+    }
+
+    /**
+     * The ports where this phone's adbd may already be serving, and so take the key XDesk has: adb over network on its
+     * own port, and wireless debugging's announced one while it is on. Nothing has to be turned on for the first.
+     */
+    private List<Integer> adbdPorts(long mdnsTimeoutMs) throws InterruptedException {
+        List<Integer> ports = new ArrayList<>();
+        if (knock(NETWORK_ADB_PORT)) ports.add(NETWORK_ADB_PORT);
+        else Log.i(TAG, "start: no adb over network at " + NETWORK_ADB_PORT);
+        if (!wirelessOn()) return ports;
+        int announced = ShellAdb.findPort(context, AdbMdns.SERVICE_TYPE_TLS_CONNECT, mdnsTimeoutMs);
+        if (announced > 0) ports.add(announced);
+        else Log.i(TAG, "start: wireless debugging is on but announces no port");
+        return ports;
     }
 
     /**
