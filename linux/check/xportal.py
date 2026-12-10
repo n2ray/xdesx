@@ -38,12 +38,14 @@ def run(*command):
 
 
 def chooser():
-    """The chooser's window id and its line in the tree, or None. The backend is the only program that names itself
-    so; the dialog sits inside the window manager's frame, so the whole tree is searched, not the root's children."""
+    """The chooser's window id, or None. The backend is the only program that names itself so, and it has two windows
+    with that class: a 10x10 one it only mothers the dialog with, and the dialog. The dialog is the viewable one."""
     for line in run("xwininfo", "-root", "-tree").splitlines():
         stripped = line.strip()
         if stripped.startswith("0x") and CLASS in stripped:
-            return stripped.split()[0]
+            window = stripped.split()[0]
+            if "IsViewable" in run("xwininfo", "-id", window):
+                return window
     return None
 
 
