@@ -120,6 +120,28 @@ Restart Steam. Open the game’s **Properties → Compatibility**, enable **Forc
 
 重启 Steam，打开游戏的 **属性 → 兼容性**，勾选「强制使用特定 Steam Play 兼容性工具」，选择 **DroidDeck-Proton 11-14.2**。如果列表里找不到它，先核对上面最后一行的文件路径，再彻底退出并重启 Steam。首次启动游戏时，允许 Steam 下载所需运行库。
 
+## Moving Steam's window · 移动 Steam 窗口
+
+Steam's window asks for no window-manager decorations and draws its own title bar, so it can only be moved
+by the request its client makes for it (`_NET_WM_MOVERESIZE`, from the SDL3 hit test its compositor window
+installs). On X11 that request never happens: Steam puts a CEF child window over the whole client area and
+that window takes the button press before the client's own hit test code runs (measured on 0.3.8-beta.43-
+era clients: the SDL window selects no button events at all, the child selects ButtonPress/ButtonRelease/
+Motion, and a press in the title strip never reaches the window). Dragging Steam's own title bar therefore
+does nothing, with any window manager — this is Steam's own bug, not the desktop's.
+
+To move the window: hold **Alt** and drag it anywhere (xfwm4's easy-click, the modifier `easy_click` names),
+or let the window manager draw a title bar for its window class (`steamwebhelper`/`steam`).
+
+Steam 自己画标题栏、不要求窗口管理器画边框，所以移动窗口只能靠它自己发的请求（SDL3 hit test 发出的
+`_NET_WM_MOVERESIZE`）。在 X11 上这个请求根本不会发生：Steam 在内容区里放了一个 CEF 子窗口，按键先被这个
+子窗口拿走，客户端自己的 hit test 代码收不到（实测：SDL 窗口本身没有选中任何按键事件，子窗口选中了
+ButtonPress/ButtonRelease/Motion，标题栏上的按下也到不了该窗口）。所以拖 Steam 自己的标题栏没有任何反应，
+换任何窗口管理器都一样，这是 Steam 自身的问题，不是桌面的问题。
+
+要移动窗口：按住 **Alt** 拖动（xfwm4 的 easy click，修饰键由 `easy_click` 指定），或者让窗口管理器按窗口类
+（`steamwebhelper`/`steam`）给它画标题栏。
+
 ## Game notes · 游戏实测
 
 - **Escape from Duckov · 逃离鸭科夫** (AppID 3167020). On Xiaomi 15 Ultra, entering a level worked with Turnip and Steam’s ARM64 Proton Experimental. Select Turnip for the game in Compatibility Profiles and add `/usr/local/bin/xdesx-run -- %command%` in Steam’s game launch options. 小米 15 Ultra 实测使用 Turnip 和 Steam 自带的 ARM64 Proton Experimental 可进入关卡。给游戏单独选 Turnip 后，在 Steam 游戏启动选项中填入上述命令，让配置生效。
