@@ -80,6 +80,6 @@ xdesx 采用 [GNU 通用公共许可证第 3 版（GPLv3）](LICENSE)。第三�
 - **桌面与窗口**：XDesk、Termux:X11、Termux Packages、X.Org，以及 Xfce 的 xfwm4 和 xfce4-panel。
 - **Linux 应用与图形**：Burrow、Ubuntu、Debian、Mesa 和 termux-va。
 - **安卓与输入**：AOSP、Shizuku、libadb-android、scrcpy 和 libinput。
-- **Mac 共享桌面**：协议和输入实现参考了 iShareScreen、pippin 和 Rootshell VNC。[实现来源与致谢](tools/screenshare/PROVENANCE.md)
+- **Mac 共享桌面**：控制记录和键鼠消息的格式来自 rootshell-vnc（MIT），SRTP 与能力资源是自己按 RFC 和实测重建的。[哪些东西来自哪里](docs/mac-share-provenance.md)
 
 在「全局设置 → 关于与诊断 → 开源项目致谢」中可以查看当前安装版本随附的项目名单。

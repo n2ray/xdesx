@@ -293,6 +293,9 @@ final class DirectSession implements Closeable {
     private void sendMediaConfiguration(byte[] receiveKey) throws Exception {
         MediaOffer profile = new MediaOffer(asset("media-profile.json"));
         profile.hevc = hevc;
+        // What the Mac is being offered, once per configuration: the acceptance check reads it, and a Mac that
+        // encodes something else than this is then visible without a decoder log.
+        Log.i("XDeskScreenShare", "OFFER " + profile.summary(width, height));
         byte[] sound = profile.create(false, Integer.toUnsignedLong(rng.nextInt()), width, height);
         int viewerSsrc = rng.nextInt();
         byte[] sendKey = random(46);

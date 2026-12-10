@@ -84,9 +84,13 @@ jobs:
         java-version: '17'
 
     - name: JVM checks (screen sharing receive)
-      # Packet assembly, sizing and the frame buffer on a JVM: the only guard on code whose failure a phone shows as a
-      # black or frozen picture. Same script a person runs: sh lorie-app/src/test/screenshare/run.sh
+      # Packet assembly, sizing, SRTP (against the RFC 3711 test vectors) and the frame buffer on a JVM: the only
+      # guard on code whose failure a phone shows as a black or frozen picture. Same script a person runs.
       run: sh lorie-app/src/test/screenshare/run.sh
+
+    - name: Capability resources match their generator
+      # The Mac client's five assets are generated, not edited: docs/mac-share-provenance.md says what each value is.
+      run: python3 tools/screenshare/capabilities.py --check
 
     - name: Restore cache
       uses: actions/cache@v6

@@ -80,6 +80,6 @@ Thanks to the people behind the projects that make this desktop possible:
 - **Desktop and windows:** XDesk, Termux:X11, Termux Packages, X.Org and Xfce (xfwm4 and xfce4-panel).
 - **Linux apps and graphics:** Burrow, Ubuntu, Debian, Mesa and termux-va.
 - **Android and input:** AOSP, Shizuku, libadb-android, scrcpy and libinput.
-- **Mac Screen Sharing:** iShareScreen, pippin and Rootshell VNC informed the protocol and input work. [Implementation credits and sources](tools/screenshare/PROVENANCE.md)
+- **Mac Screen Sharing:** the protocol and input work owes rootshell-vnc (MIT) its control records and pointer/key formats; the SRTP and the capability resources are ours. [What came from where](docs/mac-share-provenance.md)
 
 For the credits shipped with your build, open **Global Settings → About & Diagnostics → Open-source credits**.
