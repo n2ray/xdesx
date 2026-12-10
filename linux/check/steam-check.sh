@@ -71,7 +71,7 @@ trap 'rm -rf "$work"' EXIT
 : >"$work/count"
 : >"$work/stale"
 find "$steam" -type f -size +8k \
-    ! -path "*/pv-runtime/*" ! -path "*/compatibilitytools.d/*" ! -path "*/androidarm64/*" -print0 2>/dev/null |
+    ! -path "*/pv-runtime/*" ! -path "*/compatibilitytools.d/*" ! -path "*/steamapps/*" ! -path "*/androidarm64/*" -print0 2>/dev/null |
     while IFS= read -r -d '' f; do
         case ${f##*/} in
         # Valve's unversioned 2024 leftovers: nothing loads them, the .58/.62 copies are the live ones
