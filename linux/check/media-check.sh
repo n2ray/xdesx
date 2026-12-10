@@ -5,8 +5,9 @@
 #
 #   a) PipeWire has the phone's microphone as a source, and the Pulse socket answers at $XDG_RUNTIME_DIR/pulse/native,
 #      the place every Pulse client looks without being told
-#   b) the cameras are V4L2 devices of the guest: /sys/class/video4linux names them, /dev lists them, /dev/video0 is
-#      a character device of the video major, and v4l2-ctl and ffmpeg (when installed) read a camera through it
+#   b) the cameras are V4L2 devices of the guest: /sys/class/video4linux names them, /dev lists them and a shell
+#      globs them, /dev/video0 is a character device of the video major (81 - stat prints it as 51, in hex) and sysfs
+#      and stat agree on the number, and v4l2-ctl and ffmpeg (when installed) read a camera through it
 #   c) Google Chrome - xdesk-core's wrapper, the one the menu starts - gets the microphone and both cameras, and
 #      lists them by name: it asks for each (the grant that shows a name, and the must-have itself)
 #   d) Firefox does the same and is still alive afterwards; a browser that goes away there has failed the
@@ -125,12 +126,36 @@ if [ -e /dev/video0 ]; then
 else
     fail "b) no /dev/video0: a program that opens one finds no camera"
 fi
-# The listing is a separate answer: Android's own /dev cannot be read, and a browser finds cameras by listing it.
-listed=$(compgen -G '/dev/video*' 2>/dev/null | tr '\n' ' ')
+# The listing is a separate answer: Android's own /dev cannot be read, and a browser finds cameras by listing it. What
+# stat() calls 81:0 the kernel prints as %t:%T in hexadecimal, 51:0 - 0x51 is V4L2's major, 81.
+major=$(printf '%x' 81)
+if [ -e /dev/video0 ]; then
+    case $(stat -c '%F %t' /dev/video0 2>/dev/null) in
+        "character special file $major")
+            pass "b) /dev/video0 exists, and stat() calls it a character device ($(stat -c '%F %t:%T' /dev/video0))" ;;
+        *) fail "b) /dev/video0 is $(stat -c '%F %t:%T' /dev/video0 2>/dev/null), not a character device of the video major (81)" ;;
+    esac
+else
+    fail "b) no /dev/video0: a program that opens one finds no camera"
+fi
+listed=$(ls /dev 2>/dev/null | grep '^video' | tr '\n' ' ')
 if [ -n "$listed" ]; then
     pass "b) a listing of /dev has the cameras ($listed)"
 else
     fail "b) /dev lists no video*: a program that looks for cameras by reading /dev (Chrome does) sees none"
+fi
+# And the directory as a shell needs it: bash opens the directory of "/dev/*" as "/dev/" and asks whether it may be
+# read before it lists it, so `ls /dev/video*` is a different question from `ls /dev` - and the one a person asks.
+if [ -r /dev ] && [ -n "$(compgen -G '/dev/video0')" ]; then
+    pass "b) /dev is readable and globs: ls /dev/video* finds $(compgen -G '/dev/video*' | tr '\n' ' ')"
+else
+    fail "b) a shell cannot glob /dev/video* (/dev readable: $( [ -r /dev ] && echo yes || echo no)): Android's /dev answers, not the guest's"
+fi
+sysfs=$(cat /sys/class/video4linux/video0/dev 2>/dev/null)
+if [ -n "$sysfs" ] && [ "$(printf '%x:%x' "${sysfs%%:*}" "${sysfs##*:}")" = "$(stat -c '%t:%T' /dev/video0 2>/dev/null)" ]; then
+    pass "b) sysfs says $sysfs for video0 and stat() agrees: one device, not two"
+else
+    fail "b) sysfs says '${sysfs:-nothing}' for video0, stat() says '$(stat -c '%t:%T' /dev/video0 2>/dev/null)': a browser reads one and opens the other"
 fi
 if command -v v4l2-ctl >/dev/null 2>&1; then
     info=$(timeout 10 v4l2-ctl -d /dev/video0 --info 2>&1)

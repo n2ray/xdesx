@@ -172,6 +172,12 @@ final class LinuxCamera implements AutoCloseable {
             Log.w(TAG, "cannot list the cameras", e);
             return;
         }
+        // The same cameras as before: nothing to do. This is the common case - Android's availability callback fires
+        // for our own open (the camera is in use), and rebuilding here stopped and reopened the camera a program was
+        // streaming: it opened in a loop at the HAL, never got a capture session, and no frame ever came.
+        boolean same = found.size() == cams.size();
+        for (int i = 0; same && i < found.size(); i++) same = found.get(i).id.equals(cams.get(i).id);
+        if (same) return;
         // Named by their facing, and numbered when several share one, in the phone's own order
         int[] count = new int[4], seen = new int[4];
         for (Cam c : found) count[c.kind()]++;
@@ -330,6 +336,11 @@ final class LinuxCamera implements AutoCloseable {
         }
 
         void start(int w, int h, String fmt) {
+            // The same stream, asked for again (a program reconnecting, the service repeating itself): this camera is
+            // already opening or open with it. Closing and reopening it here is what the owner heard as a click.
+            if (w == wantW && h == wantH && (device != null || target != null) &&
+                    (fmt == null ? format == null : fmt.equals(format)))
+                return;
             stop();
             wantW = w;
             wantH = h;

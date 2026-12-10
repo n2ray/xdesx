@@ -37,7 +37,13 @@ sizes come from its own `StreamConfigurationMap`, up to 1080p, with 1280x720 fir
 writes the udev properties (`/run/udev/data/c81:N`: `ID_V4L_CAPABILITIES=:capture:`) for the ones that enumerate by
 udev — GStreamer's device provider, PipeWire's v4l2 monitor. `/dev`'s own listing gets the nodes from Burrow: Android
 lets no program read `/dev` (it is the phone's own `/dev`, bound in), so Burrow serves the listing there — the rootfs's
-empty `/dev` with the nodes added — and `stat()`, `access()` and `open()` of a node answer alike.
+empty `/dev` with the nodes added — and `stat()`, `access()`, `open()` and `getdents64()` of a node answer alike, under
+every spelling of the directory a program uses (`/dev`, `/dev/` — which is what a shell's glob of `/dev/video*` opens —
+and `/dev/.`).
+
+One stream is one open: the camera is opened when a program starts streaming a node and closed when it stops, and the
+app's camera list is rebuilt only when the phone's cameras change — Android's availability callback also fires for our
+own open, and rebuilding it there closed and reopened the camera under a running stream.
 
 Formats: **NV12** and **YUYV**, the two a browser takes without converting, at 30 fps. A size the camera does not
 have is made by fitting the picture into it with black bars; the picture is turned upright for the way the phone's

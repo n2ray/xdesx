@@ -9,7 +9,8 @@
 #      a backend the portal does not select, fails right here.
 #   b) The phone's storage is in the dialog's sidebar: /mnt/xdesx and /mnt/phone are directories, are in the GTK
 #      bookmarks GTK-based dialogs read, and gio can list them.
-#   c) The cameras are the guest's devices (/dev/video0 and up, the video major), listed as a browser lists them.
+#   c) The cameras are the guest's devices (/dev/video0 and up, the video major - 81, which stat prints as 51, in hex),
+#      listed as a browser lists them and globbed as a shell does, and sysfs and stat agree on the number.
 #   d) The clipboard carries 64 KiB unchanged between two clients (the same hub the phone and the Mac use).
 #   e) Thermal status is visible in the guest: the phone's thermal zones are readable and a temperature comes out of
 #      them (the panel's half of this is on the phone; see the NOTEs).
@@ -122,19 +123,36 @@ evidence "$bookmarks"
 
 # --- c) the cameras are devices of the guest ----------------------------------------------------------------------
 # They are there whether a program streams or not (that the camera itself is off while nothing does is the app's,
-# and the picture is the human check); a listing finds them, as a browser's does.
-listed=$(compgen -G '/dev/video*' 2>/dev/null | tr '\n' ' ')
+# and the picture is the human check); a listing finds them, as a browser's does, and a shell's glob too - bash opens
+# the directory of "/dev/*" as "/dev/" and asks whether it may be read before it lists it.
+listed=$(ls /dev 2>/dev/null | grep '^video' | tr '\n' ' ')
 if [ -n "$listed" ]; then
     pass "c) /dev lists the phone's cameras: $listed"
 else
     fail "c) no /dev/video*: the phone's cameras are not devices of the guest (xdesk-camera is not running, or the app has no camera)"
 fi
-for node in /dev/video0 /dev/video1; do
+if [ -r /dev ] && [ -n "$(compgen -G '/dev/video0')" ]; then
+    pass "c) /dev is readable and globs: ls /dev/video* finds $(compgen -G '/dev/video*' | tr '\n' ' ')"
+else
+    fail "c) a shell cannot glob /dev/video* (/dev readable: $( [ -r /dev ] && echo yes || echo no)): /dev does not answer as a directory a program may read"
+fi
+major=$(printf '%x' 81)  # what stat -c %t prints for V4L2's major, 81: 0x51
+for i in 0 1; do
+    node=/dev/video$i
     [ -e "$node" ] || continue
-    case $(stat -c '%F %t:%T' "$node" 2>/dev/null) in
-        "character special file 51:"*) pass "c) $node is $(stat -c '%F %t:%T' "$node") (the video major)" ;;
-        *) fail "c) $node is $(stat -c '%F %t:%T' "$node" 2>/dev/null || echo 'not there'), not a camera of the video major" ;;
+    case $(stat -c '%F %t' "$node" 2>/dev/null) in
+        "character special file $major") pass "c) $node is $(stat -c '%F %t:%T' "$node"), the video major (81)" ;;
+        *) fail "c) $node is $(stat -c '%F %t:%T' "$node" 2>/dev/null || echo 'not there'), not a camera of the video major (81)" ;;
     esac
+    # the number a program that enumerates by sysfs reads, and the one stat() gives: two answers, one device
+    sysfs=$(cat "/sys/class/video4linux/video$i/dev" 2>/dev/null)
+    if [ -n "$sysfs" ]; then
+        if [ "$(printf '%x:%x' "${sysfs%%:*}" "${sysfs##*:}")" = "$(stat -c '%t:%T' "$node" 2>/dev/null)" ]; then
+            pass "c) sysfs says $sysfs for video$i and stat() agrees: one device, not two"
+        else
+            fail "c) sysfs says $sysfs for video$i, stat() says $(stat -c '%t:%T' "$node" 2>/dev/null): a browser reads one and opens the other"
+        fi
+    fi
 done
 if command -v ffmpeg >/dev/null 2>&1; then
     note "c) a frame, and the camera off again once nothing streams, need a program that streams: ffmpeg -f v4l2 -i /dev/video0 (media-check takes five frames)"
