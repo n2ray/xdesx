@@ -75,6 +75,17 @@
 #                                  byte before its tiles, skip_mode_present follows the reference order hints the
 #                                  bridge now tracks, and a picture that is not 8-bit is refused before the vendor
 #                                  decoder is given it
+#   va-bridge-av1-dead-paths       the second AV1 submission path (one temporal unit per frame, hidden pictures given
+#                                  their own output) is unreachable since the defaults, and its 1080p "bit offset
+#                                  repair" rewrote a picture the encoder wrote differently - deleted
+#   va-bridge-av1-seq-capabilities the sequence header advertises a capability and the frame header carries the
+#                                  picture's own decision: enable_restoration, enable_superres and the screen-content
+#                                  choice are no longer inferred from the frame that opens the sequence.  YouTube's AV1
+#                                  restores nothing in its key frame and uses Wiener/SGRPROJ in every inter frame, so
+#                                  the lr_params were dropped and only the first frame decoded
+#   va-bridge-av1-first-frame-wait a session that answers no access unit with a frame, while the client sends nothing
+#                                  new for 2 s, is refused: a stream the rebuild cannot express costs the client one
+#                                  frame instead of the ~15 s of drain retries Firefox spent on one
 #
 # Run in an arm64 Ubuntu 26.04 container (the distribution lfdevs' resolute tarball is for): build-mesa.sh OUT writes
 # OUT/mesa-for-android-container_<release>-<revision>_ubuntu_resolute_arm64.tar.gz, OUT/sha256sums.txt and
@@ -87,7 +98,7 @@ out=$1
 # The upstream build this is, and this build's own name (what xdesk-gpu's MESA_ID/MESA_URL name)
 SOURCE=b84f02a4514983ea9b2d96971cde72720c377320
 RELEASE=27.0.0-devel-20261025-r2
-REVISION=xdesk11
+REVISION=xdesk12
 name=mesa-for-android-container_${RELEASE}-${REVISION}_ubuntu_resolute_arm64
 patches="zink-window-blits zink-cubemap-cfg zink-cube-sampler-bind
          zink-dmabuf-semaphore-guard zink-timestamp-without-the-gpu zink-kms-handle-without-prime
@@ -96,7 +107,8 @@ patches="zink-window-blits zink-cubemap-cfg zink-cube-sampler-bind
          va-bridge-screen-x11 va-bridge-x11-no-backend va-bridge-vpp-producer-fence
          va-bridge-h264-pps-defaults va-bridge-av1-obus
          va-bridge-ahb-rgb va-bridge-ahb-nv12 va-bridge-derive-image va-bridge-nv12-single-write
-         va-bridge-defaults va-bridge-never-withhold va-bridge-av1-rebuild"
+         va-bridge-defaults va-bridge-never-withhold va-bridge-av1-rebuild
+         va-bridge-av1-dead-paths va-bridge-av1-seq-capabilities va-bridge-av1-first-frame-wait"
 
 export DEBIAN_FRONTEND=noninteractive
 # lfdevs' build job installs exactly this and nothing else: the dependencies of Ubuntu's own mesa, git, ccache,

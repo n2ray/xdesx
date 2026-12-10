@@ -1,0 +1,530 @@
+--- a/src/gallium/frontends/va/tva_bridge.c
++++ b/src/gallium/frontends/va/tva_bridge.c
+@@ -4213,200 +4213,47 @@
+      * the synthetic presentation next to the frame which refreshes the
+      * reference slot prevents a later temporal unit from changing the map
+      * before the Qualcomm decoder has emitted the hidden surface. */
+-    if (tva_av1_inline_show_existing()) {
+-        if (frame->picture_count > UINT32_MAX - c->next_unit) {
+-            debug_printf("tva: AV1 picture sequence overflow\n");
++    if (frame->picture_count > UINT32_MAX - c->next_unit) {
++        debug_printf("tva: AV1 picture sequence overflow\n");
++        tva_mark_broken(c);
++        tva_av1_pending_clear(frame);
++        return -1;
++    }
++
++    for (unsigned i = 0; i < frame->picture_count; i++) {
++        struct tva_av1_picture *pic = &frame->pictures[i];
++        size_t unit_cap = pic->original ? pic->original_size + 32 :
++                          pic->tile_bytes + 8192u + 64u;
++        if (unit_cap < pic->tile_bytes || unit_cap > MAX_FRAME) {
++            debug_printf("tva: AV1 picture is too large (%zu bytes)\n",
++                         pic->tile_bytes);
+             tva_mark_broken(c);
+             tva_av1_pending_clear(frame);
+             return -1;
+         }
+ 
+-        for (unsigned i = 0; i < frame->picture_count; i++) {
+-            struct tva_av1_picture *pic = &frame->pictures[i];
+-            size_t unit_cap = pic->original ? pic->original_size + 32 :
+-                              pic->tile_bytes + 8192u + 64u;
+-            if (unit_cap < pic->tile_bytes || unit_cap > MAX_FRAME) {
+-                debug_printf("tva: AV1 picture is too large (%zu bytes)\n",
+-                             pic->tile_bytes);
+-                tva_mark_broken(c);
+-                tva_av1_pending_clear(frame);
+-                return -1;
+-            }
+-
+-            uint8_t *unit = malloc(unit_cap);
+-            if (!unit) {
+-                tva_mark_broken(c);
+-                tva_av1_pending_clear(frame);
+-                return -1;
+-            }
+-
+-            size_t unit_len = 0;
+-            size_t n = dmd_av1_obu_header(DMD_OBU_TEMPORAL_DELIMITER, 0,
+-                                          unit, unit_cap);
+-            if (!n) {
+-                free(unit);
+-                tva_mark_broken(c);
+-                tva_av1_pending_clear(frame);
+-                return -1;
+-            }
+-            unit_len += n;
+-            if (!pic->original && i == 0 && frame->include_sequence) {
+-                n = dmd_av1_build_sequence_header(&pic->picture,
+-                                                  c->av1_enable_restoration,
+-                                                  unit + unit_len,
+-                                                  unit_cap - unit_len);
+-                if (!n) {
+-                    free(unit);
+-                    tva_mark_broken(c);
+-                    tva_av1_pending_clear(frame);
+-                    return -1;
+-                }
+-                unit_len += n;
+-            }
+-
+-            if (pic->original) {
+-                n = pic->original_size;
+-                memcpy(unit + unit_len, pic->original, n);
+-            } else {
+-                n = dmd_av1_build_frame(&pic->picture, pic->tiles,
+-                                        (int)pic->tile_count,
+-                                        pic->refresh_frame_flags,
+-                                        c->av1_ref_hint,
+-                                        c->av1_enable_restoration,
+-                                        unit + unit_len, unit_cap - unit_len);
+-            }
+-            if (!n) {
+-                free(unit);
+-                tva_mark_broken(c);
+-                tva_av1_pending_clear(frame);
+-                return -1;
+-            }
+-            unit_len += n;
+-
+-            const bool hidden = !pic->picture.pic_info_fields.bits.show_frame;
+-            bool abandoned = pic->original && hidden && !pic->refresh_frame_flags;
+-            bool inline_output = pic->original && hidden && !abandoned;
+-            if (inline_output) {
+-                uint8_t slot = (uint8_t)__builtin_ctz(pic->refresh_frame_flags);
+-                n = dmd_av1_build_show_existing(slot, unit + unit_len, unit_cap - unit_len);
+-                if (!n) {
+-                    free(unit);
+-                    tva_av1_pending_clear(frame);
+-                    tva_mark_broken(c);
+-                    return -1;
+-                }
+-                unit_len += n;
+-            }
+-            if (pic->pending) {
+-                /* A hidden frame itself has no output.  Its synthetic
+-                 * show_existing_frame is sent as the following temporal unit,
+-                 * matching the layout emitted by real AV1 streams and the
+-                 * input expected by Pixel's C2 decoder. */
+-                const uint64_t output_unit = c->next_unit + 1 + (hidden && !inline_output ? 1 : 0);
+-                if (output_unit > UINT32_MAX) {
+-                    free(unit);
+-                    tva_mark_broken(c);
+-                    tva_av1_pending_clear(frame);
+-                    return -1;
+-                }
+-                mtx_lock(&c->pend_mutex);
+-                if (abandoned) {
+-                    /* On seek Chrome can discard the remaining reference
+-                     * map. This hidden picture has no known display slot. */
+-                    pic->pending->failed = true;
+-                    pic->pending->ready = true;
+-                    u_cnd_monotonic_broadcast(&c->pend_cond);
+-                } else {
+-                    pic->pending->unit_seq = (uint32_t)output_unit;
+-                }
+-                mtx_unlock(&c->pend_mutex);
+-            }
+-
+-            TVA_TRACE("AV1 inline picture=%u unit=%u show=%u refresh=%02x",
+-                      i + 1, (unsigned)c->next_unit + 1,
+-                      pic->picture.pic_info_fields.bits.show_frame,
+-                      pic->refresh_frame_flags);
+-            if (tva_send_unit(c, unit, unit_len) != TVA_OK) {
+-                debug_printf("tva: AV1 inline send failed: %s\n",
+-                             tva_session_last_error(c->sess));
+-                free(unit);
+-                tva_av1_pending_clear(frame);
+-                tva_mark_broken(c);
+-                return -1;
+-            }
+-            free(unit);
+-            c->next_unit++;
+-            tva_av1_note_refresh(c, pic);
+-
+-            if (hidden && !pic->original) {
+-                uint8_t map_idx = pic->refresh_frame_flags
+-                    ? (uint8_t)__builtin_ctz(pic->refresh_frame_flags) : 0;
+-                unsigned char show_unit[32];
+-                size_t show_hdr = dmd_av1_obu_header(
+-                    DMD_OBU_TEMPORAL_DELIMITER, 0,
+-                    show_unit, sizeof(show_unit));
+-                size_t show_obu = show_hdr
+-                    ? dmd_av1_build_show_existing(map_idx,
+-                                                  show_unit + show_hdr,
+-                                                  sizeof(show_unit) - show_hdr)
+-                    : 0;
+-                if (!show_hdr || !show_obu ||
+-                    show_hdr + show_obu > sizeof(show_unit) ||
+-                    tva_send_unit(c, show_unit, show_hdr + show_obu) != TVA_OK) {
+-                    debug_printf("tva: AV1 inline show_existing send failed: %s\n",
+-                                 c->sess ? tva_session_last_error(c->sess) :
+-                                 "no session");
+-                    tva_av1_pending_clear(frame);
+-                    tva_mark_broken(c);
+-                    return -1;
+-                }
+-                TVA_TRACE("AV1 inline show_existing unit=%u map=%u refresh=%02x",
+-                          (unsigned)c->next_unit + 1, map_idx,
+-                          pic->refresh_frame_flags);
+-                c->next_unit++;
+-            }
++        uint8_t *unit = malloc(unit_cap);
++        if (!unit) {
++            tva_mark_broken(c);
++            tva_av1_pending_clear(frame);
++            return -1;
+         }
+ 
+-        c->av1_sequence_sent |= frame->include_sequence;
+-        tva_av1_pending_clear(frame);
+-        return 0;
+-    }
+-
+-    /* In hidden-output mode each picture gets its own input unit.  The
+-     * Qualcomm decoder otherwise emits only one output for a temporal unit,
+-     * even when all of its frame OBUs carry show_frame=1.  Separate units
+-     * preserve the AV1 reference chain while giving the daemon one PTS (and
+-     * therefore one pending surface) per decoded picture. */
+-    if (tva_av1_output_hidden()) {
+-        if (frame->picture_count > UINT32_MAX - c->next_unit) {
+-            debug_printf("tva: AV1 temporal unit sequence overflow\n");
++        size_t unit_len = 0;
++        size_t n = dmd_av1_obu_header(DMD_OBU_TEMPORAL_DELIMITER, 0,
++                                      unit, unit_cap);
++        if (!n) {
++            free(unit);
+             tva_mark_broken(c);
+             tva_av1_pending_clear(frame);
+             return -1;
+         }
+-
+-        for (unsigned i = 0; i < frame->picture_count; i++) {
+-            struct tva_av1_picture *pic = &frame->pictures[i];
+-            size_t unit_cap = pic->tile_bytes + 8192u +
+-                              (size_t)pic->tile_count * 4u;
+-            if (unit_cap < pic->tile_bytes || unit_cap > MAX_FRAME) {
+-                debug_printf("tva: AV1 temporal unit is too large (%zu bytes)\n",
+-                             pic->tile_bytes);
+-                tva_mark_broken(c);
+-                tva_av1_pending_clear(frame);
+-                return -1;
+-            }
+-
+-            uint8_t *unit = malloc(unit_cap);
+-            if (!unit) {
+-                tva_mark_broken(c);
+-                tva_av1_pending_clear(frame);
+-                return -1;
+-            }
+-
+-            size_t unit_len = 0;
+-            size_t n = dmd_av1_obu_header(DMD_OBU_TEMPORAL_DELIMITER, 0,
+-                                          unit, unit_cap);
++        unit_len += n;
++        if (!pic->original && i == 0 && frame->include_sequence) {
++            n = dmd_av1_build_sequence_header(&pic->picture,
++                                              c->av1_enable_restoration,
++                                              unit + unit_len,
++                                              unit_cap - unit_len);
+             if (!n) {
+                 free(unit);
+                 tva_mark_broken(c);
+@@ -4414,227 +4261,114 @@
+                 return -1;
+             }
+             unit_len += n;
++        }
+ 
+-            if (i == 0 && frame->include_sequence) {
+-                n = dmd_av1_build_sequence_header(&pic->picture,
+-                                                  c->av1_enable_restoration,
+-                                                  unit + unit_len,
+-                                                  unit_cap - unit_len);
+-                if (!n) {
+-                    free(unit);
+-                    tva_mark_broken(c);
+-                    tva_av1_pending_clear(frame);
+-                    return -1;
+-                }
+-                unit_len += n;
+-            }
+-
+-            VADecPictureParameterBufferAV1 picture = pic->picture;
+-            const bool source_hidden = !picture.pic_info_fields.bits.show_frame;
+-            picture.pic_info_fields.bits.show_frame = 1;
+-            /* The source hidden frame carries showable_frame, which is one
+-             * syntax bit that disappears when it is presented as a normal
+-             * frame.  Keep the reconstructed header byte-aligned with the
+-             * original tile payload by using the selectable screen-content
+-             * flag as the replacement bit.  The tile data does not use
+-             * screen-content tools; this flag only preserves its bit offset. */
+-            const bool selectable_screen =
+-                dmd_av1_screen_content_tools_selected(&picture);
+-            if (source_hidden && selectable_screen) {
+-                picture.pic_info_fields.bits.allow_screen_content_tools = 1;
+-                picture.pic_info_fields.bits.force_integer_mv = 0;
+-            }
+-            n = dmd_av1_build_frame(&picture, pic->tiles,
++        if (pic->original) {
++            n = pic->original_size;
++            memcpy(unit + unit_len, pic->original, n);
++        } else {
++            n = dmd_av1_build_frame(&pic->picture, pic->tiles,
+                                     (int)pic->tile_count,
+                                     pic->refresh_frame_flags,
+                                     c->av1_ref_hint,
+                                     c->av1_enable_restoration,
+                                     unit + unit_len, unit_cap - unit_len);
++        }
++        if (!n) {
++            free(unit);
++            tva_mark_broken(c);
++            tva_av1_pending_clear(frame);
++            return -1;
++        }
++        unit_len += n;
++
++        const bool hidden = !pic->picture.pic_info_fields.bits.show_frame;
++        bool abandoned = pic->original && hidden && !pic->refresh_frame_flags;
++        bool inline_output = pic->original && hidden && !abandoned;
++        if (inline_output) {
++            uint8_t slot = (uint8_t)__builtin_ctz(pic->refresh_frame_flags);
++            n = dmd_av1_build_show_existing(slot, unit + unit_len, unit_cap - unit_len);
+             if (!n) {
+                 free(unit);
+-                tva_mark_broken(c);
+                 tva_av1_pending_clear(frame);
++                tva_mark_broken(c);
+                 return -1;
+             }
+             unit_len += n;
+-
+-            TVA_TRACE("AV1 unit len=%zu picture=%u/%u source_show=%u "
+-                      "encoded_show=1 refresh=%02x order=%u type=%u%s",
+-                      unit_len, i + 1, frame->picture_count,
+-                      pic->picture.pic_info_fields.bits.show_frame,
+-                      pic->refresh_frame_flags, pic->picture.order_hint,
+-                      pic->picture.pic_info_fields.bits.frame_type,
+-                      i == 0 && frame->include_sequence ? " sequence" : "");
+-            if (tva_send_unit(c, unit, unit_len) != TVA_OK) {
+-                debug_printf("tva: AV1 send_unit failed: %s\n",
+-                             tva_session_last_error(c->sess));
++        }
++        if (pic->pending) {
++            /* A hidden frame itself has no output.  Its synthetic
++             * show_existing_frame is sent as the following temporal unit,
++             * matching the layout emitted by real AV1 streams and the
++             * input expected by Pixel's C2 decoder. */
++            const uint64_t output_unit = c->next_unit + 1 + (hidden && !inline_output ? 1 : 0);
++            if (output_unit > UINT32_MAX) {
+                 free(unit);
+-                tva_av1_pending_clear(frame);
+                 tva_mark_broken(c);
++                tva_av1_pending_clear(frame);
+                 return -1;
+             }
+-            free(unit);
+-            c->next_unit++;
+-        }
+-
+-        c->av1_sequence_sent |= frame->include_sequence;
+-        tva_av1_pending_clear(frame);
+-        return 0;
+-    }
+-
+-    size_t tile_bytes = 0;
+-    size_t overhead = 2048;
+-    for (unsigned i = 0; i < frame->picture_count; i++) {
+-        const struct tva_av1_picture *pic = &frame->pictures[i];
+-        if (pic->tile_bytes > SIZE_MAX - tile_bytes ||
+-            tile_bytes + pic->tile_bytes > SIZE_MAX - overhead ||
+-            overhead > SIZE_MAX - 1024 - (size_t)pic->tile_count * 4)
+-            goto too_large;
+-        tile_bytes += pic->tile_bytes;
+-        overhead += 1024 + (size_t)pic->tile_count * 4;
+-    }
+-    if (tile_bytes > MAX_FRAME || tile_bytes > SIZE_MAX - overhead ||
+-        tile_bytes + overhead > MAX_FRAME) {
+-too_large:
+-        debug_printf("tva: AV1 temporal unit is too large (%zu bytes)\n",
+-                     tile_bytes);
+-        tva_mark_broken(c);
+-        tva_av1_pending_clear(frame);
+-        return -1;
+-    }
+-
+-    const size_t unit_cap = tile_bytes + overhead;
+-    uint8_t *unit = malloc(unit_cap);
+-    if (!unit) {
+-        tva_mark_broken(c);
+-        tva_av1_pending_clear(frame);
+-        return -1;
+-    }
+-
+-    size_t unit_len = 0;
+-    size_t n = dmd_av1_obu_header(DMD_OBU_TEMPORAL_DELIMITER, 0,
+-                                  unit, unit_cap);
+-    if (!n)
+-        goto failed;
+-    unit_len += n;
+-
+-    if (frame->include_sequence) {
+-        n = dmd_av1_build_sequence_header(&frame->pictures[0].picture,
+-                                          c->av1_enable_restoration,
+-                                          unit + unit_len,
+-                                          unit_cap - unit_len);
+-        if (!n)
+-            goto failed;
+-        unit_len += n;
+-    }
+-
+-    for (unsigned i = 0; i < frame->picture_count; i++) {
+-        struct tva_av1_picture *pic = &frame->pictures[i];
+-        n = dmd_av1_build_frame(&pic->picture, pic->tiles,
+-                                (int)pic->tile_count,
+-                                pic->refresh_frame_flags,
+-                                c->av1_ref_hint,
+-                                c->av1_enable_restoration,
+-                                unit + unit_len, unit_cap - unit_len);
+-        if (!n)
+-            goto failed;
+-        unit_len += n;
+-    }
+-
+-    TVA_TRACE("AV1 unit len=%zu pictures=%u payload=%zu%s", unit_len,
+-              frame->picture_count, tile_bytes,
+-              frame->include_sequence ? " sequence" : "");
+-    for (unsigned i = 0; i < frame->picture_count; i++)
+-        TVA_TRACE("AV1 unit picture=%u show=%u refresh=%02x order=%u type=%u",
+-                  i + 1,
+-                  frame->pictures[i].picture.pic_info_fields.bits.show_frame,
+-                  frame->pictures[i].refresh_frame_flags,
+-                  frame->pictures[i].picture.order_hint,
+-                  frame->pictures[i].picture.pic_info_fields.bits.frame_type);
+-
+-    /* A hidden AV1 picture updates the decoder reference map but does not
+-     * normally produce a MediaCodec output buffer.  Keep the efficient
+-     * temporal-unit submission above, then ask the decoder to present each
+-     * refreshed reference with a tiny show_existing_frame unit.  This fills
+-     * the VA surface assigned to the hidden picture without decoding it a
+-     * second time or forcing every picture into a separate access unit. */
+-    unsigned synthetic_hidden = 0;
+-    if (tva_av1_synthetic_show_existing()) {
+-        const uint32_t base_seq = (uint32_t)c->next_unit + 1;
+-        mtx_lock(&c->pend_mutex);
+-        for (unsigned i = 0; i < frame->picture_count; i++) {
+-            struct tva_av1_picture *pic = &frame->pictures[i];
+-            if (!pic->pending)
+-                continue;
+-            if (pic->picture.pic_info_fields.bits.show_frame) {
+-                pic->pending->unit_seq = base_seq;
++            mtx_lock(&c->pend_mutex);
++            if (abandoned) {
++                /* On seek Chrome can discard the remaining reference
++                 * map. This hidden picture has no known display slot. */
++                pic->pending->failed = true;
++                pic->pending->ready = true;
++                u_cnd_monotonic_broadcast(&c->pend_cond);
+             } else {
+-                pic->pending->unit_seq = base_seq + 1 + synthetic_hidden;
+-                synthetic_hidden++;
++                pic->pending->unit_seq = (uint32_t)output_unit;
+             }
++            mtx_unlock(&c->pend_mutex);
+         }
+-        mtx_unlock(&c->pend_mutex);
+-    }
+ 
+-    if (tva_send_unit(c, unit, unit_len) != TVA_OK) {
+-        debug_printf("tva: AV1 send_unit failed: %s\n",
+-                     tva_session_last_error(c->sess));
++        TVA_TRACE("AV1 inline picture=%u unit=%u show=%u refresh=%02x",
++                  i + 1, (unsigned)c->next_unit + 1,
++                  pic->picture.pic_info_fields.bits.show_frame,
++                  pic->refresh_frame_flags);
++        if (tva_send_unit(c, unit, unit_len) != TVA_OK) {
++            debug_printf("tva: AV1 inline send failed: %s\n",
++                         tva_session_last_error(c->sess));
++            free(unit);
++            tva_av1_pending_clear(frame);
++            tva_mark_broken(c);
++            return -1;
++        }
+         free(unit);
+-        tva_av1_pending_clear(frame);
+-        tva_mark_broken(c);
+-        return -1;
+-    }
+-
+-    free(unit);
+-    c->av1_sequence_sent |= frame->include_sequence;
+-    c->next_unit++;
+-
+-    if (tva_av1_synthetic_show_existing()) {
+-        for (unsigned i = 0; i < frame->picture_count; i++) {
+-            struct tva_av1_picture *pic = &frame->pictures[i];
+-            if (pic->picture.pic_info_fields.bits.show_frame)
+-                continue;
++        c->next_unit++;
++        tva_av1_note_refresh(c, pic);
+ 
+-            uint8_t mask = pic->refresh_frame_flags;
+-            uint8_t map_idx = mask ? (uint8_t)__builtin_ctz(mask) : 0;
++        if (hidden && !pic->original) {
++            uint8_t map_idx = pic->refresh_frame_flags
++                ? (uint8_t)__builtin_ctz(pic->refresh_frame_flags) : 0;
+             unsigned char show_unit[32];
+-            size_t show_hdr = dmd_av1_obu_header(DMD_OBU_TEMPORAL_DELIMITER,
+-                                                 0, show_unit,
+-                                                 sizeof(show_unit));
++            size_t show_hdr = dmd_av1_obu_header(
++                DMD_OBU_TEMPORAL_DELIMITER, 0,
++                show_unit, sizeof(show_unit));
+             size_t show_obu = show_hdr
+                 ? dmd_av1_build_show_existing(map_idx,
+                                               show_unit + show_hdr,
+                                               sizeof(show_unit) - show_hdr)
+                 : 0;
+             if (!show_hdr || !show_obu ||
+-                show_hdr + show_obu > sizeof(show_unit)) {
+-                debug_printf("tva: AV1 show_existing_frame build failed\n");
+-                tva_av1_pending_clear(frame);
+-                tva_mark_broken(c);
+-                return -1;
+-            }
+-            const size_t show_len = show_hdr + show_obu;
+-            TVA_TRACE("AV1 synthetic show_existing unit=%u map=%u refresh=%02x",
+-                      (unsigned)c->next_unit + 1, map_idx, mask);
+-            if (tva_send_unit(c, show_unit, show_len) != TVA_OK) {
+-                debug_printf("tva: AV1 show_existing send failed: %s\n",
+-                             tva_session_last_error(c->sess));
++                show_hdr + show_obu > sizeof(show_unit) ||
++                tva_send_unit(c, show_unit, show_hdr + show_obu) != TVA_OK) {
++                debug_printf("tva: AV1 inline show_existing send failed: %s\n",
++                             c->sess ? tva_session_last_error(c->sess) :
++                             "no session");
+                 tva_av1_pending_clear(frame);
+                 tva_mark_broken(c);
+                 return -1;
+             }
++            TVA_TRACE("AV1 inline show_existing unit=%u map=%u refresh=%02x",
++                      (unsigned)c->next_unit + 1, map_idx,
++                      pic->refresh_frame_flags);
+             c->next_unit++;
+         }
+     }
+ 
++    c->av1_sequence_sent |= frame->include_sequence;
+     tva_av1_pending_clear(frame);
+     return 0;
+-
+-failed:
+-    free(unit);
+-    tva_av1_pending_clear(frame);
+-    tva_mark_broken(c);
+-    return -1;
+ }
+ 
+ /* Flush a temporal unit while serializing access to the AV1 assembly state.
