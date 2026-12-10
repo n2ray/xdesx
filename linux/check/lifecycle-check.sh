@@ -26,6 +26,9 @@
 #      the APK the old process runs from, so the service is gone and a fresh install's version must be started again).
 #      It must not cost a pairing: with the key that is already there, a start is enough. Every decision of that start is
 #      one XDeskShell line.
+#   i) a stop ends every process of the session - the Burrow loaders and their trees, the desktop's X server, the video
+#      helper, the sound and camera daemons - and leaves the app's own shell (:19) alone: a daemon left behind holds the
+#      sockets of a /tmp that is cleared under it.
 set -u
 
 serial=${XDESK_SERIAL:-100.87.29.44:5555}
@@ -81,6 +84,13 @@ status() {
 }
 # field NAME of a status line
 f() { printf '%s\n' "$1" | tr ' ' '\n' | sed -n "s/^$2=//p" | head -1; }
+
+# The app's uid. Everything of the built-in Linux runs as it (Burrow runs each program as the app, and no other app
+# shares the uid), so "the session's processes" is that uid minus the app's own process - the app's own definition
+# (BuiltinLinux.ours).
+app_uid() { shell ps -A -o UID,NAME | awk -v p="$pkg" '$2 == p { print $1; exit }'; }
+# Everything of that uid that is not the app's own process: PID and name, one per line.
+uid_processes() { shell ps -A -o UID,PID,NAME | awk -v u="$1" -v p="$pkg" '$1 == u && $3 != p { print $2, $3 }' | tr -d '\r'; }
 
 # The receiver is registered by the app process: a dead app answers nothing, so start it first (and give it time)
 ensure_app() {
@@ -255,6 +265,7 @@ if [ "$guest" = 1 ]; then
     note "d) needs adb (kill/start): run it from the host"
 else
     to_background
+    uid=$(app_uid)
     shell am kill "$pkg" >/dev/null 2>&1
     sleep 3
     if shell pidof "$pkg" >/dev/null 2>&1; then
@@ -263,12 +274,14 @@ else
         sleep 3
         note "d) am kill refused (the foreground service protects it); used force-stop, which is what a cleaner does"
     fi
-    leftovers=$(shell ps -A -o NAME | grep -E "libburrow|xdesk-builtin-x|xdesk-session|termux_va" | tr -d '\r')
-    if [ -z "$leftovers" ]; then
-        pass "d) no process of the session outlived the app"
+    leftovers=$([ -n "$uid" ] && uid_processes "$uid")
+    if [ -z "$uid" ]; then
+        fail "d) the app's uid could not be read (it was not running): no orphan could be told from it"
+    elif [ -z "$leftovers" ]; then
+        pass "d) no process of the session outlived the app (uid $uid is empty: the app itself is gone too)"
     else
         fail "d) processes outlived the app (an orphan holds the session's files):"
-        echo "$leftovers" | evidence
+        printf '%s\n' "$leftovers" | evidence
     fi
     shell am start -n "$activity" >/dev/null
     ok=""
@@ -409,6 +422,58 @@ else
             note "h) wireless debugging was ${wireless}; logcat -d -s XDeskShell says why"
         fi
     fi
+fi
+
+# ---- i) a stop ends every process of the session ----------------------------------------------------------------
+# The guest's programs run under Burrow loaders, one tree per session part, and none of them may outlive the stop: /tmp
+# is cleared before the next session, so a sound server or a camera daemon left behind is a desktop with no microphone
+# and no camera. Asserted by name, because a name is all adb sees of another uid's processes (the guest's own names
+# are among the app shell's: xfce4-panel is both). The other direction is asserted too: the app's own shell - the :19
+# desktop that XdesxRuntime starts and that nothing would start again - must still be there. The desktop is started
+# again at the end; the phone is left as it was found.
+echo
+echo "i) a stop ends every process of the session"
+if [ "$guest" = 1 ]; then
+    note "i) needs adb (the stop, and the app's own process table): run it from the host"
+else
+    start_desktop; sleep 5
+    uid=$(app_uid)
+    shell_there=$(shell ps -A -o UID,NAME | awk -v u="$uid" '$1 == u && $2 == "xdesx-x11"' | wc -l)
+    shell am broadcast -a "$action" --es cmd stop >/dev/null
+    stopped=""; state=""
+    for i in $(seq 1 30); do
+        sleep 1
+        s=$(status) || continue
+        state=$(f "$s" state)
+        [ "$state" = STOPPED ] && { stopped=$i; break; }
+    done
+    if [ -n "$stopped" ]; then
+        pass "i) the app reported STOPPED ${stopped}s after the stop"
+    else
+        fail "i) not STOPPED 30s after the stop: state=${state:-?} error=$(f "$s" error)"
+    fi
+    if [ -z "$uid" ]; then
+        fail "i) the app's uid could not be read (nothing of it ran before the stop)"
+    else
+        # a Burrow loader, the desktop's X server, the video helper, and the daemons that hold the session's sockets
+        left=$(shell ps -A -o UID,PID,NAME | awk -v u="$uid" \
+            '$1 == u && $3 ~ /^(libburrow\.so|xdesk-builtin-x|libtermux_va\.so|pipewire|pipewire-pulse|wireplumber|xdesk-audiod|xdesk-camera|xdg-desktop-portal|xdg-permission-store|sshd)/ { print $2, $3 }' | tr -d '\r')
+        if [ -z "$left" ]; then
+            pass "i) nothing of the session outlived the stop: no loader, no X, no sound server, no camera, no sshd"
+        else
+            fail "i) $(printf '%s\n' "$left" | grep -c .) processes of the session outlived the stop (they hold its sockets while /tmp is cleared):"
+            printf '%s\n' "$left" | evidence
+            note "i) xdesk.log says the same as 'still running after SIGKILL' (Android/data/$pkg/files/logs/xdesk.log)"
+        fi
+        if [ "${shell_there:-0}" -gt 0 ]; then
+            if [ "$(shell ps -A -o UID,NAME | awk -v u="$uid" '$1 == u && $2 == "xdesx-x11"' | wc -l)" -gt 0 ]; then
+                pass "i) the app's own shell (:19) survived the stop: a stop is the session's end, not the app's"
+            else
+                fail "i) the app's own shell (:19) went with the stop: nothing starts it again"
+            fi
+        fi
+    fi
+    start_desktop
 fi
 
 echo

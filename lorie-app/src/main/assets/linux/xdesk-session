@@ -15,10 +15,10 @@ fi
 # (xdesk-core not installed, no network for xdesk-update) stays as root, as before, in the home XDesk keeps.
 getent passwd xdesk >/dev/null 2>&1 || export HOME=/home/xdesk
 export XDG_RUNTIME_DIR=/tmp/runtime-xdesk
-# The app clears the guest's /tmp before a session starts and keeps this one directory (BuiltinLinux.prepareXdesx):
-# the sound server's sockets are here and outlive the session that started them, so a new session finds the server it
-# must adopt. PULSE_SERVER is unset on purpose: a Pulse client's own default is $XDG_RUNTIME_DIR/pulse/native, and
-# root's or SSH's shells get the full path from xdesk-core's /etc/profile.d/xdesk-pulse.sh
+# Everything of a session ends with it (BuiltinLinux.stopNow), the sound server and the camera included, so a session
+# makes this directory and fills it: there is no socket of an earlier session here to find, and nothing is adopted.
+# PULSE_SERVER is unset on purpose: a Pulse client's own default is $XDG_RUNTIME_DIR/pulse/native, and root's or SSH's
+# shells get the full path from xdesk-core's /etc/profile.d/xdesk-pulse.sh
 export XDG_CONFIG_DIRS=/etc/xdg XDG_DATA_DIRS=/usr/local/share:/usr/share
 if [ "${XDESX_SHARED_X:-0}" = 1 ]; then
     # Android mounts removable media; the guest has no UDisks system bus.
@@ -34,30 +34,18 @@ fi
 # Back once Pulse's socket answers, so the programs started next have sound.
 if [ "$1" = --audio ]; then
     command -v pipewire >/dev/null 2>&1 || exit 0
-    # The sound server belongs to this runtime directory - this desktop - not to the machine. A server that answers
-    # is adopted (an apps-only session, or this session started again): a second graph would mean two sinks, two
-    # clocks and two of everything. One that does not answer is a leftover: its sockets go. Nothing is killed by
-    # name any more, which is what made two desktops fight over one sound server (xdesk-session pkill, 0.3.x).
-    adopt=1
-    if [ -S "$XDG_RUNTIME_DIR/pipewire-0" ] && command -v pw-cli >/dev/null 2>&1 &&
-            pw-cli info 0 >/dev/null 2>&1; then
-        :
-    else
-        adopt=0
-        rm -f "$XDG_RUNTIME_DIR/pipewire-0" "$XDG_RUNTIME_DIR/pipewire-0-manager"
-    fi
-    if [ "$adopt" = 0 ]; then
-        pipewire >/tmp/pipewire.log 2>&1 </dev/null &
-        # 0.1 s each on the phone; the cap is for a slow start under Burrow (both clients exit without their server)
-        i=0; while [ $i -lt 150 ] && [ ! -S "$XDG_RUNTIME_DIR/pipewire-0" ]; do sleep 0.1; i=$((i+1)); done
-    fi
-    pgrep -x wireplumber >/dev/null 2>&1 || wireplumber >/tmp/wireplumber.log 2>&1 </dev/null &
-    # The Pulse socket, asked of the server itself: a file that is there but does not answer is the case that used
-    # to leave a session silent ("Connection refused") until someone killed the old daemon by hand
-    if ! pactl info >/dev/null 2>&1; then
-        pipewire-pulse >/tmp/pipewire-pulse.log 2>&1 </dev/null &
-        i=0; until pactl info >/dev/null 2>&1 || [ $i -ge 150 ]; do sleep 0.1; i=$((i+1)); done
-    fi
+    # This session's own graph, one per session: the app ends every program of the session before this one (stopNow),
+    # so there is no server to adopt and none to kill by name - which is what made two desktops fight over one sound
+    # server in 0.3.x, and what left beta.32's browsers without a microphone (an adopted server whose /tmp was gone).
+    mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
+    pipewire >/tmp/pipewire.log 2>&1 </dev/null &
+    # 0.1 s each on the phone; the cap is for a slow start under Burrow (both clients exit without their server)
+    i=0; while [ $i -lt 150 ] && [ ! -S "$XDG_RUNTIME_DIR/pipewire-0" ]; do sleep 0.1; i=$((i+1)); done
+    wireplumber >/tmp/wireplumber.log 2>&1 </dev/null &
+    # The Pulse server, and this session waits until its socket answers: a file that is there but does not answer is
+    # the case that used to leave a session silent ("Connection refused")
+    pipewire-pulse >/tmp/pipewire-pulse.log 2>&1 </dev/null &
+    i=0; until pactl info >/dev/null 2>&1 || [ $i -ge 150 ]; do sleep 0.1; i=$((i+1)); done
     # The phone's microphone as the default input. WirePlumber does not pick the pipe source on its own: a new home
     # (fresh install, reset) had the speakers' monitor as default, and browsers recorded that. A choice the user made
     # (WirePlumber keeps it in default-nodes) stays
@@ -66,11 +54,8 @@ if [ "$1" = --audio ]; then
     fi
     # The sound device: the sink "xdesk" (and the source "xdesk-mic"), clocked by the phone's DAC - the app is asked
     # for room before every period, so the guest's graph runs at the DAC's rate (linux/audio). The device creates its
-    # sockets itself; while one from this session is alive it is reused, which is also what makes a session restart
-    # need no kill: the old daemon goes with its session, the app reconnects to the new one
-    if [ -x /usr/local/bin/xdesk-audiod ] && ! pgrep -x xdesk-audiod >/dev/null 2>&1; then
-        /usr/local/bin/xdesk-audiod >/tmp/xdesk-audiod.log 2>&1 </dev/null &
-    fi
+    # sockets itself, and there is none of an earlier session: the app ended that one, so the app connects to this one.
+    [ -x /usr/local/bin/xdesk-audiod ] && /usr/local/bin/xdesk-audiod >/tmp/xdesk-audiod.log 2>&1 </dev/null &
     # A device that went with a PipeWire that restarted comes back by itself: sound must not need a new session. It
     # binds its sockets again, the app reconnects to them, and there is never more than one (the check is by name).
     if [ -x /usr/local/bin/xdesk-audiod ]; then

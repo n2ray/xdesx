@@ -994,30 +994,16 @@ final class BuiltinLinux {
     void prepareXdesx(File desktop) throws IOException, InterruptedException {
         if (!installed()) throw new IOException("请先安装 Ubuntu 核心");
         File tmp = new File(desktop, "linux-tmp");
-        // /tmp and /dev/shm outlive the processes that wrote them (4.3 GB of Steam/FEX shm and 1.4 GB of /tmp seen
-        // on the test phone). With nothing of the guest running but SSH's own server, nobody can still need them.
-        List<Integer> running = ours(true);
-        running.removeIf(pid -> { // the app's video helper is restarted with the session and keeps nothing in /tmp
-            try { return Os.readlink("/proc/" + pid + "/exe").endsWith("/" + VIDEO_HELPER); }
-            catch (ErrnoException e) { return false; } });
-        if (running.isEmpty()) {
-            // runtime-xdesk is the sound server's, not this session's: its sockets are how the next session finds the
-            // PipeWire that outlived this one and adopts it (xdesk-session). Cleared here, a restart would bring up a
-            // second, device-less graph - a desktop whose browsers have no camera and no microphone.
-            discard(tmp, ".X11-unix", "termux-va", "runtime-xdesk");
-            discard(shm());
-            clearSystemTmp();
-        } else {
-            StringBuilder who = new StringBuilder();
-            for (int pid : running) {
-                String cmd = cmdline(pid);
-                who.append(' ').append(pid).append('=').append(cmd.substring(Math.max(0, cmd.length() - 60)));
-            }
-            appendLog("kept /tmp and /dev/shm, guest running:" + who);
-        }
+        // /tmp and /dev/shm outlive the processes that wrote them (4.3 GB of Steam/FEX shm and 1.4 GB of /tmp seen on
+        // the test phone). No session is running here - the app session's start ended whatever was (endForAppSession),
+        // and SSH on its own needs neither - so nothing of an ended session may be left for this one to find: the X
+        // socket and the video helper's are this session's own bindings, everything else goes.
+        discard(tmp, ".X11-unix", "termux-va");
+        discard(shm());
+        clearSystemTmp();
         // 0.3.x's sound was a FIFO here, written by PipeWire's pipe-tunnel and read by the app; the device is
-        // xdesk-audiod's socket now (linux/audio, AudioSink). A guest is nearly always running when a session starts
-        // (sshd is one), so /tmp survives - and the old FIFO would outlive the update forever: it goes every time.
+        // xdesk-audiod's socket now (linux/audio, AudioSink). The FIFO would outlive the update forever: it goes
+        // every time.
         new File(tmp, "xdesk-audio").delete();
         new File(tmp, ".X11-unix").mkdirs();
         Os_chmod(tmp, 01777);
@@ -1770,19 +1756,21 @@ final class BuiltinLinux {
     }
 
     /**
-     * The app session (XdesxLinux) is starting: the desktop ends first. Both would be one system's session — one
-     * rootfs, one /dev/shm, one home, one dpkg, one sound server — and nothing stopped two of them running at once
-     * (survey 8.2). The other direction needs nothing here: the desktop's start ends everything of ours already
+     * The app session (XdesxLinux) is starting: everything of the session that is still there ends first - the desktop,
+     * or what an ended session left behind (a sound server, a camera daemon, a browser). Both would be one system's
+     * session — one rootfs, one /dev/shm, one home, one dpkg, one sound server — and nothing stopped two of them
+     * running at once (survey 8.2), nor a new one starting next to the leftovers of an old one (a desktop with no
+     * microphone, beta.32). The other direction needs nothing here: the desktop's start ends everything of ours already
      * (stopNow), so every session ends through this class, whichever product started it.
      *
      * <p>Synchronous, for the caller that is about to start: SSH stays if it runs on its own, as after a user stop.
      *
-     * @return true when a desktop ran and was ended
+     * @return true when something of a session ran and was ended
      */
     synchronized boolean endForAppSession() {
-        if (!running()) return false;
+        if (ours(true).isEmpty()) return false;
         boolean keepSsh = sshEnabled() && sshRunning();
-        appendLog("the app session starts: ending the desktop (one session per system)"
+        appendLog("the app session starts: ending the session that runs (one session per system)"
                 + (keepSsh ? ", SSH kept" : ""));
         // A deliberate end like the user's own: nothing brings the desktop back, and X dying is not an incident here
         userStopAt = android.os.SystemClock.elapsedRealtime();
@@ -1793,19 +1781,34 @@ final class BuiltinLinux {
         return true;
     }
 
+    /** How long the session's processes get between SIGTERM and SIGKILL. */
+    private static final int STOP_GRACE_MS = 2000;
+
     /**
      * As stopNow(); keepSsh leaves the SSH server and its sessions running (the desktop restarting, not the system
      * stopping).
+     *
+     * <p>SIGTERM first: a Burrow loader ends its whole tree on it (main.c kill_tree, and every orphan of the container
+     * is its child by subreaper), so the tree of each session goes with one signal. What is left after
+     * {@link #STOP_GRACE_MS} gets SIGKILL - and anything that outlives that is said in the log, because the next
+     * session would find it in its /tmp: a sound server of an ended session is a desktop with no microphone.
      */
     private void stopNow(boolean keepSsh) {
         List<Integer> pids = ours(keepSsh);
         if (pids.isEmpty()) return;
-        appendLog("stopping " + pids.size() + " processes" + (keepSsh ? " (SSH kept)" : ""));
+        appendLog("stopping " + pids.size() + " processes" + (keepSsh ? " (SSH kept)" : "") + ": " + pids);
         for (int p : pids) kill(p, OsConstants.SIGTERM);
-        for (int i = 0; i < 20 && !ours(keepSsh).isEmpty(); i++) {
+        long deadline = android.os.SystemClock.uptimeMillis() + STOP_GRACE_MS;
+        while (true) {
+            pids = ours(keepSsh);
+            if (pids.isEmpty() || android.os.SystemClock.uptimeMillis() >= deadline) break;
             try { Thread.sleep(100); } catch (InterruptedException e) { break; }
         }
-        for (int p : ours(keepSsh)) kill(p, OsConstants.SIGKILL);
+        for (int p : pids) kill(p, OsConstants.SIGKILL);
+        for (int i = 0; i < 20 && !(pids = ours(keepSsh)).isEmpty(); i++) {
+            try { Thread.sleep(100); } catch (InterruptedException e) { break; }
+        }
+        if (!pids.isEmpty()) appendLog("still running after SIGKILL: " + pids);
         if (!keepSsh) unwatchGuestNetwork();
     }
 
@@ -2121,8 +2124,7 @@ final class BuiltinLinux {
         try { Os.kill(pid, sig); } catch (ErrnoException ignored) { }
     }
 
-    /** Our uid's processes that are the built-in Linux: Burrow runs every program in the container as itself. */
-    /** What xdesx's desktop and Ubuntu's base session run; anything else of this app's user is a program the user opened. */
+    /** What xdesx's desktop and Ubuntu's base session run; anything else of this app's uid is a program the user opened. */
     // ponytail: a name list, so an unknown helper counts as a program; the cost is a notice instead of a restart
     private static final java.util.Set<String> BASE_PROCESSES = new java.util.HashSet<>(java.util.Arrays.asList(
             "sh", "bash", "sleep", "stdbuf", "xprop", "pactl", "dbus-daemon", "dbus-run-sessio", "xfconfd", "xfwm4",
@@ -2149,21 +2151,73 @@ final class BuiltinLinux {
         return false;
     }
 
+    /**
+     * The session's processes: the trees of the Burrow loaders this app started for the system, plus the desktop's X
+     * server and the app's video helper, which are restarted with the session. A guest program always belongs to one of
+     * those trees: a loader is a subreaper, so a program whose parent died is adopted by it rather than by init.
+     *
+     * <p>A guest program's own /proc entry tells nothing: its command line is the guest's ("pipewire", "sh" - names
+     * the app's own shell uses too), and /proc/&lt;pid&gt;/exe is no identity here: reading another process's
+     * executable is a ptrace question, an app's processes are not dumpable, and Android answers "no" for most of them
+     * (the phone's log has a stop that knew 3 processes of the forty the desktop had). The command line and the stat of
+     * a process of its uid are readable, so the loaders are found by the command line the app gave them, and their
+     * trees by the parent links.
+     *
+     * <p>The app's own shell - XdesxRuntime's ":19" desktop, its window manager, its windows - is not in here: that is
+     * the app, not the session, and nothing would start it again.
+     */
     private List<Integer> ours() {
-        List<Integer> out = new ArrayList<>();
-        String burrow = burrow();
-        int me = android.os.Process.myPid();
+        String burrow = burrow(), helper = new File(c.getApplicationInfo().nativeLibraryDir, VIDEO_HELPER).getPath();
+        int me = android.os.Process.myPid(), uid = android.os.Process.myUid();
         File[] procs = new File("/proc").listFiles();
+        List<Integer> out = new ArrayList<>();
         if (procs == null) return out;
+        java.util.Map<Integer, Integer> parent = new java.util.HashMap<>();  // pid -> its parent, of this app only
         for (File p : procs) {
             int pid;
             try { pid = Integer.parseInt(p.getName()); } catch (NumberFormatException e) { continue; }
             if (pid == me) continue;
-            String exe;
-            try { exe = Os.readlink("/proc/" + pid + "/exe"); } catch (ErrnoException e) { exe = ""; }
-            if (exe.equals(burrow) || exe.endsWith("/libburrow.so") || exe.endsWith("/" + VIDEO_HELPER) || isX(pid)) out.add(pid);
+            try {
+                if (Os.stat(p.getPath()).st_uid != uid) continue;
+            } catch (ErrnoException gone) { continue; }
+            String cmd = cmdline(pid);  // "" once it is gone
+            int ppid = parentOf(pid);   // -1 for a zombie, and for one that ended meanwhile
+            if (ppid < 0) continue;
+            parent.put(pid, ppid);
+            if (cmd.startsWith(burrow) || cmd.startsWith(helper) || cmd.startsWith(X_NAME)) out.add(pid);
+        }
+        java.util.Set<Integer> roots = new java.util.HashSet<>(out);
+        for (int pid : parent.keySet()) {
+            if (roots.contains(pid)) continue;
+            for (int p = pid; ; ) {
+                Integer up = parent.get(p);
+                if (up == null) break;                    // the app itself, or init: not in a session's tree
+                if (roots.contains(up)) { out.add(pid); break; }
+                p = up;
+            }
         }
         return out;
+    }
+
+    /**
+     * A process's parent, or -1 when it is gone or a zombie. /proc/&lt;pid&gt;/stat is "pid (comm) state ppid ...", and
+     * comm may hold both ")" and spaces, so the last ")" is where the state and the parent begin.
+     */
+    private static int parentOf(int pid) {
+        try (FileInputStream in = new FileInputStream("/proc/" + pid + "/stat")) {
+            byte[] b = new byte[512];
+            int n = in.read(b);
+            if (n <= 0) return -1;
+            int end = n - 1;
+            while (end > 0 && b[end] != ')') end--;
+            if (end + 3 >= n || b[end + 2] == 'Z') return -1;
+            int i = end + 3, v = 0;
+            while (i < n && b[i] == ' ') i++;
+            while (i < n && b[i] >= '0' && b[i] <= '9') v = v * 10 + (b[i++] - '0');
+            return v > 1 ? v : -1;
+        } catch (IOException e) {
+            return -1;
+        }
     }
 
     private volatile long desktopCheckedAt;

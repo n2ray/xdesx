@@ -21,7 +21,7 @@ Consequences, in the order they matter:
 | sink reports `Latency: 0 usec` to clients, so video players cannot know the delay | the app measures its queue and the device latency and the node publishes it (`ProcessLatency`, `pw-dump`); the check compares that number with what the DAC provided |
 | the microphone is a FIFO whose "on" signal is a `pactl subscribe` shell loop writing a flag file | the daemon knows when a program is recording from its own source node and asks the app for the microphone directly |
 | sound is only on the phone speaker (or whatever `setPreferredDevice` manages) | the app's route is sent to the daemon, which says so on the node (`XDesk (headphones)`), so the guest can see where its sound goes |
-| `pkill -x pipewire` at every session start, coupling desktops to each other | a live server in this runtime directory is adopted, a dead one is cleaned up; nothing is killed by name |
+| `pkill -x pipewire` at every session start, coupling desktops to each other | a session's graph is its own: the session before it ended completely, so nothing is adopted and nothing is killed by name |
 | the whole Linux graph is torn down on every session restart | the daemon restarts with the session and the app reconnects to it; sound returns in well under a second |
 
 ## What is reported, and where (measured in a VM against PipeWire 1.6.2)
@@ -112,17 +112,16 @@ why `audio-check.sh` counts underruns rather than buffer size.
 
 ## Session lifecycle
 
-`xdesk-session --audio` starts `pipewire`, `wireplumber`, `pipewire-pulse` and then `xdesk-audiod`. Nothing is killed by
-name any more:
+`xdesk-session --audio` starts `pipewire`, `wireplumber`, `pipewire-pulse` and then `xdesk-audiod`, and every one of
+them is this session's own. A session ends completely: the app ends every process of its uid but itself — SIGTERM, then
+SIGKILL after two seconds (`BuiltinLinux.stopNow`) — and each Burrow loader takes its whole tree with it, so the
+session that starts next finds no server of the one before it. Nothing is adopted, and nothing is killed by name: two
+desktops cannot fight over one graph, because the second one's start has already ended the first.
 
-* If `$XDG_RUNTIME_DIR/pipewire-0` answers (`pw-cli info 0`), that server belongs to this desktop — an apps-only
-  session, or the same session started again — and it is adopted: a second graph would mean two sinks and two clocks.
-* If the socket exists but nothing answers, it is a leftover: the socket is removed and a server is started.
-* The fallback PulseAudio path (only for a system where `pipewire` is not installed yet) is stopped with
-  `pulseaudio --kill`, which uses *its* pid file in this runtime directory.
-
-So two desktops can never fight over one FIFO, a stale daemon cannot block a new session, and a session restart never
-needs the machine-wide `pkill`.
+That also retires the stale-server case the runtime-directory socket used to catch (`pw-cli info 0`): a socket without
+a server is a leftover of a session that ended, and the new server makes its own. What a session must not do is
+inherit one — an adopted PipeWire whose `/tmp` the app had cleared was beta.32's desktop with no microphone and no
+camera.
 
 `xdesk-audiod` exits when its PipeWire goes away (its connection is closed), which is what happens when the session's
 process tree ends under Burrow. The app's `AudioSink` sees EOF and reconnects every second until the new daemon is up.
