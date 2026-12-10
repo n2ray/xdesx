@@ -66,20 +66,32 @@ if [ "$1" = --audio ]; then
     fi
     # The sound device: the sink "xdesk" (and the source "xdesk-mic"), clocked by the phone's DAC - the app is asked
     # for room before every period, so the guest's graph runs at the DAC's rate (linux/audio). The device creates its
-    # sockets itself; while one from this session is alive it is reused, which is also what makes a session restart
-    # need no kill: the old daemon goes with its session, the app reconnects to the new one
-    if [ -x /usr/local/bin/xdesk-audiod ] && ! pgrep -x xdesk-audiod >/dev/null 2>&1; then
+    # sockets itself; while this graph has it, it is reused, which is also what makes a session restart need no kill.
+    # "Is the device there" is a question about the graph, not about a process name: a device left over from an older
+    # session is still a process, but its nodes are in a graph that is gone, and the socket the app connects to is
+    # that one - then the microphone has no device (round 47). Without pw-dump, the process name is all we have.
+    if command -v pw-dump >/dev/null 2>&1; then
+        device() { pw-dump 2>/dev/null | grep -q '"node.name": *"xdesk"'; }
+    else
+        device() { pgrep -x xdesk-audiod >/dev/null 2>&1; }
+    fi
+    if [ -x /usr/local/bin/xdesk-audiod ] && ! device; then
         /usr/local/bin/xdesk-audiod >/tmp/xdesk-audiod.log 2>&1 </dev/null &
+        i=0; until device || [ $i -ge 30 ]; do sleep 0.1; i=$((i+1)); done
     fi
     # A device that went with a PipeWire that restarted comes back by itself: sound must not need a new session. It
-    # binds its sockets again, the app reconnects to them, and there is never more than one (the check is by name).
+    # binds its sockets again, the app reconnects to them, and there is never more than one: two checks (10 s) of the
+    # node being absent, so a device that is starting its streams is not taken for a missing one.
     if [ -x /usr/local/bin/xdesk-audiod ]; then
-        (while :; do
+        (missing=0
+         while :; do
             sleep 5
-            if pgrep -x pipewire >/dev/null 2>&1 && ! pgrep -x xdesk-audiod >/dev/null 2>&1; then
-                /usr/local/bin/xdesk-audiod >>/tmp/xdesk-audiod.log 2>&1 </dev/null &
-            fi
-        done) </dev/null >/dev/null 2>&1 &
+            if device; then missing=0; continue; fi
+            missing=$((missing+1))
+            [ $missing -ge 2 ] || continue
+            /usr/local/bin/xdesk-audiod >>/tmp/xdesk-audiod.log 2>&1 </dev/null &
+            missing=0
+         done) </dev/null >/dev/null 2>&1 &
     fi
     # A program's stream left on no sink plays into nothing: Steam's per-game audio group (made under PipeWire only)
     # lost CS's stream on its second start and WirePlumber never linked it. To the default. (The microphone needs no
