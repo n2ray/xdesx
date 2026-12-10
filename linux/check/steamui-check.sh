@@ -13,6 +13,9 @@
 #      source over an opaque destination (the compositor's own path, done here by hand), and a compositor that paints the
 #      window with that alpha instead of as an opaque one (the screen). An opaque pixel is the same in all three, which
 #      is why every one of these items passed while the phone still showed the popup as its raw pixels.
+#      Steam's toast is drawn by GL, not by Render, and its alpha reaches the window another way (a GLX or EGL buffer the
+#      server takes over): item 3c draws that same shape as a GL client, clears it to zero and reads the screen where the
+#      clear is, so "the toast is a black box" is measured and not inferred.
 #   b) a window without WM decorations can be dragged, resized, maximized and made fullscreen through the EWMH requests
 #      such a window makes. A client-side-decorated window (Steam, Chrome without "Use system title bar", GTK4,
 #      Electron) draws its own title bar and asks the window manager to move it (_NET_WM_MOVERESIZE) and to change its
@@ -52,6 +55,10 @@ cat >"$work/probe.c" <<'PROBE'
  *                      visual, and a PictOpOver composite of it onto a 24-bit pixmap; prints the pixels that result
  *   probe damage       create the toast-shaped window, select DamageNotify on it, draw into it, and print how many damage
  *                      events arrived: a compositor repaints a window only when its drawing damages it
+ *   probe glx          the same shape drawn by a GLX client: glClearColor(0,0,0,0), an opaque and a translucent block,
+ *                      glXSwapBuffers — and then the window's own ARGB and the screen where the clear is, so "does a GL
+ *                      client's transparent clear show the desktop" is answered where a person looks
+ *   probe egl          the same through EGL (SDL3 uses it when told to), with the EGLConfig for the depth-32 visual
  *   probe cm           print the owner of _NET_WM_CM_<screen>, the selection a compositing manager holds, or 0
  */
 #include <X11/Xlib.h>
@@ -62,6 +69,7 @@ cat >"$work/probe.c" <<'PROBE'
 #include <X11/extensions/Xdamage.h>
 #include <GL/glx.h>
 #include <GL/gl.h>
+#include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -71,44 +79,13 @@ cat >"$work/probe.c" <<'PROBE'
 #define H 88
 
 /* The window Steam's toasts are: a 32-bit visual, no decorations, type NORMAL, ABOVE, and SDL's bypass hint, mapped and
- * waiting to be drawn into. `backdrop` also maps an opaque window of the probe's own behind it — a *managed* one, because
- * what is behind a popup on a real desktop is a window: a window manager keeps an override-redirect window above the
- * windows it manages, so such a backdrop ends up over the terminal the check was started from, and the item then measures
- * that terminal instead of itself. Mapped first and not ABOVE, it stays under the popup (which is ABOVE) and over the rest.
- * The check reads its colour below the popup, so "what is behind the translucent block" is known on any desktop. */
+ * waiting to be drawn into. */
 static Window
-popup_window (Display *d, int s, XVisualInfo *vi, int backdrop)
+toast_window (Display *d, int s, XVisualInfo *vi, const char *name)
 {
-    if (!XMatchVisualInfo (d, s, 32, TrueColor, vi))
-    {
-        printf ("novisual\n");
-        return None;
-    }
     Window root = RootWindow (d, s);
     struct { unsigned long flags, functions, decorations; long input_mode; unsigned long status; }
         mwm = { (1L << 1), 0, 0, 0, 0 };
-
-    if (backdrop)
-    {
-        XSetWindowAttributes ba;
-        memset (&ba, 0, sizeof ba);
-        ba.background_pixel = 0x204080;
-        ba.event_mask = ExposureMask;
-        Window back = XCreateWindow (d, root, 400 - 30, 400 - 30, W + 60, H + 60, 0, DefaultDepth (d, s),
-                                     InputOutput, DefaultVisual (d, s), CWBackPixel | CWEventMask, &ba);
-        XStoreName (d, back, "argb-probe-backdrop");
-        XClassHint bch = { "argb-probe", "ArgbProbe" };
-        XSetClassHint (d, back, &bch);
-        XSizeHints bsh;
-        memset (&bsh, 0, sizeof bsh);
-        bsh.flags = USPosition | PPosition;
-        bsh.x = 400 - 30;
-        bsh.y = 400 - 30;
-        XSetWMNormalHints (d, back, &bsh);
-        Atom motif = XInternAtom (d, "_MOTIF_WM_HINTS", False);
-        XChangeProperty (d, back, motif, motif, 32, PropModeReplace, (unsigned char *) &mwm, 5);
-        XMapWindow (d, back);
-    }
 
     Colormap cm = XCreateColormap (d, root, vi->visual, AllocNone);
     XSetWindowAttributes a;
@@ -118,9 +95,9 @@ popup_window (Display *d, int s, XVisualInfo *vi, int backdrop)
     a.border_pixel = 0;                       /* a non-default visual needs an explicit one */
     a.override_redirect = False;
     a.event_mask = ExposureMask;
-    Window win = XCreateWindow (d, root, 400, 400, W, H, 0, 32, InputOutput, vi->visual,
+    Window win = XCreateWindow (d, root, 400, 400, W, H, 0, vi->depth, InputOutput, vi->visual,
                                 CWColormap | CWBackPixel | CWBorderPixel | CWOverrideRedirect | CWEventMask, &a);
-    XStoreName (d, win, "argb-probe");
+    XStoreName (d, win, name);
     XClassHint ch = { "argb-probe", "ArgbProbe" };   /* not a "steam" class: the last item looks for Steam's windows */
     XSetClassHint (d, win, &ch);
     XSizeHints sh;
@@ -147,6 +124,50 @@ popup_window (Display *d, int s, XVisualInfo *vi, int backdrop)
     XMapWindow (d, win);
     XSync (d, False);
     return win;
+}
+
+/* An opaque window of the probe's own behind the popup — a *managed* one, because what is behind a popup on a real desktop
+ * is a window: a window manager keeps an override-redirect window above the windows it manages, so such a backdrop ends up
+ * over the terminal the check was started from, and the item then measures that terminal instead of itself. Mapped first
+ * and not ABOVE, it stays under the popup (which is ABOVE) and over the rest.
+ * The check reads its colour below the popup, so "what is behind the translucent block" is known on any desktop. */
+static Window
+backdrop_window (Display *d, int s)
+{
+    struct { unsigned long flags, functions, decorations; long input_mode; unsigned long status; }
+        mwm = { (1L << 1), 0, 0, 0, 0 };
+    XSetWindowAttributes ba;
+    memset (&ba, 0, sizeof ba);
+    ba.background_pixel = 0x204080;
+    ba.event_mask = ExposureMask;
+    Window back = XCreateWindow (d, RootWindow (d, s), 400 - 30, 400 - 30, W + 60, H + 60, 0, DefaultDepth (d, s),
+                                 InputOutput, DefaultVisual (d, s), CWBackPixel | CWEventMask, &ba);
+    XStoreName (d, back, "argb-probe-backdrop");
+    XClassHint bch = { "argb-probe", "ArgbProbe" };
+    XSetClassHint (d, back, &bch);
+    XSizeHints bsh;
+    memset (&bsh, 0, sizeof bsh);
+    bsh.flags = USPosition | PPosition;
+    bsh.x = 400 - 30;
+    bsh.y = 400 - 30;
+    XSetWMNormalHints (d, back, &bsh);
+    Atom motif = XInternAtom (d, "_MOTIF_WM_HINTS", False);
+    XChangeProperty (d, back, motif, motif, 32, PropModeReplace, (unsigned char *) &mwm, 5);
+    XMapWindow (d, back);
+    return back;
+}
+
+static Window
+popup_window (Display *d, int s, XVisualInfo *vi, int with_backdrop)
+{
+    if (!XMatchVisualInfo (d, s, 32, TrueColor, vi))
+    {
+        printf ("novisual\n");
+        return None;
+    }
+    if (with_backdrop)
+        backdrop_window (d, s);
+    return toast_window (d, s, vi, "argb-probe");
 }
 
 /* What the popup draws: premultiplied, which is what Render composites. A transparent rim (8 px), an opaque #404040 fill,
@@ -295,72 +316,273 @@ static void damage_probe (Display *d, int s) {
 }
 
 
-/* A GL client's frames into a 32-bit window: the shape Steam's toast is drawn in (GLX context on a transparent ARGB
- * window, glXSwapBuffers). Reads the window's own pixels back — a compositor would see exactly these — so a GL path
- * that produces nothing shows up here and not in the compositor's output. */
-static void gl_probe(Display *d, int s) {
-    int attr[] = { GLX_RGBA, GLX_RED_SIZE, 8, GLX_GREEN_SIZE, 8, GLX_BLUE_SIZE, 8, GLX_ALPHA_SIZE, 8,
+/* A GL client's transparent clear, and what the screen shows where it is. Steam's toast is not drawn with Render:
+ * steamclient's GLComposer creates an SDL_WINDOW_TRANSPARENT window, makes a GL context current on it, clears it to
+ * (0,0,0,0) and swaps (webhelper.txt: "Adding SDL_WINDOW_TRANSPARENT", "Loaded GL 4.6", "notificationtoasts_N_desktop:
+ * Created window: … mode: OpenGL", "GLComposer: makecurrent legacy mode"). Its alpha takes a different road to the screen
+ * than an XRender popup's: the client renders into a buffer the server takes over as a DRI3 image (Mesa's GLX or EGL
+ * chooses the config for the depth-32 visual, and the swap hands that buffer to the server as the window's content). So
+ * either the config the client gets carries no alpha at all — its own clear is then opaque black — or the fourth byte is
+ * dropped between that buffer, the window's pixmap and the screen.
+ *
+ * This draws exactly that shape and swaps frame after frame, then reads the window's own ARGB (what a compositor reads:
+ * a client whose config had no alpha shows it here) and the screen in the transparent rim (what a person sees). */
+
+static void
+gl_rect (int x, int y, int w, int h)
+{
+    glBegin (GL_QUADS);
+    glVertex2i (x, y); glVertex2i (x + w, y); glVertex2i (x + w, y + h); glVertex2i (x, y + h);
+    glEnd ();
+}
+
+/* popup_setup()'s frame, written the way a compositing GL client writes it: premultiplied colours, no blending — the
+ * client's frame holds the composite result, since it cannot know what is behind the window. Same pixels, same
+ * expectation, as the Render-drawn popup: a transparent rim, #404040 fill, a 50 % red block over it, white block. */
+static void
+gl_frame (void)
+{
+    glViewport (0, 0, W, H);
+    glMatrixMode (GL_PROJECTION); glLoadIdentity (); glOrtho (0, W, H, 0, -1, 1);
+    glMatrixMode (GL_MODELVIEW); glLoadIdentity ();
+    glDisable (GL_BLEND);
+    glClearColor (0.0f, 0.0f, 0.0f, 0.0f);
+    glClear (GL_COLOR_BUFFER_BIT);
+    glColor4f (0x40 / 255.0f, 0x40 / 255.0f, 0x40 / 255.0f, 1.0f);
+    gl_rect (8, 8, W - 16, H - 16);
+    glColor4f (0.5f, 0.0f, 0.0f, 0.5f);
+    gl_rect (16, 16, W - 32, H - 32);
+    glColor4f (1.0f, 1.0f, 1.0f, 1.0f);
+    gl_rect (24, 24, 120, 40);
+}
+
+static unsigned long
+pixel_at (Display *d, Drawable draw, int x, int y)
+{
+    XImage *img = XGetImage (d, draw, x, y, 1, 1, AllPlanes, ZPixmap);
+    unsigned long p = 0;
+    if (!img)
+        return 0;
+    p = XGetPixel (img, 0, 0);
+    XDestroyImage (img);
+    return p;
+}
+
+/* The window's own pixels (ARGB on a 32-bit window) and the screen's, at the points popup_setup() draws: the transparent
+ * rim, the opaque fill, the 50 % red block over it, the white block. On the screen those are the same points of the
+ * window at +400+400, plus the backdrop beside the window — read where the window cannot cover it. */
+static void
+gl_read (Display *d, Window win, Window overlay, const char *tag)
+{
+    printf ("%s own rim=%08lx fill=%08lx block=%08lx white=%08lx\n", tag,
+            pixel_at (d, win, 4, 4), pixel_at (d, win, 12, 44),
+            pixel_at (d, win, 100, 68), pixel_at (d, win, 30, 30));
+    printf ("%s screen backdrop=%06lx rim=%06lx fill=%06lx block=%06lx white=%06lx\n", tag,
+            pixel_at (d, overlay, 390, 444), pixel_at (d, overlay, 404, 404),
+            pixel_at (d, overlay, 412, 444), pixel_at (d, overlay, 500, 468),
+            pixel_at (d, overlay, 430, 430));
+}
+
+/* GLX, the way SDL3 makes a GL window: pick a config whose visual a transparent window can be made with, create the
+ * window from that config's visual, and draw. Mesa lists depth-24 configs that have an 8-bit alpha buffer first, so
+ * taking the first match with GLX_ALPHA_SIZE 8 (what glXChooseVisual does) is a window whose alpha never reaches the
+ * screen — the visual's depth and its RENDER alpha mask are what decide, exactly as they do for the window manager. */
+static void
+glx_probe (Display *d, int s)
+{
+    int n = 0, alpha = 0, alpha_bits = 0, ticks;
+    XVisualInfo *vi = NULL;
+    GLXFBConfig cfg = NULL;
+    GLXContext ctx;
+    Window overlay;
+
+    int attr[] = { GLX_DRAWABLE_TYPE, GLX_WINDOW_BIT, GLX_RENDER_TYPE, GLX_RGBA_BIT,
+                   GLX_RED_SIZE, 8, GLX_GREEN_SIZE, 8, GLX_BLUE_SIZE, 8, GLX_ALPHA_SIZE, 8,
                    GLX_DOUBLEBUFFER, True, None };
-    XVisualInfo *vi = glXChooseVisual(d, s, attr);
-    if (!vi) { printf("noglx\n"); return; }
-    Window root = RootWindow(d, s);
-    Colormap cm = XCreateColormap(d, root, vi->visual, AllocNone);
-    XSetWindowAttributes a;
-    memset(&a, 0, sizeof a);
-    a.colormap = cm;
-    a.background_pixel = 0;
-    a.border_pixel = 0;
-    a.event_mask = ExposureMask;
-    Window win = XCreateWindow(d, root, 400, 400, W, H, 0, vi->depth, InputOutput, vi->visual,
-                               CWColormap | CWBackPixel | CWBorderPixel | CWEventMask, &a);
-    XStoreName(d, win, "glx-probe");
-    struct { unsigned long flags, functions, decorations; long input_mode; unsigned long status; }
-        mwm = { (1L << 1), 0, 0, 0, 0 };
-    Atom motif = XInternAtom(d, "_MOTIF_WM_HINTS", False);
-    XChangeProperty(d, win, motif, motif, 32, PropModeReplace, (unsigned char *) &mwm, 5);
-    XMapWindow(d, win);
-    XSync(d, False);
-
-    GLXContext ctx = glXCreateContext(d, vi, NULL, True);
-    if (!ctx) { printf("noctx\n"); return; }
-    if (!glXMakeCurrent(d, win, ctx)) { printf("nomakecurrent\n"); return; }
-    glViewport(0, 0, W, H);
-    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
-    glColor4f(1.0f, 0.0f, 0.0f, 1.0f);               /* an opaque red square in the middle */
-    glBegin(GL_QUADS);
-    glVertex2f(-0.5f, -0.5f); glVertex2f(0.5f, -0.5f);
-    glVertex2f(0.5f, 0.5f); glVertex2f(-0.5f, 0.5f);
-    glEnd();
-    glXSwapBuffers(d, win);
-    XSync(d, False);
-    usleep(200000);
-
-    /* The window's own pixels: the middle (the square) and a corner (transparent). */
-    XImage *mid = XGetImage(d, win, W / 2, H / 2, 1, 1, AllPlanes, ZPixmap);
-    XImage *edge = XGetImage(d, win, 4, 4, 1, 1, AllPlanes, ZPixmap);
-    printf("gl %s %s depth=%d\n",
-           mid ? "ok" : "noread", glGetString(GL_RENDERER) ? (const char *) glGetString(GL_RENDERER) : "?", vi->depth);
-    if (mid) {
-        unsigned long p = XGetPixel(mid, 0, 0);
-        printf("centre=%02lx%02lx%02lx\n", (p >> 16) & 0xff, (p >> 8) & 0xff, p & 0xff);
-        XDestroyImage(mid);
+    GLXFBConfig *cfgs = glXChooseFBConfig (d, s, attr, &n);
+    for (int i = 0; cfgs && i < n && !cfg; i++) {
+        XVisualInfo *v = glXGetVisualFromFBConfig (d, cfgs[i]);
+        XRenderPictFormat *f;
+        if (!v || v->depth != 32 || !(f = XRenderFindVisualFormat (d, v->visual)) || !f->direct.alphaMask) {
+            if (v)
+                XFree (v);
+            continue;
+        }
+        cfg = cfgs[i];
+        vi = v;
+        glXGetFBConfigAttrib (d, cfg, GLX_ALPHA_SIZE, &alpha);
     }
-    if (edge) {
-        unsigned long p = XGetPixel(edge, 0, 0);
-        printf("edge=%02lx%02lx%02lx\n", (p >> 16) & 0xff, (p >> 8) & 0xff, p & 0xff);
-        XDestroyImage(edge);
+    if (cfgs)
+        XFree (cfgs);
+    if (!cfg) { printf ("noconfig32 %d\n", n); return; }
+    printf ("glx config visual=0x%lx depth=%d alpha=%d configs=%d\n", vi->visualid, vi->depth, alpha, n);
+
+    backdrop_window (d, s);
+    Window win = toast_window (d, s, vi, "glx-probe");
+    ctx = glXCreateNewContext (d, cfg, GLX_RGBA_TYPE, NULL, True);
+    if (!ctx) { printf ("noctx\n"); return; }
+    if (!glXMakeCurrent (d, win, ctx)) { printf ("nomakecurrent\n"); return; }
+    glGetIntegerv (GL_ALPHA_BITS, &alpha_bits);
+    printf ("glx gl renderer=%s alpha_bits=%d\n",
+            glGetString (GL_RENDERER) ? (const char *) glGetString (GL_RENDERER) : "?", alpha_bits);
+
+    overlay = XCompositeGetOverlayWindow (d, RootWindow (d, s));
+    ticks = (getenv ("PROBE_SLEEP") ? atoi (getenv ("PROBE_SLEEP")) : 10) * 4;
+    for (int i = 0; i < ticks; i++) {
+        gl_frame ();
+        glXSwapBuffers (d, win);
+        glFinish ();
+        XSync (d, False);
+        usleep (250000);
+        if (i == 2)
+            gl_read (d, win, overlay, "glx");
     }
+    XFree (vi);
+}
+
+/* EGL, which SDL3 uses on X11 when it is told to (SDL_VIDEO_X11_FORCE_EGL) or when it is built for EGL only. Two things
+ * differ from GLX and both can lose the alpha: the config is chosen by EGL rather than by GLX (alpha size and the native
+ * visual id are printed), and the frames reach the window through eglSwapBuffers.
+ *
+ * Loaded with dlopen because the desktop has libEGL.so.1 and no libEGL development files, and a check installs nothing. */
+#define EGL_NONE            0x3038
+#define EGL_SURFACE_TYPE    0x3033
+#define EGL_WINDOW_BIT      0x0004
+#define EGL_RENDERABLE_TYPE 0x3040
+#define EGL_OPENGL_BIT      0x0008
+#define EGL_ALPHA_SIZE      0x3021
+#define EGL_BLUE_SIZE       0x3022
+#define EGL_GREEN_SIZE      0x3023
+#define EGL_RED_SIZE        0x3024
+#define EGL_NATIVE_VISUAL_ID 0x302E
+#define EGL_OPENGL_API      0x30A2
+
+typedef void *EGLDisplay, *EGLSurface, *EGLContext, *EGLConfig;
+typedef int EGLint;
+typedef unsigned int EGLBoolean, EGLenum;
+
+static struct {
+    EGLDisplay (*GetDisplay) (void *);
+    EGLBoolean (*Initialize) (EGLDisplay, EGLint *, EGLint *);
+    EGLBoolean (*BindAPI) (EGLenum);
+    EGLBoolean (*ChooseConfig) (EGLDisplay, const EGLint *, EGLConfig *, EGLint, EGLint *);
+    EGLBoolean (*GetConfigAttrib) (EGLDisplay, EGLConfig, EGLint, EGLint *);
+    EGLSurface (*CreateWindowSurface) (EGLDisplay, EGLConfig, void *, const EGLint *);
+    EGLContext (*CreateContext) (EGLDisplay, EGLConfig, EGLContext, const EGLint *);
+    EGLBoolean (*MakeCurrent) (EGLDisplay, EGLSurface, EGLSurface, EGLContext);
+    EGLBoolean (*SwapBuffers) (EGLDisplay, EGLSurface);
+} egl;
+
+#define EGL_SYMBOL(f) do { *(void **) (&egl.f) = dlsym (h, "egl" #f); if (!egl.f) return 0; } while (0)
+
+static int
+egl_open (void)
+{
+    void *h = dlopen ("libEGL.so.1", RTLD_NOW);
+    if (!h)
+        return 0;
+    EGL_SYMBOL (GetDisplay);
+    EGL_SYMBOL (Initialize);
+    EGL_SYMBOL (BindAPI);
+    EGL_SYMBOL (ChooseConfig);
+    EGL_SYMBOL (GetConfigAttrib);
+    EGL_SYMBOL (CreateWindowSurface);
+    EGL_SYMBOL (CreateContext);
+    EGL_SYMBOL (MakeCurrent);
+    EGL_SYMBOL (SwapBuffers);
+    return 1;
+}
+
+static void
+egl_probe (Display *d, int s)
+{
+    int n = 0, major = 0, minor = 0, alpha = 0, alpha_bits = 0, ticks;
+    EGLint want[] = { EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT,
+                      EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_NONE };
+    EGLConfig *cfgs, cfg = NULL;
+    XVisualInfo *vi = NULL, tmpl;
+    EGLSurface surface;
+    EGLContext ctx;
+    EGLDisplay dpy;
+
+    if (!egl_open ()) { printf ("noegl\n"); return; }
+    dpy = egl.GetDisplay (NULL);
+    if (!dpy || !egl.Initialize (dpy, &major, &minor)) { printf ("noeglinit\n"); return; }
+    egl.BindAPI (EGL_OPENGL_API);
+    if (!egl.ChooseConfig (dpy, want, NULL, 0, &n) || n <= 0 || !(cfgs = calloc (n, sizeof *cfgs)) ||
+        !egl.ChooseConfig (dpy, want, cfgs, n, &n)) {
+        printf ("noeglconfig\n");
+        return;
+    }
+    /* Same rule as the GLX side: a config whose native visual is depth 32 with the alpha in its RENDER format, since
+     * that visual is what the window is made with. */
+    for (int i = 0; i < n && !cfg; i++) {
+        EGLint v = 0;
+        XRenderPictFormat *f;
+        int nv = 0;
+        egl.GetConfigAttrib (dpy, cfgs[i], EGL_NATIVE_VISUAL_ID, &v);
+        memset (&tmpl, 0, sizeof tmpl);
+        tmpl.screen = s;
+        tmpl.visualid = v;
+        XVisualInfo *cand = XGetVisualInfo (d, VisualIDMask | VisualScreenMask, &tmpl, &nv);
+        if (!cand || cand->depth != 32 || !(f = XRenderFindVisualFormat (d, cand->visual)) || !f->direct.alphaMask) {
+            if (cand)
+                XFree (cand);
+            continue;
+        }
+        cfg = cfgs[i];
+        vi = cand;
+        egl.GetConfigAttrib (dpy, cfg, EGL_ALPHA_SIZE, &alpha);
+    }
+    free (cfgs);
+    if (!cfg) { printf ("noeglconfig %d\n", n); return; }
+    printf ("egl config visual=0x%lx depth=%d alpha=%d configs=%d\n", vi->visualid, vi->depth, alpha, n);
+
+    backdrop_window (d, s);
+    Window win = toast_window (d, s, vi, "egl-probe");
+    surface = egl.CreateWindowSurface (dpy, cfg, (void *) win, NULL);
+    if (!surface) { printf ("nosurface\n"); return; }
+    ctx = egl.CreateContext (dpy, cfg, NULL, NULL);
+    if (!ctx || !egl.MakeCurrent (dpy, surface, surface, ctx)) { printf ("noctx\n"); return; }
+    glGetIntegerv (GL_ALPHA_BITS, &alpha_bits);
+    printf ("egl gl renderer=%s alpha_bits=%d version=%d.%d\n",
+            glGetString (GL_RENDERER) ? (const char *) glGetString (GL_RENDERER) : "?", alpha_bits, major, minor);
+
+    Window overlay = XCompositeGetOverlayWindow (d, RootWindow (d, s));
+    ticks = (getenv ("PROBE_SLEEP") ? atoi (getenv ("PROBE_SLEEP")) : 10) * 4;
+    for (int i = 0; i < ticks; i++) {
+        gl_frame ();
+        egl.SwapBuffers (dpy, surface);
+        glFinish ();
+        XSync (d, False);
+        usleep (250000);
+        if (i == 2)
+            gl_read (d, win, overlay, "egl");
+    }
+    XFree (vi);
+}
+
+/* An X error must not end a measurement: a frame the server refuses, or a picture it will not make, is a finding — it is
+ * printed with the request that caused it, and the item reads it. */
+static int
+on_x_error (Display *d, XErrorEvent *e)
+{
+    (void) d;
+    printf ("xerror code=%d request=%d.%d\n", e->error_code, e->request_code, e->minor_code);
+    return 0;
 }
 
 int main(int argc, char **argv) {
     Display *d = XOpenDisplay(NULL);
     if (!d) { printf("nodisplay\n"); return 1; }
+    XSetErrorHandler(on_x_error);
+    setvbuf (stdout, NULL, _IOLBF, 0);    /* a line at a time: the check reads this while the window is still up */
     int s = DefaultScreen(d);
     const char *what = argc > 1 ? argv[1] : "toast";
     if (!strcmp(what, "toast")) { toast(d, s); return 0; }
     if (!strcmp(what, "visual")) { visual_probe(d, s); return 0; }
-    if (!strcmp(what, "gl")) { gl_probe(d, s); return 0; }
+    if (!strcmp(what, "glx")) { glx_probe(d, s); return 0; }
+    if (!strcmp(what, "egl")) { egl_probe(d, s); return 0; }
     if (!strcmp(what, "damage")) { damage_probe(d, s); return 0; }
     if (!strcmp(what, "pixmap")) {
         if (argc < 3) { printf ("usage\n"); return 2; }
@@ -688,7 +910,7 @@ if ! command -v gcc >/dev/null 2>&1; then
         note "gcc is missing: the window-shape tests need it (sudo apt install gcc)"
     fi
     probe=
-elif ! gcc -O2 -o "$work/probe" "$work/probe.c" -lX11 -lXrender -lXcomposite -lXdamage -lGL 2>"$work/cc.log"; then
+elif ! gcc -O2 -o "$work/probe" "$work/probe.c" -lX11 -lXrender -lXcomposite -lXdamage -lGL -ldl 2>"$work/cc.log"; then
     fail "the probe did not build: $(tail -2 "$work/cc.log" | tr '\n' ' ')"
     probe=
 else
@@ -916,6 +1138,7 @@ if [ -n "$probe" ] && [ -n "${win:-}" ]; then
                     note_blend=" (its translucent block reads #$popup_blend there, where the blend is #$want — the rim is
      composited, that block is worth a look by eye)"
             fi
+            popup_ok=yes
             pass "a transparent popup is composited: its transparent rim shows the #$popup_behind behind it, its
      translucent block reads #${popup_blend:-?} over it (want #$want), fill #${popup_fill:-?}, opaque
      #${popup_white:-?}$note_blend"
@@ -946,29 +1169,104 @@ if [ -n "$probe" ] && [ -n "${win:-}" ]; then
     kill "${toast_pid:-0}" 2>/dev/null    # nothing of the probe outlives the items that read it
 fi
 
-# ---- 3c. a GL client's frames reaching a 32-bit window ---------------------------------------------------------
-# Steam's toast is drawn by a GL composer into a window of this shape; if the frames never arrive, the window keeps
-# whatever it was created with and the compositor can only show that.
-if [ -n "$probe" ]; then
-    out=$("$probe" gl 2>&1)
+# ---- 3c. a GL client's transparent clear, and whether the desktop shows through it on screen -------------------
+# Steam's toast is not drawn with Render: steamclient's GLComposer creates an SDL_WINDOW_TRANSPARENT window, makes a GL
+# context current on it, clears it to (0,0,0,0) and swaps (webhelper.txt: "Adding SDL_WINDOW_TRANSPARENT", "Loaded GL
+# 4.6", "notificationtoasts_N_desktop: Created window: … mode: OpenGL", "GLComposer: makecurrent legacy mode"). Its alpha
+# takes a different road to the screen than the Render-drawn popup above: Mesa chooses a GLX or an EGL config for the
+# depth-32 visual, the client renders into a buffer the server takes over as a DRI3 image, and the swap hands that buffer
+# to the window. Two places can drop the fourth byte, and they are told apart here: the config the client gets (its own
+# clear is then opaque black in the window itself) and everything after it (the window holds alpha 0 and the screen does
+# not). The item reads the window's own ARGB *and* the screen in the transparent rim, which the previous version of this
+# item did not: an opaque pixel looks the same however the alpha was lost.
+gl_window () {
+    kind=$1                                 # glx or egl: the probe's argument, and the label the item prints
+    case $kind in glx) label=GLX; art=a ;; *) label=EGL; art=an ;; esac
+    out=$(PROBE_SLEEP=${GL_PROBE_SLEEP:-4} "$probe" "$kind" 2>&1)
     case $out in
-        *"gl ok"*)
-            centre=$(printf '%s' "$out" | sed -n 's/.*centre=\([0-9a-f]*\).*/\1/p')
-            edge=$(printf '%s' "$out" | sed -n 's/.*edge=\([0-9a-f]*\).*/\1/p')
-            renderer=$(printf '%s' "$out" | sed -n 's/^gl ok \(.*\) depth=[0-9]*$/\1/p')
-            cr=${centre:0:2}; cg=${centre:2:2}; cb=${centre:4:2}
-            if [ "$((16#${cr:-0}))" -ge 240 ] && [ "$((16#${cg:-ff}))" -le 16 ] && [ "$((16#${cb:-ff}))" -le 16 ] &&
-               [ "$edge" = "000000" ]; then
-                pass "a GL client's frames reach its 32-bit window ($renderer): centre #$centre, cleared #$edge"
-            else
-                fail "a GL client's frames do not reach its 32-bit window ($renderer): the square is #${centre:-none}
-     (want ff0000-ish) and the cleared corner #${edge:-none} (want 000000)"
-            fi
-            ;;
-        noglx|noctx|nomakecurrent) note "no GLX context on a 32-bit window here ($out): the GL part is unverified" ;;
-        nodisplay) fail "no display: run this in the desktop's terminal" ;;
-        *) note "the GL probe printed: $(printf '%s' "$out" | tr '\n' ' ')" ;;
+        *"$kind own "*) ;;
+        noconfig32*)
+            fail "$art $label client cannot get a transparent window at all: none of the $(printf '%s' "${out#noconfig32 }")
+     configs GLX offers for this screen has a depth-32 visual whose RENDER format carries the alpha, so a GL client
+     asks for an alpha buffer and is given a 24-bit visual (glXChooseVisual's first match) — its clear never reaches
+     the screen, which is a black box where Steam's toast is. The layer is Mesa's config list for this driver" ; return ;;
+        noegl|noeglinit|noeglconfig|nosurface|noctx|nomakecurrent)
+            note "no $label context on a 32-bit window here ($out): $art $label client's transparency is unverified" ; return ;;
+        novisual) fail "no depth-32 TrueColor visual: a GL client has no transparent window to draw into" ; return ;;
+        *) note "the $label probe printed: $(printf '%s' "$out" | tr '\n' ' ')" ; return ;;
     esac
+    renderer=$(printf '%s\n' "$out" | sed -n "s/^$kind gl renderer=\(.*\) alpha_bits=\([0-9-]*\).*/\1/p")
+    glbits=$(printf '%s\n' "$out" | sed -n "s/^$kind gl renderer=.* alpha_bits=\([0-9-]*\).*/\1/p")
+    fbalpha=$(printf '%s\n' "$out" | sed -n "s/^$kind config .*alpha=\([0-9-]*\).*/\1/p")
+    own=$(printf '%s\n' "$out" | sed -n "s/^$kind own //p")
+    scr=$(printf '%s\n' "$out" | sed -n "s/^$kind screen //p")
+    own_rim=$(printf '%s' "$own" | sed -n 's/.*rim=\([0-9a-f]*\).*/\1/p')
+    own_fill=$(printf '%s' "$own" | sed -n 's/.*fill=\([0-9a-f]*\).*/\1/p')
+    own_white=$(printf '%s' "$own" | sed -n 's/.*white=\([0-9a-f]*\).*/\1/p')
+    scr_backdrop=$(printf '%s' "$scr" | sed -n 's/.*backdrop=\([0-9a-f]*\).*/\1/p')
+    scr_rim=$(printf '%s' "$scr" | sed -n 's/.* rim=\([0-9a-f]*\).*/\1/p')
+    scr_fill=$(printf '%s' "$scr" | sed -n 's/.*fill=\([0-9a-f]*\).*/\1/p')
+    scr_block=$(printf '%s' "$scr" | sed -n 's/.*block=\([0-9a-f]*\).*/\1/p')
+    scr_white=$(printf '%s' "$scr" | sed -n 's/.*white=\([0-9a-f]*\).*/\1/p')
+    xerr=$(printf '%s\n' "$out" | grep -m1 '^xerror')
+    xnote=
+    [ -n "$xerr" ] && xnote=" — the server refused the frame: $xerr"
+    # The client's frames must be in the window at all, or nothing below can be read as a compositing question.
+    case ${own_fill:-} in
+        *404040) ;;        # the opaque fill, with its alpha
+        *)
+            fail "$art $label client's frames do not reach its 32-bit window ($renderer): its own pixels are fill
+     #${own_fill:-none} (want ff404040), opaque block #${own_white:-none} (want ffffffff)$xnote. Nothing a compositor
+     reads can show the toast, and this is the server's path into the window, not compositing" ; return ;;
+    esac
+    if [ -z "${scr_rim:-}" ] || [ -z "${scr_backdrop:-}" ]; then
+        note "the compositor's overlay window could not be read ($out): judge the GL window by eye" ; return
+    fi
+    if [ "$scr_backdrop" != "204080" ]; then
+        fail "the probe's own backdrop is not on the screen beside the $label window (#$scr_backdrop where it is
+     #204080): the window manager moved it or the compositor does not paint a plain opaque window — the GL client's
+     transparency was not measured" ; return
+    fi
+    if [ "$scr_rim" = "$scr_backdrop" ]; then
+        b=$((16#${scr_backdrop:0:2})); bg=$((16#${scr_backdrop:2:2})); bb=$((16#${scr_backdrop:4:2}))
+        want=$(printf '%02x%02x%02x' $((128 + 127 * b / 255)) $((127 * bg / 255)) $((127 * bb / 255)))
+        note_blend=
+        if [ -n "${scr_block:-}" ]; then
+            br=$((16#${scr_block:0:2})); bg2=$((16#${scr_block:2:2})); bb2=$((16#${scr_block:4:2}))
+            dr=$((br - 16#${want:0:2})); dg=$((bg2 - 16#${want:2:2})); db=$((bb2 - 16#${want:4:2}))
+            [ "$dr" -lt 0 ] && dr=$((-dr)); [ "$dg" -lt 0 ] && dg=$((-dg)); [ "$db" -lt 0 ] && db=$((-db))
+            [ "$dr" -le 12 ] && [ "$dg" -le 12 ] && [ "$db" -le 12 ] ||
+                note_blend=" (its 50 %-red block reads #$scr_block where the blend is #$want — the rim is composited,
+     that block is worth a look by eye)"
+        fi
+        pass "$art $label client's transparent clear shows the desktop on screen ($renderer): its transparent rim shows
+     the #$scr_backdrop behind it, its 50 %-red block reads #${scr_block:-?} over it (want #$want), fill
+     #${scr_fill:-?}, opaque #${scr_white:-?}; its own pixels there are $own_rim (config alpha ${fbalpha:-?},
+     GL_ALPHA_BITS ${glbits:-?})$note_blend"
+    elif [ "${own_rim:0:2}" = "ff" ]; then
+        fail "$art $label client has no alpha to give its window ($renderer): it cleared to (0,0,0,0) and the window's own
+     transparent rim is $own_rim — opaque black — while the config it draws the window with says alpha ${fbalpha:-?},
+     GL_ALPHA_BITS ${glbits:-?}. A Steam toast composited onto that is the black box; the layer is Mesa's config for a
+     32-bit visual, not the compositor${popup_ok:+, which paints a Render-drawn 32-bit window correctly}"
+    elif [ "${own_rim:0:2}" = "00" ] && [ "${compositing:-no}" = no ]; then
+        fail "$art $label client's transparent clear is not composited ($renderer): the window's own rim is $own_rim
+     (alpha 0, as the client cleared it) and the screen shows #$scr_rim there where the backdrop beside it is
+     #$scr_backdrop — nothing is painting the screen (the first item: no compositing manager holds _NET_WM_CM_S0), so
+     the toast is drawn from its raw pixels and its transparent parts are black"
+    elif [ "${own_rim:0:2}" = "00" ]; then
+        fail "$art $label client's alpha stops between its window and the screen ($renderer): the window's own rim is
+     $own_rim (alpha 0, as the client cleared it) and the screen shows #$scr_rim there where the backdrop beside it is
+     #$scr_backdrop. A Render-drawn popup of the same shape composites correctly, so the loss is on the GL client's road:
+     the DRI3/Present copy that fills the window's pixmap from the client's buffer (or drops its format's alpha), or the
+     compositor painting that one window as opaque"
+    else
+        note "$art $label window's transparent rim reads #$scr_rim on screen where the backdrop beside it is #$scr_backdrop,
+     and its own pixel there is ${own_rim:-?}: neither composited nor its own pixels — judge the GL window by eye ($out)"
+    fi
+}
+if [ -n "$probe" ]; then
+    gl_window glx
+    gl_window egl
 fi
 
 # ---- 4. the requests a window without WM decorations makes -----------------------------------------------------
@@ -1047,6 +1345,10 @@ for id in $list; do
     decor=$(printf '%s' "$hints" | awk -F', *' '{print $3}')
     top=$(xprop -id "$id" _NET_FRAME_EXTENTS 2>/dev/null | sed -n 's/.*= *\([0-9]*\),.*/\1/p')
     name=$(xprop -id "$id" _NET_WM_NAME 2>/dev/null | sed -n 's/.*= "\(.*\)"/\1/p')
+    # The depth of the window Steam made: a toast is a GL window with SDL_WINDOW_TRANSPARENT, so it can only be
+    # transparent at depth 32 — at 24 Steam was given no ARGB visual and drew an opaque box, whatever composites it.
+    depth=$(xwininfo -id "$id" 2>/dev/null | sed -n 's/^  Depth: *\([0-9]*\).*/\1/p')
+    note "window $id ($class, \"$name\") is depth ${depth:-?}: a toast-shaped one at 24 can not be transparent"
     if [ "$decor" = "0x0" ] && [ "${top:-0}" -gt 0 ]; then
         fail "window $id ($class, \"$name\") asks for no decorations but has a ${top}px frame: that is the second
      title bar"
