@@ -387,6 +387,8 @@ final class BuiltinLinux {
         extract(image, tmp);
         prepare(tmp);
         rm(rootfs);
+        // Burrow's path-cache generation word lives beside the rootfs: a new rootfs starts from no cached paths
+        new File(rootfs.getPath() + ".burrow-paths").delete();
         if (!tmp.renameTo(rootfs)) throw new IOException("rename " + tmp);
         if (!keepHome) rm(home);
         if (!home.isDirectory()) {
