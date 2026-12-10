@@ -13,5 +13,5 @@
 # difference that reaches the APK unnoticed.
 # A new Burrow: the commit, this hash (from a build in that environment) and the README next to it change together.
 repository=n2ray/burrow
-commit=df74ce81cb832b5f67f37504a48e29a8e09dbda3
-sha256=911807a6d44310b1f104292127ffd33d5118bed4e39644ddfcc84c4211abb4b2
+commit=f0c6da66f51279e0d488487ff2535d1adcb67074
+sha256=f749ce933c3abe951d63291cc53fbc6af690f22b246d2df6b24829759cc56b75
