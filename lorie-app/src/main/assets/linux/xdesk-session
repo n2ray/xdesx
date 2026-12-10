@@ -56,20 +56,6 @@ if [ "$1" = --audio ]; then
     # for room before every period, so the guest's graph runs at the DAC's rate (linux/audio). The device creates its
     # sockets itself, and there is none of an earlier session: the app ended that one, so the app connects to this one.
     [ -x /usr/local/bin/xdesk-audiod ] && /usr/local/bin/xdesk-audiod >/tmp/xdesk-audiod.log 2>&1 </dev/null &
-    # A device that went with a PipeWire that restarted comes back by itself: sound must not need a new session. It
-    # binds its sockets again, the app reconnects to them, and there is never more than one: two checks (10 s) of the
-    # node being absent, so a device that is starting its streams is not taken for a missing one.
-    if [ -x /usr/local/bin/xdesk-audiod ]; then
-        (missing=0
-         while :; do
-            sleep 5
-            if device; then missing=0; continue; fi
-            missing=$((missing+1))
-            [ $missing -ge 2 ] || continue
-            /usr/local/bin/xdesk-audiod >>/tmp/xdesk-audiod.log 2>&1 </dev/null &
-            missing=0
-         done) </dev/null >/dev/null 2>&1 &
-    fi
     # A program's stream left on no sink plays into nothing: Steam's per-game audio group (made under PipeWire only)
     # lost CS's stream on its second start and WirePlumber never linked it. To the default. (The microphone needs no
     # watcher: xdesk-audiod owns that source and asks the app for the microphone while a program records from it.)
