@@ -9,7 +9,7 @@
 #      a backend the portal does not select, fails right here.
 #   b) The phone's storage is in the dialog's sidebar: /mnt/xdesx and /mnt/phone are directories, are in the GTK
 #      bookmarks GTK-based dialogs read, and gio can list them.
-#   c) The camera is there only while a program streams: no /dev/video* while nothing does.
+#   c) The cameras are the guest's devices (/dev/video0 and up, the video major), listed as a browser lists them.
 #   d) The clipboard carries 64 KiB unchanged between two clients (the same hub the phone and the Mac use).
 #   e) Thermal status is visible in the guest: the phone's thermal zones are readable and a temperature comes out of
 #      them (the panel's half of this is on the phone; see the NOTEs).
@@ -120,17 +120,26 @@ else
 fi
 evidence "$bookmarks"
 
-# --- c) the camera only while something streams -------------------------------------------------------------------
-video=$(ls /dev/video* 2>/dev/null)
-if [ -z "$video" ]; then
-    pass "c) no camera node while nothing streams (the camera appears through the portal for the program that asks)"
+# --- c) the cameras are devices of the guest ----------------------------------------------------------------------
+# They are there whether a program streams or not (that the camera itself is off while nothing does is the app's,
+# and the picture is the human check); a listing finds them, as a browser's does.
+listed=$(compgen -G '/dev/video*' 2>/dev/null | tr '\n' ' ')
+if [ -n "$listed" ]; then
+    pass "c) /dev lists the phone's cameras: $listed"
 else
-    fail "c) a camera node is there with nothing streaming: $video"
+    fail "c) no /dev/video*: the phone's cameras are not devices of the guest (xdesk-camera is not running, or the app has no camera)"
 fi
-if command -v pw-v4l2 >/dev/null 2>&1 && command -v ffmpeg >/dev/null 2>&1; then
-    note "c) the streaming half (a non-black frame out of pw-v4l2) is not run by this script: it needs a program streaming; ffmpeg is there, the human check has the picture"
+for node in /dev/video0 /dev/video1; do
+    [ -e "$node" ] || continue
+    case $(stat -c '%F %t:%T' "$node" 2>/dev/null) in
+        "character special file 51:"*) pass "c) $node is $(stat -c '%F %t:%T' "$node") (the video major)" ;;
+        *) fail "c) $node is $(stat -c '%F %t:%T' "$node" 2>/dev/null || echo 'not there'), not a camera of the video major" ;;
+    esac
+done
+if command -v ffmpeg >/dev/null 2>&1; then
+    note "c) a frame, and the camera off again once nothing streams, need a program that streams: ffmpeg -f v4l2 -i /dev/video0 (media-check takes five frames)"
 else
-    note "c) a real frame cannot be checked here: ffmpeg is not installed (the picture is the human check)"
+    note "c) no ffmpeg here (apt install ffmpeg): no frame was read through the device (the picture is the human check)"
 fi
 
 # --- d) clipboard, 64 KiB -----------------------------------------------------------------------------------------

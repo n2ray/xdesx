@@ -5,10 +5,11 @@
 #
 #   a) PipeWire has the phone's microphone as a source, and the Pulse socket answers at $XDG_RUNTIME_DIR/pulse/native,
 #      the place every Pulse client looks without being told
-#   b) the cameras are V4L2 devices of the guest: /sys/class/video4linux names them, /dev/video0 is a character
-#      device of the video major, and v4l2-ctl and ffmpeg (when installed) read a camera through it
-#   c) Google Chrome - xdesk-core's wrapper, the one the menu starts - lists the microphone and both cameras
-#   d) Firefox lists the same and is still alive afterwards; a browser that goes away there has failed the
+#   b) the cameras are V4L2 devices of the guest: /sys/class/video4linux names them, /dev lists them, /dev/video0 is
+#      a character device of the video major, and v4l2-ctl and ffmpeg (when installed) read a camera through it
+#   c) Google Chrome - xdesk-core's wrapper, the one the menu starts - gets the microphone and both cameras, and
+#      lists them by name: it asks for each (the grant that shows a name, and the must-have itself)
+#   d) Firefox does the same and is still alive afterwards; a browser that goes away there has failed the
 #      must-have whether or not it left a crash report
 #
 # Usage: bash media-check.sh [-v]     (-v prints what the browsers reported)
@@ -52,6 +53,15 @@ function race(p, ms, what) {
   return Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(what + ' timed out')), ms))]);
 }
 (async () => {
+  /* The microphone and the camera are asked for first: a grant is what shows their names, and it is the question
+   * the must-have is about - a device that is listed but cannot be opened has failed it all the same. */
+  for (const kind of ['audio', 'video']) {
+    try {
+      const s = await race(navigator.mediaDevices.getUserMedia({[kind]: true}), 20000, 'getUserMedia ' + kind);
+      send('granted ' + kind + ' ' + s.getTracks().map(t => t.label || '(no label)').join('|'));
+      s.getTracks().forEach(t => t.stop());
+    } catch (e) { send('grantedERR ' + kind + ' ' + e.name + ': ' + e.message); }
+  }
   try {
     const d = await race(navigator.mediaDevices.enumerateDevices(), 15000, 'enumerate');
     send('enumerate ' + d.length);
@@ -115,6 +125,13 @@ if [ -e /dev/video0 ]; then
 else
     fail "b) no /dev/video0: a program that opens one finds no camera"
 fi
+# The listing is a separate answer: Android's own /dev cannot be read, and a browser finds cameras by listing it.
+listed=$(compgen -G '/dev/video*' 2>/dev/null | tr '\n' ' ')
+if [ -n "$listed" ]; then
+    pass "b) a listing of /dev has the cameras ($listed)"
+else
+    fail "b) /dev lists no video*: a program that looks for cameras by reading /dev (Chrome does) sees none"
+fi
 if command -v v4l2-ctl >/dev/null 2>&1; then
     info=$(timeout 10 v4l2-ctl -d /dev/video0 --info 2>&1)
     case $info in
@@ -147,9 +164,9 @@ judge() {   # judge <what> <lines-file>
     back=$(grep -c '^dev videoinput Phone back camera' "$lines")
     mic=$(grep -c '^dev audioinput Phone microphone' "$lines")
     if [ "$front" -ge 1 ] && [ "$back" -ge 1 ] && [ "$mic" -ge 1 ]; then
-        pass "$what lists the microphone and both cameras"
+        pass "$what lists the microphone and both cameras ($(grep -m1 '^granted audio' "$lines"))"
     else
-        fail "$what lists $front/1 front camera, $back/1 back camera, $mic/1 microphone ($(grep -m1 '^enumerate' "$lines"))"
+        fail "$what lists $front/1 front camera, $back/1 back camera, $mic/1 microphone ($(grep -m1 '^enumerate' "$lines"); $(grep -m1 '^granted' "$lines" || grep -m1 '^grantedERR' "$lines" || echo 'nothing was granted'))"
     fi
 }
 
