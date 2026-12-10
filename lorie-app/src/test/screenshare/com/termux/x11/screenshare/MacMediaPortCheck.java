@@ -75,10 +75,16 @@ public final class MacMediaPortCheck {
         again.close();
         other.close();
         // Last peer gone: no listener left behind (the port can be bound by hand)
-        try (DatagramSocket bound = new DatagramSocket(PORT)) {
-            expect(bound.isBound(), "the port is not bound");
-        } catch (IOException left) {
-            throw new AssertionError("a closed session left the port bound: " + left.getMessage());
+        // A socket closed while its reader blocks in receive() is released when that thread wakes (JDK 17's NIO
+        // datagram socket), so the port comes free a moment later, not at once.
+        for (int attempt = 0; ; attempt++) {
+            try (DatagramSocket bound = new DatagramSocket(PORT)) {
+                expect(bound.isBound(), "the port is not bound");
+                break;
+            } catch (IOException left) {
+                if (attempt == 40) throw new AssertionError("a closed session left the port bound: " + left.getMessage());
+                try { Thread.sleep(50); } catch (InterruptedException e) { throw new AssertionError(e); }
+            }
         }
         // And a later session binds it normally
         MacMediaPort later = MacMediaPort.open(PORT, MAC);
