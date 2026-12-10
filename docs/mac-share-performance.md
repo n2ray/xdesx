@@ -1,0 +1,85 @@
+# Mac screen sharing — what a received picture costs the phone
+
+A survey, not a change: where the time and the allocations of the Mac's picture go on the phone, and which
+optimisations are worth their risk. The numbers marked *measured* come from the private prototype's 2026-11-22
+LAN run on the same phone and Mac (`phone-probe/README.md` there), or from a JVM benchmark of the code in this tree
+(reproduced below). Nothing here was measured on a device through xdesx itself.
+
+## The path
+
+    UDP 5901 → MacMediaPort's receive thread (one DatagramSocket, 4 MiB receive buffer)
+             → copy into a 4096-slot queue (AvcReceiver.Reader)
+    consumer thread → SrtpStream.open (HMAC-SHA1-80, then AES-256-CTR)
+             → index check + 12 ms reorder window (parts, pending)
+             → one access unit per picture: NAL reassembly, Annex B, parameter sets
+    → ScreenShareSession.frame (wait for the audio-anchored due time, then MediaCodec.queueInputBuffer)
+    → hardware decoder → Surface (SurfaceView) → the display's compositor
+
+Decode, presentation and the panel are outside the app; everything above is Java on a receive thread, a consumer
+thread and the render thread that calls `releaseOutputBuffer`.
+
+## What it costs
+
+**SRTP is not the problem.** Per packet, `SrtpStream.open` — HMAC-SHA1 over the packet plus its rollover counter,
+AES-256-CTR over the payload, index estimation and a constant-time tag compare — costs, on this Mac's JVM 21 through
+JCA (AES and SHA through the CPU's crypto extensions):
+
+| payload | per packet | throughput |
+|---|---|---|
+| 200 B | 0.48–0.52 µs | ~400 MB/s |
+| 700 B | 0.52–0.57 µs | ~1.3 GB/s |
+| 1372 B | 0.89–1.22 µs | ~1.1–1.4 GB/s |
+
+The prototype's still desktop sent 5078 packets in 30 s (169/s); a busy 4K desktop at 20 Mbit/s is ~1800/s. At 1 µs
+per packet that is 0.2 % of one core, and a phone core three times slower is still under 1 %. (`java -cp out
+com.termux.x11.screenshare.SrtpBench`, JDK 21, 60000 packets per round, 4 rounds.)
+
+**The phone-side share of the latency is small too.** First packet of a picture → the decoder's render callback was
+*measured* at 22.7 ms median, 38.6 ms P95. Of that, the Java receive path is well under a millisecond:
+
+| step | cost |
+|---|---|
+| UDP read, copy into the queue | ~20 µs |
+| SRTP (above) | 1–5 µs for a 4-packet picture |
+| reassembly and Annex B (~4 KB) | ~20 µs |
+| the wait for the audio anchor (`videoWaitMs`) | 0–2 ms, from the audio report |
+| decoder + compositor + panel | the remaining ~20 ms |
+
+The end-to-end number is different in size and in owner: Mac draw → PixelCopy was 78 ms median / 147 ms P95, so the
+Mac's capture, encode and packetisation are about 50 ms of it, the network ~5 ms (clock sync 5.46 ms), the phone
+~22.7 ms. 45–47 presented frames per second on a 60 Hz panel, 1999 decoder callbacks in 35 s (57.1 fps requested).
+
+**Allocations per picture** (~4 RTP packets at 1080p on a still desktop, up to ~30 on a busy 4K one), all short-lived:
+
+| where | per packet | per picture |
+|---|---|---|
+| UDP reader | 1 `byte[]` + 1 `Incoming` | 4 |
+| `SrtpStream.open` | 1 `IvParameterSpec` + the payload `byte[]` (+ the 20-byte HMAC result) | 8–12 |
+| `parts` / `pending` | 1 boxed `Long` + 1 tree node | 4–8 |
+| `flush` | — | an `ArrayList`, a `ByteArrayOutputStream` (and its array), its `toByteArray` copy |
+
+About 30 objects and 2.5 KB per picture beyond the payload itself: ~1300 objects/s at 45 fps, which ART's young
+generation absorbs (the prototype logged 0 queue overflows over 5078 packets).
+
+## Optimisations, by expected gain per risk
+
+1. **Tell the decoder this is realtime video.** `KEY_LOW_LATENCY` is set and the low-latency feature enabled, but not
+   `KEY_OPERATING_RATE` (= the stream's fps) or `KEY_PRIORITY` = 0. Qualcomm's c2 decoders batch and add a frame of
+   delay when they believe the stream is not realtime. Expected 3–8 ms off the 22.7 ms, at three lines in
+   `openDecoder`. Not done: it has to be shown on the phone (`XDeskFrame` tracing prints `maxWait` per picture), and
+   a wrong operating rate can make a decoder drop pictures.
+2. **Decrypt into the codec's input buffer.** Today the payload is copied socket → queue → decrypted array → codec
+   input buffer. Decrypting straight into the `MediaCodec` buffer when the access unit is queued removes one memcpy
+   and one allocation per packet (~0.3 % CPU, <1 ms latency). It needs the payload to carry offset and length instead
+   of being a `byte[]`, touching the whole receive path: worth it only when something else needs the same refactor.
+3. **A ring instead of `TreeMap<Long, …>`** for `parts` and `pending`: the indices are contiguous within the 12 ms
+   window, so two arrays remove two boxing allocations and the tree operations per packet (~1–2 µs/packet). Cleanup
+   value, not latency.
+4. **Keep the `Surface` path.** A `TextureView` would add a GPU copy (2–3 ms at 4K) and buys nothing here; it is only
+   needed if the picture must be transformed or animated by the app.
+5. **Not worth doing:** hand-rolling the AES counter keystream to avoid `Cipher.init` per packet (1 µs → ~0.7 µs
+   measured headroom), a native SRTP implementation, or caching `IvParameterSpec` (JCA copies the IV anyway).
+
+Two things the survey rules out as causes of the 78 ms: the audio anchor (`presentAt` may hold a picture up to 500 ms
+behind the sound, but the audio report's `videoWaitMs` was 0–2 ms in the measured session) and the receive queue
+(0 drops, 4 MiB socket buffer).
