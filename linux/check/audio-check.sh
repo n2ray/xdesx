@@ -47,7 +47,7 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-export PULSE_SERVER=${PULSE_SERVER:-unix:/tmp/xdesk-pulse}
+export PULSE_SERVER=${PULSE_SERVER:-unix:/tmp/runtime-xdesk/pulse/native}
 
 # ---- helpers -------------------------------------------------------------------------------------------------
 
