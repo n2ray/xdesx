@@ -16,8 +16,9 @@
 #   d) The compat lines a desktop depends on: sudo, apt, bwrap (and a driver kept inside a sandbox),
 #      hard links, SysV semaphores, a program's exit status and its children, the memfd reopen
 #      Firefox needed.
-#   e) Robustness: a trapped call interrupted by SIGTERM ends in under a second, nothing of ours is
-#      left stopped or dead, and the robust-futex supervisor says whether it is on.
+#   e) Robustness: a trapped call interrupted by SIGTERM ends in under a second, and nothing of ours is
+#      left stopped or dead. (That a killed thread's robust mutex gives the next locker EOWNERDEAD is
+#      robust.py's, in c): the supervisor that recovers it runs in every session.)
 #
 # It installs nothing and changes no setting. It needs python3 and a C compiler in the guest (the
 # base image has both); without them the suite and the cost probe say so and the rest still runs.
@@ -150,8 +151,6 @@ fi
 for node in /dev/kgsl-3d0 /dev/dri/renderD128; do
     if [ -e "$node" ]; then note "a) $node $(stat -c '%A %U' "$node" 2>/dev/null): mode bits are the guest's own, the kernel's owner check passes for every guest program"; fi
 done
-[ -f "$HOME/.config/burrow/robust-desktop" ] && note "a) --robust is on for this session (the marker exists)" || \
-    note "a) --robust is off for this session: a process dying while holding a robust/process-shared lock leaves it held (Burrow README, 'Limits')"
 [ -f "$HOME/.config/burrow/stats" ] || note "a) statistics are off (no ~/.config/burrow/stats): the cost numbers below come from the probe, not from Burrow"
 
 # ---------------------------------------------------------------- b) cost
@@ -466,11 +465,8 @@ if [ -z "$left" ]; then
 else
     note "e) stopped or dead in the guest, not this run's: $(echo "$left" | tr '\n' ' ')"
 fi
-if [ -f "$HOME/.config/burrow/robust-desktop" ]; then
-    pass "e) the robust-futex supervisor is on for this session"
-else
-    note "e) robustness (a killed thread's robust mutex gives EOWNERDEAD to the next locker) not tested: --robust is off"
-fi
+# The supervisor that recovers a dead thread's robust futexes is not a mode any more: every session runs it, and c)
+# answers for it (robust.py: EOWNERDEAD for the next locker, after a thread exit and after SIGKILL).
 
 echo
 echo "f) the app side - a human, or adb from a computer, not this script"

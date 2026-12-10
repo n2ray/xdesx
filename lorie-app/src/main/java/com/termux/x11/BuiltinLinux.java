@@ -1288,11 +1288,6 @@ final class BuiltinLinux {
         }
         boolean userSession = "/usr/local/bin/xdesk-session".equals(script)
                 || "/usr/local/bin/xdesk-sshd".equals(script);
-        // This test build enables exit supervision only for an opted-in graphical session.
-        if (desktop != null && "/usr/local/bin/xdesk-session".equals(script)
-                && new File(home, ".config/burrow/robust-desktop").isFile()) {
-            cmd.add("--robust");
-        }
         // Opt-in syscall statistics, to profile Burrow on real workloads: the session and everything it starts
         // count into one file per session (~/.cache/burrow/session-<time>.stats, read with Burrow's tools/stats.py).
         if (desktop != null && "/usr/local/bin/xdesk-session".equals(script)
