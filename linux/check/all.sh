@@ -53,7 +53,7 @@ say() { printf '%s\n' "$@" | tee -a "$log"; }
 # wants: every command an area calls. One that is not in pkgs belongs to the image under test, so its absence is a
 # FAIL - installing it would hide the very thing the area asserts.
 pkgs="v4l-utils ffmpeg vainfo mpv vlc mesa-utils x11-utils x11-xserver-utils libglib2.0-bin pulseaudio-utils
-      pipewire-bin procps gcc perl-base curl"
+      pipewire-bin procps gcc perl-base curl libxtst-dev"
 wants="v4l2-ctl ffmpeg vainfo mpv vlc es2_info eglinfo glxinfo pactl pw-dump pw-top pw-cat pacat parec paplay
        xprop xwininfo xdpyinfo xrandr xmodmap gdbus gio ip ss curl ldd ldconfig od gcc perl python3 pgrep
        dpkg apt-get sudo firefox google-chrome-stable"
@@ -183,6 +183,9 @@ else
     area lifecycle bash check/lifecycle-check.sh --guest
 fi
 area steam bash check/steam-check.sh
+# The shapes Steam's own windows need: a transparent popup composited instead of a black box, and the EWMH requests a
+# window without WM decorations makes (round 79: a CSD window that cannot be dragged or made fullscreen).
+area steamui bash check/steamui-check.sh
 
 manual install "needs adb and an APK: linux/check/install-check.sh --fresh (fresh install, resume, update, reset)"
 manual macshare "needs a Mac and adb from a computer: linux/check/macshare-check.sh (log-driven, 10 must-haves)"
