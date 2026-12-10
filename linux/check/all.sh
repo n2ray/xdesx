@@ -31,7 +31,7 @@ area() {
     printf '\n######## %s (%ss at most)\n' "$name" "$limit" | tee -a "$log"
     timeout "$limit" "$@" </dev/null 2>&1 | tee -a "$log" | tee "$out"
     rc=${PIPESTATUS[0]}
-    first=$(sed 's/\x1b\[[0-9;]*m//g' "$out" | grep -m1 FAIL)
+    first=$(sed 's/\x1b\[[0-9;]*m//g' "$out" | grep -m1 -E '^FAIL')
     if [ "$rc" -eq 124 ]; then
         first="no verdict in ${limit}s: the check was killed"
     elif [ -z "$first" ] && [ "$rc" -ne 0 ]; then
