@@ -26,15 +26,13 @@ import java.nio.ByteOrder;
  * 是"我还能放这么多帧"（开场是 track 容量，之后每段一次），LAT 是量到的真实输出延迟，RESET 让 guest 丢掉旧音轨的积压，
  * ROUTE 是声音现在去的 Android 设备。
  *
- * 只有这里看得见 DAC：延迟用 AudioTrack.getTimestamp 算（写进去但还没播出来的帧 + 时间戳），不是猜的。欠载（guest
- * 被调度耽误了）就长大一档 buffer 并让 guest 重置；十分钟没有欠载再缩回去。
+ * 只有这里看得见 DAC：延迟用 AudioTrack.getTimestamp 算（写进去但还没播出来的帧 + 时间戳），不是猜的。buffer 的
+ * 大小由 AudioBuffer 决定：从最小的三档开始，欠载就按一倍半长大到 40 ms 为止，安静两分钟给回一档。
  */
 final class AudioSink implements AutoCloseable {
     private static final String TAG = "XDesk";
     private static final int RATE = 48000, CHANNELS = 2, FRAME = 4;
-    private static final int MIN_PERIODS = 3;          /* 16 ms at the floor: one period in flight, two in the track */
-    private static final int MAX_MS = 60;
-    private static final long ROUTE_MS = 250, LATENCY_MS = 250, SHRINK_MS = 600_000;
+    private static final long ROUTE_MS = 250, LATENCY_MS = 250;
 
     /* xdesk-audiod -> app */
     private static final int MSG_HELLO = 1, MSG_PCM = 2, MSG_MIC = 3, MSG_BYE = 4;
@@ -54,10 +52,11 @@ final class AudioSink implements AutoCloseable {
     private volatile AudioTrack track;
     private volatile LocalSocket connection;
 
-    private int period = 256;
-    private int target = MIN_PERIODS;                   /* periods in the AudioTrack, what latency is made of */
+    private int period = 256;                           /* the guest's period, from HELLO */
+    /** periods in the AudioTrack: what latency is made of, learnt across reconnects (AudioBuffer) */
+    private AudioBuffer buffer;
     private long written;                               /* frames given to the track */
-    private long sendLatency, lastRoute, steady, lastLog;
+    private long sendLatency, lastRoute, lastLog;
     private int routedType = -1, reportedType = -1;
     private boolean coverQuiet;
 
@@ -123,9 +122,9 @@ final class AudioSink implements AutoCloseable {
 
     // ---- the track -----------------------------------------------------------------------------------
 
-    private AudioTrack newTrack(int periods) {
+    private AudioTrack newTrack() {
         int min = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
-        int bytes = Math.max(min, periods * period * FRAME);
+        int bytes = Math.max(min, buffer.periods() * period * FRAME);
         AudioTrack t = new AudioTrack.Builder()
             .setAudioAttributes(new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -139,16 +138,22 @@ final class AudioSink implements AutoCloseable {
             .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
             .setBufferSizeInBytes(bytes)
             .build();
-        if (t.getPerformanceMode() != AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
-            target = Math.max(target, MAX_MS * RATE / 1000 / period);   // Bluetooth: the mixer takes 20 ms at a time
-        // The track's own size is what we can promise to hold, so that is what the guest may produce
-        target = Math.max(MIN_PERIODS, Math.min(target, t.getBufferSizeInFrames() / period));
-        t.setBufferSizeInFrames(target * period);
+        resize(t);
         written = 0;
+        // The device's own quantum belongs in this line: read against it, a latency says whether the track or the
+        // device holds the delay
+        Log.i(TAG, "audio track " + held(t) + " ms (" + buffer.periods() + " x " + period + " frames), native "
+                + route.nativeFrames() + " frames");
         AudioDeviceInfo want = route.coversSystem() ? null : route.playerDevice();
         t.setPreferredDevice(want);
         routedType = -1;
         return t;
+    }
+
+    /** Give the track the size the policy asks for, and take back what it got: a device may hold more than asked. */
+    private void resize(AudioTrack t) {
+        t.setBufferSizeInFrames(buffer.periods() * period);
+        buffer.device(t.getBufferCapacityInFrames() / period, t.getBufferSizeInFrames() / period);
     }
 
     /** 延迟：写进去还没播的帧（playhead）+ 时间戳给的设备延迟。AudioTrack 是唯一知道 DAC 的地方。 */
@@ -231,12 +236,12 @@ final class AudioSink implements AutoCloseable {
                 }
                 period = Integer.parseInt(w[4]);
                 if (pcm.length < period * FRAME) pcm = new byte[period * FRAME];
+                if (buffer == null) buffer = new AudioBuffer(period, RATE, route.nativeFrames());
 
-                t = newTrack(target);
+                t = newTrack();
                 track = t;
                 coverQuiet = false;
                 long underruns = 0;
-                steady = SystemClock.elapsedRealtime();
                 sendLatency = 0;
                 reportedType = -1;
                 prime(t, in, out, pcm);
@@ -264,25 +269,18 @@ final class AudioSink implements AutoCloseable {
                     long u = t.getUnderrunCount() & 0xffffffffL;
                     if (u != underruns) {
                         underruns = u;
-                        if (target < MAX_MS * RATE / 1000 / period) {
-                            target++;
-                            t.setBufferSizeInFrames(target * period);
-                        }
-                        Log.i(TAG, "audio underrun " + u + ", buffer " + target * period * 1000 / RATE + " ms");
+                        if (buffer.underran(now)) resize(t);
+                        Log.i(TAG, "audio underrun " + u + ", buffer " + held(t) + " ms");
                         /* 旧音轨的积压不再播：让 guest 清掉，然后按新的容量重新灌满 */
                         send(out, MSG_RESET, 0, null);
                         prime(t, in, out, pcm);
-                        steady = now;
-                    } else if (now - steady >= SHRINK_MS && target > MIN_PERIODS) {
-                        target--;                    /* ten quiet minutes: give the latency back */
-                        t.setBufferSizeInFrames(target * period);
-                        steady = now;
-                        Log.i(TAG, "audio buffer " + target * period * 1000 / RATE + " ms");
+                    } else if (buffer.settle(now)) {
+                        resize(t);
+                        Log.i(TAG, "audio buffer " + held(t) + " ms");
                     }
                     if (now - lastLog >= 5000) {
                         lastLog = now;
-                        Log.i(TAG, "audio latency " + latencyUs(t) + " us, buffer "
-                                + t.getBufferSizeInFrames() * 1000 / RATE + " ms, underruns " + u
+                        Log.i(TAG, "audio latency " + latencyUs(t) + " us, buffer " + held(t) + " ms, underruns " + u
                                 + ", routed " + routedType);
                     }
                 }
@@ -302,10 +300,15 @@ final class AudioSink implements AutoCloseable {
         }
     }
 
+    /** What the track holds now, in ms: the figure the check's bar is about, read back from the track, not computed. */
+    private int held(AudioTrack t) {
+        return t.getBufferSizeInFrames() * 1000 / RATE;
+    }
+
     /** 灌满 track 再开播：track 的容量就是可以要的量，所以这一段正好填满它。 */
     private void prime(AudioTrack t, InputStream in, OutputStream out, byte[] pcm) throws IOException {
-        send(out, MSG_CREDIT, target * period, null);
-        for (int i = 0; i < target; i++) {
+        send(out, MSG_CREDIT, buffer.periods() * period, null);
+        for (int i = 0; i < buffer.periods(); i++) {
             int n = nextPeriod(t, in, pcm);
             if (n < 0) throw new EOFException();
             int bytes = t.write(pcm, 0, n, AudioTrack.WRITE_BLOCKING);

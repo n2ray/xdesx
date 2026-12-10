@@ -299,6 +299,16 @@ public final class AudioRoute {
         return null;
     }
 
+    /** The device's own mixer buffer in frames (AudioManager's OUTPUT_FRAMES_PER_BUFFER), 0 when the system does not
+     *  say: the audio track must hold one of those under the period in flight (AudioBuffer). */
+    int nativeFrames() {
+        try {
+            return Integer.parseInt(audio.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER));
+        } catch (NullPointerException | NumberFormatException e) {
+            return 0;
+        }
+    }
+
     void select(String key) {
         prefs.edit().putString(PREF_KEY, key).apply();
         wasMissing = isMissing();

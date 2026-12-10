@@ -88,6 +88,11 @@ jobs:
       # guard on code whose failure a phone shows as a black or frozen picture. Same script a person runs.
       run: sh lorie-app/src/test/screenshare/run.sh
 
+    - name: JVM checks (audio buffer policy)
+      # What the AudioTrack holds is what a stream's latency is made of: the growth on an underrun, the cap the 75 ms
+      # bar leaves, and the shrink after quiet minutes. Arithmetic, and the same script a person runs.
+      run: sh lorie-app/src/test/audio/run.sh
+
     - name: Capability resources match their generator
       # The Mac client's five assets are generated, not edited: docs/mac-share-provenance.md says what each value is.
       run: python3 tools/screenshare/capabilities.py --check
