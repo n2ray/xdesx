@@ -31,8 +31,9 @@ JCA (AES and SHA through the CPU's crypto extensions):
 | 1372 B | 0.89–1.22 µs | ~1.1–1.4 GB/s |
 
 The prototype's still desktop sent 5078 packets in 30 s (169/s); a busy 4K desktop at 20 Mbit/s is ~1800/s. At 1 µs
-per packet that is 0.2 % of one core, and a phone core three times slower is still under 1 %. (`java -cp out
-com.termux.x11.screenshare.SrtpBench`, JDK 21, 60000 packets per round, 4 rounds.)
+per packet that is 0.2 % of one core, and a phone core three times slower is still under 1 %. (A throwaway loop over
+`SrtpStream.open` with pre-built packets, 60000 per round, 4 rounds, JDK 21 on the M-series Mac; the numbers are what
+matter, not the harness.)
 
 **The phone-side share of the latency is small too.** First packet of a picture → the decoder's render callback was
 *measured* at 22.7 ms median, 38.6 ms P95. Of that, the Java receive path is well under a millisecond:

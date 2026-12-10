@@ -78,6 +78,8 @@ covers the connection; for these resources specifically:
    at the size asked.
 3. Rotate the phone or change the UI size: `WINDOW_MODE`, then a new `OFFER` and a picture again — the offer is
    rebuilt per mode change, so a change of display size exercises the whole path twice.
-4. If there is no picture and the log shows the offer followed by nothing: revert the two unexplained values one at a
-   time (`formatField3`, then `audio.field4`), regenerating with `tools/screenshare/capabilities.py`; then, and only
-   then, the encoder option strings, which are the comments at the top of that file.
+4. If there is no picture and the log shows the offer followed by nothing: remove the two unexplained values one at a
+   time — `formatField3`, then `audio.field4` — regenerating with `tools/screenshare/capabilities.py` after each. If
+   an offer without an encoder option string is refused (it is not sent at all now), the string has to be written
+   from what that Mac accepts, not taken from another client: the field is one line in `MediaOffer.video` and the
+   test is the same OFFER line and first picture.
