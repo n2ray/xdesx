@@ -80,6 +80,10 @@ which reads the timestamp, and with every frame at zero takes them all for the f
 - One program streams a camera at a time (`VIDIOC_STREAMON` on a camera another program streams is `EBUSY`, as with a
   camera of its own). The camera is off whenever nothing streams.
 
+What the device tells the app — `start <node> <w> <h> <format>`, `stop <node>` — it writes to its own log as well
+(`/tmp/xdesk-camera.log`, as `xdesk-session` starts it): which camera a program opened is the first thing to look at
+when a browser will not use one of the cameras it lists, and the app's log is the phone's, not the session's.
+
 ## Testing without the app
 
 `fake-phone.py SOCKET ROTATION [WIDTH HEIGHT]` stands in for XDesk: it announces two cameras and sends an NV21 test

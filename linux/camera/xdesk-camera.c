@@ -127,6 +127,8 @@ static size_t line_length;
 static int pending_fd = -1;
 static int published; /* the nodes whose udev data are written */
 
+/* What this device tells the app: which camera a program just started or stopped. The service's own log says it too -
+ * it is where a session's terminal can read it, since the app's log is the phone's. */
 static void say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void say(const char *fmt, ...)
 {
@@ -137,6 +139,10 @@ static void say(const char *fmt, ...)
     va_end(ap);
     /* A few bytes now and then: the socket buffer never fills. XDesk gone: its read side sees it */
     if (app >= 0 && n > 0) send(app, buf, (size_t)n, MSG_NOSIGNAL | MSG_DONTWAIT);
+    if (n > 0) {
+        fputs(buf, stderr);
+        fflush(stderr);
+    }
 }
 
 static const char *format_name(uint32_t format)
