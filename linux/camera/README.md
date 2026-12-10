@@ -48,7 +48,12 @@ own open, and rebuilding it there closed and reopened the camera under a running
 Formats: **NV12** and **YUYV**, the two a browser takes without converting, at 30 fps. A size the camera does not
 have is made by fitting the picture into it with black bars; the picture is turned upright for the way the phone's
 screen is turned when the frame is taken, and the camera writes to the GPU when it can (`CameraGl`), so the HAL does
-no CPU conversion.
+no CPU conversion. A program that asks for another format is told `EINVAL` rather than given a substitute — Firefox
+builds its list of a camera's sizes and formats out of `VIDIOC_TRY_FMT` and takes any size that comes back as one the
+camera has — and `TRY_FMT` answers the request itself, not the format a stream is set to.
+
+Each camera answers with its own `bus_info` (`xdesk:0`, `xdesk:1`): it is the id a program knows a camera by, and
+Firefox uses it as the device's unique id — two cameras that answer with the same one are one camera to it.
 
 ## Programs
 

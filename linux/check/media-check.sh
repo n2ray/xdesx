@@ -192,6 +192,9 @@ judge() {   # judge <what> <lines-file>
         pass "$what lists the microphone and both cameras ($(grep -m1 '^granted audio' "$lines"))"
     else
         fail "$what lists $front/1 front camera, $back/1 back camera, $mic/1 microphone ($(grep -m1 '^enumerate' "$lines"); $(grep -m1 '^granted' "$lines" || grep -m1 '^grantedERR' "$lines" || echo 'nothing was granted'))"
+        # What it said, whole: a camera that was not granted says why there (NotReadableError: another app has it,
+        # NotFoundError: it was never listed, NotAllowedError: nobody answered the prompt, a timeout of our own).
+        sed 's/^/     /' "$lines"
     fi
 }
 
