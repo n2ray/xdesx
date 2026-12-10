@@ -12,7 +12,8 @@ import javax.crypto.spec.SecretKeySpec;
  * SrtpKeys and SrtpStream against the test vectors of RFC 3711: B.3 for the key derivation (with the 256-bit
  * encryption key of RFC 6188, which only lengthens the same keystream), B.2 for AES counter mode, and packets built
  * the way the RFC defines them, to cover the parts no appendix pins down: the rollover counter, a rotation of it,
- * a reordered packet, a forged tag and RTP padding.
+ * a reordered packet, a forged tag, RTP padding, and the CSRC list and header extension Apple's sender puts in front
+ * of the payload.
  */
 public final class SrtpCheck {
     private static byte[] bytes(String hex) {
@@ -84,18 +85,33 @@ public final class SrtpCheck {
 
     /** One packet as RFC 3711 section 3.4 encrypts and authenticates it, ready for SrtpStream.open. */
     static byte[] protect(byte[] material, int ssrc, long index, byte[] payload, boolean pad) throws Exception {
+        return protect(material, ssrc, index, payload, pad, 0, null);
+    }
+
+    /**
+     * The same, with the CSRC list and the header extension Apple's sender puts in front of the payload: the tag
+     * covers them too, and the payload starts after them.
+     */
+    static byte[] protect(byte[] material, int ssrc, long index, byte[] payload, boolean pad,
+                          int csrcs, int[] extension) throws Exception {
         SrtpKeys keys = new SrtpKeys(material, 0);
         byte[] body = payload;
         if (pad) {
             body = Arrays.copyOf(payload, payload.length + 4);
             Arrays.fill(body, payload.length, body.length, (byte)4);  // four octets of padding, the last one counts
         }
-        ByteBuffer packet = ByteBuffer.allocate(12 + body.length + 10);
-        packet.put((byte)(0x80 | (pad ? 0x20 : 0)));
+        int header = 12 + 4 * csrcs + (extension == null ? 0 : 4 + 4 * extension.length);
+        ByteBuffer packet = ByteBuffer.allocate(header + body.length + 10);
+        packet.put((byte)(0x80 | csrcs | (extension != null ? 0x10 : 0) | (pad ? 0x20 : 0)));
         packet.put((byte)123);
         packet.putShort((short)(index & 0xffff));
         packet.putInt((int)(index >>> 16));            // the timestamp, unused here
         packet.putInt(ssrc);
+        for (int i = 0; i < csrcs; i++) packet.putInt(0x40000000 | i);
+        if (extension != null) {
+            packet.putShort((short)0xbede).putShort((short)extension.length);
+            for (int word : extension) packet.putInt(word);
+        }
         ByteBuffer iv = ByteBuffer.allocate(16);
         System.arraycopy(keys.salt, 0, iv.array(), 0, 14);
         iv.putInt(4, iv.getInt(4) ^ ssrc);
@@ -105,7 +121,7 @@ public final class SrtpCheck {
         packet.put(ctr.doFinal(body));
         Mac mac = Mac.getInstance("HmacSHA1");
         mac.init(keys.authentication);
-        mac.update(packet.array(), 0, 12 + body.length);
+        mac.update(packet.array(), 0, header + body.length);
         packet.put(Arrays.copyOf(mac.doFinal(ByteBuffer.allocate(4).putInt((int)(index >>> 16)).array()), 10));
         return packet.array();
     }
@@ -143,6 +159,13 @@ public final class SrtpCheck {
         SrtpStream.Payload withPad = stream.open(padded, padded.length);
         expect(withPad != null, "a padded packet did not open");
         expectEquals(withPad.data, payload, "payload after removing padding");
+
+        // The CSRC list and the header extension an Apple sender puts in front of the payload: the tag covers them and
+        // the counter decrypts from after them, so a payload that comes out shifted would show here
+        byte[] headed = protect(material, ssrc, 105, payload, false, 2, new int[] {0xdeadbeef, 0xfeedface});
+        SrtpStream.Payload behindHeader = stream.open(headed, headed.length);
+        expect(behindHeader != null, "a packet with CSRCs and a header extension did not open");
+        expectEquals(behindHeader.data, payload, "payload behind the CSRC list and the extension");
 
         // The rollover counter: the sequence number wraps at 65535 and the index keeps counting
         SrtpStream rolling = new SrtpStream(material);
