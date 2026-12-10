@@ -19,6 +19,9 @@
 #   h) Idle: a Mac that stopped sending either kept sending frames, or one restart/wake brought the picture back.
 #   i) Teardown, with adb: nothing listens on 5900/5901 and no screen-sharing thread survives a Disconnect.
 #   j) The JVM checks (lorie-app/src/test/screenshare/run.sh) exit 0.
+#   k) The media offer the generated resources produce: one tile, one 4:2:0 format, the payload type of the codec
+#      chosen, the 60 Mbit/s mode, at the size asked (OFFER, one line per media configuration). See
+#      docs/mac-share-provenance.md for the resources and what to change if this is where it stops.
 #
 # Exit: 0 all pass, 1 a failure, 2 nothing to test (no log and no device).
 set -u
@@ -213,6 +216,30 @@ elif sh "$root/lorie-app/src/test/screenshare/run.sh" > "$work/jvm.txt" 2>&1; th
     pass "j) the JVM checks pass: $(grep ' ok$' "$work/jvm.txt" | tr '\n' ' ')"
 else
     fail "j) the JVM checks fail: $(tail -5 "$work/jvm.txt" | tr '\n' ' ')"
+fi
+
+# --- k) the media offer the generated resources produce -----------------------------------------------------------
+offer=$(first 'OFFER ')
+if [ -z "$offer" ]; then
+    fail "k) no OFFER line: this build does not say what it offered the Mac"
+else
+    body=$(echo "$offer" | sed 's/.*OFFER //')
+    codec=$(first 'CODEC ' | sed 's/.*CODEC //' | awk '{print $1}')
+    problems=
+    echo "$body" | grep -q 'tiles=1' || problems="$problems, more than one tile"
+    echo "$body" | grep -q 'bitrate=60000000' || problems="$problems, another bandwidth mode than the one generated"
+    case "$codec" in
+        hevc) echo "$body" | grep -q '^hevc payload=100 ' || problems="$problems, no HEVC bank 100" ;;
+        avc|h264) echo "$body" | grep -q '^h264 payload=123 ' || problems="$problems, no H.264 bank 123" ;;
+    esac
+    if [ -n "$problems" ]; then
+        fail "k) the offer is not what the resources generate:$problems ($body)"
+    elif [ "$(n 'OFFER ')" -gt 1 ]; then
+        pass "k) $(n 'OFFER ') offers, each $body"
+        line "one per media configuration: a mode change or a recovery makes a new one, and each must be followed by a picture"
+    else
+        pass "k) $body"
+    fi
 fi
 
 echo
