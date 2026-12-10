@@ -83,9 +83,6 @@ final class LinuxMic implements AutoCloseable {
         LocalSocket s = null;
         AudioRecord rec = null;
         try {
-            s = new LocalSocket();
-            s.connect(new LocalSocketAddress(sock.getPath(), LocalSocketAddress.Namespace.FILESYSTEM));
-            OutputStream out = s.getOutputStream();
             int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
             rec = new AudioRecord.Builder()
                     .setAudioSource(MediaRecorder.AudioSource.MIC)
@@ -97,6 +94,11 @@ final class LinuxMic implements AutoCloseable {
                     .setBufferSizeInBytes(Math.max(min, 4 * CHUNK))
                     .build();
             rec.startRecording();
+            /* 先开录音，再连 socket：这个连接就是设备的"手机的麦克风在录"的确认（没连上它会再问一次），所以它只在
+             * AudioRecord 真的跑起来之后才出现——录音失败时设备看到的是"没人连"，而不是一段静音。 */
+            s = new LocalSocket();
+            s.connect(new LocalSocketAddress(sock.getPath(), LocalSocketAddress.Namespace.FILESYSTEM));
+            OutputStream out = s.getOutputStream();
             Log.i(TAG, "microphone on");
             byte[] buf = new byte[CHUNK];
             while (thread == self) {
