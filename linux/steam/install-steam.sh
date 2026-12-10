@@ -35,7 +35,7 @@ fetch() { curl -fL --retry 3 -C - -o "$2" "$1"; }
 
 say "1/4 Ubuntu packages"
 sudo apt-get update
-sudo apt-get install -y ca-certificates curl libarchive-tools squashfs-tools xxhash libibus-1.0-5 libopenal1 libva2
+sudo apt-get install -y ca-certificates curl libarchive-tools squashfs-tools xxhash libibus-1.0-5 libopenal1 libva2 libgtk2.0-0t64 libnm0
 mkdir -p "$work"
 cd "$work"
 

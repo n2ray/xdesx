@@ -36,7 +36,7 @@ Run each block in the same Ubuntu terminal. The commands target a fresh Steam in
 
 ```sh
 sudo apt update
-sudo apt install ca-certificates curl libarchive-tools squashfs-tools xxhash libibus-1.0-5 libopenal1 libva2
+sudo apt install ca-certificates curl libarchive-tools squashfs-tools xxhash libibus-1.0-5 libopenal1 libva2 libgtk2.0-0t64 libnm0
 mkdir -p "$HOME/Downloads/xdesx-steam"
 cd "$HOME/Downloads/xdesx-steam"
 ```

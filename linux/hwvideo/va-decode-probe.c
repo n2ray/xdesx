@@ -8,7 +8,9 @@
  *   DEC_SYNC=1   map every frame the way mpv's hwdec does.  ffmpeg's dmabuf interop calls vaSyncSurface() before it
  *                maps, so a client that syncs frame 1 before it feeds access unit 2 is exactly this.  A decoder that
  *                withholds an access unit, or that never produces a frame, must make this call FAIL - it must never
- *                wait forever: mpv's freeze on a portrait clip (round 44) was this wait with no bound.
+ *                wait forever: mpv's freeze on a portrait clip (round 44) was this wait with no bound.  This is also
+ *                the throughput measurement: the last line is the frames per second a client that waits for every
+ *                picture before it sends the next one gets, against the stream's own rate.
  *   DEC_TRANSFER=1  pull each frame back to system memory (ffmpeg's own vaDeriveImage path).
  *   DEC_EXPORT=1    export the surface the way mpv does it (vaExportSurfaceHandle, DRM_PRIME_2).
  *   DEC_CODEC=name  decode with that libavcodec decoder instead of the clip's own (av1, vp9, h264).
@@ -64,8 +66,10 @@ int main(int argc, char **argv)
     int vst = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, NULL, 0);
     if (vst < 0) { LOG("no video stream"); return 1; }
     AVStream *st = fmt->streams[vst];
-    LOG("stream %dx%d %s", st->codecpar->width, st->codecpar->height,
-        avcodec_get_name(st->codecpar->codec_id));
+    const double stream_fps = st->avg_frame_rate.num && st->avg_frame_rate.den
+        ? av_q2d(st->avg_frame_rate) : 0.0;
+    LOG("stream %dx%d %s %.3f fps", st->codecpar->width, st->codecpar->height,
+        avcodec_get_name(st->codecpar->codec_id), stream_fps);
 
     AVBufferRef *hw = NULL;
     r = av_hwdevice_ctx_create(&hw, AV_HWDEVICE_TYPE_VAAPI, dev, NULL, 0);
@@ -100,6 +104,7 @@ int main(int argc, char **argv)
     r = avcodec_open2(c, dec, NULL);
     if (r < 0) { LOG("avcodec_open2: %s", av_err2str(r)); return 1; }
     LOG("decoder opened (%s)", dec->name);
+    const double decode_start = now_ms();
 
     AVPacket *pkt = av_packet_alloc();
     AVFrame *f = av_frame_alloc();
@@ -171,7 +176,14 @@ int main(int argc, char **argv)
         av_frame_unref(f);
     }
 
-    LOG("done: %d frames", got);
+    const double elapsed = now_ms() - decode_start;
+    const double fps = elapsed > 0 ? got * 1000.0 / elapsed : 0.0;
+    /* What the client's throughput is: a client that waits for each picture
+     * before it sends the next packet (DEC_SYNC, Firefox, mpv's hwdec) decodes
+     * at the stream's own rate when the bridge never withholds a picture. */
+    LOG("done: %d frames in %.1f ms = %.2f fps (stream %.3f fps) %s",
+        got, elapsed, fps, stream_fps,
+        stream_fps <= 0 || fps >= 0.9 * stream_fps ? "PASS" : "SLOW");
     av_frame_free(&f);
     av_packet_free(&pkt);
     avcodec_free_context(&c);
