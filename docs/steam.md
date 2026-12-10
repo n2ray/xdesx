@@ -36,10 +36,15 @@ Run each block in the same Ubuntu terminal. The commands target a fresh Steam in
 
 ```sh
 sudo apt update
-sudo apt install ca-certificates curl libarchive-tools squashfs-tools xxhash libibus-1.0-5 libopenal1 libva2 libgtk2.0-0t64 libnm0
+sudo apt install ca-certificates curl libarchive-tools squashfs-tools xxhash \
+  libibus-1.0-5 libopenal1 libva2 libgtk2.0-0t64 libnm0 libnspr4 libnss3 libsdl2-2.0-0
 mkdir -p "$HOME/Downloads/xdesx-steam"
 cd "$HOME/Downloads/xdesx-steam"
 ```
+
+That list is exactly what the client's own binaries need and the image does not ship: the sonames the ARM64 ELFs Valve installs link against, plus the libraries they load by name (GTK 2 for the menus and the tray, libnm for the network state, NSS for the browser helper's certificates, SDL2 for the update window). `linux/check/steam-check.sh` re-runs that scan on an installed system and prints PASS/FAIL/NOTE, so a missing package shows up there instead of as a client that starts and dies.
+
+这份列表正好是客户端自身二进制需要、而镜像没有提供的部分：Valve 安装的 ARM64 ELF 所链接的全部 soname，加上它们按名字加载的库（菜单和托盘图标的 GTK 2、网络状态的 libnm、浏览器组件的 NSS 证书库、更新窗口的 SDL2）。装好后可运行 `linux/check/steam-check.sh` 重跑这个扫描，逐项输出 PASS/FAIL/NOTE——缺包会显示为 FAIL，而不是启动后闪退。
 
 ## 2. Install the FEX image · 安装 FEX 镜像
 

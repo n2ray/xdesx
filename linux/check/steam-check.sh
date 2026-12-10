@@ -1,0 +1,151 @@
+#!/bin/bash
+# Steam's must-haves on this image: run it in the desktop's own terminal or over SSH (it needs no display).
+#
+#   a) The install is what docs/steam.md's steps leave: the ARM64 client, the beta file, the launcher
+#      command and its menu entry.
+#   b) Every library the ELFs Valve ships link against resolves here. This is the check behind step 1's
+#      package list: a package added to linux/steam/install-steam.sh must be one a missing soname needs,
+#      and a fresh install must not be missing one. The tree is scanned as the client runs it -- the
+#      libraries in steamrtarm64 and steamrtarm64/libs on the search path -- and its pressure-vessel
+#      runtime and Proton are left out: each has its own /usr, complete inside itself.
+#   c) The libraries Steam loads by name instead of linking (GLX for its menus and tray, libnm for the
+#      network state, ibus for input methods, NSS for the browser helper's certificates, SDL2 for its
+#      update window, XRandR for the outputs it draws on) are there.
+#   d) The guest answers set_robust_list/get_robust_list as Linux does. Android's app policy traps both,
+#      and without them steamwebhelper aborts at startup with "futex robust_list not initialized by
+#      pthreads": Burrow keeps the registration and hands it back (src/robust.c).
+#
+# NOTE lines: Steam prints "XRRGetOutputInfo() is not available" at startup even where libXrandr is
+# installed and the server has RandR (it is its own wrapper's message, not a missing library) and falls
+# back to the screen size; and Valve ships a stale av* set (the unversioned libavformat.so and friends
+# of 2024) that nothing loads, superseded by the .58/.62 copies beside it.
+#
+# Usage: bash steam-check.sh [-v]
+set -u
+
+steam=${STEAM_DIR:-$HOME/.local/share/Steam}
+verbose=0
+[ "${1:-}" = -v ] && verbose=1
+failures=0
+notes=0
+
+red=$(printf '\033[31m'); green=$(printf '\033[32m'); yellow=$(printf '\033[33m'); plain=$(printf '\033[0m')
+if [ ! -t 1 ]; then red=; green=; yellow=; plain=; fi
+
+pass() { echo "${green}PASS${plain} $*"; }
+fail() { echo "${red}FAIL${plain} $*"; failures=$((failures + 1)); }
+note() { echo "${yellow}NOTE${plain} $*"; notes=$((notes + 1)); }
+evidence() { [ "$verbose" = 1 ] && sed -e 's/^/     /' ; return 0; }
+
+# --- a) installed ---------------------------------------------------------------------------------
+if [ -x "$steam/steamrtarm64/steam" ]; then
+    pass "the ARM64 client is installed ($steam/steamrtarm64/steam)"
+else
+    fail "no ARM64 client at $steam/steamrtarm64/steam: run linux/steam/install-steam.sh"
+fi
+if [ "$(cat "$steam/package/beta" 2>/dev/null)" = publicbeta ]; then
+    pass "the client is on the publicbeta branch (steam/package/beta)"
+else
+    note "steam/package/beta is not publicbeta; the ARM64 builds and the store are on that branch"
+fi
+if [ -x "$HOME/.local/bin/xdesx-steam" ] && [ -f "$HOME/.local/share/applications/xdesx-steam.desktop" ]; then
+    pass "the launcher xdesx-steam and the menu entry Steam (xdesx) are there"
+else
+    note "no ~/.local/bin/xdesx-steam with its menu entry; install-steam.sh writes both"
+fi
+
+# --- b) every linked-against soname resolves ------------------------------------------------------
+# ELF, 64-bit, little endian, aarch64: e_ident = 7f 'E' 'L' 'F' 2 ..., e_machine (bytes 18,19) = 0xb7, 0.
+# od prints byte 0 first, so the shell's $1 is e_ident[0]: e_machine is $19, $20.
+is_aarch64() {
+    set -- $(od -An -tu1 -N20 "$1" 2>/dev/null)
+    [ $# -ge 20 ] && [ "$1" = 127 ] && [ "$2" = 69 ] && [ "$3" = 76 ] && [ "$4" = 70 ] &&
+        [ "$5" = 2 ] && [ "${19}" = 183 ] && [ "${20}" = 0 ]
+}
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/xdesk-steam-check.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+: >"$work/missing"
+: >"$work/count"
+: >"$work/stale"
+find "$steam" -type f -size +8k \
+    ! -path "*/pv-runtime/*" ! -path "*/compatibilitytools.d/*" ! -path "*/androidarm64/*" -print0 2>/dev/null |
+    while IFS= read -r -d '' f; do
+        case ${f##*/} in
+        # Valve's unversioned 2024 leftovers: nothing loads them, the .58/.62 copies are the live ones
+        libavcodec.so|libavfilter.so|libavformat.so|libavutil.so|libavresample.so|libswresample.so|libswscale.so)
+            echo x >>"$work/stale"; continue ;;
+        esac
+        is_aarch64 "$f" || continue
+        echo x >>"$work/count"
+        # ldd the way the client runs: its own directories first on the search path
+        LD_LIBRARY_PATH="$steam/steamrtarm64:$steam/steamrtarm64/libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+            ldd "$f" 2>/dev/null |
+            awk -v f="${f#"$steam"/}" '$2 == "=>" && $3 == "not" { print f "\t" $1 }' >>"$work/missing"
+    done
+
+scanned=$(grep -c x "$work/count" 2>/dev/null) || scanned=0
+if [ ! -s "$work/missing" ]; then
+    pass "every soname Steam's own $scanned aarch64 ELFs link against resolves"
+    [ -s "$work/stale" ] && note "Valve's stale 2024 av* leftovers are not scanned; nothing loads them"
+else
+    fail "libraries Steam links against are missing on this image (step 1 of docs/steam.md is incomplete):"
+    sed -e 's/^/     /' "$work/missing" | sort -u | evidence
+fi
+
+# --- c) the libraries Steam loads by name ---------------------------------------------------------
+sonames=$(ldconfig -p 2>/dev/null | awk '{ print $1 }')
+absent=
+for soname in libgtk-x11-2.0.so.0 libnm.so.0 libibus-1.0.so.5 libnss3.so libnspr4.so \
+    libSDL2-2.0.so.0 libopenal.so.1 libva.so.2 libXrandr.so.2; do
+    printf '%s\n' "$sonames" | grep -qx "$soname" || absent="$absent $soname"
+done
+if [ -z "$absent" ]; then
+    pass "the libraries Steam loads by name are there (gtk2, libnm, ibus, NSS, SDL2, OpenAL, VA-API, XRandR)"
+else
+    fail "loaded by name and not installed:$absent"
+fi
+
+# --- d) the guest's robust list ABI --------------------------------------------------------------
+robust=$(python3 - <<'PY' 2>&1
+import ctypes, os, sys
+libc = ctypes.CDLL(None, use_errno=True)
+class Head(ctypes.Structure):
+    _fields_ = [("next", ctypes.c_void_p), ("futex_offset", ctypes.c_long), ("pending", ctypes.c_void_p)]
+head = Head()
+head.next = ctypes.addressof(head)
+if libc.syscall(99, ctypes.byref(head), ctypes.sizeof(head)):
+    sys.exit("set_robust_list refused: %s" % os.strerror(ctypes.get_errno()))
+got, size = ctypes.c_void_p(), ctypes.c_size_t()
+if libc.syscall(100, 0, ctypes.byref(got), ctypes.byref(size)):
+    sys.exit("get_robust_list refused: %s" % os.strerror(ctypes.get_errno()))
+if got.value != ctypes.addressof(head) or size.value != ctypes.sizeof(head):
+    sys.exit("get_robust_list answered head=%s len=%s, registered %s/%s"
+             % (hex(got.value or 0), size.value, hex(ctypes.addressof(head)), ctypes.sizeof(head)))
+print("ok")
+PY
+)
+if [ "$robust" = ok ]; then
+    pass "set_robust_list/get_robust_list answer as Linux does (Burrow keeps the registration)"
+else
+    fail "the guest's robust list is refused ($robust): steamwebhelper aborts at startup"
+fi
+
+# --- NOTEs that need a display ---------------------------------------------------------------------
+if [ -n "${DISPLAY:-}" ] && command -v xdpyinfo >/dev/null 2>&1; then
+    if xdpyinfo 2>/dev/null | grep -q "^ *RANDR"; then
+        pass "the X server has the RandR extension"
+    else
+        note "the X server has no RANDR extension: Steam falls back to the screen size for its output list"
+    fi
+else
+    note "no display in this shell: the RandR question is asked in the desktop terminal"
+fi
+
+echo
+if [ "$failures" -eq 0 ]; then
+    echo "PASS - Steam's must-haves hold ($notes note(s))."
+    exit 0
+fi
+echo "FAIL - $failures of Steam's must-haves do not hold."
+exit 1

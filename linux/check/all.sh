@@ -6,7 +6,7 @@
 #
 # The areas, in this order: the two browsers headless, the microphone and the cameras as the browsers see them, the
 # display, the phone's video decode, the network, storage,
-# input, devices, Burrow, audio, and the lifecycle's guest-side items. Each area is the check script that owns it, run
+# input, devices, Burrow, audio, the lifecycle's guest-side items, and Steam. Each area is the check script that owns it, run
 # the way it runs by hand, under a timeout; its output is printed as it comes and kept in full in
 # ~/xdesk-check-<time>.log. The table at the end names each area, PASS or FAIL, and the first FAIL line of a failing
 # area — the line to read first. Exit status is 0 only when every area passed; a timeout counts as FAIL.
@@ -61,6 +61,7 @@ area devices bash check/devices-check.sh
 area burrow bash check/burrow-check.sh
 area audio bash check/audio-check.sh
 area lifecycle bash check/lifecycle-check.sh --guest
+area steam bash check/steam-check.sh
 
 echo
 say "$(printf '%-10s %-4s %s' check result 'first FAIL')"
