@@ -48,6 +48,7 @@
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/un.h>
+#include <time.h>
 #include <unistd.h>
 
 #define SOCK_APP "xdesk-camera.sock"
@@ -95,6 +96,7 @@ enum { FREE, QUEUED, DONE };
 struct session {
     int id, node, ring, streaming, pending, buffers;
     uint32_t width, height, format;
+    uint32_t sequence; /* the frame count a DQBUF answers with: only grows, as a camera's does */
     size_t length; /* sizeimage: one frame */
     size_t slot;   /* one buffer of the ring: the frame, rounded up to a page, since mmap() wants offsets that are */
     uint8_t *base;
@@ -365,7 +367,11 @@ static void push_done(struct session *s, int i)
     s->done_count++;
 }
 
-static void fill_buffer(struct v4l2_buffer *b, const struct session *s, int i)
+/* The frame in @s's ring slot @i, as a DQBUF answers it: when it came, and which one it is. A program that records
+ * frames builds the file's timing out of these (ffmpeg's v4l2 input reads the timestamp, and with every frame at
+ * zero it takes them all for the first one and drops the rest), and every camera's device fills them: the kernel's
+ * monotonic clock, said in the flag, and a count that only grows. */
+static void fill_buffer(struct v4l2_buffer *b, struct session *s, int i)
 {
     memset(b, 0, sizeof *b);
     b->index = (uint32_t)i;
@@ -375,7 +381,12 @@ static void fill_buffer(struct v4l2_buffer *b, const struct session *s, int i)
     b->m.offset = (uint32_t)((size_t)i * s->slot);
     b->length = (uint32_t)s->slot;
     b->field = V4L2_FIELD_NONE;
-    b->flags = V4L2_BUF_FLAG_MAPPED | V4L2_BUF_FLAG_DONE;
+    b->sequence = s->sequence++;
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    b->timestamp.tv_sec = now.tv_sec;
+    b->timestamp.tv_usec = now.tv_nsec / 1000;
+    b->flags = V4L2_BUF_FLAG_MAPPED | V4L2_BUF_FLAG_DONE | V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC;
 }
 
 /* ---- Burrow's requests ---- */
