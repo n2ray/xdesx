@@ -69,6 +69,12 @@
 #                                  instead), and a picture the daemon does not produce fails after an idle interval
 #                                  instead of waiting forever: mpv maps a frame before it feeds the next one, so a
 #                                  withheld access unit froze the player on a window that could not be closed
+#   va-bridge-av1-rebuild          libavcodec's AV1 VA-API path - Firefox's and mpv's - hands a tile group's payload,
+#                                  not OBUs, so that picture is rebuilt from the descriptor instead of ending the
+#                                  session at its first frame; the rebuilt 1080p frame no longer carries a stray zero
+#                                  byte before its tiles, skip_mode_present follows the reference order hints the
+#                                  bridge now tracks, and a picture that is not 8-bit is refused before the vendor
+#                                  decoder is given it
 #
 # Run in an arm64 Ubuntu 26.04 container (the distribution lfdevs' resolute tarball is for): build-mesa.sh OUT writes
 # OUT/mesa-for-android-container_<release>-<revision>_ubuntu_resolute_arm64.tar.gz, OUT/sha256sums.txt and
@@ -81,7 +87,7 @@ out=$1
 # The upstream build this is, and this build's own name (what xdesk-gpu's MESA_ID/MESA_URL name)
 SOURCE=b84f02a4514983ea9b2d96971cde72720c377320
 RELEASE=27.0.0-devel-20261025-r2
-REVISION=xdesk10
+REVISION=xdesk11
 name=mesa-for-android-container_${RELEASE}-${REVISION}_ubuntu_resolute_arm64
 patches="zink-window-blits zink-cubemap-cfg zink-cube-sampler-bind
          zink-dmabuf-semaphore-guard zink-timestamp-without-the-gpu zink-kms-handle-without-prime
@@ -90,7 +96,7 @@ patches="zink-window-blits zink-cubemap-cfg zink-cube-sampler-bind
          va-bridge-screen-x11 va-bridge-x11-no-backend va-bridge-vpp-producer-fence
          va-bridge-h264-pps-defaults va-bridge-av1-obus
          va-bridge-ahb-rgb va-bridge-ahb-nv12 va-bridge-derive-image va-bridge-nv12-single-write
-         va-bridge-defaults va-bridge-never-withhold"
+         va-bridge-defaults va-bridge-never-withhold va-bridge-av1-rebuild"
 
 export DEBIAN_FRONTEND=noninteractive
 # lfdevs' build job installs exactly this and nothing else: the dependencies of Ubuntu's own mesa, git, ccache,

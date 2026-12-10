@@ -18,6 +18,10 @@
 #       -l:libavutil.so.60 -lva
 #
 # usage: va-client-check.sh [clip.mp4]          (~/cbt/r44/portrait.mp4 by default; a 720x1280 H.264 clip)
+#
+# An AV1 clip is the round-49 case: libavcodec's AV1 VA-API path hands the driver a tile group's payload rather than
+# OBUs, and a driver that only understands the OBU shape reports 0 units here (Mesa xdesk9 and older).  Pass an
+# ordinary AV1 mp4 - decoded by the native decoder, which is the one a VA client gets (va-decode-probe.c picks it).
 set -u
 here=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 work=${WORK:-$HOME/cbt/r44}

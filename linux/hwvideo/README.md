@@ -1458,4 +1458,63 @@ What it must say: `PASS portrait` - hardware decoding, and the daemon's `session
 N > 0 - and `PASS control1080p`. That the picture is the right picture is the one thing no headless run can show: the
 CSD this clip is given is byte-identical to the one the hold produced, which is what the desktop run is for.
 
+## Round 49: Firefox's AV1 stream (Mesa xdesk11)
+
+Firefox played YouTube's AV1 in software although its RDD process had the VA-API driver loaded: the decoder daemon
+logged one session for `video/av01`, `session end: 0 units in, 0 frames out`.  The driver ended that session at the
+first picture, so Firefox fell back to software before a single frame existed.
+
+**Two shapes of AV1 slice data.**  Chrome hands the driver the frame's own OBUs as `VASliceDataBuffer` (a whole packet
+can back several VA pictures).  libavcodec's AV1 VA-API path - Firefox's and mpv's - hands only a *tile group's payload*:
+`av1dec.c` calls the hwaccel with `raw_tile_group->tile_data.data`, so the buffer starts at tile bytes, with no OBU
+header and no frame header in it.  `tva_av1_copy_frame()` read that buffer as OBUs, found none, and `XDESK_AV1_PACKET`
+(the default since `va-bridge-defaults`) had made that fatal: `tva_mark_broken()`, `vaEndPicture` failed, Firefox tore the
+decoder down.  Every libavcodec client was in that state, not just Firefox.
+
+**A rebuilt frame has to be the stream a decoder expects.**  With the rebuild path re-enabled, three more faults showed
+up, each one enough to make a decoder reject the frame:
+
+| fault | what it did | why it was invisible before |
+|---|---|---|
+| a stray `0x00` byte before the tile data | inserted for every 1080p shown inter frame (`dmd_av1_pixel_1080`), so the tile group started one byte late | only the rebuilt path was affected, and Chrome had stopped using it |
+| `skip_mode_present` written from "two slots are populated" | the bit is a syntax element only when the decoder's own `skipModeAllowed` is one; a wrong guess shifts every field after it | 1080p was special-cased to always write it, which happens to be right for one test stream |
+| 10-bit AV1 accepted | `bit_depth_idx` 1 through an NV12 surface | no 10-bit sample had been tried |
+
+`skipModeAllowed` depends on the order hints of the eight reference slots, which VA-API does not carry - but the bridge
+sees every picture's order hint and refresh mask, so it now keeps that table (`av1_ref_hint[]` in `tva_codec`) and
+computes the rule exactly as the decoder does (`dmd_av1_relative_hint()`).  A picture that is not 8-bit is refused
+before the decoder is given it; a 10-bit *surface* request is already refused at `vaCreateSurfaces`.
+
+Measured with the units the driver submits (`unit-dump.py` records them, then libdav1d decodes the concatenation) on
+SVT-AV1 clips at 360p, 720p and 1080p:
+
+| build | units | frames libdav1d accepted | frames bit-identical to the source |
+|---|---|---|---|
+| xdesk9 (installed) and xdesk10 as committed | 0 | - | - |
+| + rebuild the tile payload instead of refusing it | 21 | 8, 6 rejected | 8 |
+| + no stray byte before the tile data | 45 | 31, 0 rejected | 31 |
+| xdesk11 (+ `skip_mode_present` from the tracked hints) | 33 at each size | 22, 0 rejected | 22 |
+
+`va-client-check.sh` with an AV1 clip says the same thing without libdav1d: 0 units on the installed driver, 10 with
+this one.  VP9 and H.264 are unchanged (`video/x-vnd.on2.vp9` and `video/avc` sessions still submit units).
+
+### What to rebuild, in order
+
+1. **The one Mesa (xdesk11)** - `sh linux/hwvideo/build-mesa.sh out`: 22 patches on `b84f02a451`, 91 entries
+   (`check-mesa-filelist.sh`), the same packages as xdesk10.  The tarball built for this round is
+   `sha256 6017d1c6b78f41524c162660a8f773fae963e92aa2c18fa7ca3e4c03c4df2f6b`.
+2. **xdesk-gpu's Mesa pin** - `MESA_ID`/`MESA_URL`/`MESA_SHA` after the release is published, as in round 44; this tree
+   does not bump xdesk-core itself.
+3. **The APK - nothing.**
+
+### On the phone, in the desktop
+
+```
+sh /home/xdesk/cbt/r49/desk.sh              # AV1, VP9, H.264 in Firefox: PASS per clip, from the daemon's own log
+MESA=/home/xdesk/cbt/r49/m11 sh /home/xdesk/cbt/r49/desk.sh   # the xdesk11 tarball, before it is installed
+```
+
+It must print `PASS av1`: a `video/av01` session ending with units in, frames out.  A software fallback leaves no
+session at all, which is what the failure looked like.
+
 

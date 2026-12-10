@@ -11,6 +11,7 @@
  *                wait forever: mpv's freeze on a portrait clip (round 44) was this wait with no bound.
  *   DEC_TRANSFER=1  pull each frame back to system memory (ffmpeg's own vaDeriveImage path).
  *   DEC_EXPORT=1    export the surface the way mpv does it (vaExportSurfaceHandle, DRM_PRIME_2).
+ *   DEC_CODEC=name  decode with that libavcodec decoder instead of the clip's own (av1, vp9, h264).
  *
  * Against the stub daemon (linux/hwvideo/va-stub-daemon.py) it answers the invariant on any Mesa build, headless:
  *   gcc -O1 -g -o ~/cbt/va-decode-probe va-decode-probe.c -I inc -l:libavformat.so.62 -l:libavcodec.so.62 \
@@ -71,7 +72,25 @@ int main(int argc, char **argv)
     if (r < 0) { LOG("hwdevice_ctx_create: %s", av_err2str(r)); return 1; }
     LOG("hwdevice created on %s", dev);
 
-    const AVCodec *dec = avcodec_find_decoder_by_name("h264");
+    /* The stream's own codec, so the probe can exercise any decoder the bridge
+     * offers (AV1 included); DEC_CODEC=name picks one explicitly.  The native
+     * decoder is the one a VA client gets: a lib* wrapper (libdav1d,
+     * libvpx-vp9) has no VA-API hwaccel and decodes on the CPU, and
+     * avcodec_find_decoder() returns those wrappers ahead of it. */
+    const char *want_codec = getenv("DEC_CODEC");
+    const AVCodec *dec = want_codec ? avcodec_find_decoder_by_name(want_codec) : NULL;
+    if (!dec) {
+        void *it = NULL;
+        const AVCodec *cand;
+        while ((cand = av_codec_iterate(&it))) {
+            if (cand->id == st->codecpar->codec_id &&
+                av_codec_is_decoder(cand) &&
+                strncmp(cand->name, "lib", 3) != 0) {
+                dec = cand;
+                break;
+            }
+        }
+    }
     if (!dec) dec = avcodec_find_decoder(st->codecpar->codec_id);
     AVCodecContext *c = avcodec_alloc_context3(dec);
     avcodec_parameters_to_context(c, st->codecpar);
