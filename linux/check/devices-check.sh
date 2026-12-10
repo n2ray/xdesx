@@ -69,7 +69,7 @@ if ! python3 -c 'import gi' 2>/dev/null; then
 elif ! command -v xprop >/dev/null 2>&1; then
     unmet "a) xprop is missing (sudo apt install x11-utils)"
 else
-    portal_case() {     # how (close|escape), what a person would call it
+    portal_case() {     # how (close|escape), what a person or a program would call it
         log=$work/portal-$1.log
         python3 "$here/xportal.py" cancel "$1" >"$log" 2>&1 || true
         evidence "$log"
@@ -82,7 +82,12 @@ else
         elif [ -z "$dialog" ] || [ "$dialog" = none ]; then
             fail "a) $2: no chooser window appeared within 15 s ($verdict)"
         elif grep -q "^verdict=the request ended" "$log"; then
-            pass "a) $2: the dialog is gone and the program was answered, Response($response)"
+            pass "a) $2: $verdict"
+            # A closed request answers nobody (the portal's own words), an escape answers with the dialog's response:
+            # 1 is cancelled, and anything else is the backend's, not the program's, idea of what happened.
+            if [ "$1" = escape ] && [ "$response" != 1 ]; then
+                note "a) the dialog answered Response($response) to Escape; 1 (cancelled) is what the spec names"
+            fi
         else
             fail "a) $2: $verdict (request $request, dialog $dialog, Response ${response:-none})"
         fi

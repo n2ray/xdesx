@@ -122,11 +122,19 @@ def main(argv):
         time.sleep(0.1)
     gone = chooser() != dialog
     print("dialog_gone=%s" % ("yes" if gone else "no"))
-    response = request.wait(5)
+    # The portal's Request.Close says it plainly: "A Response signal will not be emitted in this case." Escape is the
+    # other way round: the dialog answers the call, and that answer is what the program has been waiting for.
+    response = None if how == "close" else request.wait(5)
     print("response=%s" % ("none" if response is None else response))
     print("after_ms=%d" % int((time.time() - started) * 1000))
+    if how == "close":
+        if gone:
+            print("verdict=the request ended: the dialog is gone (a closed request gets no Response, by the spec)")
+            return 0
+        print("verdict=the dialog stayed on screen")
+        return 1
     if gone and response is not None:
-        print("verdict=the request ended: the dialog is gone and Response(%s) came back" % response)
+        print("verdict=the request ended: the dialog is gone and the program was answered, Response(%s)" % response)
         return 0
     print("verdict=%s" % ("the dialog stayed on screen" if not gone
                           else "the dialog closed but the portal never answered the program"))
