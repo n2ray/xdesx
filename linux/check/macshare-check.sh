@@ -9,7 +9,8 @@
 #
 #   a) CODEC: the codec chosen before the connection, HEVC with a hardware decoder for the size, else H.264.
 #   b) The first picture: CONNECTED and FIRST_FRAME within 12 s of asking (10 s is what it costs today; the 1.4 s
-#      and 5 s sleeps in DirectSession plus an IDR).
+#      and 5 s sleeps in DirectSession plus an IDR). No picture: the DETACH line says why - the RTP each stream got,
+#      what SRTP refused of it, the octets and the first packet's time (beta.43: video rtp=0, the Mac sent nothing).
 #   c) The picture is the size asked, or the log says which other size the Mac made (VIDEO ... (asked WxH)).
 #   d) Coming back: FIRST_FRAME ... (shown again) within 1.5 s and no new CONNECTED (the session was kept, not remade).
 #   e) Every WINDOW_MODE (a rotation, a resize) is followed by a picture, and no mode change repeats without one.
@@ -19,9 +20,10 @@
 #   h) Idle: a Mac that stopped sending either kept sending frames, or one restart/wake brought the picture back.
 #   i) Teardown, with adb: nothing listens on 5900/5901 and no screen-sharing thread survives a Disconnect.
 #   j) The JVM checks (lorie-app/src/test/screenshare/run.sh) exit 0.
-#   k) The media offer the generated resources produce: one tile, one 4:2:0 format, the payload type of the codec
-#      chosen, the 60 Mbit/s mode, at the size asked (OFFER, one line per media configuration). See
-#      docs/mac-share-provenance.md for the resources and what to change if this is where it stops.
+#   k) The media offer the generated resources produce: one tile, the codec bank's format records and encoder feature
+#      list, ten transport modes, the payload type of the codec chosen, the 60 Mbit/s mode, at the size asked (OFFER,
+#      one line per media configuration). See docs/mac-share-provenance.md for the resources and what to change if this
+#      is where it stops.
 #
 # Exit: 0 all pass, 1 a failure, 2 nothing to test (no log and no device).
 set -u
@@ -108,10 +110,16 @@ fi
 first_frame=$(first 'FIRST_FRAME.*(connect)' | field 'ms=')
 if [ -z "$first_frame" ]; then
     fail "b) no first picture on the first connection"
+    detach=$(first 'DETACH ' | sed 's/.*DETACH //')
+    if [ -n "$detach" ]; then
+        line "the DETACH line says: $detach"
+    else
+        line "and no DETACH line: nothing says what the media did (docs/mac-share-provenance.md, step 4)"
+    fi
 elif [ "$first_frame" -le 12000 ]; then
-    pass "b) first picture after ${first_frame} ms"
+    pass "b) first picture after $first_frame ms"
 else
-    fail "b) first picture after ${first_frame} ms, over 12 s"
+    fail "b) first picture after $first_frame ms, over 12 s"
 fi
 
 # --- c) the size --------------------------------------------------------------------------------------------------
@@ -227,6 +235,7 @@ else
     codec=$(first 'CODEC ' | sed 's/.*CODEC //' | awk '{print $1}')
     problems=
     echo "$body" | grep -q 'tiles=1' || problems="$problems, more than one tile"
+    echo "$body" | grep -q 'tiers=10' || problems="$problems, not the ten transport modes"
     echo "$body" | grep -q 'bitrate=60000000' || problems="$problems, another bandwidth mode than the one generated"
     case "$codec" in
         hevc) echo "$body" | grep -q '^hevc payload=100 ' || problems="$problems, no HEVC bank 100" ;;

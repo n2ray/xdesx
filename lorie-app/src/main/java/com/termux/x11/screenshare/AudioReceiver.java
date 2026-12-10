@@ -45,6 +45,15 @@ final class AudioReceiver {
     private volatile SrtpStream incoming;
     private volatile boolean closed;
     private volatile Thread worker;
+    /** Since the media configuration: packets, their octets, when the first came, what SRTP refused. For DETACH. */
+    private volatile int packets, rejected;
+    private volatile long bytes, firstNs, keyAtNs;
+
+    /** The sound as the DETACH line reads it: the same shape as the picture's, so one line tells both streams' story. */
+    String received() {
+        return "rtp=" + packets + " rejected=" + rejected + " bytes=" + bytes
+                + " first=" + (firstNs == 0 ? "-" : (firstNs - keyAtNs) / 1000000 + "ms");
+    }
 
     AudioReceiver(Context context, MacMediaPort socket, InetAddress host, MediaClock clock, Runnable unsupported) {
         this.clock = clock;
@@ -58,6 +67,7 @@ final class AudioReceiver {
         if (closed) return;
         reports = new MediaClock.Reports(key);
         incoming = new SrtpStream(key);
+        packets=0; rejected=0; bytes=0; firstNs=0; keyAtNs=System.nanoTime();
         if (worker == null) {
             worker = new Thread(this::receive, "screen-sharing-audio");
             worker.start();
@@ -96,7 +106,11 @@ final class AudioReceiver {
             java.util.concurrent.ArrayBlockingQueue<byte[]> incomingAudio=new java.util.concurrent.ArrayBlockingQueue<>(256);
             synchronized (this) {
                 if (Thread.currentThread()!=worker) return;
-                socket.receiver=(buffer,length,time)->incomingAudio.offer(java.util.Arrays.copyOf(buffer,length));
+                socket.receiver=(buffer,length,time)->{
+                    if (packets==0) firstNs=time;
+                    packets++; bytes+=length;
+                    incomingAudio.offer(java.util.Arrays.copyOf(buffer,length));
+                };
             }
             MediaFormat format = MediaFormat.createAudioFormat("audio/mp4a-latm", RATE, CHANNELS);
             format.setByteBuffer("csd-0", ByteBuffer.wrap(CONFIG));
@@ -140,6 +154,7 @@ final class AudioReceiver {
                 if (received && key != null
                         && storage.length >= 23 && (storage[1] & 127) == 101) {
                     SrtpStream.Payload au = key.open(storage, storage.length);
+                    rejected = key.rejected;
                     if (au != null) {
                         if (key != current) {
                             current = key;

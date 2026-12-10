@@ -354,7 +354,22 @@ public final class ScreenShareSession {
             c.stop();
         } catch (RuntimeException ignored) { }
         c.release();
-        Log.i(TAG, "DETACH");
+        Log.i(TAG, "DETACH " + media());
+    }
+
+    /**
+     * The DETACH line: what each stream got since the media configuration and, when no picture came out of it, why the
+     * numbers say it did not. A session that connected and stayed black used to leave nothing behind but DETACH; the
+     * owner reads this one line instead of a build round (beta.43: video rtp=0, the Mac sent nothing).
+     */
+    private String media() {
+        AvcReceiver r = receiver;
+        DirectSession d = direct;
+        String sound = d == null ? "-" : d.audioReceived();
+        if (r == null) return "no session (audio " + sound + ")";
+        String video = "video " + r.received();
+        if (r.epochFrames() == 0) video += " | no picture: " + r.noPicture();
+        return video + " | audio " + sound;
     }
 
     private void rendered(MediaCodec c, long pts, long ns) {

@@ -9,13 +9,14 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.zip.DeflaterOutputStream;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
  * One 0x1c media stream configuration: the profile asset (tools/screenshare/capabilities.py generates it) encoded as
  * protobuf, deflated, and wrapped in the binary plist the negotiation expects. Everything that differs per connection
- * is assigned here - the SSRC, the call id, the time - and every stream declares exactly one codec bank with one
- * 4:2:0 format and one bandwidth mode, which is all this client decodes or can choose between.
+ * is assigned here - the SSRC, the call id, the time - and every stream declares the field set the M4 negotiated: one
+ * codec bank with its format records and encoder feature list, and the transport modes the Mac may encode for.
  */
 final class MediaOffer {
     private final JSONObject profile;
@@ -51,17 +52,31 @@ final class MediaOffer {
     }
 
     /**
-     * The picture: one codec bank (payload type, one format record, and the image description 1 for H.264's avcC or
-     * 14 for the HEVC parameter sets in band), then the size the Mac's virtual display has to encode.
+     * The picture: one codec bank (payload type, its format records, the encoder's feature list, and the image
+     * description 1 for H.264's avcC or 14 for the HEVC parameter sets in band), then the size the Mac has to encode.
      */
     private static Message video(JSONObject video, JSONObject codec, long ssrc, int width, int height) throws Exception {
-        Message bank = new Message().number(1, codec.getInt("payload"))
-                .nested(2, new Message().number(1, 1).number(2, codec.getInt("format"))
-                        .number(3, codec.getInt("formatField3")).number(4, 0))
+        Message bank = new Message().number(1, codec.getInt("payload"));
+        JSONArray formats = codec.getJSONArray("formats");
+        for (int i = 0; i < formats.length(); i++) {
+            bank.nested(2, new Message().number(1, 1).number(2, formats.getInt(i))
+                    .number(3, codec.getInt("formatField3")).number(4, 0));
+        }
+        bank.data(3, codec.getString("features").getBytes(StandardCharsets.US_ASCII))
                 .number(4, codec.getInt("description"));
         return new Message().number(1, ssrc).number(2, 0).nested(3, bank)
                 .number(4, width).number(5, height).number(6, video.getInt("tiles"))
                 .number(7, 1).number(8, codec.getInt("field8")).number(9, 1).number(12, 1);
+    }
+
+    /** Field 9: the transport modes the Mac may encode for, each (flag, maximum bit rate, minimum bit rate). */
+    private static void tiers(Message offer, JSONArray tiers) throws Exception {
+        for (int i = 0; i < tiers.length(); i++) {
+            JSONArray values = tiers.getJSONArray(i);
+            Message tier = new Message();
+            for (int field = 0; field < values.length(); field++) tier.number(field + 1, values.getLong(field));
+            offer.nested(9, tier);
+        }
     }
 
     byte[] create(boolean picture, long ssrc, int width, int height) throws Exception {
@@ -81,9 +96,7 @@ final class MediaOffer {
         Message offer = new Message().number(1, 1).number(2, 1).nested(picture ? 5 : 3, description)
                 .data(6, profile.getString("negotiator").getBytes(StandardCharsets.UTF_8))
                 .number(8, 0);
-        // One bandwidth mode, the rate the Mac derived for an offer of this size. A second mode would be a choice
-        // this client cannot make: the Mac owns the bitrate.
-        offer.nested(9, new Message().number(1, 0).number(2, profile.getLong("bitrate")));
+        tiers(offer, profile.getJSONObject("tiers").getJSONArray(picture ? "video" : "audio"));
         offer.number(13, System.currentTimeMillis()*1000000L).number(14, 2).number(16, 0);
         ByteArrayOutputStream compressed = new ByteArrayOutputStream();
         try (DeflaterOutputStream z = new DeflaterOutputStream(compressed)) { offer.writeTo(z); }
@@ -104,6 +117,7 @@ final class MediaOffer {
         JSONObject codec = video.getJSONObject(hevc ? "hevc" : "h264");
         return (hevc ? "hevc" : "h264") + " payload=" + codec.getInt("payload")
                 + " mode=" + codec.getInt("mode") + " tiles=" + video.getInt("tiles")
+                + " tiers=" + profile.getJSONObject("tiers").getJSONArray("video").length()
                 + " bitrate=" + profile.getLong("bitrate") + " " + width + "x" + height
                 + " audio=mode " + profile.getJSONObject("audio").getInt("mode");
     }
