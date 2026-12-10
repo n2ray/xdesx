@@ -1,0 +1,257 @@
+diff --git a/src/gallium/frontends/va/av1_bitstream.c b/src/gallium/frontends/va/av1_bitstream.c
+index be394c9..dd83eec 100644
+--- a/src/gallium/frontends/va/av1_bitstream.c
++++ b/src/gallium/frontends/va/av1_bitstream.c
+@@ -1430,30 +1430,6 @@ size_t dmd_av1_build_frame(const void *pic_v,
+     return hdr + payload_len;
+ }
+ 
+-size_t dmd_av1_build_show_existing(uint8_t map_idx,
+-                                   unsigned char *out, size_t out_cap)
+-{
+-    if (!out || out_cap < 4 || map_idx >= 8)
+-        return 0;
+-
+-    unsigned char body[2];
+-    struct dmd_bitwriter bw;
+-    dmd_bw_init(&bw, body, sizeof(body));
+-    dmd_bw_put_flag(&bw, 1);          /* show_existing_frame */
+-    dmd_bw_put_bits(&bw, map_idx, 3); /* frame_to_show_map_idx */
+-    dmd_av1_trailing_bits(&bw);
+-    if (bw.overflow)
+-        return 0;
+-
+-    const size_t body_len = dmd_bw_bytes(&bw);
+-    const size_t hdr = dmd_av1_obu_header(DMD_OBU_FRAME_HEADER,
+-                                          body_len, out, out_cap);
+-    if (!hdr || hdr + body_len > out_cap)
+-        return 0;
+-    memcpy(out + hdr, body, body_len);
+-    return hdr + body_len;
+-}
+-
+ /* --------------------------------------------------------------- OBU header */
+ 
+ size_t dmd_av1_obu_header(int obu_type, size_t payload_len,
+diff --git a/src/gallium/frontends/va/av1_bitstream.h b/src/gallium/frontends/va/av1_bitstream.h
+index c4de06b..20c0f0a 100644
+--- a/src/gallium/frontends/va/av1_bitstream.h
++++ b/src/gallium/frontends/va/av1_bitstream.h
+@@ -164,13 +164,6 @@ size_t dmd_av1_build_frame(const void *pic,
+ bool dmd_av1_gm_expressible(unsigned frame_type, unsigned allow_high_precision_mv,
+                             unsigned wmtype, const int32_t *wmmat);
+ 
+-/* Build an OBU_FRAME_HEADER carrying show_existing_frame for a reference
+- * slot.  The synthetic sequence header emitted by the bridge does not carry
+- * frame IDs, timing information, or a decoder model, so the payload consists
+- * only of show_existing_frame, frame_to_show_map_idx, and trailing_bits. */
+-size_t dmd_av1_build_show_existing(uint8_t map_idx,
+-                                   unsigned char *out, size_t out_cap);
+-
+ /* obu_header() + obu_size (AV1 specification 5.3.1/5.3.2).
+  *
+  * Bit layout (one byte without an extension):
+diff --git a/src/gallium/frontends/va/tva_bridge.c b/src/gallium/frontends/va/tva_bridge.c
+index 71103b5..4e32c4c 100644
+--- a/src/gallium/frontends/va/tva_bridge.c
++++ b/src/gallium/frontends/va/tva_bridge.c
+@@ -1052,29 +1052,13 @@ tva_hevc_bootstrap_flush(struct tva_codec *c)
+  * AV1 streams in hardware, one frame dropped in 897), so what it selects is
+  * what is left.  A hidden picture is not marked as shown and paired with an
+  * output buffer of its own (that was DMD_AV1_OUTPUT_HIDDEN=1 and the
+- * reconstructed stream it needs), and show_existing_frame pictures carry
+- * their own OBUs (DMD_AV1_INLINE_SHOW=1) rather than waiting for the next
+- * descriptor to infer the refresh masks. */
++ * reconstructed stream it needs). */
+ static bool
+ tva_av1_output_hidden(void)
+ {
+     return false;
+ }
+ 
+-static bool
+-tva_av1_synthetic_show_existing(void)
+-{
+-    const char *e = getenv("DMD_AV1_SYNTHETIC_SHOW");
+-    return e && (!strcmp(e, "1") || !strcmp(e, "true") ||
+-                 !strcmp(e, "on"));
+-}
+-
+-static bool
+-tva_av1_inline_show_existing(void)
+-{
+-    return true;
+-}
+-
+ static bool
+ tva_av1_strict_pending(void)
+ {
+@@ -4331,36 +4315,17 @@ tva_av1_send_picture(struct tva_codec *c, struct tva_av1_picture *pic,
+         goto fail;
+     unit_len += n;
+ 
+-    const bool hidden = !pic->picture.pic_info_fields.bits.show_frame;
+-    const bool abandoned = pic->original && hidden && !pic->refresh_frame_flags;
+-    const bool inline_output = pic->original && hidden && !abandoned;
+-    if (inline_output) {
+-        const uint8_t slot = (uint8_t)__builtin_ctz(pic->refresh_frame_flags);
+-        n = dmd_av1_build_show_existing(slot, unit + unit_len,
+-                                        unit_cap - unit_len);
+-        if (!n)
+-            goto fail;
+-        unit_len += n;
+-    }
+     if (pic->pending) {
+-        /* Which submitted unit produces this picture's output: its own, unless
+-         * it went out as the encoder wrote it - hidden - and the
+-         * show_existing_frame appended to that same unit is what the decoder
+-         * presents.  A rebuilt picture is submitted shown, so it produces its
+-         * own output and needs no second unit. */
+-        const uint64_t output_unit = c->next_unit + 1 + (inline_output ? 1 : 0);
++        /* The output this picture produces is the unit it goes out as.  A rebuilt
++         * picture is submitted shown and is that unit; a picture the client wrote
++         * itself carries its own show_frame, so it is forwarded as it is - hidden
++         * pictures of the encoder's own stream produce no output buffer, and
++         * nothing is invented to make them produce one. */
++        const uint64_t output_unit = c->next_unit + 1;
+         if (output_unit > UINT32_MAX)
+             goto fail;
+         mtx_lock(&c->pend_mutex);
+-        if (abandoned) {
+-            /* On seek Chrome can discard the remaining reference map.  This
+-             * hidden picture has no known display slot. */
+-            pic->pending->failed = true;
+-            pic->pending->ready = true;
+-            u_cnd_monotonic_broadcast(&c->pend_cond);
+-        } else {
+-            pic->pending->unit_seq = (uint32_t)output_unit;
+-        }
++        pic->pending->unit_seq = (uint32_t)output_unit;
+         mtx_unlock(&c->pend_mutex);
+     }
+ 
+@@ -4410,11 +4375,10 @@ tva_av1_send_pending(struct tva_codec *c)
+ }
+ 
+ /* Apply the refresh of the picture that closed the last temporal unit, now that
+- * a map names the slots it fills.  A picture that refreshes nothing, a key
+- * frame (whose mask the decoder infers as all eight) and the client's own OBUs,
+- * which carried the mask themselves, need no second submission - only the
+- * bridge's view of the slots, which is what tva_av1_note_refresh() keeps for the
+- * headers it rebuilds afterwards. */
++ * a map names the slots it fills.  A picture that refreshes nothing and a key
++ * frame (whose mask the decoder infers as all eight) need no second submission -
++ * only the bridge's view of the slots, which is what tva_av1_note_refresh()
++ * keeps for the headers it rebuilds afterwards. */
+ static int
+ tva_av1_apply_held(struct tva_codec *c, uint8_t mask)
+ {
+@@ -4424,7 +4388,7 @@ tva_av1_apply_held(struct tva_codec *c, uint8_t mask)
+ 
+     mtx_lock(&c->av1_mutex);
+     held->refresh_frame_flags = mask;
+-    if (!mask || held->original || key)
++    if (!mask || key)
+         tva_av1_note_refresh(c, held);
+     else
+         ret = tva_av1_send_picture(c, held, true);
+@@ -4441,7 +4405,10 @@ tva_av1_apply_held(struct tva_codec *c, uint8_t mask)
+  * map).  Holding the picture for the map therefore costs one picture per drain
+  * interval - the frame is only flushed end-to-end after that timer - so it goes
+  * out now without a refresh, and the refresh is applied by
+- * tva_av1_apply_held() as soon as the map names it. */
++ * tva_av1_apply_held() as soon as the map names it.
++ *
++ * A picture that carries the client's own OBUs needs none of that: its refresh
++ * is in the bitstream the client gave, so it is forwarded and forgotten. */
+ static int
+ tva_av1_send_shown(struct tva_codec *c)
+ {
+@@ -4456,13 +4423,18 @@ tva_av1_send_shown(struct tva_codec *c)
+     c->av1_held = frame->pictures[frame->picture_count - 1];
+     memset(&frame->pictures[frame->picture_count - 1], 0, sizeof(c->av1_held));
+     frame->picture_count--;
+-    c->av1_held_valid = true;
+ 
+     ret = tva_av1_send_pending(c);
+     if (!ret)
+         ret = tva_av1_send_picture(c, &c->av1_held, false);
+-    if (!ret)
+-        c->av1_held.pending = NULL;    /* its output is claimed here */
++    if (!ret) {
++        if (c->av1_held.original)
++            tva_av1_held_clear(c);
++        else {
++            c->av1_held.pending = NULL;    /* its output is claimed here */
++            c->av1_held_valid = true;
++        }
++    }
+     mtx_unlock(&c->av1_mutex);
+     return ret;
+ }
+@@ -5059,14 +5031,13 @@ hevc_csd_done:
+         current->sequence = include_sequence;
+ 
+         /* Hidden AV1 frames normally update the decoder's reference state but
+-         * do not produce an output buffer.  In hidden-output mode the
+-         * reconstructed stream marks them as shown, so reserve a fence-less
+-         * entry for each one and let the reader pair repeated output frames
+-         * with the entries sharing this temporal-unit sequence number. */
++         * do not produce an output buffer.  A rebuilt picture is submitted
++         * shown and does produce one; a picture that carries the client's own
++         * OBUs produces an output exactly when the stream shows it, because it
++         * goes out as the client wrote it. */
+         struct tva_fence *fence = NULL;
+-        if (show_frame || tva_av1_output_hidden() ||
+-            tva_av1_synthetic_show_existing() ||
+-            tva_av1_inline_show_existing()) {
++        const bool outputs = show_frame || !current->original;
++        if (outputs) {
+             fence = CALLOC_STRUCT(tva_fence);
+             if (!fence) {
+                 tva_av1_pending_clear(frame);
+@@ -5123,26 +5094,18 @@ hevc_csd_done:
+                   current->original ? " client-obus" : " rebuilt",
+                   show_frame ? " output" : " hidden");
+ 
+-        if (picture && picture->out_fence &&
+-            (show_frame || tva_av1_output_hidden() ||
+-             tva_av1_synthetic_show_existing() ||
+-             tva_av1_inline_show_existing())) {
++        if (picture && picture->out_fence && outputs) {
+             if (*picture->out_fence)
+                 tva_codec_destroy_fence(codec, *picture->out_fence);
+             *picture->out_fence = (struct pipe_fence_handle *)fence;
+         } else if (picture && picture->out_fence) {
+-            /* A hidden frame has no corresponding output in the normal mode.
+-             * Keep the historical fence-less behaviour there; in
+-             * hidden-output mode it receives the regular fence above so an
+-             * export of a later show_existing_frame surface waits for the
+-             * reference copy. */
++            /* The encoder's own hidden picture has no output to wait for, so it
++             * has no fence either. */
+             if (*picture->out_fence)
+                 tva_codec_destroy_fence(codec, *picture->out_fence);
+             *picture->out_fence = NULL;
+         }
+-        if (show_frame || tva_av1_output_hidden() ||
+-            tva_av1_synthetic_show_existing() ||
+-            tva_av1_inline_show_existing())
++        if (outputs)
+             last_vcl = pending && pending->unit_seq ? pending->unit_seq :
+                        (uint32_t)(c->next_unit + 1);
+ 
+@@ -5800,11 +5763,10 @@ tva_pipe_create_video_codec(struct pipe_context *context,
+     c->base.fence_wait = tva_codec_fence_wait;
+     c->base.destroy_fence = tva_codec_destroy_fence;
+ 
+-    TVA_TRACE("codec ready encoder=%d pipeline=%u strict=%d hidden=%d synthetic=%d inline=%d shm=%d",
++    TVA_TRACE("codec ready encoder=%d pipeline=%u strict=%d hidden=%d shm=%d",
+               encoder,
+               c->pipeline_depth, c->strict_pending,
+-              tva_av1_output_hidden(), tva_av1_synthetic_show_existing(),
+-              tva_av1_inline_show_existing(), cfg.want_shm);
++              tva_av1_output_hidden(), cfg.want_shm);
+     return &c->base;
+ }
+ 
