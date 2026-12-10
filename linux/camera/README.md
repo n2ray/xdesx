@@ -1,35 +1,66 @@
 # The phone's cameras in the built-in Ubuntu
 
-`xdesk-camera.c` publishes two PipeWire nodes, **Phone back camera** and **Phone front camera** (`Video/Source`,
-`media.role=Camera`; the front one has the higher priority, so it is the default). XDesk's `LinuxCamera.java` opens a
-camera only while a Linux program streams it. The protocol is described at the top of `xdesk-camera.c`. CI builds the
-publisher (`release.yml`, job `guest-caret`), and the app writes it to `/usr/local/bin/xdesk-camera`.
-`xdesk-session --audio` starts it after PipeWire.
+The cameras are **V4L2 capture devices** of the guest: `/dev/video0`, `/dev/video1`, … one per camera the phone has.
+Chrome, Firefox, OBS, cheese and `ffmpeg -f v4l2` open them the way they open any webcam — no flag, no preload, no
+per-program configuration.
 
-Formats: NV12, I420 and YUY2 at 1280x720 and 640x480, 30 fps, each offered as fixed values. Pictures of any other
-shape are fitted with black bars. They are turned upright for the way the phone's screen is turned when the frame is
-taken.
+Two halves, and neither knows V4L2 in the other's place:
+
+- **Burrow** (`src/video.c` of n2ray/burrow) makes the node look like one: it is in `/dev`'s listing, `stat()` calls
+  it a character device of the video major (81), an open is answered with a memfd that is the device's buffer ring,
+  and every ioctl of type `'V'` goes to the camera service instead of the kernel. `mmap()` and `poll()` are the
+  kernel's own, and `VIDIOC_DQBUF` is where a program waits for a frame, as it would with a camera.
+- **`xdesk-camera.c`** (this directory) answers that V4L2 — which cameras exist, their names, formats and sizes, the
+  buffers, the frames — and owns the phone: it connects to XDesk (`LinuxCamera.java`) at `/tmp/xdesk-camera.sock`,
+  says `start` only while a program streams a node, and copies the frames the app produces into the ring. Burrow
+  reaches it at `/tmp/xdesk-video.sock`. Both protocols are documented at the top of `xdesk-camera.c`.
+
+The whole chain: `Burrow --RPC-- xdesk-camera --socket-- XDesk -- CameraManager -- Android`.
+
+## Which cameras
+
+Enumerated on the phone at run time, by XDesk: `CameraManager.getCameraIdList()`, and the availability callback for
+one plugged in or out while the desktop runs. One node per camera, in the phone's own order, named by its facing:
+
+| facing   | name                   |
+|----------|------------------------|
+| back     | Phone back camera      |
+| front    | Phone front camera     |
+| external | USB camera             |
+
+Cameras that share a facing are numbered (`Phone back camera 1`, `Phone back camera 2`). A phone with one camera,
+three, or a USB camera on a hub works alike; a phone with none shows the guest no `/dev/video*` at all. Each camera's
+sizes come from its own `StreamConfigurationMap`, up to 1080p, with 1280x720 first when it has it.
+
+`/sys/class/video4linux` is written by XDesk too (one entry per camera, with the kernel's `name`, `index`, `dev`,
+`uevent` and `subsystem`) and bound there by the session, for the tools that enumerate by sysfs; `xdesk-camera` also
+writes the udev properties (`/run/udev/data/c81:N`: `ID_V4L_CAPABILITIES=:capture:`) for the ones that enumerate by
+udev — GStreamer's device provider, PipeWire's v4l2 monitor. `/dev`'s own listing gets the nodes from Burrow.
+
+Formats: **NV12** and **YUYV**, the two a browser takes without converting, at 30 fps. A size the camera does not
+have is made by fitting the picture into it with black bars; the picture is turned upright for the way the phone's
+screen is turned when the frame is taken, and the camera writes to the GPU when it can (`CameraGl`), so the HAL does
+no CPU conversion.
 
 ## Programs
 
-- **Chrome / Chromium**: use the camera portal (xdg-desktop-portal; its gtk backend provides the Access part it
-  needs) with `--enable-features=WebRtcPipeWireCamera`, which xdesk-session adds to every flag set it writes.
-- **Firefox**: uses the camera portal too. xdesk-session sets `media.webrtc.camera.allow-pipewire` when it finds a
-  Firefox under /usr/lib or /opt. Firefox is not in the image, so this is untested.
-- **V4L2 programs** (best effort): only through `pw-v4l2 <program>`. pw-v4l2 opens `/dev/video0` and up, so a program
-  that tries those names works with the default format: `pw-v4l2 ffmpeg -f v4l2 -i /dev/video0 …` was tested with no
-  `-input_format`. A program that lists `/dev` to find cameras (as `v4l2-ctl --list-devices` does) finds nothing,
-  because the guest's `/dev` is Android's and cannot be listed. There is no `/dev/video*` node for programs that run
-  without the preload.
+- **Chrome / Chromium**: enumerates `/dev` (media/capture/video/linux), so the nodes come from Burrow's listing;
+  nothing to enable. `xdesk-session` passes `--no-sandbox` alone.
+- **Firefox**: same path (libwebrtc's V4L2 capture); nothing to enable.
+- **OBS, cheese, `ffmpeg -f v4l2 -i /dev/video0 …`, `v4l2-ctl`**: open the node directly.
+- One program streams a camera at a time (`VIDIOC_STREAMON` on a camera another program streams is `EBUSY`, as with a
+  camera of its own). The camera is off whenever nothing streams.
 
 ## Testing without the app
 
-`fake-phone.py SOCKET ROTATION` stands in for XDesk and sends an NV21 test pattern whose top-left is white and
-top-right red. In an isolated PipeWire (a private `XDG_RUNTIME_DIR`, `XDG_STATE_HOME`, and a `PIPEWIRE_CONFIG_DIR`
-holding copies of `/usr/share/pipewire/*.conf`, so XDesk's FIFOs are not touched):
+`fake-phone.py SOCKET ROTATION [WIDTH HEIGHT]` stands in for XDesk: it announces two cameras and sends an NV21 test
+pattern whose top-left quarter is white and top-right red. In the guest, with the service started by the session:
 
-    pipewire & wireplumber & ./xdesk-camera $XDG_RUNTIME_DIR/cam.sock &
-    python3 fake-phone.py $XDG_RUNTIME_DIR/cam.sock 90 &
-    pw-v4l2 ffmpeg -f v4l2 -i /dev/video0 -frames:v 1 -update 1 one.png
+    python3 fake-phone.py /tmp/xdesk-camera.sock 90 &
+    ffmpeg -f v4l2 -i /dev/video0 -frames:v 1 -update 1 one.png
 
-`webcam-test.html` lists the cameras, opens the default one and shows it.
+Burrow's own test of this is `tests/v4l2/` in the Burrow tree: `lab.sh` runs the real `xdesk-camera` against
+`phone.py` (a fake phone) and a V4L2 client through Burrow, on the arm64 Linux VM, and checks the listing, `stat()`,
+every call Chrome makes, both ways the app sends frames, a second streamer, and a camera plugged in mid-session.
+
+`webcam-test.html` lists the cameras and shows one, in a browser.

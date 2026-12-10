@@ -80,9 +80,7 @@ if [ "$1" = --audio ]; then
                 pactl move-sink-input "$i" @DEFAULT_SINK@ 2>/dev/null
             done
         done </dev/null >/dev/null 2>&1 &
-    # The phone's cameras as PipeWire cameras (linux/camera/xdesk-camera.c; XDesk's LinuxCamera connects to its socket
-    # /tmp/xdesk-camera.sock and opens a camera only while a program streams it). It ends with this PipeWire
-    [ -x /usr/local/bin/xdesk-camera ] && /usr/local/bin/xdesk-camera >/tmp/xdesk-camera.log 2>&1 </dev/null &
+    # The phone's cameras are V4L2 devices (/dev/video0 and up), started below and outside this block: no PipeWire.
     exit 0
 fi
 # D-Bus needs a machine id; the image has none of its own
@@ -147,9 +145,8 @@ export MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_S
 # /etc/environment for logins, which this session does not read)
 
 # Debian's Chromium reads this (apt install chromium): --no-sandbox, since the container has no namespaces for its
-# sandbox, and WebRtcPipeWireCamera, which is how the phone's cameras reach it (xdesk-camera, "--audio" below). One
-# --enable-features list only (Chromium reads just one of the files here), and nothing about the GPU: that is the
-# session's environment above and the system's drivers (xdesk-gpu, linux/hwvideo).
+# sandbox. Nothing about the GPU: that is the session's environment above and the system's drivers (xdesk-gpu,
+# linux/hwvideo). The phone's cameras need no flag either: they are V4L2 devices of the guest (/dev/video0 and up).
 if [ "$1" != --user ]; then
 # The GPU bundle is the vendor Vulkan runtime, and only that: a Turnip session exports nothing of it. A vendor session's
 # environment (its ICD, the WSI layer, libhybris, the loader path) comes from xdesx-gpu-env; the GL and the VA-API driver
@@ -159,14 +156,11 @@ if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
 fi
 mkdir -p /etc/chromium.d
 cat >/etc/chromium.d/xdesk <<'EOF'
-# Written by XDesk at every start (/usr/local/bin/xdesk-session)
-export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --no-sandbox --enable-features=WebRtcPipeWireCamera"
+# Written by XDesk at every start (/usr/local/bin/xdesk-session): the container has no namespaces for Chrome's
+# sandbox, and the phone's cameras are V4L2 devices (/dev/video0, Burrow and xdesk-camera), which Chrome uses by
+# itself: no flag for them.
+export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --no-sandbox"
 EOF
-# The phone's cameras reach browsers through PipeWire's camera portal (xdesk-camera, "--audio" below): Chrome and
-# Chromium need WebRtcPipeWireCamera (in every --enable-features list here: only one of them counts), Firefox this pref
-for d in /usr/lib/firefox/defaults/pref /usr/lib/firefox-esr/defaults/pref /opt/firefox/defaults/pref; do
-    [ -d "$d" ] && echo 'pref("media.webrtc.camera.allow-pipewire", true);' >"$d/xdesk-camera.js"
-done
 # Hardware video decoding (linux/hwvideo says how it is installed): libva's driver in its own directory is a symlink
 # into the system Mesa's libgallium - the driver the desktop draws with - and hands the stream to the app's MediaCodec
 # service (termux-va, started by the app; it listens on /tmp/termux-va/termux-va.sock, where the driver looks by
@@ -325,4 +319,10 @@ case "$dpi" in
 esac
 # The desktop (the app starts it with the session's DISPLAY and, later, the screen's size): XFCE's session, its panel
 # and the window manager. One session per system — the app ends a running app session before it starts this one.
+# The phone's cameras as /dev/video* for every program (linux/camera, and Burrow's video.c): this service answers
+# their V4L2, the app opens a camera only while a program streams it, and the nodes are there whether the session
+# has sound or not. It comes before the programs; a service of a session that is over finds its socket gone (the
+# app clears the guest's /tmp) and ends, so each session starts its own.
+[ -x /usr/local/bin/xdesk-camera ] && /usr/local/bin/xdesk-camera >/tmp/xdesk-camera.log 2>&1 </dev/null &
+
 exec dbus-launch --exit-with-session sh -c '/bin/sh /usr/local/bin/xdesk-session --audio; exec startxfce4'

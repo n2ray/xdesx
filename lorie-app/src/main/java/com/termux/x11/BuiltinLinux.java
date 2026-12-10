@@ -1040,7 +1040,8 @@ final class BuiltinLinux {
         writeAsset("xdesk-launch");
         writeAsset("xdesx-immodules.cache");
         writeAsset("xdesx-accessible-caret");
-        // The phone's cameras in PipeWire (linux/camera, LinuxCamera): compiled by CI (release.yml), not in the tree
+        // The phone's cameras, as V4L2 devices of the guest (linux/camera, LinuxCamera): compiled by CI (release.yml),
+        // not in the tree
         try {
             writeAsset("xdesk-camera");
         } catch (java.io.FileNotFoundException e) {
@@ -1334,6 +1335,12 @@ final class BuiltinLinux {
             // APT stages absolute links to guest archives here before calling dpkg --recursive.
             cmd.add("-B"); cmd.add(new File(desktop, "linux-tmp").getPath() + ":/tmp");
             cmd.add("-b"); cmd.add(new File(desktop, "tmp/.X11-unix").getPath() + ":/tmp/.X11-unix");
+            // The phone's cameras in /sys, as the kernel has them: LinuxCamera writes an entry per camera (the name,
+            // the device number, the uevent), and Burrow makes the nodes themselves - /dev/video0 and up. -B: the
+            // links in the entries are guest paths.
+            File video = new File(desktop, "linux-tmp/" + VideoTree.DIRECTORY);
+            video.mkdirs();
+            cmd.add("-B"); cmd.add(video.getPath() + ":/sys/class/video4linux");
         }
         cmd.add("-w"); cmd.add("/root");
         cmd.add("--");
