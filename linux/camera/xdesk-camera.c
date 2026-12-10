@@ -635,6 +635,10 @@ static struct session *session_open(int node)
     if (next_id > 999999) next_id = 1;
     s->node = node;
     s->pending = -1;
+    /* No ring yet. Not 0, which is a descriptor like any other: ring_make() closes the session's old ring, and with 0
+     * it closed the service's own stdin, then every later memfd came back as 0 as well - so each session's ring was
+     * the same descriptor, and the one a program had mapped was the one another session truncated. */
+    s->ring = -1;
     s->width = cameras[node].count ? cameras[node].sizes[0].width : 1280;
     s->height = cameras[node].count ? cameras[node].sizes[0].height : 720;
     s->format = V4L2_PIX_FMT_NV12;
