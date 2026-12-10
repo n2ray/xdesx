@@ -76,6 +76,18 @@ function race(p, ms, what) {
     const d = await race(navigator.mediaDevices.enumerateDevices(), 15000, 'enumerate');
     send('enumerate ' + d.length);
     for (const x of d) send('dev ' + x.kind + ' ' + (x.label || '(no label)'));
+    /* And each camera by its own device id: a browser that lists two cameras has to open the one that was asked for -
+     * the back one too, and while the other is still alive, as a page that switches camera does. A device whose
+     * answers make the browser take the second camera for the first fails here and nowhere else. */
+    for (const x of d.filter(y => y.kind === 'videoinput')) {
+      try {
+        const s = await race(navigator.mediaDevices.getUserMedia({video: {deviceId: {exact: x.deviceId}}}),
+                             20000, 'by device id');
+        send('byid ' + (x.label || '(no label)') + ' granted');
+        s.getTracks().forEach(t => t.stop());
+        await new Promise(r => setTimeout(r, 800));
+      } catch (e) { send('byid ' + (x.label || '(no label)') + ' ' + e.name + ': ' + e.message); }
+    }
   } catch (e) { send('enumerateERR ' + e.message); }
   send('done ' + (navigator.userAgent.indexOf('Firefox') >= 0 ? 'firefox' : 'chrome'));
 })();
@@ -190,10 +202,11 @@ fi
 
 # ---- c) and d) the browsers --------------------------------------------------------------------------------------
 judge() {   # judge <what> <lines-file>
-    local what=$1 lines=$2 front back mic
+    local what=$1 lines=$2 front back mic byid
     front=$(grep -c '^dev videoinput Phone front camera' "$lines")
     back=$(grep -c '^dev videoinput Phone back camera' "$lines")
     mic=$(grep -c '^dev audioinput Phone microphone' "$lines")
+    byid=$(grep -c '^byid Phone .* camera.* granted' "$lines" || true)
     if [ "$front" -ge 1 ] && [ "$back" -ge 1 ] && [ "$mic" -ge 1 ]; then
         pass "$what lists the microphone and both cameras ($(grep -m1 '^granted audio' "$lines"))"
     else
@@ -201,6 +214,12 @@ judge() {   # judge <what> <lines-file>
         # What it said, whole: a camera that was not granted says why there (NotReadableError: another app has it,
         # NotFoundError: it was never listed, NotAllowedError: nobody answered the prompt, a timeout of our own).
         sed 's/^/     /' "$lines"
+    fi
+    # And each of them opens when it is the one asked for: the switch a person makes between the front and the back.
+    if [ "${byid:-0}" -ge 2 ]; then
+        pass "$what opens each camera by its own device id ($(grep '^byid ' "$lines" | tr '\n' ';' | sed 's/;$//; s/;/; /g'))"
+    else
+        fail "$what opened ${byid:-0}/2 cameras by their device id: $(grep '^byid ' "$lines" | tr '\n' ';' | sed 's/;$//; s/;/; /g')"
     fi
 }
 
