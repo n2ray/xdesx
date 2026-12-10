@@ -369,8 +369,20 @@ cat >"$work/req.c" <<'REQ'
  * to the ROOT with SubstructureRedirectMask|SubstructureNotifyMask, source indication 1 — after releasing the implicit
  * grab that the button press gave this client, which a window manager needs before it can grab the pointer itself.
  *
- * Prints "start WxH+X+Y", "end WxH+X+Y", the states the window manager reports, and one verdict: MOVE ok|no,
- * RESIZE ok|no, FULLSCREEN ok|no, MAXIMIZE ok|no. Puts the pointer back where it was.
+ * The press is inside the window, two pixels from the edge it is asked to drag: that is where a toolkit's own resize
+ * handle is, and it is the only way the request is the client's own. A press *outside* the window belongs to whichever
+ * client is there (on a desktop with Steam and Chrome open, they are), and the implicit grab that press gives *that*
+ * client is one the window manager cannot take — its own grab then fails and the request does nothing. A press that
+ * reaches nobody at all (the desktop itself) is no better: the window manager has then not seen the press, its clock is
+ * older than the press's, and its grab fails with GrabInvalidTime. Either way the round 79 item on the phone was
+ * measuring the desktop under the pointer, not the window manager: an empty Xvfb has nothing under the edge, a real
+ * desktop always has something.
+ *
+ * Prints "start WxH+X+Y", where the press went ("press X,Y in the window|outside the window"), who holds the pointer
+ * once the client released it and once the window manager has it ("grab ... free|held"), where the pointer actually is
+ * after the motions ("pointer X,Y moved|did not move"), "end WxH+X+Y", the states the window manager reports, and one
+ * verdict: MOVE ok|no, RESIZE ok|no, FULLSCREEN ok|no, MAXIMIZE ok|no — with the layer named when it is "no".
+ * Puts the pointer back where it was.
  */
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
@@ -415,6 +427,27 @@ static void send(const char *type, long l0, long l1, long l2, long l3, long l4) 
     XSync(d, False);
 }
 
+/* Who holds the pointer? A client can only take it if no one holds it, so a grab that succeeds means nobody does: while
+ * the window manager is dragging, this is what says its grab is in place and events can reach it. */
+static const char *grab_holder(void) {
+    int s = XGrabPointer(d, root, False, 0, GrabModeAsync, GrabModeAsync, None, None, CurrentTime);
+    if (s == GrabSuccess) {
+        XUngrabPointer(d, CurrentTime);
+        XSync(d, False);
+        return "free";
+    }
+    return (s == AlreadyGrabbed) ? "held" : "unavailable";
+}
+
+/* Where the pointer is, after the motions: a server that does not move it (XTEST with nothing behind it, a warp that is
+ * a no-op) leaves the window manager with no delta to apply, however well its grab works. */
+static void pointer_at(int *x, int *y) {
+    Window r, c;
+    int wx, wy;
+    unsigned int m;
+    XQueryPointer(d, root, &r, &c, x, y, &wx, &wy, &m);
+}
+
 /* Every EWMH request a client makes travels as a ClientMessage to the ROOT window with an event mask on it, which the
  * server delivers to the clients that selected that mask there (the window manager selects SubstructureRedirect). A server
  * that does not deliver such messages leaves every request below silently unanswered, so this is measured on its own: this
@@ -457,6 +490,8 @@ int main(int argc, char **argv) {
     Window rr, cc;
     int wx, wy;
     unsigned int mask;
+    const char *grab_press = NULL, *grab_request = NULL;   /* who held the pointer at each step, for the verdict */
+    int pointer_moved = -1;
 
     d = XOpenDisplay(NULL);
     if (!d) { printf("nodisplay\n"); return 2; }
@@ -497,33 +532,48 @@ int main(int argc, char **argv) {
 
     if (!strcmp(what, "move") || !strcmp(what, "resize")) {
 #ifdef HAVE_XTEST
-        int dir, sx, sy, dx, dy;
+        int dir, sx, sy, dx, dy, px, py;
+        /* Inside the window, two pixels from the edge being dragged: a toolkit's own resize handle is there, and the
+         * press has to be this client's own. */
+        int l = gx + 2, r = gx + gw - 3, t = gy + 2, b = gy + gh - 3;
+        int cx = gx + gw / 2, cy = gy + gh / 2;
+        /* The direction numbers are EWMH's (_NET_WM_MOVERESIZE_SIZE_*): 0 top-left, 1 top, 2 top-right, 3 right,
+         * 4 bottom-right, 5 bottom, 6 bottom-left, 7 left, 8 move. */
         if (!strcmp(what, "move"))           { dir = 8; sx = gx + 100; sy = gy + 15; dx = 140; dy = 90; }
-        else if (!strcmp(edge, "left"))      { dir = 1; sx = gx;       sy = gy + H / 2; dx = -80; dy = 0; }
-        else if (!strcmp(edge, "right"))     { dir = 2; sx = gx + W;   sy = gy + H / 2; dx = 80;  dy = 0; }
-        else if (!strcmp(edge, "top"))       { dir = 3; sx = gx + W/2; sy = gy;         dx = 0;   dy = -60; }
-        else if (!strcmp(edge, "bottom"))    { dir = 4; sx = gx + W/2; sy = gy + H;     dx = 0;   dy = 60; }
-        else if (!strcmp(edge, "topleft"))   { dir = 0; sx = gx;       sy = gy;         dx = -60; dy = -60; }
-        else if (!strcmp(edge, "topright"))  { dir = 5; sx = gx + W;   sy = gy;         dx = 60;  dy = -60; }
-        else if (!strcmp(edge, "bottomleft")){ dir = 6; sx = gx;       sy = gy + H;     dx = -60; dy = 60; }
-        else                                 { dir = 7; sx = gx + W;   sy = gy + H;     dx = 60;  dy = 60; }
+        else if (!strcmp(edge, "left"))      { dir = 7; sx = l;  sy = cy; dx = -80; dy = 0; }
+        else if (!strcmp(edge, "right"))     { dir = 3; sx = r;  sy = cy; dx = 80;  dy = 0; }
+        else if (!strcmp(edge, "top"))       { dir = 1; sx = cx; sy = t;  dx = 0;   dy = -60; }
+        else if (!strcmp(edge, "bottom"))    { dir = 5; sx = cx; sy = b;  dx = 0;   dy = 60; }
+        else if (!strcmp(edge, "topleft"))   { dir = 0; sx = l;  sy = t;  dx = -60; dy = -60; }
+        else if (!strcmp(edge, "topright"))  { dir = 2; sx = r;  sy = t;  dx = 60;  dy = -60; }
+        else if (!strcmp(edge, "bottomleft")){ dir = 6; sx = l;  sy = b;  dx = -60; dy = 60; }
+        else                                 { dir = 4; sx = r;  sy = b;  dx = 60;  dy = 60; }
 
         XTestFakeMotionEvent(d, DefaultScreen(d), sx, sy, CurrentTime);
         XSync(d, False);
         usleep(80000);
+        printf("press %d,%d%s\n", sx, sy,
+               (sx >= gx && sx < gx + gw && sy >= gy && sy < gy + gh) ? " in the window" : " outside the window");
         XTestFakeButtonEvent(d, 1, True, CurrentTime);
         XSync(d, False);
         usleep(80000);
         XUngrabPointer(d, CurrentTime);      /* the implicit grab from that press: GTK, Chromium and SDL all do this */
         XSync(d, False);
+        grab_press = grab_holder();
+        printf("grab after the client released it: %s\n", grab_press);
         send("_NET_WM_MOVERESIZE", sx, sy, dir, 1, 1);
         usleep(300000);                      /* the window manager takes the pointer over here */
+        grab_request = grab_holder();
+        printf("grab once the window manager drags: %s\n", grab_request);
         XTestFakeMotionEvent(d, DefaultScreen(d), sx + dx / 2, sy + dy / 2, CurrentTime);
         XSync(d, False);
         usleep(150000);
         XTestFakeMotionEvent(d, DefaultScreen(d), sx + dx, sy + dy, CurrentTime);
         XSync(d, False);
         usleep(150000);
+        pointer_at(&px, &py);
+        pointer_moved = (px != sx || py != sy);
+        printf("pointer %d,%d %s\n", px, py, pointer_moved ? "moved" : "did not move");
         XTestFakeButtonEvent(d, 1, False, CurrentTime);
         XSync(d, False);
         usleep(400000);
@@ -559,10 +609,23 @@ int main(int argc, char **argv) {
             printf("\n");
             XFree(data);
         }
-        if (!strcmp(what, "move"))
-            printf("MOVE %s\n", (nx == gx && ny == gy) ? "no" : "ok");
-        else if (!strcmp(what, "resize"))
-            printf("RESIZE %s\n", (nw == gw && nh == gh) ? "no" : "ok");
+        if (!strcmp(what, "move") || !strcmp(what, "resize")) {
+            int done = !strcmp(what, "move") ? (nx != gx || ny != gy) : (nw != gw || nh != gh);
+            /* Which layer left it undone, in the order the steps happen: the pointer never became the window
+             * manager's (some client still held the press), the server never moved it, or the manager had both and
+             * did nothing with them. */
+            const char *why = "";
+            if (!done && grab_press && strcmp(grab_press, "free") != 0)
+                why = ": the pointer was still held when the request was sent — nobody released the press grab, so "
+                      "the window manager's own grab could not take over";
+            else if (!done && grab_request && strcmp(grab_request, "held") != 0)
+                why = ": the window manager never took the pointer";
+            else if (!done && pointer_moved == 0)
+                why = ": the window manager took the pointer and the server never moved it";
+            else if (!done)
+                why = ": the window manager had the pointer, the pointer moved, and nothing followed";
+            printf("%s %s%s\n", strcmp(what, "move") ? "RESIZE" : "MOVE", done ? "ok" : "no", why);
+        }
         else if (!strcmp(what, "fullscreen")) {
             int sw = DisplayWidth(d, DefaultScreen(d)), sh = DisplayHeight(d, DefaultScreen(d));
             printf("FULLSCREEN %s\n", (nw >= sw - 8 && nh >= sh - 8) ? "ok" : "no");
@@ -797,13 +860,25 @@ if [ -n "$req" ]; then
         *noxtest*) note "no libxtst, so the drag test could not press a mouse button (apt install libxtst-dev)" ;;
         *) note "the move request printed: $(printf '%s' "$r" | tr '\n' ' ')" ;;
     esac
-    r=$("$req" resize right 2>&1)
-    case $r in
-        *"RESIZE ok"*) pass "a window that draws its own title bar can be resized: _NET_WM_MOVERESIZE(size) changed it" ;;
-        *"RESIZE no"*) fail "a window that draws its own title bar cannot be resized by its edges: _NET_WM_MOVERESIZE
+    bad=
+    r=
+    for edge in left right top bottom topleft topright bottomleft bottomright; do
+        r=$("$req" resize "$edge" 2>&1)
+        case $r in
+            *"RESIZE ok"*) ;;
+            *noxtest*) bad=noxtest; break ;;
+            *) bad=$edge; break ;;
+        esac
+    done
+    case $bad in
+        "")
+            pass "a window that draws its own title bar can be resized by all eight edges: _NET_WM_MOVERESIZE(size)
+     changed it" ;;
+        noxtest)
+            note "no libxtst, so the resize test could not press a mouse button" ;;
+        *)
+            fail "a window that draws its own title bar cannot be resized by its $bad edge: _NET_WM_MOVERESIZE
      (size) did nothing ($(printf '%s' "$r" | tr '\n' ' '))" ;;
-        *noxtest*) note "no libxtst, so the resize test could not press a mouse button" ;;
-        *) note "the resize request printed: $(printf '%s' "$r" | tr '\n' ' ')" ;;
     esac
     r=$("$req" fullscreen 2>&1)
     case $r in
