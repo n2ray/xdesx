@@ -27,8 +27,10 @@
 #      only, no derived image can become a texture, so the bridge refuses the derive there before the client builds an
 #      image it cannot have; VLC plays in software and this is a NOTE with the reason, not a FAIL.  The verdict comes
 #      from VLC's own -vv log and its exit code - see i) below.
-#   j) The session's outputs: every connected output is lit. A run with only the phone's panel has not verified the
-#      1.0 bar's external display, so it says so as MANUAL - and a run in one session kind says the other was not run.
+#   j) The session's outputs: every connected output is lit, and the display the desktop is drawn on is the external
+#      one - the app's own answer (_XDESX_TARGET_DISPLAY), because the X server has one output whichever Android display
+#      hosts it. A run with only the phone's own screen has not verified the 1.0 bar's external display, so it says so
+#      as MANUAL - and a run in one session kind says the other was not run.
 #
 # A tool the check needs, or a question it could not ask, is a NOTE by hand and a FAIL in the gate (all.sh sets
 # XDESK_CHECK_GATE=1 and installs the tools): a check that skips its own assertion has proved nothing. What only a
@@ -403,8 +405,11 @@ else
     fi
 fi
 
-# j) The outputs. The 1.0 bar is "both Vulkan drivers and an external display", so a screen that is connected and dark
-#    is a FAIL, and a run that had only one output puts the second screen in the summary as MANUAL - never as a pass.
+# j) The outputs. The 1.0 bar is "both Vulkan drivers and an external display". A screen that is connected and dark is a
+#    FAIL. Which display the desktop is actually drawn on, one output or not, only the app knows (TargetDisplay: the
+#    phone's own screen, also the virtual one it presents the desktop in on the phone, or a monitor), and the X server
+#    publishes its answer on the root as _XDESX_TARGET_DISPLAY (lorieConfigureNotify, next to _XDESX_FRAME_CAP). A run
+#    on the phone's own screen has not verified the bar and says so as MANUAL - never as a pass.
 echo
 echo "j) the outputs"
 if [ -z "$display" ]; then
@@ -423,8 +428,20 @@ else
     else
         pass "j) every connected output is lit: $(printf '%s\n' "$outputs" | awk '/^[^ ]+ connected/ {print $1}' | tr '\n' ' ')"
     fi
-    if [ "$connected" -lt 2 ]; then
-        manual "j) the external display was not verified: one output is connected, plug one in and rerun (x11-xserver-utils has xrandr)"
+    if ! need xprop "j) xprop is missing (sudo apt install x11-utils): which display the desktop is on was not read"; then
+        :
+    else
+        target=$(timeout 20 xprop -root -notype _XDESX_TARGET_DISPLAY 2>/dev/null | sed -n 's/^_XDESX_TARGET_DISPLAY = //p' | tr -d '"')
+        case "$target" in
+            external)
+                pass "j) the desktop is on an external display (XDesk's own answer: _XDESX_TARGET_DISPLAY=external)" ;;
+            builtin)
+                manual "j) the desktop is on the phone's own screen: the 1.0 bar's external display was not verified - plug one in and rerun" ;;
+            "")
+                unmet "j) the root has no _XDESX_TARGET_DISPLAY: the app has not said which display the desktop is on" ;;
+            *)
+                unmet "j) _XDESX_TARGET_DISPLAY is \"$target\", which this check does not know: which display the desktop is on was not read" ;;
+        esac
     fi
 fi
 if [ "$vendor_session" -eq 0 ]; then

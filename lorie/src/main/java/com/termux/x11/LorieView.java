@@ -605,8 +605,24 @@ public class LorieView extends SurfaceView implements InputStub {
         return displayId == cappedDisplay && cap > 0 ? Math.min(rate, cap) : rate;
     }
 
+    /**
+     * Which Android displays are screens of their own, as the app decides it: TargetDisplay.isReal in XDesk, set once
+     * at start (XdesxApp). This module has no TargetDisplay, and guessing here is what named the phone's own screen
+     * "external": the phone shows the desktop in a virtual display of its own (setPhoneOutput below), which is neither
+     * the built-in display nor a monitor.
+     */
+    public static java.util.function.Predicate<Display> realDisplay = d -> false;
+
+    /** The name of the X output: the kind of display the desktop is drawn on, which is also what the server publishes
+     *  as _XDESX_TARGET_DISPLAY for the desktop's own checks (linux/check/display-check.sh j). Android is the only side
+     *  that knows - the X server has one output whichever display hosts it. */
+    private String outputName(Display d) {
+        if (d == null || d.getDisplayId() == Display.DEFAULT_DISPLAY) return "builtin";
+        // Samsung DeX presents the app on an external display, whichever kind of display Android reports for it
+        return SamsungDexUtils.checkDeXEnabled(activity) || realDisplay.test(d) ? "external" : "builtin";
+    }
+
     private void sendWindowChange() {
-        String name;
         // The rate the surface asked for, not the current one: when this runs the panel may still be at 60 Hz before the
         // vote takes effect, and the X server would then pace itself at 60 for good. Its ticks follow the real screen.
         Display d = getDisplay();
@@ -617,16 +633,9 @@ public class LorieView extends SurfaceView implements InputStub {
         int hidden = hiddenFramerate;
         if (hidden > 0 && hidden < framerate) framerate = frameCap = hidden;
 
-        if (getDisplay() == null || getDisplay().getDisplayId() == Display.DEFAULT_DISPLAY)
-            name = "builtin";
-        else if (SamsungDexUtils.checkDeXEnabled(activity))
-            name = "dex";
-        else
-            name = "external";
-
         // XDesk: the X screen's DPI goes along with its size (DISPLAY.md §4.1); 0 keeps what the X server has
         int dpi = activity.prefs != null ? activity.prefs.xdeskDpi.get() : 0;
-        sendWindowChange(mNativeContext, p.x, p.y, framerate, frameCap, dpi, name);
+        sendWindowChange(mNativeContext, p.x, p.y, framerate, frameCap, dpi, outputName(d));
     }
 
     @Keep
