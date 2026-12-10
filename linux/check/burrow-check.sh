@@ -238,8 +238,8 @@ else
         [ -d "$suite" ] || suite_created=1
         mkdir -p "$suite" && cp -a "$src"/. "$suite"/ 2>/dev/null
         echo "   tests from $src"
-    elif [ -n "${suite:-}" ] && [ -d "$suite" ]; then
-        echo "   tests already at $suite"
+    elif [ -n "${suite:-}" ] && [ "$(cat "$suite/.commit" 2>/dev/null)" = "$tests_commit" ]; then
+        echo "   tests already at $suite ($tests_commit)"
     else
         url="https://codeload.github.com/n2ray/burrow/tar.gz/$tests_commit"
         fetch=; command -v curl >/dev/null && fetch="curl -sSfL"; [ -z "$fetch" ] && command -v wget >/dev/null && fetch="wget -qO-"
@@ -250,7 +250,7 @@ else
             echo "   fetching n2ray/burrow@$tests_commit"
             mkdir -p "$work/fetch" && if $fetch "$url" | tar xz -C "$work/fetch" --strip-components=1 2>/dev/null; then
                 [ -d "$suite" ] || suite_created=1
-                mkdir -p "$suite" && cp -a "$work/fetch/tests"/. "$suite"/
+                rm -rf "$suite" && mkdir -p "$suite" && cp -a "$work/fetch/tests"/. "$suite"/ && echo "$tests_commit" >"$suite/.commit"
             else
                 note "c) could not fetch the suite (offline?): copy n2ray/burrow tests/ to $suite"
                 suite=
