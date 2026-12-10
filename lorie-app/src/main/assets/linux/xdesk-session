@@ -56,6 +56,10 @@ if [ "$1" = --audio ]; then
     # for room before every period, so the guest's graph runs at the DAC's rate (linux/audio). The device creates its
     # sockets itself, and there is none of an earlier session: the app ended that one, so the app connects to this one.
     [ -x /usr/local/bin/xdesk-audiod ] && /usr/local/bin/xdesk-audiod >/tmp/xdesk-audiod.log 2>&1 </dev/null &
+    # The phone's cameras as /dev/video* for every program (linux/camera, and Burrow's video.c): this service answers
+    # their V4L2, the app opens a camera only while a program streams it. Started here, with the session's other
+    # devices: this part runs in every kind of session (the app's desktop and the full XFCE one alike).
+    [ -x /usr/local/bin/xdesk-camera ] && /usr/local/bin/xdesk-camera >/tmp/xdesk-camera.log 2>&1 </dev/null &
     # A program's stream left on no sink plays into nothing: Steam's per-game audio group (made under PipeWire only)
     # lost CS's stream on its second start and WirePlumber never linked it. To the default. (The microphone needs no
     # watcher: xdesk-audiod owns that source and asks the app for the microphone while a program records from it.)
@@ -305,10 +309,5 @@ case "$dpi" in
 esac
 # The desktop (the app starts it with the session's DISPLAY and, later, the screen's size): XFCE's session, its panel
 # and the window manager. One session per system — the app ends a running app session before it starts this one.
-# The phone's cameras as /dev/video* for every program (linux/camera, and Burrow's video.c): this service answers
-# their V4L2, the app opens a camera only while a program streams it, and the nodes are there whether the session
-# has sound or not. It comes before the programs; a service of a session that is over finds its socket gone (the
-# app clears the guest's /tmp) and ends, so each session starts its own.
-[ -x /usr/local/bin/xdesk-camera ] && /usr/local/bin/xdesk-camera >/tmp/xdesk-camera.log 2>&1 </dev/null &
 
 exec dbus-launch --exit-with-session sh -c '/bin/sh /usr/local/bin/xdesk-session --audio; exec startxfce4'
