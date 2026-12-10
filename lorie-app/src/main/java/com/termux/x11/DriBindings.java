@@ -26,27 +26,29 @@ import java.util.concurrent.TimeUnit;
  * the app's own storage is the only place both the app and the guest can read, and Android's /dev and /sys are not writable.
  * So they are prepared here, once, by assets/linux/prepare-dri.sh: an empty /dev/dri/renderD128 for the directory listing
  * (the more specific binding opens the real device), and a small sysfs tree in the shape the kernel's PCI devices have -
- * the device in the PCI bus tree, and /sys/dev/char/226:128 and the DRM class link as links to it. The tree is cached
- * under the app's files, keyed by the identity in it.
+ * the device in the PCI bus tree, and the DRM class link as a link to it. The tree is cached under the app's files,
+ * keyed by the identity in it. The node's number, /sys/dev/char/226:128, goes into the session's own char tree, which
+ * the cameras name theirs in too (CharTree): the kernel keeps one directory of them for the whole system.
  *
  * The identity is the one thing here that can be wrong without being broken: Chrome compares the device libdrm reports
  * against the GPU its own scan found, so the two have to be the same numbers. 5143:0001 is Qualcomm, no Adreno entry in
  * Chrome's blocklists matches it on Linux - and if a future build reports something else, the identity is a file, not a
  * build: ~/.config/burrow/dri-pci-id, "VVVV:DDDD".
  *
- * The facade replaces /dev/dri, /sys/class/drm, /sys/bus/pci and /sys/dev/char for the session it is added to: a phone
- * has one GPU, and a session is either drawing on it through XDesk's stack or not using it at all.
+ * The facade replaces /dev/dri, /sys/class/drm and /sys/bus/pci for the session it is added to: a phone has one GPU,
+ * and a session is either drawing on it through XDesk's stack or not using it at all.
  */
 final class DriBindings {
     /** What Chrome's GPU scan and libdrm both see; Qualcomm, and a device id that is nobody's blocklist entry. */
     private static final String DEFAULT_IDENTITY = "5143:0001";
     /** Bumped when the tree's shape changes: an older tree under the same name would not be rebuilt. */
-    private static final String TREE_VERSION = "dri-v2-";
+    private static final String TREE_VERSION = "dri-v3-";
+    /** The render node, in the PCI tree this facade builds: the device, and the name libdrm knows it by. */
+    private static final String NODE = "/sys/bus/pci/devices/0000:00:00.0/drm/renderD128";
     /** The tree's pieces that have to be there for the bindings to mean anything. */
     private static final String[] REQUIRED = {
             "dev/dri/renderD128",
             "sys/bus/pci/devices/0000:00:00.0/uevent",
-            "sys/dev/char/226:128",
             "sys/class/drm/renderD128",
     };
 
@@ -63,7 +65,7 @@ final class DriBindings {
     }
 
     /** The bindings for the faceted node: its files, the render node on KGSL, and the sysfs views underneath them. */
-    static synchronized void add(List<String> cmd, File storage, File home, InputStream script)
+    static synchronized void add(List<String> cmd, File storage, File home, InputStream script, CharTree chars)
             throws IOException, InterruptedException {
         String identity = configuredIdentity(home);
         File tree = new File(storage, TREE_VERSION + identity.replace(':', '-'));
@@ -72,12 +74,14 @@ final class DriBindings {
         cmd.add("-b"); cmd.add(new File(tree, "dev/dri").getPath() + ":/dev/dri");
         // The binding that opens the phone's GPU; the file under dev/dri only makes the name appear in the listing.
         cmd.add("-b"); cmd.add("/dev/kgsl-3d0:/dev/dri/renderD128");
-        // -B, not -b: the links in this tree are guest paths, which are only right once resolved inside the guest. Three
-        // colon-free roots: a binding's guest path cannot hold the ':' the device's own names have (/sys/dev/char/226:128,
-        // /sys/bus/pci/devices/0000:00:00.0), because HOST:GUEST is split at the first one.
-        for (String path : new String[] {"/sys/bus/pci", "/sys/dev/char", "/sys/class/drm"}) {
+        // -B, not -b: the links in this tree are guest paths, which are only right once resolved inside the guest. Two
+        // colon-free roots: a binding's guest path cannot hold the ':' the device's own names have
+        // (/sys/bus/pci/devices/0000:00:00.0), because HOST:GUEST is split at the first one.
+        for (String path : new String[] {"/sys/bus/pci", "/sys/class/drm"}) {
             cmd.add("-B"); cmd.add(new File(tree, path.substring(1)).getPath() + ":" + path);
         }
+        // The name a program that holds the node finds it by: its number, in the session's /sys/dev/char.
+        chars.put(226, 128, NODE);
     }
 
     private static String configuredIdentity(File home) throws IOException {

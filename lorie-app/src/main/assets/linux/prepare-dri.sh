@@ -18,12 +18,14 @@
 #       drm/renderD128/{dev,uevent}          226:128 - the name libdrm looks a render node up by
 #       drm/renderD128/device -> /sys/bus/pci/devices/0000:00:00.0
 #       drm/renderD128/subsystem -> /sys/class/drm
-#   sys/dev/char/226:128                     -> the render node (drmNodeIsDRM and the fd lookups stat this)
 #   sys/class/drm/renderD128                 -> the render node
 #
-# The links are absolute guest paths, which is what makes one tree serve all three names: a Burrow binding's guest path
-# cannot hold the ':' the device's own name has, so /sys/bus/pci, /sys/dev/char and /sys/class/drm are the only paths
-# bound, and every link names the device by a guest path that is bound.
+# /sys/dev/char/226:128, the number a program that holds the node finds it by, is not made here: it goes into the
+# session's own char tree, where the cameras name theirs (CharTree, DriBindings.add()).
+#
+# The links are absolute guest paths, which is what makes one tree serve all the names: a Burrow binding's guest path
+# cannot hold the ':' the device's own name has, so /sys/bus/pci and /sys/class/drm are the only paths bound, and every
+# link names the device by a guest path that is bound.
 set -eu
 
 if [ "$#" -ne 3 ]; then
@@ -44,7 +46,7 @@ node=$pci_device/drm/renderD128
 
 umask 022
 mkdir "$tree"
-mkdir -p "$tree/dev/dri" "$tree/sys/bus/pci/devices" "$tree$node" "$tree/sys/dev/char" "$tree/sys/class/drm"
+mkdir -p "$tree/dev/dri" "$tree/sys/bus/pci/devices" "$tree$node" "$tree/sys/class/drm"
 
 # The name, for readdir; the device comes from the binding on this path.
 : > "$tree/dev/dri/renderD128"
@@ -64,5 +66,4 @@ printf 'MAJOR=226\nMINOR=128\nDEVNAME=dri/renderD128\n' > "$tree$node/uevent"
 ln -s /sys/bus/pci "$pci/subsystem"
 ln -s "$pci_device" "$tree$node/device"
 ln -s /sys/class/drm "$tree$node/subsystem"
-ln -s "$node" "$tree/sys/dev/char/226:128"
 ln -s "$node" "$tree/sys/class/drm/renderD128"

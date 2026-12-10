@@ -1306,14 +1306,22 @@ final class BuiltinLinux {
         // external files directory here can wait on removable media before the app even starts.
         boolean launchClient = "/usr/local/bin/xdesk-launch".equals(script);
         File shared = launchClient ? null : XdesxFiles.sharedRoot(c);
+        // The character devices this session presents, by the number a program that holds one stats: the GPU's node
+        // (DriBindings) and the cameras (VideoTree) each name theirs in the session's own directory, and it is bound
+        // whole, because a binding's guest path cannot hold the ':' /sys/dev/char's names have. In the session's /tmp,
+        // which the guest has at once: a camera plugged in while the desktop runs is named there as it appears.
+        CharTree chars = new CharTree(desktop != null ? new File(desktop, "linux-tmp") : new File(rootfs, "tmp"));
         // The phone's GPU where a Linux program looks for one: /dev/dri/renderD128 and the sysfs tree that makes it a
         // PCI display device (DriBindings), whichever Vulkan driver the session draws with: finding the GPU is not
         // drawing with it, and libpci (xdesk-core's Depends) makes Chrome's GPU process exit when /sys/bus/pci cannot be
         // read. The vendor driver's probe and a launch client (which only writes to the session's FIFO) need no node.
         boolean vendorProbe = desktop != null && VENDOR_PROBE.equals(script);
+        if (!launchClient && !vendorProbe) {
+            cmd.add("-B"); cmd.add(chars.directory().getPath() + ":/sys/dev/char");
+        }
         if (!launchClient && !vendorProbe && DriBindings.phoneGpu()) {
             try (InputStream dri = c.getAssets().open("linux/prepare-dri.sh")) {
-                DriBindings.add(cmd, base, home, dri);
+                DriBindings.add(cmd, base, home, dri, chars);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException("GPU node preparation interrupted", e);
