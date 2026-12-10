@@ -75,7 +75,10 @@ class App:
 
     def recv_msg(self):
         kind, param = struct.unpack("<II", self.recv_exact(8))
-        payload = self.recv_exact(param) if param else b""
+        # Only HELLO and PCM carry a payload; MIC's param is its state (0/1). Reading a length there pulls one byte
+        # out of the next message and every message after it is noise - the device then waits for a credit that
+        # never comes (linux/audio/README.md).
+        payload = self.recv_exact(param) if kind in (MSG_HELLO, MSG_PCM) and param else b""
         return kind, param, payload
 
     # ---- microphone -----------------------------------------------------------------------------------
