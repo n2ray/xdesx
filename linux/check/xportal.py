@@ -82,8 +82,14 @@ def main(argv):
     connection = Gio.bus_get_sync(Gio.BusType.SESSION, None)
 
     options = {"handle_token": GLib.Variant("s", TOKEN), "multiple": GLib.Variant("b", False)}
-    reply = call(connection, PORTAL_PATH, "org.freedesktop.portal.FileChooser", "OpenFile",
-                 GLib.Variant("(ssa{sv})", ("", "Open", options)))
+    try:
+        reply = call(connection, PORTAL_PATH, "org.freedesktop.portal.FileChooser", "OpenFile",
+                     GLib.Variant("(ssa{sv})", ("", "Open", options)))
+    except GLib.Error as error:
+        # In the portal's own words: no portal on the bus, no FileChooser on it, or an option it refuses.
+        print("openfile=refused: %s" % " ".join(error.message.split()))
+        print("verdict=the portal did not take a request")
+        return 1
     handle = reply.unpack()[0]
     request = Request(connection, handle)
     print("request=%s" % handle)
