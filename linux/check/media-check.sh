@@ -28,6 +28,15 @@ if [ ! -t 1 ]; then red=; green=; yellow=; plain=; fi
 pass() { echo "${green}PASS${plain} $*"; }
 fail() { echo "${red}FAIL${plain} $*"; failures=$((failures + 1)); }
 note() { echo "${yellow}NOTE${plain} $*"; notes=$((notes + 1)); }
+# What only a human can judge: printed so the suite's table says "not verified" instead of counting it as a pass.
+manual() { echo "MANUAL $*"; }
+# A tool this check needs. In the gate (XDESK_CHECK_GATE=1, all.sh installs them) its absence is a FAIL: a check that
+# skips its own assertion has proved nothing. By hand it is a NOTE with the package to install.
+need() {
+    command -v "$1" >/dev/null 2>&1 && return 0
+    if [ "${XDESK_CHECK_GATE:-0}" = 1 ]; then fail "$2"; else note "$2"; fi
+    return 1
+}
 
 cleanup() {
     [ -n "$server" ] && kill "$server" 2>/dev/null
@@ -122,7 +131,7 @@ else
     fail "b) /sys/class/video4linux has no camera: xdesk-camera is not running, or the app has no camera to offer"
 fi
 if [ -e /dev/video0 ]; then
-    pass "b) /dev/video0 exists, and stat() calls it a character device ($(stat -c '%F %t:%T' /dev/video0 2>/dev/null))"
+    pass "b) /dev/video0 exists"
 else
     fail "b) no /dev/video0: a program that opens one finds no camera"
 fi
@@ -136,7 +145,7 @@ if [ -e /dev/video0 ]; then
         *) fail "b) /dev/video0 is $(stat -c '%F %t:%T' /dev/video0 2>/dev/null), not a character device of the video major (81)" ;;
     esac
 else
-    fail "b) no /dev/video0: a program that opens one finds no camera"
+    fail "b) no /dev/video0 to stat: a program that opens one finds no camera"
 fi
 listed=$(ls /dev 2>/dev/null | grep '^video' | tr '\n' ' ')
 if [ -n "$listed" ]; then
@@ -157,7 +166,7 @@ if [ -n "$sysfs" ] && [ "$(printf '%x:%x' "${sysfs%%:*}" "${sysfs##*:}")" = "$(s
 else
     fail "b) sysfs says '${sysfs:-nothing}' for video0, stat() says '$(stat -c '%t:%T' /dev/video0 2>/dev/null)': a browser reads one and opens the other"
 fi
-if command -v v4l2-ctl >/dev/null 2>&1; then
+if need v4l2-ctl "b) no v4l2-ctl (sudo apt install v4l-utils): the device's own answers are unchecked"; then
     info=$(timeout 10 v4l2-ctl -d /dev/video0 --info 2>&1)
     case $info in
         *"Phone back camera"*) pass "b) v4l2-ctl reads the back camera: $(echo "$info" | grep -m1 'Card type')" ;;
@@ -168,20 +177,15 @@ if command -v v4l2-ctl >/dev/null 2>&1; then
         *"NV12"*|*"YUYV"*) pass "b) v4l2-ctl lists the formats a browser takes" ;;
         *) fail "b) v4l2-ctl --list-formats: $(echo "$fmts" | head -2 | tr '\n' ' ')" ;;
     esac
-else
-    note "b) no v4l2-ctl (apt install v4l-utils): the device's own answers are unchecked"
 fi
-if command -v ffmpeg >/dev/null 2>&1; then
-    # A raw file has no extension to name its format by, so the format is said: -f rawvideo. Five frames is what the
-    # must-have asks for, and the device's own format comes out as it is (a browser converts them itself).
+if need ffmpeg "b) no ffmpeg (sudo apt install ffmpeg): no frame was read through V4L2"; then
+    # A raw file has no extension to name its format by, so the format is said: -f rawvideo.
     if timeout 30 ffmpeg -loglevel error -f v4l2 -i /dev/video0 -frames:v 5 -f rawvideo -y "$work/camera.raw" \
             2>"$work/camera.log" && [ -s "$work/camera.raw" ]; then
         pass "b) ffmpeg -f v4l2 took five frames from /dev/video0 ($(stat -c %s "$work/camera.raw") bytes)"
     else
         fail "b) ffmpeg -f v4l2 could not read /dev/video0: $(head -3 "$work/camera.log" | tr '\n' ' ')"
     fi
-else
-    note "b) no ffmpeg (apt install ffmpeg): no frame was read through V4L2"
 fi
 
 # ---- c) and d) the browsers --------------------------------------------------------------------------------------
@@ -232,10 +236,10 @@ if [ -x /usr/bin/google-chrome-stable ]; then
     browser "c" /usr/bin/google-chrome-stable --headless=new --use-fake-ui-for-media-stream \
         --user-data-dir="$work/chrome-data" "$url"
 else
-    note "c) no Google Chrome installed: sudo apt install google-chrome-stable"
+    need google-chrome-stable "c) no Google Chrome at /usr/bin/google-chrome-stable (xdesk-core installs it): the browser was not asked"
 fi
 
-if command -v firefox >/dev/null 2>&1; then
+if need firefox "d) no Firefox (sudo apt install firefox): the second browser was not asked"; then
     mkdir -p "$work/firefox-profile"
     echo 'user_pref("media.navigator.permission.disabled", true);' >"$work/firefox-profile/user.js"
     # Firefox on Linux has two camera backends, and the PipeWire one gives a placeholder at best in this guest: PipeWire
@@ -254,9 +258,9 @@ if command -v firefox >/dev/null 2>&1; then
         fresh=$(find "$d" -name '*.extra' -newermt '-10 minutes' 2>/dev/null | head -1)
         [ -n "$fresh" ] && note "d) Firefox wrote a crash report just now: $fresh ($(grep -o '"MozCrashReason":"[^"]*"' "$fresh"))"
     done
-else
-    note "d) no Firefox installed: sudo apt install firefox"
 fi
+
+manual "the picture itself: colour, upright, not mirrored, above 720p (a human opens linux/camera/webcam-test.html)"
 
 echo
 if [ "$failures" -eq 0 ]; then

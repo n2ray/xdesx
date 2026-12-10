@@ -14,6 +14,8 @@ pass=0 fail=0 notes=0
 ok()   { printf 'PASS  %s\n' "$*"; pass=$((pass + 1)); }
 bad()  { printf 'FAIL  %s\n' "$*"; fail=$((fail + 1)); }
 note() { printf 'NOTE  %s\n' "$*"; notes=$((notes + 1)); }
+# What only a human can judge: the gate's table lists it as "not verified", never as a pass.
+manual() { printf 'MANUAL %s\n' "$*"; }
 group() { printf '\n-- %s\n' "$*"; }
 
 # Milliseconds a command takes, or -1 when it did not finish in @1 seconds; its output in $out.
@@ -237,6 +239,9 @@ fi
 
 group "h) nothing of the app's is reachable from the guest"
 app_ports='47150 7892 5555'
+if ! command -v ss >/dev/null 2>&1; then
+    bad "ss is missing: the guest's own listeners were not listed, so nothing about the app's ports was proved"
+fi
 open=$(ss -ltn 2>/dev/null | awk 'NR>1 {print $4}')
 found=
 for p in $app_ports; do
@@ -244,7 +249,7 @@ for p in $app_ports; do
 done
 if [ -n "$found" ]; then
     bad "a guest socket listens on the app's port(s):$found"
-else
+elif command -v ss >/dev/null 2>&1; then
     ok "no guest listener on the app's ports ($app_ports)"
 fi
 # A connection to them is what matters, and Burrow refuses it (trap.c, app_loopback_port()).
@@ -255,6 +260,8 @@ for p in $app_ports; do
         else
             ok "127.0.0.1:$p refuses the guest, as it must"
         fi
+    else
+        bad "curl is missing: the guest's connect to the app's ports was not tried (sudo apt install curl)"
     fi
 done
 if command -v ss >/dev/null 2>&1; then
@@ -263,6 +270,10 @@ if command -v ss >/dev/null 2>&1; then
         note "ports listening on every address: $wide (allowed: $port with the LAN switch on)"
     fi
 fi
+
+manual "a) resolv.conf follows the active network within 5 s (a VPN's DNS and search domains too): change the network and rerun - this run only read the file"
+manual "g) the bind policy from another host: with the LAN switch on, ssh from a computer to the phone's address; with it off, it must be refused"
+manual "the panel's network and SSH rows (addresses, gateway, proxy state) and a key login added in the app (a human)"
 
 printf '\n%d passed, %d failed, %d notes\n' "$pass" "$fail" "$notes"
 exit "$fail"

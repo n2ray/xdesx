@@ -34,6 +34,11 @@ if [ ! -t 1 ]; then red=; green=; yellow=; plain=; fi
 pass() { echo "${green}PASS${plain} $*"; }
 fail() { echo "${red}FAIL${plain} $*"; failures=$((failures + 1)); }
 note() { echo "${yellow}NOTE${plain} $*"; notes=$((notes + 1)); }
+# What only a human can judge: the gate's table lists it as "not verified".
+manual() { echo "MANUAL $*"; }
+# A question this check could not ask (a missing tool, a portal that did not answer): a NOTE by hand, a FAIL in the
+# gate - a check that skipped its own assertion has proved nothing.
+unmet() { if [ "${XDESK_CHECK_GATE:-0}" = 1 ]; then fail "$*"; else note "$*"; fi; }
 evidence() { [ "$verbose" = 1 ] && sed -e 's/^/     /' "$@" ; return 0; }
 
 cleanup() { rm -rf "$work"; }
@@ -48,9 +53,14 @@ echo
 
 windows() { xwininfo -root -tree 2>/dev/null | awk '/^     0x/ {print $1}' | sort; }
 
+for tool in xwininfo xprop gdbus gio; do
+    command -v "$tool" >/dev/null 2>&1 ||
+        unmet "x11-utils and libglib2.0-bin are needed here: $tool is missing (sudo apt install x11-utils libglib2.0-bin)"
+done
+
 # --- a) a file dialog through the portal --------------------------------------------------------------------------
 if ! command -v gdbus >/dev/null 2>&1; then
-    note "a) gdbus is not installed, so the portal cannot be asked from here"
+    unmet "a) gdbus is missing (sudo apt install libglib2.0-bin), so the portal cannot be asked from here"
 else
     windows >"$work/before"
     if reply=$(gdbus call --session --dest org.freedesktop.portal.Desktop \
@@ -92,7 +102,7 @@ else
             fi
         fi
     else
-        note "a) the portal could not be asked: $(head -2 "$work/portal.err" | tr '\n' ' ')"
+        fail "a) the portal could not be asked: $(head -2 "$work/portal.err" | tr '\n' ' ')"
     fi
 fi
 
@@ -157,7 +167,7 @@ done
 if command -v ffmpeg >/dev/null 2>&1; then
     note "c) a frame, and the camera off again once nothing streams, need a program that streams: ffmpeg -f v4l2 -i /dev/video0 (media-check takes five frames)"
 else
-    note "c) no ffmpeg here (apt install ffmpeg): no frame was read through the device (the picture is the human check)"
+    unmet "c) no ffmpeg (sudo apt install ffmpeg): no frame was read through the device"
 fi
 
 # --- d) clipboard, 64 KiB -----------------------------------------------------------------------------------------
@@ -196,10 +206,12 @@ else
     fail "e) no thermal zone is readable in the guest: throttling stays invisible, and 1.0 wants it in the panel and in a file here"
 fi
 
-# --- f) what only adb can see -------------------------------------------------------------------------------------
-note "f) notification listener bound:        adb -s 100.87.29.44:5555 shell dumpsys notification | grep -A3 -i xdesx"
-note "f) battery the panel must match:       adb -s 100.87.29.44:5555 shell dumpsys battery | grep -E 'level|status|AC powered'"
-note "f) Android windows in the desktop:     adb -s 100.87.29.44:5555 shell dumpsys display | grep -i xdesx"
+# --- f) what no script can see ------------------------------------------------------------------------------------
+manual "f) the notification listener bound:  adb -s 100.87.29.44:5555 shell dumpsys notification | grep -A3 -i xdesx"
+manual "f) battery the panel must match:     adb -s 100.87.29.44:5555 shell dumpsys battery | grep -E 'level|status|AC powered'"
+manual "f) Android windows in the desktop:  adb -s 100.87.29.44:5555 shell dumpsys display | grep -i xdesx"
+manual "the camera's picture: colour, upright, not mirrored; and a notification after a reboot (a human)"
+manual "two Android apps open as two windows with their titles; closing one leaves one (a human)"
 
 echo
 if [ "$failures" -eq 0 ]; then

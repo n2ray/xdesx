@@ -35,6 +35,10 @@ if [ ! -t 1 ]; then red=; green=; yellow=; plain=; fi
 pass() { echo "${green}PASS${plain} $*"; }
 fail() { echo "${red}FAIL${plain} $*"; failures=$((failures + 1)); }
 note() { echo "${yellow}NOTE${plain} $*"; notes=$((notes + 1)); }
+# What only a human can judge: the gate's table lists it as "not verified".
+manual() { echo "MANUAL $*"; }
+# A question this check could not ask: a NOTE by hand, a FAIL in the gate (all.sh sets XDESK_CHECK_GATE=1).
+unmet() { if [ "${XDESK_CHECK_GATE:-0}" = 1 ]; then fail "$*"; else note "$*"; fi; }
 evidence() { [ "$verbose" = 1 ] && sed -e 's/^/     /' "$@" ; return 0; }
 
 cleanup() {
@@ -70,7 +74,7 @@ if python3 "$probe" devices >"$devices" 2>"$work/devices.err"; then
     fi
     evidence "$devices"
 else
-    note "a) the device list could not be read: $(head -1 "$work/devices.err")"
+    unmet "a) the device list could not be read: $(head -1 "$work/devices.err")"
 fi
 
 # --- b) the keyboard map ------------------------------------------------------------------------------------------
@@ -113,7 +117,7 @@ if [ -s "$work/keymap" ]; then
     fi
     evidence "$work/keymap"
 else
-    note "b) xmodmap -pke answered nothing: $(head -1 "$work/keymap.err")"
+    unmet "b) xmodmap -pke answered nothing: $(head -1 "$work/keymap.err") (sudo apt install x11-xserver-utils)"
 fi
 
 # --- c) relative pointer motion ------------------------------------------------------------------------------------
@@ -124,7 +128,7 @@ if delta=$(python3 "$probe" warp 100 0 2>"$work/warp.err"); then
         fail "c) a relative move of 100 px moved the pointer $delta"
     fi
 else
-    note "c) the pointer could not be moved: $(head -1 "$work/warp.err")"
+    unmet "c) the pointer could not be moved: $(head -1 "$work/warp.err")"
 fi
 
 # --- d) the caret tools --------------------------------------------------------------------------------------------
@@ -133,14 +137,16 @@ module=missing
 grep -q 'im-vte-anchor' /usr/local/bin/xdesx-immodules.cache 2>/dev/null && module=present
 if [ ! -x "$caret" ]; then
     fail "d) $caret is not installed, so nothing publishes the caret (the terminal module cache entry is $module)"
+elif [ "$module" != present ]; then
+    fail "d) /usr/local/bin/xdesx-immodules.cache has no im-vte-anchor: the terminal's input method module is not registered (no caret follows there)"
 else
     # The helper listens until something kills it, so 124 is a helper that works. Any other exit is a helper that
-    # stopped, and the line it left says why - the session starts it with the same words in /tmp/xdesx-caret.log.
+    # stopped, and the line it left says why - the session starts it with the same words in /tmp/xdesk-caret.log.
     timeout 6 "$caret" >"$work/caret.out" 2>"$work/caret.err"
     status=$?
     reason=$(grep -v '^$' "$work/caret.err" | tail -1)
     if [ "$status" -eq 124 ]; then
-        pass "d) the terminal module is in the module cache ($module) and xdesx-accessible-caret is listening for caret events (a focused text field is the human check)"
+        pass "d) the terminal module is in the module cache and xdesx-accessible-caret is listening for caret events (a focused text field is the human check)"
     else
         [ -n "$reason" ] || reason=$(grep -v '^$' /tmp/xdesx-caret.log 2>/dev/null | tail -1)
         fail "d) the terminal module is $module, but xdesx-accessible-caret stopped (exit $status): ${reason:-it said nothing}"
@@ -160,15 +166,27 @@ want=$(sha256sum "$text" | cut -d' ' -f1)
 python3 "$probe" clip-write "$text" >"$work/clip-write.log" 2>"$work/clip-write.err" &
 writer=$!
 sleep 2
-start=$(date +%s%N)
-if got=$(python3 "$probe" clip-read 2>"$work/clip-read.err"); then
-    elapsed=$(( ($(date +%s%N) - start) / 1000000 ))
+# Read it three times and keep the fastest: one read pays for a process start and a Python import, and the bar is what
+# a program that reads the clipboard waits for (< 100 ms for 64 KiB). The old check printed the number and passed
+# whatever it was.
+got=
+best=
+for attempt in 1 2 3; do
+    start=$(date +%s%N)
+    one=$(python3 "$probe" clip-read 2>"$work/clip-read.err") || continue
+    took=$(( ($(date +%s%N) - start) / 1000000 ))
+    got=$one
+    if [ -z "$best" ] || [ "$took" -lt "$best" ]; then best=$took; fi
+done
+if [ -n "$got" ]; then
     got_size=${got##* }
     got_hash=${got%% *}
-    if [ "$got_hash" = "$want" ]; then
-        pass "e) $size bytes of text came back unchanged from the CLIPBOARD selection in ${elapsed} ms (1.0 asks for < 100 ms)"
-    else
+    if [ "$got_hash" != "$want" ]; then
         fail "e) the clipboard changed the text: $got_size bytes back of $size, hash $got_hash != $want"
+    elif [ "${best:-9999}" -gt 100 ]; then
+        fail "e) $size bytes came back unchanged but took ${best} ms (1.0 asks for < 100 ms)"
+    else
+        pass "e) $size bytes of text came back unchanged from the CLIPBOARD selection in ${best} ms (1.0 asks for < 100 ms)"
     fi
 else
     fail "e) nothing could be read back from the CLIPBOARD selection: $(head -1 "$work/clip-read.err")"
@@ -179,9 +197,14 @@ if grep -q '^served' "$work/clip-write.log" 2>/dev/null; then
 fi
 evidence "$work/clip-write.log"
 
-# --- f) what only adb can see -------------------------------------------------------------------------------------
-note "f) the phone side, read from the host: adb -s 100.87.29.44:5555 logcat -d | grep -E 'IME: (dropped|connection|raw keys|text through|kept over a restart)'"
-note "f) and the clipboard: adb -s 100.87.29.44:5555 logcat -d -s XDeskShare | tail -20  (one line per copy, never the text)"
+# --- f) what no script can see ------------------------------------------------------------------------------------
+# The phone side needs adb from a computer; the gestures, the IME and the feel need a human. Both are MANUAL: the gate's
+# table says "not verified" rather than counting them as a pass.
+manual "f) the phone side (adb from a computer): adb -s 100.87.29.44:5555 logcat -d | grep -E 'IME: (dropped|connection|raw keys|text through|kept over a restart)'"
+manual "f) the phone's clipboard audit: adb -s 100.87.29.44:5555 logcat -d -s XDeskShare | tail -20 (one line per copy, never the text)"
+manual "every gesture in SHORTCUTS.md §5 (pad, keyboard, Ctrl+Alt) emits its documented action (a human, in the live shell)"
+manual "text input: 500 characters of CJK + emoji + autocorrect through Gboard and fcitx5-android, no loss, no duplication"
+manual "the caret box and the tap/drag latency, haptics, and two-finger inertia (a human in Chrome, Firefox, LibreOffice)"
 
 echo
 if [ "$failures" -eq 0 ]; then

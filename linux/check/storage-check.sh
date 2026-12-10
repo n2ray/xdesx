@@ -14,6 +14,8 @@ pass=0 fail=0 notes=0
 ok()   { printf 'PASS  %s\n' "$*"; pass=$((pass + 1)); }
 bad()  { printf 'FAIL  %s\n' "$*"; fail=$((fail + 1)); }
 note() { printf 'NOTE  %s\n' "$*"; notes=$((notes + 1)); }
+# What only a human can judge: the gate's table lists it as "not verified", never as a pass.
+manual() { printf 'MANUAL %s\n' "$*"; }
 group() { printf '\n-- %s\n' "$*"; }
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/xdesk-storage-check.XXXXXX") || exit 1
@@ -131,6 +133,14 @@ if command -v dpkg >/dev/null 2>&1; then
     else
         note "dpkg -V: $(printf '%s' "$v" | tr '\n' ';')"
     fi
+    audit=$(dpkg --audit 2>&1 | head -3)
+    if [ -z "$audit" ]; then
+        ok "dpkg --audit is empty: no half-configured package, no interrupted install left behind"
+    else
+        bad "dpkg --audit finds work left: $(printf '%s' "$audit" | tr '\n' ' ')"
+    fi
+else
+    bad "dpkg is missing: the install's package state cannot be read"
 fi
 note "git, python3-venv, nodejs and npm are not part of the image: the user installs the tools they want"
 
@@ -156,6 +166,16 @@ printf '      / %.1f GB free, /mnt/xdesx %.1f GB free\n' \
     "$(awk -v b="$(free_bytes /)" 'BEGIN{print b/1e9}')" "$(awk -v b="$(free_bytes /mnt/xdesx)" 'BEGIN{print b/1e9}')"
 if [ -d /mnt/phone ]; then printf '      /mnt/phone %.1f GB free\n' "$(awk -v b="$(free_bytes /mnt/phone)" 'BEGIN{print b/1e9}')"; fi
 ok "free space is readable per volume in the guest (the panel shows the same figures)"
+# 1.0 asks for /dev/shm capped. Uncapped it is the whole data volume, so one program that shares memory (a browser, a
+# build) can fill the phone until the install and every app fail.
+shm_size=$(df -B1 --output=size /dev/shm 2>/dev/null | tail -1 | tr -d ' ')
+if [ -z "$shm_size" ]; then
+    bad "/dev/shm is not there: a program that shares memory has nowhere to put it"
+elif [ "$shm_size" -gt $((4 * 1024 * 1024 * 1024)) ]; then
+    bad "/dev/shm is not capped: $((shm_size / 1000000000)) GB, the whole data volume, so one program can fill the phone"
+else
+    ok "/dev/shm is capped at $((shm_size / 1000000)) MB"
+fi
 note "the install's three-times-the-image guard runs in the app (BuiltinLinux.requireSpace), before anything is unpacked"
 if [ -e /tmp/.X11-unix ] || [ -d /dev/shm ]; then
     stale=$(find /dev/shm -maxdepth 1 -type f -mtime +7 2>/dev/null | wc -l)
@@ -202,11 +222,20 @@ sys.exit(0 if per < 25 else 1)
 PY
     [ $? -eq 0 ] && ok "an absolute stat stays under 25 us (a path-resolution regression would show)" \
         || bad "an absolute stat is slower than 25 us: Burrow's path resolution regressed"
+else
+    bad "python3 is missing: the stat cost was not measured (xdesk-core's Depends carries it)"
 fi
 start=$(date +%s)
 du -s /usr >/dev/null 2>&1
 took=$(( $(date +%s) - start ))
 [ "$took" -lt 30 ] && ok "du -s /usr in ${took}s (under 30)" || bad "du -s /usr took ${took}s: the tree walk regressed"
+
+manual "a 1 GB copy in Thunar with progress and cancel, and a cancel leaving no partial file (a human)"
+manual "saving from LibreOffice into /mnt/xdesx and reopening it in Android's Files (a human, on both sides)"
+manual "Android 'open with' of a file into an Ubuntu app through the share sheet (a human, both sides)"
+manual "uninstalling or resetting the app offers a one-tap export to /mnt/phone and cannot destroy work without it"
+manual "a USB stick unplugged mid-copy, and pulling the power at 3 % during apt (a human with the phone)"
+manual "Chinese folder names in the file chooser (a human)"
 
 printf '\n%d passed, %d failed, %d notes\n' "$pass" "$fail" "$notes"
 exit "$fail"

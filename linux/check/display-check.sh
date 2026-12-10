@@ -25,6 +25,12 @@
 #      only, no derived image can become a texture, so the bridge refuses the derive there before the client builds an
 #      image it cannot have; VLC plays in software and this is a NOTE with the reason, not a FAIL.  The verdict comes
 #      from VLC's own -vv log and its exit code - see i) below.
+#   j) The session's outputs: every connected output is lit. A run with only the phone's panel has not verified the
+#      1.0 bar's external display, so it says so as MANUAL - and a run in one session kind says the other was not run.
+#
+# A tool the check needs, or a question it could not ask, is a NOTE by hand and a FAIL in the gate (all.sh sets
+# XDESK_CHECK_GATE=1 and installs the tools): a check that skips its own assertion has proved nothing. What only a
+# human can judge is printed as a MANUAL line.
 #
 # It installs and changes nothing; it opens windows (mpv, VLC, Firefox-if-asked) and closes them again.
 # Usage: display-check.sh [--with-firefox] [--with-vlc]   (both default to on when the programs and the clip exist)
@@ -52,6 +58,13 @@ if [ ! -t 1 ]; then red=; green=; yellow=; plain=; fi
 pass() { echo "${green}PASS${plain} $*"; }
 fail() { echo "${red}FAIL${plain} $*"; failures=$((failures + 1)); }
 note() { echo "${yellow}NOTE${plain} $*"; }
+# What only a human can judge. In the gate (all.sh) a MANUAL line is "not verified", never a PASS.
+manual() { echo "MANUAL $*"; }
+# An item that could not be measured: a NOTE by hand, a FAIL in the gate, because a check that could not ask its
+# question must not read as a pass.
+unmet() { if [ "${XDESK_CHECK_GATE:-0}" = 1 ]; then fail "$*"; else note "$*"; fi; }
+# A tool this check needs: its absence is a FAIL in the gate, a NOTE with the package to install by hand.
+need() { command -v "$1" >/dev/null 2>&1 && return 0; unmet "$2"; return 1; }
 evidence() { sed -e 's/^/     /' "$@"; }
 
 cleanup() {
@@ -145,6 +158,18 @@ if [ -n "$leftovers" ]; then
 else
     pass "b) the GPU bundle carries no Mesa, and nothing of the facade is left"
 fi
+# The install bar's other half (survey 9.6): exactly one Mesa, recorded in one place, with Ubuntu's pinned so an update
+# cannot put a second one beside it. Asserted here because the record lives in the guest.
+if [ -r /var/lib/xdesk/gpu ] && [ "$(grep -c '^mesa ' /var/lib/xdesk/gpu 2>/dev/null)" = 1 ]; then
+    pass "b) one Mesa recorded in /var/lib/xdesk/gpu: $(sed -n 's/^mesa //p' /var/lib/xdesk/gpu | head -1)"
+else
+    fail "b) /var/lib/xdesk/gpu does not record one Mesa: $(head -2 /var/lib/xdesk/gpu 2>/dev/null | tr '\n' ' ')"
+fi
+if [ -r /etc/apt/preferences.d/xdesk-mesa ]; then
+    pass "b) Ubuntu's Mesa is pinned (/etc/apt/preferences.d/xdesk-mesa): an apt update cannot put a second one back"
+else
+    fail "b) /etc/apt/preferences.d/xdesk-mesa is missing: an apt update may overwrite the pinned driver"
+fi
 if [ "$vendor_session" -eq 1 ]; then
     bundle=${XDESX_GPU_DIR:-}
     if [ -n "$bundle" ] && [ -e "$bundle/vendor.json" ]; then
@@ -163,7 +188,7 @@ echo
 echo "c) OpenGL ES"
 if [ -z "$display" ]; then
     note "c) no DISPLAY: skipped (run this in the desktop's terminal)"
-elif command -v es2_info >/dev/null; then
+elif need es2_info "c) es2_info is missing (sudo apt install mesa-utils): OpenGL ES was not asked"; then
     if timeout 20 es2_info >"$work/es2.log" 2>&1 && grep -qiE '^GL_RENDERER' "$work/es2.log"; then
         pass "c) $(grep -iE '^GL_RENDERER' "$work/es2.log" | head -1)"
         echo "   driver: $(driver_name "$(grep -iE '^GL_RENDERER' "$work/es2.log" | head -1)")"
@@ -171,24 +196,24 @@ elif command -v es2_info >/dev/null; then
         fail "c) es2_info could not create an ES context (a libgallium without GLES):"
         evidence "$work/es2.log" | tail -5
     fi
-else
-    note "c) es2_info is missing: sudo apt install mesa-utils-extra"
 fi
 
 # d) The zink drirc entry, asked in Chrome's name so the answer does not depend on what this run drew.
 echo
 echo "d) the zink drirc entry (Chrome's GPU process)"
-if [ -z "$display" ] || ! command -v glxinfo >/dev/null; then
-    note "d) needs glxinfo and a display: sudo apt install mesa-utils"
-elif [ ! -r /usr/share/drirc.d/00-zink-defaults.conf ]; then
-    fail "d) /usr/share/drirc.d/00-zink-defaults.conf is missing (xdesk-core installs it)"
-else
-    vendor=$(MESA_DRICONF_EXECUTABLE_OVERRIDE=chrome timeout 20 glxinfo -B 2>/dev/null | sed -n 's/^OpenGL vendor string: //p' | head -1)
-    case "$vendor" in
-        *angleisbroken*) pass "d) Mesa reports \"$vendor\" to Chrome: the entry is in effect" ;;
-        "")              note "d) glxinfo answered nothing on $display" ;;
-        *)               fail "d) Mesa reports \"$vendor\" to Chrome, not the drirc entry's vendor: ANGLE can kill the GPU process" ;;
-    esac
+if [ -z "$display" ]; then
+    note "d) no DISPLAY: skipped (run this in the desktop's terminal)"
+elif need glxinfo "d) glxinfo is missing (sudo apt install mesa-utils): the drirc entry was not asked"; then
+    if [ ! -r /usr/share/drirc.d/00-zink-defaults.conf ]; then
+        fail "d) /usr/share/drirc.d/00-zink-defaults.conf is missing (xdesk-core installs it)"
+    else
+        vendor=$(MESA_DRICONF_EXECUTABLE_OVERRIDE=chrome timeout 20 glxinfo -B 2>/dev/null | sed -n 's/^OpenGL vendor string: //p' | head -1)
+        case "$vendor" in
+            *angleisbroken*) pass "d) Mesa reports \"$vendor\" to Chrome: the entry is in effect" ;;
+            "")              fail "d) glxinfo answered nothing on $display: the drirc entry was not read" ;;
+            *)               fail "d) Mesa reports \"$vendor\" to Chrome, not the drirc entry's vendor: ANGLE can kill the GPU process" ;;
+        esac
+    fi
 fi
 
 # e) The renderer is the GPU's.
@@ -198,15 +223,20 @@ if [ -z "$display" ]; then
     note "e) no DISPLAY: skipped"
 else
     renderer=""
+    asked=""
     for program in "eglinfo -B -p x11" "glxinfo -B"; do
         command -v "${program%% *}" >/dev/null || continue
+        asked=$program
         # shellcheck disable=SC2086 # the program and its options above are meant to be split
         timeout 30 $program >"$work/egl.log" 2>&1 || continue
         renderer=$(grep -iE 'renderer' "$work/egl.log" | head -1)
         [ -n "$renderer" ] && break
     done
-    if [ -z "$renderer" ]; then
-        note "e) nothing answered: sudo apt install mesa-utils-extra"
+    if [ -z "$renderer" ] && [ -z "$asked" ]; then
+        fail "e) neither eglinfo nor glxinfo is installed: no renderer was asked (sudo apt install mesa-utils)"
+    elif [ -z "$renderer" ]; then
+        fail "e) $asked answered no renderer on $display: the GL stack said nothing:"
+        evidence "$work/egl.log" | tail -5
     elif echo "$renderer" | grep -qiE 'llvmpipe|softpipe|swrast|software rasterizer'; then
         fail "e) the renderer is the CPU's: $renderer"
     else
@@ -224,8 +254,8 @@ fi
 # f) VA-API: the driver is found with nothing in libva's environment, and the node's own name is what libva asks for.
 echo
 echo "f) VA-API"
-if ! command -v vainfo >/dev/null; then
-    note "f) vainfo is missing: sudo apt install vainfo"
+if [ -z "$(command -v vainfo || true)" ]; then
+    unmet "f) vainfo is missing (sudo apt install vainfo): VA-API was not asked"
 elif [ -z "$display" ]; then
     # libva picks a display of its own to probe and these fail without one; the same calls in the desktop's terminal are
     # what this asserts.
@@ -253,12 +283,12 @@ fi
 # g) mpv: hardware decode, EGL window, and it must not die on the frame's import.
 echo
 echo "g) mpv, 8 s"
-if ! command -v mpv >/dev/null; then
-    note "g) mpv is missing: sudo apt install mpv"
+if [ -z "$(command -v mpv || true)" ]; then
+    unmet "g) mpv is missing (sudo apt install mpv): the decoder was not exercised"
 elif [ -z "$display" ]; then
     note "g) no DISPLAY: skipped"
 elif [ ! -r "$clip" ]; then
-    note "g) no $clip (set XDESK_CLIP)"
+    unmet "g) no $clip (set XDESK_CLIP): the decoder was not exercised (all.sh installs it as ~/cbt/v.mp4)"
 else
     timeout 60 mpv --hwdec=vaapi --vo=gpu --gpu-api=opengl --gpu-context=x11egl --length=8 \
         --msg-level=vd=info,vo=info "$clip" >"$work/mpv.log" 2>&1
@@ -284,8 +314,10 @@ gfxtest=""
 for p in /usr/lib/firefox/gfxtest /opt/firefox/gfxtest /usr/lib/firefox-esr/gfxtest /usr/lib/firefox/glxtest; do
     [ -x "$p" ] && { gfxtest=$p; break; }
 done
-if [ "$with_firefox" -eq 0 ] || [ -z "$gfxtest" ]; then
-    note "h) skipped: no gfxtest (only Firefox packages it) or --without-firefox"
+if [ "$with_firefox" -eq 0 ]; then
+    manual "h) Firefox's EGL/VA-API probe was skipped (--without-firefox)"
+elif [ -z "$gfxtest" ]; then
+    unmet "h) no gfxtest (only the firefox package ships it: sudo apt install firefox): Firefox's probe was not run"
 elif [ -z "$display" ]; then
     note "h) no DISPLAY: skipped"
 else
@@ -323,12 +355,14 @@ fi
 #    left an empty log and a FAIL with no reason in it, which is a check that cannot be answered.
 echo
 echo "i) VLC, 8 s"
-if [ "$with_vlc" -eq 0 ] || ! command -v vlc >/dev/null; then
-    note "i) skipped: no vlc or --without-vlc"
+if [ "$with_vlc" -eq 0 ]; then
+    manual "i) VLC was skipped (--without-vlc)"
+elif [ -z "$(command -v vlc || true)" ]; then
+    unmet "i) vlc is missing (sudo apt install vlc): VLC's converter was not run"
 elif [ -z "$display" ]; then
     note "i) no DISPLAY: skipped"
 elif [ ! -r "$clip" ]; then
-    note "i) no $clip (set XDESK_CLIP)"
+    unmet "i) no $clip (set XDESK_CLIP): VLC was not exercised (all.sh installs it as ~/cbt/v.mp4)"
 else
     DMD_VA_LOG=1 timeout 90 vlc -vv --play-and-exit --run-time=8 "$clip" >"$work/vlc.log" 2>&1
     status=$?
@@ -363,10 +397,47 @@ else
     fi
 fi
 
+# j) The outputs. The 1.0 bar is "both Vulkan drivers and an external display", so a screen that is connected and dark
+#    is a FAIL, and a run that had only one output puts the second screen in the summary as MANUAL - never as a pass.
 echo
-if [ "$failures" -eq 0 ]; then
-    echo "${green}All checks passed.${plain}"
+echo "j) the outputs"
+if [ -z "$display" ]; then
+    note "j) no DISPLAY: skipped"
+elif [ -z "$(command -v xrandr || true)" ]; then
+    unmet "j) xrandr is missing (sudo apt install x11-xserver-utils): the outputs were not listed"
 else
-    echo "${red}$failures check(s) failed.${plain} Run linux/hwvideo/phone-check.sh as well (a)-d): Chrome, mpv, DRI3)."
+    outputs=$(timeout 20 xrandr --query 2>&1)
+    connected=$(printf '%s\n' "$outputs" | awk '/^[^ ]+ connected/ {n++} END {print n+0}')
+    active=$(printf '%s\n' "$outputs" | awk '/^[^ ]+ connected/ && /[0-9]+x[0-9]+\+[0-9-]+\+[0-9-]+/ {n++} END {print n+0}')
+    if [ "$connected" -eq 0 ]; then
+        fail "j) xrandr lists no connected output: the desktop has no screen"
+    elif [ "$active" -lt "$connected" ]; then
+        fail "j) $active of $connected connected output(s) are lit: a screen is connected and dark"
+        printf '%s\n' "$outputs" | grep ' connected' | evidence
+    else
+        pass "j) every connected output is lit: $(printf '%s\n' "$outputs" | awk '/^[^ ]+ connected/ {print $1}' | tr '\n' ' ')"
+    fi
+    if [ "$connected" -lt 2 ]; then
+        manual "j) the external display was not verified: one output is connected, plug one in and rerun (x11-xserver-utils has xrandr)"
+    fi
 fi
-exit "$failures"
+if [ "$vendor_session" -eq 0 ]; then
+    manual "the vendor session (XDESX_VENDOR_VULKAN=1) was not run: this run was the plain one, and 1.0 asks for both drivers"
+else
+    manual "the plain session was not run: this run was the vendor one, and 1.0 asks for both drivers"
+fi
+manual "the picture itself: colour, orientation, sharpness, no tearing, on the phone's screen and on the external one"
+
+echo
+if [ "$failures" -gt 0 ]; then
+    echo "${red}$failures check(s) failed.${plain} Run linux/hwvideo/phone-check.sh as well (a)-d): Chrome, mpv, DRI3)."
+    exit "$failures"
+fi
+if [ -z "$display" ]; then
+    # a) and b) are file and driver facts and hold over SSH; c)-j) are what a display is needed for, and a run that
+    # asserted none of them is not a pass.
+    echo "${yellow}PARTIAL${plain} — no DISPLAY: c)-j) were not asked. Run it in the desktop's terminal for a verdict."
+    exit 3
+fi
+echo "${green}All checks passed.${plain}"
+exit 0
