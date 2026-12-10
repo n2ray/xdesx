@@ -8,7 +8,11 @@
 #      and _NET_WM_BYPASS_COMPOSITOR=1. A window like that which nothing composites shows as an opaque black box: a
 #      32-bit window is drawn uncomposited from its raw pixels, and its transparent parts are then black. The item reads
 #      the window's OWN pixels as well, so a popup whose drawing never reached the window is named as that and not blamed
-#      on the compositor.
+#      on the compositor. Transparency needs three things and each is measured on its own, so a FAIL names the layer: a
+#      depth-32 visual whose RENDER format has an alpha channel (the server's visuals), a server that blends an alpha
+#      source over an opaque destination (the compositor's own path, done here by hand), and a compositor that paints the
+#      window with that alpha instead of as an opaque one (the screen). An opaque pixel is the same in all three, which
+#      is why every one of these items passed while the phone still showed the popup as its raw pixels.
 #   b) a window without WM decorations can be dragged, resized, maximized and made fullscreen through the EWMH requests
 #      such a window makes. A client-side-decorated window (Steam, Chrome without "Use system title bar", GTK4,
 #      Electron) draws its own title bar and asks the window manager to move it (_NET_WM_MOVERESIZE) and to change its
@@ -34,8 +38,10 @@ cat >"$work/probe.c" <<'PROBE'
 /* One file, four jobs, because a desktop check builds it on the machine under test:
 
  *   probe toast        create the window Steam's toasts are (what sdl3 makes of SDL_WINDOW_TRANSPARENT | BORDERLESS |
- *                      ALWAYS_ON_TOP) and draw into it: an opaque dark fill, a translucent red block, an opaque white
- *                      block, beside an opaque backdrop of the probe's own so the answer does not depend on the wallpaper
+ *                      ALWAYS_ON_TOP) and draw into it: a transparent rim, an opaque dark fill, a translucent red block, an
+ *                      opaque white block. The rim is what says whether the window's alpha reaches the screen: it shows
+ *                      the desktop through it or it does not
+ *   probe visual       the depth-32 visual and what the server says about its alpha (the RENDER format's alpha mask)
  *   probe read X Y …   print what the screen shows at those points: a compositing manager paints into its overlay
  *                      window, so its pixels are what a user sees (the root window's are not, once windows are
  *                      redirected)
@@ -43,7 +49,7 @@ cat >"$work/probe.c" <<'PROBE'
  *                      client drew, which is what a compositor reads — so an empty window and a compositor that draws
  *                      nothing are told apart
  *   probe pixmap WIN   the path a compositor takes for a window: XCompositeNameWindowPixmap, a Render picture of its
- *                      visual, and a PictOpOver composite of it onto a 24-bit pixmap; prints the pixel that results
+ *                      visual, and a PictOpOver composite of it onto a 24-bit pixmap; prints the pixels that result
  *   probe damage       create the toast-shaped window, select DamageNotify on it, draw into it, and print how many damage
  *                      events arrived: a compositor repaints a window only when its drawing damages it
  *   probe cm           print the owner of _NET_WM_CM_<screen>, the selection a compositing manager holds, or 0
@@ -65,7 +71,11 @@ cat >"$work/probe.c" <<'PROBE'
 #define H 88
 
 /* The window Steam's toasts are: a 32-bit visual, no decorations, type NORMAL, ABOVE, and SDL's bypass hint, mapped and
- * waiting to be drawn into. `backdrop` also puts the probe's own opaque backdrop behind it (see toast()). */
+ * waiting to be drawn into. `backdrop` also maps an opaque window of the probe's own behind it — a *managed* one, because
+ * what is behind a popup on a real desktop is a window: a window manager keeps an override-redirect window above the
+ * windows it manages, so such a backdrop ends up over the terminal the check was started from, and the item then measures
+ * that terminal instead of itself. Mapped first and not ABOVE, it stays under the popup (which is ABOVE) and over the rest.
+ * The check reads its colour below the popup, so "what is behind the translucent block" is known on any desktop. */
 static Window
 popup_window (Display *d, int s, XVisualInfo *vi, int backdrop)
 {
@@ -75,20 +85,28 @@ popup_window (Display *d, int s, XVisualInfo *vi, int backdrop)
         return None;
     }
     Window root = RootWindow (d, s);
-    Window back = None;
+    struct { unsigned long flags, functions, decorations; long input_mode; unsigned long status; }
+        mwm = { (1L << 1), 0, 0, 0, 0 };
 
-    /* An opaque backdrop of the probe's own behind the popup: what its translucent block is composited onto is then
-     * known, and is read back the same way it is judged, whatever the wallpaper is. It starts 20 px to the right of the
-     * popup, so the popup's left edge lies over the wallpaper: a popup that reaches the screen at all shows there even
-     * if it is stacked behind the backdrop. */
     if (backdrop)
     {
         XSetWindowAttributes ba;
         memset (&ba, 0, sizeof ba);
         ba.background_pixel = 0x204080;
-        ba.override_redirect = True;
-        back = XCreateWindow (d, root, 420, 350, 700, 400, 0, DefaultDepth (d, s), InputOutput,
-                              DefaultVisual (d, s), CWBackPixel | CWOverrideRedirect, &ba);
+        ba.event_mask = ExposureMask;
+        Window back = XCreateWindow (d, root, 400 - 30, 400 - 30, W + 60, H + 60, 0, DefaultDepth (d, s),
+                                     InputOutput, DefaultVisual (d, s), CWBackPixel | CWEventMask, &ba);
+        XStoreName (d, back, "argb-probe-backdrop");
+        XClassHint bch = { "argb-probe", "ArgbProbe" };
+        XSetClassHint (d, back, &bch);
+        XSizeHints bsh;
+        memset (&bsh, 0, sizeof bsh);
+        bsh.flags = USPosition | PPosition;
+        bsh.x = 400 - 30;
+        bsh.y = 400 - 30;
+        XSetWMNormalHints (d, back, &bsh);
+        Atom motif = XInternAtom (d, "_MOTIF_WM_HINTS", False);
+        XChangeProperty (d, back, motif, motif, 32, PropModeReplace, (unsigned char *) &mwm, 5);
         XMapWindow (d, back);
     }
 
@@ -113,8 +131,6 @@ popup_window (Display *d, int s, XVisualInfo *vi, int backdrop)
     XSetWMNormalHints (d, win, &sh);
 
     /* What sdl3's X11 driver sets for SDL_WINDOW_TRANSPARENT | BORDERLESS | ALWAYS_ON_TOP. */
-    struct { unsigned long flags, functions, decorations; long input_mode; unsigned long status; }
-        mwm = { (1L << 1), 0, 0, 0, 0 };
     Atom motif = XInternAtom (d, "_MOTIF_WM_HINTS", False);
     XChangeProperty (d, win, motif, motif, 32, PropModeReplace, (unsigned char *) &mwm, 5);
     Atom type = XInternAtom (d, "_NET_WM_WINDOW_TYPE", False);
@@ -130,18 +146,18 @@ popup_window (Display *d, int s, XVisualInfo *vi, int backdrop)
 
     XMapWindow (d, win);
     XSync (d, False);
-    /* The backdrop goes behind the popup: a window manager keeps an override-redirect window above the windows it manages,
-     * so mapping it first is not enough (the popup would sit under it). */
-    if (backdrop)
-        XLowerWindow (d, back);
-    XSync (d, False);
     return win;
 }
 
-/* What the popup draws: premultiplied, which is what Render composites — #404040 opaque, then a half-transparent red
- * that replaces a block of it (so a compositor must blend the red with the backdrop), then opaque white. The three fills go
- * into an off-screen picture of the same format, which is then copied to the window in one request: a reader of the window
- * (a compositor, this check) then never sees half a frame. */
+/* What the popup draws: premultiplied, which is what Render composites. A transparent rim (8 px), an opaque #404040 fill,
+ * a half-transparent red block over it, an opaque white block. The fills go into an off-screen picture of the same format,
+ * which is then copied to the window in one request: a reader of the window (a compositor, this check) never sees half a
+ * frame.
+ *
+ * The rim is the measurement: a 32-bit window drawn without its alpha shows its own pixels there, and a fully transparent
+ * premultiplied pixel is (0,0,0,0) — black. A composited one shows whatever the desktop has behind the popup. So "does the
+ * popup show the desktop through its transparent parts" is answered by comparing the rim with the desktop just beside the
+ * popup, which needs to know nothing about that desktop. */
 static Pixmap popup_frame_pm;
 static Picture popup_frame, popup_target;
 
@@ -151,14 +167,16 @@ popup_setup (Display *d, Window win, XVisualInfo *vi)
     XRenderPictFormat *fmt = XRenderFindVisualFormat (d, vi->visual);
     if (!fmt)
         return;
+    XRenderColor clear = { 0x0000, 0x0000, 0x0000, 0x0000 };
     XRenderColor dark  = { 0x4040, 0x4040, 0x4040, 0xffff };
     XRenderColor red   = { 0x8000, 0x0000, 0x0000, 0x8000 };
     XRenderColor white = { 0xffff, 0xffff, 0xffff, 0xffff };
     popup_frame_pm = XCreatePixmap (d, win, W, H, 32);
     popup_frame = XRenderCreatePicture (d, popup_frame_pm, fmt, 0, NULL);
     popup_target = XRenderCreatePicture (d, win, fmt, 0, NULL);
-    XRenderFillRectangle (d, PictOpSrc, popup_frame, &dark, 0, 0, W, H);
-    XRenderFillRectangle (d, PictOpSrc, popup_frame, &red, 8, 8, W - 16, H - 16);
+    XRenderFillRectangle (d, PictOpSrc, popup_frame, &clear, 0, 0, W, H);
+    XRenderFillRectangle (d, PictOpSrc, popup_frame, &dark, 8, 8, W - 16, H - 16);
+    XRenderFillRectangle (d, PictOpSrc, popup_frame, &red, 16, 16, W - 32, H - 32);
     XRenderFillRectangle (d, PictOpSrc, popup_frame, &white, 24, 24, 120, 40);
 }
 
@@ -192,9 +210,10 @@ static Window toast (Display *d, int s) {
 }
 
 /* The path a compositing manager takes for a window: name its pixmap, make a Render picture of its visual from that
- * pixmap, and composite that picture over an opaque destination with PictOpOver (what xfwm4's paint_win does). The
- * result is read back from the destination: an opaque #404040 fill must survive the composite, so anything else says the
- * server did not carry the window's content through this path.
+ * pixmap, and composite that picture over an opaque destination with PictOpOver (what xfwm4's paint_win does). Two
+ * pixels are read back: the window's opaque fill, which must survive as it is, and its translucent block, which must come
+ * out blended with the destination. A 32-bit window that the server treats as opaque differs in that second pixel and
+ * nowhere else — which is why every opaque test can pass while the popup a person sees is a black box.
  *
  * The window a compositor names is the one it redirected: a window manager reparents a client into a frame window and
  * redirects the children of the root, so for a managed client that is its outermost ancestor — naming the client itself
@@ -217,17 +236,38 @@ static void pixmap_probe (Display *d, int s, const char *id) {
     if (!fmt) { printf ("noformat\n"); return; }
     Picture src = XRenderCreatePicture (d, pm, fmt, 0, NULL);
     if (src == None) { printf ("nopicture\n"); return; }
-    Pixmap dst_pm = XCreatePixmap (d, RootWindow (d, s), 64, 64, DefaultDepth (d, s));
+    Pixmap dst_pm = XCreatePixmap (d, RootWindow (d, s), W, H, DefaultDepth (d, s));
     Picture dst = XRenderCreatePicture (d, dst_pm, XRenderFindVisualFormat (d, DefaultVisual (d, s)), 0, NULL);
-    XRenderColor fill = { 0x2040, 0x2040, 0x2040, 0xffff };   /* the destination's own colour, #202020 */
-    XRenderFillRectangle (d, PictOpSrc, dst, &fill, 0, 0, 64, 64);
-    XRenderComposite (d, PictOpOver, src, None, dst, 0, 0, 0, 0, 0, 0, 64, 64);
+    XRenderColor fill = { 0xdada, 0xdada, 0xdada, 0xffff };   /* what the desktop a toast sits on is: #dadada */
+    XRenderFillRectangle (d, PictOpSrc, dst, &fill, 0, 0, W, H);
+    XRenderComposite (d, PictOpOver, src, None, dst, 0, 0, 0, 0, 0, 0, W, H);
     XSync (d, False);
-    XImage *img = XGetImage (d, dst_pm, 4, 4, 1, 1, AllPlanes, ZPixmap);
-    if (!img) { printf ("noread\n"); return; }
-    unsigned long px = XGetPixel (img, 0, 0);
-    printf ("pixmap %02lx%02lx%02lx\n", (px >> 16) & 0xff, (px >> 8) & 0xff, px & 0xff);
-    XDestroyImage (img);
+    /* (12,44) is the popup's opaque fill and (100,68) its translucent block: the layout popup_setup() paints. */
+    int at[2][2] = { { 12, 44 }, { 100, 68 } };
+    unsigned long px[2] = { 0, 0 };
+    for (int i = 0; i < 2; i++) {
+        XImage *img = XGetImage (d, dst_pm, at[i][0], at[i][1], 1, 1, AllPlanes, ZPixmap);
+        if (!img) { printf ("noread\n"); return; }
+        px[i] = XGetPixel (img, 0, 0);
+        XDestroyImage (img);
+    }
+    printf ("pixmap %02lx%02lx%02lx blend %02lx%02lx%02lx\n",
+            (px[0] >> 16) & 0xff, (px[0] >> 8) & 0xff, px[0] & 0xff,
+            (px[1] >> 16) & 0xff, (px[1] >> 8) & 0xff, px[1] & 0xff);
+}
+
+/* The visual a transparent popup is created with, and what the server says about its alpha. A compositing manager reads
+ * a window's transparency from the RENDER format of its visual (xfwm4: format->direct.alphaMask); a depth-32 visual
+ * whose format has no alpha mask is, to every client that asks for a transparent window, an opaque one. */
+static void visual_probe (Display *d, int s) {
+    XVisualInfo vi;
+    if (!XMatchVisualInfo (d, s, 32, TrueColor, &vi)) { printf ("novisual\n"); return; }
+    XRenderPictFormat *fmt = XRenderFindVisualFormat (d, vi.visual);
+    printf ("visual 0x%lx depth %d class %d masks %06lx/%06lx/%06lx", vi.visualid, vi.depth, vi.class,
+            vi.red_mask, vi.green_mask, vi.blue_mask);
+    if (!fmt) { printf (" format none\n"); return; }
+    printf (" format type %d depth %d alphaMask 0x%lx\n", fmt->type, fmt->depth,
+            (unsigned long) fmt->direct.alphaMask);
 }
 
 /* Whether the server reports damage when a client draws into a 32-bit window: a compositing manager repaints a window
@@ -319,6 +359,7 @@ int main(int argc, char **argv) {
     int s = DefaultScreen(d);
     const char *what = argc > 1 ? argv[1] : "toast";
     if (!strcmp(what, "toast")) { toast(d, s); return 0; }
+    if (!strcmp(what, "visual")) { visual_probe(d, s); return 0; }
     if (!strcmp(what, "gl")) { gl_probe(d, s); return 0; }
     if (!strcmp(what, "damage")) { damage_probe(d, s); return 0; }
     if (!strcmp(what, "pixmap")) {
@@ -671,18 +712,39 @@ if [ -n "$probe" ]; then
     wm_id=$(xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | sed -n 's/.*# *\(0x[0-9a-f]*\).*/\1/p')
     wm_name=$(xprop -id "$wm_id" _NET_WM_NAME 2>/dev/null | sed -n 's/.*= "\(.*\)"/\1/p')
     if [ "${owner:-0}" != "0x0" ] && [ "${owner#0x}" != "$owner" ]; then
+        compositing=yes
         pass "a compositing manager is running (${wm_name:-the window manager} owns _NET_WM_CM_S0: $owner)"
     else
+        compositing=no
         fail "no compositing manager holds _NET_WM_CM_S0: every transparent window is drawn from its raw pixels, and
      a 32-bit window (Steam's toasts) is then an opaque black box"
     fi
 fi
 
 # ---- 2. the visual a transparent popup needs -------------------------------------------------------------------
-if xdpyinfo | grep -q "^    depth 32"; then
-    pass "the server offers 32-bit (ARGB) visuals"
-else
-    fail "the server offers no depth-32 visual: no client can make a transparent window"
+# A depth-32 window is transparent only if the RENDER format of its visual carries the alpha channel: that mask is what
+# a compositing manager reads (xfwm4: format->direct.alphaMask), and a visual that says "no alpha" makes every client's
+# transparent window opaque, whatever the client draws into it. The depth alone is not the answer, so this asks the same
+# call the window manager makes rather than counting depth lines in xdpyinfo (a depth can exist with no visual on it).
+if [ -n "$probe" ]; then
+    out=$("$probe" visual 2>&1)
+    case $out in
+        novisual)
+            fail "the server offers no depth-32 TrueColor visual: no client can make a transparent window, so every
+     transparent popup (Steam's toasts, Chrome's shadows, GTK4's menus) is drawn as an opaque box" ;;
+        *"format none")
+            fail "the 32-bit visual has no RENDER format: no compositing manager can read an alpha channel from it" ;;
+        *"alphaMask 0x"*)
+            alpha=$(printf '%s' "$out" | sed -n 's/.*alphaMask \(0x[0-9a-f]*\).*/\1/p')
+            if [ "${alpha:-0x0}" = "0x0" ]; then
+                fail "the server's depth-32 visual declares no alpha channel ($out): a compositing manager reads a
+     window's transparency from that mask, so every transparent window is composited as an opaque one — Steam's toasts
+     are opaque boxes for this reason, not because a compositor is missing"
+            else
+                pass "the server offers a 32-bit visual whose RENDER format has an alpha channel ($out)"
+            fi ;;
+        *) fail "the 32-bit visual could not be read: $out" ;;
+    esac
 fi
 
 # ---- 3. the shape itself: a transparent popup must be composited onto what is behind it -------------------------
@@ -693,70 +755,72 @@ if [ -n "$probe" ]; then
     read -r answer win _ < <(sed -n '1p' "$work/toast.log")   # ok <window> alphaMask
     case $answer in
         ok)
-            # Where the window actually is (a WM may move it): three points in it, one on the backdrop above it, and one
-            # at its left edge, which lies over the wallpaper. The block's pixels are premultiplied #8000/0x8000, so a
-            # compositor shows src + (1-a)*behind while a window drawn without compositing shows the premultiplied value
-            # itself. The window's own pixels say what the client drew, which is what a compositor reads.
+            # Where the window actually is (a WM may move it, and a title bar of the user's own rule may sit above it).
+            # The probe's layout (popup_setup()): an 8 px transparent rim, an opaque #404040 fill, a half-transparent red
+            # block over it, an opaque white block; behind all of it an opaque backdrop window of the probe's own, 30 px
+            # larger on every side. The rim is what answers the question a person asks — does the popup show what is
+            # behind it through its transparent parts — and the backdrop is read below the popup, so the answer does not
+            # depend on what the desktop happens to hold there. A window drawn without its alpha shows its own pixels in
+            # the rim instead, and a fully transparent premultiplied pixel is (0,0,0,0): black.
             geom=$(xwininfo -id "$win" 2>/dev/null)
             ax=$(printf '%s\n' "$geom" | sed -n 's/^  Absolute upper-left X: *\([0-9-]*\).*/\1/p')
             ay=$(printf '%s\n' "$geom" | sed -n 's/^  Absolute upper-left Y: *\([0-9-]*\).*/\1/p')
+            aw=$(printf '%s\n' "$geom" | sed -n 's/^  Width: *\([0-9]*\).*/\1/p')
+            ah=$(printf '%s\n' "$geom" | sed -n 's/^  Height: *\([0-9]*\).*/\1/p')
             if [ -z "${ax:-}" ]; then
                 note "the probe's window is gone already: judge the popup by eye"
             else
-                px=$((ax + 100)); py=$((ay + 72))   # inside the translucent block
-                bx=$((ax + 50));  by=$((ay + 40))   # inside the opaque white block
-                gx=$((ax + 4));   gy=$((ay + 4))    # inside the opaque dark fill
-                wy=$((ay - 20))                     # the probe's own backdrop, just above the popup
-                lx=$((ax + 2));   ly=$((ay + 44))   # the popup's left edge, over the wallpaper
-                ex=$((ax + 2));   ey=$((ay - 30))   # the desktop beside that edge: what shows there if it does not
-                own=$(PROBE_WINDOW=$win "$probe" own 4 4 50 40 100 72 2>&1 | tr '\n' ' ')
-                owng=$(printf '%s' "$own" | sed -n 's/.*(4,4)=\([0-9a-f]*\).*/\1/p')
+                gx=$((ax + 12));  gy=$((ay + 44))    # the opaque fill
+                bx=$((ax + 50));  by=$((ay + 40))    # the opaque white block
+                px=$((ax + 100)); py=$((ay + 68))    # the translucent block
+                r1x=$((ax + 4));  r1y=$((ay + 84))   # the transparent rim, bottom left
+                r2x=$((ax + 300)); r2y=$((ay + 84))  # the transparent rim, bottom right
+                cx=$((ax + 150)); cy=$((ay + ${ah:-88} + 15))   # the backdrop, below the popup: what both must show
+                own=$(PROBE_WINDOW=$win "$probe" own 12 44 50 40 4 84 2>&1 | tr '\n' ' ')
+                owng=$(printf '%s' "$own" | sed -n 's/.*(12,44)=\([0-9a-f]*\).*/\1/p')
                 ownw=$(printf '%s' "$own" | sed -n 's/.*(50,40)=\([0-9a-f]*\).*/\1/p')
                 if [ "${owng:-}" != "404040" ]; then
                     # A compositor redirects a window and takes its content at some point after it is mapped; read again
                     # before blaming a window that was simply read too early.
                     sleep 0.6
-                    own=$(PROBE_WINDOW=$win "$probe" own 4 4 50 40 100 72 2>&1 | tr '\n' ' ')
-                    owng=$(printf '%s' "$own" | sed -n 's/.*(4,4)=\([0-9a-f]*\).*/\1/p')
+                    own=$(PROBE_WINDOW=$win "$probe" own 12 44 50 40 4 84 2>&1 | tr '\n' ' ')
+                    owng=$(printf '%s' "$own" | sed -n 's/.*(12,44)=\([0-9a-f]*\).*/\1/p')
                     ownw=$(printf '%s' "$own" | sed -n 's/.*(50,40)=\([0-9a-f]*\).*/\1/p')
                 fi
-                got=$("$probe" read "$px" "$py" "$gx" "$gy" "$bx" "$by" "$px" "$wy" "$lx" "$ly" "$ex" "$ey" 2>&1 | tr '\n' ' ')
+                ownr=$(printf '%s' "$own" | sed -n 's/.*(4,84)=\([0-9a-f]*\).*/\1/p')
+                got=$("$probe" read "$px" "$py" "$gx" "$gy" "$bx" "$by" "$r1x" "$r1y" "$r2x" "$r2y" \
+                                     "$cx" "$cy" 2>&1 | tr '\n' ' ')
                 blend=$(printf '%s' "$got" | sed -n "s/.*($px,$py)=\([0-9a-f]*\).*/\1/p")
                 grey=$(printf '%s' "$got" | sed -n "s/.*($gx,$gy)=\([0-9a-f]*\).*/\1/p")
                 white=$(printf '%s' "$got" | sed -n "s/.*($bx,$by)=\([0-9a-f]*\).*/\1/p")
-                wall=$(printf '%s' "$got" | sed -n "s/.*($px,$wy)=\([0-9a-f]*\).*/\1/p")
-                edge_px=$(printf '%s' "$got" | sed -n "s/.*($lx,$ly)=\([0-9a-f]*\).*/\1/p")
-                empty=$(printf '%s' "$got" | sed -n "s/.*($ex,$ey)=\([0-9a-f]*\).*/\1/p")
+                rim1=$(printf '%s' "$got" | sed -n "s/.*($r1x,$r1y)=\([0-9a-f]*\).*/\1/p")
+                rim2=$(printf '%s' "$got" | sed -n "s/.*($r2x,$r2y)=\([0-9a-f]*\).*/\1/p")
+                behind=$(printf '%s' "$got" | sed -n "s/.*($cx,$cy)=\([0-9a-f]*\).*/\1/p")
                 if [ "${owng:-}" != "404040" ] || [ "${ownw:-}" != "ffffff" ]; then
                     fail "a transparent popup's own pixels are empty (fill #${owng:-none}, opaque block #${ownw:-none},
      want 404040/ffffff): the client's drawing never reached the window, so nothing a compositor reads can show it —
      this is the server's Render path into a 32-bit window, not the compositor"
-                elif [ -z "$blend" ] || [ -z "$wall" ]; then
+                elif [ -z "$rim1" ] || [ -z "$behind" ]; then
                     note "the compositor's overlay window could not be read ($got): judge the popup by eye"
-                elif [ -n "$empty" ] && [ "$edge_px" = "$empty" ]; then
-                    fail "a transparent popup does not reach the screen: its left edge shows #$edge_px, the desktop's own
-     colour, where the window's opaque fill is #$owng — the compositor paints the window as nothing, or paints it below
-     the windows behind it"
                 elif [ "$grey" != "404040" ] || [ "$white" != "ffffff" ]; then
                     fail "a transparent popup does not show its own content: fill #$grey (want 404040), opaque block
-     #$white (want ffffff), its own pixels are #$owng/#$ownw"
+     #$white (want ffffff), its own pixels are #$owng/#$ownw — the compositor paints the window as nothing, or paints
+     it below the windows behind it"
+                elif [ "$behind" != "204080" ]; then
+                    # The probe maps an opaque window of its own behind the popup; this point is on it, 15 px below the
+                    # popup. If it is not there, the popup's translucency cannot be measured — say that, instead of
+                    # calling whatever is there "what is behind".
+                    fail "the probe's own backdrop is not on the screen below the popup at ($cx,$cy): it reads #$behind
+     where it is #204080. The window manager moved the popup or the backdrop (the popup is at +$ax+$ay), or the
+     compositor does not paint a plain opaque window — the popup's translucency was not measured"
                 else
-                    # premultiplied (0x80,0,0) with alpha 128/255 over the backdrop: 128 + 127*b/255, 127*b/255, …
-                    wr=$((16#${wall:0:2})); wg=$((16#${wall:2:2})); wb=$((16#${wall:4:2}))
-                    br=$((16#${blend:0:2})); bg=$((16#${blend:2:2})); bb=$((16#${blend:4:2}))
-                    er=$((128 + 127 * wr / 255)); eg=$((127 * wg / 255)); eb=$((127 * wb / 255))
-                    want=$(printf '%02x%02x%02x' "$er" "$eg" "$eb")
-                    dr=$((br - er)); dg=$((bg - eg)); db=$((bb - eb))
-                    [ "$dr" -lt 0 ] && dr=$((-dr)); [ "$dg" -lt 0 ] && dg=$((-dg)); [ "$db" -lt 0 ] && db=$((-db))
-                    if [ "$dr" -le 10 ] && [ "$dg" -le 10 ] && [ "$db" -le 10 ]; then
-                        pass "a transparent popup is composited: translucent #$blend over the desktop's #$wall (want
-     #$want), fill #$grey, opaque #$white"
-                    elif [ "$blend" = "000000" ]; then
-                        fail "a transparent popup is a black box: #000000 where its own content is #404040/#ffffff"
-                    else
-                        fail "a transparent popup is drawn uncomposited: its translucent block is #$blend over the
-     desktop's #$wall, and compositing it would give #$want"
-                    fi
+                    popup_rim=$rim1          # what the screen shows in the window's transparent rim
+                    popup_rim2=$rim2
+                    popup_behind=$behind     # and the backdrop's colour, read where the popup cannot cover it
+                    popup_own=${ownr:-}      # the window's own pixel in the rim: what "uncomposited" looks like
+                    popup_blend=$blend
+                    popup_fill=$grey
+                    popup_white=$white
                 fi
             fi
             ;;
@@ -769,16 +833,34 @@ fi
 # ---- 3b. the composite path a compositing manager takes, and the damage it repaints on -------------------------
 # A compositor paints a window from its named pixmap through a Render picture; and it repaints only when the server reports
 # damage on that window. Both are the server's side of compositing, and each fails in its own way: a window whose pixmap
-# cannot be named or pictured is never painted (the desktop behind it stays visible), and a window that damages nothing
-# keeps the empty picture the compositor took when it first saw it. Steam's toast is where that shows.
+# cannot be named or pictured is never painted (the desktop behind it stays visible), a window whose alpha the server
+# drops is painted opaque, and a window that damages nothing keeps the empty picture the compositor first took.
+# Steam's toast is where that shows — and the alpha is the part every other item here cannot see, because an opaque pixel
+# comes out the same whether the alpha was used or ignored.
 if [ -n "$probe" ] && [ -n "${win:-}" ]; then
     out=$("$probe" pixmap "$win" 2>&1)
     case $out in
-        *"pixmap 404040"*)
-            pass "the compositor's path to a 32-bit window carries its content (XCompositeNameWindowPixmap +
-     XRenderCreatePicture + PictOpOver -> #404040)" ;;
+        *"pixmap 404040 blend "*)
+            # The destination is #dadada and the block is premultiplied (0x80,0,0,0x8000): 128 + 127*218/255 = 236 (#ec),
+            # 127*218/255 = 108 (#6c). A blended block is #ec6c6c; a block whose alpha was dropped is its own #800000.
+            blendpx=${out##*blend }
+            er=$((128 + 127 * 218 / 255)); eg=$((127 * 218 / 255))
+            br=$((16#${blendpx:0:2})); bg=$((16#${blendpx:2:2})); bb=$((16#${blendpx:4:2}))
+            dr=$((br - er)); dg=$((bg - eg)); db=$((bb - eg))
+            [ "$dr" -lt 0 ] && dr=$((-dr)); [ "$dg" -lt 0 ] && dg=$((-dg)); [ "$db" -lt 0 ] && db=$((-db))
+            if [ "$dr" -le 10 ] && [ "$dg" -le 10 ] && [ "$db" -le 10 ]; then
+                blendpath=ok
+                pass "the compositor's path to a 32-bit window carries its content and its alpha
+     (XCompositeNameWindowPixmap + XRenderCreatePicture + PictOpOver: fill #404040, translucent block #$blendpx over
+     #dadada, want #ec6c6c)"
+            else
+                fail "the compositor's path to a 32-bit window drops its alpha: its translucent block comes out #$blendpx
+     where compositing it over the destination #dadada gives #ec6c6c, so the alpha is lost in the server's composite of a
+     32-bit picture (RENDER — on this machine glamor on the driver above), not in the window manager: no compositing
+     manager on this server can draw a transparent window, and Steam's toasts are opaque boxes for that reason"
+            fi ;;
         *"pixmap "*)
-            fail "a 32-bit window's content does not survive the compositor's own path ($out, want 404040 on a #202020
+            fail "a 32-bit window's content does not survive the compositor's own path ($out, want 404040 on a #dadada
      destination): XCompositeNameWindowPixmap + XRenderCreatePicture + PictOpOver lose it, so a compositing manager
      paints that window as nothing at all" ;;
         nowindow)
@@ -804,8 +886,62 @@ if [ -n "$probe" ] && [ -n "${win:-}" ]; then
     # has to be 32-bit too (xfwm4 creates it with the client's visual), or the alpha is lost before the compositor sees it.
     frame=$(xwininfo -tree -id "$win" 2>/dev/null | sed -n 's/.*Parent window id: \(0x[0-9a-f]*\).*/\1/p' | head -1)
     if [ -n "${frame:-}" ]; then
-        note "the window manager's frame around the popup is $frame, depth $(xwininfo -id "$frame" 2>/dev/null |
-     sed -n 's/^  Depth: *\([0-9]*\).*/\1/p') (32 means it kept the popup's alpha)"
+        fgeom=$(xwininfo -id "$frame" 2>/dev/null)
+        fdepth=$(printf '%s\n' "$fgeom" | sed -n 's/^  Depth: *\([0-9]*\).*/\1/p')
+        fw=$(printf '%s\n' "$fgeom" | sed -n 's/^  Width: *\([0-9]*\).*/\1/p')
+        fh=$(printf '%s\n' "$fgeom" | sed -n 's/^  Height: *\([0-9]*\).*/\1/p')
+        fx=$(printf '%s\n' "$fgeom" | sed -n 's/^  Absolute upper-left X: *\([0-9-]*\).*/\1/p')
+        fy=$(printf '%s\n' "$fgeom" | sed -n 's/^  Absolute upper-left Y: *\([0-9-]*\).*/\1/p')
+        note "the window manager's frame around the popup is $frame, depth $fdepth (32 means it kept the popup's alpha):
+     ${fw}x${fh}+$fx+$fy around a ${aw:-354}x${ah:-88} popup at +$ax+$ay (a bigger frame is a title bar or a border)"
+    fi
+
+    # ---- the verdict on a), with the layer named ---------------------------------------------------------------
+    # Three things are known by now: what the window holds (its own pixels, the rim's among them), what the compositor's
+    # own path makes of it (the composite above, alpha included), and what the screen shows in the window's transparent
+    # rim against the backdrop the probe put behind it. A rim that shows the window's own pixel is a popup whose alpha was
+    # dropped; whether that happened in the server's composite or in the compositor's decision is the difference between
+    # the two items above. The translucent block's blend is checked as well, since it is the pixel Steam's toast loses.
+    if [ -n "${popup_rim:-}" ]; then
+        b=$((16#${popup_behind:0:2})); bg=$((16#${popup_behind:2:2})); bb=$((16#${popup_behind:4:2}))
+        er=$((128 + 127 * b / 255)); eg=$((127 * bg / 255)); eb=$((127 * bb / 255))
+        want=$(printf '%02x%02x%02x' "$er" "$eg" "$eb")
+        if [ "$popup_rim" = "${popup_behind}" ] && [ "${popup_rim2:-}" = "${popup_behind}" ]; then
+            note_blend=""
+            if [ -n "${popup_blend:-}" ]; then
+                br=$((16#${popup_blend:0:2})); bg2=$((16#${popup_blend:2:2})); bb2=$((16#${popup_blend:4:2}))
+                dr=$((br - er)); dg=$((bg2 - eg)); db=$((bb2 - eb))
+                [ "$dr" -lt 0 ] && dr=$((-dr)); [ "$dg" -lt 0 ] && dg=$((-dg)); [ "$db" -lt 0 ] && db=$((-db))
+                [ "$dr" -le 10 ] && [ "$dg" -le 10 ] && [ "$db" -le 10 ] ||
+                    note_blend=" (its translucent block reads #$popup_blend there, where the blend is #$want — the rim is
+     composited, that block is worth a look by eye)"
+            fi
+            pass "a transparent popup is composited: its transparent rim shows the #$popup_behind behind it, its
+     translucent block reads #${popup_blend:-?} over it (want #$want), fill #${popup_fill:-?}, opaque
+     #${popup_white:-?}$note_blend"
+        elif [ "$popup_rim" = "${popup_own:-none}" ] || [ "${popup_rim2:-}" = "${popup_own:-none}" ]; then
+            if [ "${compositing:-no}" = no ]; then
+                fail "a transparent popup is drawn uncomposited: its transparent rim shows the window's own pixel
+     #$popup_own (a fully transparent pixel, black) where the backdrop behind it is #$popup_behind — nothing is painting
+     the screen (the first item: no compositing manager holds _NET_WM_CM_S0)"
+            elif [ "${blendpath:-}" = ok ]; then
+                fail "a transparent popup is drawn without its alpha: its transparent rim is #$popup_own (black) where the
+     backdrop behind it is #$popup_behind, so the window's alpha is ignored on its way to the screen. The server blends
+     correctly (the compositor's own path, above), so this is the window manager painting a 32-bit window as an opaque
+     one — and a Steam toast drawn that way is a black box"
+            else
+                fail "a transparent popup is drawn without its alpha: its transparent rim is #$popup_own where the
+     backdrop behind it is #$popup_behind, and the compositor's own path loses the alpha in the same way — the layer is
+     the server's composite of a 32-bit picture (RENDER/glamor), not the window manager's"
+            fi
+        elif [ "${popup_rim}" = "000000" ]; then
+            fail "a transparent popup is a black box: its transparent rim is #000000 where the backdrop behind it is
+     #$popup_behind, and so is the box a Steam toast becomes"
+        else
+            note "a transparent popup's rim reads #$popup_rim / #${popup_rim2:-?} where the backdrop behind it is
+     #$popup_behind, and its own pixel there is #${popup_own:-?}: neither composited nor its own pixels — judge the popup
+     by eye"
+        fi
     fi
     kill "${toast_pid:-0}" 2>/dev/null    # nothing of the probe outlives the items that read it
 fi
