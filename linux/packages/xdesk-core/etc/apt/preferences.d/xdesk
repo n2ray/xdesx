@@ -10,8 +10,7 @@ Package: firefox* thunderbird*
 Pin: origin packages.mozilla.org
 Pin-Priority: 1000
 
-# XDesk's repository has the default priority, as Ubuntu's (500): the higher version wins. Its xfwm4 (Ubuntu's,
-# with XDesk's patch, "+xdeskN") is taken while it is Ubuntu's version rebuilt, and Ubuntu's own newer one is
-# taken as soon as there is one, security fixes included, until XDesk rebuilds on it. xdesk-core is in no other
-# repository; the Mesa XDesk installs is kept by xdesk-gpu's own file (xdesk-mesa). Until 12 this gave XDesk's
-# repository 1001, which would have kept its xfwm4 over every newer Ubuntu one (24 November).
+# XDesk's repository has the default priority, as Ubuntu's (500): a package both of them carry is the one with the
+# higher version. xdesk-core is in no other repository; the Mesa XDesk installs is kept by xdesk-gpu's own file
+# (xdesk-mesa). Until 12 this gave XDesk's repository 1001, which would have kept any older package it carries over a
+# newer Ubuntu one (24 November).

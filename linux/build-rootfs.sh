@@ -50,7 +50,9 @@ if [ "${XDESX_APPS_ONLY:-0}" = 1 ]; then
     # No desktop session manager runs XDG autostart in the application-only guest.
     runuser -u xdesk -- env HOME=/home/xdesk LANG=C.UTF-8 xdg-user-dirs-update
 else
-    apt-get install -y --no-install-recommends /tmp/debs/xfwm4_*_arm64.deb xfce4 xfce4-terminal xfce4-notifyd xfce4-taskmanager mousepad ristretto thunar greybird-gtk-theme elementary-xfce-icon-theme tango-icon-theme
+    # The full desktop image: xfce4 brings Ubuntu's xfwm4, which nothing runs any more (the app brings its own window
+    # manager, tools/xdesx/xfwm) - it is what a desktop run inside the guest by hand gets.
+    apt-get install -y --no-install-recommends xfce4 xfce4-terminal xfce4-notifyd xfce4-taskmanager mousepad ristretto thunar greybird-gtk-theme elementary-xfce-icon-theme tango-icon-theme
 fi
 apt-get install -y --no-install-recommends adwaita-icon-theme librsvg2-common \
     dbus-x11 at-spi2-core xkb-data x11-xserver-utils x11-utils xdg-utils \
