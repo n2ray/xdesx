@@ -1518,3 +1518,75 @@ It must print `PASS av1`: a `video/av01` session ending with units in, frames ou
 session at all, which is what the failure looked like.
 
 
+## Round 54: YouTube's AV1 in Firefox - what the rebuild got wrong (Mesa xdesk12)
+
+Firefox still did not play YouTube's AV1.  Chrome does, and the difference is the shape of the slice data, not the
+stream: Chrome hands the frame's own OBUs, libavcodec's AV1 VA-API path hands a tile group's payload, so the bridge
+rebuilds the frame header.  xdesk11's rebuild decoded the lab clips (SVT-AV1 360p/720p/1080p) and nothing else.
+
+The decoder daemon's log showed the shape of the failure: one `video/av01` session per attempt, a first access unit
+15-19 s after it starts, `Render:0 Drop:1`, then the next session.  Reproduced headless (a real YouTube AV1 stream from
+`yt-dlp -f 398`, 1280x720 60 fps, through `av1-units.sh`): the units the bridge built decoded **one frame of 22**, the
+rest "Invalid argument".  Two faults, each one enough on its own:
+
+| fault | what the decoder saw | why the lab clips passed |
+|---|---|---|
+| the rebuilt sequence header carried `enable_restoration=0` | every inter frame's `lr_params` missing, while its tile data was encoded with Wiener/SGRPROJ: the decoder read each frame one field short | the SVT-AV1 clips restore nothing, so omitting the section was the same stream |
+| a rebuilt hidden picture was presented by a synthetic `show_existing_frame` | a picture whose `showable_frame` is 0 may not be shown: dav1d answered that unit with "Error parsing OBU data", MediaCodec dropped the picture | the SVT clips' frames are all shown, so nothing was synthesised |
+
+`enable_restoration` is a *sequence* capability that VA-API does not carry (it carries the per-frame `lr_type`
+values): the bridge inferred it per picture and wrote it into the sequence header of the frame that opened the
+sequence.  YouTube's key frame restores nothing and its inter frames do; the flag therefore has to be advertised for
+the sequence and the frame's own `lr_type` has to say what that frame uses.  A stream that uses neither writes zeroes
+and decodes exactly as before.
+
+The synthetic show_existing existed because MediaCodec produces an output buffer only for a picture the stream shows,
+and the encoder's own show_existing_frame pictures never reach the bridge through libavcodec.  Presenting the picture
+itself as shown does that without a second unit: `showable_frame` leaves the header, the tile data and the reference
+slots the picture refreshes stay as the encoder wrote them.  Frames are then byte-identical to the source's (checked
+with `bit-diff`), except for that one bit.
+
+Measured with the units the bridge submits, decoded by dav1d on the host (`av1-units.sh` + `av1-units-decode.sh`):
+
+| stream | xdesk11 | xdesk12 |
+|---|---|---|
+| SVT-AV1 1080p / 360p (30 pictures) | 30 of 30 decode | 30 of 30 decode, unchanged |
+| YouTube av01 1280x720 60 fps | 1 of 22 frames | 7 of 8, then the 8th is refused |
+| YouTube av01 854x480 30 fps | 1 of 46 frames | 1 of 32 |
+
+### What is still wrong: `refresh_frame_flags`
+
+`VADecPictureParameterBufferAV1` has no `refresh_frame_flags`, so the bridge infers it: the slots a picture refreshed
+are the ones that hold its surface in the *next* picture's reference map.  On YouTube's stream that inference is wrong
+for about one picture in six - frame 8 refreshes slot 7 in the encoder's stream and the inference answers "none" - and
+a picture that refreshes the wrong slot leaves the decoder's reference state different from the encoder's: the next
+frame that loads CDFs from that slot (`primary_ref_frame`) decodes against the wrong entropy context and is rejected.
+The clip's first eight pictures decode; from then on about one in four is refused.
+
+That is the whole of the remaining gap, and it is a bridge-side one: the client does give the frontend the full
+reference map (`av1->ref_frame_map[8]`, which `picture_av1.c` maps into `desc.av1.ref[8]`), so the delta between two
+consecutive maps is the exact answer - the inference already implements that rule and the plumbing that feeds it is
+what needs the work.
+
+### What to rebuild, in order
+
+1. **The one Mesa (xdesk12)** - `sh linux/hwvideo/build-mesa.sh out`: 23 patches on `b84f02a451`, 91 entries
+   (`check-mesa-filelist.sh`), the same packages as xdesk11.  The tarball built for this round is
+   `sha256 9f993a4fa2b043e23d14b2c37f22bc988a9cfd07b83fbfd015dffca4d617d3c8`.
+2. **xdesk-gpu's Mesa pin** - `MESA_ID`/`MESA_URL`/`MESA_SHA` after the release is published; this tree does not bump
+   xdesk-core itself.
+3. **The APK - nothing.**
+
+### Reproducing it
+
+```
+# on the phone, over SSH: the units the bridge builds for a clip (any driver tarball, before an install)
+sh /home/xdesk/cbt/r54/av1-units.sh ~/cbt/r54/yt398.mp4 yt398 ~/cbt/r54/m12
+
+# on the host: decode them and say how far they hold up
+sh linux/hwvideo/av1-units-decode.sh yt398.mp4 yt398
+```
+
+The clip is fetched on the host with `yt-dlp -f 398 --download-sections '*0-25'` (1280x720) or `-f 397`
+(854x480) from any public video; the bridge sees the same bitstream the browser does.
+
