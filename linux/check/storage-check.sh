@@ -166,15 +166,21 @@ printf '      / %.1f GB free, /mnt/xdesx %.1f GB free\n' \
     "$(awk -v b="$(free_bytes /)" 'BEGIN{print b/1e9}')" "$(awk -v b="$(free_bytes /mnt/xdesx)" 'BEGIN{print b/1e9}')"
 if [ -d /mnt/phone ]; then printf '      /mnt/phone %.1f GB free\n' "$(awk -v b="$(free_bytes /mnt/phone)" 'BEGIN{print b/1e9}')"; fi
 ok "free space is readable per volume in the guest (the panel shows the same figures)"
-# 1.0 asks for /dev/shm capped. Uncapped it is the whole data volume, so one program that shares memory (a browser, a
+# 1.0 asks for /dev/shm capped: Burrow gives the binding the size Linux gives a tmpfs (half the RAM, at most 4 GiB)
+# and refuses growth past it. Uncapped it is the whole data volume, so one program that shares memory (a browser, a
 # build) can fill the phone until the install and every app fail.
 shm_size=$(df -B1 --output=size /dev/shm 2>/dev/null | tail -1 | tr -d ' ')
+shm_free=$(df -B1 --output=avail /dev/shm 2>/dev/null | tail -1 | tr -d ' ')
+cap=$(( $(awk '/^MemTotal:/{print $2}' /proc/meminfo 2>/dev/null || echo 0) * 512 ))
+[ "$cap" -gt $((4 * 1024 * 1024 * 1024)) ] && cap=$((4 * 1024 * 1024 * 1024))
 if [ -z "$shm_size" ]; then
     bad "/dev/shm is not there: a program that shares memory has nowhere to put it"
 elif [ "$shm_size" -gt $((4 * 1024 * 1024 * 1024)) ]; then
-    bad "/dev/shm is not capped: $((shm_size / 1000000000)) GB, the whole data volume, so one program can fill the phone"
+    bad "/dev/shm is not capped: $((shm_size / 1000000000)) GB -- the whole data volume, so one program can fill the phone"
 else
-    ok "/dev/shm is capped at $((shm_size / 1000000)) MB"
+    ok "/dev/shm is capped at $((shm_size / 1000000)) MB, with $((shm_free / 1000000)) MB free (half the RAM, at most 4 GiB)"
+    [ "$cap" -gt 0 ] && [ "$shm_size" -gt "$cap" ] && \
+        bad "/dev/shm is $((shm_size / 1000000)) MB, over the $((cap / 1000000)) MB this phone's RAM allows"
 fi
 note "the install's three-times-the-image guard runs in the app (BuiltinLinux.requireSpace), before anything is unpacked"
 if [ -e /tmp/.X11-unix ] || [ -d /dev/shm ]; then

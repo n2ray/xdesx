@@ -1288,7 +1288,8 @@ final class BuiltinLinux {
         }
         boolean userSession = "/usr/local/bin/xdesk-session".equals(script)
                 || "/usr/local/bin/xdesk-sshd".equals(script);
-        // This test build enables exit supervision only for an opted-in graphical session.
+        // Exit supervision recovers a dead thread's robust futexes; it cannot be had without trapping mmap,
+        // munmap and mremap in every program of the session, so it is opt-in: the marker file asks for it.
         if (desktop != null && "/usr/local/bin/xdesk-session".equals(script)
                 && new File(home, ".config/burrow/robust-desktop").isFile()) {
             cmd.add("--robust");
