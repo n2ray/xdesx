@@ -53,6 +53,8 @@ failures=0; notes=0
 pass() { echo "${green}PASS${plain} $*"; }
 fail() { echo "${red}FAIL${plain} $*"; failures=$((failures + 1)); }
 note() { echo "${yellow}NOTE${plain} $*"; notes=$((notes + 1)); }
+# What only a human can judge, or only adb from a computer can see: the gate's table says "not verified", not PASS.
+manual() { echo "MANUAL $*"; }
 evidence() { sed -e 's/^/     /'; }
 
 adbx() { adb -s "$serial" "$@"; }
@@ -123,8 +125,15 @@ if [ "$guest" = 1 ]; then
     for p in xfce4-panel xfwm4; do pgrep -x "$p" >/dev/null 2>&1 && alive="$alive $p"; done
     if [ -n "$alive" ]; then pass "a) the desktop's own processes run:$alive"
     else fail "a) no panel and no window manager: the desktop is not running"; fi
-    [ -e /tmp/.X11-unix/X1 ] && pass "a) the X server's socket is there (/tmp/.X11-unix/X1)"
-    note "a) the foreground service, a desktop in the background and a browser: run it from the host with adb"
+    # The desktop's X server is what this shell is a client of: its socket is named after $DISPLAY (X1 for :1, X19 for
+    # the app session's :19). Over SSH there is no DISPLAY and no socket, which is the failure this reports.
+    xdisplay=${DISPLAY#*:}; xdisplay=${xdisplay%%.*}
+    if [ -n "${DISPLAY:-}" ] && [ -e "/tmp/.X11-unix/X$xdisplay" ]; then
+        pass "a) the X server's socket for $DISPLAY is there (/tmp/.X11-unix/X$xdisplay)"
+    else
+        fail "a) no /tmp/.X11-unix/X${xdisplay:-<no DISPLAY>}: this shell has no X server of the session"
+    fi
+    manual "a) the foreground service, a desktop in the background and a browser: run it from the host with adb"
 else
     state=$(f "$s" state)
     start_desktop
@@ -179,7 +188,7 @@ fi
 echo
 echo "b) what Android may do to a session in the background"
 if [ "$guest" = 1 ]; then
-    note "b) needs adb (settings, device_config, deviceidle): run it from the host — this is the must-have that fails on a stock phone"
+    manual "b) the exemptions need adb (settings, device_config, deviceidle): run it from a computer - this is the must-have that fails on a stock phone"
 else
 flag=$(shell settings get global settings_enable_monitor_phantom_procs | tr -d '\r')
 limit=$(shell device_config get activity_manager max_phantom_processes | tr -d '\r')
@@ -215,7 +224,7 @@ fi
 echo
 echo "c) the screen off is an idle, not a 5 fps desktop"
 if [ "$guest" = 1 ]; then
-    note "c) needs adb (the power manager): run it from the host"
+    manual "c) the screen-off idle needs adb (the power manager): run it from a computer"
 else
     wake=$(f "$s" wake)
     if [ -n "$wake" ] && [ "$wake" != - ]; then
@@ -262,7 +271,7 @@ fi
 echo
 echo "d) a killed app: no orphans, one relaunch restores the desktop"
 if [ "$guest" = 1 ]; then
-    note "d) needs adb (kill/start): run it from the host"
+    manual "d) a killed app leaves no orphan and one relaunch restores the desktop: needs adb (kill/start), run it from a computer"
 else
     to_background
     uid=$(app_uid)
@@ -301,7 +310,7 @@ fi
 echo
 echo "e) X dying is said, not hidden"
 if [ "$guest" = 1 ]; then
-    note "e) needs adb: run it from the host"
+    manual "e) X dying is reported in 5 s and never restarted: needs adb (kill-x, logcat) - run it from a computer"
 else
     start_desktop; sleep 5
     shell am broadcast -a "$action" --es cmd kill-x >/dev/null
@@ -342,6 +351,7 @@ if [ "$guest" = 1 ]; then
     done
     if [ -n "$caps" ]; then note "f) clock caps right now:$caps (the app's own report needs adb)"
     else note "f) no cpufreq here (the kernel does not expose it): run it from the host"; fi
+    manual "f) that the app read the clock caps at its start and reports them once: needs adb (the status line's cpu=)"
 else
 caps=$(f "$s" cpu)
 case $caps in
@@ -357,9 +367,9 @@ fi
 echo
 echo "g) $soak minutes in the background"
 if [ "$soak" -le 0 ]; then
-    note "g) skipped (--soak 60 for the 1.0 hour)"
+    manual "g) the background soak (the 1.0 hour) was not run: --soak 60, or all.sh --long"
 elif [ "$guest" = 1 ]; then
-    note "g) needs adb: run it from the host"
+    manual "g) the background soak needs adb (the app's status): run it from a computer"
 else
     start_desktop; sleep 5
     to_background
@@ -393,7 +403,7 @@ fi
 echo
 echo "h) the injection service comes back by itself"
 if [ "$guest" = 1 ]; then
-    note "h) needs adb (kill, pidof): run it from the host"
+    manual "h) an APK update must not cost the desktop: needs adb (kill xdesx_shell, pidof) - run it from a computer"
 elif ! shell pidof xdesx_shell >/dev/null 2>&1; then
     note "h) no injection service is running (a Shizuku phone, or one whose wireless debugging was never paired): nothing to kill"
 else
@@ -434,7 +444,7 @@ fi
 echo
 echo "i) a stop ends every process of the session"
 if [ "$guest" = 1 ]; then
-    note "i) needs adb (the stop, and the app's own process table): run it from the host"
+    manual "i) a stop ends every process of the session: needs adb (the stop, the app's process table) - run it from a computer"
 else
     start_desktop; sleep 5
     uid=$(app_uid)

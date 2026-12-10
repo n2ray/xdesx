@@ -35,6 +35,8 @@ if [ ! -t 1 ]; then red=; green=; yellow=; plain=; fi
 pass() { echo "${green}PASS${plain} $*"; }
 fail() { echo "${red}FAIL${plain} $*"; failures=$((failures + 1)); }
 note() { echo "${yellow}NOTE${plain} $*"; notes=$((notes + 1)); }
+# What only a human can judge: the gate's table lists it as "not verified".
+manual() { echo "MANUAL $*"; }
 evidence() { [ "$verbose" = 1 ] && sed -e 's/^/     /' ; return 0; }
 
 # --- a) installed ---------------------------------------------------------------------------------
@@ -51,7 +53,7 @@ fi
 if [ -x "$HOME/.local/bin/xdesx-steam" ] && [ -f "$HOME/.local/share/applications/xdesx-steam.desktop" ]; then
     pass "the launcher xdesx-steam and the menu entry Steam (xdesx) are there"
 else
-    note "no ~/.local/bin/xdesx-steam with its menu entry; install-steam.sh writes both"
+    fail "no ~/.local/bin/xdesx-steam with its menu entry: install-steam.sh writes both, so the install is incomplete"
 fi
 
 # --- b) every linked-against soname resolves ------------------------------------------------------
@@ -85,7 +87,10 @@ find "$steam" -type f -size +8k \
     done
 
 scanned=$(grep -c x "$work/count" 2>/dev/null) || scanned=0
-if [ ! -s "$work/missing" ]; then
+if [ "$scanned" -lt 1 ]; then
+    # Nothing scanned is not "every soname resolves": the tree was not there, or no ELF in it was aarch64.
+    fail "no aarch64 ELF was scanned under $steam: the sonames Steam links against were not checked ($(find "$steam" -type f -size +8k 2>/dev/null | wc -l) files there)"
+elif [ ! -s "$work/missing" ]; then
     pass "every soname Steam's own $scanned aarch64 ELFs link against resolves"
     [ -s "$work/stale" ] && note "Valve's stale 2024 av* leftovers are not scanned; nothing loads them"
 else
@@ -94,20 +99,28 @@ else
 fi
 
 # --- c) the libraries Steam loads by name ---------------------------------------------------------
-sonames=$(ldconfig -p 2>/dev/null | awk '{ print $1 }')
-absent=
-for soname in libgtk-x11-2.0.so.0 libnm.so.0 libibus-1.0.so.5 libnss3.so libnspr4.so \
-    libSDL2-2.0.so.0 libopenal.so.1 libva.so.2 libXrandr.so.2; do
-    printf '%s\n' "$sonames" | grep -qx "$soname" || absent="$absent $soname"
-done
-if [ -z "$absent" ]; then
-    pass "the libraries Steam loads by name are there (gtk2, libnm, ibus, NSS, SDL2, OpenAL, VA-API, XRandR)"
+if ! command -v ldconfig >/dev/null 2>&1; then
+    fail "ldconfig is missing (libc-bin): the libraries Steam loads by name were not looked up"
 else
-    fail "loaded by name and not installed:$absent"
+    sonames=$(ldconfig -p 2>/dev/null | awk '{ print $1 }')
+    absent=
+    for soname in libgtk-x11-2.0.so.0 libnm.so.0 libibus-1.0.so.5 libnss3.so libnspr4.so \
+        libSDL2-2.0.so.0 libopenal.so.1 libva.so.2 libXrandr.so.2; do
+        printf '%s\n' "$sonames" | grep -qx "$soname" || absent="$absent $soname"
+    done
+    if [ -z "$absent" ]; then
+        pass "the libraries Steam loads by name are there (gtk2, libnm, ibus, NSS, SDL2, OpenAL, VA-API, XRandR)"
+    else
+        fail "loaded by name and not installed:$absent"
+    fi
 fi
 
 # --- d) the guest's robust list ABI --------------------------------------------------------------
-robust=$(python3 - <<'PY' 2>&1
+if ! command -v python3 >/dev/null 2>&1; then
+    fail "python3 is missing (xdesk-core's Depends carries it): the robust-list ABI was not asked"
+    robust=
+else
+    robust=$(python3 - <<'PY' 2>&1
 import ctypes, os, sys
 libc = ctypes.CDLL(None, use_errno=True)
 class Head(ctypes.Structure):
@@ -125,10 +138,11 @@ if got.value != ctypes.addressof(head) or size.value != ctypes.sizeof(head):
 print("ok")
 PY
 )
-if [ "$robust" = ok ]; then
-    pass "set_robust_list/get_robust_list answer as Linux does (Burrow keeps the registration)"
-else
-    fail "the guest's robust list is refused ($robust): steamwebhelper aborts at startup"
+    if [ "$robust" = ok ]; then
+        pass "set_robust_list/get_robust_list answer as Linux does (Burrow keeps the registration)"
+    else
+        fail "the guest's robust list is refused ($robust): steamwebhelper aborts at startup"
+    fi
 fi
 
 # --- NOTEs that need a display ---------------------------------------------------------------------
@@ -141,6 +155,9 @@ if [ -n "${DISPLAY:-}" ] && command -v xdpyinfo >/dev/null 2>&1; then
 else
     note "no display in this shell: the RandR question is asked in the desktop terminal"
 fi
+
+manual "a game runs: log in, install one library game, play a minute, exit, and Steam's tray and menus draw"
+manual "Steam's update window and its first-run dialogs open on the desktop (a human)"
 
 echo
 if [ "$failures" -eq 0 ]; then

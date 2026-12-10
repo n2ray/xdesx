@@ -45,6 +45,12 @@ if [ ! -t 1 ]; then red=; green=; yellow=; plain=; fi
 pass() { echo "${green}PASS${plain} $*"; }
 fail() { echo "${red}FAIL${plain} $*"; failures=$((failures + 1)); }
 note() { echo "${yellow}NOTE${plain} $*"; notes=$((notes + 1)); }
+# What only a human can judge, or only adb from a computer can see: the gate's table says "not verified".
+manual() { echo "MANUAL $*"; }
+# A question this check could not ask: a NOTE by hand, a FAIL in the gate (all.sh sets XDESK_CHECK_GATE=1) - a check
+# that skipped its own assertion has proved nothing.
+unmet() { if [ "${XDESK_CHECK_GATE:-0}" = 1 ]; then fail "$*"; else note "$*"; fi; }
+need() { command -v "$1" >/dev/null 2>&1 && return 0; unmet "$2"; return 1; }
 
 cleanup() {
     # Only what this run made: a suite directory that was already there is the phone's, not ours.
@@ -152,7 +158,7 @@ done
 echo
 echo "b) what a trap costs, and the path calls an idle desktop is made of"
 if ! command -v cc >/dev/null && ! command -v gcc >/dev/null; then
-    note "b) no C compiler in the guest (sudo apt install gcc): cost not measured"
+    unmet "b) no C compiler in the guest (sudo apt install gcc): cost not measured"
 else
     work=$(mktemp -d "${TMPDIR:-/tmp}/burrow-check.XXXXXX")
     probe=$work/cost
@@ -225,7 +231,7 @@ fi
 echo
 echo "c) Burrow's own suite, inside this guest"
 if ! command -v python3 >/dev/null; then
-    note "c) no python3 in the guest: the suite needs it and perl (sudo apt install python3 perl)"
+    unmet "c) no python3 in the guest (sudo apt install python3): the suite was not run"
 else
     [ -n "$src" ] && [ -d "$src" ] || src=
     if [ -n "$src" ] && [ -d "$suite" ] && [ "$(cd "$src" && pwd)" = "$(cd "$suite" && pwd)" ]; then
@@ -243,7 +249,7 @@ else
         url="https://codeload.github.com/n2ray/burrow/tar.gz/$tests_commit"
         fetch=; command -v curl >/dev/null && fetch="curl -sSfL"; [ -z "$fetch" ] && command -v wget >/dev/null && fetch="wget -qO-"
         if [ -z "$fetch" ]; then
-            note "c) no curl or wget: Burrow's suite not run (or copy it to $suite)"
+            unmet "c) no curl or wget (sudo apt install curl): Burrow's suite not run, or copy it to $suite"
         else
             [ -n "$work" ] || work=$(mktemp -d "${TMPDIR:-/tmp}/burrow-check.XXXXXX")
             echo "   fetching n2ray/burrow@$tests_commit"
@@ -251,7 +257,7 @@ else
                 [ -d "$suite" ] || suite_created=1
                 rm -rf "$suite" && mkdir -p "$suite" && cp -a "$work/fetch/tests"/. "$suite"/ && echo "$tests_commit" >"$suite/.commit"
             else
-                note "c) could not fetch the suite (offline?): copy n2ray/burrow tests/ to $suite"
+                unmet "c) could not fetch the suite (offline?): copy n2ray/burrow tests/ to $suite"
                 suite=
             fi
         fi
@@ -289,7 +295,14 @@ else
                 note "c) $t: $(echo "$out" | head -1)"
             fi
         done
-        if [ "$suite_fail" -eq 0 ]; then pass "c) the suite: $total_ok checks, none failed"; fi
+        if [ "$suite_fail" -gt 0 ]; then
+            :   # every failing test already printed its own FAIL
+        elif [ "$total_ok" -eq 0 ]; then
+            # "0 checks, none failed" is the shape a check takes when it did not run: no test file was there.
+            fail "c) the suite ran 0 of its checks: $suite holds no test file (fetch n2ray/burrow tests/ or set XDESK_BURROW_TESTS)"
+        else
+            pass "c) the suite: $total_ok checks, none failed"
+        fi
         if [ -f "$suite/go/burrowtest" ]; then
             chmod +x "$suite/go/burrowtest"
             run "$suite" "$work/go.log" timeout 120 sudo -n ./go/burrowtest || \
@@ -323,16 +336,16 @@ try() { # name, command; PASS on 0, FAIL otherwise, with the first line of the e
 try "sudo -n true" "sudo -n true"
 if command -v apt-get >/dev/null; then
     if apt-get -s install -y hello 2>/dev/null | grep -q '^Inst '; then pass "d) apt-get -s install resolves"; \
-    else note "d) apt-get -s install -y hello resolves nothing (no package lists?): sudo apt-get update"; fi
+    else unmet "d) apt-get -s install -y hello resolves nothing: no package lists (sudo apt-get update), or apt is broken"; fi
 else
-    note "d) no apt-get in the guest"
+    unmet "d) no apt-get in the guest: the install path was not tried"
 fi
 if command -v bwrap >/dev/null; then
     try "bwrap --dev-bind / / --unshare-pid /bin/true" "bwrap --dev-bind / / --unshare-pid --die-with-parent /bin/true"
     if bwrap --unshare-net --dev-bind / / /bin/sh -c 'test -e /proc/net/dev' 2>/dev/null; then
         pass "d) bwrap --unshare-net still has the loopback the host has"
     else
-        note "d) bwrap --unshare-net: /proc/net/dev not there inside the sandbox"
+        unmet "d) bwrap --unshare-net: /proc/net/dev not there inside the sandbox"
     fi
     # -k GUEST: what a sandbox that pivots must still see - the GPU bundle on a vendor session.
     if [ "$vendor_session" = 1 ] && [ -d /usr/local/lib/xdesx-gpu ]; then
@@ -343,7 +356,7 @@ if command -v bwrap >/dev/null; then
         fi
     fi
 else
-    note "d) no bwrap (Steam Runtime, Proton and Flatpak need it): sudo apt install bubblewrap"
+    unmet "d) no bwrap (Steam Runtime, Proton and Flatpak need it): sudo apt install bubblewrap"
 fi
 work2=$(mktemp -d "${TMPDIR:-/tmp}/burrow-check-links.XXXXXX")
 echo one >"$work2/a"
@@ -367,7 +380,7 @@ if command -v perl >/dev/null; then
         fail "d) SysV shmget/shmctl"
     fi
 else
-    note "d) no perl: SysV IPC not tried"
+    unmet "d) no perl (sudo apt install perl): SysV IPC not tried"
 fi
 if command -v python3 >/dev/null; then
     # The child's sleep gets a duration of its own, so pgrep counts this run's child and not one an
@@ -394,7 +407,7 @@ print(rc, dur, len(left))' 2>&1)
         fail "d) exit status: rc/duration/left = $(echo "$out" | tail -1)"
     fi
 else
-    note "d) no python3: the memfd reopen and the exit-status test not run"
+    unmet "d) no python3: the memfd reopen and the exit-status test not run"
 fi
 command -v flatpak >/dev/null && pass "d) flatpak is installed" || note "d) no flatpak (no user namespaces: xdg-desktop-portal is not in the base image, COMPATIBILITY.md)"
 
@@ -438,7 +451,7 @@ PY
     if [ "${1:-}" = hung ]; then
         fail "e) SIGTERM did not end a process blocked in epoll_wait within 5 s"
     elif [ -z "${1:-}" ]; then
-        note "e) the SIGTERM probe said nothing: $(echo "$out" | tail -1)"
+        unmet "e) the SIGTERM probe said nothing: $(echo "$out" | tail -1)"
     else
         awk -v t="$1" 'BEGIN { exit (t < 1.0 ? 0 : 1) }' && pass "e) SIGTERM ends a process blocked in a trapped call in ${1} s" || \
             note "e) SIGTERM took ${1} s to end a process blocked in epoll_wait"
@@ -461,10 +474,11 @@ fi
 
 echo
 echo "f) the app side - a human, or adb from a computer, not this script"
-note "f) max_phantom_processes: adb shell settings get global max_phantom_processes (the guest idles at ~44 processes, over Android's 32)"
-note "f) phantom monitor: adb shell settings get global settings_enable_monitor_phantom_procs (must be false, or the desktop dies in the background)"
-note "f) battery: adb shell dumpsys deviceidle whitelist | grep xdesx; adb shell dumpsys deviceidle whitelist +io.github.n2ray.xdesx"
-note "f) after 30 min with the screen off: adb shell dumpsys activity activities | grep xdesx"
+manual "f) max_phantom_processes: adb shell settings get global max_phantom_processes (the guest idles at ~44 processes, over Android's 32)"
+manual "f) phantom monitor: adb shell settings get global settings_enable_monitor_phantom_procs (must be false, or the desktop dies in the background)"
+manual "f) battery: adb shell dumpsys deviceidle whitelist | grep xdesx; adb shell dumpsys deviceidle whitelist +io.github.n2ray.xdesx"
+manual "f) after 30 min with the screen off: adb shell dumpsys activity activities | grep xdesx"
+manual "a real sudo apt install over the network, a Steam login and a game, an Electron window (a human)"
 
 echo
 if [ "$failures" -eq 0 ]; then

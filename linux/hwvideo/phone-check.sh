@@ -45,6 +45,12 @@ if [ ! -t 1 ]; then red=; green=; yellow=; plain=; fi
 pass() { echo "${green}PASS${plain} $*"; }
 fail() { echo "${red}FAIL${plain} $*"; failures=$((failures + 1)); }
 warn() { echo "${yellow}NOTE${plain} $*"; }
+# What only a human can judge: the gate's table lists it as "not verified", never as a pass.
+manual() { echo "MANUAL $*"; }
+# A question this check could not ask (a missing tool, a missing file): a NOTE by hand, a FAIL in the gate, because a
+# check that skipped its own assertion has proved nothing.
+unmet() { if [ "${XDESK_CHECK_GATE:-0}" = 1 ]; then fail "$*"; else warn "$*"; fi; }
+need() { command -v "$1" >/dev/null 2>&1 && return 0; unmet "$2"; return 1; }
 evidence() { sed -e 's/^/     /' "$@"; }
 
 # The session's own answer, before anything is run: xdesx-gpu-env exports this for a vendor-enabled session only.
@@ -91,9 +97,9 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 [ -r "$clip" ] || { fail "no $clip (1080p H.264, the file the checks play)"; echo "Stopped: nothing to test."; exit 1; }
-[ -r "$HOME/cbt/t.html" ] || warn "$HOME/cbt/t.html is missing: c) and d) will report no HWDEC lines"
+[ -r "$HOME/cbt/t.html" ] || unmet "no $HOME/cbt/t.html (the page c) and d) load: all.sh installs it from linux/hwvideo/t.html)"
 
-[ -n "$display" ] || warn "DISPLAY is not set: run this in the desktop's terminal, not from SSH"
+[ -n "$display" ] || unmet "DISPLAY is not set: run this in the desktop's terminal, not from SSH"
 
 echo "XDesk phone check - DISPLAY=${display:-(unset)}, session=$( [ "$vendor_session" -eq 1 ] && echo "vendor (XDESX_VENDOR_VULKAN=1)" || echo "plain" )"
 
@@ -122,8 +128,7 @@ else
     if echo "$renderer" | grep -qiE 'llvmpipe|softpipe|swrast|software rasterizer'; then
         fail "a) the renderer is the CPU's: $(echo "$renderer" | head -1)"
     elif echo "$ran" | grep -q glxinfo; then
-        warn "a) GLX only, GPU renderer: $(echo "$renderer" | head -1)"
-        warn "   EGL was not asked: sudo apt install mesa-utils-extra (eglinfo, es2_info)"
+        unmet "a) only GLX answered ($(echo "$renderer" | head -1)): EGL was not asked (sudo apt install mesa-utils for eglinfo, es2_info)"
     else
         pass "a) GPU renderer: $(echo "$renderer" | head -1)"
         echo "   Vulkan driver: $(driver_name "$(echo "$renderer" | head -1)")"
@@ -204,7 +209,7 @@ except OSError:
 print("DRI3Open -> fd %d -> %s" % (fds[0], where))
 PY
 if ! command -v python3 >/dev/null; then
-    warn "python3 is missing (xdesk-core installs it): DRI3Open not tested"
+    unmet "python3 is missing (xdesk-core installs it): DRI3Open not tested"
 elif timeout 20 python3 "$work/dri3open.py" >"$open_log" 2>&1; then
     pass "b) $(head -1 "$open_log")"
 else
@@ -216,7 +221,7 @@ echo
 echo "c) mpv --hwdec=vaapi, EGL on X11, 8 s"
 mpv_log=$work/mpv.log
 if ! command -v mpv >/dev/null; then
-    warn "mpv is missing: sudo apt install mpv"
+    unmet "mpv is missing (sudo apt install mpv): the decoder was not exercised"
 else
     timeout 60 mpv --hwdec=vaapi --vo=gpu --gpu-api=opengl --gpu-context=x11egl --length=8 \
         --msg-level=vd=info,vo=info,vo/gpu=info "$clip" >"$mpv_log" 2>&1
@@ -308,7 +313,7 @@ chrome_run() {  # $1 log, extra arguments after it; prints the CPU percentage of
 hwdec_lines() { grep -oE 'HWDEC [A-Za-z0-9._-]+ (true|false)' "$1" | sort -u; }
 video_line() { grep -oE 'VIDEO total [0-9]+ dropped [0-9]+' "$1" | tail -1; }
 if [ -z "$chrome" ]; then
-    warn "no Chrome or Chromium: sudo apt install google-chrome-stable"
+    unmet "no Chrome or Chromium (xdesk-core installs google-chrome-stable): the browser was not asked"
 else
     echo
     echo "d) $chrome, plain, 20 s"
@@ -368,13 +373,12 @@ else
             *angleisbroken*)
                 echo "   GL vendor under Chrome's name: $vendor - the zink drirc entry is in effect" ;;
             "")
-                warn "d) could not ask Mesa what vendor it reports on $display: is glxinfo working?" ;;
+                unmet "d) could not ask Mesa what vendor it reports on $display: is glxinfo working?" ;;
             *)
-                warn "d) the zink drirc entry is not in effect (Mesa older than xdesk5, DRIRC_CONFIGDIR set, or a build"
-                warn "   whose prefix is not /usr and so reads another share/drirc.d):"
-                warn "   Mesa reports \"$vendor\" to Chrome, so ANGLE falls back to the PCI vendor id (0x5143, Qualcomm)"
-                warn "   and can build the shader that kills the GPU process" ;;
+                fail "d) the zink drirc entry is not in effect: Mesa reports \"$vendor\" to Chrome, so ANGLE falls back to the PCI vendor id (0x5143) and can build the shader that kills the GPU process (a Mesa older than xdesk5, DRIRC_CONFIGDIR set, or a prefix that is not /usr)" ;;
         esac
+    else
+        unmet "d) glxinfo or a display is missing (sudo apt install mesa-utils; run it in the desktop's terminal): the zink drirc entry was not asked"
     fi
     [ -n "$decodes" ] && echo "$decodes" | evidence
     [ -n "$video" ] && echo "   $video"
@@ -447,6 +451,7 @@ else
 fi
 
 echo
+manual "the video on the screen: it plays smoothly, no tearing, lip sync within a frame (a human watches 10 s of it)"
 if [ "$failures" -eq 0 ]; then
     echo "${green}All checks passed.${plain} Attach this output and ~/cbt/chrome.log."
 else

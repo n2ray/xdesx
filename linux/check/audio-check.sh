@@ -41,6 +41,12 @@ if [ ! -t 1 ]; then red=; green=; yellow=; plain=; fi
 pass() { echo "${green}PASS${plain} $*"; }
 fail() { echo "${red}FAIL${plain} $*"; failures=$((failures + 1)); }
 note() { echo "${yellow}NOTE${plain} $*"; }
+# What only a human can judge (sound is the one sense a script does not have): the gate's table says "not verified".
+manual() { echo "MANUAL $*"; }
+# A question this check could not ask: a NOTE by hand, a FAIL in the gate - a check that skipped its own assertion has
+# proved nothing.
+unmet() { if [ "${XDESK_CHECK_GATE:-0}" = 1 ]; then fail "$*"; else note "$*"; fi; }
+need() { command -v "$1" >/dev/null 2>&1 && return 0; unmet "$2"; return 1; }
 plain_line() { echo "     $*"; }
 
 cleanup() {
@@ -118,7 +124,9 @@ for name in pipewire wireplumber pipewire-pulse xdesk-audiod; do
     n=$(pgrep -cx "$name" 2>/dev/null || true)
     case "$name:$n" in
         *:1) pass "a) one $name" ;;
-        *:0) note "a) no $name running" ;;
+        # None of the four is optional: without the graph, its session manager or the device there is no sound at all,
+        # and "not running" is the failure, not a remark.
+        *:0) fail "a) no $name running: the sound device is incomplete" ;;
         *) fail "a) $n copies of $name running: a leftover from an older session (pgrep counts the whole machine: a second isolated graph, as in the VM harness, reads the same way)" ;;
     esac
 done
@@ -283,21 +291,30 @@ echo "e) the microphone is on demand"
 # pass needs is the app's own connection to the device (LinuxMic connects only after xdesk-audiod asked it to
 # record) and samples that are not digital silence (an AudioRecord on the phone, not a ring that nobody feeds).
 conn_before=$(audiod_log | grep -c "microphone connected" || true)
-before=$(audiod_log | grep -c "microphone on" || true)
+# The device's log is the whole session's history, so "the microphone is on" only means something when it went on for
+# THIS recorder: the count is taken before it starts and compared after. (The old grep passed a session whose
+# microphone had been switched on an hour earlier, and the same for "off".)
+on_before=$(audiod_log | grep -c "microphone on" || true)
 timeout 3 parec --latency=20ms -d xdesk-mic --raw --rate=48000 --channels=1 --format=s16le >"$work/mic.raw" 2>"$work/mic.err" &
 rec=$!
-sleep 1.2
-if audiod_log | grep -q "microphone on"; then
-    pass "e) a recorder turned the phone's microphone on"
+on_after=$on_before
+for i in $(seq 1 12); do
+    sleep 0.1
+    on_after=$(audiod_log | grep -c "microphone on" || true)
+    [ "$on_after" -gt "$on_before" ] && break
+done
+if [ "$on_after" -gt "$on_before" ]; then
+    pass "e) a recorder turned the phone's microphone on, within a second"
 else
     fail "e) a recorder did not turn the microphone on: $(head -1 "$work/mic.err" 2>/dev/null)"
 fi
 wait "$rec" 2>/dev/null
+off_before=$(audiod_log | grep -c "microphone off" || true)
 sleep 1.5
-if audiod_log | grep -q "microphone off"; then
-    pass "e) it went off again 1.5 s after the recorder stopped"
+if [ "$(audiod_log | grep -c "microphone off" || true)" -gt "$off_before" ]; then
+    pass "e) it went off again within 1.5 s of the recorder stopping"
 else
-    fail "e) the microphone is still on after the recording ended"
+    fail "e) the microphone is still on 1.5 s after the recording ended"
 fi
 
 mic=$(python3 - "$work/mic.raw" <<'PY'
@@ -329,10 +346,6 @@ if [ "$(audiod_log | grep -c "microphone connected" || true)" -gt "${conn_before
     pass "e) the app connected to the device's microphone socket (LinuxMic was told, and recording)"
 else
     fail "e) the device asked for the microphone and no app connection came: the request never reached LinuxMic"
-fi
-after=$(audiod_log | grep -c "microphone on" || true)
-if [ "$after" -gt "$before" ]; then
-    pass "e) on once per recording ($before -> $after)"
 fi
 note "e) on the phone: adb -s <phone> shell appops get io.github.n2ray.xdesx RECORD_AUDIO (time must be seconds, not days)"
 
@@ -405,8 +418,12 @@ PY
     note "f) the DAC side: adb logcat -d | grep -c 'audio underrun' must be <= 2 for the run"
 else
     echo "f) the ten-minute load test: not run (add --long)"
-    note "f) --long plays for 10 min with 8 busy loops and counts xruns and holes"
+    manual "f) the ten-minute load test was not run: --long plays 10 min with 8 busy loops and counts xruns and holes"
 fi
+
+# The rest of the audio bar is a sense, not a measurement.
+manual "the sound itself: clicks, balance, channel order (linux/audio/listen-checklist.md, by ear)"
+manual "a route change while playing: speaker to headphones/HDMI and back, within 1 s, and the choice kept for the session"
 
 echo
 if [ "$failures" -eq 0 ]; then
