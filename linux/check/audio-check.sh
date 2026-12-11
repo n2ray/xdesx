@@ -421,7 +421,7 @@ PY
     note "f) the DAC side: adb logcat -d | grep -c 'audio underrun' must be <= 2 for the run"
 else
     echo "f) the ten-minute load test: not run (add --long)"
-    manual "f) the ten-minute load test was not run: --long plays 10 min with 8 busy loops and counts xruns and holes"
+    manual audio/load "the ten-minute load test was not run: --long plays 10 min with 8 busy loops and counts xruns and holes"
 fi
 
 # ---- g) the buffer policy ----------------------------------------------------------------------------------------
@@ -441,8 +441,8 @@ else
 fi
 
 # The rest of the audio bar is a sense, not a measurement.
-manual "the sound itself: clicks, balance, channel order (linux/audio/listen-checklist.md, by ear)"
-manual "a route change while playing: speaker to headphones/HDMI and back, within 1 s, and the choice kept for the session"
+manual audio/sound "the sound itself: clicks, balance, channel order (linux/audio/listen-checklist.md, by ear)"
+manual audio/route "a route change while playing: speaker to headphones/HDMI and back, within 1 s, and the choice kept for the session"
 
 echo
 if [ "$failures" -eq 0 ]; then

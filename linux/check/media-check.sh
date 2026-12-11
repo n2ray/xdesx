@@ -279,7 +279,7 @@ if need firefox "d) no Firefox (sudo apt install firefox): the second browser wa
     done
 fi
 
-manual "the picture itself: colour, upright, not mirrored, above 720p (a human opens linux/camera/webcam-test.html)"
+manual media/picture "the picture itself: colour, upright, not mirrored, above 720p (a human opens linux/camera/webcam-test.html)"
 
 echo
 if [ "$failures" -eq 0 ]; then

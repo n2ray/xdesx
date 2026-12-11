@@ -463,7 +463,7 @@ else
 fi
 
 echo
-manual "the video on the screen: it plays smoothly, no tearing, lip sync within a frame (a human watches 10 s of it)"
+manual video/picture "the video on the screen: it plays smoothly, no tearing, lip sync within a frame (a human watches 10 s of it)"
 if [ "$failures" -eq 0 ]; then
     echo "${green}All checks passed.${plain} Attach this output and ~/cbt/chrome.log."
 else

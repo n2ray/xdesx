@@ -204,14 +204,15 @@ elif [ -s "$work/clip-write.log" ]; then
 fi
 evidence "$work/clip-write.log"
 
-# --- f) what no script can see ------------------------------------------------------------------------------------
-# The phone side needs adb from a computer; the gestures, the IME and the feel need a human. Both are MANUAL: the gate's
-# table says "not verified" rather than counting them as a pass.
-manual "f) the phone side (adb from a computer): adb -s 100.87.29.44:5555 logcat -d | grep -E 'IME: (dropped|connection|raw keys|text through|kept over a restart)'"
-manual "f) the phone's clipboard audit: adb -s 100.87.29.44:5555 logcat -d -s XDeskShare | tail -20 (one line per copy, never the text)"
-manual "every gesture in SHORTCUTS.md §5 (pad, keyboard, Ctrl+Alt) emits its documented action (a human, in the live shell)"
-manual "text input: 500 characters of CJK + emoji + autocorrect through Gboard and fcitx5-android, no loss, no duplication"
-manual "the caret box and the tap/drag latency, haptics, and two-finger inertia (a human in Chrome, Firefox, LibreOffice)"
+# --- f) what no script here can see -------------------------------------------------------------------------------
+# The phone side needs adb from a computer (linux/check/host.sh reads input/f-ime and input/f-clip); the gestures, the
+# text and the feel need a human. Both are MANUAL: the gate's table counts an item as READ once the computer read it,
+# and as MANUAL until then.
+manual input/f-ime "the phone's input bridge: logcat -d | grep 'IME: ' (what it said, and no call dropped on a replaced connection)"
+manual input/f-clip "the phone's clipboard: no copy's text in logcat -d (a copy may log that it happened, never the text)"
+manual input/gestures "every gesture in SHORTCUTS.md §5 (pad, keyboard, Ctrl+Alt) emits its documented action (a human, in the live shell)"
+manual input/text "text input: 500 characters of CJK + emoji + autocorrect through Gboard and fcitx5-android, no loss, no duplication"
+manual input/caret "the caret box and the tap/drag latency, haptics, and two-finger inertia (a human in Chrome, Firefox, LibreOffice)"
 
 echo
 if [ "$failures" -eq 0 ]; then

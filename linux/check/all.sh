@@ -3,6 +3,7 @@
 #
 #   linux/check/all.sh                 # the gate: the test tools are installed first, then every area, one table
 #   linux/check/all.sh --long          # and audio's ten-minute load test and lifecycle's one-hour soak
+#   linux/check/all.sh --beta 0.3.8-beta.46   # count what host.sh read on the phone, and the owner's sign-offs
 #   XDESK_CHECK_TIMEOUT=900 linux/check/all.sh   # seconds per area (400 by default, 1800 with --long)
 #
 # The areas, in this order: the two browsers headless, the microphone and the cameras as the browsers see them, the
@@ -16,9 +17,20 @@
 #     Firefox, ip, ss, the portal) - stops the gate: no area is run on a phone where it would only print NOTEs.
 #   - an area that printed no PASS at all is a FAIL ("nothing was asserted"), and so is a timeout.
 #   - what only a human can judge (a picture's colour, sound by ear, a gesture) is printed by the area as a MANUAL
-#     line and is not counted as PASS here: the table says "not verified".
-# Exit: 0 every area held and nothing is left to a human; 1 a FAIL; 3 the automated checks held but something is
-# still unverified (a human's eyes or ears, the vendor session, a Mac at the other end) - not a 1.0 verdict.
+#     line and is not counted as PASS here.
+#
+# Every MANUAL line carries the key of its item (its first word: `MANUAL corners/ends …`), and an item this run could
+# not assert is answered by one of two files:
+#   - the computer's own reads: linux/check/host.sh runs the adb side and writes ~/.config/xdesk/host-report; an item
+#     it read as PASS shows as READ here, a FAIL stops the area.
+#   - the owner's judgement: ~/.config/xdesk/gate-signoff, one `<area> <item-key> <date> <beta>` per line; that item
+#     shows as SIGNED.
+# Both are for one beta (--beta, or XDESK_BETA), so a new build needs its changed items judged again and the lines of
+# the old one stay as the record. Without a beta neither file is counted, and every MANUAL item stays one.
+#
+# Exit: 0 every area held and every MANUAL item is signed or read; 1 a FAIL (or the tools, before any area ran); 3 the
+# automated checks held but some items are still unsaid (a picture, a sound, a monitor that was not plugged in, the
+# other session kind, an APK install) - not a 1.0 verdict.
 #
 # It changes state on purpose, like the checks it runs: it installs the test tools, starts and kills the desktop,
 # presses the power button. It needs a display, which is why it runs in the desktop's terminal, not over SSH.
@@ -28,25 +40,42 @@ long=0
 for arg in "$@"; do
     case "$arg" in
         --long) long=1 ;;
-        -h|--help) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --beta) ;;  # parsed below, with its value
+        -h|--help) sed -n '2,/^set -u$/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown option $arg (see --help)" >&2; exit 2 ;;
     esac
 done
+while [ $# -gt 0 ]; do
+    case $1 in
+        --beta) XDESK_BETA=${2:-}; shift ;;
+    esac
+    shift
+done
 
 root=$(cd "$(dirname "$0")/.." && pwd)   # linux/: the checks run from here, as they do by hand
+. "$root/check/verdicts.sh"              # the two files a MANUAL item is answered from, and how
 limit=${XDESK_CHECK_TIMEOUT:-400}
 [ "$long" = 1 ] && [ -z "${XDESK_CHECK_TIMEOUT:-}" ] && limit=1800
 log=$HOME/xdesk-gate-$(date +%Y%m%d-%H%M%S).log
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 rows=()
 fails=0
-manuals=0
+manuals=0          # areas that still have an item nobody answered
+unverified=()      # "<key><TAB><text>" per item, for the closing list
 
 # Every check turns its own "tool missing" into a FAIL when this is set: a check that skips its own assertion proves
 # nothing, and the suite has installed what it needs before the first area starts.
 export XDESK_CHECK_GATE=1
 
 say() { printf '%s\n' "$@" | tee -a "$log"; }
+
+# The MANUAL items an area printed, one "<key><TAB><text>" per key. The key is the line's first word, which is what
+# verdicts.sh matches a host report and a sign-off against: no table of item names anywhere.
+manual_items() {
+    printf '%s\n' "$1" | grep '^MANUAL' | awk '{
+        key = $2; $1 = ""; $2 = ""; sub(/^[ \t]+/, ""); print key "\t" $0
+    }' | awk -F'\t' '!seen[$1]++'
+}
 
 # ---- the test tools, in one place -------------------------------------------------------------------------------
 # pkgs: what the areas need and the suite may install (pure test tools; nothing the product must ship).
@@ -63,6 +92,7 @@ as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo -n "$@"; fi; }
 
 echo "xdesk 1.0 gate, $(date)" | tee "$log"
 say "log: $log"
+say "beta: ${gate_beta:-none given, so $gate_host and $gate_signoff are not counted (--beta, or XDESK_BETA)}"
 
 todo=""
 for p in $pkgs; do dpkg -s "$p" >/dev/null 2>&1 || todo="$todo $p"; done
@@ -117,9 +147,11 @@ fi
 # ---- the areas ---------------------------------------------------------------------------------------------------
 # area <name> <command...>: run it under the timeout, its output live in the log and on the screen, one table row.
 # The row is FAIL on any FAIL line or a non-zero exit (a timeout included), FAIL when the area asserted nothing at
-# all, MANUAL when it held but counted items only a human can judge, PASS otherwise.
+# all, MANUAL when it holds but has items nobody answered, SIGNED or READ when every one of those is answered (by the
+# owner, or by host.sh on the phone), PASS otherwise.
 area() {
-    local name=$1 out rc first clean passes cheap manual_n
+    local name=$1 out rc first clean passes cheap manual_n hostfail word entry key text
+    local area_uns=() area_signed=0 area_read=0
     shift
     out=$work/${name//[^a-z0-9]/_}.out
     printf '\n######## %s (%ss at most)\n' "$name" "$limit" | tee -a "$log"
@@ -135,28 +167,73 @@ area() {
     elif [ -z "$first" ] && [ "$rc" -ne 0 ]; then
         first=$(printf '%s\n' "$clean" | grep -v '^[[:space:]]*$' | tail -1)
     fi
+    # What this beta already has for each of the area's MANUAL items: the owner's word, or a read from the phone.
+    while IFS=$'\t' read -r key text; do
+        [ -n "$key" ] || continue
+        case $(gate_verdict "$key") in
+            FAIL)   hostfail=$key ;;
+            SIGNED) area_signed=$((area_signed + 1)) ;;
+            PASS)   area_read=$((area_read + 1)) ;;
+            *)      area_uns+=("$key"$'\t'"$text")
+                    unverified+=("$key"$'\t'"$text") ;;
+        esac
+    done <<EOF
+$(manual_items "$clean")
+EOF
     if [ -n "$first" ] || [ "$cheap" -gt 0 ] || [ "$rc" -ne 0 ]; then
         rows+=("$(printf '%-10s %-6s %s' "$name" FAIL "${first:0:100} (exit $rc)")")
+        fails=$((fails + 1))
+    elif [ -n "${hostfail:-}" ]; then
+        rows+=("$(printf '%-10s %-6s %s' "$name" FAIL "host.sh read $hostfail as a failure ($gate_host)")")
         fails=$((fails + 1))
     elif [ "$passes" -eq 0 ]; then
         rows+=("$(printf '%-10s %-6s %s' "$name" FAIL "nothing was asserted: 0 PASS, $manual_n MANUAL (exit 0)")")
         fails=$((fails + 1))
-    elif [ "$manual_n" -gt 0 ]; then
-        rows+=("$(printf '%-10s %-6s %s' "$name" MANUAL "$(printf '%s\n' "$clean" | grep -m1 -E '^MANUAL' | cut -c8-96)")")
+    elif [ "${#area_uns[@]}" -gt 0 ]; then
+        entry=${area_uns[0]}
+        key=${entry%%$'\t'*}
+        text=${entry#*$'\t'}
+        rows+=("$(printf '%-10s %-6s %s' "$name" MANUAL "$key ${text:0:80}")")
         manuals=$((manuals + 1))
+    elif [ $((area_signed + area_read)) -gt 0 ]; then
+        if [ "$area_signed" -gt 0 ] && [ "$area_read" -gt 0 ]; then
+            word=SIGNED; text="$area_signed signed in $(basename "$gate_signoff"), $area_read read on the phone"
+        elif [ "$area_signed" -gt 0 ]; then
+            word=SIGNED; text="$area_signed item(s) signed in $(basename "$gate_signoff")"
+        else
+            word=READ; text="$area_read item(s) read on the phone by host.sh"
+        fi
+        rows+=("$(printf '%-10s %-6s %s' "$name" "$word" "$text")")
     else
         rows+=("$(printf '%-10s %-6s %s' "$name" PASS '')")
     fi
 }
 
-# manual <name> <what>: an area the suite cannot run at all (a Mac at the other end, an APK install, a human's eyes).
+# manual <key> <what>: an item the suite cannot run at all (a Mac at the other end, an APK install, a human's eyes).
+# Its key is "area/item", the word its area's check prints and the owner signs.
 manual() {
-    local name=$1
+    local key=$1 area=${1%%/*} verdict text
     shift
+    text=$*
+    verdict=$(gate_verdict "$key")
+    case $verdict in
+        FAIL)
+            say ""
+            say "FAIL $key (host.sh read it as a failure: $gate_host)"
+            rows+=("$(printf '%-10s %-6s %s' "$area" FAIL "$key failed when the computer read it")")
+            fails=$((fails + 1))
+            return ;;
+        SIGNED|PASS)
+            say ""
+            say "$verdict $key $text"
+            rows+=("$(printf '%-10s %-6s %s' "$area" "$verdict" "$key")")
+            return ;;
+    esac
     say ""
-    say "MANUAL $name: $*"
-    rows+=("$(printf '%-10s %-6s %s' "$name" MANUAL "${*:1:100}")")
+    say "MANUAL $key $text"
+    rows+=("$(printf '%-10s %-6s %s' "$area" MANUAL "$key ${text:0:90}")")
     manuals=$((manuals + 1))
+    unverified+=("$key"$'\t'"$text")
 }
 
 cd "$root" || exit 2
@@ -189,8 +266,8 @@ area steam bash check/steam-check.sh
 # window without WM decorations makes (round 79: a CSD window that cannot be dragged or made fullscreen).
 area steamui bash check/steamui-check.sh
 
-manual install "needs adb and an APK: linux/check/install-check.sh --fresh (fresh install, resume, update, reset)"
-manual macshare "needs a Mac and adb from a computer: linux/check/macshare-check.sh (log-driven, 10 must-haves)"
+manual install/fresh "needs adb and an APK: linux/check/host.sh --install runs install-check.sh --fresh (resume, update, reset: install-check.sh's own flags)"
+manual macshare/checks "needs a Mac and adb from a computer: linux/check/host.sh --macshare runs macshare-check.sh (log-driven, 10 must-haves)"
 
 echo
 say "$(printf '%-10s %-6s %s' check result 'first FAIL / what is left to a human')"
@@ -200,10 +277,23 @@ if [ "$fails" -gt 0 ]; then
     say "FAIL — $fails of ${#rows[@]} areas did not hold (full log: $log)."
     exit 1
 fi
-if [ "$manuals" -gt 0 ]; then
-    say "MANUAL — every automated assertion held, $manuals area(s) still need a human or a second session:"
-    say "         the MANUAL lines above say what to do (linux/check/README.md). Not a 1.0 verdict yet."
+if [ "${#unverified[@]}" -gt 0 ]; then
+    say "MANUAL — every automated assertion held; ${#unverified[@]} item(s) in $manuals area(s) still need a human or a second session:"
+    for entry in "${unverified[@]}"; do
+        say "  ${entry%%$'\t'*}"
+    done
+    say ""
+    say "  the adb side of these, read on the phone from a computer:   linux/check/host.sh --beta $gate_beta"
+    say "  what only you could judge, once you have:                   <area> <item-key> <date> <beta> in $gate_signoff"
+    if [ -n "$gate_beta" ]; then
+        other=$(awk -v b="$gate_beta" '$NF != b' "$gate_signoff" 2>/dev/null | grep -c .)
+        [ "${other:-0}" -gt 0 ] && say "  ($other line(s) of $gate_signoff name another beta and do not count: a judgement is for one build)"
+    else
+        say "  neither $gate_host nor $gate_signoff counts without a beta: rerun with --beta <version> (or XDESK_BETA)."
+    fi
+    say ""
+    say "  Not a 1.0 verdict yet."
     exit 3
 fi
-say "PASS — every area of the 1.0 bar held, and nothing was left to a human."
+say "PASS — every area of the 1.0 bar held, and every item a human had to judge is signed or read."
 exit 0

@@ -236,12 +236,12 @@ du -s /usr >/dev/null 2>&1
 took=$(( $(date +%s) - start ))
 [ "$took" -lt 30 ] && ok "du -s /usr in ${took}s (under 30)" || bad "du -s /usr took ${took}s: the tree walk regressed"
 
-manual "a 1 GB copy in Thunar with progress and cancel, and a cancel leaving no partial file (a human)"
-manual "saving from LibreOffice into /mnt/xdesx and reopening it in Android's Files (a human, on both sides)"
-manual "Android 'open with' of a file into an Ubuntu app through the share sheet (a human, both sides)"
-manual "uninstalling or resetting the app offers a one-tap export to /mnt/phone and cannot destroy work without it"
-manual "a USB stick unplugged mid-copy, and pulling the power at 3 % during apt (a human with the phone)"
-manual "Chinese folder names in the file chooser (a human)"
+manual storage/copy "a 1 GB copy in Thunar with progress and cancel, and a cancel leaving no partial file (a human)"
+manual storage/office "saving from LibreOffice into /mnt/xdesx and reopening it in Android's Files (a human, on both sides)"
+manual storage/share-sheet "Android 'open with' of a file into an Ubuntu app through the share sheet (a human, both sides)"
+manual storage/uninstall-export "uninstalling or resetting the app offers a one-tap export to /mnt/phone and cannot destroy work without it"
+manual storage/usb-power "a USB stick unplugged mid-copy, and pulling the power at 3 % during apt (a human with the phone)"
+manual storage/cjk "Chinese folder names in the file chooser (a human)"
 
 printf '\n%d passed, %d failed, %d notes\n' "$pass" "$fail" "$notes"
 exit "$fail"
