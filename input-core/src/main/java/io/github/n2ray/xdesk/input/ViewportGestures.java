@@ -17,7 +17,7 @@ public final class ViewportGestures {
         void finishCycle(boolean cancel);
     }
 
-    private enum Mode { IDLE, ONE, DRAG, SCROLL, PAIR, PAIR_SCROLL, PAN, PINCH, THREE, TAIL }
+    private enum Mode { IDLE, ONE, HOLD, DRAG, SCROLL, PAIR, PAIR_SCROLL, PAN, PINCH, THREE, TAIL }
     private final Scheduler clock;
     private final Target target;
     private final float density, slop;
@@ -32,7 +32,7 @@ public final class ViewportGestures {
     private long firstDown, previousClick = -1, frameTime;
     private boolean rightTap, brakeTap, scrolling, coast, frameScheduled, cycleOpen;
     private int cycleIndex;
-    private final Runnable hold = this::startDrag;
+    private final Runnable hold = this::held;
     private final Runnable frame = this::drawFrame;
 
     public ViewportGestures(Scheduler clock, Target target, float density, float slop, long longPressMs, long doubleTapMs) {
@@ -54,11 +54,31 @@ public final class ViewportGestures {
         mode = Mode.IDLE;
     }
 
-    private void startDrag() {
+    /**
+     * The long press has lasted (INPUT.md §3.2): no button goes down yet. Moving from here drags with the left
+     * button; lifting it where it is, is the right click.
+     */
+    private void held() {
         if (mode != Mode.ONE) return;
+        mode = Mode.HOLD;
+        previousClick = -1;
+    }
+
+    private void startDrag() {
+        if (mode != Mode.ONE && mode != Mode.HOLD) return;
         mode = Mode.DRAG;
         previousClick = -1;
         target.touch(Touches.DOWN, anchorX, anchorY);
+    }
+
+    /** The right click of a long press, or the one click the target has for an app that takes touches. */
+    private void longPressed() {
+        if (target.desktopActions()) target.context(anchorX, anchorY);
+        else {
+            target.touch(Touches.DOWN, anchorX, anchorY);
+            target.touch(Touches.UP, anchorX, anchorY);
+        }
+        previousClick = -1;
     }
 
     private void flush() {
@@ -163,7 +183,7 @@ public final class ViewportGestures {
             }
             return;
         }
-        if (mode == Mode.ONE || mode == Mode.DRAG || mode == Mode.SCROLL) one(e);
+        if (mode == Mode.ONE || mode == Mode.HOLD || mode == Mode.DRAG || mode == Mode.SCROLL) one(e);
         else pair(e);
     }
 
@@ -174,7 +194,7 @@ public final class ViewportGestures {
 
     private void addFinger(Touches e) {
         previousClick = -1;
-        if (mode == Mode.ONE && e.count == 2) {
+        if ((mode == Mode.ONE || mode == Mode.HOLD) && e.count == 2) {
             clock.cancel(hold);
             mode = Mode.PAIR;
             rightTap = !brakeTap;
@@ -202,7 +222,8 @@ public final class ViewportGestures {
         boolean lifting = (e.action == Touches.UP || e.action == Touches.POINTER_UP) && i == e.index;
         float x = e.x[i], y = e.y[i];
         if (!lifting) velocity.add(e.time,x,y);
-        if (mode == Mode.ONE && Math.hypot(x-anchorX,y-anchorY) > slop) {
+        if (mode == Mode.HOLD && Math.hypot(x-anchorX,y-anchorY) > slop) startDrag();
+        else if (mode == Mode.ONE && Math.hypot(x-anchorX,y-anchorY) > slop) {
             clock.cancel(hold);
             previousClick = -1;
             if (target.beginScroll(anchorX,anchorY)) {
@@ -214,6 +235,8 @@ public final class ViewportGestures {
             scrollTo(x,y);
         } else if (mode == Mode.DRAG) {
             target.touch(lifting ? Touches.UP : Touches.MOVE, x, y);
+        } else if (mode == Mode.HOLD) {
+            if (lifting) longPressed();
         } else if (lifting && !brakeTap) {
             boolean repeat = target.desktopActions() && previousClick >= 0 && firstDown-previousClick <= doubleTapMs &&
                     Math.hypot(x-clickX,y-clickY) <= slop;

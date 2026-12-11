@@ -129,6 +129,20 @@ public class ViewportGesturesTest implements ViewportGestures.Target {
         assertEquals(1,ends);
     }
 
+    @Test public void longPressLiftingIsTheRightClickAndMovingDrags() {
+        e(0,Touches.DOWN,0,40); e(500,Touches.UP,0,42);
+        assertEquals(1,menus); assertEquals(0,downs); assertEquals(0,ups); assertEquals(0,starts);
+        e(600,Touches.DOWN,0,40); e(1000,Touches.MOVE,0,60); e(1020,Touches.MOVE,0,80); e(1040,Touches.UP,0,80);
+        assertEquals(1,downs); assertEquals(1,ups); assertEquals(1,menus);
+        assertEquals(40,clickX,0);   // the button went down where the finger did, before it moved
+    }
+
+    @Test public void longPressOnAnAppThatTakesTouchesIsOneClick() {
+        desktop=cycleAllowed=false;
+        e(0,Touches.DOWN,0,40); e(500,Touches.UP,0,41);
+        assertEquals(1,downs); assertEquals(1,ups); assertEquals(0,menus);
+    }
+
     @Test public void nativeAppKeepsDirectTouchAndPinchInsteadOfWheel() {
         desktop=cycleAllowed=false;
         e(0,Touches.DOWN,0,20); e(20,Touches.MOVE,0,44); e(30,Touches.UP,0,50);
