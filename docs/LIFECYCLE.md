@@ -13,6 +13,7 @@ interrupted*. This page is the map; the code it describes is `Background`, `Xdes
 | A Linux program is opened from the panel | `XdesxLinux` starts the app session; a running desktop ends first (`BuiltinLinux.endForAppSession()`, `desktop_wanted=false`) | One system, one session — see below |
 | The X server dies mid-session | Reported to the UI (≤5 s), **never restarted** | Restarting a dying X hides the bug behind a black screen (bc5943b7, f1ad882e) |
 | Android kills the app (cleaner, memory, phantom processes); then the app starts again | `resumeAfterKill()`: the desktop starts again, an interrupted install continues | One relaunch restores the session (must-have 8d). Only when `desktop_wanted` is still set — a stop cleared it |
+| The app session's X comes up and its panel asks to be warmed (`linux-warm`) | `XdesxLinux` starts the base session **only when nothing runs** (`state == STOPPED`) | The app's own start (`XdesxActivity` → `XdesxRuntime`) must not end the desktop `resumeAfterKill` just restored: warming a desktop is warming the session it already is |
 | `am broadcast … --es cmd start` (adb) | `start()` | The acceptance scripts' way in |
 
 Nothing else ends the desktop: with the screen off it keeps running (must-have 8c is "no wake lock of ours", not "nothing
@@ -50,6 +51,8 @@ the session, and nothing would start it again.
 `stopNow()` sends them SIGTERM, then SIGKILL after two seconds, and writes what is still there afterwards to
 `xdesk.log`. A leftover is not cosmetic: `/tmp` (the runtime directory with the sound server's and the camera's
 sockets) is cleared before the next session, so a process that outlived its session is a desktop with no microphone.
+`clearSystemTmp()` clears it only when nothing of ours runs at all, so the one stop that leaves something running —
+SSH, see below — never has a `/tmp` cleared under it.
 
 The foreground service is part of that: one `LinuxService`, whichever session runs, with the notification naming it and
 the microphone and camera types only while it is the app session's. `BuiltinLinux.sessions()` counts the sessions that
@@ -62,8 +65,10 @@ A phone's defaults kill a desktop that nobody is looking at, in two independent 
 
 1. **Doze / app standby.** A foreground service keeps the process alive, but Doze suspends the network and the app's
    jobs, which stops downloads and updates. The exemption is the system's own battery-optimisation one, asked for with
-   one dialog (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`); the app only ever *reads* whether it is in force
-   (`PowerManager.isIgnoringBatteryOptimizations`).
+   one dialog (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`); the app *reads* whether it is in force
+   (`PowerManager.isIgnoringBatteryOptimizations`, published as `battery=ON|OFF` in the status line) and offers the
+   dialog on one screen: **性能与电源 › 后台与电量** (settings › 性能与电源 in the panel), which says 已开启 / 未开启.
+   It is the owner's setting, not the build's: the acceptance check reports it as one.
 2. **Android's child-process limit** ("phantom process killer", Android 12+). Every process the app starts is a
    *phantom process* to ActivityManager (it is in the app's cgroup, but AMS never started it). When the device has more
    than `ActivityManagerConstants.MAX_PHANTOM_PROCESSES` of them — **32 by default, for all apps together** — the
@@ -156,9 +161,13 @@ Those are the commands and nothing else: each one is there because an item of `l
 `cmd status` logs one line (`Log.i("BuiltinLinux", "status …")`) with only the fields those items assert:
 
 ```
-state= installed= error= wanted= desktop= sessions= procs= rss_mb= wake= phantom= cpu=
+state= installed= error= wanted= desktop= sessions= procs= rss_mb= wake= phantom= battery= ssh= sshpids= cpu=
 pkgs= core= dpkg_bad= dpkg_journal= mesa= gpu= home=
 ```
+
+`battery=` is the Doze exemption as the app reads it, `ssh=` the SSH switch and `sshpids=` the SSH server's own
+processes: a stop keeps those (the way in without a screen), and item i of the lifecycle check tells them from a leak
+by those pids rather than by a name.
 
 `linux/check/lifecycle-check.sh` and `linux/check/install-check.sh` read it, and each of their items names the
 must-have it stands for.
