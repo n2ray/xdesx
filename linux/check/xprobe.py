@@ -15,6 +15,8 @@ image already has. No headers, no compiler, nothing written anywhere.
   xprobe.py clip-write FILE    own the CLIPBOARD selection with FILE's bytes and serve requests until killed
   xprobe.py clip-read          read the CLIPBOARD selection, print "sha256 size" on one line
   xprobe.py clip-selftest FILE write and read it back in one process (does the probe itself work here)
+  xprobe.py xsettings         who owns this display's settings (_XSETTINGS_S0): its pid, Gdk/WindowScalingFactor and
+                              Xft/DPI, which is what GTK programs are told to draw at (display-check.sh l)
 
 Every command exits 0 on success, 2 when the X server or a library is missing, 1 otherwise. Text is UTF-8.
 """
@@ -412,6 +414,58 @@ def cmd_clip_selftest(path):
     return code
 
 
+def xsettings_int(raw, name):
+    """The value of one INTEGER setting of an XSETTINGS packet, or None.
+
+    A setting is [type:1][pad:1][namelen:2][name][pad to four][serial:4][value:4], one after the other from offset 12
+    (serial, count). So the four bytes before the name are its type and its length, and the value follows the name
+    rounded up to four and the serial. Both sides are this machine, so the packet is in its byte order.
+    """
+    at = raw.find(name)
+    while at >= 4:
+        namelen = int.from_bytes(raw[at - 2:at], sys.byteorder)
+        value_at = at + ((namelen + 3) & ~3) + 4
+        if raw[at - 4] == 0 and value_at + 4 <= len(raw):
+            return int.from_bytes(raw[value_at:value_at + 4], sys.byteorder, signed=True)
+        at = raw.find(name, at + 1)
+    return None
+
+
+def cmd_xsettings():
+    """Who owns this display's settings (_XSETTINGS_S0) and what it says GTK programs must draw at."""
+    display = open_display()
+    owner = X.XGetSelectionOwner(display, X.XInternAtom(display, b"_XSETTINGS_S0", 0))
+    print("owner=0x%x" % owner)
+    if not owner:
+        X.XCloseDisplay(display)
+        return 0
+    for prop, name in ((b"_NET_WM_PID", "pid"), (b"_XSETTINGS_SETTINGS", "settings")):
+        actual_type = ctypes.c_ulong()
+        actual_format = ctypes.c_int()
+        count = ctypes.c_ulong()
+        after = ctypes.c_ulong()
+        data = ctypes.POINTER(ctypes.c_ubyte)()
+        status = X.XGetWindowProperty(display, owner, X.XInternAtom(display, prop, 0), 0, 1 << 24, 0,
+                                      ANY_PROPERTY_TYPE, ctypes.byref(actual_type), ctypes.byref(actual_format),
+                                      ctypes.byref(count), ctypes.byref(after), ctypes.byref(data))
+        value = b""
+        if status == 0 and data and actual_format.value == 8:
+            value = ctypes.string_at(data, count.value)
+        pid = 0
+        if status == 0 and data and actual_format.value == 32:
+            pid = ctypes.cast(data, ctypes.POINTER(ctypes.c_long))[0]
+        if data:
+            X.XFree(data)
+        if name == "pid":
+            print("pid=%d" % pid)
+        else:
+            for setting in (b"Gdk/WindowScalingFactor", b"Xft/DPI"):
+                got = xsettings_int(value, setting)
+                print("%s=%s" % (setting.decode(), "none" if got is None else got))
+    X.XCloseDisplay(display)
+    return 0
+
+
 def main(argv):
     if len(argv) < 2:
         sys.stderr.write(__doc__)
@@ -434,6 +488,8 @@ def main(argv):
             return cmd_clip_read()
         if command == "clip-selftest" and len(argv) == 3:
             return cmd_clip_selftest(argv[2])
+        if command == "xsettings":
+            return cmd_xsettings()
     except Exception as error:                      # noqa: BLE001 - a probe reports, it does not crash
         sys.stderr.write("%s: %s\n" % (type(error).__name__, error))
         return 1
