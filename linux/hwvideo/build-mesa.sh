@@ -30,9 +30,20 @@
 #                                  KGSL Turnip does not advertise VK_EXT_physical_device_drm, so the major/minor match
 #                                  never answers and every EGL display made from /dev/dri/renderD128 fell back to
 #                                  llvmpipe (and Chrome's gbm_bo_import with it)
+#   program-binary-says-why        a program binary Mesa refuses says why, in the program's own info log: the
+#                                  header's blake3 is the driver key (for zink the Vulkan pipelineCacheUUID, its
+#                                  driconf block and its compiler workarounds), so a binary that the other driver
+#                                  serialized can never load here - and until now the app saw GL_LINK_STATUS false
+#                                  with an empty info log, which is ANGLE's "Program link or binary loading failed
+#                                  with no info log", a line that names neither the driver nor the cache
 #   turnip-external-semaphore-fd   VK_KHR_external_semaphore_fd advertised to every client: zink's dma-buf implicit
 #                                  sync is that extension, and it was hidden whenever TERMUX_VA_BRIDGE was set - which
 #                                  the session sets for everything
+#   xdesk-kopper                   LIBGL_KOPPER_DISABLE cannot be honoured where the Vulkan driver exports no dma-buf:
+#                                  zink would present through loader_dri3, which needs exactly that export, and the
+#                                  window then never gets a frame (black, no line anywhere). XDESX_KOPPER=1, set by a
+#                                  vendor session, keeps kopper on and says once who asked otherwise (Steam's
+#                                  steamwebhelper.sh). After zink-ahb-import: both add files to files_mesa_util.
 #   va-bridge-screen-x11           the VA bridge's own screen on X11: a session that named TERMUX_VA_GPU_BACKEND=kgsl/sw
 #                                  decodes on the bridge's screen instead of the display driver
 #   va-bridge-x11-no-backend       ...and so does a program that named no backend at all (SSH login, service, helper)
@@ -123,11 +134,12 @@ out=$1
 # The upstream build this is, and this build's own name (what xdesk-gpu's MESA_ID/MESA_URL name)
 SOURCE=b84f02a4514983ea9b2d96971cde72720c377320
 RELEASE=27.0.0-devel-20261025-r2
-REVISION=xdesk18
+REVISION=xdesk20
 name=mesa-for-android-container_${RELEASE}-${REVISION}_ubuntu_resolute_arm64
 patches="zink-window-blits zink-cubemap-cfg zink-cube-sampler-bind
          zink-dmabuf-semaphore-guard zink-timestamp-without-the-gpu zink-kms-handle-without-prime
-         zink-ahb-import zink-pdev-without-drm-props
+         zink-ahb-import zink-pdev-without-drm-props xdesk-kopper
+         program-binary-says-why
          turnip-external-semaphore-fd
          va-bridge-screen-x11 va-bridge-x11-no-backend va-bridge-vpp-producer-fence
          va-bridge-h264-pps-defaults va-bridge-av1-obus

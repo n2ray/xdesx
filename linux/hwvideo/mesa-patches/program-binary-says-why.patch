@@ -1,0 +1,30 @@
+diff --git a/src/mesa/main/program_binary.c b/src/mesa/main/program_binary.c
+--- a/src/mesa/main/program_binary.c
++++ b/src/mesa/main/program_binary.c
+@@ -280,6 +280,16 @@
+                                                     binary, length);
+ 
+    if (payload == NULL) {
++      /* Say why, in the program's own info log. The blake3 in the header is the driver key - for zink the
++       * pipelineCacheUUID, its driconf block and its compiler workarounds - so a binary that another Vulkan
++       * driver or another Mesa build serialized can never load here, and refusing it is right. Silent is not:
++       * glProgramBinary leaves GL_LINK_STATUS false with an empty info log, and a caller waiting for the reason
++       * gets nothing (ANGLE reports that case as "Program link or binary loading failed with no info log",
++       * which names neither the driver nor the cache behind it).
++       */
++      ralloc_free(sh_prog->data->InfoLog);
++      sh_prog->data->InfoLog = ralloc_strdup(sh_prog->data,
++         "the program binary was serialized by a different driver or Mesa build and cannot be loaded");
+       sh_prog->data->LinkStatus = LINKING_FAILURE;
+       return;
+    }
+@@ -297,6 +307,9 @@
+    }
+ 
+    if (!read_program_payload(ctx, &blob, binary_format, sh_prog)) {
++      ralloc_free(sh_prog->data->InfoLog);
++      sh_prog->data->InfoLog = ralloc_strdup(sh_prog->data,
++         "the program binary's payload could not be read (truncated or corrupt)");
+       sh_prog->data->LinkStatus = LINKING_FAILURE;
+       return;
+    }

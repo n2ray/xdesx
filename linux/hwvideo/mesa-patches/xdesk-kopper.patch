@@ -1,0 +1,174 @@
+diff --git a/src/egl/drivers/dri2/egl_dri2.c b/src/egl/drivers/dri2/egl_dri2.c
+index 09f089e3..2071c816 100644
+--- a/src/egl/drivers/dri2/egl_dri2.c
++++ b/src/egl/drivers/dri2/egl_dri2.c
+@@ -76,6 +76,7 @@
+ #include "util/u_call_once.h"
+ #include "util/u_math.h"
+ #include "util/u_vector.h"
++#include "util/xdesk_kopper.h"
+ #include "egl_dri2.h"
+ #include "egldefines.h"
+ #include "dispatch.h"
+@@ -571,7 +572,7 @@ dri2_detect_swrast_kopper(_EGLDisplay *disp)
+ 
+    /* Kopper won't work on Android without extra platform level support. */
+    dri2_dpy->kopper = dri2_dpy->driver_name && !strcmp(dri2_dpy->driver_name, "zink") &&
+-                      !debug_get_bool_option("LIBGL_KOPPER_DISABLE", false) && disp->Platform != _EGL_PLATFORM_ANDROID;
++                      !xdesk_kopper_disabled() && disp->Platform != _EGL_PLATFORM_ANDROID;
+    dri2_dpy->swrast = (disp->Options.ForceSoftware && !dri2_dpy->kopper && strcmp(dri2_dpy->driver_name, "vmwgfx")) ||
+                       !dri2_dpy->driver_name || strstr(dri2_dpy->driver_name, "swrast");
+    dri2_dpy->swrast_not_kms = dri2_dpy->swrast && (!dri2_dpy->driver_name || strcmp(dri2_dpy->driver_name, "kms_swrast"));
+diff --git a/src/glx/dri3_glx.c b/src/glx/dri3_glx.c
+index 5f51a044..71f2a6ca 100644
+--- a/src/glx/dri3_glx.c
++++ b/src/glx/dri3_glx.c
+@@ -78,6 +78,7 @@
+ #include "x11_dri3.h"
+ #include "loader_dri_helper.h"
+ #include "util/u_debug.h"
++#include "util/xdesk_kopper.h"
+ #include "dri_util.h"
+ 
+ static struct dri3_drawable *
+@@ -502,7 +503,7 @@ dri3_create_screen(int screen, struct glx_display * priv, bool driver_name_is_in
+    }
+    psc->base.driverName = driverName;
+ 
+-   if (!strcmp(driverName, "zink") && !debug_get_bool_option("LIBGL_KOPPER_DISABLE", false)) {
++   if (!strcmp(driverName, "zink") && !xdesk_kopper_disabled()) {
+       *return_zink = true;
+       goto handle_error;
+    }
+diff --git a/src/glx/drisw_glx.c b/src/glx/drisw_glx.c
+index b7baa942..1b049adf 100644
+--- a/src/glx/drisw_glx.c
++++ b/src/glx/drisw_glx.c
+@@ -41,6 +41,7 @@
+ #include <vulkan/vulkan_xcb.h>
+ #include "util/u_debug.h"
+ #include "util/log.h"
++#include "util/xdesk_kopper.h"
+ #include "kopper_interface.h"
+ #include "loader_dri_helper.h"
+ #include "dri_util.h"
+@@ -616,7 +617,7 @@ driswCreateScreen(int screen, struct glx_display *priv, enum glx_driver glx_driv
+    __GLXDRIscreen *psp;
+    struct drisw_screen *psc;
+    const struct dri_loader_funcs *loader_funcs;
+-   bool kopper_disable = debug_get_bool_option("LIBGL_KOPPER_DISABLE", false);
++   const bool kopper_disable = xdesk_kopper_disabled();
+ 
+    /* this is only relevant if zink bits are set */
+    glx_driver &= (GLX_DRIVER_ZINK_INFER | GLX_DRIVER_ZINK_YES);
+diff --git a/src/glx/glxext.c b/src/glx/glxext.c
+index 864343e9..bcc3049e 100644
+--- a/src/glx/glxext.c
++++ b/src/glx/glxext.c
+@@ -29,6 +29,7 @@
+ #include "glxextensions.h"
+ 
+ #include "util/u_debug.h"
++#include "util/xdesk_kopper.h"
+ 
+ #if defined(GLX_DIRECT_RENDERING)
+ #include "dri_common.h"
+@@ -1003,7 +1004,7 @@ __glXInitialize(Display * dpy)
+    Bool glx_accel = !debug_get_bool_option("LIBGL_ALWAYS_SOFTWARE", false);
+ #endif
+ #if defined(GLX_USE_DRM)
+-   Bool kopper = !debug_get_bool_option("LIBGL_KOPPER_DISABLE", false);
++   Bool kopper = !xdesk_kopper_disabled();
+ #endif
+ 
+    if (env && !strcmp(env, "zink"))
+@@ -1029,7 +1030,7 @@ __glXInitialize(Display * dpy)
+       /* dri3 is tried as long as this doesn't error; whether modifiers work is not relevant */
+       glx_driver |= GLX_DRIVER_DRI3;
+       /* nouveau wants to fallback to zink so if we get a screen enable try_zink */
+-      if (!debug_get_bool_option("LIBGL_KOPPER_DISABLE", false))
++      if (!xdesk_kopper_disabled())
+          glx_driver |= GLX_DRIVER_ZINK_INFER;
+ #if defined(HAVE_ZINK)
+       if (!(glx_driver & GLX_DRIVER_DRI3))
+diff --git a/src/util/meson.build b/src/util/meson.build
+index 5cd3a3ad..1050f601 100644
+--- a/src/util/meson.build
++++ b/src/util/meson.build
+@@ -181,6 +181,8 @@ files_mesa_util = files(
+   'vma.h',
+   'xdesk_ahb.c',
+   'xdesk_ahb.h',
++  'xdesk_kopper.c',
++  'xdesk_kopper.h',
+   'xxhash.h',
+   'mesa_cache_db.c',
+   'mesa_cache_db.h',
+diff --git a/src/util/xdesk_kopper.c b/src/util/xdesk_kopper.c
+new file mode 100644
+index 00000000..79872047
+--- /dev/null
++++ b/src/util/xdesk_kopper.c
+@@ -0,0 +1,36 @@
++/*
++ * Kopper is how an xdesx session presents OpenGL.  Zink hands the window's frames to the Vulkan ICD as a swapchain -
++ * the vendor driver through the WSI layer's AHardwareBuffers, Turnip through its own XCB surface - and the X server
++ * imports exactly that, its DRI3 route being the one it has for both.
++ *
++ * Without kopper, zink presents through loader_dri3 instead, and that hands the server a dma-buf file descriptor of
++ * the window's back buffer.  The Qualcomm vendor ICD exports no dma-buf at all (zink_resource.c's get_export_flags()
++ * refuses the allocation, and the screen's caps->dmabuf carries no DRM_PRIME_CAP_EXPORT), so dri3_alloc_render_buffer
++ * fails, the swap is dropped, and the window never shows a frame: black, with no line in the client's stderr to say
++ * why.  Turnip exports dma-bufs, which is why the same client draws in a Turnip session.
++ *
++ * LIBGL_KOPPER_DISABLE is a client's own opinion - Steam's steamwebhelper.sh sets it "to get store working properly" -
++ * and a client cannot know that on this stack it means no picture at all.  XDESX_KOPPER=1 is the session's answer: it
++ * wins, and says so once, naming what it overrode.
++ */
++
++#include "util/log.h"
++#include "util/u_debug.h"
++#include "util/xdesk_kopper.h"
++
++bool
++xdesk_kopper_disabled(void)
++{
++   static int disabled = -1;
++
++   if (disabled < 0) {
++      disabled = debug_get_bool_option("LIBGL_KOPPER_DISABLE", false);
++      if (disabled && debug_get_bool_option("XDESX_KOPPER", false)) {
++         disabled = false;
++         mesa_logw("xdesx: keeping kopper: LIBGL_KOPPER_DISABLE is asked for, but zink's DRI3 path needs a dma-buf "
++                   "export this Vulkan driver does not have and would show a black window instead");
++      }
++   }
++
++   return disabled;
++}
+diff --git a/src/util/xdesk_kopper.h b/src/util/xdesk_kopper.h
+new file mode 100644
+index 00000000..3b8b7a1c
+--- /dev/null
++++ b/src/util/xdesk_kopper.h
+@@ -0,0 +1,20 @@
++/*
++ * Kopper on xdesx: see xdesk_kopper.c.
++ */
++
++#ifndef XDESK_KOPPER_H
++#define XDESK_KOPPER_H
++
++#include <stdbool.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++bool xdesk_kopper_disabled(void);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif /* XDESK_KOPPER_H */
