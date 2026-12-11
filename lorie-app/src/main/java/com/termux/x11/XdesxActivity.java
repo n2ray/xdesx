@@ -943,7 +943,9 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private void movePhoneScroll(float dx,float dy) {
         if (!phoneDesktopActive() || external!=phoneScrollDisplay || fullWindow!=phoneScrollWindow) return;
         float step=io.github.n2ray.xdesk.input.Tuning.SCROLL_STEP_DP*getResources().getDisplayMetrics().density;
-        float sign=panel!=null && panel.reverse?1:-1;
+        // 自然滚动 is every device's one setting (§3.1): the content follows the finger, as on the phone's touchpad —
+        // a finger moving down is a wheel turning up. The sign is the touchpad's (XdesxActivity, the pad's scroll).
+        float sign=panel!=null && panel.reverse?-1:1;
         float horizontal=sign*dx/step, vertical=sign*dy/step;
         if (phoneScrollWindow!=null) {
             ScreenShareActivity.scrollPicture(external,horizontal,vertical,toolbar==null?null:toolbar::coversPoint);

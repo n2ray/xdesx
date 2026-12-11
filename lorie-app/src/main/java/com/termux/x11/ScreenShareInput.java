@@ -29,8 +29,9 @@ public final class ScreenShareInput implements InputSink {
     private ScreenShareSession session() {
         ScreenShareSession s = ScreenShareSession.forHost(hostId);
         if (s == null || !s.host.id.equals(hostId)) return null;
-        x = position.pixelX(s.width);
-        y = position.pixelY(s.height);
+        // The Mac's own frame buffer, which is the mode it made (it may not be the one asked for): its pointer's space
+        x = position.pixelX(s.pictureW());
+        y = position.pixelY(s.pictureH());
         return s;
     }
 
@@ -76,16 +77,16 @@ public final class ScreenShareInput implements InputSink {
     @Override public boolean pointerPlace(float[] out) {
         ScreenShareSession s = session();
         if (s == null) return false;
-        out[0] = (float) x / Math.max(1, s.width - 1);
-        out[1] = (float) y / Math.max(1, s.height - 1);
+        out[0] = (float) x / Math.max(1, s.pictureW() - 1);
+        out[1] = (float) y / Math.max(1, s.pictureH() - 1);
         return true;
     }
 
     @Override public boolean screenPlace(float[] out) {
         ScreenShareSession s = session();
         if (s == null) return false;
-        out[0] = (float) x / s.width;
-        out[1] = (float) y / s.height;
+        out[0] = (float) x / Math.max(1, s.pictureW());
+        out[1] = (float) y / Math.max(1, s.pictureH());
         return true;
     }
 
@@ -128,23 +129,25 @@ public final class ScreenShareInput implements InputSink {
 
     // A wheel button pulse arrives in AppKit as one precise scrolling point.
     private static final int POINTS_PER_NOTCH = 36;
-    private final io.github.n2ray.xdesk.input.WheelSteps wheelPoints = new io.github.n2ray.xdesk.input.WheelSteps();
+    private final io.github.n2ray.xdesk.input.WheelPoints wheelPoints = new io.github.n2ray.xdesk.input.WheelPoints(POINTS_PER_NOTCH);
 
     public void scrollAt(float fx, float fy, float dy, float dx) {
         position.place(fx, fy);
         scrollFine(dy, dx, io.github.n2ray.xdesk.input.Input.WHEEL);
     }
 
+    /**
+     * Wheel steps — a wheel's own, a gesture's fractions and its momentum frames alike — add up to the points AppKit
+     * wants, so every way of scrolling on the phone moves the Mac's content the same distance (36 points a notch).
+     * A gesture has no phases the Mac would take: only its deltas go.
+     */
     @Override public boolean scrollFine(float dy, float dx, int phase) {
-        if (phase != io.github.n2ray.xdesk.input.Input.WHEEL) return false;
-        if (wheelPoints.add(dx * POINTS_PER_NOTCH, dy * POINTS_PER_NOTCH))
-            scrollPoints(wheelPoints.y(), wheelPoints.x());
+        if (wheelPoints.add(dx, dy)) scrollPoints(wheelPoints.y(), wheelPoints.x());
         return true;
     }
 
-    // Touchpad gestures still use the router's whole-step fallback.
     @Override public void scroll(int dy, int dx) {
-        scrollPoints(dy * 3, dx * 3);
+        scrollFine(dy, dx, io.github.n2ray.xdesk.input.Input.WHEEL);
     }
 
     private void scrollPoints(int dy, int dx) {
