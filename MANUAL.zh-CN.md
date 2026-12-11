@@ -195,6 +195,16 @@ xdesx enable-app-start
 
 xdesx 这台 X 的键盘布局会被记住：`xdesk keyboard layout 名字`（XKB 的名字，如 `us`、`de`、`de-nodeadkeys`；`auto` 取消；`xdesk ime layout 名字` 是同一条命令），也可以直接在 Linux 设备页那一行里改。它用 `setxkbmap` 设在 xdesx 自己的 X 上：X 起来时，以及改的时候；同一个显示号上是别人的 X 时不改。新起的 X 默认是 `us`，所以非美式键盘需要设一次。用户自己的 fcitx5 profile 不会被改写。
 
+**Qt 程序（还有 Java、SDL、Wine 的）。** GTK 程序和 Chromium 打中日韩文字，走的是 xdesx 自己的 GTK 输入法模块：手机键盘拼字，定下的字经 xdesx 的文字通道进去。Qt 程序没有这个模块，Java、SDL、Wine 的程序也没有，所以没有东西替它们拼字，默认打不了中日韩。xdesx 不带输入法；要在这些程序里打，自己在 Ubuntu 里装 fcitx5：
+
+```
+sudo apt install fcitx5 fcitx5-chinese-addons fcitx5-frontend-qt5 fcitx5-frontend-qt6
+```
+
+在会话里带上 XIM 起它——`fcitx5 -d --enable-xim`，或者给会话加一条自启动——再给 Qt 程序设 `QT_IM_MODULE=fcitx` 和 `XMODIFIERS=@im=fcitx`：在会话脚本里、这些程序启动之前设，或者写个自己的包装脚本。`GTK_IM_MODULE` 保持原样，那个是 xdesx 的，改了 GTK 程序和 Chromium 就打不了中文了。
+
+这样会有两个候选框，各管一类程序：GTK 程序和 Chromium 里还是手机键盘在拼，候选在手机上；Qt 程序里是 fcitx5 在拼，候选框在外接屏上、紧挨着文字。
+
 ## 内置 Linux：文件放在哪
 
 xdesx 在应用里跑一个 Ubuntu，它的「磁盘」是三个地方，三种规则。弄清楚哪个是哪个，就是「东西不会丢」和「东西没了」的区别。

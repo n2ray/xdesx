@@ -175,6 +175,16 @@ A physical keyboard types into Linux through the input method of the X side when
 
 The keyboard layout of xdesx's keyboard is remembered: `xdesk keyboard layout NAME` (an XKB name such as `us`, `de`, `de-nodeadkeys`; `auto` to forget it; `xdesk ime layout` is the same command), also set from the row on the Linux device page. It is set with `setxkbmap` on xdesx's own X server, at X start and when changed, and never on another X answering on the same display. A fresh X server starts with `us`, so a non-US keyboard needs this once. Your fcitx5 profile is not edited.
 
+**Qt programs, and Java, SDL and Wine ones.** GTK programs and Chromium type Chinese, Japanese and Korean through this app's own GTK input method module: the phone's keyboard composes and the finished text goes through xdesx's text channel. Qt programs have no such module, and neither do Java, SDL and Wine programs, so nothing composes for them and CJK typing does not work there out of the box. xdesx ships no input method; to type in those programs, install fcitx5 in Ubuntu yourself:
+
+```
+sudo apt install fcitx5 fcitx5-chinese-addons fcitx5-frontend-qt5 fcitx5-frontend-qt6
+```
+
+Start it in your session with its XIM server on — `fcitx5 -d --enable-xim`, or an autostart entry in the session — and give the Qt programs `QT_IM_MODULE=fcitx` and `XMODIFIERS=@im=fcitx`: set them before those programs start, in the session script or in a wrapper of your own. Leave `GTK_IM_MODULE` as it is: that one is xdesx's, and changing it takes Chinese input away from GTK programs and Chromium.
+
+Then you have two candidate windows, one per kind of program: in GTK programs and Chromium the phone's keyboard still composes, with its candidates on the phone; in Qt programs fcitx5 composes, with its candidate window on the external screen at the text.
+
 ## Built-in Linux: where your files are
 
 xdesx runs Ubuntu inside the app, and its disks are three places with three different rules. Knowing which is which is the difference between "my work is safe" and "my work is gone".
