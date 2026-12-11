@@ -33,8 +33,14 @@
 #                   requirement walk (NODEV) or the last 200 lines before the loss (LOST)
 #   spv_<v>         that version with DXVK_SHADER_DUMP_PATH: .spv and .dxbc it wrote, and the count
 #   ctrl262         the game's own DLLs back (DXVK 2.6.2) - must be ALIVE
-#   all             facts, control, the whole ladder, then the two debug runs and the two dumps the
-#                   ladder's verdicts ask for, then ctrl262 (~15 min, one game launch per step)
+#   all             facts, verify, the probe's four shapes, then the switch scan, then ctrl262
+#                   (~15 min: 4 min of probe, one game launch per switch)
+#
+# Round 125 added the last three: `verify` reads what the layer answers for its own presentation extensions under
+# each XDESX_WSI_HIDE_EXT switch (no display, seconds), `probe` runs the same presents the game makes directly
+# against the layer, with and without each extension (needs the desktop), and `w_scan` puts Proton's DXVK 3.1.1 in
+# the game directory and repeats one group at a time - the control first, then present_wait, present_wait2,
+# swapchain_maintenance1 and present_timing (a control: DXVK does not use it), stopping at the first ALIVE.
 #
 # How a step is judged, from DXVK's own log after the run rather than from the live file (Wine's stdout
 # is block-buffered, which is why round 115 reported "no swapchain" for runs that had one): the device
@@ -44,10 +50,10 @@
 #
 # The two DLLs that are in the game directory when the run starts are moved to $root/orig and put back by
 # the ctrl262 step and again by the trap (EXIT INT TERM HUP). Nothing else in the game directory is
-# touched, and no step writes outside ~/cbt/r120, Steam's log, Steam itself and those two DLLs.
+# touched, and no step writes outside $root, Steam's log, Steam itself and those two DLLs.
 set -u
 
-root=${ROOT:-$HOME/cbt/r120}
+root=${ROOT:-$(cd -- "$(dirname -- "$0")" && pwd)}
 out_root=${OUT:-$root/out}
 stamp=$(date +%Y%m%d-%H%M%S)
 out=$out_root/$stamp
@@ -64,6 +70,16 @@ game_wait=${GAME_WAIT:-50}
 paint_src=${PAINT_C:-$root/paint.c}
 paint_bin=$root/paint
 versions_file=$root/versions.txt
+
+# Round 125: the layer's own presentation extensions. The test build of the layer and the probe that measures it
+# sit beside this script (their sources are linux/vendor-wsi/probes and window-system-integration.patch), and the
+# layer directory is process-local: VK_IMPLICIT_LAYER_PATH replaces the loader's implicit search path,
+# VK_DRIVER_FILES names the copy of vendor.json beside it - which is what the layer manifest's enable_environment
+# matches - and XDESX_GPU_PROBE=1 keeps xdesx-gpu-env from touching the ld cache and the global symlink. The
+# installed bundle and any running session stay as they are.
+layers_dir=${LAYERS:-$root/layers}
+probe_bin=${PROBE:-$root/present-probe}
+probe_seconds=${PROBE_SECONDS:-60}
 ladder_file=$out/ladder.txt
 
 # The versions in release order. 2.6.2 is the game's own DLLs and the control; 3.0 is the new compiler;
@@ -244,6 +260,12 @@ facts() {
                 printf '  %-10s absent\n' "$f"
             fi
         done
+        echo
+        echo "=== round 125: the layer's own presentation extensions"
+        echo "  test layer  $layers_dir/libVkLayer_window_system_integration.so ($(sha256 "$layers_dir/libVkLayer_window_system_integration.so" 2>/dev/null | cut -c1-16))"
+        echo "  installed   ${XDESX_GPU_DIR:-<no vendor session>}/libVkLayer_window_system_integration.so ($(sha256 "${XDESX_GPU_DIR:-/nonexistent}/libVkLayer_window_system_integration.so" 2>/dev/null | cut -c1-16))"
+        echo "  probe       $probe_bin ($(sha256 "$probe_bin" 2>/dev/null | cut -c1-16)), $probe_seconds s per shape"
+        echo "  switch      ${XDESX_WSI_HIDE_EXT:-<unset>} (this shell; each step sets its own)"
     } >"$out/facts.txt" 2>&1
     sed 's/^/    /' "$out/facts.txt" | tee -a "$summary"
     result facts "$out/facts.txt"
@@ -407,6 +429,12 @@ run_game() {
         grep -a 'DD_PLACED device active' "$out/$step_name.proton.log" 2>/dev/null | head -2
         grep -aoE 'DD_PLACED blob size=[0-9]+ type=[0-9]+ host=[01]' "$out/$step_name.proton.log" 2>/dev/null |
             sed 's/DD_PLACED blob size=[0-9]* //' | sort | uniq -c | sort -rn | head -6
+        echo "=== the layer switch (round 125)"
+        echo "layer line     $(grep -ac 'xdesx-wsi: XDESX_WSI_HIDE_EXT' "$out/$step_name.proton.log" 2>/dev/null || true) occurrence(s) of the switch's own line in this process tree"
+        grep -a 'xdesx-wsi: XDESX_WSI_HIDE_EXT' "$out/$step_name.proton.log" 2>/dev/null | head -1
+        echo "client enabled (from DXVK's own list; nothing = the client did not enable any of them)"
+        grep -aA24 'Enabled device extensions' "$out/$step_name.proton.log" 2>/dev/null |
+            grep -aE 'VK_KHR_present|swapchain_maintenance1|VK_EXT_present_timing' | head -8
         echo "=== the swapchain and the version"
         grep -aE 'DXVK: v|Presenter: Actual swapchain|Buffer size:|Image count:|Present mode:' "$out/$step_name.proton.log" 2>/dev/null | head -8
         if [ "${loss:-0}" -gt 0 ]; then
@@ -588,6 +616,121 @@ need_display() {
     return 1
 }
 
+# Round 125: what the layer answers for its own presentation extensions, per switch, before any game runs. Same
+# lesson as round 115 - an instrument that is only ever used on the run it is supposed to explain has not been
+# exercised. No display needed: present-probe --features creates an instance and a device and prints the features.
+v_verify() {
+    local name=verify
+    [ -x "$probe_bin" ] || { result $name "STOP - no probe at $probe_bin"; return 0; }
+    [ -f "$layers_dir/xdesx-vendor-wsi.json" ] || { result $name "STOP - no test layer at $layers_dir"; return 0; }
+    # token:presentId:presentWait:presentId2:presentWait2:swapchainMaintenance1:presentTiming
+    local rows=" :1:1:1:1:1:1 present_wait:0:0:1:1:1:1 present_wait2:1:1:0:0:1:1
+swapchain_maintenance1:1:1:1:1:0:1 present_timing:1:1:1:1:1:0 all:0:0:0:0:0:0"
+    local row token want got text lines bad=0
+    {
+        printf '%-22s %-13s %-13s %s\n' "XDESX_WSI_HIDE_EXT" "want" "got" "the layer's own line"
+        for row in $rows; do
+            token=${row%%:*}
+            want=${row#*:}
+            text=$(env XDESX_GPU_PROBE=1 VK_IMPLICIT_LAYER_PATH="$layers_dir" \
+                        VK_DRIVER_FILES="$layers_dir/vendor.json" XDESX_WSI_HIDE_EXT="$token" \
+                        "$probe_bin" --features 2>&1)
+            got=$(printf '%s\n' "$text" | sed -n 's/^feature  *//p' | head -1 |
+                  awk '{ for (i = 1; i <= NF; i++) { n = split($i, a, "="); printf "%s%s", (i > 1 ? ":" : ""), a[n] } }')
+            lines=$(printf '%s\n' "$text" | grep -c '^xdesx-wsi:' || true)
+            if [ "$got" != "$want" ] || [ "$lines" -gt 1 ]; then
+                bad=1
+                printf '%-22s %-13s %-13s %s FAIL\n' "${token:-<none>}" "$want" "${got:-<none>}" "$lines"
+            else
+                printf '%-22s %-13s %-13s %s PASS\n' "${token:-<none>}" "$want" "${got:-<none>}" "$lines"
+            fi
+        done
+    } >"$out/verify.txt" 2>&1
+    sed 's/^/    /' "$out/verify.txt" | tee -a "$summary"
+    if [ "$bad" = 0 ]; then
+        result verify "PASS - each switch answers exactly its group as absent, and the layer says so"
+    else
+        result verify "FAIL - a switch does not answer what it says it hides (see verify.txt)"
+    fi
+}
+
+# One present shape against the layer. Needs a display: this is the X11/AHB path, and 2560x1600 is the swapchain a
+# fullscreen game gets. Two frames in flight is DXVK's shape. The verdict is the probe's own: 0 PASS, 3 LOST.
+p_shape() {
+    local name=$1 what=$2
+    shift 2
+    [ -x "$probe_bin" ] || { result "$name" "STOP - no probe at $probe_bin"; return 0; }
+    [ -f "$layers_dir/xdesx-vendor-wsi.json" ] || { result "$name" "STOP - no test layer at $layers_dir"; return 0; }
+    log "--- $name: $what"
+    local logf=$out/$name.log rc verdict frames ahb
+    env XDESX_GPU_PROBE=1 VK_IMPLICIT_LAYER_PATH="$layers_dir" VK_DRIVER_FILES="$layers_dir/vendor.json" \
+        "$probe_bin" --size 2560x1600 --inflight 2 --seconds "$probe_seconds" "$@" >"$logf" 2>&1
+    rc=$?
+    verdict=$(grep -a '^verdict' "$logf" | tail -1 | sed 's/^verdict  *//')
+    frames=$(sed -n 's/^frames  *\([0-9][0-9]*\) presented in \([0-9][0-9]*\) ms.*/\1 frames in \2 ms/p' "$logf" | tail -1)
+    ahb=$(grep -ac 'xdesx-ahb: imported swapchain pixmap' "$logf" || true)
+    {
+        echo "=== $name: $what"
+        echo "exit         $rc (0 PASS, 1 FAIL, 3 LOST)"
+        echo "verdict      ${verdict:-<no verdict line>}"
+        echo "frames       ${frames:-<none>}"
+        echo "ahb          $ahb swapchain pixmap(s) imported from AHardwareBuffers"
+        echo "=== the last lines"
+        tail -5 "$logf" | sed 's/^/  /'
+    } >"$out/$name.txt" 2>&1
+    case $rc in
+        3) result "$name" "LOST - VK_ERROR_DEVICE_LOST after $frames (see $name.txt)"; LAST_LOST=1 ;;
+        0) result "$name" "ALIVE - $frames, $ahb AHB pixmap(s) (see $name.txt)"; LAST_LOST=0 ;;
+        *) result "$name" "FAIL - ${verdict:-no verdict line} (see $name.txt)"; LAST_LOST=0 ;;
+    esac
+}
+
+# The four shapes, each $probe_seconds long: with and without each of the layer's own presentation extensions. This
+# is the same question the game steps ask, without Steam, a game or a DLL swap - so a loss here names the layer.
+p_all() {
+    p_shape p_base "present id 1, present wait, present fence: DXVK 3.1.1's shape"
+    p_shape p_nowait "present fence only: no present id, no present wait" --no-wait
+    p_shape p_nomaint "present id 1 and present wait only: no present fence" --no-maintenance
+    p_shape p_id2 "present id 2, present wait 2, present fence" --id2
+}
+
+# Proton's DXVK 3.1.1 with one group of the layer's own presentation extensions answered as absent. 3.1.1 is the
+# DXVK that loses the device; the switch is in the layer, so no version is changed to test it.
+v_switch() {
+    local name=$1 token=$2 what=$3
+    WANT_VERSION=3.1.1
+    place_version 3.1.1 || { result "$name" "STOP - 3.1.1 is not staged"; LAST_LOST=0; LAST_DEAD=1; SVERDICT=STOP; return 0; }
+    run_step "$name" "$what" XDESX_GPU_PROBE=1 VK_IMPLICIT_LAYER_PATH="$layers_dir" \
+        VK_DRIVER_FILES="$layers_dir/vendor.json" XDESX_WSI_HIDE_EXT="$token"
+}
+
+# The switch scan: the control first (nothing hidden through the test layer - it must still lose the device, or the
+# test layer or the staging is not what this round assumes), then one group at a time, and the run stops at the
+# first ALIVE because that is the answer: the loss is in that implementation, and hiding it is only the fallback.
+v_scan() {
+    v_switch w_ref "" "DXVK 3.1.1 through the test layer, nothing hidden (the control)"
+    if [ "$SVERDICT" != LOST ]; then
+        log "    the control is $SVERDICT, not LOST: the test layer or the staging is not the game's own path, stop"
+        return 0
+    fi
+    local spec name rest token what
+    for spec in "w_wait:present_wait:VK_KHR_present_id/present_wait absent" \
+                "w_wait2:present_wait2:VK_KHR_present_id2/present_wait2 absent" \
+                "w_mw:swapchain_maintenance1:swapchain_maintenance1 (KHR+EXT) absent: no present fence" \
+                "w_timing:present_timing:VK_EXT_present_timing absent (a control: DXVK does not use it)"; do
+        name=${spec%%:*}
+        rest=${spec#*:}
+        token=${rest%%:*}
+        what=${rest#*:}
+        v_switch "$name" "$token" "DXVK 3.1.1, $what"
+        if [ "$SVERDICT" = ALIVE ]; then
+            log "    $name is ALIVE: this layer's implementation of $token is where the device is lost"
+            return 0
+        fi
+    done
+    v_switch w_all all "DXVK 3.1.1, all four groups absent"
+}
+
 NODEV_VERSIONS=
 FIRST_LOST=
 
@@ -617,33 +760,36 @@ case "${1:-}" in
         ver=${1#spv_}; ver=${ver//_/.}
         need_display "$1" && build_paint && take_orig && v_spv "$ver" ;;
     ctrl262) need_display ctrl262 && build_paint && take_orig && v_ctrl262 ;;
+    verify) v_verify ;;
+    probe|p_all) need_display probe && p_all ;;
+    p_base|p_nowait|p_nomaint|p_id2)
+        need_display "$1" || exit 0
+        case $1 in
+            p_base)    p_shape p_base "present id 1, present wait, present fence: DXVK 3.1.1's shape" ;;
+            p_nowait)  p_shape p_nowait "present fence only: no present id, no present wait" --no-wait ;;
+            p_nomaint) p_shape p_nomaint "present id 1 and present wait only: no present fence" --no-maintenance ;;
+            p_id2)     p_shape p_id2 "present id 2, present wait 2, present fence" --id2 ;;
+        esac ;;
+    w_ref|w_wait|w_wait2|w_mw|w_timing)
+        need_display "$1" && build_paint && take_orig || exit 0
+        case $1 in
+            w_ref)    v_switch w_ref "" "DXVK 3.1.1 through the test layer, nothing hidden (the control)" ;;
+            w_wait)   v_switch w_wait present_wait "DXVK 3.1.1, VK_KHR_present_id/present_wait absent" ;;
+            w_wait2)  v_switch w_wait2 present_wait2 "DXVK 3.1.1, VK_KHR_present_id2/present_wait2 absent" ;;
+            w_mw)     v_switch w_mw swapchain_maintenance1 "DXVK 3.1.1, swapchain_maintenance1 (KHR+EXT) absent" ;;
+            w_timing) v_switch w_timing present_timing "DXVK 3.1.1, VK_EXT_present_timing absent (a control)" ;;
+        esac ;;
+    w_scan) need_display w_scan && build_paint && take_orig && v_scan ;;
     all)
         need_display all && build_paint && take_orig || exit 1
         facts
-        ll
-        v_version 2.6.2
-        if [ "$SVERDICT" != ALIVE ]; then
-            log "    DXVK 2.6.2 itself did not survive here: the staging or the session is wrong, stop"
-        else
-            v_ladder
-            # 2.7 is the rung whose failure is a requirement, not a loss: ask DXVK which one, in its own words.
-            case " $NODEV_VERSIONS " in *" 2.7 "*) v_dbg 2.7 ;; esac
-            target=$FIRST_LOST
-            if [ -n "$target" ]; then
-                [ "$target" = 2.7 ] || v_dbg "$target"
-            else
-                log "    no rung lost the device: the difference from Proton's 3.1.1 is not an official release"
-                target=3.1.1
-                v_dbg "$target"
-            fi
-            # The dump is only meaningful where a device existed; the control is the canary for the path.
-            v_spv 2.6.2
-            v_spv "$target"
-        fi
+        v_verify
+        p_all
+        v_scan
         v_ctrl262
         ;;
     *)
-        echo "usage: $0 ll|facts|d2_6_2|d2_7|d2_7_1|d3_0|d3_0_1|d3_0_2|d3_1|d3_1_1|d3_2|d3_2_1|ladder|dbg_2_7|dbg_3_2_1|spv_2_6_2|spv_3_2_1|ctrl262|all" >&2
+        echo "usage: $0 ll|facts|d2_6_2|d2_7|d2_7_1|d3_0|d3_0_1|d3_0_2|d3_1|d3_1_1|d3_2|d3_2_1|ladder|dbg_2_7|dbg_3_2_1|spv_2_6_2|spv_3_2_1|ctrl262|verify|probe|p_base|p_nowait|p_nomaint|p_id2|w_ref|w_wait|w_wait2|w_mw|w_timing|w_scan|all" >&2
         exit 2
         ;;
 esac

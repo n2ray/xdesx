@@ -781,3 +781,86 @@ tail -f ~/cbt/r123/k_desc.log
 
 `~/cbt/r123/desk.sh` is this directory's `desk.sh`; it takes the game's own DLLs aside, puts them back in `ctrl262`
 and again in its exit trap.
+
+## Round 125: the layer's own presentation extensions get a switch, and a probe that asks them directly
+
+Round 115 measured that ten of the 170 device extensions a Vulkan client sees here are implemented by this layer, not
+by the ICD, and that a mask above the layer can drop their *names* while their *features* stay `TRUE` because
+`populate_supported_layer_features` answers them from the layer itself. Five of the eight 3.1-only extensions that
+round masked are in that group: `VK_KHR_present_id`, `VK_KHR_present_wait`, `VK_KHR_present_id2`,
+`VK_KHR_present_wait2`, `VK_{KHR,EXT}_swapchain_maintenance1`, and `VK_EXT_present_timing`. Rounds 121 and 123 cleared
+the shaders and the descriptor heap, so these are the last thing that differs between DXVK 2.6.2 (ALIVE) and DXVK 3.x
+(LOST ~20 s in), and the one axis whose *capability* had never been taken away.
+
+**What DXVK 3.1.1 does with them, read from its own source** (v3.1.1, `src/dxvk`):
+
+| fact | where |
+|---|---|
+| chains `VkSwapchainPresentFenceInfoKHR` and `VkSwapchainPresentModeInfoKHR` into **every** present when maintenance1 is supported, then keeps a `VkFence` per swapchain image | `dxvk_presenter.cpp:44`, `:189`, `:221` |
+| waits that fence right before it reuses the slot (`waitForSwapchainFence`), i.e. the image-free signal is the fence | `dxvk_presenter.cpp:267` |
+| chains `VkPresentIdKHR` on every present and runs `vkWaitForPresentKHR` from its own `dxvk-frame` thread, with **no timeout** | `dxvk_presenter.cpp:251`, `:1339` |
+| **prefers the version 1 pair**: if `presentId` is supported it clears `presentId2`/`presentWait2` — "the newer ones cause issues with external layers" | `dxvk_device_info.cpp:604` |
+| enables an extension only when its feature is supported (`featureEnabled = featureSupported`, then the extension) | `dxvk_device_info.cpp:640` |
+| the version 2 pair is opt-in per swapchain (`VK_SWAPCHAIN_CREATE_PRESENT_{ID,WAIT}_2_BIT_KHR`), gated by `VkSurfaceCapabilitiesPresent{Id,Wait}2KHR` | `dxvk_presenter.cpp:764`, `:875` |
+| **no `dxvk.conf` key names any of this**: the descriptor keys, `dxvk.latencySleep`, `dxvk.tearFree` and the rest change what DXVK does with the API, not whether it uses the extension | `dxvk.conf`, `dxvk_options.cpp` |
+
+So the switch has to be in the layer, and it has to cover the version 1 pair as well as version 2 — DXVK will use
+version 1 here, which is the pair this round's brief named only in its version 2 spelling.
+
+**The switch.** `presentation-switch.patch` adds `layer/xdesx-presentation.hpp` and a call to it from
+`features::post_query` (the same place that already answers these features) and from the X11
+`get_surface_capabilities` that reports the version 2 support. `XDESX_WSI_HIDE_EXT` is a comma-separated list:
+
+| token | answers as absent |
+|---|---|
+| `present_wait` | `VkPhysicalDevicePresentIdFeaturesKHR.presentId`, `VkPhysicalDevicePresentWaitFeaturesKHR.presentWait` |
+| `present_wait2` | `presentId2`, `presentWait2`, and `VkSurfaceCapabilitiesPresent{Id,Wait}2KHR` |
+| `swapchain_maintenance1` | `swapchainMaintenance1` (the KHR and EXT feature structs are the same shape) |
+| `present_timing` | `presentTiming`, `presentAtAbsoluteTime`, `presentAtRelativeTime` |
+| `all` | all four |
+
+Each instance prints one line to stderr - `xdesx-wsi: XDESX_WSI_HIDE_EXT=... hides present_wait:1 ...` - which is the
+only proof the switch reached the process that lost the device (round 115's lesson about masks that never loaded).
+The extension *names* still come from the layer manifest, which the loader reads rather than the layer; that is
+exactly why round 115's mask could not remove the capability, and why this switch removes the capability instead. A
+client that reads features before enabling anything - DXVK does - therefore never enables the extension at all.
+
+**The probe does the same question without Steam.** `probes/present-probe.c` already made DXVK's presents; it now
+also runs them pipelined (`--inflight N`, the fence of a slot waited when the slot is reused), for a time limit
+(`--seconds N`), with either present id version (`--id2`), without present id (`--no-wait`) and without the present
+fence (`--no-maintenance`), and `--features` prints the six feature structs and exits - no window needed, which is
+how the switch is read over SSH. Exit codes: 0 PASS, 1 FAIL, **3 LOST**.
+
+**Measured on the phone (vendor ICD, Adreno 830, 2026-12-11):**
+
+| run | result |
+|---|---|
+| `present-probe --features` under `XDESX_WSI_HIDE_EXT` = none, `present_wait`, `present_wait2`, `swapchain_maintenance1`, `present_timing`, `all` | each token turns exactly its group to `0` and nothing else; `all` turns all six to `0`; the layer's own line appears once per process |
+| the layer directory is process-local (`VK_IMPLICIT_LAYER_PATH` + `VK_DRIVER_FILES` + `XDESX_GPU_PROBE=1`) | the loader trace names only `~/cbt/r125/layers/xdesx-vendor-wsi.json`; the installed bundle and an active session are untouched |
+| `present-probe --frames 60 --inflight 2` / `--id2` / `--no-maintenance` / `--no-wait` / `--inflight 3`, on an Xvfb server | all PASS (the SHM path: Xvfb has no DRI3, so the AHB path refuses by design and the probe reports 0 AHB pixmaps) |
+| `--seconds 20 --inflight 2` | 57 462 frames, worst present wait 12 ms, PASS |
+
+What is **not** measured here: the AHB swapchain itself. `XDESX_AHB_WSI=1` needs DRI3, which Xvfb does not have, and
+this round had no desktop session - so the AHB path's own presents, at the game's size, are the desk's `probe` step
+(`p_base` … `p_id2`), and its verdict is the AHB import count plus the probe's verdict line.
+
+**The desk.** `desk.sh` gained `verify` (the feature table above, no display), `probe` (the four shapes, 60 s each by
+default, `PROBE_SECONDS=N`), `w_ref`/`w_wait`/`w_wait2`/`w_mw`/`w_timing` (one switch each, Proton's DXVK 3.1.1 in
+the game directory) and `w_scan` (the control first, then one group at a time, stopping at the first `ALIVE`).
+`all` is now `facts`, `verify`, `probe`, `w_scan`, `ctrl262`. Every game step prints the switch's own stderr line, so
+"the switch reached the game" is a number in the step's file, and DXVK's enabled-extension list, so "the client did
+not enable that group" is visible too.
+
+```sh
+# the desktop's terminal (a vendor session), ~15 min, no prompts; last line: done
+nohup bash ~/cbt/r125/desk.sh all > ~/cbt/r125/all.log 2>&1 &
+tail -f ~/cbt/r125/all.log
+```
+
+**If one switch is `ALIVE`,** the loss is in this layer's implementation of that extension and hiding it is only the
+fallback. The three places to look, in that order: the present fence conversion (`swapchain_base::queue_present`
+signals the application's fence with an empty submit that waits on `present_fence_wait_semaphore`, which the
+application's own submission signals), the import of an exported sync fd (`wsi/synchronization.cpp`, `sync_fd_fence_sync`
+over `VK_KHR_external_fence_fd`), and `release_images`, which is where a release of an image that is still on the GPU
+would become a bad submit. The AHB path in `xdesx-ahb.inc` arms an X wait fence per image and the presentation thread
+triggers it after the render fence - that ordering is the one to verify against the present fence's own promise.

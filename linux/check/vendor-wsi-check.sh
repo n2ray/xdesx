@@ -24,7 +24,7 @@ game_dir=${GAME_DIR:-$steam_dir/steamapps/common/Townscaper}
 prefix=${PREFIX:-$steam_dir/steamapps/compatdata/1291340/pfx}
 desk=${DESK:-}
 if [ -z "$desk" ]; then
-    for c in "$here/../vendor-wsi/desk.sh" "$HOME/cbt/r120/desk.sh"; do
+    for c in "$here/../vendor-wsi/desk.sh" "$HOME/cbt/r125/desk.sh" "$HOME/cbt/r120/desk.sh"; do
         [ -r "$c" ] && { desk=$c; break; }
     done
 fi
@@ -78,6 +78,39 @@ if printf '%s\n' "$ext" | grep -qx "VK_KHR_swapchain"; then
     fi
 else
     note "the ICD alone does not advertise VK_KHR_swapchain - the layer supplies it, so DXVK needs it there"
+fi
+
+# Round 125: the layer answers its own presentation extensions, and - when a test build is staged - the
+# XDESX_WSI_HIDE_EXT switch takes exactly the group it names away. present-probe --features needs no window.
+p=${PRESENT_PROBE:-}
+if [ -z "$p" ]; then
+    for c in "$here/../vendor-wsi/probes/present-probe" "$HOME/cbt/r125/present-probe"; do
+        [ -x "$c" ] && { p=$c; break; }
+    done
+fi
+if [ -n "$p" ] && [ -x "$p" ]; then
+    features=$("$p" --features 2>/dev/null | sed -n 's/^feature  *//p' | head -1)
+    case "$features" in
+        *presentWait=1*presentId2=1*presentWait2=1*swapchainMaintenance1=1*)
+            pass "the layer answers its presentation features: $features" ;;
+        "") fail "present-probe --features printed no feature line" ;;
+        *) note "the layer answers some presentation features as absent: $features" ;;
+    esac
+    layers=${LAYERS:-$HOME/cbt/r125/layers}
+    if [ -f "$layers/xdesx-vendor-wsi.json" ]; then
+        hidden=$(env XDESX_GPU_PROBE=1 VK_IMPLICIT_LAYER_PATH="$layers" \
+                     VK_DRIVER_FILES="$layers/vendor.json" XDESX_WSI_HIDE_EXT=all \
+                     "$p" --features 2>/dev/null | sed -n 's/^feature  *//p' | head -1)
+        case "$hidden" in
+            *presentId=0*presentWait=0*presentId2=0*presentWait2=0*swapchainMaintenance1=0*presentTiming=0*)
+                pass "XDESX_WSI_HIDE_EXT=all answers every presentation feature as absent" ;;
+            *) fail "the switch did not hide the features (got: ${hidden:-nothing})" ;;
+        esac
+    else
+        note "no staged test layer at $layers - the XDESX_WSI_HIDE_EXT switch was not exercised"
+    fi
+else
+    note "no present-probe binary (PRESENT_PROBE=..., or build probes/present-probe.c) - features not read"
 fi
 
 # The verdict function, against the two shapes this stream actually met (numbers from the round-120 logs).

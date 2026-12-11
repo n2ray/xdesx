@@ -16,10 +16,19 @@
 //
 // Build on the phone (the image has libvulkan1, not libvulkan-dev):
 //   gcc -O2 -Wall -Wextra -std=gnu11 -I <dir holding vulkan/> present-probe.c -l:libvulkan.so.1 -lX11 -o present-probe
-// Run from the desktop's terminal of a vendor session (xdesk-session has already sourced xdesx-gpu-env). The window
+// Run from the desktop's terminal of a vendor session (xdesk-session has already sourced xdesk-gpu-env). The window
 // is 320x200 at 48,48 unless --size asks for another: at the desktop's own size the swapchain is the one a fullscreen
 // game gets (round 105: four 2560x1600 AHardwareBuffers, not four 320x200 ones), which is the half this probe can
 // measure without a game.
+//
+// Round 125 shapes, because the layer's own presentation extensions are now the suspect and each can be taken away
+// from either side: --inflight N keeps N frames on the GPU (DXVK keeps one slot per swapchain image), --id2 asks for
+// the present id/wait version 2, --no-wait drops the present id and its wait, --no-maintenance drops the present
+// fence. --seconds N runs against the clock instead of a frame count, so a loss that arrives "about 20 s in" is
+// inside the run. --features prints what the layer answers for the five feature structs and exits: that is how a
+// XDESX_WSI_HIDE_EXT switch is read on a phone without a desktop.
+//
+// Exit: 0 verdict PASS, 1 FAIL, 3 LOST (VK_ERROR_DEVICE_LOST - the verdict this probe exists for).
 
 #define VK_USE_PLATFORM_XLIB_KHR
 #include <vulkan/vulkan.h>
@@ -43,10 +52,14 @@
 enum
 {
    EXIT_OK = 0,
-   EXIT_FAIL = 1
+   EXIT_FAIL = 1,
+   EXIT_LOST = 3
 };
 
 static int failures;
+/* VK_ERROR_DEVICE_LOST, seen anywhere: the verdict this round is about, and a different exit code so a runner
+ * can tell "the device died" from "a wait did not finish". */
+static bool device_lost;
 
 static int64_t now_ns(void)
 {
@@ -422,79 +435,143 @@ typedef struct features
 {
    bool present_id;
    bool present_wait;
+   bool present_id2;
+   bool present_wait2;
    bool maintenance;
-   // vkWaitForPresentKHR is an extension command: the loader exports no trampoline for it, so it comes from the
-   // device's proc address once the device exists.
+   bool present_timing;
+   // vkWaitForPresentKHR and its version 2 are extension commands: the loader exports no trampoline for them, so
+   // they come from the device's proc address once the device exists.
    PFN_vkWaitForPresentKHR wait_present;
+   PFN_vkWaitForPresent2KHR wait_present2;
 } features;
 
-static bool make_device(context *c, features *f)
+// What a shape asks for. The layer can now answer a group as absent (XDESX_WSI_HIDE_EXT), and these options are
+// the same choice from this side: a client that does not enable a group cannot use it either way, so one binary
+// measures every shape in a single run - no layer rebuild, no second build of the probe.
+typedef struct options
+{
+   uint32_t frames;
+   uint32_t seconds;
+   uint32_t inflight;
+   bool id2;              // present id/wait version 2 instead of version 1
+   bool no_wait;          // no present id at all: no VkPresentIdKHR, no vkWaitForPresentKHR
+   bool no_maintenance;   // no swapchain maintenance1: no present fence, no present mode chain
+} options;
+
+static bool make_device(context *c, features *f, const options *o);
+
+static bool make_device(context *c, features *f, const options *o)
 {
    VkPhysicalDevicePresentIdFeaturesKHR present_id = {
       .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR};
    VkPhysicalDevicePresentWaitFeaturesKHR present_wait = {
       .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR};
+   VkPhysicalDevicePresentId2FeaturesKHR present_id2 = {
+      .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_2_FEATURES_KHR};
+   VkPhysicalDevicePresentWait2FeaturesKHR present_wait2 = {
+      .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_2_FEATURES_KHR};
    VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR maintenance = {
       .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR};
+   VkPhysicalDevicePresentTimingFeaturesEXT present_timing = {
+      .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_TIMING_FEATURES_EXT};
    VkPhysicalDeviceFeatures2 features = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
                                          .pNext = &present_id};
    present_id.pNext = &present_wait;
-   present_wait.pNext = &maintenance;
+   present_wait.pNext = &present_id2;
+   present_id2.pNext = &present_wait2;
+   present_wait2.pNext = &maintenance;
+   maintenance.pNext = &present_timing;
    vkGetPhysicalDeviceFeatures2(c->gpu, &features);
    f->present_id = present_id.presentId == VK_TRUE;
    f->present_wait = present_wait.presentWait == VK_TRUE;
+   f->present_id2 = present_id2.presentId2 == VK_TRUE;
+   f->present_wait2 = present_wait2.presentWait2 == VK_TRUE;
    f->maintenance = maintenance.swapchainMaintenance1 == VK_TRUE;
-   say("feature     presentId=%d presentWait=%d swapchainMaintenance1=%d", f->present_id, f->present_wait,
-       f->maintenance);
+   f->present_timing = present_timing.presentTiming == VK_TRUE;
+   say("feature     presentId=%d presentWait=%d presentId2=%d presentWait2=%d swapchainMaintenance1=%d "
+       "presentTiming=%d",
+       f->present_id, f->present_wait, f->present_id2, f->present_wait2, f->maintenance, f->present_timing);
+
+   // What this run uses: the version the shape asks for, and nothing the layer reported absent.
+   const bool use_id2 = o->id2 && !o->no_wait && f->present_id2;
+   const bool use_id = !o->id2 && !o->no_wait && f->present_id;
+   const bool use_wait2 = use_id2 && f->present_wait2;
+   const bool use_wait = use_id && f->present_wait;
+   const bool use_maintenance = !o->no_maintenance && f->maintenance;
 
    uint32_t count = 0;
    vkEnumerateDeviceExtensionProperties(c->gpu, NULL, &count, NULL);
    VkExtensionProperties *ext_props = calloc(count ? count : 1, sizeof(*ext_props));
    vkEnumerateDeviceExtensionProperties(c->gpu, NULL, &count, ext_props);
-   const char *wanted[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_PRESENT_ID_EXTENSION_NAME,
-                           VK_KHR_PRESENT_WAIT_EXTENSION_NAME, VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME,
-                           VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME};
-   const char *enabled[8];
-   uint32_t enabled_count = 0;
-   bool have_swapchain = false;
+   const char *wanted[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME,
+                           VK_KHR_PRESENT_ID_EXTENSION_NAME,
+                           VK_KHR_PRESENT_ID_2_EXTENSION_NAME,
+                           VK_KHR_PRESENT_WAIT_EXTENSION_NAME,
+                           VK_KHR_PRESENT_WAIT_2_EXTENSION_NAME,
+                           VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME};
+   bool present[sizeof(wanted) / sizeof(wanted[0])] = {false};
    for (size_t w = 0; w < sizeof(wanted) / sizeof(wanted[0]); ++w)
    {
       for (uint32_t i = 0; i < count; ++i)
       {
          if (!strcmp(ext_props[i].extensionName, wanted[w]))
          {
-            bool device_ext = strcmp(wanted[w], VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME) != 0;
-            if (device_ext) enabled[enabled_count++] = wanted[w];
-            if (!strcmp(wanted[w], VK_KHR_SWAPCHAIN_EXTENSION_NAME)) have_swapchain = true;
+            present[w] = true;
             break;
          }
       }
    }
    free(ext_props);
-   if (!have_swapchain)
+   if (!present[0])
    {
       fail("device", "the ICD does not offer VK_KHR_swapchain");
       return false;
    }
 
+   const char *enabled[6];
+   uint32_t enabled_count = 0;
+   enabled[enabled_count++] = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+   if (use_id2 && present[2]) enabled[enabled_count++] = VK_KHR_PRESENT_ID_2_EXTENSION_NAME;
+   if (use_id && present[1]) enabled[enabled_count++] = VK_KHR_PRESENT_ID_EXTENSION_NAME;
+   if (use_wait2 && present[4]) enabled[enabled_count++] = VK_KHR_PRESENT_WAIT_2_EXTENSION_NAME;
+   if (use_wait && present[3]) enabled[enabled_count++] = VK_KHR_PRESENT_WAIT_EXTENSION_NAME;
+   if (use_maintenance && present[5]) enabled[enabled_count++] = VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME;
+
    VkPhysicalDeviceFeatures2 enabled_features = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
-   present_id.presentId = f->present_id ? VK_TRUE : VK_FALSE;
-   present_wait.presentWait = f->present_wait ? VK_TRUE : VK_FALSE;
-   maintenance.swapchainMaintenance1 = f->maintenance ? VK_TRUE : VK_FALSE;
-   if (f->present_id) enabled_features.pNext = &present_id;
-   if (f->present_wait)
+   void **link = &enabled_features.pNext;
+   if (use_id)
    {
-      present_wait.pNext = f->maintenance ? &maintenance : NULL;
-      if (!enabled_features.pNext) enabled_features.pNext = &present_wait;
+      present_id.presentId = VK_TRUE;
+      present_id.pNext = NULL;
+      *link = &present_id;
+      link = &present_id.pNext;
    }
-   else if (f->maintenance)
+   if (use_wait)
    {
+      present_wait.presentWait = VK_TRUE;
+      present_wait.pNext = NULL;
+      *link = &present_wait;
+      link = &present_wait.pNext;
+   }
+   if (use_id2)
+   {
+      present_id2.presentId2 = VK_TRUE;
+      present_id2.pNext = NULL;
+      *link = &present_id2;
+      link = &present_id2.pNext;
+   }
+   if (use_wait2)
+   {
+      present_wait2.presentWait2 = VK_TRUE;
+      present_wait2.pNext = NULL;
+      *link = &present_wait2;
+      link = &present_wait2.pNext;
+   }
+   if (use_maintenance)
+   {
+      maintenance.swapchainMaintenance1 = VK_TRUE;
       maintenance.pNext = NULL;
-      if (!enabled_features.pNext) enabled_features.pNext = &maintenance;
-   }
-   else
-   {
-      enabled_features.pNext = NULL;
+      *link = &maintenance;
    }
 
    float priority = 1.0f;
@@ -503,7 +580,7 @@ static bool make_device(context *c, features *f)
                                     .queueCount = 1,
                                     .pQueuePriorities = &priority};
    VkDeviceCreateInfo info = {.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
-                              .pNext = &enabled_features,
+                              .pNext = enabled_features.pNext ? enabled_features.pNext : NULL,
                               .queueCreateInfoCount = 1,
                               .pQueueCreateInfos = &queue,
                               .enabledExtensionCount = enabled_count,
@@ -516,7 +593,12 @@ static bool make_device(context *c, features *f)
    }
    vkGetDeviceQueue(c->device, c->family, 0, &c->queue);
    f->wait_present = (PFN_vkWaitForPresentKHR) vkGetDeviceProcAddr(c->device, "vkWaitForPresentKHR");
-   f->present_wait = f->present_wait && f->wait_present != NULL;
+   f->wait_present2 = (PFN_vkWaitForPresent2KHR) vkGetDeviceProcAddr(c->device, "vkWaitForPresent2KHR");
+   f->present_id = use_id;
+   f->present_wait = use_wait && f->wait_present != NULL;
+   f->present_id2 = use_id2;
+   f->present_wait2 = use_wait2 && f->wait_present2 != NULL;
+   f->maintenance = use_maintenance;
    VkCommandPoolCreateInfo pool = {.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
                                    .queueFamilyIndex = c->family};
    if (vkCreateCommandPool(c->device, &pool, NULL, &c->pool) != VK_SUCCESS)
@@ -524,13 +606,13 @@ static bool make_device(context *c, features *f)
       fail("device", "vkCreateCommandPool failed");
       return false;
    }
-   pass("device", "device with %u extensions (%s, %s, %s)", enabled_count,
-        f->present_id ? "presentId" : "-", f->present_wait ? "presentWait" : "-",
-        f->maintenance ? "maintenance1" : "-");
+   pass("device", "device with %u extensions (presentId%s=%d, presentWait%s=%d, maintenance1=%d)", enabled_count,
+        o->id2 ? "2" : "", f->present_id || f->present_id2, o->id2 ? "2" : "", f->present_wait || f->present_wait2,
+        f->maintenance);
    return true;
 }
 
-static bool make_swapchain(context *c)
+static bool make_swapchain(context *c, const features *f, const options *o)
 {
    VkSurfaceCapabilitiesKHR caps = {};
    vkGetPhysicalDeviceSurfaceCapabilitiesKHR(c->gpu, c->surface, &caps);
@@ -540,8 +622,16 @@ static bool make_swapchain(context *c)
    if (caps.maxImageCount && images > caps.maxImageCount) images = caps.maxImageCount;
    VkCompositeAlphaFlagBitsKHR alpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
    if (!(caps.supportedCompositeAlpha & alpha)) alpha = (VkCompositeAlphaFlagBitsKHR) (caps.supportedCompositeAlpha & -caps.supportedCompositeAlpha);
+   VkSwapchainCreateFlagsKHR flags = 0;
+   if (o->id2 && f->present_id2 && f->present_wait2)
+   {
+      // The version 2 pair is opt-in per swapchain: without these flags vkWaitForPresent2KHR is not the
+      // command the spec says the swapchain supports (DXVK sets them from the surface's own capabilities).
+      flags |= VK_SWAPCHAIN_CREATE_PRESENT_ID_2_BIT_KHR | VK_SWAPCHAIN_CREATE_PRESENT_WAIT_2_BIT_KHR;
+   }
    VkSwapchainCreateInfoKHR info = {
       .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
+      .flags = flags,
       .surface = c->surface,
       .minImageCount = images,
       .imageFormat = c->format,
@@ -585,16 +675,39 @@ typedef struct frame_stats
    uint32_t stall_frame;
 } frame_stats;
 
-// One frame exactly as DXVK does it: acquire with a wait, submit, wait the submit fence, present with the present
-// id and the present fence chained on, then the two waits DXVK makes after presenting.
-static bool present_frame(context *c, const features *f, uint32_t index, VkSemaphore acquired, VkSemaphore rendered,
-                          VkFence submitted, VkFence present_fence, VkCommandBuffer cmd, frame_stats *stats)
+typedef struct slot
+{
+   VkSemaphore acquired;
+   VkSemaphore rendered;
+   VkFence submitted;
+   VkFence present_fence;
+} slot;
+
+// A device loss anywhere is this round's verdict, not a failed step: mark it and let main say so once.
+static bool lost(const char *step, uint32_t frame, VkResult r)
+{
+   device_lost = true;
+   fail(step, "frame %u: %s - the device is gone", frame + 1, result_name(r));
+   return false;
+}
+
+// One frame as DXVK presents it: acquire with a wait, submit, present with the present id and the present fence
+// chained on - and no wait here. DXVK waits on a slot's present fence when it is about to use that slot again, and
+// runs its vkWaitForPresentKHR from its own "dxvk-frame" thread; run_frames makes both of those waits one frame
+// later, which is the overlap a present fence that signals early or never would show up in.
+static bool present_frame(context *c, const features *f, const slot *s, uint32_t index, VkCommandBuffer cmd,
+                          frame_stats *stats)
 {
    int64_t start = now_ns();
    uint32_t image = 0;
-   VkResult r = vkAcquireNextImageKHR(c->device, c->chain, ACQUIRE_NS, acquired, VK_NULL_HANDLE, &image);
+   VkResult r = vkAcquireNextImageKHR(c->device, c->chain, ACQUIRE_NS, s->acquired, VK_NULL_HANDLE, &image);
    int64_t waited = now_ns() - start;
    if (waited > stats->acquire_worst) stats->acquire_worst = waited;
+   if (r == VK_ERROR_DEVICE_LOST)
+   {
+      ++stats->acquire_timeouts;
+      return lost("acquire", index, r);
+   }
    if (r == VK_TIMEOUT)
    {
       // The signature of round 103: no PresentIdleNotify for any image, so the swapchain never hands one back.
@@ -640,44 +753,37 @@ static bool present_frame(context *c, const features *f, uint32_t index, VkSemap
 
    VkSubmitInfo submit = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
                           .waitSemaphoreCount = 1,
-                          .pWaitSemaphores = &acquired,
+                          .pWaitSemaphores = &s->acquired,
                           .pWaitDstStageMask = (VkPipelineStageFlags[]){VK_PIPELINE_STAGE_TRANSFER_BIT},
                           .commandBufferCount = 1,
                           .pCommandBuffers = &cmd,
                           .signalSemaphoreCount = 1,
-                          .pSignalSemaphores = &rendered};
-   vkResetFences(c->device, 1, &submitted);
-   r = vkQueueSubmit(c->queue, 1, &submit, submitted);
+                          .pSignalSemaphores = &s->rendered};
+   vkResetFences(c->device, 1, &s->submitted);
+   r = vkQueueSubmit(c->queue, 1, &submit, s->submitted);
    if (r != VK_SUCCESS)
-   {
-      fail("submit", "frame %u: %s", index + 1, result_name(r));
-      return false;
-   }
-   r = vkWaitForFences(c->device, 1, &submitted, VK_TRUE, GPU_NS);
-   if (r != VK_SUCCESS)
-   {
-      ++stats->gpu_timeouts;
-      fail("gpu", "frame %u: the submit fence did not signal within %u ms (%s)", index + 1,
-           (unsigned) (GPU_NS / 1000000), result_name(r));
-      return false;
-   }
+      return r == VK_ERROR_DEVICE_LOST ? lost("submit", index, r)
+                                      : (fail("submit", "frame %u: %s", index + 1, result_name(r)), false);
 
    uint64_t present_id = index + 1;
    VkPresentIdKHR id_info = {.sType = VK_STRUCTURE_TYPE_PRESENT_ID_KHR,
                              .swapchainCount = 1,
                              .pPresentIds = &present_id};
+   VkPresentId2KHR id2_info = {.sType = VK_STRUCTURE_TYPE_PRESENT_ID_2_KHR,
+                               .swapchainCount = 1,
+                               .pPresentIds = &present_id};
    VkSwapchainPresentFenceInfoKHR fence_info = {.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_FENCE_INFO_KHR,
                                                 .swapchainCount = 1,
-                                                .pFences = &present_fence};
+                                                .pFences = &s->present_fence};
    VkPresentInfoKHR present = {.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
                                .waitSemaphoreCount = 1,
-                               .pWaitSemaphores = &rendered,
+                               .pWaitSemaphores = &s->rendered,
                                .swapchainCount = 1,
                                .pSwapchains = &c->chain,
                                .pImageIndices = &image};
-   if (f->maintenance && present_fence != VK_NULL_HANDLE)
+   if (f->maintenance)
    {
-      vkResetFences(c->device, 1, &present_fence);
+      vkResetFences(c->device, 1, &s->present_fence);
       fence_info.pNext = present.pNext;
       present.pNext = &fence_info;
    }
@@ -686,58 +792,87 @@ static bool present_frame(context *c, const features *f, uint32_t index, VkSemap
       id_info.pNext = present.pNext;
       present.pNext = &id_info;
    }
+   else if (f->present_id2)
+   {
+      id2_info.pNext = present.pNext;
+      present.pNext = &id2_info;
+   }
    r = vkQueuePresentKHR(c->queue, &present);
    if (r < 0)
    {
       ++stats->present_errors;
-      fail("present", "frame %u: %s", index + 1, result_name(r));
-      return false;
+      return r == VK_ERROR_DEVICE_LOST ? lost("present", index, r)
+                                      : (fail("present", "frame %u: %s", index + 1, result_name(r)), false);
    }
    ++stats->presented;
+   return true;
+}
 
-   if (f->maintenance && present_fence != VK_NULL_HANDLE)
+// The two waits DXVK makes later: the present fence of the slot it is about to reuse, and vkWaitForPresentKHR for
+// the present id of the frame whose slot is being reused. Both have a timeout here; DXVK's present wait has none.
+static bool wait_for_present_frame(context *c, const features *f, const slot *s, uint32_t older, frame_stats *stats)
+{
+   if (f->maintenance)
    {
-      r = vkWaitForFences(c->device, 1, &present_fence, VK_TRUE, PRESENT_NS);
+      VkResult r = vkWaitForFences(c->device, 1, &s->present_fence, VK_TRUE, PRESENT_NS);
+      if (r == VK_ERROR_DEVICE_LOST)
+         return lost("fence", older, r);
       if (r != VK_SUCCESS)
       {
          ++stats->fence_timeouts;
-         fail("fence", "frame %u: the present fence did not signal within %u ms (%s) - DXVK waits on this after "
-              "every present", index + 1, (unsigned) (PRESENT_NS / 1000000), result_name(r));
+         fail("fence", "frame %u: the present fence did not signal within %u ms (%s) - DXVK waits on this "
+              "before it reuses the slot", older + 1, (unsigned) (PRESENT_NS / 1000000), result_name(r));
          return false;
       }
    }
-   if (f->present_wait)
+
+   if (!f->present_wait && !f->present_wait2)
+      return true;
+
+   int64_t start = now_ns();
+   VkResult r;
+   if (f->present_wait2)
    {
-      start = now_ns();
-      r = f->wait_present(c->device, c->chain, present_id, PRESENT_NS);
-      waited = now_ns() - start;
-      if (waited > stats->wait_worst) stats->wait_worst = waited;
-      if (r != VK_SUCCESS && r != VK_ERROR_OUT_OF_DATE_KHR && r != VK_ERROR_SURFACE_LOST_KHR)
-      {
-         ++stats->wait_timeouts;
-         fail("present_wait", "frame %u id %llu: vkWaitForPresentKHR did not return in %u ms (%s) - DXVK's "
-              "'dxvk-frame' thread waits on this with no timeout", index + 1, (unsigned long long) present_id,
-              (unsigned) (PRESENT_NS / 1000000), result_name(r));
-         return false;
-      }
+      VkPresentWait2InfoKHR wait_info = {.sType = VK_STRUCTURE_TYPE_PRESENT_WAIT_2_INFO_KHR,
+                                         .presentId = older + 1,
+                                         .timeout = PRESENT_NS};
+      r = f->wait_present2(c->device, c->chain, &wait_info);
+   }
+   else
+   {
+      r = f->wait_present(c->device, c->chain, older + 1, PRESENT_NS);
+   }
+   int64_t waited = now_ns() - start;
+   if (waited > stats->wait_worst) stats->wait_worst = waited;
+   if (r == VK_ERROR_DEVICE_LOST)
+      return lost("present_wait", older, r);
+   if (r != VK_SUCCESS && r != VK_ERROR_OUT_OF_DATE_KHR && r != VK_ERROR_SURFACE_LOST_KHR)
+   {
+      ++stats->wait_timeouts;
+      fail("present_wait", "frame %u id %u: vkWaitForPresent%s did not return in %u ms (%s) - DXVK's "
+           "'dxvk-frame' thread waits on this with no timeout", older + 1, older + 1,
+           f->present_wait2 ? "2KHR" : "KHR", (unsigned) (PRESENT_NS / 1000000), result_name(r));
+      return false;
    }
    return true;
 }
 
-static bool run_frames(context *c, const features *f, uint32_t frames, frame_stats *stats)
+static bool run_frames(context *c, const features *f, const options *o, frame_stats *stats)
 {
+   slot slots[4] = {};
+   const uint32_t slot_count = o->inflight > 4 ? 4 : (o->inflight ? o->inflight : 1);
    VkSemaphoreCreateInfo sem = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
    VkFenceCreateInfo fence = {.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-   VkSemaphore acquired = VK_NULL_HANDLE, rendered = VK_NULL_HANDLE;
-   VkFence submitted = VK_NULL_HANDLE, present_fence = VK_NULL_HANDLE;
-   bool have_present_fence = f->maintenance;
-   if (vkCreateSemaphore(c->device, &sem, NULL, &acquired) != VK_SUCCESS ||
-       vkCreateSemaphore(c->device, &sem, NULL, &rendered) != VK_SUCCESS ||
-       vkCreateFence(c->device, &fence, NULL, &submitted) != VK_SUCCESS ||
-       (have_present_fence && vkCreateFence(c->device, &fence, NULL, &present_fence) != VK_SUCCESS))
+   for (uint32_t i = 0; i < slot_count; ++i)
    {
-      fail("setup", "cannot create the semaphores and fences a present needs");
-      return false;
+      if (vkCreateSemaphore(c->device, &sem, NULL, &slots[i].acquired) != VK_SUCCESS ||
+          vkCreateSemaphore(c->device, &sem, NULL, &slots[i].rendered) != VK_SUCCESS ||
+          vkCreateFence(c->device, &fence, NULL, &slots[i].submitted) != VK_SUCCESS ||
+          (f->maintenance && vkCreateFence(c->device, &fence, NULL, &slots[i].present_fence) != VK_SUCCESS))
+      {
+         fail("setup", "cannot create the semaphores and fences a present needs");
+         return false;
+      }
    }
    VkCommandBufferAllocateInfo alloc = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
                                         .commandPool = c->pool,
@@ -746,23 +881,57 @@ static bool run_frames(context *c, const features *f, uint32_t frames, frame_sta
    VkCommandBuffer cmd = VK_NULL_HANDLE;
    vkAllocateCommandBuffers(c->device, &alloc, &cmd);
 
+   say("shape       %u frame(s) in flight, present id %s, present wait %s, present fence %s",
+       slot_count, f->present_id2 ? "2" : (f->present_id ? "1" : "off"),
+       (f->present_wait || f->present_wait2) ? "on" : "off", f->maintenance ? "on" : "off");
+
    int64_t start = now_ns();
+   const int64_t limit = (int64_t) o->seconds * 1000000000;
    bool ok = true;
-   for (uint32_t i = 0; i < frames && ok; ++i)
+   uint32_t i = 0;
+   for (; ok && i < o->frames; ++i)
    {
-      ok = present_frame(c, f, i, acquired, rendered, submitted, present_fence, cmd, stats);
-      if (ok && frames > 20 && (i + 1) % (frames / 4) == 0)
-         say("progress    %u/%u frames, worst acquire %lld ms, worst present wait %lld ms", i + 1, frames,
+      if (limit > 0 && i >= slot_count && now_ns() - start >= limit)
+         break;
+      slot *s = &slots[i % slot_count];
+      if (i >= slot_count && !wait_for_present_frame(c, f, s, i - slot_count, stats))
+      {
+         ok = false;
+         break;
+      }
+      ok = present_frame(c, f, s, i, cmd, stats);
+      if (ok && i && (i + 1) % 300 == 0)
+         say("progress    %u frames, worst acquire %lld ms, worst present wait %lld ms", i + 1,
              (long long) (stats->acquire_worst / 1000000), (long long) (stats->wait_worst / 1000000));
+   }
+   // The waits the pipeline deferred for the frames still in flight: leaving them out would hide exactly the
+   // fence that never signals.
+   for (uint32_t k = 0; ok && k < slot_count && k < i; ++k)
+      ok = wait_for_present_frame(c, f, &slots[k], i - slot_count + k, stats);
+   for (uint32_t k = 0; ok && k < slot_count; ++k)
+   {
+      VkResult r = vkWaitForFences(c->device, 1, &slots[k].submitted, VK_TRUE, GPU_NS);
+      if (r == VK_ERROR_DEVICE_LOST)
+         ok = lost("gpu", i ? i - 1 : 0, r);
+      else if (r != VK_SUCCESS)
+      {
+         ++stats->gpu_timeouts;
+         fail("gpu", "the submit fence of slot %u did not signal within %u ms (%s)", k,
+              (unsigned) (GPU_NS / 1000000), result_name(r));
+         ok = false;
+      }
    }
    int64_t total = now_ns() - start;
 
    vkDeviceWaitIdle(c->device);
    vkFreeCommandBuffers(c->device, c->pool, 1, &cmd);
-   vkDestroyFence(c->device, submitted, NULL);
-   if (present_fence != VK_NULL_HANDLE) vkDestroyFence(c->device, present_fence, NULL);
-   vkDestroySemaphore(c->device, acquired, NULL);
-   vkDestroySemaphore(c->device, rendered, NULL);
+   for (uint32_t k = 0; k < slot_count; ++k)
+   {
+      vkDestroyFence(c->device, slots[k].submitted, NULL);
+      if (slots[k].present_fence != VK_NULL_HANDLE) vkDestroyFence(c->device, slots[k].present_fence, NULL);
+      vkDestroySemaphore(c->device, slots[k].acquired, NULL);
+      vkDestroySemaphore(c->device, slots[k].rendered, NULL);
+   }
 
    if (stats->presented)
    {
@@ -776,6 +945,16 @@ static bool run_frames(context *c, const features *f, uint32_t frames, frame_sta
 
 // The last frame's colour has to be readable from the window itself: a present that "succeeds" while the server
 // never puts the pixmap on the window looks exactly like a hang from inside the client.
+//
+// The sample point is clamped to the screen: a window larger than the screen cannot be read beyond it, and an
+// X error there would end this program with a BadMatch instead of a verdict.
+static int ignore_x_error(Display *display, XErrorEvent *event)
+{
+   (void) display;
+   (void) event;
+   return 0;
+}
+
 static void check_pixels(context *c, uint32_t frames)
 {
    if (!frames)
@@ -788,23 +967,28 @@ static void check_pixels(context *c, uint32_t frames)
    unsigned long mask = visual->red_mask | visual->green_mask | visual->blue_mask;
    unsigned long want = green ? visual->green_mask : visual->red_mask;
    int x = (int) c->extent.width / 2, y = (int) c->extent.height / 2;
+   int screen = DefaultScreen(c->display);
+   if (x >= DisplayWidth(c->display, screen)) x = DisplayWidth(c->display, screen) - 2;
+   if (y >= DisplayHeight(c->display, screen)) y = DisplayHeight(c->display, screen) - 2;
+   int (*previous)(Display *, XErrorEvent *) = XSetErrorHandler(ignore_x_error);
    for (int attempt = 0; attempt < 100; ++attempt)
    {
       XImage *sample = XGetImage(c->display, c->window, x, y, 1, 1, AllPlanes, ZPixmap);
       if (!sample)
       {
-         fail("pixels", "XGetImage failed");
-         return;
+         break;
       }
       unsigned long pixel = XGetPixel(sample, 0, 0);
       XDestroyImage(sample);
       if ((pixel & mask) == want)
       {
+         XSetErrorHandler(previous);
          pass("pixels", "the %s frame is on the window at %d,%d", green ? "last (green)" : "last (red)", x, y);
          return;
       }
       usleep(20000);
    }
+   XSetErrorHandler(previous);
    fail("pixels", "the window at %d,%d never showed the last presented frame (wanted %s)", x, y,
         green ? "green" : "red");
 }
@@ -825,13 +1009,30 @@ static void teardown(context *c)
 
 int main(int argc, char **argv)
 {
-   uint32_t frames = 300;
+   options o = {.frames = 300, .inflight = 1};
    bool mapped = true;
+   bool features_only = false;
+   bool frames_given = false;
    uint32_t width = 320, height = 200, x = 48, y = 48;
    for (int i = 1; i < argc; ++i)
    {
       if (!strcmp(argv[i], "--frames") && i + 1 < argc)
-         frames = (uint32_t) atoi(argv[++i]);
+      {
+         o.frames = (uint32_t) atoi(argv[++i]);
+         frames_given = true;
+      }
+      else if (!strcmp(argv[i], "--seconds") && i + 1 < argc)
+         o.seconds = (uint32_t) atoi(argv[++i]);
+      else if (!strcmp(argv[i], "--inflight") && i + 1 < argc)
+         o.inflight = (uint32_t) atoi(argv[++i]);
+      else if (!strcmp(argv[i], "--id2"))
+         o.id2 = true;
+      else if (!strcmp(argv[i], "--no-wait"))
+         o.no_wait = true;
+      else if (!strcmp(argv[i], "--no-maintenance"))
+         o.no_maintenance = true;
+      else if (!strcmp(argv[i], "--features"))
+         features_only = true;
       else if (!strcmp(argv[i], "--unmapped"))
          mapped = false;
       else if (!strcmp(argv[i], "--size") && i + 1 < argc)
@@ -847,20 +1048,37 @@ int main(int argc, char **argv)
       }
       else
       {
-         fprintf(stderr, "usage: %s [--frames N] [--unmapped] [--size WxH]\n", argv[0]);
+         fprintf(stderr, "usage: %s [--frames N] [--seconds N] [--inflight N] [--id2] [--no-wait] "
+                 "[--no-maintenance] [--features] [--unmapped] [--size WxH]\n", argv[0]);
          return EXIT_FAIL;
       }
    }
    // A present path that hangs must not take the terminal with it; the runs themselves are bounded, this is the
    // backstop for a wait inside the loader or a driver.
-   alarm(180);
-
-   say("present-probe - Vulkan X11 presentation on this desktop, %u frames, window %ux%u at %u,%u%s", frames, width,
-       height, x, y, mapped ? "" : ", into a window that is never mapped");
-   print_environment();
+   if (o.seconds && !frames_given)
+      o.frames = UINT32_MAX; // the time limit is the limit
+   alarm((o.seconds ? o.seconds : 180) + 120);
 
    context c = {};
    c.instance = VK_NULL_HANDLE;
+   features f = {};
+   frame_stats stats = {};
+
+   if (features_only)
+   {
+      // What the layer says it supports, without a window: how a switch (XDESX_WSI_HIDE_EXT) is read on a phone
+      // whose desktop is not running.
+      bool ok = make_instance(&c, false, false) && pick_gpu(&c) && make_device(&c, &f, &o);
+      teardown(&c);
+      printf("verdict     %s\n", ok && failures == 0 ? "PASS" : "FAIL");
+      return ok && failures == 0 ? EXIT_OK : EXIT_FAIL;
+   }
+
+   say("present-probe - Vulkan X11 presentation on this desktop, %s, window %ux%u at %u,%u%s",
+       o.seconds ? "a time limit" : "a frame count", width, height, x, y,
+       mapped ? "" : ", into a window that is never mapped");
+   print_environment();
+
    c.display = XOpenDisplay(NULL);
    if (!c.display)
    {
@@ -885,33 +1103,30 @@ int main(int argc, char **argv)
       say("window      created, never mapped (presents to a window the server cannot show)");
    }
 
-   bool ok = make_instance(&c, true, true) && make_surface(&c) && pick_gpu(&c) && query_surface(&c);
-   features f = {};
-   ok = ok && make_device(&c, &f) && make_swapchain(&c);
-
-   frame_stats stats = {};
-   if (ok) ok = run_frames(&c, &f, frames, &stats);
-   if (ok) check_pixels(&c, frames);
+   bool ok = make_instance(&c, !o.no_wait, !o.no_maintenance) && make_surface(&c) && pick_gpu(&c) && query_surface(&c);
+   ok = ok && make_device(&c, &f, &o) && make_swapchain(&c, &f, &o);
+   if (ok) ok = run_frames(&c, &f, &o, &stats);
+   if (ok) check_pixels(&c, stats.presented);
 
    if (stats.acquire_timeouts)
-      fail("verdict", "%u acquire(s) timed out; the swapchain stopped handing images back after %u frames "
-           "(a presented image whose PresentIdleNotify never came)", stats.acquire_timeouts,
-           stats.stall_frame ? stats.stall_frame - 1 : stats.presented);
+      fail("verdict", "%u acquire(s) timed out or lost the device; the swapchain stopped handing images back after "
+           "%u frames", stats.acquire_timeouts, stats.stall_frame ? stats.stall_frame - 1 : stats.presented);
    if (stats.fence_timeouts)
       fail("verdict", "%u present fence(s) never signalled", stats.fence_timeouts);
    if (stats.wait_timeouts)
-      fail("verdict", "%u vkWaitForPresentKHR(s) never returned", stats.wait_timeouts);
+      fail("verdict", "%u present wait(s) never returned", stats.wait_timeouts);
    if (stats.gpu_timeouts)
       fail("verdict", "%u submit fence(s) never signalled: the GPU work itself did not finish", stats.gpu_timeouts);
 
    bool pass_all = ok && failures == 0;
    printf("verdict     %s (presented %u, acquire timeouts %u, submit timeouts %u, present fence timeouts %u, "
-          "present-wait timeouts %u)\n",
-          pass_all ? "PASS" : "FAIL", stats.presented, stats.acquire_timeouts, stats.gpu_timeouts,
-          stats.fence_timeouts, stats.wait_timeouts);
+          "present-wait timeouts %u)%s\n",
+          device_lost ? "LOST" : (pass_all ? "PASS" : "FAIL"), stats.presented, stats.acquire_timeouts,
+          stats.gpu_timeouts, stats.fence_timeouts, stats.wait_timeouts,
+          device_lost ? ": VK_ERROR_DEVICE_LOST" : "");
 
    // Leave the last frame on screen for a moment: a person watching the phone is the other half of this check.
-   if (mapped && stats.presented)
+   if (mapped && stats.presented && !device_lost)
    {
       XSync(c.display, False);
       usleep(2000000);
@@ -919,5 +1134,5 @@ int main(int argc, char **argv)
    teardown(&c);
    XDestroyWindow(c.display, c.window);
    XCloseDisplay(c.display);
-   return pass_all ? EXIT_OK : EXIT_FAIL;
+   return device_lost ? EXIT_LOST : (pass_all ? EXIT_OK : EXIT_FAIL);
 }
