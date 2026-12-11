@@ -15,9 +15,12 @@
 # Every item is one must-have of the 1.0 bar (survey 8.6), and each says what it measured:
 #   a) the desktop runs with the app in the background, under one foreground service declared specialUse, and it is
 #      the system's only session: the desktop and the app session (Linux programs as windows) never both run
-#   b) the two Android exemptions the session needs are in force — and *how* (device_config, the AOSP setting, or a
-#      hand-tuned phone is not an answer: PASS names the source, and says when the setting was left alone)
-#   c) with the screen off the phone reaches mWakefulness=Asleep in 2 minutes and no wake lock of ours is held
+#   b) the two Android exemptions the session needs — and *how* (device_config, the AOSP setting, or a hand-tuned phone
+#      is not an answer: PASS names the source, and says when the setting was left alone). The battery one is a setting
+#      the owner grants in the app (性能与电源 › 后台与电量): not granted is a NOTE naming that screen, and item b fails
+#      only on what 8b asks of the app — that it reads the exemption and says when it is missing
+#   c) with the screen off the phone reaches Asleep or Dozing in 2 minutes and no wake lock of ours is held (Dozing is
+#      an Always-On Display's asleep: the screen is off, the display just never lets mWakefulness say Asleep)
 #   d) children: a killed app leaves no orphan process, and one relaunch brings the desktop back
 #   e) killing only the X server is reported within 5 s and never restarted
 #   f) the CPU clocks are read at every start and said once
@@ -28,7 +31,9 @@
 #      one XDeskShell line.
 #   i) a stop ends every process of the session - the Burrow loaders and their trees, the desktop's X server, the video
 #      helper, the sound and camera daemons - and leaves the app's own shell (:19) alone: a daemon left behind holds the
-#      sockets of a /tmp that is cleared under it.
+#      sockets of a /tmp that is cleared under it. The SSH server is the one exception the design has (its switch in
+#      the settings keeps it as the way in without a screen), and the app names its pids in `sshpids=`, so item i tells
+#      that from a leak instead of guessing by name.
 set -u
 
 serial=${XDESK_SERIAL:-100.87.29.44:5555}
@@ -203,18 +208,25 @@ elif [ "${flag:-}" = 0 ]; then
 else
     n=$(f "$s" procs)
     fail "b) Android will trim this app's child processes above 32 (monitoring ${flag:-unknown}, limit ${limit:-unknown}, $n processes now)"
-    note "b) in the app: device page › Background & power › child-process limit — one tap; HyperOS has no Developer-options switch"
+    note "b) the app raises the limit itself through its shell service (device_config max_phantom_processes); no shell answered, so pair it on the activation page — on AOSP, Developer options › 禁用子进程限制 is the same switch"
 fi
 if shell dumpsys deviceidle whitelist | grep -q "$pkg"; then
     pass "b) the battery exemption is there (doze and standby leave the app alone)"
 else
-    fail "b) no battery exemption: Doze cuts the network and the desktop's updates in the background"
-    note "b) in the app: device page › Background & power › no battery restriction"
+    # A setting the owner grants, not a build failure: 8b asks that the app *asks* for and reads whatever exemption it
+    # needs, in one screen, and says when it is missing. So a missing exemption is a NOTE that names the screen - and
+    # an app that does not read it (or claims it is there) is what fails here.
+    sb=$(status) || sb=""
+    case $(f "$sb" battery) in
+        OFF) note "b) the battery exemption is not granted - a setting the owner gives in the app: settings › 性能与电源 › 后台与电量 › 去开启 (it opens the system's one dialog). Without it Doze suspends the app's network and its updates; the app reads it and says OFF" ;;
+        ON)  fail "b) the app says the battery exemption is on, the system does not have the app whitelisted (dumpsys deviceidle whitelist): one of the two is wrong" ;;
+        *)   fail "b) the app neither reads nor says the battery exemption (battery=$(f "$sb" battery) in its status line): 8b needs the app to offer it and to say when it is missing" ;;
+    esac
 fi
 if [ "$guest" = 0 ]; then
     phantom=$(f "$s" phantom)
     case $phantom in
-        ON) pass "b) the app agrees: it reads the exemptions itself and says ON" ;;
+        ON) pass "b) the app agrees on the child-process limit: it reads the system's answer itself and says ON" ;;
         *) fail "b) the app reads child processes as ${phantom:-?}: it must say ON when the system says so" ;;
     esac
 fi
@@ -233,17 +245,25 @@ else
     out=$(shell dumpsys power | sed -n 's/.*mWakefulness=\([A-Za-z]*\).*/\1/p' | head -1)
     echo "     mWakefulness before: $out" | evidence
     shell input keyevent KEYCODE_POWER >/dev/null
-    asleep=""; i=0
+    asleep=""; out="" ; i=0
     while [ $i -lt 24 ]; do
         sleep 5; i=$((i + 1))
         out=$(shell dumpsys power | sed -n 's/.*mWakefulness=\([A-Za-z]*\).*/\1/p' | head -1)
-        [ "$out" = Asleep ] && { asleep=$((i * 5)); break; }
+        # Dozing is asleep on a phone with Always-On Display: the screen is off, the panel keeps the last frame, and
+        # the wakefulness never reaches Asleep because the display is still driven (HyperOS). Asleep is the other
+        # phone's answer to the same state.
+        case $out in Asleep|Dozing) asleep=$((i * 5)); break ;; esac
     done
     if [ -n "$asleep" ]; then
-        pass "c) mWakefulness=Asleep ${asleep}s after the screen went off (inside the 2 minutes)"
+        pass "c) the phone is $out ${asleep}s after the screen went off (inside the 2 minutes)"
+        [ "$out" = Dozing ] && note "c) Dozing is this phone's asleep: its Always-On Display stays lit, so mWakefulness never says Asleep; the screen is off and no wake lock of xdesk is held (below)"
     else
         fail "c) still '$out' 120s after the screen went off: something holds the phone awake"
     fi
+    # Not an assertion of its own (a sleeping phone still runs other apps): what the item's title is about - a desktop
+    # that idles rather than drawing 5 frames a second - said as the number the app's processes cost while asleep
+    cpu=$(shell dumpsys cpuinfo | awk -v p="/$pkg:" 'index($2,p) > 0 { print $1; exit }')
+    echo "     the app's CPU share with the screen off: ${cpu:-unreadable}" | evidence
     if shell dumpsys power | sed -n '/^Wake Locks: size=/,/^$/p' | grep -q "xdesk:"; then
         fail "c) a wake lock of xdesk is held with the screen off:"
         shell dumpsys power | sed -n '/^Wake Locks: size=/,/^$/p' | grep "xdesk:" | evidence
@@ -465,15 +485,32 @@ else
     if [ -z "$uid" ]; then
         fail "i) the app's uid could not be read (nothing of it ran before the stop)"
     else
-        # a Burrow loader, the desktop's X server, the video helper, and the daemons that hold the session's sockets
+        # A Burrow loader, the desktop's X server, the video helper, and the daemons that hold the session's sockets
         left=$(shell ps -A -o UID,PID,NAME | awk -v u="$uid" \
             '$1 == u && $3 ~ /^(libburrow\.so|xdesk-builtin-x|libtermux_va\.so|pipewire|pipewire-pulse|wireplumber|xdesk-audiod|xdesk-camera|xdg-desktop-portal|xdg-permission-store|sshd)/ { print $2, $3 }' | tr -d '\r')
-        if [ -z "$left" ]; then
+        # The SSH server is kept by a stop while its switch is on (device page › 远程登录 (SSH)): the app names those
+        # pids in its status line (sshpids=), so they are the one kind of leftover that is the design, not a leak —
+        # and while anything of ours runs, /tmp is not cleared (BuiltinLinux.clearSystemTmp), so nothing sits under a
+        # cleared /tmp. Everything else that outlived the stop is what this item fails on.
+        s=$(status) || s=""
+        sshpids=$(f "$s" sshpids)
+        leaks=""; kept=""
+        while read -r pid name; do
+            [ -n "$pid" ] || continue
+            case ",${sshpids:-}," in
+                *",$pid,"*) kept="$kept $pid($name)" ;;
+                *) leaks="$leaks $pid($name)" ;;
+            esac
+        done <<< "$left"
+        if [ -z "$leaks" ]; then
             pass "i) nothing of the session outlived the stop: no loader, no X, no sound server, no camera, no sshd"
         else
-            fail "i) $(printf '%s\n' "$left" | grep -c .) processes of the session outlived the stop (they hold its sockets while /tmp is cleared):"
-            printf '%s\n' "$left" | evidence
-            note "i) xdesk.log says the same as 'still running after SIGKILL' (Android/data/$pkg/files/logs/xdesk.log)"
+            n=$(printf '%s\n' $leaks | grep -c .)
+            fail "i) $n process$([ "$n" = 1 ] || echo es) of the session outlived the stop (holding its sockets while /tmp is cleared):"
+            printf '%s\n' $leaks | evidence
+        fi
+        if [ -n "$kept" ]; then
+            note "i) the SSH server stayed, as the switch says (ssh=$(f "$s" ssh)):$kept — 远程登录 (SSH) is on in the settings; its own switch ends it. /tmp is kept while it runs"
         fi
         if [ "${shell_there:-0}" -gt 0 ]; then
             if [ "$(shell ps -A -o UID,NAME | awk -v u="$uid" '$1 == u && $2 == "xdesx-x11"' | wc -l)" -gt 0 ]; then

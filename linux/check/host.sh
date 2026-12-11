@@ -10,12 +10,14 @@
 #   linux/check/host.sh --beta 0.3.8-beta.46   # name the beta the report is for (default: the app's versionName)
 #
 # What it runs, and what each item is read from:
-#   lifecycle a-i  lifecycle-check.sh, on the phone: one foreground service that declares specialUse, the two
-#                  exemptions in force (settings get, device_config get, dumpsys deviceidle whitelist), the screen-off
-#                  idle (dumpsys power), a kill and a relaunch (am kill, am start), a killed X server (logcat), the
+#   lifecycle a-i  lifecycle-check.sh, on the phone: one foreground service that declares specialUse, the
+#                  child-process exemption in force and the battery one read from the app (that one is the owner's to
+#                  grant: settings get, device_config get, dumpsys deviceidle whitelist), the screen-off idle (dumpsys
+#                  power, Dozing or Asleep), a kill and a relaunch (am kill, am start), a killed X server (logcat), the
 #                  clock caps read at a start, the injection service coming back (pidof), and a stop ending every
-#                  process of the session (ps). It starts and kills the app's own processes: that is what items a, c,
-#                  d, e, h and i are about, and lifecycle-check.sh says so in its header. No Android setting changes.
+#                  process of the session but the SSH server its switch keeps (ps, the app's sshpids=). It starts and
+#                  kills the app's own processes: that is what items a, c, d, e, h and i are about, and
+#                  lifecycle-check.sh says so in its header. No Android setting changes.
 #   corners/ends   logcat -d | grep 'panel ends': the app's own two numbers, X px.
 #   devices/…      dumpsys notification (the listener the system bound), dumpsys battery (the level the panel shows).
 #   input/…        logcat -d: the IME bridge's lines, and no clipboard text in the log.
@@ -159,7 +161,7 @@ case $enabled in
             note devices/f-listener "granted with notification access, but not bound yet (the system binds it at the next notification or app start)"
         fi ;;
     *)
-        fail devices/f-listener "no notification access: the panel's notification list stays empty (enabled_notification_listeners='${enabled}')" ;;
+        note devices/f-listener "notification access is not granted - a setting the owner gives, not a build failure: the app opens Android's list (settings › 通知 › 手机通知访问设置, the system's 通知使用权 / Notification access), where xdesk must be allowed; until then the panel's notification list stays empty (enabled_notification_listeners='${enabled}')" ;;
 esac
 battery=$(shell dumpsys battery)
 level=$(printf '%s\n' "$battery" | sed -n 's/^ *level: //p' | head -1)

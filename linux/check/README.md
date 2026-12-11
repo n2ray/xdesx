@@ -37,11 +37,15 @@ any area ran); `3` every automated assertion held but some items are still unsai
 monitor that was not plugged in, the other session kind, a Mac at the other end. Treat 3 as "not green yet", never as a
 pass: a gate that passes without testing is no gate.
 
-What the areas assert, and the two rules they follow:
+What the areas assert, and the three rules they follow:
 
 - a tool the check needs is installed by `all.sh`, and its absence is a FAIL, never a silent NOTE (`need <cmd> "why"`
   in a check, `unmet "why"` for a question it could not ask, both a NOTE only when run by hand);
-- what only a human can judge is a `MANUAL` line, so the table says "not verified" instead of counting it as PASS.
+- what only a human can judge is a `MANUAL` line, so the table says "not verified" instead of counting it as PASS;
+- a **setting only the owner can grant** is a NOTE that names where to grant it, never a FAIL: the battery exemption
+  (performance and power › background & power) and notification access (notifications › the phone's notification
+  access) are the phone's, not the build's — and the 1.0 bar asks the *app* to offer them and to say when they are
+  missing, which is what item b and `devices/f-listener` do assert.
 
 The areas are `browsers-check.sh`, `media-check.sh`, `display-check.sh`, `../hwvideo/phone-check.sh`, `network-check.sh`,
 `storage-check.sh`, `input-check.sh`, `devices-check.sh`, `corners-check.sh`, `burrow-check.sh`, `audio-check.sh`,
