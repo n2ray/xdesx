@@ -30,7 +30,8 @@ if update and sys.argv[-1] == "--lock": sys.exit("--lock needs the base URL of t
 # the newest build of a package and its mirrors follow within hours, so a pinned version vanishes from all of them
 # (glib 2.90.1 did). The archive is one base URL for every file; XDESX_PACKAGE_CACHE is only a cache in front of it.
 if update:
-    # The base URL of the release that will hold the builds locked in this run.
+    # The base URL of the release that will hold the builds locked in this run: its name is
+    # runtime-debs-<date>-<sha256 of the sorted "name sha256" lines, first 8 hex>, which stage-runtime-debs.py prints.
     BASE, packages = sys.argv[sys.argv.index("--lock")+1], {}
 else:
     lock = json.loads(LOCK.read_text())
@@ -74,18 +75,30 @@ def install(name):
 
 for n in (["xfwm4","xfce4-panel","xfconf","dbus","glib","libx11","libxcb","xorgproto","xkeyboard-config","gsettings-desktop-schemas","gtk3","libxau","libxdmcp"] if update else packages):
     install(n)
-subprocess.run([sys.executable,HERE/"xfwm/build.py",prefix,BIN/"aarch64-linux-android30-clang",CACHE,work],check=True)
 programs=["bin/xfwm4","bin/xfce4-panel","bin/dbus-daemon","lib/xfce4/xfconf/xfconfd",
           "libexec/gio-launch-desktop","lib/xfce4/panel/wrapper-2.0"]
 system=set("libandroid.so libc.so libdl.so liblog.so libm.so libz.so libEGL.so libGLESv1_CM.so libGLESv2.so libGLESv3.so libjnigraphics.so libOpenSLES.so libvulkan.so libmediandk.so libnativewindow.so libaaudio.so".split())
-pending=programs+["lib/libX11-xcb.so","lib/libxkbcommon.so","lib/libxcb-dri3.so","lib/libwnck-3.so","lib/libxfconf-0.so"]
+roots=programs+["lib/libX11-xcb.so","lib/libxkbcommon.so","lib/libxcb-dri3.so","lib/libwnck-3.so","lib/libxfconf-0.so"]
+def needs(path):
+    return ["lib/"+n for n in re.findall(r'Shared library: \[(.*?)\]',subprocess.check_output([BIN/"llvm-readelf","-d",path],text=True)) if n not in system]
+# --lock seeds the pinned programs only, and compiling them needs the headers of everything they link against, so
+# the closure is installed before the build: each file that is not on disk yet comes from its Contents owner.
+if update:
+    seen,stack=set(),list(roots)
+    while stack:
+        item=stack.pop()
+        if item in seen: continue
+        seen.add(item)
+        if not (prefix/item).exists(): install(owners[item])
+        stack.extend(needs(prefix/item))
+subprocess.run([sys.executable,HERE/"xfwm/build.py",prefix,BIN/"aarch64-linux-android30-clang",CACHE,work],check=True)
+pending=list(roots)
 links={}
 blobs={}
 while pending:
     item=pending.pop()
     if item in links: continue
     src=prefix/item
-    if not src.exists() and update: install(owners[item])
     data=src.read_bytes()
     digest=hashlib.sha256(data).digest()
     if digest in blobs:
@@ -95,8 +108,7 @@ while pending:
     blobs[digest]=out
     links[item]=out
     (native/out).write_bytes(data.replace(PREFIX,RELOCATED))
-    needed=re.findall(r'Shared library: \[(.*?)\]',subprocess.check_output([BIN/"llvm-readelf","-d",src],text=True))
-    pending.extend("lib/"+n for n in needed if n not in system)
+    pending.extend(needs(src))
 client=native/"libxdclient.so"
 subprocess.run([BIN/"aarch64-linux-android30-clang","-O2","-I"+str(prefix/"include"),assets/"client.c","-L"+str(prefix/"lib"),"-Wl,--allow-shlib-undefined","-lX11","-lX11-xcb","-lxcb","-lxcb-dri3","-lXcursor","-lXi","-lxkbcommon","-o",client],check=True)
 links["bin/xdesx-window"]=client.name
