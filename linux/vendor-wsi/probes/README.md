@@ -65,9 +65,9 @@ xdesx-wine-vulkan ./placed-memory-probe             # the bundle's placed layer
 ```
 
 Needs a vendor session's environment (`VK_DRIVER_FILES`, `XDESX_GPU_DIR`, `ANDROID_ROOT`) and no display. On the
-Xiaomi 15 Ultra (beta.54, `blob_bits=0x12`) every size from 64 KiB to 256 MiB passes, and the CPU's pointer is the
-address the caller reserved. With `XDESX_GPU_DIAGNOSTICS=1` the layer's own lines say what it did
-(`DD_PLACED blob size=… type=… host=…`, `DD_PLACED map size=… alias=… native=…`).
+Xiaomi 15 Ultra (the bundle built after round 105 — placed layer `7df677de…`, `blob_bits=0x12`) every size from
+64 KiB to 256 MiB passes, and the CPU's pointer is the address the caller reserved. With `XDESX_GPU_DIAGNOSTICS=1`
+the layer's own lines say what it did (`DD_PLACED blob size=… type=… host=…`, `DD_PLACED map size=… alias=… native=…`).
 
 The same probe without the placed layer is the control for the other half of round 105: the driver does not offer
 `VK_EXT_map_memory_placed` at all (`extension VK_EXT_map_memory_placed not offered`), which is why a 32-bit Wine
