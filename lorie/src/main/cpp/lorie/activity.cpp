@@ -807,19 +807,19 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, __unused void *reserved) {
                 auto* r = (LorieViewResources*) ptr;
                 sendEvent(r, .clipboardEnable = { .t = EVENT_CLIPBOARD_ENABLE, .enable = enable });
             }},
-            {"sendClipboardAnnounce", "(J)V", (void *) +[](__unused JNIEnv *env, __unused jobject thiz, jlong ptr) {
+            {"sendClipboardAnnounce", "(JI)V", (void *) +[](__unused JNIEnv *env, __unused jobject thiz, jlong ptr, jint mime) {
                 auto* r = (LorieViewResources*) ptr;
-                sendEvent(r, .type = EVENT_CLIPBOARD_ANNOUNCE);
+                sendEvent(r, .clipboardAnnounce = { .t = EVENT_CLIPBOARD_ANNOUNCE, .mime = (uint32_t) mime });
             }},
-            {"sendClipboardEvent", "(J[B)V", (void *) +[](JNIEnv *env, __unused jobject thiz, jlong ptr, jbyteArray text) {
+            {"sendClipboardEvent", "(J[BI)V", (void *) +[](JNIEnv *env, __unused jobject thiz, jlong ptr, jbyteArray data, jint mime) {
                 auto* r = (LorieViewResources*) ptr;
-                if (r && r->connFd != -1 && text) {
-                    jsize length = env->GetArrayLength(text);
-                    jbyte* str = env->GetByteArrayElements(text, nullptr);
-                    if (!str) return;
-                    lorieEvent e = { .clipboardSend = { .t = EVENT_CLIPBOARD_SEND, .count = (uint32_t) length } };
-                    lorieSendEvent(r, e, str, (size_t) length);
-                    env->ReleaseByteArrayElements(text, str, JNI_ABORT);
+                if (r && r->connFd != -1 && data) {
+                    jsize length = env->GetArrayLength(data);
+                    jbyte* bytes = env->GetByteArrayElements(data, nullptr);
+                    if (!bytes) return;
+                    lorieEvent e = { .clipboardSend = { .t = EVENT_CLIPBOARD_SEND, .mime = (uint32_t) mime, .count = (uint32_t) length } };
+                    lorieSendEvent(r, e, bytes, (size_t) length);
+                    env->ReleaseByteArrayElements(data, bytes, JNI_ABORT);
                 }
             }},
             {"sendWindowChange", "(JIIIIILjava/lang/String;)V", (void *) +[](__unused JNIEnv* env, __unused jobject cls, jlong ptr, jint width, jint height, jint framerate, jint frameCap, jint dpi, jstring jname) {
