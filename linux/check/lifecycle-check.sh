@@ -509,7 +509,10 @@ echo "i) a stop ends every process of the session"
 if [ "$guest" = 1 ]; then
     manual lifecycle/i "a stop ends every process of the session: needs adb (the stop, the app's process table) - run it from a computer"
 else
-    start_desktop; sleep 5
+    # Two opens in a row, without waiting for the first to come up: that is the pair of starts beta.50 ran as two
+    # desktops - one from onCreate, one from the reopen that reaches onNewIntent a moment later. A start while one is
+    # starting is not a start, so the count below is still one.
+    start_desktop; start_desktop; sleep 5
     s=$(status) || s=""
     uid=$(app_uid); user=$(app_user)
     if [ "$(f "$s" sessions)" != 1 ]; then
@@ -560,14 +563,26 @@ else
         fi
         # The app's own desktop (:19) is the app's, not the session's, so a stop keeps it - one of it, and with the X
         # server it started. A shell whose X is gone draws nothing and nothing starts it again; two shells are two
-        # desktops over one X (beta.48 left a desktop of an earlier start beside the current one).
+        # desktops over one X (beta.48 left a desktop of an earlier start beside the current one, beta.50 started two at
+        # once: xfwm4 under one shell and the panel under the other, which is a drawn desktop of neither).
         native=$(user_cmd_count "$user" "/files/xd/session.sh"); x19=$(user_cmd_count "$user" "xdesx-x11")
         case "$native:$x19" in
-            1:1) pass "i) one native desktop (:19) survived the stop with its own X server: a stop is the session's end, not the app's" ;;
+            1:1) pass "i) one native desktop (:19) survived the stop with its own X server, and a second open of the app is not a second start: a stop is the session's end, not the app's" ;;
             0:*) fail "i) the app's own desktop (:19) went with the stop: nothing starts it again" ;;
             *:0) fail "i) $native native desktops (:19 shells) and none of their X servers: a desktop attached to a dead X, nothing drawn on it" ;;
             *)   fail "i) $native native desktops (:19 shells) and $x19 X servers of theirs: one desktop, one X" ;;
         esac
+        # Two desktops can also be one shell each with one X each, the window manager of the first and the panel of the
+        # second: the process table says whose children they are. One desktop is one session, so both are the shell's.
+        table=$(shell ps -A -o UID,PPID,PID,ARGS | tr -d '\r')
+        one=$(printf '%s\n' "$table" | awk -v u="$uid" '$1 == u && index($0, "/files/xd/session.sh") > 0 { print $3; exit }')
+        drawn=$(printf '%s\n' "$table" | awk -v u="$uid" '$1 == u && (index($0, "xfwm4") > 0 || index($0, "xfce4-panel") > 0) { n++ } END { print n + 0 }')
+        under=$(printf '%s\n' "$table" | awk -v u="$uid" -v s="$one" '$1 == u && $2 == s && (index($0, "xfwm4") > 0 || index($0, "xfce4-panel") > 0) { n++ } END { print n + 0 }')
+        if [ -n "$one" ] && [ "$drawn" = 2 ] && [ "$under" = 2 ]; then
+            pass "i) the window manager and the panel are children of that one shell ($under of $drawn): a desktop is one session"
+        else
+            fail "i) $under of the app's $drawn window manager and panel processes are children of the desktop's one shell: a desktop is one session (beta.50's two starts)"
+        fi
     fi
     # The phone is left as it was found - and with something drawn on it: a desktop that only says RUNNING (an X server
     # with no session, beta.48) leaves the next person at a black screen.
