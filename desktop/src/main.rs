@@ -39,8 +39,6 @@ const RESIZE_SETTLE: Duration = Duration::from_millis(120);
 const SAVE_WINDOW_SETTLE: Duration = Duration::from_millis(500);
 /// Bytes of sound allowed to wait, 150 ms of 48 kHz stereo: more is dropped so the sound stays with the picture.
 const MAX_QUEUED: u32 = 28800;
-/// Over a cable very little goes astray: 50 ms.
-const MAX_QUEUED_USB: u32 = 9600;
 const PERMISSION_POLL: Duration = Duration::from_secs(1);
 const PANEL_EVERY: Duration = Duration::from_millis(500);
 /// How often to look whether the window's screen changed its scale or refresh rate.
@@ -332,7 +330,7 @@ fn main() -> Result<(), String> {
     let mut cursor_said = Instant::now();
     let words = overlay::Overlay::new();
     let mut shown = (String::new(), String::new());
-    let mut shown_cards: Vec<(String, bool)> = Vec::new();
+    let mut shown_cards: Vec<String> = Vec::new();
     let mut notice = net::Notice::default();
     let mut notice_image: Option<Words> = None;
     let mut notice_width = 0u32;
@@ -628,8 +626,7 @@ fn main() -> Result<(), String> {
         let panel_on = stats::PANEL.load(Ordering::Relaxed) && streaming;
         if panel_on && last_panel.elapsed() >= PANEL_EVERY {
             last_panel = Instant::now();
-            let route = if net::VIA_USB.load(Ordering::Relaxed) { "USB" } else { "Wi-Fi" };
-            let line = stats::line(route, picture, low_latency);
+            let line = stats::line(picture, low_latency);
             panel_image = match words.label(&line, PANEL_TEXT * scale) {
                 Some(image) => Some(words_texture(&creator, &image)?),
                 None => None,
@@ -637,18 +634,12 @@ fn main() -> Result<(), String> {
             dirty = true;
         }
         let current = net::notice();
-        // MacWait.dc.html: the logo, the title over how to connect, and under them the two notes as cards (the cable
-        // waiting for "allow" in orange, the keyboard's Accessibility switch in grey); not while a toast has the place
+        // MacWait.dc.html: the logo, the title over how to connect, and under them the note as a card (the keyboard's
+        // Accessibility switch); not while a toast has the place
         let waiting_now = !streaming && net::waiting() && net::current_toast().is_empty();
-        let mut cards: Vec<(String, bool)> = Vec::new();
-        if waiting_now {
-            let cable = net::cable_note();
-            if !cable.is_empty() {
-                cards.push((cable, true));
-            }
-            if !tap_ready {
-                cards.push((access_note().to_string(), false));
-            }
+        let mut cards: Vec<String> = Vec::new();
+        if waiting_now && !tap_ready {
+            cards.push(access_note().to_string());
         }
         let wanted = if !tap_ready && !waiting_now {
             (needs_access().to_string(), String::new())
@@ -690,9 +681,8 @@ fn main() -> Result<(), String> {
                 None => None,
             };
         }
-        let most_queued = if net::VIA_USB.load(Ordering::Relaxed) { MAX_QUEUED_USB } else { MAX_QUEUED };
         while let Ok(pcm) = audio_rx.try_recv() {
-            if sound.size() < most_queued {
+            if sound.size() < MAX_QUEUED {
                 sound.queue_audio(&pcm)?;
             }
         }

@@ -9,7 +9,7 @@
 | 显示器、便携屏或扩展坞 | USB-C 视频输出，延迟最低 |
 | 车机 | Android Auto，只能停车时用（实验性） |
 | 投影、电视盒子或旧手机 | Wi-Fi，投到 XDesk 接收器 |
-| Mac（Apple 芯片） | USB 或 Wi-Fi，装 [xdesx Mac 版](#mac)，键鼠直接用 Mac 的；也可以把 Mac 的窗口和桌面搬到大屏上 |
+| Mac（Apple 芯片） | Wi-Fi，装 [xdesx Mac 版](#mac)，键鼠直接用 Mac 的；也可以把 Mac 的窗口和桌面搬到大屏上 |
 | iPad、电脑或智能电视 | 任意浏览器，那边什么都不用装 |
 
 **[网站](https://xdesx.app/?lang=zh)** · [English manual](MANUAL.md) · [回到简介](README.zh-CN.md) · Linux 桌面基于 [Termux:X11](https://github.com/termux/termux-x11)（[上游说明](README.upstream.md)）· GPL-3.0 · [我和 AI Claude 一起做的](#我和-ai-一起做的)
@@ -247,10 +247,10 @@ Ubuntu 没有自己的网：它用手机的网卡、地址和路由。在 Ubuntu
 
 ### 用 Mac 当大屏
 
-手机的画面和声音显示在 Mac 窗口里，键盘鼠标直接用 Mac 的：[下载 `xdesx-macos-arm64.dmg`](https://github.com/n2ray/xdesx/releases/latest/download/xdesx-macos-arm64.dmg)，手机和 Mac 两边的版本要一致。我测试时，USB 下从手机到 Mac 约 15 到 20 毫秒。
+手机的画面和声音显示在 Mac 窗口里，键盘鼠标直接用 Mac 的：[下载 `xdesx-macos-arm64.dmg`](https://github.com/n2ray/xdesx/releases/latest/download/xdesx-macos-arm64.dmg)，手机和 Mac 两边的版本要一致。
 
 - **第一次打开：** 应用是自签名的，macOS 会拦下，到 **系统设置 → 隐私与安全性** 里点“仍要打开”。然后在 **辅助功能** 里打开 xdesx，键盘才能交给手机，窗口里会有提示，不用重开。
-- **连接：** 插上数据线并打开 USB 调试，会自动走 USB，拔线后回到 Wi-Fi。没插线时，在手机 xdesx 的“连接接收器”里选这台 Mac。第一次要输配对码。
+- **连接：** 手机和 Mac 连在同一个网络，在手机 xdesx 的“连接接收器”里选这台 Mac（应用开着就会在列表里）。第一次要输配对码。
 - **操作：** 鼠标停在窗口顶边会出现返回、主页、总览、全屏、断开按钮，菜单栏“手机”里也有。触控板滚动是连续的，在 Linux 桌面上有惯性。界面跟 Mac 的系统语言（中文或英文），在 Retina 屏上按清晰度调画面，有新版本时会提示（菜单“手机 › 检查更新”；测试版只看测试版，正式版只看正式版）。把文件拖进窗口，会传到手机的“下载”。在手机上用系统分享选“发送到电脑”，文件会传到 Mac 的“下载”。Mac 和手机的文字剪贴板互通，可以在“连接接收器”里关掉。在 Linux 桌面里打字用 Mac 的输入法，切换键 Ctrl+空格 也归 Mac；安卓应用里用手机的输入法。Mac 键盘的 Command 保持为 Command。
 - **快捷键：** Control+Option 加 Esc（把键鼠还给 Mac）、F（全屏）、B（返回）、H（主页）、R（总览）、D（延迟面板）、L（低延迟模式）。
 

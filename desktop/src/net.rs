@@ -1,5 +1,5 @@
-//! This computer as a wireless display of the phone (receiver/PROTOCOL.md). The phone connects here: over the network
-//! after someone picks this computer in its list, over USB when a cable with USB debugging is in.
+//! This computer as a wireless display of the phone (receiver/PROTOCOL.md). The phone connects here over the network
+//! after someone picks this computer in its list.
 
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
@@ -16,7 +16,6 @@ use std::time::{Duration, Instant};
 
 const RECEIVER_PORT: u16 = 47140;
 const SERVICE: &str = "_xdesk-display._tcp.local.";
-const PACKAGE: &str = "io.github.n2ray.xdesx";
 const VIDEO_FORMAT: u8 = 1;
 const VIDEO_FRAME: u8 = 2;
 const AUDIO_DATA: u8 = 4;
@@ -70,11 +69,8 @@ const PROTOCOL_VERSION: u8 = 2;
 /// H.264, and this receiver sends input.
 const CODECS: u8 = 0x81;
 const MAX_TRIES: u32 = 3;
-const USB_TRIES: u32 = 4;
 const LOST_AFTER: Duration = Duration::from_secs(6);
 const PING_AFTER: Duration = Duration::from_secs(2);
-/// How long "connection lost" stays up before going back to how to connect.
-const RECONNECT_NOTICE: Duration = Duration::from_secs(9);
 // Pairing, as XDesk Receiver does it (PROTOCOL.md): connections that have not proved themselves, how long they get, and
 // failed pairings per address before a lockout, from anyone within a window, and in all until one succeeds
 const MAX_UNPROVEN: usize = 16;
@@ -121,8 +117,6 @@ pub struct Notice {
 
 static OUT: OnceLock<Sender<Out>> = OnceLock::new();
 static NOTICE: Mutex<Option<Notice>> = Mutex::new(None);
-/// MacWait.dc.html's orange card under how to connect: what the cable is waiting for. Empty: nothing to say.
-static CABLE_NOTE: Mutex<String> = Mutex::new(String::new());
 static LAYOUT: Mutex<String> = Mutex::new(String::new());
 static WANTED: Mutex<(u32, u32)> = Mutex::new((1280, 720));
 static CURRENT: Mutex<Option<TcpStream>> = Mutex::new(None);
@@ -131,17 +125,14 @@ pub static STREAMING: AtomicBool = AtomicBool::new(false);
 pub static KEEP_PICTURE: AtomicBool = AtomicBool::new(false);
 /// Which connection is the current one: the newest to finish its handshake.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
-pub static VIA_USB: AtomicBool = AtomicBool::new(false);
 /// This computer asked to end the session: nothing to wait for afterwards.
 static USER_ENDED: AtomicBool = AtomicBool::new(false);
-/// The same, for the cable: no connecting over it again until it is plugged in again.
-static USB_ON_HOLD: AtomicBool = AtomicBool::new(false);
 static APPS_LIST: Mutex<Option<Vec<(String, String)>>> = Mutex::new(None);
 /// The window's density as the phone counts it, 160 per point's pixel (a Retina window is 320), and the screen's
 /// refresh rate: told in WELCOME and, the density, with every SIZE.
 static DENSITY: AtomicU32 = AtomicU32::new(160);
 static REFRESH: AtomicU32 = AtomicU32::new(60);
-/// The phone streaming here: only it may take over (a new cable, a new network); another one gets BUSY.
+/// The phone streaming here: only it may take over (a new connection, a new network); another one gets BUSY.
 static CURRENT_PHONE: Mutex<Option<String>> = Mutex::new(None);
 static GUARD: LazyLock<Mutex<Guard>> = LazyLock::new(|| Mutex::new(Guard::default()));
 
@@ -313,11 +304,6 @@ pub fn notice() -> Notice {
 /// The phone of the connection in use, as it gave its name in HELLO; None while there is none.
 pub fn current_phone() -> Option<String> {
     CURRENT_PHONE.lock().unwrap().clone()
-}
-
-/// What the cable waits for, shown as a card under the waiting words; empty while there is nothing to say.
-pub fn cable_note() -> String {
-    CABLE_NOTE.lock().unwrap().clone()
 }
 
 /// The usual words of waiting before anyone connects (MacWait.dc.html): a title, then how to connect.
@@ -654,7 +640,7 @@ fn welcome(s: &mut TcpStream, status: u8, id: &str, name: &str) -> std::io::Resu
     s.write_all(&b)
 }
 
-/// The phone streaming here may come again on a new connection (another cable, another network); a phone that is not
+/// The phone streaming here may come again on a new connection (another network); a phone that is not
 /// streaming here may come when none is.
 fn may_take(phone: &str, proven: bool) -> bool {
     match CURRENT_PHONE.lock().unwrap().as_deref() {
@@ -765,8 +751,6 @@ fn lan_addresses() -> String {
 /// True when the phone ended the stream on purpose, false when the connection went away.
 fn stream_until_end(s: TcpStream, rx: &Receiver<Out>, sinks: &Sinks) -> std::io::Result<bool> {
     s.set_read_timeout(Some(LOST_AFTER))?;
-    let usb = s.peer_addr().map(|a| a.ip().is_loopback()).unwrap_or(false);
-    VIA_USB.store(usb, Ordering::Relaxed);
     FILES_WAITING.store(0, Ordering::Relaxed);
     FEATURES_BITS.store(0, Ordering::Relaxed);
     PICTURE_CURSOR.store(false, Ordering::Relaxed);
@@ -774,7 +758,7 @@ fn stream_until_end(s: TcpStream, rx: &Receiver<Out>, sinks: &Sinks) -> std::io:
     crate::stats::reset();
     STREAMING.store(true, Ordering::Relaxed);
     KEEP_PICTURE.store(true, Ordering::Relaxed);
-    say(if usb { tr("已通过 USB 连接", "Connected over USB") } else { tr("已通过 Wi-Fi 连接", "Connected over Wi-Fi") }, "");
+    say(tr("已通过 Wi-Fi 连接", "Connected over Wi-Fi"), "");
     while rx.try_recv().is_ok() {}
     crate::clip::baseline();
     let layout = LAYOUT.lock().unwrap().clone();
@@ -863,7 +847,7 @@ fn connection(mut s: TcpStream, id: &str, name: &str, rx: &Mutex<Receiver<Out>>,
         _ => return,
     };
     drop(unproven);
-    // The phone is back or has moved to another cable: this one replaces whatever it had before
+    // The phone is back or has moved to another network: this one replaces whatever it had before
     if let Some(old) = CURRENT.lock().unwrap().take() {
         let _ = old.shutdown(Shutdown::Both);
     }
@@ -883,14 +867,11 @@ fn connection(mut s: TcpStream, id: &str, name: &str, rx: &Mutex<Receiver<Out>>,
     *CURRENT_PHONE.lock().unwrap() = None;
     crate::tap::DESKTOP.store(false, Ordering::Relaxed);
     STREAMING.store(false, Ordering::Relaxed);
-    VIA_USB.store(false, Ordering::Relaxed);
     if ended || USER_ENDED.swap(false, Ordering::Relaxed) {
         KEEP_PICTURE.store(false, Ordering::Relaxed);
-        *LOST_AT.lock().unwrap() = None;
         say(how_to_connect(), "");
     } else {
         say(tr("连接断开，正在等手机重新连接", "Connection lost, waiting for the phone to come back"), "");
-        *LOST_AT.lock().unwrap() = Some(Instant::now());
     }
 }
 
@@ -905,12 +886,9 @@ pub fn current_toast() -> String {
     TOAST.lock().unwrap().as_ref().filter(|(_, until)| Instant::now() < *until).map(|(t, _)| t.clone()).unwrap_or_default()
 }
 
-static LOST_AT: Mutex<Option<Instant>> = Mutex::new(None);
-
 pub fn disconnect() {
     if STREAMING.load(Ordering::Relaxed) {
         USER_ENDED.store(true, Ordering::Relaxed);
-        USB_ON_HOLD.store(true, Ordering::Relaxed);
         out(Out::Bye);
     }
 }
@@ -1015,106 +993,8 @@ fn listen(rx: Arc<Mutex<Receiver<Out>>>, sinks: Sinks, id: String, name: String)
     }
 }
 
-// --- USB ---
-
-fn adb_path() -> Option<String> {
-    let home = std::env::var("HOME").unwrap_or_default();
-    // Packaged, it sits next to the program
-    let inside = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("adb").to_str()?.to_string())).unwrap_or_default();
-    [inside, "adb".to_string(), "/opt/homebrew/bin/adb".into(), "/usr/local/bin/adb".into(), format!("{home}/Library/Android/sdk/platform-tools/adb")]
-        .into_iter()
-        .find(|p| Command::new(p).arg("version").output().map(|o| o.status.success()).unwrap_or(false))
-}
-
-fn adb(path: &str, args: &[&str]) -> Option<String> {
-    let o = Command::new(path).args(args).output().ok()?;
-    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
-}
-
-/// Forwards the port to the phone and asks XDesk to connect here, opening it first if it is not running.
-/// For one device by its serial: without it adb refuses as soon as two are plugged in.
-fn connect_over_usb(path: &str, serial: &str, name: &str) {
-    let port = format!("tcp:{RECEIVER_PORT}");
-    if adb(path, &["-s", serial, "reverse", &port, &port]).is_none() {
-        return;
-    }
-    let running = adb(path, &["-s", serial, "shell", "pidof", PACKAGE]).is_some_and(|s| !s.trim().is_empty());
-    if !running {
-        let activity = format!("{PACKAGE}/com.termux.x11.XdesxActivity");
-        let _ = adb(path, &["-s", serial, "shell", "am", "start", "-n", &activity]);
-        std::thread::sleep(Duration::from_millis(1500));
-    }
-    let receiver = format!("{PACKAGE}/com.termux.x11.ConnectReceiver");
-    let quoted = format!("'{}'", name.replace('\'', ""));
-    let _ = adb(path, &["-s", serial, "shell", "am", "broadcast", "-n", &receiver, "--es", "host", "127.0.0.1", "--ei", "port", &RECEIVER_PORT.to_string(), "--es", "name", &quoted]);
-}
-
 fn how_to_connect() -> &'static str {
-    tr("插上手机（打开 USB 调试），或者在手机的 XDesk 里选「连接接收器」", "Plug in the phone (with USB debugging on), or choose this computer in XDesk on the phone")
-}
-
-/// The devices on a cable in `adb devices -l`, with their state. adb also lists phones it reached over the network
-/// (wireless debugging, which it connects to by itself once paired): those are not a cable, and the phone reaches this
-/// computer over Wi-Fi without adb anyway.
-fn cabled(list: &str) -> Vec<(&str, &str)> {
-    list.lines()
-        .skip(1)
-        .filter_map(|l| {
-            let mut words = l.split_whitespace();
-            let (serial, state) = (words.next()?, words.next()?);
-            words.any(|w| w.starts_with("usb:")).then_some((serial, state))
-        })
-        .collect()
-}
-
-fn watch_usb(path: Option<String>, name: String) {
-    let mut tries = 0;
-    let mut was_up = false;
-    loop {
-        let devices = path.as_deref().and_then(|p| adb(p, &["devices", "-l"])).unwrap_or_default();
-        let plugged = cabled(&devices);
-        let ready: Vec<&str> = plugged.iter().filter(|(_, state)| *state == "device").map(|(serial, _)| *serial).collect();
-        let up = !ready.is_empty();
-        let unauthorized = plugged.iter().any(|(_, state)| *state == "unauthorized");
-        if up && !was_up {
-            tries = USB_TRIES;
-        }
-        was_up = up;
-        if USB_ON_HOLD.swap(false, Ordering::Relaxed) {
-            tries = 0;
-        }
-        let streaming = STREAMING.load(Ordering::Relaxed);
-        if up && tries > 0 && !VIA_USB.load(Ordering::Relaxed) {
-            tries -= 1;
-            if let Some(p) = &path {
-                if !streaming {
-                    say(tr("已插线，正在连接手机", "Cable in, connecting to the phone"), "");
-                }
-                for serial in &ready {
-                    connect_over_usb(p, serial, &name);
-                }
-            }
-        } else if !streaming {
-            let lost = LOST_AT.lock().unwrap().is_some_and(|t| t.elapsed() < RECONNECT_NOTICE);
-            let pairing = !notice().big.is_empty();
-            if !lost {
-                KEEP_PICTURE.store(false, Ordering::Relaxed);
-            }
-            if !lost && !pairing {
-                // The waiting words stay; what the cable needs goes in a card under them (MacWait.dc.html)
-                let cable = if unauthorized {
-                    tr("已插线，在手机上点「允许」这台电脑的 USB 调试", "Cable in: on the phone, allow USB debugging for this computer")
-                } else if up {
-                    tr("已插线，在手机的 XDesk 里连接这台电脑，或者重新插一次线", "Cable in: connect to this computer in XDesk on the phone, or plug the cable in again")
-                } else {
-                    ""
-                };
-                *CABLE_NOTE.lock().unwrap() = cable.to_string();
-                say(how_to_connect(), "");
-            }
-        }
-        std::thread::sleep(Duration::from_secs(2));
-    }
+    tr("在手机的 XDesk 里选「连接接收器」", "Choose this computer in XDesk on the phone")
 }
 
 /// Runs for as long as the program does.
@@ -1132,25 +1012,9 @@ pub fn start(size: (u32, u32), video: SyncSender<Video>, audio: Sender<Vec<i16>>
     let saved = load("layout");
     *LAYOUT.lock().unwrap() = if saved.is_empty() { "us".into() } else { saved };
     say(how_to_connect(), "");
-    let (id, name) = (stored_id("receiver_id"), computer_name());
+    let id = stored_id("receiver_id");
+    let name = computer_name();
     let sinks = Sinks { video, audio, keyframe };
     let rx = Arc::new(Mutex::new(rx));
-    let listen_name = name.clone();
-    std::thread::spawn(move || listen(rx, sinks, id, listen_name));
-    std::thread::spawn(move || watch_usb(adb_path(), name));
-}
-
-#[cfg(test)]
-mod tests {
-    use super::cabled;
-
-    #[test]
-    fn only_cables() {
-        let list = "List of devices attached\n\
-            192.168.128.176:38591  device product:xuanyuan_eea model:25010PN30G device:xuanyuan transport_id:4\n\
-            adb-c20521e9-8Iwwwh._adb-tls-connect._tcp device product:x model:y device:z transport_id:5\n\
-            c20521e9               device usb:34603008X product:xuanyuan_eea model:25010PN30G device:xuanyuan transport_id:6\n\
-            0123456789ABCDEF       unauthorized usb:1-1 transport_id:7\n";
-        assert_eq!(cabled(list), vec![("c20521e9", "device"), ("0123456789ABCDEF", "unauthorized")]);
-    }
+    std::thread::spawn(move || listen(rx, sinks, id, name));
 }

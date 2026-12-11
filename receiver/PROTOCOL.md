@@ -167,7 +167,7 @@ Input goes where the phone's touchpad and keyboard go: the Termux desktop or the
 
 ## XDesk for a computer
 
-A receiver with bit 7 of its codecs set is XDesk for a computer, or XDesk Receiver on a device that controls the phone. XDesk Receiver also sets bit 6: it is not a computer, so the phone connects to it only when it is chosen, and a computer plugged in over USB while it streams does not take the stream (the phone says so instead). It sends the input messages of the web display, as well as:
+A receiver with bit 7 of its codecs set is XDesk for a computer, or XDesk Receiver on a device that controls the phone. XDesk Receiver also sets bit 6: it is not a computer, so the phone connects to it only when it is chosen. It sends the input messages of the web display, as well as:
 
 | Type | Name | Payload |
 |---|---|---|
@@ -182,4 +182,4 @@ A receiver with bit 7 of its codecs set is XDesk for a computer, or XDesk Receiv
 | 32 | KEYBOARD | Receiver → phone. u8: 1 a Mac keyboard: its Command arrives as KEY_LEFTMETA/RIGHTMETA (125/126), untranslated. Sent once per connection, only when FEATURES bit 1 is set |
 | 29, 30, 31 | FILE_START, FILE_DATA, FILE_END | Both ways. A file's UTF-8 name, its bytes in chunks, and its end: saved in Downloads. An empty name drops what came of the file so far |
 
-If the connection to such a receiver is lost the phone keeps the session for 8 seconds and connects again: to the address in use, then to the others. Over USB the computer forwards the port with `adb reverse` and sends the broadcast `com.termux.x11.ConnectReceiver` (extras `host`, `port`, `name`), which only the shell user may send. A session on `127.0.0.1` allows a picture up to 2560 by 1600.
+If the connection to such a receiver is lost the phone keeps the session for 8 seconds and connects again: to the address in use, then to the others.

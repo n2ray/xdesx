@@ -9,7 +9,7 @@
 | Monitor, portable screen or dock | USB-C video output, the lowest latency |
 | Car | Android Auto, parked only (experimental) |
 | Projector, TV box or old phone | Wi-Fi, to XDesk Receiver |
-| Mac with Apple silicon | USB or Wi-Fi, with the [XDesk Mac app](#mac) and the Mac's keyboard and mouse; Mac windows and the Mac desktop also come to the display |
+| Mac with Apple silicon | Wi-Fi, with the [XDesk Mac app](#mac) and the Mac's keyboard and mouse; Mac windows and the Mac desktop also come to the display |
 | iPad, laptop or smart TV | Any browser, nothing to install there |
 
 **[Website](https://xdesx.app/)** · [中文手册](MANUAL.zh-CN.md) · [Back to the README](README.md) · The Linux desktop is based on [Termux:X11](https://github.com/termux/termux-x11) ([upstream README](README.upstream.md)) · GPL-3.0 · [Built by me and Claude](#built-by-me-and-an-ai)
@@ -235,10 +235,10 @@ Pairing (on the phone, in **Add device › Mac**, or settings → **Connect devi
 
 ### xdesx on the Mac as the big screen
 
-Shows the phone's picture and sound in a window on a Mac, with the Mac's keyboard and mouse: [download `xdesx-macos-arm64.dmg`](https://github.com/n2ray/xdesx/releases/latest/download/xdesx-macos-arm64.dmg), the same version as on the phone. In my tests it took about 15 to 20 ms from the phone to the Mac over USB.
+Shows the phone's picture and sound in a window on a Mac, with the Mac's keyboard and mouse: [download `xdesx-macos-arm64.dmg`](https://github.com/n2ray/xdesx/releases/latest/download/xdesx-macos-arm64.dmg), the same version as on the phone.
 
 - **First start:** the app is self-signed, so macOS stops it. Choose **Open Anyway** in **System Settings → Privacy & Security**. Then turn on xdesx under **Accessibility** so that the keyboard can go to the phone. The window says so, and there is no need to restart.
-- **Connecting:** with a cable and USB debugging it connects over USB, and back over Wi-Fi when the cable is pulled. Without a cable, pick this Mac under Connect to a receiver in xdesx on the phone. The first time asks for a pairing code.
+- **Connecting:** pick this Mac under Connect to a receiver in xdesx on the phone, with both on the same network. The app shows itself there for as long as it runs. The first time asks for a pairing code.
 - **Use:** click the blue handle on the window's right edge for Back, Home, Launchpad, Full screen and Disconnect, as on XDesk Receiver and the web display; they are also in the Phone menu. The trackpad scrolls smoothly, with momentum on the Linux desktop. The app follows the Mac's language (Chinese or English), sizes the picture for Retina screens, and says when a newer version is out (Phone › Check for updates; a beta looks at betas, a stable version only at stable releases). Drop a file on the window to send it to the phone's Downloads, and choose Send to computer in the phone's share sheet to send one to the Mac's Downloads. Text on the clipboard is shared; it can be turned off under Connect to a receiver. On the Linux desktop you type with the Mac's input method, and Control+Space switches it; in Android apps you use the phone's. A Mac keyboard keeps Command as Command.
 - **Keys:** Control+Option with Esc (release the keyboard and mouse to the Mac), F (full screen), B (back), H (home), R (overview), D (latency panel), L (low latency).
 

@@ -99,9 +99,9 @@ impl Overlay {
         Some(image)
     }
 
-    /// MacWait.dc.html: the receiver logo, 等待手机连接 over how to connect, and under them the notes as cards
-    /// (`true`: orange, something to do on the phone; `false`: grey). `ui` is the window's pixels per point.
-    pub fn waiting(&self, line: &str, cards: &[(String, bool)], area_width: u32, ui: f32) -> Option<Image> {
+    /// MacWait.dc.html: the receiver logo, 等待手机连接 over how to connect, and under them the notes as cards.
+    /// `ui` is the window's pixels per point.
+    pub fn waiting(&self, line: &str, cards: &[String], area_width: u32, ui: f32) -> Option<Image> {
         let font = self.font.as_ref()?;
         if line.is_empty() {
             return None;
@@ -123,9 +123,8 @@ impl Overlay {
         let card_line = (font.as_scaled(PxScale::from(card_px)).height() * 1.25).ceil();
         let (pad_x, pad_y, dot, dot_gap) = (14.0 * ui, 10.0 * ui, 8.0 * ui, 10.0 * ui);
         let text_room = card_width - pad_x * 2.0 - dot - dot_gap;
-        let wrapped: Vec<(Vec<String>, bool)> =
-            cards.iter().map(|(text, warn)| (self.wrap(font, text, card_px, text_room), *warn)).collect();
-        let card_heights: Vec<f32> = wrapped.iter().map(|(lines, _)| lines.len() as f32 * card_line + pad_y * 2.0).collect();
+        let wrapped: Vec<Vec<String>> = cards.iter().map(|text| self.wrap(font, text, card_px, text_room)).collect();
+        let card_heights: Vec<f32> = wrapped.iter().map(|lines| lines.len() as f32 * card_line + pad_y * 2.0).collect();
         let cards_height = if cards.is_empty() {
             0.0
         } else {
@@ -145,16 +144,13 @@ impl Overlay {
         self.draw(font, &mut image, line, line_px, top as u32, WAITING_SHADE);
         top += line_height + gap + 6.0 * ui;
         let left = (width as f32 - card_width) / 2.0;
-        for ((lines, warn), h) in wrapped.iter().zip(card_heights.iter()) {
-            let border = ui.max(1.0);
+        for (lines, h) in wrapped.iter().zip(card_heights.iter()) {
             let radius = 12.0 * ui;
-            fill_card(&mut image, left, top, card_width, *h, radius, border, *warn);
-            let dot_color = if *warn { WARN } else { 0x5C6470 };
-            fill_circle(&mut image, left + pad_x + dot / 2.0, top + h / 2.0, dot / 2.0, dot_color);
-            let text_color = if *warn { WAITING_TEXT } else { WAITING_SHADE };
+            fill_card(&mut image, left, top, card_width, *h, radius);
+            fill_circle(&mut image, left + pad_x + dot / 2.0, top + h / 2.0, dot / 2.0, 0x5C6470);
             let mut y = top + pad_y + (card_line - font.as_scaled(PxScale::from(card_px)).height()) / 2.0;
             for l in lines {
-                self.draw_at(font, &mut image, l, card_px, left + pad_x + dot + dot_gap, y, text_color);
+                self.draw_at(font, &mut image, l, card_px, left + pad_x + dot + dot_gap, y, WAITING_SHADE);
                 y += card_line;
             }
             top += h + 8.0 * ui;
@@ -193,8 +189,6 @@ impl Overlay {
     }
 }
 
-const WARN: u32 = 0xF0883E;
-
 /// This colour at this much coverage over the pixel (straight alpha, as the texture is blended).
 fn blend(pixel: &mut u32, color: u32, alpha: f32) {
     if alpha <= 0.0 {
@@ -229,17 +223,11 @@ fn each_pixel(image: &mut Image, left: f32, top: f32, w: f32, h: f32, mut f: imp
     }
 }
 
-/// MacWait.dc.html's note card: orange tint with a thin orange line round it, or a faint grey fill.
-fn fill_card(image: &mut Image, left: f32, top: f32, w: f32, h: f32, r: f32, border: f32, warn: bool) {
+/// MacWait.dc.html's note card: a faint grey fill.
+fn fill_card(image: &mut Image, left: f32, top: f32, w: f32, h: f32, r: f32) {
     each_pixel(image, left, top, w, h, |x, y, p| {
         let outer = (0.5 - rounded_distance(x, y, left, top, w, h, r)).clamp(0.0, 1.0);
-        if warn {
-            let inner = (0.5 - rounded_distance(x, y, left + border, top + border, w - border * 2.0, h - border * 2.0, (r - border).max(0.0))).clamp(0.0, 1.0);
-            blend(p, WARN, 0.30 * (outer - inner).max(0.0));
-            blend(p, WARN, 0.10 * inner);
-        } else {
-            blend(p, 0xFFFFFF, 0.05 * outer);
-        }
+        blend(p, 0xFFFFFF, 0.05 * outer);
     });
 }
 

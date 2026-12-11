@@ -91,7 +91,7 @@ fn ms(a: &AtomicU64) -> String {
     }
 }
 
-pub fn line(route: &str, picture: (u32, u32), low_latency: bool) -> String {
+pub fn line(picture: (u32, u32), low_latency: bool) -> String {
     let mut from = COUNTED_FROM.lock().unwrap();
     let seconds = from.map_or(1.0, |t| t.elapsed().as_secs_f64()).max(0.05);
     *from = Some(Instant::now());
@@ -102,7 +102,7 @@ pub fn line(route: &str, picture: (u32, u32), low_latency: bool) -> String {
         ("fps", "encode+send", "decode", "to screen", "round trip")
     };
     format!(
-        "{route} {}×{} {fps:.0} {fps_word} · {sent} {} · {decoded} {} · {shown} {} · {round} {} ms · {}",
+        "Wi-Fi {}×{} {fps:.0} {fps_word} · {sent} {} · {decoded} {} · {shown} {} · {round} {} ms · {}",
         picture.0,
         picture.1,
         ms(&CAPTURE),
