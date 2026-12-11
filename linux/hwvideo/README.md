@@ -276,9 +276,14 @@ looper did not deliver a callback for the tick, and the callback interval next t
   read-only reopen of a memfd through `/proc/self/fd/N`, and Burrow cannot stand in for it (a `dup()` keeps `O_RDWR`,
   and Chrome checks that a read-only fd really is one), so Firefox is told to use unsealed shm everywhere - the
   configuration Mozilla supports for systems without that reopen (`Burrow e9c7e5e`, `docs/SECURITY.md`).
-- Qualcomm's Vulkan driver (**Global Settings → Linux → Linux graphics driver**, `XDESX_VENDOR_VULKAN=1`) cannot carry
-  video: it has no `VK_EXT_external_memory_dma_buf`, so a decoded frame cannot be imported as an image - no zero-copy,
-  and Zink on it reports no dma-buf support at all. Hardware video needs Mesa Turnip.
+- Qualcomm's Vulkan driver (**Global Settings → Linux → Linux graphics driver**, `XDESX_VENDOR_VULKAN=1`) carries video
+  through a different extension than Turnip's: it has no `VK_EXT_external_memory_dma_buf`, so zink answers "dma-buf
+  import" there through the AHardwareBuffer table and, for an fd the table does not know, through the driver's
+  OPAQUE_FD import (a linear image at the buffer's pitch - the same dma-buf, `zink-import-opaque-fd.patch`). A decoded
+  frame is therefore importable in both kinds of session, by every client, in the process that decode happens in or in
+  the next one (round 100: Firefox's compositor). What the vendor session still cannot do is *export* a dma-buf
+  (`vkGetMemoryFdKHR` of `DMA_BUF` is unsupported), which is why a zink client without kopper has nothing to present
+  with - `xdesk-kopper` (round 99).
 
 Nothing else. The video driver's behaviour - the bridge as the decoder, KGSL, DRI3, the VPP waiting for the producer's
 fence, one dma-buf write section per frame, Chrome's AV1 OBUs as they come - is this Mesa's own default
@@ -477,6 +482,7 @@ other; the zink ones are independent):
 | `zink-timestamp-without-the-gpu.patch` | KGSL cannot read the GPU's timestamp counter, so zink's calibrated call failed once per frame (1101 lines in one 20 s Chrome run of 894 video frames) and returned an uninitialized value: said once now, answered from the host clock |
 | `zink-kms-handle-without-prime.patch` | KGSL has dma-bufs and no GEM handles: no `drmPrimeFDToHandle` per image query, and the query that can answer without one does |
 | `zink-ahb-import.patch` | the vendor driver imports an AHardwareBuffer and not a dma-buf: zink imports one through the fd table libgallium holds (`src/util/xdesk_ahb.c`), and says dma-buf import only where there is no dma-buf import at all |
+| `zink-import-opaque-fd.patch` | ...and an fd that table does not know is imported as opaque memory - a linear image at the buffer's own pitch, which on KGSL is the same dma-buf (`vendor-ahb-probe` B1/B2 measured the driver's own OPAQUE_FD path on a second device). The table lives in the process that allocated the buffer, so without this a client that decodes in one process and composites in another - Firefox - had no import at all, and its video was a solid green rectangle (round 100) |
 | `zink-pdev-without-drm-props.patch` | zink's device choice with a render-node fd no Vulkan driver can name (Turnip does not advertise `VK_EXT_physical_device_drm` on KGSL): the screen fell back to llvmpipe, taking `gbm_bo_import` with it |
 | `turnip-external-semaphore-fd.patch` | `VK_KHR_external_semaphore_fd` to every client: zink's dma-buf implicit sync is that extension (SYNC_FD binary semaphores, which KGSL has), and upstream hides it whenever `TERMUX_VA_BRIDGE` is set - which a session used to set for everything, so zink had no implicit sync at all |
 | `va-bridge-screen-x11.patch` | on an X11 display the bridge decodes on its own screen instead of the display driver (DRI3 fd → zink cannot take the bridge's LINEAR dma-buf; Chrome's `PixmapFromBuffer` refused every frame, mpv died in the same export) |
@@ -1955,3 +1961,136 @@ The real decoder's half, which is what the desktop session can answer:
 ```
 sh /home/xdesk/cbt/r49/desk.sh     # Chrome on YouTube: Qin per second, DQout, Drop, Render
 ```
+
+## Round 100: Firefox's video is green - an import that needed the process that made the buffer (Mesa xdesk21)
+
+The report, from the owner's screen: in a vendor session Chrome plays a YouTube AV1 video correctly and Firefox, beside
+it, shows the video element as a solid green rectangle - the page, the ads and the sound are fine. Both browsers decode
+in hardware (two `c2.qti.av1.decoder` sessions in `logcat`), and in a Turnip session the same Firefox plays the same
+video with nothing dropped.
+
+### What the green is
+
+A video element is a YUV picture - Y and interleaved UV - which WebRender samples and converts to RGB. Zero in all three
+components lands at about (0, 135, 0) through the BT.601 matrix: *green*. That is what a shader sees when the textures it
+was given were never filled - not black, not the last picture - so the question is not whether a frame was decoded (the
+daemon's log says it was) but whether the frame's planes ever became textures in the process that draws.
+
+### Where the frame stops being a texture
+
+Firefox is the one client here that does not decode and composite in the same process: its RDD process runs libavcodec
+and the VA bridge, and the browser process runs WebRender. What crosses is the export descriptor (fds, fourccs, pitches,
+offsets), and the compositor's `eglCreateImageKHR(EGL_LINUX_DMA_BUF_EXT)` is the call that has to turn it into a
+texture. mpv and Chrome do both halves in one process - Chrome's VA-API and its GL are both its GPU process, mpv has one
+process - which is why nobody else here sees this.
+
+In a vendor session the surfaces are AHardwareBuffers (`va-bridge-ahb-nv12.patch`), and zink imports one through the fd
+table in `src/util/xdesk_ahb.c` - a `static` table in libgallium, and therefore **per process**. The compositor's copy
+of that table has never seen these fds (it never allocated them), the lookup misses, and then the code does exactly what
+it did before the table existed: `get_export_flags()` answers false for an fd import on a screen without
+`VK_EXT_external_memory_dma_buf`, `zink_resource_from_handle()` returns NULL, `eglCreateImageKHR()` answers
+`EGL_BAD_MATCH`, and no texture is made.
+
+That is the failing step, and it is none of the things it looked like from outside: not the modifier, not the plane
+offset, not a missing YCbCr conversion, not the pitch. The import was refused because it was asked for in the wrong
+process. The two sessions differ in exactly one thing here - whether zink can import a foreign fd at all.
+
+### The fix: on that driver an fd is importable by itself
+
+KGSL has no memory type but dma-bufs, so the vendor ICD's `VK_KHR_external_memory_fd` *is* its dma-buf path -
+`vendor-ahb-probe`'s cases B, B1 and B2 pass on it (a `LINEAR` image exported `OPAQUE_FD` and imported again on a second
+device, which is zink's own shape). `VK_EXT_external_memory_dma_buf` is the one thing missing, and what it would have
+said is *how* the memory is laid out; a linear image says that too.
+
+`zink-import-opaque-fd.patch` adds that second answer where the table misses on such a screen: a linear (or
+unnamed-modifier) fd is created as a `VK_IMAGE_TILING_LINEAR` image with
+`handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT`, its memory is imported `VK_IMPORT_MEMORY_FD_INFO_KHR` from
+the same fd, and the resource is marked `opaque_fd` - the contents are the producer's, there is no foreign queue family,
+nothing re-exports it, exactly as the AHardwareBuffer import is marked.
+
+Two things are checked first, and both are a refusal with one line rather than a wrong picture:
+
+| check | why | the line a run gets |
+|---|---|---|
+| the plane is at offset 0 in its object | an imported image begins at the memory's first byte, so a plane at an offset in a shared object (the one-dma-buf NV12 shape) cannot be expressed | `ZINK: R8G8_UNORM plane at offset 2073600 in its object: an opaque import is whole-object only` |
+| `vkGetImageSubresourceLayout().rowPitch == whandle->stride` | the driver chooses a linear image's pitch, and a different one reads every row after the first from the middle of the one before | `ZINK: R8_UNORM 854x480 is at pitch 854 and this driver's linear image at 896: an opaque import cannot reconcile the two` |
+
+Nothing else moves. The AHardwareBuffer import is still the first answer (exact geometry, no pitch question), so Chrome
+and mpv take it and are untouched; a tiled fd that carries a real modifier is still refused; and a Turnip session never
+reaches this code (it has dma-buf import, so the table is not even consulted). There is no fence handshake on this path,
+exactly as on the AHardwareBuffer one: the vendor ICD has no dma-buf fences, and the bridge exports a frame that is
+already complete.
+
+### The instruments
+
+`ff-import-probe.c` is the measurement, and it is `phone-check.sh` case e):
+
+```
+gcc -O2 -o ~/cbt/ff-import-probe ff-import-probe.c -lva -lva-x11 -lX11 -ldl -lm
+DISPLAY=:19 ./ff-import-probe          # both shapes
+DISPLAY=:19 ./ff-import-probe cross    # Firefox's shape only
+```
+
+It fills an NV12 surface with a pattern (luma a ramp, chroma U=64 V=192), exports it the way a client does, and imports
+it twice: in the process that made it (`self`, mpv's and Chrome's shape) and in a child that was forked *before* the VA
+driver was opened and is handed the fds over a socket (`cross`, Firefox's shape - an empty table). Each plane is
+rendered through a sampler into an RGBA8 framebuffer and read back, so the verdict is pixels and not a return code: the
+ramp, all zeros (the green rectangle), or a ramp running backwards (another pitch). It also maps the exported fds and
+prints what the *buffer* holds, which is the line that separates "the decoder wrote nothing" from "the import gave
+zeros".
+
+`frame-fds.c` is the other half: what a running process's dma-bufs hold, read out of `/proc/<pid>/fd` (read-only,
+`PROT_READ`), which is where Firefox's frames are - in the RDD process.
+
+### What is not the trick, and why not
+
+- **A copy in the bridge, or in the client.** A copy is what the vendor session had before zero-copy existed; the fd is
+  importable, so there is nothing to copy.
+- **The AHB table carried across the process.** An `AHardwareBuffer` pointer belongs to the process that allocated it;
+  what would have to cross is gralloc's metadata, and `AHardwareBuffer_createFromHandle` would then re-import the buffer
+  in the consumer. That is more machinery for the same picture, and it would keep every client on the AHB route when the
+  driver can take the fd directly.
+- **`EGL_DMA_BUF_PLANE0_MODIFIER_*`.** Both sessions get the same descriptor, and Turnip imports it with modifiers.
+  What differs is the screen's capability, not the attributes.
+- **A YCbCr conversion.** That route is for one NV12 buffer sampled as an external format (probe case A3), with an
+  immutable sampler - not for two planes a client converts itself.
+
+### What was verified, and how
+
+- **The code path, by reading the series**: the table is per process (`src/util/xdesk_ahb.c`, `static`), the lookup is
+  in `resource_object_create()` of the importing process, and the refusal is `get_export_flags()`'s
+  `return false` on a screen without `VK_EXT_external_memory_dma_buf`.
+- **The series applies in order** on `b84f02a451` (`build-mesa.sh` does exactly that) and **libgallium builds** in the
+  `mesa2604` VM with lfdevs' own options (27 patches, `mesa setup` + `ninja`, see "What to rebuild" below).
+- **The probe builds on the phone**: `gcc -O2 -Wall -Wextra` in the guest, no warning, and `bash -n` clean for the
+  scripts.
+- **Not verified here**: the two shapes on the phone, in either session. The vendor ICD is not reachable from an SSH
+  shell (no `/system`, no `/vendor`, no X display), so the run is `~/cbt/r100/desk.sh` in the desktop - see below. What
+  that run has to show is `VERDICT self=PASS cross=PASS` in both sessions; before this patch the vendor session's
+  `cross` is `FAIL` with `eglCreateImageKHR failed: EGL error 0x3009 (EGL_BAD_MATCH)` while `self` passes.
+
+### On the phone
+
+In the desktop's own terminal, once per session (Settings -> Linux -> Linux graphics driver: "Turnip", then "高通原厂"):
+
+```
+bash ~/cbt/r100/desk.sh all
+#   probe        -> RESULT probe        PASS self=PASS cross=PASS
+#   probe-noahb  -> RESULT probe-noahb  FAIL cross=FAIL, and the "whole-object only" line: the A/B that names the limit
+#   ff           -> RESULT ff           PAINTS (owner: y)   + Mozilla's DMABUF log and the RDD process's dma-bufs
+```
+
+`desk.sh` builds the two probes from this directory (or from `~/cbt/r100`), runs Firefox on `~/cbt/r54/yt480.mp4` with
+`MOZ_LOG=DMABUF:5,sync`, reads the decoder daemon's own lines, and asks for the owner's y/n on the picture - the one
+thing no probe can answer.
+
+Then `linux/hwvideo/phone-check.sh` (case e) in both sessions, and Firefox on YouTube in a vendor session: it paints,
+the daemon still logs `video/av01` sessions, and `Qin`/`DQout` keep up.
+
+### What to rebuild, in order
+
+1. **The one Mesa (xdesk21)** - `sh linux/hwvideo/build-mesa.sh out`: 27 patches on `b84f02a451`, 91 entries
+   (`check-mesa-filelist.sh`), the same packages as xdesk18 (`check-mesa-depends.sh`: 24 of 24).
+2. **xdesk-gpu's Mesa pin** - `MESA_ID`/`MESA_URL`/`MESA_SHA` after the release is published; this tree does not bump
+   xdesk-core itself.
+3. **The APK - nothing.** The patch is in the system Mesa, which is where Firefox, Chrome and mpv all read it.
