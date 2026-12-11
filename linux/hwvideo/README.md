@@ -1050,6 +1050,67 @@ program's info log, so the next occurrence reads `Program link or binary loading
 serialized by a different driver or Mesa build and cannot be loaded` instead of a line that names neither the driver
 nor the cache. Nothing in Mesa's behaviour changes; `needs xdesk-core bump` for `MESA_ID`/`MESA_URL`/`MESA_SHA`.
 
+## A vendor session's black window: zink without kopper cannot present (round 99, xdesk20)
+
+Four steps of round 98's `desk.sh` came back BLACK on the owner's display and one came back PAINTS: with ANGLE's
+`flushOnFramebufferChange` off, with `disableProgramBinary`, with the shader and program caches moved aside, and with
+CEF's CPU path (`-cef-disable-gpu`) it *paints* — owner's eyes and the window's own pixels agreeing each time. So it is
+not the flush feature, not the program binaries, not a cache, and it is GL: the failure is inside the shared GL path
+every one of those steps shares, below CEF's UI.
+
+**The one thing Steam does to GL that Chrome does not.** `~/.local/share/Steam/steamrtarm64/steamwebhelper.sh` — Valve's
+own launcher, `exec`ed for the webhelper and everything it forks — exports `LIBGL_KOPPER_DISABLE=true` (`echo
+"setting LIBGL_KOPPER_DISABLE=true for steamwebhelper to get store working properly"`), and `steamclient.so` carries the
+same name for the client process. Chrome sets nothing of the kind,
+and Chrome draws in the same vendor session. With kopper off, zink does not present through a Vulkan swapchain; it
+becomes a plain DRI3 client of `loader_dri3` (`src/glx/dri3_glx.c`, `glxext.c`, `drisw_glx.c`, `egl_dri2.c` — all four
+read the variable), and `loader_dri3` presents by handing the X server **a dma-buf file descriptor of the window's back
+buffer** (`dri3_alloc_render_buffer` → `dri_create_image(__DRI_IMAGE_USE_SHARE|SCANOUT|BACKBUFFER)` →
+`dri_image_get_handle(DRM_API_HANDLE_TYPE_FD)`).
+
+**And the vendor ICD exports no dma-buf at all.** That is already in this file's rounds 85/89: the vendor driver imports
+AHardwareBuffers and not dma-bufs, `zink-ahb-import` gives zink an *import-only* `caps->dmabuf` there, and export stays
+off because `vkGetMemoryFdKHR` of a `DMA_BUF` is unsupported. `zink_resource.c`'s `get_export_flags()` refuses the
+allocation outright when a resource needs an export handle and `have_EXT_external_memory_dma_buf` is false; and where
+the resource exists already, `zink_resource_get_handle()`'s export path cannot produce the fd either. So on a vendor
+session, a zink client without kopper never gets a back buffer: `dri3_find_back_alloc()` returns NULL, the swap is
+dropped, and the window keeps the server's initial black — with **nothing** in the client's stderr, because every step
+of that chain reports failure with a NULL return and no log line. Turnip exports dma-bufs, so the same client draws in a
+Turnip session; that is the whole difference between the two sessions' pictures.
+
+This also explains the two log shapes round 98 left open: the vendor webhelper's stderr
+(`~/.local/share/Steam/logs/steamwebhelper.log`) carries no `gbm_wrapper` dma-buf lines at all (Chromium's GBM export
+path refuses before it is asked — `caps->dmabuf` has no `DRM_PRIME_CAP_EXPORT` there) and its GPU report lists every
+GpuMemoryBuffer format as "Software only" in both drivers. The UI's pixels cross processes over shared memory, so
+nothing in CEF's shared-image route is involved: only the composer's own window, which is the only place the vendor
+session has no dma-buf.
+
+**The fix is not a Steam flag.** `LIBGL_KOPPER_DISABLE` is a client's opinion about a presentation path, and a client
+cannot see that on this stack it means no picture. So the session states the platform's requirement —
+`XDESX_KOPPER=1`, set by `xdesk-session` in a vendor session — and Mesa honours it over the client's variable, once,
+with a line naming what it overrode (`xdesk-kopper`: `util/xdesk_kopper.c`, one predicate behind the four call sites).
+Kopper is the path Chrome, `glxgears` and every other client of the session already take, and the vendor driver's
+swapchain is the WSI layer's AHardwareBuffer route this file documents in rounds 85-89. A Turnip session exports
+dma-bufs, needs nothing, and leaves the variable alone.
+
+`~/cbt/r99/desk.sh` (the desktop's terminal) both *verifies* the layer without touching Steam and *shows* the fix:
+
+| step | what it does | what a PAINTS result means |
+|---|---|---|
+| `gears` | `glxgears` for 6 s, kopper as the session has it | the vendor session's zink presents at all (the control) |
+| `gears-nk` | the same with `LIBGL_KOPPER_DISABLE=1` | **the layer**: if this one is black and `gears` paints, non-kopper zink has no picture on this driver, and CEF's forced non-kopper path is the black window |
+| `kopper` | Steam with that one `export` removed from Valve's `steamwebhelper.sh` (restored afterwards) | the fix works: kopper in the webhelper is all Steam needs |
+| `soft` | Steam with `LIBGL_ALWAYS_SOFTWARE=1` for the webhelper (llvmpipe) | the shared-image route is fine and only GL-on-the-vendor-driver is broken |
+| `turnip` | Steam started with `xdesx-gpu-run turnip` inside this same vendor session | the baseline, measured in one session instead of two |
+| `revert` | Steam with the session's own environment | — |
+
+Every Steam step keeps round 98's owner prompt (look at the window, `y`/`n`) and its 25 s settle, reads the window's
+own pixels *and* the same rectangle of the root, and now also saves the webhelper's stderr beside them and counts the
+`ZINK:`/`DRI3:` lines in it — the channel that said nothing in the vendor session and everything in the Turnip one.
+
+**xdesk20** is xdesk19 plus `xdesk-kopper`; the session asset change (`XDESX_KOPPER=1`) is in the APK.
+`needs xdesk-core bump` for `MESA_ID`/`MESA_URL`/`MESA_SHA`.
+
 ## The render node zink cannot name: a Turnip session's GL (round 26, xdesk6)
 
 A Turnip session's check (beta.22, xdesk5: `scratchpad/zc26/b21.txt`) failed a) and d) where beta.18's had passed a):
