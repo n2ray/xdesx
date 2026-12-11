@@ -36,6 +36,11 @@
 #                                  serialized can never load here - and until now the app saw GL_LINK_STATUS false
 #                                  with an empty info log, which is ANGLE's "Program link or binary loading failed
 #                                  with no info log", a line that names neither the driver nor the cache
+#   gbm-says-which-buffer          gbm's dumb-buffer fallback and the fd it cannot give say why: on a driver with
+#                                  no dma-buf export every shareable allocation fails at the first step, and the
+#                                  fd's errno is whatever the call before left behind - which is how
+#                                  "Failed to export buffer to dma_buf: Inappropriate ioctl for device" was read as
+#                                  an ioctl failure for three rounds (measured: tools/webgl-bench/probes)
 #   zink-ahb-session-socket         ...and a buffer the process that decoded it registered is served to the process that
 #                                  samples it: one socket per producing process in the session's own directory, the
 #                                  platform's AHardwareBuffer handle over it, so Firefox's compositor imports a frame its
@@ -139,12 +144,12 @@ out=$1
 # The upstream build this is, and this build's own name (what xdesk-gpu's MESA_ID/MESA_URL name)
 SOURCE=b84f02a4514983ea9b2d96971cde72720c377320
 RELEASE=27.0.0-devel-20261025-r2
-REVISION=xdesk22
+REVISION=xdesk23
 name=mesa-for-android-container_${RELEASE}-${REVISION}_ubuntu_resolute_arm64
 patches="zink-window-blits zink-cubemap-cfg zink-cube-sampler-bind
          zink-dmabuf-semaphore-guard zink-timestamp-without-the-gpu zink-kms-handle-without-prime
          zink-ahb-import zink-ahb-session-socket zink-pdev-without-drm-props xdesk-kopper
-         program-binary-says-why
+         program-binary-says-why gbm-says-which-buffer
          turnip-external-semaphore-fd
          va-bridge-screen-x11 va-bridge-x11-no-backend va-bridge-vpp-producer-fence
          va-bridge-h264-pps-defaults va-bridge-av1-obus
