@@ -32,7 +32,7 @@ index 018df0b2..508ad9a9 100644
 +/* True when the session named a backend only the bridge can provide: `kgsl` (KGSL directly, no DRM render node,
 + * dma-heap buffers) or `sw` (llvmpipe).  For those the bridge's own vscreen is the one the frames were designed for.
 + * An X11 screen built from the server's DRI3 fd is the *display* driver instead (MESA_LOADER_DRIVER_OVERRIDE=zink on
-+ * XDesk), and on zink resource_from_handle refuses the LINEAR dma-buf import, so vaExportSurfaceHandle falls back to
++ * xdesx), and on zink resource_from_handle refuses the LINEAR dma-buf import, so vaExportSurfaceHandle falls back to
 + * per-plane resources and reports two objects of size 0 with DRM_FORMAT_MOD_INVALID - an export no importer can use
 + * (Chrome's DRI3 PixmapFromBuffer answers AllocError for every frame; mpv dies in the same export). */
 +bool tva_bridge_owns_screen(void)

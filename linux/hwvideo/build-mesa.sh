@@ -2,7 +2,7 @@
 # The phone's Mesa: one build, one patch series, serving everything the built-in Ubuntu runs on the GPU.
 #
 # GL (Zink over Vulkan, on the X server) and EGL/GLES, GBM, Vulkan (Turnip on KGSL) and VA-API (the termux-va bridge
-# decoding on MediaCodec): all of it is this one tarball, unpacked over / by xdesk-gpu, in both kinds of session - Zink
+# decoding on MediaCodec): all of it is this one tarball, unpacked over / by xdesx-gpu, in both kinds of session - Zink
 # over Turnip and Zink over the vendor Vulkan driver. There is no second Mesa anywhere: the APK's GPU bundle carries the
 # vendor Vulkan runtime (ICD, hybris, the WSI layer) and nothing of Mesa, and libva's driver is the tarball's own
 # dri/termuxva_drv_video.so - a symlink into this libgallium, the same file the desktop draws with.
@@ -17,7 +17,7 @@
 # Every change is one file in linux/hwvideo/mesa-patches, applied in this order (the list is the order: the VA patches
 # build on each other, the zink ones are independent):
 #
-#   zink-window-blits              zink's window-system blits on XDesk's X server (the desktop's GL is zink)
+#   zink-window-blits              zink's window-system blits on xdesx's X server (the desktop's GL is zink)
 #   zink-cubemap-cfg               cubemap sampling: the lowering left stale control-flow metadata
 #   zink-cube-sampler-bind         ...and the cube bit was cleared on a rebind the desktop then sampled from
 #   zink-dmabuf-semaphore-guard    no call through a NULL vkImportSemaphoreFdKHR: Turnip without dma-buf sync
@@ -25,7 +25,7 @@
 #                                  from the host clock, not 60 times a second as an error line and a stack value
 #   zink-kms-handle-without-prime  no drmPrimeFDToHandle on KGSL, which has dma-bufs and no GEM handles
 #   zink-ahb-import                an AHardwareBuffer as a dma-buf, and zink importing one: through the fd table this
-#                                  same libgallium holds (src/util/xdesk_ahb.c); says dma-buf import only where there is none
+#                                  same libgallium holds (src/util/xdesx_ahb.c); says dma-buf import only where there is none
 #   zink-pdev-without-drm-props    zink's own device choice with a render-node fd that no Vulkan driver can name: on
 #                                  KGSL Turnip does not advertise VK_EXT_physical_device_drm, so the major/minor match
 #                                  never answers and every EGL display made from /dev/dri/renderD128 fell back to
@@ -49,7 +49,7 @@
 #   turnip-external-semaphore-fd   VK_KHR_external_semaphore_fd advertised to every client: zink's dma-buf implicit
 #                                  sync is that extension, and it was hidden whenever TERMUX_VA_BRIDGE was set - which
 #                                  the session sets for everything
-#   xdesk-kopper                   LIBGL_KOPPER_DISABLE cannot be honoured where the Vulkan driver exports no dma-buf:
+#   xdesx-kopper                   LIBGL_KOPPER_DISABLE cannot be honoured where the Vulkan driver exports no dma-buf:
 #                                  zink would present through loader_dri3, which needs exactly that export, and the
 #                                  window then never gets a frame (black, no line anywhere). XDESX_KOPPER=1, set by a
 #                                  vendor session, keeps kopper on and says once who asked otherwise (Steam's
@@ -58,7 +58,7 @@
 #                                  decodes on the bridge's screen instead of the display driver
 #   va-bridge-x11-no-backend       ...and so does a program that named no backend at all (SSH login, service, helper)
 #   va-bridge-vpp-producer-fence   the VPP waits for the producer's fence when it samples an imported PRIME buffer
-#                                  (XDESK_VPP_WAIT): after a paused seek Chrome could sample the old picture
+#                                  (XDESX_VPP_WAIT): after a paused seek Chrome could sample the old picture
 #   va-bridge-h264-pps-defaults    H.264 PPS default reference counts from the slice's override flag: a wrong default
 #                                  made the decoder read the slice header at the wrong offset, and H.264 with B-frames
 #                                  stalled after a few frames
@@ -74,7 +74,7 @@
 #                                  a derived image can have (VLC 3's X11 converter derives NV12, acquires a DRM_PRIME
 #                                  handle for the image and imports image.offsets[]/pitches[] as two EGLImages)
 #   va-bridge-nv12-single-write    ...and the two planes of a spaced NV12 allocation are one dma-buf: one write section
-#                                  per frame, not one per plane (XDESK_VA_BATCH_WRITE)
+#                                  per frame, not one per plane (XDESX_VA_BATCH_WRITE)
 #   va-bridge-defaults             the driver needs no environment: the bridge is the decoder this Mesa has (nothing
 #                                  else can be behind libva's driver here), it decodes on KGSL, exports through DRI3,
 #                                  waits for the producer's fence in the VPP, writes once per frame and passes Chrome's
@@ -128,7 +128,7 @@
 # two outputs at location 0 and index 0 and Mesa rightly refuses to link it (GLSL 4.60 4.4.2: a location without an
 # index is index 0). No Mesa change makes that shader legal, and zink is not what decides it - llvmpipe with the same
 # feature forced on fails identically. The session turns the feature off for every Chromium process instead
-# (xdesk-session: ANGLE_FEATURE_OVERRIDES_DISABLED=explicitFragmentLocations, since ANGLE's own Qualcomm workarounds
+# (xdesx-session: ANGLE_FEATURE_OVERRIDES_DISABLED=explicitFragmentLocations, since ANGLE's own Qualcomm workarounds
 # are gated "!isMesa && isQualcomm" and this one is not), so the entry this series used to carry - a drirc entry
 # spoofing GL_VENDOR for the executables named chrome/chromium - is gone: it could never cover steamwebhelper or an
 # Electron app, and the phone now reports the vendor it has.
@@ -141,14 +141,14 @@ src=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 patchdir=$src/mesa-patches
 out=$1
 
-# The upstream build this is, and this build's own name (what xdesk-gpu's MESA_ID/MESA_URL name)
+# The upstream build this is, and this build's own name (what xdesx-gpu's MESA_ID/MESA_URL name)
 SOURCE=b84f02a4514983ea9b2d96971cde72720c377320
 RELEASE=27.0.0-devel-20261025-r2
-REVISION=xdesk23
+REVISION=xdesx23
 name=mesa-for-android-container_${RELEASE}-${REVISION}_ubuntu_resolute_arm64
 patches="zink-window-blits zink-cubemap-cfg zink-cube-sampler-bind
          zink-dmabuf-semaphore-guard zink-timestamp-without-the-gpu zink-kms-handle-without-prime
-         zink-ahb-import zink-ahb-session-socket zink-pdev-without-drm-props xdesk-kopper
+         zink-ahb-import zink-ahb-session-socket zink-pdev-without-drm-props xdesx-kopper
          program-binary-says-why gbm-says-which-buffer
          turnip-external-semaphore-fd
          va-bridge-screen-x11 va-bridge-x11-no-backend va-bridge-vpp-producer-fence
@@ -222,11 +222,11 @@ ninja -C build/
 mkdir -p "$out"
 DESTDIR=$PWD/install meson install -C build/
 # The prefix is the fix and a wrong one is silent until a phone's GPU process dies: refuse a build whose libgallium does
-# not name the system's driconf directory (DATADIR/drirc.d), where xdesk-core installs 00-zink-defaults.conf - the
+# not name the system's driconf directory (DATADIR/drirc.d), where xdesx-core installs 00-zink-defaults.conf - the
 # file the desktop's zink reads its own defaults from (cubemap quirks, the Neptunia entry).
 grep -aq -- '/usr/share/drirc.d' install/usr/lib/aarch64-linux-gnu/libgallium-27.0.0-devel.so ||
     { echo "build-mesa.sh: libgallium does not read /usr/share/drirc.d (meson prefix is not /usr)" >&2; exit 1; }
-# libva names a DRM display's driver after drmGetVersion, and XDesk's libdrm says "kgsl" for the phone's GPU node, so
+# libva names a DRM display's driver after drmGetVersion, and xdesx's libdrm says "kgsl" for the phone's GPU node, so
 # that name has to be in the tarball beside termuxva, which meson installs. Both are the one libgallium - the same file
 # the desktop's GL is - and this symlink is the only file of ours in the tarball (mesa-filelist.txt records it).
 ln -s termuxva_drv_video.so install/usr/lib/aarch64-linux-gnu/dri/kgsl_drv_video.so
@@ -237,7 +237,7 @@ sha256sum "$name.tar.gz" > sha256sums.txt
 cat sha256sums.txt
 
 # What the tarball needs from the system and does not carry, as packages (mesa-needs-packages.sh): it is `meson
-# install`'s output, not a .deb, so nothing installs the libgallium's libLLVM.so.22.1 for us - xdesk-core has to Depend
+# install`'s output, not a .deb, so nothing installs the libgallium's libLLVM.so.22.1 for us - xdesx-core has to Depend
 # on it, and linux-apt.yml's packages job fails when its Depends is missing one of these. Written next to the tarball:
 # the artifact carries both, and the list is only derivable where the tarball was built (that is where dpkg -S names
 # the packages).

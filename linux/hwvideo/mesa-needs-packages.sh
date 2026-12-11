@@ -1,17 +1,17 @@
 #!/bin/sh
-# What the Mesa tarball xdesk-gpu installs needs from the system, as packages: mesa-needs-packages.sh TARBALL [OUT]
+# What the Mesa tarball xdesx-gpu installs needs from the system, as packages: mesa-needs-packages.sh TARBALL [OUT]
 #
 # The tarball is `meson install`'s output, not a package: dpkg knows nothing about what is in it, so a system that gets
-# it through xdesk-gpu gets none of the libraries it links against either. The phone ran every GL client against a
+# it through xdesx-gpu gets none of the libraries it links against either. The phone ran every GL client against a
 # libgallium-27.0.0-devel.so that NEEDs libLLVM.so.22.1 with only libllvm21 installed, and all of them failed
-# ("couldn't get an RGB, Double-buffered visual"); the fix is not an install by hand but xdesk-core's Depends, and this
+# ("couldn't get an RGB, Double-buffered visual"); the fix is not an install by hand but xdesx-core's Depends, and this
 # script is what names what belongs in it:
 #
 #   every ELF file in the tarball -> its DT_NEEDED sonames -> the ones the tarball does not carry itself -> dpkg -S
 #
 # It has to run where the tarball was built, in the container that has the build's dependencies installed: that is
 # where dpkg -S can name the package behind each soname (linux/hwvideo/build-mesa.sh runs it there, and writes
-# OUT next to the tarball; linux-apt.yml's packages job fails when xdesk-core's Depends is missing one of them).
+# OUT next to the tarball; linux-apt.yml's packages job fails when xdesx-core's Depends is missing one of them).
 #
 # Prints the packages, sorted, one per line; writes them to OUT when given. A soname no package in this container
 # provides is an error: the answer would be a list that is quietly short, which is the bug this exists to end.

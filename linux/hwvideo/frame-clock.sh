@@ -33,7 +33,7 @@ set -u
 
 cbt=${CBT:-$HOME/cbt}
 out=${1:-$cbt/frame-clock.txt}
-work=$(mktemp -d "${TMPDIR:-/tmp}/xdesk-frame-clock.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/xdesx-frame-clock.XXXXXX")
 profiles=()
 groups=()
 
@@ -50,7 +50,7 @@ cleanup() {
         group=$(cat "$file" 2>/dev/null) || continue
         [ -n "$group" ] && kill -KILL -- "-$group" 2>/dev/null
     done
-    for pid in $(pgrep -f 'xdesk-frame-clock\.' 2>/dev/null); do kill -KILL "$pid" 2>/dev/null; done
+    for pid in $(pgrep -f 'xdesx-frame-clock\.' 2>/dev/null); do kill -KILL "$pid" 2>/dev/null; done
     [ ${#profiles[@]} -gt 0 ] && rm -rf "${profiles[@]}"
     rm -rf "$work"
 }

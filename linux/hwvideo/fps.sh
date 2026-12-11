@@ -3,7 +3,7 @@
 #
 #   sh fps.sh DRIVER_DIR CLIP [CLIP...]
 #
-# DRIVER_DIR is a tarball unpacked in the xdesk-gpu layout
+# DRIVER_DIR is a tarball unpacked in the xdesx-gpu layout
 # (DIR/usr/lib/aarch64-linux-gnu).  The daemon is va-stub-frames.py, which
 # answers every access unit with a frame at once, so the decoder is never the
 # bottleneck and the rate measured is the bridge's: a bridge that holds a

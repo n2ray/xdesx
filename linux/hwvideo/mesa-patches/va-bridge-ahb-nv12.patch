@@ -21,13 +21,13 @@ index 77f84dd5..d73ac6ff 100644
          /* Not ours: nothing to release, and the caller may have replaced destroy itself. */
          return;
      }
--    xdesk_ahb_forget(entry.ahb);
+-    xdesx_ahb_forget(entry.ahb);
 -    if (api)
 -        api->release(entry.ahb);
 +    for (unsigned i = 0; i < ARRAY_SIZE(entry.ahb); i++) {
 +        if (!entry.ahb[i])
 +            continue;
-+        xdesk_ahb_forget(entry.ahb[i]);
++        xdesx_ahb_forget(entry.ahb[i]);
 +        if (api)
 +            api->release(entry.ahb[i]);
 +    }
@@ -82,7 +82,7 @@ index 77f84dd5..d73ac6ff 100644
 +    uint32_t bytes;        /* bytes per texel */
 +    uint32_t width, height;
 +    uint32_t stride;       /* bytes between rows, as the allocator reports it */
-+    struct xdesk_ahb_desc desc;
++    struct xdesx_ahb_desc desc;
 +};
 +
 +/* One plane's AHardwareBuffer for a decoded NV12 surface: allocate it, learn its layout, import it into this screen
@@ -161,7 +161,7 @@ index 77f84dd5..d73ac6ff 100644
 +    plane->desc.stride[0] = stride;
 +    plane->desc.offset[0] = 0;
 +    plane->desc.pixel_stride[0] = bytes;
-+    if (xdesk_ahb_register(handle->data[0], &plane->desc, plane->ahb) != 0) {
++    if (xdesx_ahb_register(handle->data[0], &plane->desc, plane->ahb) != 0) {
 +        *why = "the fd -> AHardwareBuffer table is full";
 +        return false;
 +    }
@@ -177,7 +177,7 @@ index 77f84dd5..d73ac6ff 100644
 +        if (fstat(handle->data[0], &ahb_stat) != 0 || fstat(check.handle, &exported_stat) != 0 ||
 +            ahb_stat.st_dev != exported_stat.st_dev || ahb_stat.st_ino != exported_stat.st_ino) {
 +            static bool said;
-+            xdesk_ahb_register(check.handle, &plane->desc, plane->ahb);
++            xdesx_ahb_register(check.handle, &plane->desc, plane->ahb);
 +            if (!said) {
 +                said = true;
 +                fprintf(stderr, "tva: an NV12 plane's resource is not the AHardwareBuffer's own dma-buf (dev/ino "
@@ -279,7 +279,7 @@ index 77f84dd5..d73ac6ff 100644
 +        if (planes[plane].res)
 +            pipe_resource_reference(&planes[plane].res, NULL);
 +        if (planes[plane].ahb) {
-+            xdesk_ahb_forget(planes[plane].ahb);
++            xdesx_ahb_forget(planes[plane].ahb);
 +            if (api)
 +                api->release(planes[plane].ahb);
 +        }
@@ -299,8 +299,8 @@ index 77f84dd5..d73ac6ff 100644
 +
 +        /* ...and a decoded NV12 surface as two AHardwareBuffers, one per plane, which is the only shape mpv's
 +         * per-plane EGL import can take from this driver ("NV12 surfaces as two AHardwareBuffers" above).  Off with
-+         * XDESK_VA_AHB_NV12=0, for an A/B run that keeps the RGB path and the dma-buf one. */
-+        const char *nv12 = getenv("XDESK_VA_AHB_NV12");
++         * XDESX_VA_AHB_NV12=0, for an A/B run that keeps the RGB path and the dma-buf one. */
++        const char *nv12 = getenv("XDESX_VA_AHB_NV12");
 +        if (!nv12 || (strcmp(nv12, "0") && strcmp(nv12, "false") && strcmp(nv12, "off"))) {
 +            buffer = tva_create_ahb_nv12_buffer(context, templat);
 +            if (buffer)

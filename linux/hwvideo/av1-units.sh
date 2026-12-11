@@ -9,7 +9,7 @@
 # access unit the driver submits to out-TAG/unit-NNN.bin.  It never produces a
 # frame, so the run measures the *bitstream* the bridge builds, not a decode.
 #
-#   DRIVER is a tarball unpacked in the xdesk-gpu layout (DIR/usr/lib/...);
+#   DRIVER is a tarball unpacked in the xdesx-gpu layout (DIR/usr/lib/...);
 #   without it the installed driver is used.
 #
 # The units are then decoded on the host: av1-units-decode.sh CLIP out-TAG.

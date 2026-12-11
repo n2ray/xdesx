@@ -4,11 +4,11 @@
 #   sh ~/cbt/vendor-ahb-probe.sh            # or: AHB_PROBE_NO_LAYER=1 sh ~/cbt/vendor-ahb-probe.sh
 #   sh ~/cbt/vendor-ahb-probe.sh > /tmp/ahb-probe.out 2>&1
 #
-# The desktop terminal already exports the bundle's Vulkan environment (xdesk-session sources xdesx-gpu-env), so
+# The desktop terminal already exports the bundle's Vulkan environment (xdesx-session sources xdesx-gpu-env), so
 # sourcing it here is only insurance for a plain root shell. AHB_PROBE_NO_LAYER=1 takes the vendor WSI layer out of
 # the instance, which is worth one rerun if a case fails inside vkCreateShaderModule or vkCreateComputePipelines.
 set -u
-probe=${AHB_PROBE:-/home/xdesk/cbt/ahb-probe}
+probe=${AHB_PROBE:-/home/xdesx/cbt/ahb-probe}
 if [ ! -x "$probe" ]; then
 	printf 'no probe binary at %s (build it with build-vendor-ahb-probe.sh)\n' "$probe" >&2
 	exit 4

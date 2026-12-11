@@ -6,8 +6,8 @@ that happen, and all three are the system's:
 
 | Piece | Where | What it does |
 |---|---|---|
-| Mesa (`build-mesa.sh`) | `/usr/lib/aarch64-linux-gnu/`, unpacked there by `xdesk-gpu` | the whole GPU stack: Turnip on the phone's KGSL node, Zink over it (the desktop's GL), EGL/GLES, GBM, and gallium-VA with the termux-va bridge - one build, one patch series, in both kinds of session. XDesk's rebuild of lfdevs' tarball: same source, same options, same file list, this tree's patches ("The one Mesa", below) |
-| `libdrm.so.2` (`libdrm-compat.c`) | `/usr/lib/xdesk/libdrm/`, first in the loader's search order | makes the phone's GPU node (`/dev/kgsl-3d0`) a DRM render node: `drmGetVersion` says `kgsl`, `drmGetNodeTypeFromFd` says render node, `drmGetDevices2` lists it as PCI, and `drmIoctl` answers `DRM_IOCTL_VERSION`/`DRM_IOCTL_GET_CAP` - and steps out of the way (all but the ioctls) when the container presents the node itself |
+| Mesa (`build-mesa.sh`) | `/usr/lib/aarch64-linux-gnu/`, unpacked there by `xdesx-gpu` | the whole GPU stack: Turnip on the phone's KGSL node, Zink over it (the desktop's GL), EGL/GLES, GBM, and gallium-VA with the termux-va bridge - one build, one patch series, in both kinds of session. xdesx's rebuild of lfdevs' tarball: same source, same options, same file list, this tree's patches ("The one Mesa", below) |
+| `libdrm.so.2` (`libdrm-compat.c`) | `/usr/lib/xdesx/libdrm/`, first in the loader's search order | makes the phone's GPU node (`/dev/kgsl-3d0`) a DRM render node: `drmGetVersion` says `kgsl`, `drmGetNodeTypeFromFd` says render node, `drmGetDevices2` lists it as PCI, and `drmIoctl` answers `DRM_IOCTL_VERSION`/`DRM_IOCTL_GET_CAP` - and steps out of the way (all but the ioctls) when the container presents the node itself |
 | the node the container presents (`DriBindings.java`, `assets/linux/prepare-dri.sh`) | bound by Burrow into a session: `/dev/dri/renderD128`, `/sys/class/drm`, `/sys/bus/pci`, and its number in the session's `/sys/dev/char` (`CharTree.java`, with the cameras') | the phone's GPU where a program that looks at `/dev/dri` finds it - libdrm's own enumeration, and therefore a browser's: the node opens `/dev/kgsl-3d0`, has one identity (`226:128`), and comes with the sysfs PCI tree that makes it a device (see "The node Chrome finds by itself") |
 | the VA-API driver (`build-mesa.sh`) | `/usr/lib/aarch64-linux-gnu/dri/termuxva_drv_video.so` and `kgsl_drv_video.so` | libva's two names for the driver, both symlinks into the one libgallium above - the file the desktop's GL is. That is the point of one Mesa: the decoder and the renderer cannot be different builds |
 | DRI3 `Open` and `BuffersFromPixmap` | the X server (`lorie/InitOutput.c`, `lorie/tod-glamor.c`) | `Open` hands a client the GPU node it is to render on - without it Mesa has no device on an X display at all; `BuffersFromPixmap` hands a client the dma-buf behind a pixmap it drew, so the client samples a decoded frame on the GPU instead of through the CPU |
@@ -22,14 +22,14 @@ the KGSL node (no `renderD*` name, no DRM subsystem in sysfs, no PCI identity), 
 
 `libdrm-compat.c` answers those few lookups for that node and passes every other page through to the distribution's
 own libdrm, which it loads underneath itself - an absolute `NEEDED` entry, `/usr/lib/aarch64-linux-gnu/libdrm.so.2`. It
-is installed in a directory that `/etc/ld.so.conf.d/00-xdesk-hwvideo.conf` names first, which makes it the
+is installed in a directory that `/etc/ld.so.conf.d/00-xdesx-hwvideo.conf` names first, which makes it the
 `libdrm.so.2` that every process gets: no `LD_PRELOAD` (which glibc honours in set-user-ID programs too, and which any
 process can drop), no per-application wrapper, no environment variable. `apt` still keeps the real libdrm up to date
 underneath; removing that one file (or the package) puts the distribution's libdrm back.
 
-That absolute entry is what makes `libdrm2` a dependency of `xdesk-core` (a fresh Ubuntu does not have it until
-something asks), and what keeps the search-order entry conditional: `xdesk-core`'s postinst writes
-`/etc/ld.so.conf.d/00-xdesk-hwvideo.conf` only while `/usr/lib/aarch64-linux-gnu/libdrm.so.2` is there. Without that
+That absolute entry is what makes `libdrm2` a dependency of `xdesx-core` (a fresh Ubuntu does not have it until
+something asks), and what keeps the search-order entry conditional: `xdesx-core`'s postinst writes
+`/etc/ld.so.conf.d/00-xdesx-hwvideo.conf` only while `/usr/lib/aarch64-linux-gnu/libdrm.so.2` is there. Without that
 file our libdrm cannot load, and because it would be the libdrm of the whole system, *nothing* that links libdrm could
 start - not only the programs that decode video. Missing, the override is simply absent and hardware decoding is off.
 
@@ -43,7 +43,7 @@ one set of symbols. That is what makes one Mesa safe where two builds of it neve
 bundle's libgallium, a different file, and a facade DSO existed to open it `RTLD_LOCAL` so that the two builds' symbols
 never met (linux/hwvideo/va-facade.cc, gone with the second Mesa).
 
-There is no download of the driver any more either. What libva opens is the tarball `xdesk-gpu` unpacks over the whole
+There is no download of the driver any more either. What libva opens is the tarball `xdesx-gpu` unpacks over the whole
 system, `dri/termuxva_drv_video.so` and `dri/kgsl_drv_video.so` - the tarball's own symlinks into its libgallium
 (`build-mesa.sh` adds the second, since libva derives that name from the node). A system without the tarball has no Mesa
 and therefore no GL either, and says so where it fails; there is no third place a driver could come from.
@@ -108,7 +108,7 @@ Two things then have to agree, and they are what this section is for:
   libdrm through `/sys/dev/char/226:128`, the scan through `/sys/bus/pci/devices` - so they agree by construction. The
   default is `5143:0001` (Qualcomm, and no entry in Chrome's driver-bug or software-rendering lists matches it on
   Linux); `~/.config/burrow/dri-pci-id` overrides it with `VVVV:DDDD`.
-- **libpci3**, in `xdesk-core`'s dependencies. ANGLE's scan asks libpci first and falls back to Vulkan, and Vulkan's
+- **libpci3**, in `xdesx-core`'s dependencies. ANGLE's scan asks libpci first and falls back to Vulkan, and Vulkan's
   device id is the phone's 32-bit chip id (`0x44050001`), which no PCI device can carry: with the fallback Chrome
   compares libdrm's device against that, finds no match, and skips every device there is. With libpci the scan reads
   the same tree, and the two names agree.
@@ -166,7 +166,7 @@ to fix.
 
 ### The remaining dropped frames (b13, xdesk1)
 
-With the frame imported on the GPU, the run of 2026-12-08 (APK 0.3.8-beta.13, xdesk-core 19, Mesa xdesk1) decoded all
+With the frame imported on the GPU, the run of 2026-12-08 (APK 0.3.8-beta.13, xdesx-core 19, Mesa xdesk1) decoded all
 four codecs in hardware and dropped 62 of 894 frames — 6.9 %, against 4 of 900 with the old private stack. The rate is
 steady, not a burst: 23, 41, 62 dropped at 5, 10 and 15 s, so about 4 a second while 59.6 frames a second are presented,
 and the browser held 59 % of a core (target < 1 % and ~47 %).
@@ -206,7 +206,7 @@ Two consequences worth knowing before the next round:
   of that in the X server as well. That is measured by `xdesx-gpu-run` runs, not assumed.
 
 `glxgears` at 2557 fps on Turnip (60 on the vendor Vulkan) is not Zink ignoring the swap interval nor this server's
-Present: the session exports `vblank_mode=0` (`lorie-app/src/main/assets/linux/xdesk-session`), so no client swaps in
+Present: the session exports `vblank_mode=0` (`lorie-app/src/main/assets/linux/xdesx-session`), so no client swaps in
 step with anything unless it asks, and the frame-rate cap that holds the others lives in `linux/vendor-wsi`'s layer
 reading the root's `_XDESX_FRAME_CAP` - a layer only the vendor Vulkan path loads. Mesa's WSI on Turnip never sees it.
 The check is `vblank_mode=1 glxgears`: at the screen's rate the server paces correctly and the rest is the session's
@@ -214,7 +214,7 @@ choice.
 
 ### The eager import of a client's image (round 12, b14)
 
-b14 (APK 0.3.8-beta.14, xdesk-core 20, xdesk2) put the `no dma-buf implicit sync` line away and left the frame
+b14 (APK 0.3.8-beta.14, xdesx-core 20, xdesk2) put the `no dma-buf implicit sync` line away and left the frame
 numbers where they were: 57 of 891 frames dropped (6.4 %, steady, about four a second), 60 % of a core in the
 browser, against 4 of 900 and 47 % of the old private stack. What the X server did per frame, in the app's
 process, was this: every `DRI3 PixmapFromBuffers` the browser made - one per decoded frame, for its X11 native
@@ -267,10 +267,10 @@ looper did not deliver a callback for the tick, and the callback interval next t
 ## What is left for a program, if anything
 
 - Chrome: `--no-sandbox` (the container has no user namespaces, so its sandbox cannot run; no file of Chrome's carries
-  a flag). That is all - `linux/packages/xdesk-core/usr/bin/google-chrome-stable` adds it.
-- Chromium: `--no-sandbox` in `/etc/chromium.d/xdesk`, which `xdesk-session` writes.
+  a flag). That is all - `linux/packages/xdesx-core/usr/bin/google-chrome-stable` adds it.
+- Chromium: `--no-sandbox` in `/etc/chromium.d/xdesx`, which `xdesx-session` writes.
 - mpv, VLC, GStreamer on an X display: `LIBVA_DRIVER_NAME=termuxva`. It is the one thing libva cannot work out here -
-  an X display names no driver for it - so `xdesk-session` exports it and `xdesk-core`'s postinst puts it in
+  an X display names no driver for it - so `xdesx-session` exports it and `xdesx-core`'s postinst puts it in
   `/etc/environment` for sessions started outside the desktop (SSH).
 - Firefox's IPC shared memory: `MOZ_SHM_NO_SEALS=1`, from the same two places. Android's SELinux refuses Firefox's
   read-only reopen of a memfd through `/proc/self/fd/N`, and Burrow cannot stand in for it (a `dup()` keeps `O_RDWR`,
@@ -283,7 +283,7 @@ looper did not deliver a callback for the tick, and the callback interval next t
   AHardwareBuffer handle, so Firefox's compositor imports a frame its RDD process decoded as the buffer it is). A
   decoded frame is therefore importable in both kinds of session, by every client, in the process that decode happens
   in or in the next one. What the vendor session still cannot do is *export* a dma-buf (`vkGetMemoryFdKHR` of
-  `DMA_BUF` is unsupported), which is why a zink client without kopper has nothing to present with - `xdesk-kopper`
+  `DMA_BUF` is unsupported), which is why a zink client without kopper has nothing to present with - `xdesx-kopper`
   (round 99).
 
 Nothing else. The video driver's behaviour - the bridge as the decoder, KGSL, DRI3, the VPP waiting for the producer's
@@ -292,7 +292,7 @@ fence, one dma-buf write section per frame, Chrome's AV1 OBUs as they come - is 
 SSH, from a systemd unit or from a browser helper processes without any environment decodes the same. The three
 values above are the ones no driver can supply for itself.
 
-## Firefox and VLC (round 28, APK beta.24, xdesk-core 26, Mesa xdesk6)
+## Firefox and VLC (round 28, APK beta.24, xdesx-core 26, Mesa xdesk6)
 
 Two programs that decode video in the guest did not: VLC used software avcodec at 77 % of a core, and Firefox's
 VA-API test failed at startup. Firefox also lost every content process. Three separate causes, one probe each.
@@ -325,7 +325,7 @@ LIBVA_DRIVER_NAME=termuxva ~/cbt/derive-vlc
 ```
 
 (The driver it opens is the system Mesa's, libva's own `dri/termuxva_drv_video.so` - one build of this patch worth
-testing is whatever `xdesk-gpu` installed; there is no private copy to point `XDESX_GPU_DIR` at any more.)
+testing is whatever `xdesx-gpu` installed; there is no private copy to point `XDESX_GPU_DIR` at any more.)
 
 On beta.24's driver it fails at `vaDeriveImage`; with a build of this patch it prints the image as
 `NV12 1920x1080 planes=2 pitches=1920/1920 offsets=0/2088960` and both planes hold the pattern. The EGL import the
@@ -346,7 +346,7 @@ EINVAL on the POSIX shm descriptor and kills itself with that message.
 
 Two answers, both here:
 
-- `MOZ_SHM_NO_SEALS=1` in `xdesk-session` (and `/etc/environment`): Firefox's own switch, it clears `MFD_ALLOW_SEALING`
+- `MOZ_SHM_NO_SEALS=1` in `xdesx-session` (and `/etc/environment`): Firefox's own switch, it clears `MFD_ALLOW_SEALING`
   so no process asks for or expects seals. `shm_open` without seals is what runs, and tabs live. This is what is in
   this release; Firefox itself documents the variable as "opting out of seals for testing". Verified on the phone in
   an SSH shell, which has the same refusals: `MOZ_HEADLESS=1 firefox --headless --screenshot out.png "data:..."` never
@@ -392,7 +392,7 @@ Two things in the log are red herrings and one is real:
 
   ```
   cd /root && DISPLAY=:19 MOZ_GFX_DEBUG=1 /usr/lib/firefox/gfxtest glx 2>&1 | grep -E 'GLX_TEST|DRM_RENDERDEVICE|DRI_DRIVER|RENDERER|VENDOR|MESA_ACCELERATED'
-  DISPLAY=:19 /home/xdesk/cbt/egldev
+  DISPLAY=:19 /home/xdesx/cbt/egldev
   ```
 
   With the rebuilt bundle, `gfxtest glx` records `DRM_RENDERDEVICE /dev/dri/renderD128` and `TEST_TYPE EGL`, and
@@ -400,21 +400,21 @@ Two things in the log are red herrings and one is real:
   `eglCreateContext(ES): (nil) err=0x3009` (`EGL_BAD_MATCH`, the DRI driver's `__DRI_CTX_ERROR_BAD_API`) on the line
   after the config - the step that failed.
 
-### Window titles: "(on xdesk)" on every window
+### Window titles: "(on xdesx)" on every window
 
 The desktop's window manager runs on this side (`tools/xdesx/xfwm`, the Bionic xfwm4 4.20 the app ships), and Burrow
-gives the guest its own nodename from `/etc/hostname` (`xdesk`). Every guest program puts that name in
+gives the guest its own nodename from `/etc/hostname` (`xdesx`). Every guest program puts that name in
 `WM_CLIENT_MACHINE`, and xfwm4 titles a client whose machine differs from *its own* `gethostname()` as remote:
-`name (on xdesk)` on every window (`src/client.c`, `clientCreateTitleName`). Neither name is wrong - the WM is not in
+`name (on xdesx)` on every window (`src/client.c`, `clientCreateTitleName`). Neither name is wrong - the WM is not in
 the guest - so the session tells the WM the guest's name: `session.sh` exports `XDESX_LOCAL_HOSTS` from the guest's
 `/etc/hostname`, and `local-hostname.patch` treats the names in it as local for the title. Only the title:
 `clientTerminate()` still wants the WM's own name before it signals a pid, because a guest pid is not a pid on this
 side. `tools/xdesx/xfwm/hostname-rule.c` is the rule on its own, with its tests.
 
 
-## The one Mesa: the tarball `xdesk-gpu` installs
+## The one Mesa: the tarball `xdesx-gpu` installs
 
-`xdesk-gpu` unpacks one tarball over `/`, and that is the phone's whole GPU stack: Turnip (Vulkan on KGSL), Zink on top
+`xdesx-gpu` unpacks one tarball over `/`, and that is the phone's whole GPU stack: Turnip (Vulkan on KGSL), Zink on top
 of it (the desktop's GL), EGL/GLES, GBM, and gallium-VA with the termux-va bridge (the VA-API driver every program
 decodes with). One source, one patch series, built once, in both kinds of session.
 
@@ -429,7 +429,7 @@ decision for 1.0: one Mesa.
 **Which base.** `b84f02a451` (lfdevs' `mesa-27.0.0-devel-20261025-r2` source) is the base, because it is what the
 published tarball's layout, options and file list are, and it is the newer upstream of the two (their own commits from
 2026-10-25 to 2026-11-07: the KGSL presentation waits, OpenGL capabilities for regular KGSL clients, the termux-va
-housekeeping). The bundle's base `b67039566476` was eight XDesk commits on the older 6f90e92d, and what was in it and
+housekeeping). The bundle's base `b67039566476` was eight xdesx commits on the older 6f90e92d, and what was in it and
 not in upstream is now four patches on `b84f02a451`: `va-bridge-vpp-producer-fence`, `va-bridge-h264-pps-defaults`,
 `va-bridge-av1-obus` and `va-bridge-nv12-single-write`. What is not ported, because upstream already has it or nothing
 uses it: the dma-buf mapping cache (`c385dcf6`, which the bundle's own next commit `b6703956` removed again - the batch
@@ -470,7 +470,7 @@ The list, with types and symlink targets, is `mesa-filelist.txt`. lfdevs' other 
 ### What this tree builds: one series
 
 `linux/hwvideo/build-mesa.sh OUT` does the same thing in an arm64 `ubuntu:26.04` container (= resolute): same commit
-(fetched from XDesk's fork), same dependencies, same meson options, same `DESTDIR` + `tar`, same file list plus the one
+(fetched from xdesx's fork), same dependencies, same meson options, same `DESTDIR` + `tar`, same file list plus the one
 symlink - and this series, `linux/hwvideo/mesa-patches`, applied in the order below (the VA patches build on each
 other; the zink ones are independent):
 
@@ -482,8 +482,8 @@ other; the zink ones are independent):
 | `zink-dmabuf-semaphore-guard.patch` | no call through a NULL `vkImportSemaphoreFdKHR` on a device without `VK_KHR_external_semaphore_fd`: a crash in Chrome and mpv |
 | `zink-timestamp-without-the-gpu.patch` | KGSL cannot read the GPU's timestamp counter, so zink's calibrated call failed once per frame (1101 lines in one 20 s Chrome run of 894 video frames) and returned an uninitialized value: said once now, answered from the host clock |
 | `zink-kms-handle-without-prime.patch` | KGSL has dma-bufs and no GEM handles: no `drmPrimeFDToHandle` per image query, and the query that can answer without one does |
-| `zink-ahb-import.patch` | the vendor driver imports an AHardwareBuffer and not a dma-buf: zink imports one through the fd table libgallium holds (`src/util/xdesk_ahb.c`), and says dma-buf import only where there is no dma-buf import at all |
-| `zink-ahb-session-socket.patch` | ...and the same table one process away: a process that registered a buffer serves it by `(st_dev, st_ino)` on one socket in the session's own directory (`/tmp/.xdesk-ahb-<uid>-<display>/<pid>.sock`), and a process whose table misses asks every server there and receives the buffer as the platform's AHardwareBuffer handle (`AHardwareBuffer_sendHandleToUnixSocket`, through libhybris in both). That is what makes a client that decodes in one process and composites in another work - Firefox's RDD process and its compositor (`ahb-session-test.c` measured the crossing and the import on the phone), and without it the vendor session's Firefox video was a solid green rectangle (round 100, whose opaque-fd import the vendor driver refused: round 102) |
+| `zink-ahb-import.patch` | the vendor driver imports an AHardwareBuffer and not a dma-buf: zink imports one through the fd table libgallium holds (`src/util/xdesx_ahb.c`), and says dma-buf import only where there is no dma-buf import at all |
+| `zink-ahb-session-socket.patch` | ...and the same table one process away: a process that registered a buffer serves it by `(st_dev, st_ino)` on one socket in the session's own directory (`/tmp/.xdesx-ahb-<uid>-<display>/<pid>.sock`), and a process whose table misses asks every server there and receives the buffer as the platform's AHardwareBuffer handle (`AHardwareBuffer_sendHandleToUnixSocket`, through libhybris in both). That is what makes a client that decodes in one process and composites in another work - Firefox's RDD process and its compositor (`ahb-session-test.c` measured the crossing and the import on the phone), and without it the vendor session's Firefox video was a solid green rectangle (round 100, whose opaque-fd import the vendor driver refused: round 102) |
 | `zink-pdev-without-drm-props.patch` | zink's device choice with a render-node fd no Vulkan driver can name (Turnip does not advertise `VK_EXT_physical_device_drm` on KGSL): the screen fell back to llvmpipe, taking `gbm_bo_import` with it |
 | `turnip-external-semaphore-fd.patch` | `VK_KHR_external_semaphore_fd` to every client: zink's dma-buf implicit sync is that extension (SYNC_FD binary semaphores, which KGSL has), and upstream hides it whenever `TERMUX_VA_BRIDGE` is set - which a session used to set for everything, so zink had no implicit sync at all |
 | `va-bridge-screen-x11.patch` | on an X11 display the bridge decodes on its own screen instead of the display driver (DRI3 fd → zink cannot take the bridge's LINEAR dma-buf; Chrome's `PixmapFromBuffer` refused every frame, mpv died in the same export) |
@@ -501,17 +501,17 @@ other; the zink ones are independent):
 `linux-apt.yml`'s job `system-mesa` builds it and fails if the file list is not the one above
 (`linux/hwvideo/check-mesa-filelist.sh`, run in the same container), and the build itself refuses a libgallium without
 OpenGL ES or one that does not read `/usr/share/drirc.d`. It then uploads `mesa` (the tarball, `sha256sums.txt` and
-`packages.txt`) as the artifact `xdesk-mesa`. It is not a release: publishing is the owner's.
+`packages.txt`) as the artifact `xdesx-mesa`. It is not a release: publishing is the owner's.
 
 ### What the tarball needs, and who installs it
 
 The tarball is `meson install`'s output, not a `.deb`: dpkg does not know a single thing about it, so a system that
-gets it through `xdesk-gpu` gets none of the libraries its files link against either. `libgallium-27.0.0-devel.so`
-NEEDs `libLLVM.so.22.1`, the phone's Ubuntu had `libllvm21`, and from xdesk-core 19 on every GL client failed with
+gets it through `xdesx-gpu` gets none of the libraries its files link against either. `libgallium-27.0.0-devel.so`
+NEEDs `libLLVM.so.22.1`, the phone's Ubuntu had `libllvm21`, and from xdesx-core 19 on every GL client failed with
 "couldn't get an RGB, Double-buffered visual" until `libllvm22` was installed by hand — the container CI ran in got the
 newest Ubuntu packages, so it never saw it.
 
-`xdesk-core` is what carries them, in its `Depends`, and the list is derived rather than written by hand
+`xdesx-core` is what carries them, in its `Depends`, and the list is derived rather than written by hand
 (`linux/hwvideo/mesa-needs-packages.sh`): every ELF file in the tarball → its `DT_NEEDED` sonames → the ones the
 tarball does not carry itself → `dpkg -S` for the package that owns each. It runs where the tarball was built
 (`build-mesa.sh`, in the same container, which is the only place `dpkg -S` can name those packages) and writes
@@ -520,10 +520,10 @@ Mesa links libLLVM 21, a different soname — and the rest happened to be instal
 desktop's own packages. "Happened to be there" is what a `Depends` is for replacing.
 
 Two checks keep it that way: `linux-apt.yml`'s `packages` job runs `linux/hwvideo/check-mesa-depends.sh` against the
-`packages.txt` of the artifact it downloads and fails when `xdesk-core`'s `Depends` is missing one of them, and
-`test-xdesk-core.sh` purges `libllvm22` first in its "old image" run (that is the phone's image), requires xdesk-core's
-install to bring it back, requires `xdesk-gpu` to leave nothing of the tarball with a library it cannot load (`ldd`),
-and `xdesk-gpu` itself says on stderr when something it just unpacked cannot load.
+`packages.txt` of the artifact it downloads and fails when `xdesx-core`'s `Depends` is missing one of them, and
+`test-xdesx-core.sh` purges `libllvm22` first in its "old image" run (that is the phone's image), requires xdesx-core's
+install to bring it back, requires `xdesx-gpu` to leave nothing of the tarball with a library it cannot load (`ldd`),
+and `xdesx-gpu` itself says on stderr when something it just unpacked cannot load.
 
 ### Implicit sync on the dma-bufs
 
@@ -557,35 +557,35 @@ mpv --hwdec=vaapi --vo=gpu clip1080p.mp4 2>&1 | grep -c 'no dma-buf implicit syn
 
 ### Publishing it (the owner)
 
-The artifact has to be a release before the package that names it ships, because `xdesk-gpu` with `MESA_SHA=PENDING`
-installs no Mesa at all - a system that got xdesk-core 27 before the release would draw with Ubuntu's Mesa, which
+The artifact has to be a release before the package that names it ships, because `xdesx-gpu` with `MESA_SHA=PENDING`
+installs no Mesa at all - a system that got xdesx-core 27 before the release would draw with Ubuntu's Mesa, which
 cannot drive an Adreno (no KGSL). The one Mesa is also where the VA-API names come from now (dri/termuxva_drv_video.so,
 dri/kgsl_drv_video.so): on the tarball up to xdesk6 they are the package's own files, so the package that drops them
 (27) must not be installed before xdesk7 is published.
 
 1. Run the workflow on the branch: Actions → *Built-in Linux packages* → *Run workflow* (`workflow_dispatch`), job
-   `system-mesa`. Download the artifact `xdesk-mesa`; it holds
+   `system-mesa`. Download the artifact `xdesx-mesa`; it holds
    `mesa-for-android-container_27.0.0-devel-20261025-r2-xdesk7_ubuntu_resolute_arm64.tar.gz`, `sha256sums.txt` and
    `packages.txt`.
    (Or build it by hand: `docker run --rm --platform linux/arm64 -v "$PWD:/src" ubuntu:26.04 sh
    /src/linux/hwvideo/build-mesa.sh /src/mesa`.)
-2. `sha256sum -c` the tarball against the `sha256sums.txt` in the artifact; that hash goes into `xdesk-gpu` below.
+2. `sha256sum -c` the tarball against the `sha256sums.txt` in the artifact; that hash goes into `xdesx-gpu` below.
 3. In `n2ray/mesa-for-android-container`, create a release tagged `xdesk-mesa-2026-12-09-b84f02a451-xdesk7` and
-   upload the tarball and `sha256sums.txt`. Assets must be public; `xdesk-gpu` downloads them without credentials.
-4. Replace `MESA_SHA` in `linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu` with that hash and commit - together with
-   `MESA_ID` and `MESA_URL`, which still name xdesk6 (`xdesk-gpu` refuses a release whose hash does not match). The
+   upload the tarball and `sha256sums.txt`. Assets must be public; `xdesx-gpu` downloads them without credentials.
+4. Replace `MESA_SHA` in `linux/packages/xdesx-core/usr/lib/xdesx/xdesx-gpu` with that hash and commit - together with
+   `MESA_ID` and `MESA_URL`, which still name xdesk6 (`xdesx-gpu` refuses a release whose hash does not match). The
    `linux-apt` test skips the Mesa assertions while it says PENDING and exercises them once it does not
-   (`test-xdesk-core.sh`, `mesa_published`).
-5. Only then publish xdesk-core 27 (the repository, and an app whose `NEED` is 27). Its `Depends` is what installs the
+   (`test-xdesx-core.sh`, `mesa_published`).
+5. Only then publish xdesx-core 27 (the repository, and an app whose `NEED` is 27). Its `Depends` is what installs the
    tarball's own libraries: the `packages.txt` in the artifact is the list the `packages` job checks it against, so a
    new build that needs a new package fails CI instead of the phone. The image build fails on purpose
    until then: `linux/build-rootfs.sh` checks that the installed Turnip is the phone's (`/dev/kgsl-3d0` in
    `libvulkan_freedreno.so`), and with no Mesa installed that is Ubuntu's.
-6. Check on a phone: `/usr/lib/xdesk/xdesk-gpu` prints `xdesk-gpu: 2026-12-09-b84f02a451-xdesk7`,
-   `/var/lib/xdesk/gpu` names it, and `linux/hwvideo/phone-check.sh` and `linux/check/display-check.sh` pass.
+6. Check on a phone: `/usr/lib/xdesx/xdesx-gpu` prints `xdesx-gpu: 2026-12-09-b84f02a451-xdesk7`,
+   `/var/lib/xdesx/gpu` names it, and `linux/hwvideo/phone-check.sh` and `linux/check/display-check.sh` pass.
 
 A rebuild never reproduces the same bytes (the tarball carries `meson install`'s timestamps), so the hash in
-`xdesk-gpu` is the one from the artifact that was uploaded, not one this tree can compute again. Change the source
+`xdesx-gpu` is the one from the artifact that was uploaded, not one this tree can compute again. Change the source
 commit, the options or the patch list and it is a new build: `REVISION` (the `-xdesk7` in the name), `MESA_ID`,
 `MESA_URL` and `MESA_SHA` change together.
 
@@ -695,11 +695,11 @@ external-format route exists on this driver — whether it is worth zink's cost 
 the probe gives is about the driver, not about zink.
 
 What phase 1 does with that, in three pieces (all in `linux/hwvideo`: the patches are in `mesa-patches`, the table in
-`util/xdesk_ahb.c` of the same libgallium):
+`util/xdesx_ahb.c` of the same libgallium):
 
 | Piece | Where | What it is |
 |---|---|---|
-| the table | `zink-ahb-import.patch` (`src/util/xdesk_ahb.c`) | `(st_dev, st_ino)` of an fd → the AHardwareBuffer it belongs to. A static table in libgallium, because a session runs one libgallium and both ends - the VA bridge and zink - are in it |
+| the table | `zink-ahb-import.patch` (`src/util/xdesx_ahb.c`) | `(st_dev, st_ino)` of an fd → the AHardwareBuffer it belongs to. A static table in libgallium, because a session runs one libgallium and both ends - the VA bridge and zink - are in it |
 | the producer | `va-bridge-ahb-rgb.patch` (`tva_bridge.c`) | in a vendor session, Chrome's `VA_RT_FORMAT_RGB32` surfaces are allocated with `AHardwareBuffer_allocate`, imported into the bridge's own freedreno screen as before, and registered in that table. The export does not change: KGSL hands back a dup of the same dma-buf, so the fd Chrome gets over DRI3 *is* the AHB's, with the allocator's stride |
 | the consumer | `zink-ahb-import.patch` (`zink_resource.c`, `zink_screen.c`) | `zink_resource_from_handle` imports an fd found in the table with `VkImportAndroidHardwareBufferInfoANDROID`; `caps.dmabuf` reports `DRM_PRIME_CAP_IMPORT` (never export) where the screen has the AHB extension and no `VK_EXT_external_memory_dma_buf`. That one word is what makes `dri2_from_dma_bufs`, EGL's `EGL_EXT_image_dma_buf_import` and `gbm_bo_import` reach zink instead of refusing first |
 
@@ -708,7 +708,7 @@ impossible: allocating an AHB needs libhybris and `/system`, which only a vendor
 returns before those exports for a plain session, and the managed SSH session does not see `/system` at all), and
 libhybris' constructor `exit(1)`s when it cannot find its linker. So the gate is three things at once — `XDESX_AHB_WSI=1`
 (the vendor branch's own switch), `HYBRIS_LINKER_DIR`, and `/system/lib64/libnativewindow.so` — and a Turnip session
-takes none of the new code: its dma-buf import already works and its frames stay dma-heap buffers. `XDESK_VA_AHB=0`
+takes none of the new code: its dma-buf import already works and its frames stay dma-heap buffers. `XDESX_VA_AHB=0`
 or `=1` overrides the gate, which is also how the A/B below is run from one binary.
 
 ### What has to be rebuilt and published
@@ -716,18 +716,18 @@ or `=1` overrides the gate, which is also how the A/B below is run from one bina
 Since round 30 this is one build: `sh linux/hwvideo/build-mesa.sh out` (pin `b84f02a451`, the one series; the AHB
 patches `va-bridge-ahb-rgb`/`-nv12` and `zink-ahb-import` are in it, and the fd table is inside the libgallium it
 builds), then the release, then `MESA_ID`/`MESA_URL`/`MESA_SHA` in
-`linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu` (the README section above says how). And `linux/build-debs.sh` for
-xdesk-core, whose version and the app's `NEED` rise together (`xdesk-update`). Nothing of the table is a package file
-any more: an xdesk-core that still installs `libxdesk-ahbfd.so` installs a file nothing loads.
+`linux/packages/xdesx-core/usr/lib/xdesx/xdesx-gpu` (the README section above says how). And `linux/build-debs.sh` for
+xdesx-core, whose version and the app's `NEED` rise together (`xdesx-update`). Nothing of the table is a package file
+any more: an xdesx-core that still installs `libxdesx-ahbfd.so` installs a file nothing loads.
 
 What is verified so far, and what is not: the one series applies in order on `b84f02a451` (`build-mesa.sh` does it, and
 refuses a patch that does not), the whole libgallium - zink, the VA bridge, freedreno - compiles and links with
 `meson setup` + lfdevs' own options on Ubuntu 26.04.1 arm64.
 
-Then it ran on the phone (APK beta.19, xdesk-core 22, Mesa xdesk3, vendor session), and the numbers are the frame's,
+Then it ran on the phone (APK beta.19, xdesx-core 22, Mesa xdesk3, vendor session), and the numbers are the frame's,
 not the build's: plain Chrome, all four streams decoding in hardware, 6 of 893 frames dropped (0.67 %), 56 % of one
 core for the whole browser, GPU process alive, picture smooth to the owner's eye. The A/B on the same binaries with
-`XDESK_VA_AHB=0` gives a black picture and a dead GPU process, which is what that driver does with a dma-heap fd it
+`XDESX_VA_AHB=0` gives a black picture and a dead GPU process, which is what that driver does with a dma-heap fd it
 cannot import — so the route is what is being measured, not something else. 17 `tva: the resource's dma-buf is not the
 AHardwareBuffer's fd …` lines appeared, one per surface: they were a false alarm (see the note below the list), not a
 second export. mpv in that session still falls back to software decoding, which is the phase-2 item below.
@@ -742,7 +742,7 @@ DMD_VA_LOG=1 DMD_VA_PROBE=1 linux/hwvideo/hwvideo-debug.sh       # one Chrome ru
 adb logcat -d | grep -E 'AHardwareBuffer|dma-buf|LorieNative'    # the app side, read-only
 
 # the same binary, the other path: no AHB, the dma-heap buffer of today
-XDESK_VA_AHB=0 linux/hwvideo/chrome-drop.sh
+XDESX_VA_AHB=0 linux/hwvideo/chrome-drop.sh
 # and with it (the default in a vendor session)
 linux/hwvideo/chrome-drop.sh
 ```
@@ -759,7 +759,7 @@ What to look for, in this order:
   frame) at zero, and the `OzoneImageBacking` "incompatible" line at zero with it.
 - `tva-dri from_dma_bufs fourcc=0x34325241 … ok` (AR24) followed by the texture bind, in `DMD_VA_LOG`.
 - `chrome-drop.sh`'s numbers against the Turnip baseline (`droppedVideoFrames` 0.3-0.6 %, browser < 1 % of a core):
-  what is being measured is whether the import is now GPU-side, not a copy. The A/B is `XDESK_VA_AHB=0` vs default on
+  what is being measured is whether the import is now GPU-side, not a copy. The A/B is `XDESX_VA_AHB=0` vs default on
   the same binaries — same Chrome, same driver, only the buffer.
 - no GPU-process restart in the run (`chrome-drop.sh` says if the GPU process died).
 
@@ -775,7 +775,7 @@ surface, not per frame — and it is a false alarm. The check behind it was `os_
 to answer are `fcntl(F_DUPFD_QUERY)` and `kcmp(KCMP_FILE)`; on this kernel both are missing, measured in the guest with
 a three-line probe: `fcntl(F_DUPFD_QUERY) = -1 errno=22 (Invalid argument)` and `kcmp(KCMP_FILE) = -1 errno=38
 (Function not implemented)`. It therefore called every surface different, whatever the fds were. What the two fds
-actually are, the table itself says: `xdesk-ahb: register … ino=683199` twice per surface, the second time for the
+actually are, the table itself says: `xdesx-ahb: register … ino=683199` twice per surface, the second time for the
 *exported* fd, with the same `(dev, ino)` — one dma-buf object, exactly the contract the route is built on. The
 producer now compares `fstat`'s `st_dev`/`st_ino` (the table's own key) and only says the line, once, when they really
 differ; `va-bridge-ahb-rgb.patch` carries it, so the quenched version needs the bundle and xdesk3 rebuilt like any
@@ -824,16 +824,16 @@ freedreno resources as before, so its input is unchanged in kind — only the me
 dma-heap). A Turnip session never enters the function (`tva_ahb_output_enabled()` is false: no `XDESX_AHB_WSI`, no
 `/system`), and there the one-dma-buf contiguous NV12 path is what mpv has always used. **zink needs no change at all** —
 the R8/R8G8 images go through `create_image_ahb` exactly as BGRA does — and **the registry ABI is unchanged**, so
-xdesk-core does not need a new version for this (`NEED` stays 22).
+xdesx-core does not need a new version for this (`NEED` stays 22).
 
-`XDESK_VA_AHB_NV12=0` keeps the old dma-heap path in a vendor session, which is the A/B for the run below.
+`XDESX_VA_AHB_NV12=0` keeps the old dma-heap path in a vendor session, which is the A/B for the run below.
 
 ### What to rebuild, in order
 
 1. **The one Mesa** — `sh linux/hwvideo/build-mesa.sh out` (the series carries `va-bridge-ahb-nv12`), then the release,
-   then `MESA_ID`/`MESA_URL`/`MESA_SHA` in `linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu`. It is the VA bridge and
+   then `MESA_ID`/`MESA_URL`/`MESA_SHA` in `linux/packages/xdesx-core/usr/lib/xdesx/xdesx-gpu`. It is the VA bridge and
    the zink that imports its buffers in one build, in both kinds of session - which is what the one Mesa is for.
-2. **xdesk-core — no new version.** The table's ABI and the DSO are untouched; 26 is still right.
+2. **xdesx-core — no new version.** The table's ABI and the DSO are untouched; 26 is still right.
 
 The series was compile-checked after the change: `build-mesa.sh` applies it to `b84f02a451` in order, and
 `libgallium-27.0.0-devel.so` (zink, the VA bridge, freedreno) compiles and links from it with `-Wall -Wextra` and no
@@ -866,7 +866,7 @@ What a PASS looks like: `Using hardware decoding (vaapi)`, `Using EGL dmabuf int
 two registrations per surface and no `is not an AHardwareBuffer` line from zink. Then the A/B on the same binaries:
 
 ```
-XDESK_VA_AHB_NV12=0 mpv --hwdec=vaapi ...        # the dma-heap planes: zink refuses them, mpv reports the fallback
+XDESX_VA_AHB_NV12=0 mpv --hwdec=vaapi ...        # the dma-heap planes: zink refuses them, mpv reports the fallback
 ```
 
 and the regressions: `linux/hwvideo/phone-check.sh` in the same session (Chrome's numbers unchanged — 0.3-0.7 % dropped,
@@ -891,7 +891,7 @@ Chrome unchanged). `adb logcat -d | grep -E 'AHardwareBuffer|dma-buf'` should sh
 
 ## Chrome's GPU process: ANGLE's Qualcomm path, and the session that keeps it off
 
-`linux/hwvideo/phone-check.sh` d) in a vendor session, on beta.20 / xdesk-core 23 / Mesa xdesk4, decoded all four
+`linux/hwvideo/phone-check.sh` d) in a vendor session, on beta.20 / xdesx-core 23 / Mesa xdesk4, decoded all four
 streams in hardware and imported the frames from AHBs — and the GPU process died three times in that one run:
 
 ```
@@ -934,7 +934,7 @@ issue 431097618). And the classification is not only the GL strings:
   (QUALCOMM_PROPRIETARY))"`, which matches none of them: `QUALCOMM` is upper case there.
 - On anything but Android it then calls `angle::GetSystemInfo()` and, when the strings named no vendor, takes the
   vendor id of the active GPU from there. Chrome's build gets that scan from libpci — the same `/sys/bus/pci` tree that
-  `libpci3` is in xdesk-core's `Depends` for — and the device XDesk presents is `5143:0001`, so ANGLE gets 0x5143:
+  `libpci3` is in xdesx-core's `Depends` for — and the device xdesx presents is `5143:0001`, so ANGLE gets 0x5143:
   Qualcomm.
 
 So ANGLE decides "Qualcomm's own driver" about a GPU whose GL driver is Mesa - which it also knows: `isMesa` stays true,
@@ -942,7 +942,7 @@ and every other Qualcomm workaround in that file is gated `!isMesa && isQualcomm
 one is not gated, and that missing `!isMesa` is the whole defect.
 
 **What is done about it.** The session says so, once, for every Chromium-based program at the same time
-(`xdesk-session`):
+(`xdesx-session`):
 
 ```
 export ANGLE_FEATURE_OVERRIDES_DISABLED=explicitFragmentLocations
@@ -970,7 +970,7 @@ dl.google.com's arm64 repository) — on a page that draws canvas blend modes:
 
 The classification alone is the trigger and the session's variable is the whole fix: same Mesa, same page, same Chrome,
 only the feature's state differs. The second row is what Steam's webhelper does in a vendor session today; the third is
-what the desktop does with the export in `xdesk-session`. (The VM's GL driver is llvmpipe, so the classification is made
+what the desktop does with the export in `xdesx-session`. (The VM's GL driver is llvmpipe, so the classification is made
 with a per-process drirc directory, `DRIRC_CONFIGDIR`; on the phone it comes from the PCI identity.)
 
 **What does not work.** Letting the API's index win over a location declared in the shader would accept the program, but
@@ -986,9 +986,9 @@ instead. Both were measured in that VM.
 
 1. **The one Mesa** — `sh linux/hwvideo/build-mesa.sh out` (pin `b84f02a451`, the one series) changes only by the
    deleted entry, and is xdesk17 because the tarball no longer carries a Chromium-only drirc spelling. Then the
-   release, then `MESA_ID`/`MESA_URL`/`MESA_SHA` in `linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu`.
-2. **The APK** — `xdesk-session` is an asset of it and the export above lives there; nothing else in the APK changes.
-3. **xdesk-core** — nothing of its own; a `MESA_ID` bump is Claude's, once per beta.
+   release, then `MESA_ID`/`MESA_URL`/`MESA_SHA` in `linux/packages/xdesx-core/usr/lib/xdesx/xdesx-gpu`.
+2. **The APK** — `xdesx-session` is an asset of it and the export above lives there; nothing else in the APK changes.
+3. **xdesx-core** — nothing of its own; a `MESA_ID` bump is Claude's, once per beta.
 
 The series was applied in order on `b84f02a451` and compiled in the 26.04 arm64 VM (`build-mesa.sh`:
 `libgallium-27.0.0-devel.so` and `termuxva_drv_video.so` build, and the tarball's file list matches
@@ -1056,7 +1056,7 @@ both — so there is no evidence here that the vendor zink path claims a capabil
 **xdesk19** is this series with the refusal made speakable: `program-binary-says-why` writes the reason into the
 program's info log, so the next occurrence reads `Program link or binary loading failed: the program binary was
 serialized by a different driver or Mesa build and cannot be loaded` instead of a line that names neither the driver
-nor the cache. Nothing in Mesa's behaviour changes; `needs xdesk-core bump` for `MESA_ID`/`MESA_URL`/`MESA_SHA`.
+nor the cache. Nothing in Mesa's behaviour changes; `needs xdesx-core bump` for `MESA_ID`/`MESA_URL`/`MESA_SHA`.
 
 ## A vendor session's black window: zink without kopper cannot present (round 99, xdesk20)
 
@@ -1095,8 +1095,8 @@ session has no dma-buf.
 
 **The fix is not a Steam flag.** `LIBGL_KOPPER_DISABLE` is a client's opinion about a presentation path, and a client
 cannot see that on this stack it means no picture. So the session states the platform's requirement —
-`XDESX_KOPPER=1`, set by `xdesk-session` in a vendor session — and Mesa honours it over the client's variable, once,
-with a line naming what it overrode (`xdesk-kopper`: `util/xdesk_kopper.c`, one predicate behind the four call sites).
+`XDESX_KOPPER=1`, set by `xdesx-session` in a vendor session — and Mesa honours it over the client's variable, once,
+with a line naming what it overrode (`xdesx-kopper`: `util/xdesx_kopper.c`, one predicate behind the four call sites).
 Kopper is the path Chrome, `glxgears` and every other client of the session already take, and the vendor driver's
 swapchain is the WSI layer's AHardwareBuffer route this file documents in rounds 85-89. A Turnip session exports
 dma-bufs, needs nothing, and leaves the variable alone.
@@ -1116,8 +1116,8 @@ Every Steam step keeps round 98's owner prompt (look at the window, `y`/`n`) and
 own pixels *and* the same rectangle of the root, and now also saves the webhelper's stderr beside them and counts the
 `ZINK:`/`DRI3:` lines in it — the channel that said nothing in the vendor session and everything in the Turnip one.
 
-**xdesk20** is xdesk19 plus `xdesk-kopper`; the session asset change (`XDESX_KOPPER=1`) is in the APK.
-`needs xdesk-core bump` for `MESA_ID`/`MESA_URL`/`MESA_SHA`.
+**xdesk20** is xdesk19 plus `xdesx-kopper`; the session asset change (`XDESX_KOPPER=1`) is in the APK.
+`needs xdesx-core bump` for `MESA_ID`/`MESA_URL`/`MESA_SHA`.
 
 ## The render node zink cannot name: a Turnip session's GL (round 26, xdesk6)
 
@@ -1176,14 +1176,14 @@ session is unaffected: its `vendor.json` names one ICD, so its one device is cho
 
 1. **The one Mesa** — `sh linux/hwvideo/build-mesa.sh out` (pin `b84f02a451`, the series carries
    `zink-pdev-without-drm-props`), then the release, then `MESA_ID`/`MESA_URL`/`MESA_SHA` in
-   `linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu`. This is the whole fix: a Turnip session's GL is the system
-   libgallium, and `xdesk-gpu` unpacks it for every session.
-2. **xdesk-core 25** — the Mesa pin in `xdesk-gpu` and the app's `NEED` (`xdesk-update`).
+   `linux/packages/xdesx-core/usr/lib/xdesx/xdesx-gpu`. This is the whole fix: a Turnip session's GL is the system
+   libgallium, and `xdesx-gpu` unpacks it for every session.
+2. **xdesx-core 25** — the Mesa pin in `xdesx-gpu` and the app's `NEED` (`xdesx-update`).
 3. **The APK — not for this.** A vendor session's GL is the same system Mesa now; nothing of this is in the bundle.
 
 The xdesk6 tarball this tree built (`sha256 8bb811bf…107e0cde`) applied all fourteen patches of the round to
 `b84f02a451`, kept lfdevs' shape exactly (`check-mesa-filelist.sh`: 90 entries, the same list) and needed no new package
-(`mesa-needs-packages.sh`: the 24, all already in xdesk-core's `Depends`). The decision itself was also run as a
+(`mesa-needs-packages.sh`: the 24, all already in xdesx-core's `Depends`). The decision itself was also run as a
 table, outside Mesa, on the six shapes that matter — two Turnips and lavapipe, one manifest, lavapipe alone (still an
 error: no GPU to take), two *different* GPUs (still an error), the vendor ICD alone, and the CPU device first.
 
@@ -1269,23 +1269,23 @@ session. A Turnip session's zink has real dma-buf import and takes the copy as i
 `burrow.lock` now pins `c8c6706` (the reopen of `/proc/self/fd/N` as a `dup()`, one commit on the previous pin) with
 the sha256 a build in the lock's documented environment produces (`cd350b9f…`, verified byte for byte from two fresh
 checkouts in an Ubuntu 24.04.5 arm64 VM with clang/LLD 18.1.3). With that runtime Firefox's memfd test passes, so
-`xdesk-session` no longer exports `MOZ_SHM_NO_SEALS` and `xdesk-core`'s postinst no longer writes it - and removes the
+`xdesx-session` no longer exports `MOZ_SHM_NO_SEALS` and `xdesx-core`'s postinst no longer writes it - and removes the
 line from `/etc/environment` on a system upgraded from the package that did (nothing per application).
 
 ### What to rebuild, and what to run in the desktop
 
 1. **The one Mesa (xdesk7)** (A's GLES, B's derive and the four patches the bundle had): `sh linux/hwvideo/build-mesa.sh
    out`, then the release, then `MESA_ID`/`MESA_URL`/`MESA_SHA` in
-   `linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu` (the owner's step). One build serves GL, GLES, GBM, Turnip and
+   `linux/packages/xdesx-core/usr/lib/xdesx/xdesx-gpu` (the owner's step). One build serves GL, GLES, GBM, Turnip and
    VA-API in both sessions; nothing of it is in the APK any more.
 2. **The APK** (C's runtime): `burrow.lock` is read by the release workflow's `burrow-runtime` job, so the same APK
    carries the fixed runtime. Its GPU bundle is now only the vendor Vulkan runtime.
-3. **xdesk-core 27** (C's `/etc/environment`, and the VA names that come from the tarball now): a new package version,
+3. **xdesx-core 27** (C's `/etc/environment`, and the VA names that come from the tarball now): a new package version,
    because the postinst changed.
 
 The one series applies in order on `b84f02a451` (nineteen patches) and `libgallium-27.0.0-devel.so` builds in an Ubuntu
 26.04 arm64 VM with `build-mesa.sh`'s own configuration. `REVISION` is `xdesk7`: a tarball whose patch list differs
-from xdesk6's must not carry xdesk6's name (`xdesk-gpu` refuses a hash that does not match, and a rebuild never
+from xdesk6's must not carry xdesk6's name (`xdesx-gpu` refuses a hash that does not match, and a rebuild never
 reproduces the bytes).
 
 In the desktop's own terminal (vendor session):
@@ -1295,7 +1295,7 @@ In the desktop's own terminal (vendor session):
 #    eglCreateContext(ES): (nil) err=0x3009 before a build without GLES
 cd /root && DISPLAY=:19 MOZ_GFX_DEBUG=1 /usr/lib/firefox/gfxtest glx 2>&1 | tee /tmp/ffglx.txt >/dev/null
 grep -E 'GLX_TEST|TEST_TYPE|DRM_RENDERDEVICE|DRI_DRIVER|RENDERER|VENDOR|MESA_ACCELERATED' /tmp/ffglx.txt
-DISPLAY=:19 /home/xdesk/cbt/egldev | grep -E 'eglChooseConfig|eglCreateContext|eglMakeCurrent|EGL_DRM|drmGetDevices2'
+DISPLAY=:19 /home/xdesx/cbt/egldev | grep -E 'eglChooseConfig|eglCreateContext|eglMakeCurrent|EGL_DRM|drmGetDevices2'
 
 # ...and the VA-API test the same process then runs against that path (must be TRUE)
 DISPLAY=:19 /usr/lib/firefox/gfxtest vaapi -d /dev/dri/renderD128   # VAAPI_SUPPORTED TRUE
@@ -1308,7 +1308,7 @@ grep -E 'derived image copy|vaDeriveImage|glconv_vaapi_x11|Using hardware decodi
 LIBVA_DRIVER_NAME=termuxva ~/cbt/derive-vlc    # NV12 ... offsets=0/<aligned>
 
 # C. Firefox with no MOZ_SHM_NO_SEALS anywhere (the APK carries the fixed runtime):
-grep -c '^MOZ_SHM_NO_SEALS=' /etc/environment                  # 0 after xdesk-core's postinst has run
+grep -c '^MOZ_SHM_NO_SEALS=' /etc/environment                  # 0 after xdesx-core's postinst has run
 firefox https://example.com & sleep 20; pgrep -c -f 'firefox.*contentproc'   # content processes alive
 ```
 
@@ -1320,7 +1320,7 @@ all.
 
 ## Round 30: one Mesa (1.0's structural change)
 
-The one Mesa exists. There is no second build of Mesa anywhere in the system: `xdesk-gpu` unpacks lfdevs' tarball,
+The one Mesa exists. There is no second build of Mesa anywhere in the system: `xdesx-gpu` unpacks lfdevs' tarball,
 rebuilt here with one patch series, and that tarball is the GL, EGL/GLES, GBM, Vulkan (Turnip) and VA-API driver of
 both kinds of session. What went, and what replaced it:
 
@@ -1329,13 +1329,13 @@ both kinds of session. What went, and what replaced it:
 | `linux/chrome-zink/external-video/build-backend.sh`: the APK bundle's own Mesa (`b67039566476` + 13 patches), a `cp --reflink` of it at `graphics/libgallium-27.0.0-devel.so` as a vendor session's GL | nothing: a vendor session's GL is the system libgallium, like every session's |
 | the same DSO as `video/backend/termuxva_drv_video.so`, the VA driver of every session | `dri/termuxva_drv_video.so` and `dri/kgsl_drv_video.so`, the tarball's symlinks into its libgallium |
 | `linux/hwvideo/va-facade.cc`, a DSO that opened the bundle's gallium `RTLD_LOCAL` so two libgalliums' symbols never met | nothing: one libgallium, so there is nothing to isolate |
-| `xdesk-gpu` unpacking the tarball with `--exclude` of libva's two names, and xdesk-core's postinst/trigger putting its own copies back | the tarball unpacks whole; libva's names are its symlinks |
-| `. xdesx-gpu-env video` in a Turnip session, `XDESX_GPU_DIR` in `xdesk-session`/`xdesk-sshd`/`xdesx-gpu-run`, the bundle's `graphics/` in `LD_LIBRARY_PATH` | nothing: no session unpacks the bundle for Mesa, and `LD_LIBRARY_PATH` names `deps/` only (libhybris, for the vendor ICD) |
+| `xdesx-gpu` unpacking the tarball with `--exclude` of libva's two names, and xdesx-core's postinst/trigger putting its own copies back | the tarball unpacks whole; libva's names are its symlinks |
+| `. xdesx-gpu-env video` in a Turnip session, `XDESX_GPU_DIR` in `xdesx-session`/`xdesx-sshd`/`xdesx-gpu-run`, the bundle's `graphics/` in `LD_LIBRARY_PATH` | nothing: no session unpacks the bundle for Mesa, and `LD_LIBRARY_PATH` names `deps/` only (libhybris, for the vendor ICD) |
 | `linux/chrome-zink/build-kopper.sh` building a private GLX into the bundle's `glx/` (nothing loaded it) | nothing: the system libGLX_mesa does zink in both sessions |
 | two pinned Mesa sources (`b84f02a451`, `b67039566476`) and two patch lists | `b84f02a451` and `linux/hwvideo/mesa-patches`, in the order `build-mesa.sh` applies them |
 
 What the APK's GPU bundle still is: the vendor Vulkan runtime - the Qualcomm ICD manifest, libhybris, and the
-`VK_LAYER_window_system_integration` WSI layer that presents it on XDesk's X server (`linux/vendor-wsi`). A vendor
+`VK_LAYER_window_system_integration` WSI layer that presents it on xdesx's X server (`linux/vendor-wsi`). A vendor
 session sources `xdesx-gpu-env` for those; a Turnip session sources nothing.
 
 Why the base is `b84f02a451`, which of the bundle's commits came over as patches and which did not: "The one Mesa",
@@ -1355,7 +1355,7 @@ round 30's "copy the planes into one dma-heap dma-buf" produced an image whose i
 
 The driver now answers that question itself, before any import: `tva_bridge_contiguous_copy()` refuses on a session
 whose GL is zink over the vendor ICD (`tva_ahb_gl_session()`, i.e. `XDESX_AHB_WSI` + the hybris linker - the same gate
-that makes the surfaces AHBs, and *not* `XDESK_VA_AHB`, which is a test's switch for what the frames are). It says so
+that makes the surfaces AHBs, and *not* `XDESX_VA_AHB`, which is a test's switch for what the frames are). It says so
 once - `tva: vaDeriveImage: this session's GL imports AHardwareBuffers only, and a derived image is one dma-buf with
 its planes at offsets in it: no image is derived` - and `vaDeriveImage()` answers `OPERATION_FAILED`, which is VLC's
 own clean fallback path: it drops the converter and plays the file without a failed import in the middle. The surface's
@@ -1430,7 +1430,7 @@ Beta.26's display-check h) failed in both sessions with nothing after the colon,
   function, `gfxtest_pairs`, for both probes), prints the codec mask, and on failure prints gfxtest's own log - which
   `vaapitest` writes through `log()`, output that only appears with `MOZ_GFX_DEBUG=1`, so the reason (`vaInitialize
   failed N`, the driver's error) is part of the FAIL now.
-- **Why SSH and the desktop differed was the environment, and it should not have.** Every switch `xdesk-session`
+- **Why SSH and the desktop differed was the environment, and it should not have.** Every switch `xdesx-session`
   exported for the driver was a property of this device: the bridge is the decoder libva's driver has here, the GPU is
   KGSL, the X server answers DRI3, the VPP has to wait for the producer's fence, a spaced NV12 surface is one dma-buf,
   and Chrome's AV1 OBUs are what the daemon decodes. `va-bridge-defaults.patch` makes each one the driver's default and
@@ -1448,9 +1448,9 @@ env -u LIBVA_DRIVER_NAME -u TERMUX_VA_BRIDGE -u TERMUX_VA_GPU_BACKEND \
 #   MESA_LOADER_DRIVER_OVERRIDE=zink - what the desktop gets either way
 ```
 
-`xdesk-session` still exports two things, and only two: `LIBVA_DRIVER_NAME=termuxva` (libva takes its driver's name from
+`xdesx-session` still exports two things, and only two: `LIBVA_DRIVER_NAME=termuxva` (libva takes its driver's name from
 its display, and an X display has none to give - the X11 path is what mpv, VLC and GStreamer use) and
-`MOZ_SHM_NO_SEALS` for Firefox. `MOZ_DRM_DEVICE=/dev/kgsl-3d0` is gone from the session and from xdesk-core's
+`MOZ_SHM_NO_SEALS` for Firefox. `MOZ_DRM_DEVICE=/dev/kgsl-3d0` is gone from the session and from xdesx-core's
 `/etc/environment`: glxtest records the render node from the EGL device (`/dev/dri/renderD128`, in beta.26's own log,
 with the override set), and that is the device Firefox's `DMABufDevice` and decoder should use - the override could only
 name the same node a second way.
@@ -1548,9 +1548,9 @@ M=~/cbt/r44/m/usr/lib/aarch64-linux-gnu; LD_LIBRARY_PATH=$M LIBGL_DRIVERS_PATH=$
 1. **The one Mesa (xdesk10)** - `sh linux/hwvideo/build-mesa.sh out`: 21 patches on `b84f02a451`, 91 entries
    (`check-mesa-filelist.sh`), the same 24 packages (`packages.txt`). The tarball built for this round is
    `sha256 e250d414792d9efe81be6a3991ab6dcf5d3af66c41b1e7cc7826168718919895`.
-2. **xdesk-gpu's Mesa pin** - `MESA_ID`/`MESA_URL`/`MESA_SHA` in `linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu`,
+2. **xdesx-gpu's Mesa pin** - `MESA_ID`/`MESA_URL`/`MESA_SHA` in `linux/packages/xdesx-core/usr/lib/xdesx/xdesx-gpu`,
    after the release is published. The tarball's name changed (`-xdesk10`), so the pin has to; this tree does not bump
-   xdesk-core itself, and `xdesk-gpu` refuses a hash that does not match.
+   xdesx-core itself, and `xdesx-gpu` refuses a hash that does not match.
 3. **The APK - nothing.** The bridge is the system Mesa in both kinds of session.
 
 ### On the phone, in the desktop
@@ -1573,7 +1573,7 @@ first picture, so Firefox fell back to software before a single frame existed.
 **Two shapes of AV1 slice data.**  Chrome hands the driver the frame's own OBUs as `VASliceDataBuffer` (a whole packet
 can back several VA pictures).  libavcodec's AV1 VA-API path - Firefox's and mpv's - hands only a *tile group's payload*:
 `av1dec.c` calls the hwaccel with `raw_tile_group->tile_data.data`, so the buffer starts at tile bytes, with no OBU
-header and no frame header in it.  `tva_av1_copy_frame()` read that buffer as OBUs, found none, and `XDESK_AV1_PACKET`
+header and no frame header in it.  `tva_av1_copy_frame()` read that buffer as OBUs, found none, and `XDESX_AV1_PACKET`
 (the default since `va-bridge-defaults`) had made that fatal: `tva_mark_broken()`, `vaEndPicture` failed, Firefox tore the
 decoder down.  Every libavcodec client was in that state, not just Firefox.
 
@@ -1609,15 +1609,15 @@ this one.  VP9 and H.264 are unchanged (`video/x-vnd.on2.vp9` and `video/avc` se
 1. **The one Mesa (xdesk11)** - `sh linux/hwvideo/build-mesa.sh out`: 22 patches on `b84f02a451`, 91 entries
    (`check-mesa-filelist.sh`), the same packages as xdesk10.  The tarball built for this round is
    `sha256 6017d1c6b78f41524c162660a8f773fae963e92aa2c18fa7ca3e4c03c4df2f6b`.
-2. **xdesk-gpu's Mesa pin** - `MESA_ID`/`MESA_URL`/`MESA_SHA` after the release is published, as in round 44; this tree
-   does not bump xdesk-core itself.
+2. **xdesx-gpu's Mesa pin** - `MESA_ID`/`MESA_URL`/`MESA_SHA` after the release is published, as in round 44; this tree
+   does not bump xdesx-core itself.
 3. **The APK - nothing.**
 
 ### On the phone, in the desktop
 
 ```
-sh /home/xdesk/cbt/r49/desk.sh              # AV1, VP9, H.264 in Firefox: PASS per clip, from the daemon's own log
-MESA=/home/xdesk/cbt/r49/m11 sh /home/xdesk/cbt/r49/desk.sh   # the xdesk11 tarball, before it is installed
+sh /home/xdesx/cbt/r49/desk.sh              # AV1, VP9, H.264 in Firefox: PASS per clip, from the daemon's own log
+MESA=/home/xdesx/cbt/r49/m11 sh /home/xdesx/cbt/r49/desk.sh   # the xdesk11 tarball, before it is installed
 ```
 
 It must print `PASS av1`: a `video/av01` session ending with units in, frames out.  A software fallback leaves no
@@ -1679,15 +1679,15 @@ what needs the work.
 1. **The one Mesa (xdesk12)** - `sh linux/hwvideo/build-mesa.sh out`: 23 patches on `b84f02a451`, 91 entries
    (`check-mesa-filelist.sh`), the same packages as xdesk11.  The tarball built for this round is
    `sha256 9f993a4fa2b043e23d14b2c37f22bc988a9cfd07b83fbfd015dffca4d617d3c8`.
-2. **xdesk-gpu's Mesa pin** - `MESA_ID`/`MESA_URL`/`MESA_SHA` after the release is published; this tree does not bump
-   xdesk-core itself.
+2. **xdesx-gpu's Mesa pin** - `MESA_ID`/`MESA_URL`/`MESA_SHA` after the release is published; this tree does not bump
+   xdesx-core itself.
 3. **The APK - nothing.**
 
 ### Reproducing it
 
 ```
 # on the phone, over SSH: the units the bridge builds for a clip (any driver tarball, before an install)
-sh /home/xdesk/cbt/r54/av1-units.sh ~/cbt/r54/yt398.mp4 yt398 ~/cbt/r54/m12
+sh /home/xdesx/cbt/r54/av1-units.sh ~/cbt/r54/yt398.mp4 yt398 ~/cbt/r54/m12
 
 # on the host: decode them and say how far they hold up
 sh linux/hwvideo/av1-units-decode.sh yt398.mp4 yt398
@@ -1751,15 +1751,15 @@ their pictures are bit-identical.
 1. **The one Mesa (xdesk13)** - `sh linux/hwvideo/build-mesa.sh out`: 24 patches on `b84f02a451`, 91 entries
    (`check-mesa-filelist.sh`), the same packages as xdesk12 (`check-mesa-depends.sh`: 24 of 24).  The tarball built
    for this round is `sha256 454c650a6b34f27f5cb6496dfef29a268bb6cf3470c20091495a55c81198b338`.
-2. **xdesk-gpu's Mesa pin** - `MESA_ID`/`MESA_URL`/`MESA_SHA` after the release is published; this tree does not bump
-   xdesk-core itself.
+2. **xdesx-gpu's Mesa pin** - `MESA_ID`/`MESA_URL`/`MESA_SHA` after the release is published; this tree does not bump
+   xdesx-core itself.
 3. **The APK - nothing.**
 
 ### Reproducing it
 
 ```
 # on the phone, over SSH: the units the bridge builds for a clip, from an unpacked tarball
-sh /home/xdesk/cbt/r58/av1-units.sh ~/cbt/r54/yt398.mp4 yt398 ~/cbt/r58/m13rel
+sh /home/xdesx/cbt/r58/av1-units.sh ~/cbt/r54/yt398.mp4 yt398 ~/cbt/r58/m13rel
 
 # on the host: decode them and check them against the clip
 sh linux/hwvideo/av1-units-decode.sh yt398.mp4 yt398
@@ -1838,7 +1838,7 @@ because a shown picture is sent as the unit's last picture instead of waiting in
 1. **The one Mesa (xdesk14)** - `sh linux/hwvideo/build-mesa.sh out`: 25 patches on `b84f02a451`, 91 entries
    (`check-mesa-filelist.sh`), the same packages as xdesk13 (`check-mesa-depends.sh`: 24 of 24).  The tarball built
    for this round is `sha256 fc9f686a0ad4109a9b09b38ea70bc2cbf998593df6e34e35bec5e4fa3f66e084`.
-2. **xdesk-gpu's Mesa pin** - after the release is published; this tree does not bump xdesk-core itself.
+2. **xdesx-gpu's Mesa pin** - after the release is published; this tree does not bump xdesx-core itself.
 3. **The APK - nothing.**
 
 ### Reproducing it
@@ -1860,7 +1860,7 @@ The real decoder's half (the desktop session's own daemon socket is inside the a
 SSH):
 
 ```
-sh /home/xdesk/cbt/r49/desk.sh     # Firefox on the local clips; read the daemon's stats and render counters
+sh /home/xdesx/cbt/r49/desk.sh     # Firefox on the local clips; read the daemon's stats and render counters
 ```
 
 ## Round 68: the client that writes its own OBUs (Mesa xdesk15)
@@ -1929,7 +1929,7 @@ PASS OBUs, waiting client: done: 60 of 60 pictures in 95.8 ms = 625.99 fps PASS,
 1. **The one Mesa (xdesk15)** - `sh linux/hwvideo/build-mesa.sh out`: 26 patches on `b84f02a451`, 91 entries
    (`check-mesa-filelist.sh`), the same packages as xdesk14 (`check-mesa-depends.sh`: 24 of 24).  The tarball built
    for this round is `sha256 60c3f4996528992337e9b42e31901be780a4078f0771bac4dcba3fa2ad2b7b78`.
-2. **xdesk-gpu's Mesa pin** - after the release is published; this tree does not bump xdesk-core itself.
+2. **xdesx-gpu's Mesa pin** - after the release is published; this tree does not bump xdesx-core itself.
 3. **The APK - nothing.**
 
 ### Reproducing it
@@ -1952,7 +1952,7 @@ python3 linux/hwvideo/av1-obu-units.py /tmp/plan480 /tmp/units
 The real decoder's half, which is what the desktop session can answer:
 
 ```
-sh /home/xdesk/cbt/r49/desk.sh     # Chrome and Firefox on YouTube: Qin per second, Drop, Render
+sh /home/xdesx/cbt/r49/desk.sh     # Chrome and Firefox on YouTube: Qin per second, Drop, Render
 ```
 
 ## Round 75: the frames a stream shows through show_existing_frame (Mesa xdesk18)
@@ -2052,7 +2052,7 @@ descriptors, and a fixture's answers change which surfaces the client recycles.
    this round's patch), 91 entries (`check-mesa-filelist.sh`), the same packages as xdesk15 (`check-mesa-depends.sh`:
    24 of 24).  The tarball built for this round is
    `sha256 433c6bf3de2f0cd5ee7d80bf784d61a21171b23eed0e01441d2b50ba0f52c89b`.
-2. **xdesk-gpu's Mesa pin** - after the release is published; this tree does not bump xdesk-core itself.
+2. **xdesx-gpu's Mesa pin** - after the release is published; this tree does not bump xdesx-core itself.
 3. **The APK - nothing.**
 
 ### Reproducing it
@@ -2070,7 +2070,7 @@ TERMUX_VA_SOCKET=/tmp/s.sock OBU_SYNC=1 OBU_STAMP=1 ./va-obu-client /tmp/plan480
 The real decoder's half, which is what the desktop session can answer:
 
 ```
-sh /home/xdesk/cbt/r49/desk.sh     # Chrome on YouTube: Qin per second, DQout, Drop, Render
+sh /home/xdesx/cbt/r49/desk.sh     # Chrome on YouTube: Qin per second, DQout, Drop, Render
 ```
 
 ## Round 100: Firefox's video is green - an import that needed the process that made the buffer (Mesa xdesk21)
@@ -2102,7 +2102,7 @@ texture. mpv and Chrome do both halves in one process - Chrome's VA-API and its 
 process - which is why nobody else here sees this.
 
 In a vendor session the surfaces are AHardwareBuffers (`va-bridge-ahb-nv12.patch`), and zink imports one through the fd
-table in `src/util/xdesk_ahb.c` - a `static` table in libgallium, and therefore **per process**. The compositor's copy
+table in `src/util/xdesx_ahb.c` - a `static` table in libgallium, and therefore **per process**. The compositor's copy
 of that table has never seen these fds (it never allocated them), the lookup misses, and then the code does exactly what
 it did before the table existed: `get_export_flags()` answers false for an fd import on a screen without
 `VK_EXT_external_memory_dma_buf`, `zink_resource_from_handle()` returns NULL, `eglCreateImageKHR()` answers
@@ -2179,7 +2179,7 @@ zeros".
 
 ### What was verified, and how
 
-- **The code path, by reading the series**: the table is per process (`src/util/xdesk_ahb.c`, `static`), the lookup is
+- **The code path, by reading the series**: the table is per process (`src/util/xdesx_ahb.c`, `static`), the lookup is
   in `resource_object_create()` of the importing process, and the refusal is `get_export_flags()`'s
   `return false` on a screen without `VK_EXT_external_memory_dma_buf`.
 - **The series applies in order** on `b84f02a451` (`build-mesa.sh` does exactly that) and **libgallium builds** in the
@@ -2214,8 +2214,8 @@ the daemon still logs `video/av01` sessions, and `Qin`/`DQout` keep up.
 1. **The one Mesa (xdesk21)** - `sh linux/hwvideo/build-mesa.sh out`: 27 patches on `b84f02a451`, 91 entries
    (`check-mesa-filelist.sh` - the patch adds no file), and the same packages as xdesk18 (`check-mesa-depends.sh` - it
    links nothing new).
-2. **xdesk-gpu's Mesa pin** - `MESA_ID`/`MESA_URL`/`MESA_SHA` after the release is published; this tree does not bump
-   xdesk-core itself.
+2. **xdesx-gpu's Mesa pin** - `MESA_ID`/`MESA_URL`/`MESA_SHA` after the release is published; this tree does not bump
+   xdesx-core itself.
 3. **The APK - nothing.** The patch is in the system Mesa, which is where Firefox, Chrome and mpv all read it.
 
 ## Round 102: the frame crosses as the AHardwareBuffer it is (Mesa xdesk22)
@@ -2253,18 +2253,18 @@ from fds and ints - so the socket is the one route, not a preference.
 
 ### The patch: `zink-ahb-session-socket.patch` (one patch, xdesk22)
 
-`src/util/xdesk_ahb.c` - the fd -> AHardwareBuffer table - becomes a table per process plus a socket per producing
+`src/util/xdesx_ahb.c` - the fd -> AHardwareBuffer table - becomes a table per process plus a socket per producing
 process:
 
 | who | what |
 |---|---|
-| producer (`xdesk_ahb_register`) | the first registration starts this process's server: `mkdir /tmp/.xdesk-ahb-<uid>-<display>`, `bind`+`listen` on `<dir>/<pid>.sock`, one detached thread accepting. The directory is named after the X display, which every process of the session inherits - Firefox's RDD process and its compositor both do - and `/tmp` is the session's own. No daemon, no path to configure |
-| consumer (`xdesk_ahb_import`) | this process's table first; on a miss, every socket in that directory is asked with `(st_dev, st_ino)`. The answer to a fetch *is* the handle (a one-byte `N` when the server does not have it), so the receive is the platform's own and there is no framing to get wrong. A dead process's socket refuses the connection and the next one is asked; a live but stuck one is bounded by a 500 ms timeout |
-| the request | 24 bytes: an opcode (`Q` "do you have it", `G` "send it"), `(dev, ino)`. A lookup and its send happen under the table's lock, so `xdesk_ahb_forget()` cannot race a handle that is on its way out |
+| producer (`xdesx_ahb_register`) | the first registration starts this process's server: `mkdir /tmp/.xdesx-ahb-<uid>-<display>`, `bind`+`listen` on `<dir>/<pid>.sock`, one detached thread accepting. The directory is named after the X display, which every process of the session inherits - Firefox's RDD process and its compositor both do - and `/tmp` is the session's own. No daemon, no path to configure |
+| consumer (`xdesx_ahb_import`) | this process's table first; on a miss, every socket in that directory is asked with `(st_dev, st_ino)`. The answer to a fetch *is* the handle (a one-byte `N` when the server does not have it), so the receive is the platform's own and there is no framing to get wrong. A dead process's socket refuses the connection and the next one is asked; a live but stuck one is bounded by a 500 ms timeout |
+| the request | 24 bytes: an opcode (`Q` "do you have it", `G` "send it"), `(dev, ino)`. A lookup and its send happen under the table's lock, so `xdesx_ahb_forget()` cannot race a handle that is on its way out |
 
-zink's side is three edits: `xdesk_ahb_import()` instead of the local lookup in `resource_object_create()`,
-`xdesk_ahb_is_ahb()` in the modifier check of `zink_resource_from_handle()` (same question, no reference taken), and
-`xdesk_ahb_release()` right after the image is created - a buffer that came over the socket is a reference this process
+zink's side is three edits: `xdesx_ahb_import()` instead of the local lookup in `resource_object_create()`,
+`xdesx_ahb_is_ahb()` in the modifier check of `zink_resource_from_handle()` (same question, no reference taken), and
+`xdesx_ahb_release()` right after the image is created - a buffer that came over the socket is a reference this process
 owns, and `vkAllocateMemory` of the import holds its own from then on. Everything the import does with the buffer -
 `vkGetAndroidHardwareBufferPropertiesANDROID`, `vkCreateImage`, the dedicated imported allocation, `vkBindImageMemory` -
 is the code Chrome and mpv already use; what the round added is where the buffer comes from.
@@ -2273,27 +2273,27 @@ The miss log now says what the session answered, once:
 
 ```
 zink: fd 12 (dev 9 ino 1741942) is not an AHardwareBuffer of this session's VA bridge: 4 fd(s) registered 9:...;
-      1 of 1 producer socket(s) in /tmp/.xdesk-ahb-1000--19 answered, none of them had it; this screen has no dma-buf
+      1 of 1 producer socket(s) in /tmp/.xdesx-ahb-1000--19 answered, none of them had it; this screen has no dma-buf
       import, so the import is refused
 ```
 
 ### What is verified, and how
 
-- **The registry end to end, on the phone, over SSH** - `ahb-session-test.c` compiles `src/util/xdesk_ahb.c` from the
-  series (`gcc ... ahb-session-test.c MESA/src/util/xdesk_ahb.c MESA/src/util/u_call_once.c MESA/src/util/simple_mtx.c
+- **The registry end to end, on the phone, over SSH** - `ahb-session-test.c` compiles `src/util/xdesx_ahb.c` from the
+  series (`gcc ... ahb-session-test.c MESA/src/util/xdesx_ahb.c MESA/src/util/u_call_once.c MESA/src/util/simple_mtx.c
   -lpthread`), allocates an NV12 frame's two planes as the bridge does (R8 1280x720, HAL `RG_88` 640x360), registers
-  them, and hands a child nothing but the two fds. The child's `xdesk_ahb_import()` fetches both over the session
+  them, and hands a child nothing but the two fds. The child's `xdesx_ahb_import()` fetches both over the session
   socket (owned=yes), reads the producer's pattern back through its own lock, imports each into the vendor ICD and binds
   (`alloc=921600 pitch=1280 bind=VK_SUCCESS`, `alloc=462848 pitch=1280 bind=VK_SUCCESS`), releases, and the run ends
   `verdict: every plane crossed and imported`, exit 0. No display needed, so this is repeatable from an SSH shell that
   has the vendor runtime.
 - **The series applies in order on `b84f02a451`** (29 patches, `build-mesa.sh`'s own order) in a fresh tree in the
   `mesa2604` VM, `meson setup` with lfdevs' options, `ninja` 1393/1393, exit 0; `libgallium-27.0.0-devel.so` builds and
-  links, and `src/util/xdesk_ahb.c` compiles without a warning.
+  links, and `src/util/xdesx_ahb.c` compiles without a warning.
 - **Not verified: Firefox on the display.** The frame has to reach zink in a *different* process, which needs the
   desktop (EGL on the session's X display) and a Firefox that runs its decoder - so `~/cbt/r102/desk.sh` is the run:
-  `mesa` (is the installed driver this build), `registry` (the probe above), `ff` (Firefox with `XDESK_AHB_DEBUG=1`:
-  the RDD process's `serving ... on /tmp/.xdesk-ahb-.../<pid>.sock`, the compositor's `fetch ... found`, `/tmp` sockets
+  `mesa` (is the installed driver this build), `registry` (the probe above), `ff` (Firefox with `XDESX_AHB_DEBUG=1`:
+  the RDD process's `serving ... on /tmp/.xdesx-ahb-.../<pid>.sock`, the compositor's `fetch ... found`, `/tmp` sockets
   naming their pids, Mozilla's DMABUF log, and the owner's y/n on the picture).
 
 ### Open questions
@@ -2313,7 +2313,7 @@ zink: fd 12 (dev 9 ino 1741942) is not an AHardwareBuffer of this session's VA b
 
 ## Round 118: Turnip's `TU_DEBUG=sysmem` default, measured (2026-12-11)
 
-The session exports `TU_DEBUG=sysmem` for every Vulkan program (`xdesk-session`), because Turnip's tiled
+The session exports `TU_DEBUG=sysmem` for every Vulkan program (`xdesx-session`), because Turnip's tiled
 rendering flickers where SurfaceFlinger composes the screen on the GPU - SolidCraft's left edge under the pointer
 (`COMPATIBILITY.md`), the car's display (`MANUAL.md`) - and that workaround has never been weighed against what it
 costs: it is not per program, it is the whole session, and the audit listed the price as "unknown, +20-40% of Turnip's

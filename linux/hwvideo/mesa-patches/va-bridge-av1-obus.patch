@@ -192,7 +192,7 @@ index 705effca..cef54e7f 100644
          struct tva_av1_picture *current =
              &frame->pictures[frame->picture_count];
          memset(current, 0, sizeof(*current));
-+        const bool raw = tva_option_enabled("XDESK_AV1_PACKET") &&
++        const bool raw = tva_option_enabled("XDESX_AV1_PACKET") &&
 +                         tva_av1_inline_show_existing() && !tva_av1_output_hidden();
 +        if (raw) {
 +            current->original_size = tva_av1_copy_frame(c, av1, key_frame,

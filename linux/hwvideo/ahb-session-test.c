@@ -3,21 +3,21 @@
  * ahb-session-test: the session's fd -> AHardwareBuffer registry, one process apart, as the compositor will meet it.
  *
  * One process allocates a frame's planes as AHardwareBuffers the way the VA bridge does, registers them
- * (xdesk_ahb_register), and hands a child nothing but the dma-buf fds - which is all Firefox passes between its RDD
+ * (xdesx_ahb_register), and hands a child nothing but the dma-buf fds - which is all Firefox passes between its RDD
  * process and the process that samples the frame.  The child, whose table has never seen those fds, asks the session
- * for the buffers (xdesk_ahb_import), reads the producer's pattern back through the buffer it received, imports it into
- * the vendor Vulkan driver, and gives the reference back (xdesk_ahb_release).
+ * for the buffers (xdesx_ahb_import), reads the producer's pattern back through the buffer it received, imports it into
+ * the vendor Vulkan driver, and gives the reference back (xdesx_ahb_release).
  *
- * This compiles util/xdesk_ahb.c from the Mesa tree, so it tests the code and not a copy of its idea:
+ * This compiles util/xdesx_ahb.c from the Mesa tree, so it tests the code and not a copy of its idea:
  *
  *   gcc -O2 -Wall -Wextra -Wno-missing-field-initializers -I VULKAN_INC \
- *       -I MESA_SRC -I MESA_BUILD/src -o ahb-session-test ahb-session-test.c MESA_SRC/util/xdesk_ahb.c \
+ *       -I MESA_SRC -I MESA_BUILD/src -o ahb-session-test ahb-session-test.c MESA_SRC/util/xdesx_ahb.c \
  *       -l:libvulkan.so.1 -lpthread
  *
  * Run it where the vendor runtime is (the desktop terminal of a vendor session, or an SSH session that has /system and
  * xdesx-gpu-env's environment; it needs no display):
  *
- *   . /usr/local/bin/xdesk-gpu-env && ~/cbt/r102/ahb-session-test
+ *   . /usr/local/bin/xdesx-gpu-env && ~/cbt/r102/ahb-session-test
  *
  * Exit 0 when every plane crossed and imported, 2 when one did not, 3 without the vendor ICD or libnativewindow.
  */
@@ -43,7 +43,7 @@
 #include <vulkan/vulkan.h>
 #include <vulkan/vulkan_android.h> /* leaves struct AHardwareBuffer incomplete: no NDK headers needed */
 
-#include "util/xdesk_ahb.h"
+#include "util/xdesx_ahb.h"
 
 typedef struct AHardwareBuffer AHardwareBuffer;
 
@@ -325,16 +325,16 @@ write_texel(uint8_t *p, unsigned bytes, uint32_t x, uint32_t y)
 static int
 run_child(int fd, uint32_t width, uint32_t height, uint32_t format, unsigned bytes)
 {
-   struct xdesk_ahb_desc desc;
+   struct xdesx_ahb_desc desc;
    bool owned = false;
    memset(&desc, 0xaa, sizeof(desc));
-   void *buffer = xdesk_ahb_import(fd, &desc, &owned);
+   void *buffer = xdesx_ahb_import(fd, &desc, &owned);
    if (!buffer)
    {
-      say("  child: xdesk_ahb_import(fd %d) -> nothing: the session did not serve it", fd);
+      say("  child: xdesx_ahb_import(fd %d) -> nothing: the session did not serve it", fd);
       return 1;
    }
-   say("  child: xdesk_ahb_import(fd %d) -> %p, owned=%s", fd, buffer, owned ? "yes (a reference this process took)" : "no");
+   say("  child: xdesx_ahb_import(fd %d) -> %p, owned=%s", fd, buffer, owned ? "yes (a reference this process took)" : "no");
 
    ahb_desc_api api_desc;
    ahb.describe((AHardwareBuffer *)buffer, &api_desc);
@@ -366,7 +366,7 @@ run_child(int fd, uint32_t width, uint32_t height, uint32_t format, unsigned byt
    }
 
    int imported = import_into_vendor((AHardwareBuffer *)buffer, width, height, "child");
-   xdesk_ahb_release(buffer);
+   xdesx_ahb_release(buffer);
    return ok && imported ? 0 : 1;
 }
 
@@ -426,7 +426,7 @@ one_plane(uint32_t hal_format, const char *name, uint32_t width, uint32_t height
        (unsigned)major(st.st_dev), (unsigned)minor(st.st_dev), (unsigned long long)st.st_ino);
 
    /* What tva_bridge does with every surface it allocates: the fd a client will receive is the table's key. */
-   struct xdesk_ahb_desc desc;
+   struct xdesx_ahb_desc desc;
    memset(&desc, 0, sizeof(desc));
    desc.width = api_desc.width;
    desc.height = api_desc.height;
@@ -435,9 +435,9 @@ one_plane(uint32_t hal_format, const char *name, uint32_t width, uint32_t height
    desc.planes = 1;
    desc.stride[0] = api_desc.stride * bytes;
    desc.pixel_stride[0] = bytes;
-   if (xdesk_ahb_register(handle->data[0], &desc, buffer) != 0)
+   if (xdesx_ahb_register(handle->data[0], &desc, buffer) != 0)
    {
-      say("  xdesk_ahb_register failed");
+      say("  xdesx_ahb_register failed");
       ++failures;
       close(fd);
       ahb.release(buffer);
@@ -464,8 +464,8 @@ one_plane(uint32_t hal_format, const char *name, uint32_t width, uint32_t height
    say("  %s  %s", name, passed ? "PASS - crossed, matched and imported" : "FAIL");
    if (!passed)
       ++failures;
-   /* The producer's own contract (util/xdesk_ahb.h): the entry goes before the buffer it points at. */
-   xdesk_ahb_forget(buffer);
+   /* The producer's own contract (util/xdesx_ahb.h): the entry goes before the buffer it points at. */
+   xdesx_ahb_forget(buffer);
    ahb.release(buffer);
 }
 

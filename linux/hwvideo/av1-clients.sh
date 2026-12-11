@@ -37,7 +37,7 @@
 #                              decoding it or through a later show_existing_frame,
 #                              must produce exactly one output, its own.
 #
-# DRIVER_DIR is a tarball unpacked in the xdesk-gpu layout (DIR/usr/lib/aarch64-linux-gnu).
+# DRIVER_DIR is a tarball unpacked in the xdesx-gpu layout (DIR/usr/lib/aarch64-linux-gnu).
 # CLIP_OR_PLANDIR is an AV1 clip in IVF form (`ffmpeg -c copy -f ivf yt480.mp4 yt480.ivf`,
 # needs ffmpeg) or a directory av1-obu-plan.py already wrote.  Needs va-decode-probe
 # and va-obu-client built next to this script (see the README).  Prints PASS/FAIL per

@@ -6,7 +6,7 @@ index 09f089e3..2071c816 100644
  #include "util/u_call_once.h"
  #include "util/u_math.h"
  #include "util/u_vector.h"
-+#include "util/xdesk_kopper.h"
++#include "util/xdesx_kopper.h"
  #include "egl_dri2.h"
  #include "egldefines.h"
  #include "dispatch.h"
@@ -15,7 +15,7 @@ index 09f089e3..2071c816 100644
     /* Kopper won't work on Android without extra platform level support. */
     dri2_dpy->kopper = dri2_dpy->driver_name && !strcmp(dri2_dpy->driver_name, "zink") &&
 -                      !debug_get_bool_option("LIBGL_KOPPER_DISABLE", false) && disp->Platform != _EGL_PLATFORM_ANDROID;
-+                      !xdesk_kopper_disabled() && disp->Platform != _EGL_PLATFORM_ANDROID;
++                      !xdesx_kopper_disabled() && disp->Platform != _EGL_PLATFORM_ANDROID;
     dri2_dpy->swrast = (disp->Options.ForceSoftware && !dri2_dpy->kopper && strcmp(dri2_dpy->driver_name, "vmwgfx")) ||
                        !dri2_dpy->driver_name || strstr(dri2_dpy->driver_name, "swrast");
     dri2_dpy->swrast_not_kms = dri2_dpy->swrast && (!dri2_dpy->driver_name || strcmp(dri2_dpy->driver_name, "kms_swrast"));
@@ -27,7 +27,7 @@ index 5f51a044..71f2a6ca 100644
  #include "x11_dri3.h"
  #include "loader_dri_helper.h"
  #include "util/u_debug.h"
-+#include "util/xdesk_kopper.h"
++#include "util/xdesx_kopper.h"
  #include "dri_util.h"
  
  static struct dri3_drawable *
@@ -36,7 +36,7 @@ index 5f51a044..71f2a6ca 100644
     psc->base.driverName = driverName;
  
 -   if (!strcmp(driverName, "zink") && !debug_get_bool_option("LIBGL_KOPPER_DISABLE", false)) {
-+   if (!strcmp(driverName, "zink") && !xdesk_kopper_disabled()) {
++   if (!strcmp(driverName, "zink") && !xdesx_kopper_disabled()) {
        *return_zink = true;
        goto handle_error;
     }
@@ -48,7 +48,7 @@ index b7baa942..1b049adf 100644
  #include <vulkan/vulkan_xcb.h>
  #include "util/u_debug.h"
  #include "util/log.h"
-+#include "util/xdesk_kopper.h"
++#include "util/xdesx_kopper.h"
  #include "kopper_interface.h"
  #include "loader_dri_helper.h"
  #include "dri_util.h"
@@ -57,7 +57,7 @@ index b7baa942..1b049adf 100644
     struct drisw_screen *psc;
     const struct dri_loader_funcs *loader_funcs;
 -   bool kopper_disable = debug_get_bool_option("LIBGL_KOPPER_DISABLE", false);
-+   const bool kopper_disable = xdesk_kopper_disabled();
++   const bool kopper_disable = xdesx_kopper_disabled();
  
     /* this is only relevant if zink bits are set */
     glx_driver &= (GLX_DRIVER_ZINK_INFER | GLX_DRIVER_ZINK_YES);
@@ -69,7 +69,7 @@ index 864343e9..bcc3049e 100644
  #include "glxextensions.h"
  
  #include "util/u_debug.h"
-+#include "util/xdesk_kopper.h"
++#include "util/xdesx_kopper.h"
  
  #if defined(GLX_DIRECT_RENDERING)
  #include "dri_common.h"
@@ -78,7 +78,7 @@ index 864343e9..bcc3049e 100644
  #endif
  #if defined(GLX_USE_DRM)
 -   Bool kopper = !debug_get_bool_option("LIBGL_KOPPER_DISABLE", false);
-+   Bool kopper = !xdesk_kopper_disabled();
++   Bool kopper = !xdesx_kopper_disabled();
  #endif
  
     if (env && !strcmp(env, "zink"))
@@ -87,7 +87,7 @@ index 864343e9..bcc3049e 100644
        glx_driver |= GLX_DRIVER_DRI3;
        /* nouveau wants to fallback to zink so if we get a screen enable try_zink */
 -      if (!debug_get_bool_option("LIBGL_KOPPER_DISABLE", false))
-+      if (!xdesk_kopper_disabled())
++      if (!xdesx_kopper_disabled())
           glx_driver |= GLX_DRIVER_ZINK_INFER;
  #if defined(HAVE_ZINK)
        if (!(glx_driver & GLX_DRIVER_DRI3))
@@ -97,18 +97,18 @@ index 5cd3a3ad..1050f601 100644
 +++ b/src/util/meson.build
 @@ -181,6 +181,8 @@ files_mesa_util = files(
    'vma.h',
-   'xdesk_ahb.c',
-   'xdesk_ahb.h',
-+  'xdesk_kopper.c',
-+  'xdesk_kopper.h',
+   'xdesx_ahb.c',
+   'xdesx_ahb.h',
++  'xdesx_kopper.c',
++  'xdesx_kopper.h',
    'xxhash.h',
    'mesa_cache_db.c',
    'mesa_cache_db.h',
-diff --git a/src/util/xdesk_kopper.c b/src/util/xdesk_kopper.c
+diff --git a/src/util/xdesx_kopper.c b/src/util/xdesx_kopper.c
 new file mode 100644
 index 00000000..79872047
 --- /dev/null
-+++ b/src/util/xdesk_kopper.c
++++ b/src/util/xdesx_kopper.c
 @@ -0,0 +1,36 @@
 +/*
 + * Kopper is how an xdesx session presents OpenGL.  Zink hands the window's frames to the Vulkan ICD as a swapchain -
@@ -128,10 +128,10 @@ index 00000000..79872047
 +
 +#include "util/log.h"
 +#include "util/u_debug.h"
-+#include "util/xdesk_kopper.h"
++#include "util/xdesx_kopper.h"
 +
 +bool
-+xdesk_kopper_disabled(void)
++xdesx_kopper_disabled(void)
 +{
 +   static int disabled = -1;
 +
@@ -146,18 +146,18 @@ index 00000000..79872047
 +
 +   return disabled;
 +}
-diff --git a/src/util/xdesk_kopper.h b/src/util/xdesk_kopper.h
+diff --git a/src/util/xdesx_kopper.h b/src/util/xdesx_kopper.h
 new file mode 100644
 index 00000000..3b8b7a1c
 --- /dev/null
-+++ b/src/util/xdesk_kopper.h
++++ b/src/util/xdesx_kopper.h
 @@ -0,0 +1,20 @@
 +/*
-+ * Kopper on xdesx: see xdesk_kopper.c.
++ * Kopper on xdesx: see xdesx_kopper.c.
 + */
 +
-+#ifndef XDESK_KOPPER_H
-+#define XDESK_KOPPER_H
++#ifndef XDESX_KOPPER_H
++#define XDESX_KOPPER_H
 +
 +#include <stdbool.h>
 +
@@ -165,10 +165,10 @@ index 00000000..3b8b7a1c
 +extern "C" {
 +#endif
 +
-+bool xdesk_kopper_disabled(void);
++bool xdesx_kopper_disabled(void);
 +
 +#ifdef __cplusplus
 +}
 +#endif
 +
-+#endif /* XDESK_KOPPER_H */
++#endif /* XDESX_KOPPER_H */

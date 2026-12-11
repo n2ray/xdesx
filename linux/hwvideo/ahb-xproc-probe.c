@@ -20,7 +20,7 @@
  * Build (phone, ~/cbt/inc has the four Khronos headers):
  *   gcc -O2 -Wall -Wextra -I inc -o ahb-xproc-probe ahb-xproc-probe.c -l:libvulkan.so.1
  * Run (no display needed, but the vendor runtime is):
- *   . /usr/local/bin/xdesk-gpu-env && ~/cbt/r102/ahb-xproc-probe
+ *   . /usr/local/bin/xdesx-gpu-env && ~/cbt/r102/ahb-xproc-probe
  * Exit status: 0 a handoff worked and the receiver imported what it got, 2 neither did, 3 no vendor ICD.
  */
 #define _GNU_SOURCE

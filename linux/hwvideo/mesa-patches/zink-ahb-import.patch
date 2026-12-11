@@ -15,7 +15,7 @@ index 15b7e640..cb4b60ab 100644
  #include "util/u_memory.h"
  #include "util/u_upload_mgr.h"
  #include "util/os_file.h"
-+#include "util/xdesk_ahb.h"
++#include "util/xdesx_ahb.h"
  #include "frontend/winsys_handle.h"
  
  #if !defined(__APPLE__)
@@ -69,7 +69,7 @@ index 15b7e640..cb4b60ab 100644
 +   if (said)
 +      return;
 +   said = true;
-+   xdesk_ahb_describe_known(known, sizeof(known));
++   xdesx_ahb_describe_known(known, sizeof(known));
 +   if (fstat(fd, &st) == 0)
 +      fprintf(stderr, "zink: fd %d (dev %llu ino %llu) is not an AHardwareBuffer of this session's VA bridge: %s; "
 +              "this screen has no dma-buf import, so the import is refused\n",
@@ -86,7 +86,7 @@ index 15b7e640..cb4b60ab 100644
     const void *user_mem;
     VkExternalMemoryHandleTypeFlags external;
     VkExternalMemoryHandleTypeFlags export_types;
-+   /* The fd is the dma-buf of one of the VA bridge's AHardwareBuffers (util/xdesk_ahb.h): imported through
++   /* The fd is the dma-buf of one of the VA bridge's AHardwareBuffers (util/xdesx_ahb.h): imported through
 +    * VkImportAndroidHardwareBufferInfoANDROID instead of VkImportMemoryFdInfoKHR.  Borrowed: the producer owns it. */
 +   struct AHardwareBuffer *ahb;
  };
@@ -152,7 +152,7 @@ index 15b7e640..cb4b60ab 100644
     return srgb;
  }
  
-+/* An image over one of the VA bridge's AHardwareBuffers (util/xdesk_ahb.h).
++/* An image over one of the VA bridge's AHardwareBuffers (util/xdesx_ahb.h).
 + *
 + * The Qualcomm vendor ICD has no dma-buf import, but it does import AHardwareBuffers - and the buffer the bridge
 + * allocated *is* the dma-buf the display server maps and the client hand back, so there is nothing to copy and no
@@ -256,11 +256,11 @@ index 15b7e640..cb4b60ab 100644
           break;
     }
  
-+   /* Is this fd one of the VA bridge's AHardwareBuffers?  (util/xdesk_ahb.h: the bridge registered the fd it
++   /* Is this fd one of the VA bridge's AHardwareBuffers?  (util/xdesx_ahb.h: the bridge registered the fd it
 +    * exported, and a dma-buf keeps its (st_dev, st_ino) across every dup - DRI3, SCM_RIGHTS, the driver's own.)
 +    */
 +   if (whandle && whandle->type == WINSYS_HANDLE_TYPE_FD && zink_screen_imports_ahb(screen)) {
-+      alloc_info.ahb = xdesk_ahb_lookup(whandle->handle, NULL);
++      alloc_info.ahb = xdesx_ahb_lookup(whandle->handle, NULL);
 +      if (!alloc_info.ahb)
 +         zink_ahb_miss_log(whandle->handle);
 +   }
@@ -295,7 +295,7 @@ index 15b7e640..cb4b60ab 100644
 +    * it.  The same fd is looked up again in resource_object_create, where the import is decided; one fstat per import
 +    * is not worth a side channel. */
 +   bool ahb_fd = whandle->type == WINSYS_HANDLE_TYPE_FD && zink_screen_imports_ahb(screen) &&
-+                 xdesk_ahb_lookup(whandle->handle, NULL);
++                 xdesx_ahb_lookup(whandle->handle, NULL);
 +
 +   if (!ahb_fd && whandle->modifier != DRM_FORMAT_MOD_INVALID &&
         !screen->info.have_EXT_image_drm_format_modifier)
@@ -318,7 +318,7 @@ index 70806952..3b0f0431 100644
  #include "util/u_transfer_helper.h"
  #include "util/hex.h"
  #include "util/xmlconfig.h"
-+#include "util/xdesk_ahb.h"
++#include "util/xdesx_ahb.h"
  
  #include "util/u_cpu_detect.h"
  
@@ -487,20 +487,20 @@ index cf4dc51b..5cd3a3ad 100644
    'vl_zscan_data.c',
    'vma.c',
    'vma.h',
-+  'xdesk_ahb.c',
-+  'xdesk_ahb.h',
++  'xdesx_ahb.c',
++  'xdesx_ahb.h',
    'xxhash.h',
    'mesa_cache_db.c',
    'mesa_cache_db.h',
-diff --git a/src/util/xdesk_ahb.c b/src/util/xdesk_ahb.c
+diff --git a/src/util/xdesx_ahb.c b/src/util/xdesx_ahb.c
 new file mode 100644
 index 00000000..8370d910
 --- /dev/null
-+++ b/src/util/xdesk_ahb.c
++++ b/src/util/xdesx_ahb.c
 @@ -0,0 +1,188 @@
 +/* SPDX-License-Identifier: MIT */
 +/*
-+ * The fd -> AHardwareBuffer table: xdesk_ahb.h says who fills it and who reads it.
++ * The fd -> AHardwareBuffer table: xdesx_ahb.h says who fills it and who reads it.
 + *
 + * Both ends are in this libgallium, so this is a plain table with a lock: one definition, no version, no load-time
 + * check.  A dma-buf's (st_dev, st_ino) is the key - it is the same for every dup of the buffer, which is what makes a
@@ -515,7 +515,7 @@ index 00000000..8370d910
 +
 +#include "util/macros.h"
 +#include "util/simple_mtx.h"
-+#include "util/xdesk_ahb.h"
++#include "util/xdesx_ahb.h"
 +
 +#define MAX_ENTRIES 64
 +
@@ -525,13 +525,13 @@ index 00000000..8370d910
 +   unsigned long long ino;
 +   unsigned long long size;
 +   void *ahb;
-+   struct xdesk_ahb_desc desc;
++   struct xdesx_ahb_desc desc;
 +};
 +
 +static struct entry entries[MAX_ENTRIES];
 +static simple_mtx_t lock = SIMPLE_MTX_INITIALIZER;
 +
-+/* XDESK_AHB_DEBUG=1 adds one line per registration, lookup and release: it is how a run says which route the frames
++/* XDESX_AHB_DEBUG=1 adds one line per registration, lookup and release: it is how a run says which route the frames
 + * took (linux/hwvideo/phone-check.sh reads them).  It changes no behaviour. */
 +static bool
 +debug_on(void)
@@ -539,7 +539,7 @@ index 00000000..8370d910
 +   static int on = -1;
 +
 +   if (on < 0) {
-+      const char *e = getenv("XDESK_AHB_DEBUG");
++      const char *e = getenv("XDESX_AHB_DEBUG");
 +      on = e && *e && strcmp(e, "0") != 0;
 +   }
 +   return on;
@@ -559,7 +559,7 @@ index 00000000..8370d910
 +}
 +
 +int
-+xdesk_ahb_register(int fd, const struct xdesk_ahb_desc *desc, void *ahb)
++xdesx_ahb_register(int fd, const struct xdesx_ahb_desc *desc, void *ahb)
 +{
 +   unsigned long long dev, ino, size;
 +   int slot = -1, free_slot = -1;
@@ -606,14 +606,14 @@ index 00000000..8370d910
 +   simple_mtx_unlock(&lock);
 +
 +   if (debug_on())
-+      fprintf(stderr, "xdesk-ahb: register %p %ux%u format=%#x stride=%u offset=%u dev=%llu ino=%llu size=%llu\n",
++      fprintf(stderr, "xdesx-ahb: register %p %ux%u format=%#x stride=%u offset=%u dev=%llu ino=%llu size=%llu\n",
 +              ahb, desc ? desc->width : 0, desc ? desc->height : 0, desc ? desc->format : 0,
 +              desc ? desc->stride[0] : 0, desc ? desc->offset[0] : 0, dev, ino, size);
 +   return 0;
 +}
 +
 +void *
-+xdesk_ahb_lookup(int fd, struct xdesk_ahb_desc *desc)
++xdesx_ahb_lookup(int fd, struct xdesx_ahb_desc *desc)
 +{
 +   unsigned long long dev, ino, size;
 +   void *ahb = NULL;
@@ -633,13 +633,13 @@ index 00000000..8370d910
 +   simple_mtx_unlock(&lock);
 +
 +   if (debug_on())
-+      fprintf(stderr, "xdesk-ahb: lookup fd=%d dev=%llu ino=%llu size=%llu: %s\n",
++      fprintf(stderr, "xdesx-ahb: lookup fd=%d dev=%llu ino=%llu size=%llu: %s\n",
 +              fd, dev, ino, size, ahb ? "hit" : "miss");
 +   return ahb;
 +}
 +
 +void
-+xdesk_ahb_forget(void *ahb)
++xdesx_ahb_forget(void *ahb)
 +{
 +   if (!ahb)
 +      return;
@@ -649,14 +649,14 @@ index 00000000..8370d910
 +      if (!entries[i].used || entries[i].ahb != ahb)
 +         continue;
 +      if (debug_on())
-+         fprintf(stderr, "xdesk-ahb: forget %p (dev=%llu ino=%llu)\n", ahb, entries[i].dev, entries[i].ino);
++         fprintf(stderr, "xdesx-ahb: forget %p (dev=%llu ino=%llu)\n", ahb, entries[i].dev, entries[i].ino);
 +      memset(&entries[i], 0, sizeof(entries[i]));
 +   }
 +   simple_mtx_unlock(&lock);
 +}
 +
 +int
-+xdesk_ahb_known(unsigned long long *dev, unsigned long long *ino, int max)
++xdesx_ahb_known(unsigned long long *dev, unsigned long long *ino, int max)
 +{
 +   int n = 0;
 +
@@ -673,24 +673,24 @@ index 00000000..8370d910
 +}
 +
 +int
-+xdesk_ahb_describe_known(char *buf, size_t size)
++xdesx_ahb_describe_known(char *buf, size_t size)
 +{
 +   unsigned long long dev[8], ino[8];
 +   int n, len;
 +
 +   if (!buf || !size)
 +      return 0;
-+   n = xdesk_ahb_known(dev, ino, ARRAY_SIZE(dev));
++   n = xdesx_ahb_known(dev, ino, ARRAY_SIZE(dev));
 +   len = snprintf(buf, size, "%d fd(s) registered", n);
 +   for (int i = 0; i < n && (size_t)len < size; i++)
 +      len += snprintf(buf + len, size - len, " %llu:%llu", dev[i], ino[i]);
 +   return len;
 +}
-diff --git a/src/util/xdesk_ahb.h b/src/util/xdesk_ahb.h
+diff --git a/src/util/xdesx_ahb.h b/src/util/xdesx_ahb.h
 new file mode 100644
 index 00000000..0597e071
 --- /dev/null
-+++ b/src/util/xdesk_ahb.h
++++ b/src/util/xdesx_ahb.h
 @@ -0,0 +1,58 @@
 +/* SPDX-License-Identifier: MIT */
 +/*
@@ -706,21 +706,21 @@ index 00000000..0597e071
 + * This is a table inside libgallium, not a shared object of its own: a session runs one libgallium, so the producer
 + * and the consumer are the same library - one table, no ABI version to check and no dlopen by absolute path.
 + *
-+ * Lifetime: an entry holds a *borrowed* pointer. The producer owns the AHardwareBuffer and calls xdesk_ahb_forget()
++ * Lifetime: an entry holds a *borrowed* pointer. The producer owns the AHardwareBuffer and calls xdesx_ahb_forget()
 + * before releasing it; until then a consumer that imports the AHB (vkAllocateMemory with
 + * VkImportAndroidHardwareBufferInfoANDROID) takes its own reference inside the driver, so it only needs the pointer to
 + * be valid for the duration of that call. A consumer therefore imports immediately after a hit and does not cache.
 + */
-+#ifndef XDESK_AHB_H
-+#define XDESK_AHB_H
++#ifndef XDESX_AHB_H
++#define XDESX_AHB_H
 +
 +#include <stddef.h>
 +#include <stdint.h>
 +
 +/* The buffer as the platform's allocator describes it: AHardwareBuffer_describe() plus the planes
 + * AHardwareBuffer_lockPlanes() reports.  The producer fills it in per registered fd; a consumer that wants the geometry
-+ * rather than just the handle asks for it in xdesk_ahb_lookup(). */
-+struct xdesk_ahb_desc {
++ * rather than just the handle asks for it in xdesx_ahb_lookup(). */
++struct xdesx_ahb_desc {
 +   uint32_t width;
 +   uint32_t height;
 +   uint32_t format;          /* HAL_PIXEL_FORMAT_*: 1 RGBA_8888, 5 BGRA_8888, 0x38 R8, 0x10e RG_88, 0x23 YCbCr_420_888 */
@@ -736,17 +736,17 @@ index 00000000..0597e071
 + * identified or the table is full - in which case the client's import will not find it, and the one log line zink
 + * prints for a miss names the fds that are registered.  @desc is what the allocator says the buffer is: it is kept
 + * with the entry, so a consumer that asks for it learns the geometry the producer measured, not a guess. */
-+int xdesk_ahb_register(int fd, const struct xdesk_ahb_desc *desc, void *ahb);
++int xdesx_ahb_register(int fd, const struct xdesx_ahb_desc *desc, void *ahb);
 +
 +/* Consumer side: the AHardwareBuffer this fd belongs to, or NULL.  @desc (may be NULL) receives the registered
 + * geometry. */
-+void *xdesk_ahb_lookup(int fd, struct xdesk_ahb_desc *desc);
++void *xdesx_ahb_lookup(int fd, struct xdesx_ahb_desc *desc);
 +
 +/* Drop every fd registered for this AHardwareBuffer (before AHardwareBuffer_release). */
-+void xdesk_ahb_forget(void *ahb);
++void xdesx_ahb_forget(void *ahb);
 +
 +/* The (dev, ino) pairs the table holds, and the one line a miss deserves: "2 fd(s) registered 9:683199 9:683201". */
-+int xdesk_ahb_known(unsigned long long *dev, unsigned long long *ino, int max);
-+int xdesk_ahb_describe_known(char *buf, size_t size);
++int xdesx_ahb_known(unsigned long long *dev, unsigned long long *ino, int max);
++int xdesx_ahb_describe_known(char *buf, size_t size);
 +
-+#endif /* XDESK_AHB_H */
++#endif /* XDESX_AHB_H */
