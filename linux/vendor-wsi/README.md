@@ -581,6 +581,12 @@ drive's root (`C:\home\...`, which does not exist). The prefix has `z: -> /`, so
 `Z:\home\xdesk\cbt\r120\dump\spv-<v>`, and it dumps the control (2.6.2) first in the same run: a canary, so "0
 modules with a device present" can be told from "0 modules because there was no device".
 
+`linux/check/vendor-wsi-check.sh` is this area's acceptance script and needs no window: the vendor session, the
+extensions DXVK 3.x requires by name (a missing one is a device it refuses), graphics pipeline libraries as a
+**NOTE** because their absence is this round's finding, `VK_KHR_swapchain` through the layer, the four verdict cases
+run against `classify_step()` directly, the prefix's `z:` drive, and the game directory's DLL pair. On the phone it
+passes; a copy with one requirement name changed fails with exit 1, so the check can fail.
+
 ## What differs for the game since it worked, and the two questions that separate it (round 110)
 
 Round 108 left the loss inside the game's own work and named the one thing no probe exercises: the game creates
