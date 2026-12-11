@@ -9,13 +9,19 @@ many modules. A construct that only one side uses is a candidate for a driver th
 and that list is short enough to test one at a time.
 
     spirv-dump-diff.py dump/A dump/B [--limit N]
+    spirv-dump-diff.py --pair dump/A dump/B [--module-prefix VS_]
 
-Needs spirv-dis (SPIRV-Tools) on PATH. Prints, in order: the module count and SPIR-V versions, the
-capabilities and extensions of each side, the extended instructions each side uses, and the opcodes
-present in exactly one side, most-used first.
+The first form is the coarse survey. The second form pairs the two dumps by their DXBC input (the dumps
+keep the D3D bytecode beside each module, so sha1 of the .dxbc names the same shader in both), and asks
+per pair: which opcodes, decorations, capabilities, extensions and extended instructions does B's module
+use that its A twin does not? Counted in "pairs where only B has it", so a construct that 3.0 emits in
+every module sorts above one that shows up once.
+
+Needs spirv-dis (SPIRV-Tools) on PATH.
 """
 import argparse
 import collections
+import hashlib
 import os
 import re
 import struct
@@ -94,6 +100,97 @@ def survey(root):
     return stats
 
 
+DECORATION = re.compile(r"^Op(?:Member)?Decorate\s+%\S+(?:\s+\d+)?\s+(\w+)")
+
+
+def vocabulary(text):
+    """Instructions, decorations, capabilities, extensions and ext insts, with occurrence counts."""
+    vocab = {kind: collections.Counter() for kind in
+             ("opcode", "decoration", "capability", "extension", "extinst")}
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith(";"):
+            continue
+        # Strings (OpName, OpSourceExtension, ...) can contain anything; only the words outside them
+        # are instructions.
+        code = stripped.split('"')[0] if '"' in stripped else stripped
+        if code.startswith("OpCapability "):
+            vocab["capability"][code.split()[1]] += 1
+            continue
+        if code.startswith("OpExtension "):
+            vocab["extension"][stripped.split('"')[1] if '"' in stripped else code.split()[1]] += 1
+            continue
+        match = DECORATION.match(code)
+        if match:
+            vocab["decoration"][match.group(1)] += 1
+            continue
+        if "OpExtInst " in code:
+            match = EXT.search(code)
+            if match:
+                vocab["extinst"][match.group(1)] += 1
+        for match in OP.finditer(code):
+            vocab["opcode"][match.group(1)] += 1
+    return vocab
+
+
+def pair_modules(a_root, b_root):
+    """Pair the dumps by their DXBC input: the .dxbc beside each module is the shader both compiled."""
+    def index(root):
+        found = {}
+        for path in modules(root):
+            dxbc = path[:-len(".spv")] + ".dxbc"
+            if os.path.exists(dxbc):
+                with open(dxbc, "rb") as f:
+                    found.setdefault(hashlib.sha1(f.read()).hexdigest(), []).append(path)
+        return found
+
+    a, b = index(a_root), index(b_root)
+    pairs = [(a[h][0], b[h][0]) for h in sorted(set(a) & set(b))]
+    return pairs, len(set(a) ^ set(b))
+
+
+def paired(a_root, b_root, prefix, per_pair):
+    pairs, unpaired = pair_modules(a_root, b_root)
+    pairs = [(x, y) for x, y in pairs if os.path.basename(x).startswith(prefix)]
+    print(f"{len(pairs)} pair(s) by DXBC input, {unpaired} module(s) unpaired")
+    if not pairs:
+        sys.exit("nothing to pair")
+
+    tally = {kind: collections.defaultdict(lambda: [0, 0, 0]) for kind in
+             ("opcode", "decoration", "capability", "extension", "extinst")}
+    rows = []
+    for a_path, b_path in pairs:
+        a_vocab, b_vocab = vocabulary(disassemble(a_path)), vocabulary(disassemble(b_path))
+        only_b = set()
+        for kind, counts in tally.items():
+            a_side, b_side = set(a_vocab[kind]), set(b_vocab[kind])
+            for name in a_side | b_side:
+                flag = counts[name]
+                if name in b_side and name in a_side:
+                    flag[2] += 1
+                elif name in b_side:
+                    flag[0] += 1
+                    only_b.add(f"{kind}:{name}" if kind != "opcode" else name)
+                else:
+                    flag[1] += 1
+        rows.append((os.path.basename(a_path), os.path.basename(b_path), sorted(only_b)))
+
+    for kind in ("capability", "extension", "extinst", "decoration", "opcode"):
+        exclusive = [(name, flag) for name, flag in tally[kind].items() if flag[0] or flag[1]]
+        if not exclusive:
+            continue
+        print(f"\n{kind}: present in exactly one side of a pair")
+        exclusive.sort(key=lambda row: (-row[1][0], -row[1][1], row[0]))
+        print("  only B (3.0)              only A (2.6.2)      both")
+        for name, (b_only, a_only, both) in exclusive:
+            print(f"  {name:<28} {b_only:>4}              {a_only:>4}          {both:>4}")
+    if per_pair:
+        print("\nwhat each pair's 3.0 module has and its 2.6.2 twin does not")
+        for a_name, b_name, only_b in rows:
+            print(f"  {a_name} -> {b_name}")
+            print(f"    {', '.join(only_b) if only_b else '(nothing)'}")
+
+
 def show(title, a, b, total_a, total_b):
     print(f"\n{title}")
     if not a and not b:
@@ -119,11 +216,19 @@ def main():
     parser.add_argument("a", help="dump of the version that works")
     parser.add_argument("b", help="dump of the version that loses the device")
     parser.add_argument("--limit", type=int, default=0, help="only the first N modules of each dump")
+    parser.add_argument("--pair", action="store_true",
+                        help="pair the dumps by DXBC input and diff each pair instead of surveying")
+    parser.add_argument("--module-prefix", default="", help="with --pair: only pairs whose A module starts so")
+    parser.add_argument("--per-pair", action="store_true", help="with --pair: also list each pair's B-only names")
     args = parser.parse_args()
 
     for root in (args.a, args.b):
         if not os.path.isdir(root):
             sys.exit(f"no such directory: {root}")
+
+    if args.pair:
+        paired(args.a, args.b, args.module_prefix, args.per_pair)
+        return
 
     a = survey(args.a)
     b = survey(args.b)

@@ -587,6 +587,85 @@ extensions DXVK 3.x requires by name (a missing one is a device it refuses), gra
 run against `classify_step()` directly, the prefix's `z:` drive, and the game directory's DLL pair. On the phone it
 passes; a copy with one requirement name changed fails with exit 1, so the check can fail.
 
+## The 3.0 SPIR-V does not lose the device — 58 modules, alone and as a set (round 121)
+
+Round 120's ladder says every 3.x loses the device and 2.6.2 does not, and 3.0 is the rung where DXVK replaced its
+DXBC→SPIR-V compiler. This round asks the narrow question that follows from it: is it the *shaders*? The dumps of
+both versions are the same 58 D3D shaders (`~/cbt/r120/dump/spv-2.6.2`, `spv-3.0`), each `.spv` beside the `.dxbc`
+it came from, so the shaders can be paired one to one and each pair run on the driver.
+
+**The pairing.** sha1 of the `.dxbc` names the same D3D bytecode in both dumps: 58 unique on each side, **58 pairs,
+0 unpaired**, 30 vertex and 28 fragment. `spirv-dump-diff.py --pair` then asks, per pair, which opcodes,
+decorations, capabilities and extensions one side's module has and its twin does not:
+
+```
+$ spirv-dump-diff.py --pair dump/spv-2.6.2 dump/spv-3.0
+58 pair(s) by DXBC input, 0 module(s) unpaired
+
+capability: only 3.0 (pairs)      only 2.6.2
+  FloatControls2            58     ImageQuery            58
+  RoundingModeRTE           58     SignedZeroInfNan      58
+  PhysicalStorageBuffer…    58     ClipDistance          30
+  Int16                     31     CullDistance          30
+  RuntimeDescriptorArray    31     DrawParameters        30
+extension: SPV_KHR_float_controls2  58
+decoration: Component 58, Block 2, Offset 2        NoContraction 57, ArrayStride 49, Index 28
+opcode: ExecutionModeId 58, FSub 44, FunctionParameter 32, ReturnValue 32,
+        BitFieldUExtract 31, InBoundsAccessChain 31, TypeRuntimeArray 31, UConvert 31,
+        FOrdGreaterThan 13, IsNan 11 …             TypeArray 58, VectorShuffle 53, CompositeInsert 45
+```
+
+All 58 modules on both sides pass `spirv-val --target-env vulkan1.3`, so nothing here is an illegal module: every
+suspect is a construct the driver accepts and compiles.
+
+**The instrument.** `probes/spirv-run.c` runs a dumped module (or a list of pairs) in a real Vulkan pipeline and
+says whether the device survived. It reflects what the module expects — descriptor set layouts from its own
+`DescriptorSet`/`Binding` decorations, a push-constant range from its push-constant variable, vertex attributes from
+its `Input` locations — and binds the data a game would have: 64 KiB buffers of small finite floats, a 64×64
+texture, a sampler heap of `--heap` entries (64 by default), an index from `--index` in the push constants, and
+`--bound N` to leave all but the first N heap entries unwritten. `probes/shader-set.py` derives the inputs from the
+dump: a vertex stub per distinct fragment input signature (a fragment module alone needs something that writes the
+varyings it reads), a batch list of one pipeline per module, and `links` for every vertex/fragment pair whose
+interface actually matches — 232 of them here, of which the tightest 19 are used as the game's own links.
+
+**What was measured** (vendor ICD, Adreno 830, driver `0x80320047`, over SSH, no display):
+
+| shape | 3.0 | 2.6.2 |
+|---|---|---|
+| 58 modules, one process each, 2560×1600, 60 frames | 58 PASS | 58 PASS |
+| 58 pipelines in ONE device, 8 compiler threads, draws interleaved with compiles, 200 frames | PASS | PASS |
+| same, 1000 frames (58 000 full-screen frames) | PASS | — |
+| 19 real vertex+fragment links, 8 threads, 600 frames | PASS | PASS (60 frames) |
+| sampler heap 64 / 256 / 1024, index at the top of the heap | PASS | — |
+| heap of 64 with only 2 entries written, index 40 and 63 | PASS | — |
+| control: a vertex stub that does not write the fragment's varyings | FAIL, exit 2, the driver's own `input … not declared in output from previous stage` | — |
+
+The instrument can fail, and it reports what the driver said. The LOST path was exercised too — by a probe artifact:
+a single submission carrying 3000 full-screen draws hangs the GPU in *both* versions (watchdog, `VK_ERROR_DEVICE_LOST`
+at submit), which is why the probe submits and waits once per frame, the shape a game has.
+
+**Ranking the suspects, and what each one got.** `PhysicalStorageBufferAddresses` + `OpMemoryModel
+PhysicalStorageBuffer64` in all 58 modules with no physical pointer anywhere (the device was created with
+`bufferDeviceAddress` and `vulkanMemoryModel` on, as DXVK 3 does); `FloatControls2`/`RoundingModeRTE`/
+`DenormFlushToZero` with `OpExecutionModeId … FPFastMathDefault` (the driver's pipeline compiler accepts all 58);
+`RuntimeDescriptorArray` with a dynamic, 16-bit-truncated index through `OpBitFieldUExtract` + two `OpUConvert`s into
+a partially bound sampler heap (31 modules, exercised at 64…1024 entries and with unwritten entries);
+`OpInBoundsAccessChain` (the only variant 3.0 emits; an out-of-bounds index would be undefined behaviour, and the game
+cannot produce one on a driver that works); the packed varyings (`Component 0`/`2` at one location — the 19 real links
+write exactly those); and helper functions (`OpFunctionParameter`/`OpReturnValue` in 32 modules). Every one of them is
+inside a pipeline that was created and drawn, repeatedly, on this driver — and the device survived.
+
+**So nothing ships.** There is no proven rewrite, and the round's conclusion is a negative one that is worth writing
+down: *DXVK 3.0's SPIR-V is not what loses the device on this driver*. What the shaders do at draw time is not the
+difference; the difference is in what 3.x asks of the device around them. The one axis this instrument cannot reach is
+the game's own overlap of driver-side work with its rendering, and it can be reached from the game instead:
+`DXVK_CONFIG="dxvk.numCompilerThreads = 1"` (3.x otherwise uses eight). If the loss disappears with one compiler thread,
+it is a driver race between pipeline compilation and submission, and no layer can fix it — the report to the driver
+vendor is the pipeline state plus the module set, not a shipped workaround.
+
+`spirv-run --selftest` needs no files (a full-screen triangle and a constant colour are built in), so
+`linux/check/vendor-wsi-check.sh` uses it to prove the instrument answers on any host.
+
 ## What differs for the game since it worked, and the two questions that separate it (round 110)
 
 Round 108 left the loss inside the game's own work and named the one thing no probe exercises: the game creates

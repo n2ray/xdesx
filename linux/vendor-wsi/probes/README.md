@@ -168,6 +168,36 @@ One line per window — `paint 0x5200001 pid=31178 name="Townscaper" size=2560x1
 mean=2c595e` — and exit 0 when something was sampled. It needs the session's DISPLAY, so it runs in the desktop
 terminal as part of `desk.sh`, not over SSH.
 
+## Running a dumped shader on the driver (round 121)
+
+`spirv-run.c` is the shader-level half of "the game loses the device with DXVK 3.x and not with 2.6.2": it runs a
+dumped module in a real graphics pipeline on whatever ICD is loaded and says whether the device survived. A dumped
+module is not a triangle — it expects descriptor sets where it decorates them, a push-constant block, and varyings at
+the locations it reads — so the probe reflects all of that out of the module itself and binds the data a game would
+have. `shader-set.py` derives its inputs from a `DXVK_SHADER_DUMP_PATH` dump (a vertex stub per fragment input
+signature, a batch list, and every vertex/fragment link whose interface matches).
+
+```sh
+cc -O2 -std=gnu11 -pthread -I ~/cbt/inc -o spirv-run spirv-run.c -l:libvulkan.so.1   # libvulkan1, not -dev
+./spirv-run --selftest --frames 30                    # no files: does this host answer at all
+./spirv-run --spv fs.spv --spv stub.vert.spv --frames 60 --size 2560x1600
+./spirv-run --batch list.txt --threads 8 --frames 200 --size 2560x1600   # the game's shape: 8 compiler
+                                                                        # threads, each pipeline drawn as
+                                                                        # soon as its compile lands
+```
+
+`--heap N` is how many descriptors a runtime sampler array gets (64 by default; the game's heap is bound once and
+only some entries point at a sampler), `--index N` the index pushed in the push constants, `--seed N` the fill
+pattern of the uniform buffers, `--bound N` writes only the first N heap entries and leaves the rest unwritten (the
+layout is `PARTIALLY_BOUND`, as DXVK's is).
+
+Exit status: 0 PASS, 3 LOST (the device died), 2 a pipeline or draw was rejected, 1 could not set up. The driver's
+own words arrive as `driver:` lines when it has `VK_EXT_debug_utils` — the Adreno compiler's linker errors are how
+the probe's interface reflection is checked ("input … not declared in output from previous stage").
+
+A single submission carrying thousands of full-screen draws hangs the GPU on this stack (watchdog, in *every* DXVK
+version), so the probe submits and waits once per frame; that is also the shape a game has.
+
 ## Hardware video import
 
 Build the optional diagnostic on Ubuntu with the GBM development headers:
