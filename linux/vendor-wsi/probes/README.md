@@ -83,6 +83,53 @@ The same probe without the placed layer is the control for the other half of rou
 `VK_EXT_map_memory_placed` at all (`extension VK_EXT_map_memory_placed not offered`), which is why a 32-bit Wine
 process cannot map Vulkan memory there, and why "the game without the placed layer" never renders.
 
+## What DXVK 3.x uses that DXVK 2.6.x never did (round 114)
+
+Three probes for one question: Townscaper loses the device (`VK_ERROR_DEVICE_LOST`, ~20 s in) with Proton's DXVK
+3.1.1 and runs with the game-local DXVK 2.6.2, on the same driver, the same container and the same game. DXVK
+enables every extension it knows about that the driver offers, so the way to ask "which one does this driver break?"
+is to stop advertising it.
+
+`list-extensions.c` prints what the loaded ICD actually offers — device, API and driver version, then one name per
+line — because DXVK's own choices depend on that list, not on ours. No window, no layer, no game:
+
+```sh
+gcc -O2 -Wall -Wextra -std=gnu11 -I ~/cbt/r114/inc list-extensions.c -l:libvulkan.so.1 -o list-extensions
+./list-extensions            # Adreno (TM) 830 api 1.3.284, 170 extensions, in the vendor session
+./list-extensions --names    # just the names of the first device
+```
+
+`extmask-layer.c` is a layer that hides named device extensions from the client and changes nothing else. It is the
+only way to answer the question for a client that is already built — DXVK picks its paths at device creation, and no
+configuration option covers most of them:
+
+```sh
+gcc -O2 -Wall -Wextra -Werror -std=gnu11 -fPIC -fvisibility=hidden -shared -I ~/cbt/r114/inc \
+    extmask-layer.c -ldl -lpthread -o libVkLayer_xdesx_extmask.so
+XDESX_EXTMASK=VK_EXT_sample_locations \
+  VK_LAYER_PATH=$PWD VK_INSTANCE_LAYERS=VK_LAYER_XDESX_extmask ./client
+```
+
+It carries its own layer name (`VK_LAYER_XDESX_extmask`), so the bundle's WSI layer stays exactly as shipped and the
+mask is one extra layer in front of it. Its manifest is `VkLayer_xdesx_extmask.json`; inside Steam's pressure-vessel
+container the path has to be in both `VK_LAYER_PATH` and `VK_ADD_LAYER_PATH` (see `../README.md`).
+
+`sample-locations-probe.c` isolates the one DXVK 3.x path that a game with MSAA hits on its first frames: 4× MSAA in
+dynamic rendering with the centered `vkCmdSetSampleLocationsEXT` grid DXVK asks for when a game's MSAA pipeline must
+not actually multisample. It needs no window, so it runs over SSH, and its three variants separate the extension from
+the MSAA work itself:
+
+```sh
+gcc -O2 -Wall -Wextra -std=gnu11 -I ~/cbt/r114/inc sample-locations-probe.c -l:libvulkan.so.1 -o sample-locations-probe
+./sample-locations-probe --no-sample-locations --frames 300      # the control
+./sample-locations-probe --frames 300                            # what DXVK 3.1 does
+./sample-locations-probe --frames 300 --depth                     # + a sample-locations-compatible depth target
+```
+
+300 frames in each variant pass on the Adreno 512.800.71 stack (round 114), so `VK_EXT_sample_locations` alone is not
+the loss; `desk.sh probe` runs all three, and the game-side `m_sample` step asks the same question in the game's own
+shape.
+
 ## Hardware video import
 
 Build the optional diagnostic on Ubuntu with the GBM development headers:
