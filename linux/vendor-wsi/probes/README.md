@@ -94,25 +94,47 @@ is to stop advertising it.
 line — because DXVK's own choices depend on that list, not on ours. No window, no layer, no game:
 
 ```sh
-gcc -O2 -Wall -Wextra -std=gnu11 -I ~/cbt/r114/inc list-extensions.c -l:libvulkan.so.1 -o list-extensions
-./list-extensions            # Adreno (TM) 830 api 1.3.284, 170 extensions, in the vendor session
-./list-extensions --names    # just the names of the first device
+gcc -O2 -Wall -Wextra -std=gnu11 -I ~/cbt/r115/inc list-extensions.c -l:libvulkan.so.1 -o list-extensions
+./list-extensions                          # ICD + the vendor WSI layer: Adreno (TM) 830, api 1.3.284, 170 extensions
+DISABLE_WSI_LAYER=1 ./list-extensions      # the ICD alone: 160; the ten in between are the layer's own
+./list-extensions --names                  # just the names of the first device
 ```
 
-`extmask-layer.c` is a layer that hides named device extensions from the client and changes nothing else. It is the
-only way to answer the question for a client that is already built — DXVK picks its paths at device creation, and no
-configuration option covers most of them:
+`extmask-layer.c` hides named device extensions from the client — the name, and the feature and property structs that
+carry its capabilities, out of `vkGetPhysicalDeviceFeatures2`, `vkGetPhysicalDeviceProperties2` and `vkCreateDevice`.
+It is the only way to answer the question for a client that is already built: DXVK picks its paths at device creation,
+and no configuration option covers most of them. Naming the layer only in `VK_INSTANCE_LAYERS` does nothing on loader
+1.4 and later (it was removed); it has to be in `VK_LOADER_LAYERS_ENABLE`:
 
 ```sh
-gcc -O2 -Wall -Wextra -Werror -std=gnu11 -fPIC -fvisibility=hidden -shared -I ~/cbt/r114/inc \
+gcc -O2 -Wall -Wextra -Werror -std=gnu11 -fPIC -fvisibility=hidden -shared -I ~/cbt/r115/inc \
     extmask-layer.c -ldl -lpthread -o libVkLayer_xdesx_extmask.so
-XDESX_EXTMASK=VK_EXT_sample_locations \
-  VK_LAYER_PATH=$PWD VK_INSTANCE_LAYERS=VK_LAYER_XDESX_extmask ./client
+XDESX_EXTMASK=VK_EXT_sample_locations VK_LAYER_PATH=$PWD \
+  VK_LOADER_LAYERS_ENABLE=VK_LAYER_XDESX_extmask ./client
 ```
 
 It carries its own layer name (`VK_LAYER_XDESX_extmask`), so the bundle's WSI layer stays exactly as shipped and the
 mask is one extra layer in front of it. Its manifest is `VkLayer_xdesx_extmask.json`; inside Steam's pressure-vessel
-container the path has to be in both `VK_LAYER_PATH` and `VK_ADD_LAYER_PATH` (see `../README.md`).
+container the path has to be in both `VK_LAYER_PATH` and `VK_ADD_LAYER_PATH` (see `../README.md`). It prints one line
+per process to stderr (`xdesx-extmask: hiding N extension(s), unlinking M struct type(s)`) — that line in a log is the
+only proof that a mask reached a process.
+
+`mask-probe.c` is the client that asks whether a mask is *complete*: it chains all seven 3.1-only feature structs into
+`vkGetPhysicalDeviceFeatures2`, creates a device asking for what came back, enables every advertised extension, and
+prints which names are advertised, which features each struct holds, the sample-locations properties and the
+`vkCreateDevice` result. It needs no window:
+
+```sh
+gcc -O2 -Wall -Wextra -std=gnu11 -I ~/cbt/r115/inc mask-probe.c -l:libvulkan.so.1 -o mask-probe
+./mask-probe                                                     # the driver alone
+XDESX_EXTMASK=<names> VK_LAYER_PATH=$PWD VK_LOADER_LAYERS_ENABLE=VK_LAYER_XDESX_extmask \
+  ./mask-probe                                                   # through the mask
+DISABLE_WSI_LAYER=1 ... ./mask-probe                              # and with the layer's own ten extensions gone
+```
+
+Round 115's numbers: a mask that only drops names leaves every feature at `1`; the version in this directory makes the
+three ICD-owned ones `0`, and the five the vendor WSI layer implements itself stay `1` until the WSI layer is out of
+the chain too. `desk.sh verify` runs the three combinations.
 
 `sample-locations-probe.c` isolates the one DXVK 3.x path that a game with MSAA hits on its first frames: 4× MSAA in
 dynamic rendering with the centered `vkCmdSetSampleLocationsEXT` grid DXVK asks for when a game's MSAA pipeline must

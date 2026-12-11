@@ -1,21 +1,31 @@
 /* SPDX-License-Identifier: MIT
  *
- * extmask-layer — hides named Vulkan device extensions from the client, for diagnostics only.
+ * extmask — makes named Vulkan device extensions look absent to the client, for diagnostics only.
  *
  * Round 114: Townscaper under the Qualcomm vendor driver loses the device (VK_ERROR_DEVICE_LOST ~20 s in)
  * with the DXVK that DroidDeck-Proton 11-14.2 ships (3.1.1) and runs with DXVK 2.6.2 in the game's own
  * directory. The two differ in which driver extensions they use, and no DXVK knob covers most of them, so the
- * only way to ask "is extension X the one this driver breaks?" is to stop advertising X. This layer does exactly
- * that and nothing else: it removes the names in XDESX_EXTMASK (comma or space separated) from
- * vkEnumerateDeviceExtensionProperties. Every other call is forwarded untouched.
+ * only way to ask "is extension X the one this driver breaks?" is to make X look absent.
  *
- * It is a probe, not a fix: a client only enables an extension it was told about, so masking the name is
- * enough to keep DXVK off that path, and the mask that turns the game ALIVE names the extension the layer has
- * to stop advertising for everyone (linux/vendor-wsi/vendor-extension-mask.patch).
+ * Round 115: not advertising the name is not enough. A client chains the feature or property struct of every
+ * extension it knows, whether or not it enabled the extension, and asks for those features as TRUE because
+ * the driver reports them. Masking eight names in round 114 therefore ended in
+ * "Failed to create Vulkan device: VK_ERROR_FEATURE_NOT_PRESENT" (the WSI layer's
+ * validate_requested_layer_features, i.e. our own layer, refusing a feature of an extension that is no longer
+ * enabled) and the game never created a device. So an extension is hidden the way the spec means it: the name
+ * disappears from vkEnumerateDeviceExtensionProperties, and its feature and property structs are unlinked from
+ * the pNext chains of vkGetPhysicalDeviceFeatures2, vkGetPhysicalDeviceProperties2 and vkCreateDevice, so the
+ * driver never sees them and the client reads them as unsupported.
  *
- * Loader dispatch conventions: loader-layer interface v2, as in
- * probes/../../placed/qualcomm.patch (DroidDeck's placed layer) — proven inside Steam's pressure-vessel
- * container, which is where the game runs.
+ * It is a probe, not a fix: the mask that turns the game ALIVE names the extension the vendor WSI layer has to
+ * stop advertising for everyone. A fix inside that layer has to do the same three things this file does
+ * (linux/vendor-wsi/README.md, round 115) - and five of the eight names cannot be hidden by a layer in front of
+ * it at all, because this stack's own WSI layer implements those five and reports their features itself.
+ *
+ * Loader dispatch conventions: loader-layer interface v2, as in probes/../../placed/qualcomm.patch (DroidDeck's
+ * placed layer) — proven inside Steam's pressure-vessel container, which is where the game runs.
+ *
+ * XDESX_EXTMASK="VK_EXT_sample_locations,VK_KHR_present_wait2" — comma or space separated, read once.
  *
  * Build (no cmake, no Vulkan loader needed):
  *   gcc -std=gnu11 -O2 -fPIC -fvisibility=hidden -shared -I <vulkan headers> \
@@ -33,9 +43,36 @@
 
 #define LAYER_NAME "VK_LAYER_XDESX_extmask"
 #define MAX_MASK 16
+#define MAX_TYPES (2 * MAX_MASK)
 
 static char mask[MAX_MASK][VK_MAX_EXTENSION_NAME_SIZE];
 static int mask_count = -1; /* -1 until read */
+static uint32_t types[MAX_TYPES];
+static int type_count;
+
+/* The structs that carry a device extension's capabilities. Everything a client can request from an
+ * extension it believes in travels through one of these two chains; the names are the layer's only
+ * knowledge of a specific extension. */
+struct capability {
+    const char *extension;
+    uint32_t features;   /* sType of the extension's feature struct, 0 if it has none */
+    uint32_t properties; /* sType of the extension's device-property struct, 0 if it has none */
+};
+
+static const struct capability capabilities[] = {
+    { "VK_KHR_shader_float_controls2", VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT_CONTROLS_2_FEATURES, 0 },
+    { "VK_KHR_shader_subgroup_uniform_control_flow",
+      VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW_FEATURES_KHR, 0 },
+    { "VK_EXT_border_color_swizzle", VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BORDER_COLOR_SWIZZLE_FEATURES_EXT, 0 },
+    { "VK_EXT_present_timing", VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_TIMING_FEATURES_EXT, 0 },
+    { "VK_KHR_present_id2", VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_2_FEATURES_KHR, 0 },
+    { "VK_KHR_present_wait2", VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_2_FEATURES_KHR, 0 },
+    /* One extension, two names, one struct. */
+    { "VK_KHR_swapchain_maintenance1", VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR, 0 },
+    { "VK_EXT_swapchain_maintenance1", VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_EXT, 0 },
+    /* Properties only: no feature struct, the sample-location grid is queried per device. */
+    { "VK_EXT_sample_locations", 0, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SAMPLE_LOCATIONS_PROPERTIES_EXT },
+};
 
 struct instance {
     VkInstance h;
@@ -96,35 +133,72 @@ static struct device *get_device(VkDevice h)
 
 static PFN_vkVoidFunction iproc(struct instance *i, const char *n) { return i->gipa(i->h, n); }
 
-/* XDESX_EXTMASK="VK_EXT_sample_locations,VK_KHR_dynamic_rendering_local_read" — read once per process. */
-static void load_mask(void)
-{
-    const char *v = getenv("XDESX_EXTMASK");
-    mask_count = 0;
-    if (!v)
-        return;
-    while (*v && mask_count < MAX_MASK) {
-        const char *end = v;
-        while (*end && *end != ',' && *end != ' ' && *end != '\n')
-            ++end;
-        size_t len = (size_t)(end - v);
-        if (len > 0 && len < VK_MAX_EXTENSION_NAME_SIZE) {
-            memcpy(mask[mask_count], v, len);
-            mask[mask_count][len] = '\0';
-            ++mask_count;
-        }
-        while (*end == ',' || *end == ' ' || *end == '\n')
-            ++end;
-        v = end;
-    }
-}
-
 static int is_masked(const char *name)
 {
     for (int i = 0; i < mask_count; ++i)
         if (!strcmp(mask[i], name))
             return 1;
     return 0;
+}
+
+/* Read XDESX_EXTMASK once per process and turn the names into the set of struct types to unlink. */
+static void load_mask(void)
+{
+    const char *v = getenv("XDESX_EXTMASK");
+    mask_count = 0;
+    type_count = 0;
+    if (v) {
+        while (*v && mask_count < MAX_MASK) {
+            const char *end = v;
+            while (*end && *end != ',' && *end != ' ' && *end != '\n')
+                ++end;
+            size_t len = (size_t)(end - v);
+            if (len > 0 && len < VK_MAX_EXTENSION_NAME_SIZE) {
+                memcpy(mask[mask_count], v, len);
+                mask[mask_count][len] = '\0';
+                ++mask_count;
+            }
+            while (*end == ',' || *end == ' ' || *end == '\n')
+                ++end;
+            v = end;
+        }
+    }
+
+    for (int i = 0; i < mask_count; ++i) {
+        for (size_t c = 0; c < sizeof(capabilities) / sizeof(*capabilities); ++c) {
+            if (strcmp(mask[i], capabilities[c].extension))
+                continue;
+            if (capabilities[c].features)
+                types[type_count++] = capabilities[c].features;
+            if (capabilities[c].properties)
+                types[type_count++] = capabilities[c].properties;
+        }
+    }
+
+    if (mask_count > 0)
+        fprintf(stderr, "xdesx-extmask: hiding %d extension(s), unlinking %d struct type(s)\n", mask_count,
+                type_count);
+}
+
+static int hides_type(uint32_t sType)
+{
+    for (int i = 0; i < type_count; ++i)
+        if (types[i] == sType)
+            return 1;
+    return 0;
+}
+
+/* Unlink every struct of a hidden extension from a caller's pNext chain, so neither the next layer nor the
+ * driver sees a capability of an extension the client was never told about. The nodes stay untouched for the
+ * client to read - as unsupported, which is what it is. */
+static void strip_masked(VkBaseOutStructure **chain)
+{
+    while (*chain) {
+        if (hides_type((*chain)->sType))
+            *chain = (*chain)->pNext;
+        else
+            chain = &(*chain)->pNext;
+    }
 }
 
 static VkResult VKAPI_CALL l_EnumerateDeviceExtensionProperties(VkPhysicalDevice p, const char *layer,
@@ -183,6 +257,40 @@ static VkResult VKAPI_CALL l_EnumerateDeviceExtensionProperties(VkPhysicalDevice
     *count = copied;
     free(all);
     return copied < kept ? VK_INCOMPLETE : VK_SUCCESS;
+}
+
+static void VKAPI_CALL l_GetPhysicalDeviceFeatures2(VkPhysicalDevice p, VkPhysicalDeviceFeatures2 *features)
+{
+    if (mask_count < 0)
+        load_mask();
+    struct instance *i = get_instance(p);
+    if (!i || !features)
+        return;
+    PFN_vkGetPhysicalDeviceFeatures2 f = (void *)iproc(i, "vkGetPhysicalDeviceFeatures2");
+    if (!f)
+        f = (void *)iproc(i, "vkGetPhysicalDeviceFeatures2KHR");
+    if (!f)
+        return;
+    if (type_count)
+        strip_masked((VkBaseOutStructure **)&features->pNext);
+    f(p, features);
+}
+
+static void VKAPI_CALL l_GetPhysicalDeviceProperties2(VkPhysicalDevice p, VkPhysicalDeviceProperties2 *properties)
+{
+    if (mask_count < 0)
+        load_mask();
+    struct instance *i = get_instance(p);
+    if (!i || !properties)
+        return;
+    PFN_vkGetPhysicalDeviceProperties2 f = (void *)iproc(i, "vkGetPhysicalDeviceProperties2");
+    if (!f)
+        f = (void *)iproc(i, "vkGetPhysicalDeviceProperties2KHR");
+    if (!f)
+        return;
+    if (type_count)
+        strip_masked((VkBaseOutStructure **)&properties->pNext);
+    f(p, properties);
 }
 
 static VkResult VKAPI_CALL l_CreateInstance(const VkInstanceCreateInfo *ci, const VkAllocationCallbacks *ac,
@@ -266,7 +374,14 @@ static VkResult VKAPI_CALL l_CreateDevice(VkPhysicalDevice p, const VkDeviceCrea
     d->gdpa = link->u.pLayerInfo->pfnNextGetDeviceProcAddr;
 
     link->u.pLayerInfo = link->u.pLayerInfo->pNext;
-    VkResult r = f(p, ci, ac, out);
+
+    /* The features the client asks for at device creation travel in the same chain as the loader's link
+     * info, so unlink the hidden ones from a copy - the client's struct stays as it made it. */
+    VkDeviceCreateInfo local = *ci;
+    if (type_count)
+        strip_masked((VkBaseOutStructure **)&local.pNext);
+
+    VkResult r = f(p, &local, ac, out);
     if (r != VK_SUCCESS) {
         free(d);
         return r;
@@ -313,7 +428,14 @@ static PFN_vkVoidFunction instance_hook(const char *n)
     HOOK(GetInstanceProcAddr)
     HOOK(GetDeviceProcAddr)
     HOOK(EnumerateDeviceExtensionProperties)
+    HOOK(GetPhysicalDeviceFeatures2)
+    HOOK(GetPhysicalDeviceProperties2)
 #undef HOOK
+    /* The KHR spellings of the two 1.1 calls; a client on api 1.0 or a layer that only knows them. */
+    if (!strcmp(n, "vkGetPhysicalDeviceFeatures2KHR"))
+        return (PFN_vkVoidFunction)l_GetPhysicalDeviceFeatures2;
+    if (!strcmp(n, "vkGetPhysicalDeviceProperties2KHR"))
+        return (PFN_vkVoidFunction)l_GetPhysicalDeviceProperties2;
     return NULL;
 }
 
@@ -354,8 +476,9 @@ static PFN_vkVoidFunction VKAPI_CALL l_GetPhysicalDeviceProcAddr(VkInstance h, c
     struct instance *i = get_instance(h);
     if (!i || !n)
         return NULL;
-    if (!strcmp(n, "vkEnumerateDeviceExtensionProperties"))
-        return (PFN_vkVoidFunction)l_EnumerateDeviceExtensionProperties;
+    PFN_vkVoidFunction hook = instance_hook(n);
+    if (hook)
+        return hook;
     return i->gipa(h, n);
 }
 
