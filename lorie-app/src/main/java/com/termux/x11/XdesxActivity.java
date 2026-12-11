@@ -1406,20 +1406,16 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         openDesktop();
     }
     /**
-     * The desktop: the app's own, at :19 - XDesxRuntime starts it, and the app keeps it while it is in the background
-     * (LinuxService). Opened from onCreate, and again when the app is opened from the launcher while the desktop is not
-     * running: a desktop that ended (its session or its X server died, docs/LIFECYCLE.md) is never restarted by itself,
-     * so the user opening the app is the only start there is.
+     * The desktop: the app's own, at :19 - there is one owner of it in the process and this asks it to start (XdesxRuntime).
+     * Opened from onCreate, and again when the app is opened from the launcher: while the desktop is starting or running
+     * the call is a no-op that hands the owner this controller's callbacks - a desktop that ended (its session or its X
+     * server died, docs/LIFECYCLE.md) is never restarted by itself, so the user opening the app is the only start there is.
      */
     private void openDesktop() {
-        if(runtime!=null && runtime.alive()) return;
-        if(runtime!=null) runtime.close();
-        runtime=new XdesxRuntime(this,notifications);
-        XdesxRuntime started=runtime;
-        new Thread(() -> {
-            try { started.run((key,app) -> runOnUiThread(() -> openWindow(key,app,SystemClock.elapsedRealtime()+25000)), (key,component,reply) -> runOnUiThread(() -> prepareResizedApp(key,component,reply))); }
-            catch(Exception e) { if(!isDestroyed()) error(e.toString()); }
-        },"xdesx-start").start();
+        runtime=XdesxRuntime.get(this,this::error);
+        runtime.start(notifications,
+            (key,app) -> runOnUiThread(() -> openWindow(key,app,SystemClock.elapsedRealtime()+25000)),
+            (key,component,reply) -> runOnUiThread(() -> prepareResizedApp(key,component,reply)));
     }
     @Override protected void onNewIntent(android.content.Intent intent) {
         super.onNewIntent(intent);
