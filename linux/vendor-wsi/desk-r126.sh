@@ -142,6 +142,13 @@ vvl_settings() {
     echo "$d"
 }
 
+# Every message the layer can name: a validation error carries a VUID, and synchronization validation names
+# its hazards SYNC-HAZARD-... instead, so both have to be counted or the round would silently ignore the half
+# of its own configuration that is not a VUID.
+vvl_names() {
+    grep -aoE 'VUID-[A-Za-z0-9_-]*|SYNC-[A-Z][A-Z-]*' "$1" 2>/dev/null
+}
+
 # ---- what the layer said -------------------------------------------------------------------------------
 # A step is only a measurement if the layer was in the process. The banner is the layer's own line at
 # instance creation; the "Current Enables" line names the features it actually turned on, which is the only
@@ -162,8 +169,8 @@ vvl_report() {
             echo "  disables    $(sed -n 's/.*Current Disables: *//p' "$log" | sort -u | head -2 | tr '\n' ' ')"
             echo "  messages    $(grep -ac 'Validation Error' "$log" || true) error(s), $(grep -ac 'Validation Warning' "$log" || true) warning(s)"
             echo
-            echo "=== the VUIDs, by count"
-            grep -ao 'VUID-[A-Za-z0-9_-]*' "$log" 2>/dev/null | sort | uniq -c | sort -rn | head -30
+            echo "=== what the layer named, by count (VUIDs and synchronization hazards)"
+            vvl_names "$log" | sort | uniq -c | sort -rn | head -30
             echo
             echo "=== the last 25 messages (no timestamps: the tail is what is nearest the loss)"
             grep -a '^Validation' "$log" 2>/dev/null | tail -25
@@ -373,17 +380,17 @@ v_compare() {
     [ -s "$a" ] && have_a=1
     [ -s "$b" ] && have_b=1
     {
-        echo "=== VUIDs 3.1.1 produces and 2.6.2 does not"
+        echo "=== what 3.1.1 is told about, and 2.6.2 is not (VUIDs and synchronization hazards)"
         if [ "$have_a" = 0 ] || [ "$have_b" = 0 ]; then
             echo "  cannot compare: $( [ "$have_a" = 0 ] && echo 'v_31 has no message file' )$( [ "$have_b" = 0 ] && echo ' v_262 has no message file' )"
         else
-            grep -ao 'VUID-[A-Za-z0-9_-]*' "$a" | sort | uniq -c | awk '{print $2"\t"$1}' >"$out/v_31.vuids"
-            grep -ao 'VUID-[A-Za-z0-9_-]*' "$b" | sort | uniq -c | awk '{print $2"\t"$1}' >"$out/v_262.vuids"
+            vvl_names "$a" | sort | uniq -c | awk '{print $2"\t"$1}' >"$out/v_31.vuids"
+            vvl_names "$b" | sort | uniq -c | awk '{print $2"\t"$1}' >"$out/v_262.vuids"
             cut -f1 "$out/v_31.vuids" | sort -u >"$out/v_31.names"
             cut -f1 "$out/v_262.vuids" | sort -u >"$out/v_262.names"
             comm -23 "$out/v_31.names" "$out/v_262.names" >"$out/only_31.names"
             comm -13 "$out/v_31.names" "$out/v_262.names" >"$out/only_262.names"
-            echo "  3.1.1: $(wc -l <"$out/v_31.names") distinct VUID(s), 2.6.2: $(wc -l <"$out/v_262.names")"
+            echo "  3.1.1: $(wc -l <"$out/v_31.names") distinct name(s), 2.6.2: $(wc -l <"$out/v_262.names")"
             echo
             if [ -s "$out/only_31.names" ]; then
                 echo "  only 3.1.1 ($(wc -l <"$out/only_31.names")):"
