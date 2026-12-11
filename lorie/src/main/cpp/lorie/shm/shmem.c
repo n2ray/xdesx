@@ -588,7 +588,9 @@ void* shmat(int shmid, void const* shmaddr, int shmflg)
 	if (idx == -1) {
 		/* Not one of ours: the kernel's (a client of a host whose Burrow leaves SysV IPC to it), or a
 		 * client of Burrow's, whose segment is a file of the sandbox's store. */
-		void *from_kernel = kernel_shmat(shmid, shmaddr, shmflg);
+		/* Only where the kernel answers SysV calls: an Android app's seccomp policy kills the process
+		 * that makes one (SIGSYS), which is what syscall_supported is false for. */
+		void *from_kernel = syscall_supported ? kernel_shmat(shmid, shmaddr, shmflg) : (void *) -1;
 		if (from_kernel != (void *) -1) {
 			pthread_mutex_unlock(&mutex);
 			return from_kernel;
@@ -652,11 +654,13 @@ int shmdt(void const* shmaddr)
 	DBG("%s: invalid address %p", __PRETTY_FUNCTION__, shmaddr);
 	/* Could be a removed segment, do not report an error for that.  An attachment of the kernel's own
 	 * (kernel_shmat()) is undone here: the kernel holds no table of it that has to be told again. */
+	if (syscall_supported) {
 #ifndef SYS_ipc
-	syscall(SYS_shmdt, shmaddr);
+		syscall(SYS_shmdt, shmaddr);
 #else
-	syscall(SYS_ipc, IPCOP_shmdt, 0, 0, 0, shmaddr);
+		syscall(SYS_ipc, IPCOP_shmdt, 0, 0, 0, shmaddr);
 #endif
+	}
 	return 0;
 }
 
@@ -707,11 +711,14 @@ int shmctl(int shmid, int cmd, struct shmid_ds *buf)
 		if (idx == -1) {
 			pthread_mutex_unlock (&mutex);
 			/* Not one of ours: the kernel's own segment (kernel_shmat()) answers for itself. */
+			long r = -1;
+			if (syscall_supported) {
 #ifndef SYS_ipc
-			long r = syscall(SYS_shmctl, shmid, cmd, buf);
+				r = syscall(SYS_shmctl, shmid, cmd, buf);
 #else
-			long r = syscall(SYS_ipc, IPCOP_shmctl, shmid, cmd, 0, buf, 0);
+				r = syscall(SYS_ipc, IPCOP_shmctl, shmid, cmd, 0, buf, 0);
 #endif
+			}
 			if (r == 0)
 				return 0;
 			DBG ("%s: ERROR: shmid %x does not exist", __PRETTY_FUNCTION__, shmid);
