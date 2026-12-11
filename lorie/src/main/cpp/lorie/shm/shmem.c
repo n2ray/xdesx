@@ -56,51 +56,6 @@ __LIBC_HIDDEN__ void android_shmem_sysv_shm_force(uint8_t enable) {
 
 #define ANDROID_LINUX_SHM
 #undef SYS_ipc
-static bool isProot(void) {
-    char buf[4096];
-    char path[256];
-    char exe_path[256];
-    int tpid;
-
-    const int status_fd = open("/proc/self/status", O_RDONLY);
-    if (status_fd == -1)
-        return false;
-
-    read(status_fd, buf, sizeof(buf) - 1);
-    close(status_fd);
-
-    const char *tracer_str = strstr(buf, "TracerPid:");
-
-    if (tracer_str || sscanf(tracer_str, "TracerPid:   %d", &tpid) != 1 || !tpid)
-        return false;
-
-    snprintf(path, sizeof(path), "/proc/%d/exe", tpid);
-
-    ssize_t len = readlink(path, exe_path, sizeof(exe_path) - 1);
-    if (len == -1)
-        return false;
-
-    exe_path[len] = '\0';
-    return (!strcmp(basename(exe_path), "proot"));
-}
-
-__attribute__((unused, constructor))
-static void check_syscall_support(void) {
-    if (!isProot())
-        return;
-
-    errno = 0;
-#ifdef ANDROID_LINUX_SHM
-#ifdef SYS_ipc
-    syscall(SYS_ipc);
-#else
-    syscall(SYS_shmat);
-#endif
-#endif
-    if (errno != ENOSYS)
-        syscall_supported = 1;
-}
-
 // The lower 16 bits of (getpid() + i), where i is a sequence number.
 // It is unique among processes as it's only set when bound.
 static int ashv_local_socket_id = 0;

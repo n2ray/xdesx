@@ -488,8 +488,10 @@ void ddxReady(void) {
     pthread_create(&t, NULL, ddxReadyThread, NULL);
 }
 
-void OsVendorFatalError(unused const char *f, unused va_list args) {
-    log(ERROR, f, args);
+// The app sends the server's stderr to a file (XdesxRuntime), so a FatalError reaches logcat only from here - and a
+// crash's "Caught signal N" comes through here too (OsSigHandler's FatalError).
+void OsVendorFatalError(const char *f, va_list args) {
+    __android_log_vprint(ANDROID_LOG_ERROR, "LorieNative", f, args);
 }
 
 #if defined(DDXBEFORERESET)
