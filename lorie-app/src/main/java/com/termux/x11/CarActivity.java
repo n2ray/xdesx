@@ -15,10 +15,10 @@ import android.widget.FrameLayout;
 import com.termux.x11.app.R;
 
 /**
- * Android Auto's entry while parked (CAR_LAUNCHER): the dashboard on the car's screen, and what tells XDesk which display
+ * Android Auto's entry while parked (CAR_LAUNCHER): the dashboard on the car's screen, and what tells xdesx which display
  * is the car's (see TargetDisplay). A Termux desktop goes on top of it. While an Android app session runs on the car it
  * shows the display the injector made for the apps instead (see AppDisplay), in a SurfaceView, and sends the car's touches
- * there. It logs what the car's display is, under XDeskCar.
+ * there. It logs what the car's display is, under XdesxCar.
  */
 public class CarActivity extends Activity {
     /** AppSession, on the main thread. */
@@ -29,7 +29,7 @@ public class CarActivity extends Activity {
         void onTouch(int action, int[] ids, float[] x, float[] y);
     }
 
-    private static final String TAG = "XDeskCar";
+    private static final String TAG = "XdesxCar";
     private static int displayId = Display.INVALID_DISPLAY;
     private static Runnable listener;
     private static AppScreen appScreen;
@@ -40,7 +40,7 @@ public class CarActivity extends Activity {
     private static boolean started;
     private DashboardView view;
     private SurfaceView appView;
-    /** The display this one told XDesk about. */
+    /** The display this one told xdesx about. */
     private int shownOn = Display.INVALID_DISPLAY;
 
     /** The car's display, or INVALID_DISPLAY when this activity is not on one. */

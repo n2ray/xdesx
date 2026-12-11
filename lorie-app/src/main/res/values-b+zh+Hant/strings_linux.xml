@@ -14,7 +14,7 @@
     <string name="xd_bl_no_space">空間不夠：安裝大約需要 %1$d MB，這台手機只剩 %2$d MB</string>
     <string name="xd_bl_no_network">沒有網路：系統鏡像需要下載一次</string>
     <string name="xd_bl_incomplete">下載沒有完成，會從斷開的地方繼續</string>
-    <string name="xd_bl_core_unavailable">這個版本的 xdesx 需要更新的 xdesk 核心，倉庫裡還沒有。稍後再試，或安裝舊一些的 xdesx</string>
+    <string name="xd_bl_core_unavailable">這個版本的 xdesx 需要更新的 xdesx 核心，倉庫裡還沒有。稍後再試，或安裝舊一些的 xdesx</string>
     <string name="xd_bl_cancel">取消</string>
     <string name="xd_bl_install_channel">正在安裝內建 Linux</string>
     <string name="xd_bl_remove_failed">沒能全部刪掉</string>

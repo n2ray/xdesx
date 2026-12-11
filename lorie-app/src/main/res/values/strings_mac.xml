@@ -25,7 +25,7 @@
     <string name="xd_mac_quit">Sill quit on the Mac</string>
     <!-- Picture and sound: Sill's settings for one Mac (MacStreamSettings) -->
     <string name="xd_mac_sound_muted_headphones">Headphones disconnected, the Mac\'s sound is muted on this device</string>
-    <!-- Quick quality modes (AutoQuality) and auto quality: XDesk's own, on top of the Mac's settings -->
+    <!-- Quick quality modes (AutoQuality) and auto quality: xdesx's own, on top of the Mac's settings -->
     <string-array name="xd_mac_mode_names">
         <item>Sharp</item>
         <item>Balanced</item>

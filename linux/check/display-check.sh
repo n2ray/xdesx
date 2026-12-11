@@ -86,9 +86,9 @@ trap cleanup EXIT INT TERM
 
 L=/usr/lib/aarch64-linux-gnu
 vendor_session=0
-[ "${XDESX_VENDOR_VULKAN:-0}" = 1 ] && vendor_session=1
+[ "${XDESK_VENDOR_VULKAN:-0}" = 1 ] && vendor_session=1
 tarball_id=$(sed -n 's/^MESA_ID=//p' /usr/lib/xdesk/xdesk-gpu 2>/dev/null)
-echo "XDesk display check - DISPLAY=${display:-(unset)}, session=$( [ "$vendor_session" -eq 1 ] && echo "vendor (XDESX_VENDOR_VULKAN=1)" || echo "plain" ), Mesa=${tarball_id:-<none>}"
+echo "XDesk display check - DISPLAY=${display:-(unset)}, session=$( [ "$vendor_session" -eq 1 ] && echo "vendor (XDESK_VENDOR_VULKAN=1)" || echo "plain" ), Mesa=${tarball_id:-<none>}"
 
 driver_name() {
     case "$1" in
@@ -178,14 +178,14 @@ else
     fail "b) /etc/apt/preferences.d/xdesk-mesa is missing: an apt update may overwrite the pinned driver"
 fi
 if [ "$vendor_session" -eq 1 ]; then
-    bundle=${XDESX_GPU_DIR:-}
+    bundle=${XDESK_GPU_DIR:-}
     if [ -n "$bundle" ] && [ -e "$bundle/vendor.json" ]; then
         pass "b) the vendor session's bundle is the Vulkan runtime ($bundle)"
         for f in vendor.json xdesx-vendor-wsi.json deps; do
             [ -e "$bundle/$f" ] || note "b) $bundle/$f is missing: the vendor driver needs it"
         done
     else
-        fail "b) a vendor session without an unpacked bundle (XDESX_GPU_DIR=${bundle:-unset})"
+        fail "b) a vendor session without an unpacked bundle (XDESK_GPU_DIR=${bundle:-unset})"
     fi
 fi
 
@@ -254,10 +254,10 @@ else
         pass "e) $renderer"
         echo "   Vulkan driver: $(driver_name "$renderer")"
         if [ "$vendor_session" -eq 1 ] && echo "$renderer" | grep -q MESA_TURNIP; then
-            note "e) a vendor session rendering on Turnip: XDESX_VENDOR_VULKAN is set but the ICD is not in effect"
+            note "e) a vendor session rendering on Turnip: XDESK_VENDOR_VULKAN is set but the ICD is not in effect"
         fi
         if [ "$vendor_session" -eq 0 ] && echo "$renderer" | grep -q QUALCOMM_PROPRIETARY; then
-            note "e) a plain session rendering on the vendor driver: is XDESX_VENDOR_VULKAN in the environment?"
+            note "e) a plain session rendering on the vendor driver: is XDESK_VENDOR_VULKAN in the environment?"
         fi
     fi
 fi
@@ -460,7 +460,7 @@ fi
 printf '%s\n' "$gpu" | grep -E '^(FAIL|NOTE)' | sed 's/^/     /'
 
 if [ "$vendor_session" -eq 0 ]; then
-    manual display/vendor "the vendor session (XDESX_VENDOR_VULKAN=1) was not run: this run was the plain one, and 1.0 asks for both drivers"
+    manual display/vendor "the vendor session (XDESK_VENDOR_VULKAN=1) was not run: this run was the plain one, and 1.0 asks for both drivers"
 else
     manual display/plain "the plain session was not run: this run was the vendor one, and 1.0 asks for both drivers"
 fi

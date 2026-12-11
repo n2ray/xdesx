@@ -1,8 +1,8 @@
 /*
  * Derived from Sill (https://github.com/Saffsanity/sill) and its Android client Sall
  * (https://github.com/n2ray/sall: AudioRuntime.java). Copyright 2026 Noah Saffer.
- * Licensed under the Apache License, Version 2.0. Modified for XDesk: the package and the class name;
- * records are written out (XDesk builds as Java 9), and a device-level mute was added so the decoder
+ * Licensed under the Apache License, Version 2.0. Modified for xdesx: the package and the class name;
+ * records are written out (xdesx builds as Java 9), and a device-level mute was added so the decoder
  * and the presentation clock keep their step while nothing is audible.
  * SALL-SYNC.md says which Sall commit this follows and how to compare later.
  */

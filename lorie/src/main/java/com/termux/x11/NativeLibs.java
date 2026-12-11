@@ -4,8 +4,8 @@ import java.io.File;
 import java.net.URL;
 
 /**
- * Loads one of XDesk's native libraries in a plain app_process (the X server, the shell's input service), whose class
- * loader only has the APK. XDesk's libraries are extracted at install (the built-in Linux runs Burrow from the
+ * Loads one of xdesx's native libraries in a plain app_process (the X server, the shell's input service), whose class
+ * loader only has the APK. xdesx's libraries are extracted at install (the built-in Linux runs Burrow from the
  * native library directory, so they are compressed in the APK): the extracted copy next to the APK is the one to load,
  * readable by Termux and the shell too. An APK that keeps them stored uncompressed loads them from the APK itself.
  */

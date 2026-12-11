@@ -19,14 +19,14 @@ import com.termux.x11.app.R;
  * <ul>
  *   <li>the X screen's DPI, in the display's Prefs next to its resolution, so LorieView sends both together;</li>
  *   <li>the X server's DPI and the cursor size, in memory only (no XFCE setting and no preference is written):
- *       xdesk scale in the X server's process (ICmdEntryInterface.setScale), once the desktop is connected and
+ *       xdesx scale in the X server's process (ICmdEntryInterface.setScale), once the desktop is connected and
  *       whenever the DPI changes, never while a size is dragged (the shell commits a size only once it has
  *       settled);</li>
  *   <li>the screen's kind and size u in the display settings, and the question a new wired screen gets once.</li>
  * </ul>
  */
 final class DesktopScale {
-    private static final String TAG = "XDeskScale";
+    private static final String TAG = "XdesxScale";
     private static final long RETRY_MS = 2000;
     private static final Handler ui = new Handler(Looper.getMainLooper());
 
@@ -49,7 +49,7 @@ final class DesktopScale {
     static void apply(Activity a, Prefs p, Display d, int width) {
         int dpi = Sizing.desktopDpi(a, d, width, nativeWidth(d));
         // Unchanged values change nothing: SharedPreferences only tells listeners about real changes
-        p.putInt("xdeskDpi", dpi);
+        p.putInt("xdesxDpi", dpi);
         applyDpi(dpi);
     }
 
@@ -59,8 +59,8 @@ final class DesktopScale {
     }
 
     /**
-     * The desktop connected. A new X server gets the DPI; the same one already has it, and xdesk itself gives a
-     * session it starts later (xdesk switch) the last DPI it was given, in that X server's memory.
+     * The desktop connected. A new X server gets the DPI; the same one already has it, and xdesx itself gives a
+     * session it starts later (xdesx switch) the last DPI it was given, in that X server's memory.
      */
     static void connected() {
         tellX();
@@ -83,7 +83,7 @@ final class DesktopScale {
             told = s.asBinder();
             toldDpi = wanted;
         } catch (RemoteException | RuntimeException e) {
-            // An X server from before setScale: it has no xdesk scale either
+            // An X server from before setScale: it has no xdesx scale either
             Log.i(TAG, "setScale: " + e);
         }
     }

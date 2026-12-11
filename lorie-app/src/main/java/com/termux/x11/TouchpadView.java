@@ -7,11 +7,11 @@ import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import com.termux.x11.app.R;
-import io.github.n2ray.xdesk.input.GestureOutput;
-import io.github.n2ray.xdesk.input.Input;
-import io.github.n2ray.xdesk.input.Touches;
-import io.github.n2ray.xdesk.input.Touchpad;
-import io.github.n2ray.xdesk.input.Tuning;
+import io.github.n2ray.xdesx.input.GestureOutput;
+import io.github.n2ray.xdesx.input.Input;
+import io.github.n2ray.xdesx.input.Touches;
+import io.github.n2ray.xdesx.input.Touchpad;
+import io.github.n2ray.xdesx.input.Tuning;
 
 /** 触摸板（INPUT.md §3.1）。手势都在 input-core 的 Touchpad 里，这里只是界面、震动和把 MotionEvent 交过去。 */
 final class TouchpadView extends View {

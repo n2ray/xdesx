@@ -1,6 +1,6 @@
 {
-  "name": "XDesk Web",
-  "short_name": "XDesk Web",
+  "name": "xdesx Web",
+  "short_name": "xdesx Web",
   "start_url": "/",
   "scope": "/",
   "display": "fullscreen",
@@ -8,6 +8,6 @@
   "orientation": "landscape",
   "background_color": "#000000",
   "theme_color": "#0b0d10",
-  "id": "/xdesk-web",
+  "id": "/xdesx-web",
   "icons": [{ "src": "/icon.png", "sizes": "192x192", "type": "image/png", "purpose": "any" }]
 }

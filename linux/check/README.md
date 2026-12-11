@@ -97,4 +97,4 @@ the cameras as V4L2 devices of the guest (the sysfs entries, `/dev/video0`, `v4l
 browser's own device list - over SSH as well as in the desktop.
 
 The 1.0 bar asks for both Vulkan drivers and an external display, so the gate has to be run once in a plain session and
-once in a vendor one (`XDESX_VENDOR_VULKAN=1`), with a monitor plugged in, to reach exit 0.
+once in a vendor one (`XDESK_VENDOR_VULKAN=1`), with a monitor plugged in, to reach exit 0.

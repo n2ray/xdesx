@@ -230,7 +230,7 @@ fi
 
 echo
 case "$driver_read" in
-    Turnip*) note "the vendor session was not read: 1.0 asks for both drivers, run this in a vendor session as well (XDESX_VENDOR_VULKAN=1)" ;;
+    Turnip*) note "the vendor session was not read: 1.0 asks for both drivers, run this in a vendor session as well (XDESK_VENDOR_VULKAN=1)" ;;
     vendor*) note "the plain (Turnip) session was not read: 1.0 asks for both drivers, run this in one as well" ;;
     *)       note "which driver this was is not named by a renderer: a run in the other session kind may be missing" ;;
 esac

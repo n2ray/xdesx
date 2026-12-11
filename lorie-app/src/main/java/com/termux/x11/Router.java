@@ -1,8 +1,8 @@
 package com.termux.x11;
 
-import io.github.n2ray.xdesk.input.Caps;
-import io.github.n2ray.xdesk.input.Input;
-import io.github.n2ray.xdesk.input.WheelSteps;
+import io.github.n2ray.xdesx.input.Caps;
+import io.github.n2ray.xdesx.input.Input;
+import io.github.n2ray.xdesx.input.WheelSteps;
 
 /**
  * Every input device's way to the current target (INPUT.md §9 Router, phase 1: one content per screen).
@@ -13,7 +13,7 @@ import io.github.n2ray.xdesk.input.WheelSteps;
  * <li>A press binds its device to the target it went to until everything that device holds is up (§0.5, §10 case
  * 19): a drag that started on an app ends on that app even if the switcher opened meanwhile.</li>
  * <li>Held keys and buttons are counted per device (§2), so cancel lets go of exactly what that device holds.</li>
- * <li>Semantic actions (§3.4) become keys for a whole desktop, and go to XDesk for a single app or window.</li>
+ * <li>Semantic actions (§3.4) become keys for a whole desktop, and go to xdesx for a single app or window.</li>
  * </ul>
  *
  * No allocation per event. A device is used from one thread at a time (the phone's UI thread, or the network thread
@@ -23,14 +23,14 @@ final class Router {
     interface Host {
         /** The current target, null without a session. */
         InputSink current();
-        /** An action XDesk does itself (Android apps, single windows, the switcher). The target it was meant for. */
+        /** An action xdesx does itself (Android apps, single windows, the switcher). The target it was meant for. */
         void hostAction(InputSink target, int action, int arg);
         /**
          * A click or a key that is not text: the caret on the target may have moved, so the text bridge forgets
          * (INPUT.md §5.3). Any thread; must not block.
          */
         default void caretMayMove() { }
-        /** The content on the screen, under XDesk's own overlays (the switcher): whose 像平板 / 像电脑 counts. */
+        /** The content on the screen, under xdesx's own overlays (the switcher): whose 像平板 / 像电脑 counts. */
         default InputSink content() { return current(); }
         /** The user chose 像平板 for this content (§4, remembered per app). */
         default boolean tabletChosen(InputSink content) { return false; }
@@ -321,7 +321,7 @@ final class Router {
             bound = null;
         }
 
-        /** A semantic action (§3.4): keys for a whole desktop, XDesk's own work for an app or a window. */
+        /** A semantic action (§3.4): keys for a whole desktop, xdesx's own work for an app or a window. */
         void action(int action, int arg) {
             InputSink t = action == Input.SWITCH_APP && switchModifier != 0 ? bound : target();
             Caps c = t != null ? t.caps() : null;
@@ -360,7 +360,7 @@ final class Router {
                     }
                     return true;
                 case Input.OVERVIEW:
-                    // Mission Control on a Mac (Ctrl+Up). The X desktop's overview is XDesk's switcher (DISPLAY.md)
+                    // Mission Control on a Mac (Ctrl+Up). The X desktop's overview is xdesx's switcher (DISPLAY.md)
                     if (!mac) return false;
                     combo(t, KEY_LEFTCTRL, KEY_UP);
                     return true;

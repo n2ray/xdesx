@@ -33,7 +33,7 @@ import java.util.List;
  * half a second at most), else the saved address.
  */
 final class MacLan {
-    private static final String TAG = "XDeskScreenShare";
+    private static final String TAG = "XdesxScreenShare";
     private static final int PROBE_MS = 600;
 
     private MacLan() {}

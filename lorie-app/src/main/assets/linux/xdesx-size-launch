@@ -94,7 +94,7 @@ def check(app, wmclass, command, confirmed):
         executable = None
     tracked = {}
     external = set()
-    tag = ("XDESX_DESKTOP_APP=" + app).encode()
+    tag = ("XDESK_DESKTOP_APP=" + app).encode()
     for path in PROC.iterdir():
         if not path.name.isdigit():
             continue
@@ -108,7 +108,7 @@ def check(app, wmclass, command, confirmed):
             # within the launch session, never another inherited desktop session.
             try:
                 session = os.getsid(pid)
-                if ("XDESX_APP_SESSION=" + str(session)).encode() not in env:
+                if ("XDESK_APP_SESSION=" + str(session)).encode() not in env:
                     conflict()
                 try:
                     fd = os.pidfd_open(pid)
@@ -120,7 +120,7 @@ def check(app, wmclass, command, confirmed):
                 # Revalidate after acquiring the stable PID reference.
                 try:
                     current = (path / "environ").read_bytes().split(b"\0")
-                    if tag not in current or ("XDESX_APP_SESSION=" + str(session)).encode() not in current:
+                    if tag not in current or ("XDESK_APP_SESSION=" + str(session)).encode() not in current:
                         conflict()
                 except BaseException:
                     if fd is not None:
@@ -129,7 +129,7 @@ def check(app, wmclass, command, confirmed):
                 tracked[pid] = fd
             except ProcessLookupError:
                 continue
-        elif any(item.startswith(b"XDESX_DESKTOP_APP=") for item in env):
+        elif any(item.startswith(b"XDESK_DESKTOP_APP=") for item in env):
             continue
         elif executable:
             try:
@@ -205,7 +205,7 @@ def main():
     env = os.environ.copy()
     if factor != 1:
         env.update(GDK_DPI_SCALE=str(factor), QT_SCALE_FACTOR=str(factor))
-    env["XDESX_APP_SESSION"] = str(os.getsid(0))
+    env["XDESK_APP_SESSION"] = str(os.getsid(0))
     # A failed exec leaves the previous revision pending. Preserve the PID of the
     # actual application for fullscreen matching by using a close-on-exec pipe.
     read_fd, write_fd = os.pipe()

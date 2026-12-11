@@ -11,7 +11,7 @@ import java.util.HashSet;
  * reboots, keyed by the physical display, so everything set here is cleared again when the session ends.
  */
 final class DensityOverride {
-    private static final String TAG = "XDeskInjector";
+    private static final String TAG = "XdesxInjector";
     /** UserHandle.USER_CURRENT, what `wm density` uses. */
     private static final int USER_CURRENT = -2;
     private static final long WM_TIMEOUT_MS = 5000;

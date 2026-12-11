@@ -15,10 +15,10 @@ final class Evdev {
 
     static {
         try {
-            System.loadLibrary("xdesk_evdev");
+            System.loadLibrary("xdesx_evdev");
         } catch (UnsatisfiedLinkError e) {
             // Plain app_process: its class loader only has the APK (NativeLibs finds the extracted library)
-            if (!NativeLibs.load(Evdev.class.getClassLoader(), "xdesk_evdev")) throw e;
+            if (!NativeLibs.load(Evdev.class.getClassLoader(), "xdesx_evdev")) throw e;
         }
     }
 

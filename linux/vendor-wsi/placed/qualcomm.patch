@@ -45,7 +45,7 @@
      i->gipa = link->u.pLayerInfo->pfnNextGetInstanceProcAddr;
      i->gpdpa = link->u.pLayerInfo->pfnNextGetPhysicalDeviceProcAddr;
 -    const char *v = getauxval(AT_SECURE) ? NULL : getenv("DROIDDECK_EXPERIMENTAL_PLACED_MEMORY");
-+    const char *v = getauxval(AT_SECURE) ? NULL : getenv("XDESX_WINE_PLACED");
++    const char *v = getauxval(AT_SECURE) ? NULL : getenv("XDESK_WINE_PLACED");
      i->optin = v && !strcmp(v, "1");
 +    const char *engine=ci->pApplicationInfo ? ci->pApplicationInfo->pEngineName : NULL;
 +    if(engine && strcasestr(engine,"zink")) i->optin=0;
@@ -108,10 +108,10 @@
 +        /* The driver's BLOB types include a device-local one, so an external buffer bound to a device-local
 +         * allocation is a dma-buf in system memory rather than the driver's own memory - the one thing this
 +         * layer does that a swapchain image never does, and a device loss is what that would look like.
-+         * XDESX_PLACED_BLOB_TYPES (hex mask) narrows which types a blob may back, so the two can be told
++         * XDESK_PLACED_BLOB_TYPES (hex mask) narrows which types a blob may back, so the two can be told
 +         * apart without a layer build: 0x10 keeps a device-local allocation the driver's own. Nothing can be
 +         * blobbed through an empty intersection, so the driver's own types stay in that case. */
-+        const char *mask = getenv("XDESX_PLACED_BLOB_TYPES");
++        const char *mask = getenv("XDESK_PLACED_BLOB_TYPES");
 +        uint32_t allowed = mask && *mask ? (uint32_t)strtoul(mask, NULL, 0) : ~0u;
 +        d->blob_types = (d->blob_bits & allowed) ? d->blob_bits & allowed : d->blob_bits;
      }
@@ -308,7 +308,7 @@
 +    /* Which allocations are handed a blob of ours instead of the driver's memory is the first question a device
 +     * loss asks - a buffer the GPU cannot reach looks like this and like nothing else. Reported under the same
 +     * diagnostics variable the WSI layer's shader rewrites use. */
-+    if (blob && getenv("XDESX_GPU_DIAGNOSTICS"))
++    if (blob && getenv("XDESK_GPU_DIAGNOSTICS"))
 +        fprintf(stderr, "DD_PLACED blob size=%llu type=%u host=%d\n",
 +                (unsigned long long)ci->allocationSize, ci->memoryTypeIndex,
 +                !!(d->host_bits & (1u << ci->memoryTypeIndex)));

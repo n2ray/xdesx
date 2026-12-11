@@ -19,7 +19,7 @@ import android.view.SurfaceView;
  * while dragging, CLIENT composition, the video layer losing frames). Main thread only.
  */
 final class CursorLayer {
-    private static final String TAG = "XDeskMac";
+    private static final String TAG = "XdesxMac";
     private final SurfaceControl parent;
     private final SurfaceControl.Transaction t = new SurfaceControl.Transaction();
     private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -49,7 +49,7 @@ final class CursorLayer {
         try {
             if (layer == null || w != width || h != height) {
                 drop();
-                layer = new SurfaceControl.Builder().setName("XDesk Mac pointer").setParent(parent)
+                layer = new SurfaceControl.Builder().setName("xdesx Mac pointer").setParent(parent)
                         .setBufferSize(Math.max(1, w), Math.max(1, h)).setFormat(PixelFormat.TRANSLUCENT)
                         .setOpaque(false).build();
                 surface = new Surface(layer);

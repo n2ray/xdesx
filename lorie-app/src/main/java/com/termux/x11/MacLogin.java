@@ -30,7 +30,7 @@ import com.termux.x11.screenshare.ScreenShareStore;
 import java.util.Arrays;
 
 /**
- * The Mac password for a Screen Sharing connection, in XDesk's own look: on the phone a centred sheet (SettingsUi), and
+ * The Mac password for a Screen Sharing connection, in xdesx's own look: on the phone a centred sheet (SettingsUi), and
  * when the Mac was opened on the external screen a card there (owner, 22 November: the box where one is looking). The
  * external card takes the phone's input like the Launchpad does (it is the input target while it is up): text from the
  * phone's keyboard, a physical keyboard's keys, the touchpad's pointer for its buttons. The phone's input connection is a
@@ -38,7 +38,7 @@ import java.util.Arrays;
  * cleared once handed over; the window is kept out of screenshots.
  */
 public final class MacLogin {
-    private static final String TAG = "XDeskScreenShare";
+    private static final String TAG = "XdesxScreenShare";
 
     private MacLogin() { }
 
@@ -191,11 +191,11 @@ public final class MacLogin {
         void loginTaken();
         /** It went: the input goes back where it was. */
         void loginReleased();
-        /** For the fingerprint prompt when the password is to be kept: XDesk's window on the phone. */
+        /** For the fingerprint prompt when the password is to be kept: xdesx's window on the phone. */
         Activity phoneActivity();
         /**
          * An Android app is what the external screen shows: its keys and mouse are the injector's (or Android's own),
-         * read past XDesk's window. The card then takes the display's focus and Android's pointer itself.
+         * read past xdesx's window. The card then takes the display's focus and Android's pointer itself.
          */
         boolean overAndroidApp();
     }
@@ -210,7 +210,7 @@ public final class MacLogin {
 
     /**
      * The card on that display, for a Mac whose password is not kept. False when it can't be shown there (no
-     * XDesk window, no overlay permission): the phone asks instead.
+     * xdesx window, no overlay permission): the phone asks instead.
      */
     static boolean ask(Context context, ScreenShareStore.Host mac, int displayId) {
         Host h = host;
@@ -251,7 +251,7 @@ public final class MacLogin {
         }
     }
 
-    /** The external screen went (or XDesk's window): nothing to type into. */
+    /** The external screen went (or xdesx's window): nothing to type into. */
     static void displayGone(int displayId) {
         if (card != null && card.displayId == displayId) close(true);
     }

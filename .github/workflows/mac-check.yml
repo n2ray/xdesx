@@ -4,7 +4,7 @@ name: Mac app check
 on:
   push:
     branches-ignore:
-      - xdesk
+      - xdesx
     paths:
       - 'desktop/**'
       - '.github/workflows/mac-check.yml'
@@ -30,7 +30,7 @@ jobs:
       env:
         CMAKE_POLICY_VERSION_MINIMUM: '3.5'
         MACOSX_DEPLOYMENT_TARGET: '12.0'
-        XDESK_VERSION: 0.0.0-check
+        XDESX_VERSION: 0.0.0-check
       run: |
         cargo build --release --no-default-features --features bundled-sdl --target-dir target/bundled --color never
         cargo test --release --no-default-features --features bundled-sdl --target-dir target/bundled --color never

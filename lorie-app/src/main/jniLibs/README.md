@@ -1,4 +1,4 @@
-`arm64-v8a/libburrow.so` is Burrow, the container runtime of XDesk's built-in Linux (GPL-3.0), built from
+`arm64-v8a/libburrow.so` is Burrow, the container runtime of xdesx's built-in Linux (GPL-3.0), built from
 `n2ray/burrow` at the commit `burrow.lock` pins. It is a program, not a library: the `lib*.so` name puts it in the
 app's native library directory, the one place an app may run a program from.
 

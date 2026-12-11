@@ -5,7 +5,7 @@ import android.hardware.display.DisplayManager;
 import android.view.Display;
 
 /**
- * Which display XDesk uses, decided only here: the wireless display while XDesk streams one (WirelessDisplay), then a
+ * Which display xdesx uses, decided only here: the wireless display while xdesx streams one (WirelessDisplay), then a
  * real external display, otherwise the car's screen. Every other
  * display is ignored, among them Android Auto's own virtual displays (maps, toolbars, the dashboard), screen recording
  * and casting.
@@ -42,8 +42,8 @@ public final class TargetDisplay {
     }
 
     /**
-     * Where the desktop window may be: the phone, where the system moves it when its display goes, the display XDesk uses,
-     * the car's, and the one XDesk made for apps on the car. See MainActivity.displayAllowed.
+     * Where the desktop window may be: the phone, where the system moves it when its display goes, the display xdesx uses,
+     * the car's, and the one xdesx made for apps on the car. See MainActivity.displayAllowed.
      */
     static boolean allowsDesktop(Context c, int id) {
         if (id == Display.DEFAULT_DISPLAY || id == CarActivity.displayId() || id == AppSession.get(c).appDisplayId()) return true;

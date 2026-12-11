@@ -1,5 +1,5 @@
 // From termux_on_dex by PietroCav501 (GPL-3.0, github.com/PietroCav501/termux_on_dex, x11/patch/termux-x11.patch),
-// taken over unchanged into XDesk; see recipes/glamor.cmake. Its comments are in Italian.
+// taken over unchanged into xdesx; see recipes/glamor.cmake. Its comments are in Italian.
 // tod: collegamento tra glamor (composizione X con la GPU) e Android.
 // Acceso solo con TERMUX_X11_GLAMOR=1: il server apre un suo contesto GLES 3 (EGL di Android, senza superficie)
 // e glamor prende il posto di EXA, cioè del disegno con la CPU. Senza la variabile non cambia niente.
@@ -44,13 +44,13 @@ void lorieUnregisterBuffer(LorieBuffer* buffer);
 // risponde non deve fermare tutto il server X (come il renderer, 100 ms e si prosegue).
 #define TOD_ATTESA_GPU_NS 100000000LL
 
-// XDesk: how long todScrivi waits for the client's GPU to be done with its dma-buf before reading it.
+// xdesx: how long todScrivi waits for the client's GPU to be done with its dma-buf before reading it.
 // DMA_BUF_IOCTL_SYNC waits for the writer's fences without a limit and this copy runs in the X server,
 // under the lock it shares with the app: a client GPU that never signals must not stop the whole server
 // (buffer.c bounds the same wait with the same number; past it the copy goes ahead, see todScrivi).
 #define TOD_DMA_BUF_WAIT_MS 50
 
-// XDesk: where a Present of a client's image spends its time (TERMUX_X11_MISURA=1, written with tod-misura):
+// xdesx: where a Present of a client's image spends its time (TERMUX_X11_MISURA=1, written with tod-misura):
 // wall time of each step of todGlamorAggiorna, and of todGlamorPubblica, summed over 5 s
 enum { TOD_ATTESA, TOD_SYNC, TOD_MEMCPY, TOD_FINE, TOD_COPIA_CPU, TOD_PUBBLICA, TOD_PUBBLICA_CPU, TOD_MOSTRA, TOD_PASSI };
 static uint64_t todPassoNs[TOD_PASSI], todPassoN[TOD_PASSI];
@@ -93,8 +93,8 @@ int todGlamorMaxLato(void) {
 //  - ripiego, o con TERMUX_X11_GLAMOR_COPIA=1: immagine in memoria per tutta la sua vita, che glamor carica da sé
 //    a ogni uso (lento se poi la si disegna davvero).
 // (Android non ha EGL_EXT_image_dma_buf_import, e Adreno rifiuta texture su memoria di Turnip importata con
-// GL_EXT_memory_object_fd: provato il 29 ottobre, and again by XDesk on 17 November.)
-// XDesk: the copy is in two AHardwareBuffers, written in turn. They are uncached (CPU_WRITE_RARELY) and stay
+// GL_EXT_memory_object_fd: provato il 29 ottobre, and again by xdesx on 17 November.)
+// xdesx: the copy is in two AHardwareBuffers, written in turn. They are uncached (CPU_WRITE_RARELY) and stay
 // locked from allocation to the end, so a Present costs no lock, unlock or cache maintenance; the GPU may
 // still be reading the buffer about to be written, so each one gets a fence when the image moves to the
 // other, and the next write into it waits for that fence, not for the whole GPU (glFinish). Measured on
@@ -109,7 +109,7 @@ typedef struct {
     EGLSyncKHR fine;        // signalled when the GPU is done with what was queued while this copy was shown
 } TodCopia;
 
-// XDesk: a vetrina, the root as the app shows it (see todGlamorCreaRadice)
+// xdesx: a vetrina, the root as the app shows it (see todGlamorCreaRadice)
 typedef struct {
     LorieBuffer *lorie;     // owns its AHardwareBuffer, registered with the app under its id
     EGLImageKHR img;
@@ -132,8 +132,8 @@ typedef struct {
     char *dati;             // inizio dell'immagine nella mappa
     CARD32 passo;           // byte per riga nel dma-buf
     int fd;                 // il dma-buf (per DMA_BUF_IOCTL_SYNC), -1 se non c'è
-    Bool syncScaduto;       // XDesk: the bounded wait for the client's GPU expired once, and was logged
-    TodCopia copia[2];      // XDesk: the GPU's copies of a client's image
+    Bool syncScaduto;       // xdesx: the bounded wait for the client's GPU expired once, and was logged
+    TodCopia copia[2];      // xdesx: the GPU's copies of a client's image
     int copie, mostrata;    // how many copies (0: none, the image is in memory), which one glamor uses
     AHardwareBuffer *ahb;   // an Android producer's frame (importAndroidFrame)
     EGLImageKHR img;
@@ -304,7 +304,7 @@ static void todScrivi(TodMappa *m, TodCopia *c, int larghezza, int altezza, uint
 // Si copia sempre l'immagine intera, non solo la zona dichiarata nel Present: i client (Chromium/Electron,
 // Mesa) usano 2-3 buffer a turno e in ognuno ridisegnano ciò che è cambiato dall'ultima volta che hanno usato
 // QUEL buffer, più di quanto dichiarano (29 ottobre: in un'app Electron ricomparivano pezzi di fotogrammi vecchi).
-// XDesk: written into the copy glamor is not using, which then becomes the one it uses.
+// xdesx: written into the copy glamor is not using, which then becomes the one it uses.
 static Bool todAggiungiCopie(PixmapPtr pixmap);   // defined below: the copies an image gets when it is first drawn
 void todGlamorAggiorna(PixmapPtr pixmap, RegionPtr zona) {
     TodMappa *m = todMappa(pixmap);
@@ -314,7 +314,7 @@ void todGlamorAggiorna(PixmapPtr pixmap, RegionPtr zona) {
     TodCopia *vecchia, *nuova;
     (void) zona;
 
-    // XDesk: an image imported from a client's dma-buf carries no copies until something draws from it (see
+    // xdesx: an image imported from a client's dma-buf carries no copies until something draws from it (see
     // todImportaAhb). This is that moment - a Present copies out of it - and from here on it is an ordinarily
     // imported image whose copies todGlamorAggiorna keeps up to date. An image nothing ever draws from (Chrome's
     // per-frame video pixmaps) never gets here, and its 8 MB a frame are never copied. The copy just written is
@@ -390,7 +390,7 @@ static Bool todNuoveCopie(TodMappa *m, int larghezza, int altezza) {
     return TRUE;
 }
 
-// XDesk 0.6.0-beta.15: an image imported from a client's dma-buf is imported *when it is drawn*, not when the pixmap
+// xdesx 0.6.0-beta.15: an image imported from a client's dma-buf is imported *when it is drawn*, not when the pixmap
 // is created. Chrome asks for a pixmap for every frame it decodes (49 VA surfaces, one X pixmap per dma-buf) and
 // only ever binds it as a texture in its own process; this server never composites from it. Importing it eagerly
 // cost two AHardwareBuffers, two EGLImages and a full-frame memcpy (8 MB at 1080p) per frame, in the app's process,
@@ -437,7 +437,7 @@ fallito:
     return NullPixmap;
 }
 
-// XDesk: the first draw out of a client's image gives it the GPU copies (see todImportaAhb's comment). It is called
+// xdesx: the first draw out of a client's image gives it the GPU copies (see todImportaAhb's comment). It is called
 // from the Present hook, before glamor copies from the pixmap, so from here on the pixmap's texture is an
 // AHardwareBuffer holding the frame, exactly as an eagerly imported one. FALSE: nothing changed, the pixmap keeps
 // the memory glamor uploads from - correct, just slower - and todGlamorAggiorna does nothing.
@@ -544,7 +544,7 @@ fail:
     return NullPixmap;
 }
 
-// XDesk: DRI3 BuffersFromPixmap, which with glamor is asked for two different things.
+// xdesx: DRI3 BuffersFromPixmap, which with glamor is asked for two different things.
 //  - an Android producer's frame answers a sync_file (modifier XD3F) instead of the buffer. It signals when the GPU
 //    has done everything queued so far, so the window client gives the frame back to ImageReader only after X's reads
 //    of it, and the X thread does not wait (it used to glFinish);
@@ -640,7 +640,7 @@ PixmapPtr todGlamorPixmapFromFds(ScreenPtr screen, CARD8 num_fds, const int *fds
     m.fd = fcntl(fds[0], F_DUPFD_CLOEXEC, 3);
     if ((pixmap = todImportaAhb(screen, &m, width, height, depth)))
         return pixmap;
-    // XDesk 0.6.0-beta.15: this is the ordinary import, not a fallback. The pixmap is the client's own mapped
+    // xdesx 0.6.0-beta.15: this is the ordinary import, not a fallback. The pixmap is the client's own mapped
     // dma-buf; the AHardwareBuffer copies are built the first time something draws from it (todAggiungiCopie), so a
     // client that only binds the pixmap as a texture - Chrome's video frames - never makes the server copy it at all.
     pixmap = screen->CreatePixmap(screen, 0, 0, depth, GLAMOR_CREATE_PIXMAP_CPU);
@@ -733,7 +733,7 @@ static Bool todNuovaVetrina(TodVetrina *v, int width, int height) {
 // La radice in più copie ("doppio buffer", come i compositori): glamor disegna in una sua immagine normale;
 // la "vetrina" è un AHardwareBuffer BGRA (come i pixel di X: l'app lo mostra senza scambiare i canali) che l'app
 // legge con il suo id (29 ottobre: con una sola copia, scritta mentre l'app la leggeva, c'erano glitch).
-// XDesk: two vetrine. todGlamorPubblica copies into the one the app does not show, without the lock and without
+// xdesx: two vetrine. todGlamorPubblica copies into the one the app does not show, without the lock and without
 // waiting for the GPU; once the GPU is done (todGlamorPronta, polled) the X server makes it the shown one under the
 // lock (lorieShowRoot). The renderer reads rootWindowTextureID under that lock and waits for its own reads before
 // letting go, so by then it is done with the other one, the next to be written. With TERMUX_X11_GLAMOR_VETRINE=1,
@@ -894,7 +894,7 @@ void todGlamorLiberaRadice(void *radice) {
         todLiberaRadice(radice, eglGetCurrentContext() == todCtx);
 }
 
-// XDesk: on unless TERMUX_X11_GLAMOR=0 (from 0.6.0-beta.7; in xdesx the X server inherits its environment from
+// xdesx: on unless TERMUX_X11_GLAMOR=0 (from 0.6.0-beta.7; in xdesx the X server inherits its environment from
 // lorie-app/src/main/assets/xdesx/session.sh, where the TERMUX_X11_* switches go),
 // and off again when it can not start (todGlamorSpegni): the screen is then EXA's, as before.
 static int todAttivo = -1;
@@ -997,7 +997,7 @@ Bool todGlamorPrepara(ScreenPtr screen) {
         return FALSE;
     }
     log(INFO, "tod-glamor: EGL %d.%d, %s, %s", maj, min, glGetString(GL_RENDERER), glGetString(GL_VERSION));
-    // XDesk 0.6.0: di serie solo su Adreno, l'unica GPU su cui è stato provato. Mali e PowerVR: le immagini DRI3 via
+    // xdesx 0.6.0: di serie solo su Adreno, l'unica GPU su cui è stato provato. Mali e PowerVR: le immagini DRI3 via
     // socket AHB (il wrapper Vulkan), la coerenza CPU/GPU degli AHB tenuti bloccati, i compilatori di shader più
     // severi sono rischi non verificati (audit). TERMUX_X11_GLAMOR=1 lo accende lo stesso
     {

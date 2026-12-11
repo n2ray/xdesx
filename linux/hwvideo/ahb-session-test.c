@@ -17,7 +17,7 @@
  * Run it where the vendor runtime is (the desktop terminal of a vendor session, or an SSH session that has /system and
  * xdesx-gpu-env's environment; it needs no display):
  *
- *   . /usr/local/bin/xdesk-gpu-env && ~/cbt/r102/ahb-session-test
+ *   . /usr/local/bin/xdesx-gpu-env && ~/cbt/r102/ahb-session-test
  *
  * Exit 0 when every plane crossed and imported, 2 when one did not, 3 without the vendor ICD or libnativewindow.
  */
@@ -486,8 +486,8 @@ main(int argc, char **argv)
    }
 
    say("ahb-session-test - the session's AHardwareBuffer registry, producer and consumer one process apart");
-   say("environment : DISPLAY=%s XDESX_GPU_DIR=%s", getenv("DISPLAY") ? getenv("DISPLAY") : "-",
-       getenv("XDESX_GPU_DIR") ? getenv("XDESX_GPU_DIR") : "-");
+   say("environment : DISPLAY=%s XDESK_GPU_DIR=%s", getenv("DISPLAY") ? getenv("DISPLAY") : "-",
+       getenv("XDESK_GPU_DIR") ? getenv("XDESK_GPU_DIR") : "-");
    if (!load_ahb_api())
    {
       say("verdict     : no libnativewindow - nothing to measure here");

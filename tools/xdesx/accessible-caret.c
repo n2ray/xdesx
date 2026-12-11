@@ -126,7 +126,7 @@ static gboolean connect_bus(void) {
 }
 
 int main(void) {
-    trace = g_getenv("XDESX_CARET_TRACE") != NULL;
+    trace = g_getenv("XDESK_CARET_TRACE") != NULL;
     display = XOpenDisplay(NULL);
     if (!display) {
         const char *name = g_getenv("DISPLAY");

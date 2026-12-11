@@ -47,7 +47,7 @@ final class ShellClipboard {
 
     /**
      * A password manager's copy (ClipDescription.EXTRA_IS_SENSITIVE, Android 13): not for the other devices. Before the
-     * injector's watch they got the phone's copies only while XDesk had the focus (audit, 17 November).
+     * injector's watch they got the phone's copies only while xdesx had the focus (audit, 17 November).
      */
     static boolean sensitive(ClipData clip) {
         android.os.PersistableBundle extras = clip.getDescription() != null ? clip.getDescription().getExtras() : null;

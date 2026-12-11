@@ -119,7 +119,7 @@ It writes `~/cbt/r109/out/<stamp>/`:
   `small_ms`, `clear_ms` of each browser's `ev=done` beacon, plus `gpu_ms`/`handoff_ms`/`path_ms`/
   `canvas_own_ms` and the window's inner size, computed from them by the page itself,
 - `facts.txt` - driver, Mesa, X extensions (DRI3/Present/MIT-SHM/SYNC), screen, `_XDESX_FRAME_CAP`,
-  and the session's own environment (`XDESX_KOPPER`, `VK_DRIVER_FILES`, `vblank_mode`, ...) read
+  and the session's own environment (`XDESK_KOPPER`, `VK_DRIVER_FILES`, `vblank_mode`, ...) read
   from a process the session started,
 - `driver.txt` - `glbench2` through this session's driver and through Turnip from the same session,
 - `chrome/` - `fps.log` (beacons), `chrome.log` (`--v=1`: `GL_RENDERER`, the beacon URLs it sent,
@@ -156,8 +156,8 @@ EGL/GLES headers. In `~/cbt/r109` they are borrowed from the hybris tree of an o
 gcc -O2 -Iinc probes/glbench2.c -o glbench2 -l:libEGL.so.1 -l:libGLESv2.so.2 -lm
 gcc -O2 probes/gbm-export-probe.c -o gbm-export-probe -lgbm
 EGL_PLATFORM=surfaceless ./glbench2 2560 1600            # this session's driver
-env -u VK_DRIVER_FILES -u VK_ICD_FILENAMES -u XDESX_VENDOR_VULKAN -u LD_LIBRARY_PATH \
-    -u VK_LAYER_PATH -u XDESX_AHB_WSI EGL_PLATFORM=surfaceless ./glbench2 2560 1600   # Turnip
+env -u VK_DRIVER_FILES -u VK_ICD_FILENAMES -u XDESK_VENDOR_VULKAN -u LD_LIBRARY_PATH \
+    -u VK_LAYER_PATH -u XDESK_AHB_WSI EGL_PLATFORM=surfaceless ./glbench2 2560 1600   # Turnip
 ```
 
 `linux/check/webglperf-check.sh` does this and prints PASS/FAIL/NOTE per item.

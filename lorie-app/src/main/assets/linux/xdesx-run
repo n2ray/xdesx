@@ -606,7 +606,7 @@ def dispatch(env, policy, program, arguments, recipe):
     gpu_run = find_tool("xdesx-gpu-run", env)
     command = [gpu_run, policy]
     vendor = policy == "vendor" or (
-        policy == "inherit" and env.get("XDESX_VENDOR_VULKAN") == "1"
+        policy == "inherit" and env.get("XDESK_VENDOR_VULKAN") == "1"
     )
     if recipe is not None and vendor:
         command.append(find_tool("xdesx-wine-vulkan", env))
@@ -669,7 +669,7 @@ def cmd_run(args, env):
     if gpu is None or gpu == "auto":
         gpu = profile.gpu if profile is not None else "auto"
     recipe = profile.recipe if profile is not None else None
-    if recipe is not None and (gpu == "qualcomm" or (gpu == "auto" and env.get("XDESX_VENDOR_VULKAN") == "1")):
+    if recipe is not None and (gpu == "qualcomm" or (gpu == "auto" and env.get("XDESK_VENDOR_VULKAN") == "1")):
         verify_recipe(recipe, env)
 
     dispatch(env, GPU_TO_POLICY[gpu], program[0], program[1:], recipe)

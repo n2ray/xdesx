@@ -5,7 +5,7 @@ import android.graphics.Bitmap;
 import java.util.List;
 
 /**
- * One system whose apps and windows XDesk can put on a screen: the window exchange of DISPLAY.md
+ * One system whose apps and windows xdesx can put on a screen: the window exchange of DISPLAY.md
  * (§0, §1.5). Phase 1: one content full screen per screen.
  *
  * Every source follows the same model (taken from Sill's app list and pendingLaunch):

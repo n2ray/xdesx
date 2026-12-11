@@ -489,7 +489,7 @@ int shmget(key_t key, size_t size, int flags)
 
 /*
  * A sandbox that emulates SysV IPC.  Where Android's kernel refuses the SysV calls (an app's policy: no
- * CONFIG_SYSVIPC), Burrow -- xdesk's container for guest programs -- keeps each object as a file named by
+ * CONFIG_SYSVIPC), Burrow -- xdesx's container for guest programs -- keeps each object as a file named by
  * the id it answered, in <rootfs>/tmp/.burrow-ipc, and renames one marked removed to r<id> (Burrow's
  * src/sysv.c).  The X server runs outside the sandbox as the same uid, so a segment a guest client made is
  * a file it can open and map too: that is what MIT-SHM needs when the client hands the server an id

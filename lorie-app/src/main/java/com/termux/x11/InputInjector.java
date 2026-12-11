@@ -36,7 +36,7 @@ final class InputInjector {
         void onEdgePush(int edge, int dx, int dy, boolean held, int x, int y, boolean left);
     }
 
-    private static final String TAG = "XDeskInjector";
+    private static final String TAG = "XdesxInjector";
     private static final int FOCUS_SETTLE_MS = 150;
     /** The right button's long press in touch mode: past Android's long-press timeout (400 to 500 ms) with room. */
     private static final long RIGHT_PRESS_MS = 650;

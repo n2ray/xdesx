@@ -25,7 +25,7 @@ import java.util.function.BooleanSupplier;
  * as PermInline/PermSheet draw it: an amber-tinted card with an amber title, "Turn on «X»", one line why, one line
  * where in the phone's settings, and the way to open it — the quiet blue link on a page, the blue primary button when
  * asked at a moment. Red stays for errors and lost connections, grey for plain notes. A card whose permission is there
- * when XDesk is back turns green, says so, and goes.
+ * when xdesx is back turns green, says so, and goes.
  */
 public final class PermitCard {
     /** Where the button's page opens: here (the phone's own screen), on the phone (seen from the external screen). */
@@ -179,7 +179,7 @@ public final class PermitCard {
         return b;
     }
 
-    /** XDesk is back in front (or the panel opened): cards whose permission is now there say so and go. */
+    /** xdesx is back in front (or the panel opened): cards whose permission is now there say so and go. */
     static void recheck() {
         for (PermitCard p : new ArrayList<>(live)) {
             if (p.done) continue;

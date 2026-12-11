@@ -12,11 +12,11 @@ import java.util.ArrayDeque;
 import java.util.Map;
 
 /**
- * XDesk Receivers announced on the local network (mDNS, see receiver/PROTOCOL.md), while the picker is open. mDNS does
+ * xdesx Receivers announced on the local network (mDNS, see receiver/PROTOCOL.md), while the picker is open. mDNS does
  * not cross routers, so the picker also takes an address.
  */
 final class WirelessFinder {
-    private static final String TAG = "XDeskWireless";
+    private static final String TAG = "XdesxWireless";
 
     interface Listener {
         /** Main thread. The same receiver may come again with a new address. */

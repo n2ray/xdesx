@@ -68,7 +68,7 @@ final class XdesxLinux implements AutoCloseable {
             try { work.run(); }
             catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
             catch (IOException | RuntimeException e) {
-                Log.w("XDesX", "Ubuntu", e);
+                Log.w("Xdesx", "Ubuntu", e);
                 error.accept("Ubuntu · " + e.getMessage());
             }
         });
@@ -161,7 +161,7 @@ final class XdesxLinux implements AutoCloseable {
             keys.put(id, key);
             File icon = null;
             try { icon = panelIcon(apps.menuIcon(e.get("Icon"), theme)); }
-            catch (IOException | com.caverock.androidsvg.SVGParseException ex) { Log.w("XDesX","Linux icon: "+e.id,ex); }
+            catch (IOException | com.caverock.androidsvg.SVGParseException ex) { Log.w("Xdesx","Linux icon: "+e.id,ex); }
             rows.add(BuiltinApps.name(e, locale).replaceAll("[\\t\\r\\n]", " ") + "\t" + id + "\t"
                     + (icon == null ? "" : icon.getPath()) + "\n");
         }
@@ -266,7 +266,7 @@ final class XdesxLinux implements AutoCloseable {
                             state.append("A ").append(ip.getHostAddress()).append('\n');
                     }
                 }
-            } catch (java.net.SocketException e) { Log.w("XDesX","SSH addresses",e); }
+            } catch (java.net.SocketException e) { Log.w("Xdesx","SSH addresses",e); }
         }
         if (installed) for (String key : linux.sshKeys()) state.append("K ").append(key).append('\n');
         publish("ubuntu-ssh", state.toString());
@@ -405,7 +405,7 @@ final class XdesxLinux implements AutoCloseable {
                 size=saved+" "+Math.round(96*desktopScale/100f)+(saved.equals(approvedSetting)?" confirm":"");
             }
             String result = apps.launch(key, startupId, TextUtils.join("\n", linux.xdesxCommand(desktop, "xdesk-launch")), editProfile,size);
-            Log.i("XDesX","Linux app launch guest="+(cold?"cold":"warm")+" prepareMs="+(ready-start)
+            Log.i("Xdesx","Linux app launch guest="+(cold?"cold":"warm")+" prepareMs="+(ready-start)
                     +" launchToPidMs="+(android.os.SystemClock.elapsedRealtime()-ready));
             if(result.equals("!SIZE_WINDOW_OPEN")){
                 String snapshot=size.substring(0,size.lastIndexOf(' '));

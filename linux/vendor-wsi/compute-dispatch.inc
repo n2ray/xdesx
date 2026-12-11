@@ -62,7 +62,7 @@ wsi_layer_vkCreateShaderModule(VkDevice device, const VkShaderModuleCreateInfo *
    normalized.codeSize = count * sizeof(*code);
    VkResult result = next(device, &normalized, allocator, module);
    free(code);
-   if (result == VK_SUCCESS && getenv("XDESX_GPU_DIAGNOSTICS"))
+   if (result == VK_SUCCESS && getenv("XDESK_GPU_DIAGNOSTICS"))
       fprintf(stderr, "xdesx: normalized multi-return compute module (%zu -> %zu words)\n", info->codeSize / 4, count);
    return result;
 }
@@ -89,7 +89,7 @@ struct stage_code_swap
          e.info->pCode = e.lowered.data();
          e.info->codeSize = e.lowered.size() * sizeof(uint32_t);
       }
-      if (!entries.empty() && getenv("XDESX_GPU_DIAGNOSTICS"))
+      if (!entries.empty() && getenv("XDESK_GPU_DIAGNOSTICS"))
          fprintf(stderr, "xdesx: rewrote OpBitFieldInsert in %zu shader stage(s)\n", entries.size());
    }
    ~stage_code_swap()

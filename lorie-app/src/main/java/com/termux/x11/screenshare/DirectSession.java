@@ -85,7 +85,7 @@ final class DirectSession implements Closeable {
             maxH=Math.max(sizeY,portrait?ScreenShareSizing.MAC_LONG:ScreenShareSizing.MAC_SHORT);
         }
         maxDisplayWidth=maxW;maxDisplayHeight=maxH;
-        Log.i("XDeskScreenShare","Virtual display limit "+maxW+"x"+maxH+" initial "+w+"x"+sizeY);
+        Log.i("XdesxScreenShare","Virtual display limit "+maxW+"x"+maxH+" initial "+w+"x"+sizeY);
         audio=MacMediaPort.open(5900,host);
         try {video=MacMediaPort.open(5901,host);}catch(Exception e){audio.close();throw e;}
         soundReceiver = new AudioReceiver(context, audio, host, clock, () -> {
@@ -146,7 +146,7 @@ final class DirectSession implements Closeable {
         banner(control);
         stage.accept(ScreenShareSession.STAGE_LOGIN);
         byte[] wrap = new AppleLogin(this).authenticate(username, password);
-        Log.i("XDeskScreenShare", "SRP verified, direct TCP "+control.getLocalAddress()+" -> "+server);
+        Log.i("XdesxScreenShare", "SRP verified, direct TCP "+control.getLocalAddress()+" -> "+server);
         stage.accept(ScreenShareSession.STAGE_MEDIA);
         try {
             beginDesktop();
@@ -224,7 +224,7 @@ final class DirectSession implements Closeable {
         requestFullUpdate();
     }
 
-    /** XDesk: a non-incremental framebuffer update request, as start() sends (a fallback when no IDR comes). */
+    /** xdesx: a non-incremental framebuffer update request, as start() sends (a fallback when no IDR comes). */
     void requestFullUpdate() throws Exception {
         ByteBuffer update = ByteBuffer.allocate(10);
         update.put((byte)3);
@@ -256,7 +256,7 @@ final class DirectSession implements Closeable {
             ByteBuffer r = ByteBuffer.wrap(read(in, 8));
             int kind = in.readInt();
             // What the Mac made of the display asked for (桌面缩放 checks: a mode it refused shows here)
-            Log.i("XDeskScreenShare", "initial rect " + kind + " at " + word(r) + "," + word(r) + " size " + word(r) + "x" + word(r));
+            Log.i("XdesxScreenShare", "initial rect " + kind + " at " + word(r) + "," + word(r) + " size " + word(r) + "x" + word(r));
             if (kind == 1010 || kind == 1011) {
                 read(in, in.readUnsignedShort());
                 continue;
@@ -300,7 +300,7 @@ final class DirectSession implements Closeable {
         profile.hevc = hevc;
         // What the Mac is being offered, once per configuration: the acceptance check reads it, and a Mac that
         // encodes something else than this is then visible without a decoder log.
-        Log.i("XDeskScreenShare", "OFFER " + profile.summary(width, height));
+        Log.i("XdesxScreenShare", "OFFER " + profile.summary(width, height));
         byte[] sound = profile.create(false, Integer.toUnsignedLong(rng.nextInt()), width, height);
         int viewerSsrc = rng.nextInt();
         byte[] sendKey = random(46);
@@ -352,7 +352,7 @@ final class DirectSession implements Closeable {
                 }
             }
         } catch (IOException closed) {
-            if (!control.isClosed()) Log.i("XDeskScreenShare", "Control reader ended", closed);
+            if (!control.isClosed()) Log.i("XdesxScreenShare", "Control reader ended", closed);
         } finally {
             close();
         }

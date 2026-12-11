@@ -11,7 +11,7 @@
 # setup.
 CHROME_FLAGS=--no-sandbox
 # With XDesk's own X (an application-only session): GTK3 dialogs and the accessibility tree its caret reader follows
-if [ "${XDESX_SHARED_X:-0}" = 1 ]; then
+if [ "${XDESK_SHARED_X:-0}" = 1 ]; then
     CHROME_FLAGS="$CHROME_FLAGS --gtk-version=3 --force-renderer-accessibility"
 fi
 if [ ! -x /opt/google/chrome/google-chrome ]; then

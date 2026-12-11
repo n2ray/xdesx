@@ -16,7 +16,7 @@ import java.util.Map;
  *   <li><b>R/N</b>, the pixels the content renders ÷ the screen's own pixels (the X desktop at 1920 on a 2560 screen).</li>
  * </ul>
  * From them: X DPI = 96·b·u·R/N, Android density = 160·b·u·R/N, and the X cursor size in the same ratio (XFCE's own
- * panel and icon sizes are the user's settings and xdesk leaves them alone).
+ * panel and icon sizes are the user's settings and xdesx leaves them alone).
  * Pure arithmetic apart from reading a Display; nothing here runs per frame.
  */
 public final class Sizing {
@@ -90,7 +90,7 @@ public final class Sizing {
         return xDpi(b(c, d, p), u(p.size), rn);
     }
 
-    /** b of display d, which XDesk uses: wired, the car or the wireless display. */
+    /** b of display d, which xdesx uses: wired, the car or the wireless display. */
     static float b(Context c, Display d, ScreenProfiles.Profile p) {
         if (TargetDisplay.isCar(d)) {
             // Android Auto gives the car's DPI as the display's density; the distance factor is ours, so a glance reads

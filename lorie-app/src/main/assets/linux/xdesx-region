@@ -2,8 +2,8 @@
 # Runs once, inside Burrow, before the controller restarts the Ubuntu GUI session.
 set -eu
 export LC_ALL=C
-language=$XDESX_LANG
-zone=$XDESX_ZONE
+language=$XDESK_LANG
+zone=$XDESK_ZONE
 case "$zone" in ""|/*|*/|*//*|*[!A-Za-z0-9_+/-]*) echo "Invalid time zone identifier" >&2; exit 1;; esac
 work=$(mktemp -d /etc/.xdesx-region.XXXXXX)
 trap 'rm -rf "$work"' EXIT
@@ -12,7 +12,7 @@ trap 'exit 1' HUP INT TERM
 # Prepare everything before changing existing defaults. /etc/default/locale is a
 # symlink to ../locale.conf on R1; keep the link for terminal tools and the launcher.
 target=$(realpath -m /etc/default/locale)
-if [ "$XDESX_SET_LANG" = true ]; then
+if [ "$XDESK_SET_LANG" = true ]; then
     name=$(printf '%s' "$language" | sed 's/\.UTF-8/.utf8/')
     if ! locale -a | grep -Fxiq -- "$name"; then
         source=$(printf '%s' "$language" | sed 's/\.UTF-8//')
@@ -58,6 +58,6 @@ restore() {
 }
 mv -fT "$work/localtime" /etc/localtime
 if ! mv -fT "$work/timezone" /etc/timezone; then restore localtime; exit 1; fi
-if [ "$XDESX_SET_LANG" = true ] && ! mv -fT "$work/locale" "$target"; then
+if [ "$XDESK_SET_LANG" = true ] && ! mv -fT "$work/locale" "$target"; then
     restore timezone; restore localtime; exit 1
 fi

@@ -27,7 +27,7 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- 通知中心里的勿扰开关（NOTIFY.md §4），用户在系统设置里授权 -->
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
-    <!-- libadb 没写 targetSdk，manifest 合并时会替它补上这些。XDesk 用不着 -->
+    <!-- libadb 没写 targetSdk，manifest 合并时会替它补上这些。xdesx 用不着 -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" tools:node="remove" />
@@ -104,7 +104,7 @@
             android:label="@string/xdesx_name"
             android:theme="@android:style/Theme.Material.NoActionBar"
             android:launchMode="singleTask"
-            android:taskAffinity=".XDeskDashboard"
+            android:taskAffinity=".XdesxDashboard"
             android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation|uiMode|smallestScreenSize|screenLayout|density|fontScale|locale|layoutDirection"
             android:exported="false" />
@@ -114,7 +114,7 @@
             android:label="@string/xdesx_name"
             android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
             android:launchMode="singleTask"
-            android:taskAffinity=".XDeskSplit"
+            android:taskAffinity=".XdesxSplit"
             android:excludeFromRecents="true"
             android:screenOrientation="landscape"
             android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation|uiMode|smallestScreenSize|screenLayout|density"
@@ -124,7 +124,7 @@
             android:name="com.termux.x11.screenshare.ScreenShareActivity"
             android:label="Mac"
             android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
-            android:taskAffinity=".XDeskScreenShare"
+            android:taskAffinity=".XdesxScreenShare"
             android:excludeFromRecents="true"
             android:resizeableActivity="true"
             android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation|uiMode|smallestScreenSize|screenLayout|density|fontScale|locale|layoutDirection"
@@ -133,7 +133,7 @@
         <activity
             android:name="com.termux.x11.screenshare.ScreenShareLoginActivity"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
-            android:taskAffinity=".XDeskScreenShareLogin"
+            android:taskAffinity=".XdesxScreenShareLogin"
             android:excludeFromRecents="true"
             android:windowSoftInputMode="stateAlwaysVisible"
             android:exported="false" />
@@ -145,7 +145,7 @@
             android:roundIcon="@drawable/xdesx_icon"
             android:theme="@android:style/Theme.Material.NoActionBar"
             android:launchMode="singleTask"
-            android:taskAffinity=".XDeskCar"
+            android:taskAffinity=".XdesxCar"
             android:resizeableActivity="true"
             android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation|uiMode|smallestScreenSize|screenLayout|density"
             android:exported="true">
@@ -158,9 +158,9 @@
         <service android:name="com.termux.x11.PairingService" android:exported="false" android:foregroundServiceType="shortService" />
         <receiver android:name="com.termux.x11.TermuxResultReceiver" android:exported="false" />
         <!-- 电脑端经 USB 调试发来，只有 shell 身份有这个权限 -->
-        <!-- 上游给 termux-x11-preference 用的，导出后任何应用都能改设置，比如悄悄打开无障碍服务。XDesk 和 xdesk 命令都不用它 -->
+        <!-- 上游给 termux-x11-preference 用的，导出后任何应用都能改设置，比如悄悄打开无障碍服务。xdesx 和 xdesx 命令都不用它 -->
         <receiver android:name="com.termux.x11.LoriePreferences$Receiver" android:exported="false" tools:node="merge" tools:replace="android:exported" />
-        <!-- 设置界面只由 XDesk 自己打开；上游把它导出给 termux-x11-preference，XDesk 不用那个命令 -->
+        <!-- 设置界面只由 xdesx 自己打开；上游把它导出给 termux-x11-preference，xdesx 不用那个命令 -->
         <activity android:name="com.termux.x11.LoriePreferences" android:exported="false"
             tools:node="merge" tools:replace="android:exported" />
         <service android:name="com.termux.x11.utils.KeyInterceptor" android:label="@string/xdesx_key_interceptor"
@@ -172,7 +172,7 @@
             android:enabled="true"
             android:exported="true"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
-        <!-- 图标和任务列表都只留 XDesk：桌面窗口只由 XdesxActivity 打开，所以不导出，别的应用打不开它。
+        <!-- 图标和任务列表都只留 xdesx：桌面窗口只由 XdesxActivity 打开，所以不导出，别的应用打不开它。
              车机是 Android Auto 建的虚拟显示器，别的应用要往上面放 Activity，系统要求它 allowEmbedded。
              allowEmbedded 也让别的应用能把它放进自己的显示器，所以它只留在 TargetDisplay.allowsDesktop 认的显示器上 -->
         <activity android:name="com.termux.x11.MainActivity" android:label="@string/xdesx_name" android:excludeFromRecents="true" android:allowEmbedded="true"

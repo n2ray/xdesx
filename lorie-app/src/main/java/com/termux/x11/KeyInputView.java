@@ -17,7 +17,7 @@ final class KeyInputView extends View {
         void captureChanged(boolean has);
         /** Where text goes now; a different one starts the text bridge afresh. */
         Object target();
-        /** One of XDesk's modifier buttons is latched. */
+        /** One of xdesx's modifier buttons is latched. */
         boolean latched();
         default boolean phoneEditor() { return true; }
         /** A physical keyboard's key the input method handed back through its connection. True when taken. */
@@ -51,8 +51,8 @@ final class KeyInputView extends View {
     }
 
     /** What the captured mouse holds, sent once whichever way the device reports its buttons. */
-    private final io.github.n2ray.xdesk.input.MouseButtons buttons = new io.github.n2ray.xdesk.input.MouseButtons();
-    private final io.github.n2ray.xdesk.input.MouseButtons.Out buttonOut = new io.github.n2ray.xdesk.input.MouseButtons.Out() {
+    private final io.github.n2ray.xdesx.input.MouseButtons buttons = new io.github.n2ray.xdesx.input.MouseButtons();
+    private final io.github.n2ray.xdesx.input.MouseButtons.Out buttonOut = new io.github.n2ray.xdesx.input.MouseButtons.Out() {
         @Override public void button(int b, boolean down) { sink.mouseButton(b, down); }
     };
 

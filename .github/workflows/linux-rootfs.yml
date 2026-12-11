@@ -1,6 +1,6 @@
 name: Built-in Linux image
 
-# Builds the Ubuntu 26.04 application image XDesk's built-in Linux installs, as an artifact (not published).
+# Builds the Ubuntu 26.04 application image xdesx's built-in Linux installs, as an artifact (not published).
 on:
   workflow_dispatch:
     inputs:
@@ -30,7 +30,7 @@ jobs:
         mkdir rootfs
         docker export xd | sudo tar -x -C rootfs
         sudo rm -f rootfs/.dockerenv
-        sudo sh -c 'printf "127.0.0.1 localhost\n::1 localhost\n" > rootfs/etc/hosts; echo xdesk > rootfs/etc/hostname; : > rootfs/etc/resolv.conf'
+        sudo sh -c 'printf "127.0.0.1 localhost\n::1 localhost\n" > rootfs/etc/hosts; echo xdesx > rootfs/etc/hostname; : > rootfs/etc/resolv.conf'
         # Android apps cannot make hard links: each further link to a file becomes a symlink to its first one. Copies
         # would do too, but Ubuntu's coreutils (uutils) is one binary under ~100 hard-linked names: 1.1 GB as copies.
         sudo python3 - <<'PY'

@@ -26,7 +26,7 @@ import java.util.concurrent.TimeUnit;
  *
  * The display service sets its own projection again whenever it reconfigures the display (a density, a mode, a
  * size), so ours is set again then: every CHECK_MS the display's info (one light binder call) is compared with what
- * it was, and a change sets it again at once and REAPPLY_AGAIN_MS later; after XDesk changes a density too
+ * it was, and a change sets it again at once and REAPPLY_AGAIN_MS later; after xdesx changes a density too
  * (reapplySoon); and every REAPPLY_MS whatever happened, for a reconfiguration that changes nothing in the info.
  * Measured on 17 November with a projection every second: 0.7% of a core and a composition a second; the reflection
  * is looked up once. The display token comes from services.jar's DisplayControl (Android 14+): that and
@@ -35,7 +35,7 @@ import java.util.concurrent.TimeUnit;
  * back, and with it the display service's projection.
  */
 final class PanelFit {
-    private static final String TAG = "XDeskInjector";
+    private static final String TAG = "XdesxInjector";
     private static final long WM_TIMEOUT_MS = 5000, CHECK_MS = 1000, REAPPLY_AGAIN_MS = 300, REAPPLY_MS = 10_000;
     static final String SET = "set", CLEARED = "cleared";
 
@@ -53,7 +53,7 @@ final class PanelFit {
 
     /**
      * @param width the panel's mode, in pixels
-     * @param ours XDesk forced this display's size before (it remembers by unique id)
+     * @param ours xdesx forced this display's size before (it remembers by unique id)
      * @return SET, CLEARED, null when nothing was done, or "error: ..."
      */
     synchronized String fit(int display, int width, int height, boolean ours) {
@@ -109,7 +109,7 @@ final class PanelFit {
         return SET;
     }
 
-    /** After XDesk forced a density: the display service has just projected the display its way again. */
+    /** After xdesx forced a density: the display service has just projected the display its way again. */
     void reapplySoon() {
         ScheduledExecutorService t;
         synchronized (this) {

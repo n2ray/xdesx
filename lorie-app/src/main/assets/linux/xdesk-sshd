@@ -16,7 +16,7 @@ chmod 755 /run/sshd
 ssh-keygen -A >/dev/null 2>&1
 if [ "${XDESK_SSH_LAN:-0}" = 1 ]; then LISTEN4=0.0.0.0 LISTEN6=::; else LISTEN4=127.0.0.1 LISTEN6=::1; fi
 # First value wins in sshd: this file is read before the others (Include at the top of Ubuntu's sshd_config)
-if [ "${XDESX_MANAGED_SSH:-0}" = 1 ]; then
+if [ "${XDESK_MANAGED_SSH:-0}" = 1 ]; then
     # Only this daemon uses the panel's keys. Other Ubuntu accounts and a
     # separately installed ssh service retain their own access policy.
     # The desktop account has a locked password. PAM checks account and session
@@ -53,14 +53,14 @@ PidFile /run/sshd.pid
 X11Forwarding no
 PrintMotd no
 EOF
-if [ "${XDESX_MANAGED_SSH:-0}" = 1 ]; then
+if [ "${XDESK_MANAGED_SSH:-0}" = 1 ]; then
     printf '%s\n' 'AllowUsers xdesk root' 'AuthenticationMethods publickey' 'PermitUserEnvironment LANG' 'Subsystem sftp internal-sftp' >>"$CONFIG"
 fi
-if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
+if [ "${XDESK_VENDOR_VULKAN:-0}" = 1 ]; then
     . /usr/local/bin/xdesx-gpu-env || exit 1
     # OpenSSH uses the first SetEnv directive, including all its assignments.
     printf SetEnv >>"$CONFIG"
-    for variable in XDESX_VENDOR_VULKAN XDESX_GPU_DIR ANDROID_ROOT ANDROID_DATA ANDROID_RUNTIME_ROOT HYBRIS_ANDROID_SDK_VERSION HYBRIS_LINKER_DIR HYBRIS_VULKAN_HAL VK_DRIVER_FILES XDESX_AHB_WSI LD_LIBRARY_PATH ANGLE_FEATURE_OVERRIDES_ENABLED; do
+    for variable in XDESK_VENDOR_VULKAN XDESK_GPU_DIR ANDROID_ROOT ANDROID_DATA ANDROID_RUNTIME_ROOT HYBRIS_ANDROID_SDK_VERSION HYBRIS_LINKER_DIR HYBRIS_VULKAN_HAL VK_DRIVER_FILES XDESK_AHB_WSI LD_LIBRARY_PATH ANGLE_FEATURE_OVERRIDES_ENABLED; do
         printf ' %s=%s' "$variable" "$(printenv "$variable")" >>"$CONFIG"
     done
     echo ' MESA_LOADER_DRIVER_OVERRIDE=zink' >>"$CONFIG"

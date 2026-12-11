@@ -34,13 +34,13 @@ android {
         applicationId "io.github.n2ray.xdesx"
         minSdkVersion 30
         targetSdkVersion 34
-        // Releases pass -PxdeskVersion=0.2.0 (from the tag): 0.2.0 becomes versionCode 200. Other builds keep the
+        // Releases pass -PxdesxVersion=0.2.0 (from the tag): 0.2.0 becomes versionCode 200. Other builds keep the
         // upstream-style name with the commit, and a code below every release.
-        versionCode project.hasProperty('xdeskVersion') && !xdeskVersionName.contains('-xdesx.') ?
-            1000000 + xdeskVersionCode * 1000 + ((xdeskVersionName.contains('-preview') || xdeskVersionName.contains('-beta')) ?
-                (xdeskVersionName.tokenize('.').last().isInteger() ? xdeskVersionName.tokenize('.').last().toInteger() : 1) : 999) :
-            xdeskVersionCode
-        versionName xdeskVersionName
+        versionCode project.hasProperty('xdesxVersion') && !xdesxVersionName.contains('-xdesx.') ?
+            1000000 + xdesxVersionCode * 1000 + ((xdesxVersionName.contains('-preview') || xdesxVersionName.contains('-beta')) ?
+                (xdesxVersionName.tokenize('.').last().isInteger() ? xdesxVersionName.tokenize('.').last().toInteger() : 1) : 999) :
+            xdesxVersionCode
+        versionName xdesxVersionName
     }
 
     flavorDimensions "uid"
@@ -61,14 +61,14 @@ android {
         keyPassword 'xrj45yWGLbsO7W0v'
     }
     // The private release key comes from CI secrets only. The test key above is public: anything signed with it
-    // could be installed over XDesk and take its paired adb key, so it must never sign a release.
-    if (System.getenv('XDESK_KEYSTORE')) {
+    // could be installed over xdesx and take its paired adb key, so it must never sign a release.
+    if (System.getenv('XDESX_KEYSTORE')) {
         signingConfigs.create('release') {
-            storeFile file(System.getenv('XDESK_KEYSTORE'))
+            storeFile file(System.getenv('XDESX_KEYSTORE'))
             storeType 'PKCS12'
-            keyAlias System.getenv('XDESK_KEY_ALIAS')
-            storePassword System.getenv('XDESK_KEYSTORE_PASSWORD')
-            keyPassword System.getenv('XDESK_KEYSTORE_PASSWORD')
+            keyAlias System.getenv('XDESX_KEY_ALIAS')
+            storePassword System.getenv('XDESX_KEYSTORE_PASSWORD')
+            keyPassword System.getenv('XDESX_KEYSTORE_PASSWORD')
         }
     }
 
@@ -82,7 +82,7 @@ android {
         shrinkResources true
         proguardFiles 'proguard-rules.pro'
     }
-    // Not debuggable, signed with the private key, ARM only: no phone that can run XDesk is x86
+    // Not debuggable, signed with the private key, ARM only: no phone that can run xdesx is x86
     buildTypes.release {
         signingConfig signingConfigs.findByName('release')
         minifyEnabled true

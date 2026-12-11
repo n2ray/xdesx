@@ -1,5 +1,5 @@
 {
-  "about": "XDesk's gesture table as recorded touch sequences (INPUT.md §3, §9). Every implementation runs these: input-core's JVM tests (GestureVectorsTest) and, later, the web display. Events: [kind, time ms, pointer index, [[id, x, y], ...], tool]; [\"wait\", time] only lets time pass. Positions are pixels at the given density. Expected output is summarised: moves in a row are one \"move\", scroll changes in a row one \"scroll change dx dy\" in wheel steps (dy > 0 is the wheel turning down) summed to one decimal, momentum frames one \"scroll momentum\", a press right before its release a \"click\", repeated move frames one; vibrations are left out.",
+  "about": "xdesx's gesture table as recorded touch sequences (INPUT.md §3, §9). Every implementation runs these: input-core's JVM tests (GestureVectorsTest) and, later, the web display. Events: [kind, time ms, pointer index, [[id, x, y], ...], tool]; [\"wait\", time] only lets time pass. Positions are pixels at the given density. Expected output is summarised: moves in a row are one \"move\", scroll changes in a row one \"scroll change dx dy\" in wheel steps (dy > 0 is the wheel turning down) summed to one decimal, momentum frames one \"scroll momentum\", a press right before its release a \"click\", repeated move frames one; vibrations are left out.",
   "tuning": {
     "density": 1,
     "longPressMs": 400,
@@ -648,7 +648,7 @@
       "expect": ["frame 5 2", "frame 2 2", "frame 262 2", "frame 1 1"]
     },
     {
-      "name": "three fingers together are XDesk's: up is the overview",
+      "name": "three fingers together are xdesx's: up is the overview",
       "events": [
         ["down", 0, 0, [[0, 100, 400]]],
         ["pointerDown", 10, 1, [[0, 100, 400], [1, 150, 400]]],

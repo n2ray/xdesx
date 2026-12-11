@@ -16,10 +16,10 @@ import com.termux.x11.app.R;
 import java.lang.ref.WeakReference;
 
 /**
- * XDesk's own window at the bottom of the external display, needing no Shizuku. Apps and the Termux window open on top
- * of it, and when an app exits this is what gets uncovered, rather than mirroring. 结束 XDesk removes it.
+ * xdesx's own window at the bottom of the external display, needing no Shizuku. Apps and the Termux window open on top
+ * of it, and when an app exits this is what gets uncovered, rather than mirroring. 结束 xdesx removes it.
  *
- * It is not an app to move to the phone and does not count as an app in front: both follow from it being XDesk's own
+ * It is not an app to move to the phone and does not count as an app in front: both follow from it being xdesx's own
  * package (see TaskMover). It is an Activity, not a Presentation, so the Presentation warning does not see it either.
  */
 public class DashboardActivity extends Activity {
@@ -36,7 +36,7 @@ public class DashboardActivity extends Activity {
     }
 
     private DashboardView view;
-    /** PermitCard while XDesk may not draw over other apps (owner, 2026-11-18); gone once it may. */
+    /** PermitCard while xdesx may not draw over other apps (owner, 2026-11-18); gone once it may. */
     private PermitCard permit;
     private static final long WATCH_MS = 2000;
 
@@ -106,7 +106,7 @@ public class DashboardActivity extends Activity {
             o.setLaunchDisplayId(Display.DEFAULT_DISPLAY);
             startActivity(i, o.toBundle());
         } catch (RuntimeException e) {
-            Log.w("XDeskDash", "no overlay settings", e);
+            Log.w("XdesxDash", "no overlay settings", e);
         }
     }
 
@@ -120,6 +120,6 @@ public class DashboardActivity extends Activity {
         super.onConfigurationChanged(c);
     }
 
-    /** Input can reach this window. Back must not close it, only 结束 XDesk does. */
+    /** Input can reach this window. Back must not close it, only 结束 xdesx does. */
     @Override public void onBackPressed() { }
 }

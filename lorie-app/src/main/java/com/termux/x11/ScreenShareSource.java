@@ -30,7 +30,7 @@ import java.util.List;
  *
  * The connection is the user's: opened once (the password asked on the phone, or unlocked if they chose to keep
  * it, ScreenShareLoginActivity), it stays until they disconnect (the device's Disconnect, closing the entry) or
- * XDesk ends. Putting a Linux or Android app on the screen only takes the picture away (hidden: the decoder goes,
+ * xdesx ends. Putting a Linux or Android app on the screen only takes the picture away (hidden: the decoder goes,
  * the connection and the Mac's virtual screen stay); opening the Mac again shows it at once, from a fresh IDR.
  */
 final class ScreenShareSource implements ContentSource {

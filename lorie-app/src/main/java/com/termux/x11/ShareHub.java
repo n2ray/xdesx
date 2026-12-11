@@ -11,18 +11,18 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * What the devices XDesk joins share (INPUT.md §8, SHELF.md §0): one clipboard for now, later the shelf's files on the
+ * What the devices xdesx joins share (INPUT.md §8, SHELF.md §0): one clipboard for now, later the shelf's files on the
  * same ground. The phone's clipboard is the clipboard; every device that takes part is an Endpoint: the Linux desktop,
  * each Mac, each receiver. A copy on any of them comes here (put) and goes to the phone and to all the others, a copy on
- * the phone (an Android app, or XDesk itself) comes here through the injector's watch (phone) and goes to all of them,
+ * the phone (an Android app, or xdesx itself) comes here through the injector's watch (phone) and goes to all of them,
  * and a device that joins gets what is there. One switch for all, the existing clipboard_sync.
  *
  * Android lets only the focused app read the clipboard: the injector, the shell user, may read it in the background
- * and tells of each change (IInjector.watchClipboard). Without an injector XDesk hears of the phone's copies only while
+ * and tells of each change (IInjector.watchClipboard). Without an injector xdesx hears of the phone's copies only while
  * it has the focus, through its own listener, as before.
  */
 public final class ShareHub {
-    private static final String TAG = "XDeskShare";
+    private static final String TAG = "XdesxShare";
     /** As the receiver protocol's CLIPBOARD (PROTOCOL.md) and Sill's: a longer text is not shared. */
     public static final int MAX_TEXT = 256 * 1024;
 
@@ -145,7 +145,7 @@ public final class ShareHub {
         take(text, origin, true);
     }
 
-    /** The phone's clipboard changed (the injector's watch, or XDesk's own listener while focused). */
+    /** The phone's clipboard changed (the injector's watch, or xdesx's own listener while focused). */
     void phone(String text) {
         take(text, null, false);
     }
@@ -173,7 +173,7 @@ public final class ShareHub {
         });
     }
 
-    /** Through the injector when there is one (as the receivers did), else as XDesk itself, which Android lets write. */
+    /** Through the injector when there is one (as the receivers did), else as xdesx itself, which Android lets write. */
     private void writePhone(final String text) {
         worker.execute(() -> {
             if (AppSession.get(context).setClipboardText(text)) return;
@@ -187,7 +187,7 @@ public final class ShareHub {
         });
     }
 
-    /** XDesk's own listener: Android calls it only while XDesk has the focus, and then XDesk may read the clipboard. */
+    /** xdesx's own listener: Android calls it only while xdesx has the focus, and then xdesx may read the clipboard. */
     private void listen() {
         if (listening) return;
         listening = true;

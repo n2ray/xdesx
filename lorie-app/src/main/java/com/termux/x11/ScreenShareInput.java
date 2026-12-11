@@ -6,17 +6,17 @@ import com.termux.x11.screenshare.ScreenShareSession;
 import java.util.HashMap;
 
 /**
- * XDesk's touchpad and keyboard for a Mac reached through macOS Screen Sharing (ScreenShareSource). Screen Sharing
+ * xdesx's touchpad and keyboard for a Mac reached through macOS Screen Sharing (ScreenShareSource). Screen Sharing
  * takes an absolute pointer: the touchpad's moves are added up here, in pixels of the Mac's virtual screen, and
  * the buttons and wheel go as the VNC button mask. The Mac receives layout-resolved X keysyms, with a
- * US mapping for sources that only supply scan codes. With XDesk's modifier translation on, Ctrl
+ * US mapping for sources that only supply scan codes. With xdesx's modifier translation on, Ctrl
  * and Command trade places so the PC keyboard's Ctrl+C is the Mac's ⌘C. Text from the phone's keyboard goes as the
  * characters' keysyms. Keys held when the input leaves are let go (releaseAll).
  */
 public final class ScreenShareInput implements InputSink {
     private final String hostId;
     private int x, y, buttons;
-    private final io.github.n2ray.xdesk.input.SharePointer position = new io.github.n2ray.xdesk.input.SharePointer();
+    private final io.github.n2ray.xdesx.input.SharePointer position = new io.github.n2ray.xdesx.input.SharePointer();
     private final HashMap<Integer, Integer> deviceButtons = new HashMap<>();
     /** Device and scan code identify the original press, even after the layout changes. */
     private final HashMap<Long, Integer> down = new HashMap<>();
@@ -40,7 +40,7 @@ public final class ScreenShareInput implements InputSink {
         if (s != null) s.pointer(buttons, x, y);
     }
 
-    /** The picture does not carry the Mac's cursor (fast mode): the screen draws XDesk's where it is. */
+    /** The picture does not carry the Mac's cursor (fast mode): the screen draws xdesx's where it is. */
     private void shown() {
         com.termux.x11.screenshare.ScreenShareActivity.pointerAt(hostId, x, y, buttons != 0);
     }
@@ -66,8 +66,8 @@ public final class ScreenShareInput implements InputSink {
     }
 
     /** A Mac's whole screen: the Dock and the notification centre over it as over a Sill Mac's desktop. */
-    @Override public io.github.n2ray.xdesk.input.Caps caps() {
-        return io.github.n2ray.xdesk.input.Caps.MAC_DESKTOP;
+    @Override public io.github.n2ray.xdesx.input.Caps caps() {
+        return io.github.n2ray.xdesx.input.Caps.MAC_DESKTOP;
     }
 
     /**
@@ -129,11 +129,11 @@ public final class ScreenShareInput implements InputSink {
 
     // A wheel button pulse arrives in AppKit as one precise scrolling point.
     private static final int POINTS_PER_NOTCH = 36;
-    private final io.github.n2ray.xdesk.input.WheelPoints wheelPoints = new io.github.n2ray.xdesk.input.WheelPoints(POINTS_PER_NOTCH);
+    private final io.github.n2ray.xdesx.input.WheelPoints wheelPoints = new io.github.n2ray.xdesx.input.WheelPoints(POINTS_PER_NOTCH);
 
     public void scrollAt(float fx, float fy, float dy, float dx) {
         position.place(fx, fy);
-        scrollFine(dy, dx, io.github.n2ray.xdesk.input.Input.WHEEL);
+        scrollFine(dy, dx, io.github.n2ray.xdesx.input.Input.WHEEL);
     }
 
     /**
@@ -147,7 +147,7 @@ public final class ScreenShareInput implements InputSink {
     }
 
     @Override public void scroll(int dy, int dx) {
-        scrollFine(dy, dx, io.github.n2ray.xdesk.input.Input.WHEEL);
+        scrollFine(dy, dx, io.github.n2ray.xdesx.input.Input.WHEEL);
     }
 
     private void scrollPoints(int dy, int dx) {

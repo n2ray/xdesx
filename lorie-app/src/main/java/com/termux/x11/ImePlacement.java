@@ -12,7 +12,7 @@ import java.util.Map;
  * is put back when the session ends.
  */
 final class ImePlacement {
-    private static final String TAG = "XDeskInjector";
+    private static final String TAG = "XdesxInjector";
     /** WindowManager.DISPLAY_IME_POLICY_LOCAL. */
     private static final int LOCAL = 0;
 

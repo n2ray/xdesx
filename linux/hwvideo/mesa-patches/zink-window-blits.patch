@@ -57,7 +57,7 @@ index cfcfb495..2c22298e 100644
  zink_context_destroy(struct pipe_context *pctx)
  {
     struct zink_context *ctx = zink_context(pctx);
-+   if (getenv("XDESX_GPU_DIAGNOSTICS"))
++   if (getenv("XDESK_GPU_DIAGNOSTICS"))
 +      mesa_logi("Zink: context %p split %u partial swapchain blit batches",
 +                (void *)ctx, ctx->partial_swapchain_blit_submits);
     struct zink_screen *screen = zink_screen(pctx->screen);
@@ -86,7 +86,7 @@ index cfcfb495..2c22298e 100644
 +    * the re-dispatched draw can trigger this again
 +    */
 +   ctx->partial_swapchain_blit_pending = false;
-+   if (ctx->partial_swapchain_blit_submits++ == 0 && getenv("XDESX_GPU_DIAGNOSTICS"))
++   if (ctx->partial_swapchain_blit_submits++ == 0 && getenv("XDESK_GPU_DIAGNOSTICS"))
 +      mesa_logi("Zink: split the first partial swapchain blit batch in context %p", (void *)ctx);
 +   /* submit the blits without waiting for the GPU: glFlush semantics, not
 +    * glFinish. flush_batch() starts a new command buffer and resets the
@@ -192,7 +192,7 @@ index 0af47549..5b1ae767 100644
 +       screen->info.props.driverVersion == 0x80320047 &&
 +       screen->info.props.vendorID == 0x5143 && screen->info.props.deviceID == 0x44050001)
 +      screen->driver_workarounds.adreno830_partial_swapchain_blit_flush =
-+         debug_get_bool_option("XDESX_ZINK_PARTIAL_BLIT_FLUSH", true);
++         debug_get_bool_option("XDESK_ZINK_PARTIAL_BLIT_FLUSH", true);
 +
     /* these drivers benefit from renderpass optimization */
     switch (zink_driverid(screen)) {

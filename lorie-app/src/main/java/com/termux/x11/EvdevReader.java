@@ -34,7 +34,7 @@ final class EvdevReader extends Thread {
         void onGameKey();
     }
 
-    private static final String TAG = "XDeskInjector";
+    private static final String TAG = "XdesxInjector";
     private static final String DIR = "/dev/input";
     /** Events are the clock: a look at /dev/input at most this often, plus whenever a device goes. */
     private static final long RESCAN_MS = 10000;

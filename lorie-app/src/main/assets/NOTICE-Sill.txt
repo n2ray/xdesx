@@ -1,6 +1,6 @@
-XDesk's Mac client (com.termux.x11.mac and MacInput/MacSource) contains code derived from
+xdesx's Mac client (com.termux.x11.mac and MacInput/MacSource) contains code derived from
 Sill (https://github.com/Saffsanity/sill) and Sall (https://github.com/n2ray/sall), a third-party
-Android client for Sill by n2ray, the author of XDesk.
+Android client for Sill by n2ray, the author of xdesx.
 
 Copyright 2026 Noah Saffer
 
@@ -16,4 +16,4 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-The derived files are marked at their top and were modified for XDesk.
+The derived files are marked at their top and were modified for xdesx.

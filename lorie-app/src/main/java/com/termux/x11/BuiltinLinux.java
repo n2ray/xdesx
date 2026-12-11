@@ -37,7 +37,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.zip.GZIPInputStream;
 
 /**
- * XDesk's built-in Linux: an Ubuntu 26.04 LTS application image (no desktop of its own) run with Burrow
+ * xdesx's built-in Linux: an Ubuntu 26.04 LTS application image (no desktop of its own) run with Burrow
  * (lib/libburrow.so, a seccomp + SIGSYS container runtime) in the app's own files, without Termux. Its programs run in
  * the system's one session, on the X server the app itself draws with (:19, XdesxRuntime); this class owns that system:
  * the rootfs, the home, the session's processes, the install, SSH and the accounting the checks read.
@@ -73,7 +73,7 @@ final class BuiltinLinux {
     private static final String PREF_SSH = "ssh", PREF_SSH_LAN = "ssh_lan", PREF_SSH_KEYS = "ssh_keys";
     boolean xdesx() { return "io.github.n2ray.xdesx".equals(c.getPackageName()); }
     int sshPort() { return xdesx() ? 8223 : 8222; }
-    /** xdesk-update: how long a session's start waits for the system's XDesk package (it starts either way) */
+    /** xdesk-update: how long a session's start waits for the system's xdesk-core (it starts either way) */
     private static final long UPDATE_WAIT_MS = 5 * 60 * 1000;
     /** An install's core step gets longer: five minutes could cut dpkg in the middle of configuring packages. */
     private static final long INSTALL_UPDATE_WAIT_MS = 15 * 60 * 1000;
@@ -141,11 +141,11 @@ final class BuiltinLinux {
         state = installed() ? (running() ? State.RUNNING : State.STOPPED) : State.NOT_INSTALLED;
     }
 
-    static final String DEBUG_ACTION = "io.github.n2ray.xdesk.BUILTIN_LINUX";
+    static final String DEBUG_ACTION = "io.github.n2ray.xdesx.BUILTIN_LINUX";
     private static boolean debugRegistered;
 
     /**
-     * For testing over adb: am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd status|install|clear-cache|
+     * For testing over adb: am broadcast -a io.github.n2ray.xdesx.BUILTIN_LINUX --es cmd status|install|clear-cache|
      * stop|reset|update|repair|kill-x. Only the shell and the system hold the permission the receiver asks for — which is
      * why it is registered in release builds too: the acceptance scripts (linux/check) have no other way in, and the
      * permission guard is the door. The desktop has no command here: it is the app's (XdesxRuntime), and opening the app
@@ -316,7 +316,7 @@ final class BuiltinLinux {
     // ---- Install, reset, remove ----
 
     /**
-     * Downloads (or reuses the kept image), unpacks it and installs xdesk's core, under a foreground service and with
+     * Downloads (or reuses the kept image), unpacks it and installs xdesx's core, under a foreground service and with
      * the CPU held awake: an install that pauses because the user looked at another app is an install that failed.
      *
      * <p>Refused before anything is downloaded, each with its own words: not enough space, no network. A cached image is
@@ -451,7 +451,7 @@ final class BuiltinLinux {
             downloading = true;
         }
         // The download survives the screen going off: 437 MB at a phone's speed is minutes of a sleeping CPU otherwise
-        XdeskWake.on(c, XdeskWake.Reason.TRANSFER);
+        XdesxWake.on(c, XdesxWake.Reason.TRANSFER);
         changed();
         try {
             try {
@@ -465,7 +465,7 @@ final class BuiltinLinux {
             if (downloadCancelled) return null;
             throw e;
         } finally {
-            XdeskWake.off(c, XdeskWake.Reason.TRANSFER);
+            XdesxWake.off(c, XdesxWake.Reason.TRANSFER);
             synchronized (this) {
                 downloading = false;
                 downloadConnection = null;
@@ -653,7 +653,7 @@ final class BuiltinLinux {
     }
 
     /**
-     * One line the acceptance scripts assert on (adb logcat -s BuiltinLinux, or xdesk.log): the state, what the phone
+     * One line the acceptance scripts assert on (adb logcat -s BuiltinLinux, or xdesx.log): the state, what the phone
      * allows, what it costs, and the guest's own bookkeeping — only the fields an item of linux/check reads, so every
      * field has a must-have behind it.
      */
@@ -671,7 +671,7 @@ final class BuiltinLinux {
         // How many guest sessions of the system run now: the app session (XdesxLinux), one at most (survey 8.2)
         sb.append(" sessions=").append(sessions());
         sb.append(" procs=").append(load[0]).append(" rss_mb=").append(load[1]);
-        sb.append(" wake=").append(XdeskWake.names().isEmpty() ? "-" : XdeskWake.names());
+        sb.append(" wake=").append(XdesxWake.names().isEmpty() ? "-" : XdesxWake.names());
         // The limit is only readable as the shell user, and phantom= is read from it: filled in here, off the main thread
         if (Background.phantomLimit() < 0) Background.readPhantomLimit(c);
         sb.append(" phantom=").append(Background.childProcesses(c));
@@ -893,7 +893,7 @@ final class BuiltinLinux {
 
     /**
      * The command line that runs a shell script inside the container, with the session's environment. There is one kind
-     * of session - the app's (XDESX_SHARED_X=1 was how xdesk-session told it from the XFCE desktop of 0.3.x, which the
+     * of session - the app's (XDESK_SHARED_X=1 was how xdesk-session told it from the XFCE desktop of 0.3.x, which the
      * apps-only image cannot run at all: beta.49 started it anyway and every session died on a missing startxfce4).
      */
     List<String> xdesxCommand(File desktop, String script) {
@@ -1146,7 +1146,7 @@ final class BuiltinLinux {
         Os_chmod(shm(), 01777);
         writeAsset("xdesx-region");
         ProcessBuilder b = new ProcessBuilder(containerCmd("/usr/local/bin/xdesx-region",
-                "XDESX_LANG=" + language, "XDESX_ZONE=" + zone, "XDESX_SET_LANG=" + setLanguage));
+                "XDESK_LANG=" + language, "XDESK_ZONE=" + zone, "XDESK_SET_LANG=" + setLanguage));
         b.environment().remove("LD_PRELOAD");
         File tzdata = androidZoneDatabase();
         if (tzdata.canRead()) b.redirectInput(tzdata);
@@ -1171,7 +1171,7 @@ final class BuiltinLinux {
         cmd.add("-b"); cmd.add(shm().getPath() + ":/dev/shm");
         cmd.add("-b"); cmd.add("/proc");
         cmd.add("-b"); cmd.add("/sys");
-        // The home XDesk keeps (a reset leaves it) is the user xdesk's; root's own /root is the system's
+        // The home xdesk keeps (a reset leaves it) is the user xdesk's; root's own /root is the system's
         new File(rootfs, "home/xdesk").mkdirs();  // the binding's place, in a system from before too
         // -B: symlinks in the home are guest paths. Left to the kernel (-b), an absolute one resolved on Android's
         // tree: ~/xdesx -> /mnt/xdesx was dead, and so was every Wine prefix there (its DLLs and z: -> /).
@@ -1267,11 +1267,11 @@ final class BuiltinLinux {
         cmd.add("HOME=/root"); cmd.add("USER=root"); cmd.add("LOGNAME=root"); cmd.add("SHELL=/bin/bash");
         cmd.add("TERM=xterm-256color");
         if (vendorSession) {
-            cmd.add("XDESX_VENDOR_VULKAN=1");
+            cmd.add("XDESK_VENDOR_VULKAN=1");
             cmd.add("HYBRIS_ANDROID_SDK_VERSION=" + android.os.Build.VERSION.SDK_INT);
         }
         if (phoneStorage) cmd.add("XDESK_PHONE_STORAGE=1");
-        if (removable) cmd.add("XDESX_REMOVABLE_STORAGE=1");
+        if (removable) cmd.add("XDESK_REMOVABLE_STORAGE=1");
         // English; the system's own locale (update-locale, /etc/default/locale) wins in xdesk-session
         cmd.add("LANG=en_US.UTF-8");
         // The app's desktop is the only X server, and a session that draws (the app session, a launch client) is the one
@@ -1284,8 +1284,8 @@ final class BuiltinLinux {
     }
 
     /**
-     * XDesk's side of the system (the package xdesk-core) at the version this app needs: xdesk-update checks, and
-     * installs from XDesk's repository when it is older. Quick when nothing is to do; while it installs, the status
+     * xdesx's side of the system (the package xdesk-core) at the version this app needs: xdesk-update checks, and
+     * installs from xdesx's repository when it is older. Quick when nothing is to do; while it installs, the status
      * says so. Whatever happens the desktop starts (a system without the package runs as before).
      */
     private void updateSystem() throws IOException, InterruptedException {
@@ -1432,7 +1432,7 @@ final class BuiltinLinux {
 
     private synchronized void prepareGpuBundle() throws IOException {
         String id = gpuBundleId();
-        File dir = new File(rootfs, "usr/local/lib/xdesx-gpu");
+        File dir = new File(rootfs, "usr/local/lib/xdesk-gpu");
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cannot create GPU runtime directory");
         File archive = new File(dir, id + ".tgz");
         if (!new File(dir, id + "/.ready").isFile() && !archive.isFile()) {
@@ -1531,6 +1531,10 @@ final class BuiltinLinux {
         sb.append(search.length() > 0 ? "search " + search + "\n" : "");
         sb.append("options edns0 ndots:2\n");
         writeGuestFile("etc/resolv.conf", sb.toString(), 0644);
+        // The guest's name, at every start: Burrow gives a container its uname nodename from the guest's /etc/hostname
+        // when it launches, and that name is what a program's WM_CLIENT_MACHINE and a wireless receiver's device name
+        // (WeChat's, for example) show. XDESK's own guest keeps its own name; this app's guest is xdesx.
+        writeGuestFile("etc/hostname", "xdesx\n", 0644);
         writeGuestHosts();
         // IPv6 end to end, or not at all: without a v6 default route every AAAA answer is a stall (a client tries it,
         // waits, then falls back). gai.conf's precedence makes IPv4 the first address a name resolves to; with a v6
@@ -1539,8 +1543,8 @@ final class BuiltinLinux {
             new File(rootfs, "etc/gai.conf").delete();
         } else {
             writeGuestFile("etc/gai.conf",
-                "# Written by XDesk: this phone has no IPv6 default route, so a name's IPv4 address is preferred and\n"
-                + "# an AAAA answer never costs a wait. XDesk removes this file when IPv6 is routable.\n"
+                "# Written by xdesx: this phone has no IPv6 default route, so a name's IPv4 address is preferred and\n"
+                + "# an AAAA answer never costs a wait. xdesx removes this file when IPv6 is routable.\n"
                 + "precedence ::ffff:0:0/96  100\n", 0644);
         }
         writeGuestProxy(lp == null ? null : lp.getHttpProxy());
@@ -1549,7 +1553,7 @@ final class BuiltinLinux {
     /** /etc/hosts: the guest's own name, so `getent hosts <name>` and InetAddress.getLocalHost() work (survey 6.2). */
     private void writeGuestHosts() {
         File file = new File(rootfs, "etc/hosts");
-        String name = "xdesk";
+        String name = "xdesx";
         try {
             String host = new String(java.nio.file.Files.readAllBytes(new File(rootfs, "etc/hostname").toPath()),
                 StandardCharsets.UTF_8).trim();
@@ -1596,7 +1600,7 @@ final class BuiltinLinux {
         int port = proxy.getPort();
         String pac = proxy.getPacFileUrl() == null ? "" : proxy.getPacFileUrl().toString();
         StringBuilder sb = new StringBuilder();
-        sb.append("# Written by XDesk from Android's network settings; read by xdesk-session.\n");
+        sb.append("# Written by xdesx from Android's network settings; read by xdesk-session.\n");
         if (host != null && !host.isEmpty()) {
             String url = "http://" + host + ":" + port;
             sb.append("export http_proxy=").append(url).append('\n');
@@ -1604,7 +1608,7 @@ final class BuiltinLinux {
             sb.append("export HTTP_PROXY=$http_proxy HTTPS_PROXY=$https_proxy\n");
             sb.append("export no_proxy=localhost,127.0.0.1,::1\n").append("export NO_PROXY=$no_proxy\n");
             writeGuestFile("etc/apt/apt.conf.d/50-xdesk-proxy",
-                "// Written by XDesk from Android's network settings: the proxy apt uses.\n"
+                "// Written by xdesx from Android's network settings: the proxy apt uses.\n"
                 + "Acquire::http::Proxy \"" + url + "\";\nAcquire::https::Proxy \"" + url + "\";\n", 0644);
             // A login shell over SSH, and the desktop's terminal, read /etc/profile.d: the same values without sshd's
             // SetEnv (OpenSSH keeps only its first SetEnv line, which the GPU variables already use).
@@ -1887,7 +1891,7 @@ final class BuiltinLinux {
                 if (xdesx()) prepareGpuBundle();
                 writeAsset("xdesk-sshd");
                 ProcessBuilder b = new ProcessBuilder(containerCmd("/usr/local/bin/xdesk-sshd",
-                    "XDESK_SSH_PORT=" + sshPort(), "XDESX_MANAGED_SSH=" + (xdesx() ? "1" : "0"), "XDESK_SSH_LAN=" + (sshLan() ? "1" : "0")));
+                    "XDESK_SSH_PORT=" + sshPort(), "XDESK_MANAGED_SSH=" + (xdesx() ? "1" : "0"), "XDESK_SSH_LAN=" + (sshLan() ? "1" : "0")));
                 b.environment().remove("LD_PRELOAD");
                 b.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(new File(logDir(), "ssh.log")));
                 Process sshd = b.start();
@@ -2079,11 +2083,11 @@ final class BuiltinLinux {
     }
 
     /**
-     * A line in the app's log (files/logs/xdesk.log), from anywhere in the app: what it noticed and what it did. The
+     * A line in the app's log (files/logs/xdesx.log), from anywhere in the app: what it noticed and what it did. The
      * desktop's own notice of its end comes from XdesxRuntime, which is not this class and must not keep a second log.
      */
     void appendLog(String line) {
-        try (FileWriter w = new FileWriter(new File(logDir(), "xdesk.log"), true)) {
+        try (FileWriter w = new FileWriter(new File(logDir(), "xdesx.log"), true)) {
             w.write(new java.text.SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(new java.util.Date()) + " " + line + "\n");
         } catch (IOException ignored) { }
     }
@@ -2091,7 +2095,7 @@ final class BuiltinLinux {
     /** The last lines of the app's, the X server's and the session's logs, for the log page. */
     String logTail() {
         StringBuilder sb = new StringBuilder();
-        for (String name : new String[]{"xdesk.log", "x.log", "session.log"}) {
+        for (String name : new String[]{"xdesx.log", "x.log", "session.log"}) {
             sb.append("== ").append(name).append('\n');
             sb.append(tail(new File(logDir(), name), 60)).append('\n');
         }

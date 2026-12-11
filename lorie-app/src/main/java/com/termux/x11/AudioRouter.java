@@ -8,16 +8,16 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Prefers an output for all media on the system, for apps that XDesk does not play itself. Lives in the shell-user
- * process, which holds MODIFY_AUDIO_ROUTING. This also decides where XDesk's own desktop audio goes: on the test phone
+ * Prefers an output for all media on the system, for apps that xdesx does not play itself. Lives in the shell-user
+ * process, which holds MODIFY_AUDIO_ROUTING. This also decides where xdesx's own desktop audio goes: on the test phone
  * AudioTrack.setPreferredDevice could not move a track off HDMI to the speaker, and this could. Do not confirm it with
  * `dumpsys audio`, which did not list the preference even though routing changed: look at the routed device instead.
  * Everything is hidden API with names that changed between Android versions,
  * so each is looked up at run time and a mismatch comes back as an error message, not a crash. The preference probably
- * does not survive a reboot, and it is cleared when XDesk's session ends.
+ * does not survive a reboot, and it is cleared when xdesx's session ends.
  */
 final class AudioRouter {
-    private static final String TAG = "XDeskInjector";
+    private static final String TAG = "XdesxInjector";
     /** The id of the media strategy on the phone this was first tested on, if the system does not say. */
     private static final int STRATEGY_MEDIA_FALLBACK = 5;
     private static final int DEVICE_ROLE_PREFERRED_FALLBACK = 1;

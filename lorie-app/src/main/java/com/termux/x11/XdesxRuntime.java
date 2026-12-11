@@ -349,7 +349,7 @@ final class XdesxRuntime {
             env.remove("LD_PRELOAD");
             env.put("DISPLAY",":19");
             env.put("TMPDIR",path("tmp").getPath());
-            env.put("XDESX_MENU",socketName);
+            env.put("XDESK_MENU",socketName);
             env.put("LD_LIBRARY_PATH",path("lib").getPath());
             client.redirectErrorStream(true).redirectOutput(new File("/dev/null"));
             try { client.start(); return true; }
@@ -403,7 +403,7 @@ final class XdesxRuntime {
         env.put("XCURSOR_THEME","Xdesx"); env.put("XCURSOR_PATH",dir+"/share/icons");
         env.put("DISPLAY",":19"); env.put("GIO_USE_VFS","local"); env.put("GDK_BACKEND","x11"); env.put("NO_AT_BRIDGE","1");
         env.put("GSETTINGS_SCHEMA_DIR",dir+"/share/glib-2.0/schemas"); env.put("CLASSPATH",context.getApplicationInfo().sourceDir);
-        env.put("TERMUX_X11_GLAMOR","1"); env.put("XDESX_MENU",socketName);
+        env.put("TERMUX_X11_GLAMOR","1"); env.put("XDESK_MENU",socketName);
         File logs=context.getExternalFilesDir(null);
         b.redirectErrorStream(true).redirectOutput(logs==null?path("session.log"):new File(logs,"xdesx-session.log"));
         synchronized(this) {

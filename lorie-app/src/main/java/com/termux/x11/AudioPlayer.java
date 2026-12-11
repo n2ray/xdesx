@@ -18,11 +18,11 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 
 /**
- * 取 PCM（48k 16 位立体声）播放：PulseAudio 的 simple protocol（TCP 端口，xdesk 命令为显示器起来的会话）。
+ * 取 PCM（48k 16 位立体声）播放：PulseAudio 的 simple protocol（TCP 端口，xdesx 命令为显示器起来的会话）。
  * 输出设备见 AudioRoute：有系统路由就跟着它，没有才对音轨指定设备。
  */
 final class AudioPlayer {
-    private static final String TAG = "XDesk";
+    private static final String TAG = "xdesx";
     private static final int RATE = 48000;
     private static final long ROUTE_CHECK_MS = 500;
     private static final int FRAME = 4;
@@ -74,7 +74,7 @@ final class AudioPlayer {
     private long lastRouteCheck;
     private volatile AudioTrack track;
     private final Context context;
-    /** Whether sound is playing now: the state XdeskWake's AUDIO reason follows. */
+    /** Whether sound is playing now: the state XdesxWake's AUDIO reason follows. */
     private boolean audioWake;
     private volatile java.io.Closeable connection;
     private final Thread thread;
@@ -91,14 +91,14 @@ final class AudioPlayer {
 
     /**
      * Sound is playing: the CPU stays awake, or a phone that would otherwise sleep makes it stutter. Held only while a
-     * track actually plays (XdeskWake), so a silent desktop never keeps the phone up — and it is one of the two
+     * track actually plays (XdesxWake), so a silent desktop never keeps the phone up — and it is one of the two
      * reasons the acceptance check allows with the screen off.
      */
     private void setAudioWake(boolean playing) {
         if (playing == audioWake) return;
         audioWake = playing;
-        if (playing) XdeskWake.on(context, XdeskWake.Reason.AUDIO);
-        else XdeskWake.off(context, XdeskWake.Reason.AUDIO);
+        if (playing) XdesxWake.on(context, XdesxWake.Reason.AUDIO);
+        else XdesxWake.off(context, XdesxWake.Reason.AUDIO);
     }
 
     /** Another X server shows now (XServers): its sound from now on. The loop connects again, through it. */
@@ -220,7 +220,7 @@ final class AudioPlayer {
         }
     }
 
-    /** PulseAudio's simple protocol on the loopback (the session xdesk starts), or its socket in Termux's private
+    /** PulseAudio's simple protocol on the loopback (the session xdesx starts), or its socket in Termux's private
      * directory, which only the X server can open: raw PCM, one frame after the other. */
     private Connection connect() throws IOException {
         ICmdEntryInterface x = MainActivity.verifiedServer;

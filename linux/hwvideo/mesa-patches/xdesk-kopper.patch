@@ -122,7 +122,7 @@ index 00000000..79872047
 + * why.  Turnip exports dma-bufs, which is why the same client draws in a Turnip session.
 + *
 + * LIBGL_KOPPER_DISABLE is a client's own opinion - Steam's steamwebhelper.sh sets it "to get store working properly" -
-+ * and a client cannot know that on this stack it means no picture at all.  XDESX_KOPPER=1 is the session's answer: it
++ * and a client cannot know that on this stack it means no picture at all.  XDESK_KOPPER=1 is the session's answer: it
 + * wins, and says so once, naming what it overrode.
 + */
 +
@@ -137,7 +137,7 @@ index 00000000..79872047
 +
 +   if (disabled < 0) {
 +      disabled = debug_get_bool_option("LIBGL_KOPPER_DISABLE", false);
-+      if (disabled && debug_get_bool_option("XDESX_KOPPER", false)) {
++      if (disabled && debug_get_bool_option("XDESK_KOPPER", false)) {
 +         disabled = false;
 +         mesa_logw("xdesx: keeping kopper: LIBGL_KOPPER_DISABLE is asked for, but zink's DRI3 path needs a dma-buf "
 +                   "export this Vulkan driver does not have and would show a black window instead");

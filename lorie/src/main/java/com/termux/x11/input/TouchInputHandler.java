@@ -436,7 +436,7 @@ public class TouchInputHandler {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && view.hasPointerCapture();
     }
 
-    /** XDesk took over: capture whatever the preference says, see MainActivity.setTakeMouse. */
+    /** xdesx took over: capture whatever the preference says, see MainActivity.setTakeMouse. */
     public boolean forcedCapture;
     public boolean linuxGameCapture;
 

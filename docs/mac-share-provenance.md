@@ -110,7 +110,7 @@ that file.
 The resources cannot be verified without a Mac, and a wrong offer shows as "no picture". `linux/check/macshare-check.sh`
 covers the connection; for these resources specifically:
 
-1. `adb logcat -d -s XDeskScreenShare:I | grep 'OFFER'` — one line per media configuration, naming the codec, the
+1. `adb logcat -d -s XdesxScreenShare:I | grep 'OFFER'` — one line per media configuration, naming the codec, the
    payload type, the mode, the tile count, the transport-mode count, the bitrate, the size and the audio mode. It is
    what the client sent: `hevc payload=100 mode=7 tiles=1 tiers=10 bitrate=60000000 1576x1600 audio=mode 8`.
 2. A picture within 12 s of the password: the offer was accepted. `VIDEO WxH as asked` afterwards: the Mac encoded at

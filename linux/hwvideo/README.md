@@ -276,7 +276,7 @@ looper did not deliver a callback for the tick, and the callback interval next t
   read-only reopen of a memfd through `/proc/self/fd/N`, and Burrow cannot stand in for it (a `dup()` keeps `O_RDWR`,
   and Chrome checks that a read-only fd really is one), so Firefox is told to use unsealed shm everywhere - the
   configuration Mozilla supports for systems without that reopen (`Burrow e9c7e5e`, `docs/SECURITY.md`).
-- Qualcomm's Vulkan driver (**Global Settings → Linux → Linux graphics driver**, `XDESX_VENDOR_VULKAN=1`) carries video
+- Qualcomm's Vulkan driver (**Global Settings → Linux → Linux graphics driver**, `XDESK_VENDOR_VULKAN=1`) carries video
   through a different extension than Turnip's: it has no `VK_EXT_external_memory_dma_buf`, so zink answers "dma-buf
   import" there through the AHardwareBuffer table, and an fd the table of *this* process does not know is asked of the
   process that does know it, over the session's socket (`zink-ahb-session-socket.patch`, round 102: the platform's
@@ -325,7 +325,7 @@ LIBVA_DRIVER_NAME=termuxva ~/cbt/derive-vlc
 ```
 
 (The driver it opens is the system Mesa's, libva's own `dri/termuxva_drv_video.so` - one build of this patch worth
-testing is whatever `xdesk-gpu` installed; there is no private copy to point `XDESX_GPU_DIR` at any more.)
+testing is whatever `xdesk-gpu` installed; there is no private copy to point `XDESK_GPU_DIR` at any more.)
 
 On beta.24's driver it fails at `vaDeriveImage`; with a build of this patch it prints the image as
 `NV12 1920x1080 planes=2 pitches=1920/1920 offsets=0/2088960` and both planes hold the pattern. The EGL import the
@@ -403,10 +403,10 @@ Two things in the log are red herrings and one is real:
 ### Window titles: "(on xdesk)" on every window
 
 The desktop's window manager runs on this side (`tools/xdesx/xfwm`, the Bionic xfwm4 4.20 the app ships), and Burrow
-gives the guest its own nodename from `/etc/hostname` (`xdesk`). Every guest program puts that name in
+gives the guest its own nodename from `/etc/hostname` (`xdesx`). Every guest program puts that name in
 `WM_CLIENT_MACHINE`, and xfwm4 titles a client whose machine differs from *its own* `gethostname()` as remote:
 `name (on xdesk)` on every window (`src/client.c`, `clientCreateTitleName`). Neither name is wrong - the WM is not in
-the guest - so the session tells the WM the guest's name: `session.sh` exports `XDESX_LOCAL_HOSTS` from the guest's
+the guest - so the session tells the WM the guest's name: `session.sh` exports `XDESK_LOCAL_HOSTS` from the guest's
 `/etc/hostname`, and `local-hostname.patch` treats the names in it as local for the title. Only the title:
 `clientTerminate()` still wants the WM's own name before it signals a pid, because a guest pid is not a pid on this
 side. `tools/xdesx/xfwm/hostname-rule.c` is the rule on its own, with its tests.
@@ -706,7 +706,7 @@ What phase 1 does with that, in three pieces (all in `linux/hwvideo`: the patche
 **Why gated on the vendor session and not "always, if harmless on Turnip".** It is not merely unwise there, it is
 impossible: allocating an AHB needs libhybris and `/system`, which only a vendor-enabled session has (`xdesx-gpu-env`
 returns before those exports for a plain session, and the managed SSH session does not see `/system` at all), and
-libhybris' constructor `exit(1)`s when it cannot find its linker. So the gate is three things at once — `XDESX_AHB_WSI=1`
+libhybris' constructor `exit(1)`s when it cannot find its linker. So the gate is three things at once — `XDESK_AHB_WSI=1`
 (the vendor branch's own switch), `HYBRIS_LINKER_DIR`, and `/system/lib64/libnativewindow.so` — and a Turnip session
 takes none of the new code: its dma-buf import already works and its frames stay dma-heap buffers. `XDESK_VA_AHB=0`
 or `=1` overrides the gate, which is also how the A/B below is run from one binary.
@@ -821,7 +821,7 @@ The change is one patch, `va-bridge-ahb-nv12.patch` (`tva_bridge.c`), applied af
 **What stays exactly as it was.** Chrome's `VA_RT_FORMAT_RGB32` surfaces keep the single-BGRA-AHB path (the NV12 branch
 runs after it and returns `NULL` for anything that is not NV12). The VPP reads those NV12 surfaces through the same
 freedreno resources as before, so its input is unchanged in kind — only the memory behind it (gralloc instead of
-dma-heap). A Turnip session never enters the function (`tva_ahb_output_enabled()` is false: no `XDESX_AHB_WSI`, no
+dma-heap). A Turnip session never enters the function (`tva_ahb_output_enabled()` is false: no `XDESK_AHB_WSI`, no
 `/system`), and there the one-dma-buf contiguous NV12 path is what mpv has always used. **zink needs no change at all** —
 the R8/R8G8 images go through `create_image_ahb` exactly as BGRA does — and **the registry ABI is unchanged**, so
 xdesk-core does not need a new version for this (`NEED` stays 22).
@@ -1095,7 +1095,7 @@ session has no dma-buf.
 
 **The fix is not a Steam flag.** `LIBGL_KOPPER_DISABLE` is a client's opinion about a presentation path, and a client
 cannot see that on this stack it means no picture. So the session states the platform's requirement —
-`XDESX_KOPPER=1`, set by `xdesk-session` in a vendor session — and Mesa honours it over the client's variable, once,
+`XDESK_KOPPER=1`, set by `xdesk-session` in a vendor session — and Mesa honours it over the client's variable, once,
 with a line naming what it overrode (`xdesk-kopper`: `util/xdesk_kopper.c`, one predicate behind the four call sites).
 Kopper is the path Chrome, `glxgears` and every other client of the session already take, and the vendor driver's
 swapchain is the WSI layer's AHardwareBuffer route this file documents in rounds 85-89. A Turnip session exports
@@ -1116,7 +1116,7 @@ Every Steam step keeps round 98's owner prompt (look at the window, `y`/`n`) and
 own pixels *and* the same rectangle of the root, and now also saves the webhelper's stderr beside them and counts the
 `ZINK:`/`DRI3:` lines in it — the channel that said nothing in the vendor session and everything in the Turnip one.
 
-**xdesk20** is xdesk19 plus `xdesk-kopper`; the session asset change (`XDESX_KOPPER=1`) is in the APK.
+**xdesk20** is xdesk19 plus `xdesk-kopper`; the session asset change (`XDESK_KOPPER=1`) is in the APK.
 `needs xdesk-core bump` for `MESA_ID`/`MESA_URL`/`MESA_SHA`.
 
 ## The render node zink cannot name: a Turnip session's GL (round 26, xdesk6)
@@ -1150,7 +1150,7 @@ the render node. The chain, each link measured on the phone over SSH (`~/cbt`, n
    dma-buf import, which is the NULL Chrome dies on. Displays made from no node (ANGLE's) took the first device instead
    and got Turnip: the log's two halves.
 
-Measured, on the phone, in the Turnip environment (`env -u VK_DRIVER_FILES -u XDESX_VENDOR_VULKAN -u
+Measured, on the phone, in the Turnip environment (`env -u VK_DRIVER_FILES -u XDESK_VENDOR_VULKAN -u
 LD_LIBRARY_PATH`, `MESA_LOADER_DRIVER_OVERRIDE=zink`):
 
 | run | EGL renderer (surfaceless and GBM) |
@@ -1330,7 +1330,7 @@ both kinds of session. What went, and what replaced it:
 | the same DSO as `video/backend/termuxva_drv_video.so`, the VA driver of every session | `dri/termuxva_drv_video.so` and `dri/kgsl_drv_video.so`, the tarball's symlinks into its libgallium |
 | `linux/hwvideo/va-facade.cc`, a DSO that opened the bundle's gallium `RTLD_LOCAL` so two libgalliums' symbols never met | nothing: one libgallium, so there is nothing to isolate |
 | `xdesk-gpu` unpacking the tarball with `--exclude` of libva's two names, and xdesk-core's postinst/trigger putting its own copies back | the tarball unpacks whole; libva's names are its symlinks |
-| `. xdesx-gpu-env video` in a Turnip session, `XDESX_GPU_DIR` in `xdesk-session`/`xdesk-sshd`/`xdesx-gpu-run`, the bundle's `graphics/` in `LD_LIBRARY_PATH` | nothing: no session unpacks the bundle for Mesa, and `LD_LIBRARY_PATH` names `deps/` only (libhybris, for the vendor ICD) |
+| `. xdesx-gpu-env video` in a Turnip session, `XDESK_GPU_DIR` in `xdesk-session`/`xdesk-sshd`/`xdesx-gpu-run`, the bundle's `graphics/` in `LD_LIBRARY_PATH` | nothing: no session unpacks the bundle for Mesa, and `LD_LIBRARY_PATH` names `deps/` only (libhybris, for the vendor ICD) |
 | `linux/chrome-zink/build-kopper.sh` building a private GLX into the bundle's `glx/` (nothing loaded it) | nothing: the system libGLX_mesa does zink in both sessions |
 | two pinned Mesa sources (`b84f02a451`, `b67039566476`) and two patch lists | `b84f02a451` and `linux/hwvideo/mesa-patches`, in the order `build-mesa.sh` applies them |
 
@@ -1354,7 +1354,7 @@ round 30's "copy the planes into one dma-heap dma-buf" produced an image whose i
 `eglCreateImageKHR` (that is the `zink: fd 55 ... is not an AHardwareBuffer of this session's VA bridge` line).
 
 The driver now answers that question itself, before any import: `tva_bridge_contiguous_copy()` refuses on a session
-whose GL is zink over the vendor ICD (`tva_ahb_gl_session()`, i.e. `XDESX_AHB_WSI` + the hybris linker - the same gate
+whose GL is zink over the vendor ICD (`tva_ahb_gl_session()`, i.e. `XDESK_AHB_WSI` + the hybris linker - the same gate
 that makes the surfaces AHBs, and *not* `XDESK_VA_AHB`, which is a test's switch for what the frames are). It says so
 once - `tva: vaDeriveImage: this session's GL imports AHardwareBuffers only, and a derived image is one dma-buf with
 its planes at offsets in it: no image is derived` - and `vaDeriveImage()` answers `OPERATION_FAILED`, which is VLC's

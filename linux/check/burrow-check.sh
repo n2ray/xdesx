@@ -100,7 +100,7 @@ if [ "$(id -u)" != 0 ]; then
         # binding, and paths.py's two chain checks need a binding for "a link in a binding must not
         # touch the rootfs's own store" to mean anything. sudo would reset HOME to /root, which is in
         # the rootfs - the checks then see their own file's chain in the store they forbid, and fail.
-        exec sudo -n env HOME="$HOME" XDESX_VENDOR_VULKAN="${XDESX_VENDOR_VULKAN:-}" DISPLAY="${DISPLAY:-}" \
+        exec sudo -n env HOME="$HOME" XDESK_VENDOR_VULKAN="${XDESK_VENDOR_VULKAN:-}" DISPLAY="${DISPLAY:-}" \
             XDESK_BURROW_TESTS="${XDESK_BURROW_TESTS:-}" XDESK_BURROW_TESTS_COMMIT="$tests_commit" XDESK_BURROW_KEEP="${XDESK_BURROW_KEEP:-}" \
             "$self" "$@"
     fi
@@ -108,7 +108,7 @@ if [ "$(id -u)" != 0 ]; then
 fi
 
 vendor_session=0
-[ "${XDESX_VENDOR_VULKAN:-0}" = 1 ] && vendor_session=1
+[ "${XDESK_VENDOR_VULKAN:-0}" = 1 ] && vendor_session=1
 if [ -n "${DISPLAY:-}" ]; then
     session="desktop terminal, $( [ "$vendor_session" = 1 ] && echo vendor || echo plain) session"
 else

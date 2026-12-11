@@ -22,10 +22,10 @@ public final class AndroidFrameProbe extends ContentProvider {
     @Override public Bundle call(String method, String arg, Bundle extras) {
         if (Binder.getCallingUid() != 2000 || !"frame".equals(method))
             throw new SecurityException("shell frame probe only");
-        System.loadLibrary("xdesk_android_frame");
+        System.loadLibrary("xdesx_android_frame");
         try (HardwareBuffer buffer = extras.getParcelable("buffer");
              LocalSocket socket = new LocalSocket()) {
-            socket.connect(new LocalSocketAddress("xdesk-android-frame-probe", LocalSocketAddress.Namespace.ABSTRACT));
+            socket.connect(new LocalSocketAddress("xdesx-android-frame-probe", LocalSocketAddress.Namespace.ABSTRACT));
             if (socket.getPeerCredentials().getUid() != Process.myUid())
                 throw new SecurityException("expected built-in Linux");
             socket.setSoTimeout(3000);

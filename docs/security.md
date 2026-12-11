@@ -3,7 +3,7 @@
 
 <p align="center"><b>Android holds the phone. Inside the Linux desktop there is one user, and the programs in it trust each other.</b></p>
 
-XDesk's container runtime is not a security boundary — no more than proot, which it replaces. What
+xdesx's container runtime is not a security boundary — no more than proot, which it replaces. What
 holds is Android: the app runs as its own uid under `untrusted_app`, so a Linux program cannot reach
 the app's data, other apps, or the rest of the phone. Inside that border there is one uid, one X
 display and one clipboard for every program you install. Treat the desktop like a laptop where every
@@ -56,7 +56,7 @@ this page is the whole guarantee.
 
 ## Reporting a vulnerability
 
-The app packages Termux:X11's X server: see https://termux.dev/security for that part. For XDesk
+The app packages Termux:X11's X server: see https://termux.dev/security for that part. For xdesx
 itself, open an issue in this repository; do not attach a guest's private keys, and remember that a
 report about "a Linux program did X" starts from one uid that can do X by design.
 
@@ -66,7 +66,7 @@ report about "a Linux program did X" starts from one uid that can do X by design
 
 <p align="center"><b>Android 守着这台手机。Linux 桌面里只有一个用户，桌面里的程序彼此信任。</b></p>
 
-XDesk 的容器运行时不是安全边界——它取代的 proot 也不是。真正起作用的是 Android：应用以自己的
+xdesx 的容器运行时不是安全边界——它取代的 proot 也不是。真正起作用的是 Android：应用以自己的
 uid 跑在 `untrusted_app` 下，Linux 程序够不到应用的数据、其他应用和手机的其他部分。在这个边界
 里面，你装的每个程序共用一个 uid、一个 X 显示、一个剪贴板。把它当成一台"每个程序都以同一个账号
 运行、什么盘都挂着"的笔记本：只装你在那种机器上愿意跑的东西。
@@ -112,6 +112,6 @@ keystore 而不是客人里；锁屏时让 X 服务器不再接受新程序的�
 
 ## 报告漏洞
 
-应用打包的是 Termux:X11 的 X 服务器，那部分见 https://termux.dev/security。XDesk 本身请在本仓库
+应用打包的是 Termux:X11 的 X 服务器，那部分见 https://termux.dev/security。xdesx 本身请在本仓库
 开 issue；不要附上客人的私钥，也请记得"某个 Linux 程序做了 X"这类报告，起点是一个本来就能做 X 的
 uid。

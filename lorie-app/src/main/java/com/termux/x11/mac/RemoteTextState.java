@@ -1,7 +1,7 @@
 /*
  * Derived from Sall (https://github.com/n2ray/sall, RemoteTextState.java), the Android client of Sill
  * (https://github.com/Saffsanity/sill). Copyright 2026 Noah Saffer. Licensed under the Apache License, Version 2.0.
- * Modified for XDesk (Java 9, public for TextBridge).
+ * Modified for xdesx (Java 9, public for TextBridge).
  */
 package com.termux.x11.mac;
 import java.text.BreakIterator;

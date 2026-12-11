@@ -78,7 +78,7 @@ static gint run_dialog(GtkDialog *d) {
 
 
 static int menu_connect(void) {
-    const char *name = g_getenv("XDESX_MENU");
+    const char *name = g_getenv("XDESK_MENU");
     struct sockaddr_un addr = {.sun_family = AF_UNIX};
     if (!name || strlen(name) >= sizeof(addr.sun_path)-1) return -1;
     strcpy(addr.sun_path+1, name);

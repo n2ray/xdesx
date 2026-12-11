@@ -109,7 +109,7 @@ index 03f965e..66a48c8 100644
      *  via IdleNotify. */
     bool m_dri3_deferred_release = false;
  
-+   /** @brief xdesx (XDESX_AHB_WSI): hold presents to the root's _XDESX_FRAME_CAP (frames per second, 0 or
++   /** @brief xdesx (XDESK_AHB_WSI): hold presents to the root's _XDESX_FRAME_CAP (frames per second, 0 or
 +    *  absent: none), read at most every 250 ms. Sleeps on the presenting thread, so the application blocks in
 +    *  acquire once its images are queued; FIFO is paced by the server already, the sleep is harmless there. */
 +   void xdesx_pace_frame_cap();

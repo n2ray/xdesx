@@ -17,7 +17,7 @@
 - pippin 是早期 README 列出的参考项目，也采用 [AGPLv3](https://github.com/jonesy827/pippin/blob/610e01abcc4b320eab2971f3c25627ece4f5938d/LICENSE)。据手机端会话说明，当时只取了 main 的 README，没有阅读 Rust 源码。审查中引用的 Rust 文件用于事后比对。
 - rootshell-vnc 的[键鼠消息参考实现](https://github.com/kitknox/rootshell-vnc/blob/9e95dc98032787db749c6a540c14a082791afd19/Sources/RFBTransport/Session/AppleEncryptedInput.swift)采用 [MIT](https://github.com/kitknox/rootshell-vnc/blob/9e95dc98032787db749c6a540c14a082791afd19/LICENSE)。本地副本见 [LICENSES/rootshell-vnc-MIT.txt](LICENSES/rootshell-vnc-MIT.txt)。
 
-## 与 XDesk 合并前
+## 与 xdesx 合并前
 
 [四个协议模块的逐项审查](GPL-INTEGRATION-REVIEW.md)列出可移植函数、待替换的生成链、MIT 声明要求与固定提交证据。
 
@@ -29,7 +29,7 @@
 
 资源生成入口改为 `tools/screenshare/capabilities.py`（五份资源与 media-profile.json 全部由它生成，`--check` 在 CI 里比对）；SRTP 的密钥派生与收包在 `SrtpKeys`/`SrtpStream`，按 RFC 3711 与 RFC 6188 重写，并由 `SrtpCheck` 用 RFC 的测试向量验证。五份资源的输入和实测范围见[真机结果](phone-probe/README.md#M4-原生协商模板与重写版直连复测)。键鼠和 H.264 组帧沿用原审查。 [控制模板字段](https://github.com/kitknox/rootshell-vnc/blob/9e95dc98032787db749c6a540c14a082791afd19/Sources/RFBProtocol/Messages/MessageWriter.swift) · [随库 MIT 声明](LICENSES/rootshell-vnc-MIT.txt)
 
-## XDesk 移植版
+## xdesx 移植版
 
 DirectSession 的控制初始化、1103 切换、UDP 端点维护和 0x1c 组包已按职责重写。0x1c 采用 Rootshell MIT 的单显示器头布局、两个方向的独立随机密钥和两个独立流描述。唤醒连接、端点准备和明文切换顺序来自本机互通历史。MediaOffer 将可读配置逐字段编码为 protobuf、zlib 和二进制 plist，在每次连接时生成 SSRC、时间及 Call ID。互通的字段语义可对照 Rootshell 的 MIT 文档。APK 不含原生 offer 或历史 blob。[MIT 组包参考](https://github.com/kitknox/rootshell-vnc/blob/9e95dc98032787db749c6a540c14a082791afd19/Sources/RFBTransport/Session/TransportSession.swift#L6091)
 

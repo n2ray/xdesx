@@ -109,7 +109,7 @@ constexpr uint32_t kExecutionModelGLCompute = 5;
 // ----------------------------------------------------------------- diag ----
 
 bool DebugEnabled() {
-  static const bool on = std::getenv("XDESX_COMPUTE_FIX_DEBUG") != nullptr;
+  static const bool on = std::getenv("XDESK_COMPUTE_FIX_DEBUG") != nullptr;
   return on;
 }
 

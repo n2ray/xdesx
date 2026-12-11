@@ -1,6 +1,6 @@
 /* Thin C ABI over compute-fix.cpp.  No Vulkan types, no C++ types. */
-#ifndef XDESX_COMPUTE_FIX_H
-#define XDESX_COMPUTE_FIX_H
+#ifndef XDESK_COMPUTE_FIX_H
+#define XDESK_COMPUTE_FIX_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -23,4 +23,4 @@ int xdesx_fix_compute(const uint32_t *words, size_t count, uint32_t **result,
 }
 #endif
 
-#endif /* XDESX_COMPUTE_FIX_H */
+#endif /* XDESK_COMPUTE_FIX_H */

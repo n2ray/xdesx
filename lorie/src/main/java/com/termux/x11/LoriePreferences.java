@@ -577,7 +577,7 @@ public class LoriePreferences extends AppCompatActivity implements PreferenceFra
         @SuppressLint("ApplySharedPref")
         @Override
         public void onReceive(Context context, Intent intent) {
-            // The receiver is not exported in XDesk (lorie-app's manifest), but a shared-uid build or a future
+            // The receiver is not exported in xdesx (lorie-app's manifest), but a shared-uid build or a future
             // manifest must not let another app change settings either. API 34 says who sent it.
             if (SDK_INT >= 34) {
                 int uid = getSentFromUid();

@@ -36,7 +36,7 @@ import java.util.concurrent.TimeUnit;
  * build: ~/.config/burrow/dri-pci-id, "VVVV:DDDD".
  *
  * The facade replaces /dev/dri, /sys/class/drm and /sys/bus/pci for the session it is added to: a phone has one GPU,
- * and a session is either drawing on it through XDesk's stack or not using it at all.
+ * and a session is either drawing on it through xdesx's stack or not using it at all.
  */
 final class DriBindings {
     /** What Chrome's GPU scan and libdrm both see; Qualcomm, and a device id that is nobody's blocklist entry. */

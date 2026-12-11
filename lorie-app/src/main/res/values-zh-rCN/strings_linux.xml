@@ -14,7 +14,7 @@
     <string name="xd_bl_no_space">空间不够：安装大约需要 %1$d MB，这台手机只剩 %2$d MB</string>
     <string name="xd_bl_no_network">没有网络：系统镜像需要下载一次</string>
     <string name="xd_bl_incomplete">下载没有完成，会从断开的地方继续</string>
-    <string name="xd_bl_core_unavailable">这个版本的 xdesx 需要更新的 xdesk 核心，仓库里还没有。稍后再试，或安装旧一些的 xdesx</string>
+    <string name="xd_bl_core_unavailable">这个版本的 xdesx 需要更新的 xdesx 核心，仓库里还没有。稍后再试，或安装旧一些的 xdesx</string>
     <string name="xd_bl_cancel">取消</string>
     <string name="xd_bl_install_channel">正在安装内置 Linux</string>
     <string name="xd_bl_remove_failed">没能全部删掉</string>

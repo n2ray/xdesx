@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    XDesk's own UI text. English is the default; values-zh-rCN has the same names in Simplified Chinese.
+    xdesx's own UI text. English is the default; values-zh-rCN has the same names in Simplified Chinese.
     Every name starts with xd_ so it cannot collide with upstream lorie's resources. Text from the shell-uid process
     arrives as a code and is mapped in ShellText.
 -->
@@ -120,12 +120,12 @@
     <string name="xd_audio_cannot_switch">Can\'t switch the system sound: %1$s</string>
 
     <!-- TermuxCommand -->
-    <string name="xd_termux_not_allowed">Termux does not let other apps run commands yet. No xdesk in Termux yet: install it (below), it asks for this. Already installed: run xdesk enable-app-start in Termux. Then tap here</string>
+    <string name="xd_termux_not_allowed">Termux does not let other apps run commands yet. No xdesx in Termux yet: install it (below), it asks for this. Already installed: run xdesx enable-app-start in Termux. Then tap here</string>
     <string name="xd_termux_refused">Termux did not run the command: %1$s</string>
-    <string name="xd_termux_no_xdesk">xdesk is not installed in Termux yet. Run this line in Termux, then tap here:\n%1$s</string>
-    <string name="xd_termux_failed">xdesk failed (%1$d): %2$s</string>
+    <string name="xd_termux_no_xdesx">xdesx is not installed in Termux yet. Run this line in Termux, then tap here:\n%1$s</string>
+    <string name="xd_termux_failed">xdesx failed (%1$d): %2$s</string>
 
-    <!-- DesktopService: the notification while XDesk runs -->
+    <!-- DesktopService: the notification while xdesx runs -->
     <string name="xd_service_channel">Desktop status</string>
     <string name="xd_service_title">xdesx is running</string>
     <string name="xd_service_text">Tap to go back to the touchpad</string>
@@ -153,7 +153,7 @@
     <!-- Android Back for the app on the display -->
     <!-- The function key row: Esc, Tab, Ctrl… -->
     <!-- Like a computer (mouse) under a small icon, about 50dp wide -->
-    <string name="xd_end_xdesk">End xdesx</string>
+    <string name="xd_end_xdesx">End xdesx</string>
     <string name="xd_close">Close</string>
 
     <!-- Ctrl+letter shortcuts, five in a row: keep them short -->
@@ -193,7 +193,7 @@
     <string name="xd_wireless_version">%1$s and this xdesx do not match. Update both to the latest version</string>
     <string name="xd_wireless_refused">%1$s refused: too many wrong codes. Connect again for a new code</string>
     <string name="xd_wireless_in_use">Showing on %1$s. To use %2$s, disconnect first and plug the cable in again</string>
-    <string name="xd_wireless_closed">XDesk Receiver on %1$s was closed</string>
+    <string name="xd_wireless_closed">xdesx Receiver on %1$s was closed</string>
     <string name="xd_wireless_no_display">Can\'t create the display for the receiver: %1$s</string>
     <string name="xd_wireless_no_sound">Sound stays on the phone: %1$s</string>
     <string name="xd_audio_short_wireless">Wireless</string>

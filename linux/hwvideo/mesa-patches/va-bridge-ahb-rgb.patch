@@ -51,7 +51,7 @@ index 6f3c4ae..20587bf 100644
 + * dma-heap one.
 + *
 + * A Turnip session is untouched.  There the dma-buf import works, /system is not mounted (no libhybris, no allocator),
-+ * and the gate below is false: XDESX_AHB_WSI is exported by xdesx-gpu-env's vendor branch only.  "Always" is not an
++ * and the gate below is false: XDESK_AHB_WSI is exported by xdesx-gpu-env's vendor branch only.  "Always" is not an
 + * option for the same reason - without hybris the allocation cannot even be attempted - and would be a behaviour
 + * change on a path that already works.
 + */
@@ -87,7 +87,7 @@ index 6f3c4ae..20587bf 100644
 +
 +static simple_mtx_t tva_ahb_api_lock = SIMPLE_MTX_INITIALIZER;
 +
-+/* The session's GL is zink over the vendor Vulkan driver: xdesx-gpu-env exports XDESX_AHB_WSI only for that driver,
++/* The session's GL is zink over the vendor Vulkan driver: xdesx-gpu-env exports XDESK_AHB_WSI only for that driver,
 + * and only that session has /system and the hybris linker (HYBRIS_LINKER_DIR).  Without them libhybris' own
 + * constructor exits the process, so this is not a gate that can be relaxed: it is what keeps every other session away
 + * from it.  It is also what that driver can import - AHardwareBuffers and no dma-buf (zink-ahb-import.patch) - which
@@ -95,7 +95,7 @@ index 6f3c4ae..20587bf 100644
 +static bool
 +tva_ahb_gl_session(void)
 +{
-+    const char *wsi = getenv("XDESX_AHB_WSI");
++    const char *wsi = getenv("XDESK_AHB_WSI");
 +    const char *linker = getenv("HYBRIS_LINKER_DIR");
 +    return wsi && !strcmp(wsi, "1") && linker && *linker;
 +}

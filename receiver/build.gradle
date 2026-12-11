@@ -9,19 +9,19 @@ android {
         // Old projectors and TV boxes run Android 7 or earlier
         minSdkVersion 21
         targetSdkVersion 34
-        // Same version as XDesk itself, from -PxdeskVersion (see lorie/version.gradle)
-        versionCode xdeskVersionCode
-        versionName xdeskVersionName
+        // Same version as xdesx itself, from -PxdesxVersion (see lorie/version.gradle)
+        versionCode xdesxVersionCode
+        versionName xdesxVersionName
     }
 
     // The private release key comes from CI secrets only, as for lorie-app
-    if (System.getenv('XDESK_KEYSTORE')) {
+    if (System.getenv('XDESX_KEYSTORE')) {
         signingConfigs.create('release') {
-            storeFile file(System.getenv('XDESK_KEYSTORE'))
+            storeFile file(System.getenv('XDESX_KEYSTORE'))
             storeType 'PKCS12'
-            keyAlias System.getenv('XDESK_KEY_ALIAS')
-            storePassword System.getenv('XDESK_KEYSTORE_PASSWORD')
-            keyPassword System.getenv('XDESK_KEYSTORE_PASSWORD')
+            keyAlias System.getenv('XDESX_KEY_ALIAS')
+            storePassword System.getenv('XDESX_KEYSTORE_PASSWORD')
+            keyPassword System.getenv('XDESX_KEYSTORE_PASSWORD')
         }
     }
 

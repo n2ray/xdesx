@@ -23,7 +23,7 @@ import java.io.OutputStream;
  * 未处理的麦克风（MIC，不是 VOICE_COMMUNICATION）：回声消除、降噪、增益由 Linux 里的程序自己做，像在 PC 上一样。
  */
 final class LinuxMic implements AutoCloseable {
-    private static final String TAG = "XDesk";
+    private static final String TAG = "xdesx";
     private static final int RATE = 48000, CHUNK = RATE / 100 * 2;  // 10 ms of 16-bit mono
     private static final String SOCK = "xdesk-mic.sock";
     private final Context context;

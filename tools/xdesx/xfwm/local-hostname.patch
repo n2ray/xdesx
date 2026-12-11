@@ -9,7 +9,7 @@
 +
 +/* Whether @hostname, the host a client names in WM_CLIENT_MACHINE, is this
 + * display's own.  The WM runs outside the guest whose windows it manages: the
-+ * session gives it the guest's name in XDESX_LOCAL_HOSTS (a colon- or
++ * session gives it the guest's name in XDESK_LOCAL_HOSTS (a colon- or
 + * comma-separated list, xdesk's session.sh fills it from the guest's
 + * /etc/hostname), because the guest's programs gethostname() to a nodename this
 + * side never has.  Without it every window of the guest was titled
@@ -33,7 +33,7 @@
 +    }
 +
 +    local = FALSE;
-+    names = g_strsplit_set (g_getenv ("XDESX_LOCAL_HOSTS") ? g_getenv ("XDESX_LOCAL_HOSTS") : "", ":,", -1);
++    names = g_strsplit_set (g_getenv ("XDESK_LOCAL_HOSTS") ? g_getenv ("XDESK_LOCAL_HOSTS") : "", ":,", -1);
 +    for (gchar **name = names; *name && !local; name++)
 +    {
 +        local = (**name != '\0' && !g_ascii_strcasecmp (*name, hostname));

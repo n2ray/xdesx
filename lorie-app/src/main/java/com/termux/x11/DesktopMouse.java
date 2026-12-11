@@ -13,7 +13,7 @@ final class DesktopMouse implements Closeable {
     static final String NAME = "xdesx Touchpad", UNIQUE_ID = "xdesx-touchpad";
 
     /**
-     * This is XDesk's own pointer. The name is the one this class registers; the unique id is what the kernel shows
+     * This is xdesx's own pointer. The name is the one this class registers; the unique id is what the kernel shows
      * next to it (Android exposes no API for it), so a second or renamed pointer is still filtered by the name -
      * and there is exactly one place that name lives (DEVICES.md).
      */

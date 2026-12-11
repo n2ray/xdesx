@@ -40,7 +40,7 @@ import java.nio.charset.StandardCharsets;
  * <em>read back</em> rather than assumed.
  */
 final class Background {
-    private static final String TAG = "XDeskBackground";
+    private static final String TAG = "XdesxBackground";
     /** ActivityManagerConstants' own feature flag name, backed by a global setting on AOSP. */
     static final String PHANTOM_SETTING = "settings_enable_monitor_phantom_procs";
     /** What counts as "raised": any real phone's phantom count stays far below it. */

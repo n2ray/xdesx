@@ -54,7 +54,7 @@ final class XdesxWindow {
         try {
             sendAspect(-1,0); // Reveal the previously unmapped X window.
             awaitingMap=false;
-        } catch (Exception e) { Log.w("XDesX","show return window",e); stop(); }
+        } catch (Exception e) { Log.w("Xdesx","show return window",e); stop(); }
     }
     void cancelInitialFullscreen() {
         if (!hdmiFirst) return;
@@ -93,7 +93,7 @@ final class XdesxWindow {
             if (syncGameMode) {
                 int sourceWidth=enter?width:reader.getWidth(), sourceHeight=enter?height:reader.getHeight();
                 injector.resizeVirtualDisplay(display,sourceWidth,sourceHeight,dpi,reader.getSurface());
-                Log.i("XDesX","GFN source mode "+display+" "+sourceWidth+"x"+sourceHeight+" enter="+enter);
+                Log.i("Xdesx","GFN source mode "+display+" "+sourceWidth+"x"+sourceHeight+" enter="+enter);
             }
             boolean launch=enter && hdmiFirst && !mac();
             int moved=launch?injector.startXdesxFullscreen(display,external,component,cursor,hotspot,width,height):
@@ -110,7 +110,7 @@ final class XdesxWindow {
                 if (mac()) XdesxMacActivity.openOnDisplay(key,external);
                 else watchTask();
             }
-            Log.i("XDesX","task "+task+" "+display+" <-> "+external+" fullscreen="+enter);
+            Log.i("Xdesx","task "+task+" "+display+" <-> "+external+" fullscreen="+enter);
             return true;
         } finally {
             try {
@@ -125,7 +125,7 @@ final class XdesxWindow {
         if (!nativeFullscreen) return;
         boolean restored=false;
         try { restored=injector.recoverDetachedFullscreen(display,removed); }
-        catch (RemoteException e) { Log.w("XDesX","return detached fullscreen task",e); }
+        catch (RemoteException e) { Log.w("Xdesx","return detached fullscreen task",e); }
         nativeFullscreen=false;
         restoreDensity();
         if (restored) showReturnWindow();
@@ -227,7 +227,7 @@ final class XdesxWindow {
                 }
             }
         } catch (EOFException ignored) {
-        } catch (Exception e) { Log.e("XDesX","window "+component,e); }
+        } catch (Exception e) { Log.e("Xdesx","window "+component,e); }
         finally {
             editorFocus(false);
             stopped=true; control=null;
@@ -266,14 +266,14 @@ final class XdesxWindow {
             dpi=next;
             this.render=render;
         }
-        catch (RemoteException e) { Log.w("XDesX","window density",e); }
+        catch (RemoteException e) { Log.w("Xdesx","window density",e); }
     }
     private synchronized void resize(int w,int h) throws Exception {
         if (w<=0 || h<=0 || (long)w*h>16777216) throw new IOException("invalid window dimensions");
         ImageReader next=ImageReader.newInstance(w,h,PixelFormat.RGBA_8888,5,HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE);
         try {
             if (display<0) {
-                Log.i("XDesX",(hdmiFirst?"reserved return window ":"first mapped content ")+component+" "+w+"x"+h);
+                Log.i("Xdesx",(hdmiFirst?"reserved return window ":"first mapped content ")+component+" "+w+"x"+h);
                 display=injector.createVirtualDisplay(AppDisplay.WINDOW_PREFIX+component,w,h,dpi,next.getSurface(),0); // the default rate: at a requested one HyperOS delivered ~12 fps of 60
                 if (mac()) {
                     android.app.ActivityOptions options=android.app.ActivityOptions.makeBasic();
@@ -294,7 +294,7 @@ final class XdesxWindow {
                 if (!hdmiFirst || mac()) watchTask();
             } else {
                 injector.resizeVirtualDisplay(display,w,h,dpi,minimized?null:next.getSurface());
-                Log.i("XDesX","committed resize "+w+"x"+h);
+                Log.i("Xdesx","committed resize "+w+"x"+h);
             }
         } catch(Exception e) { next.close(); throw e; }
         ImageReader old=reader;
@@ -347,7 +347,7 @@ final class XdesxWindow {
                         }
                     }
                 }
-            }catch(Exception e){if(!stopped)Log.w("XDesX","Mac window cursor",e);}
+            }catch(Exception e){if(!stopped)Log.w("Xdesx","Mac window cursor",e);}
         });
     }
 
@@ -385,7 +385,7 @@ final class XdesxWindow {
 
     private void send(ImageReader src,HardwareBuffer buffer) throws Exception {
         if (stream==null) {
-            try { System.loadLibrary("xdesk_android_frame"); }
+            try { System.loadLibrary("xdesx_android_frame"); }
             catch (UnsatisfiedLinkError e) { throw new IOException("missing AHardwareBuffer sender",e); }
             stream=server.xdesxSocket(key);
             write(-1,1);
@@ -411,7 +411,7 @@ final class XdesxWindow {
             if ((events & MessageQueue.OnFileDescriptorEventListener.EVENT_ERROR)!=0 || Os.read(fd,new byte[1],0,1)!=1)
                 throw new EOFException("X client closed the frame stream");
         } catch (Exception e) {
-            if (!stopped) { Log.e("XDesX","frame ack "+component,e); stop(); }
+            if (!stopped) { Log.e("Xdesx","frame ack "+component,e); stop(); }
             return 0;
         }
         if (shown!=null) shown.close();
@@ -450,10 +450,10 @@ final class XdesxWindow {
                     sentFrames++;
                     long now=android.os.SystemClock.uptimeMillis();
                     if (now-countedSince>=5000) {
-                        Log.i("XDesX","window "+component+": "+sentFrames+" frames to X in "+(now-countedSince)+" ms");
+                        Log.i("Xdesx","window "+component+": "+sentFrames+" frames to X in "+(now-countedSince)+" ms");
                         sentFrames=0; countedSince=now;
                     }
-                    if (!logged) { logged=true; Log.i("XDesX","imported "+component+" "+buffer.getWidth()+"x"+buffer.getHeight()); }
+                    if (!logged) { logged=true; Log.i("Xdesx","imported "+component+" "+buffer.getWidth()+"x"+buffer.getHeight()); }
                 }
             } catch (Exception e) {
                 if (sent!=image) image.close();
@@ -461,7 +461,7 @@ final class XdesxWindow {
             }
         } catch(Exception e) {
             if (!stopped && src==reader) {
-                Log.e("XDesX","frame "+component,e);
+                Log.e("Xdesx","frame "+component,e);
                 stop();
             }
         }

@@ -153,7 +153,7 @@ fi
 runtime=$steam/steamapps/common/SteamLinuxRuntime_4-arm64
 if [ ! -x "$runtime/_v2-entry-point" ]; then
     note "Steam Linux Runtime 4.0 - Arm64 is not installed: Proton asks for it on the first launch of a game"
-elif [ -z "${XDESX_GPU_DIR:-}" ]; then
+elif [ -z "${XDESK_GPU_DIR:-}" ]; then
     note "no vendor session in this shell: the container's vendor stack is asked in a vendor-session terminal"
 else
     inside=$(
@@ -164,7 +164,7 @@ else
                 *) echo "the container was given no ICD of its own: ${VK_DRIVER_FILES:-none}"; exit 0 ;;
             esac
             [ -r "$VK_DRIVER_FILES" ] || { echo "its ICD manifest is not readable"; exit 0; }
-            [ -r "${XDESX_GPU_DIR:-/nonexistent}/placed/xdesx-wine-placed.json" ] ||
+            [ -r "${XDESK_GPU_DIR:-/nonexistent}/placed/xdesx-wine-placed.json" ] ||
                 { echo "the bundle placed layer is not visible in it"; exit 0; }
             echo ok
         ' 2>/dev/null | tail -1

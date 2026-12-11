@@ -4,13 +4,13 @@ import android.os.SystemClock;
 import android.util.Log;
 
 /**
- * How evenly pointer moves pass through XDesk on their way to a Mac, to set against the Mac's own count: Sill's log
+ * How evenly pointer moves pass through xdesx on their way to a Mac, to set against the Mac's own count: Sill's log
  * has, per second, in.gap>25ms, in.gap>50ms and in.gap>100ms, the moves that arrived that long after the one before
  * (a pause of a second or more is not counted). The same three counts are kept here at three places, and a line
  * goes to the log every few seconds while moves are sent:
  *
  *   mouse      the captured mouse's reports as the kernel timed them (MotionEvent's event times, each batched sample)
- *   dispatched the events as Android handed them to XDesk's main thread; "late" is how long after the report
+ *   dispatched the events as Android handed them to xdesx's main thread; "late" is how long after the report
  *   sent       the moves as the sender thread wrote them to the connection; "queued" is how long a move waited for
  *              that thread, "write" how long the socket took to accept it
  *
@@ -20,7 +20,7 @@ import android.util.Log;
  * exclusive, as the Mac's are: a gap over 100 ms is not also one over 25.
  */
 public final class PointerStats {
-    private static final String TAG = "XDeskMac";
+    private static final String TAG = "XdesxMac";
     private static final long EVERY_MS = 3000, PAUSE_MS = 1000, STALE_MS = 5000;
 
     /** One place's gaps. */
@@ -61,7 +61,7 @@ public final class PointerStats {
         mouse.at(eventTime);
     }
 
-    /** One event with moves handed to XDesk; newest is the time of its last report. Main thread. */
+    /** One event with moves handed to xdesx; newest is the time of its last report. Main thread. */
     public static synchronized void dispatched(long newest) {
         long now = SystemClock.uptimeMillis();
         dispatched.at(now);

@@ -34,7 +34,7 @@ import rikka.shizuku.Shizuku;
  * the shell as an InputSink, like X and Mac content. The shell routes them here while {@link #isActive()}.
  */
 public final class SplitStageActivity extends Activity {
-    private static final String TAG = "XDeskSplit";
+    private static final String TAG = "XdesxSplit";
     static final String EXTRA_APPS = "apps", EXTRA_LABELS = "labels";
     private static final int LEFT = 0, RIGHT = 1;
     /** The captured mouse's gain, as the injector's for a physical mouse (InjectorService): relative to 2560 px. */
@@ -296,7 +296,7 @@ public final class SplitStageActivity extends Activity {
             Log.i(TAG, "injector connected" + (viaShell ? " (shell)" : " (shizuku)"));
             new Thread(() -> {
                 try {
-                    // attach links the injector to this process: if XDesk dies, the displays are released
+                    // attach links the injector to this process: if xdesx dies, the displays are released
                     i.attach(listener, getPackageName());
                     i.asBinder().linkToDeath(injectorDead, 0);
                 } catch (RemoteException e) {
@@ -397,7 +397,7 @@ public final class SplitStageActivity extends Activity {
         final int width = sideW[side], height = sideH[side], dpi = densityDpi;
         new Thread(() -> {
             try {
-                final int id = i.createVirtualDisplay("XDeskSplit", width, height, dpi, surf, 0);
+                final int id = i.createVirtualDisplay("XdesxSplit", width, height, dpi, surf, 0);
                 ui.post(() -> {
                     displayId[side] = id;
                     Log.i(TAG, "display " + id + " made for side " + side + ", " + width + "x" + height + " " + dpi + " dpi");

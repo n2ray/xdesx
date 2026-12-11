@@ -1,7 +1,7 @@
 /*
  * The decoder handling follows Sall (https://github.com/n2ray/sall: MainActivity.createDecoder,
  * VideoDecoderPolicy.java, Hevc.java), the Android client of Sill (https://github.com/Saffsanity/sill).
- * Copyright 2026 Noah Saffer. Licensed under the Apache License, Version 2.0. Modified for XDesk.
+ * Copyright 2026 Noah Saffer. Licensed under the Apache License, Version 2.0. Modified for xdesx.
  */
 package com.termux.x11.mac;
 
@@ -41,7 +41,7 @@ import java.util.Map;
  * never touched. Called on the connection's reader thread only, except release() (a screen going away).
  */
 final class MacVideo {
-    private static final String TAG = "XDeskMac";
+    private static final String TAG = "XdesxMac";
     private static final byte[] START = {0, 0, 0, 1};
     /** How long a fresh decoder gets to offer its first input buffers; a frame needs one at once. */
     private static final int FIRST_BUFFER_MS = 20;

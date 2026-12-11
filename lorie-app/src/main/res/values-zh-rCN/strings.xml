@@ -112,10 +112,10 @@
     <string name="xd_audio_cannot_switch">无法切换系统声音：%1$s</string>
 
     <!-- TermuxCommand -->
-    <string name="xd_termux_not_allowed">Termux 还不让别的应用运行命令。Termux 里还没装 xdesk：先安装它（见下面），安装时会问这一项；已经装了：在 Termux 里运行 xdesk enable-app-start。然后点这里</string>
+    <string name="xd_termux_not_allowed">Termux 还不让别的应用运行命令。Termux 里还没装 xdesx：先安装它（见下面），安装时会问这一项；已经装了：在 Termux 里运行 xdesx enable-app-start。然后点这里</string>
     <string name="xd_termux_refused">Termux 没有运行命令：%1$s</string>
-    <string name="xd_termux_no_xdesk">Termux 里还没有装 xdesk。在 Termux 里运行下面这行，装好后点这里：\n%1$s</string>
-    <string name="xd_termux_failed">xdesk 出错了（%1$d）：%2$s</string>
+    <string name="xd_termux_no_xdesx">Termux 里还没有装 xdesx。在 Termux 里运行下面这行，装好后点这里：\n%1$s</string>
+    <string name="xd_termux_failed">xdesx 出错了（%1$d）：%2$s</string>
 
     <!-- DesktopService -->
     <string name="xd_service_channel">桌面运行状态</string>
@@ -141,7 +141,7 @@
     <string name="xd_switcher_short">启动台</string>
     <!-- 启动后没起来的原因（CLI.md §5.4）：%1$s 是程序，%2$s 是说明 -->
 
-    <string name="xd_end_xdesk">结束 xdesx</string>
+    <string name="xd_end_xdesx">结束 xdesx</string>
     <string name="xd_close">关闭</string>
 
     <string name="xd_output_car">车机上声音经 Android Auto 从车里播放，不用选输出</string>
@@ -173,7 +173,7 @@
     <string name="xd_wireless_version">%1$s 和这个 xdesx 的版本不匹配，请都更新到最新版</string>
     <string name="xd_wireless_refused">%1$s 拒绝了连接：配对码错太多次。重新连接会显示新的配对码</string>
     <string name="xd_wireless_in_use">正在投到 %1$s。要换到 %2$s，先断开，再重新插一次线</string>
-    <string name="xd_wireless_closed">%1$s 上的 XDesk 接收器关掉了</string>
+    <string name="xd_wireless_closed">%1$s 上的 xdesx 接收器关掉了</string>
     <string name="xd_wireless_no_display">无法创建接收器的显示器：%1$s</string>
     <string name="xd_wireless_no_sound">声音留在手机上：%1$s</string>
     <string name="xd_audio_short_wireless">无线</string>

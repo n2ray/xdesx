@@ -3,14 +3,14 @@ package com.termux.x11;
 import com.termux.x11.mac.HidKeys;
 import com.termux.x11.mac.MacClient;
 
-import io.github.n2ray.xdesk.input.Input;
+import io.github.n2ray.xdesx.input.Input;
 import java.util.HashSet;
 
 /**
- * XDesk's input for a Mac window or the Mac desktop (INPUT.md Target "Mac"): the touchpad's relative moves and a
+ * xdesx's input for a Mac window or the Mac desktop (INPUT.md Target "Mac"): the touchpad's relative moves and a
  * browser's absolute ones become a pointer in fractions of the streamed frame; left and right buttons; wheel
  * steps become Sill scrolls; Linux key codes become HID usages with INPUT.md §5.5's modifier translation (each
- * Mac's own choice, else XDesk's input setting). Text comes already reconciled by the phone's text
+ * Mac's own choice, else xdesx's input setting). Text comes already reconciled by the phone's text
  * bridge (TextBridge, shared with the X desktop): corrections arrive as Backspace keys and the new text. The host repeats held keys when its list says keyRepeat, so a repeated down from
  * Android is dropped then.
  *
@@ -22,7 +22,7 @@ final class MacInput implements InputSink {
     private static final float WHEEL_FRACTION = 0.05f;
     private static final int SCAN_ALT = 56, SCAN_RIGHT_ALT = 100, SCAN_TAB = 15, SCAN_SHIFT = 42, SCAN_RIGHT_SHIFT = 54;
 
-    /** Home and overview on a Mac window: XDesk's switcher for this Mac (prefix), never Mission Control. */
+    /** Home and overview on a Mac window: xdesx's switcher for this Mac (prefix), never Mission Control. */
     interface Switcher {
         void show(String prefix);
     }
@@ -63,9 +63,9 @@ final class MacInput implements InputSink {
         return true;
     }
 
-    /** INPUT.md §6: the Mac desktop is a whole desktop, a window is a window (actions above it are XDesk's). */
-    @Override public io.github.n2ray.xdesk.input.Caps caps() {
-        return desktop() ? io.github.n2ray.xdesk.input.Caps.MAC_DESKTOP : io.github.n2ray.xdesk.input.Caps.MAC_WINDOW;
+    /** INPUT.md §6: the Mac desktop is a whole desktop, a window is a window (actions above it are xdesx's). */
+    @Override public io.github.n2ray.xdesx.input.Caps caps() {
+        return desktop() ? io.github.n2ray.xdesx.input.Caps.MAC_DESKTOP : io.github.n2ray.xdesx.input.Caps.MAC_WINDOW;
     }
 
     private boolean desktop() {
@@ -146,7 +146,7 @@ final class MacInput implements InputSink {
     }
 
     @Override public synchronized void scroll(int dy, int dx) {
-        // XDesk: dy > 0 is the wheel turned down, so the content moves up. Sill: positive dy moves the content down
+        // xdesx: dy > 0 is the wheel turned down, so the content moves up. Sill: positive dy moves the content down
         client.scroll(-dx * WHEEL_FRACTION, -dy * WHEEL_FRACTION);
     }
 
@@ -262,7 +262,7 @@ final class MacInput implements InputSink {
     @Override public synchronized void text(String s) {
         if (s.isEmpty()) return;
         long f = flags();
-        // A shortcut typed as text with a latched modifier (XDesk's Ctrl, ⌥ or ⌘ button): a key, not text
+        // A shortcut typed as text with a latched modifier (xdesx's Ctrl, ⌥ or ⌘ button): a key, not text
         if ((f & (MacClient.CONTROL | MacClient.OPTION | MacClient.COMMAND)) != 0 && s.length() == 1) {
             int usage = HidKeys.forChar(s.charAt(0));
             if (usage != 0) {
@@ -276,7 +276,7 @@ final class MacInput implements InputSink {
 
     // --- actions ---
 
-    /** 1 Back → ⌘[ ; 2 Home and 3 overview → XDesk's switcher for this Mac (INPUT.md §3.4). */
+    /** 1 Back → ⌘[ ; 2 Home and 3 overview → xdesx's switcher for this Mac (INPUT.md §3.4). */
     @Override public synchronized void androidButton(int button) {
         if (button == 1) {
             shortcut(HidKeys.LEFT_BRACKET);

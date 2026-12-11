@@ -2,7 +2,7 @@
  * Derived from Sill (https://github.com/Saffsanity/sill, Sources/StreamProtocol/HostSettings.swift) and its
  * Android client Sall (https://github.com/n2ray/sall: MainActivity's settings panel, HostSettingsOptions.java,
  * ConnectionDiagnostics.java). Copyright 2026 Noah Saffer. Licensed under the Apache License, Version 2.0.
- * Modified for XDesk. SALL-SYNC.md says which Sall commit this follows and how to compare later.
+ * Modified for xdesx. SALL-SYNC.md says which Sall commit this follows and how to compare later.
  */
 package com.termux.x11.mac;
 
@@ -172,7 +172,7 @@ public final class HostSettings {
      * the host takes; away while a device at home holds the Mac at its home quality, there is nothing to pick.
      *
      * Otherwise a link that stayed slow for a while (Rtt.slow) on a host from before the away quality gets a plain
-     * SLOW advice. Sall shows it only for a remote route (ConnectionRouteLabel); XDesk has no route label, so any
+     * SLOW advice. Sall shows it only for a remote route (ConnectionRouteLabel); xdesx has no route label, so any
      * address counts as remote and the advice also shows on a slow local link, where it is just as true.
      */
     public Advice advice(boolean slow) {

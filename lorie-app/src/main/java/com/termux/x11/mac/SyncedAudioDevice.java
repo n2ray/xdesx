@@ -1,7 +1,7 @@
 /*
  * Derived from Sill (https://github.com/Saffsanity/sill) and its Android client Sall
  * (https://github.com/n2ray/sall: AndroidAudioDevice.java). Copyright 2026 Noah Saffer.
- * Licensed under the Apache License, Version 2.0. Modified for XDesk: the package and the class name,
+ * Licensed under the Apache License, Version 2.0. Modified for xdesx: the package and the class name,
  * the preferred output device of MacAudio's AudioRoute (set when the track opens and re-checked while
  * playing, as MacAudio.checkRoute does), and a mute that keeps the track and its clock running.
  * SALL-SYNC.md says which Sall commit this follows and how to compare later.
@@ -22,10 +22,10 @@ import java.nio.ByteBuffer;
 
 /** Android-only hardware boundary; every call is made by SyncedAudio's serial owner. */
 final class SyncedAudioDevice implements SyncedAudioRuntime.Device {
-    /** As MacAudio's ROUTE_CHECK_MS: XDesk's sound setting may change while this plays. */
+    /** As MacAudio's ROUTE_CHECK_MS: xdesx's sound setting may change while this plays. */
     private static final long ROUTE_CHECK_MS = 500;
 
-    /** Where the sound should go: the device XDesk's sound setting names, or null for the system's choice. */
+    /** Where the sound should go: the device xdesx's sound setting names, or null for the system's choice. */
     private final MacAudio.Output output;
     private MediaCodec codec;
     private AudioTrack track;
@@ -64,7 +64,7 @@ final class SyncedAudioDevice implements SyncedAudioRuntime.Device {
         track.play(); route = null;
     }
 
-    /** MacAudio.checkRoute at open: the device XDesk's sound setting names, or the system's choice. */
+    /** MacAudio.checkRoute at open: the device xdesx's sound setting names, or the system's choice. */
     private void applyPreferred() {
         AudioTrack t = track;
         if (t == null) return;
@@ -74,7 +74,7 @@ final class SyncedAudioDevice implements SyncedAudioRuntime.Device {
         lastRouteCheck = SystemClock.uptimeMillis();
     }
 
-    /** MacAudio.checkRoute while playing: follow XDesk's sound setting when it changes. */
+    /** MacAudio.checkRoute while playing: follow xdesx's sound setting when it changes. */
     private void checkRoute() {
         AudioTrack t = track;
         if (t == null || output == null) return;

@@ -1,7 +1,7 @@
 /*
  * Derived from Sall (https://github.com/n2ray/sall, MacDiscovery.java; DiscoveryEpoch.java by its use) and Sill
  * (https://github.com/Saffsanity/sill, Sources/SillHost/DoorPolicy.swift, StreamServer.swift). Copyright 2026
- * Noah Saffer. Licensed under the Apache License, Version 2.0. Modified for XDesk.
+ * Noah Saffer. Licensed under the Apache License, Version 2.0. Modified for xdesx.
  */
 package com.termux.x11.mac;
 
@@ -21,7 +21,7 @@ import java.util.Map;
 
 /**
  * Sill's Macs on the local network (_sill._tcp), to find the home door of a Mac this device already paired with.
- * Discovery runs while something needs it: XDesk's window, a Mac's screen, or a MacClient that wants a
+ * Discovery runs while something needs it: xdesx's window, a Mac's screen, or a MacClient that wants a
  * connection; the last release stops it. It holds no multicast lock itself (the platform's NsdManager does its
  * own mDNS) and asks nothing of Wi-Fi, so a phone on Ethernet or without Wi-Fi keeps working, just without a home
  * door to find.
@@ -31,7 +31,7 @@ import java.util.Map;
  * pinned TLS handshake decides who the Mac is.
  */
 public final class MacDiscovery {
-    private static final String TAG = "XDeskMac";
+    private static final String TAG = "XdesxMac";
     /** Sill's Bonjour type (StreamServer.swift). */
     private static final String SERVICE = "_sill._tcp.";
     private static final int MAX_PENDING = 16;
@@ -265,7 +265,7 @@ public final class MacDiscovery {
 
     /**
      * The home door of the Mac with this recognition key, waiting up to waitMs for discovery to resolve one.
-     * Null when none was found, when the only match is a plain door (XDesk speaks TLS only), or when the key is
+     * Null when none was found, when the only match is a plain door (xdesx speaks TLS only), or when the key is
      * absent (a Mac paired before Sill sent recognition keys). Never blocks a connect longer than waitMs.
      */
     Door homeDoor(byte[] recognitionKey, long waitMs) {

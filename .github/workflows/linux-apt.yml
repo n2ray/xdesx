@@ -1,6 +1,6 @@
 name: Built-in Linux packages
 
-# XDesk's own packages for its built-in Ubuntu (linux/packages: xdesk-core), tested in a fresh ubuntu:26.04 (new and
+# xdesx's own packages for its built-in Ubuntu (linux/packages: xdesk-core), tested in a fresh ubuntu:26.04 (new and
 # from an old image), an unsigned repository made from them, as an artifact; and the phone's Mesa (lfdevs' tarball
 # rebuilt from their source with this tree's patch series: linux/hwvideo/build-mesa.sh), which is an artifact to
 # publish as the release xdesk-gpu's MESA_URL names. The published repository (with xdesk-mesa, signed) is

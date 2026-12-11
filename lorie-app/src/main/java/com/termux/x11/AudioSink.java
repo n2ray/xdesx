@@ -30,7 +30,7 @@ import java.nio.ByteOrder;
  * 大小由 AudioBuffer 决定：从最小的三档开始，欠载就按一倍半长大到 40 ms 为止，安静两分钟给回一档。
  */
 final class AudioSink implements AutoCloseable {
-    private static final String TAG = "XDesk";
+    private static final String TAG = "xdesx";
     private static final int RATE = 48000, CHANNELS = 2, FRAME = 4;
     private static final long ROUTE_MS = 250, LATENCY_MS = 250;
 

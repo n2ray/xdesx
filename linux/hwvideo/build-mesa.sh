@@ -51,7 +51,7 @@
 #                                  the session sets for everything
 #   xdesk-kopper                   LIBGL_KOPPER_DISABLE cannot be honoured where the Vulkan driver exports no dma-buf:
 #                                  zink would present through loader_dri3, which needs exactly that export, and the
-#                                  window then never gets a frame (black, no line anywhere). XDESX_KOPPER=1, set by a
+#                                  window then never gets a frame (black, no line anywhere). XDESK_KOPPER=1, set by a
 #                                  vendor session, keeps kopper on and says once who asked otherwise (Steam's
 #                                  steamwebhelper.sh). After zink-ahb-import: both add files to files_mesa_util.
 #   va-bridge-screen-x11           the VA bridge's own screen on X11: a session that named TERMUX_VA_GPU_BACKEND=kgsl/sw

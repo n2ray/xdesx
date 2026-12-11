@@ -5,21 +5,21 @@ set -eu
 # pressure-vessel container writes (which names the bundle's library through /run/host).
 vendored_icd() {
     case "${VK_DRIVER_FILES:-}" in
-        "$XDESX_GPU_DIR/vendor.json") return 0 ;;
+        "$XDESK_GPU_DIR/vendor.json") return 0 ;;
     esac
     [ -r "${VK_DRIVER_FILES:-/nonexistent}" ] &&
-        grep -q "$XDESX_GPU_DIR/hybris/libhybris-vulkan-icd.so" "$VK_DRIVER_FILES"
+        grep -q "$XDESK_GPU_DIR/hybris/libhybris-vulkan-icd.so" "$VK_DRIVER_FILES"
 }
-if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ] && [ -n "${XDESX_GPU_DIR:-}" ] && vendored_icd &&
-   [ -r "$XDESX_GPU_DIR/placed/xdesx-wine-placed.json" ]; then
+if [ "${XDESK_VENDOR_VULKAN:-0}" = 1 ] && [ -n "${XDESK_GPU_DIR:-}" ] && vendored_icd &&
+   [ -r "$XDESK_GPU_DIR/placed/xdesx-wine-placed.json" ]; then
     # VK_LAYER_PATH and not VK_ADD_LAYER_PATH: the loader ignores VK_ADD_LAYER_PATH as soon as anything sets
     # VK_LAYER_PATH, and Steam's pressure-vessel container always does (it points it at the layer manifests it
     # captured), so a layer added the other way is silently gone inside the container the games run in.
-    export VK_LAYER_PATH="$XDESX_GPU_DIR/placed${VK_LAYER_PATH:+:$VK_LAYER_PATH}"
+    export VK_LAYER_PATH="$XDESK_GPU_DIR/placed${VK_LAYER_PATH:+:$VK_LAYER_PATH}"
     case ":${VK_INSTANCE_LAYERS:-}:" in
         *:VK_LAYER_XDESX_wine_placed:*) ;;
         *) export VK_INSTANCE_LAYERS="VK_LAYER_XDESX_wine_placed${VK_INSTANCE_LAYERS:+:$VK_INSTANCE_LAYERS}" ;;
     esac
-    export XDESX_WINE_PLACED=1
+    export XDESK_WINE_PLACED=1
 fi
 exec "$@"

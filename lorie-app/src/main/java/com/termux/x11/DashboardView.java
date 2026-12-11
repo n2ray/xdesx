@@ -26,7 +26,7 @@ import java.util.Locale;
 import java.util.Random;
 
 /**
- * What is at the bottom of the external display: the clock, the date and the state of XDesk. Used by DashboardActivity
+ * What is at the bottom of the external display: the clock, the date and the state of xdesx. Used by DashboardActivity
  * (the dashboard behind everything), ExternalCover (the privacy cover) and CarActivity (Android Auto, ExtCar.dc.html).
  *
  * Something else lies over it (an Android app's window, a Mac's picture, the content), so the dashboard is seen when
@@ -261,7 +261,7 @@ final class DashboardView extends FrameLayout {
         super.onMeasure(widthSpec, heightSpec);
     }
 
-    /** What to do here, under the clock: it changes with what XDesk may do on this screen (DashboardActivity). */
+    /** What to do here, under the clock: it changes with what xdesx may do on this screen (DashboardActivity). */
     void setHint(String text) {
         hint.setText(text);
     }

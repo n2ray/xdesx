@@ -65,7 +65,7 @@ import java.util.List;
  * them ("f" lines) and the service rotates and converts them. Camera work is on one thread.
  */
 final class LinuxCamera implements AutoCloseable {
-    private static final String TAG = "XDesk";
+    private static final String TAG = "xdesx";
     private static final String SOCK = "xdesk-camera.sock";
     private static final int SLOTS = 3;  // the guest copies a frame out when told; it has two more frames' time
     private static final int MAX_SIZES = 16;

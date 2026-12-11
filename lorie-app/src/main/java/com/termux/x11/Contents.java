@@ -53,7 +53,7 @@ final class Contents {
 
         /**
          * The content disappeared on its own — a Mac app quit or a window closed on the Mac, a Linux window
-         * closed: XDesk shows the previous content, or the Launchpad home (MACMENU.md §8).
+         * closed: xdesx shows the previous content, or the Launchpad home (MACMENU.md §8).
          */
         void contentGone(String key);
     }

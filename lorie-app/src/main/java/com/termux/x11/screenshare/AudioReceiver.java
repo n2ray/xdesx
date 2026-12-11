@@ -34,7 +34,7 @@ final class AudioReceiver {
     // Keep a decoded runway for bursts on Wi-Fi. Video follows the actual track timestamp.
     private static final int PRIME_FRAMES = RATE * 16 / 100; // 160 ms
     private static final int REORDER_MS = 60, MAX_GAP = 12, MAX_PENDING = 32;
-    private static final String TAG = "XDeskShareAudio";
+    private static final String TAG = "XdesxShareAudio";
     private final Context context;
     private final MacMediaPort socket;
     private final InetAddress host;

@@ -1,4 +1,4 @@
-# Burrow, the container runtime of XDesk's built-in Linux (GPL-3.0), as arm64-v8a/libburrow.so of the APK. The binary
+# Burrow, the container runtime of xdesx's built-in Linux (GPL-3.0), as arm64-v8a/libburrow.so of the APK. The binary
 # is not in this repository: the release workflow builds it (job burrow-runtime), and the release job cannot start
 # without that artifact. This file is the one place the pin is written - the job reads it, nothing else names a commit.
 #

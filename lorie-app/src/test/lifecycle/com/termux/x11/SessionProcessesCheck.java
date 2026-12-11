@@ -178,8 +178,8 @@ public final class SessionProcessesCheck {
                 "28748 " + APP + " " + BURROW + " -r " + XD + "/../linux/rootfs -w /root -- /usr/bin/env -i"
                         + " PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root USER=root"
                         + " LOGNAME=root SHELL=/bin/bash TERM=xterm-256color XDESK_PHONE_STORAGE=1"
-                        + " XDESX_REMOVABLE_STORAGE=1 LANG=en_US.UTF-8 XDESK_GPU=1 XDESK_SSH_PORT=8223"
-                        + " XDESX_MANAGED_SSH=1 XDESK_SSH_LAN=1 /bin/sh /usr/local/bin/xdesk-sshd",
+                        + " XDESK_REMOVABLE_STORAGE=1 LANG=en_US.UTF-8 XDESK_GPU=1 XDESK_SSH_PORT=8223"
+                        + " XDESK_MANAGED_SSH=1 XDESK_SSH_LAN=1 /bin/sh /usr/local/bin/xdesk-sshd",
                 "28749 28748 sshd: /usr/sbin/sshd -D -e -f /etc/xdesk/ssh/sshd_config [listener] 0 of 10-100 startups",
                 "30146 " + APP + " " + HELPER + " --sock " + XD + "/../linux/rootfs/tmp/termux-va -t",
                 "30807 28749 sshd-session: xdesk [priv]",

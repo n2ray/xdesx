@@ -15,7 +15,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * 用户选的声音输出，进程单例。Shizuku 在运行时，所有声音（XDesk 自己的桌面声音也算）都靠注入服务设的系统路由
+ * 用户选的声音输出，进程单例。Shizuku 在运行时，所有声音（xdesx 自己的桌面声音也算）都靠注入服务设的系统路由
  * （AudioRouter），会话结束时清除。没有 Shizuku 时只有 AudioPlayer 的 setPreferredDevice，这只是尽力而为：
  * 实测它没法在接着 HDMI 时把声音拉回手机扬声器。
  */

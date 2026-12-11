@@ -59,7 +59,7 @@ evidence() { sed -e 's/^/     /' "$@"; }
 
 # The session's own answer, before anything is run: xdesx-gpu-env exports this for a vendor-enabled session only.
 vendor_session=0
-[ "${XDESX_VENDOR_VULKAN:-0}" = 1 ] && vendor_session=1
+[ "${XDESK_VENDOR_VULKAN:-0}" = 1 ] && vendor_session=1
 
 # The Vulkan driver behind a GL renderer string. Zink prints the Vulkan device's name and its driverID's short name;
 # llvmpipe has no Vulkan driver at all, and "none" is Chrome's GPU process not answering.
@@ -105,7 +105,7 @@ trap cleanup EXIT INT TERM
 
 [ -n "$display" ] || unmet "DISPLAY is not set: run this in the desktop's terminal, not from SSH"
 
-echo "XDesk phone check - DISPLAY=${display:-(unset)}, session=$( [ "$vendor_session" -eq 1 ] && echo "vendor (XDESX_VENDOR_VULKAN=1)" || echo "plain" )"
+echo "XDesk phone check - DISPLAY=${display:-(unset)}, session=$( [ "$vendor_session" -eq 1 ] && echo "vendor (XDESK_VENDOR_VULKAN=1)" || echo "plain" )"
 
 # a) The GPU behind an X client's rendering.
 echo

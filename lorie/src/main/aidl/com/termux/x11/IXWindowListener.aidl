@@ -1,6 +1,6 @@
 package com.termux.x11;
 
-/** From the X server to XDesk: the windows the window manager manages, see XWindows and xwindows.c. */
+/** From the X server to xdesx: the windows the window manager manages, see XWindows and xwindows.c. */
 oneway interface IXWindowListener {
     /**
      * Every window that is an app, one line each, UTF-8: id, _NET_WM_PID, pid of its X client, flags (1 fullscreen,
