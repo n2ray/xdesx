@@ -571,7 +571,10 @@ case "${1:-}" in
             log "    ref could not create a device: something outside the round changed, stop here"
         elif [ "$LAST_LOST" = 1 ]; then
             v_m_all
-            if [ "$LAST_LOST" = 0 ] && [ "$LAST_DEAD" = 0 ]; then
+            if [ "$LAST_DEAD" = 1 ]; then
+                log "    m_all could not create a device: the mask hides something a client needs, so the rest of the"
+                log "    steps would not measure what they say - read m_all's log before running them by hand"
+            elif [ "$LAST_LOST" = 0 ]; then
                 log "    m_all is not LOST: an extension of the set is the trigger, bisect it next round"
             else
                 v_m_suc
