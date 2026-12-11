@@ -138,7 +138,22 @@ final class BuiltinLinux {
         rootfs = new File(base, "rootfs");
         home = new File(base, "home");
         cache = new File(base, "cache");
+        migrateFromXdesk();
         state = installed() ? (running() ? State.RUNNING : State.STOPPED) : State.NOT_INSTALLED;
+    }
+
+    /**
+     * A system from before 1.0.0 was xdesk's: it carries the old install marker and the scripts this app wrote into
+     * /usr/local/bin under the old name. The package renames what is its own (usr/lib/xdesx/migrate, run by its
+     * postinst); these two are the app's, and with the marker under its old name a fully installed system would count as
+     * "not installed" - and be reinstalled over the user's home.
+     */
+    private void migrateFromXdesk() {
+        File marker = new File(rootfs, ".xdesx-ok"), old = new File(rootfs, ".xdesk-ok");
+        // ".xdesk-ok" and "xdesk-" are the old name on purpose: they are what is there to be renamed and deleted
+        if (old.isFile() && !marker.exists() && old.renameTo(marker)) Log.i(TAG, "migration: the install marker is .xdesx-ok");
+        for (String script : new String[]{"asuser", "audiod", "bench", "camera", "launch", "repair", "session", "sshd", "update"})
+            new File(rootfs, "usr/local/bin/xdesk-" + script).delete();
     }
 
     static final String DEBUG_ACTION = "io.github.n2ray.xdesx.BUILTIN_LINUX";
@@ -1163,6 +1178,32 @@ final class BuiltinLinux {
         return true;
     }
 
+    /**
+     * The home the app keeps is bound at /home/xdesx (a reset leaves it). Before 1.0.0 it was /home/xdesk: that path
+     * stays as a symlink to the new one, so the absolute paths apps wrote down keep working - Steam's
+     * libraryfolders.vdf, a desktop file, a browser profile, a launcher in ~/.local/bin. What is there is the old
+     * binding's place, an empty directory, and it is replaced; a directory that still holds files is left alone and
+     * said so, never deleted.
+     */
+    private void prepareGuestHome() {
+        File home = new File(rootfs, "home"), old = new File(home, "xdesk");
+        new File(home, "xdesx").mkdirs();
+        if (java.nio.file.Files.isSymbolicLink(old.toPath())) return;
+        if (old.isDirectory()) {
+            String[] left = old.list();
+            if (left == null || left.length > 0) {
+                Log.w(TAG, "migration: /home/xdesk still holds files; it cannot be the symlink to /home/xdesx");
+                return;
+            }
+            if (!old.delete()) return;
+        }
+        try {
+            java.nio.file.Files.createSymbolicLink(old.toPath(), java.nio.file.Paths.get("xdesx"));
+        } catch (IOException | RuntimeException e) {
+            Log.w(TAG, "migration: no /home/xdesk symlink", e);
+        }
+    }
+
     private List<String> containerCmd(File desktop, String script, String... env) {
         List<String> cmd = new ArrayList<>();
         cmd.add(burrow());
@@ -1171,8 +1212,10 @@ final class BuiltinLinux {
         cmd.add("-b"); cmd.add(shm().getPath() + ":/dev/shm");
         cmd.add("-b"); cmd.add("/proc");
         cmd.add("-b"); cmd.add("/sys");
-        // The home xdesx keeps (a reset leaves it) is the user xdesx's; root's own /root is the system's
-        new File(rootfs, "home/xdesx").mkdirs();  // the binding's place, in a system from before too
+        // The home xdesx keeps (a reset leaves it) is the user xdesx's; root's own /root is the system's. Before 1.0.0
+        // it was /home/xdesk, and apps wrote that path down (Steam's libraryfolders.vdf, .desktop files, browser
+        // profiles), so the old path stays as a symlink to the new one.
+        prepareGuestHome();
         // -B: symlinks in the home are guest paths. Left to the kernel (-b), an absolute one resolved on Android's
         // tree: ~/xdesx -> /mnt/xdesx was dead, and so was every Wine prefix there (its DLLs and z: -> /).
         cmd.add("-B"); cmd.add(home.getPath() + ":/home/xdesx");
