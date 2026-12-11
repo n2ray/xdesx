@@ -30,6 +30,12 @@
 #                                  KGSL Turnip does not advertise VK_EXT_physical_device_drm, so the major/minor match
 #                                  never answers and every EGL display made from /dev/dri/renderD128 fell back to
 #                                  llvmpipe (and Chrome's gbm_bo_import with it)
+#   zink-import-opaque-fd          ...and an fd that is not one of this process's AHardwareBuffers is imported as
+#                                  opaque memory (a linear image at the buffer's own pitch), which is what the vendor
+#                                  driver's own OPAQUE_FD import is on KGSL: the same dma-buf, the same GPUOBJ_IMPORT.
+#                                  Without it a client that decodes in one process and composites in another has no
+#                                  import at all, and Firefox - RDD process decodes, parent composites - showed a solid
+#                                  green video element (an all-zero YUV picture) in a vendor session
 #   turnip-external-semaphore-fd   VK_KHR_external_semaphore_fd advertised to every client: zink's dma-buf implicit
 #                                  sync is that extension, and it was hidden whenever TERMUX_VA_BRIDGE was set - which
 #                                  the session sets for everything
@@ -123,11 +129,11 @@ out=$1
 # The upstream build this is, and this build's own name (what xdesk-gpu's MESA_ID/MESA_URL name)
 SOURCE=b84f02a4514983ea9b2d96971cde72720c377320
 RELEASE=27.0.0-devel-20261025-r2
-REVISION=xdesk18
+REVISION=xdesk21
 name=mesa-for-android-container_${RELEASE}-${REVISION}_ubuntu_resolute_arm64
 patches="zink-window-blits zink-cubemap-cfg zink-cube-sampler-bind
          zink-dmabuf-semaphore-guard zink-timestamp-without-the-gpu zink-kms-handle-without-prime
-         zink-ahb-import zink-pdev-without-drm-props
+         zink-ahb-import zink-import-opaque-fd zink-pdev-without-drm-props
          turnip-external-semaphore-fd
          va-bridge-screen-x11 va-bridge-x11-no-backend va-bridge-vpp-producer-fence
          va-bridge-h264-pps-defaults va-bridge-av1-obus
