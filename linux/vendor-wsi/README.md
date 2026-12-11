@@ -348,9 +348,9 @@ A build with the patch compiles clean (`cmake`/`ninja`, the four patches applied
 >   round-114 probe measured exactly that (names gone, all seven features still `1`). A mask has to unlink the
 >   feature and property structs from `vkGetPhysicalDeviceFeatures2`, `vkGetPhysicalDeviceProperties2` and
 >   `vkCreateDevice` as well, and a fix inside this layer has to clear those features in its own query answers.
-> * the masks never proved they reached the game: the loader this desktop has (1.4.341) ignores
->   `VK_INSTANCE_LAYERS`, and the check that was supposed to show the mask in DXVK's `Enabled extensions` list
->   matched nothing, so every count it printed was vacuously zero.
+> * the masks never proved they reached the game: the check that was meant to show the masked names in DXVK's
+>   `Enabled extensions` list matched nothing, so every count it printed was vacuously zero (and the desktop's own
+>   loader, 1.4.341, ignores `VK_INSTANCE_LAYERS`, which is all the round-114 steps passed).
 >
 > So the patch is out of the build until a mask step names an extension (`probes/extmask-layer.c` is the
 > instrument, `desk.sh m_*` the steps), and the round-115 section below has the measurements.
@@ -377,13 +377,14 @@ Round 114 ended with a mask that was never proven to load, a claim that "the dri
 counted this layer's own ten, and a test whose success condition (`DXVK still saw the masked names` = 0) was
 vacuously true because the grep matched nothing. Round 115 measured the mechanism itself, without the game.
 
-**The mask never loaded in round 114.** This desktop's loader is 1.4.341, and it ignores `VK_INSTANCE_LAYERS`
-(removed in 1.4); a layer has to be named in `VK_LOADER_LAYERS_ENABLE`. Measured both ways on the vendor ICD:
-`VK_INSTANCE_LAYERS` → 170 extensions, no `extmask: hiding` line, and the loader's own trace says
-`Requested layer "VK_LAYER_XDESX_extmask" failed to load`. With `VK_LOADER_LAYERS_ENABLE` → 162 for eight masked
-names, and the layer's one stderr line in the log. `desk.sh`'s masked steps now use the latter (plus
-`VK_INSTANCE_LAYERS` for older loaders inside the container), and every game step prints whether the layer's line
-reached the game.
+**Round 114 could not show that its mask ever loaded.** This desktop's loader is 1.4.341, and it ignores
+`VK_INSTANCE_LAYERS` (removed in 1.4); a layer has to be named in `VK_LOADER_LAYERS_ENABLE`. Measured both ways on
+the vendor ICD: `VK_INSTANCE_LAYERS` → 170 extensions, no `extmask: hiding` line, and the loader's own trace says
+`Requested layer "VK_LAYER_XDESX_extmask" failed to load`; with `VK_LOADER_LAYERS_ENABLE` → 162 for eight masked
+names plus the layer's one stderr line. Inside Steam's container the loader is older (1.3.239, which still honours
+`VK_INSTANCE_LAYERS`), so the round-114 game steps may or may not have had the mask — nothing in their output says,
+because the "masked names still enabled = 0" check was computed over a list that the grep never found. `desk.sh`'s
+masked steps set both variables, and every game step prints whether the layer's own line reached the game.
 
 **Names are not capabilities.** `probes/mask-probe.c` is a client shaped like DXVK: it chains all seven 3.1-only
 feature structs into `vkGetPhysicalDeviceFeatures2`, creates a device asking for whatever came back, and enables

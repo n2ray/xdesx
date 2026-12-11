@@ -486,10 +486,10 @@ run_step() {
 }
 
 # Every masked step hands the game a layer of its own: the mask layer carries its own name so the bundle's WSI
-# layer stays exactly as shipped. It is named in VK_LOADER_LAYERS_ENABLE (the loader 1.4 this desktop has ignores
-# VK_INSTANCE_LAYERS, which is why round 114's masks proved nothing) and in VK_LAYER_PATH *and*
-# VK_ADD_LAYER_PATH, because Steam's pressure-vessel container captures explicit layers from either and then
-# rewrites VK_LAYER_PATH itself.
+# layer stays exactly as shipped. It is named in VK_LOADER_LAYERS_ENABLE (the desktop's loader 1.4 ignores
+# VK_INSTANCE_LAYERS, and round 114 passed only that, so its steps never showed whether the mask was there) and in
+# VK_LAYER_PATH *and* VK_ADD_LAYER_PATH, because Steam's pressure-vessel container captures explicit layers from
+# either and then rewrites VK_LAYER_PATH itself.
 mask_env() {
     printf '%s\n' VK_LAYER_PATH="$layer" VK_ADD_LAYER_PATH="$layer" \
         VK_LOADER_LAYERS_ENABLE=VK_LAYER_XDESX_extmask VK_INSTANCE_LAYERS=VK_LAYER_XDESX_extmask \
