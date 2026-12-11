@@ -11,7 +11,8 @@
 #
 # The desktop's X server is lorie, whose shmat() is libandroid-shmem (bionic has none): it must answer
 # for a guest's segment by mapping the sandbox's own file of it (`XDESK_BURROW_IPC`, set by the session
-# for the X server), and for a kernel's segment where the kernel provides SysV IPC.
+# for the X server). It never asks the kernel: an app's seccomp policy kills the process that makes a
+# SysV call, so an id nobody owns is refused instead.
 set -u
 pass=0 fail=0 notes=0
 ok()   { printf 'PASS  %s\n' "$*"; pass=$((pass + 1)); }

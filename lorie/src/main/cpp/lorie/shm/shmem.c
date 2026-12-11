@@ -13,7 +13,6 @@
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
-#include <sys/syscall.h>
 #include <sys/un.h>
 #include <unistd.h>
 #include <paths.h>
@@ -47,59 +46,6 @@ typedef struct {
 
 static shmem_t* shmem = NULL;
 static size_t shmem_amount = 0;
-
-static uint8_t syscall_supported = 0;
-
-__LIBC_HIDDEN__ void android_shmem_sysv_shm_force(uint8_t enable) {
-    syscall_supported = enable;
-}
-
-#define ANDROID_LINUX_SHM
-#undef SYS_ipc
-static bool isProot(void) {
-    char buf[4096];
-    char path[256];
-    char exe_path[256];
-    int tpid;
-
-    const int status_fd = open("/proc/self/status", O_RDONLY);
-    if (status_fd == -1)
-        return false;
-
-    read(status_fd, buf, sizeof(buf) - 1);
-    close(status_fd);
-
-    const char *tracer_str = strstr(buf, "TracerPid:");
-
-    if (tracer_str || sscanf(tracer_str, "TracerPid:   %d", &tpid) != 1 || !tpid)
-        return false;
-
-    snprintf(path, sizeof(path), "/proc/%d/exe", tpid);
-
-    ssize_t len = readlink(path, exe_path, sizeof(exe_path) - 1);
-    if (len == -1)
-        return false;
-
-    exe_path[len] = '\0';
-    return (!strcmp(basename(exe_path), "proot"));
-}
-
-__attribute__((unused, constructor))
-static void check_syscall_support(void) {
-    if (!isProot())
-        return;
-
-    errno = 0;
-#ifdef ANDROID_LINUX_SHM
-#ifdef SYS_ipc
-    syscall(SYS_ipc);
-#else
-    syscall(SYS_shmat);
-#endif
-#endif
-    if (errno != ENOSYS)
-        syscall_supported = 1;
-}
 
 // The lower 16 bits of (getpid() + i), where i is a sequence number.
 // It is unique among processes as it's only set when bound.
@@ -357,16 +303,6 @@ static int ashv_read_remote_segment(int shmid)
 int shmget(key_t key, size_t size, int flags)
 {
 	(void) flags;
-#ifdef ANDROID_LINUX_SHM
-    if (syscall_supported) {
-        if (size > PTRDIFF_MAX) size = SIZE_MAX;
-#ifndef SYS_ipc
-        return syscall(SYS_shmget, key, size, flags);
-#else
-        return syscall(SYS_ipc, IPCOP_shmget, key, size, flag);
-#endif
-    }
-#endif
 
 	ashv_check_pid();
 
@@ -497,27 +433,9 @@ int shmget(key_t key, size_t size, int flags)
  * of a descriptor.
  *
  * XDESK_BURROW_IPC is where the sandbox keeps them; the app sets it for the X server.  Unset, or naming a
- * directory that does not exist, nothing here runs -- a host that is not Burrow's, or whose kernel
- * provides SysV IPC and whose Burrow therefore leaves the calls to it (shmat() asks the kernel first).
+ * directory that does not exist, nothing here runs -- a host that is not Burrow's.
  */
 #define BURROW_IPC_ENV "XDESK_BURROW_IPC"
-
-/*
- * The kernel's own segment, if this kernel answers for @shmid.  bionic has no shmat(), so a segment the
- * kernel made -- the branch a host's Burrow keeps where its kernel provides SysV IPC -- came through here
- * as an id nothing could attach.  It is attached as the kernel attaches it, which is the answer the X
- * server needs; the table below stays out of it: shmdt() and shmctl() hand an address or an id they do not
- * know to the kernel, which is where such an attachment is undone and stat'ed.
- */
-static void* kernel_shmat(int shmid, void const* shmaddr, int shmflg)
-{
-#ifndef SYS_ipc
-	return (void *) syscall(SYS_shmat, shmid, shmaddr, shmflg);
-#else
-	unsigned long ret = syscall(SYS_ipc, IPCOP_shmat, shmid, shmflg, &shmaddr, shmaddr);
-	return (ret > -(unsigned long) SHMLBA) ? (void *) ret : (void *) shmaddr;
-#endif
-}
 
 /* Index of @shmid in the sandbox's store, attached to nothing yet; -1 if it has no such segment. */
 static int burrow_segment(int shmid, int flags)
@@ -563,17 +481,6 @@ static int burrow_segment(int shmid, int flags)
 /* Attach shared memory segment. */
 void* shmat(int shmid, void const* shmaddr, int shmflg)
 {
-#ifdef ANDROID_LINUX_SHM
-    if (syscall_supported) {
-#ifndef SYS_ipc
-        return (void *)syscall(SYS_shmat, shmid, shmaddr, shmflg);
-#else
-        unsigned long ret;
-        ret = syscall(SYS_ipc, IPCOP_shmat, shmid, shmflg, &shmaddr, shmaddr);
-        return (ret > -(unsigned long)SHMLBA) ? (void *)ret : (void *)shmaddr;
-#endif
-    }
-#endif
 	ashv_check_pid();
 
 	int socket_id = ashv_socket_id_from_shmid(shmid);
@@ -586,15 +493,7 @@ void* shmat(int shmid, void const* shmaddr, int shmflg)
 		idx = ashv_read_remote_segment(shmid);
 	}
 	if (idx == -1) {
-		/* Not one of ours: the kernel's (a client of a host whose Burrow leaves SysV IPC to it), or a
-		 * client of Burrow's, whose segment is a file of the sandbox's store. */
-		/* Only where the kernel answers SysV calls: an Android app's seccomp policy kills the process
-		 * that makes one (SIGSYS), which is what syscall_supported is false for. */
-		void *from_kernel = syscall_supported ? kernel_shmat(shmid, shmaddr, shmflg) : (void *) -1;
-		if (from_kernel != (void *) -1) {
-			pthread_mutex_unlock(&mutex);
-			return from_kernel;
-		}
+		/* Not one of ours: a client of Burrow's, whose segment is a file of the sandbox's store. */
 		idx = burrow_segment(shmid, shmflg == 0 ? O_RDWR : O_RDONLY);
 	}
 
@@ -622,15 +521,6 @@ void* shmat(int shmid, void const* shmaddr, int shmflg)
 /* Detach shared memory segment. */
 int shmdt(void const* shmaddr)
 {
-#ifdef ANDROID_LINUX_SHM
-    if (syscall_supported) {
-#ifndef SYS_ipc
-        return syscall(SYS_shmdt, shmaddr);
-#else
-        return syscall(SYS_ipc, IPCOP_shmdt, 0, 0, 0, shmaddr);
-#endif
-    }
-#endif
 	ashv_check_pid();
 
 	pthread_mutex_lock(&mutex);
@@ -652,30 +542,13 @@ int shmdt(void const* shmaddr)
 	pthread_mutex_unlock(&mutex);
 
 	DBG("%s: invalid address %p", __PRETTY_FUNCTION__, shmaddr);
-	/* Could be a removed segment, do not report an error for that.  An attachment of the kernel's own
-	 * (kernel_shmat()) is undone here: the kernel holds no table of it that has to be told again. */
-	if (syscall_supported) {
-#ifndef SYS_ipc
-		syscall(SYS_shmdt, shmaddr);
-#else
-		syscall(SYS_ipc, IPCOP_shmdt, 0, 0, 0, shmaddr);
-#endif
-	}
+	/* Could be a removed segment, do not report an error for that. */
 	return 0;
 }
 
 /* Shared memory control operation. */
 int shmctl(int shmid, int cmd, struct shmid_ds *buf)
 {
-#ifdef ANDROID_LINUX_SHM
-    if (syscall_supported) {
-#ifndef SYS_ipc
-        return syscall(SYS_shmctl, shmid, cmd, buf);
-#else
-        return syscall(SYS_ipc, IPCOP_shmctl, shmid, cmd, 0, buf, 0);
-#endif
-    }
-#endif
 	ashv_check_pid();
 
 	if (cmd == IPC_RMID) {
@@ -710,17 +583,6 @@ int shmctl(int shmid, int cmd, struct shmid_ds *buf)
 		int idx = ashv_find_local_index(shmid);
 		if (idx == -1) {
 			pthread_mutex_unlock (&mutex);
-			/* Not one of ours: the kernel's own segment (kernel_shmat()) answers for itself. */
-			long r = -1;
-			if (syscall_supported) {
-#ifndef SYS_ipc
-				r = syscall(SYS_shmctl, shmid, cmd, buf);
-#else
-				r = syscall(SYS_ipc, IPCOP_shmctl, shmid, cmd, 0, buf, 0);
-#endif
-			}
-			if (r == 0)
-				return 0;
 			DBG ("%s: ERROR: shmid %x does not exist", __PRETTY_FUNCTION__, shmid);
 			errno = EINVAL;
 			return -1;

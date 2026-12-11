@@ -34,6 +34,10 @@
 #   k) the extension matrix a game needs of this driver (check/gpu-extensions-check.sh owns it): the Vulkan 1.3
 #      extensions DXVK 2.x and VKD3D-Proton refuse a driver without, then the ones whose absence only costs speed or a
 #      visual difference, each row saying which. No display needed: it reads vulkaninfo and eglinfo.
+#   l) the display's settings are the panel's: it owns _XSETTINGS_S0, and the Gdk/WindowScalingFactor it publishes is the
+#      scale the panel itself draws at (_XDESX_PANEL_SCALE). A settings daemon started in the guest can take the selection
+#      over, and then GTK programs draw at 1x while the panel draws at its own scale - the two sizes come apart, with
+#      nothing in any log to say why. The panel takes the selection back (panel-dpi.h) and this is what says it did.
 #
 # A tool the check needs, or a question it could not ask, is a NOTE by hand and a FAIL in the gate (all.sh sets
 # XDESK_CHECK_GATE=1 and installs the tools): a check that skips its own assertion has proved nothing. What only a
@@ -459,6 +463,60 @@ else
 fi
 printf '%s\n' "$gpu" | grep -E '^(FAIL|NOTE)' | sed 's/^/     /'
 
+# l) The display's settings: the panel owns _XSETTINGS_S0 and the scale it publishes there is the scale it draws at. The
+#    panel's own number is on the root (_XDESX_PANEL_SCALE, panel-dpi.h); the packet GTK programs read is only legible to
+#    a program, so xprobe.py reads it. A guest settings daemon that took the selection over makes the two disagree, which
+#    is the assertion; the owner's pid is compared only where the panel's own process is visible (it runs on the app's
+#    side of the sandbox, not in the guest this check runs in), so from the guest it is printed, not matched.
+echo
+echo "l) the display's settings (XSETTINGS)"
+panel_scale=""
+if [ -n "$display" ] && command -v xprop >/dev/null 2>&1; then
+    panel_scale=$(timeout 20 xprop -root -notype _XDESX_PANEL_SCALE 2>/dev/null | sed -n 's/^_XDESX_PANEL_SCALE = //p')
+    panel_scale=$(printf '%s' "$panel_scale" | tr -dc '0-9')
+fi
+if [ -z "$display" ]; then
+    note "l) no DISPLAY: skipped"
+elif ! need python3 "l) python3 is missing: the display's settings were not read"; then
+    :
+elif ! need xprop "l) xprop is missing (sudo apt install x11-utils): the panel's scale was not read"; then
+    :
+elif [ -z "$panel_scale" ]; then
+    unmet "l) the root has no _XDESX_PANEL_SCALE: no panel of this session published the display's settings"
+else
+    settings=$(timeout 20 python3 "$(dirname "$0")/xprobe.py" xsettings 2>&1)
+    owner=$(printf '%s\n' "$settings" | sed -n 's/^owner=//p' | head -1)
+    owner_pid=$(printf '%s\n' "$settings" | sed -n 's/^pid=//p' | head -1)
+    factor=$(printf '%s\n' "$settings" | sed -n 's|^Gdk/WindowScalingFactor=||p' | head -1)
+    dpi=$(printf '%s\n' "$settings" | sed -n 's|^Xft/DPI=||p' | head -1)
+    # what the panel's own scale means for the two numbers it publishes: Gdk/WindowScalingFactor is a whole window scale
+    # (200% -> 2), Xft/DPI is in 1024ths of a point and (96 * scale + 50) / 100 in points (150% -> 144)
+    want_factor=$((panel_scale / 100)); [ "$want_factor" -lt 1 ] && want_factor=1
+    want_dpi=$(((96 * panel_scale + 50) / 100))
+    panel_pid=$(pgrep -f 'bin/xfce4-panel' 2>/dev/null | head -1)
+    if [ -z "$owner" ] || [ "$owner" = "0x0" ]; then
+        fail "l) no one owns _XSETTINGS_S0: GTK programs draw at 1x while the panel draws at ${panel_scale}%"
+    elif [ -n "$panel_pid" ] && [ "$owner_pid" != "$panel_pid" ]; then
+        fail "l) _XSETTINGS_S0 is held by window $owner, pid ${owner_pid:-?}, not by the panel (pid $panel_pid): a settings manager in the guest owns this display's scale"
+    else
+        pass "l) the panel owns the display's settings: window $owner, pid ${owner_pid:-?}, panel scale ${panel_scale}%"
+    fi
+    if [ "$dpi" = none ] || [ -z "$dpi" ]; then
+        fail "l) the XSETTINGS packet carries no Xft/DPI: GTK programs fall back to 96 while the panel draws at ${panel_scale}%"
+    elif [ "$((dpi / 1024))" != "$want_dpi" ]; then
+        fail "l) Xft/DPI is $((dpi / 1024)) pt in _XSETTINGS_SETTINGS, the panel's scale ${panel_scale}% is $want_dpi"
+    else
+        echo "   Xft/DPI $((dpi / 1024)) pt"
+    fi
+    if [ "$factor" = none ] || [ -z "$factor" ]; then
+        fail "l) the XSETTINGS packet carries no Gdk/WindowScalingFactor: GTK programs draw at 1x while the panel draws at ${panel_scale}%"
+    elif [ "$factor" -ne "$want_factor" ]; then
+        fail "l) Gdk/WindowScalingFactor is $factor, the panel's scale ${panel_scale}% is $want_factor: GTK programs and the panel size differently"
+    else
+        echo "   Gdk/WindowScalingFactor $factor"
+    fi
+fi
+
 if [ "$vendor_session" -eq 0 ]; then
     manual display/vendor "the vendor session (XDESK_VENDOR_VULKAN=1) was not run: this run was the plain one, and 1.0 asks for both drivers"
 else
@@ -472,9 +530,9 @@ if [ "$failures" -gt 0 ]; then
     exit "$failures"
 fi
 if [ -z "$display" ]; then
-    # a) and b) are file and driver facts and hold over SSH; c)-j) are what a display is needed for, and a run that
+    # a) and b) are file and driver facts and hold over SSH; c)-l) are what a display is needed for, and a run that
     # asserted none of them is not a pass.
-    echo "${yellow}PARTIAL${plain} — no DISPLAY: c)-j) were not asked. Run it in the desktop's terminal for a verdict."
+    echo "${yellow}PARTIAL${plain} — no DISPLAY: c)-l) were not asked. Run it in the desktop's terminal for a verdict."
     exit 3
 fi
 echo "${green}All checks passed.${plain}"

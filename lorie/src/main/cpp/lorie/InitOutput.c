@@ -77,8 +77,6 @@ int todGlamorFdsFromPixmap(ScreenPtr screen, PixmapPtr pixmap, int *fds, uint32_
 
 #define DRM_FORMAT_MOD_LINEAR 0
 
-extern void android_shmem_sysv_shm_force(uint8_t enable);
-
 #define unused __attribute__((unused))
 #define log(prio, ...) __android_log_print(ANDROID_LOG_ ## prio, "LorieNative", __VA_ARGS__)
 // Lines that should also land in xdesx.log (the X server's stderr), which can be read without adb.
@@ -488,8 +486,10 @@ void ddxReady(void) {
     pthread_create(&t, NULL, ddxReadyThread, NULL);
 }
 
-void OsVendorFatalError(unused const char *f, unused va_list args) {
-    log(ERROR, f, args);
+// The app sends the server's stderr to a file (XdesxRuntime), so a FatalError reaches logcat only from here - and a
+// crash's "Caught signal N" comes through here too (OsSigHandler's FatalError).
+void OsVendorFatalError(const char *f, va_list args) {
+    __android_log_vprint(ANDROID_LOG_ERROR, "LorieNative", f, args);
 }
 
 #if defined(DDXBEFORERESET)
@@ -508,7 +508,6 @@ void ddxUseMsg(void) {
     ErrorF("-legacy-drawing        use legacy drawing, without using AHardwareBuffers\n");
     ErrorF("-force-bgra            force flipping colours (RGBA->BGRA)\n");
     ErrorF("-disable-dri3          disabling DRI3 support (to let lavapipe work)\n");
-    ErrorF("-force-sysvshm         force using SysV shm syscalls\n");
     ErrorF("-check-drawing         run server only able to draw some test image (for testing if rendering root window works or not),\n");
     ErrorF("-disable-gpu-present   disable offloading Present copies to the GPU, always use the CPU path\n");
     ErrorF("-tag tag               open this display in a separate Android window identified by tag\n");
@@ -547,11 +546,6 @@ int ddxProcessArgument(unused int argc, unused char *argv[], unused int i) {
 
     if (strcmp(argv[i], "-disable-dri3") == 0) {
         pvfb->dri3 = FALSE;
-        return 1;
-    }
-
-    if (strcmp(argv[i], "-force-sysvshm") == 0) {
-        android_shmem_sysv_shm_force(1);
         return 1;
     }
 
@@ -1118,6 +1112,10 @@ static Bool lorieCreateScreenResources(ScreenPtr pScreen) {
     pScreen->devPrivate = todGlamorAttivo()   // tod: con glamor la radice è un AHardwareBuffer in cui disegna la GPU
         ? todGlamorCreaRadice(pScreen, pScreen->width, pScreen->height, pScreen->rootDepth)
         : pScreen->CreatePixmap(pScreen, pScreen->width, pScreen->height, pScreen->rootDepth, CREATE_PIXMAP_USAGE_LORIEBUFFER_BACKED);
+    if (!pScreen->devPrivate) {
+        // False, not FatalError: dix says "failed to create screen resources", todGlamorCreaRadice already said why.
+        return FALSE;
+    }
 
     pvfb->damage = DamageCreate(NULL, NULL, DamageReportNone, TRUE, pScreen, NULL);
     if (!pvfb->damage)
@@ -1199,6 +1197,15 @@ static int lorieSetPixmapVisitWindow(WindowPtr window, void *data) {
     return WT_DONTWALKCHILDREN;
 }
 
+// The monitor's physical size is the screen's: rrmonitor.c reads it off the output at every query, so the DPI xdpyinfo
+// reports is the one a toolkit reads back off the monitor (the XSETTINGS in panel-dpi.h is the other half).
+static void lorieSyncOutputSize(ScreenPtr pScreen) {
+    RROutputPtr output = RRFirstOutput(pScreen);
+
+    if (output)
+        RROutputSetPhysicalSize(output, pScreen->mmWidth, pScreen->mmHeight);
+}
+
 static Bool lorieRRScreenSetSize(ScreenPtr pScreen, CARD16 width, CARD16 height, unused CARD32 mmWidth, unused CARD32 mmHeight) {
     PixmapPtr oldPixmap, newPixmap;
     BoxRec box = { 0, 0, width, height };
@@ -1212,15 +1219,26 @@ static Bool lorieRRScreenSetSize(ScreenPtr pScreen, CARD16 width, CARD16 height,
 
     SetRootClip(pScreen, ROOT_CLIP_NONE);
 
+    // The new root before the screen is resized: a size that glamor or the vetrine can not have (memory, not the
+    // texture's limit - RandR's range already stops above that) is FALSE here, which the protocol turns into BadMatch
+    // for the client that asked (xrandr --fb), and the screen stays as it was. It used to be a FatalError, and that
+    // took every client of this display down with it: they all live in the app's own process.
+    newPixmap = todGlamorAttivo()   // tod
+        ? todGlamorCreaRadice(pScreen, width, height, pScreen->rootDepth)
+        : pScreen->CreatePixmap(pScreen, width, height, pScreen->rootDepth, CREATE_PIXMAP_USAGE_LORIEBUFFER_BACKED);
+    if (!newPixmap) {
+        log(ERROR, "lorie: la radice %dx%d non si crea: la dimensione resta quella di prima", width, height);
+        SetRootClip(pScreen, ROOT_CLIP_FULL);
+        return FALSE;
+    }
+
     pScreen->root->drawable.width = pvfb->root.width = pScreen->width = width;
     pScreen->root->drawable.height = pvfb->root.height = pScreen->height = height;
     pScreen->mmWidth = ((double) (width)) * 25.4 / monitorResolution;
     pScreen->mmHeight = ((double) (height)) * 25.4 / monitorResolution;
+    lorieSyncOutputSize(pScreen);
 
     oldPixmap = pScreen->GetScreenPixmap(pScreen);
-    newPixmap = todGlamorAttivo()   // tod
-        ? todGlamorCreaRadice(pScreen, width, height, pScreen->rootDepth)
-        : pScreen->CreatePixmap(pScreen, width, height, pScreen->rootDepth, CREATE_PIXMAP_USAGE_LORIEBUFFER_BACKED);
     pScreen->SetScreenPixmap(newPixmap);
     if (pvfb->damage) {
         DamageUnregister(pvfb->damage);
@@ -1316,6 +1334,14 @@ static Bool lorieRandRInit(ScreenPtr pScreen) {
         || !RROutputSetConnection(output, RR_Connected)
         || !RRCrtcNotify(crtc, mode, 0, 0, RR_Rotate_0, NULL, 1, &output))
         return FALSE;
+
+    // One screen, one output, and RandR reports it as the monitor: with no client-defined monitor, rrmonitor.c makes one
+    // per active crtc, reading the crtc's current mode and the output's physical size at every query - so it follows a
+    // resize and a DPI change with nothing to keep in step here. What it cannot guess is that this one is the primary:
+    // without it GTK4/Qt6 see a monitor that is nobody's, and _NET_WM_FULLSCREEN_MONITORS has no screen 0 to name.
+    pScrPriv->primaryOutput = output;
+    RROutputChanged(output, FALSE);
+    lorieSyncOutputSize(pScreen);
     return TRUE;
 }
 
@@ -1513,6 +1539,7 @@ void lorieConfigureNotify(int width, int height, int framerate, int frameCap, in
         if (!sizeChanges) {
             pScreen->mmWidth = ((double) (pScreen->width)) * 25.4 / monitorResolution;
             pScreen->mmHeight = ((double) (pScreen->height)) * 25.4 / monitorResolution;
+            lorieSyncOutputSize(pScreen);
             // Tells clients and updates the size new connections are given
             RRScreenSizeNotify(pScreen);
         }
@@ -1870,13 +1897,15 @@ void *lorieCreatePixmap(__unused ScreenPtr pScreen, int width, int height, __unu
 
     uint8_t type = usage_hint != CREATE_PIXMAP_USAGE_LORIEBUFFER_BACKED ? LORIEBUFFER_REGULAR : pvfb->root.legacyDrawing ? LORIEBUFFER_FD : LORIEBUFFER_AHARDWAREBUFFER;
     priv->buffer = LorieBuffer_allocate(width, height, AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM, type);
-    *new_fb_pitch = LorieBuffer_description(priv->buffer)->stride * 4;
-
-    LorieBuffer_lock(priv->buffer, &priv->locked);
+    // A window bigger than the GPU or the memory can hold for it: NULL here is BadAlloc for that client, where
+    // reading the buffer it does not have took the whole desktop with it (the size it asks for is the client's).
     if (!priv->buffer) {
         free(priv);
         return NULL;
     }
+    *new_fb_pitch = LorieBuffer_description(priv->buffer)->stride * 4;
+
+    LorieBuffer_lock(priv->buffer, &priv->locked);
 
     return priv;
 }

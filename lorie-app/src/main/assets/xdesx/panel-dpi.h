@@ -26,10 +26,27 @@ static void publish_desktop_settings(Panel *p,int scale) {
     unsigned long dark=p->dark?1:0;
     XChangeProperty(d,root,XInternAtom(d,"_XDESX_PREFER_DARK",False),XA_CARDINAL,32,
                     PropModeReplace,(unsigned char*)&dark,1);
+    /* The panel's scale, for display-check.sh: the XSETTINGS packet below is not readable with a shell tool, and this is
+     * the number GTK programs are being told to draw at. */
+    unsigned long panel_scale=(unsigned long)scale;
+    XChangeProperty(d,root,XInternAtom(d,"_XDESX_PANEL_SCALE",False),XA_CARDINAL,32,
+                    PropModeReplace,(unsigned char*)&panel_scale,1);
     Atom selection=XInternAtom(d,"_XSETTINGS_S0",False);
     Window owner=XGetSelectionOwner(d,selection);
-    if(owner && owner!=p->dpi_owner)return;
-    if(!p->dpi_owner)p->dpi_owner=XCreateSimpleWindow(d,root,0,0,1,1,0,0,0);
+    if(!p->dpi_owner) {
+        p->dpi_owner=XCreateSimpleWindow(d,root,0,0,1,1,0,0,0);
+        /* so that "who owns the display's settings" is answerable (display-check.sh), not just an anonymous window */
+        long pid=(long)getpid();
+        XChangeProperty(d,p->dpi_owner,XInternAtom(d,"_NET_WM_PID",False),XA_CARDINAL,32,
+                        PropModeReplace,(unsigned char*)&pid,1);
+    }
+    /* The panel is this display's settings manager: its scale is the Android screen's, so a settings daemon in the guest
+     * that took the selection over would put GTK programs at 1x while the panel kept drawing at its own scale. Take it
+     * back, and log it - the panel publishes only when something changed, so this is no fight, and the line is how anyone
+     * sees that the guest started one. */
+    gboolean took=owner!=p->dpi_owner;
+    if(took && owner)
+        g_message("xdesx-panel: taking _XSETTINGS_S0 over from window 0x%lx: this display's scale is the panel's",owner);
     /* Little-endian XSETTINGS packet on arm64: serial, then each setting (type, name, serial, value), padded to four
      * bytes. GTK programs of Ubuntu draw at a whole window scale (Gdk/WindowScalingFactor: 2 from 200%, 3 at 300%), their
      * icons and images at that density as on a GNOME HiDPI screen, the fonts at Gdk/UnscaledDPI times it; Chrome and
@@ -55,7 +72,7 @@ static void publish_desktop_settings(Panel *p,int scale) {
     memcpy(packet+at,theme,theme_len); at+=(theme_len+3)&~3u;
     Atom prop=XInternAtom(d,"_XSETTINGS_SETTINGS",False);
     XChangeProperty(d,p->dpi_owner,prop,prop,8,PropModeReplace,packet,at);
-    if(!owner){
+    if(took){
         XSetSelectionOwner(d,selection,p->dpi_owner,CurrentTime);
         XEvent message={0};
         message.xclient.type=ClientMessage;
