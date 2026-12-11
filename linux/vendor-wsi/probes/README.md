@@ -62,7 +62,17 @@ gcc -O2 -Wall -Wextra -Wno-missing-field-initializers -std=gnu11 -I ~/cbt/r106/i
 ./placed-memory-probe                              # the driver's own memory: the control
 xdesx-wine-vulkan ./placed-memory-probe             # the bundle's placed layer
 ./placed-memory-probe --size 268435456              # 256 MiB, the chunk size a game's buffers come in
+./placed-memory-probe --hold 90                     # keep submitting for 90 s
 ```
+
+`--hold` is the answer to "does the device die on its own where the game runs" (round 107): after the first pass it
+repeats the transfer and a fresh 256×256 image round trip until the time is up, printing only the failing round, and
+ends with one `STEP hold` line and the round count. Inside Steam's pressure-vessel container, with the placed layer in
+front of it, 29 362 rounds in 90 s pass; outside, 30 140. A loss that needs the game's own work therefore cannot be
+reproduced by holding the device busy in that environment.
+
+Inside the container the layer has to be named in `VK_LAYER_PATH` (`VK_LAYER_PATH="$XDESX_GPU_DIR/placed" ./placed-memory-probe`):
+pressure-vessel sets `VK_LAYER_PATH` itself, and the loader ignores `VK_ADD_LAYER_PATH` when it is set.
 
 Needs a vendor session's environment (`VK_DRIVER_FILES`, `XDESX_GPU_DIR`, `ANDROID_ROOT`) and no display. On the
 Xiaomi 15 Ultra (the bundle built after round 105 — placed layer `7df677de…`, `blob_bits=0x12`) every size from
