@@ -12,6 +12,7 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -486,6 +487,79 @@ int shmget(key_t key, size_t size, int flags)
 	return shmid;
 }
 
+/*
+ * A sandbox that emulates SysV IPC.  Where Android's kernel refuses the SysV calls (an app's policy: no
+ * CONFIG_SYSVIPC), Burrow -- xdesk's container for guest programs -- keeps each object as a file named by
+ * the id it answered, in <rootfs>/tmp/.burrow-ipc, and renames one marked removed to r<id> (Burrow's
+ * src/sysv.c).  The X server runs outside the sandbox as the same uid, so a segment a guest client made is
+ * a file it can open and map too: that is what MIT-SHM needs when the client hands the server an id
+ * (XShmAttach, xcb_shm_attach -- every Chromium pool, and WeChat's login QR arrives no other way) instead
+ * of a descriptor.
+ *
+ * XDESK_BURROW_IPC is where the sandbox keeps them; the app sets it for the X server.  Unset, or naming a
+ * directory that does not exist, nothing here runs -- a host that is not Burrow's, or whose kernel
+ * provides SysV IPC and whose Burrow therefore leaves the calls to it (shmat() asks the kernel first).
+ */
+#define BURROW_IPC_ENV "XDESK_BURROW_IPC"
+
+/*
+ * The kernel's own segment, if this kernel answers for @shmid.  bionic has no shmat(), so a segment the
+ * kernel made -- the branch a host's Burrow keeps where its kernel provides SysV IPC -- came through here
+ * as an id nothing could attach.  It is attached as the kernel attaches it, which is the answer the X
+ * server needs; the table below stays out of it: shmdt() and shmctl() hand an address or an id they do not
+ * know to the kernel, which is where such an attachment is undone and stat'ed.
+ */
+static void* kernel_shmat(int shmid, void const* shmaddr, int shmflg)
+{
+#ifndef SYS_ipc
+	return (void *) syscall(SYS_shmat, shmid, shmaddr, shmflg);
+#else
+	unsigned long ret = syscall(SYS_ipc, IPCOP_shmat, shmid, shmflg, &shmaddr, shmaddr);
+	return (ret > -(unsigned long) SHMLBA) ? (void *) ret : (void *) shmaddr;
+#endif
+}
+
+/* Index of @shmid in the sandbox's store, attached to nothing yet; -1 if it has no such segment. */
+static int burrow_segment(int shmid, int flags)
+{
+	const char *dir = getenv(BURROW_IPC_ENV);
+	char path[512];
+	struct stat st;
+	int fd = -1;
+
+	if (!dir || !*dir || shmid < 0)
+		return -1;
+	/* A segment marked removed is still attachable (r<id>) until its last mapping goes, as on Linux. */
+	for (int removed = 0; removed < 2 && fd < 0; removed++) {
+		int n = snprintf(path, sizeof(path), "%s/%s%d", dir, removed ? "r" : "", shmid);
+		if (n < 0 || n >= (int) sizeof(path))
+			return -1;
+		fd = open(path, flags | O_CLOEXEC | O_NOFOLLOW);
+	}
+	if (fd < 0)
+		return -1;
+	if (fstat(fd, &st) < 0 || st.st_size <= 0) {
+		close(fd);
+		return -1;
+	}
+
+	int idx = shmem_amount;
+	shmem_t *grown = realloc(shmem, (idx + 1) * sizeof(shmem_t));
+	if (!grown) {
+		close(fd);
+		return -1;
+	}
+	shmem = grown;
+	shmem[idx].id = shmid;
+	shmem[idx].addr = NULL;
+	shmem[idx].descriptor = fd;
+	shmem[idx].size = (size_t) st.st_size;
+	shmem[idx].markedForDeletion = false;
+	shmem[idx].key = 0; /* the sandbox's own, and nobody stats it through here */
+	shmem_amount = idx + 1;
+	return idx;
+}
+
 /* Attach shared memory segment. */
 void* shmat(int shmid, void const* shmaddr, int shmflg)
 {
@@ -510,6 +584,16 @@ void* shmat(int shmid, void const* shmaddr, int shmflg)
 	int idx = ashv_find_local_index(shmid);
 	if (idx == -1 && socket_id != ashv_local_socket_id) {
 		idx = ashv_read_remote_segment(shmid);
+	}
+	if (idx == -1) {
+		/* Not one of ours: the kernel's (a client of a host whose Burrow leaves SysV IPC to it), or a
+		 * client of Burrow's, whose segment is a file of the sandbox's store. */
+		void *from_kernel = kernel_shmat(shmid, shmaddr, shmflg);
+		if (from_kernel != (void *) -1) {
+			pthread_mutex_unlock(&mutex);
+			return from_kernel;
+		}
+		idx = burrow_segment(shmid, shmflg == 0 ? O_RDWR : O_RDONLY);
 	}
 
 	if (idx == -1) {
@@ -566,7 +650,13 @@ int shmdt(void const* shmaddr)
 	pthread_mutex_unlock(&mutex);
 
 	DBG("%s: invalid address %p", __PRETTY_FUNCTION__, shmaddr);
-	/* Could be a remove segment, do not report an error for that. */
+	/* Could be a removed segment, do not report an error for that.  An attachment of the kernel's own
+	 * (kernel_shmat()) is undone here: the kernel holds no table of it that has to be told again. */
+#ifndef SYS_ipc
+	syscall(SYS_shmdt, shmaddr);
+#else
+	syscall(SYS_ipc, IPCOP_shmdt, 0, 0, 0, shmaddr);
+#endif
 	return 0;
 }
 
@@ -615,8 +705,16 @@ int shmctl(int shmid, int cmd, struct shmid_ds *buf)
 		pthread_mutex_lock(&mutex);
 		int idx = ashv_find_local_index(shmid);
 		if (idx == -1) {
-			DBG ("%s: ERROR: shmid %x does not exist", __PRETTY_FUNCTION__, shmid);
 			pthread_mutex_unlock (&mutex);
+			/* Not one of ours: the kernel's own segment (kernel_shmat()) answers for itself. */
+#ifndef SYS_ipc
+			long r = syscall(SYS_shmctl, shmid, cmd, buf);
+#else
+			long r = syscall(SYS_ipc, IPCOP_shmctl, shmid, cmd, 0, buf, 0);
+#endif
+			if (r == 0)
+				return 0;
+			DBG ("%s: ERROR: shmid %x does not exist", __PRETTY_FUNCTION__, shmid);
 			errno = EINVAL;
 			return -1;
 		}
