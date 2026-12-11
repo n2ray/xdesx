@@ -18,13 +18,12 @@
 #      server offers (TIMESTAMP beside the text), and the client that copied has exited because it lost the selection.
 #   c) An image copied in an X client (image/png) comes back the same bytes, and is offered as image/png - a screenshot
 #      pasted into GIMP or LibreOffice, rather than a paste that reads an empty selection.
-#   d) An image copy is not offered as text, and a text copy is not offered as an image: a paste that asks for the
-#      wrong one is refused instead of handing back bytes that are not what was asked for.
-#   e) Small copies (one property, no INCR) still work in both directions: the chunking must not have eaten the
+#   d) A copy is offered as what it is: an image copy refuses a UTF8_STRING paste, a text copy refuses image/png, and
+#      small copies (one property, no INCR) still cross in both directions - the chunking must not have eaten the
 #      ordinary case.
 #
-# The other direction - a copy made on Android - needs a human: the phone's clipboard is filled by an app, and this
-# check runs inside the desktop. Its line is MANUAL, with the commands to run.
+#   e) A copy made on Android is a human's: the phone's clipboard is filled by an app, and this check runs inside the
+#      desktop. Its line is MANUAL, with the commands to run.
 set -u
 pass=0 fail=0 notes=0
 ok()   { printf 'PASS  %s\n' "$*"; pass=$((pass + 1)); }
@@ -73,7 +72,7 @@ group "a) 2 MB of text, copied and pasted"
 # desktop both keep as it is.
 yes 'Zeile: der schnelle braune Fuchs springt ueber den faulen Hund.' | head -c 2097152 > "$tmp/big.txt"
 size=$(stat -c %s "$tmp/big.txt")
-xclip -sel c -i "$tmp/big.txt"
+timeout 10 xclip -sel c -i "$tmp/big.txt"
 if wait_adopted "$tmp/big.txt"; then
     ok "the server took the 2 MB copy over (the client that copied lost the selection and exited)"
 else
@@ -108,7 +107,7 @@ open(path, "wb").write(png)
 PY
 python3 "$tmp/png.py" 700 "$tmp/noise.png" && python3 "$tmp/png.py" 16 "$tmp/tiny.png"
 if [ -s "$tmp/noise.png" ] && [ -s "$tmp/tiny.png" ]; then
-    xclip -sel c -t image/png -i "$tmp/noise.png"
+    timeout 10 xclip -sel c -t image/png -i "$tmp/noise.png"
     if wait_adopted "$tmp/noise.png"; then
         ok "the server took the $(stat -c %s "$tmp/noise.png") byte image copy over"
     else
@@ -126,32 +125,32 @@ if [ -s "$tmp/noise.png" ] && [ -s "$tmp/tiny.png" ]; then
     else
         bad "image/png pasted back as $(stat -c %s "$tmp/noise.out" 2>/dev/null || echo 0) bytes: $(head -1 "$tmp/noise.err")"
     fi
+    xclip -sel c -o >/dev/null 2>&1 &&
+        bad "an image copy also answered a UTF8_STRING paste: text was invented for an image" ||
+        ok "an image copy refuses a UTF8_STRING paste"
 else
     note "the PNG test images were not written (python3 missing?): c) was not tried"
 fi
 
-group "d) a copy is not offered as what it is not"
-xclip -sel c -o >/dev/null 2>&1 &&
-    bad "an image copy also answered a UTF8_STRING paste: text was invented for an image" ||
-    ok "an image copy refuses a UTF8_STRING paste"
+group "d) a text copy is not offered as an image, and small copies still cross in one property"
 printf 'xdesx clipboard, kurz.\n' > "$tmp/small.txt"
-xclip -sel c -i "$tmp/small.txt"
+timeout 10 xclip -sel c -i "$tmp/small.txt"
 wait_adopted "$tmp/small.txt" || note "the small text copy was not taken over, so the next line is not the server's answer"
 xclip -sel c -o -t image/png >/dev/null 2>&1 &&
     bad "a text copy answered an image/png paste: an image was invented for text" ||
     ok "a text copy refuses an image/png paste"
-
-group "e) small copies still cross in one property"
 xclip -sel c -o > "$tmp/small.out" 2>/dev/null
 cmp -s "$tmp/small.txt" "$tmp/small.out" && ok "small text pasted back identical" ||
     bad "small text pasted back as: $(head -c 40 "$tmp/small.out" 2>/dev/null)"
-xclip -sel c -t image/png -i "$tmp/tiny.png"
-wait_adopted "$tmp/tiny.png" || bad "the server did not take a small image copy over"
-xclip -sel c -o -t image/png > "$tmp/tiny.out" 2>/dev/null
-cmp -s "$tmp/tiny.png" "$tmp/tiny.out" && ok "small image pasted back identical" ||
-    bad "small image pasted back as $(stat -c %s "$tmp/tiny.out" 2>/dev/null || echo 0) bytes"
+if [ -s "$tmp/tiny.png" ]; then
+    timeout 10 xclip -sel c -t image/png -i "$tmp/tiny.png"
+    wait_adopted "$tmp/tiny.png" || bad "the server did not take a small image copy over"
+    xclip -sel c -o -t image/png > "$tmp/tiny.out" 2>/dev/null
+    cmp -s "$tmp/tiny.png" "$tmp/tiny.out" && ok "small image pasted back identical" ||
+        bad "small image pasted back as $(stat -c %s "$tmp/tiny.out" 2>/dev/null || echo 0) bytes"
+fi
 
-group "f) a copy made on Android"
+group "e) a copy made on Android"
 note "this direction is an app's clipboard, not a client's: a human has to copy something on the phone"
 note "  text: copy a long text (2 MB) in an Android app, then here:  xclip -sel c -o | wc -c    -> 2097152"
 note "  image: copy an image (a screenshot), then here:  xclip -sel c -o -t image/png > /tmp/c.png    opens as a PNG"
