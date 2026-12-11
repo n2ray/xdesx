@@ -338,6 +338,12 @@ What it costs when one of the masked features is a good idea on a later driver: 
 path, which is exactly the behaviour the game had when it worked. `probes/extmask-layer.c` exists so the same question
 can be asked of an already-built client without rebuilding the bundle.
 
+Measured on the built layer (aarch64 26.04, lavapipe as the ICD): the client sees **184** device extensions without the
+layer and **180** with it, and `comm` of the two lists is exactly the four names of the mask that lavapipe happens to
+advertise (`VK_EXT_border_color_swizzle`, `VK_KHR_shader_float_controls2`, `VK_EXT_swapchain_maintenance1`,
+`VK_KHR_swapchain_maintenance1`) — nothing else is added or removed. The same mechanism was measured on the phone with
+`probes/extmask-layer.c` in front of the vendor ICD: 170 → 168 for two masked names.
+
 `~/cbt/r114/desk.sh all` (~20 min, one Steam restart per step, no prompts) moves the two game-local DLLs aside for
 the whole run (restored by the last step and by the trap), then:
 
