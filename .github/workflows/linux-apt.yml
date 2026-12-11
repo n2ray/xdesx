@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
   push:
     branches: [builtin-linux]
-    paths: ['linux/packages/**', 'linux/hwvideo/**', 'linux/build-debs.sh', 'linux/make-repo.sh', 'linux/test-xdesx-core.sh', 'linux/check/check-need.sh', 'lorie-app/src/main/assets/linux/xdesx-update', '.github/workflows/linux-apt.yml']
+    paths: ['linux/packages/**', 'linux/hwvideo/**', 'linux/build-debs.sh', 'linux/make-repo.sh', 'linux/test-xdesx-core.sh', 'linux/test-xdesx-migrate.sh', 'linux/check/check-need.sh', 'lorie-app/src/main/assets/linux/xdesx-update', '.github/workflows/linux-apt.yml']
 
 jobs:
   packages:
@@ -48,6 +48,11 @@ jobs:
       run: docker run --rm --platform linux/arm64 -v "$PWD:/src:ro" ubuntu:26.04 sh /src/linux/test-xdesx-core.sh /src/debs
     - name: Test, system from an old image
       run: docker run --rm --platform linux/arm64 -v "$PWD:/src:ro" ubuntu:26.04 sh /src/linux/test-xdesx-core.sh /src/debs old
+    - name: Test, system from before 1.0.0 (the migration from xdesk)
+      # A rootfs as the rename left it: the user xdesk, /home/xdesk, the old repository, the old conffiles. The dry run
+      # must change nothing, the real run must rename what the old name put into the system and keep the home's files,
+      # a second run must be a no-op, and a /home/xdesk that still holds files must be reported, never deleted.
+      run: docker run --rm --platform linux/arm64 -v "$PWD:/src:ro" ubuntu:26.04 sh /src/linux/test-xdesx-migrate.sh /src/linux/packages/xdesx-core/usr/lib/xdesx/migrate
     - name: Repository
       run: |
         docker run --rm --platform linux/arm64 -v "$PWD:/src" ubuntu:26.04 sh -c '

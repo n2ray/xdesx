@@ -21,90 +21,84 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
-ROOT=${ROOT%/}
-[ -d "$ROOT" ] || { echo "xdesx-migrate: no such root: $ROOT" >&2; exit 2; }
+# "/" is the rootfs itself; anything else loses its trailing slash so that "$ROOT/etc/passwd" is one path
+if [ "$ROOT" = / ]; then ROOT=; else ROOT=${ROOT%/}; fi
+[ -d "${ROOT:-/}" ] || { echo "xdesx-migrate: no such root: $ROOT" >&2; exit 2; }
 [ "$(id -u)" = 0 ] || { echo "xdesx-migrate: needs root" >&2; exit 1; }
 
 say() { echo "xdesx-migrate: $*"; }
+# What a step did, or - under --dry-run - what it would do: postinst's log is where a migration is read.
+did() {
+    changed=1
+    if [ "$DRY" = 1 ]; then say "would $*"; else say "$*"; fi
+}
 # A step that failed: said here, counted, and the exit status at the end says that something was left. A migration
 # problem must not stop the package from being installed, so postinst ignores the status; the next run tries again.
 FAILED=0
 fail() { echo "xdesx-migrate: $*" >&2; FAILED=1; }
 changed=0
 
-# Rewrites a passwd-style file: the line of $2 becomes xdesx. passwd and group carry the id (1000) and are matched on it
-# as well; shadow and gshadow have no id, so the name is the only handle. Written beside the file and renamed over it,
-# so a run that dies leaves the old file whole and a second run finishes the job. The modes are shadow-utils'.
-rewrite() {  # file old-name mode owner gecos
+# Rewrites a passwd-style file: the line of the old account or group becomes xdesx. passwd and group are matched on the
+# id too; shadow and gshadow have no id, so the name is the only handle. Written beside the file and renamed over it, so
+# a run that dies leaves the old file whole and a second run finishes the job. The modes are shadow-utils'.
+rewrite() {  # file old-name mode owner account|group|-
     f=$ROOT/$1
     [ -f "$f" ] || return 0
     grep -q "^$2:" "$f" || return 0
-    if [ "$DRY" = 1 ]; then
-        say "would rename $2 in /$1"
-        return 0
-    fi
+    case "$5" in
+    account) did "rename $2 to xdesx in /$1 (uid 1000, home /home/xdesx)" ;;
+    group) did "rename the group $2 to xdesx in /$1 (gid 1000)" ;;
+    *) did "rename $2 to xdesx in /$1" ;;
+    esac
+    [ "$DRY" = 1 ] && return 0
     tmp=$f.xdesx-new
-    if [ "$5" = gecos ]; then
-        awk -F: -v OFS=: -v old="$2" '$1 == old && $3 == 1000 { $1 = "xdesx"; $5 = "xdesx" } { print }' "$f" >"$tmp"
-    elif [ "$1" = etc/passwd ] || [ "$1" = etc/group ]; then
-        awk -F: -v OFS=: -v old="$2" '$1 == old && $3 == 1000 { $1 = "xdesx" } { print }' "$f" >"$tmp"
-    else
-        awk -F: -v OFS=: -v old="$2" '$1 == old { $1 = "xdesx" } { print }' "$f" >"$tmp"
-    fi
-    if chmod "$3" "$tmp" && chown "$4" "$tmp" && mv -f "$tmp" "$f"; then
-        changed=1
-    else
-        rm -f "$tmp"
-        fail "could not rewrite /$1"
-    fi
+    case "$5" in
+    account) awk -F: -v OFS=: -v old="$2" '$1 == old && $3 == 1000 { $1 = "xdesx"; $5 = "xdesx"; $6 = "/home/xdesx" } { print }' "$f" >"$tmp" ;;
+    group) awk -F: -v OFS=: -v old="$2" '$1 == old && $3 == 1000 { $1 = "xdesx" } { print }' "$f" >"$tmp" ;;
+    *) awk -F: -v OFS=: -v old="$2" '$1 == old { $1 = "xdesx" } { print }' "$f" >"$tmp" ;;
+    esac
+    if chmod "$3" "$tmp" && chown "$4" "$tmp" && mv -f "$tmp" "$f"; then return 0; fi
+    rm -f "$tmp"
+    fail "could not rewrite /$1"
 }
 
 # --- the desktop's user and group ------------------------------------------------------------------------------------
 # Ids, not names: the account is the one with uid 1000, whatever it is called (xdesk on a system from before 1.0.0,
-# ubuntu in the image before this package configured it once).
-if [ "$DRY" = 0 ] && command -v flock >/dev/null 2>&1; then
-    # The lock shadow-utils takes, so a concurrent useradd cannot interleave with the rewrite
+# ubuntu in the image before this package configured it once). The lock is shadow-utils' own, so a concurrent useradd
+# cannot interleave with the rewrite; only taken when there is something to rewrite.
+old=$(awk -F: '$3 == 1000 { print $1; exit }' "$ROOT/etc/passwd" 2>/dev/null || :)
+oldg=$(awk -F: '$3 == 1000 { print $1; exit }' "$ROOT/etc/group" 2>/dev/null || :)
+if [ "$DRY" = 0 ] && { [ "$old" != xdesx ] || [ "$oldg" != xdesx ]; } && command -v flock >/dev/null 2>&1; then
     exec 9>>"$ROOT/etc/.pwd.lock"
     flock 9
 fi
-old=$(awk -F: '$3 == 1000 { print $1; exit }' "$ROOT/etc/passwd" 2>/dev/null || :)
 case "$old" in
 ''|xdesx) ;;
-*)
-    say "renaming the user $old to xdesx (uid 1000, so the home and every file in it stay its own)"
-    rewrite etc/passwd "$old" 644 root:root gecos
-    rewrite etc/shadow "$old" 640 root:shadow -
-    ;;
+*) rewrite etc/passwd "$old" 644 root:root account; rewrite etc/shadow "$old" 640 root:shadow - ;;
 esac
-oldg=$(awk -F: '$3 == 1000 { print $1; exit }' "$ROOT/etc/group" 2>/dev/null || :)
 case "$oldg" in
 ''|xdesx) ;;
-*)
-    say "renaming the group $oldg to xdesx (gid 1000)"
-    rewrite etc/group "$oldg" 644 root:root -
-    rewrite etc/gshadow "$oldg" 640 root:shadow -
-    ;;
+*) rewrite etc/group "$oldg" 644 root:root group; rewrite etc/gshadow "$oldg" 640 root:shadow - ;;
 esac
 
 # --- the home -------------------------------------------------------------------------------------------------------
-# The app binds the home it keeps (files/linux/home) at /home/xdesx; /home/xdesk becomes a symlink to it, and holds the
-# place in a rootfs the app has not started since the upgrade. A directory that still has files in it is not ours to
-# delete (rmdir leaves anything that is not empty alone), and the message says what to do.
-mkdir_home() {
-    if [ "$DRY" = 1 ]; then say "would create /home/xdesx"; return 0; fi
-    mkdir -p "$ROOT/home/xdesx"
-}
-if [ -e "$ROOT/home/xdesx" ] || [ -L "$ROOT/home/xdesx" ]; then :; else mkdir_home; fi
+# The app binds the home it keeps (files/linux/home) at /home/xdesx; /home/xdesk holds the place in the rootfs until
+# then, as an empty directory, and becomes a symlink to the new path. A directory that still has files in it is not ours
+# to delete (rmdir leaves anything that is not empty alone), and the message says what to do about it.
+if [ ! -e "$ROOT/home/xdesx" ] && [ ! -L "$ROOT/home/xdesx" ]; then
+    did "create /home/xdesx"
+    [ "$DRY" = 1 ] || mkdir -p "$ROOT/home/xdesx"
+fi
 if [ -L "$ROOT/home/xdesk" ]; then
     [ "$(readlink "$ROOT/home/xdesk")" = xdesx ] || fail "/home/xdesk is a symlink to $(readlink "$ROOT/home/xdesk"), not to xdesx"
 elif [ -d "$ROOT/home/xdesk" ]; then
     if [ -n "$(ls -A "$ROOT/home/xdesk" 2>/dev/null)" ]; then
         fail "/home/xdesk still holds files: not touched, /home/xdesk cannot be the symlink while it is a directory (move it aside by hand)"
     elif [ "$DRY" = 1 ]; then
-        say "would replace the empty /home/xdesk with a symlink to xdesx"
+        did "replace the empty /home/xdesk with a symlink to xdesx"
     elif rmdir "$ROOT/home/xdesk"; then
-        ln -s xdesx "$ROOT/home/xdesk" && say "the home is /home/xdesx; /home/xdesk is a symlink to it"
-        changed=1
+        ln -s xdesx "$ROOT/home/xdesk"
+        did "make /home/xdesk a symlink to /home/xdesx (the paths an app wrote keep working)"
     else
         fail "could not remove the empty /home/xdesk"
     fi
@@ -114,44 +108,27 @@ fi
 # What a program reads as the machine's name (uname, hostname, and the name a remote device shows) is the phone's own
 # hostname, outside this system. /etc/hostname is ours, and the app writes /etc/hosts' 127.0.1.1 line from it at every
 # start.
-name=$(head -n 1 "$ROOT/etc/hostname" 2>/dev/null || :)
-if [ "$name" = xdesk ]; then
-    if [ "$DRY" = 1 ]; then
-        say "would write xdesx to /etc/hostname"
-    else
-        printf 'xdesx\n' >"$ROOT/etc/hostname.xdesx-new" && mv -f "$ROOT/etc/hostname.xdesx-new" "$ROOT/etc/hostname"
-        changed=1
-    fi
+if [ "$(head -n 1 "$ROOT/etc/hostname" 2>/dev/null || :)" = xdesk ]; then
+    did "write xdesx to /etc/hostname"
+    if [ "$DRY" = 0 ]; then printf 'xdesx\n' >"$ROOT/etc/hostname.xdesx-new" && mv -f "$ROOT/etc/hostname.xdesx-new" "$ROOT/etc/hostname"; fi
 fi
 if [ -f "$ROOT/etc/hosts" ] && grep -qE '^127\.0\.1\.1[[:space:]]+xdesk$' "$ROOT/etc/hosts"; then
-    if [ "$DRY" = 1 ]; then
-        say "would rename xdesk in /etc/hosts"
-    else
-        sed -i 's/^\(127\.0\.1\.1[[:space:]]\+\)xdesk$/\1xdesx/' "$ROOT/etc/hosts"
-        changed=1
-    fi
+    did "rename xdesk in /etc/hosts"
+    [ "$DRY" = 1 ] || sed -i 's/^\(127\.0\.1\.1[[:space:]]\+\)xdesk$/\1xdesx/' "$ROOT/etc/hosts"
 fi
 
 # --- the launchers in the home that we wrote ------------------------------------------------------------------------
-# linux/steam/install-steam.sh wrote the Steam launcher with the home's absolute path in its Exec line; the path is the
-# old one on a system from before this rename, and the file is ours, so it is rewritten here. Everything else in the
-# home keeps working through the symlink and is left alone.
-steam_desktop=home/xdesx/.local/share/applications
-if [ -f "$ROOT/$steam_desktop/xdesk-steam.desktop" ] && [ ! -e "$ROOT/$steam_desktop/xdesx-steam.desktop" ]; then
-    if [ "$DRY" = 1 ]; then
-        say "would rename xdesk-steam.desktop to xdesx-steam.desktop"
-    else
-        mv "$ROOT/$steam_desktop/xdesk-steam.desktop" "$ROOT/$steam_desktop/xdesx-steam.desktop"
-        changed=1
-    fi
+# linux/steam/install-steam.sh wrote the Steam launcher with the home's absolute path in its Exec line, and the file is
+# ours, so it is rewritten (and renamed) here. Everything else in the home keeps working through the symlink and is left
+# alone.
+steam=home/xdesx/.local/share/applications
+if [ -f "$ROOT/$steam/xdesk-steam.desktop" ] && [ ! -e "$ROOT/$steam/xdesx-steam.desktop" ]; then
+    did "rename /$steam/xdesk-steam.desktop to xdesx-steam.desktop"
+    [ "$DRY" = 1 ] || mv "$ROOT/$steam/xdesk-steam.desktop" "$ROOT/$steam/xdesx-steam.desktop"
 fi
-if [ -f "$ROOT/$steam_desktop/xdesx-steam.desktop" ] && grep -q '/home/xdesk' "$ROOT/$steam_desktop/xdesx-steam.desktop"; then
-    if [ "$DRY" = 1 ]; then
-        say "would rewrite /home/xdesk in xdesx-steam.desktop"
-    else
-        sed -i 's|/home/xdesk|/home/xdesx|g' "$ROOT/$steam_desktop/xdesx-steam.desktop"
-        changed=1
-    fi
+if [ -f "$ROOT/$steam/xdesx-steam.desktop" ] && grep -q '/home/xdesk' "$ROOT/$steam/xdesx-steam.desktop"; then
+    did "rewrite /home/xdesk to /home/xdesx in /$steam/xdesx-steam.desktop"
+    [ "$DRY" = 1 ] || sed -i 's|/home/xdesk|/home/xdesx|g' "$ROOT/$steam/xdesx-steam.desktop"
 fi
 
 # --- what the old name left in /etc ---------------------------------------------------------------------------------
@@ -162,7 +139,8 @@ for f in etc/apt/preferences.d/xdesk etc/apt/apt.conf.d/99xdesk etc/dpkg/dpkg.cf
          usr/share/keyrings/xdesk-archive.asc etc/chromium.d/xdesk \
          etc/pipewire/pipewire.conf.d/xdesk.conf etc/pipewire/pipewire-pulse.conf.d/xdesk.conf; do
     [ -e "$ROOT/$f" ] || continue
-    if [ "$DRY" = 1 ]; then say "would remove /$f"; else rm -f "$ROOT/$f"; changed=1; fi
+    did "remove /$f"
+    [ "$DRY" = 1 ] || rm -f "$ROOT/$f"
 done
 
 if [ "$changed" = 0 ] && [ "$FAILED" = 0 ]; then say "nothing to do: this system is already xdesx's"; fi
