@@ -271,9 +271,9 @@ if command -v ss >/dev/null 2>&1; then
     fi
 fi
 
-manual "a) resolv.conf follows the active network within 5 s (a VPN's DNS and search domains too): change the network and rerun - this run only read the file"
-manual "g) the bind policy from another host: with the LAN switch on, ssh from a computer to the phone's address; with it off, it must be refused"
-manual "the panel's network and SSH rows (addresses, gateway, proxy state) and a key login added in the app (a human)"
+manual network/a-dns "resolv.conf follows the active network within 5 s (a VPN's DNS and search domains too): change the network and rerun - this run only read the file"
+manual network/g-bind "the bind policy from another host: with the LAN switch on, ssh from a computer to the phone's address; with it off, it must be refused"
+manual network/panel "the panel's network and SSH rows (addresses, gateway, proxy state) and a key login added in the app (a human)"
 
 printf '\n%d passed, %d failed, %d notes\n' "$pass" "$fail" "$notes"
 exit "$fail"

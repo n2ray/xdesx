@@ -190,7 +190,7 @@ if [ -n "$browser" ]; then
 fi
 
 # --- what only a person can judge -------------------------------------------------------------------------------
-manual "a person sees the borderless fullscreen (F11 on a page and a video, then Esc) and the same window fullscreened from the panel's window menu, edge to edge on the phone's screen"
+manual window/fullscreen "a person sees the borderless fullscreen (F11 on a page and a video, then Esc) and the same window fullscreened from the panel's window menu, edge to edge on the phone's screen"
 
 echo
 if [ "$failures" -eq 0 ]; then

@@ -10,10 +10,11 @@
 #   b) the X screen the ends are measured in: its width and height, and the output whose rotation decides which
 #      corners are over the panel, printed so that the ends below can be read against them.
 #
-# What the guest cannot see, and why it is MANUAL: the ends themselves. The app publishes them in
+# What the guest cannot see, and why it stays an item of its own: the ends themselves. The app publishes them in
 # files/xd/run/panel-state -- its own private directory beside the runtime, not inside the guest -- and applies them
-# inside the panel's plugin, so neither the file nor the result is in the X server. The app logs them when they
-# change ("panel ends L/R X px"), and a screencap shows the icons: both are human items, with the exact commands.
+# inside the panel's plugin, so neither the file nor the result is in the X server. It logs them when they change
+# ("panel ends L/R X px", read on the phone as corners/ends by linux/check/host.sh) and a screencap shows the icons
+# (corners/icons, a human's). Both are MANUAL here, with the key all.sh answers them by.
 #
 # It changes nothing.
 set -u
@@ -81,10 +82,9 @@ else
     fi
 fi
 
-manual "the app's published ends: adb -s 100.87.29.44:5555 logcat -d | grep 'panel ends' (two numbers, X px)"
-manual "  read against the X screen above: both ends 0 off the phone's screen (external display, viewer, car), each"
-manual "  a few dozen px at most on it (a value near the screen's width is a wrong unit or the wrong rotation)"
-manual "the icons clear the corners: screencap the phone's own screen in both landscape rotations and in portrait"
-manual "  (adb exec-out screencap -p > corners.png) and look at the top-left X and the top-right bell"
+manual corners/ends "the ends the app publishes (logcat -d | grep 'panel ends'): 0 for an end with no corner over" \
+    "it, a few dozen X px at most on the phone's screen - a value near its width is a wrong unit or a wrong rotation"
+manual corners/icons "the icons clear the corners: screencap the phone's own screen in both landscape rotations and in" \
+    "portrait (adb exec-out screencap -p) and look at the top-left X and the top-right bell"
 
 exit $(( failures > 0 ))

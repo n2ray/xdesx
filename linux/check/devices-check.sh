@@ -202,12 +202,12 @@ else
     fail "e) no thermal zone is readable in the guest: throttling stays invisible, and 1.0 wants it in the panel and in a file here"
 fi
 
-# --- f) what no script can see ------------------------------------------------------------------------------------
-manual "f) the notification listener bound:  adb -s 100.87.29.44:5555 shell dumpsys notification | grep -A3 -i xdesx"
-manual "f) battery the panel must match:     adb -s 100.87.29.44:5555 shell dumpsys battery | grep -E 'level|status|AC powered'"
-manual "f) Android windows in the desktop:  adb -s 100.87.29.44:5555 shell dumpsys display | grep -i xdesx"
-manual "the camera's picture: colour, upright, not mirrored; and a notification after a reboot (a human)"
-manual "two Android apps open as two windows with their titles; closing one leaves one (a human)"
+# --- f) what no script here can see -------------------------------------------------------------------------------
+# The first two are read on the phone by linux/check/host.sh (devices/f-listener, devices/f-battery); the rest needs eyes.
+manual devices/f-listener "the notification listener bound: dumpsys notification, and settings get secure enabled_notification_listeners"
+manual devices/f-battery "battery the panel must match: dumpsys battery | grep -E 'level|status|AC powered'"
+manual devices/picture "the camera's picture: colour, upright, not mirrored; the panel's battery and network text; and a notification after a reboot (a human)"
+manual devices/windows-two "two Android apps as two windows with their titles (dumpsys display | grep -i xdesx names them); closing one leaves one (a human)"
 
 echo
 if [ "$failures" -eq 0 ]; then

@@ -479,11 +479,11 @@ fi
 
 echo
 echo "f) the app side - a human, or adb from a computer, not this script"
-manual "f) max_phantom_processes: adb shell settings get global max_phantom_processes (the guest idles at ~44 processes, over Android's 32)"
-manual "f) phantom monitor: adb shell settings get global settings_enable_monitor_phantom_procs (must be false, or the desktop dies in the background)"
-manual "f) battery: adb shell dumpsys deviceidle whitelist | grep xdesx; adb shell dumpsys deviceidle whitelist +io.github.n2ray.xdesx"
-manual "f) after 30 min with the screen off: adb shell dumpsys activity activities | grep xdesx"
-manual "a real sudo apt install over the network, a Steam login and a game, an Electron window (a human)"
+# The child-process limit, the phantom monitor and the battery exemption are lifecycle-check.sh item b, which reads
+# them on the phone from a computer, where adb is: one question, one answer, and this guest cannot ask it at all.
+note "f) the exemptions (phantom limit, monitor, deviceidle) are lifecycle-check.sh item b, read on the phone from a computer"
+manual burrow/f-screen-off "30 min with the screen off: dumpsys activity activities | grep xdesx, the desktop still there and not trimmed"
+manual burrow/f-programs "a real sudo apt install over the network, a Steam login and a game, an Electron window (a human)"
 
 echo
 if [ "$failures" -eq 0 ]; then

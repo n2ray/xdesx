@@ -323,7 +323,7 @@ for p in /usr/lib/firefox/gfxtest /opt/firefox/gfxtest /usr/lib/firefox-esr/gfxt
     [ -x "$p" ] && { gfxtest=$p; break; }
 done
 if [ "$with_firefox" -eq 0 ]; then
-    manual "h) Firefox's EGL/VA-API probe was skipped (--without-firefox)"
+    manual display/h-firefox "Firefox's EGL/VA-API probe was skipped (--without-firefox): this run did not test it"
 elif [ -z "$gfxtest" ]; then
     unmet "h) no gfxtest (only the firefox package ships it: sudo apt install firefox): Firefox's probe was not run"
 elif [ -z "$display" ]; then
@@ -364,7 +364,7 @@ fi
 echo
 echo "i) VLC, 8 s"
 if [ "$with_vlc" -eq 0 ]; then
-    manual "i) VLC was skipped (--without-vlc)"
+    manual display/i-vlc "VLC was skipped (--without-vlc): this run did not test it"
 elif [ -z "$(command -v vlc || true)" ]; then
     unmet "i) vlc is missing (sudo apt install vlc): VLC's converter was not run"
 elif [ -z "$display" ]; then
@@ -436,7 +436,7 @@ else
             external)
                 pass "j) the desktop is on an external display (XDesk's own answer: _XDESX_TARGET_DISPLAY=external)" ;;
             builtin)
-                manual "j) the desktop is on the phone's own screen: the 1.0 bar's external display was not verified - plug one in and rerun" ;;
+                manual display/j-screen "the desktop is on the phone's own screen: the 1.0 bar's external display was not verified - plug one in and rerun" ;;
             "")
                 unmet "j) the root has no _XDESX_TARGET_DISPLAY: the app has not said which display the desktop is on" ;;
             *)
@@ -445,11 +445,11 @@ else
     fi
 fi
 if [ "$vendor_session" -eq 0 ]; then
-    manual "the vendor session (XDESX_VENDOR_VULKAN=1) was not run: this run was the plain one, and 1.0 asks for both drivers"
+    manual display/vendor "the vendor session (XDESX_VENDOR_VULKAN=1) was not run: this run was the plain one, and 1.0 asks for both drivers"
 else
-    manual "the plain session was not run: this run was the vendor one, and 1.0 asks for both drivers"
+    manual display/plain "the plain session was not run: this run was the vendor one, and 1.0 asks for both drivers"
 fi
-manual "the picture itself: colour, orientation, sharpness, no tearing, on the phone's screen and on the external one"
+manual display/picture "the picture itself: colour, orientation, sharpness, no tearing, on the phone's screen and on the external one"
 
 echo
 if [ "$failures" -gt 0 ]; then

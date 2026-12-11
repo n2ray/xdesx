@@ -133,7 +133,7 @@ if [ "$guest" = 1 ]; then
     else
         fail "a) no /tmp/.X11-unix/X${xdisplay:-<no DISPLAY>}: this shell has no X server of the session"
     fi
-    manual "a) the foreground service, a desktop in the background and a browser: run it from the host with adb"
+    manual lifecycle/a "the foreground service, a desktop in the background and a browser: run it from the host with adb"
 else
     state=$(f "$s" state)
     start_desktop
@@ -188,7 +188,7 @@ fi
 echo
 echo "b) what Android may do to a session in the background"
 if [ "$guest" = 1 ]; then
-    manual "b) the exemptions need adb (settings, device_config, deviceidle): run it from a computer - this is the must-have that fails on a stock phone"
+    manual lifecycle/b "the exemptions need adb (settings, device_config, deviceidle): run it from a computer - this is the must-have that fails on a stock phone"
 else
 flag=$(shell settings get global settings_enable_monitor_phantom_procs | tr -d '\r')
 limit=$(shell device_config get activity_manager max_phantom_processes | tr -d '\r')
@@ -224,7 +224,7 @@ fi
 echo
 echo "c) the screen off is an idle, not a 5 fps desktop"
 if [ "$guest" = 1 ]; then
-    manual "c) the screen-off idle needs adb (the power manager): run it from a computer"
+    manual lifecycle/c "the screen-off idle needs adb (the power manager): run it from a computer"
 else
     wake=$(f "$s" wake)
     if [ -n "$wake" ] && [ "$wake" != - ]; then
@@ -271,7 +271,7 @@ fi
 echo
 echo "d) a killed app: no orphans, one relaunch restores the desktop"
 if [ "$guest" = 1 ]; then
-    manual "d) a killed app leaves no orphan and one relaunch restores the desktop: needs adb (kill/start), run it from a computer"
+    manual lifecycle/d "a killed app leaves no orphan and one relaunch restores the desktop: needs adb (kill/start), run it from a computer"
 else
     to_background
     uid=$(app_uid)
@@ -310,7 +310,7 @@ fi
 echo
 echo "e) X dying is said, not hidden"
 if [ "$guest" = 1 ]; then
-    manual "e) X dying is reported in 5 s and never restarted: needs adb (kill-x, logcat) - run it from a computer"
+    manual lifecycle/e "X dying is reported in 5 s and never restarted: needs adb (kill-x, logcat) - run it from a computer"
 else
     start_desktop; sleep 5
     shell am broadcast -a "$action" --es cmd kill-x >/dev/null
@@ -351,7 +351,7 @@ if [ "$guest" = 1 ]; then
     done
     if [ -n "$caps" ]; then note "f) clock caps right now:$caps (the app's own report needs adb)"
     else note "f) no cpufreq here (the kernel does not expose it): run it from the host"; fi
-    manual "f) that the app read the clock caps at its start and reports them once: needs adb (the status line's cpu=)"
+    manual lifecycle/f "that the app read the clock caps at its start and reports them once: needs adb (the status line's cpu=)"
 else
 caps=$(f "$s" cpu)
 case $caps in
@@ -367,9 +367,9 @@ fi
 echo
 echo "g) $soak minutes in the background"
 if [ "$soak" -le 0 ]; then
-    manual "g) the background soak (the 1.0 hour) was not run: --soak 60, or all.sh --long"
+    manual lifecycle/g "the background soak (the 1.0 hour) was not run: --soak 60, or all.sh --long"
 elif [ "$guest" = 1 ]; then
-    manual "g) the background soak needs adb (the app's status): run it from a computer"
+    manual lifecycle/g "the background soak needs adb (the app's status): run it from a computer"
 else
     start_desktop; sleep 5
     to_background
@@ -403,7 +403,7 @@ fi
 echo
 echo "h) the injection service comes back by itself"
 if [ "$guest" = 1 ]; then
-    manual "h) an APK update must not cost the desktop: needs adb (kill xdesx_shell, pidof) - run it from a computer"
+    manual lifecycle/h "an APK update must not cost the desktop: needs adb (kill xdesx_shell, pidof) - run it from a computer"
 elif ! shell pidof xdesx_shell >/dev/null 2>&1; then
     note "h) no injection service is running (a Shizuku phone, or one whose wireless debugging was never paired): nothing to kill"
 else
@@ -444,7 +444,7 @@ fi
 echo
 echo "i) a stop ends every process of the session"
 if [ "$guest" = 1 ]; then
-    manual "i) a stop ends every process of the session: needs adb (the stop, the app's process table) - run it from a computer"
+    manual lifecycle/i "a stop ends every process of the session: needs adb (the stop, the app's process table) - run it from a computer"
 else
     start_desktop; sleep 5
     uid=$(app_uid)

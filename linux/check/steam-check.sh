@@ -156,8 +156,8 @@ else
     note "no display in this shell: the RandR question is asked in the desktop terminal"
 fi
 
-manual "a game runs: log in, install one library game, play a minute, exit, and Steam's tray and menus draw"
-manual "Steam's update window and its first-run dialogs open on the desktop (a human)"
+manual steam/game "a game runs: log in, install one library game, play a minute, exit, and Steam's tray and menus draw"
+manual steam/dialogs "Steam's update window and its first-run dialogs open on the desktop (a human)"
 
 echo
 if [ "$failures" -eq 0 ]; then

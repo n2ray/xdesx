@@ -5,14 +5,37 @@ only a human (or adb from a computer) can judge, and exits non-zero on FAIL.
 
 - `all.sh` — the gate. It installs the test tools its areas need (one list at the top, apt, recorded in
   `~/.xdesk-test-pkgs`), stops if a tool is still missing, makes the video areas' test assets (`~/cbt/v.mp4`,
-  `~/cbt/t.html`), then runs every area under a timeout and prints one table: check / PASS, FAIL or MANUAL / the first
-  FAIL line. The full log is `~/xdesk-gate-<time>.log`. `--long` adds audio's ten-minute load test and lifecycle's
-  one-hour soak; `XDESK_CHECK_TIMEOUT` is the seconds one area gets (400 by default, 1800 with `--long`).
+  `~/cbt/t.html`), then runs every area under a timeout and prints one table: check / PASS, FAIL, MANUAL, SIGNED or
+  READ / the first FAIL line. The full log is `~/xdesk-gate-<time>.log`. `--long` adds audio's ten-minute load test
+  and lifecycle's one-hour soak; `XDESK_CHECK_TIMEOUT` is the seconds one area gets (400 by default, 1800 with
+  `--long`).
+- `host.sh` — the same gate's adb side, run from the computer the phone is on. Where `all.sh` runs in the desktop's
+  terminal (and cannot reach adb), `host.sh` runs the items that need the phone: lifecycle a-i, the panel's published
+  ends, the notification listener and the battery, the input bridge's log lines, the install and the Mac session. It
+  prints `PASS`/`FAIL`/`NOTE`/`MANUAL` per item, with the item's key as the first word, and writes what it read into
+  `~/.config/xdesk/host-report` (and, over ssh, into the guest where the gate runs).
 
-Exit status: `0` every area held and nothing is left to a human; `1` an area failed (or the tools did, before any area
-ran); `3` every automated assertion held but something is still unverified — a MANUAL item (a picture's colour, sound
-by ear, a monitor that was not plugged in, the other session kind, a Mac at the other end, an APK install). Treat 3 as
-"not green yet", never as a pass: a gate that passes without testing is no gate.
+## What a MANUAL item is worth
+
+Every `MANUAL` line carries the key of its item as its first word — `MANUAL corners/ends …`, `MANUAL lifecycle/g …` —
+and two files answer it, both for one beta (`--beta`, or `XDESK_BETA`):
+
+- `~/.config/xdesk/host-report` — `<key> PASS|FAIL|NOTE <date> <beta>`, written by `host.sh`. A `PASS` shows the item
+  as **READ** in the table, a `FAIL` stops the area, a `NOTE` (read, but inconclusive) leaves the item a human's.
+- `~/.config/xdesk/gate-signoff` — `<area> <item-key> <date> <beta>`, written by the owner after looking. That item
+  shows as **SIGNED**. A failed read is never signed away: `FAIL` wins over a signature.
+
+The key is the only thing that ties the three together (`MANUAL lifecycle/g` is `lifecycle g <date> <beta>` in the
+sign-off file), and `verdicts.sh` is the one place that knows both formats — `all.sh` and `host.sh` source it.
+
+A line names the version it was written for, so a new beta needs the items whose area changed judged again, and the
+old lines stay in the file as the record of what was judged when. Without a beta neither file is counted and every
+MANUAL item stays one; the gate's closing summary prints how many lines name another beta.
+
+Exit status: `0` every area held and every MANUAL item is signed or read; `1` an area failed (or the tools did, before
+any area ran); `3` every automated assertion held but some items are still unsaid — a picture's colour, sound by ear, a
+monitor that was not plugged in, the other session kind, a Mac at the other end. Treat 3 as "not green yet", never as a
+pass: a gate that passes without testing is no gate.
 
 What the areas assert, and the two rules they follow:
 
@@ -22,16 +45,47 @@ What the areas assert, and the two rules they follow:
 
 The areas are `browsers-check.sh`, `media-check.sh`, `display-check.sh`, `../hwvideo/phone-check.sh`, `network-check.sh`,
 `storage-check.sh`, `input-check.sh`, `devices-check.sh`, `corners-check.sh`, `burrow-check.sh`, `audio-check.sh`,
-`lifecycle-check.sh`, `steam-check.sh` and `steamui-check.sh`. `install-check.sh` and `macshare-check.sh` need adb and an APK or a Mac, so the
-gate lists them as MANUAL; run them by hand where they apply. `check-need.sh` compares the app's NEED with xdesk-core
-(also in CI), and `xprobe.py` is the probe the input and device checks share.
+`lifecycle-check.sh`, `steam-check.sh` and `steamui-check.sh`. `install-check.sh` and `macshare-check.sh` need adb and an
+APK or a Mac, so the gate lists them as MANUAL and `host.sh` runs them (`--install`, `--macshare`).
+`check-need.sh` compares the app's NEED with xdesk-core (also in CI), and `xprobe.py` is the probe the input and device
+checks share.
+
+## host.sh
+
+```
+linux/check/host.sh                    # the reads, and lifecycle a-i on the phone
+linux/check/host.sh --soak 60          # and lifecycle g: an hour in the background
+linux/check/host.sh --install          # and install-check.sh --fresh (deletes the installed system)
+linux/check/host.sh --macshare         # and macshare-check.sh (a human drives the Mac meanwhile)
+XDESK_SERIAL=192.168.1.9:5555 linux/check/host.sh
+```
+
+It reads only (`dumpsys`, `logcat`, `pidof`, `ps`, `settings get`, `device_config get`), and changes nothing on the
+phone — except the items about the app's own processes, which start, home, sleep, kill, stop and relaunch xdesx, as
+`lifecycle-check.sh` says in its own header. `--install` is the one exception and is therefore never the default: it
+uninstalls the app and the system.
+
+The report reaches the guest with `adb forward tcp:18223 tcp:8223` (made by the script) and `ssh` as
+`xdesk@127.0.0.1` with `XDESK_SSH_KEY` (default `~/.ssh/xdesk-guest`); `XDESK_SSH` and `XDESK_SSH_USER` name another
+address and login. Without a key the report is still written here and the exact `ssh` line to copy it prints.
+
+The beta the report is for is the app's own `versionName` (or `--beta`). Then, in the desktop's terminal:
+
+```
+linux/check/all.sh --beta 0.3.8-beta.46
+```
+
+The `MANUAL` items whose key the report answers show as READ, and what is left is a human's: a picture's colour, a
+sound by ear, a gesture, a screencap's corners, the soak, a plugged-in monitor. Those are signed in
+`~/.config/xdesk/gate-signoff`, and the gate exits 0 once every one of them is signed or read.
 
 `corners-check.sh` reads the panel's state, so it asserts the two links between Android's rounded corners and the
-panel's ends (published, and 0 off the phone's own screen); whether the icons actually clear the corners is a MANUAL
-screencap item - the margin is applied inside the panel plugin, which the guest cannot see.
+panel's ends (published, and 0 off the phone's own screen); the ends themselves are the app's own log line
+(`corners/ends`, read by `host.sh`), and whether the icons actually clear the corners is `corners/icons` — a screencap
+the margin is applied inside the panel plugin for, which the guest cannot see.
 
 `media-check.sh` is the one check whose browsers run headless: it needs no display, only the session's environment
-(`/tmp/xdesk-env`), so it says what Chrome and Firefox *see* of the phone's microphone and cameras - the Pulse source,
+(`/tmp/xdesk-env`), so it says what Chrome and Firefox *see* of the phone's microphone and cameras — the Pulse source,
 the cameras as V4L2 devices of the guest (the sysfs entries, `/dev/video0`, `v4l2-ctl` and `ffmpeg -f v4l2`), and each
 browser's own device list - over SSH as well as in the desktop.
 
