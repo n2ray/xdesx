@@ -37,17 +37,12 @@
 set -u
 
 long=0
-for arg in "$@"; do
-    case "$arg" in
-        --long) long=1 ;;
-        --beta) ;;  # parsed below, with its value
-        -h|--help) sed -n '2,/^set -u$/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
-        *) echo "unknown option $arg (see --help)" >&2; exit 2 ;;
-    esac
-done
 while [ $# -gt 0 ]; do
     case $1 in
+        --long) long=1 ;;
         --beta) XDESK_BETA=${2:-}; shift ;;
+        -h|--help) sed -n '2,/^set -u$/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) echo "unknown option $1 (see --help)" >&2; exit 2 ;;
     esac
     shift
 done
