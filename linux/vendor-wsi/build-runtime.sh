@@ -27,7 +27,7 @@ done
 cp -L /usr/lib/aarch64-linux-gnu/libwayland-server.so.0 runtime/deps/
 cp /usr/share/doc/libwayland-server0/copyright runtime/LICENSE.wayland
 tar --zstd -xf "$src/wsi-source.tar.zst" -C wsi
-(cd wsi && git apply "$src/window-system-integration.patch" "$src/compute-dispatch.patch" "$src/frame-cap.patch" "$src/vendor-extension-mask.patch")
+(cd wsi && git apply "$src/window-system-integration.patch" "$src/compute-dispatch.patch" "$src/frame-cap.patch")
 cp "$src/compute-dispatch.inc" "$src/bitfield-lower.inc" wsi/layer/
 cc -std=gnu11 -Wall -Wextra -Werror -O2 "$src/probes/vendor-present.c" -lvulkan -lX11 -o runtime/vendor-present
 cp "$src/xdesx-ahb.inc" wsi/wsi/x11/

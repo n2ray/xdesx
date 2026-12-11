@@ -13,8 +13,7 @@ Ubuntu Chrome supports VA-API hardware video decoding with the vendor renderer o
 Start from the X11-capable Window System Integration source in the DroidDeck system-vulkan-xclipse component. The tested licenses/wsi-source.tar.zst has SHA-256 `c4e12c7996672ef6e54f72ec441c12e19af107567e02ea3efffa84f6a5204d13`. From that extracted source tree:
 
 ```sh
-git apply "$XDESX_SRC/linux/vendor-wsi/window-system-integration.patch" \
-  "$XDESX_SRC/linux/vendor-wsi/vendor-extension-mask.patch"
+git apply "$XDESX_SRC/linux/vendor-wsi/window-system-integration.patch"
 cp "$XDESX_SRC/linux/vendor-wsi/xdesx-ahb.inc" wsi/x11/
 cmake -S . -B out -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DVULKAN_CXX_INCLUDE="$VULKAN_HEADERS/include" \
@@ -334,34 +333,120 @@ PASS) and minus `VK_KHR_dynamic_rendering_local_read` (unused), and it needs no 
 manifest pins `enable_environment` to the bundle's `vendor.json`, so the layer only ever runs with the vendor ICD.
 A build with the patch compiles clean (`cmake`/`ninja`, the four patches applied in order, round 114).
 
-What it costs when one of the masked features is a good idea on a later driver: the client falls back to the 2.6.2-era
-path, which is exactly the behaviour the game had when it worked. `probes/extmask-layer.c` exists so the same question
-can be asked of an already-built client without rebuilding the bundle.
+> **Round 115 withdrew that patch, and corrected this section.** Three of the claims above did not survive being
+> measured:
+>
+> * the "170 extensions" figure was the ICD **plus this layer**: the ICD alone offers 160, and the ten that only
+>   appear with the layer are the ten presentation/swapchain extensions this layer implements itself
+>   (`VK_EXT_present_timing`, `VK_{EXT,KHR}_swapchain_maintenance1`, `VK_KHR_present_id2`, `VK_KHR_present_wait2`,
+>   `VK_KHR_present_id`, `VK_KHR_present_wait`, `VK_{EXT,KHR}_present_mode_fifo_latest_ready`,
+>   `VK_KHR_swapchain_mutable_format`). Five of the eight names the patch hid are in that group, so a layer in
+>   front of this one can hide the name but not the capability: this layer still answers their features as
+>   supported.
+> * dropping names is not hiding an extension. A client chains the feature struct of every extension it knows and
+>   asks for what the driver reported, so with only the names dropped it still requests those features; the
+>   round-114 probe measured exactly that (names gone, all seven features still `1`). A mask has to unlink the
+>   feature and property structs from `vkGetPhysicalDeviceFeatures2`, `vkGetPhysicalDeviceProperties2` and
+>   `vkCreateDevice` as well, and a fix inside this layer has to clear those features in its own query answers.
+> * the masks never proved they reached the game: the loader this desktop has (1.4.341) ignores
+>   `VK_INSTANCE_LAYERS`, and the check that was supposed to show the mask in DXVK's `Enabled extensions` list
+>   matched nothing, so every count it printed was vacuously zero.
+>
+> So the patch is out of the build until a mask step names an extension (`probes/extmask-layer.c` is the
+> instrument, `desk.sh m_*` the steps), and the round-115 section below has the measurements.
+
+What it would cost if a mask were proven and kept: the client falls back to the 2.6.2-era path for that extension,
+which is exactly the behaviour the game had when it worked. `probes/extmask-layer.c` is the instrument that asks the
+question of an already-built stack, without rebuilding the bundle.
 
 Measured on the built layer (aarch64 26.04, lavapipe as the ICD): the client sees **184** device extensions without the
 layer and **180** with it, and `comm` of the two lists is exactly the four names of the mask that lavapipe happens to
 advertise (`VK_EXT_border_color_swizzle`, `VK_KHR_shader_float_controls2`, `VK_EXT_swapchain_maintenance1`,
-`VK_KHR_swapchain_maintenance1`) — nothing else is added or removed. The same mechanism was measured on the phone with
-`probes/extmask-layer.c` in front of the vendor ICD: 170 → 168 for two masked names.
+`VK_KHR_swapchain_maintenance1`) — nothing else is added or removed. *(That measurement holds for what it measured —
+name filtering — but not for hiding an extension; see the correction above.)*
 
-`~/cbt/r114/desk.sh all` (~20 min, one Steam restart per step, no prompts) moves the two game-local DLLs aside for
-the whole run (restored by the last step and by the trap), then:
+`~/cbt/r114/desk.sh all` (round 114's desk, superseded by `desk.sh`) moved the two game-local DLLs aside for the whole
+run (restored by the last step and by the trap) and ran `facts`, `probe`, `ref`, `m_rest`, the four single masks,
+`k_defrag`, `k_tiler`, `ctrl262`. Its game results stand as recorded — `ref` LOST at 25 s, `m_sample`/`m_fc2`/`m_bcs`/
+`m_present`/`k_defrag`/`k_tiler` LOST, `ctrl262` ALIVE with a 2560x1600 swapchain, `m_rest` unable to create a device
+at all — but the masks it applied were name-only, and the round-115 section says what that is worth.
+
+## Hiding an extension takes its features with it, and five of the eight names are this layer's own (round 115)
+
+Round 114 ended with a mask that was never proven to load, a claim that "the driver offers 170 extensions" that
+counted this layer's own ten, and a test whose success condition (`DXVK still saw the masked names` = 0) was
+vacuously true because the grep matched nothing. Round 115 measured the mechanism itself, without the game.
+
+**The mask never loaded in round 114.** This desktop's loader is 1.4.341, and it ignores `VK_INSTANCE_LAYERS`
+(removed in 1.4); a layer has to be named in `VK_LOADER_LAYERS_ENABLE`. Measured both ways on the vendor ICD:
+`VK_INSTANCE_LAYERS` → 170 extensions, no `extmask: hiding` line, and the loader's own trace says
+`Requested layer "VK_LAYER_XDESX_extmask" failed to load`. With `VK_LOADER_LAYERS_ENABLE` → 162 for eight masked
+names, and the layer's one stderr line in the log. `desk.sh`'s masked steps now use the latter (plus
+`VK_INSTANCE_LAYERS` for older loaders inside the container), and every game step prints whether the layer's line
+reached the game.
+
+**Names are not capabilities.** `probes/mask-probe.c` is a client shaped like DXVK: it chains all seven 3.1-only
+feature structs into `vkGetPhysicalDeviceFeatures2`, creates a device asking for whatever came back, and enables
+every advertised extension.
+
+| run | extensions | the seven features | `vkCreateDevice` |
+|---|---|---|---|
+| no mask | 170 | all `1` | `VK_SUCCESS` |
+| round 114's layer, 8 names masked | 162 | **all `1`** | `VK_SUCCESS` |
+| this round's layer, 8 names masked, WSI layer on | 162 | the three ICD-owned ones `0`, the five present ones `1` | `VK_SUCCESS` |
+| this round's layer, 8 names masked, `DISABLE_WSI_LAYER=1` | 157 | all `0` | `VK_SUCCESS` |
+
+So round 114's mask removed the names and left every capability in place — a client that asks for what the driver
+reports still asks for all of it. Hiding an extension means three things, and `probes/extmask-layer.c` now does all
+three: drop the name from `vkEnumerateDeviceExtensionProperties`, unlink the extension's feature and property structs
+from `vkGetPhysicalDeviceFeatures2`, `vkGetPhysicalDeviceProperties2` (both spellings, core and `KHR`) and from
+`vkCreateDevice`'s chain, and answer the properties query as if the struct were absent.
+
+**Five of the eight names belong to this layer, not to the driver.** `desk.sh facts` prints both lists: the ICD alone
+advertises **160** device extensions, and with this layer in front of it **170** — the ten it implements itself are
+`VK_EXT_present_timing`, `VK_{EXT,KHR}_swapchain_maintenance1`, `VK_KHR_present_id`, `VK_KHR_present_id2`,
+`VK_KHR_present_wait`, `VK_KHR_present_wait2`, `VK_{EXT,KHR}_present_mode_fifo_latest_ready` and
+`VK_KHR_swapchain_mutable_format`. Five of the eight names round 114 masked are in that group. A layer in front of
+this one can hide a name but not the capability, because `populate_supported_layer_features` answers those features
+from the layer's own implementation — which is exactly what the third row above shows.
+
+**The device-creation failure of round 114's `m_rest` is not reproduced.** With eight names masked, a DXVK-shaped
+client that requests `VK_KHR_shader_float_controls2`, `VK_KHR_shader_subgroup_uniform_control_flow`,
+`VK_EXT_border_color_swizzle`, `VK_EXT_present_timing`, `VK_KHR_present_id2`, `VK_KHR_present_wait2` and
+`VK_EXT_swapchain_maintenance1` as `VK_TRUE` creates a device on this driver (rows 2 and 3). The r114 failure needs
+something DXVK does beyond that (its full request set, its queue families), and it stays an open question; what is
+certain is that the mask that produced it was not hiding anything.
+
+**The vendor-layer patch is withdrawn.** `vendor-extension-mask.patch` dropped names only, so in this stack it would
+have shipped the second row of that table: every client told an extension is absent while the layer keeps reporting
+its features as supported, for eight extensions and without a proven trigger. Its removal is one line in
+`build-runtime.sh`. A fix inside this layer has to do the same three things the probe does — the name filter it
+already had, plus clearing the masked features in its own `populate_supported_layer_features`/`post_query` answers,
+plus unlinking the structs in `wsi_layer_vkCreateDevice` the way `clear_unsupported_polygon_mode` already does for
+one Mali feature. That is worth writing when a desk step names an extension, and not before.
+
+**`desk.sh` (this round's desk, ~15 min, one Steam restart per step, no prompts)** moves the two game-local DLLs
+aside for the whole run (restored by `ctrl262` and by the trap), and:
 
 | step | question |
 |---|---|
-| `facts` | the session, the two DXVKs, the driver's 170 extensions and which of them 3.1 newly uses |
-| `probe` | the headless MSAA probe, three variants — the extension alone |
-| `ref` | 3.1.1, nothing masked — should LOST at ~20 s with 0 % paint |
-| `m_rest` | every 3.1-only name masked. ALIVE ⇒ an extension is the cause and the four steps below name it; LOST ⇒ none is, and the two switches plus the new compiler are what is left |
-| `m_sample` / `m_fc2` / `m_bcs` / `m_present` | `VK_EXT_sample_locations` / the two shader-compilation extensions / `VK_EXT_border_color_swizzle` / the present-path set, one at a time |
-| `k_defrag` / `k_tiler` | DXVK's 2.7 resource eviction / 3.1's tiler render-area restriction, by `DXVK_CONFIG` |
-| `ctrl262` | the two DLLs back: 2.6.2, the control that must be ALIVE and painted |
+| `facts` | the session, both DXVKs, the extension lists (ICD alone vs ICD+layer), and who offers each 3.1-only name |
+| `verify` | the three rows above, headless — the mask layer's own correctness, before 15 minutes of game steps |
+| `ref` | 3.1.1, nothing masked — should be LOST at ~20 s |
+| `m_all` | all eight names masked. ALIVE ⇒ an extension is the trigger and the next round bisects it; LOST ⇒ none is |
+| `m_suc` / `m_swm` | `VK_KHR_shader_subgroup_uniform_control_flow` alone; both `swapchain_maintenance1` names alone |
+| `m_sample` / `m_fc2` / `m_bcs` | the round-114 singles, now with a mask that loads |
+| `k_layout` | `DXVK_CONFIG="dxvk.enableUnifiedImageLayouts = False"` — 3.x's image-layout model (it also changes the opportunistic paths a driver without `VK_KHR_unified_image_layouts` takes) |
+| `k_comp` | `dxvk.numCompilerThreads = 1;d3d11.maxFeatureLevel = 11_0` — 3.x's new (dxbc-spirv) compiler |
+| `k_lat` | `dxvk.latencySleep = False` — 3.x's frame-pacing sleep |
+| `k_debug` | `DXVK_LOG_LEVEL=debug`: the last 400 kB before the loss is kept as `<step>.tail.txt` |
+| `ctrl262` | the two DLLs back: 2.6.2, the control that must be ALIVE with a 2560x1600 swapchain |
 
-Each game step is judged by LOST/ALIVE *and* by the title screen's non-black share, and each masked step records
-whether DXVK still saw the masked names in its own `Enabled extensions` list — the only proof that a mask reached the
-process inside Steam's container. If `m_rest` is ALIVE and one of the four masks is too, that one extension is the
-answer, the shipped list shrinks to it, and the round is closed; if `m_rest` is LOST, no mask can fix this and the
-next step is DXVK's new shader compiler, which no layer can mask.
+A step is judged from DXVK's own log — `VK_ERROR_DEVICE_LOST`, the swapchain's buffer size out of
+`Presenter: Actual swapchain properties`, and `InitializeEngineGraphics failed` for a device that was refused (that
+one is not a loss, and round 114 scored it ALIVE), plus the title screen's non-black share. `desk.sh all` runs
+`facts`, `verify`, `ref`, `m_all`, and only if `m_all` is not healthy the three remaining masks and the four switches,
+then `ctrl262`.
 
 ## What differs for the game since it worked, and the two questions that separate it (round 110)
 
