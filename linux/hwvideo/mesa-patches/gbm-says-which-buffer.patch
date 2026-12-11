@@ -1,0 +1,49 @@
+diff --git a/src/gbm/backends/dri/gbm_dri.c b/src/gbm/backends/dri/gbm_dri.c
+index 49215d3d..90a7995b 100644
+--- a/src/gbm/backends/dri/gbm_dri.c
++++ b/src/gbm/backends/dri/gbm_dri.c
+@@ -48,6 +48,7 @@
+ #include "kopper_interface.h"
+ #include "loader.h"
+ #include "util/u_debug.h"
++#include "util/log.h"
+ #include "util/macros.h"
+ #include "dri_util.h"
+ #include "pipe/p_screen.h"
+@@ -465,11 +466,18 @@ gbm_dri_bo_get_fd(struct gbm_bo *_bo)
+    struct gbm_dri_bo *bo = gbm_dri_bo(_bo);
+    int fd;
+ 
+-   if (bo->image == NULL)
++   if (bo->image == NULL) {
++      /* A dumb buffer: there is no dma-buf behind it, and no kernel call failed either. Leave a
++       * reason of our own, so a client that prints strerror(errno) does not print whatever the
++       * call before it left there. */
++      errno = ENOSYS;
+       return -1;
++   }
+ 
+-   if (!dri2_query_image(bo->image, __DRI_IMAGE_ATTRIB_FD, &fd))
++   if (!dri2_query_image(bo->image, __DRI_IMAGE_ATTRIB_FD, &fd)) {
++      errno = EIO;
+       return -1;
++   }
+ 
+    return fd;
+ }
+@@ -922,8 +930,14 @@ gbm_dri_bo_create(struct gbm_device *gbm,
+       fprintf(stderr, "gbm NV12 create usage=%#x export=%d modifiers=%p count=%u\n",
+               usage, dri->has_dmabuf_export, (const void *) modifiers, count);
+ 
+-   if (usage & GBM_BO_USE_WRITE || !dri->has_dmabuf_export)
++   if (usage & GBM_BO_USE_WRITE || !dri->has_dmabuf_export) {
++      /* A shareable buffer needs the driver's dma-buf export; without it only a dumb buffer is left,
++       * and a dumb buffer has no fd to hand on (and needs an ioctl a virtual DRM node may not have).
++       * Once per process, because a compositor asks for one of these every frame. */
++      mesa_logw_once("gbm: no shareable buffer here (%s): the buffer that is allocated has no dma-buf",
++                     (usage & GBM_BO_USE_WRITE) ? "GBM_BO_USE_WRITE" : "the driver exports no dma-buf");
+       return create_dumb(gbm, width, height, format, usage);
++   }
+ 
+    bo = calloc(1, sizeof *bo);
+    if (bo == NULL)
