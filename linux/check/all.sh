@@ -4,16 +4,16 @@
 #   linux/check/all.sh                 # the gate: the test tools are installed first, then every area, one table
 #   linux/check/all.sh --long          # and audio's ten-minute load test and lifecycle's one-hour soak
 #   linux/check/all.sh --beta 0.3.8-beta.46   # count what host.sh read on the phone, and the owner's sign-offs
-#   XDESK_CHECK_TIMEOUT=900 linux/check/all.sh   # seconds per area (400 by default, 1800 with --long)
+#   XDESX_CHECK_TIMEOUT=900 linux/check/all.sh   # seconds per area (400 by default, 1800 with --long)
 #
 # The areas, in this order: the two browsers headless, the microphone and the cameras as the browsers see them, the
 # display, the phone's video decode, the network, storage, input, devices, windows (a fullscreen client that draws its
 # own frame), Burrow, audio, the lifecycle's guest-side items, and Steam. Each area is the check script that owns it, run
-# the way it runs by hand, under a timeout; its output is printed as it comes and kept in full in ~/xdesk-gate-<time>.log.
+# the way it runs by hand, under a timeout; its output is printed as it comes and kept in full in ~/xdesx-gate-<time>.log.
 #
 # A verdict is worth something only when every assertion actually ran, so:
 #   - the test tools the areas need are installed here, from one list (apt; what was installed is appended to
-#     ~/.xdesk-test-pkgs). A tool still missing after that - or one that is a property of the image under test (Chrome,
+#     ~/.xdesx-test-pkgs). A tool still missing after that - or one that is a property of the image under test (Chrome,
 #     Firefox, ip, ss, the portal) - stops the gate: no area is run on a phone where it would only print NOTEs.
 #   - an area that printed no PASS at all is a FAIL ("nothing was asserted"), and so is a timeout.
 #   - what only a human can judge (a picture's colour, sound by ear, a gesture) is printed by the area as a MANUAL
@@ -21,11 +21,11 @@
 #
 # Every MANUAL line carries the key of its item (its first word: `MANUAL corners/ends …`), and an item this run could
 # not assert is answered by one of two files:
-#   - the computer's own reads: linux/check/host.sh runs the adb side and writes ~/.config/xdesk/host-report; an item
+#   - the computer's own reads: linux/check/host.sh runs the adb side and writes ~/.config/xdesx/host-report; an item
 #     it read as PASS shows as READ here, a FAIL stops the area.
-#   - the owner's judgement: ~/.config/xdesk/gate-signoff, one `<area> <item-key> <date> <beta>` per line; that item
+#   - the owner's judgement: ~/.config/xdesx/gate-signoff, one `<area> <item-key> <date> <beta>` per line; that item
 #     shows as SIGNED.
-# Both are for one beta (--beta, or XDESK_BETA), so a new build needs its changed items judged again and the lines of
+# Both are for one beta (--beta, or XDESX_BETA), so a new build needs its changed items judged again and the lines of
 # the old one stay as the record. Without a beta neither file is counted, and every MANUAL item stays one.
 #
 # Exit: 0 every area held and every MANUAL item is signed or read; 1 a FAIL (or the tools, before any area ran); 3 the
@@ -40,7 +40,7 @@ long=0
 while [ $# -gt 0 ]; do
     case $1 in
         --long) long=1 ;;
-        --beta) XDESK_BETA=${2:-}; shift ;;
+        --beta) XDESX_BETA=${2:-}; shift ;;
         -h|--help) sed -n '2,/^set -u$/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown option $1 (see --help)" >&2; exit 2 ;;
     esac
@@ -49,9 +49,9 @@ done
 
 root=$(cd "$(dirname "$0")/.." && pwd)   # linux/: the checks run from here, as they do by hand
 . "$root/check/verdicts.sh"              # the two files a MANUAL item is answered from, and how
-limit=${XDESK_CHECK_TIMEOUT:-400}
-[ "$long" = 1 ] && [ -z "${XDESK_CHECK_TIMEOUT:-}" ] && limit=1800
-log=$HOME/xdesk-gate-$(date +%Y%m%d-%H%M%S).log
+limit=${XDESX_CHECK_TIMEOUT:-400}
+[ "$long" = 1 ] && [ -z "${XDESX_CHECK_TIMEOUT:-}" ] && limit=1800
+log=$HOME/xdesx-gate-$(date +%Y%m%d-%H%M%S).log
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 rows=()
 fails=0
@@ -60,7 +60,7 @@ unverified=()      # "<key><TAB><text>" per item, for the closing list
 
 # Every check turns its own "tool missing" into a FAIL when this is set: a check that skips its own assertion proves
 # nothing, and the suite has installed what it needs before the first area starts.
-export XDESK_CHECK_GATE=1
+export XDESX_CHECK_GATE=1
 
 say() { printf '%s\n' "$@" | tee -a "$log"; }
 
@@ -85,9 +85,9 @@ wants="v4l2-ctl ffmpeg vainfo mpv vlc es2_info eglinfo glxinfo vulkaninfo pactl 
 
 as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo -n "$@"; fi; }
 
-echo "xdesk 1.0 gate, $(date)" | tee "$log"
+echo "xdesx 1.0 gate, $(date)" | tee "$log"
 say "log: $log"
-say "beta: ${gate_beta:-none given, so $gate_host and $gate_signoff are not counted (--beta, or XDESK_BETA)}"
+say "beta: ${gate_beta:-none given, so $gate_host and $gate_signoff are not counted (--beta, or XDESX_BETA)}"
 
 todo=""
 for p in $pkgs; do dpkg -s "$p" >/dev/null 2>&1 || todo="$todo $p"; done
@@ -102,7 +102,7 @@ if [ -n "$todo" ]; then
     fi
     for p in $todo; do
         dpkg -s "$p" >/dev/null 2>&1 &&
-            printf '%s %s %s\n' "$p" "$(dpkg-query -W -f='${Version}' "$p" 2>/dev/null)" "$(date -Is)" >>"$HOME/.xdesk-test-pkgs"
+            printf '%s %s %s\n' "$p" "$(dpkg-query -W -f='${Version}' "$p" 2>/dev/null)" "$(date -Is)" >>"$HOME/.xdesx-test-pkgs"
     done
 else
     say "test tools: all present"
@@ -251,7 +251,7 @@ area audio bash check/audio-check.sh $( [ "$long" = 1 ] && echo --long )
 # The lifecycle's Android side needs adb, which the guest cannot reach: with a phone attached the gate runs the whole
 # check from here, and without one only its guest items (the rest is MANUAL, not PASS).
 if command -v adb >/dev/null 2>&1 &&
-        adb -s "${XDESK_SERIAL:-100.87.29.44:5555}" get-state >/dev/null 2>&1; then
+        adb -s "${XDESX_SERIAL:-100.87.29.44:5555}" get-state >/dev/null 2>&1; then
     # shellcheck disable=SC2046
     area lifecycle bash check/lifecycle-check.sh $( [ "$long" = 1 ] && echo "--soak 60" )
 else
@@ -288,7 +288,7 @@ if [ "${#unverified[@]}" -gt 0 ]; then
     else
         say "  the adb side of these: linux/check/host.sh (from the computer with the phone)"
         say "  what only you could judge: one <area> <item-key> <date> <beta> per line in $gate_signoff"
-        say "  neither file counts without a beta: rerun with --beta <version> (or XDESK_BETA)."
+        say "  neither file counts without a beta: rerun with --beta <version> (or XDESX_BETA)."
     fi
     say ""
     say "  Not a 1.0 verdict yet."

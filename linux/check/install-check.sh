@@ -4,12 +4,12 @@
 # From a machine with adb (the phone over Wi-Fi debugging or USB):
 #
 #   linux/check/install-check.sh                   # what is installed now: core, dpkg, Mesa, home, image (read-only)
-#   linux/check/install-check.sh --need            # this tree's NEED against the published xdesk-core (network)
+#   linux/check/install-check.sh --need            # this tree's NEED against the published xdesx-core (network)
 #   APK=… linux/check/install-check.sh --fresh     # uninstall, install the APK, install the system, a running desktop
 #   linux/check/install-check.sh --resume          # clear the image, start a download, kill the app, relaunch, resume
-#   linux/check/install-check.sh --update          # xdesk-update twice: the second says up-to-date and changes nothing
+#   linux/check/install-check.sh --update          # xdesx-update twice: the second says up-to-date and changes nothing
 #   linux/check/install-check.sh --interrupt       # kill the app mid-update: dpkg must be clean at the next start
-#   linux/check/install-check.sh --reset           # reset == a fresh install, with /home/xdesk kept
+#   linux/check/install-check.sh --reset           # reset == a fresh install, with /home/xdesx kept
 #   linux/check/install-check.sh --offline         # with no network: a distinct refusal; online it then completes
 #
 # Everything but the three read-only items changes the phone: --fresh deletes the installed system and the home
@@ -17,14 +17,14 @@
 # (Background.java, linux/check/lifecycle-check.sh item b).
 set -u
 
-serial=${XDESK_SERIAL:-100.87.29.44:5555}
+serial=${XDESX_SERIAL:-100.87.29.44:5555}
 pkg=io.github.n2ray.xdesx
-action=io.github.n2ray.xdesk.BUILTIN_LINUX
+action=io.github.n2ray.xdesx.BUILTIN_LINUX
 activity=$pkg/com.termux.x11.XdesxActivity
 here=$(cd "$(dirname "$0")" && pwd)
 tree=$(cd "$here/../.." && pwd)
 apk=${APK:-}
-timeout_s=${XDESK_INSTALL_TIMEOUT:-900}
+timeout_s=${XDESX_INSTALL_TIMEOUT:-900}
 
 fresh=0 resume=0 update=0 interrupt=0 reset=0 offline=0 need=0
 for arg in "$@"; do
@@ -53,7 +53,7 @@ adbx() { adb -s "$serial" "$@"; }
 shell() { adb -s "$serial" shell "$@" 2>/dev/null; }
 
 if ! command -v adb >/dev/null 2>&1 || ! adbx get-state >/dev/null 2>&1; then
-    echo "No phone at $serial (XDESK_SERIAL, adb devices)" >&2
+    echo "No phone at $serial (XDESX_SERIAL, adb devices)" >&2
     exit 2
 fi
 
@@ -69,7 +69,7 @@ status() {
     return 1
 }
 f() { printf '%s\n' "$1" | tr ' ' '\n' | sed -n "s/^$2=//p" | head -1; }
-xlog() { shell cat "/sdcard/Android/data/$pkg/files/logs/xdesk.log" 2>/dev/null | tail -"${1:-40}" | tr -d '\r'; }
+xlog() { shell cat "/sdcard/Android/data/$pkg/files/logs/xdesx.log" 2>/dev/null | tail -"${1:-40}" | tr -d '\r'; }
 cmd() { shell am broadcast -a "$action" --es cmd "$@" >/dev/null; }
 
 # The receiver lives in the app process: a dead app answers nothing, so start it first (and give it time)
@@ -94,18 +94,18 @@ wait_field() {
     return 1
 }
 
-if [ ! -r "$tree/lorie-app/src/main/assets/linux/xdesk-update" ]; then
+if [ ! -r "$tree/lorie-app/src/main/assets/linux/xdesx-update" ]; then
     echo "not a tree: $tree" >&2; exit 2
 fi
-need_version=$(sed -n 's/^NEED=\([0-9][0-9]*\).*/\1/p' "$tree/lorie-app/src/main/assets/linux/xdesk-update" | head -1)
+need_version=$(sed -n 's/^NEED=\([0-9][0-9]*\).*/\1/p' "$tree/lorie-app/src/main/assets/linux/xdesx-update" | head -1)
 
-echo "XDesk install check — $serial, this tree needs xdesk-core $need_version"
+echo "xdesx install check — $serial, this tree needs xdesx-core $need_version"
 
 # ---- 0) NEED against what exists (the skew that shipped once) -------------------------------------------------
 if [ "$need" = 1 ] || [ "$fresh" = 1 ]; then
     echo
     echo "0) the app's NEED against the repository"
-    if sh "$here/check-need.sh" --published; then pass "0) NEED ≤ the published xdesk-core"
+    if sh "$here/check-need.sh" --published; then pass "0) NEED ≤ the published xdesx-core"
     else
         rc=$?
         if [ $rc -eq 1 ]; then fail "0) the repository is behind the app: a fresh install would stop at the core step"
@@ -129,19 +129,19 @@ else
         pass "1) dpkg is coherent: no half-configured package, no journal left (dpkg --audit would be empty)"
     else
         fail "1) dpkg is not coherent: $bad package(s) not install-ok, $journal journal file(s) in /var/lib/dpkg/updates"
-        note "1) the next start runs xdesk-repair; if it stays dirty: cmd=repair, then read files/logs/update.log"
+        note "1) the next start runs xdesx-repair; if it stays dirty: cmd=repair, then read files/logs/update.log"
     fi
     if [ -n "$core" ] && [ "$core" != "-" ] && [ "$core" -ge "$need_version" ] 2>/dev/null; then
-        pass "1) xdesk-core $core is at or above the $need_version this app needs"
+        pass "1) xdesx-core $core is at or above the $need_version this app needs"
     else
-        fail "1) xdesk-core is ${core:-missing}, this app needs $need_version (a desktop without its side of the system)"
+        fail "1) xdesx-core is ${core:-missing}, this app needs $need_version (a desktop without its side of the system)"
     fi
     case $(f "$s" mesa) in
-        pinned) pass "1) exactly one Mesa, recorded in /var/lib/xdesk/gpu, and Ubuntu's pinned (/etc/apt/preferences.d/xdesk-mesa)" ;;
-        *) fail "1) /etc/apt/preferences.d/xdesk-mesa is missing: Ubuntu's Mesa is free to overwrite the pinned driver" ;;
+        pinned) pass "1) exactly one Mesa, recorded in /var/lib/xdesx/gpu, and Ubuntu's pinned (/etc/apt/preferences.d/xdesx-mesa)" ;;
+        *) fail "1) /etc/apt/preferences.d/xdesx-mesa is missing: Ubuntu's Mesa is free to overwrite the pinned driver" ;;
     esac
     case $(f "$s" gpu) in
-        -) fail "1) no GPU driver recorded: xdesk-gpu has not run" ;;
+        -) fail "1) no GPU driver recorded: xdesx-gpu has not run" ;;
         *) pass "1) the driver in use is recorded: $(f "$s" gpu)" ;;
     esac
 fi
@@ -187,7 +187,7 @@ if [ "$fresh" = 1 ]; then
             s=$(status)
             [ "$(f "$s" desktop)" = 1 ] && pass "2) the whole desktop runs (xfce4-panel)"
             [ "$(f "$s" dpkg_bad)" = 0 ] && pass "2) dpkg is clean after the install"
-            case $(f "$s" gpu) in -) note "2) no GPU driver recorded yet (xdesk-gpu runs on the first start)" ;; esac
+            case $(f "$s" gpu) in -) note "2) no GPU driver recorded yet (xdesx-gpu runs on the first start)" ;; esac
         elif [ -z "${ok:-}" ]; then
             fail "2) no running desktop ${timeout_s}s after the install"
             xlog 25 | evidence
@@ -248,10 +248,10 @@ if [ "$offline" = 1 ]; then
     note "4) the phone's network is back on: run --fresh to finish the install online"
 fi
 
-# ---- 5) xdesk-update twice ------------------------------------------------------------------------------------
+# ---- 5) xdesx-update twice ------------------------------------------------------------------------------------
 if [ "$update" = 1 ]; then
     echo
-    echo "5) xdesk-update, twice"
+    echo "5) xdesx-update, twice"
     for run in 1 2; do
         adbx logcat -c >/dev/null 2>&1
         cmd update
@@ -264,11 +264,11 @@ if [ "$update" = 1 ]; then
         if [ -z "$line" ]; then fail "5) run $run: no answer from the update"; continue; fi
         echo "     run $run: $line" | evidence
         if echo "$line" | grep -q "exit=0"; then
-            pass "5) run $run: exit 0, $(echo "$line" | sed -n 's/.*found=\([^ ]*\).*/xdesk-core \1/p')"
+            pass "5) run $run: exit 0, $(echo "$line" | sed -n 's/.*found=\([^ ]*\).*/xdesx-core \1/p')"
         else
             fail "5) run $run: $(echo "$line" | sed 's/.*exit=\([^ ]*\).*/exit \1/')"
         fi
-        [ "$run" = 2 ] && xlog 12 | grep "xdesk-update" | evidence
+        [ "$run" = 2 ] && xlog 12 | grep "xdesx-update" | evidence
     done
     s=$(status)
     [ "$(f "$s" dpkg_bad)" = 0 ] && pass "5) dpkg is still clean after both runs"
@@ -283,12 +283,12 @@ if [ "$interrupt" = 1 ]; then
     cmd update
     sleep 8
     shell am force-stop "$pkg" >/dev/null 2>&1
-    note "6) force-stopped during xdesk-update (dpkg was writing, or was about to)"
+    note "6) force-stopped during xdesx-update (dpkg was writing, or was about to)"
     shell am start -n "$activity" >/dev/null
     sleep 20
     s=$(status)
     if [ "$(f "$s" installed)" = 1 ] && [ "$(f "$s" dpkg_bad)" = 0 ] && [ "$(f "$s" dpkg_journal)" = 0 ]; then
-        pass "6) after the relaunch dpkg is coherent (xdesk-repair finished what the kill cut off)"
+        pass "6) after the relaunch dpkg is coherent (xdesx-repair finished what the kill cut off)"
     elif [ "$(f "$s" installed)" != 1 ]; then
         note "6) nothing installed to test on"
     else
@@ -300,7 +300,7 @@ fi
 # ---- 7) a reset is a fresh install, home kept -----------------------------------------------------------------
 if [ "$reset" = 1 ]; then
     echo
-    echo "7) reset == fresh, /home/xdesk kept"
+    echo "7) reset == fresh, /home/xdesx kept"
     s=$(status)
     home0=$(f "$s" home); pkgs0=$(f "$s" pkgs)
     cmd stop; sleep 4
@@ -319,10 +319,10 @@ if [ "$reset" = 1 ]; then
         fail "7) the reset did not finish: $(f "$(status)" error)"
     else
         s=$(status)
-        pass "7) reset finished: $(f "$s" pkgs) packages, xdesk-core $(f "$s" core), driver $(f "$s" gpu)"
+        pass "7) reset finished: $(f "$s" pkgs) packages, xdesx-core $(f "$s" core), driver $(f "$s" gpu)"
         [ "$(f "$s" dpkg_bad)" = 0 ] && pass "7) dpkg is clean after the reset"
         if [ "$(f "$s" home)" = "$home0" ]; then
-            pass "7) /home/xdesk is the same as before ($home0 entries)"
+            pass "7) /home/xdesx is the same as before ($home0 entries)"
         else
             fail "7) the home changed: $home0 → $(f "$s" home) entries (a reset keeps it)"
         fi

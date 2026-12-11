@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stand-in for XDesk (the app) on a machine without a phone: consumes the guest's sound device at 48 kHz against the
+"""Stand-in for xdesx (the app) on a machine without a phone: consumes the guest's sound device at 48 kHz against the
 wall clock, the way AudioTrack consumes against the DAC, and feeds the microphone socket when asked.
 
 It speaks the protocol in linux/audio/README.md. Every period it receives is written to a WAV, and lateness against
@@ -8,13 +8,13 @@ one thing the device must not do.
 
     python3 fake-audio.py --seconds 10 --out /tmp/received.wav [--latency 25000] [--trace]
 
-In an isolated PipeWire (its own runtime dir, so XDesk's real graph is not touched):
+In an isolated PipeWire (its own runtime dir, so xdesx's real graph is not touched):
 
     export XDG_RUNTIME_DIR=/tmp/fake-audio-rt; mkdir -p $XDG_RUNTIME_DIR; chmod 700 $XDG_RUNTIME_DIR
     pipewire & wireplumber &
-    ./xdesk-audiod &
+    ./xdesx-audiod &
     python3 fake-audio.py --seconds 10 --out /tmp/received.wav &
-    pw-play -v /tmp/tone.wav        # or paplay, or mpv: any client of the "xdesk" sink
+    pw-play -v /tmp/tone.wav        # or paplay, or mpv: any client of the "xdesx" sink
 """
 import argparse
 import math
@@ -29,8 +29,8 @@ import wave
 MSG_HELLO, MSG_PCM, MSG_MIC, MSG_BYE = 1, 2, 3, 4
 MSG_CREDIT, MSG_LAT, MSG_RESET, MSG_ROUTE = 1, 2, 3, 4
 
-AUDIO_SOCK = "/tmp/xdesk-audio.sock"
-MIC_SOCK = "/tmp/xdesk-mic.sock"
+AUDIO_SOCK = "/tmp/xdesx-audio.sock"
+MIC_SOCK = "/tmp/xdesx-mic.sock"
 
 
 class App:
@@ -124,7 +124,7 @@ class App:
     def run(self):
         t0 = time.monotonic()
         if not self.connect_audio(t0 + 10):
-            print("no sound device: is xdesk-audiod running?", file=sys.stderr)
+            print("no sound device: is xdesx-audiod running?", file=sys.stderr)
             return 2
         kind, n, hello = self.recv_msg()
         if kind != MSG_HELLO:

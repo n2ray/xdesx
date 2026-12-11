@@ -18,7 +18,7 @@ note() { printf 'NOTE  %s\n' "$*"; notes=$((notes + 1)); }
 manual() { printf 'MANUAL %s\n' "$*"; }
 group() { printf '\n-- %s\n' "$*"; }
 
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/xdesk-storage-check.XXXXXX") || exit 1
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/xdesx-storage-check.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
 # Free bytes of the filesystem @1 is on (statfs passes through Burrow, so the number is the phone's).
@@ -27,16 +27,16 @@ free_bytes() { df -B1 --output=avail "$1" 2>/dev/null | tail -1 | tr -d ' '; }
 group "a) the three volumes"
 for dir in "$HOME" /mnt/xdesx; do
     if [ ! -d "$dir" ]; then bad "$dir is missing"; continue; fi
-    if touch "$dir/.xdesk-check-write" 2>/dev/null; then
-        rm -f "$dir/.xdesk-check-write"
+    if touch "$dir/.xdesx-check-write" 2>/dev/null; then
+        rm -f "$dir/.xdesx-check-write"
         ok "$dir exists and is writable"
     else
         bad "$dir exists but is not writable"
     fi
 done
 if [ -d /mnt/phone ]; then
-    if touch /mnt/phone/.xdesk-check-write 2>/dev/null; then
-        rm -f /mnt/phone/.xdesk-check-write
+    if touch /mnt/phone/.xdesx-check-write 2>/dev/null; then
+        rm -f /mnt/phone/.xdesx-check-write
         ok "/mnt/phone is bound (All files access granted) and writable"
     else
         bad "/mnt/phone is bound but not writable"
@@ -62,12 +62,12 @@ f="$tmp/roundtrip.bin"
 head -c 33554432 /dev/urandom >"$f" 2>/dev/null
 sum=$(sha256sum "$f" | cut -d' ' -f1)
 before=$(free_bytes /mnt/xdesx)
-if cp "$f" /mnt/xdesx/.xdesk-check.bin 2>/dev/null; then
+if cp "$f" /mnt/xdesx/.xdesx-check.bin 2>/dev/null; then
     sync
-    other=$(sha256sum /mnt/xdesx/.xdesk-check.bin | cut -d' ' -f1)
+    other=$(sha256sum /mnt/xdesx/.xdesx-check.bin | cut -d' ' -f1)
     [ "$sum" = "$other" ] && ok "32 MB written with fsync+sync and read back with the same SHA-256" \
         || bad "32 MB round trip: SHA-256 differs ($sum vs $other)"
-    rm -f /mnt/xdesx/.xdesk-check.bin
+    rm -f /mnt/xdesx/.xdesx-check.bin
     after=$(free_bytes /mnt/xdesx)
     diff=$(( after - before ))
     if [ "$diff" -gt -1 ] && [ "$diff" -lt $(( 33554432 / 100 )) ]; then
@@ -124,7 +124,7 @@ group "d) what a fresh install ships, nothing more"
 if command -v python3 >/dev/null 2>&1; then
     ok "python3 runs ($(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])'))"
 else
-    bad "python3 is missing (xdesk-core's Depends carries it: xdesx's launcher runs on it)"
+    bad "python3 is missing (xdesx-core's Depends carries it: xdesx's launcher runs on it)"
 fi
 if command -v dpkg >/dev/null 2>&1; then
     v=$(dpkg -V 2>&1 | grep -v '^missing' | head -3)
@@ -145,13 +145,13 @@ fi
 note "git, python3-venv, nodejs and npm are not part of the image: the user installs the tools they want"
 
 group "e) the shared volume says what it cannot do, and the manual agrees"
-ln "$tmp/roundtrip.bin" /mnt/xdesx/.xdesk-check-link 2>"$tmp/err1" && bad "a hard link was created in /mnt/xdesx" \
+ln "$tmp/roundtrip.bin" /mnt/xdesx/.xdesx-check-link 2>"$tmp/err1" && bad "a hard link was created in /mnt/xdesx" \
     || ok "a hard link in /mnt/xdesx is refused: $(tail -1 "$tmp/err1")"
-ln -s roundtrip.bin /mnt/xdesx/.xdesk-check-sym 2>"$tmp/err2" && bad "a symlink was created in /mnt/xdesx" \
+ln -s roundtrip.bin /mnt/xdesx/.xdesx-check-sym 2>"$tmp/err2" && bad "a symlink was created in /mnt/xdesx" \
     || ok "a symlink in /mnt/xdesx is refused: $(tail -1 "$tmp/err2")"
-rm -f /mnt/xdesx/.xdesk-check-link /mnt/xdesx/.xdesk-check-sym
-if [ -r /usr/share/doc/xdesk-core/MANUAL.md ] || [ -r /etc/xdesk/MANUAL.md ]; then
-    manual=$( [ -r /etc/xdesk/MANUAL.md ] && echo /etc/xdesk/MANUAL.md || echo /usr/share/doc/xdesk-core/MANUAL.md )
+rm -f /mnt/xdesx/.xdesx-check-link /mnt/xdesx/.xdesx-check-sym
+if [ -r /usr/share/doc/xdesx-core/MANUAL.md ] || [ -r /etc/xdesx/MANUAL.md ]; then
+    manual=$( [ -r /etc/xdesx/MANUAL.md ] && echo /etc/xdesx/MANUAL.md || echo /usr/share/doc/xdesx-core/MANUAL.md )
     if grep -q '/mnt/xdesx' "$manual" && grep -q 'hard links' "$manual"; then
         ok "the manual documents the volume model (its limits included)"
     else
@@ -216,7 +216,7 @@ if command -v python3 >/dev/null 2>&1; then
 import os, sys, time
 root = sys.argv[1]
 paths = [os.path.join(root, "cbt")] if os.path.isdir(os.path.join(root, "cbt")) else [root]
-bench = os.path.join(root, ".xdesk-check-stat")
+bench = os.path.join(root, ".xdesx-check-stat")
 open(bench, "w").close()
 t = time.perf_counter()
 for _ in range(5000):
@@ -229,7 +229,7 @@ PY
     [ $? -eq 0 ] && ok "an absolute stat stays under 25 us (a path-resolution regression would show)" \
         || bad "an absolute stat is slower than 25 us: Burrow's path resolution regressed"
 else
-    bad "python3 is missing: the stat cost was not measured (xdesk-core's Depends carries it)"
+    bad "python3 is missing: the stat cost was not measured (xdesx-core's Depends carries it)"
 fi
 start=$(date +%s)
 du -s /usr >/dev/null 2>&1

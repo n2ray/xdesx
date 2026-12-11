@@ -9,10 +9,10 @@
 # Both pages are local: the check asks whether the browser renders, and a browser that fails because the phone has no
 # network has not answered that question.
 #
-# It writes nothing outside $HOME/.xdesk-check-browsers, which it makes fresh on every run. Exit 0 PASS, non-zero FAIL.
+# It writes nothing outside $HOME/.xdesx-check-browsers, which it makes fresh on every run. Exit 0 PASS, non-zero FAIL.
 set -u
 
-dir=$HOME/.xdesk-check-browsers
+dir=$HOME/.xdesx-check-browsers
 failures=0
 
 red=$(printf '\033[31m'); green=$(printf '\033[32m'); yellow=$(printf '\033[33m'); plain=$(printf '\033[0m')
@@ -23,14 +23,14 @@ note() { echo "${yellow}NOTE${plain} $*"; }
 
 rm -rf "$dir"; mkdir -p "$dir"
 cat >"$dir/page.html" <<'HTML'
-<!doctype html><meta charset=utf-8><title>xdesk check</title>
-<body style="margin:0;background:#123456"><h1 style="color:#fff;font:48px sans-serif">xdesk renders this page</h1>
+<!doctype html><meta charset=utf-8><title>xdesx check</title>
+<body style="margin:0;background:#123456"><h1 style="color:#fff;font:48px sans-serif">xdesx renders this page</h1>
 HTML
 
 chrome=/opt/google/chrome/chrome
 [ -x "$chrome" ] || chrome=$(command -v google-chrome-stable || command -v google-chrome || true)
 if [ -z "$chrome" ] || [ ! -x "$chrome" ]; then
-    fail "a) no Chrome: /opt/google/chrome/chrome and google-chrome-stable are both missing (xdesk-core installs the wrapper)"
+    fail "a) no Chrome: /opt/google/chrome/chrome and google-chrome-stable are both missing (xdesx-core installs the wrapper)"
 else
     if timeout 60 "$chrome" --headless=new --no-sandbox --user-data-dir="$dir/chrome" \
             --dump-dom "data:text/html,<p>hi</p>" 2>/dev/null | grep -q '<p>hi</p>'; then

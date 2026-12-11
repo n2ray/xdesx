@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stands in for XDesk's LinuxCamera when testing xdesk-camera without the app: announces two cameras, answers
+"""Stands in for xdesx's LinuxCamera when testing xdesx-camera without the app: announces two cameras, answers
 "start" with a memfd and frames in Android's YUV_420_888 layout as Qualcomm gives it (NV21: V and U interleaved,
 pixel stride 2, padded rows), a test pattern whose top-left quarter is white and top-right red, so a rotation
 shows. Usage: fake-phone.py SOCKET ROTATION [WIDTH HEIGHT]"""

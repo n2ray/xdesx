@@ -7,15 +7,15 @@
 #   host-report    host.sh's reads:   <key> PASS|FAIL|NOTE <date> <beta>  ("this item was read on the phone")
 #
 # Both are for one beta: a line names the version it was written for, and a run counts a line only when its own beta
-# (XDESK_BETA, or --beta) is that version. A new beta therefore needs the items whose area changed signed again, and
+# (XDESX_BETA, or --beta) is that version. A new beta therefore needs the items whose area changed signed again, and
 # the old lines stay in the file as the record of what was judged when.
 #
 # An item's key is "<area>/<item>", the first word of its MANUAL line: `MANUAL corners/ends …` is signed in the file
 # as `corners ends <date> <beta>`.
-gate_dir=${XDESK_GATE_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/xdesk}
+gate_dir=${XDESX_GATE_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/xdesx}
 gate_signoff=$gate_dir/gate-signoff
 gate_host=$gate_dir/host-report
-gate_beta=${XDESK_BETA:-}
+gate_beta=${XDESX_BETA:-}
 
 # What this beta knows about <key> from host.sh's last run - PASS, FAIL or NOTE, nothing when it did not look.
 gate_host_verdict() {

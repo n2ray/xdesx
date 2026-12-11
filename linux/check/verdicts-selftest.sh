@@ -11,7 +11,7 @@
 set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
 beta=0.3.8-beta.51
-dir=$(mktemp -d "${TMPDIR:-/tmp}/xdesk-verdicts.XXXXXX")
+dir=$(mktemp -d "${TMPDIR:-/tmp}/xdesx-verdicts.XXXXXX")
 trap 'rm -rf "$dir"' EXIT
 off=$dir/gate-signoff
 failures=0
@@ -21,7 +21,7 @@ fail() { echo "FAIL $*"; failures=$((failures + 1)); }
 
 answer=; noise=
 ask() {   # $1 key: gate_verdict's answer, and what verdicts.sh said on stderr while answering
-    answer=$( ( set -u; XDESK_GATE_DIR=$dir XDESK_BETA=$beta . "$root/check/verdicts.sh"; gate_verdict "$1" ) 2>"$dir/stderr" )
+    answer=$( ( set -u; XDESX_GATE_DIR=$dir XDESX_BETA=$beta . "$root/check/verdicts.sh"; gate_verdict "$1" ) 2>"$dir/stderr" )
     noise=$(cat "$dir/stderr")
 }
 check() {   # $1 what the run looks like, $2 the word it must answer ("" for nothing at all)

@@ -1,6 +1,6 @@
 #!/bin/bash
 # What macOS Screen Sharing (a Mac's own desktop, nothing installed on the Mac) must answer for: a log-driven check.
-# The state lives in the app on the phone, so this reads XDesk's own log over adb and types nothing on the phone. Run it
+# The state lives in the app on the phone, so this reads xdesx's own log over adb and types nothing on the phone. Run it
 # from a computer that has adb (the desktop's terminal or a Mac), not inside the guest, which cannot reach adb.
 #
 #   sh linux/check/macshare-check.sh                  # asks the phone for its log and says what to do meanwhile
@@ -15,7 +15,7 @@
 #   d) Coming back: FIRST_FRAME ... (shown again) within 1.5 s and no new CONNECTED (the session was kept, not remade).
 #   e) Every WINDOW_MODE (a rotation, a resize) is followed by a picture, and no mode change repeats without one.
 #   f) No "already has an active sharing session": a session that ended leaves the UDP ports free.
-#   g) Audio: the 10 s XDeskShareAudio report is there, lost <= 2, audioHz 46-50 k, and never au growing with
+#   g) Audio: the 10 s XdesxShareAudio report is there, lost <= 2, audioHz 46-50 k, and never au growing with
 #      pcmFrames 0 - that is the hardcoded AAC-ELD format meeting a Mac that sends another (AUDIO_UNSUPPORTED).
 #   h) Idle: a Mac that stopped sending either kept sending frames, or one restart/wake brought the picture back.
 #   i) Teardown, with adb: nothing listens on 5900/5901 and no screen-sharing thread survives a Disconnect.
@@ -28,7 +28,7 @@
 # Exit: 0 all pass, 1 a failure, 2 nothing to test (no log and no device).
 set -u
 
-device=${XDESK_PHONE:-100.87.29.44:5555}
+device=${XDESX_PHONE:-100.87.29.44:5555}
 saved=
 wait_s=90
 while [ $# -gt 0 ]; do
@@ -43,7 +43,7 @@ done
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
-work=$(mktemp -d "${TMPDIR:-/tmp}/xdesk-macshare-check.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/xdesx-macshare-check.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 log=$work/logcat.txt
 failures=0
@@ -78,7 +78,7 @@ Do this on the phone now, in this order:
 Reading the log in ${wait_s} s (Enter now if you are done):
 EOF
     read -r -t "$wait_s" _ || true
-    adb -s "$device" logcat -d -s XDeskScreenShare:I XDeskShareAudio:I XDeskShare:I XDeskShareAudio:W > "$log"
+    adb -s "$device" logcat -d -s XdesxScreenShare:I XdesxShareAudio:I XdesxShare:I XdesxShareAudio:W > "$log"
 fi
 [ -s "$log" ] && grep -q . "$log" || { echo "the log is empty: was the Mac opened?" >&2; exit 2; }
 
@@ -87,7 +87,7 @@ n() { grep -c -- "$1" "$log" || true; }
 first() { grep -m1 -- "$1" "$log" || true; }
 field() { sed -n "s/.*$1\([0-9][0-9]*\).*/\1/p" | head -1; }
 
-echo "XDesk Screen Sharing: $(n 'CONNECTED after') connection(s), $(n 'WINDOW_MODE') mode change(s), $(n 'FIRST_FRAME') first frame(s)"
+echo "xdesx Screen Sharing: $(n 'CONNECTED after') connection(s), $(n 'WINDOW_MODE') mode change(s), $(n 'FIRST_FRAME') first frame(s)"
 
 # --- a) the codec -------------------------------------------------------------------------------------------------
 codec=$(first 'CODEC ')
@@ -170,7 +170,7 @@ fi
 # --- g) audio -----------------------------------------------------------------------------------------------------
 report=$(grep 'au=' "$log" | tail -1)
 if [ -z "$report" ]; then
-    note "g) no XDeskShareAudio report in this run (the Mac's sound has to play for a few seconds)"
+    note "g) no XdesxShareAudio report in this run (the Mac's sound has to play for a few seconds)"
 else
     lost=$(echo "$report" | field 'lost=')
     hz=$(echo "$report" | sed -n 's/.*audioHz=\([0-9][0-9]*\).*/\1/p' | head -1)
@@ -195,7 +195,7 @@ if [ -z "$woken" ] && [ -z "$restarted" ] && [ "$(n 'No frame after resize')" -e
 else
     restarting=$(grep -c 'restarting the Mac.s media' "$log" || true)
     if [ -n "$woken" ]; then
-        pass "h) $(echo "$woken" | sed 's/.*XDeskScreenShare: //')"
+        pass "h) $(echo "$woken" | sed 's/.*XdesxScreenShare: //')"
         line "after a restart, look at the picture: it must be back within 3 s of the click"
     fi
     [ "$restarting" -gt 0 ] && note "h) the Mac's media was restarted $restarting time(s): a recovery costs a renegotiation, 1-2 s"

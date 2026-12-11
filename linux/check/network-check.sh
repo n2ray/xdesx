@@ -6,10 +6,10 @@
 #
 #   bash network-check.sh            (from the source tree, or copied into the guest, e.g. ~/cbt/)
 #
-# XDESK_SSH_PORT (default 8223) is the port the app gave sshd; XDESK_TS_NAME a *.ts.net name to resolve when the
+# XDESX_SSH_PORT (default 8223) is the port the app gave sshd; XDESX_TS_NAME a *.ts.net name to resolve when the
 # phone is on Tailscale.
 set -u
-port=${XDESK_SSH_PORT:-8223}
+port=${XDESX_SSH_PORT:-8223}
 pass=0 fail=0 notes=0
 ok()   { printf 'PASS  %s\n' "$*"; pass=$((pass + 1)); }
 bad()  { printf 'FAIL  %s\n' "$*"; fail=$((fail + 1)); }
@@ -42,15 +42,15 @@ if [ -f /etc/resolv.conf ]; then
 else
     bad "/etc/resolv.conf is missing"
 fi
-if [ -n "${XDESK_TS_NAME:-}" ]; then
-    ms 3 getent hosts "$XDESK_TS_NAME" >/dev/null && ok "$XDESK_TS_NAME resolves in ${last} ms" || bad "$XDESK_TS_NAME does not resolve: is Tailscale up and its DNS the active network's?"
+if [ -n "${XDESX_TS_NAME:-}" ]; then
+    ms 3 getent hosts "$XDESX_TS_NAME" >/dev/null && ok "$XDESX_TS_NAME resolves in ${last} ms" || bad "$XDESX_TS_NAME does not resolve: is Tailscale up and its DNS the active network's?"
 else
-    note "XDESK_TS_NAME not set: a *.ts.net name was not tried"
+    note "XDESX_TS_NAME not set: a *.ts.net name was not tried"
 fi
 
 group "b) introspection: ip, in under 2 s, with the truth"
 if ! command -v ip >/dev/null 2>&1; then
-    bad "ip is not installed (xdesk-core Depends: iproute2)"
+    bad "ip is not installed (xdesx-core Depends: iproute2)"
 else
     ms 2 ip -brief addr && { ip_ok=1; } || ip_ok=0
     if printf '%s\n' "$out" | grep -q '^lo ' && [ -n "$(printf '%s\n' "$out" | sed -n '2p')" ]; then
@@ -85,7 +85,7 @@ group "c) sockets: ss, /proc/net"
 # instead (Burrow makes those files up from the sockets the guest bound and connected). One note, not one line per call.
 listen() { ss -ltn 2>/dev/null; }
 if ! command -v ss >/dev/null 2>&1; then
-    bad "ss is not installed (xdesk-core Depends: iproute2)"
+    bad "ss is not installed (xdesx-core Depends: iproute2)"
 elif ms 2 ss -ltn; then
     case $out in
     *"Cannot open netlink socket"*)
@@ -140,13 +140,13 @@ if command -v ss >/dev/null 2>&1 && listen | grep -qE '(^|[^0-9])(0\.0\.0\.0|\*|
 fi
 
 group "e) Android's HTTP proxy"
-if [ -r /etc/xdesk/proxy.env ]; then
+if [ -r /etc/xdesx/proxy.env ]; then
     # shellcheck disable=SC1091
-    . /etc/xdesk/proxy.env
+    . /etc/xdesx/proxy.env
     if [ -n "${http_proxy:-}" ]; then
-        ok "the session exports http_proxy=$http_proxy (Android's proxy, from /etc/xdesk/proxy.env)"
-        if [ -r /etc/apt/apt.conf.d/50-xdesk-proxy ] && grep -q 'Acquire::http::Proxy' /etc/apt/apt.conf.d/50-xdesk-proxy; then
-            ok "apt is configured to use it (/etc/apt/apt.conf.d/50-xdesk-proxy)"
+        ok "the session exports http_proxy=$http_proxy (Android's proxy, from /etc/xdesx/proxy.env)"
+        if [ -r /etc/apt/apt.conf.d/50-xdesx-proxy ] && grep -q 'Acquire::http::Proxy' /etc/apt/apt.conf.d/50-xdesx-proxy; then
+            ok "apt is configured to use it (/etc/apt/apt.conf.d/50-xdesx-proxy)"
         else
             bad "http_proxy is set but apt has no Acquire::http::Proxy: apt would go direct"
         fi
@@ -156,10 +156,10 @@ if [ -r /etc/xdesk/proxy.env ]; then
             bad "a request through $http_proxy failed: $out"
         fi
     else
-        note "proxy.env holds a PAC file only (XDESK_PROXY_PAC=${XDESK_PROXY_PAC:-}): a desktop program reads the environment, apt stays direct"
+        note "proxy.env holds a PAC file only (XDESX_PROXY_PAC=${XDESX_PROXY_PAC:-}): a desktop program reads the environment, apt stays direct"
     fi
 else
-    note "no proxy on this network (/etc/xdesk/proxy.env absent): nothing to route through"
+    note "no proxy on this network (/etc/xdesx/proxy.env absent): nothing to route through"
 fi
 
 group "f) IPv6: end to end, or off"
@@ -189,18 +189,18 @@ else
 fi
 
 group "g) SSH: the bind policy and the key it insists on"
-if [ -e /etc/xdesk/ssh/sshd_config ]; then
-    lan=$(grep -q '^ListenAddress 0.0.0.0' /etc/xdesk/ssh/sshd_config && echo on || echo off)
+if [ -e /etc/xdesx/ssh/sshd_config ]; then
+    lan=$(grep -q '^ListenAddress 0.0.0.0' /etc/xdesx/ssh/sshd_config && echo on || echo off)
     listening4=$(awk -v p="$(printf '%04X' "$port")" '$2 ~ ":"p"$" && $4 == "0A" {print $2}' /proc/net/tcp 2>/dev/null | wc -l)
     listening6=$(awk -v p="$(printf '%04X' "$port")" '$2 ~ ":"p"$" && $4 == "0A" {print $2}' /proc/net/tcp6 2>/dev/null | wc -l)
     if [ "$lan" = on ]; then
-        if grep -q '^ListenAddress ::$' /etc/xdesk/ssh/sshd_config && [ "$listening4" -gt 0 ] && [ "$listening6" -gt 0 ]; then
+        if grep -q '^ListenAddress ::$' /etc/xdesx/ssh/sshd_config && [ "$listening4" -gt 0 ] && [ "$listening6" -gt 0 ]; then
             ok "the LAN switch is on and sshd listens on all addresses (v4 $listening4, v6 $listening6)"
         else
             bad "the LAN switch is on but sshd does not listen on both families (/proc/net/tcp{,6})"
         fi
     else
-        if [ "$listening4" -gt 0 ] && grep -q '^ListenAddress 127.0.0.1' /etc/xdesk/ssh/sshd_config; then
+        if [ "$listening4" -gt 0 ] && grep -q '^ListenAddress 127.0.0.1' /etc/xdesx/ssh/sshd_config; then
             ok "the LAN switch is off and sshd listens on 127.0.0.1 and ::1 only"
         elif [ "$listening4" -eq 0 ]; then
             note "SSH is off"
@@ -208,9 +208,9 @@ if [ -e /etc/xdesk/ssh/sshd_config ]; then
             bad "SSH is not confined to the loopback with the LAN switch off"
         fi
     fi
-    if grep -q '^StrictModes yes' /etc/xdesk/ssh/sshd_config; then
+    if grep -q '^StrictModes yes' /etc/xdesx/ssh/sshd_config; then
         ok "StrictModes is on"
-        home=$(getent passwd xdesk | cut -d: -f6)
+        home=$(getent passwd xdesx | cut -d: -f6)
         if [ -n "$home" ] && [ -d "$home" ]; then
             mode=$(stat -c %a "$home")
             if [ "$(( 0$mode & 18 ))" -ne 0 ]; then
@@ -222,8 +222,8 @@ if [ -e /etc/xdesk/ssh/sshd_config ]; then
     else
         bad "StrictModes is off (a single shared uid is no reason to skip the ownership checks)"
     fi
-    if [ -r /etc/xdesk/ssh/authorized_keys ] && [ -s /etc/xdesk/ssh/authorized_keys ]; then
-        ok "$(grep -c . /etc/xdesk/ssh/authorized_keys) key(s) for the panel's access"
+    if [ -r /etc/xdesx/ssh/authorized_keys ] && [ -s /etc/xdesx/ssh/authorized_keys ]; then
+        ok "$(grep -c . /etc/xdesx/ssh/authorized_keys) key(s) for the panel's access"
         if ms 5 ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
                 -o ConnectTimeout=3 -p "$port" "$(id -un)@127.0.0.1" true; then
             ok "a key login over the loopback succeeded"
@@ -231,10 +231,10 @@ if [ -e /etc/xdesk/ssh/sshd_config ]; then
             note "a key login from this shell was refused (no key of this account in the panel's list): $out"
         fi
     else
-        note "no key in /etc/xdesk/ssh/authorized_keys: add one in the app to log in"
+        note "no key in /etc/xdesx/ssh/authorized_keys: add one in the app to log in"
     fi
 else
-    note "this is not a managed SSH session (/etc/xdesk/ssh/sshd_config absent)"
+    note "this is not a managed SSH session (/etc/xdesx/ssh/sshd_config absent)"
 fi
 
 group "h) nothing of the app's is reachable from the guest"

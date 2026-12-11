@@ -6,7 +6,7 @@
 #   linux/check/host.sh --soak 60           # and lifecycle g: an hour in the background
 #   linux/check/host.sh --install           # and install-check.sh --fresh (deletes the installed system)
 #   linux/check/host.sh --macshare          # and macshare-check.sh (a human drives the Mac meanwhile)
-#   XDESK_SERIAL=192.168.1.9:5555 linux/check/host.sh
+#   XDESX_SERIAL=192.168.1.9:5555 linux/check/host.sh
 #   linux/check/host.sh --beta 0.3.8-beta.46   # name the beta the report is for (default: the app's versionName)
 #
 # What it runs, and what each item is read from:
@@ -27,8 +27,8 @@
 # The items it cannot ask are printed as MANUAL with their key (corners/icons, devices/picture, input/text, …): they
 # need eyes, hands or a monitor, and all.sh counts them until the owner signs them in gate-signoff (verdicts.sh).
 #
-# The report goes to ~/.config/xdesk/host-report here and, over ssh, into the guest where all.sh runs (the forward is
-# made here: adb forward tcp:18223 tcp:8223; the key is XDESK_SSH_KEY, the login XDESK_SSH_USER and XDESK_SSH for
+# The report goes to ~/.config/xdesx/host-report here and, over ssh, into the guest where all.sh runs (the forward is
+# made here: adb forward tcp:18223 tcp:8223; the key is XDESX_SSH_KEY, the login XDESX_SSH_USER and XDESX_SSH for
 # another address). all.sh run with the same --beta counts those items as read, and still needs a human for the rest.
 #
 # Exit: 0 every item this run could ask held; 1 one of them failed; 2 no phone. It leaves the desktop running.
@@ -37,7 +37,7 @@ set -u
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/verdicts.sh"
 
-serial=${XDESK_SERIAL:-100.87.29.44:5555}
+serial=${XDESX_SERIAL:-100.87.29.44:5555}
 pkg=io.github.n2ray.xdesx
 listener=com.termux.x11.NotifyService
 soak=0 install=0 macshare=0 apk=${APK:-}
@@ -56,7 +56,7 @@ done
 
 red=$(printf '\033[31m'); green=$(printf '\033[32m'); yellow=$(printf '\033[33m'); plain=$(printf '\033[0m')
 if [ ! -t 1 ]; then red=; green=; yellow=; plain=; fi
-work=$(mktemp -d "${TMPDIR:-/tmp}/xdesk-host.XXXXXX"); trap 'rm -rf "$work"' EXIT
+work=$(mktemp -d "${TMPDIR:-/tmp}/xdesx-host.XXXXXX"); trap 'rm -rf "$work"' EXIT
 report=$work/report
 failures=0; notes=0; recorded=0; held_n=0; left=0
 
@@ -82,7 +82,7 @@ if ! command -v adb >/dev/null 2>&1; then
     exit 2
 fi
 if ! adbx get-state >/dev/null 2>&1; then
-    echo "no phone at $serial (XDESK_SERIAL names another; adb devices lists them)" >&2
+    echo "no phone at $serial (XDESX_SERIAL names another; adb devices lists them)" >&2
     exit 2
 fi
 
@@ -91,7 +91,7 @@ if [ -z "$gate_beta" ]; then
     gate_beta=$(shell dumpsys package "$pkg" | sed -n 's/^ *versionName=//p' | head -1)
 fi
 
-echo "XDesk host check — $serial, $(date)"
+echo "xdesx host check — $serial, $(date)"
 echo "beta: ${gate_beta:-unknown: dumpsys package gave no versionName, name one with --beta}"
 [ "$install" = 1 ] && echo "this run also installs: --install uninstalls the app and the system, as --fresh means"
 
@@ -136,7 +136,7 @@ fi
 # (an external display, the Mac viewer, the car), a few dozen X px on the phone's own screen. A value near the
 # screen's width is a wrong unit or a wrong rotation.
 subject "corners (logcat: the app's published panel ends)"
-ends=$(adbx logcat -d -s XDesX:I 2>/dev/null | sed -n 's/.*panel ends \([-0-9][0-9]*\)\/\([-0-9][0-9]*\) X px.*/\1 \2/p' | tail -1)
+ends=$(adbx logcat -d -s Xdesx:I 2>/dev/null | sed -n 's/.*panel ends \([-0-9][0-9]*\)\/\([-0-9][0-9]*\) X px.*/\1 \2/p' | tail -1)
 if [ -z "$ends" ]; then
     manual corners/ends "no 'panel ends' line in the log (it is logged when they change: start the desktop, then rerun)"
 else
@@ -161,7 +161,7 @@ case $enabled in
             note devices/f-listener "granted with notification access, but not bound yet (the system binds it at the next notification or app start)"
         fi ;;
     *)
-        note devices/f-listener "notification access is not granted - a setting the owner gives, not a build failure: the app opens Android's list (settings › 通知 › 手机通知访问设置, the system's 通知使用权 / Notification access), where xdesk must be allowed; until then the panel's notification list stays empty (enabled_notification_listeners='${enabled}')" ;;
+        note devices/f-listener "notification access is not granted - a setting the owner gives, not a build failure: the app opens Android's list (settings › 通知 › 手机通知访问设置, the system's 通知使用权 / Notification access), where xdesx must be allowed; until then the panel's notification list stays empty (enabled_notification_listeners='${enabled}')" ;;
 esac
 battery=$(shell dumpsys battery)
 level=$(printf '%s\n' "$battery" | sed -n 's/^ *level: //p' | head -1)
@@ -190,8 +190,8 @@ elif printf '%s\n' "$ime" | grep -q 'dropped'; then
 else
     pass input/f-ime "$(printf '%s\n' "$ime" | grep -c .) IME line(s), none dropped; last: $(printf '%s\n' "$ime" | tail -1 | sed 's/.*IME: //')"
 fi
-# The gate's own input area copies 64 KiB of text through XDesk: not one byte of it may reach the log.
-leak=$(adbx logcat -d 2>/dev/null | grep -c -e 'xdesk 输入 检查' -e 'Zeile [0-9]* mit Umlauten')
+# The gate's own input area copies 64 KiB of text through xdesx: not one byte of it may reach the log.
+leak=$(adbx logcat -d 2>/dev/null | grep -c -e 'xdesx 输入 检查' -e 'Zeile [0-9]* mit Umlauten')
 if [ "$leak" -gt 0 ]; then
     fail input/f-clip "the clipboard's own text is in the log ($leak line(s)): a copy may log that it happened, never the text"
 else
@@ -239,9 +239,9 @@ fi
 
 # ---- the report, where all.sh reads it --------------------------------------------------------------------------
 # The forward is what makes the guest reachable from here (the app's sshd on 8223); the key is the panel's own.
-guest_user=${XDESK_SSH_USER:-xdesk}
-guest_key=${XDESK_SSH_KEY:-$HOME/.ssh/xdesk-guest}
-guest_host=${XDESK_SSH:-127.0.0.1:18223}
+guest_user=${XDESX_SSH_USER:-xdesx}
+guest_key=${XDESX_SSH_KEY:-$HOME/.ssh/xdesx-guest}
+guest_host=${XDESX_SSH:-127.0.0.1:18223}
 guest_addr=${guest_host%%:*}; guest_port=${guest_host##*:}
 
 echo
@@ -257,11 +257,11 @@ else
     adbx forward "tcp:$guest_port" tcp:8223 >/dev/null 2>&1
     if ssh -i "$guest_key" -p "$guest_port" -o BatchMode=yes -o ConnectTimeout=8 \
             -o StrictHostKeyChecking=accept-new "$guest_user@$guest_addr" \
-            "mkdir -p .config/xdesk && cat > .config/xdesk/host-report" <"$report" 2>/dev/null; then
-        echo "        and in the guest: ~/.config/xdesk/host-report (where all.sh reads it)"
+            "mkdir -p .config/xdesx && cat > .config/xdesx/host-report" <"$report" 2>/dev/null; then
+        echo "        and in the guest: ~/.config/xdesx/host-report (where all.sh reads it)"
     else
-        echo "        not copied into the guest: no ssh with $guest_key (XDESK_SSH, XDESK_SSH_USER)" >&2
-        echo "        copy it once by hand: adb forward tcp:$guest_port tcp:8223; ssh -i $guest_key -p $guest_port $guest_user@$guest_addr 'cat > .config/xdesk/host-report' < $gate_host" >&2
+        echo "        not copied into the guest: no ssh with $guest_key (XDESX_SSH, XDESX_SSH_USER)" >&2
+        echo "        copy it once by hand: adb forward tcp:$guest_port tcp:8223; ssh -i $guest_key -p $guest_port $guest_user@$guest_addr 'cat > .config/xdesx/host-report' < $gate_host" >&2
     fi
 fi
 

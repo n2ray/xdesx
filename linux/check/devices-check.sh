@@ -23,7 +23,7 @@ set -u
 
 here=$(cd "$(dirname "$0")" && pwd)
 probe=$here/xprobe.py
-work=$(mktemp -d "${TMPDIR:-/tmp}/xdesk-devices-check.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/xdesx-devices-check.XXXXXX")
 verbose=0
 [ "${1:-}" = -v ] && verbose=1
 failures=0
@@ -39,7 +39,7 @@ note() { echo "${yellow}NOTE${plain} $*"; notes=$((notes + 1)); }
 manual() { echo "MANUAL $*"; }
 # A question this check could not ask (a missing tool, a portal that did not answer): a NOTE by hand, a FAIL in the
 # gate - a check that skipped its own assertion has proved nothing.
-unmet() { if [ "${XDESK_CHECK_GATE:-0}" = 1 ]; then fail "$*"; else note "$*"; fi; }
+unmet() { if [ "${XDESX_CHECK_GATE:-0}" = 1 ]; then fail "$*"; else note "$*"; fi; }
 evidence() { [ "$verbose" = 1 ] && sed -e 's/^/     /' "$@" ; return 0; }
 
 cleanup() { rm -rf "$work"; }
@@ -135,7 +135,7 @@ listed=$(ls /dev 2>/dev/null | grep '^video' | tr '\n' ' ')
 if [ -n "$listed" ]; then
     pass "c) /dev lists the phone's cameras: $listed"
 else
-    fail "c) no /dev/video*: the phone's cameras are not devices of the guest (xdesk-camera is not running, or the app has no camera)"
+    fail "c) no /dev/video*: the phone's cameras are not devices of the guest (xdesx-camera is not running, or the app has no camera)"
 fi
 if [ -r /dev ] && [ -n "$(compgen -G '/dev/video0')" ]; then
     pass "c) /dev is readable and globs: ls /dev/video* finds $(compgen -G '/dev/video*' | tr '\n' ' ')"

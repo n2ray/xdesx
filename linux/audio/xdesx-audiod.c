@@ -1,19 +1,19 @@
 /*
- * xdesk-audiod: the built-in Ubuntu's sound device (linux/audio/README.md says why and what it replaces).
+ * xdesx-audiod: the built-in Ubuntu's sound device (linux/audio/README.md says why and what it replaces).
  *
- * It publishes the sink "xdesk" (Audio/Sink) and the source "xdesk-mic" (Audio/Source), and it is the graph's driver:
- * a graph cycle runs when XDesk (the app) has room for the next period, not on a timer. XDesk connects to
- * /tmp/xdesk-audio.sock, gets the format in one HELLO message and then a stream of fixed periods; it grants frames
+ * It publishes the sink "xdesx" (Audio/Sink) and the source "xdesx-mic" (Audio/Source), and it is the graph's driver:
+ * a graph cycle runs when xdesx (the app) has room for the next period, not on a timer. xdesx connects to
+ * /tmp/xdesx-audio.sock, gets the format in one HELLO message and then a stream of fixed periods; it grants frames
  * back as its AudioTrack takes them, which is the DAC's own pace. So the graph runs at the phone's rate, the app
  * needs no drift correction, and the latency it measures is the latency clients are told about.
  *
- * The microphone is the same socket pair in the other direction: /tmp/xdesk-mic.sock, which the app connects to only
- * while this daemon says a Linux program is recording from xdesk-mic. A connection is a recording - there is no flag
+ * The microphone is the same socket pair in the other direction: /tmp/xdesx-mic.sock, which the app connects to only
+ * while this daemon says a Linux program is recording from xdesx-mic. A connection is a recording - there is no flag
  * file and no `pactl subscribe` loop.
  *
  * Protocol (both sockets): 8-byte header, uint32 kind, uint32 param, then param bytes of payload. See README.md.
  *
- * Build: cc -std=gnu11 -O2 -Wall xdesk-audiod.c $(pkg-config --cflags --libs libpipewire-0.3) -o xdesk-audiod
+ * Build: cc -std=gnu11 -O2 -Wall xdesx-audiod.c $(pkg-config --cflags --libs libpipewire-0.3) -o xdesx-audiod
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -39,8 +39,8 @@
 #include <spa/param/props.h>
 #include <spa/pod/builder.h>
 
-#define AUDIO_SOCK "/tmp/xdesk-audio.sock"
-#define MIC_SOCK   "/tmp/xdesk-mic.sock"
+#define AUDIO_SOCK "/tmp/xdesx-audio.sock"
+#define MIC_SOCK   "/tmp/xdesx-mic.sock"
 
 #define RATE 48000
 #define CHANNELS 2
@@ -94,7 +94,7 @@ struct audiod {
     struct timespec trigger_at;        /* when the last trigger went out, to notice one that never arrived */
 
     /* Microphone demand: our source is only processed while something is linked to it and running, so a change in
-     * the process count is exactly "a program records from xdesk-mic". */
+     * the process count is exactly "a program records from xdesx-mic". */
     _Atomic unsigned long mic_cycles;
     unsigned long mic_cycles_seen;
     int mic_on;                        /* what the source is doing now */
@@ -251,7 +251,7 @@ static void on_sink_process(void *userdata)
         (void)r;
     } else if (a->app_fd >= 0) {
         static int dropped;
-        if ((dropped++ & 63) == 0) fprintf(stderr, "xdesk-audiod: ring full, dropped a period\n");
+        if ((dropped++ & 63) == 0) fprintf(stderr, "xdesx-audiod: ring full, dropped a period\n");
     }
     pw_stream_queue_buffer(a->sink, b);
 }
@@ -332,14 +332,14 @@ static int make_sink(struct audiod *a)
         .position = { SPA_AUDIO_CHANNEL_FL, SPA_AUDIO_CHANNEL_FR },
     };
     struct pw_properties *props = pw_properties_new(
-        PW_KEY_NODE_NAME, "xdesk",
-        PW_KEY_NODE_DESCRIPTION, "XDesk",
+        PW_KEY_NODE_NAME, "xdesx",
+        PW_KEY_NODE_DESCRIPTION, "xdesx",
         PW_KEY_MEDIA_CLASS, "Audio/Sink",
         PW_KEY_NODE_LATENCY, "256/48000",
         PW_KEY_PRIORITY_SESSION, "2000",
         PW_KEY_NODE_VIRTUAL, "false",
         NULL);
-    a->sink = pw_stream_new(a->core, "xdesk-audio", props);
+    a->sink = pw_stream_new(a->core, "xdesx-audio", props);
     if (a->sink == NULL) return -1;
     pw_stream_add_listener(a->sink, &a->sink_listener, &sink_events, a);
     params[0] = spa_format_audio_raw_build(&b, SPA_PARAM_EnumFormat, &info);
@@ -365,13 +365,13 @@ static int make_source(struct audiod *a)
         .position = { SPA_AUDIO_CHANNEL_MONO },
     };
     struct pw_properties *props = pw_properties_new(
-        PW_KEY_NODE_NAME, "xdesk-mic",
+        PW_KEY_NODE_NAME, "xdesx-mic",
         PW_KEY_NODE_DESCRIPTION, "Phone microphone",
         PW_KEY_MEDIA_CLASS, "Audio/Source",
         PW_KEY_NODE_LATENCY, "256/48000",
         PW_KEY_PRIORITY_SESSION, "2000",
         NULL);
-    a->source = pw_stream_new(a->core, "xdesk-mic", props);
+    a->source = pw_stream_new(a->core, "xdesx-mic", props);
     if (a->source == NULL) return -1;
     pw_stream_add_listener(a->source, &a->source_listener, &source_events, a);
     params[0] = spa_format_audio_raw_build(&b, SPA_PARAM_EnumFormat, &info);
@@ -454,7 +454,7 @@ static void handle_msg(struct audiod *a, uint32_t kind, uint32_t param, const ch
         char desc[192], name[160];
         snprintf(name, sizeof name, "%.*s", (int)param, payload);
         if (name[0]) {
-            snprintf(desc, sizeof desc, "XDesk (%.120s)", name);
+            snprintf(desc, sizeof desc, "xdesx (%.120s)", name);
             const struct spa_dict_item items[1] = { { PW_KEY_NODE_DESCRIPTION, desc } };
             pw_stream_update_properties(a->sink, &SPA_DICT_INIT_ARRAY(items));
             trace(a, "route %s", name);
@@ -505,7 +505,7 @@ static void on_app_io(void *userdata, int fd, uint32_t mask)
             return;
         }
         if (n == 0) {                  /* the app is gone (session end, restart): wait for the next one */
-            fprintf(stderr, "xdesk-audiod: app disconnected\n");
+            fprintf(stderr, "xdesx-audiod: app disconnected\n");
             app_close(a);
             return;
         }
@@ -543,7 +543,7 @@ static void on_app_accept(void *userdata, int fd, uint32_t mask)
         int n = snprintf(hello, sizeof hello, "XA1 %d %d s16le %d", RATE, CHANNELS, PERIOD);
         send_msg(c, MSG_HELLO, (uint32_t)n, hello);
         a->app_src = pw_loop_add_io(pw_main_loop_get_loop(a->loop), c, SPA_IO_IN, false, on_app_io, a);
-        fprintf(stderr, "xdesk-audiod: app connected\n");
+        fprintf(stderr, "xdesx-audiod: app connected\n");
         pump(a);
     }
 }
@@ -597,11 +597,11 @@ static void on_mic_accept(void *userdata, int fd, uint32_t mask)
         setsockopt(c, SOL_SOCKET, SO_SNDBUF, &bufsize, sizeof bufsize);  /* the app's side of the same rule */
         a->mic_fd = c;
         a->mic_src = pw_loop_add_io(pw_main_loop_get_loop(a->loop), c, SPA_IO_IN, false, on_mic_io, a);
-        fprintf(stderr, "xdesk-audiod: microphone connected\n");
+        fprintf(stderr, "xdesx-audiod: microphone connected\n");
     }
 }
 
-/* Does a program record from xdesk-mic? Our source is only processed while one is linked, so a change in the
+/* Does a program record from xdesx-mic? Our source is only processed while one is linked, so a change in the
  * process count since the last tick is exactly that. Two quiet ticks (0.5 s) turn the phone's microphone off;
  * one busy tick turns it on, which is what keeps a recording's first 0.25 s from being silence. Telling the app is
  * pump()'s business, because only the socket's own writability can say when the word will fit. */
@@ -614,7 +614,7 @@ static void on_tick(void *userdata, uint64_t expirations)
     if (wanted) a->mic_cycles_seen = cycles;
     if (wanted != a->mic_on) {
         a->mic_on = wanted;
-        fprintf(stderr, "xdesk-audiod: microphone %s\n", wanted ? "on" : "off");
+        fprintf(stderr, "xdesx-audiod: microphone %s\n", wanted ? "on" : "off");
         if (!wanted) mic_close(a);
     }
     /* The app's connection is the acknowledgement (a connection is a recording). While it is wanted and none came,
@@ -656,7 +656,7 @@ static void on_core_error(void *userdata, uint32_t id, int seq, int res, const c
     struct audiod *a = userdata;
     (void)id;
     (void)seq;
-    fprintf(stderr, "xdesk-audiod: core error %d: %s\n", res, message ? message : "");
+    fprintf(stderr, "xdesx-audiod: core error %d: %s\n", res, message ? message : "");
     pw_main_loop_quit(a->loop);
 }
 
@@ -701,14 +701,14 @@ int main(int argc, char *argv[])
     pw_core_add_listener(a.core, &a.core_listener, &core_events, &a);
 
     if (make_sink(&a) < 0 || make_source(&a) < 0) {
-        fprintf(stderr, "xdesk-audiod: cannot create the streams\n");
+        fprintf(stderr, "xdesx-audiod: cannot create the streams\n");
         return 1;
     }
 
     a.listen_fd = listen_socket(AUDIO_SOCK);
     a.mic_listen_fd = listen_socket(MIC_SOCK);
     if (a.listen_fd < 0 || a.mic_listen_fd < 0) {
-        fprintf(stderr, "xdesk-audiod: cannot listen on " AUDIO_SOCK ": %s\n", strerror(errno));
+        fprintf(stderr, "xdesx-audiod: cannot listen on " AUDIO_SOCK ": %s\n", strerror(errno));
         return 1;
     }
     struct pw_loop *l = pw_main_loop_get_loop(a.loop);
@@ -726,7 +726,7 @@ int main(int argc, char *argv[])
     a.kick_src = pw_loop_add_timer(l, on_kick, &a);
     pw_loop_update_timer(l, a.kick_src, &kick, &kick, false);
 
-    fprintf(stderr, "xdesk-audiod: %d Hz, %d channels, period %d frames; %s and %s\n",
+    fprintf(stderr, "xdesx-audiod: %d Hz, %d channels, period %d frames; %s and %s\n",
             RATE, CHANNELS, PERIOD, AUDIO_SOCK, MIC_SOCK);
     pw_main_loop_run(a.loop);
 

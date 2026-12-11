@@ -1,5 +1,5 @@
 #!/bin/bash
-# One Mesa: the GPU stack of XDesk's built-in Ubuntu, in whichever kind of session this is run - a plain one (GL on
+# One Mesa: the GPU stack of xdesx's built-in Ubuntu, in whichever kind of session this is run - a plain one (GL on
 # Zink over Turnip) or a vendor one (Zink over the Qualcomm ICD). Run it in the desktop's terminal (the session's
 # environment and the X display are part of what it measures) or over SSH for the checks that need no display.
 #
@@ -36,16 +36,16 @@
 #      visual difference, each row saying which. No display needed: it reads vulkaninfo and eglinfo.
 #
 # A tool the check needs, or a question it could not ask, is a NOTE by hand and a FAIL in the gate (all.sh sets
-# XDESK_CHECK_GATE=1 and installs the tools): a check that skips its own assertion has proved nothing. What only a
+# XDESX_CHECK_GATE=1 and installs the tools): a check that skips its own assertion has proved nothing. What only a
 # human can judge is printed as a MANUAL line.
 #
 # It installs and changes nothing; it opens windows (mpv, VLC, Firefox-if-asked) and closes them again.
 # Usage: display-check.sh [--with-firefox] [--with-vlc]   (both default to on when the programs and the clip exist)
 set -u
 
-clip=${XDESK_CLIP:-$HOME/cbt/v.mp4}
+clip=${XDESX_CLIP:-$HOME/cbt/v.mp4}
 display=${DISPLAY:-}
-work=$(mktemp -d "${TMPDIR:-/tmp}/xdesk-display-check.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/xdesx-display-check.XXXXXX")
 pids=()
 failures=0
 with_firefox=1 with_vlc=1
@@ -69,7 +69,7 @@ note() { echo "${yellow}NOTE${plain} $*"; }
 manual() { echo "MANUAL $*"; }
 # An item that could not be measured: a NOTE by hand, a FAIL in the gate, because a check that could not ask its
 # question must not read as a pass.
-unmet() { if [ "${XDESK_CHECK_GATE:-0}" = 1 ]; then fail "$*"; else note "$*"; fi; }
+unmet() { if [ "${XDESX_CHECK_GATE:-0}" = 1 ]; then fail "$*"; else note "$*"; fi; }
 # A tool this check needs: its absence is a FAIL in the gate, a NOTE with the package to install by hand.
 need() { command -v "$1" >/dev/null 2>&1 && return 0; unmet "$2"; return 1; }
 evidence() { sed -e 's/^/     /' "$@"; }
@@ -79,7 +79,7 @@ cleanup() {
     for pid in "${pids[@]:-}"; do [ -n "$pid" ] && kill "$pid" 2>/dev/null; done
     sleep 1
     for pid in "${pids[@]:-}"; do [ -n "$pid" ] && kill -KILL "$pid" 2>/dev/null; done
-    for pid in $(pgrep -f 'xdesk-display-check\.' 2>/dev/null); do kill -KILL "$pid" 2>/dev/null; done
+    for pid in $(pgrep -f 'xdesx-display-check\.' 2>/dev/null); do kill -KILL "$pid" 2>/dev/null; done
     rm -rf "$work"
 }
 trap cleanup EXIT INT TERM
@@ -87,8 +87,8 @@ trap cleanup EXIT INT TERM
 L=/usr/lib/aarch64-linux-gnu
 vendor_session=0
 [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ] && vendor_session=1
-tarball_id=$(sed -n 's/^MESA_ID=//p' /usr/lib/xdesk/xdesk-gpu 2>/dev/null)
-echo "XDesk display check - DISPLAY=${display:-(unset)}, session=$( [ "$vendor_session" -eq 1 ] && echo "vendor (XDESX_VENDOR_VULKAN=1)" || echo "plain" ), Mesa=${tarball_id:-<none>}"
+tarball_id=$(sed -n 's/^MESA_ID=//p' /usr/lib/xdesx/xdesx-gpu 2>/dev/null)
+echo "xdesx display check - DISPLAY=${display:-(unset)}, session=$( [ "$vendor_session" -eq 1 ] && echo "vendor (XDESX_VENDOR_VULKAN=1)" || echo "plain" ), Mesa=${tarball_id:-<none>}"
 
 driver_name() {
     case "$1" in
@@ -127,7 +127,7 @@ echo "a) one Mesa"
 gl_driver=$(readlink -f "$L/dri/zink_drv_video.so" 2>/dev/null)
 [ -e "$gl_driver" ] || gl_driver=$(ls -1 "$L"/libgallium-*.so 2>/dev/null | sort -V | tail -1)
 if [ -z "$gl_driver" ] || [ ! -e "$gl_driver" ]; then
-    fail "a) no libgallium in $L: the system Mesa (xdesk-gpu) is not installed"
+    fail "a) no libgallium in $L: the system Mesa (xdesx-gpu) is not installed"
 else
     echo "   GL driver: $gl_driver"
     mesa_ok=1
@@ -153,10 +153,10 @@ fi
 echo
 echo "b) no second Mesa"
 leftovers=""
-for d in /usr/local/lib/xdesk-gpu/*/graphics /usr/local/lib/xdesk-gpu/*/video /usr/local/lib/xdesk-gpu/*/glx; do
+for d in /usr/local/lib/xdesx-gpu/*/graphics /usr/local/lib/xdesx-gpu/*/video /usr/local/lib/xdesx-gpu/*/glx; do
     [ -e "$d" ] && leftovers="$leftovers $d"
 done
-[ -e /usr/lib/xdesk/hwvideo/va-facade.so ] && leftovers="$leftovers /usr/lib/xdesk/hwvideo/va-facade.so"
+[ -e /usr/lib/xdesx/hwvideo/va-facade.so ] && leftovers="$leftovers /usr/lib/xdesx/hwvideo/va-facade.so"
 case ":${LD_LIBRARY_PATH:-}:" in
     *"/graphics/"*|*/graphics:*) leftovers="$leftovers LD_LIBRARY_PATH=$LD_LIBRARY_PATH" ;;
 esac
@@ -167,15 +167,15 @@ else
 fi
 # The install bar's other half (survey 9.6): exactly one Mesa, recorded in one place, with Ubuntu's pinned so an update
 # cannot put a second one beside it. Asserted here because the record lives in the guest.
-if [ -r /var/lib/xdesk/gpu ] && [ "$(grep -c '^mesa ' /var/lib/xdesk/gpu 2>/dev/null)" = 1 ]; then
-    pass "b) one Mesa recorded in /var/lib/xdesk/gpu: $(sed -n 's/^mesa //p' /var/lib/xdesk/gpu | head -1)"
+if [ -r /var/lib/xdesx/gpu ] && [ "$(grep -c '^mesa ' /var/lib/xdesx/gpu 2>/dev/null)" = 1 ]; then
+    pass "b) one Mesa recorded in /var/lib/xdesx/gpu: $(sed -n 's/^mesa //p' /var/lib/xdesx/gpu | head -1)"
 else
-    fail "b) /var/lib/xdesk/gpu does not record one Mesa: $(head -2 /var/lib/xdesk/gpu 2>/dev/null | tr '\n' ' ')"
+    fail "b) /var/lib/xdesx/gpu does not record one Mesa: $(head -2 /var/lib/xdesx/gpu 2>/dev/null | tr '\n' ' ')"
 fi
-if [ -r /etc/apt/preferences.d/xdesk-mesa ]; then
-    pass "b) Ubuntu's Mesa is pinned (/etc/apt/preferences.d/xdesk-mesa): an apt update cannot put a second one back"
+if [ -r /etc/apt/preferences.d/xdesx-mesa ]; then
+    pass "b) Ubuntu's Mesa is pinned (/etc/apt/preferences.d/xdesx-mesa): an apt update cannot put a second one back"
 else
-    fail "b) /etc/apt/preferences.d/xdesk-mesa is missing: an apt update may overwrite the pinned driver"
+    fail "b) /etc/apt/preferences.d/xdesx-mesa is missing: an apt update may overwrite the pinned driver"
 fi
 if [ "$vendor_session" -eq 1 ]; then
     bundle=${XDESX_GPU_DIR:-}
@@ -212,7 +212,7 @@ case "${ANGLE_FEATURE_OVERRIDES_DISABLED:-}" in
     *explicitFragmentLocations*)
         pass "d) the session turns explicitFragmentLocations off (ANGLE_FEATURE_OVERRIDES_DISABLED), so every Chromium-based program links Skia's dual-source shader" ;;
     "")
-        fail "d) ANGLE_FEATURE_OVERRIDES_DISABLED is not set in this session (xdesk-session exports it): ANGLE writes Skia's dual-source shader as two outputs at location 0 and the GPU process dies on the link error" ;;
+        fail "d) ANGLE_FEATURE_OVERRIDES_DISABLED is not set in this session (xdesx-session exports it): ANGLE writes Skia's dual-source shader as two outputs at location 0 and the GPU process dies on the link error" ;;
     *)
         fail "d) ANGLE_FEATURE_OVERRIDES_DISABLED is \"$ANGLE_FEATURE_OVERRIDES_DISABLED\", which does not turn explicitFragmentLocations off" ;;
 esac
@@ -279,7 +279,7 @@ else
         fail "f) vainfo failed with nothing set:"
         evidence "$work/vainfo.log" | tail -5
     fi
-    # The DRM path names the driver after the node (drmGetVersion says "kgsl" through xdesk-core's libdrm).
+    # The DRM path names the driver after the node (drmGetVersion says "kgsl" through xdesx-core's libdrm).
     if [ -e /dev/dri/renderD128 ]; then
         ( unset LIBVA_DRIVER_NAME LIBVA_DRIVERS_PATH
           timeout 30 vainfo --display drm --device /dev/dri/renderD128 >"$work/vainfo-drm.log" 2>&1 ) &&
@@ -299,7 +299,7 @@ if [ -z "$(command -v mpv || true)" ]; then
 elif [ -z "$display" ]; then
     note "g) no DISPLAY: skipped"
 elif [ ! -r "$clip" ]; then
-    unmet "g) no $clip (set XDESK_CLIP): the decoder was not exercised (all.sh installs it as ~/cbt/v.mp4)"
+    unmet "g) no $clip (set XDESX_CLIP): the decoder was not exercised (all.sh installs it as ~/cbt/v.mp4)"
 else
     timeout 60 mpv --hwdec=vaapi --vo=gpu --gpu-api=opengl --gpu-context=x11egl --length=8 \
         --msg-level=vd=info,vo=info "$clip" >"$work/mpv.log" 2>&1
@@ -373,7 +373,7 @@ elif [ -z "$(command -v vlc || true)" ]; then
 elif [ -z "$display" ]; then
     note "i) no DISPLAY: skipped"
 elif [ ! -r "$clip" ]; then
-    unmet "i) no $clip (set XDESK_CLIP): VLC was not exercised (all.sh installs it as ~/cbt/v.mp4)"
+    unmet "i) no $clip (set XDESX_CLIP): VLC was not exercised (all.sh installs it as ~/cbt/v.mp4)"
 else
     DMD_VA_LOG=1 timeout 90 vlc -vv --play-and-exit --run-time=8 "$clip" >"$work/vlc.log" 2>&1
     status=$?
@@ -437,7 +437,7 @@ else
         target=$(timeout 20 xprop -root -notype _XDESX_TARGET_DISPLAY 2>/dev/null | sed -n 's/^_XDESX_TARGET_DISPLAY = //p' | tr -d '"')
         case "$target" in
             external)
-                pass "j) the desktop is on an external display (XDesk's own answer: _XDESX_TARGET_DISPLAY=external)" ;;
+                pass "j) the desktop is on an external display (xdesx's own answer: _XDESX_TARGET_DISPLAY=external)" ;;
             builtin)
                 manual display/j-screen "the desktop is on the phone's own screen: the 1.0 bar's external display was not verified - plug one in and rerun" ;;
             "")
