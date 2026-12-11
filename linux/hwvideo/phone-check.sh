@@ -29,9 +29,11 @@
 # _ufsSecondaryColorOut"). A check must not ask for that.
 #
 # Needs: ~/cbt/v.mp4 (1080p H.264) and ~/cbt/t.html, which logs "HWDEC <codec> <true|false>" and
-# "VIDEO total <N> dropped <M>" when it is opened as file://$HOME/cbt/t.html#video.
+# "VIDEO total <N> dropped <M>" when it is opened as file://$HOME/cbt/t.html#video.  Case e) also needs gcc (the probe
+# is compiled here) and the session's DISPLAY.
 set -u
 
+here=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 clip=$HOME/cbt/v.mp4
 page=file://$HOME/cbt/t.html#video
 display=${DISPLAY:-}
@@ -482,6 +484,46 @@ else
     [ "$died" -eq 0 ] && [ "$problems" -eq 0 ] && pass "d) hardware decoding, $(echo "$decodes" | grep -c true) stream(s) in hardware, $(driver_name "${renderer:-}")"
     echo "   log: $log"
     cp "$log" "$HOME/cbt/chrome.log" 2>/dev/null && echo "   kept: ~/cbt/chrome.log"
+fi
+
+# e) Firefox's import of a decoded frame, in the two shapes it has: this process, and a second one. Firefox decodes in
+# its RDD process and composites in another, so the frame reaches its compositor as a dma-buf fd in a process that never
+# made the buffer; mpv and Chrome import where they decoded. On the vendor ICD zink imports AHardwareBuffers, and the
+# table that maps an fd to one lives in the process that allocated it - so the second shape had no import at all, and a
+# YUV shader with nothing bound reads zeros: the solid green picture. zink-import-opaque-fd imports such an fd as opaque
+# memory (a linear image at the buffer's own pitch, which on KGSL is the same dma-buf).
+#
+# The probe renders a known pattern through EGL_LINUX_DMA_BUF_EXT - the call Firefox's compositor makes - and reads it
+# back, so the answer is the pixels and not a return code: the pattern, all zeros, or the pattern at another pitch.
+echo
+echo "e) Firefox's import shape: EGL_LINUX_DMA_BUF_EXT in this process and in a second one, pixels read back"
+probe_src=$here/ff-import-probe.c
+[ -r "$probe_src" ] || probe_src=$HOME/cbt/ff-import-probe.c
+probe=$work/ff-import-probe
+if [ ! -r "$probe_src" ]; then
+    unmet "e) ff-import-probe.c is not next to this script (linux/hwvideo/ff-import-probe.c): the import was not measured"
+elif ! need gcc "e) gcc is missing: the probe could not be built"; then
+    :
+elif ! gcc -O2 -o "$probe" "$probe_src" -lva -lva-x11 -lX11 -ldl -lm 2>"$work/probe-build.log"; then
+    fail "e) the probe did not build: $(tail -1 "$work/probe-build.log")"
+elif [ -z "$display" ]; then
+    unmet "e) no DISPLAY: the import needs the session's EGL display (run this in the desktop's terminal)"
+else
+    timeout 120 "$probe" all >"$work/ff-import.log" 2>&1
+    status=$?
+    evidence "$work/ff-import.log"
+    verdict=$(grep -m1 '^VERDICT' "$work/ff-import.log" | cut -d' ' -f2-)
+    if [ -z "$verdict" ]; then
+        fail "e) the probe gave no verdict (status $status): see $work/ff-import.log"
+    elif [ "$status" -eq 0 ]; then
+        pass "e) the decoded frame's import works in both shapes: $verdict"
+    else
+        fail "e) the decoded frame's import fails in $(echo "$verdict" | grep -o 'FAIL' | wc -l) of its two shapes: $verdict"
+        warn "   self = this process (mpv's and Chrome's shape), cross = a second process (Firefox's). A cross FAIL with"
+        warn "   'EGL_BAD_MATCH' is the import being refused: the fd is not one of this process's AHardwareBuffers and"
+        warn "   the driver has no dma-buf import (README, round 100, 'The fix: on that driver an fd is importable by itself')."
+    fi
+    echo "   log: $work/ff-import.log"
 fi
 
 echo
