@@ -5,7 +5,7 @@
 # xdesx also supplies Ubuntu's on-demand GTK file chooser for application-only sessions. The
 # rest of the system (Ubuntu, Mesa) is the user's apt upgrade. A newer app may need a newer xdesx-core, never the
 # other way: xdesx-core does not know the app's version.
-NEED=37   # = Version in linux/packages/xdesx-core/DEBIAN/control when this app needs it
+NEED=38   # = Version in linux/packages/xdesx-core/DEBIAN/control when this app needs it
           # (20: the Mesa tarball's own libraries, libLLVM.so.22.1 among them, are xdesx-core's Depends;
           #  21: libpci3, which is how a browser's own GPU scan finds the node Burrow presents, so that video decodes
           #  without --hardware-video-device-path;
@@ -25,7 +25,9 @@ NEED=37   # = Version in linux/packages/xdesx-core/DEBIAN/control when this app 
           #  34: Mesa xdesk18 - a hidden AV1 picture holds its picture (Chrome), no Chromium drirc entry;
           #  35: one Turnip ICD - the GPU is listed once;
           #  36: Mesa xdesk21 - vendor sessions keep kopper (Steam), a second process imports an fd as opaque memory (Firefox);
-          #  37: Mesa xdesk22 - no opaque-fd import; a frame's AHardwareBuffer is served to the process that samples it (Firefox))
+          #  37: Mesa xdesk22 - no opaque-fd import; a frame's AHardwareBuffer is served to the process that samples it (Firefox);
+          #  38: the rename to xdesx - the package is xdesx-core, the desktop's user and home are xdesx's, and the old
+          #  name's files in /etc go away (linux/packages/xdesx-core/usr/lib/xdesx/migrate))
 SRC=/etc/apt/sources.list.d/xdesx.sources
 KEY=/usr/share/keyrings/xdesx-archive.asc
 REPO_URL=https://n2ray.github.io/xdesx-apt
@@ -44,6 +46,10 @@ rm -f /tmp/xdesx-archive.asc
 printf 'Types: deb\nURIs: %s\nSuites: resolute\nComponents: main\nSigned-By: %s\n' "$REPO_URL" "$KEY" > /tmp/xdesx.sources
 cmp -s /tmp/xdesx.sources "$SRC" || cp /tmp/xdesx.sources "$SRC"
 rm -f /tmp/xdesx.sources
+# Before 1.0.0 the repository and its key had the old name (n2ray/xdesk-apt, xdesk-archive.asc). Its files go before
+# anything asks apt: a source whose repository is not there any more makes every apt-get update fail, the app's own
+# included. xdesx-core's migration removes the copies the old package left; this removes what the old app wrote.
+rm -f /etc/apt/sources.list.d/xdesk.sources /usr/share/keyrings/xdesk-archive.asc
 
 # The GPU drivers as xdesx-core wants them (quick when they are: a few stats; a download failed before tries again)
 [ -x /usr/lib/xdesx/xdesx-gpu ] && /usr/lib/xdesx/xdesx-gpu

@@ -53,7 +53,17 @@ apt_get install -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--fo
 
 getent passwd xdesx | grep -q ':1000:' && ok "user xdesx is 1000" || no "user xdesx"
 for g in sudo audio video; do id -nG xdesx | tr ' ' '\n' | grep -qx $g || no "xdesx not in $g"; done; ok "groups"
+# A system from before 1.0.0 has xdesk-core: these three fields are what replaces it in one step, and dpkg refuses the
+# install without them (a name change is a different package, not an upgrade)
+dpkg-query -W -f='${Provides} ${Replaces} ${Conflicts}' xdesx-core | grep -q 'xdesk-core' &&
+    ok "xdesx-core provides, replaces and conflicts with xdesk-core" || no "xdesx-core does not take over from xdesk-core"
 [ -d /home/xdesx ] && ok "home" || no "home"
+# The migration a system from before 1.0.0 needs has nothing left to do here (postinst ran it over the image's ubuntu
+# user), and a second run says so instead of changing something: --dry-run changes nothing by definition, so its own
+# output is the assertion.
+[ "$(sh /usr/lib/xdesx/migrate --dry-run)" = "xdesx-migrate: nothing to do: this system is already xdesx's" ] &&
+    ok "the migration has nothing to do on a system xdesx-core installed" ||
+    no "the migration would still change this system: $(sh /usr/lib/xdesx/migrate --dry-run 2>&1)"
 [ "$(readlink -f /usr/bin/sudo)" = /usr/lib/xdesx/sudo ] && ok "sudo alternative" || no "sudo is $(readlink -f /usr/bin/sudo)"
 dpkg-query -W pipewire wireplumber pipewire-pulse pipewire-v4l2 >/dev/null && ok "PipeWire" || no "PipeWire not installed"
 command -v python3 >/dev/null && ok "python3 (xdesx-run)" || no "python3 not installed"
