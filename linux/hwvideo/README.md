@@ -2021,6 +2021,11 @@ reaches this code (it has dma-buf import, so the table is not even consulted). T
 exactly as on the AHardwareBuffer one: the vendor ICD has no dma-buf fences, and the bridge exports a frame that is
 already complete.
 
+What else can now import, and what watches it: any fd on that screen that is not one of the bridge's buffers used to be
+refused, so a client that was refused and fell back may now be zero-copy - Chrome's DRI3 pixmap import is the one that
+matters, and the two guards (offset, pitch) plus `phone-check.sh` d) are the regression test: Chrome's frame numbers and
+its GPU process are unchanged or better, and never worse.
+
 ### The instruments
 
 `ff-import-probe.c` is the measurement, and it is `phone-check.sh` case e):
@@ -2076,7 +2081,7 @@ In the desktop's own terminal, once per session (Settings -> Linux -> Linux grap
 ```
 bash ~/cbt/r100/desk.sh all
 #   probe        -> RESULT probe        PASS self=PASS cross=PASS
-#   probe-noahb  -> RESULT probe-noahb  FAIL cross=FAIL, and the "whole-object only" line: the A/B that names the limit
+#   probe-noahb  -> RESULT probe-noahb  NAV, with the "whole-object only" line: the A/B that names the limit
 #   ff           -> RESULT ff           PAINTS (owner: y)   + Mozilla's DMABUF log and the RDD process's dma-bufs
 ```
 
