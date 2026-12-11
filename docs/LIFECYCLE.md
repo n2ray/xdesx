@@ -11,7 +11,8 @@ interrupted*. This page is the map; the code it describes is `Background`, `Xdes
 | The user starts the desktop | `BuiltinLinux.start()`; `desktop_wanted=true` is saved | — |
 | The user stops it (page, notification) | `stop()`; `desktop_wanted=false` | The user's decision is not undone by anything |
 | A Linux program is opened from the panel | `XdesxLinux` starts the app session; a running desktop ends first (`BuiltinLinux.endForAppSession()`, `desktop_wanted=false`) | One system, one session — see below |
-| The X server dies mid-session | Reported to the UI (≤5 s), **never restarted** | Restarting a dying X hides the bug behind a black screen (bc5943b7, f1ad882e) |
+| The X server dies mid-session | Reported to the UI (≤5 s), the rest of the session ended with it, **never restarted** | Restarting a dying X hides the bug behind a black screen (bc5943b7, f1ad882e) |
+| The session of the desktop exits by itself (crash, logout, a program that ends it) | Reported as STOPPED at once, the X server and the video helper it left are ended, **never restarted** | The same rule as X dying: an X server alone is a screen with nothing on it, and beta.48 spent a whole run calling that RUNNING |
 | Android kills the app (cleaner, memory, phantom processes); then the app starts again | `resumeAfterKill()`: the desktop starts again, an interrupted install continues | One relaunch restores the session (must-have 8d). Only when `desktop_wanted` is still set — a stop cleared it |
 | The app session's X comes up and its panel asks to be warmed (`linux-warm`) | `XdesxLinux` starts the base session **only when nothing runs** (`state == STOPPED`) | The app's own start (`XdesxActivity` → `XdesxRuntime`) must not end the desktop `resumeAfterKill` just restored: warming a desktop is warming the session it already is |
 | `am broadcast … --es cmd start` (adb) | `start()` | The acceptance scripts' way in |
@@ -45,8 +46,29 @@ whole tree (`main.c` `kill_tree`) — plus the desktop's X server and the app's 
 (`BuiltinLinux.ours()`). A guest program cannot be identified by its own `/proc` entry on Android: its command line is
 the guest's (`pipewire`, `sh` — names the app's own shell uses too), and `/proc/<pid>/exe` of another process cannot be
 read (app processes are not dumpable), so the loaders are what is asked for, by the command line the app gave them. The
-app's own shell — `XdesxRuntime`'s `:19` desktop and its windows — is deliberately not among them: that is the app, not
-the session, and nothing would start it again.
+rules are `SessionProcesses`, a decision over a process table, so a JVM check (`lorie-app/src/test/lifecycle`) replays
+the tables a phone actually had. The app's own shell — `XdesxRuntime`'s `:19` desktop and its windows — is deliberately
+not among them: that is the app, not the session, and nothing would start it again.
+
+**The desktop is its X server and its session both.** An X server alone is a screen with nothing on it — black but for
+the pointer — and that is exactly what beta.48 left on the phone after a lifecycle run: the session of the desktop had
+ended, the X stayed, `sessions=1` and `state=RUNNING` were reported for as long as nobody looked, and only a force-stop
+brought the desktop back (`resumeAfterKill` needs STOPPED, and a check that only asks for RUNNING passed). So
+`running()` is `SessionProcesses.desktopRunning` (the X *and* the session's loader on `:1`, not the SSH server's), and
+both processes of a start are watched: when either ends by itself the app says so in `xdesk.log`, ends what is left of
+the session and reports STOPPED.
+
+**A command is never dropped.** `start()`/`stop()` take one gate (`begin()`); a start or a stop that arrives while an
+install, a start, a stop or the SSH server's own start holds it is kept and runs when that one ends — the last word
+wins. Silently dropping it is how a user's stop ended as a running desktop, and how an `adb` start during a start left
+the check asserting the state that was there before it.
+
+**The app's own desktop is owned too.** `session.sh` ends its X server, window manager and panel on a signal as well as
+on its controller's EOF (before, SIGTERM killed the shell and left the three of them attached to an X nobody controlled);
+`XdesxRuntime.close()` closes the pipe *and* signals the shell (a write end inherited by another process of the app can
+keep the EOF from ever arriving), and `run()` ends a shell an earlier start left before it starts its own, because
+`:19` belongs to one X server: a second shell exits by itself, and the desktop of the earlier start — attached to its own
+old X — would be the one left running (beta.48).
 
 `stopNow()` sends them SIGTERM, then SIGKILL after two seconds, and writes what is still there afterwards to
 `xdesk.log`. A leftover is not cosmetic: `/tmp` (the runtime directory with the sound server's and the camera's

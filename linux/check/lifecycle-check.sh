@@ -13,15 +13,18 @@
 # itself (item b), which is the must-have.
 #
 # Every item is one must-have of the 1.0 bar (survey 8.6), and each says what it measured:
-#   a) the desktop runs with the app in the background, under one foreground service declared specialUse, and it is
-#      the system's only session: the desktop and the app session (Linux programs as windows) never both run
+#   a) the desktop runs with the app in the background - drawn, not only reported: its session and its panel are up,
+#      not a bare X server (beta.48) - under one foreground service declared specialUse, and it is the system's only
+#      session: the desktop and the app session (Linux programs as windows) never both run. One native desktop (:19,
+#      XdesxRuntime's own) with the one X server it started.
 #   b) the two Android exemptions the session needs — and *how* (device_config, the AOSP setting, or a hand-tuned phone
 #      is not an answer: PASS names the source, and says when the setting was left alone). The battery one is a setting
 #      the owner grants in the app (性能与电源 › 后台与电量): not granted is a NOTE naming that screen, and item b fails
 #      only on what 8b asks of the app — that it reads the exemption and says when it is missing
 #   c) with the screen off the phone reaches Asleep or Dozing in 2 minutes and no wake lock of ours is held (Dozing is
 #      an Always-On Display's asleep: the screen is off, the display just never lets mWakefulness say Asleep)
-#   d) children: a killed app leaves no orphan process, and one relaunch brings the desktop back
+#   d) children: a killed app leaves no orphan process, and one relaunch brings the desktop back - drawn (its panel up),
+#      from one native desktop (:19), not a second one beside the shell the killed app left
 #   e) killing only the X server is reported within 5 s and never restarted
 #   f) the CPU clocks are read at every start and said once
 #   g) N minutes in the background: still the same session, same process set (no phantom-killer trimming)
@@ -30,10 +33,12 @@
 #      It must not cost a pairing: with the key that is already there, a start is enough. Every decision of that start is
 #      one XDeskShell line.
 #   i) a stop ends every process of the session - the Burrow loaders and their trees, the desktop's X server, the video
-#      helper, the sound and camera daemons - and leaves the app's own shell (:19) alone: a daemon left behind holds the
-#      sockets of a /tmp that is cleared under it. The SSH server is the one exception the design has (its switch in
-#      the settings keeps it as the way in without a screen), and the app names its pids in `sshpids=`, so item i tells
-#      that from a leak instead of guessing by name.
+#      helper, the sound and camera daemons - and leaves the app's own desktop (:19) alone: one of it, with the X server
+#      it started (a shell without its X draws nothing; two shells are two desktops over one X). A daemon left behind
+#      holds the sockets of a /tmp that is cleared under it. The SSH server is the one exception the design has (its
+#      switch in the settings keeps it as the way in without a screen), and the app names its pids in `sshpids=`, so
+#      item i tells that from a leak instead of guessing by name. The one start at the end must leave the desktop drawn:
+#      "RUNNING" over an X server with no session is the black screen of beta.48.
 set -u
 
 serial=${XDESK_SERIAL:-100.87.29.44:5555}
@@ -98,6 +103,10 @@ f() { printf '%s\n' "$1" | tr ' ' '\n' | sed -n "s/^$2=//p" | head -1; }
 app_uid() { shell ps -A -o UID,NAME | awk -v p="$pkg" '$2 == p { print $1; exit }'; }
 # Everything of that uid that is not the app's own process: PID and name, one per line.
 uid_processes() { shell ps -A -o UID,PID,NAME | awk -v u="$1" -v p="$pkg" '$1 == u && $3 != p { print $2, $3 }' | tr -d '\r'; }
+# How many processes of the uid have $2 in their command line. A name cannot tell them apart - session.sh, the desktop
+# that failed slow (beta.48), is the kernel's "sh", which the app's own shell is too - so this reads `ps -ef`, whose CMD
+# column is the whole argv (that is the format the phone printed the beta.48 process table in).
+uid_cmd_count() { shell ps -ef | awk -v u="$1" -v m="$2" '$1 == u && index($0, m) > 0' | wc -l | tr -d ' '; }
 
 # The receiver is registered by the app process: a dead app answers nothing, so start it first (and give it time)
 ensure_app() {
@@ -140,22 +149,33 @@ if [ "$guest" = 1 ]; then
     fi
     manual lifecycle/a "the foreground service, a desktop in the background and a browser: run it from the host with adb"
 else
+    uid=$(app_uid)
     state=$(f "$s" state)
     start_desktop
     for i in $(seq 1 60); do
         s=$(status) || break
-        [ "$(f "$s" state)" = RUNNING ] && break
+        [ "$(f "$s" state)" = RUNNING ] && [ "$(f "$s" desktop)" = 1 ] && break
         sleep 2
     done
     to_background
     s=$(status)
     state=$(f "$s" state)
-    if [ "$state" = RUNNING ]; then
-        pass "a) the desktop is RUNNING with xdesx in the background"
-        if [ "$(f "$s" desktop)" = 1 ]; then pass "a) the whole desktop runs (xfce4-panel), not only applications"
-        else note "a) RUNNING without an xfce4-panel: still starting, or a session without its desktop"; fi
+    if [ "$state" = RUNNING ] && [ "$(f "$s" desktop)" = 1 ]; then
+        pass "a) the desktop is RUNNING with xdesx in the background, its window manager and its panel with it"
+    elif [ "$state" = RUNNING ]; then
+        # beta.48: the X server was there and the session of the desktop was not, so the screen was black but for the
+        # pointer, the app called that RUNNING, and only a force-stop brought it back.
+        fail "a) RUNNING with desktop=0 (no xfce4-panel): an X server with nothing drawn on it, not a desktop"
     else
         fail "a) the desktop did not come up: state=$state error=$(f "$s" error)"
+    fi
+    # The app's own desktop is XdesxRuntime's: one session.sh and the one X server it starts at :19, beside the
+    # system's own (:1). Two of them, or a shell whose X is gone, is a desktop attached to its own old X.
+    native=$(uid_cmd_count "$uid" "/files/xd/session.sh"); x19=$(uid_cmd_count "$uid" "xdesx-x11")
+    if [ "$native" = 1 ] && [ "$x19" = 1 ]; then
+        pass "a) one native desktop (:19) with the X server it started"
+    else
+        fail "a) $native native desktops (:19 session.sh) and $x19 X servers of theirs: the app's own desktop is one, and it has its X"
     fi
     # isForeground=true foregroundId=7140 types=0x40000002 …  (0x40000000 = FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
     fg=$(shell dumpsys activity services "$pkg" | sed -n 's/.*isForeground=true foregroundId=\([0-9]*\) types=0x\([0-9A-Fa-f]*\).*/\1 0x\2/p')
@@ -320,12 +340,20 @@ else
     for i in $(seq 1 30); do
         sleep 2
         s=$(status) || continue
-        [ "$(f "$s" state)" = RUNNING ] && { ok=$((i * 2)); break; }
+        [ "$(f "$s" state)" = RUNNING ] && [ "$(f "$s" desktop)" = 1 ] && { ok=$((i * 2)); break; }
     done
     if [ -n "$ok" ]; then
-        pass "d) one relaunch had the desktop RUNNING again in ${ok}s (wanted=$(f "$s" wanted))"
+        pass "d) one relaunch had the desktop RUNNING again and drawn (panel up) in ${ok}s (wanted=$(f "$s" wanted))"
     else
-        fail "d) after the relaunch the desktop did not come back: state=$(f "$s" state) error=$(f "$s" error)"
+        fail "d) after the relaunch the desktop did not come back drawn: state=$(f "$s" state) desktop=$(f "$s" desktop) error=$(f "$s" error)"
+    fi
+    # A killed app takes its own desktop with it (it is the app's): the relaunch starts one, not a second one beside the
+    # session.sh of the app that was killed, which no X of its own could be left for.
+    native=$(uid_cmd_count "$uid" "/files/xd/session.sh"); x19=$(uid_cmd_count "$uid" "xdesx-x11")
+    if [ "$native" = 1 ] && [ "$x19" = 1 ]; then
+        pass "d) the relaunch left one native desktop (:19), with the X server it started"
+    else
+        fail "d) after the relaunch: $native native desktops (:19 session.sh), $x19 X servers of theirs (one of each is a desktop)"
     fi
 fi
 
@@ -471,7 +499,6 @@ if [ "$guest" = 1 ]; then
 else
     start_desktop; sleep 5
     uid=$(app_uid)
-    shell_there=$(shell ps -A -o UID,NAME | awk -v u="$uid" '$1 == u && $2 == "xdesx-x11"' | wc -l)
     shell am broadcast -a "$action" --es cmd stop >/dev/null
     stopped=""; state=""
     for i in $(seq 1 30); do
@@ -515,15 +542,31 @@ else
         if [ -n "$kept" ]; then
             note "i) the SSH server stayed, as the switch says (ssh=$(f "$s" ssh)):$kept — 远程登录 (SSH) is on in the settings; its own switch ends it. /tmp is kept while it runs"
         fi
-        if [ "${shell_there:-0}" -gt 0 ]; then
-            if [ "$(shell ps -A -o UID,NAME | awk -v u="$uid" '$1 == u && $2 == "xdesx-x11"' | wc -l)" -gt 0 ]; then
-                pass "i) the app's own shell (:19) survived the stop: a stop is the session's end, not the app's"
-            else
-                fail "i) the app's own shell (:19) went with the stop: nothing starts it again"
-            fi
-        fi
+        # The app's own desktop (:19) is the app's, not the session's, so a stop keeps it - one of it, and with the X
+        # server it started. A shell whose X is gone draws nothing and nothing starts it again; two shells are two
+        # desktops over one X (beta.48 left a desktop of an earlier start beside the current one).
+        native=$(uid_cmd_count "$uid" "/files/xd/session.sh"); x19=$(uid_cmd_count "$uid" "xdesx-x11")
+        case "$native:$x19" in
+            1:1) pass "i) one native desktop (:19) survived the stop with its own X server: a stop is the session's end, not the app's" ;;
+            0:*) fail "i) the app's own desktop (:19) went with the stop: nothing starts it again" ;;
+            *:0) fail "i) $native native desktops (:19 shells) and none of their X servers: a desktop attached to a dead X, nothing drawn on it" ;;
+            *)   fail "i) $native native desktops (:19 shells) and $x19 X servers of theirs: one desktop, one X" ;;
+        esac
     fi
     start_desktop
+    # The phone is left as it was found - and with something drawn on it: a desktop that only says RUNNING (an X server
+    # with no session, beta.48) leaves the next person at a black screen.
+    for i in $(seq 1 60); do
+        sleep 2
+        s=$(status) || continue
+        [ "$(f "$s" state)" = RUNNING ] && [ "$(f "$s" desktop)" = 1 ] && break
+    done
+    s=$(status) || s=""
+    if [ "$(f "$s" state)" = RUNNING ] && [ "$(f "$s" desktop)" = 1 ]; then
+        pass "i) one start after the stop, the desktop is drawn again (X, window manager, panel)"
+    else
+        fail "i) after the stop and one start the desktop is $(f "$s" state) with desktop=$(f "$s" desktop): the phone is left with a black screen"
+    fi
 fi
 
 echo

@@ -343,6 +343,10 @@ jobs:
       # What the AudioTrack holds is what a stream's latency is made of: the growth on an underrun, the cap the 75 ms
       # bar leaves, and the shrink after quiet minutes. Arithmetic, so it is checked here and not only on a phone.
       run: sh lorie-app/src/test/audio/run.sh
+    - name: JVM checks (session accounting)
+      # Which processes are the session's, which is the SSH server, and whether the desktop is really up (its X server
+      # and its session both): the phone's own tables are replayed, beta.48's black screen among them.
+      run: sh lorie-app/src/test/lifecycle/run.sh
     - name: Capability resources match their generator
       # The Mac client's five assets are generated, not edited (docs/mac-share-provenance.md).
       run: python3 tools/screenshare/capabilities.py --check
