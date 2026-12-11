@@ -66,6 +66,8 @@ final class BuiltinLinux {
     static final String IMAGE_URL = "https://github.com/n2ray/xdesx/releases/download/xdesx-ubuntu-apps-" + IMAGE_REVISION + "/" + IMAGE;
     private static final String X_NAME = "xdesk-builtin-x";
     private static final String DISPLAY = ":1";
+    /** The desktop's session, as the app starts it in the container: what tells a whole desktop from a bare X server. */
+    private static final String SESSION = "/usr/local/bin/xdesk-session";
     /** termux-va's MediaCodec service, packaged as a "library" so it is installed executable. */
     private static final String VIDEO_HELPER = "libtermux_va.so";
     private static final String PREFS = "builtin_linux", PREF_GPU = "gpu";
@@ -277,9 +279,32 @@ final class BuiltinLinux {
         return true;
     }
 
+    /**
+     * A start or a stop asked while another one runs. One session, and one gate: a command that arrives during an
+     * install, a start, a stop or the SSH server's own start is kept here and runs when that one ends (the last word
+     * wins), because dropping it silently is how a user's stop ended as a running desktop and a check's start ended as
+     * the state it had before (beta.48: five start/stop cycles in 76 s, and the phone left black).
+     */
+    private static final int ASKED_NONE = 0, ASKED_START = 1, ASKED_STOP = 2;
+    private volatile int asked;
+
+    private void ask(int what) {
+        asked = what;
+        appendLog((what == ASKED_START ? "start" : "stop") + " asked while " + state() + " runs: it runs next");
+    }
+
+    /** Nothing runs any more: a command asked while it did runs now. */
+    private void idle() {
+        int next = asked;
+        asked = ASKED_NONE;
+        if (next == ASKED_START) start();
+        else if (next == ASKED_STOP) stop();
+    }
+
     private void end(State s) {
         busy = false;
         set(s, null);
+        idle();
     }
 
     private void fail(String why, Throwable t) {
@@ -682,7 +707,8 @@ final class BuiltinLinux {
         // own answer to "which of the stop's leftovers are the SSH server", not a name adb would have to guess
         sb.append(" ssh=").append(sshEnabled() ? "on" : "off");
         StringBuilder sshPids = new StringBuilder();
-        for (int p : ours()) if (isSsh(p)) { if (sshPids.length() > 0) sshPids.append(','); sshPids.append(p); }
+        List<SessionProcesses.P> table = processes();
+        for (int p : ours(table)) if (SessionProcesses.ssh(table, p)) { if (sshPids.length() > 0) sshPids.append(','); sshPids.append(p); }
         sb.append(" sshpids=").append(sshPids.length() == 0 ? "-" : sshPids);
         sb.append(" cpu=").append(Background.cpuCaps().replace(' ', ':'));
         SystemHealth health = SystemHealth.of(rootfs);
@@ -797,7 +823,8 @@ final class BuiltinLinux {
     void start() { start(false); }
 
     private void start(boolean measurePresent) {
-        if (!installed() || !begin()) return;
+        if (!installed()) return;
+        if (!begin()) { ask(ASKED_START); return; }
         desktopCheckedAt = 0;
         // From here on a killed app brings the desktop back at its next start (stop() takes this away again)
         setWanted(true);
@@ -871,6 +898,7 @@ final class BuiltinLinux {
         appendLog("starting X");
         if (measurePresent) x.environment().put("TERMUX_X11_MISURA", "1");
         Process xp = x.start();
+        desktopX = xp;
         long deadline = System.currentTimeMillis() + X_WAIT_MS;
         while (!socket.exists()) {
             if (!xp.isAlive()) {
@@ -894,9 +922,15 @@ final class BuiltinLinux {
         s.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(new File(logDir(), "session.log")));
         appendLog("starting the session (gpu " + gpu + ")");
         Process sp = s.start();
+        desktopSession = sp;
+        watchDesktop(xp, sp);
         Thread.sleep(1500);
         if (!sp.isAlive()) {
             fail(c.getString(R.string.xd_bl_session_failed, sp.exitValue()), null);
+            return false;
+        }
+        if (!xp.isAlive()) {
+            fail(c.getString(R.string.xd_bl_x_failed, xp.exitValue()), null);
             return false;
         }
         return true;
@@ -1759,9 +1793,9 @@ final class BuiltinLinux {
 
     void stop() {
         userStopAt = android.os.SystemClock.elapsedRealtime();
-        if (!begin()) return;
-        // The user's own end: nothing brings it back by itself
+        // The user's own end: nothing brings it back by itself, whether this runs now or after the start in flight
         setWanted(false);
+        if (!begin()) { ask(ASKED_STOP); return; }
         set(State.STOPPING, null);
         new Thread(() -> {
             // With SSH access on, stopping the desktop leaves SSH running: the way in without a screen (owner,
@@ -1771,6 +1805,41 @@ final class BuiltinLinux {
             if (!keepSsh) LinuxService.stopIfIdle(c);
             end(installed() ? State.STOPPED : State.NOT_INSTALLED);
         }, "builtin-linux-stop").start();
+    }
+
+    /**
+     * The desktop's two processes as this start made them: its X server and its session. Watched, because either one
+     * ending alone is a desktop that nothing draws on and nothing ends - the X stays after the session exits (the black
+     * screen of beta.48: an X server with a pointer, and the app saying RUNNING), and the session stays after the X
+     * dies. Neither is a restart (docs/LIFECYCLE.md): the rest of the session is ended and the state says STOPPED, so
+     * the phone, the panel's page and the next start see the desktop as it is.
+     */
+    private volatile Process desktopX, desktopSession;
+
+    private void watchDesktop(final Process x, final Process session) {
+        watchEnd(x, "the X server");
+        watchEnd(session, "the session");
+    }
+
+    private void watchEnd(final Process process, final String what) {
+        new Thread(() -> {
+            int exit;
+            try { exit = process.waitFor(); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
+            desktopEnded(process, what, exit);
+        }, "builtin-linux-desktop").start();
+    }
+
+    private void desktopEnded(Process process, String what, int exit) {
+        if (process != desktopX && process != desktopSession) return;   // an earlier start's, counted by its own stop
+        if (busy) return;                                               // a start or a stop owns the state
+        appendLog(what + " ended (exit " + exit + "): ending the rest of the session");
+        new Thread(() -> {
+            if (!begin()) return;
+            set(State.STOPPING, null);
+            stopNow(sshEnabled() && sshRunning());
+            end(State.STOPPED);
+        }, "builtin-linux-desktop-end").start();
     }
 
     /**
@@ -1840,8 +1909,9 @@ final class BuiltinLinux {
     }
 
     private List<Integer> ours(boolean keepSsh) {
-        List<Integer> out = ours();
-        if (keepSsh) out.removeIf(BuiltinLinux::isSsh);
+        List<SessionProcesses.P> table = processes();
+        List<Integer> out = ours(table);
+        if (keepSsh) out.removeIf(p -> SessionProcesses.ssh(table, p));
         return out;
     }
 
@@ -1877,13 +1947,15 @@ final class BuiltinLinux {
     private void setSshPhase(int p) {
         sshPhase = p;
         changed();
+        if (p == SSH_IDLE) idle();
     }
 
     /** sshd itself is up (not only Burrow's process that starts it). */
     boolean sshdUp() {
         try (BufferedReader reader = new BufferedReader(new FileReader(new File(rootfs, "run/sshd.pid")))) {
             int pid = Integer.parseInt(reader.readLine());
-            return pid > 1 && ours().contains(pid) && isSsh(pid);
+            List<SessionProcesses.P> table = processes();
+            return pid > 1 && ours(table).contains(pid) && SessionProcesses.ssh(table, pid);
         } catch (IOException | NumberFormatException e) { return false; }
     }
 
@@ -1966,7 +2038,8 @@ final class BuiltinLinux {
     }
 
     boolean sshRunning() {
-        for (int p : ours()) if (isSsh(p)) return true;
+        List<SessionProcesses.P> table = processes();
+        for (int p : ours(table)) if (SessionProcesses.ssh(table, p)) return true;
         return false;
     }
 
@@ -2060,13 +2133,15 @@ final class BuiltinLinux {
     /** Ends the SSH server and its sessions, waiting for them; true when there were any. */
     private boolean endSsh() {
         List<Integer> pids = new ArrayList<>();
-        for (int p : ours()) if (isSsh(p)) pids.add(p);
+        List<SessionProcesses.P> table = processes();
+        for (int p : ours(table)) if (SessionProcesses.ssh(table, p)) pids.add(p);
         if (pids.isEmpty()) return false;
         for (int p : pids) kill(p, OsConstants.SIGTERM);
         for (int i = 0; i < 50 && sshRunning(); i++) {
             try { Thread.sleep(100); } catch (InterruptedException e) { break; }
         }
-        for (int p : ours()) if (isSsh(p)) kill(p, OsConstants.SIGKILL);
+        table = processes();
+        for (int p : ours(table)) if (SessionProcesses.ssh(table, p)) kill(p, OsConstants.SIGKILL);
         for (int i = 0; i < 20 && sshRunning(); i++) {
             try { Thread.sleep(100); } catch (InterruptedException e) { break; }
         }
@@ -2085,21 +2160,8 @@ final class BuiltinLinux {
                 startSsh();
             }
             changed();
+            idle();
         }, "builtin-linux-ssh-restart").start();
-    }
-
-    /**
-     * The SSH server or one of its sessions: its launcher (Burrow running xdesk-sshd), sshd itself ("sshd ..." or
-     * "sshd: ..." as its title), or anything started under one of them.
-     */
-    private static boolean isSsh(int pid) {
-        for (int i = 0, p = pid; i < 12 && p > 1; i++) {
-            String cmd = cmdline(p);
-            if (cmd.contains("xdesk-sshd") || cmd.startsWith("sshd") || cmd.contains("/sshd ") || cmd.endsWith("/sshd"))
-                return true;
-            p = parent(p);
-        }
-        return false;
     }
 
     /**
@@ -2118,21 +2180,13 @@ final class BuiltinLinux {
         }
     }
 
-    private static int parent(int pid) {
-        try (FileInputStream in = new FileInputStream("/proc/" + pid + "/stat")) {
-            byte[] b = new byte[512];
-            int n = in.read(b);
-            String s = new String(b, 0, Math.max(0, n), StandardCharsets.US_ASCII);
-            String[] f = s.substring(s.lastIndexOf(')') + 2).split(" ");
-            return Integer.parseInt(f[1]);
-        } catch (IOException | RuntimeException e) {
-            return 0;
-        }
-    }
-
+    /**
+     * The desktop runs: its X server and its guest session both (SessionProcesses.desktopRunning). An X server alone is
+     * a screen with nothing on it - black but for the pointer - and beta.48 called that RUNNING while the session of the
+     * desktop was gone: the app never noticed, nothing ended the X, and the only way back was a force-stop.
+     */
     boolean running() {
-        for (int p : ours()) if (isX(p)) return true;
-        return false;
+        return SessionProcesses.desktopRunning(processes(), X_NAME, "DISPLAY=" + DISPLAY, SESSION);
     }
 
     /**
@@ -2179,27 +2233,33 @@ final class BuiltinLinux {
     }
 
     /**
-     * The session's processes: the trees of the Burrow loaders this app started for the system, plus the desktop's X
-     * server and the app's video helper, which are restarted with the session. A guest program always belongs to one of
-     * those trees: a loader is a subreaper, so a program whose parent died is adopted by it rather than by init.
+     * The session's processes (SessionProcesses.of has the rule): the trees of what this app started for the system -
+     * the Burrow loaders, the desktop's X server, the video helper - and nothing else of the app's uid.
      *
-     * <p>A guest program's own /proc entry tells nothing: its command line is the guest's ("pipewire", "sh" - names
-     * the app's own shell uses too), and /proc/&lt;pid&gt;/exe is no identity here: reading another process's
-     * executable is a ptrace question, an app's processes are not dumpable, and Android answers "no" for most of them
-     * (the phone's log has a stop that knew 3 processes of the forty the desktop had). The command line and the stat of
-     * a process of its uid are readable, so the loaders are found by the command line the app gave them, and their
-     * trees by the parent links.
+     * <p>Its table is the app's own processes, read from /proc: a guest program's own entry tells nothing (its command
+     * line is the guest's - "pipewire", "sh", names the app's own shell uses too - and /proc/&lt;pid&gt;/exe of another
+     * process cannot be read: app processes are not dumpable, and Android answers "no" for most of them). The command
+     * line and the stat of a process of its uid are readable, which is why the loaders are found by the command line the
+     * app gave them.
      *
      * <p>The app's own shell - XdesxRuntime's ":19" desktop, its window manager, its windows - is not in here: that is
      * the app, not the session, and nothing would start it again.
      */
     private List<Integer> ours() {
-        String burrow = burrow(), helper = new File(c.getApplicationInfo().nativeLibraryDir, VIDEO_HELPER).getPath();
-        int me = android.os.Process.myPid(), uid = android.os.Process.myUid();
+        return ours(processes());
+    }
+
+    private List<Integer> ours(List<SessionProcesses.P> table) {
+        return SessionProcesses.of(table, burrow(), new File(c.getApplicationInfo().nativeLibraryDir, VIDEO_HELPER).getPath(),
+                X_NAME);
+    }
+
+    /** Every process of this app's uid, as the accounting reads it: its pid, its parent, its whole command line. */
+    private List<SessionProcesses.P> processes() {
+        List<SessionProcesses.P> out = new ArrayList<>();
         File[] procs = new File("/proc").listFiles();
-        List<Integer> out = new ArrayList<>();
         if (procs == null) return out;
-        java.util.Map<Integer, Integer> parent = new java.util.HashMap<>();  // pid -> its parent, of this app only
+        int me = android.os.Process.myPid(), uid = android.os.Process.myUid();
         for (File p : procs) {
             int pid;
             try { pid = Integer.parseInt(p.getName()); } catch (NumberFormatException e) { continue; }
@@ -2207,21 +2267,9 @@ final class BuiltinLinux {
             try {
                 if (Os.stat(p.getPath()).st_uid != uid) continue;
             } catch (ErrnoException gone) { continue; }
-            String cmd = cmdline(pid);  // "" once it is gone
             int ppid = parentOf(pid);   // -1 for a zombie, and for one that ended meanwhile
             if (ppid < 0) continue;
-            parent.put(pid, ppid);
-            if (cmd.startsWith(burrow) || cmd.startsWith(helper) || cmd.startsWith(X_NAME)) out.add(pid);
-        }
-        java.util.Set<Integer> roots = new java.util.HashSet<>(out);
-        for (int pid : parent.keySet()) {
-            if (roots.contains(pid)) continue;
-            for (int p = pid; ; ) {
-                Integer up = parent.get(p);
-                if (up == null) break;                    // the app itself, or init: not in a session's tree
-                if (roots.contains(up)) { out.add(pid); break; }
-                p = up;
-            }
+            out.add(new SessionProcesses.P(pid, ppid, cmdline(pid)));
         }
         return out;
     }

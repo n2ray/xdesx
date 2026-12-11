@@ -80,12 +80,6 @@ final class SessionProcesses {
         return false;
     }
 
-    /** A desktop's X server: the app starts it under the name of the display it serves. */
-    static boolean x(List<P> table, String xName) {
-        for (P p : table) if (p.cmd.startsWith(xName)) return true;
-        return false;
-    }
-
     /**
      * The desktop runs: its X server and its guest session both. An X server alone is a screen with nothing on it -
      * black but for the pointer - and the app called that RUNNING (beta.48: the session had ended, the X stayed, and the
@@ -106,17 +100,6 @@ final class SessionProcesses {
             if (x && shell) return true;
         }
         return false;
-    }
-
-    /**
-     * The native desktop's shell (XdesxRuntime's session.sh) and its X server, by pid: the app's own desktop at ":19",
-     * which is the app and not a session of the system. Counted, because two of them - or a shell whose X is gone -
-     * is a desktop attached to its own old X: nothing drawn, and nothing starts it again.
-     */
-    static List<Integer> nativeShells(List<P> table, String script) {
-        List<Integer> out = new ArrayList<>();
-        for (P p : table) if (p.cmd.contains(script)) out.add(p.pid);
-        return out;
     }
 
     private static Map<Integer, P> byPid(List<P> table) {

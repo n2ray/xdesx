@@ -62,15 +62,12 @@ public final class SessionProcessesCheck {
                 !ours.contains(28406) && !ours.contains(28430) && !ours.contains(28697));
         check("an X server with no session is not a desktop",
                 !SessionProcesses.desktopRunning(table, X, "DISPLAY=:1", SESSION));
-        check("the X server is found", SessionProcesses.x(table, X));
         check("the SSH server and its sessions are the SSH server",
                 SessionProcesses.ssh(table, 28748) && SessionProcesses.ssh(table, 30807)
                         && SessionProcesses.ssh(table, 30822) && SessionProcesses.ssh(table, 30823));
         check("a desktop process is not the SSH server",
                 !SessionProcesses.ssh(table, 30109) && !SessionProcesses.ssh(table, 30146)
                         && !SessionProcesses.ssh(table, 28406));
-        check("one native desktop (session.sh)", SessionProcesses.nativeShells(table, XD + "/session.sh")
-                .equals(java.util.Collections.singletonList(28406)));
     }
 
     /** The same table with the desktop's session: the loader the app starts for it, and its window manager below. */
@@ -136,16 +133,20 @@ public final class SessionProcessesCheck {
                 X, "DISPLAY=:1", SESSION));
     }
 
-    /** One native desktop at most: the shell is counted, so a second one, or a shell whose X is gone, is seen. */
+    /** One native desktop at most is the shell script's count (`ps -ef`): here only the two X servers are told apart. */
     private static void twoNativeDesktopsAreCounted() {
         List<SessionProcesses.P> table = table(
                 "28406 " + APP + " /system/bin/sh " + XD + "/session.sh",
                 "28430 28406 xdesx-x11",
-                "29000 " + APP + " /system/bin/sh " + XD + "/session.sh");
-        List<Integer> shells = SessionProcesses.nativeShells(table, XD + "/session.sh");
-        check("two shells are two native desktops", shells.equals(Arrays.asList(28406, 29000)));
-        check("one X server is what the two of them have",
-                SessionProcesses.x(table, "xdesx-x11") && !SessionProcesses.x(table, "xdesk-builtin-x"));
+                "29000 " + APP + " /system/bin/sh " + XD + "/session.sh",
+                "30109 " + APP + " " + X);
+        check("a shell of the app's own desktop is not the desktop of the system",
+                !SessionProcesses.desktopRunning(table, X, "DISPLAY=:1", SESSION));
+        check("... and one of the system's, with its session, is",
+                SessionProcesses.desktopRunning(table(
+                        "30109 " + APP + " " + X,
+                        "31200 " + APP + " " + BURROW + " -- /usr/bin/env -i DISPLAY=:1 /bin/sh " + SESSION),
+                        X, "DISPLAY=:1", SESSION));
     }
 
     // ---- the table, and a check that says which one failed ----
