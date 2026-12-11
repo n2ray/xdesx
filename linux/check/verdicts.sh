@@ -25,8 +25,10 @@ gate_host_verdict() {
 
 # gate_verdict <key>: the one word that decides an item - FAIL, SIGNED, PASS, NOTE, or nothing at all.
 # A failed read is never signed away: a human's word says "I looked", not "the phone passes".
+# `signed=` is empty, not merely declared: all.sh sources this file under set -u, and bash 5 reads a declared-but-
+# never-assigned local as an unbound variable (bash 3 does not, which is why a Mac hid this for a beta).
 gate_verdict() {
-    local host signed
+    local host signed=
     host=$(gate_host_verdict "$1")
     case $host in FAIL) echo FAIL; return 0 ;; esac
     if [ -n "$gate_beta" ] && [ -r "$gate_signoff" ] &&

@@ -51,8 +51,9 @@ The areas are `browsers-check.sh`, `media-check.sh`, `display-check.sh`, `../hwv
 `storage-check.sh`, `input-check.sh`, `devices-check.sh`, `corners-check.sh`, `burrow-check.sh`, `audio-check.sh`,
 `lifecycle-check.sh`, `steam-check.sh` and `steamui-check.sh`. `install-check.sh` and `macshare-check.sh` need adb and an
 APK or a Mac, so the gate lists them as MANUAL and `host.sh` runs them (`--install`, `--macshare`).
-`check-need.sh` compares the app's NEED with xdesk-core (also in CI), and `xprobe.py` is the probe the input and device
-checks share.
+`check-need.sh` compares the app's NEED with xdesk-core (also in CI), `verdicts-selftest.sh` runs `verdicts.sh`'s three
+answers in a temporary gate directory (no sign-off file, a line for this beta, a line for another one; no phone
+needed), and `xprobe.py` is the probe the input and device checks share.
 
 ## host.sh
 
