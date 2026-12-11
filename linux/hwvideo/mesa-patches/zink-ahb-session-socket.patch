@@ -1,0 +1,625 @@
+diff --git a/src/gallium/drivers/zink/zink_resource.c b/src/gallium/drivers/zink/zink_resource.c
+index cb4b60a..565c6b5 100644
+--- a/src/gallium/drivers/zink/zink_resource.c
++++ b/src/gallium/drivers/zink/zink_resource.c
+@@ -1162,16 +1162,17 @@ zink_ahb_miss_log(int fd)
+ {
+    static bool said;
+    struct stat st;
+-   char known[256];
++   char known[256], session[320];
+ 
+    if (said)
+       return;
+    said = true;
+    xdesk_ahb_describe_known(known, sizeof(known));
++   xdesk_ahb_describe_session(session, sizeof(session));
+    if (fstat(fd, &st) == 0)
+-      fprintf(stderr, "zink: fd %d (dev %llu ino %llu) is not an AHardwareBuffer of this session's VA bridge: %s; "
++      fprintf(stderr, "zink: fd %d (dev %llu ino %llu) is not an AHardwareBuffer of this session's VA bridge: %s; %s; "
+               "this screen has no dma-buf import, so the import is refused\n",
+-              fd, (unsigned long long)st.st_dev, (unsigned long long)st.st_ino, known);
++              fd, (unsigned long long)st.st_dev, (unsigned long long)st.st_ino, known, session);
+    else
+       fprintf(stderr, "zink: fd %d cannot be identified and is not an AHardwareBuffer: %s; the import is refused\n",
+               fd, known);
+@@ -1188,8 +1189,11 @@ struct mem_alloc_info {
+    VkExternalMemoryHandleTypeFlags external;
+    VkExternalMemoryHandleTypeFlags export_types;
+    /* The fd is the dma-buf of one of the VA bridge's AHardwareBuffers (util/xdesk_ahb.h): imported through
+-    * VkImportAndroidHardwareBufferInfoANDROID instead of VkImportMemoryFdInfoKHR.  Borrowed: the producer owns it. */
++    * VkImportAndroidHardwareBufferInfoANDROID instead of VkImportMemoryFdInfoKHR. */
+    struct AHardwareBuffer *ahb;
++   /* ...and it is this process's own reference, received over the session's socket from the process that decoded the
++    * frame: xdesk_ahb_release() once the import has one too (zink_resource.c, resource_object_create). */
++   bool ahb_received;
+ };
+ 
+ static inline bool
+@@ -2097,11 +2101,14 @@ resource_object_create(struct zink_screen *screen, const struct pipe_resource *t
+          break;
+    }
+ 
+-   /* Is this fd one of the VA bridge's AHardwareBuffers?  (util/xdesk_ahb.h: the bridge registered the fd it
+-    * exported, and a dma-buf keeps its (st_dev, st_ino) across every dup - DRI3, SCM_RIGHTS, the driver's own.)
++   /* Is this fd one of the session's AHardwareBuffers?  (util/xdesk_ahb.h: the bridge registered the fd it exported,
++    * and a dma-buf keeps its (st_dev, st_ino) across every dup - DRI3, SCM_RIGHTS, the driver's own.)  A client that
++    * decoded the frame in another process - Firefox, whose RDD process runs the decoder and the VA bridge - has an fd
++    * this process's table has never seen, and the process that made the buffer serves it over the session's socket, so
++    * the question is asked of both.
+     */
+    if (whandle && whandle->type == WINSYS_HANDLE_TYPE_FD && zink_screen_imports_ahb(screen)) {
+-      alloc_info.ahb = xdesk_ahb_lookup(whandle->handle, NULL);
++      alloc_info.ahb = xdesk_ahb_import(whandle->handle, NULL, &alloc_info.ahb_received);
+       if (!alloc_info.ahb)
+          zink_ahb_miss_log(whandle->handle);
+    }
+@@ -2136,6 +2143,13 @@ resource_object_create(struct zink_screen *screen, const struct pipe_resource *t
+                                    &alloc_info);
+    }
+ 
++   /* A buffer the session's socket handed this process is only needed until the image that imports it exists: the
++    * driver's own allocation is what owns the memory from vkAllocateMemory on (an AHardwareBuffer import is a
++    * reference of its own, which is why the process that made the buffer is free to release its surface).  So the
++    * handle is given back here, on every way out of the import - it is a reference this process took, not a buffer. */
++   if (alloc_info.ahb_received)
++      xdesk_ahb_release(alloc_info.ahb);
++
+    switch (create_result) {
+    case roc_success:
+       for (unsigned i = 0; i < max_level; i++) {
+@@ -2743,12 +2757,12 @@ zink_resource_from_handle(struct pipe_screen *pscreen,
+ {
+ #ifdef ZINK_USE_DMABUF
+    struct zink_screen *screen = zink_screen(pscreen);
+-   /* An fd this session's VA bridge registered as an AHardwareBuffer: its layout is the allocator's, so neither
+-    * modifier check below ("the display server must do modifiers", "the driver must swap INVALID<->LINEAR") is about
+-    * it.  The same fd is looked up again in resource_object_create, where the import is decided; one fstat per import
+-    * is not worth a side channel. */
++   /* An fd this session's VA bridge registered as an AHardwareBuffer, here or in the process that made the buffer: its
++    * layout is the allocator's, so neither modifier check below ("the display server must do modifiers", "the driver
++    * must swap INVALID<->LINEAR") is about it.  The same fd is asked again in resource_object_create, where the import
++    * and the handle are; one fstat per import is not worth a side channel, and the question here takes no reference. */
+    bool ahb_fd = whandle->type == WINSYS_HANDLE_TYPE_FD && zink_screen_imports_ahb(screen) &&
+-                 xdesk_ahb_lookup(whandle->handle, NULL);
++                 xdesk_ahb_is_ahb(whandle->handle);
+ 
+    if (!ahb_fd && whandle->modifier != DRM_FORMAT_MOD_INVALID &&
+        !screen->info.have_EXT_image_drm_format_modifier)
+diff --git a/src/util/xdesk_ahb.c b/src/util/xdesk_ahb.c
+index 8370d91..1c8578f 100644
+--- a/src/util/xdesk_ahb.c
++++ b/src/util/xdesk_ahb.c
+@@ -1,16 +1,29 @@
+ /* SPDX-License-Identifier: MIT */
+ /*
+- * The fd -> AHardwareBuffer table: xdesk_ahb.h says who fills it and who reads it.
++ * The fd -> AHardwareBuffer table: xdesk_ahb.h says who fills it, who reads it and why it is also a socket.
+  *
+- * Both ends are in this libgallium, so this is a plain table with a lock: one definition, no version, no load-time
+- * check.  A dma-buf's (st_dev, st_ino) is the key - it is the same for every dup of the buffer, which is what makes a
+- * lookup work across DRI3, SCM_RIGHTS and a driver's own dup.
++ * Both ends are in this libgallium, so the table itself is a plain array with a lock: one definition, no version, no
++ * load-time check.  A dma-buf's (st_dev, st_ino) is the key - it is the same for every dup of the buffer, which is
++ * what makes a lookup work across DRI3, SCM_RIGHTS and a driver's own dup.
++ *
++ * The socket is the same table, one process away: a process that has registered a buffer serves it by (st_dev,
++ * st_ino), and a process whose table misses asks every server of the session for it.  Two opcodes, one byte of answer,
++ * and - for a fetch - the handle in the platform's own encoding (AHardwareBuffer_sendHandleToUnixSocket).  Nothing is
++ * cached on either side: the answer is a buffer the caller imports and hands back a reference to, and a table entry
++ * lives exactly as long as its producer says it does.
+  */
++#include <dirent.h>
++#include <dlfcn.h>
++#include <errno.h>
++#include <pthread.h>
+ #include <stdbool.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include <sys/socket.h>
+ #include <sys/stat.h>
++#include <sys/time.h>
++#include <sys/un.h>
+ #include <unistd.h>
+ 
+ #include "util/macros.h"
+@@ -31,8 +44,8 @@ struct entry {
+ static struct entry entries[MAX_ENTRIES];
+ static simple_mtx_t lock = SIMPLE_MTX_INITIALIZER;
+ 
+-/* XDESK_AHB_DEBUG=1 adds one line per registration, lookup and release: it is how a run says which route the frames
+- * took (linux/hwvideo/phone-check.sh reads them).  It changes no behaviour. */
++/* XDESK_AHB_DEBUG=1 adds one line per registration, lookup, fetch and release: it is how a run says which route the
++ * frames took (linux/hwvideo/phone-check.sh reads them).  It changes no behaviour. */
+ static bool
+ debug_on(void)
+ {
+@@ -58,6 +71,309 @@ identify(int fd, unsigned long long *dev, unsigned long long *ino, unsigned long
+    return true;
+ }
+ 
++/* This process's table: the buffer for this fd, or NULL. */
++static void *
++table_lookup(int fd, struct xdesk_ahb_desc *desc)
++{
++   unsigned long long dev, ino, size;
++   void *ahb = NULL;
++
++   if (!identify(fd, &dev, &ino, &size))
++      return NULL;
++
++   simple_mtx_lock(&lock);
++   for (int i = 0; i < MAX_ENTRIES; i++) {
++      if (!entries[i].used || entries[i].dev != dev || entries[i].ino != ino)
++         continue;
++      if (desc)
++         *desc = entries[i].desc;
++      ahb = entries[i].ahb;
++      break;
++   }
++   simple_mtx_unlock(&lock);
++
++   if (debug_on())
++      fprintf(stderr, "xdesk-ahb: lookup fd=%d dev=%llu ino=%llu size=%llu: %s\n",
++              fd, dev, ino, size, ahb ? "hit" : "miss");
++   return ahb;
++}
++
++/* -------------------------------------------- the platform's handoff, through libhybris
++ *
++ * Three entry points of the session's libnativewindow: sending a buffer's handle over a socket, receiving one, and
++ * releasing a buffer that came that way.  The VA bridge loads the same library for the allocator
++ * (frontends/va/tva_bridge.c); libhybris' own constructor exits the process when it finds neither a linker nor the
++ * Android tree, so the tree is checked first and a session without one simply has no socket registry.
++ */
++static int (*send_handle)(const void *buffer, int fd);
++static int (*recv_handle)(int fd, void **buffer);
++static void (*release_handle)(void *buffer);
++static bool transport_usable;
++static pthread_once_t transport_once = PTHREAD_ONCE_INIT;
++
++static void
++transport_init(void)
++{
++   if (access("/system/lib64/libnativewindow.so", R_OK) != 0)
++      return;
++   void *bridge = dlopen("libhybris-common.so.1", RTLD_NOW | RTLD_LOCAL);
++   if (!bridge)
++      return;
++   void *(*open_android)(const char *, int) = (void *(*)(const char *, int))dlsym(bridge, "hybris_dlopen");
++   void *(*symbol)(void *, const char *) = (void *(*)(void *, const char *))dlsym(bridge, "hybris_dlsym");
++   if (!open_android || !symbol)
++      return;
++   void *lib = open_android("/system/lib64/libnativewindow.so", RTLD_NOW);
++   if (!lib)
++      return;
++   send_handle = (int (*)(const void *, int))symbol(lib, "AHardwareBuffer_sendHandleToUnixSocket");
++   recv_handle = (int (*)(int, void **))symbol(lib, "AHardwareBuffer_recvHandleFromUnixSocket");
++   release_handle = (void (*)(void *))symbol(lib, "AHardwareBuffer_release");
++   transport_usable = send_handle && recv_handle && release_handle;
++}
++
++static bool
++transport_load(void)
++{
++   pthread_once(&transport_once, transport_init);
++   return transport_usable;
++}
++
++/* -------------------------------------------- the session's directory
++ *
++ * One directory per session: named after the X display, which every process of the session inherits - Firefox's RDD
++ * process and the compositor that samples its frames both do - and which /tmp makes shared between them (the desktop
++ * binds the app's own tmp over the container's).  So there is no path to configure and no daemon to start.
++ *
++ * The buffer is a socket path's size: everything here ends up in a struct sockaddr_un.
++ */
++#define XDESK_AHB_PATH_MAX sizeof(((struct sockaddr_un *)0)->sun_path)
++
++static bool
++session_socket_dir(char *path, size_t size)
++{
++   const char *display = getenv("DISPLAY");
++   char tag[64];
++   size_t n = 0;
++
++   if (!display || !*display)
++      return false;
++   for (const char *p = display; *p && n + 1 < sizeof(tag); p++)
++      tag[n++] = (*p == ':' || *p == '/') ? '-' : *p;
++   tag[n] = 0;
++   return snprintf(path, size, "/tmp/.xdesk-ahb-%u-%s", (unsigned)getuid(), tag) < (int)size;
++}
++
++/* -------------------------------------------- producer: one server per process
++ *
++ * Started by the first registration.  A request is 24 bytes ((dev, ino) and one opcode), an answer is one byte, and a
++ * fetch is that byte followed by the handle.  The lookup and the send happen under the table's lock: a producer that
++ * forgets a buffer (and releases it) waits for a handle that is already on its way out, so nothing is sent from a
++ * buffer that has been freed.
++ */
++enum { XDESK_AHB_ASK_HAVE = 'Q', XDESK_AHB_ASK_GET = 'G' };
++
++struct request {
++   uint32_t op;
++   uint32_t pad;
++   unsigned long long dev;
++   unsigned long long ino;
++};
++
++static int listen_fd = -1;
++static char listen_path[XDESK_AHB_PATH_MAX];
++
++/* What the last question to the session met: how many socket files there were, how many processes answered, and the
++ * errno of the last connection that failed.  Only for xdesk_ahb_describe_session() - one miss line, not a policy. */
++static unsigned session_servers, session_live;
++static int session_errno;
++
++static void
++serve_one(int fd)
++{
++   struct request req;
++   char answer = 'N';
++   void *ahb = NULL;
++
++   if (recv(fd, &req, sizeof(req), MSG_WAITALL) != (ssize_t)sizeof(req))
++      return;
++
++   /* The lookup and the send happen under the lock: a producer that forgets a buffer (and releases it) waits for a
++    * handle that is already on its way out, so nothing is sent from a buffer that has been freed. */
++   simple_mtx_lock(&lock);
++   for (int i = 0; i < MAX_ENTRIES; i++) {
++      if (!entries[i].used || entries[i].dev != req.dev || entries[i].ino != req.ino)
++         continue;
++      ahb = entries[i].ahb;
++      break;
++   }
++   if (ahb && req.op == XDESK_AHB_ASK_GET) {
++      /* A handle is a message of its own on this stream, with no room in front of it for an answer byte: the fetch is
++       * answered by the handle itself, and a miss by one byte that is not one. */
++      if (send_handle(ahb, fd) == 0)
++         answer = 0;
++      else if (debug_on())
++         fprintf(stderr, "xdesk-ahb: sending %p to the asking process failed (%s)\n", ahb, strerror(errno));
++   } else {
++      answer = ahb ? 'Y' : 'N';
++   }
++   simple_mtx_unlock(&lock);
++
++   if (debug_on())
++      fprintf(stderr, "xdesk-ahb: request %c dev=%llu ino=%llu: %s\n", req.op, req.dev, req.ino,
++              answer ? (answer == 'Y' ? "yes" : "no") : "handle sent");
++   if (answer)
++      (void)!write(fd, &answer, 1);
++}
++
++static void *
++server_thread(void *arg)
++{
++   int fd = (int)(intptr_t)arg;
++
++   for (;;) {
++      int client = accept(fd, NULL, NULL);
++      if (client < 0) {
++         if (errno == EINTR || errno == ECONNABORTED)
++            continue;
++         break;
++      }
++      serve_one(client);
++      close(client);
++   }
++   return NULL;
++}
++
++static void
++server_stop(void)
++{
++   if (listen_fd >= 0)
++      unlink(listen_path);
++}
++
++static void
++server_start(void)
++{
++   char dir[XDESK_AHB_PATH_MAX];
++   struct sockaddr_un addr = {.sun_family = AF_UNIX};
++   pthread_t thread;
++
++   if (listen_fd >= 0)
++      return;
++   if (!session_socket_dir(dir, sizeof(dir)) || !transport_load())
++      return;
++
++   mkdir(dir, 0700); /* EEXIST is the normal case: the session's other producers are already there */
++   if (snprintf(listen_path, sizeof(listen_path), "%s/%d.sock", dir, (int)getpid()) >= (int)sizeof(listen_path))
++      return;
++   memcpy(addr.sun_path, listen_path, strlen(listen_path) + 1);
++
++   int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
++   if (fd < 0)
++      return;
++   unlink(listen_path); /* the socket of a process that had our pid before us */
++   if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(fd, 8) != 0) {
++      close(fd);
++      return;
++   }
++   if (pthread_create(&thread, NULL, server_thread, (void *)(intptr_t)fd) != 0) {
++      close(fd);
++      unlink(listen_path);
++      return;
++   }
++   pthread_detach(thread);
++   listen_fd = fd;
++   atexit(server_stop);
++   if (debug_on())
++      fprintf(stderr, "xdesk-ahb: serving this process's buffers on %s\n", listen_path);
++}
++
++/* -------------------------------------------- consumer: ask the session
++ *
++ * Every socket in the session's directory, oldest question first: a socket whose process is gone refuses the
++ * connection and the next one is asked.  A server that is alive but busy cannot hold a frame up for more than the
++ * timeout, and a timeout is a miss like any other.
++ */
++static bool
++ask_session(uint32_t op, unsigned long long dev, unsigned long long ino, void **buffer)
++{
++   char dir[XDESK_AHB_PATH_MAX], path[XDESK_AHB_PATH_MAX];
++   struct timeval timeout = {.tv_sec = 0, .tv_usec = 500000};
++   struct request req = {.op = op, .dev = dev, .ino = ino};
++   bool found = false;
++
++   session_servers = session_live = 0;
++   session_errno = 0;
++   if (op == XDESK_AHB_ASK_GET && !buffer)
++      return false;
++   if (!transport_load() || !session_socket_dir(dir, sizeof(dir)))
++      return false;
++
++   DIR *d = opendir(dir);
++   if (!d)
++      return false;
++
++   for (struct dirent *de; !found && (de = readdir(d));) {
++      if (de->d_name[0] == '.')
++         continue;
++      size_t used = strlen(dir);
++      size_t name = strlen(de->d_name);
++      if (used + 1 + name + 1 > sizeof(path))
++         continue;
++      memcpy(path, dir, used);
++      path[used] = '/';
++      memcpy(path + used + 1, de->d_name, name + 1);
++
++      int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
++      if (fd < 0)
++         break;
++      session_servers++;
++      setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
++      setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
++
++      struct sockaddr_un addr = {.sun_family = AF_UNIX};
++      memcpy(addr.sun_path, path, used + 1 + name + 1);
++      if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
++         session_errno = errno;
++         close(fd);
++         continue;
++      }
++      session_live++;
++
++      if (write(fd, &req, sizeof(req)) != (ssize_t)sizeof(req)) {
++         close(fd);
++         continue;
++      }
++      if (op == XDESK_AHB_ASK_HAVE) {
++         char answer = 0;
++         if (read(fd, &answer, 1) == 1 && answer == 'Y')
++            found = true;
++      } else {
++         /* The answer to a fetch is the handle (serve_one): a miss is one byte that is not one, and the receive
++          * below fails on it. */
++         void *ahb = NULL;
++         int received = recv_handle(fd, &ahb);
++         if (received == 0 && ahb) {
++            found = true;
++            *buffer = ahb;
++         } else if (debug_on()) {
++            fprintf(stderr, "xdesk-ahb: %s did not have it (%d: %s)\n", path, received,
++                    received < 0 ? strerror(-received) : "not a handle");
++         }
++      }
++      close(fd);
++   }
++   closedir(d);
++
++   if (debug_on())
++      fprintf(stderr, "xdesk-ahb: %s dev=%llu ino=%llu in %s: %s (%u socket(s), %u answered)\n",
++              op == XDESK_AHB_ASK_GET ? "fetch" : "ask", dev, ino, dir, found ? "found" : "no",
++              session_servers, session_live);
++   return found;
++}
++
++/* -------------------------------------------- the table, both sides */
++
+ int
+ xdesk_ahb_register(int fd, const struct xdesk_ahb_desc *desc, void *ahb)
+ {
+@@ -109,33 +425,54 @@ xdesk_ahb_register(int fd, const struct xdesk_ahb_desc *desc, void *ahb)
+       fprintf(stderr, "xdesk-ahb: register %p %ux%u format=%#x stride=%u offset=%u dev=%llu ino=%llu size=%llu\n",
+               ahb, desc ? desc->width : 0, desc ? desc->height : 0, desc ? desc->format : 0,
+               desc ? desc->stride[0] : 0, desc ? desc->offset[0] : 0, dev, ino, size);
++
++   server_start();
+    return 0;
+ }
+ 
+ void *
+-xdesk_ahb_lookup(int fd, struct xdesk_ahb_desc *desc)
++xdesk_ahb_import(int fd, struct xdesk_ahb_desc *desc, bool *owned)
+ {
+    unsigned long long dev, ino, size;
+-   void *ahb = NULL;
+ 
++   if (owned)
++      *owned = false;
++   void *ahb = table_lookup(fd, desc);
++   if (ahb)
++      return ahb;
++
++   /* Not one of this process's: the frame was decoded somewhere else, and that process serves it. */
+    if (!identify(fd, &dev, &ino, &size))
+       return NULL;
++   if (!ask_session(XDESK_AHB_ASK_GET, dev, ino, &ahb))
++      return NULL;
++   if (desc)
++      memset(desc, 0, sizeof(*desc));
++   if (owned)
++      *owned = true;
++   return ahb;
++}
+ 
+-   simple_mtx_lock(&lock);
+-   for (int i = 0; i < MAX_ENTRIES; i++) {
+-      if (!entries[i].used || entries[i].dev != dev || entries[i].ino != ino)
+-         continue;
+-      if (desc)
+-         *desc = entries[i].desc;
+-      ahb = entries[i].ahb;
+-      break;
+-   }
+-   simple_mtx_unlock(&lock);
+-
++void
++xdesk_ahb_release(void *ahb)
++{
++   if (!ahb || !transport_load())
++      return;
+    if (debug_on())
+-      fprintf(stderr, "xdesk-ahb: lookup fd=%d dev=%llu ino=%llu size=%llu: %s\n",
+-              fd, dev, ino, size, ahb ? "hit" : "miss");
+-   return ahb;
++      fprintf(stderr, "xdesk-ahb: release %p (received over the session's socket)\n", ahb);
++   release_handle(ahb);
++}
++
++bool
++xdesk_ahb_is_ahb(int fd)
++{
++   unsigned long long dev, ino, size;
++
++   if (table_lookup(fd, NULL))
++      return true;
++   if (!identify(fd, &dev, &ino, &size))
++      return false;
++   return ask_session(XDESK_AHB_ASK_HAVE, dev, ino, NULL);
+ }
+ 
+ void
+@@ -186,3 +523,23 @@ xdesk_ahb_describe_known(char *buf, size_t size)
+       len += snprintf(buf + len, size - len, " %llu:%llu", dev[i], ino[i]);
+    return len;
+ }
++
++int
++xdesk_ahb_describe_session(char *buf, size_t size)
++{
++   char dir[XDESK_AHB_PATH_MAX];
++
++   if (!buf || !size)
++      return 0;
++   if (!session_socket_dir(dir, sizeof(dir)))
++      return snprintf(buf, size, "no X display, so no session to ask");
++   if (!transport_load())
++      return snprintf(buf, size, "no libnativewindow in this process, so no session to ask (%s)", dir);
++   if (!session_servers)
++      return snprintf(buf, size, "no producer in %s", dir);
++   if (session_errno && !session_live)
++      return snprintf(buf, size, "%u producer socket(s) in %s, none of them alive (%s)", session_servers, dir,
++                      strerror(session_errno));
++   return snprintf(buf, size, "%u of %u producer socket(s) in %s answered, none of them had it", session_live,
++                   session_servers, dir);
++}
+diff --git a/src/util/xdesk_ahb.h b/src/util/xdesk_ahb.h
+index 0597e07..7b48224 100644
+--- a/src/util/xdesk_ahb.h
++++ b/src/util/xdesk_ahb.h
+@@ -12,20 +12,37 @@
+  * This is a table inside libgallium, not a shared object of its own: a session runs one libgallium, so the producer
+  * and the consumer are the same library - one table, no ABI version to check and no dlopen by absolute path.
+  *
+- * Lifetime: an entry holds a *borrowed* pointer. The producer owns the AHardwareBuffer and calls xdesk_ahb_forget()
+- * before releasing it; until then a consumer that imports the AHB (vkAllocateMemory with
++ * Two processes, one session
++ * -------------------------
++ * A client that decodes in one process and samples in another never has the buffer on both sides: Firefox's RDD
++ * process runs the decoder and the VA bridge, its compositor samples the frames, and all that crosses is the dma-buf
++ * fd.  That process's table is empty by construction, so the table alone cannot answer it - and on the vendor driver
++ * there is nothing else to import.
++ *
++ * The buffer itself can cross, as an AHardwareBuffer handle over an AF_UNIX socket (libnativewindow's
++ * AHardwareBuffer_sendHandleToUnixSocket / _recvHandleFromUnixSocket, the platform's own handoff, through libhybris
++ * in both processes).  A process that allocated AHBs serves one socket in the session's directory, and a process that
++ * misses asks every server in it. What a receiver gets is a buffer of its own, imported exactly as the producer
++ * imports one (linux/hwvideo/ahb-xproc-probe.c measures the handoff on the phone: 322x181 BGRA and 1280x720 R8,
++ * written by one process, received and imported by an exec'd child of it, same memory).
++ *
++ * Lifetime: an entry of the table holds a *borrowed* pointer. The producer owns the AHardwareBuffer and calls
++ * xdesk_ahb_forget() before releasing it; until then a consumer that imports the AHB (vkAllocateMemory with
+  * VkImportAndroidHardwareBufferInfoANDROID) takes its own reference inside the driver, so it only needs the pointer to
+  * be valid for the duration of that call. A consumer therefore imports immediately after a hit and does not cache.
++ * The handle a consumer received over the socket is the other kind: this process owns a reference, says so, and gives
++ * it back with xdesk_ahb_release() once the import has taken its own.
+  */
+ #ifndef XDESK_AHB_H
+ #define XDESK_AHB_H
+ 
++#include <stdbool.h>
+ #include <stddef.h>
+ #include <stdint.h>
+ 
+ /* The buffer as the platform's allocator describes it: AHardwareBuffer_describe() plus the planes
+  * AHardwareBuffer_lockPlanes() reports.  The producer fills it in per registered fd; a consumer that wants the geometry
+- * rather than just the handle asks for it in xdesk_ahb_lookup(). */
++ * rather than just the handle asks for it in xdesk_ahb_import(). */
+ struct xdesk_ahb_desc {
+    uint32_t width;
+    uint32_t height;
+@@ -41,12 +58,25 @@ struct xdesk_ahb_desc {
+ /* Producer side: this fd's dma-buf object now *is* this AHardwareBuffer.  Returns 0, or -1 when the fd cannot be
+  * identified or the table is full - in which case the client's import will not find it, and the one log line zink
+  * prints for a miss names the fds that are registered.  @desc is what the allocator says the buffer is: it is kept
+- * with the entry, so a consumer that asks for it learns the geometry the producer measured, not a guess. */
++ * with the entry, so a consumer that asks for it learns the geometry the producer measured, not a guess.
++ *
++ * The first successful call also starts this process's server for the session's socket. */
+ int xdesk_ahb_register(int fd, const struct xdesk_ahb_desc *desc, void *ahb);
+ 
+-/* Consumer side: the AHardwareBuffer this fd belongs to, or NULL.  @desc (may be NULL) receives the registered
+- * geometry. */
+-void *xdesk_ahb_lookup(int fd, struct xdesk_ahb_desc *desc);
++/* Consumer side: the AHardwareBuffer this fd belongs to - this process's table first, and when it has never seen the
++ * fd, this session's producers.  @desc (may be NULL) receives the geometry.
++ *
++ * @owned says which kind of pointer came back: false is the producer's, borrowed for as long as it stays registered;
++ * true is a reference this call took over the socket, which the caller gives back with xdesk_ahb_release() once
++ * whatever it imported the buffer into holds its own. */
++void *xdesk_ahb_import(int fd, struct xdesk_ahb_desc *desc, bool *owned);
++
++/* Release a buffer xdesk_ahb_import() made this process own.  NULL is nothing. */
++void xdesk_ahb_release(void *ahb);
++
++/* Would xdesk_ahb_import() find this fd, now or in the session, without taking a reference?  This is the question a
++ * modifier check asks. */
++bool xdesk_ahb_is_ahb(int fd);
+ 
+ /* Drop every fd registered for this AHardwareBuffer (before AHardwareBuffer_release). */
+ void xdesk_ahb_forget(void *ahb);
+@@ -55,4 +85,7 @@ void xdesk_ahb_forget(void *ahb);
+ int xdesk_ahb_known(unsigned long long *dev, unsigned long long *ino, int max);
+ int xdesk_ahb_describe_known(char *buf, size_t size);
+ 
++/* ...and the session's side of that line: how many producers answered, and where their sockets were. */
++int xdesk_ahb_describe_session(char *buf, size_t size);
++
+ #endif /* XDESK_AHB_H */
