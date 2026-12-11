@@ -154,6 +154,13 @@ if [ "$1" != --user ]; then
 # are the system Mesa's in both kinds of session (xdesk-gpu installs it, linux/hwvideo/build-mesa.sh).
 if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
     . /usr/local/bin/xdesx-gpu-env || exit 1
+    # GL presentation is kopper, and on this driver it has to be: zink's other path (loader_dri3) hands the X server a
+    # dma-buf of the window's back buffer, and the vendor ICD exports no dma-buf at all - the buffer allocation is
+    # refused, the swap is dropped, and the window stays black with nothing in the client's stderr to say why. A client
+    # that disables kopper for itself (Steam's steamwebhelper.sh, "to get store working properly") cannot see that, so
+    # this session overrides it and says so once (Mesa: util/xdesk_kopper.c). Turnip exports dma-bufs; its sessions
+    # leave the variable alone.
+    export XDESX_KOPPER=1
 fi
 mkdir -p /etc/chromium.d
 cat >/etc/chromium.d/xdesk <<'EOF'
