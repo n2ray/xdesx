@@ -28,7 +28,11 @@ struct lorie_shared_server_state;
 
 void lorieConfigureNotify(int width, int height, int framerate, int frameCap, int dpi, size_t name_size, char* name);
 void lorieEnableClipboardSync(Bool enable);
-void lorieSendClipboardData(const char* data);
+/* What a clipboard carries: text, which this server serves as UTF8_STRING and STRING, or a PNG image it serves as
+ * image/png. */
+enum { LORIE_CLIPBOARD_TEXT = 0, LORIE_CLIPBOARD_PNG = 1 };
+
+void lorieSendClipboardData(const char* data, size_t len);
 void lorieInitClipboard(void);
 // xdesx: the X windows for the window exchange, see xwindows.c
 void lorieInitWindows(void);
@@ -38,8 +42,8 @@ Bool lorieVidModeInit(ScreenPtr pScreen, uint32_t framerate);
 void lorieVidModeUpdate(ScreenPtr pScreen, uint32_t framerate);
 void lorieVidModeExtensionInit(void);
 void lorieRequestClipboard(void);
-void lorieHandleClipboardAnnounce(void);
-void lorieHandleClipboardData(const char* data);
+void lorieHandleClipboardAnnounce(uint32_t mime);
+void lorieHandleClipboardData(const char* data, size_t len, uint32_t mime);
 void lorieSetStylusEnabled(Bool enabled);
 void lorieSyncLockKeysState(uint8_t state);
 void lorieWakeServer(void);
@@ -206,6 +210,11 @@ typedef union {
     } clipboardEnable;
     struct {
         uint8_t t;
+        uint32_t mime;
+    } clipboardAnnounce;
+    struct {
+        uint8_t t;
+        uint32_t mime;
         uint32_t count;
     } clipboardSend;
     struct {

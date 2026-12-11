@@ -5,6 +5,8 @@ import android.content.ClipData;
 import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Point;
@@ -13,6 +15,7 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.ColorDrawable;
 import android.opengl.GLES20;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -43,6 +46,9 @@ import androidx.core.math.MathUtils;
 import com.termux.x11.input.InputStub;
 import com.termux.x11.utils.SamsungDexUtils;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.Set;
 import java.util.regex.PatternSyntaxException;
 
@@ -846,13 +852,69 @@ public class LorieView extends SurfaceView implements InputStub {
     /** Text copied on a computer, to be what X pastes. Android's clipboard already has it, but cannot be read without the focus. */
     public void setComputerClipboard(String text) {
         computerClipboard = text;
-        if (clipboardSyncEnabled) sendClipboardAnnounce(mNativeContext);
+        if (clipboardSyncEnabled) sendClipboardAnnounce(mNativeContext, MIME_TEXT);
+    }
+
+    /* What a clipboard carries, as lorie.h has it: the X server serves text as UTF8_STRING/STRING and an image as
+     * image/png. */
+    private static final int MIME_TEXT = 0, MIME_PNG = 1;
+    /* An image is read whole before it goes over the socket; the server and the app both stop at 64 MB. */
+    private static final int MAX_IMAGE = 64 << 20;
+
+    /** Android hands an image over as a content URI, never as bytes: read it as PNG (a screenshot already is one). */
+    private byte[] clipboardPng() {
+        ClipData clip = clipboard.getPrimaryClip();
+        if (clip == null) return null;
+
+        for (int i = 0; i < clip.getItemCount(); i++) {
+            String type = clip.getDescription().getMimeType(i);
+            Uri uri = clip.getItemAt(i).getUri();
+            if (uri == null || type == null || !type.startsWith("image/")) continue;
+
+            try (InputStream in = getContext().getContentResolver().openInputStream(uri)) {
+                if (in == null) continue;
+                if ("image/png".equals(type)) {
+                    byte[] png = readFully(in, MAX_IMAGE);
+                    if (png != null) return png;
+                    continue;
+                }
+                // Anything else (a photo is a JPEG) becomes a PNG here: X clients are offered image/png only
+                Bitmap bitmap = BitmapFactory.decodeStream(in);
+                if (bitmap == null) continue;
+                ByteArrayOutputStream png = new ByteArrayOutputStream();
+                boolean ok = bitmap.compress(Bitmap.CompressFormat.PNG, 100, png) && png.size() <= MAX_IMAGE;
+                bitmap.recycle();
+                if (ok) return png.toByteArray();
+            } catch (IOException | SecurityException e) {
+                Log.w("CLIP", "clipboard image unreadable: " + e);
+            }
+        }
+        return null;
+    }
+
+    private static byte[] readFully(InputStream in, int limit) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[64 * 1024];
+        for (int n; (n = in.read(buffer)) > 0; ) {
+            if (out.size() + n > limit) return null;
+            out.write(buffer, 0, n);
+        }
+        return out.size() > 0 ? out.toByteArray() : null;
     }
 
     /** @noinspection unused*/ // It is used in native code
     void requestClipboard() {
         ClipDescription desc = clipboardSyncEnabled ? clipboard.getPrimaryClipDescription() : null;
         boolean isText = desc != null && (desc.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) || desc.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML));
+        if (!isText && desc != null && desc.hasMimeType("image/*")) {
+            byte[] png = clipboardPng();
+            if (png != null) {
+                // A requesting X11 client blocks on a SelectionNotify, so this must always answer
+                sendClipboardEvent(mNativeContext, png, MIME_PNG);
+                Log.d("CLIP", "sending clipboard image, " + png.length + " bytes");
+                return;
+            }
+        }
         CharSequence clip = isText ? clipboard.getText() : null;
         // Without the focus Android reads nothing here. What a computer just copied is known anyway
         String fromComputer = computerClipboard;
@@ -861,7 +923,7 @@ public class LorieView extends SurfaceView implements InputStub {
 
         // A requesting X11 client blocks on a SelectionNotify, so this must always answer, even
         // with an empty string, or the request is left unresolved.
-        sendClipboardEvent(mNativeContext, text.getBytes(UTF_8));
+        sendClipboardEvent(mNativeContext, text.getBytes(UTF_8), MIME_TEXT);
         if (!text.isEmpty())
             Log.d("CLIP", "sending clipboard contents, " + text.length() + " characters");  // never the text: every device's copies come here
     }
@@ -874,13 +936,13 @@ public class LorieView extends SurfaceView implements InputStub {
         ClipDescription desc = clipboard.getPrimaryClipDescription();
         // Below API 26 the clipboard carries no timestamp, so every change looks like a new one.
         long timestamp = desc == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O ? lastClipboardTimestamp + 1 : desc.getTimestamp();
-        if (clipboardSyncEnabled && desc != null &&
-                lastClipboardTimestamp < timestamp &&
-                desc.getMimeTypeCount() == 1 &&
+        boolean text = desc != null && desc.getMimeTypeCount() == 1 &&
                 (desc.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) ||
-                        desc.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML))) {
+                        desc.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML));
+        boolean image = desc != null && desc.hasMimeType("image/*");
+        if (clipboardSyncEnabled && desc != null && lastClipboardTimestamp < timestamp && (text || image)) {
             lastClipboardTimestamp = timestamp;
-            sendClipboardAnnounce(mNativeContext);
+            sendClipboardAnnounce(mNativeContext, text ? MIME_TEXT : MIME_PNG);
             Log.d("CLIP", "sending clipboard announce");
         }
     }
@@ -948,8 +1010,8 @@ public class LorieView extends SurfaceView implements InputStub {
     @FastNative private native void surfaceChanged(long ptr, Surface surface, int transformHint);
     @FastNative private native void setFiltering(long ptr, int filtering);
     @FastNative private native void setClipboardSyncEnabled(long ptr, boolean enabled, boolean ignored);
-    @FastNative private native void sendClipboardAnnounce(long ptr);
-    @FastNative private native void sendClipboardEvent(long ptr, byte[] text);
+    @FastNative private native void sendClipboardAnnounce(long ptr, int mime);
+    @FastNative private native void sendClipboardEvent(long ptr, byte[] data, int mime);
     @FastNative private native void sendWindowChange(long ptr, int width, int height, int framerate, int frameCap, int dpi, String name);
     @FastNative private native void setViewport(long ptr, int x, int y, int width, int height, int expectedWidth, int expectedHeight, int hiddenBottom);
     @FastNative private native void setRendererZoom(long ptr, int percent);

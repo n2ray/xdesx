@@ -77,10 +77,10 @@ manual_items() {
 # wants: every command an area calls. One that is not in pkgs belongs to the image under test, so its absence is a
 # FAIL - installing it would hide the very thing the area asserts.
 pkgs="v4l-utils ffmpeg vainfo mpv vlc mesa-utils x11-utils x11-xserver-utils libglib2.0-bin pulseaudio-utils
-      pipewire-bin procps gcc perl-base curl python3-gi
+      pipewire-bin procps gcc perl-base curl python3-gi xclip
       libx11-dev libxtst-dev libxrender-dev libxcomposite-dev libxdamage-dev libgl-dev"
 wants="v4l2-ctl ffmpeg vainfo mpv vlc es2_info eglinfo glxinfo vulkaninfo pactl pw-dump pw-top pw-cat pacat parec paplay
-       xprop xwininfo xdpyinfo xrandr xmodmap gdbus gio ip ss curl ldd ldconfig od gcc perl python3 pgrep
+       xprop xwininfo xdpyinfo xrandr xmodmap gdbus gio ip ss curl ldd ldconfig od gcc perl python3 pgrep xclip
        dpkg apt-get sudo firefox google-chrome-stable"
 
 as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo -n "$@"; fi; }
@@ -246,6 +246,8 @@ area window bash check/window-check.sh
 area corners bash check/corners-check.sh
 area burrow bash check/burrow-check.sh
 area shm bash check/shm-check.sh
+# The clipboard: a long copy and a picture, both directions the server answers (a copy in X is taken over by it).
+area clipboard bash check/clipboard-check.sh
 # shellcheck disable=SC2046 # one optional argument
 area audio bash check/audio-check.sh $( [ "$long" = 1 ] && echo --long )
 # The lifecycle's Android side needs adb, which the guest cannot reach: with a phone attached the gate runs the whole

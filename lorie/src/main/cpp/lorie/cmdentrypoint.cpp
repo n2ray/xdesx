@@ -538,18 +538,22 @@ void handleLorieEvents(int fd, __unused int ready, __unused void *ignored) {
             case EVENT_CLIPBOARD_ENABLE:
                 lorieEnableClipboardSync(e.clipboardEnable.enable);
                 break;
-            case EVENT_CLIPBOARD_ANNOUNCE:
-                QueueWorkProc(+[](__unused ClientPtr pClient, __unused void *closure) -> Bool {
+            case EVENT_CLIPBOARD_ANNOUNCE: {
+                uint32_t mime = e.clipboardAnnounce.mime;
+                QueueWorkProc(+[](__unused ClientPtr pClient, void *closure) -> Bool {
                     // This must be done only on X server thread.
-                    lorieHandleClipboardAnnounce();
+                    lorieHandleClipboardAnnounce((uint32_t) (uintptr_t) closure);
                     return TRUE;
-                }, nullptr, nullptr);
+                }, nullptr, (void*) (uintptr_t) mime);
                 lorieWakeServer();
                 break;
+            }
             case EVENT_CLIPBOARD_SEND: {
                 // The app sends at most a few MB; a count near 2^32 would wrap count + 1 to an empty block
                 size_t want = e.clipboardSend.count, got = 0;
-                char *data = want <= (64u << 20) ? (char*) calloc(1, want + 1) : nullptr;
+                // The event rides with its bytes to the server thread as one block, which the work proc frees
+                lorieEvent *copy = want <= (64u << 20) ? (lorieEvent*) calloc(1, sizeof(lorieEvent) + want + 1) : nullptr;
+                char *data = copy ? (char*) (copy + 1) : nullptr;
                 while (data && got < want) {
                     ssize_t n = read(fd, data + got, want - got);
                     if (n < 0 && errno == EINTR) continue;
@@ -559,16 +563,18 @@ void handleLorieEvents(int fd, __unused int ready, __unused void *ignored) {
                 if (!data || got < want) {
                     // Refused or cut short: what follows on the socket is no longer an event, end the connection
                     log(ERROR, "clipboard of %zu bytes: %s", want, data ? "cut short" : "refused");
-                    free(data);
+                    free(copy);
                     handleLorieEvents(fd, X_NOTIFY_ERROR, nullptr);
                     return;
                 }
                 data[got] = 0;
                 QueueWorkProc(+[](__unused ClientPtr pClient, void *closure) -> Bool {
                     // This must be done only on X server thread.
-                    lorieHandleClipboardData((const char*) closure);
+                    auto* event = (lorieEvent*) closure;
+                    lorieHandleClipboardData((const char*) (event + 1), event->clipboardSend.count, event->clipboardSend.mime);
+                    free(event);
                     return TRUE;
-                }, nullptr, data);
+                }, nullptr, copy);
                 lorieWakeServer();
                 break;
             }
@@ -624,10 +630,9 @@ void handleLorieEvents(int fd, __unused int ready, __unused void *ignored) {
     }
 }
 
-void lorieSendClipboardData(const char* data) {
+void lorieSendClipboardData(const char* data, size_t len) {
     if (data) {
-        size_t len = strlen(data);
-        lorieEvent e = { .clipboardSend = { .t = EVENT_CLIPBOARD_SEND, .count = (uint32_t) len } };
+        lorieEvent e = { .clipboardSend = { .t = EVENT_CLIPBOARD_SEND, .mime = LORIE_CLIPBOARD_TEXT, .count = (uint32_t) len } };
         sendEventToApp(&e, data, len);
     }
 }
