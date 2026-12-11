@@ -307,9 +307,9 @@ jobs:
         sha256sum "$assets/xdesx-gpu.tgz" | cut -d' ' -f1 > "$assets/xdesx-gpu.id"
     - name: Release key
       env:
-        KEYSTORE_B64: ${{ secrets.XDESX_KEYSTORE_B64 }}
+        KEYSTORE_B64: ${{ secrets.XDESK_KEYSTORE_B64 }}
       run: |
-        [ -n "$KEYSTORE_B64" ] || { echo "The XDESX_KEYSTORE_B64 secret is missing: refusing to build a release"; exit 1; }
+        [ -n "$KEYSTORE_B64" ] || { echo "The XDESK_KEYSTORE_B64 secret is missing: refusing to build a release"; exit 1; }
         echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/xdesk-release.jks"
         echo "XDESX_KEYSTORE=$RUNNER_TEMP/xdesk-release.jks" >> "$GITHUB_ENV"
     # An optimisation on top of the archive, nothing more: package-runtime.py fetches every pinned deb from the
@@ -352,8 +352,8 @@ jobs:
       run: python3 tools/screenshare/capabilities.py --check
     - name: Build
       env:
-        XDESX_KEYSTORE_PASSWORD: ${{ secrets.XDESX_KEYSTORE_PASSWORD }}
-        XDESX_KEY_ALIAS: ${{ secrets.XDESX_KEY_ALIAS }}
+        XDESX_KEYSTORE_PASSWORD: ${{ secrets.XDESK_KEYSTORE_PASSWORD }}
+        XDESX_KEY_ALIAS: ${{ secrets.XDESK_KEY_ALIAS }}
       # :input-core:test runs the shared gesture table (input-core/src/test/resources/gestures.json). In this step because
       # configuring the other projects needs its version and key settings.
       run: ./gradlew -PxdesxVersion="$VERSION" :input-core:test :lorie-app:assembleStandaloneRelease
