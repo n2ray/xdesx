@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Leanback launcher banner (320x180): the xdesx mark on its background; the launcher shows the label below -->
+<!-- Leanback launcher banner (320x180): the XDesk mark on its background; the launcher shows the label below -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="320dp" android:height="180dp"
     android:viewportWidth="320" android:viewportHeight="180">

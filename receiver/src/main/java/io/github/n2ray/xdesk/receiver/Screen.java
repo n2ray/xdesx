@@ -1,4 +1,4 @@
-package io.github.n2ray.xdesx.receiver;
+package io.github.n2ray.xdesk.receiver;
 
 import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;

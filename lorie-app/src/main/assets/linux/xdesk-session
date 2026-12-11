@@ -1,7 +1,7 @@
 #!/bin/sh
-# xdesx's built-in Linux: the session of the app's programs (the app writes this file into the system at every start
-# and runs it in the container with DISPLAY=:19, LANG and XDESX_GPU set, after its own X server is up). Sound: PipeWire
-# ("--audio" below), whose device is xdesx-audiod's sink "xdesx" and source "xdesx-mic" (linux/audio); the app is the
+# XDesk's built-in Linux: the session of the app's programs (the app writes this file into the system at every start
+# and runs it in the container with DISPLAY=:19, LANG and XDESK_GPU set, after its own X server is up). Sound: PipeWire
+# ("--audio" below), whose device is xdesk-audiod's sink "xdesk" and source "xdesk-mic" (linux/audio); the app is the
 # DAC's end of that device.
 # The system's own language when the user has set one (sudo update-locale LANG=...), else the app's English
 if [ -r /etc/default/locale ]; then
@@ -10,16 +10,16 @@ if [ -r /etc/default/locale ]; then
 fi
 # Android's HTTP proxy, when the phone has one: the app writes it at every start and every network change (survey
 # 6.3, gap 2). The session's programs and its terminal inherit it from here; apt reads its own copy.
-[ -r /etc/xdesx/proxy.env ] && . /etc/xdesx/proxy.env
-# The desktop runs as the user xdesx (with sudo), not root (owner, 23 November): xdesx-core makes the user and
-# owns the system side (linux/packages/xdesx-core), xdesx-update keeps it current. A system without the user yet
-# (xdesx-core not installed, no network for xdesx-update) stays as root, as before, in the home xdesx keeps.
-getent passwd xdesx >/dev/null 2>&1 || export HOME=/home/xdesx
-export XDG_RUNTIME_DIR=/tmp/runtime-xdesx
+[ -r /etc/xdesk/proxy.env ] && . /etc/xdesk/proxy.env
+# The desktop runs as the user xdesk (with sudo), not root (owner, 23 November): xdesk-core makes the user and
+# owns the system side (linux/packages/xdesk-core), xdesk-update keeps it current. A system without the user yet
+# (xdesk-core not installed, no network for xdesk-update) stays as root, as before, in the home XDesk keeps.
+getent passwd xdesk >/dev/null 2>&1 || export HOME=/home/xdesk
+export XDG_RUNTIME_DIR=/tmp/runtime-xdesk
 # Everything of a session ends with it (BuiltinLinux.stopNow), the sound server and the camera included, so a session
 # makes this directory and fills it: there is no socket of an earlier session here to find, and nothing is adopted.
 # PULSE_SERVER is unset on purpose: a Pulse client's own default is $XDG_RUNTIME_DIR/pulse/native, and root's or SSH's
-# shells get the full path from xdesx-core's /etc/profile.d/xdesx-pulse.sh
+# shells get the full path from xdesk-core's /etc/profile.d/xdesk-pulse.sh
 export XDG_CONFIG_DIRS=/etc/xdg XDG_DATA_DIRS=/usr/local/share:/usr/share
 # Android mounts removable media; the guest has no UDisks system bus. The accessibility tree is xdesx's caret reader's
 # (xdesx-accessible-caret below), and Chromium's GTK dialogs are set below too: this is an application session on
@@ -28,8 +28,8 @@ export GIO_USE_VOLUME_MONITOR=unix
 unset NO_AT_BRIDGE
 export GTK_IM_MODULE_FILE=/usr/local/bin/xdesx-immodules.cache
 export ACCESSIBILITY_ENABLED=1 QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1
-# "--audio": the sound server, from inside the session's bus (dbus-run-session, started below, as xdesx): PipeWire,
-# its session manager, its Pulse server, and the sound device itself (xdesx-audiod, linux/audio/README.md).
+# "--audio": the sound server, from inside the session's bus (dbus-run-session, started below, as xdesk): PipeWire,
+# its session manager, its Pulse server, and the sound device itself (xdesk-audiod, linux/audio/README.md).
 # Back once Pulse's socket answers, so the programs started next have sound.
 if [ "$1" = --audio ]; then
     command -v pipewire >/dev/null 2>&1 || exit 0
@@ -49,19 +49,19 @@ if [ "$1" = --audio ]; then
     # (fresh install, reset) had the speakers' monitor as default, and browsers recorded that. A choice the user made
     # (WirePlumber keeps it in default-nodes) stays
     if ! grep -qs '^default.configured.audio.source=' "${XDG_STATE_HOME:-$HOME/.local/state}/wireplumber/default-nodes"; then
-        i=0; until pactl set-default-source xdesx-mic 2>/dev/null || [ $i -ge 30 ]; do sleep 0.1; i=$((i+1)); done
+        i=0; until pactl set-default-source xdesk-mic 2>/dev/null || [ $i -ge 30 ]; do sleep 0.1; i=$((i+1)); done
     fi
-    # The sound device: the sink "xdesx" (and the source "xdesx-mic"), clocked by the phone's DAC - the app is asked
+    # The sound device: the sink "xdesk" (and the source "xdesk-mic"), clocked by the phone's DAC - the app is asked
     # for room before every period, so the guest's graph runs at the DAC's rate (linux/audio). The device creates its
     # sockets itself, and there is none of an earlier session: the app ended that one, so the app connects to this one.
-    [ -x /usr/local/bin/xdesx-audiod ] && /usr/local/bin/xdesx-audiod >/tmp/xdesx-audiod.log 2>&1 </dev/null &
+    [ -x /usr/local/bin/xdesk-audiod ] && /usr/local/bin/xdesk-audiod >/tmp/xdesk-audiod.log 2>&1 </dev/null &
     # The phone's cameras as /dev/video* for every program (linux/camera, and Burrow's video.c): this service answers
     # their V4L2, the app opens a camera only while a program streams it. Started here, with the session's other
     # devices.
-    [ -x /usr/local/bin/xdesx-camera ] && /usr/local/bin/xdesx-camera >/tmp/xdesx-camera.log 2>&1 </dev/null &
+    [ -x /usr/local/bin/xdesk-camera ] && /usr/local/bin/xdesk-camera >/tmp/xdesk-camera.log 2>&1 </dev/null &
     # A program's stream left on no sink plays into nothing: Steam's per-game audio group (made under PipeWire only)
     # lost CS's stream on its second start and WirePlumber never linked it. To the default. (The microphone needs no
-    # watcher: xdesx-audiod owns that source and asks the app for the microphone while a program records from it.)
+    # watcher: xdesk-audiod owns that source and asks the app for the microphone while a program records from it.)
     (pactl subscribe & sub=$!; sleep 0.3; echo "Event 'new' on sink-input #0"; wait $sub) |
         while read -r _ _ _ kind _; do
             [ "$kind" = sink-input ] || continue
@@ -84,10 +84,10 @@ mkdir -p /var/lib/dbus && [ -s /var/lib/dbus/machine-id ] || cp /etc/machine-id 
 # for a desktop shown scaled up: grey anti-aliasing (subpixel colour smears when scaled), light hinting. Only what
 # differs is written
 if [ -d /etc/fonts/conf.d ]; then
-    cat >/tmp/xdesx-fonts.conf <<'FONTS'
+    cat >/tmp/xdesk-fonts.conf <<'FONTS'
 <?xml version="1.0"?>
 <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
-<!-- Written by xdesx at every start (/usr/local/bin/xdesx-session): the phone's own UI font. -->
+<!-- Written by xdesx at every start (/usr/local/bin/xdesk-session): the phone's own UI font. -->
 <fontconfig>
   <dir>/product/fonts</dir>
   <dir>/system/fonts</dir>
@@ -114,13 +114,13 @@ if [ -d /etc/fonts/conf.d ]; then
   </match>
 </fontconfig>
 FONTS
-    cmp -s /tmp/xdesx-fonts.conf /etc/fonts/conf.d/55-xdesx-phone-font.conf ||
-        cp /tmp/xdesx-fonts.conf /etc/fonts/conf.d/55-xdesx-phone-font.conf
-    rm -f /tmp/xdesx-fonts.conf
+    cmp -s /tmp/xdesk-fonts.conf /etc/fonts/conf.d/55-xdesx-phone-font.conf ||
+        cp /tmp/xdesk-fonts.conf /etc/fonts/conf.d/55-xdesx-phone-font.conf
+    rm -f /tmp/xdesk-fonts.conf
 fi
 fi
 
-if [ "${XDESX_GPU:-0}" = 1 ] && [ -e /dev/kgsl-3d0 ]; then
+if [ "${XDESK_GPU:-0}" = 1 ] && [ -e /dev/kgsl-3d0 ]; then
     # Adreno: OpenGL through Zink on Turnip (faster than freedreno on X11 in our tests). sysmem keeps Turnip's tiles
     # from flickering when SurfaceFlinger composes the screen on the GPU: every Vulkan program in the session, not
     # just the browsers
@@ -135,37 +135,37 @@ fi
 # "overlapping component is assigned to fragment shader outputs" and leaves the window black. ANGLE turns that
 # workaround on whenever it classifies the GPU as Qualcomm's own GL driver: the GL strings name no vendor ("Mesa" +
 # "zink Vulkan ... (Adreno (TM) ... (PROPRIETARY))"), so on a Linux build it falls back to angle::GetSystemInfo, and
-# the PCI identity xdesx presents for Chrome's VA-API scan (5143, lorie's DriBindings) says Qualcomm. The GL driver
+# the PCI identity XDesk presents for Chrome's VA-API scan (5143, lorie's DriBindings) says Qualcomm. The GL driver
 # here is Mesa and ANGLE knows it (isMesa) - every other Qualcomm workaround of its is gated "!isMesa && isQualcomm",
 # this one is not - so the session turns that one off for every Chromium process instead of answering ANGLE's vendor
 # question with a lie. Delete this when ANGLE gates the feature on !isMesa. hwvideo's README has the measurement.
 export ANGLE_FEATURE_OVERRIDES_DISABLED=explicitFragmentLocations
 # Firefox's sandboxes need namespaces the container does not have
 export MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_SANDBOX=1 MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1 MOZ_SHM_NO_SEALS=1
-# and its memfd reopen through /proc/self/fd/N (MOZ_SHM_NO_SEALS: xdesx-core's postinst says why; it puts the same in
+# and its memfd reopen through /proc/self/fd/N (MOZ_SHM_NO_SEALS: xdesk-core's postinst says why; it puts the same in
 # /etc/environment for logins, which this session does not read)
 
 # Debian's Chromium reads this (apt install chromium): --no-sandbox, since the container has no namespaces for its
-# sandbox. Nothing about the GPU: that is the session's environment above and the system's drivers (xdesx-gpu,
+# sandbox. Nothing about the GPU: that is the session's environment above and the system's drivers (xdesk-gpu,
 # linux/hwvideo). The phone's cameras need no flag either: they are V4L2 devices of the guest (/dev/video0 and up).
 if [ "$1" != --user ]; then
 # The GPU bundle is the vendor Vulkan runtime, and only that: a Turnip session exports nothing of it. A vendor session's
 # environment (its ICD, the WSI layer, libhybris, the loader path) comes from xdesx-gpu-env; the GL and the VA-API driver
-# are the system Mesa's in both kinds of session (xdesx-gpu installs it, linux/hwvideo/build-mesa.sh).
+# are the system Mesa's in both kinds of session (xdesk-gpu installs it, linux/hwvideo/build-mesa.sh).
 if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
     . /usr/local/bin/xdesx-gpu-env || exit 1
     # GL presentation is kopper, and on this driver it has to be: zink's other path (loader_dri3) hands the X server a
     # dma-buf of the window's back buffer, and the vendor ICD exports no dma-buf at all - the buffer allocation is
     # refused, the swap is dropped, and the window stays black with nothing in the client's stderr to say why. A client
     # that disables kopper for itself (Steam's steamwebhelper.sh, "to get store working properly") cannot see that, so
-    # this session overrides it and says so once (Mesa: util/xdesx_kopper.c). Turnip exports dma-bufs; its sessions
+    # this session overrides it and says so once (Mesa: util/xdesk_kopper.c). Turnip exports dma-bufs; its sessions
     # leave the variable alone.
     export XDESX_KOPPER=1
 fi
 mkdir -p /etc/chromium.d
-cat >/etc/chromium.d/xdesx <<'EOF'
-# Written by xdesx at every start (/usr/local/bin/xdesx-session): the container has no namespaces for Chrome's
-# sandbox, and the phone's cameras are V4L2 devices (/dev/video0, Burrow and xdesx-camera), which Chrome uses by
+cat >/etc/chromium.d/xdesk <<'EOF'
+# Written by XDesk at every start (/usr/local/bin/xdesk-session): the container has no namespaces for Chrome's
+# sandbox, and the phone's cameras are V4L2 devices (/dev/video0, Burrow and xdesk-camera), which Chrome uses by
 # itself: no flag for them.
 export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --no-sandbox"
 EOF
@@ -173,18 +173,18 @@ EOF
 # into the system Mesa's libgallium - the driver the desktop draws with - and hands the stream to the app's MediaCodec
 # service (termux-va, started by the app; it listens on /tmp/termux-va/termux-va.sock, where the driver looks by
 # default).  Of everything the driver needs, one thing is not its to know: libva takes the driver's *name* from its
-# display, and an X server has no name to give (only a DRM node has one, and xdesx-libdrm answers "kgsl" for the node
+# display, and an X server has no name to give (only a DRM node has one, and xdesk-libdrm answers "kgsl" for the node
 # the container binds), so the X11 display path - mpv, VLC, GStreamer with an X display - is told here.  The rest is
 # this Mesa's own default: the bridge decodes, on KGSL, with DRI3, waiting for the producer's fence in the VPP, one
 # write section per frame, Chrome's AV1 OBUs as they come.  A program started from this session, from SSH or from a
 # systemd unit decodes the same; nothing here has to be exported for it.
-if [ "${XDESX_GPU:-0}" = 1 ] && [ -e /dev/kgsl-3d0 ]; then
+if [ "${XDESK_GPU:-0}" = 1 ] && [ -e /dev/kgsl-3d0 ]; then
     export LIBVA_DRIVER_NAME=termuxva
 fi
 # An application session: Chromium's dialogs as GTK3, and the accessibility tree the caret reader follows.
-# Chrome's wrapper adds those two itself (xdesx-core's /usr/bin/google-chrome-stable: it takes no file for flags)
-echo 'export GTK_IM_MODULE=xdesx CHROMIUM_FLAGS="$CHROMIUM_FLAGS --gtk-version=3 --force-renderer-accessibility"'  >>/etc/chromium.d/xdesx
-# Sound: PipeWire, whose device is xdesx-audiod (linux/audio): the sink "xdesx" and the source "xdesx-mic" are the
+# Chrome's wrapper adds those two itself (xdesk-core's /usr/bin/google-chrome-stable: it takes no file for flags)
+echo 'export GTK_IM_MODULE=xdesx CHROMIUM_FLAGS="$CHROMIUM_FLAGS --gtk-version=3 --force-renderer-accessibility"'  >>/etc/chromium.d/xdesk
+# Sound: PipeWire, whose device is xdesk-audiod (linux/audio): the sink "xdesk" and the source "xdesk-mic" are the
 # phone's card - clocked by the app's DAC, not by a timer. The Pulse socket is the one every Pulse client looks for by
 # itself, $XDG_RUNTIME_DIR/pulse/native (no PULSE_SERVER: see the top of this script). 48 kHz in 256-frame quanta
 # (5.33 ms): the device's period, so every buffer in the graph is a whole number of them. max-quantum 1024 is the
@@ -193,9 +193,9 @@ echo 'export GTK_IM_MODULE=xdesx CHROMIUM_FLAGS="$CHROMIUM_FLAGS --gtk-version=3
 if command -v pipewire >/dev/null 2>&1; then
     mkdir -p /etc/pipewire/pipewire.conf.d
     # The Pulse socket at a path of its own, as beta.32 and before had it: the server binds the client default now
-    rm -f /etc/pipewire/pipewire-pulse.conf.d/xdesx.conf
-    cat >/etc/pipewire/pipewire.conf.d/xdesx.conf <<'EOF'
-# Written by xdesx at every start (/usr/local/bin/xdesx-session)
+    rm -f /etc/pipewire/pipewire-pulse.conf.d/xdesk.conf
+    cat >/etc/pipewire/pipewire.conf.d/xdesk.conf <<'EOF'
+# Written by XDesk at every start (/usr/local/bin/xdesk-session)
 context.properties = {
     default.clock.rate = 48000
     default.clock.allowed-rates = [ 48000 ]
@@ -211,10 +211,10 @@ fi
 # be here, as Chrome needs --no-sandbox; Electron reads this instead of the flag, for every launch path
 export ELECTRON_DISABLE_SANDBOX=1
 
-# From here on as xdesx: the sound server, the launcher's server, the desktop. The environment so far goes with it
-if [ "$1" != --user ] && getent passwd xdesx >/dev/null 2>&1; then
-    mkdir -p "$XDG_RUNTIME_DIR" && chown xdesx:xdesx "$XDG_RUNTIME_DIR" 2>/dev/null; chmod 700 "$XDG_RUNTIME_DIR"
-    exec /usr/local/bin/xdesx-asuser xdesx /bin/sh "$0" --user
+# From here on as xdesk: the sound server, the launcher's server, the desktop. The environment so far goes with it
+if [ "$1" != --user ] && getent passwd xdesk >/dev/null 2>&1; then
+    mkdir -p "$XDG_RUNTIME_DIR" && chown xdesk:xdesk "$XDG_RUNTIME_DIR" 2>/dev/null; chmod 700 "$XDG_RUNTIME_DIR"
+    exec /usr/local/bin/xdesk-asuser xdesk /bin/sh "$0" --user
 fi
 # SDL2's supported dynamic API override applies to SDL2 consumers in this session.
 if [ -z "${SDL_DYNAMIC_API+x}" ] &&
@@ -248,7 +248,7 @@ if [ -d /mnt/xdesx ]; then
     grep -Eq '^file:///mnt/xdesx( |$)' "$bookmarks" 2>/dev/null ||
         printf '%s %s\n' file:///mnt/xdesx "$shared_label" >> "$bookmarks"
 fi
-if [ "${XDESX_PHONE_STORAGE:-0}" = 1 ]; then
+if [ "${XDESK_PHONE_STORAGE:-0}" = 1 ]; then
     mkdir -p "${bookmarks%/*}"
     grep -Eq '^file:///mnt/phone( |$)' "$bookmarks" 2>/dev/null ||
         printf '%s %s\n' "$phone_uri" "$phone_label" >> "$bookmarks"
@@ -280,7 +280,7 @@ elif [ -f "$bookmarks" ] && grep -Eq '^file:///mnt/usb (Removable storage|可移
     fi
 fi
 
-# No PipeWire, no sound: xdesx-core depends on it, and the FIFO this script used to leave behind for a PulseAudio
+# No PipeWire, no sound: xdesk-core depends on it, and the FIFO this script used to leave behind for a PulseAudio
 # without it is gone (linux/audio). A system that old gets no sound rather than a second, unclocked path.
 
 
@@ -290,10 +290,10 @@ fi
 # asked for startxfce4 died on a command that does not exist - beta.49's every start ended 127.
 # EOF on the controller pipe (including Android process death) ends the Burrow process tree.
 exec dbus-run-session -- sh -c '
-    /bin/sh /usr/local/bin/xdesx-session --audio
-    /bin/sh /usr/local/bin/xdesx-launch --watch-appearance &
+    /bin/sh /usr/local/bin/xdesk-session --audio
+    /bin/sh /usr/local/bin/xdesk-launch --watch-appearance &
     appearance=$!
-    /bin/sh /usr/local/bin/xdesx-launch --serve &
+    /bin/sh /usr/local/bin/xdesk-launch --serve &
     server=$!
     /usr/local/bin/xdesx-accessible-caret >/tmp/xdesx-caret.log 2>&1 &
     bridge=$!

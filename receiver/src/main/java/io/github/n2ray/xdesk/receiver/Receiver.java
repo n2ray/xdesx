@@ -1,4 +1,4 @@
-package io.github.n2ray.xdesx.receiver;
+package io.github.n2ray.xdesk.receiver;
 
 import android.os.SystemClock;
 import android.util.Log;
@@ -80,7 +80,7 @@ final class Receiver {
 
     final Store store;
     final Ui ui;
-    /** Set while idle, read when a phone connects: this device sends input, as xdesx for a computer does. */
+    /** Set while idle, read when a phone connects: this device sends input, as XDesk for a computer does. */
     volatile boolean control;
     Downloads downloads;
     private volatile Screen screen;

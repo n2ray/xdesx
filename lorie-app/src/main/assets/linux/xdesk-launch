@@ -1,15 +1,15 @@
 #!/bin/sh
-# xdesx's built-in Linux: opens one program for the app's launcher (the app writes this file into the system at every
+# XDesk's built-in Linux: opens one program for the app's launcher (the app writes this file into the system at every
 # start). The X server runs it (XWindows, BuiltinApps) with the desktop file's values:
-#   xdesx-launch STARTUP_ID TERMINAL(0|1) DIRECTORY COMMAND [DESKTOP_FILE_ID]
+#   xdesk-launch STARTUP_ID TERMINAL(0|1) DIRECTORY COMMAND [DESKTOP_FILE_ID]
 # and reads "pid N".
 #
 # The program is not started from here: Burrow ends everything a container command started once that command exits,
-# so it would close with this script. The session runs "xdesx-launch --serve" (xdesx-session), which lives as long
+# so it would close with this script. The session runs "xdesk-launch --serve" (xdesk-session), which lives as long
 # as the desktop; this hands it the request and waits for the pid. The program gets the desktop's environment
-# (xdesx-session writes it) and its D-Bus session, so it shares settings and single-instance programs with what runs
+# (xdesk-session writes it) and its D-Bus session, so it shares settings and single-instance programs with what runs
 # on the desktop, and it ends with the desktop.
-D=/tmp/xdesx-launch
+D=/tmp/xdesk-launch
 
 case "$1" in
 --watch-appearance)
@@ -41,7 +41,7 @@ case "$1" in
     { IFS= read -r sid; IFS= read -r term; IFS= read -r dir; IFS= read -r cmd; IFS= read -r desktop_id || desktop_id=; IFS= read -r mode || mode=; IFS= read -r size || size=; IFS= read -r wmclass || wmclass=; } <"$f"
     rm -f "$f"
     if [ "${XDESX_SHARED_X:-0}" != 1 ]; then
-        [ -r /tmp/xdesx-env ] && . /tmp/xdesx-env
+        [ -r /tmp/xdesk-env ] && . /tmp/xdesk-env
         p=$(pgrep -o -x xfce4-session 2>/dev/null)
         [ -n "$p" ] || p=$(pgrep -o -x xfwm4 2>/dev/null)
         if [ -n "$p" ]; then

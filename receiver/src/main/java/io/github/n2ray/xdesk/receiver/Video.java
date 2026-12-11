@@ -1,4 +1,4 @@
-package io.github.n2ray.xdesx.receiver;
+package io.github.n2ray.xdesk.receiver;
 
 import android.media.MediaCodec;
 import android.media.MediaFormat;
@@ -178,7 +178,7 @@ final class Video {
 
     /**
      * Shows each frame as soon as it is decoded, not by its time stamp, for the lowest latency. Logs the time from
-     * a frame's data arriving to its picture every 5 seconds (logcat -s xdesx-receiver).
+     * a frame's data arriving to its picture every 5 seconds (logcat -s xdesk-receiver).
      */
     static final class Output extends Thread {
         private final MediaCodec codec;

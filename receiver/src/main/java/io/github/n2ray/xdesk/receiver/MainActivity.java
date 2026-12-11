@@ -1,4 +1,4 @@
-package io.github.n2ray.xdesx.receiver;
+package io.github.n2ray.xdesk.receiver;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -45,12 +45,12 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
- * xdesx Receiver: shows a display streamed from xdesx on a phone. The server, mDNS registration and decoder live
+ * XDesk Receiver: shows a display streamed from XDesk on a phone. The server, mDNS registration and decoder live
  * while the activity is started and its surface exists; going to the background stops them all.
  */
 public class MainActivity extends Activity implements SurfaceHolder.Callback, Receiver.Ui {
-    static final String TAG = "xdesx-receiver";
-    static final String SERVICE_TYPE = "_xdesx-display._tcp";
+    static final String TAG = "xdesk-receiver";
+    static final String SERVICE_TYPE = "_xdesk-display._tcp";
 
     private enum State { IDLE, PAIRING, CONNECTING, STREAMING, ERROR }
 
@@ -146,7 +146,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Re
         displays = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
         WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
         if (wifi != null) {
-            multicast = wifi.createMulticastLock("xdesx-receiver");
+            multicast = wifi.createMulticastLock("xdesk-receiver");
             multicast.setReferenceCounted(false);
         }
 
@@ -166,7 +166,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Re
 
         root = new FrameLayout(this) {
             /**
-             * Nothing of this window is reported as transparent (as xdesx's MacActivity). A SurfaceView has its
+             * Nothing of this window is reported as transparent (as XDesk's MacActivity). A SurfaceView has its
              * window tell the compositor that the picture's rectangle is see-through, minus the views over it where
              * they were at the last layout, and the compositor leaves that region of the window out. The cursor moves
              * by translation, with no layout: anywhere but where the last layout found it (the last shape change, or
@@ -221,7 +221,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Re
         FrameLayout mark = new FrameLayout(this);
         mark.addView(new Chrome.Rings(this), new FrameLayout.LayoutParams(dp(200), dp(200), Gravity.CENTER));
         ImageView logo = new ImageView(this);
-        logo.setImageResource(R.drawable.xdesx_ic_fg);
+        logo.setImageResource(R.drawable.xdesk_ic_fg);
         logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         logo.setBackground(Chrome.rounded(this, 0xFF11151C, 24));
         mark.addView(logo, new FrameLayout.LayoutParams(dp(104), dp(104), Gravity.CENTER));
@@ -919,7 +919,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Re
             if (clipboard == null) return;
             clipFromPhone = text;
             try {
-                clipboard.setPrimaryClip(ClipData.newPlainText("xdesx", text));
+                clipboard.setPrimaryClip(ClipData.newPlainText("XDesk", text));
             } catch (RuntimeException e) {
                 Log.i(TAG, "clipboard: " + e);
             }

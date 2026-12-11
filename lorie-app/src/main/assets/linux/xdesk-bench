@@ -1,12 +1,12 @@
 #!/bin/sh
-# xdesx debug benchmark (am broadcast ... --es cmd bench): the same test that is run against native Termux.
+# XDesk debug benchmark (am broadcast ... --es cmd bench): the same test that is run against native Termux.
 # Output goes to Android/data/<app>/files/logs/bench.log.
 echo "cgroup: $(cat /proc/self/cgroup 2>/dev/null | tr '\n' ' ')"
 if ! command -v glmark2 >/dev/null || ! command -v vkmark >/dev/null; then
     echo "installing glmark2 and vkmark..."
     apt-get update -qq >/dev/null 2>&1; apt-get install -y -qq glmark2-x11 vkmark >/dev/null 2>&1 || echo "apt failed"
 fi
-if [ "$XDESX_GPU" = 1 ] && [ -e /dev/kgsl-3d0 ]; then export MESA_LOADER_DRIVER_OVERRIDE=zink ZINK_DESCRIPTORS=lazy
+if [ "$XDESK_GPU" = 1 ] && [ -e /dev/kgsl-3d0 ]; then export MESA_LOADER_DRIVER_OVERRIDE=zink ZINK_DESCRIPTORS=lazy
 else export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe; fi
 W=${TMPDIR:-/tmp}/benchw.$$; rm -rf $W; mkdir -p $W; cd $W
 now() { date +%s%N; }
@@ -14,7 +14,7 @@ t() { s=$(now); "$@" >/dev/null 2>&1; e=$(now); echo $(( (e-s)/1000000 )); }
 for p in /data/data/com.termux/files/usr/bin/true /usr/bin/true; do [ -x $p ] && TRUE=$p && break; done
 spawn() { i=0; while [ $i -lt 1000 ]; do $TRUE; i=$((i+1)); done; }
 mk() { mkdir d; i=0; while [ $i -lt 3000 ]; do echo x > d/f$i; i=$((i+1)); done; }
-echo "== xdesx-builtin (gpu $XDESX_GPU)"
+echo "== xdesk-builtin (gpu $XDESK_GPU)"
 echo "exec 1000x true (ms): $(t spawn)"
 echo "create 3000 files (ms): $(t mk)"
 echo "ls -lR 3000 files (ms): $(t ls -lR d)"
@@ -81,7 +81,7 @@ for i in 1 2; do $C $F --user-data-dir=/tmp/cbp --dump-dom file:///tmp/cb/js.htm
 rm -rf /tmp/cbp
 echo "webgl headless vulkan: $(timeout 60 $C --headless=new --no-sandbox --no-first-run --ignore-gpu-blocklist --use-angle=vulkan --enable-features=Vulkan --user-data-dir=/tmp/cbp --dump-dom file:///tmp/cb/gl.html 2>/dev/null | grep -o 'RESULT [^<]*' | head -1)"
 rm -rf /tmp/cbp
-# A window, with the flags of /etc/chromium.d/xdesx (the desktop's own)
+# A window, with the flags of /etc/chromium.d/xdesk (the desktop's own)
 $C --no-first-run --user-data-dir=/tmp/cbp --window-size=1280,800 file:///tmp/cb/gl.html >/tmp/cb/x.log 2>&1 &
 cp=$!; got=
 for i in $(seq 40); do got=$(xwininfo -root -tree 2>/dev/null | grep -o 'RESULT [^"]*' | head -1); [ -n "$got" ] && break; sleep 1; done

@@ -1,4 +1,4 @@
-package io.github.n2ray.xdesx.receiver;
+package io.github.n2ray.xdesk.receiver;
 
 import android.os.SystemClock;
 import android.util.Log;
@@ -134,7 +134,7 @@ final class Session extends Thread implements Video.Listener {
         byte[] magic = new byte[4];
         in.readFully(magic);
         if (!Arrays.equals(magic, MAGIC)) {
-            Log.i(MainActivity.TAG, "not an xdesx phone");
+            Log.i(MainActivity.TAG, "not an XDesk phone");
             return false;
         }
         // Answered before reading on: a later version's HELLO may go on differently

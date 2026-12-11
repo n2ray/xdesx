@@ -1,21 +1,21 @@
-# xdesx Receiver
+# XDesk Receiver
 
-Turns a device without video output (an old phone, a projector, a TV box) into a wireless display for xdesx. xdesx on
+Turns a device without video output (an old phone, a projector, a TV box) into a wireless display for XDesk. XDesk on
 the phone streams one of its displays to it over the local network as H.264 video with PCM sound; the receiver shows
 the picture and plays the sound. On a tablet or phone it can also control the phone: touch the picture, or use a
 mouse and keyboard connected to it. The protocol is in [PROTOCOL.md](PROTOCOL.md).
 
 ## Install
 
-Download `xdesx-receiver.apk` from the [releases](https://github.com/n2ray/xdesx/releases) and install it on the
-receiving device, for example with `adb install -r xdesx-receiver.apk`. It runs on Android 5.0 (API 21) and later and
+Download `xdesk-receiver.apk` from the [releases](https://github.com/n2ray/xdesk/releases) and install it on the
+receiving device, for example with `adb install -r xdesk-receiver.apk`. It runs on Android 5.0 (API 21) and later and
 shows up in both phone and TV (leanback) launchers.
 
 ## Use
 
-1. Open xdesx Receiver. It shows its name and its address, and waits (the port is always 47140).
-2. Open xdesx on the phone, on the same network, and choose this display. It is found over mDNS
-   (`_xdesx-display._tcp`); across subnets, type the address shown on the receiver.
+1. Open XDesk Receiver. It shows its name and its address, and waits (the port is always 47140).
+2. Open XDesk on the phone, on the same network, and choose this display. It is found over mDNS
+   (`_xdesk-display._tcp`); across subnets, type the address shown on the receiver.
 3. The first time, the receiver shows a 4-digit code: type it on the phone. After 3 wrong codes the attempt is refused
    and the next one gets a new code. Paired phones connect without a code from then on.
 
@@ -42,7 +42,7 @@ On by default where there is a touch screen; turn it on in the options for a TV 
 - Text copied on either side can be pasted on the other, and files sent from the phone with *Send to computer or
   tablet* go to Downloads (on Android 9 and earlier, to this app's own Download folder).
 - Disconnecting here, or leaving the app, ends the stream; the phone connects here only when you choose this
-  receiver in xdesx, and a Mac plugged into the phone meanwhile does not take the stream over.
+  receiver in XDesk, and a Mac plugged into the phone meanwhile does not take the stream over.
 
 ## What is supported
 

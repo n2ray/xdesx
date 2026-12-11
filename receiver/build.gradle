@@ -2,26 +2,26 @@ apply plugin: 'com.android.application'
 apply from: '../lorie/version.gradle'
 
 android {
-    namespace 'io.github.n2ray.xdesx.receiver'
+    namespace 'io.github.n2ray.xdesk.receiver'
     compileSdkVersion 34
     defaultConfig {
-        applicationId "io.github.n2ray.xdesx.receiver"
+        applicationId "io.github.n2ray.xdesk.receiver"
         // Old projectors and TV boxes run Android 7 or earlier
         minSdkVersion 21
         targetSdkVersion 34
-        // Same version as xdesx itself, from -PxdesxVersion (see lorie/version.gradle)
-        versionCode xdesxVersionCode
-        versionName xdesxVersionName
+        // Same version as XDesk itself, from -PxdeskVersion (see lorie/version.gradle)
+        versionCode xdeskVersionCode
+        versionName xdeskVersionName
     }
 
     // The private release key comes from CI secrets only, as for lorie-app
-    if (System.getenv('XDESX_KEYSTORE')) {
+    if (System.getenv('XDESK_KEYSTORE')) {
         signingConfigs.create('release') {
-            storeFile file(System.getenv('XDESX_KEYSTORE'))
+            storeFile file(System.getenv('XDESK_KEYSTORE'))
             storeType 'PKCS12'
-            keyAlias System.getenv('XDESX_KEY_ALIAS')
-            storePassword System.getenv('XDESX_KEYSTORE_PASSWORD')
-            keyPassword System.getenv('XDESX_KEYSTORE_PASSWORD')
+            keyAlias System.getenv('XDESK_KEY_ALIAS')
+            storePassword System.getenv('XDESK_KEYSTORE_PASSWORD')
+            keyPassword System.getenv('XDESK_KEYSTORE_PASSWORD')
         }
     }
 

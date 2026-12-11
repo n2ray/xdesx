@@ -1,4 +1,4 @@
-package io.github.n2ray.xdesx.receiver;
+package io.github.n2ray.xdesk.receiver;
 
 import android.os.Handler;
 import android.os.SystemClock;
@@ -7,14 +7,14 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 
-import io.github.n2ray.xdesx.input.DirectTouch;
-import io.github.n2ray.xdesx.input.GestureOutput;
-import io.github.n2ray.xdesx.input.Input;
-import io.github.n2ray.xdesx.input.Scheduler;
-import io.github.n2ray.xdesx.input.Touches;
-import io.github.n2ray.xdesx.input.Touchpad;
-import io.github.n2ray.xdesx.input.Tuning;
-import io.github.n2ray.xdesx.input.WheelSteps;
+import io.github.n2ray.xdesk.input.DirectTouch;
+import io.github.n2ray.xdesk.input.GestureOutput;
+import io.github.n2ray.xdesk.input.Input;
+import io.github.n2ray.xdesk.input.Scheduler;
+import io.github.n2ray.xdesk.input.Touches;
+import io.github.n2ray.xdesk.input.Touchpad;
+import io.github.n2ray.xdesk.input.Tuning;
+import io.github.n2ray.xdesk.input.WheelSteps;
 
 import java.nio.charset.StandardCharsets;
 

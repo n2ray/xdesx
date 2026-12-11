@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 const RECEIVER_PORT: u16 = 47140;
 const SERVICE: &str = "_xdesk-display._tcp.local.";
-const PACKAGE: &str = "io.github.n2ray.xdesk.x11";
+const PACKAGE: &str = "io.github.n2ray.xdesx";
 const VIDEO_FORMAT: u8 = 1;
 const VIDEO_FRAME: u8 = 2;
 const AUDIO_DATA: u8 = 4;
@@ -1040,7 +1040,7 @@ fn connect_over_usb(path: &str, serial: &str, name: &str) {
     }
     let running = adb(path, &["-s", serial, "shell", "pidof", PACKAGE]).is_some_and(|s| !s.trim().is_empty());
     if !running {
-        let activity = format!("{PACKAGE}/com.termux.x11.XDeskActivity");
+        let activity = format!("{PACKAGE}/com.termux.x11.XdesxActivity");
         let _ = adb(path, &["-s", serial, "shell", "am", "start", "-n", &activity]);
         std::thread::sleep(Duration::from_millis(1500));
     }

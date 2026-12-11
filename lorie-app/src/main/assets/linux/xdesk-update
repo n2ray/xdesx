@@ -1,22 +1,22 @@
 #!/bin/sh
-# xdesx's built-in Linux: keeps xdesx-core (linux/packages/xdesx-core: xdesx's side of the system) at the version this
+# XDesk's built-in Linux: keeps xdesk-core (linux/packages/xdesk-core: XDesk's side of the system) at the version this
 # app needs. The app writes this file and runs it as root before each start of the desktop; it waits up to a few
 # minutes and starts the desktop whatever happens (no network: the next start tries again).
 # xdesx also supplies Ubuntu's on-demand GTK file chooser for application-only sessions. The
-# rest of the system (Ubuntu, Mesa) is the user's apt upgrade. A newer app may need a newer xdesx-core, never the
-# other way: xdesx-core does not know the app's version.
-NEED=37   # = Version in linux/packages/xdesx-core/DEBIAN/control when this app needs it
-          # (20: the Mesa tarball's own libraries, libLLVM.so.22.1 among them, are xdesx-core's Depends;
+# rest of the system (Ubuntu, Mesa) is the user's apt upgrade. A newer app may need a newer xdesk-core, never the
+# other way: xdesk-core does not know the app's version.
+NEED=37   # = Version in linux/packages/xdesk-core/DEBIAN/control when this app needs it
+          # (20: the Mesa tarball's own libraries, libLLVM.so.22.1 among them, are xdesk-core's Depends;
           #  21: libpci3, which is how a browser's own GPU scan finds the node Burrow presents, so that video decodes
           #  without --hardware-video-device-path;
-          #  22: libxdesx-ahbfd.so, the fd -> AHardwareBuffer table zink imports a vendor session's RGB32 frames
-          #  through (linux/hwvideo/xdesx-ahbfd.c) - without it those frames stay unimportable, and with an older
+          #  22: libxdesk-ahbfd.so, the fd -> AHardwareBuffer table zink imports a vendor session's RGB32 frames
+          #  through (linux/hwvideo/xdesk-ahbfd.c) - without it those frames stay unimportable, and with an older
           #  Mesa nothing looks for it;
           #  25: the Mesa pin, xdesk6 - zink chooses the phone's GPU behind the node Burrow presents even though Turnip
           #  cannot answer its DRM match, which a Turnip session needs for GL (and for gbm_bo_import) at all;
           #  27: one Mesa - the VA-API driver is the system Mesa's own, in libva's directory (linux/hwvideo/build-mesa.sh);
-          #  28: the fd -> AHardwareBuffer table is libgallium's own (Mesa xdesk8, src/util/xdesx_ahb.c) and
-          #  libxdesx-ahbfd.so is gone - an older core's file is simply not loaded any more;
+          #  28: the fd -> AHardwareBuffer table is libgallium's own (Mesa xdesk8, src/util/xdesk_ahb.c) and
+          #  libxdesk-ahbfd.so is gone - an older core's file is simply not loaded any more;
           #  29: Mesa xdesk9 - the VA driver needs no environment; MOZ_SHM_NO_SEALS, no MOZ_DRM_DEVICE;
           #  30: Mesa xdesk11 - a VA wait is bounded, AV1 from Firefox; the Pulse socket where every client looks for it;
           #  31: Mesa xdesk13 - YouTube AV1 from Firefox in hardware;
@@ -26,60 +26,60 @@ NEED=37   # = Version in linux/packages/xdesx-core/DEBIAN/control when this app 
           #  35: one Turnip ICD - the GPU is listed once;
           #  36: Mesa xdesk21 - vendor sessions keep kopper (Steam), a second process imports an fd as opaque memory (Firefox);
           #  37: Mesa xdesk22 - no opaque-fd import; a frame's AHardwareBuffer is served to the process that samples it (Firefox))
-SRC=/etc/apt/sources.list.d/xdesx.sources
-KEY=/usr/share/keyrings/xdesx-archive.asc
-REPO_URL=https://n2ray.github.io/xdesx-apt
+SRC=/etc/apt/sources.list.d/xdesk.sources
+KEY=/usr/share/keyrings/xdesk-archive.asc
+REPO_URL=https://n2ray.github.io/xdesk-apt
 export DEBIAN_FRONTEND=noninteractive
 
-# The repository and its key as this app has them, at every start: a system from before xdesx-core has neither, and
+# The repository and its key as this app has them, at every start: a system from before xdesk-core has neither, and
 # the key the app carries is the one to trust (a new key, should the old one be lost or leak, comes with a new app;
-# xdesx-core's next version carries it too). Only what differs is written.
-if ! grep -q '^-----BEGIN PGP PUBLIC KEY BLOCK-----$' "$0"; then echo "xdesx-update: no repository key in this app"; exit 3; fi
-sed -n '/^-----BEGIN PGP PUBLIC KEY BLOCK-----$/,/^-----END PGP PUBLIC KEY BLOCK-----$/p' "$0" > /tmp/xdesx-archive.asc
-if ! cmp -s /tmp/xdesx-archive.asc "$KEY"; then
-    echo "xdesx-update: repository key ${KEY} replaced by the app's"
-    mkdir -p "$(dirname "$KEY")" && cp /tmp/xdesx-archive.asc "$KEY" && chmod 644 "$KEY"
+# xdesk-core's next version carries it too). Only what differs is written.
+if ! grep -q '^-----BEGIN PGP PUBLIC KEY BLOCK-----$' "$0"; then echo "xdesk-update: no repository key in this app"; exit 3; fi
+sed -n '/^-----BEGIN PGP PUBLIC KEY BLOCK-----$/,/^-----END PGP PUBLIC KEY BLOCK-----$/p' "$0" > /tmp/xdesk-archive.asc
+if ! cmp -s /tmp/xdesk-archive.asc "$KEY"; then
+    echo "xdesk-update: repository key ${KEY} replaced by the app's"
+    mkdir -p "$(dirname "$KEY")" && cp /tmp/xdesk-archive.asc "$KEY" && chmod 644 "$KEY"
 fi
-rm -f /tmp/xdesx-archive.asc
-printf 'Types: deb\nURIs: %s\nSuites: resolute\nComponents: main\nSigned-By: %s\n' "$REPO_URL" "$KEY" > /tmp/xdesx.sources
-cmp -s /tmp/xdesx.sources "$SRC" || cp /tmp/xdesx.sources "$SRC"
-rm -f /tmp/xdesx.sources
+rm -f /tmp/xdesk-archive.asc
+printf 'Types: deb\nURIs: %s\nSuites: resolute\nComponents: main\nSigned-By: %s\n' "$REPO_URL" "$KEY" > /tmp/xdesk.sources
+cmp -s /tmp/xdesk.sources "$SRC" || cp /tmp/xdesk.sources "$SRC"
+rm -f /tmp/xdesk.sources
 
-# The GPU drivers as xdesx-core wants them (quick when they are: a few stats; a download failed before tries again)
-[ -x /usr/lib/xdesx/xdesx-gpu ] && /usr/lib/xdesx/xdesx-gpu
+# The GPU drivers as xdesk-core wants them (quick when they are: a few stats; a download failed before tries again)
+[ -x /usr/lib/xdesk/xdesk-gpu ] && /usr/lib/xdesk/xdesk-gpu
 
 # The Android tar reader strips set-ID bits. Restore this package-owned helper
 # inside Burrow so its guest uid transition also works on already extracted images.
-helper=/usr/lib/xdesx/setpriv-root
+helper=/usr/lib/xdesk/setpriv-root
 if [ -f "$helper" ] && [ ! -u "$helper" ] && cmp -s /usr/bin/setpriv "$helper"; then
     chmod 4755 "$helper" || exit 1
 fi
 
 opts="-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
 mark_updating() {
-    : > /tmp/xdesx-updating
-    trap 'rm -f /tmp/xdesx-updating' EXIT
+    : > /tmp/xdesk-updating
+    trap 'rm -f /tmp/xdesk-updating' EXIT
 }
 
 update_core() {
-    have=$(dpkg-query -W -f='${Version}' xdesx-core 2>/dev/null)
+    have=$(dpkg-query -W -f='${Version}' xdesk-core 2>/dev/null)
     if [ -n "$have" ] && dpkg --compare-versions "$have" ge "$NEED"; then
-        echo "xdesx-update: result=up-to-date found=$have need=$NEED"
+        echo "xdesk-update: result=up-to-date found=$have need=$NEED"
         return 0
     fi
-    echo "xdesx-update: xdesx-core ${have:-not installed}, this app needs $NEED"
+    echo "xdesk-update: xdesk-core ${have:-not installed}, this app needs $NEED"
     mark_updating
     apt-get update -o Dir::Etc::SourceList="$SRC" -o Dir::Etc::SourceParts=- -o APT::Get::List-Cleanup=0 &&
-        apt-get install -y $opts xdesx-core ||
-        { apt-get update && apt-get install -y $opts xdesx-core; }
+        apt-get install -y $opts xdesk-core ||
+        { apt-get update && apt-get install -y $opts xdesk-core; }
     # What apt answered is not the question: with an older repository it says "already the newest version" and exits 0,
     # which is how a desktop kept running a core older than its app with nothing saying so (update.log, 12-08).
-    after=$(dpkg-query -W -f='${Version}' xdesx-core 2>/dev/null)
+    after=$(dpkg-query -W -f='${Version}' xdesk-core 2>/dev/null)
     if [ -n "$after" ] && dpkg --compare-versions "$after" ge "$NEED"; then
-        echo "xdesx-update: result=updated from=${have:-none} found=$after need=$NEED"
+        echo "xdesk-update: result=updated from=${have:-none} found=$after need=$NEED"
         return 0
     fi
-    echo "xdesx-update: result=repo-behind found=${after:-none} need=$NEED"
+    echo "xdesk-update: result=repo-behind found=${after:-none} need=$NEED"
     return 4
 }
 
@@ -88,7 +88,7 @@ ensure_file_chooser() {
     packages="xdg-desktop-portal xdg-desktop-portal-gtk"
     installed=$(dpkg-query -W -f='${db:Status-Status}\n' $packages 2>/dev/null | grep -c '^installed$')
     [ "$installed" = 2 ] && return 0
-    echo "xdesx-update: installing Ubuntu file chooser"
+    echo "xdesk-update: installing Ubuntu file chooser"
     mark_updating
     set -- -o Acquire::Retries=0 -o Acquire::http::Timeout=5 -o Acquire::https::Timeout=5 -o DPkg::Lock::Timeout=5
     apt-get "$@" install -y $opts --no-remove --no-install-recommends $packages && return 0
@@ -101,7 +101,7 @@ update_core || exit $?
 ensure_file_chooser || exit $?
 exit 0
 
-# xdesx's repository key (linux/apt/xdesx-archive.asc) goes below this line when there is one
+# XDesk's repository key (linux/apt/xdesk-archive.asc) goes below this line when there is one
 -----BEGIN PGP PUBLIC KEY BLOCK-----
 
 mDMEawPtgxYJKwYBBAHaRw8BAQdAtQQjq6gmbWT7Pyvo/YDL8+JXNB0pQWO2IwtL

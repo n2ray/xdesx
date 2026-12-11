@@ -10,8 +10,8 @@
 
     <application
         android:label="@string/app_name"
-        android:icon="@mipmap/xdesx_icon"
-        android:roundIcon="@mipmap/xdesx_icon"
+        android:icon="@mipmap/xdesk_icon"
+        android:roundIcon="@mipmap/xdesk_icon"
         android:banner="@drawable/banner"
         android:allowBackup="false"
         android:supportsRtl="true">
