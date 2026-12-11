@@ -103,10 +103,13 @@ f() { printf '%s\n' "$1" | tr ' ' '\n' | sed -n "s/^$2=//p" | head -1; }
 app_uid() { shell ps -A -o UID,NAME | awk -v p="$pkg" '$2 == p { print $1; exit }'; }
 # Everything of that uid that is not the app's own process: PID and name, one per line.
 uid_processes() { shell ps -A -o UID,PID,NAME | awk -v u="$1" -v p="$pkg" '$1 == u && $3 != p { print $2, $3 }' | tr -d '\r'; }
-# How many processes of the uid have $2 in their command line. A name cannot tell them apart - session.sh, the desktop
-# that failed slow (beta.48), is the kernel's "sh", which the app's own shell is too - so this reads `ps -ef`, whose CMD
-# column is the whole argv (that is the format the phone printed the beta.48 process table in).
-uid_cmd_count() { shell ps -ef | awk -v u="$1" -v m="$2" '$1 == u && index($0, m) > 0' | wc -l | tr -d ' '; }
+# The app's user, as `ps -ef` names it: its UID column is the name (the guest's "xdesk" here), not the number
+# `ps -A -o UID` prints.
+app_user() { shell ps -ef | awk -v p="$pkg" 'index($0, p) > 0 { print $1; exit }' | tr -d '\r'; }
+# How many processes of that user have $2 in their command line. A name cannot tell them apart - session.sh, the desktop
+# of beta.48's black screen, is the kernel's "sh", which the app's own shell is too - so this reads `ps -ef`, whose CMD
+# column is the whole argv (that is the format the phone printed that process table in).
+user_cmd_count() { shell ps -ef | awk -v u="$1" -v m="$2" '$1 == u && index($0, m) > 0' | wc -l | tr -d ' '; }
 
 # The receiver is registered by the app process: a dead app answers nothing, so start it first (and give it time)
 ensure_app() {
@@ -149,7 +152,7 @@ if [ "$guest" = 1 ]; then
     fi
     manual lifecycle/a "the foreground service, a desktop in the background and a browser: run it from the host with adb"
 else
-    uid=$(app_uid)
+    uid=$(app_uid); user=$(app_user)
     state=$(f "$s" state)
     start_desktop
     for i in $(seq 1 60); do
@@ -171,7 +174,7 @@ else
     fi
     # The app's own desktop is XdesxRuntime's: one session.sh and the one X server it starts at :19, beside the
     # system's own (:1). Two of them, or a shell whose X is gone, is a desktop attached to its own old X.
-    native=$(uid_cmd_count "$uid" "/files/xd/session.sh"); x19=$(uid_cmd_count "$uid" "xdesx-x11")
+    native=$(user_cmd_count "$user" "/files/xd/session.sh"); x19=$(user_cmd_count "$user" "xdesx-x11")
     if [ "$native" = 1 ] && [ "$x19" = 1 ]; then
         pass "a) one native desktop (:19) with the X server it started"
     else
@@ -317,7 +320,7 @@ if [ "$guest" = 1 ]; then
     manual lifecycle/d "a killed app leaves no orphan and one relaunch restores the desktop: needs adb (kill/start), run it from a computer"
 else
     to_background
-    uid=$(app_uid)
+    uid=$(app_uid); user=$(app_user)
     shell am kill "$pkg" >/dev/null 2>&1
     sleep 3
     if shell pidof "$pkg" >/dev/null 2>&1; then
@@ -349,7 +352,7 @@ else
     fi
     # A killed app takes its own desktop with it (it is the app's): the relaunch starts one, not a second one beside the
     # session.sh of the app that was killed, which no X of its own could be left for.
-    native=$(uid_cmd_count "$uid" "/files/xd/session.sh"); x19=$(uid_cmd_count "$uid" "xdesx-x11")
+    native=$(user_cmd_count "$user" "/files/xd/session.sh"); x19=$(user_cmd_count "$user" "xdesx-x11")
     if [ "$native" = 1 ] && [ "$x19" = 1 ]; then
         pass "d) the relaunch left one native desktop (:19), with the X server it started"
     else
@@ -498,7 +501,7 @@ if [ "$guest" = 1 ]; then
     manual lifecycle/i "a stop ends every process of the session: needs adb (the stop, the app's process table) - run it from a computer"
 else
     start_desktop; sleep 5
-    uid=$(app_uid)
+    uid=$(app_uid); user=$(app_user)
     shell am broadcast -a "$action" --es cmd stop >/dev/null
     stopped=""; state=""
     for i in $(seq 1 30); do
@@ -545,7 +548,7 @@ else
         # The app's own desktop (:19) is the app's, not the session's, so a stop keeps it - one of it, and with the X
         # server it started. A shell whose X is gone draws nothing and nothing starts it again; two shells are two
         # desktops over one X (beta.48 left a desktop of an earlier start beside the current one).
-        native=$(uid_cmd_count "$uid" "/files/xd/session.sh"); x19=$(uid_cmd_count "$uid" "xdesx-x11")
+        native=$(user_cmd_count "$user" "/files/xd/session.sh"); x19=$(user_cmd_count "$user" "xdesx-x11")
         case "$native:$x19" in
             1:1) pass "i) one native desktop (:19) survived the stop with its own X server: a stop is the session's end, not the app's" ;;
             0:*) fail "i) the app's own desktop (:19) went with the stop: nothing starts it again" ;;
