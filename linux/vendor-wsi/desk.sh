@@ -1,96 +1,68 @@
 #!/bin/bash
-# Round 115 - Townscaper loses the device (~20 s in) with Proton's DXVK 3.1.1 and runs with the game-local DXVK
-# 2.6.2. Round 114 blamed an extension and masked eight of them; this round makes the mask honest and asks the
-# question again, then walks the two axes that are left if the answer is still no.
+# Round 116 - Townscaper loses the device ~21 s in: bisect DXVK itself.
 #
-# A mask has to hide an extension the way the spec means it: not advertising the name is not enough, because a
-# client chains the extension's feature struct anyway and asks for those features as TRUE (the driver reports
-# them). Round 115's extmask layer therefore also unlinks the feature and property structs from
-# vkGetPhysicalDeviceFeatures2, vkGetPhysicalDeviceProperties2 and vkCreateDevice, and the "verify" step below
-# proves on this driver that a client which does what DXVK does still gets a device.
+# Round 115 closed the extension axis. With all eight 3.1-only device extensions hidden - by a mask that
+# really hides them (names, feature structs, property structs, vkCreateDevice, all measured) - and with
+# DXVK 3.x's own switches (unified image layouts off, one compiler thread at feature level 11_0, latency
+# sleep off) the device still dies at 21-23 s, while DXVK 2.6.2 - the game's own DLLs - runs. So what is
+# left is DXVK itself between 2.6.2 and 3.1.1, and the largest change in that range is 3.0's new shader
+# compiler (dxbc-spirv replaced the GLSL generator).
 #
-# Run it in the DESKTOP's own terminal (the game needs the session's DISPLAY). It asks nothing. From the first
-# game step on a fullscreen game covers this terminal, so every result is written as it happens to
-# $out/summary.txt and every game it starts is ended by it (pkill -f '[T]ownscaper.exe').
+# This desk asks the version question directly: one official DXVK release per step, its x32 d3d11.dll and
+# dxgi.dll copied into the game directory, the game launched by Proton as usual, and one verdict - ALIVE,
+# LOST or DEAD - plus whether the title screen painted. Steam does not need a restart between version
+# steps (the DLLs are read at launch); steps that change DXVK's environment do, and that is the only
+# thing the runner restarts for.
 #
-# The two game-local DLLs (d3d11.dll, dxgi.dll = DXVK 2.6.2) are moved aside for the whole run - so every game
-# step runs Proton's DXVK 3.1.1 - and restored by the ctrl262 step and again by the trap; if the shell dies
-# mid-run they are restored when it exits. Nothing else in the game directory is touched.
+#   ll              the staged versions and what the game directory holds now
+#   facts           session, driver, staged versions with hashes, Proton's DXVK, screen
+#   d2_6_2          official DXVK 2.6.2 staged by this script: the staging proof and the control
+#   ladder          2.7 -> 3.1.1 in order, stopping at the first version that loses the device
+#   d2_7 .. d3_1_1  one step of that ladder by name
+#   k_lvl11         the first bad version + d3d11.maxFeatureLevel = 11_0 (older shader models)
+#   k_sincos        the first bad version + dxvk.lowerSinCos = True (no Sin/Cos builtins)
+#   k_srs           the first bad version + d3d11.forceSampleRateShading = True
+#   spv_2_6_2, spv_3_0   that version with DXVK_SHADER_DUMP_PATH set: its SPIR-V, for the diff
+#   ctrl262         the game's own DLLs back (DXVK 2.6.2) - must be ALIVE
+#   all             facts, d262, ladder, then the switches and the two dumps the ladder's bracket asks
+#                   for, then ctrl262 (~15 min, one game launch per step)
 #
-#   bash ~/cbt/r115/desk.sh facts      the session, the two DXVKs, and the extension lists (ICD, and ICD+layer)
-#   bash ~/cbt/r115/desk.sh verify     the mask layer itself, no Steam and no window: device creation with 8
-#                                      names hidden, the way DXVK asks
-#   bash ~/cbt/r115/desk.sh probe      the isolated MSAA probe (round 114's question, kept as a driver sanity check)
-#   bash ~/cbt/r115/desk.sh ref        the reference: DXVK 3.1.1, nothing masked or switched (expect LOST)
-#   bash ~/cbt/r115/desk.sh m_all      masks all eight extensions DXVK 3.1 uses and 2.6.2 never did
-#   bash ~/cbt/r115/desk.sh m_suc      masks VK_KHR_shader_subgroup_uniform_control_flow only (never alone before)
-#   bash ~/cbt/r115/desk.sh m_swm      masks both swapchain_maintenance1 names only
-#   bash ~/cbt/r115/desk.sh m_sample   masks VK_EXT_sample_locations only
-#   bash ~/cbt/r115/desk.sh m_fc2      masks the two new shader-compilation extensions
-#   bash ~/cbt/r115/desk.sh m_bcs      masks VK_EXT_border_color_swizzle only
-#   bash ~/cbt/r115/desk.sh k_layout   DXVK: dxvk.enableUnifiedImageLayouts = False (3.x's new layout path)
-#   bash ~/cbt/r115/desk.sh k_comp     DXVK: one compiler thread, feature level 11_0 (3.x's new compiler)
-#   bash ~/cbt/r115/desk.sh k_lat      DXVK: dxvk.latencySleep = False (3.x's frame-pacing sleep)
-#   bash ~/cbt/r115/desk.sh k_debug    DXVK_LOG_LEVEL=debug, no switch: what the last submission before the loss was
-#   bash ~/cbt/r115/desk.sh ctrl262    the two DLLs back: DXVK 2.6.2, the control that must be ALIVE
-#   bash ~/cbt/r115/desk.sh all        verify, ref, m_all; if m_all is LOST also m_suc, m_swm and the three
-#                                      switches and k_debug; then ctrl262 (~15 min, one Steam restart per step)
+# How a step is judged, from DXVK's own log after the run rather than from the live file (Wine's stdout
+# is block-buffered, which is why round 115 reported "no swapchain" for runs that had one): the device
+# loss count, whether a device could be created at all, the swapchain's buffer size, the DXVK version
+# string that actually loaded - and, independently, the paint probe's non-black share of the game's own
+# window. A step whose loaded DXVK version is not the one that was staged is reported as MISMATCH: the
+# DLL override did not take, so its verdict means nothing.
 #
-# How a step is judged: LOST/ALIVE from DXVK's own log - the device loss, the swapchain's buffer size, whether
-# the game could create a device at all - and, independently, whether the title screen painted (the paint
-# probe's non-black share of the game's own window). Every masked step also proves that the mask reached the
-# process: the layer prints one line to stderr, and DXVK's "Enabled extensions" list must not contain the masked
-# names. Round 114's version of this check matched nothing, so its mask steps proved nothing.
-#
-# What each result decides:
-#   verify      PASS => hiding an extension ends with a working device (this round's layer change is correct).
-#               FAIL => the mask still lies to the client about a capability; do not read the m_ steps.
-#   ref         should LOST at ~20 s: if it survives, the setup changed and everything below is suspect.
-#   m_all       ALIVE => one of the eight is the trigger and the next round bisects it (m_fc2, m_bcs, m_suc,
-#               m_sample, m_swm). LOST => no extension of that set is the trigger; the switches below are next.
-#   m_suc       VK_KHR_shader_subgroup_uniform_control_flow alone - the one name never tested alone.
-#   m_swm       both swapchain_maintenance1 names.
-#   k_layout    ALIVE => 3.x's image-layout model is what this driver breaks (a DXVK setting, not a layer fix).
-#   k_comp      ALIVE => 3.x's shader compiler is (also a DXVK setting; 11_0 alone is worth its own run).
-#   k_lat       ALIVE => 3.x's latency sleep is (also a DXVK setting).
-#   k_debug     prints the last 120 lines DXVK wrote before the loss, and keeps the tail in the output directory.
-#   ctrl262     must be ALIVE with a 2560x1600 swapchain; it is the harness's own check and the reason the DLLs
-#               are restored.
-#
-# Nothing here types, taps or installs. Outside ~/cbt/r115 the writes are Steam's own log, the game's Proton log
-# ($HOME/steam-1291340.log), the two DLLs (moved aside and put back) and Steam's restart.
+# The two DLLs that are in the game directory when the run starts are moved to $root/orig and put back by
+# the ctrl262 step and again by the trap (EXIT INT TERM HUP). Nothing else in the game directory is
+# touched, and no step writes outside ~/cbt/r116, Steam's log, Steam itself and those two DLLs.
 set -u
 
-root=$HOME/cbt/r115
+root=${ROOT:-$HOME/cbt/r116}
 out_root=${OUT:-$root/out}
 stamp=$(date +%Y%m%d-%H%M%S)
 out=$out_root/$stamp
 summary=$out/summary.txt
-inc=${INC:-$root/inc}
-layer=$root/layer
-src=$root/src
-paint=$root/paint
 steam_dir=${STEAM_DIR:-$HOME/.local/share/Steam}
 steam_launcher=${XDESX_STEAM:-$HOME/.local/bin/xdesx-steam}
 proton="$steam_dir/compatibilitytools.d/DroidDeck-Proton 11-14.2"
-game_dir=$steam_dir/steamapps/common/Townscaper
+game_dir=${GAME_DIR:-$steam_dir/steamapps/common/Townscaper}
 game_id=1291340
 proton_log=$HOME/steam-$game_id.log
 compatdata=$steam_dir/steamapps/compatdata/$game_id
 player_log="$compatdata/pfx/drive_c/users/steamuser/AppData/LocalLow/Raw Fury/Townscaper/Player.log"
-game_wait=${GAME_WAIT:-60}
-size=$(xdpyinfo 2>/dev/null | sed -n 's/^  dimensions: *\([0-9]*x[0-9]*\).*/\1/p' | head -1)
+game_wait=${GAME_WAIT:-50}
+paint_src=${PAINT_C:-$root/paint.c}
+paint_bin=$root/paint
+versions_file=$root/versions.txt
 
-# What DXVK 3.1.1 enables here that DXVK 2.6.2 (the game-local DLLs) never did. Measured in round 114 from DXVK's
-# own "Enabled extensions" list against DXVK 2.6.2's source. The last five are extensions our vendor WSI layer
-# implements itself, so masking them takes the name away but the layer still reports their features as supported
-# - the console output of the verify step says so.
-mask_all="VK_KHR_shader_float_controls2,VK_KHR_shader_subgroup_uniform_control_flow,VK_EXT_border_color_swizzle,VK_EXT_present_timing,VK_KHR_present_id2,VK_KHR_present_wait2,VK_KHR_swapchain_maintenance1,VK_EXT_swapchain_maintenance1"
-mask_suc="VK_KHR_shader_subgroup_uniform_control_flow"
-mask_swm="VK_KHR_swapchain_maintenance1,VK_EXT_swapchain_maintenance1"
-mask_sample="VK_EXT_sample_locations"
-mask_fc2="VK_KHR_shader_float_controls2,VK_KHR_shader_subgroup_uniform_control_flow"
-mask_bcs="VK_EXT_border_color_swizzle"
+# The versions in release order. 2.6.2 is the game's own DLLs and the control; 3.0 is the new compiler.
+ladder_all="2.6.2 2.7 2.7.1 3.0 3.0.1 3.0.2 3.1 3.1.1"
+
+# The DLLs the owner approved this run against: what the game directory held when the round started.
+orig_d3d11=858d1a848dd5023191cb16cd986e0f00008faf5df8a87b5c835b56cf4b646910
+orig_dxgi=67d7ca4a4f8f66baabd381c73b52a8e85870083e868ed474a4bc58b7da486883
 
 mkdir -p "$out" || exit 1
 : >"$summary"
@@ -99,37 +71,88 @@ log() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*" | tee -a "$summary"; }
 result() { printf 'RESULT %-10s %s\n' "$1" "$2" | tee -a "$summary"; }
 
 ran_game=0
-dlls_moved=0
+took=0
 LAST_LOST=0
 LAST_DEAD=0
-masked=
+steam_env_key=
+step=
+PIVOT=
+LAST_GOOD=
+WANT_VERSION=
+
+sha256() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
 
 stop_game() {
     pkill -f '[T]ownscaper.exe' 2>/dev/null || return 0
-    for _ in $(seq 1 10); do pgrep -f '[T]ownscaper.exe' >/dev/null || return 0; sleep 1; done
+    local i
+    for i in $(seq 1 10); do pgrep -f '[T]ownscaper.exe' >/dev/null || return 0; sleep 1; done
     pkill -9 -f '[T]ownscaper.exe' 2>/dev/null
     sleep 1
 }
 
-restore_dlls() {
-    [ "$dlls_moved" = 1 ] || return 0
+# The trap must not print: run.log's last line is the script's own "done".
+restore_orig() {
+    [ "$took" = 1 ] || return 0
+    local f
     for f in d3d11.dll dxgi.dll; do
-        [ -f "$root/dlls/$f" ] && mv -f "$root/dlls/$f" "$game_dir/$f"
+        [ -f "$root/orig/$f" ] || continue
+        cp -f "$root/orig/$f" "$game_dir/$f" || return 1
     done
-    dlls_moved=0
+    took=0
+    return 0
 }
-trap '[ "$ran_game" = 1 ] && stop_game; restore_dlls' EXIT INT TERM
 
-# The game-local DXVK goes aside for the whole run: with it in place Proton's own DXVK is never loaded.
-take_dlls() {
-    mkdir -p "$root/dlls" || return 1
+on_exit() {
+    local rc=$?
+    [ "$ran_game" = 1 ] && stop_game
+    if [ "$took" = 1 ]; then
+        if restore_orig; then printf 'the game directory holds its own DLLs again\n' >>"$out/trap.txt"
+        else printf 'STOP: could not put the original DLLs back, they are in %s/orig\n' "$root" >>"$out/trap.txt"; fi
+    fi
+    return $rc
+}
+trap on_exit EXIT INT TERM HUP
+
+# The DLLs the owner's exception is about: they go aside for the whole run and come back at the end. If
+# they are not the two files the brief pins, this script stops without touching the game directory.
+take_orig() {
+    [ "$took" = 1 ] && return 0
+    local f h want
+    mkdir -p "$root/orig" || return 1
     for f in d3d11.dll dxgi.dll; do
-        if [ -f "$game_dir/$f" ]; then
-            mv -f "$game_dir/$f" "$root/dlls/$f" || { log "STOP: cannot move $game_dir/$f aside"; return 1; }
-            dlls_moved=1
+        if [ ! -f "$game_dir/$f" ]; then
+            log "STOP: no $f in $game_dir - the game is not in the state this run expects, nothing was touched"
+            return 1
+        fi
+        want=$orig_d3d11
+        [ "$f" = dxgi.dll ] && want=$orig_dxgi
+        h=$(sha256 "$game_dir/$f")
+        if [ "$h" != "$want" ]; then
+            log "STOP: $f is $h, not the DXVK 2.6.2 the brief pins ($want) - nothing was touched"
+            return 1
         fi
     done
-    [ "$dlls_moved" = 1 ] || log "NOTE: no game-local d3d11.dll/dxgi.dll: the game already runs Proton's DXVK"
+    for f in d3d11.dll dxgi.dll; do
+        mv -f "$game_dir/$f" "$root/orig/$f" || { log "STOP: cannot move $f aside"; return 1; }
+    done
+    took=1
+    log "    the game's own DLLs are in $root/orig (DXVK 2.6.2, both hashes checked)"
+    return 0
+}
+
+# One version into the game directory. The copy is hashed against the staged file, so "which DXVK ran"
+# is answered by the file that was placed, and later by DXVK's own version line.
+place_version() {
+    local v=$1 f h want
+    [ -d "$root/dxvk-$v" ] || { log "STOP: no $root/dxvk-$v - stage the releases with dxvk-releases.sh"; return 1; }
+    for f in d3d11.dll dxgi.dll; do
+        [ -f "$root/dxvk-$v/$f" ] || { log "STOP: $root/dxvk-$v/$f is missing"; return 1; }
+        cp -f "$root/dxvk-$v/$f" "$game_dir/$f" || { log "STOP: cannot copy $f into the game directory"; return 1; }
+        h=$(sha256 "$game_dir/$f")
+        want=$(sha256 "$root/dxvk-$v/$f")
+        [ "$h" = "$want" ] || { log "STOP: $game_dir/$f hashed $h, the staged file $want"; return 1; }
+    done
+    log "    game directory: DXVK $v ($(sha256 "$game_dir/d3d11.dll" | cut -c1-16) / $(sha256 "$game_dir/dxgi.dll" | cut -c1-16))"
     return 0
 }
 
@@ -141,52 +164,44 @@ vendor_session() {
     [ -n "${XDESX_GPU_DIR:-}" ]
 }
 
-# The pinned Vulkan headers the probes build against, as the earlier rounds left them.
-need_headers() {
-    [ -f "$inc/vulkan/vulkan_core.h" ] && return 0
-    local from
-    from=$(ls -d "$HOME"/cbt/r*/inc 2>/dev/null | sort -V | tail -1)
-    [ -n "$from" ] || { log "STOP: no Vulkan headers in $inc and none in an earlier round's ~/cbt/r*/inc"; return 1; }
-    log "copying the Vulkan headers from $from"
-    cp -a "$from" "$inc" || { log "STOP: cannot copy the headers"; return 1; }
-}
-
 build_paint() {
-    [ -f "$root/paint.c" ] || { log "STOP: no paint.c in $root"; return 1; }
-    if [ -x "$paint" ] && [ "$paint" -nt "$root/paint.c" ]; then return 0; fi
+    [ -f "$paint_src" ] || { log "STOP: no $paint_src"; return 1; }
+    if [ -x "$paint_bin" ] && [ "$paint_bin" -nt "$paint_src" ]; then return 0; fi
     log "building the paint probe"
-    gcc -O2 -Wall -Wextra -std=gnu11 -I "$inc" -o "$paint" "$root/paint.c" -lX11 >>"$out/build.txt" 2>&1 ||
+    gcc -O2 -Wall -Wextra -std=gnu11 -o "$paint_bin" "$paint_src" -lX11 >>"$out/build.txt" 2>&1 ||
         { log "STOP: paint did not build, see $out/build.txt"; return 1; }
 }
 
-# The mask layer and the probe are probes, not the bundle: both are built here, from the source this round
-# commits (linux/vendor-wsi/probes/), against the same pinned Vulkan headers the guest's other probes use.
-build_probes() {
-    need_headers || return 1
-    if [ ! -f "$layer/libVkLayer_xdesx_extmask.so" ] || [ "$layer/extmask-layer.c" -nt "$layer/libVkLayer_xdesx_extmask.so" ]; then
-        log "building the extension-mask layer"
-        ( cd "$layer" && gcc -std=gnu11 -O2 -Wall -Wextra -Werror -fPIC -fvisibility=hidden -shared \
-            -I "$inc" extmask-layer.c -ldl -lpthread -o libVkLayer_xdesx_extmask.so ) >>"$out/build.txt" 2>&1 ||
-            { log "STOP: the mask layer did not build, see $out/build.txt"; return 1; }
-    fi
-    local p
-    for p in mask-probe list-extensions sample-locations-probe; do
-        [ -f "$src/$p.c" ] || { log "STOP: no $src/$p.c"; return 1; }
-        if [ ! -x "$src/$p" ] || [ "$src/$p.c" -nt "$src/$p" ]; then
-            log "building the $p probe"
-            ( cd "$src" && gcc -std=gnu11 -O2 -Wall -Wextra -I "$inc" "$p.c" -l:libvulkan.so.1 -o "$p" ) \
-                >>"$out/build.txt" 2>&1 || { log "STOP: $p did not build, see $out/build.txt"; return 1; }
-        fi
-    done
-    return 0
+ll() {
+    local v f
+    {
+        echo "=== staged versions (dxvk-releases.sh wrote $versions_file)"
+        if [ -f "$versions_file" ]; then sed 's/^/  /' "$versions_file"; else echo "  none - run dxvk-releases.sh"; fi
+        echo
+        echo "=== what is on disk now"
+        for v in $ladder_all; do
+            for f in d3d11.dll dxgi.dll; do
+                if [ -f "$root/dxvk-$v/$f" ]; then
+                    printf '  %-7s %-10s %8s %s\n' "$v" "$f" "$(stat -c %s "$root/dxvk-$v/$f")" "$(sha256 "$root/dxvk-$v/$f" | cut -c1-16)"
+                fi
+            done
+        done
+        echo
+        echo "=== the game directory"
+        for f in d3d11.dll dxgi.dll; do
+            if [ -f "$game_dir/$f" ]; then
+                printf '  %-10s %8s %s\n' "$f" "$(stat -c %s "$game_dir/$f")" "$(sha256 "$game_dir/$f" | cut -c1-16)"
+            else
+                printf '  %-10s absent\n' "$f"
+            fi
+        done
+        echo "  (858d1a84.../67d7ca4a... = DXVK 2.6.2, the pair this run must leave behind)"
+    } >"$out/ll.txt" 2>&1
+    sed 's/^/    /' "$out/ll.txt" | tee -a "$summary"
+    result ll "$out/ll.txt"
 }
 
 facts() {
-    local names_icd names_layer
-    if [ -x "$src/list-extensions" ]; then
-        names_icd=$(DISABLE_WSI_LAYER=1 "$src/list-extensions" --names 2>/dev/null | sort)
-        names_layer=$("$src/list-extensions" --names 2>/dev/null | sort)
-    fi
     {
         echo "date          $(date)"
         echo "host          $(uname -srm)"
@@ -194,129 +209,52 @@ facts() {
         echo "bundle        $(cat /usr/local/bin/xdesx-gpu.id 2>/dev/null)"
         echo "gpu dir       ${XDESX_GPU_DIR:-unset}"
         echo "icd           ${VK_DRIVER_FILES:-unset}"
-        echo "layers        VK_LOADER_LAYERS_ENABLE=${VK_LOADER_LAYERS_ENABLE:-unset}"
-        echo "screen        ${size:-unknown}"
+        echo "screen        $(xdpyinfo 2>/dev/null | sed -n 's/^  dimensions: *\([0-9]*x[0-9]*\).*/\1/p' | head -1)"
+        echo "proton        $(cat "$proton/files/lib/wine/dxvk/version" 2>/dev/null)"
+        echo "proton dll    $(sha256 "$proton/files/lib/wine/dxvk/i386-windows/d3d11.dll" | cut -c1-16)"
         echo
-        echo "=== the game's DXVK: what sits in the game directory now (moved aside for this run), and Proton's own"
+        echo "=== the staged releases this ladder needs (dxvk-releases.sh stages them; desk only places them)"
+        if [ -f "$versions_file" ]; then sed 's/^/  /' "$versions_file"; else echo "  $versions_file is missing"; fi
+        echo
+        echo "=== the game directory, as this run found it"
         for f in d3d11.dll dxgi.dll; do
             if [ -f "$game_dir/$f" ]; then
-                echo "  game-local $f  $(sha256sum "$game_dir/$f" | cut -c1-16)  $(stat -c %y "$game_dir/$f" | cut -c1-19)"
+                printf '  %-10s %s  (2.6.2 is %s)\n' "$f" "$(sha256 "$game_dir/$f")" "$([ "$f" = d3d11.dll ] && echo "${orig_d3d11:0:16}..." || echo "${orig_dxgi:0:16}...")"
             else
-                echo "  game-local $f  absent"
+                printf '  %-10s absent\n' "$f"
             fi
         done
-        echo "  proton     $(cat "$proton/files/lib/wine/dxvk/version" 2>/dev/null)"
-        echo "  dll sha    $(sha256sum "$proton/files/lib/wine/dxvk/i386-windows/d3d11.dll" 2>/dev/null | cut -c1-16)"
-        echo
-        echo "=== what the vendor stack offers, as a client sees it and as the ICD alone offers it"
-        if [ -n "${names_layer:-}" ]; then
-            DISABLE_WSI_LAYER=1 "$src/list-extensions" 2>/dev/null | sed -n '1s/^/  layer off  /p'
-            "$src/list-extensions" 2>/dev/null | sed -n '1s/^/  layer on   /p'
-            echo "  -- the device extensions only the vendor WSI layer adds (it implements them):"
-            comm -13 <(printf '%s\n' "$names_icd") <(printf '%s\n' "$names_layer") | sed 's/^/     /'
-            echo "  -- the ones DXVK 3.1.1 uses here and DXVK 2.6.2 never did, and who offers them:"
-            for e in $(printf '%s,%s' "$mask_all" "$mask_sample" | tr ',' ' '); do
-                if printf '%s\n' "$names_layer" | grep -qx "$e"; then
-                    if printf '%s\n' "$names_icd" | grep -qx "$e"; then who="icd"; else who="wsi layer only"; fi
-                    printf '     %-46s %s\n' "$e" "$who"
-                fi
-            done
-        else
-            echo "  (list-extensions not built - run 'desk.sh facts' after a build, see $out/build.txt)"
-        fi
-        echo
-        echo "=== the probes this round runs"
-        sha256sum "$layer/libVkLayer_xdesx_extmask.so" "$src/mask-probe" "$src/list-extensions" 2>/dev/null
     } >"$out/facts.txt" 2>&1
     sed 's/^/    /' "$out/facts.txt" | tee -a "$summary"
     result facts "$out/facts.txt"
 }
 
-# The isolated question: does the driver survive the MSAA work DXVK 3.1 does and 2.6.2 never did? No window is
-# needed, so this runs headless, in the same session environment as the game, and its verdict is independent of
-# Steam, Wine and the container.
-probe() {
-    local bin=$src/sample-locations-probe variant args what rc
-    : >"$out/probe.txt"
-    for variant in "--no-sample-locations:4x MSAA, sample locations off (control)" \
-                   ":4x MSAA, sample locations on (what DXVK 3.1 does)" \
-                   "--depth:4x MSAA + depth, sample locations on"; do
-        args=${variant%%:*}
-        what=${variant#*:}
-        printf '=== %s\n' "$what" >>"$out/probe.txt"
-        # shellcheck disable=SC2086
-        timeout 300 "$bin" $args --frames 300 2>&1 | grep -v '^library "' | tail -8 >>"$out/probe.txt"
-        rc=${PIPESTATUS[0]}
-        printf 'exit %s\n\n' "$rc" >>"$out/probe.txt"
-    done
-    sed 's/^/    /' "$out/probe.txt" | tee -a "$summary"
-    if [ "$(grep -ac '^PASS 300 frames' "$out/probe.txt")" = 3 ]; then
-        result probe "PASS - 300 frames of 4x MSAA in each variant, sample locations included"
-    elif grep -qa '^PASS 300 frames' "$out/probe.txt"; then
-        result probe "PARTIAL - see $out/probe.txt (the failing variant names the broken path)"
-    else
-        result probe "FAIL - see $out/probe.txt"
-    fi
-}
-
-# The layer's own question, without the game: a client that queries every 3.1-only feature struct, then creates a
-# device asking for what came back, gets a device - and, with the mask on, reads the masked features as
-# unsupported. Three runs: the driver on its own, the mask with the vendor WSI layer (as the game has it), the
-# mask with the WSI layer off (which is the only way to see the five extensions the layer implements itself
-# disappear completely).
-verify() {
-    local bin=$src/mask-probe line
-    : >"$out/verify.txt"
-    run_probe() {
-        local label=$1
-        shift
-        printf '=== %s\n' "$label" >>"$out/verify.txt"
-        ( env "$@" timeout 120 "$bin" ) >"$out/verify-$label.txt" 2>&1
-        printf 'exit %s\n' "$?" >>"$out/verify-$label.txt"
-        grep -v '^library "' "$out/verify-$label.txt" | sed 's/^/  /' >>"$out/verify.txt"
-    }
-    run_probe plain
-    # shellcheck disable=SC2046
-    run_probe mask-wsi-on VK_LAYER_PATH="$layer" VK_ADD_LAYER_PATH="$layer" \
-        VK_LOADER_LAYERS_ENABLE=VK_LAYER_XDESX_extmask VK_INSTANCE_LAYERS=VK_LAYER_XDESX_extmask \
-        XDESX_EXTMASK="$mask_all"
-    # shellcheck disable=SC2046
-    run_probe mask-wsi-off DISABLE_WSI_LAYER=1 VK_LAYER_PATH="$layer" VK_ADD_LAYER_PATH="$layer" \
-        VK_LOADER_LAYERS_ENABLE=VK_LAYER_XDESX_extmask VK_INSTANCE_LAYERS=VK_LAYER_XDESX_extmask \
-        XDESX_EXTMASK="$mask_all"
-    sed 's/^/    /' "$out/verify.txt" | tee -a "$summary"
-
-    local created hidden
-    created=$(grep -l '^vkCreateDevice VK_SUCCESS' "$out"/verify-*.txt 2>/dev/null | wc -l)
-    hidden=$(grep -c 'extmask: hiding' "$out/verify-mask-wsi-on.txt" 2>/dev/null || true)
-    if [ "$created" = 3 ] && [ "${hidden:-0}" -ge 1 ]; then
-        result verify "PASS - a DXVK-shaped client creates a device in all three runs; the mask loaded (see above)"
-    elif [ "$created" = 3 ]; then
-        result verify "FAIL - a device was created but the mask layer did not load (no 'extmask: hiding' line)"
-    else
-        result verify "FAIL - device creation did not succeed in all three runs, see $out/verify.txt"
-    fi
-}
-
-# Steam passes its own environment to Proton and the game, so an environment variant needs the client restarted.
+# Steam hands its environment to Proton and to the game, so an environment variant needs the client
+# restarted; a version step only changes files in the game directory and does not.
 start_steam() {
+    local key="$*"
     if pgrep -x steam >/dev/null 2>&1; then
+        if [ "$key" = "$steam_env_key" ]; then return 0; fi
         pkill -x steam 2>/dev/null
-        for _ in $(seq 1 30); do pgrep -x steam >/dev/null 2>&1 || break; sleep 1; done
+        local i
+        for i in $(seq 1 30); do pgrep -x steam >/dev/null 2>&1 || break; sleep 1; done
         if pgrep -x steam >/dev/null 2>&1; then log "    Steam did not exit"; return 1; fi
     fi
     [ -x "$steam_launcher" ] || { log "    no launcher at $steam_launcher"; return 1; }
     local log_level=info
     case " $* " in *DXVK_LOG_LEVEL=*) log_level='';; esac
+    # setsid: the client must not die with this shell (round 115 lost a step that way).
     ( env -u DXVK_HUD PROTON_LOG=1 ${log_level:+DXVK_LOG_LEVEL=$log_level} XDESX_GPU_DIAGNOSTICS=1 "$@" \
-          nohup "$steam_launcher" >"$out/steam-${step:-steam}.log" 2>&1 & )
-    for _ in $(seq 1 60); do pgrep -f steamwebhelper >/dev/null 2>&1 && break; sleep 1; done
+          setsid nohup "$steam_launcher" >"$out/steam-${step:-steam}.log" 2>&1 & )
+    local i
+    for i in $(seq 1 60); do pgrep -f steamwebhelper >/dev/null 2>&1 && break; sleep 1; done
     sleep 15
     pgrep -x steam >/dev/null 2>&1 || { log "    Steam is not up"; return 1; }
-    log "    Steam is up: PROTON_LOG=1 XDESX_GPU_DIAGNOSTICS=1 ${*:-no variant}"
+    steam_env_key=$key
+    log "    Steam is up: PROTON_LOG=1 ${*:-no variant}"
 }
 
-# The game process itself, not the shell or the container that launched it: /proc/<pid>/comm is the binary.
+# The game process itself, not the shell or the container that launched it.
 game_pid() {
     local p
     for p in $(pgrep -f '[T]ownscaper.exe' 2>/dev/null); do
@@ -326,150 +264,109 @@ game_pid() {
 }
 
 run_game() {
-    local step=$1 what=$2
-    local start swap='' swap_size='' loss='' dead='' died='' clock_swap='' clock_loss='' pid=0 rss=0 rss_max=0 off=0 delta=''
-    local painted='' painted_at='' best=0 best_at='' last_sample=0 samples=0
-    local devices='' versions='' mask_line='' enabled=''
+    local step_name=$1 what=$2
+    local start=0 pid=0 t=0 died='' last_sample=0 samples=0 best=0 best_at=0
+    local line lit rss=0 rss_max=0
 
     rm -f "$proton_log"
-    ( "$steam_launcher" -applaunch "$game_id" >"$out/applaunch-$step.txt" 2>&1 & )
+    ( "$steam_launcher" -applaunch "$game_id" >"$out/applaunch-$step_name.txt" 2>&1 & )
     start=$SECONDS
-    for _ in $(seq 1 60); do pid=$(game_pid) && break; sleep 1; done
+    for t in $(seq 1 60); do pid=$(game_pid) && break; sleep 1; done
     if [ -z "${pid:-}" ]; then
-        result "$step" "NO GAME - Townscaper.exe did not start (see $out/applaunch-$step.txt)"
+        result "$step_name" "NO GAME - Townscaper.exe did not start (see $out/applaunch-$step_name.txt)"
+        LAST_LOST=0
+        LAST_DEAD=1
         return 0
     fi
     log "    the game is up after $((SECONDS - start)) s (pid $pid)"
 
     while [ $((SECONDS - start)) -lt "$game_wait" ]; do
-        if [ -f "$proton_log" ]; then
-            local now
-            now=$(stat -c %s "$proton_log" 2>/dev/null || echo 0)
-            if [ "$now" -gt "$off" ]; then
-                delta=$(tail -c "+$((off + 1))" "$proton_log" 2>/dev/null | tail -c 2000000)
-                off=$now
-                # DXVK names the swapchain it really got; that is the one signal both versions print.
-                if [ -z "$swap" ] && printf '%s' "$delta" | grep -qa 'Actual swapchain properties'; then
-                    swap=$((SECONDS - start))
-                    clock_swap=$(date '+%H:%M:%S')
-                    swap_size=$(printf '%s' "$delta" | sed -n 's/.*Buffer size: *\([0-9]*x[0-9]*\).*/\1/p' | head -1)
-                    painted_at=$((SECONDS - start + 4))
-                fi
-                if [ -z "$loss" ] && printf '%s' "$delta" | grep -qa 'VK_ERROR_DEVICE_LOST'; then
-                    loss=$((SECONDS - start))
-                    clock_loss=$(date '+%d %H:%M:%S')
-                fi
-                if [ -z "$dead" ] && printf '%s' "$delta" | grep -qa 'InitializeEngineGraphics failed'; then
-                    dead=$((SECONDS - start))
-                fi
-                if [ -z "$mask_line" ] && printf '%s' "$delta" | grep -qa 'extmask: hiding'; then
-                    mask_line=1
-                fi
-            fi
-        fi
-        local t=$((SECONDS - start))
-        if [ -n "$swap" ] && [ "$t" -ge "$painted_at" ] && [ $((t - last_sample)) -ge 5 ]; then
+        t=$((SECONDS - start))
+        # The paint probe is the independent half of the verdict: is there a picture on the screen.
+        if [ "$t" -ge 12 ] && [ $((t - last_sample)) -ge 5 ]; then
             last_sample=$t
-            local line lit
-            line=$(timeout 20 "$paint" --pid "$pid" 2>/dev/null | head -1)
+            line=$(timeout 20 "$paint_bin" --pid "$pid" 2>/dev/null | head -1)
             lit=$(printf '%s' "$line" | sed -n 's/.*nonblack=\([0-9.]*\)%.*/\1/p')
-            if [ -n "${lit:-}" ]; then
-                printf '%4ss %s\n' "$t" "$line" >>"$out/$step.paint.txt"
-                samples=$((samples + 1))
-                if awk -v a="$lit" -v b="$best" 'BEGIN{exit !(a>b)}'; then best=$lit; best_at=$t; painted=$line; fi
-            else
-                printf '%4ss %s\n' "$t" "$line" >>"$out/$step.paint.txt"
-            fi
+            printf '%4ss %s\n' "$t" "$line" >>"$out/$step_name.paint.txt"
+            case "${lit:-}" in
+                ''|*[!0-9.]*) ;;
+                *) samples=$((samples + 1))
+                   if awk -v a="$lit" -v b="$best" 'BEGIN{exit !(a>b)}'; then best=$lit; best_at=$t; fi ;;
+            esac
         fi
-        pgrep -f '[T]ownscaper.exe' >/dev/null || { died=$((SECONDS - start)); break; }
-        # A lost or a refused device does not come back; the step has its answer, and the log is still there.
-        if [ -n "$loss" ] || [ -n "$dead" ]; then break; fi
         rss=$(awk '/^VmRSS:/ {print $2}' "/proc/$pid/status" 2>/dev/null)
         case "${rss:-}" in ''|*[!0-9]*) ;; *) [ "$rss" -gt "$rss_max" ] && rss_max=$rss ;; esac
+        pgrep -f '[T]ownscaper.exe' >/dev/null || { died=$((SECONDS - start)); break; }
         sleep 1
     done
-
-    # The context of the loss, before the game's own log grows past it.
-    if [ -f "$proton_log" ] && { [ -n "$loss" ] || [ -n "$dead" ] || [ -n "$died" ]; }; then
-        tail -c 400000 "$proton_log" | grep -avE '^[0-9.]+:[0-9a-f]+:[0-9a-f]+:trace:' >"$out/$step.tail.txt" 2>/dev/null
-    fi
 
     stop_game
     sleep 2
     log "    the game is ended"
 
-    {
-        echo "=== $step: $what"
-        echo "swapchain      ${swap:+t=${swap}s}${clock_swap:+ at $clock_swap}${swap_size:+ $swap_size}"
-        echo "device lost    ${loss:+t=${loss}s}${clock_loss:+ at $clock_loss}"
-        echo "device create  ${dead:+failed at t=${dead}s}"
-        echo "exit           ${died:+t=${died}s}"
-        echo "mask layer     ${mask_line:+loaded}"
-        echo "peak VmRSS     ${rss_max} kB"
-        echo "paint          ${painted:-<no window>}"
-    } >"$out/$step.txt" 2>&1
+    local loss=0 dead=0 swap_size='' dxvk='' dxvk_all='' mism=0 verdict=''
     if [ -f "$proton_log" ]; then
         grep -avE '^[0-9.]+:[0-9a-f]+:[0-9a-f]+:trace:' "$proton_log" |
-            grep -avE '^context_flags |^(err|warn):threadname' | tail -c 4000000 >"$out/$step.proton.log"
-        cp "$player_log" "$out/$step.Player.log" 2>/dev/null
-        devices=$(grep -ac 'DD_PLACED device active' "$out/$step.proton.log")
-        versions=$(grep -a 'DXVK: v' "$out/$step.proton.log" | sed 's/.*DXVK: //' | sort | uniq -c | sed 's/^ *//')
-        {
-            echo "dxvk           $(printf '%s' "${versions:-?}" | tr '\n' ' ')"
-            echo "devices        $devices (2 = render + Media Foundation)"
-            enabled=$(grep -aiE 'Enabled (device )?extensions' -A60 "$out/$step.proton.log" |
-                      grep -aoE 'VK_[A-Za-z0-9_]+' | sort -u)
-            echo "=== did the mask reach the game? the layer says so itself, and DXVK lists what it enabled:"
-            grep -a 'extmask: hiding' "$out/$step.proton.log" | head -2
-            printf '%s\n' "${enabled:-<none>}" | tr '\n' ' ' | fold -w 100 | sed 's/^/  /'
-            if [ -n "$masked" ]; then
-                echo "-- masked names still enabled (0 is what a working mask looks like):"
-                for e in $(printf '%s' "$masked" | tr ',' ' '); do
-                    printf '     %-52s %s\n' "$e" "$(printf '%s\n' "$enabled" | grep -cx "$e")"
-                done
-            fi
-            echo "=== the driver's own errors"
-            grep -aE 'VK_ERROR|err:   (Dxvk|D3D11)' "$out/$step.proton.log" | sort | uniq -c | sort -rn | head -12
-            echo "=== the swapchain"
-            grep -aE 'Presenter: Actual swapchain|Buffer size:|Image count:|Timing:|Present mode:' \
-                "$out/$step.proton.log" | head -8
-            echo "=== DXVK's own settings that landed"
-            grep -aiE 'Binding model|compiler threads|nified image|atency|config' "$out/$step.proton.log" | head -8
-            echo "=== Unity's last line"
-            tail -2 "$out/$step.Player.log" 2>/dev/null | tr -s ' \r' ' ' | head -2
-        } >>"$out/$step.txt" 2>&1
-        log "    dxvk: $(printf '%s' "${versions:-?}" | tr '\n' ' ')"
-        [ -n "$mask_line" ] && log "    the mask layer reached the game (extmask: hiding ...)"
+            grep -avE '^context_flags |^(err|warn):threadname' | tail -c 4000000 >"$out/$step_name.proton.log"
+        cp "$player_log" "$out/$step_name.Player.log" 2>/dev/null
+        loss=$(grep -ac 'VK_ERROR_DEVICE_LOST' "$out/$step_name.proton.log")
+        dead=$(grep -ac 'InitializeEngineGraphics failed' "$out/$step_name.proton.log")
+        swap_size=$(grep -ao 'Buffer size: *[0-9]*x[0-9]*' "$out/$step_name.proton.log" | sed 's/.*: *//' | head -1)
+        # Both DXVK devices a Proton prefix creates print their version; a game-local DLL pair shows up as
+        # one of them, Proton's own DXVK for the Media Foundation device as the other.
+        dxvk_all=$(grep -a 'DXVK: v' "$out/$step_name.proton.log" | sed 's/.*DXVK: //' | sort -u)
+        dxvk=$(printf '%s\n' "$dxvk_all" | head -1)
         rm -f "$proton_log"
-    else
-        echo "absent: PROTON_LOG did not reach the game" >>"$out/$step.txt"
+    fi
+    {
+        echo "=== $step_name: $what"
+        echo "dxvk loaded    $(printf '%s' "${dxvk_all:-<no line>}" | tr '\n' ' ')"
+        echo "device lost    ${loss} occurrence(s) of VK_ERROR_DEVICE_LOST"
+        echo "device create  ${dead} occurrence(s) of InitializeEngineGraphics failed"
+        echo "swapchain      ${swap_size:-<none>}"
+        echo "exit           ${died:+t=${died}s}"
+        echo "paint          best nonblack ${best:-0}% at ${best_at}s over ${samples} sample(s)"
+        echo "peak VmRSS     ${rss_max} kB"
+        echo "=== the driver's own errors"
+        grep -aE 'VK_ERROR|err:   (Dxvk|D3D11)' "$out/$step_name.proton.log" 2>/dev/null | sort | uniq -c | sort -rn | head -12
+        echo "=== the swapchain and the version"
+        grep -aE 'DXVK: v|Presenter: Actual swapchain|Buffer size:|Image count:|Present mode:' "$out/$step_name.proton.log" 2>/dev/null | head -8
+        echo "=== Unity's last line"
+        tail -2 "$out/$step_name.Player.log" 2>/dev/null | tr -s ' \r' ' ' | head -2
+    } >>"$out/$step_name.txt" 2>&1
+
+    # The version that ran has to be the version that was placed, or the step measured nothing. A release
+    # build prints its tag exactly; a fork (Proton's, "-235-g<hash>-GE-Proton") does not, which is how a
+    # DLL override that did not take shows up.
+    local want_v=$WANT_VERSION
+    if [ -n "$want_v" ] && [ -n "$dxvk_all" ]; then
+        printf '%s\n' "$dxvk_all" | grep -qx "v$want_v" || mism=1
     fi
 
-    local verdict
-    if [ -n "$dead" ]; then
-        verdict="DEAD - no Vulkan device: the game could not create one at ${dead}s (not a device loss, one row is a broken mask)"
-    elif [ -n "$loss" ]; then
-        verdict="LOST - VK_ERROR_DEVICE_LOST at ${loss}s${swap:+, ${loss}s after the swapchain at ${swap}s}"
-    elif [ -n "$died" ] && [ -n "$swap" ]; then
-        verdict="EXITED - the game ended at ${died}s after its swapchain appeared, no device loss"
-    elif [ -n "$died" ]; then
-        verdict="EXITED - the game ended at ${died}s before any swapchain and without a device loss"
-    elif [ -n "$swap" ] && [ "$samples" -gt 0 ] && awk -v a="${best:-0}" 'BEGIN{exit !(a>5)}'; then
-        verdict="ALIVE - no device loss in ${game_wait}s, the title screen painted (nonblack ${best}% at ${best_at}s)"
-    elif [ -n "$swap" ] && [ "$samples" -gt 0 ]; then
-        verdict="ALIVE - no device loss in ${game_wait}s, but the window stayed black (nonblack ${best:-0}%)"
-    elif [ -n "$swap" ]; then
-        verdict="ALIVE - no device loss in ${game_wait}s, swapchain ${swap_size:-?} (the paint probe found no window)"
+    if [ "$mism" = 1 ]; then
+        verdict="MISMATCH - DXVK $want_v was placed, the log says ${dxvk_all:-nothing}; this step measured nothing"
+    elif [ "$dead" -gt 0 ]; then
+        verdict="DEAD - the game could not create a device (InitializeEngineGraphics failed)"
+    elif [ "$loss" -gt 0 ]; then
+        verdict="LOST - VK_ERROR_DEVICE_LOST, ${loss} failed submission(s), ${swap_size:-no} swapchain, best paint ${best}%"
+    elif [ "${died:-0}" -gt 0 ] && [ "$best" = 0 ]; then
+        verdict="EXITED - the game ended at ${died}s with no device loss and no picture"
+    elif [ "$samples" -gt 0 ] && awk -v a="$best" 'BEGIN{exit !(a>5)}'; then
+        verdict="ALIVE - no device loss in ${game_wait}s, title screen painted (nonblack ${best}% at ${best_at}s)"
     else
-        verdict="ALIVE - no device loss in ${game_wait}s and no swapchain either (read the log)"
+        verdict="ALIVE - no device loss in ${game_wait}s, but the paint probe found no picture (${swap_size:-no} swapchain)"
     fi
-    log "    swapchain ${swap:-none}s${swap_size:+ $swap_size}, loss ${loss:-none}s, paint ${best:-n/a}%, peak VmRSS ${rss_max} kB"
-    result "$step" "$verdict"
-    [ -n "$clock_loss" ] && result "$step" "logcat window: around $clock_loss on the phone's clock"
+    log "    dxvk ${dxvk:-?}, loss ${loss}, swapchain ${swap_size:-none}, paint ${best}%"
+    result "$step_name" "$verdict"
     LAST_LOST=0
     LAST_DEAD=0
-    [ -n "$loss" ] && LAST_LOST=1
-    [ -n "$dead" ] && LAST_DEAD=1
+    if [ "$mism" = 1 ]; then
+        LAST_DEAD=1
+    elif [ "$loss" -gt 0 ]; then
+        LAST_LOST=1
+    elif [ "$dead" -gt 0 ]; then
+        LAST_DEAD=1
+    fi
     return 0
 }
 
@@ -481,55 +378,86 @@ run_step() {
     stop_game
     ran_game=1
     log "--- $step: $what"
-    start_steam "$@" || { result "$step" "NO STEAM - the variant could not start"; return 0; }
+    start_steam "$@" || { result "$step" "NO STEAM - the variant could not start"; LAST_LOST=0; LAST_DEAD=1; return 0; }
     run_game "$step" "$what"
 }
 
-# Every masked step hands the game a layer of its own: the mask layer carries its own name so the bundle's WSI
-# layer stays exactly as shipped. It is named in VK_LOADER_LAYERS_ENABLE (the desktop's loader 1.4 ignores
-# VK_INSTANCE_LAYERS, and round 114 passed only that, so its steps never showed whether the mask was there) and in
-# VK_LAYER_PATH *and* VK_ADD_LAYER_PATH, because Steam's pressure-vessel container captures explicit layers from
-# either and then rewrites VK_LAYER_PATH itself.
-mask_env() {
-    printf '%s\n' VK_LAYER_PATH="$layer" VK_ADD_LAYER_PATH="$layer" \
-        VK_LOADER_LAYERS_ENABLE=VK_LAYER_XDESX_extmask VK_INSTANCE_LAYERS=VK_LAYER_XDESX_extmask \
-        XDESX_EXTMASK="$1"
+# One version, by name, with the version its log must show.
+v_version() {
+    local v=$1 name=${1//./_}
+    WANT_VERSION=$v
+    place_version "$v" || { result "d$name" "STOP - $v is not staged"; LAST_LOST=0; LAST_DEAD=1; return 0; }
+    run_step "d$name" "official DXVK $v in the game directory"
 }
 
-mask_step() {
-    local name=$1 what=$2 names=$3
-    masked=$names
-    mapfile -t e < <(mask_env "$names")
-    run_step "$name" "$what" "${e[@]}"
+# 2.7 upward: stop at the first version that loses the device, and remember both ends of the bracket.
+v_ladder() {
+    local v
+    for v in $ladder_all; do
+        [ "$v" = 2.6.2 ] && continue
+        v_version "$v"
+        if [ "$LAST_LOST" = 1 ] || [ "$LAST_DEAD" = 1 ]; then
+            PIVOT=$v
+            break
+        fi
+        LAST_GOOD=$v
+    done
+    if [ -n "$PIVOT" ]; then
+        result bisect "last good ${LAST_GOOD:-none}, first bad $PIVOT"
+    else
+        result bisect "no version of 2.7 .. 3.1.1 lost the device - the difference is not DXVK's release"
+    fi
 }
 
-v_ref()      { masked=; run_step ref "DXVK 3.1.1, nothing masked or switched"; }
-v_m_all()    { mask_step m_all "masked: all eight extensions DXVK 3.1 uses and 2.6.2 never did" "$mask_all"; }
-v_m_suc()    { mask_step m_suc "masked: VK_KHR_shader_subgroup_uniform_control_flow" "$mask_suc"; }
-v_m_swm()    { mask_step m_swm "masked: both swapchain_maintenance1 names" "$mask_swm"; }
-v_m_sample() { mask_step m_sample "masked: VK_EXT_sample_locations" "$mask_sample"; }
-v_m_fc2()    { mask_step m_fc2 "masked: the two new shader-compilation extensions" "$mask_fc2"; }
-v_m_bcs()    { mask_step m_bcs "masked: VK_EXT_border_color_swizzle" "$mask_bcs"; }
-v_k_layout() { masked=; run_step k_layout "DXVK: dxvk.enableUnifiedImageLayouts = False" \
-                   DXVK_CONFIG="dxvk.enableUnifiedImageLayouts = False"; }
-v_k_comp()   { masked=; run_step k_comp "DXVK: one compiler thread, feature level 11_0" \
-                   DXVK_CONFIG="dxvk.numCompilerThreads = 1;d3d11.maxFeatureLevel = 11_0"; }
-v_k_lat()    { masked=; run_step k_lat "DXVK: dxvk.latencySleep = False" \
-                   DXVK_CONFIG="dxvk.latencySleep = False"; }
-v_k_debug()  { masked=; run_step k_debug "DXVK_LOG_LEVEL=debug, nothing masked or switched" DXVK_LOG_LEVEL=debug; }
+v_k_lvl11() {
+    WANT_VERSION=$PIVOT
+    place_version "$PIVOT" || { result k_lvl11 "STOP - $PIVOT is not staged"; return 0; }
+    run_step k_lvl11 "DXVK $PIVOT + d3d11.maxFeatureLevel = 11_0" DXVK_CONFIG="d3d11.maxFeatureLevel = 11_0"
+}
+
+v_k_sincos() {
+    WANT_VERSION=$PIVOT
+    place_version "$PIVOT" || { result k_sincos "STOP - $PIVOT is not staged"; return 0; }
+    run_step k_sincos "DXVK $PIVOT + dxvk.lowerSinCos = True" DXVK_CONFIG="dxvk.lowerSinCos = True"
+}
+
+v_k_srs() {
+    WANT_VERSION=$PIVOT
+    place_version "$PIVOT" || { result k_srs "STOP - $PIVOT is not staged"; return 0; }
+    run_step k_srs "DXVK $PIVOT + d3d11.forceSampleRateShading = True" DXVK_CONFIG="d3d11.forceSampleRateShading = True"
+}
+
+# The SPIR-V DXVK generates in the seconds before the loss, for one version.
+v_spv() {
+    local v=$1 name=${1//./_}
+    local dir=$root/dump/spv-$v
+    [ -n "$v" ] || { result spv "SKIP - no version to dump"; return 0; }
+    WANT_VERSION=$v
+    place_version "$v" || { result "spv_$name" "STOP - $v is not staged"; return 0; }
+    if [ -e "$dir" ]; then
+        if [ -n "$(findmnt -R "$dir" 2>/dev/null)" ]; then
+            result "spv_$name" "STOP - $dir contains a mount point, not deleting it"
+            return 0
+        fi
+        rm -rf "$dir"
+    fi
+    mkdir -p "$dir" || { result "spv_$name" "STOP - cannot create $dir"; return 0; }
+    run_step "spv_$name" "DXVK $v with DXVK_SHADER_DUMP_PATH=$dir" DXVK_SHADER_DUMP_PATH="$dir"
+    local n
+    n=$(find "$dir" -name '*.spv' 2>/dev/null | wc -l)
+    result "spv_$name" "$n SPIR-V modules in $dir ($(du -sh "$dir" 2>/dev/null | cut -f1))"
+}
 
 v_ctrl262() {
-    if [ "$dlls_moved" = 1 ]; then
-        restore_dlls
-        log "    the game-local DXVK is back in place"
-    elif [ ! -f "$game_dir/d3d11.dll" ]; then
-        result ctrl262 "NO CONTROL - there is no game-local DXVK 2.6.2 to compare against"
+    if ! restore_orig; then
+        result ctrl262 "STOP - the game's own DLLs are not in $root/orig"
         return 0
     fi
-    masked=
-    run_step ctrl262 "DXVK 2.6.2 (the game-local DLLs), the control that must be ALIVE"
+    log "    the game's own DXVK is back in place"
+    WANT_VERSION=2.6.2
+    run_step ctrl262 "the game's own DXVK 2.6.2, the control that must be ALIVE"
     if [ "$LAST_LOST" = 1 ] || [ "$LAST_DEAD" = 1 ]; then
-        result ctrl262 "HARNESS - the control did not run healthy; the verdicts above are not comparable"
+        result ctrl262 "HARNESS - the control did not run healthy; the ladder's verdicts are not comparable"
     fi
 }
 
@@ -539,59 +467,52 @@ need_display() {
     return 1
 }
 
-vendor_session || echo "not a vendor session (xdesx-gpu-env failed): facts, verify and probe still run" >&2
+# 3.0 and later are the versions with the new compiler; only they can be affected by the switches below.
+at_or_after_3() { case "$1" in 3.*) return 0;; *) return 1;; esac; }
+
+vendor_session || echo "not a vendor session (xdesx-gpu-env failed): facts and ll still run" >&2
 case "${1:-}" in
-    facts)
-        build_probes
-        facts
-        ;;
-    verify)
-        build_probes || exit 1
-        verify
-        ;;
-    probe)
-        build_probes || exit 1
-        probe
-        ;;
-    ref)
-        need_display ref && build_paint && take_dlls && v_ref
-        ;;
-    m_all|m_suc|m_swm|m_sample|m_fc2|m_bcs|k_layout|k_comp|k_lat|k_debug)
-        need_display "$1" && build_paint && build_probes && take_dlls && "v_$1"
-        ;;
-    ctrl262)
-        need_display ctrl262 && build_paint && v_ctrl262
-        ;;
+    ll)     ll ;;
+    facts)  facts ;;
+    d2_6_2) need_display d2_6_2 && build_paint && take_orig && v_version 2.6.2 ;;
+    d2_7|d2_7_1|d3_0|d3_0_1|d3_0_2|d3_1|d3_1_1)
+        ver=${1#d}; ver=${ver//_/.}
+        need_display "$1" && build_paint && take_orig && v_version "$ver" ;;
+    ladder) need_display ladder && build_paint && take_orig && v_version 2.6.2 && v_ladder ;;
+    k_lvl11|k_sincos|k_srs)
+        need_display "$1" && build_paint && take_orig && "v_$1" ;;
+    spv_2_6_2|spv_2_7|spv_2_7_1|spv_3_0|spv_3_0_1|spv_3_0_2|spv_3_1|spv_3_1_1)
+        ver=${1#spv_}; ver=${ver//_/.}
+        need_display "$1" && build_paint && take_orig && v_spv "$ver" ;;
+    ctrl262) need_display ctrl262 && build_paint && take_orig && v_ctrl262 ;;
     all)
-        need_display all && build_paint && build_probes && take_dlls || exit 1
+        need_display all && build_paint && take_orig || exit 1
         facts
-        verify
-        v_ref
-        if [ "$LAST_DEAD" = 1 ]; then
-            log "    ref could not create a device: something outside the round changed, stop here"
-        elif [ "$LAST_LOST" = 1 ]; then
-            v_m_all
-            if [ "$LAST_DEAD" = 1 ]; then
-                log "    m_all could not create a device: the mask hides something a client needs, so the rest of the"
-                log "    steps would not measure what they say - read m_all's log before running them by hand"
-            elif [ "$LAST_LOST" = 0 ]; then
-                log "    m_all is not LOST: an extension of the set is the trigger, bisect it next round"
-            else
-                v_m_suc
-                v_m_swm
-                v_k_layout
-                v_k_comp
-                v_k_lat
-                v_k_debug
-            fi
+        ll
+        v_version 2.6.2
+        if [ "$LAST_LOST" = 1 ] || [ "$LAST_DEAD" = 1 ]; then
+            log "    DXVK 2.6.2 itself did not survive here: the staging or the session is wrong, stop"
         else
-            log "    ref survived: the setup changed, run the mask and switch steps by hand"
+            LAST_GOOD=2.6.2
+            v_ladder
+            if [ -n "$PIVOT" ] && at_or_after_3 "$PIVOT"; then
+                v_spv "${LAST_GOOD:-2.6.2}"
+                v_spv "$PIVOT"
+                v_k_lvl11
+                v_k_sincos
+                v_k_srs
+            elif [ -n "$PIVOT" ]; then
+                log "    the bracket is below 3.0, so 3.x's compiler switches are the wrong axis"
+                v_spv "${LAST_GOOD:-2.6.2}"
+                v_spv "$PIVOT"
+            fi
         fi
         v_ctrl262
         ;;
     *)
-        echo "usage: $0 facts|verify|probe|ref|m_all|m_suc|m_swm|m_sample|m_fc2|m_bcs|k_layout|k_comp|k_lat|k_debug|ctrl262|all" >&2
+        echo "usage: $0 ll|facts|d262|d27|d2_7_1|d3_0|d3_0_1|d3_0_2|d3_1|d3_1_1|ladder|k_lvl11|k_sincos|k_srs|spv_3_0|ctrl262|all" >&2
         exit 2
         ;;
 esac
 log "done: $summary"
+echo done

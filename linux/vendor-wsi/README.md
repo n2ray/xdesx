@@ -449,6 +449,60 @@ one is not a loss, and round 114 scored it ALIVE), plus the title screen's non-b
 `facts`, `verify`, `ref`, `m_all`, and only if `m_all` is not healthy the three remaining masks and the four switches,
 then `ctrl262`.
 
+## DXVK itself, version by version: the ladder, the switches, and the SPIR-V diff (round 116)
+
+Round 115 closed the extension axis and the two DXVK 3.x switches it could test (unified image layouts, one compiler
+thread at feature level 11_0, latency sleep): the device still died at 21–23 s, with a mask that provably hid the
+eight 3.1-only names. DXVK 2.6.2, the game's own DLLs, runs. So the difference is inside DXVK between 2.6.2 and
+3.1.1, and the largest change in that range is 3.0's new shader compiler: `dxbc-spirv` replaced the GLSL generator,
+and the x32 `d3d11.dll` grew from 4.9 MB (2.7.1) to 8.1 MB (3.0) when it did.
+
+**There is no option that selects the old compiler**, so the version is the only switch for that axis. Read out of
+`src/dxvk/dxvk_options.cpp` and `src/d3d11/d3d11_options.cpp` at v3.1.1, the keys that change what the new compiler
+*emits* (as opposed to how DXVK uses the API) are `d3d11.maxFeatureLevel`, `dxvk.lowerSinCos`,
+`d3d11.forceSampleRateShading`, `d3d11.relaxedBarriers`/`relaxedGraphicsBarriers` and `d3d11.maxTessFactor`.
+`dxvk.numCompilerThreads`, `dxvk.enableUnifiedImageLayouts`, `dxvk.useRawSsbo`, `dxvk.enableImplicitResolves`,
+`dxvk.tilerMode` and `dxvk.enableDescriptor{Buffer,Heap}` do not. The three worth a game step are the first three,
+and `desk.sh` runs them against the first version that loses the device.
+
+**`dxvk-releases.sh` (host script, no adb)** stages the official releases: it downloads `dxvk-<v>.tar.gz` from the
+project's GitHub releases, takes `x32/d3d11.dll` and `x32/dxgi.dll`, copies them to the guest as
+`~/cbt/r116/dxvk-<v>/`, hashes both ends and writes `~/cbt/r116/versions.txt`. The x32 pair it stages for 2.6.2
+hashes to `858d1a84…`/`67d7ca4a…`, which is byte for byte what the game directory held when round 116 started: the
+game's "DXVK 2.6.2" is an official release build, so a staged release is the same kind of artifact as the control.
+
+**`desk.sh`** replaces round 115's. One step per release, the DLLs copied into the game directory and hashed there,
+verdict ALIVE/LOST/DEAD from DXVK's log plus the paint probe:
+
+| step | question |
+|---|---|
+| `ll` / `facts` | the staged releases with hashes; the session, Proton's DXVK, the game directory as found |
+| `d2_6_2` | official DXVK 2.6.2 staged by the script — the staging proof and the control |
+| `ladder` | 2.7 → 2.7.1 → 3.0 → 3.0.1 → 3.0.2 → 3.1 → 3.1.1, stopping at the first version that loses the device |
+| `k_lvl11` / `k_sincos` / `k_srs` | that first bad version + `d3d11.maxFeatureLevel = 11_0` / `dxvk.lowerSinCos = True` / `d3d11.forceSampleRateShading = True` |
+| `spv_<v>` | that version with `DXVK_SHADER_DUMP_PATH`, i.e. the SPIR-V it generated in the seconds before the loss |
+| `ctrl262` | the game's own DLLs back (2.6.2) — must be ALIVE |
+
+Three things about the verdict changed, and the first is a bug fix: round 115 judged the swapchain from the live
+log while Wine's stdout is block-buffered, so runs that did have a 2560×1600 swapchain were filed as "no swapchain".
+Everything is now read from the saved log after the game is gone. A step whose loaded DXVK version is not the one that
+was staged is reported as **MISMATCH** instead of being scored — a release build prints its tag exactly, Proton's fork
+prints `v3.1.1-235-g<hash>-GE-Proton`, so a DLL override that did not take cannot pass as the version it was meant to
+be. Steam is restarted only when the step changes its environment: version steps only change files, which is read at
+launch.
+
+**`spirv-dump-diff.py`** names the differing construct. Two dumps cannot be compared module by module (2.6.2 names a
+module by DXVK's shader key, 3.x by a debug name, and the two compilers write different words for the same shader),
+but they can be compared by vocabulary: which opcodes, which `GLSL.std.450` extended instructions, which capabilities
+and extensions occur at all, and in how many modules. What appears on one side only is a short list, and each entry is
+a construct the vendor compiler could be mishandling.
+
+The pieces stay honest about what they are: none of this is a fix, and none of it is worth writing a rewriter for
+before the ladder says which version breaks and the diff names a construct. The round-115 method (`compute-fix`) is
+the shape such a rewriter would take — `wsi_layer_vkCreateShaderModule` and `wsi_layer_vkCreateGraphicsPipelines`
+already swap module code for a rewritten copy when the quirk flag is set, and `bitfield-lower.inc` is the smallest
+example of doing it at the word level.
+
 ## What differs for the game since it worked, and the two questions that separate it (round 110)
 
 Round 108 left the loss inside the game's own work and named the one thing no probe exercises: the game creates
