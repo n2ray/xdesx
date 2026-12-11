@@ -34,10 +34,17 @@ gcc -O2 -Wall -Wextra -Wno-missing-field-initializers -std=gnu11 -I ~/cbt/r103/i
     -o present-probe present-probe.c -l:libvulkan.so.1 -lX11
 ./present-probe --frames 300          # a visible 320x200 window at 48,48
 ./present-probe --frames 300 --unmapped   # into a window the server never maps
+./present-probe --frames 300 --size 2560x1600   # the swapchain a fullscreen game gets
 ```
 
 `--unmapped` is not a curiosity: Unity creates its swapchain before it maps its window, and an X11 Present into a
 window with nothing on screen is the one case where the server has no copy to make.
+
+`--size` is the other half of the same question (round 105): a fullscreen game's four swapchain images are four
+AHardwareBuffers the size of the screen, and the vendor path allocates, imports and X-server-composites each one. At
+320x200 that path is measured on 256 kB per image instead of 16 MB (`xdesx-ahb: attach 2560x1600` in the client's
+stderr is that allocation). Nothing about the GPU work changes with the size, so a verdict that differs from the small
+run is the allocation, not the present.
 
 ## Hardware video import
 

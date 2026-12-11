@@ -16,7 +16,10 @@
 //
 // Build on the phone (the image has libvulkan1, not libvulkan-dev):
 //   gcc -O2 -Wall -Wextra -std=gnu11 -I <dir holding vulkan/> present-probe.c -l:libvulkan.so.1 -lX11 -o present-probe
-// Run from the desktop's terminal of a vendor session (xdesk-session has already sourced xdesx-gpu-env).
+// Run from the desktop's terminal of a vendor session (xdesk-session has already sourced xdesx-gpu-env). The window
+// is 320x200 at 48,48 unless --size asks for another: at the desktop's own size the swapchain is the one a fullscreen
+// game gets (round 105: four 2560x1600 AHardwareBuffers, not four 320x200 ones), which is the half this probe can
+// measure without a game.
 
 #define VK_USE_PLATFORM_XLIB_KHR
 #include <vulkan/vulkan.h>
@@ -824,15 +827,27 @@ int main(int argc, char **argv)
 {
    uint32_t frames = 300;
    bool mapped = true;
+   uint32_t width = 320, height = 200, x = 48, y = 48;
    for (int i = 1; i < argc; ++i)
    {
       if (!strcmp(argv[i], "--frames") && i + 1 < argc)
          frames = (uint32_t) atoi(argv[++i]);
       else if (!strcmp(argv[i], "--unmapped"))
          mapped = false;
+      else if (!strcmp(argv[i], "--size") && i + 1 < argc)
+      {
+         // A fullscreen game's swapchain is the size of the screen, and an AHardwareBuffer of that size is a
+         // different allocation from a small one: this is how the same present is asked for at that size.
+         if (sscanf(argv[++i], "%ux%u", &width, &height) != 2 || !width || !height)
+         {
+            fprintf(stderr, "--size wants WIDTHxHEIGHT\n");
+            return EXIT_FAIL;
+         }
+         x = y = 0;
+      }
       else
       {
-         fprintf(stderr, "usage: %s [--frames N] [--unmapped]\n", argv[0]);
+         fprintf(stderr, "usage: %s [--frames N] [--unmapped] [--size WxH]\n", argv[0]);
          return EXIT_FAIL;
       }
    }
@@ -840,8 +855,8 @@ int main(int argc, char **argv)
    // backstop for a wait inside the loader or a driver.
    alarm(180);
 
-   say("present-probe - Vulkan X11 presentation on this desktop, %u frames%s", frames,
-       mapped ? "" : ", into a window that is never mapped");
+   say("present-probe - Vulkan X11 presentation on this desktop, %u frames, window %ux%u at %u,%u%s", frames, width,
+       height, x, y, mapped ? "" : ", into a window that is never mapped");
    print_environment();
 
    context c = {};
@@ -857,7 +872,7 @@ int main(int argc, char **argv)
    print_root_properties(c.display);
 
    XSetWindowAttributes attrs = {.override_redirect = True, .background_pixel = BlackPixel(c.display, 0)};
-   c.window = XCreateWindow(c.display, DefaultRootWindow(c.display), 48, 48, 320, 200, 0, CopyFromParent, InputOutput,
+   c.window = XCreateWindow(c.display, DefaultRootWindow(c.display), x, y, width, height, 0, CopyFromParent, InputOutput,
                             CopyFromParent, CWOverrideRedirect | CWBackPixel, &attrs);
    if (mapped)
    {
