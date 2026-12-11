@@ -130,6 +130,8 @@
 
 - 和 §3.1 的差别只有一处：**一指拖动**在触摸板上是移光标，在直接点里是滚动。这正是"看不到画面"和"看得到画面"的本质区别，其余手势都一样。
 - 一笔手势只认一个用途，用 sall `PictureStroke` 的判定。
+- 手机本机画面的手势只有一份实现（input-core `ViewportGestures`）：手机上 XDesk 自己的桌面（`PhoneDesktopViewport`）和 Mac 共享桌面的画面（`PictureTouch`，ScreenShareActivity）用的是同一个类，区别只在末端——X 桌面收合成出来的触点，Mac 收到的是绝对指针（`ScreenShareInput`，0..1 的画面比例）。所以上表在 Mac 画面上同样成立，**只有二指捏合例外**：Mac 的画面没有本机放大，捏合什么也不做。
+- 自然滚动（§3.1 的开关）对画面同样生效：手指往下走，内容跟着往下走。
 
 ### 3.3 XDesk 把手
 
