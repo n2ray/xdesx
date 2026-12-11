@@ -1,5 +1,5 @@
 {
-  "release": "https://github.com/n2ray/xdesx/releases/download/runtime-debs-2026-12-10-0772b468",
+  "release": "https://github.com/n2ray/xdesx/releases/download/runtime-debs-2026-12-11-22d16d52",
   "packages": {
     "at-spi2-core": [
       "at-spi2-core_2.62.2_aarch64.deb",
@@ -10,12 +10,8 @@
       "4fba29438b2b44f8470d52173b4548e938542dc2fc632f8699be5a284cbb9485"
     ],
     "dbus": [
-      "dbus_1.16.4_aarch64.deb",
-      "fff79b58f1a4d5819140ccd5b5d72bc157351285ababf0361229293a4fd69b82"
-    ],
-    "exo": [
-      "exo_4.21.0_aarch64.deb",
-      "614f78cc6752311422770b768cd8ae3a5038a581d51996d63c9ef5b9e7d966aa"
+      "dbus_1.16.6_aarch64.deb",
+      "7fdc2d7891b80504808e762e010aff221555f7e7b66ad89b3a19e56add490e1b"
     ],
     "fontconfig": [
       "fontconfig_2.18.4_aarch64.deb",
@@ -29,17 +25,13 @@
       "fribidi_1.0.18_aarch64.deb",
       "6d9a4f6403a1450d22514dc7dc4de2b2358bec28afbce4576e37a3b224beae4b"
     ],
-    "garcon": [
-      "garcon_4.20.0-1_aarch64.deb",
-      "827d11f461a3158c352225e94ad372f726de0c93c5fde1230718d24b24128dcc"
-    ],
     "gdk-pixbuf": [
       "gdk-pixbuf_2.44.8-1_aarch64.deb",
       "426498361b2ec2eb16abf6a1f5672cbf36717728209ed5a21823fa9e4b957fb6"
     ],
     "glib": [
-      "glib_2.90.1_aarch64.deb",
-      "132d8ce961d96a7252fd4bc2228bddd385b1b17b706a46caae6d541ae0e4b2c0"
+      "glib_2.90.2_aarch64.deb",
+      "22237d7b0df4e65a81c0bb68767ebec4fbf5769dbb2849217ecfd8bf25ed11f4"
     ],
     "gsettings-desktop-schemas": [
       "gsettings-desktop-schemas_51.0-1_all.deb",
@@ -94,8 +86,8 @@
       "ac744cb7cd047997da4410ca11d356ca9c952aa474b14a0032414d5677e0fbf1"
     ],
     "libffi": [
-      "libffi_3.8.2_aarch64.deb",
-      "24e32ef321a2c8969cece066422d94928b1062f8fb4ed44b2e3d55bd85903863"
+      "libffi_3.8.3_aarch64.deb",
+      "b02d4d1ce52c70c621f2c550d4b79b465b5ab4b89a0f29719657ccef946de73b"
     ],
     "libgraphite": [
       "libgraphite_1.3.15_aarch64.deb",
@@ -194,8 +186,8 @@
       "2b30adb0517549e00e9206ad5051b135ae9666d5cf2b5f3795d824d6fdb748b2"
     ],
     "libxkbcommon": [
-      "libxkbcommon_1.13.2_aarch64.deb",
-      "227f3895af38a49e41a06262b83760bb2764711821848cb7b583bcd42d8655d3"
+      "libxkbcommon_1.13.3_aarch64.deb",
+      "f6cacdee4067d602eabbef31cfb728f3aa01323b6304529813e5458e66dc7e69"
     ],
     "libxpresent": [
       "libxpresent_1.0.2_aarch64.deb",
@@ -214,8 +206,8 @@
       "af0845006a2526e40209e79a80bd63d953ed4be36f46499b7515fc3a6ae0bea8"
     ],
     "pango": [
-      "pango_1.58.3_aarch64.deb",
-      "cfb675b1bfdf0c42a92eeaa4fc58de550fc6f8e24f2ab1aabd06df63bb9de253"
+      "pango_1.59.0_aarch64.deb",
+      "4659761783bda632cea9097ce60eb963d4caf19e6299e8d78b9563b630c39130"
     ],
     "pcre2": [
       "pcre2_10.49_aarch64.deb",
