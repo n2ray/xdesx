@@ -137,14 +137,14 @@ fi
 echo
 echo "a) a desktop that runs while the app is in the background"
 if [ "$guest" = 1 ]; then
-    # Inside the desktop: the container's side of "the session is alive". The Android side (foreground service, home
-    # button) needs adb and is worth nothing here.
-    alive=""
-    for p in xfce4-panel xfwm4; do pgrep -x "$p" >/dev/null 2>&1 && alive="$alive $p"; done
-    if [ -n "$alive" ]; then pass "a) the desktop's own processes run:$alive"
-    else fail "a) no panel and no window manager: the desktop is not running"; fi
-    # The desktop's X server is what this shell is a client of: its socket is named after $DISPLAY (X1 for :1, X19 for
-    # the app session's :19). Over SSH there is no DISPLAY and no socket, which is the failure this reports.
+    # Inside the guest: the container's side of "the desktop is there". The desktop itself - the X server, the window
+    # manager and the panel - is the app's, outside this container (0.3.x's XFCE desktop was inside it), so the pgrep of
+    # them belongs to the adb side. What this shell can tell is whether the X server it draws on answers.
+    # The Android side (foreground service, home button) needs adb and is worth nothing here.
+    if xdpyinfo >/dev/null 2>&1; then pass "a) the desktop's X server answers on ${DISPLAY:-<no DISPLAY>}"
+    else fail "a) no X server answers on ${DISPLAY:-<no DISPLAY>}: this shell draws on nothing"; fi
+    # The desktop's X server is what this shell is a client of: its socket is named after $DISPLAY (X19 for the app
+    # session's :19). Over SSH there is no DISPLAY and no socket, which is the failure this reports.
     xdisplay=${DISPLAY#*:}; xdisplay=${xdisplay%%.*}
     if [ -n "${DISPLAY:-}" ] && [ -e "/tmp/.X11-unix/X$xdisplay" ]; then
         pass "a) the X server's socket for $DISPLAY is there (/tmp/.X11-unix/X$xdisplay)"
