@@ -32,6 +32,7 @@ public final class SessionProcessesCheck {
 
     public static void main(String[] args) {
         beta48sBlackScreen();
+        beta50sTwoDesktops();
         aDesktopWithoutOneOfItsHalves();
         theGuestsSessionIsNotTheDesktop();
         theSshServerIsNotTheSession();
@@ -39,6 +40,36 @@ public final class SessionProcessesCheck {
         aStopLeavesNothing();
         oneDesktopIsOneShellWithItsX();
         System.out.println("SessionProcessesCheck: " + checks + " checks ok");
+    }
+
+    /**
+     * beta.50: two shells started in the same second, each with its own X server, the window manager under the first and
+     * the panel under the second - "a shell and its X" was true of both and of neither. Two starts of one desktop are not
+     * a process table's to forbid (DesktopState's job, and session.sh's own lock); what the table says is the state the
+     * phone was in, and that the question "is a desktop there" is not answered by counting shells.
+     */
+    private static void beta50sTwoDesktops() {
+        List<SessionProcesses.P> table = beta50();
+        check("beta.50: the first shell has its X server", SessionProcesses.child(table, 13757, X) == 13759);
+        check("beta.50: and the window manager", SessionProcesses.child(table, 13757, "xfwm4") == 13894);
+        check("beta.50: but not the panel - it is the other shell's",
+                SessionProcesses.child(table, 13757, "xfce4-panel") == -1);
+        check("beta.50: the second shell has its own X server", SessionProcesses.child(table, 13775, X) == 13777);
+        check("beta.50: ... and the panel", SessionProcesses.child(table, 13775, "xfce4-panel") == 13895);
+        check("beta.50: \"a shell and its X\" is true of a desktop that is split over two sessions",
+                SessionProcesses.desktop(table, SCRIPT, X));
+        check("beta.50: the shell the app watched was the first one", SessionProcesses.shell(table, SCRIPT) == 13757);
+    }
+
+    /** The phone's own {@code ps -A -o PID,PPID,NAME,ARGS} at 05:32:22, after the stop and the restart. */
+    private static List<SessionProcesses.P> beta50() {
+        return table(
+                "13757 " + APP + " /system/bin/sh " + SCRIPT,
+                "13759 13757 " + X,
+                "13775 " + APP + " /system/bin/sh " + SCRIPT,
+                "13777 13775 " + X,
+                "13894 13757 " + XD + "/bin/xfwm4 --compositor=on",
+                "13895 13775 " + XD + "/bin/xfce4-panel --disable-wm-check");
     }
 
     /** beta.48: the desktop runs at :19; the session of the system is the SSH server and the video helper. */
