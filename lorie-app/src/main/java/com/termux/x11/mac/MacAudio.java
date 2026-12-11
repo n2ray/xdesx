@@ -2,7 +2,7 @@
  * The wire format and the decoder's setup follow Sill (https://github.com/Saffsanity/sill,
  * Sources/StreamProtocol/Audio.swift) and its Android client Sall (https://github.com/n2ray/sall: AudioPlayer.java,
  * AudioPackets.java, AndroidAudioDevice.java). Copyright 2026 Noah Saffer. Licensed under the Apache License,
- * Version 2.0. The playout is XDesk's own, see below and SALL-SYNC.md.
+ * Version 2.0. The playout is xdesx's own, see below and SALL-SYNC.md.
  */
 package com.termux.x11.mac;
 
@@ -32,13 +32,13 @@ import java.util.concurrent.TimeUnit;
  * epoch), type 2 carries packets of one epoch. One thread decodes them (MediaCodec) and plays them (AudioTrack).
  *
  * Not Sall's playout: Sall schedules every packet against the video's presentation clock (AudioPlayout,
- * AudioPresentationClock, AudioScheduleJoin, about 1500 lines) and stops the sound on any underrun. XDesk shows a
+ * AudioPresentationClock, AudioScheduleJoin, about 1500 lines) and stops the sound on any underrun. xdesx shows a
  * frame as soon as it is decoded, so the sound is played as it arrives too, behind a short buffer.
- * Like XDesk's own AudioPlayer for the Linux desktop: a prefill before the track starts (here adapting to the link),
+ * Like xdesx's own AudioPlayer for the Linux desktop: a prefill before the track starts (here adapting to the link),
  * and the oldest of what piles up past it is dropped so the sound never runs late. A failure here never ends the connection.
  */
 final class MacAudio implements SoundPlayer {
-    private static final String TAG = "XDeskMac";
+    private static final String TAG = "XdesxMac";
     private static final int RATE = 48000, FRAME = 4;
     // The cushion before the track starts adapts to the link: PREFILL_MIN_MS on a steady one, one PREFILL_STEP_MS more
     // after every underrun up to PREFILL_MAX_MS (Tailscale and Wi-Fi bring packets in bursts), back down after
@@ -54,7 +54,7 @@ final class MacAudio implements SoundPlayer {
     /** AudioMessage.maxFormatPayload and maxPacketsPayload: a larger message is dropped whole. */
     private static final int MAX_FORMAT = 4096, MAX_PACKETS = 16384;
 
-    /** Where the sound should go: the device XDesk's sound setting names, or null for the system's choice. */
+    /** Where the sound should go: the device xdesx's sound setting names, or null for the system's choice. */
     interface Output {
         AudioDeviceInfo device();
     }
@@ -468,7 +468,7 @@ final class MacAudio implements SoundPlayer {
         }
     }
 
-    /** XDesk's sound setting may change while this plays (AudioRoute): follow it, as AudioPlayer does. */
+    /** xdesx's sound setting may change while this plays (AudioRoute): follow it, as AudioPlayer does. */
     private void checkRoute(AudioTrack t) {
         long now = SystemClock.uptimeMillis();
         if (output == null || now - lastRouteCheck < ROUTE_CHECK_MS) return;

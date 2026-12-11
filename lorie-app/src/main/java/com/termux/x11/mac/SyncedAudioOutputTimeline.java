@@ -1,8 +1,8 @@
 /*
  * Derived from Sill (https://github.com/Saffsanity/sill) and its Android client Sall
  * (https://github.com/n2ray/sall: AudioOutputTimeline.java). Copyright 2026 Noah Saffer.
- * Licensed under the Apache License, Version 2.0. Modified for XDesk: the package and the class name;
- * records are written out (XDesk builds as Java 9). SALL-SYNC.md says which Sall commit this follows
+ * Licensed under the Apache License, Version 2.0. Modified for xdesx: the package and the class name;
+ * records are written out (xdesx builds as Java 9). SALL-SYNC.md says which Sall commit this follows
  * and how to compare later.
  */
 package com.termux.x11.mac;

@@ -19,14 +19,14 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The built-in Linux's programs (XDesk's own Ubuntu, BuiltinLinux), read straight from its files: the system is the
- * app's, so no command inside it is needed to list them. The same catalog format as xdesk's (CLI.md §3), with keys
+ * The built-in Linux's programs (xdesx's own Ubuntu, BuiltinLinux), read straight from its files: the system is the
+ * app's, so no command inside it is needed to list them. The same catalog format as xdesx's (CLI.md §3), with keys
  * "builtin/DESKTOP-ID", like any environment's programs. Used by the app (the list) and by the
  * built-in Linux's X server (XWindows: opening one, through the launch command the app gave it).
  */
 @SuppressWarnings("WeakerAccess")
 public final class BuiltinApps {
-    private static final String TAG = "XDeskBuiltinApps";
+    private static final String TAG = "XdesxBuiltinApps";
     public static final String SCOPE = "builtin";
     private static final int MAX_ICON_BYTES = 256 * 1024;
     private static final String[] SIZES = {"64x64", "48x48", "96x96", "128x128", "256x256", "32x32", "512x512"};
@@ -134,7 +134,7 @@ public final class BuiltinApps {
         return null;
     }
 
-    /** The name in the system's language, as xdesk's catalog does. */
+    /** The name in the system's language, as xdesx's catalog does. */
     static String name(Entry e, String loc) {
         String lang = loc.contains("_") ? loc.substring(0, loc.indexOf('_')) : loc;
         String n = e.get("Name[" + loc + "]");
@@ -228,10 +228,10 @@ public final class BuiltinApps {
         return resolved.length() <= MAX_ICON_BYTES ? resolved : null;
     }
 
-    /** The catalog, as xdesk apps writes it: a header, then KEY, name, terminal (0/1), StartupWMClass, icon (base64 PNG). */
+    /** The catalog, as xdesx apps writes it: a header, then KEY, name, terminal (0/1), StartupWMClass, icon (base64 PNG). */
     public byte[] catalog() {
         String loc = locale(), theme = iconTheme();
-        StringBuilder out = new StringBuilder("#xdesk-apps 1\n");
+        StringBuilder out = new StringBuilder("#xdesx-apps 1\n");
         int n = 0;
         for (Map.Entry<String, File> f : files().entrySet()) {
             Entry e = read(f.getKey(), f.getValue());
@@ -278,8 +278,8 @@ public final class BuiltinApps {
 
     /**
      * Opens a program in the built-in Linux, in the X server process (XWindows): the app gave the command that runs
-     * a script in the container (XDESK_BUILTIN_LAUNCH, one word per line), whose last word is xdesk-launch. "pid N" or
-     * "!reason", like xdesk launch.
+     * a script in the container (XDESX_BUILTIN_LAUNCH, one word per line), whose last word is xdesx-launch. "pid N" or
+     * "!reason", like xdesx launch.
      */
     public String launch(String key, String startupId, String launchCommand) {
         return launch(key, startupId, launchCommand, false);

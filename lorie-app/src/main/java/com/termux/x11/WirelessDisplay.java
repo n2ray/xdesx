@@ -40,8 +40,8 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Streams a display to XDesk Receiver on another device, see receiver/PROTOCOL.md. The display is made by an injector
- * of its own (public and trusted, like AppDisplay), so XDesk uses it like a cable-connected external display: desktop,
+ * Streams a display to xdesx Receiver on another device, see receiver/PROTOCOL.md. The display is made by an injector
+ * of its own (public and trusted, like AppDisplay), so xdesx uses it like a cable-connected external display: desktop,
  * Android apps, cursor, dashboard and density all work as there, TargetDisplay counts it as real. Its picture goes into
  * a hardware H.264 encoder. Sound is the phone's whole output, recorded by that injector (OutputCapture), so nothing
  * plays on the phone meanwhile; or, by the sound output setting (updateSound), it stays on the phone, e.g. in headphones.
@@ -64,9 +64,9 @@ final class WirelessDisplay {
         void answer(String code);
     }
 
-    private static final String TAG = "XDeskWireless";
+    private static final String TAG = "XdesxWireless";
     static final int PORT = 47140;
-    static final String SERVICE_TYPE = "_xdesk-display._tcp";
+    static final String SERVICE_TYPE = "_xdesx-display._tcp";
     private static final byte[] MAGIC = {'X', 'D', 'S', 'K'};
     private static final int VERSION = 2;
     private static final int OK = 0, PAIR = 1, BUSY = 2, BAD_VERSION = 3, REFUSED = 4, CHALLENGE = 5;
@@ -87,7 +87,7 @@ final class WirelessDisplay {
     /** Web only: u8 1 when the phone's touchpad took the pointer, so that the page hides the computer's. */
     private static final int POINTER = 10;
     private static final int CODECS_SENDS_INPUT = 0x80;
-    /** With bit 7: a tablet or phone running XDesk Receiver, not a computer. Connected to only when chosen. */
+    /** With bit 7: a tablet or phone running xdesx Receiver, not a computer. Connected to only when chosen. */
     private static final int CODECS_NOT_COMPUTER = 0x40;
     private static final int IN_MOVE = 20, IN_BUTTON = 21, IN_SCROLL = 22, IN_KEY = 23, IN_TEXT = 24, IN_ABS = 25, IN_LAYOUT = 26, IN_SCROLL_FINE = 33, IN_TOUCH = 34, IN_TOUCH_MODE = 35,
         IN_ANDROID = 27, IN_CHOOSE = 28, FILE_START = 29, FILE_DATA = 30, FILE_END = 31, APPS = 13, INPUT_MODE = 14;
@@ -95,7 +95,7 @@ final class WirelessDisplay {
     private static final int KEYBOARD = 32;
     /** KEYBOARD kinds: a Mac keyboard, whose Command arrives as KEY_LEFTMETA/RIGHTMETA (125/126), untranslated. */
     static final int KEYBOARD_MAC = 1;
-    /** Phone → XDesk Receiver: u16 where the input method begins, 0 to 65535 down the picture; 65535 while it is not showing. */
+    /** Phone → xdesx Receiver: u16 where the input method begins, 0 to 65535 down the picture; 65535 while it is not showing. */
     private static final int IME_AREA = 15;
     private static final int IME_NONE = 0xFFFF;
     /** After a tap: when to look whether it opened the input method; while it shows, how often to look whether it went.
@@ -136,7 +136,7 @@ final class WirelessDisplay {
     private volatile int state = IDLE;
     private volatile String receiverName, address;
     private volatile boolean running, keyFrameWanted, soundCaptured, web;
-    /** The receiver sends a keyboard and mouse as a browser does: XDesk for a computer. Said by bit 7 of its codecs. */
+    /** The receiver sends a keyboard and mouse as a browser does: xdesx for a computer. Said by bit 7 of its codecs. */
     private volatile boolean inputReceiver;
     /** An input receiver that is a computer: connected to again by itself, and a cable to it may move the stream there. */
     private volatile boolean computer;
@@ -243,7 +243,7 @@ final class WirelessDisplay {
                 if (on && soundPipe == null) captureSound(i);
                 else if (!on && soundPipe != null) stopSound();
             }
-        }, "xdesk-wireless-sound-switch").start();
+        }, "xdesx-wireless-sound-switch").start();
     }
 
     String receiverName() {
@@ -304,7 +304,7 @@ final class WirelessDisplay {
             codes.clear();
             running = true;
             run(host, port, auto);
-        }, "xdesk-wireless");
+        }, "xdesx-wireless");
         starting = t;
         worker = t;
         t.start();
@@ -336,7 +336,7 @@ final class WirelessDisplay {
             } catch (IOException ignored) { }
             if (w != null) w.close();
             closeQuietly(s);
-        }, "xdesk-wireless-bye");
+        }, "xdesx-wireless-bye");
         byeThread.start();
     }
 
@@ -388,7 +388,7 @@ final class WirelessDisplay {
             Log.i(TAG, "ended: " + e);
             if (running) message(R.string.xd_wireless_lost, receiverName);
         } catch (RuntimeException e) {
-            // The encoder or the display refused this size, or the like: ends this stream, not XDesk
+            // The encoder or the display refused this size, or the like: ends this stream, not xdesx
             Log.w(TAG, "stream failed", e);
             finalMessage(R.string.xd_wireless_no_display, String.valueOf(e.getMessage()));
         } finally {
@@ -445,7 +445,7 @@ final class WirelessDisplay {
 
     // --- 网页显示：浏览器经 WebServer 配对后，从这里开始和接收端走同一套消息 ---
 
-    /** Whether the stream goes to a browser (WebServer) rather than XDesk Receiver. */
+    /** Whether the stream goes to a browser (WebServer) rather than xdesx Receiver. */
     boolean isWeb() {
         return web;
     }
@@ -514,7 +514,7 @@ final class WirelessDisplay {
             } finally {
                 ended(s);
             }
-        }, "xdesk-web-display");
+        }, "xdesx-web-display");
         worker.start();
         return true;
     }
@@ -529,7 +529,7 @@ final class WirelessDisplay {
         // placement no longer hides it, so the receiver hides its own pointer until it places again (INPUT_MODE 3)
         if (absolutePlacement && (web || inputReceiver)) {
             placedAbsolutely(false);
-            new Thread(this::sendInputMode, "xdesk-input-mode").start();
+            new Thread(this::sendInputMode, "xdesx-input-mode").start();
         }
         if (!web || phonePointer) return;
         phonePointer = true;
@@ -537,7 +537,7 @@ final class WirelessDisplay {
             try {
                 writeMessage(POINTER, new byte[]{1}, 0, 1);
             } catch (IOException ignored) { }
-        }, "xdesk-web-pointer").start();
+        }, "xdesx-web-pointer").start();
     }
 
     private void releaseWebInput() {
@@ -609,7 +609,7 @@ final class WirelessDisplay {
                 if (b.length < 5) return;
                 final float fineY = p.getShort() / 120f, fineX = p.getShort() / 120f;
                 final int phase = b[4] & 0xff;
-                if (phase > io.github.n2ray.xdesk.input.Input.MOMENTUM_END) return;
+                if (phase > io.github.n2ray.xdesx.input.Input.MOMENTUM_END) return;
                 r = () -> sink.scrollFine(fineY, fineX, phase);
                 break;
             case IN_KEY:
@@ -727,7 +727,7 @@ final class WirelessDisplay {
                 byte[] b = lines.getBytes(StandardCharsets.UTF_8);
                 writeMessage(APPS, b, 0, b.length);
             } catch (IOException ignored) { }
-        }, "xdesk-wireless-apps").start();
+        }, "xdesx-wireless-apps").start();
     }
 
     // A file dropped on a computer's window, into Downloads. On the reader thread, in order.
@@ -1089,7 +1089,7 @@ final class WirelessDisplay {
             } catch (IOException e) {
                 Log.i(TAG, "settings: " + e);
             }
-        }, "xdesk-wireless-settings").start();
+        }, "xdesx-wireless-settings").start();
     }
 
     /** Right after the stream begins, so a receiver never keeps the settings of an earlier one. */
@@ -1125,7 +1125,7 @@ final class WirelessDisplay {
 
     private synchronized android.os.Handler imeWatch() {
         if (imeWatch == null) {
-            android.os.HandlerThread t = new android.os.HandlerThread("xdesk-ime");
+            android.os.HandlerThread t = new android.os.HandlerThread("xdesx-ime");
             t.start();
             imeWatch = new android.os.Handler(t.getLooper());
         }
@@ -1169,7 +1169,7 @@ final class WirelessDisplay {
         if (touchMode == on) return;
         touchMode = on;
         // Both sides show the new mode at once, not at the next poll (and sockets are not for the main thread)
-        if (running && (web || inputReceiver)) new Thread(this::sendInputMode, "xdesk-input-mode").start();
+        if (running && (web || inputReceiver)) new Thread(this::sendInputMode, "xdesx-input-mode").start();
     }
 
     /** TOUCH_MODE (35) back to a receiver that asked: the app in front cannot switch, the receiver switches itself. */
@@ -1183,7 +1183,7 @@ final class WirelessDisplay {
                     Log.i(TAG, "touch mode: " + e);
                 }
             }
-        }, "xdesk-touch-mode").start();
+        }, "xdesx-touch-mode").start();
     }
 
     void setDesktopShown(boolean on) {
@@ -1196,7 +1196,7 @@ final class WirelessDisplay {
     private volatile boolean absolutePlacement;
 
     /**
-     * A computer or a browser that places its pointer shows that pointer itself: XDesk's own surfaces then draw no
+     * A computer or a browser that places its pointer shows that pointer itself: xdesx's own surfaces then draw no
      * arrow of their own (CursorOverlay.receiverPointer) and are not counted as a cursor in the picture. Worked out
      * again when the content changes (setDesktopCursor).
      */
@@ -1214,7 +1214,7 @@ final class WirelessDisplay {
     private void sendInputMode() {
         // INPUT_MODE 3, for a receiver with FEATURES bit 3: the desktop's cursor is in the picture (X driven by
         // relative moves), hide this device's own pointer. 1: the desktop's cursor is hidden (X placed
-        // absolutely), show it. A computer knows 0 and 1 and takes anything else as the desktop. XDesk Receiver
+        // absolutely), show it. A computer knows 0 and 1 and takes anything else as the desktop. xdesx Receiver
         // hides its pointer over Android content anyway, and keeps its touch mode (2).
         // Worked out, compared and sent under the write lock: three threads call this, and a mode sent out of order
         // against the one recorded was never sent again (no pointer at all on the receiver)
@@ -1276,7 +1276,7 @@ final class WirelessDisplay {
                 if (shares) ShareHub.get(context).leave(endpoint);
                 writer.shutdown();
             }
-        }, "xdesk-input-mode").start();
+        }, "xdesx-input-mode").start();
     }
 
     private void notifyChanged() {
@@ -1337,7 +1337,7 @@ final class WirelessDisplay {
                 }
                 SystemClock.sleep(RECONNECT_PAUSE_MS);
             }
-        }, "xdesk-wireless-reconnect").start();
+        }, "xdesx-wireless-reconnect").start();
     }
 
     private boolean backTo(String host) {
@@ -1448,7 +1448,7 @@ final class WirelessDisplay {
                     } else if (type == SIZE && size >= 4) {
                         int w = ByteBuffer.wrap(b).getShort() & 0xffff;
                         int[] wanted = WebServer.fit(w, ByteBuffer.wrap(b, 2, 2).getShort() & 0xffff, wired());
-                        // XDesk Receiver adds its density (a turned tablet, a new window): the display follows it
+                        // xdesx Receiver adds its density (a turned tablet, a new window): the display follows it
                         boolean denser = false;
                         if (size >= 6 && !web) {
                             int d = densityFor(ByteBuffer.wrap(b, 4, 2).getShort() & 0xffff, w, wanted[0]);
@@ -1470,7 +1470,7 @@ final class WirelessDisplay {
             synchronized (writeLock) {
                 if (socket == mine && !connectionLost()) running = false;
             }
-        }, "xdesk-wireless-reader").start();
+        }, "xdesx-wireless-reader").start();
     }
 
     private void startPings() {
@@ -1485,7 +1485,7 @@ final class WirelessDisplay {
                     break;
                 }
             }
-        }, "xdesk-wireless-ping").start();
+        }, "xdesx-wireless-ping").start();
     }
 
     // --- 显示器、编码、声音 ---
@@ -1533,10 +1533,10 @@ final class WirelessDisplay {
         Surface input = null;
         try {
             i.asBinder().linkToDeath(death, 0);
-            // Linked to XDesk: if XDesk dies, the display and the recording end with it
+            // Linked to xdesx: if xdesx dies, the display and the recording end with it
             i.attach(NO_EVENTS, context.getPackageName());
             // The phone's copies for the shared clipboard also while no app session has an injector (audit: a
-            // receiver alone got none unless XDesk had the focus); the hub drops what it heard already
+            // receiver alone got none unless xdesx had the focus); the hub drops what it heard already
             try {
                 if (!displayOnly && i.watchClipboard(true)) ShareHub.get(context).phone(i.clipboardText());
             } catch (RemoteException | RuntimeException e) {
@@ -1681,7 +1681,7 @@ final class WirelessDisplay {
 
     private float screenB(int kind, int width) {
         int d = receiverDensity;
-        // Unknown: as XDesk 0.5 did, an external monitor of that width (2560 wide is about 213 dpi, 1920 is 160)
+        // Unknown: as xdesx 0.5 did, an external monitor of that width (2560 wide is about 213 dpi, 1920 is 160)
         if (d <= 0) d = Math.max(120, Math.round(width * 213f / 2560f));
         int natural = inputReceiver && !computer ? Sizing.HANDHELD : Sizing.MONITOR;
         return Sizing.densityB(d, kind, natural);
@@ -1855,13 +1855,13 @@ final class WirelessDisplay {
             } catch (IOException e) {
                 Log.i(TAG, "sound: " + e.getMessage());
             }
-        }, "xdesk-wireless-sound").start();
+        }, "xdesx-wireless-sound").start();
         ui.post(() -> {
             if (listener != null) listener.onWirelessChanged();
         });
     }
 
-    /** Under soundLock. Closing XDesk's end makes the injector stop recording, and the system plays on the phone again. */
+    /** Under soundLock. Closing xdesx's end makes the injector stop recording, and the system plays on the phone again. */
     private void stopSound() {
         ParcelFileDescriptor pfd = soundPipe;
         soundPipe = null;
@@ -1872,7 +1872,7 @@ final class WirelessDisplay {
         });
     }
 
-    /** The injector only needs XDesk's binder to notice XDesk dying; it sends nothing here. */
+    /** The injector only needs xdesx's binder to notice xdesx dying; it sends nothing here. */
     static final IInjectorListener NO_EVENTS = new NoEvents();
     static class NoEvents extends IInjectorListener.Stub {
         @Override public void onCursor(int x, int y) { }

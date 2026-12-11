@@ -49,7 +49,7 @@ final class VideoTree {
             try {
                 Files.createSymbolicLink(new File(node, "subsystem").toPath(), Path.of("/sys/class/video4linux"));
             } catch (IOException | RuntimeException e) {
-                Log.w("XDesk", "sysfs: subsystem link", e);
+                Log.w("xdesx", "sysfs: subsystem link", e);
             }
             chars.put(MAJOR, i, "/sys/class/video4linux/video" + i);
         }
@@ -59,7 +59,7 @@ final class VideoTree {
         try {
             Files.write(file.toPath(), text.getBytes(StandardCharsets.US_ASCII));
         } catch (IOException e) {
-            Log.w("XDesk", "sysfs: " + file, e);
+            Log.w("xdesx", "sysfs: " + file, e);
         }
     }
 

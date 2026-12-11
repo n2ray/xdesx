@@ -1,7 +1,7 @@
 /*
  * Derived from Sall (https://github.com/n2ray/sall, SignedMacInfo.java), the Android client of Sill
  * (https://github.com/Saffsanity/sill). Copyright 2026 Noah Saffer.
- * Licensed under the Apache License, Version 2.0. Modified for XDesk.
+ * Licensed under the Apache License, Version 2.0. Modified for xdesx.
  */
 package com.termux.x11.mac;
 

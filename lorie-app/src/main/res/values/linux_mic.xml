@@ -1,3 +1,3 @@
 <resources>
-    <string name="xu_linux_mic_denied">XDesk has no microphone permission: Linux apps hear silence. Allow it in Android\'s app settings.</string>
+    <string name="xu_linux_mic_denied">xdesx has no microphone permission: Linux apps hear silence. Allow it in Android\'s app settings.</string>
 </resources>

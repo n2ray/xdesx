@@ -1,9 +1,9 @@
 package com.termux.x11.mac;
 
 /**
- * XDesk's quick quality modes (Sharp / Balanced / Smooth) and the machine that lowers the quality on its own
+ * xdesx's quick quality modes (Sharp / Balanced / Smooth) and the machine that lowers the quality on its own
  * when the Mac's link report says the connection is behind, and steps back up when it has kept up for a while
- * (SALL-SYNC.md "XDesk's own additions on top of Sall"). Plain Java, no Android imports: the test in /tmp
+ * (SALL-SYNC.md "xdesx's own additions on top of Sall"). Plain Java, no Android imports: the test in /tmp
  * compiles and runs this class alone.
  *
  * The modes are triples of the Mac's menu values (HostSettings.QUALITY_RATES' presets, the capture scale, and
@@ -86,7 +86,7 @@ public final class AutoQuality {
         lowered = chosen != CUSTOM && mode != chosen;
     }
 
-    /** The Mac's settings changed without XDesk asking (its own menu, another device): follow them, don't fight. */
+    /** The Mac's settings changed without xdesx asking (its own menu, another device): follow them, don't fight. */
     public void external(int mode, int tier, long now) {
         if (mode == this.mode && tier == this.tier) return;
         chosen = mode;

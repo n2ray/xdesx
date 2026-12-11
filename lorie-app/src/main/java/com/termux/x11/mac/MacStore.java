@@ -16,12 +16,12 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * The Macs XDesk has paired with: where to reach each (the pairing address, the addresses its signed info last
+ * The Macs xdesx has paired with: where to reach each (the pairing address, the addresses its signed info last
  * listed, the one that last worked) and the pin of its key. A pin is a hash of the Mac's public key, not a secret;
- * XDesk's own key stays in the Android key store.
+ * xdesx's own key stays in the Android key store.
  */
 public final class MacStore {
-    private static final String PREFS = "xdesk_macs", KEY = "macs";
+    private static final String PREFS = "xdesx_macs", KEY = "macs";
 
     /** Sall's SavedMacs: a VPN route a newer list no longer has is kept this long (90 days), and this many. */
     static final double REMEMBER_FOR = 90 * 24 * 3600;
@@ -113,7 +113,7 @@ public final class MacStore {
         /** Resize the streamed Mac window to the screen (DISPLAY.md §1.3, off by default). */
         public final boolean fit;
         /**
-         * Ctrl↔⌘ swap for this Mac (INPUT.md §5.5): null follows XDesk's global input setting, true swaps, false
+         * Ctrl↔⌘ swap for this Mac (INPUT.md §5.5): null follows xdesx's global input setting, true swaps, false
          * sends Ctrl as Ctrl.
          */
         public final Boolean translateOverride;
@@ -124,7 +124,7 @@ public final class MacStore {
         public final Boolean phoneImeOverride;
         /**
          * What the Mac's last signed address list (SillWire.MAC_INFO) said: where it can be reached, in its own
-         * order. Empty before the first list and for a saved Mac from before XDesk read one.
+         * order. Empty before the first list and for a saved Mac from before xdesx read one.
          */
         final List<Address> advertised;
         /** When the Mac issued that list, in seconds since the epoch; 0 when none was taken. */
@@ -313,7 +313,7 @@ public final class MacStore {
             JSONArray a = new JSONArray(prefs(c).getString(KEY, "[]"));
             for (int i = 0; i < a.length(); i++) out.add(Mac.of(a.getJSONObject(i), translate, phoneIme));
         } catch (JSONException e) {
-            android.util.Log.w("XDeskMac", "saved Macs unreadable", e);
+            android.util.Log.w("XdesxMac", "saved Macs unreadable", e);
         }
         return out;
     }
@@ -450,7 +450,7 @@ public final class MacStore {
     private static final String STREAM = "stream_";
 
     /**
-     * What this XDesk keeps per Mac for its stream. Only `fpsCap`, `sound` and `muted` are this device's own
+     * What this xdesx keeps per Mac for its stream. Only `fpsCap`, `sound` and `muted` are this device's own
      * settings; the Mac's (quality, resolution, frame rate limit, ...) are the Mac's to keep, and `host` is just the
      * last state it sent, so the settings page has something to show while the Mac is not connected. Kept beside
      * the list of Macs, not in it: the Mac's state comes in from the connection's thread at any time.
@@ -503,7 +503,7 @@ public final class MacStore {
         saveStream(c, id, new Stream(fpsCap, sound, muted, stream(c, id).autoQuality, stream(c, id).host));
     }
 
-    /** The auto quality switch (AutoQuality): this device's own, so it only changes what XDesk does. */
+    /** The auto quality switch (AutoQuality): this device's own, so it only changes what xdesx does. */
     public static synchronized void setAutoQuality(Context c, String id, boolean autoQuality) {
         Stream now = stream(c, id);
         saveStream(c, id, new Stream(now.fpsCap, now.sound, now.muted, autoQuality, now.host));

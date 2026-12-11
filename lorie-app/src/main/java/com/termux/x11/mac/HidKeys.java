@@ -1,6 +1,6 @@
 package com.termux.x11.mac;
 
-/** Linux key codes (what XDesk's inputs carry) to USB HID keyboard usages (what Sill's key event takes). */
+/** Linux key codes (what xdesx's inputs carry) to USB HID keyboard usages (what Sill's key event takes). */
 public final class HidKeys {
     public static final int LEFT_CTRL = 0xe0, LEFT_SHIFT = 0xe1, LEFT_ALT = 0xe2, LEFT_GUI = 0xe3;
     public static final int RIGHT_CTRL = 0xe4, RIGHT_SHIFT = 0xe5, RIGHT_ALT = 0xe6, RIGHT_GUI = 0xe7;

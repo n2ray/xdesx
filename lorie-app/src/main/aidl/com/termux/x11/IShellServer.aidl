@@ -2,7 +2,7 @@ package com.termux.x11;
 
 import com.termux.x11.IInjector;
 
-/** The process XDesk starts by itself through wireless debugging, see ShellServer. */
+/** The process xdesx starts by itself through wireless debugging, see ShellServer. */
 interface IShellServer {
     /** The APK install this process was started from. Ids stay fixed: a newer app must be able to ask an older server. */
     int version() = 1;

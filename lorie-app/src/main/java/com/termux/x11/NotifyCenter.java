@@ -30,7 +30,7 @@ import java.util.Map;
  * names and events only (NOTIFY.md §6). Main thread.
  */
 final class NotifyCenter {
-    private static final String TAG = "XDeskNotify";
+    private static final String TAG = "XdesxNotify";
     /** Per-app modes, NOTIFY.md §6: banners and the centre, the centre only, or not shown at all. */
     static final int APP_NORMAL = 0, APP_CENTER = 1, APP_HIDDEN = 2;
     /** What a banner may say, NOTIFY.md §6: everything, the app name only, or no banners. */
@@ -132,7 +132,7 @@ final class NotifyCenter {
         for (Runnable r : new ArrayList<>(listeners)) r.run();
     }
 
-    /** Whether the system's notification access is granted to XDesk. Granted is not bound: see connected(). */
+    /** Whether the system's notification access is granted to xdesx. Granted is not bound: see connected(). */
     static boolean accessGranted(Context c) {
         try {
             NotificationManager nm = c.getSystemService(NotificationManager.class);
@@ -174,7 +174,7 @@ final class NotifyCenter {
         boolean own = context.getPackageName().equals(pkg);
         boolean shows = NotifyFilter.shows(p.ongoing, p.call, p.silent, own) && appMode(pkg) != APP_HIDDEN;
         if (!shows) {
-            // XDesk's own (its service's) is not one the user would miss: not counted as hidden
+            // xdesx's own (its service's) is not one the user would miss: not counted as hidden
             boolean counted = !own && hiddenKeys.add(key);
             suppressed.remove(key);
             if (old != null) {
@@ -683,8 +683,8 @@ final class NotifyCenter {
     }
 
     /**
-     * Asks the system to bind the listener again (NOTIFY.md §2.1). After XDesk's process went, HyperOS refuses the
-     * system's own rebind unless XDesk may start itself; asked while XDesk runs, it may let it through. At most every
+     * Asks the system to bind the listener again (NOTIFY.md §2.1). After xdesx's process went, HyperOS refuses the
+     * system's own rebind unless xdesx may start itself; asked while xdesx runs, it may let it through. At most every
      * few seconds.
      */
     static void requestRebind(Context c) {
@@ -701,10 +701,10 @@ final class NotifyCenter {
     }
 
     /**
-     * XDesk came to the front, the external screen came, the panel opened: rebind if granted but not bound.
+     * xdesx came to the front, the external screen came, the panel opened: rebind if granted but not bound.
      * requestRebind only wakes a listener that unbound itself (requestUnbind), so it does nothing for one the system
-     * never bound — measured on HyperOS 3, 2026-11-18. If it is still not bound after TOGGLE_AFTER_MS, XDesk turns its
-     * own listener component off and on (toggleComponent), which makes the system bind it again, now while XDesk runs.
+     * never bound — measured on HyperOS 3, 2026-11-18. If it is still not bound after TOGGLE_AFTER_MS, xdesx turns its
+     * own listener component off and on (toggleComponent), which makes the system bind it again, now while xdesx runs.
      */
     void rebindIfNeeded() {
         if (service != null || !accessGranted(context)) return;
@@ -740,7 +740,7 @@ final class NotifyCenter {
     }
 
     /**
-     * Where the user lets XDesk start itself, which HyperOS wants before it binds the listener again: MIUI's own page,
+     * Where the user lets xdesx start itself, which HyperOS wants before it binds the listener again: MIUI's own page,
      * else the app's details.
      */
     static void openAutostartSettings(Context c) {

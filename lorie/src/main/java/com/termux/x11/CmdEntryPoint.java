@@ -42,13 +42,13 @@ public class CmdEntryPoint extends ICmdEntryInterface.Stub {
     /**
      * Delays for the broadcasts that say the X server is here when nothing knocks on its port: immediate, then a
      * few with backoff. The server then waits to be knocked on, which is how the app asks for it (see
-     * LorieView.requestConnection); broadcasting for its whole life woke XDesk every second with no window open.
+     * LorieView.requestConnection); broadcasting for its whole life woke xdesx every second with no window open.
      */
     private static final long[] ANNOUNCE_DELAY_MS = {1000, 3000, 10000};
     private final Intent intent = createIntent();
     private boolean broadcastPending;
     private int announcesLeft;
-    /** XDesk's uid, the only process allowed to call this Binder. */
+    /** xdesx's uid, the only process allowed to call this Binder. */
     private static int appUid = -2;
 
     /**
@@ -174,7 +174,7 @@ public class CmdEntryPoint extends ICmdEntryInterface.Stub {
             handler.postDelayed(this::announce, ANNOUNCE_DELAY_MS[next]);
     }
 
-    /** The only process that may use this Binder is XDesk itself (or this process); -1 when the package cannot be asked. */
+    /** The only process that may use this Binder is xdesx itself (or this process); -1 when the package cannot be asked. */
     private static int appUid() {
         if (appUid == -2) {
             try {
@@ -182,7 +182,7 @@ public class CmdEntryPoint extends ICmdEntryInterface.Stub {
             } catch (Exception e) {
                 // Not known here: as before this check, every caller is let through (a desktop that cannot connect
                 // is worse than the check it would have given)
-                Log.e("CmdEntryPoint", "Cannot tell XDesk's uid, not checking Binder callers", e);
+                Log.e("CmdEntryPoint", "Cannot tell xdesx's uid, not checking Binder callers", e);
                 appUid = -1;
             }
         }
@@ -192,13 +192,13 @@ public class CmdEntryPoint extends ICmdEntryInterface.Stub {
     @Override public boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws RemoteException {
         int uid = appUid();
         if (uid != -1 && Binder.getCallingUid() != uid && Binder.getCallingUid() != android.os.Process.myUid())
-            throw new SecurityException("not XDesk");
+            throw new SecurityException("not xdesx");
         return super.onTransact(code, data, reply, flags);
     }
 
     private static LocalSocket openXdesx(String id) throws IOException {
         if (Binder.getCallingUid() != appUid() || id == null || !id.matches("[a-f0-9]{32}"))
-            throw new SecurityException("invalid XDesX window");
+            throw new SecurityException("invalid Xdesx window");
         LocalSocket socket = new LocalSocket();
         try {
             socket.connect(new LocalSocketAddress(System.getenv("TMPDIR") + "/xdesx-" + id,
@@ -251,7 +251,7 @@ public class CmdEntryPoint extends ICmdEntryInterface.Stub {
 
     /** The desktop's sound (AudioSocket): PulseAudio's socket in Termux's private directory, which the app cannot reach. */
     @Override public ParcelFileDescriptor getAudioConnection() {
-        String path = System.getenv("XDESK_AUDIO_SOCKET");
+        String path = System.getenv("XDESX_AUDIO_SOCKET");
         if (path == null) return null;
         try {
             return AudioSocket.open(path);
@@ -259,7 +259,7 @@ public class CmdEntryPoint extends ICmdEntryInterface.Stub {
             return null;
         }
     }
-    // XDesk: Linux programs as apps, see XWindows. Binder threads.
+    // xdesx: Linux programs as apps, see XWindows. Binder threads.
     @Override public ParcelFileDescriptor getAppCatalog() { return XWindows.catalog(); }
     @Override public String launchApp(String key, String startupId) { return XWindows.launch(key, startupId); }
     @Override public boolean isDescendant(int pid, int ancestor) { return XWindows.isDescendant(pid, ancestor); }
@@ -270,7 +270,7 @@ public class CmdEntryPoint extends ICmdEntryInterface.Stub {
     @Override public String launchStatus(int pid) { return XWindows.launchStatus(pid); }
 
     /**
-     * This build's code: the app compares the X server's with its own. An X server started before XDesk
+     * This build's code: the app compares the X server's with its own. An X server started before xdesx
      * was updated keeps running the old APK's code, which does not work with the new app (a black desktop).
      */
     public static String buildId() { return BuildConfig.VERSION_NAME + " " + BuildConfig.COMMIT; }

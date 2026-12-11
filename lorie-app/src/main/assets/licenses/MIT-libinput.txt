@@ -1,5 +1,5 @@
 libinput (https://gitlab.freedesktop.org/libinput/libinput), src/evdev-mt-touchpad-gestures.c and
-src/libinput-private.h: XDesk's touchpad takes its two-finger scroll/pinch rules and scroll axis lock from them
+src/libinput-private.h: xdesx's touchpad takes its two-finger scroll/pinch rules and scroll axis lock from them
 (input-core: Touchpad, ScrollAxisLock).
 
 Copyright © 2015 Red Hat, Inc.

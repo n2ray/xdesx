@@ -30,15 +30,15 @@ import java.util.concurrent.Executors;
  * SRP proof is checked), asks for one virtual display of the given size and negotiates the media with keys made
  * for this connection; AvcReceiver takes the authenticated RTP.
  *
- * The connection is the user's: it lasts from their connect until they disconnect (or XDesk ends, or the network
+ * The connection is the user's: it lasts from their connect until they disconnect (or xdesx ends, or the network
  * drops), whatever is on the screen meanwhile. The picture is separate: a screen showing the Mac attaches a Surface
  * (a hardware decoder is made for it, starting at the next IDR, which it asks the Mac for); taken off the screen it
  * detaches and releases the video decoder while audio continues. MacMediaPort routes the fixed audio and video ports by source address.
  *
- * Ported from the tested prototype (n2ray/xdesk-mac-screen-sharing 2abc482, phone-probe/Viewer.java).
+ * Ported from the tested prototype (n2ray/xdesx-mac-screen-sharing 2abc482, phone-probe/Viewer.java).
  */
 public final class ScreenShareSession {
-    public static final String TAG = "XDeskScreenShare";
+    public static final String TAG = "XdesxScreenShare";
 
     /** The connection's life, for the app (ScreenShareSource). On the UI thread. */
     public interface Listener {
@@ -121,7 +121,7 @@ public final class ScreenShareSession {
     private final ArrayList<Double> pipeline = new ArrayList<>();
     private final ArrayList<Double> ages = new ArrayList<>();
 
-    // --- the codec (n2ray/xdesk-mac-screen-sharing de55ac3, CLAUDE-HEVC-HANDOFF.md) ---
+    // --- the codec (n2ray/xdesx-mac-screen-sharing de55ac3, CLAUDE-HEVC-HANDOFF.md) ---
     /**
      * Test only, set by the shell's debug broadcast (BuiltinLinux, cmd ss-codec): "avc" as a phone without an HEVC
      * decoder, "hevc-config-fail" the HEVC decoder failing to configure, "hevc-no-output" no HEVC picture coming.

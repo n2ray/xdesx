@@ -4,7 +4,7 @@ import android.os.Build;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import com.termux.x11.input.InputStub;
-import io.github.n2ray.xdesk.input.Caps;
+import io.github.n2ray.xdesx.input.Caps;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
@@ -154,7 +154,7 @@ final class DesktopInput implements InputSink {
             // Diagnostic samples of the configured map, never the user's keystrokes.
             android.view.KeyCharacterMap map=d.getKeyCharacterMap();
             int alt=KeyEvent.META_ALT_ON | KeyEvent.META_ALT_RIGHT_ON;
-            android.util.Log.i("XDesX","keyboard layout id="+id+" AltGr(Q,E)="+
+            android.util.Log.i("Xdesx","keyboard layout id="+id+" AltGr(Q,E)="+
                     map.get(KeyEvent.KEYCODE_Q,alt)+","+map.get(KeyEvent.KEYCODE_E,alt));
         }
     }

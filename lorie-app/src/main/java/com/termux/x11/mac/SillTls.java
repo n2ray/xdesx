@@ -1,7 +1,7 @@
 /*
  * Derived from Sall (https://github.com/n2ray/sall, SillConnection.java), the Android client of Sill
  * (https://github.com/Saffsanity/sill). Copyright 2026 Noah Saffer. Licensed under the Apache License, Version 2.0.
- * Modified for XDesk.
+ * Modified for xdesx.
  */
 package com.termux.x11.mac;
 
@@ -37,13 +37,13 @@ import javax.net.ssl.X509TrustManager;
 
 /**
  * One TLS 1.3 connection to a Sill host. The Mac proves who it is by its key, pinned after pairing (the SHA-256
- * of its public key); XDesk proves who it is by its own key in the Android key store, which the Mac learned at
+ * of its public key); xdesx proves who it is by its own key in the Android key store, which the Mac learned at
  * pairing. "sill/1" is a session, "sill-pair/1" the one-message pairing exchange.
  */
 final class SillTls implements Closeable {
     static final String SESSION = "sill/1", PAIRING = "sill-pair/1";
-    private static final String TAG = "XDeskMac";
-    private static final String ALIAS = "xdesk-sill-identity";
+    private static final String TAG = "XdesxMac";
+    private static final String ALIAS = "xdesx-sill-identity";
 
     private final SSLSocket socket;
     final DataInputStream in;
@@ -224,7 +224,7 @@ final class SillTls implements Closeable {
 
     /**
      * Kind 19 "ask", the home door's protocol: pair me now if you can, else show me your code. The remote door
-     * answers "closed" without counting a try. XDesk sends no cable claim, so the Mac never pairs it outright:
+     * answers "closed" without counting a try. xdesx sends no cable claim, so the Mac never pairs it outright:
      * an ok reply is not a real answer, and neither is a reason that is empty or absurdly long (as Sall checks).
      */
     Asked ask(String deviceName, String model) throws Exception {
@@ -298,7 +298,7 @@ final class SillTls implements Closeable {
         socket.setSoTimeout(ms);
     }
 
-    /** Closing TLS writes a close_notify: never on the UI thread (NetworkOnMainThreadException crashed XDesk on 断开). */
+    /** Closing TLS writes a close_notify: never on the UI thread (NetworkOnMainThreadException crashed xdesx on 断开). */
     @Override public void close() {
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
             new Thread(this::closeNow, "sill-close").start();

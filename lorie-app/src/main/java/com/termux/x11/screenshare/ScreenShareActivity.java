@@ -20,7 +20,7 @@ import com.termux.x11.app.R;
 
 /**
  * A connected Mac's screen (macOS Screen Sharing), full screen on the display it was started on: the Mac's H.264,
- * decoded by the phone's hardware into this SurfaceView. It only shows the picture: the connection (and XDesk's
+ * decoded by the phone's hardware into this SurfaceView. It only shows the picture: the connection (and xdesx's
  * input to it, ScreenShareInput) belongs to ScreenShareSession and outlives this screen, so taking the Mac off the
  * screen to use a Linux or Android app and coming back keeps the Mac connected. Ends itself when the connection
  * ends.
@@ -40,11 +40,11 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
     private SurfaceView view;
     private com.termux.x11.ScreenShareInput desktopInput;
     /** The picture's gestures: the phone's own logic, one implementation with its desktop (PictureTouch). */
-    private io.github.n2ray.xdesk.input.PictureTouch picture;
-    private io.github.n2ray.xdesk.input.Tuning pictureTuning;
-    private final io.github.n2ray.xdesk.input.Touches touches = new io.github.n2ray.xdesk.input.Touches();
+    private io.github.n2ray.xdesx.input.PictureTouch picture;
+    private io.github.n2ray.xdesx.input.Tuning pictureTuning;
+    private final io.github.n2ray.xdesx.input.Touches touches = new io.github.n2ray.xdesx.input.Touches();
     private android.view.View surface;
-    private final java.util.Map<Integer, io.github.n2ray.xdesk.input.MouseButtons> mice = new java.util.HashMap<>();
+    private final java.util.Map<Integer, io.github.n2ray.xdesx.input.MouseButtons> mice = new java.util.HashMap<>();
     private final int[] pictureOrigin=new int[2];
 
     // X gives coordinates in this virtual display. Use the same Mac input session as HDMI.
@@ -79,7 +79,7 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
                 a.desktopInput.button(b, down);
             } else if (down) {
                 a.desktopInput.scrollFine(b == 4 ? -1 : b == 5 ? 1 : 0,
-                        b == 6 ? -1 : b == 7 ? 1 : 0, io.github.n2ray.xdesk.input.Input.WHEEL);
+                        b == 6 ? -1 : b == 7 ? 1 : 0, io.github.n2ray.xdesx.input.Input.WHEEL);
             }
         });
         return true;
@@ -278,7 +278,7 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
             if (y != 0) a.padButtons |= bit; else a.padButtons &= ~bit;
             a.desktopInput.button((int)x, y != 0);
         }
-        if (op == 3) a.desktopInput.scrollFine(y,x,io.github.n2ray.xdesk.input.Input.WHEEL);
+        if (op == 3) a.desktopInput.scrollFine(y,x,io.github.n2ray.xdesx.input.Input.WHEEL);
         return true;
     }
 
@@ -311,7 +311,7 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         }
     }
 
-    /** The pointer is the finger's now: the arrow XDesk drew for the phone's own pointer goes. */
+    /** The pointer is the finger's now: the arrow xdesx drew for the phone's own pointer goes. */
     private void hidePhonePointer() {
         if (!phonePointer) return;
         phonePointer = false;
@@ -338,18 +338,18 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         view.getLocationOnScreen(pictureOrigin);
         int action=e.getActionMasked();
         if (!e.isFromSource(android.view.InputDevice.SOURCE_MOUSE)) {
-            // A finger that lands off the picture is XDesk's, and does nothing: half a gesture must not reach the Mac
+            // A finger that lands off the picture is xdesx's, and does nothing: half a gesture must not reach the Mac
             return action == android.view.MotionEvent.ACTION_DOWN && !onPicture(e);
         }
         float x=(e.getRawX()-pictureOrigin[0])/Math.max(1,view.getWidth()-1), y=(e.getRawY()-pictureOrigin[1])/Math.max(1,view.getHeight()-1);
         boolean inside=x>=0 && x<=1 && y>=0 && y<=1;
         int device = e.getDeviceId();
-        io.github.n2ray.xdesk.input.MouseButtons buttons = mice.get(device);
+        io.github.n2ray.xdesx.input.MouseButtons buttons = mice.get(device);
         if (!inside && (buttons == null || !buttons.holding()) && action!=android.view.MotionEvent.ACTION_UP
                 && action!=android.view.MotionEvent.ACTION_CANCEL) return true;
         desktopInput.moveToFraction(x,y);
         if (buttons == null) {
-            buttons = new io.github.n2ray.xdesk.input.MouseButtons();
+            buttons = new io.github.n2ray.xdesx.input.MouseButtons();
             mice.put(device, buttons);
         }
         buttons.event(action,e.getActionButton(),e.getButtonState(),
@@ -405,7 +405,7 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         return a != null && hostId.equals(a.hostId) && !a.isFinishing();
     }
 
-    /** Where XDesk's pointer is on this Mac's screen, in its pixels (ScreenShareInput). Any thread. */
+    /** Where xdesx's pointer is on this Mac's screen, in its pixels (ScreenShareInput). Any thread. */
     public static void pointerAt(String hostId, int x, int y, boolean dragging) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             new Handler(Looper.getMainLooper()).post(() -> pointerAt(hostId, x, y, dragging));
@@ -667,12 +667,12 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         frame.addView(surface, new FrameLayout.LayoutParams(1, 1, Gravity.CENTER));
         if (desktopInput != null) {
             pictureTuning = com.termux.x11.MotionTouches.tuning(view);
-            picture = new io.github.n2ray.xdesk.input.PictureTouch(pictureTuning,
-                    com.termux.x11.MotionTouches.scheduler(view), new io.github.n2ray.xdesk.input.PictureTouch.Sink() {
+            picture = new io.github.n2ray.xdesx.input.PictureTouch(pictureTuning,
+                    com.termux.x11.MotionTouches.scheduler(view), new io.github.n2ray.xdesx.input.PictureTouch.Sink() {
                 public void position(float x, float y) { desktopInput.moveToFraction(x, y); }
                 public void button(int button, boolean down) { desktopInput.button(button, down); }
                 public void scroll(float dy, float dx) {
-                    desktopInput.scrollFine(dy, dx, io.github.n2ray.xdesk.input.Input.WHEEL);
+                    desktopInput.scrollFine(dy, dx, io.github.n2ray.xdesx.input.Input.WHEEL);
                 }
             });
         }

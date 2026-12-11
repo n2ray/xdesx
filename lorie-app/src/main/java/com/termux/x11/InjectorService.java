@@ -24,12 +24,12 @@ import java.util.concurrent.TimeUnit;
  * - As a Shizuku user service, this is a whole process of this APK's code. It dies with the app (daemon(false) and the
  *   link-to-death below) and every grab ends with the process, so a crash cannot take the keyboard away for good.
  * - In ShellServer, the process stays because starting it again may need Wi-Fi. So everything a session holds is given
- *   back here when the session ends, and only XDesk's uid may call.
+ *   back here when the session ends, and only xdesx's uid may call.
  *
  * All input from all threads goes through one worker, in order, because InputInjector sleeps between button changes.
  */
 public class InjectorService extends IInjector.Stub {
-    private static final String TAG = "XDeskInjector";
+    private static final String TAG = "XdesxInjector";
     private static final int NO_UID = -1;
     private static final String OVER = ShellText.code(ShellText.SESSION_OVER);
     private static final long AM_TIMEOUT_MS = 10000, DUMPSYS_TIMEOUT_MS = 5000, SHUTDOWN_TIMEOUT_MS = 2000;
@@ -81,11 +81,11 @@ public class InjectorService extends IInjector.Stub {
     private volatile boolean enabled = true, watchSession, inSession;
     private volatile String packageName;
     private volatile int displayId = -1;
-    /** The pointer over apps, drawn here when XDesk asks (pointerLayer); moved with every place the injector makes. */
+    /** The pointer over apps, drawn here when xdesx asks (pointerLayer); moved with every place the injector makes. */
     private final PointerLayer pointer = new PointerLayer();
     /** The privacy cover's mute of the external screen's apps; whatever a crash left silenced goes back at once. */
     private final CoverMute coverMute = new CoverMute();
-    { new Thread(coverMute::restore, "xdesk-cover-restore").start(); }
+    { new Thread(coverMute::restore, "xdesx-cover-restore").start(); }
     private Thread sessionWatcher;
     private String ownPackage;
     private boolean linked;
@@ -270,22 +270,22 @@ public class InjectorService extends IInjector.Stub {
         injectorError = error;
     }
 
-    /** IInjector.destroy: Shizuku itself calls it when it removes the service, so it is not XDesk's alone. */
+    /** IInjector.destroy: Shizuku itself calls it when it removes the service, so it is not xdesx's alone. */
     private static final int TRANSACTION_DESTROY = 16777114;
-    /** XDesk's app id, looked up once for the Shizuku path, which is handed no uid. 0 unknown, -1 lookup failed. */
-    private static volatile int xdeskAppId;
+    /** xdesx's app id, looked up once for the Shizuku path, which is handed no uid. 0 unknown, -1 lookup failed. */
+    private static volatile int xdesxAppId;
 
     /**
-     * Whether this caller is XDesk. Only shell-user processes run this code, so the package manager must be asked;
-     * an unknown answer keeps the Shizuku path working, where Shizuku already gives the Binder to XDesk alone.
+     * Whether this caller is xdesx. Only shell-user processes run this code, so the package manager must be asked;
+     * an unknown answer keeps the Shizuku path working, where Shizuku already gives the Binder to xdesx alone.
      */
-    private static boolean isXDesk(int uid) {
+    private static boolean isxdesx(int uid) {
         int app = uid % 100000;  // UserHandle.getAppId (hidden): the uid within its user
-        if (xdeskAppId == app) return true;
-        if (xdeskAppId == -1) return true;
+        if (xdesxAppId == app) return true;
+        if (xdesxAppId == -1) return true;
         synchronized (InjectorService.class) {
-            if (xdeskAppId == app) return true;
-            if (xdeskAppId == -1) return true;
+            if (xdesxAppId == app) return true;
+            if (xdesxAppId == -1) return true;
             try {
                 Object binder = Class.forName("android.os.ServiceManager").getMethod("getService", String.class)
                     .invoke(null, "package");
@@ -295,14 +295,14 @@ public class InjectorService extends IInjector.Stub {
                 String[] pkgs = (String[]) ipm.getMethod("getPackagesForUid", int.class).invoke(pm, uid);
                 if (pkgs != null) for (String p : pkgs) {
                     if (BuildConfig.APPLICATION_ID.equals(p)) {
-                        xdeskAppId = app;
+                        xdesxAppId = app;
                         return true;
                     }
                 }
                 return false;
             } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
                 Log.w(TAG, "no package for the caller", e);
-                xdeskAppId = -1;
+                xdesxAppId = -1;
                 return true;
             }
         }
@@ -311,10 +311,10 @@ public class InjectorService extends IInjector.Stub {
     @Override public boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws RemoteException {
         int caller = Binder.getCallingUid();
         if (onlyUid != NO_UID) {
-            if (caller != onlyUid) throw new SecurityException("not XDesk");
-        } else if (code != TRANSACTION_DESTROY && !isXDesk(caller)) {
+            if (caller != onlyUid) throw new SecurityException("not xdesx");
+        } else if (code != TRANSACTION_DESTROY && !isxdesx(caller)) {
             // Defence in depth: Shizuku decides who gets the Binder, but nothing else may use it either
-            throw new SecurityException("not XDesk");
+            throw new SecurityException("not xdesx");
         }
         return super.onTransact(code, data, reply, flags);
     }
@@ -518,7 +518,7 @@ public class InjectorService extends IInjector.Stub {
     }
 
     /**
-     * Backup for daemon(false) and for XDesk being killed without onTaskRemoved: whatever happens to the app, nothing
+     * Backup for daemon(false) and for xdesx being killed without onTaskRemoved: whatever happens to the app, nothing
      * stays grabbed, routed or stranded on the external display. Grabs end with this process. Shizuku may kill it first,
      * so this is best effort. In ShellServer the process stays, and shutdown gives the grabs back. A session that is
      * already over has nothing left to do there, and must not touch the sound route of the next one.
@@ -746,7 +746,7 @@ public class InjectorService extends IInjector.Stub {
 
     @Override public void phoneTouched() {
         if (gameMode) {
-            // GAMING.md: touching the phone leaves game passthrough; the keys and mouse are XDesk's again, and the
+            // GAMING.md: touching the phone leaves game passthrough; the keys and mouse are xdesx's again, and the
             // next key brings the focus back to the external display, as after any touch on the phone
             game(false, true);
             post(() -> focusStale = true);
@@ -1106,7 +1106,7 @@ public class InjectorService extends IInjector.Stub {
     }
 
     @Override public boolean routeXdesxReceiver(int id) {
-        return routeXdesxDesktop(id);
+        return routeXdesxdesxtop(id);
     }
 
     // A window session borrows the desktop's descriptor routes. Keep one owner for restoration.
@@ -1161,7 +1161,7 @@ public class InjectorService extends IInjector.Stub {
         }
     }
 
-    @Override public boolean routeXdesxDesktop(int id) {
+    @Override public boolean routeXdesxdesxtop(int id) {
         synchronized(appDisplays) {
             if(sessionOver || xdesxFullscreenWindow>=0) return false;
             if(desktopDevices!=null && desktopTarget!=id) closeDesktopRoute();
@@ -1762,7 +1762,7 @@ public class InjectorService extends IInjector.Stub {
 
     /** Where a notification's activity landed (NOTIFY.md §5): the package in front on the display, best effort. */
     @Override public String topPackage(int displayId) {
-        // ownPackage comes with configure/attach; before that there is nothing to look for XDesk among
+        // ownPackage comes with configure/attach; before that there is nothing to look for xdesx among
         return ownPackage != null ? TaskMover.topPackage(displayId, ownPackage) : null;
     }
 
@@ -1810,7 +1810,7 @@ public class InjectorService extends IInjector.Stub {
                 }
             }
             return exec(5000,"/system/bin/am","force-stop","--user",String.valueOf(user),pkg)[0]==null?0:-1;
-        } catch(ReflectiveOperationException | RuntimeException e){Log.w("XDesX","check open tasks",e);return -1;}
+        } catch(ReflectiveOperationException | RuntimeException e){Log.w("Xdesx","check open tasks",e);return -1;}
     }
 
     @Override public boolean selectDesktopIme(String id) {
@@ -1906,7 +1906,7 @@ public class InjectorService extends IInjector.Stub {
                     return;
                 }
             }
-        }, "xdesk-session-watch");
+        }, "xdesx-session-watch");
         sessionWatcher.setDaemon(true);
         sessionWatcher.start();
     }
@@ -1979,7 +1979,7 @@ public class InjectorService extends IInjector.Stub {
         new Thread(() -> {
             if (on && d >= 0 && own != null) coverMute.mute(TaskMover.packagesOn(d, own));
             else coverMute.restore();
-        }, "xdesk-cover-mute").start();
+        }, "xdesx-cover-mute").start();
     }
 
     @Override public void pointerAt(int x, int y) {

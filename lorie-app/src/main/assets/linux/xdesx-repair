@@ -1,0 +1,34 @@
+#!/bin/sh
+# xdesx's built-in Linux: finish whatever dpkg was doing when the app was killed (the app writes this file into the
+# system and runs it as root before an install and before every start). A dpkg cut in the middle of configuring
+# packages leaves half-configured packages and a journal in /var/lib/dpkg/updates; nothing else in the system ever
+# repairs that, so an interrupted update used to mean a system that could not install anything again.
+#
+# Quiet and fast when there is nothing to do (one dpkg --audit), which is what makes it affordable at every start.
+export DEBIAN_FRONTEND=noninteractive
+MARK=/var/lib/xdesx/installing
+opts="-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
+
+audit=$(dpkg --audit 2>&1)
+if [ -z "$audit" ] && [ ! -e "$MARK" ] && ! ls /var/lib/dpkg/updates/0* >/dev/null 2>&1; then
+    exit 0
+fi
+
+echo "xdesx-repair: finishing an interrupted package operation"
+[ -n "$audit" ] && printf '%s\n' "$audit"
+# A lock left by a killed dpkg is an flock and goes with the process; anything else waits here briefly
+if ! dpkg --configure -a $opts; then
+    echo "xdesx-repair: dpkg --configure -a failed"
+    exit 1
+fi
+# Dependencies of whatever was half-unpacked, without touching the installed set otherwise
+apt-get -y -f install $opts >/dev/null 2>&1
+rm -f "$MARK"
+left=$(dpkg --audit 2>&1)
+if [ -n "$left" ]; then
+    echo "xdesx-repair: still not clean"
+    printf '%s\n' "$left"
+    exit 1
+fi
+echo "xdesx-repair: clean"
+exit 0

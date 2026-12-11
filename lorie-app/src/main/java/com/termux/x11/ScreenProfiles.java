@@ -8,12 +8,12 @@ import android.view.Display;
 import org.lsposed.hiddenapibypass.HiddenApiBypass;
 
 /**
- * What XDesk remembers per screen, DISPLAY.md §11, keyed by the screen's identity (§5.2): a cable-connected screen by
+ * What xdesx remembers per screen, DISPLAY.md §11, keyed by the screen's identity (§5.2): a cable-connected screen by
  * its uniqueId, a receiver by its own id, a browser by its id, the car as one (its display id changes every time).
  * Phase 1 keeps the kind (the distance factor of b), the size u and the clarity tier. Main thread.
  */
 final class ScreenProfiles {
-    private static final String TAG = "XDeskScreens";
+    private static final String TAG = "XdesxScreens";
     static final String CAR = "car";
     /** §4.2; only remembered for now. */
     static final int CLARITY_NATIVE = 0, CLARITY_BALANCED = 1, CLARITY_SAVER = 2;
@@ -66,7 +66,7 @@ final class ScreenProfiles {
         return "web:" + id;
     }
 
-    /** The key of display d as XDesk uses it: the car, the wireless display (its receiver) or a wired screen. */
+    /** The key of display d as xdesx uses it: the car, the wireless display (its receiver) or a wired screen. */
     static String keyOf(Context c, Display d) {
         if (TargetDisplay.isCar(d)) return CAR;
         return wiredKey(d);

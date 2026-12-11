@@ -20,14 +20,14 @@ import io.github.muntashirakon.adb.android.AdbMdns;
 /**
  * Finds the pairing port while the user is in Settings, where the pairing dialog closes if they leave. So the guidance
  * and a field for the code are in a notification. The same idea as Shizuku's AdbPairingService, written again here. HyperOS
- * users have seen that field fail, so XDesk's activation page has one too.
+ * users have seen that field fail, so xdesx's activation page has one too.
  *
  * A short service, which lasts about 3 minutes and must stop in onTimeout or the app gets an ANR. Before Android 14 the
  * type means nothing and there is no onTimeout, so it keeps the same limit itself.
  */
 public final class PairingService extends Service {
-    private static final String TAG = "XDeskShell";
-    static final String CHANNEL = "xdesk_pairing";
+    private static final String TAG = "XdesxShell";
+    static final String CHANNEL = "xdesx_pairing";
     private static final int NOTIFICATION = 7301, RESULT_NOTIFICATION = 7302;
     private static final String ACTION_START = "start", ACTION_REPLY = "reply", ACTION_STOP = "stop";
     private static final String EXTRA_PORT = "port", REMOTE_INPUT_CODE = "code";

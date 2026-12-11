@@ -16,7 +16,7 @@ import android.os.SystemClock;
  *
  * A whole desktop (XFCE, a Mac's screen) has things of its own at that edge, a panel, the Mac's Dock that shows itself
  * when the pointer reaches the edge: there the push is DESKTOP_DWELL_MS and DESKTOP_PUSH, long after the Mac's Dock
- * has come, so a touch of the edge is the Mac's and a push kept up is XDesk's.
+ * has come, so a touch of the edge is the Mac's and a push kept up is xdesx's.
  *
  * The one implementation of the rule: the injector reports the pointer's moves over an Android app (from its own
  * process), the shell's own surfaces do it for the moves they send.

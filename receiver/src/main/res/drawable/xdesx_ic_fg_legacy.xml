@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- xdesx_ic_fg seen through the 72x72 safe zone of its 108x108 canvas, so the mark fills a legacy icon the same way -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="72" android:viewportHeight="72">
+    <group android:translateX="-18" android:translateY="-18">
+        <path android:pathData="M36,36L44.6,44.6M63.4,63.4L72,72"
+            android:strokeColor="#FFFFFF" android:strokeWidth="11" android:strokeLineCap="round" />
+        <path android:pathData="M72,36L36,72"
+            android:strokeColor="#3D7EF5" android:strokeWidth="11" android:strokeLineCap="round" />
+    </group>
+</vector>

@@ -1,0 +1,540 @@
+package io.github.n2ray.xdesx.receiver;
+
+import android.os.SystemClock;
+import android.util.Log;
+
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.EOFException;
+import java.io.FilterInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.Socket;
+import java.net.SocketTimeoutException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Arrays;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
+
+/** One connection from a phone, see PROTOCOL.md. Its thread reads; a second one sends PINGs and replies. */
+final class Session extends Thread implements Video.Listener {
+    // WELCOME status
+    static final int OK = 0, PAIR = 1, BUSY = 2, VERSION = 3, REFUSED = 4, CHALLENGE = 5;
+    private static final int PROTOCOL = 2, NONCE_LENGTH = 64;
+    // Message types
+    static final int VIDEO_FORMAT = 1, VIDEO_FRAME = 2, AUDIO_FORMAT = 3, AUDIO_DATA = 4, PING = 5, BYE = 6,
+            SIZE = 7, KEY_FRAME = 8, CLIPBOARD = 12, INPUT_MODE = 14, IME_AREA = 15, FEATURES = 18, TOUCH_MODE = 35,
+            FILE_START = 29, FILE_DATA = 30, FILE_END = 31;
+    /** A Mac picture passed through the phone as the Mac sent it: its cursor, which is not in the picture (PROTOCOL.md) */
+    static final int CURSOR_SHAPE = 16, CURSOR_POSITION = 17, MAX_CURSOR = 1 << 20;
+    /** SETTINGS (type 19): the phone's input settings as UTF-8 JSON, every field optional (INPUT.md §12). */
+    static final int SETTINGS = 19;
+    /** The passthrough codec: a VIDEO_FORMAT with it means the cursor is drawn here, not in the picture. */
+    static final int CODEC_H265 = 0x68323635;
+    /** Codecs bit 2, with bit 1: VIDEO_FORMAT may switch to H.265 and back during a stream, and the cursor messages are drawn */
+    private static final int PASSTHROUGH = 0x04;
+    /** Codecs bit 7: this receiver sends input as the web display does, and takes the clipboard and files. Bit 6 with
+     *  it: not a computer, the phone connects here only when chosen and a computer's cable does not take the stream */
+    private static final int SENDS_INPUT = 0x80, NOT_COMPUTER = 0x40, MAX_CLIPBOARD = 256 * 1024;
+    private static final int MAX_STRING = 1024, MAX_PAYLOAD = 16 << 20;
+    private static final byte[] MAGIC = { 'X', 'D', 'S', 'K' };
+    // Each is for all of that step, however slowly the bytes come
+    private static final int HELLO_TIMEOUT_MS = 10_000;
+    // There are no PINGs before OK; this long for the user to type the code
+    private static final int CODE_TIMEOUT_MS = 120_000;
+    private static final int PING_AFTER_MS = 2_000, LOST_AFTER_MS = 6_000;
+    private static final long KEY_FRAME_EVERY_MS = 1_000;
+
+    private final Receiver r;
+    private final Socket socket;
+    private final String ip;
+    // When the handshake step must be done; 0 when streaming
+    private volatile long deadline;
+    private boolean holdsSlot = true, guessed;
+    private boolean pairing;
+    private DataInputStream in;
+    private OutputStream out;
+    private final ReentrantLock writeLock = new ReentrantLock();
+    private final LinkedBlockingQueue<byte[]> outbox = new LinkedBlockingQueue<>();
+    private volatile long lastSent;
+    private volatile boolean streaming, closed;
+    private long lastKeyRequest = -KEY_FRAME_EVERY_MS;
+    volatile String phoneId = "", phoneName = "";
+    // Holds a valid token or has entered the code
+    volatile boolean authenticated;
+    // Said in WELCOME: this device works the phone
+    private volatile boolean control;
+
+    Session(Receiver r, Socket socket, String ip) {
+        super("session");
+        this.r = r;
+        this.socket = socket;
+        this.ip = ip;
+    }
+
+    /** Sets the socket's timeout to what is left of the deadline before each read. */
+    private final class Timed extends FilterInputStream {
+        Timed(InputStream in) {
+            super(in);
+        }
+
+        private void beforeRead() throws IOException {
+            long at = deadline;
+            if (at == 0) return;
+            long left = at - SystemClock.elapsedRealtime();
+            if (left <= 0) throw new SocketTimeoutException("handshake took too long");
+            socket.setSoTimeout((int) left);
+        }
+
+        @Override
+        public int read() throws IOException {
+            beforeRead();
+            return super.read();
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            beforeRead();
+            return super.read(b, off, len);
+        }
+    }
+
+    private void leaveUnpaired() {
+        if (holdsSlot) r.leaveUnpaired(ip);
+        holdsSlot = false;
+    }
+
+    @Override
+    public void run() {
+        try {
+            socket.setTcpNoDelay(true);
+            deadline = SystemClock.elapsedRealtime() + HELLO_TIMEOUT_MS;
+            in = new DataInputStream(new BufferedInputStream(new Timed(socket.getInputStream()), 1 << 16));
+            out = new BufferedOutputStream(socket.getOutputStream(), 1 << 12);
+            if (handshake()) stream();
+        } catch (IOException e) {
+            if (!closed) Log.i(MainActivity.TAG, "connection ended: " + e);
+        } finally {
+            // Waited for a code and gave none: holds the screen, so it counts as a wrong one. Not if it was closed here
+            if (pairing && !guessed && !closed) r.failed(ip);
+            closed = true;
+            Receiver.closeQuietly(socket);
+            leaveUnpaired();
+            r.ended(this);
+        }
+    }
+
+    private boolean handshake() throws IOException {
+        byte[] magic = new byte[4];
+        in.readFully(magic);
+        if (!Arrays.equals(magic, MAGIC)) {
+            Log.i(MainActivity.TAG, "not an xdesx phone");
+            return false;
+        }
+        // Answered before reading on: a later version's HELLO may go on differently
+        if (in.readUnsignedByte() != PROTOCOL) {
+            welcome(VERSION, null);
+            return false;
+        }
+        phoneId = readString();
+        phoneName = readString();
+        String phoneNonce = readString();
+        if (phoneNonce.length() != NONCE_LENGTH) throw new IOException("bad nonce");
+        // The phone only answers for the token once this side has shown it has it too
+        String receiverId = r.store.id(), nonce = Store.randomHex(NONCE_LENGTH / 2), stored = r.store.token(phoneId);
+        challenge(nonce, stored == null ? "" : Store.proof(stored, "receiver", phoneId, receiverId, phoneNonce, nonce));
+        String proof = readString();
+        authenticated = stored != null && !proof.isEmpty() && MessageDigest.isEqual(
+                Store.proof(stored, "phone", phoneId, receiverId, phoneNonce, nonce).getBytes(StandardCharsets.UTF_8),
+                proof.getBytes(StandardCharsets.UTF_8));
+        if (!authenticated && r.lockedOut(ip)) {
+            welcome(REFUSED, null);
+            return false;
+        }
+        if (!r.claim(this)) {
+            welcome(BUSY, null);
+            return false;
+        }
+        String newToken = "";
+        if (authenticated) {
+            leaveUnpaired();
+        } else {
+            deadline = SystemClock.elapsedRealtime() + CODE_TIMEOUT_MS;
+            pairing = true;
+            boolean retry = false;
+            while (true) {
+                if (r.isActive(this)) r.ui.pairing(phoneName, r.pairingCode(), retry);
+                welcome(PAIR, null);
+                int result = r.checkCode(readString(), ip);
+                guessed = true;
+                if (result == Receiver.CODE_OK) break;
+                if (result == Receiver.CODE_REFUSED) {
+                    Log.i(MainActivity.TAG, "too many wrong codes");
+                    welcome(REFUSED, null);
+                    return false;
+                }
+                retry = true;
+            }
+            newToken = r.store.newToken(phoneId);
+            authenticated = true;
+            leaveUnpaired();
+        }
+        deadline = 0;
+        if (r.isActive(this)) r.ui.connecting(phoneName);
+        welcome(OK, newToken);
+        streaming = true;
+        return true;
+    }
+
+    private void challenge(String nonce, String proof) throws IOException {
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        DataOutputStream d = new DataOutputStream(b);
+        d.writeByte(CHALLENGE);
+        writeString(d, r.store.id());
+        writeString(d, r.store.name());
+        writeString(d, nonce);
+        writeString(d, proof);
+        write(b.toByteArray());
+    }
+
+    private void welcome(int status, String token) throws IOException {
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        DataOutputStream d = new DataOutputStream(b);
+        d.writeByte(status);
+        writeString(d, r.store.id());
+        writeString(d, r.store.name());
+        if (status == OK) {
+            Screen s = r.screen();
+            writeString(d, token);
+            d.writeShort(s.width);
+            d.writeShort(s.height);
+            d.writeShort(s.density);
+            d.writeShort(s.fps);
+            control = r.control;
+            d.writeByte(1 | (s.hevc ? 2 | PASSTHROUGH : 0) | (control ? SENDS_INPUT | NOT_COMPUTER : 0));
+            Log.i(MainActivity.TAG, "streaming from " + phoneName + ", asking for " + s.width + "x" + s.height
+                    + " " + s.density + "dpi " + s.fps + "fps" + (s.hevc ? " h265" : "")
+                    + (control ? ", with input" : ""));
+        }
+        write(b.toByteArray());
+    }
+
+    private void stream() throws IOException {
+        socket.setSoTimeout(LOST_AFTER_MS);
+        Thread sender = new Thread(this::sendLoop, "sender");
+        sender.start();
+        Video video = new Video(r.surface(), this);
+        Audio audio = null;
+        byte[] buf = new byte[1 << 18], abuf = new byte[1 << 14];
+        try {
+            while (!closed) {
+                int type = in.readUnsignedByte();
+                int len = in.readInt();
+                if (len < 0 || len > MAX_PAYLOAD) throw new IOException("payload length " + len);
+                switch (type) {
+                    case VIDEO_FORMAT: {
+                        need(len, 8);
+                        int codec = in.readInt();
+                        int w = in.readUnsignedShort(), h = in.readUnsignedShort();
+                        skip(len - 8);
+                        Log.i(MainActivity.TAG, "video " + Integer.toHexString(codec) + " " + w + "x" + h);
+                        if (r.isActive(this)) {
+                            r.ui.videoSize(w, h);
+                            // Only a passed-through Mac has its cursor drawn here; the phone hides the X cursor
+                            // for absolute placement, so back on H.264 the local pointer must show again
+                            r.ui.passthrough(codec == CODEC_H265);
+                        }
+                        video.format(codec, w, h);
+                        lastKeyRequest = -KEY_FRAME_EVERY_MS;
+                        break;
+                    }
+                    case VIDEO_FRAME: {
+                        need(len, 9);
+                        long pts = in.readLong();
+                        int flags = in.readUnsignedByte();
+                        int n = len - 9;
+                        if (n > buf.length) buf = new byte[n + n / 4];
+                        in.readFully(buf, 0, n);
+                        if (video.frame(pts, flags, buf, n)) requestKeyFrame();
+                        break;
+                    }
+                    case AUDIO_FORMAT: {
+                        need(len, 6);
+                        int rate = in.readInt(), channels = in.readUnsignedByte(), encoding = in.readUnsignedByte();
+                        skip(len - 6);
+                        if (audio != null) audio.close();
+                        audio = Audio.create(rate, channels, encoding);
+                        break;
+                    }
+                    case AUDIO_DATA: {
+                        need(len, 8);
+                        in.readLong();
+                        int n = len - 8;
+                        if (n > abuf.length) abuf = new byte[n];
+                        in.readFully(abuf, 0, n);
+                        if (audio != null) audio.write(abuf, 0, n);
+                        break;
+                    }
+                    case CURSOR_SHAPE: {
+                        if (len < 9 || len > MAX_CURSOR) {
+                            skip(len);
+                            break;
+                        }
+                        float cw = in.readUnsignedShort() / 65535f, ch = in.readUnsignedShort() / 65535f;
+                        float hx = in.readUnsignedShort() / 65535f, hy = in.readUnsignedShort() / 65535f;
+                        byte[] png = new byte[len - 8];
+                        in.readFully(png);
+                        android.graphics.Bitmap shape = null;
+                        try {
+                            shape = android.graphics.BitmapFactory.decodeByteArray(png, 0, png.length);
+                        } catch (RuntimeException ignored) { }
+                        if (shape != null && r.isActive(this)) r.ui.cursorShape(shape, cw, ch, hx, hy);
+                        break;
+                    }
+                    case CURSOR_POSITION: {
+                        if (len != 5) {
+                            skip(len);
+                            break;
+                        }
+                        float cx = in.readUnsignedShort() / 65535f, cy = in.readUnsignedShort() / 65535f;
+                        boolean shown = in.readUnsignedByte() != 0;
+                        if (r.isActive(this)) r.ui.cursorPosition(cx, cy, shown);
+                        break;
+                    }
+                    case SETTINGS: {
+                        // INPUT.md §12: the phone's settings, every field optional. The JSON is tiny
+                        if (len > MAX_STRING) {
+                            skip(len);
+                            break;
+                        }
+                        byte[] b = new byte[len];
+                        in.readFully(b);
+                        if (control && r.isActive(this)) {
+                            try {
+                                org.json.JSONObject j = new org.json.JSONObject(new String(b, StandardCharsets.UTF_8));
+                                float pointer = (float) j.optDouble("pointerSpeed", 1);
+                                float scroll = (float) j.optDouble("scrollSpeed", 1);
+                                r.ui.settings(pointer, scroll, j.optBoolean("naturalScroll", true));
+                            } catch (org.json.JSONException e) {
+                                Log.i(MainActivity.TAG, "settings: " + e);
+                            }
+                        }
+                        break;
+                    }
+                    case IME_AREA: {
+                        if (len != 2) {
+                            skip(len);
+                            break;
+                        }
+                        int area = in.readUnsignedShort();
+                        if (control && r.isActive(this)) r.ui.imeArea(area);
+                        break;
+                    }
+                    case INPUT_MODE: {
+                        if (len != 1) {
+                            skip(len);
+                            break;
+                        }
+                        int mode = in.readUnsignedByte();
+                        if (control && r.isActive(this)) r.ui.inputMode(mode);
+                        break;
+                    }
+                    case TOUCH_MODE: {
+                        // The phone could not switch the app in front (PROTOCOL.md TOUCH_MODE)
+                        skip(len);
+                        if (control && r.isActive(this)) r.ui.touchModeRefused();
+                        break;
+                    }
+                    case FEATURES: {
+                        if (len < 4) {
+                            skip(len);
+                            break;
+                        }
+                        int bits = in.readInt();
+                        skip(len - 4);
+                        if (control && r.isActive(this)) r.ui.features(bits);
+                        break;
+                    }
+                    case CLIPBOARD: {
+                        if (len > MAX_CLIPBOARD) {
+                            skip(len);
+                            break;
+                        }
+                        byte[] b = new byte[len];
+                        in.readFully(b);
+                        if (control && r.isActive(this))
+                            r.ui.clipboard(new String(b, StandardCharsets.UTF_8));
+                        break;
+                    }
+                    case FILE_START: {
+                        if (len > MAX_STRING) throw new IOException("file name length " + len);
+                        byte[] b = new byte[len];
+                        in.readFully(b);
+                        if (control) files().start(new String(b, StandardCharsets.UTF_8));
+                        break;
+                    }
+                    case FILE_DATA: {
+                        if (len > buf.length) buf = new byte[len];
+                        in.readFully(buf, 0, len);
+                        if (control) files().data(buf, len);
+                        break;
+                    }
+                    case FILE_END:
+                        skip(len);
+                        if (control) files().end();
+                        break;
+                    case BYE:
+                        Log.i(MainActivity.TAG, "phone stopped");
+                        return;
+                    default:
+                        // PING, and types a later version may add
+                        skip(len);
+                }
+            }
+        } finally {
+            closed = true;
+            sender.interrupt();
+            video.release();
+            if (audio != null) audio.close();
+            if (control) files().drop();
+        }
+    }
+
+    private Downloads files() {
+        return r.downloads;
+    }
+
+    /** Input for the phone, in order, from any thread. Nothing before the stream or from a receiver that did not say it sends input. */
+    void send(int type, byte[] payload) {
+        if (!control || !streaming || closed) return;
+        outbox.offer(message(type, payload));
+    }
+
+    private void requestKeyFrame() {
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastKeyRequest < KEY_FRAME_EVERY_MS) return;
+        lastKeyRequest = now;
+        outbox.offer(message(KEY_FRAME, new byte[0]));
+    }
+
+    void sendSize(Screen s) {
+        if (!streaming || closed) return;
+        byte[] p = new byte[6];
+        p[0] = (byte) (s.width >> 8);
+        p[1] = (byte) s.width;
+        p[2] = (byte) (s.height >> 8);
+        p[3] = (byte) s.height;
+        p[4] = (byte) (s.density >> 8);
+        p[5] = (byte) s.density;
+        Log.i(MainActivity.TAG, "screen now " + s.width + "x" + s.height + " " + s.density + "dpi");
+        outbox.offer(message(SIZE, p));
+    }
+
+    private void sendLoop() {
+        byte[] ping = message(PING, new byte[0]);
+        try {
+            while (!closed) {
+                byte[] m = outbox.poll(500, TimeUnit.MILLISECONDS);
+                if (m != null) write(m);
+                else if (SystemClock.elapsedRealtime() - lastSent >= PING_AFTER_MS) write(ping);
+            }
+        } catch (InterruptedException e) {
+            // Session over
+        } catch (IOException e) {
+            if (!closed) Log.i(MainActivity.TAG, "send: " + e);
+            Receiver.closeQuietly(socket);
+        }
+    }
+
+    /** Ends the session from another thread; BYE first when the user closed the receiver during a stream */
+    void kill(boolean bye) {
+        closed = true;
+        if (bye && streaming) {
+            try {
+                if (writeLock.tryLock(300, TimeUnit.MILLISECONDS)) {
+                    try {
+                        out.write(message(BYE, new byte[0]));
+                        out.flush();
+                    } finally {
+                        writeLock.unlock();
+                    }
+                }
+            } catch (IOException | InterruptedException e) {
+                // Closing anyway
+            }
+        }
+        Receiver.closeQuietly(socket);
+    }
+
+    @Override
+    public void firstFrame() {
+        if (!closed && r.isActive(this)) r.ui.streaming();
+    }
+
+    @Override
+    public void cannotDecode(int width, int height) {
+        if (r.isActive(this)) r.ui.cannotDecode(phoneName, width, height);
+    }
+
+    private void write(byte[] b) throws IOException {
+        writeLock.lock();
+        try {
+            out.write(b);
+            out.flush();
+            lastSent = SystemClock.elapsedRealtime();
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
+    private static byte[] message(int type, byte[] payload) {
+        byte[] m = new byte[5 + payload.length];
+        m[0] = (byte) type;
+        m[1] = (byte) (payload.length >>> 24);
+        m[2] = (byte) (payload.length >>> 16);
+        m[3] = (byte) (payload.length >>> 8);
+        m[4] = (byte) payload.length;
+        System.arraycopy(payload, 0, m, 5, payload.length);
+        return m;
+    }
+
+    private String readString() throws IOException {
+        int len = in.readUnsignedShort();
+        if (len > MAX_STRING) throw new IOException("string length " + len);
+        byte[] b = new byte[len];
+        in.readFully(b);
+        return new String(b, StandardCharsets.UTF_8);
+    }
+
+    private static void writeString(DataOutputStream d, String s) throws IOException {
+        byte[] b = s.getBytes(StandardCharsets.UTF_8);
+        // Only a name could be this long; cut it on a character boundary
+        while (b.length > MAX_STRING) {
+            s = s.substring(0, s.length() - 1);
+            b = s.getBytes(StandardCharsets.UTF_8);
+        }
+        d.writeShort(b.length);
+        d.write(b);
+    }
+
+    private static void need(int len, int min) throws IOException {
+        if (len < min) throw new IOException("payload too short: " + len);
+    }
+
+    private void skip(int n) throws IOException {
+        while (n > 0) {
+            int k = in.skipBytes(n);
+            if (k <= 0) {
+                if (in.read() < 0) throw new EOFException();
+                k = 1;
+            }
+            n -= k;
+        }
+    }
+}

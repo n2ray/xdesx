@@ -18,7 +18,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
 /**
- * 内置 Linux 的声音：xdesk-audiod 的时钟化设备（linux/audio/README.md）。它不是 FIFO 读取者，而是设备的另一端 ——
+ * 内置 Linux 的声音：xdesx-audiod 的时钟化设备（linux/audio/README.md）。它不是 FIFO 读取者，而是设备的另一端 ——
  * 每一段（period）都是 guest 在"手机这边还有空"之后才做的，空位由这里按 AudioTrack 实际吃掉的量告诉它。所以 guest 的
  * 图跟着 DAC 走：没有漂移、没有 resample、没有 stretch，延迟就是这个 buffer。
  *
@@ -30,13 +30,13 @@ import java.nio.ByteOrder;
  * 大小由 AudioBuffer 决定：从最小的三档开始，欠载就按一倍半长大到 40 ms 为止，安静两分钟给回一档。
  */
 final class AudioSink implements AutoCloseable {
-    private static final String TAG = "XDesk";
+    private static final String TAG = "xdesx";
     private static final int RATE = 48000, CHANNELS = 2, FRAME = 4;
     private static final long ROUTE_MS = 250, LATENCY_MS = 250;
 
-    /* xdesk-audiod -> app */
+    /* xdesx-audiod -> app */
     private static final int MSG_HELLO = 1, MSG_PCM = 2, MSG_MIC = 3, MSG_BYE = 4;
-    /* app -> xdesk-audiod */
+    /* app -> xdesx-audiod */
     private static final int MSG_CREDIT = 1, MSG_LAT = 2, MSG_RESET = 3, MSG_ROUTE = 4;
 
     /** Where the phone's microphone is wanted: LinuxMic turns the recorder on and off with this. */
@@ -64,7 +64,7 @@ final class AudioSink implements AutoCloseable {
         this.socket = socket;
         this.route = route;
         this.mic = mic;
-        thread = new Thread(this::loop, "xdesk-audio");
+        thread = new Thread(this::loop, "xdesx-audio");
         thread.start();
     }
 

@@ -1,7 +1,7 @@
 /*
  * The input connection is derived from Sall (https://github.com/n2ray/sall, RemoteKeyboard.java), the Android client
  * of Sill (https://github.com/Saffsanity/sill). Copyright 2026 Noah Saffer. Licensed under the Apache License, Version
- * 2.0. Modified for XDesk: Java 9, one bridge for every target that is not Android, physical keys typed into it.
+ * 2.0. Modified for xdesx: Java 9, one bridge for every target that is not Android, physical keys typed into it.
  */
 package com.termux.x11;
 
@@ -18,7 +18,7 @@ import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 
 import com.termux.x11.mac.RemoteTextState;
-import io.github.n2ray.xdesk.input.TextEdits;
+import io.github.n2ray.xdesx.input.TextEdits;
 
 /**
  * The text bridge (INPUT.md §5.3) for a target that is not Android: an X desktop or window, a Mac. The phone's input
@@ -32,7 +32,7 @@ import io.github.n2ray.xdesk.input.TextEdits;
  * <p>UI thread only. Nothing here runs per pointer event: a click only marks the text as forgotten (forgetSoon).
  */
 final class TextBridge {
-    private static final String TAG = "XDesk";
+    private static final String TAG = "xdesx";
 
     interface Out {
         void text(String s);
@@ -40,7 +40,7 @@ final class TextBridge {
         void tapKey(int scan);
         /** Whatever text and keys go to now. A different one starts afresh. */
         Object target();
-        /** A modifier is latched on XDesk's key row: a letter is a shortcut now, sent at once, never composed. */
+        /** A modifier is latched on xdesx's key row: a letter is a shortcut now, sent at once, never composed. */
         boolean immediate();
         /**
          * A key event the input method sent through the connection. Some methods take every key of a physical

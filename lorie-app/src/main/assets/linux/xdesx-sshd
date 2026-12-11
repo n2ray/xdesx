@@ -1,0 +1,70 @@
+#!/bin/sh
+# xdesx's built-in Linux: the SSH server, the one way in to manage this system (n2ray/xdesx-linux docs/design-ssh-access.md).
+# Started by the app (device page › SSH access), with or without the desktop. Keys only, never passwords: every app on
+# the phone can reach 127.0.0.1, so a password would be an open door. Listens on 127.0.0.1 unless the user allowed the
+# local network / Tailscale (XDESX_SSH_LAN=1). Keys come from the app (/etc/xdesx/ssh/authorized_keys, rewritten at each
+# start) and from root's own ~/.ssh/authorized_keys.
+set -eu
+PORT=${XDESX_SSH_PORT:-8222}
+if [ ! -x /usr/sbin/sshd ]; then
+    echo "openssh-server is not installed: sudo apt install openssh-server (or reset the system to the current image)"
+    exit 3
+fi
+mkdir -p /run/sshd /etc/ssh/sshd_config.d /etc/xdesx/ssh
+chmod 755 /run/sshd
+# Host keys of this installation (the image carries none, or every install would share them)
+ssh-keygen -A >/dev/null 2>&1
+if [ "${XDESX_SSH_LAN:-0}" = 1 ]; then LISTEN4=0.0.0.0 LISTEN6=::; else LISTEN4=127.0.0.1 LISTEN6=::1; fi
+# First value wins in sshd: this file is read before the others (Include at the top of Ubuntu's sshd_config)
+if [ "${XDESX_MANAGED_SSH:-0}" = 1 ]; then
+    # Only this daemon uses the panel's keys. Other Ubuntu accounts and a
+    # separately installed ssh service retain their own access policy.
+    # The desktop account has a locked password. PAM checks account and session
+    # policy while AuthenticationMethods below still requires an authorized key.
+    PAM=yes
+    CONFIG=/etc/xdesx/ssh/sshd_config
+    INCLUDE=$CONFIG
+    KEYS=/etc/xdesx/ssh/authorized_keys
+else
+    PAM=no
+    CONFIG=/etc/ssh/sshd_config
+    INCLUDE=/etc/ssh/sshd_config.d/00-xdesx.conf
+    KEYS=".ssh/authorized_keys /etc/xdesx/ssh/authorized_keys"
+fi
+cat >"$INCLUDE" <<EOF
+# Written by xdesx at each start; change SSH access in xdesx (device page), not here.
+Port $PORT
+ListenAddress $LISTEN4
+ListenAddress $LISTEN6
+PermitRootLogin prohibit-password
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitEmptyPasswords no
+MaxAuthTries 3
+LoginGraceTime 20
+UsePAM $PAM
+# The home is xdesx's own directory tree and its modes mean what they say (0700 for ~/.ssh, 0600 for keys), so the
+# checks that refused logins under one shared uid are on. A file Burrow reports as root's is root's here: the guest's
+# ids are emulated (README, "Ids"), and sshd runs as root for them.
+StrictModes yes
+AuthorizedKeysFile $KEYS
+PidFile /run/sshd.pid
+X11Forwarding no
+PrintMotd no
+EOF
+if [ "${XDESX_MANAGED_SSH:-0}" = 1 ]; then
+    printf '%s\n' 'AllowUsers xdesx root' 'AuthenticationMethods publickey' 'PermitUserEnvironment LANG' 'Subsystem sftp internal-sftp' >>"$CONFIG"
+fi
+if [ "${XDESX_VENDOR_VULKAN:-0}" = 1 ]; then
+    . /usr/local/bin/xdesx-gpu-env || exit 1
+    # OpenSSH uses the first SetEnv directive, including all its assignments.
+    printf SetEnv >>"$CONFIG"
+    for variable in XDESX_VENDOR_VULKAN XDESX_GPU_DIR ANDROID_ROOT ANDROID_DATA ANDROID_RUNTIME_ROOT HYBRIS_ANDROID_SDK_VERSION HYBRIS_LINKER_DIR HYBRIS_VULKAN_HAL VK_DRIVER_FILES XDESX_AHB_WSI LD_LIBRARY_PATH ANGLE_FEATURE_OVERRIDES_ENABLED; do
+        printf ' %s=%s' "$variable" "$(printenv "$variable")" >>"$CONFIG"
+    done
+    echo ' MESA_LOADER_DRIVER_OVERRIDE=zink' >>"$CONFIG"
+fi
+/usr/sbin/sshd -t -f "$CONFIG" || exit 4
+echo "sshd on port $PORT, listening on $LISTEN4 and $LISTEN6, $(grep -c . /etc/xdesx/ssh/authorized_keys 2>/dev/null || echo 0) key(s) from xdesx"
+exec /usr/sbin/sshd -D -e -f "$CONFIG"

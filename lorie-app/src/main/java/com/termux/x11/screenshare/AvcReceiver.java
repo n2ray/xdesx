@@ -27,7 +27,7 @@ final class AvcReceiver {
     private int seenTypes;
     KeyframeFeedback feedback;
     private long nextRecovery, nextKeyframeAsk;
-    /** XDesk: set when a decoder was (re)attached; cleared by the next IDR. */
+    /** xdesx: set when a decoder was (re)attached; cleared by the next IDR. */
     volatile boolean wantKeyframe;
     /** HEVC: its access units are assembled here instead (ScreenShareSession sets it before the first packet). */
     volatile HevcPicture hevc;
@@ -75,7 +75,7 @@ final class AvcReceiver {
     private void keyframeReceived() {
         if (keySeen) return;
         keySeen=true;
-        Log.i("XDeskScreenShare","STREAM first keyframe "+progress());
+        Log.i("XdesxScreenShare","STREAM first keyframe "+progress());
     }
     private static final long REORDER_NS = 12_000_000L;
     private static final int MAX_PENDING = 96;
@@ -100,7 +100,7 @@ final class AvcReceiver {
     synchronized void restart(byte[] key,KeyframeFeedback next)throws Exception {
         epoch++; wirePackets=0; verifiedPackets=0; keySeen=false;
         bytes=0; firstPacketNs=0; rejected=0; epochFrames=0; sentAtNs=System.nanoTime();
-        Log.i("XDeskScreenShare","STREAM start epoch="+epoch);
+        Log.i("XdesxScreenShare","STREAM start epoch="+epoch);
         pending.clear();gapSince=0;
         stream=new SrtpStream(key); reports=new MediaClock.Reports(key);
         feedback=next;parts.clear();stamp=-1;lastIndex=-1;haveSsrc=false;
@@ -122,13 +122,13 @@ final class AvcReceiver {
             return;
         }
         if (n < 22 || (p[0]&0xc0)!=0x80) return;
-        if (++wirePackets==1) Log.i("XDeskScreenShare","STREAM first candidate RTP epoch="+epoch);
+        if (++wirePackets==1) Log.i("XdesxScreenShare","STREAM first candidate RTP epoch="+epoch);
         bytes += n;
         if (firstPacketNs == 0) firstPacketNs = ns;
         SrtpStream.Payload payload = stream.open(p, n);
         rejected = stream.rejected;
         if (payload == null) return;
-        if (++verifiedPackets==1) Log.i("XDeskScreenShare","STREAM first authenticated RTP epoch="+epoch);
+        if (++verifiedPackets==1) Log.i("XdesxScreenShare","STREAM first authenticated RTP epoch="+epoch);
         if (suspended) return;
         long index = payload.index;
         if (index <= lastIndex) return;
@@ -145,13 +145,13 @@ final class AvcReceiver {
     private void deliver(byte[] p,long ns,SrtpStream.Payload payload,Sink sink)throws Exception {
         long index = payload.index;
         byte[] pay = payload.data;
-        // XDesk: a packet missing (over Tailscale or a busy Wi-Fi UDP loses some) breaks every picture after it until
+        // xdesx: a packet missing (over Tailscale or a busy Wi-Fi UDP loses some) breaks every picture after it until
         // the next IDR, and the Mac sends one rarely for a still screen: the picture smeared for a long time. A gap
         // asks for one, and nothing is shown until it comes (ScreenShareSession skips non-IDR pictures meanwhile).
         // An older packet (reordered) is no gap
         if (lastIndex >= 0 && index > lastIndex + 1) {
             gaps++;
-            if (!wantKeyframe) Log.i("XDeskScreenShare", "packets missing (" + (index - lastIndex - 1) + "): keyframe asked");
+            if (!wantKeyframe) Log.i("XdesxScreenShare", "packets missing (" + (index - lastIndex - 1) + "): keyframe asked");
             wantKeyframe = true;
         }
         if (index > lastIndex) lastIndex = index;
@@ -161,24 +161,24 @@ final class AvcReceiver {
         int nal = pay[0] & 31;
         if (hevc == null && (seenTypes & (1 << nal)) == 0) {
             seenTypes |= 1 << nal;
-            Log.i("XDeskScreenShare", "RTP payload type=" + (p[1]&127) + " first NAL type=" + nal
+            Log.i("XdesxScreenShare", "RTP payload type=" + (p[1]&127) + " first NAL type=" + nal
                     + " size=" + pay.length + " FU type=" + (nal==28 && pay.length>1 ? pay[1]&31 : -1));
         }
-        if (hevc == null && accepted < 5 && nal == 28 && pay.length > 1) Log.i("XDeskScreenShare", "FU flags=" + (pay[1]&255)
+        if (hevc == null && accepted < 5 && nal == 28 && pay.length > 1) Log.i("XdesxScreenShare", "FU flags=" + (pay[1]&255)
                 + " marker=" + (p[1] < 0) + " seq=" + (index&65535));
         if (frames == 0 && feedback != null) {
             if (nextRecovery == 0) nextRecovery = ns + 1000000000L;
             if (ns >= nextRecovery) {
                 feedback.request(h.getInt(8));
                 firs++;
-                Log.i("XDeskScreenShare", "FIR sent (no picture yet)");
+                Log.i("XdesxScreenShare", "FIR sent (no picture yet)");
                 nextRecovery = ns + 1000000000L;
             }
         } else if (wantKeyframe && feedback != null && ns >= nextKeyframeAsk) {
-            // XDesk: a new decoder (the picture back on a screen) starts at the next IDR: ask for one now
+            // xdesx: a new decoder (the picture back on a screen) starts at the next IDR: ask for one now
             feedback.request(h.getInt(8));
             firs++;
-            Log.i("XDeskScreenShare", "FIR sent (picture shown again, or packets missing)");
+            Log.i("XdesxScreenShare", "FIR sent (picture shown again, or packets missing)");
             nextKeyframeAsk = ns + 500000000L;
         }
         accepted++;
@@ -297,7 +297,7 @@ final class AvcReceiver {
             if(!started&&haveSsrc){end=seconds>0?p.time+seconds*1_000_000_000L:Long.MAX_VALUE;started=true;}
         }
         if(!parts.isEmpty())flush(sink);
-        Log.i("XDeskScreenShare","DIRECT access_units="+frames+" accepted="+accepted+" incomplete="+lost+" unauthenticated="+stream.rejected
+        Log.i("XdesxScreenShare","DIRECT access_units="+frames+" accepted="+accepted+" incomplete="+lost+" unauthenticated="+stream.rejected
                 +" queue_drops="+reader.overflows+" descriptions="+meta+" sps="+(sps!=null)+" pps="+(pps!=null)+" idrs="+idrs+" firs="+firs+" gaps="+gaps+" reordered="+reordered);
         if(frames==0)throw new IOException("no decodable direct AVC frames");
     }

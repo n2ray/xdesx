@@ -15,11 +15,11 @@ import android.view.View;
 import android.view.WindowManager;
 
 /**
- * XDesk's own pointer on the external display. Android's pointer stays on the phone (Pointer Display ID 0), even with
+ * xdesx's own pointer on the external display. Android's pointer stays on the phone (Pointer Display ID 0), even with
  * desktop mode forced on. Only used for Android apps: a Termux desktop draws its own cursor.
  */
 final class CursorOverlay {
-    private static final String TAG = "XDesk";
+    private static final String TAG = "xdesx";
     /**
      * Cursor size in dp, §4.1 (the shell and the cursor are b·u dp): the shell's factor (Sizing.shell) turns it into
      * pixels, so a density override on the display does not change it. A cursor about 85 pixels high was seen when it
@@ -268,7 +268,7 @@ final class CursorOverlay {
 
     /**
      * A Mac or a browser placed its pointer (absolutely, WirelessDisplay) and shows that pointer itself: the arrows
-     * XDesk draws on its own surfaces (Launchpad, Dock, notifications, Mac menus) stay hidden then, and the receiver
+     * xdesx draws on its own surfaces (Launchpad, Dock, notifications, Mac menus) stay hidden then, and the receiver
      * is told to show its pointer. Drawn into the picture, the arrow came one stream behind the mouse (felt as lag).
      */
     static volatile boolean receiverPointer;
@@ -305,7 +305,7 @@ final class CursorOverlay {
     }
 
     /**
-     * The same arrow as a plain view, for a surface that draws its own pointer (the Launchpad), so every pointer XDesk
+     * The same arrow as a plain view, for a surface that draws its own pointer (the Launchpad), so every pointer xdesx
      * draws on the external screen looks the same. Sized from the shell factor like the cursor. Its tip is at
      * {@link #arrowTipX(View)}, 0 inside the view.
      */

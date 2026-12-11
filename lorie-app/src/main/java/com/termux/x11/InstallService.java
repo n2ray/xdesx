@@ -17,7 +17,7 @@ import com.termux.x11.app.R;
  * <p>Without one, the install is an ordinary background thread of an activity: leaving the app for another task lets
  * Android freeze the process (cached-apps freezer) — the download then stops mid-connection and the install fails at
  * its 30-second read timeout, which on a 437 MB download means it fails every time somebody looks at their messages. A
- * foreground service keeps the process running to the end, and the CPU stays awake with {@link XdeskWake#INSTALL} so a
+ * foreground service keeps the process running to the end, and the CPU stays awake with {@link XdesxWake#INSTALL} so a
  * locked screen does not pause the unpack.
  *
  * <p>It also holds the notification a user expects to be able to cancel: the cancel action goes through the same path
@@ -34,7 +34,7 @@ public class InstallService extends Service {
         try {
             c.startForegroundService(i);
         } catch (RuntimeException e) {
-            android.util.Log.w("XDesk", "install foreground service unavailable", e);
+            android.util.Log.w("xdesx", "install foreground service unavailable", e);
         }
     }
 
@@ -63,13 +63,13 @@ public class InstallService extends Service {
                 .build();
         // specialUse: a user-started install of a system this app owns (Android 14+ requires a declared type)
         startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-        XdeskWake.on(this, XdeskWake.Reason.INSTALL);
+        XdesxWake.on(this, XdesxWake.Reason.INSTALL);
         if (intent != null && "cancel".equals(intent.getAction())) BuiltinLinux.get(this).cancelDownload();
         return START_NOT_STICKY;
     }
 
     @Override public void onDestroy() {
-        XdeskWake.off(this, XdeskWake.Reason.INSTALL);
+        XdesxWake.off(this, XdesxWake.Reason.INSTALL);
         stopForeground(STOP_FOREGROUND_REMOVE);
         super.onDestroy();
     }

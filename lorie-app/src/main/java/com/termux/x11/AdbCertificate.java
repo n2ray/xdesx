@@ -7,7 +7,7 @@ import java.security.KeyPair;
 import java.security.Signature;
 
 /**
- * A self-signed X.509 certificate for XDesk's adb key, written by hand so that a whole certificate library is not
+ * A self-signed X.509 certificate for xdesx's adb key, written by hand so that a whole certificate library is not
  * shipped for this. adbd only looks at the public key in it. Far-off dates, because it lasts as long as the pairing.
  */
 final class AdbCertificate {

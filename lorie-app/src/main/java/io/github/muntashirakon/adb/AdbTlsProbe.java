@@ -16,13 +16,13 @@ import javax.net.ssl.TrustManager;
 import javax.net.ssl.X509TrustManager;
 
 /**
- * XDesk's check of a port before libadb connects to it. It lives in libadb's package for AdbProtocol, which is not
+ * xdesx's check of a port before libadb connects to it. It lives in libadb's package for AdbProtocol, which is not
  * public. libadb accepts any server certificate and signs an old style AUTH token for a peer that never asks for TLS,
- * so a fake adbd on this device could get a signature or see the command XDesk sends.
+ * so a fake adbd on this device could get a signature or see the command xdesx sends.
  *
  * adbd for wireless debugging always answers CNXN with STLS. This sends CNXN, refuses a peer that asks for AUTH instead,
- * and reads the server's certificate in the TLS handshake. The handshake is then broken off before XDesk's own
- * certificate goes out, so the peer learns nothing about XDesk and adbd sees only a failed connection.
+ * and reads the server's certificate in the TLS handshake. The handshake is then broken off before xdesx's own
+ * certificate goes out, so the peer learns nothing about xdesx and adbd sees only a failed connection.
  */
 public final class AdbTlsProbe {
     private AdbTlsProbe() { }

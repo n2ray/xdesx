@@ -14,7 +14,7 @@ import java.util.List;
  * as text: the phone must still end the session normally.
  */
 final class TaskMover {
-    private static final String TAG = "XDeskInjector";
+    private static final String TAG = "XdesxInjector";
     private static final int PHONE_DISPLAY = 0, ACTIVITY_TYPE_STANDARD = 1;
     private static final long AM_TIMEOUT_MS = 5000;
 
@@ -25,7 +25,7 @@ final class TaskMover {
         return Class.forName("android.app.IActivityTaskManager$Stub").getMethod("asInterface", android.os.IBinder.class).invoke(null, binder);
     }
 
-    /** Skip XDesk's own window and things that are not normal apps, such as a launcher on that display. */
+    /** Skip xdesx's own window and things that are not normal apps, such as a launcher on that display. */
     private static boolean movable(Object info, String ownPackage) {
         try {
             for (String name : new String[]{"baseActivity", "topActivity"}) {
@@ -212,7 +212,7 @@ final class TaskMover {
     }
 
     /**
-     * What is in front on the display: a package, empty when that is not a normal app (nothing, XDesk's own window or a
+     * What is in front on the display: a package, empty when that is not a normal app (nothing, xdesx's own window or a
      * launcher), or null when this cannot be read. Assumes the system lists tasks top first.
      */
     static String topPackage(int display, String ownPackage) {
@@ -233,7 +233,7 @@ final class TaskMover {
         }
     }
 
-    /** Every normal app with a task on the display (not XDesk, not a launcher); empty when it cannot be read. */
+    /** Every normal app with a task on the display (not xdesx, not a launcher); empty when it cannot be read. */
     static List<String> packagesOn(int display, String ownPackage) {
         List<String> out = new java.util.ArrayList<>();
         try {

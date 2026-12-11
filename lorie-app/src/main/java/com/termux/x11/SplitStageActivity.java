@@ -34,7 +34,7 @@ import rikka.shizuku.Shizuku;
  * the shell as an InputSink, like X and Mac content. The shell routes them here while {@link #isActive()}.
  */
 public final class SplitStageActivity extends Activity {
-    private static final String TAG = "XDeskSplit";
+    private static final String TAG = "XdesxSplit";
     static final String EXTRA_APPS = "apps", EXTRA_LABELS = "labels";
     private static final int LEFT = 0, RIGHT = 1;
     /** The captured mouse's gain, as the injector's for a physical mouse (InjectorService): relative to 2560 px. */
@@ -260,7 +260,7 @@ public final class SplitStageActivity extends Activity {
                 } catch (RemoteException e) {
                     Log.w(TAG, "shutdown", e);
                 }
-            }, "xdesk-split-stop").start();
+            }, "xdesx-split-stop").start();
         }
         if (args != null && bound) {
             try {
@@ -296,13 +296,13 @@ public final class SplitStageActivity extends Activity {
             Log.i(TAG, "injector connected" + (viaShell ? " (shell)" : " (shizuku)"));
             new Thread(() -> {
                 try {
-                    // attach links the injector to this process: if XDesk dies, the displays are released
+                    // attach links the injector to this process: if xdesx dies, the displays are released
                     i.attach(listener, getPackageName());
                     i.asBinder().linkToDeath(injectorDead, 0);
                 } catch (RemoteException e) {
                     Log.w(TAG, "cannot attach", e);
                 }
-            }, "xdesk-split-attach").start();
+            }, "xdesx-split-attach").start();
             makeDisplays();
         }
         @Override public void onServiceDisconnected(ComponentName name) {
@@ -397,7 +397,7 @@ public final class SplitStageActivity extends Activity {
         final int width = sideW[side], height = sideH[side], dpi = densityDpi;
         new Thread(() -> {
             try {
-                final int id = i.createVirtualDisplay("XDeskSplit", width, height, dpi, surf, 0);
+                final int id = i.createVirtualDisplay("XdesxSplit", width, height, dpi, surf, 0);
                 ui.post(() -> {
                     displayId[side] = id;
                     Log.i(TAG, "display " + id + " made for side " + side + ", " + width + "x" + height + " " + dpi + " dpi");
@@ -406,7 +406,7 @@ public final class SplitStageActivity extends Activity {
             } catch (RemoteException | RuntimeException e) {
                 Log.w(TAG, "no display for side " + side, e);
             }
-        }, "xdesk-split-display").start();
+        }, "xdesx-split-display").start();
     }
 
     /** The surface came back with the same size: the display and its apps stay, only the surface changes. */
@@ -453,7 +453,7 @@ public final class SplitStageActivity extends Activity {
             }
             Log.i(TAG, "start " + component + " on display " + id + ": " + (error == null ? "ok" : error));
             if (error != null) showError(getString(R.string.xd_split_start_failed, label, error));
-        }, "xdesk-split-start").start();
+        }, "xdesx-split-start").start();
     }
 
     // --- Input: the captured mouse moves the arrow; the side under it is active (DISPLAY.md §2.2) ---

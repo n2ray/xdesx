@@ -22,15 +22,15 @@ final class TermuxCommand {
         void onFailure(String message);
     }
 
-    private static final String TAG = "XDesk";
+    private static final String TAG = "xdesx";
     private static final String BASH = "/data/data/com.termux/files/usr/bin/bash";
-    static final String EXTRA_ID = "xdesk_command_id";
+    static final String EXTRA_ID = "xdesx_command_id";
     /** Termux 结果里的键，见 termux-shared 的 PluginResultsService。err 不是 RESULT_OK 时命令没有运行。 */
     private static final String EXTRA_RESULT = "result", RESULT_STDOUT = "stdout", RESULT_STDERR = "stderr",
         RESULT_EXIT = "exitCode", RESULT_ERR = "err", RESULT_ERRMSG = "errmsg";
     /** bash 找不到命令。 */
     private static final int EXIT_NOT_FOUND = 127;
-    private static final String INSTALL_SCRIPT = "curl -fsSL https://raw.githubusercontent.com/n2ray/xdesk/xdesk/xdesk/install.sh";
+    private static final String INSTALL_SCRIPT = "curl -fsSL https://raw.githubusercontent.com/n2ray/xdesx/xdesx/xdesx/install.sh";
     private static final String INSTALL = INSTALL_SCRIPT + " | bash";
 
     /**
@@ -43,7 +43,7 @@ final class TermuxCommand {
             String v = BuildConfig.VERSION_NAME;
             if (v != null && !v.isEmpty() && Character.isDigit(v.charAt(0)) && !v.contains("dev")) version = "v" + v;
         }
-        return version == null ? INSTALL : INSTALL_SCRIPT + " | XDESK_VERSION=" + version + " bash";
+        return version == null ? INSTALL : INSTALL_SCRIPT + " | XDESX_VERSION=" + version + " bash";
     }
 
     private static final SparseArray<Callback> PENDING = new SparseArray<>();
@@ -54,7 +54,7 @@ final class TermuxCommand {
     private TermuxCommand() { }
 
     /**
-     * XDesk cannot install xdesk itself: a fresh Termux runs no commands from other apps until allow-external-apps is
+     * xdesx cannot install xdesx itself: a fresh Termux runs no commands from other apps until allow-external-apps is
      * set in it, which the install line does. So the line goes to the clipboard and Termux opens, to paste it there.
      */
     static void copyInstallAndOpen(Context c) {
@@ -68,7 +68,7 @@ final class TermuxCommand {
     static void copyInstallAndOpen(Context c, String version) {
         String line = installLine(version);
         ClipboardManager cm = c.getSystemService(ClipboardManager.class);
-        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("xdesk", line));
+        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("xdesx", line));
         Toast.makeText(c, R.string.xd_termux_install_copied, Toast.LENGTH_LONG).show();
         Intent open = c.getPackageManager().getLaunchIntentForPackage("com.termux");
         if (open == null) return;
@@ -80,14 +80,14 @@ final class TermuxCommand {
     }
 
     /**
-     * A session's start script (~/.config/xdesk/sessions/NAME.sh, CLI.md §5) in an editor, in a Termux terminal the
+     * A session's start script (~/.config/xdesx/sessions/NAME.sh, CLI.md §5) in an editor, in a Termux terminal the
      * user sees: $EDITOR when the shell has one, else nano, else vi. The name is checked before it goes into the
-     * command; a file that does not exist is not created (xdesk setup writes it).
+     * command; a file that does not exist is not created (xdesx setup writes it).
      */
     static boolean editSession(Context c, String name) {
         if (name == null || !name.matches("[A-Za-z0-9._+-]+")) return false;
-        String f = "$HOME/.config/xdesk/sessions/" + name + ".sh";
-        String script = "f=" + f + "; if [ ! -e \"$f\" ]; then echo \"No $f: run xdesk setup first\"; read -r _; exit 1; fi; "
+        String f = "$HOME/.config/xdesx/sessions/" + name + ".sh";
+        String script = "f=" + f + "; if [ ! -e \"$f\" ]; then echo \"No $f: run xdesx setup first\"; read -r _; exit 1; fi; "
                 + "e=${EDITOR:-}; if [ -z \"$e\" ]; then if command -v nano >/dev/null; then e=nano; else e=vi; fi; fi; "
                 + "exec $e \"$f\"";
         Intent i = new Intent("com.termux.RUN_COMMAND");
@@ -103,7 +103,7 @@ final class TermuxCommand {
             Log.w(TAG, "RUN_COMMAND (edit) failed", e);
             return false;
         }
-        // Termux brings its window up from the service only with its own overlay permission: XDesk is in front and may
+        // Termux brings its window up from the service only with its own overlay permission: xdesx is in front and may
         Intent open = c.getPackageManager().getLaunchIntentForPackage("com.termux");
         if (open != null) {
             try {
@@ -169,7 +169,7 @@ final class TermuxCommand {
         });
     }
 
-    /** null 是命令正常运行了。装了 xdesk 又有输出时就用输出，退出码不算数。 */
+    /** null 是命令正常运行了。装了 xdesx 又有输出时就用输出，退出码不算数。 */
     private static String failure(Context c, Bundle r, String stdout) {
         String errmsg = r.getString(RESULT_ERRMSG, ""), stderr = r.getString(RESULT_STDERR, "");
         if (r.getInt(RESULT_ERR, Activity.RESULT_OK) != Activity.RESULT_OK) {
@@ -179,7 +179,7 @@ final class TermuxCommand {
         }
         // 输出里还会有命令之间的 echo，所以先看是不是没装
         int exit = r.getInt(RESULT_EXIT, 0);
-        if (exit == EXIT_NOT_FOUND || stderr.contains("xdesk: No such file")) return c.getString(R.string.xd_termux_no_xdesk, installLine(null));
+        if (exit == EXIT_NOT_FOUND || stderr.contains("xdesx: No such file")) return c.getString(R.string.xd_termux_no_xdesx, installLine(null));
         if (!stdout.trim().isEmpty()) return null;
         if (exit != 0 || !stderr.trim().isEmpty()) return c.getString(R.string.xd_termux_failed, exit, firstLine(stderr));
         return null;

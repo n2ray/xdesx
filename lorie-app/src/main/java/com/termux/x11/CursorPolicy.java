@@ -1,7 +1,7 @@
 package com.termux.x11;
 
 /**
- * Which cursor XDesk draws. In an app that draws a remote machine's cursor, two full cursors would overlap, so ours is
+ * Which cursor xdesx draws. In an app that draws a remote machine's cursor, two full cursors would overlap, so ours is
  * faint over the remote picture. It never disappears: the session signal stays on in the app's own screens, such as
  * RustDesk's settings, which have no remote cursor, and nothing says which screen is showing. Over the app's toolbar,
  * which has no remote cursor, ours is the full one.

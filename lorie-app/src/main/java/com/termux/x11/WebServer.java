@@ -37,11 +37,11 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * The web display: any browser on the network opens http://phone:47150 and gets XDesk's display as a wireless display
+ * The web display: any browser on the network opens http://phone:47150 and gets xdesx's display as a wireless display
  * would, with the phone's sound, and sends its mouse and keyboard back. Over Wi-Fi, the phone's hotspot or a USB cable
  * (USB tethering, NCM for iPad and Mac).
  *
- * Off by default. A browser pairs once with a 4-digit code that XDesk shows on the phone, so only someone who sees the
+ * Off by default. A browser pairs once with a 4-digit code that xdesx shows on the phone, so only someone who sees the
  * phone can connect; the browser then keeps a token. Plain HTTP: the token keeps other browsers out by accident or
  * casually, it is no protection against someone who can read the network, like the receiver's (PROTOCOL.md).
  *
@@ -55,7 +55,7 @@ final class WebServer {
         void onWebMessage(String message);
     }
 
-    private static final String TAG = "XDeskWeb";
+    private static final String TAG = "XdesxWeb";
     static final int PORT = 47150;
     private static final String WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
     private static final int HEADER_MAX = 16384, REQUEST_TIMEOUT_MS = 15000, PAIRING_MS = 120000, MAX_TRIES = 3;
@@ -137,9 +137,9 @@ final class WebServer {
     }
 
     /**
-     * Starts listening if enabled; nothing when already running. Call it while XDesk is in front (opening the window,
+     * Starts listening if enabled; nothing when already running. Call it while xdesx is in front (opening the window,
      * turning the switch on): it also starts DesktopService in the foreground and keeps it there while the web display
-     * is on, so a browser that connects while the phone is locked or XDesk is in the background can start streaming.
+     * is on, so a browser that connects while the phone is locked or xdesx is in the background can start streaming.
      * Android 12+ refuses to start a foreground service from the background (ForegroundServiceStartNotAllowedException).
      */
     synchronized void start() {
@@ -163,7 +163,7 @@ final class WebServer {
             return;
         }
         final ServerSocket s = server;
-        new Thread(() -> accept(s), "xdesk-web-accept").start();
+        new Thread(() -> accept(s), "xdesx-web-accept").start();
     }
 
     synchronized void stop() {
@@ -191,7 +191,7 @@ final class WebServer {
             context.startForegroundService(new android.content.Intent(context, DesktopService.class)
                 .putExtra(DesktopService.EXTRA_TITLE, context.getString(com.termux.x11.app.R.string.xd_web_service_title)));
         } catch (RuntimeException e) {
-            // In the background after all: the stream then starts only while XDesk is in front
+            // In the background after all: the stream then starts only while xdesx is in front
             Log.w(TAG, "foreground service", e);
         }
     }
@@ -254,7 +254,7 @@ final class WebServer {
 
     /**
      * iPad and Mac only speak NCM over USB, Android tethers with RNDIS unless told otherwise (Android 11+). Needs
-     * WRITE_SECURE_SETTINGS, which the injector may have given XDesk. Returns false without it.
+     * WRITE_SECURE_SETTINGS, which the injector may have given xdesx. Returns false without it.
      */
     static boolean setUsbTetheringNcm(Context c) {
         try {
@@ -295,7 +295,7 @@ final class WebServer {
                 continue;
             }
             try {
-                new Thread(() -> serve(c, ip), "xdesk-web-client").start();
+                new Thread(() -> serve(c, ip), "xdesx-web-client").start();
             } catch (Throwable t) {
                 // Out of threads or memory: drop this one, keep serving
                 leaveUnpaired(ip);
@@ -389,8 +389,8 @@ final class WebServer {
             String type;
             switch (path) {
                 case "/": body = asset("index.html"); type = "text/html; charset=utf-8"; break;
-                case "/xdesk.js": body = asset("xdesk.js"); type = "text/javascript; charset=utf-8"; break;
-                case "/xdesk.css": body = asset("xdesk.css"); type = "text/css; charset=utf-8"; break;
+                case "/xdesx.js": body = asset("xdesx.js"); type = "text/javascript; charset=utf-8"; break;
+                case "/xdesx.css": body = asset("xdesx.css"); type = "text/css; charset=utf-8"; break;
                 case "/manifest.webmanifest": body = asset("manifest.webmanifest"); type = "application/manifest+json"; break;
                 case "/icon.png": body = icon(); type = "image/png"; break;
                 default: body = null; type = null;
@@ -401,7 +401,7 @@ final class WebServer {
         } catch (IOException e) {
             Log.i(TAG, "client: " + e);
         } catch (RuntimeException e) {
-            // Nothing a client sends may take XDesk down with it
+            // Nothing a client sends may take xdesx down with it
             Log.w(TAG, "client", e);
         } finally {
             leaveUnpaired(ip);
@@ -470,7 +470,7 @@ final class WebServer {
     }
 
     /**
-     * For "Add to Home Screen": XDesk's launcher icon with a green globe badge, so the web display does not look like
+     * For "Add to Home Screen": xdesx's launcher icon with a green globe badge, so the web display does not look like
      * the app itself on a device that has both.
      */
     private synchronized byte[] icon() {

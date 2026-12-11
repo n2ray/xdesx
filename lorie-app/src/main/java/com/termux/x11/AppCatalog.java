@@ -36,7 +36,7 @@ import java.util.concurrent.Executors;
 final class AppCatalog {
     static final class App {
         final String label, packageName, activityName;
-        /** The user it is installed in: one of XDesk's own profiles (a dual app, a work profile), or OWN_USER. */
+        /** The user it is installed in: one of xdesx's own profiles (a dual app, a work profile), or OWN_USER. */
         final int user;
 
         App(String label, String packageName, String activityName) {
@@ -82,7 +82,7 @@ final class AppCatalog {
     static final int OWN_USER = -1;
     /** UserHandle.PER_USER_RANGE, hidden. */
     private static final int PER_USER_RANGE = 100000;
-    private static final String TAG = "XDesk";
+    private static final String TAG = "xdesx";
     private static final String CACHE_FILE = "apps-v3.txt", FIELD = "\t";
     private static final float ICON_DP = 40;
     private static final int ICON_CACHE_BYTES = 16 * 1024 * 1024;

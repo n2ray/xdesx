@@ -14,7 +14,7 @@ package com.termux.x11;
  *   <li>An underrun grows it by half again (3, 5, 7 ...) up to the cap, never by one period: one period per underrun
  *       needs a dozen audible dropouts to leave a bad stretch, and every growth is a reset of the guest's queue - a
  *       click of its own.</li>
- *   <li>The cap is CAP_MS. What XDesk reports is this plus the device's own delay (about 25 ms on the speaker here),
+ *   <li>The cap is CAP_MS. What xdesx reports is this plus the device's own delay (about 25 ms on the speaker here),
  *       and the bar is 75 ms, so the cap has to leave that delay room.</li>
  *   <li>It gives a period back after QUIET_MS with no underrun, and probes the smaller size. An underrun within
  *       PROBE_MS of a shrink is that probe's answer: back to the size that held for a whole quiet window, and never
@@ -37,7 +37,7 @@ final class AudioBuffer {
     private int floor, periods, capacity, was;
     private long steady, shrunk = -PROBE_MS;
 
-    /** period: the guest's period in frames (xdesk-audiod's contract), nativeFrames: the device's frames per mixer
+    /** period: the guest's period in frames (xdesx-audiod's contract), nativeFrames: the device's frames per mixer
      *  buffer, 0 when the system does not say. */
     AudioBuffer(int period, int rate, int nativeFrames) {
         this.period = period;

@@ -1,7 +1,7 @@
 /*
  * Derived from Sill (https://github.com/Saffsanity/sill) and its Android client Sall
  * (https://github.com/n2ray/sall: LocalAudioControl.java, AudioMutePolicy.java). Copyright 2026 Noah Saffer.
- * Licensed under the Apache License, Version 2.0. Modified for XDesk. SALL-SYNC.md says which
+ * Licensed under the Apache License, Version 2.0. Modified for xdesx. SALL-SYNC.md says which
  * Sall commit this follows and how to compare later.
  */
 package com.termux.x11.mac;
@@ -70,7 +70,7 @@ final class AudioMute {
         apply();
     }
 
-    /** Whether a screen shows the Mac: in XDesk sound only flows then, and only then is a pulled plug worth a mute. */
+    /** Whether a screen shows the Mac: in xdesx sound only flows then, and only then is a pulled plug worth a mute. */
     synchronized void setWatched(boolean watched) {
         if (closed) return;
         this.watched = watched;

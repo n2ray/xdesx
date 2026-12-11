@@ -68,7 +68,7 @@ final class XdesxLinux implements AutoCloseable {
             try { work.run(); }
             catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
             catch (IOException | RuntimeException e) {
-                Log.w("XDesX", "Ubuntu", e);
+                Log.w("Xdesx", "Ubuntu", e);
                 error.accept("Ubuntu · " + e.getMessage());
             }
         });
@@ -161,7 +161,7 @@ final class XdesxLinux implements AutoCloseable {
             keys.put(id, key);
             File icon = null;
             try { icon = panelIcon(apps.menuIcon(e.get("Icon"), theme)); }
-            catch (IOException | com.caverock.androidsvg.SVGParseException ex) { Log.w("XDesX","Linux icon: "+e.id,ex); }
+            catch (IOException | com.caverock.androidsvg.SVGParseException ex) { Log.w("Xdesx","Linux icon: "+e.id,ex); }
             rows.add(BuiltinApps.name(e, locale).replaceAll("[\\t\\r\\n]", " ") + "\t" + id + "\t"
                     + (icon == null ? "" : icon.getPath()) + "\n");
         }
@@ -266,7 +266,7 @@ final class XdesxLinux implements AutoCloseable {
                             state.append("A ").append(ip.getHostAddress()).append('\n');
                     }
                 }
-            } catch (java.net.SocketException e) { Log.w("XDesX","SSH addresses",e); }
+            } catch (java.net.SocketException e) { Log.w("Xdesx","SSH addresses",e); }
         }
         if (installed) for (String key : linux.sshKeys()) state.append("K ").append(key).append('\n');
         publish("ubuntu-ssh", state.toString());
@@ -404,8 +404,8 @@ final class XdesxLinux implements AutoCloseable {
                 if(!saved.matches("[0-9]{1,3} [0-9]{2,3} [0-9a-f-]{36}")) throw new IOException("Invalid size adjustment");
                 size=saved+" "+Math.round(96*desktopScale/100f)+(saved.equals(approvedSetting)?" confirm":"");
             }
-            String result = apps.launch(key, startupId, TextUtils.join("\n", linux.xdesxCommand(desktop, "xdesk-launch")), editProfile,size);
-            Log.i("XDesX","Linux app launch guest="+(cold?"cold":"warm")+" prepareMs="+(ready-start)
+            String result = apps.launch(key, startupId, TextUtils.join("\n", linux.xdesxCommand(desktop, "xdesx-launch")), editProfile,size);
+            Log.i("Xdesx","Linux app launch guest="+(cold?"cold":"warm")+" prepareMs="+(ready-start)
                     +" launchToPidMs="+(android.os.SystemClock.elapsedRealtime()-ready));
             if(result.equals("!SIZE_WINDOW_OPEN")){
                 String snapshot=size.substring(0,size.lastIndexOf(' '));
@@ -454,10 +454,10 @@ final class XdesxLinux implements AutoCloseable {
         if (session != null && session.isAlive()) return;
         if (video != null) video.destroy();
         File tmp = new File(desktop, "linux-tmp");
-        Files.deleteIfExists(new File(tmp, "xdesk-launch/req").toPath());
+        Files.deleteIfExists(new File(tmp, "xdesx-launch/req").toPath());
         video = linux.startVideoHelper(tmp);
         try {
-            ProcessBuilder b = new ProcessBuilder(linux.xdesxCommand(desktop, "xdesk-session"));
+            ProcessBuilder b = new ProcessBuilder(linux.xdesxCommand(desktop, "xdesx-session"));
             b.environment().remove("LD_PRELOAD");
             b.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(new File(linux.logDir(), "xdesx-apps.log")));
             sessionLanguage = linux.ubuntuLanguage();
@@ -468,9 +468,9 @@ final class XdesxLinux implements AutoCloseable {
             // answer to "why is it slow", and only the app can see it (survey 8.2, gap 5)
             linux.appendLog("cpu: " + Background.cpuCaps());
             stopAudio();
-            /* The sound device is xdesk-audiod's (linux/audio): it owns the socket, this end is the DAC's side */
+            /* The sound device is xdesx-audiod's (linux/audio): it owns the socket, this end is the DAC's side */
             mic = new LinuxMic(context, tmp, askMic);
-            audio = new AudioSink(new File(tmp, "xdesk-audio.sock"), audioRoute, mic::setWanted);
+            audio = new AudioSink(new File(tmp, "xdesx-audio.sock"), audioRoute, mic::setWanted);
             camera = new LinuxCamera(context, tmp, askCamera);
         } catch (IOException e) {
             if (video != null) video.destroy();

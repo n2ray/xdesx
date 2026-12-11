@@ -20,7 +20,7 @@ import android.view.WindowManager;
  * stay below that, or touches on the display get dropped. The window exists only while fingers are down.
  */
 final class TouchDots {
-    private static final String TAG = "XDesk";
+    private static final String TAG = "xdesx";
     private static final float WINDOW_ALPHA = 0.7f;
     /** Dot size as a part of the display's height, in pixels and not dp, like the cursor. */
     private static final float RADIUS_OF_HEIGHT = 0.02f;

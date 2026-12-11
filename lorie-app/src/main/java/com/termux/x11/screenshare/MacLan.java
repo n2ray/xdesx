@@ -33,7 +33,7 @@ import java.util.List;
  * half a second at most), else the saved address.
  */
 final class MacLan {
-    private static final String TAG = "XDeskScreenShare";
+    private static final String TAG = "XdesxScreenShare";
     private static final int PROBE_MS = 600;
 
     private MacLan() {}
@@ -174,7 +174,7 @@ final class MacLan {
             } finally {
                 try { nsd.stopServiceDiscovery(listener[0]); } catch (RuntimeException ignored) { }
             }
-        }, "xdesk-mac-lan").start();
+        }, "xdesx-mac-lan").start();
     }
 
     /** One service's IPv4 address, waiting at most 2 s (NsdManager resolves one at a time). */

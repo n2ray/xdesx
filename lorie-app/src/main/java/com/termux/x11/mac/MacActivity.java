@@ -25,7 +25,7 @@ import com.termux.x11.Sizing;
  * small layer over it (CursorLayer, a view in the window when there is none), in the shape the Mac sends. A line in the middle says when there is
  * no picture: connecting, the Mac locked, the stream taken by another device (tap to take it back).
  *
- * The window never takes focus: keys stay with XDesk on the phone, which hands them to the Mac (MacInput).
+ * The window never takes focus: keys stay with xdesx on the phone, which hands them to the Mac (MacInput).
  */
 public final class MacActivity extends Activity implements MacClient.View, SurfaceHolder.Callback {
     public static final String EXTRA_MAC = "mac";
@@ -53,7 +53,7 @@ public final class MacActivity extends Activity implements MacClient.View, Surfa
         return false;
     }
 
-    /** What XDesk hears when a Mac screen ends on its own (not through finishFor). UI thread. */
+    /** What xdesx hears when a Mac screen ends on its own (not through finishFor). UI thread. */
     public interface Ended {
         void ended(String macId);
     }
@@ -75,7 +75,7 @@ public final class MacActivity extends Activity implements MacClient.View, Surfa
     private int videoW, videoH;
     private float hotX, hotY;
     private boolean takenOver;
-    /** Finished by XDesk (another content took the screen): nothing to report. */
+    /** Finished by xdesx (another content took the screen): nothing to report. */
     private boolean quiet;
     private int displayWanted = Display.INVALID_DISPLAY;
     private DisplayManager.DisplayListener displayWatch;
@@ -89,7 +89,7 @@ public final class MacActivity extends Activity implements MacClient.View, Surfa
         }
     }
 
-    /** XDesk ends (结束 XDesk, swiped from the recents): no Mac goes on streaming to a screen nobody controls. */
+    /** xdesx ends (结束 xdesx, swiped from the recents): no Mac goes on streaming to a screen nobody controls. */
     public static void finishAll() {
         for (MacActivity a : new java.util.ArrayList<>(live)) {
             if (a.isFinishing()) continue;
@@ -204,7 +204,7 @@ public final class MacActivity extends Activity implements MacClient.View, Surfa
         if (displayWanted != Display.INVALID_DISPLAY && d != null && d.getDisplayId() != displayWanted) end();
     }
 
-    /** This screen of the Mac ends on its own: the stream stops (the connection stays), and XDesk hears it in onDestroy. */
+    /** This screen of the Mac ends on its own: the stream stops (the connection stays), and xdesx hears it in onDestroy. */
     private void end() {
         if (isFinishing()) return;
         if (client != null && !replaced()) client.show(MacClient.NONE);
@@ -354,7 +354,7 @@ public final class MacActivity extends Activity implements MacClient.View, Surfa
         if (blankCursor) show(false, "the Mac's cursor is empty and the mouse rests");
     };
 
-    private static final String TAG = "XDeskMac";
+    private static final String TAG = "XdesxMac";
     private long noteSecond;
     private int notes, moves;
 

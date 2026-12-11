@@ -46,9 +46,9 @@ final class AppSession {
     static final int SHIZUKU_READY = 0, SHIZUKU_NOT_INSTALLED = 1, SHIZUKU_NOT_RUNNING = 2, SHIZUKU_NO_PERMISSION = 3, SHIZUKU_TOO_OLD = 4;
     static final String SHIZUKU_PACKAGE = "moe.shizuku.privileged.api";
 
-    private static final String TAG = "XDesk";
+    private static final String TAG = "xdesx";
     static final int FULLSCREEN_FOLLOW = 0, FULLSCREEN_ON = 1, FULLSCREEN_OFF = 2;
-    /** In fullscreenPrefs: what XDesk set in the system for a package. */
+    /** In fullscreenPrefs: what xdesx set in the system for a package. */
     private static final String APPLIED = "applied_";
     private static final int PERMISSION_REQUEST = 47131;
     /** Shizuku's first version with user services. */
@@ -62,7 +62,7 @@ final class AppSession {
 
     /**
      * The phone's clipboard text as the injector (the shell user) reads it, or null without one: Android lets only
-     * the focused app read it, and while an Android app is in front that is not XDesk (MacClient's clipboard).
+     * the focused app read it, and while an Android app is in front that is not xdesx (MacClient's clipboard).
      * Blocking: off the UI thread.
      */
     String clipboardText() {
@@ -113,9 +113,9 @@ final class AppSession {
     private volatile int defaultDensity;
     /** 每个应用自己的界面大小，没有就跟随上面的默认值。 */
     private final android.content.SharedPreferences appDensities;
-    /** Displays, by density key, where XDesk forced a density that may still be set, see clearLeftDensities. */
+    /** Displays, by density key, where xdesx forced a density that may still be set, see clearLeftDensities. */
     private final android.content.SharedPreferences forcedDensities;
-    /** Displays, by density key, XDesk showed on their whole panel (PanelFit). */
+    /** Displays, by density key, xdesx showed on their whole panel (PanelFit). */
     private final android.content.SharedPreferences fittedPanels;
     private final android.content.SharedPreferences fullscreenPrefs;
     /** The injector's last source across processes: a Shizuku user whose binder is not here yet is waiting, not lost. */
@@ -216,7 +216,7 @@ final class AppSession {
         @Override public void onGameMode(final boolean on) {
             ui.post(() -> {
                 gameMode = on;
-                // The app draws its own (or none): XDesk's cursor goes, it comes back with the next move after
+                // The app draws its own (or none): xdesx's cursor goes, it comes back with the next move after
                 if (on) cursor.hide();
                 if (listener != null) listener.onAppStateChanged();
             });
@@ -295,12 +295,12 @@ final class AppSession {
             new Thread(() -> {
                 try {
                     boolean watched = i.watchClipboard(true);
-                    if (!watched) Log.i(TAG, "clipboard: no watch, only while XDesk has the focus");
+                    if (!watched) Log.i(TAG, "clipboard: no watch, only while xdesx has the focus");
                     ShareHub.get(context).phone(i.clipboardText());
                 } catch (RemoteException | RuntimeException e) {
                     Log.w(TAG, "clipboard watch", e);
                 }
-            }, "xdesk-clipboard-watch").start();
+            }, "xdesx-clipboard-watch").start();
             if (audioOnly) {
                 new Thread(() -> {
                     try {
@@ -317,10 +317,10 @@ final class AppSession {
                     } catch (RemoteException e) {
                         Log.w(TAG, "audio only", e);
                     }
-                }, "xdesk-audio-connect").start();
+                }, "xdesx-audio-connect").start();
             } else {
                 final int gen = generation;
-                new Thread(() -> prepare(gen), "xdesk-app-start").start();
+                new Thread(() -> prepare(gen), "xdesx-app-start").start();
             }
         }
         @Override public void onServiceDisconnected(ComponentName name) {
@@ -336,8 +336,8 @@ final class AppSession {
     private final Runnable bindTimeout = () -> fail(text(viaShell ? R.string.xd_app_no_answer : R.string.xd_app_shizuku_no_start));
 
     private final InputSink input = new InputSink() {
-        @Override public io.github.n2ray.xdesk.input.Caps caps() {
-            return io.github.n2ray.xdesk.input.Caps.ANDROID_APP;
+        @Override public io.github.n2ray.xdesx.input.Caps caps() {
+            return io.github.n2ray.xdesx.input.Caps.ANDROID_APP;
         }
         @Override public void pointerGone() {
             webPointer = false;
@@ -512,12 +512,12 @@ final class AppSession {
         return true;
     }
 
-    /** 外接屏上有 XDesk 放上去的应用。 */
+    /** 外接屏上有 xdesx 放上去的应用。 */
     boolean hasAppOnDisplay() { return (active && started) || appBehindDesktop; }
     /** 上一个注入服务还在结束。 */
     boolean isStopping() { return stopping; }
     boolean isForwarding() { return forwarding; }
-    /** Game passthrough (GAMING.md): the app has the real keyboard and mouse, XDesk only hears Ctrl+Alt+G. */
+    /** Game passthrough (GAMING.md): the app has the real keyboard and mouse, xdesx only hears Ctrl+Alt+G. */
     boolean isGameMode() { return gameMode && active; }
 
     /** Game passthrough on or off; on only works while the keys and mouse are on the external screen. */
@@ -677,7 +677,7 @@ final class AppSession {
 
     boolean previouslyUsedShizuku() { return sourcePrefs.getBoolean(PREF_ON_SHIZUKU, false); }
 
-    /** XDesk came to the front: with Shizuku there is nothing to do, otherwise start the built-in server if it can be. */
+    /** xdesx came to the front: with Shizuku there is nothing to do, otherwise start the built-in server if it can be. */
     void activateIfPaired() {
         if (shizukuState() != SHIZUKU_READY) shell.retry();
     }
@@ -747,7 +747,7 @@ final class AppSession {
         if (injector != null) {
             // 从 Termux 桌面切回来，注入服务一直留着，不用再等它启动
             final int gen = generation;
-            new Thread(() -> prepare(gen), "xdesk-app-start").start();
+            new Thread(() -> prepare(gen), "xdesx-app-start").start();
             return;
         }
         ui.postDelayed(bindTimeout, BIND_TIMEOUT_MS);
@@ -808,7 +808,7 @@ final class AppSession {
         int id;
         synchronized (carLock) {
             if (carDisplayId == Display.INVALID_DISPLAY) {
-                carDisplayId = i.createVirtualDisplay("XDesk", carWidth, carHeight, carDpi, carSurface, CAR_REFRESH_HZ);
+                carDisplayId = i.createVirtualDisplay("xdesx", carWidth, carHeight, carDpi, carSurface, CAR_REFRESH_HZ);
                 Log.i(TAG, "made display=" + carDisplayId + " for apps, " + carWidth + "x" + carHeight
                     + " " + carDpi + " dpi, surface " + (carSurface != null ? "attached" : "not ready"));
             }
@@ -1182,7 +1182,7 @@ final class AppSession {
                     .putExtra(DesktopService.EXTRA_TITLE, text(R.string.xd_app_running_title, a.label)));
                 if (listener != null) listener.onAppStateChanged();
             });
-        }, "xdesk-app-switch").start();
+        }, "xdesx-app-switch").start();
     }
 
     /**
@@ -1260,12 +1260,12 @@ final class AppSession {
             } catch (RemoteException e) {
                 Log.w(TAG, "panels", e);
             }
-        }, "xdesk-panel-fit").start();
+        }, "xdesx-panel-fit").start();
     }
 
     /**
      * The system keeps a forced density across replugging and reboots, keyed by the display. A session that ended with
-     * its display unplugged, or with its injector dead, could not clear it, so the display keeps it until XDesk sees it
+     * its display unplugged, or with its injector dead, could not clear it, so the display keeps it until xdesx sees it
      * again. Background thread.
      *
      * @param skip the display the caller sets itself, or INVALID_DISPLAY
@@ -1304,7 +1304,7 @@ final class AppSession {
             } catch (RemoteException e) {
                 Log.w(TAG, "desktop density", e);
             }
-        }, "xdesk-density").start();
+        }, "xdesx-density").start();
     }
 
     /** The desktop is gone: nothing to apply later. What was set goes with the injector or the next app. */
@@ -1398,7 +1398,7 @@ final class AppSession {
             } catch (RemoteException e) {
                 Log.w(TAG, "fullscreen", e);
             }
-        }, "xdesk-fullscreen").start();
+        }, "xdesx-fullscreen").start();
     }
 
     /** 启动之前调用。值没变就什么都不做。背景线程。@return 改了，应用已被结束 */
@@ -1426,7 +1426,7 @@ final class AppSession {
     }
 
     /**
-     * 恢复所有应用：去掉 XDesk 设过的横屏全屏，默认和每个应用的选择都回到关。系统会结束改动的应用，外接屏上的那个再打开。
+     * 恢复所有应用：去掉 xdesx 设过的横屏全屏，默认和每个应用的选择都回到关。系统会结束改动的应用，外接屏上的那个再打开。
      * 结果从 listener 说。
      *
      * @return false 没有注入服务，什么都没改
@@ -1472,7 +1472,7 @@ final class AppSession {
             ui.post(() -> {
                 if (listener != null) listener.onAppMessage(result);
             });
-        }, "xdesk-fullscreen-reset").start();
+        }, "xdesx-fullscreen-reset").start();
         return true;
     }
 
@@ -1501,7 +1501,7 @@ final class AppSession {
             } catch (RemoteException e) {
                 densityFailed(text(R.string.xd_injector_gone));
             }
-        }, "xdesk-density").start();
+        }, "xdesx-density").start();
     }
 
     private void densityFailed(String error) {
@@ -1671,7 +1671,7 @@ final class AppSession {
                 if (!active || app == null || !app.packageName.equals(a.packageName)) return;
                 currentAppGone();
             });
-        }, "xdesk-app-close").start();
+        }, "xdesx-app-close").start();
     }
 
     void setAlwaysShowCursor(boolean always) {
@@ -1792,7 +1792,7 @@ final class AppSession {
                 } catch (RemoteException e) {
                     Log.w(TAG, "move to new display", e);
                 }
-            }, "xdesk-app-move").start();
+            }, "xdesx-app-move").start();
         }
         if (listener != null) listener.onAppStateChanged();
     }
@@ -1819,7 +1819,7 @@ final class AppSession {
     }
 
     /**
-     * The whole session ends (XDesk was swiped away, or 结束 XDesk): the same as stop, but apps on the external display first go back to
+     * The whole session ends (xdesx was swiped away, or 结束 xdesx): the same as stop, but apps on the external display first go back to
      * the phone, not closed. Without an injector that cannot happen and they stay where they are.
      *
      * @param externalDisplay the display to empty, or -1
@@ -1879,7 +1879,7 @@ final class AppSession {
                     }
                 }
                 if (carId >= 0) Log.i(TAG, "display=" + carId + " for apps ends with the session");
-                // The injector would clear what it set too, but only here does XDesk learn that it worked
+                // The injector would clear what it set too, but only here does xdesx learn that it worked
                 if (i != null && shown != null) clearDensity(i, shown, shownKey);
                 // Lifts everything held before the process goes away
                 if (i != null) i.shutdown();
@@ -1894,7 +1894,7 @@ final class AppSession {
                 if (done != null) done.run();
                 rebindInjector();
             });
-        }, "xdesk-app-stop").start();
+        }, "xdesx-app-stop").start();
         // endSession keeps the foreground service until the moves are done, or the process could be killed before that
         if (done == null && !desktopActive) DesktopService.stopIfIdle(context);
     }

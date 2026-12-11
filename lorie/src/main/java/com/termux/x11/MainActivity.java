@@ -107,12 +107,12 @@ public class MainActivity extends AppCompatActivity {
 
     /**
      * Calls into the X server's Binder from a worker: any app can send ACTION_START with a Binder of its own, and
-     * one that never answers must not freeze XDesk. At most two calls at a time; a hung call owns its thread, and
+     * one that never answers must not freeze xdesx. At most two calls at a time; a hung call owns its thread, and
      * further attempts are dropped instead of piling threads up.
      */
     private static final ExecutorService connectCalls = new ThreadPoolExecutor(0, 2, 10, TimeUnit.SECONDS,
             new SynchronousQueue<>(), r -> {
-                Thread t = new Thread(r, "xdesk-x-connect");
+                Thread t = new Thread(r, "xdesx-x-connect");
                 t.setDaemon(true);
                 return t;
             });
@@ -486,7 +486,7 @@ public class MainActivity extends AppCompatActivity {
         ImeHeightProvider.assistActivity(this);
 
         IBinder pendingConnection = app.pendingConnections.remove(tag);
-        // XDesk's window: the X server the user chose last (XServers.switchTo while there was no window), not
+        // xdesx's window: the X server the user chose last (XServers.switchTo while there was no window), not
         // whichever one announced itself last
         IBinder chosen = tag.isEmpty() ? XServers.preferred() : null;
         if (chosen != null && chosen.isBinderAlive())
@@ -506,7 +506,7 @@ public class MainActivity extends AppCompatActivity {
         initStylusAuxButtons();
         initMouseAuxButtons();
 
-        // XDesk: the notification permission is asked by the shell, explained first in its PermitCard (2026-11-18);
+        // xdesx: the notification permission is asked by the shell, explained first in its PermitCard (2026-11-18);
         // asking here too put a second, unexplained system dialog over the desktop window
 
         findViewById(android.R.id.content).addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> makeSureHelpersAreVisibleAndInScreenBounds());
@@ -1276,7 +1276,7 @@ public class MainActivity extends AppCompatActivity {
         toggleExtraKeys(getTerminalToolbarViewPager().getVisibility() != View.VISIBLE, true);
     }
 
-    /** XDesk's keys that never reach X, such as its Ctrl+Alt+M: true when the hook took the key. */
+    /** xdesx's keys that never reach X, such as its Ctrl+Alt+M: true when the hook took the key. */
     public interface KeyHook {
         boolean onKey(KeyEvent e);
     }
@@ -1595,7 +1595,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
-     * XDesk took over the keyboard for the desktop: focus is on this window, on the external display, and the phone's
+     * xdesx took over the keyboard for the desktop: focus is on this window, on the external display, and the phone's
      * window cannot hold the mouse any more. This window then captures it, whatever the preference says.
      */
     private static boolean desktopNative;

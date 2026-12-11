@@ -12,7 +12,7 @@ import java.nio.file.Files;
  * xdesx's core it has, and which GPU driver it recorded. The install's acceptance needs these facts and the app can
  * answer them without a shell into the container — the files are the app's own.
  *
- * <p>"Coherent" is the thing that was missing: a dpkg killed mid-way (the app used to kill xdesk-update five minutes
+ * <p>"Coherent" is the thing that was missing: a dpkg killed mid-way (the app used to kill xdesx-update five minutes
  * after a start) left packages half-configured forever, and nothing noticed. Here a package that is not
  * {@code install ok installed}, or a journal left in {@code var/lib/dpkg/updates}, is a finding, not a detail.
  */
@@ -31,11 +31,11 @@ final class SystemHealth {
     }
 
     final int packages, broken, journal;
-    /** xdesk-core's version, "" when the package is not installed. */
+    /** xdesx-core's version, "" when the package is not installed. */
     final String core;
-    /** The driver recorded by xdesk-gpu ("mesa 2026-…-xdesk6"), "" when none. */
+    /** The driver recorded by xdesx-gpu ("mesa 2026-…-xdesk6"), "" when none. */
     final String gpu;
-    /** True when Ubuntu's Mesa packages are pinned, in /etc/apt/preferences.d/xdesk-mesa (written by xdesk-gpu). */
+    /** True when Ubuntu's Mesa packages are pinned, in /etc/apt/preferences.d/xdesx-mesa (written by xdesx-gpu). */
     final boolean mesaPinned;
 
     private SystemHealth(int packages, int broken, int journal, String core, String gpu, boolean mesaPinned) {
@@ -53,7 +53,7 @@ final class SystemHealth {
 
     /** Reads the installed system under {@code rootfs}; cheap enough for the status line (one pass over the database). */
     static SystemHealth of(File rootfs) {
-        if (!new File(rootfs, ".xdesk-ok").isFile()) return NONE;
+        if (!new File(rootfs, ".xdesx-ok").isFile()) return NONE;
         int packages = 0, broken = 0;
         String core = "";
         File status = new File(rootfs, "var/lib/dpkg/status");
@@ -69,7 +69,7 @@ final class SystemHealth {
                 if (line.startsWith("Package: ")) {
                     String pkg = line.substring(9).trim();
                     if (!pkg.isEmpty()) packages++;
-                    inCore = "xdesk-core".equals(pkg);
+                    inCore = "xdesx-core".equals(pkg);
                     version = state = "";
                 } else if (line.startsWith("Version: ")) {
                     version = line.substring(9).trim();
@@ -86,7 +86,7 @@ final class SystemHealth {
             return new SystemHealth(packages, broken, journal(rootfs), core, gpu(rootfs), false);
         }
         return new SystemHealth(packages, broken, journal(rootfs), core, gpu(rootfs),
-                new File(rootfs, "etc/apt/preferences.d/xdesk-mesa").isFile());
+                new File(rootfs, "etc/apt/preferences.d/xdesx-mesa").isFile());
     }
 
     /** Unfinished dpkg transactions still waiting in /var/lib/dpkg/updates (0000, 0001, …). */
@@ -98,7 +98,7 @@ final class SystemHealth {
     }
 
     private static String gpu(File rootfs) {
-        File state = new File(rootfs, "var/lib/xdesk/gpu");
+        File state = new File(rootfs, "var/lib/xdesx/gpu");
         if (!state.isFile()) return "";
         try {
             java.util.List<String> lines = Files.readAllLines(state.toPath(), StandardCharsets.UTF_8);

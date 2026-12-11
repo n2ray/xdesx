@@ -1,8 +1,8 @@
 /*
  * Derived from Sill (https://github.com/Saffsanity/sill) and its Android client Sall
  * (https://github.com/n2ray/sall: AudioRecoveryPolicy.java). Copyright 2026 Noah Saffer.
- * Licensed under the Apache License, Version 2.0. Modified for XDesk: the package and the class name
- * (XDesk builds as Java 9). SALL-SYNC.md says which Sall commit this follows and how to compare later.
+ * Licensed under the Apache License, Version 2.0. Modified for xdesx: the package and the class name
+ * (xdesx builds as Java 9). SALL-SYNC.md says which Sall commit this follows and how to compare later.
  */
 package com.termux.x11.mac;
 
@@ -10,7 +10,7 @@ package com.termux.x11.mac;
 final class SyncedAudioRecoveryPolicy {
     private final java.util.ArrayDeque<Long> attempts = new java.util.ArrayDeque<>();
     boolean retry(Throwable error, long now) {
-        // An underrun is a gap heard, not a broken clock: the session starts again the same way (XDesk; Sall ends
+        // An underrun is a gap heard, not a broken clock: the session starts again the same way (xdesx; Sall ends
         // it). On the fast output a busy moment emptied its 20 ms and the sound went back to the unsynced playout
         // for the rest of the connection (2026-11-19)
         String m = error instanceof IllegalStateException ? error.getMessage() : null;

@@ -59,7 +59,7 @@ def viewer():
 # DisplayInfo: size, name (120 octets), display flags (1: the size can change), display type (0: virtual), panel
 # millimetres, largest size, current and preferred mode index, a reserved 7, the mode count, then the modes: the frame
 # buffer in pixels, the desktop in points, the refresh rate and a reserved word.
-DISPLAY_NAME = b"XDesk"
+DISPLAY_NAME = b"xdesx"
 DISPLAY_MILLIMETRES = (344.0, 194.0)   # a 16:10 panel; the viewer recomputes them for the picture's own shape
 DISPLAY_LARGEST = (1920, 1080)         # raised per connection to what the phone's screen can hold (3840x2160 at most)
 DISPLAY_MODE = (1920, 1080, 1920, 1080, 60.0)   # frame buffer, desktop (equal: no HiDPI), Hz

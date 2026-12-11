@@ -13,15 +13,15 @@ import java.util.List;
 /**
  * In the injector (the shell user): the sound of the Android apps on the external screen, off while the privacy cover
  * hides it (owner, 2026-11-19), through each app's PLAY_AUDIO app op, and on again after. What it turned off, with each
- * app's mode before, is written to SAVED first, so a crash of XDesk or of this process never leaves an app silent: the
+ * app's mode before, is written to SAVED first, so a crash of xdesx or of this process never leaves an app silent: the
  * next injector, and every session's end, puts them back.
  */
 final class CoverMute {
-    private static final String TAG = "XDeskInjector";
-    private static final File SAVED = new File("/data/local/tmp/xdesk-cover-muted");
+    private static final String TAG = "XdesxInjector";
+    private static final File SAVED = new File("/data/local/tmp/xdesx-cover-muted");
     private static final long APPOPS_TIMEOUT_MS = 5000;
 
-    /** Silences these apps; an app already silenced (by XDesk or anyone) is left as it is. */
+    /** Silences these apps; an app already silenced (by xdesx or anyone) is left as it is. */
     synchronized void mute(List<String> packages) {
         List<String> lines = read();
         for (String pkg : packages) {

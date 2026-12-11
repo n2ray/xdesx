@@ -1,7 +1,7 @@
 /*
  * Derived from Sill (https://github.com/Saffsanity/sill, Sources/StreamProtocol/Pairing.swift) and its Android
  * client Sall (https://github.com/n2ray/sall, PairingProof.java). Copyright 2026 Noah Saffer.
- * Licensed under the Apache License, Version 2.0. Modified for XDesk.
+ * Licensed under the Apache License, Version 2.0. Modified for xdesx.
  */
 package com.termux.x11.mac;
 import java.nio.charset.StandardCharsets;

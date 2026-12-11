@@ -4,7 +4,7 @@ package com.termux.x11;
 import android.os.RemoteException;
 import android.os.SystemClock;
 import android.util.Log;
-import io.github.n2ray.xdesk.input.CapturedKeys;
+import io.github.n2ray.xdesx.input.CapturedKeys;
 import java.io.File;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -25,7 +25,7 @@ final class MacKeyboard extends Thread {
     private final HashMap<String, String> verdicts = new HashMap<>();
 
     MacKeyboard(IMacKeyboard target) {
-        super("xdesk-mac-keyboard");
+        super("xdesx-mac-keyboard");
         this.target = target;
     }
 
@@ -36,7 +36,7 @@ final class MacKeyboard extends Thread {
     }
 
     private void log(String node, String verdict) {
-        if (!verdict.equals(verdicts.put(node, verdict))) Log.i("XDeskInjector", "keyboard " + node + " " + verdict);
+        if (!verdict.equals(verdicts.put(node, verdict))) Log.i("XdesxInjector", "keyboard " + node + " " + verdict);
     }
 
     private String node(int fd) {
@@ -61,7 +61,7 @@ final class MacKeyboard extends Thread {
             int caps = Evdev.capabilities(fd);
             // Never take a mouse or a touchscreen away from its existing pointer path.
             String why = (caps & Evdev.CAP_KEYBOARD) == 0 ? "no letter keys, capabilities " + caps
-                    : UhidKeyboard.owned(name) ? "XDesk's own keyboard" : null;
+                    : UhidKeyboard.owned(name) ? "xdesx's own keyboard" : null;
             if (why != null) {
                 Evdev.close(fd);
                 log(node, "rejected (" + why + "): " + name);
@@ -161,7 +161,7 @@ final class MacKeyboard extends Thread {
                 }
             }
         } catch (RemoteException | LinkageError e) {
-            Log.w("XDeskInjector", "Mac keyboard capture ended", e);
+            Log.w("XdesxInjector", "Mac keyboard capture ended", e);
         } finally {
             Evdev.close(watch);
             for (int fd : devices.values()) Evdev.close(fd);

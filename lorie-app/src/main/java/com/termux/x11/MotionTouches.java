@@ -4,9 +4,9 @@ import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
-import io.github.n2ray.xdesk.input.Scheduler;
-import io.github.n2ray.xdesk.input.Touches;
-import io.github.n2ray.xdesk.input.Tuning;
+import io.github.n2ray.xdesx.input.Scheduler;
+import io.github.n2ray.xdesx.input.Touches;
+import io.github.n2ray.xdesx.input.Tuning;
 
 /**
  * Android's side of input-core: MotionEvents into Touches without allocating, a view's handler as the timer. The Mac

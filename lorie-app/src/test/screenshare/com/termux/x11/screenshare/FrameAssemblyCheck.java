@@ -6,9 +6,9 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * The exact Annex B access units AvcReceiver hands the decoder (XDesk's Sink: whole units, parameter sets before an
+ * The exact Annex B access units AvcReceiver hands the decoder (xdesx's Sink: whole units, parameter sets before an
  * IDR), for H.264 and for HEVC, and a missing fragment dropping the unit. After android-lite's FrameAssemblyCheck
- * (n2ray/xdesk-mac-screen-sharing de55ac3).
+ * (n2ray/xdesx-mac-screen-sharing de55ac3).
  */
 public final class FrameAssemblyCheck {
     public static void main(String[] args) throws Exception {

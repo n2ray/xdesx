@@ -1,7 +1,7 @@
 /*
  * Derived from Sill (https://github.com/Saffsanity/sill) and its Android client Sall
  * (https://github.com/n2ray/sall: ConnectionDiagnostics.java). Copyright 2026 Noah Saffer.
- * Licensed under the Apache License, Version 2.0. Modified for XDesk. SALL-SYNC.md says which
+ * Licensed under the Apache License, Version 2.0. Modified for xdesx. SALL-SYNC.md says which
  * Sall commit this follows and how to compare later.
  */
 package com.termux.x11.mac;

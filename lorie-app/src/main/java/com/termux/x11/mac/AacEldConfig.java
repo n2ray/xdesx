@@ -1,6 +1,6 @@
 /*
  * From Sall (https://github.com/n2ray/sall, AacEldConfig.java), the Android client of Sill. Licensed under the
- * Apache License, Version 2.0. For XDesk: the package, and classes in place of records (XDesk builds as Java 9).
+ * Apache License, Version 2.0. For xdesx: the package, and classes in place of records (xdesx builds as Java 9).
  */
 package com.termux.x11.mac;
 

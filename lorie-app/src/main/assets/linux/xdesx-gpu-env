@@ -1,6 +1,6 @@
 # Sourced once when the desktop or managed SSH session starts, for a vendor-enabled session only.
 #   . xdesx-gpu-env         the vendor Vulkan runtime: its ICD, its WSI layer, libhybris, the loader path
-# It carries no Mesa: the GL and the VA-API driver of both kinds of session are the system's (xdesk-gpu installs
+# It carries no Mesa: the GL and the VA-API driver of both kinds of session are the system's (xdesx-gpu installs
 # linux/hwvideo/build-mesa.sh's tarball), and nothing in this directory is on the library path before the vendor
 # driver's own dependencies.
 gpu_base=/usr/local/lib/xdesx-gpu

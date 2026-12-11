@@ -15,12 +15,12 @@ import java.util.List;
  * access; everything else works without it. It hands the notifications to NotifyCenter, and keeps it posted about the
  * interruption filter, the battery and the keyguard. Only package names and events are logged, never content.
  *
- * Bound is not a given (NOTIFY.md §2.1): HyperOS refuses to bind it again after XDesk's process went (an update, the
- * system killing it, a reboot) unless XDesk may start itself. So it asks for a rebind when it is let go, NotifyCenter
- * asks again while XDesk is in front, and on every connection the centre is made the same as what the phone shows.
+ * Bound is not a given (NOTIFY.md §2.1): HyperOS refuses to bind it again after xdesx's process went (an update, the
+ * system killing it, a reboot) unless xdesx may start itself. So it asks for a rebind when it is let go, NotifyCenter
+ * asks again while xdesx is in front, and on every connection the centre is made the same as what the phone shows.
  */
 public class NotifyService extends NotificationListenerService {
-    private static final String TAG = "XDeskNotify";
+    private static final String TAG = "XdesxNotify";
     /** Ranking changes come in bursts (one per post): the centre is made over once they settle. */
     private static final long RESYNC_MS = 800;
     /** The battery and unlock receivers are up (they go with the connection, once). */
@@ -128,7 +128,7 @@ public class NotifyService extends NotificationListenerService {
             center.unregisterReceivers(this);
         }
         center.detach(this);
-        // The documented way back; HyperOS may still refuse it while XDesk may not start itself (NotifyCenter.rebind)
+        // The documented way back; HyperOS may still refuse it while xdesx may not start itself (NotifyCenter.rebind)
         NotifyCenter.requestRebind(this);
     }
 

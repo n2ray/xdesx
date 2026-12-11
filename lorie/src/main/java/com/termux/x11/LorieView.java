@@ -98,7 +98,7 @@ public class LorieView extends SurfaceView implements InputStub {
     }
     public void setDesktopCaret(int x,int y,int height) {
         if (caretHeight==0 && height>0 && getDisplay()!=null)
-            android.util.Log.i("XDesX","Linux insertion marker available on display "+getDisplay().getDisplayId());
+            android.util.Log.i("Xdesx","Linux insertion marker available on display "+getDisplay().getDisplayId());
         if (caretHeight==0 && height>0) firstDesktopKeyPending=true;
         caretX=x; caretY=y; caretHeight=height;
         if (height>0) reportCurrentDesktopCaret();
@@ -352,7 +352,7 @@ public class LorieView extends SurfaceView implements InputStub {
         }
     };
 
-    // XDesk phone: this view sits on a virtual display nobody looks at, and its picture goes straight into the phone
+    // xdesx phone: this view sits on a virtual display nobody looks at, and its picture goes straight into the phone
     // UI's SurfaceView instead. SurfaceFlinger then has no virtual display to composite every frame.
     private static Surface phoneOutput;
     private static int phoneOutputDisplay = Display.INVALID_DISPLAY, phoneOutputHint, phoneOutputSerial;
@@ -606,7 +606,7 @@ public class LorieView extends SurfaceView implements InputStub {
     }
 
     /**
-     * Which Android displays are screens of their own, as the app decides it: TargetDisplay.isReal in XDesk, set once
+     * Which Android displays are screens of their own, as the app decides it: TargetDisplay.isReal in xdesx, set once
      * at start (XdesxApp). This module has no TargetDisplay, and guessing here is what named the phone's own screen
      * "external": the phone shows the desktop in a virtual display of its own (setPhoneOutput below), which is neither
      * the built-in display nor a monitor.
@@ -633,8 +633,8 @@ public class LorieView extends SurfaceView implements InputStub {
         int hidden = hiddenFramerate;
         if (hidden > 0 && hidden < framerate) framerate = frameCap = hidden;
 
-        // XDesk: the X screen's DPI goes along with its size (DISPLAY.md §4.1); 0 keeps what the X server has
-        int dpi = activity.prefs != null ? activity.prefs.xdeskDpi.get() : 0;
+        // xdesx: the X screen's DPI goes along with its size (DISPLAY.md §4.1); 0 keeps what the X server has
+        int dpi = activity.prefs != null ? activity.prefs.xdesxDpi.get() : 0;
         sendWindowChange(mNativeContext, p.x, p.y, framerate, frameCap, dpi, outputName(d));
     }
 
@@ -827,7 +827,7 @@ public class LorieView extends SurfaceView implements InputStub {
     }
 
     // It is used in native code
-    /** X copied this (it is on the phone's clipboard already): for the other devices XDesk joins (ShareHub). */
+    /** X copied this (it is on the phone's clipboard already): for the other devices xdesx joins (ShareHub). */
     public static volatile java.util.function.Consumer<String> onClipboardFromX;
 
     void setClipboardText(String text) {

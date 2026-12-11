@@ -24,9 +24,9 @@ import java.util.TreeMap;
  */
 final class UhidKeyboard {
     /** EvdevReader and InputInjector tell it from a keyboard that is really plugged in by this name. */
-    static final String NAME = "XDesk Web Keyboard";
+    static final String NAME = "xdesx Web Keyboard";
 
-    private static final String TAG = "XDeskInjector";
+    private static final String TAG = "XdesxInjector";
     private static final int UHID_DESTROY = 1, UHID_CREATE2 = 11, UHID_INPUT2 = 12, EVENT_SIZE = 4380, BUS_USB = 3, REPORT_SIZE = 8;
     private static final int APPEAR_TRIES = 40, APPEAR_STEP_MS = 50;
     private static final int VENDOR = 0x1209, PRODUCT_BASE = 0x7d00;
@@ -152,7 +152,7 @@ final class UhidKeyboard {
 
     /** Null when the system does not allow it: keys still work, with the virtual keyboard's layout. */
     static UhidKeyboard create(String layout) {
-        return create(layout, NAME, "xdesk/web", null);
+        return create(layout, NAME, "xdesx/web", null);
     }
 
     private static UhidKeyboard create(String layout,String name,String port,InputDevice source) {
@@ -164,7 +164,7 @@ final class UhidKeyboard {
             b.putInt(UHID_CREATE2);
             string(b, name, 128);
             string(b, port, 64);
-            string(b, source==null ? "xdesk-web-" + layout : port, 64);
+            string(b, source==null ? "xdesx-web-" + layout : port, 64);
             b.putShort((short) DESCRIPTOR.length);
             b.putShort((short) BUS_USB);
             b.putInt(source==null ? VENDOR : source.getVendorId());

@@ -1,5 +1,5 @@
 /*
- * XDesk's glue between the Mac session's sound and AudioMute. The synced playout (Sall's, SyncedAudio)
+ * xdesx's glue between the Mac session's sound and AudioMute. The synced playout (Sall's, SyncedAudio)
  * and the fallback MacAudio both honour the same local mute.
  */
 package com.termux.x11.mac;

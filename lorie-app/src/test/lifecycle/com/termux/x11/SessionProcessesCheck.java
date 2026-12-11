@@ -22,8 +22,8 @@ public final class SessionProcessesCheck {
     private static final String X = "xdesx-x11";
     private static final String XD = "/data/user/0/io.github.n2ray.xdesx/files/xd";
     private static final String SCRIPT = XD + "/session.sh";
-    /** The guest's session (xdesk-session) is another program, on the desktop's X: it is no desktop. */
-    private static final String GUEST = "/usr/local/bin/xdesk-session";
+    /** The guest's session (xdesx-session) is another program, on the desktop's X: it is no desktop. */
+    private static final String GUEST = "/usr/local/bin/xdesx-session";
 
     /** The app process: every root of the table is its child, and it is not in the table (the app is not a session). */
     private static final int APP = 8335;
@@ -112,7 +112,7 @@ public final class SessionProcessesCheck {
         List<SessionProcesses.P> table = new ArrayList<>(beta48());
         table.add(new SessionProcesses.P(31300, APP, BURROW + " -r " + XD + "/../linux/rootfs -w /root --"
                 + " /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root"
-                + " TERM=xterm-256color LANG=en_US.UTF-8 DISPLAY=:19 XDESK_GPU=1 /bin/sh " + GUEST));
+                + " TERM=xterm-256color LANG=en_US.UTF-8 DISPLAY=:19 XDESX_GPU=1 /bin/sh " + GUEST));
         check("the guest's session runs its own script, not the desktop's",
                 SessionProcesses.shell(table, GUEST) == 31300 && SessionProcesses.shell(table, SCRIPT) == 28406
                         && SessionProcesses.program(table, GUEST) < 0);
@@ -123,7 +123,7 @@ public final class SessionProcessesCheck {
     private static void theSshServerIsNotTheSession() {
         List<SessionProcesses.P> table = table(
                 "28748 " + APP + " " + BURROW + " -w /root -- /usr/bin/env -i HOME=/root"
-                        + " XDESK_SSH_PORT=8223 /bin/sh /usr/local/bin/xdesk-sshd");
+                        + " XDESX_SSH_PORT=8223 /bin/sh /usr/local/bin/xdesx-sshd");
         check("the SSH server's loader is no desktop", !SessionProcesses.desktop(table, SCRIPT, X));
         check("... and it has no display to name", !table.get(0).cmd.contains("DISPLAY="));
     }
@@ -177,13 +177,13 @@ public final class SessionProcessesCheck {
                 "28697 28406 " + XD + "/bin/xfce4-panel --disable-wm-check",
                 "28748 " + APP + " " + BURROW + " -r " + XD + "/../linux/rootfs -w /root -- /usr/bin/env -i"
                         + " PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root USER=root"
-                        + " LOGNAME=root SHELL=/bin/bash TERM=xterm-256color XDESK_PHONE_STORAGE=1"
-                        + " XDESX_REMOVABLE_STORAGE=1 LANG=en_US.UTF-8 XDESK_GPU=1 XDESK_SSH_PORT=8223"
-                        + " XDESX_MANAGED_SSH=1 XDESK_SSH_LAN=1 /bin/sh /usr/local/bin/xdesk-sshd",
-                "28749 28748 sshd: /usr/sbin/sshd -D -e -f /etc/xdesk/ssh/sshd_config [listener] 0 of 10-100 startups",
+                        + " LOGNAME=root SHELL=/bin/bash TERM=xterm-256color XDESX_PHONE_STORAGE=1"
+                        + " XDESX_REMOVABLE_STORAGE=1 LANG=en_US.UTF-8 XDESX_GPU=1 XDESX_SSH_PORT=8223"
+                        + " XDESX_MANAGED_SSH=1 XDESX_SSH_LAN=1 /bin/sh /usr/local/bin/xdesx-sshd",
+                "28749 28748 sshd: /usr/sbin/sshd -D -e -f /etc/xdesx/ssh/sshd_config [listener] 0 of 10-100 startups",
                 "30146 " + APP + " " + HELPER + " --sock " + XD + "/../linux/rootfs/tmp/termux-va -t",
-                "30807 28749 sshd-session: xdesk [priv]",
-                "30822 30807 sshd-session: xdesk@notty",
+                "30807 28749 sshd-session: xdesx [priv]",
+                "30822 30807 sshd-session: xdesx@notty",
                 "30823 30822 ps -ef");
     }
 

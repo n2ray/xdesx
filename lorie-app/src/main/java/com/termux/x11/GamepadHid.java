@@ -20,9 +20,9 @@ import java.util.concurrent.TimeUnit;
  * caller's job: in ShellServer the process stays.
  */
 final class GamepadHid {
-    static final String NAME = "XDesk Gamepad";
+    static final String NAME = "xdesx Gamepad";
 
-    private static final String TAG = "XDeskInjector";
+    private static final String TAG = "XdesxInjector";
     private static final int UHID_DESTROY = 1, UHID_CREATE2 = 11, UHID_INPUT2 = 12, EVENT_SIZE = 4380, BUS_USB = 3;
     private static final int VENDOR = 0x045e, PRODUCT = 0x028e, REPORT_SIZE = 13, CLOSE_WAIT_MS = 500;
     /** No direction on the hat. */
@@ -43,7 +43,7 @@ final class GamepadHid {
     };
 
     private final ExecutorService thread = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "xdesk-gamepad");
+        Thread t = new Thread(r, "xdesx-gamepad");
         t.setDaemon(true);
         return t;
     });
@@ -137,9 +137,9 @@ final class GamepadHid {
             ByteBuffer b = ByteBuffer.allocate(EVENT_SIZE).order(ByteOrder.LITTLE_ENDIAN);
             b.putInt(UHID_CREATE2);
             string(b, NAME, 128);
-            string(b, "xdesk/gamepad", 64);
+            string(b, "xdesx/gamepad", 64);
             // The same every time: Android and games keep what they learned about this pad
-            string(b, "xdesk-gamepad", 64);
+            string(b, "xdesx-gamepad", 64);
             b.putShort((short) DESCRIPTOR.length);
             b.putShort((short) BUS_USB);
             b.putInt(VENDOR);

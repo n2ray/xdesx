@@ -7,8 +7,8 @@ import android.view.SurfaceView;
 import android.view.ViewConfiguration;
 import android.widget.FrameLayout;
 
-import io.github.n2ray.xdesk.input.Touches;
-import io.github.n2ray.xdesk.input.ViewportGestures;
+import io.github.n2ray.xdesx.input.Touches;
+import io.github.n2ray.xdesx.input.ViewportGestures;
 
 /** Magnify the phone's view of the desktop without resizing its virtual display. */
 final class PhoneDesktopViewport extends FrameLayout {

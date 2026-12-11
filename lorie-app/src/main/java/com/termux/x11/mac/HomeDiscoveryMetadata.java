@@ -1,7 +1,7 @@
 /*
  * Derived from Sall (https://github.com/n2ray/sall, HomeDiscoveryMetadata.java) and Sill
  * (https://github.com/Saffsanity/sill, Sources/StreamProtocol/Pairing.swift: HomeDoorTXT, RecognitionTag).
- * Copyright 2026 Noah Saffer. Licensed under the Apache License, Version 2.0. Modified for XDesk.
+ * Copyright 2026 Noah Saffer. Licensed under the Apache License, Version 2.0. Modified for xdesx.
  */
 package com.termux.x11.mac;
 

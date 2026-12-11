@@ -40,7 +40,7 @@ final class CharTree {
             Files.deleteIfExists(link.toPath());
             Files.createSymbolicLink(link.toPath(), Path.of(guest));
         } catch (IOException | RuntimeException e) {
-            Log.w("XDesk", "sysfs: " + link, e);
+            Log.w("xdesx", "sysfs: " + link, e);
         }
     }
 

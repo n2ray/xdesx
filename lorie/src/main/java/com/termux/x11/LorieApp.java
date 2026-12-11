@@ -46,7 +46,7 @@ public class LorieApp extends Application {
      */
     private static final int MAX_PENDING_CONNECTIONS = 8, MAX_TAG_LENGTH = 256;
     /** Set by Receiver: the uid Android says sent ACTION_START (XServers tells the built-in Linux's X by it). */
-    static final String EXTRA_SENDER_UID = "io.github.n2ray.xdesk.sender_uid";
+    static final String EXTRA_SENDER_UID = "io.github.n2ray.xdesx.sender_uid";
 
     public final Prefs builtInPrefs = new Prefs();
     public final Prefs secondaryPrefs = new Prefs();
@@ -170,7 +170,7 @@ public class LorieApp extends Application {
                 IBinder activeService = activity != null && activity.service != null ? activity.service.asBinder() : null;
                 IBinder pendingConnection = pendingConnections.get(tag);
                 boolean sameConnection = binder.equals(activeService) || binder.equals(pendingConnection);
-                // XDesk's window keeps every X server it is told of and shows one (XServers): Termux's and the
+                // xdesx's window keeps every X server it is told of and shows one (XServers): Termux's and the
                 // built-in Linux's run side by side
                 int kept = XServers.KNOWN;
                 if (tag.isEmpty()) {
@@ -197,7 +197,7 @@ public class LorieApp extends Application {
                 }
                 if (!sameConnection && activeService != null && activeService.isBinderAlive() && verifiedServers.contains(activeService)) {
                     if (tag.isEmpty()) {
-                        // Another X shows: a new server is offered to XDesk (which shows the one just started), the one
+                        // Another X shows: a new server is offered to xdesx (which shows the one just started), the one
                         // the user chose last is taken back when it announces itself again; the rest wait
                         if (kept == XServers.NEW) XServers.announceStarted(binder, XServers.uid(binder));
                         else if (activity != null && binder.equals(XServers.preferred())) activity.switchServer(binder);
@@ -267,7 +267,7 @@ public class LorieApp extends Application {
         MainActivity activity = MainActivity.getInstance(tag);
         if (activity != null && activity.service != null && activity.service.asBinder() == binder) {
             activity.disconnectService();
-            // XDesk's window: another X server still runs (Termux's or the built-in Linux's), it shows now
+            // xdesx's window: another X server still runs (Termux's or the built-in Linux's), it shows now
             if (tag.isEmpty()) {
                 IBinder next = XServers.preferred();
                 if (next == null || !next.isBinderAlive()) {
@@ -299,7 +299,7 @@ public class LorieApp extends Application {
             } finally {
                 reportingFatalError.set(false);
             }
-        }, "xdesk-reject");
+        }, "xdesx-reject");
         thread.setDaemon(true);
         thread.start();
     }

@@ -81,7 +81,7 @@ extern void android_shmem_sysv_shm_force(uint8_t enable);
 
 #define unused __attribute__((unused))
 #define log(prio, ...) __android_log_print(ANDROID_LOG_ ## prio, "LorieNative", __VA_ARGS__)
-// Lines that should also land in xdesk.log (the X server's stderr), which can be read without adb.
+// Lines that should also land in xdesx.log (the X server's stderr), which can be read without adb.
 #define logBoth(prio, fmt, ...) do { log(prio, fmt, ##__VA_ARGS__); dprintf(2, "LorieNative: " fmt "\n", ##__VA_ARGS__); } while (0)
 
 extern DeviceIntPtr lorieMouse, lorieKeyboard;
@@ -218,7 +218,7 @@ void OsVendorInit(void) {
         dprintf(2, "FATAL: Failed to map server state.\n");
         _exit(1);
     }
-    // Lets an app from another XDesk version see that it can not use this state, see lorie.h.
+    // Lets an app from another xdesx version see that it can not use this state, see lorie.h.
     lorieScreen.state->magic = LORIE_SHARED_STATE_MAGIC;
     lorieScreen.state->version = LORIE_SHARED_STATE_VERSION;
     lorieScreen.state->size = sizeof(*lorieScreen.state);
@@ -1328,7 +1328,7 @@ static void lorieWorkingQueueCallback(int fd, int __unused ready, void __unused 
     // Upstream needs this only to interrupt ospoll_wait.
     eventfd_t dummy;
     eventfd_read(fd, &dummy);
-    // XDesk: requests from Java threads for the X windows (xwindows.c), taken here on the server thread
+    // xdesx: requests from Java threads for the X windows (xwindows.c), taken here on the server thread
     lorieDrainWindowsRequests();
 }
 
@@ -1383,7 +1383,7 @@ static int lorieFdsFromPixmap(ScreenPtr screen, PixmapPtr pixmap, int *fds, uint
 /** What gpuPresentDisabled was before glamor took Present's copies over: EXA gets it back. */
 static Bool lorieGpuPresentWasDisabled;
 
-// XDesk: glamor is on by default and EXA was the screen before: when glamor can not start, the screen is EXA's,
+// xdesx: glamor is on by default and EXA was the screen before: when glamor can not start, the screen is EXA's,
 // with EXA's DRI3 import and Present copies again (audit, 17 November: glamor's import was left, and crashed)
 static Bool lorieWithoutGlamor(ScreenPtr pScreen) {
     log(ERROR, "tod-glamor: glamor could not start, drawing with EXA (the CPU) as before");
@@ -1449,7 +1449,7 @@ static Bool lorieScreenInit(ScreenPtr pScreen, unused int argc, unused char **ar
     return TRUE;
 }                               /* end lorieScreenInit */
 
-// XDesk: the frame rate limit in force (0: none) on the root as _XDESX_FRAME_CAP. The Present/vblank pace only holds
+// xdesx: the frame rate limit in force (0: none) on the root as _XDESX_FRAME_CAP. The Present/vblank pace only holds
 // clients that wait for vblank; xdesx's Vulkan WSI layer reads this to hold the others (Zink with vblank_mode=0,
 // MAILBOX/IMMEDIATE). Written on every configure (rare, never per frame), so a server reset gets it back too.
 static void lorieSetFrameCap(ScreenPtr pScreen, int cap) {
@@ -1466,7 +1466,7 @@ static void lorieSetFrameCap(ScreenPtr pScreen, int cap) {
     logged = value;
 }
 
-// XDesk: the kind of Android display the desktop is drawn on, on the root as _XDESX_TARGET_DISPLAY ("external", or
+// xdesx: the kind of Android display the desktop is drawn on, on the root as _XDESX_TARGET_DISPLAY ("external", or
 // "builtin" for the phone's own screen). The X server has one output whichever display hosts it, so this is the only
 // place that says whether the 1.0 bar's external display is what the desktop is on: the app knows (TargetDisplay) and
 // names the output, and display-check.sh j) reads it. Written on every configure (rare, never per frame), so a server
@@ -1505,7 +1505,7 @@ void lorieConfigureNotify(int width, int height, int framerate, int frameCap, in
     sizeChanges = output && width && height && (pScreen->width != width || pScreen->height != height);
     rateChanges = output && width && height && pvfb->root.framerate != framerate;
 
-    // XDesk: the DPI XDesk worked out for this screen (DISPLAY.md §4.1), 0 from an app that does not send one. It is
+    // xdesx: the DPI xdesx worked out for this screen (DISPLAY.md §4.1), 0 from an app that does not send one. It is
     // the physical size X reports (xdpyinfo, toolkits without Xft.dpi); only sent when it changes, never per frame
     if (dpi >= 30 && dpi <= 1000 && dpi != monitorResolution) {
         log(INFO, "X screen DPI %d (was %d)", dpi, monitorResolution);
@@ -1518,7 +1518,7 @@ void lorieConfigureNotify(int width, int height, int framerate, int frameCap, in
         }
     }
 
-    // XDesk: a new frame rate alone (the frame rate limit, or another screen at the same size) only changes the
+    // xdesx: a new frame rate alone (the frame rate limit, or another screen at the same size) only changes the
     // mode's refresh and the vblank pace. RRScreenSizeSet would replace the root pixmap for nothing.
     if (sizeChanges || rateChanges) {
         RRModePtr mode = lorieCvt(width, height, framerate);
@@ -2139,7 +2139,7 @@ static int lorieFdsFromPixmap(__unused ScreenPtr screen, PixmapPtr pixmap, int *
 // device", GLX "does not appear to be DRI3 capable", and the client draws with llvmpipe; Chrome's GBMSupportX11 cannot
 // create a native pixmap either, so its GPU process ends with "Could not find SharedImageBackingFactory" and is
 // restarted, over and over. The X server runs inside the app, so it can open the phone's GPU node by name - the only
-// device a phone has - and xdesk-libdrm (linux/hwvideo/libdrm-compat.c) makes it look like a render node to whoever
+// device a phone has - and xdesx-libdrm (linux/hwvideo/libdrm-compat.c) makes it look like a render node to whoever
 // gets the descriptor: Mesa's loader names it "kgsl" and finds kgsl_dri.so (freedreno over KGSL) or zink_dri.so (Zink
 // over Turnip), never llvmpipe. A fresh open per request, so that a client has its own file description and nothing of
 // the server's; both drawing paths (EXA, and glamor's import) take the same node, and nothing here draws on it.

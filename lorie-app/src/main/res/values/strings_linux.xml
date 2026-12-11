@@ -14,7 +14,7 @@
     <string name="xd_bl_no_space">Not enough space: the install needs about %1$d MB, this phone has %2$d MB free</string>
     <string name="xd_bl_no_network">No internet connection: the system image has to be downloaded once</string>
     <string name="xd_bl_incomplete">The download stopped before it was complete; it continues where it stopped</string>
-    <string name="xd_bl_core_unavailable">This version of xdesx needs a newer xdesk core than the repository has yet. Try again later, or install an older xdesx</string>
+    <string name="xd_bl_core_unavailable">This version of xdesx needs a newer xdesx core than the repository has yet. Try again later, or install an older xdesx</string>
     <string name="xd_bl_cancel">Cancel</string>
     <string name="xd_bl_install_channel">Installing the built-in Linux</string>
     <string name="xd_bl_remove_failed">Could not remove everything</string>

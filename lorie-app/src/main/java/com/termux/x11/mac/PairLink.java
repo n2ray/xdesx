@@ -1,7 +1,7 @@
 /*
  * Derived from Sall (https://github.com/n2ray/sall, PairLink.java), the Android client of Sill
  * (https://github.com/Saffsanity/sill). Copyright 2026 Noah Saffer.
- * Licensed under the Apache License, Version 2.0. Modified for XDesk.
+ * Licensed under the Apache License, Version 2.0. Modified for xdesx.
  */
 package com.termux.x11.mac;
 
@@ -79,7 +79,7 @@ public final class PairLink {
     }
 
     /**
-     * The addresses to dial, the Mac's own first, loopback last. XDesk has no discovery of local doors (Sall's
+     * The addresses to dial, the Mac's own first, loopback last. xdesx has no discovery of local doors (Sall's
      * pairingDoors), so `local` is always empty and this is just the link's addresses.
      */
     public List<Address> candidates(List<Address> local) {

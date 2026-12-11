@@ -387,13 +387,13 @@ static void load_ssh(LinuxControls *c) {
     GString *status=g_string_new(phase==1?T("正在启动 SSH…"):phase==2?T("正在停止 SSH…"):
         running?T("SSH 正在运行"):enabled?T("SSH 未启动"):T("SSH 已关闭"));
     g_string_append_printf(status," · %s %d",T("端口"),port);
-    g_string_append_printf(status,"\nssh -p %d xdesk@127.0.0.1",port);
+    g_string_append_printf(status,"\nssh -p %d xdesx@127.0.0.1",port);
     for(guint i=1;lines[i];i++){
         if(g_str_has_prefix(lines[i],"K ")){
             public_key_row(c->keys,lines[i]+2);
             key_count++;
         }else if(running && g_str_has_prefix(lines[i],"A ") && strcmp(lines[i]+2,"127.0.0.1")){
-            g_string_append_printf(status,"\nssh -p %d xdesk@%s",port,lines[i]+2);
+            g_string_append_printf(status,"\nssh -p %d xdesx@%s",port,lines[i]+2);
         }
     }
     if(!key_count)g_string_append_printf(status,"\n%s",T("先添加用于登录的 SSH 公钥。"));
@@ -422,7 +422,7 @@ static void ssh_card(GtkWidget *page,LinuxControls *c,Panel *panel) {
     c->network=ssh_switch(c->ssh,T("允许从局域网或 VPN 连接"),c);
     gtk_widget_set_sensitive(c->enable,FALSE);
     gtk_widget_set_sensitive(c->network,FALSE);
-    gtk_box_pack_start(GTK_BOX(c->ssh),notification_label(T("使用公钥登录桌面账户 xdesk，需要管理员权限时使用 sudo。默认仅限本机连接。")),FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(c->ssh),notification_label(T("使用公钥登录桌面账户 xdesx，需要管理员权限时使用 sudo。默认仅限本机连接。")),FALSE,FALSE,0);
     c->status=notification_label("");
     gtk_label_set_selectable(GTK_LABEL(c->status),TRUE);
     gtk_box_pack_start(GTK_BOX(c->ssh),c->status,FALSE,FALSE,0);
@@ -442,7 +442,7 @@ static void ssh_card(GtkWidget *page,LinuxControls *c,Panel *panel) {
 }
 
 /* The battery exemption: a setting the owner grants in the system's one dialog, so the page shows what the app reads
- * (run/ubuntu-battery, published by XdesxLinux) and offers the dialog. Without it Doze suspends xdesk's network and
+ * (run/ubuntu-battery, published by XdesxLinux) and offers the dialog. Without it Doze suspends xdesx's network and
  * its background work: the desktop survives (the foreground service is exempt from the ordinary limits) but its
  * downloads and updates stop. */
 static void load_battery(LinuxControls *c) {
@@ -450,7 +450,7 @@ static void load_battery(LinuxControls *c) {
     gboolean known=g_file_get_contents("run/ubuntu-battery",&state,NULL,NULL);
     gboolean granted=known && !g_strcmp0(state,"1");
     gtk_label_set_text(GTK_LABEL(c->battery_status),!known?T("正在读取电量优化状态"):granted?
-        T("已开启：Doze 不会限制 xdesx"):T("未开启：Doze 会暂停 xdesk 的网络和更新"));
+        T("已开启：Doze 不会限制 xdesx"):T("未开启：Doze 会暂停 xdesx 的网络和更新"));
     gtk_button_set_label(GTK_BUTTON(c->battery_button),granted?T("修改设置"):T("去开启"));
     gtk_widget_set_sensitive(c->battery_button,!granted);
 }
@@ -463,7 +463,7 @@ static void battery_card(GtkWidget *page,LinuxControls *c) {
     gtk_widget_set_halign(c->battery_button,GTK_ALIGN_START);
     gtk_box_pack_start(GTK_BOX(c->battery),c->battery_button,FALSE,FALSE,0);
     gtk_box_pack_start(GTK_BOX(c->battery),notification_label(
-        T("电量优化豁免是手机的一项设置：xdesk 只能打开系统的那个对话框，由你确认。")),FALSE,FALSE,0);
+        T("电量优化豁免是手机的一项设置：xdesx 只能打开系统的那个对话框，由你确认。")),FALSE,FALSE,0);
     load_battery(c);
 }
 

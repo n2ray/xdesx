@@ -40,28 +40,28 @@ import org.lsposed.hiddenapibypass.HiddenApiBypass;
 
 /**
  * Gets an injector without Shizuku: pairs with this device's own adbd once, then starts ShellServer as the shell user
- * whenever XDesk opens and none is running. adbd is reached over wireless debugging, whose port it announces while it is
+ * whenever xdesx opens and none is running. adbd is reached over wireless debugging, whose port it announces while it is
  * on; when nothing is announced, the loopback range is scanned for the TLS handshake only adbd makes. Only ever
- * writes adb_wifi_enabled, and turns it off again when it was XDesk that turned it on. It leaves adb_enabled and
+ * writes adb_wifi_enabled, and turns it off again when it was xdesx that turned it on. It leaves adb_enabled and
  * adb_allowed_connection_time alone: changing those would affect every paired device, and the user did not choose that.
  *
- * Every decision of a start is one line under XDeskShell, so a phone that does not come back says why:
- * "adb logcat -d -s XDeskShell".
+ * Every decision of a start is one line under XdesxShell, so a phone that does not come back says why:
+ * "adb logcat -d -s XdesxShell".
  *
  * Whether the key is there decides if a start is attempted, never a remembered "paired": an app update, a reboot or an
  * adbd that restarted says nothing about the key, and only a refused connection does. That is also why a refusal does not
  * throw the key away — the next start simply tries again.
  */
 final class ShellActivation {
-    private static final String TAG = "XDeskShell";
+    private static final String TAG = "XdesxShell";
     private static final String PREFS = "shell_activation", PREF_PORT = "knock_port";
     /** adbd's certificate when it last started the server, and the boot it was in: adbd makes a new key when it starts. */
     private static final String PREF_ADBD = "adbd_cert", PREF_ADBD_BOOT = "adbd_cert_boot";
-    /** XDesk turned wireless debugging on and has not turned it off again yet. Kept in case the app dies in between. */
-    private static final String PREF_WIRELESS_OURS = "wireless_enabled_by_xdesk";
+    /** xdesx turned wireless debugging on and has not turned it off again yet. Kept in case the app dies in between. */
+    private static final String PREF_WIRELESS_OURS = "wireless_enabled_by_xdesx";
     private static final String SETTING_WIRELESS = "adb_wifi_enabled";
     private static final String LOOPBACK = "127.0.0.1";
-    private static final String STARTED_MARKER = "xdesk_started";
+    private static final String STARTED_MARKER = "xdesx_started";
     private static final String CONSCRYPT_PREFIX = "Lcom/android/org/conscrypt/";
     private static final int KNOCK_TIMEOUT_MS = 300;
     private static final int PROBE_TIMEOUT_MS = 2000;
@@ -117,7 +117,7 @@ final class ShellActivation {
             Bundle bundle = intent.getBundleExtra(ShellServer.EXTRA_BINDER);
             final IBinder binder = bundle != null ? bundle.getBinder(ShellServer.EXTRA_BINDER) : null;
             final int port = intent.getIntExtra(ShellServer.EXTRA_PORT, 0);
-            if (binder != null) new Thread(() -> adopt(binder, port), "xdesk-shell-adopt").start();
+            if (binder != null) new Thread(() -> adopt(binder, port), "xdesx-shell-adopt").start();
         }
     };
 
@@ -176,7 +176,7 @@ final class ShellActivation {
     boolean isStoppedByUser() { return stoppedByUser; }
 
     /**
-     * Main thread. Ends the server, and XDesk does not start it again by itself until the user asks, see startByUser. The
+     * Main thread. Ends the server, and xdesx does not start it again by itself until the user asks, see startByUser. The
      * server ends its session first, so nothing stays grabbed or routed. Its death comes through lost() as any other.
      */
     void stopServer() {
@@ -189,7 +189,7 @@ final class ShellActivation {
             } catch (RemoteException expected) {
                 // exit() never answers
             }
-        }, "xdesk-shell-exit").start();
+        }, "xdesx-shell-exit").start();
         changed();
     }
 
@@ -266,7 +266,7 @@ final class ShellActivation {
                 Log.w(TAG, "split session", e);
                 ui.post(() -> c.onServiceDisconnected(null));
             }
-        }, "xdesk-shell-split").start();
+        }, "xdesx-shell-split").start();
     }
 
     private void open(final ServiceConnection c, final boolean wireless) {
@@ -279,7 +279,7 @@ final class ShellActivation {
             } catch (RemoteException | RuntimeException e) {
                 Log.w(TAG, "new session", e);
             }
-        }, "xdesk-shell-session").start();
+        }, "xdesx-shell-session").start();
     }
 
     /** Main thread. The session is over, so the death of the server is nothing to report. */
@@ -365,7 +365,7 @@ final class ShellActivation {
             prefs.edit().remove(PREF_PORT).apply();
         }
 
-        // adbd takes the key XDesk has, and a refusal from it is about the key. Wireless debugging announces its port
+        // adbd takes the key xdesx has, and a refusal from it is about the key. Wireless debugging announces its port
         // only while it is on, so a start on a phone with it off has to wake it first.
         List<Integer> ports = adbdPorts(FIND_PORT_MS);
         if (ports.isEmpty() && !wirelessOn()) {
@@ -407,10 +407,10 @@ final class ShellActivation {
                     Log.i(TAG, "start: adbd on " + candidate + " took the key, starting the server");
                     launchServer(a);
                     if (!awaitServer(0, SERVER_START_WAIT_MS)) {
-                        Log.i(TAG, "start: the server did not reach XDesk in " + SERVER_START_WAIT_MS / 1000 + " s");
+                        Log.i(TAG, "start: the server did not reach xdesx in " + SERVER_START_WAIT_MS / 1000 + " s");
                         return context.getString(R.string.xd_shell_no_answer);
                     }
-                    // Only adbd can start a server that reaches XDesk, see ShellServer
+                    // Only adbd can start a server that reaches xdesx, see ShellServer
                     rememberAdbd(identity);
                     pairingLost = false;
                     Log.i(TAG, "start: the server is up");
@@ -426,7 +426,7 @@ final class ShellActivation {
                 }
                 if (!isKnownAdbd(identity)) {
                     // adbd started again with a new key, or this is not adbd at all: not enough to forget the pairing
-                    Log.w(TAG, "refused by a port that is not the adbd XDesk knows from this boot", e);
+                    Log.w(TAG, "refused by a port that is not the adbd xdesx knows from this boot", e);
                     failure = context.getString(R.string.xd_shell_refused);
                     continue;
                 }
@@ -445,7 +445,7 @@ final class ShellActivation {
     }
 
     /**
-     * The port where this phone's adbd announces itself while wireless debugging is on — the only route XDesk has to
+     * The port where this phone's adbd announces itself while wireless debugging is on — the only route xdesx has to
      * adbd: on port 5555 adbd speaks the legacy RSA AUTH instead of TLS, which libadb here does not, so that route never
      * reaches a server. Wireless debugging announces its port only while it is on.
      */
@@ -520,7 +520,7 @@ final class ShellActivation {
 
     /**
      * Wireless debugging lets every computer paired with this phone in over the network, so it goes off again once the
-     * server runs, or the start failed, when XDesk was the one that turned it on. The server does not need it any more.
+     * server runs, or the start failed, when xdesx was the one that turned it on. The server does not need it any more.
      */
     private void restoreWireless() {
         if (!prefs.getBoolean(PREF_WIRELESS_OURS, false)) return;

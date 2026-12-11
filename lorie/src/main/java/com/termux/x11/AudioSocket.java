@@ -8,7 +8,7 @@ import java.io.IOException;
 
 /**
  * The desktop's sound as PCM, from the socket PulseAudio's simple-protocol module listens on in Termux's private
- * directory (xdesk, xdesk/xdesk) - a place the app itself cannot reach, which is why the X server opens it.
+ * directory (xdesx, xdesx/xdesx) - a place the app itself cannot reach, which is why the X server opens it.
  */
 public final class AudioSocket {
     private AudioSocket() { }

@@ -11,16 +11,16 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The X servers that have announced themselves (ACTION_START): XDesk shows one at a time and keeps the others
+ * The X servers that have announced themselves (ACTION_START): xdesx shows one at a time and keeps the others
  * running, to be switched to (Termux's X and the built-in Linux's X at the same time). Before, a second X server was
  * told "already has an active X server connection" and gave up.
  *
- * Only for the window without a tag (XDesk's); tagged windows keep upstream's one server each. The sender's uid
+ * Only for the window without a tag (xdesx's); tagged windows keep upstream's one server each. The sender's uid
  * tells the built-in Linux's X (this app's own uid, started by BuiltinLinux) from Termux's; it comes from Android
  * (Receiver, API 34+) or from the socket once connected (MainActivity.madeByXServer).
  */
 public final class XServers {
-    /** What XDesk is told. Main thread. */
+    /** What xdesx is told. Main thread. */
     public interface Listener {
         /** An X server not seen before announced itself while another one is shown. */
         void started(IBinder server, int uid);
@@ -128,7 +128,7 @@ public final class XServers {
     }
 
     /**
-     * Show this X server in XDesk's window, keeping the one shown now running. Main thread.
+     * Show this X server in xdesx's window, keeping the one shown now running. Main thread.
      * @return false when there is no window (it is then taken when the window connects next)
      */
     public static boolean switchTo(IBinder b) {

@@ -2,7 +2,7 @@
  * Port of Sall's MacMenuState.java (https://github.com/n2ray/sall, MainActivity's `mirroredMenus`), the
  * device side of Sill's menu protocol (kinds 24, 25 and 27, Sources/StreamProtocol/MacMenu.swift; the
  * host's MenuReader/MenuMirror/MenuPolicy.swift). Copyright 2026 Noah Saffer.
- * Licensed under the Apache License, Version 2.0. Modified for XDesk.
+ * Licensed under the Apache License, Version 2.0. Modified for xdesx.
  */
 package com.termux.x11.mac;
 

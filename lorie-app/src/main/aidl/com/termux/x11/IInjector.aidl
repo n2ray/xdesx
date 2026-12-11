@@ -52,12 +52,12 @@ interface IInjector {
     String setDisplayDensity(int displayId, int dpi) = 22;
     /**
      * Shows an external display on its whole panel, pixel for pixel, when Android has it in another shape (PanelFit).
-     * ours: XDesk fitted this display before. Returns "set", "cleared", null when nothing was done, or "error: ...".
+     * ours: xdesx fitted this display before. Returns "set", "cleared", null when nothing was done, or "error: ...".
      */
     String fitPanel(int displayId, int width, int height, boolean ours) = 45;
     /**
      * Tell the listener of every change of the phone's clipboard (IInjectorListener.onClipboard), or stop. Returns
-     * whether Android took the watch; without it XDesk sees the clipboard only while it has the focus (ShareHub).
+     * whether Android took the watch; without it xdesx sees the clipboard only while it has the focus (ShareHub).
      */
     boolean watchClipboard(boolean on) = 46;
     /** The display's own density, 0 when unknown. */
@@ -79,7 +79,7 @@ interface IInjector {
     /** The session ended: move every normal task on this display to the phone, not closed. Returns null or the error. */
     String returnToPhone(int displayId) = 21;
     /**
-     * A display of this session for apps, shown in a surface of XDesk's: the car's screen, see AppDisplay. Ends with the
+     * A display of this session for apps, shown in a surface of xdesx's: the car's screen, see AppDisplay. Ends with the
      * session, and apps on it then go to the phone. The surface may be null. Returns the display id, throws when refused.
      */
     int createVirtualDisplay(String name, int width, int height, int dpi, in Surface surface, float refreshRate) = 31;
@@ -115,13 +115,13 @@ interface IInjector {
     // The pointer over apps as the injector's own layer (PointerLayer): its picture (null keeps it), where its point is
     // inside it, whether it shows, and where it is. False: draw it as a window instead.
     boolean pointerLayer(in Bitmap image, int offsetX, int offsetY, boolean visible, int x, int y) = 50;
-    // A place for it that the injector did not make itself (XDesk put the pointer somewhere).
+    // A place for it that the injector did not make itself (xdesx put the pointer somewhere).
     oneway void pointerAt(int x, int y) = 51;
     // The privacy cover: the external screen's Android apps without sound while it hides them (CoverMute).
     oneway void muteApps(boolean on) = 52;
     android.graphics.Rect xdesxPortraitBounds(int display, String pkg) = 67;
     int xdesxHdmiDensity(int display, String uniqueId, int expected, int target) = 68;
-    boolean routeXdesxDesktop(int display) = 65;
+    boolean routeXdesxdesxtop(int display) = 65;
     oneway void desktopMouse(int op,float x,float y) = 66;
     void releaseXdesxDisplay(int id) = 60;
     void watchXdesxWindow(int display, com.termux.x11.IXdesxWindowListener callback) = 64;

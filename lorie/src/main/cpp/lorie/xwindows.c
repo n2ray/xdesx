@@ -1,5 +1,5 @@
 /*
- * XDesk: the X windows as contents of the window exchange (DISPLAY.md §1.2, §1.5).
+ * xdesx: the X windows as contents of the window exchange (DISPLAY.md §1.2, §1.5).
  *
  * Done inside the X server rather than by an X client: the window manager's EWMH properties are read
  * where they are stored, a change is noticed through PropertyStateCallback as it happens (no client,
@@ -40,7 +40,7 @@
 
 #include "lorie.h"
 
-#define xlog(prio, ...) __android_log_print(ANDROID_LOG_ ## prio, "XDeskWindows", __VA_ARGS__)
+#define xlog(prio, ...) __android_log_print(ANDROID_LOG_ ## prio, "XdesxWindows", __VA_ARGS__)
 
 /* Window commands, the same numbers as XWindows.java */
 #define CMD_ACTIVATE 1

@@ -12,13 +12,13 @@ import java.io.IOException;
 /**
  * The phone's whole sound output, for the wireless display. Runs in the shell-user process, which holds
  * CAPTURE_AUDIO_OUTPUT. REMOTE_SUBMIX, as scrcpy's "output" source: while it records, the system plays nothing on the
- * phone, so desktop audio (XDesk's own AudioTrack), Android apps and system sounds all go to the receiver, once.
+ * phone, so desktop audio (xdesx's own AudioTrack), Android apps and system sounds all go to the receiver, once.
  *
- * The PCM (48 kHz, stereo, 16-bit little-endian) goes into a pipe whose other end XDesk reads. Closing that end, or
+ * The PCM (48 kHz, stereo, 16-bit little-endian) goes into a pipe whose other end xdesx reads. Closing that end, or
  * stop(), ends the recording.
  */
 final class OutputCapture {
-    private static final String TAG = "XDeskInjector";
+    private static final String TAG = "XdesxInjector";
     static final int RATE = 48000;
     private static final int FRAME = 4, CHUNK = RATE * FRAME / 50;
 
@@ -28,9 +28,9 @@ final class OutputCapture {
     synchronized ParcelFileDescriptor start() {
         stop();
         AudioRecord r;
-        // Called over Binder from XDesk: AudioFlinger would otherwise check XDesk's own uid (an app without
+        // Called over Binder from xdesx: AudioFlinger would otherwise check xdesx's own uid (an app without
         // CAPTURE_AUDIO_OUTPUT) instead of this process's. Seen as root, where the attribution comes from the
-        // system context: "getInputForAttr ... EX_SECURITY ... uid: <XDesk>, packageName: android".
+        // system context: "getInputForAttr ... EX_SECURITY ... uid: <xdesx>, packageName: android".
         long identity = android.os.Binder.clearCallingIdentity();
         try {
             AudioRecord.Builder b = new AudioRecord.Builder();
@@ -62,7 +62,7 @@ final class OutputCapture {
         record = r;
         final ParcelFileDescriptor out = pipe[1];
         final AudioRecord rec = r;
-        thread = new Thread(() -> pump(rec, out), "xdesk-output-capture");
+        thread = new Thread(() -> pump(rec, out), "xdesx-output-capture");
         thread.start();
         Log.i(TAG, "capturing the sound output");
         return pipe[0];

@@ -23,7 +23,7 @@ trap 'stop_children; exit 1' TERM INT HUP
 # <rootfs>/tmp/.burrow-ipc (a segment marked removed is r<id>). The X server below runs outside the sandbox as
 # the same uid, so it can map a guest client's segment through that directory -- which is how MIT-SHM works for a
 # client that hands it an id (XShmAttach: every Chromium pool, and WeChat's login QR arrives no other way).
-export XDESK_BURROW_IPC="$PWD/../linux/rootfs/tmp/.burrow-ipc"
+export XDESX_BURROW_IPC="$PWD/../linux/rootfs/tmp/.burrow-ipc"
 (
   unset LD_LIBRARY_PATH
   exec /system/bin/app_process / --nice-name=xdesx-x11 com.termux.x11.CmdEntryPoint :19 -ac -nolisten tcp -nolisten local
@@ -45,7 +45,7 @@ done
 [ "$ready" = true ] || exit 1
 # The guest's host name, for the window manager below: it runs here, outside the guest, and every window of a guest
 # program names that program's nodename in WM_CLIENT_MACHINE (Burrow's, from the guest's /etc/hostname).  Without it
-# xfwm4 takes each of them for a window of another machine and titles it "name (on xdesk)".  A guest image without
+# xfwm4 takes each of them for a window of another machine and titles it "name (on xdesx)".  A guest image without
 # the file simply names nothing, and titles stay as they were.
 if [ -r "$PWD/../linux/rootfs/etc/hostname" ]; then
     guest_hostname=""

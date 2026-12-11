@@ -14,8 +14,8 @@ import android.os.IBinder;
 import android.os.Looper;
 
 /**
- * Keeps XDesk running while its desktop and its Linux session do: the app's own desktop at :19 (XdesxRuntime's) and
- * the programs of the app session (XdesxLinux) are XDesk's own child processes, and an app without a foreground
+ * Keeps xdesx running while its desktop and its Linux session do: the app's own desktop at :19 (XdesxRuntime's) and
+ * the programs of the app session (XdesxLinux) are xdesx's own child processes, and an app without a foreground
  * service is frozen in the background (cached apps freezer) or killed.
  *
  * <p>One system, one session, one service. The session may be the desktop, the app session or SSH alone — the
@@ -56,7 +56,7 @@ public class LinuxService extends Service {
         try {
             start(c, true);
         } catch (RuntimeException e) {
-            android.util.Log.w("XDesk", "Linux session notification unavailable", e);
+            android.util.Log.w("xdesx", "Linux session notification unavailable", e);
         }
     }
 
@@ -66,7 +66,7 @@ public class LinuxService extends Service {
         try {
             start(c, true);
         } catch (RuntimeException e) {
-            android.util.Log.w("XDesk", "Ubuntu session notification unavailable", e);
+            android.util.Log.w("xdesx", "Ubuntu session notification unavailable", e);
         }
     }
 
@@ -91,9 +91,9 @@ public class LinuxService extends Service {
         } else if (ACTION_STOP.equals(action)) {
             linux.stop();
         } else if (ACTION_WAKE.equals(action)) {
-            // The same one wake lock the rest of the app holds (XdeskWake): "why is the CPU awake" has one answer
-            if (XdeskWake.held(XdeskWake.Reason.KEEP_AWAKE)) XdeskWake.off(this, XdeskWake.Reason.KEEP_AWAKE);
-            else XdeskWake.on(this, XdeskWake.Reason.KEEP_AWAKE);
+            // The same one wake lock the rest of the app holds (XdesxWake): "why is the CPU awake" has one answer
+            if (XdesxWake.held(XdesxWake.Reason.KEEP_AWAKE)) XdesxWake.off(this, XdesxWake.Reason.KEEP_AWAKE);
+            else XdesxWake.on(this, XdesxWake.Reason.KEEP_AWAKE);
         }
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(CHANNEL, getString(R.string.xd_bl_title), NotificationManager.IMPORTANCE_LOW));
@@ -101,7 +101,7 @@ public class LinuxService extends Service {
             startForeground(ID, notification(linux, appSession), types(appSession));
         } catch (SecurityException e) {
             // Started from the background (Android 14+): no microphone or camera while the app is not shown
-            android.util.Log.w("XDesk", "foreground service without the microphone and camera", e);
+            android.util.Log.w("xdesx", "foreground service without the microphone and camera", e);
             startForeground(ID, notification(linux, appSession), types(false));
         }
         if (appSession) watch(apps);
@@ -145,12 +145,12 @@ public class LinuxService extends Service {
                 if (linux.sshRunning()) startForeground(ID, notification(linux, false), types(false));
                 else stopIfIdle(this);
             });
-        }, "xdesk-session-exit").start();
+        }, "xdesx-session-exit").start();
     }
 
     private Notification notification(BuiltinLinux linux, boolean appSession) {
         boolean ssh = !appSession && linux.xdesx() && linux.sshEnabled();
-        boolean awake = XdeskWake.held(XdeskWake.Reason.KEEP_AWAKE);
+        boolean awake = XdesxWake.held(XdesxWake.Reason.KEEP_AWAKE);
         PendingIntent open = PendingIntent.getActivity(this, 0,
                 new Intent(this, XdesxActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop = PendingIntent.getService(this, 1,
@@ -171,7 +171,7 @@ public class LinuxService extends Service {
     }
 
     @Override public void onDestroy() {
-        XdeskWake.off(this, XdeskWake.Reason.KEEP_AWAKE);
+        XdesxWake.off(this, XdesxWake.Reason.KEEP_AWAKE);
         super.onDestroy();
     }
 

@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * XDesk's identity towards adbd. Paired once, this key can open a shell whenever wireless debugging is on, so it stays in
+ * xdesx's identity towards adbd. Paired once, this key can open a shell whenever wireless debugging is on, so it stays in
  * the app's private no-backup directory. Revoking it is "revoke authorizations" in the developer options.
  */
 final class ShellAdb extends AbsAdbConnectionManager {
@@ -39,7 +39,7 @@ final class ShellAdb extends AbsAdbConnectionManager {
     private final Certificate certificate;
 
     /**
-     * True when XDesk has a key: made when it first tried to pair, so it says a pairing was attempted, not that adbd
+     * True when xdesx has a key: made when it first tried to pair, so it says a pairing was attempted, not that adbd
      * accepted it. That, and nothing else, decides whether a start is worth trying — an update, a reboot or an adbd that
      * restarted says nothing about the key.
      */

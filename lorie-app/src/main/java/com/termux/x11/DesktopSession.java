@@ -9,34 +9,34 @@ import android.os.Looper;
 import android.util.Log;
 
 /**
- * XDesk 是显示器：这里只管声音、前台服务和连接状态。放在进程单例里，界面重建不影响它。
+ * xdesx 是显示器：这里只管声音、前台服务和连接状态。放在进程单例里，界面重建不影响它。
  * 桌面只由用户明确启动和结束：这里不会自己重启桌面，X 服务器没了就告诉界面。
  */
 final class DesktopSession {
     interface Listener {
         void onSessionChanged(boolean connected);
-        /** X 服务器没了。byUser：用户运行了 xdesk stop。 */
+        /** X 服务器没了。byUser：用户运行了 xdesx stop。 */
         void onDesktopStopped(boolean byUser);
         void onSessionError(String message);
-        /** xdesk stop has finished, or the wait for it gave up. Main thread. */
+        /** xdesx stop has finished, or the wait for it gave up. Main thread. */
         void onDesktopStopFinished();
     }
 
-    private static final String TAG = "XDesk";
+    private static final String TAG = "xdesx";
     private static final String BASH = "/data/data/com.termux/files/usr/bin/bash";
-    private static final String SCRIPT = "/data/data/com.termux/files/usr/bin/xdesk";
-    /** 和 xdesk 命令里的 AUDIO_PORT 一致。 */
+    private static final String SCRIPT = "/data/data/com.termux/files/usr/bin/xdesx";
+    /** 和 xdesx 命令里的 AUDIO_PORT 一致。 */
     private static final int AUDIO_PORT = 47130;
     /** Slow fallback for a connection change the window's callback did not report; the callback is the normal path. */
     private static final long POLL_MS = 5000;
     /** 窗口重建时也会短暂断开，断开这么久才算 X 服务器没了。 */
     private static final long SERVER_LOST_MS = 3000;
-    /** xdesk stop takes up to about 15 s (a logout that hangs, then kills). Past this it is treated as finished. */
+    /** xdesx stop takes up to about 15 s (a logout that hangs, then kills). Past this it is treated as finished. */
     private static final long STOP_TIMEOUT_MS = 40000;
-    private static final String ACTION_STOPPED = "io.github.n2ray.xdesk.STOPPED", EXTRA_NONCE = "nonce";
+    private static final String ACTION_STOPPED = "io.github.n2ray.xdesx.STOPPED", EXTRA_NONCE = "nonce";
     /**
-     * Any app can send ACTION_STOPPED. xdesk saves this in its run dir, which other apps cannot read, when XDesk
-     * runs it, and xdesk stop sends it back. New for each XDesk process: every command XDesk runs passes the current one.
+     * Any app can send ACTION_STOPPED. xdesx saves this in its run dir, which other apps cannot read, when xdesx
+     * runs it, and xdesx stop sends it back. New for each xdesx process: every command xdesx runs passes the current one.
      */
     static final String NONCE = newNonce();
 
@@ -53,10 +53,10 @@ final class DesktopSession {
     private Listener listener;
     private AudioPlayer audio;
     private boolean active, connected, stoppedByUser;
-    /** The session xdesk stop is ending, or "" if unknown; null when none is. */
+    /** The session xdesx stop is ending, or "" if unknown; null when none is. */
     private String stopping;
     private final Runnable stopTimeout = this::stopFinished;
-    /** Its own receiver: abandon() unregisters the other one before xdesk stop runs. */
+    /** Its own receiver: abandon() unregisters the other one before xdesx stop runs. */
     private final BroadcastReceiver stopDone = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             if (NONCE.equals(i.getStringExtra(EXTRA_NONCE))) stopFinished();
@@ -83,7 +83,7 @@ final class DesktopSession {
         }
     };
 
-    /** xdesk stop 广播过来：用户主动结束的，界面不用当成意外。 */
+    /** xdesx stop 广播过来：用户主动结束的，界面不用当成意外。 */
     private final BroadcastReceiver stopped = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             if (NONCE.equals(i.getStringExtra(EXTRA_NONCE))) stoppedByUser = true;
@@ -99,9 +99,9 @@ final class DesktopSession {
         return s.toString();
     }
 
-    /** For a bash -c script that runs xdesk: the nonce for its STOPPED broadcast. */
+    /** For a bash -c script that runs xdesx: the nonce for its STOPPED broadcast. */
     static String nonceEnv() {
-        return "export XDESK_NONCE=" + NONCE + "; ";
+        return "export XDESX_NONCE=" + NONCE + "; ";
     }
 
     private DesktopSession(Context c) {
@@ -130,10 +130,10 @@ final class DesktopSession {
     }
 
     /**
-     * 运行 xdesk start，需要 RUN_COMMAND 权限。只由用户的选择触发。
+     * 运行 xdesx start，需要 RUN_COMMAND 权限。只由用户的选择触发。
      *
      * @param name 环境名，null 是默认环境
-     * @param replaceRunning 结束运行中的另一个环境再启动（xdesk switch）
+     * @param replaceRunning 结束运行中的另一个环境再启动（xdesx switch）
      */
     boolean launch(String name, boolean replaceRunning) {
         stoppedByUser = false;
@@ -168,7 +168,7 @@ final class DesktopSession {
         DesktopService.stopIfIdle(context);
     }
 
-    /** 结束桌面（运行 xdesk stop）。只由用户明确操作触发，XDesk 打开或退出都不会结束桌面。 */
+    /** 结束桌面（运行 xdesx stop）。只由用户明确操作触发，xdesx 打开或退出都不会结束桌面。 */
     void stop(String name) {
         if (stopping != null) return;
         if (active) abandon();
@@ -178,7 +178,7 @@ final class DesktopSession {
         if (!run("stop")) stopFinished();
     }
 
-    /** What xdesk stop is ending, "" if not known by name, null when nothing is being stopped. */
+    /** What xdesx stop is ending, "" if not known by name, null when nothing is being stopped. */
     String stopping() {
         return stopping;
     }
@@ -192,11 +192,11 @@ final class DesktopSession {
     }
 
     private boolean run(String... args) {
-        // bash -c, so that xdesk gets the nonce in its environment. Arguments stay separate words: "$@"
+        // bash -c, so that xdesx gets the nonce in its environment. Arguments stay separate words: "$@"
         String[] argv = new String[args.length + 3];
         argv[0] = "-c";
         argv[1] = nonceEnv() + "exec " + SCRIPT + " \"$@\"";
-        argv[2] = "xdesk";
+        argv[2] = "xdesx";
         System.arraycopy(args, 0, argv, 3, args.length);
         Intent i = new Intent("com.termux.RUN_COMMAND");
         i.setClassName("com.termux", "com.termux.app.RunCommandService");

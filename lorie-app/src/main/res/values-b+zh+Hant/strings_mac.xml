@@ -24,7 +24,7 @@
     <string name="xd_mac_quit">Mac 上的 Sill 已退出</string>
     <!-- Picture and sound: Sill's settings for one Mac (MacStreamSettings) -->
     <string name="xd_mac_sound_muted_headphones">耳機已斷開，這台設備的 Mac 聲音已靜音</string>
-    <!-- Quick quality modes (AutoQuality) and auto quality: XDesk's own, on top of the Mac's settings -->
+    <!-- Quick quality modes (AutoQuality) and auto quality: xdesx's own, on top of the Mac's settings -->
     <string-array name="xd_mac_mode_names">
         <item>清晰</item>
         <item>均衡</item>

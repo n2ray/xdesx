@@ -14,7 +14,7 @@ import java.lang.reflect.InvocationTargetException;
 
 /**
  * A display for Android apps on the car, made by the shell user and drawn into CarActivity's SurfaceView. Android Auto's
- * own display for CarActivity only takes Android Auto's and XDesk's activities, this one takes any app.
+ * own display for CarActivity only takes Android Auto's and xdesx's activities, this one takes any app.
  *
  * Made the way scrcpy makes its "new display" as shell (Genymobile/scrcpy, Apache License 2.0: NewDisplayCapture and
  * wrappers/DisplayManager): a DisplayManager on a context that says it is the shell package, because the system checks
@@ -28,16 +28,16 @@ final class AppDisplay {
         FLAG_ALWAYS_UNLOCKED = 1 << 12, FLAG_TOUCH_FEEDBACK_DISABLED = 1 << 13;
 
     // A new name prevents HyperOS from restoring legacy forced window dimensions.
-    static final String WINDOW_PREFIX = "XDesX Window ";
+    static final String WINDOW_PREFIX = "Xdesx Window ";
     static final String PHONE_DESKTOP = "xdesx phone desktop";
 
     private AppDisplay() { }
 
     /**
-     * - PUBLIC: other apps may be started on it and XDesk may put its cursor window on it.
+     * - PUBLIC: other apps may be started on it and xdesx may put its cursor window on it.
      * - OWN_CONTENT_ONLY: shows only what is on it. Without it a public display mirrors the phone.
      * - SUPPORTS_TOUCH: apps see a touch screen, which is what the car gives.
-     * - TRUSTED: activities of any app may go there without allowEmbedded, and system windows such as XDesk's
+     * - TRUSTED: activities of any app may go there without allowEmbedded, and system windows such as xdesx's
      *   TYPE_APPLICATION_OVERLAY cursor are allowed.
      * - ALWAYS_UNLOCKED: the phone's lock screen does not cover it. The phone is usually locked in the car.
      * - OWN_DISPLAY_GROUP: its power state is not the phone's, so it is not put to sleep with the phone's screen.
@@ -73,11 +73,11 @@ final class AppDisplay {
             wm.getClass().getMethod("setIgnoreOrientationRequest", int.class, boolean.class)
                     .invoke(wm, display, true);
         } catch (ReflectiveOperationException | RuntimeException e) {
-            android.util.Log.i("XDesX", "Using default display orientation for " + display, e);
+            android.util.Log.i("Xdesx", "Using default display orientation for " + display, e);
         }
     }
 
-    /** Throws IllegalStateException with the reason, which Binder carries back to XDesk. */
+    /** Throws IllegalStateException with the reason, which Binder carries back to xdesx. */
     static VirtualDisplay create(String name, int width, int height, int dpi, Surface surface, float refreshRate) {
         try {
             Constructor<DisplayManager> c = DisplayManager.class.getDeclaredConstructor(Context.class);
@@ -111,7 +111,7 @@ final class AppDisplay {
             return (VirtualDisplay) DisplayManager.class.getMethod("createVirtualDisplay", android.hardware.display.VirtualDisplayConfig.class, android.os.Handler.class, VirtualDisplay.Callback.class)
                 .invoke(dm, config, null, null);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            android.util.Log.w("XDeskInjector", "no display at " + rate + " Hz: " + e);
+            android.util.Log.w("XdesxInjector", "no display at " + rate + " Hz: " + e);
             return null;
         }
     }

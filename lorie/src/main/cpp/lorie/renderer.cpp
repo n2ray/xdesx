@@ -1524,7 +1524,7 @@ void Renderer::redrawLocked(bool* waitingForBuffers) {
     // A trace marker at the old completion-time store identifies draws that
     // would have consumed the next refresh permit.
     if (ATrace_isEnabled() && lorieFrameAvailable(&state->waitForNextFrame)) {
-        ATrace_beginSection("XDesk refresh during redraw");
+        ATrace_beginSection("xdesx refresh during redraw");
         ATrace_endSection();
     }
     lorie_mutex_unlock(&state->lock, &state->lockingPid);

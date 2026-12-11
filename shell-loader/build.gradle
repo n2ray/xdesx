@@ -28,7 +28,7 @@ def signingConfig = project(':lorie-app').android.signingConfigs.findByName('rel
 def keyStore = java.security.KeyStore.getInstance(signingConfig.storeType ?: java.security.KeyStore.getDefaultType())
 keyStore.load(new FileInputStream(signingConfig.storeFile), signingConfig.storePassword.toCharArray())
 
-ext.targetApplicationId = "io.github.n2ray.xdesk.x11"
+ext.targetApplicationId = "io.github.n2ray.xdesx.x11"
 ext.embeddedApplicationId = "com.termux"
 
 android.defaultConfig.buildConfigField "String", "APPLICATION_ID", "\"$targetApplicationId\""
@@ -37,11 +37,11 @@ android.defaultConfig.buildConfigField "String", "logTag", "\"Termux:X11 loader\
 android.defaultConfig.buildConfigField "int", "SIGNATURE", String.valueOf(Arrays.hashCode(keyStore.getCertificate(signingConfig.keyAlias).getEncoded()))
 android.defaultConfig.buildConfigField "String", "CLASS_ID", "\"com.termux.x11.CmdEntryPoint\""
 android.defaultConfig.buildConfigField "String", "packageNotInstalledErrorText",
-        """\"XDesk application is not found.\\n\" +
-        \"You should choose latest release here: \\n https://github.com/n2ray/xdesk/releases\\n\" +
-        \"After this you should download \\"xdesk.apk\\" and install it.\\n\""""
+        """\"xdesx application is not found.\\n\" +
+        \"You should choose latest release here: \\n https://github.com/n2ray/xdesx/releases\\n\" +
+        \"After this you should download \\"xdesx.apk\\" and install it.\\n\""""
 android.defaultConfig.buildConfigField "String", "packageSignatureMismatchErrorText",
-        "\"Signature verification of target application $targetApplicationId failed.\\nPlease, reinstall the xdesk command and the XDesk app from the same release\""
+        "\"Signature verification of target application $targetApplicationId failed.\\nPlease, reinstall the xdesx command and the xdesx app from the same release\""
 android.defaultConfig.buildConfigField "String", "COMMIT", "\"" + ("git rev-parse HEAD\n".execute().getText().trim() ?: (System.getenv('CURRENT_COMMIT') ?: "NO_COMMIT")) + "\""
 
 apply from: 'companion-package.gradle'

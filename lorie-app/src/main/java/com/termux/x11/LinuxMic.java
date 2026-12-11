@@ -15,23 +15,23 @@ import java.io.IOException;
 import java.io.OutputStream;
 
 /**
- * 手机麦克风，给内置 Linux 的 PipeWire 源 "xdesk-mic"。谁在录，xdesk-audiod 是知道的（它自己的源节点有没有被调度），
- * 所以要麦克风的时候它直接在这里说一声；这个类连上 /tmp/xdesk-mic.sock 就是"在用"，断开就是"不用"——没有旗标文件，
+ * 手机麦克风，给内置 Linux 的 PipeWire 源 "xdesx-mic"。谁在录，xdesx-audiod 是知道的（它自己的源节点有没有被调度），
+ * 所以要麦克风的时候它直接在这里说一声；这个类连上 /tmp/xdesx-mic.sock 就是"在用"，断开就是"不用"——没有旗标文件，
  * 也没有 pactl subscribe。socket 的发送缓冲只有 20 ms，guest 不读就把录音线程挡住，而不是丢掉一段（0.3.x 的
  * 40 ms 空洞就是这样来的）。
  *
  * 未处理的麦克风（MIC，不是 VOICE_COMMUNICATION）：回声消除、降噪、增益由 Linux 里的程序自己做，像在 PC 上一样。
  */
 final class LinuxMic implements AutoCloseable {
-    private static final String TAG = "XDesk";
+    private static final String TAG = "xdesx";
     private static final int RATE = 48000, CHUNK = RATE / 100 * 2;  // 10 ms of 16-bit mono
-    private static final String SOCK = "xdesk-mic.sock";
+    private static final String SOCK = "xdesx-mic.sock";
     private final Context context;
     private final File sock;
     private final Runnable ask;
     private volatile Thread thread;
     private boolean asked, closed;
-    /** 设备要麦克风（一个程序正在从 xdesk-mic 录音）。 */
+    /** 设备要麦克风（一个程序正在从 xdesx-mic 录音）。 */
     private boolean wanted;
 
     /** ask: request the permission (XdesxActivity), then call update(). Once per session. */
@@ -41,7 +41,7 @@ final class LinuxMic implements AutoCloseable {
         sock = new File(tmp, SOCK);
     }
 
-    /** xdesk-audiod says a program started or stopped recording from xdesk-mic. */
+    /** xdesx-audiod says a program started or stopped recording from xdesx-mic. */
     synchronized void setWanted(boolean on) {
         if (closed || on == wanted) return;
         wanted = on;
@@ -66,7 +66,7 @@ final class LinuxMic implements AutoCloseable {
             }
             return;
         }
-        Thread t = new Thread(this::capture, "xdesk-mic");
+        Thread t = new Thread(this::capture, "xdesx-mic");
         thread = t;
         t.start();
     }

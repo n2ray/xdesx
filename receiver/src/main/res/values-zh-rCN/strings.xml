@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">XDesk 接收器</string>
-    <string name="idle_hint">在手机上打开 XDesk，选择这台显示器</string>
+    <string name="app_name">xdesx 接收器</string>
+    <string name="idle_hint">在手机上打开 xdesx，选择这台显示器</string>
     <string name="idle_address">地址：%1$s</string>
     <string name="idle_no_network">没有网络连接</string>
     <string name="idle_port_busy">端口 %1$d 被其他应用占用</string>
     <string name="idle_options">长按或按菜单键打开选项 · 返回键退出</string>
     <string name="pairing_title">与 %1$s 配对</string>
-    <string name="pairing_hint">在手机上的 XDesk 里输入这个配对码</string>
+    <string name="pairing_hint">在手机上的 xdesx 里输入这个配对码</string>
     <string name="pairing_wrong">配对码不对，请重试</string>
     <string name="pairing_remember">只要配对一次，以后这台手机连过来不再问</string>
     <string name="connecting">正在连接 %1$s…</string>

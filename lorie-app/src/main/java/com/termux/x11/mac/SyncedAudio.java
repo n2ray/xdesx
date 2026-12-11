@@ -1,9 +1,9 @@
 /*
  * Derived from Sill (https://github.com/Saffsanity/sill) and its Android client Sall
  * (https://github.com/n2ray/sall: AudioPlayer.java). Copyright 2026 Noah Saffer.
- * Licensed under the Apache License, Version 2.0. Modified for XDesk: the package and the class name,
+ * Licensed under the Apache License, Version 2.0. Modified for xdesx: the package and the class name,
  * the output device of MacAudio's AudioRoute, a failure callback that names this player, and a
- * once-a-minute diagnostic (XDesk builds as Java 9). SALL-SYNC.md says which Sall commit this
+ * once-a-minute diagnostic (xdesx builds as Java 9). SALL-SYNC.md says which Sall commit this
  * follows and how to compare later.
  */
 package com.termux.x11.mac;
@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit;
  * MacClient falls back to MacAudio when this player reports one.
  */
 final class SyncedAudio implements SoundPlayer, AutoCloseable {
-    private static final String TAG = "XDeskMac";
+    private static final String TAG = "XdesxMac";
     /** How often the measured latency and placement offset are logged (no per-packet lines). */
     private static final long DIAGNOSTIC_NS = 60_000_000_000L;
 

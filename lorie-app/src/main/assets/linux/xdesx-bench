@@ -1,0 +1,90 @@
+#!/bin/sh
+# xdesx debug benchmark (am broadcast ... --es cmd bench): the same test that is run against native Termux.
+# Output goes to Android/data/<app>/files/logs/bench.log.
+echo "cgroup: $(cat /proc/self/cgroup 2>/dev/null | tr '\n' ' ')"
+if ! command -v glmark2 >/dev/null || ! command -v vkmark >/dev/null; then
+    echo "installing glmark2 and vkmark..."
+    apt-get update -qq >/dev/null 2>&1; apt-get install -y -qq glmark2-x11 vkmark >/dev/null 2>&1 || echo "apt failed"
+fi
+if [ "$XDESX_GPU" = 1 ] && [ -e /dev/kgsl-3d0 ]; then export MESA_LOADER_DRIVER_OVERRIDE=zink ZINK_DESCRIPTORS=lazy
+else export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe; fi
+W=${TMPDIR:-/tmp}/benchw.$$; rm -rf $W; mkdir -p $W; cd $W
+now() { date +%s%N; }
+t() { s=$(now); "$@" >/dev/null 2>&1; e=$(now); echo $(( (e-s)/1000000 )); }
+for p in /data/data/com.termux/files/usr/bin/true /usr/bin/true; do [ -x $p ] && TRUE=$p && break; done
+spawn() { i=0; while [ $i -lt 1000 ]; do $TRUE; i=$((i+1)); done; }
+mk() { mkdir d; i=0; while [ $i -lt 3000 ]; do echo x > d/f$i; i=$((i+1)); done; }
+echo "== xdesx-builtin (gpu $XDESX_GPU)"
+echo "exec 1000x true (ms): $(t spawn)"
+echo "create 3000 files (ms): $(t mk)"
+echo "ls -lR 3000 files (ms): $(t ls -lR d)"
+echo "tar 3000 files (ms): $(t tar cf t.tar d)"
+echo "rm 3000 files (ms): $(t rm -rf d)"
+seq 1 3000000 > s.txt
+echo "xz -6 22MB 1 thread (ms): $(t xz -6 -T1 -c s.txt)"
+echo "sha256 22MB x10 (ms): $(t sh -c 'for i in 1 2 3 4 5 6 7 8 9 10; do sha256sum s.txt; done')"
+echo "sh startup x300 (ms): $(t sh -c 'i=0; while [ $i -lt 300 ]; do sh -c :; i=$((i+1)); done')"
+cd /; rm -rf $W
+export vblank_mode=0
+echo "renderer: $(glxinfo -B 2>/dev/null | grep -E 'renderer string' | cut -d: -f2)"
+echo "version: $(glxinfo -B 2>/dev/null | grep -E 'core profile version' | cut -d: -f2)"
+G="-b build:duration=5 -b texture:duration=5 -b shading:shading=phong:duration=5 -b terrain:duration=5 -b refract:duration=5"
+timeout 90 glmark2 --off-screen -s 1280x720 $G 2>&1 | grep -E '^\[|Score' | sed 's/^/  /'
+timeout 60 vkmark --winsys headless -s 1280x720 -b vertex:duration=5 -b cube:duration=5 -b texture:duration=5 2>&1 | grep -E '^\[|Score|Device' | sed 's/^/  /'
+echo "== software (llvmpipe)"
+env -u MESA_LOADER_DRIVER_OVERRIDE LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe timeout 90 glmark2 --off-screen -s 1280x720 $G 2>&1 | grep -E '^\[|Score' | sed 's/^/  /'
+
+# Chromium: start-up, JavaScript, and WebGL headless and in a real window on this X
+C=$(command -v google-chrome-stable || command -v chromium) || { echo "no chrome or chromium"; exit 0; }
+mkdir -p /tmp/cb
+cat >/tmp/cb/blank.html <<'PAGE'
+<html><body>hi</body></html>
+PAGE
+cat >/tmp/cb/js.html <<'PAGE'
+<html><body><pre id=r></pre><script>
+const T=[];let t=performance.now();const lap=n=>{const x=performance.now();T.push(n+' '+Math.round(x-t));t=x;};
+let s=0;for(let i=0;i<3e7;i++)s+=i%7;lap('loop');
+let o=[];for(let i=0;i<200000;i++)o.push({a:i,b:'x'+i});JSON.parse(JSON.stringify(o));lap('json');
+const d=document.createElement('div');for(let i=0;i<20000;i++){const e=document.createElement('span');e.textContent='item '+i;e.style.padding=(i%5)+'px';d.appendChild(e);}
+document.body.appendChild(d);document.body.offsetHeight;lap('dom');d.remove();
+let r=0;for(const m of ('123-abc ').repeat(200000).matchAll(/(\d+)-(\w+)/g))r++;lap('regex');
+const c=document.createElement('canvas');c.width=1024;c.height=1024;const g=c.getContext('2d');for(let i=0;i<20000;i++){g.fillStyle='hsl('+(i%360)+',50%,50%)';g.fillRect(i%1000,(i*7)%1000,20,20);}g.getImageData(0,0,1,1);lap('canvas2d');
+document.getElementById('r').textContent='RESULT '+T.join(' | ');
+</script></body></html>
+PAGE
+cat >/tmp/cb/gl.html <<'PAGE'
+<html><body><pre id=r></pre><script>
+const c=document.createElement('canvas');c.width=1280;c.height=720;const gl=c.getContext('webgl2');
+let out='';
+if(!gl){out='no webgl2';}else{
+const ext=gl.getExtension('WEBGL_debug_renderer_info');out=ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER);
+const vs=`#version 300 es
+in vec2 p;uniform float t;void main(){float a=t+float(gl_VertexID)*0.001;gl_Position=vec4(p*0.5+vec2(sin(a),cos(a))*0.3,0,1);}`;
+const fs=`#version 300 es
+precision highp float;out vec4 o;uniform float t;void main(){float v=0.;for(int i=0;i<64;i++)v+=sin(gl_FragCoord.x*0.01+float(i)+t)*cos(gl_FragCoord.y*0.01-float(i));o=vec4(v,0.5,0.2,1);}`;
+const sh=(ty,s)=>{const x=gl.createShader(ty);gl.shaderSource(x,s);gl.compileShader(x);return x;};
+const pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,vs));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,fs));gl.linkProgram(pr);gl.useProgram(pr);
+const N=300,a=new Float32Array(N*6);for(let i=0;i<a.length;i++)a[i]=Math.random()*2-1;
+const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,a,gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+const u=gl.getUniformLocation(pr,'t');const px=new Uint8Array(4);
+const t0=performance.now();let f=0;while(performance.now()-t0<3000){gl.uniform1f(u,f*0.01);gl.drawArrays(gl.TRIANGLES,0,N*3);gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);f++;}
+out+=' | frames/s '+Math.round(f/((performance.now()-t0)/1000));}
+document.getElementById("r").textContent="RESULT "+out;document.title="RESULT "+out;
+</script></body></html>
+PAGE
+echo "== $($C --version 2>/dev/null)"
+ms() { echo $(( ($(date +%s%N)-$1)/1000000 )); }
+F="--headless=new --no-sandbox --disable-gpu --no-first-run --disable-dev-shm-usage"
+for i in 1 2 3; do rm -rf /tmp/cbp; s=$(date +%s%N); $C $F --user-data-dir=/tmp/cbp --dump-dom file:///tmp/cb/blank.html >/dev/null 2>&1; echo "start, new profile: $(ms $s) ms"; done
+for i in 1 2 3; do s=$(date +%s%N); $C $F --user-data-dir=/tmp/cbp --dump-dom file:///tmp/cb/blank.html >/dev/null 2>&1; echo "start, same profile: $(ms $s) ms"; done
+for i in 1 2; do $C $F --user-data-dir=/tmp/cbp --dump-dom file:///tmp/cb/js.html 2>/dev/null | grep -o 'RESULT [^<]*' | head -1; done
+rm -rf /tmp/cbp
+echo "webgl headless vulkan: $(timeout 60 $C --headless=new --no-sandbox --no-first-run --ignore-gpu-blocklist --use-angle=vulkan --enable-features=Vulkan --user-data-dir=/tmp/cbp --dump-dom file:///tmp/cb/gl.html 2>/dev/null | grep -o 'RESULT [^<]*' | head -1)"
+rm -rf /tmp/cbp
+# A window, with the flags of /etc/chromium.d/xdesx (the desktop's own)
+$C --no-first-run --user-data-dir=/tmp/cbp --window-size=1280,800 file:///tmp/cb/gl.html >/tmp/cb/x.log 2>&1 &
+cp=$!; got=
+for i in $(seq 40); do got=$(xwininfo -root -tree 2>/dev/null | grep -o 'RESULT [^"]*' | head -1); [ -n "$got" ] && break; sleep 1; done
+echo "webgl window (desktop flags): ${got:-none}"
+kill $cp 2>/dev/null; sleep 2; kill -9 $cp 2>/dev/null; rm -rf /tmp/cbp
+echo "== done"

@@ -12,7 +12,7 @@ import android.view.Display;
  * asked. Makers are not used: Samsung, LG and Philips make both.
  */
 final class ScreenGuess {
-    private static final String TAG = "XDesk";
+    private static final String TAG = "xdesx";
     static final float TV_INCHES = 40, TV_FEATURE_INCHES = 27;
 
     final int kind;

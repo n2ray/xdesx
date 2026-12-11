@@ -81,8 +81,8 @@ foreach(project xorgproto fontenc md pixman tirpc xshmfence Xdmcp Xau Xfont2 xkb
     include(recipes/${project}.cmake)
 endforeach()
 
-# XDesk: raw input device access for the injector process, see lorie-app's Evdev.java
-add_library(xdesk_evdev SHARED lorie/xdesk_evdev.c)
+# xdesx: raw input device access for the injector process, see lorie-app's Evdev.java
+add_library(xdesx_evdev SHARED lorie/xdesx_evdev.c)
 
-add_library(xdesk_android_frame SHARED lorie/android-frame.c)
-target_link_libraries(xdesk_android_frame android dl)
+add_library(xdesx_android_frame SHARED lorie/android-frame.c)
+target_link_libraries(xdesx_android_frame android dl)

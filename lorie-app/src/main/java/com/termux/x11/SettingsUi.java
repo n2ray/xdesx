@@ -43,7 +43,7 @@ final class SettingsUi {
     static final int LEVEL_NORMAL = 0, LEVEL_STOP = 1, LEVEL_DANGER = 2;
 
     /**
-     * 所有用 page() 打开的整屏设置页。XDesk 关闭设置时要把它们一起关掉：设备页、画面和声音页这些不是
+     * 所有用 page() 打开的整屏设置页。xdesx 关闭设置时要把它们一起关掉：设备页、画面和声音页这些不是
      * 外壳自己开的，关设置时也得走。
      */
     private static final ArrayList<Dialog> openPages = new ArrayList<>();
@@ -117,7 +117,7 @@ final class SettingsUi {
             v.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, keys.bottom));
             return android.view.WindowInsets.CONSUMED;
         });
-        // 设置里的页都在这里登记，XDesk 关设置时一起关，不管是谁打开的
+        // 设置里的页都在这里登记，xdesx 关设置时一起关，不管是谁打开的
         openPages.add(d);
         d.show();
         return d;
@@ -949,7 +949,7 @@ final class SettingsUi {
         card.addView(box, new LinearLayout.LayoutParams(-1, -2));
     }
 
-    /** 红色的动作行，单独一张卡片：移除、忘记、结束 XDesk。 */
+    /** 红色的动作行，单独一张卡片：移除、忘记、结束 xdesx。 */
     void dangerRow(LinearLayout parent, String label, String description, final Runnable onTap) {
         actionRow(parent, label, description, Style.DANGER, onTap);
     }

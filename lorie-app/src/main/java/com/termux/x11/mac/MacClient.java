@@ -2,7 +2,7 @@
  * The session flow (hello, window list, source pick, launch, viewport, cursor, pointer, clipboard, goodbye,
  * keyframe requests) follows Sall (https://github.com/n2ray/sall, MainActivity.java), the Android client of Sill
  * (https://github.com/Saffsanity/sill, Sources/StreamProtocol). Copyright 2026 Noah Saffer.
- * Licensed under the Apache License, Version 2.0. Modified for XDesk.
+ * Licensed under the Apache License, Version 2.0. Modified for xdesx.
  */
 package com.termux.x11.mac;
 
@@ -47,7 +47,7 @@ import java.util.Set;
  * wanted. Threads: a reader (also decodes video), a sender (input, coalescing pointer moves), a pinger.
  */
 public final class MacClient {
-    private static final String TAG = "XDeskMac";
+    private static final String TAG = "XdesxMac";
     public static final int DEFAULT_PORT = 7455;
     private static final long IDLE_MS = 10 * 60_000, LAUNCH_MS = 15_000, PONG_DEADLINE_MS = 12_000;
     /** While a screen shows this Mac: the least silence that ends the connection, and how long discovery may wait. */
@@ -203,7 +203,7 @@ public final class MacClient {
     private volatile Boolean staging;
     private volatile int frameX, frameY, frameW, frameH, screenW, screenH;
     private volatile int fps = 60;
-    /** What this XDesk wants streamed while shown: a window id, DESKTOP, or NONE. */
+    /** What this xdesx wants streamed while shown: a window id, DESKTOP, or NONE. */
     public static final long DESKTOP = -2, NONE = -1;
     private volatile long want = NONE;
     private volatile String pendingLaunch;
@@ -377,7 +377,7 @@ public final class MacClient {
                 wanted = false;
                 return; // unpaired or another key: only pairing again helps
             }
-            // Each runner holds the network watch from here to its own end. Discovery is held by what shows (XDesk's
+            // Each runner holds the network watch from here to its own end. Discovery is held by what shows (xdesx's
             // window, a Mac's screen), not by every connection: mDNS for the whole of an idle connection costs battery
             networkWatch(true);
             state = State.CONNECTING;
@@ -422,7 +422,7 @@ public final class MacClient {
     /** The runner sleeps between two connection attempts (under lock: only then may it be interrupted to hurry). */
     private boolean backingOff;
 
-    /** Close the connection and stop reconnecting (the Mac was removed, or XDesk is closing). */
+    /** Close the connection and stop reconnecting (the Mac was removed, or xdesx is closing). */
     public void shutdown() {
         wanted = false;
         SillTls s = session;
@@ -610,7 +610,7 @@ public final class MacClient {
                 WifiManager wm = (WifiManager) context.getSystemService(Context.WIFI_SERVICE);
                 if (wm == null) return;
                 try {
-                    WifiManager.WifiLock lock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "xdesk-mac");
+                    WifiManager.WifiLock lock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "xdesx-mac");
                     lock.acquire();
                     wifiLock = lock;
                 } catch (RuntimeException e) {
@@ -800,7 +800,7 @@ public final class MacClient {
         windowsPending = true;
         stateChanged();
         JSONObject hello = new JSONObject().put("protocol", 1).put("appVersion", appVersion()).put("device", Build.MODEL)
-                .put("build", "xdesk");
+                .put("build", "xdesx");
         helloAudio(hello);
         opened.send(SillWire.HELLO, hello.toString().getBytes(StandardCharsets.UTF_8));
         // The pinger closes a connection without pongs, but it writes too, and a write into a dead mobile connection
@@ -1396,7 +1396,7 @@ public final class MacClient {
 
     // --- passthrough (DISPLAY.md §3.4): the screen's picture goes to a receiver that decodes HEVC itself ---
 
-    /** Set by XDesk: who can take this Mac's video compressed for a display (the wireless receiver's). */
+    /** Set by xdesx: who can take this Mac's video compressed for a display (the wireless receiver's). */
     public static volatile Passthrough.Provider passthroughProvider;
     private volatile Passthrough pass;
     /** The display the passthrough was opened for (the wireless receiver's), from the last setSurface. */
@@ -1778,7 +1778,7 @@ public final class MacClient {
     /**
      * The panel and scale that make the Mac window the screen in Mac points (pointScale) while keeping Sill's virtual
      * display small: Sill sizes a window to panel ÷ scale and its display to the panel alone, so a big window is a
-     * panel of at most PANEL_MAX with a scale under 1. The scale goes only where it sizes a window XDesk may size:
+     * panel of at most PANEL_MAX with a scale under 1. The scale goes only where it sizes a window xdesx may size:
      * on Sill's virtual display (where no scale means 1×, a window the size of the panel), or with "fit to screen"
      * (the real window, put back when the stream ends). Elsewhere no scale leaves the Mac window alone.
      */
@@ -1851,7 +1851,7 @@ public final class MacClient {
     private volatile byte[] lastAudioFormat;
     /** This device's mute (Sall's LocalAudioControl), from the first session with sound to shutdown. */
     private volatile AudioMute mute;
-    /** Where XDesk's sound setting sends sound (AudioRoute); null: the system's choice. */
+    /** Where xdesx's sound setting sends sound (AudioRoute); null: the system's choice. */
     public static volatile java.util.function.Supplier<android.media.AudioDeviceInfo> audioDevice;
 
     /** The Mac's settings as this connection last heard them; null while not connected or before the Mac said. */
@@ -2161,7 +2161,7 @@ public final class MacClient {
         updateAudioRemote();
     }
 
-    /** Where the Mac's sound goes: the device XDesk's sound setting names, or null for the system's choice. */
+    /** Where the Mac's sound goes: the device xdesx's sound setting names, or null for the system's choice. */
     private static MacAudio.Output audioOutput() {
         return () -> {
             java.util.function.Supplier<android.media.AudioDeviceInfo> d = audioDevice;
@@ -2218,7 +2218,7 @@ public final class MacClient {
     }
 
     /**
-     * Sall's timing: how long a picture stays on the panel (the viewport rate XDesk asks the Mac for) and the
+     * Sall's timing: how long a picture stays on the panel (the viewport rate xdesx asks the Mac for) and the
      * stream's own rate, with AudioRuntime.streamFPS's fallback to the rate asked for.
      */
     private void updateAudioTiming() {
@@ -2241,7 +2241,7 @@ public final class MacClient {
         player.setRemote(!sessionAtHome && h != null && h.thisConnectionAway);
     }
 
-    // --- auto quality (AutoQuality, SALL-SYNC.md "XDesk's own additions"): the machine's tick and its notices ---
+    // --- auto quality (AutoQuality, SALL-SYNC.md "xdesx's own additions"): the machine's tick and its notices ---
 
     /** Every second while connected and the switch is on: does the machine want to move? UI thread. */
     private final Runnable autoTick = new Runnable() {
@@ -2472,7 +2472,7 @@ public final class MacClient {
      * and wait for the app's windows to leave the window list. Sill's AppInfo has no running flag, so an app
      * with no windows would otherwise stay on the Mac unseen and unquittable; quitting one needs no window.
      *
-     * The stream switch does not take over any screen: XDesk's own content (what it shows) is left alone, and
+     * The stream switch does not take over any screen: xdesx's own content (what it shows) is left alone, and
      * the Mac's stream goes back to what streamed before afterwards. A screen showing this Mac sees the switch
      * (the picture is the Mac's one stream), with a "Quitting…" line, and then what it showed before. An app
      * that keeps windows after the press (a save dialog, most likely) is reported as SAVE with its newest
@@ -2511,7 +2511,7 @@ public final class MacClient {
         boolean switched = false;
         if (!streamsApp(bundleId)) {
             // Not the streamed app: pick one of its windows, or launch it (the host picks its first window).
-            // The Mac's stream only, never XDesk's own content: `want` and what a screen shows stay
+            // The Mac's stream only, never xdesx's own content: `want` and what a screen shows stay
             switched = true;
             quittingApp = name;
             statusToView();
@@ -2746,7 +2746,7 @@ public final class MacClient {
         }
     }
 
-    /** Pick the Mac's source without touching XDesk's own content: `want` and what a screen shows stay. */
+    /** Pick the Mac's source without touching xdesx's own content: `want` and what a screen shows stay. */
     private void switchStreamTo(long source) {
         switchAt = SystemClock.uptimeMillis();
         selectSource(source);
@@ -2904,7 +2904,7 @@ public final class MacClient {
         } catch (JSONException ignored) { }
     }
 
-    // --- clipboard (INPUT.md §8: one clipboard; XDesk's clipboard_sync switch) ---
+    // --- clipboard (INPUT.md §8: one clipboard; xdesx's clipboard_sync switch) ---
 
     private boolean clipboardOn() {
         return context.getSharedPreferences("wireless", Context.MODE_PRIVATE).getBoolean("clipboard_sync", true);

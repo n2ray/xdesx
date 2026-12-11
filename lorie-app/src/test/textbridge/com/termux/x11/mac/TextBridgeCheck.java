@@ -11,7 +11,7 @@
  */
 package com.termux.x11.mac;
 
-import io.github.n2ray.xdesk.input.TextEdits;
+import io.github.n2ray.xdesx.input.TextEdits;
 
 import java.util.ArrayList;
 import java.util.List;
