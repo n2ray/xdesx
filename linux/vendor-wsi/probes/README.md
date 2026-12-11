@@ -13,6 +13,32 @@ The capture requires Python websocket-client. It reloads the Aquarium tab, warms
 
 Compare Ubuntu ANGLE/Vulkan on Turnip and Qualcomm, then ANGLE/OpenGL via Zink where output is correct. Compare Android Chrome at the same resolution with the same trace. Look at renderer main-thread submission, GPU-process command handling, frame completion and X Present idle. A long submit call alone does not establish CPU saturation. Compare warm-frame medians and tails across runs before changing synchronization.
 
+## X11 presentation, one client, every wait bounded
+
+`present-probe.c` asks the X11 side of the same stack a game uses: does a Vulkan client get a surface, a swapchain
+and its images back, under whichever driver and layers the session has. It asks the way DXVK (v3.1.x) does -
+`minImageCount + 1` images, FIFO, colour-attachment and transfer-destination usage, a `VkPresentIdKHR` per present, a
+`VkSwapchainPresentFenceInfoKHR` present fence, `vkWaitForPresentKHR` afterwards, and `vkAcquireNextImageKHR` for the
+next image - so a path that works for a browser's GL client but not for a game shows up here.
+
+Every wait it makes has a timeout, and the verdict says which one expired: `acquire` (the swapchain stopped handing
+images back, i.e. a presented image whose `PresentIdleNotify` never came), `fence` (the present fence never
+signalled), `present_wait` (the present id was never delivered), `gpu` (the submit fence never signalled), `pixels`
+(the last frame never reached the window). Nothing hangs: a stall is a FAIL line and an exit code.
+
+Build it on the phone - the image has `libvulkan1`, not `libvulkan-dev`, so the Khronos headers go in a directory of
+their own (round 103 used `~/cbt/r103/inc/vulkan`, `vulkan_xlib.h` included):
+
+```sh
+gcc -O2 -Wall -Wextra -Wno-missing-field-initializers -std=gnu11 -I ~/cbt/r103/inc \
+    -o present-probe present-probe.c -l:libvulkan.so.1 -lX11
+./present-probe --frames 300          # a visible 320x200 window at 48,48
+./present-probe --frames 300 --unmapped   # into a window the server never maps
+```
+
+`--unmapped` is not a curiosity: Unity creates its swapchain before it maps its window, and an X11 Present into a
+window with nothing on screen is the one case where the server has no copy to make.
+
 ## Hardware video import
 
 Build the optional diagnostic on Ubuntu with the GBM development headers:
