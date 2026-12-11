@@ -79,7 +79,7 @@ manual_items() {
 pkgs="v4l-utils ffmpeg vainfo mpv vlc mesa-utils x11-utils x11-xserver-utils libglib2.0-bin pulseaudio-utils
       pipewire-bin procps gcc perl-base curl python3-gi
       libx11-dev libxtst-dev libxrender-dev libxcomposite-dev libxdamage-dev libgl-dev"
-wants="v4l2-ctl ffmpeg vainfo mpv vlc es2_info eglinfo glxinfo pactl pw-dump pw-top pw-cat pacat parec paplay
+wants="v4l2-ctl ffmpeg vainfo mpv vlc es2_info eglinfo glxinfo vulkaninfo pactl pw-dump pw-top pw-cat pacat parec paplay
        xprop xwininfo xdpyinfo xrandr xmodmap gdbus gio ip ss curl ldd ldconfig od gcc perl python3 pgrep
        dpkg apt-get sudo firefox google-chrome-stable"
 
