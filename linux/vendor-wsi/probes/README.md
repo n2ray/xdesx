@@ -152,6 +152,22 @@ gcc -O2 -Wall -Wextra -std=gnu11 -I ~/cbt/r114/inc sample-locations-probe.c -l:l
 the loss; `desk.sh probe` runs all three, and the game-side `m_sample` step asks the same question in the game's own
 shape.
 
+## Did the game paint its title screen
+
+`paint.c` is the desk's independent half of a verdict: a window grab of the game's own window on a 64×64 grid,
+because "no device loss" and "the game is alive" are not the same as "there is a picture".
+
+```sh
+gcc -O2 -Wall -Wextra -std=gnu11 paint.c -lX11 -o paint
+./paint --pid 31209            # the largest window that pid owns
+./paint --name Townscaper      # by WM_NAME when the pid is not known
+./paint --all                  # every viewable window, one line each
+```
+
+One line per window — `paint 0x5200001 pid=31178 name="Townscaper" size=2560x1600 nonblack=100.0% colours=12
+mean=2c595e` — and exit 0 when something was sampled. It needs the session's DISPLAY, so it runs in the desktop
+terminal as part of `desk.sh`, not over SSH.
+
 ## Hardware video import
 
 Build the optional diagnostic on Ubuntu with the GBM development headers:
