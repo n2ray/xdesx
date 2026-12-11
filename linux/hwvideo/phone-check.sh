@@ -278,8 +278,9 @@ ticks() {   # CPU ticks of every process of one Chrome profile
     done
     echo "$total"
 }
-chrome_run() {  # $1 log, extra arguments after it; prints the CPU percentage of the 15 s window and the browser's status
-    local log=$1 profile pidfile launcher before after held tck status
+chrome_run() {  # $1 log, extra arguments after it; prints the CPU percentage of the 15 s window, the browser's status
+                # and whether the browser was still there when the window ended
+    local log=$1 profile pidfile launcher before after held tck status up
     shift
     profile=$(mktemp -d "$work/profile.XXXXXX")
     profiles+=("$profile")
@@ -302,15 +303,30 @@ chrome_run() {  # $1 log, extra arguments after it; prints the CPU percentage of
     before=$(ticks "$profile")
     sleep 15
     after=$(ticks "$profile")
+    # Whether the browser was still there when the window ended, asked before the signal: its status does not say it.
+    # A browser the run stops answers with 0 as readily as with 143 (chrome_left, below), so this is the fact the status
+    # is then read against.
+    up=0
+    pgrep -f -- "$profile" >/dev/null 2>&1 && up=1
     kill -TERM -- "-$(cat "$pidfile" 2>/dev/null)" 2>/dev/null
     wait "$launcher" 2>/dev/null
-    # 143/137: the browser was still there when the kill above arrived (what a working run looks like). 124: it
-    # outlived timeout. Anything else is the browser's own exit - a Chrome that dies is why a run can produce no page
-    # at all, and the number says which way it died.
     status=$?
     tck=$(getconf CLK_TCK)
     held=$(( (after - before) * 100 / (tck * 15) ))
-    echo "$held $status"
+    echo "$held $status $up"
+}
+# Whether Chrome's exit is its own or this run's: $1 its status, $2 whether the browser was still there when the 15 s
+# window ended. A browser that was gone had already handed back a status of its own, whatever it was. A browser that
+# was still playing was ended by this run (SIGTERM, then the kill, then timeout's own 124), and Chrome answers SIGTERM
+# by ending itself either way: chrome::SessionEnding() writes what it can, then calls
+# TerminateCurrentProcessImmediately(0); only when it cannot hand that to its UI thread (no task runner) does it
+# re-raise the signal and die of it (143; a browser that will not quit at all is KILLed, 137). So a status of 0 from a
+# browser that was running is this run's doing, not a browser that left - and any other status from one is not a stop,
+# and stays the failure it is.
+chrome_left() {
+    [ "$2" -eq 0 ] && return 0
+    case $1 in 0|124|137|143) return 1 ;; esac
+    return 0
 }
 hwdec_lines() { grep -oE 'HWDEC [A-Za-z0-9._-]+ (true|false)' "$1" | sort -u; }
 video_line() { grep -oE 'VIDEO total [0-9]+ dropped [0-9]+' "$1" | tail -1; }
@@ -321,30 +337,36 @@ else
     echo "d) $chrome, plain, 20 s"
     log=$work/chrome.log
     run=$(chrome_run "$log")
-    held=${run%% *}; status=${run##* }
+    read -r held status up <<<"$run"
     decodes=$(hwdec_lines "$log")
     video=$(video_line "$log")
     consoles=$(grep -ac 'INFO:CONSOLE' "$log" 2>/dev/null || true)
     echo "   CPU: $held % of one core, $consoles page message(s)"
-    # What the browser did on its own: it was killed by the run above (143/137) or outlived timeout (124) when it
-    # stayed up, and anything else is the exit a browser that died hands back - 133 is SIGTRAP, which is how a
-    # Chromium CHECK stops. A run that never reaches the page is that, not a page that ran and said nothing.
+    # What the browser did on its own: nothing, when it was still playing at the end of the window and the run's own
+    # SIGTERM ended it (0, 143 - or 137/124 from the kill and timeout above, chrome_left). A status of its own is the
+    # one a browser that was already gone handed back, and that is the browser's exit, not the page's.
     died=0
-    if [ "$status" != 143 ] && [ "$status" != 137 ] && [ "$status" != 124 ]; then
+    if chrome_left "$status" "$up"; then
         died=1
-        if [ "$status" -gt 128 ]; then
+        if [ "$up" -eq 0 ] && [ "$status" -gt 128 ]; then
             fail "d) Chrome died on its own: signal $((status - 128)) on $(uname -m), after $consoles page message(s)"
-        else
+        elif [ "$up" -eq 0 ]; then
             fail "d) Chrome exited on its own with status $status, after $consoles page message(s)"
+        else
+            fail "d) Chrome exited $status when the run stopped it, after $consoles page message(s): not a clean stop"
         fi
         if grep -qiE 'Check failed|FATAL:' "$log"; then
             grep -iE 'Check failed|FATAL:' "$log" | head -2 | evidence
         else
-            warn "   it trapped without a CHECK line: the last lines below are all it said (a browser that dies before"
-            warn "   the page: the container's shared-memory setup, the GPU stack, or the browser itself, not this check)"
+            warn "   no CHECK line in its log: the last lines below are all it said (a browser that dies before the page:"
+            warn "   the container's shared-memory setup, the GPU stack, or the browser itself, not this check)"
         fi
         tail -3 "$log" | evidence
-        warn "   the page never got a browser: its lines cannot be here, so only the death is reported."
+        if [ -n "$video" ]; then
+            warn "   the page had run to $video when the browser went: the death is what this item reports, not the page"
+        else
+            warn "   the page never got a browser: its lines cannot be here, so only the death is reported."
+        fi
     fi
     renderer=$(grep -oE '"RENDERER [^"]+' "$log" | head -1)
     renderer=${renderer#\"RENDERER }
