@@ -1531,6 +1531,10 @@ final class BuiltinLinux {
         sb.append(search.length() > 0 ? "search " + search + "\n" : "");
         sb.append("options edns0 ndots:2\n");
         writeGuestFile("etc/resolv.conf", sb.toString(), 0644);
+        // The guest's name, at every start: Burrow gives a container its uname nodename from the guest's /etc/hostname
+        // when it launches, and that name is what a program's WM_CLIENT_MACHINE and a wireless receiver's device name
+        // (WeChat's, for example) show. XDESK's own guest keeps its own name; this app's guest is xdesx.
+        writeGuestFile("etc/hostname", "xdesx\n", 0644);
         writeGuestHosts();
         // IPv6 end to end, or not at all: without a v6 default route every AAAA answer is a stall (a client tries it,
         // waits, then falls back). gai.conf's precedence makes IPv4 the first address a name resolves to; with a v6
