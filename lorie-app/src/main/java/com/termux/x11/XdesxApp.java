@@ -32,9 +32,8 @@ public final class XdesxApp extends LorieApp implements Application.ActivityLife
         // The shell's hooks (install/start/status/kill-x over adb): guarded by a permission only shell and system hold,
         // so they exist in release builds too — the acceptance scripts in linux/check have no other way in
         BuiltinLinux.registerDebug(this);
-        // A desktop that was running when Android killed the app, and an install that was cut off: both continue here,
-        // when the user asked for them (BuiltinLinux.resumeAfterKill)
-        BuiltinLinux.get(this).resumeAfterKill();
+        // An install that was cut off continues here, from the byte it reached (BuiltinLinux.resumeInstall)
+        BuiltinLinux.get(this).resumeInstall();
         // The child-process limit is re-applied here rather than frozen device-wide (Background.ensureExemptions):
         // a reboot or a remote config can take it back, and this costs one settings read when it is still in place
         new Thread(() -> Background.ensureExemptions(this), "xdesx-exemptions").start();

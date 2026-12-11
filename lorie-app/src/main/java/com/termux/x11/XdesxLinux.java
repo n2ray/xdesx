@@ -107,8 +107,8 @@ final class XdesxLinux implements AutoCloseable {
                 publishBattery();
             }
             if (installed && !installing && !listed) refreshApps();
-            // An install or reset just ended: the base session comes up now, as at each desktop start (warm)
-            if (wasInstalling && installed && state == BuiltinLinux.State.STOPPED) startSession();
+            // An install or reset just ended: the base session comes up now (the panel's warm does the same at a start)
+            if (wasInstalling && installed) startSession();
             wasInstalling = state == BuiltinLinux.State.INSTALLING;
             if (!installed) {
                 keys.clear();
@@ -317,12 +317,11 @@ final class XdesxLinux implements AutoCloseable {
         submit(() -> {
             if (verb.equals("clear-cache")) { linux.clearImageCache(); return; }
             // The panel is up, so is X: start the base session (sound, microphone, camera, portals) now, not with the
-            // first program, which raced it (Chrome opened its microphone before the session's watcher listened).
-            // Only when nothing runs: a desktop is the system's session already (sound and devices included), and
-            // warming here would end it (endForAppSession) a moment after the app restored it - which is exactly what
-            // a relaunch must not do after Android killed the app (must-have 8d: one relaunch restores the desktop).
+            // first program, which raced it (Chrome opened its microphone before the session's watcher listened). It is
+            // the system's only session, and the app's desktop is not one of them, so warming never ends what runs: the
+            // panel asks at every desktop start, and startSession() is a no-op while a session of its own is up.
             if (verb.equals("warm")) {
-                if (linux.installed() && linux.state() == BuiltinLinux.State.STOPPED) startSession();
+                if (linux.installed()) startSession();
                 return;
             }
             if (verb.equals("cancel")) { linux.cancelDownload(); return; }
@@ -441,7 +440,7 @@ final class XdesxLinux implements AutoCloseable {
             if (session != null && session.isAlive()) return false;
         }
         String oldLanguage = linux.ubuntuLanguage();
-        // One system, one session: a desktop that runs ends here, as the app session takes the system over
+        // One system, one session: whatever an ended one left behind ends here, as this session takes the system over
         linux.endForAppSession();
         linux.prepareXdesx(desktop);
         launchSession();
@@ -465,6 +464,9 @@ final class XdesxLinux implements AutoCloseable {
             sessionZone = linux.ubuntuTimeZone();
             session = b.start();
             LinuxService.appsStarted(context, session);
+            // The phone's governor, said once at every session start: a session at 70% of its clocks is the user's
+            // answer to "why is it slow", and only the app can see it (survey 8.2, gap 5)
+            linux.appendLog("cpu: " + Background.cpuCaps());
             stopAudio();
             /* The sound device is xdesk-audiod's (linux/audio): it owns the socket, this end is the DAC's side */
             mic = new LinuxMic(context, tmp, askMic);

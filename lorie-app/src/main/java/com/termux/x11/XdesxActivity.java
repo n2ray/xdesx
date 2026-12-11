@@ -1403,11 +1403,28 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         catch (IOException e) { error(e.toString()); }
         notifications=new XdesxNotifications(this);
         notifications.setOpener(this::openNotification);
+        openDesktop();
+    }
+    /**
+     * The desktop: the app's own, at :19 - XDesxRuntime starts it, and the app keeps it while it is in the background
+     * (LinuxService). Opened from onCreate, and again when the app is opened from the launcher while the desktop is not
+     * running: a desktop that ended (its session or its X server died, docs/LIFECYCLE.md) is never restarted by itself,
+     * so the user opening the app is the only start there is.
+     */
+    private void openDesktop() {
+        if(runtime!=null && runtime.alive()) return;
+        if(runtime!=null) runtime.close();
         runtime=new XdesxRuntime(this,notifications);
+        XdesxRuntime started=runtime;
         new Thread(() -> {
-            try { runtime.run((key,app) -> runOnUiThread(() -> openWindow(key,app,SystemClock.elapsedRealtime()+25000)), (key,component,reply) -> runOnUiThread(() -> prepareResizedApp(key,component,reply))); }
+            try { started.run((key,app) -> runOnUiThread(() -> openWindow(key,app,SystemClock.elapsedRealtime()+25000)), (key,component,reply) -> runOnUiThread(() -> prepareResizedApp(key,component,reply))); }
             catch(Exception e) { if(!isDestroyed()) error(e.toString()); }
         },"xdesx-start").start();
+    }
+    @Override protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        openDesktop();
     }
     private void movePointer(float dx,float dy) {
         if (!padInput(1,dx,dy)) moveXPointer(dx,dy);

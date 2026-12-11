@@ -3,7 +3,6 @@ package com.termux.x11;
 import com.termux.x11.app.R;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.ApplicationInfo;
 import android.net.ConnectivityManager;
 import android.net.LinkProperties;
 import android.net.Network;
@@ -38,9 +37,10 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.zip.GZIPInputStream;
 
 /**
- * XDesk's built-in Linux: an Ubuntu 26.04 LTS + XFCE image run with Burrow (lib/libburrow.so, a seccomp + SIGSYS
- * container runtime) in the app's own files, without Termux. The app starts its own X server (CmdEntryPoint through
- * app_process, as the xdesk command does in Termux) with its socket in the container's /tmp, then the session.
+ * XDesk's built-in Linux: an Ubuntu 26.04 LTS application image (no desktop of its own) run with Burrow
+ * (lib/libburrow.so, a seccomp + SIGSYS container runtime) in the app's own files, without Termux. Its programs run in
+ * the system's one session, on the X server the app itself draws with (:19, XdesxRuntime); this class owns that system:
+ * the rootfs, the home, the session's processes, the install, SSH and the accounting the checks read.
  *
  * Layout under files/linux: rootfs (the system, replaced by a reset), home (the user xdesk's /home/xdesk, kept by a reset
  * unless everything is removed), cache (the downloaded image, so a reset needs no network), *.log.
@@ -64,30 +64,23 @@ final class BuiltinLinux {
     /** In the rootfs, in the guest's /var/lib/xdesk: an install or update is (or was) writing to dpkg's database. */
     private static final String MARK_INSTALLING = "var/lib/xdesk/installing";
     static final String IMAGE_URL = "https://github.com/n2ray/xdesx/releases/download/xdesx-ubuntu-apps-" + IMAGE_REVISION + "/" + IMAGE;
-    private static final String X_NAME = "xdesk-builtin-x";
-    private static final String DISPLAY = ":1";
-    /** The desktop's session, as the app starts it in the container: what tells a whole desktop from a bare X server. */
-    private static final String SESSION = "/usr/local/bin/xdesk-session";
     /** termux-va's MediaCodec service, packaged as a "library" so it is installed executable. */
     private static final String VIDEO_HELPER = "libtermux_va.so";
     private static final String PREFS = "builtin_linux", PREF_GPU = "gpu";
     /** An install was started and is not finished: this process died, or the phone did. Resumed at the next start. */
     private static final String PREF_INSTALL_PENDING = "install_pending";
-    /** The user wants a desktop: it comes back by itself after the app was killed (never after a stop or a crash). */
-    private static final String PREF_DESKTOP_WANTED = "desktop_wanted";
     /** SSH access (docs/design-ssh-access.md in n2ray/xdesk-linux): on or off, also from the network, the public keys. */
     private static final String PREF_SSH = "ssh", PREF_SSH_LAN = "ssh_lan", PREF_SSH_KEYS = "ssh_keys";
     boolean xdesx() { return "io.github.n2ray.xdesx".equals(c.getPackageName()); }
     int sshPort() { return xdesx() ? 8223 : 8222; }
-    private static final int X_WAIT_MS = 20000;
-    /** xdesk-update: how long a start waits for the system's XDesk package (it starts the desktop either way) */
+    /** xdesk-update: how long a session's start waits for the system's XDesk package (it starts either way) */
     private static final long UPDATE_WAIT_MS = 5 * 60 * 1000;
     /** An install's core step gets longer: five minutes could cut dpkg in the middle of configuring packages. */
     private static final long INSTALL_UPDATE_WAIT_MS = 15 * 60 * 1000;
     /** xdesk-repair: finishing an interrupted dpkg (seconds when there is nothing to do). */
     private static final long REPAIR_WAIT_MS = 3 * 60 * 1000;
 
-    enum State { NOT_INSTALLED, INSTALLING, STOPPED, STARTING, RUNNING, STOPPING }
+    enum State { NOT_INSTALLED, INSTALLING, STOPPED, RUNNING, STOPPING }
 
     interface Listener { void changed(); }
 
@@ -127,9 +120,6 @@ final class BuiltinLinux {
         return downloadConnection = (HttpURLConnection) new URL(url).openConnection();
     }
 
-    /** Opens the desktop on the external screen once it runs. */
-    static volatile Runnable attachHook;
-
     static synchronized BuiltinLinux get(Context c) {
         if (instance == null) instance = new BuiltinLinux(c.getApplicationContext());
         return instance;
@@ -156,9 +146,10 @@ final class BuiltinLinux {
 
     /**
      * For testing over adb: am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd status|install|clear-cache|
-     * start|stop|reset|update|repair|kill-x. Only the shell and the system hold the permission the receiver asks for —
-     * which is why it is registered in release builds too: the acceptance scripts (linux/check) have no other way in, and
-     * the permission guard is the door.
+     * stop|reset|update|repair|kill-x. Only the shell and the system hold the permission the receiver asks for — which is
+     * why it is registered in release builds too: the acceptance scripts (linux/check) have no other way in, and the
+     * permission guard is the door. The desktop has no command here: it is the app's (XdesxRuntime), and opening the app
+     * is what starts it.
      */
     static synchronized void registerDebug(Context ctx) {
         if (debugRegistered) return;
@@ -173,9 +164,8 @@ final class BuiltinLinux {
                     new Thread(() -> Log.i(TAG, "status " + bl.statusLine()), "builtin-linux-status").start();
                     return;
                 }
-                if ("install".equals(cmd)) { bl.install(i.getBooleanExtra("start", false)); }
+                if ("install".equals(cmd)) { bl.install(); }
                 else if ("clear-cache".equals(cmd)) bl.clearCacheDebug();
-                else if ("start".equals(cmd)) bl.start(i.getBooleanExtra("measure", false));
                 else if ("stop".equals(cmd)) bl.stop();
                 else if ("reset".equals(cmd)) bl.reset(true);
                 else if ("repair".equals(cmd)) bl.repairDebug();
@@ -269,6 +259,12 @@ final class BuiltinLinux {
         changed();
     }
 
+    /** A line for the page while something long runs at a session's start: the state itself does not change. */
+    private void progress(String p) {
+        progress = p;
+        changed();
+    }
+
     private boolean begin() {
         synchronized (this) {
             if (busy || sshPhase != SSH_IDLE) return false;
@@ -280,25 +276,23 @@ final class BuiltinLinux {
     }
 
     /**
-     * A start or a stop asked while another one runs. One session, and one gate: a command that arrives during an
-     * install, a start, a stop or the SSH server's own start is kept here and runs when that one ends (the last word
-     * wins), because dropping it silently is how a user's stop ended as a running desktop and a check's start ended as
-     * the state it had before (beta.48: five start/stop cycles in 76 s, and the phone left black).
+     * A stop asked while another one runs. One session, and one gate: a command that arrives during an install, a stop
+     * or the SSH server's own start is kept here and runs when that one ends (the last word wins), because dropping it
+     * silently is how a user's stop ended as a running desktop (beta.48: five start/stop cycles in 76 s).
      */
-    private static final int ASKED_NONE = 0, ASKED_START = 1, ASKED_STOP = 2;
+    private static final int ASKED_NONE = 0, ASKED_STOP = 2;
     private volatile int asked;
 
-    private void ask(int what) {
-        asked = what;
-        appendLog((what == ASKED_START ? "start" : "stop") + " asked while " + state() + " runs: it runs next");
+    private void askStop() {
+        asked = ASKED_STOP;
+        appendLog("stop asked while " + state() + " runs: it runs next");
     }
 
     /** Nothing runs any more: a command asked while it did runs now. */
     private void idle() {
         int next = asked;
         asked = ASKED_NONE;
-        if (next == ASKED_START) start();
-        else if (next == ASKED_STOP) stop();
+        if (next == ASKED_STOP) stop();
     }
 
     private void end(State s) {
@@ -321,19 +315,14 @@ final class BuiltinLinux {
 
     // ---- Install, reset, remove ----
 
-    void install() { install(false); }
-
     /**
      * Downloads (or reuses the kept image), unpacks it and installs xdesk's core, under a foreground service and with
      * the CPU held awake: an install that pauses because the user looked at another app is an install that failed.
      *
      * <p>Refused before anything is downloaded, each with its own words: not enough space, no network. A cached image is
      * checked against the pinned SHA-256 before it is unpacked (it used to be trusted by file size alone).
-     *
-     * @param startAfter a desktop nobody has to tap for once this is done: the shell's debug command asks for it, so a
-     *     fresh install can be measured end to end.
      */
-    void install(final boolean startAfter) {
+    void install() {
         if (!begin()) return;
         errorCode = null;
         set(State.INSTALLING, c.getString(R.string.xd_bl_preparing));
@@ -357,7 +346,6 @@ final class BuiltinLinux {
             }
             end(ok ? State.STOPPED : State.NOT_INSTALLED);
             appendLog("install: " + (ok ? "done" : "failed") + (errorCode != null ? " (" + errorCode + ")" : ""));
-            if (ok && startAfter) start();
         }, "builtin-linux-install").start();
     }
 
@@ -589,10 +577,8 @@ final class BuiltinLinux {
 
     /** Resets the system to the image (no download when the image is kept); the home stays unless {@code keepHome} is false. */
     void reset(final boolean keepHome) {
-        userStopAt = android.os.SystemClock.elapsedRealtime();
         if (!begin()) return;
         errorCode = null;
-        setWanted(false);
         set(State.INSTALLING, c.getString(R.string.xd_bl_resetting));
         // A reset unpacks 3.5 GB: the same foreground service and wakelock an install has, for the same reasons
         InstallService.begin(c, c.getString(R.string.xd_bl_resetting));
@@ -616,9 +602,7 @@ final class BuiltinLinux {
 
     /** Removes everything: system, home, the kept image. */
     void removeAll() {
-        userStopAt = android.os.SystemClock.elapsedRealtime();
         if (!begin()) return;
-        setWanted(false);
         setFlag(PREF_INSTALL_PENDING, false);
         set(State.STOPPING, c.getString(R.string.xd_bl_removing));
         new Thread(() -> {
@@ -655,29 +639,17 @@ final class BuiltinLinux {
 
     private void setFlag(String key, boolean value) { c.getSharedPreferences(PREFS, 0).edit().putBoolean(key, value).apply(); }
 
-    /** A desktop the user started and did not stop: the app may bring it back after it was killed. */
-    private void setWanted(boolean wanted) { setFlag(PREF_DESKTOP_WANTED, wanted); }
-
-    boolean wanted() { return flag(PREF_DESKTOP_WANTED, false); }
-
+    /** An install that was cut off (the app or the phone died) continues from the byte it reached, at the next app start. */
     boolean installPending() { return flag(PREF_INSTALL_PENDING, false); }
 
     /**
-     * Called when the app starts: a desktop that was running when Android killed the app comes back by itself, and an
-     * install that was cut off continues from the byte it reached. Both only when the user asked for them — a stop and a
-     * failed start clear the flag — so nothing is ever restarted behind the user's back (the rule that X dying
-     * mid-session is never restarted stays as it is: this is the app's own start, not a crash).
+     * Called when the app starts: an install that was cut off continues from the byte it reached. The desktop needs
+     * nothing here: it is the app's own (XdesxRuntime), so it starts with the app and ends with it.
      */
-    void resumeAfterKill() {
-        if (installPending() && !installed()) {
-            appendLog("resuming the install that was interrupted");
-            install(false);
-            return;
-        }
-        if (!installed() || !wanted() || state() != State.STOPPED) return;
-        if (stoppedByUserRecently()) { setWanted(false); return; }
-        appendLog("the desktop was running when xdesx ended, starting it again");
-        start();
+    void resumeInstall() {
+        if (!installPending() || installed()) return;
+        appendLog("resuming the install that was interrupted");
+        install();
     }
 
     /**
@@ -687,13 +659,16 @@ final class BuiltinLinux {
      */
     String statusLine() {
         long[] load = Background.load(c);
+        List<SessionProcesses.P> table = processes();
+        int shell = desktopShell(table);
         StringBuilder sb = new StringBuilder();
         sb.append("state=").append(state());
         sb.append(" installed=").append(installed() ? 1 : 0);
         sb.append(" error=").append(errorCode == null ? "-" : errorCode);
-        sb.append(" wanted=").append(wanted() ? 1 : 0);
-        sb.append(" desktop=").append(wholeDesktop() ? 1 : 0);
-        // How many sessions of the system run now: the desktop and the app session, one at most (survey 8.2)
+        // The desktop is drawn, not only up: its panel runs below its shell (beta.48 said RUNNING of an X with nothing
+        // drawn on it, and the phone was black but for the pointer)
+        sb.append(" desktop=").append(shell >= 0 && SessionProcesses.child(table, shell, PANEL) >= 0 ? 1 : 0);
+        // How many guest sessions of the system run now: the app session (XdesxLinux), one at most (survey 8.2)
         sb.append(" sessions=").append(sessions());
         sb.append(" procs=").append(load[0]).append(" rss_mb=").append(load[1]);
         sb.append(" wake=").append(XdeskWake.names().isEmpty() ? "-" : XdeskWake.names());
@@ -707,7 +682,6 @@ final class BuiltinLinux {
         // own answer to "which of the stop's leftovers are the SSH server", not a name adb would have to guess
         sb.append(" ssh=").append(sshEnabled() ? "on" : "off");
         StringBuilder sshPids = new StringBuilder();
-        List<SessionProcesses.P> table = processes();
         for (int p : ours(table)) if (SessionProcesses.ssh(table, p)) { if (sshPids.length() > 0) sshPids.append(','); sshPids.append(p); }
         sb.append(" sshpids=").append(sshPids.length() == 0 ? "-" : sshPids);
         sb.append(" cpu=").append(Background.cpuCaps().replace(' ', ':'));
@@ -748,10 +722,14 @@ final class BuiltinLinux {
         }, "builtin-linux-update").start();
     }
 
-    /** Kills only the X server: the session's death must be seen and must not be restarted (must-have 8e). */
+    /**
+     * Kills only the X server of the app's desktop (:19), which is what draws it: the desktop's death must be seen and
+     * must not be restarted (must-have 8e). XdesxRuntime watches the shell it started and ends it, as r94 asks.
+     */
     void killXDebug() {
-        for (int p : ours()) if (isX(p)) kill(p, OsConstants.SIGKILL);
-        appendLog("killed the X server (adb)");
+        int x = SessionProcesses.program(processes(), XdesxRuntime.X_SERVER);
+        if (x > 0) kill(x, OsConstants.SIGKILL);
+        appendLog("killed the desktop's X server (adb)");
     }
 
     /** Empties the kept image (the resume test starts from nothing). */
@@ -815,125 +793,6 @@ final class BuiltinLinux {
         if (bytes < 0) return "?";
         if (bytes >= 1000000000L) return String.format(Locale.ROOT, "%.1f GB", bytes / 1e9);
         return String.format(Locale.ROOT, "%d MB", bytes / 1000000);
-    }
-
-    // ---- Start and stop ----
-
-    /** The desktop: XFCE, its panel and the window manager. One system, one session (see stopNow). */
-    void start() { start(false); }
-
-    private void start(boolean measurePresent) {
-        if (!installed()) return;
-        if (!begin()) { ask(ASKED_START); return; }
-        desktopCheckedAt = 0;
-        // From here on a killed app brings the desktop back at its next start (stop() takes this away again)
-        setWanted(true);
-        set(State.STARTING, c.getString(R.string.xd_bl_starting_x));
-        final boolean gpu = gpu();
-        new Thread(() -> {
-            boolean ok = false;
-            try {
-                ok = startNow(gpu, measurePresent);
-            } catch (Throwable t) {
-                fail(c.getString(R.string.xd_bl_start_failed), t);
-            }
-            if (!ok) {
-                stopNow();
-                setWanted(false);
-                end(State.STOPPED);
-                return;
-            }
-            end(State.RUNNING);
-            desktopCheckedAt = 0;
-            // The phone's governor, read at every start and said once in the log: a desktop at 70% of its clocks is the
-            // user's answer to "why is it slow", and only the app can see it (survey 8.2, gap 5)
-            appendLog("cpu: " + Background.cpuCaps());
-            // The guest's network files follow the phone's from now on, not only at this start (survey 6.2, risk 1)
-            watchGuestNetwork();
-            // SSH access on: it comes with the desktop (kept if it was already running alone)
-            startSsh();
-            // The child-process limit, again after the start: the shell server that writes it is up by now
-            Background.ensureExemptions(c);
-            Runnable attach = attachHook;
-            if (attach != null) main.post(attach);
-        }, "builtin-linux-start").start();
-    }
-
-    private boolean startNow(boolean gpu, boolean measurePresent) throws IOException, InterruptedException {
-        try {
-            LinuxService.start(c, false);
-        } catch (RuntimeException e) {
-            Log.w(TAG, "no foreground service", e);
-        }
-        stopNow(true);
-        File tmp = new File(rootfs, "tmp");
-        tmp.mkdirs();
-        File socket = new File(tmp, ".X11-unix/X1");
-        socket.delete();
-        new File(tmp, ".X1-lock").delete();
-        // The last session's launch pipe: xdesk-launch waits for this session's own (xdesk-session)
-        new File(tmp, "xdesk-launch/req").delete();
-        writeGuestNetwork();
-        updateSystem();
-        // Android's /dev has no shm: Chromium (and glibc's shm_open) need one, emptied at each start
-        File shm = shm();
-        rm(shm);
-        shm.mkdirs();
-        Os_chmod(shm, 01777);
-
-        ApplicationInfo ai = c.getApplicationInfo();
-        ProcessBuilder x = new ProcessBuilder("/system/bin/app_process", "-Xnoimage-dex2oat", "/",
-                "--nice-name=" + X_NAME, "com.termux.x11.CmdEntryPoint", DISPLAY, "-ac", "-nolisten", "tcp",
-                "-nolisten", "local");
-        x.environment().remove("LD_PRELOAD");
-        x.environment().put("CLASSPATH", ai.sourceDir);
-        x.environment().put("TMPDIR", tmp.getPath());
-        x.environment().put("XKB_CONFIG_ROOT", new File(rootfs, "usr/share/X11/xkb").getPath());
-        // Its programs for XDesk's launcher (XWindows, BuiltinApps): read from the system's files, opened in it
-        writeAsset("xdesk-launch");
-        x.environment().put("XDESK_BUILTIN_ROOT", rootfs.getPath());
-        x.environment().put("XDESK_BUILTIN_HOME", home.getPath());
-        x.environment().put("XDESK_BUILTIN_LAUNCH", android.text.TextUtils.join("\n", containerCmd("/usr/local/bin/xdesk-launch")));
-        x.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(new File(logDir(), "x.log")));
-        appendLog("starting X");
-        if (measurePresent) x.environment().put("TERMUX_X11_MISURA", "1");
-        Process xp = x.start();
-        desktopX = xp;
-        long deadline = System.currentTimeMillis() + X_WAIT_MS;
-        while (!socket.exists()) {
-            if (!xp.isAlive()) {
-                fail(c.getString(R.string.xd_bl_x_failed, xp.exitValue()), null);
-                return false;
-            }
-            if (System.currentTimeMillis() > deadline) {
-                fail(c.getString(R.string.xd_bl_x_timeout), null);
-                return false;
-            }
-            Thread.sleep(200);
-        }
-
-        startVideoHelper(tmp);
-        set(State.STARTING, c.getString(R.string.xd_bl_starting_desktop));
-        writeAsset("xdesk-session");
-        // The desktop runs as xdesk (xdesk-asuser says how; sudo comes with xdesk-core)
-        writeAsset("xdesk-asuser");
-        ProcessBuilder s = new ProcessBuilder(containerCmd("/usr/local/bin/xdesk-session"));
-        s.environment().remove("LD_PRELOAD");
-        s.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(new File(logDir(), "session.log")));
-        appendLog("starting the session (gpu " + gpu + ")");
-        Process sp = s.start();
-        desktopSession = sp;
-        watchDesktop(xp, sp);
-        Thread.sleep(1500);
-        if (!sp.isAlive()) {
-            fail(c.getString(R.string.xd_bl_session_failed, sp.exitValue()), null);
-            return false;
-        }
-        if (!xp.isAlive()) {
-            fail(c.getString(R.string.xd_bl_x_failed, xp.exitValue()), null);
-            return false;
-        }
-        return true;
     }
 
     /**
@@ -1032,8 +891,13 @@ final class BuiltinLinux {
             throw new IOException("Could not save the Vulkan driver selection");
     }
 
+    /**
+     * The command line that runs a shell script inside the container, with the session's environment. There is one kind
+     * of session - the app's (XDESX_SHARED_X=1 was how xdesk-session told it from the XFCE desktop of 0.3.x, which the
+     * apps-only image cannot run at all: beta.49 started it anyway and every session died on a missing startxfce4).
+     */
     List<String> xdesxCommand(File desktop, String script) {
-        return containerCmd(desktop, "/usr/local/bin/" + script, "XDESX_SHARED_X=1");
+        return containerCmd(desktop, "/usr/local/bin/" + script);
     }
 
     void prepareXdesx(File desktop) throws IOException, InterruptedException {
@@ -1410,7 +1274,9 @@ final class BuiltinLinux {
         if (removable) cmd.add("XDESX_REMOVABLE_STORAGE=1");
         // English; the system's own locale (update-locale, /etc/default/locale) wins in xdesk-session
         cmd.add("LANG=en_US.UTF-8");
-        cmd.add("DISPLAY=" + (desktop == null ? DISPLAY : ":19"));
+        // The app's desktop is the only X server, and a session that draws (the app session, a launch client) is the one
+        // bound to its socket (containerCmd's -b prefix/tmp/.X11-unix). The SSH server binds nothing: it names no display
+        if (desktop != null) cmd.add("DISPLAY=:19");
         cmd.add("XDESK_GPU=" + (gpu() ? "1" : "0"));
         for (String e : env) cmd.add(e);
         cmd.add("/bin/sh"); cmd.add(script);
@@ -1481,8 +1347,7 @@ final class BuiltinLinux {
         } catch (IOException e) {
             Log.w(TAG, "install marker", e);
         }
-        ProcessBuilder u = new ProcessBuilder(containerCmd("/usr/local/bin/xdesk-update",
-                "XDESX_APPS_ONLY=" + (xdesx() ? "1" : "0")));
+        ProcessBuilder u = new ProcessBuilder(containerCmd("/usr/local/bin/xdesk-update"));
         u.environment().remove("LD_PRELOAD");
         u.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(new File(logDir(), "update.log")));
         Process p = u.start();
@@ -1492,7 +1357,7 @@ final class BuiltinLinux {
             while (!p.waitFor(200, java.util.concurrent.TimeUnit.MILLISECONDS)) {
                 if (shows && !shown && marker.exists()) {
                     shown = true;
-                    set(State.STARTING, c.getString(R.string.xd_bl_updating));
+                    progress(c.getString(R.string.xd_bl_updating));
                 }
                 if (System.currentTimeMillis() > deadline) {
                     appendLog("xdesk-update: still running after " + (install ? INSTALL_UPDATE_WAIT_MS : UPDATE_WAIT_MS) / 1000
@@ -1509,7 +1374,7 @@ final class BuiltinLinux {
         } finally {
             marker.delete();
         }
-        if (shown) set(State.STARTING, c.getString(R.string.xd_bl_starting_x));
+        if (shown) progress(null);
         int exit = p.isAlive() ? -1 : p.exitValue();
         readUpdateResult();
         if (exit != 0) appendLog("xdesk-update: exit " + exit);
@@ -1781,65 +1646,21 @@ final class BuiltinLinux {
     }
 
     /**
-     * When the user last stopped, reset or removed the system: its X then ends on purpose. XDesk heard only Termux's
-     * "xdesk stop" (DesktopSession), so every stop of the built-in Linux read as a crash (24 November).
+     * Ends the system's session: every process of ours running Burrow or below one, and the video helper - the sound
+     * server, the cameras, the portals, the programs the user opened. The app's own desktop (:19) is not one of them
+     * (XdesxRuntime owns it, and it ends with the app); SSH stays if it runs on its own.
      */
-    private volatile long userStopAt;
-
-    /** The built-in Linux's X ending now is the user's doing: they stopped, reset or removed it a moment ago. */
-    boolean stoppedByUserRecently() {
-        return userStopAt != 0 && android.os.SystemClock.elapsedRealtime() - userStopAt < 20000;
-    }
-
     void stop() {
-        userStopAt = android.os.SystemClock.elapsedRealtime();
-        // The user's own end: nothing brings it back by itself, whether this runs now or after the start in flight
-        setWanted(false);
-        if (!begin()) { ask(ASKED_STOP); return; }
+        if (!begin()) { askStop(); return; }
         set(State.STOPPING, null);
         new Thread(() -> {
-            // With SSH access on, stopping the desktop leaves SSH running: the way in without a screen (owner,
+            // With SSH access on, stopping the session leaves SSH running: the way in without a screen (owner,
             // 23 November). Its own switch stops it; reset and remove stop everything
             boolean keepSsh = sshEnabled() && sshRunning();
             stopNow(keepSsh);
             if (!keepSsh) LinuxService.stopIfIdle(c);
             end(installed() ? State.STOPPED : State.NOT_INSTALLED);
         }, "builtin-linux-stop").start();
-    }
-
-    /**
-     * The desktop's two processes as this start made them: its X server and its session. Watched, because either one
-     * ending alone is a desktop that nothing draws on and nothing ends - the X stays after the session exits (the black
-     * screen of beta.48: an X server with a pointer, and the app saying RUNNING), and the session stays after the X
-     * dies. Neither is a restart (docs/LIFECYCLE.md): the rest of the session is ended and the state says STOPPED, so
-     * the phone, the panel's page and the next start see the desktop as it is.
-     */
-    private volatile Process desktopX, desktopSession;
-
-    private void watchDesktop(final Process x, final Process session) {
-        watchEnd(x, "the X server");
-        watchEnd(session, "the session");
-    }
-
-    private void watchEnd(final Process process, final String what) {
-        new Thread(() -> {
-            int exit;
-            try { exit = process.waitFor(); }
-            catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
-            desktopEnded(process, what, exit);
-        }, "builtin-linux-desktop").start();
-    }
-
-    private void desktopEnded(Process process, String what, int exit) {
-        if (process != desktopX && process != desktopSession) return;   // an earlier start's, counted by its own stop
-        if (busy) return;                                               // a start or a stop owns the state
-        appendLog(what + " ended (exit " + exit + "): ending the rest of the session");
-        new Thread(() -> {
-            if (!begin()) return;
-            set(State.STOPPING, null);
-            stopNow(sshEnabled() && sshRunning());
-            end(State.STOPPED);
-        }, "builtin-linux-desktop-end").start();
     }
 
     /**
@@ -1852,12 +1673,11 @@ final class BuiltinLinux {
     }
 
     /**
-     * The app session (XdesxLinux) is starting: everything of the session that is still there ends first - the desktop,
-     * or what an ended session left behind (a sound server, a camera daemon, a browser). Both would be one system's
-     * session — one rootfs, one /dev/shm, one home, one dpkg, one sound server — and nothing stopped two of them
-     * running at once (survey 8.2), nor a new one starting next to the leftovers of an old one (a desktop with no
-     * microphone, beta.32). The other direction needs nothing here: the desktop's start ends everything of ours already
-     * (stopNow), so every session ends through this class, whichever product started it.
+     * The app session (XdesxLinux) is starting: everything of the session that is still there ends first - what an
+     * ended session left behind (a sound server, a camera daemon, a browser), so this one starts with none of it. One
+     * system's session is one rootfs, one /dev/shm, one home, one dpkg, one sound server, and nothing stopped two of
+     * them running at once (survey 8.2) nor a new one starting next to the leftovers of an old one (a desktop with no
+     * microphone, beta.32). The app's own desktop is not affected: it is the app, not the system's session.
      *
      * <p>Synchronous, for the caller that is about to start: SSH stays if it runs on its own, as after a user stop.
      *
@@ -1868,9 +1688,6 @@ final class BuiltinLinux {
         boolean keepSsh = sshEnabled() && sshRunning();
         appendLog("the app session starts: ending the session that runs (one session per system)"
                 + (keepSsh ? ", SSH kept" : ""));
-        // A deliberate end like the user's own: nothing brings the desktop back, and X dying is not an incident here
-        userStopAt = android.os.SystemClock.elapsedRealtime();
-        setWanted(false);
         stopNow(keepSsh);
         LinuxService.stopIfIdle(c);
         changed();
@@ -2164,42 +1981,37 @@ final class BuiltinLinux {
         }, "builtin-linux-ssh-restart").start();
     }
 
+    /** The panel of the app's own desktop: the proof that it is drawn, not only that its X answers. */
+    private static final String PANEL = "xfce4-panel";
+
     /**
-     * The whole command line. Burrow's own process carries its binds first and the guest's program last: SSH's was
-     * 603 bytes with "xdesk-sshd" at 592, so the first 512 never named it, and every desktop start or stop took the
-     * SSH server down with "SSH kept" in the log (owner, 24 November).
+     * The app's own desktop (:19), as this app's process table has it: the pid of its shell, or -1 when it does not run.
+     * The desktop is XdesxRuntime's (it starts the shell, and the shell starts the X server - SessionProcesses.desktop);
+     * nothing of the system's session is in it, and a stop of the session leaves it alone.
      */
-    private static String cmdline(int pid) {
-        try (FileInputStream in = new FileInputStream("/proc/" + pid + "/cmdline")) {
-            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(1024);
-            byte[] b = new byte[4096];
-            for (int n; (n = in.read(b)) > 0 && out.size() < 65536; ) out.write(b, 0, n);
-            return new String(out.toByteArray(), StandardCharsets.UTF_8).replace('\0', ' ').trim();
-        } catch (IOException e) {
-            return "";
-        }
+    private int desktopShell(List<SessionProcesses.P> table) {
+        int shell = SessionProcesses.shell(table, XdesxRuntime.script(c).getPath());
+        return shell >= 0 && SessionProcesses.child(table, shell, XdesxRuntime.X_SERVER) >= 0 ? shell : -1;
     }
 
     /**
-     * The desktop runs: its X server and its guest session both (SessionProcesses.desktopRunning). An X server alone is
-     * a screen with nothing on it - black but for the pointer - and beta.48 called that RUNNING while the session of the
-     * desktop was gone: the app never noticed, nothing ended the X, and the only way back was a force-stop.
+     * The desktop runs: what is drawn on the phone is up, which is the app's own desktop at :19 - its shell and the X
+     * server that shell started. An X server alone is a screen with nothing on it (beta.48), and a shell whose X is gone
+     * draws nothing; either way the desktop did not come up.
      */
     boolean running() {
-        return SessionProcesses.desktopRunning(processes(), X_NAME, "DISPLAY=" + DISPLAY, SESSION);
+        return desktopShell(processes()) >= 0;
     }
 
     /**
-     * The sessions of the system that run: the desktop (X at :1) and the app session (XdesxLinux's guest). One at most
-     * (endForAppSession); count > 1 is the state survey 8.2 found and nothing noticed.
+     * The guest sessions of the system that run: the app session (XdesxLinux's programs as windows). One at most
+     * (endForAppSession); count > 1 is the state survey 8.2 found and nothing noticed. The app's own desktop is not one
+     * of them: it is the app, and it runs while the app does.
      */
-    int sessions() { return (running() ? 1 : 0) + (LinuxService.appsRunning() ? 1 : 0); }
+    int sessions() { return LinuxService.appsRunning() ? 1 : 0; }
 
-    /**
-     * True while anything of the system runs or is coming up — a session, SSH on its own, a desktop that is starting:
-     * what LinuxService keeps the app alive for.
-     */
-    boolean sessionRunning() { return sessions() > 0 || sshRunning() || state() == State.STARTING; }
+    /** True while anything of the system runs - a session, SSH on its own, the desktop: what LinuxService keeps the app alive for. */
+    boolean sessionRunning() { return running() || sessions() > 0 || sshRunning(); }
 
     private static void kill(int pid, int sig) {
         try { Os.kill(pid, sig); } catch (ErrnoException ignored) { }
@@ -2234,89 +2046,22 @@ final class BuiltinLinux {
 
     /**
      * The session's processes (SessionProcesses.of has the rule): the trees of what this app started for the system -
-     * the Burrow loaders, the desktop's X server, the video helper - and nothing else of the app's uid.
-     *
-     * <p>Its table is the app's own processes, read from /proc: a guest program's own entry tells nothing (its command
-     * line is the guest's - "pipewire", "sh", names the app's own shell uses too - and /proc/&lt;pid&gt;/exe of another
-     * process cannot be read: app processes are not dumpable, and Android answers "no" for most of them). The command
-     * line and the stat of a process of its uid are readable, which is why the loaders are found by the command line the
-     * app gave them.
+     * the Burrow loaders, the video helper - and nothing else of the app's uid.
      *
      * <p>The app's own shell - XdesxRuntime's ":19" desktop, its window manager, its windows - is not in here: that is
-     * the app, not the session, and nothing would start it again.
+     * the app, not the session, and a stop of the session must leave it alone.
      */
     private List<Integer> ours() {
         return ours(processes());
     }
 
     private List<Integer> ours(List<SessionProcesses.P> table) {
-        return SessionProcesses.of(table, burrow(), new File(c.getApplicationInfo().nativeLibraryDir, VIDEO_HELPER).getPath(),
-                X_NAME);
+        return SessionProcesses.of(table, burrow(), new File(c.getApplicationInfo().nativeLibraryDir, VIDEO_HELPER).getPath());
     }
 
     /** Every process of this app's uid, as the accounting reads it: its pid, its parent, its whole command line. */
     private List<SessionProcesses.P> processes() {
-        List<SessionProcesses.P> out = new ArrayList<>();
-        File[] procs = new File("/proc").listFiles();
-        if (procs == null) return out;
-        int me = android.os.Process.myPid(), uid = android.os.Process.myUid();
-        for (File p : procs) {
-            int pid;
-            try { pid = Integer.parseInt(p.getName()); } catch (NumberFormatException e) { continue; }
-            if (pid == me) continue;
-            try {
-                if (Os.stat(p.getPath()).st_uid != uid) continue;
-            } catch (ErrnoException gone) { continue; }
-            int ppid = parentOf(pid);   // -1 for a zombie, and for one that ended meanwhile
-            if (ppid < 0) continue;
-            out.add(new SessionProcesses.P(pid, ppid, cmdline(pid)));
-        }
-        return out;
-    }
-
-    /**
-     * A process's parent, or -1 when it is gone or a zombie. /proc/&lt;pid&gt;/stat is "pid (comm) state ppid ...", and
-     * comm may hold both ")" and spaces, so the last ")" is where the state and the parent begin.
-     */
-    private static int parentOf(int pid) {
-        try (FileInputStream in = new FileInputStream("/proc/" + pid + "/stat")) {
-            byte[] b = new byte[512];
-            int n = in.read(b);
-            if (n <= 0) return -1;
-            int end = n - 1;
-            while (end > 0 && b[end] != ')') end--;
-            if (end + 3 >= n || b[end + 2] == 'Z') return -1;
-            int i = end + 3, v = 0;
-            while (i < n && b[i] == ' ') i++;
-            while (i < n && b[i] >= '0' && b[i] <= '9') v = v * 10 + (b[i++] - '0');
-            return v > 1 ? v : -1;
-        } catch (IOException e) {
-            return -1;
-        }
-    }
-
-    private volatile long desktopCheckedAt;
-    private volatile boolean desktopSeen;
-
-    /** The panel is up: the whole desktop runs, not a bare X with programs on it. Looked up at most every 2 s (the lists ask often). */
-    boolean wholeDesktop() {
-        long now = android.os.SystemClock.uptimeMillis();
-        if (now - desktopCheckedAt < 2000) return desktopSeen;
-        boolean seen = false;
-        if (state() == State.RUNNING) for (int p : ours()) if (cmdline(p).contains("xfce4-panel")) { seen = true; break; }
-        desktopSeen = seen;
-        desktopCheckedAt = now;
-        return seen;
-    }
-
-    private static boolean isX(int pid) {
-        try (FileInputStream in = new FileInputStream("/proc/" + pid + "/cmdline")) {
-            byte[] b = new byte[64];
-            int n = in.read(b);
-            return n > 0 && new String(b, 0, n, StandardCharsets.UTF_8).startsWith(X_NAME);
-        } catch (IOException e) {
-            return false;
-        }
+        return ProcessTable.read();
     }
 
     // ---- Logs ----
@@ -2333,7 +2078,11 @@ final class BuiltinLinux {
         return d;
     }
 
-    private void appendLog(String line) {
+    /**
+     * A line in the app's log (files/logs/xdesk.log), from anywhere in the app: what it noticed and what it did. The
+     * desktop's own notice of its end comes from XdesxRuntime, which is not this class and must not keep a second log.
+     */
+    void appendLog(String line) {
         try (FileWriter w = new FileWriter(new File(logDir(), "xdesk.log"), true)) {
             w.write(new java.text.SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(new java.util.Date()) + " " + line + "\n");
         } catch (IOException ignored) { }

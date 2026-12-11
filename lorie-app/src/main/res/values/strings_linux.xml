@@ -22,11 +22,6 @@
     <string name="xd_bl_updating">Updating xdesx\'s part of the system…</string>
     <string name="xd_bl_installing_core">Installing xdesx\'s core and updates (sound, camera, app launcher)…</string>
     <string name="xd_bl_core_failed">Could not install xdesx\'s core (sound, camera, app launcher). Check the network and install again.</string>
-    <string name="xd_bl_starting_x">Starting the X server…</string>
-    <string name="xd_bl_starting_desktop">Starting the desktop…</string>
-    <string name="xd_bl_x_failed">The X server ended (%1$d), see the logs</string>
-    <string name="xd_bl_x_timeout">The X server did not start in 20 seconds, see the logs</string>
-    <string name="xd_bl_session_failed">The desktop ended at once (%1$d), see the logs</string>
     <string name="xd_bl_running_notification">Built-in Linux is running</string>
     <string name="xd_bl_wake_hold">Keep awake</string>
     <string name="xd_bl_wake_release">Release</string>

@@ -20,14 +20,20 @@ import org.json.JSONObject;
 final class XdesxRuntime {
     interface Menu { void selected(String key,String component); }
     /** The name session.sh gives the desktop's X server on :19. */
-    private static final String X_SERVER="xdesx-x11";
+    static final String X_SERVER="xdesx-x11";
     final Context context;
     final File prefix;
+    /** The desktop's shell, the file run() runs: BuiltinLinux reads the same path out of the process table, so the name of the desktop's session is said once. */
+    static File script(Context c) { return new File(new File(c.getFilesDir(),"xd"),"session.sh"); }
     final String socketName="xdesx-menu-"+UUID.randomUUID();
     private final List<String> apps=new ArrayList<>();
     private volatile LocalServerSocket socket;
     private java.lang.Process session;
     private volatile boolean closed;
+    /** The desktop this runtime started is up: its shell and the X server of it (watch()). */
+    private volatile boolean up;
+    /** This runtime owns the desktop, or is starting it: what a re-open asks before it starts another (alive()). */
+    private volatile boolean mine;
     private final XdesxNotifications notifications;
     XdesxRuntime(Context c,XdesxNotifications notifications) { this.notifications=notifications; context=c.getApplicationContext(); prefix=new File(c.getFilesDir(),"xd"); }
     private File path(String name) { return new File(prefix,name); }
@@ -69,47 +75,59 @@ final class XdesxRuntime {
         if (old!=null) for (File f:old) f.delete();
         done.createNewFile();
     }
-    /**
-     * The X server of :19 (session.sh names it xdesx-x11) is alive, from this app process or an earlier one.
-     */
-    private static boolean xServerRunning() {
-        File[] procs=new File("/proc").listFiles();
-        if (procs!=null) for (File p:procs) {
-            if (!p.getName().matches("\\d+")) continue;
-            if (cmdOf(Integer.parseInt(p.getName())).startsWith(X_SERVER)) return true;
-        }
-        return false;
-    }
-
-    /** One process's command line, or "" (gone, or another app's). */
-    private static String cmdOf(int pid) {
-        try (java.io.FileInputStream in=new java.io.FileInputStream("/proc/"+pid+"/cmdline")) {
-            byte[] b=new byte[4096]; int n=in.read(b);
-            return n<=0?"":new String(b,0,n,java.nio.charset.StandardCharsets.UTF_8).replace('\0',' ').trim();
-        } catch (IOException | RuntimeException gone) { return ""; }
-    }
+    /** The desktop this runtime started runs, or is coming up: what a re-open asks before it starts another. */
+    boolean alive() { return mine; }
 
     /**
-     * One native desktop: a session.sh of this app that an earlier start left running ends here, with its X server (its
-     * own trap ends the window manager and the panel too). A second one could not draw anyway - :19 belongs to one X
-     * server, so a new shell would exit by itself and the desktop of the earlier start, attached to its own old X, would
-     * be the one left: the app would keep a desktop it does not control, and nothing would end it (beta.48).
+     * One native desktop: a shell of an earlier start ends here, with its X server (its own trap ends the window
+     * manager and the panel too). A second one could not draw anyway - :19 belongs to one X server, so a new shell would
+     * exit by itself and the desktop of the earlier start, attached to its own old X, would be the one left: the app
+     * would keep a desktop it does not control, and nothing would end it (beta.48).
      */
     private void endEarlier() throws InterruptedException {
-        String script=path("session.sh").getPath();
-        File[] procs=new File("/proc").listFiles();
-        boolean found=false;
-        if (procs!=null) for (File p:procs) {
-            if (!p.getName().matches("\\d+")) continue;
-            int pid;
-            try { pid=Integer.parseInt(p.getName()); } catch (NumberFormatException gone) { continue; }
-            if (pid==Process.myPid()) continue;
-            String cmd=cmdOf(pid);
-            if (!cmd.contains(script) && !cmd.startsWith(X_SERVER)) continue;
-            try { Os.kill(pid,android.system.OsConstants.SIGTERM); found=true; }
+        List<SessionProcesses.P> table=ProcessTable.read();
+        int shell=SessionProcesses.shell(table,script(context).getPath()), x=SessionProcesses.program(table,X_SERVER);
+        if (shell<0 && x<0) return;
+        for (int pid:new int[]{shell,x}) if (pid>0)
+            try { Os.kill(pid,android.system.OsConstants.SIGTERM); }
             catch (android.system.ErrnoException gone) { }
+        for (int i=0;i<20;i++) {
+            table=ProcessTable.read();
+            if (SessionProcesses.shell(table,script(context).getPath())<0 && SessionProcesses.program(table,X_SERVER)<0) return;
+            Thread.sleep(100);
         }
-        for (int i=0;i<20 && found && xServerRunning();i++) Thread.sleep(100);
+    }
+
+    /**
+     * The desktop's two halves, watched: its shell and the X server that shell started. Either one ending alone is a
+     * desktop that nothing draws on and nothing ends - an X server with a pointer and no session (the black screen of
+     * beta.48), or a shell whose X is gone - so the rest of it is ended here, reported, and not restarted
+     * (docs/LIFECYCLE.md). Starting it again is the user's: the next open of the app.
+     */
+    private void watch() {
+        new Thread(() -> {
+            String script=script(context).getPath();
+            while (!closed) {
+                List<SessionProcesses.P> table=ProcessTable.read();
+                int shell=SessionProcesses.shell(table,script);
+                boolean x=shell>=0 && SessionProcesses.child(table,shell,X_SERVER)>=0;
+                if (shell>=0 && x) up=true;
+                else if (up) { ended(shell<0?"session":"X server"); return; }
+                try { Thread.sleep(1000); }
+                catch (InterruptedException stop) { Thread.currentThread().interrupt(); return; }
+            }
+        },"xdesx-desktop").start();
+    }
+
+    /** r94: a session that ends ends the desktop - the rest of it goes with the half that ended, and nothing restarts it. */
+    private void ended(String what) {
+        BuiltinLinux linux=BuiltinLinux.get(context);
+        linux.appendLog("the desktop's "+what+" ended: ending the rest of it");
+        android.util.Log.i("XDesX","the desktop's "+what+" ended");
+        close();
+        // The system's session draws on that desktop: with it gone, nothing of the session is of use any more (SSH, the
+        // way in without a screen, stays if its switch is on - BuiltinLinux.stop)
+        linux.stop();
     }
 
     private String launcherIcon(AppCatalog catalog, AppCatalog.App entry) throws IOException {
@@ -188,7 +206,7 @@ final class XdesxRuntime {
     }
     private void configure() throws Exception {
         for(String dir:new String[]{"tmp","run","data/applications","cache","config"}) path(dir).mkdirs();
-        if (!xServerRunning()) {
+        if (SessionProcesses.program(ProcessTable.read(),X_SERVER)<0) {
             // A killed app leaves the X lock and socket of :19 (a reused pid makes Xorg think it still runs) and the
             // window clients' sockets (one per window ever opened) behind
             new File(path("tmp"),".X19-lock").delete();
@@ -300,9 +318,9 @@ final class XdesxRuntime {
 
     interface ResizeGate { void prepare(String key,String component, java.util.function.IntConsumer reply); }
     void run(Menu menu, ResizeGate gate) throws Exception {
-        unpack(); endEarlier(); configure();
+        unpack(); endEarlier(); configure(); up=false; closed=false; mine=true;
         String dir=prefix.getPath();
-        ProcessBuilder b=new ProcessBuilder("/system/bin/sh",path("session.sh").getPath()).directory(prefix);
+        ProcessBuilder b=new ProcessBuilder("/system/bin/sh",script(context).getPath()).directory(prefix);
         Map<String,String> env=b.environment();
         env.put("PATH",dir+"/bin:/system/bin"); env.put("HOME",dir); env.put("TMPDIR",dir+"/tmp");
         env.put("LD_LIBRARY_PATH",dir+"/lib"); env.put("XDG_CONFIG_HOME",dir+"/config"); env.put("XDG_CONFIG_DIRS",dir+"/etc/xdg");
@@ -319,6 +337,16 @@ final class XdesxRuntime {
             if (closed) return;
             socket=new LocalServerSocket(socketName);
             session=b.start();
+        }
+        // The session's service: the app must stay alive in the background, the desktop is its (LinuxService's types and
+        // notification name whose session runs; an app session that is already up keeps its own)
+        try { LinuxService.start(context,LinuxService.appsRunning()); }
+        catch (RuntimeException e) { android.util.Log.w("XDesX","no foreground service",e); }
+        watch();
+        for (int i=0;i<200 && !up && !closed;i++) Thread.sleep(100);
+        if (!up) {
+            close();
+            throw new IOException(context.getString(com.termux.x11.app.R.string.xd_bl_start_failed));
         }
         try {
             while (true) {
@@ -364,12 +392,16 @@ final class XdesxRuntime {
         } finally { close(); }
     }
     synchronized void close() {
-        closed=true;
+        closed=true; up=false; mine=false;
         if(socket!=null) try { socket.close(); } catch(IOException ignored) {}
         if(session!=null) try { session.getOutputStream().close(); } catch(IOException ignored) {}
         // The pipe's EOF ends the shell; the signal is what ends it when the pipe's write end is held open by another
         // process of the app (a desktop that outlived its controller, beta.48). session.sh's TERM trap ends its X, the
-        // window manager and the panel with it.
+        // window manager and the panel with it - and a shell that ended by itself took its trap with it, so an X server
+        // of :19 left behind is ended here: it is this app's, and nobody else would end it.
         if(session!=null) session.destroy();
+        int x=SessionProcesses.program(ProcessTable.read(),X_SERVER);
+        if(x>0) try { Os.kill(x,android.system.OsConstants.SIGTERM); }
+        catch (android.system.ErrnoException gone) { }
     }
 }

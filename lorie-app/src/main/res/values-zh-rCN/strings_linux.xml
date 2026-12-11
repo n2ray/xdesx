@@ -22,11 +22,6 @@
     <string name="xd_bl_updating">正在更新系统里的 xdesx 组件…</string>
     <string name="xd_bl_installing_core">正在安装 xdesx 核心组件和更新（声音、摄像头、应用启动器）…</string>
     <string name="xd_bl_core_failed">xdesx 核心组件（声音、摄像头、应用启动器）没有装上。请检查网络后重新安装。</string>
-    <string name="xd_bl_starting_x">正在启动 X 服务器…</string>
-    <string name="xd_bl_starting_desktop">正在启动桌面…</string>
-    <string name="xd_bl_x_failed">X 服务器退出了（%1$d），请看日志</string>
-    <string name="xd_bl_x_timeout">X 服务器 20 秒内没起来，请看日志</string>
-    <string name="xd_bl_session_failed">桌面一启动就退出了（%1$d），请看日志</string>
     <string name="xd_bl_running_notification">内置 Linux 正在运行</string>
     <string name="xd_bl_wake_hold">保持唤醒</string>
     <string name="xd_bl_wake_release">释放唤醒</string>

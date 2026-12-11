@@ -14,9 +14,9 @@ import android.os.IBinder;
 import android.os.Looper;
 
 /**
- * Keeps XDesk running while the built-in Linux does: its X server, its desktop and the programs of the app session
- * (XdesxLinux) are XDesk's own child processes, and an app without a foreground service is frozen in the background
- * (cached apps freezer) or killed.
+ * Keeps XDesk running while its desktop and its Linux session do: the app's own desktop at :19 (XdesxRuntime's) and
+ * the programs of the app session (XdesxLinux) are XDesk's own child processes, and an app without a foreground
+ * service is frozen in the background (cached apps freezer) or killed.
  *
  * <p>One system, one session, one service. The session may be the desktop, the app session or SSH alone — the
  * notification says which, and the microphone and camera types are the app session's alone (only its programs get
