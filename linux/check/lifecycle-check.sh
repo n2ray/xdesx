@@ -205,7 +205,14 @@ else
     fi
     # One system, one session: the guest runs one session (XdesxLinux, the programs on xdesk's :19) over one rootfs,
     # /dev/shm, home and dpkg, so two of them is what survey 8.2 found and nothing noticed. The app's own desktop is
-    # not one of them: it is the app's, and it runs while the app does.
+    # not one of them: it is the app's, and it runs while the app does. The panel asks for the session while it comes up
+    # (linux-warm), so an installed system is given a moment before the count is judged.
+    if [ "$(f "$s" installed)" = 1 ]; then
+        for i in $(seq 1 10); do
+            [ "$(f "$s" sessions)" = 1 ] && break
+            sleep 2; s=$(status) || break
+        done
+    fi
     sessions=$(f "$s" sessions)
     case ${sessions:-?} in
         1) pass "a) exactly one session of the system runs (sessions=1)" ;;
