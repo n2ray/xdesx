@@ -1,70 +1,73 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# xdesk: run desktops and programs on the XDesk display, from Termux, proot or chroot.
-# XDesk only provides the display, touchpad and audio. What runs on it is one command per "session".
+# xdesx: run desktops and programs on the xdesx display, from Termux, proot or chroot.
+# xdesx only provides the display, touchpad and audio. What runs on it is one command per "session".
 #
-#   xdesk x                  start only the X server and audio
-#   xdesk run CMD...         run any program on the display
-#   xdesk list               list sessions (found by "xdesk setup" or added by you)
-#   xdesk add NAME ['CMD'] [--root DIR] [--launch 'PREFIX']   add a session, or without CMD an environment (writes NAME.root / NAME.launch)
-#   xdesk rm NAME            remove a session or an environment
-#   xdesk use NAME           choose the default session
-#   xdesk start [NAME]       start a session (default: the chosen one)
-#   xdesk switch NAME        stop the running session and start another, keeping X and the window
-#   xdesk stop               stop everything
-#   xdesk recover [NAME]     like start, unless you ran xdesk stop (the app does not use this)
-#   xdesk status             show what is running
-#   xdesk setup              look for desktops and environments in Termux and proot-distro
-#   xdesk doctor             check the setup, one line per item (exit 1 when something is broken)
-#   xdesk version            print the xdesk command version
-#   xdesk update [beta|stable|VERSION]   update this command: its own line (a beta stays on betas), switch lines, or one version
-#   xdesk enable-app-start   let the app's "start" button run commands in Termux
-#   xdesk apps [--refresh|--path]   list the programs XDesk can open one by one (from .desktop files); --path prints the catalog file
-#   xdesk launch [--startup-id ID] SCOPE/ID   open one of them on the display, in its session (Termux, proot or chroot)
-#   xdesk scale DPI          set this X server's DPI and cursor size in memory (the app runs it; no XFCE settings)
-#   xdesk envs               list the environments (Termux, each proot or chroot) with their sessions, for the app
-#   xdesk app state          one JSON line with everything the app reads (sessions, X, environments)
-#   xdesk app catalog        the program list without icons, for the app before any X server runs
-#   xdesk keyboard layout [NAME|auto]  the keyboard layout of XDesk's keyboard, set on XDesk's own X ("ime layout" too)
-#   xdesk ime [status]       whether an input method runs on XDesk's display (read-only: an X input method is yours)
-#   xdesk help [all]         the commands above; "all" adds the ones only the app uses
+#   xdesx x                  start only the X server and audio
+#   xdesx run CMD...         run any program on the display
+#   xdesx list               list sessions (found by "xdesx setup" or added by you)
+#   xdesx add NAME ['CMD'] [--root DIR] [--launch 'PREFIX']   add a session, or without CMD an environment (writes NAME.root / NAME.launch)
+#   xdesx rm NAME            remove a session or an environment
+#   xdesx use NAME           choose the default session
+#   xdesx start [NAME]       start a session (default: the chosen one)
+#   xdesx switch NAME        stop the running session and start another, keeping X and the window
+#   xdesx stop               stop everything
+#   xdesx recover [NAME]     like start, unless you ran xdesx stop (the app does not use this)
+#   xdesx status             show what is running
+#   xdesx setup              look for desktops and environments in Termux and proot-distro
+#   xdesx doctor             check the setup, one line per item (exit 1 when something is broken)
+#   xdesx version            print the xdesx command version
+#   xdesx update [beta|stable|VERSION]   update this command: its own line (a beta stays on betas), switch lines, or one version
+#   xdesx enable-app-start   let the app's "start" button run commands in Termux
+#   xdesx apps [--refresh|--path]   list the programs xdesx can open one by one (from .desktop files); --path prints the catalog file
+#   xdesx launch [--startup-id ID] SCOPE/ID   open one of them on the display, in its session (Termux, proot or chroot)
+#   xdesx scale DPI          set this X server's DPI and cursor size in memory (the app runs it; no XFCE settings)
+#   xdesx envs               list the environments (Termux, each proot or chroot) with their sessions, for the app
+#   xdesx app state          one JSON line with everything the app reads (sessions, X, environments)
+#   xdesx app catalog        the program list without icons, for the app before any X server runs
+#   xdesx keyboard layout [NAME|auto]  the keyboard layout of xdesx's keyboard, set on xdesx's own X ("ime layout" too)
+#   xdesx ime [status]       whether an input method runs on xdesx's display (read-only: an X input method is yours)
+#   xdesx help [all]         the commands above; "all" adds the ones only the app uses
 #   NAME+apps                as a session name (start, switch, use): only X and xfwm4 (Termux's own also xfsettingsd),
 #                            no panel or desktop ("termux+apps" needs no session: Termux's own xfwm4)
 set -u
 # CI stamps the release version into this line; a copy from the repository stays dev, which the app does not prompt about
-XDESK_CLI_VERSION=dev
-APP=io.github.n2ray.xdesk.x11
-# XDesk's own X server. :9 keeps it away from the official Termux:X11 and a startx.sh, which both use :1; one display
-# number for every XDesk and its sessions. XDESK_DISPLAY overrides it (a second XDesk, a test), as :N only.
-DPY=${XDESK_DISPLAY:-:9}
+XDESX_CLI_VERSION=dev
+APP=io.github.n2ray.xdesx.x11
+# xdesx's own X server. :9 keeps it away from the official Termux:X11 and a startx.sh, which both use :1; one display
+# number for every xdesx and its sessions. XDESX_DISPLAY overrides it (a second xdesx, a test), as :N only.
+DPY=${XDESX_DISPLAY:-:9}
 case "$DPY" in
-:*) [[ ${DPY#:} =~ ^[0-9]+$ ]] || { echo "XDESK_DISPLAY must be a display number like :9, not '$DPY'" >&2; exit 1; } ;;
-*) echo "XDESK_DISPLAY must be a display number like :9, not '$DPY'" >&2; exit 1 ;;
+:*) [[ ${DPY#:} =~ ^[0-9]+$ ]] || { echo "XDESX_DISPLAY must be a display number like :9, not '$DPY'" >&2; exit 1; } ;;
+*) echo "XDESX_DISPLAY must be a display number like :9, not '$DPY'" >&2; exit 1 ;;
 esac
-AUDIO_PORT=47130   # only for removing what an older xdesk loaded
+AUDIO_PORT=47130   # only for removing what an older xdesx loaded
 # Private to Termux, unlike a port on 127.0.0.1, which every app on the phone can reach
-AUDIO_SOCK=$PREFIX/tmp/xdesk-audio
+AUDIO_SOCK=$PREFIX/tmp/xdesx-audio
 # The PulseAudio cookie where proot (/tmp, with --shared-tmp) and chroot clients can read it. Inside Termux's own
 # directory, so readable for a chroot's user does not mean for other apps
-PULSE_COOKIE_FILE=$PREFIX/tmp/xdesk-pulse-cookie
+PULSE_COOKIE_FILE=$PREFIX/tmp/xdesx-pulse-cookie
 DEFAULT_RES='1280 x 1024'    # what X reports before the app has connected
-CONF=$HOME/.config/xdesk
+CONF=$HOME/.config/xdesx
+# Before 1.0.0 this command was called xdesk and kept the same files in ~/.config/xdesk: they move over once, so an
+# upgrade keeps the user's sessions and environments instead of asking him to set them up again
+if [ -d "$HOME/.config/xdesk" ] && [ ! -e "$CONF" ]; then mv "$HOME/.config/xdesk" "$CONF"; fi
 SESSIONS=$CONF/sessions
 # Environments with no session of their own (a container without a desktop): NAME.root, NAME.launch
 ENVS=$CONF/envs
-RUN=$PREFIX/tmp/xdesk
-LOG=$PREFIX/tmp/xdesk.log
-LOADER=$HOME/.local/libexec/xdesk/loader.apk
-INSTALL_URL=https://raw.githubusercontent.com/n2ray/xdesk/xdesk/xdesk/install.sh
-LOG_MAX=2097152              # xdesk.log is rotated to xdesk.log.1 beyond this many bytes
+RUN=$PREFIX/tmp/xdesx
+LOG=$PREFIX/tmp/xdesx.log
+LOADER=$HOME/.local/libexec/xdesx/loader.apk
+INSTALL_URL=https://raw.githubusercontent.com/n2ray/xdesx/main/xdesx/install.sh
+LOG_MAX=2097152              # xdesx.log is rotated to xdesx.log.1 beyond this many bytes
 # Scripts with #!/bin/... only run through termux-exec, and RUN_COMMAND starts us without it
 TERMUX_EXEC=$PREFIX/lib/libtermux-exec-ld-preload.so
 if [ -z "${LD_PRELOAD:-}" ] && [ -f "$TERMUX_EXEC" ]; then export LD_PRELOAD=$TERMUX_EXEC; fi
 # No renice here: only the X server gets the CPU priority it needs (start_x, after it is started). A session or a
 # program runs at the default nice, like everything else the user starts.
 mkdir -p "$SESSIONS" "$ENVS" "$RUN"
-# XDesk passes a nonce when it runs us; xdesk stop sends it back, so the app can tell its STOPPED
+# xdesx passes a nonce when it runs us; xdesx stop sends it back, so the app can tell its STOPPED
 # broadcast from one any other app could send. Other apps cannot read $RUN.
-if [ -n "${XDESK_NONCE:-}" ]; then printf '%s\n' "$XDESK_NONCE" >"$RUN/nonce"; unset XDESK_NONCE; fi
+if [ -n "${XDESX_NONCE:-}" ]; then printf '%s\n' "$XDESX_NONCE" >"$RUN/nonce"; unset XDESX_NONCE; fi
 
 # The X server and the sessions keep the log open for appending, so it is copied and truncated in
 # place: renaming it would leave them writing to the old file.
@@ -75,18 +78,18 @@ fi
 log() { echo "$(date +%T) $*" >>"$LOG"; }
 say() { echo "$*"; log "$*"; }
 x_up() { DISPLAY=$DPY timeout 2 xrandr >/dev/null 2>&1; }
-# The X server xdesk started for this display. Every X server xdesk starts names itself after it ("xdesk-x11 :9");
-# one for another display is not ours here (xdesk stop and the move from :1 find those by the name alone).
+# The X server xdesx started for this display. Every X server xdesx starts names itself after it ("xdesx-x11 :9");
+# one for another display is not ours here (xdesx stop and the move from :1 find those by the name alone).
 x_pid() {
     local p
-    for p in $(pgrep -f '^xdesk-x11 ' 2>/dev/null); do
-        tr '\0' ' ' <"/proc/$p/cmdline" 2>/dev/null | grep -qE "xdesk-x11 $DPY( |\$)" && { echo "$p"; return 0; }
+    for p in $(pgrep -f '^xdesx-x11 ' 2>/dev/null); do
+        tr '\0' ' ' <"/proc/$p/cmdline" 2>/dev/null | grep -qE "xdesx-x11 $DPY( |\$)" && { echo "$p"; return 0; }
     done
-    # A stub or a /proc that cannot be read: any server by that name is still xdesk's
-    pgrep -f '^xdesk-x11 ' 2>/dev/null | head -1
+    # A stub or a /proc that cannot be read: any server by that name is still xdesx's
+    pgrep -f '^xdesx-x11 ' 2>/dev/null | head -1
 }
 
-# The X answering on DPY is the server xdesk started, not one another program runs there (the user's own startx.sh or
+# The X answering on DPY is the server xdesx started, not one another program runs there (the user's own startx.sh or
 # official Termux:X11 on the same number). Anything that writes to an X server -- setxkbmap, xrandr --dpi, xrdb --
 # checks this first. The display's lock file names the server that made it, so a foreign X never passes.
 x_is_ours() {
@@ -129,7 +132,7 @@ pid_ours() {  # pid, start-time file
     [[ $p =~ ^[0-9]+$ ]] || return 1
     t=$(proc_ticks "$p") || return 1
     [ -f "$2" ] && { [ "$t" = "$(cat "$2" 2>/dev/null)" ]; return; }
-    # A pid file from an older xdesk has no start beside it: the process it names started when that file was written,
+    # A pid file from an older xdesx has no start beside it: the process it names started when that file was written,
     # a later owner of the same pid only after. Otherwise a desktop running across an update could not be stopped
     s=$(x_started "$p") || return 1
     w=$(stat -c %Y "${2%.started}.pid" 2>/dev/null) || return 1
@@ -145,7 +148,7 @@ x_lock_alive() {
     [ -n "$p" ] && kill -0 "$p" 2>/dev/null || return 1
     # A lock left behind whose pid now belongs to something else: only an X server counts (unreadable: assume it is one)
     c=$(tr '\0' ' ' <"/proc/$p/cmdline" 2>/dev/null)
-    case "$c" in ""|*termux-x11*|*xdesk-x11*|*com.termux.x11*|*Xorg*|*Xvfb*|*Xwayland*) return 0 ;; esac
+    case "$c" in ""|*termux-x11*|*xdesx-x11*|*com.termux.x11*|*Xorg*|*Xvfb*|*Xwayland*) return 0 ;; esac
     return 1
 }
 
@@ -185,7 +188,7 @@ valid_new_name() {
     return 1
 }
 
-# Commands that use a name that is already on disk (rm, use, start, switch) keep accepting what older xdesk wrote,
+# Commands that use a name that is already on disk (rm, use, start, switch) keep accepting what older xdesx wrote,
 # but never a name that leaves the sessions directory or breaks the file list
 valid_name() {
     case "${1:-}" in
@@ -195,7 +198,7 @@ valid_name() {
 
 ensure_loader() {
     [ -f "$LOADER" ] && return 0
-    say "Loader not found: $LOADER. Install XDesk again: curl -fsSL $INSTALL_URL | bash"
+    say "Loader not found: $LOADER. Install xdesx again: curl -fsSL $INSTALL_URL | bash"
     return 1
 }
 
@@ -228,7 +231,7 @@ read_x11_env() {
 # Keep the lock for setup only: background processes must not inherit fd 9 or it is never released
 lock() {
     exec 9>"$RUN/session.lock"
-    flock -w 60 9 || { say "Another xdesk command is still running. Try again, or run: xdesk stop"; exit 1; }
+    flock -w 60 9 || { say "Another xdesx command is still running. Try again, or run: xdesx stop"; exit 1; }
 }
 
 # The apps bus starts and stops on its own (a background job after a session or a launch), so it needs its own lock:
@@ -248,8 +251,8 @@ bus_unlock() {
     bus_lock_depth=0
 }
 
-# The remembered keyboard layout (INPUT.md §5.2), set on XDesk's own X server so raw keys type right. The layout is a
-# property of the keyboard XDesk gives the user: no X input method is started, stopped or configured here.
+# The remembered keyboard layout (INPUT.md §5.2), set on xdesx's own X server so raw keys type right. The layout is a
+# property of the keyboard xdesx gives the user: no X input method is started, stopped or configured here.
 x_layout() {
     local s v=""
     s=$(layout_setting) || return 0
@@ -261,10 +264,10 @@ x_layout() {
     log "X keyboard layout: $s"
 }
 
-# CURSOR.md §2.4, §2.5: XDesk's own cursor is a black arrow with a white edge, 24 dp·b·u. X gets the size for it,
+# CURSOR.md §2.4, §2.5: xdesx's own cursor is a black arrow with a white edge, 24 dp·b·u. X gets the size for it,
 # 24·DPI/96 X pixels -- the X DPI is 96·b·u·R/N (DISPLAY.md §4.1), so 24 dp·b·u is 24·DPI/96 X pixels, which the
 # screen's R/N rendering turns back into 24 dp·b·u. The theme is the user's own and stays untouched (owner,
-# 2026-11-19): only the size is delivered, as Xcursor.size in xdesk's own X resource database. There is no
+# 2026-11-19): only the size is delivered, as Xcursor.size in xdesx's own X resource database. There is no
 # XCURSOR_SIZE in the environment: an environment variable beats everything the user sets in XFCE, and the database
 # is read the same way anyway. ~/.Xresources, xfconf and XCURSOR_THEME are left alone.
 
@@ -275,7 +278,7 @@ cursor_size() {  # dpi, or nothing
     awk -v d="$d" 'BEGIN { printf "%d", int(24 * d / 96 + 0.5) }'
 }
 
-# The cursor size resource for xdesk's own X server only (owner, 2026-11-15): written to $RUN, never to $HOME/.Xresources,
+# The cursor size resource for xdesx's own X server only (owner, 2026-11-15): written to $RUN, never to $HOME/.Xresources,
 # so a desktop started some other way (startx.sh, official Termux:X11) keeps its own cursor. Gone with X.
 cursor_resources() {  # dpi, or nothing
     local f=$RUN/cursor.Xresources
@@ -294,7 +297,7 @@ cursor_apply() {  # dpi, or nothing
 }
 
 # A value the user set in XFCE's settings channel (xfconf): 1 when the key is there. Read from the file xfsettingsd
-# writes, never through xfconf-query: XDesk does not talk to a running desktop's xfconf, and needs no answer from it.
+# writes, never through xfconf-query: xdesx does not talk to a running desktop's xfconf, and needs no answer from it.
 # The property names are the ones in ~/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml.
 # The file nests a key in its group (<property name="Xft"> holds <property name="DPI">), so "Xft/DPI" is found as
 # DPI inside Xft.
@@ -307,7 +310,7 @@ xfce_xsetting_set() {  # group/key
         "$HOME/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml" 2>/dev/null
 }
 
-# The DPI in xdesk's own X server, in memory only (owner, 2026-11-19): xrandr --dpi gives X the monitor's DPI, and
+# The DPI in xdesx's own X server, in memory only (owner, 2026-11-19): xrandr --dpi gives X the monitor's DPI, and
 # xrdb merges Xft.dpi and Xcursor.size into this X server's resource database, which dies with it. Nothing goes into
 # xfconf or ~/.Xresources, so the user's desktop configuration and a crash leave nothing behind.
 # "initial" (X just started, before any session) writes both as the default. Later -- a DPI the app asked for after
@@ -317,7 +320,7 @@ xfce_xsetting_set() {  # group/key
 scale_resources() {  # dpi, 1 for the initial default
     local f=$RUN/scale.Xresources initial=${2:-0} res=""
     if ! x_is_ours; then
-        log "scale $1: the X on $DPY is not xdesk's, nothing changed"
+        log "scale $1: the X on $DPY is not xdesx's, nothing changed"
         return 0
     fi
     if command -v xrandr >/dev/null 2>&1; then
@@ -342,7 +345,7 @@ x_ready() {
     if [[ $d =~ ^[0-9]{2,4}$ ]]; then scale_resources "$d" 1; else cursor_apply; fi
 }
 
-# Chromium's renderer runs at -8, above a default-priority X server, and video drops frames: only the X server xdesk
+# Chromium's renderer runs at -8, above a default-priority X server, and video drops frames: only the X server xdesx
 # started gets -10. Sessions and programs run at the default nice, like the user's other programs.
 x_nice() {  # pid, or nothing for ours
     local p=${1:-$(x_pid)}
@@ -350,40 +353,40 @@ x_nice() {  # pid, or nothing for ours
     renice -n -10 -p "$p" >/dev/null 2>&1 || :
 }
 
-# Every xdesk-x11 xdesk started, whatever display it names, stopped the way xdesk stop does it: an older xdesk's
+# Every xdesx-x11 xdesx started, whatever display it names, stopped the way xdesx stop does it: an older xdesx's
 # server runs on :1 and would keep the old display's socket and lock otherwise
 stop_x_servers() {
     local p pids deadline
-    pids=$(pgrep -f '^xdesk-x11 ' 2>/dev/null || :)
+    pids=$(pgrep -f '^xdesx-x11 ' 2>/dev/null || :)
     [ -n "$pids" ] || return 0
-    pkill -f '^xdesk-x11 ' 2>/dev/null
+    pkill -f '^xdesx-x11 ' 2>/dev/null
     deadline=$((SECONDS + 3))
     for p in $pids; do
         while [ $SECONDS -lt $deadline ] && kill -0 "$p" 2>/dev/null; do sleep 0.2; done
-        if kill -0 "$p" 2>/dev/null && tr '\0' ' ' <"/proc/$p/cmdline" 2>/dev/null | grep -q '^xdesk-x11 '; then
+        if kill -0 "$p" 2>/dev/null && tr '\0' ' ' <"/proc/$p/cmdline" 2>/dev/null | grep -q '^xdesx-x11 '; then
             kill -9 "$p" 2>/dev/null
         fi
     done
     clear_x_files
 }
 
-# The lock and socket of XDesk's display once its server is gone: one killed outright cannot remove them itself.
+# The lock and socket of xdesx's display once its server is gone: one killed outright cannot remove them itself.
 # Only DPY, and only when no X holds the lock: :1 and any other display are the user's
 clear_x_files() {
     x_lock_alive && return 0
     rm -f "${PREFIX:?}/tmp/.X${DPY#:}-lock" "${PREFIX:?}/tmp/.X11-unix/X${DPY#:}"
 }
 
-# XDesk's display was :1 before 0.6.5: a server of that version is xdesk's own, and would keep a desktop on the
-# display the official Termux:X11 uses. Only the name xdesk gives its own server is matched, and only :1.
+# xdesx's display was :1 before 0.6.5: a server of that version is xdesx's own, and would keep a desktop on the
+# display the official Termux:X11 uses. Only the name xdesx gives its own server is matched, and only :1.
 stop_legacy_x() {
     local p pids=""
     [ "$DPY" != :1 ] || return 0
-    for p in $(pgrep -f '^xdesk-x11 ' 2>/dev/null); do
-        tr '\0' ' ' <"/proc/$p/cmdline" 2>/dev/null | grep -qE 'xdesk-x11 :1( |$)' && pids="$pids $p"
+    for p in $(pgrep -f '^xdesx-x11 ' 2>/dev/null); do
+        tr '\0' ' ' <"/proc/$p/cmdline" 2>/dev/null | grep -qE 'xdesx-x11 :1( |$)' && pids="$pids $p"
     done
     [ -n "$pids" ] || return 0
-    say "Stopping the X server an older xdesk started on :1..."
+    say "Stopping the X server an older xdesx started on :1..."
     # shellcheck disable=SC2086
     kill $pids 2>/dev/null
     for p in $pids; do
@@ -399,7 +402,7 @@ start_x() {
     p=$(x_pid)
     if [ -n "$p" ] && [ $up = 1 ] && x_is_ours; then return 0; fi
     if [ -n "$p" ] && [ $up = 1 ]; then
-        say "Display $DPY is used by another X server (XDesk did not start it). Stop it first, or choose another with XDESK_DISPLAY=:N."
+        say "Display $DPY is used by another X server (xdesx did not start it). Stop it first, or choose another with XDESX_DISPLAY=:N."
         return 1
     fi
     if [ -n "$p" ]; then
@@ -410,11 +413,11 @@ start_x() {
             x_up && { x_nice; x_ready; return 0; }
             sleep 0.5
         done
-        say "The X server (pid $p) is running but does not answer on $DPY. Run: xdesk stop, then start again."
+        say "The X server (pid $p) is running but does not answer on $DPY. Run: xdesx stop, then start again."
         return 1
     fi
     if [ $up = 1 ] || x_lock_alive; then
-        say "Display $DPY is used by another X server (XDesk did not start it). Stop it first, or choose another with XDESK_DISPLAY=:N."
+        say "Display $DPY is used by another X server (xdesx did not start it). Stop it first, or choose another with XDESX_DISPLAY=:N."
         return 1
     fi
     ensure_loader || return 1
@@ -427,13 +430,13 @@ start_x() {
     local xenv
     read_x11_env
     # TERMUX_X11_XSTARTUP is the official launcher's startup program: a user's shell may have it set for :1, and it
-    # must not start a second desktop on XDesk's X (the app's own session is what runs here)
-    # XDESK_CLI: the X server runs this same script for the app (xdesk apps, xdesk launch), see XWindows.java
+    # must not start a second desktop on xdesx's X (the app's own session is what runs here)
+    # XDESX_CLI: the X server runs this same script for the app (xdesx apps, xdesx launch), see XWindows.java
     # A small shell waits for the server and writes how it ended into the log: an exit status, or the signal that
     # killed it (owner, 2026-11-19: an X that vanished without a trace could not be explained). It only waits;
-    # stopping is unchanged (xdesk stop ends the server by its name, the shell then logs and exits)
-    env -u LD_PRELOAD -u LD_LIBRARY_PATH -u TERMUX_X11_XSTARTUP "${xenv[@]}" XDESK_AUDIO_SOCKET="$AUDIO_SOCK" XDESK_CLI="$(realpath "$0" 2>/dev/null || echo "$0")" CLASSPATH="$LOADER" setsid nohup bash -c '
-        /system/bin/app_process -Xnoimage-dex2oat / --nice-name="xdesk-x11 $1" com.termux.x11.Loader "$1" -ac -nolisten tcp -nolisten local
+    # stopping is unchanged (xdesx stop ends the server by its name, the shell then logs and exits)
+    env -u LD_PRELOAD -u LD_LIBRARY_PATH -u TERMUX_X11_XSTARTUP "${xenv[@]}" XDESX_AUDIO_SOCKET="$AUDIO_SOCK" XDESX_CLI="$(realpath "$0" 2>/dev/null || echo "$0")" CLASSPATH="$LOADER" setsid nohup bash -c '
+        /system/bin/app_process -Xnoimage-dex2oat / --nice-name="xdesx-x11 $1" com.termux.x11.Loader "$1" -ac -nolisten tcp -nolisten local
         s=$?
         if [ $s -gt 128 ]; then how="killed by signal $((s - 128)) ($(kill -l $((s - 128)) 2>/dev/null))"; else how="exit status $s"; fi
         echo "$(date +%T) X server $1 ended: $how"' _ "$DPY" \
@@ -468,12 +471,12 @@ start_audio() {
     fi
     unset PULSE_SERVER PULSE_COOKIE   # the local daemon, whatever this shell has set
     # Desktop audio goes to a null sink, the app reads it from a local port and picks the output device. A daemon
-    # xdesk did not start is left running by xdesk stop, which removes only what xdesk loaded into it
+    # xdesx did not start is left running by xdesx stop, which removes only what xdesx loaded into it
     if ! timeout 3 pactl info >/dev/null 2>&1; then
         timeout 5 pulseaudio --start --exit-idle-time=-1 </dev/null 9>&- >>"$LOG" 2>&1
         : >"$RUN/pulse.ours"
     fi
-    # An older xdesk remembered the user's default sink here: nothing is defaulted any more, so it is not needed
+    # An older xdesx remembered the user's default sink here: nothing is defaulted any more, so it is not needed
     rm -f "${RUN:?}/pulse.default"
     # Clients in proot or a chroot come in over TCP, so it needs the cookie: any app on the phone can reach 127.0.0.1.
     # The file below brings back the old way, without one, for setups that cannot pass PULSE_COOKIE
@@ -481,14 +484,14 @@ start_audio() {
     [ -e "$CONF/pulse-anonymous" ] && args="auth-ip-acl=127.0.0.1 auth-anonymous=1"
     deadline=$((SECONDS + 5))
     while [ $SECONDS -lt $deadline ]; do $p info >/dev/null 2>&1 && break; sleep 0.5; done
-    # A simple-protocol-tcp on xdesk's old port was loaded by an older xdesk and is nobody else's; a native TCP
+    # A simple-protocol-tcp on xdesx's old port was loaded by an older xdesx and is nobody else's; a native TCP
     # module below may belong to the user, so it is only ever reused, never unloaded
     $p list short modules 2>/dev/null | awk -F'\t' -v port="port=$AUDIO_PORT" \
         '$2 == "module-simple-protocol-tcp" && index($3, port) { print $1 }' |
         while read -r id; do $p unload-module "$id"; done
     # A native TCP module already on the default port (4713, where PULSE_SERVER=127.0.0.1 goes) serves containers as
     # it is, whatever its options (a startx.sh loads one with auth-ip-acl=127.0.0.1 and no listen=): reuse it, a second
-    # one could not bind the port anyway. Only a module xdesk loads is recorded, and only a recorded id is ever
+    # one could not bind the port anyway. Only a module xdesx loads is recorded, and only a recorded id is ever
     # unloaded (CLI.md §5)
     if $p list short modules 2>/dev/null | awk -F'\t' \
             '$2 == "module-native-protocol-tcp" && (!index($3, "port=") || index($3, "port=4713")) { found = 1 }
@@ -499,7 +502,7 @@ start_audio() {
         [[ $id =~ ^[0-9]+$ ]] && printf '%s\n' "$id" >"$RUN/pulse.tcp"
     fi
     # A copy of the user's cookie for proot (through --shared-tmp) and chroot clients, made fresh: the source may have
-    # changed, and a crash must not leave a long-lived copy. Removed by xdesk stop.
+    # changed, and a crash must not leave a long-lived copy. Removed by xdesx stop.
     rm -f "$PULSE_COOKIE_FILE"
     ( umask 077; cp -f "$HOME/.config/pulse/cookie" "$PULSE_COOKIE_FILE" ) 2>/dev/null || :
     if [ -f "$PULSE_COOKIE_FILE" ]; then
@@ -509,25 +512,25 @@ start_audio() {
     deadline=$((SECONDS + 5))
     while [ $SECONDS -lt $deadline ]; do $p info >/dev/null 2>&1 && break; sleep 0.5; done
     $p info >/dev/null 2>&1 || { log "PulseAudio not reachable, no audio"; return 0; }
-    $p list short sinks | grep -q '^[0-9]*[[:space:]]xdesk[[:space:]]' || \
-        $p load-module module-null-sink sink_name=xdesk rate=48000 channels=2 >/dev/null
+    $p list short sinks | grep -q '^[0-9]*[[:space:]]xdesx[[:space:]]' || \
+        $p load-module module-null-sink sink_name=xdesx rate=48000 channels=2 >/dev/null
     # The app gets a connection to this from the X server (ICmdEntryInterface.getAudioConnection)
     $p list short modules | grep -q "module-simple-protocol-unix.*socket=$AUDIO_SOCK" || \
-        $p load-module module-simple-protocol-unix socket="$AUDIO_SOCK" source=xdesk.monitor \
+        $p load-module module-simple-protocol-unix socket="$AUDIO_SOCK" source=xdesx.monitor \
             record=true playback=false format=s16le rate=48000 channels=2 >/dev/null
     # The daemon's default sink and its other streams are the user's and are never changed: every session and program
-    # xdesk starts gets PULSE_SINK=xdesk (start_session, launch, run), so only their own sound goes to the null sink.
+    # xdesx starts gets PULSE_SINK=xdesx (start_session, launch, run), so only their own sound goes to the null sink.
     # A crash therefore leaves nothing changed in the daemon's configuration or on disk.
 }
 
 # pactl against this machine's daemon, not a client setting the shell happens to have
 pactl_local() { env -u PULSE_SERVER -u PULSE_COOKIE timeout 3 pactl "$@"; }
 
-# Only the daemon xdesk started is killed; one that was running before keeps running, without the modules xdesk
+# Only the daemon xdesx started is killed; one that was running before keeps running, without the modules xdesx
 # loaded into it (CLI.md §5)
 stop_audio() {
     local id
-    # The copy of the user's cookie is xdesk's, not the user's cookie itself: never left behind
+    # The copy of the user's cookie is xdesx's, not the user's cookie itself: never left behind
     rm -f "$PULSE_COOKIE_FILE"
     if [ -e "$RUN/pulse.ours" ]; then
         pulseaudio --kill 2>/dev/null
@@ -536,12 +539,12 @@ stop_audio() {
     fi
     command -v pactl >/dev/null 2>&1 || { rm -f "${RUN:?}/pulse.tcp" "${RUN:?}/pulse.default"; return 0; }
     rm -f "${RUN:?}/pulse.default"
-    # The null sink and the unix simple protocol are xdesk's own (their names and socket say so)
+    # The null sink and the unix simple protocol are xdesx's own (their names and socket say so)
     pactl_local list short modules 2>/dev/null | awk -F'\t' -v sock="$AUDIO_SOCK" \
-        '($2 == "module-null-sink" && index($3, "sink_name=xdesk")) ||
+        '($2 == "module-null-sink" && index($3, "sink_name=xdesx")) ||
          ($2 == "module-simple-protocol-unix" && index($3, sock)) { print $1 }' |
         while read -r id; do pactl_local unload-module "$id"; done
-    # The TCP module only when xdesk loaded it: the id was written then, and is checked to still be that module
+    # The TCP module only when xdesx loaded it: the id was written then, and is checked to still be that module
     id=$(cat "$RUN/pulse.tcp" 2>/dev/null)
     if [[ $id =~ ^[0-9]+$ ]] &&
             pactl_local list short modules 2>/dev/null | awk -F'\t' -v id="$id" '$1 == id && $2 == "module-native-protocol-tcp" { found = 1 } END { exit !found }'; then
@@ -557,7 +560,7 @@ wait_for_app() {
         DISPLAY=$DPY timeout 2 xrandr 2>/dev/null | grep -q "current $DEFAULT_RES," || return 0
         sleep 0.5
     done
-    say "XDesk has not connected yet. Open the app, the desktop may need a restart to fit the screen."
+    say "xdesx has not connected yet. Open the app, the desktop may need a restart to fit the screen."
 }
 
 # The pid of the running session, when the process is still the one we started (not one that reused its number)
@@ -582,9 +585,9 @@ session_runtime_copy() {  # file
         fi
         return 1
     fi
-    grep -q 'PULSE_COOKIE' "$f" || vars="PULSE_COOKIE=/tmp/xdesk-pulse-cookie "
-    grep -q 'PULSE_SINK' "$f" || vars="${vars}PULSE_SINK=xdesk "
-    # The display a file names is the one xdesk had when setup wrote it (:1 before 0.6.6): XDesk's current one
+    grep -q 'PULSE_COOKIE' "$f" || vars="PULSE_COOKIE=/tmp/xdesx-pulse-cookie "
+    grep -q 'PULSE_SINK' "$f" || vars="${vars}PULSE_SINK=xdesx "
+    # The display a file names is the one xdesx had when setup wrote it (:1 before 0.6.6): xdesx's current one
     # instead, or the desktop would open on another X
     if [ -z "$vars" ] && ! grep -- '--shared-tmp -- env ' "$f" | grep -qv "DISPLAY=$DPY "; then return 1; fi
     sed -e "0,/\(--shared-tmp -- env \)/s||\1$vars|" \
@@ -592,7 +595,7 @@ session_runtime_copy() {  # file
     echo "$out"
 }
 
-# The X server runs at -10; a session or program started from it (the X server itself runs xdesk launch, see
+# The X server runs at -10; a session or program started from it (the X server itself runs xdesx launch, see
 # XWindows.java) must not inherit that. A value the user chose stays: only one below the default is raised.
 nice_normal() {
     [ "$(ps -o ni= -p $$ 2>/dev/null | tr -d ' ')" -lt 0 ] 2>/dev/null && renice -n 0 -p $$ >/dev/null 2>&1
@@ -600,7 +603,7 @@ nice_normal() {
 
 start_session() {
     local name=$1 f g p
-    f=$(session_file "$name") || { say "No session named $name (xdesk list shows them)"; return 1; }
+    f=$(session_file "$name") || { say "No session named $name (xdesx list shows them)"; return 1; }
     if [ -n "$(session_pid)" ]; then
         echo "Session $(cat "$RUN/session.name") is already running"
         return 0
@@ -629,9 +632,9 @@ start_session() {
             f=$g
         fi
     fi
-    # DISPLAY and the sound of the daemon xdesk talks to; PULSE_SINK sends the streams this session starts to XDesk's
+    # DISPLAY and the sound of the daemon xdesx talks to; PULSE_SINK sends the streams this session starts to xdesx's
     # null sink without touching the daemon's default sink (the user's own programs keep playing where they did)
-    env DISPLAY=$DPY PULSE_SERVER=127.0.0.1 PULSE_COOKIE=$PULSE_COOKIE_FILE PULSE_SINK=xdesk \
+    env DISPLAY=$DPY PULSE_SERVER=127.0.0.1 PULSE_COOKIE=$PULSE_COOKIE_FILE PULSE_SINK=xdesx \
         setsid nohup bash "$f" </dev/null >>"$LOG" 2>&1 9>&- &
     p=$!
     echo "$p" >"$RUN/session.pid"
@@ -729,9 +732,9 @@ termux_runtime_script() {  # file
     echo "$out"
 }
 
-# The launch environment of XDesk's own X server, written before the session's own lines: the GPU variables are
-# XDesk's, and a line the user writes later (LANGUAGE, MESA_*, anything) overrides them -- bash exports in order.
-# XDesk sets no language: the user's own locale and their session file decide (owner, 2026-11-19).
+# The launch environment of xdesx's own X server, written before the session's own lines: the GPU variables are
+# xdesx's, and a line the user writes later (LANGUAGE, MESA_*, anything) overrides them -- bash exports in order.
+# xdesx sets no language: the user's own locale and their session file decide (owner, 2026-11-19).
 termux_env() {
     # With a Vulkan driver (Turnip on Adreno) Mesa runs OpenGL through zink by itself, and falls back to
     # software rendering when the driver finds no usable GPU. Forcing zink would break OpenGL there.
@@ -740,39 +743,39 @@ termux_env() {
     return 0
 }
 
-# The comment a new session file starts with: what the file is for, what XDesk adds, what may change and what must
+# The comment a new session file starts with: what the file is for, what xdesx adds, what may change and what must
 # not (owner, 2026-11-19). Written once; the file is the user's from then on and never rewritten.
 session_header() {  # name, termux|proot
     cat <<EOF
-# XDesk's start script for "$1": XDesk runs this file when it starts this desktop on the external screen
-# (xdesk start $1). Nothing else reads it: your own startx.sh or the official Termux:X11 do not.
-# It is yours now: xdesk never rewrites or replaces it. Delete it and run "xdesk setup" for a fresh one.
+# xdesx's start script for "$1": xdesx runs this file when it starts this desktop on the external screen
+# (xdesx start $1). Nothing else reads it: your own startx.sh or the official Termux:X11 do not.
+# It is yours now: xdesx never rewrites or replaces it. Delete it and run "xdesx setup" for a fresh one.
 #
 EOF
     if [ "$2" = termux ]; then
         cat <<'EOF'
-# Set by XDesk before this file runs (nothing to write here):
-#   DISPLAY                        XDesk's screen. Do not change it: the desktop would not be on XDesk.
-#   PULSE_SERVER PULSE_COOKIE PULSE_SINK=xdesk
-#                                  sound into XDesk's sound output. Do not change them, or the external
+# Set by xdesx before this file runs (nothing to write here):
+#   DISPLAY                        xdesx's screen. Do not change it: the desktop would not be on xdesx.
+#   PULSE_SERVER PULSE_COOKIE PULSE_SINK=xdesx
+#                                  sound into xdesx's sound output. Do not change them, or the external
 #                                  screen has no sound.
-#   Mesa/zink variables, with a GPU driver: XDesk's defaults; a line below with the same name wins.
+#   Mesa/zink variables, with a GPU driver: xdesx's defaults; a line below with the same name wins.
 #
 # Free to add: environment variables (LANGUAGE, an input method's XMODIFIERS GTK_IM_MODULE QT_IM_MODULE, ...),
 # commands to run before the desktop starts.
 #
-# The last line starts the desktop. Left exactly as written, XDesk runs it on its own D-Bus, so programs
-# already open stay open when you switch from apps only to the whole desktop. Change it if you like: XDesk
+# The last line starts the desktop. Left exactly as written, xdesx runs it on its own D-Bus, so programs
+# already open stay open when you switch from apps only to the whole desktop. Change it if you like: xdesx
 # then runs what you wrote.
 EOF
     else
         cat <<'EOF'
 # The line below enters the container: proot-distro clears the environment, so what the desktop needs is on
 # that line, after "env".
-#   DISPLAY=...                    XDesk's screen. Do not remove it: XDesk puts its current display there
+#   DISPLAY=...                    xdesx's screen. Do not remove it: xdesx puts its current display there
 #                                  when it starts this file.
 #   PULSE_SERVER PULSE_SINK PULSE_COOKIE
-#                                  sound into XDesk's sound output. Do not remove them.
+#                                  sound into xdesx's sound output. Do not remove them.
 # Free to add: more NAME=value pairs after "env" (LANGUAGE, an input method's XMODIFIERS, ...), or a different
 # desktop command at the end.
 EOF
@@ -785,8 +788,8 @@ termux_session() {  # name, command that starts the desktop
     printf 'exec dbus-run-session %s\n' "$2"
 }
 
-# Names the user removed (xdesk rm): finding them again is not news to them, so discover leaves them out until an
-# explicit xdesk setup or xdesk add
+# Names the user removed (xdesx rm): finding them again is not news to them, so discover leaves them out until an
+# explicit xdesx setup or xdesx add
 IGNORED=$CONF/ignored
 ignored() { grep -qxF "$1" "$IGNORED" 2>/dev/null; }
 unignore() {
@@ -796,7 +799,7 @@ unignore() {
 }
 
 # Finds desktops and environments and writes what is new, one "  found NAME" line each; never overwrites. Cheap, so
-# xdesk app state and envs run it too: a container or desktop installed later appears in the app with nothing to run
+# xdesx app state and envs run it too: a container or desktop installed later appears in the app with nothing to run
 # (CLI.md §3.1). Read-only commands call it without "prune": writing a file that is not there is fine, deleting one
 # is not -- a root that is only not mounted at the moment must keep its environment. setup (with "prune", an explicit
 # request to look for everything) removes what setup wrote for a container that is gone.
@@ -807,7 +810,7 @@ discover() {  # 1 to remove what a gone container left
             [ -e "$lf" ] || continue
             hdr=""
             IFS= read -r hdr <"$lf" || :
-            [ "$hdr" = '# Runs "$@" in the container. Written by: xdesk setup' ] || continue
+            [ "$hdr" = '# Runs "$@" in the container. Written by: xdesx setup' ] || continue
             name=${lf##*/}; name=${name%.launch}
             r=""
             if [ -f "$ENVS/$name.root" ]; then IFS= read -r r <"$ENVS/$name.root" || :; fi
@@ -836,7 +839,7 @@ discover() {  # 1 to remove what a gone container left
             name=${de%%:*}; bin=${de##*:}
             if [ -e "$root/usr/bin/$bin" ] || [ -L "$root/usr/bin/$bin" ]; then
                 write_session "proot-$distro-$name" "$(session_header "proot-$distro-$name" proot)
-exec proot-distro login $distro --shared-tmp -- env DISPLAY=$DPY PULSE_SERVER=127.0.0.1 PULSE_SINK=xdesk PULSE_COOKIE=/tmp/xdesk-pulse-cookie dbus-launch --exit-with-session $bin"
+exec proot-distro login $distro --shared-tmp -- env DISPLAY=$DPY PULSE_SERVER=127.0.0.1 PULSE_SINK=xdesx PULSE_COOKIE=/tmp/xdesx-pulse-cookie dbus-launch --exit-with-session $bin"
                 found=1
             fi
         done
@@ -850,7 +853,7 @@ exec proot-distro login $distro --shared-tmp -- env DISPLAY=$DPY PULSE_SERVER=12
         fi
         if [ ! -e "$ENVS/proot-$distro.launch" ]; then
             {
-                printf '# Runs "$@" in the container. Written by: xdesk setup\n'
+                printf '# Runs "$@" in the container. Written by: xdesx setup\n'
                 printf 'exec proot-distro login %s --shared-tmp -- "$@"\n' "$distro"
             } >"$ENVS/proot-$distro.launch"
             created=1
@@ -876,25 +879,25 @@ setup() {
     discover 1
     list
     # chroot and proot scripts of other kinds cannot be found from here: say how to add one (CLI.md §3.4)
-    echo "Other proot or chroot systems: xdesk add NAME --root DIR --launch 'entry command'"
+    echo "Other proot or chroot systems: xdesx add NAME --root DIR --launch 'entry command'"
 }
 
 list() {
     local f n c
     c=$(current)
     for f in "$SESSIONS"/*.sh; do
-        [ -e "$f" ] || { echo "No sessions yet. Run: xdesk setup, or xdesk add NAME 'CMD'"; return 0; }
+        [ -e "$f" ] || { echo "No sessions yet. Run: xdesx setup, or xdesx add NAME 'CMD'"; return 0; }
         n=${f##*/}; n=${n%.sh}
         if [ "$n" = "$c" ]; then echo "* $n"; else echo "  $n"; fi
     done
 }
 
 # --- Programs as apps (DISPLAY.md §1.2, §1.5) ---
-# Each .desktop entry is an app the XDesk app can list and open on its own, keyed "SCOPE/ID": SCOPE is
+# Each .desktop entry is an app the xdesx app can list and open on its own, keyed "SCOPE/ID": SCOPE is
 # "termux" for Termux's own programs, or the name of a session whose system has its own root (proot-distro,
 # or a NAME.root file next to NAME.sh), ID the desktop file id.
 
-APPS_CACHE=$HOME/.cache/xdesk
+APPS_CACHE=$HOME/.cache/xdesx
 APPS_FORMAT=1   # bump when the catalog's columns or the icons change
 ICON_PX=64
 
@@ -916,10 +919,10 @@ session_file() {
     return 1
 }
 
-# A D-Bus session bus of xdesk's own, for apps-only sessions in Termux. The programs opened there take the bus of the
-# window manager (launch_app), and one from dbus-run-session ends with the session: "xdesk switch" to the whole
+# A D-Bus session bus of xdesx's own, for apps-only sessions in Termux. The programs opened there take the bus of the
+# window manager (launch_app), and one from dbus-run-session ends with the session: "xdesx switch" to the whole
 # desktop would close every GTK program with it (GLib exits when its session bus goes). It lives while a session or a
-# program xdesk started is there to use it (apps_bus_maybe_stop), not until xdesk stop.
+# program xdesx started is there to use it (apps_bus_maybe_stop), not until xdesx stop.
 apps_bus() {
     local a p out
     # A session start and the app's launch may ask at the same time, from jobs that do not hold the main lock
@@ -952,7 +955,7 @@ stop_apps_bus() {
     bus_unlock
 }
 
-# A program xdesk started from the app or "xdesk launch" still runs: its wrapper writes launch/PID.pid and its start
+# A program xdesx started from the app or "xdesx launch" still runs: its wrapper writes launch/PID.pid and its start
 # time beside it, and removes them when the program ends. A file left by a wrapper killed outright does not count.
 launches_running() {
     local f
@@ -963,7 +966,7 @@ launches_running() {
     return 1
 }
 
-# The apps bus lives while something xdesk started uses it. Once the last session and the last program are gone
+# The apps bus lives while something xdesx started uses it. Once the last session and the last program are gone
 # nothing would: a leftover bus keeps the services on it (xfconfd, gvfs, ...) running after the desktop ended, with
 # their caches next to a desktop the user starts elsewhere (CLI.md §5).
 apps_bus_maybe_stop() {
@@ -988,10 +991,10 @@ termux_desktop_script() {
 }
 
 # --- The input method of the X side: read-only (INPUT.md §5.2) ---
-# XDesk does not start, stop, configure or watch an X-side input method: that is the user's own, started in their
+# xdesx does not start, stop, configure or watch an X-side input method: that is the user's own, started in their
 # session like any other program (fcitx5, ibus, whatever they chose), with its own environment and configuration.
-# What is here only reads whether one runs on XDesk's display, for "xdesk ime" and the app's "Input method:" line.
-# The phone's input method always reaches X through XDesk's text bridge, with or without one.
+# What is here only reads whether one runs on xdesx's display, for "xdesx ime" and the app's "Input method:" line.
+# The phone's input method always reaches X through xdesx's text bridge, with or without one.
 IME_PACKAGES="fcitx5 fcitx5-chinese-addons fcitx5-gtk3 fcitx5-gtk4 fcitx5-qt"
 
 ime_installed() { [ -x "$PREFIX/bin/fcitx5" ]; }
@@ -1009,8 +1012,8 @@ ime_pid() {
     return 1
 }
 
-# The remembered keyboard layout of XDesk's keyboard (INPUT.md §5.2), set with "xdesk keyboard layout NAME"
-# ("xdesk ime layout" is the older name), removed with "auto". One XKB-ish name per line ("de-nodeadkeys")
+# The remembered keyboard layout of xdesx's keyboard (INPUT.md §5.2), set with "xdesx keyboard layout NAME"
+# ("xdesx ime layout" is the older name), removed with "auto". One XKB-ish name per line ("de-nodeadkeys")
 layout_setting() { cat "$CONF/keyboard-layout" 2>/dev/null; }
 
 # The keyboard layout X has now, as fcitx5 names it ("us", "de", "de-nodeadkeys"); "us" when it cannot be read.
@@ -1045,8 +1048,8 @@ valid_layout() {  # name
     grep -q "xkb_symbols[[:space:]]*\"$variant\"" "$f" || { say "No such layout '$1': '$variant' is not a variant in $f" >&2; return 2; }
 }
 
-# Makes the remembered layout take effect on XDesk's own X server, with setxkbmap. The layout is a property of the
-# keyboard XDesk gives the user; no input method is started, stopped or written. Another X on the same display is
+# Makes the remembered layout take effect on xdesx's own X server, with setxkbmap. The layout is a property of the
+# keyboard xdesx gives the user; no input method is started, stopped or written. Another X on the same display is
 # never touched (x_is_ours).
 apply_layout() {  # name
     local l=$1 v=""
@@ -1055,11 +1058,11 @@ apply_layout() {  # name
         return 0
     fi
     if ! x_up; then
-        echo "Layout: $l (set on XDesk's X server when it starts)"
+        echo "Layout: $l (set on xdesx's X server when it starts)"
         return 0
     fi
     if ! x_is_ours; then
-        echo "Layout: $l (the X server on $DPY is not XDesk's: not changed)"
+        echo "Layout: $l (the X server on $DPY is not xdesx's: not changed)"
         return 0
     fi
     v=${l#*-}; [ "$v" = "$l" ] && v=""
@@ -1070,8 +1073,8 @@ apply_layout() {  # name
     fi
 }
 
-# "xdesk keyboard layout" (the app calls the older "xdesk ime layout"): the remembered layout, or X's own. With a NAME
-# it is saved (validated against this system's XKB files) and set on XDesk's X; "auto" goes back to X's own.
+# "xdesx keyboard layout" (the app calls the older "xdesx ime layout"): the remembered layout, or X's own. With a NAME
+# it is saved (validated against this system's XKB files) and set on xdesx's X; "auto" goes back to X's own.
 keyboard_layout_cmd() {  # NAME, or nothing
     local name=${1:-} s
     if [ -z "$name" ]; then
@@ -1096,8 +1099,8 @@ keyboard_layout_cmd() {  # NAME, or nothing
     apply_layout "$name"
 }
 
-# "xdesk ime": what runs on XDesk's display, read-only. An X input method is the user's own -- started in their
-# session, configured there -- and XDesk neither starts nor stops one. The app reads the first line to choose whether
+# "xdesx ime": what runs on xdesx's display, read-only. An X input method is the user's own -- started in their
+# session, configured there -- and xdesx neither starts nor stops one. The app reads the first line to choose whether
 # a keyboard on the phone types as keys (raw, composed by that input method) or through the phone's own.
 ime_status() {
     local p l s
@@ -1107,7 +1110,7 @@ ime_status() {
         echo "Input method: none"
     fi
     if ime_installed; then
-        echo "fcitx5: installed in Termux (XDesk does not start or configure it: start it in your session, if you use it)"
+        echo "fcitx5: installed in Termux (xdesx does not start or configure it: start it in your session, if you use it)"
     else
         echo "fcitx5: not installed (optional; for your own use: pkg install $IME_PACKAGES)"
     fi
@@ -1115,15 +1118,15 @@ ime_status() {
     x_is_ours && l=$(ime_x_layout)
     [ -n "$l" ] && echo "X keyboard layout: $l"
     if s=$(layout_setting) && [ -n "$s" ]; then
-        echo "Layout: $s (remembered; xdesk keyboard layout auto removes it)"
+        echo "Layout: $s (remembered; xdesx keyboard layout auto removes it)"
     else
-        echo "Layout: from X (xdesk keyboard layout NAME remembers one)"
+        echo "Layout: from X (xdesx keyboard layout NAME remembers one)"
     fi
 }
 
 # The session script with XFCE's start command replaced by the window manager alone. A session of Termux itself also
 # runs xfsettingsd, so its own XFCE look applies; a proot or chroot session does not: Termux's XFCE theme, DPI and
-# fonts must not be imposed on the container's programs. A Termux session runs it on xdesk's bus instead of one that
+# fonts must not be imposed on the container's programs. A Termux session runs it on xdesx's bus instead of one that
 # ends with it
 apps_only_script() {  # file, session name
     local out=$RUN/apps-session.sh bus rep
@@ -1200,7 +1203,7 @@ env_launch_file() {
     fi
 }
 
-# The entry command of a NAME.launch script: the "exec PREFIX \"$@\"" line xdesk writes. Empty for a script of
+# The entry command of a NAME.launch script: the "exec PREFIX \"$@\"" line xdesx writes. Empty for a script of
 # the user's own
 launch_prefix() {  # file
     sed -n 's/^exec \(.*\) "\$@"$/\1/p' "$1" 2>/dev/null | head -1
@@ -1208,7 +1211,7 @@ launch_prefix() {  # file
 
 # What a session script or an environment's launch command enters it with, for the app's list. A session keeps
 # the kind its .sh gave it; an environment without a session is classified by its .launch. Cached: the app state
-# asks for every environment, and the file does not change during one xdesk command
+# asks for every environment, and the file does not change during one xdesx command
 declare -A _env_kind_cache=() _env_apps_cache=()
 env_kind() {
     local n=${1:-} f c k
@@ -1289,7 +1292,7 @@ plain_envs() {
 # opened one by one (else "-"), its sessions joined by "/" (a name has no "/"). Tab separated; Termux first, always
 list_envs() {
     local f n e apps sessions=""
-    echo "#xdesk-envs 1"
+    echo "#xdesx-envs 1"
     for f in "$SESSIONS"/*.sh; do
         [ -e "$f" ] || continue
         n=${f##*/}; n=${n%.sh}
@@ -1346,7 +1349,7 @@ app_state() {
     apps_bus_maybe_stop
     # json_str writes straight to the output: a command substitution here would fork once per field
     printf '{"format":1,"version":'
-    json_str "$XDESK_CLI_VERSION"
+    json_str "$XDESX_CLI_VERSION"
     printf ',"sessions":['
     sep=""
     for f in "$SESSIONS"/*.sh; do
@@ -1380,7 +1383,7 @@ app_state() {
     printf '"envs":['
     sep=""
     while IFS=$'\t' read -r name kind apps sessions; do
-        [ "$name" = "#xdesk-envs 1" ] && continue
+        [ "$name" = "#xdesx-envs 1" ] && continue
         [ -n "$name" ] || continue
         if [ "$apps" = apps ]; then apps=true; else apps=false; fi
         printf '%s{"name":' "$sep"
@@ -1447,7 +1450,7 @@ session_root() {
             done <"$f"
         fi
         if [ -z "$d" ]; then
-            # An environment registered without a session (xdesk add NAME --root DIR); a session is never overridden by one
+            # An environment registered without a session (xdesx add NAME --root DIR); a session is never overridden by one
             if [ ! -f "$f" ] && [ -f "$ENVS/$n.root" ]; then IFS= read -r r <"$ENVS/$n.root"; fi
         else
             for c in "$PREFIX/var/lib/proot-distro/installed-rootfs/$d" "$PREFIX/var/lib/proot-distro/containers/$d/rootfs"; do
@@ -1654,10 +1657,10 @@ build_catalog() {
     loc=$(app_locale)
     theme=$(icon_theme)
     mkdir -p "$APPS_CACHE/icons"
-    # A unique name next to the target: another xdesk command may write its own catalog at the same time
+    # A unique name next to the target: another xdesx command may write its own catalog at the same time
     tmp=$(mktemp "${out}.XXXXXX") || return 1
     {
-        echo "#xdesk-apps $APPS_FORMAT"
+        echo "#xdesx-apps $APPS_FORMAT"
         while IFS= read -r scope; do
             root=""
             [ "$scope" = termux ] || root=$(session_root "$scope")
@@ -1744,7 +1747,7 @@ import_env() {  # pid
     local kv n
     while IFS= read -r -d '' kv; do
         n=${kv%%=*}
-        case "$n" in PWD|OLDPWD|SHLVL|_|DESKTOP_STARTUP_ID|LD_PRELOAD|LD_LIBRARY_PATH|CLASSPATH|XDESK_*) continue ;; esac
+        case "$n" in PWD|OLDPWD|SHLVL|_|DESKTOP_STARTUP_ID|LD_PRELOAD|LD_LIBRARY_PATH|CLASSPATH|XDESX_*) continue ;; esac
         [[ $n =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && export "$kv"
     done <"/proc/$1/environ"
 }
@@ -1832,7 +1835,7 @@ software_rendering() {
 
 # One line the app translates; the sentence after the code is for people and for older apps (CLI.md §5.1, §5.4)
 launch_error() {  # code, detail, sentence, exit status
-    say "xdesk-error $1 $2: $3"
+    say "xdesx-error $1 $2: $3"
     exit "${4:-1}"
 }
 
@@ -1929,7 +1932,7 @@ launch_app() {
             [ -n "$file" ] && { scope=$s; break; }
         done < <(app_scopes)
     fi
-    [ -n "$file" ] || launch_error no-app "$key" "No app $key. Try: xdesk apps" 1
+    [ -n "$file" ] || launch_error no-app "$key" "No app $key. Try: xdesx apps" 1
     row=$(desktop_rows "" "$file")
     IFS=$'\037' read -r _ _ _ _ _ term _ _ _ _ _ cmd wd <<<"$row"
     cmd=$(exec_command "$cmd")
@@ -1937,7 +1940,7 @@ launch_app() {
     prog=$(exec_program "$cmd") || prog=""
     cmd="exec $cmd"
     [ -n "$wd" ] && cmd="cd $(sq "$wd") 2>/dev/null; $cmd"
-    [ -n "$sid" ] || sid="xdesk-$id-$$_TIME0"
+    [ -n "$sid" ] || sid="xdesx-$id-$$_TIME0"
 
     # --- Before the pid line: can this program run in that environment at all? (CLI.md §5.1, §5.4) ---
     root=""
@@ -1966,7 +1969,7 @@ launch_app() {
             program_installed "" "$prog" ||
                 launch_error not-installed "$prog" "$prog is not installed in Termux" 1
         elif [ -n "$root" ] && [ -r "$root" ]; then
-            # A root xdesk cannot read (a chroot): nothing to check against, the program is started as before
+            # A root xdesx cannot read (a chroot): nothing to check against, the program is started as before
             program_installed "$root" "$prog" ||
                 launch_error not-installed "$prog" "$prog is not installed in $scope" 1
         fi
@@ -1985,16 +1988,16 @@ launch_app() {
     command -v taskset >/dev/null && taskset -p "$(printf '%x' $(( (1 << $(nproc --all)) - 1 )))" $$ >/dev/null 2>&1
     # A program alone needs X and a window manager (the app makes its window the full screen one through it), never a
     # desktop: with no session running, the apps-only one of its environment. The app has started it already when it
-    # opens a program; this is for "xdesk launch" from a shell and for a session that ended under a running X.
-    # XDESK_TEST_NO_X=1 (xdesk/test/cli-test.sh) skips only this X and window manager startup
-    if [ "${XDESK_TEST_NO_X:-}" != 1 ]; then
+    # opens a program; this is for "xdesx launch" from a shell and for a session that ended under a running X.
+    # XDESX_TEST_NO_X=1 (xdesx/test/cli-test.sh) skips only this X and window manager startup
+    if [ "${XDESX_TEST_NO_X:-}" != 1 ]; then
         if ! x_is_ours || [ -z "$(session_pid)" ]; then
             need_tools
-            # Also waits for an "xdesk start" that has X up and not yet its session: the app asks as soon as X connects
+            # Also waits for an "xdesx start" that has X up and not yet its session: the app asks as soon as X connects
             lock
             if ! x_is_ours; then start_x && start_audio || exit 1; fi
             if [ -z "$(session_pid)" ]; then
-                if ! ( unset CLASSPATH XDESK_AUDIO_SOCKET XDESK_CLI; start_session "$(apps_session_for "$scope")" ) >/dev/null; then
+                if ! ( unset CLASSPATH XDESX_AUDIO_SOCKET XDESX_CLI; start_session "$(apps_session_for "$scope")" ) >/dev/null; then
                     log "Launching $scope/$id without a window manager"
                     wm_started=0
                 fi
@@ -2017,22 +2020,22 @@ launch_app() {
     trim_launch
     rm -f "$fifo"
     mkfifo "$fifo" || { log "Launch: could not make $fifo"; exit 1; }
-    # A program xdesk started still runs while this wrapper does: apps_bus_maybe_stop keeps the apps bus for it
+    # A program xdesx started still runs while this wrapper does: apps_bus_maybe_stop keeps the apps bus for it
     echo $$ >"$RUN/launch/$$.pid"
     proc_ticks $$ >"$RUN/launch/$$.started" 2>/dev/null
     # The wrapper's own stdio must not keep RUN_COMMAND's pipes open: the program's output goes to the two logs
     exec </dev/null >>"$lp" 2>&1
-    unset CLASSPATH XDESK_AUDIO_SOCKET XDESK_CLI
+    unset CLASSPATH XDESX_AUDIO_SOCKET XDESX_CLI
     if [ "$scope" = termux ]; then
         if wm=$(session_wm_pid) && tr '\0' '\n' <"/proc/$wm/environ" 2>/dev/null | grep -q "^PREFIX=$PREFIX\$"; then
             import_env "$wm"
         else
             eval "$(termux_env)"
         fi
-        export DISPLAY=$DPY PULSE_SERVER=127.0.0.1 PULSE_SINK=xdesk PULSE_COOKIE=$PULSE_COOKIE_FILE DESKTOP_STARTUP_ID=$sid
+        export DISPLAY=$DPY PULSE_SERVER=127.0.0.1 PULSE_SINK=xdesx PULSE_COOKIE=$PULSE_COOKIE_FILE DESKTOP_STARTUP_ID=$sid
     else
         [ "$term" = true ] && cmd="exec sh -c $(sq "$TERM_WRAP") $(sq "$cmd")"
-        e=("DISPLAY=$DPY" "PULSE_SERVER=127.0.0.1" "PULSE_SINK=xdesk" "DESKTOP_STARTUP_ID=$sid")
+        e=("DISPLAY=$DPY" "PULSE_SERVER=127.0.0.1" "PULSE_SINK=xdesx" "DESKTOP_STARTUP_ID=$sid")
         # The session's D-Bus, language and runtime directory, when its window manager runs in that system (not in
         # Termux). An input method is the user's own: its environment variables are not added here. (Not read into
         # "line": that is the proot-distro login line, still needed below)
@@ -2057,7 +2060,7 @@ launch_app() {
     trap 'forward_signal TERM' TERM
     trap 'forward_signal INT' INT
 
-    # One run of the program, as a child of the wrapper: its output is appended to xdesk.log and to this launch's log
+    # One run of the program, as a child of the wrapper: its output is appended to xdesx.log and to this launch's log
     run_attempt() {  # 1 for the software-rendering retry
         local soft=${1:-0} c=$cmd t0 pfx pline deadline
         local -a args=()
@@ -2073,16 +2076,16 @@ launch_app() {
                 ( exec setsid sh -c "$c" ) >"$fifo" 2>&1 &
             fi
         elif [ -f "$SESSIONS/$scope.launch" ]; then
-            # Written by the user for systems xdesk cannot enter itself (chroot): runs "$@" in that system
+            # Written by the user for systems xdesx cannot enter itself (chroot): runs "$@" in that system
             ( exec setsid bash "$SESSIONS/$scope.launch" sh -c "$c" ) >"$fifo" 2>&1 &
         elif [ -f "$ENVS/$scope.launch" ]; then
-            # The proot-distro shortcut only for the exact line xdesk setup writes; any other script of the user's
+            # The proot-distro shortcut only for the exact line xdesx setup writes; any other script of the user's
             # runs as a script that enters its system and runs "$@" there (CLI.md §5.4)
             pfx=$(launch_prefix "$ENVS/$scope.launch")
             if [ "$pfx" = "proot-distro login ${scope#proot-} --shared-tmp --" ] &&
-                    head -1 "$ENVS/$scope.launch" 2>/dev/null | grep -qxF '# Runs "$@" in the container. Written by: xdesk setup'; then
+                    head -1 "$ENVS/$scope.launch" 2>/dev/null | grep -qxF '# Runs "$@" in the container. Written by: xdesx setup'; then
                 read -r -a args <<<"${pfx% --}"
-                ( exec setsid "${args[@]}" -- env "${e[@]}" PULSE_COOKIE=/tmp/xdesk-pulse-cookie sh -c "$c" ) >"$fifo" 2>&1 &
+                ( exec setsid "${args[@]}" -- env "${e[@]}" PULSE_COOKIE=/tmp/xdesx-pulse-cookie sh -c "$c" ) >"$fifo" 2>&1 &
             else
                 ( exec setsid bash "$ENVS/$scope.launch" sh -c "$c" ) >"$fifo" 2>&1 &
             fi
@@ -2090,7 +2093,7 @@ launch_app() {
             pline=${line#"${line%%[![:space:]]*}"}
             pline=${pline#exec }
             pfx=${pline%% -- *}
-            ( eval "set -- $pfx"; exec setsid "$@" -- env "${e[@]}" PULSE_COOKIE=/tmp/xdesk-pulse-cookie sh -c "$c" ) >"$fifo" 2>&1 &
+            ( eval "set -- $pfx"; exec setsid "$@" -- env "${e[@]}" PULSE_COOKIE=/tmp/xdesx-pulse-cookie sh -c "$c" ) >"$fifo" 2>&1 &
         fi
         child=$!
         wait "$child"
@@ -2130,7 +2133,7 @@ launch_app() {
     exit "$rc"
 }
 
-# The DPI the app worked out for the screen (DISPLAY.md §4.1). It goes to xdesk's own X server in memory only, see
+# The DPI the app worked out for the screen (DISPLAY.md §4.1). It goes to xdesx's own X server in memory only, see
 # scale_resources: xrandr --dpi, plus Xft.dpi and Xcursor.size when the user has no value of their own in XFCE. The
 # app asks through the X server once the desktop is connected and whenever the screen's size factors change, and a
 # session start asks again for the session it starts; this runs after a session, so it never overrides the user's
@@ -2153,7 +2156,7 @@ scale_later() {  # dpi
             sleep 0.5
         done
         mine || exit 0
-        x_is_ours || { log "scale $dpi: no XDesk X server to size"; exit 0; }
+        x_is_ours || { log "scale $dpi: no xdesx X server to size"; exit 0; }
         scale_resources "$dpi"
         log "X sized for $dpi dpi (in memory: Xft.dpi, Xcursor.size)"
     ) </dev/null >>"$LOG" 2>&1 9>&- &
@@ -2193,7 +2196,7 @@ gpu_hint() {  # root, empty for Termux
     esac
 }
 
-# The PulseAudio client library xdesk's proot programs need (CLI.md §5.3)
+# The PulseAudio client library xdesx's proot programs need (CLI.md §5.3)
 container_pulse_lib() {  # root
     local root=$1
     [ -e "$root/usr/lib/libpulse.so.0" ] || [ -L "$root/usr/lib/libpulse.so.0" ] ||
@@ -2214,7 +2217,7 @@ pulse_package_hint() {  # root
 # The tag of the newest release of a line: stable is GitHub's latest release (never a pre-release), beta the newest of
 # all, pre-release or not, so a beta user moves on to the release that follows it
 release_tag() {  # stable|beta
-    local url=https://api.github.com/repos/n2ray/xdesk/releases
+    local url=https://api.github.com/repos/n2ray/xdesx/releases
     [ "$1" = stable ] && url=$url/latest || url="$url?per_page=1"
     curl -fsSL "$url" 2>/dev/null | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1 | grep .
 }
@@ -2230,16 +2233,16 @@ doctor() {
     local xp xrun started started_h missing n sessions r launch progs desktops p
     doctor_failed=0
 
-    doctor_ok "xdesk command: $XDESK_CLI_VERSION"
+    doctor_ok "xdesx command: $XDESX_CLI_VERSION"
     if [ -f "$LOADER" ]; then
         doctor_ok "loader: $LOADER"
     else
-        doctor_bad "loader: not found (fix: xdesk update, or install XDesk again)"
+        doctor_bad "loader: not found (fix: xdesx update, or install xdesx again)"
     fi
     if grep -qs '^allow-external-apps *= *true' "$HOME/.termux/termux.properties"; then
         doctor_ok "allow-external-apps: on"
     else
-        doctor_bad "allow-external-apps: off, the app cannot use Termux (fix: xdesk enable-app-start)"
+        doctor_bad "allow-external-apps: off, the app cannot use Termux (fix: xdesx enable-app-start)"
     fi
     missing=$(missing_tools)
     if [ -z "$missing" ]; then
@@ -2263,28 +2266,28 @@ doctor() {
             # Its base.apk deleted: an app update replaced it, and the server still runs the code from before. Not pm:
             # run as the Termux user it can hang
             if grep -q 'base\.apk (deleted)' "/proc/$xp/maps" 2>/dev/null; then
-                doctor_warn "X server: running since $started_h, from before the app was updated (stop the desktop and start it again: xdesk stop; xdesk start)"
+                doctor_warn "X server: running since $started_h, from before the app was updated (stop the desktop and start it again: xdesx stop; xdesx start)"
             else
                 doctor_ok "X server: running on $DPY since $started_h"
             fi
         else
-            doctor_warn "X server: running on $DPY, start time unknown (restart it to know when: xdesk stop; xdesk start)"
+            doctor_warn "X server: running on $DPY, start time unknown (restart it to know when: xdesx stop; xdesx start)"
         fi
     elif x_up; then
-        doctor_warn "X server: another X server answers on $DPY, not xdesk's (stop it first: xdesk start says so)"
+        doctor_warn "X server: another X server answers on $DPY, not xdesx's (stop it first: xdesx start says so)"
     elif [ -n "$xp" ]; then
-        doctor_bad "X server: pid $xp does not answer on $DPY (fix: xdesk stop, then xdesk start)"
+        doctor_bad "X server: pid $xp does not answer on $DPY (fix: xdesx stop, then xdesx start)"
     else
-        doctor_warn "X server: not running (start a desktop: xdesk start)"
+        doctor_warn "X server: not running (start a desktop: xdesx start)"
     fi
     if [ $xrun = 1 ] && [ -S "$PREFIX/tmp/.X11-unix/X${DPY#:}" ]; then
         doctor_ok "X socket: present"
     elif [ $xrun = 1 ]; then
-        doctor_bad "X socket: missing while X runs (fix: xdesk stop, then xdesk start)"
+        doctor_bad "X socket: missing while X runs (fix: xdesx stop, then xdesx start)"
     elif [ -e "$PREFIX/tmp/.X11-unix/X${DPY#:}" ]; then
-        doctor_warn "X socket: a stale one, X is not running (xdesk start replaces it)"
+        doctor_warn "X socket: a stale one, X is not running (xdesx start replaces it)"
     else
-        doctor_warn "X socket: none, X is not running (it appears with xdesk start)"
+        doctor_warn "X socket: none, X is not running (it appears with xdesx start)"
     fi
 
     if command -v xfwm4 >/dev/null 2>&1; then
@@ -2306,11 +2309,11 @@ doctor() {
         doctor_warn "Chinese fonts: none found (Chinese shows as boxes? pkg install otf-noto-sans-cjk)"
     fi
     while IFS=$'\t' read -r n _ _ sessions; do
-        [ "$n" = "#xdesk-envs 1" ] && continue
+        [ "$n" = "#xdesx-envs 1" ] && continue
         [ -n "$n" ] || continue
         desktops=0
         [ -n "$sessions" ] && desktops=$(printf '%s\n' "$sessions" | tr '/' '\n' | grep -c .)
-        # The catalog this scope has now, if the app or XDesk has built one: doctor never builds it
+        # The catalog this scope has now, if the app or xdesx has built one: doctor never builds it
         if progs=$(catalog_programs "$n"); then progs_txt="$progs programs"; else progs_txt="programs: not listed yet"; fi
         # Termux is native: no root and no entry command to check, only what it has
         if [ "$n" = termux ]; then
@@ -2324,11 +2327,11 @@ doctor() {
         fi
         r=$(session_root "$n")
         if [ -z "$r" ]; then
-            doctor_warn "environment $n: no root directory (fix: xdesk add $n --root DIR --launch 'entry command')"
+            doctor_warn "environment $n: no root directory (fix: xdesx add $n --root DIR --launch 'entry command')"
         elif [ ! -d "$r" ]; then
-            doctor_bad "environment $n: root $r is missing (fix: xdesk rm $n, or add it again)"
+            doctor_bad "environment $n: root $r is missing (fix: xdesx rm $n, or add it again)"
         elif [ ! -r "$r" ]; then
-            doctor_warn "environment $n: root $r is not readable for Termux ($progs_txt, $desktops desktops; fix: run xdesk from a root shell or move the root where Termux can read it)"
+            doctor_warn "environment $n: root $r is not readable for Termux ($progs_txt, $desktops desktops; fix: run xdesx from a root shell or move the root where Termux can read it)"
         else
             doctor_ok "environment $n: $r, $progs_txt, $desktops desktops"
             if freedreno_icd "$r"; then
@@ -2351,7 +2354,7 @@ doctor() {
             command -v proot-distro >/dev/null 2>&1 ||
                 doctor_bad "environment $n: proot-distro is not installed (fix: pkg install proot-distro)"
         else
-            doctor_warn "environment $n: no entry command (fix: xdesk add $n --root DIR --launch 'entry command')"
+            doctor_warn "environment $n: no entry command (fix: xdesx add $n --root DIR --launch 'entry command')"
         fi
     done < <(list_envs)
 
@@ -2360,55 +2363,55 @@ doctor() {
         if p=$(ime_pid); then
             doctor_ok "fcitx5: running (pid $p, started by you or your session)"
         else
-            doctor_warn "fcitx5: installed, not running (XDesk does not start it: start it in your session if you want it)"
+            doctor_warn "fcitx5: installed, not running (xdesx does not start it: start it in your session if you want it)"
         fi
     else
         doctor_warn "fcitx5: not installed (optional, your own choice: pkg install $IME_PACKAGES)"
     fi
     # chroot and proot scripts of other kinds cannot be found from here (CLI.md §3.4)
-    doctor_warn "other proot or chroot systems: xdesk add NAME --root DIR --launch 'entry command'"
+    doctor_warn "other proot or chroot systems: xdesx add NAME --root DIR --launch 'entry command'"
     [ $doctor_failed = 0 ] || return 1
 }
 
 usage() {
     cat <<'USAGE'
-xdesk: run desktops and programs on the XDesk display, from Termux, proot or chroot.
+xdesx: run desktops and programs on the xdesx display, from Termux, proot or chroot.
 
-  xdesk start [NAME]       start a session (default: the chosen one)
-  xdesk stop               stop everything
-  xdesk switch NAME        stop the running session and start another, keeping X and the window
-  xdesk status             show what is running
-  xdesk run CMD...         run any program on the display
-  xdesk x                  start only the X server and audio
-  xdesk apps [--refresh]   list the programs XDesk can open one by one
-  xdesk launch ENV/ID      open one of them on the display, in its environment
-  xdesk setup              look for desktops and environments in Termux and proot-distro
-  xdesk list               list sessions
-  xdesk add NAME ['CMD'] [--root DIR] [--launch 'PREFIX']
+  xdesx start [NAME]       start a session (default: the chosen one)
+  xdesx stop               stop everything
+  xdesx switch NAME        stop the running session and start another, keeping X and the window
+  xdesx status             show what is running
+  xdesx run CMD...         run any program on the display
+  xdesx x                  start only the X server and audio
+  xdesx apps [--refresh]   list the programs xdesx can open one by one
+  xdesx launch ENV/ID      open one of them on the display, in its environment
+  xdesx setup              look for desktops and environments in Termux and proot-distro
+  xdesx list               list sessions
+  xdesx add NAME ['CMD'] [--root DIR] [--launch 'PREFIX']
                            add a session, or without CMD an environment
-  xdesk rm NAME            remove a session or an environment
-  xdesk use NAME           choose the default session
-  xdesk keyboard layout [NAME|auto]
-                           the keyboard layout of XDesk's X server ("xdesk ime layout" works too)
-  xdesk ime                whether an input method runs on the display (read-only; an X input method is yours)
-  xdesk doctor             check the setup, one line per item
-  xdesk version            print the xdesk command version
-  xdesk update [beta|stable|VERSION]
+  xdesx rm NAME            remove a session or an environment
+  xdesx use NAME           choose the default session
+  xdesx keyboard layout [NAME|auto]
+                           the keyboard layout of xdesx's X server ("xdesx ime layout" works too)
+  xdesx ime                whether an input method runs on the display (read-only; an X input method is yours)
+  xdesx doctor             check the setup, one line per item
+  xdesx version            print the xdesx command version
+  xdesx update [beta|stable|VERSION]
                            update this command: the newest of its line, of a line, or one version
-  xdesk help [all]         this list; "all" adds the commands only the app uses
+  xdesx help [all]         this list; "all" adds the commands only the app uses
 USAGE
     [ "${1:-}" = all ] || return 0
     cat <<'USAGE_ALL'
 
 The app's own commands (their names stay for older and newer apps):
-  xdesk scale DPI          set this X server's DPI and cursor size, in memory (no XFCE settings)
-  xdesk envs               list the environments with their sessions
-  xdesk recover [NAME]     like start, unless xdesk stop ran
-  xdesk enable-app-start   let the app's "start" button run commands in Termux
-  xdesk apps --path        print the file of the app catalog
-  xdesk launch --startup-id ID ENV/ID   open a program with that startup id
-  xdesk app state          one JSON line with everything the app reads
-  xdesk app catalog        the program list without icons, for the app before X runs
+  xdesx scale DPI          set this X server's DPI and cursor size, in memory (no XFCE settings)
+  xdesx envs               list the environments with their sessions
+  xdesx recover [NAME]     like start, unless xdesx stop ran
+  xdesx enable-app-start   let the app's "start" button run commands in Termux
+  xdesx apps --path        print the file of the app catalog
+  xdesx launch --startup-id ID ENV/ID   open a program with that startup id
+  xdesx app state          one JSON line with everything the app reads
+  xdesx app catalog        the program list without icons, for the app before X runs
 USAGE_ALL
 }
 
@@ -2425,14 +2428,14 @@ run)
     lock; start_x && start_audio || exit 1
     wait_for_app
     exec 9>&-
-    DISPLAY=$DPY PULSE_SERVER=127.0.0.1 PULSE_SINK=xdesk PULSE_COOKIE=$PULSE_COOKIE_FILE exec "$@"
+    DISPLAY=$DPY PULSE_SERVER=127.0.0.1 PULSE_SINK=xdesx PULSE_COOKIE=$PULSE_COOKIE_FILE exec "$@"
     ;;
 start)
     name=${1:-$(current)}
-    [ -n "$name" ] || { echo "No default session. Run: xdesk setup"; exit 1; }
+    [ -n "$name" ] || { echo "No default session. Run: xdesx setup"; exit 1; }
     valid_name "$name" || exit 2
     # Before X starts: an unknown name would leave a started X server behind for nothing
-    session_file "$name" >/dev/null || { say "No session named $name (xdesk list shows them)"; exit 1; }
+    session_file "$name" >/dev/null || { say "No session named $name (xdesx list shows them)"; exit 1; }
     need_tools
     clear_stopped
     lock; start_x && start_audio || exit 1
@@ -2444,7 +2447,7 @@ recover)
     name=${1:-$(current)}
     [ -n "$name" ] || exit 1
     valid_name "$name" || exit 2
-    session_file "$name" >/dev/null || { say "No session named $name (xdesk list shows them)"; exit 1; }
+    session_file "$name" >/dev/null || { say "No session named $name (xdesx list shows them)"; exit 1; }
     need_tools
     lock; start_x && start_audio || exit 1
     wait_for_app
@@ -2454,7 +2457,7 @@ switch)
     [ $# -eq 1 ] || { usage; exit 2; }
     valid_name "$1" || exit 2
     # Checked before stopping anything: a typo must not end the running session
-    session_file "$1" >/dev/null || { say "No session named $1 (xdesk list shows them)"; exit 1; }
+    session_file "$1" >/dev/null || { say "No session named $1 (xdesx list shows them)"; exit 1; }
     need_tools
     clear_stopped
     lock; start_x && start_audio || exit 1
@@ -2465,11 +2468,11 @@ switch)
 stop)
     touch "$RUN/stopped"
     lock; stop_session
-    # Every X server xdesk started, whatever display it names: one from the version before :9 still runs on :1
+    # Every X server xdesx started, whatever display it names: one from the version before :9 still runs on :1
     stop_x_servers
     stop_apps_bus
     stop_audio
-    am broadcast -a io.github.n2ray.xdesk.STOPPED -p "$APP" --es nonce "$(cat "$RUN/nonce" 2>/dev/null)" >/dev/null 2>&1
+    am broadcast -a io.github.n2ray.xdesx.STOPPED -p "$APP" --es nonce "$(cat "$RUN/nonce" 2>/dev/null)" >/dev/null 2>&1
     say "Stopped"
     ;;
 list) list ;;
@@ -2482,7 +2485,7 @@ help)
     esac
     ;;
 doctor) doctor || exit 1 ;;
-version|--version|-V) echo "xdesk $XDESK_CLI_VERSION" ;;
+version|--version|-V) echo "xdesx $XDESX_CLI_VERSION" ;;
 update)
     [ $# -le 1 ] || { usage; exit 2; }
     # The release line (CLI.md §1): no argument follows the one this command is on, a beta (or dev) the newest of all,
@@ -2490,19 +2493,19 @@ update)
     v=""
     channel=""
     case "${1:-}" in
-    '') case "$XDESK_CLI_VERSION" in *-*|dev) channel=beta ;; *) channel=stable ;; esac ;;
+    '') case "$XDESX_CLI_VERSION" in *-*|dev) channel=beta ;; *) channel=stable ;; esac ;;
     beta|stable) channel=$1 ;;
     v*) v=$1 ;;
     *) v=v$1 ;;
     esac
     if [ -n "$channel" ]; then
-        v=$(release_tag "$channel") || { echo "Could not find a $channel release of n2ray/xdesk" >&2; exit 1; }
+        v=$(release_tag "$channel") || { echo "Could not find a $channel release of n2ray/xdesx" >&2; exit 1; }
         echo "Newest $channel: $v"
     fi
     [[ $v =~ ^v[0-9][0-9A-Za-z.+-]*$ ]] || { echo "Invalid version: $v" >&2; exit 2; }
     tmp=$(mktemp -d) || exit 1
     trap 'rm -rf "${tmp:?}"' EXIT
-    base="https://github.com/n2ray/xdesk/releases/download/$v"
+    base="https://github.com/n2ray/xdesx/releases/download/$v"
     # The install script does the rest: it downloads this command and the loader, and checks them
     code=$(curl -sSL -o "$tmp/install.sh" -w '%{http_code}' "$base/install.sh") || {
         echo "Could not download $base/install.sh" >&2
@@ -2510,8 +2513,8 @@ update)
     }
     if [ "$code" = 404 ]; then
         # No install.sh there: no such release (a test build, they are never published, or one not out yet), or a
-        # release from before xdesk update existed. It said "too old" alone, also for a test build (2026-11-19)
-        echo "No install.sh for $v on GitHub: a test build, not published yet, or older than xdesk update supports" >&2
+        # release from before xdesx update existed. It said "too old" alone, also for a test build (2026-11-19)
+        echo "No install.sh for $v on GitHub: a test build, not published yet, or older than xdesx update supports" >&2
         exit 1
     fi
     [ "$code" = 200 ] || { echo "Could not download $base/install.sh (HTTP $code)" >&2; exit 1; }
@@ -2522,14 +2525,14 @@ update)
     [ "$code" = 200 ] || { echo "Could not download $base/SHA256SUMS (HTTP $code)" >&2; exit 1; }
     # Only this release's own install script is run, and only when its line in SHA256SUMS matches
     ( cd "$tmp" && grep -E '  install\.sh$' SHA256SUMS >wanted && [ -s wanted ] ) || {
-        echo "$v is older than xdesk update supports" >&2
+        echo "$v is older than xdesx update supports" >&2
         exit 1
     }
     if ! ( cd "$tmp" && sha256sum -c --quiet wanted ); then
         echo "install.sh does not match SHA256SUMS, nothing changed" >&2
         exit 1
     fi
-    XDESK_CLI_ONLY=1 XDESK_VERSION="$v" bash "$tmp/install.sh"
+    XDESX_CLI_ONLY=1 XDESX_VERSION="$v" bash "$tmp/install.sh"
     rc=$?
     rm -rf "$tmp"
     trap - EXIT
@@ -2539,7 +2542,7 @@ app)
     [ $# -eq 1 ] || { usage; exit 2; }
     case "$1" in
     state)
-        # What was installed since the last read shows up in the app without an xdesk setup
+        # What was installed since the last read shows up in the app without an xdesx setup
         discover >/dev/null
         app_state
         ;;
@@ -2585,7 +2588,7 @@ add)
     if [ -n "$cmd" ]; then
         printf '%s\n' "exec $cmd" >"$SESSIONS/$name.sh"
         # The chroot files for its app catalog: NAME.root is its root directory, NAME.launch a script that runs
-        # "$@" inside it (xdesk launch calls it as: bash NAME.launch sh -c 'CMD')
+        # "$@" inside it (xdesx launch calls it as: bash NAME.launch sh -c 'CMD')
         if [ -n "$root" ]; then
             if [ ! -d "$root" ] || [ ! -r "$root" ]; then
                 # /data/local and such need root: the Termux user cannot read them. Warn, but write anyway
@@ -2595,7 +2598,7 @@ add)
         fi
         if [ -n "$launch" ]; then
             {
-                printf '# Runs "$@" in the chroot. Written by: xdesk add %s --launch\n' "$name"
+                printf '# Runs "$@" in the chroot. Written by: xdesx add %s --launch\n' "$name"
                 printf 'exec %s "$@"\n' "$launch"
             } >"$SESSIONS/$name.launch" && echo "  wrote $name.launch"
         fi
@@ -2605,7 +2608,7 @@ add)
         [ -n "$(current)" ] || echo "$name" >"$CONF/current"
         list
     else
-        # No session: the files of an environment, listed by xdesk envs and used to open its programs one by one
+        # No session: the files of an environment, listed by xdesx envs and used to open its programs one by one
         if [ -n "$root" ]; then
             if [ ! -d "$root" ] || [ ! -r "$root" ]; then
                 echo "  '$root' is not a readable directory for the Termux user (does it need root?). Wrote $name.root anyway."
@@ -2614,7 +2617,7 @@ add)
         fi
         if [ -n "$launch" ]; then
             {
-                printf '# Runs "$@" in the chroot. Written by: xdesk add %s --launch\n' "$name"
+                printf '# Runs "$@" in the chroot. Written by: xdesx add %s --launch\n' "$name"
                 printf 'exec %s "$@"\n' "$launch"
             } >"$ENVS/$name.launch" && echo "  wrote envs/$name.launch"
         fi
@@ -2636,7 +2639,7 @@ rm)
     fi
     rm -f "${SESSIONS:?}/${1:?}.sh" "${SESSIONS:?}/${1:?}.root" "${SESSIONS:?}/${1:?}.launch"
     rm -f "${ENVS:?}/${1:?}.root" "${ENVS:?}/${1:?}.launch"
-    # Not found again by the next app state: removed means gone until xdesk setup or xdesk add
+    # Not found again by the next app state: removed means gone until xdesx setup or xdesx add
     ignored "$1" || printf '%s\n' "$1" >>"$IGNORED"
     if [ "$(current)" = "$1" ]; then rm -f "${CONF:?}/current"; fi
     list
@@ -2644,33 +2647,33 @@ rm)
 use)
     [ $# -eq 1 ] || { usage; exit 2; }
     valid_name "$1" || exit 2
-    session_file "$1" >/dev/null || { say "No session named $1 (xdesk list shows them)"; exit 1; }
+    session_file "$1" >/dev/null || { say "No session named $1 (xdesx list shows them)"; exit 1; }
     echo "$1" >"$CONF/current"
     list
     ;;
 status)
     if x_is_ours; then echo "X server: running on $DPY"
-    elif x_up; then echo "X server: $DPY is another X server, not XDesk's"
+    elif x_up; then echo "X server: $DPY is another X server, not xdesx's"
     else echo "X server: not running"
     fi
-    # Started before XDesk was updated, it still runs the old APK's code, which the new app can't show (black)
+    # Started before xdesx was updated, it still runs the old APK's code, which the new app can't show (black)
     xp=$(x_pid)
     if [ -n "$xp" ] && grep -q 'base\.apk (deleted)' "/proc/$xp/maps" 2>/dev/null; then
-        echo "X server build: older than the installed XDesk (updated since it started). Restart: xdesk stop; xdesk start"
+        echo "X server build: older than the installed xdesx (updated since it started). Restart: xdesx stop; xdesx start"
     elif [ -n "$xp" ] && [ -r "/proc/$xp/maps" ]; then
-        echo "X server build: the installed XDesk"
+        echo "X server build: the installed xdesx"
     fi
     x_is_ours && DISPLAY=$DPY timeout 2 xrandr 2>/dev/null | sed -n 's/.*\(current [0-9]* x [0-9]*\).*/Resolution: \1/p'
     if [ -n "$(session_pid)" ]; then echo "Session: $(cat "$RUN/session.name")"; else echo "Session: none"; fi
     echo "Default: $(current)"
-    # CURSOR.md §2.4: the size XDesk gives X's cursor; the theme is the user's own and xdesk never sets it
+    # CURSOR.md §2.4: the size xdesx gives X's cursor; the theme is the user's own and xdesx never sets it
     echo "Cursor size: $(cursor_size) px"
     # Read by the app: with an input method on the X side a keyboard on the phone types as keys (INPUT.md §5.2)
     if x_is_ours && imp=$(ime_pid); then echo "Input method: fcitx5 (pid $imp)"; else echo "Input method: none"; fi
     # Read by the app: the remembered X side keyboard layout (INPUT.md §5.2); "from X" without one
     if s=$(layout_setting) && [ -n "$s" ]; then echo "Keyboard layout: $s"; else echo "Keyboard layout: from X"; fi
     # Read by the app (CLI.md §1): the version of this command. Last line, so older parsers see what they know first
-    echo "xdesk: $XDESK_CLI_VERSION"
+    echo "xdesx: $XDESX_CLI_VERSION"
     ;;
 setup) setup ;;
 envs) discover >/dev/null; list_envs ;;
@@ -2685,7 +2688,7 @@ apps)
 launch) launch_app "$@" ;;
 ime)
     # Read-only: an X input method is the user's own. "layout" stays because the app calls it; the name users see
-    # is "xdesk keyboard layout".
+    # is "xdesx keyboard layout".
     case "${1:-status}" in
     status|'') ime_status ;;
     layout)
