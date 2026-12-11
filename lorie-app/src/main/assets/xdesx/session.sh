@@ -7,7 +7,12 @@ export XCURSOR_SIZE=$(( (24 * scale + 50) / 100 ))
 # xdesx's own panel and frames size themselves by the UI size: GTK's window scale (XSETTINGS below 200%) is not theirs
 export GDK_SCALE=1
 children=""
-trap 'for pid in $children; do kill "$pid" 2>/dev/null || :; done' EXIT
+stop_children() { for pid in $children; do kill "$pid" 2>/dev/null || :; done; }
+trap stop_children EXIT
+# A signal ends the desktop the way the controller's EOF does. Without this, SIGTERM killed this shell and left the X
+# server, the window manager and the panel of that start running - attached to their own X, with nothing to draw on
+# them and nothing to start them again (beta.48: a desktop of an earlier start, still there after the app's own end).
+trap 'stop_children; exit 1' TERM INT HUP
 (
   unset LD_LIBRARY_PATH
   exec /system/bin/app_process / --nice-name=xdesx-x11 com.termux.x11.CmdEntryPoint :19 -ac -nolisten tcp -nolisten local

@@ -19,6 +19,8 @@ import org.json.JSONObject;
 /** The packaged ELF files execute from nativeLibraryDir. Only resources and symlinks live in files/. */
 final class XdesxRuntime {
     interface Menu { void selected(String key,String component); }
+    /** The name session.sh gives the desktop's X server on :19. */
+    private static final String X_SERVER="xdesx-x11";
     final Context context;
     final File prefix;
     final String socketName="xdesx-menu-"+UUID.randomUUID();
@@ -67,17 +69,47 @@ final class XdesxRuntime {
         if (old!=null) for (File f:old) f.delete();
         done.createNewFile();
     }
-    /** The X server of :19 (session.sh names it xdesx-x11) is alive, from this app process or an earlier one. */
+    /**
+     * The X server of :19 (session.sh names it xdesx-x11) is alive, from this app process or an earlier one.
+     */
     private static boolean xServerRunning() {
         File[] procs=new File("/proc").listFiles();
         if (procs!=null) for (File p:procs) {
             if (!p.getName().matches("\\d+")) continue;
-            try (java.io.FileInputStream in=new java.io.FileInputStream(new File(p,"cmdline"))) {
-                byte[] b=new byte[16]; int n=in.read(b);
-                if (n>0 && new String(b,0,n,java.nio.charset.StandardCharsets.UTF_8).startsWith("xdesx-x11")) return true;
-            } catch (IOException ignored) { }
+            if (cmdOf(Integer.parseInt(p.getName())).startsWith(X_SERVER)) return true;
         }
         return false;
+    }
+
+    /** One process's command line, or "" (gone, or another app's). */
+    private static String cmdOf(int pid) {
+        try (java.io.FileInputStream in=new java.io.FileInputStream("/proc/"+pid+"/cmdline")) {
+            byte[] b=new byte[4096]; int n=in.read(b);
+            return n<=0?"":new String(b,0,n,java.nio.charset.StandardCharsets.UTF_8).replace('\0',' ').trim();
+        } catch (IOException | RuntimeException gone) { return ""; }
+    }
+
+    /**
+     * One native desktop: a session.sh of this app that an earlier start left running ends here, with its X server (its
+     * own trap ends the window manager and the panel too). A second one could not draw anyway - :19 belongs to one X
+     * server, so a new shell would exit by itself and the desktop of the earlier start, attached to its own old X, would
+     * be the one left: the app would keep a desktop it does not control, and nothing would end it (beta.48).
+     */
+    private void endEarlier() throws InterruptedException {
+        String script=path("session.sh").getPath();
+        File[] procs=new File("/proc").listFiles();
+        boolean found=false;
+        if (procs!=null) for (File p:procs) {
+            if (!p.getName().matches("\\d+")) continue;
+            int pid;
+            try { pid=Integer.parseInt(p.getName()); } catch (NumberFormatException gone) { continue; }
+            if (pid==Process.myPid()) continue;
+            String cmd=cmdOf(pid);
+            if (!cmd.contains(script) && !cmd.startsWith(X_SERVER)) continue;
+            try { Os.kill(pid,android.system.OsConstants.SIGTERM); found=true; }
+            catch (android.system.ErrnoException gone) { }
+        }
+        for (int i=0;i<20 && found && xServerRunning();i++) Thread.sleep(100);
     }
 
     private String launcherIcon(AppCatalog catalog, AppCatalog.App entry) throws IOException {
@@ -268,7 +300,7 @@ final class XdesxRuntime {
 
     interface ResizeGate { void prepare(String key,String component, java.util.function.IntConsumer reply); }
     void run(Menu menu, ResizeGate gate) throws Exception {
-        unpack(); configure();
+        unpack(); endEarlier(); configure();
         String dir=prefix.getPath();
         ProcessBuilder b=new ProcessBuilder("/system/bin/sh",path("session.sh").getPath()).directory(prefix);
         Map<String,String> env=b.environment();
@@ -335,5 +367,9 @@ final class XdesxRuntime {
         closed=true;
         if(socket!=null) try { socket.close(); } catch(IOException ignored) {}
         if(session!=null) try { session.getOutputStream().close(); } catch(IOException ignored) {}
+        // The pipe's EOF ends the shell; the signal is what ends it when the pipe's write end is held open by another
+        // process of the app (a desktop that outlived its controller, beta.48). session.sh's TERM trap ends its X, the
+        // window manager and the panel with it.
+        if(session!=null) session.destroy();
     }
 }
