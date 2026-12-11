@@ -1,6 +1,6 @@
 /* The Ubuntu controls belong to their page; updates never rebuild the navigation. */
 typedef struct {
-    GtkWidget *driver, *driver_test;
+    GtkWidget *driver, *driver_test, *driver_restart;
     GtkWidget *region, *language, *zone, *region_hint, *save;
     GtkWidget *ssh, *enable, *network, *status, *keys, *retry;
     GtkWidget *battery, *battery_status, *battery_button;
@@ -145,7 +145,9 @@ static void load_driver(LinuxControls *c) {
 static void driver_changed(GtkComboBox *combo,LinuxControls *c) {
     if(c->updating)return;
     const char *id=gtk_combo_box_get_active_id(combo);
-    if(id)action(!strcmp(id,"vendor")?"linux-driver-vendor":"linux-driver-turnip");
+    if(!id)return;
+    action(!strcmp(id,"vendor")?"linux-driver-vendor":"linux-driver-turnip");
+    gtk_widget_show(c->driver_restart);   /* the choice takes effect at the next start: offer it right here */
 }
 
 static void test_driver(GtkButton *button,gpointer unused) {
@@ -166,6 +168,10 @@ static void driver_card(GtkWidget *page,LinuxControls *c) {
     c->driver_test=gtk_button_new_with_label(T("检测高通原厂驱动"));
     gtk_box_pack_start(GTK_BOX(card),c->driver_test,FALSE,FALSE,0);
     g_signal_connect(c->driver_test,"clicked",G_CALLBACK(test_driver),NULL);
+    c->driver_restart=gtk_button_new_with_label(T("重启 Ubuntu"));   /* shown once the driver is switched */
+    gtk_widget_set_no_show_all(c->driver_restart,TRUE);
+    g_object_set_data(G_OBJECT(c->driver_restart),"action","linux-restart");
+    gtk_box_pack_start(GTK_BOX(card),c->driver_restart,FALSE,FALSE,0);
     load_driver(c);
     g_signal_connect(c->driver,"changed",G_CALLBACK(driver_changed),c);
 }
