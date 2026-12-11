@@ -1,16 +1,16 @@
 #!/bin/sh
-# Builds XDesk's built-in Linux (Ubuntu 26.04 LTS + XFCE) inside an ubuntu:26.04 arm64 container.
+# Builds XDesk's built-in Linux (Ubuntu 26.04 LTS, applications only) inside an ubuntu:26.04 arm64 container.
 # Run by .github/workflows/linux-rootfs.yml; the result is exported from the container by the workflow.
 #
 # The image is a seed (owner, 23 November): Ubuntu as it comes, plus only what cannot wait for a package. What XDesk
 # needs inside is the package xdesk-core (linux/packages), from XDesk's own repository, which the app keeps up to date
-# (xdesk-update): so an installed system follows XDesk without a new image. XFCE keeps its own look.
+# (xdesk-update): so an installed system follows XDesk without a new image.
 # No browser comes with it: users install what they want (xdesk-core sets up Mozilla's and Google's repositories:
 # Ubuntu's own Firefox and Chromium are snaps, which cannot run in an app's container).
 set -eu
 export DEBIAN_FRONTEND=noninteractive
 
-# Ubuntu's container image leaves out translations: the desktop would be in English only
+# Ubuntu's container image leaves out translations: the programs would be in English only
 sed -i '/\/usr\/share\/locale/d' /etc/dpkg/dpkg.cfg.d/excludes 2>/dev/null || true
 
 apt-get update
@@ -22,38 +22,22 @@ apt-get install -y --no-install-recommends ca-certificates curl gnupg
 apt-get install -y --allow-remove-essential coreutils-from-gnu coreutils-from-uutils-
 ls --version | head -1
 
-# XDesk's own package, built from this tree (the repository has the same)
-if [ "${XDESX_APPS_ONLY:-0}" = 1 ]; then
-    # Use the same signed ARM64 package and key used by the installed app.
-    install -m 644 /src/linux/apt/xdesk-archive.asc /usr/share/keyrings/xdesk-archive.asc
-    echo 'deb [signed-by=/usr/share/keyrings/xdesk-archive.asc] https://n2ray.github.io/xdesk-apt resolute main' > /etc/apt/sources.list.d/xdesx-build.list
-    apt-get update
-    core_version=$(sed -n 's/^Version: //p' /src/linux/packages/xdesk-core/DEBIAN/control)
-    apt-get install -y --no-install-recommends "xdesk-core=$core_version"
-    rm /etc/apt/sources.list.d/xdesx-build.list
-else
-    # Keep native build dependencies out of the exported desktop.
-    installed() { dpkg-query -W -f='${db:Status-Status} ${binary:Package}\n' | sed -n 's/^installed //p' | LC_ALL=C sort; }
-    installed > /tmp/pre-build-packages
-    sh /src/linux/build-debs.sh /tmp/debs
-    installed > /tmp/post-build-packages
-    LC_ALL=C comm -13 /tmp/pre-build-packages /tmp/post-build-packages | xargs -r apt-get purge -y
-    rm -f /tmp/pre-build-packages /tmp/post-build-packages
-    apt-get install -y /tmp/debs/xdesk-core_*_arm64.deb
-fi
+# XDesk's own package: the same signed ARM64 package and key the installed app uses.
+install -m 644 /src/linux/apt/xdesk-archive.asc /usr/share/keyrings/xdesk-archive.asc
+echo 'deb [signed-by=/usr/share/keyrings/xdesk-archive.asc] https://n2ray.github.io/xdesk-apt resolute main' > /etc/apt/sources.list.d/xdesx-build.list
+apt-get update
+core_version=$(sed -n 's/^Version: //p' /src/linux/packages/xdesk-core/DEBIAN/control)
+apt-get install -y --no-install-recommends "xdesk-core=$core_version"
+rm /etc/apt/sources.list.d/xdesx-build.list
 
 apt-get update
-# Greybird and elementary-xfce: the theme and icons XFCE's own settings name (without them it falls back to bare GTK)
-if [ "${XDESX_APPS_ONLY:-0}" = 1 ]; then
-    apt-get install -y --no-install-recommends xterm mousepad xdg-desktop-portal xdg-desktop-portal-gtk \
-        xdg-user-dirs desktop-file-utils fonts-noto-color-emoji
-    # No desktop session manager runs XDG autostart in the application-only guest.
-    runuser -u xdesk -- env HOME=/home/xdesk LANG=C.UTF-8 xdg-user-dirs-update
-else
-    # The full desktop image: xfce4 brings Ubuntu's xfwm4, which nothing runs any more (the app brings its own window
-    # manager, tools/xdesx/xfwm) - it is what a desktop run inside the guest by hand gets.
-    apt-get install -y --no-install-recommends xfce4 xfce4-terminal xfce4-notifyd xfce4-taskmanager mousepad ristretto thunar greybird-gtk-theme elementary-xfce-icon-theme tango-icon-theme
-fi
+# An application image: a terminal, an editor, the file chooser and the phone's folders - no desktop of its own, because
+# the app is the desktop (:19, the app's own X, window manager and panel). XFCE used to be here for a guest desktop
+# nothing started any more; a session that asked for startxfce4 then died on it (beta.49).
+apt-get install -y --no-install-recommends xterm mousepad xdg-desktop-portal xdg-desktop-portal-gtk \
+    xdg-user-dirs desktop-file-utils fonts-noto-color-emoji
+# No desktop session manager runs XDG autostart in the application-only guest.
+runuser -u xdesk -- env HOME=/home/xdesk LANG=C.UTF-8 xdg-user-dirs-update
 apt-get install -y --no-install-recommends adwaita-icon-theme librsvg2-common \
     dbus-x11 at-spi2-core xkb-data x11-xserver-utils x11-utils xdg-utils \
     pulseaudio pulseaudio-utils pavucontrol \

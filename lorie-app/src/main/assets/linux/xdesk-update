@@ -95,7 +95,8 @@ ensure_file_chooser() {
 }
 
 update_core || exit $?
-[ "${XDESX_APPS_ONLY:-0}" != 1 ] || ensure_file_chooser || exit $?
+# The image's own file chooser: the app's programs are the image's application session, and a system that predates it
+ensure_file_chooser || exit $?
 exit 0
 
 # XDesk's repository key (linux/apt/xdesk-archive.asc) goes below this line when there is one

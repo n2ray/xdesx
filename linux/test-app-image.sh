@@ -1,7 +1,6 @@
 #!/bin/sh
 # Run against the exported rootfs in an offline container with an X11 display.
 set -eu
-export XDESX_APPS_ONLY=1
 sh /src/lorie-app/src/main/assets/linux/xdesk-update
 test -z "$(dpkg --audit)"
 test -s /usr/share/applications/mimeinfo.cache

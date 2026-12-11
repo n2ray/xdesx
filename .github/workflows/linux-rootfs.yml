@@ -1,6 +1,6 @@
 name: Built-in Linux image
 
-# Builds the Ubuntu 26.04 + XFCE image XDesk's built-in Linux installs, as an artifact (not published).
+# Builds the Ubuntu 26.04 application image XDesk's built-in Linux installs, as an artifact (not published).
 on:
   workflow_dispatch:
     inputs:
@@ -24,7 +24,7 @@ jobs:
         fetch-depth: 1
     - name: Build in ubuntu:26.04
       run: |
-        docker run -e XDESX_APPS_ONLY=1 --name xd --platform linux/arm64 -v "$PWD:/src:ro" ubuntu:26.04 sh /src/linux/build-rootfs.sh
+        docker run --name xd --platform linux/arm64 -v "$PWD:/src:ro" ubuntu:26.04 sh /src/linux/build-rootfs.sh
     - name: Export
       run: |
         mkdir rootfs

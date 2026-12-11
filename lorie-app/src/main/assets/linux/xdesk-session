@@ -1,14 +1,15 @@
 #!/bin/sh
-# XDesk's built-in Linux: the desktop session (the app writes this file into the system at every start). The app starts it in the container with DISPLAY, LANG and
-# XDESK_GPU set, after its own X server is up. Sound: PipeWire ("--audio" below), whose device is xdesk-audiod's sink
-# "xdesk" and source "xdesk-mic" (linux/audio); the app is the DAC's end of that device.
+# XDesk's built-in Linux: the session of the app's programs (the app writes this file into the system at every start
+# and runs it in the container with DISPLAY=:19, LANG and XDESK_GPU set, after its own X server is up). Sound: PipeWire
+# ("--audio" below), whose device is xdesk-audiod's sink "xdesk" and source "xdesk-mic" (linux/audio); the app is the
+# DAC's end of that device.
 # The system's own language when the user has set one (sudo update-locale LANG=...), else the app's English
 if [ -r /etc/default/locale ]; then
     . /etc/default/locale
     export LANG LANGUAGE LC_ALL LC_MESSAGES 2>/dev/null
 fi
 # Android's HTTP proxy, when the phone has one: the app writes it at every start and every network change (survey
-# 6.3, gap 2). The desktop's programs and its terminal inherit it from here; apt reads its own copy.
+# 6.3, gap 2). The session's programs and its terminal inherit it from here; apt reads its own copy.
 [ -r /etc/xdesk/proxy.env ] && . /etc/xdesk/proxy.env
 # The desktop runs as the user xdesk (with sudo), not root (owner, 23 November): xdesk-core makes the user and
 # owns the system side (linux/packages/xdesk-core), xdesk-update keeps it current. A system without the user yet
@@ -20,17 +21,15 @@ export XDG_RUNTIME_DIR=/tmp/runtime-xdesk
 # PULSE_SERVER is unset on purpose: a Pulse client's own default is $XDG_RUNTIME_DIR/pulse/native, and root's or SSH's
 # shells get the full path from xdesk-core's /etc/profile.d/xdesk-pulse.sh
 export XDG_CONFIG_DIRS=/etc/xdg XDG_DATA_DIRS=/usr/local/share:/usr/share
-if [ "${XDESX_SHARED_X:-0}" = 1 ]; then
-    # Android mounts removable media; the guest has no UDisks system bus.
-    export GIO_USE_VOLUME_MONITOR=unix
-    unset NO_AT_BRIDGE
-    export GTK_IM_MODULE_FILE=/usr/local/bin/xdesx-immodules.cache
-    export ACCESSIBILITY_ENABLED=1 QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1
-else
-    export NO_AT_BRIDGE=1
-fi
-# "--audio": the sound server, from inside the session's bus (dbus-run-session, dbus-launch; started below, as xdesk):
-# PipeWire, its session manager, its Pulse server, and the sound device itself (xdesk-audiod, linux/audio/README.md).
+# Android mounts removable media; the guest has no UDisks system bus. The accessibility tree is xdesx's caret reader's
+# (xdesx-accessible-caret below), and Chromium's GTK dialogs are set below too: this is an application session on
+# xdesx's own X, not a desktop of its own.
+export GIO_USE_VOLUME_MONITOR=unix
+unset NO_AT_BRIDGE
+export GTK_IM_MODULE_FILE=/usr/local/bin/xdesx-immodules.cache
+export ACCESSIBILITY_ENABLED=1 QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1
+# "--audio": the sound server, from inside the session's bus (dbus-run-session, started below, as xdesk): PipeWire,
+# its session manager, its Pulse server, and the sound device itself (xdesk-audiod, linux/audio/README.md).
 # Back once Pulse's socket answers, so the programs started next have sound.
 if [ "$1" = --audio ]; then
     command -v pipewire >/dev/null 2>&1 || exit 0
@@ -58,7 +57,7 @@ if [ "$1" = --audio ]; then
     [ -x /usr/local/bin/xdesk-audiod ] && /usr/local/bin/xdesk-audiod >/tmp/xdesk-audiod.log 2>&1 </dev/null &
     # The phone's cameras as /dev/video* for every program (linux/camera, and Burrow's video.c): this service answers
     # their V4L2, the app opens a camera only while a program streams it. Started here, with the session's other
-    # devices: this part runs in every kind of session (the app's desktop and the full XFCE one alike).
+    # devices.
     [ -x /usr/local/bin/xdesk-camera ] && /usr/local/bin/xdesk-camera >/tmp/xdesk-camera.log 2>&1 </dev/null &
     # A program's stream left on no sink plays into nothing: Steam's per-game audio group (made under PipeWire only)
     # lost CS's stream on its second start and WirePlumber never linked it. To the default. (The microphone needs no
@@ -175,11 +174,9 @@ EOF
 if [ "${XDESK_GPU:-0}" = 1 ] && [ -e /dev/kgsl-3d0 ]; then
     export LIBVA_DRIVER_NAME=termuxva
 fi
-if [ "${XDESX_SHARED_X:-0}" = 1 ]; then
-    # An application-only session: Chromium's dialogs as GTK3, and the accessibility tree the caret reader follows.
-    # Chrome's wrapper adds those two itself (xdesk-core's /usr/bin/google-chrome-stable: it takes no file for flags)
-    echo 'export GTK_IM_MODULE=xdesx CHROMIUM_FLAGS="$CHROMIUM_FLAGS --gtk-version=3 --force-renderer-accessibility"'  >>/etc/chromium.d/xdesk
-fi
+# An application session: Chromium's dialogs as GTK3, and the accessibility tree the caret reader follows.
+# Chrome's wrapper adds those two itself (xdesk-core's /usr/bin/google-chrome-stable: it takes no file for flags)
+echo 'export GTK_IM_MODULE=xdesx CHROMIUM_FLAGS="$CHROMIUM_FLAGS --gtk-version=3 --force-renderer-accessibility"'  >>/etc/chromium.d/xdesk
 # Sound: PipeWire, whose device is xdesk-audiod (linux/audio): the sink "xdesk" and the source "xdesk-mic" are the
 # phone's card - clocked by the app's DAC, not by a timer. The Pulse socket is the one every Pulse client looks for by
 # itself, $XDG_RUNTIME_DIR/pulse/native (no PULSE_SERVER: see the top of this script). 48 kHz in 256-frame quanta
@@ -212,15 +209,15 @@ if [ "$1" != --user ] && getent passwd xdesk >/dev/null 2>&1; then
     mkdir -p "$XDG_RUNTIME_DIR" && chown xdesk:xdesk "$XDG_RUNTIME_DIR" 2>/dev/null; chmod 700 "$XDG_RUNTIME_DIR"
     exec /usr/local/bin/xdesk-asuser xdesk /bin/sh "$0" --user
 fi
-# SDL2's supported dynamic API override applies to SDL2 consumers in this desktop session.
-if [ "${XDESX_SHARED_X:-0}" = 1 ] && [ -z "${SDL_DYNAMIC_API+x}" ] &&
+# SDL2's supported dynamic API override applies to SDL2 consumers in this session.
+if [ -z "${SDL_DYNAMIC_API+x}" ] &&
    [ -r /usr/local/bin/xdesx-sdl2.so ] && /usr/local/bin/xdesx-sdl2-probe; then
     export SDL_DYNAMIC_API=/usr/local/bin/xdesx-sdl2.so
 fi
 mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
 cd "$HOME" 2>/dev/null
-# app-only sessions have no XDG autostart; the APK mounts a persistent home over the image.
-if [ "${XDESX_SHARED_X:-0}" = 1 ] && [ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/user-dirs.dirs" ] &&
+# The session has no XDG autostart; the APK mounts a persistent home over the image.
+if [ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/user-dirs.dirs" ] &&
         command -v xdg-user-dirs-update >/dev/null; then
     xdg-user-dirs-update
 fi
@@ -280,46 +277,19 @@ fi
 # without it is gone (linux/audio). A system that old gets no sound rather than a second, unclocked path.
 
 
-# xdesx already owns X, the WM, panel, DPI and cursor. The guest owns its application bus.
+# xdesx already owns X, the WM, panel, DPI and cursor - the desktop is the app's, at :19. The guest owns its
+# application bus and the programs the panel opens. There is one kind of session and it is this one: 0.3.x's XFCE
+# desktop in the guest went with the image that had XFCE (the app's image is applications only), so a session that
+# asked for startxfce4 died on a command that does not exist - beta.49's every start ended 127.
 # EOF on the controller pipe (including Android process death) ends the Burrow process tree.
-if [ "${XDESX_SHARED_X:-0}" = 1 ]; then
-    exec dbus-run-session -- sh -c '
-        /bin/sh /usr/local/bin/xdesk-session --audio
-        /bin/sh /usr/local/bin/xdesk-launch --watch-appearance &
-        appearance=$!
-        /bin/sh /usr/local/bin/xdesk-launch --serve &
-        server=$!
-        /usr/local/bin/xdesx-accessible-caret >/tmp/xdesx-caret.log 2>&1 &
-        bridge=$!
-        trap "kill $server $bridge $appearance 2>/dev/null || :" EXIT
-        read -r stop || :
-    '
-fi
-
-# xfwm4 without GLX vblank (xdesk-core says why): xfwm4 writes all its settings into the user's xfconf file on its
-# first start, so "auto" there is the old default, not a choice: it goes too (another value the user picked stays)
-sed -i 's|<property name="vblank_mode" type="string" value="auto"/>|<property name="vblank_mode" type="string" value="off"/>|' \
-    "$HOME/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml" 2>/dev/null
-
-# What XDesk's launcher gives the programs it opens (xdesk-launch): the same environment as the desktop's
-# (before the wait for the screen below: a program may be asked for as soon as X is there)
-export -p >/tmp/xdesk-env 2>/dev/null
-# Opens the programs XDesk's launcher asks for, as part of this session (xdesk-launch says why)
-sh /usr/local/bin/xdesk-launch --serve </dev/null >/dev/null 2>&1 &
-
-# The screen's size and DPI come once the app shows the desktop (X starts at 1280x1024, 96 DPI): wait for it, or the
-# wallpaper keeps the wrong size and everything is drawn at 96 DPI, tiny on a phone or a monitor
-i=0
-while [ $i -lt 16 ] && xdpyinfo 2>/dev/null | grep -q 'dimensions: *1280x1024 '; do sleep 0.5; i=$((i+1)); done
-dpi=$(xdpyinfo 2>/dev/null | sed -n 's/.*resolution: *\([0-9]*\)x.*/\1/p' | head -1)
-# XFCE's own default is 96 (in /etc/xdg); a DPI the user sets in XFCE's settings still wins
-case "$dpi" in
-    [0-9][0-9]|[0-9][0-9][0-9])
-        sed -i "s|<property name=\"DPI\" type=\"int\" value=\"[0-9]*\"/>|<property name=\"DPI\" type=\"int\" value=\"$dpi\"/>|" \
-            /etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml 2>/dev/null
-        printf 'Xft.dpi: %s\n' "$dpi" | xrdb -merge 2>/dev/null ;;
-esac
-# The desktop (the app starts it with the session's DISPLAY and, later, the screen's size): XFCE's session, its panel
-# and the window manager. One session per system — the app ends a running app session before it starts this one.
-
-exec dbus-launch --exit-with-session sh -c '/bin/sh /usr/local/bin/xdesk-session --audio; exec startxfce4'
+exec dbus-run-session -- sh -c '
+    /bin/sh /usr/local/bin/xdesk-session --audio
+    /bin/sh /usr/local/bin/xdesk-launch --watch-appearance &
+    appearance=$!
+    /bin/sh /usr/local/bin/xdesk-launch --serve &
+    server=$!
+    /usr/local/bin/xdesx-accessible-caret >/tmp/xdesx-caret.log 2>&1 &
+    bridge=$!
+    trap "kill $server $bridge $appearance 2>/dev/null || :" EXIT
+    read -r stop || :
+'
