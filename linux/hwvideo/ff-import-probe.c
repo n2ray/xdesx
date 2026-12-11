@@ -201,6 +201,8 @@ static int load_gl_libraries(void)
 #define LOAD_EGL(field, name)                                                                                       \
    do {                                                                                                             \
       *(void **)(&api.field) = api.eglGetProcAddress(name);                                                         \
+      if (!api.field)                                                                                               \
+         *(void **)(&api.field) = dlsym(api.lib_egl, name);                                                         \
       if (!api.field) {                                                                                             \
          printf("EGL entry point %s is missing\n", name);                                                           \
          return 0;                                                                                                  \
