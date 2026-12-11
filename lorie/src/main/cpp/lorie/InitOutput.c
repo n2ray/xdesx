@@ -77,8 +77,6 @@ int todGlamorFdsFromPixmap(ScreenPtr screen, PixmapPtr pixmap, int *fds, uint32_
 
 #define DRM_FORMAT_MOD_LINEAR 0
 
-extern void android_shmem_sysv_shm_force(uint8_t enable);
-
 #define unused __attribute__((unused))
 #define log(prio, ...) __android_log_print(ANDROID_LOG_ ## prio, "LorieNative", __VA_ARGS__)
 // Lines that should also land in xdesx.log (the X server's stderr), which can be read without adb.
@@ -510,7 +508,6 @@ void ddxUseMsg(void) {
     ErrorF("-legacy-drawing        use legacy drawing, without using AHardwareBuffers\n");
     ErrorF("-force-bgra            force flipping colours (RGBA->BGRA)\n");
     ErrorF("-disable-dri3          disabling DRI3 support (to let lavapipe work)\n");
-    ErrorF("-force-sysvshm         force using SysV shm syscalls\n");
     ErrorF("-check-drawing         run server only able to draw some test image (for testing if rendering root window works or not),\n");
     ErrorF("-disable-gpu-present   disable offloading Present copies to the GPU, always use the CPU path\n");
     ErrorF("-tag tag               open this display in a separate Android window identified by tag\n");
@@ -549,11 +546,6 @@ int ddxProcessArgument(unused int argc, unused char *argv[], unused int i) {
 
     if (strcmp(argv[i], "-disable-dri3") == 0) {
         pvfb->dri3 = FALSE;
-        return 1;
-    }
-
-    if (strcmp(argv[i], "-force-sysvshm") == 0) {
-        android_shmem_sysv_shm_force(1);
         return 1;
     }
 
