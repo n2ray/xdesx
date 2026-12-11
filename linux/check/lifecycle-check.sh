@@ -237,6 +237,9 @@ echo
 echo "c) the screen off is an idle, not a 5 fps desktop"
 if [ "$guest" = 1 ]; then
     manual lifecycle/c "the screen-off idle needs adb (the power manager): run it from a computer"
+elif [ "${XDESK_NO_SCREEN_OFF:-0}" = 1 ]; then
+    # Unattended runs: turning the screen off locks a phone with a PIN, and nobody is there to unlock it
+    manual lifecycle/c "not run (XDESK_NO_SCREEN_OFF=1): it turns the screen off, which locks a phone with a PIN - run it with someone at the phone"
 else
     wake=$(f "$s" wake)
     if [ -n "$wake" ] && [ "$wake" != - ]; then
