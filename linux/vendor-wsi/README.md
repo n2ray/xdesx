@@ -78,6 +78,48 @@ layer blobs keeps `blob_bits` and then `adjust_req()` narrows a buffer's require
 buffers are AHardwareBuffers in system memory too, which DXVK's images are not. Round 106's `~/cbt/r106/desk.sh`
 runs both, plus the reference, and ends itself.
 
+## The game runs inside Steam's container, and the GPU is fine in there (round 107)
+
+A game has not run on this phone's own `/usr` since 12-10: `DroidDeck-Proton 11-14.2`'s tool manifest carries
+`require_tool_appid 4185400`, Steam installed **Steam Linux Runtime 4.0 - Arm64** *during* a Townscaper launch on
+12-10 17:53 (`content_log`: `1291340 missing required app 4185400 - trying to install now`), and the game's session
+that day (18:04:46 → 18:06:03) already ran through `SteamLinuxRuntime_4-arm64/_v2-entry-point`. What changed at
+**12-10 23:00** is that runtime's own update: `pressure-vessel-wrap` and `capsule-capture-libs` rebuilt
+(`pressure-vessel 0.20261110.0`), and the platform `steamrt4_platform_4.0.20261021.265997` replaced by
+`4.0.20261110.268882`. What that container does to the vendor stack, measured by running a shell inside it
+(`~/cbt/r107/desk.sh pv`, `pressure-vessel-wrap`'s own log):
+
+| piece | inside the container |
+|---|---|
+| `VK_DRIVER_FILES`, `VK_ICD_FILENAMES` | rewritten to pressure-vessel's copy, `/usr/lib/pressure-vessel/overrides/share/vulkan/icd.d/vendor.json`, whose `library_path` is `/run/host/usr/local/lib/xdesx-gpu/<id>/hybris/libhybris-vulkan-icd.so.0.0.0` — the host's own file, bound read-only, byte for byte |
+| our WSI layer | `/etc/vulkan/implicit_layer.d/xdesx-vendor-wsi.json` is captured into `overrides/share/vulkan/implicit_layer.d/0-aarch64-linux-gnu.json`, name `VK_LAYER_window_system_integration`, library `/run/host/.../libVkLayer_window_system_integration.so` — so a game in the container does get it |
+| `VK_LAYER_PATH` | set to `overrides/share/vulkan/explicit_layer.d`; `LD_LIBRARY_PATH` replaced with `overrides/lib/aarch64-linux-gnu/aliases` |
+| libc, libstdc++, libdrm, libvulkan | pressure-vessel captures the **newer** of the two: the client gets the host's glibc **2.43** from `/run/host/usr/lib/aarch64-linux-gnu/` (the runtime's own, in `steamrt4_platform_4.0.20261110.268882/files/lib/aarch64-linux-gnu/`, is Debian's 2.41 and is not used), and the host's `libstdc++`, `libdrm`, `libgallium` and `libvulkan.so.1.4.341` from the same overrides. The same bytes as outside |
+| devices | `/dev/kgsl-3d0` (0666), `/dev/dri/renderD128`, `/dev/shm` (the same 4 GB f2fs binding as outside), `/vendor/lib64/hw/vulkan.adreno.so` — all present and readable |
+
+So the driver is not being loaded against a different set of libraries in there. It also does not die: round 106's
+probe, run inside the container with the placed layer in front of it, reproduces its PASS (`alias`
+at the caller's address, `gpu-read` 0 of 4 194 240 bytes wrong, `tex-roundtrip` 0 of 262 144), and its new
+`--hold 90` — the same transfer plus a fresh 256×256 image, over and over — finished **29 362 rounds in 90 s**
+inside the container (30 140 outside) with no failure. A device that is going to be lost "on its own" in there
+does not survive thirty thousand submissions.
+
+One real defect did fall out of it. `VK_ADD_LAYER_PATH` is not a way to add a layer once anything sets
+`VK_LAYER_PATH`: measured on the host, the same manifest is found with `VK_ADD_LAYER_PATH` alone and is *not*
+found when `VK_LAYER_PATH` points anywhere at all, even at an empty directory. pressure-vessel always sets
+`VK_LAYER_PATH`, so a layer added the other way is invisible to a client that starts inside the container — the
+loader says `Layer "VK_LAYER_XDESX_wine_placed" was not found but was requested by env var VK_INSTANCE_LAYERS`.
+`xdesx-wine-vulkan` therefore prepends `VK_LAYER_PATH` and never uses `VK_ADD_LAYER_PATH`. (A Steam game does not
+depend on that: pressure-vessel captures explicit layers from `VK_ADD_LAYER_PATH` too, which is why round 105's
+log has `DD_PLACED` lines at all. A probe, a script, or any launcher that is not pressure-vessel does.)
+
+What is left needs the display, and `~/cbt/r107/desk.sh` asks it: `present` runs the 2560×1600 present outside the
+container (round 105's PASS) and inside it; `game` repeats the loss and records what the container gave the game
+process; `tiny` asks the windowed question round 105 and 106 both failed to ask; `nopv` runs the same Proton against
+the same prefix with no container at all. If `present-in` fails, the present path is the container's victim and the
+AHB swapchain is where to look; if `nopv` survives, the container is the variable and the fix is a launch path that
+does not need it.
+
 ## A Vulkan game's first frame loses the device (round 105)
 
 Under the vendor driver a DXVK game (Townscaper, Steam 1291340, Unity 2020.3, D3D11 through DXVK 3.1) gets as far as
