@@ -193,7 +193,7 @@ fi
 echo
 echo "b) what Android may do to a session in the background"
 if [ "$guest" = 1 ]; then
-    manual lifecycle/b "the exemptions need adb (settings, device_config, deviceidle): run it from a computer - this is the must-have that fails on a stock phone"
+    manual lifecycle/b "the exemptions need adb (settings, device_config, deviceidle): run it from a computer - the battery one is the owner's setting, and the app has to say whether it is in force"
 else
 flag=$(shell settings get global settings_enable_monitor_phantom_procs | tr -d '\r')
 limit=$(shell device_config get activity_manager max_phantom_processes | tr -d '\r')
