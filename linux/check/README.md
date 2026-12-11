@@ -48,9 +48,10 @@ What the areas assert, and the three rules they follow:
   missing, which is what item b and `devices/f-listener` do assert.
 
 The areas are `browsers-check.sh`, `media-check.sh`, `display-check.sh`, `../hwvideo/phone-check.sh`, `network-check.sh`,
-`storage-check.sh`, `input-check.sh`, `devices-check.sh`, `corners-check.sh`, `burrow-check.sh`, `audio-check.sh`,
-`lifecycle-check.sh`, `steam-check.sh` and `steamui-check.sh`. `install-check.sh` and `macshare-check.sh` need adb and an
-APK or a Mac, so the gate lists them as MANUAL and `host.sh` runs them (`--install`, `--macshare`).
+`storage-check.sh`, `input-check.sh`, `devices-check.sh`, `corners-check.sh`, `burrow-check.sh`, `clipboard-check.sh`,
+`audio-check.sh`, `lifecycle-check.sh`, `steam-check.sh` and `steamui-check.sh`. `install-check.sh` and
+`macshare-check.sh` need adb and an APK or a Mac, so the gate lists them as MANUAL and `host.sh` runs them
+(`--install`, `--macshare`).
 `check-need.sh` compares the app's NEED with xdesk-core (also in CI), `verdicts-selftest.sh` runs `verdicts.sh`'s three
 answers in a temporary gate directory (no sign-off file, a line for this beta, a line for another one; no phone
 needed), `xprobe.py` is the probe the input and device checks share, and `gpu-extensions-check.sh` is the extension
