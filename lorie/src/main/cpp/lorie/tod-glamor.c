@@ -743,14 +743,27 @@ PixmapPtr todGlamorCreaRadice(ScreenPtr screen, int width, int height, int depth
     PixmapPtr pixmap;
     TodRadice *r;
 
+    // Not FatalError: a root this big comes from a client (RandR's range is the texture's limit, memory is not), and the
+    // app has every client of this display in its own process - the answer to it is "no", not the end of the desktop.
     pixmap = glamor_create_pixmap(screen, width, height, depth, 0);
-    if (!pixmap || !glamor_get_pixmap_private(pixmap)->fbo)
-        FatalError("tod-glamor: radice %dx%d: immagine di glamor non creata\n", width, height);
-    if (!(r = calloc(1, sizeof(*r))))
-        FatalError("tod-glamor: radice: memoria esaurita\n");
+    if (!pixmap || !glamor_get_pixmap_private(pixmap)->fbo) {
+        log(ERROR, "tod-glamor: radice %dx%d: immagine di glamor non creata", width, height);
+        if (pixmap)
+            screen->DestroyPixmap(pixmap);
+        return NULL;
+    }
+    if (!(r = calloc(1, sizeof(*r)))) {
+        log(ERROR, "tod-glamor: radice: memoria esaurita");
+        screen->DestroyPixmap(pixmap);
+        return NULL;
+    }
     glamor_make_current(glamor_get_screen_private(screen));
-    if (!todNuovaVetrina(&r->v[0], width, height))
-        FatalError("tod-glamor: radice %dx%d: vetrina non utilizzabile\n", width, height);
+    if (!todNuovaVetrina(&r->v[0], width, height)) {
+        log(ERROR, "tod-glamor: radice %dx%d: vetrina non utilizzabile", width, height);
+        free(r);
+        screen->DestroyPixmap(pixmap);
+        return NULL;
+    }
     r->n = 1;
     if (!(e && !strcmp(e, "1"))) {
         if (todNuovaVetrina(&r->v[1], width, height))

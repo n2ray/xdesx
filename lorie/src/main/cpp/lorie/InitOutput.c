@@ -1112,6 +1112,10 @@ static Bool lorieCreateScreenResources(ScreenPtr pScreen) {
     pScreen->devPrivate = todGlamorAttivo()   // tod: con glamor la radice è un AHardwareBuffer in cui disegna la GPU
         ? todGlamorCreaRadice(pScreen, pScreen->width, pScreen->height, pScreen->rootDepth)
         : pScreen->CreatePixmap(pScreen, pScreen->width, pScreen->height, pScreen->rootDepth, CREATE_PIXMAP_USAGE_LORIEBUFFER_BACKED);
+    if (!pScreen->devPrivate) {
+        // False, not FatalError: dix says "failed to create screen resources", todGlamorCreaRadice already said why.
+        return FALSE;
+    }
 
     pvfb->damage = DamageCreate(NULL, NULL, DamageReportNone, TRUE, pScreen, NULL);
     if (!pvfb->damage)
@@ -1215,6 +1219,19 @@ static Bool lorieRRScreenSetSize(ScreenPtr pScreen, CARD16 width, CARD16 height,
 
     SetRootClip(pScreen, ROOT_CLIP_NONE);
 
+    // The new root before the screen is resized: a size that glamor or the vetrine can not have (memory, not the
+    // texture's limit - RandR's range already stops above that) is FALSE here, which the protocol turns into BadMatch
+    // for the client that asked (xrandr --fb), and the screen stays as it was. It used to be a FatalError, and that
+    // took every client of this display down with it: they all live in the app's own process.
+    newPixmap = todGlamorAttivo()   // tod
+        ? todGlamorCreaRadice(pScreen, width, height, pScreen->rootDepth)
+        : pScreen->CreatePixmap(pScreen, width, height, pScreen->rootDepth, CREATE_PIXMAP_USAGE_LORIEBUFFER_BACKED);
+    if (!newPixmap) {
+        log(ERROR, "lorie: la radice %dx%d non si crea: la dimensione resta quella di prima", width, height);
+        SetRootClip(pScreen, ROOT_CLIP_FULL);
+        return FALSE;
+    }
+
     pScreen->root->drawable.width = pvfb->root.width = pScreen->width = width;
     pScreen->root->drawable.height = pvfb->root.height = pScreen->height = height;
     pScreen->mmWidth = ((double) (width)) * 25.4 / monitorResolution;
@@ -1222,9 +1239,6 @@ static Bool lorieRRScreenSetSize(ScreenPtr pScreen, CARD16 width, CARD16 height,
     lorieSyncOutputSize(pScreen);
 
     oldPixmap = pScreen->GetScreenPixmap(pScreen);
-    newPixmap = todGlamorAttivo()   // tod
-        ? todGlamorCreaRadice(pScreen, width, height, pScreen->rootDepth)
-        : pScreen->CreatePixmap(pScreen, width, height, pScreen->rootDepth, CREATE_PIXMAP_USAGE_LORIEBUFFER_BACKED);
     pScreen->SetScreenPixmap(newPixmap);
     if (pvfb->damage) {
         DamageUnregister(pvfb->damage);
@@ -1883,13 +1897,15 @@ void *lorieCreatePixmap(__unused ScreenPtr pScreen, int width, int height, __unu
 
     uint8_t type = usage_hint != CREATE_PIXMAP_USAGE_LORIEBUFFER_BACKED ? LORIEBUFFER_REGULAR : pvfb->root.legacyDrawing ? LORIEBUFFER_FD : LORIEBUFFER_AHARDWAREBUFFER;
     priv->buffer = LorieBuffer_allocate(width, height, AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM, type);
-    *new_fb_pitch = LorieBuffer_description(priv->buffer)->stride * 4;
-
-    LorieBuffer_lock(priv->buffer, &priv->locked);
+    // A window bigger than the GPU or the memory can hold for it: NULL here is BadAlloc for that client, where
+    // reading the buffer it does not have took the whole desktop with it (the size it asks for is the client's).
     if (!priv->buffer) {
         free(priv);
         return NULL;
     }
+    *new_fb_pitch = LorieBuffer_description(priv->buffer)->stride * 4;
+
+    LorieBuffer_lock(priv->buffer, &priv->locked);
 
     return priv;
 }
