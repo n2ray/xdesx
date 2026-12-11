@@ -127,7 +127,9 @@ turnip_icd() {
 # One settings directory per step: the message file has to be this step's own, and VK_LAYER_SETTINGS_PATH
 # names a directory (the layer appends vk_layer_settings.txt) or the file itself.
 vvl_settings() {
-    local step=$1 mode=${2:-sync} d=$out/vvl-$step
+    local step=$1
+    local mode=${2:-sync}
+    local d=$out/vvl-$step
     mkdir -p "$d" || return 1
     {
         echo "# round 126 step $step: $([ "$mode" = core ] && echo 'core validation only' || echo 'core and synchronization validation')"
@@ -145,33 +147,36 @@ vvl_settings() {
 # instance creation; the "Current Enables" line names the features it actually turned on, which is the only
 # proof that synchronization validation is on rather than merely asked for.
 vvl_report() {
-    local step=$1 log=$out/$step.vvl.log active
-    active=0
+    local step=$1
+    local log=$out/$step.vvl.log
+    local active=0
     [ -s "$log" ] && active=$(grep -ac 'Khronos Validation Layer Active' "$log" 2>/dev/null || true)
     {
         echo "=== the validation layer in $step"
         if [ ! -s "$log" ]; then
             echo "  no message file at $log: the layer never ran in this process"
-            return 0
+        else
+            echo "  file        $log ($(stat -c %s "$log") bytes)"
+            echo "  banner      $active 'Khronos Validation Layer Active' line(s)"
+            echo "  enables     $(sed -n 's/.*Current Enables: *//p' "$log" | sort -u | head -2 | tr '\n' ' ')"
+            echo "  disables    $(sed -n 's/.*Current Disables: *//p' "$log" | sort -u | head -2 | tr '\n' ' ')"
+            echo "  messages    $(grep -ac 'Validation Error' "$log" || true) error(s), $(grep -ac 'Validation Warning' "$log" || true) warning(s)"
+            echo
+            echo "=== the VUIDs, by count"
+            grep -ao 'VUID-[A-Za-z0-9_-]*' "$log" 2>/dev/null | sort | uniq -c | sort -rn | head -30
+            echo
+            echo "=== the last 25 messages (no timestamps: the tail is what is nearest the loss)"
+            grep -a '^Validation' "$log" 2>/dev/null | tail -25
+            echo
+            echo "=== the last 40 raw lines"
+            tail -40 "$log" 2>/dev/null
         fi
-        echo "  file        $log ($(stat -c %s "$log") bytes)"
-        echo "  banner      $active 'Khronos Validation Layer Active' line(s)"
-        echo "  enables     $(sed -n 's/.*Current Enables: *//p' "$log" | sort -u | head -2 | tr '\n' ' ')"
-        echo "  disables    $(sed -n 's/.*Current Disables: *//p' "$log" | sort -u | head -2 | tr '\n' ' ')"
-        echo "  messages    $(grep -ac 'Validation Error' "$log" || true) error(s), $(grep -ac 'Validation Warning' "$log" || true) warning(s)"
-        echo
-        echo "=== the VUIDs, by count"
-        grep -ao 'VUID-[A-Za-z0-9_-]*' "$log" 2>/dev/null | sort | uniq -c | sort -rn | head -30
-        echo
-        echo "=== the last 25 messages (no timestamps: the tail is what is nearest the loss)"
-        grep -a '^Validation' "$log" 2>/dev/null | tail -25
-        echo
-        echo "=== the last 40 raw lines"
-        tail -40 "$log" 2>/dev/null
     } >"$out/$step.vvl.txt" 2>&1
     sed 's/^/    /' "$out/$step.vvl.txt" | head -30 | tee -a "$summary"
-    result "$step.vvl" "$([ "$active" -gt 0 ] && echo "$out/$step.vvl.txt" || echo "the layer did not run: no banner in $log")"
-    if [ "$active" = 0 ]; then
+    if [ "$active" -gt 0 ]; then
+        result "$step.vvl" "$out/$step.vvl.txt"
+    else
+        result "$step.vvl" "the layer did not run: no banner in $log"
         result "$step" "NOT REACHED - no validation banner: the layer did not load in the game's process, this step measured nothing"
     fi
 }
@@ -262,31 +267,54 @@ check_run() {
 v_vvl() {
     build_check || { result vvl "STOP - the client did not build"; return 0; }
     vvl_install || { result vvl "STOP - the validation layer is not reachable"; return 0; }
-    local ok=0
+    local ok=0 tries=0 rt dcont rc vuid
     {
         echo "=== the validation chain, on a client that breaks two rules on purpose"
         echo "    (vkCreateBuffer with usage 0 and a sampler with minLod > maxLod: core validation must name both)"
         echo
     } >"$out/vvl.txt"
     # 1. the host loader, Mesa's software driver: this answers for the loader and the layer only.
+    tries=$((tries + 1))
     check_run host-lavapipe "host loader, lavapipe" \
         VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json >>"$out/vvl.txt" 2>&1 && ok=$((ok + 1))
     # 2. the vendor ICD, which is what the game uses.
     vendor_session || true
+    tries=$((tries + 1))
     check_run host-vendor "host loader, the vendor ICD" >>"$out/vvl.txt" 2>&1 && ok=$((ok + 1))
-    # 3. an older loader, in case the container is on one: the layer must load there too.
+    # 3. an older loader, in case a container is on one: the layer must load there too.
     if [ -f "$root/ldr1239/root/usr/lib/aarch64-linux-gnu/libvulkan.so.1" ]; then
+        tries=$((tries + 1))
         check_run ldr1239 "loader 1.3.239, lavapipe" \
             LD_LIBRARY_PATH="$root/ldr1239/root/usr/lib/aarch64-linux-gnu" \
             VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json >>"$out/vvl.txt" 2>&1 && ok=$((ok + 1))
     else
-        echo "ldr1239        not staged: only the host loader was tested" >>"$out/vvl.txt"
+        echo "ldr1239        not staged: that loader was not tested" >>"$out/vvl.txt"
+    fi
+    # 4. inside Steam's own pressure-vessel container. This is the only way to ask about the loader the game
+    # actually gets (1.4.309, which aborts on the host), and it is where VK_LAYER_PATH is rewritten by the
+    # runtime - so it is also the check that the user-path manifest, not the variable, is what makes the layer
+    # reachable in there.
+    rt=$steam_dir/steamapps/common/SteamLinuxRuntime_4-arm64/run
+    if [ -x "$rt" ] && dcont=$(vvl_settings container sync); then
+        tries=$((tries + 1))
+        ( cd "$(dirname "$rt")" && timeout 300 ./run --batch -- env \
+              VK_INSTANCE_LAYERS="$inst_layers" VK_LAYER_SETTINGS_PATH="$dcont" \
+              "$check_bin" ) >"$out/container.txt" 2>&1
+        rc=$?
+        vuid=$(sed -n 's/^messages .*, \([0-9]*\) with a VUID.*/\1/p' "$out/container.txt" | tail -1)
+        printf '%-14s %-38s exit %-3s VUIDs %-3s %s\n' container "inside SteamLinuxRuntime_4, vendor ICD" \
+            "$rc" "${vuid:-?}" "$(sed -n 's/^device  *//p' "$out/container.txt" | head -1)" >>"$out/vvl.txt"
+        printf '%-14s the runtime rewrote: %s\n' "" \
+            "$(sed -n 's/^env  *//p' "$out/container.txt" | head -1 | grep -o 'VK_LAYER_PATH=[^ ]*')" >>"$out/vvl.txt"
+        [ "$rc" = 0 ] && [ "${vuid:-0}" -gt 0 ] && ok=$((ok + 1))
+    else
+        echo "container      no SteamLinuxRuntime_4 entry point at $rt - the container was not tested" >>"$out/vvl.txt"
     fi
     sed 's/^/    /' "$out/vvl.txt" | tee -a "$summary"
-    if [ "$ok" -ge 2 ]; then
-        result vvl "PASS - the layer names a deliberately wrong client on $ok loader/driver pair(s)"
+    if [ "$ok" = "$tries" ]; then
+        result vvl "PASS - the layer names a deliberately wrong client on all $tries chains"
     else
-        result vvl "FAIL - only $ok of 3 chains reported the VUID (see $out/vvl.txt)"
+        result vvl "FAIL - $ok of $tries chains reported the VUID (see $out/vvl.txt)"
     fi
 }
 

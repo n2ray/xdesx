@@ -925,13 +925,20 @@ driver may crash on, which would prove nothing about the layer. Measured on the 
 | host loader 1.4.341, Mesa lavapipe | llvmpipe, api 1.4.335 | exit 0, 2 VUIDs (`VUID-VkBufferCreateInfo-None-09500`, `VUID-VkSamplerCreateInfo-maxLod-01973`) |
 | host loader 1.4.341, the vendor ICD | Adreno 830, api 1.3.284 | exit 0, 2 VUIDs |
 | loader 1.3.239 (Debian bookworm's `libvulkan1`, staged in `~/cbt/r126/ldr1239`), lavapipe | llvmpipe | exit 0, 2 VUIDs |
+| **inside Steam's container**: `SteamLinuxRuntime_4-arm64/run --batch --` + the vendor ICD | Adreno 830, api 1.3.284 | exit 0, 2 VUIDs |
 
-The third row exists because the brief expected Steam's runtime to be on loader 1.3.239. It is not any more: measured
-here, `SteamLinuxRuntime_4-arm64` (steamrt4 4.0.20261110.268882) ships **1.4.309**, the host has 1.4.341, and the
-runtime's own `libc.so.6` is **2.41** with `libstdc++ 6.0.33`, against which this layer's needs (max `GLIBC_2.38`,
-`GLIBCXX_3.4.32`) are satisfied. The older loader was still tested, because it is the one thing about the container we
-cannot ask from here: the runtime's own loader cannot be run on this host (it aborts on a bus error), so the 1.3.239
-row is the closest available statement about an older container.
+The fourth row is the one that matters, and it is worth knowing that it can be asked over SSH at all: the runtime's
+own entry point starts a real pressure-vessel container and runs our client in it, so the container's **1.4.309**
+loader loads this 1.4.341 layer against the **2.41** libc / **6.0.33** libstdc++ of the runtime, the vendor ICD comes
+up inside it, and the manifest on the user path is found - while the same run shows pressure-vessel rewriting
+`VK_LAYER_PATH=/usr/lib/pressure-vessel/overrides/share/vulkan/explicit_layer.d`, i.e. exactly the variable a
+`VK_LAYER_PATH`-based installation would have lost. Running the runtime's `libvulkan.so.1` binary directly on the host
+does not work (it aborts on a bus error), which is why the chain is asked this way.
+
+The brief expected the container's loader to be 1.3.239. It is not any more: `SteamLinuxRuntime_4-arm64` (steamrt4
+4.0.20261110.268882) ships **1.4.309** and the host has 1.4.341. The 1.3.239 row is kept because a machine on an older
+runtime would still be in that state, and the layer's maximum requirement (`GLIBC_2.38`, `GLIBCXX_3.4.32`) is below
+every loader/runtime pair here.
 
 **The desk.** `desk-r126.sh` (installed as `~/cbt/r126/desk.sh`) sources round 120's desk for the machinery it shares
 (DLL swap with hash checks and a trap, Steam restart only when the environment changes, verdicts from the saved log,
