@@ -90,7 +90,7 @@
  }
  static VkResult VKAPI_CALL l_CreateDevice(VkPhysicalDevice p, const VkDeviceCreateInfo *ci,
                                            const VkAllocationCallbacks *ac, VkDevice *out) {
-@@ -609,10 +593,13 @@
+@@ -609,19 +593,22 @@
      for (uint32_t n = 0; n < d->props.memoryTypeCount; n++)
          if (d->props.memoryTypes[n].propertyFlags & HOST)
              d->host_bits |= 1u << n;
@@ -108,15 +108,18 @@
      }
      pthread_mutex_lock(&lock);
      d->next = devices;
-@@ -620,7 +607,7 @@
+     devices = d;
      pthread_mutex_unlock(&lock);
      if (d->active)
-         fprintf(stderr, "DD_PLACED device active backend=%s page=%zu host_bits=%08x\n",
+-        fprintf(stderr, "DD_PLACED device active backend=%s page=%zu host_bits=%08x\n",
 -                d->backend == BACKEND_NATIVE_ALIAS ? "native-alias" : "opaque", page_size(),
+-                d->host_bits);
++        fprintf(stderr, "DD_PLACED device active backend=%s page=%zu host_bits=%08x blob_bits=%08x\n",
 +                d->backend == BACKEND_NATIVE_ALIAS ? "native-alias" : "android-blob", page_size(),
-                 d->host_bits);
++                d->host_bits, d->blob_bits);
      chain_free(&chain);
      dealloc(a, exts);
+     return VK_SUCCESS;
 @@ -703,81 +690,12 @@
  }
  static int image_policy(struct device *d, const VkImageCreateInfo *ci, int *dedicated) {
@@ -254,7 +257,7 @@
      if (d->backend == BACKEND_NATIVE_ALIAS) {
          m->exportable = !!(d->host_bits & (1u << ci->memoryTypeIndex)) &&
                          !has_import(ci->pNext) &&
-@@ -1084,52 +996,21 @@
+@@ -1084,53 +996,30 @@
          pthread_mutex_unlock(&lock);
          return VK_SUCCESS;
      }
@@ -289,20 +292,27 @@
 -        if (r != VK_SUCCESS)
 -            goto failed;
 -        copy.pNext = chain.head;
--    }
--    m->exportable = host && (add || (existing && (existing->handleTypes & OPAQUE)));
--    r = d->AllocateMemory(h, &copy, ac, out);
--    if (r != VK_SUCCESS)
--        goto failed;
 +    VkResult r;
 +    int external = find_chain(ci->pNext,VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO) ||
 +                   has_import(ci->pNext);
-+    if ((d->blob_bits & (1u << ci->memoryTypeIndex)) && !external) {
++    int blob = (d->blob_bits & (1u << ci->memoryTypeIndex)) && !external;
++    /* Which allocations are handed a blob of ours instead of the driver's memory is the first question a device
++     * loss asks - a buffer the GPU cannot reach looks like this and like nothing else. Reported under the same
++     * diagnostics variable the WSI layer's shader rewrites use. */
++    if (blob && getenv("XDESX_GPU_DIAGNOSTICS"))
++        fprintf(stderr, "DD_PLACED blob size=%llu type=%u host=%d\n",
++                (unsigned long long)ci->allocationSize, ci->memoryTypeIndex,
++                !!(d->host_bits & (1u << ci->memoryTypeIndex)));
++    if (blob) {
 +        m->exportable = !!(d->host_bits & (1u << ci->memoryTypeIndex));
 +        r=import_blob(d,ci,ac,m,out);
 +    } else {
 +        r=d->AllocateMemory(h,ci,ac,out);
-+    }
+     }
+-    m->exportable = host && (add || (existing && (existing->handleTypes & OPAQUE)));
+-    r = d->AllocateMemory(h, &copy, ac, out);
+-    if (r != VK_SUCCESS)
+-        goto failed;
 +    if (r!=VK_SUCCESS) {dealloc(a,m); return r;}
      m->h = *out;
      pthread_mutex_lock(&lock);
@@ -310,14 +320,15 @@
      d->memories = m;
      pthread_mutex_unlock(&lock);
 -    chain_free(&chain);
--    return r;
+     return r;
 -failed:
 -    chain_free(&chain);
 -    dealloc(a, m);
-     return r;
+-    return r;
  }
  static VkResult release_map(struct device *d, struct memory *m, int reserve) {
-@@ -1503,7 +1384,7 @@
+     if (m->alias) {
+@@ -1503,7 +1392,7 @@
      m->alias = target;
      m->alias_size = length;
      release_mali_mapping_lock();
@@ -326,7 +337,7 @@
          fprintf(stderr, "DD_PLACED native map size=%zu chunks=%zu alias=%p native=%p\n", length,
                  (length + max_chunk - 1) / max_chunk, target, native);
      return VK_SUCCESS;
-@@ -1591,22 +1472,7 @@
+@@ -1591,22 +1480,7 @@
              *out = p->pPlacedAddress;
          return r;
      }
@@ -350,7 +361,7 @@
      void *native = NULL;
      VkResult r = d->MapMemory(h, m->h, 0, VK_WHOLE_SIZE, 0, &native);
      if (r != VK_SUCCESS)
-@@ -1628,7 +1494,7 @@
+@@ -1628,7 +1502,7 @@
      m->alias = alias;
      m->alias_size = length;
      *out = alias;
@@ -359,7 +370,7 @@
          fprintf(stderr, "DD_PLACED map size=%zu alias=%p native=%p\n", length, alias, native);
      return VK_SUCCESS;
  }
-@@ -1686,10 +1552,25 @@
+@@ -1686,10 +1560,25 @@
  
  static PFN_vkVoidFunction VKAPI_CALL l_GetDeviceProcAddr(VkDevice, const char *);
  static PFN_vkVoidFunction VKAPI_CALL l_GetInstanceProcAddr(VkInstance, const char *);
