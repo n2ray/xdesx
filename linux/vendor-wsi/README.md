@@ -274,3 +274,45 @@ enable phone storage in Linux settings and restart Ubuntu if it is not mounted.
 Copying a profile transfers settings. Games, local Proton tools, DLLs and saves
 stay in their own locations. Close all instances of a single-instance app before
 testing a new selection.
+
+## What differs for the game since it worked, and the two questions that separate it (round 110)
+
+Round 108 left the loss inside the game's own work and named the one thing no probe exercises: the game creates
+**two Vulkan devices in one process** (DXVK render + Unity's Media Foundation D3D11 video-decode device), and the
+placed layer activates on both. Round 110 built the exact list of what differs for this game's process between
+12-10 18:05 (beta.42, the run that worked) and now, by reading the APK history, Steam's own logs and the guest's
+files rather than trusting earlier rounds:
+
+| piece | since 12-10 18:05 | where it lives |
+|---|---|---|
+| Steam client | **unchanged** (version 1796769581, bins Dec 10 15:09) | `Steam/package/`, `logs/bootstrap_log.txt` |
+| DroidDeck-Proton 11-14.2 | **unchanged** (1796021740, Dec 10 17:55) | `compatibilitytools.d/`, its `version` |
+| FEX (bundled in Proton) + FEX rootfs | **unchanged** (`MaxInst: 500`; rootfs `fex-rootfs/Ubuntu_24_04` image-date Aug 12) | `files/share/fex-emu/`, `/usr/share/guestos/fex-mesa` |
+| the four vendor binaries (WSI layer, compute fix, placed layer, ICD) | WSI/compute/ICD **byte-identical** to beta.42 (82110d18 / 11d1afe0 / 3f055315); the placed layer d2251221 → 7df677de is round 105+108's *diagnostics only* (the `DD_PLACED blob` lines and the `XDESX_PLACED_BLOB_TYPES` mask, both inert unless asked) | `~/.local/share/Steam/logs`, the bundle's sha256 |
+| pressure-vessel runtime | **changed 12-10 23:00**: platform 4.0.20261021 → **4.0.20261110**, pressure-vessel 0.20261110.0; the old platform directory survives empty | `SteamLinuxRuntime_4-arm64/VERSIONS.txt` |
+| Burrow | **changed** b15e791 (beta.42) → a619f9e (now), the one code delta in the game's own process | `lorie-app/src/main/jniLibs/burrow.lock` |
+| lorie X server, Mesa | the X server changed (MIT-SHM work, the present revert); Mesa xdesk15→22 is GL-only and never loads in a DXVK process | the tree diff |
+
+So the vendor Vulkan stack is byte-identical to the run that worked, and the only *changed* things in the game's
+path are **Burrow**, the **pressure-vessel runtime**, and the **X server** — of which the X server and Mesa are
+already ruled out (present works, DXVK never opens libgallium). Ranked by what fits "a userspace-decided device loss
+that only the real game triggers" (no kgsl fault in logcat, so the driver's own code gave up, not the kernel):
+
+1. **The Media Foundation second device sharing the placed layer.** The game is the only client with two Vulkan
+   devices in one process; both activate the placed layer, both can place-map into the same <4 GB region. The loss
+   is silent corruption or a cross-device sync the kernel never faults on — exactly this shape. `desk.sh mfoff`
+   (`WINEDLLOVERRIDES=mfplat,mfreadwrite,mferror=d`) removes the second device and counts how many `DD_PLACED device
+   active` lines remain.
+2. **The 23:00 pressure-vessel update.** The only thing that changed inside the container between the run that worked
+   and every run since. Round 107's probes pass inside the container, but they are one device, no shaders. `desk.sh
+   nopv` runs the same Proton with no container *and* the placed layer kept (round 108's nopv had none, so it
+   re-measured the old map failure, not the container).
+3. **Burrow.** Can't be A/B'd without an install; round 106 measured the dma-buf path correct, but it is the only
+   changed code in the process. If `mfoff` and `nopv` both still lose, Burrow is what is left.
+4. The device-local blob (type 1) is **measured false as the whole cause** — round 108's `0x10` run painted 100 % and
+   still lost — but it does change the first frame (0 % paint on 0x12, 100 % on 0x10).
+
+`~/cbt/r110/desk.sh all` runs `facts game mfoff nopv fossiloff` in one pass (~10 min, no prompts), each game step
+judged LOST/ALIVE *and* by the title screen's non-black share, and each records how many Vulkan devices the process
+made and every placed map a variant layer logs (a two-device collision shows as two maps at the same alias). A clear
+verdict from `mfoff` or `nopv` is the fix's layer; without one, Burrow is the only remaining changed component.
