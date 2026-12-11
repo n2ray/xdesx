@@ -1002,6 +1002,54 @@ per-executable drirc entry could never cover.
 The export stays until ANGLE gates the feature on `!isMesa` (issue 431097618); then it is one line to delete, and
 nothing else depends on it.
 
+## "Program link or binary loading failed with no info log": a binary from the other driver (round 98, xdesk19)
+
+Steam's own window is black in a vendor session (beta.51, xdesk18), and its GPU process log carries ten lines of
+
+```
+ProgramGL.cpp:670 (checkLinkStatus): Program link or binary loading failed with no info log.
+```
+
+They are not link failures, and they are not the black window. Both facts are in the logs of the runs already made.
+
+**Which layer leaves an empty info log.** `ProgramGL::checkLinkStatus` (ANGLE at `5d4df51d1d7d`, the commit Steam's
+webhelper reports) logs the info log it read when `GL_INFO_LOG_LENGTH > 1`, and this line when it is empty; a failed
+`glLinkProgram` in Mesa always writes one — the same log's other variant, 1640 of them in one Turnip session on
+10 December, is *"…failed: error: overlapping component is assigned to fragment shader outputs `_usk_FragColor` and
+`_ufsSecondaryColorOut`"*, i.e. the `explicitFragmentLocations` bug above, reported with Mesa's own text. An empty log
+comes from the other caller of that check: `glProgramBinary`. Mesa refuses a program binary whenever the header's
+blake3 does not match the current driver key (`_mesa_program_binary`, `src/mesa/main/program_binary.c`) — and for zink
+that key is hashed from the Vulkan `pipelineCacheUUID`, the driver's driconf block and its compiler workarounds
+(`zink_screen.c`, `screen->disk_cache`). Turnip's `pipelineCacheUUID` is not the proprietary driver's, so a binary
+serialized under one can never load under the other; the refusal sets `GL_LINK_STATUS` false and writes nothing.
+
+**Why the cache holds the other driver's binaries.** ANGLE's program cache is keyed on ANGLE's own hash of the shader
+sources and its version, not on the GPU, and it lives in Steam's `--cachedir` (`config/htmlcache`), which survives a
+driver change. In the vendor run of 11 December 06:52 there are 30 refusals in two startup bursts; in the Turnip run
+of 10 December 22:58 there are 28. Both directions, one cache.
+
+**Why it is not the black window.** `Program::loadBinary` initialises its result to `egl::CacheGetResult::Rejected`
+and only `ProgramGL::load`'s success path overwrites it, so a refused binary puts the front-end back on the path that
+links from the sources (`returning to the caller results in link happening using the original shader sources`, its own
+comment). A refusal costs a link, not a program — and the same lines are in Turnip sessions, where Steam draws. The
+step that measures this end to end is `desk.sh nobin` (ANGLE's `disableProgramBinary`).
+
+**What is left, and where to look next.** The vendor and Turnip GPU reports of two consecutive runs differ in exactly
+one ANGLE feature — `flushOnFramebufferChange`, `disabled` under Turnip and `enabled` here — because a vendor session
+exports it (`xdesx-gpu-env`; its comment says a vendor session needs it for stale framebuffer contents). Upstream turns
+that feature on for Apple + 9th-gen Intel only (`IsApple() && Has9thGenIntelGPU`), and what it does is a `glFlush` on
+every framebuffer binding change (`StateManagerGL::bindFramebuffer`). Everything else ANGLE reports is identical
+between the two runs: the extension string, `Max. MSAA samples`, `emulatePixelLocalStorage` on and the three
+framebuffer-fetch/pixel-local-storage support flags off in both, and every GpuMemoryBuffer format "Software only" in
+both — so there is no evidence here that the vendor zink path claims a capability it cannot do. `~/cbt/r98/desk.sh`
+(the desktop's terminal) settles it in four restarts, printing one `RESULT` line per step: `ab` (that export off),
+`nobin` (no program binaries), `clean` (the caches moved aside), `cefsoft` (CEF's CPU path, the control).
+
+**xdesk19** is this series with the refusal made speakable: `program-binary-says-why` writes the reason into the
+program's info log, so the next occurrence reads `Program link or binary loading failed: the program binary was
+serialized by a different driver or Mesa build and cannot be loaded` instead of a line that names neither the driver
+nor the cache. Nothing in Mesa's behaviour changes; `needs xdesk-core bump` for `MESA_ID`/`MESA_URL`/`MESA_SHA`.
+
 ## The render node zink cannot name: a Turnip session's GL (round 26, xdesk6)
 
 A Turnip session's check (beta.22, xdesk5: `scratchpad/zc26/b21.txt`) failed a) and d) where beta.18's had passed a):
