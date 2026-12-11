@@ -517,7 +517,8 @@ static void lorieIncrReceiveChunk(PropertyPtr prop) {
 static void lorieIncrReceiveStart(Atom property) {
     Atom target = clipboardRequested;
 
-    lorieIncrReceiveFree();
+    lorieIncrReceiveFree();             /* clears clipboardRequested too, and the chunks are matched by it */
+    clipboardRequested = target;
     incrReceive.property = property;
     incrReceive.target = target;
     lorieDeleteProperty(property);
