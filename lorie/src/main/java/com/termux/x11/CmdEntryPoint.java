@@ -251,7 +251,7 @@ public class CmdEntryPoint extends ICmdEntryInterface.Stub {
 
     /** The desktop's sound (AudioSocket): PulseAudio's socket in Termux's private directory, which the app cannot reach. */
     @Override public ParcelFileDescriptor getAudioConnection() {
-        String path = System.getenv("XDESX_AUDIO_SOCKET");
+        String path = System.getenv("XDESK_AUDIO_SOCKET");
         if (path == null) return null;
         try {
             return AudioSocket.open(path);

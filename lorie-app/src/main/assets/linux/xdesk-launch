@@ -40,7 +40,7 @@ case "$1" in
     id=$2 f=$D/$2.req
     { IFS= read -r sid; IFS= read -r term; IFS= read -r dir; IFS= read -r cmd; IFS= read -r desktop_id || desktop_id=; IFS= read -r mode || mode=; IFS= read -r size || size=; IFS= read -r wmclass || wmclass=; } <"$f"
     rm -f "$f"
-    if [ "${XDESX_SHARED_X:-0}" != 1 ]; then
+    if [ "${XDESK_SHARED_X:-0}" != 1 ]; then
         [ -r /tmp/xdesk-env ] && . /tmp/xdesk-env
         p=$(pgrep -o -x xfce4-session 2>/dev/null)
         [ -n "$p" ] || p=$(pgrep -o -x xfwm4 2>/dev/null)
@@ -56,7 +56,7 @@ case "$1" in
     else
         set -- sh -c "exec $cmd"
     fi
-    if [ "${XDESX_SHARED_X:-0}" = 1 ]; then
+    if [ "${XDESK_SHARED_X:-0}" = 1 ]; then
         # On Adreno, Turnip's tiled path can leave stale regions in Blender and in
         # SolidCraft behind its file chooser. Keep hardware rendering in sysmem mode.
         case "$cmd" in
@@ -71,7 +71,7 @@ case "$1" in
                 export GTK_IM_MODULE=xdesx GTK_IM_MODULE_FILE=/usr/local/bin/xdesx-immodules.cache ;;
         esac
     fi
-    if [ "${XDESX_SHARED_X:-0}" = 1 ] && [ -n "$desktop_id" ] && [ -x /usr/local/bin/xdesx-run ]; then
+    if [ "${XDESK_SHARED_X:-0}" = 1 ] && [ -n "$desktop_id" ] && [ -x /usr/local/bin/xdesx-run ]; then
         if [ "$mode" = edit-profile ]; then
             set -- /usr/local/bin/xdesx-profiles "desktop:$desktop_id"
         else
@@ -87,8 +87,8 @@ case "$1" in
                 rm -f "$D/$id.check"
                 set -- /usr/local/bin/xdesx-size-launch run "$desktop_id" "$size" "$@"
             fi
-            export XDESX_DESKTOP_APP="$desktop_id"
-            set -- sh -c 'export XDESX_APP_SESSION=$$; exec "$@"' sh "$@"
+            export XDESK_DESKTOP_APP="$desktop_id"
+            set -- sh -c 'export XDESK_APP_SESSION=$$; exec "$@"' sh "$@"
         fi
     fi
     setsid "$@" </dev/null >"$D/$id.log" 2>&1 &

@@ -35,7 +35,7 @@
 | 类型 | 设备 | 现在 | key 归属 |
 |---|---|---|---|
 | 内部 | 手机（只有一个，总是已连接，不能断开） | 有 | `a:` |
-| Linux（本地） | 每个环境一个：`linux:termux`（Termux 本身，X 服务器也在这里。**和别的设备一样，只在「添加设备 › Linux」里由用户添加**（用户 2026-11-15 定）：第一次装 xdesx 只有手机自己的安卓应用，不主动推荐 Termux。加的时候顺便要 Termux 的权限、读一次它的状态；还没装 xdesx 时，Termux 标签和添加页都有「在 Termux 里安装 xdesx」：复制安装命令、打开 Termux，让用户粘贴（xdesx 自己装不了：新的 Termux 不接受别的应用发来的命令，要先打开 `allow-external-apps`，这个安全开关只由用户决定，安装脚本会先说明再问 y/N，不会自己打开）。升级上来的老用户（xdesx 回答过）自动算已添加。加 proot / chroot 环境会顺带加上 Termux。移除这个设备只是隐藏：Linux 设备和收藏、Dock、「上一个」里的 Linux 条目不显示（正在屏上的那一个例外），加回来就恢复。手机上删了 Termux 或重装了它（按 Termux 的 `firstInstallTime` 认，`Devices.forgetGoneTermux`）：xdesx 弹窗告诉用户（之前加过的话），清掉记下的 Termux 的一切：环境、会话、加过的设备、隐藏项、Linux 的收藏和最近使用、程序列表缓存（`linux-apps.tsv`），并移除这个设备，要用就重新添加），以及用户在「添加设备 › Linux」里加进来的 proot / chroot 环境（`linux:<环境名>`，和 `xdesx` 的 SCOPE 同名）。有哪些环境由 `xdesx envs` 报告 | 有（`xdesx setup` 找出的 proot；`xdesx add` 加的 chroot，`--root`/`--launch` 写它的 `NAME.root`/`NAME.launch`） | `l:a:SCOPE/ID` 按 SCOPE；`l:w:` 窗口按它所在的环境（`LinuxSource.scopeOf`，见 §2「一个 X 服务器」），认不出的归正在跑整个桌面的那个环境，否则归 Termux；`t:<会话>` 归会话所在的环境（`xdesx envs` 的第 4 列；老版本 xdesx 没有这个命令时按名字：`termux-*` 归 Termux，其他各自一个） |
+| Linux（本地） | 每个环境一个：`linux:termux`（Termux 本身，X 服务器也在这里。**和别的设备一样，只在「添加设备 › Linux」里由用户添加**（用户 2026-11-15 定）：第一次装 xdesx 只有手机自己的安卓应用，不主动推荐 Termux。加的时候顺便要 Termux 的权限、读一次它的状态；还没装 xdesx 时，Termux 标签和添加页都有「在 Termux 里安装 xdesk」：复制安装命令、打开 Termux，让用户粘贴（xdesx 自己装不了：新的 Termux 不接受别的应用发来的命令，要先打开 `allow-external-apps`，这个安全开关只由用户决定，安装脚本会先说明再问 y/N，不会自己打开）。升级上来的老用户（xdesx 回答过）自动算已添加。加 proot / chroot 环境会顺带加上 Termux。移除这个设备只是隐藏：Linux 设备和收藏、Dock、「上一个」里的 Linux 条目不显示（正在屏上的那一个例外），加回来就恢复。手机上删了 Termux 或重装了它（按 Termux 的 `firstInstallTime` 认，`Devices.forgetGoneTermux`）：xdesx 弹窗告诉用户（之前加过的话），清掉记下的 Termux 的一切：环境、会话、加过的设备、隐藏项、Linux 的收藏和最近使用、程序列表缓存（`linux-apps.tsv`），并移除这个设备，要用就重新添加），以及用户在「添加设备 › Linux」里加进来的 proot / chroot 环境（`linux:<环境名>`，和 `xdesx` 的 SCOPE 同名）。有哪些环境由 `xdesk envs` 报告 | 有（`xdesk setup` 找出的 proot；`xdesk add` 加的 chroot，`--root`/`--launch` 写它的 `NAME.root`/`NAME.launch`） | `l:a:SCOPE/ID` 按 SCOPE；`l:w:` 窗口按它所在的环境（`LinuxSource.scopeOf`，见 §2「一个 X 服务器」），认不出的归正在跑整个桌面的那个环境，否则归 Termux；`t:<会话>` 归会话所在的环境（`xdesk envs` 的第 4 列；老版本 xdesx 没有这个命令时按名字：`termux-*` 归 Termux，其他各自一个） |
 | Mac | 每台配对过的 Mac（Sill） | 有 | `m:<mac>:…` |
 | Windows | 以后（Moonlight，见 WINDOWS.md、issue #8） | 「添加设备」里显示「即将支持」，不能点 | — |
 | Linux 电脑 | 以后（整个桌面走 Moonlight，单个应用走 xdesx 自己的 X：ssh 转发 X / xpra，见 LINUX-PC.md、issue #9） | 还没有入口 | — |
@@ -43,7 +43,7 @@
 
 决定：XFCE 不是单独的设备，而是某个 Linux 环境的**桌面会话**（Termux 的 `termux-xfce`、proot 的 `proot-ubuntu-xfce`），显示在那个设备标签的最上面（「整个桌面」）。
 
-**环境**（`xdesx envs`，一行一个，Tab 分隔：名字、种类 `termux`/`proot`/`chroot`/`other`、`apps` 或 `-`、它的会话用 `/` 连起来）：Termux 排第一，名字是 `termux`，`termux-*` 的会话和所有"在 Termux 里直接跑"的会话（脚本里没有 proot/chroot，也没有 `.root`/`.launch` 文件）都归它；其他每个会话是一个环境，名字就是会话名。应用目录本来就按 SCOPE 分（`xdesx apps` 的 `SCOPE/ID`，SCOPE = `termux` 或有自己根目录的会话名），所以每个设备的列表就是那个环境里装的程序。`apps` 一列是 `-` 的环境（chroot 没写 `NAME.root` 和 `NAME.launch`）只有「整个桌面」。已知的小问题：同一个 proot 发行版有两个会话（xfce 和 lxqt）时是两个环境，应用列表相同。
+**环境**（`xdesk envs`，一行一个，Tab 分隔：名字、种类 `termux`/`proot`/`chroot`/`other`、`apps` 或 `-`、它的会话用 `/` 连起来）：Termux 排第一，名字是 `termux`，`termux-*` 的会话和所有"在 Termux 里直接跑"的会话（脚本里没有 proot/chroot，也没有 `.root`/`.launch` 文件）都归它；其他每个会话是一个环境，名字就是会话名。应用目录本来就按 SCOPE 分（`xdesk apps` 的 `SCOPE/ID`，SCOPE = `termux` 或有自己根目录的会话名），所以每个设备的列表就是那个环境里装的程序。`apps` 一列是 `-` 的环境（chroot 没写 `NAME.root` 和 `NAME.launch`）只有「整个桌面」。已知的小问题：同一个 proot 发行版有两个会话（xfce 和 lxqt）时是两个环境，应用列表相同。
 
 ## 2. 状态和转换
 
@@ -73,36 +73,36 @@
 
 - **正在运行** = 这个环境的整个桌面是当前会话，或者它有程序的窗口开着。只起了轻量 X、上面没有它的东西时仍是"未运行"，备注写「X 服务器在运行」。
 - **没有连接/断开按钮。** 应用列表总是显示（`Devices.listsCatalog`），收藏里的 Linux 项不变暗（`Devices.offline`）。
-- **停止**：X 在跑时，每个 Linux 设备的设备栏和设置页里都有「停止」（`Devices.stop` → `XdesxActivity.confirmStop` → `xdesx stop`）。X 是所有环境共用的，所以停止的是全部：X、桌面、所有环境的程序。只有轻量 X、没有窗口开着时直接停；有窗口或整个桌面在跑时先确认（写明几个窗口）。
+- **停止**：X 在跑时，每个 Linux 设备的设备栏和设置页里都有「停止」（`Devices.stop` → `XdesxActivity.confirmStop` → `xdesk stop`）。X 是所有环境共用的，所以停止的是全部：X、桌面、所有环境的程序。只有轻量 X、没有窗口开着时直接停；有窗口或整个桌面在跑时先确认（写明几个窗口）。
 
 #### 每个动作怎么走
 
 | 动作 | 没有 X 在跑 | 轻量 X 在跑（任何环境的 `NAME+apps`） | 某个环境的整个桌面在跑 |
 |---|---|---|---|
-| 点一个应用 | `needDesktop`：先重新读一次 `xdesx status`（启动台不读它，上次读的可能过时），确实没东西在跑就 `xdesx start <这个环境的会话>+apps`（X、xfwm4；Termux 自己的会话还带 xfsettingsd，容器的不带，没有面板和桌面），等 X 连上再 `xdesx launch SCOPE/ID`，窗口先最大化再全屏（无边框、铺满外接屏，应用自己的标签栏工具栏还在） | 直接 `xdesx launch` 到这个 X 里，成为屏上的内容。X 没放在屏上（屏上是安卓应用）就先接回（`reattach`） | 同左：在那个桌面里打开并成为内容，**不切换会话**，不管应用属于哪个环境 |
-| 整个桌面 | `xdesx start NAME` | `xdesx switch NAME`，不问：X 和已开的程序留着（见下面 D-Bus），桌面起在它们周围 | 是它自己：回到它。是别的：先确认「切换桌面」，再 `xdesx switch NAME`（原来的桌面和它的程序结束） |
+| 点一个应用 | `needDesktop`：先重新读一次 `xdesk status`（启动台不读它，上次读的可能过时），确实没东西在跑就 `xdesk start <这个环境的会话>+apps`（X、xfwm4；Termux 自己的会话还带 xfsettingsd，容器的不带，没有面板和桌面），等 X 连上再 `xdesk launch SCOPE/ID`，窗口先最大化再全屏（无边框、铺满外接屏，应用自己的标签栏工具栏还在） | 直接 `xdesk launch` 到这个 X 里，成为屏上的内容。X 没放在屏上（屏上是安卓应用）就先接回（`reattach`） | 同左：在那个桌面里打开并成为内容，**不切换会话**，不管应用属于哪个环境 |
+| 整个桌面 | `xdesk start NAME` | `xdesk switch NAME`，不问：X 和已开的程序留着（见下面 D-Bus），桌面起在它们周围 | 是它自己：回到它。是别的：先确认「切换桌面」，再 `xdesk switch NAME`（原来的桌面和它的程序结束） |
 | 停止 | —（没有按钮） | 没窗口直接停，有窗口先确认 | 先确认 |
 | 最后一个应用窗口关了 | — | 内容消失（`LinuxSource` → `contentGone`）：回到上一个内容（Dock 里第二位），没有上一个就回主屏（启动台，`updateHome` 的 `idleX`；MACMENU.md §8，所有内容统一，见 DISPLAY.md 原则 8）；X 留着，下一个应用秒开 | 内容消失同上（`contentGone`）；没有上一个时那个桌面就是屏上的东西——主屏不盖运行中的整个桌面 |
 
 - **哪个会话的 `+apps`**（`Devices.appsSession`，和命令行的 `apps_session_for` 一致）：应用所在环境的默认会话，否则它的第一个会话；Termux 一个会话都没有时是 `termux+apps`（不需要会话，直接用 Termux 的 xfwm4）。会话不是 XFCE 的（没有 `startxfce4`）也不会退回整个桌面：改用 Termux 的 xfwm4；Termux 里也没有窗口管理器就报错。
-- **`xdesx launch` 自己保证有 X 和窗口管理器**：没有会话在跑时它先起那个环境的 `+apps`（从命令行直接用、或者会话在 X 下面自己退了的情况）。
+- **`xdesk launch` 自己保证有 X 和窗口管理器**：没有会话在跑时它先起那个环境的 `+apps`（从命令行直接用、或者会话在 X 下面自己退了的情况）。
 - **X 窗口已放上屏但没连上**时点应用：有会话在跑就补一个连接超时，没有就照常起轻量 X（它自带超时）；超时后内容报失败，不会一直等。
 
 #### 内置 Linux：自己的 X，和 Termux 的并存（2026-11-22）
 
 内置 Linux（`linux:builtin`，`BuiltinLinux`）不是 xdesx 的环境：它有自己的 X 服务器（App 自己起，`:1`，socket 在它的 `/tmp` 里），和 Termux 的 X 同时跑。
 - **xdesx 的窗口记住所有 X，显示其中一个**（`XServers`）：第二个 X 不再被回「already has an active X server connection」。新起的 X 直接显示，另一个继续跑；切换时先取新 X 的 socket、核对，再在视图里一次换掉，失败就留在原来那个。显示中的 X 退出时，换到还在的另一个。用户最后选的那个，重连时优先。声音跟着显示的 X 走。
-- **它是一个设备**（Linux 设备里排第一）：「整个桌面」（键 `t:@builtin`，xdesx 的会话名不会有 @）、它的 X 在显示时的窗口、它的程序。程序直接从它的文件读（`BuiltinApps`：.desktop、PNG 图标、系统语言；SVG 图标用字母），键是 `l:a:builtin/ID`。打开程序走它的 X 服务器（`XWindows` 内置模式：App 给的命令在容器里跑 `xdesx-launch`，带桌面的环境变量和 D-Bus）。
+- **它是一个设备**（Linux 设备里排第一）：「整个桌面」（键 `t:@builtin`，xdesx 的会话名不会有 @）、它的 X 在显示时的窗口、它的程序。程序直接从它的文件读（`BuiltinApps`：.desktop、PNG 图标、系统语言；SVG 图标用字母），键是 `l:a:builtin/ID`。打开程序走它的 X 服务器（`XWindows` 内置模式：App 给的命令在容器里跑 `xdesk-launch`，带桌面的环境变量和 D-Bus）。
 - **每个环境的程序开在自己的 X 上**：`needDesktop` 按键的设备选 X，显示的不是就切过去，没在跑就启动（内置 Linux 起整个桌面，没有「只开应用」这一档：`BuiltinLinux` 一个系统只有一个会话；Termux 起它的 `+apps`）。「整个桌面」的运行点按有没有 `xfce4-panel` 判断。内置 Linux 的停止只停它自己，先问。
 
 #### 一个 X 服务器（Termux 这边的硬约束）
 
-Termux 的所有环境共用 **一个 X 服务器（`:9`；`XDESX_DISPLAY` 可改）**，由 Termux 里的 `xdesx` 启动。它和官方 Termux:X11、用户自己的 `startx.sh` 用的 `:1` 分开；只有 xdesx 确认 `:9` 上是自己起的 `xdesx-x11` 时才往这个 X 上写设置。
+Termux 的所有环境共用 **一个 X 服务器（`:9`；`XDESK_DISPLAY` 可改）**，由 Termux 里的 `xdesx` 启动。它和官方 Termux:X11、用户自己的 `startx.sh` 用的 `:1` 分开；只有 xdesx 确认 `:9` 上是自己起的 `xdesk-x11` 时才往这个 X 上写设置。
 
-- **只有应用时可以混着跑**：proot / chroot 里的程序只是这个 X 的普通客户端。`xdesx launch SCOPE/ID` 对 proot 是 `proot-distro login <发行版> --shared-tmp -- env DISPLAY=:9 … sh -c CMD`（`/tmp` 共享，所以够得着 X 的 socket；X 以 `-ac` 启动，只开 `/tmp/.X11-unix` 下的文件 socket，不监听 TCP，也不开任何应用都能连的抽象 socket），对 chroot 是用户写的 `NAME.launch`。窗口管理器是当前会话的那一个（哪个环境的都行），它管所有窗口；容器的 `+apps` 只起 `xfwm4`，不起 Termux 的 `xfsettingsd`，Termux 自己的 `+apps` 照旧带它。
-- **整个桌面同一时间只能有一个**：会话只有一个（`xdesx status` 的 `Session:`）。`runningSession` 就是这一个会话的名字（`NAME` 或 `NAME+apps`），和设备无关；`desktopName` 是 xdesx 自己放上屏的那个。`NAME+apps` 只是"程序跑在什么上面"：不进最近使用，Dock 和启动台「正在运行」里没有它（`currentKey` 对它返回 null，`SwitcherOverlay` 也过滤），设备状态也不把它当成"正在运行"。
+- **只有应用时可以混着跑**：proot / chroot 里的程序只是这个 X 的普通客户端。`xdesk launch SCOPE/ID` 对 proot 是 `proot-distro login <发行版> --shared-tmp -- env DISPLAY=:9 … sh -c CMD`（`/tmp` 共享，所以够得着 X 的 socket；X 以 `-ac` 启动，只开 `/tmp/.X11-unix` 下的文件 socket，不监听 TCP，也不开任何应用都能连的抽象 socket），对 chroot 是用户写的 `NAME.launch`。窗口管理器是当前会话的那一个（哪个环境的都行），它管所有窗口；容器的 `+apps` 只起 `xfwm4`，不起 Termux 的 `xfsettingsd`，Termux 自己的 `+apps` 照旧带它。
+- **整个桌面同一时间只能有一个**：会话只有一个（`xdesk status` 的 `Session:`）。`runningSession` 就是这一个会话的名字（`NAME` 或 `NAME+apps`），和设备无关；`desktopName` 是 xdesx 自己放上屏的那个。`NAME+apps` 只是"程序跑在什么上面"：不进最近使用，Dock 和启动台「正在运行」里没有它（`currentKey` 对它返回 null，`SwitcherOverlay` 也过滤），设备状态也不把它当成"正在运行"。
 - **窗口归哪个环境**（`LinuxSource.windowScopes`）：窗口自己不说它的程序跑在哪。按顺序：xdesx 启动程序时给的启动令牌（`DESKTOP_STARTUP_ID=xdesx-<SCOPE>--…`，GTK 程序会把它写到第一个窗口上，xdesx 重启后仍认得）；和这次启动配上的窗口（按令牌、WM_CLASS、进程树）；同一个进程（`_NET_WM_PID` 或 X 连接的对端 pid；proot、chroot 都没有 pid 命名空间）的其他窗口。知道环境的窗口只会配给那个环境的程序（两个环境都装了 Firefox 时不会串）。不知道的（从桌面面板或终端里启动的）先按正在跑整个桌面的环境找，再按 Termux，最后随便哪个。
-- **D-Bus**：Termux 的 `+apps` 会话不用 `dbus-run-session`（它的总线随会话结束，`xdesx switch` 到整个桌面时所有 GTK 程序会跟着退出：GLib 在会话总线断开时退出），而是用 xdesx 自己起的一条总线（`$RUN/bus.*`，活到最后一个会话、最后一个 xdesx 起的程序结束，或 `xdesx stop`）。之后起的整个桌面有它自己的总线，先开的程序留在原来那条上。proot 的 `+apps` 会话没有这个处理（见 §8）。
+- **D-Bus**：Termux 的 `+apps` 会话不用 `dbus-run-session`（它的总线随会话结束，`xdesk switch` 到整个桌面时所有 GTK 程序会跟着退出：GLib 在会话总线断开时退出），而是用 xdesx 自己起的一条总线（`$RUN/bus.*`，活到最后一个会话、最后一个 xdesx 起的程序结束，或 `xdesk stop`）。之后起的整个桌面有它自己的总线，先开的程序留在原来那条上。proot 的 `+apps` 会话没有这个处理（见 §8）。
 
 ## 3. 交换台：一个东西，几处显示
 
@@ -210,7 +210,7 @@ xdesx                 [触摸板] [键鼠在外屏] [声音] [设置]
       → 第一层，电脑的种类（用户 2026-11-22 定）：Linux / Mac
           Linux → 第二层：Termux（原生、proot、chroot） / 内置 Linux
               Termux     → 「xdesx 命令知道的环境」：Termux 本身（始终是设备）；其他每个环境一行，点一下添加，再点一下移除
-                           下面是让 xdesx 知道更多环境的步骤：没装 Termux 去下载；`xdesx setup`（找 proot）、`xdesx add NAME 'CMD'`（chroot），可复制命令；「重新读取」
+                           下面是让 xdesx 知道更多环境的步骤：没装 Termux 去下载；`xdesk setup`（找 proot）、`xdesk add NAME 'CMD'`（chroot），可复制命令；「重新读取」
               内置 Linux → 只有安装（BuiltinLinuxPage.add）：下载或用已有的镜像、解压，显示进度；装好后显示「已添加」
                            和「打开它的设备页」。启动 / 停止、GPU、空间、日志、重置、删除都在设备列表里它的页面（BuiltinLinuxPage.manage）
           Mac   → 第二层：Sill 连接 / 共享桌面
@@ -230,7 +230,7 @@ xdesx                 [触摸板] [键鼠在外屏] [声音] [设置]
 - 设备页面：Linux 显示状态、「停止」（X 在跑时）、桌面会话、键盘（开关「实体键盘用手机输入法打字」，下面写着 X 这边现在有没有输入法在运行，见 `INPUT.md` §5.2 第 4 条）、「移除这个设备」；Mac 的设备页面顶部是「快速画质」（清晰 / 平衡 / 流畅三档一键切换，改动的是 Mac 的设置、对所有设备生效，见 SALL-SYNC.md），下面接着状态和「画面和声音」（直接进 MacStreamSettings）、MacSettings（适应屏幕、Mac 键盘、实体键盘用手机输入法、移除）。Mac 条目卡片（ItemCard）里也有「快速画质」和「画面和声音」两行。
 - Mac 的协议和配对代码不动，只是把入口挪到这里（`MacSettings.add`）。
 
-## 6. 存储（SharedPreferences `xdesx_devices`）
+## 6. 存储（SharedPreferences `xdesk_devices`）
 
 | key | 内容 |
 |---|---|
@@ -240,7 +240,7 @@ xdesx                 [触摸板] [键鼠在外屏] [声音] [设置]
 | `off` | 用户断开的 Mac 的设备 id，一行一个（启动器、切换器打开时不自动连） |
 | `linux` | 添加成设备的 Linux 环境名，一行一个（Termux 不在里面，它总是设备） |
 | `linux_phone_ime` | 实体键盘用手机输入法打字的 Linux 环境名，一行一个（Termux 也可以在里面）。输入法是共用的那个 X 服务器上的，开关是每个设备自己的：按屏上的东西属于哪个设备来看 |
-| `envs` | `xdesx envs` 上次的输出（启动器在 Termux 回话前就能列出设备） |
+| `envs` | `xdesk envs` 上次的输出（启动器在 Termux 回话前就能列出设备） |
 | `board_tab` | 交换台上次选的标签，两块屏共用：`run`、`fav`、`phone` 或设备 id。取代原来的 `tab`（手机）和 `switcher_tab`（启动台）：没有 `board_tab` 时读旧的 `tab`，第一次写入时把两个旧的删掉 |
 
 收藏仍是 XdesxActivity 的 `dock`，最近使用仍是 `recents`，会话列表仍是 `sessions`。
@@ -255,6 +255,6 @@ xdesx                 [触摸板] [键鼠在外屏] [声音] [设置]
 
 - Windows（Moonlight，WINDOWS.md）、Linux 电脑（LINUX-PC.md）、其他 Android 设备：各写一个 `ContentSource` 和一个设备类型，实现 §2 那一行，加进「添加设备」。
 - Linux 多个 X 服务器（第二期无根模式之后）：那时每个环境可以单独停止，也可以同时有两个整个桌面。
-- 轻量 X 空闲一段时间后自动停（建议，未实现）：最后一个窗口关了以后 X、xfwm4、xfsettingsd、PulseAudio 一直留着，空闲时几乎不占 CPU，占一些内存。可以在 `updateHome` 的 `idleX` 成立 N 分钟（比如 10 分钟，期间没有 Linux 窗口、没有新的启动）后跑 `xdesx stop`；代价是下一次点应用又要等 X 起来。要先在真机上看空闲 X 的内存再决定，默认应该关着。
+- 轻量 X 空闲一段时间后自动停（建议，未实现）：最后一个窗口关了以后 X、xfwm4、xfsettingsd、PulseAudio 一直留着，空闲时几乎不占 CPU，占一些内存。可以在 `updateHome` 的 `idleX` 成立 N 分钟（比如 10 分钟，期间没有 Linux 窗口、没有新的启动）后跑 `xdesk stop`；代价是下一次点应用又要等 X 起来。要先在真机上看空闲 X 的内存再决定，默认应该关着。
 - proot 环境的 `+apps` 会话用的是它自己的 `dbus-launch` 总线，会话被换掉（切到别的环境的整个桌面）时，那个环境里先开的 GTK 程序可能跟着退出。要修就给每个环境一条不随会话结束的总线，需要有 proot 环境的机器来试。
 - 收藏标签里拖动排序。

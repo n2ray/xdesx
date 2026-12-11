@@ -41,17 +41,17 @@ jobs:
         cc -std=c11 -Wall -Wextra -Werror -O2 tools/xdesx/accessible-caret.c $(pkg-config --cflags --libs atspi-2 x11 gobject-2.0) -o xdesx-accessible-caret
         cc -std=gnu11 -Wall -O2 linux/profile-ui/main.c $(pkg-config --cflags --libs gtk+-3.0 gio-unix-2.0) -o xdesx-profiles
         # The phone's cameras as V4L2 devices (no libraries: Burrow is what makes the nodes, this answers V4L2)
-        cc -std=gnu11 -Wall -Wextra -Werror -O2 linux/camera/xdesx-camera.c -o xdesx-camera
+        cc -std=gnu11 -Wall -Wextra -Werror -O2 linux/camera/xdesk-camera.c -o xdesk-camera
         # The sound device: the sink/source the guest's graph runs on, clocked by the phone's DAC (linux/audio)
-        cc -std=gnu11 -Wall -Wextra -O2 linux/audio/xdesx-audiod.c $(pkg-config --cflags --libs libpipewire-0.3) -o xdesx-audiod
+        cc -std=gnu11 -Wall -Wextra -O2 linux/audio/xdesk-audiod.c $(pkg-config --cflags --libs libpipewire-0.3) -o xdesk-audiod
     - uses: actions/upload-artifact@v7
       with:
         name: ubuntu-arm64-caret
         path: |
           xdesx-accessible-caret
           xdesx-profiles
-          xdesx-camera
-          xdesx-audiod
+          xdesk-camera
+          xdesk-audiod
 
   vendor-runtime:
     runs-on: ubuntu-24.04-arm
@@ -234,7 +234,7 @@ jobs:
       run: |
         cc -std=c11 -Wall -Wextra -Werror tools/xdesx/test-appearance.c $(pkg-config --cflags --libs gtk+-3.0 x11) -o /tmp/xdesx-test-appearance
         timeout 30 dbus-run-session -- xvfb-run -a sh -ec '
-          sh lorie-app/src/main/assets/linux/xdesx-launch --watch-appearance &
+          sh lorie-app/src/main/assets/linux/xdesk-launch --watch-appearance &
           exec /tmp/xdesx-test-appearance
         '
 
@@ -299,7 +299,7 @@ jobs:
     - name: Package the vendor Vulkan runtime
       # The APK carries one GPU component: the vendor Vulkan runtime (the Qualcomm ICD, libhybris, and the WSI layer
       # that presents it on xdesx's X server) that a vendor-enabled session exports with xdesx-gpu-env. Mesa is not in
-      # it - GL, EGL/GLES, GBM, Turnip and VA-API are the system's, one build, installed by xdesx-gpu
+      # it - GL, EGL/GLES, GBM, Turnip and VA-API are the system's, one build, installed by xdesk-gpu
       # (linux/hwvideo/build-mesa.sh).
       run: |
         assets=lorie-app/src/main/assets/linux
@@ -310,8 +310,8 @@ jobs:
         KEYSTORE_B64: ${{ secrets.XDESX_KEYSTORE_B64 }}
       run: |
         [ -n "$KEYSTORE_B64" ] || { echo "The XDESX_KEYSTORE_B64 secret is missing: refusing to build a release"; exit 1; }
-        echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/xdesx-release.jks"
-        echo "XDESX_KEYSTORE=$RUNNER_TEMP/xdesx-release.jks" >> "$GITHUB_ENV"
+        echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/xdesk-release.jks"
+        echo "XDESX_KEYSTORE=$RUNNER_TEMP/xdesk-release.jks" >> "$GITHUB_ENV"
     # An optimisation on top of the archive, nothing more: package-runtime.py fetches every pinned deb from the
     # runtime-debs release on this repository and checks its sha256, so a cold cache costs a 21 MB download.
     - uses: actions/cache@v5
@@ -326,8 +326,8 @@ jobs:
       run: |
         . lorie-app/src/main/jniLibs/burrow.lock
         echo "$sha256  lorie-app/src/main/jniLibs/arm64-v8a/libburrow.so" | sha256sum -c -
-    - name: The app's NEED is not ahead of the published xdesx-core
-      # A phone installs xdesx-core from https://n2ray.github.io/xdesx-apt. The app must not need more than that
+    - name: The app's NEED is not ahead of the published xdesk-core
+      # A phone installs xdesk-core from https://n2ray.github.io/xdesk-apt. The app must not need more than that
       # repository has: the release is refused here rather than shipped as a desktop that runs an older core
       # (survey 9.2: the app needed 15 while only 14 was published, and apt said "already the newest version").
       # Published first, app second — the other order ships the skew. A beta (publish=false) installs its core by hand.

@@ -20,7 +20,7 @@ CNTVCT timing; 34 operations, 20k calls each, fewer for the expensive ones, min 
    shell user, no Burrow. Fixtures under `/data/local/tmp/r61/fx`.
 2. **Phone, under Burrow** — the same ELF in the guest, so every syscall goes through the
    APK's `libburrow.so` (beta.37). Two fixture locations, because they differ a lot:
-   the guest rootfs (`/tmp`) and the bound home `-B /home/xdesx` (`~/cbt`), which is where
+   the guest rootfs (`/tmp`) and the bound home `-B /home/xdesk` (`~/cbt`), which is where
    the desktop's own files are.
 3. **Lima VM** — native and under the lab Burrow, same microbenchmark, same workloads.
 

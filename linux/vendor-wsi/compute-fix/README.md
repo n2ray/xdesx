@@ -63,7 +63,7 @@ Links `libSPIRV-Tools-opt` and `libSPIRV-Tools`. Add
 `libspirv-tools-static`) to keep a `libSPIRV-Tools.so` dependency out of the
 guest runtime.
 
-Set `XDESX_COMPUTE_FIX_DEBUG=1` to get the gate and validator decisions on
+Set `XDESK_COMPUTE_FIX_DEBUG=1` to get the gate and validator decisions on
 stderr.
 
 ## Verified against the captured modules

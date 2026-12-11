@@ -144,14 +144,14 @@ def inspect(profile, env, verify):
         if not game:
             manual = True
             notes.append("Steam: install this game in a Steam library first.")
-        elif profile.recipe and (profile.gpu == "qualcomm" or (profile.gpu == "auto" and env.get("XDESX_VENDOR_VULKAN") == "1")):
+        elif profile.recipe and (profile.gpu == "qualcomm" or (profile.gpu == "auto" and env.get("XDESK_VENDOR_VULKAN") == "1")):
             try:
                 verify(profile.recipe, {"STEAM_COMPAT_INSTALL_PATH": str(game)})
                 notes.append("Game DLL checksums: OK")
             except Exception as error:
                 manual = True
                 notes.append("Check the installed game/DXVK files: " + str(error))
-    if profile.gpu == "qualcomm" and (env.get("XDESX_VENDOR_VULKAN") != "1" or not Path("/vendor/lib64/hw/vulkan.adreno.so").is_file()):
+    if profile.gpu == "qualcomm" and (env.get("XDESK_VENDOR_VULKAN") != "1" or not Path("/vendor/lib64/hw/vulkan.adreno.so").is_file()):
         manual = True
         notes.append("Qualcomm Vulkan is unavailable in this session. Check the Ubuntu GPU setting.")
     if profile.gpu == "turnip" and not (Path("/dev/kgsl-3d0").exists() and

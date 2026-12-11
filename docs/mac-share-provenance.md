@@ -4,7 +4,7 @@ The client that puts a Mac's own desktop on an xdesx screen (`lorie-app/.../scre
 `ScreenShareSource/Settings/Input` and the five assets under `assets/screenshare/`). This repository is
 GPL-3.0-only; this page says which parts are ours, which are protocol facts, and which carry someone else's notice.
 
-The client was ported on 2026-11-22 from a private prototype (`n2ray/xdesx-mac-screen-sharing`, PROVENANCE.md and
+The client was ported on 2026-11-22 from a private prototype (`n2ray/xdesk-mac-screen-sharing`, PROVENANCE.md and
 GPL-INTEGRATION-REVIEW.md there). That review is the reason this page exists: it found four things that had to be redone
 before merging into a GPL-3.0-only tree, and this is the record of the redo.
 

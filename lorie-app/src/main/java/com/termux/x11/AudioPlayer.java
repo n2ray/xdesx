@@ -34,7 +34,7 @@ final class AudioPlayer {
      * idle it writes every 10 ms within ~4 ms, under load gaps reach 50-70 ms now and then), up to the capacity
      * TRACK_MS; SHRINK_MS without one gives a step back if the track never got that close to empty (30 s grew and shrank
      * the buffer by turns on the phone in 0.3.6, an underrun each time; the size is kept per output, AudioRoute). MIN_MS: one
-     * PipeWire quantum (10 ms, xdesx-session) plus a FastMixer burst (4 ms) and the jitter of an idle phone. After an
+     * PipeWire quantum (10 ms, xdesk-session) plus a FastMixer burst (4 ms) and the jitter of an idle phone. After an
      * underrun the track is filled up again before it plays on: one gap instead of a run of them at an empty buffer
      * (simulated with 50-70 ms stalls twice a minute: 20 underruns in 10 minutes against 93, 25 ms against 60).
      */
@@ -85,7 +85,7 @@ final class AudioPlayer {
         this.context = route.context();
         thread = new Thread(new Runnable() {
             @Override public void run() { loop(); }
-        }, "xdesx-audio");
+        }, "xdesk-audio");
         thread.start();
     }
 

@@ -22,7 +22,7 @@ set -u
 width=${1:-2560}
 height=${2:-1600}
 runs=${3:-5}
-icd=${XDESX_TURNIP_ICD:-/usr/share/vulkan/icd.d/freedreno_icd.json}
+icd=${XDESK_TURNIP_ICD:-/usr/share/vulkan/icd.d/freedreno_icd.json}
 bench=${XDESK_GLBENCH:-$HOME/cbt/r109/glbench2}
 work=$(mktemp -d "${TMPDIR:-/tmp}/xdesk-turnip-sysmem.XXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -32,7 +32,7 @@ if [ ! -x "$bench" ]; then
     exit 2
 fi
 if [ ! -r "$icd" ]; then
-    echo "no Turnip ICD at $icd (XDESX_TURNIP_ICD names one)" >&2
+    echo "no Turnip ICD at $icd (XDESK_TURNIP_ICD names one)" >&2
     exit 2
 fi
 

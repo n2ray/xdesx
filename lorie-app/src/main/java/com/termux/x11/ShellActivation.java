@@ -61,7 +61,7 @@ final class ShellActivation {
     private static final String PREF_WIRELESS_OURS = "wireless_enabled_by_xdesx";
     private static final String SETTING_WIRELESS = "adb_wifi_enabled";
     private static final String LOOPBACK = "127.0.0.1";
-    private static final String STARTED_MARKER = "xdesx_started";
+    private static final String STARTED_MARKER = "xdesk_started";
     private static final String CONSCRYPT_PREFIX = "Lcom/android/org/conscrypt/";
     private static final int KNOCK_TIMEOUT_MS = 300;
     private static final int PROBE_TIMEOUT_MS = 2000;
@@ -117,7 +117,7 @@ final class ShellActivation {
             Bundle bundle = intent.getBundleExtra(ShellServer.EXTRA_BINDER);
             final IBinder binder = bundle != null ? bundle.getBinder(ShellServer.EXTRA_BINDER) : null;
             final int port = intent.getIntExtra(ShellServer.EXTRA_PORT, 0);
-            if (binder != null) new Thread(() -> adopt(binder, port), "xdesx-shell-adopt").start();
+            if (binder != null) new Thread(() -> adopt(binder, port), "xdesk-shell-adopt").start();
         }
     };
 
@@ -189,7 +189,7 @@ final class ShellActivation {
             } catch (RemoteException expected) {
                 // exit() never answers
             }
-        }, "xdesx-shell-exit").start();
+        }, "xdesk-shell-exit").start();
         changed();
     }
 
@@ -266,7 +266,7 @@ final class ShellActivation {
                 Log.w(TAG, "split session", e);
                 ui.post(() -> c.onServiceDisconnected(null));
             }
-        }, "xdesx-shell-split").start();
+        }, "xdesk-shell-split").start();
     }
 
     private void open(final ServiceConnection c, final boolean wireless) {
@@ -279,7 +279,7 @@ final class ShellActivation {
             } catch (RemoteException | RuntimeException e) {
                 Log.w(TAG, "new session", e);
             }
-        }, "xdesx-shell-session").start();
+        }, "xdesk-shell-session").start();
     }
 
     /** Main thread. The session is over, so the death of the server is nothing to report. */

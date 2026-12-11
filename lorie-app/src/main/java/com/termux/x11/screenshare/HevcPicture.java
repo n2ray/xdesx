@@ -7,7 +7,7 @@ import java.util.Arrays;
 
 /**
  * HEVC Main access units from the RTP of one stream, one tile: the M4 sends RFC 7798 AP and FU without DONL.
- * From n2ray/xdesx-mac-screen-sharing de55ac3 (android-lite).
+ * From n2ray/xdesk-mac-screen-sharing de55ac3 (android-lite).
  */
 final class HevcPicture {
     private byte[] vps, sps, pps;

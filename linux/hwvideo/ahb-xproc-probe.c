@@ -20,7 +20,7 @@
  * Build (phone, ~/cbt/inc has the four Khronos headers):
  *   gcc -O2 -Wall -Wextra -I inc -o ahb-xproc-probe ahb-xproc-probe.c -l:libvulkan.so.1
  * Run (no display needed, but the vendor runtime is):
- *   . /usr/local/bin/xdesk-gpu-env && ~/cbt/r102/ahb-xproc-probe
+ *   . /usr/local/bin/xdesx-gpu-env && ~/cbt/r102/ahb-xproc-probe
  * Exit status: 0 a handoff worked and the receiver imported what it got, 2 neither did, 3 no vendor ICD.
  */
 #define _GNU_SOURCE
@@ -131,7 +131,7 @@ static int load_ahb_api(void)
    void *lib = open_android("/system/lib64/libnativewindow.so", RTLD_NOW);
    if (!lib)
    {
-      say("libnativewindow: hybris_dlopen failed (XDESX_GPU_DIR=%s)", getenv("XDESX_GPU_DIR") ? getenv("XDESX_GPU_DIR") : "-");
+      say("libnativewindow: hybris_dlopen failed (XDESK_GPU_DIR=%s)", getenv("XDESK_GPU_DIR") ? getenv("XDESK_GPU_DIR") : "-");
       return 0;
    }
    ahb.allocate = (int (*)(const ahb_desc *, AHardwareBuffer **))symbol(lib, "AHardwareBuffer_allocate");
@@ -631,7 +631,7 @@ int main(int argc, char **argv)
    }
 
    say("ahb-xproc-probe - an AHardwareBuffer in a process that did not allocate it (no display needed)");
-   say("environment : XDESX_GPU_DIR=%s VK_DRIVER_FILES=%s", getenv("XDESX_GPU_DIR") ? getenv("XDESX_GPU_DIR") : "-",
+   say("environment : XDESK_GPU_DIR=%s VK_DRIVER_FILES=%s", getenv("XDESK_GPU_DIR") ? getenv("XDESK_GPU_DIR") : "-",
        getenv("VK_DRIVER_FILES") ? getenv("VK_DRIVER_FILES") : "-");
    if (!load_ahb_api())
    {

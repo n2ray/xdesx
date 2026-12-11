@@ -145,7 +145,7 @@ public class LinuxService extends Service {
                 if (linux.sshRunning()) startForeground(ID, notification(linux, false), types(false));
                 else stopIfIdle(this);
             });
-        }, "xdesx-session-exit").start();
+        }, "xdesk-session-exit").start();
     }
 
     private Notification notification(BuiltinLinux linux, boolean appSession) {

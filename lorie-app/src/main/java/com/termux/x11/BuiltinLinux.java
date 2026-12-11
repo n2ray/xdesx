@@ -42,7 +42,7 @@ import java.util.zip.GZIPInputStream;
  * the system's one session, on the X server the app itself draws with (:19, XdesxRuntime); this class owns that system:
  * the rootfs, the home, the session's processes, the install, SSH and the accounting the checks read.
  *
- * Layout under files/linux: rootfs (the system, replaced by a reset), home (the user xdesx's /home/xdesx, kept by a reset
+ * Layout under files/linux: rootfs (the system, replaced by a reset), home (the user xdesk's /home/xdesk, kept by a reset
  * unless everything is removed), cache (the downloaded image, so a reset needs no network), *.log.
  */
 final class BuiltinLinux {
@@ -51,33 +51,33 @@ final class BuiltinLinux {
     private static final String IMAGE_REVISION = "r2";
     /**
      * Where the image comes from when it is not on the phone yet: the versioned xdesx Ubuntu application image.
-     * A new installation starts from it; from then on the system follows xdesx-core (xdesx-update), not new images.
+     * A new installation starts from it; from then on the system follows xdesk-core (xdesk-update), not new images.
      */
     private static final String MIRROR_URL = "https://dl.xdesx.app/ubuntu/" + IMAGE_REVISION + "/" + IMAGE;
     private static final long IMAGE_BYTES = 436854983L;
     private static final String IMAGE_SHA256 = "eff2e8500d8eb9295e7ce4ca01ce3366898fd9a8401466ef48dda436513d4872";
-    /** The unpacked image plus xdesx-core's packages: what an install needs free, measured on the test phone (4.1 GB). */
+    /** The unpacked image plus xdesk-core's packages: what an install needs free, measured on the test phone (4.1 GB). */
     private static final long IMAGE_UNPACKED_BYTES = 4_100_000_000L;
     private static final long CORE_BYTES = 300_000_000L;
     /** Written next to a checked image, so 437 MB is hashed once and not at every start. */
     private static final String MARK_SHA = ".sha256";
-    /** In the rootfs, in the guest's /var/lib/xdesx: an install or update is (or was) writing to dpkg's database. */
-    private static final String MARK_INSTALLING = "var/lib/xdesx/installing";
+    /** In the rootfs, in the guest's /var/lib/xdesk: an install or update is (or was) writing to dpkg's database. */
+    private static final String MARK_INSTALLING = "var/lib/xdesk/installing";
     static final String IMAGE_URL = "https://github.com/n2ray/xdesx/releases/download/xdesx-ubuntu-apps-" + IMAGE_REVISION + "/" + IMAGE;
     /** termux-va's MediaCodec service, packaged as a "library" so it is installed executable. */
     private static final String VIDEO_HELPER = "libtermux_va.so";
     private static final String PREFS = "builtin_linux", PREF_GPU = "gpu";
     /** An install was started and is not finished: this process died, or the phone did. Resumed at the next start. */
     private static final String PREF_INSTALL_PENDING = "install_pending";
-    /** SSH access (docs/design-ssh-access.md in n2ray/xdesx-linux): on or off, also from the network, the public keys. */
+    /** SSH access (docs/design-ssh-access.md in n2ray/xdesk-linux): on or off, also from the network, the public keys. */
     private static final String PREF_SSH = "ssh", PREF_SSH_LAN = "ssh_lan", PREF_SSH_KEYS = "ssh_keys";
     boolean xdesx() { return "io.github.n2ray.xdesx".equals(c.getPackageName()); }
     int sshPort() { return xdesx() ? 8223 : 8222; }
-    /** xdesx-update: how long a session's start waits for the system's xdesx package (it starts either way) */
+    /** xdesk-update: how long a session's start waits for the system's xdesk-core (it starts either way) */
     private static final long UPDATE_WAIT_MS = 5 * 60 * 1000;
     /** An install's core step gets longer: five minutes could cut dpkg in the middle of configuring packages. */
     private static final long INSTALL_UPDATE_WAIT_MS = 15 * 60 * 1000;
-    /** xdesx-repair: finishing an interrupted dpkg (seconds when there is nothing to do). */
+    /** xdesk-repair: finishing an interrupted dpkg (seconds when there is nothing to do). */
     private static final long REPAIR_WAIT_MS = 3 * 60 * 1000;
 
     enum State { NOT_INSTALLED, INSTALLING, STOPPED, RUNNING, STOPPING }
@@ -198,7 +198,7 @@ final class BuiltinLinux {
     String error() { return error; }
     /** "space", "network", "checksum", "core", "unpack", or null when the last failure had no name of its own. */
     String errorCode() { return errorCode; }
-    boolean installed() { return new File(rootfs, ".xdesx-ok").exists(); }
+    boolean installed() { return new File(rootfs, ".xdesk-ok").exists(); }
 
     boolean gpu() {
         return c.getSharedPreferences(PREFS, 0).getBoolean(PREF_GPU, new File("/dev/kgsl-3d0").exists());
@@ -406,7 +406,7 @@ final class BuiltinLinux {
         if (!keepHome) rm(home);
         if (!home.isDirectory()) {
             home.mkdirs();
-            // The system's /etc/skel (.bashrc, .profile) is where the user xdesx's new home starts from
+            // The system's /etc/skel (.bashrc, .profile) is where the user xdesk's new home starts from
             File skel = new File(rootfs, "etc/skel");
             run(null, "/system/bin/cp", "-a", (skel.isDirectory() ? skel : new File(rootfs, "root")).getPath() + "/.", home.getPath());
         }
@@ -759,7 +759,7 @@ final class BuiltinLinux {
         if (shared != null) roots.add(shared);
         for (File dir : roots) {
             if (dir == null || !dir.isDirectory()) continue;
-            File probe = new File(dir, ".xdesx-write-test");
+            File probe = new File(dir, ".xdesk-write-test");
             try {
                 if (probe.createNewFile()) {
                     probe.delete();
@@ -773,7 +773,7 @@ final class BuiltinLinux {
     }
 
     /**
-     * Copies /home/xdesx out of the app's storage: a reset keeps it, but a removal or an uninstall of the app takes
+     * Copies /home/xdesk out of the app's storage: a reset keeps it, but a removal or an uninstall of the app takes
      * it (Android/data and the shared folder go with the app). One tap in the panel, and "Remove everything" runs
      * it first. Where it went, or null.
      */
@@ -781,7 +781,7 @@ final class BuiltinLinux {
         File root = backupRoot();
         if (root == null || !home.isDirectory()) return null;
         String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmm", Locale.ROOT).format(new java.util.Date());
-        File dest = new File(root, "xdesx-backup-" + stamp);
+        File dest = new File(root, "xdesk-backup-" + stamp);
         if (!dest.isDirectory() && !dest.mkdirs()) return null;
         run(null, "/system/bin/cp", "-a", home.getPath() + "/.", dest.getPath());
         appendLog("home copied to " + dest);
@@ -868,7 +868,7 @@ final class BuiltinLinux {
     void probeVendorDriver(File desktop) throws IOException, InterruptedException {
         if (!canProbeVendorDriver()) throw new IOException("Qualcomm Vulkan is unavailable");
         prepareGpuBundle();
-        writeAsset("xdesx-asuser");
+        writeAsset("xdesk-asuser");
         writeAsset("xdesx-probe-vulkan");
         ProcessBuilder builder = new ProcessBuilder(containerCmd(desktop, VENDOR_PROBE));
         builder.environment().remove("LD_PRELOAD");
@@ -893,7 +893,7 @@ final class BuiltinLinux {
 
     /**
      * The command line that runs a shell script inside the container, with the session's environment. There is one kind
-     * of session - the app's (XDESX_SHARED_X=1 was how xdesx-session told it from the XFCE desktop of 0.3.x, which the
+     * of session - the app's (XDESK_SHARED_X=1 was how xdesk-session told it from the XFCE desktop of 0.3.x, which the
      * apps-only image cannot run at all: beta.49 started it anyway and every session died on a missing startxfce4).
      */
     List<String> xdesxCommand(File desktop, String script) {
@@ -911,9 +911,9 @@ final class BuiltinLinux {
         discard(shm());
         clearSystemTmp();
         // 0.3.x's sound was a FIFO here, written by PipeWire's pipe-tunnel and read by the app; the device is
-        // xdesx-audiod's socket now (linux/audio, AudioSink). The FIFO would outlive the update forever: it goes
+        // xdesk-audiod's socket now (linux/audio, AudioSink). The FIFO would outlive the update forever: it goes
         // every time.
-        new File(tmp, "xdesx-audio").delete();
+        new File(tmp, "xdesk-audio").delete();
         new File(tmp, ".X11-unix").mkdirs();
         Os_chmod(tmp, 01777);
         shm().mkdirs();
@@ -922,8 +922,8 @@ final class BuiltinLinux {
         syncRegionAtStartup();
         updateSystem(false);
         UiFont.linkIntoUbuntu(c);  // the downloaded small-text font into this system (a reset has none)
-        writeAsset("xdesx-asuser");
-        writeAsset("xdesx-session");
+        writeAsset("xdesk-asuser");
+        writeAsset("xdesk-session");
         writeAsset("xdesx-gpu-run");
         writeAsset("xdesx-run");
         writeAsset("xdesx-size-launch");
@@ -944,23 +944,23 @@ final class BuiltinLinux {
         }
         // The bundle the app ships is the vendor Vulkan runtime of the APK (its ICD, libhybris, the WSI layer), unpacked
         // by xdesx-gpu-env at the start of a vendor-enabled session. Mesa is not in it: GL, GLES, Turnip and the VA-API
-        // driver are the system's, one build installed by xdesx-gpu (linux/hwvideo/build-mesa.sh).
+        // driver are the system's, one build installed by xdesk-gpu (linux/hwvideo/build-mesa.sh).
         prepareGpuBundle();
-        writeAsset("xdesx-launch");
+        writeAsset("xdesk-launch");
         writeAsset("xdesx-immodules.cache");
         writeAsset("xdesx-accessible-caret");
         // The phone's cameras, as V4L2 devices of the guest (linux/camera, LinuxCamera): compiled by CI (release.yml),
         // not in the tree
         try {
-            writeAsset("xdesx-camera");
+            writeAsset("xdesk-camera");
         } catch (java.io.FileNotFoundException e) {
-            Log.i(TAG, "this build has no xdesx-camera: no phone cameras in Linux");
+            Log.i(TAG, "this build has no xdesk-camera: no phone cameras in Linux");
         }
         // The sound device (linux/audio, AudioSink, LinuxMic): also compiled by CI; without it the guest has no sink
         try {
-            writeAsset("xdesx-audiod");
+            writeAsset("xdesk-audiod");
         } catch (java.io.FileNotFoundException e) {
-            Log.i(TAG, "this build has no xdesx-audiod: no sound in Linux");
+            Log.i(TAG, "this build has no xdesk-audiod: no sound in Linux");
         }
         writeAsset("xdesx-sdl2.so");
         writeAsset("xdesx-sdl2-standard.so");
@@ -1146,7 +1146,7 @@ final class BuiltinLinux {
         Os_chmod(shm(), 01777);
         writeAsset("xdesx-region");
         ProcessBuilder b = new ProcessBuilder(containerCmd("/usr/local/bin/xdesx-region",
-                "XDESX_LANG=" + language, "XDESX_ZONE=" + zone, "XDESX_SET_LANG=" + setLanguage));
+                "XDESK_LANG=" + language, "XDESK_ZONE=" + zone, "XDESK_SET_LANG=" + setLanguage));
         b.environment().remove("LD_PRELOAD");
         File tzdata = androidZoneDatabase();
         if (tzdata.canRead()) b.redirectInput(tzdata);
@@ -1171,14 +1171,14 @@ final class BuiltinLinux {
         cmd.add("-b"); cmd.add(shm().getPath() + ":/dev/shm");
         cmd.add("-b"); cmd.add("/proc");
         cmd.add("-b"); cmd.add("/sys");
-        // The home xdesx keeps (a reset leaves it) is the user xdesx's; root's own /root is the system's
-        new File(rootfs, "home/xdesx").mkdirs();  // the binding's place, in a system from before too
+        // The home xdesk keeps (a reset leaves it) is the user xdesk's; root's own /root is the system's
+        new File(rootfs, "home/xdesk").mkdirs();  // the binding's place, in a system from before too
         // -B: symlinks in the home are guest paths. Left to the kernel (-b), an absolute one resolved on Android's
         // tree: ~/xdesx -> /mnt/xdesx was dead, and so was every Wine prefix there (its DLLs and z: -> /).
-        cmd.add("-B"); cmd.add(home.getPath() + ":/home/xdesx");
+        cmd.add("-B"); cmd.add(home.getPath() + ":/home/xdesk");
         // GUI apps inherit the session's binds. The separate launch client only writes to its request pipe.
-        boolean usesVendorPreference = (desktop != null && "/usr/local/bin/xdesx-session".equals(script))
-                || (xdesx() && "/usr/local/bin/xdesx-sshd".equals(script));
+        boolean usesVendorPreference = (desktop != null && "/usr/local/bin/xdesk-session".equals(script))
+                || (xdesx() && "/usr/local/bin/xdesk-sshd".equals(script));
         boolean vendorSession = (desktop != null && VENDOR_PROBE.equals(script))
                 || (usesVendorPreference && vendorDriverSelected());
         if (vendorSession) {
@@ -1193,17 +1193,17 @@ final class BuiltinLinux {
             cmd.add("-k");
             cmd.add("/usr/local/lib/xdesx-gpu");
         }
-        boolean userSession = "/usr/local/bin/xdesx-session".equals(script)
-                || "/usr/local/bin/xdesx-sshd".equals(script);
+        boolean userSession = "/usr/local/bin/xdesk-session".equals(script)
+                || "/usr/local/bin/xdesk-sshd".equals(script);
         // Exit supervision recovers a dead thread's robust futexes; it cannot be had without trapping mmap,
         // munmap and mremap in every program of the session, so it is opt-in: the marker file asks for it.
-        if (desktop != null && "/usr/local/bin/xdesx-session".equals(script)
+        if (desktop != null && "/usr/local/bin/xdesk-session".equals(script)
                 && new File(home, ".config/burrow/robust-desktop").isFile()) {
             cmd.add("--robust");
         }
         // Opt-in syscall statistics, to profile Burrow on real workloads: the session and everything it starts
         // count into one file per session (~/.cache/burrow/session-<time>.stats, read with Burrow's tools/stats.py).
-        if (desktop != null && "/usr/local/bin/xdesx-session".equals(script)
+        if (desktop != null && "/usr/local/bin/xdesk-session".equals(script)
                 && new File(home, ".config/burrow/stats").isFile()) {
             File dir = new File(home, ".cache/burrow");
             dir.mkdirs();
@@ -1214,7 +1214,7 @@ final class BuiltinLinux {
         boolean removable = userSession && removableStorage.bindRemovable(cmd, rootfs);
         // A launcher client only hands a request to the session FIFO. Resolving Android's
         // external files directory here can wait on removable media before the app even starts.
-        boolean launchClient = "/usr/local/bin/xdesx-launch".equals(script);
+        boolean launchClient = "/usr/local/bin/xdesk-launch".equals(script);
         File shared = launchClient ? null : XdesxFiles.sharedRoot(c);
         // The character devices this session presents, by the number a program that holds one stats: the GPU's node
         // (DriBindings) and the cameras (VideoTree) each name theirs in the session's own directory, and it is bound
@@ -1223,7 +1223,7 @@ final class BuiltinLinux {
         CharTree chars = new CharTree(desktop != null ? new File(desktop, "linux-tmp") : new File(rootfs, "tmp"));
         // The phone's GPU where a Linux program looks for one: /dev/dri/renderD128 and the sysfs tree that makes it a
         // PCI display device (DriBindings), whichever Vulkan driver the session draws with: finding the GPU is not
-        // drawing with it, and libpci (xdesx-core's Depends) makes Chrome's GPU process exit when /sys/bus/pci cannot be
+        // drawing with it, and libpci (xdesk-core's Depends) makes Chrome's GPU process exit when /sys/bus/pci cannot be
         // read. The vendor driver's probe and a launch client (which only writes to the session's FIFO) need no node.
         boolean vendorProbe = desktop != null && VENDOR_PROBE.equals(script);
         if (!launchClient && !vendorProbe) {
@@ -1267,24 +1267,24 @@ final class BuiltinLinux {
         cmd.add("HOME=/root"); cmd.add("USER=root"); cmd.add("LOGNAME=root"); cmd.add("SHELL=/bin/bash");
         cmd.add("TERM=xterm-256color");
         if (vendorSession) {
-            cmd.add("XDESX_VENDOR_VULKAN=1");
+            cmd.add("XDESK_VENDOR_VULKAN=1");
             cmd.add("HYBRIS_ANDROID_SDK_VERSION=" + android.os.Build.VERSION.SDK_INT);
         }
-        if (phoneStorage) cmd.add("XDESX_PHONE_STORAGE=1");
-        if (removable) cmd.add("XDESX_REMOVABLE_STORAGE=1");
-        // English; the system's own locale (update-locale, /etc/default/locale) wins in xdesx-session
+        if (phoneStorage) cmd.add("XDESK_PHONE_STORAGE=1");
+        if (removable) cmd.add("XDESK_REMOVABLE_STORAGE=1");
+        // English; the system's own locale (update-locale, /etc/default/locale) wins in xdesk-session
         cmd.add("LANG=en_US.UTF-8");
         // The app's desktop is the only X server, and a session that draws (the app session, a launch client) is the one
         // bound to its socket (containerCmd's -b prefix/tmp/.X11-unix). The SSH server binds nothing: it names no display
         if (desktop != null) cmd.add("DISPLAY=:19");
-        cmd.add("XDESX_GPU=" + (gpu() ? "1" : "0"));
+        cmd.add("XDESK_GPU=" + (gpu() ? "1" : "0"));
         for (String e : env) cmd.add(e);
         cmd.add("/bin/sh"); cmd.add(script);
         return cmd;
     }
 
     /**
-     * xdesx's side of the system (the package xdesx-core) at the version this app needs: xdesx-update checks, and
+     * xdesx's side of the system (the package xdesk-core) at the version this app needs: xdesk-update checks, and
      * installs from xdesx's repository when it is older. Quick when nothing is to do; while it installs, the status
      * says so. Whatever happens the desktop starts (a system without the package runs as before).
      */
@@ -1293,9 +1293,9 @@ final class BuiltinLinux {
     }
 
     /**
-     * The install's third step, after unpacking: xdesx's core (xdesx-core: the user, PipeWire, python3 for the app
+     * The install's third step, after unpacking: xdesx's core (xdesk-core: the user, PipeWire, python3 for the app
      * launcher, the GPU drivers) and the file chooser, so the first desktop start finds a complete system instead of
-     * installing them while the user waits on a program. Ubuntu counts as installed (.xdesx-ok) only after it: a
+     * installing them while the user waits on a program. Ubuntu counts as installed (.xdesk-ok) only after it: a
      * failure is a failed install, retried from the kept image.
      */
     private boolean installCore() throws IOException, InterruptedException {
@@ -1307,17 +1307,17 @@ final class BuiltinLinux {
             repairSystem();
             exit = updateSystem(false, true);
         } catch (IOException e) {
-            Log.w(TAG, "xdesx-update", e);
+            Log.w(TAG, "xdesk-update", e);
             exit = -1;
         }
         if (exit != 0) {
             errorCode = "core";
             error = c.getString(exit == 4 ? R.string.xd_bl_core_unavailable : R.string.xd_bl_core_failed);
-            appendLog("ERROR core " + error + " (xdesx-update exit " + exit + ")");
+            appendLog("ERROR core " + error + " (xdesk-update exit " + exit + ")");
             return false;
         }
-        new FileOutputStream(new File(rootfs, ".xdesx-ok")).close();
-        appendLog("install: xdesx-core " + coreFound + " (needed " + coreNeed + ")");
+        new FileOutputStream(new File(rootfs, ".xdesk-ok")).close();
+        appendLog("install: xdesk-core " + coreFound + " (needed " + coreNeed + ")");
         return true;
     }
 
@@ -1327,17 +1327,17 @@ final class BuiltinLinux {
     }
 
     /**
-     * Runs xdesx-update in the container. It is killed at a deadline rather than left to hang, but nothing it wrote may
+     * Runs xdesk-update in the container. It is killed at a deadline rather than left to hang, but nothing it wrote may
      * be left half-done: the marker in the system says an install was in progress, and the next start — and the next
      * install — runs {@link #repairSystem()} first. An install gets longer than a start's five minutes, because that
      * deadline could cut dpkg in the middle of configuring packages.
      *
-     * @return xdesx-update's exit status, -1 when it was stopped at the deadline. 4: the repository has no xdesx-core
+     * @return xdesk-update's exit status, -1 when it was stopped at the deadline. 4: the repository has no xdesk-core
      *     as new as this app needs (the app is ahead of what was published).
      */
     private int updateSystem(boolean shows, boolean install) throws IOException, InterruptedException {
-        writeAsset("xdesx-update");
-        File marker = new File(rootfs, "tmp/xdesx-updating");
+        writeAsset("xdesk-update");
+        File marker = new File(rootfs, "tmp/xdesk-updating");
         marker.delete();
         File installing = new File(rootfs, MARK_INSTALLING);
         try {
@@ -1347,7 +1347,7 @@ final class BuiltinLinux {
         } catch (IOException e) {
             Log.w(TAG, "install marker", e);
         }
-        ProcessBuilder u = new ProcessBuilder(containerCmd("/usr/local/bin/xdesx-update"));
+        ProcessBuilder u = new ProcessBuilder(containerCmd("/usr/local/bin/xdesk-update"));
         u.environment().remove("LD_PRELOAD");
         u.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(new File(logDir(), "update.log")));
         Process p = u.start();
@@ -1360,7 +1360,7 @@ final class BuiltinLinux {
                     progress(c.getString(R.string.xd_bl_updating));
                 }
                 if (System.currentTimeMillis() > deadline) {
-                    appendLog("xdesx-update: still running after " + (install ? INSTALL_UPDATE_WAIT_MS : UPDATE_WAIT_MS) / 1000
+                    appendLog("xdesk-update: still running after " + (install ? INSTALL_UPDATE_WAIT_MS : UPDATE_WAIT_MS) / 1000
                             + " s, starting without it (the next start finishes it)");
                     // Its own child writes the package database: a TERM first, so dpkg stops at a package boundary
                     p.destroy();
@@ -1377,14 +1377,14 @@ final class BuiltinLinux {
         if (shown) progress(null);
         int exit = p.isAlive() ? -1 : p.exitValue();
         readUpdateResult();
-        if (exit != 0) appendLog("xdesx-update: exit " + exit);
+        if (exit != 0) appendLog("xdesk-update: exit " + exit);
         if (exit == 0) new File(rootfs, MARK_INSTALLING).delete();
         return exit;
     }
 
     /**
-     * xdesx-update's last word about the core: which version it found and the version this app needs. Read from
-     * update.log's tail, where the guest writes it ("xdesx-update: result=up-to-date found=26 need=26"): a silent
+     * xdesk-update's last word about the core: which version it found and the version this app needs. Read from
+     * update.log's tail, where the guest writes it ("xdesk-update: result=up-to-date found=26 need=26"): a silent
      * version skew was how a desktop kept running an older core with nothing saying so.
      */
     private String coreFound = "?", coreNeed = "?";
@@ -1392,18 +1392,18 @@ final class BuiltinLinux {
     private void readUpdateResult() {
         String log = tail(new File(logDir(), "update.log"), 40);
         for (String line : log.split("\n")) {
-            int at = line.indexOf("xdesx-update: result=");
+            int at = line.indexOf("xdesk-update: result=");
             if (at < 0) continue;
             for (String field : line.substring(at).split(" ")) {
                 if (field.startsWith("found=")) coreFound = field.substring(6);
                 else if (field.startsWith("need=")) coreNeed = field.substring(5);
             }
         }
-        Log.i(TAG, "xdesx-update: core " + coreFound + ", this app needs " + coreNeed);
+        Log.i(TAG, "xdesk-update: core " + coreFound + ", this app needs " + coreNeed);
     }
 
     /**
-     * Finishes whatever dpkg was doing when the app was killed: xdesx-repair inside the container (a no-op that returns
+     * Finishes whatever dpkg was doing when the app was killed: xdesk-repair inside the container (a no-op that returns
      * in a fraction of a second when the database is coherent). Cheap enough for every start, and the reason a killed
      * update no longer means a system that never installs anything again.
      */
@@ -1413,26 +1413,26 @@ final class BuiltinLinux {
             // first repair runs before any session made it)
             shm().mkdirs();
             Os_chmod(shm(), 01777);
-            writeAsset("xdesx-repair");
-            ProcessBuilder b = new ProcessBuilder(containerCmd("/usr/local/bin/xdesx-repair"));
+            writeAsset("xdesk-repair");
+            ProcessBuilder b = new ProcessBuilder(containerCmd("/usr/local/bin/xdesk-repair"));
             b.environment().remove("LD_PRELOAD");
             b.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(new File(logDir(), "update.log")));
             Process p = b.start();
             if (!p.waitFor(REPAIR_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) {
-                appendLog("xdesx-repair: still running, the next start finishes it");
+                appendLog("xdesk-repair: still running, the next start finishes it");
                 p.destroyForcibly();
             } else if (p.exitValue() != 0) {
-                appendLog("xdesx-repair: exit " + p.exitValue());
+                appendLog("xdesk-repair: exit " + p.exitValue());
             }
             new File(rootfs, MARK_INSTALLING).delete();
         } catch (IOException | InterruptedException e) {
-            appendLog("xdesx-repair: " + e);
+            appendLog("xdesk-repair: " + e);
         }
     }
 
     private synchronized void prepareGpuBundle() throws IOException {
         String id = gpuBundleId();
-        File dir = new File(rootfs, "usr/local/lib/xdesx-gpu");
+        File dir = new File(rootfs, "usr/local/lib/xdesk-gpu");
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cannot create GPU runtime directory");
         File archive = new File(dir, id + ".tgz");
         if (!new File(dir, id + "/.ready").isFile() && !archive.isFile()) {
@@ -1583,9 +1583,9 @@ final class BuiltinLinux {
      * turned into a fixed proxy; the environment says where it is and apt stays direct (a NOTE, MANUAL.md).
      */
     private void writeGuestProxy(android.net.ProxyInfo proxy) {
-        File apt = new File(rootfs, "etc/apt/apt.conf.d/50-xdesx-proxy");
-        File env = new File(rootfs, "etc/xdesx/proxy.env");
-        File profile = new File(rootfs, "etc/profile.d/xdesx-proxy.sh");
+        File apt = new File(rootfs, "etc/apt/apt.conf.d/50-xdesk-proxy");
+        File env = new File(rootfs, "etc/xdesk/proxy.env");
+        File profile = new File(rootfs, "etc/profile.d/xdesk-proxy.sh");
         if (proxy == null) {
             env.delete();
             apt.delete();
@@ -1596,36 +1596,36 @@ final class BuiltinLinux {
         int port = proxy.getPort();
         String pac = proxy.getPacFileUrl() == null ? "" : proxy.getPacFileUrl().toString();
         StringBuilder sb = new StringBuilder();
-        sb.append("# Written by xdesx from Android's network settings; read by xdesx-session.\n");
+        sb.append("# Written by xdesx from Android's network settings; read by xdesk-session.\n");
         if (host != null && !host.isEmpty()) {
             String url = "http://" + host + ":" + port;
             sb.append("export http_proxy=").append(url).append('\n');
             sb.append("export https_proxy=").append(url).append('\n');
             sb.append("export HTTP_PROXY=$http_proxy HTTPS_PROXY=$https_proxy\n");
             sb.append("export no_proxy=localhost,127.0.0.1,::1\n").append("export NO_PROXY=$no_proxy\n");
-            writeGuestFile("etc/apt/apt.conf.d/50-xdesx-proxy",
+            writeGuestFile("etc/apt/apt.conf.d/50-xdesk-proxy",
                 "// Written by xdesx from Android's network settings: the proxy apt uses.\n"
                 + "Acquire::http::Proxy \"" + url + "\";\nAcquire::https::Proxy \"" + url + "\";\n", 0644);
             // A login shell over SSH, and the desktop's terminal, read /etc/profile.d: the same values without sshd's
             // SetEnv (OpenSSH keeps only its first SetEnv line, which the GPU variables already use).
-            writeGuestFile("etc/profile.d/xdesx-proxy.sh", sb.toString(), 0644);
+            writeGuestFile("etc/profile.d/xdesk-proxy.sh", sb.toString(), 0644);
         } else {
-            if (!pac.isEmpty()) sb.append("export XDESX_PROXY_PAC=").append(pac).append('\n');
+            if (!pac.isEmpty()) sb.append("export XDESK_PROXY_PAC=").append(pac).append('\n');
             apt.delete();
             profile.delete();
         }
-        writeGuestFile("etc/xdesx/proxy.env", sb.toString(), 0644);
+        writeGuestFile("etc/xdesk/proxy.env", sb.toString(), 0644);
     }
 
-    private static final String HOSTS_BEGIN = "# >>> xdesx";
-    private static final String HOSTS_END = "# <<< xdesx";
+    private static final String HOSTS_BEGIN = "# >>> XDesk";
+    private static final String HOSTS_END = "# <<< XDesk";
 
     /** Writes a file of the guest's system, atomically, with its mode. */
     private void writeGuestFile(String path, String text, int mode) {
         File file = new File(rootfs, path);
         File dir = file.getParentFile();
         if (dir != null) dir.mkdirs();
-        File tmp = new File(dir, file.getName() + ".xdesx-tmp");
+        File tmp = new File(dir, file.getName() + ".xdesk-tmp");
         try {
             try (FileWriter w = new FileWriter(tmp)) {
                 w.write(text);
@@ -1732,7 +1732,7 @@ final class BuiltinLinux {
         return out;
     }
 
-    // ---- SSH access (the one way in to manage the system; n2ray/xdesx-linux docs/design-ssh-access.md) ----
+    // ---- SSH access (the one way in to manage the system; n2ray/xdesk-linux docs/design-ssh-access.md) ----
 
     boolean sshEnabled() { return c.getSharedPreferences(PREFS, 0).getBoolean(PREF_SSH, false); }
     boolean sshLan() { return c.getSharedPreferences(PREFS, 0).getBoolean(PREF_SSH_LAN, false); }
@@ -1838,7 +1838,7 @@ final class BuiltinLinux {
     private synchronized void writeSshKeys() throws IOException { writeSshKeys(sshKeys()); }
 
     private void writeSshKeys(List<String> keys) throws IOException {
-        File dir = new File(rootfs, "etc/xdesx/ssh");
+        File dir = new File(rootfs, "etc/xdesk/ssh");
         java.nio.file.Files.createDirectories(dir.toPath());
         File file = File.createTempFile("keys-", ".tmp", dir);
         try {
@@ -1874,7 +1874,7 @@ final class BuiltinLinux {
                 shm().mkdirs();
                 Os_chmod(shm(), 01777);
                 writeGuestNetwork();
-                // Without a desktop (no screen, SSH alone) the system is kept current all the same: xdesx-core at the
+                // Without a desktop (no screen, SSH alone) the system is kept current all the same: xdesk-core at the
                 // version this app needs (quick when it is; after a desktop start it already is)
                 if (xdesx()) {
                     syncRegionAtStartup();
@@ -1885,9 +1885,9 @@ final class BuiltinLinux {
                 writeSshKeys();
                 // Same for a session that only has SSH: a vendor-enabled one unpacks the bundle for its Vulkan runtime.
                 if (xdesx()) prepareGpuBundle();
-                writeAsset("xdesx-sshd");
-                ProcessBuilder b = new ProcessBuilder(containerCmd("/usr/local/bin/xdesx-sshd",
-                    "XDESX_SSH_PORT=" + sshPort(), "XDESX_MANAGED_SSH=" + (xdesx() ? "1" : "0"), "XDESX_SSH_LAN=" + (sshLan() ? "1" : "0")));
+                writeAsset("xdesk-sshd");
+                ProcessBuilder b = new ProcessBuilder(containerCmd("/usr/local/bin/xdesk-sshd",
+                    "XDESK_SSH_PORT=" + sshPort(), "XDESK_MANAGED_SSH=" + (xdesx() ? "1" : "0"), "XDESK_SSH_LAN=" + (sshLan() ? "1" : "0")));
                 b.environment().remove("LD_PRELOAD");
                 b.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(new File(logDir(), "ssh.log")));
                 Process sshd = b.start();
@@ -2021,7 +2021,7 @@ final class BuiltinLinux {
     // ponytail: a name list, so an unknown helper counts as a program; the cost is a notice instead of a restart
     private static final java.util.Set<String> BASE_PROCESSES = new java.util.HashSet<>(java.util.Arrays.asList(
             "sh", "bash", "sleep", "stdbuf", "xprop", "pactl", "dbus-daemon", "dbus-run-sessio", "xfconfd", "xfwm4",
-            "xfce4-panel", "xdesx-x11", "xdesx-window", "xdesx-accessibl", "xdesx-camera", "libburrow.so",
+            "xfce4-panel", "xdesx-x11", "xdesx-window", "xdesx-accessibl", "xdesk-camera", "libburrow.so",
             "libtermux_va.so", "pipewire", "wireplumber", "pipewire-pulse", "at-spi-bus-laun", "at-spi2-registr",
             "xdg-permission-", "xdg-desktop-por", "xdg-document-po", "gvfsd", "gvfsd-fuse", "dconf-service",
             "sshd", "sshd-session"));

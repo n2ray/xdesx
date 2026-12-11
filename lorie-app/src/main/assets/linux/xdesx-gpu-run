@@ -19,9 +19,9 @@ def main():
         sys.exit("Usage: xdesx-gpu-run inherit|vendor|turnip PROGRAM [ARG ...]")
     policy = sys.argv[1]
     env = os.environ.copy()
-    bundle = env.get("XDESX_GPU_DIR")
+    bundle = env.get("XDESK_GPU_DIR")
     if policy == "vendor":
-        if not (bundle and env.get("XDESX_VENDOR_VULKAN") == "1"
+        if not (bundle and env.get("XDESK_VENDOR_VULKAN") == "1"
                 and env.get("VK_DRIVER_FILES") == bundle + "/vendor.json"
                 and Path(bundle, "vendor.json").is_file()
                 and Path("/vendor/lib64/hw/vulkan.adreno.so").is_file()):
@@ -39,10 +39,10 @@ def main():
         remove_entries(env, "VK_LOADER_LAYERS_ENABLE", {"VK_LAYER_window_system_integration"}, ",")
         remove_entries(env, "VK_INSTANCE_LAYERS", {"VK_LAYER_XDESX_wine_placed"})
         remove_entries(env, "ANGLE_FEATURE_OVERRIDES_ENABLED", {"flushOnFramebufferChange"})
-        for key in ("XDESX_GPU_DIR", "XDESX_AHB_WSI", "XDESX_WINE_PLACED", "HYBRIS_VULKAN_HAL",
+        for key in ("XDESK_GPU_DIR", "XDESK_AHB_WSI", "XDESK_WINE_PLACED", "HYBRIS_VULKAN_HAL",
                     "HYBRIS_ANDROID_SDK_VERSION", "HYBRIS_LINKER_DIR"):
             env.pop(key, None)
-        env.update(VK_DRIVER_FILES=str(driver), XDESX_VENDOR_VULKAN="0", TURNIP_KMD="kgsl")
+        env.update(VK_DRIVER_FILES=str(driver), XDESK_VENDOR_VULKAN="0", TURNIP_KMD="kgsl")
     try:
         os.execvpe(sys.argv[2], sys.argv[2:], env)
     except OSError as error:

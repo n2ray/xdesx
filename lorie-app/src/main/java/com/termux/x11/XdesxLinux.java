@@ -404,7 +404,7 @@ final class XdesxLinux implements AutoCloseable {
                 if(!saved.matches("[0-9]{1,3} [0-9]{2,3} [0-9a-f-]{36}")) throw new IOException("Invalid size adjustment");
                 size=saved+" "+Math.round(96*desktopScale/100f)+(saved.equals(approvedSetting)?" confirm":"");
             }
-            String result = apps.launch(key, startupId, TextUtils.join("\n", linux.xdesxCommand(desktop, "xdesx-launch")), editProfile,size);
+            String result = apps.launch(key, startupId, TextUtils.join("\n", linux.xdesxCommand(desktop, "xdesk-launch")), editProfile,size);
             Log.i("Xdesx","Linux app launch guest="+(cold?"cold":"warm")+" prepareMs="+(ready-start)
                     +" launchToPidMs="+(android.os.SystemClock.elapsedRealtime()-ready));
             if(result.equals("!SIZE_WINDOW_OPEN")){
@@ -454,10 +454,10 @@ final class XdesxLinux implements AutoCloseable {
         if (session != null && session.isAlive()) return;
         if (video != null) video.destroy();
         File tmp = new File(desktop, "linux-tmp");
-        Files.deleteIfExists(new File(tmp, "xdesx-launch/req").toPath());
+        Files.deleteIfExists(new File(tmp, "xdesk-launch/req").toPath());
         video = linux.startVideoHelper(tmp);
         try {
-            ProcessBuilder b = new ProcessBuilder(linux.xdesxCommand(desktop, "xdesx-session"));
+            ProcessBuilder b = new ProcessBuilder(linux.xdesxCommand(desktop, "xdesk-session"));
             b.environment().remove("LD_PRELOAD");
             b.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(new File(linux.logDir(), "xdesx-apps.log")));
             sessionLanguage = linux.ubuntuLanguage();
@@ -468,9 +468,9 @@ final class XdesxLinux implements AutoCloseable {
             // answer to "why is it slow", and only the app can see it (survey 8.2, gap 5)
             linux.appendLog("cpu: " + Background.cpuCaps());
             stopAudio();
-            /* The sound device is xdesx-audiod's (linux/audio): it owns the socket, this end is the DAC's side */
+            /* The sound device is xdesk-audiod's (linux/audio): it owns the socket, this end is the DAC's side */
             mic = new LinuxMic(context, tmp, askMic);
-            audio = new AudioSink(new File(tmp, "xdesx-audio.sock"), audioRoute, mic::setWanted);
+            audio = new AudioSink(new File(tmp, "xdesk-audio.sock"), audioRoute, mic::setWanted);
             camera = new LinuxCamera(context, tmp, askCamera);
         } catch (IOException e) {
             if (video != null) video.destroy();

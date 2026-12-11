@@ -85,7 +85,7 @@ public class InjectorService extends IInjector.Stub {
     private final PointerLayer pointer = new PointerLayer();
     /** The privacy cover's mute of the external screen's apps; whatever a crash left silenced goes back at once. */
     private final CoverMute coverMute = new CoverMute();
-    { new Thread(coverMute::restore, "xdesx-cover-restore").start(); }
+    { new Thread(coverMute::restore, "xdesk-cover-restore").start(); }
     private Thread sessionWatcher;
     private String ownPackage;
     private boolean linked;
@@ -1906,7 +1906,7 @@ public class InjectorService extends IInjector.Stub {
                     return;
                 }
             }
-        }, "xdesx-session-watch");
+        }, "xdesk-session-watch");
         sessionWatcher.setDaemon(true);
         sessionWatcher.start();
     }
@@ -1979,7 +1979,7 @@ public class InjectorService extends IInjector.Stub {
         new Thread(() -> {
             if (on && d >= 0 && own != null) coverMute.mute(TaskMover.packagesOn(d, own));
             else coverMute.restore();
-        }, "xdesx-cover-mute").start();
+        }, "xdesk-cover-mute").start();
     }
 
     @Override public void pointerAt(int x, int y) {

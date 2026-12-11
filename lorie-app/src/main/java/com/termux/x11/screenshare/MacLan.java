@@ -174,7 +174,7 @@ final class MacLan {
             } finally {
                 try { nsd.stopServiceDiscovery(listener[0]); } catch (RuntimeException ignored) { }
             }
-        }, "xdesx-mac-lan").start();
+        }, "xdesk-mac-lan").start();
     }
 
     /** One service's IPv4 address, waiting at most 2 s (NsdManager resolves one at a time). */

@@ -155,8 +155,8 @@ static int load_ahb_api(void)
    if (!lib)
    {
       snprintf(ahb_status, sizeof(ahb_status),
-               "hybris_dlopen(/system/lib64/libnativewindow.so) failed (XDESX_GPU_DIR=%s ANDROID_ROOT=%s)",
-               getenv("XDESX_GPU_DIR") ? getenv("XDESX_GPU_DIR") : "-",
+               "hybris_dlopen(/system/lib64/libnativewindow.so) failed (XDESK_GPU_DIR=%s ANDROID_ROOT=%s)",
+               getenv("XDESK_GPU_DIR") ? getenv("XDESK_GPU_DIR") : "-",
                getenv("ANDROID_ROOT") ? getenv("ANDROID_ROOT") : "-");
       return 0;
    }
@@ -1898,7 +1898,7 @@ static const char *driver_label(const VkPhysicalDeviceProperties *properties,
 int main(void)
 {
    say("vendor-ahb-probe - Qualcomm Vulkan <-> AHardwareBuffer, one run (no display, no swapchain)");
-   say("environment : XDESX_GPU_DIR=%s", getenv("XDESX_GPU_DIR") ? getenv("XDESX_GPU_DIR") : "-");
+   say("environment : XDESK_GPU_DIR=%s", getenv("XDESK_GPU_DIR") ? getenv("XDESK_GPU_DIR") : "-");
    say("              VK_DRIVER_FILES=%s", getenv("VK_DRIVER_FILES") ? getenv("VK_DRIVER_FILES") : "-");
    say("              VK_LOADER_LAYERS_ENABLE=%s", getenv("VK_LOADER_LAYERS_ENABLE") ? getenv("VK_LOADER_LAYERS_ENABLE") : "-");
    say("              VK_LOADER_LAYERS_DISABLE=%s",

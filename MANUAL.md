@@ -8,8 +8,8 @@
 |---|---|
 | Monitor, portable screen or dock | USB-C video output, the lowest latency |
 | Car | Android Auto, parked only (experimental) |
-| Projector, TV box or old phone | Wi-Fi, to xdesx Receiver |
-| Mac with Apple silicon | USB or Wi-Fi, with the [xdesx Mac app](#mac) and the Mac's keyboard and mouse; Mac windows and the Mac desktop also come to the display |
+| Projector, TV box or old phone | Wi-Fi, to XDesk Receiver |
+| Mac with Apple silicon | USB or Wi-Fi, with the [XDesk Mac app](#mac) and the Mac's keyboard and mouse; Mac windows and the Mac desktop also come to the display |
 | iPad, laptop or smart TV | Any browser, nothing to install there |
 
 **[Website](https://xdesx.app/)** · [中文手册](MANUAL.zh-CN.md) · [Back to the README](README.md) · The Linux desktop is based on [Termux:X11](https://github.com/termux/termux-x11) ([upstream README](README.upstream.md)) · GPL-3.0 · [Built by me and Claude](#built-by-me-and-an-ai)
@@ -46,7 +46,7 @@ Connect a monitor with a USB-C to HDMI cable or dock, and open **xdesx**. The ph
 
 - [Linux desktops](#linux-desktops-with-termux), through Termux, added in **Add device › Linux**
 - [Mac windows and the Mac desktop](#mac), paired as a device, and [a Mac as the big screen](#mac); or a Mac's own desktop through macOS's Screen Sharing, with nothing installed on the Mac
-- [Another Android device as the display](#wireless-display), over Wi-Fi with xdesx Receiver
+- [Another Android device as the display](#wireless-display), over Wi-Fi with XDesk Receiver
 - [Any browser as the display](#web-display)
 - A car through Android Auto, parked only (see [What you get](#what-you-get))
 
@@ -83,7 +83,7 @@ Long-press any item on the phone, or right-click its icon on the display, to ope
 
 Open a cloud gaming app such as **GeForce NOW** on the display, connect a gamepad, and the phone is a game console on the big screen. Gamepads go straight to the app. For games played with a **keyboard and mouse**, press **Ctrl+Alt+G**: xdesx lets go of them and the app gets the real keyboard and mouse, so mouse look, WASD and every key work as on a PC. Press Ctrl+Alt+G again, or touch the phone, to give them back to xdesx.
 
-- Tried with GeForce NOW on the test phone: a Bluetooth gamepad, and a keyboard and mouse with Ctrl+Alt+G, smooth on a USB-C display and over Wi-Fi to xdesx Receiver on a projector.
+- Tried with GeForce NOW on the test phone: a Bluetooth gamepad, and a keyboard and mouse with Ctrl+Alt+G, smooth on a USB-C display and over Wi-Fi to XDesk Receiver on a projector.
 - The same should work for Steam Link, Moonlight and other apps that want the real keyboard and mouse; they have not been tried yet.
 - The keyboard and mouse must be connected to the phone (Bluetooth or USB). The picture can go to any screen xdesx drives.
 - While Ctrl+Alt+G is on, the Dock, the notification centre and xdesx's other shortcuts wait until you leave it. Details in [GAMING.md](GAMING.md).
@@ -97,22 +97,22 @@ Optional, and Android apps need none of it. The phone's own apps are there from 
 This part needs [Termux](https://github.com/termux/termux-app). Run this in Termux:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/n2ray/xdesx/main/xdesx/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/n2ray/xdesx/main/xdesk/install.sh | bash
 ```
 
 The installer asks before it turns on `allow-external-apps` (Termux's switch that lets other apps run commands): it explains, and waits for a `y`. It also asks before upgrading all of Termux (`pkg upgrade -y`) and before installing Turnip, Mesa's Adreno Vulkan driver: with no terminal to ask on, the answer is No and it prints the command to run instead. It installs the packages xdesx itself needs (a window manager among them) after saying which on one line, then installs the `xdesx` command and its loader, looks for desktops and proot-distro containers you already have (without clearing your list of removed ones), and downloads the app, which you can ignore if it is already installed; the copy in Downloads may be deleted after installing it.
 
-It installs the newest stable release. For the beta: `curl -fsSL https://raw.githubusercontent.com/n2ray/xdesx/main/xdesx/install.sh | XDESX_VERSION=beta bash`. The install line xdesx copies for you always names the app's own version, so app and command match.
+It installs the newest stable release. For the beta: `curl -fsSL https://raw.githubusercontent.com/n2ray/xdesx/main/xdesk/install.sh | XDESK_VERSION=beta bash`. The install line xdesx copies for you always names the app's own version, so app and command match.
 
 No desktop is needed: the programs you install (`pkg install firefox`, or inside a proot container) open one by one. A container or desktop you install later shows up in xdesx by itself. Want a whole desktop too? For example: `pkg install xfce4 xfce4-terminal`.
 
-- `xdesx doctor` checks the setup and says how to fix what it finds: missing packages, sound, GPU (hardware or software rendering, per environment), fonts.
-- `xdesx update` updates the command along its line (a beta stays on betas until the next release); `xdesx update beta` or `xdesx update stable` switches lines. When the command is older than the app, xdesx offers **Update command** itself.
+- `xdesk doctor` checks the setup and says how to fix what it finds: missing packages, sound, GPU (hardware or software rendering, per environment), fonts.
+- `xdesk update` updates the command along its line (a beta stays on betas until the next release); `xdesk update beta` or `xdesk update stable` switches lines. When the command is older than the app, xdesx offers **Update command** itself.
 - When a program does not open, xdesx says why: not installed, a missing library, a crash, no display, or a GPU failure (it then tries once more with software rendering).
 
-> Please read scripts before piping them to a shell: [install.sh](xdesx/install.sh).
+> Please read scripts before piping them to a shell: [install.sh](xdesk/install.sh).
 
-If xdesx finds no Termux, the Termux tab and the add page offer **Install xdesx in Termux**: it copies the install line and opens Termux, and you paste and press Enter. If you later remove Termux or reinstall it, xdesx notices and tells you, and forgets everything it knew of the old one: environments, sessions, added devices, hidden items, Linux favourites and recents, and the program list. Add the new Termux again to start over.
+If xdesx finds no Termux, the Termux tab and the add page offer **Install xdesk in Termux**: it copies the install line and opens Termux, and you paste and press Enter. If you later remove Termux or reinstall it, xdesx notices and tells you, and forgets everything it knew of the old one: environments, sessions, added devices, hidden items, Linux favourites and recents, and the program list. Add the new Termux again to start over.
 
 A Linux environment is a local device: its apps are always listed, and opening a program starts a light X on demand (X, the window manager, no panel or desktop). Only **Whole desktop**, first in every Linux tab, starts the desktop session. **Stop** — on the device row and its settings — ends the X server all environments share, after a confirmation when windows or a desktop are running.
 
@@ -140,18 +140,18 @@ xdesx keyboard layout NAME   # the keyboard layout of xdesx's X, e.g. de-nodeadk
 xdesx ime               # whether an input method runs on the display (read-only)
 ```
 
-A session is a start script, `~/.config/xdesx/sessions/NAME.sh`: xdesx runs it to start that desktop on the external screen, and nothing else reads it, so your own `startx.sh` stays as it is. It is yours to edit, `xdesx setup` never overwrites it; the comments at its top say what xdesx sets before it runs (`DISPLAY` and the sound variables: leave those alone) and what you may add (language, your input method and its variables, anything to run first). In xdesx, Settings › Devices › your Linux device › Linux desktops opens it in an editor in Termux.
+A session is a start script, `~/.config/xdesk/sessions/NAME.sh`: xdesx runs it to start that desktop on the external screen, and nothing else reads it, so your own `startx.sh` stays as it is. It is yours to edit, `xdesk setup` never overwrites it; the comments at its top say what xdesx sets before it runs (`DISPLAY` and the sound variables: leave those alone) and what you may add (language, your input method and its variables, anything to run first). In xdesx, Settings › Devices › your Linux device › Linux desktops opens it in an editor in Termux.
 
-Programs of a proot-distro session are found in its system and run in it. For a chroot session, `xdesx add NAME 'CMD' --root DIR --launch 'PREFIX'` writes `NAME.root` (one line: the path of its root; xdesx warns when it cannot read it, e.g. under `/data/local`, but writes it anyway) and `NAME.launch` (a script that runs `PREFIX` with the arguments it is called with — `--launch 'chroot DIR'` for a plain chroot — and passes `DISPLAY` and the other variables on) next to `NAME.sh`.
+Programs of a proot-distro session are found in its system and run in it. For a chroot session, `xdesk add NAME 'CMD' --root DIR --launch 'PREFIX'` writes `NAME.root` (one line: the path of its root; xdesx warns when it cannot read it, e.g. under `/data/local`, but writes it anyway) and `NAME.launch` (a script that runs `PREFIX` with the arguments it is called with — `--launch 'chroot DIR'` for a plain chroot — and passes `DISPLAY` and the other variables on) next to `NAME.sh`.
 
 | Environment | How to connect |
 |---|---|
-| Termux | Found by `xdesx setup`, or `xdesx run xterm` |
-| proot-distro | Found by `xdesx setup`. By hand: `xdesx add box "proot-distro login ubuntu --shared-tmp -- env DISPLAY=:9 PULSE_SERVER=127.0.0.1 PULSE_SINK=xdesx PULSE_COOKIE=/tmp/xdesx-pulse-cookie dbus-launch --exit-with-session startxfce4"` |
+| Termux | Found by `xdesk setup`, or `xdesk run xterm` |
+| proot-distro | Found by `xdesk setup`. By hand: `xdesk add box "proot-distro login ubuntu --shared-tmp -- env DISPLAY=:9 PULSE_SERVER=127.0.0.1 PULSE_SINK=xdesk PULSE_COOKIE=/tmp/xdesk-pulse-cookie dbus-launch --exit-with-session startxfce4"` |
 | Plain proot | Bind `$PREFIX/tmp` to `/tmp` and set `DISPLAY=:9` |
 | chroot (root) | Bind `$PREFIX/tmp/.X11-unix` to `/tmp/.X11-unix` in the chroot, set `DISPLAY=:9`. Little tested so far |
 
-xdesx's X server runs on display `:9`; the official Termux:X11 and your own `startx.sh` use `:1`, so they no longer collide. `XDESX_DISPLAY=:N` picks another number. xdesx only changes the X server it started itself (`x_is_ours`); if another X answers on that display, `xdesx start` refuses and says so.
+xdesx's X server runs on display `:9`; the official Termux:X11 and your own `startx.sh` use `:1`, so they no longer collide. `XDESK_DISPLAY=:N` picks another number. xdesx only changes the X server it started itself (`x_is_ours`); if another X answers on that display, `xdesk start` refuses and says so.
 
 GPU acceleration is optional and only set up for Termux on Adreno: the installer asks before adding Turnip, Mesa's open Vulkan driver, and Mesa then runs OpenGL on the real GPU through zink, falling back to software rendering on GPUs too old for Turnip. If you say no, it prints the command instead; without it the desktop uses software rendering. Inside proot or chroot, expect software rendering unless you configure Mesa there yourself. That is fine for debugging, not for games.
 
@@ -167,13 +167,13 @@ xdesx enable-app-start
 
 This sets `allow-external-apps = true` in Termux, so apps can ask to run commands there. Each app also has to be granted the permission, and xdesx asks the first time it runs a command.
 
-**Whole desktop**, first in every Linux tab, is the only thing that starts the desktop session. A session that is already running is marked in the launcher. Tapping it reattaches without restarting anything. Its **Stop** button, or **End Termux desktop** in the settings, is how you stop it, because leaving xdesx does not. `xdesx stop` also works.
+**Whole desktop**, first in every Linux tab, is the only thing that starts the desktop session. A session that is already running is marked in the launcher. Tapping it reattaches without restarting anything. Its **Stop** button, or **End Termux desktop** in the settings, is how you stop it, because leaving xdesx does not. `xdesk stop` also works.
 
 ### Input method and keyboard layout
 
-A physical keyboard types into Linux through the input method of the X side when one runs there. That input method is your own: start it in your session like any other program (for example fcitx5 in Termux, with your own `XMODIFIERS`, `GTK_IM_MODULE` and fcitx5 profile). xdesx does not start, stop or configure it, and writes nothing in `~/.config/fcitx5`. When one runs on the display, the phone's keyboard types into X as keys and it composes, with its candidates on the external screen, at the text — Termux, proot and chroot programs alike. `xdesx ime` (and `xdesx status`) only reports whether one is running. Without one, the phone's input method composes and the finished text is sent through xdesx's text channel; that always works. Each Linux device page has the switch **Keyboard types with the phone's input method**, and says under it whether an input method runs on the X side now.
+A physical keyboard types into Linux through the input method of the X side when one runs there. That input method is your own: start it in your session like any other program (for example fcitx5 in Termux, with your own `XMODIFIERS`, `GTK_IM_MODULE` and fcitx5 profile). xdesx does not start, stop or configure it, and writes nothing in `~/.config/fcitx5`. When one runs on the display, the phone's keyboard types into X as keys and it composes, with its candidates on the external screen, at the text — Termux, proot and chroot programs alike. `xdesk ime` (and `xdesk status`) only reports whether one is running. Without one, the phone's input method composes and the finished text is sent through xdesx's text channel; that always works. Each Linux device page has the switch **Keyboard types with the phone's input method**, and says under it whether an input method runs on the X side now.
 
-The keyboard layout of xdesx's keyboard is remembered: `xdesx keyboard layout NAME` (an XKB name such as `us`, `de`, `de-nodeadkeys`; `auto` to forget it; `xdesx ime layout` is the same command), also set from the row on the Linux device page. It is set with `setxkbmap` on xdesx's own X server, at X start and when changed, and never on another X answering on the same display. A fresh X server starts with `us`, so a non-US keyboard needs this once. Your fcitx5 profile is not edited.
+The keyboard layout of xdesx's keyboard is remembered: `xdesk keyboard layout NAME` (an XKB name such as `us`, `de`, `de-nodeadkeys`; `auto` to forget it; `xdesk ime layout` is the same command), also set from the row on the Linux device page. It is set with `setxkbmap` on xdesx's own X server, at X start and when changed, and never on another X answering on the same display. A fresh X server starts with `us`, so a non-US keyboard needs this once. Your fcitx5 profile is not edited.
 
 ## Built-in Linux: where your files are
 
@@ -181,7 +181,7 @@ xdesx runs Ubuntu inside the app, and its disks are three places with three diff
 
 | Where | What it is | Keeps |
 |---|---|---|
-| `/home/xdesx` (`~`) | A real Linux filesystem (f2fs) on the phone: symlinks, hard links, owners, modes, `.git`, virtualenvs, `node_modules`, Steam libraries. | A **reset** keeps it. **Remove everything** deletes it (after copying it out, below). Uninstalling xdesx deletes it. |
+| `/home/xdesk` (`~`) | A real Linux filesystem (f2fs) on the phone: symlinks, hard links, owners, modes, `.git`, virtualenvs, `node_modules`, Steam libraries. | A **reset** keeps it. **Remove everything** deletes it (after copying it out, below). Uninstalling xdesx deletes it. |
 | `/mnt/xdesx` (`~/xdesx`) | Android's shared folder, `Android/data/io.github.n2ray.xdesx/files/shared`, also visible in Android's Files app as **xdesx**. | Uninstalling xdesx deletes it. It is **not** a Linux filesystem: no symlinks, no hard links, no owners, no extended attributes, and every file is `u0_a...:ext_data_rw`. |
 | `/mnt/phone` | The phone's own storage (`/storage/emulated/0`), read and written as it is. | Everything. It appears only when xdesx has **All files access** (Android 11 and later: Settings › Apps › xdesx › Permissions), and only in a desktop or SSH session. |
 
@@ -191,16 +191,7 @@ Rules that follow from that table:
 - **`/mnt/xdesx` is the bridge, not the archive.** It is how a file gets from Android (Files, Gmail, a download) into Ubuntu and back: save there, open it in Android's Files; share from Android into it, open it in Ubuntu. Keep copies of what matters in `~` or on the phone.
 - **`/mnt/phone` is the phone itself.** It is the right place for photos and downloads the phone already has, and the only place a backup can go that an uninstall cannot take with it.
 - Hard links and symlinks in `~` are real: `ln a b` gives two names for one inode (`st_nlink` 2), `mv` and `rsync -H` keep them, and no `.l2s` bookkeeping is visible. On the shared folder both fail, by design, with `EPERM`.
-- **Back up before you remove.** **Back up my files** on the device page copies `/home/xdesx` to `xdesx-backup-<date>` on the phone's storage (`/storage/emulated/0`, or the shared folder when the app may not write there), and **Remove everything** runs the same copy first. A reset keeps the home and needs no backup.
-
-### Upgrading an install from before 1.0.0
-
-Until 1.0.0 the product was called **xdesk**. The app upgrades in place (same package, so `~` and the system are kept), and the first start after the upgrade renames what the old name had put into the system:
-
-- The Ubuntu user is now `xdesx` (the same uid 1000). `~` is `/home/xdesx`, and `/home/xdesk` stays as a **symlink** to it, so absolute paths an app wrote — Steam's libraries, a desktop file, a browser profile, a launcher in `~/.local/bin` — keep working.
-- The system package is `xdesx-core`; it replaces `xdesk-core` in one step, and the repository and its signing key move to their new address (`n2ray/xdesx-apt`, `xdesx-archive.asc`). The old repository line is removed, so apt cannot be left pointing at a repository that no longer exists.
-- Scripts xdesx writes itself (the session, the updater, the SSH server, the audio and camera daemons) are the new names. The Termux command is now `xdesx`: run the install line from [Linux desktops with Termux](#linux-desktops-with-termux) once; it moves your sessions over and removes the old command.
-- The name a remote device shows (WeChat's device name, for example) is the phone's own hostname, which the app cannot change: `adb shell setprop net.hostname xdesx` sets it.
+- **Back up before you remove.** **Back up my files** on the device page copies `/home/xdesk` to `xdesk-backup-<date>` on the phone's storage (`/storage/emulated/0`, or the shared folder when the app may not write there), and **Remove everything** runs the same copy first. A reset keeps the home and needs no backup.
 
 ### Space
 
@@ -217,16 +208,16 @@ Ubuntu has no network of its own: it uses the phone's interfaces, addresses and 
 - **Names** follow the active network. `/etc/resolv.conf` is rewritten at every start and again within seconds of a network change (Wi-Fi, mobile, a VPN, Tailscale), with that network's DNS servers, its search domains and `ndots:2`. A VPN's DNS is what the guest gets while the tunnel is up; split DNS names resolve through it.
 - **The guest's own name** is `xdesx` (or what `/etc/hostname` says): `uname -n`, `hostname -I`, `getent hosts xdesx` and Java's `InetAddress.getLocalHost()` all work.
 - **IPv6**: when the phone has an IPv6 default route the guest uses IPv6 end to end; when it does not, `/etc/gai.conf` makes IPv4 the first address of a name, so an AAAA answer never costs a wait.
-- **Proxy**: when Android has an HTTP proxy for the active network, Ubuntu gets it (`http_proxy`, `https_proxy`, `no_proxy` in the session and in login shells, and `Acquire::http::Proxy` for apt). A PAC file is passed on as `XDESX_PROXY_PAC`; apt does not use it.
+- **Proxy**: when Android has an HTTP proxy for the active network, Ubuntu gets it (`http_proxy`, `https_proxy`, `no_proxy` in the session and in login shells, and `Acquire::http::Proxy` for apt). A PAC file is passed on as `XDESK_PROXY_PAC`; apt does not use it.
 - **`ip`, `ss` and `/proc/net`** work: Burrow answers the netlink route requests Android refuses and makes up the `/proc/net` files Android hides, so `ip address`, `ip route`, `ss -ltn` and `netstat` show the truth. The counters in `/proc/net/dev` (bytes, packets, errors) are the one exception: Android does not let an app read them, so they read zero.
 - **Loopback is shared, so ports are a policy.** Ubuntu may not connect to the app's own local servers: xdesx's web server (47150), the receiver (7892) and adb (5555) refuse a connection from inside Ubuntu, which cannot be lifted from the app (it is Burrow's `--allow-app-ports`). Everything else on `127.0.0.1` is reachable both ways.
 - **SSH** (device page › SSH access) listens on `127.0.0.1` and `::1` only, with keys only and no passwords, until **Allow from the local network** is on; then it listens on every address (both families) and the page lists them, Tailscale's included. `StrictModes` is on: `~` must not be writable by group or others, and `~/.ssh` (0700) and its keys (0600) must stay that way. `MaxAuthTries 3` and a 20 second login grace limit guessing.
 
 ## Wireless display
 
-No cable? Install **xdesx Receiver** (`xdesx-receiver.apk` from the [releases](https://github.com/n2ray/xdesx/releases)) on another device on the same network: an old phone, a projector or a TV box, Android 5.0 or later. xdesx then streams a display to it over Wi-Fi, and everything works as on a cable: Android apps, a Termux desktop and the sound. On a tablet or old phone the receiver can also control the phone: in mouse mode its screen is a touchpad, in touch mode you tap where you want, and the phone's own keyboard opens on the picture. A projector or TV box only shows the picture and plays the sound; see [receiver/README.md](receiver/README.md).
+No cable? Install **XDesk Receiver** (`xdesk-receiver.apk` from the [releases](https://github.com/n2ray/xdesx/releases)) on another device on the same network: an old phone, a projector or a TV box, Android 5.0 or later. xdesx then streams a display to it over Wi-Fi, and everything works as on a cable: Android apps, a Termux desktop and the sound. On a tablet or old phone the receiver can also control the phone: in mouse mode its screen is a touchpad, in touch mode you tap where you want, and the phone's own keyboard opens on the picture. A projector or TV box only shows the picture and plays the sound; see [receiver/README.md](receiver/README.md).
 
-1. Open xdesx Receiver on the other device. It shows its name and address and waits.
+1. Open XDesk Receiver on the other device. It shows its name and address and waits.
 2. In xdesx, open settings → **Display** → **Wireless display** and choose the receiver. It is found over mDNS; across subnets, use **Enter address** with the address shown on the receiver.
 3. The first time, type the 4-digit code shown on the receiver. Paired devices connect without a code from then on.
 
@@ -248,7 +239,7 @@ Shows the phone's picture and sound in a window on a Mac, with the Mac's keyboar
 
 - **First start:** the app is self-signed, so macOS stops it. Choose **Open Anyway** in **System Settings → Privacy & Security**. Then turn on xdesx under **Accessibility** so that the keyboard can go to the phone. The window says so, and there is no need to restart.
 - **Connecting:** with a cable and USB debugging it connects over USB, and back over Wi-Fi when the cable is pulled. Without a cable, pick this Mac under Connect to a receiver in xdesx on the phone. The first time asks for a pairing code.
-- **Use:** click the blue handle on the window's right edge for Back, Home, Launchpad, Full screen and Disconnect, as on xdesx Receiver and the web display; they are also in the Phone menu. The trackpad scrolls smoothly, with momentum on the Linux desktop. The app follows the Mac's language (Chinese or English), sizes the picture for Retina screens, and says when a newer version is out (Phone › Check for updates; a beta looks at betas, a stable version only at stable releases). Drop a file on the window to send it to the phone's Downloads, and choose Send to computer in the phone's share sheet to send one to the Mac's Downloads. Text on the clipboard is shared; it can be turned off under Connect to a receiver. On the Linux desktop you type with the Mac's input method, and Control+Space switches it; in Android apps you use the phone's. A Mac keyboard keeps Command as Command.
+- **Use:** click the blue handle on the window's right edge for Back, Home, Launchpad, Full screen and Disconnect, as on XDesk Receiver and the web display; they are also in the Phone menu. The trackpad scrolls smoothly, with momentum on the Linux desktop. The app follows the Mac's language (Chinese or English), sizes the picture for Retina screens, and says when a newer version is out (Phone › Check for updates; a beta looks at betas, a stable version only at stable releases). Drop a file on the window to send it to the phone's Downloads, and choose Send to computer in the phone's share sheet to send one to the Mac's Downloads. Text on the clipboard is shared; it can be turned off under Connect to a receiver. On the Linux desktop you type with the Mac's input method, and Control+Space switches it; in Android apps you use the phone's. A Mac keyboard keeps Command as Command.
 - **Keys:** Control+Option with Esc (release the keyboard and mouse to the Mac), F (full screen), B (back), H (home), R (overview), D (latency panel), L (low latency).
 
 ### Mac windows and the Mac desktop on your display
@@ -282,7 +273,7 @@ The first time, the browser asks for a 4-digit code that xdesx shows on the phon
 - **Touch** works as the phone's touchpad: one finger moves, tap clicks, tap and drag drags, two fingers scroll, a two-finger tap is a right click, three fingers a middle click.
 - **Keyboard:** characters are the ones the computer's keyboard really types, so a German Mac keyboard works as itself. Shortcuts go as key codes; on Mac and iPad keyboards Command acts as Ctrl. Text from input methods (Chinese, the iPad's soft keyboard through ⌨) goes as text.
 - **Input:** the page's keyboard and mouse work on the display while the page has focus, whether or not the phone has its own. The phone's input method then shows its candidates in the page.
-- **Staying on the page:** the blue handle on the right edge, as on xdesx Receiver and the Mac app, opens Keyboard, Back, Home, Launchpad, Full screen, Sound and Disconnect. Launchpad opens the Launchpad on the display. Back is blocked and leaving asks first; the page does not zoom, scroll, select or show menus. In Chrome full screen, Esc and browser shortcuts go to the display too. On the iPad, **Add to Home Screen** opens it full screen like an app.
+- **Staying on the page:** the blue handle on the right edge, as on XDesk Receiver and the Mac app, opens Keyboard, Back, Home, Launchpad, Full screen, Sound and Disconnect. Launchpad opens the Launchpad on the display. Back is blocked and leaving asks first; the page does not zoom, scroll, select or show menus. In Chrome full screen, Esc and browser shortcuts go to the display too. On the iPad, **Add to Home Screen** opens it full screen like an app.
 
 It shares its machinery with the wireless display, so there is one browser or receiver at a time, it needs the injector service, and xdesx must stay open on the phone. The page is plain HTTP: the pairing token, picture, sound and input are not encrypted, so use it only on networks you trust. To keep it as a window of its own, use the browser's full screen or, in desktop Chrome, a shortcut opened as a window. Video is H.264, decoded with WebCodecs where the browser allows it (localhost, HTTPS) and otherwise with Media Source Extensions, which works on plain HTTP in Safari, Chrome, Edge and Firefox. The page and protocol are in `lorie-app/src/main/assets/web/` and [receiver/PROTOCOL.md](receiver/PROTOCOL.md).
 
@@ -296,7 +287,7 @@ It shares its machinery with the wireless display, so there is one browser or re
 - Devices added on demand: the phone's own apps come first, then Linux in Termux (each proot or chroot its own device), and Macs, each with its tab, status and settings
 - Linux programs as apps, opened one by one with a light X and no desktop, GPU acceleration on Adreno (Turnip, zink) offered by the installer
 - Mac windows, apps and the desktop on the display, and xdesx on the Mac as the big screen, with text and files shared; or the Mac's own desktop through macOS's Screen Sharing, with nothing installed on the Mac. See [Mac](#mac)
-- Wireless display: the same over Wi-Fi to xdesx Receiver on a projector, TV box or old phone, with sound, and the receiver's handle has Back, Home, Launchpad and Switcher
+- Wireless display: the same over Wi-Fi to XDesk Receiver on a projector, TV box or old phone, with sound, and the receiver's handle has Back, Home, Launchpad and Switcher
 - Audio output you can switch: phone speaker, HDMI, Bluetooth, USB, wired, or system default. It is one setting for every mode and survives switching. With the injector service running, it sets the system's preferred media device, which covers desktops, Android apps and everything else, and clears it when you return to the chooser or exit. The next session applies your choice again. Without it, this is best effort for desktop audio only: on the test phone it could not bring sound back to the phone speaker while HDMI was connected. It only points output at the device, and says nothing about quality or Bluetooth codecs. If xdesx is killed so hard that it cannot clear the preference, choose system default in xdesx once, or reboot
 - Resolution presets, sensitivity, portrait or landscape touch screen, dim the phone when idle
 - Survives unplugging the display, switching apps and locking the phone
@@ -323,24 +314,24 @@ It installs next to the official Termux:X11 and does not touch it. They can run 
 - **One app, two windows.** The upstream `MainActivity` runs unchanged on the external display. `XdesxActivity` runs on the phone in the same process and calls `LorieView.sendMouseEvent`, `sendKeyEvent` and `sendTextEvent` directly.
 - **The X server runs in Termux**, started with a loader built for this app id.
 - **Android apps** are started on the display with the injector (`InjectorService`), which runs as the shell user and sends events with `injectInputEvent`. `CursorOverlay` draws the pointer.
-- **Audio** goes from a PulseAudio null sink through a socket in Termux's private directory; the X server hands the app a connection to it. The app plays it with `AudioTrack`, which is how it can pick the output device without special permissions. `xdesx` gives every session and program it starts `PULSE_SINK=xdesx`, and never changes the daemon's default sink or moves anyone else's streams, so your other sound keeps playing where it was. Clients in proot or a chroot reach PulseAudio on `127.0.0.1:4713` with the cookie copy; a native TCP module already listening on `127.0.0.1` is reused, and only a module xdesx loaded itself is unloaded when it stops. `xdesx` sets `PULSE_COOKIE` for its sessions and adds it to proot-distro sessions. A chroot or other setup of your own needs `PULSE_COOKIE` set to `$PREFIX/tmp/xdesx-pulse-cookie` as seen from inside it; the copy is 0600, or 0644 when a chroot environment is configured. If passing the cookie is not possible, `touch ~/.config/xdesx/pulse-anonymous` restores the old port without a cookie, which any app on the phone can use to record the desktop sound and control PulseAudio.
+- **Audio** goes from a PulseAudio null sink through a socket in Termux's private directory; the X server hands the app a connection to it. The app plays it with `AudioTrack`, which is how it can pick the output device without special permissions. `xdesx` gives every session and program it starts `PULSE_SINK=xdesk`, and never changes the daemon's default sink or moves anyone else's streams, so your other sound keeps playing where it was. Clients in proot or a chroot reach PulseAudio on `127.0.0.1:4713` with the cookie copy; a native TCP module already listening on `127.0.0.1` is reused, and only a module xdesx loaded itself is unloaded when it stops. `xdesx` sets `PULSE_COOKIE` for its sessions and adds it to proot-distro sessions. A chroot or other setup of your own needs `PULSE_COOKIE` set to `$PREFIX/tmp/xdesk-pulse-cookie` as seen from inside it; the copy is 0600, or 0644 when a chroot environment is configured. If passing the cookie is not possible, `touch ~/.config/xdesk/pulse-anonymous` restores the old port without a cookie, which any app on the phone can use to record the desktop sound and control PulseAudio.
 - **Wireless display:** the injector creates a public display whose surface is a MediaCodec H.264 encoder, and records the phone's output through `REMOTE_SUBMIX` (`WirelessDisplay`, `OutputCapture`). xdesx connects to the receiver on port 47140 and treats that display as its external display.
 
 Almost all changes live in `lorie-app/` and `xdesx/`, so merging upstream stays simple.
 
 ## Troubleshooting
 
-Logs are in `$PREFIX/tmp/xdesx.log`.
+Logs are in `$PREFIX/tmp/xdesk.log`.
 
 | Symptom | Likely cause |
 |---|---|
-| Waiting forever | You attached to the X display and nothing is running yet. Run `xdesx start`, and check `xdesx status` |
-| No Linux device in the launcher | Add it in **Add device › Linux**. Then run `xdesx enable-app-start` and `xdesx setup`, and allow xdesx to run Termux commands |
+| Waiting forever | You attached to the X display and nothing is running yet. Run `xdesk start`, and check `xdesk status` |
+| No Linux device in the launcher | Add it in **Add device › Linux**. Then run `xdesk enable-app-start` and `xdesk setup`, and allow xdesx to run Termux commands |
 | Android app list is short | Some ROMs limit what apps can see. On Xiaomi, check the permission to get installed apps |
 | Injector service does not start | Check that Wi-Fi is connected and wireless debugging is on, then return to xdesx. It has to be activated again after a reboot. With Shizuku, check that Shizuku is running |
 | Pairing fails or the notification takes no input | Keep the pairing dialog open. Enter the code on xdesx's activation page, using split screen or a small window if leaving Settings closes the dialog |
-| "Display :9 is used by another X server" | Another X server answers on the display number xdesx uses. Stop it, for example the official Termux:X11 with `pkill -f termux-x11`; or run xdesx with `XDESX_DISPLAY=:9` set to a free `:N` |
-| App's start button fails | Run `xdesx enable-app-start` and check the permission |
+| "Display :9 is used by another X server" | Another X server answers on the display number xdesx uses. Stop it, for example the official Termux:X11 with `pkill -f termux-x11`; or run xdesx with `XDESK_DISPLAY=:9` set to a free `:N` |
+| App's start button fails | Run `xdesk enable-app-start` and check the permission |
 | Desktop does not fit the screen | It started before the app connected. Open the app first, then restart the session |
 | External screen goes black after a few minutes | XFCE's screensaver. Move the mouse, or raise `/saver/idle-activation/delay` in the `xfce4-screensaver` xfconf channel |
 | Phone's own cursor appears | Mouse capture was lost. Tap the xdesx touch screen |

@@ -87,8 +87,8 @@ if build glbench2.c glbench2 "$libs"; then
     else
         fail "b) glbench2 ran but printed no frame times ($dir/driver-session.txt)"
     fi
-    env -u VK_DRIVER_FILES -u VK_ICD_FILENAMES -u XDESX_VENDOR_VULKAN -u LD_LIBRARY_PATH \
-        -u VK_LAYER_PATH -u VK_INSTANCE_LAYERS -u XDESX_AHB_WSI \
+    env -u VK_DRIVER_FILES -u VK_ICD_FILENAMES -u XDESK_VENDOR_VULKAN -u LD_LIBRARY_PATH \
+        -u VK_LAYER_PATH -u VK_INSTANCE_LAYERS -u XDESK_AHB_WSI \
         EGL_PLATFORM=surfaceless "$dir/glbench2" 2560 1600 2>/dev/null >"$dir/driver-turnip.txt"
     if grep -q '^fill' "$dir/driver-turnip.txt"; then
         note "b) Turnip from the same session: $(grep '^fill' "$dir/driver-turnip.txt" | sed 's/  */ /g'), $(grep '^draws' "$dir/driver-turnip.txt" | sed 's/  */ /g')"

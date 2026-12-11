@@ -62,7 +62,7 @@ final class OutputCapture {
         record = r;
         final ParcelFileDescriptor out = pipe[1];
         final AudioRecord rec = r;
-        thread = new Thread(() -> pump(rec, out), "xdesx-output-capture");
+        thread = new Thread(() -> pump(rec, out), "xdesk-output-capture");
         thread.start();
         Log.i(TAG, "capturing the sound output");
         return pipe[0];

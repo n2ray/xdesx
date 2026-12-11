@@ -8,7 +8,7 @@
 |---|---|
 | 显示器、便携屏或扩展坞 | USB-C 视频输出，延迟最低 |
 | 车机 | Android Auto，只能停车时用（实验性） |
-| 投影、电视盒子或旧手机 | Wi-Fi，投到 xdesx 接收器 |
+| 投影、电视盒子或旧手机 | Wi-Fi，投到 XDesk 接收器 |
 | Mac（Apple 芯片） | USB 或 Wi-Fi，装 [xdesx Mac 版](#mac)，键鼠直接用 Mac 的；也可以把 Mac 的窗口和桌面搬到大屏上 |
 | iPad、电脑或智能电视 | 任意浏览器，那边什么都不用装 |
 
@@ -46,7 +46,7 @@ v0.2.0 起 APK 换了 xdesx 自己的签名。v0.1.x 用的是上游公开的测
 
 - [Linux 桌面](#通过-termux-使用-linux-桌面)，通过 Termux，在「添加设备 › Linux」里添加
 - [Mac 窗口和 Mac 桌面](#mac)，配成设备；[用 Mac 当大屏](#mac)；或者只用 macOS 自带的屏幕共享，Mac 上什么都不装
-- [用另一台安卓设备当显示器](#连接接收器)，走 Wi-Fi，对方装 xdesx 接收器
+- [用另一台安卓设备当显示器](#连接接收器)，走 Wi-Fi，对方装 XDesk 接收器
 - [用浏览器当显示器](#网页显示)
 - 通过 Android Auto 上车机，只能停车时用（见[功能](#功能)）
 
@@ -103,7 +103,7 @@ v0.2.0 起 APK 换了 xdesx 自己的签名。v0.1.x 用的是上游公开的测
 
 在外接屏上打开 **GeForce NOW** 这类云游戏，连上手柄，手机就成了大屏上的一台游戏主机。手柄直接交给应用。要用**键盘和鼠标**玩时按 **Ctrl+Alt+G**：xdesx 放开键鼠，应用拿到真实的键盘和鼠标，转视角、WASD 和所有按键都和在电脑上一样。再按一次 Ctrl+Alt+G，或者碰一下手机，键鼠回到 xdesx。
 
-- 在测试机上用 GeForce NOW 试过：蓝牙手柄可以；按 Ctrl+Alt+G 后键盘鼠标也可以；USB-C 外接屏和经 Wi-Fi 投到投影机上的 xdesx 接收器都很流畅。
+- 在测试机上用 GeForce NOW 试过：蓝牙手柄可以；按 Ctrl+Alt+G 后键盘鼠标也可以；USB-C 外接屏和经 Wi-Fi 投到投影机上的 XDesk 接收器都很流畅。
 - Steam Link、Moonlight 等要真实键鼠的应用应该同样可以，还没试过。
 - 键盘鼠标要连在手机上（蓝牙或 USB）；画面可以上 xdesx 支持的任何屏幕。
 - 按了 Ctrl+Alt+G 以后，Dock、通知中心和 xdesx 的其他快捷键要等退出后才能用。详见 [GAMING.md](GAMING.md)。
@@ -117,22 +117,22 @@ v0.2.0 起 APK 换了 xdesx 自己的签名。v0.1.x 用的是上游公开的测
 先装好 [Termux](https://github.com/termux/termux-app)，然后在里面运行：
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/n2ray/xdesx/main/xdesx/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/n2ray/xdesx/main/xdesk/install.sh | bash
 ```
 
-安装脚本会先说明再询问，不会自己打开 `allow-external-apps`（Termux 里允许别的应用运行命令的开关），回答 `y` 才设置。升级整个 Termux（`pkg upgrade -y`）和安装 Turnip（Mesa 的 Adreno Vulkan 驱动）也会先问：没有终端可以问时默认不装，只把命令打出来让你自己运行。xdesx 自己需要的包（包括窗口管理器）会先用一行说明再安装。之后它安装 `xdesx` 命令和加载器，找出你已有的桌面和 proot-distro 容器（不会清掉你用 `xdesx rm` 删过的名单），还会下载 App，已经装过的话不用管；装完 App 后，下载目录里那份可以删掉。
+安装脚本会先说明再询问，不会自己打开 `allow-external-apps`（Termux 里允许别的应用运行命令的开关），回答 `y` 才设置。升级整个 Termux（`pkg upgrade -y`）和安装 Turnip（Mesa 的 Adreno Vulkan 驱动）也会先问：没有终端可以问时默认不装，只把命令打出来让你自己运行。xdesx 自己需要的包（包括窗口管理器）会先用一行说明再安装。之后它安装 `xdesx` 命令和加载器，找出你已有的桌面和 proot-distro 容器（不会清掉你用 `xdesk rm` 删过的名单），还会下载 App，已经装过的话不用管；装完 App 后，下载目录里那份可以删掉。
 
-它装的是最新的正式版。要装测试版：`curl -fsSL https://raw.githubusercontent.com/n2ray/xdesx/main/xdesx/install.sh | XDESX_VERSION=beta bash`。xdesx 帮你复制的安装命令总是带着 App 自己的版本，所以 App 和命令一定对得上。
+它装的是最新的正式版。要装测试版：`curl -fsSL https://raw.githubusercontent.com/n2ray/xdesx/main/xdesk/install.sh | XDESK_VERSION=beta bash`。xdesx 帮你复制的安装命令总是带着 App 自己的版本，所以 App 和命令一定对得上。
 
 不装桌面也能用：你装的程序（`pkg install firefox`，或者装在 proot 容器里的）可以一个一个单独打开。之后再装的容器或桌面，xdesx 会自己发现。想要整个桌面的话，可以运行 `pkg install xfce4 xfce4-terminal`。
 
-- `xdesx doctor` 检查整套设置，发现问题会说怎么修：缺的包、声音、GPU（每个环境是硬件加速还是软件渲染）、字体。
-- `xdesx update` 沿着当前这条线更新命令（测试版一直跟测试版，直到下一个正式版）；`xdesx update beta`、`xdesx update stable` 换线。命令比 App 旧时，xdesx 自己会给出「更新命令」。
+- `xdesk doctor` 检查整套设置，发现问题会说怎么修：缺的包、声音、GPU（每个环境是硬件加速还是软件渲染）、字体。
+- `xdesk update` 沿着当前这条线更新命令（测试版一直跟测试版，直到下一个正式版）；`xdesk update beta`、`xdesk update stable` 换线。命令比 App 旧时，xdesx 自己会给出「更新命令」。
 - 程序打不开时，xdesx 会说原因：没装好、缺少库、崩溃、连不上显示，或者 GPU 出错（这时会自动用软件渲染再试一次）。
 
-> 运行之前建议先看看脚本：[install.sh](xdesx/install.sh)。
+> 运行之前建议先看看脚本：[install.sh](xdesk/install.sh)。
 
-如果 xdesx 没找到 Termux，Termux 标签和添加页里都有「**在 Termux 里安装 xdesx**」：复制安装命令并打开 Termux，你粘贴回车就行。以后如果删了 Termux 或者重装了它，xdesx 会弹窗告诉你，并忘掉关于旧 Termux 的一切：环境、会话、加过的设备、隐藏项、Linux 的收藏和最近使用、程序列表。重新添加新 Termux 即可从头开始。
+如果 xdesx 没找到 Termux，Termux 标签和添加页里都有「**在 Termux 里安装 xdesk**」：复制安装命令并打开 Termux，你粘贴回车就行。以后如果删了 Termux 或者重装了它，xdesx 会弹窗告诉你，并忘掉关于旧 Termux 的一切：环境、会话、加过的设备、隐藏项、Linux 的收藏和最近使用、程序列表。重新添加新 Termux 即可从头开始。
 
 Linux 环境是本地的设备：应用列表一直显示，点一个程序会按需起一个轻量 X（X 和窗口管理器，没有面板和桌面）。只有「**整个桌面**」——每个 Linux 标签的第一项——才会启动桌面会话。「**停止**」（在设备栏和它的设置页里）结束所有环境共用的 X 服务器，有窗口或桌面在跑时会先确认。
 
@@ -160,22 +160,22 @@ xdesx keyboard layout 名字   # xdesx 这台 X 的键盘布局，如 de-nodeadk
 xdesx ime               # 只读：显示上现在有没有输入法在运行
 ```
 
-一个会话就是一个启动脚本：`~/.config/xdesx/sessions/名字.sh`。xdesx 在外屏上启动这个桌面时运行它，别的都不读它，你自己的 `startx.sh` 不受影响。它归你改，`xdesx setup` 不会覆盖；文件开头的注释写明了 xdesx 运行前已经设好的（`DISPLAY` 和声音那几个变量，别动）和可以加的（语言、你自己的输入法和它的变量、启动前要跑的命令）。在 xdesx 的 设置 › 设备 › 你的 Linux 设备 › Linux 桌面 里点一下，就在 Termux 里打开编辑。
+一个会话就是一个启动脚本：`~/.config/xdesk/sessions/名字.sh`。xdesx 在外屏上启动这个桌面时运行它，别的都不读它，你自己的 `startx.sh` 不受影响。它归你改，`xdesk setup` 不会覆盖；文件开头的注释写明了 xdesx 运行前已经设好的（`DISPLAY` 和声音那几个变量，别动）和可以加的（语言、你自己的输入法和它的变量、启动前要跑的命令）。在 xdesx 的 设置 › 设备 › 你的 Linux 设备 › Linux 桌面 里点一下，就在 Termux 里打开编辑。
 
-proot-distro 会话里的程序在它的系统里查找并运行。chroot 会话用 `xdesx add 名字 '命令' --root 目录 --launch '前缀'` 在 `名字.sh` 旁边写 `名字.root`（一行：根目录的路径；Termux 读不到时会警告——比如 `/data/local` 下面要 root——但照样写）和 `名字.launch`（一个脚本，在那个系统里运行传入的命令：`--launch` 给的是命令前缀，普通 chroot 就是 `chroot 目录`，`DISPLAY` 等变量继续传下去）。
+proot-distro 会话里的程序在它的系统里查找并运行。chroot 会话用 `xdesk add 名字 '命令' --root 目录 --launch '前缀'` 在 `名字.sh` 旁边写 `名字.root`（一行：根目录的路径；Termux 读不到时会警告——比如 `/data/local` 下面要 root——但照样写）和 `名字.launch`（一个脚本，在那个系统里运行传入的命令：`--launch` 给的是命令前缀，普通 chroot 就是 `chroot 目录`，`DISPLAY` 等变量继续传下去）。
 
 | 环境 | 怎么连接 |
 |---|---|
-| Termux | `xdesx setup` 会自动找到，或者直接 `xdesx run xterm` |
-| proot-distro | `xdesx setup` 会自动找到。手动添加：`xdesx add box "proot-distro login ubuntu --shared-tmp -- env DISPLAY=:9 PULSE_SERVER=127.0.0.1 PULSE_SINK=xdesx PULSE_COOKIE=/tmp/xdesx-pulse-cookie dbus-launch --exit-with-session startxfce4"` |
+| Termux | `xdesk setup` 会自动找到，或者直接 `xdesk run xterm` |
+| proot-distro | `xdesk setup` 会自动找到。手动添加：`xdesk add box "proot-distro login ubuntu --shared-tmp -- env DISPLAY=:9 PULSE_SERVER=127.0.0.1 PULSE_SINK=xdesk PULSE_COOKIE=/tmp/xdesk-pulse-cookie dbus-launch --exit-with-session startxfce4"` |
 | 手动 proot | 把 `$PREFIX/tmp` 绑定到 `/tmp`，设置 `DISPLAY=:9` |
 | chroot（要 root） | 把 `$PREFIX/tmp/.X11-unix` 绑定到 chroot 里的 `/tmp/.X11-unix`，设置 `DISPLAY=:9`。目前测试很少 |
 
-xdesx 的 X 服务器用显示号 `:9`，官方 Termux:X11 和你自己的 `startx.sh` 用的 `:1` 不再冲突；`XDESX_DISPLAY=:N` 可以换一个。xdesx 只改自己起的 X（`x_is_ours`），那个显示号上如果是别的 X 在应答，`xdesx start` 会拒绝并说明。
+xdesx 的 X 服务器用显示号 `:9`，官方 Termux:X11 和你自己的 `startx.sh` 用的 `:1` 不再冲突；`XDESK_DISPLAY=:N` 可以换一个。xdesx 只改自己起的 X（`x_is_ours`），那个显示号上如果是别的 X 在应答，`xdesk start` 会拒绝并说明。
 
 GPU 加速是可选项，只为骁龙（Adreno）手机上的 Termux 配：安装脚本会先问要不要装 Turnip（Mesa 的开源 Vulkan 驱动），Mesa 再通过 zink 用真实 GPU 跑 OpenGL，GPU 太老不支持 Turnip 时自动退回软件渲染；回答不装就只打印安装命令，桌面用软件渲染。proot 和 chroot 里默认是软件渲染，除非你自己配置 Mesa，调试够用，玩游戏不行。
 
-proot 和 chroot 里的声音通过 `127.0.0.1` 上的 PulseAudio 传给 App，每个由 xdesx 起的会话和程序都带 `PULSE_SINK=xdesx`；守护进程的默认 sink 和用户已有的声音流不会被改动。
+proot 和 chroot 里的声音通过 `127.0.0.1` 上的 PulseAudio 传给 App，每个由 xdesx 起的会话和程序都带 `PULSE_SINK=xdesk`；守护进程的默认 sink 和用户已有的声音流不会被改动。
 
 ### 从 App 启动
 
@@ -187,13 +187,13 @@ xdesx enable-app-start
 
 这条命令会在 Termux 里设置 `allow-external-apps = true`。xdesx 还要单独获得授权，第一次运行命令时会询问。
 
-「**整个桌面**」，每个 Linux 标签的第一项，是唯一会启动桌面会话的东西。正在运行的会话在启动器上有标记，点它只是接回画面，不会重启。离开 xdesx 不会结束桌面，要结束的话，用那一行的**停止**按钮、设置里的**结束 Termux 桌面**，或者运行 `xdesx stop`。
+「**整个桌面**」，每个 Linux 标签的第一项，是唯一会启动桌面会话的东西。正在运行的会话在启动器上有标记，点它只是接回画面，不会重启。离开 xdesx 不会结束桌面，要结束的话，用那一行的**停止**按钮、设置里的**结束 Termux 桌面**，或者运行 `xdesk stop`。
 
 ### 输入法和键盘布局
 
-实体键盘在 Linux 里打字时，X 这边有输入法在跑就走它。这个输入法**是你自己的**：在会话里像别的程序一样自己启动、自己配置（比如 Termux 里的 fcitx5，连同你自己的 `XMODIFIERS`、`GTK_IM_MODULE` 和 fcitx5 配置）；xdesx 不启动、不停止、不配置它，也不写 `~/.config/fcitx5`。有输入法在跑时，手机的实体键盘以按键进 X，由它拼字，候选框显示在外接屏上、紧挨着文字——Termux、proot、chroot 的程序都一样。`xdesx ime`（和 `xdesx status`）只报告有没有在跑。没有输入法时由手机输入法拼字，把定下来的字经 xdesx 的文字通道发过去，这条通道始终可用。每个 Linux 设备页都有「**实体键盘用手机输入法打字**」开关，下面写着 X 这边现在有没有输入法在运行。
+实体键盘在 Linux 里打字时，X 这边有输入法在跑就走它。这个输入法**是你自己的**：在会话里像别的程序一样自己启动、自己配置（比如 Termux 里的 fcitx5，连同你自己的 `XMODIFIERS`、`GTK_IM_MODULE` 和 fcitx5 配置）；xdesx 不启动、不停止、不配置它，也不写 `~/.config/fcitx5`。有输入法在跑时，手机的实体键盘以按键进 X，由它拼字，候选框显示在外接屏上、紧挨着文字——Termux、proot、chroot 的程序都一样。`xdesk ime`（和 `xdesk status`）只报告有没有在跑。没有输入法时由手机输入法拼字，把定下来的字经 xdesx 的文字通道发过去，这条通道始终可用。每个 Linux 设备页都有「**实体键盘用手机输入法打字**」开关，下面写着 X 这边现在有没有输入法在运行。
 
-xdesx 这台 X 的键盘布局会被记住：`xdesx keyboard layout 名字`（XKB 的名字，如 `us`、`de`、`de-nodeadkeys`；`auto` 取消；`xdesx ime layout 名字` 是同一条命令），也可以直接在 Linux 设备页那一行里改。它用 `setxkbmap` 设在 xdesx 自己的 X 上：X 起来时，以及改的时候；同一个显示号上是别人的 X 时不改。新起的 X 默认是 `us`，所以非美式键盘需要设一次。用户自己的 fcitx5 profile 不会被改写。
+xdesx 这台 X 的键盘布局会被记住：`xdesk keyboard layout 名字`（XKB 的名字，如 `us`、`de`、`de-nodeadkeys`；`auto` 取消；`xdesk ime layout 名字` 是同一条命令），也可以直接在 Linux 设备页那一行里改。它用 `setxkbmap` 设在 xdesx 自己的 X 上：X 起来时，以及改的时候；同一个显示号上是别人的 X 时不改。新起的 X 默认是 `us`，所以非美式键盘需要设一次。用户自己的 fcitx5 profile 不会被改写。
 
 ## 内置 Linux：文件放在哪
 
@@ -201,7 +201,7 @@ xdesx 在应用里跑一个 Ubuntu，它的「磁盘」是三个地方，三种�
 
 | 位置 | 是什么 | 什么时候会没 |
 |---|---|---|
-| `/home/xdesx`（`~`） | 手机上真正的 Linux 文件系统（f2fs）：软链接、硬链接、所有者、权限、`.git`、virtualenv、`node_modules`、Steam 库都能用。 | **重置**会保留；**全部删除**会先复制出来再删；卸载 xdesx 会删掉。 |
+| `/home/xdesk`（`~`） | 手机上真正的 Linux 文件系统（f2fs）：软链接、硬链接、所有者、权限、`.git`、virtualenv、`node_modules`、Steam 库都能用。 | **重置**会保留；**全部删除**会先复制出来再删；卸载 xdesx 会删掉。 |
 | `/mnt/xdesx`（`~/xdesx`） | 安卓的共享文件夹 `Android/data/io.github.n2ray.xdesx/files/shared`，在安卓「文件」里显示为 **xdesx**。 | 卸载 xdesx 就没了。它**不是** Linux 文件系统：没有软链接、没有硬链接、没有所有者、没有扩展属性。 |
 | `/mnt/phone` | 手机自己的存储（`/storage/emulated/0`）。 | 什么都不会没。只有在 xdesx 拿到**所有文件访问权限**、并且是桌面或 SSH 会话时才出现。 |
 
@@ -210,17 +210,8 @@ xdesx 在应用里跑一个 Ubuntu，它的「磁盘」是三个地方，三种�
 - **工作放在 `~` 里。** 文档、`git clone`、`python3 -m venv`、`npm install`、Steam 库都放这儿；`/mnt/xdesx` 放不了它们（没有软硬链接，所有文件同一个所有者）。
 - **`/mnt/xdesx` 是桥，不是仓库。** 它是文件在安卓和 Ubuntu 之间来回的路：存那儿，用安卓「文件」打开；在安卓里分享进去，在 Ubuntu 里打开。重要的东西在 `~` 或手机上再留一份。
 - **`/mnt/phone` 就是手机本身**，也是唯一一个卸载也带不走的备份位置。
-- 设备页上的「**备份我的文件**」把 `/home/xdesx` 复制到手机存储的 `xdesx-backup-<日期>`；「全部删除」会先跑同一份复制。重置保留 home，不用备份。
+- 设备页上的「**备份我的文件**」把 `/home/xdesk` 复制到手机存储的 `xdesk-backup-<日期>`；「全部删除」会先跑同一份复制。重置保留 home，不用备份。
 - 空间：系统、`~`、`/tmp`、`/dev/shm`、下载的镜像和 `/mnt/xdesx` 都在手机同一个 `/data` 上。设备页显示系统占用，以及 `/` 和 `/mnt/xdesx` 的剩余空间；装系统前如果剩余空间不到镜像的三倍，会直接拒绝，而不是把手机塞满。`/dev/shm` 和 `/tmp` 每次会话启动都会清空。
-
-### 从 1.0.0 之前的版本升级
-
-1.0.0 之前产品叫 **xdesk**。App 原地升级（包名不变，所以 `~` 和系统都保留），升级后第一次启动会把旧名字留在系统里的东西改过来：
-
-- Ubuntu 用户现在是 `xdesx`（还是同一个 uid 1000）。`~` 是 `/home/xdesx`，`/home/xdesk` 保留为指向它的**软链接**，所以应用写死的绝对路径——Steam 的库、`.desktop` 文件、浏览器配置、`~/.local/bin` 里的启动器——照样能用。
-- 系统包是 `xdesx-core`，一步替换掉 `xdesk-core`；仓库和签名密钥也换到新地址（`n2ray/xdesx-apt`、`xdesx-archive.asc`），旧仓库那一行会被删掉，免得 apt 一直指向一个已经不存在的仓库。
-- xdesx 自己写的脚本（会话、更新器、SSH、音频和摄像头）都是新名字。Termux 里的命令现在是 `xdesx`：把[用 Termux 的 Linux 桌面](#用-termux-的-linux-桌面)里的安装命令跑一次，它会把你原来的会话搬过去，并删掉旧命令。
-- 远端设备显示的设备名（比如微信里的设备名）是手机自己的 hostname，App 改不了：用 `adb shell setprop net.hostname xdesx` 设置。
 
 ## 网络：手机的网，和 xdesx 加的东西
 
@@ -229,16 +220,16 @@ Ubuntu 没有自己的网：它用手机的网卡、地址和路由。在 Ubuntu
 - **域名**跟着当前网络走：`/etc/resolv.conf` 每次启动写一遍，网络一变（Wi-Fi、移动数据、VPN、Tailscale）几秒内再写一遍，带上那个网络的 DNS、搜索域和 `ndots:2`。VPN 在时就是 VPN 的 DNS，分离 DNS 也能用。
 - **本机名字**是 `xdesx`（或 `/etc/hostname` 写的）：`uname -n`、`hostname -I`、`getent hosts xdesx`、Java 的 `InetAddress.getLocalHost()` 都能用。
 - **IPv6**：手机有 IPv6 默认路由时就端到端用 IPv6；没有时 `/etc/gai.conf` 让 IPv4 排在前面，AAAA 记录不会带来等待。
-- **代理**：安卓当前网络设了 HTTP 代理时，Ubuntu 也会有（会话和登录 shell 的 `http_proxy`/`https_proxy`/`no_proxy`，以及 apt 的 `Acquire::http::Proxy`）。PAC 文件只以 `XDESX_PROXY_PAC` 传进来，apt 不用它。
+- **代理**：安卓当前网络设了 HTTP 代理时，Ubuntu 也会有（会话和登录 shell 的 `http_proxy`/`https_proxy`/`no_proxy`，以及 apt 的 `Acquire::http::Proxy`）。PAC 文件只以 `XDESK_PROXY_PAC` 传进来，apt 不用它。
 - **`ip`、`ss` 和 `/proc/net`** 都能用：安卓不给应用的 netlink 路由请求和 `/proc/net` 文件，由 Burrow 补上。唯一例外是 `/proc/net/dev` 里的流量计数（安卓不允许应用读），读出来是 0。
 - **回环共用，所以端口要有政策**：Ubuntu 里连不上 xdesx 自己的服务（网页服务 47150、接收器 7892、adb 5555），应用里也关不掉（是 Burrow 的 `--allow-app-ports`）。`127.0.0.1` 上别的端口双向都通。
 - **SSH**（设备页 › SSH 访问）默认只听 `127.0.0.1` 和 `::1`，只用密钥、不用密码；打开「**允许本地网络访问**」后听所有地址（两种协议族），页面上会列出这些地址，Tailscale 的也在内。`StrictModes` 是开的：`~` 不能让组或其他用户可写，`~/.ssh`（0700）和密钥（0600）要保持如此。`MaxAuthTries 3`、登录宽限 20 秒。
 
 ## 连接接收器
 
-没有线的话，可以在同一网络的另一台设备上装 **xdesx 接收器**（[发布页](https://github.com/n2ray/xdesx/releases)里的 `xdesx-receiver.apk`），旧手机、投影、电视盒子都行，要求安卓 5.0 及以上。用起来和接线一样，安卓应用、Termux 桌面和声音都有。平板或旧手机上的接收器还能直接操作手机：键鼠模式下它的屏幕就是触摸板，触控模式下点哪是哪，点输入框时手机自己的键盘会出现在画面里。投影、电视盒子只负责显示画面和播放声音，详见 [receiver/README.md](receiver/README.md)。
+没有线的话，可以在同一网络的另一台设备上装 **XDesk 接收器**（[发布页](https://github.com/n2ray/xdesx/releases)里的 `xdesk-receiver.apk`），旧手机、投影、电视盒子都行，要求安卓 5.0 及以上。用起来和接线一样，安卓应用、Termux 桌面和声音都有。平板或旧手机上的接收器还能直接操作手机：键鼠模式下它的屏幕就是触摸板，触控模式下点哪是哪，点输入框时手机自己的键盘会出现在画面里。投影、电视盒子只负责显示画面和播放声音，详见 [receiver/README.md](receiver/README.md)。
 
-1. 在另一台设备上打开 xdesx 接收器，它会显示自己的名字和地址，然后等待连接。
+1. 在另一台设备上打开 XDesk 接收器，它会显示自己的名字和地址，然后等待连接。
 2. 在 xdesx 里打开设置 → **外屏** → **连接接收器**，选择这台接收器。不在同一网段搜不到时，点**输入地址**，填接收器上显示的地址。
 3. 第一次连接时，输入接收器上显示的 4 位配对码，以后就不用再输了。
 
@@ -335,24 +326,24 @@ macOS 自带的屏幕共享，高性能模式：整个 Mac 桌面作为一个内
 - **一个 App，两个窗口。** 上游的 `MainActivity` 原样放在外接屏上，`XdesxActivity` 在手机屏上。两者在同一个进程，直接调用 `LorieView.sendMouseEvent`、`sendKeyEvent`、`sendTextEvent`。
 - **X 服务器在 Termux 里运行**，用的是为这个包名构建的加载器。
 - **安卓应用**由注入服务（`InjectorService`）放到外接屏上。它以 shell 身份运行，用 `injectInputEvent` 发送操作，光标由 `CursorOverlay` 绘制。
-- **声音**从 PulseAudio 的 null sink 经 Termux 私有目录里的 socket 传出，由 X 服务器把连接转交给 App，App 再用 `AudioTrack` 播放，所以不需要特殊权限就能选输出设备。`xdesx` 给每个由它起的会话和程序设 `PULSE_SINK=xdesx`，不改守护进程的默认 sink，也不移动别人已有的声音流，所以用户自己的声音照旧从原来的输出出声。proot 或 chroot 里的程序用 cookie 连接 `127.0.0.1:4713`，因为手机上所有 App 都能连到这个端口；已经有监听 `127.0.0.1` 的 native TCP 模块就直接复用，只卸载 xdesx 自己记下 id 的模块。`xdesx` 会为自己的会话和 proot-distro 会话设好 `PULSE_COOKIE`。自己配的 chroot 要把它设成从 chroot 里看到的 `$PREFIX/tmp/xdesx-pulse-cookie`（没有 chroot 时副本是 0600，配了 chroot 是 0644，stop 时删掉）。实在做不到的话，`touch ~/.config/xdesx/pulse-anonymous` 可以恢复不用 cookie 的旧方式，但手机上任何 App 都能录下桌面声音、控制 PulseAudio。
+- **声音**从 PulseAudio 的 null sink 经 Termux 私有目录里的 socket 传出，由 X 服务器把连接转交给 App，App 再用 `AudioTrack` 播放，所以不需要特殊权限就能选输出设备。`xdesx` 给每个由它起的会话和程序设 `PULSE_SINK=xdesk`，不改守护进程的默认 sink，也不移动别人已有的声音流，所以用户自己的声音照旧从原来的输出出声。proot 或 chroot 里的程序用 cookie 连接 `127.0.0.1:4713`，因为手机上所有 App 都能连到这个端口；已经有监听 `127.0.0.1` 的 native TCP 模块就直接复用，只卸载 xdesx 自己记下 id 的模块。`xdesx` 会为自己的会话和 proot-distro 会话设好 `PULSE_COOKIE`。自己配的 chroot 要把它设成从 chroot 里看到的 `$PREFIX/tmp/xdesk-pulse-cookie`（没有 chroot 时副本是 0600，配了 chroot 是 0644，stop 时删掉）。实在做不到的话，`touch ~/.config/xdesk/pulse-anonymous` 可以恢复不用 cookie 的旧方式，但手机上任何 App 都能录下桌面声音、控制 PulseAudio。
 - **连接接收器：** 注入服务创建一块公开显示器，画面直接进 MediaCodec H.264 编码器，再用 `REMOTE_SUBMIX` 录下手机的声音（`WirelessDisplay`、`OutputCapture`）。xdesx 连接接收器的 47140 端口，把这块显示器当外接屏用。
 
 改动几乎都在 `lorie-app/` 和 `xdesx/` 里，合并上游比较简单。
 
 ## 常见问题
 
-日志在 `$PREFIX/tmp/xdesx.log`。
+日志在 `$PREFIX/tmp/xdesk.log`。
 
 | 现象 | 可能的原因 |
 |---|---|
-| 一直在等待 | 你接上了 X 显示，但还没有程序在运行。运行 `xdesx start`，再用 `xdesx status` 看看 |
-| 启动器里没有 Linux 设备 | 在「添加设备 › Linux」里添加。然后运行 `xdesx enable-app-start` 和 `xdesx setup`，并允许 xdesx 运行 Termux 命令 |
+| 一直在等待 | 你接上了 X 显示，但还没有程序在运行。运行 `xdesk start`，再用 `xdesk status` 看看 |
+| 启动器里没有 Linux 设备 | 在「添加设备 › Linux」里添加。然后运行 `xdesk enable-app-start` 和 `xdesk setup`，并允许 xdesx 运行 Termux 命令 |
 | 安卓应用列表不全 | 有些系统限制应用读取列表。小米手机检查“获取应用列表”权限 |
 | 注入服务启动不了 | 确认连着 Wi-Fi、无线调试开着，再回到 xdesx。手机重启后要重新激活。用 Shizuku 的话，确认它在运行 |
 | 配对失败，或者通知里输入不了 | 配对框要一直开着。在 xdesx 的激活页里输入配对码，离开设置配对框就关闭的话，用分屏或小窗 |
-| 提示 “Display :9 is used by another X server” | 那个显示号上另有 X 在应答，先结束它（比如官方的 `pkill -f termux-x11`），或者设 `XDESX_DISPLAY=:N` 换一个空闲的 |
-| App 的启动按钮不起作用 | 运行 `xdesx enable-app-start`，再检查权限 |
+| 提示 “Display :9 is used by another X server” | 那个显示号上另有 X 在应答，先结束它（比如官方的 `pkill -f termux-x11`），或者设 `XDESK_DISPLAY=:N` 换一个空闲的 |
+| App 的启动按钮不起作用 | 运行 `xdesk enable-app-start`，再检查权限 |
 | 桌面没有铺满屏幕 | 桌面在 App 连上之前就启动了。先打开 App，再重启会话 |
 | 外接屏闲置几分钟后黑屏 | XFCE 的屏保。动一下鼠标，或者调大 xfconf `xfce4-screensaver` 的 `/saver/idle-activation/delay` |
 | 手机屏上出现安卓光标 | 鼠标抓取丢了，点一下 xdesx 的手机界面 |

@@ -112,7 +112,7 @@ public class MainActivity extends AppCompatActivity {
      */
     private static final ExecutorService connectCalls = new ThreadPoolExecutor(0, 2, 10, TimeUnit.SECONDS,
             new SynchronousQueue<>(), r -> {
-                Thread t = new Thread(r, "xdesx-x-connect");
+                Thread t = new Thread(r, "xdesk-x-connect");
                 t.setDaemon(true);
                 return t;
             });

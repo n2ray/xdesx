@@ -1,7 +1,7 @@
 # Loopback, the app's own ports, and SSH: the decision
 
 Status: decided for 1.0 (network stream, survey 6.2/6.3, must-have h and g). Owner: Lei. Implemented in
-`burrow/src/trap.c` (`app_loopback_port()`, `record_socket()`), `assets/linux/xdesx-sshd`, and checked by
+`burrow/src/trap.c` (`app_loopback_port()`, `record_socket()`), `assets/linux/xdesk-sshd`, and checked by
 `linux/check/network-check.sh` (h, g).
 
 ## The fact this is about

@@ -66,7 +66,7 @@ final class WirelessDisplay {
 
     private static final String TAG = "XdesxWireless";
     static final int PORT = 47140;
-    static final String SERVICE_TYPE = "_xdesx-display._tcp";
+    static final String SERVICE_TYPE = "_xdesk-display._tcp";
     private static final byte[] MAGIC = {'X', 'D', 'S', 'K'};
     private static final int VERSION = 2;
     private static final int OK = 0, PAIR = 1, BUSY = 2, BAD_VERSION = 3, REFUSED = 4, CHALLENGE = 5;
@@ -243,7 +243,7 @@ final class WirelessDisplay {
                 if (on && soundPipe == null) captureSound(i);
                 else if (!on && soundPipe != null) stopSound();
             }
-        }, "xdesx-wireless-sound-switch").start();
+        }, "xdesk-wireless-sound-switch").start();
     }
 
     String receiverName() {
@@ -304,7 +304,7 @@ final class WirelessDisplay {
             codes.clear();
             running = true;
             run(host, port, auto);
-        }, "xdesx-wireless");
+        }, "xdesk-wireless");
         starting = t;
         worker = t;
         t.start();
@@ -336,7 +336,7 @@ final class WirelessDisplay {
             } catch (IOException ignored) { }
             if (w != null) w.close();
             closeQuietly(s);
-        }, "xdesx-wireless-bye");
+        }, "xdesk-wireless-bye");
         byeThread.start();
     }
 
@@ -514,7 +514,7 @@ final class WirelessDisplay {
             } finally {
                 ended(s);
             }
-        }, "xdesx-web-display");
+        }, "xdesk-web-display");
         worker.start();
         return true;
     }
@@ -529,7 +529,7 @@ final class WirelessDisplay {
         // placement no longer hides it, so the receiver hides its own pointer until it places again (INPUT_MODE 3)
         if (absolutePlacement && (web || inputReceiver)) {
             placedAbsolutely(false);
-            new Thread(this::sendInputMode, "xdesx-input-mode").start();
+            new Thread(this::sendInputMode, "xdesk-input-mode").start();
         }
         if (!web || phonePointer) return;
         phonePointer = true;
@@ -537,7 +537,7 @@ final class WirelessDisplay {
             try {
                 writeMessage(POINTER, new byte[]{1}, 0, 1);
             } catch (IOException ignored) { }
-        }, "xdesx-web-pointer").start();
+        }, "xdesk-web-pointer").start();
     }
 
     private void releaseWebInput() {
@@ -727,7 +727,7 @@ final class WirelessDisplay {
                 byte[] b = lines.getBytes(StandardCharsets.UTF_8);
                 writeMessage(APPS, b, 0, b.length);
             } catch (IOException ignored) { }
-        }, "xdesx-wireless-apps").start();
+        }, "xdesk-wireless-apps").start();
     }
 
     // A file dropped on a computer's window, into Downloads. On the reader thread, in order.
@@ -1089,7 +1089,7 @@ final class WirelessDisplay {
             } catch (IOException e) {
                 Log.i(TAG, "settings: " + e);
             }
-        }, "xdesx-wireless-settings").start();
+        }, "xdesk-wireless-settings").start();
     }
 
     /** Right after the stream begins, so a receiver never keeps the settings of an earlier one. */
@@ -1125,7 +1125,7 @@ final class WirelessDisplay {
 
     private synchronized android.os.Handler imeWatch() {
         if (imeWatch == null) {
-            android.os.HandlerThread t = new android.os.HandlerThread("xdesx-ime");
+            android.os.HandlerThread t = new android.os.HandlerThread("xdesk-ime");
             t.start();
             imeWatch = new android.os.Handler(t.getLooper());
         }
@@ -1169,7 +1169,7 @@ final class WirelessDisplay {
         if (touchMode == on) return;
         touchMode = on;
         // Both sides show the new mode at once, not at the next poll (and sockets are not for the main thread)
-        if (running && (web || inputReceiver)) new Thread(this::sendInputMode, "xdesx-input-mode").start();
+        if (running && (web || inputReceiver)) new Thread(this::sendInputMode, "xdesk-input-mode").start();
     }
 
     /** TOUCH_MODE (35) back to a receiver that asked: the app in front cannot switch, the receiver switches itself. */
@@ -1183,7 +1183,7 @@ final class WirelessDisplay {
                     Log.i(TAG, "touch mode: " + e);
                 }
             }
-        }, "xdesx-touch-mode").start();
+        }, "xdesk-touch-mode").start();
     }
 
     void setDesktopShown(boolean on) {
@@ -1276,7 +1276,7 @@ final class WirelessDisplay {
                 if (shares) ShareHub.get(context).leave(endpoint);
                 writer.shutdown();
             }
-        }, "xdesx-input-mode").start();
+        }, "xdesk-input-mode").start();
     }
 
     private void notifyChanged() {
@@ -1337,7 +1337,7 @@ final class WirelessDisplay {
                 }
                 SystemClock.sleep(RECONNECT_PAUSE_MS);
             }
-        }, "xdesx-wireless-reconnect").start();
+        }, "xdesk-wireless-reconnect").start();
     }
 
     private boolean backTo(String host) {
@@ -1470,7 +1470,7 @@ final class WirelessDisplay {
             synchronized (writeLock) {
                 if (socket == mine && !connectionLost()) running = false;
             }
-        }, "xdesx-wireless-reader").start();
+        }, "xdesk-wireless-reader").start();
     }
 
     private void startPings() {
@@ -1485,7 +1485,7 @@ final class WirelessDisplay {
                     break;
                 }
             }
-        }, "xdesx-wireless-ping").start();
+        }, "xdesk-wireless-ping").start();
     }
 
     // --- 显示器、编码、声音 ---
@@ -1855,7 +1855,7 @@ final class WirelessDisplay {
             } catch (IOException e) {
                 Log.i(TAG, "sound: " + e.getMessage());
             }
-        }, "xdesx-wireless-sound").start();
+        }, "xdesk-wireless-sound").start();
         ui.post(() -> {
             if (listener != null) listener.onWirelessChanged();
         });

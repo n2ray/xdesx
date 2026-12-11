@@ -24,7 +24,7 @@ final class TermuxCommand {
 
     private static final String TAG = "xdesx";
     private static final String BASH = "/data/data/com.termux/files/usr/bin/bash";
-    static final String EXTRA_ID = "xdesx_command_id";
+    static final String EXTRA_ID = "xdesk_command_id";
     /** Termux 结果里的键，见 termux-shared 的 PluginResultsService。err 不是 RESULT_OK 时命令没有运行。 */
     private static final String EXTRA_RESULT = "result", RESULT_STDOUT = "stdout", RESULT_STDERR = "stderr",
         RESULT_EXIT = "exitCode", RESULT_ERR = "err", RESULT_ERRMSG = "errmsg";

@@ -23,7 +23,7 @@ trap 'stop_children; exit 1' TERM INT HUP
 # <rootfs>/tmp/.burrow-ipc (a segment marked removed is r<id>). The X server below runs outside the sandbox as
 # the same uid, so it can map a guest client's segment through that directory -- which is how MIT-SHM works for a
 # client that hands it an id (XShmAttach: every Chromium pool, and WeChat's login QR arrives no other way).
-export XDESX_BURROW_IPC="$PWD/../linux/rootfs/tmp/.burrow-ipc"
+export XDESK_BURROW_IPC="$PWD/../linux/rootfs/tmp/.burrow-ipc"
 (
   unset LD_LIBRARY_PATH
   exec /system/bin/app_process / --nice-name=xdesx-x11 com.termux.x11.CmdEntryPoint :19 -ac -nolisten tcp -nolisten local
@@ -50,7 +50,7 @@ done
 if [ -r "$PWD/../linux/rootfs/etc/hostname" ]; then
     guest_hostname=""
     if read -r guest_hostname < "$PWD/../linux/rootfs/etc/hostname" && [ -n "$guest_hostname" ]; then
-        export XDESX_LOCAL_HOSTS="$guest_hostname"
+        export XDESK_LOCAL_HOSTS="$guest_hostname"
     fi
 fi
 "$PWD/lib/xfce4/xfconf/xfconfd" &

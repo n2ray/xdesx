@@ -263,7 +263,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i],"--fullscreen")) fullscreen=1;
         else return 2;
     }
-    const char *menu = getenv("XDESX_MENU"), *tmp = getenv("TMPDIR");
+    const char *menu = getenv("XDESK_MENU"), *tmp = getenv("TMPDIR");
     unsigned char random[16];
     char key[33], path[108], request[160];
     if (!menu || !tmp || strlen(menu)>95 || strlen(argv[1])>12 || getrandom(random,sizeof(random),0)!=16) return 1;

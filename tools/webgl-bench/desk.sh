@@ -113,8 +113,8 @@ cmd_driver() {
         EGL_PLATFORM=surfaceless "$bin" 2560 1600 2>&1 | grep -vE '^library "'
         echo
         echo "## the other driver, from the same session (Mesa's freedreno ICD, no vendor environment)"
-        env -u VK_DRIVER_FILES -u VK_ICD_FILENAMES -u XDESX_VENDOR_VULKAN -u LD_LIBRARY_PATH \
-            -u VK_LAYER_PATH -u VK_INSTANCE_LAYERS -u XDESX_AHB_WSI \
+        env -u VK_DRIVER_FILES -u VK_ICD_FILENAMES -u XDESK_VENDOR_VULKAN -u LD_LIBRARY_PATH \
+            -u VK_LAYER_PATH -u VK_INSTANCE_LAYERS -u XDESK_AHB_WSI \
             EGL_PLATFORM=surfaceless "$bin" 2560 1600 2>&1 | grep -vE '^library "'
     } >"$RUN/driver.txt" 2>&1
 

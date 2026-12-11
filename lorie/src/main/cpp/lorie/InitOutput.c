@@ -2139,7 +2139,7 @@ static int lorieFdsFromPixmap(__unused ScreenPtr screen, PixmapPtr pixmap, int *
 // device", GLX "does not appear to be DRI3 capable", and the client draws with llvmpipe; Chrome's GBMSupportX11 cannot
 // create a native pixmap either, so its GPU process ends with "Could not find SharedImageBackingFactory" and is
 // restarted, over and over. The X server runs inside the app, so it can open the phone's GPU node by name - the only
-// device a phone has - and xdesx-libdrm (linux/hwvideo/libdrm-compat.c) makes it look like a render node to whoever
+// device a phone has - and xdesk-libdrm (linux/hwvideo/libdrm-compat.c) makes it look like a render node to whoever
 // gets the descriptor: Mesa's loader names it "kgsl" and finds kgsl_dri.so (freedreno over KGSL) or zink_dri.so (Zink
 // over Turnip), never llvmpipe. A fresh open per request, so that a client has its own file description and nothing of
 // the server's; both drawing paths (EXA, and glamor's import) take the same node, and nothing here draws on it.

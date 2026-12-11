@@ -37,7 +37,7 @@ final class AudioBuffer {
     private int floor, periods, capacity, was;
     private long steady, shrunk = -PROBE_MS;
 
-    /** period: the guest's period in frames (xdesx-audiod's contract), nativeFrames: the device's frames per mixer
+    /** period: the guest's period in frames (xdesk-audiod's contract), nativeFrames: the device's frames per mixer
      *  buffer, 0 when the system does not say. */
     AudioBuffer(int period, int rate, int nativeFrames) {
         this.period = period;

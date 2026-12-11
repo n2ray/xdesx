@@ -121,7 +121,7 @@ Windows（以后）┘
   - 目录有变化（装了新软件）时，在后台重新扫描，并缓存起来，和 `AppCatalog` 的做法一样。
 - **怎么启动：**
   - X 还没起来，就先在后台把它起来，用户只看到"正在启动"。
-  - 新增一个 `xdesx launch <desktop-id>` 子命令：去掉 `Exec` 里的 `%U` 这类占位符，在对应会话的环境里运行（Termux 本机、proot 或 chroot 都行），带上 `DISPLAY` 和 PulseAudio 的设置。现在已有的 `xdesx run` 只能在 Termux 本机里运行，不认会话。
+  - 新增一个 `xdesk launch <desktop-id>` 子命令：去掉 `Exec` 里的 `%U` 这类占位符，在对应会话的环境里运行（Termux 本机、proot 或 chroot 都行），带上 `DISPLAY` 和 PulseAudio 的设置。现在已有的 `xdesk run` 只能在 Termux 本机里运行，不认会话。
 - **怎么认出它的窗口：** 新出现的顶层窗口，满足下面任何一条就认定是它的：
   - `_NET_WM_PID` 是启动进程或它的子进程；
   - `WM_CLASS` 等于 `StartupWMClass`，或者等于 desktop id 的主名；
@@ -512,7 +512,7 @@ ScreenProfiles    §11
 | 1 | **输入地基** | `INPUT.md` 第 1、2 步：Router + Target、input-core 合并手势、精细滚动和惯性 |
 | 2 | **大小公式** | b·u·R/N；删掉 `width*213/2560`；X 跟着屏的尺寸变；拖动时不改 DPI。再加上断线保留、有线防抖、ScreenProfiles |
 | 3 | **MacContent** | 取 sall 的配对、连接、HEVC 硬解、文字桥，Mac 的应用列表和 launchApp。Mac 窗口和 Mac 整屏直接画到外屏；给接收器时直通。这时连 Mac 可以不用 RustDesk |
-| 4 | **Linux 程序当应用** | 应用目录（.desktop）、`xdesx launch`、认窗口、X 窗口全屏切换、"仅应用"会话（§1.2、§1.5） |
+| 4 | **Linux 程序当应用** | 应用目录（.desktop）、`xdesk launch`、认窗口、X 窗口全屏切换、"仅应用"会话（§1.2、§1.5） |
 | 5 | **统一切换器** | 一个列表里有 Android 应用、X 窗口、Mac 窗口，显示在外屏和手机上，按 dp 尺寸自适应 |
 | 6 | **统一操作** | `INPUT.md` 第 3–6 步：三指、四指手势和语义动作，"像平板 / 像电脑"，Ownership，键盘规则 |
 | 7 | **光标和串流** | 接收器本地画光标（形状消息，X 的形状用 XFixes 取），HEVC 协商，手机熄屏时串流不断 |

@@ -75,7 +75,7 @@ final class EvdevReader extends Thread {
     }
 
     EvdevReader(Sink sink, boolean mouseOnly) {
-        super("xdesx-evdev");
+        super("xdesk-evdev");
         this.mouseOnly = mouseOnly;
         hotkeyEnabled = !mouseOnly;
         this.sink = sink;

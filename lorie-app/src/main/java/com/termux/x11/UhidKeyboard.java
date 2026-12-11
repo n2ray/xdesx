@@ -164,7 +164,7 @@ final class UhidKeyboard {
             b.putInt(UHID_CREATE2);
             string(b, name, 128);
             string(b, port, 64);
-            string(b, source==null ? "xdesx-web-" + layout : port, 64);
+            string(b, source==null ? "xdesk-web-" + layout : port, 64);
             b.putShort((short) DESCRIPTOR.length);
             b.putShort((short) BUS_USB);
             b.putInt(source==null ? VENDOR : source.getVendorId());

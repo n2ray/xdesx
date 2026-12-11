@@ -25,7 +25,7 @@ final class MacKeyboard extends Thread {
     private final HashMap<String, String> verdicts = new HashMap<>();
 
     MacKeyboard(IMacKeyboard target) {
-        super("xdesx-mac-keyboard");
+        super("xdesk-mac-keyboard");
         this.target = target;
     }
 

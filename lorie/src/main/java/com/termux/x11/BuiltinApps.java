@@ -231,7 +231,7 @@ public final class BuiltinApps {
     /** The catalog, as xdesx apps writes it: a header, then KEY, name, terminal (0/1), StartupWMClass, icon (base64 PNG). */
     public byte[] catalog() {
         String loc = locale(), theme = iconTheme();
-        StringBuilder out = new StringBuilder("#xdesx-apps 1\n");
+        StringBuilder out = new StringBuilder("#xdesk-apps 1\n");
         int n = 0;
         for (Map.Entry<String, File> f : files().entrySet()) {
             Entry e = read(f.getKey(), f.getValue());
@@ -278,7 +278,7 @@ public final class BuiltinApps {
 
     /**
      * Opens a program in the built-in Linux, in the X server process (XWindows): the app gave the command that runs
-     * a script in the container (XDESX_BUILTIN_LAUNCH, one word per line), whose last word is xdesx-launch. "pid N" or
+     * a script in the container (XDESK_BUILTIN_LAUNCH, one word per line), whose last word is xdesk-launch. "pid N" or
      * "!reason", like xdesx launch.
      */
     public String launch(String key, String startupId, String launchCommand) {

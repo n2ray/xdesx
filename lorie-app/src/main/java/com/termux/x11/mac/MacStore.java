@@ -21,7 +21,7 @@ import java.util.Locale;
  * xdesx's own key stays in the Android key store.
  */
 public final class MacStore {
-    private static final String PREFS = "xdesx_macs", KEY = "macs";
+    private static final String PREFS = "xdesk_macs", KEY = "macs";
 
     /** Sall's SavedMacs: a VPN route a newer list no longer has is kept this long (90 days), and this many. */
     static final double REMEMBER_FOR = 90 * 24 * 3600;

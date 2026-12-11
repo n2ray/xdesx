@@ -71,12 +71,12 @@ ends with one `STEP hold` line and the round count. Inside Steam's pressure-vess
 front of it, 29 362 rounds in 90 s pass; outside, 30 140. A loss that needs the game's own work therefore cannot be
 reproduced by holding the device busy in that environment.
 
-Inside the container the layer has to be named in `VK_LAYER_PATH` (`VK_LAYER_PATH="$XDESX_GPU_DIR/placed" ./placed-memory-probe`):
+Inside the container the layer has to be named in `VK_LAYER_PATH` (`VK_LAYER_PATH="$XDESK_GPU_DIR/placed" ./placed-memory-probe`):
 pressure-vessel sets `VK_LAYER_PATH` itself, and the loader ignores `VK_ADD_LAYER_PATH` when it is set.
 
-Needs a vendor session's environment (`VK_DRIVER_FILES`, `XDESX_GPU_DIR`, `ANDROID_ROOT`) and no display. On the
+Needs a vendor session's environment (`VK_DRIVER_FILES`, `XDESK_GPU_DIR`, `ANDROID_ROOT`) and no display. On the
 Xiaomi 15 Ultra (the bundle built after round 105 — placed layer `7df677de…`, `blob_bits=0x12`) every size from
-64 KiB to 256 MiB passes, and the CPU's pointer is the address the caller reserved. With `XDESX_GPU_DIAGNOSTICS=1`
+64 KiB to 256 MiB passes, and the CPU's pointer is the address the caller reserved. With `XDESK_GPU_DIAGNOSTICS=1`
 the layer's own lines say what it did (`DD_PLACED blob size=… type=… host=…`, `DD_PLACED map size=… alias=… native=…`).
 
 The same probe without the placed layer is the control for the other half of round 105: the driver does not offer

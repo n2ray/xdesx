@@ -260,7 +260,7 @@ public final class SplitStageActivity extends Activity {
                 } catch (RemoteException e) {
                     Log.w(TAG, "shutdown", e);
                 }
-            }, "xdesx-split-stop").start();
+            }, "xdesk-split-stop").start();
         }
         if (args != null && bound) {
             try {
@@ -302,7 +302,7 @@ public final class SplitStageActivity extends Activity {
                 } catch (RemoteException e) {
                     Log.w(TAG, "cannot attach", e);
                 }
-            }, "xdesx-split-attach").start();
+            }, "xdesk-split-attach").start();
             makeDisplays();
         }
         @Override public void onServiceDisconnected(ComponentName name) {
@@ -406,7 +406,7 @@ public final class SplitStageActivity extends Activity {
             } catch (RemoteException | RuntimeException e) {
                 Log.w(TAG, "no display for side " + side, e);
             }
-        }, "xdesx-split-display").start();
+        }, "xdesk-split-display").start();
     }
 
     /** The surface came back with the same size: the display and its apps stay, only the surface changes. */
@@ -453,7 +453,7 @@ public final class SplitStageActivity extends Activity {
             }
             Log.i(TAG, "start " + component + " on display " + id + ": " + (error == null ? "ok" : error));
             if (error != null) showError(getString(R.string.xd_split_start_failed, label, error));
-        }, "xdesx-split-start").start();
+        }, "xdesk-split-start").start();
     }
 
     // --- Input: the captured mouse moves the arrow; the side under it is active (DISPLAY.md §2.2) ---

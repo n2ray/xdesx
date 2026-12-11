@@ -299,7 +299,7 @@ public class LorieApp extends Application {
             } finally {
                 reportingFatalError.set(false);
             }
-        }, "xdesx-reject");
+        }, "xdesk-reject");
         thread.setDaemon(true);
         thread.start();
     }

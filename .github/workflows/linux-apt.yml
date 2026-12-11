@@ -1,26 +1,26 @@
 name: Built-in Linux packages
 
-# xdesx's own packages for its built-in Ubuntu (linux/packages: xdesx-core), tested in a fresh ubuntu:26.04 (new and
+# xdesx's own packages for its built-in Ubuntu (linux/packages: xdesk-core), tested in a fresh ubuntu:26.04 (new and
 # from an old image), an unsigned repository made from them, as an artifact; and the phone's Mesa (lfdevs' tarball
 # rebuilt from their source with this tree's patch series: linux/hwvideo/build-mesa.sh), which is an artifact to
-# publish as the release xdesx-gpu's MESA_URL names. The published repository (with xdesx-mesa, signed) is
-# n2ray/xdesx-apt's: its Publish workflow builds from this tree.
+# publish as the release xdesk-gpu's MESA_URL names. The published repository (with xdesk-mesa, signed) is
+# n2ray/xdesk-apt's: its Publish workflow builds from this tree.
 #
-# The tarball is not a package, so the libraries it links against arrive only with xdesx-core: the system-mesa job
+# The tarball is not a package, so the libraries it links against arrive only with xdesk-core: the system-mesa job
 # derives the packages they come from (mesa-needs-packages.sh, next to the tarball as packages.txt) and the packages
-# job fails when xdesx-core's Depends is missing one - libLLVM.so.22.1 was, and on the phone every GL client failed
+# job fails when xdesk-core's Depends is missing one - libLLVM.so.22.1 was, and on the phone every GL client failed
 # with "couldn't get an RGB, Double-buffered visual" until libllvm22 was installed by hand.
 on:
   workflow_dispatch:
   push:
     branches: [builtin-linux]
-    paths: ['linux/packages/**', 'linux/hwvideo/**', 'linux/build-debs.sh', 'linux/make-repo.sh', 'linux/test-xdesx-core.sh', 'linux/check/check-need.sh', 'lorie-app/src/main/assets/linux/xdesx-update', '.github/workflows/linux-apt.yml']
+    paths: ['linux/packages/**', 'linux/hwvideo/**', 'linux/build-debs.sh', 'linux/make-repo.sh', 'linux/test-xdesk-core.sh', 'linux/check/check-need.sh', 'lorie-app/src/main/assets/linux/xdesk-update', '.github/workflows/linux-apt.yml']
 
 jobs:
   packages:
     runs-on: ubuntu-24.04-arm
     # The Mesa tarball's own dependencies (packages.txt, from the system-mesa job below): the tarball is not a package,
-    # so xdesx-core is what has to depend on them, and this job is where that is checked.
+    # so xdesk-core is what has to depend on them, and this job is where that is checked.
     needs: system-mesa
     steps:
     - uses: actions/checkout@v7
@@ -28,7 +28,7 @@ jobs:
         fetch-depth: 1
     - uses: actions/download-artifact@v7
       with:
-        name: xdesx-mesa
+        name: xdesk-mesa
         path: mesa
     - name: Build
       run: |
@@ -36,18 +36,18 @@ jobs:
           apt-get update -q && apt-get install -y -q --no-install-recommends ca-certificates curl gnupg >/dev/null &&
           sh /src/linux/build-debs.sh /src/debs'
         ls -la debs
-    - name: xdesx-core Depends on every package the Mesa needs
+    - name: xdesk-core Depends on every package the Mesa needs
       run: |
         cat mesa/packages.txt
-        sh linux/hwvideo/check-mesa-depends.sh mesa/packages.txt linux/packages/xdesx-core/DEBIAN/control
-    - name: The app does not need a newer xdesx-core than this
-      # NEED in the app's xdesx-update against this tree's control file: a release is refused rather than shipped with
+        sh linux/hwvideo/check-mesa-depends.sh mesa/packages.txt linux/packages/xdesk-core/DEBIAN/control
+    - name: The app does not need a newer xdesk-core than this
+      # NEED in the app's xdesk-update against this tree's control file: a release is refused rather than shipped with
       # a desktop that runs an older core (survey 9.2: the app needed 15, the repository had 14).
       run: sh linux/check/check-need.sh
     - name: Test, new system
-      run: docker run --rm --platform linux/arm64 -v "$PWD:/src:ro" ubuntu:26.04 sh /src/linux/test-xdesx-core.sh /src/debs
+      run: docker run --rm --platform linux/arm64 -v "$PWD:/src:ro" ubuntu:26.04 sh /src/linux/test-xdesk-core.sh /src/debs
     - name: Test, system from an old image
-      run: docker run --rm --platform linux/arm64 -v "$PWD:/src:ro" ubuntu:26.04 sh /src/linux/test-xdesx-core.sh /src/debs old
+      run: docker run --rm --platform linux/arm64 -v "$PWD:/src:ro" ubuntu:26.04 sh /src/linux/test-xdesk-core.sh /src/debs old
     - name: Repository
       run: |
         docker run --rm --platform linux/arm64 -v "$PWD:/src" ubuntu:26.04 sh -c '
@@ -56,7 +56,7 @@ jobs:
         find repo -type f | sort
     - uses: actions/upload-artifact@v7
       with:
-        name: xdesx-apt
+        name: xdesk-apt
         path: repo
         retention-days: 14
 
@@ -79,14 +79,14 @@ jobs:
       run: >-
         docker run --rm --platform linux/arm64 -v "$PWD:/src:ro" ubuntu:26.04
         sh /src/linux/hwvideo/check-mesa-filelist.sh "/src/mesa/$(cd mesa && ls *.tar.gz)" /src/linux/hwvideo/mesa-filelist.txt
-    - name: What to publish, and the SHA xdesx-gpu wants
+    - name: What to publish, and the SHA xdesk-gpu wants
       run: |
-        sed -n 's/^MESA_ID=/release tag: xdesk-mesa-/p;s/^MESA_URL=/the asset: /p' linux/packages/xdesx-core/usr/lib/xdesx/xdesx-gpu
+        sed -n 's/^MESA_ID=/release tag: xdesk-mesa-/p;s/^MESA_URL=/the asset: /p' linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu
         cat mesa/sha256sums.txt
-        echo "what the tarball needs from the system (xdesx-core Depends on it):"
+        echo "what the tarball needs from the system (xdesk-core Depends on it):"
         cat mesa/packages.txt
     - uses: actions/upload-artifact@v7
       with:
-        name: xdesx-mesa
+        name: xdesk-mesa
         path: mesa
         retention-days: 14

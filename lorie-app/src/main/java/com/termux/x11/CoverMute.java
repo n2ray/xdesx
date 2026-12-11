@@ -18,7 +18,7 @@ import java.util.List;
  */
 final class CoverMute {
     private static final String TAG = "XdesxInjector";
-    private static final File SAVED = new File("/data/local/tmp/xdesx-cover-muted");
+    private static final File SAVED = new File("/data/local/tmp/xdesk-cover-muted");
     private static final long APPOPS_TIMEOUT_MS = 5000;
 
     /** Silences these apps; an app already silenced (by xdesx or anyone) is left as it is. */

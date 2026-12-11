@@ -300,7 +300,7 @@ final class AppSession {
                 } catch (RemoteException | RuntimeException e) {
                     Log.w(TAG, "clipboard watch", e);
                 }
-            }, "xdesx-clipboard-watch").start();
+            }, "xdesk-clipboard-watch").start();
             if (audioOnly) {
                 new Thread(() -> {
                     try {
@@ -317,10 +317,10 @@ final class AppSession {
                     } catch (RemoteException e) {
                         Log.w(TAG, "audio only", e);
                     }
-                }, "xdesx-audio-connect").start();
+                }, "xdesk-audio-connect").start();
             } else {
                 final int gen = generation;
-                new Thread(() -> prepare(gen), "xdesx-app-start").start();
+                new Thread(() -> prepare(gen), "xdesk-app-start").start();
             }
         }
         @Override public void onServiceDisconnected(ComponentName name) {
@@ -747,7 +747,7 @@ final class AppSession {
         if (injector != null) {
             // 从 Termux 桌面切回来，注入服务一直留着，不用再等它启动
             final int gen = generation;
-            new Thread(() -> prepare(gen), "xdesx-app-start").start();
+            new Thread(() -> prepare(gen), "xdesk-app-start").start();
             return;
         }
         ui.postDelayed(bindTimeout, BIND_TIMEOUT_MS);
@@ -1182,7 +1182,7 @@ final class AppSession {
                     .putExtra(DesktopService.EXTRA_TITLE, text(R.string.xd_app_running_title, a.label)));
                 if (listener != null) listener.onAppStateChanged();
             });
-        }, "xdesx-app-switch").start();
+        }, "xdesk-app-switch").start();
     }
 
     /**
@@ -1260,7 +1260,7 @@ final class AppSession {
             } catch (RemoteException e) {
                 Log.w(TAG, "panels", e);
             }
-        }, "xdesx-panel-fit").start();
+        }, "xdesk-panel-fit").start();
     }
 
     /**
@@ -1304,7 +1304,7 @@ final class AppSession {
             } catch (RemoteException e) {
                 Log.w(TAG, "desktop density", e);
             }
-        }, "xdesx-density").start();
+        }, "xdesk-density").start();
     }
 
     /** The desktop is gone: nothing to apply later. What was set goes with the injector or the next app. */
@@ -1398,7 +1398,7 @@ final class AppSession {
             } catch (RemoteException e) {
                 Log.w(TAG, "fullscreen", e);
             }
-        }, "xdesx-fullscreen").start();
+        }, "xdesk-fullscreen").start();
     }
 
     /** 启动之前调用。值没变就什么都不做。背景线程。@return 改了，应用已被结束 */
@@ -1472,7 +1472,7 @@ final class AppSession {
             ui.post(() -> {
                 if (listener != null) listener.onAppMessage(result);
             });
-        }, "xdesx-fullscreen-reset").start();
+        }, "xdesk-fullscreen-reset").start();
         return true;
     }
 
@@ -1501,7 +1501,7 @@ final class AppSession {
             } catch (RemoteException e) {
                 densityFailed(text(R.string.xd_injector_gone));
             }
-        }, "xdesx-density").start();
+        }, "xdesk-density").start();
     }
 
     private void densityFailed(String error) {
@@ -1671,7 +1671,7 @@ final class AppSession {
                 if (!active || app == null || !app.packageName.equals(a.packageName)) return;
                 currentAppGone();
             });
-        }, "xdesx-app-close").start();
+        }, "xdesk-app-close").start();
     }
 
     void setAlwaysShowCursor(boolean always) {
@@ -1792,7 +1792,7 @@ final class AppSession {
                 } catch (RemoteException e) {
                     Log.w(TAG, "move to new display", e);
                 }
-            }, "xdesx-app-move").start();
+            }, "xdesk-app-move").start();
         }
         if (listener != null) listener.onAppStateChanged();
     }
@@ -1894,7 +1894,7 @@ final class AppSession {
                 if (done != null) done.run();
                 rebindInjector();
             });
-        }, "xdesx-app-stop").start();
+        }, "xdesk-app-stop").start();
         // endSession keeps the foreground service until the moves are done, or the process could be killed before that
         if (done == null && !desktopActive) DesktopService.stopIfIdle(context);
     }

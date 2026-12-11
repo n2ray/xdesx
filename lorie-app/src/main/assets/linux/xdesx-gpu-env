@@ -1,25 +1,25 @@
 # Sourced once when the desktop or managed SSH session starts, for a vendor-enabled session only.
 #   . xdesx-gpu-env         the vendor Vulkan runtime: its ICD, its WSI layer, libhybris, the loader path
-# It carries no Mesa: the GL and the VA-API driver of both kinds of session are the system's (xdesx-gpu installs
+# It carries no Mesa: the GL and the VA-API driver of both kinds of session are the system's (xdesk-gpu installs
 # linux/hwvideo/build-mesa.sh's tarball), and nothing in this directory is on the library path before the vendor
 # driver's own dependencies.
-gpu_base=/usr/local/lib/xdesx-gpu
+gpu_base=/usr/local/lib/xdesk-gpu
 gpu_id=$(cat /usr/local/bin/xdesx-gpu.id) || return 1
 case "$gpu_id" in ''|*[!0-9a-f]*) return 1;; esac
 [ "${#gpu_id}" = 64 ] || return 1
-export XDESX_GPU_DIR="$gpu_base/$gpu_id"
+export XDESK_GPU_DIR="$gpu_base/$gpu_id"
 (
     flock -x 9 || exit 1
-    if [ ! -f "$XDESX_GPU_DIR/.ready" ]; then
+    if [ ! -f "$XDESK_GPU_DIR/.ready" ]; then
         archive="$gpu_base/$gpu_id.tgz"
         printf '%s  %s\n' "$gpu_id" "$archive" | sha256sum -c --status || { rm -f "$archive"; exit 1; }
         stage=$(mktemp -d "$gpu_base/.stage-XXXXXX") || exit 1
         trap 'rm -rf "$stage"' EXIT
         tar -xzf "$archive" -C "$stage" || exit 1
         for manifest in vendor.json xdesx-vendor-wsi.json VkLayer_window_system_integration.json; do
-            sed -i "s|XDESX_GPU_BUNDLE_DIRECTORY|$XDESX_GPU_DIR|g" "$stage/$manifest" || exit 1
+            sed -i "s|XDESK_GPU_BUNDLE_DIRECTORY|$XDESK_GPU_DIR|g" "$stage/$manifest" || exit 1
         done
-        chmod 755 "$stage" && touch "$stage/.ready" && mv -T "$stage" "$XDESX_GPU_DIR" || exit 1
+        chmod 755 "$stage" && touch "$stage/.ready" && mv -T "$stage" "$XDESK_GPU_DIR" || exit 1
         rm -f "$archive"
     fi
     # Bundles of earlier app versions: nothing starts from them any more.
@@ -35,20 +35,20 @@ case "${HYBRIS_ANDROID_SDK_VERSION:-}" in ''|*[!0-9]*) return 1;; esac
 (
     flock -x 9 || exit 1
     # A test uses a process-local layer directory and library path. Leave active sessions alone.
-    [ "${XDESX_GPU_PROBE:-0}" != 1 ] || exit 0
+    [ "${XDESK_GPU_PROBE:-0}" != 1 ] || exit 0
     # The ICD finds its libhybris by a RUNPATH with $ORIGIN, which the Steam Runtime's library capture does not
     # follow ("Could not find libhybris-common.so.1"): the loader's own cache names them for everyone.
     conf=/etc/ld.so.conf.d/xdesx-gpu.conf
-    if [ "$(cat "$conf" 2>/dev/null)" != "$XDESX_GPU_DIR/deps" ]; then
-        printf '%s\n' "$XDESX_GPU_DIR/deps" >"$conf" && ldconfig || exit 1
+    if [ "$(cat "$conf" 2>/dev/null)" != "$XDESK_GPU_DIR/deps" ]; then
+        printf '%s\n' "$XDESK_GPU_DIR/deps" >"$conf" && ldconfig || exit 1
     fi
     mkdir -p /etc/vulkan/implicit_layer.d || exit 1
-    ln -sfn "$XDESX_GPU_DIR/xdesx-vendor-wsi.json" /etc/vulkan/implicit_layer.d/xdesx-vendor-wsi.json
+    ln -sfn "$XDESK_GPU_DIR/xdesx-vendor-wsi.json" /etc/vulkan/implicit_layer.d/xdesx-vendor-wsi.json
 ) 9>"$gpu_base/.install.lock" || return 1
 export ANDROID_ROOT=/system ANDROID_DATA=/data ANDROID_RUNTIME_ROOT=/apex/com.android.runtime
-export HYBRIS_LINKER_DIR="$XDESX_GPU_DIR/hybris/libhybris/linker"
+export HYBRIS_LINKER_DIR="$XDESK_GPU_DIR/hybris/libhybris/linker"
 export HYBRIS_VULKAN_HAL=/vendor/lib64/hw/vulkan.adreno.so
-export VK_DRIVER_FILES="$XDESX_GPU_DIR/vendor.json" XDESX_AHB_WSI=1
+export VK_DRIVER_FILES="$XDESK_GPU_DIR/vendor.json" XDESK_AHB_WSI=1
 # This layer supplies X11 presentation for the Android ICD. Some Vulkan
 # clients disable all implicit layers, including the display backend.
 case ",${VK_LOADER_LAYERS_ENABLE:-}," in
@@ -57,5 +57,5 @@ case ",${VK_LOADER_LAYERS_ENABLE:-}," in
 esac
 # libhybris's own libraries, and nothing else: the GL and VA-API drivers are the system Mesa's, which the loader finds
 # by soname (libgallium, libEGL_mesa, libGLX_mesa in /usr/lib/aarch64-linux-gnu) in both kinds of session.
-export LD_LIBRARY_PATH="$XDESX_GPU_DIR/deps${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export LD_LIBRARY_PATH="$XDESK_GPU_DIR/deps${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export ANGLE_FEATURE_OVERRIDES_ENABLED="${ANGLE_FEATURE_OVERRIDES_ENABLED:+$ANGLE_FEATURE_OVERRIDES_ENABLED:}flushOnFramebufferChange"

@@ -15,7 +15,7 @@
  *
  * Run it as `xdesx-wine-vulkan ./placed-memory-probe` for the placed layer, and without that wrapper for
  * the driver's own memory. Prints STEP lines and a verdict; exit 0 only if every comparison held.
- * No display: it needs a vendor session's environment (VK_DRIVER_FILES, XDESX_GPU_DIR), not an X server. */
+ * No display: it needs a vendor session's environment (VK_DRIVER_FILES, XDESK_GPU_DIR), not an X server. */
 #define _GNU_SOURCE
 #include <stdarg.h>
 #include <stdbool.h>
@@ -522,7 +522,7 @@ int main(int argc, char **argv)
       }
    }
    say("probe       %u bytes, VK_DRIVER_FILES=%s", size_arg, getenv("VK_DRIVER_FILES") ?: "(unset)");
-   say("placed      XDESX_WINE_PLACED=%s VK_INSTANCE_LAYERS=%s", getenv("XDESX_WINE_PLACED") ?: "(unset)",
+   say("placed      XDESK_WINE_PLACED=%s VK_INSTANCE_LAYERS=%s", getenv("XDESK_WINE_PLACED") ?: "(unset)",
        getenv("VK_INSTANCE_LAYERS") ?: "(unset)");
 
    struct gpu g = {0};

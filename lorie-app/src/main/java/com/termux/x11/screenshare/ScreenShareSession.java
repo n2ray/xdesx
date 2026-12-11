@@ -35,7 +35,7 @@ import java.util.concurrent.Executors;
  * (a hardware decoder is made for it, starting at the next IDR, which it asks the Mac for); taken off the screen it
  * detaches and releases the video decoder while audio continues. MacMediaPort routes the fixed audio and video ports by source address.
  *
- * Ported from the tested prototype (n2ray/xdesx-mac-screen-sharing 2abc482, phone-probe/Viewer.java).
+ * Ported from the tested prototype (n2ray/xdesk-mac-screen-sharing 2abc482, phone-probe/Viewer.java).
  */
 public final class ScreenShareSession {
     public static final String TAG = "XdesxScreenShare";
@@ -121,7 +121,7 @@ public final class ScreenShareSession {
     private final ArrayList<Double> pipeline = new ArrayList<>();
     private final ArrayList<Double> ages = new ArrayList<>();
 
-    // --- the codec (n2ray/xdesx-mac-screen-sharing de55ac3, CLAUDE-HEVC-HANDOFF.md) ---
+    // --- the codec (n2ray/xdesk-mac-screen-sharing de55ac3, CLAUDE-HEVC-HANDOFF.md) ---
     /**
      * Test only, set by the shell's debug broadcast (BuiltinLinux, cmd ss-codec): "avc" as a phone without an HEVC
      * decoder, "hevc-config-fail" the HEVC decoder failing to configure, "hevc-no-output" no HEVC picture coming.

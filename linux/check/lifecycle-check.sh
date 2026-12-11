@@ -145,7 +145,7 @@ if [ "$guest" = 1 ]; then
     else fail "a) no X server answers on ${DISPLAY:-<no DISPLAY>}: this shell draws on nothing"; fi
     # The desktop's X server is what this shell is a client of: its socket is named after $DISPLAY (X19 for the app
     # session's :19). Over SSH there is no DISPLAY and no socket, which is the failure this reports - the rest of the
-    # guest-side items (b) to j)) still run there.
+    # guest-side items (b) to i)) still run there.
     xdisplay=${DISPLAY:-}; xdisplay=${xdisplay#*:}; xdisplay=${xdisplay%%.*}
     if [ -n "${DISPLAY:-}" ] && [ -e "/tmp/.X11-unix/X$xdisplay" ]; then
         pass "a) the X server's socket for $DISPLAY is there (/tmp/.X11-unix/X$xdisplay)"

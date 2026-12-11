@@ -1,5 +1,5 @@
 #!/bin/sh
-export XDESX_GPU_PROBE=1
+export XDESK_GPU_PROBE=1
 . /usr/local/bin/xdesx-gpu-env || exit 1
-export VK_IMPLICIT_LAYER_PATH="$XDESX_GPU_DIR/probe-layers"
-exec /usr/local/bin/xdesx-asuser xdesx "$XDESX_GPU_DIR/vendor-present"
+export VK_IMPLICIT_LAYER_PATH="$XDESK_GPU_DIR/probe-layers"
+exec /usr/local/bin/xdesk-asuser xdesk "$XDESK_GPU_DIR/vendor-present"

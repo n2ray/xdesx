@@ -49,7 +49,7 @@ import java.util.List;
 /**
  * The phone's cameras as V4L2 devices for the Ubuntu session's programs: /dev/video0, /dev/video1 and up. Burrow
  * presents the nodes (its src/video.c answers open() and hands the V4L2 calls to the session's camera service), and
- * the service (linux/camera/xdesx-camera.c, which documents the protocol) needs a phone: /tmp/xdesx-camera.sock,
+ * the service (linux/camera/xdesk-camera.c, which documents the protocol) needs a phone: /tmp/xdesk-camera.sock,
  * which this connects to. Only while a Linux program streams a camera does it say "start", and this opens that
  * camera at about the size asked for until "stop", the connection's end or close().
  *
@@ -66,7 +66,7 @@ import java.util.List;
  */
 final class LinuxCamera implements AutoCloseable {
     private static final String TAG = "xdesx";
-    private static final String SOCK = "xdesx-camera.sock";
+    private static final String SOCK = "xdesk-camera.sock";
     private static final int SLOTS = 3;  // the guest copies a frame out when told; it has two more frames' time
     private static final int MAX_SIZES = 16;
     /** What the guest is offered: the camera's own sizes up to 1080p, which is all a webcam conversation uses. */
@@ -82,7 +82,7 @@ final class LinuxCamera implements AutoCloseable {
     private final File sock;
     private final VideoTree tree;
     private final Runnable ask;
-    private final HandlerThread thread = new HandlerThread("xdesx-camera");
+    private final HandlerThread thread = new HandlerThread("xdesk-camera");
     private final Handler handler;
     /** The cameras this phone has now, node i = /dev/video i, in the order CameraManager lists them. */
     private final List<Cam> cams = new ArrayList<>();
@@ -253,7 +253,7 @@ final class LinuxCamera implements AutoCloseable {
                 }
             } catch (IOException ignored) { }
             handler.post(() -> lost(s));
-        }, "xdesx-camera-read").start();
+        }, "xdesk-camera-read").start();
     }
 
     private void lost(LocalSocket s) {
@@ -532,7 +532,7 @@ final class LinuxCamera implements AutoCloseable {
         /** A ring of SLOTS slots of need bytes each, handed to the guest */
         private void newShm(long need) throws ErrnoException, IOException {
             closeShm();
-            shmFd = Os.memfd_create("xdesx-camera", OsConstants.MFD_CLOEXEC);
+            shmFd = Os.memfd_create("xdesk-camera", OsConstants.MFD_CLOEXEC);
             shm = new FileOutputStream(shmFd).getChannel();
             Os.ftruncate(shmFd, SLOTS * need);
             send("buf " + index + " " + SLOTS * need + "\n", shmFd);

@@ -66,7 +66,7 @@ public final class ShellServer extends IShellServer.Stub {
         ShellServer server = new ShellServer(Integer.parseInt(args[0]), Integer.parseInt(args[1]));
         server.exitWhenApkGoes(System.getenv("CLASSPATH"));
         server.listenForKnocks();
-        new Thread(ShellServer::grantSecureSettings, "xdesx-grant").start();
+        new Thread(ShellServer::grantSecureSettings, "xdesk-grant").start();
         server.sendBinder();
         Handler handler = new Handler(Looper.getMainLooper());
         for (long ms : FIRST_SENDS_MS) handler.postDelayed(server::sendBinder, ms);
@@ -163,7 +163,7 @@ public final class ShellServer extends IShellServer.Stub {
             } catch (IOException e) {
                 Log.w(TAG, "knock port closed", e);
             }
-        }, "xdesx-knock").start();
+        }, "xdesk-knock").start();
     }
 
     /**

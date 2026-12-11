@@ -610,7 +610,7 @@ public final class MacClient {
                 WifiManager wm = (WifiManager) context.getSystemService(Context.WIFI_SERVICE);
                 if (wm == null) return;
                 try {
-                    WifiManager.WifiLock lock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "xdesx-mac");
+                    WifiManager.WifiLock lock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "xdesk-mac");
                     lock.acquire();
                     wifiLock = lock;
                 } catch (RuntimeException e) {

@@ -496,11 +496,11 @@ int shmget(key_t key, size_t size, int flags)
  * (XShmAttach, xcb_shm_attach -- every Chromium pool, and WeChat's login QR arrives no other way) instead
  * of a descriptor.
  *
- * XDESX_BURROW_IPC is where the sandbox keeps them; the app sets it for the X server.  Unset, or naming a
+ * XDESK_BURROW_IPC is where the sandbox keeps them; the app sets it for the X server.  Unset, or naming a
  * directory that does not exist, nothing here runs -- a host that is not Burrow's, or whose kernel
  * provides SysV IPC and whose Burrow therefore leaves the calls to it (shmat() asks the kernel first).
  */
-#define BURROW_IPC_ENV "XDESX_BURROW_IPC"
+#define BURROW_IPC_ENV "XDESK_BURROW_IPC"
 
 /*
  * The kernel's own segment, if this kernel answers for @shmid.  bionic has no shmat(), so a segment the

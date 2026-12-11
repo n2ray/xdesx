@@ -43,7 +43,7 @@ final class GamepadHid {
     };
 
     private final ExecutorService thread = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "xdesx-gamepad");
+        Thread t = new Thread(r, "xdesk-gamepad");
         t.setDaemon(true);
         return t;
     });
@@ -139,7 +139,7 @@ final class GamepadHid {
             string(b, NAME, 128);
             string(b, "xdesx/gamepad", 64);
             // The same every time: Android and games keep what they learned about this pad
-            string(b, "xdesx-gamepad", 64);
+            string(b, "xdesk-gamepad", 64);
             b.putShort((short) DESCRIPTOR.length);
             b.putShort((short) BUS_USB);
             b.putInt(VENDOR);

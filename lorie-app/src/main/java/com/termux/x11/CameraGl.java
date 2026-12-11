@@ -29,7 +29,7 @@ import java.util.function.IntSupplier;
 import java.util.function.LongConsumer;
 
 /**
- * A camera's frames made into what xdesx-camera hands to PipeWire, on the GPU: the camera writes into a SurfaceTexture
+ * A camera's frames made into what xdesk-camera hands to PipeWire, on the GPU: the camera writes into a SurfaceTexture
  * (GPU-only buffers, the HAL's own tiled format: no CPU conversion in the camera HAL, as for a preview on screen), and
  * one draw turns the picture upright, fits it into the negotiated size (black bars) and converts it into NV12, I420
  * or YUY2 bytes, packed four per RGBA8 pixel. glReadPixels into a pixel buffer, then one copy into the memfd slot.
@@ -41,7 +41,7 @@ final class CameraGl {
      * One output RGBA8 pixel = 4 bytes of the frame; its row in the target = its row in memory (glReadPixels gives
      * row 0 first). Y: 4 pixels of a row. NV12: then H/2 rows of U V U V. I420: then the U plane's rows, two (of W/2
      * bytes) per target row, then the V plane's. YUY2: Y0 U Y1 V, 2 pixels per target pixel. BT.601 limited range, as
-     * xdesx-camera's own conversion passes the camera's values through.
+     * xdesk-camera's own conversion passes the camera's values through.
      */
     private static final String FS = "#extension GL_OES_EGL_image_external : require\n"
             + "precision highp float;\n"
@@ -89,7 +89,7 @@ final class CameraGl {
     private static final FloatBuffer QUAD = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder())
             .asFloatBuffer().put(new float[] { -1, -1, 1, -1, -1, 1, 1, 1 });
 
-    private final HandlerThread thread = new HandlerThread("xdesx-camera-gl");
+    private final HandlerThread thread = new HandlerThread("xdesk-camera-gl");
     private final Handler gl;
     private final int W, H, fmt, tw, th, bytes, camW, camH, slots;
     private final long slot;
@@ -235,7 +235,7 @@ final class CameraGl {
             st.getTransformMatrix(m);
             float s0 = m[12], t0 = m[13], s1 = m[0] + m[4] + m[12], t1 = m[1] + m[5] + m[13];
             GLES20.glUniform4f(uCrop, Math.min(s0, s1), Math.min(t0, t1), Math.abs(s1 - s0), Math.abs(t1 - t0));
-            // Fitted as geometry() in xdesx-camera.c
+            // Fitted as geometry() in xdesk-camera.c
             int r = rotation.getAsInt();
             long rw = r % 180 != 0 ? camH : camW, rh = r % 180 != 0 ? camW : camH, cw, ch;
             if ((long) W * rh <= (long) H * rw) {

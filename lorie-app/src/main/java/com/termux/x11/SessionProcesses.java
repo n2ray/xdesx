@@ -64,7 +64,7 @@ final class SessionProcesses {
     }
 
     /**
-     * The SSH server or one of its sessions: its launcher (Burrow running xdesx-sshd), sshd itself ("sshd ..." or
+     * The SSH server or one of its sessions: its launcher (Burrow running xdesk-sshd), sshd itself ("sshd ..." or
      * "sshd: ..." as its title), or anything started under one of them.
      */
     static boolean ssh(List<P> table, int pid) {
@@ -72,7 +72,7 @@ final class SessionProcesses {
         for (int i = 0, q = pid; i < 12 && q > 1; i++) {
             P p = byPid.get(q);
             if (p == null) return false;
-            if (p.cmd.contains("xdesx-sshd") || p.cmd.startsWith("sshd") || p.cmd.contains("/sshd ")
+            if (p.cmd.contains("xdesk-sshd") || p.cmd.startsWith("sshd") || p.cmd.contains("/sshd ")
                     || p.cmd.endsWith("/sshd")) return true;
             q = p.ppid;
         }

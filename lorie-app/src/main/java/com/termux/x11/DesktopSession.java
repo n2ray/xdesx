@@ -24,7 +24,7 @@ final class DesktopSession {
 
     private static final String TAG = "xdesx";
     private static final String BASH = "/data/data/com.termux/files/usr/bin/bash";
-    private static final String SCRIPT = "/data/data/com.termux/files/usr/bin/xdesx";
+    private static final String SCRIPT = "/data/data/com.termux/files/usr/bin/xdesk";
     /** 和 xdesx 命令里的 AUDIO_PORT 一致。 */
     private static final int AUDIO_PORT = 47130;
     /** Slow fallback for a connection change the window's callback did not report; the callback is the normal path. */
@@ -101,7 +101,7 @@ final class DesktopSession {
 
     /** For a bash -c script that runs xdesx: the nonce for its STOPPED broadcast. */
     static String nonceEnv() {
-        return "export XDESX_NONCE=" + NONCE + "; ";
+        return "export XDESK_NONCE=" + NONCE + "; ";
     }
 
     private DesktopSession(Context c) {

@@ -163,7 +163,7 @@ final class WebServer {
             return;
         }
         final ServerSocket s = server;
-        new Thread(() -> accept(s), "xdesx-web-accept").start();
+        new Thread(() -> accept(s), "xdesk-web-accept").start();
     }
 
     synchronized void stop() {
@@ -295,7 +295,7 @@ final class WebServer {
                 continue;
             }
             try {
-                new Thread(() -> serve(c, ip), "xdesx-web-client").start();
+                new Thread(() -> serve(c, ip), "xdesk-web-client").start();
             } catch (Throwable t) {
                 // Out of threads or memory: drop this one, keep serving
                 leaveUnpaired(ip);

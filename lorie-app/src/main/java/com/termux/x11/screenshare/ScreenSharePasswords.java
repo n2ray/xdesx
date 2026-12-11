@@ -44,7 +44,7 @@ public final class ScreenSharePasswords {
     private ScreenSharePasswords() { }
 
     private static String alias(String hostId) {
-        return "xdesx-screenshare-" + hostId;
+        return "xdesk-screenshare-" + hostId;
     }
 
     private static SharedPreferences prefs(Context c) {

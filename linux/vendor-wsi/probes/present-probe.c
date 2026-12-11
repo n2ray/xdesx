@@ -127,8 +127,8 @@ static const char *result_name(VkResult r)
 // layer's X11 modules runs, so it belongs in the output of every run.
 static void print_environment(void)
 {
-   const char *names[] = {"XDESX_VENDOR_VULKAN", "XDESX_GPU_DIR", "XDESX_AHB_WSI", "XDESX_KOPPER",
-                          "XDESX_WINE_PLACED", "VK_DRIVER_FILES", "VK_ICD_FILENAMES", "VK_INSTANCE_LAYERS",
+   const char *names[] = {"XDESK_VENDOR_VULKAN", "XDESK_GPU_DIR", "XDESK_AHB_WSI", "XDESK_KOPPER",
+                          "XDESK_WINE_PLACED", "VK_DRIVER_FILES", "VK_ICD_FILENAMES", "VK_INSTANCE_LAYERS",
                           "VK_LOADER_LAYERS_ENABLE", "VK_LOADER_LAYERS_DISABLE", "VK_ADD_LAYER_PATH",
                           "HYBRIS_ANDROID_SDK_VERSION", "DISPLAY", "XAUTHORITY", "WSI_X11_FORCE_SHM"};
    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i)

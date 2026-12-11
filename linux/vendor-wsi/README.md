@@ -13,8 +13,8 @@ Ubuntu Chrome supports VA-API hardware video decoding with the vendor renderer o
 Start from the X11-capable Window System Integration source in the DroidDeck system-vulkan-xclipse component. The tested licenses/wsi-source.tar.zst has SHA-256 `c4e12c7996672ef6e54f72ec441c12e19af107567e02ea3efffa84f6a5204d13`. From that extracted source tree:
 
 ```sh
-git apply "$XDESX_SRC/linux/vendor-wsi/window-system-integration.patch"
-cp "$XDESX_SRC/linux/vendor-wsi/xdesx-ahb.inc" wsi/x11/
+git apply "$XDESK_SRC/linux/vendor-wsi/window-system-integration.patch"
+cp "$XDESK_SRC/linux/vendor-wsi/xdesx-ahb.inc" wsi/x11/
 cmake -S . -B out -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DVULKAN_CXX_INCLUDE="$VULKAN_HEADERS/include" \
   -DBUILD_WSI_X11=ON -DBUILD_WSI_HEADLESS=OFF -DBUILD_WSI_WAYLAND=OFF \
@@ -23,7 +23,7 @@ cmake -S . -B out -G Ninja -DCMAKE_BUILD_TYPE=Release \
 cmake --build out
 ```
 
-Use the resulting layer library and JSON in an isolated launch directory. Set the manifest's library_path to the built library, VK_LAYER_PATH to that directory, VK_INSTANCE_LAYERS to VK_LAYER_window_system_integration, VK_DRIVER_FILES to the glibc vendor ICD manifest and XDESX_AHB_WSI to 1 only for the test process. Run it in the dedicated vendor test Burrow session with the X server's Android UID. Ordinary Linux apps retain their configured driver.
+Use the resulting layer library and JSON in an isolated launch directory. Set the manifest's library_path to the built library, VK_LAYER_PATH to that directory, VK_INSTANCE_LAYERS to VK_LAYER_window_system_integration, VK_DRIVER_FILES to the glibc vendor ICD manifest and XDESK_AHB_WSI to 1 only for the test process. Run it in the dedicated vendor test Burrow session with the X server's Android UID. Ordinary Linux apps retain their configured driver.
 
 Each RGBA8 swapchain image gets one AHardwareBuffer allocation and one DRI3 import. The X server checks the socket peer UID, buffer shape, pixel format and usage. Present completion and idle handling come from the X11 layer. The presentation thread waits on the render fence before presenting (round 111 moved that wait after the present and gave the server a fence of its own — see below). Alpha-capable Chrome windows require support for X depth 32 on both ends of the import, even though RGB and ARGB windows both use 32 bits per pixel.
 
@@ -170,7 +170,7 @@ exactly what a buffer the GPU cannot reach looks like.
 
 ### The knob, and that it works
 
-`XDESX_PLACED_BLOB_TYPES` (hex mask) narrows which of those types a blob may back, so the two can be told apart
+`XDESK_PLACED_BLOB_TYPES` (hex mask) narrows which of those types a blob may back, so the two can be told apart
 without a layer build. Measured on the phone with round 106's probe and the layer this round ships
 (`~/cbt/r108/probe-mask.sh`, `~/cbt/r108/probe-*.txt`):
 
@@ -195,7 +195,7 @@ painted nothing is not a pass; DXVK logs no present count at info level):
 |---|---|---|
 | `game` | none (the bundle's own layer) | the reference; should lose |
 | `same` | the round-108 layer build, no mask | the build is equivalent to the bundle's; if this survives, nothing below means anything |
-| `host` | `XDESX_PLACED_BLOB_TYPES=0x10` | the device-local blob import is the trigger, and the fix is the memory-type policy (set the mask's default, or narrow `buffer_policy`) |
+| `host` | `XDESK_PLACED_BLOB_TYPES=0x10` | the device-local blob import is the trigger, and the fix is the memory-type policy (set the mask's default, or narrow `buffer_policy`) |
 | `gpl` | `dxvk.enableGraphicsPipelineLibrary = False` | graphics pipeline libraries (and the driver's lazy pipeline compile) are where the loss starts |
 | `rawssbo` | `dxvk.useRawSsbo = True` | typed SSBO views are |
 | `barriers` | `d3v11.relaxedBarriers = True` | D3D11 barrier semantics are |
@@ -233,7 +233,7 @@ What measures it next: `present-probe --size 2560x1600` (the same present withou
 (`-screen-width`), the game with the placed-memory layer dropped, the game with DXVK's pipeline compiler on one thread,
 and the game on Turnip — all five in round 105's `~/cbt/r105/desk.sh`, which also collects the pass/no-loss verdict,
 the shader rewrites the WSI layer made, and the phone's clock at the loss so kgsl's own logcat lines can be found.
-The placed layer now prints `blob_bits` on its device line and, under `XDESX_GPU_DIAGNOSTICS`, one `DD_PLACED blob`
+The placed layer now prints `blob_bits` on its device line and, under `XDESK_GPU_DIAGNOSTICS`, one `DD_PLACED blob`
 line per allocation it backs with an AHardwareBuffer instead of the driver's memory: which allocations the GPU is
 given that way is the first thing a device loss asks.
 
@@ -296,7 +296,7 @@ files rather than trusting earlier rounds:
 | Steam client | **unchanged** (version 1796769581, bins Dec 10 15:09) | `Steam/package/`, `logs/bootstrap_log.txt` |
 | DroidDeck-Proton 11-14.2 | **unchanged** (1796021740, Dec 10 17:55) | `compatibilitytools.d/`, its `version` |
 | FEX (bundled in Proton) + FEX rootfs | **unchanged** (`MaxInst: 500`; rootfs `fex-rootfs/Ubuntu_24_04` image-date Aug 12) | `files/share/fex-emu/`, `/usr/share/guestos/fex-mesa` |
-| the four vendor binaries (WSI layer, compute fix, placed layer, ICD) | WSI/compute/ICD **byte-identical** to beta.42 (82110d18 / 11d1afe0 / 3f055315); the placed layer d2251221 → 7df677de is round 105+108's *diagnostics only* (the `DD_PLACED blob` lines and the `XDESX_PLACED_BLOB_TYPES` mask, both inert unless asked) | `~/.local/share/Steam/logs`, the bundle's sha256 |
+| the four vendor binaries (WSI layer, compute fix, placed layer, ICD) | WSI/compute/ICD **byte-identical** to beta.42 (82110d18 / 11d1afe0 / 3f055315); the placed layer d2251221 → 7df677de is round 105+108's *diagnostics only* (the `DD_PLACED blob` lines and the `XDESK_PLACED_BLOB_TYPES` mask, both inert unless asked) | `~/.local/share/Steam/logs`, the bundle's sha256 |
 | pressure-vessel runtime | **changed 12-10 23:00**: platform 4.0.20261021 → **4.0.20261110**, pressure-vessel 0.20261110.0; the old platform directory survives empty | `SteamLinuxRuntime_4-arm64/VERSIONS.txt` |
 | Burrow | **changed** b15e791 (beta.42) → a619f9e (now), the one code delta in the game's own process | `lorie-app/src/main/jniLibs/burrow.lock` |
 | lorie X server, Mesa | the X server changed (MIT-SHM work, the present revert); Mesa xdesk15→22 is GL-only and never loads in a DXVK process | the tree diff |

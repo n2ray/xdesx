@@ -72,7 +72,7 @@
 3（C）、6（Z）不用；9、10（L2/R2 按键）在扳机按下时也一起按下（有的游戏只认按键）。
 
 其他：
-- 名字 "xdesx Gamepad"，`uniq` 固定为 "xdesx-gamepad"：每次都是同一个手柄，游戏里改过的键位能留住。
+- 名字 "xdesx Gamepad"，`uniq` 固定为 "xdesk-gamepad"：每次都是同一个手柄，游戏里改过的键位能留住。
 - 现有的设备判断都自然跳过它，不用改：`EvdevReader` 只接有鼠标能力或 KEY_A/M/Q/Z/SPACE 的设备（`xdesx_evdev.c` 的 `capabilities`），手柄得 0；`hasExternalInput()`、`InputInjector.physicalKeyboard()`、`ImePlacement.hasPhysicalKeyboard()` 只认鼠标或字母键盘，它是 `KeyboardType: 1`（非字母）。真被当成键盘，说明描述符错了，要改描述符而不是按名字跳过。
 - 不做振动：hid-generic 不建 force feedback。要振动就得冒充一个 hid-microsoft 支持振动的蓝牙手柄并处理 `UHID_OUTPUT`，以后再说。
 - 不读 `/dev/uhid`：hid-generic 不发 GET_REPORT，只写就够（同 UhidKeyboard）。

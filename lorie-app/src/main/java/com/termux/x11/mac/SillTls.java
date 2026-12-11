@@ -43,7 +43,7 @@ import javax.net.ssl.X509TrustManager;
 final class SillTls implements Closeable {
     static final String SESSION = "sill/1", PAIRING = "sill-pair/1";
     private static final String TAG = "XdesxMac";
-    private static final String ALIAS = "xdesx-sill-identity";
+    private static final String ALIAS = "xdesk-sill-identity";
 
     private final SSLSocket socket;
     final DataInputStream in;

@@ -26,8 +26,8 @@ final class XWindows {
     private static final String TAG = "XdesxWindows";
     static final int ACTIVATE = 1, FULLSCREEN_ON = 2, FULLSCREEN_OFF = 3, CLOSE = 4, MAXIMIZE_ON = 5, MAXIMIZE_OFF = 6;
     private static final String PREFIX = env("PREFIX", "/data/data/com.termux/files/usr");
-    /** Where xdesx keeps per-launch status and logs (CLI.md §5.4): $PREFIX/tmp/xdesx/launch. */
-    private static final String LAUNCH = PREFIX + "/tmp/xdesx/launch";
+    /** Where xdesx keeps per-launch status and logs (CLI.md §5.4): $PREFIX/tmp/xdesk/launch. */
+    private static final String LAUNCH = PREFIX + "/tmp/xdesk/launch";
     private static final int LOG_TAIL_LINES = 20;
     /** Only the end of a log is read: a program may write a lot, and only the last lines are asked for. */
     private static final int LOG_TAIL_BYTES = 64 * 1024;
@@ -38,9 +38,9 @@ final class XWindows {
      * The built-in Linux's X server (BuiltinLinux starts it as the app, not as Termux): its programs come from its own
      * files and open through the command the app gave (BuiltinApps), there is no xdesx there.
      */
-    private static final String BUILTIN_ROOT = System.getenv("XDESX_BUILTIN_ROOT");
+    private static final String BUILTIN_ROOT = System.getenv("XDESK_BUILTIN_ROOT");
     private static final BuiltinApps builtin = BUILTIN_ROOT != null && !BUILTIN_ROOT.isEmpty()
-        ? new BuiltinApps(new File(BUILTIN_ROOT), new File(env("XDESX_BUILTIN_HOME", BUILTIN_ROOT + "/home/xdesx"))) : null;
+        ? new BuiltinApps(new File(BUILTIN_ROOT), new File(env("XDESK_BUILTIN_HOME", BUILTIN_ROOT + "/home/xdesk"))) : null;
 
     private static IXWindowListener listener;
     private static IBinder.DeathRecipient death;
@@ -54,7 +54,7 @@ final class XWindows {
 
     /** The xdesx that started this X server (it passes itself), else the installed one. */
     private static String[] xdesx(String... args) {
-        String cli = env("XDESX_CLI", PREFIX + "/bin/xdesx");
+        String cli = env("XDESK_CLI", PREFIX + "/bin/xdesk");
         String[] argv = new String[args.length + 2];
         argv[0] = PREFIX + "/bin/bash";
         argv[1] = cli;
@@ -128,8 +128,8 @@ final class XWindows {
     /** The built-in Linux's catalog, written next to its other temporary files. */
     private static ParcelFileDescriptor builtinCatalog() {
         try {
-            File f = new File(BUILTIN_ROOT, "tmp/.xdesx-apps.tsv");
-            File tmp = new File(BUILTIN_ROOT, "tmp/.xdesx-apps.tsv.new");
+            File f = new File(BUILTIN_ROOT, "tmp/.xdesk-apps.tsv");
+            File tmp = new File(BUILTIN_ROOT, "tmp/.xdesk-apps.tsv.new");
             Files.write(tmp.toPath(), builtin.catalog());
             if (!tmp.renameTo(f)) return null;
             return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
@@ -143,7 +143,7 @@ final class XWindows {
     static String launch(String key, String startupId) {
         if (key == null || !KEY.matcher(key).matches()) return "!bad key";
         if (startupId == null || !STARTUP_ID.matcher(startupId).matches()) startupId = "";
-        if (builtin != null) return builtin.launch(key, startupId, System.getenv("XDESX_BUILTIN_LAUNCH"));
+        if (builtin != null) return builtin.launch(key, startupId, System.getenv("XDESK_BUILTIN_LAUNCH"));
         try {
             String[] argv = startupId.isEmpty() ? xdesx("launch", "--", key) : xdesx("launch", "--startup-id", startupId, "--", key);
             ProcessBuilder pb = new ProcessBuilder(argv).redirectErrorStream(true);
@@ -214,7 +214,7 @@ final class XWindows {
      * ones after it on this binder.
      */
     static void scale(int dpi) {
-        // The built-in Linux's desktop takes its DPI from the X server when it starts (xdesx-session)
+        // The built-in Linux's desktop takes its DPI from the X server when it starts (xdesk-session)
         if (dpi < 30 || dpi > 1000 || builtin != null) return;
         new Thread(() -> {
             try {
@@ -225,7 +225,7 @@ final class XWindows {
             } catch (IOException | InterruptedException | RuntimeException e) {
                 Log.w(TAG, "scale", e);
             }
-        }, "xdesx-scale").start();
+        }, "xdesk-scale").start();
     }
 
     static boolean isDescendant(int pid, int ancestor) {
