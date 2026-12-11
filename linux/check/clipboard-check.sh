@@ -64,6 +64,9 @@ wait_adopted() {
     return 1
 }
 targets() { xclip -sel c -o -t TARGETS 2>/dev/null | tr '\n' ' '; }
+# The server's TARGETS list carries TIMESTAMP; a client that owns the selection answers with its own list, which does
+# not (xclip answers TARGETS and the one target it was given).
+server_owns() { case $1 in *TIMESTAMP*) return 0 ;; esac; return 1; }
 
 group "a) 2 MB of text, copied and pasted"
 # 2 MB of plain ASCII lines: long enough that every implementation of INCR is used, and text a German or an English
@@ -86,11 +89,8 @@ fi
 
 group "b) the selection that answers is the server's"
 t=$(targets)
-case $t in
-    *TIMESTAMP*) ok "TARGETS is the server's list ($t)" ;;
-    "")          bad "the paste had no TARGETS: nothing owns CLIPBOARD" ;;
-    *)           bad "TARGETS is a client's list, not the server's: $t" ;;
-esac
+server_owns "$t" && ok "TARGETS is the server's list ($t)" ||
+    bad "TARGETS is not the server's list: $t"
 
 group "c) an image, copied and pasted"
 # Random noise does not compress: the PNG is ~1.5 MB, so the image crosses in chunks as well.
@@ -116,7 +116,8 @@ if [ -s "$tmp/noise.png" ] && [ -s "$tmp/tiny.png" ]; then
     fi
     t=$(targets)
     case $t in
-        *image/png*) ok "the copy is offered as image/png ($t)" ;;
+        *image/png*) server_owns "$t" && ok "the copy is the server's and offers image/png ($t)" ||
+                         bad "image/png is offered, but not by the server: $t" ;;
         *)           bad "image/png is not in TARGETS: $t" ;;
     esac
     xclip -sel c -o -t image/png > "$tmp/noise.out" 2>"$tmp/noise.err"
