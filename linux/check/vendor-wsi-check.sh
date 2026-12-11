@@ -115,18 +115,20 @@ else
     note "game directory has no d3d11.dll/dxgi.dll pair - nothing to place versions over"
 fi
 
-# Round 121's shader instrument: if it is built here, prove it answers on this host with no files at all.
+# Rounds 121 and 123's shader instrument: if it is built here, prove it answers on this host with no files at
+# all - a static draw with its constant-colour pair, then 300 frames of sampler-heap churn with its heap pair.
 # A device that cannot be opened at all is the vendor session's failure and already reported above; the point
 # of this step is that the probe's own path (device, pipeline, draw, verdict) works where it will be used.
 probe=${SPIRV_RUN:-}
 if [ -z "$probe" ]; then
-    for c in "$here/../vendor-wsi/probes/spirv-run" "$HOME/cbt/r121/probes/spirv-run"; do
+    for c in "$here/../vendor-wsi/probes/spirv-run" "$HOME/cbt/r123/probes/spirv-run" \
+             "$HOME/cbt/r121/probes/spirv-run"; do
         [ -x "$c" ] && { probe=$c; break; }
     done
 fi
 if [ -n "$probe" ] && [ -x "$probe" ]; then
     if "$probe" --selftest --frames 5 --size 320x200 >/dev/null 2>&1; then
-        pass "spirv-run answers with its built-in pair (device, pipeline, draw, verdict)"
+        pass "spirv-run answers with its built-in pairs (device, pipeline, draw, sampler-heap churn, verdict)"
     else
         fail "spirv-run --selftest did not pass (exit $?)"
     fi

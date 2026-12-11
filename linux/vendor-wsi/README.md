@@ -707,3 +707,77 @@ that only the real game triggers" (no kgsl fault in logcat, so the driver's own 
 judged LOST/ALIVE *and* by the title screen's non-black share, and each records how many Vulkan devices the process
 made and every placed map a variant layer logs (a two-device collision shows as two maps at the same alias). A clear
 verdict from `mfoff` or `nopv` is the fix's layer; without one, Burrow is the only remaining changed component.
+
+## The sampler heap is not it either: 18 million update-after-bind writes, no device loss (round 123)
+
+Round 121 paired the two dumps and found the one construct 3.x has and 2.6.2 does not that reaches the driver
+*twice*: every d3d11 fragment shader of the game samples through a runtime array of samplers, indexed by a 16-bit
+field of the push data. 121 tested that statically — a heap bound once, a draw with an index — and the device
+survived. What it did not test is what DXVK 3.x actually does with that heap: it keeps writing into it from the CPU
+while the frames that index it are still on the GPU. This round does that.
+
+**What 3.x does, from its own source.** `DxvkSamplerDescriptorHeap` holds one descriptor set of `MaxSamplerCount =
+2048` sampler entries (`src/dxvk/dxvk_sampler.h`), created with `VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT |
+UPDATE_UNUSED_WHILE_PENDING | PARTIALLY_BOUND` out of a `VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT` pool
+(`src/dxvk/dxvk_sampler.cpp`, the `!canUseDescriptorHeap() && !canUseDescriptorBuffer()` path). It is set **0,
+binding 0** of every pipeline layout — `DxvkPipelineBindings::buildDescriptorSetLayouts` starts the shader's own
+sets at `baseSetIndex = 1` when the layout uses the heap — and `DxvkSamplerPool::createSampler()` writes a new entry
+with `vkUpdateDescriptorSets` the moment a draw asks for a sampler that is not in the pool, which is the middle of
+frame *n* while frames *n-1* and *n-2* are still executing. Slots are recycled through an LRU list, so an entry is
+only overwritten when nothing references it.
+
+**What the game log says.** Every 3.x rung of round 120's ladder prints `Binding model: Legacy` — this driver has
+neither `VK_EXT_descriptor_heap` (`descriptorHeap : 0`) nor `VK_EXT_descriptor_buffer`, so the sampler heap, not
+the descriptor heap extension, is what runs. 2.6.2 has no heap at all: fixed sampler bindings at 16/17 and a bit
+mask. The two versions of the same fragment shader are four instructions apart in how they pick a sampler.
+
+**What the driver offers** (vulkaninfo, vendor ICD over SSH): `maxPerStageDescriptorUpdateAfterBindSamplers =
+16777216`, `maxDescriptorSetUpdateAfterBindSamplers = 16777216`, and every `descriptorBinding*UpdateAfterBind`
+feature, `descriptorBindingPartiallyBound`, `descriptorBindingUpdateUnusedWhilePending`, `runtimeDescriptorArray`,
+`robustBufferAccess2` and `nullDescriptor` are `true`. Nothing DXVK asks for here is a limit and nothing is a
+feature the driver only half has.
+
+**What was measured.** `spirv-run --churn` (`probes/README.md`) is the game's own fragment module, the game's own
+heap shape, and this update pattern, on the vendor ICD over SSH, offscreen:
+
+| shape | frames | heap writes | samplers | verdict |
+|---|---|---|---|---|
+| one pair, heap 2048, 1 update / 8 draws / frame, 2 in flight, 60 s | 414 264 | 414 264 | 414 264 | PASS |
+| heap 64 (aggressive recycling), 8 updates / 16 draws / frame, 2 in flight, 45 s | 286 864 | 2 294 912 | 2 294 912 | PASS |
+| heap 2048, 16 updates / 32 draws / frame, 3 in flight, 45 s | 663 253 | 10 612 048 | 10 612 048 | PASS |
+| **19 real pairs, one shared heap set, different pipeline each frame, 8 compile threads, 120 s** | 1 156 204 | 4 624 816 | 4 624 816 | PASS |
+| one pair, a descriptor pool per draw (4 pools × 1024 sets, reset on completion), 120 s | 1 455 102 | — | 11 640 816 sets | PASS |
+| the game's rate: 60 fps, 2 in flight, 1920×1200, 120 s | 7 200 | 14 400 | 14 400 | PASS |
+| **19 real pairs, one shared heap, a pool per draw (8 sets/frame), 8 compile threads, 5 min** | 3 623 315 | 14 493 260 | 28 986 520 sets | PASS |
+| static heap 2048, only 4 entries ever written, index 2000 (partially bound read), 600 frames | 600 | — | — | PASS |
+
+About 32 million update-after-bind sampler writes, 32 million sampler objects, 7.6 million frames and 40.6 million
+per-draw descriptor sets, one device each, no loss, no `driver:` message. The probe can still fail — round 121's
+mismatched stub is the negative control, and the churn path returns LOST on a fence that never signals.
+
+**What this rules out.** The sampler heap as a *dynamic* mechanism: writes while the set is bound to running
+command buffers, recycling of entries, partially bound reads, one heap shared by nineteen pipeline layouts, and the
+3.x descriptor-pool rotation with its resets. None of them takes this driver down, at a rate thousands of times the
+game's own.
+
+**What it does not reach.** (1) The swapchain: the game's draws land in AHB-imported images through the WSI layer,
+and DXVK 3.x's own blitter is a heap user too; no probe over SSH has a display, so that path is untested here.
+(2) The game's pipeline state — MSAA 4×, several render targets and depth at once (round 114 tested MSAA and sample
+locations standalone only). (3) The compiler/submission overlap (round 105's `dxvk.numCompilerThreads = 1` still
+lost). A device that dies inside `vkQueueSubmit` after 20 s of painting needs one of those three, or a DXVK-side
+state dump the owner would have to approve.
+
+**The one game step this round adds.** `desk.sh k_desc` puts 3.1.1 back with
+`DXVK_CONFIG="dxvk.enableDescriptorHeap = Disabled, dxvk.enableDescriptorBuffer = Disabled"`. They are the only
+3.x settings that name a descriptor model at all (`dxvk_options.cpp`), each is a Tristate that only picks between
+the two extensions and the legacy heap, and this driver has neither extension — so the step is the proof that no
+config key can take the sampler heap away, not a shot at a fix. Expected: `Binding model: Legacy` in the log and
+the same loss at the same place.
+
+```sh
+nohup bash ~/cbt/r123/desk.sh k_desc > ~/cbt/r123/k_desc.log 2>&1 &   # last line: done
+tail -f ~/cbt/r123/k_desc.log
+```
+
+`~/cbt/r123/desk.sh` is this directory's `desk.sh`; it takes the game's own DLLs aside, puts them back in `ctrl262`
+and again in its exit trap.

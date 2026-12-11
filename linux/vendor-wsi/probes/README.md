@@ -198,6 +198,36 @@ the probe's interface reflection is checked ("input … not declared in output f
 A single submission carrying thousands of full-screen draws hangs the GPU on this stack (watchdog, in *every* DXVK
 version), so the probe submits and waits once per frame; that is also the shape a game has.
 
+## The sampler heap, churned the way DXVK 3.x churns it (round 123)
+
+DXVK 3.x keeps every sampler in **one** update-after-bind descriptor set of 2048 entries
+(`src/dxvk/dxvk_sampler.h`, `MaxSamplerCount`), declares it `UPDATE_AFTER_BIND |
+UPDATE_UNUSED_WHILE_PENDING | PARTIALLY_BOUND` from an update-after-bind pool
+(`src/dxvk/dxvk_sampler.cpp`, the legacy path this driver takes), puts it at set 0 binding 0 of every
+pipeline layout, and rewrites entries with `vkUpdateDescriptorSets` from the CPU whenever a draw needs a
+sampler the pool has not seen — i.e. while the frames that index the heap are still executing. `--churn`
+does exactly that to a module the game itself produced:
+
+```sh
+./spirv-run --spv vs.spv --spv fs.spv --churn --seconds 120 --heap 2048 \
+            --updates 1 --draws 8 --inflight 2 --size 1280x800
+./spirv-run --batch batch-real-3.0.txt --threads 8 --churn --seconds 120 --heap 2048 \
+            --updates 4 --draws 8 --inflight 3     # 19 pipelines, one shared heap set
+./spirv-run --spv vs.spv --spv fs.spv --churn --seconds 120 --pool-sets 8 --draws 8
+```
+
+`--churn` writes new samplers into the heap slots round-robin (a sampler is destroyed only when its slot
+comes round again, which is what DXVK's refcounted samplers guarantee), draws with those slots while
+earlier frames are in flight, and waits on a fence only when reusing a command buffer. With `--batch`,
+all pipelines share one heap set the way one DXVK device does, and a different pipeline is drawn every
+frame. `--pool-sets N` additionally allocates N sets per frame from four pools of 1024 sets and resets a
+pool only after its frames have fenced (`dxvk_descriptor_pool.cpp`'s rotation).
+
+`--selftest` now runs both shapes: the constant-colour pair through the static path, then a built-in
+heap pair (`heap-selftest.vert/.frag`, the same runtime-sampler-array + push-constant index DXVK emits,
+pre-compiled into `heap-selftest.h`) through 300 frames of churn — so the churn path is proven on any
+host, without a shader dump.
+
 ## Hardware video import
 
 Build the optional diagnostic on Ubuntu with the GBM development headers:

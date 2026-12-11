@@ -496,6 +496,18 @@ v_k_srs() {
     run_step k_srs "DXVK $v + d3d11.forceSampleRateShading = True" DXVK_CONFIG="d3d11.forceSampleRateShading = True"
 }
 
+# Round 123: the only 3.x settings that touch the descriptor model. Both are Tristate and only pick
+# between VK_EXT_descriptor_heap, VK_EXT_descriptor_buffer and the legacy sampler heap
+# (dxvk_options.cpp, dxvk_sampler.cpp); this driver has neither extension, so "Disabled" is the state
+# DXVK is already in and the step is the proof that no config key can take the sampler heap away.
+v_k_desc() {
+    local v=${1:-$FIRST_LOST}
+    WANT_VERSION=$v
+    place_version "$v" || { result k_desc "STOP - $v is not staged"; return 0; }
+    run_step k_desc "DXVK $v + descriptor heap/buffer disabled (the only descriptor keys 3.x has)" \
+        DXVK_CONFIG="dxvk.enableDescriptorHeap = Disabled, dxvk.enableDescriptorBuffer = Disabled"
+}
+
 # DXVK's own requirement walk (NODEV) or its last 200 lines before the loss (LOST). Both variants share
 # one environment, so the runner restarts Steam once for the pair.
 v_dbg() {
@@ -596,7 +608,7 @@ case "${1:-}" in
         ver=${1#d}; ver=${ver//_/.}
         need_display "$1" && build_paint && take_orig && v_version "$ver" ;;
     ladder) need_display ladder && build_paint && take_orig && v_ladder ;;
-    k_lvl11|k_sincos|k_srs)
+    k_lvl11|k_sincos|k_srs|k_desc)
         need_display "$1" && build_paint && take_orig && "v_$1" ;;
     dbg_2_7|dbg_2_7_1|dbg_3_0|dbg_3_0_2|dbg_3_1|dbg_3_1_1|dbg_3_2|dbg_3_2_1)
         ver=${1#dbg_}; ver=${ver//_/.}

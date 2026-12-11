@@ -32,8 +32,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include <vulkan/vulkan.h>
+
+#include "heap-selftest.h"
 
 #define MAX_PAIR 128
 #define MAX_BINDING 64
@@ -149,6 +152,11 @@ typedef struct {
    VkPipelineLayout layout;
    VkDescriptorPool pool;
    VkDescriptorSet sets[8];
+   VkDescriptorSetLayout own_layout[8];
+   VkDescriptorSetLayoutBinding all[MAX_BINDING];
+   uint32_t all_set[MAX_BINDING];
+   int all_count;
+   int image_set;             /* set whose image descriptors the pool churn rewrites per draw */
    uint32_t set_count;
    VkBuffer buffers[MAX_BINDING], vertex_buffers[MAX_ATTR];
    VkDeviceMemory buffer_memory[MAX_BINDING], vertex_memory[MAX_ATTR];
@@ -156,6 +164,7 @@ typedef struct {
    VkVertexInputAttributeDescription vertex_attr[MAX_ATTR];
    uint32_t vertex_count;
    uint32_t push_size;
+   int sampler_set, sampler_binding, sampler_count;  /* the runtime sampler array, -1 if none */
    VkPipeline pipeline;
    VkResult compiled;
    volatile int done;
@@ -321,6 +330,13 @@ static VkImageView g_texture_view, g_target_view;
 static VkSampler g_sampler;
 static VkCommandPool g_command_pool;
 static VkFence g_fence;
+/* With --batch --churn every pipeline shares one sampler heap set, which is what DXVK 3.x does: the
+   heap is created once per device (dxvk_sampler.cpp) and every pipeline layout takes that same set at
+   index 0, so a slot written for one pipeline is read by all of them. */
+static int g_share_heap;
+static VkDescriptorSetLayout g_heap_layout;
+static VkDescriptorPool g_heap_pool;
+static VkDescriptorSet g_heap_set;
 
 static uint32_t memory_type(uint32_t mask, VkMemoryPropertyFlags want)
 {
@@ -399,20 +415,101 @@ static uint32_t has_extension(const VkExtensionProperties *list, uint32_t count,
    return 0;
 }
 
+/* The one sampler heap a DXVK 3.x device has: a single update-after-bind set of 2048 sampler entries
+   (dxvk_sampler.cpp: UPDATE_AFTER_BIND | UPDATE_UNUSED_WHILE_PENDING | PARTIALLY_BOUND, from an
+   update-after-bind pool). Every pipeline layout in the device references this same set at index 0. */
+static VkResult heap_create(void)
+{
+   VkDescriptorSetLayoutBinding binding = { .binding = 0, .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,
+                                            .descriptorCount = g_heap,
+                                            .stageFlags = VK_SHADER_STAGE_VERTEX_BIT |
+                                                          VK_SHADER_STAGE_FRAGMENT_BIT };
+   VkDescriptorBindingFlags flags = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT |
+                                    VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT |
+                                    VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT;
+   VkDescriptorSetLayoutBindingFlagsCreateInfo flag_info = {
+      .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO,
+      .bindingCount = 1, .pBindingFlags = &flags };
+   VkDescriptorSetLayoutCreateInfo layout_info = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+      .pNext = &flag_info, .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT,
+      .bindingCount = 1, .pBindings = &binding };
+   VkResult r = vkCreateDescriptorSetLayout(g_device, &layout_info, NULL, &g_heap_layout);
+   if (r != VK_SUCCESS) return r;
+
+   VkDescriptorPoolSize size = { VK_DESCRIPTOR_TYPE_SAMPLER, g_heap };
+   VkDescriptorPoolCreateInfo pool_info = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+      .flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT, .maxSets = 1,
+      .poolSizeCount = 1, .pPoolSizes = &size };
+   if ((r = vkCreateDescriptorPool(g_device, &pool_info, NULL, &g_heap_pool)) != VK_SUCCESS) return r;
+
+   VkDescriptorSetAllocateInfo set_info = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+      .descriptorPool = g_heap_pool, .descriptorSetCount = 1, .pSetLayouts = &g_heap_layout };
+   return vkAllocateDescriptorSets(g_device, &set_info, &g_heap_set);
+}
+
 /* ---- one pipeline's worth of state -------------------------------------------------------------- */
+
+/* Writes one descriptor set the way a game's per-draw sets are written: the pair's own buffers, the
+   probe's 64x64 texture and the module's sampler heap entries (--bound leaves the rest unwritten). */
+static void pair_write_set(pair_t *p, uint32_t s, VkDescriptorSet dst)
+{
+   static VkDescriptorImageInfo image_writes[4096];
+   VkDescriptorBufferInfo buffer_writes[MAX_BINDING];
+   VkWriteDescriptorSet writes[MAX_BINDING];
+   int n = 0, image_at = 0, buffer_at = 0;
+   for (int i = 0; i < p->all_count; i++) {
+      const VkDescriptorType type = p->all[i].descriptorType;
+      const int is_buffer = type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER ||
+                            type == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+      const int buffer = is_buffer ? buffer_at++ : 0;
+      if (p->all_set[i] != s) continue;
+      VkWriteDescriptorSet w = { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = dst,
+                                 .dstBinding = p->all[i].binding, .descriptorCount = p->all[i].descriptorCount };
+      if (is_buffer) {
+         buffer_writes[buffer] = (VkDescriptorBufferInfo){ p->buffers[buffer], 0, VK_WHOLE_SIZE };
+         w.descriptorCount = 1;
+         w.pBufferInfo = &buffer_writes[buffer];
+      } else {
+         const int first = image_at;
+         /* --bound N leaves the rest of an array unwritten, which the layout allows: a game's sampler
+            heap is bound once and only some of its entries point at a real sampler. */
+         uint32_t written = p->all[i].descriptorCount;
+         if (g_bound && written > g_bound) written = g_bound;
+         for (uint32_t k = 0; k < written; k++, image_at++) {
+            image_writes[image_at].sampler = g_sampler;
+            image_writes[image_at].imageView =
+               type == VK_DESCRIPTOR_TYPE_SAMPLER ? VK_NULL_HANDLE : g_texture_view;
+            image_writes[image_at].imageLayout =
+               type == VK_DESCRIPTOR_TYPE_SAMPLER ? VK_IMAGE_LAYOUT_UNDEFINED
+                                                  : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+         }
+         w.pImageInfo = &image_writes[first];
+         w.descriptorCount = written;
+      }
+      writes[n++] = w;
+   }
+   if (n) vkUpdateDescriptorSets(g_device, (uint32_t)n, writes, 0, NULL);
+}
 
 static VkResult pair_setup(pair_t *p)
 {
-   VkDescriptorSetLayoutBinding all[MAX_BINDING];
-   uint32_t all_set[MAX_BINDING];
+   VkDescriptorSetLayoutBinding *const all = p->all;
+   uint32_t *const all_set = p->all_set;
    uint32_t set_count = 0;
    int all_count = 0;
+
+   p->sampler_set = -1;
+   p->sampler_binding = -1;
+   p->sampler_count = 0;
+   p->image_set = -1;
 
    for (int side = 0; side < 2; side++) {
       const module_t *m = side ? &p->frag : &p->vert;
       for (int i = 0; i < m->binding_count; i++) {
          const binding_t *b = &m->bindings[i];
          int merged = 0;
+         /* With --batch --churn the heap is the device's one shared set, not this pair's. */
+         if (g_share_heap && b->set == 0 && b->type == VK_DESCRIPTOR_TYPE_SAMPLER) continue;
          for (int k = 0; k < all_count; k++)
             if (all_set[k] == b->set && all[k].binding == b->binding && all[k].descriptorType == b->type) {
                if (all[k].descriptorCount < b->count) all[k].descriptorCount = b->count;
@@ -424,18 +521,38 @@ static VkResult pair_setup(pair_t *p)
                                                           .descriptorCount = b->count,
                                                           .stageFlags = m->stage };
          all_set[all_count++] = b->set;
+         if ((b->type == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE ||
+              b->type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) && p->image_set < 0)
+            p->image_set = (int)b->set;
          if (b->set + 1 > set_count) set_count = b->set + 1;
       }
    }
+   p->all_count = all_count;
 
    /* A module may start at set 1: the layout chain runs from 0 and unused sets get an empty layout. */
    VkDescriptorSetLayout set_layout[8];
-   for (uint32_t s = 0; s < set_count; s++) {
+   if (g_share_heap) set_layout[0] = g_heap_layout;
+   for (uint32_t s = g_share_heap ? 1u : 0u; s < set_count; s++) {
       VkDescriptorSetLayoutBinding mine[MAX_BINDING];
       VkDescriptorBindingFlags flags[MAX_BINDING] = {0};
       int n = 0;
       for (int i = 0; i < all_count; i++)
-         if (all_set[i] == s) { mine[n] = all[i]; flags[n] = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT; n++; }
+         if (all_set[i] == s) {
+            mine[n] = all[i];
+            flags[n] = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT;
+            /* DXVK 3.x's sampler heap is one update-after-bind descriptor set that the CPU rewrites
+               while frames that index it are still running (src/dxvk/dxvk_sampler.cpp, legacy path):
+               UPDATE_AFTER_BIND so the write needs no submission to have finished, and
+               UPDATE_UNUSED_WHILE_PENDING because only entries no pending frame reads are recycled. */
+            if (all[i].descriptorType == VK_DESCRIPTOR_TYPE_SAMPLER) {
+               flags[n] |= VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT |
+                           VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT;
+               p->sampler_set = (int)s;
+               p->sampler_binding = (int)all[i].binding;
+               p->sampler_count = (int)all[i].descriptorCount;
+            }
+            n++;
+         }
       VkDescriptorSetLayoutBindingFlagsCreateInfo flag_info = {
          .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO,
          .bindingCount = (uint32_t)n, .pBindingFlags = flags };
@@ -446,6 +563,7 @@ static VkResult pair_setup(pair_t *p)
       if (r != VK_SUCCESS) return r;
    }
    p->set_count = set_count;
+   for (uint32_t s = 0; s < set_count; s++) p->own_layout[s] = set_layout[s];
 
    p->push_size = p->vert.push_size > p->frag.push_size ? p->vert.push_size : p->frag.push_size;
    VkPushConstantRange push = { .offset = 0, .size = p->push_size };
@@ -466,16 +584,28 @@ static VkResult pair_setup(pair_t *p)
       pool_sizes[found].descriptorCount += all[i].descriptorCount;
    }
    VkDescriptorPoolCreateInfo pool_info = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+                                            .flags = p->sampler_set >= 0
+                                                ? VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT : 0u,
                                             .maxSets = set_count ? set_count : 1,
                                             .poolSizeCount = (uint32_t)pool_count, .pPoolSizes = pool_sizes };
    r = vkCreateDescriptorPool(g_device, &pool_info, NULL, &p->pool);
    if (r != VK_SUCCESS) return r;
+   VkDescriptorSet own[8];
    VkDescriptorSetAllocateInfo set_alloc = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
-                                             .descriptorPool = p->pool, .descriptorSetCount = set_count,
-                                             .pSetLayouts = set_layout };
-   if (set_count) {
-      r = vkAllocateDescriptorSets(g_device, &set_alloc, p->sets);
+                                             .descriptorPool = p->pool,
+                                             .descriptorSetCount = set_count - (g_share_heap ? 1u : 0u),
+                                             .pSetLayouts = set_layout + (g_share_heap ? 1 : 0) };
+   if (set_count > (g_share_heap ? 1u : 0u)) {
+      r = vkAllocateDescriptorSets(g_device, &set_alloc, own);
       if (r != VK_SUCCESS) return r;
+   }
+   /* The heap set is the device's; the pair's own sets follow it in the layout chain. */
+   if (g_share_heap) p->sets[0] = g_heap_set;
+   for (uint32_t s = g_share_heap ? 1u : 0u; s < set_count; s++) p->sets[s] = own[s - (g_share_heap ? 1u : 0u)];
+   if (g_share_heap) {
+      p->sampler_set = 0;
+      p->sampler_binding = 0;
+      p->sampler_count = (int)g_heap;
    }
 
    /* the data: buffers of finite floats, one texture and one sampler for every image/sampler binding */
@@ -489,42 +619,7 @@ static VkResult pair_setup(pair_t *p)
       if (r != VK_SUCCESS) return r;
       buffer_count++;
    }
-   VkDescriptorImageInfo image_writes[4096];
-   VkDescriptorBufferInfo buffer_writes[MAX_BINDING];
-   int image_at = 0, buffer_at = 0;
-   for (uint32_t s = 0; s < set_count; s++) {
-      VkWriteDescriptorSet writes[MAX_BINDING];
-      int n = 0;
-      for (int i = 0; i < all_count; i++) {
-         if (all_set[i] != s) continue;
-         VkWriteDescriptorSet w = { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = p->sets[s],
-                                    .dstBinding = all[i].binding, .descriptorCount = all[i].descriptorCount };
-         if (all[i].descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER ||
-             all[i].descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER) {
-            buffer_writes[buffer_at] = (VkDescriptorBufferInfo){ p->buffers[buffer_at], 0, VK_WHOLE_SIZE };
-            w.pBufferInfo = &buffer_writes[buffer_at++];
-            w.descriptorCount = 1;
-         } else {
-            const int first = image_at;
-            /* --bound N leaves the rest of an array unwritten, which the layout allows: a game's
-               sampler heap is bound once and only some of its entries point at a real sampler. */
-            uint32_t written = all[i].descriptorCount;
-            if (g_bound && written > g_bound) written = g_bound;
-            for (uint32_t k = 0; k < written; k++, image_at++) {
-               image_writes[image_at].sampler = g_sampler;
-               image_writes[image_at].imageView =
-                  all[i].descriptorType == VK_DESCRIPTOR_TYPE_SAMPLER ? VK_NULL_HANDLE : g_texture_view;
-               image_writes[image_at].imageLayout =
-                  all[i].descriptorType == VK_DESCRIPTOR_TYPE_SAMPLER ? VK_IMAGE_LAYOUT_UNDEFINED
-                                                                     : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-            }
-            w.pImageInfo = &image_writes[first];
-            w.descriptorCount = written;
-         }
-         writes[n++] = w;
-      }
-      if (n) vkUpdateDescriptorSets(g_device, (uint32_t)n, writes, 0, NULL);
-   }
+   for (uint32_t s = g_share_heap ? 1u : 0u; s < set_count; s++) pair_write_set(p, s, p->sets[s]);
 
    /* vertex input: one binding per attribute location, the exact format the module declares */
    static const VkFormat formats[5] = { VK_FORMAT_UNDEFINED, VK_FORMAT_R32_SFLOAT, VK_FORMAT_R32G32_SFLOAT,
@@ -687,6 +782,250 @@ static VkResult pair_draw(pair_t *p, uint32_t frames)
    return VK_SUCCESS;
 }
 
+/* ---- the churn shape ---------------------------------------------------------------------------- */
+
+/* DXVK 3.x keeps every sampler in one update-after-bind descriptor set of 2048 entries and rewrites
+   entries with vkUpdateDescriptorSets while the frames that index them are still on the GPU
+   (src/dxvk/dxvk_sampler.cpp: UPDATE_AFTER_BIND | UPDATE_UNUSED_WHILE_PENDING | PARTIALLY_BOUND, with
+   slots recycled through an LRU list). --churn does exactly that to a module the game itself produced:
+   every frame writes a fresh sampler into the next heap slots and draws with them while the frames
+   before it are still running. A sampler is destroyed only when its slot comes round again, which is
+   far enough behind the frames in flight that no pending draw can still index it - the same guarantee
+   DXVK's refcounted samplers give it. A driver that resolves the heap when a set is bound instead of
+   when the draw reads it, or that moves descriptor memory when an update arrives, loses the device
+   here. */
+static uint64_t now_ms(void)
+{
+   struct timespec ts;
+   clock_gettime(CLOCK_MONOTONIC, &ts);
+   return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+
+static VkResult pair_churn(pair_t *const *list, int count, uint32_t frames, uint32_t seconds,
+                           uint32_t inflight, uint32_t updates, uint32_t draws, uint32_t fps,
+                           uint32_t pool_sets)
+{
+   const uint32_t heap = (uint32_t)list[0]->sampler_count;
+   if (list[0]->sampler_set < 0 || heap < 2) {
+      fprintf(stderr, "spirv-run: --churn needs a runtime sampler array in the module\n");
+      return VK_ERROR_FEATURE_NOT_PRESENT;
+   }
+   if (inflight < 1) inflight = 1;
+   if (inflight > 4) inflight = 4;
+   if (updates < 1) updates = 1;
+   if (updates > heap / 2) updates = heap / 2 ? heap / 2 : 1;
+   if (draws < 1) draws = 1;
+
+   VkCommandBuffer command[4];
+   VkFence fence[4];
+   VkCommandBufferAllocateInfo command_alloc = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+                                                 .commandPool = g_command_pool,
+                                                 .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+                                                 .commandBufferCount = inflight };
+   VkResult r = vkAllocateCommandBuffers(g_device, &command_alloc, command);
+   if (r != VK_SUCCESS) return r;
+   VkFenceCreateInfo fence_info = { .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
+   for (uint32_t i = 0; i < inflight; i++)
+      if ((r = vkCreateFence(g_device, &fence_info, NULL, &fence[i])) != VK_SUCCESS) return r;
+
+   VkSampler *slot_sampler = calloc(heap, sizeof(*slot_sampler));
+   if (!slot_sampler) return VK_ERROR_OUT_OF_HOST_MEMORY;
+
+   /* DXVK 3.x allocates a set for every draw out of a pool of up to 1024 sets, and resets that pool
+      only once the submissions that allocated from it have completed (dxvk_descriptor_pool.cpp:
+      getNextPool()/notifyCompletion()). --pool-sets N does the same per draw and keeps four pools in
+      rotation, so a reset always lands on a pool whose frames have fenced - the case the pool code
+      promises, and the one a driver that frees descriptor memory at reset instead of at completion
+      would get wrong. */
+   enum { kChurnPools = 4 };
+   static VkDescriptorPoolSize pool_sizes[3] = {
+      { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,   1024 },
+      { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,  2048 },
+      { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,   512 } };
+   struct { VkDescriptorPool pool; uint32_t last_frame; int in_use; } pools[kChurnPools] = { { 0 } };
+   uint32_t pool_at = 0;
+   const int pools_on = pool_sets && list[0]->image_set >= 0;
+   if (pools_on) {
+      VkDescriptorPoolCreateInfo info = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+                                          .maxSets = 1024, .poolSizeCount = 3, .pPoolSizes = pool_sizes };
+      for (int i = 0; i < kChurnPools; i++)
+         if ((r = vkCreateDescriptorPool(g_device, &info, NULL, &pools[i].pool)) != VK_SUCCESS) return r;
+   }
+
+   VkCommandBufferBeginInfo begin = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
+   VkImageMemoryBarrier barrier = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+                                    .dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                                    .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+                                    .newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                    .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                    .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = g_target,
+                                    .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
+   VkRenderingAttachmentInfo attachment = { .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+                                            .imageView = g_target_view,
+                                            .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                            .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+                                            .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+                                            .clearValue = { .color = { .float32 = { 0, 0, 0, 1 } } } };
+   VkRenderingInfo rendering = { .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+                                 .renderArea = { { 0, 0 }, { g_size.width, g_size.height } },
+                                 .colorAttachmentCount = 1, .pColorAttachments = &attachment };
+   VkViewport viewport = { 0, 0, (float)g_size.width, (float)g_size.height, 0.0f, 1.0f };
+   VkRect2D scissor = { { 0, 0 }, { g_size.width, g_size.height } };
+   VkDeviceSize offset = 0;
+   VkQueue queue;
+   vkGetDeviceQueue(g_device, 0, 0, &queue);
+
+   uint32_t frame = 0, submitted = 0;
+   const uint64_t started = now_ms(), report = 10000;
+   uint64_t last_report = started;
+   printf("spirv-run: churn heap %u, %u update(s) and %u draw(s) per frame, %u frame(s) in flight%s\n",
+          heap, updates, draws, inflight, pools_on ? ", a descriptor pool per draw" : "");
+   for (;;) {
+      const uint64_t now = now_ms();
+      if (seconds && now - started >= (uint64_t)seconds * 1000u) break;
+      if (frames && frame >= frames) break;
+      if (now - last_report >= report) {
+         last_report = now;
+         printf("spirv-run: churn %u frames, %u updates, %.1f s\n", frame, frame * updates,
+                (double)(now - started) / 1000.0);
+      }
+      const uint32_t at = frame % inflight;
+      /* One draw's worth of state per frame, and a different pipeline every frame when there is a
+         batch: a game switches pipelines many times per frame, and every one of them reads the same
+         heap set through a layout of its own. */
+      pair_t *p = list[frame % (uint32_t)count];
+
+      /* The update lands while the frames before this one are still executing: that is the shape a
+         game has, and the entire question. */
+      for (uint32_t u = 0; u < updates; u++) {
+         const uint32_t slot = (uint32_t)(((uint64_t)frame * updates + u) % heap);
+         VkSamplerCreateInfo info = { .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
+            .magFilter = (slot & 1u) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST,
+            .minFilter = VK_FILTER_LINEAR,
+            .mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST,
+            .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+            .addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT,
+            .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+            .maxLod = 16.0f + (float)(slot & 7u) };
+         VkSampler sampler = VK_NULL_HANDLE;
+         r = vkCreateSampler(g_device, &info, NULL, &sampler);
+         if (r != VK_SUCCESS) goto out;
+         if (slot_sampler[slot]) vkDestroySampler(g_device, slot_sampler[slot], NULL);
+         slot_sampler[slot] = sampler;
+
+         VkDescriptorImageInfo sampler_info = { .sampler = sampler };
+         VkWriteDescriptorSet write = { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                                        .dstSet = p->sets[p->sampler_set],
+                                        .dstBinding = (uint32_t)p->sampler_binding,
+                                        .dstArrayElement = slot, .descriptorCount = 1,
+                                        .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,
+                                        .pImageInfo = &sampler_info };
+         vkUpdateDescriptorSets(g_device, 1, &write, 0, NULL);
+      }
+
+      if (submitted >= inflight) {
+         r = vkWaitForFences(g_device, 1, &fence[at], VK_TRUE, 30000000000ull);
+         if (r != VK_SUCCESS) goto out;      /* a fence that never signals is a stopped GPU: LOST */
+         vkResetFences(g_device, 1, &fence[at]);
+      }
+      /* A pool is reset only when every frame that allocated from it has fenced. */
+      for (uint32_t i = 0; pools_on && i < kChurnPools; i++)
+         if (pools[i].in_use && i != pool_at && pools[i].last_frame + inflight <= frame) {
+            vkResetDescriptorPool(g_device, pools[i].pool, 0);
+            pools[i].in_use = 0;
+         }
+      vkResetCommandBuffer(command[at], 0);
+      vkBeginCommandBuffer(command[at], &begin);
+      if (!submitted)
+         vkCmdPipelineBarrier(command[at], VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                              VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0, NULL, 0, NULL, 1, &barrier);
+      vkCmdBeginRendering(command[at], &rendering);
+      vkCmdBindPipeline(command[at], VK_PIPELINE_BIND_POINT_GRAPHICS, p->pipeline);
+      vkCmdSetViewport(command[at], 0, 1, &viewport);
+      vkCmdSetScissor(command[at], 0, 1, &scissor);
+      for (uint32_t i = 0; i < p->vertex_count; i++)
+         vkCmdBindVertexBuffers(command[at], i, 1, &p->vertex_buffers[i], &offset);
+      /* A pair whose fragment module has no image samples through the heap only; it keeps its sets. */
+      const int pools_here = pools_on && p->image_set >= 0 && p->push_size;
+      const uint32_t static_sets = pools_here ? (uint32_t)p->image_set : p->set_count;
+      if (static_sets)
+         vkCmdBindDescriptorSets(command[at], VK_PIPELINE_BIND_POINT_GRAPHICS, p->layout, 0, static_sets,
+                                 p->sets, 0, NULL);
+      if (p->push_size) {
+         uint32_t push_data[32];
+         for (uint32_t k = 0; k < draws; k++) {
+            if (pools_here) {
+               VkDescriptorSetAllocateInfo set_info = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+                  .descriptorPool = pools[pool_at].pool, .descriptorSetCount = 1,
+                  .pSetLayouts = &p->own_layout[p->image_set] };
+               VkDescriptorSet set = VK_NULL_HANDLE;
+               VkResult vr = vkAllocateDescriptorSets(g_device, &set_info, &set);
+               if (vr != VK_SUCCESS) {
+                  /* Full: retire this pool at the current frame and take the next one, exactly the
+                     rotation dxvk_descriptor_pool.cpp does on VK_ERROR_OUT_OF_POOL_MEMORY. */
+                  pools[pool_at].last_frame = frame;
+                  pools[pool_at].in_use = 1;
+                  pool_at = (pool_at + 1) % kChurnPools;
+                  set_info.descriptorPool = pools[pool_at].pool;
+                  if ((vr = vkAllocateDescriptorSets(g_device, &set_info, &set)) != VK_SUCCESS) {
+                     r = vr;
+                     goto out;
+                  }
+               }
+               pools[pool_at].last_frame = frame;
+               pools[pool_at].in_use = 1;
+               pair_write_set(p, (uint32_t)p->image_set, set);
+               vkCmdBindDescriptorSets(command[at], VK_PIPELINE_BIND_POINT_GRAPHICS, p->layout,
+                                       (uint32_t)p->image_set, 1, &set, 0, NULL);
+            }
+            /* A draw reads the entry this frame just wrote, and every other draw reads one written
+               many frames ago that is still alive in the heap: a game binds old and new samplers
+               side by side in one submission. */
+            const uint64_t slot = (k & 1u) ? (uint64_t)frame * updates % heap
+                                           : ((uint64_t)frame * updates + (k % updates)) % heap;
+            for (unsigned i = 0; i < 32; i++) push_data[i] = ((uint32_t)slot << 16) | ((uint32_t)slot + i);
+            vkCmdPushConstants(command[at], p->layout,
+                               VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                               p->push_size, push_data);
+            vkCmdDraw(command[at], 3, 1, 0, 0);
+         }
+      } else {
+         vkCmdDraw(command[at], 3, 1, 0, 0);
+      }
+      vkCmdEndRendering(command[at]);
+      if ((r = vkEndCommandBuffer(command[at])) != VK_SUCCESS) goto out;
+      VkSubmitInfo submit = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1,
+                              .pCommandBuffers = &command[at] };
+      if ((r = vkQueueSubmit(queue, 1, &submit, fence[at])) != VK_SUCCESS) goto out;
+      submitted++;
+      frame++;
+
+      if (fps) {
+         const uint64_t due = started + (uint64_t)frame * 1000u / fps;
+         const uint64_t at_now = now_ms();
+         if (due > at_now) usleep((useconds_t)(due - at_now) * 1000u);
+      }
+   }
+
+out:
+   if (r == VK_SUCCESS) r = vkDeviceWaitIdle(g_device);
+   if (r == VK_SUCCESS) {
+      printf("spirv-run: churn done %u frames, %u heap updates, %u samplers created\n", frame,
+             frame * updates, frame * updates);
+   } else {
+      printf("spirv-run: churn stopped at frame %u (%d)\n", frame, r);
+   }
+   for (uint32_t i = 0; i < heap; i++)
+      if (slot_sampler[i]) vkDestroySampler(g_device, slot_sampler[i], NULL);
+   free(slot_sampler);
+   for (uint32_t i = 0; i < inflight; i++) vkDestroyFence(g_device, fence[i], NULL);
+   for (uint32_t i = 0; pools_on && i < kChurnPools; i++) vkDestroyDescriptorPool(g_device, pools[i].pool, NULL);
+   vkFreeCommandBuffers(g_device, g_command_pool, inflight, command);
+   /* A fence that never signalled is a GPU that stopped: the same verdict as a lost device. */
+   if (r == VK_TIMEOUT) r = VK_ERROR_DEVICE_LOST;
+   return r;
+}
+
 /* ---- start-up ------------------------------------------------------------------------------------ */
 
 static VkResult open_device(void)
@@ -756,6 +1095,7 @@ static VkResult open_device(void)
    VkPhysicalDeviceVulkan12Features use12 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
    use12.runtimeDescriptorArray = v12.runtimeDescriptorArray;
    use12.descriptorBindingPartiallyBound = v12.descriptorBindingPartiallyBound;
+   use12.descriptorBindingUpdateUnusedWhilePending = v12.descriptorBindingUpdateUnusedWhilePending;
    use12.descriptorIndexing = v12.descriptorIndexing;
    use12.shaderSampledImageArrayNonUniformIndexing = v12.shaderSampledImageArrayNonUniformIndexing;
    use12.shaderUniformBufferArrayNonUniformIndexing = v12.shaderUniformBufferArrayNonUniformIndexing;
@@ -810,7 +1150,9 @@ static VkResult open_device(void)
                                         .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
                                         .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
                                         .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE };
-   return vkCreateSampler(g_device, &sampler_info, NULL, &g_sampler);
+   VkResult sampler_created = vkCreateSampler(g_device, &sampler_info, NULL, &g_sampler);
+   if (sampler_created != VK_SUCCESS) return sampler_created;
+   return g_share_heap ? heap_create() : VK_SUCCESS;
 }
 
 /* ---- main ---------------------------------------------------------------------------------------- */
@@ -839,6 +1181,8 @@ int main(int argc, char **argv)
    int self_test = 0;
    int pair_count = 0;
    uint32_t frames = 60, threads = 1;
+   int frames_given = 0, churn = 0;
+   uint32_t churn_seconds = 0, inflight = 2, updates = 1, draws = 1, fps = 0, pool_sets = 0;
    const char *batch = NULL;
    setvbuf(stdout, NULL, _IOLBF, 0);
    g_size = (VkExtent2D){ 2560, 1600 };
@@ -853,6 +1197,23 @@ int main(int argc, char **argv)
          if (sscanf(argv[++i], "%ux%u", &g_size.width, &g_size.height) != 2 || !g_size.width) return 1;
       } else if (!strcmp(argv[i], "--frames") && i + 1 < argc) {
          frames = (uint32_t)strtoul(argv[++i], NULL, 10);
+         frames_given = 1;
+      } else if (!strcmp(argv[i], "--churn")) {
+         churn = 1;
+      } else if (!strcmp(argv[i], "--seconds") && i + 1 < argc) {
+         churn_seconds = (uint32_t)strtoul(argv[++i], NULL, 10);
+         churn = 1;
+      } else if (!strcmp(argv[i], "--inflight") && i + 1 < argc) {
+         inflight = (uint32_t)strtoul(argv[++i], NULL, 10);
+      } else if (!strcmp(argv[i], "--updates") && i + 1 < argc) {
+         updates = (uint32_t)strtoul(argv[++i], NULL, 10);
+      } else if (!strcmp(argv[i], "--draws") && i + 1 < argc) {
+         draws = (uint32_t)strtoul(argv[++i], NULL, 10);
+      } else if (!strcmp(argv[i], "--fps") && i + 1 < argc) {
+         fps = (uint32_t)strtoul(argv[++i], NULL, 10);
+      } else if (!strcmp(argv[i], "--pool-sets") && i + 1 < argc) {
+         pool_sets = (uint32_t)strtoul(argv[++i], NULL, 10);
+         churn = 1;
       } else if (!strcmp(argv[i], "--threads") && i + 1 < argc) {
          threads = (uint32_t)strtoul(argv[++i], NULL, 10);
       } else if (!strcmp(argv[i], "--seed") && i + 1 < argc) {
@@ -869,7 +1230,7 @@ int main(int argc, char **argv)
          self_test = 1;
       } else {
          fprintf(stderr, "usage: spirv-run (--spv module [--spv module] | --batch list) [--size WxH]"
-                         " [--frames N] [--threads N] [--seed N] [--index N] [--bound N]\n");
+                         " [--frames N] [--threads N] [--seed N] [--index N] [--bound N] [--churn] [--seconds S] [--heap N] [--inflight N] [--updates N] [--draws N] [--fps N]\n");
          return 1;
       }
    }
@@ -923,7 +1284,10 @@ int main(int argc, char **argv)
       pair_count = 1;
    }
    if (!pair_count) { fprintf(stderr, "spirv-run: no pipeline\n"); return 1; }
-   if (frames < 1) frames = 1;
+   if (churn && !frames_given) frames = 0;   /* churn runs until --seconds */
+   if (churn && pair_count > 1) g_share_heap = 1;
+   if (!churn) frames_given = 1;
+   if (frames < 1 && frames_given) frames = 1;
    if (threads < 1) threads = 1;
 
    VkResult r = open_device();
@@ -957,8 +1321,23 @@ int main(int argc, char **argv)
 
    /* Draw each pipeline as soon as its compile lands, instead of after all of them: a game keeps
       submitting while DXVK's eight compiler threads work, and a driver that only breaks under that
-      overlap is exactly what this shape is for. */
-   for (int i = 0; i < pair_count && !lost; i++) {
+      overlap is exactly what this shape is for. Churn is the other way round: every pipeline exists
+      first, then one loop draws them in turn while the heap changes. */
+   pair_t *list[MAX_PAIR];
+   for (int i = 0; i < pair_count; i++) list[i] = &pairs[i];
+   int compiled_all = 1;
+   for (int i = 0; i < pair_count && !lost && !rejected; i++) {
+      if (churn) {
+         while (!pairs[i].done) usleep(200);
+         if (pairs[i].compiled != VK_SUCCESS) {
+            printf("spirv-run: %s FAIL vkCreateGraphicsPipelines %d\n",
+                   pairs[i].label ? pairs[i].label : pairs[i].vert.path, pairs[i].compiled);
+            if (pairs[i].compiled == VK_ERROR_DEVICE_LOST) lost = 1;
+            else rejected = 1;
+         }
+         compiled_all = !lost && !rejected;
+         continue;
+      }
       while (!pairs[i].done) usleep(200);
       if (pairs[i].compiled != VK_SUCCESS) {
          printf("spirv-run: %s FAIL vkCreateGraphicsPipelines %d\n",
@@ -972,6 +1351,39 @@ int main(int argc, char **argv)
          printf("spirv-run: %s LOST in the draw: %d\n", pairs[i].label ? pairs[i].label : pairs[i].vert.path, r);
          lost = r == VK_ERROR_DEVICE_LOST;
          if (!lost) rejected = 1;
+      }
+   }
+   if (churn && compiled_all) {
+      r = pair_churn(list, pair_count, frames, churn_seconds, inflight, updates, draws, fps, pool_sets);
+      if (r != VK_SUCCESS) {
+         printf("spirv-run: %s LOST in the churn: %d\n", list[0]->label ? list[0]->label : "", r);
+         lost = r == VK_ERROR_DEVICE_LOST;
+         if (!lost) rejected = 1;
+      }
+   }
+   /* The churn shape needs a module with a sampler heap. The built-in pair has one, so this half of
+      the instrument proves itself on any host, without a shader dump: 300 frames of heap writes while
+      two frames are in flight. */
+   if (self_test && !lost && !rejected && pair_count < MAX_PAIR) {
+      pair_t *hp = &pairs[pair_count];
+      hp->label = "built-in heap pair";
+      hp->vert = (module_t){ .path = "built-in heap vertex", .code = (uint32_t *)kHeapVertex,
+                             .words = sizeof(kHeapVertex) / sizeof(uint32_t) };
+      hp->frag = (module_t){ .path = "built-in heap fragment", .code = (uint32_t *)kHeapFragment,
+                             .words = sizeof(kHeapFragment) / sizeof(uint32_t) };
+      reflect(&hp->vert);
+      reflect(&hp->frag);
+      if (pair_setup(hp) != VK_SUCCESS || pair_compile(hp) != VK_SUCCESS) {
+         printf("spirv-run: heap self-test could not be set up\n");
+         rejected = 1;
+      } else {
+         pair_t *one[1] = { hp };
+         r = pair_churn(one, 1, 300, 0, 2, 2, 4, 0, 0);
+         if (r != VK_SUCCESS) {
+            printf("spirv-run: heap self-test LOST in the churn: %d\n", r);
+            lost = r == VK_ERROR_DEVICE_LOST;
+            if (!lost) rejected = 1;
+         }
       }
    }
    for (uint32_t t = 0; t < (threads > 1 ? worker_count : 0); t++) pthread_join(workers[t], NULL);
