@@ -29,7 +29,7 @@ static VkResult open_blob(struct device *d, VkDeviceSize size, struct AHardwareB
                           VkAndroidHardwareBufferPropertiesANDROID *props) {
     if (!size || size > UINT32_MAX || !blob_alloc || !blob_release || !blob_handle)
         return VK_ERROR_FEATURE_NOT_PRESENT;
-    struct blob_desc desc = {size, 1, 1, 0x21, 0x1000000 | 3 | 0x30};
+    struct blob_desc desc = {size, 1, 1, 0x21, 0x1000000 | 3 | 0x30, 0, 0, 0};
     if (blob_alloc(&desc, blob))
         return VK_ERROR_OUT_OF_DEVICE_MEMORY;
     PFN_vkGetAndroidHardwareBufferPropertiesANDROID query =
