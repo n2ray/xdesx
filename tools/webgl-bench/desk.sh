@@ -1,5 +1,5 @@
 #!/bin/bash
-# Round 109: WebGL performance between the two Vulkan drivers - the desktop run.
+# Round 109/111: WebGL performance between the two Vulkan drivers - the desktop run.
 #
 # Run it in the desktop's terminal, in the driver session to measure (Settings > Linux > Vulkan
 # driver), with the external 2560x1600 monitor as the desktop.  It asks nothing, restarts nothing and
@@ -16,20 +16,26 @@
 #   summary.txt        one RESULT line per measurement; read this first
 #   facts.txt          the session: driver, Mesa, X, screen, extensions, browsers
 #   driver.txt         glbench2 through both drivers from this one session (no window)
-#   chrome/            fps.log (the page's beacons), chrome.log (--v=1 stderr), windows.txt, ps.txt
-#   firefox/           fps.log, firefox-moz.log (MOZ_LOG), windows.txt, ps.txt
+#   chrome/            fps.log (the page's beacons), chrome.log (--v=1 stderr), windows.txt, gpu.txt,
+#                      path.txt, ps.txt
+#   firefox/           fps.log, firefox.err (the page's own console lines are in it), firefox-moz.log,
+#                      windows.txt, console.txt, ps.txt
 #
-# The four numbers the report needs come from fps.log's "ev=done" line per browser: scene, small and
-# clear phase fps, from which path_ms ~ 1000/clear and gpu_ms ~ 1000/scene - 1000/clear.
+# The logger picks a free port and serves the page from it; the page beacons back to the port that
+# served it, so the two cannot disagree about the number.
+#
+# The numbers the report needs come from fps.log's "ev=done" line per browser: fb, scene, copy, small
+# and clear phase ms, from which gpu_ms ~ ms(fb), path_ms ~ ms(clear), handoff_ms ~ ms(scene) - ms(fb)
+# and canvas-own ~ ms(scene) - ms(copy).
 
 set -u
 
 DIR="$HOME/cbt/r109"
 STAMP=$(date +%Y%m%d-%H%M%S)
 RUN="$DIR/out/$STAMP"
-PORT=8791
-URL="http://127.0.0.1:$PORT/bench.html"
-START_SECONDS=70          # browser start + 34 s of page (2 s warmup + 4 x 8 s phases) + slack
+PORT=""                   # picked free at logger start: a stale logger must not be the measurement
+URL=""
+START_SECONDS=85          # browser start + 42 s of page (2 s warmup + 5 x 8 s phases) + slack
 LOGGER_PID=""
 
 mkdir -p "$RUN"
@@ -120,31 +126,65 @@ cmd_driver() {
 }
 
 # ---- the logger, the page's beacons ----------------------------------------------------------
+# The port has to be one nothing holds: a logger left behind by an earlier run answers on a fixed port
+# and the beacons go to it, which looks exactly like a page that never reported.
+free_port() {
+    python3 - <<'PY'
+import socket
+s = socket.socket()
+s.bind(("127.0.0.1", 0))
+print(s.getsockname()[1])
+s.close()
+PY
+}
+
 start_logger() {
-    pkill -f "logger.py $DIR" 2>/dev/null
+    pkill -f "$DIR/logger.py" 2>/dev/null
+    PORT=$(free_port)
+    if [ -z "$PORT" ]; then
+        say "RESULT logger FAIL could not pick a free port (python3 missing?)"
+        return 1
+    fi
+    URL="http://127.0.0.1:$PORT/bench.html"
     python3 "$DIR/logger.py" "$DIR" "$PORT" "$RUN/fps.log" >"$RUN/logger.out" 2>&1 &
     LOGGER_PID=$!
     sleep 1
-    if ! curl -sf -o /dev/null "$URL"; then
-        say "RESULT logger FAIL $URL does not answer ($RUN/logger.out)"
+    if ! kill -0 "$LOGGER_PID" 2>/dev/null; then
+        say "RESULT logger FAIL it did not stay up on port $PORT ($RUN/logger.out)"
+        LOGGER_PID=""
         return 1
     fi
+    if ! curl -sf -o /dev/null "$URL"; then
+        say "RESULT logger FAIL $URL does not answer ($RUN/logger.out)"
+        stop_logger
+        return 1
+    fi
+    say "INFO logger port $PORT"
     return 0
 }
 
 stop_logger() {
     [ -n "$LOGGER_PID" ] && kill "$LOGGER_PID" 2>/dev/null
-    pkill -f "logger.py $DIR" 2>/dev/null
+    pkill -f "$DIR/logger.py" 2>/dev/null
     LOGGER_PID=""
 }
 
-# The window's title, once a second: the page's own fps, independent of the beacon path, and proof
-# that the window was mapped at the geometry the run assumed.
+# Every mapped top-level window with its name and class, once a second. Two channels are visible here:
+# the page's own fps in the title, and - if the page never got that far - the window that does exist and
+# what it calls itself (Firefox's first run and its tabs are another stream's business, not ours to
+# guess at: this file says what was on screen).
 watch_windows() {
     local out=$1 pid=$2
     while kill -0 "$pid" 2>/dev/null; do
-        printf '%s ' "$(date +%H:%M:%S)" >>"$out"
-        xwininfo -root -tree 2>/dev/null | grep -E '"r109 ' | head -3 >>"$out"
+        {
+            printf '# %s\n' "$(date +%H:%M:%S)"
+            local id
+            for id in $(xwininfo -root -children 2>/dev/null | sed -n 's/^ *\(0x[0-9a-f]*\) .*/\1/p' | head -8); do
+                printf '  %s %s %s\n' "$id" \
+                    "$(xprop -id "$id" _NET_WM_NAME WM_NAME 2>/dev/null | head -1 | cut -c1-140)" \
+                    "$(xprop -id "$id" WM_CLASS 2>/dev/null | head -1 | cut -c1-60)"
+            done
+        } >>"$out"
         sleep 1
     done
 }
@@ -154,7 +194,7 @@ run_browser() {
     local dir="$RUN/$kind"
     local driver
     driver=$(driver_name)
-    local url="$URL#run=$kind-$driver"
+    local url
     local pid watchdog
 
     mkdir -p "$dir"
@@ -162,6 +202,8 @@ run_browser() {
     : >"$dir/fps.log"
 
     start_logger || return
+
+    url="$URL#run=$kind-$driver"
 
     case "$kind" in
         chrome)
@@ -177,19 +219,35 @@ run_browser() {
         firefox)
             local prof="$dir/profile"
             mkdir -p "$prof"
+            # A new profile opens its own first-run surfaces (about:welcome, the import wizard) in
+            # tabs of their own, and a background tab gets no animation frames at all: the page would
+            # then never report, with nothing to say why.  Everything here keeps our tab the only one.
             [ -f "$prof/prefs.js" ] || cat >"$prof/prefs.js" <<'PREFS'
 user_pref("browser.shell.checkDefaultBrowser", false);
 user_pref("browser.aboutwelcome.enabled", false);
+user_pref("browser.aboutwelcome.didSeeFinal", true);
+user_pref("browser.messaging-system.whatsNewPanel.enabled", false);
+user_pref("browser.startup.page", 0);
+user_pref("browser.startup.homepage", "about:blank");
+user_pref("browser.startup.homepage_override.mstone", "ignore");
+user_pref("startup.homepage_welcome_url", "about:blank");
+user_pref("startup.homepage_welcome_url.additional", "");
+user_pref("browser.newtabpage.enabled", false);
+user_pref("browser.newtab.preload", false);
+user_pref("browser.sessionstore.resume_from_crash", false);
+user_pref("browser.sessionstore.resume_session_once", false);
+user_pref("browser.tabs.warnOnClose", false);
 user_pref("datareporting.policy.dataSubmissionEnabled", false);
 user_pref("toolkit.telemetry.reportingpolicy.firstRun", false);
-user_pref("browser.sessionstore.resume_from_crash", false);
-user_pref("browser.tabs.warnOnClose", false);
+user_pref("app.update.auto", false);
 user_pref("gfx.webrender.software", false);
 user_pref("layers.acceleration.force-enabled", true);
 user_pref("media.hardware-video-decoding.enabled", false);
+user_pref("devtools.console.stdout.content", true);
+user_pref("layers.acceleration.disabled", false);
 PREFS
             MOZ_LOG="gfx:5,Widget:4,DMABUF:5" MOZ_LOG_FILE="$dir/firefox-moz.log" \
-                setsid firefox --new-instance --profile "$prof" \
+                setsid firefox --new-instance --no-remote --profile "$prof" \
                 --width 2560 --height 1600 "$url" >/dev/null 2>"$dir/firefox.err" &
             pid=$!
             ;;
@@ -228,17 +286,24 @@ PREFS
     fi
 
     # One line the report can quote, computed from the page's own numbers.
-    local done_line path gpu scene small clear
+    local done_line path gpu scene small clear copy draw win
     done_line=$(grep -m1 'ev=done' "$dir/fps.log")
     if [ -n "$done_line" ]; then
         scene=$(printf '%s' "$done_line" | sed -n 's/.*scene_ms=\([0-9.]*\).*/\1/p')
         small=$(printf '%s' "$done_line" | sed -n 's/.*small_ms=\([0-9.]*\).*/\1/p')
         clear=$(printf '%s' "$done_line" | sed -n 's/.*clear_ms=\([0-9.]*\).*/\1/p')
+        copy=$(printf '%s' "$done_line" | sed -n 's/.*copy_ms=\([0-9.]*\).*/\1/p')
         path=$(printf '%s' "$done_line" | sed -n 's/.*path_ms=\([0-9.]*\).*/\1/p')
         gpu=$(printf '%s' "$done_line" | sed -n 's/.*gpu_ms=\([0-9.]*\).*/\1/p')
-        say "RESULT $kind $driver scene_ms=$scene small_ms=$small clear_ms=$clear path_ms=$path gpu_ms=$gpu ($dir/fps.log)"
+        draw=$(printf '%s' "$done_line" | sed -n 's/.*draw_ms=\([0-9.]*\).*/\1/p')
+        win=$(printf '%s' "$done_line" | sed -n 's/.*win=\([0-9x]*\).*/\1/p')
+        say "RESULT $kind $driver scene_ms=$scene copy_ms=$copy small_ms=$small clear_ms=$clear path_ms=$path gpu_ms=$gpu canvas_own_ms=$draw win=$win ($dir/fps.log)"
     else
-        say "RESULT $kind $driver FAIL no beacon (see $dir/windows.txt and $dir/*.log)"
+        # Say which channel is missing, and what the window was: a run that reports nothing has to
+        # name the reason itself.
+        local starts
+        starts=$(grep -c 'ev=start' "$dir/fps.log" 2>/dev/null || true)
+        say "RESULT $kind $driver FAIL no done beacon (start beacons: ${starts:-0}; windows: $(grep -o '"[^"]*"' "$dir/windows.txt" 2>/dev/null | sort -u | head -4 | tr '\n' ' '); see $dir/)"
     fi
 
     stop_logger
@@ -246,7 +311,7 @@ PREFS
 
 # ---- what each browser's own log says about the frame path -----------------------------------
 cmd_logs() {
-    local c="$RUN/chrome/chrome.log" f="$RUN/firefox/firefox-moz.log"
+    local c="$RUN/chrome/chrome.log" f="$RUN/firefox/firefox.err"
     if [ -f "$c" ]; then
         {
             echo "## Chrome: the driver it drew with"
@@ -258,6 +323,9 @@ cmd_logs() {
             echo
             echo "## Chrome: the GPU process"
             grep -aE 'GPU process|gpu_process_host|GpuProcessHost' "$c" | head -8
+            echo
+            echo "## Chrome: the page's beacons as the browser sent them (the URL says which port)"
+            grep -ao 'http://127.0.0.1:[0-9]*/log?run=[^&]*' "$c" | sort -u | head -3
         } >"$RUN/chrome/path.txt" 2>&1
         local n
         n=$(sed -n 's/^\([0-9]\+\)$/\1/p' "$RUN/chrome/path.txt" | head -1)
@@ -265,29 +333,67 @@ cmd_logs() {
     fi
     if [ -f "$f" ]; then
         {
+            echo "## Firefox: the page's own console lines (devtools.console.stdout.content)"
+            grep -a 'r109 ' "$f" | head -20
+            echo
+            echo "## Firefox: what the console was told, if it was not the page"
+            grep -aiE 'error|failed|refus|cannot|not support' "$f" | head -20
+        } >"$RUN/firefox/console.txt" 2>&1
+        say "INFO firefox-console $(grep -ac 'r109 ' "$RUN/firefox/console.txt") page lines; the first ones in $RUN/firefox/console.txt"
+    fi
+    local m="$RUN/firefox/firefox-moz.log"
+    if [ -f "$m" ]; then
+        {
             echo "## Firefox: the compositor and the surface"
-            grep -aE 'RenderCompositor|CompositorOGL|SharedSurface|GLContextEGL|GLContextProviderEGL|EGLConfig|WebRender' "$f" | head -20
+            grep -aE 'RenderCompositor|CompositorOGL|SharedSurface|GLContextEGL|GLContextProviderEGL|EGLConfig|WebRender' "$m" | head -20
             echo
             echo "## Firefox: DMABUF and readback"
-            grep -aicE 'DMABUF|readback|ReadPixels|SharedSurf' "$f"
-            grep -aiE 'DMABUF|readback|ReadPixels|SharedSurf' "$f" | head -20
+            grep -aicE 'DMABUF|readback|ReadPixels|SharedSurf' "$m"
+            grep -aiE 'DMABUF|readback|ReadPixels|SharedSurf' "$m" | head -20
         } >"$RUN/firefox/path.txt" 2>&1
-        say "INFO firefox-path $(grep -acE 'DMABUF|readback|ReadPixels|SharedSurf' "$f" 2>/dev/null) surface lines; the first ones in $RUN/firefox/path.txt"
+        say "INFO firefox-path $(grep -acE 'DMABUF|readback|ReadPixels|SharedSurf' "$m" 2>/dev/null) surface lines; the first ones in $RUN/firefox/path.txt"
     fi
+}
+
+# ---- what the browser itself says the GPU can do ---------------------------------------------
+# The GPU process' own answer, which the --v=1 log does not carry: canvas and compositing both
+# hardware-accelerated or not, and the GL strings behind it.  Headless, so it costs no window and
+# takes a few seconds; it runs in this session, so it is this driver's answer.
+cmd_gpuinfo() {
+    local out="$RUN/chrome/gpu.txt" prof="$RUN/chrome/gpu-profile"
+    command -v google-chrome-stable >/dev/null 2>&1 || return
+    mkdir -p "$prof"
+    timeout 60 google-chrome-stable --no-sandbox --headless=new --ozone-platform=x11 \
+        --use-gl=angle --use-angle=gl --user-data-dir="$prof" \
+        --no-first-run --no-default-browser-check --disable-dev-shm-usage \
+        --dump-dom chrome://gpu >"$out.raw" 2>"$out.err"
+    {
+        echo "# headless=new with --use-angle=gl in this session: read the GL_RENDERER line first - zink"
+        echo "# here means the answer is this driver's, SwiftShader means it is not"
+        sed -n 's/<[^>]*>//gp' "$out.raw" 2>/dev/null | sed 's/^ *//;s/ *$//' | grep -v '^$' |
+            grep -A2 -iE '^(Canvas|Compositing|WebGL|WebGL2|Video Decode|Rasterization|Vulkan|OpenGL)$' |
+            head -40
+        echo
+        grep -aoE 'GL_RENDERER[^<"]*|ANGLE \([^)]*\)' "$out.raw" 2>/dev/null | sort -u | head -5
+    } >"$out" 2>&1
+    local canvas
+    canvas=$(grep -A1 -i '^Canvas$' "$out" | tail -1)
+    say "INFO chrome-gpu canvas: ${canvas:-unread}; $out"
 }
 
 # ---- main -----------------------------------------------------------------------------------
 case "${1:-all}" in
     facts)   cmd_facts ;;
     driver)  cmd_driver ;;
-    chrome)  cmd_facts; run_browser chrome; cmd_logs ;;
+    chrome)  cmd_facts; run_browser chrome; cmd_logs; cmd_gpuinfo ;;
     firefox) cmd_facts; run_browser firefox; cmd_logs ;;
     all)
         cmd_facts
         cmd_driver
         run_browser chrome
-        run_browser firefox
+        cmd_gpuinfo
         cmd_logs
+        run_browser firefox
         ;;
     *)
         echo "usage: $0 [all|facts|driver|chrome|firefox]" >&2

@@ -1,10 +1,10 @@
 <!doctype html>
 <meta charset="utf-8">
-<title>r109</title>
+<title>r109 bench</title>
 <!--
-  The round-109 WebGL benchmark: one fixed heavy scene, four phases, no network, no assets.
+  The round-109 WebGL benchmark: one fixed heavy scene, five phases, no network, no assets.
 
-  Why four phases
+  Why five phases
   ---------------
   A WebGL frame costs two different things: the driver's work for the scene, and the *frame path* -
   whatever the browser does to get the finished frame to the X server (share it, copy it, read it
@@ -13,6 +13,11 @@
     fb     the same 20000-instance draw into an offscreen 1920x1080 framebuffer, so the canvas does
            not change and the compositor has nothing new to take: the browser's own GPU time
     scene  the same draw on the canvas, 1920x1080: GPU time plus the handoff of a full frame
+    copy   the scene drawn into the offscreen framebuffer exactly as in fb, and then that finished
+           image put on the canvas with one full-screen quad: gpu time plus the handoff, without the
+           20000 instances' *canvas* fragments - the pair (scene, copy) says whether the extra cost
+           of a full canvas is in the scene's own drawing or in what the browser does with the
+           finished frame, which a driver-only comparison cannot tell apart
     small  the same draw on the canvas into a 480x270 buffer, same window: the same draw calls and
            CPU work with ~16x fewer fragments, so the handoff without the GPU
     clear  the canvas cleared, nothing drawn, 1920x1080: nothing but the frame path
@@ -21,7 +26,10 @@
     gpu_ms       ~ ms(fb)                      the driver, inside the browser, no handoff
     path_ms      ~ ms(clear)                   every frame's fixed cost whatever is drawn
     handoff_ms   ~ ms(scene) - ms(fb)          what a full canvas costs beyond the GPU
-    and ms(small) separates the fixed cost from anything that scales with the canvas.
+    and ms(small) separates the fixed cost from anything that scales with the canvas,
+    ms(copy) - ms(fb) the same difference for a frame the browser did not have to draw itself:
+    if copy and scene are the same, the cost is the frame's way to the screen; if copy is close to
+    fb, the cost is the canvas' own drawing and the handoff is cheap.
 
   Determinism: instance data from a fixed seed, animation driven by the frame index (never the
   clock), the drawing buffer fixed per phase whatever the window is, and constant draw calls and
@@ -45,13 +53,19 @@
   var INSTANCES = 20000;      // the Aquarium's fish count
   var PHASE_MS = 8000;        // per phase, after its first frames
   var SKIP_FRAMES = 30;       // per phase, so a buffer reallocation is not measured
-  var LOG = "http://127.0.0.1:8791/log";
+  // The page is served by logger.py, so the beacons go back to whatever port served it: an image load
+  // to the page's own origin needs no CORS and no port the page has to be told (it was told 8791 once,
+  // and a logger that picked another port heard nothing at all). Opened as a file instead, there is no
+  // origin to ask and the logger's default port is the only guess left.
+  var LOG = "http://127.0.0.1:" + (location.port || "8791") + "/log";
   var RUN = (location.hash.match(/run=([A-Za-z0-9_.-]+)/) || [])[1] || "run";
 
-  // mode: "fbo" draws offscreen, "canvas" draws on the canvas, "none" only clears
+  // mode: "fbo" draws offscreen, "canvas" draws on the canvas, "copy" draws offscreen and puts that
+  // image on the canvas, "none" only clears
   var PHASES = [
     { name: "fb",    w: 1920, h: 1080, n: INSTANCES, mode: "fbo" },
     { name: "scene", w: 1920, h: 1080, n: INSTANCES, mode: "canvas" },
+    { name: "copy",  w: 1920, h: 1080, n: INSTANCES, mode: "copy" },
     { name: "small", w: 480,  h: 270,  n: INSTANCES, mode: "canvas" },
     { name: "clear", w: 1920, h: 1080, n: 0,         mode: "none" }
   ];
@@ -74,6 +88,9 @@
   var isGL2 = !!gl;
   if (!gl) gl = canvas.getContext("webgl", { alpha: false, antialias: false, depth: false });
   if (!gl) { document.title = "r109 FAIL no WebGL"; beacon({ ev: "fail", why: "no WebGL" }); say("r109 FAIL no WebGL"); return; }
+  // "copy" is a blitFramebuffer, which WebGL1 does not have: without it the page measures the other
+  // four phases and says so.
+  if (!isGL2) PHASES = PHASES.filter(function (p) { return p.mode !== "copy"; });
 
   // ---- instance data: a fixed seed, so every run draws the same fish ------------------------
   var stride = 8; // offset.xy, scale, phase, tint.rgba
@@ -235,13 +252,21 @@
            win: window.innerWidth + "x" + window.innerHeight,
            glv: glInfo.vendor, glr: glInfo.renderer, api: glInfo.api });
 
+  // A tab in the background gets no animation frames at all: the loop below would never run and the
+  // run would report nothing, with nothing saying why (a new Firefox profile opens its own welcome
+  // tab in front of ours). Say it once, where the run's log can show it.
+  if (document.hidden) {
+    document.title = "r109 " + RUN + " HIDDEN";
+    beacon({ ev: "hidden", why: "the tab is in the background, so no animation frames arrive" });
+  }
+
   // ---- the phases --------------------------------------------------------------------------
   var phase = -1, frames = 0, phaseStart = 0, lastTs = 0, deltas = [], results = {}, started = 0, fboOk = true;
 
   function setPhase(index) {
     phase = index;
     var p = PHASES[phase];
-    if (p.mode === "fbo") {
+    if (p.mode === "fbo" || p.mode === "copy") {
       fboOk = offscreen(p.w, p.h);
       canvas.width = p.w;
       canvas.height = p.h;
@@ -267,15 +292,18 @@
     var sum = 0;
     for (var k = 0; k < deltas.length; k++) sum += deltas[k];
     var p = PHASES[phase];
+    // A blit the browser refuses (INVALID_OPERATION: the framebuffers' formats do not match) would
+    // leave a phase that measured nothing and looks like the fast one: keep it only if it happened.
+    var glError = p.mode === "copy" ? gl.getError() : gl.NO_ERROR;
     var fps = deltas.length ? deltas.length / (sum / 1000) : 0;
     var r = {
       name: p.name, buf: p.w + "x" + p.h, mode: p.mode, n: p.n, frames: deltas.length,
       fps: fps.toFixed(2), ms: (deltas.length ? sum / deltas.length : 0).toFixed(2),
       p50: percentile(sorted, 50).toFixed(2), p95: percentile(sorted, 95).toFixed(2)
     };
-    results[p.name] = r;
+    if (glError === gl.NO_ERROR) results[p.name] = r;
     beacon({ ev: "phase", phase: r.name, fps: r.fps, ms: r.ms, p50: r.p50, p95: r.p95,
-             frames: r.frames, buf: r.buf, mode: r.mode });
+             frames: r.frames, buf: r.buf, mode: r.mode, gl_error: glError });
     if (phase + 1 < PHASES.length) {
       setPhase(phase + 1);
       requestAnimationFrame(tick);
@@ -286,24 +314,28 @@
 
   function done() {
     function ms(name) { return results[name] ? parseFloat(results[name].ms) : 0; }
-    var gpu = ms("fb"), scene = ms("scene"), small = ms("small"), path = ms("clear");
+    var gpu = ms("fb"), scene = ms("scene"), small = ms("small"), path = ms("clear"), copy = ms("copy");
     var all = {
       ev: "done",
       fb: results.fb ? results.fb.fps : "", fb_ms: gpu.toFixed(2),
       scene: results.scene ? results.scene.fps : "", scene_ms: scene.toFixed(2),
+      copy_ms: copy.toFixed(2),
       small: results.small ? results.small.fps : "", small_ms: small.toFixed(2),
       clear: results.clear ? results.clear.fps : "", clear_ms: path.toFixed(2),
       path_ms: path.toFixed(2),
       gpu_ms: gpu.toFixed(2),
       handoff_ms: Math.max(0, scene - gpu).toFixed(2),
+      draw_ms: copy > 0 ? Math.max(0, scene - copy).toFixed(2) : "",
       win: window.innerWidth + "x" + window.innerHeight,
       glv: glInfo.vendor, glr: glInfo.renderer, api: glInfo.api, fbo: fboOk ? 1 : 0
     };
     var line = "r109 " + RUN + " | fb " + all.fb + " fps (" + all.fb_ms + " ms) | scene " + all.scene +
-               " fps (" + all.scene_ms + " ms) | small " + all.small + " fps (" + all.small_ms +
-               " ms) | clear " + all.clear + " fps (" + all.clear_ms + " ms) || gpu~" + all.gpu_ms +
-               " ms handoff~" + all.handoff_ms + " ms path~" + all.path_ms + " ms";
-    document.title = "r109 " + RUN + " DONE gpu=" + all.gpu_ms + " handoff=" + all.handoff_ms + " path=" + all.path_ms;
+               " fps (" + all.scene_ms + " ms) | copy (" + (copy > 0 ? all.copy_ms : "n/a") + " ms) | small " + all.small +
+               " fps (" + all.small_ms + " ms) | clear " + all.clear + " fps (" + all.clear_ms +
+               " ms) || gpu~" + all.gpu_ms + " ms handoff~" + all.handoff_ms + " ms path~" + all.path_ms +
+               " ms canvas-own~" + all.draw_ms + " ms";
+    document.title = "r109 " + RUN + " DONE gpu=" + all.gpu_ms + " handoff=" + all.handoff_ms + " path=" + all.path_ms +
+                     " copy=" + all.copy_ms;
     say(line + "\n" + winInfo + "\n" + glInfo.renderer);
     beacon(all);
     try {
@@ -323,12 +355,20 @@
     lastTs = ts;
 
     var p = PHASES[phase];
-    if (p.mode === "fbo") {
+    if (p.mode === "fbo" || p.mode === "copy") {
       gl.bindFramebuffer(gl.FRAMEBUFFER, fboOk ? fbo : null);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.uniform1f(uFrame, frames);
       draw(p.n);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      if (p.mode === "copy") {
+        // The finished image onto the canvas: the same bytes a compositor has to take, without the
+        // scene's own fragments landing in the canvas' buffer.
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fboOk ? fbo : null);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+        gl.blitFramebuffer(0, 0, p.w, p.h, 0, 0, p.w, p.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      }
     } else if (p.mode === "canvas") {
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.uniform1f(uFrame, frames);

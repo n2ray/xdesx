@@ -49,6 +49,11 @@ if need python3 "a) the page's logger needs python3" && need curl "a) the check 
         curl -s -o /dev/null "http://127.0.0.1:$port/log?run=check&ev=start"
         sleep 0.3
         kill "$logger_pid" 2>/dev/null
+        # The page has to beacon to the port that served it: pinned to one, a logger on any other port
+        # hears nothing and the run looks like a browser that never loaded the page.
+        if ! grep -q 'location.port' "$dir/bench.html"; then
+            fail "a) the page's beacon URL is pinned to a port instead of the one that served it"
+        fi
         if [ "$page" = 200 ] && grep -q 'run=check&ev=start' "$dir/fps.log"; then
             pass "a) the page is served and a beacon is recorded ($dir/fps.log)"
         else
