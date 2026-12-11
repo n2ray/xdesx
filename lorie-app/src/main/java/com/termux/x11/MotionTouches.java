@@ -8,16 +8,19 @@ import io.github.n2ray.xdesk.input.Scheduler;
 import io.github.n2ray.xdesk.input.Touches;
 import io.github.n2ray.xdesk.input.Tuning;
 
-/** Android's side of input-core: MotionEvents into Touches without allocating, a view's handler as the timer. */
-final class MotionTouches {
+/**
+ * Android's side of input-core: MotionEvents into Touches without allocating, a view's handler as the timer. The Mac
+ * viewer (ScreenShareActivity) runs the same gesture engine and takes the same copy of the events.
+ */
+public final class MotionTouches {
     private MotionTouches() { }
 
     /** Copies the event; pointers beyond Touches.MAX are left out, and their own downs and ups become moves. */
-    static Touches fill(Touches t, MotionEvent e) {
+    public static Touches fill(Touches t, MotionEvent e) {
         return fill(t, e, -1);
     }
 
-    static Touches fill(Touches t, MotionEvent e, int history) {
+    public static Touches fill(Touches t, MotionEvent e, int history) {
         int action = history < 0 ? e.getActionMasked() : MotionEvent.ACTION_MOVE;
         int index = e.getActionIndex();
         if ((action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_POINTER_UP) && index >= Touches.MAX) {
@@ -39,7 +42,7 @@ final class MotionTouches {
     }
 
     /** The system's timings (they follow the accessibility settings) and the screen's density. */
-    static Tuning tuning(View v) {
+    public static Tuning tuning(View v) {
         Tuning t = new Tuning();
         t.density = v.getResources().getDisplayMetrics().density;
         android.util.DisplayMetrics metrics = v.getResources().getDisplayMetrics();
@@ -55,7 +58,7 @@ final class MotionTouches {
         return Float.isFinite(dpi) && dpi >= 72 && dpi <= 1200 ? density * 160f / dpi : 1;
     }
 
-    static Scheduler scheduler(final View v) {
+    public static Scheduler scheduler(final View v) {
         return new Scheduler() {
             @Override public void post(Runnable r, long delayMs) { v.postDelayed(r, delayMs); }
             @Override public void cancel(Runnable r) { v.removeCallbacks(r); }

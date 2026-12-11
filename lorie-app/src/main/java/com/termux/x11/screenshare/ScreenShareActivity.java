@@ -39,6 +39,11 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
     private String hostId;
     private SurfaceView view;
     private com.termux.x11.ScreenShareInput desktopInput;
+    /** The picture's gestures: the phone's own logic, one implementation with its desktop (PictureTouch). */
+    private io.github.n2ray.xdesk.input.PictureTouch picture;
+    private io.github.n2ray.xdesk.input.Tuning pictureTuning;
+    private final io.github.n2ray.xdesk.input.Touches touches = new io.github.n2ray.xdesk.input.Touches();
+    private android.view.View surface;
     private final java.util.Map<Integer, io.github.n2ray.xdesk.input.MouseButtons> mice = new java.util.HashMap<>();
     private final int[] pictureOrigin=new int[2];
 
@@ -122,6 +127,7 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         pictureScrollDisplay = -1;
         mice.clear();
         padButtons = 0;
+        if (picture != null) picture.cancel();
         if (desktopInput != null) desktopInput.releaseAll();
     }
 
@@ -276,6 +282,53 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         return true;
     }
 
+    /**
+     * The picture for fingers, its pixels being the picture's: what they do is the phone's own gestures (PictureTouch,
+     * the same engine as xdesx's desktop) reaching the Mac's absolute pointer. Only what a SurfaceView cannot say
+     * stays in this Activity: where the pointer is, and that a touch off the picture (a letterbox bar) is not the
+     * Mac's.
+     */
+    private final class PictureSurface extends android.view.View {
+        PictureSurface(android.content.Context c) {
+            super(c);
+            setClickable(true);   // the fingers of one gesture keep coming here
+        }
+
+        @Override public boolean onTouchEvent(android.view.MotionEvent e) {
+            if (picture == null) return false;
+            if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+                hidePhonePointer();
+                // 自然滚动 is the phone's one setting for every surface (INPUT.md §3.1, xdesx-panel's "reverse" in
+                // XdesxPanelState): the picture scrolls as its desktop does, and a change is used at the next touch
+                pictureTuning.naturalScroll = getSharedPreferences("xdesx-panel", MODE_PRIVATE).getBoolean("reverse", false);
+                picture.bounds(getWidth(), getHeight());
+            }
+            if (e.getActionMasked() == android.view.MotionEvent.ACTION_MOVE)
+                for (int i = 0; i < e.getHistorySize(); i++)
+                    picture.onTouch(com.termux.x11.MotionTouches.fill(touches, e, i));
+            picture.onTouch(com.termux.x11.MotionTouches.fill(touches, e));
+            return true;
+        }
+    }
+
+    /** The pointer is the finger's now: the arrow XDesk drew for the phone's own pointer goes. */
+    private void hidePhonePointer() {
+        if (!phonePointer) return;
+        phonePointer = false;
+        if (arrow != null) arrow.setVisibility(View.GONE);
+    }
+
+    /** A finger on the picture itself, or on a letterbox bar beside it. */
+    private boolean onPicture(android.view.MotionEvent e) {
+        view.getLocationOnScreen(pictureOrigin);
+        float x = e.getRawX() - pictureOrigin[0], y = e.getRawY() - pictureOrigin[1];
+        return x >= 0 && y >= 0 && x < view.getWidth() && y < view.getHeight();
+    }
+
+    /**
+     * A mouse's pointer over the picture: it is placed where the mouse is, its buttons and wheel go as they are
+     * (a mouse does not tap, drag or long press). Fingers are the picture's own (PictureSurface).
+     */
     private boolean desktopPointer(android.view.MotionEvent e) {
         if (desktopInput==null || view==null || view.getWidth()==0 || view.getHeight()==0) return false;
         if (phonePointer) {
@@ -283,26 +336,27 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
             if (arrow != null) arrow.setVisibility(View.GONE);
         }
         view.getLocationOnScreen(pictureOrigin);
-        float x=(e.getRawX()-pictureOrigin[0])/Math.max(1,view.getWidth()-1), y=(e.getRawY()-pictureOrigin[1])/Math.max(1,view.getHeight()-1);
         int action=e.getActionMasked();
+        if (!e.isFromSource(android.view.InputDevice.SOURCE_MOUSE)) {
+            // A finger that lands off the picture is XDesk's, and does nothing: half a gesture must not reach the Mac
+            return action == android.view.MotionEvent.ACTION_DOWN && !onPicture(e);
+        }
+        float x=(e.getRawX()-pictureOrigin[0])/Math.max(1,view.getWidth()-1), y=(e.getRawY()-pictureOrigin[1])/Math.max(1,view.getHeight()-1);
         boolean inside=x>=0 && x<=1 && y>=0 && y<=1;
         int device = e.getDeviceId();
         io.github.n2ray.xdesk.input.MouseButtons buttons = mice.get(device);
         if (!inside && (buttons == null || !buttons.holding()) && action!=android.view.MotionEvent.ACTION_UP
                 && action!=android.view.MotionEvent.ACTION_CANCEL) return true;
         desktopInput.moveToFraction(x,y);
-        if (e.isFromSource(android.view.InputDevice.SOURCE_MOUSE)) {
-            if (buttons == null) {
-                buttons = new io.github.n2ray.xdesk.input.MouseButtons();
-                mice.put(device, buttons);
-            }
-            buttons.event(action,e.getActionButton(),e.getButtonState(),
-                (button, down) -> desktopInput.deviceButton(device, button, down));
-            if (action==android.view.MotionEvent.ACTION_SCROLL)
-                desktopInput.scrollFine(-e.getAxisValue(android.view.MotionEvent.AXIS_VSCROLL),
-                    e.getAxisValue(android.view.MotionEvent.AXIS_HSCROLL),0);
-        } else if (action==android.view.MotionEvent.ACTION_DOWN) desktopInput.deviceButton(device,1,true);
-        else if (action==android.view.MotionEvent.ACTION_UP || action==android.view.MotionEvent.ACTION_CANCEL) desktopInput.deviceButton(device,1,false);
+        if (buttons == null) {
+            buttons = new io.github.n2ray.xdesk.input.MouseButtons();
+            mice.put(device, buttons);
+        }
+        buttons.event(action,e.getActionButton(),e.getButtonState(),
+            (button, down) -> desktopInput.deviceButton(device, button, down));
+        if (action==android.view.MotionEvent.ACTION_SCROLL)
+            desktopInput.scrollFine(-e.getAxisValue(android.view.MotionEvent.AXIS_VSCROLL),
+                e.getAxisValue(android.view.MotionEvent.AXIS_HSCROLL),0);
         return true;
     }
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
@@ -441,8 +495,13 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         }
         shownShape=shape;
         arrow.displayShape=shape;
-        if(desktopInput!=null && view!=null)
-            view.setPointerIcon(shape==null?null:android.view.PointerIcon.create(shape.bitmap,Math.max(0,Math.min(shape.hotX,shape.bitmap.getWidth()-1)),Math.max(0,Math.min(shape.hotY,shape.bitmap.getHeight()-1))));
+        if(desktopInput!=null && view!=null) {
+            android.view.PointerIcon icon = shape==null ? null : android.view.PointerIcon.create(shape.bitmap,
+                    Math.max(0,Math.min(shape.hotX,shape.bitmap.getWidth()-1)),
+                    Math.max(0,Math.min(shape.hotY,shape.bitmap.getHeight()-1)));
+            view.setPointerIcon(icon);
+            surface.setPointerIcon(icon);   // the picture's own surface is above it: that is where the mouse hovers
+        }
         publishWindowCursor();
         arrow.invalidate();
         placeArrow();
@@ -602,6 +661,21 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         frame.setBackgroundColor(Color.BLACK);
         view = new SurfaceView(this);
         frame.addView(view, new FrameLayout.LayoutParams(1, 1, Gravity.CENTER));
+        // The picture's own surface for fingers, the size of the picture: the phone's gestures reach the Mac from
+        // here (PictureTouch), with exactly the logic xdesx's own desktop uses.
+        surface = new PictureSurface(this);
+        frame.addView(surface, new FrameLayout.LayoutParams(1, 1, Gravity.CENTER));
+        if (desktopInput != null) {
+            pictureTuning = com.termux.x11.MotionTouches.tuning(view);
+            picture = new io.github.n2ray.xdesk.input.PictureTouch(pictureTuning,
+                    com.termux.x11.MotionTouches.scheduler(view), new io.github.n2ray.xdesk.input.PictureTouch.Sink() {
+                public void position(float x, float y) { desktopInput.moveToFraction(x, y); }
+                public void button(int button, boolean down) { desktopInput.button(button, down); }
+                public void scroll(float dy, float dx) {
+                    desktopInput.scrollFine(dy, dx, io.github.n2ray.xdesk.input.Input.WHEEL);
+                }
+            });
+        }
         // The picture as large as it fits, in its own proportions on the panel: the window's size (B) may have another
         // shape than the output mode (P) when Android squeezes a display whose EDID millimetres are wrong (a 2560x1440
         // AOC given 2560x1508) and PanelFit is not on; the whole window is then mapped onto the whole mode, so the
@@ -618,7 +692,10 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
             double k=Math.min(bw/cw,(double)bh/s.pictureH());
             int w=Math.max(1,(int)Math.round(cw*k)),h=Math.max(1,(int)Math.round(s.pictureH()*k));
             FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)view.getLayoutParams();
-            if(lp.width!=w || lp.height!=h)view.setLayoutParams(new FrameLayout.LayoutParams(w,h,Gravity.CENTER));
+            if(lp.width!=w || lp.height!=h){
+                view.setLayoutParams(new FrameLayout.LayoutParams(w,h,Gravity.CENTER));
+                surface.setLayoutParams(new FrameLayout.LayoutParams(w,h,Gravity.CENTER));
+            }
         };
         resizeMode=()->{
             if(isFinishing() || isDestroyed() || frame.getWidth()<64 || frame.getHeight()<64)return;
