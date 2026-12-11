@@ -298,3 +298,40 @@ cc -O2 -Wall -Wextra -fPIC -shared gbm-import.c -ldl -o gbm-import.so
 ```
 
 For a dedicated Chrome video test, prepend the absolute probe path to LD_PRELOAD after configuring the VA and graphics paths. It reports failed GBM imports with their format, modifier, usage, strides and offsets, and preserves the original result and errno. A caller resolving GBM symbols directly from a library handle can bypass a preload. In that case instrument the library itself. Cross-check Chrome's per-player decoder name with Android MediaCodec and displayed frame count. Successful VA initialization alone does not prove that a frame can be presented.
+
+## Where the capture layer has to sit (round 138)
+
+`VK_LAYER_window_system_integration` takes `vkCreateSwapchainKHR` over for the X11 surfaces it supports
+(`layer/swapchain_api.cpp`: `should_layer_create_swapchain()`, then its own `wsi::swapchain`, its own images, and
+no call down), and it answers `vkGetSwapchainImagesKHR`, `vkAcquireNextImageKHR`, `vkQueuePresentKHR` and
+`vkDestroySwapchainKHR` itself while it owns the swapchain. A GFXReconstruct capture layer placed *below* it
+therefore records no swapchain creation, no swapchain images and no presents: the round 137 capture of
+Townscaper came out as 0 frames, 0.2 MiB, with one `vulkan_wrappers::GetWrapper() couldn't find Handle` warning.
+
+The two files here measure that without the game, the owner or an X display:
+
+* `testwsi-layer.c` (+ `VkLayer_testwsi.json`) is a stand-in for that one habit: it intercepts
+  `vkCreateSwapchainKHR`, creates its own images and memory, hands them up as the swapchain, drops presents and
+  signals acquires. It is a test double, not part of the stack.
+* `headless-swapchain.c` is the client: instance, `VK_EXT_headless_surface` (which the vendor ICD supports, so no
+  X server is needed), swapchain, one clear per frame, present, and `--recreate` for the second
+  `vkCreateSwapchainKHR` that hands the first back as `oldSwapchain`.
+
+```sh
+# headers: the guest's /usr/include has none; copy vulkan/ and vk_video/ from the VM's Vulkan-Headers
+cc -O1 -I include -o headless-swapchain headless-swapchain.c /usr/lib/aarch64-linux-gnu/libvulkan.so.1
+cc -O1 -shared -fPIC -I include -o testwsi/libVkLayer_testwsi.so testwsi-layer.c
+VK_LAYER_PATH=$PWD/testwsi:$PWD/gfxr/layer VK_INSTANCE_LAYERS=VK_LAYER_XDESX_testwsi:VK_LAYER_LUNARG_gfxreconstruct \
+  GFXRECON_CAPTURE_FILE=capture/below.gfxr GFXRECON_CAPTURE_COMPRESSION_TYPE=none ./headless-swapchain --recreate
+gfxrecon-info capture/below.gfxr        # 0 frames, no vkCreateSwapchainKHR in the file
+```
+
+Swap the two names in `VK_INSTANCE_LAYERS` (`gfxreconstruct:testwsi`) and the same run records 6 frames, both
+swapchain creations, reads with `gfxrecon-info` and replays with `--swapchain offscreen`. `desk.sh tiny` in
+`linux/vendor-wsi/desk-r138.sh` runs both and reports `REPRODUCED` / `FIXED`.
+
+Two loader facts the round measured, both needed for the fix: implicit layers are inserted above explicit ones,
+and implicit manifests are discovered in search-path order (`VK_ADD_IMPLICIT_LAYER_PATH` first) - so a copy of
+the capture layer's manifest placed there lands on top of the installed wsi layer. Naming the same layer in
+`VK_INSTANCE_LAYERS` as well *demotes* it into the explicit group, below the wsi layer again, so the capture
+environment names `wine_placed` only.

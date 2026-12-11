@@ -1,0 +1,28 @@
+{
+    "file_format_version": "1.2.0",
+    "layer": {
+        "name": "VK_LAYER_XDESX_testwsi",
+        "type": "GLOBAL",
+        "library_path": "./libVkLayer_testwsi.so",
+        "api_version": "1.3.0",
+        "implementation_version": "1",
+        "description": "Round 138 test double: a lower layer that owns vkCreateSwapchainKHR the way VK_LAYER_window_system_integration does",
+        "platforms": ["LINUX"],
+        "device_extensions": [
+            {
+                "name": "VK_KHR_swapchain",
+                "spec_version": "70",
+                "entrypoints": [
+                    "vkCreateSwapchainKHR",
+                    "vkDestroySwapchainKHR",
+                    "vkGetSwapchainImagesKHR",
+                    "vkAcquireNextImageKHR",
+                    "vkQueuePresentKHR"
+                ]
+            }
+        ],
+        "disable_environment": {
+            "XDESX_NO_TESTWSI": "1"
+        }
+    }
+}
