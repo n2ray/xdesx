@@ -15,8 +15,10 @@ No phone, no adb. Nothing pushed.
    (`lorie/activity.cpp`, `LorieView.java`) — the app side: an image is read from its content URI and sent as PNG,
    and the announce says whether the phone's copy is text or an image.
 3. `b0f53189 check: the clipboard area` (`linux/check/clipboard-check.sh`, `linux/check/all.sh`).
-4. `68ae9278 check: say whether the copy is the server's, not just that a list exists` — from the negative control
-   below.
+4. `68ae9278`, `5eb4ffd3` — what the negative control below taught the check (the server's list is the one with
+   `TIMESTAMP`; each item says only what it can; a blocking `xclip` cannot hang the gate).
+5. `c69ce65c check: the README lists the clipboard area` (`linux/check/README.md`).
+6. `91598cba report: round 135` (this file).
 
 ## What the change is
 
