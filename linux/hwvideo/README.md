@@ -599,7 +599,8 @@ series without those four patches and without the second name for libva.
 sudo apt install vainfo mpv gstreamer1.0-tools gstreamer1.0-va gstreamer1.0-gl mesa-utils-extra x11-utils
 linux/check/display-check.sh                       # the GPU stack itself: one Mesa, GLES, drirc, renderer, VA in both
                                                    # sessions, mpv, Firefox's glxtest, VLC - PASS/FAIL/NOTE
-linux/hwvideo/phone-check.sh                       # a) EGL renderer, b) DRI3 + DRI3Open, c) mpv, d) Chrome, PASS/FAIL
+linux/hwvideo/phone-check.sh                       # a) EGL renderer, b) DRI3 + DRI3Open, c) mpv, d) Chrome,
+                                                   # e) a decoded frame's import in a second process, PASS/FAIL
 linux/hwvideo/hwvideo-debug.sh                     # why a frame is not zero-copy: the frame, each import of it, Chrome's
                                                    # backends, mpv's backtrace, the vblank pacing (run it when d) fails)
 linux/hwvideo/frame-clock.sh                       # the frame clock three ways: the RandR mode's own numbers, the
@@ -2095,7 +2096,8 @@ the daemon still logs `video/av01` sessions, and `Qin`/`DQout` keep up.
 ### What to rebuild, in order
 
 1. **The one Mesa (xdesk21)** - `sh linux/hwvideo/build-mesa.sh out`: 27 patches on `b84f02a451`, 91 entries
-   (`check-mesa-filelist.sh`), the same packages as xdesk18 (`check-mesa-depends.sh`: 24 of 24).
+   (`check-mesa-filelist.sh` - the patch adds no file), and the same packages as xdesk18 (`check-mesa-depends.sh` - it
+   links nothing new).
 2. **xdesk-gpu's Mesa pin** - `MESA_ID`/`MESA_URL`/`MESA_SHA` after the release is published; this tree does not bump
    xdesk-core itself.
 3. **The APK - nothing.** The patch is in the system Mesa, which is where Firefox, Chrome and mpv all read it.
