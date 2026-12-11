@@ -34,7 +34,7 @@
 #   spv_<v>         that version with DXVK_SHADER_DUMP_PATH: .spv and .dxbc it wrote, and the count
 #   ctrl262         the game's own DLLs back (DXVK 2.6.2) - must be ALIVE
 #   all             facts, verify, the probe's four shapes, then the switch scan, then ctrl262
-#                   (~15 min: 4 min of probe, one game launch per switch)
+#                   (~20 min: 8 min of probe at 120 s per shape, one game launch per switch)
 #
 # Round 125 added the last three: `verify` reads what the layer answers for its own presentation extensions under
 # each XDESK_WSI_HIDE_EXT switch (no display, seconds), `probe` runs the same presents the game makes directly
@@ -79,7 +79,7 @@ versions_file=$root/versions.txt
 # installed bundle and any running session stay as they are.
 layers_dir=${LAYERS:-$root/layers}
 probe_bin=${PROBE:-$root/present-probe}
-probe_seconds=${PROBE_SECONDS:-60}
+probe_seconds=${PROBE_SECONDS:-120}
 ladder_file=$out/ladder.txt
 
 # The versions in release order. 2.6.2 is the game's own DLLs and the control; 3.0 is the new compiler;
@@ -185,6 +185,9 @@ vendor_session() {
         # shellcheck disable=SC1091
         . /usr/local/bin/xdesx-gpu-env || return 1
     fi
+    # The session exports the bundle directory under the name its APK knows (XDESK_GPU_DIR after the rename,
+    # XDESX_GPU_DIR before it); everything below uses one name.
+    : "${XDESX_GPU_DIR:=${XDESK_GPU_DIR:-}}"
     [ -n "${XDESX_GPU_DIR:-}" ]
 }
 

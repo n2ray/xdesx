@@ -844,15 +844,20 @@ What is **not** measured here: the AHB swapchain itself. `XDESK_AHB_WSI=1` needs
 this round had no desktop session - so the AHB path's own presents, at the game's size, are the desk's `probe` step
 (`p_base` … `p_id2`), and its verdict is the AHB import count plus the probe's verdict line.
 
-**The desk.** `desk.sh` gained `verify` (the feature table above, no display), `probe` (the four shapes, 60 s each by
+**The desk.** `desk.sh` gained `verify` (the feature table above, no display), `probe` (the four shapes, 120 s each by
 default, `PROBE_SECONDS=N`), `w_ref`/`w_wait`/`w_wait2`/`w_mw`/`w_timing` (one switch each, Proton's DXVK 3.1.1 in
 the game directory) and `w_scan` (the control first, then one group at a time, stopping at the first `ALIVE`).
-`all` is now `facts`, `verify`, `probe`, `w_scan`, `ctrl262`. Every game step prints the switch's own stderr line, so
+`all` is now `facts`, `verify`, `probe`, `w_scan`, `ctrl262`. Every game step prints the switch's stderr line, so
 "the switch reached the game" is a number in the step's file, and DXVK's enabled-extension list, so "the client did
-not enable that group" is visible too.
+not enable that group" is visible too. Two judgements stop a step from reporting something it did not measure: a
+probe shape that imported no AHardwareBuffer is `INCONCLUSIVE` (it presented through the SHM path, so it says
+nothing about the AHB swapchain), and a switch step with no switch line in the game's log is `NOT REACHED` (the
+test layer did not load inside Steam's container). The desk also passes the AHB switch under both names it has had
+(`XDESK_AHB_WSI` here, `XDESX_AHB_WSI` on an APK older than the rename) and reads the bundle directory from
+whichever name the session exports, because the owner may run this on either build.
 
 ```sh
-# the desktop's terminal (a vendor session), ~15 min, no prompts; last line: done
+# the desktop's terminal (a vendor session), ~20 min, no prompts; last line: done
 nohup bash ~/cbt/r125/desk.sh all > ~/cbt/r125/all.log 2>&1 &
 tail -f ~/cbt/r125/all.log
 ```

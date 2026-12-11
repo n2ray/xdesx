@@ -34,6 +34,8 @@ if [ -z "${XDESX_GPU_DIR:-}" ] && [ -r /usr/local/bin/xdesx-gpu-env ]; then
     # shellcheck disable=SC1091
     . /usr/local/bin/xdesx-gpu-env >/dev/null 2>&1
 fi
+# The session names the bundle directory XDESK_GPU_DIR after the rename and XDESX_GPU_DIR before it.
+: "${XDESX_GPU_DIR:=${XDESK_GPU_DIR:-}}"
 if [ -n "${XDESX_GPU_DIR:-}" ] && [ -r "${XDESX_GPU_DIR}/vendor.json" ]; then
     pass "vendor session: $XDESX_GPU_DIR"
 else
