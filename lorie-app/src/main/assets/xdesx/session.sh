@@ -19,6 +19,11 @@ trap 'stop_children; rmdir "$XDG_RUNTIME_DIR/desktop" 2>/dev/null || :' EXIT
 # server, the window manager and the panel of that start running - attached to their own X, with nothing to draw on
 # them and nothing to start them again (beta.48: a desktop of an earlier start, still there after the app's own end).
 trap 'stop_children; exit 1' TERM INT HUP
+# Burrow, where Android's kernel refuses SysV IPC, keeps the objects it emulates as files named by their id in
+# <rootfs>/tmp/.burrow-ipc (a segment marked removed is r<id>). The X server below runs outside the sandbox as
+# the same uid, so it can map a guest client's segment through that directory -- which is how MIT-SHM works for a
+# client that hands it an id (XShmAttach: every Chromium pool, and WeChat's login QR arrives no other way).
+export XDESK_BURROW_IPC="$PWD/../linux/rootfs/tmp/.burrow-ipc"
 (
   unset LD_LIBRARY_PATH
   exec /system/bin/app_process / --nice-name=xdesx-x11 com.termux.x11.CmdEntryPoint :19 -ac -nolisten tcp -nolisten local
