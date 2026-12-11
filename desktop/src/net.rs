@@ -15,8 +15,8 @@ use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const RECEIVER_PORT: u16 = 47140;
-const SERVICE: &str = "_xdesk-display._tcp.local.";
-const PACKAGE: &str = "io.github.n2ray.xdesk.x11";
+const SERVICE: &str = "_xdesx-display._tcp.local.";
+const PACKAGE: &str = "io.github.n2ray.xdesx";
 const VIDEO_FORMAT: u8 = 1;
 const VIDEO_FRAME: u8 = 2;
 const AUDIO_DATA: u8 = 4;
@@ -75,7 +75,7 @@ const LOST_AFTER: Duration = Duration::from_secs(6);
 const PING_AFTER: Duration = Duration::from_secs(2);
 /// How long "connection lost" stays up before going back to how to connect.
 const RECONNECT_NOTICE: Duration = Duration::from_secs(9);
-// Pairing, as XDesk Receiver does it (PROTOCOL.md): connections that have not proved themselves, how long they get, and
+// Pairing, as xdesx Receiver does it (PROTOCOL.md): connections that have not proved themselves, how long they get, and
 // failed pairings per address before a lockout, from anyone within a window, and in all until one succeeds
 const MAX_UNPROVEN: usize = 16;
 const MAX_UNPROVEN_PER_ADDRESS: usize = 4;
@@ -145,7 +145,7 @@ static REFRESH: AtomicU32 = AtomicU32::new(60);
 static CURRENT_PHONE: Mutex<Option<String>> = Mutex::new(None);
 static GUARD: LazyLock<Mutex<Guard>> = LazyLock::new(|| Mutex::new(Guard::default()));
 
-/// What keeps the 4-digit code from being guessed (PROTOCOL.md, as XDesk Receiver does it).
+/// What keeps the 4-digit code from being guessed (PROTOCOL.md, as xdesx Receiver does it).
 #[derive(Default)]
 struct Guard {
     unproven: HashMap<IpAddr, usize>,
@@ -202,7 +202,7 @@ impl Guard {
         }
         self.total_failures += 1;
         if self.total_failures >= TOTAL_FAILURES && !self.closed {
-            eprintln!("too many failed pairings: closed until XDesk is opened again");
+            eprintln!("too many failed pairings: closed until xdesx is opened again");
             self.closed = true;
         }
         self.locked_out(ip)
@@ -332,7 +332,7 @@ fn say(line: &str, big: &str) {
 
 fn dir() -> PathBuf {
     let home = std::env::var("HOME").unwrap_or_default();
-    let d = PathBuf::from(home).join("Library/Application Support/XDesk Desktop");
+    let d = PathBuf::from(home).join("Library/Application Support/xdesx Desktop");
     let _ = std::fs::create_dir_all(&d);
     d
 }
@@ -503,7 +503,7 @@ impl Stream {
             return;
         }
         let name = clean_file_name(name);
-        let part = downloads().join(format!(".{name}.{}.xdesk-part", random_hex(4)));
+        let part = downloads().join(format!(".{name}.{}.xdesx-part", random_hex(4)));
         match std::fs::File::create(&part) {
             Ok(file) => {
                 toast(&format!("{}{name}", tr("正在接收：", "Receiving ")));
@@ -674,7 +674,7 @@ fn handshake(s: &mut TcpStream, id: &str, name: &str, ip: IpAddr, unproven: &mut
     }
     if head[4] != PROTOCOL_VERSION {
         welcome(s, WELCOME_VERSION, id, name)?;
-        say(tr("手机上的 XDesk 版本和这个程序不匹配，请把两边都更新到最新", "XDesk on the phone and this app do not match: update both"), "");
+        say(tr("手机上的 xdesx 版本和这个程序不匹配，请把两边都更新到最新", "xdesx on the phone and this app do not match: update both"), "");
         return Ok(None);
     }
     let phone = read_string(s, hello_until)?;
@@ -981,7 +981,7 @@ fn send_one_file(path: &std::path::Path) {
 /// In the phone's list of wireless displays for as long as this runs.
 fn announce(id: &str, name: &str) -> Option<mdns_sd::ServiceDaemon> {
     let daemon = mdns_sd::ServiceDaemon::new().ok()?;
-    let host = format!("xdesk-{}.local.", &id[..8]);
+    let host = format!("xdesx-{}.local.", &id[..8]);
     let properties = [("id", id), ("v", "1")];
     let info = mdns_sd::ServiceInfo::new(SERVICE, name, &host, "", RECEIVER_PORT, &properties[..]).ok()?.enable_addr_auto();
     *ANNOUNCED.lock().unwrap() = Some(info.get_fullname().to_string());
@@ -1005,7 +1005,7 @@ pub fn goodbye() {
 
 fn listen(rx: Arc<Mutex<Receiver<Out>>>, sinks: Sinks, id: String, name: String) {
     let Ok(listener) = TcpListener::bind(("0.0.0.0", RECEIVER_PORT)) else {
-        say(tr("端口被占用，可能已经开着另一个 XDesk", "The port is in use: another XDesk may be open"), "");
+        say(tr("端口被占用，可能已经开着另一个 xdesx", "The port is in use: another xdesx may be open"), "");
         return;
     };
     *DAEMON.lock().unwrap() = announce(&id, &name);
@@ -1031,7 +1031,7 @@ fn adb(path: &str, args: &[&str]) -> Option<String> {
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
-/// Forwards the port to the phone and asks XDesk to connect here, opening it first if it is not running.
+/// Forwards the port to the phone and asks xdesx to connect here, opening it first if it is not running.
 /// For one device by its serial: without it adb refuses as soon as two are plugged in.
 fn connect_over_usb(path: &str, serial: &str, name: &str) {
     let port = format!("tcp:{RECEIVER_PORT}");
@@ -1040,7 +1040,7 @@ fn connect_over_usb(path: &str, serial: &str, name: &str) {
     }
     let running = adb(path, &["-s", serial, "shell", "pidof", PACKAGE]).is_some_and(|s| !s.trim().is_empty());
     if !running {
-        let activity = format!("{PACKAGE}/com.termux.x11.XDeskActivity");
+        let activity = format!("{PACKAGE}/com.termux.x11.XdesxActivity");
         let _ = adb(path, &["-s", serial, "shell", "am", "start", "-n", &activity]);
         std::thread::sleep(Duration::from_millis(1500));
     }
@@ -1050,7 +1050,7 @@ fn connect_over_usb(path: &str, serial: &str, name: &str) {
 }
 
 fn how_to_connect() -> &'static str {
-    tr("插上手机（打开 USB 调试），或者在手机的 XDesk 里选「连接接收器」", "Plug in the phone (with USB debugging on), or choose this computer in XDesk on the phone")
+    tr("插上手机（打开 USB 调试），或者在手机的 xdesx 里选「连接接收器」", "Plug in the phone (with USB debugging on), or choose this computer in xdesx on the phone")
 }
 
 /// The devices on a cable in `adb devices -l`, with their state. adb also lists phones it reached over the network
@@ -1105,7 +1105,7 @@ fn watch_usb(path: Option<String>, name: String) {
                 let cable = if unauthorized {
                     tr("已插线，在手机上点「允许」这台电脑的 USB 调试", "Cable in: on the phone, allow USB debugging for this computer")
                 } else if up {
-                    tr("已插线，在手机的 XDesk 里连接这台电脑，或者重新插一次线", "Cable in: connect to this computer in XDesk on the phone, or plug the cable in again")
+                    tr("已插线，在手机的 xdesx 里连接这台电脑，或者重新插一次线", "Cable in: connect to this computer in xdesx on the phone, or plug the cable in again")
                 } else {
                     ""
                 };

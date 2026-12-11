@@ -139,7 +139,7 @@ with zipfile.ZipFile(assets/"runtime.zip","w",zipfile.ZIP_DEFLATED) as z:
             if p.is_file(): z.writestr(str(p.relative_to(prefix)),p.read_bytes().replace(PREFIX,RELOCATED))
     xorg = sorted(p.name for p in (ROOT/"lorie/src/main/cpp").iterdir() if (p/".git").exists())
     credits = [
-        "XDesk · xdesx · Termux:X11 · Termux Packages · X.Org / glamor · Xfce",
+        "xdesx · xdesx · Termux:X11 · Termux Packages · X.Org / glamor · Xfce",
         "termux_on_dex — PietroCav501 · libinput · scrcpy — Genymobile",
         "Android Open Source Project · AndroidX / Jetpack · Kotlin · AndroidSVG · Shizuku · libadb-android · LSPosed HiddenApiBypass",
         # The Mac screen-sharing session runs on Rootshell's MIT control records and sends its pointer and key

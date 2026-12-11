@@ -10,10 +10,10 @@
 +/* Whether @hostname, the host a client names in WM_CLIENT_MACHINE, is this
 + * display's own.  The WM runs outside the guest whose windows it manages: the
 + * session gives it the guest's name in XDESX_LOCAL_HOSTS (a colon- or
-+ * comma-separated list, xdesk's session.sh fills it from the guest's
++ * comma-separated list, xdesx's session.sh fills it from the guest's
 + * /etc/hostname), because the guest's programs gethostname() to a nodename this
 + * side never has.  Without it every window of the guest was titled
-+ * "name (on xdesk)".
++ * "name (on xdesx)".
 + *
 + * Only the title uses this: clientTerminate() still wants the display's own
 + * name before it signals a pid, since a guest's pid is not a pid here. */

@@ -25,7 +25,7 @@ import java.time.Duration;
 
 /** One shell producer, two independently sized displays. Only one handle transfer is outstanding. */
 public final class TwoDisplays {
-    static final String AUTHORITY = "io.github.n2ray.xdesk.x11.androidframe";
+    static final String AUTHORITY = "io.github.n2ray.xdesx.x11.androidframe";
 
     static final class TapInput {
         final Object manager;
@@ -69,7 +69,7 @@ public final class TwoDisplays {
             ImageReader next = ImageReader.newInstance(w,h,PixelFormat.RGBA_8888,3,HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE);
             try {
                 if (display == null) {
-                    display = manager.createVirtualDisplay("XDesk dual " + name,w,h,160,next.getSurface(),
+                    display = manager.createVirtualDisplay("xdesx dual " + name,w,h,160,next.getSurface(),
                             1 | 8 | 256 | 1024 | 16384 | 65536);
                     if (display == null) throw new IllegalStateException("no display for " + name);
                 } else {

@@ -1,9 +1,9 @@
 [package]
-name = "xdesk-desktop"
-# The released version comes from the packaging script (XDESK_VERSION, update.rs), not from here
+name = "xdesx-desktop"
+# The released version comes from the packaging script (XDESX_VERSION, update.rs), not from here
 version = "0.6.0"
 edition = "2021"
-description = "XDesk display for a computer: the phone's picture and sound, the computer's keyboard and mouse"
+description = "xdesx display for a computer: the phone's picture and sound, the computer's keyboard and mouse"
 license = "GPL-3.0-only"
 
 [dependencies]

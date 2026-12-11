@@ -2,11 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>XDesk</string>
-    <key>CFBundleDisplayName</key><string>XDesk</string>
-    <key>CFBundleIdentifier</key><string>io.github.n2ray.xdesk.desktop</string>
-    <key>CFBundleExecutable</key><string>xdesk-desktop</string>
-    <key>CFBundleIconFile</key><string>XDesk</string>
+    <key>CFBundleName</key><string>xdesx</string>
+    <key>CFBundleDisplayName</key><string>xdesx</string>
+    <key>CFBundleIdentifier</key><string>io.github.n2ray.xdesx.desktop</string>
+    <key>CFBundleExecutable</key><string>xdesx-desktop</string>
+    <key>CFBundleIconFile</key><string>xdesx</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>@VERSION@</string>
     <key>CFBundleVersion</key><string>@VERSION@</string>
@@ -16,9 +16,9 @@
     <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>CFBundleLocalizations</key>
     <array><string>en</string><string>zh-Hans</string></array>
-    <key>NSLocalNetworkUsageDescription</key><string>XDesk uses the local network so that the phone can find this computer and connect to it.</string>
-    <key>NSDownloadsFolderUsageDescription</key><string>XDesk saves the files the phone sends in Downloads.</string>
+    <key>NSLocalNetworkUsageDescription</key><string>xdesx uses the local network so that the phone can find this computer and connect to it.</string>
+    <key>NSDownloadsFolderUsageDescription</key><string>xdesx saves the files the phone sends in Downloads.</string>
     <key>NSBonjourServices</key>
-    <array><string>_xdesk-display._tcp</string></array>
+    <array><string>_xdesx-display._tcp</string></array>
 </dict>
 </plist>

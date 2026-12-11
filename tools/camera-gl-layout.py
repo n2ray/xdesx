@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""x14: CameraGl's fragment shader (packing + rotation + fit), transcribed, against xdesk-camera.c's part()/convert().
+"""x14: CameraGl's fragment shader (packing + rotation + fit), transcribed, against xdesx-camera.c's part()/convert().
 The 'texture' returns the sensor pixel it hits; each output byte must name the same sensor pixel as the C code's
 lookup tables (within one pixel: the GPU samples centres, the C code truncates). Usage: python3 -I this.py"""
 import math
@@ -44,7 +44,7 @@ def shader_frame(W, H, fmt, rot, w, h):  # the bytes main() writes, each a ('Y'|
                 out += cs
     return out
 
-def part(g, o, vertical, sub):  # xdesk-camera.c part(), returning sensor (x, y) components instead of offsets
+def part(g, o, vertical, sub):  # xdesx-camera.c part(), returning sensor (x, y) components instead of offsets
     w, h, rot, rw, rh, ox, oy, cw, ch = g
     if vertical:
         if o < oy or o >= oy + ch: return None
