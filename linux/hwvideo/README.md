@@ -278,12 +278,13 @@ looper did not deliver a callback for the tick, and the callback interval next t
   configuration Mozilla supports for systems without that reopen (`Burrow e9c7e5e`, `docs/SECURITY.md`).
 - Qualcomm's Vulkan driver (**Global Settings → Linux → Linux graphics driver**, `XDESX_VENDOR_VULKAN=1`) carries video
   through a different extension than Turnip's: it has no `VK_EXT_external_memory_dma_buf`, so zink answers "dma-buf
-  import" there through the AHardwareBuffer table and, for an fd the table does not know, through the driver's
-  OPAQUE_FD import (a linear image at the buffer's pitch - the same dma-buf, `zink-import-opaque-fd.patch`). A decoded
-  frame is therefore importable in both kinds of session, by every client, in the process that decode happens in or in
-  the next one (round 100: Firefox's compositor). What the vendor session still cannot do is *export* a dma-buf
-  (`vkGetMemoryFdKHR` of `DMA_BUF` is unsupported), which is why a zink client without kopper has nothing to present
-  with - `xdesk-kopper` (round 99).
+  import" there through the AHardwareBuffer table, and an fd the table of *this* process does not know is asked of the
+  process that does know it, over the session's socket (`zink-ahb-session-socket.patch`, round 102: the platform's
+  AHardwareBuffer handle, so Firefox's compositor imports a frame its RDD process decoded as the buffer it is). A
+  decoded frame is therefore importable in both kinds of session, by every client, in the process that decode happens
+  in or in the next one. What the vendor session still cannot do is *export* a dma-buf (`vkGetMemoryFdKHR` of
+  `DMA_BUF` is unsupported), which is why a zink client without kopper has nothing to present with - `xdesk-kopper`
+  (round 99).
 
 Nothing else. The video driver's behaviour - the bridge as the decoder, KGSL, DRI3, the VPP waiting for the producer's
 fence, one dma-buf write section per frame, Chrome's AV1 OBUs as they come - is this Mesa's own default
@@ -482,7 +483,7 @@ other; the zink ones are independent):
 | `zink-timestamp-without-the-gpu.patch` | KGSL cannot read the GPU's timestamp counter, so zink's calibrated call failed once per frame (1101 lines in one 20 s Chrome run of 894 video frames) and returned an uninitialized value: said once now, answered from the host clock |
 | `zink-kms-handle-without-prime.patch` | KGSL has dma-bufs and no GEM handles: no `drmPrimeFDToHandle` per image query, and the query that can answer without one does |
 | `zink-ahb-import.patch` | the vendor driver imports an AHardwareBuffer and not a dma-buf: zink imports one through the fd table libgallium holds (`src/util/xdesk_ahb.c`), and says dma-buf import only where there is no dma-buf import at all |
-| `zink-import-opaque-fd.patch` | ...and an fd that table does not know is imported as opaque memory - a linear image at the buffer's own pitch, which on KGSL is the same dma-buf (`vendor-ahb-probe` B1/B2 measured the driver's own OPAQUE_FD path on a second device). The table lives in the process that allocated the buffer, so without this a client that decodes in one process and composites in another - Firefox - had no import at all, and its video was a solid green rectangle (round 100) |
+| `zink-ahb-session-socket.patch` | ...and the same table one process away: a process that registered a buffer serves it by `(st_dev, st_ino)` on one socket in the session's own directory (`/tmp/.xdesk-ahb-<uid>-<display>/<pid>.sock`), and a process whose table misses asks every server there and receives the buffer as the platform's AHardwareBuffer handle (`AHardwareBuffer_sendHandleToUnixSocket`, through libhybris in both). That is what makes a client that decodes in one process and composites in another work - Firefox's RDD process and its compositor (`ahb-session-test.c` measured the crossing and the import on the phone), and without it the vendor session's Firefox video was a solid green rectangle (round 100, whose opaque-fd import the vendor driver refused: round 102) |
 | `zink-pdev-without-drm-props.patch` | zink's device choice with a render-node fd no Vulkan driver can name (Turnip does not advertise `VK_EXT_physical_device_drm` on KGSL): the screen fell back to llvmpipe, taking `gbm_bo_import` with it |
 | `turnip-external-semaphore-fd.patch` | `VK_KHR_external_semaphore_fd` to every client: zink's dma-buf implicit sync is that extension (SYNC_FD binary semaphores, which KGSL has), and upstream hides it whenever `TERMUX_VA_BRIDGE` is set - which a session used to set for everything, so zink had no implicit sync at all |
 | `va-bridge-screen-x11.patch` | on an X11 display the bridge decodes on its own screen instead of the display driver (DRI3 fd → zink cannot take the bridge's LINEAR dma-buf; Chrome's `PixmapFromBuffer` refused every frame, mpv died in the same export) |
@@ -2074,6 +2075,12 @@ sh /home/xdesk/cbt/r49/desk.sh     # Chrome on YouTube: Qin per second, DQout, D
 
 ## Round 100: Firefox's video is green - an import that needed the process that made the buffer (Mesa xdesk21)
 
+> Measured on the phone in round 102: the vendor ICD **refuses** a foreign dma-buf as opaque memory (`zink: fd 3 ...
+> imported as opaque memory, linear` followed by `MESA: error: zink: couldn't allocate memory: heap=0 size=926900`, 595
+> such lines in one Firefox run, and `eglCreateImageKHR` → `EGL_BAD_ALLOC`). `zink-import-opaque-fd.patch` is gone; what
+> replaces it is described in [round 102](#round-102-the-frame-crosses-as-the-ahardwarebuffer-it-is-mesa-xdesk22) at the
+> end of this file. Everything below is still the reason the question was asked.
+
 The report, from the owner's screen: in a vendor session Chrome plays a YouTube AV1 video correctly and Firefox, beside
 it, shows the video element as a solid green rectangle - the page, the ads and the sound are fine. Both browsers decode
 in hardware (two `c2.qti.av1.decoder` sessions in `logcat`), and in a Turnip session the same Firefox plays the same
@@ -2210,3 +2217,96 @@ the daemon still logs `video/av01` sessions, and `Qin`/`DQout` keep up.
 2. **xdesk-gpu's Mesa pin** - `MESA_ID`/`MESA_URL`/`MESA_SHA` after the release is published; this tree does not bump
    xdesk-core itself.
 3. **The APK - nothing.** The patch is in the system Mesa, which is where Firefox, Chrome and mpv all read it.
+
+## Round 102: the frame crosses as the AHardwareBuffer it is (Mesa xdesk22)
+
+Round 100's answer to the green Firefox was right about the failing step - an import asked for in a process one away
+from the buffer - and wrong about the route: it imported the foreign dma-buf as opaque memory, and the vendor ICD does
+not do that. Measured on the phone (beta.52, vendor session, xdesk21):
+
+```
+zink: fd 3 (dev 9 ino 1739847) is not one of this session's AHardwareBuffers: 0 fd(s) registered; imported as opaque
+      memory, linear, which on this driver is the same dma-buf
+MESA: error: zink: couldn't allocate memory: heap=0 size=926900      (595 times in one Firefox run)
+cross(child): plane 0 (R8 1280x720 pitch=1280): eglCreateImageKHR failed: EGL error 0x3003   (EGL_BAD_ALLOC)
+```
+
+The image was created; `vkAllocateMemory` of the imported fd was not. On KGSL the vendor driver's memory types come from
+its own heaps, and a handle it did not allocate has no heap to be placed in: the answer to round 100's open question is
+**no, the vendor ICD does not accept a foreign gralloc dma-buf through `VK_KHR_external_memory_fd` `OPAQUE_FD`**. The
+path is gone (`zink-import-opaque-fd.patch` deleted), so a refused import is again one line and `EGL_BAD_MATCH` - no
+per-frame allocation errors, and no crash behind them.
+
+### The route that works: the buffer crosses, not its fd
+
+`AHardwareBuffer` pointers are per process, but a handle behind one is not: Android moves it between processes as a
+handle over an AF_UNIX socket (`AHardwareBuffer_sendHandleToUnixSocket` / `recvHandleFromUnixSocket`, API 29), and the
+receiver's own gralloc/caller makes a buffer of it that its own Vulkan driver imports exactly as it imports a locally
+allocated one. Both ends go through libhybris here, which the VA bridge and zink already do for the allocator.
+
+`ahb-xproc-probe.c` measured that first, with nothing of ours in the way: an allocated AHB (BGRA 322x181, R8 1280x720 -
+numFds 2, numInts 34, so Qualcomm's handle does cross) sent by one process and received by an `exec`'d child of it; the
+child read the producer's pattern through its own lock, imported the buffer into the vendor ICD (`vkAllocateMemory`
+dedicated + imported, `vkBindImageMemory` → `VK_SUCCESS`, pitch 1536 and 1280) and released it again. `createFromHandle`
+(API 34, the other way to make a buffer of a handle) exists on this platform and answers `-EINVAL` for a handle rebuilt
+from fds and ints - so the socket is the one route, not a preference.
+
+### The patch: `zink-ahb-session-socket.patch` (one patch, xdesk22)
+
+`src/util/xdesk_ahb.c` - the fd -> AHardwareBuffer table - becomes a table per process plus a socket per producing
+process:
+
+| who | what |
+|---|---|
+| producer (`xdesk_ahb_register`) | the first registration starts this process's server: `mkdir /tmp/.xdesk-ahb-<uid>-<display>`, `bind`+`listen` on `<dir>/<pid>.sock`, one detached thread accepting. The directory is named after the X display, which every process of the session inherits - Firefox's RDD process and its compositor both do - and `/tmp` is the session's own. No daemon, no path to configure |
+| consumer (`xdesk_ahb_import`) | this process's table first; on a miss, every socket in that directory is asked with `(st_dev, st_ino)`. The answer to a fetch *is* the handle (a one-byte `N` when the server does not have it), so the receive is the platform's own and there is no framing to get wrong. A dead process's socket refuses the connection and the next one is asked; a live but stuck one is bounded by a 500 ms timeout |
+| the request | 24 bytes: an opcode (`Q` "do you have it", `G` "send it"), `(dev, ino)`. A lookup and its send happen under the table's lock, so `xdesk_ahb_forget()` cannot race a handle that is on its way out |
+
+zink's side is three edits: `xdesk_ahb_import()` instead of the local lookup in `resource_object_create()`,
+`xdesk_ahb_is_ahb()` in the modifier check of `zink_resource_from_handle()` (same question, no reference taken), and
+`xdesk_ahb_release()` right after the image is created - a buffer that came over the socket is a reference this process
+owns, and `vkAllocateMemory` of the import holds its own from then on. Everything the import does with the buffer -
+`vkGetAndroidHardwareBufferPropertiesANDROID`, `vkCreateImage`, the dedicated imported allocation, `vkBindImageMemory` -
+is the code Chrome and mpv already use; what the round added is where the buffer comes from.
+
+The miss log now says what the session answered, once:
+
+```
+zink: fd 12 (dev 9 ino 1741942) is not an AHardwareBuffer of this session's VA bridge: 4 fd(s) registered 9:...;
+      1 of 1 producer socket(s) in /tmp/.xdesk-ahb-1000--19 answered, none of them had it; this screen has no dma-buf
+      import, so the import is refused
+```
+
+### What is verified, and how
+
+- **The registry end to end, on the phone, over SSH** - `ahb-session-test.c` compiles `src/util/xdesk_ahb.c` from the
+  series (`gcc ... ahb-session-test.c MESA/src/util/xdesk_ahb.c MESA/src/util/u_call_once.c MESA/src/util/simple_mtx.c
+  -lpthread`), allocates an NV12 frame's two planes as the bridge does (R8 1280x720, HAL `RG_88` 640x360), registers
+  them, and hands a child nothing but the two fds. The child's `xdesk_ahb_import()` fetches both over the session
+  socket (owned=yes), reads the producer's pattern back through its own lock, imports each into the vendor ICD and binds
+  (`alloc=921600 pitch=1280 bind=VK_SUCCESS`, `alloc=462848 pitch=1280 bind=VK_SUCCESS`), releases, and the run ends
+  `verdict: every plane crossed and imported`, exit 0. No display needed, so this is repeatable from an SSH shell that
+  has the vendor runtime.
+- **The series applies in order on `b84f02a451`** (29 patches, `build-mesa.sh`'s own order) in a fresh tree in the
+  `mesa2604` VM, `meson setup` with lfdevs' options, `ninja` 1393/1393, exit 0; `libgallium-27.0.0-devel.so` builds and
+  links, and `src/util/xdesk_ahb.c` compiles without a warning.
+- **Not verified: Firefox on the display.** The frame has to reach zink in a *different* process, which needs the
+  desktop (EGL on the session's X display) and a Firefox that runs its decoder - so `~/cbt/r102/desk.sh` is the run:
+  `mesa` (is the installed driver this build), `registry` (the probe above), `ff` (Firefox with `XDESK_AHB_DEBUG=1`:
+  the RDD process's `serving ... on /tmp/.xdesk-ahb-.../<pid>.sock`, the compositor's `fetch ... found`, `/tmp` sockets
+  naming their pids, Mozilla's DMABUF log, and the owner's y/n on the picture).
+
+### Open questions
+
+- **Firefox's own sandbox.** The RDD process binds, the compositor connects. Both already drive the vendor stack
+  (gralloc ioctls, `/system` libraries), so a UNIX socket in `/tmp` should be a smaller ask - but if the sandbox says no,
+  the miss line says which half failed (`no producer in <dir>`, `N producer socket(s), none of them alive`, or
+  `answered, none of them had it`) and the fallback is the copy path Firefox keeps for a failed import.
+- **What Firefox does when the import fails.** The round-102 run (with the opaque patch gone) will say whether a refused
+  `eglCreateImageKHR` leaves a green element or makes Firefox fall back to a copy. Round 100 saw green behind
+  `EGL_BAD_MATCH`, so the copy path is not assumed; if it turns out to exist, the honest fallback for a session where no
+  producer answers is to leave the refusal as it is and say so once.
+- **`vaExportSurfaceHandle` still exports cross-process.** It cannot know whether its importer will find the producer, so
+  it keeps exporting; what makes the difference is whether a producer answered.
+- **Chrome and mpv are untouched by construction**: they decode and import in one process, so their frames hit the local
+  table and never touch a socket. `phone-check.sh` d) is the regression test, and its AHB lines are unchanged.

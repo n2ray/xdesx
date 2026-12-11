@@ -490,8 +490,9 @@ fi
 # its RDD process and composites in another, so the frame reaches its compositor as a dma-buf fd in a process that never
 # made the buffer; mpv and Chrome import where they decoded. On the vendor ICD zink imports AHardwareBuffers, and the
 # table that maps an fd to one lives in the process that allocated it - so the second shape had no import at all, and a
-# YUV shader with nothing bound reads zeros: the solid green picture. zink-import-opaque-fd imports such an fd as opaque
-# memory (a linear image at the buffer's own pitch, which on KGSL is the same dma-buf).
+# YUV shader with nothing bound reads zeros: the solid green picture. zink-ahb-session-socket asks the process that
+# made the buffer for it over the session's socket (the platform's AHardwareBuffer handle), so such an fd is imported as
+# the AHardwareBuffer it is (round 102).
 #
 # The probe renders a known pattern through EGL_LINUX_DMA_BUF_EXT - the call Firefox's compositor makes - and reads it
 # back, so the answer is the pixels and not a return code: the pattern, all zeros, or the pattern at another pitch.
@@ -520,8 +521,7 @@ else
     else
         fail "e) the decoded frame's import fails in $(echo "$verdict" | grep -o 'FAIL' | wc -l) of its two shapes: $verdict"
         warn "   self = this process (mpv's and Chrome's shape), cross = a second process (Firefox's). A cross FAIL with"
-        warn "   'EGL_BAD_MATCH' is the import being refused: the fd is not one of this process's AHardwareBuffers and"
-        warn "   the driver has no dma-buf import (README, round 100, 'The fix: on that driver an fd is importable by itself')."
+        warn "   'EGL_BAD_MATCH' is the import being refused: no producer in the session answered (README, round 102)."
     fi
     echo "   log: $work/ff-import.log"
 fi
