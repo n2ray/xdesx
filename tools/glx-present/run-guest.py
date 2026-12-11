@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the four shared-window presentation cases inside xdesx's X11 session."""
+"""Run the four shared-window presentation cases inside XDesk's X11 session."""
 import argparse
 import hashlib
 import os
@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 
 DRIVER = "libgallium-27.0.0-devel.so"
-SOCKET = Path("/tmp/xdesx-inner-cube.sock")
+SOCKET = Path("/tmp/xdesk-inner-cube.sock")
 # Wire protocol identifier. Access is controlled by the private rootfs, socket
 # permissions and the host's SO_PEERCRED check.
 HELLO = b"c9bd08b56536d8ceba2f849787dd103b"
@@ -26,8 +26,8 @@ def run_case(connection, index, driver_dir):
     env = os.environ.copy()
     libpath = [str(driver_dir), *filter(None, env.get("LD_LIBRARY_PATH", "").split(":"))]
     env.update(
-        XDESX_DIAG_PRESENT_FD=str(connection.fileno()),
-        XDESX_DIAG_COPY=str(copy),
+        XDESK_DIAG_PRESENT_FD=str(connection.fileno()),
+        XDESK_DIAG_COPY=str(copy),
         MESA_LOADER_DRIVER_OVERRIDE="zink",
         GALLIUM_DRIVER="zink",
         TU_DEBUG="sysmem",

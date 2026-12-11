@@ -1,7 +1,7 @@
 #!/bin/bash
 # What Turnip's TU_DEBUG=sysmem costs, measured: the A/B the 1.0 audit asked for (round 113, section 5 item 8).
 #
-# The session's default is sysmem for every Vulkan program (lorie-app/src/main/assets/linux/xdesx-session), because
+# The session's default is sysmem for every Vulkan program (lorie-app/src/main/assets/linux/xdesk-session), because
 # Turnip's tiled rendering flickers where SurfaceFlinger composes the screen on the GPU (COMPATIBILITY.md: SolidCraft;
 # MANUAL.md: the car's display) - which is every program, not just the one that showed it. The cost of that choice was
 # never measured, only assumed. This measures the other side of the trade: the same program, tiling on and off.
@@ -15,7 +15,7 @@
 #   bash linux/hwvideo/turnip-sysmem.sh                # 5 runs each way at 2560x1600
 #   bash linux/hwvideo/turnip-sysmem.sh 1280 800 9     # another size, another number of runs (odd, for the median)
 #
-# Needs a built probe: XDESX_GLBENCH names one, otherwise the one the webglperf round builds is used. To build it:
+# Needs a built probe: XDESK_GLBENCH names one, otherwise the one the webglperf round builds is used. To build it:
 #   gcc -O2 -Iinc glbench2.c -o glbench2 -l:libEGL.so.1 -l:libGLESv2.so.2 -lm      (inc/: the Khronos headers)
 set -u
 
@@ -23,12 +23,12 @@ width=${1:-2560}
 height=${2:-1600}
 runs=${3:-5}
 icd=${XDESX_TURNIP_ICD:-/usr/share/vulkan/icd.d/freedreno_icd.json}
-bench=${XDESX_GLBENCH:-$HOME/cbt/r109/glbench2}
-work=$(mktemp -d "${TMPDIR:-/tmp}/xdesx-turnip-sysmem.XXXXXX")
+bench=${XDESK_GLBENCH:-$HOME/cbt/r109/glbench2}
+work=$(mktemp -d "${TMPDIR:-/tmp}/xdesk-turnip-sysmem.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 if [ ! -x "$bench" ]; then
-    echo "no built probe at $bench (XDESX_GLBENCH names one; the build line is in this script's header)" >&2
+    echo "no built probe at $bench (XDESK_GLBENCH names one; the build line is in this script's header)" >&2
     exit 2
 fi
 if [ ! -r "$icd" ]; then

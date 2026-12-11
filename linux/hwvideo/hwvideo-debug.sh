@@ -22,7 +22,7 @@ set -u
 
 clip=${HWVIDEO_CLIP:-$HOME/cbt/v.mp4}
 page=${HWVIDEO_PAGE:-file://$HOME/cbt/t.html#video}
-work=$(mktemp -d "${TMPDIR:-/tmp}/xdesx-hwvideo-debug.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/xdesk-hwvideo-debug.XXXXXX")
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 skip=",${HWVIDEO_SKIP:-},"
 groups=()
@@ -42,7 +42,7 @@ cleanup() {
         group=$(cat "$file" 2>/dev/null) || continue
         [ -n "$group" ] && kill -KILL -- "-$group" 2>/dev/null
     done
-    for pid in $(pgrep -f "xdesx-hwvideo-debug\." 2>/dev/null); do kill -KILL "$pid" 2>/dev/null; done
+    for pid in $(pgrep -f "xdesk-hwvideo-debug\." 2>/dev/null); do kill -KILL "$pid" 2>/dev/null; done
     rm -rf "$work"
 }
 trap cleanup EXIT INT TERM
@@ -288,7 +288,7 @@ if want pacing; then
             rate=$(grep -oE '[0-9.]+ FPS' "$log" | tail -1)
             found "vblank_mode=$mode: ${frames:-no reading}, ${rate:-no rate}"
         done
-        note "the session exports vblank_mode=0 (xdesx-session:137), so only a client that asks (vblank_mode=1) is"
+        note "the session exports vblank_mode=0 (xdesk-session:137), so only a client that asks (vblank_mode=1) is"
         note "paced - by the app's own frame clock through this server's Present. Above ~60 FPS with vblank_mode=1 the"
         note "server is not pacing; at ~60 the server is fine and the unthrottled case is the session's own choice."
     fi

@@ -7,7 +7,7 @@ index 32a47722..0795a44b 100644
     if (vlVaSurfaceNoWait())
        sync_timeout = 0;
 -   if (src_surface->is_prime_import) {
-+   if (src_surface->is_prime_import && getenv("XDESX_VPP_WAIT")) {
++   if (src_surface->is_prime_import && getenv("XDESK_VPP_WAIT")) {
 +      /* Chrome can import the shared buffer before its first decode. Use
 +       * the decoder fence current when VPP actually consumes this buffer. */
 +      producer = src_surface->sync_surface;

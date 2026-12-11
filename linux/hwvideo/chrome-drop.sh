@@ -32,7 +32,7 @@ set -u
 clip=${HWVIDEO_CLIP:-$HOME/cbt/v.mp4}
 page=${HWVIDEO_PAGE:-file://$HOME/cbt/drop.html}
 out=${1:-$HOME/cbt/chrome-drop.txt}
-work=$(mktemp -d "${TMPDIR:-/tmp}/xdesx-drop.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/xdesk-drop.XXXXXX")
 hz=$(getconf CLK_TCK 2>/dev/null || echo 100)
 profiles=()
 groups=()
@@ -50,7 +50,7 @@ cleanup() {
         group=$(cat "$file" 2>/dev/null) || continue
         [ -n "$group" ] && kill -KILL -- "-$group" 2>/dev/null
     done
-    for pid in $(pgrep -f "xdesx-drop\." 2>/dev/null); do kill -KILL "$pid" 2>/dev/null; done
+    for pid in $(pgrep -f "xdesk-drop\." 2>/dev/null); do kill -KILL "$pid" 2>/dev/null; done
     [ ${#profiles[@]} -gt 0 ] && rm -rf "${profiles[@]}"
     rm -rf "$work"
 }

@@ -6,7 +6,7 @@ index 507f89c3..2efd3f18 100644
  
  struct tva_codec {
      struct pipe_video_codec base;
-+    bool batch_writes;   /* XDESX_VA_BATCH_WRITE: one dma-buf write section per frame */
++    bool batch_writes;   /* XDESK_VA_BATCH_WRITE: one dma-buf write section per frame */
  
      bool encoder;
      uint32_t encode_bitrate;
@@ -121,7 +121,7 @@ index 507f89c3..2efd3f18 100644
      tva_dbg_seq++;
      if (!encoder) {
          TVA_TRACE("session create codec=%d %dx%d", codec_id, templat->width, templat->height);
-+        c->batch_writes = tva_option_enabled("XDESX_VA_BATCH_WRITE");
++        c->batch_writes = tva_option_enabled("XDESK_VA_BATCH_WRITE");
          c->sess = tva_session_create(&cfg, &err);
          if (!c->sess) {
              debug_printf("tva: session create failed: %s\n",

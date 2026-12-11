@@ -46,10 +46,10 @@ int main(void)
 
     /* shm_open, what Firefox falls back to when memfd is unavailable (/dev/shm is bound in the session). */
     errno = 0;
-    int shm = shm_open("/xdesx-probe", O_CREAT | O_EXCL | O_RDWR, 0600);
+    int shm = shm_open("/xdesk-probe", O_CREAT | O_EXCL | O_RDWR, 0600);
     printf("shm_open: fd=%d %s\n", shm, shm < 0 ? strerror(errno) : "ok");
     if (shm >= 0) {
-        shm_unlink("/xdesx-probe");
+        shm_unlink("/xdesk-probe");
         errno = 0;
         printf("F_GET_SEALS on an shm fd: %d %s\n", fcntl(shm, F_GET_SEALS), strerror(errno));
         close(shm);

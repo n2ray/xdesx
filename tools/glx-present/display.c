@@ -186,8 +186,8 @@ static void *worker(void *arg) {
   fd = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
   TRY(fd >= 0);
   struct sockaddr_un a = {.sun_family = AF_UNIX};
-  strcpy(a.sun_path, "/data/data/io.github.n2ray.xdesx.x11/files/linux/rootfs/"
-                     "tmp/xdesx-inner-cube.sock");
+  strcpy(a.sun_path, "/data/data/io.github.n2ray.xdesk.x11/files/linux/rootfs/"
+                     "tmp/xdesk-inner-cube.sock");
   int rc = -1;
   for (int i = 0; i < 220 && rc; i++) {
     rc = connect(fd, (void *)&a,

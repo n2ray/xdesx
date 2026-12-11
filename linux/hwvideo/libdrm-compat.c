@@ -1,5 +1,5 @@
 /*
- * xdesx's libdrm.so.2: the phone's GPU is a character device, not a DRM device.
+ * XDesk's libdrm.so.2: the phone's GPU is a character device, not a DRM device.
  *
  * Everything that looks for a GPU - libva, GBM, Mesa's loader, the browsers, GStreamer - asks libdrm, and libdrm
  * only accepts a node that is named renderD%d (or card%d), has a DRM subsystem in sysfs and, for its device list,
@@ -20,7 +20,7 @@
  *     a version that is not this file's business still goes to the real libdrm;
  *   - the KGSL node is added to the devices that do exist instead of replacing them, so a guest that also has a
  *     real DRM node keeps it (and a Linux PC, which has no kgsl node at all, is left alone entirely);
- *   - nothing is logged unless XDESX_DRM_SHIM_LOG is set.
+ *   - nothing is logged unless XDESK_DRM_SHIM_LOG is set.
  */
 
 #ifndef _GNU_SOURCE
@@ -95,7 +95,7 @@ logging(void)
    static int enabled = -1;
 
    if (enabled < 0)
-      enabled = getenv("XDESX_DRM_SHIM_LOG") != NULL;
+      enabled = getenv("XDESK_DRM_SHIM_LOG") != NULL;
    return enabled != 0;
 }
 
@@ -151,7 +151,7 @@ has_render_node(void)
       present = access(path, F_OK) == 0;
    }
    if (present && logging())
-      fprintf(stderr, "xdesx-drm: /dev/dri/renderD128 is the guest's render node: deferring to libdrm\n");
+      fprintf(stderr, "xdesk-drm: /dev/dri/renderD128 is the guest's render node: deferring to libdrm\n");
    return present;
 }
 
@@ -236,13 +236,13 @@ drmIoctl(int fd, unsigned long request, void *arg)
    if (device_path && arg && request == (unsigned long) DRM_IOCTL_VERSION) {
       fill_fake_drm_version(arg, compat_driver_name_for_fd(fd));
       if (logging())
-         fprintf(stderr, "xdesx-drm: DRM_IOCTL_VERSION on %s\n", device_path);
+         fprintf(stderr, "xdesk-drm: DRM_IOCTL_VERSION on %s\n", device_path);
       return 0;
    }
 
    if (device_path && arg && request == (unsigned long) DRM_IOCTL_GET_CAP && fill_fake_drm_cap(arg)) {
       if (logging())
-         fprintf(stderr, "xdesx-drm: DRM_IOCTL_GET_CAP %llu = %llu on %s\n",
+         fprintf(stderr, "xdesk-drm: DRM_IOCTL_GET_CAP %llu = %llu on %s\n",
                  (unsigned long long)((struct drm_get_cap *)arg)->capability,
                  (unsigned long long)((struct drm_get_cap *)arg)->value, device_path);
       return 0;
@@ -348,7 +348,7 @@ fake_device_result(drmDevicePtr *out, const char *node_path)
       return -ENOMEM;
 
    if (logging())
-      fprintf(stderr, "xdesx-drm: %s is a DRM render node\n", node_path);
+      fprintf(stderr, "xdesk-drm: %s is a DRM render node\n", node_path);
    return 0;
 }
 
@@ -380,7 +380,7 @@ drmGetDevices2(uint32_t flags, drmDevicePtr devices[], int max_devices)
       return count;
 
    if (logging())
-      fprintf(stderr, "xdesx-drm: %s is a DRM render node\n", node_path);
+      fprintf(stderr, "xdesk-drm: %s is a DRM render node\n", node_path);
    return count + 1;
 }
 

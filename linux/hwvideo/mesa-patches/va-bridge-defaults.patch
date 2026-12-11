@@ -175,7 +175,7 @@ index 0795a44..f99052b 100644
      * and this internal VPP synchronization path. */
     if (vlVaSurfaceNoWait())
        sync_timeout = 0;
--   if (src_surface->is_prime_import && getenv("XDESX_VPP_WAIT")) {
+-   if (src_surface->is_prime_import && getenv("XDESK_VPP_WAIT")) {
 +   if (src_surface->is_prime_import) {
        /* Chrome can import the shared buffer before its first decode. Use
         * the decoder fence current when VPP actually consumes this buffer. */
@@ -300,7 +300,7 @@ index 912485e..b23bcf1 100644
 -/* True when the session named a backend only the bridge can provide: `kgsl` (KGSL directly, no DRM render node,
 - * dma-heap buffers) or `sw` (llvmpipe).  For those the bridge's own vscreen is the one the frames were designed for.
 - * An X11 screen built from the server's DRI3 fd is the *display* driver instead (MESA_LOADER_DRIVER_OVERRIDE=zink on
-- * xdesx), and on zink resource_from_handle refuses the LINEAR dma-buf import, so vaExportSurfaceHandle falls back to
+- * XDesk), and on zink resource_from_handle refuses the LINEAR dma-buf import, so vaExportSurfaceHandle falls back to
 - * per-plane resources and reports two objects of size 0 with DRM_FORMAT_MOD_INVALID - an export no importer can use
 - * (Chrome's DRI3 PixmapFromBuffer answers AllocError for every frame; mpv dies in the same export). */
 -bool tva_bridge_owns_screen(void)
@@ -330,7 +330,7 @@ index 912485e..b23bcf1 100644
  
  struct tva_codec {
      struct pipe_video_codec base;
--    bool batch_writes;   /* XDESX_VA_BATCH_WRITE: one dma-buf write section per frame */
+-    bool batch_writes;   /* XDESK_VA_BATCH_WRITE: one dma-buf write section per frame */
  
      bool encoder;
      uint32_t encode_bitrate;
@@ -394,7 +394,7 @@ index 912485e..b23bcf1 100644
          struct tva_av1_picture *current =
              &frame->pictures[frame->picture_count];
          memset(current, 0, sizeof(*current));
--        const bool raw = tva_option_enabled("XDESX_AV1_PACKET") &&
+-        const bool raw = tva_option_enabled("XDESK_AV1_PACKET") &&
 -                         tva_av1_inline_show_existing() && !tva_av1_output_hidden();
 -        if (raw) {
 -            current->original_size = tva_av1_copy_frame(c, av1, key_frame,
@@ -435,7 +435,7 @@ index 912485e..b23bcf1 100644
      tva_dbg_seq++;
      if (!encoder) {
          TVA_TRACE("session create codec=%d %dx%d", codec_id, templat->width, templat->height);
--        c->batch_writes = tva_option_enabled("XDESX_VA_BATCH_WRITE");
+-        c->batch_writes = tva_option_enabled("XDESK_VA_BATCH_WRITE");
          c->sess = tva_session_create(&cfg, &err);
          if (!c->sess) {
              debug_printf("tva: session create failed: %s\n",

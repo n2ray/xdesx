@@ -19,7 +19,7 @@ index 6f3c4ae..20587bf 100644
  #include "util/u_debug.h"
  #include "util/u_memory.h"
  #include "util/u_video.h"
-+#include "util/xdesx_ahb.h"
++#include "util/xdesk_ahb.h"
  #include "vl/vl_video_buffer.h"
  #include "vl/vl_compositor_proc.h"
  #include "vl/vl_winsys.h"
@@ -30,7 +30,7 @@ index 6f3c4ae..20587bf 100644
 +
 +/* ----------------------------------------- AHardwareBuffer output surfaces
 + *
-+ * Chrome on xdesx's X server asks the decoder for VA_RT_FORMAT_RGB32 surfaces and lets the driver's VideoProc fill
++ * Chrome on XDesk's X server asks the decoder for VA_RT_FORMAT_RGB32 surfaces and lets the driver's VideoProc fill
 + * them from NV12 (linux/hwvideo/README.md, "Where a decoded frame stops being zero-copy"), then exports each one as a
 + * dma-buf over DRI3 and samples it with glXBindTexImageEXT.  On the vendor Vulkan driver zink cannot import that
 + * dma-buf: the Qualcomm ICD has no VK_EXT_external_memory_dma_buf.  It does import AHardwareBuffers - measured on the
@@ -43,7 +43,7 @@ index 6f3c4ae..20587bf 100644
 + *             client both need (the VideoProc renders into it through KGSL, which does not consult the usage word);
 + *   import    fd[0] into the bridge's own freedreno/KGSL screen, exactly as the dma-heap buffer was imported, so
 + *             every existing copy/export/render path works unchanged;
-+ *   register  (st_dev, st_ino) of that fd -> the AHardwareBuffer in the session's fd table (util/xdesx_ahb.h, the
++ *   register  (st_dev, st_ino) of that fd -> the AHardwareBuffer in the session's fd table (util/xdesk_ahb.h, the
 + *             same libgallium), which is how the client's zink learns that this fd can be imported after all.
 + *
 + * The export does not change: KGSL hands back a dup of the same dma-buf (kgsl_bo_dmabuf), so the fd Chrome gets over
@@ -100,11 +100,11 @@ index 6f3c4ae..20587bf 100644
 +    return wsi && !strcmp(wsi, "1") && linker && *linker;
 +}
 +
-+/* Vendor session, or a test that says so: XDESX_VA_AHB=0/1 overrides what the frames are, not what the GL imports. */
++/* Vendor session, or a test that says so: XDESK_VA_AHB=0/1 overrides what the frames are, not what the GL imports. */
 +static bool
 +tva_ahb_output_enabled(void)
 +{
-+    const char *force = getenv("XDESX_VA_AHB");
++    const char *force = getenv("XDESK_VA_AHB");
 +    if (force && *force)
 +        return !(strcmp(force, "0") == 0 || strcmp(force, "false") == 0 ||
 +                 strcmp(force, "off") == 0);
@@ -184,7 +184,7 @@ index 6f3c4ae..20587bf 100644
 +        /* Not ours: nothing to release, and the caller may have replaced destroy itself. */
 +        return;
 +    }
-+    xdesx_ahb_forget(entry.ahb);
++    xdesk_ahb_forget(entry.ahb);
 +    if (api)
 +        api->release(entry.ahb);
 +    entry.chain_destroy(buffer);
@@ -199,7 +199,7 @@ index 6f3c4ae..20587bf 100644
 +    struct pipe_resource res_templ;
 +    struct pipe_resource *resources[VL_NUM_COMPONENTS] = {0};
 +    struct tva_hal_desc hal;
-+    struct xdesx_ahb_desc desc;
++    struct xdesk_ahb_desc desc;
 +    struct winsys_handle whandle, check;
 +    const struct tva_native_handle *handle;
 +    unsigned hal_format, stride;
@@ -295,7 +295,7 @@ index 6f3c4ae..20587bf 100644
 +    desc.stride[0] = stride;
 +    desc.offset[0] = 0;
 +    desc.pixel_stride[0] = 4;
-+    if (xdesx_ahb_register(handle->data[0], &desc, ahb) != 0)
++    if (xdesk_ahb_register(handle->data[0], &desc, ahb) != 0)
 +        fprintf(stderr, "tva: the fd -> AHardwareBuffer table is full: this frame will not be importable\n");
 +
 +    /* The contract the consumer relies on: the fd the client gets back is the AHardwareBuffer's own dma-buf, because
@@ -313,7 +313,7 @@ index 6f3c4ae..20587bf 100644
 +        if (fstat(handle->data[0], &ahb_stat) != 0 || fstat(check.handle, &exported_stat) != 0 ||
 +            ahb_stat.st_dev != exported_stat.st_dev || ahb_stat.st_ino != exported_stat.st_ino) {
 +            static bool said;
-+            xdesx_ahb_register(check.handle, &desc, ahb);
++            xdesk_ahb_register(check.handle, &desc, ahb);
 +            if (!said) {
 +                said = true;
 +                fprintf(stderr, "tva: the resource's dma-buf is not the AHardwareBuffer's fd for this AHB "
@@ -325,7 +325,7 @@ index 6f3c4ae..20587bf 100644
 +
 +    struct pipe_video_buffer *buffer = vl_video_buffer_create_ex2(context, &bridge_templ, resources);
 +    if (!buffer) {
-+        xdesx_ahb_forget(ahb);
++        xdesk_ahb_forget(ahb);
 +        api->release(ahb);
 +        return NULL;
 +    }

@@ -6,7 +6,7 @@ index ca8fd152..f6f99407 100644
  }
  #endif //VK_USE_PLATFORM_XCB_KHR
 
-+#include "xdesx_probe.inc"
++#include "xdesk_probe.inc"
 +
  void
  kopper_allocate_textures(struct dri_context *ctx,
@@ -44,11 +44,11 @@ index ca8fd152..f6f99407 100644
     drawable->info.initial_swap_interval = interval;
     /* can't set swap interval on non-windows */
     if (!drawable->window_valid)
-diff --git a/src/gallium/frontends/dri/xdesx_probe.inc b/src/gallium/frontends/dri/xdesx_probe.inc
+diff --git a/src/gallium/frontends/dri/xdesk_probe.inc b/src/gallium/frontends/dri/xdesk_probe.inc
 new file mode 100644
 index 00000000..229504ac
 --- /dev/null
-+++ b/src/gallium/frontends/dri/xdesx_probe.inc
++++ b/src/gallium/frontends/dri/xdesk_probe.inc
 @@ -0,0 +1,124 @@
 +/* Diagnostic for a single GLX window in a disposable process. No production
 + * configuration enables this path. The test parent passes a connected fd. */
@@ -68,7 +68,7 @@ index 00000000..229504ac
 +
 +static bool probe_enabled(struct dri_drawable *d) {
 +   return d->is_window && d->info.bos.sType == VK_STRUCTURE_TYPE_XCB_SURFACE_CREATE_INFO_KHR &&
-+          getenv("XDESX_DIAG_PRESENT_FD");
++          getenv("XDESK_DIAG_PRESENT_FD");
 +}
 +static int probe_fd_msg(void *data, size_t len, int fd, bool input) {
 +   struct iovec io = {data,len};
@@ -97,7 +97,7 @@ index 00000000..229504ac
 +static void probe_allocate(struct dri_drawable *d,const enum st_attachment_type *statts,unsigned count) {
 +   struct pipe_screen *s=d->screen->base.screen;
 +   if(!probe.owner) {
-+      probe.owner=d;probe.fd=atoi(getenv("XDESX_DIAG_PRESENT_FD"));probe.copy=atoi(getenv("XDESX_DIAG_COPY"));
++      probe.owner=d;probe.fd=atoi(getenv("XDESK_DIAG_PRESENT_FD"));probe.copy=atoi(getenv("XDESK_DIAG_COPY"));
 +      VkXcbSurfaceCreateInfoKHR *x=(void*)&d->info.bos;
 +      xcb_get_geometry_reply_t *geom=xcb_get_geometry_reply(x->connection,xcb_get_geometry(x->connection,x->window),NULL);
 +      PROBE_REQUIRE(geom);unsigned actualw=geom->width,actualh=geom->height;free(geom);

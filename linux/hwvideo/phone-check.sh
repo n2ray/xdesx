@@ -14,8 +14,8 @@
 #      the dropped frames come from (linux/hwvideo/hwvideo-debug.sh names the call).
 #
 #      d) also asks whether ANGLE's Qualcomm fragment-output path is off, which is the session's
-#      ANGLE_FEATURE_OVERRIDES_DISABLED=explicitFragmentLocations (xdesx-session; zink-drirc-chromium.patch is gone):
-#      ANGLE reads GL_VENDOR, finds no vendor it knows, falls back to the PCI vendor id 0x5143 (xdesx's identity for
+#      ANGLE_FEATURE_OVERRIDES_DISABLED=explicitFragmentLocations (xdesk-session; zink-drirc-chromium.patch is gone):
+#      ANGLE reads GL_VENDOR, finds no vendor it knows, falls back to the PCI vendor id 0x5143 (XDesk's identity for
 #      Chrome's VA-API scan), turns on explicitFragmentLocations and writes Skia's dual-source shader as two outputs at
 #      location 0 - a link error that kills the GPU process (exit_code=8704, "overlapping component ...
 #      _usk_FragColor and _ufsSecondaryColorOut"). The check reads that line out of Chrome's own log, and asks Mesa
@@ -37,7 +37,7 @@ here=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 clip=$HOME/cbt/v.mp4
 page=file://$HOME/cbt/t.html#video
 display=${DISPLAY:-}
-work=$(mktemp -d "${TMPDIR:-/tmp}/xdesx-phone-check.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/xdesk-phone-check.XXXXXX")
 profiles=()
 pids=()
 groups=()
@@ -53,7 +53,7 @@ warn() { echo "${yellow}NOTE${plain} $*"; }
 manual() { echo "MANUAL $*"; }
 # A question this check could not ask (a missing tool, a missing file): a NOTE by hand, a FAIL in the gate, because a
 # check that skipped its own assertion has proved nothing.
-unmet() { if [ "${XDESX_CHECK_GATE:-0}" = 1 ]; then fail "$*"; else warn "$*"; fi; }
+unmet() { if [ "${XDESK_CHECK_GATE:-0}" = 1 ]; then fail "$*"; else warn "$*"; fi; }
 need() { command -v "$1" >/dev/null 2>&1 && return 0; unmet "$2"; return 1; }
 evidence() { sed -e 's/^/     /' "$@"; }
 
@@ -92,7 +92,7 @@ cleanup() {
         [ -n "$group" ] && kill -KILL -- "-$group" 2>/dev/null
     done
     # Anything of ours that outlived both: the temporary directories name them (mpv, a browser that ignored the signal)
-    for pid in $(pgrep -f 'xdesx-phone-check\.' 2>/dev/null); do
+    for pid in $(pgrep -f 'xdesk-phone-check\.' 2>/dev/null); do
         kill -KILL "$pid" 2>/dev/null
     done
     if [ ${#profiles[@]} -gt 0 ]; then rm -rf "${profiles[@]}"; fi
@@ -105,7 +105,7 @@ trap cleanup EXIT INT TERM
 
 [ -n "$display" ] || unmet "DISPLAY is not set: run this in the desktop's terminal, not from SSH"
 
-echo "xdesx phone check - DISPLAY=${display:-(unset)}, session=$( [ "$vendor_session" -eq 1 ] && echo "vendor (XDESX_VENDOR_VULKAN=1)" || echo "plain" )"
+echo "XDesk phone check - DISPLAY=${display:-(unset)}, session=$( [ "$vendor_session" -eq 1 ] && echo "vendor (XDESX_VENDOR_VULKAN=1)" || echo "plain" )"
 
 # a) The GPU behind an X client's rendering.
 echo
@@ -113,7 +113,7 @@ echo "a) EGL renderer on X11"
 egl_log=$work/egl.log
 ran=""
 renderer=""
-# The EGL paths a program without xdesx's env takes are the ones that matter here: eglinfo asks EGL for its device,
+# The EGL paths a program without XDesk's env takes are the ones that matter here: eglinfo asks EGL for its device,
 # es2_info the same for GLES, glxinfo only GLX (install mesa-utils-extra for the first two).
 for program in "eglinfo -B -p x11" "es2_info" "glxinfo -B"; do
     command -v "${program%% *}" >/dev/null || continue
@@ -213,7 +213,7 @@ except OSError:
 print("DRI3Open -> fd %d -> %s" % (fds[0], where))
 PY
 if ! command -v python3 >/dev/null; then
-    unmet "python3 is missing (xdesx-core installs it): DRI3Open not tested"
+    unmet "python3 is missing (xdesk-core installs it): DRI3Open not tested"
 elif timeout 20 python3 "$work/dri3open.py" >"$open_log" 2>&1; then
     pass "b) $(head -1 "$open_log")"
 else
@@ -242,7 +242,7 @@ else
             if [ "$vendor_session" -eq 1 ]; then
                 # mpv's zero-copy is EGL_EXT_image_dma_buf_import per plane, and the vendor ICD has no dma-buf import at
                 # all - which is why the bridge hands it two AHardwareBuffers, one per plane (README, "Design A,
-                # phase 2"). The Mesa that does it is the system's (xdesx-gpu installed it); a fallback means its zink
+                # phase 2"). The Mesa that does it is the system's (xdesk-gpu installed it); a fallback means its zink
                 # refused the AHB import, and the log line below says so.
                 warn "c) mpv fell back to software decoding: $(grep -iE 'software decoding|falling back' "$mpv_log" | head -1)"
                 warn "   a vendor session can only import an AHardwareBuffer; the NV12 planes are two of them (phase 2)."
@@ -292,9 +292,9 @@ chrome_run() {  # $1 log, extra arguments after it; prints the CPU percentage of
     # browser in that same group (--foreground: it does not make one of its own), and is only there for a browser that
     # hung before the window below ended.
     # 20 s of page: 5 s for the browser to start and load, then a 15 s window in which CPU time and frames are counted.
-    # XDESX_AHB_DEBUG=1 only adds lines to the log (the fd -> AHardwareBuffer table, and zink's lookups in it), which
+    # XDESK_AHB_DEBUG=1 only adds lines to the log (the fd -> AHardwareBuffer table, and zink's lookups in it), which
     # is how the run below says which route the frames took; it changes no behaviour.
-    setsid sh -c 'echo $$ >"$1"; shift; exec timeout --foreground --kill-after=5 60 "$@"' sh "$pidfile" env XDESX_AHB_DEBUG=1 \
+    setsid sh -c 'echo $$ >"$1"; shift; exec timeout --foreground --kill-after=5 60 "$@"' sh "$pidfile" env XDESK_AHB_DEBUG=1 \
         "$chrome" --user-data-dir="$profile" --no-first-run --no-default-browser-check --no-sandbox \
         --disable-extensions --disable-sync --disable-background-networking --disable-component-update \
         --autoplay-policy=no-user-gesture-required --enable-logging=stderr --log-level=0 \
@@ -333,7 +333,7 @@ chrome_left() {
 hwdec_lines() { grep -oE 'HWDEC [A-Za-z0-9._-]+ (true|false)' "$1" | sort -u; }
 video_line() { grep -oE 'VIDEO total [0-9]+ dropped [0-9]+' "$1" | tail -1; }
 if [ -z "$chrome" ]; then
-    unmet "no Chrome or Chromium (xdesx-core installs google-chrome-stable): the browser was not asked"
+    unmet "no Chrome or Chromium (xdesk-core installs google-chrome-stable): the browser was not asked"
 else
     echo
     echo "d) $chrome, plain, 20 s"
@@ -389,13 +389,13 @@ else
     # ANGLE's explicitFragmentLocations writes layout(location = 0) on every fragment output that has no location of
     # its own, so Skia's dual-source blend shader reaches Mesa as two outputs at location 0 index 0 and fails to link
     # ("overlapping component is assigned to fragment shader outputs"). ANGLE turns that workaround on when it
-    # classifies the GPU as Qualcomm's own driver - here it does, from the PCI identity xdesx presents - so the session
-    # turns the one feature off for every Chromium process (xdesx-session, ANGLE_FEATURE_OVERRIDES_DISABLED). This log
+    # classifies the GPU as Qualcomm's own driver - here it does, from the PCI identity XDesk presents - so the session
+    # turns the one feature off for every Chromium process (xdesk-session, ANGLE_FEATURE_OVERRIDES_DISABLED). This log
     # is the evidence, whether or not this run happened to draw a blend: Mesa's linker line appears in it the moment
     # such a program is linked.
     overlaps=$(grep -c 'overlapping component is assigned to fragment shader outputs' "$log" 2>/dev/null)
     if [ "${overlaps:-0}" -gt 0 ]; then
-        fail "d) ANGLE's Qualcomm fragment-output path is on: $overlaps link error(s), each of which kills the GPU process. The session must export ANGLE_FEATURE_OVERRIDES_DISABLED=explicitFragmentLocations (xdesx-session; this run has \"${ANGLE_FEATURE_OVERRIDES_DISABLED:-nothing}\")"
+        fail "d) ANGLE's Qualcomm fragment-output path is on: $overlaps link error(s), each of which kills the GPU process. The session must export ANGLE_FEATURE_OVERRIDES_DISABLED=explicitFragmentLocations (xdesk-session; this run has \"${ANGLE_FEATURE_OVERRIDES_DISABLED:-nothing}\")"
         grep -m1 'overlapping component' "$log" | sed -e 's/^/     /'
     else
         echo "   ANGLE's Qualcomm fragment-output path: off (no 'overlapping component' link error in this run)"
@@ -433,10 +433,10 @@ else
     # Which route the frame took to become a texture. In a vendor session the bridge allocates each surface as an
     # AHardwareBuffer and registers its dma-buf in libgallium's fd table, which is what zink imports; a plain session
     # keeps the dma-heap buffer and zink imports that. Registered once per surface, not per frame.
-    surfaces=$(grep -oE 'xdesx-ahb: register .* ino=[0-9]+' "$log" 2>/dev/null | grep -oE 'ino=[0-9]+' | sort -u | wc -l)
+    surfaces=$(grep -oE 'xdesk-ahb: register .* ino=[0-9]+' "$log" 2>/dev/null | grep -oE 'ino=[0-9]+' | sort -u | wc -l)
     if [ "$vendor_session" -eq 1 ]; then
-        if [ "${XDESX_VA_AHB:-1}" = 0 ]; then
-            warn "d) XDESX_VA_AHB=0: the frames are dma-heap buffers on a driver that cannot import one - this run prices"
+        if [ "${XDESK_VA_AHB:-1}" = 0 ]; then
+            warn "d) XDESK_VA_AHB=0: the frames are dma-heap buffers on a driver that cannot import one - this run prices"
             warn "   that failure, it does not say whether the AHardwareBuffer route works"
         elif [ "$surfaces" -gt 0 ]; then
             echo "   frames: $surfaces AHardwareBuffer surface(s), registered by the bridge and imported by zink"

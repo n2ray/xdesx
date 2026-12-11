@@ -854,7 +854,7 @@ def synthetic_frame(width, height, why=None):
     if not hasattr(os, "memfd_create"):
         return None
     try:
-        fd = os.memfd_create("xdesx-import-probe", 0)
+        fd = os.memfd_create("xdesk-import-probe", 0)
     except OSError:
         return None
     pitch = width * 4
