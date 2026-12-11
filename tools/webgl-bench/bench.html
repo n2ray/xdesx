@@ -1,0 +1,366 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>r109</title>
+<!--
+  The round-109 WebGL benchmark: one fixed heavy scene, four phases, no network, no assets.
+
+  Why four phases
+  ---------------
+  A WebGL frame costs two different things: the driver's work for the scene, and the *frame path* -
+  whatever the browser does to get the finished frame to the X server (share it, copy it, read it
+  back, wait for it).  A single fps number cannot tell those apart, so this page measures them:
+
+    fb     the same 20000-instance draw into an offscreen 1920x1080 framebuffer, so the canvas does
+           not change and the compositor has nothing new to take: the browser's own GPU time
+    scene  the same draw on the canvas, 1920x1080: GPU time plus the handoff of a full frame
+    small  the same draw on the canvas into a 480x270 buffer, same window: the same draw calls and
+           CPU work with ~16x fewer fragments, so the handoff without the GPU
+    clear  the canvas cleared, nothing drawn, 1920x1080: nothing but the frame path
+
+  With ms = 1000 / fps:
+    gpu_ms       ~ ms(fb)                      the driver, inside the browser, no handoff
+    path_ms      ~ ms(clear)                   every frame's fixed cost whatever is drawn
+    handoff_ms   ~ ms(scene) - ms(fb)          what a full canvas costs beyond the GPU
+    and ms(small) separates the fixed cost from anything that scales with the canvas.
+
+  Determinism: instance data from a fixed seed, animation driven by the frame index (never the
+  clock), the drawing buffer fixed per phase whatever the window is, and constant draw calls and
+  instance count.  The window is whatever the desk script makes it (2560x1600 on the external
+  monitor); its inner size is reported, so a run that was not the intended size is visible.
+
+  Reporting: document.title (xprop), console.log (Chrome --enable-logging=stderr, Firefox console),
+  and a beacon GET to the local logger (?run=...&ev=...) - an image load, so no CORS and no fetch.
+-->
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #c { display: block; width: 100vw; height: 100vh; }
+  #o { position: fixed; left: 8px; top: 8px; margin: 0; color: #0f0; font: 14px monospace; z-index: 9; }
+</style>
+<canvas id="c"></canvas>
+<pre id="o"></pre>
+<script>
+(function () {
+  "use strict";
+
+  var INSTANCES = 20000;      // the Aquarium's fish count
+  var PHASE_MS = 8000;        // per phase, after its first frames
+  var SKIP_FRAMES = 30;       // per phase, so a buffer reallocation is not measured
+  var LOG = "http://127.0.0.1:8791/log";
+  var RUN = (location.hash.match(/run=([A-Za-z0-9_.-]+)/) || [])[1] || "run";
+
+  // mode: "fbo" draws offscreen, "canvas" draws on the canvas, "none" only clears
+  var PHASES = [
+    { name: "fb",    w: 1920, h: 1080, n: INSTANCES, mode: "fbo" },
+    { name: "scene", w: 1920, h: 1080, n: INSTANCES, mode: "canvas" },
+    { name: "small", w: 480,  h: 270,  n: INSTANCES, mode: "canvas" },
+    { name: "clear", w: 1920, h: 1080, n: 0,         mode: "none" }
+  ];
+
+  var canvas = document.getElementById("c");
+  var out = document.getElementById("o");
+
+  function say(text) { out.textContent = text; console.log(text); }
+
+  function beacon(params) {
+    var q = [];
+    for (var k in params) if (Object.prototype.hasOwnProperty.call(params, k)) q.push(k + "=" + encodeURIComponent(params[k]));
+    new Image().src = LOG + "?run=" + encodeURIComponent(RUN) + "&" + q.join("&");
+  }
+
+  var gl = canvas.getContext("webgl2", {
+    alpha: false, antialias: false, depth: false, stencil: false,
+    preserveDrawingBuffer: false, powerPreference: "high-performance"
+  });
+  var isGL2 = !!gl;
+  if (!gl) gl = canvas.getContext("webgl", { alpha: false, antialias: false, depth: false });
+  if (!gl) { document.title = "r109 FAIL no WebGL"; beacon({ ev: "fail", why: "no WebGL" }); say("r109 FAIL no WebGL"); return; }
+
+  // ---- instance data: a fixed seed, so every run draws the same fish ------------------------
+  var stride = 8; // offset.xy, scale, phase, tint.rgba
+  var data = new Float32Array(INSTANCES * stride);
+  var seed = 12345 >>> 0;
+  function rand() { seed = (seed * 1103515245 + 12345) >>> 0; return ((seed >>> 8) & 0xffff) / 65535; }
+  for (var i = 0; i < INSTANCES; i++) {
+    var a = rand(), b = rand(), c = rand();
+    data[i * stride + 0] = a * 2 - 1;
+    data[i * stride + 1] = b * 2 - 1;
+    data[i * stride + 2] = 0.018 + c * 0.008;  // ~40 px quads: 20000 of them is ~35 M fragments a
+                                               // frame, ~9 ms at this GPU's measured 4 Gpx/s
+    data[i * stride + 3] = a * 6.2831;
+    data[i * stride + 4] = 0.2 + 0.8 * a;
+    data[i * stride + 5] = 0.2 + 0.8 * b;
+    data[i * stride + 6] = 0.2 + 0.8 * c;
+    data[i * stride + 7] = 1;
+  }
+
+  var VS2 = ["#version 300 es",
+    "layout(location=0) in vec2 corner;",
+    "layout(location=1) in vec2 offset;",
+    "layout(location=2) in vec2 scaleAndPhase;",
+    "layout(location=3) in vec4 tint;",
+    "uniform float frame;",
+    "out vec2 uv; out vec4 color; out float phase;",
+    "void main() {",
+    "  phase = scaleAndPhase.y;",
+    "  vec2 wobble = 0.02 * vec2(sin(frame * 0.05 + phase), cos(frame * 0.04 + phase));",
+    "  vec2 p = offset + wobble + corner * scaleAndPhase.x;",
+    "  uv = corner * 0.5 + 0.5; color = tint;",
+    "  gl_Position = vec4(p, 0.0, 1.0);",
+    "}"].join("\n");
+  var FS2 = ["#version 300 es",
+    "precision highp float;",
+    "in vec2 uv; in vec4 color; in float phase;",
+    "out vec4 frag;",
+    "void main() {",
+    "  vec2 q = uv * 6.0 + phase;",
+    "  float n = 0.0;",
+    "  for (int i = 0; i < 8; i++) {",
+    "    q = vec2(q.x * q.x - q.y * q.y, 2.0 * q.x * q.y) * 0.62 + vec2(0.13, 0.07);",
+    "    n += 0.125 * sin(q.x * 3.0 + q.y);",
+    "  }",
+    "  float body = smoothstep(0.95, 0.35, length(uv - 0.5));",
+    "  frag = vec4(color.rgb * (0.55 + 0.45 * abs(n)) * body, 1.0);",
+    "}"].join("\n");
+  var VS1 = ["attribute vec2 corner; attribute vec2 offset; attribute vec2 scaleAndPhase; attribute vec4 tint;",
+    "uniform float frame; varying vec2 uv; varying vec4 color; varying float phase;",
+    "void main() {",
+    "  phase = scaleAndPhase.y;",
+    "  vec2 wobble = 0.02 * vec2(sin(frame * 0.05 + phase), cos(frame * 0.04 + phase));",
+    "  vec2 p = offset + wobble + corner * scaleAndPhase.x;",
+    "  uv = corner * 0.5 + 0.5; color = tint;",
+    "  gl_Position = vec4(p, 0.0, 1.0);",
+    "}"].join("\n");
+  var FS1 = ["precision highp float;",
+    "varying vec2 uv; varying vec4 color; varying float phase;",
+    "void main() {",
+    "  vec2 q = uv * 6.0 + phase;",
+    "  float n = 0.0;",
+    "  for (int i = 0; i < 8; i++) {",
+    "    q = vec2(q.x * q.x - q.y * q.y, 2.0 * q.x * q.y) * 0.62 + vec2(0.13, 0.07);",
+    "    n += 0.125 * sin(q.x * 3.0 + q.y);",
+    "  }",
+    "  float body = smoothstep(0.95, 0.35, length(uv - 0.5));",
+    "  gl_FragColor = vec4(color.rgb * (0.55 + 0.45 * abs(n)) * body, 1.0);",
+    "}"].join("\n");
+
+  function shader(kind, src) {
+    var s = gl.createShader(kind);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error("shader: " + gl.getShaderInfoLog(s));
+    return s;
+  }
+
+  var prog;
+  try {
+    prog = gl.createProgram();
+    gl.attachShader(prog, shader(gl.VERTEX_SHADER, isGL2 ? VS2 : VS1));
+    gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, isGL2 ? FS2 : FS1));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error("link: " + gl.getProgramInfoLog(prog));
+  } catch (e) {
+    document.title = "r109 FAIL shader";
+    beacon({ ev: "fail", why: String(e.message || e) });
+    say("r109 FAIL " + (e.message || e));
+    return;
+  }
+  gl.useProgram(prog);
+
+  var cornerBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+
+  var instBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+
+  var angleExt = isGL2 ? null : gl.getExtension("ANGLE_instanced_arrays");
+  function divisor(loc) {
+    if (isGL2) gl.vertexAttribDivisor(loc, 1);
+    else if (angleExt) angleExt.vertexAttribDivisorANGLE(loc, 1);
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 2, gl.FLOAT, false, stride * 4, 0);
+  gl.enableVertexAttribArray(2);
+  gl.vertexAttribPointer(2, 2, gl.FLOAT, false, stride * 4, 8);
+  gl.enableVertexAttribArray(3);
+  gl.vertexAttribPointer(3, 4, gl.FLOAT, false, stride * 4, 16);
+  divisor(1); divisor(2); divisor(3);
+
+  gl.disable(gl.DEPTH_TEST);
+  gl.disable(gl.BLEND);
+  gl.clearColor(0, 0, 0, 1);
+
+  // The offscreen target: a plain texture and framebuffer, no presentation of its contents.
+  var fbo = null, fboTex = null;
+  function offscreen(w, h) {
+    if (fboTex) gl.deleteTexture(fboTex);
+    if (fbo) gl.deleteFramebuffer(fbo);
+    fboTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, fboTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fboTex, 0);
+    var ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return ok;
+  }
+
+  var uFrame = gl.getUniformLocation(prog, "frame");
+  function draw(n) {
+    if (n <= 0) return;
+    if (isGL2) gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
+    else if (angleExt) angleExt.drawArraysInstancedANGLE(gl.TRIANGLE_STRIP, 0, 4, n);
+    else gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  var dbg = gl.getExtension("WEBGL_debug_renderer_info");
+  var glInfo = {
+    vendor: dbg ? gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR),
+    renderer: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
+    version: gl.getParameter(gl.VERSION),
+    api: isGL2 ? "webgl2" : "webgl1"
+  };
+  var winInfo = "window=" + window.innerWidth + "x" + window.innerHeight +
+                " dpr=" + (window.devicePixelRatio || 1);
+
+  beacon({ ev: "start", ua: navigator.userAgent, instances: INSTANCES,
+           win: window.innerWidth + "x" + window.innerHeight,
+           glv: glInfo.vendor, glr: glInfo.renderer, api: glInfo.api });
+
+  // ---- the phases --------------------------------------------------------------------------
+  var phase = -1, frames = 0, phaseStart = 0, lastTs = 0, deltas = [], results = {}, started = 0, fboOk = true;
+
+  function setPhase(index) {
+    phase = index;
+    var p = PHASES[phase];
+    if (p.mode === "fbo") {
+      fboOk = offscreen(p.w, p.h);
+      canvas.width = p.w;
+      canvas.height = p.h;
+    } else {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      canvas.width = p.w;
+      canvas.height = p.h;
+    }
+    gl.viewport(0, 0, p.w, p.h);
+    deltas = [];
+    phaseStart = 0;
+    lastTs = 0;
+  }
+
+  function percentile(sorted, p) {
+    if (!sorted.length) return 0;
+    var i = Math.min(sorted.length - 1, Math.max(0, Math.round((p / 100) * (sorted.length - 1))));
+    return sorted[i];
+  }
+
+  function endPhase() {
+    var sorted = deltas.slice().sort(function (x, y) { return x - y; });
+    var sum = 0;
+    for (var k = 0; k < deltas.length; k++) sum += deltas[k];
+    var p = PHASES[phase];
+    var fps = deltas.length ? deltas.length / (sum / 1000) : 0;
+    var r = {
+      name: p.name, buf: p.w + "x" + p.h, mode: p.mode, n: p.n, frames: deltas.length,
+      fps: fps.toFixed(2), ms: (deltas.length ? sum / deltas.length : 0).toFixed(2),
+      p50: percentile(sorted, 50).toFixed(2), p95: percentile(sorted, 95).toFixed(2)
+    };
+    results[p.name] = r;
+    beacon({ ev: "phase", phase: r.name, fps: r.fps, ms: r.ms, p50: r.p50, p95: r.p95,
+             frames: r.frames, buf: r.buf, mode: r.mode });
+    if (phase + 1 < PHASES.length) {
+      setPhase(phase + 1);
+      requestAnimationFrame(tick);
+    } else {
+      done();
+    }
+  }
+
+  function done() {
+    function ms(name) { return results[name] ? parseFloat(results[name].ms) : 0; }
+    var gpu = ms("fb"), scene = ms("scene"), small = ms("small"), path = ms("clear");
+    var all = {
+      ev: "done",
+      fb: results.fb ? results.fb.fps : "", fb_ms: gpu.toFixed(2),
+      scene: results.scene ? results.scene.fps : "", scene_ms: scene.toFixed(2),
+      small: results.small ? results.small.fps : "", small_ms: small.toFixed(2),
+      clear: results.clear ? results.clear.fps : "", clear_ms: path.toFixed(2),
+      path_ms: path.toFixed(2),
+      gpu_ms: gpu.toFixed(2),
+      handoff_ms: Math.max(0, scene - gpu).toFixed(2),
+      win: window.innerWidth + "x" + window.innerHeight,
+      glv: glInfo.vendor, glr: glInfo.renderer, api: glInfo.api, fbo: fboOk ? 1 : 0
+    };
+    var line = "r109 " + RUN + " | fb " + all.fb + " fps (" + all.fb_ms + " ms) | scene " + all.scene +
+               " fps (" + all.scene_ms + " ms) | small " + all.small + " fps (" + all.small_ms +
+               " ms) | clear " + all.clear + " fps (" + all.clear_ms + " ms) || gpu~" + all.gpu_ms +
+               " ms handoff~" + all.handoff_ms + " ms path~" + all.path_ms + " ms";
+    document.title = "r109 " + RUN + " DONE gpu=" + all.gpu_ms + " handoff=" + all.handoff_ms + " path=" + all.path_ms;
+    say(line + "\n" + winInfo + "\n" + glInfo.renderer);
+    beacon(all);
+    try {
+      var pre = document.createElement("pre");
+      pre.style.cssText = "position:fixed;left:0;bottom:0;color:#000;background:#0f0;font:12px monospace;z-index:9;margin:0";
+      pre.textContent = line;
+      document.body.appendChild(pre);
+    } catch (e) { /* presentation only */ }
+  }
+
+  function tick(ts) {
+    if (!started) { started = ts; setPhase(0); }
+    if (phase < 0) return;
+    if (!phaseStart) phaseStart = ts;
+    if (!lastTs) lastTs = ts;
+    var dt = ts - lastTs;
+    lastTs = ts;
+
+    var p = PHASES[phase];
+    if (p.mode === "fbo") {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fboOk ? fbo : null);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.uniform1f(uFrame, frames);
+      draw(p.n);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    } else if (p.mode === "canvas") {
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.uniform1f(uFrame, frames);
+      draw(p.n);
+    } else {
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
+    frames++;
+
+    var inPhase = ts - phaseStart;
+    if (inPhase > 200 && frames > SKIP_FRAMES && dt > 0 && dt < 2000) deltas.push(dt);
+
+    if (inPhase >= PHASE_MS) { endPhase(); return; }
+
+    if (frames % 30 === 0) {
+      var mean = 0;
+      for (var k = 0; k < deltas.length; k++) mean += deltas[k];
+      mean = deltas.length ? mean / deltas.length : 0;
+      var txt = "r109 " + RUN + " [" + p.name + "] fps=" + (mean ? (1000 / mean).toFixed(1) : "?") +
+                " ms=" + mean.toFixed(1) + " n=" + deltas.length;
+      document.title = txt;
+      say(txt + "\n" + winInfo + "\n" + glInfo.renderer);
+    }
+    requestAnimationFrame(tick);
+  }
+
+  requestAnimationFrame(tick);
+
+  canvas.addEventListener("webglcontextlost", function (e) {
+    e.preventDefault();
+    document.title = "r109 FAIL context lost";
+    beacon({ ev: "fail", why: "context lost at frame " + frames });
+  });
+})();
+</script>
