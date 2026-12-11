@@ -434,7 +434,7 @@ run_game() {
             grep -aE 'Presenter: Actual swapchain|Buffer size:|Image count:|Timing:|Present mode:' \
                 "$out/$step.proton.log" | head -8
             echo "=== DXVK's own settings that landed"
-            grep -aE 'Binding model|compiler threads|Unified image layouts|Latency|Unknown option' "$out/$step.proton.log" | head -6
+            grep -aiE 'Binding model|compiler threads|nified image|atency|config' "$out/$step.proton.log" | head -8
             echo "=== Unity's last line"
             tail -2 "$out/$step.Player.log" 2>/dev/null | tr -s ' \r' ' ' | head -2
         } >>"$out/$step.txt" 2>&1
