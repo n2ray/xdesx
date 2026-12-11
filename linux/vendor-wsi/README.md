@@ -949,7 +949,7 @@ the paint probe) and adds only the validation steps:
 | `vvl` | the chain, above: the layer must name a deliberately wrong client on every loader/driver pair |
 | `v_31` | Proton's own DXVK 3.1.1 (the game's two DLLs moved aside), core + synchronization validation |
 | `v_262` | the game's own DXVK 2.6.2, same validation - the control that must stay `ALIVE`; also the step that puts the pair back |
-| `v_turnip` | DXVK 3.1.1 under validation on Turnip (`VK_DRIVER_FILES=~/cbt/r126/turnip/freedreno.json`): what 3.1.1 does wrong that Turnip tolerates is not the vendor driver being unusually strict |
+| `v_turnip` | DXVK 3.1.1 under validation on Turnip - skipped with the reason when Turnip cannot be reached inside the container (see below) |
 | `compare` | what the layer names for 3.1.1 and not for 2.6.2 - VUIDs **and** `SYNC-HAZARD-*`, since synchronization validation names its findings the second way - with the message text, plus the tail of the message file (there are no timestamps, so the last messages are the ones nearest the loss) |
 | `v_31_core` | 3.1.1 with **core only**, not in `all`: if core+sync is too slow to reach the loss, this separates "the layer hid it" from "the layer was heavy" |
 | `all` | `facts`, `vvl`, `v_31`, `v_turnip`, `v_262`, `compare` - about 15 minutes, ~110 s per game run |
@@ -960,6 +960,21 @@ VUIDs: the validation layer is an *explicit* layer, so the loader puts it above 
 and the parameters DXVK passes, but not the driver calls this layer makes while implementing them (an AHB import, a
 present-fence submit). If a VUID names `vkCreateImage`/`vkQueueSubmit` with our layer's own arguments, that is a
 different question and needs the layer loaded as the first explicit layer.
+
+**Turnip cannot be reached inside the container, and that was measured rather than assumed.** Turnip itself works on
+this guest (`VK_DRIVER_FILES=~/cbt/r126/turnip/freedreno.json` gives `Adreno (TM) 830v1`, api 1.4.363, over SSH), and
+the ICD json can live in the home because the home is shared into the container. But the driver the json names is a
+host library, and pressure-vessel only captures the drivers of the *host's own* ICD directories - it does not read an
+ICD named from `$HOME`. Inside the container the loader says so in one line:
+
+```
+[Vulkan Loader] ERROR: /usr/lib/aarch64-linux-gnu/libvulkan_freedreno.so: cannot open shared object file
+```
+
+So `v_turnip` asks first (a few seconds with the same client) and reports
+`SKIPPED - Mesa's Vulkan driver is not in Steam's container`, instead of spending a game launch to be told "no
+adapter". Making Turnip available in there needs a Mesa Vulkan ICD in `/usr/share/vulkan/icd.d` on the guest, which is
+a package install and out of scope for this stream.
 
 ```sh
 # the desktop's terminal (a vendor session), ~15 min, no prompts; last line: done

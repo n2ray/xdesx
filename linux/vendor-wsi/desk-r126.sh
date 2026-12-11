@@ -350,9 +350,32 @@ v_31_core() {
 # this round is about. Also the step that leaves the game directory as it was found.
 v_262() {
     restore_orig || { result v_262 "STOP - the game's own DLLs are not in $root/orig"; return 0; }
+    # The control only says something if the pair it runs really is the pair the game shipped with.
+    local f h want missing=0
+    for f in d3d11.dll dxgi.dll; do
+        want=$orig_dxgi
+        [ "$f" = d3d11.dll ] && want=$orig_d3d11
+        h=$(sha256 "$game_dir/$f")
+        if [ "$h" != "$want" ]; then
+            log "    the game directory holds $f ${h:-nothing}, not the 2.6.2 pair"
+            missing=1
+        fi
+    done
+    [ "$missing" = 1 ] && { result v_262 "STOP - the game directory is not holding its own DXVK 2.6.2, so this is not a control"; return 0; }
     log "    the game's own DXVK 2.6.2 is back in place"
     WANT_VERSION=2.6.2
     run_validated v_262 "the game's own DXVK 2.6.2, validation core + synchronization (the control)" sync
+}
+
+# Can this ICD be used inside Steam's container at all? The json can live in the home (which the container
+# shares), but the driver it names has to exist in the runtime: pressure-vessel captures the drivers of the
+# host's own ICD directories, not an ICD of ours. Asking costs a few seconds; a game launch costs a minute and
+# would report only "no adapter".
+container_icd_ok() {
+    local icd=$1 rt=$steam_dir/steamapps/common/SteamLinuxRuntime_4-arm64/run
+    [ -x "$rt" ] && [ -n "$icd" ] && [ -x "$check_bin" ] || return 1
+    ( cd "$(dirname "$rt")" && timeout 180 ./run --batch -- env VK_DRIVER_FILES="$icd" "$check_bin" ) 2>&1 |
+        grep -q '^device '
 }
 
 # DXVK 3.1.1 under validation on Turnip: same API usage, a different driver. Needs the session's Turnip ICD
@@ -360,8 +383,14 @@ v_262() {
 # which is how the vendor bundle is captured too.
 v_turnip() {
     turnip_icd || { result v_turnip "STOP - no Turnip ICD on this guest"; return 0; }
-    take_orig || { result v_turnip "STOP - the game directory is not in the state this run expects"; return 0; }
     need_display v_turnip || return 0
+    build_paint || return 0
+    build_check || { result v_turnip "STOP - the client did not build, so Turnip could not be asked"; return 0; }
+    if ! container_icd_ok "$turnip_dir/freedreno.json"; then
+        result v_turnip "SKIPPED - Mesa's Vulkan driver is not in Steam's container ($(sed -n 's/"library_path": *"\([^"]*\)".*/\1/p' "$turnip_dir/freedreno.json") is a host library, and pressure-vessel only captures the drivers of the host's own ICD directories), so DXVK could not run on Turnip there"
+        return 0
+    fi
+    take_orig || { result v_turnip "STOP - the game directory is not in the state this run expects"; return 0; }
     vvl_install || { result v_turnip "STOP - the validation layer is not reachable"; return 0; }
     local d
     d=$(vvl_settings v_turnip sync) || { result v_turnip "STOP - cannot write the layer settings"; return 0; }
@@ -438,7 +467,7 @@ case "${1:-}" in
     v_31)    need_display v_31 && build_paint && v_31 ;;
     v_31_core) need_display v_31_core && build_paint && v_31_core ;;
     v_262)   need_display v_262 && build_paint && v_262 ;;
-    v_turnip) need_display v_turnip && build_paint && v_turnip ;;
+    v_turnip) v_turnip ;;
     compare) v_compare ;;
     ctrl262) need_display ctrl262 && build_paint && take_orig && v_262 ;;
     all)
