@@ -38,6 +38,9 @@
 #      daemon left behind holds the sockets of a /tmp that is cleared under it. The SSH server is the one exception the
 #      design has (its switch in the settings keeps it as the way in without a screen), and the app names its pids in
 #      `sshpids=`, so item i tells that from a leak instead of guessing by name.
+#   j) (--guest only) the system's own names: the desktop's account is xdesx and nothing calls itself xdesk any more, its
+#      home is /home/xdesx with /home/xdesk left as a symlink to it, /etc/hostname says xdesx, and the old repository,
+#      key and profile.d file are gone. This is what the migration from before 1.0.0 has to leave behind.
 set -u
 
 serial=${XDESX_SERIAL:-100.87.29.44:5555}
@@ -592,6 +595,30 @@ else
     else
         fail "i) after the stop the desktop is $(f "$s" state) with desktop=$(f "$s" desktop): the phone is left with a black screen"
     fi
+fi
+
+# j) The system's own names, guest side: the desktop's account, its home, the guest's name, and nothing left of the way
+#    they were called before 1.0.0. A system from before the rename keeps its files while the names change: the account
+#    keeps uid 1000, /home/xdesk stays as a symlink to /home/xdesx (so absolute paths an app wrote resolve), and the old
+#    repository, key and profile.d file are gone.
+if [ "$guest" = 1 ]; then
+    if getent passwd 1000 | grep -q '^xdesx:'; then pass "j) the desktop's account is xdesx (uid 1000)"
+    else fail "j) uid 1000 is $(getent passwd 1000 | cut -d: -f1): the migration did not run (xdesx-update, xdesx-core 38)"; fi
+    getent passwd xdesk >/dev/null 2>&1 && fail "j) a user xdesk is still there beside xdesx: two names, one home"
+    if [ -L /home/xdesk ] && [ "$(readlink /home/xdesk)" = xdesx ]; then
+        pass "j) /home/xdesk is a symlink to /home/xdesx: the paths apps wrote before the rename resolve"
+    else
+        fail "j) /home/xdesk is not a symlink to xdesx: absolute paths from before 1.0.0 do not resolve"
+    fi
+    if [ -d /home/xdesx ] && [ "${HOME:-}" = /home/xdesx ]; then pass "j) the home is /home/xdesx (\$HOME)"
+    else note "j) the home is ${HOME:-none}, not /home/xdesx (this shell was started with another HOME)"; fi
+    if [ "$(head -n 1 /etc/hostname 2>/dev/null)" = xdesx ]; then pass "j) /etc/hostname says xdesx"
+    else fail "j) /etc/hostname says $(head -n 1 /etc/hostname 2>/dev/null): the guest's name is not xdesx"; fi
+    old=$(ls /etc/profile.d/xdesk-pulse.sh /etc/apt/sources.list.d/xdesk.sources /usr/share/keyrings/xdesk-archive.asc 2>/dev/null | tr '\n' ' ')
+    if [ -z "$old" ]; then pass "j) nothing of the old name is left in /etc (repository, key, profile.d)"
+    else fail "j) the old name is still in /etc: $old"; fi
+    if dpkg-query -W xdesk-core >/dev/null 2>&1; then fail "j) xdesk-core is installed beside xdesx-core"
+    else pass "j) the system package is xdesx-core"; fi
 fi
 
 echo
