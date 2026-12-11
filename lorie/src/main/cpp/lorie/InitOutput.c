@@ -1193,6 +1193,15 @@ static int lorieSetPixmapVisitWindow(WindowPtr window, void *data) {
     return WT_DONTWALKCHILDREN;
 }
 
+// The monitor's physical size is the screen's: rrmonitor.c reads it off the output at every query, so the DPI xdpyinfo
+// reports is the one a toolkit reads back off the monitor (the XSETTINGS in panel-dpi.h is the other half).
+static void lorieSyncOutputSize(ScreenPtr pScreen) {
+    RROutputPtr output = RRFirstOutput(pScreen);
+
+    if (output)
+        RROutputSetPhysicalSize(output, pScreen->mmWidth, pScreen->mmHeight);
+}
+
 static Bool lorieRRScreenSetSize(ScreenPtr pScreen, CARD16 width, CARD16 height, unused CARD32 mmWidth, unused CARD32 mmHeight) {
     PixmapPtr oldPixmap, newPixmap;
     BoxRec box = { 0, 0, width, height };
@@ -1210,6 +1219,7 @@ static Bool lorieRRScreenSetSize(ScreenPtr pScreen, CARD16 width, CARD16 height,
     pScreen->root->drawable.height = pvfb->root.height = pScreen->height = height;
     pScreen->mmWidth = ((double) (width)) * 25.4 / monitorResolution;
     pScreen->mmHeight = ((double) (height)) * 25.4 / monitorResolution;
+    lorieSyncOutputSize(pScreen);
 
     oldPixmap = pScreen->GetScreenPixmap(pScreen);
     newPixmap = todGlamorAttivo()   // tod
@@ -1310,6 +1320,14 @@ static Bool lorieRandRInit(ScreenPtr pScreen) {
         || !RROutputSetConnection(output, RR_Connected)
         || !RRCrtcNotify(crtc, mode, 0, 0, RR_Rotate_0, NULL, 1, &output))
         return FALSE;
+
+    // One screen, one output, and RandR reports it as the monitor: with no client-defined monitor, rrmonitor.c makes one
+    // per active crtc, reading the crtc's current mode and the output's physical size at every query - so it follows a
+    // resize and a DPI change with nothing to keep in step here. What it cannot guess is that this one is the primary:
+    // without it GTK4/Qt6 see a monitor that is nobody's, and _NET_WM_FULLSCREEN_MONITORS has no screen 0 to name.
+    pScrPriv->primaryOutput = output;
+    RROutputChanged(output, FALSE);
+    lorieSyncOutputSize(pScreen);
     return TRUE;
 }
 
@@ -1507,6 +1525,7 @@ void lorieConfigureNotify(int width, int height, int framerate, int frameCap, in
         if (!sizeChanges) {
             pScreen->mmWidth = ((double) (pScreen->width)) * 25.4 / monitorResolution;
             pScreen->mmHeight = ((double) (pScreen->height)) * 25.4 / monitorResolution;
+            lorieSyncOutputSize(pScreen);
             // Tells clients and updates the size new connections are given
             RRScreenSizeNotify(pScreen);
         }
