@@ -245,6 +245,7 @@ area devices bash check/devices-check.sh
 area window bash check/window-check.sh
 area corners bash check/corners-check.sh
 area burrow bash check/burrow-check.sh
+area shm bash check/shm-check.sh
 # shellcheck disable=SC2046 # one optional argument
 area audio bash check/audio-check.sh $( [ "$long" = 1 ] && echo --long )
 # The lifecycle's Android side needs adb, which the guest cannot reach: with a phone attached the gate runs the whole
