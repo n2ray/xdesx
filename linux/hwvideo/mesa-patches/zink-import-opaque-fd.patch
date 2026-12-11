@@ -1,5 +1,5 @@
 diff --git a/src/gallium/drivers/zink/zink_resource.c b/src/gallium/drivers/zink/zink_resource.c
-index cb4b60a..4935744 100644
+index cb4b60a..266ba1f 100644
 --- a/src/gallium/drivers/zink/zink_resource.c
 +++ b/src/gallium/drivers/zink/zink_resource.c
 @@ -1154,11 +1154,29 @@ zink_screen_imports_ahb(struct zink_screen *screen)
@@ -106,7 +106,7 @@ index cb4b60a..4935744 100644
 +      if (alloc_info->whandle->offset) {
 +         mesa_loge("ZINK: %s plane at offset %u in its object: an opaque import is whole-object only",
 +                   util_format_name(templ->format), alloc_info->whandle->offset);
-+         return roc_fail_and_free_object;
++         return roc_fail_and_cleanup_object;
 +      }
 +      /* A linear image's row pitch is the driver's to choose and the buffer's to have been allocated at.  The same
 +       * number is the whole contract of this import: a smaller pitch reads every row after the first from the middle of
@@ -119,7 +119,7 @@ index cb4b60a..4935744 100644
 +                   ": an opaque import cannot reconcile the two",
 +                   util_format_name(templ->format), templ->width0, templ->height0, alloc_info->whandle->stride,
 +                   (unsigned)layout.rowPitch);
-+         return roc_fail_and_free_object;
++         return roc_fail_and_cleanup_object;
 +      }
 +      obj->opaque_fd = true;
 +   }
