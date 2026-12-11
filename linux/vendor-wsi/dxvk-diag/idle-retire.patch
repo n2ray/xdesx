@@ -1,0 +1,187 @@
+diff --git a/meson.build b/meson.build
+index 4964301..18a74ea 100644
+--- a/meson.build
++++ b/meson.build
+@@ -210,6 +210,7 @@ dxvk_version = vcs_tag(
+   command: ['git', 'describe', '--dirty=+'],
+   input:  'version.h.in',
+   output: 'version.h',
++  fallback: 'v3.1.1-xdesx-diag',
+ )
+ 
+ conf_data = configuration_data()
+diff --git a/src/dxvk/dxvk_queue.cpp b/src/dxvk/dxvk_queue.cpp
+index e705ed9..5cfa36b 100644
+--- a/src/dxvk/dxvk_queue.cpp
++++ b/src/dxvk/dxvk_queue.cpp
+@@ -1,7 +1,86 @@
++#include <array>
++#include <atomic>
++#include <mutex>
++
++#include "../util/util_env.h"
++#include "../util/util_time.h"
++
+ #include "dxvk_device.h"
+ #include "dxvk_queue.h"
+ 
+ namespace dxvk {
++
++  /**
++   * \brief Round 132 diagnostic
++   *
++   * Every line this build adds to the log is one line, prefixed with "xdesx-diag", with a monotonic
++   * microsecond timestamp and the thread it came from: every submit result, every wait of the finish
++   * thread with the timeline values it waited for, the first time this queue reports a device loss
++   * and from where, and every command list reset. All of the first 5000 lines are written, after
++   * that only failures - and the last few lines are kept anyway, so that what led up to a device
++   * loss is still in the log when the throttle has long closed.
++   *
++   * With DXVK_XDESX_IDLE_RETIRE=1 the finish thread also asks the device itself, not just its
++   * timeline semaphores, whether the work it is about to release has really finished.
++   */
++  namespace {
++
++    constexpr uint64_t XdesxDiagMaxLines    = 5000ull;
++    constexpr uint32_t XdesxDiagHistorySize = 32u;
++
++    std::atomic<uint64_t> s_xdesxDiagLines          = { 0ull };
++    std::atomic<bool>     s_xdesxDiagLostSeen       = { false };
++    std::mutex            s_xdesxDiagHistoryMutex;
++    std::array<std::string, XdesxDiagHistorySize> s_xdesxDiagHistory;
++    uint32_t              s_xdesxDiagHistoryCount   = 0u;
++
++    bool xdesxDiagIdleRetire() {
++      static const bool enabled = [] () {
++        return env::getEnvVar("DXVK_XDESX_IDLE_RETIRE") == "1";
++      } ();
++      return enabled;
++    }
++
++    uint64_t xdesxDiagMicros() {
++      static const auto t0 = high_resolution_clock::now();
++      auto t1 = high_resolution_clock::now();
++      return uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count());
++    }
++
++    void xdesxDiagLog(const std::string& message, bool error) {
++      std::string line = str::format(xdesxDiagMicros(), " tid=", this_thread::get_id(), " ", message);
++
++      {
++        std::lock_guard<std::mutex> lock(s_xdesxDiagHistoryMutex);
++        s_xdesxDiagHistory[s_xdesxDiagHistoryCount % XdesxDiagHistorySize] = line;
++        s_xdesxDiagHistoryCount += 1u;
++      }
++
++      if (s_xdesxDiagLines.fetch_add(1ull) >= XdesxDiagMaxLines && !error)
++        return;
++
++      Logger::info("xdesx-diag " + line);
++    }
++
++    void xdesxDiagDeviceLost(const std::string& where) {
++      if (s_xdesxDiagLostSeen.exchange(true))
++        return;
++
++      xdesxDiagLog(str::format("DEVICE_LOST first reported by ", where), true);
++
++      // The throttle may have closed long before this point; the ring still holds what led here.
++      std::lock_guard<std::mutex> lock(s_xdesxDiagHistoryMutex);
++      uint32_t count = s_xdesxDiagHistoryCount < XdesxDiagHistorySize
++        ? s_xdesxDiagHistoryCount : XdesxDiagHistorySize;
++
++      for (uint32_t i = 0; i < count; i++) {
++        uint32_t index = (s_xdesxDiagHistoryCount - count + i) % XdesxDiagHistorySize;
++        Logger::info(str::format("xdesx-diag pre-lost[", i, "/", count, "] ", s_xdesxDiagHistory[index]));
++      }
++    }
++
++  }
++
+   
+   DxvkSubmissionQueue::DxvkSubmissionQueue(DxvkDevice* device, const DxvkQueueCallback& callback)
+   : m_device        (device),
+@@ -23,6 +102,8 @@ namespace dxvk {
+       throw DxvkError(str::format("Failed to create timeline semaphores: ",
+         vrGraphics > vrTransfer ? vrGraphics : vrTransfer));
+     }
++
++    xdesxDiagLog(str::format("submission queue up: idle-retire=", xdesxDiagIdleRetire() ? 1 : 0), false);
+   }
+   
+   
+@@ -195,6 +276,15 @@ namespace dxvk {
+       if (entry.status)
+         entry.status->result = entry.result;
+ 
++      {
++        std::string what = entry.submit.cmdList != nullptr ? "cmdlist" : "present";
++
++        if (entry.submit.cmdList != nullptr)
++          what += str::format(" gfx=", entry.timelines.graphics, " xfer=", entry.timelines.transfer);
++
++        xdesxDiagLog(str::format("submit ", what, " result=", entry.result), entry.result != VK_SUCCESS);
++      }
++
+       if (entry.result == VK_ERROR_DEVICE_LOST && m_checkpoints)
+         m_checkpoints->printHangInfo();
+ 
+@@ -210,6 +300,9 @@ namespace dxvk {
+           Logger::err(str::format("DxvkSubmissionQueue: Command submission failed: ", entry.result));
+           m_lastError = entry.result;
+ 
++          if (entry.result == VK_ERROR_DEVICE_LOST)
++            xdesxDiagDeviceLost("submit thread (vkQueueSubmit / vkQueuePresentKHR)");
++
+           if (m_lastError != VK_ERROR_DEVICE_LOST)
+             m_device->waitForIdle();
+         }
+@@ -267,6 +360,29 @@ namespace dxvk {
+ 
+           status = vk->vkWaitSemaphores(vk->device(), &waitInfo, ~0ull);
+ 
++          xdesxDiagLog(str::format("finish wait gfx=", timelines[0], " xfer=", timelines[1],
++            " result=", status), status != VK_SUCCESS);
++
++          // Round 132: ask the device itself whether the work is done, before the command list is
++          // released. DxvkDevice::waitForIdle() cannot be called from here: it waits for this queue
++          // to be empty, which this thread only does after it has retired the entry. Take the queue
++          // lock the way the submit path and DxvkDevice::waitForIdle() do instead.
++          if (status == VK_SUCCESS && xdesxDiagIdleRetire()) {
++            lockDeviceQueue();
++
++            VkResult idleResult = vk->vkDeviceWaitIdle(vk->device());
++
++            unlockDeviceQueue();
++
++            xdesxDiagLog(str::format("idle-retire vkDeviceWaitIdle result=", idleResult,
++              " after gfx=", timelines[0], " xfer=", timelines[1]), idleResult != VK_SUCCESS);
++
++            // Logged, not propagated: the step asks whether the device is already gone while the
++            // timeline wait said otherwise, so the run must not behave differently because of it.
++            if (idleResult == VK_ERROR_DEVICE_LOST)
++              xdesxDiagDeviceLost("finish thread (vkDeviceWaitIdle, idle-retire)");
++          }
++
+           if (entry.latency.tracker && status == VK_SUCCESS)
+             entry.latency.tracker->notifyGpuExecutionEnd(entry.latency.frameId);
+         }
+@@ -277,6 +393,9 @@ namespace dxvk {
+         if (status != VK_SUCCESS) {
+           m_lastError = status;
+ 
++          if (status == VK_ERROR_DEVICE_LOST)
++            xdesxDiagDeviceLost("finish thread (vkWaitSemaphores)");
++
+           if (status != VK_ERROR_DEVICE_LOST)
+             m_device->waitForIdle();
+         }
+@@ -301,6 +420,8 @@ namespace dxvk {
+ 
+       // Free the command list and associated objects now
+       if (entry.submit.cmdList != nullptr) {
++        xdesxDiagLog(str::format("reset cmdlist=",
++          static_cast<const void*>(entry.submit.cmdList.ptr())), false);
+         entry.submit.cmdList->reset();
+         m_device->recycleCommandList(entry.submit.cmdList);
+       }
