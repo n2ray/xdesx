@@ -25,7 +25,15 @@ cmake --build out
 
 Use the resulting layer library and JSON in an isolated launch directory. Set the manifest's library_path to the built library, VK_LAYER_PATH to that directory, VK_INSTANCE_LAYERS to VK_LAYER_window_system_integration, VK_DRIVER_FILES to the glibc vendor ICD manifest and XDESX_AHB_WSI to 1 only for the test process. Run it in the dedicated vendor test Burrow session with the X server's Android UID. Ordinary Linux apps retain their configured driver.
 
-Each RGBA8 swapchain image gets one AHardwareBuffer allocation and one DRI3 import. The X server checks the socket peer UID, buffer shape, pixel format and usage. Present completion and idle handling come from the X11 layer. The current prototype waits on the render fence before presenting. Alpha-capable Chrome windows require support for X depth 32 on both ends of the import, even though RGB and ARGB windows both use 32 bits per pixel.
+Each RGBA8 swapchain image gets one AHardwareBuffer allocation and one DRI3 import. The X server checks the socket peer UID, buffer shape, pixel format and usage. Present completion and idle handling come from the X11 layer. The presentation thread waits on the render fence before presenting (round 111 moved that wait after the present and gave the server a fence of its own — see below). Alpha-capable Chrome windows require support for X depth 32 on both ends of the import, even though RGB and ARGB windows both use 32 bits per pixel.
+
+## The server waits on a fence, not on the client's thread (round 111)
+
+The X server here never scans our buffer out: it copies the pixmap into the window (lorie's `present_execute_copy`, a GPU blit of the AHardwareBuffer). A Present that carries no wait fence therefore has to be sent *after* the rendering is finished, and the old code got that by having the presentation thread wait for the render fence first — the server only learned about the frame one client wake-up after the GPU was done, and every frame spent that gap.
+
+`PresentPixmap` takes a wait fence, and lorie honours it the way the X present extension is defined to: the vblank is queued, `present_execute_wait` holds it until the fence triggers, and the copy runs then. So each swapchain image now carries an X Sync fence of its own (`xcb_sync_create_fence`, made in `xdesx-ahb.inc`), `dri3_presenter::present_image` resets it and sends the present with it, and the presentation thread waits for the render fence *after* the present has gone out and triggers the X fence (`dri3_presenter::trigger_wait_fence`). The frame is with the server before the GPU has finished, the server starts its copy the moment the GPU has, and the application never waits. The fence is created triggered and every present resets it — `SyncResetFence` refuses a fence that never fired.
+
+A driver that cannot export a fence (`VK_KHR_external_fence_fd`) keeps the old shape: the base waits before the present and the present carries no fence, which the swapchain's log line says (`xdesx-ahb: present fences: …`). Cost when it is on: two round trips per frame, both `_checked` with the reply discarded, so nothing reaches the application's event queue — the same rule the pixmap and SHM requests follow.
 
 ## Xiaomi 15 Ultra, Adreno 830
 
