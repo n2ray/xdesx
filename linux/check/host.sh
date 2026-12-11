@@ -44,8 +44,8 @@ while [ $# -gt 0 ]; do
         --soak) soak=${2:-60}; shift ;;
         --install) install=1 ;;
         --macshare) macshare=1 ;;
-        --beta) gate_beta=$2; shift ;;
-        --serial) serial=$2; shift ;;
+        --beta) gate_beta=${2:-}; shift ;;
+        --serial) serial=${2:-$serial}; shift ;;
         -h|--help) sed -n '2,/^set -u$/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown option $1 (see --help)" >&2; exit 2 ;;
     esac
@@ -264,10 +264,13 @@ else
 fi
 
 echo
-echo "$recorded item(s) for $gate_beta: $held_n hold, $failures failed, $notes inconclusive; $left left to a human."
 if [ -n "$gate_beta" ]; then
+    echo "$recorded item(s) for $gate_beta: $held_n hold, $failures failed, $notes inconclusive; $left left to a human."
     echo "all.sh counts them when it runs in the desktop's terminal with: --beta $gate_beta"
     echo "what is left to a human: its MANUAL lines, signed in $gate_signoff (<area> <item-key> <date> <beta>)"
+else
+    echo "$held_n item(s) held, $failures failed, $notes inconclusive, $left left to a human."
+    echo "no beta was known, so nothing was written where all.sh reads it (name one with --beta)" >&2
 fi
 if [ "$failures" -gt 0 ]; then
     echo "${red}FAIL${plain} — $failures item(s) of the adb side do not hold."

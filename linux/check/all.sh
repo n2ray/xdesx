@@ -280,16 +280,19 @@ fi
 if [ "${#unverified[@]}" -gt 0 ]; then
     say "MANUAL — every automated assertion held; ${#unverified[@]} item(s) in $manuals area(s) still need a human or a second session:"
     for entry in "${unverified[@]}"; do
-        say "  ${entry%%$'\t'*}"
+        key=${entry%%$'\t'*}; text=${entry#*$'\t'}
+        say "$(printf '  %-22s %s' "$key" "${text:0:90}")"
     done
     say ""
-    say "  the adb side of these, read on the phone from a computer:   linux/check/host.sh --beta $gate_beta"
-    say "  what only you could judge, once you have:                   <area> <item-key> <date> <beta> in $gate_signoff"
     if [ -n "$gate_beta" ]; then
+        say "  the adb side of these, from the computer with the phone:  linux/check/host.sh --beta $gate_beta"
+        say "  what only you could judge, once you have:                 <area> <item-key> <date> <beta> in $gate_signoff"
         other=$(awk -v b="$gate_beta" '$NF != b' "$gate_signoff" 2>/dev/null | grep -c .)
         [ "${other:-0}" -gt 0 ] && say "  ($other line(s) of $gate_signoff name another beta and do not count: a judgement is for one build)"
     else
-        say "  neither $gate_host nor $gate_signoff counts without a beta: rerun with --beta <version> (or XDESK_BETA)."
+        say "  the adb side of these: linux/check/host.sh (from the computer with the phone)"
+        say "  what only you could judge: one <area> <item-key> <date> <beta> per line in $gate_signoff"
+        say "  neither file counts without a beta: rerun with --beta <version> (or XDESK_BETA)."
     fi
     say ""
     say "  Not a 1.0 verdict yet."
