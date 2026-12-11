@@ -54,7 +54,7 @@ public:
 
 static VkResult attach_android_buffer(layer::device_private_data &dev, VkImage image, x11_image_data &data,
                                       xcb_window_t window, uint32_t width, uint32_t height, int depth,
-                                      VkFormat format, VkImageUsageFlags usage)
+                                      VkFormat format, VkImageUsageFlags usage, bool wait_fence)
 {
    static const android_buffers api = load_buffers();
    fprintf(stderr, "xdesx-ahb: attach %ux%u depth=%d usage=%u api=%d\n", width, height, depth, usage,
@@ -131,6 +131,18 @@ static VkResult attach_android_buffer(layer::device_private_data &dev, VkImage i
       return VK_ERROR_SURFACE_LOST_KHR;
    }
    data.pixmap = pixmap;
+   if (wait_fence)
+   {
+      // Present's wait fence: the X server copies this AHardwareBuffer rather than scanning it out, so it
+      // can be told when the GPU has finished instead of this client waiting for it. The swapchain's
+      // presentation thread waits for the render fence right after the present has gone out and triggers
+      // this one (swapchain::send_present), so the frame reaches the server before the GPU is done and
+      // its copy starts the moment it is. Created triggered: ResetFence refuses a fence that never fired,
+      // and every present resets it before handing it over.
+      data.wait_fence = xcb_generate_id(data.connection);
+      xcb_discard_reply(data.connection,
+                        xcb_sync_create_fence_checked(data.connection, window, data.wait_fence, 1).sequence);
+   }
    fprintf(stderr, "xdesx-ahb: imported swapchain pixmap %ux%u\n", width, height);
    return VK_SUCCESS;
 }
