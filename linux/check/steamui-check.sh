@@ -27,9 +27,9 @@
 # PASS/FAIL/NOTE per item and exits non-zero on a FAIL. It installs nothing and changes no setting.
 #
 #   linux/check/steamui-check.sh          # all of the above, plus what the Steam windows say about themselves
-#   XDESX_CHECK_GATE=1 ...                # all.sh: a missing test tool is a FAIL, not a NOTE
+#   XDESK_CHECK_GATE=1 ...                # all.sh: a missing test tool is a FAIL, not a NOTE
 set -u
-gate=${XDESX_CHECK_GATE:-0}
+gate=${XDESK_CHECK_GATE:-0}
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 fails=0
 pass() { echo "PASS $*"; }
@@ -729,7 +729,7 @@ static void deliver_probe (Display *d) {
     memset (&ev, 0, sizeof ev);
     ev.xclient.type = ClientMessage;
     ev.xclient.window = root;
-    ev.xclient.message_type = XInternAtom (d2, "_XDESX_PROBE_DELIVER", False);
+    ev.xclient.message_type = XInternAtom (d2, "_XDESK_PROBE_DELIVER", False);
     ev.xclient.format = 32;
     XSendEvent (d2, root, False, SubstructureNotifyMask, &ev);
     XSync (d2, False);

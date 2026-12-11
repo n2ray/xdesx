@@ -1,6 +1,6 @@
 #!/usr/bin/perl
-# xdesx's built-in Linux: sudo for the user xdesx (package xdesx-core, the "sudo" alternative). It goes back to root
-# through /usr/lib/xdesx/setpriv-root, a set-user-ID copy of setpriv (Burrow, not the kernel, keeps the ids and gives
+# XDesk's built-in Linux: sudo for the user xdesk (package xdesk-core, the "sudo" alternative). It goes back to root
+# through /usr/lib/xdesk/setpriv-root, a set-user-ID copy of setpriv (Burrow, not the kernel, keeps the ids and gives
 # a set-user-ID program its owner's, as Linux does; a set-user-ID script it does not, and perl refuses one anyway),
 # then runs itself again as root. It asks no password (the system has one user, on the user's own phone, and every
 # file is theirs to the kernel anyway), and takes the usual options: -u USER, -i, -s, -E, -H, -n, -k, -v, -l, -b, --.
@@ -14,7 +14,7 @@ while (@ARGV && $ARGV[0] =~ /^-/) {
     if ($o =~ /^--user=(.+)/) { $user = $1; next; }
     if ($o =~ /^-u(.+)/) { $user = $1; next; }
     if ($o eq "-g" || $o eq "-p" || $o eq "-C" || $o eq "-r" || $o eq "-t") { shift @ARGV; next; }
-    if ($o eq "-V" || $o eq "--version") { print "sudo (xdesx's, for the built-in Linux)\n"; exit 0; }
+    if ($o eq "-V" || $o eq "--version") { print "sudo (XDesk's, for the built-in Linux)\n"; exit 0; }
     if ($o eq "-l" || $o eq "--list") { print "User $ENV{USER} may run the following commands:\n    (ALL : ALL) NOPASSWD: ALL\n"; exit 0; }
     for my $f (split //, substr($o, 1)) {
         if ($f eq "i") { $login = 1 }
@@ -27,12 +27,12 @@ while (@ARGV && $ARGV[0] =~ /^-/) {
 }
 # Back to root first, and this again from the start (the options are read once more, as root)
 if ($< != 0) {
-    $ENV{XDESX_SUDO_FROM} = join(":", scalar(getpwuid($<)) // $ENV{USER} // "", $<, $( + 0);
-    exec { "/usr/lib/xdesx/setpriv-root" } "setpriv", "--reuid=0", "--regid=0", "--clear-groups", "--", $^X, $0, @args;
-    # No copy (xdesx-core before 4): through the saved root id xdesx before 0.8.0 left
-    delete $ENV{XDESX_SUDO_FROM};
+    $ENV{XDESK_SUDO_FROM} = join(":", scalar(getpwuid($<)) // $ENV{USER} // "", $<, $( + 0);
+    exec { "/usr/lib/xdesk/setpriv-root" } "setpriv", "--reuid=0", "--regid=0", "--clear-groups", "--", $^X, $0, @args;
+    # No copy (xdesk-core before 4): through the saved root id XDesk before 0.8.0 left
+    delete $ENV{XDESK_SUDO_FROM};
 }
-my @me = split /:/, delete($ENV{XDESX_SUDO_FROM}) // join(":", $ENV{USER} // "", $<, $( + 0);
+my @me = split /:/, delete($ENV{XDESK_SUDO_FROM}) // join(":", $ENV{USER} // "", $<, $( + 0);
 syscall(147, 0, 0, 0) == 0 or die "sudo: cannot become root here: $!\n";
 syscall(149, 0, 0, 0) == 0 or die "sudo: setresgid: $!\n";
 my $root_groups = pack("L", 0);
@@ -59,7 +59,7 @@ if (!@cmd) {
     @cmd = ($sh, ($login ? "-l" : ()), "-c", join(" ", map { my $a = $_; $a =~ s/'/'\\''/g; "'$a'" } @cmd));
 }
 if ($background) { exit 0 if fork(); }
-# Another user: all their ids, groups first (as xdesx-asuser; setpriv sets the uid first, and Burrow then refuses
+# Another user: all their ids, groups first (as xdesk-asuser; setpriv sets the uid first, and Burrow then refuses
 # the rest, having no capabilities to keep)
 if ($pw[2] != 0) {
     my @groups = ($pw[3] + 0);

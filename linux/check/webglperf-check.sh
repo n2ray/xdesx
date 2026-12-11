@@ -17,7 +17,7 @@ set -u
 
 here=$(cd "$(dirname "$0")" && pwd)
 tools=$here/../../tools/webgl-bench
-dir=$HOME/.xdesx-check-webglperf
+dir=$HOME/.xdesk-check-webglperf
 failures=0
 unsaid=0
 port=8792

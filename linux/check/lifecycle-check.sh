@@ -5,7 +5,7 @@
 #
 #   linux/check/lifecycle-check.sh                  # everything but the soak
 #   linux/check/lifecycle-check.sh --soak 60        # and one hour in the background
-#   XDESX_SERIAL=192.168.1.9:5555 linux/check/lifecycle-check.sh
+#   XDESK_SERIAL=192.168.1.9:5555 linux/check/lifecycle-check.sh
 #   linux/check/lifecycle-check.sh --guest          # inside the desktop's terminal: the guest-side items only
 #
 # It changes state on purpose (it starts the desktop, presses the power button, kills the app): that is what a
@@ -31,7 +31,7 @@
 #   h) the injection service comes back by itself after it is killed — the path an app update takes (the update deletes
 #      the APK the old process runs from, so the service is gone and a fresh install's version must be started again).
 #      It must not cost a pairing: with the key that is already there, a start is enough. Every decision of that start is
-#      one XdesxShell line.
+#      one XDeskShell line.
 #   i) a stop (the notification's) ends every process of the guest's session - the Burrow loaders and their trees, the
 #      video helper, the sound and camera daemons - and leaves the app's own desktop (:19) alone: one of it, with the X
 #      server it started, still drawn (a shell without its X draws nothing; two shells are two desktops over one X). A
@@ -40,9 +40,9 @@
 #      `sshpids=`, so item i tells that from a leak instead of guessing by name.
 set -u
 
-serial=${XDESX_SERIAL:-100.87.29.44:5555}
+serial=${XDESK_SERIAL:-100.87.29.44:5555}
 pkg=io.github.n2ray.xdesx
-action=io.github.n2ray.xdesx.BUILTIN_LINUX
+action=io.github.n2ray.xdesk.BUILTIN_LINUX
 activity=$pkg/com.termux.x11.XdesxActivity
 guest=0
 soak=0
@@ -75,7 +75,7 @@ if [ "$guest" = 0 ]; then
         exit 2
     fi
     if ! adbx get-state >/dev/null 2>&1; then
-        echo "No phone at $serial (XDESX_SERIAL to name another; adb devices lists them)" >&2
+        echo "No phone at $serial (XDESK_SERIAL to name another; adb devices lists them)" >&2
         exit 2
     fi
 fi
@@ -102,7 +102,7 @@ f() { printf '%s\n' "$1" | tr ' ' '\n' | sed -n "s/^$2=//p" | head -1; }
 app_uid() { shell ps -A -o UID,NAME | awk -v p="$pkg" '$2 == p { print $1; exit }'; }
 # Everything of that uid that is not the app's own process: PID and name, one per line.
 uid_processes() { shell ps -A -o UID,PID,NAME | awk -v u="$1" -v p="$pkg" '$1 == u && $3 != p { print $2, $3 }' | tr -d '\r'; }
-# The app's user, as `ps -ef` names it: its UID column is the name (the guest's "xdesx" here), not the number
+# The app's user, as `ps -ef` names it: its UID column is the name (the guest's "xdesk" here), not the number
 # `ps -A -o UID` prints.
 app_user() { shell ps -ef | awk -v p="$pkg" 'index($0, p) > 0 { print $1; exit }' | tr -d '\r'; }
 # How many processes of that user have $2 in their command line. A name cannot tell them apart - session.sh, the desktop
@@ -127,7 +127,7 @@ ensure_app() {
 start_desktop() { shell am start -n "$activity" >/dev/null; }
 to_background() { shell input keyevent KEYCODE_HOME >/dev/null; sleep 2; }
 
-echo "xdesx lifecycle check — $([ "$guest" = 1 ] && echo "guest" || echo "adb $serial")"
+echo "XDesk lifecycle check — $([ "$guest" = 1 ] && echo "guest" || echo "adb $serial")"
 if [ "$guest" = 0 ]; then
     ensure_app || { echo "The app did not answer cmd=status: is this the build with the checklist hooks? (docs/LIFECYCLE.md)" >&2; exit 2; }
     echo "     $(echo "$s" | cut -c1-150)…"
@@ -204,7 +204,7 @@ else
             fail "a) the foreground service has no specialUse type: on Android 14+ that start can be refused"
         fi
     fi
-    # One system, one session: the guest runs one session (XdesxLinux, the programs on xdesx's :19) over one rootfs,
+    # One system, one session: the guest runs one session (XdesxLinux, the programs on xdesk's :19) over one rootfs,
     # /dev/shm, home and dpkg, so two of them is what survey 8.2 found and nothing noticed. The app's own desktop is
     # not one of them: it is the app's, and it runs while the app does. The panel asks for the session while it comes up
     # (linux-warm), so an installed system is given a moment before the count is judged.
@@ -270,13 +270,13 @@ echo
 echo "c) the screen off is an idle, not a 5 fps desktop"
 if [ "$guest" = 1 ]; then
     manual lifecycle/c "the screen-off idle needs adb (the power manager): run it from a computer"
-elif [ "${XDESX_NO_SCREEN_OFF:-0}" = 1 ]; then
+elif [ "${XDESK_NO_SCREEN_OFF:-0}" = 1 ]; then
     # Unattended runs: turning the screen off locks a phone with a PIN, and nobody is there to unlock it
-    manual lifecycle/c "not run (XDESX_NO_SCREEN_OFF=1): it turns the screen off, which locks a phone with a PIN - run it with someone at the phone"
+    manual lifecycle/c "not run (XDESK_NO_SCREEN_OFF=1): it turns the screen off, which locks a phone with a PIN - run it with someone at the phone"
 else
     wake=$(f "$s" wake)
     if [ -n "$wake" ] && [ "$wake" != - ]; then
-        note "c) xdesx holds a wake lock before the test ($wake): the user's keep-awake switch, or sound playing"
+        note "c) xdesk holds a wake lock before the test ($wake): the user's keep-awake switch, or sound playing"
     fi
     out=$(shell dumpsys power | sed -n 's/.*mWakefulness=\([A-Za-z]*\).*/\1/p' | head -1)
     echo "     mWakefulness before: $out" | evidence
@@ -292,7 +292,7 @@ else
     done
     if [ -n "$asleep" ]; then
         pass "c) the phone is $out ${asleep}s after the screen went off (inside the 2 minutes)"
-        [ "$out" = Dozing ] && note "c) Dozing is this phone's asleep: its Always-On Display stays lit, so mWakefulness never says Asleep; the screen is off and no wake lock of xdesx is held (below)"
+        [ "$out" = Dozing ] && note "c) Dozing is this phone's asleep: its Always-On Display stays lit, so mWakefulness never says Asleep; the screen is off and no wake lock of xdesk is held (below)"
     else
         fail "c) still '$out' 120s after the screen went off: something holds the phone awake"
     fi
@@ -300,11 +300,11 @@ else
     # that idles rather than drawing 5 frames a second - said as the number the app's processes cost while asleep
     cpu=$(shell dumpsys cpuinfo | awk -v p="/$pkg:" 'index($2,p) > 0 { print $1; exit }')
     echo "     the app's CPU share with the screen off: ${cpu:-unreadable}" | evidence
-    if shell dumpsys power | sed -n '/^Wake Locks: size=/,/^$/p' | grep -q "xdesx:"; then
-        fail "c) a wake lock of xdesx is held with the screen off:"
-        shell dumpsys power | sed -n '/^Wake Locks: size=/,/^$/p' | grep "xdesx:" | evidence
+    if shell dumpsys power | sed -n '/^Wake Locks: size=/,/^$/p' | grep -q "xdesk:"; then
+        fail "c) a wake lock of xdesk is held with the screen off:"
+        shell dumpsys power | sed -n '/^Wake Locks: size=/,/^$/p' | grep "xdesk:" | evidence
     else
-        pass "c) no wake lock of xdesx is held with the screen off"
+        pass "c) no wake lock of xdesk is held with the screen off"
     fi
     s2=$(status)
     if [ "$(f "$s2" state)" = RUNNING ]; then
@@ -488,12 +488,12 @@ else
         if [ -n "$back" ]; then
             pass "h) a killed injection service (pid $before) was started again by the app in ${back}s (pid $now); wireless debugging was ${wireless}"
             note "h) look at the phone: only the touchpad, not the pairing page (激活注入服务) — a pairing must not be asked for"
-            if [ "$(shell logcat -d -t 400 -s XdesxShell | grep -c 'start: ')" = 0 ]; then
-                note "h) the app logged no decision of that start: it must say why it started the server (tag XdesxShell)"
+            if [ "$(shell logcat -d -t 400 -s XDeskShell | grep -c 'start: ')" = 0 ]; then
+                note "h) the app logged no decision of that start: it must say why it started the server (tag XDeskShell)"
             fi
         else
             fail "h) 90s after the injection service died the app had not started it again: an app update costs the desktop"
-            note "h) wireless debugging was ${wireless}; logcat -d -s XdesxShell says why"
+            note "h) wireless debugging was ${wireless}; logcat -d -s XDeskShell says why"
         fi
     fi
 fi
@@ -537,7 +537,7 @@ else
     else
         # A Burrow loader, the video helper, and the daemons that hold the session's sockets
         left=$(shell ps -A -o UID,PID,NAME | awk -v u="$uid" \
-            '$1 == u && $3 ~ /^(libburrow\.so|libtermux_va\.so|pipewire|pipewire-pulse|wireplumber|xdesx-audiod|xdesx-camera|xdg-desktop-portal|xdg-permission-store|sshd)/ { print $2, $3 }' | tr -d '\r')
+            '$1 == u && $3 ~ /^(libburrow\.so|libtermux_va\.so|pipewire|pipewire-pulse|wireplumber|xdesk-audiod|xdesk-camera|xdg-desktop-portal|xdg-permission-store|sshd)/ { print $2, $3 }' | tr -d '\r')
         # The SSH server is kept by a stop while its switch is on (device page › 远程登录 (SSH)): the app names those
         # pids in its status line (sshpids=), so they are the one kind of leftover that is the design, not a leak —
         # and while anything of ours runs, /tmp is not cleared (BuiltinLinux.clearSystemTmp), so nothing sits under a

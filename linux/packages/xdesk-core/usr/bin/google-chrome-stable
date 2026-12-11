@@ -1,16 +1,16 @@
 #!/bin/sh
-# xdesx (xdesx-core): Google Chrome, with the one flag this container cannot live without.
+# XDesk (xdesk-core): Google Chrome, with the one flag this container cannot live without.
 #
 # --no-sandbox: the container has no user namespaces (Burrow), so neither Chrome's namespace sandbox nor its setuid
 # one can run. Chrome has no file it reads flags from and its own launcher takes none, so this wrapper does; Chrome's
 # package puts its link aside (dpkg-divert) and its updates keep that.
 #
-# Nothing else about the GPU or video: the phone's drivers are the system's (xdesx-gpu's Mesa, linux/hwvideo's libdrm
+# Nothing else about the GPU or video: the phone's drivers are the system's (xdesk-gpu's Mesa, linux/hwvideo's libdrm
 # and VA-API driver under libva's own directory), the X server imports and hands out dma-bufs itself (DRI3), and the
 # session's environment - the GL stack, the VA driver name - is in every program's. Chrome needs no per-application
 # setup.
 CHROME_FLAGS=--no-sandbox
-# With xdesx's own X (an application-only session): GTK3 dialogs and the accessibility tree its caret reader follows
+# With XDesk's own X (an application-only session): GTK3 dialogs and the accessibility tree its caret reader follows
 if [ "${XDESX_SHARED_X:-0}" = 1 ]; then
     CHROME_FLAGS="$CHROME_FLAGS --gtk-version=3 --force-renderer-accessibility"
 fi

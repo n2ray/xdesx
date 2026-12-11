@@ -20,7 +20,7 @@
 # It installs nothing, changes nothing and opens no window.
 set -u
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/xdesx-gpu-extensions.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/xdesk-gpu-extensions.XXXXXX")
 failures=0
 
 red=$(printf '\033[31m'); green=$(printf '\033[32m'); yellow=$(printf '\033[33m'); plain=$(printf '\033[0m')
@@ -28,7 +28,7 @@ if [ ! -t 1 ]; then red=; green=; yellow=; plain=; fi
 pass() { echo "${green}PASS${plain} $*"; }
 fail() { echo "${red}FAIL${plain} $*"; failures=$((failures + 1)); }
 note() { echo "${yellow}NOTE${plain} $*"; }
-unmet() { if [ "${XDESX_CHECK_GATE:-0}" = 1 ]; then fail "$*"; else note "$*"; fi; }
+unmet() { if [ "${XDESK_CHECK_GATE:-0}" = 1 ]; then fail "$*"; else note "$*"; fi; }
 need() { command -v "$1" >/dev/null 2>&1 && return 0; unmet "$2"; return 1; }
 evidence() { sed -e 's/^/     /' "$@"; }
 trap 'rm -rf "$work"' EXIT
@@ -54,7 +54,7 @@ case "$renderer" in
     *)                      driver_read="$renderer" ;;
 esac
 
-echo "xdesx GPU extensions check - driver: ${driver_read:-not named by any renderer}, ICD: ${icd:-what the loader picks by itself}"
+echo "XDesk GPU extensions check - driver: ${driver_read:-not named by any renderer}, ICD: ${icd:-what the loader picks by itself}"
 
 # ---- what the driver says ------------------------------------------------------------------------------------------
 if ! need vulkaninfo "vulkaninfo is missing (vulkan-tools, an image package: 1.0 does not ship a phone without it)"; then

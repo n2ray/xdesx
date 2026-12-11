@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""The few X questions xdesx's input check has to ask, without installing a single tool.
+"""The few X questions xdesk's input check has to ask, without installing a single tool.
 
-A fresh xdesx image ships no xinput, no xdotool and no xclip (xprop, xwininfo, xmodmap and xdpyinfo it does have),
+A fresh XDesk image ships no xinput, no xdotool and no xclip (xprop, xwininfo, xmodmap and xdpyinfo it does have),
 so the three things those tools would answer are asked here instead, through ctypes on the libX11/libXi/libXtst the
 image already has. No headers, no compiler, nothing written anywhere.
 
@@ -236,7 +236,7 @@ def cmd_clip_write(path, timeout=120.0):
         if kind is None:
             break
         if kind == SELECTION_CLEAR:
-            # xdesx took the selection over: from here on it serves it, and this process has nothing left to do.
+            # XDesk took the selection over: from here on it serves it, and this process has nothing left to do.
             print("cleared %d" % (int((time.time() - started) * 1000)))
             sys.stdout.flush()
             continue
@@ -272,7 +272,7 @@ def cmd_clip_write(path, timeout=120.0):
 
 def read_selection(display, window, selection, target, timeout=10.0):
     """(payload, why): payload is the bytes the owner answered with, None if it did not answer at all."""
-    prop = X.XInternAtom(display, b"XDESX_CHECK_CLIPBOARD", 0)
+    prop = X.XInternAtom(display, b"XDESK_CHECK_CLIPBOARD", 0)
     X.XConvertSelection(display, selection, target, prop, window, 0)
     X.XSync(display, 0)
     buf, addr = event_buffer()
@@ -307,7 +307,7 @@ def cmd_clip_read():
         X.XCloseDisplay(display)
         return 1
     if owner == root:
-        who = "xdesx owns it (the server took the selection over)"
+        who = "XDesk owns it (the server took the selection over)"
     else:
         who = "owner 0x%x (a client)" % owner
     notes = []

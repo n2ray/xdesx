@@ -18,7 +18,7 @@ set -u
 
 here=$(cd "$(dirname "$0")" && pwd)
 probe=$here/xprobe.py
-work=$(mktemp -d "${TMPDIR:-/tmp}/xdesx-window-check.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/xdesk-window-check.XXXXXX")
 verbose=0
 [ "${1:-}" = -v ] && verbose=1
 failures=0
@@ -31,7 +31,7 @@ pass() { echo "${green}PASS${plain} $*"; }
 fail() { echo "${red}FAIL${plain} $*"; failures=$((failures + 1)); }
 note() { echo "${yellow}NOTE${plain} $*"; notes=$((notes + 1)); }
 manual() { echo "MANUAL $*"; }
-unmet() { if [ "${XDESX_CHECK_GATE:-0}" = 1 ]; then fail "$*"; else note "$*"; fi; }
+unmet() { if [ "${XDESK_CHECK_GATE:-0}" = 1 ]; then fail "$*"; else note "$*"; fi; }
 evidence() { [ "$verbose" = 1 ] && sed -e 's/^/     /' "$@"; return 0; }
 
 cleanup() {

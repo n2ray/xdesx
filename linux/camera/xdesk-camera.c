@@ -1,15 +1,15 @@
 /*
- * xdesx-camera: the phone's cameras as V4L2 capture devices for the Ubuntu session.
+ * xdesk-camera: the phone's cameras as V4L2 capture devices for the Ubuntu session.
  *
  * The programs in the session open /dev/video0 and up and talk V4L2 to them (Chrome, Firefox, OBS, cheese,
  * ffmpeg -f v4l2), with no flag of their own. Burrow, the container runtime, makes those nodes look like devices
- * and hands every V4L2 ioctl of theirs here, over /tmp/xdesx-video.sock: this program is where V4L2 is answered -
+ * and hands every V4L2 ioctl of theirs here, over /tmp/xdesk-video.sock: this program is where V4L2 is answered -
  * which cameras the phone has, their names, formats and sizes, and the buffers a program streams into.
  *
- *   Burrow --RPC-- this --the app's socket-- xdesx (LinuxCamera.java) -- Android's cameras
+ *   Burrow --RPC-- this --the app's socket-- XDesk (LinuxCamera.java) -- Android's cameras
  *
  * The app owns the cameras: it enumerates them (CameraManager), opens one only while a program streams it, and
- * sends frames. Its protocol, over /tmp/xdesx-camera.sock, which xdesx connects to:
+ * sends frames. Its protocol, over /tmp/xdesk-camera.sock, which XDesk connects to:
  *   "cameras <n>"                the cameras the phone has now; then, for each (a reconnected app, or a camera
  *   "cam <i> <w>x<h>,... <name>" plugged in or out, sends the whole inventory again): node number, the sizes the
  *                                camera can give, and its name
@@ -24,7 +24,7 @@
  *                                GPU cannot): rotated, fitted and converted here, in the one copy into the buffer
  * A format is NV12 or YUY2 (V4L2's NV12 and YUYV), the two a browser takes without converting.
  *
- * A program's descriptor is a memfd, the buffer ring of its device (named xdesx-video-<session>): Burrow answers
+ * A program's descriptor is a memfd, the buffer ring of its device (named xdesk-video-<session>): Burrow answers
  * open() with it, so mmap() and poll() are the kernel's own. The ring is filled here, in the order the program
  * queued its buffers, and a VIDIOC_DQBUF that finds none waits - that is where a program waits for a frame, as it
  * would with a camera. No frame is asked for while no program streams: the camera stays off, as the battery wants.
@@ -33,8 +33,8 @@
  * nowhere in the session's /proc are let go (reap()). A browser's enumeration opens every camera and closes it again
  * on every pass, and its own S_FMT/STREAMON must never answer for a camera another program is looking at.
  *
- * Usage: xdesx-camera [DIRECTORY]      (both sockets are made there; default /tmp)
- * Build: cc -O2 -Wall -o xdesx-camera xdesx-camera.c
+ * Usage: xdesk-camera [DIRECTORY]      (both sockets are made there; default /tmp)
+ * Build: cc -O2 -Wall -o xdesk-camera xdesk-camera.c
  */
 #define _GNU_SOURCE
 #include <dirent.h>
@@ -56,9 +56,9 @@
 #include <time.h>
 #include <unistd.h>
 
-#define SOCK_APP "xdesx-camera.sock"
-#define SOCK_VIDEO "xdesx-video.sock"
-#define RING "xdesx-video-" /* a session's ring: the memfd Burrow answers a program's open() with, named by its session */
+#define SOCK_APP "xdesk-camera.sock"
+#define SOCK_VIDEO "xdesk-video.sock"
+#define RING "xdesk-video-" /* a session's ring: the memfd Burrow answers a program's open() with, named by its session */
 #define UDEV_DATA "/run/udev/data" /* where libudev looks a device's properties up */
 #define MAX_CAMS 16
 #define MAX_SIZES 24
@@ -121,7 +121,7 @@ static int camera_count;
 static struct session sessions[MAX_SESSIONS];
 static int next_id = 1;
 
-static int app = -1; /* xdesx's connection, -1 if none */
+static int app = -1; /* XDesk's connection, -1 if none */
 static char line[1024];
 static size_t line_length;
 static int pending_fd = -1;
@@ -137,7 +137,7 @@ static void say(const char *fmt, ...)
     va_start(ap, fmt);
     int n = vsnprintf(buf, sizeof buf, fmt, ap);
     va_end(ap);
-    /* A few bytes now and then: the socket buffer never fills. xdesx gone: its read side sees it */
+    /* A few bytes now and then: the socket buffer never fills. XDesk gone: its read side sees it */
     if (app >= 0 && n > 0) send(app, buf, (size_t)n, MSG_NOSIGNAL | MSG_DONTWAIT);
     if (n > 0) {
         fputs(buf, stderr);
@@ -465,9 +465,9 @@ static int32_t answer(struct session *s, uint32_t cmd, uint8_t *p, uint32_t leng
         if (length != sizeof(struct v4l2_capability)) return -EINVAL;
         struct v4l2_capability *cap = (void *)p;
         memset(cap, 0, sizeof *cap);
-        snprintf((char *)cap->driver, sizeof cap->driver, "xdesx");
+        snprintf((char *)cap->driver, sizeof cap->driver, "xdesk");
         snprintf((char *)cap->card, sizeof cap->card, "%s", c->name);
-        snprintf((char *)cap->bus_info, sizeof cap->bus_info, "xdesx:%d", s->node);
+        snprintf((char *)cap->bus_info, sizeof cap->bus_info, "xdesk:%d", s->node);
         cap->version = 6 << 16; /* 6.0.0: what libv4l's and v4l2-ctl's checks read */
         cap->capabilities = V4L2_CAP_VIDEO_CAPTURE | V4L2_CAP_STREAMING | V4L2_CAP_DEVICE_CAPS;
         cap->device_caps = V4L2_CAP_VIDEO_CAPTURE | V4L2_CAP_STREAMING;
@@ -834,7 +834,7 @@ static void serve(int fd)
     close(fd);
 }
 
-/* ---- xdesx's connection ---- */
+/* ---- XDesk's connection ---- */
 
 /* Where libudev looks a device's properties up: the tools that enumerate by udev (GStreamer's device provider,
  * PipeWire's v4l2 monitor) find the nodes, as they would any camera's. Written here, as no udev runs. */
@@ -997,7 +997,7 @@ static int listening(const char *path)
     return fd;
 }
 
-/* xdesx connected: nothing but lines, one frame descriptor per "buf" line in the same message */
+/* XDesk connected: nothing but lines, one frame descriptor per "buf" line in the same message */
 static void read_app(void)
 {
     char buf[4096];
@@ -1074,7 +1074,7 @@ int main(int argc, char **argv)
         if (p[0].revents) {
             int fd = accept4(cameras_in, NULL, NULL, SOCK_CLOEXEC);
             if (fd < 0) continue;
-            if (app >= 0) { /* a new xdesx replaces the one that was here */
+            if (app >= 0) { /* a new XDesk replaces the one that was here */
                 close(app);
                 stop_everything(-1, -ENODEV);
             }

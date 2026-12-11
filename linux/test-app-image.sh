@@ -1,14 +1,14 @@
 #!/bin/sh
 # Run against the exported rootfs in an offline container with an X11 display.
 set -eu
-sh /src/lorie-app/src/main/assets/linux/xdesx-update
+sh /src/lorie-app/src/main/assets/linux/xdesk-update
 test -z "$(dpkg --audit)"
 test -s /usr/share/applications/mimeinfo.cache
 fc-match -f '%{family}' ':charset=1f600:family=Noto Color Emoji' | grep -F 'Noto Color Emoji'
-runuser -u xdesx -- sh -ec 'test -d "$(xdg-user-dir DOWNLOAD)" && test "$(xdg-user-dir DOWNLOAD)" != "$HOME"'
+runuser -u xdesk -- sh -ec 'test -d "$(xdg-user-dir DOWNLOAD)" && test "$(xdg-user-dir DOWNLOAD)" != "$HOME"'
 export XDG_RUNTIME_DIR=/tmp/portal-runtime
-install -d -m 700 -o xdesx -g xdesx "$XDG_RUNTIME_DIR"
-runuser -u xdesx -- dbus-run-session -- sh -ec '
+install -d -m 700 -o xdesk -g xdesk "$XDG_RUNTIME_DIR"
+runuser -u xdesk -- dbus-run-session -- sh -ec '
     addr=/org/freedesktop/portal/desktop
     dbus-send --session --type=method_call --print-reply --reply-timeout=20000 \
       --dest=org.freedesktop.portal.Desktop "$addr" org.freedesktop.DBus.Properties.Get \

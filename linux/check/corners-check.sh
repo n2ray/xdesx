@@ -28,7 +28,7 @@ note() { echo "${yellow}NOTE${plain} $*"; }
 manual() { echo "MANUAL $*"; }
 unmet() { # a question the check could not ask: a NOTE by hand, a FAIL in the gate
     note "$*"
-    [ "${XDESX_CHECK_GATE:-0}" = 1 ] && fail "unverified: $*"
+    [ "${XDESK_CHECK_GATE:-0}" = 1 ] && fail "unverified: $*"
 }
 
 if [ -z "${DISPLAY:-}" ]; then
@@ -56,7 +56,7 @@ fi
 
 # a) the panel: xfce4-panel's own window in the window tree, with the geometry the tree prints beside it. Its
 # plugins are windows too, so the widest of its windows is the panel itself.
-geometry=$(xwininfo -root -tree 2>/dev/null | grep -Ei '\("xfce4-panel"|"xdesx[a-z-]*panel"' | awk '
+geometry=$(xwininfo -root -tree 2>/dev/null | grep -Ei '\("xfce4-panel"|"xdesk[a-z-]*panel"' | awk '
     {
         for (f = 1; f <= NF; f++)
             if ($f ~ /^[0-9]+x[0-9]+\+[-0-9]+\+[-0-9]+$/) {

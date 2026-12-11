@@ -28,7 +28,7 @@ from gi.repository import Gio, GLib
 
 PORTAL = "org.freedesktop.portal.Desktop"
 PORTAL_PATH = "/org/freedesktop/portal/desktop"
-TOKEN = "xdesxcheck"
+TOKEN = "xdeskcheck"
 CLASS = "xdg-desktop-portal"
 PROBE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "xprobe.py")
 

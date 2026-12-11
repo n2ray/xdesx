@@ -1,11 +1,11 @@
 #!/bin/sh
-# Builds xdesx's built-in Linux (Ubuntu 26.04 LTS, applications only) inside an ubuntu:26.04 arm64 container.
+# Builds XDesk's built-in Linux (Ubuntu 26.04 LTS, applications only) inside an ubuntu:26.04 arm64 container.
 # Run by .github/workflows/linux-rootfs.yml; the result is exported from the container by the workflow.
 #
-# The image is a seed (owner, 23 November): Ubuntu as it comes, plus only what cannot wait for a package. What xdesx
-# needs inside is the package xdesx-core (linux/packages), from xdesx's own repository, which the app keeps up to date
-# (xdesx-update): so an installed system follows xdesx without a new image.
-# No browser comes with it: users install what they want (xdesx-core sets up Mozilla's and Google's repositories:
+# The image is a seed (owner, 23 November): Ubuntu as it comes, plus only what cannot wait for a package. What XDesk
+# needs inside is the package xdesk-core (linux/packages), from XDesk's own repository, which the app keeps up to date
+# (xdesk-update): so an installed system follows XDesk without a new image.
+# No browser comes with it: users install what they want (xdesk-core sets up Mozilla's and Google's repositories:
 # Ubuntu's own Firefox and Chromium are snaps, which cannot run in an app's container).
 set -eu
 export DEBIAN_FRONTEND=noninteractive
@@ -22,12 +22,12 @@ apt-get install -y --no-install-recommends ca-certificates curl gnupg
 apt-get install -y --allow-remove-essential coreutils-from-gnu coreutils-from-uutils-
 ls --version | head -1
 
-# xdesx's own package: the same signed ARM64 package and key the installed app uses.
-install -m 644 /src/linux/apt/xdesx-archive.asc /usr/share/keyrings/xdesx-archive.asc
-echo 'deb [signed-by=/usr/share/keyrings/xdesx-archive.asc] https://n2ray.github.io/xdesx-apt resolute main' > /etc/apt/sources.list.d/xdesx-build.list
+# XDesk's own package: the same signed ARM64 package and key the installed app uses.
+install -m 644 /src/linux/apt/xdesk-archive.asc /usr/share/keyrings/xdesk-archive.asc
+echo 'deb [signed-by=/usr/share/keyrings/xdesk-archive.asc] https://n2ray.github.io/xdesk-apt resolute main' > /etc/apt/sources.list.d/xdesx-build.list
 apt-get update
-core_version=$(sed -n 's/^Version: //p' /src/linux/packages/xdesx-core/DEBIAN/control)
-apt-get install -y --no-install-recommends "xdesx-core=$core_version"
+core_version=$(sed -n 's/^Version: //p' /src/linux/packages/xdesk-core/DEBIAN/control)
+apt-get install -y --no-install-recommends "xdesk-core=$core_version"
 rm /etc/apt/sources.list.d/xdesx-build.list
 
 apt-get update
@@ -37,7 +37,7 @@ apt-get update
 apt-get install -y --no-install-recommends xterm mousepad xdg-desktop-portal xdg-desktop-portal-gtk \
     xdg-user-dirs desktop-file-utils fonts-noto-color-emoji
 # No desktop session manager runs XDG autostart in the application-only guest.
-runuser -u xdesx -- env HOME=/home/xdesx LANG=C.UTF-8 xdg-user-dirs-update
+runuser -u xdesk -- env HOME=/home/xdesk LANG=C.UTF-8 xdg-user-dirs-update
 apt-get install -y --no-install-recommends adwaita-icon-theme librsvg2-common \
     dbus-x11 at-spi2-core xkb-data x11-xserver-utils x11-utils xdg-utils \
     pulseaudio pulseaudio-utils pavucontrol \
@@ -50,22 +50,22 @@ rm -rf /tmp/debs
 # English by default; other languages are the user's to add (language-pack-*, update-locale): translations are kept
 locale-gen en_US.UTF-8
 
-# The Adreno GPU drivers (xdesx's build of lfdevs' Mesa over Ubuntu's) come with xdesx-core: its trigger put them over
-# the Mesa packages just installed (linux/packages/xdesx-core/usr/lib/xdesx/xdesx-gpu). The VA-API driver is not here
-# and not xdesx-gpu's: the app's GPU bundle carries it, and the facade xdesx-core installs opens it. While that build
-# has no release yet (xdesx-gpu's MESA_SHA=PENDING) nothing is installed and this is where the image build stops.
-grep -aq /dev/kgsl-3d0 /usr/lib/aarch64-linux-gnu/libvulkan_freedreno.so || { echo "no KGSL Turnip: xdesx-gpu failed" >&2; exit 1; }
-cat /var/lib/xdesx/gpu
+# The Adreno GPU drivers (XDesk's build of lfdevs' Mesa over Ubuntu's) come with xdesk-core: its trigger put them over
+# the Mesa packages just installed (linux/packages/xdesk-core/usr/lib/xdesk/xdesk-gpu). The VA-API driver is not here
+# and not xdesk-gpu's: the app's GPU bundle carries it, and the facade xdesk-core installs opens it. While that build
+# has no release yet (xdesk-gpu's MESA_SHA=PENDING) nothing is installed and this is where the image build stops.
+grep -aq /dev/kgsl-3d0 /usr/lib/aarch64-linux-gnu/libvulkan_freedreno.so || { echo "no KGSL Turnip: xdesk-gpu failed" >&2; exit 1; }
+cat /var/lib/xdesk/gpu
 
-# SSH (xdesx starts it when the user turns on SSH access): no host keys in the image, or every installation would share
-# them; xdesx-sshd makes them on first start. Nothing starts it here (no systemd).
+# SSH (XDesk starts it when the user turns on SSH access): no host keys in the image, or every installation would share
+# them; xdesk-sshd makes them on first start. Nothing starts it here (no systemd).
 rm -f /etc/ssh/ssh_host_*
 
-mkdir -p /etc/xdesx
-echo "ubuntu-26.04-r2 $(date -u +%Y-%m-%d)" > /etc/xdesx/image
+mkdir -p /etc/xdesk
+echo "ubuntu-26.04-r2 $(date -u +%Y-%m-%d)" > /etc/xdesk/image
 
 printf '127.0.0.1 localhost\n::1 localhost\n' > /etc/hosts
-echo xdesx > /etc/hostname
+echo xdesk > /etc/hostname
 apt-get clean
 # What takes the room (in the build log)
 du -xsh /usr/share/locale /usr/share/doc /usr/share/fonts /usr/lib/aarch64-linux-gnu /usr/share/icons 2>/dev/null || true

@@ -10,7 +10,7 @@
 #   bash shm-check.sh
 #
 # The desktop's X server is lorie, whose shmat() is libandroid-shmem (bionic has none): it must answer
-# for a guest's segment by mapping the sandbox's own file of it (`XDESX_BURROW_IPC`, set by the session
+# for a guest's segment by mapping the sandbox's own file of it (`XDESK_BURROW_IPC`, set by the session
 # for the X server), and for a kernel's segment where the kernel provides SysV IPC.
 set -u
 pass=0 fail=0 notes=0

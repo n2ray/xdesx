@@ -16,7 +16,7 @@
 //
 // Build on the phone (the image has libvulkan1, not libvulkan-dev):
 //   gcc -O2 -Wall -Wextra -std=gnu11 -I <dir holding vulkan/> present-probe.c -l:libvulkan.so.1 -lX11 -o present-probe
-// Run from the desktop's terminal of a vendor session (xdesx-session has already sourced xdesx-gpu-env). The window
+// Run from the desktop's terminal of a vendor session (xdesk-session has already sourced xdesx-gpu-env). The window
 // is 320x200 at 48,48 unless --size asks for another: at the desktop's own size the swapchain is the one a fullscreen
 // game gets (round 105: four 2560x1600 AHardwareBuffers, not four 320x200 ones), which is the half this probe can
 // measure without a game.

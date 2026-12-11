@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs linux/check/audio-check.sh against an isolated PipeWire + xdesx-audiod + a fake app (a VM without a phone).
+# Runs linux/check/audio-check.sh against an isolated PipeWire + xdesk-audiod + a fake app (a VM without a phone).
 set -u
 export XDG_RUNTIME_DIR=$(mktemp -d /tmp/fac-rt.XXXXXX)
 export XDG_STATE_HOME=$(mktemp -d /tmp/fac-state.XXXXXX)
@@ -13,7 +13,7 @@ for i in $(seq 50); do [ -S "$XDG_RUNTIME_DIR/pipewire-0" ] && break; sleep 0.1;
 wireplumber >/tmp/ac-wp.log 2>&1 & WPPID=$!
 pipewire-pulse >/tmp/ac-pulse.log 2>&1 & PULPID=$!
 sleep 1.5
-./xdesx-audiod -v >/tmp/xdesx-audiod.log 2>&1 & APID=$!
+./xdesk-audiod -v >/tmp/xdesk-audiod.log 2>&1 & APID=$!
 sleep 0.5
 # the app: 10 s of credits and a latency report every 250 ms
 python3 /tmp/fake-audio.py --seconds 1800 --out /tmp/ac-recv.wav --latency 25000 >/tmp/ac-fake.log 2>&1 & FPID=$!

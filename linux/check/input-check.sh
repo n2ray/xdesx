@@ -3,19 +3,19 @@
 # session bus and the module cache are the app's, and over SSH there is no DISPLAY). It installs nothing and changes
 # nothing: it writes only into $TMPDIR and it opens no window of its own.
 #
-#   a) The X server has its own pointer and keyboard and xdesx added no second device to them. The device list can
-#      only be read by name here (a fresh image has no xinput); a name xdesx invents is what would go wrong.
+#   a) The X server has its own pointer and keyboard and XDesk added no second device to them. The device list can
+#      only be read by name here (a fresh image has no xinput); a name XDesk invents is what would go wrong.
 #   b) The X keyboard map is a whole layout, not a scrambled one: the home row is a s d f and the letters that tell
 #      the layouts apart (q/w/y/z) are where that layout has them - keycode = Linux scan code + 8, which is what
-#      xdesx's key events are built on. Then every character a German or French keyboard types is either in the map
-#      already or can be added to a spare keycode, which is how xdesx sends text the phone's keyboard composed.
+#      XDesk's key events are built on. Then every character a German or French keyboard types is either in the map
+#      already or can be added to a spare keycode, which is how XDesk sends text the phone's keyboard composed.
 #   c) A relative pointer move is exactly the distance asked for: X has no acceleration on it, and a touchpad that
 #      moves 100 px must move the desktop's pointer 100 px.
-#   d) The caret tools are in place: xdesx's terminal module is in the module cache and xdesx-accessible-caret is
+#   d) The caret tools are in place: XDesk's terminal module is in the module cache and xdesx-accessible-caret is
 #      listening. A helper that stopped says here (and in /tmp/xdesx-caret.log) why; what it reports needs a focused
 #      text field in a program, which the human check has.
 #   e) The clipboard carries 64 KiB unchanged: written as a selection by one client, read back by another. A failure
-#      names the side it failed on: the writer (xdesx never asked it), xdesx (it holds the selection with nothing in
+#      names the side it failed on: the writer (XDesk never asked it), XDesk (it holds the selection with nothing in
 #      it: the phone's clipboard did not come back), or nobody (the writer let go and nothing took over).
 #   f) The phone side is read over adb (logcat), which this script cannot reach from the guest: the two lines to
 #      look for are named, and printed as a NOTE.
@@ -25,7 +25,7 @@ set -u
 
 here=$(cd "$(dirname "$0")" && pwd)
 probe=$here/xprobe.py
-work=$(mktemp -d "${TMPDIR:-/tmp}/xdesx-input-check.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/xdesk-input-check.XXXXXX")
 verbose=0
 [ "${1:-}" = -v ] && verbose=1
 failures=0
@@ -39,8 +39,8 @@ fail() { echo "${red}FAIL${plain} $*"; failures=$((failures + 1)); }
 note() { echo "${yellow}NOTE${plain} $*"; notes=$((notes + 1)); }
 # What only a human can judge: the gate's table lists it as "not verified".
 manual() { echo "MANUAL $*"; }
-# A question this check could not ask: a NOTE by hand, a FAIL in the gate (all.sh sets XDESX_CHECK_GATE=1).
-unmet() { if [ "${XDESX_CHECK_GATE:-0}" = 1 ]; then fail "$*"; else note "$*"; fi; }
+# A question this check could not ask: a NOTE by hand, a FAIL in the gate (all.sh sets XDESK_CHECK_GATE=1).
+unmet() { if [ "${XDESK_CHECK_GATE:-0}" = 1 ]; then fail "$*"; else note "$*"; fi; }
 evidence() { [ "$verbose" = 1 ] && sed -e 's/^/     /' "$@" ; return 0; }
 
 cleanup() {
@@ -68,11 +68,11 @@ if python3 "$probe" devices >"$devices" 2>"$work/devices.err"; then
     if [ "$count" -eq 0 ]; then
         fail "a) the X server reports no input device at all"
     elif [ -n "$invented" ]; then
-        fail "a) xdesx left its own device in the X server: $invented"
+        fail "a) XDesk left its own device in the X server: $invented"
     elif [ -n "$repeated" ]; then
         fail "a) the same device is there twice: $repeated"
     else
-        pass "a) $count X input devices, none of them xdesx's own (the classes cannot be read this way, names can)"
+        pass "a) $count X input devices, none of them XDesk's own (the classes cannot be read this way, names can)"
     fi
     evidence "$devices"
 else
@@ -143,7 +143,7 @@ elif [ "$module" != present ]; then
     fail "d) /usr/local/bin/xdesx-immodules.cache has no im-vte-anchor: the terminal's input method module is not registered (no caret follows there)"
 else
     # The helper listens until something kills it, so 124 is a helper that works. Any other exit is a helper that
-    # stopped, and the line it left says why - the session starts it with the same words in /tmp/xdesx-caret.log.
+    # stopped, and the line it left says why - the session starts it with the same words in /tmp/xdesk-caret.log.
     timeout 6 "$caret" >"$work/caret.out" 2>"$work/caret.err"
     status=$?
     reason=$(grep -v '^$' "$work/caret.err" | tail -1)
@@ -159,7 +159,7 @@ fi
 # --- e) clipboard, 64 KiB both ways -------------------------------------------------------------------------------
 text=$work/clip.txt
 {
-    printf 'xdesx 输入 检查 € ß é 😀\n'
+    printf 'xdesk 输入 检查 € ß é 😀\n'
     for i in $(seq 1 4000); do printf 'Zeile %04d mit Umlauten äöü und CJK 中文测试\n' "$i"; done
 } >"$work/clip-all.txt"
 head -c 65536 "$work/clip-all.txt" >"$text"      # the size 1.0 has to carry: 64 KiB
@@ -191,16 +191,16 @@ if [ -n "$got" ]; then
         pass "e) $size bytes of text came back unchanged from the CLIPBOARD selection in ${best} ms (1.0 asks for < 100 ms)"
     fi
 else
-    # clip-read says which side it could not get the text from: the writer (the X server never asked it), xdesx (it
+    # clip-read says which side it could not get the text from: the writer (the X server never asked it), XDesk (it
     # holds the selection but has nothing in it), or nobody (the writer let go and nothing took over).
     fail "e) nothing could be read back from the CLIPBOARD selection: $(head -1 "$work/clip-read.err")"
 fi
 kill "$writer" 2>/dev/null
 wait "$writer" 2>/dev/null
 if grep -q '^cleared' "$work/clip-write.log" 2>/dev/null; then
-    note "e) the writer was asked $(grep -c '^served' "$work/clip-write.log") time(s) and xdesx took the selection over $(sed -n 's/^cleared //p' "$work/clip-write.log" | head -1) ms later: the text went through the phone's clipboard"
+    note "e) the writer was asked $(grep -c '^served' "$work/clip-write.log") time(s) and XDesk took the selection over $(sed -n 's/^cleared //p' "$work/clip-write.log" | head -1) ms later: the text went through the phone's clipboard"
 elif [ -s "$work/clip-write.log" ]; then
-    note "e) the writer was asked $(grep -c '^served' "$work/clip-write.log") time(s) and kept the selection: xdesx never read it back through the phone"
+    note "e) the writer was asked $(grep -c '^served' "$work/clip-write.log") time(s) and kept the selection: XDesk never read it back through the phone"
 fi
 evidence "$work/clip-write.log"
 

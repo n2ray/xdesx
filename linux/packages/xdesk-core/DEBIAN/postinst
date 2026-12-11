@@ -1,31 +1,31 @@
 #!/bin/sh
-# xdesx-core: what xdesx's built-in Ubuntu needs to run inside the app. Each step can run again (a reinstall, an
+# xdesk-core: what XDesk's built-in Ubuntu needs to run inside the app. Each step can run again (a reinstall, an
 # upgrade from any older version, a system from before this package): it looks before it changes anything.
 set -e
 
-# xfwm4's compositor syncs to the vblank with GLX by default ("auto"): through Zink on xdesx's X that leaves the
+# xfwm4's compositor syncs to the vblank with GLX by default ("auto"): through Zink on XDesk's X that leaves the
 # whole screen black but for the cursor. Again after each xfwm4 update (the trigger)
 vblank() {
     [ -f /usr/share/xfwm4/defaults ] && sed -i 's/^vblank_mode=.*/vblank_mode=off/' /usr/share/xfwm4/defaults || true
 }
-# sudo's way back to root (/usr/lib/xdesx/sudo says why): a set-user-ID copy of setpriv, Burrow giving a set-user-ID
+# sudo's way back to root (/usr/lib/xdesk/sudo says why): a set-user-ID copy of setpriv, Burrow giving a set-user-ID
 # program its owner's ids as Linux does. Copied again after each util-linux update (the trigger)
 rootway() {
-    install -m 4755 /usr/bin/setpriv /usr/lib/xdesx/setpriv-root.new && mv -f /usr/lib/xdesx/setpriv-root.new /usr/lib/xdesx/setpriv-root
+    install -m 4755 /usr/bin/setpriv /usr/lib/xdesk/setpriv-root.new && mv -f /usr/lib/xdesk/setpriv-root.new /usr/lib/xdesk/setpriv-root
 }
 # Hardware video decoding, for every program (linux/hwvideo says why and how): a libdrm that knows the phone's GPU node,
 # and the VA-API driver in libva's own directory. Our libdrm stands in front of the distribution's by an absolute NEEDED
 # entry (/usr/lib/aarch64-linux-gnu/libdrm.so.2, DEBIAN/control's libdrm2) - which every process loads, so the directory
-# that makes it the libdrm.so.2 of the whole system (/etc/ld.so.conf.d/00-xdesx-hwvideo.conf) is only in the loader's
+# that makes it the libdrm.so.2 of the whole system (/etc/ld.so.conf.d/00-xdesk-hwvideo.conf) is only in the loader's
 # search order while that file is there: without it, nothing that links libdrm could start at all, and one program's
 # decoder is not worth every program's linking. Depends has dpkg install libdrm2 first; this check is for a system
 # whose libdrm2 was forced out since (hardware decoding off, everything else as it was), and a reinstall puts it back.
 REAL_LIBDRM=/usr/lib/aarch64-linux-gnu/libdrm.so.2
 hwvideo() {
-    conf=/etc/ld.so.conf.d/00-xdesx-hwvideo.conf
+    conf=/etc/ld.so.conf.d/00-xdesk-hwvideo.conf
     if [ -e "$REAL_LIBDRM" ]; then
         mkdir -p /etc/ld.so.conf.d
-        printf '/usr/lib/xdesx/libdrm\n' > "$conf"
+        printf '/usr/lib/xdesk/libdrm\n' > "$conf"
     else
         rm -f "$conf"
     fi
@@ -51,35 +51,35 @@ hwvideo() {
 # kgsl_drv_video.so beside it) are symlinks into its libgallium - the same file the desktop's GL is, which is what makes
 # one Mesa possible at all (linux/hwvideo/build-mesa.sh). Nothing here puts a driver there any more: there is no facade
 # and no second gallium, so nothing to put back when a Mesa package touches that directory. What does come back is the
-# Mesa: the trigger on it below runs xdesx-gpu again.
-if [ "$1" = triggered ]; then vblank; rootway; hwvideo; /usr/lib/xdesx/xdesx-gpu; exit 0; fi
+# Mesa: the trigger on it below runs xdesk-gpu again.
+if [ "$1" = triggered ]; then vblank; rootway; hwvideo; /usr/lib/xdesk/xdesk-gpu; exit 0; fi
 [ "$1" = configure ] || exit 0
 vblank
 hwvideo
 
-# The desktop's user: xdesx (1000), in the groups sudo, audio, video. The Ubuntu image's own "ubuntu" (1000) becomes
-# it. xdesx binds the home it keeps at /home/xdesx; a new one (the image) starts from /etc/skel
-if ! getent passwd xdesx >/dev/null; then
+# The desktop's user: xdesk (1000), in the groups sudo, audio, video. The Ubuntu image's own "ubuntu" (1000) becomes
+# it. XDesk binds the home it keeps at /home/xdesk; a new one (the image) starts from /etc/skel
+if ! getent passwd xdesk >/dev/null; then
     if [ "$(getent passwd 1000 | cut -d: -f1)" = ubuntu ]; then
-        usermod -l xdesx -d /home/xdesx -c xdesx ubuntu
-        getent group ubuntu >/dev/null && groupmod -n xdesx ubuntu
-        [ -d /home/ubuntu ] && [ ! -e /home/xdesx ] && mv /home/ubuntu /home/xdesx
+        usermod -l xdesk -d /home/xdesk -c XDesk ubuntu
+        getent group ubuntu >/dev/null && groupmod -n xdesk ubuntu
+        [ -d /home/ubuntu ] && [ ! -e /home/xdesk ] && mv /home/ubuntu /home/xdesk
     else
-        useradd -u 1000 -U -d /home/xdesx -s /bin/bash -c xdesx xdesx
+        useradd -u 1000 -U -d /home/xdesk -s /bin/bash -c XDesk xdesk
     fi
 fi
-if [ ! -d /home/xdesx ]; then
-    mkdir -p /home/xdesx
-    cp -a /etc/skel/. /home/xdesx/ 2>/dev/null || true
-    chown -R xdesx:xdesx /home/xdesx 2>/dev/null || true
+if [ ! -d /home/xdesk ]; then
+    mkdir -p /home/xdesk
+    cp -a /etc/skel/. /home/xdesk/ 2>/dev/null || true
+    chown -R xdesk:xdesk /home/xdesk 2>/dev/null || true
 fi
 for g in sudo audio video; do
-    getent group $g >/dev/null && usermod -aG $g xdesx
+    getent group $g >/dev/null && usermod -aG $g xdesk
 done
 
-# sudo: xdesx's, above sudo-rs and sudo (theirs ask for a password the user does not have, through PAM)
+# sudo: XDesk's, above sudo-rs and sudo (theirs ask for a password the user does not have, through PAM)
 rootway
-update-alternatives --install /usr/bin/sudo sudo /usr/lib/xdesx/sudo 1000 >/dev/null 2>&1 || true
+update-alternatives --install /usr/bin/sudo sudo /usr/lib/xdesk/sudo 1000 >/dev/null 2>&1 || true
 
 # Every file is the app's, shown as the user's to the user and as root's to root (Burrow): git as one would take a
 # repository the other made for another's ("dubious ownership")
@@ -90,7 +90,7 @@ fi
 
 # Firefox and Chrome from their makers (Ubuntu's are snaps): the repositories, if the system has none for them yet
 # (Chrome's package keeps its own list once installed). The keys come with this package, checked when it was built
-K=/usr/share/xdesx/keyrings
+K=/usr/share/xdesk/keyrings
 mkdir -p /etc/apt/keyrings
 if ! grep -qrs packages.mozilla.org /etc/apt/sources.list.d/; then
     cp $K/packages.mozilla.org.gpg /etc/apt/keyrings/
@@ -103,13 +103,13 @@ if ! grep -qrs dl.google.com/linux/chrome /etc/apt/sources.list.d/; then
         > /etc/apt/sources.list.d/google-chrome.list
 fi
 
-# The autostart entries dpkg.cfg.d/xdesx keeps out of new packages: out of the system as it is, too
+# The autostart entries dpkg.cfg.d/xdesk keeps out of new packages: out of the system as it is, too
 for f in xfce4-power-manager light-locker xscreensaver blueman; do rm -f /etc/xdg/autostart/$f.desktop; done
 
-# From the image before this package (r1, r2's first builds): what xdesx-core now owns under another name
-rm -f /etc/apt/preferences.d/xdesx-no-snap
-if [ -L /usr/local/bin/sudo ] || grep -qs "xdesx's built-in Linux: sudo" /usr/local/bin/sudo; then rm -f /usr/local/bin/sudo; fi
+# From the image before this package (r1, r2's first builds): what xdesk-core now owns under another name
+rm -f /etc/apt/preferences.d/xdesk-no-snap
+if [ -L /usr/local/bin/sudo ] || grep -qs "XDesk's built-in Linux: sudo" /usr/local/bin/sudo; then rm -f /usr/local/bin/sudo; fi
 
-# The GPU drivers (xdesx-gpu says which and why); without network now, the app's next start tries again
-/usr/lib/xdesx/xdesx-gpu || true
+# The GPU drivers (xdesk-gpu says which and why); without network now, the app's next start tries again
+/usr/lib/xdesk/xdesk-gpu || true
 exit 0

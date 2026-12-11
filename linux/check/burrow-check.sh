@@ -23,19 +23,19 @@
 # It installs nothing and changes no setting. It needs python3 and a C compiler in the guest (the
 # base image has both); without them the suite and the cost probe say so and the rest still runs.
 #
-# Environment, all optional: XDESX_BURROW_TESTS=<dir> the suite's tests/ to copy in (a checkout's, or
-# a copy on the phone) instead of fetching it; XDESX_BURROW_TESTS_COMMIT=<sha> the Burrow commit to
+# Environment, all optional: XDESK_BURROW_TESTS=<dir> the suite's tests/ to copy in (a checkout's, or
+# a copy on the phone) instead of fetching it; XDESK_BURROW_TESTS_COMMIT=<sha> the Burrow commit to
 # fetch (default: what lorie-app/src/main/jniLibs/burrow.lock pins - keep the two in step);
-# XDESX_BURROW_SUITE=<dir> where they run ($HOME/.burrow-check/burrow-tests); XDESX_BURROW_KEEP=1
+# XDESK_BURROW_SUITE=<dir> where they run ($HOME/.burrow-check/burrow-tests); XDESK_BURROW_KEEP=1
 # leaves that directory behind, for a look at what the run left.
 #
 # Exit status: the number of FAILs. PASS/FAIL per item, NOTE for what is expected to differ or needs
 # a human looking at the phone (the app side, which needs adb from a computer).
 set -u
 
-tests_commit=${XDESX_BURROW_TESTS_COMMIT:-4a896394391047fe7b94a20a90c15a8268a20555}  # the burrow.lock pin
-suite=${XDESX_BURROW_SUITE:-$HOME/.burrow-check/burrow-tests}  # where the suite runs (the home: a walked tree)
-src=${XDESX_BURROW_TESTS:-}  # tests to copy there: a checkout's tests/, or a copy on the phone
+tests_commit=${XDESK_BURROW_TESTS_COMMIT:-4a896394391047fe7b94a20a90c15a8268a20555}  # the burrow.lock pin
+suite=${XDESK_BURROW_SUITE:-$HOME/.burrow-check/burrow-tests}  # where the suite runs (the home: a walked tree)
+src=${XDESK_BURROW_TESTS:-}  # tests to copy there: a checkout's tests/, or a copy on the phone
 suite_created=0
 work=
 failures=0
@@ -48,9 +48,9 @@ fail() { echo "${red}FAIL${plain} $*"; failures=$((failures + 1)); }
 note() { echo "${yellow}NOTE${plain} $*"; notes=$((notes + 1)); }
 # What only a human can judge, or only adb from a computer can see: the gate's table says "not verified".
 manual() { echo "MANUAL $*"; }
-# A question this check could not ask: a NOTE by hand, a FAIL in the gate (all.sh sets XDESX_CHECK_GATE=1) - a check
+# A question this check could not ask: a NOTE by hand, a FAIL in the gate (all.sh sets XDESK_CHECK_GATE=1) - a check
 # that skipped its own assertion has proved nothing.
-unmet() { if [ "${XDESX_CHECK_GATE:-0}" = 1 ]; then fail "$*"; else note "$*"; fi; }
+unmet() { if [ "${XDESK_CHECK_GATE:-0}" = 1 ]; then fail "$*"; else note "$*"; fi; }
 need() { command -v "$1" >/dev/null 2>&1 && return 0; unmet "$2"; return 1; }
 
 cleanup() {
@@ -101,7 +101,7 @@ if [ "$(id -u)" != 0 ]; then
         # touch the rootfs's own store" to mean anything. sudo would reset HOME to /root, which is in
         # the rootfs - the checks then see their own file's chain in the store they forbid, and fail.
         exec sudo -n env HOME="$HOME" XDESX_VENDOR_VULKAN="${XDESX_VENDOR_VULKAN:-}" DISPLAY="${DISPLAY:-}" \
-            XDESX_BURROW_TESTS="${XDESX_BURROW_TESTS:-}" XDESX_BURROW_TESTS_COMMIT="$tests_commit" XDESX_BURROW_KEEP="${XDESX_BURROW_KEEP:-}" \
+            XDESK_BURROW_TESTS="${XDESK_BURROW_TESTS:-}" XDESK_BURROW_TESTS_COMMIT="$tests_commit" XDESK_BURROW_KEEP="${XDESK_BURROW_KEEP:-}" \
             "$self" "$@"
     fi
     root_ok=0
@@ -234,7 +234,7 @@ if ! command -v python3 >/dev/null; then
 else
     [ -n "$src" ] && [ -d "$src" ] || src=
     if [ -n "$src" ] && [ -d "$suite" ] && [ "$(cd "$src" && pwd)" = "$(cd "$suite" && pwd)" ]; then
-        note "c) the suite directory and XDESX_BURROW_TESTS are the same ($suite): nothing to copy"
+        note "c) the suite directory and XDESK_BURROW_TESTS are the same ($suite): nothing to copy"
         suite=
     fi
     mkdir -p "$(dirname "$suite")"
@@ -301,7 +301,7 @@ else
             :   # every failing test already printed its own FAIL
         elif [ "$total_ok" -eq 0 ]; then
             # "0 checks, none failed" is the shape a check takes when it did not run: no test file was there.
-            fail "c) the suite ran 0 of its checks: $suite holds no test file (fetch n2ray/burrow tests/ or set XDESX_BURROW_TESTS)"
+            fail "c) the suite ran 0 of its checks: $suite holds no test file (fetch n2ray/burrow tests/ or set XDESK_BURROW_TESTS)"
         else
             pass "c) the suite: $total_ok checks, none failed"
         fi
@@ -323,8 +323,8 @@ else
         else
             note "c) sigctx not built: no C compiler"
         fi
-        [ "${XDESX_BURROW_KEEP:-0}" = 1 ] && suite_created=0  # keep it: cleanup() leaves it then
-        if [ "${XDESX_BURROW_KEEP:-0}" = 1 ]; then echo "   suite kept at $suite"; fi
+        [ "${XDESK_BURROW_KEEP:-0}" = 1 ] && suite_created=0  # keep it: cleanup() leaves it then
+        if [ "${XDESK_BURROW_KEEP:-0}" = 1 ]; then echo "   suite kept at $suite"; fi
     fi
 fi
 

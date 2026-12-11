@@ -1,7 +1,7 @@
 # Listening: what a machine cannot check
 
 Five minutes, in the built-in Ubuntu's terminal or in a browser. `linux/check/audio-check.sh` covers everything that
-has a number; this covers the things only ears catch. Do it once per beta and after any change to `xdesx-audiod`, the
+has a number; this covers the things only ears catch. Do it once per beta and after any change to `xdesk-audiod`, the
 session script or `AudioSink`.
 
 1. **Music, ten minutes.** A real track (not a test tone) in the desktop: Level 40-ish, no clicks at the starts and
@@ -21,10 +21,10 @@ session script or `AudioSink`.
 7. **Bluetooth headset.** Connect while playing, then disconnect: sound moves (within a second), no click at either
    end, and the headset's own microphone is used in a call.
 8. **HDMI / external display.** Unplug and replug while playing: the sound falls back to the phone and comes back, and
-   the sink says so (`pw-dump` → `node.description` = "xdesx (…)").
+   the sink says so (`pw-dump` → `node.description` = "XDesk (…)").
 9. **Privacy cover.** Cover the front screen while music plays: it goes silent and comes back at the same place, no
    click.
 10. **Session restart.** End the desktop and start it again: sound within a few seconds, one `audio connected` in
-    `/tmp/xdesx-audiod.log`, and `pgrep -x 'pipewire|xdesx-audiod'` still shows one of each.
+    `/tmp/xdesk-audiod.log`, and `pgrep -x 'pipewire|xdesk-audiod'` still shows one of each.
 
 Anything that fails: note what, where (which of the ten), and whether the automated checks were green at the time.

@@ -965,8 +965,8 @@ storage_ready(App *app, gboolean write)
     }
     if (access(EXPORT_DIR, write ? (R_OK | W_OK | X_OK) : (R_OK | X_OK)) != 0) {
         set_status(app, TRUE, "%s",
-                   tr("xdesx is not allowed to use Phone storage. Allow storage access in Android settings, then try again.",
-                      "xdesx 无权使用手机存储。请在 Android 设置中允许存储访问后重试。"));
+                   tr("XDesk is not allowed to use Phone storage. Allow storage access in Android settings, then try again.",
+                      "XDesk 无权使用手机存储。请在 Android 设置中允许存储访问后重试。"));
         return FALSE;
     }
     return TRUE;

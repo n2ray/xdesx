@@ -8,7 +8,7 @@
 #   b) the cameras are V4L2 devices of the guest: /sys/class/video4linux names them, /dev lists them and a shell
 #      globs them, /dev/video0 is a character device of the video major (81 - stat prints it as 51, in hex) and sysfs
 #      and stat agree on the number, and v4l2-ctl and ffmpeg (when installed) read a camera through it
-#   c) Google Chrome - xdesx-core's wrapper, the one the menu starts - gets the microphone and both cameras, and
+#   c) Google Chrome - xdesk-core's wrapper, the one the menu starts - gets the microphone and both cameras, and
 #      lists them by name: it asks for each (the grant that shows a name, and the must-have itself)
 #   d) Firefox does the same and is still alive afterwards; a browser that goes away there has failed the
 #      must-have whether or not it left a crash report
@@ -16,7 +16,7 @@
 # Usage: bash media-check.sh [-v]     (-v prints what the browsers reported)
 set -u
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/xdesx-media-check.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/xdesk-media-check.XXXXXX")
 verbose=0
 [ "${1:-}" = -v ] && verbose=1
 failures=0
@@ -30,11 +30,11 @@ fail() { echo "${red}FAIL${plain} $*"; failures=$((failures + 1)); }
 note() { echo "${yellow}NOTE${plain} $*"; notes=$((notes + 1)); }
 # What only a human can judge: printed so the suite's table says "not verified" instead of counting it as a pass.
 manual() { echo "MANUAL $*"; }
-# A tool this check needs. In the gate (XDESX_CHECK_GATE=1, all.sh installs them) its absence is a FAIL: a check that
+# A tool this check needs. In the gate (XDESK_CHECK_GATE=1, all.sh installs them) its absence is a FAIL: a check that
 # skips its own assertion has proved nothing. By hand it is a NOTE with the package to install.
 need() {
     command -v "$1" >/dev/null 2>&1 && return 0
-    if [ "${XDESX_CHECK_GATE:-0}" = 1 ]; then fail "$2"; else note "$2"; fi
+    if [ "${XDESK_CHECK_GATE:-0}" = 1 ]; then fail "$2"; else note "$2"; fi
     return 1
 }
 
@@ -48,7 +48,7 @@ trap cleanup EXIT INT TERM
 
 # The session's own environment (the desktop's terminal already has it, and the check runs there): the runtime directory,
 # the session bus, the display. Over SSH there is none of it, and b) needs the bus.
-export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/tmp/runtime-xdesx}
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/tmp/runtime-xdesk}
 export PULSE_SERVER=${PULSE_SERVER:-unix:$XDG_RUNTIME_DIR/pulse/native}
 
 echo "Checking the microphone and the cameras on $(hostname), $(date)"
@@ -123,10 +123,10 @@ PY
 
 # ---- a) the graph -----------------------------------------------------------------------------------------------
 sources=$(pactl list short sources 2>&1)
-if echo "$sources" | grep -qw xdesx-mic; then
-    pass "a) PipeWire offers the phone's microphone as a source (xdesx-mic)"
+if echo "$sources" | grep -qw xdesk-mic; then
+    pass "a) PipeWire offers the phone's microphone as a source (xdesk-mic)"
 else
-    fail "a) PipeWire has no xdesx-mic source: $(echo "$sources" | head -1)"
+    fail "a) PipeWire has no xdesk-mic source: $(echo "$sources" | head -1)"
 fi
 if [ -S "$XDG_RUNTIME_DIR/pulse/native" ]; then
     pass "a) the Pulse socket is where every client looks for it ($XDG_RUNTIME_DIR/pulse/native)"
@@ -139,7 +139,7 @@ names=$(grep -h . /sys/class/video4linux/*/name 2>/dev/null | tr '\n' ',')
 if [ -n "$names" ]; then
     pass "b) /sys/class/video4linux names the cameras ($names)"
 else
-    fail "b) /sys/class/video4linux has no camera: xdesx-camera is not running, or the app has no camera to offer"
+    fail "b) /sys/class/video4linux has no camera: xdesk-camera is not running, or the app has no camera to offer"
 fi
 if [ -e /dev/video0 ]; then
     pass "b) /dev/video0 exists"
@@ -249,12 +249,12 @@ browser() {  # browser <name> <command...>
 }
 
 if [ -x /usr/bin/google-chrome-stable ]; then
-    # The wrapper (xdesx-core) is what the menu starts; --no-sandbox is its flag. The permission prompt has nobody to
+    # The wrapper (xdesk-core) is what the menu starts; --no-sandbox is its flag. The permission prompt has nobody to
     # answer it here, and Chrome hides every label until it is granted: the fake UI answers it, as a user would.
     browser "c" /usr/bin/google-chrome-stable --headless=new --use-fake-ui-for-media-stream \
         --user-data-dir="$work/chrome-data" "$url"
 else
-    need google-chrome-stable "c) no Google Chrome at /usr/bin/google-chrome-stable (xdesx-core installs it): the browser was not asked"
+    need google-chrome-stable "c) no Google Chrome at /usr/bin/google-chrome-stable (xdesk-core installs it): the browser was not asked"
 fi
 
 if need firefox "d) no Firefox (sudo apt install firefox): the second browser was not asked"; then

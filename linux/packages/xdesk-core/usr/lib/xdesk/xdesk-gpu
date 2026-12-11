@@ -1,6 +1,6 @@
 #!/bin/sh
-# xdesx's built-in Ubuntu (xdesx-core): the GPU drivers for an Adreno under Android, over Ubuntu's own.
-#   Mesa: xdesx's build of lfdevs' tree (Turnip and Freedreno on KGSL, Zink, GLES, GBM, the VA-API bridge; lfdevs'
+# XDesk's built-in Ubuntu (xdesk-core): the GPU drivers for an Adreno under Android, over Ubuntu's own.
+#   Mesa: XDesk's build of lfdevs' tree (Turnip and Freedreno on KGSL, Zink, GLES, GBM, the VA-API bridge; lfdevs'
 #         source commit b84f02a451, the one their mesa-27.0.0-devel-20261025-r2 tarball is), with this tree's patches
 #         (linux/hwvideo/mesa-patches: the desktop's GL is zink, and lfdevs' zink as it ships crashes Chrome and mpv
 #         here; the VA bridge's X11 and AHardwareBuffer paths; the h264/av1 decoder fixes). Built and listed by
@@ -12,23 +12,23 @@
 # in its own directory is a symlink into the same libgallium (dri/termuxva_drv_video.so, dri/kgsl_drv_video.so), so a
 # program's decoder and its GL driver are one build of one Mesa in both kinds of session. The APK's GPU bundle carries
 # the vendor Vulkan runtime (ICD, hybris, the WSI layer) and no Mesa at all.
-# What is installed is recorded in /var/lib/xdesx/gpu; a run does something only when that differs from the version
-# below or when a package put its own files back (dpkg triggers this: xdesx-core's "triggers").
-# A new version: change it here, raise xdesx-core's version and the app's NEED (xdesx-update).
-# Run by xdesx-core's postinst and trigger, and at each start by xdesx-update; no network leaves things as they are.
+# What is installed is recorded in /var/lib/xdesk/gpu; a run does something only when that differs from the version
+# below or when a package put its own files back (dpkg triggers this: xdesk-core's "triggers").
+# A new version: change it here, raise xdesk-core's version and the app's NEED (xdesk-update).
+# Run by xdesk-core's postinst and trigger, and at each start by xdesk-update; no network leaves things as they are.
 set -u
 # Our Mesa: the tarball linux/hwvideo/build-mesa.sh builds (lfdevs' source, options and file list, plus the patches),
-# published as a release of xdesx's fork of their repository. MESA_SHA is that release's sha256sums.txt; until it is
+# published as a release of XDesk's fork of their repository. MESA_SHA is that release's sha256sums.txt; until it is
 # filled in nothing is installed (linux/hwvideo/README.md, "The one Mesa", says how to publish).
 MESA_ID=2026-12-09-b84f02a451-xdesk22
 MESA_URL=https://github.com/n2ray/mesa-for-android-container/releases/download/xdesk-mesa-2026-12-09-b84f02a451-xdesk22/mesa-for-android-container_27.0.0-devel-20261025-r2-xdesk22_ubuntu_resolute_arm64.tar.gz
 MESA_SHA=c6e16b09e3471618251cd24b742814131da43567811a9c9d0039a94f1f430197
 
 L=/usr/lib/aarch64-linux-gnu
-STATE=/var/lib/xdesx/gpu
-CACHE=/var/cache/xdesx
+STATE=/var/lib/xdesk/gpu
+CACHE=/var/cache/xdesk
 HELD="libgl1-mesa-dri libglx-mesa0 libegl-mesa0 libgbm1 mesa-vulkan-drivers mesa-libgallium"
-PIN=/etc/apt/preferences.d/xdesx-mesa
+PIN=/etc/apt/preferences.d/xdesk-mesa
 mkdir -p "$(dirname "$STATE")" "$CACHE"
 
 # Ubuntu's Mesa packages stay at the version installed (their files are the tarball's): written when it changes
@@ -37,7 +37,7 @@ pins=$(for p in $HELD; do
     [ -n "$v" ] && printf 'Package: %s\nPin: version %s\nPin-Priority: 1001\n\n' "$p" "$v"
 done)
 if [ -n "$pins" ]; then
-    new="# xdesx (xdesx-gpu): Ubuntu's Mesa packages kept as they are; lfdevs' Mesa is over them
+    new="# XDesk (xdesk-gpu): Ubuntu's Mesa packages kept as they are; lfdevs' Mesa is over them
 $pins"
     [ "$(cat "$PIN" 2>/dev/null)" = "$new" ] || printf '%s\n' "$new" > "$PIN"
 fi
@@ -64,7 +64,7 @@ get() {  # url sha256 file: the cached copy if it is the right one, else downloa
     [ -f "$3" ] && echo "$2  $3" | sha256sum -c --status && return 0
     curl -fsSL --retry 3 -o "$3.part" "$1" && echo "$2  $3.part" | sha256sum -c --status && mv "$3.part" "$3" && return 0
     rm -f "$3.part"
-    echo "xdesx-gpu: could not get $1" >&2
+    echo "xdesk-gpu: could not get $1" >&2
     return 1
 }
 
@@ -72,27 +72,27 @@ ok=1
 if [ "$MESA_SHA" = PENDING ]; then
     # Not published yet (linux/hwvideo/README.md, "The system Mesa"): nothing is unpacked, so a system that has a
     # working Mesa keeps it; the state file goes, and the next start tries again.
-    echo "xdesx-gpu: MESA_SHA is not filled in yet: no Mesa installed (linux/hwvideo/README.md)" >&2
+    echo "xdesk-gpu: MESA_SHA is not filled in yet: no Mesa installed (linux/hwvideo/README.md)" >&2
     ok=0
 elif get "$MESA_URL" "$MESA_SHA" "$CACHE/mesa-$MESA_ID.tar.gz"; then
     # Unpacked over the whole system, libva's directory included: dri/termuxva_drv_video.so and dri/kgsl_drv_video.so
     # are the tarball's own symlinks into its libgallium, which is the point - the decoder and the GL driver are one
     # file, and libva loading it adds nothing to the process that the desktop's GL has not already loaded.
     tar -xzf "$CACHE/mesa-$MESA_ID.tar.gz" -C / && ldconfig && unduplicate || ok=0
-    # What the tarball links against has to be on the system already: it is not a package, so xdesx-core's Depends is
+    # What the tarball links against has to be on the system already: it is not a package, so xdesk-core's Depends is
     # what installs it (linux/hwvideo/mesa-needs-packages.sh derives that list). A system that still lacks one has GL
     # clients without a visual and no reason in any log - say it here, once, at the unpack.
     for f in "$L/libgallium-27.0.0-devel.so" "$L/libvulkan_freedreno.so"; do
         [ -e "$f" ] || continue
         lacking=$(ldd "$f" 2>/dev/null | sed -n 's/^[[:space:]]*\([^ ]*\) => not found$/\1/p' | tr '\n' ' ')
-        [ -z "$lacking" ] || echo "xdesx-gpu: ${f##*/} needs what is not installed: ${lacking% } - xdesx-core's Depends should have (raise it, or install them)" >&2
+        [ -z "$lacking" ] || echo "xdesk-gpu: ${f##*/} needs what is not installed: ${lacking% } - xdesk-core's Depends should have (raise it, or install them)" >&2
     done
     # Only the one wanted: an older download goes
     for f in "$CACHE"/mesa-*.tar.gz; do [ "$f" = "$CACHE/mesa-$MESA_ID.tar.gz" ] || rm -f "$f"; done
 else ok=0; fi
 if [ $ok = 1 ]; then
     printf '%s\n%s\n' "$want" "$(stamp)" > "$STATE"
-    echo "xdesx-gpu: $MESA_ID"
+    echo "xdesk-gpu: $MESA_ID"
 else
     rm -f "$STATE"    # the next run tries again
 fi

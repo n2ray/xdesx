@@ -69,7 +69,7 @@ is_aarch64() {
         [ "$5" = 2 ] && [ "${19}" = 183 ] && [ "${20}" = 0 ]
 }
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/xdesx-steam-check.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/xdesk-steam-check.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 : >"$work/missing"
 : >"$work/count"
@@ -121,7 +121,7 @@ fi
 
 # --- d) the guest's robust list ABI --------------------------------------------------------------
 if ! command -v python3 >/dev/null 2>&1; then
-    fail "python3 is missing (xdesx-core's Depends carries it): the robust-list ABI was not asked"
+    fail "python3 is missing (xdesk-core's Depends carries it): the robust-list ABI was not asked"
     robust=
 else
     robust=$(python3 - <<'PY' 2>&1

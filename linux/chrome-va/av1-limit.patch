@@ -8,7 +8,7 @@
 +tva_limit_chrome_av1(enum pipe_video_profile profile)
 +{
 +    return profile == PIPE_VIDEO_PROFILE_AV1_MAIN &&
-+           tva_option_enabled("XDESX_AV1_LIMIT_1080");
++           tva_option_enabled("XDESK_AV1_LIMIT_1080");
 +}
 +
  static int

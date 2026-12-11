@@ -3,9 +3,9 @@
 # runtime directory and its Pulse socket are what it tests). It installs nothing and changes nothing; it plays a
 # generated 10 s tone+noise file and records the device's own monitor. linux/audio/README.md says what the device is.
 #
-#   a) the device is the device: xdesx-audiod owns the sink "xdesx" and the source "xdesx-mic", both sockets are
+#   a) the device is the device: xdesk-audiod owns the sink "xdesk" and the source "xdesk-mic", both sockets are
 #      sockets, the FIFOs of 0.3.x are gone, and a second copy of anything is not running.
-#   b) the graph is clocked by the phone: while sound plays, xdesx is the graph's driver at quantum 256 with 0 xruns,
+#   b) the graph is clocked by the phone: while sound plays, xdesk is the graph's driver at quantum 256 with 0 xruns,
 #      and nothing in the graph is a pipe tunnel any more.
 #   c) nothing is dropped, repeated or cut: 10 s through the device come out as 10 s (frame count), with no run of
 #      identical frames (the 0.3.6 plateau), no zero run >= 2 ms, and a flat level.
@@ -35,7 +35,7 @@ for arg in "$@"; do
     esac
 done
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/xdesx-audio-check.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/xdesk-audio-check.XXXXXX")
 pids=()
 failures=0
 
@@ -48,7 +48,7 @@ note() { echo "${yellow}NOTE${plain} $*"; }
 manual() { echo "MANUAL $*"; }
 # A question this check could not ask: a NOTE by hand, a FAIL in the gate - a check that skipped its own assertion has
 # proved nothing.
-unmet() { if [ "${XDESX_CHECK_GATE:-0}" = 1 ]; then fail "$*"; else note "$*"; fi; }
+unmet() { if [ "${XDESK_CHECK_GATE:-0}" = 1 ]; then fail "$*"; else note "$*"; fi; }
 need() { command -v "$1" >/dev/null 2>&1 && return 0; unmet "$2"; return 1; }
 plain_line() { echo "     $*"; }
 
@@ -58,14 +58,14 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-export PULSE_SERVER=${PULSE_SERVER:-unix:/tmp/runtime-xdesx/pulse/native}
+export PULSE_SERVER=${PULSE_SERVER:-unix:/tmp/runtime-xdesk/pulse/native}
 
 # ---- helpers -------------------------------------------------------------------------------------------------
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
 # The daemon's own log lines: who connected, whether the microphone was wanted, what the app measured.
-audiod_log() { cat /tmp/xdesx-audiod.log 2>/dev/null; }
+audiod_log() { cat /tmp/xdesk-audiod.log 2>/dev/null; }
 
 node_json() {   # node_json <node.name> [param]
     pw-dump >"$work/dump.json" 2>/dev/null
@@ -95,7 +95,7 @@ graph_errors() {    # sum of the ERR column of pw-top for the given node names, 
 
 # ---- a) the device ---------------------------------------------------------------------------------------------
 
-echo "xdesx audio check - runtime ${XDG_RUNTIME_DIR:-unset}, PULSE_SERVER=$PULSE_SERVER"
+echo "XDesk audio check - runtime ${XDG_RUNTIME_DIR:-unset}, PULSE_SERVER=$PULSE_SERVER"
 echo
 echo "a) the sound device"
 
@@ -107,23 +107,23 @@ if ! pactl info >/dev/null 2>&1; then
     fail "a) no Pulse server at $PULSE_SERVER (run this in the desktop's terminal, not over SSH)"
     exit 2
 fi
-if ! pgrep -x xdesx-audiod >/dev/null 2>&1; then
-    fail "a) xdesx-audiod is not running: no sound device at all"
+if ! pgrep -x xdesk-audiod >/dev/null 2>&1; then
+    fail "a) xdesk-audiod is not running: no sound device at all"
     exit 2
 fi
-for s in /tmp/xdesx-audio.sock /tmp/xdesx-mic.sock; do
+for s in /tmp/xdesk-audio.sock /tmp/xdesk-mic.sock; do
     if [ -S "$s" ]; then pass "a) $s is a socket (the device, not a FIFO)"; else fail "a) $s is missing"; fi
 done
-for f in /tmp/xdesx-audio /tmp/xdesx-mic; do
+for f in /tmp/xdesk-audio /tmp/xdesk-mic; do
     if [ -p "$f" ]; then fail "a) the 0.3.x FIFO $f is still there"; else pass "a) no FIFO at $f"; fi
 done
 
 sink=$(pactl get-default-sink 2>/dev/null)
 src=$(pactl get-default-source 2>/dev/null)
-[ "$sink" = xdesx ] && pass "a) default sink is xdesx" || fail "a) default sink is ${sink:-none}, not xdesx"
-[ "$src" = xdesx-mic ] && pass "a) default source is xdesx-mic" || note "a) default source is ${src:-none}, not xdesx-mic (a choice the user made stays)"
+[ "$sink" = xdesk ] && pass "a) default sink is xdesk" || fail "a) default sink is ${sink:-none}, not xdesk"
+[ "$src" = xdesk-mic ] && pass "a) default source is xdesk-mic" || note "a) default source is ${src:-none}, not xdesk-mic (a choice the user made stays)"
 
-for name in pipewire wireplumber pipewire-pulse xdesx-audiod; do
+for name in pipewire wireplumber pipewire-pulse xdesk-audiod; do
     n=$(pgrep -cx "$name" 2>/dev/null || true)
     case "$name:$n" in
         *:1) pass "a) one $name" ;;
@@ -156,14 +156,14 @@ PY
 paplay "$work/tone.wav" >"$work/play.log" 2>&1 &
 pids+=($!)
 sleep 1
-drv=$(node_json xdesx | awk '$1 == "driver" { print $2 }')
+drv=$(node_json xdesk | awk '$1 == "driver" { print $2 }')
 case "$drv" in
-    True|true) pass "b) xdesx is the graph's driver (node.driver), not a follower of a timer" ;;
-    *) fail "b) xdesx is not the graph driver ($drv): the graph runs off a timer again" ;;
+    True|true) pass "b) xdesk is the graph's driver (node.driver), not a follower of a timer" ;;
+    *) fail "b) xdesk is not the graph driver ($drv): the graph runs off a timer again" ;;
 esac
 
 # The device's own monitor: what it was given, before the DAC. (The DAC's own behaviour is the phone side.)
-parec --latency=20ms -d xdesx.monitor --raw --rate=48000 --channels=2 --format=s16le >"$work/mon.raw" 2>"$work/mon.err" &
+parec --latency=20ms -d xdesk.monitor --raw --rate=48000 --channels=2 --format=s16le >"$work/mon.raw" 2>"$work/mon.err" &
 rec=$!
 pids+=($rec)
 sleep 6
@@ -171,22 +171,22 @@ kill "$rec" 2>/dev/null
 wait "$rec" 2>/dev/null
 sleep 0.2
 
-driver_line=$(timeout 3 pw-top -b -n 2 2>/dev/null | awk '$NF == "xdesx" { line = $0 } END { print line }')
+driver_line=$(timeout 3 pw-top -b -n 2 2>/dev/null | awk '$NF == "xdesk" { line = $0 } END { print line }')
 case "$driver_line" in
-    "") fail "b) pw-top has no xdesx node" ;;
+    "") fail "b) pw-top has no xdesk node" ;;
     *)  q=$(echo "$driver_line" | awk '{ print $3 }')
         if [ "$q" = 256 ]; then
-            pass "b) pw-top: xdesx at quantum 256, $(echo "$driver_line" | awk '{ print $1, $4, $5 }')"
+            pass "b) pw-top: xdesk at quantum 256, $(echo "$driver_line" | awk '{ print $1, $4, $5 }')"
         else
-            fail "b) xdesx runs at quantum $q, not 256: $driver_line"
+            fail "b) xdesk runs at quantum $q, not 256: $driver_line"
         fi ;;
 esac
-err=$(graph_errors xdesx)
+err=$(graph_errors xdesk)
 case "$err" in
-    0|none) pass "b) pw-top error count for xdesx: ${err}" ;;
-    *) fail "b) pw-top counts $err xruns on xdesx" ;;
+    0|none) pass "b) pw-top error count for xdesk: ${err}" ;;
+    *) fail "b) pw-top counts $err xruns on xdesk" ;;
 esac
-if pw-dump 2>/dev/null | grep -q '"node.name": *"xdesx".*libpipewire-module-pipe-tunnel'; then
+if pw-dump 2>/dev/null | grep -q '"node.name": *"xdesk".*libpipewire-module-pipe-tunnel'; then
     fail "b) a pipe tunnel is still in the graph"
 else
     pass "b) no pipe tunnel in the graph (the FIFO path is gone)"
@@ -266,7 +266,7 @@ fi
 echo
 echo "d) the latency it reports"
 
-pn=$(node_json xdesx ProcessLatency)
+pn=$(node_json xdesk ProcessLatency)
 plain_line "$(echo "$pn" | grep -i processlatency | head -1)"
 ns=$(echo "$pn" | grep -io '"ns": *[0-9]*' | head -1 | tr -dc '0-9')
 us=$(( ${ns:-0} / 1000 ))
@@ -280,7 +280,7 @@ fi
 if audiod_log | grep -q "latency .* published"; then
     pass "d) the device published it while playing"
 else
-    note "d) the device log has no publish line: check /tmp/xdesx-audiod.log"
+    note "d) the device log has no publish line: check /tmp/xdesk-audiod.log"
 fi
 note "d) the AudioTrack side (FrmCnt/Latency, underruns) is in logcat: adb -s <phone> logcat -d | grep 'audio latency\\|audio underrun'"
 
@@ -291,14 +291,14 @@ echo "e) the microphone is on demand"
 
 # The frames alone say nothing: the device fills silence when the phone does not record, so a broken microphone
 # looks exactly like a working one that is quiet (that is how a pass with 143360 silent frames happened). What a
-# pass needs is the app's own connection to the device (LinuxMic connects only after xdesx-audiod asked it to
+# pass needs is the app's own connection to the device (LinuxMic connects only after xdesk-audiod asked it to
 # record) and samples that are not digital silence (an AudioRecord on the phone, not a ring that nobody feeds).
 conn_before=$(audiod_log | grep -c "microphone connected" || true)
 # The device's log is the whole session's history, so "the microphone is on" only means something when it went on for
 # THIS recorder: the count is taken before it starts and compared after. (The old grep passed a session whose
 # microphone had been switched on an hour earlier, and the same for "off".)
 on_before=$(audiod_log | grep -c "microphone on" || true)
-timeout 3 parec --latency=20ms -d xdesx-mic --raw --rate=48000 --channels=1 --format=s16le >"$work/mic.raw" 2>"$work/mic.err" &
+timeout 3 parec --latency=20ms -d xdesk-mic --raw --rate=48000 --channels=1 --format=s16le >"$work/mic.raw" 2>"$work/mic.err" &
 rec=$!
 on_after=$on_before
 for i in $(seq 1 12); do
@@ -377,20 +377,20 @@ while True:
 ' | pacat --playback --raw --rate=48000 --channels=2 --format=s16le >/dev/null 2>&1 &
     play=$!
     pids+=($play)
-    parec --latency=20ms -d xdesx.monitor --raw --rate=48000 --channels=2 --format=s16le >"$work/long.raw" 2>/dev/null &
+    parec --latency=20ms -d xdesk.monitor --raw --rate=48000 --channels=2 --format=s16le >"$work/long.raw" 2>/dev/null &
     rec=$!
     pids+=($rec)
     worst=0
     for i in $(seq 1 20); do        # twenty pw-top samples over ten minutes
         sleep 30
-        e=$(graph_errors xdesx)
+        e=$(graph_errors xdesk)
         case "$e" in none) e=0 ;; esac
         [ "$e" -gt "$worst" ] && worst=$e
     done
     for w in "${workers[@]}"; do kill "$w" 2>/dev/null; done
     kill "$play" "$rec" 2>/dev/null
     wait "$rec" 2>/dev/null
-    if [ "$worst" -eq 0 ]; then pass "f) no xrun on xdesx in ten minutes"; else fail "f) up to $worst xruns on xdesx under load"; fi
+    if [ "$worst" -eq 0 ]; then pass "f) no xrun on xdesk in ten minutes"; else fail "f) up to $worst xruns on xdesk under load"; fi
     longline=$(python3 - "$work/long.raw" <<'PY'
 import struct, sys
 raw = open(sys.argv[1], "rb").read()

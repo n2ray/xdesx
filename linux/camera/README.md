@@ -10,16 +10,16 @@ Two halves, and neither knows V4L2 in the other's place:
   it a character device of the video major (81), an open is answered with a memfd that is the device's buffer ring,
   and every ioctl of type `'V'` goes to the camera service instead of the kernel. `mmap()` and `poll()` are the
   kernel's own, and `VIDIOC_DQBUF` is where a program waits for a frame, as it would with a camera.
-- **`xdesx-camera.c`** (this directory) answers that V4L2 — which cameras exist, their names, formats and sizes, the
-  buffers, the frames — and owns the phone: it connects to xdesx (`LinuxCamera.java`) at `/tmp/xdesx-camera.sock`,
+- **`xdesk-camera.c`** (this directory) answers that V4L2 — which cameras exist, their names, formats and sizes, the
+  buffers, the frames — and owns the phone: it connects to XDesk (`LinuxCamera.java`) at `/tmp/xdesk-camera.sock`,
   says `start` only while a program streams a node, and copies the frames the app produces into the ring. Burrow
-  reaches it at `/tmp/xdesx-video.sock`. Both protocols are documented at the top of `xdesx-camera.c`.
+  reaches it at `/tmp/xdesk-video.sock`. Both protocols are documented at the top of `xdesk-camera.c`.
 
-The whole chain: `Burrow --RPC-- xdesx-camera --socket-- xdesx -- CameraManager -- Android`.
+The whole chain: `Burrow --RPC-- xdesk-camera --socket-- XDesk -- CameraManager -- Android`.
 
 ## Which cameras
 
-Enumerated on the phone at run time, by xdesx: `CameraManager.getCameraIdList()`, and the availability callback for
+Enumerated on the phone at run time, by XDesk: `CameraManager.getCameraIdList()`, and the availability callback for
 one plugged in or out while the desktop runs. One node per camera, in the phone's own order, named by its facing:
 
 | facing   | name                   |
@@ -32,8 +32,8 @@ Cameras that share a facing are numbered (`Phone back camera 1`, `Phone back cam
 three, or a USB camera on a hub works alike; a phone with none shows the guest no `/dev/video*` at all. Each camera's
 sizes come from its own `StreamConfigurationMap`, up to 1080p, with 1280x720 first when it has it.
 
-`/sys/class/video4linux` is written by xdesx too (one entry per camera, with the kernel's `name`, `index`, `dev`,
-`uevent` and `subsystem`) and bound there by the session, for the tools that enumerate by sysfs; `xdesx-camera` also
+`/sys/class/video4linux` is written by XDesk too (one entry per camera, with the kernel's `name`, `index`, `dev`,
+`uevent` and `subsystem`) and bound there by the session, for the tools that enumerate by sysfs; `xdesk-camera` also
 writes the udev properties (`/run/udev/data/c81:N`: `ID_V4L_CAPABILITIES=:capture:`) for the ones that enumerate by
 udev — GStreamer's device provider, PipeWire's v4l2 monitor. And `/sys/dev/char/81:N` names each camera by the number
 `stat()` gives its node, which is how a program that already holds one finds out what it is: `v4l2-ctl` reads
@@ -64,7 +64,7 @@ no CPU conversion. A program that asks for another format is told `EINVAL` rathe
 builds its list of a camera's sizes and formats out of `VIDIOC_TRY_FMT` and takes any size that comes back as one the
 camera has — and `TRY_FMT` answers the request itself, not the format a stream is set to.
 
-Each camera answers with its own `bus_info` (`xdesx:0`, `xdesx:1`): it is the id a program knows a camera by, and
+Each camera answers with its own `bus_info` (`xdesk:0`, `xdesk:1`): it is the id a program knows a camera by, and
 Firefox uses it as the device's unique id — two cameras that answer with the same one are one camera to it.
 
 `VIDIOC_DQBUF` answers the frame's `sequence` and `timestamp` (the kernel's monotonic clock, named in the buffer's
@@ -74,25 +74,25 @@ which reads the timestamp, and with every frame at zero takes them all for the f
 ## Programs
 
 - **Chrome / Chromium**: enumerates `/dev` (media/capture/video/linux), so the nodes come from Burrow's listing;
-  nothing to enable. `xdesx-session` passes `--no-sandbox` alone.
+  nothing to enable. `xdesk-session` passes `--no-sandbox` alone.
 - **Firefox**: same path (libwebrtc's V4L2 capture); nothing to enable.
 - **OBS, cheese, `ffmpeg -f v4l2 -i /dev/video0 …`, `v4l2-ctl`**: open the node directly.
 - One program streams a camera at a time (`VIDIOC_STREAMON` on a camera another program streams is `EBUSY`, as with a
   camera of its own). The camera is off whenever nothing streams.
 
 What the device tells the app — `start <node> <w> <h> <format>`, `stop <node>` — it writes to its own log as well
-(`/tmp/xdesx-camera.log`, as `xdesx-session` starts it): which camera a program opened is the first thing to look at
+(`/tmp/xdesk-camera.log`, as `xdesk-session` starts it): which camera a program opened is the first thing to look at
 when a browser will not use one of the cameras it lists, and the app's log is the phone's, not the session's.
 
 ## Testing without the app
 
-`fake-phone.py SOCKET ROTATION [WIDTH HEIGHT]` stands in for xdesx: it announces two cameras and sends an NV21 test
+`fake-phone.py SOCKET ROTATION [WIDTH HEIGHT]` stands in for XDesk: it announces two cameras and sends an NV21 test
 pattern whose top-left quarter is white and top-right red. In the guest, with the service started by the session:
 
-    python3 fake-phone.py /tmp/xdesx-camera.sock 90 &
+    python3 fake-phone.py /tmp/xdesk-camera.sock 90 &
     ffmpeg -f v4l2 -i /dev/video0 -frames:v 1 -update 1 one.png
 
-Burrow's own test of this is `tests/v4l2/` in the Burrow tree: `lab.sh` runs the real `xdesx-camera` against
+Burrow's own test of this is `tests/v4l2/` in the Burrow tree: `lab.sh` runs the real `xdesk-camera` against
 `phone.py` (a fake phone) and a V4L2 client through Burrow, on the arm64 Linux VM, and checks the listing, `stat()`,
 every call Chrome makes, both ways the app sends frames, a second streamer, and a camera plugged in mid-session.
 

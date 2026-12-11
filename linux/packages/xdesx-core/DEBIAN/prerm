@@ -1,3 +1,0 @@
-#!/bin/sh
-set -e
-[ "$1" = remove ] && update-alternatives --remove sudo /usr/lib/xdesx/sudo || true
