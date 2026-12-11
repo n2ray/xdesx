@@ -675,6 +675,15 @@ final class BuiltinLinux {
         // The limit is only readable as the shell user, and phantom= is read from it: filled in here, off the main thread
         if (Background.phantomLimit() < 0) Background.readPhantomLimit(c);
         sb.append(" phantom=").append(Background.childProcesses(c));
+        // The battery exemption is a setting the owner grants on the device page (性能与电源): the app reads it, so a
+        // check can assert that it says OFF when the phone has the app optimised (must-have 8b: asks and says)
+        sb.append(" battery=").append(Background.batteryExempt(c) ? "ON" : "OFF");
+        // SSH access is kept by a stop while its switch is on (device page › 远程登录 (SSH)): these pids are the app's
+        // own answer to "which of the stop's leftovers are the SSH server", not a name adb would have to guess
+        sb.append(" ssh=").append(sshEnabled() ? "on" : "off");
+        StringBuilder sshPids = new StringBuilder();
+        for (int p : ours()) if (isSsh(p)) { if (sshPids.length() > 0) sshPids.append(','); sshPids.append(p); }
+        sb.append(" sshpids=").append(sshPids.length() == 0 ? "-" : sshPids);
         sb.append(" cpu=").append(Background.cpuCaps().replace(' ', ':'));
         SystemHealth health = SystemHealth.of(rootfs);
         sb.append(" pkgs=").append(health.packages).append(" core=").append(health.core.isEmpty() ? "-" : health.core);

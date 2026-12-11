@@ -3,6 +3,7 @@ typedef struct {
     GtkWidget *driver, *driver_test;
     GtkWidget *region, *language, *zone, *region_hint, *save;
     GtkWidget *ssh, *enable, *network, *status, *keys, *retry;
+    GtkWidget *battery, *battery_status, *battery_button;
     gchar *region_state, *ssh_state;
     gboolean updating, pending_region, ssh_enabled, ssh_lan;
 } LinuxControls;
@@ -434,10 +435,37 @@ static void ssh_card(GtkWidget *page,LinuxControls *c,Panel *panel) {
     load_ssh(c);
 }
 
+/* The battery exemption: a setting the owner grants in the system's one dialog, so the page shows what the app reads
+ * (run/ubuntu-battery, published by XdesxLinux) and offers the dialog. Without it Doze suspends xdesk's network and
+ * its background work: the desktop survives (the foreground service is exempt from the ordinary limits) but its
+ * downloads and updates stop. */
+static void load_battery(LinuxControls *c) {
+    g_autofree gchar *state=NULL;
+    gboolean known=g_file_get_contents("run/ubuntu-battery",&state,NULL,NULL);
+    gboolean granted=known && !g_strcmp0(state,"1");
+    gtk_label_set_text(GTK_LABEL(c->battery_status),!known?T("正在读取电量优化状态"):granted?
+        T("已开启：Doze 不会限制 xdesx"):T("未开启：Doze 会暂停 xdesk 的网络和更新"));
+    gtk_button_set_label(GTK_BUTTON(c->battery_button),granted?T("修改设置"):T("去开启"));
+    gtk_widget_set_sensitive(c->battery_button,!granted);
+}
+static void battery_card(GtkWidget *page,LinuxControls *c) {
+    c->battery=settings_card(page);
+    linux_heading(c->battery,T("后台与电量"));
+    c->battery_status=notification_label("");
+    gtk_box_pack_start(GTK_BOX(c->battery),c->battery_status,FALSE,FALSE,0);
+    c->battery_button=notify_button("","battery-exempt");
+    gtk_widget_set_halign(c->battery_button,GTK_ALIGN_START);
+    gtk_box_pack_start(GTK_BOX(c->battery),c->battery_button,FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(c->battery),notification_label(
+        T("电量优化豁免是手机的一项设置：xdesk 只能打开系统的那个对话框，由你确认。")),FALSE,FALSE,0);
+    load_battery(c);
+}
+
 static LinuxControls *linux_controls(Panel *p) {
     return g_object_get_data(G_OBJECT(p->stack),"linux-controls");
 }
 
 static void linux_page_selected(GtkStack *stack,GParamSpec *prop,gpointer unused) {
-    if(!g_strcmp0(gtk_stack_get_visible_child_name(stack),"linux"))action("linux-status");
+    const char *shown=gtk_stack_get_visible_child_name(stack);
+    if(!g_strcmp0(shown,"linux") || !g_strcmp0(shown,"power"))action("linux-status");
 }

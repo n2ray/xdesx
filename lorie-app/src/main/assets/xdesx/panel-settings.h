@@ -451,6 +451,7 @@ static void settings_contents(Panel *p) {
     p->count_label=gtk_label_new(NULL);
     gtk_box_pack_start(GTK_BOX(view),p->count_label,FALSE,FALSE,4);
     setting_row(view,T("安卓应用窗口上限"),"limit",limits,ls,5,&p->limit);
+    battery_card(view,guest_controls);
     view=settings_card(page(p,"about",T("关于与诊断")));
     g_autofree gchar *version=NULL;
     g_file_get_contents("run/xdesx-version",&version,NULL,NULL);

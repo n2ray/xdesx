@@ -2069,6 +2069,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if(action.equals("font-get")) {UiFont.download(this); return;}
         if(action.equals("font-remove")) {UiFont.remove(this); return;}
         if (action.equals("linux-storage")) { PhoneStorage.settings(this); return; }
+        // The battery exemption: a setting the owner grants in the system's one dialog, offered from 性能与电源
+        if (action.equals("battery-exempt")) { Background.requestBatteryExemption(this); return; }
         if (action.startsWith("linux-")) {
             if (linux != null) linux.action(action.substring(6),panel.scale);
             return;

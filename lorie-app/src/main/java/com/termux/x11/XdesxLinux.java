@@ -104,6 +104,7 @@ final class XdesxLinux implements AutoCloseable {
                 publishDriver();
                 if (installed && !listed) publishRegion();
                 publishSsh(installed);
+                publishBattery();
             }
             if (installed && !installing && !listed) refreshApps();
             // An install or reset just ended: the base session comes up now, as at each desktop start (warm)
@@ -220,6 +221,14 @@ final class XdesxLinux implements AutoCloseable {
                 ? (linux.vendorDriverSelected() ? "vendor" : "turnip") : (linux.canProbeVendorDriver() ? "untested" : "unavailable"));
     }
 
+    /**
+     * The battery exemption (Doze and app standby leave the app alone) as the app reads it. It is a setting the owner
+     * grants — 性能与电源 offers the one dialog — so the page has to say "未开启" when it is not in force.
+     */
+    private void publishBattery() throws IOException {
+        publish("ubuntu-battery", Background.batteryExempt(context) ? "1" : "0");
+    }
+
     private void publishRegion() throws IOException {
         String language = linux.ubuntuLanguageChoice(), zone = linux.ubuntuTimeZoneChoice();
         String systemLanguage = linux.systemUbuntuLanguage(), systemZone = linux.systemUbuntuTimeZone();
@@ -308,10 +317,12 @@ final class XdesxLinux implements AutoCloseable {
         submit(() -> {
             if (verb.equals("clear-cache")) { linux.clearImageCache(); return; }
             // The panel is up, so is X: start the base session (sound, microphone, camera, portals) now, not with the
-            // first program, which raced it (Chrome opened its microphone before the session's watcher listened)
+            // first program, which raced it (Chrome opened its microphone before the session's watcher listened).
+            // Only when nothing runs: a desktop is the system's session already (sound and devices included), and
+            // warming here would end it (endForAppSession) a moment after the app restored it - which is exactly what
+            // a relaunch must not do after Android killed the app (must-have 8d: one relaunch restores the desktop).
             if (verb.equals("warm")) {
-                if (linux.installed() && linux.state() != BuiltinLinux.State.INSTALLING
-                        && linux.state() != BuiltinLinux.State.STOPPING) startSession();
+                if (linux.installed() && linux.state() == BuiltinLinux.State.STOPPED) startSession();
                 return;
             }
             if (verb.equals("cancel")) { linux.cancelDownload(); return; }
@@ -327,6 +338,7 @@ final class XdesxLinux implements AutoCloseable {
             if (verb.equals("status")) {
                 publishDriver();
                 storageStatus();
+                publishBattery();
                 settingsRequested = true;
                 if (linux.installed() && linux.state() != BuiltinLinux.State.INSTALLING && linux.state() != BuiltinLinux.State.STOPPING) {
                     publishRegion();

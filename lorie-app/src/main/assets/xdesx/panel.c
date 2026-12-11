@@ -554,6 +554,8 @@ static void state_changed(GFileMonitor *m,GFile *file,GFile *other,GFileMonitorE
         load_region(linux_controls(p));
     if(p->settings && (!g_strcmp0(name,"ubuntu-ssh") || !g_strcmp0(target,"ubuntu-ssh")))
         load_ssh(linux_controls(p));
+    if(p->settings && (!g_strcmp0(name,"ubuntu-battery") || !g_strcmp0(target,"ubuntu-battery")))
+        load_battery(linux_controls(p));
     g_free(name); g_free(target);
 }
 static void destroy(XfcePanelPlugin *plugin,Panel *p) {
