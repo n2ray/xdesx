@@ -120,6 +120,83 @@ the same prefix with no container at all. If `present-in` fails, the present pat
 AHB swapchain is where to look; if `nopv` survives, the container is the variable and the fix is a launch path that
 does not need it.
 
+## The layer backs device-local memory with a blob — and that is the only thing left (round 108)
+
+Round 107 handed four questions to the desk. Three came back answered, and one of them was answered by the run
+*not* being what it claimed:
+
+| step | result | what it settles |
+|---|---|---|
+| `present` | PASS, 300 frames at 2560×1600 in 4 803 ms outside the container (62.5/s) and 4 863 ms inside it (61.7/s), the last frame's pixels on the window | the present path is not the victim, inside the container or out |
+| `game` | **LOST at 20 s** — `Command submission failed: VK_ERROR_DEVICE_LOST` ×10, after four 2560×1600 AHB swapchain images | the reference |
+| `tiny` (`<fullscreen>false</fullscreen>`) | **LOST at 20 s** — with a swapchain of 2560×1600 again: Unity's "window" is the screen | the screen-sized swapchain is **not** the variable. A genuinely small swapchain remains unasked: Unity keeps no resolution in `Sett.ings` (only `<fullscreen>`), so it would have to be a registry edit in the prefix |
+| `nopv` (no container) | **EXITED at 10 s**, `Failed to map Vulkan memory: VK_ERROR_OUT_OF_HOST_MEMORY`, *no placed layer in the process* (`VK_INSTANCE_LAYERS` and `VK_ADD_LAYER_PATH` absent from the game's environment, and the launcher the desk recorded was a `python3`) | **not a control**: the run was the old bug (round 106: without the layer the vendor ICD has no `VK_EXT_map_memory_placed`), so "the container" is still unmeasured, not exonerated |
+
+The logcat of both losing runs says nothing about why. Re-run over the whole 312 882-line buffer with word-level
+patterns, there is **no `kgsl`, `hangcheck`, `iommu`, `gpu fault`, `zap`, `reset` or OOM line** in either window —
+the loss is decided in userspace, as round 106 suspected. Two things it does show, both new:
+
+* **Two Vulkan devices in the one `Townscaper.exe` process** (pid 31209). `AdrenoVK-0` logs two instances for it:
+  `Application Name: Townscaper.exe, Engine Name: DXVK, Api Version 0x00403000`, then `Application Name: (null),
+  Api Version 0x00400000` — Unity creates a second D3D11 device for Media Foundation video decode, so DXVK makes a
+  second Vulkan device in the same process. The placed layer activates on both (`DD_PLACED device active` twice),
+  which is also why round 107's step file shows the line twice.
+* `W/SnapAlloc: GetGpuPixelFormat: No map for format: 0x21` (0x21 = `AHARDWAREBUFFER_FORMAT_BLOB`) is printed for
+  every BLOB allocation — including round 106's probe runs, which pass every coherence check. Noise. The last BLOB
+  of the game's run is allocated at 12:41:00.2, five seconds before the loss.
+
+### What the layer does that nothing else in the stack does
+
+`adjust_req()` narrows **every** exportable buffer's requirements to the driver's BLOB memory types:
+
+```
+DD_PLACED device active backend=android-blob page=4096 host_bits=00000078 blob_bits=00000012
+```
+
+`blob_bits` = 0x12 = memory types **1 and 4**. Type 1 is `DEVICE_LOCAL` and *not* host-visible; type 4 is
+`DEVICE_LOCAL HOST_VISIBLE HOST_COHERENT` (the probe prints the whole table). So DXVK's device-local buffers —
+index, vertex, uniform, storage — are bound to memory **the driver provides for an imported AHardwareBuffer**,
+i.e. a dma-buf in system memory that the GPU reaches through a mapping the driver made, while its *images* are the
+driver's own memory. No swapchain image, no probe image and nothing else in the stack does that; a device loss is
+exactly what a buffer the GPU cannot reach looks like.
+
+### The knob, and that it works
+
+`XDESX_PLACED_BLOB_TYPES` (hex mask) narrows which of those types a blob may back, so the two can be told apart
+without a layer build. Measured on the phone with round 106's probe and the layer this round ships
+(`~/cbt/r108/probe-mask.sh`, `~/cbt/r108/probe-*.txt`):
+
+| mask | layer's device line | what the probe bound | result |
+|---|---|---|---|
+| unset | `blob_types=00000012` | type 4 (host) for the host-visible buffer, type 1 (device-local) for the device-local one | PASS, every step |
+| `0x10` | `blob_types=00000010` | type 4 for all three, `DD_PLACED blob … type=4 host=1` | PASS, every step — the alias still lands at the caller's `0x10000000` |
+| `0x02` | `blob_types=00000002` | type 1, not host-visible | `STEP map FAIL the CPU's pointer is 0x7329b47000 (above 4 GiB: no 32-bit code could hold it)` — with no host-visible blob type left, the layer cannot place a map at all |
+
+So `0x10` is "the device-local allocation stays the driver's own memory" (round 106's `ahost`, now one variable
+instead of a second layer), and `0x02` is not a variant but a measurement of the layer's contract: a mask that
+keeps no `HOST_VISIBLE` type leaves a 32-bit client nowhere to put its pointer.
+
+### What the desk asks now
+
+`~/cbt/r108/desk.sh all` (~12 min, 7 Steam restarts, no prompts) runs the same game with one variable changed at a
+time, and judges each run by whether the device is lost *and* whether the title screen actually painted
+(`~/cbt/r108/paint.c`: the game's own window, found by `_NET_WM_PID`, sampled on a 64×64 grid — an "alive" that
+painted nothing is not a pass; DXVK logs no present count at info level):
+
+| step | change | ALIVE means |
+|---|---|---|
+| `game` | none (the bundle's own layer) | the reference; should lose |
+| `same` | the round-108 layer build, no mask | the build is equivalent to the bundle's; if this survives, nothing below means anything |
+| `host` | `XDESX_PLACED_BLOB_TYPES=0x10` | the device-local blob import is the trigger, and the fix is the memory-type policy (set the mask's default, or narrow `buffer_policy`) |
+| `gpl` | `dxvk.enableGraphicsPipelineLibrary = False` | graphics pipeline libraries (and the driver's lazy pipeline compile) are where the loss starts |
+| `rawssbo` | `dxvk.useRawSsbo = True` | typed SSBO views are |
+| `barriers` | `d3v11.relaxedBarriers = True` | D3D11 barrier semantics are |
+| `chunk` | `dxvk.maxChunkSize = 4` (4 MB allocations) | a large device-local chunk is — the blob path allocates one AHB per chunk, and a game's chunk is up to 256 MB |
+
+A DXVK knob that turns out to matter is a per-driver quirk (`vendor-wsi/compute-fix` is the same shape and already
+gated on this vendorID/deviceID/driverVersion), not a layer change. A mask that survives is the layer's own policy
+question, and the honest fix then is a default rather than a variable.
+
 ## A Vulkan game's first frame loses the device (round 105)
 
 Under the vendor driver a DXVK game (Townscaper, Steam 1291340, Unity 2020.3, D3D11 through DXVK 3.1) gets as far as
