@@ -359,7 +359,7 @@
  
      /* If present_flip failed, we may have to requeue for the next MSC */
      if (vblank->exec_msc == crtc_msc + 1 &&
-@@ -79,12 +89,130 @@
+@@ -79,12 +89,116 @@
          return;
      }
  
@@ -377,7 +377,7 @@
 -     */
 -    vblank->update = NULL;
 +    RegionPtr gpuCopyUpdate = NULL;
-+    Bool gpuCopyScheduled = FALSE, nothingVisible = FALSE;
++    Bool gpuCopyScheduled = FALSE;
 +    if (!vblank->gpu_copy_pending) {
 +        BoxRec fullUpdate;
 +        RegionRec visibleClip;
@@ -394,11 +394,9 @@
 +                                -((int) vblank->x_off + window->drawable.x),
 +                                -((int) vblank->y_off + window->drawable.y));
 +                RegionIntersect(gpuCopyUpdate, gpuCopyUpdate, &visibleClip);
-+                nothingVisible = !RegionNotEmpty(gpuCopyUpdate);
 +            } else {
 +                RegionDestroy(gpuCopyUpdate);
 +                gpuCopyUpdate = NULL;
-+                nothingVisible = TRUE;
 +            }
 +            RegionUninit(&visibleClip);
 +            if (gpuCopyUpdate)
@@ -460,18 +458,6 @@
 +        if (vblank->gpu_copy_damage) {
 +            RegionDestroy(vblank->gpu_copy_damage);
 +            vblank->gpu_copy_damage = NULL;
-+        }
-+    } else if (nothingVisible) {
-+        /* lorie: nothing of this present is on screen (the window is unmapped, or all of it is clipped away), so
-+         * there is no copy to make and none to wait for. A pixmap with a CPU copy completes here anyway:
-+         * present_copy_region draws nothing and the idle notification below still goes out. Requeueing this one
-+         * instead waited for a GPU copy that nothing would ever schedule - and that idle notification is the
-+         * client's only signal that its pixmap is free again. A Vulkan client's acquire has no timeout (DXVK's
-+         * does not), so such a client waited for good: every thread idle, no error anywhere.
-+         */
-+        if (vblank->update) {
-+            RegionDestroy(vblank->update);
-+            vblank->update = NULL;
 +        }
 +    } else if (loriePixmapIsGpuOnly(vblank->pixmap)) {
 +        /* lorie: the buffer can not be locked for the CPU, so there is no CPU copy to fall back to:
