@@ -33,7 +33,7 @@
 
 /* utility functions for text conversion */
 
-static inline void lorieConvertLF(const char* src, char *dst, size_t bytes) {
+static inline size_t lorieConvertLF(const char* src, char *dst, size_t bytes) {
     size_t i = 0, j = 0;
     for (; i < bytes; i++) {
         if (src[i] != '\r')
@@ -41,6 +41,7 @@ static inline void lorieConvertLF(const char* src, char *dst, size_t bytes) {
         else if (bytes - i < 2 || src[i + 1] != '\n')
             dst[j++] = '\n';
     }
+    return j;
 }
 
 static inline void lorieLatin1ToUTF8(unsigned char* out, const unsigned char* in) {
@@ -200,9 +201,51 @@ extern ScreenPtr pScreenPtr;
 
 static int (*origProcSendEvent)(ClientPtr) = NULL;
 static int (*origProcConvertSelection)(ClientPtr) = NULL;
-static Atom xaTIMESTAMP = 0, xaTEXT = 0, xaCLIPBOARD = 0, xaTARGETS = 0, xaSTRING = 0, xaUTF8_STRING = 0;
+static Atom xaTIMESTAMP = 0, xaTEXT = 0, xaCLIPBOARD = 0, xaTARGETS = 0, xaSTRING = 0, xaUTF8_STRING = 0,
+            xaINCR = 0, xaImagePng = 0;
 static Bool clipboardEnabled = FALSE;
-static const char* cachedData = NULL;
+
+/* What the CLIPBOARD selection holds here.  The type is known before the bytes are: the phone's announce says
+ * whether it copied text or an image, so a client that asks for TARGETS first is told the truth. */
+static struct {
+    char *data;
+    size_t len;
+    Atom type;          /* xaUTF8_STRING or xaImagePng */
+} cache;
+
+/* A copy that does not fit one property crosses in chunks: the owner promises a size (INCR), then writes one chunk
+ * each time the reader deletes the previous one, and a zero-length chunk ends it.  Both directions need the property's
+ * changes, which is what PropertyStateCallback reports - one transfer each way at a time, and sends per requester. */
+#define INCR_CHUNK (64u * 1024)
+/* A transfer that never ends must not grow the server without bound; the phone's own limit is the same 64 MB. */
+#define INCR_MAX (64u << 20)
+
+/* An X client's copy being received from it. */
+static struct {
+    Atom property;
+    Atom target;
+    char *data;
+    size_t len, capacity;
+} incrReceive;
+
+/* This server's copy being served to a client that pastes. */
+struct LorieIncrSend {
+    ClientPtr client;
+    Window requestor;
+    Atom property;
+    Atom type;
+    char *data;
+    size_t len, offset;
+    Bool pending;       /* a write is on the work queue */
+    Bool dead;          /* finished, or the requester is gone: freed by that write */
+    struct LorieIncrSend* next;
+};
+static struct LorieIncrSend *incrSendHead;
+
+/* The target we asked the selection's owner for, until its answer is taken: what makes a property on the root window
+ * ours to read. */
+static Atom clipboardRequested = 0;
+
 static int lorieOwnSelection(Atom selection);
 
 struct LorieDataTarget {
@@ -219,6 +262,76 @@ void lorieEnableClipboardSync(Bool enable) {
     clipboardEnabled = enable;
 }
 
+/* the cache, and what a copy is taken from it */
+
+static void lorieClearCache(void) {
+    free(cache.data);
+    cache.data = NULL;
+    cache.len = 0;
+}
+
+/* A copy made in an X client is ours from now on: the phone has it (lorieSendClipboardData), and the selection is held
+ * here with the bytes, so the next paste is answered by this X server itself. Waiting for the phone to announce the
+ * change back would put four processes, a binder call and the app's foreground state between a copy and its paste; a
+ * client that pastes does not wait that long, and the gate read an empty selection for it. */
+static void lorieAdoptClipboard(char *data, size_t len, Atom type) {
+    lorieClearCache();
+    cache.data = data;
+    cache.len = len;
+    cache.type = type;
+
+    if (lorieOwnSelection(xaCLIPBOARD) != Success)
+        log(ERROR, "Could not take the CLIPBOARD selection over");
+}
+
+/* Text from either side, in the one form both keep: LF line ends and UTF-8.  An old Latin-1 copy (the STRING target)
+ * is widened on the way. */
+static void lorieTakeText(const void *bytes, size_t size, Bool latin1) {
+    size_t len, capacity;
+    char *text;
+
+    if (__builtin_add_overflow(size, (size_t) 1, &capacity) || !(text = malloc(capacity)))
+        return lorieSendClipboardData("", 0);
+    len = lorieConvertLF(bytes, text, size);
+    text[len] = 0;
+
+    if (latin1) {
+        size_t utf8Capacity;
+        char *utf8;
+
+        if (__builtin_mul_overflow(len, (size_t) 2, &utf8Capacity) ||
+            __builtin_add_overflow(utf8Capacity, (size_t) 1, &utf8Capacity) || !(utf8 = calloc(utf8Capacity, 1))) {
+            free(text);
+            return lorieSendClipboardData("", 0);
+        }
+        lorieLatin1ToUTF8((unsigned char*) utf8, (unsigned char*) text);
+        free(text);
+        text = utf8;
+        len = strlen(utf8);
+    } else if (!lorieCheckUTF8((const unsigned char*) text, len)) {
+        dprintf(2, "Invalid UTF-8 sequence in clipboard\n");
+        free(text);
+        return lorieSendClipboardData("", 0);
+    }
+
+    log(DEBUG, "Sending clipboard to clients (%zu bytes)\n", len);
+    lorieSendClipboardData(text, len);
+    lorieAdoptClipboard(text, len, xaUTF8_STRING);      /* the cache owns text now */
+}
+
+/* The phone's clipboard can not take an image: Android wants a content URI for one, and this app has no provider in
+ * front of what an X client copies (see the round's report).  X clients still get it, from the cache. */
+static void lorieTakeImage(const void *bytes, size_t size) {
+    size_t capacity;
+    char *png;
+
+    if (__builtin_add_overflow(size, (size_t) 1, &capacity) || !(png = malloc(capacity)))
+        return;
+    memcpy(png, bytes, size);
+    png[size] = 0;
+    lorieAdoptClipboard(png, size, xaImagePng);
+}
+
 /* functions related to clipboard receiving */
 
 static void lorieSelectionRequest(Atom selection, Atom target) {
@@ -233,6 +346,8 @@ static void lorieSelectionRequest(Atom selection, Atom target) {
         event.u.selectionRequest.selection = selection;
         event.u.selectionRequest.target = target;
         event.u.selectionRequest.property = target;
+        if (target != xaTARGETS)
+            clipboardRequested = target;
         WriteEventsToClient(pSel->client, 1, &event);
     }
 }
@@ -245,22 +360,196 @@ static Bool lorieHasAtom(Atom atom, const Atom list[], size_t size) {
     return FALSE;
 }
 
-/* A copy made in an X client is ours from now on: the phone has it (lorieSendClipboardData), and the selection is held
- * here with the bytes, so the next paste is answered by this X server itself. Waiting for the phone to announce the
- * change back would put four processes, a binder call and the app's foreground state between a copy and its paste; a
- * client that pastes does not wait that long, and the gate read an empty selection for it. */
-static void lorieAdoptClipboard(char *data) {
-    if (cachedData)
-        free((void*) cachedData);
-    cachedData = data;
+/* The bytes a target of the cache is made of, and the type they are served with: text as it is or narrowed to Latin-1
+ * for the old STRING target, an image untouched.  bytes->latin1, when set, belongs to the caller. */
+struct LorieBytes {
+    const char *data;
+    size_t len;
+    Atom type;
+    char *latin1;
+};
 
-    if (lorieOwnSelection(xaCLIPBOARD) != Success)
-        log(ERROR, "Could not take the CLIPBOARD selection over");
+static Bool lorieCacheBytes(Atom target, struct LorieBytes *bytes) {
+    memset(bytes, 0, sizeof(*bytes));
+    if (!cache.data)
+        return FALSE;
+
+    if (target == xaImagePng) {
+        if (cache.type != xaImagePng)
+            return FALSE;
+        bytes->data = cache.data;
+        bytes->len = cache.len;
+        bytes->type = xaImagePng;
+        return TRUE;
+    }
+
+    if (cache.type != xaUTF8_STRING)
+        return FALSE;
+
+    bytes->data = cache.data;
+    bytes->len = cache.len;
+    bytes->type = xaUTF8_STRING;
+
+    if (target == xaSTRING || target == xaTEXT) {
+        char *latin1 = (char*) lorieUtf8ToLatin1(cache.data);
+        if (!latin1)
+            return FALSE;
+        bytes->data = bytes->latin1 = latin1;
+        bytes->len = strlen(latin1);
+        bytes->type = xaSTRING;
+    }
+
+    return TRUE;
+}
+
+static void lorieIncrSendUnlink(struct LorieIncrSend *send) {
+    struct LorieIncrSend **link = &incrSendHead;
+
+    while (*link && *link != send)
+        link = &(*link)->next;
+    if (*link)
+        *link = send->next;
+
+    free(send->data);
+    free(send);
+}
+
+/* The requester takes a chunk by deleting the property, so the next one is written from the work queue: deleting is
+ * how a reader that reads with GetProperty(delete) asks, and that call frees the property after our callback returns -
+ * a write made from inside it would land in the property it is about to free. */
+static Bool lorieIncrSendWork(__unused ClientPtr client, void *closure) {
+    struct LorieIncrSend *send = (struct LorieIncrSend*) closure;
+    WindowPtr pWin;
+    size_t size;
+
+    send->pending = FALSE;
+
+    if (!send->dead) {
+        size = send->len - send->offset;
+        if (size > INCR_CHUNK)
+            size = INCR_CHUNK;
+
+        if (dixLookupWindow(&pWin, send->requestor, serverClient, DixSetPropAccess) != Success ||
+            dixChangeWindowProperty(serverClient, pWin, send->property, send->type, 8, PropModeReplace, size,
+                                    send->data + send->offset, TRUE) != Success)
+            send->dead = TRUE;
+        else if (size > 0) {
+            send->offset += size;
+            return TRUE;    /* the next chunk comes with the requester's next delete */
+        } else
+            send->dead = TRUE;  /* the empty property ended the transfer */
+    }
+
+    lorieIncrSendUnlink(send);
+    return TRUE;
+}
+
+static void lorieIncrSendQueue(struct LorieIncrSend *send) {
+    if (send->pending)
+        return;
+    send->pending = TRUE;
+    QueueWorkProc(lorieIncrSendWork, NULL, send);
+}
+
+/* The reader of an INCR transfer must delete the property, and a property must not be deleted from inside the change
+ * that delivered it: the work queue runs it before the server next waits. */
+static Bool lorieDeletePropertyWork(__unused ClientPtr client, void *closure) {
+    DeleteProperty(serverClient, pScreenPtr->root, (Atom) (uintptr_t) closure);
+    return TRUE;
+}
+
+static void lorieDeleteProperty(Atom property) {
+    QueueWorkProc(lorieDeletePropertyWork, NULL, (void*) (uintptr_t) property);
+}
+
+static void lorieIncrReceiveFree(void) {
+    free(incrReceive.data);
+    memset(&incrReceive, 0, sizeof(incrReceive));
+    clipboardRequested = 0;
+}
+
+static void lorieIncrReceiveDone(void) {
+    Atom target = incrReceive.target;
+    char *data = incrReceive.data;
+    size_t len = incrReceive.len;
+
+    incrReceive.data = NULL;
+    lorieIncrReceiveFree();
+
+    if (target == xaImagePng)
+        lorieTakeImage(data, len);
+    else
+        lorieTakeText(data, len, target != xaUTF8_STRING);
+    free(data);
+}
+
+/* One chunk of an X client's copy: the bytes are taken out here, and deleting the property is what asks the owner for
+ * the next chunk.  A zero-length chunk is the end. */
+static void lorieIncrReceiveChunk(PropertyPtr prop) {
+    Bool done = prop->size == 0;
+
+    if (prop->format != 8 || incrReceive.len + prop->size > INCR_MAX)
+        return lorieIncrReceiveFree();      /* not this protocol, or more than the phone can take */
+
+    if (prop->size) {
+        size_t capacity = incrReceive.capacity ? incrReceive.capacity : INCR_CHUNK;
+        char *grown;
+
+        while (capacity < incrReceive.len + prop->size)
+            capacity *= 2;
+        if (capacity > incrReceive.capacity) {
+            if (!(grown = realloc(incrReceive.data, capacity)))
+                return lorieIncrReceiveFree();
+            incrReceive.data = grown;
+            incrReceive.capacity = capacity;
+        }
+        memcpy(incrReceive.data + incrReceive.len, prop->data, prop->size);
+        incrReceive.len += prop->size;
+    }
+
+    if (done)
+        lorieIncrReceiveDone();
+    else
+        lorieDeleteProperty(prop->propertyName);
+}
+
+/* The owner answered a large copy with the size instead of the bytes: ask for the first chunk, and keep what follows. */
+static void lorieIncrReceiveStart(Atom property) {
+    Atom target = clipboardRequested;
+
+    lorieIncrReceiveFree();
+    incrReceive.property = property;
+    incrReceive.target = target;
+    lorieDeleteProperty(property);
+}
+
+static void loriePropertyChanged(__unused CallbackListPtr *callbacks, __unused void *data, void *args) {
+    PropertyStateRec *rec = (PropertyStateRec*) args;
+    struct LorieIncrSend *send;
+
+    if (rec->state == PropertyDelete) {
+        for (send = incrSendHead; send; send = send->next)
+            if (send->requestor == rec->win->drawable.id && send->property == rec->prop->propertyName) {
+                lorieIncrSendQueue(send);
+                return;
+            }
+        return;
+    }
+
+    /* An X client answered our ConvertSelection on the root window: either the bytes themselves, which the
+     * SelectionNotify that follows reads, or the promise of them. */
+    if (rec->win != pScreenPtr->root || !clipboardRequested || rec->prop->propertyName != clipboardRequested)
+        return;
+
+    if (rec->prop->type == xaINCR)
+        lorieIncrReceiveStart(rec->prop->propertyName);
+    else if (incrReceive.property == rec->prop->propertyName)
+        lorieIncrReceiveChunk(rec->prop);
 }
 
 static void lorieHandleSelection(Atom target) {
     PropertyPtr prop;
-    if (target != xaTARGETS && target != xaSTRING && target != xaUTF8_STRING)
+    if (target != xaTARGETS && target != xaSTRING && target != xaUTF8_STRING && target != xaImagePng)
         return;
 
     if (dixLookupProperty(&prop, pScreenPtr->root, target, serverClient, DixReadAccess) != Success)
@@ -269,50 +558,34 @@ static void lorieHandleSelection(Atom target) {
     log(DEBUG, "Selection notification for CLIPBOARD (target %s, type %s)\n", NameForAtom(target), NameForAtom(prop->type));
 
     if (target == xaTARGETS && prop->type == XA_ATOM && prop->format == 32) {
+        /* Text first: an editor's copy offers it beside its image and the phone keeps text best */
         if (lorieHasAtom(xaUTF8_STRING, (const Atom*)prop->data, prop->size))
             lorieSelectionRequest(xaCLIPBOARD, xaUTF8_STRING);
         else if (lorieHasAtom(xaSTRING, (const Atom*)prop->data, prop->size))
             lorieSelectionRequest(xaCLIPBOARD, xaSTRING);
-    } else if (target == xaSTRING && prop->type == xaSTRING && prop->format == 8) {
-        if (prop->format != 8 || prop->type != xaSTRING)
-            return lorieSendClipboardData("");
-
-        size_t capacity, utf8Capacity;
-        if (__builtin_add_overflow((size_t) prop->size, (size_t) 1, &capacity) ||
-            __builtin_mul_overflow(capacity, (size_t) 2, &utf8Capacity))
-            return lorieSendClipboardData("");
-        char *filtered = calloc(capacity, 1);
-        char *utf8 = calloc(utf8Capacity, 1);
-        if (!filtered || !utf8) {
-            free(filtered);
-            free(utf8);
-            return lorieSendClipboardData("");
-        }
-
-        lorieConvertLF(prop->data,  filtered, prop->size);
-        lorieLatin1ToUTF8((unsigned char*) utf8, (unsigned char*) filtered);
-        log(DEBUG, "Sending clipboard to clients (%zu bytes)\n", strlen(utf8));
-        lorieSendClipboardData(utf8);
-        free(filtered);
-        lorieAdoptClipboard(utf8);      /* the cache owns utf8 now */
-    } else if (target == xaUTF8_STRING && prop->type == xaUTF8_STRING && prop->format == 8) {
-        if (!lorieCheckUTF8(prop->data, prop->size)) {
-            dprintf(2, "Invalid UTF-8 sequence in clipboard\n");
-            return lorieSendClipboardData("");
-        }
-
-        size_t capacity;
-        if (__builtin_add_overflow((size_t) prop->size, (size_t) 1, &capacity))
-            return lorieSendClipboardData("");
-        char *filtered = calloc(capacity, 1);
-        if (!filtered)
-            return lorieSendClipboardData("");
-        lorieConvertLF(prop->data, filtered, prop->size);
-
-        log(DEBUG, "Sending clipboard to clients (%zu bytes)\n", strlen(filtered));
-        lorieSendClipboardData(filtered);
-        lorieAdoptClipboard(filtered);  /* the cache owns filtered now */
+        else if (lorieHasAtom(xaImagePng, (const Atom*)prop->data, prop->size))
+            lorieSelectionRequest(xaCLIPBOARD, xaImagePng);
+        return;
     }
+
+    if (prop->type == xaINCR) {
+        /* The owner named a size instead of the bytes.  loriePropertyChanged() is where that transfer runs; this is
+         * the guard for one it could not take over. */
+        return;
+    }
+
+    clipboardRequested = 0;
+
+    if (target == xaImagePng) {
+        if (prop->type == xaImagePng && prop->format == 8)
+            lorieTakeImage(prop->data, prop->size);
+        else
+            lorieSendClipboardData("", 0);
+    } else if (prop->format == 8 && (prop->type == xaSTRING || prop->type == xaUTF8_STRING)) {
+        /* The type can differ from the target: a client that answers STRING for UTF8_STRING means Latin-1 */
+        lorieTakeText(prop->data, prop->size, prop->type == xaSTRING);
+    } else
+        lorieSendClipboardData("", 0);
 }
 
 static int lorieProcSendEvent(ClientPtr client) {
@@ -338,7 +611,49 @@ static void lorieSelectionCallback(__unused CallbackListPtr *callbacks, __unused
 
 /* functions related to clipboard announcing and sending */
 
-static int lorieConvertSelection(ClientPtr client, Atom selection, Atom target, Atom property, Window requestor, CARD32 time, const char* data) {
+/* Write one target of the cache onto the requester's window.  Above one chunk the requester is told the size and
+ * fetches the bytes chunk by chunk (lorieIncrSendWork), which is the only form a large copy travels in. */
+static int lorieServeCache(ClientPtr client, WindowPtr pWin, Atom target, Atom property, Window requestor) {
+    struct LorieBytes bytes;
+    struct LorieIncrSend *send;
+    int rc;
+
+    if (!lorieCacheBytes(target, &bytes))
+        return BadMatch;
+
+    if (bytes.len > INCR_CHUNK) {
+        CARD32 total;
+
+        if (!(send = calloc(1, sizeof(*send))) || !(send->data = malloc(bytes.len))) {
+            free(send);
+            rc = BadAlloc;
+            goto out;
+        }
+        memcpy(send->data, bytes.data, bytes.len);
+        send->len = bytes.len;
+        send->client = client;
+        send->requestor = requestor;
+        send->property = property;
+        send->type = bytes.type;
+        send->next = incrSendHead;
+        incrSendHead = send;
+
+        total = (CARD32) bytes.len;     /* what the requester is promised; exactly this is sent */
+        rc = dixChangeWindowProperty(serverClient, pWin, property, xaINCR, 32, PropModeReplace, 1, &total, TRUE);
+        if (rc != Success) {
+            send->dead = TRUE;          /* the transfer is what frees it */
+            lorieIncrSendQueue(send);
+        }
+    } else
+        rc = dixChangeWindowProperty(serverClient, pWin, property, bytes.type, 8, PropModeReplace, bytes.len,
+                                     bytes.data, TRUE);
+
+out:
+    free(bytes.latin1);
+    return rc;
+}
+
+static int lorieConvertSelection(ClientPtr client, Atom selection, Atom target, Atom property, Window requestor, CARD32 time) {
     Selection *pSel;
     WindowPtr pWin;
     int rc;
@@ -347,13 +662,8 @@ static int lorieConvertSelection(ClientPtr client, Atom selection, Atom target, 
 
     xEvent event;
 
-    if (data == NULL) {
-        log(DEBUG, "Selection request for %s (type %s)",
-            NameForAtom(selection), NameForAtom(target));
-    } else {
-        log(DEBUG, "Sending data for selection request for %s (type %s)",
-            NameForAtom(selection), NameForAtom(target));
-    }
+    log(DEBUG, "Selection request for %s (type %s)",
+        NameForAtom(selection), NameForAtom(target));
 
     rc = dixLookupSelection(&pSel, selection, client, DixGetAttrAccess);
     if (rc != Success)
@@ -374,13 +684,21 @@ static int lorieConvertSelection(ClientPtr client, Atom selection, Atom target, 
     /* FIXME: MULTIPLE target */
 
     if (target == xaTARGETS) {
-        Atom targets[] = { xaTARGETS, xaTIMESTAMP,
-                           xaSTRING, xaTEXT, xaUTF8_STRING };
+        Atom targets[6];
+        size_t count = 0;
+
+        targets[count++] = xaTARGETS;
+        targets[count++] = xaTIMESTAMP;
+        if (cache.type == xaImagePng)
+            targets[count++] = xaImagePng;
+        else {
+            targets[count++] = xaSTRING;
+            targets[count++] = xaTEXT;
+            targets[count++] = xaUTF8_STRING;
+        }
 
         rc = dixChangeWindowProperty(serverClient, pWin, realProperty,
-                                     XA_ATOM, 32, PropModeReplace,
-                                     sizeof(targets)/sizeof(targets[0]),
-                                     targets, TRUE);
+                                     XA_ATOM, 32, PropModeReplace, count, targets, TRUE);
         if (rc != Success)
             return rc;
     } else if (target == xaTIMESTAMP) {
@@ -390,56 +708,35 @@ static int lorieConvertSelection(ClientPtr client, Atom selection, Atom target, 
                                      TRUE);
         if (rc != Success)
             return rc;
+    } else if (cache.data == NULL) {
+        struct LorieDataTarget* ldt;
+
+        if ((target != xaSTRING) && (target != xaTEXT) &&
+            (target != xaUTF8_STRING) && (target != xaImagePng))
+            return BadMatch;
+
+        ldt = calloc(1, sizeof(struct LorieDataTarget));
+        if (ldt == NULL)
+            return BadAlloc;
+
+        ldt->client = client;
+        ldt->selection = selection;
+        ldt->target = target;
+        ldt->property = property;
+        ldt->requestor = requestor;
+        ldt->time = time;
+
+        ldt->next = lorieDataTargetHead;
+        lorieDataTargetHead = ldt;
+
+        log(DEBUG, "Requesting clipboard data from client");
+        lorieRequestClipboard();
+
+        return Success;
     } else {
-        if (data == NULL) {
-            struct LorieDataTarget* ldt;
-
-            if ((target != xaSTRING) && (target != xaTEXT) &&
-                (target != xaUTF8_STRING))
-                return BadMatch;
-
-            ldt = calloc(1, sizeof(struct LorieDataTarget));
-            if (ldt == NULL)
-                return BadAlloc;
-
-            ldt->client = client;
-            ldt->selection = selection;
-            ldt->target = target;
-            ldt->property = property;
-            ldt->requestor = requestor;
-            ldt->time = time;
-
-            ldt->next = lorieDataTargetHead;
-            lorieDataTargetHead = ldt;
-
-            log(DEBUG, "Requesting clipboard data from client");
-            lorieRequestClipboard();
-
-            return Success;
-        } else {
-            if ((target == xaSTRING) || (target == xaTEXT)) {
-                const char* latin1 = lorieUtf8ToLatin1(data);
-                if (latin1 == NULL)
-                    return BadAlloc;
-
-                rc = dixChangeWindowProperty(serverClient, pWin, realProperty,
-                                             XA_STRING, 8, PropModeReplace,
-                                             strlen(latin1), latin1, TRUE);
-
-                free((void*) latin1);
-
-                if (rc != Success)
-                    return rc;
-            } else if (target == xaUTF8_STRING) {
-                rc = dixChangeWindowProperty(serverClient, pWin, realProperty,
-                                             xaUTF8_STRING, 8, PropModeReplace,
-                                             strlen(data), data, TRUE);
-                if (rc != Success)
-                    return rc;
-            } else {
-                return BadMatch;
-            }
-        }
+        rc = lorieServeCache(client, pWin, target, realProperty, requestor);
+        if (rc != Success)
+            return rc;
     }
 
     event.u.u.type = SelectionNotify;
@@ -475,12 +772,10 @@ static int lorieProcConvertSelection(ClientPtr client) {
     /* Do we own this selection? */
     rc = dixLookupSelection(&pSel, stuff->selection, client, DixReadAccess);
     if (rc == Success && pSel->client == serverClient && pSel->window == pScreenPtr->root->drawable.id) {
-        /* cachedData will be NULL for the first request, but can then be
-         * reused once we've gotten the data once from the client */
+        /* A copy that is not here yet is asked of the phone, and answered when it arrives (lorieDataTargetHead) */
         rc = lorieConvertSelection(client, stuff->selection,
                                    stuff->target, stuff->property,
-                                   stuff->requestor, stuff->time,
-                                   cachedData);
+                                   stuff->requestor, stuff->time);
         if (rc != Success) {
             xEvent event;
 
@@ -551,10 +846,13 @@ static int lorieOwnSelection(Atom selection) {
     return Success;
 }
 
-void lorieHandleClipboardAnnounce(void) {
+void lorieHandleClipboardAnnounce(uint32_t mime) {
     // The data has changed in some way, so whatever is in our cache is now stale
-    free((void*) cachedData);
-    cachedData = NULL;
+    lorieClearCache();
+    lorieIncrReceiveFree();         /* a copy of the older one that was still crossing is not this one */
+    /* What the phone holds is known already, so a client that asks for TARGETS before the bytes are read is answered
+     * with the right target instead of one the copy can not become */
+    cache.type = mime == LORIE_CLIPBOARD_PNG ? xaImagePng : xaUTF8_STRING;
 
     int rc;
 
@@ -565,13 +863,16 @@ void lorieHandleClipboardAnnounce(void) {
         log(ERROR, "Could not set CLIPBOARD selection");
 }
 
-void lorieHandleClipboardData(const char* data) {
+void lorieHandleClipboardData(const char* data, size_t len, uint32_t mime) {
     struct LorieDataTarget* next;
 
     log(DEBUG, "Got remote clipboard data, sending to X11 clients");
 
-    free((void*) cachedData);
-    cachedData = data;
+    lorieClearCache();
+    lorieIncrReceiveFree();         /* the phone's copy replaces one that was still crossing */
+    cache.data = (char*) data;      /* the cache owns it now */
+    cache.len = len;
+    cache.type = mime == LORIE_CLIPBOARD_PNG ? xaImagePng : xaUTF8_STRING;
 
     while (lorieDataTargetHead != NULL) {
         int rc;
@@ -582,8 +883,7 @@ void lorieHandleClipboardData(const char* data) {
                                    lorieDataTargetHead->target,
                                    lorieDataTargetHead->property,
                                    lorieDataTargetHead->requestor,
-                                   lorieDataTargetHead->time,
-                                 cachedData);
+                                   lorieDataTargetHead->time);
         if (rc != Success) {
             event.u.u.type = SelectionNotify;
             event.u.selectionNotify.time = lorieDataTargetHead->time;
@@ -604,6 +904,7 @@ void lorieHandleClipboardData(const char* data) {
 
 static void lorieClientStateCallback(__unused CallbackListPtr *callbacks, __unused void *data, void *args) {
     ClientPtr client = ((NewClientInfoRec *) args)->client;
+    struct LorieIncrSend* send;
     if (client->clientState != ClientStateGone)
         return;
 
@@ -617,11 +918,23 @@ static void lorieClientStateCallback(__unused CallbackListPtr *callbacks, __unus
             next = &target->next;
         }
     }
+
+    /* A paste in flight to a client that is gone: the work that would write its next chunk is what frees it */
+    for (send = incrSendHead; send; send = send->next)
+        if (send->client == client) {
+            send->dead = TRUE;
+            lorieIncrSendQueue(send);
+        }
 }
 
 void lorieInitClipboard(void) {
 #define ATOM(name) xa##name = MakeAtom(#name, strlen(#name), TRUE)
     ATOM(TIMESTAMP); ATOM(TEXT); ATOM(CLIPBOARD); ATOM(TARGETS); ATOM(STRING); ATOM(UTF8_STRING);
+#undef ATOM
+    xaINCR = MakeAtom("INCR", 4, TRUE);
+    xaImagePng = MakeAtom("image/png", 9, TRUE);
+
+    cache.type = xaUTF8_STRING;     /* nothing is known yet: text is what a copy most likely is */
 
     if (!origProcConvertSelection) {
         origProcConvertSelection = ProcVector[X_ConvertSelection];
@@ -637,4 +950,6 @@ void lorieInitClipboard(void) {
         FatalError("Adding SelectionCallback failed\n");
     if (!AddCallback(&ClientStateCallback, lorieClientStateCallback, NULL))
         FatalError("Adding ClientStateCallback failed\n");
+    if (!AddCallback(&PropertyStateCallback, loriePropertyChanged, NULL))
+        FatalError("Adding PropertyStateCallback failed\n");
 }
