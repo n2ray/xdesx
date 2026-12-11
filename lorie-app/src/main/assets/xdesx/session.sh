@@ -1,5 +1,11 @@
 set -eu
 umask 077
+# One desktop: :19 is one X server, and two shells over it split its window manager and its panel between them (beta.50:
+# xfwm4 under one shell, the panel under the other, two X servers, a black screen). The app starts one shell and the
+# runtime serializes its starts; this is the second line - a shell that a second start got going anyway ends here,
+# before it starts anything, so there is no X of its own and no panel or window manager to end later. mkdir is the one
+# race-free test Android's shell has. What a killed shell leaves behind is cleared by the app before its next start.
+mkdir "$XDG_RUNTIME_DIR/desktop" 2>/dev/null || exit 1
 # Child stdin is the controller's pipe. Its EOF also arrives if Android kills the activity process.
 scale=100
 if [ -r run/panel-state ]; then read -r scale < run/panel-state || :; fi
@@ -8,7 +14,7 @@ export XCURSOR_SIZE=$(( (24 * scale + 50) / 100 ))
 export GDK_SCALE=1
 children=""
 stop_children() { for pid in $children; do kill "$pid" 2>/dev/null || :; done; }
-trap stop_children EXIT
+trap 'stop_children; rmdir "$XDG_RUNTIME_DIR/desktop" 2>/dev/null || :' EXIT
 # A signal ends the desktop the way the controller's EOF does. Without this, SIGTERM killed this shell and left the X
 # server, the window manager and the panel of that start running - attached to their own X, with nothing to draw on
 # them and nothing to start them again (beta.48: a desktop of an earlier start, still there after the app's own end).
