@@ -26,7 +26,7 @@
 // the present id/wait version 2, --no-wait drops the present id and its wait, --no-maintenance drops the present
 // fence. --seconds N runs against the clock instead of a frame count, so a loss that arrives "about 20 s in" is
 // inside the run. --features prints what the layer answers for the five feature structs and exits: that is how a
-// XDESX_WSI_HIDE_EXT switch is read on a phone without a desktop.
+// XDESK_WSI_HIDE_EXT switch is read on a phone without a desktop.
 //
 // Exit: 0 verdict PASS, 1 FAIL, 3 LOST (VK_ERROR_DEVICE_LOST - the verdict this probe exists for).
 
@@ -445,7 +445,7 @@ typedef struct features
    PFN_vkWaitForPresent2KHR wait_present2;
 } features;
 
-// What a shape asks for. The layer can now answer a group as absent (XDESX_WSI_HIDE_EXT), and these options are
+// What a shape asks for. The layer can now answer a group as absent (XDESK_WSI_HIDE_EXT), and these options are
 // the same choice from this side: a client that does not enable a group cannot use it either way, so one binary
 // measures every shape in a single run - no layer rebuild, no second build of the probe.
 typedef struct options
@@ -1066,7 +1066,7 @@ int main(int argc, char **argv)
 
    if (features_only)
    {
-      // What the layer says it supports, without a window: how a switch (XDESX_WSI_HIDE_EXT) is read on a phone
+      // What the layer says it supports, without a window: how a switch (XDESK_WSI_HIDE_EXT) is read on a phone
       // whose desktop is not running.
       bool ok = make_instance(&c, false, false) && pick_gpu(&c) && make_device(&c, &f, &o);
       teardown(&c);

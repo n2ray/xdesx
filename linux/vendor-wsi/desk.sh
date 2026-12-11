@@ -37,7 +37,7 @@
 #                   (~15 min: 4 min of probe, one game launch per switch)
 #
 # Round 125 added the last three: `verify` reads what the layer answers for its own presentation extensions under
-# each XDESX_WSI_HIDE_EXT switch (no display, seconds), `probe` runs the same presents the game makes directly
+# each XDESK_WSI_HIDE_EXT switch (no display, seconds), `probe` runs the same presents the game makes directly
 # against the layer, with and without each extension (needs the desktop), and `w_scan` puts Proton's DXVK 3.1.1 in
 # the game directory and repeats one group at a time - the control first, then present_wait, present_wait2,
 # swapchain_maintenance1 and present_timing (a control: DXVK does not use it), stopping at the first ALIVE.
@@ -75,7 +75,7 @@ versions_file=$root/versions.txt
 # sit beside this script (their sources are linux/vendor-wsi/probes and window-system-integration.patch), and the
 # layer directory is process-local: VK_IMPLICIT_LAYER_PATH replaces the loader's implicit search path,
 # VK_DRIVER_FILES names the copy of vendor.json beside it - which is what the layer manifest's enable_environment
-# matches - and XDESX_GPU_PROBE=1 keeps xdesx-gpu-env from touching the ld cache and the global symlink. The
+# matches - and XDESK_GPU_PROBE=1 keeps xdesx-gpu-env from touching the ld cache and the global symlink. The
 # installed bundle and any running session stay as they are.
 layers_dir=${LAYERS:-$root/layers}
 probe_bin=${PROBE:-$root/present-probe}
@@ -101,6 +101,8 @@ steam_env_key=
 step=
 WANT_VERSION=
 SVERDICT=
+# Set by v_switch for the step it is about to run: a step whose switch never reached the game measured nothing.
+switch_token=
 
 sha256() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
 
@@ -265,7 +267,7 @@ facts() {
         echo "  test layer  $layers_dir/libVkLayer_window_system_integration.so ($(sha256 "$layers_dir/libVkLayer_window_system_integration.so" 2>/dev/null | cut -c1-16))"
         echo "  installed   ${XDESX_GPU_DIR:-<no vendor session>}/libVkLayer_window_system_integration.so ($(sha256 "${XDESX_GPU_DIR:-/nonexistent}/libVkLayer_window_system_integration.so" 2>/dev/null | cut -c1-16))"
         echo "  probe       $probe_bin ($(sha256 "$probe_bin" 2>/dev/null | cut -c1-16)), $probe_seconds s per shape"
-        echo "  switch      ${XDESX_WSI_HIDE_EXT:-<unset>} (this shell; each step sets its own)"
+        echo "  switch      ${XDESK_WSI_HIDE_EXT:-<unset>} (this shell; each step sets its own)"
     } >"$out/facts.txt" 2>&1
     sed 's/^/    /' "$out/facts.txt" | tee -a "$summary"
     result facts "$out/facts.txt"
@@ -430,8 +432,8 @@ run_game() {
         grep -aoE 'DD_PLACED blob size=[0-9]+ type=[0-9]+ host=[01]' "$out/$step_name.proton.log" 2>/dev/null |
             sed 's/DD_PLACED blob size=[0-9]* //' | sort | uniq -c | sort -rn | head -6
         echo "=== the layer switch (round 125)"
-        echo "layer line     $(grep -ac 'xdesx-wsi: XDESX_WSI_HIDE_EXT' "$out/$step_name.proton.log" 2>/dev/null || true) occurrence(s) of the switch's own line in this process tree"
-        grep -a 'xdesx-wsi: XDESX_WSI_HIDE_EXT' "$out/$step_name.proton.log" 2>/dev/null | head -1
+        echo "layer line     $(grep -ac 'xdesx-wsi: XDESK_WSI_HIDE_EXT' "$out/$step_name.proton.log" 2>/dev/null || true) occurrence(s) of the switch's own line in this process tree"
+        grep -a 'xdesx-wsi: XDESK_WSI_HIDE_EXT' "$out/$step_name.proton.log" 2>/dev/null | head -1
         echo "client enabled (from DXVK's own list; nothing = the client did not enable any of them)"
         grep -aA24 'Enabled device extensions' "$out/$step_name.proton.log" 2>/dev/null |
             grep -aE 'VK_KHR_present|swapchain_maintenance1|VK_EXT_present_timing' | head -8
@@ -457,6 +459,16 @@ run_game() {
 
     classify_step "$loss" "$noadapt" "$dead" "${died:-0}" "$best" "$samples" "$factory" \
                   "$skipped" "$swap_size" "$mism" "$want_v" "${dxvk_all:-}" "$best_at"
+    # A switch step whose own stderr line is not in the log did not reach the game - the layer inside Steam's
+    # container is a different process tree, so this is the only way to know the step measured the switch at all.
+    if [ -n "${switch_token:-}" ]; then
+        local hits
+        hits=$(grep -ac 'xdesx-wsi: XDESK_WSI_HIDE_EXT' "$out/$step_name.proton.log" 2>/dev/null || true)
+        if [ "${hits:-0}" -eq 0 ]; then
+            SVERDICT=NOTREACHED
+            VERDICT="NOT REACHED - XDESK_WSI_HIDE_EXT=$switch_token has no line in the game's log, so the test layer never loaded there; this step measured nothing"
+        fi
+    fi
     log "    dxvk ${dxvk:-?}, loss ${loss}, adapters $([ "$noadapt" -gt 0 ] && echo none || echo found), swapchain ${swap_size:-none}, paint ${best}%"
     result "$step_name" "$VERDICT"
     return 0
@@ -628,12 +640,12 @@ v_verify() {
 swapchain_maintenance1:1:1:1:1:0:1 present_timing:1:1:1:1:1:0 all:0:0:0:0:0:0"
     local row token want got text lines bad=0
     {
-        printf '%-22s %-13s %-13s %s\n' "XDESX_WSI_HIDE_EXT" "want" "got" "the layer's own line"
+        printf '%-22s %-13s %-13s %s\n' "XDESK_WSI_HIDE_EXT" "want" "got" "the layer's own line"
         for row in $rows; do
             token=${row%%:*}
             want=${row#*:}
-            text=$(env XDESX_GPU_PROBE=1 VK_IMPLICIT_LAYER_PATH="$layers_dir" \
-                        VK_DRIVER_FILES="$layers_dir/vendor.json" XDESX_WSI_HIDE_EXT="$token" \
+            text=$(env XDESK_GPU_PROBE=1 VK_IMPLICIT_LAYER_PATH="$layers_dir" \
+                        VK_DRIVER_FILES="$layers_dir/vendor.json" XDESK_WSI_HIDE_EXT="$token" \
                         "$probe_bin" --features 2>&1)
             got=$(printf '%s\n' "$text" | sed -n 's/^feature  *//p' | head -1 |
                   awk '{ for (i = 1; i <= NF; i++) { n = split($i, a, "="); printf "%s%s", (i > 1 ? ":" : ""), a[n] } }')
@@ -663,7 +675,10 @@ p_shape() {
     [ -f "$layers_dir/xdesx-vendor-wsi.json" ] || { result "$name" "STOP - no test layer at $layers_dir"; return 0; }
     log "--- $name: $what"
     local logf=$out/$name.log rc verdict frames ahb
-    env XDESX_GPU_PROBE=1 VK_IMPLICIT_LAYER_PATH="$layers_dir" VK_DRIVER_FILES="$layers_dir/vendor.json" \
+    # The AHB switch is exported by the session under the name its APK uses (XDESK_AHB_WSI after the rename,
+    # XDESX_AHB_WSI before it); this layer build reads the current one, so both are passed. Harmless for the other.
+    env XDESK_GPU_PROBE=1 VK_IMPLICIT_LAYER_PATH="$layers_dir" VK_DRIVER_FILES="$layers_dir/vendor.json" \
+        XDESK_AHB_WSI="${XDESK_AHB_WSI:-1}" XDESX_AHB_WSI="${XDESX_AHB_WSI:-1}" \
         "$probe_bin" --size 2560x1600 --inflight 2 --seconds "$probe_seconds" "$@" >"$logf" 2>&1
     rc=$?
     verdict=$(grep -a '^verdict' "$logf" | tail -1 | sed 's/^verdict  *//')
@@ -680,7 +695,16 @@ p_shape() {
     } >"$out/$name.txt" 2>&1
     case $rc in
         3) result "$name" "LOST - VK_ERROR_DEVICE_LOST after $frames (see $name.txt)"; LAST_LOST=1 ;;
-        0) result "$name" "ALIVE - $frames, $ahb AHB pixmap(s) (see $name.txt)"; LAST_LOST=0 ;;
+        0)
+            if [ "$ahb" -gt 0 ]; then
+                result "$name" "ALIVE - $frames, $ahb AHB pixmap(s) (see $name.txt)"; LAST_LOST=0
+            else
+                # The presents went through the layer's SHM path, so they say nothing about the AHB swapchain this
+                # round is about. The usual cause is the session's AHB switch (XDESK_AHB_WSI) not being the name
+                # this layer build reads - e.g. a layer built before the rename on an APK that still exports the old
+                # one - or an X server without DRI3.
+                result "$name" "INCONCLUSIVE - no AHB pixmap was imported: the layer took the SHM path ($frames, see $name.txt)"; LAST_LOST=0
+            fi ;;
         *) result "$name" "FAIL - ${verdict:-no verdict line} (see $name.txt)"; LAST_LOST=0 ;;
     esac
 }
@@ -700,8 +724,11 @@ v_switch() {
     local name=$1 token=$2 what=$3
     WANT_VERSION=3.1.1
     place_version 3.1.1 || { result "$name" "STOP - 3.1.1 is not staged"; LAST_LOST=0; LAST_DEAD=1; SVERDICT=STOP; return 0; }
-    run_step "$name" "$what" XDESX_GPU_PROBE=1 VK_IMPLICIT_LAYER_PATH="$layers_dir" \
-        VK_DRIVER_FILES="$layers_dir/vendor.json" XDESX_WSI_HIDE_EXT="$token"
+    switch_token=$token
+    run_step "$name" "$what" XDESK_GPU_PROBE=1 VK_IMPLICIT_LAYER_PATH="$layers_dir" \
+        VK_DRIVER_FILES="$layers_dir/vendor.json" XDESK_WSI_HIDE_EXT="$token" \
+        XDESK_AHB_WSI="${XDESK_AHB_WSI:-1}" XDESX_AHB_WSI="${XDESX_AHB_WSI:-1}"
+    switch_token=
 }
 
 # The switch scan: the control first (nothing hidden through the test layer - it must still lose the device, or the

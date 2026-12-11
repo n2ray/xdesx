@@ -39,7 +39,7 @@ gcc -O2 -Wall -Wextra -Wno-missing-field-initializers -std=gnu11 -I ~/cbt/r103/i
 
 Round 125 added the shapes that make it a switch tester as well (`--id2`, `--no-wait`, `--no-maintenance`,
 `--inflight N`, `--seconds N`, `--features`; exit code 3 for `VK_ERROR_DEVICE_LOST`), and the desk's `probe` step is
-the four of them against the layer with `XDESX_WSI_HIDE_EXT` - see the round-125 section of the area's README for the
+the four of them against the layer with `XDESK_WSI_HIDE_EXT` - see the round-125 section of the area's README for the
 tokens and the measurements.
 
 `--unmapped` is not a curiosity: Unity creates its swapchain before it maps its window, and an X11 Present into a

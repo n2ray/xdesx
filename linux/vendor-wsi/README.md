@@ -809,7 +809,7 @@ version 1 here, which is the pair this round's brief named only in its version 2
 
 **The switch.** `presentation-switch.patch` adds `layer/xdesx-presentation.hpp` and a call to it from
 `features::post_query` (the same place that already answers these features) and from the X11
-`get_surface_capabilities` that reports the version 2 support. `XDESX_WSI_HIDE_EXT` is a comma-separated list:
+`get_surface_capabilities` that reports the version 2 support. `XDESK_WSI_HIDE_EXT` is a comma-separated list:
 
 | token | answers as absent |
 |---|---|
@@ -819,7 +819,7 @@ version 1 here, which is the pair this round's brief named only in its version 2
 | `present_timing` | `presentTiming`, `presentAtAbsoluteTime`, `presentAtRelativeTime` |
 | `all` | all four |
 
-Each instance prints one line to stderr - `xdesx-wsi: XDESX_WSI_HIDE_EXT=... hides present_wait:1 ...` - which is the
+Each instance prints one line to stderr - `xdesx-wsi: XDESK_WSI_HIDE_EXT=... hides present_wait:1 ...` - which is the
 only proof the switch reached the process that lost the device (round 115's lesson about masks that never loaded).
 The extension *names* still come from the layer manifest, which the loader reads rather than the layer; that is
 exactly why round 115's mask could not remove the capability, and why this switch removes the capability instead. A
@@ -835,12 +835,12 @@ how the switch is read over SSH. Exit codes: 0 PASS, 1 FAIL, **3 LOST**.
 
 | run | result |
 |---|---|
-| `present-probe --features` under `XDESX_WSI_HIDE_EXT` = none, `present_wait`, `present_wait2`, `swapchain_maintenance1`, `present_timing`, `all` | each token turns exactly its group to `0` and nothing else; `all` turns all six to `0`; the layer's own line appears once per process |
-| the layer directory is process-local (`VK_IMPLICIT_LAYER_PATH` + `VK_DRIVER_FILES` + `XDESX_GPU_PROBE=1`) | the loader trace names only `~/cbt/r125/layers/xdesx-vendor-wsi.json`; the installed bundle and an active session are untouched |
+| `present-probe --features` under `XDESK_WSI_HIDE_EXT` = none, `present_wait`, `present_wait2`, `swapchain_maintenance1`, `present_timing`, `all` | each token turns exactly its group to `0` and nothing else; `all` turns all six to `0`; the layer's own line appears once per process |
+| the layer directory is process-local (`VK_IMPLICIT_LAYER_PATH` + `VK_DRIVER_FILES` + `XDESK_GPU_PROBE=1`) | the loader trace names only `~/cbt/r125/layers/xdesx-vendor-wsi.json`; the installed bundle and an active session are untouched |
 | `present-probe --frames 60 --inflight 2` / `--id2` / `--no-maintenance` / `--no-wait` / `--inflight 3`, on an Xvfb server | all PASS (the SHM path: Xvfb has no DRI3, so the AHB path refuses by design and the probe reports 0 AHB pixmaps) |
 | `--seconds 20 --inflight 2` | 57 462 frames, worst present wait 12 ms, PASS |
 
-What is **not** measured here: the AHB swapchain itself. `XDESX_AHB_WSI=1` needs DRI3, which Xvfb does not have, and
+What is **not** measured here: the AHB swapchain itself. `XDESK_AHB_WSI=1` needs DRI3, which Xvfb does not have, and
 this round had no desktop session - so the AHB path's own presents, at the game's size, are the desk's `probe` step
 (`p_base` … `p_id2`), and its verdict is the AHB import count plus the probe's verdict line.
 

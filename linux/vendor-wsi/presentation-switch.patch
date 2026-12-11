@@ -1,5 +1,5 @@
 diff --git a/layer/layer.cpp b/layer/layer.cpp
-index 6bda56c..8042389 100644
+index 6bda56c..41b718f 100644
 --- a/layer/layer.cpp
 +++ b/layer/layer.cpp
 @@ -37,6 +37,7 @@
@@ -15,7 +15,7 @@ index 6bda56c..8042389 100644
           writable_layer_features.fifo_latest_ready->presentModeFifoLatestReady = VK_TRUE;
        }
 +
-+      /* XDESX_WSI_HIDE_EXT: the layer answers these features itself, so a layer in front of it can drop the
++      /* XDESK_WSI_HIDE_EXT: the layer answers these features itself, so a layer in front of it can drop the
 +       * names but not the capability - this is where the capability goes away. DXVK reads these before it
 +       * enables anything and enables an extension only when its feature is supported, so answering a feature
 +       * as absent is what keeps a client from using this layer's implementation of the extension. */
@@ -62,7 +62,7 @@ index 6bda56c..8042389 100644
        return VK_ERROR_INITIALIZATION_FAILED;
     }
  
-+   /* XDESX_WSI_HIDE_EXT: one line per process, so a client's own log proves the switch reached it. */
++   /* XDESK_WSI_HIDE_EXT: one line per process, so a client's own log proves the switch reached it. */
 +   presentation_switch::report();
 +
     /* For instances handled by the layer, we need to enable extra extensions, therefore take a copy of pCreateInfo. */
@@ -70,7 +70,7 @@ index 6bda56c..8042389 100644
  
 diff --git a/layer/xdesx-presentation.hpp b/layer/xdesx-presentation.hpp
 new file mode 100644
-index 0000000..76c62f6
+index 0000000..34fc438
 --- /dev/null
 +++ b/layer/xdesx-presentation.hpp
 @@ -0,0 +1,133 @@
@@ -79,7 +79,7 @@ index 0000000..76c62f6
 + *
 + * SPDX-License-Identifier: MIT
 + *
-+ * XDESX_WSI_HIDE_EXT: stop answering this layer's own presentation extensions.
++ * XDESK_WSI_HIDE_EXT: stop answering this layer's own presentation extensions.
 + *
 + * Round 125 of the xdesx vendor stack. DXVK 3.x uses the presentation extensions this layer implements itself
 + * (VK_KHR_present_id/wait for frame pacing, the pair's version 2, VK_KHR/EXT_swapchain_maintenance1 for the
@@ -88,12 +88,12 @@ index 0000000..76c62f6
 + * features before it enables anything - DXVK enables an extension only when its feature is supported - never
 + * reaches the layer's implementation of it.
 + *
-+ *   XDESX_WSI_HIDE_EXT=present_wait           VK_KHR_present_id + VK_KHR_present_wait (the pair DXVK prefers)
-+ *   XDESX_WSI_HIDE_EXT=present_wait2          VK_KHR_present_id2 + VK_KHR_present_wait2, and the surface
++ *   XDESK_WSI_HIDE_EXT=present_wait           VK_KHR_present_id + VK_KHR_present_wait (the pair DXVK prefers)
++ *   XDESK_WSI_HIDE_EXT=present_wait2          VK_KHR_present_id2 + VK_KHR_present_wait2, and the surface
 + *                                             capabilities that tell a client the swapchain supports them
-+ *   XDESX_WSI_HIDE_EXT=swapchain_maintenance1 VK_KHR_swapchain_maintenance1 + VK_EXT_swapchain_maintenance1
-+ *   XDESX_WSI_HIDE_EXT=present_timing         VK_EXT_present_timing (the feature and its three sub-features)
-+ *   XDESX_WSI_HIDE_EXT=all                    all of the above
++ *   XDESK_WSI_HIDE_EXT=swapchain_maintenance1 VK_KHR_swapchain_maintenance1 + VK_EXT_swapchain_maintenance1
++ *   XDESK_WSI_HIDE_EXT=present_timing         VK_EXT_present_timing (the feature and its three sub-features)
++ *   XDESK_WSI_HIDE_EXT=all                    all of the above
 + *
 + * Comma-separated, so any combination can be tested. The extension names stay in the enumeration: those come
 + * from the layer's manifest (VkLayer_window_system_integration.json), which the loader reads, not from this
@@ -114,7 +114,7 @@ index 0000000..76c62f6
 +{
 +inline const char *list()
 +{
-+   static const char *const value = std::getenv("XDESX_WSI_HIDE_EXT");
++   static const char *const value = std::getenv("XDESK_WSI_HIDE_EXT");
 +   return value;
 +}
 +
@@ -179,7 +179,7 @@ index 0000000..76c62f6
 +   reported = true;
 +
 +   std::fprintf(stderr,
-+                "xdesx-wsi: XDESX_WSI_HIDE_EXT=%s hides present_wait:%d present_wait2:%d "
++                "xdesx-wsi: XDESK_WSI_HIDE_EXT=%s hides present_wait:%d present_wait2:%d "
 +                "swapchain_maintenance1:%d present_timing:%d (features answered as absent; the extension names "
 +                "come from the layer manifest)\n",
 +                tokens, detail::hidden("present_wait"), detail::hidden("present_wait2"),

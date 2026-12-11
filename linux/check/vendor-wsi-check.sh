@@ -81,7 +81,7 @@ else
 fi
 
 # Round 125: the layer answers its own presentation extensions, and - when a test build is staged - the
-# XDESX_WSI_HIDE_EXT switch takes exactly the group it names away. present-probe --features needs no window.
+# XDESK_WSI_HIDE_EXT switch takes exactly the group it names away. present-probe --features needs no window.
 p=${PRESENT_PROBE:-}
 if [ -z "$p" ]; then
     for c in "$here/../vendor-wsi/probes/present-probe" "$HOME/cbt/r125/present-probe"; do
@@ -98,16 +98,16 @@ if [ -n "$p" ] && [ -x "$p" ]; then
     esac
     layers=${LAYERS:-$HOME/cbt/r125/layers}
     if [ -f "$layers/xdesx-vendor-wsi.json" ]; then
-        hidden=$(env XDESX_GPU_PROBE=1 VK_IMPLICIT_LAYER_PATH="$layers" \
-                     VK_DRIVER_FILES="$layers/vendor.json" XDESX_WSI_HIDE_EXT=all \
+        hidden=$(env XDESK_GPU_PROBE=1 VK_IMPLICIT_LAYER_PATH="$layers" \
+                     VK_DRIVER_FILES="$layers/vendor.json" XDESK_WSI_HIDE_EXT=all \
                      "$p" --features 2>/dev/null | sed -n 's/^feature  *//p' | head -1)
         case "$hidden" in
             *presentId=0*presentWait=0*presentId2=0*presentWait2=0*swapchainMaintenance1=0*presentTiming=0*)
-                pass "XDESX_WSI_HIDE_EXT=all answers every presentation feature as absent" ;;
+                pass "XDESK_WSI_HIDE_EXT=all answers every presentation feature as absent" ;;
             *) fail "the switch did not hide the features (got: ${hidden:-nothing})" ;;
         esac
     else
-        note "no staged test layer at $layers - the XDESX_WSI_HIDE_EXT switch was not exercised"
+        note "no staged test layer at $layers - the XDESK_WSI_HIDE_EXT switch was not exercised"
     fi
 else
     note "no present-probe binary (PRESENT_PROBE=..., or build probes/present-probe.c) - features not read"
