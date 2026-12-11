@@ -41,6 +41,43 @@ Ubuntu ARM64 Chrome, ANGLE Vulkan, X11, identical launch flags, local [WebGL Aqu
 
 Both drivers were identified through Chrome and the live WebGL context. The vendor log recorded three successful DRI3/AHB imports and no GPU-process restart during the successful run. Pairs of XGetImage samples of the Aquarium client confirmed moving textured fish. [Turnip window sample](aquarium/turnip.png) · [Qualcomm window sample](aquarium/qualcomm.png). Camera and animation phases differ between captures.
 
+## The placed alias is a dma-buf, and the GPU and the CPU agree on it (round 106)
+
+Round 105 left the loss looking like placed memory, because it was the only variant that rendered: without the layer
+DXVK cannot map anything (below). Round 106 measured the memory itself, with `probes/placed-memory-probe.c` — no
+Wine, no game, one 4 MiB buffer that takes the layer's blob path, mapped the way Wine maps it:
+
+| what | measured |
+|---|---|
+| the blob's backer | `fstat` of the AHardwareBuffer's first fd: `dev 0:9`, `/proc/self/fd/N -> /dmabuf:AHardwareBuffer pid [N]`, `size` = the allocation, `mode 0600`. A dma-buf, never a file in `/dev/shm` |
+| the low alias | `mmap(pPlacedAddress, length, PROT_READ\|WRITE, MAP_SHARED\|MAP_FIXED, m->fd, 0)` where `m->fd` is a `F_DUPFD_CLOEXEC` of that dma-buf, found by matching the driver's own mapping in `/proc/self/maps` by (dev, inode) with `st_size >= size`. No memfd, no ftruncate, no mremap |
+| what the GPU reads | the CPU's pattern, byte for byte, at 64 KiB, 1 MiB, 4 MiB, 16 MiB, 64 MiB and 256 MiB, and after a `vkCmdCopyBufferToImage`/`vkCmdCopyImageToBuffer` round trip |
+| the other direction | the GPU's `vkCmdFillBuffer` mark, read back through the alias |
+
+So Burrow's `/dev/shm` cap cannot be what makes the GPU's view and the CPU's view diverge: the cap weighs only
+`ftruncate`/`fallocate`/`truncate` of descriptors whose `/proc/self/fd` path is under the `/dev/shm` binding
+(`src/shm.c`, `is_shm()`/`shm_resize()`), and a dma-buf's path is `/dmabuf:AHardwareBuffer`, which is not under any
+binding; its `ftruncate` — like every other one in the guest — takes the trap, is looked at, and is passed through. A
+truncated or capped object could not be silent either: `import_blob()` refuses an AHardwareBuffer whose
+`props.allocationSize` is smaller than the allocation it is asked to back.
+
+Two corrections to round 105, both from the phone:
+
+* **`small` was not small.** `-screen-width 1280 -screen-height 800 -screen-fullscreen 0` is ignored by Unity, whose
+  own settings file says `<fullscreen>true</fullscreen>`: the window `xwininfo` recorded in `small.txt` is
+  `2550x1509`, i.e. the game made a screen-sized window and a screen-sized swapchain. The size question is still open.
+* **`noplaced` never rendered.** Its `Player.log` (kept now as `Player-prev.log`) ends in
+  `d3d11: failed to create buffer (target 0x1 mode 0 size 20) [0x80070057]` and `Crash!!!`: a 20-byte constant
+  buffer, the first thing Unity creates after its device. The vendor ICD offers no `VK_EXT_map_memory_placed`
+  (measured: `extension VK_EXT_map_memory_placed not offered`) and the layer is the only thing that supplies it, so
+  "without the placed layer" is a different bug, not a control.
+
+What is left to separate: whether the loss needs the screen-sized swapchain (`<fullscreen>false</fullscreen>` is the
+switch that works, not the command line), and whether it needs the layer's *device-local* blobs — every buffer the
+layer blobs keeps `blob_bits` and then `adjust_req()` narrows a buffer's requirements to it, so DXVK's device-local
+buffers are AHardwareBuffers in system memory too, which DXVK's images are not. Round 106's `~/cbt/r106/desk.sh`
+runs both, plus the reference, and ends itself.
+
 ## A Vulkan game's first frame loses the device (round 105)
 
 Under the vendor driver a DXVK game (Townscaper, Steam 1291340, Unity 2020.3, D3D11 through DXVK 3.1) gets as far as

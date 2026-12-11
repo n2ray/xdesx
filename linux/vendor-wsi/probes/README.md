@@ -46,6 +46,33 @@ AHardwareBuffers the size of the screen, and the vendor path allocates, imports 
 stderr is that allocation). Nothing about the GPU work changes with the size, so a verdict that differs from the small
 run is the allocation, not the present.
 
+## The placed layer's memory, measured by the GPU
+
+`placed-memory-probe.c` asks the question a device loss asks, with no Wine and no game in the way: the pages the CPU
+writes through the placed layer's low alias, are they the pages the GPU reads? It allocates the way DXVK does (a
+buffer whose requirements the layer adjusts, `VK_EXT_map_memory_placed` enabled, so the layer's emulation is on),
+maps the CPU-visible one the way Wine does — `vkMapMemory2` with `VK_MEMORY_MAP_PLACED_BIT_EXT` and an address the
+caller reserved below 4 GiB — and then submits two transfers and a texture: the GPU copies what the CPU wrote into
+driver memory, fills a mark the CPU reads back through the alias, and finally the CPU's pixels go through a
+`vkCmdCopyBufferToImage`/`vkCmdCopyImageToBuffer` pair, which is the pair a Unity texture load is.
+
+```sh
+gcc -O2 -Wall -Wextra -Wno-missing-field-initializers -std=gnu11 -I ~/cbt/r106/inc \
+    -o placed-memory-probe placed-memory-probe.c -l:libvulkan.so.1
+./placed-memory-probe                              # the driver's own memory: the control
+xdesx-wine-vulkan ./placed-memory-probe             # the bundle's placed layer
+./placed-memory-probe --size 268435456              # 256 MiB, the chunk size a game's buffers come in
+```
+
+Needs a vendor session's environment (`VK_DRIVER_FILES`, `XDESX_GPU_DIR`, `ANDROID_ROOT`) and no display. On the
+Xiaomi 15 Ultra (the bundle built after round 105 — placed layer `7df677de…`, `blob_bits=0x12`) every size from
+64 KiB to 256 MiB passes, and the CPU's pointer is the address the caller reserved. With `XDESX_GPU_DIAGNOSTICS=1`
+the layer's own lines say what it did (`DD_PLACED blob size=… type=… host=…`, `DD_PLACED map size=… alias=… native=…`).
+
+The same probe without the placed layer is the control for the other half of round 105: the driver does not offer
+`VK_EXT_map_memory_placed` at all (`extension VK_EXT_map_memory_placed not offered`), which is why a 32-bit Wine
+process cannot map Vulkan memory there, and why "the game without the placed layer" never renders.
+
 ## Hardware video import
 
 Build the optional diagnostic on Ubuntu with the GBM development headers:
