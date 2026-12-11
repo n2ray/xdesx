@@ -46,9 +46,8 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-# The session's own environment (xdesk-session writes it at every start): the runtime directory, the session bus, the
-# display. Over SSH there is none of it, and b) needs the bus.
-[ -r /tmp/xdesk-env ] && . /tmp/xdesk-env >/dev/null 2>&1
+# The session's own environment (the desktop's terminal already has it, and the check runs there): the runtime directory,
+# the session bus, the display. Over SSH there is none of it, and b) needs the bus.
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/tmp/runtime-xdesk}
 export PULSE_SERVER=${PULSE_SERVER:-unix:$XDG_RUNTIME_DIR/pulse/native}
 

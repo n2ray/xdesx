@@ -169,7 +169,7 @@ if [ "$fresh" = 1 ]; then
         shell am start -n "$activity" >/dev/null
         sleep 5
         SECONDS=0
-        cmd install --ez start 1
+        cmd install
         ok=""
         while [ $SECONDS -lt "$timeout_s" ]; do
             s=$(status) || { sleep 5; continue; }
@@ -308,7 +308,11 @@ if [ "$reset" = 1 ]; then
     ok=""
     for i in $(seq 1 "$timeout_s"); do
         s=$(status) || { sleep 2; continue; }
-        if [ "$(f "$s" installed)" = 1 ] && [ "$(f "$s" state)" = STOPPED ]; then ok=1; break; fi
+        # The reset is done when the system is there and the app is out of the install (the desktop's own state is not
+        # this item's question: it is the app's, and it keeps running through a reset)
+        case "$(f "$s" state)" in
+            RUNNING|STOPPED) [ "$(f "$s" installed)" = 1 ] && { ok=1; break; } ;;
+        esac
         sleep 3
     done
     if [ -z "$ok" ]; then

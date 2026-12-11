@@ -2,84 +2,72 @@
 
 Two subsystems, one question each: *what may Android do to a running desktop*, and *what happens when an install is
 interrupted*. This page is the map; the code it describes is `Background`, `XdeskWake`, `InstallService`,
-`SystemHealth`, `BuiltinLinux`, `XdesxLinux`, `LinuxService`, and the acceptance scripts in `linux/check/`.
+`SystemHealth`, `XdesxRuntime` (the desktop), `BuiltinLinux` (the system), `XdesxLinux`, `LinuxService`,
+`SessionProcesses`/`ProcessTable` (the accounting), and the acceptance scripts in `linux/check/`.
 
 ## Who may (re)start what
 
+The desktop is the app's own: `XdesxActivity` starts `XdesxRuntime` (X at `:19`, the window manager, the panel), and
+the guest's system is the app session `XdesxLinux` runs inside it. One app, one desktop.
+
 | Event | What runs | Why |
 |---|---|---|
-| The user starts the desktop | `BuiltinLinux.start()`; `desktop_wanted=true` is saved | — |
-| The user stops it (page, notification) | `stop()`; `desktop_wanted=false` | The user's decision is not undone by anything |
-| A Linux program is opened from the panel | `XdesxLinux` starts the app session; a running desktop ends first (`BuiltinLinux.endForAppSession()`, `desktop_wanted=false`) | One system, one session — see below |
-| The X server dies mid-session | Reported to the UI (≤5 s), the rest of the session ended with it, **never restarted** | Restarting a dying X hides the bug behind a black screen (bc5943b7, f1ad882e) |
-| The session of the desktop exits by itself (crash, logout, a program that ends it) | Reported as STOPPED at once, the X server and the video helper it left are ended, **never restarted** | The same rule as X dying: an X server alone is a screen with nothing on it, and beta.48 spent a whole run calling that RUNNING |
-| Android kills the app (cleaner, memory, phantom processes); then the app starts again | `resumeAfterKill()`: the desktop starts again, an interrupted install continues | One relaunch restores the session (must-have 8d). Only when `desktop_wanted` is still set — a stop cleared it |
-| The app session's X comes up and its panel asks to be warmed (`linux-warm`) | `XdesxLinux` starts the base session **only when nothing runs** (`state == STOPPED`) | The app's own start (`XdesxActivity` → `XdesxRuntime`) must not end the desktop `resumeAfterKill` just restored: warming a desktop is warming the session it already is |
-| `am broadcast … --es cmd start` (adb) | `start()` | The acceptance scripts' way in |
+| The user opens the app (launcher, notification, `am start`) | `XdesxActivity.onCreate` / `onNewIntent` → `XdesxRuntime.run()`: the desktop at `:19` | It is the app's window: nothing else draws it |
+| The desktop's session or its X server dies by itself | Reported at once (`the desktop's session ended: ending the rest of it`), the rest of the desktop ended with it, **never restarted** | An X server alone is a screen with nothing on it, and a shell whose X is gone draws nothing (beta.48). Starting it again is the user's: the next open of the app |
+| Android kills the app (cleaner, memory, phantom processes); then the app starts again | `onCreate` starts the desktop again; an interrupted install continues (`BuiltinLinux.resumeInstall`) | One relaunch restores the desktop (must-have 8d) |
+| A Linux program is opened from the panel, or the panel asks to be warmed (`linux-warm`) | `XdesxLinux` starts the system's session (`XdesxLinux.startSession`) | The desktop is X, the window manager and the panel; the system's session is what a program needs (sound, portals, cameras) |
+| The user stops it (notification) | `BuiltinLinux.stop()`: the system's session ends, the desktop stays | A stop is the session's end, not the app's |
+| `am broadcast … --es cmd stop/install/reset/…` (adb) | the same calls | The acceptance scripts' way in |
 
 Nothing else ends the desktop: with the screen off it keeps running (must-have 8c is "no wake lock of ours", not "nothing
-runs"), and ending a session nobody is watching is a product decision that is not this app's to make.
-
-`stoppedByUserRecently()` (20 s window, kept from 0.3.8) is what tells a deliberate end from a crash, and
-`resumeAfterKill` never starts a desktop the user ended.
+runs"), and ending a desktop nobody is watching is a product decision that is not this app's to make.
 
 ## One system, one session
 
-The app has two products on one Ubuntu system — the XFCE desktop (`BuiltinLinux`, X at `:1`) and Linux programs opened
-as their own windows (`XdesxLinux`, the guest's programs on xdesk's X at `:19`, with a guest base session for sound, the
-microphone, the cameras and the portals). Both start a container session, and both start it over the **same** rootfs,
-`/dev/shm`, `/home/xdesk` and package database. Two of them at once is two sound graphs over one runtime directory, two
-`apt` writers over one dpkg, and two xfconf writers in one home; on the test phone both ran and nothing said so
-(survey 8.2).
+The app has two things on one Ubuntu system — its own **desktop** (X at `:19`, the window manager and the panel, all of
+them the app's own programs) and the **system's session** (`XdesxLinux`: the guest's base session and the programs the
+panel opens, on the desktop's X). The session starts over the rootfs, `/dev/shm`, `/home/xdesk` and the package
+database; the desktop needs none of them, and it runs from the moment the app is open, whether or not anything is
+installed.
 
-So there is one session, and `BuiltinLinux` owns it — it owns the rootfs, the home, `/dev/shm`, the install and SSH.
-Both directions end through `stopNow()`:
+So there is one **session**, and `BuiltinLinux` owns it — it owns the rootfs, the home, `/dev/shm`, the install and SSH:
 
-- the desktop's start ends everything of ours already (it deletes the X socket and the launch pipe and kills what was
-  running), which also ends a running app session;
-- the app session's start calls `endForAppSession()` first: it ends the desktop the way a user stop would (SSH kept if
-  it runs on its own, `desktop_wanted` cleared so nothing brings it back) and returns before the new session starts.
+- `XdesxLinux.startSession()` calls `endForAppSession()` first: what an ended session left behind (a sound server, a
+  camera daemon, a browser) is ended the way a user stop would end it (SSH kept if it runs on its own), so a new session
+  never starts beside the leftovers of an old one (a desktop with no microphone, beta.32);
+- a stop ends the same set, and `/tmp` is cleared before the next session.
 
 "The session's processes" is not a name list: a session is the trees of the Burrow loaders the app started for the
 system — every orphan of the container ends up in one of them (a loader is a subreaper) and SIGTERM to a loader ends its
-whole tree (`main.c` `kill_tree`) — plus the desktop's X server and the app's video helper, which are restarted with it
-(`BuiltinLinux.ours()`). A guest program cannot be identified by its own `/proc` entry on Android: its command line is
-the guest's (`pipewire`, `sh` — names the app's own shell uses too), and `/proc/<pid>/exe` of another process cannot be
-read (app processes are not dumpable), so the loaders are what is asked for, by the command line the app gave them. The
-rules are `SessionProcesses`, a decision over a process table, so a JVM check (`lorie-app/src/test/lifecycle`) replays
-the tables a phone actually had. The app's own shell — `XdesxRuntime`'s `:19` desktop and its windows — is deliberately
-not among them: that is the app, not the session, and nothing would start it again.
+whole tree (`main.c` `kill_tree`) — plus the app's video helper, which is restarted with it (`BuiltinLinux.ours()`). A
+guest program cannot be identified by its own `/proc` entry on Android: its command line is the guest's (`pipewire`,
+`sh` — names the app's own shell uses too), and `/proc/<pid>/exe` of another process cannot be read (app processes are
+not dumpable), so the loaders are what is asked for, by the command line the app gave them. The rules are
+`SessionProcesses`, a decision over a process table (`ProcessTable` reads it from `/proc`), so a JVM check
+(`lorie-app/src/test/lifecycle`) replays the tables a phone actually had.
 
-**The desktop is its X server and its session both.** An X server alone is a screen with nothing on it — black but for
-the pointer — and that is exactly what beta.48 left on the phone after a lifecycle run: the session of the desktop had
-ended, the X stayed, `sessions=1` and `state=RUNNING` were reported for as long as nobody looked, and only a force-stop
-brought the desktop back (`resumeAfterKill` needs STOPPED, and a check that only asks for RUNNING passed). So
-`running()` is `SessionProcesses.desktopRunning` (the X *and* the session's loader on `:1`, not the SSH server's), and
-both processes of a start are watched: when either ends by itself the app says so in `xdesk.log`, ends what is left of
-the session and reports STOPPED.
+**The desktop is its shell and its X server both.** The app's desktop is one `sh session.sh` (XdesxRuntime's) and the
+`xdesx-x11` X server that shell started: `BuiltinLinux.running()` is `SessionProcesses.desktop(table, "…/xd/session.sh",
+"xdesx-x11")`, and `state=RUNNING` means exactly that — an X server alone is a screen with nothing on it, black but for
+the pointer, which is what beta.48 left on the phone while the app said RUNNING. `desktop=1` adds the panel below that
+shell: a desktop that says it runs and draws nothing is the same black screen. `XdesxRuntime` watches both halves once a
+second; when either ends by itself it ends the other, writes `the desktop's session ended: ending the rest of it` to
+`xdesk.log`, and reports STOPPED. Nothing restarts it.
 
-**A command is never dropped.** `start()`/`stop()` take one gate (`begin()`); a start or a stop that arrives while an
-install, a start, a stop or the SSH server's own start holds it is kept and runs when that one ends — the last word
-wins. Silently dropping it is how a user's stop ended as a running desktop, and how an `adb` start during a start left
-the check asserting the state that was there before it.
+**A command is never dropped.** `stop()` takes one gate (`begin()`); a stop that arrives while an install, a stop or
+the SSH server's own start holds it is kept and runs when that one ends (the last word wins). Silently dropping it is
+how a user's stop ended as a running session (beta.48: five start/stop cycles in 76 s).
 
-**The app's own desktop is owned too.** `session.sh` ends its X server, window manager and panel on a signal as well as
-on its controller's EOF (before, SIGTERM killed the shell and left the three of them attached to an X nobody controlled);
-`XdesxRuntime.close()` closes the pipe *and* signals the shell (a write end inherited by another process of the app can
-keep the EOF from ever arriving), and `run()` ends a shell an earlier start left before it starts its own, because
-`:19` belongs to one X server: a second shell exits by itself, and the desktop of the earlier start — attached to its own
-old X — would be the one left running (beta.48).
+`stopNow()` sends SIGTERM, then SIGKILL after two seconds, and writes what is still there afterwards to `xdesk.log`. A
+leftover is not cosmetic: `/tmp` (the runtime directory with the sound server's and the camera's sockets) is cleared
+before the next session, so a process that outlived its session is a desktop with no microphone. `clearSystemTmp()`
+clears it only when nothing of ours runs at all, so the one stop that leaves something running — SSH, see below — never
+has a `/tmp` cleared under it.
 
-`stopNow()` sends them SIGTERM, then SIGKILL after two seconds, and writes what is still there afterwards to
-`xdesk.log`. A leftover is not cosmetic: `/tmp` (the runtime directory with the sound server's and the camera's
-sockets) is cleared before the next session, so a process that outlived its session is a desktop with no microphone.
-`clearSystemTmp()` clears it only when nothing of ours runs at all, so the one stop that leaves something running —
-SSH, see below — never has a `/tmp` cleared under it.
-
-The foreground service is part of that: one `LinuxService`, whichever session runs, with the notification naming it and
-the microphone and camera types only while it is the app session's. `BuiltinLinux.sessions()` counts the sessions that
-run (the desktop and the app session) and is published as `sessions=` in the status line, so
-`linux/check/lifecycle-check.sh` can assert "exactly one" on a phone instead of inferring it from service bookkeeping.
+The foreground service is part of that: one `LinuxService`, started when the desktop starts (and by the app session),
+with the notification naming it and the microphone and camera types only while it is the app session's.
+`BuiltinLinux.sessions()` counts the system's sessions (0 or 1) and is published as `sessions=` in the status line, so
+`linux/check/lifecycle-check.sh` can assert "at most one" on a phone instead of inferring it from service bookkeeping.
 
 ## The two Android exemptions (`Background`)
 
@@ -166,30 +154,32 @@ no other way in.
 ```sh
 A="-s <serial> shell"
 adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd status   # logcat -s BuiltinLinux
-adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd start
-adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd install --ez start 1   # install, then a desktop
-adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd stop
-adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd reset    # back to the image, /home/xdesk kept
+adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd install   # the system (the desktop is the app's)
+adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd stop      # the system's session; the desktop stays
+adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd reset     # back to the image, /home/xdesk kept
 adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd update    # xdesk-update, exit and versions logged
 adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd repair    # finish an interrupted dpkg
-adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd kill-x    # kill only the X server
+adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd kill-x    # kill only the desktop's X server
 adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd clear-cache
 ```
 
 Those are the commands and nothing else: each one is there because an item of `linux/check/lifecycle-check.sh` or
-`install-check.sh` runs it, so the debug surface cannot grow past what is actually checked. `start` also takes
-`--ez measure 1`, which turns on the native request timings (`TERMUX_X11_MISURA`) for decoder measurements.
+`install-check.sh` runs it, so the debug surface cannot grow past what is actually checked. The **desktop** has no
+command of its own, because it is not this class's: opening the app starts it (`am start -n
+io.github.n2ray.xdesx/com.termux.x11.XdesxActivity`), and that is the only start there is — a desktop that ended by
+itself is restarted by the user, not by the app.
 
 `cmd status` logs one line (`Log.i("BuiltinLinux", "status …")`) with only the fields those items assert:
 
 ```
-state= installed= error= wanted= desktop= sessions= procs= rss_mb= wake= phantom= battery= ssh= sshpids= cpu=
+state= installed= error= desktop= sessions= procs= rss_mb= wake= phantom= battery= ssh= sshpids= cpu=
 pkgs= core= dpkg_bad= dpkg_journal= mesa= gpu= home=
 ```
 
-`battery=` is the Doze exemption as the app reads it, `ssh=` the SSH switch and `sshpids=` the SSH server's own
-processes: a stop keeps those (the way in without a screen), and item i of the lifecycle check tells them from a leak
-by those pids rather than by a name.
+`state=` and `desktop=` are the app's own desktop (`SessionProcesses.desktop`: RUNNING; and its panel: drawn),
+`sessions=` the system's sessions (0 or 1), `battery=` the Doze exemption as the app reads it, `ssh=` the SSH switch and
+`sshpids=` the SSH server's own processes: a stop keeps those (the way in without a screen), and item i of the lifecycle
+check tells them from a leak by those pids rather than by a name.
 
 `linux/check/lifecycle-check.sh` and `linux/check/install-check.sh` read it, and each of their items names the
 must-have it stands for.
