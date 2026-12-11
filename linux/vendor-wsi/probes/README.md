@@ -233,6 +233,28 @@ heap pair (`heap-selftest.vert/.frag`, the same runtime-sampler-array + push-con
 pre-compiled into `heap-selftest.h`) through 300 frames of churn — so the churn path is proven on any
 host, without a shader dump.
 
+## Does the validation layer see the client at all (round 126)
+
+`validation-check` is the client that proves the chain before a game run is trusted: it creates an instance and
+a device, then breaks two rules on purpose - `vkCreateBuffer` with `usage = 0` and a sampler with
+`minLod > maxLod` - and exits 0 only if the layer named at least one VUID. Deliberately not "draw with no
+pipeline bound": that is undefined behaviour a driver may crash on, which would say nothing about the layer.
+
+```sh
+# headers: apt-get download libvulkan-dev && dpkg-deb -x libvulkan-dev*.deb vkh
+cc -O2 -Wall -Wextra -I vkh/usr/include -o validation-check validation-check.c -ldl
+VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_SETTINGS_PATH=<dir> ./validation-check
+```
+
+It prints what the loader found (`loader N layer(s)`, one line per layer), the environment it was given, the
+instance and device it got, each VUID as the layer words it, and `messages N error(s) ... M with a VUID`.
+`--layer NAME` enables a layer explicitly instead of through `VK_INSTANCE_LAYERS`. Exit codes: 0 the layer saw
+the client, 3 no validation message at all, 2 no instance or device.
+
+The settings file it is meant to run under is `vk_layer_settings.txt`, flat keys with the layer's name as the
+prefix (`khronos_validation.validate_core = true`), found through `VK_LAYER_SETTINGS_PATH`; a `[section]`
+header is silently ignored, which is how a run can look configured and validate nothing.
+
 ## Hardware video import
 
 Build the optional diagnostic on Ubuntu with the GBM development headers:

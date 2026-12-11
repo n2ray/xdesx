@@ -171,6 +171,27 @@ else
     note "no spirv-run binary (SPIRV_RUN=..., or build probes/spirv-run.c) - shader-level checks skipped"
 fi
 
+# Round 126: the validation chain. The desk owns the layer (it installs one manifest on the loader's user
+# path and removes it again), so this asks the desk instead of installing anything itself. Only the phone's
+# copy can answer - the repo has no unpacked .deb - and a STOP (nothing staged) is a NOTE, not a failure.
+vdesk=${VALIDATION_DESK:-}
+if [ -z "$vdesk" ]; then
+    for c in "$HOME/cbt/r126/desk.sh" "$here/../vendor-wsi/desk-r126.sh"; do
+        [ -r "$c" ] && { vdesk=$c; break; }
+    done
+fi
+if [ -n "$vdesk" ] && [ -r "$(dirname "$vdesk")/validation-check.c" ]; then
+    vout=$(timeout 120 bash "$vdesk" vvl 2>&1)
+    case "$vout" in
+        *"RESULT vvl"*"PASS"*) pass "the validation layer names a deliberately wrong client (desk vvl)" ;;
+        *"RESULT vvl"*"FAIL"*) fail "the validation chain did not report a deliberately wrong client (desk vvl)" ;;
+        *STOP*)                note "the validation chain is not staged here: $(printf '%s\\n' "$vout" | grep -m1 STOP | sed 's/.*STOP[: ]*//')" ;;
+        *)                     note "desk vvl printed no verdict" ;;
+    esac
+else
+    note "no round-126 validation desk (VALIDATION_DESK=..., or ~/cbt/r126/desk.sh) - chain not checked"
+fi
+
 echo
 if [ "$fails" = 0 ]; then echo "all checks passed"; exit 0; fi
 echo "$fails check(s) failed"; exit 1

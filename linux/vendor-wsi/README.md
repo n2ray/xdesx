@@ -869,3 +869,94 @@ application's own submission signals), the import of an exported sync fd (`wsi/s
 over `VK_KHR_external_fence_fd`), and `release_images`, which is where a release of an image that is still on the GPU
 would become a bad submit. The AHB path in `xdesx-ahb.inc` arms an X wait fence per image and the presentation thread
 triggers it after the render fence - that ordering is the one to verify against the present fence's own promise.
+
+## Round 126: DXVK 3.1.1 under the Khronos validation layer
+
+Twelve rounds have measured "the driver survives this" - the 3.1-only extensions (114/115), the new compiler's SPIR-V
+(121), the sampler heap with 32 million update-after-bind writes under load (123), the layer's own present
+implementations (125). All of them are negative results about *survival*, and a driver's behaviour with a violated API
+contract is exactly that: undefined. It may survive ten thousand wrong calls and lose the device on the ten-thousandth.
+So the question this round asks is not "does the driver survive" but **"are DXVK's calls legal at all"**, which is what
+`VK_LAYER_KHRONOS_validation` answers, and the control is the version that does not lose the device: the answer is the
+*difference* in VUIDs between DXVK 3.1.1 and DXVK 2.6.2, not a list.
+
+**The layer, and how it gets into Steam's container.** Ubuntu 26.04's `vulkan-validationlayers` 1.4.341.0-1 (aarch64)
+is downloaded and unpacked into `~/cbt/r126/vvl` - never installed. Two details decide whether it is loaded at all:
+
+- the package's manifest names its library by soname (`library_path: libVkLayer_khronos_validation.so`), which inside
+  pressure-vessel resolves against the *runtime's* library path, where nothing of ours is; the copy this round installs
+  rewrites it to the absolute path of the unpacked `.so`;
+- the manifest is installed on the loader's **user** path, `~/.local/share/vulkan/explicit_layer.d/`, not through
+  `VK_LAYER_PATH`. The home is shared into the container, so the loader finds our manifest on both sides of
+  pressure-vessel; `VK_LAYER_PATH` is written by the runtime, and a layer that only exists because of it is a layer
+  whose absence a run cannot tell from "nothing to report". The manifest is removed by the desk's trap.
+
+`VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation` turns it on, because DXVK does not ask for a layer. The manifest's
+`api_version` is left at the package's 1.4.341: measured, the loader neither refuses a layer whose manifest is **newer**
+than itself (tested with 1.9.999 under the 1.4.341 loader: loaded, VUIDs reported) nor one that is older (1.0.0: one
+warning, still loaded), so no version gate has to be worked around.
+
+**Settings.** The layer reads `vk_layer_settings.txt`, one flat key per line, prefixed with the manifest's layer name,
+found through `VK_LAYER_SETTINGS_PATH` (a directory or the file itself). The desk writes one directory per step so
+every step gets its own message file:
+
+```
+khronos_validation.validate_core = true
+khronos_validation.validate_sync = true
+khronos_validation.report_flags  = error,warn,info
+khronos_validation.debug_action  = VK_DBG_LAYER_ACTION_LOG_MSG,VK_DBG_LAYER_ACTION_CALLBACK
+khronos_validation.log_filename  = ~/cbt/r126/out/<stamp>/<step>.vvl.log
+```
+
+Two settings traps are worth recording because a silent misconfiguration produces a run with no VUIDs that looks like
+an answer: the file is **not** ini (a `[khronos_validation]` section header is ignored, the prefix is part of the key),
+and `VK_LAYER_SETTINGS_PATH` must name an existing path - a nonexistent one falls back to the current directory without
+a word. `report_flags = ...info` is not decoration: it makes the layer print its own banner at instance creation,
+`Khronos Validation Layer Active: Current Enables: VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT`, which
+is the only proof that synchronization validation is on rather than merely requested.
+
+**The instrument is checked before the game runs** (`desk.sh vvl`, no display needed). `probes/validation-check.c` is a
+client that breaks two rules on purpose - `vkCreateBuffer` with `usage = 0` and a sampler with `minLod > maxLod` - and
+reports whether the layer named them. Deliberately *not* "draw with no pipeline bound": that is undefined behaviour a
+driver may crash on, which would prove nothing about the layer. Measured on the phone, 2026-12-11:
+
+| chain | device | result |
+|---|---|---|
+| host loader 1.4.341, Mesa lavapipe | llvmpipe, api 1.4.335 | exit 0, 2 VUIDs (`VUID-VkBufferCreateInfo-None-09500`, `VUID-VkSamplerCreateInfo-maxLod-01973`) |
+| host loader 1.4.341, the vendor ICD | Adreno 830, api 1.3.284 | exit 0, 2 VUIDs |
+| loader 1.3.239 (Debian bookworm's `libvulkan1`, staged in `~/cbt/r126/ldr1239`), lavapipe | llvmpipe | exit 0, 2 VUIDs |
+
+The third row exists because the brief expected Steam's runtime to be on loader 1.3.239. It is not any more: measured
+here, `SteamLinuxRuntime_4-arm64` (steamrt4 4.0.20261110.268882) ships **1.4.309**, the host has 1.4.341, and the
+runtime's own `libc.so.6` is **2.41** with `libstdc++ 6.0.33`, against which this layer's needs (max `GLIBC_2.38`,
+`GLIBCXX_3.4.32`) are satisfied. The older loader was still tested, because it is the one thing about the container we
+cannot ask from here: the runtime's own loader cannot be run on this host (it aborts on a bus error), so the 1.3.239
+row is the closest available statement about an older container.
+
+**The desk.** `desk-r126.sh` (installed as `~/cbt/r126/desk.sh`) sources round 120's desk for the machinery it shares
+(DLL swap with hash checks and a trap, Steam restart only when the environment changes, verdicts from the saved log,
+the paint probe) and adds only the validation steps:
+
+| step | question |
+|---|---|
+| `vvl` | the chain, above: the layer must name a deliberately wrong client on every loader/driver pair |
+| `v_31` | Proton's own DXVK 3.1.1 (the game's two DLLs moved aside), core + synchronization validation |
+| `v_262` | the game's own DXVK 2.6.2, same validation - the control that must stay `ALIVE`; also the step that puts the pair back |
+| `v_turnip` | DXVK 3.1.1 under validation on Turnip (`VK_DRIVER_FILES=~/cbt/r126/turnip/freedreno.json`): what 3.1.1 does wrong that Turnip tolerates is not the vendor driver being unusually strict |
+| `compare` | the VUID sets: what 3.1.1 produces and 2.6.2 does not, with the message text, plus the tail of the message file (there are no timestamps, so the last messages are the ones nearest the loss) |
+| `v_31_core` | 3.1.1 with **core only**, not in `all`: if core+sync is too slow to reach the loss, this separates "the layer hid it" from "the layer was heavy" |
+| `all` | `facts`, `vvl`, `v_31`, `v_turnip`, `v_262`, `compare` - about 15 minutes, ~110 s per game run |
+
+Every game step is `NOT REACHED` instead of "no VUIDs" when its message file has no `Khronos Validation Layer Active`
+banner: round 125's lesson, applied to a layer instead of a switch. One limitation to keep in mind when reading the
+VUIDs: the validation layer is an *explicit* layer, so the loader puts it above the implicit ones - it sees DXVK's calls
+and the parameters DXVK passes, but not the driver calls this layer makes while implementing them (an AHB import, a
+present-fence submit). If a VUID names `vkCreateImage`/`vkQueueSubmit` with our layer's own arguments, that is a
+different question and needs the layer loaded as the first explicit layer.
+
+```sh
+# the desktop's terminal (a vendor session), ~15 min, no prompts; last line: done
+nohup bash ~/cbt/r126/desk.sh all > ~/cbt/r126/run.log 2>&1 &
+tail -f ~/cbt/r126/run.log
+```
+
