@@ -1,0 +1,109 @@
+diff --git a/layer/layer.cpp b/layer/layer.cpp
+index 6bda56c..b699947 100644
+--- a/layer/layer.cpp
++++ b/layer/layer.cpp
+@@ -469,6 +469,50 @@ static bool is_swapchain_maintenance1(const VkExtensionProperties &property)
+           strcmp(property.extensionName, VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME) == 0;
+ }
+ 
++/**
++ * @brief Extensions this vendor driver advertises and implements badly enough to lose the device.
++ *
++ * DXVK enables every extension it knows about that the driver offers and picks the fastest of several
++ * paths per extension. On the Adreno 512.800.71 stack a client that enables any of these loses the device
++ * within its first frames: Townscaper (D3D11, Unity) with Proton's DXVK 3.1.1 ends in
++ * `DxvkSubmissionQueue: Command submission failed: VK_ERROR_DEVICE_LOST` ~20 s after start, while the same
++ * game with DXVK 2.6.2 — which predates every one of them — runs (rounds 105-114,
++ * linux/vendor-wsi/README.md). None of the 2.6.2-era extensions is masked here, and neither is
++ * VK_EXT_sample_locations: probes/sample-locations-probe.c renders 300 frames of 4x MSAA with the centered
++ * sample-location grid DXVK asks for on this driver (round 114).
++ *
++ * A client only enables an extension it was told about, so not advertising it is the whole fix; nothing has
++ * to be stripped from vkCreateDevice. This layer runs only with the vendor ICD (its manifest's
++ * enable_environment pins VK_DRIVER_FILES to the bundle's vendor.json), so the list needs no driver test of
++ * its own.
++ */
++static bool is_masked_device_extension(const VkExtensionProperties &property)
++{
++   static const char *const masked[] = {
++      /* Shader compilation: the 3.0 compiler emits float-control and subgroup-uniform decorations. */
++      VK_KHR_SHADER_FLOAT_CONTROLS_2_EXTENSION_NAME,
++      VK_KHR_SHADER_SUBGROUP_UNIFORM_CONTROL_FLOW_EXTENSION_NAME,
++      /* Sampler border colour swizzle. */
++      VK_EXT_BORDER_COLOR_SWIZZLE_EXTENSION_NAME,
++      /* Presentation: frame pacing and swapchain maintenance DXVK 3.x newly relies on. */
++      VK_EXT_PRESENT_TIMING_EXTENSION_NAME,
++      VK_KHR_PRESENT_ID_2_EXTENSION_NAME,
++      VK_KHR_PRESENT_WAIT_2_EXTENSION_NAME,
++      VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME,
++      VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME,
++   };
++
++   for (const char *name : masked)
++   {
++      if (strcmp(property.extensionName, name) == 0)
++      {
++         return true;
++      }
++   }
++
++   return false;
++}
++
+ VKAPI_ATTR VkLayerInstanceCreateInfo *get_chain_info(const VkInstanceCreateInfo *pCreateInfo, VkLayerFunction func)
+ {
+    auto *chain_info = reinterpret_cast<const VkLayerInstanceCreateInfo *>(pCreateInfo->pNext);
+@@ -1142,19 +1186,26 @@ VWL_VKAPI_EXPORT wsi_layer_vkEnumerateDeviceExtensionProperties(VkPhysicalDevice
+    assert(pPropertyCount);
+ 
+    auto &instance = layer::instance_private_data::get(physicalDevice);
+-#if BUILD_WSI_DISPLAY
+-   const bool filter =
+-      instance.is_instance_extension_enabled(VK_KHR_DISPLAY_EXTENSION_NAME) &&
+-      (pLayerName == nullptr || pLayerName[0] == '\0' || strcmp(pLayerName, "VK_LAYER_window_system_integration") == 0);
+-#else
+-   const bool filter = false;
+-#endif
++
++   /* Only the client's own query (or the loader asking this layer about itself) is filtered; a query
++    * for another layer is forwarded untouched. */
++   const bool filter = pLayerName == nullptr || pLayerName[0] == '\0' ||
++                       strcmp(pLayerName, "VK_LAYER_window_system_integration") == 0;
+ 
+    if (!filter)
+    {
+       return instance.disp.EnumerateDeviceExtensionProperties(physicalDevice, pLayerName, pPropertyCount, pProperties);
+    }
+ 
++#if BUILD_WSI_DISPLAY
++   /* The display backend does not implement swapchain maintenance1, so it is not advertised to
++    * instances that enabled VK_KHR_display (populate_supported_layer_features refuses its feature to
++    * them for the same reason). */
++   const bool drop_swapchain_maintenance1 = instance.is_instance_extension_enabled(VK_KHR_DISPLAY_EXTENSION_NAME);
++#else
++   const bool drop_swapchain_maintenance1 = false;
++#endif
++
+    util::allocator allocator{ instance.get_allocator(), VK_SYSTEM_ALLOCATION_SCOPE_COMMAND };
+    util::vector<VkExtensionProperties> properties{ allocator };
+    uint32_t property_count = 0;
+@@ -1184,7 +1235,8 @@ VWL_VKAPI_EXPORT wsi_layer_vkEnumerateDeviceExtensionProperties(VkPhysicalDevice
+    uint32_t filtered_count = 0;
+    for (uint32_t i = 0; i < property_count; ++i)
+    {
+-      if (!layer::is_swapchain_maintenance1(properties[i]))
++      if (!(drop_swapchain_maintenance1 && layer::is_swapchain_maintenance1(properties[i])) &&
++          !layer::is_masked_device_extension(properties[i]))
+       {
+          ++filtered_count;
+       }
+@@ -1200,7 +1252,8 @@ VWL_VKAPI_EXPORT wsi_layer_vkEnumerateDeviceExtensionProperties(VkPhysicalDevice
+    uint32_t copied_count = 0;
+    for (uint32_t i = 0; i < property_count && copied_count < capacity; ++i)
+    {
+-      if (!layer::is_swapchain_maintenance1(properties[i]))
++      if (!(drop_swapchain_maintenance1 && layer::is_swapchain_maintenance1(properties[i])) &&
++          !layer::is_masked_device_extension(properties[i]))
+       {
+          pProperties[copied_count++] = properties[i];
+       }

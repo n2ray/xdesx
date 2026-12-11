@@ -13,7 +13,8 @@ Ubuntu Chrome supports VA-API hardware video decoding with the vendor renderer o
 Start from the X11-capable Window System Integration source in the DroidDeck system-vulkan-xclipse component. The tested licenses/wsi-source.tar.zst has SHA-256 `c4e12c7996672ef6e54f72ec441c12e19af107567e02ea3efffa84f6a5204d13`. From that extracted source tree:
 
 ```sh
-git apply "$XDESX_SRC/linux/vendor-wsi/window-system-integration.patch"
+git apply "$XDESX_SRC/linux/vendor-wsi/window-system-integration.patch" \
+  "$XDESX_SRC/linux/vendor-wsi/vendor-extension-mask.patch"
 cp "$XDESX_SRC/linux/vendor-wsi/xdesx-ahb.inc" wsi/x11/
 cmake -S . -B out -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DVULKAN_CXX_INCLUDE="$VULKAN_HEADERS/include" \
@@ -282,6 +283,79 @@ enable phone storage in Linux settings and restart Ubuntu if it is not mounted.
 Copying a profile transfers settings. Games, local Proton tools, DLLs and saves
 stay in their own locations. Close all instances of a single-instance app before
 testing a new selection.
+
+## The loss is DXVK's version, and the driver's extension list is where it comes from (round 114)
+
+Round 110 left three candidates (the second Vulkan device, the pressure-vessel update, Burrow) and a desk step for
+each. What settled it instead was a two-line experiment the owner ran by hand: the official DXVK **2.6.2** 32-bit
+`d3d11.dll`/`dxgi.dll` in the game directory make Townscaper run on the vendor driver; delete them and Proton's own
+DXVK ships the game straight back into `VK_ERROR_DEVICE_LOST`. Same driver, same container, same game, same session —
+the only changed component is DXVK. Turnip runs 3.1.1 fine, so this is the vendor stack's reaction to what 3.1 does,
+not a DXVK bug.
+
+Two things had to be measured before anything could be masked.
+
+**What the driver offers.** `probes/list-extensions.c`, no layer and no game: `Adreno (TM) 830`, api 1.3.284, driver
+0x80320047, **170 extensions**. Among them `VK_EXT_descriptor_buffer` — the round's prime suspect — and the driver
+even logs `Unknown struct type … provided to DescriptorBufferProp` while DXVK queries it. That suspect is dead:
+DXVK's own log line for the game is `Binding model: Legacy`. Descriptor buffers and descriptor heaps are both
+gated on the driver ID (`VK_DRIVER_ID_MESA_*`/NVIDIA/AMD), so on this driver DXVK 3.1 binds descriptors exactly the
+way 2.6.2 did.
+
+**What DXVK 3.1 enables that 2.6.2 never used.** DXVK logs its whole feature and extension table at `info` level, so
+the game's own Proton log answers this without a guess. Of the extensions the driver offers, the ones 3.1.1 enables
+here and 2.6.2 does not know at all:
+
+| extension | what DXVK 3.x does with it |
+|---|---|
+| `VK_EXT_sample_locations` | disables MSAA on MSAA pipelines: a centered 1×1 sample-location grid per draw |
+| `VK_KHR_dynamic_rendering_local_read` | input-attachment reads — **unused here**, it needs `VK_KHR_maintenance10`, which the driver does not offer |
+| `VK_KHR_shader_float_controls2` | float-control decorations from the 3.0 (dxbc-spirv) compiler |
+| `VK_KHR_shader_subgroup_uniform_control_flow` | subgroup-uniform marks on built-in shaders |
+| `VK_EXT_border_color_swizzle` | D3D's border colour on samplers |
+| `VK_EXT_present_timing`, `VK_KHR_present_id2`, `VK_KHR_present_wait2`, `VK_{EXT,KHR}_swapchain_maintenance1` | frame pacing and swapchain maintenance in DXVK 3.x's presenter |
+
+Two of these are already measured innocent: `VK_EXT_sample_locations` (below) and `dynamic_rendering_local_read`
+(not enabled in practice). The rest are what the desk's mask steps separate.
+
+**The MSAA path, isolated.** `probes/sample-locations-probe.c` needs no window, no Wine and no Steam, so it runs over
+SSH: 4× MSAA colour (and, in a second variant, a sample-locations-compatible depth target), dynamic rendering, the
+centered grid `vkCmdSetSampleLocationsEXT` per frame, 300 frames. Control, sample locations on, and with depth: all
+**PASS** on the vendor driver. So the extension DXVK 3.x picked up for MSAA is not, by itself, what kills the device —
+the remaining suspects are the shader-compiler decorations, the border-colour swizzle and the present path, plus
+DXVK's own non-extension changes (2.7's resource eviction, 3.1's tiler render-area restriction).
+
+**The fix, and why it lives in this layer.** A client only enables an extension it is told about, so a layer that
+stops advertising the broken ones fixes every client that links this driver — no per-game setting, no DXVK shim.
+`vendor-extension-mask.patch` does exactly that: `wsi_layer_vkEnumerateDeviceExtensionProperties` drops the names in
+`layer::is_masked_device_extension()` for the client's own query (a query for another layer is forwarded untouched),
+and nothing else in the layer changes. The list is the 3.1-only set above minus `VK_EXT_sample_locations` (measured
+PASS) and minus `VK_KHR_dynamic_rendering_local_read` (unused), and it needs no driver test of its own: this layer's
+manifest pins `enable_environment` to the bundle's `vendor.json`, so the layer only ever runs with the vendor ICD.
+A build with the patch compiles clean (`cmake`/`ninja`, the four patches applied in order, round 114).
+
+What it costs when one of the masked features is a good idea on a later driver: the client falls back to the 2.6.2-era
+path, which is exactly the behaviour the game had when it worked. `probes/extmask-layer.c` exists so the same question
+can be asked of an already-built client without rebuilding the bundle.
+
+`~/cbt/r114/desk.sh all` (~20 min, one Steam restart per step, no prompts) moves the two game-local DLLs aside for
+the whole run (restored by the last step and by the trap), then:
+
+| step | question |
+|---|---|
+| `facts` | the session, the two DXVKs, the driver's 170 extensions and which of them 3.1 newly uses |
+| `probe` | the headless MSAA probe, three variants — the extension alone |
+| `ref` | 3.1.1, nothing masked — should LOST at ~20 s with 0 % paint |
+| `m_rest` | every 3.1-only name masked. ALIVE ⇒ an extension is the cause and the four steps below name it; LOST ⇒ none is, and the two switches plus the new compiler are what is left |
+| `m_sample` / `m_fc2` / `m_bcs` / `m_present` | `VK_EXT_sample_locations` / the two shader-compilation extensions / `VK_EXT_border_color_swizzle` / the present-path set, one at a time |
+| `k_defrag` / `k_tiler` | DXVK's 2.7 resource eviction / 3.1's tiler render-area restriction, by `DXVK_CONFIG` |
+| `ctrl262` | the two DLLs back: 2.6.2, the control that must be ALIVE and painted |
+
+Each game step is judged by LOST/ALIVE *and* by the title screen's non-black share, and each masked step records
+whether DXVK still saw the masked names in its own `Enabled extensions` list — the only proof that a mask reached the
+process inside Steam's container. If `m_rest` is ALIVE and one of the four masks is too, that one extension is the
+answer, the shipped list shrinks to it, and the round is closed; if `m_rest` is LOST, no mask can fix this and the
+next step is DXVK's new shader compiler, which no layer can mask.
 
 ## What differs for the game since it worked, and the two questions that separate it (round 110)
 
