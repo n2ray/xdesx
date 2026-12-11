@@ -469,7 +469,7 @@ case "${1:-}" in
     v_262)   need_display v_262 && build_paint && v_262 ;;
     v_turnip) v_turnip ;;
     compare) v_compare ;;
-    ctrl262) need_display ctrl262 && build_paint && take_orig && v_262 ;;
+    ctrl262) need_display ctrl262 && build_paint && v_262 ;;
     all)
         need_display all && build_paint || exit 1
         facts
