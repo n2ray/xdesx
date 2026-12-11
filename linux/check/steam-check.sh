@@ -14,6 +14,10 @@
 #   d) The guest answers set_robust_list/get_robust_list as Linux does. Android's app policy traps both,
 #      and without them steamwebhelper aborts at startup with "futex robust_list not initialized by
 #      pthreads": Burrow keeps the registration and hands it back (src/robust.c).
+#   e) A game does not run in Steam's own /usr any more: DroidDeck-Proton's tool manifest requires Steam
+#      Linux Runtime 4.0 - Arm64, so Proton runs inside pressure-vessel, which rewrites the Vulkan ICD
+#      path and the layer path. The container is asked about itself -- that the vendor session's ICD
+#      manifest and the bundle's placed layer are where it says they are.
 #
 # NOTE lines: Steam prints "XRRGetOutputInfo() is not available" at startup even where libXrandr is
 # installed and the server has RandR (it is its own wrapper's message, not a missing library) and falls
@@ -142,6 +146,33 @@ PY
         pass "set_robust_list/get_robust_list answer as Linux does (Burrow keeps the registration)"
     else
         fail "the guest's robust list is refused ($robust): steamwebhelper aborts at startup"
+    fi
+fi
+
+# --- e) the container a game runs in --------------------------------------------------------------
+runtime=$steam/steamapps/common/SteamLinuxRuntime_4-arm64
+if [ ! -x "$runtime/_v2-entry-point" ]; then
+    note "Steam Linux Runtime 4.0 - Arm64 is not installed: Proton asks for it on the first launch of a game"
+elif [ -z "${XDESX_GPU_DIR:-}" ]; then
+    note "no vendor session in this shell: the container's vendor stack is asked in a vendor-session terminal"
+else
+    inside=$(
+        STEAM_COMPAT_CLIENT_INSTALL_PATH=$steam STEAM_COMPAT_DATA_PATH=$steam/steamapps/compatdata \
+        timeout -k 5 120 "$runtime/_v2-entry-point" --verb=waitforexitandrun -- /bin/sh -c '
+            case ${VK_DRIVER_FILES:-} in
+                /usr/lib/pressure-vessel/overrides/*) ;;
+                *) echo "the container was given no ICD of its own: ${VK_DRIVER_FILES:-none}"; exit 0 ;;
+            esac
+            [ -r "$VK_DRIVER_FILES" ] || { echo "its ICD manifest is not readable"; exit 0; }
+            [ -r "${XDESX_GPU_DIR:-/nonexistent}/placed/xdesx-wine-placed.json" ] ||
+                { echo "the bundle placed layer is not visible in it"; exit 0; }
+            echo ok
+        ' 2>/dev/null | tail -1
+    )
+    if [ "$inside" = ok ]; then
+        pass "in the container a game runs in, the vendor ICD and the bundle's placed layer are both reachable"
+    else
+        fail "the container Steam starts a game in cannot see the vendor stack (${inside:-no answer from it})"
     fi
 fi
 

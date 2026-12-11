@@ -11,6 +11,7 @@
  *   ./placed-memory-probe            4 MiB, the layer on if the environment enables it
  *   ./placed-memory-probe --size N   another size
  *   ./placed-memory-probe --type 4   a memory type index, whatever the requirements say
+ *   ./placed-memory-probe --hold 60  keep submitting for 60 s: a device that dies on its own says so here
  *
  * Run it as `xdesx-wine-vulkan ./placed-memory-probe` for the placed layer, and without that wrapper for
  * the driver's own memory. Prints STEP lines and a verdict; exit 0 only if every comparison held.
@@ -23,15 +24,20 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <time.h>
 #include <vulkan/vulkan.h>
 
 static int failures;
 static uint32_t size_arg = 4u << 20;
 static int type_arg = -1;
+static int hold_arg;
+static bool holding; /* in --hold: a round that passes is not news, the one that fails is */
 
 static void say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void say(const char *fmt, ...)
 {
+   if (holding) /* in --hold only the failures are news */
+      return;
    va_list ap;
    va_start(ap, fmt);
    fputs("    ", stdout);
@@ -44,6 +50,8 @@ static void say(const char *fmt, ...)
 static void step(const char *name, bool ok, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
 static void step(const char *name, bool ok, const char *fmt, ...)
 {
+   if (ok && holding)
+      return;
    va_list ap;
    va_start(ap, fmt);
    printf("%s STEP %-12s %s ", ok ? "" : "FAIL", name, ok ? "PASS" : "FAIL");
@@ -372,6 +380,7 @@ static bool submit(struct gpu *g, VkBuffer a, VkBuffer b, VkBuffer c, VkDeviceSi
       step("idle", r == VK_SUCCESS, "vkQueueWaitIdle: %s", vresult(r));
    }
    vkDestroyFence(g->device, fence, NULL);
+   vkFreeCommandBuffers(g->device, g->pool, 1, &cmd);
    return ok;
 }
 
@@ -433,7 +442,13 @@ static bool texture_roundtrip(struct gpu *g, VkBuffer staging, VkBuffer readback
                                       .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
                                       .commandBufferCount = 1};
    VkCommandBuffer cmd;
-   vkAllocateCommandBuffers(g->device, &cai, &cmd);
+   r = vkAllocateCommandBuffers(g->device, &cai, &cmd);
+   if (r != VK_SUCCESS) {
+      step("texture", false, "vkAllocateCommandBuffers: %s", vresult(r));
+      vkDestroyImage(g->device, image, NULL);
+      vkFreeMemory(g->device, memory, NULL);
+      return false;
+   }
    VkCommandBufferBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
                                   .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
    vkBeginCommandBuffer(cmd, &bi);
@@ -486,6 +501,7 @@ static bool texture_roundtrip(struct gpu *g, VkBuffer staging, VkBuffer readback
         wrong, pixels);
    vkQueueWaitIdle(g->queue);
    vkDestroyFence(g->device, fence, NULL);
+   vkFreeCommandBuffers(g->device, g->pool, 1, &cmd);
    vkDestroyImage(g->device, image, NULL);
    vkFreeMemory(g->device, memory, NULL);
    return wrong == 0;
@@ -498,8 +514,10 @@ int main(int argc, char **argv)
          size_arg = (uint32_t)strtoul(argv[++i], NULL, 0);
       else if (!strcmp(argv[i], "--type") && i + 1 < argc)
          type_arg = atoi(argv[++i]);
+      else if (!strcmp(argv[i], "--hold") && i + 1 < argc)
+         hold_arg = atoi(argv[++i]);
       else {
-         fprintf(stderr, "usage: %s [--size BYTES] [--type INDEX]\n", argv[0]);
+         fprintf(stderr, "usage: %s [--size BYTES] [--type INDEX] [--hold SECONDS]\n", argv[0]);
          return 2;
       }
    }
@@ -575,6 +593,30 @@ int main(int argc, char **argv)
       texture_roundtrip(&g, cpu.handle, back.handle, seen, cpu.mapped, 256, 256);
    else
       say("texture     skipped: needs a 256x256 RGBA8 staging buffer");
+
+   /* A game's device lives for minutes and loses the device about five seconds after its swapchain, so
+    * "the driver cannot survive in this environment" needs a client that keeps submitting. In --hold every
+    * round is the same transfer plus a fresh image, and the first failure ends it: a device that dies on
+    * its own prints one FAIL line and the time, one that survives prints the round count. */
+   if (hold_arg > 0) {
+      struct timespec t0, now;
+      double elapsed = 0;
+      int rounds = 0;
+      bool ok = true;
+      clock_gettime(CLOCK_MONOTONIC, &t0);
+      holding = true;
+      while (ok && elapsed < hold_arg) {
+         p[0] = (uint8_t)(rounds * 3u); /* a different transfer every round */
+         ok = submit(&g, cpu.handle, gpu_read.handle, back.handle, size_arg);
+         if (ok && size_arg >= 256u * 256u * 4u)
+            ok = texture_roundtrip(&g, cpu.handle, back.handle, seen, cpu.mapped, 256, 256);
+         rounds++;
+         clock_gettime(CLOCK_MONOTONIC, &now);
+         elapsed = (double)(now.tv_sec - t0.tv_sec) + (double)(now.tv_nsec - t0.tv_nsec) / 1e9;
+      }
+      holding = false;
+      step("hold", ok, "%d rounds of transfer and texture in %.1f s", rounds, elapsed);
+   }
 
    printf("%s verdict     %s\n", failures ? "FAIL" : "PASS",
           failures ? "the GPU and the CPU do not agree on this memory" : "the GPU reads and writes what the CPU sees");
