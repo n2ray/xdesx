@@ -503,6 +503,84 @@ the shape such a rewriter would take — `wsi_layer_vkCreateShaderModule` and `w
 already swap module code for a rewritten copy when the quirk flag is set, and `bitfield-lower.inc` is the smallest
 example of doing it at the word level.
 
+## DXVK 2.7 refuses this driver before it renders, and 2.6.2 says why in one line (round 120)
+
+Round 116's ladder stopped at the first rung that did not survive, which was **2.7**, and filed it as "the game ended
+at 18 s with no device loss and no picture". That verdict was true and useless: the run's own Proton log has the
+reason, and it is not a device that was lost.
+
+```
+info:  Found device: Adreno (TM) 830 (Qualcomm Technologies Inc. Adreno Vulkan Driver 0.800.71)
+info:    Skipping: Device does not support required feature 'khrPipelineLibrary' (extension: VK_KHR_pipeline_library)
+warn:  DXVK: No adapters found. Please check your device filter settings and Vulkan drivers. A Vulkan 1.3 capable setup is required.
+err:   Failed to initialize DXVK.
+err:   D3D11CreateDevice: Failed to create a DXGI factory
+```
+
+Unity then says `d3d11: failed to create factory (80004005)`, tries once more, and dies in `dxgi.dll` — an access
+violation at `dxgi.dll+0xdcfd8` (2.7) / `+0xdd498` (2.7.1) in that process (`dxgi.dll` mapped at `0x76EE0000`) reading
+address `0x10`, i.e. a four-valued object pointer (`cmp dword [edi+0Ch], 14h` with `EDI=0x4`) dereferenced after
+DXVK's own factory call had already failed. All three crash reports of the run (`Crashes/Crash_2026-12-11_*`) are the
+same fault. It is a secondary fault: no device existed, so there was nothing to paint and nothing to compile — which
+is also why the SPIR-V dump that round 116 ran on 2.7 wrote **0 modules**.
+
+**Where the requirement comes from.** 2.7 turned DXVK's advisory feature list into a hard adapter filter and put
+`VK_KHR_pipeline_library` on it:
+
+| version | `src/dxvk/dxvk_device_info.cpp` | what happens on a driver without GPL |
+|---|---|---|
+| 2.6.2 | no such requirement; `dxvk_state_cache.*` present, log says `DXVK: Graphics pipeline libraries not supported` | runs, caches pipelines in the state cache |
+| **2.7 / 2.7.1** | `ENABLE_EXT(khrPipelineLibrary, true)` | device **rejected**: "No adapters found" |
+| 3.0 / 3.1 / 3.1.1 / 3.2 | `ENABLE_EXT(khrPipelineLibrary, false)` | runs; the state cache is gone, pipelines are compiled outright |
+
+The 2.7 release notes describe both halves without naming this one: `VK_KHR_maintenance5` became required, "Vulkan
+devices that lack the required feature support to run DXVK will no longer be listed as DXGI / D3D9 adapters", and the
+legacy pipeline **state cache was removed** ("largely unused since `VK_EXT_graphics_pipeline_library` in DXVK 2.0") —
+so on a driver without GPL, 2.7 removed the fallback and then required GPL. 3.0 relaxed the requirement again; there
+is no release between 2.6.2 and 3.0 other than 2.7 and 2.7.1.
+
+**What the driver offers** (`probes/list-extensions`, `DISABLE_WSI_LAYER=1`, and the same query through the layer):
+160 device extensions, and **neither `VK_KHR_pipeline_library` nor `VK_EXT_graphics_pipeline_library`**. Every other
+name the 2.7 and 3.1.1 requirement lists ask for is there (`VK_KHR_maintenance5`, `VK_KHR_maintenance6`,
+`VK_EXT_depth_clip_enable`, `VK_KHR_load_store_op_none`, `VK_EXT_robustness2`, `VK_KHR_swapchain`), and DXVK's own
+ordered walk stops at `khrPipelineLibrary` — everything required before it in that list passed, including
+`khrMaintenance5`. The Adreno driver binary carries both GPL name strings but does not advertise either, and the ICD
+forwards the driver's own list: the 160 extensions it reports are all among the 194 `VK_*` name strings in
+`vulkan.adreno.so`, and the difference is instance-level names plus the extensions the driver keeps for itself (ray
+tracing, cooperative matrix, `VK_KHR_maintenance7`, GPL). This is the driver's answer, not a filter of this layer's.
+
+**So there is no vendor-layer fix for 2.7** and none is written: a layer cannot make a driver link pipeline libraries,
+and advertising the name without the capability would move the failure into `vkCreateGraphicsPipelines`. The useful
+conclusion is about the ladder, not the layer: **2.7.x is unusable on this driver by construction, and it says nothing
+about the device loss.** The 20 s loss is a DXVK 3.x behaviour, and the rungs that can measure it are 3.0 and up —
+which round 116 never reached, because its rule stopped the walk at 2.7's no-adapter crash.
+
+**`desk.sh` (this round's desk, ~15 min, one Steam restart per environment variant)** therefore classifies every rung
+instead of stopping, and only a real `VK_ERROR_DEVICE_LOST` ends the walk:
+
+| verdict | mean, read from the saved log |
+|---|---|
+| `ALIVE` | no loss, a picture |
+| `LOST` | `VK_ERROR_DEVICE_LOST` — the axis this stream is about |
+| `NODEV` | found the device and refused it; the log names the requirement that did it |
+| `DEAD` | `InitializeEngineGraphics failed` |
+| `EXITED` | process gone, no loss, no picture (Unity's `failed to create factory` is called out) |
+| `MISMATCH` | the staged DLL did not load; the step measured nothing |
+
+Steps: `facts` (session, Proton's DXVK, GPL support as `vulkaninfo` reports it, staged hashes), `ll`, `d2_6_2`, then
+`ladder` over `2.7 … 3.1.1 3.2 3.2.1` — 3.2.1 is newer than Proton's 3.1.1, so it also answers "did upstream fix it".
+Each step's file now carries the adapter-selection block, the driver's own answer for
+`VK_KHR_pipeline_library`/`VK_EXT_graphics_pipeline_library`/`VK_KHR_maintenance5`, the placed layer's
+`DD_PLACED device active` and blob histogram, and for a loss **the 40 log lines before the first
+`VK_ERROR_DEVICE_LOST`**. `dbg_<v>` runs a version with `DXVK_LOG_LEVEL=debug` and `VK_LOADER_DEBUG=error` and keeps
+the requirement walk plus the last 200 lines; `spv_<v>` dumps where a device existed.
+
+The dump needed one real fix: `DXVK_SHADER_DUMP_PATH` is written through `str::topath()`, which in a Windows build is
+only a UTF-16 conversion — a `/home/...` path is not translated, and NT reads a leading separator as the current
+drive's root (`C:\home\...`, which does not exist). The prefix has `z: -> /`, so the desk passes
+`Z:\home\xdesk\cbt\r120\dump\spv-<v>`, and it dumps the control (2.6.2) first in the same run: a canary, so "0
+modules with a device present" can be told from "0 modules because there was no device".
+
 ## What differs for the game since it worked, and the two questions that separate it (round 110)
 
 Round 108 left the loss inside the game's own work and named the one thing no probe exercises: the game creates

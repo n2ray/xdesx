@@ -1,45 +1,53 @@
 #!/bin/bash
-# Round 116 - Townscaper loses the device ~21 s in: bisect DXVK itself.
+# Round 120 - what actually stops DXVK 2.7+, and where DXVK 3.x's device loss comes from.
 #
-# Round 115 closed the extension axis. With all eight 3.1-only device extensions hidden - by a mask that
-# really hides them (names, feature structs, property structs, vkCreateDevice, all measured) - and with
-# DXVK 3.x's own switches (unified image layouts off, one compiler thread at feature level 11_0, latency
-# sleep off) the device still dies at 21-23 s, while DXVK 2.6.2 - the game's own DLLs - runs. So what is
-# left is DXVK itself between 2.6.2 and 3.1.1, and the largest change in that range is 3.0's new shader
-# compiler (dxbc-spirv replaced the GLSL generator).
+# Round 116's ladder stopped at "the first version that does not survive". The phone said 2.7 already
+# failed, and 2.7's own log says why: DXVK 2.7 turned its feature list into a hard adapter filter and
+# requires VK_KHR_pipeline_library, which this driver does not advertise (neither it nor
+# VK_EXT_graphics_pipeline_library). The device is found, then "Skipping: Device does not support
+# required feature 'khrPipelineLibrary'", then "No adapters found" - no device at all, so no shaders, so
+# nothing to dump, and Unity dereferences the failed factory (dxgi.dll, read at 0x10).
 #
-# This desk asks the version question directly: one official DXVK release per step, its x32 d3d11.dll and
-# dxgi.dll copied into the game directory, the game launched by Proton as usual, and one verdict - ALIVE,
-# LOST or DEAD - plus whether the title screen painted. Steam does not need a restart between version
-# steps (the DLLs are read at launch); steps that change DXVK's environment do, and that is the only
-# thing the runner restarts for.
+# That is a different failure from the one this stream is chasing: Proton's DXVK 3.1.1 creates a device,
+# renders the title screen and loses the device ~20 s in. 3.0 relaxed the pipeline-library requirement
+# back to optional (source: ENABLE_EXT(khrPipelineLibrary, true) in v2.7, false in v3.0/v3.1.1), so the
+# official 3.x releases are the rungs that can answer the device-loss question - and round 116 never ran
+# them because 2.7's no-adapter crash ended the ladder.
+#
+# So this desk classifies every rung instead of stopping at the first failure, and only a real
+# VK_ERROR_DEVICE_LOST ends the walk:
+#
+#   ALIVE    no device loss, a picture
+#   LOST     VK_ERROR_DEVICE_LOST (the axis this stream is about)
+#   NODEV    no adapter at all - DXVK refused the device, and the log names the requirement it missed
+#   DEAD     a device was attempted and refused (InitializeEngineGraphics failed)
+#   EXITED   the process ended early with no loss and no picture (what 2.7's dxgi crash looks like)
+#   MISMATCH the staged DLL did not load - the step measured nothing
 #
 #   ll              the staged versions and what the game directory holds now
-#   facts           session, driver, staged versions with hashes, Proton's DXVK, screen
+#   facts           session, driver, staged versions with hashes, Proton's DXVK, screen, GPL support
 #   d2_6_2          official DXVK 2.6.2 staged by this script: the staging proof and the control
-#   ladder          2.7 -> 3.1.1 in order, stopping at the first version that loses the device
-#   d2_7 .. d3_1_1  one step of that ladder by name
-#   k_lvl11         the first bad version + d3d11.maxFeatureLevel = 11_0 (older shader models)
-#   k_sincos        the first bad version + dxvk.lowerSinCos = True (no Sin/Cos builtins)
-#   k_srs           the first bad version + d3d11.forceSampleRateShading = True
-#   spv_2_6_2, spv_3_0   that version with DXVK_SHADER_DUMP_PATH set: its SPIR-V, for the diff
+#   ladder          2.7 -> 3.2.1, every rung, no stopping: the classification table at the end
+#   d2_7 .. d3_2_1  one rung by name
+#   dbg_<v>         that version with DXVK_LOG_LEVEL=debug and VK_LOADER_DEBUG=error: the ordered
+#                   requirement walk (NODEV) or the last 200 lines before the loss (LOST)
+#   spv_<v>         that version with DXVK_SHADER_DUMP_PATH: .spv and .dxbc it wrote, and the count
 #   ctrl262         the game's own DLLs back (DXVK 2.6.2) - must be ALIVE
-#   all             facts, d262, ladder, then the switches and the two dumps the ladder's bracket asks
-#                   for, then ctrl262 (~15 min, one game launch per step)
+#   all             facts, control, the whole ladder, then the two debug runs and the two dumps the
+#                   ladder's verdicts ask for, then ctrl262 (~15 min, one game launch per step)
 #
 # How a step is judged, from DXVK's own log after the run rather than from the live file (Wine's stdout
 # is block-buffered, which is why round 115 reported "no swapchain" for runs that had one): the device
-# loss count, whether a device could be created at all, the swapchain's buffer size, the DXVK version
-# string that actually loaded - and, independently, the paint probe's non-black share of the game's own
-# window. A step whose loaded DXVK version is not the one that was staged is reported as MISMATCH: the
-# DLL override did not take, so its verdict means nothing.
+# loss count, whether DXVK found an adapter at all, which requirement it named when it did not, the
+# swapchain's buffer size, the DXVK version string that actually loaded - and, independently, the paint
+# probe's non-black share of the game's own window.
 #
 # The two DLLs that are in the game directory when the run starts are moved to $root/orig and put back by
 # the ctrl262 step and again by the trap (EXIT INT TERM HUP). Nothing else in the game directory is
-# touched, and no step writes outside ~/cbt/r116, Steam's log, Steam itself and those two DLLs.
+# touched, and no step writes outside ~/cbt/r120, Steam's log, Steam itself and those two DLLs.
 set -u
 
-root=${ROOT:-$HOME/cbt/r116}
+root=${ROOT:-$HOME/cbt/r120}
 out_root=${OUT:-$root/out}
 stamp=$(date +%Y%m%d-%H%M%S)
 out=$out_root/$stamp
@@ -56,9 +64,11 @@ game_wait=${GAME_WAIT:-50}
 paint_src=${PAINT_C:-$root/paint.c}
 paint_bin=$root/paint
 versions_file=$root/versions.txt
+ladder_file=$out/ladder.txt
 
-# The versions in release order. 2.6.2 is the game's own DLLs and the control; 3.0 is the new compiler.
-ladder_all="2.6.2 2.7 2.7.1 3.0 3.0.1 3.0.2 3.1 3.1.1"
+# The versions in release order. 2.6.2 is the game's own DLLs and the control; 3.0 is the new compiler;
+# 3.2.1 is newer than Proton's 3.1.1, so it also answers "did upstream fix the loss".
+ladder_all="2.6.2 2.7 2.7.1 3.0 3.0.1 3.0.2 3.1 3.1.1 3.2 3.2.1"
 
 # The DLLs the owner approved this run against: what the game directory held when the round started.
 orig_d3d11=858d1a848dd5023191cb16cd986e0f00008faf5df8a87b5c835b56cf4b646910
@@ -66,6 +76,7 @@ orig_dxgi=67d7ca4a4f8f66baabd381c73b52a8e85870083e868ed474a4bc58b7da486883
 
 mkdir -p "$out" || exit 1
 : >"$summary"
+: >"$ladder_file"
 
 log() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*" | tee -a "$summary"; }
 result() { printf 'RESULT %-10s %s\n' "$1" "$2" | tee -a "$summary"; }
@@ -76,9 +87,8 @@ LAST_LOST=0
 LAST_DEAD=0
 steam_env_key=
 step=
-PIVOT=
-LAST_GOOD=
 WANT_VERSION=
+SVERDICT=
 
 sha256() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
 
@@ -201,6 +211,17 @@ ll() {
     result ll "$out/ll.txt"
 }
 
+# What the driver offers, measured in this session: the two graphics-pipeline-library extensions are the
+# ones DXVK 2.7 made a requirement (round 120). vulkaninfo is the guest's own client, so no probe binary
+# and no headers are needed here.
+gpl_facts() {
+    local names
+    if ! command -v vulkaninfo >/dev/null 2>&1; then echo "  vulkaninfo not installed - not measured"; return 0; fi
+    names=$(timeout 60 vulkaninfo 2>/dev/null | grep -aoE 'VK_(KHR|EXT)_(graphics_)?pipeline_library' | sort -u)
+    if [ -n "$names" ]; then printf '  icd offers: %s\n' "$(echo "$names" | tr '\n' ' ')"
+    else echo "  icd offers neither VK_KHR_pipeline_library nor VK_EXT_graphics_pipeline_library"; fi
+}
+
 facts() {
     {
         echo "date          $(date)"
@@ -212,6 +233,9 @@ facts() {
         echo "screen        $(xdpyinfo 2>/dev/null | sed -n 's/^  dimensions: *\([0-9]*x[0-9]*\).*/\1/p' | head -1)"
         echo "proton        $(cat "$proton/files/lib/wine/dxvk/version" 2>/dev/null)"
         echo "proton dll    $(sha256 "$proton/files/lib/wine/dxvk/i386-windows/d3d11.dll" | cut -c1-16)"
+        echo
+        echo "=== graphics pipeline library, the requirement DXVK 2.7 added"
+        gpl_facts
         echo
         echo "=== the staged releases this ladder needs (dxvk-releases.sh stages them; desk only places them)"
         if [ -f "$versions_file" ]; then sed 's/^/  /' "$versions_file"; else echo "  $versions_file is missing"; fi
@@ -276,6 +300,7 @@ run_game() {
         result "$step_name" "NO GAME - Townscaper.exe did not start (see $out/applaunch-$step_name.txt)"
         LAST_LOST=0
         LAST_DEAD=1
+        SVERDICT=NOGAME
         return 0
     fi
     log "    the game is up after $((SECONDS - start)) s (pid $pid)"
@@ -304,13 +329,20 @@ run_game() {
     sleep 2
     log "    the game is ended"
 
-    local loss=0 dead=0 swap_size='' dxvk='' dxvk_all='' mism=0 verdict=''
+    local loss=0 dead=0 noadapt=0 skipped='' swap_size='' dxvk='' dxvk_all='' mism=0 verdict=''
+    local factory=0 placed=0
     if [ -f "$proton_log" ]; then
         grep -avE '^[0-9.]+:[0-9a-f]+:[0-9a-f]+:trace:' "$proton_log" |
-            grep -avE '^context_flags |^(err|warn):threadname' | tail -c 4000000 >"$out/$step_name.proton.log"
+            grep -avE '^context_flags |^(err|warn):threadname' | tail -c 8000000 >"$out/$step_name.proton.log"
         cp "$player_log" "$out/$step_name.Player.log" 2>/dev/null
         loss=$(grep -ac 'VK_ERROR_DEVICE_LOST' "$out/$step_name.proton.log")
         dead=$(grep -ac 'InitializeEngineGraphics failed' "$out/$step_name.proton.log")
+        noadapt=$(grep -ac 'No adapters found' "$out/$step_name.proton.log")
+        skipped=$(grep -a "Skipping: Device does not support required feature" "$out/$step_name.proton.log" |
+                  sed "s/.*required feature '\([^']*\)'.*/\1/" | sort -u | head -3 | tr '\n' ' ')
+        placed=$(grep -ac 'DD_PLACED device active' "$out/$step_name.proton.log")
+        # Unity's own words when DXVK handed it no factory; the dxgi crash of round 120 follows this line.
+        factory=$(grep -ac 'failed to create factory' "$out/$step_name.Player.log" 2>/dev/null)
         swap_size=$(grep -ao 'Buffer size: *[0-9]*x[0-9]*' "$out/$step_name.proton.log" | sed 's/.*: *//' | head -1)
         # Both DXVK devices a Proton prefix creates print their version; a game-local DLL pair shows up as
         # one of them, Proton's own DXVK for the Media Foundation device as the other.
@@ -321,16 +353,35 @@ run_game() {
     {
         echo "=== $step_name: $what"
         echo "dxvk loaded    $(printf '%s' "${dxvk_all:-<no line>}" | tr '\n' ' ')"
+        echo "adapters       $([ "$noadapt" -gt 0 ] && echo 'none - DXVK refused the device' || echo 'found')"
+        echo "missed req     ${skipped:-<none named>}"
         echo "device lost    ${loss} occurrence(s) of VK_ERROR_DEVICE_LOST"
         echo "device create  ${dead} occurrence(s) of InitializeEngineGraphics failed"
+        echo "factory        ${factory} 'failed to create factory' line(s) in Player.log"
+        echo "placed layer   ${placed} 'DD_PLACED device active' line(s)"
         echo "swapchain      ${swap_size:-<none>}"
         echo "exit           ${died:+t=${died}s}"
         echo "paint          best nonblack ${best:-0}% at ${best_at}s over ${samples} sample(s)"
         echo "peak VmRSS     ${rss_max} kB"
         echo "=== the driver's own errors"
-        grep -aE 'VK_ERROR|err:   (Dxvk|D3D11)' "$out/$step_name.proton.log" 2>/dev/null | sort | uniq -c | sort -rn | head -12
+        grep -aE 'VK_ERROR|err:   (Dxvk|D3D11)|No adapters found|Skipping: Device does not' "$out/$step_name.proton.log" 2>/dev/null |
+            sort | uniq -c | sort -rn | head -12
+        echo "=== adapter selection"
+        grep -aE 'Found device:|Skipping: Device does not|No adapters found|Failed to create a Vulkan instance|Enabled instance extensions' "$out/$step_name.proton.log" 2>/dev/null | head -12
+        echo "=== the two requirements DXVK 2.7 made hard, as this log reports them"
+        grep -aE -A1 'VK_KHR_pipeline_library:|VK_EXT_graphics_pipeline_library:|VK_KHR_maintenance5:' "$out/$step_name.proton.log" 2>/dev/null | head -12
+        echo "=== the placed layer"
+        grep -a 'DD_PLACED device active' "$out/$step_name.proton.log" 2>/dev/null | head -2
+        grep -aoE 'DD_PLACED blob size=[0-9]+ type=[0-9]+ host=[01]' "$out/$step_name.proton.log" 2>/dev/null |
+            sed 's/DD_PLACED blob size=[0-9]* //' | sort | uniq -c | sort -rn | head -6
         echo "=== the swapchain and the version"
         grep -aE 'DXVK: v|Presenter: Actual swapchain|Buffer size:|Image count:|Present mode:' "$out/$step_name.proton.log" 2>/dev/null | head -8
+        if [ "${loss:-0}" -gt 0 ]; then
+            local at
+            at=$(grep -an -m1 'VK_ERROR_DEVICE_LOST' "$out/$step_name.proton.log" | cut -d: -f1)
+            echo "=== the 40 lines before the first device loss (line ${at:-?})"
+            [ -n "${at:-}" ] && sed -n "$(( at > 40 ? at - 40 : 1 )),${at}p" "$out/$step_name.proton.log" 2>/dev/null | head -45
+        fi
         echo "=== Unity's last line"
         tail -2 "$out/$step_name.Player.log" 2>/dev/null | tr -s ' \r' ' ' | head -2
     } >>"$out/$step_name.txt" 2>&1
@@ -345,27 +396,40 @@ run_game() {
 
     if [ "$mism" = 1 ]; then
         verdict="MISMATCH - DXVK $want_v was placed, the log says ${dxvk_all:-nothing}; this step measured nothing"
-    elif [ "$dead" -gt 0 ]; then
-        verdict="DEAD - the game could not create a device (InitializeEngineGraphics failed)"
     elif [ "$loss" -gt 0 ]; then
         verdict="LOST - VK_ERROR_DEVICE_LOST, ${loss} failed submission(s), ${swap_size:-no} swapchain, best paint ${best}%"
+    elif [ "$noadapt" -gt 0 ]; then
+        verdict="NODEV - DXVK found the device and refused it: no adapter (${skipped:-no requirement named})"
+    elif [ "$dead" -gt 0 ]; then
+        verdict="DEAD - the game could not create a device (InitializeEngineGraphics failed)"
     elif [ "${died:-0}" -gt 0 ] && [ "$best" = 0 ]; then
-        verdict="EXITED - the game ended at ${died}s with no device loss and no picture"
+        if [ "$factory" -gt 0 ]; then
+            verdict="EXITED - the game ended at ${died}s with no device loss and no picture (Unity: 'failed to create factory')"
+        else
+            verdict="EXITED - the game ended at ${died}s with no device loss and no picture"
+        fi
     elif [ "$samples" -gt 0 ] && awk -v a="$best" 'BEGIN{exit !(a>5)}'; then
         verdict="ALIVE - no device loss in ${game_wait}s, title screen painted (nonblack ${best}% at ${best_at}s)"
     else
         verdict="ALIVE - no device loss in ${game_wait}s, but the paint probe found no picture (${swap_size:-no} swapchain)"
     fi
-    log "    dxvk ${dxvk:-?}, loss ${loss}, swapchain ${swap_size:-none}, paint ${best}%"
+    log "    dxvk ${dxvk:-?}, loss ${loss}, adapters $([ "$noadapt" -gt 0 ] && echo none || echo found), swapchain ${swap_size:-none}, paint ${best}%"
     result "$step_name" "$verdict"
     LAST_LOST=0
     LAST_DEAD=0
+    SVERDICT=OTHER
     if [ "$mism" = 1 ]; then
-        LAST_DEAD=1
+        SVERDICT=MISMATCH; LAST_DEAD=1
     elif [ "$loss" -gt 0 ]; then
-        LAST_LOST=1
+        SVERDICT=LOST; LAST_LOST=1
+    elif [ "$noadapt" -gt 0 ]; then
+        SVERDICT=NODEV
     elif [ "$dead" -gt 0 ]; then
-        LAST_DEAD=1
+        SVERDICT=DEAD; LAST_DEAD=1
+    elif [ "${died:-0}" -gt 0 ] && [ "$best" = 0 ]; then
+        SVERDICT=EXITED
+    else
+        SVERDICT=ALIVE
     fi
     return 0
 }
@@ -378,56 +442,82 @@ run_step() {
     stop_game
     ran_game=1
     log "--- $step: $what"
-    start_steam "$@" || { result "$step" "NO STEAM - the variant could not start"; LAST_LOST=0; LAST_DEAD=1; return 0; }
+    start_steam "$@" || { result "$step" "NO STEAM - the variant could not start"; LAST_LOST=0; LAST_DEAD=1; SVERDICT=NOSTEAM; return 0; }
     run_game "$step" "$what"
 }
 
-# One version, by name, with the version its log must show.
+# One version, by name, with the version its log must show. The verdict is appended to $ladder_file so the
+# ladder can be read back as a table instead of inferring it from RESULT lines.
 v_version() {
     local v=$1 name=${1//./_}
     WANT_VERSION=$v
-    place_version "$v" || { result "d$name" "STOP - $v is not staged"; LAST_LOST=0; LAST_DEAD=1; return 0; }
+    place_version "$v" || { result "d$name" "STOP - $v is not staged"; LAST_LOST=0; LAST_DEAD=1; SVERDICT=STOP; return 0; }
     run_step "d$name" "official DXVK $v in the game directory"
+    printf '%s %s\n' "$v" "$SVERDICT" >>"$ladder_file"
 }
 
-# 2.7 upward: stop at the first version that loses the device, and remember both ends of the bracket.
+# Every rung, in order, and nothing stops the walk: a version that cannot get an adapter is not a version
+# that lost the device, and the rung that answers the stream's question (3.x) is above it.
 v_ladder() {
-    local v
+    local v first_lost='' nod
     for v in $ladder_all; do
         [ "$v" = 2.6.2 ] && continue
         v_version "$v"
-        if [ "$LAST_LOST" = 1 ] || [ "$LAST_DEAD" = 1 ]; then
-            PIVOT=$v
-            break
-        fi
-        LAST_GOOD=$v
     done
-    if [ -n "$PIVOT" ]; then
-        result bisect "last good ${LAST_GOOD:-none}, first bad $PIVOT"
-    else
-        result bisect "no version of 2.7 .. 3.1.1 lost the device - the difference is not DXVK's release"
-    fi
+    first_lost=$(awk '$2=="LOST"{print $1; exit}' "$ladder_file")
+    nod=$(awk '$2=="NODEV"{printf "%s ", $1}' "$ladder_file")
+    {
+        echo "=== every rung, in order (from $ladder_file)"
+        sed 's/^/  /' "$ladder_file"
+    } | tee -a "$summary"
+    result ladder "no-adapter: ${nod:-none} | first device loss: ${first_lost:-none} | table above"
+    NODEV_VERSIONS=${nod% }
+    FIRST_LOST=$first_lost
 }
 
 v_k_lvl11() {
-    WANT_VERSION=$PIVOT
-    place_version "$PIVOT" || { result k_lvl11 "STOP - $PIVOT is not staged"; return 0; }
-    run_step k_lvl11 "DXVK $PIVOT + d3d11.maxFeatureLevel = 11_0" DXVK_CONFIG="d3d11.maxFeatureLevel = 11_0"
+    local v=${1:-$FIRST_LOST}
+    WANT_VERSION=$v
+    place_version "$v" || { result k_lvl11 "STOP - $v is not staged"; return 0; }
+    run_step k_lvl11 "DXVK $v + d3d11.maxFeatureLevel = 11_0" DXVK_CONFIG="d3d11.maxFeatureLevel = 11_0"
 }
 
 v_k_sincos() {
-    WANT_VERSION=$PIVOT
-    place_version "$PIVOT" || { result k_sincos "STOP - $PIVOT is not staged"; return 0; }
-    run_step k_sincos "DXVK $PIVOT + dxvk.lowerSinCos = True" DXVK_CONFIG="dxvk.lowerSinCos = True"
+    local v=${1:-$FIRST_LOST}
+    WANT_VERSION=$v
+    place_version "$v" || { result k_sincos "STOP - $v is not staged"; return 0; }
+    run_step k_sincos "DXVK $v + dxvk.lowerSinCos = True" DXVK_CONFIG="dxvk.lowerSinCos = True"
 }
 
 v_k_srs() {
-    WANT_VERSION=$PIVOT
-    place_version "$PIVOT" || { result k_srs "STOP - $PIVOT is not staged"; return 0; }
-    run_step k_srs "DXVK $PIVOT + d3d11.forceSampleRateShading = True" DXVK_CONFIG="d3d11.forceSampleRateShading = True"
+    local v=${1:-$FIRST_LOST}
+    WANT_VERSION=$v
+    place_version "$v" || { result k_srs "STOP - $v is not staged"; return 0; }
+    run_step k_srs "DXVK $v + d3d11.forceSampleRateShading = True" DXVK_CONFIG="d3d11.forceSampleRateShading = True"
 }
 
-# The SPIR-V DXVK generates in the seconds before the loss, for one version.
+# DXVK's own requirement walk (NODEV) or its last 200 lines before the loss (LOST). Both variants share
+# one environment, so the runner restarts Steam once for the pair.
+v_dbg() {
+    local v=$1 name=${1//./_}
+    [ -n "$v" ] || { result dbg "SKIP - no version to debug"; return 0; }
+    WANT_VERSION=$v
+    place_version "$v" || { result "dbg_$name" "STOP - $v is not staged"; return 0; }
+    run_step "dbg_$name" "DXVK $v with DXVK_LOG_LEVEL=debug VK_LOADER_DEBUG=error" \
+        DXVK_LOG_LEVEL=debug VK_LOADER_DEBUG=error
+    {
+        echo "=== $v: the requirement walk and the loader's own errors"
+        grep -aE 'Skipping:|No adapters found|Found device|loader_|ERROR|error:' "$out/dbg_$name.proton.log" 2>/dev/null | head -40
+        echo
+        echo "=== the last 200 lines DXVK wrote before the end"
+        tail -200 "$out/dbg_$name.proton.log" 2>/dev/null
+    } >"$out/dbg_$name.tail.txt" 2>&1
+    result "dbg_$name" "kept $out/dbg_$name.tail.txt ($(stat -c %s "$out/dbg_$name.tail.txt" 2>/dev/null) bytes)"
+}
+
+# The SPIR-V DXVK generates, for one version. Two things round 116 got wrong: a dump of 2.7 has nothing to
+# write (no device, so no shaders), and a count of 0 cannot be told from a path DXVK could not open - so the
+# control version is dumped first, in the same run, as the canary.
 v_spv() {
     local v=$1 name=${1//./_}
     local dir=$root/dump/spv-$v
@@ -442,10 +532,29 @@ v_spv() {
         rm -rf "$dir"
     fi
     mkdir -p "$dir" || { result "spv_$name" "STOP - cannot create $dir"; return 0; }
-    run_step "spv_$name" "DXVK $v with DXVK_SHADER_DUMP_PATH=$dir" DXVK_SHADER_DUMP_PATH="$dir"
-    local n
-    n=$(find "$dir" -name '*.spv' 2>/dev/null | wc -l)
-    result "spv_$name" "$n SPIR-V modules in $dir ($(du -sh "$dir" 2>/dev/null | cut -f1))"
+    # DXVK writes with str::topath(), which under Wine only converts to UTF-16 - a "/home/..." path is NOT
+    # translated, and NT reads a leading separator as the current drive's root (C:\home\...). The prefix has
+    # z: -> /, so the Windows spelling of the same directory is the one DXVK can open.
+    local win="Z:${dir//\//\\}"
+    run_step "spv_$name" "DXVK $v with DXVK_SHADER_DUMP_PATH=$win" DXVK_SHADER_DUMP_PATH="$win"
+    local spv dxbc
+    spv=$(find "$dir" -name '*.spv' 2>/dev/null | wc -l)
+    dxbc=$(find "$dir" -name '*.dxbc' 2>/dev/null | wc -l)
+    {
+        echo "=== the dump"
+        echo "  .spv  $spv"
+        echo "  .dxbc $dxbc"
+        echo "  first names:"
+        find "$dir" \( -name '*.spv' -o -name '*.dxbc' \) 2>/dev/null | head -6 | sed 's/^/    /'
+    } >>"$out/spv_$name.txt" 2>&1
+    if [ "$spv" = 0 ] && [ "$dxbc" = 0 ]; then
+        case "$SVERDICT" in
+            NODEV) result "spv_$name" "0 modules - expected: $v never created a device, so it compiled no shader" ;;
+            *)     result "spv_$name" "0 modules with a device present - the dump path or the env did not reach DXVK" ;;
+        esac
+    else
+        result "spv_$name" "$spv SPIR-V, $dxbc DXBC modules in $dir ($(du -sh "$dir" 2>/dev/null | cut -f1))"
+    fi
 }
 
 v_ctrl262() {
@@ -467,21 +576,24 @@ need_display() {
     return 1
 }
 
-# 3.0 and later are the versions with the new compiler; only they can be affected by the switches below.
-at_or_after_3() { case "$1" in 3.*) return 0;; *) return 1;; esac; }
+NODEV_VERSIONS=
+FIRST_LOST=
 
 vendor_session || echo "not a vendor session (xdesx-gpu-env failed): facts and ll still run" >&2
 case "${1:-}" in
     ll)     ll ;;
     facts)  facts ;;
     d2_6_2) need_display d2_6_2 && build_paint && take_orig && v_version 2.6.2 ;;
-    d2_7|d2_7_1|d3_0|d3_0_1|d3_0_2|d3_1|d3_1_1)
+    d2_7|d2_7_1|d3_0|d3_0_1|d3_0_2|d3_1|d3_1_1|d3_2|d3_2_1)
         ver=${1#d}; ver=${ver//_/.}
         need_display "$1" && build_paint && take_orig && v_version "$ver" ;;
-    ladder) need_display ladder && build_paint && take_orig && v_version 2.6.2 && v_ladder ;;
+    ladder) need_display ladder && build_paint && take_orig && v_ladder ;;
     k_lvl11|k_sincos|k_srs)
         need_display "$1" && build_paint && take_orig && "v_$1" ;;
-    spv_2_6_2|spv_2_7|spv_2_7_1|spv_3_0|spv_3_0_1|spv_3_0_2|spv_3_1|spv_3_1_1)
+    dbg_2_7|dbg_2_7_1|dbg_3_0|dbg_3_0_2|dbg_3_1|dbg_3_1_1|dbg_3_2|dbg_3_2_1)
+        ver=${1#dbg_}; ver=${ver//_/.}
+        need_display "$1" && build_paint && take_orig && v_dbg "$ver" ;;
+    spv_2_6_2|spv_2_7|spv_3_0|spv_3_0_1|spv_3_0_2|spv_3_1|spv_3_1_1|spv_3_2|spv_3_2_1)
         ver=${1#spv_}; ver=${ver//_/.}
         need_display "$1" && build_paint && take_orig && v_spv "$ver" ;;
     ctrl262) need_display ctrl262 && build_paint && take_orig && v_ctrl262 ;;
@@ -490,27 +602,28 @@ case "${1:-}" in
         facts
         ll
         v_version 2.6.2
-        if [ "$LAST_LOST" = 1 ] || [ "$LAST_DEAD" = 1 ]; then
+        if [ "$SVERDICT" != ALIVE ]; then
             log "    DXVK 2.6.2 itself did not survive here: the staging or the session is wrong, stop"
         else
-            LAST_GOOD=2.6.2
             v_ladder
-            if [ -n "$PIVOT" ] && at_or_after_3 "$PIVOT"; then
-                v_spv "${LAST_GOOD:-2.6.2}"
-                v_spv "$PIVOT"
-                v_k_lvl11
-                v_k_sincos
-                v_k_srs
-            elif [ -n "$PIVOT" ]; then
-                log "    the bracket is below 3.0, so 3.x's compiler switches are the wrong axis"
-                v_spv "${LAST_GOOD:-2.6.2}"
-                v_spv "$PIVOT"
+            # 2.7 is the rung whose failure is a requirement, not a loss: ask DXVK which one, in its own words.
+            case " $NODEV_VERSIONS " in *" 2.7 "*) v_dbg 2.7 ;; esac
+            target=$FIRST_LOST
+            if [ -n "$target" ]; then
+                [ "$target" = 2.7 ] || v_dbg "$target"
+            else
+                log "    no rung lost the device: the difference from Proton's 3.1.1 is not an official release"
+                target=3.1.1
+                v_dbg "$target"
             fi
+            # The dump is only meaningful where a device existed; the control is the canary for the path.
+            v_spv 2.6.2
+            v_spv "$target"
         fi
         v_ctrl262
         ;;
     *)
-        echo "usage: $0 ll|facts|d262|d27|d2_7_1|d3_0|d3_0_1|d3_0_2|d3_1|d3_1_1|ladder|k_lvl11|k_sincos|k_srs|spv_3_0|ctrl262|all" >&2
+        echo "usage: $0 ll|facts|d2_6_2|d2_7|d2_7_1|d3_0|d3_0_1|d3_0_2|d3_1|d3_1_1|d3_2|d3_2_1|ladder|dbg_2_7|dbg_3_2_1|spv_2_6_2|spv_3_2_1|ctrl262|all" >&2
         exit 2
         ;;
 esac
