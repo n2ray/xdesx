@@ -49,20 +49,20 @@ int main(void)
     DisplayInfo d = { .hostname = "AKC0218A16000718" };   /* the Android side's own name */
 
     unsetenv("XDESX_LOCAL_HOSTS");
-    expect(&d, "xdesx", FALSE, "before the session names the guest: suffixed as before");
+    expect(&d, "xdesk", FALSE, "before the session names the guest: suffixed as before");
     expect(&d, "AKC0218A16000718", TRUE, "the WM's own name");
     expect(&d, "", TRUE, "no WM_CLIENT_MACHINE");
 
-    setenv("XDESX_LOCAL_HOSTS", "xdesx", 1);
-    expect(&d, "xdesx", TRUE, "the guest's nodename, as the app exports it");
-    expect(&d, "XDESX", TRUE, "case-insensitive, as upstream compares");
+    setenv("XDESX_LOCAL_HOSTS", "xdesk", 1);
+    expect(&d, "xdesk", TRUE, "the guest's nodename, as the app exports it");
+    expect(&d, "XDESK", TRUE, "case-insensitive, as upstream compares");
     expect(&d, "elsewhere", FALSE, "another machine is still remote");
     expect(&d, "", TRUE, "no WM_CLIENT_MACHINE");
 
-    setenv("XDESX_LOCAL_HOSTS", "xdesx,box:laptop", 1);
+    setenv("XDESX_LOCAL_HOSTS", "xdesk,box:laptop", 1);
     expect(&d, "laptop", TRUE, "a list, ':' or ',' separated");
     expect(&d, "box", TRUE, "a list, second name");
-    expect(&d, "xdesx-b", FALSE, "no prefix matching");
+    expect(&d, "xdesk-b", FALSE, "no prefix matching");
 
     printf("%s\n", failures ? "FAILED" : "ALL OK");
     return failures ? 1 : 0;

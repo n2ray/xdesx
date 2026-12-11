@@ -1,4 +1,4 @@
-//! xdesx display for a computer. The phone connects here, shows its picture and sound, and takes this computer's
+//! XDesk display for a computer. The phone connects here, shows its picture and sound, and takes this computer's
 //! keyboard and mouse while the window is in front and the pointer is on it.
 //!
 //! Control+Option with: Esc gives the keyboard and mouse back until the next click, F full screen, B back, H home,
@@ -49,12 +49,12 @@ const SCREEN_LOOK: Duration = Duration::from_millis(500);
 const CURSOR_AGAIN: Duration = Duration::from_secs(1);
 /// The same, as MacWait.dc.html's grey card under the waiting words.
 fn access_note() -> &'static str {
-    tr("键盘交给手机要在 系统设置 › 隐私与安全性 › 辅助功能 里打开 xdesx", "To give the keyboard to the phone, allow xdesx in System Settings › Privacy & Security › Accessibility")
+    tr("键盘交给手机要在 系统设置 › 隐私与安全性 › 辅助功能 里打开 XDesk", "To give the keyboard to the phone, allow XDesk in System Settings › Privacy & Security › Accessibility")
 }
 fn needs_access() -> &'static str {
-    tr("请在 系统设置 → 隐私与安全性 → 辅助功能 里打开 xdesx，键盘才能交给手机", "Allow xdesx in System Settings › Privacy & Security › Accessibility, so the keyboard can go to the phone")
+    tr("请在 系统设置 → 隐私与安全性 → 辅助功能 里打开 XDesk，键盘才能交给手机", "Allow XDesk in System Settings › Privacy & Security › Accessibility, so the keyboard can go to the phone")
 }
-/// The bar is xdesx Receiver's and the web display's: a blue handle on the right edge, the buttons in a column
+/// The bar is XDesk Receiver's and the web display's: a blue handle on the right edge, the buttons in a column
 /// beside it while open. In window points: the handle's line, the room around it a click finds it in, the buttons.
 const HANDLE_WIDTH: u32 = 7;
 const HANDLE_HEIGHT: u32 = 64;
@@ -295,7 +295,7 @@ fn main() -> Result<(), String> {
 
     let place = saved_window(&video);
     let (width, height) = place.map_or((1280, 800), |p| (p.2, p.3));
-    let mut builder = video.window("xdesx", width, height);
+    let mut builder = video.window("XDesk", width, height);
     match place {
         Some((x, y, ..)) => builder.position(x, y),
         None => builder.position_centered(),
@@ -546,7 +546,7 @@ fn main() -> Result<(), String> {
                 }
                 ACT_DISCONNECT => net::disconnect(),
                 ACT_ABOUT => {
-                    net::toast(&format!("xdesx {}", update::version()));
+                    net::toast(&format!("XDesk {}", update::version()));
                     update::open_release(None);
                 }
                 ACT_UPDATE => update::check(true),
@@ -668,13 +668,13 @@ fn main() -> Result<(), String> {
             dirty = true;
             let mut title = if streaming {
                 match net::current_phone() {
-                    Some(phone) if !phone.is_empty() => format!("xdesx — {phone}"),
-                    _ => "xdesx".to_string(),
+                    Some(phone) if !phone.is_empty() => format!("XDesk — {phone}"),
+                    _ => "XDesk".to_string(),
                 }
             } else if net::waiting() || notice.line.is_empty() {
-                "xdesx".to_string()
+                "XDesk".to_string()
             } else {
-                format!("xdesx: {}", notice.line)
+                format!("XDesk: {}", notice.line)
             };
             if let Some(v) = update::newer() {
                 title = format!("{title} — {}{v}", tr("有新版本 ", "update "));

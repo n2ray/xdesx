@@ -1,4 +1,4 @@
-"""Two xfwm4 client windows. Run inside the xdesx guest with DISPLAY=:1."""
+"""Two xfwm4 client windows. Run inside the XDesk guest with DISPLAY=:1."""
 import ctypes as C
 import os
 import secrets
@@ -134,7 +134,7 @@ class XWindows:
 def serve():
     windows=XWindows("--rednote" in sys.argv)
     with socket.socket(socket.AF_UNIX) as frames, socket.socket() as control:
-        frames.bind("\0xdesx-android-frame-probe"); frames.listen(1); frames.settimeout(6)
+        frames.bind("\0xdesk-android-frame-probe"); frames.listen(1); frames.settimeout(6)
         control.bind(("127.0.0.1",0)); control.listen(1); control.settimeout(90)
         token=secrets.token_hex(16).encode()
         print("READY",control.getsockname()[1],token.decode(),*map(hex,windows.wins),flush=True)

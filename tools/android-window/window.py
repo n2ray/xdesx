@@ -75,7 +75,7 @@ def main():
     count, distinct, last = 0, set(), None
     start = None
     with socket.socket(socket.AF_UNIX) as listener:
-        listener.bind("\0xdesx-android-frame-probe")
+        listener.bind("\0xdesk-android-frame-probe")
         listener.listen(1)
         listener.settimeout(45)
         print("LISTENING", hex(win), flush=True)

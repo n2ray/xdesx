@@ -1,4 +1,4 @@
-//! This app's version, and whether a newer one is out: on the same line as `xdesx update` (CLI.md §1), a beta
+//! This app's version, and whether a newer one is out: on the same line as `xdesk update` (CLI.md §1), a beta
 //! looks at the newest release of all, a stable version only at stable releases. It only says so and opens the release
 //! page; nothing is downloaded or installed by itself.
 
@@ -7,11 +7,11 @@ use std::cmp::Ordering;
 use std::process::Command;
 use std::sync::Mutex;
 
-const REPO: &str = "n2ray/xdesx";
+const REPO: &str = "n2ray/xdesk";
 
 /// Written by the packaging script (CI stamps the release's version); "dev" for a build at home.
 pub fn version() -> &'static str {
-    option_env!("XDESX_VERSION").filter(|v| !v.is_empty()).unwrap_or("dev")
+    option_env!("XDESK_VERSION").filter(|v| !v.is_empty()).unwrap_or("dev")
 }
 
 /// A beta, or a build at home, follows the betas.

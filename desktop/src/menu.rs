@@ -39,7 +39,7 @@ fn items(low_latency_on: bool) -> [(&'static str, u8); 9] {
         (tr("延迟面板    ⌃⌥D", "Latency panel    ⌃⌥D"), tap::ACT_PANEL),
         (tr("断开手机", "Disconnect the phone"), tap::ACT_DISCONNECT),
         (tr("检查更新", "Check for updates"), tap::ACT_UPDATE),
-        (tr("关于 xdesx", "About xdesx"), tap::ACT_ABOUT),
+        (tr("关于 XDesk", "About XDesk"), tap::ACT_ABOUT),
     ]
 }
 
@@ -63,7 +63,7 @@ pub fn install() {
         let pool = objc_autoreleasePoolPush();
         let main = send0(send0(class("NSApplication"), "sharedApplication"), "mainMenu");
         if !main.is_null() {
-            let name = CString::new("XdesxMenuTarget").unwrap();
+            let name = CString::new("XDeskMenuTarget").unwrap();
             let kind = objc_allocateClassPair(class("NSObject"), name.as_ptr(), 0);
             let types = CString::new("v@:@").unwrap();
             class_addMethod(kind, selector("clicked:"), clicked as *const c_void, types.as_ptr());

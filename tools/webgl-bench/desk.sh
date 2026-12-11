@@ -59,25 +59,25 @@ driver_name() {
 
 session_env() {
     # The environment of a program the session started, so the answer is the session's and not this
-    # shell's: xdesx-launch is one the session always has.
+    # shell's: xdesk-launch is one the session always has.
     local pid
-    pid=$(pgrep -f 'xdesx-launch' 2>/dev/null | head -1)
-    [ -n "$pid" ] || { echo "(no xdesx-launch process)"; return; }
+    pid=$(pgrep -f 'xdesk-launch' 2>/dev/null | head -1)
+    [ -n "$pid" ] || { echo "(no xdesk-launch process)"; return; }
     tr '\0' '\n' <"/proc/$pid/environ" 2>/dev/null |
-        grep -E '^(XDESX_|XDESX_|VK_|MESA_|LIBGL_|LIBVA_|vblank_mode|TU_DEBUG|ZINK_)' | sort
+        grep -E '^(XDESX_|XDESK_|VK_|MESA_|LIBGL_|LIBVA_|vblank_mode|TU_DEBUG|ZINK_)' | sort
 }
 
 cmd_facts() {
     {
         echo "# $STAMP"
         echo "kernel: $(uname -srm)"
-        echo "image: $(cat /etc/xdesx/image 2>/dev/null | head -2 | tr '\n' ' ')"
+        echo "image: $(cat /etc/xdesk/image 2>/dev/null | head -2 | tr '\n' ' ')"
         echo "display: DISPLAY=${DISPLAY:-<unset>}"
         echo "driver (this shell): $(driver_name)"
         echo "renderer: $(eglinfo -B -p surfaceless 2>/dev/null | grep -m1 'OpenGL core profile renderer')"
         echo "mesa: $(eglinfo -B -p surfaceless 2>/dev/null | grep -m1 'OpenGL core profile version')"
         echo
-        echo "## the session's own environment (from pid $(pgrep -f xdesx-launch | head -1))"
+        echo "## the session's own environment (from pid $(pgrep -f xdesk-launch | head -1))"
         session_env
         echo
         echo "## X"

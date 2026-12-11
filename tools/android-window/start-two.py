@@ -1,4 +1,4 @@
-"""Start the two-window probe with an existing xdesx experimental APK and running XFCE desktop."""
+"""Start the two-window probe with an existing XDesk experimental APK and running XFCE desktop."""
 import argparse
 import base64
 from pathlib import Path
@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import time
 
-PACKAGE = "io.github.n2ray.xdesx.x11"
+PACKAGE = "io.github.n2ray.xdesk.x11"
 FILES = "/sdcard/Android/data/" + PACKAGE + "/files/"
 HERE = Path(__file__).resolve().parent
 
@@ -30,19 +30,19 @@ def main():
         return run("shell", command).decode().strip()
 
     if not shell("pidof xfwm4"):
-        raise RuntimeError("Start the xdesx built-in desktop first.")
+        raise RuntimeError("Start the XDesk built-in desktop first.")
     instance = secrets.token_hex(5)
-    device = "/data/local/tmp/xdesx-dual-" + instance
-    guest = "/tmp/xdesx-dual-" + instance
+    device = "/data/local/tmp/xdesk-dual-" + instance
+    guest = "/tmp/xdesk-dual-" + instance
     files = ["window.py", "two_windows.py"]
     script = ["set -eu", "(", "umask 077", "mkdir " + guest, "cd " + guest]
     for name in files:
         data = base64.b64encode((HERE / name).read_bytes()).decode()
         script.append(f"echo {data} | base64 -d > {name}")
     script += [
-        "chown -R xdesx:xdesx " + guest,
+        "chown -R xdesk:xdesk " + guest,
         "export DISPLAY=:1",
-        "/usr/local/bin/xdesx-asuser xdesx python3 -u "+guest+"/two_windows.py"+flag+" > windows.log 2>&1 &",
+        "/usr/local/bin/xdesk-asuser xdesk python3 -u "+guest+"/two_windows.py"+flag+" > windows.log 2>&1 &",
         "child=$!", "trap 'kill $child 2>/dev/null || true' EXIT",
         "for t in $(seq 1 50); do grep -q '^READY ' windows.log && break; kill -0 $child || break; sleep .1; done",
         "echo SESSION "+instance, "cat windows.log", "wait $child", ")"
@@ -54,7 +54,7 @@ def main():
         job.write_text("\n".join(script)+"\n")
         run("push", str(job), FILES+"debug.sh")
         try:
-            shell("am broadcast -a io.github.n2ray.xdesx.BUILTIN_LINUX -p "+PACKAGE+" --es cmd run")
+            shell("am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX -p "+PACKAGE+" --es cmd run")
             for _ in range(60):
                 log = run("exec-out","cat",FILES+"logs/run.log").decode()
                 ready = re.search(r"^READY (\d+) ([0-9a-f]{32}) ((?:0x[0-9a-f]+ ?)+)$",log,re.M)
