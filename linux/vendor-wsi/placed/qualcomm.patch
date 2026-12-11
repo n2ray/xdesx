@@ -1,3 +1,5 @@
+diff --git a/hybris/vulkan/placed/placed_layer.c b/hybris/vulkan/placed/placed_layer.c
+index 15bf8f5..04a74be 100644
 --- a/hybris/vulkan/placed/placed_layer.c
 +++ b/hybris/vulkan/placed/placed_layer.c
 @@ -5,6 +5,7 @@
@@ -23,7 +25,16 @@
  #define HOST VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT
  #define COHERENT VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
  #ifndef MAP_FIXED_NOREPLACE
-@@ -181,7 +182,7 @@
+@@ -156,7 +157,7 @@ struct instance {
+                     X(UnmapMemory) X(MapMemory2KHR) X(UnmapMemory2KHR) X(GetMemoryFdKHR)
+ struct resource {
+     uint64_t h;
+-    int image, exportable, dedicated;
++    int image, blob;
+     struct alloc a;
+     struct resource *next;
+ };
+@@ -181,7 +182,7 @@ struct device {
      int placed;
      int reserve;
      VkPhysicalDeviceMemoryProperties props;
@@ -32,7 +43,7 @@
      struct alloc a;
      struct resource *resources;
      struct memory *memories;
-@@ -190,6 +191,7 @@
+@@ -190,6 +191,7 @@ struct device {
      DEVICE_FUNCS(FIELD)
  #undef FIELD
  };
@@ -40,7 +51,23 @@
  static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
  static pthread_mutex_t placement_lock = PTHREAD_MUTEX_INITIALIZER;
  typedef int (*mali_mapping_begin_fn)(void);
-@@ -323,8 +325,11 @@
+@@ -265,13 +267,12 @@ static struct memory *get_memory(struct device *d, VkDeviceMemory h) {
+     pthread_mutex_unlock(&lock);
+     return r;
+ }
+-static int resource_meta(struct device *d, uint64_t h, int image, int *exp, int *dedicated) {
++static int resource_meta(struct device *d, uint64_t h, int image, int *blob) {
+     int found = 0;
+     pthread_mutex_lock(&lock);
+     for (struct resource *r = d->resources; r; r = r->next)
+         if (r->h == h && r->image == image) {
+-            *exp = r->exportable;
+-            *dedicated = r->dedicated;
++            *blob = r->blob;
+             found = 1;
+             break;
+         }
+@@ -323,8 +324,11 @@ static VkResult VKAPI_CALL l_CreateInstance(const VkInstanceCreateInfo *ci,
      i->a = a;
      i->gipa = link->u.pLayerInfo->pfnNextGetInstanceProcAddr;
      i->gpdpa = link->u.pLayerInfo->pfnNextGetPhysicalDeviceProcAddr;
@@ -53,7 +80,7 @@
      PFN_vkCreateInstance f = (void *)i->gipa(VK_NULL_HANDLE, "vkCreateInstance");
      if (!f) {
          dealloc(a, i);
-@@ -474,32 +479,11 @@
+@@ -474,32 +478,11 @@ static enum backend select_backend(struct instance *i, VkPhysicalDevice p) {
      PFN_vkGetPhysicalDeviceProperties properties =
          (void *)iproc(i, "vkGetPhysicalDeviceProperties");
      VkPhysicalDeviceProperties props = {0};
@@ -90,7 +117,7 @@
  }
  static VkResult VKAPI_CALL l_CreateDevice(VkPhysicalDevice p, const VkDeviceCreateInfo *ci,
                                            const VkAllocationCallbacks *ac, VkDevice *out) {
-@@ -609,19 +593,31 @@
+@@ -609,19 +592,31 @@ static VkResult VKAPI_CALL l_CreateDevice(VkPhysicalDevice p, const VkDeviceCrea
      for (uint32_t n = 0; n < d->props.memoryTypeCount; n++)
          if (d->props.memoryTypes[n].propertyFlags & HOST)
              d->host_bits |= 1u << n;
@@ -129,10 +156,46 @@
      chain_free(&chain);
      dealloc(a, exts);
      return VK_SUCCESS;
-@@ -703,81 +699,12 @@
+@@ -658,8 +653,18 @@ static int external_ok(VkExternalMemoryProperties p, VkExternalMemoryHandleTypeF
+     return (p.externalMemoryFeatures & VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT) &&
+            ((p.compatibleHandleTypes & handles) == handles);
  }
- static int image_policy(struct device *d, const VkImageCreateInfo *ci, int *dedicated) {
-     *dedicated = 0;
+-static int buffer_policy(struct device *d, const VkBufferCreateInfo *ci, int *dedicated) {
+-    *dedicated = 0;
++/* Whether this buffer's memory may be a blob of ours. It is a question about the usage, and the driver is the
++ * one that answers it: the AHB property query says for which usages an AHB is exportable at all, and a usage
++ * the driver will not put in an AHB is one it will not take a blob's memory for either.
++ *
++ * What it must NOT do is answer with the buffer's own create chain. A buffer created with
++ * VkExternalMemoryBufferCreateInfo{handleTypes = ANDROID_HARDWARE_BUFFER} makes this driver report
++ * requiresDedicatedAllocation = VK_TRUE for the buffer (measured, every usage DXVK uses, round 133), and an
++ * application that suballocates - DXVK puts many buffers at different offsets into one allocation - cannot
++ * honour that: it would need one VkDeviceMemory per buffer. The buffer therefore stays the buffer the
++ * application asked for, and only the memory is ours; VUID-vkBindBufferMemory-memory-02985 exempts exactly
++ * that case, a memory imported from an Android hardware buffer. */
++static int buffer_policy(struct device *d, const VkBufferCreateInfo *ci) {
+     VkBufferUsageFlags2CreateInfoKHR usage2 = {.sType =
+                                                 VK_STRUCTURE_TYPE_BUFFER_USAGE_FLAGS_2_CREATE_INFO_KHR};
+     int has_usage2 = 0;
+@@ -689,11 +694,7 @@ static int buffer_policy(struct device *d, const VkBufferCreateInfo *ci, int *de
+         .handleType = OPAQUE};
+     VkExternalBufferProperties out = {.sType = VK_STRUCTURE_TYPE_EXTERNAL_BUFFER_PROPERTIES};
+     f(d->physical, &in, &out);
+-    if (!external_ok(out.externalMemoryProperties, OPAQUE))
+-        return 0;
+-    *dedicated = !!(out.externalMemoryProperties.externalMemoryFeatures &
+-                    VK_EXTERNAL_MEMORY_FEATURE_DEDICATED_ONLY_BIT);
+-    return 1;
++    return external_ok(out.externalMemoryProperties, OPAQUE);
+ }
+ static int image_limits(const VkImageCreateInfo *ci, const VkImageFormatProperties *p) {
+     return p->maxExtent.width >= ci->extent.width && p->maxExtent.height >= ci->extent.height &&
+@@ -701,91 +702,15 @@ static int image_limits(const VkImageCreateInfo *ci, const VkImageFormatProperti
+            p->maxArrayLayers >= ci->arrayLayers && (p->sampleCounts & ci->samples) &&
+            p->maxResourceSize;
+ }
+-static int image_policy(struct device *d, const VkImageCreateInfo *ci, int *dedicated) {
+-    *dedicated = 0;
 -    const VkExternalMemoryImageCreateInfo *e =
 -        (void *)find_chain(ci->pNext, VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO);
 -    if (e && (e->handleTypes & ~OPAQUE))
@@ -203,18 +266,71 @@
 -    *dedicated = !!(ep.externalMemoryProperties.externalMemoryFeatures &
 -                    VK_EXTERNAL_MEMORY_FEATURE_DEDICATED_ONLY_BIT);
 -    return 1;
-+    return 0;
- }
- static void adjust_req(struct device *d, VkMemoryRequirements *r, void *next, int exp,
-                        int dedicated) {
+-}
+-static void adjust_req(struct device *d, VkMemoryRequirements *r, void *next, int exp,
+-                       int dedicated) {
 -    if (!exp)
 -        r->memoryTypeBits &= ~d->host_bits;
-+    if (exp) r->memoryTypeBits &= d->blob_types;
+-    if (dedicated) {
+-        VkMemoryDedicatedRequirements *m =
+-            (void *)find_chain(next, VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS);
+-        if (m) {
+-            m->requiresDedicatedAllocation = VK_TRUE;
+-            m->prefersDedicatedAllocation = VK_TRUE;
+-        }
+-    }
++static int image_policy(struct device *d, const VkImageCreateInfo *ci) { return 0; }
++/* The memory types the application is told it may use. A buffer whose memory will be a blob of ours is told
++ * the blob's types and no others: that is the layer's own policy, the app can only pick what it is told, and
++ * it is what makes the allocation below land in a blob. Everything else keeps the driver's types minus the
++ * ones a blob backs. Nothing here reports a dedicated requirement, because no buffer the layer creates is
++ * external any more - so there is nothing for the application to honour that it could not see. */
++static void adjust_req(struct device *d, VkMemoryRequirements *r, int blob) {
++    if (blob) r->memoryTypeBits = d->blob_types;
 +    else r->memoryTypeBits &= ~(d->host_bits | d->blob_bits);
-     if (dedicated) {
-         VkMemoryDedicatedRequirements *m =
-             (void *)find_chain(next, VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS);
-@@ -847,6 +774,7 @@
+ }
+ static VkResult VKAPI_CALL l_CreateBuffer(VkDevice h, const VkBufferCreateInfo *ci,
+                                           const VkAllocationCallbacks *ac, VkBuffer *out) {
+@@ -803,24 +728,13 @@ static VkResult VKAPI_CALL l_CreateBuffer(VkDevice h, const VkBufferCreateInfo *
+     if (!r)
+         return VK_ERROR_OUT_OF_HOST_MEMORY;
+     r->a = a;
+-    r->exportable = buffer_policy(d, ci, &r->dedicated);
+-    VkBufferCreateInfo copy = *ci;
+-    struct chain_copy chain = {0};
+-    VkExternalMemoryBufferCreateInfo ext = {
+-        .sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO, .handleTypes = OPAQUE};
+-    VkResult result = VK_SUCCESS;
+-    if (r->exportable) {
+-        result = chain_edit(ci->pNext, ext.sType, &ext, a, &chain);
+-        if (result != VK_SUCCESS)
+-            goto fail;
+-        copy.pNext = chain.head;
+-    }
+-    result = d->CreateBuffer(h, &copy, ac, out);
++    r->blob = buffer_policy(d, ci);
++    VkResult result = d->CreateBuffer(h, ci, ac, out);
+     if (result != VK_SUCCESS)
+         goto fail;
+     VkMemoryRequirements req;
+     d->GetBufferMemoryRequirements(h, *out, &req);
+-    if (!r->exportable && !(req.memoryTypeBits & ~d->host_bits)) {
++    if (!r->blob && !(req.memoryTypeBits & ~d->host_bits)) {
+         d->DestroyBuffer(h, *out, ac);
+         *out = VK_NULL_HANDLE;
+         result = VK_ERROR_FEATURE_NOT_PRESENT;
+@@ -831,10 +745,8 @@ static VkResult VKAPI_CALL l_CreateBuffer(VkDevice h, const VkBufferCreateInfo *
+     r->next = d->resources;
+     d->resources = r;
+     pthread_mutex_unlock(&lock);
+-    chain_free(&chain);
+     return VK_SUCCESS;
+ fail:
+-    chain_free(&chain);
+     dealloc(a, r);
+     return result;
+ }
+@@ -847,6 +759,7 @@ static VkResult VKAPI_CALL l_CreateImage(VkDevice h, const VkImageCreateInfo *ci
          return d->CreateImage(h, ci, ac, out);
      if (d->backend == BACKEND_NATIVE_ALIAS)
          return d->CreateImage(h, ci, ac, out);
@@ -222,7 +338,113 @@
      if (unsupported_external(ci->pNext, 1))
          return VK_ERROR_INVALID_EXTERNAL_HANDLE;
      struct alloc a = allocator(ac);
-@@ -986,20 +914,13 @@
+@@ -855,24 +768,13 @@ static VkResult VKAPI_CALL l_CreateImage(VkDevice h, const VkImageCreateInfo *ci
+         return VK_ERROR_OUT_OF_HOST_MEMORY;
+     r->a = a;
+     r->image = 1;
+-    r->exportable = image_policy(d, ci, &r->dedicated);
+-    VkImageCreateInfo copy = *ci;
+-    struct chain_copy chain = {0};
+-    VkExternalMemoryImageCreateInfo ext = {
+-        .sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO, .handleTypes = OPAQUE};
+-    VkResult result = VK_SUCCESS;
+-    if (r->exportable) {
+-        result = chain_edit(ci->pNext, ext.sType, &ext, a, &chain);
+-        if (result != VK_SUCCESS)
+-            goto fail;
+-        copy.pNext = chain.head;
+-    }
+-    result = d->CreateImage(h, &copy, ac, out);
++    r->blob = image_policy(d, ci);
++    VkResult result = d->CreateImage(h, ci, ac, out);
+     if (result != VK_SUCCESS)
+         goto fail;
+     VkMemoryRequirements req;
+     d->GetImageMemoryRequirements(h, *out, &req);
+-    if (!r->exportable && !(req.memoryTypeBits & ~d->host_bits)) {
++    if (!r->blob && !(req.memoryTypeBits & ~d->host_bits)) {
+         d->DestroyImage(h, *out, ac);
+         *out = VK_NULL_HANDLE;
+         result = VK_ERROR_FORMAT_NOT_SUPPORTED;
+@@ -881,18 +783,16 @@ static VkResult VKAPI_CALL l_CreateImage(VkDevice h, const VkImageCreateInfo *ci
+     if (atomic_fetch_add(&image_logs, 1) < 32)
+         fprintf(
+             stderr,
+-            "DD_PLACED image format=%u flags=0x%x export=%d native_types=0x%x visible_types=0x%x\n",
+-            (unsigned)ci->format, ci->flags, r->exportable, req.memoryTypeBits,
+-            r->exportable ? req.memoryTypeBits : req.memoryTypeBits & ~d->host_bits);
++            "DD_PLACED image format=%u flags=0x%x blob=%d native_types=0x%x visible_types=0x%x\n",
++            (unsigned)ci->format, ci->flags, r->blob, req.memoryTypeBits,
++            r->blob ? req.memoryTypeBits : req.memoryTypeBits & ~d->host_bits);
+     r->h = (uint64_t)(uintptr_t)*out;
+     pthread_mutex_lock(&lock);
+     r->next = d->resources;
+     d->resources = r;
+     pthread_mutex_unlock(&lock);
+-    chain_free(&chain);
+     return VK_SUCCESS;
+ fail:
+-    chain_free(&chain);
+     dealloc(a, r);
+     return result;
+ }
+@@ -929,10 +829,10 @@ static void VKAPI_CALL l_GetBufferMemoryRequirements(VkDevice h, VkBuffer b,
+     if (!d)
+         return;
+     d->GetBufferMemoryRequirements(h, b, out);
+-    int exp = 0, ded = 0;
++    int blob = 0;
+     if (d->active && d->backend == BACKEND_OPAQUE &&
+-        resource_meta(d, (uint64_t)(uintptr_t)b, 0, &exp, &ded))
+-        adjust_req(d, out, NULL, exp, ded);
++        resource_meta(d, (uint64_t)(uintptr_t)b, 0, &blob))
++        adjust_req(d, out, blob);
+ }
+ static void VKAPI_CALL l_GetImageMemoryRequirements(VkDevice h, VkImage b,
+                                                     VkMemoryRequirements *out) {
+@@ -940,10 +840,10 @@ static void VKAPI_CALL l_GetImageMemoryRequirements(VkDevice h, VkImage b,
+     if (!d)
+         return;
+     d->GetImageMemoryRequirements(h, b, out);
+-    int exp = 0, ded = 0;
++    int blob = 0;
+     if (d->active && d->backend == BACKEND_OPAQUE &&
+-        resource_meta(d, (uint64_t)(uintptr_t)b, 1, &exp, &ded))
+-        adjust_req(d, out, NULL, exp, ded);
++        resource_meta(d, (uint64_t)(uintptr_t)b, 1, &blob))
++        adjust_req(d, out, blob);
+ }
+ static void VKAPI_CALL l_GetBufferMemoryRequirements2(VkDevice h,
+                                                       const VkBufferMemoryRequirementsInfo2 *in,
+@@ -952,10 +852,10 @@ static void VKAPI_CALL l_GetBufferMemoryRequirements2(VkDevice h,
+     if (!d)
+         return;
+     d->GetBufferMemoryRequirements2(h, in, out);
+-    int exp = 0, ded = 0;
++    int blob = 0;
+     if (d->active && d->backend == BACKEND_OPAQUE &&
+-        resource_meta(d, (uint64_t)(uintptr_t)in->buffer, 0, &exp, &ded))
+-        adjust_req(d, &out->memoryRequirements, out->pNext, exp, ded);
++        resource_meta(d, (uint64_t)(uintptr_t)in->buffer, 0, &blob))
++        adjust_req(d, &out->memoryRequirements, blob);
+ }
+ static void VKAPI_CALL l_GetImageMemoryRequirements2(VkDevice h,
+                                                      const VkImageMemoryRequirementsInfo2 *in,
+@@ -964,10 +864,10 @@ static void VKAPI_CALL l_GetImageMemoryRequirements2(VkDevice h,
+     if (!d)
+         return;
+     d->GetImageMemoryRequirements2(h, in, out);
+-    int exp = 0, ded = 0;
++    int blob = 0;
+     if (d->active && d->backend == BACKEND_OPAQUE &&
+-        resource_meta(d, (uint64_t)(uintptr_t)in->image, 1, &exp, &ded))
+-        adjust_req(d, &out->memoryRequirements, out->pNext, exp, ded);
++        resource_meta(d, (uint64_t)(uintptr_t)in->image, 1, &blob))
++        adjust_req(d, &out->memoryRequirements, blob);
+ }
+ static void VKAPI_CALL l_GetDeviceBufferMemoryRequirements(
+     VkDevice h, const VkDeviceBufferMemoryRequirements *in, VkMemoryRequirements2 *out) {
+@@ -986,20 +886,13 @@ static void VKAPI_CALL l_GetDeviceBufferMemoryRequirements(
          out->memoryRequirements = (VkMemoryRequirements){0};
          return;
      }
@@ -250,7 +472,7 @@
  }
  static void VKAPI_CALL l_GetDeviceImageMemoryRequirements(VkDevice h,
                                                            const VkDeviceImageMemoryRequirements *in,
-@@ -1015,6 +936,7 @@
+@@ -1015,24 +908,14 @@ static void VKAPI_CALL l_GetDeviceImageMemoryRequirements(VkDevice h,
          d->GetDeviceImageMemoryRequirements(h, in, out);
          return;
      }
@@ -258,7 +480,28 @@
      if (unsupported_external(in->pCreateInfo->pNext, 1)) {
          out->memoryRequirements = (VkMemoryRequirements){0};
          return;
-@@ -1067,7 +989,6 @@
+     }
+-    int ded = 0, exp = image_policy(d, in->pCreateInfo, &ded);
+-    struct chain_copy chain = {0};
+-    VkImageCreateInfo ci = *in->pCreateInfo;
+-    VkDeviceImageMemoryRequirements query = *in;
+-    VkExternalMemoryImageCreateInfo ext = {
+-        .sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO, .handleTypes = OPAQUE};
+-    if (exp && chain_edit(ci.pNext, ext.sType, &ext, d->a, &chain) != VK_SUCCESS)
+-        exp = 0;
+-    if (exp)
+-        ci.pNext = chain.head;
+-    query.pCreateInfo = &ci;
+-    d->GetDeviceImageMemoryRequirements(h, &query, out);
+-    adjust_req(d, &out->memoryRequirements, out->pNext, exp, ded);
+-    chain_free(&chain);
++    int blob = image_policy(d, in->pCreateInfo);
++    d->GetDeviceImageMemoryRequirements(h, in, out);
++    adjust_req(d, &out->memoryRequirements, blob);
+ }
+ static int allocation_chain_supported(const void *p) {
+     for (const VkBaseInStructure *n = p; n; n = n->pNext)
+@@ -1067,7 +950,6 @@ static VkResult VKAPI_CALL l_AllocateMemory(VkDevice h, const VkMemoryAllocateIn
      m->a = a;
      m->size = ci->allocationSize;
      m->fd = -1;
@@ -266,7 +509,7 @@
      if (d->backend == BACKEND_NATIVE_ALIAS) {
          m->exportable = !!(d->host_bits & (1u << ci->memoryTypeIndex)) &&
                          !has_import(ci->pNext) &&
-@@ -1084,53 +1005,30 @@
+@@ -1084,52 +966,29 @@ static VkResult VKAPI_CALL l_AllocateMemory(VkDevice h, const VkMemoryAllocateIn
          pthread_mutex_unlock(&lock);
          return VK_SUCCESS;
      }
@@ -329,15 +572,14 @@
      d->memories = m;
      pthread_mutex_unlock(&lock);
 -    chain_free(&chain);
-     return r;
+-    return r;
 -failed:
 -    chain_free(&chain);
 -    dealloc(a, m);
--    return r;
+     return r;
  }
  static VkResult release_map(struct device *d, struct memory *m, int reserve) {
-     if (m->alias) {
-@@ -1503,7 +1401,7 @@
+@@ -1503,7 +1362,7 @@ static VkResult native_placed_map(struct device *d, struct memory *m, void *targ
      m->alias = target;
      m->alias_size = length;
      release_mali_mapping_lock();
@@ -346,7 +588,7 @@
          fprintf(stderr, "DD_PLACED native map size=%zu chunks=%zu alias=%p native=%p\n", length,
                  (length + max_chunk - 1) / max_chunk, target, native);
      return VK_SUCCESS;
-@@ -1591,22 +1489,7 @@
+@@ -1591,22 +1450,7 @@ static VkResult VKAPI_CALL l_MapMemory2KHR(VkDevice h, const VkMemoryMapInfoKHR
              *out = p->pPlacedAddress;
          return r;
      }
@@ -370,7 +612,7 @@
      void *native = NULL;
      VkResult r = d->MapMemory(h, m->h, 0, VK_WHOLE_SIZE, 0, &native);
      if (r != VK_SUCCESS)
-@@ -1628,7 +1511,7 @@
+@@ -1628,7 +1472,7 @@ static VkResult VKAPI_CALL l_MapMemory2KHR(VkDevice h, const VkMemoryMapInfoKHR
      m->alias = alias;
      m->alias_size = length;
      *out = alias;
@@ -379,7 +621,7 @@
          fprintf(stderr, "DD_PLACED map size=%zu alias=%p native=%p\n", length, alias, native);
      return VK_SUCCESS;
  }
-@@ -1686,10 +1569,25 @@
+@@ -1686,10 +1530,25 @@ static void VKAPI_CALL l_DestroyDevice(VkDevice h, const VkAllocationCallbacks *
  
  static PFN_vkVoidFunction VKAPI_CALL l_GetDeviceProcAddr(VkDevice, const char *);
  static PFN_vkVoidFunction VKAPI_CALL l_GetInstanceProcAddr(VkInstance, const char *);

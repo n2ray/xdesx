@@ -88,6 +88,40 @@ The same probe without the placed layer is the control for the other half of rou
 `VK_EXT_map_memory_placed` at all (`extension VK_EXT_map_memory_placed not offered`), which is why a 32-bit Wine
 process cannot map Vulkan memory there, and why "the game without the placed layer" never renders.
 
+## The dedicated-allocation contract an AHB buffer carries (round 133)
+
+`ahb-dedicated-probe.c` asks the question validation asked: the placed layer creates DXVK's buffers with
+`VkExternalMemoryBufferCreateInfo{handleTypes = ANDROID_HARDWARE_BUFFER}` and binds them at offsets into an
+imported AHB, which the driver reports as needing a *dedicated* allocation - `VUID-vkBindBufferMemory-buffer-01444`
+on every bind, in DXVK 2.6.2 and 3.1.1 alike. Three measurements, no Wine: what the driver reports per usage
+(with and without that chain), whether the data survives at offsets 0..¾ of an allocation for 64 KiB..64 MiB and
+both blob types, and the same with plain buffers. Reads back through a GPU copy into driver staging memory (works
+for the device-local blob type), `vkMapMemory`, and the placed-style dma-buf alias below 4 GiB:
+
+```sh
+gcc -O2 -Wall -Wextra -Wno-missing-field-initializers -std=gnu11 -I ~/cbt/r133/inc \
+    -o ahb-dedicated-probe ahb-dedicated-probe.c -l:libvulkan.so.1 -ldl
+./ahb-dedicated-probe                    # 25 STEP lines, exit 0 when every case passed
+./ahb-dedicated-probe --only props       # just the contract, per usage
+./ahb-dedicated-probe --only export      # the alternative route; the driver refuses it (see below)
+```
+
+Measured on the Xiaomi 15 Ultra (vendor driver, `blob_bits=0x12`): every DXVK buffer usage is
+`EXPORTABLE|IMPORTABLE` as an AHB, `DEDICATED_ONLY` is *not* in those properties, and the buffer created with the
+chain reports `requires/prefers = 1/1` while the same buffer without it reports `0/0` - the contract is the chain,
+not the driver's policy. Both shapes keep the data correct at every offset and size (the driver tolerates the
+violation as well as the plain shape), so the difference is which one an application can honour: DXVK suballocates
+and cannot allocate one `VkDeviceMemory` per buffer. The driver's own memory cannot be exported instead
+(`OPAQUE_FD`: `EXPORTABLE|IMPORTABLE|DEDICATED_ONLY`, and the bind is refused with
+`VK_ERROR_INVALID_EXTERNAL_HANDLE` even when the allocation is dedicated; `DMA_BUF_EXT`: not exportable), so an
+AHB import - which `VUID-VkBindBufferMemoryInfo-memory-02985` exempts from matching the buffer's handle types -
+is the only route to the low alias, and the layer must not ask the buffer to be external. That is what
+`placed/qualcomm.patch` now does.
+
+One trap in this stack: Khronos validation cannot follow an AHB import made by the *application* - it jumps to
+address 0 inside the import (`CRASH signal 11 at (nil)` from the probe's own handler), so the VUIDs are
+reproduced at application level through the layer, and a probe that imports an AHB itself must run without it.
+
 ## What DXVK 3.x uses that DXVK 2.6.x never did (round 114)
 
 Three probes for one question: Townscaper loses the device (`VK_ERROR_DEVICE_LOST`, ~20 s in) with Proton's DXVK
