@@ -461,9 +461,9 @@ and the x32 `d3d11.dll` grew from 4.9 MB (2.7.1) to 8.1 MB (3.0) when it did.
 `src/dxvk/dxvk_options.cpp` and `src/d3d11/d3d11_options.cpp` at v3.1.1, the keys that change what the new compiler
 *emits* (as opposed to how DXVK uses the API) are `d3d11.maxFeatureLevel`, `dxvk.lowerSinCos`,
 `d3d11.forceSampleRateShading`, `d3d11.relaxedBarriers`/`relaxedGraphicsBarriers` and `d3d11.maxTessFactor`.
-`dxvk.numCompilerThreads`, `dxvk.enableUnifiedImageLayouts`, `dxvk.useRawSsbo`, `dxvk.enableImplicitResolves`,
-`dxvk.tilerMode` and `dxvk.enableDescriptor{Buffer,Heap}` do not. The three worth a game step are the first three,
-and `desk.sh` runs them against the first version that loses the device.
+`dxvk.numCompilerThreads`, `dxvk.enableUnifiedImageLayouts`, `dxvk.enableImplicitResolves`, `dxvk.tilerMode` and
+`dxvk.enableDescriptor{Buffer,Heap}` do not, and `dxvk.useRawSsbo` is declared but read nowhere in 3.1.1. The three
+worth a game step are the first three, and `desk.sh` runs them against the first version that loses the device.
 
 **`dxvk-releases.sh` (host script, no adb)** stages the official releases: it downloads `dxvk-<v>.tar.gz` from the
 project's GitHub releases, takes `x32/d3d11.dll` and `x32/dxgi.dll`, copies them to the guest as
