@@ -395,7 +395,7 @@ static void settings_contents(Panel *p) {
     const char *tracking[]={"MacBook",T("经典")};
     setting_row(view,T("触摸板手感"),"padprofile",yesno,tracking,2,&p->padprofile);
     setting_row(view,T("触摸板速度"),"pad",speed,sp,3,&p->pad);
-    setting_row(view,T("反向滚动"),"reverse",yesno,yn,2,&p->reverse);
+    setting_row(view,T("自然滚动"),"reverse",yesno,yn,2,&p->reverse);
     const char *notice_names[]={T("仅显示应用名"),T("显示通知摘要")},*notice_actions[]={"notify-names","notify-summary"};
     view=choice_card(page(p,"notifications",T("通知")),T("通知中心"),NULL,yesno,notice_names,notice_actions,2,&p->notify_names);
     GtkWidget *access=notify_button(T("手机通知访问设置"),"notify-access");

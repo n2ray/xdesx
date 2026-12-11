@@ -104,7 +104,7 @@ static const char *T(const char *source) {
         {"删除 Ubuntu…", "Remove Ubuntu…", "刪除 Ubuntu…"},
         {"刷新 Linux 应用列表", "Refresh Linux Applications", "刷新 Linux 應用程式列表"},
         {"原生", "Native", "原生"},
-        {"反向滚动", "Reverse scrolling", "反向滾動"},
+        {"自然滚动", "Natural scrolling", "自然捲動"},
         {"取消", "Cancel", "取消"},
         {"取消下载", "Cancel Download", "取消下載"},
         {"固定 1080p", "Use fixed 1080p", "固定 1080p"},
