@@ -669,13 +669,30 @@ struct LorieBuffer *todGlamorVetrina(int i) {
     return todRadiceAttuale && i < todRadiceAttuale->n ? todRadiceAttuale->v[i].lorie : NULL;
 }
 
+// What a vetrina is allocated for: the GPU draws the root into it (glamor's fbo blitted in) and samples it back as a
+// texture (the app's renderer). Nothing reads it through the CPU - no lock, no map: a lock asks for the usage bits the
+// buffer was allocated with, and no path asks for these. The two CPU bits that used to be here are what keeps gralloc
+// from giving a buffer a compressed layout (UBWC on Adreno), so they cost the two full-screen passes at 2560x1600 a
+// linear buffer's bandwidth for nothing (round 113's item 4). TERMUX_X11_VETRINA_CPU=1 allocates them as before, the
+// A/B on one build; TERMUX_X11_MISURA=1's "root to a vetrina" lines are where the difference would show.
+static uint64_t todUsoVetrina(void) {
+    static int cpu = -1;
+    if (cpu < 0) {
+        const char *e = getenv("TERMUX_X11_VETRINA_CPU");
+        cpu = e && !strcmp(e, "1");
+        log(INFO, "tod-glamor: vetrina %s", cpu ? "with the CPU usage bits (TERMUX_X11_VETRINA_CPU=1)"
+                                                : "GPU only: gralloc may give it a compressed layout");
+    }
+    return AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE | AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT |
+           (cpu ? AHARDWAREBUFFER_USAGE_CPU_READ_RARELY | AHARDWAREBUFFER_USAGE_CPU_WRITE_RARELY : 0);
+}
+
 // A BGRA AHardwareBuffer the size of the root that the GPU draws into, with its EGLImage, texture and framebuffer
 static Bool todNuovaVetrina(TodVetrina *v, int width, int height) {
     static const EGLint attr[] = { EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE };
     AHardwareBuffer_Desc d = { .width = width, .height = height, .layers = 1,
                                .format = AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM,
-                               .usage = AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE | AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT |
-                                        AHARDWAREBUFFER_USAGE_CPU_READ_RARELY | AHARDWAREBUFFER_USAGE_CPU_WRITE_RARELY };
+                               .usage = todUsoVetrina() };
     AHardwareBuffer *ahb = NULL;
     BoxRec box = { 0, 0, width, height };
     Bool ok;
@@ -926,8 +943,7 @@ static Bool todProvaVetrina(void) {
     static const EGLint attr[] = { EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE };
     AHardwareBuffer_Desc d = { .width = 64, .height = 64, .layers = 1,
                                .format = AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM,
-                               .usage = AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE | AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT |
-                                        AHARDWAREBUFFER_USAGE_CPU_READ_RARELY | AHARDWAREBUFFER_USAGE_CPU_WRITE_RARELY };
+                               .usage = todUsoVetrina() };
     AHardwareBuffer *ahb = NULL;
     EGLImageKHR img;
     GLuint tex = 0, fb = 0;

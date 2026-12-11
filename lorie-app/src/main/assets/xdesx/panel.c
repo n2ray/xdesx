@@ -55,6 +55,8 @@ typedef struct {
     Display *click_display;
     int xi_opcode;
     guint tasks_idle, relayout_timer;
+    GtkWidget *bar;      // the panel's own box: its next allocation is where the popups re-anchor
+    gulong bar_handler;
     int screen_w, screen_h;
     guint reveal_timer, hide_timer;
 } Panel;
@@ -341,14 +343,12 @@ static void reposition_popup(GtkWidget *popup,GtkWidget *button) {
     gtk_window_move(GTK_WINDOW(popup),x,y);
 }
 
-static void panel_screen_size(GdkScreen *screen,Panel *p) {
-    queue_relayout(p);
-    paint_wallpaper(p);
-    if (p->settings) update_setting_values(p);  // the resolution shown is the screen's, not the last one's
-    if (p->fullscreen_bar) {
-        int width=MAX(100,136*p->scale/100);
-        gtk_window_move(GTK_WINDOW(p->fullscreen_bar),(gdk_screen_get_width(screen)-width)/2,0);
-    }
+static void place_popups(Panel *p) {
+    // A menu hangs from a button that has just moved under it, and GTK places one only when it opens: it closes.
+    GList *toplevels=gtk_window_list_toplevels();
+    for (GList *l=toplevels;l;l=l->next)
+        if (GTK_IS_MENU(l->data) && gtk_widget_get_visible(GTK_WIDGET(l->data))) gtk_menu_popdown(GTK_MENU(l->data));
+    g_list_free(toplevels);
     if (p->volume_popup) reposition_popup(p->volume_popup,p->volume);
     if (p->notification_popup) {
         size_notification_popup(p,p->bell,p->notification_popup);
@@ -359,6 +359,30 @@ static void panel_screen_size(GdkScreen *screen,Panel *p) {
         if (l && l->scroll) size_launcher(p,l->scroll);
         reposition_popup(p->launcher,p->main_button);
     }
+}
+static void bar_allocated(GtkWidget *bar,GtkAllocation *unused,Panel *p) {
+    g_signal_handler_disconnect(bar,p->bar_handler);
+    p->bar_handler=0;
+    place_popups(p);
+}
+/* Every popup is placed once, from where the panel bar's ends are at that moment, and a screen change moves them: GDK
+ * emits size-changed while it handles the root's ConfigureNotify, before xfce4-panel has re-allocated the bar, so at
+ * that moment every button still sits at the old screen's edge. Placed there, the notification centre stayed at the
+ * phone screen's right edge after the monitor came back (owner, round 118). The placement waits for the bar's next
+ * allocation instead - it is the first moment its ends are where the new screen puts them. */
+static void queue_popup_placement(Panel *p) {
+    if (!p->bar_handler) p->bar_handler=g_signal_connect_after(p->bar,"size-allocate",G_CALLBACK(bar_allocated),p);
+}
+
+static void panel_screen_size(GdkScreen *screen,Panel *p) {
+    queue_relayout(p);
+    paint_wallpaper(p);
+    if (p->settings) update_setting_values(p);  // the resolution shown is the screen's, not the last one's
+    if (p->fullscreen_bar) {
+        int width=MAX(100,136*p->scale/100);
+        gtk_window_move(GTK_WINDOW(p->fullscreen_bar),(gdk_screen_get_width(screen)-width)/2,0);
+    }
+    queue_popup_placement(p);
 }
 
 static void activate_window(GtkWidget *i,WnckWindow *w) {
@@ -589,7 +613,7 @@ static void destroy(XfcePanelPlugin *plugin,Panel *p) {
 static void construct(XfcePanelPlugin *plugin) {
     Panel *p=g_new0(Panel,1);
     p->hold=-1; // unknown: the first check tells xdesx either way (a restarted panel must clear a stale hold)
-    GtkWidget *bar=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,4);
+    GtkWidget *bar=p->bar=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,4);
     gtk_widget_set_name(bar,"xdesx-bar");
     GtkWidget *main=p->main_button=gtk_button_new();
     gtk_widget_set_focus_on_click(main,FALSE);
@@ -665,6 +689,8 @@ static void construct(XfcePanelPlugin *plugin) {
     p->screen_w=gdk_screen_get_width(gdk_screen_get_default());
     p->screen_h=gdk_screen_get_height(gdk_screen_get_default());
     g_signal_connect(gdk_screen_get_default(),"size-changed",G_CALLBACK(panel_screen_size),p);
+    // A monitor swapped for one of the same size changes no screen size, and the desktop can move without one
+    g_signal_connect(gdk_screen_get_default(),"monitors-changed",G_CALLBACK(panel_screen_size),p);
     gtk_widget_show_all(bar);
     gtk_widget_set_no_show_all(p->task_scroll,TRUE);
     gtk_widget_set_no_show_all(p->separator,TRUE);

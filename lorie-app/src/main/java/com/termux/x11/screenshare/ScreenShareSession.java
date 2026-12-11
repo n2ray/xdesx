@@ -289,6 +289,14 @@ public final class ScreenShareSession {
         });
     }
 
+    private static String systemProperty(String key) {
+        try {
+            return (String) Class.forName("android.os.SystemProperties").getMethod("get", String.class).invoke(null, key);
+        } catch (ReflectiveOperationException absent) {
+            return "";
+        }
+    }
+
     private MediaCodec openDecoder(String name, String mime, Surface surface) throws IOException {
         MediaCodec c = MediaCodec.createByCodecName(name);
         try {
@@ -296,6 +304,13 @@ public final class ScreenShareSession {
             MediaFormat fmt = MediaFormat.createVideoFormat(mime, width, height);
             fmt.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
             fmt.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 4 * 1024 * 1024);
+            // A/B under test (adb shell setprop debug.xdesx.mac_rate 1, then reconnect): realtime priority and an
+            // operating rate above the stream's, so a capped SoC keeps the decoder clocked. Kept only if it measures.
+            if ("1".equals(systemProperty("debug.xdesx.mac_rate"))) {
+                fmt.setInteger(MediaFormat.KEY_PRIORITY, 0);
+                fmt.setInteger(MediaFormat.KEY_OPERATING_RATE, 120);
+                Log.i(TAG, "decoder: realtime priority, operating rate 120 (debug.xdesx.mac_rate)");
+            }
             c.configure(fmt, surface, null, 0);
             c.setOnFrameRenderedListener(this::rendered, ui);
             c.start();

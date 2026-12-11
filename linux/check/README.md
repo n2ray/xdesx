@@ -53,7 +53,9 @@ The areas are `browsers-check.sh`, `media-check.sh`, `display-check.sh`, `../hwv
 APK or a Mac, so the gate lists them as MANUAL and `host.sh` runs them (`--install`, `--macshare`).
 `check-need.sh` compares the app's NEED with xdesk-core (also in CI), `verdicts-selftest.sh` runs `verdicts.sh`'s three
 answers in a temporary gate directory (no sign-off file, a line for this beta, a line for another one; no phone
-needed), and `xprobe.py` is the probe the input and device checks share.
+needed), `xprobe.py` is the probe the input and device checks share, and `gpu-extensions-check.sh` is the extension
+matrix the display area's item k) reads: one row per extension a game needs, with what its absence costs, so a driver
+one extension short of DXVK is not read like a driver that has it.
 
 ## host.sh
 

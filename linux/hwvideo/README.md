@@ -2310,3 +2310,40 @@ zink: fd 12 (dev 9 ino 1741942) is not an AHardwareBuffer of this session's VA b
   it keeps exporting; what makes the difference is whether a producer answered.
 - **Chrome and mpv are untouched by construction**: they decode and import in one process, so their frames hit the local
   table and never touch a socket. `phone-check.sh` d) is the regression test, and its AHB lines are unchanged.
+
+## Round 118: Turnip's `TU_DEBUG=sysmem` default, measured (2026-12-11)
+
+The session exports `TU_DEBUG=sysmem` for every Vulkan program (`xdesk-session`), because Turnip's tiled
+rendering flickers where SurfaceFlinger composes the screen on the GPU - SolidCraft's left edge under the pointer
+(`COMPATIBILITY.md`), the car's display (`MANUAL.md`) - and that workaround has never been weighed against what it
+costs: it is not per program, it is the whole session, and the audit listed the price as "unknown, +20-40% of Turnip's
+rendering, measured please" (round 113, section 5 item 8).
+
+`linux/hwvideo/turnip-sysmem.sh` measures it with `tools/webgl-bench`'s `glbench2`, which needs no window, no browser
+and no display: `fill` (one quad over the whole buffer, an 8-iteration shader) and `draws` (2000 calls of 10 instanced
+quads). The two settings alternate run by run, so a clock that drifts moves both sides alike. On 2026-12-11, Adreno 830,
+zink over Turnip, medians of 9 runs each way:
+
+| 2560x1600 (external) | fill ms | draws ms |
+|---|---|---|
+| tiled (no `TU_DEBUG`) | 1.56 | 11.20 |
+| sysmem (the session's default) | 1.50 | 10.45 |
+| sysmem vs tiled | -3.8% | -6.7% |
+
+| 1280x800 | fill ms | draws ms |
+|---|---|---|
+| tiled | 0.72 | 3.97 |
+| sysmem | 0.70 | 4.24 |
+| sysmem vs tiled | -2.8% | +6.8% |
+
+So the driver's own answer is **no cost**. Fill is the same both ways; the draw path moved by -7% and -4% in the two
+9-run medians above, by -19% in a third run (`~/cbt/r118/desk.sh`, whose absolute numbers were lower - 5.06 vs 6.28 ms -
+because the GPU was clocked higher while it ran), and the other way by +7% at 1280x800. Nothing in that is a trend, and
+none of it is the "20-40%" the session was said to pay. One caveat about what this can and cannot see: the fill test is
+ALU-bound by its shader (4.1 Mpx in 1.5 ms, 2.7 Gpx/s), so a tiles-versus-linear *bandwidth* difference would not show
+in it; what it rules out is a large constant cost on the driver's own paths.
+
+**The default stays sysmem.** Nothing measured argues for narrowing it, and the flicker it prevents is real and has
+two recorded cases; a session with tiling has to be run against those two cases (30 minutes each) before the default
+moves, which is not this round's measurement. If the flicker ever goes away (a Turnip or a SurfaceFlinger change), this
+script is the other half of the decision.
