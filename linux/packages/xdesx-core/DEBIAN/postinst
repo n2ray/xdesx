@@ -54,20 +54,19 @@ hwvideo() {
 # Mesa: the trigger on it below runs xdesx-gpu again.
 if [ "$1" = triggered ]; then vblank; rootway; hwvideo; /usr/lib/xdesx/xdesx-gpu; exit 0; fi
 [ "$1" = configure ] || exit 0
-
-# A system from before 1.0.0 still has the old name in it (the user xdesk, /home/xdesk, files in /etc): the migration
-# renames it in place, and says what it could not do. It never stops this install - the desktop has to come up whatever
-# happened, and the next start tries again.
-/usr/lib/xdesx/migrate || true
-
 vblank
 hwvideo
 
-# The desktop's user: xdesx (1000), in the groups sudo, audio, video. The migration above has already renamed the
-# account a system from before 1.0.0 had (xdesk) and the image's own ubuntu, so this only ever adds a missing one.
-# xdesx binds the home it keeps at /home/xdesx; a new one (the image's) starts from /etc/skel.
+# The desktop's user: xdesx (1000), in the groups sudo, audio, video. The Ubuntu image's own "ubuntu" (1000) becomes
+# it. xdesx binds the home it keeps at /home/xdesx; a new one (the image) starts from /etc/skel
 if ! getent passwd xdesx >/dev/null; then
-    useradd -u 1000 -U -d /home/xdesx -s /bin/bash -c xdesx xdesx
+    if [ "$(getent passwd 1000 | cut -d: -f1)" = ubuntu ]; then
+        usermod -l xdesx -d /home/xdesx -c xdesx ubuntu
+        getent group ubuntu >/dev/null && groupmod -n xdesx ubuntu
+        [ -d /home/ubuntu ] && [ ! -e /home/xdesx ] && mv /home/ubuntu /home/xdesx
+    else
+        useradd -u 1000 -U -d /home/xdesx -s /bin/bash -c xdesx xdesx
+    fi
 fi
 if [ ! -d /home/xdesx ]; then
     mkdir -p /home/xdesx

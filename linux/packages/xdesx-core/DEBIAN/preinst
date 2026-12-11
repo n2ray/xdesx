@@ -1,18 +1,12 @@
 #!/bin/sh
 set -e
-# Chrome's command is this package's wrapper; Chrome's own link goes aside. A diversion of it that is already there is
-# not ours: the image before xdesx-core made one as a local one with a wrapper no package owned, and xdesk-core (this
-# package's name before 1.0.0) made one of its own. dpkg takes an old package's diversion away with its postrm, but
-# only when that ran - and two --rename diversions of one path would leave Chrome's own file nowhere - so whichever
-# owner is there is removed first, by name.
+# Chrome's command is this package's wrapper; Chrome's own link goes aside. The image before xdesx-core made the same
+# diversion as a local one, with a wrapper no package owned: both become this package's
 if [ "$1" = install ] || [ "$1" = upgrade ]; then
     B=/usr/bin/google-chrome-stable
-    owner=$(dpkg-divert --listpackage "$B" 2>/dev/null || :)
-    if [ "$owner" = LOCAL ]; then
-        rm -f "$B"
-        dpkg-divert --local --rename --remove "$B" >/dev/null
-    elif [ -n "$owner" ] && [ "$owner" != xdesx-core ]; then
-        dpkg-divert --package "$owner" --rename --remove "$B" >/dev/null
+    if [ "$(dpkg-divert --listpackage $B)" = LOCAL ]; then
+        rm -f $B
+        dpkg-divert --local --rename --remove $B >/dev/null
     fi
-    dpkg-divert --package xdesx-core --rename --divert "$B.real" --add "$B" >/dev/null
+    dpkg-divert --package xdesx-core --rename --divert $B.real --add $B >/dev/null
 fi
