@@ -1,0 +1,120 @@
+#!/bin/bash
+# vendor-wsi-check - the must-haves of this area that need no game launch.
+#
+# Runs in the desktop terminal or over SSH (no window is created). Prints PASS / FAIL / NOTE per line and
+# exits non-zero if anything FAILs.
+#
+# What it answers, and why these are the must-haves: the vendor ICD has to offer what DXVK 3.x requires, the
+# layer in front of it must not take a swapchain away, the desk's own verdict function has to classify the
+# two failures this stream meets (a refused device and a lost one) correctly, and the game's prefix must
+# still be able to write a shader dump. Graphics pipeline libraries are a NOTE, not a FAIL: this driver has
+# neither, which is exactly why DXVK 2.7/2.7.1 refuse it (round 120).
+set -u
+
+fails=0
+pass() { printf 'PASS  %s\n' "$*"; }
+fail() { printf 'FAIL  %s\n' "$*"; fails=$((fails + 1)); }
+note() { printf 'NOTE  %s\n' "$*"; }
+
+# The desk's verdict function lives in the tree next to this script (check/../vendor-wsi) or, on the phone,
+# in the round's own directory. DESK overrides both.
+here=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+steam_dir=${STEAM_DIR:-$HOME/.local/share/Steam}
+game_dir=${GAME_DIR:-$steam_dir/steamapps/common/Townscaper}
+prefix=${PREFIX:-$steam_dir/steamapps/compatdata/1291340/pfx}
+desk=${DESK:-}
+if [ -z "$desk" ]; then
+    for c in "$here/../vendor-wsi/desk.sh" "$HOME/cbt/r120/desk.sh"; do
+        [ -r "$c" ] && { desk=$c; break; }
+    done
+fi
+
+# The vendor session this area is about: the bundle's ICD, not Turnip.
+if [ -z "${XDESX_GPU_DIR:-}" ] && [ -r /usr/local/bin/xdesx-gpu-env ]; then
+    # shellcheck disable=SC1091
+    . /usr/local/bin/xdesx-gpu-env >/dev/null 2>&1
+fi
+if [ -n "${XDESX_GPU_DIR:-}" ] && [ -r "${XDESX_GPU_DIR}/vendor.json" ]; then
+    pass "vendor session: $XDESX_GPU_DIR"
+else
+    fail "no vendor session (XDESX_GPU_DIR/vendor.json) - run this on the phone, not on a build host"
+fi
+
+# vulkaninfo is the guest's own client: no headers, no probe binary. It lists instance and device extensions.
+ext=$(DISABLE_WSI_LAYER=1 timeout 60 vulkaninfo 2>/dev/null | grep -oE '\bVK_[A-Za-z0-9_]+' | sort -u)
+count=$(printf '%s\n' "$ext" | grep -c '^VK_')
+if [ "${count:-0}" -ge 100 ]; then
+    pass "the ICD offers $count extension names (instance and device)"
+else
+    fail "the ICD offers ${count:-0} extension names - the loader or the driver is not the one under test"
+fi
+
+# What DXVK 3.x asks for by name; a missing one is a device it will refuse (see dxvk_device_info.cpp).
+missing=
+for n in VK_KHR_swapchain VK_KHR_maintenance5 VK_KHR_maintenance6 VK_EXT_depth_clip_enable \
+         VK_KHR_load_store_op_none VK_EXT_robustness2; do
+    printf '%s\n' "$ext" | grep -qx "$n" || missing="$missing $n"
+done
+if [ -z "$missing" ]; then
+    pass "every extension DXVK 3.x requires is present"
+else
+    fail "the ICD lacks DXVK 3.x requirements:$missing"
+fi
+
+if printf '%s\n' "$ext" | grep -qx "VK_KHR_pipeline_library" ||
+   printf '%s\n' "$ext" | grep -qx "VK_EXT_graphics_pipeline_library"; then
+    note "the driver has graphics pipeline libraries - DXVK 2.7/2.7.1 become usable, re-run the ladder"
+else
+    note "no graphics pipeline libraries: DXVK 2.7/2.7.1 refuse this device by construction, 3.0+ do not"
+fi
+
+# The layer must not take the swapchain away from a client that uses it.
+if printf '%s\n' "$ext" | grep -qx "VK_KHR_swapchain"; then
+    with=$(XDESX_VENDOR_VULKAN=1 timeout 60 vulkaninfo 2>/dev/null | grep -oE '\bVK_[A-Za-z0-9_]+' | sort -u)
+    if printf '%s\n' "$with" | grep -qx "VK_KHR_swapchain"; then
+        pass "VK_KHR_swapchain is still advertised with the layer in front of the ICD"
+    else
+        fail "the layer hides VK_KHR_swapchain"
+    fi
+else
+    note "the ICD alone does not advertise VK_KHR_swapchain - the layer supplies it, so DXVK needs it there"
+fi
+
+# The verdict function, against the two shapes this stream actually met (numbers from the round-120 logs).
+if [ -r "$desk" ]; then
+    # shellcheck disable=SC1090
+    . "$desk" >/dev/null 2>&1
+    game_wait=${game_wait:-50}
+    # shellcheck disable=SC2034
+    classify_step 0 2 0 18 0 0 1 khrPipelineLibrary '' 0 2.7 "v2.7" 0
+    if [ "$SVERDICT" = NODEV ]; then pass "desk: a refused device is NODEV"; else fail "desk: refused device became $SVERDICT"; fi
+    # shellcheck disable=SC2034
+    classify_step 0 0 0 0 100 7 0 '' 2560x1600 0 2.6.2 "v2.6.2" 19
+    if [ "$SVERDICT" = ALIVE ]; then pass "desk: a painted run is ALIVE"; else fail "desk: painted run became $SVERDICT"; fi
+    # shellcheck disable=SC2034
+    classify_step 41 0 0 22 0 0 0 '' 2560x1600 0 3.1.1 "v3.1.1-235-gf90f1bf-GE-Proton" 0
+    if [ "$SVERDICT" = LOST ]; then pass "desk: a lost device is LOST"; else fail "desk: device loss became $SVERDICT"; fi
+    # shellcheck disable=SC2034
+    classify_step 0 0 0 0 100 7 0 '' 2560x1600 1 3.0 "v3.1.1-235-gf90f1bf-GE-Proton" 19
+    if [ "$SVERDICT" = MISMATCH ]; then pass "desk: a DLL override that did not take is MISMATCH"; else fail "desk: mismatch became $SVERDICT"; fi
+else
+    note "no desk.sh at $desk - the verdict function was not checked"
+fi
+
+# A shader dump is written through str::topath(), i.e. as an NT path: without z: -> / there is nowhere to put it.
+if [ -L "$prefix/dosdevices/z:" ]; then
+    pass "the prefix maps z: -> $(readlink "$prefix/dosdevices/z:") (shader dumps are writable by DXVK)"
+else
+    fail "the prefix has no z: drive - DXVK_SHADER_DUMP_PATH cannot name a Unix directory"
+fi
+
+# The game directory is the control every desk step is measured against.
+if [ -f "$game_dir/d3d11.dll" ] && [ -f "$game_dir/dxgi.dll" ]; then
+    note "game directory holds d3d11.dll $(sha256sum "$game_dir/d3d11.dll" | cut -c1-16) / dxgi.dll $(sha256sum "$game_dir/dxgi.dll" | cut -c1-16)"
+else
+    note "game directory has no d3d11.dll/dxgi.dll pair - nothing to place versions over"
+fi
+
+echo
+if [ "$fails" = 0 ]; then echo "all checks passed"; exit 0; fi
+echo "$fails check(s) failed"; exit 1

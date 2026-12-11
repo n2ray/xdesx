@@ -74,10 +74,6 @@ ladder_all="2.6.2 2.7 2.7.1 3.0 3.0.1 3.0.2 3.1 3.1.1 3.2 3.2.1"
 orig_d3d11=858d1a848dd5023191cb16cd986e0f00008faf5df8a87b5c835b56cf4b646910
 orig_dxgi=67d7ca4a4f8f66baabd381c73b52a8e85870083e868ed474a4bc58b7da486883
 
-mkdir -p "$out" || exit 1
-: >"$summary"
-: >"$ladder_file"
-
 log() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*" | tee -a "$summary"; }
 result() { printf 'RESULT %-10s %s\n' "$1" "$2" | tee -a "$summary"; }
 
@@ -287,6 +283,43 @@ game_pid() {
     return 1
 }
 
+# The verdict, from the numbers the log gave. Kept out of run_game so it can be run against a saved set of
+# numbers instead of a 50-second game launch (a check that cannot be exercised is how round 115 got a test
+# that was vacuously true). Sets VERDICT (the sentence) and SVERDICT (the code the ladder reads).
+classify_step() {
+    local loss=$1 noadapt=$2 dead=$3 died=$4 best=$5 samples=$6 factory=$7 skipped=$8
+    local swap_size=$9 mism=${10} want_v=${11} dxvk_all=${12} best_at=${13}
+    SVERDICT=OTHER
+    LAST_LOST=0
+    LAST_DEAD=0
+    if [ "$mism" = 1 ]; then
+        VERDICT="MISMATCH - DXVK $want_v was placed, the log says ${dxvk_all:-nothing}; this step measured nothing"
+        SVERDICT=MISMATCH; LAST_DEAD=1
+    elif [ "$loss" -gt 0 ]; then
+        VERDICT="LOST - VK_ERROR_DEVICE_LOST, ${loss} failed submission(s), ${swap_size:-no} swapchain, best paint ${best}%"
+        SVERDICT=LOST; LAST_LOST=1
+    elif [ "$noadapt" -gt 0 ]; then
+        VERDICT="NODEV - DXVK found the device and refused it: no adapter (${skipped:-no requirement named})"
+        SVERDICT=NODEV
+    elif [ "$dead" -gt 0 ]; then
+        VERDICT="DEAD - the game could not create a device (InitializeEngineGraphics failed)"
+        SVERDICT=DEAD; LAST_DEAD=1
+    elif [ "${died:-0}" -gt 0 ] && [ "$best" = 0 ]; then
+        if [ "$factory" -gt 0 ]; then
+            VERDICT="EXITED - the game ended at ${died}s with no device loss and no picture (Unity: 'failed to create factory')"
+        else
+            VERDICT="EXITED - the game ended at ${died}s with no device loss and no picture"
+        fi
+        SVERDICT=EXITED
+    elif [ "$samples" -gt 0 ] && awk -v a="$best" 'BEGIN{exit !(a>5)}'; then
+        VERDICT="ALIVE - no device loss in ${game_wait}s, title screen painted (nonblack ${best}% at ${best_at}s)"
+        SVERDICT=ALIVE
+    else
+        VERDICT="ALIVE - no device loss in ${game_wait}s, but the paint probe found no picture (${swap_size:-no} swapchain)"
+        SVERDICT=ALIVE
+    fi
+}
+
 run_game() {
     local step_name=$1 what=$2
     local start=0 pid=0 t=0 died='' last_sample=0 samples=0 best=0 best_at=0
@@ -329,7 +362,7 @@ run_game() {
     sleep 2
     log "    the game is ended"
 
-    local loss=0 dead=0 noadapt=0 skipped='' swap_size='' dxvk='' dxvk_all='' mism=0 verdict=''
+    local loss=0 dead=0 noadapt=0 skipped='' swap_size='' dxvk='' dxvk_all='' mism=0
     local factory=0 placed=0
     if [ -f "$proton_log" ]; then
         grep -avE '^[0-9.]+:[0-9a-f]+:[0-9a-f]+:trace:' "$proton_log" |
@@ -394,43 +427,10 @@ run_game() {
         printf '%s\n' "$dxvk_all" | grep -qx "v$want_v" || mism=1
     fi
 
-    if [ "$mism" = 1 ]; then
-        verdict="MISMATCH - DXVK $want_v was placed, the log says ${dxvk_all:-nothing}; this step measured nothing"
-    elif [ "$loss" -gt 0 ]; then
-        verdict="LOST - VK_ERROR_DEVICE_LOST, ${loss} failed submission(s), ${swap_size:-no} swapchain, best paint ${best}%"
-    elif [ "$noadapt" -gt 0 ]; then
-        verdict="NODEV - DXVK found the device and refused it: no adapter (${skipped:-no requirement named})"
-    elif [ "$dead" -gt 0 ]; then
-        verdict="DEAD - the game could not create a device (InitializeEngineGraphics failed)"
-    elif [ "${died:-0}" -gt 0 ] && [ "$best" = 0 ]; then
-        if [ "$factory" -gt 0 ]; then
-            verdict="EXITED - the game ended at ${died}s with no device loss and no picture (Unity: 'failed to create factory')"
-        else
-            verdict="EXITED - the game ended at ${died}s with no device loss and no picture"
-        fi
-    elif [ "$samples" -gt 0 ] && awk -v a="$best" 'BEGIN{exit !(a>5)}'; then
-        verdict="ALIVE - no device loss in ${game_wait}s, title screen painted (nonblack ${best}% at ${best_at}s)"
-    else
-        verdict="ALIVE - no device loss in ${game_wait}s, but the paint probe found no picture (${swap_size:-no} swapchain)"
-    fi
+    classify_step "$loss" "$noadapt" "$dead" "${died:-0}" "$best" "$samples" "$factory" \
+                  "$skipped" "$swap_size" "$mism" "$want_v" "${dxvk_all:-}" "$best_at"
     log "    dxvk ${dxvk:-?}, loss ${loss}, adapters $([ "$noadapt" -gt 0 ] && echo none || echo found), swapchain ${swap_size:-none}, paint ${best}%"
-    result "$step_name" "$verdict"
-    LAST_LOST=0
-    LAST_DEAD=0
-    SVERDICT=OTHER
-    if [ "$mism" = 1 ]; then
-        SVERDICT=MISMATCH; LAST_DEAD=1
-    elif [ "$loss" -gt 0 ]; then
-        SVERDICT=LOST; LAST_LOST=1
-    elif [ "$noadapt" -gt 0 ]; then
-        SVERDICT=NODEV
-    elif [ "$dead" -gt 0 ]; then
-        SVERDICT=DEAD; LAST_DEAD=1
-    elif [ "${died:-0}" -gt 0 ] && [ "$best" = 0 ]; then
-        SVERDICT=EXITED
-    else
-        SVERDICT=ALIVE
-    fi
+    result "$step_name" "$VERDICT"
     return 0
 }
 
@@ -578,6 +578,14 @@ need_display() {
 
 NODEV_VERSIONS=
 FIRST_LOST=
+
+# Sourcing this file (a test, a check script) gets the helpers and nothing else: the dispatch below would
+# otherwise run against whatever $1 the caller happens to have.
+if [ "${BASH_SOURCE[0]}" != "$0" ]; then return 0 2>/dev/null || exit 0; fi
+
+mkdir -p "$out" || exit 1
+: >"$summary"
+: >"$ladder_file"
 
 vendor_session || echo "not a vendor session (xdesx-gpu-env failed): facts and ll still run" >&2
 case "${1:-}" in
