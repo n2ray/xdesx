@@ -67,7 +67,7 @@ generation absorbs (the prototype logged 0 queue overflows over 5078 packets).
 1. **Tell the decoder this is realtime video.** `KEY_LOW_LATENCY` is set and the low-latency feature enabled, but not
    `KEY_OPERATING_RATE` (= the stream's fps) or `KEY_PRIORITY` = 0. Qualcomm's c2 decoders batch and add a frame of
    delay when they believe the stream is not realtime. Expected 3–8 ms off the 22.7 ms, at three lines in
-   `openDecoder`. Not done: it has to be shown on the phone (`XDeskFrame` tracing prints `maxWait` per picture), and
+   `openDecoder`. Not done: it has to be shown on the phone (`XdesxFrame` tracing prints `maxWait` per picture), and
    a wrong operating rate can make a decoder drop pictures.
 2. **Decrypt into the codec's input buffer.** Today the payload is copied socket → queue → decrypted array → codec
    input buffer. Decrypting straight into the `MediaCodec` buffer when the access unit is queued removes one memcpy

@@ -6,7 +6,7 @@ Open Android apps, Ubuntu apps and a shared Mac desktop side by side on a monito
 
 ## Getting started
 
-Install **xdesx.apk** on an ARM64 phone running Android 11 or later. The APK includes the desktop and runs independently of XDesk and Termux. Wired monitors require a phone with video output. You can also use the phone screen or a compatible wireless receiver.
+Install **xdesx.apk** on an ARM64 phone running Android 11 or later. The APK includes the desktop and runs independently of xdesx and Termux. Wired monitors require a phone with video output. You can also use the phone screen or a compatible wireless receiver.
 
 To run Linux apps, download the optional Ubuntu core from **Global Settings → Linux**.
 
@@ -50,7 +50,7 @@ Import a tested profile by desktop ID or Steam AppID, review its device and depe
                             |
         +-------------------+-------------------+
         |                   |                   |
-   Phone screen        USB-C / HDMI       xdesk receiver
+   Phone screen        USB-C / HDMI       xdesx receiver
                                             (wireless)
 ```
 
@@ -67,7 +67,7 @@ For Pinyin with a physical keyboard, we recommend Fcitx5 for Android. Set its ca
 
 ## Sister project and feedback
 
-**xdesx** starts on the monitor. Open apps from its launcher and arrange their windows there. **XDesk** starts on the phone. Pick an app or session on the phone and choose where to display it. The projects share roots, release independently and can be installed together. [Explore XDesk](https://github.com/n2ray/xdesk)
+**xdesx** starts on the monitor. Open apps from its launcher and arrange their windows there. **xdesx** starts on the phone. Pick an app or session on the phone and choose where to display it. The projects share roots, release independently and can be installed together. [Explore xdesx](https://github.com/n2ray/xdesx)
 
 We’d love to hear how xdesx works on your setup. When reporting a problem, include your phone model, Android version and how you connected the display. [Known issues](COMPATIBILITY.md) · [Share feedback](https://github.com/n2ray/xdesx/issues)
 
@@ -77,7 +77,7 @@ xdesx is distributed under the [GNU General Public License v3](LICENSE). Third-p
 
 Thanks to the people behind the projects that make this desktop possible:
 
-- **Desktop and windows:** XDesk, Termux:X11, Termux Packages, X.Org and Xfce (xfwm4 and xfce4-panel).
+- **Desktop and windows:** xdesx, Termux:X11, Termux Packages, X.Org and Xfce (xfwm4 and xfce4-panel).
 - **Linux apps and graphics:** Burrow, Ubuntu, Debian, Mesa and termux-va.
 - **Android and input:** AOSP, Shizuku, libadb-android, scrcpy and libinput.
 - **Mac Screen Sharing:** the protocol and input work owes rootshell-vnc (MIT) its control records and pointer/key formats; the SRTP and the capability resources are ours. [What came from where](docs/mac-share-provenance.md)

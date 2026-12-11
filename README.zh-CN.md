@@ -6,7 +6,7 @@
 
 ## 开始使用
 
-在运行 Android 11 或更高版本的 ARM64 手机上安装 **xdesx.apk** 即可，桌面已内置，无需另装 XDesk 或 Termux。有线连接需要手机支持视频输出，也可以直接使用手机内屏或兼容的无线接收器。
+在运行 Android 11 或更高版本的 ARM64 手机上安装 **xdesx.apk** 即可，桌面已内置，无需另装 xdesx 或 Termux。有线连接需要手机支持视频输出，也可以直接使用手机内屏或兼容的无线接收器。
 
 想运行 Linux 应用时，再到 **全局设置 → Linux** 下载 Ubuntu 核心。
 
@@ -50,7 +50,7 @@ Ubuntu 默认使用 Mesa Turnip。支持的骁龙设备可在**全局设置 → 
                             |
         +-------------------+-------------------+
         |                   |                   |
-   Phone screen        USB-C / HDMI       xdesk receiver
+   Phone screen        USB-C / HDMI       xdesx receiver
                                             (wireless)
 ```
 
@@ -67,7 +67,7 @@ Ubuntu 默认使用 Mesa Turnip。支持的骁龙设备可在**全局设置 → 
 
 ## 同根项目与反馈
 
-**xdesx 尝试以外屏为中心**，从显示器上的开始菜单打开应用，在桌面上排列窗口。**XDesk 尝试以手机为中心**，先在手机上选好应用或会话，再决定送到哪块屏幕。两个项目同根，各自发版，可以装在同一台手机上。[了解 XDesk](https://github.com/n2ray/xdesk)
+**xdesx 尝试以外屏为中心**，从显示器上的开始菜单打开应用，在桌面上排列窗口。**xdesx 尝试以手机为中心**，先在手机上选好应用或会话，再决定送到哪块屏幕。两个项目同根，各自发版，可以装在同一台手机上。[了解 xdesx](https://github.com/n2ray/xdesx)
 
 欢迎用自己的设备试试，也欢迎分享好用的地方和遇到的问题。反馈问题时，带上手机型号、Android 版本和显示器连接方式，会更方便定位。[已知问题](COMPATIBILITY.md) · [提交反馈](https://github.com/n2ray/xdesx/issues)
 
@@ -77,7 +77,7 @@ xdesx 采用 [GNU 通用公共许可证第 3 版（GPLv3）](LICENSE)。第三�
 
 感谢以下项目的开发者和维护者：
 
-- **桌面与窗口**：XDesk、Termux:X11、Termux Packages、X.Org，以及 Xfce 的 xfwm4 和 xfce4-panel。
+- **桌面与窗口**：xdesx、Termux:X11、Termux Packages、X.Org，以及 Xfce 的 xfwm4 和 xfce4-panel。
 - **Linux 应用与图形**：Burrow、Ubuntu、Debian、Mesa 和 termux-va。
 - **安卓与输入**：AOSP、Shizuku、libadb-android、scrcpy 和 libinput。
 - **Mac 共享桌面**：控制记录和键鼠消息的格式来自 rootshell-vnc（MIT），SRTP 与能力资源是自己按 RFC 和实测重建的。[哪些东西来自哪里](docs/mac-share-provenance.md)

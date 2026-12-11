@@ -3,7 +3,7 @@
 
 <p align="center"><b>Android holds the phone. Inside the Linux desktop there is one user, and the programs in it trust each other.</b></p>
 
-XDesk's container runtime is not a security boundary — no more than proot, which it replaces. What
+xdesx's container runtime is not a security boundary — no more than proot, which it replaces. What
 holds is Android: the app runs as its own uid under `untrusted_app`, so a Linux program cannot reach
 the app's data, other apps, or the rest of the phone. Inside that border there is one uid, one X
 display and one clipboard for every program you install. Treat the desktop like a laptop where every
@@ -24,7 +24,7 @@ program runs as the same account with everything mounted: install what you would
   whole session (`/mnt/phone`): every program in the desktop can read, change, encrypt or upload your
   pictures and documents. Other apps' `Android/data` is refused; that is the only scoping there is.
 - **Microphone and camera.** A program starts the microphone by creating a file in the guest
-  (`/tmp/xdesk-mic-on`), and the cameras by opening `/dev/video0` and up, which are V4L2 devices
+  (`/tmp/xdesx-mic-on`), and the cameras by opening `/dev/video0` and up, which are V4L2 devices
   Burrow presents — there is no per-program question, only the app's one Android permission.
 - **SSH.** The desktop's SSH accepts keys only, never passwords, and the keys it accepts are written by
   the app, not kept in the guest. But any program in the guest can add a key to the guest's
@@ -56,7 +56,7 @@ this page is the whole guarantee.
 
 ## Reporting a vulnerability
 
-The app packages Termux:X11's X server: see https://termux.dev/security for that part. For XDesk
+The app packages Termux:X11's X server: see https://termux.dev/security for that part. For xdesx
 itself, open an issue in this repository; do not attach a guest's private keys, and remember that a
 report about "a Linux program did X" starts from one uid that can do X by design.
 
@@ -66,7 +66,7 @@ report about "a Linux program did X" starts from one uid that can do X by design
 
 <p align="center"><b>Android 守着这台手机。Linux 桌面里只有一个用户，桌面里的程序彼此信任。</b></p>
 
-XDesk 的容器运行时不是安全边界——它取代的 proot 也不是。真正起作用的是 Android：应用以自己的
+xdesx 的容器运行时不是安全边界——它取代的 proot 也不是。真正起作用的是 Android：应用以自己的
 uid 跑在 `untrusted_app` 下，Linux 程序够不到应用的数据、其他应用和手机的其他部分。在这个边界
 里面，你装的每个程序共用一个 uid、一个 X 显示、一个剪贴板。把它当成一台"每个程序都以同一个账号
 运行、什么盘都挂着"的笔记本：只装你在那种机器上愿意跑的东西。
@@ -85,7 +85,7 @@ uid 跑在 `untrusted_app` 下，Linux 程序够不到应用的数据、其他�
 - **手机上的存储。** 一旦授权存储，手机自己的文件就为整个会话挂着（`/mnt/phone`）：桌面里每个
   程序都能读、改、加密或上传你的照片和文档。其他应用的 `Android/data` 会被拒绝，这是唯一的
   范围限制。
-- **麦克风和相机。** 程序在客人里创建一个文件（`/tmp/xdesk-mic-on`）就打开麦克风；打开
+- **麦克风和相机。** 程序在客人里创建一个文件（`/tmp/xdesx-mic-on`）就打开麦克风；打开
   `/dev/video0` 及之后的节点就打开相机——它们是 Burrow 呈现的 V4L2 设备，没有逐程序的询问，
   只有应用那一层 Android 权限。
 - **SSH。** 桌面的 SSH 只认密钥、不认密码，密钥由应用保管而不是放在客人里。但客人里的任何程序
@@ -112,6 +112,6 @@ keystore 而不是客人里；锁屏时让 X 服务器不再接受新程序的�
 
 ## 报告漏洞
 
-应用打包的是 Termux:X11 的 X 服务器，那部分见 https://termux.dev/security。XDesk 本身请在本仓库
+应用打包的是 Termux:X11 的 X 服务器，那部分见 https://termux.dev/security。xdesx 本身请在本仓库
 开 issue；不要附上客人的私钥，也请记得"某个 Linux 程序做了 X"这类报告，起点是一个本来就能做 X 的
 uid。

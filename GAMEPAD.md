@@ -3,7 +3,7 @@
 状态：已实现，随 0.6.3 发布（2026-11-18）。用户在 15 Ultra 上验收：外屏 GeForce NOW 里玩原神，操作正常（游戏认成手柄，按手机屏不抢焦点）。经 Codex 和 DeepSeek 审计，P0 在 15 Ultra 上实测了设备部分（§8）；焦点和 GeForce NOW 在测试版里验收。
 来源：用户想在手机屏上放一个可以自己摆布局的虚拟手柄，外屏上的安卓游戏（含 GeForce NOW）把它当成真手柄。
 
-> **2026-12-09（round 37）：** 本文写的实现是旧外壳（`XDeskActivity` 与 `ChooserView`/`Switchboard`/`SwitcherOverlay`/
+> **2026-12-09（round 37）：** 本文写的实现是旧外壳（`XdesxActivity` 与 `ChooserView`/`Switchboard`/`SwitcherOverlay`/
 > `Notify`/`MacMenus`/`ExternalDock`、设备页等）。它已经从树里删掉了（没有 manifest 入口，也没有别的东西引用），
 > 所以这些界面和按钮**现在没有实现**：本文是 1.0 的设计，不是对现有代码的描述。
 
@@ -11,18 +11,18 @@
 
 ## 1. 目标和范围
 
-- 外屏（有线外屏、车机，或无线投到接收端）上是 XDesk 起的**安卓应用**时，手机屏可以变成一个虚拟手柄。
+- 外屏（有线外屏、车机，或无线投到接收端）上是 xdesx 起的**安卓应用**时，手机屏可以变成一个虚拟手柄。
 - 游戏看到的是一个**真的手柄设备**：`InputDevice` 的 source 含 `SOURCE_GAMEPAD | SOURCE_JOYSTICK`，按键是 `KEYCODE_BUTTON_*`，摇杆和扳机是 `MotionEvent` 的轴，和插了一个 USB 手柄走同一条路。
 - 布局可以自己调：拖动、缩放、隐藏控件、透明度；存成多套，按应用自动切换。
 - **只支持安卓游戏**（用户 2026-11-18 定）。X 程序和 Hangover 里的 Windows 游戏在容器里，看不到 `/dev/input`，不做。
-- 无线接收端：游戏跑在手机上（XDesk 给它建的显示器），接收端只显示画面，这时可以用。接收端自己的手柄、网页的 Gamepad API 不在本次范围。
+- 无线接收端：游戏跑在手机上（xdesx 给它建的显示器），接收端只显示画面，这时可以用。接收端自己的手柄、网页的 Gamepad API 不在本次范围。
 - GeForce NOW：它把 Android 认出的手柄转发给云端（GAMING.md §6 实测蓝牙手柄可用）。虚拟手柄在 Android 看来是一个 Xbox 360 有线手柄，应当一样能用；测试版验收（§10）。
 
 不做：振动（hid-generic 不建 force feedback，§4）、陀螺仪、连发、宏、竖屏手柄。
 
 ## 2. 为什么用 uhid
 
-- 注入服务以 shell 身份（uid 2000，经 Shizuku 或 ShellServer）运行，能写 `/dev/uhid`；`UhidKeyboard` 已经这样建了 "XDesk Web Keyboard"。不要 root。
+- 注入服务以 shell 身份（uid 2000，经 Shizuku 或 ShellServer）运行，能写 `/dev/uhid`；`UhidKeyboard` 已经这样建了 "xdesx Web Keyboard"。不要 root。
 - 写进去的 HID 描述符由内核的 hid-generic 解析成 evdev 设备，Android 的 EventHub 当外接设备接进来。
 - `injectInputEvent` 注入手柄事件不行：注入的事件没有对应的 `InputDevice`，游戏枚举不到手柄；GeForce NOW 对注入的鼠标事件也不认（GAMING.md §2）。
 
@@ -30,8 +30,8 @@
 
 手柄事件和键盘一样，发给**顶层焦点显示器**上有焦点的窗口。手柄就在手机屏上，所以关键是碰手机屏不能把焦点拉回手机。
 
-- 这已经有了：外屏上跑着应用时，手机上的 XDesk 窗口是 `FLAG_NOT_FOCUSABLE` 的（`XDeskActivity.updatePhoneFocus()`，`phonePassive`），每次手指按下还会 `refocusExternal()`。AOSP 14–16 的 `WindowState.receiveFocusFromTapOutside()` 经 `canReceiveKeys` 判断，不可聚焦的窗口被点，不会把它的显示器挪到顶层（两份审计都核对了源码）；触摸板一直靠这个工作。
-- 所以手柄做成 **XDeskActivity 里的一个全屏层**（和全屏触摸板 `padFullscreen` 同一种做法），不另开 overlay 窗口：焦点、熄屏变暗（`bumpIdle`）、返回键都沿用 Activity 现有的处理。
+- 这已经有了：外屏上跑着应用时，手机上的 xdesx 窗口是 `FLAG_NOT_FOCUSABLE` 的（`XdesxActivity.updatePhoneFocus()`，`phonePassive`），每次手指按下还会 `refocusExternal()`。AOSP 14–16 的 `WindowState.receiveFocusFromTapOutside()` 经 `canReceiveKeys` 判断，不可聚焦的窗口被点，不会把它的显示器挪到顶层（两份审计都核对了源码）；触摸板一直靠这个工作。
+- 所以手柄做成 **XdesxActivity 里的一个全屏层**（和全屏触摸板 `padFullscreen` 同一种做法），不另开 overlay 窗口：焦点、熄屏变暗（`bumpIdle`）、返回键都沿用 Activity 现有的处理。
 - 手柄打开时，手指按下**不**调 `apps.phoneTouched()`：它会置 `focusStale`、退出游戏直通，而手柄和游戏直通（实体键鼠 + 虚拟手柄）可以同时用。`refocusExternal()` 照旧。
 - 手柄打开时，如果 `phonePassive` 是 false（比如启动器的搜索框要了焦点），先关搜索的输入状态，让窗口回到不可聚焦。手柄层盖住了启动器，本来也不会同时打开。
 - 测试版验收：外屏开游戏，在手机手柄上连续按，`dumpsys window` 的 `mTopFocusedDisplayId` 一直是外屏。
@@ -72,8 +72,8 @@
 3（C）、6（Z）不用；9、10（L2/R2 按键）在扳机按下时也一起按下（有的游戏只认按键）。
 
 其他：
-- 名字 "XDesk Gamepad"，`uniq` 固定为 "xdesk-gamepad"：每次都是同一个手柄，游戏里改过的键位能留住。
-- 现有的设备判断都自然跳过它，不用改：`EvdevReader` 只接有鼠标能力或 KEY_A/M/Q/Z/SPACE 的设备（`xdesk_evdev.c` 的 `capabilities`），手柄得 0；`hasExternalInput()`、`InputInjector.physicalKeyboard()`、`ImePlacement.hasPhysicalKeyboard()` 只认鼠标或字母键盘，它是 `KeyboardType: 1`（非字母）。真被当成键盘，说明描述符错了，要改描述符而不是按名字跳过。
+- 名字 "xdesx Gamepad"，`uniq` 固定为 "xdesx-gamepad"：每次都是同一个手柄，游戏里改过的键位能留住。
+- 现有的设备判断都自然跳过它，不用改：`EvdevReader` 只接有鼠标能力或 KEY_A/M/Q/Z/SPACE 的设备（`xdesx_evdev.c` 的 `capabilities`），手柄得 0；`hasExternalInput()`、`InputInjector.physicalKeyboard()`、`ImePlacement.hasPhysicalKeyboard()` 只认鼠标或字母键盘，它是 `KeyboardType: 1`（非字母）。真被当成键盘，说明描述符错了，要改描述符而不是按名字跳过。
 - 不做振动：hid-generic 不建 force feedback。要振动就得冒充一个 hid-microsoft 支持振动的蓝牙手柄并处理 `UHID_OUTPUT`，以后再说。
 - 不读 `/dev/uhid`：hid-generic 不发 GET_REPORT，只写就够（同 UhidKeyboard）。
 
@@ -81,7 +81,7 @@
 
 - **建**：在手机上打开手柄时，App 调 `gamepadOpen()`，注入服务在手柄线程上建设备、马上写一份中立报告（全松开、摇杆 0、hat 8、扳机 0）。不像 UhidKeyboard 那样等设备出现（游戏自己处理热插拔）。
 - **关掉手柄界面**：调 `gamepadEnd()`，写中立报告，**不拆**设备；否则游戏会弹「手柄已断开」并暂停。
-- **拆**：会话结束（`InjectorService` 会话收尾，和 `closeWebKeyboard()` 同处）、`shutdown()`、`destroy()`、宿主（XDesk 的 binder）死亡时：中立报告 + `UHID_DESTROY` + 关 fd。Shizuku 宿主进程退出时 fd 关闭，内核自动拆；ShellServer 宿主常驻，所以必须显式拆。会话结束后再来的调用不理。
+- **拆**：会话结束（`InjectorService` 会话收尾，和 `closeWebKeyboard()` 同处）、`shutdown()`、`destroy()`、宿主（xdesx 的 binder）死亡时：中立报告 + `UHID_DESTROY` + 关 fd。Shizuku 宿主进程退出时 fd 关闭，内核自动拆；ShellServer 宿主常驻，所以必须显式拆。会话结束后再来的调用不理。
 - **手柄线程**：建、写、拆都在 `GamepadHid` 自己的单线程 executor 上按顺序做，不走 InjectorService 的 worker（worker 会在键之间 sleep）。同一个 binder 上的 oneway 调用按发出的顺序送达，每份报告都是完整状态，`gamepadEnd` 和报告走同一条队列，所以不会被旧报告覆盖。写失败（设备没了）记日志、丢掉对象，下次 `gamepadOpen` 或报告时重建。
 - App 端在这些时候调 `gamepadEnd()`：手柄层关闭、`ACTION_CANCEL`、进编辑模式、外屏目标变了、Activity `onPause`。注入服务断开重连后不用特别处理：新的注入服务收到第一份报告时就建设备。
 - 已经连着实体手柄时，两个都能用。玩家编号由 Android 和游戏决定，不保证。
@@ -93,7 +93,7 @@
 - 运行界面顶上那排按钮（声音、触控模式、键鼠、启动器、设置）加一个「手柄」按钮，只在外屏目标是安卓应用（`apps.isActive()`）时显示。
 - 打开：手柄层盖住整个运行界面；隐藏系统栏（沉浸式，同 `padFullscreen` 的 `applyImmersive`）；屏幕方向改成 `SCREEN_ORIENTATION_SENSOR_LANDSCAPE`，关闭时恢复成设置里的方向（`ORIENTATIONS`）。
 - 手柄上有一个小的「⋯」菜单按钮（默认顶部正中，半透明，编辑时可以拖走）。菜单里：退出手柄、编辑布局、选布局、透明度、按键振动开关。菜单画在手柄层里，不开对话框（对话框是可聚焦的窗口，会抢焦点）。
-- 返回手势或返回键：先关菜单或退出编辑；都没有就退出手柄（`onBackPressed` 最前面处理），不会结束 XDesk。
+- 返回手势或返回键：先关菜单或退出编辑；都没有就退出手柄（`onBackPressed` 最前面处理），不会结束 xdesx。
 - 外屏目标不再是安卓应用（换成 X 桌面、Mac，或会话结束）：手柄自动关掉。
 - 系统的返回手势：手柄层整块设 `setSystemGestureExclusionRects`（系统每边只认最下面 200 dp，手势条排除不了，同全屏触摸板）。
 
@@ -146,7 +146,7 @@ App 端：
 - `GamepadLayout.java`：控件表（种类、默认锚点和位置、大小、按钮号、标签）、一套布局的数据和 JSON 读写、控件在屏上的位置和大小、SDF 判定、方向键角度到方向、摇杆归一化。纯 Java，不依赖 View。
 - `GamepadView.java`：画控件（Canvas：半透明的圆和圆角矩形加文字）、多点触控 → 状态 → `AppSession.gamepad(...)`（状态变了才发）、菜单、编辑模式、振动。
 - `AppSession`：`gamepadOpen()`、`gamepad(...)`、`gamepadEnd()`，转给 IInjector（和 `focusExternal()` 同样写法）。
-- `XDeskActivity`：「手柄」按钮；手柄层的显示和关闭；方向、沉浸式；`dispatchTouchEvent` 在手柄打开时不调 `phoneTouched()`；`onBackPressed`；`updateStatus` 里目标不是安卓应用就关；`onPause` 时 `gamepadEnd()`；注入服务重连时再 `gamepadOpen()`。
+- `XdesxActivity`：「手柄」按钮；手柄层的显示和关闭；方向、沉浸式；`dispatchTouchEvent` 在手柄打开时不调 `phoneTouched()`；`onBackPressed`；`updateStatus` 里目标不是安卓应用就关；`onPause` 时 `gamepadEnd()`；注入服务重连时再 `gamepadOpen()`。
 - 字符串（中英）、图标 `xd_ic_gamepad.xml`。
 
 文档：INPUT.md §15（手柄一条改成指向本文）、README（中英）、SHORTCUTS 不变、release-notes。
@@ -177,4 +177,4 @@ App 端：
 - 和游戏直通（Ctrl+Alt+G）同时用：实体键鼠和虚拟手柄都进游戏，碰手柄不退出直通。
 - 「键鼠」按钮不因虚拟手柄出现。
 - 布局：拖动、缩放、隐藏、新建、删除、换应用自动切换、复制再粘贴一致；在 10T（不同宽高比）上位置合理。
-- 返回手势退出手柄，不退出 XDesk；退出后屏幕方向恢复。
+- 返回手势退出手柄，不退出 xdesx；退出后屏幕方向恢复。

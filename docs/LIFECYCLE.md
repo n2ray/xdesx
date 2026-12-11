@@ -1,7 +1,7 @@
 # Lifecycle and install: what keeps the desktop alive, and what may end it
 
 Two subsystems, one question each: *what may Android do to a running desktop*, and *what happens when an install is
-interrupted*. This page is the map; the code it describes is `Background`, `XdeskWake`, `InstallService`,
+interrupted*. This page is the map; the code it describes is `Background`, `XdesxWake`, `InstallService`,
 `SystemHealth`, `XdesxRuntime` (the desktop), `BuiltinLinux` (the system), `XdesxLinux`, `LinuxService`,
 `SessionProcesses`/`ProcessTable` (the accounting), and the acceptance scripts in `linux/check/`.
 
@@ -26,7 +26,7 @@ runs"), and ending a desktop nobody is watching is a product decision that is no
 
 The app has two things on one Ubuntu system — its own **desktop** (X at `:19`, the window manager and the panel, all of
 them the app's own programs) and the **system's session** (`XdesxLinux`: the guest's base session and the programs the
-panel opens, on the desktop's X). The session starts over the rootfs, `/dev/shm`, `/home/xdesk` and the package
+panel opens, on the desktop's X). The session starts over the rootfs, `/dev/shm`, `/home/xdesx` and the package
 database; the desktop needs none of them, and it runs from the moment the app is open, whether or not anything is
 installed.
 
@@ -52,13 +52,13 @@ not dumpable), so the loaders are what is asked for, by the command line the app
 the pointer, which is what beta.48 left on the phone while the app said RUNNING. `desktop=1` adds the panel below that
 shell: a desktop that says it runs and draws nothing is the same black screen. `XdesxRuntime` watches both halves once a
 second; when either ends by itself it ends the other, writes `the desktop's session ended: ending the rest of it` to
-`xdesk.log`, and reports STOPPED. Nothing restarts it.
+`xdesx.log`, and reports STOPPED. Nothing restarts it.
 
 **A command is never dropped.** `stop()` takes one gate (`begin()`); a stop that arrives while an install, a stop or
 the SSH server's own start holds it is kept and runs when that one ends (the last word wins). Silently dropping it is
 how a user's stop ended as a running session (beta.48: five start/stop cycles in 76 s).
 
-`stopNow()` sends SIGTERM, then SIGKILL after two seconds, and writes what is still there afterwards to `xdesk.log`. A
+`stopNow()` sends SIGTERM, then SIGKILL after two seconds, and writes what is still there afterwards to `xdesx.log`. A
 leftover is not cosmetic: `/tmp` (the runtime directory with the sound server's and the camera's sockets) is cleared
 before the next session, so a process that outlived its session is a desktop with no microphone. `clearSystemTmp()`
 clears it only when nothing of ours runs at all, so the one stop that leaves something running — SSH, see below — never
@@ -105,16 +105,16 @@ A phone's defaults kill a desktop that nobody is looking at, in two independent 
    Where the app cannot do it (no shell, refused), the page opens Developer options at AOSP's switch and says so. The
    user sees one screen: **devices › built-in Linux › Background & power**.
 
-## The wake lock (`XdeskWake`)
+## The wake lock (`XdesxWake`)
 
-One `PARTIAL_WAKE_LOCK` named `xdesk:work`, with named reasons: `INSTALL` (an install or reset is writing to disk),
+One `PARTIAL_WAKE_LOCK` named `xdesx:work`, with named reasons: `INSTALL` (an install or reset is writing to disk),
 `TRANSFER` (a download is in flight), `AUDIO` (an `AudioTrack` is actually playing), `KEEP_AWAKE` (the user's switch in
 the running notification, for SSH). Nothing else holds the CPU: a desktop that merely runs does not, so with the screen
 off the phone reaches `mWakefulness=Asleep` (must-have 8c), while a download or a download's install keeps it awake
 instead of pausing at 40%.
 
 `LinuxService`'s old private wake lock is now `KEEP_AWAKE` in the same place, so `dumpsys power` has one answer and
-`linux/check/lifecycle-check.sh` item c can assert "no wake lock of xdesk with the screen off" without exceptions.
+`linux/check/lifecycle-check.sh` item c can assert "no wake lock of xdesx with the screen off" without exceptions.
 
 `AUDIO` follows `AudioPlayer`'s track — it is held while a track actually plays, which covers every sound the app plays
 itself (the applications session, and the Termux desktop). A session whose sound reaches Android some other way is not
@@ -128,39 +128,39 @@ is a finding, not an assumption.
   looks at another app, and a 437 MB download dies at the read timeout.
 - **Refused before the work starts**, each with its own words and code (`BuiltinLinux.errorCode()`):
   `space` (needs ≈ image + 4.1 GB unpacked + core, `StatFs` on the app's files), `network` (no network that can reach
-  the internet and no cached image), `checksum` (pinned SHA-256), `core` (the repository has no xdesk-core as new as
-  the app needs — `xdesk-update` exit 4), `unpack` (anything else).
+  the internet and no cached image), `checksum` (pinned SHA-256), `core` (the repository has no xdesx-core as new as
+  the app needs — `xdesx-update` exit 4), `unpack` (anything else).
 - **A cached image is hashed once**, and the answer is written next to it (`<image>.sha256`): a reset after a damaged
   download used to unpack the damage.
 - **Resumable across a kill.** The partial file (`<image>.r2.part`) survives, `install_pending` is saved, and the next
-  app start continues from the byte reached (`download: resuming at N MB` in `xdesk.log`).
+  app start continues from the byte reached (`download: resuming at N MB` in `xdesx.log`).
 - **A killed update cannot leave a half-configured dpkg.** Before an install and before every start, the app writes
-  `xdesk-repair` into the system and runs it as root (`dpkg --configure -a`, then `apt-get -f install` when needed); a
-  marker in `/var/lib/xdesk/installing` and `dpkg --audit` are what make it run. The install's own deadline was raised
+  `xdesx-repair` into the system and runs it as root (`dpkg --configure -a`, then `apt-get -f install` when needed); a
+  marker in `/var/lib/xdesx/installing` and `dpkg --audit` are what make it run. The install's own deadline was raised
   from 5 to 15 minutes, and the process is stopped with `TERM` first so dpkg stops at a package boundary.
-- **The version skew is loud.** `xdesk-update` prints `xdesk-update: result=up-to-date|updated|repo-behind found=N
-  need=N`, and the app reads it into its log (`xdesk-update: core N, this app needs N`; `cmd update` answers with
+- **The version skew is loud.** `xdesx-update` prints `xdesx-update: result=up-to-date|updated|repo-behind found=N
+  need=N`, and the app reads it into its log (`xdesx-update: core N, this app needs N`; `cmd update` answers with
   `update exit= found= need=`). `linux/check/check-need.sh` fails a release whose `NEED` is ahead of the tree's
-  `xdesk-core` (`--published` also checks the repository).
-- **Reset == fresh, home kept.** The page's reset is `reset(true)`: image re-unpacked, core reinstalled, `/home/xdesk`
+  `xdesx-core` (`--published` also checks the repository).
+- **Reset == fresh, home kept.** The page's reset is `reset(true)`: image re-unpacked, core reinstalled, `/home/xdesx`
   untouched; `linux/check/install-check.sh --reset` compares the home and the package count before and after.
 
 ## Reading it from adb
 
-The debug receiver (`io.github.n2ray.xdesk.BUILTIN_LINUX`) is registered in **release** builds too: it asks for
+The debug receiver (`io.github.n2ray.xdesx.BUILTIN_LINUX`) is registered in **release** builds too: it asks for
 `android.permission.INTERACT_ACROSS_USERS_FULL`, which only shell and the system hold, and the acceptance scripts have
 no other way in.
 
 ```sh
 A="-s <serial> shell"
-adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd status   # logcat -s BuiltinLinux
-adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd install   # the system (the desktop is the app's)
-adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd stop      # the system's session; the desktop stays
-adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd reset     # back to the image, /home/xdesk kept
-adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd update    # xdesk-update, exit and versions logged
-adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd repair    # finish an interrupted dpkg
-adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd kill-x    # kill only the desktop's X server
-adb $A am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX --es cmd clear-cache
+adb $A am broadcast -a io.github.n2ray.xdesx.BUILTIN_LINUX --es cmd status   # logcat -s BuiltinLinux
+adb $A am broadcast -a io.github.n2ray.xdesx.BUILTIN_LINUX --es cmd install   # the system (the desktop is the app's)
+adb $A am broadcast -a io.github.n2ray.xdesx.BUILTIN_LINUX --es cmd stop      # the system's session; the desktop stays
+adb $A am broadcast -a io.github.n2ray.xdesx.BUILTIN_LINUX --es cmd reset     # back to the image, /home/xdesx kept
+adb $A am broadcast -a io.github.n2ray.xdesx.BUILTIN_LINUX --es cmd update    # xdesx-update, exit and versions logged
+adb $A am broadcast -a io.github.n2ray.xdesx.BUILTIN_LINUX --es cmd repair    # finish an interrupted dpkg
+adb $A am broadcast -a io.github.n2ray.xdesx.BUILTIN_LINUX --es cmd kill-x    # kill only the desktop's X server
+adb $A am broadcast -a io.github.n2ray.xdesx.BUILTIN_LINUX --es cmd clear-cache
 ```
 
 Those are the commands and nothing else: each one is there because an item of `linux/check/lifecycle-check.sh` or

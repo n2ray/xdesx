@@ -4,16 +4,16 @@
 
 ## 1. 现状（审计结论）
 
-一块外屏上有四套箭头：安卓应用、启动台、Dock 是 XDesk 自画的细黑箭头（`CursorOverlay`，触控模式是圆头）；X 由 lorie 自己画，形状完整（竖线、手指、调整大小），大小跟 X 的 DPI（24·b·u·R/N）；Mac 是 XDesk 叠层画 Sill 给的形状（大小 Mac 点 × `pointScale`），锁屏时另一套自画箭头；接收端各用自己系统的指针。触控样式只在安卓应用上有。接收端有双光标（平板看 Mac H.264 / 启动台 / Dock；Mac 接收端看任何内容）和无光标（平板接实体鼠标看安卓应用）。安卓应用要的形状（`PointerIcon`）没有正规接口拿到。
+一块外屏上有四套箭头：安卓应用、启动台、Dock 是 xdesx 自画的细黑箭头（`CursorOverlay`，触控模式是圆头）；X 由 lorie 自己画，形状完整（竖线、手指、调整大小），大小跟 X 的 DPI（24·b·u·R/N）；Mac 是 xdesx 叠层画 Sill 给的形状（大小 Mac 点 × `pointScale`），锁屏时另一套自画箭头；接收端各用自己系统的指针。触控样式只在安卓应用上有。接收端有双光标（平板看 Mac H.264 / 启动台 / Dock；Mac 接收端看任何内容）和无光标（平板接实体鼠标看安卓应用）。安卓应用要的形状（`PointerIcon`）没有正规接口拿到。
 
 ## 2. 决定（用户 2026-11-15）
 
-1. **一个光标模型**：形状（位图或 XDesk 自己的矢量）+ 热点 + 样式（键鼠 / 触控）+ 大小（b·u）。所有画光标的地方都消费这个模型。
-2. **形状从哪来**：X 用 X 自己的（`CursorPtr` / XFixes）；Mac 用 Sill 的 kind 14；安卓应用、XDesk 自己的界面、Mac 锁屏和「内容要求隐藏」时用 XDesk 自己的一套。
-3. **触控样式套到哪里**：内容自己给了形状的（X 的竖线、Mac 的手指），键鼠和触控两种模式都照用；只有内容没给形状的地方（安卓应用、XDesk 的界面、Mac 锁屏、游戏或播放器隐藏光标时）才按模式换成键鼠箭头或触控圆头。圆头箭头 = 「XDesk 在指」，内容的形状 = 「内容在指」。
-4. **箭头长相**：统一成接近 Mac 的**黑箭头带白边**。XDesk 已是；X 那边是用户自己的光标主题，`xdesk` 不设（2026-11-19 定：只做外接屏需要的事，不改用户配置）；Mac 本来就是。
-5. **大小**：XDesk 自己的形状一律 24 dp × b·u（`Sizing.shell`）；Mac 锁屏箭头换成 XDesk 的同一个；X 的光标大小按 24·b·u（R/N 只是渲染倍数，大小要让它在屏上等于 24 dp·b·u；只设大小，不换主题）；Mac 内容形状保持「Mac 点 × pointScale」（这是内容自己的大小）。
-6. **隐藏**：内容说隐藏时显示 XDesk 箭头，停 2 秒藏（Mac 已是这样，推广到 X 的隐藏光标和安卓触控）；XDesk 的界面上不自动藏。
+1. **一个光标模型**：形状（位图或 xdesx 自己的矢量）+ 热点 + 样式（键鼠 / 触控）+ 大小（b·u）。所有画光标的地方都消费这个模型。
+2. **形状从哪来**：X 用 X 自己的（`CursorPtr` / XFixes）；Mac 用 Sill 的 kind 14；安卓应用、xdesx 自己的界面、Mac 锁屏和「内容要求隐藏」时用 xdesx 自己的一套。
+3. **触控样式套到哪里**：内容自己给了形状的（X 的竖线、Mac 的手指），键鼠和触控两种模式都照用；只有内容没给形状的地方（安卓应用、xdesx 的界面、Mac 锁屏、游戏或播放器隐藏光标时）才按模式换成键鼠箭头或触控圆头。圆头箭头 = 「xdesx 在指」，内容的形状 = 「内容在指」。
+4. **箭头长相**：统一成接近 Mac 的**黑箭头带白边**。xdesx 已是；X 那边是用户自己的光标主题，`xdesx` 不设（2026-11-19 定：只做外接屏需要的事，不改用户配置）；Mac 本来就是。
+5. **大小**：xdesx 自己的形状一律 24 dp × b·u（`Sizing.shell`）；Mac 锁屏箭头换成 xdesx 的同一个；X 的光标大小按 24·b·u（R/N 只是渲染倍数，大小要让它在屏上等于 24 dp·b·u；只设大小，不换主题）；Mac 内容形状保持「Mac 点 × pointScale」（这是内容自己的大小）。
+6. **隐藏**：内容说隐藏时显示 xdesx 箭头，停 2 秒藏（Mac 已是这样，推广到 X 的隐藏光标和安卓触控）；xdesx 的界面上不自动藏。
 7. **接收端**：手机只传形状和位置（`CURSOR_SHAPE` 16 / `CURSOR_POSITION` 17，加缓存 id），接收端本地画；本机系统指针只在这块屏没有任何光标来源时显示。
 
 ## 3. 分步
@@ -21,7 +21,7 @@
 1. **接收端的双光标和无光标**（真 bug，先做）：手机告诉接收端「画面里有没有光标」（细分 INPUT_MODE 或新消息）；平板看 Mac H.264 / 启动台 / Dock 时藏本机指针；平板实体鼠标 + 安卓内容时手机继续画箭头（区分「接收端实体鼠标」和「浏览器指针」）；Mac 接收端按同样规则藏本机指针。
    **已完成（2026-11-15）**：机制是 INPUT_MODE 加值 3 =「桌面内容，画面里有光标」（Mac H.264、启动台、Dock 驱动、X 相对移动），1 =「桌面内容，画面里没有」（X 绝对放置藏了 X 光标）；0/2 不变。手机 FEATURES 加 bit 3 宣告会发 3，旧接收器照旧。接收端（安卓接收器、Mac 接收器、网页）都在「画面里有光标」时藏本机指针、没有时显示，Mac 接收器在自己的栏和列表上不藏。安卓接收器（codecs bit 6+7）绝对放置安卓内容时手机不再藏自己的箭头，改为把箭头移到放置点（浏览器/电脑仍藏箭头、用自己的指针）。见 receiver/PROTOCOL.md FEATURES bit 3 和 INPUT_MODE。
 2. **共用光标模型**：把 `CursorOverlay` 的箭头抽成「位图 + 热点 + 样式」的公共模型；Mac 锁屏 / 空光标箭头换成它（含触控样式）；启动台、Dock 用触控样式时也跟着变（和车机触摸一起设计，CAR.md）。
-3. **X 对齐**（2026-11-15 起；2026-11-19 改为只设大小，且只做默认值）：xdesk **只设 X 光标的大小**，按 24 dp·b·u 折算（24·DPI/96 = 24 dp·b·u·R/N 个 X 像素，R/N 渲染后屏上是 24 dp·b·u）；**主题是用户自己的**，不设 `XCURSOR_THEME`，也不写 `Xcursor.theme`。大小只送给 xdesk 自己起的 X（用户 2026-11-15 定：自己另起的 XFCE 桌面不受影响）：X 资源库（`$RUN/*.Xresources`，xrdb 合并进 xdesk 这台 X 的 root 窗口，随 X 消失，不写 `~/.Xresources`）。**没有 `XCURSOR_SIZE` 环境变量**：环境变量在 libXcursor 里优先级最高，会盖掉用户在 XFCE 里设的值。X 刚起来、会话还没起时合并一次 `Xcursor.size`，作为默认值；之后 App 改 DPI 时，只有用户在 xfconf 的 xsettings 里没有 `/Gtk/CursorThemeSize`（读 `~/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml`，不调 xfconf-query）才重新合并，用户自己的大小永远不被覆盖。`Xft.dpi` 同理（用户有 `/Xft/DPI` 时不写）。不写 xfconf（`Gtk/CursorThemeSize`/`Gtk/CursorThemeName` 都不写）。
+3. **X 对齐**（2026-11-15 起；2026-11-19 改为只设大小，且只做默认值）：xdesx **只设 X 光标的大小**，按 24 dp·b·u 折算（24·DPI/96 = 24 dp·b·u·R/N 个 X 像素，R/N 渲染后屏上是 24 dp·b·u）；**主题是用户自己的**，不设 `XCURSOR_THEME`，也不写 `Xcursor.theme`。大小只送给 xdesx 自己起的 X（用户 2026-11-15 定：自己另起的 XFCE 桌面不受影响）：X 资源库（`$RUN/*.Xresources`，xrdb 合并进 xdesx 这台 X 的 root 窗口，随 X 消失，不写 `~/.Xresources`）。**没有 `XCURSOR_SIZE` 环境变量**：环境变量在 libXcursor 里优先级最高，会盖掉用户在 XFCE 里设的值。X 刚起来、会话还没起时合并一次 `Xcursor.size`，作为默认值；之后 App 改 DPI 时，只有用户在 xfconf 的 xsettings 里没有 `/Gtk/CursorThemeSize`（读 `~/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml`，不调 xfconf-query）才重新合并，用户自己的大小永远不被覆盖。`Xft.dpi` 同理（用户有 `/Xft/DPI` 时不写）。不写 xfconf（`Gtk/CursorThemeSize`/`Gtk/CursorThemeName` 都不写）。
 4. **接收端本地画形状**：手机侧取 X 的形状（XFixes 或 lorie 已有的 `CursorPtr` 共享内存）发 16/17；安卓接收器、Mac 接收端（Rust）、网页都画位图；加缓存 id，形状频繁变化时不重复发。
 5. **第二期**：多格舞台统一一个渲染器（DISPLAY.md §8），lorie 自画关掉。
 

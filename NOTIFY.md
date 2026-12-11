@@ -2,23 +2,23 @@
 
 状态：v1 已实现，随 0.6.0-beta.2 发布（2026-11-15）。优先级：0.6.0 之后的第一项。快捷键登记在 SHORTCUTS.md。
 
-> **2026-12-09（round 37）：** 本文写的实现是旧外壳（`XDeskActivity` 与 `ChooserView`/`Switchboard`/`SwitcherOverlay`/
+> **2026-12-09（round 37）：** 本文写的实现是旧外壳（`XdesxActivity` 与 `ChooserView`/`Switchboard`/`SwitcherOverlay`/
 > `Notify`/`MacMenus`/`ExternalDock`、设备页等）。它已经从树里删掉了（没有 manifest 入口，也没有别的东西引用），
 > 所以这些界面和按钮**现在没有实现**：本文是 1.0 的设计，不是对现有代码的描述。
 
 决定（用户 2026-11-15）：三种呼出方式都要；横幅默认打开，用户在设置里改；第一版只做手机的通知。
 
 实现与上面的出入（都要实测；v1 的决定）：
-- **车机**：车机屏上没有横幅、铃铛和推角（那块屏没有 XDesk 的外壳指针）；低电量提示进仪表盘的状态行（≤15% 且没在充电时电量变琥珀色，DashboardView）。车机上 Ctrl+Alt+N 不占键、什么也不做。
+- **车机**：车机屏上没有横幅、铃铛和推角（那块屏没有 xdesx 的外壳指针）；低电量提示进仪表盘的状态行（≤15% 且没在充电时电量变琥珀色，DashboardView）。车机上 Ctrl+Alt+N 不占键、什么也不做。
 - 面板开着时横幅收起：面板整个盖在右上角，横幅会被它挡住。
-- 键盘（↑↓ Enter Delete R Esc、回复框的文字）只在键鼠经 XDesk 窗口时有效（Linux、Mac 上）；安卓应用上键盘被注入服务拿走，面板用指针操作（推角、铃铛、点按都可以），Ctrl+Alt+N 同理（和 Ctrl+Alt+M、Q 一样）。
+- 键盘（↑↓ Enter Delete R Esc、回复框的文字）只在键鼠经 xdesx 窗口时有效（Linux、Mac 上）；安卓应用上键盘被注入服务拿走，面板用指针操作（推角、铃铛、点按都可以），Ctrl+Alt+N 同理（和 Ctrl+Alt+M、Q 一样）。
 - 放置的指针（接收器、浏览器）停在右上角 0.35 秒打开通知中心，和它停在底边打开 Dock 一样；推的指针按 EdgePush 规则。
 - 「投到接收端默认只显示应用名」实现为：用户从没在设置里选过横幅内容、且当前是无线接收端时默认只显示应用名；一旦选过就固定。
 - 面板里点一条 = 打开它并关上面板；每条右侧有 ▾ 展开全文和大图（动作、回复也在里面），R 只对选中的条目开回复。
 - 手机锁着、注入服务又不可用时，面板底部显示「请在手机上解锁」；解锁后要再点一次（v1 不自动接着打开）。
 - 点面板外面 = 关闭：面板底下铺一层极浅的全屏遮罩，点它关闭，指针离开面板 1 秒也关闭。
 - 勿扰：收到时记下 matchesInterruptionFilter，勿扰模式下匹配的通知仍可弹横幅，其余只进通知中心。功能区的「勿扰」方块在手机的任何勿扰模式下（仅优先、仅闹钟、完全静音）都算开；关掉时记住原来的模式，再打开回到那个模式（没记过就是「仅优先」）。没有勿扰权限时第一次先解释，之后每次点都直接打开系统的权限页。
-- 打开一条通知：发出它的 `contentIntent` 后，每 0.15 秒看一次应用是不是到了外屏，最多等 2 秒，然后按启动台的路径接着做一次；没有 `contentIntent` 或发不出去就马上走启动台的路径。应用没有启动页、开不到外屏，或动作按钮被应用拒绝时，外屏弹一条 XDesk 自己的横幅说明。
+- 打开一条通知：发出它的 `contentIntent` 后，每 0.15 秒看一次应用是不是到了外屏，最多等 2 秒，然后按启动台的路径接着做一次；没有 `contentIntent` 或发不出去就马上走启动台的路径。应用没有启动页、开不到外屏，或动作按钮被应用拒绝时，外屏弹一条 xdesx 自己的横幅说明。
 - 面板只在列表本身变了时重画（电量变化不重画），重画时展开的条目和选中的条目保持；面板窗口加不上时不留半个面板，下次还能打开。
 
 ## 1. 问题
@@ -29,9 +29,9 @@
 
 ## 2. 拿到通知
 
-- `NotificationListenerService`（「通知使用权」，系统设置 › 特殊权限）。公开接口，不要 root、不要无线调试。第一次用时 XDesk 说明为什么要它、点一下跳到系统的开关页；没给权限时一切照旧，设置里有一行说明。
+- `NotificationListenerService`（「通知使用权」，系统设置 › 特殊权限）。公开接口，不要 root、不要无线调试。第一次用时 xdesx 说明为什么要它、点一下跳到系统的开关页；没给权限时一切照旧，设置里有一行说明。
 - 收到：`onNotificationPosted / Removed / RankingUpdate`，每条有包名、标题、正文、大图标/小图标、时间、分组（group key）、是否持续（ongoing）、是否静默、渠道重要性、`contentIntent`、动作按钮（`Notification.Action`，含 `RemoteInput`）。
-- 不显示：持续通知（音乐、下载、前台服务、XDesk 自己的；来电 `CATEGORY_CALL` 除外）、渠道重要性 MIN/LOW 的静默通知（重要性未知或 UNSPECIFIED 不算静默）、组摘要 `FLAG_GROUP_SUMMARY`——只在组里有消息时让位，组里没有消息时摘要本身显示（有的应用只发摘要）。面板空着时说手机上另有几条没显示（不算 XDesk 自己的）。
+- 不显示：持续通知（音乐、下载、前台服务、xdesx 自己的；来电 `CATEGORY_CALL` 除外）、渠道重要性 MIN/LOW 的静默通知（重要性未知或 UNSPECIFIED 不算静默）、组摘要 `FLAG_GROUP_SUMMARY`——只在组里有消息时让位，组里没有消息时摘要本身显示（有的应用只发摘要）。面板空着时说手机上另有几条没显示（不算 xdesx 自己的）。
 - 正文：`EXTRA_TEXT`，空的时候依次取会话的最新一条（MessagingStyle，带发送人）、`EXTRA_BIG_TEXT`、收件箱样式的最后一行、`EXTRA_SUB_TEXT`；标题空的时候取会话标题。聊天应用常常不填 `EXTRA_TEXT`。
 - Android 15 起系统可能对普通监听者遮住通知里的验证码，这时外屏上看到的也是遮住的。
 - 跟随手机的勿扰：`getCurrentInterruptionFilter()` 和排序里的 `matchesInterruptionFilter()`；勿扰时不弹横幅，只进通知中心。
@@ -39,9 +39,9 @@
 
 ### 2.1 连接（2026-11-18，0.6.4）
 
-**有权限不等于连上了。** 系统要「绑定」XDesk 的监听服务，通知才进来。实测（15 Ultra，HyperOS 3）：XDesk 的进程一重启（装新版、被系统杀、重启手机），系统重新绑定时被小米的自启动管理拦下（`AutoStartManagerService: Reject service … NotifyService`，XDesk 的自启动 `MIUIOP(10008)` 是关的），之后一条通知都收不到，面板只说「没有通知」。这就是面板时有时无的原因。
+**有权限不等于连上了。** 系统要「绑定」xdesx 的监听服务，通知才进来。实测（15 Ultra，HyperOS 3）：xdesx 的进程一重启（装新版、被系统杀、重启手机），系统重新绑定时被小米的自启动管理拦下（`AutoStartManagerService: Reject service … NotifyService`，xdesx 的自启动 `MIUIOP(10008)` 是关的），之后一条通知都收不到，面板只说「没有通知」。这就是面板时有时无的原因。
 
-- 断开时（`onListenerDisconnected`）、XDesk 回到前台（`onResume`）、外屏出现、面板打开时，有权限没连上就调 `NotificationListenerService.requestRebind`（最多 5 秒一次）。实测它在这里不起作用：它只唤醒应用自己 `requestUnbind` 过的监听者，系统从没绑上的不管（日志里请求之后什么都没发生）。所以 3 秒后还没连上，XDesk 把自己的监听组件停用再启用一次（`setComponentEnabledSetting`，最多 30 秒一次），系统看到组件变了会重新绑定，这时 XDesk 正在前台运行。小米放不放行待 0.6.4-beta.2 实测；不放行就只能开自启动，面板会这样说。
+- 断开时（`onListenerDisconnected`）、xdesx 回到前台（`onResume`）、外屏出现、面板打开时，有权限没连上就调 `NotificationListenerService.requestRebind`（最多 5 秒一次）。实测它在这里不起作用：它只唤醒应用自己 `requestUnbind` 过的监听者，系统从没绑上的不管（日志里请求之后什么都没发生）。所以 3 秒后还没连上，xdesx 把自己的监听组件停用再启用一次（`setComponentEnabledSetting`，最多 30 秒一次），系统看到组件变了会重新绑定，这时 xdesx 正在前台运行。小米放不放行待 0.6.4-beta.2 实测；不放行就只能开自启动，面板会这样说。
 - 每次连上都**对账**：取 `getActiveNotifications()`，把通知中心变成和手机上一样——断开期间清掉的拿掉，新来的进来（算已读、不弹横幅），原来的保留已读状态。排序变化（`onNotificationRankingUpdate`）、一个应用改回显示时也对一次。
 - 没连上时面板顶上是统一的权限卡（PermitCard，2026-11-18）：小米上「需要打开「自启动」」，按钮「在手机上打开 ›」打开小米的自启动设置；别的手机是「需要打开「通知使用权」」，说明把开关关掉再打开一次。设置 › 通知顶上是同一张卡，下面还有一行「通知服务：已连接 / 没连上」。2026-11-18 用户开了自启动后，装 beta.2 时系统 0.2 秒内就绑上了；组件停用再启用在没开自启动时是否有用仍没测。
 - 权限检查用 `NotificationManager.isNotificationListenerAccessGranted`，失败时才读设置字符串。
@@ -52,8 +52,8 @@
 - 内容：应用图标 + 应用名 + 时间，标题（粗），正文两行省略。同一个应用连续来的合成一条（"3 条新消息"）。
 - 停留 5 秒后滑出；指针停在上面时不走，移开后 2 秒走。右上角的小 × 关掉横幅（通知留在通知中心）。
 - 点横幅 = 打开它（§5）；横幅上的动作按钮最多 2 个；有快捷回复的显示「回复」，点开就地输入框（键盘在外屏，Enter 发送，Esc 取消）。
-- 不抢输入：横幅出现时键鼠仍是内容的；只有指针移到横幅上、点它时才归横幅（和 Dock 一样，Linux/Mac 上由 XDesk 自己画箭头，安卓应用上用安卓的指针）。
-- 声音和震动仍在手机上（系统自己发）；XDesk 不额外出声。
+- 不抢输入：横幅出现时键鼠仍是内容的；只有指针移到横幅上、点它时才归横幅（和 Dock 一样，Linux/Mac 上由 xdesx 自己画箭头，安卓应用上用安卓的指针）。
+- 声音和震动仍在手机上（系统自己发）；xdesx 不额外出声。
 
 ## 4. 通知中心
 
@@ -71,14 +71,14 @@
 1. **停在右上角**（2026-11-17）：指针停在最角上 6 dp 的小方块里 0.5 秒（整个桌面 XFCE、Mac 上 0.8 秒，避开它们右上角自己的东西）就打开，不用推。
 2. **推右上角**：指针在外屏右上角（右边缘最上面 48 dp 以内，或上边缘最右面 48 dp 以内）继续往外推。用 `EdgePush` 同一套判断（持续 `DWELL_MS`、推够 `PUSH`、中间停顿不超过 `GAP_MS`），方向换成向右或向上；整个桌面（XFCE、Mac）上用 `DESKTOP_*` 的长推，避开它们自己右上角的东西（XFCE 面板、Mac 的菜单栏和控制中心）。停在角上、一下甩过去都不算。
 3. ~~铃铛~~：2026-11-17 去掉（用户：挡住应用右上角的按钮）。新通知有横幅提示，未读在侧边栏里看，右上角不留任何东西。
-4. **快捷键 Ctrl+Alt+N**：在 `Ownership` / `XDeskActivity.physicalKey` 里和 Ctrl+Alt+M、Ctrl+Alt+Q 一起截（按下时动作，松开吞掉）。
+4. **快捷键 Ctrl+Alt+N**：在 `Ownership` / `XdesxActivity.physicalKey` 里和 Ctrl+Alt+M、Ctrl+Alt+Q 一起截（按下时动作，松开吞掉）。
 5. 接收端：把手上加「通知」按钮（协议里一个新的 ANDROID 动作值，接收端要看 FEATURES 的新位才显示）——第二步再做。
 
 ## 5. 打开一条通知
 
 - 目标：对应的应用**开在外屏上**，像在启动台点它一样（成为外屏上的内容，键鼠归它）。
 - 做法（要实测，按顺序试）：
-  1. `contentIntent.send(context, 0, null, null, null, null, options)`，`options = ActivityOptions.makeBasic().setLaunchDisplayId(外屏)`。Android 14+ 后台启动限制：用户刚点了 XDesk 自己的窗口，XDesk 在前台/有可见窗口，应当允许；`setPendingIntentBackgroundActivityStartMode(MODE_BACKGROUND_ACTIVITY_START_ALLOWED)`。
+  1. `contentIntent.send(context, 0, null, null, null, null, options)`，`options = ActivityOptions.makeBasic().setLaunchDisplayId(外屏)`。Android 14+ 后台启动限制：用户刚点了 xdesx 自己的窗口，xdesx 在前台/有可见窗口，应当允许；`setPendingIntentBackgroundActivityStartMode(MODE_BACKGROUND_ACTIVITY_START_ALLOWED)`。
   2. 应用开到了手机屏（PendingIntent 忽略了显示器）：用注入服务把它的任务挪到外屏（AppSession 已有把应用放到外屏的路径），再让外屏的内容切到它。
   3. 没有 `contentIntent`：打开这个应用的启动页（启动台的路径）。
 - 打开前，外屏上原来的内容按平常的切换规则让位（成为「上一个」）。
@@ -90,7 +90,7 @@
 - **在外屏上显示通知**：开（默认）/ 关。关 = 不弹横幅，通知中心仍可手动打开。
 - **横幅里的内容**：全部（默认）/ 只显示应用名（「微信 · 新消息」）/ 不弹横幅。
 - **按应用**：列出最近发过通知的应用和所有改过设置的应用（设成「不显示」的应用在通知中心里没有了，也要找得到），每个可设「横幅 + 通知中心」/「只进通知中心」/「不显示」。
-- 投到 XDesk 接收端（投影机、会议室大屏）时可以单独设：默认「只显示应用名」。「只显示应用名」也管通知中心的列表：每行只有应用名和「新消息」，点 ▾ 才看全文（用户自己点的）。
+- 投到 xdesx 接收端（投影机、会议室大屏）时可以单独设：默认「只显示应用名」。「只显示应用名」也管通知中心的列表：每行只有应用名和「新消息」，点 ▾ 才看全文（用户自己点的）。
 - 内容只在内存里：不写盘、不记日志（日志只记包名和事件，不记标题正文）。
 
 ## 7. 实现
@@ -100,11 +100,11 @@
 - `NotifyBanner`、`NotifyPanel`、`NotifyBell`：外屏上的悬浮窗（`TYPE_APPLICATION_OVERLAY`，和 `ExternalDock` 同一种窗口和尺寸规则）；无线显示器上一样。
 - 指针：推角的检测和 Dock 共用 `EdgePush`（参数化方向）和 `DockPointer`（面板开着时 Linux/Mac 上指针归面板）。
 - 快捷回复：`RemoteInput.addResultsToIntent` + `action.actionIntent.send(...)`。
-- 权限缺失、XDesk 不在运行时：什么都不做（第一版不做常驻服务之外的唤醒）。
+- 权限缺失、xdesx 不在运行时：什么都不做（第一版不做常驻服务之外的唤醒）。
 
 ## 8. 以后（不在第一版）
 
-- Linux 的通知：`xdesk` 在 X 会话的 D-Bus 上提供 `org.freedesktop.Notifications`，转给 XDesk 的通知中心；XFCE 自己的 xfce4-notifyd 那时让位。
+- Linux 的通知：`xdesx` 在 X 会话的 D-Bus 上提供 `org.freedesktop.Notifications`，转给 xdesx 的通知中心；XFCE 自己的 xfce4-notifyd 那时让位。
 - Mac 的通知：Sill 的协议里没有，要 Sill 支持。
 - 接收端的「通知」按钮；Windows 设备接入后它的通知。
 - 通知历史（今天收到过的，清掉后也能找回）。
