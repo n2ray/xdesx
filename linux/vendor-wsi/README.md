@@ -41,6 +41,38 @@ Ubuntu ARM64 Chrome, ANGLE Vulkan, X11, identical launch flags, local [WebGL Aqu
 
 Both drivers were identified through Chrome and the live WebGL context. The vendor log recorded three successful DRI3/AHB imports and no GPU-process restart during the successful run. Pairs of XGetImage samples of the Aquarium client confirmed moving textured fish. [Turnip window sample](aquarium/turnip.png) · [Qualcomm window sample](aquarium/qualcomm.png). Camera and animation phases differ between captures.
 
+## A Vulkan game's first frame loses the device (round 105)
+
+Under the vendor driver a DXVK game (Townscaper, Steam 1291340, Unity 2020.3, D3D11 through DXVK 3.1) gets as far as
+loading its textures. Proton's log then shows the layer doing its job on the game's swapchain —
+
+```
+xdesx-ahb: create fmt=37 flags=196 usage=18 dri3=1
+xdesx-ahb: attach 2560x1600 depth=24 usage=18 api=1
+DD_PLACED unsupported host allocation chain sType=1000129003      (this is has_import()'s AHB import, once per image)
+xdesx-ahb: imported swapchain pixmap 2560x1600                    (four times, image count 4)
+```
+
+— and about seven seconds later `DxvkSubmissionQueue: Command submission failed: VK_ERROR_DEVICE_LOST`, after which
+every thread waits forever: `dxvk-frame`, `dxvk-submit`, `dxvk-queue` and the eight `dxvk-shader` threads are all in
+futex_wait with nothing left to wake them. The swapchain this time is the screen: four 2560x1600 AHardwareBuffers of
+16 MB each instead of a browser's. The same game ran under this driver at beta.42, and the installed bundle's layer,
+compute fix, placed layer and ICD are byte-identical to beta.42's (the tarball's hash is not: it is rebuilt at every
+beta, with the manifest's directory token substituted).
+
+Three things are ruled out and must not be re-tested. A present into a window with nothing on screen completes (300
+presents, round 103's `--unmapped` — the X server is not what stalls). Nothing in the guest spins after the loss: every
+thread is in poll/futex, so this is not a busy loop. And the driver itself reports the loss, which is kgsl's answer —
+not the X server's, not the loader's.
+
+What measures it next: `present-probe --size 2560x1600` (the same present without DXVK), the game at a smaller window
+(`-screen-width`), the game with the placed-memory layer dropped, the game with DXVK's pipeline compiler on one thread,
+and the game on Turnip — all five in round 105's `~/cbt/r105/desk.sh`, which also collects the pass/no-loss verdict,
+the shader rewrites the WSI layer made, and the phone's clock at the loss so kgsl's own logcat lines can be found.
+The placed layer now prints `blob_bits` on its device line and, under `XDESX_GPU_DIAGNOSTICS`, one `DD_PLACED blob`
+line per allocation it backs with an AHardwareBuffer instead of the driver's memory: which allocations the GPU is
+given that way is the first thing a device loss asks.
+
 ## beta.9 integration
 
 Linux settings select the driver for the next Ubuntu graphical session. The beta enables the Qualcomm choice on Xiaomi xuanyuan running Android 16 with KGSL and a readable vendor HAL. Only a selected graphical session receives the Android system mounts. The packaged guest libraries are unpacked on first use. Apps launched by the session inherit the vendor ICD and X11 WSI. The ARM64 build inputs are in build-runtime.sh. On images with the packaged Chrome Zink libraries, Chrome uses ANGLE/OpenGL and Zink over the selected Qualcomm Vulkan ICD. Other images use ANGLE/Vulkan. The vendor Chrome profile uses software video decode for this beta. Turnip retains the existing Chrome configuration. Use Ubuntu restart after saving work to apply a change immediately.
