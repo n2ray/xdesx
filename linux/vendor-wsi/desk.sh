@@ -329,7 +329,7 @@ run_game() {
     local step=$1 what=$2
     local start swap='' swap_size='' loss='' dead='' died='' clock_swap='' clock_loss='' pid=0 rss=0 rss_max=0 off=0 delta=''
     local painted='' painted_at='' best=0 best_at='' last_sample=0 samples=0
-    local devices versions mask_line enabled=''
+    local devices='' versions='' mask_line='' enabled=''
 
     rm -f "$proton_log"
     ( "$steam_launcher" -applaunch "$game_id" >"$out/applaunch-$step.txt" 2>&1 & )
