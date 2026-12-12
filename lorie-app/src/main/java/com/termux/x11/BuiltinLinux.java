@@ -1191,7 +1191,7 @@ final class BuiltinLinux {
                 cmd.add(path);
             }
             cmd.add("-k");
-            cmd.add("/usr/local/lib/xdesx-gpu");
+            cmd.add("/usr/local/lib/xdesk-gpu");   // xdesx-gpu-env's gpu_base: the two must name one directory
         }
         boolean userSession = "/usr/local/bin/xdesk-session".equals(script)
                 || "/usr/local/bin/xdesk-sshd".equals(script);

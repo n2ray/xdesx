@@ -350,8 +350,8 @@ if command -v bwrap >/dev/null; then
         unmet "d) bwrap --unshare-net: /proc/net/dev not there inside the sandbox"
     fi
     # -k GUEST: what a sandbox that pivots must still see - the GPU bundle on a vendor session.
-    if [ "$vendor_session" = 1 ] && [ -d /usr/local/lib/xdesx-gpu ]; then
-        if bwrap --dev-bind / / --unshare-pid /bin/sh -c 'test -e /usr/local/lib/xdesx-gpu' 2>/dev/null; then
+    if [ "$vendor_session" = 1 ] && [ -d /usr/local/lib/xdesk-gpu ]; then
+        if bwrap --dev-bind / / --unshare-pid /bin/sh -c 'test -e /usr/local/lib/xdesk-gpu' 2>/dev/null; then
             pass "d) the GPU bundle stays visible inside a bwrap sandbox (-k)"
         else
             fail "d) the GPU bundle is gone inside a bwrap sandbox: -k GUEST did not keep it"
