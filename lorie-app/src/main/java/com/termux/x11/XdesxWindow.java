@@ -78,23 +78,27 @@ final class XdesxWindow {
         return notificationReady() ? injector.openXdesxNotification(display,contentIntent) : OPEN_FAILED;
     }
     boolean fullscreen() { return nativeFullscreen; }
+    /** What the app's own display reports: the size the window is drawn at. */
+    private void drawnSize(int width,int height) {
+        try {
+            injector.resizeVirtualDisplay(display,width,height,dpi,reader.getSurface());
+            Log.i("Xdesx","app display "+display+" "+width+"x"+height);
+        } catch (RemoteException e) { Log.w("Xdesx","app display size",e); }
+    }
     synchronized boolean toggle(int external,android.graphics.Bitmap cursor,int hotspot,int width,int height) throws RemoteException {
         if (stopped || display<0) return false;
         boolean enter=!nativeFullscreen;
-        // GFN queries the display associated with its original UI process again
-        // after migration when choosing the streaming profile for a new game.
-        boolean syncGameMode=!hdmiFirst && component.startsWith("com.nvidia.geforcenow/") && reader!=null;
+        // An app asks the display it was started on how big it is - to lay out, and for a stream to pick its
+        // resolution - long after the start, so while the app is drawn fullscreen on another display its own says
+        // the size it is drawn at, and the window's again on the way back.
+        boolean syncSize=!hdmiFirst && reader!=null;
         boolean didMove=false;
         try {
             if (enter && !mac()) {
                 densityTarget=external;
                 HdmiScale.enter(context,injector,external,fullscreenDpi()); // a no-op on the phone desktop's virtual display
             }
-            if (syncGameMode) {
-                int sourceWidth=enter?width:reader.getWidth(), sourceHeight=enter?height:reader.getHeight();
-                injector.resizeVirtualDisplay(display,sourceWidth,sourceHeight,dpi,reader.getSurface());
-                Log.i("Xdesx","GFN source mode "+display+" "+sourceWidth+"x"+sourceHeight+" enter="+enter);
-            }
+            if (syncSize) drawnSize(enter?width:reader.getWidth(),enter?height:reader.getHeight());
             boolean launch=enter && hdmiFirst && !mac();
             int moved=launch?injector.startXdesxFullscreen(display,external,component,cursor,hotspot,width,height):
                     injector.moveXdesxTask(display,external,component.split("/",2)[0],task,enter,cursor,hotspot,width,height);
@@ -113,17 +117,14 @@ final class XdesxWindow {
             Log.i("Xdesx","task "+task+" "+display+" <-> "+external+" fullscreen="+enter);
             return true;
         } finally {
-            try {
-                if (syncGameMode && !didMove)
-                    injector.resizeVirtualDisplay(display,enter?reader.getWidth():width,enter?reader.getHeight():height,dpi,reader.getSurface());
-            } finally {
-                if (enter!=didMove) restoreDensity();
-            }
+            if (syncSize && !didMove) drawnSize(enter?reader.getWidth():width,enter?reader.getHeight():height); // what is drawn again
+            if (enter!=didMove) restoreDensity();
         }
     }
     synchronized void outputRemoved(int removed) {
         if (!nativeFullscreen) return;
         boolean restored=false;
+        drawnSize(reader.getWidth(),reader.getHeight()); // the task returns to a window
         try { restored=injector.recoverDetachedFullscreen(display,removed); }
         catch (RemoteException e) { Log.w("Xdesx","return detached fullscreen task",e); }
         nativeFullscreen=false;
