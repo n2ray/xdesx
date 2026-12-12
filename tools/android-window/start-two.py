@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import time
 
-PACKAGE = "io.github.n2ray.xdesk.x11"
+PACKAGE = "io.github.n2ray.xdesx"
 FILES = "/sdcard/Android/data/" + PACKAGE + "/files/"
 HERE = Path(__file__).resolve().parent
 

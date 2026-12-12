@@ -30,7 +30,7 @@ public final class ChromeFrames {
         Context shell = system.createPackageContext("com.android.shell", 0);
         DisplayManager manager = DisplayManager.class.getDeclaredConstructor(Context.class).newInstance(shell);
         // app_process runs as shell; use the same provider API as "adb shell content".
-        String authority = "io.github.n2ray.xdesk.x11.androidframe";
+        String authority = "io.github.n2ray.xdesx.androidframe";
         Object am = Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
         Class<?> iam = Class.forName("android.app.IActivityManager");
         IBinder token = new Binder();

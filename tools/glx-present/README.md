@@ -28,7 +28,7 @@ The **GLX shared presentation prototype** workflow builds both unsigned componen
 
    ```sh
    adb push signed.apk /data/local/tmp/xdesk-glx-signed.apk
-   adb shell pm install-create -r -p io.github.n2ray.xdesk.x11
+   adb shell pm install-create -r -p io.github.n2ray.xdesx
    # Use the session ID printed by install-create
    adb shell pm install-write SESSION xdesk_glx_diag /data/local/tmp/xdesk-glx-signed.apk
    adb shell pm install-commit SESSION
@@ -36,8 +36,8 @@ The **GLX shared presentation prototype** workflow builds both unsigned componen
    ```
 
 3. Run `tools/glx-present/build-guest.sh OUT` on the arm64 builder and copy both output libraries into a private test directory inside Ubuntu. With the desktop running, run `python3 run-guest.py /path/to/test-directory` as the desktop user with its usual DISPLAY, X authority and GPU environment. The launcher scopes the diagnostic driver to four disposable glxgears processes.
-4. From the host run `adb shell am start -W --display 0 -n io.github.n2ray.xdesk.x11/android.app.NativeActivity`. Capture fresh logcat for the Activity PID with the tag `Damage3D`. A successful run ends with `PASS GLX` in Ubuntu and `PASS` in the Android log. Verify all the `KOPPER_PIXELS` lines and sample the displayed image. Each `tick` contains the phase/sequence, latch time and actual present-fence timestamp in nanoseconds.
-5. To remove the split use a new `pm install-create -r -p io.github.n2ray.xdesk.x11` session, then `pm install-remove SESSION xdesk_glx_diag` and `pm install-commit SESSION`. Verify `pm path` and the original base hash, and remove the private guest test directory.
+4. From the host run `adb shell am start -W --display 0 -n io.github.n2ray.xdesx/android.app.NativeActivity`. Capture fresh logcat for the Activity PID with the tag `Damage3D`. A successful run ends with `PASS GLX` in Ubuntu and `PASS` in the Android log. Verify all the `KOPPER_PIXELS` lines and sample the displayed image. Each `tick` contains the phase/sequence, latch time and actual present-fence timestamp in nanoseconds.
+5. To remove the split use a new `pm install-create -r -p io.github.n2ray.xdesx` session, then `pm install-remove SESSION xdesk_glx_diag` and `pm install-commit SESSION`. Verify `pm path` and the original base hash, and remove the private guest test directory.
 
 ## Integration scope
 
