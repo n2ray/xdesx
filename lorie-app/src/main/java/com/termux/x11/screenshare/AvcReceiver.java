@@ -12,7 +12,8 @@ import javax.crypto.spec.*;
 import static com.termux.x11.screenshare.DirectSession.*;
 
 final class AvcReceiver {
-    interface Sink {void frame(byte[] data,long ns,int flags,long dueNs)throws Exception;}
+    /** Consume the first size bytes before returning. HEVC reuses the array for the next picture. */
+    interface Sink {void frame(byte[] data,int size,long ns,int flags,long dueNs)throws Exception;}
     private SrtpStream stream;
     private final MediaClock clock;
     private MediaClock.Reports reports;
@@ -226,7 +227,7 @@ final class AvcReceiver {
             if (!complete) { lost++; wantKeyframe = true; return; }
             if (h.key) { keyframeReceived(); idrs++; wantKeyframe = false; }
             if (h.slice && !wantKeyframe) {
-                sink.frame(Arrays.copyOf(h.bytes(), h.size()), firstNs, h.key ? 1 : 0,
+                sink.frame(h.bytes(), h.size(), firstNs, h.key ? 1 : 0,
                         clock.presentAt(mediaSsrc, (int) stamp, System.nanoTime()));
                 frames++;
                 epochFrames++;
@@ -262,7 +263,7 @@ final class AvcReceiver {
                 if(sps.length<=512) Log.d("XdesxFrame","avcSps="+android.util.Base64.encodeToString(sps,android.util.Base64.NO_WRAP));
             }
             if(idr)data=cat(b(0,0,0,1),sps,b(0,0,0,1),pps,data);
-            sink.frame(data,firstNs,idr?1:0,clock.presentAt(mediaSsrc,(int)stamp,System.nanoTime()));frames++;epochFrames++;
+            sink.frame(data,data.length,firstNs,idr?1:0,clock.presentAt(mediaSsrc,(int)stamp,System.nanoTime()));frames++;epochFrames++;
         }
     }
     static final class Incoming {

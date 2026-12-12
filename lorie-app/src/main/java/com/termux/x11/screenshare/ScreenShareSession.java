@@ -470,7 +470,7 @@ public final class ScreenShareSession {
     }
 
     /** One access unit from the Mac: to the decoder if a screen shows the picture and it has had its IDR. */
-    private void frame(byte[] data, long ns, int flags, long dueNs) {
+    private void frame(byte[] data, int size, long ns, int flags, long dueNs) {
         MediaCodec c;
         synchronized (this) {
             c = codec;
@@ -492,9 +492,9 @@ public final class ScreenShareSession {
             if (idx < 0) return;
             ByteBuffer buf = c.getInputBuffer(idx);
             buf.clear();
-            buf.put(data);
+            buf.put(data, 0, size);
             long queue=traceFrames ? System.nanoTime() : 0;
-            c.queueInputBuffer(idx, 0, data.length, ns / 1000, flags);
+            c.queueInputBuffer(idx, 0, size, ns / 1000, flags);
             if (traceFrames) {
                 long queued=System.nanoTime();
                 Log.d(TRACE_TAG,"in id="+System.identityHashCode(c)+" pts="+(ns/1000)+

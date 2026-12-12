@@ -23,7 +23,7 @@ public final class FrameAssemblyCheck {
             {0,0,0,1,65,4}
         };
         List<byte[]> out = new ArrayList<>();
-        AvcReceiver.Sink sink = (data, ns, flags, due) -> out.add(data);
+        AvcReceiver.Sink sink = (data, size, ns, flags, due) -> out.add(Arrays.copyOf(data, size));
         receiver.parts.put(2L, new byte[]{124,69,9});
         receiver.parts.put(0L, new byte[]{24,0,2,103,11,0,2,104,22});
         receiver.parts.put(1L, new byte[]{124,(byte)133,7,8});
@@ -43,7 +43,11 @@ public final class FrameAssemblyCheck {
         receiver.hevc = new HevcPicture();
         List<byte[]> out = new ArrayList<>();
         List<Integer> flags = new ArrayList<>();
-        AvcReceiver.Sink sink = (data, ns, f, due) -> { out.add(data); flags.add(f); };
+        AvcReceiver.Sink sink = (data, size, ns, f, due) -> {
+            if (data != receiver.hevc.bytes()) throw new AssertionError("HEVC copied before submission");
+            out.add(Arrays.copyOf(data, size));
+            flags.add(f);
+        };
         // A P slice before any keyframe: not sent (the decoder starts at an IDR)
         receiver.wantKeyframe = true;
         receiver.parts.put(0L, new byte[]{2,1,0,3});

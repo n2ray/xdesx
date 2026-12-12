@@ -20,7 +20,7 @@ public final class DetachCheck {
         byte[] key = new byte[46];
         for (int i = 0; i < 46; i++) key[i] = (byte)(i * 13 + 5);
         byte[] payload = new byte[100];
-        AvcReceiver.Sink sink = (data, ns, flags, due) -> { };
+        AvcReceiver.Sink sink = (data, size, ns, flags, due) -> { };
 
         // Nothing arrived at all: the Mac sent no media, which is what beta.43 looked like
         AvcReceiver silent = new AvcReceiver(key, new MediaClock());
