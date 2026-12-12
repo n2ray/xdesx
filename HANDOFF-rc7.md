@@ -3,8 +3,8 @@
 **负责人确认继续按 RC 迭代，1.0 没有时间压力。建议评审合入后构建 rc.8。** 优先验证验收工具的设备选择、首装失败重试和剪贴板并发。已获授权在 rc.7 真机测试 GPU，未安装软件、写游戏目录、改密钥、推送、触发 CI 或发布。负责人已明确跨端图片不列入 1.0。
 
 - 工作区 /Volumes/T2/Projects/xdesx-wt/audit-rc7，分支 `audit/rc7`，基线 `eb1273d9a614d6d871475505959d085906f0118a`。
-- 最后一个代码提交 `2de958891206de31fbd1349ea01e3e4a3f59bcd3`。其后仅提交本文件。含文档的交接 SHA 用 `git rev-parse audit/rc7` 读取，文档不能嵌入自身提交哈希。评审用 `git log --reverse --oneline eb1273d9..audit/rc7`。
-- 表中每行对应一个修复提交，另有实验和范围调整各一项，列于表后。位置均基于 eb1273d9。A 为 `lorie-app/src/main/assets/linux`，J 为 `lorie-app/src/main/java/com/termux/x11`，C 为 `lorie/src/main/cpp/lorie`，V 为 `lorie/src/main/java/com/termux/x11`，T 为 `linux/check`。置信度指代码路径，手机结果另验。
+- 最后一个代码提交 `859cbe0b861b0a302e37761472eefa7395162b25`。其后仅提交本文件。含文档的交接 SHA 用 `git rev-parse audit/rc7` 读取，文档不能嵌入自身提交哈希。评审用 `git log --reverse --oneline eb1273d9..audit/rc7`。
+- 表中每行对应一个修复提交，另有实验和范围调整各一项，列于表后。位置均基于 eb1273d9。A 为 `lorie-app/src/main/assets/linux`，J 为 `lorie-app/src/main/java/com/termux/x11`，C 为 `lorie/src/main/cpp/lorie`，V 为 `lorie/src/main/java/com/termux/x11`，T 为 `linux/check`，R 为 J 下的 `screenshare`。置信度指代码路径，手机结果另验。
 
 ## 问题与修复提交
 
@@ -25,6 +25,13 @@
 |应在 1.0 前修|J/XdesxRuntime.java:163–171,266,280,375,428|重启交错时旧监控可请求停止新 Linux 会话，菜单还会沿用上一轮索引|桌面退出或错开应用|4303003d 串行后台启动，旧令牌不能再触发停止，每轮独立菜单。连续启停并改变应用列表，核实单一会话和菜单目标|确定|
 |应在 1.0 前修|J/XdesxRuntime.java:428–431|面板客户端读超时或断连的异常传到会话关闭逻辑|整个桌面退出|e7cbb101 隔离单次请求 I/O 异常，限制为 9216 字符。真机复测超时后下一条通知可用|确定|
 |应在 1.0 前修|T/display-check.sh:86，linux/hwvideo/phone-check.sh:43,95,283|按公共前缀清理会误杀并行检查，命令替换还丢失进程组记录|验收中断或残留|bf532c8d 只清理自身后台进程组。Lima 双实例模拟中断和忽略 TERM，真机检查后无测试 Chrome 残留|确定|
+|应在 1.0 前修|R/ScreenShareSession.java:244–245,351,413|换 Surface 时 attach 持锁等旧输出线程，同一线程又在等锁|界面停顿 300 ms|03a184c4 用 volatile codec 判定退出，出队后复核归属。JVM 模拟 3 次从 300–307 ms 降至 15–16 ms|确定|
+|应在 1.0 前修|R/AvcReceiver.java:83–92,136,292|前一处乱序的计时沿用到后一处，两个均在 12 ms 内的缺口被误判丢包|丢帧及额外关键帧请求|6a2f3853 只按仍在等待的最早分包计时。保留 12 ms、96 包上限，覆盖真丢包与连续乱序|确定|
+|应在 1.0 前修|R/ScreenShareSession.java:495–502|输入缓冲区超时静默丢帧，容量不足时已取出的槽未归还|后续依赖帧可能花屏或冻结|b614e59b 归还不可用的槽，记录丢帧并按现有限频请求关键帧。模拟跳过依赖帧直到恢复|确定|
+|应在 1.0 前修|R/AvcReceiver.java:236–265|H.264 片段不完整仍可发送部分画面，没有 SPS/PPS 也结束恢复|回退 H.264 后画面异常|9fa6dff3 检查整帧和参数集，覆盖分片丢头尾、截断聚合及分片间元数据|确定|
+|应在 1.0 前修|R/ScreenShareSession.java:203–211,784，R/DirectSession.java:134–159|连接尚未完成就断开，旧握手或等待仍占用媒体端口|立即重连失败，Mac 虚拟屏可能延迟恢复|6880eafe 允许取消建连中的套接字和启动等待。回环测试覆盖唤醒、控制和等待，实机复测取消后立即重连|确定|
+|可以 1.0 后修|R/AvcReceiver.java:229，R/ScreenShareSession.java:498–501|HEVC 整帧转入解码器前额外复制一次|逐帧分配和复制|446509e5 同步传有效长度与复用数组，回放 180 帧逐帧像素一致|确定|
+|可以 1.0 后修|R/AvcReceiver.java:56–74,300–302|HEVC 无帧报 AVC，DETACH 缺少队列和解码丢帧数|诊断误导|859cbe0b 区分编码及无包情况，补连接累计计数。只记录数值|确定|
 |可以 1.0 后修|J/XdesxRuntime.java:173–205,263–268|每个应用都重新枚举图标目录|应用多时启动开销增加|36ae191e 每轮只枚举一次。模拟 200 个应用共 1001 个文件，保留 601、移除 400|确定|
 |可以 1.0 后修|J/XdesxRuntime.java:147–156，J/ProcessTable.java:24|监控每秒遍历整个进程表|后台重复 I/O 和分配|2de95889 稳态复核两个 PID，身份或父子关系变化时重新发现。模拟 200 个进程的 stat 调用降至 2 次，未测真机功耗|确定|
 |可以 1.0 后修|linux/vendor-wsi/window-system-integration.patch:226–240|AHB 渲染 fence 等待失败仍返回成功|丢失错误，提交端可能继续使用异常交换链|9e55bbdd 保留 X fence 唤醒，并向现有交换链错误路径传递结果。vendor 实测持续呈现及销毁重建，失败分支需受控注错|确定|
@@ -111,6 +118,16 @@ rc.7 APK，Adreno 830，Chrome 159，同一 1080p60 H.264 视频。临时配置�
 另用新建和复用的同一配置各测一次。相对 BEGIN_PLAY，首次 AHB 注册日志到达为 +24/+25 ms，首次查找命中 +91/+98 ms，页面报告首次回调 +102.8/+110.5 ms，约一秒掉 12/8 帧。日志到达时间不能直接当作 GPU 耗时。下一步用同一时钟记录 MediaCodec 配置、启动、首个输入输出和前几次 AHB 导入，并在 Turnip 复测。未更改默认解码路径。
 
 本机归档 `build/audit/rc7-startup-results.tar.gz`，SHA256 `f44b05e36f84785f0f6aee906b70d53ff9e0ff511e967414296384af9a9d79d1`。本轮 Android 修复通过 standalone release Java 编译（跳过 runtime 打包），生命周期 415+29 项通过。另抽取实际代码做 JVM 测试，覆盖过期关闭、消息边界和进程被替换等情况。手机仍为 rc.7，以上 Java 改动需在新 APK 上复验。
+
+## macOS 自带高性能屏幕共享，2026-12-12
+
+仅评估共享桌面。负责人在本机和手机 rc.7 手动连接拖窗。未录屏，Sill 不在这条链路内。以下基线来自 XdesxScreenShare 标签，未安装新 APK。
+
+- 22:01:18.836 开始。第一次登录后收到了类型 20 而非预期的初始画面更新，22:01:23.926 开始重试。第二次 22:01:34.935 完成登录，22:01:35.172 收到初始矩形，22:01:40.175 完成媒体配置。连接共 21.339 秒，首帧 23.191 秒。此前另一轮曾无画面回退 H.264，不能据此认定 HEVC 硬件失败。
+- 2828×1200，c2.qti.hevc.decoder，协商配置中标示 60 Mbit/s。首个视频 RTP 到回调约 47 ms，首个完整关键帧到回调约 33 ms，包含排队等时间。22:02:21.972 摘下画面时视频 37329 包均认证通过，收到 50409297 字节，1955 个组装帧。按首包至摘下约 40 秒折算 10.1 Mbit/s、48.9 组装帧/秒。不能当作拖窗瞬时帧率或实际呈现帧率。
+- 22:01:49.152 报序号缺口 451，随即要求关键帧。缺口来源未知，不能直接归为网络丢包，也不能归因于已修复的连续乱序。下一版本比对 DETACH 中 gaps、reordered、queue_drops、decoder_drops。先看首次握手类型 20 的稳定复现和阶段耗时，保留未知消息的拒绝处理。未缩短用于等候 Mac 媒体端点的 5 秒延时，未改协商档位或解码器运行频率。
+- 7 组 `sh lorie-app/src/test/screenshare/run.sh` 和 release Java 编译通过。独立合成测试用 VideoToolbox 编码 2560×1440 HEVC Main 60 fps，目标 25 Mbit/s，180 帧拆为 8025 包。在 JVM 里经测试 SRTP、序号回绕、每帧两次乱序和生产组帧代码，最后由 FFmpeg 解码。刻意每帧重复同一故障，b614e59b 报 180 个假缺口，6a2f3853 后 360 次重排、零缺口、180 帧逐帧像素校验匹配。测试不覆盖实际网络和 Android MediaCodec。下一 APK 复测冷连、连接中取消重连、窗口改尺寸、拖动及静止后恢复，分别记录 LAN 与远程链路。
+- 本机证据 `build/audit/rc7-mac-native.tar.gz`，SHA256 `e3919206ddc9548f9e666c70692f942e1dae9f60011333d7e6e1c93c8b57eb5c`。含合成码流、回放程序、测试输出、过滤后的共享日志。临时脚本依赖审计工作目录的路径变量。
 
 ## rc.8 真机验收
 
