@@ -115,35 +115,42 @@ fi
 
 # ---- 1) the installed system is coherent ----------------------------------------------------------------------
 echo
-echo "1) the installed system"
-ensure_app || { echo "the app did not answer cmd=status (docs/LIFECYCLE.md: the debug hooks)" >&2; exit 2; }
-installed=$(f "$s" installed)
-core=$(f "$s" core)
-bad=$(f "$s" dpkg_bad)
-journal=$(f "$s" dpkg_journal)
-echo "     core=$core pkgs=$(f "$s" pkgs) dpkg_bad=$bad journal=$journal mesa=$(f "$s" mesa) gpu=$(f "$s" gpu) home=$(f "$s" home)" | evidence
-if [ "$installed" != 1 ]; then
-    note "1) nothing installed (run with --fresh to install one)"
-else
-    if [ "$bad" = 0 ] && [ "$journal" = 0 ]; then
-        pass "1) dpkg is coherent: no half-configured package, no journal left (dpkg --audit would be empty)"
+check_system() {
+    local installed core bad journal
+    installed=$(f "$s" installed)
+    core=$(f "$s" core)
+    bad=$(f "$s" dpkg_bad)
+    journal=$(f "$s" dpkg_journal)
+    echo "     core=$core pkgs=$(f "$s" pkgs) dpkg_bad=$bad journal=$journal mesa=$(f "$s" mesa) gpu=$(f "$s" gpu) home=$(f "$s" home)" | evidence
+    if [ "$installed" != 1 ]; then
+        note "1) nothing installed (run with --fresh to install one)"
     else
-        fail "1) dpkg is not coherent: $bad package(s) not install-ok, $journal journal file(s) in /var/lib/dpkg/updates"
-        note "1) the next start runs xdesk-repair; if it stays dirty: cmd=repair, then read files/logs/update.log"
+        if [ "$bad" = 0 ] && [ "$journal" = 0 ]; then
+            pass "1) dpkg is coherent: no half-configured package, no journal left (dpkg --audit would be empty)"
+        else
+            fail "1) dpkg is not coherent: $bad package(s) not install-ok, $journal journal file(s) in /var/lib/dpkg/updates"
+            note "1) the next start runs xdesk-repair; if it stays dirty: cmd=repair, then read files/logs/update.log"
+        fi
+        if [ -n "$core" ] && [ "$core" != "-" ] && [ "$core" -ge "$need_version" ] 2>/dev/null; then
+            pass "1) xdesk-core $core is at or above the $need_version this app needs"
+        else
+            fail "1) xdesk-core is ${core:-missing}, this app needs $need_version (a desktop without its side of the system)"
+        fi
+        case $(f "$s" mesa) in
+            pinned) pass "1) exactly one Mesa, recorded in /var/lib/xdesk/gpu, and Ubuntu's pinned (/etc/apt/preferences.d/xdesk-mesa)" ;;
+            *) fail "1) /etc/apt/preferences.d/xdesk-mesa is missing: Ubuntu's Mesa is free to overwrite the pinned driver" ;;
+        esac
+        case $(f "$s" gpu) in
+            ""|-) fail "1) no GPU driver recorded: xdesk-gpu has not run" ;;
+            *) pass "1) the driver in use is recorded: $(f "$s" gpu)" ;;
+        esac
     fi
-    if [ -n "$core" ] && [ "$core" != "-" ] && [ "$core" -ge "$need_version" ] 2>/dev/null; then
-        pass "1) xdesk-core $core is at or above the $need_version this app needs"
-    else
-        fail "1) xdesk-core is ${core:-missing}, this app needs $need_version (a desktop without its side of the system)"
-    fi
-    case $(f "$s" mesa) in
-        pinned) pass "1) exactly one Mesa, recorded in /var/lib/xdesk/gpu, and Ubuntu's pinned (/etc/apt/preferences.d/xdesk-mesa)" ;;
-        *) fail "1) /etc/apt/preferences.d/xdesk-mesa is missing: Ubuntu's Mesa is free to overwrite the pinned driver" ;;
-    esac
-    case $(f "$s" gpu) in
-        -) fail "1) no GPU driver recorded: xdesk-gpu has not run" ;;
-        *) pass "1) the driver in use is recorded: $(f "$s" gpu)" ;;
-    esac
+}
+
+if [ "$fresh" = 0 ]; then
+    echo "1) the installed system"
+    ensure_app || { echo "the app did not answer cmd=status (docs/LIFECYCLE.md: the debug hooks)" >&2; exit 2; }
+    check_system
 fi
 
 # ---- 2) a fresh install, unattended, to a running desktop -----------------------------------------------------
@@ -156,13 +163,17 @@ if [ "$fresh" = 1 ]; then
     [ -r "$apk" ] || { fail "2) no APK: set APK=/path/to/xdesx.apk"; }
     if [ -r "$apk" ]; then
         echo "     $apk" | evidence
-        shell pm uninstall "$pkg" >/dev/null 2>&1
+        if shell pm path "$pkg" | grep -q '^package:' && ! shell pm uninstall "$pkg" | grep -q '^Success'; then
+            fail "2) uninstall failed, cannot establish a clean baseline"
+            exit 1
+        fi
         sleep 2
-        out=$(adbx install -r -g "$apk" 2>&1) || true
+        out=$(adbx install -g "$apk" 2>&1) || true
         if echo "$out" | grep -q Success; then
             pass "2) pm install: Success"
         else
             fail "2) pm install failed: $(echo "$out" | tail -2)"
+            exit 1
         fi
         # A freshly installed app runs nothing: the receiver only exists once the app has started
         sleep 2
@@ -171,10 +182,21 @@ if [ "$fresh" = 1 ]; then
         SECONDS=0
         cmd install
         ok=""
+        grace=0
         while [ $SECONDS -lt "$timeout_s" ]; do
             s=$(status) || { sleep 5; continue; }
             st=$(f "$s" state)
-            if [ "$st" = RUNNING ] && [ "$(f "$s" installed)" = 1 ]; then ok=$SECONDS; break; fi
+            if [ "$st" = RUNNING ] && [ "$(f "$s" installed)" = 1 ]; then
+                # The desktop shell can precede its panel and the GPU status record.
+                gpu=$(f "$s" gpu)
+                if [ "$grace" -lt 6 ] && { [ "$(f "$s" desktop)" != 1 ] || [ -z "$gpu" ] || [ "$gpu" = - ]; }; then
+                    grace=$((grace + 1))
+                    sleep 5
+                    continue
+                fi
+                ok=$SECONDS
+                break
+            fi
             if [ "$st" = NOT_INSTALLED ] && [ "$(f "$s" error)" != - ]; then
                 fail "2) the install refused: $(f "$s" error)"
                 xlog 6 | grep -i "ERROR" | evidence
@@ -184,10 +206,18 @@ if [ "$fresh" = 1 ]; then
         done
         if [ -n "$ok" ]; then
             pass "2) installed and RUNNING in ${ok}s (≤ ${timeout_s}s), no tap, no setting"
-            s=$(status)
-            [ "$(f "$s" desktop)" = 1 ] && pass "2) the whole desktop runs (xfce4-panel)"
-            [ "$(f "$s" dpkg_bad)" = 0 ] && pass "2) dpkg is clean after the install"
-            case $(f "$s" gpu) in -) note "2) no GPU driver recorded yet (xdesk-gpu runs on the first start)" ;; esac
+            if [ "$(f "$s" desktop)" = 1 ]; then
+                pass "2) the whole desktop runs (xfce4-panel)"
+            else
+                fail "2) RUNNING without a desktop panel"
+            fi
+            check_system
+            space=$(xlog 200 | grep 'install: needs' | tail -1)
+            case "$space" in
+                *", 0 MB free"|*", free space unknown") fail "2) no usable disk preflight: $space" ;;
+                "") note "2) missing install space log" ;;
+                *) pass "2) $space" ;;
+            esac
         elif [ -z "${ok:-}" ]; then
             fail "2) no running desktop ${timeout_s}s after the install"
             xlog 25 | evidence
