@@ -82,12 +82,12 @@ final class TermuxCommand {
     /**
      * A session's start script (~/.config/xdesk/sessions/NAME.sh, CLI.md §5) in an editor, in a Termux terminal the
      * user sees: $EDITOR when the shell has one, else nano, else vi. The name is checked before it goes into the
-     * command; a file that does not exist is not created (xdesx setup writes it).
+     * command; a file that does not exist is not created (xdesk setup writes it).
      */
     static boolean editSession(Context c, String name) {
         if (name == null || !name.matches("[A-Za-z0-9._+-]+")) return false;
         String f = "$HOME/.config/xdesk/sessions/" + name + ".sh";
-        String script = "f=" + f + "; if [ ! -e \"$f\" ]; then echo \"No $f: run xdesx setup first\"; read -r _; exit 1; fi; "
+        String script = "f=" + f + "; if [ ! -e \"$f\" ]; then echo \"No $f: run xdesk setup first\"; read -r _; exit 1; fi; "
                 + "e=${EDITOR:-}; if [ -z \"$e\" ]; then if command -v nano >/dev/null; then e=nano; else e=vi; fi; fi; "
                 + "exec $e \"$f\"";
         Intent i = new Intent("com.termux.RUN_COMMAND");

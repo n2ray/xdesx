@@ -17,7 +17,7 @@
 
 用户同日的第二个决定（v2，取代 v1 里"连接 Linux 设备"的做法）：
 - **Mac 是远程的**：要先连上、解锁，才知道它有什么应用。这部分不变。
-- **Termux 环境是本地的**：Termux 本身是一个设备，`xdesx` 命令知道的每个 proot / chroot 环境各是一个设备，各有自己的标签、搜索和应用列表。它们"通过 xdesx 命令使用"，没有连接这一步：**没有连接/断开**，应用列表一直显示（X 在不在跑都一样）。
+- **Termux 环境是本地的**：Termux 本身是一个设备，`xdesk` 命令知道的每个 proot / chroot 环境各是一个设备，各有自己的标签、搜索和应用列表。它们"通过 xdesk 命令使用"，没有连接这一步：**没有连接/断开**，应用列表一直显示（X 在不在跑都一样）。
 - **点应用永远不会带出 XFCE 桌面**：没有 X 就自动起轻量 X（`NAME+apps`）再打开应用，应用无边框、正好铺满外接屏；X 已经在跑（只有应用，或者任何环境的整个桌面）就直接在里面打开。
 - **「整个桌面」是每个 Linux 设备的第一项，也是唯一会启动那个环境 XFCE 会话的东西。**
 - 断开换成「**停止**」（结束 X，有窗口开着先确认）；标签上显示 正在运行 / 未运行。
@@ -97,7 +97,7 @@
 
 #### 一个 X 服务器（Termux 这边的硬约束）
 
-Termux 的所有环境共用 **一个 X 服务器（`:9`；`XDESK_DISPLAY` 可改）**，由 Termux 里的 `xdesx` 启动。它和官方 Termux:X11、用户自己的 `startx.sh` 用的 `:1` 分开；只有 xdesx 确认 `:9` 上是自己起的 `xdesk-x11` 时才往这个 X 上写设置。
+Termux 的所有环境共用 **一个 X 服务器（`:9`；`XDESK_DISPLAY` 可改）**，由 Termux 里的 `xdesk` 启动。它和官方 Termux:X11、用户自己的 `startx.sh` 用的 `:1` 分开；只有 xdesx 确认 `:9` 上是自己起的 `xdesk-x11` 时才往这个 X 上写设置。
 
 - **只有应用时可以混着跑**：proot / chroot 里的程序只是这个 X 的普通客户端。`xdesk launch SCOPE/ID` 对 proot 是 `proot-distro login <发行版> --shared-tmp -- env DISPLAY=:9 … sh -c CMD`（`/tmp` 共享，所以够得着 X 的 socket；X 以 `-ac` 启动，只开 `/tmp/.X11-unix` 下的文件 socket，不监听 TCP，也不开任何应用都能连的抽象 socket），对 chroot 是用户写的 `NAME.launch`。窗口管理器是当前会话的那一个（哪个环境的都行），它管所有窗口；容器的 `+apps` 只起 `xfwm4`，不起 Termux 的 `xfsettingsd`，Termux 自己的 `+apps` 照旧带它。
 - **整个桌面同一时间只能有一个**：会话只有一个（`xdesk status` 的 `Session:`）。`runningSession` 就是这一个会话的名字（`NAME` 或 `NAME+apps`），和设备无关；`desktopName` 是 xdesx 自己放上屏的那个。`NAME+apps` 只是"程序跑在什么上面"：不进最近使用，Dock 和启动台「正在运行」里没有它（`currentKey` 对它返回 null，`SwitcherOverlay` 也过滤），设备状态也不把它当成"正在运行"。
@@ -209,7 +209,7 @@ xdesx                 [触摸板] [键鼠在外屏] [声音] [设置]
   [+ 添加设备]
       → 第一层，电脑的种类（用户 2026-11-22 定）：Linux / Mac
           Linux → 第二层：Termux（原生、proot、chroot） / 内置 Linux
-              Termux     → 「xdesx 命令知道的环境」：Termux 本身（始终是设备）；其他每个环境一行，点一下添加，再点一下移除
+              Termux     → 「xdesk 命令知道的环境」：Termux 本身（始终是设备）；其他每个环境一行，点一下添加，再点一下移除
                            下面是让 xdesx 知道更多环境的步骤：没装 Termux 去下载；`xdesk setup`（找 proot）、`xdesk add NAME 'CMD'`（chroot），可复制命令；「重新读取」
               内置 Linux → 只有安装（BuiltinLinuxPage.add）：下载或用已有的镜像、解压，显示进度；装好后显示「已添加」
                            和「打开它的设备页」。启动 / 停止、GPU、空间、日志、重置、删除都在设备列表里它的页面（BuiltinLinuxPage.manage）

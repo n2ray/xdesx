@@ -120,7 +120,7 @@
     <string name="xd_audio_cannot_switch">Can\'t switch the system sound: %1$s</string>
 
     <!-- TermuxCommand -->
-    <string name="xd_termux_not_allowed">Termux does not let other apps run commands yet. No xdesx in Termux yet: install it (below), it asks for this. Already installed: run xdesx enable-app-start in Termux. Then tap here</string>
+    <string name="xd_termux_not_allowed">Termux does not let other apps run commands yet. No xdesx in Termux yet: install it (below), it asks for this. Already installed: run xdesk enable-app-start in Termux. Then tap here</string>
     <string name="xd_termux_refused">Termux did not run the command: %1$s</string>
     <string name="xd_termux_no_xdesx">xdesx is not installed in Termux yet. Run this line in Termux, then tap here:\n%1$s</string>
     <string name="xd_termux_failed">xdesx failed (%1$d): %2$s</string>
