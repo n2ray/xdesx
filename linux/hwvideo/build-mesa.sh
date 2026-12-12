@@ -64,7 +64,8 @@
 #                                  stalled after a few frames
 #   va-bridge-av1-obus             Chrome's own AV1 OBUs instead of rebuilt ones (rebuilt OBUs did not decode, and
 #                                  waiting for the next descriptor to infer the refresh masks stalled for 5 s)
-#   va-bridge-ahb-rgb              the VA bridge's RGB32 output surfaces are AHardwareBuffers in a vendor session
+#   va-bridge-ahb-rgb              the VA bridge's RGB32 output surfaces are AHardwareBuffers in a vendor session -
+#                                  the session with the hybris linker, which is the thing the allocator needs
 #                                  (Chrome's path on the vendor Vulkan driver: zink cannot import its dma-buf)
 #   va-bridge-ahb-nv12             ...and a decoded NV12 surface is two of them, one per plane (Y R8, UV R8G8), which
 #                                  is the shape mpv's per-plane EGL import needs on that driver

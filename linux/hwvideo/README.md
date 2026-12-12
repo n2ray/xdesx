@@ -706,10 +706,13 @@ What phase 1 does with that, in three pieces (all in `linux/hwvideo`: the patche
 **Why gated on the vendor session and not "always, if harmless on Turnip".** It is not merely unwise there, it is
 impossible: allocating an AHB needs libhybris and `/system`, which only a vendor-enabled session has (`xdesx-gpu-env`
 returns before those exports for a plain session, and the managed SSH session does not see `/system` at all), and
-libhybris' constructor `exit(1)`s when it cannot find its linker. So the gate is three things at once — `XDESK_AHB_WSI=1`
-(the vendor branch's own switch), `HYBRIS_LINKER_DIR`, and `/system/lib64/libnativewindow.so` — and a Turnip session
-takes none of the new code: its dma-buf import already works and its frames stay dma-heap buffers. `XDESK_VA_AHB=0`
-or `=1` overrides the gate, which is also how the A/B below is run from one binary.
+libhybris' constructor `exit(1)`s when it cannot find its linker. So the gate is the thing libhybris itself needs —
+`HYBRIS_LINKER_DIR`, which `xdesx-gpu-env` exports for the vendor branch only — and the allocator load behind it
+checks `/system/lib64/libnativewindow.so` before it calls into hybris at all; a Turnip session takes none of the new
+code: its dma-buf import already works and its frames stay dma-heap buffers. `XDESK_VA_AHB=0` or `=1` overrides the
+gate, which is also how the A/B below is run from one binary. (Round 140: the gate also used to require
+`XDESK_AHB_WSI=1`, a second name for the same fact — one build shipped reading a differently spelled one and the whole
+route went off in silence. See "Round 140" at the end of this file.)
 
 ### What has to be rebuilt and published
 
@@ -821,7 +824,7 @@ The change is one patch, `va-bridge-ahb-nv12.patch` (`tva_bridge.c`), applied af
 **What stays exactly as it was.** Chrome's `VA_RT_FORMAT_RGB32` surfaces keep the single-BGRA-AHB path (the NV12 branch
 runs after it and returns `NULL` for anything that is not NV12). The VPP reads those NV12 surfaces through the same
 freedreno resources as before, so its input is unchanged in kind — only the memory behind it (gralloc instead of
-dma-heap). A Turnip session never enters the function (`tva_ahb_output_enabled()` is false: no `XDESK_AHB_WSI`, no
+dma-heap). A Turnip session never enters the function (`tva_ahb_output_enabled()` is false: no hybris linker, no
 `/system`), and there the one-dma-buf contiguous NV12 path is what mpv has always used. **zink needs no change at all** —
 the R8/R8G8 images go through `create_image_ahb` exactly as BGRA does — and **the registry ABI is unchanged**, so
 xdesk-core does not need a new version for this (`NEED` stays 22).
@@ -1354,8 +1357,8 @@ round 30's "copy the planes into one dma-heap dma-buf" produced an image whose i
 `eglCreateImageKHR` (that is the `zink: fd 55 ... is not an AHardwareBuffer of this session's VA bridge` line).
 
 The driver now answers that question itself, before any import: `tva_bridge_contiguous_copy()` refuses on a session
-whose GL is zink over the vendor ICD (`tva_ahb_gl_session()`, i.e. `XDESK_AHB_WSI` + the hybris linker - the same gate
-that makes the surfaces AHBs, and *not* `XDESK_VA_AHB`, which is a test's switch for what the frames are). It says so
+whose GL is zink over the vendor ICD (`tva_ahb_gl_session()`, i.e. the hybris linker a vendor session exports - the same
+gate that makes the surfaces AHBs, and *not* `XDESK_VA_AHB`, which is a test's switch for what the frames are). It says so
 once - `tva: vaDeriveImage: this session's GL imports AHardwareBuffers only, and a derived image is one dma-buf with
 its planes at offsets in it: no image is derived` - and `vaDeriveImage()` answers `OPERATION_FAILED`, which is VLC's
 own clean fallback path: it drops the converter and plays the file without a failed import in the middle. The surface's
@@ -2347,3 +2350,132 @@ in it; what it rules out is a large constant cost on the driver's own paths.
 two recorded cases; a session with tiling has to be run against those two cases (30 minutes each) before the default
 moves, which is not this round's measurement. If the flicker ever goes away (a Turnip or a SurfaceFlinger change), this
 script is the other half of the decision.
+
+## Round 140: mpv's hardware decoding on the vendor driver (Mesa xdesk23)
+
+The report (beta.61, Mesa xdesk22, vendor session): `mpv --hwdec=vaapi --vo=gpu --gpu-api=opengl
+--gpu-context=x11egl` opens libva's `termuxva_drv_video.so`, chooses the dmabuf interop
+(`GL_EXT_EGL_image_storage`), prints "Going to probe surface formats... Done probing surface formats.", then
+"[vo/gpu] Loading failed." and "[vd] Could not create device." - no surface format could be imported, so mpv decodes in
+software. The same command decoded in hardware with xdesk21, and still does on Turnip.
+
+### What mpv asks, and why its own log says nothing
+
+mpv imports no buffer: `vaExportSurfaceHandle(DRM_PRIME_2, SEPARATE_LAYERS)`, one EGLImage per plane
+(`EGL_LINUX_DMA_BUF_EXT`, NV12 relabelled `DRM_FORMAT_R8` / `DRM_FORMAT_GR88`) at that plane's own size, then
+`glEGLImageTargetTexStorageEXT` (`video/out/hwdec/dmabuf_interop_gl.c`, `vaapi_gl_map`). Its format probe tries every
+pixfmt libavutil offers, and each per-format refusal is `MP_DBG` (`hwdec_vaapi.c`: "Unsupported format", "Failed to
+import surface in EGL", "has unexpected number of planes"), so at `--msg-level=v` a run says nothing between "Going to
+probe" and "Loading failed".
+
+`mpv-import-probe.c` in this directory is that sequence with one line per step, on an EGL surfaceless display and a VA
+display on the DRM node - no X, no window, no DRI3, so it runs over SSH - and a known pattern written through the
+exported dma-bufs (luma 0x20 on the left half and 0xE0 on the right, chroma U=0x40 V=0xC0), so the verdict is pixels:
+
+```
+gcc -O2 -o ~/cbt/r140/mpv-import-probe mpv-import-probe.c -lva -lva-drm -ldl
+XDESK_AHB_DEBUG=1 ~/cbt/r140/mpv-import-probe       # 128x128, the size mpv's own probe allocates
+```
+
+### The measurement: mpv's planes were dma-heap buffers, not AHardwareBuffers
+
+On the system's xdesk22, in a vendor session, from an SSH shell, the probe reproduces the fallback and names it:
+
+```
+> export: fourcc NV12 128x128 objects=2 layers=2        two layers, R8 + GR88, one object each, modifier 0
+tva: create video buffer format=134 size=128x128 bind=0
+tva: separate video buffer ready                        not tva_create_ahb_nv12_buffer: no AHardwareBuffer at all
+> plane 0 (R8 128x128, object 0 offset 0 pitch 128): eglCreateImageKHR
+xdesk-ahb: lookup fd=17 dev=9 ino=2157239 size=16384: miss
+> FAIL plane 0: eglCreateImageKHR 0x3003 (EGL_BAD_ALLOC)
+```
+
+Two things follow from those lines: the VA bridge made no AHB (there is no `xdesk-ahb: register` line at all), and
+zink refused the dma-heap plane - the Qualcomm ICD has no `VK_EXT_external_memory_dma_buf`, so `get_export_flags()`
+answers false for any fd the session's table does not hold (`zink-ahb-import.patch`). Put the AHB route in front of the
+same binary and both planes import, and the luma plane samples as written:
+
+```
+xdesk-ahb: register ... 128x128 format=0x38 (R8) ... / 64x64 format=0x10e (RG_88) ...
+xdesk-ahb: lookup fd=17 ... : hit
+> plane 0 sampled left=(16,0,0) right=(112,0,0)         the 0x20/0xE0 halves through bilinear filtering
+> PASS plane 0: imported and sampled
+```
+
+The chroma plane is imported and bound there too; its content is not judged, because a CPU-written mapping of *that*
+allocation does not reach the GPU on this driver (the R8 one's does). mpv's own frames are written by the decoder.
+
+### Why the route was off: one flag, two spellings, split by the guest-side rename
+
+`tva_ahb_gl_session()` (`va-bridge-ahb-rgb.patch`) asked for `XDESK_AHB_WSI=1` **and** `HYBRIS_LINKER_DIR`. Both sides
+of that first name agreed for as long as the route existed - the Mesa patch has read `XDESX_AHB_WSI` since it was
+written (`ed41c17a`), and `xdesx-gpu-env` exported the same spelling - until `565a8e83` ("the guest, the receiver and
+the Mac side keep their names", 11 December) renamed the session's variables to `XDESK_AHB_WSI` and left the Mesa side
+behind. From that commit on the gate was false in every session, in this tree:
+
+```
+$ strings /usr/lib/aarch64-linux-gnu/libgallium-27.0.0-devel.so | grep AHB_WSI
+XDESX_AHB_WSI                                    one hit, and no XDESK_AHB_WSI
+$ env | grep AHB
+XDESK_AHB_WSI=1
+```
+
+So the bridge never allocated an AHB, Chrome's RGB32 surfaces and Firefox's NV12 planes were dma-heap buffers again
+(they still *decode* in hardware; the import behind the decode falls back to a copy), and mpv, whose only route on that
+driver is the AHB import, had nothing left: xdesk21 still decoded because it also carried
+`zink-import-opaque-fd.patch`, which imported exactly such a dma-heap plane, and xdesk22 deleted that for the right
+reason (a foreign handle cannot be allocated on KGSL). Setting the flag the built libgallium does read turns the route
+on and the same probe passes, which is what makes this the cause and not a symptom - and it also means a rebuild from
+the tree as it stood would not have fixed mpv.
+
+### The fix: gate on the linker the code needs
+
+`tva_ahb_gl_session()` now asks for `HYBRIS_LINKER_DIR` and nothing else. That is the thing libhybris itself needs (its
+constructor calls `exit(1)` without it), `xdesx-gpu-env` exports it for the vendor branch only, and the allocator load
+behind it still checks `/system/lib64/libnativewindow.so` before it calls into hybris. A session flag the driver has to
+agree with by spelling is a second source of truth for a fact it cannot verify, and one rename was enough to turn the
+whole route off without a line in any log; `XDESK_AHB_WSI` itself stays - the vendor WSI layer (`linux/vendor-wsi`)
+reads it for its own formats, and a tarball that still gates on it keeps working - and `XDESK_VA_AHB=0/1` stays as the
+A/B switch for what the frames are.
+
+A Turnip session is untouched: it does not source `xdesx-gpu-env`, so there is no linker, the gate is false, and its
+frames stay dma-heap buffers that zink over Turnip imports as dma-bufs.
+
+### What is verified, and how
+
+- The series applies in order on `b84f02a451` (30 patches, `build-mesa.sh`'s own list), the whole libgallium builds in
+  the `mesa2604` VM with lfdevs' options (`ninja` 1703/1703), and the tarball carries the 91 entries
+  `mesa-filelist.txt` records (`check-mesa-filelist.sh`). xdesk23's tarball:
+  `sha256 da42d10b9b469c9e1e1ae1c705fe1640f5443866a1e0bcffe0a6589928213105`.
+- The built libgallium reads `HYBRIS_LINKER_DIR` and no `XDESK*_AHB_WSI` at all (`strings`): the spelling cannot
+  disable the route again.
+- On the phone, over SSH: the system's build reproduces mpv's failure line by line, and the AHB route in front of the
+  same binary imports and samples (above) - the A/B that names the gate as the cause.
+- NOT run in this round: the round's build on the phone. The guest stopped answering SSH at 01:52 CET (adb's local forward
+  accepts the connection, the guest's sshd closes it - the app's Linux session is not running) and did not come
+  back. `~/cbt/r140/run.sh` is that run: it installs nothing, points `LD_LIBRARY_PATH`, `LIBGL_DRIVERS_PATH` and
+  `LIBVA_DRIVERS_PATH` at `~/cbt/r140/mesa`, and prints the same measurements as above plus Firefox's registry
+  (`ahb-session-test`). What it has to show is the first one with no session variable set.
+
+### Not verified here: mpv with a real X window
+
+That is the desktop's own run - `~/cbt/r140/desk.sh` runs the exact `linux/check/display-check.sh` g) command, with
+the round's Mesa in front through environment variables, and `desk.sh system` is the A/B on the installed one:
+
+```
+sh ~/cbt/r140/desk.sh r140        # the round's Mesa (xdesk23)
+sh ~/cbt/r140/desk.sh system      # the installed one (xdesk22), the same command
+```
+
+What a PASS is: `Using hardware decoding (vaapi)`, `Using EGL dmabuf interop via GL_EXT_EGL_image_storage`, a `VO:`
+line with `vaapi[nv12]` and no `--vf`, no "mapping VAAPI EGL image failed", two `xdesk-ahb: register` lines per surface
+in mpv's log, and the picture itself.
+
+### What to rebuild, in order
+
+1. **The one Mesa (xdesk23)** - `sh linux/hwvideo/build-mesa.sh out`: 30 patches on `b84f02a451`, 91 entries, the same
+   packages as xdesk22. The tarball built for this round is
+   `sha256 da42d10b9b469c9e1e1ae1c705fe1640f5443866a1e0bcffe0a6589928213105`.
+2. **xdesk-gpu's Mesa pin** - `MESA_ID`/`MESA_URL`/`MESA_SHA` after the release is published ("needs xdesk-core bump";
+   this tree does not bump xdesk-core).
+3. **The APK - nothing.** The patch is in the system Mesa, which is where mpv, Chrome, Firefox and VLC all read it.
