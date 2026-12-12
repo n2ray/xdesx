@@ -26,7 +26,7 @@ static const char *T(const char *source) {
         {"远程登录 (SSH)","Remote Login (SSH)","遠端登入 (SSH)"},
         {"启用 SSH","Enable SSH","啟用 SSH"},
         {"允许从局域网或 VPN 连接","Allow connections over LAN or VPN","允許從區域網路或 VPN 連線"},
-        {"使用公钥登录桌面账户 xdesx，需要管理员权限时使用 sudo。默认仅限本机连接。","Sign in to the desktop account xdesx with a public key. Use sudo for administrator access. Connections are local to this phone by default.","使用公鑰登入桌面帳號 xdesx，需要管理員權限時使用 sudo。預設僅限本機連線。"},
+        {"使用公钥登录桌面账户 xdesk，需要管理员权限时使用 sudo。默认仅限本机连接。","Sign in to the desktop account xdesk with a public key. Use sudo for administrator access. Connections are local to this phone by default.","使用公鑰登入桌面帳號 xdesk，需要管理員權限時使用 sudo。預設僅限本機連線。"},
         {"OpenSSH 公钥","OpenSSH public key","OpenSSH 公鑰"},
         {"粘贴","Paste","貼上"},
         {"添加 SSH 公钥","Add SSH Public Key","加入 SSH 公鑰"},

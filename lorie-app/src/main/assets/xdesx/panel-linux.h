@@ -387,13 +387,13 @@ static void load_ssh(LinuxControls *c) {
     GString *status=g_string_new(phase==1?T("正在启动 SSH…"):phase==2?T("正在停止 SSH…"):
         running?T("SSH 正在运行"):enabled?T("SSH 未启动"):T("SSH 已关闭"));
     g_string_append_printf(status," · %s %d",T("端口"),port);
-    g_string_append_printf(status,"\nssh -p %d xdesx@127.0.0.1",port);
+    g_string_append_printf(status,"\nssh -p %d xdesk@127.0.0.1",port);
     for(guint i=1;lines[i];i++){
         if(g_str_has_prefix(lines[i],"K ")){
             public_key_row(c->keys,lines[i]+2);
             key_count++;
         }else if(running && g_str_has_prefix(lines[i],"A ") && strcmp(lines[i]+2,"127.0.0.1")){
-            g_string_append_printf(status,"\nssh -p %d xdesx@%s",port,lines[i]+2);
+            g_string_append_printf(status,"\nssh -p %d xdesk@%s",port,lines[i]+2);
         }
     }
     if(!key_count)g_string_append_printf(status,"\n%s",T("先添加用于登录的 SSH 公钥。"));
@@ -422,7 +422,7 @@ static void ssh_card(GtkWidget *page,LinuxControls *c,Panel *panel) {
     c->network=ssh_switch(c->ssh,T("允许从局域网或 VPN 连接"),c);
     gtk_widget_set_sensitive(c->enable,FALSE);
     gtk_widget_set_sensitive(c->network,FALSE);
-    gtk_box_pack_start(GTK_BOX(c->ssh),notification_label(T("使用公钥登录桌面账户 xdesx，需要管理员权限时使用 sudo。默认仅限本机连接。")),FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(c->ssh),notification_label(T("使用公钥登录桌面账户 xdesk，需要管理员权限时使用 sudo。默认仅限本机连接。")),FALSE,FALSE,0);
     c->status=notification_label("");
     gtk_label_set_selectable(GTK_LABEL(c->status),TRUE);
     gtk_box_pack_start(GTK_BOX(c->ssh),c->status,FALSE,FALSE,0);
