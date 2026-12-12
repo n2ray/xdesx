@@ -226,13 +226,18 @@ static struct {
  * gone, and its transfer (and the copy it holds) goes with it. */
 #define INCR_IDLE_MS (10 * 1000)
 
-/* An X client's copy being received from it. */
+/* An X client's copy being received from it.  A transfer has a number: the next chunk is asked for with a property
+ * delete queued behind the change that delivered the last one, and when that delete runs the transfer may be over (its
+ * owner lost the selection, the phone copied) while a new transfer uses the same property name - a stale delete must
+ * not take the new one's first chunk. */
 static struct {
     Atom property;
     Atom target;
     char *data;
     size_t len, capacity;
+    CARD32 seq;
 } incrReceive;
+static CARD32 incrReceiveSeq;
 
 /* This server's copy being served to a client that pastes. */
 struct LorieIncrSend {
@@ -353,8 +358,7 @@ static void lorieSelectionRequest(Atom selection, Atom target) {
         event.u.selectionRequest.selection = selection;
         event.u.selectionRequest.target = target;
         event.u.selectionRequest.property = target;
-        if (target != xaTARGETS)
-            clipboardRequested = target;
+        clipboardRequested = target;    /* the request whose answer is taken, and nothing else's (lorieProcSendEvent) */
         WriteEventsToClient(pSel->client, 1, &event);
     }
 }
@@ -510,18 +514,39 @@ static void lorieIncrSendQueue(struct LorieIncrSend *send) {
 
 /* The reader of an INCR transfer must delete the property, and a property must not be deleted from inside the change
  * that delivered it: the work queue runs it before the server next waits. */
+struct LoriePendingDelete {
+    Atom property;
+    CARD32 seq;
+};
+
+static void lorieIncrReceiveFree(void);
+
 static Bool lorieDeletePropertyWork(__unused ClientPtr client, void *closure) {
-    DeleteProperty(serverClient, pScreenPtr->root, (Atom) (uintptr_t) closure);
+    struct LoriePendingDelete *pending = (struct LoriePendingDelete*) closure;
+
+    if (pending->seq == incrReceive.seq)    /* still the transfer it was queued for */
+        DeleteProperty(serverClient, pScreenPtr->root, pending->property);
+    free(pending);
     return TRUE;
 }
 
 static void lorieDeleteProperty(Atom property) {
-    QueueWorkProc(lorieDeletePropertyWork, NULL, (void*) (uintptr_t) property);
+    struct LoriePendingDelete *pending = calloc(1, sizeof(*pending));
+
+    if (!pending)
+        return lorieIncrReceiveFree();      /* the next chunk can not be asked for: this copy ends here */
+    pending->property = property;
+    pending->seq = incrReceive.seq;
+    if (!QueueWorkProc(lorieDeletePropertyWork, NULL, pending)) {
+        free(pending);
+        lorieIncrReceiveFree();
+    }
 }
 
 static void lorieIncrReceiveFree(void) {
     free(incrReceive.data);
     memset(&incrReceive, 0, sizeof(incrReceive));
+    incrReceiveSeq++;                       /* a delete queued for this transfer finds another number now */
     clipboardRequested = 0;
 }
 
@@ -578,6 +603,7 @@ static void lorieIncrReceiveStart(Atom property) {
     clipboardRequested = target;
     incrReceive.property = property;
     incrReceive.target = target;
+    incrReceive.seq = ++incrReceiveSeq;
     lorieDeleteProperty(property);
 }
 
@@ -656,7 +682,8 @@ static int lorieProcSendEvent(ClientPtr client) {
     __typeof__(stuff->event.u.selectionNotify)* e = &stuff->event.u.selectionNotify;
 
     if (clipboardEnabled && e->requestor == pScreenPtr->root->drawable.id &&
-        stuff->event.u.u.type == SelectionNotify && e->selection == xaCLIPBOARD && e->target == e->property)
+        stuff->event.u.u.type == SelectionNotify && e->selection == xaCLIPBOARD && e->target == e->property &&
+        e->target == clipboardRequested)    /* the answer to the request we wait for, not a late one for another */
         lorieHandleSelection(e->target);
 
     return origProcSendEvent(client);
@@ -665,8 +692,11 @@ static int lorieProcSendEvent(ClientPtr client) {
 static void lorieSelectionCallback(__unused CallbackListPtr *callbacks, __unused void * data, void * args) {
     SelectionInfoRec *info = (SelectionInfoRec *) args;
 
-    if (clipboardEnabled && info->selection->selection == xaCLIPBOARD && info->kind == SelectionSetOwner && info->selection->client != serverClient)
+    if (clipboardEnabled && info->selection->selection == xaCLIPBOARD && info->kind == SelectionSetOwner && info->selection->client != serverClient) {
+        /* What was crossing was the owner before this one's: it is not this copy, and its queued deletes are stale */
+        lorieIncrReceiveFree();
         lorieSelectionRequest(xaCLIPBOARD, xaTARGETS);
+    }
 }
 
 /* end functions related to clipboard receiving */
