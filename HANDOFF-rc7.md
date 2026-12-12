@@ -1,0 +1,81 @@
+# xdesx 1.0 候选版独立审计交接
+
+**建议合入评审后构建 rc.8，暂缓正式发版。** 优先验证验收工具的设备选择、首装失败重试和剪贴板并发。没有操作手机、安装软件、写游戏目录、改密钥、推送、触发 CI 或发布。负责人已明确跨端图片不列入 1.0。
+
+- 工作区 /Volumes/T2/Projects/xdesx-wt/audit-rc7，分支 `audit/rc7`，基线 `eb1273d9a614d6d871475505959d085906f0118a`。
+- 最后一个代码提交 `0193326a23cf7d3063e17ea1d0cff246ba98d5dc`。其后仅提交本文件。含文档的交接 SHA 用 `git rev-parse audit/rc7` 读取，文档不能嵌入自身提交哈希。评审用 `git log --reverse --oneline eb1273d9..audit/rc7`。
+- 表中每行对应一个修复提交，另有实验和范围调整各一项，列于表后。位置均基于 eb1273d9。A 为 `lorie-app/src/main/assets/linux`，J 为 `lorie-app/src/main/java/com/termux/x11`，C 为 `lorie/src/main/cpp/lorie`，V 为 `lorie/src/main/java/com/termux/x11`，T 为 `linux/check`。置信度指代码路径，手机结果另验。
+
+## 问题与修复提交
+
+|级别|位置|问题与触发条件|后果|处理与验收|置信度|
+|---|---|---|---|---|---|
+|阻断上线|T/host.sh:42,52,119–122,265，T/lifecycle-check.sh:43，T/install-check.sh:20|传 --serial 时子脚本仍可取旧环境或默认设备|接了多台手机时可能重启错误设备，--install 还会卸载应用并丢数据|7bff67ed 导出最终序列号。仅用假 adb 测冲突值，确认父子同一目标|确定|
+|应在 1.0 前修|J/BuiltinLinux.java:386–395,416–440,499–500|缓存 rootfs 被等长替换或损坏后，旧摘要旁文件仍可命中|解包错误镜像或反复失败|6679c348 去掉旁文件，复用前重算哈希。隔离测试镜像改一字节，应拒绝复用，重新下载|确定|
+|应在 1.0 前修|A/xdesk-update:118–127|未完成安装且 xdesk-gpu 缺失或无执行位时跳过检查|首装可被误记成功，缺 Mesa|99573939 统一失败出口，未完成时退出 5，已完成保留离线启动。隔离测试见下|确定|
+|应在 1.0 前修|C/clipboard.c:692–699,810–835,965–1011，C/activity.cpp:554，C/cmdentrypoint.cpp:573,658，V/LorieView.java:957–1000|多个粘贴等待同一手机内容时无回包编号，切换 owner 后旧响应可能处理新请求，分配失败时有重入风险|串贴、覆盖 X 新副本、等待不结束|ccef5e03 批量等待、序号匹配，失主或超时失败，回主线程确认连接。真机按下文交错验证|很可能|
+|应在 1.0 前修|C/clipboard.c:494,716–746,779–784,846|INCR 首次通知后不删除属性就没有计时，复用属性给短文本或 TARGETS 时旧发送仍活跃|耗尽 128 MiB 发送额度或属性被旧块覆盖|7f221a46 从首次通知计时，复用即撤销旧传输，失败释放。真机验证 10 秒回收|确定|
+|应在 1.0 前修|A/xdesk-session:6–22,229–231,307，A/xdesx-region:15–22|生成 locale 并发、命令假成功或后续会话重读失败配置|首装语言错误，用户与音频会话丢掉 C.UTF-8 回退|50e25762 同一文件加锁并复核 locale -a，失败不写默认，传递实际可用语言|确定|
+|应在 1.0 前修|T/host.sh:66,208–212,225–239|管道隐藏 adb 错误，日志不可读仍可能通过，粘贴错误时输出旧文本|误判和隐私泄露|6e8cf82f 保留退出状态，来宾端逐字节比对，仅回传判定。假 adb/SSH 验证|确定|
+|应在 1.0 前修|T/clipboard-check.sh:148|并发复制导致短文本不匹配时输出前 40 字节|私人文本进入持久验收日志|7d890005 改为固定错误消息，保留 cmp 和 FAIL|确定|
+|应在 1.0 前修|T/all.sh:93,104,111|dpkg -s 可接受残留配置和未配置包，工具命令存在也不保证开发头可用|探针编译失败被算成产品错误|83ea97b3 查询 installed 并在 apt 后复核，未就绪停在 tools|确定|
+|应在 1.0 前修|T/browsers-check.sh:30–34，T/media-check.sh:251,257，T/window-check.sh:52，linux/hwvideo/phone-check.sh:273,336|单跑检查时仅装了 Chrome 包装器也会选中|全新机错误归因到浏览器、窗口或硬解|8ed4e068 核实 /opt/google/chrome/google-chrome，保留原来允许的回退。浏览器安装前后单跑对照|确定|
+|应在 1.0 前修|linux/test-xdesk-core.sh:173–177,184,196–198,204|版本通配遗漏 xdesk23|发布测试漏掉两条 VA 驱动链接|57c6d3a3 每个已发布构建都核实统一 Mesa 和真实链接目标，实物及缺库对照通过|确定|
+|可以 1.0 后修|linux/vendor-wsi/window-system-integration.patch:226–240|AHB 渲染 fence 等待失败仍返回成功|丢失错误，提交端可能继续使用异常交换链|9e55bbdd 保留 X fence 唤醒，并向现有交换链错误路径传递结果。vendor 实测持续呈现及销毁重建，失败分支需受控注错|确定|
+
+- 413aec65 增加独立 BDA 探针，分离地址功能、实际解引用及导入内存的影响。
+- 0193326a 按负责人决定移除 T/host.sh:242 和 T/clipboard-check.sh:162 的跨端图片签字项，保留可选说明和 X 内已有 PNG 回归。C/clipboard.c:332–344 的 X 图片仍只供 X 使用。
+- 最后一笔文档提交记录复核证据、测试边界和接手步骤。
+
+## 已验证的范围
+
+- rc.7 Actions 49009280393 的 APK 对 SHA256SUMS 通过。包内 GPU bundle 摘要为 `14fef3f40c90c0de82a45b3df84830954d6cf503653587a338a14cd6fb6b233c`，Burrow 为 `1f259fce2d2baaa992afc311e616c2115172117781d5614644afa17c7fd32bfd`，与记录一致。xdesk23 实物 SHA256 为 `72d7a3d356f3c362de68e0c98fd2c75bcb52467ef51f6d25338533c5656bc890`。对照二进制字符串、环境导出和 Burrow 可见目录，核了 HYBRIS_LINKER_DIR、XDESK_KOPPER、XDESK_AHB_WSI、XDESK_WINE_PLACED。字符串只能证明名称存在，路径命中仍需实机验证。
+- xdesx-apt 的 InRelease 用内置公钥验签通过，Packages 摘要匹配，有 39 和 40。下载的 core 40 校验通过，xdesk-gpu 与基线相同。`sh linux/check/check-need.sh --self-test` 和 `sh linux/check/check-need.sh --published` 均通过。NEED=40。实际锁为 runtime-debs-2026-12-11-22d16d52，61 项哈希与本次 Termux main/x11 aarch64 索引一致，无需追版。Steam 安装脚本检查了固定摘要，未实际安装。
+- 静态复核 J/BuiltinLinux.java:176 的 INTERACT_ACROSS_USERS_FULL 广播权限、J/XdesxRuntime.java:447 整行白名单、面板 SSH 和重启动作、A/xdesk-sshd:17,37–41 默认回环及公钥认证、docs/security.md:19,81 浏览器沙箱说明。未在这些点确认新的阻断项。没有实测 shell 注入服务、系统 seccomp、外屏恢复、无 Wi-Fi 或长时存活。
+- 本地 JDK 21 编译 standalone release Java，跳过 packageXdesxRuntime。NDK 29 借用相邻工作树的编译参数和依赖头，针对本分支 clipboard.c、activity.cpp、cmdentrypoint.cpp 编译对象通过。Lima ARM64 上应用 WSI 补丁并用锁定 Vulkan 头编译链接通过。没有构建或安装新签名 APK。
+- 改动的 shell 脚本做过 bash -n。Lima 模拟 locale 失败、假成功、并发只生成一次及回退继承。模拟 GPU helper 缺失、失败、成功、已完成离线分别退出 5/5/0/0。模拟 dpkg 残留和未配置。假 adb/SSH 下 XDESK_SERIAL=wrong 加 --serial mock 只选 mock，设置失败、相同、不同分别 MANUAL/PASS/FAIL，私有哨兵不回显，无 logcat 证据为 NOTE。
+
+## rc.8 真机验收
+
+由 Claude 集成并以 publish=false 构建，负责人确认后再做全新安装、安装测试包和切驱动。先验无缓存解包、更新 core、Mesa 校验、桌面、中文 locale，再验中断下载重试和已完成后断网启动。确认 SSH 公钥登录与 LAN 开关、面板切驱动重启后仅有一套会话。切换前保存工作，host 会停启应用。不要把 --install 用于留有数据的设备。
+
+两种驱动分别执行以下步骤。Mac 端在集成仓库运行，设备端保留 linux/check、linux/hwvideo 相对结构，脚本可执行。先保存各轮报告，避免相同 beta 的后一轮覆盖前一轮。保持游戏加速和前台，实测硬解与掉帧。all.sh 会安装测试依赖，须先获授权。
+
+```bash
+# Mac
+XDESK_NO_SCREEN_OFF=1 XDESK_SERIAL=100.87.29.44:5555 \
+XDESK_SSH_KEY=~/.ssh/xdesx_guest_claude XDESK_SSH_USER=xdesk \
+bash linux/check/host.sh --beta 1.0.0-rc.8
+# Xfce 终端，在 ~/cbt/rc8 下
+bash linux/check/all.sh --beta 1.0.0-rc.8
+```
+
+- 全新机还需准备 Firefox、Chrome 和 Steam。T/all.sh:264、T/steam-check.sh:47–52 包含 Steam 实测，未装不能签全绿。获准后复制 linux/steam 并执行 `bash linux/steam/install-steam.sh --proton`，负责人登录、安装 Townscaper、选择 DroidDeck-Proton。不可用探针代替游戏验收。
+- Xfce 终端跑 `bash linux/check/clipboard-check.sh`。两个 X 客户端同时粘贴、其中一个中途关闭、手机连续复制两次并切回 X 复制，切屏后再粘贴。应无串贴或挂起。用可延迟删除属性的 X 测试客户停在 INCR 首次通知超过 10 秒，重试应成功，同一属性改请求 TARGETS 不应夹入旧块。检查 logcat 与验收日志无测试文本。
+- **大文本验收边界**。2 MiB X → X 逐字节测试不能代替跨端。手机端若能放入 2 MiB ASCII，桌面用 `xclip -sel c -o | wc -c` 预期 2097152，再比较摘要。反向 V/LorieView.java:840–848 的纯文本经 Binder 拒绝时仅保留 X 副本，手机可能仍是旧内容。需实测短文本双向及超大文本降级、不崩溃。若仍要求两向均超过 1 MB 必达，当前不能签字，应先确定接收端支持的传输方式，URI 也不保证任意应用能按文本粘贴。
+- 人工记录横竖屏、热插拔、全屏及恢复、断网切网、强杀恢复、停止无残留、Mac 局域网发现拖窗、输入法长文本、麦克风和摄像头。熄屏 30 分钟由负责人另行安排，自动脚本禁熄屏。后台一小时长测及其余 MANUAL 按实际结果签字。
+
+## DXVK 3.x 仍为已知限制
+
+r142 的 CAPTURE_REPLAY 失败只涉及抓帧。暂不隐藏 BDA，不按应用改配置。先跑无需 Steam、游戏、显示或安装包的实验。已在 ARM64 Lima llvmpipe 跑通三组 control，未在高通上运行。预编译包在本工作区 build/audit/bda-arm64.tar.gz，未入 Git，SHA256 为 `f573641fbbe8fff2d6ab199af0fedae554a4fb3e9210f4a9be2d1716ac002755`。若被清理，可在 ARM64 Ubuntu 有 gcc、libc6-dev、libvulkan-dev、glslang-tools 的环境运行 `bash linux/vendor-wsi/desk-bda.sh build`，将同目录的 desk-bda.sh 和 bda-probe 一起复制。
+
+```bash
+# Mac，已有 18223 转发时，在 audit-rc7 根目录运行
+ssh -i ~/.ssh/xdesx_guest_claude -p 18223 xdesk@127.0.0.1 'mkdir -p ~/cbt/rc7-bda'
+scp -i ~/.ssh/xdesx_guest_claude -P 18223 build/audit/bda-arm64.tar.gz xdesk@127.0.0.1:cbt/rc7-bda/
+ssh -i ~/.ssh/xdesx_guest_claude -p 18223 xdesk@127.0.0.1 'cd ~/cbt/rc7-bda && tar xzf bda-arm64.tar.gz && chmod +x desk-bda.sh bda-probe'
+# 当前 Turnip 和负责人切换 vendor 后各在新桌面终端执行一次
+cd ~/cbt/rc7-bda && bash desk-bda.sh
+```
+
+每次生成 bda-results.*/summary 和各组日志。Turnip 对照看日志 driverID。vendor 核实 Qualcomm 驱动，比较内存类型 1/4 × direct/placed × ssbo/flag/address，共 12 组。每组 128 轮 1 MiB，GPU 写入后 CPU 逐字校验。placed 成功另要求目标分配前有 android-blob 路径证据。此实验没有低 4 GB CPU 别名、双设备或真实 DXVK 着色器。
+
+- 仅 placed 的 flag/address 失败，优先检查导入分配标志和地址能力。仅 address 失败，优先检查着色器实际地址访问。仅某一类型失败则保留另一类型作对照。ssbo 也失败要先查导入和同步。direct 同样失败不能归因于 AHB。
+- LOST 表示观察到设备丢失，MISMATCH 表示读回错误。CRASH、TIMEOUT、ERROR 分别取进程、等待和 API 错误日志。NOTAPPLIED 表示前提或路径未证实，不算通过。ALIVE 只覆盖本组。全部通过仍需真实负载。
+- 下一步在独立 stream/dxvk3 环境按 gfxr/build.sh 重建 r142 抓帧层和部署目录，恢复游戏及脚本前提后运行 `bash desk-r142.sh cap311`。核实禁用地址捕获重放的补丁生效、确实产生丢失前帧，再重放定位 draw/dispatch。旧 ~/cbt 已清空，不可直接假定可跑。不要合并该调查分支。WSI 错误传播修复不证明游戏问题解决。
+
+## 发布决定
+
+未改 xdesk-core、NEED 或 Mesa。按 Mesa xdesk23 → xdesx-apt core 40 → APK，前两项已有匹配产物，无需发 41。WSI 随 APK 重建，需复核新 bundle 摘要和驱动加载。release.yml 的 publish=true 检查 main 和已发布 NEED，linux-apt.yml 自动分支条件不能代替发布核对。xdesx-apt 的 publish.yml 从 n2ray/xdesx checkout 输入 ref，未来发布传完整 SHA，工作流本身也接受分支。签名沿用 XDESK_KEYSTORE_B64、XDESK_KEYSTORE_PASSWORD、XDESK_KEY_ALIAS、XDESK_APT_KEY。rc.7 为 11000007，正式版 11000999。
+
+合并前复核上述提交。rc.8 全新安装、两驱动 all/host、长文本验收范围及人工签字完成后再合并 stream/notes10，核对文案和实际限制，由发布负责人推进 main 和正式发布。vendor DXVK 3.x 可保留已知限制。
