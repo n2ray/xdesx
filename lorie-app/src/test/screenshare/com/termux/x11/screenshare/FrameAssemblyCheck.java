@@ -15,6 +15,7 @@ public final class FrameAssemblyCheck {
         avc();
         hevc();
         brokenAvc();
+        decoderDrop();
     }
 
     private static void avc() throws Exception {
@@ -71,6 +72,28 @@ public final class FrameAssemblyCheck {
             r.flush(sink);
             if (!r.wantKeyframe || !flags.isEmpty()) throw new AssertionError("partial AVC picture");
         }
+    }
+
+    private static void decoderDrop() throws Exception {
+        AvcReceiver r = new AvcReceiver(new byte[46], new MediaClock());
+        r.hevc = new HevcPicture();
+        List<Integer> flags = new ArrayList<>();
+        AvcReceiver.Sink sink = (data, size, ns, f, due) -> {
+            flags.add(f);
+            if (flags.size()==2) r.decoderDropped();
+        };
+        r.parts.put(0L, new byte[]{96,1,0,3,64,1,9,0,5,66,1,1,1,8,0,3,68,1,7});
+        r.parts.put(1L, new byte[]{40,1,7});
+        r.flush(sink);
+        for (long i=2;i<=3;i++) {
+            r.parts.put(i, new byte[]{2,1,0,3});
+            r.flush(sink);
+        }
+        if (!r.wantKeyframe || r.decoderDrops!=1) throw new AssertionError("decoder drop unreported");
+        r.parts.put(4L, new byte[]{40,1,8});
+        r.flush(sink);
+        if (r.wantKeyframe || !flags.equals(Arrays.asList(1,0,1)))
+            throw new AssertionError("dependent picture after decoder drop");
     }
 
     private static void hevc() throws Exception {

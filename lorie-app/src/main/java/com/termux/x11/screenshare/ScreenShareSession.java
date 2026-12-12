@@ -471,26 +471,35 @@ public final class ScreenShareSession {
 
     /** One access unit from the Mac: to the decoder if a screen shows the picture and it has had its IDR. */
     private void frame(byte[] data, int size, long ns, int flags, long dueNs) {
-        MediaCodec c;
-        synchronized (this) {
-            c = codec;
-        }
+        MediaCodec c = codec;
         if (c == null) return;
         AvcReceiver r = receiver;
         if (r != null && r.wantKeyframe && (flags & 1) == 0) return;
         long arrived=traceFrames ? System.nanoTime() : 0;
         // Wait on the packet consumer. The UDP reader keeps its bounded compressed queue.
-        while (!closed && !pictureHidden) {
+        while (!closed && !pictureHidden && codec == c) {
             long wait = dueNs - System.nanoTime();
             if (wait <= 0) break;
             java.util.concurrent.locks.LockSupport.parkNanos(Math.min(wait, 10000000L));
         }
-        if (closed || pictureHidden) return;
+        if (closed || pictureHidden || codec != c) return;
         if (hevc && "hevc-no-output".equals(test)) return;  // test: the decoder gets nothing, so shows nothing
         try {
             int idx = c.dequeueInputBuffer(20000);
-            if (idx < 0) return;
+            if (idx < 0) {
+                if (codec == c && r != null && !closed && !pictureHidden) r.decoderDropped();
+                return;
+            }
             ByteBuffer buf = c.getInputBuffer(idx);
+            if (buf == null || size > buf.capacity()) {
+                // Return the slot even when a large keyframe does not fit.
+                c.queueInputBuffer(idx, 0, 0, 0, 0);
+                if (codec == c && !closed && !pictureHidden) {
+                    if (hevc) hevcFail("decoder input too small or unavailable", attempt);
+                    else if (r != null) r.decoderDropped();
+                }
+                return;
+            }
             buf.clear();
             buf.put(data, 0, size);
             long queue=traceFrames ? System.nanoTime() : 0;

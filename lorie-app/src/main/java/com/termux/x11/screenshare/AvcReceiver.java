@@ -34,7 +34,7 @@ final class AvcReceiver {
     volatile HevcPicture hevc;
     /** The last packet's index, to see a packet missing between pictures too (-1: none yet). */
     private long lastIndex = -1;
-    int gaps, reordered;
+    int gaps, reordered, decoderDrops;
     private volatile int epoch, wirePackets, verifiedPackets;
     private volatile boolean keySeen;
     /** Since the media configuration: octets of RTP, when the first arrived, and what SRTP refused. For DETACH. */
@@ -175,13 +175,7 @@ final class AvcReceiver {
                 Log.i("XdesxScreenShare", "FIR sent (no picture yet)");
                 nextRecovery = ns + 1000000000L;
             }
-        } else if (wantKeyframe && feedback != null && ns >= nextKeyframeAsk) {
-            // xdesx: a new decoder (the picture back on a screen) starts at the next IDR: ask for one now
-            feedback.request(h.getInt(8));
-            firs++;
-            Log.i("XdesxScreenShare", "FIR sent (picture shown again, or packets missing)");
-            nextKeyframeAsk = ns + 500000000L;
-        }
+        } else if (wantKeyframe) askKeyframe(ns);
         accepted++;
         haveSsrc = true;
         long ts=Integer.toUnsignedLong(h.getInt(4));
@@ -193,6 +187,27 @@ final class AvcReceiver {
                 : nal != 28 || (pay.length >= 2 && (pay[1] & 64) != 0);
         if ((p[1] & 128) != 0 && complete) flush(sink);
     }
+
+    // Called inline by the video sink. A missing decoder input breaks the reference chain
+    // just like packet loss. A still desktop may send no more packets to trigger a request.
+    void decoderDropped() {
+        decoderDrops++;
+        wantKeyframe=true;
+        try {
+            askKeyframe(System.nanoTime());
+        } catch (Exception e) {
+            Log.w("XdesxScreenShare","keyframe request after decoder drop",e);
+        }
+    }
+
+    private void askKeyframe(long ns) throws Exception {
+        if (feedback==null || ns<nextKeyframeAsk) return;
+        feedback.request(mediaSsrc);
+        firs++;
+        nextKeyframeAsk=ns+500000000L;
+        Log.i("XdesxScreenShare","FIR sent (picture shown again or reference lost)");
+    }
+
     void parameters(byte[] p){
         if(p.length<90)return;
         ByteBuffer b=ByteBuffer.wrap(p);
@@ -340,7 +355,7 @@ final class AvcReceiver {
         }
         if(!parts.isEmpty())flush(sink);
         Log.i("XdesxScreenShare","DIRECT access_units="+frames+" accepted="+accepted+" incomplete="+lost+" unauthenticated="+stream.rejected
-                +" queue_drops="+reader.overflows+" descriptions="+meta+" sps="+(sps!=null)+" pps="+(pps!=null)+" idrs="+idrs+" firs="+firs+" gaps="+gaps+" reordered="+reordered);
+                +" decoder_drops="+decoderDrops+" queue_drops="+reader.overflows+" descriptions="+meta+" sps="+(sps!=null)+" pps="+(pps!=null)+" idrs="+idrs+" firs="+firs+" gaps="+gaps+" reordered="+reordered);
         if(frames==0)throw new IOException("no decodable direct AVC frames");
     }
 }
