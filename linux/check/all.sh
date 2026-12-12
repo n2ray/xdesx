@@ -89,8 +89,9 @@ echo "xdesk 1.0 gate, $(date)" | tee "$log"
 say "log: $log"
 say "beta: ${gate_beta:-none given, so $gate_host and $gate_signoff are not counted (--beta, or XDESK_BETA)}"
 
+installed() { [ "$(dpkg-query -W -f='${db:Status-Status}' "$1" 2>/dev/null)" = installed ]; }
 todo=""
-for p in $pkgs; do dpkg -s "$p" >/dev/null 2>&1 || todo="$todo $p"; done
+for p in $pkgs; do installed "$p" || todo="$todo $p"; done
 if [ -n "$todo" ]; then
     say "test tools: installing$todo"
     # shellcheck disable=SC2086 # the list is meant to be split
@@ -101,7 +102,7 @@ if [ -n "$todo" ]; then
         as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $todo >>"$log" 2>&1 || true
     fi
     for p in $todo; do
-        dpkg -s "$p" >/dev/null 2>&1 &&
+        installed "$p" &&
             printf '%s %s %s\n' "$p" "$(dpkg-query -W -f='${Version}' "$p" 2>/dev/null)" "$(date -Is)" >>"$HOME/.xdesk-test-pkgs"
     done
 else
@@ -109,6 +110,7 @@ else
 fi
 
 missing=""
+for p in $todo; do installed "$p" || missing="$missing $p"; done
 for c in $wants; do command -v "$c" >/dev/null 2>&1 || missing="$missing $c"; done
 # xdesk-core's wrapper is there before Chrome is: it is the browser behind it that the areas use
 [ -x /opt/google/chrome/google-chrome ] || case "$missing" in *google-chrome-stable*) ;; *) missing="$missing google-chrome-stable";; esac
