@@ -59,8 +59,6 @@ final class BuiltinLinux {
     /** The unpacked image plus xdesk-core's packages: what an install needs free, measured on the test phone (4.1 GB). */
     private static final long IMAGE_UNPACKED_BYTES = 4_100_000_000L;
     private static final long CORE_BYTES = 300_000_000L;
-    /** Written next to a checked image, so 437 MB is hashed once and not at every start. */
-    private static final String MARK_SHA = ".sha256";
     /** In the rootfs, in the guest's /var/lib/xdesk: an install or update is (or was) writing to dpkg's database. */
     private static final String MARK_INSTALLING = "var/lib/xdesk/installing";
     static final String IMAGE_URL = "https://github.com/n2ray/xdesx/releases/download/xdesx-ubuntu-apps-" + IMAGE_REVISION + "/" + IMAGE;
@@ -205,12 +203,7 @@ final class BuiltinLinux {
     }
     void setGpu(boolean on) { c.getSharedPreferences(PREFS, 0).edit().putBoolean(PREF_GPU, on).apply(); }
 
-    /** The image already on the phone: a copy put in the app's external files (tests), or the downloaded one. */
-    /**
-     * The kept image, only if it is this app's revision: its file name carries no revision, and a reset after a
-     * new image would otherwise quietly reinstall the old one. The size tells revisions apart at no cost; the
-     * SHA-256 is still checked when the image is unpacked from a download.
-     */
+    /** A possible image from external files or the download cache. Size is only a prefilter. */
     private File localImage() {
         File ext = c.getExternalFilesDir(null);
         if (ext != null && current(new File(ext, IMAGE))) return new File(ext, IMAGE);
@@ -223,13 +216,11 @@ final class BuiltinLinux {
     private java.util.List<File> imageCacheFiles() {
         java.util.List<File> files = new java.util.ArrayList<>();
         files.add(new File(cache, IMAGE));
-        files.add(new File(cache, IMAGE + MARK_SHA));
         File[] partials = cache.listFiles((dir, name) -> name.startsWith(IMAGE + ".") && name.endsWith(".part"));
         if (partials != null) java.util.Collections.addAll(files, partials);
         File external = c.getExternalFilesDir(null);
         if (external != null) {
             files.add(new File(external, IMAGE));
-            files.add(new File(external, IMAGE + MARK_SHA));
         }
         return files;
     }
@@ -388,8 +379,6 @@ final class BuiltinLinux {
         if (image != null && !imageIntact(image)) {
             appendLog("the kept image is not the pinned one, downloading it again");
             java.nio.file.Files.deleteIfExists(image.toPath());
-            // The marker goes with it: it is what made the file trusted without hashing it
-            java.nio.file.Files.deleteIfExists(new File(image.getPath() + MARK_SHA).toPath());
             image = null;
         }
         if (image == null) image = download();
@@ -413,31 +402,10 @@ final class BuiltinLinux {
         return true;
     }
 
-    /**
-     * The kept image against the pinned SHA-256, at most once per file: the answer is written next to it. A reset after a
-     * damaged download used to unpack the damage and fail three minutes later with a generic message.
-     */
+    // A cached image can change without changing its size. Only install/reset needs to hash it.
     private boolean imageIntact(File image) throws IOException {
-        File mark = new File(image.getPath() + MARK_SHA);
-        if (mark.isFile()) {
-            try {
-                if (IMAGE_SHA256.equals(new String(java.nio.file.Files.readAllBytes(mark.toPath()), StandardCharsets.US_ASCII).trim()))
-                    return true;
-            } catch (IOException ignored) { }
-        }
         set(State.INSTALLING, c.getString(R.string.xd_bl_checking));
-        if (!IMAGE_SHA256.equals(sha256(image))) return false;
-        writeText(mark, IMAGE_SHA256 + "\n");
-        return true;
-    }
-
-    private static void writeText(File f, String text) throws IOException {
-        File tmp = new File(f.getPath() + ".tmp");
-        try (java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
-            out.write(text.getBytes(StandardCharsets.US_ASCII));
-        }
-        java.nio.file.Files.move(tmp.toPath(), f.toPath(),
-                java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        return IMAGE_SHA256.equals(sha256(image));
     }
 
     private File download() throws IOException {
@@ -496,8 +464,6 @@ final class BuiltinLinux {
         }
         if (downloadCancelled) return null;
         if (!part.renameTo(done)) throw new IOException("rename " + part);
-        // Checked once, then trusted by this marker: a reset does not hash 437 MB again
-        writeText(new File(done.getPath() + MARK_SHA), IMAGE_SHA256 + "\n");
         return done;
     }
 
