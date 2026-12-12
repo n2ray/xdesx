@@ -482,8 +482,10 @@ elif ! need xprop "l) xprop is missing (sudo apt install x11-utils): the panel's
     :
 elif [ -z "$panel_scale" ]; then
     unmet "l) the root has no _XDESX_PANEL_SCALE: no panel of this session published the display's settings"
+elif ! settings=$(timeout 20 python3 "$(dirname "$0")/xprobe.py" xsettings 2>&1); then
+    unmet "l) xprobe.py xsettings failed: the panel's settings were not read"
+    printf '%s\n' "$settings" | tail -3 | evidence
 else
-    settings=$(timeout 20 python3 "$(dirname "$0")/xprobe.py" xsettings 2>&1)
     owner=$(printf '%s\n' "$settings" | sed -n 's/^owner=//p' | head -1)
     owner_pid=$(printf '%s\n' "$settings" | sed -n 's/^pid=//p' | head -1)
     factor=$(printf '%s\n' "$settings" | sed -n 's|^Gdk/WindowScalingFactor=||p' | head -1)
