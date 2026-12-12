@@ -42,7 +42,7 @@ set -u
 
 serial=${XDESK_SERIAL:-100.87.29.44:5555}
 pkg=io.github.n2ray.xdesx
-action=io.github.n2ray.xdesk.BUILTIN_LINUX
+action=$pkg.BUILTIN_LINUX
 activity=$pkg/com.termux.x11.XdesxActivity
 guest=0
 soak=0

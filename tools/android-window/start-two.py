@@ -54,7 +54,7 @@ def main():
         job.write_text("\n".join(script)+"\n")
         run("push", str(job), FILES+"debug.sh")
         try:
-            shell("am broadcast -a io.github.n2ray.xdesk.BUILTIN_LINUX -p "+PACKAGE+" --es cmd run")
+            shell("am broadcast -a io.github.n2ray.xdesx.BUILTIN_LINUX -p "+PACKAGE+" --es cmd run")
             for _ in range(60):
                 log = run("exec-out","cat",FILES+"logs/run.log").decode()
                 ready = re.search(r"^READY (\d+) ([0-9a-f]{32}) ((?:0x[0-9a-f]+ ?)+)$",log,re.M)
