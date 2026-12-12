@@ -95,6 +95,17 @@ t=$(targets)
 server_owns "$t" && ok "TARGETS is the server's list ($t)" ||
     bad "TARGETS is not the server's list: $t"
 
+# Use the same 2 MiB selection. xclip alone always acknowledges an INCR offer.
+if server_owns "$t" && cmp -s "$tmp/big.txt" "$tmp/big.out"; then
+    if ! gcc -O2 -Wall "$(dirname "$0")/clipboard-incr.c" -lX11 -o "$tmp/incr"; then
+        bad "cannot build the INCR check (gcc and libx11-dev required)"
+    elif timeout 30 "$tmp/incr"; then
+        ok "INCR stops after property reuse and after an unacknowledged offer expires"
+    else
+        bad "INCR cancellation check failed or timed out"
+    fi
+fi
+
 group "c) an image, copied and pasted"
 # Random noise does not compress: the PNG is ~1.5 MB, so the image crosses in chunks as well.
 cat > "$tmp/png.py" <<'PY'
