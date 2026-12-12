@@ -59,9 +59,11 @@ if [ "$1" = --audio ]; then
     # their V4L2, the app opens a camera only while a program streams it. Started here, with the session's other
     # devices.
     [ -x /usr/local/bin/xdesk-camera ] && /usr/local/bin/xdesk-camera >/tmp/xdesk-camera.log 2>&1 </dev/null &
-    # A program's stream left on no sink plays into nothing: Steam's per-game audio group (made under PipeWire only)
-    # lost CS's stream on its second start and WirePlumber never linked it. To the default. (The microphone needs no
-    # watcher: xdesk-audiod owns that source and asks the app for the microphone while a program records from it.)
+    # A stream that is not routed to a sink plays into nothing: under PipeWire a client can arrive with its
+    # sink-input on the invalid sink (4294967295) when WirePlumber does not link it - Steam's per-game audio group
+    # lost a game's stream that way on its second start - and then there is no sound at all, not even a silent one.
+    # Every such stream goes to the default sink. (The microphone needs no watcher: xdesk-audiod owns that source and
+    # asks the app for the microphone while a program records from it.)
     (pactl subscribe & sub=$!; sleep 0.3; echo "Event 'new' on sink-input #0"; wait $sub) |
         while read -r _ _ _ kind _; do
             [ "$kind" = sink-input ] || continue
