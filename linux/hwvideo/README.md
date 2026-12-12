@@ -2453,14 +2453,16 @@ frames stay dma-heap buffers that zink over Turnip imports as dma-bufs.
   same binary imports and samples (above) - the A/B that names the gate as the cause.
 - NOT run in this round: the round's build on the phone. The guest stopped answering SSH at 01:52 CET (adb's local forward
   accepts the connection, the guest's sshd closes it - the app's Linux session is not running) and did not come
-  back. `~/cbt/r140/run.sh` is that run: it installs nothing, points `LD_LIBRARY_PATH`, `LIBGL_DRIVERS_PATH` and
-  `LIBVA_DRIVERS_PATH` at `~/cbt/r140/mesa`, and prints the same measurements as above plus Firefox's registry
-  (`ahb-session-test`). What it has to show is the first one with no session variable set.
+  back, so `mpv-import-run.sh` (in this directory; on the phone it is `~/cbt/r140/run.sh`) could not be copied there
+  and run. It installs nothing, points `LD_LIBRARY_PATH`, `LIBGL_DRIVERS_PATH` and `LIBVA_DRIVERS_PATH` at
+  `~/cbt/r140/mesa`, and prints the same measurements as above plus Firefox's registry (`ahb-session-test`). What it
+  has to show is the first one with no session variable set.
 
 ### Not verified here: mpv with a real X window
 
-That is the desktop's own run - `~/cbt/r140/desk.sh` runs the exact `linux/check/display-check.sh` g) command, with
-the round's Mesa in front through environment variables, and `desk.sh system` is the A/B on the installed one:
+That is the desktop's own run - `mpv-import-desk.sh` in this directory (`~/cbt/r140/desk.sh` on the phone) runs the
+exact `linux/check/display-check.sh` g) command, with the round's Mesa in front through environment variables, and
+`desk.sh system` is the A/B on the installed one:
 
 ```
 sh ~/cbt/r140/desk.sh r140        # the round's Mesa (xdesk23)
