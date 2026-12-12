@@ -347,15 +347,11 @@ final class BuiltinLinux {
     private boolean refuseInstall() {
         File image = localImage();
         long need = (image == null ? IMAGE_BYTES : 0) + IMAGE_UNPACKED_BYTES + CORE_BYTES;
-        long have = -1;
-        try {
-            have = new android.os.StatFs(base.getPath()).getAvailableBytes();
-        } catch (RuntimeException e) {
-            Log.w(TAG, "free space", e);
-        }
+        // On first install linux/ does not exist yet. Its parent is on the same volume.
+        long have = freeBytes(base.getParentFile());
         appendLog("install: needs " + mb(need) + " MB" + (image == null ? " (image + system)" : " (system only)")
-                + ", " + mb(have) + " MB free");
-        if (have > 0 && have < need) {
+                + (have < 0 ? ", free space unknown" : ", " + mb(have) + " MB free"));
+        if (have >= 0 && have < need) {
             fail(c.getString(R.string.xd_bl_no_space, need / (1024 * 1024), have / (1024 * 1024)), "space", null);
             return false;
         }
