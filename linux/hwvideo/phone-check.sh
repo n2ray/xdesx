@@ -8,7 +8,7 @@
 #   b) DRI3 is there and DRI3Open hands a client a file descriptor - the call this X server answered BadMatch.
 #   c) mpv decodes on the phone's decoder: VA-API, no fallback, drawn through EGL - and stays alive. A segfault after
 #      "Using hardware decoding" is a failure, not a pass: the frame's import is where it dies.
-#   d) Chrome with no device flag decodes every stream in hardware, drops almost nothing, keeps its GPU process, and -
+#   d) Chrome reports support for four codec configurations, plays the H.264 clip, keeps its GPU process, and -
 #      in a vendor session - takes its frames from the bridge's AHardwareBuffers. A frame that decodes but cannot
 #      become a GL texture is named as such: those frames go through the CPU, which is where a whole core of CPU and
 #      the dropped frames come from (linux/hwvideo/hwvideo-debug.sh names the call).
@@ -443,9 +443,12 @@ else
             warn "d) XDESK_VA_AHB=0: the frames are dma-heap buffers on a driver that cannot import one - this run prices"
             warn "   that failure, it does not say whether the AHardwareBuffer route works"
         elif [ "$surfaces" -gt 0 ]; then
-            echo "   frames: $surfaces AHardwareBuffer surface(s), registered by the bridge and imported by zink"
+            echo "   frames: $surfaces AHardwareBuffer surface(s) registered by the bridge"
+            if ! grep -q 'xdesk-ahb: lookup .*: hit' "$log"; then
+                fail "d) no successful AHardwareBuffer lookup in the vendor session"; problems=1
+            fi
         else
-            warn "d) no AHardwareBuffer surface was registered: the frames took the dma-heap path this driver cannot import"
+            fail "d) no AHardwareBuffer surface was registered in the vendor session"; problems=1
         fi
     else
         echo "   frames: dma-heap buffers (a plain session's route; the fd -> AHardwareBuffer table is a vendor session's)"
@@ -465,15 +468,20 @@ else
             else
                 fail "d) no HWDEC line: the page ran and logged no decoder verdict (is it at $page?)"; problems=1
             fi
-        elif echo "$decodes" | grep -q false; then
-            fail "d) not every stream decoded in hardware: $(echo "$decodes" | grep false | tr '\n' ' ')"; problems=1
+        else
+            # t.html queries WebCodecs support for four configurations but only plays v.mp4.
+            for codec in avc1.640028 vp09.00.40.08 av01.0.08M.08 hev1.1.6.L120.90; do
+                if ! grep -Fxq "HWDEC $codec true" <<<"$decodes" || grep -Fxq "HWDEC $codec false" <<<"$decodes"; then
+                    fail "d) Chrome did not confirm support for $codec with prefer-hardware"; problems=1
+                fi
+            done
         fi
         if [ -n "$video" ]; then
             total=$(echo "$video" | awk '{print $3}'); dropped=$(echo "$video" | awk '{print $5}')
-            # 1 % of the frames: 1080p60 over 20 s is 1200 frames, so one frame in a hundred is the line
+            # At most 1 % dropped, measured over the whole sample including startup.
             if [ "$total" -eq 0 ]; then
                 fail "d) $video"; problems=1
-            elif [ $((dropped * 100)) -ge "$total" ]; then
+            elif [ $((dropped * 100)) -gt "$total" ]; then
                 fail "d) more than 1 % of the frames dropped: $video"; problems=1
             fi
         else
@@ -485,7 +493,7 @@ else
             fail "d) the GPU stack broke: $(grep -i -- "$line" "$log" | head -1)"; problems=1
         fi
     done
-    [ "$died" -eq 0 ] && [ "$problems" -eq 0 ] && pass "d) hardware decoding, $(echo "$decodes" | grep -c true) stream(s) in hardware, $(driver_name "${renderer:-}")"
+    [ "$died" -eq 0 ] && [ "$problems" -eq 0 ] && pass "d) H.264 playback, four prefer-hardware configurations supported, $(driver_name "${renderer:-}")"
     echo "   log: $log"
     cp "$log" "$HOME/cbt/chrome.log" 2>/dev/null && echo "   kept: ~/cbt/chrome.log"
 fi
