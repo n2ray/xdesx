@@ -622,13 +622,18 @@ chain_mode() {
     command -v vulkaninfo >/dev/null || { result chain "STOP - no vulkaninfo in the guest"; return 0; }
     gf_write_implicit | tee -a "$summary"
     log "--- chain: the loader's layer order with this round's capture environment"
+    # The capture layer is loaded on purpose (that is the order being measured), so it also records this
+    # run: give it a file under $out rather than letting it write a default-named capture into the cwd,
+    # which is what round 138's chain check left behind.
     env VK_ADD_IMPLICIT_LAYER_PATH="$implicit_dir" \
         VK_INSTANCE_LAYERS="$placed_layer_name" \
         VK_LAYER_PATH="$XDESX_GPU_DIR/placed" \
+        GFXRECON_CAPTURE_FILE="$out/chain.gfxr" GFXRECON_CAPTURE_FILE_TIMESTAMP=0 \
+        GFXRECON_CAPTURE_COMPRESSION_TYPE=none \
         VK_LOADER_DEBUG=layer \
         timeout 120 vulkaninfo --summary >"$out/chain.log" 2>&1
     local rc=$?
-    echo "  vulkaninfo exit $rc" | tee -a "$summary"
+    echo "  vulkaninfo exit $rc, its own capture $(stat -c %s "$out/chain.gfxr" 2>/dev/null || echo 0) bytes (not this round's subject)" | tee -a "$summary"
     echo "  layer chain   (application first)" | tee -a "$summary"
     chain_verdict "$out/chain.log"
     case $CHAIN_POS in

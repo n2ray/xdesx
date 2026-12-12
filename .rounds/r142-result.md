@@ -140,6 +140,11 @@ sets it). Round 137/138's `XDESX_WINE_PLACED` is read by nothing, and it is why 
 to be named in `VK_INSTANCE_LAYERS` to do anything. Both are set now, so the old behaviour of a replay is
 unchanged.
 
+And one that the first run of `chain` exposed: `chain_mode` loads the capture layer on purpose (that is the
+order being measured) but named no capture file, so the layer wrote a default-named capture of `vulkaninfo`
+into the current directory - round 138 left two of those behind. It now points the layer at `$out/chain.gfxr`
+and prints its size, so a chain check leaves nothing outside its own run directory.
+
 ## The desk bug the brief named: cap262's "MISMATCH"
 
 Round 138's version test took the **first** `DXVK: v...` line of the Proton log and compared it. One
