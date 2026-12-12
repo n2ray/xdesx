@@ -3,8 +3,14 @@
 **rc.8 已完成覆盖升级和全新安装实测。继续 RC 验证，尚未正式发布。** 跨端图片不列入 1.0。下文 rc.7 的限制及历史测试结果保留作为对照。
 
 - 工作区 /Volumes/T2/Projects/xdesx-wt/audit-rc7，分支 `audit/rc7`，基线 `eb1273d9a614d6d871475505959d085906f0118a`。
-- 最后一个代码提交 `7917ec28e9d534a2ed7b2f02dadf92ffd05d9ac2`。其后仅提交本文件。含文档的交接 SHA 用 `git rev-parse audit/rc7` 读取，文档不能嵌入自身提交哈希。评审用 `git log --reverse --oneline eb1273d9..audit/rc7`。
+- 最后一个代码提交 `e41a0f42bbf4c1105ea4e00ed1a8741b1c74aab3`。其后仅提交本文件。含文档的交接 SHA 用 `git rev-parse audit/rc7` 读取，文档不能嵌入自身提交哈希。评审用 `git log --reverse --oneline eb1273d9..audit/rc7`。
 - 表中每行对应一个修复提交，另有实验和范围调整各一项，列于表后。位置均基于 eb1273d9。A 为 `lorie-app/src/main/assets/linux`，J 为 `lorie-app/src/main/java/com/termux/x11`，C 为 `lorie/src/main/cpp/lorie`，V 为 `lorie/src/main/java/com/termux/x11`，T 为 `linux/check`，R 为 J 下的 `screenshare`。置信度指代码路径，手机结果另验。
+
+## 当前 1.0 范围（优先于下方历史计划）
+
+负责人决定 Steam 和游戏在 1.0 后单独推进。1.0 聚焦浏览器、视频和桌面稳定性。e41a0f42 将 all.sh 调整为 18 个领域，保留透明合成、自绘标题栏、拖动缩放、全屏、Vulkan 呈现和 zink。取消 Steam 客户端、登录及游戏实测要求，DXVK、Proton 专用扩展留给独立脚本。保留 HyperOS 游戏加速的测试前提，它影响视频性能。历史 19 项结果原样保留，不能据此签新版验收。
+
+文案分支 stream/notes10（0d6cbd28）仍有旧范围。已在本地 build/audit/notes10-scope.patch 生成该版本的双语 README 及发布说明修订，已在副本试应用。整合前检查分支变动，处理 README 重叠部分并保留游戏加速说明，避免旧安装指引和支持承诺重新进入发布文案。未改动文案工作树。
 
 ## rc.8 全新安装与双驱动复验，2026-12-12
 
@@ -36,7 +42,7 @@
 - 主机执行 `XDESK_NO_SCREEN_OFF=1` 的 host.sh，未做卸载重装、长测或 --macshare 专项。退出 0，报告 8 PASS、0 FAIL、2 NOTE，另留 13 项人工判断。强停后没有残留，一次重开 4 秒恢复桌面，只有一套 X、窗口管理器和面板。X 退出后 1 秒报告停止，30 秒后未自行重启。系统通知访问未授权。Android → X 剪贴板未判定，实测 SSH 内 `DISPLAY=:19 xdpyinfo` 无法连接，不能据 SSH 下 xclip 的空结果判断剪贴板桥失败。仍需桌面终端实测。设备与本机 host-report 摘要一致。
 - 切驱动只重启 Ubuntu 时，SSH 守护进程仍保留高通启动环境，新 SSH 登录也报告 XDESK_VENDOR_VULKAN=1。桌面终端同时为 Turnip。host.sh 完整重启后，新 SSH 登录也已变为 Turnip。见 J/XdesxLinux.java:351–354、J/BuiltinLinux.java:1625、A/xdesk-sshd:59–66。保留 SSH 会话是已有行为，验收必须从桌面读取实际渲染器，不凭 SSH 的变量判定。
 - 负责人在 rc.8 反馈 macOS 原生共享开声拖窗延迟明显改善。共享日志一次有声采样的 rtpToSubmitMs=2，断开时 50174 个视频包均通过认证，gaps=5、queue_drops=0、decoder_drops=0。该次音频 lost=51、underruns=8，后续需复测声音是否中断及松手后的口型同步。不能将单次采样当作端到端延迟，也未代签完整 Mac 验收。
-- 本机证据目录 `build/audit/rc8/` 包括 vendor.log、turnip.log、host.log、host/host-report 和 rc8-drag.log。未安装 Steam、依赖包或游戏，未熄屏。正式版前仍缺 Steam、游戏、无缓存首装、长测和人工签字。
+- 本机证据目录 `build/audit/rc8/` 包括 vendor.log、turnip.log、host.log、host/host-report 和 rc8-drag.log。未安装 Steam、依赖包或游戏，未熄屏。覆盖升级当时尚缺无缓存首装、长测和人工签字，后续首装结果见上。
 
 ## 问题与修复提交
 
@@ -185,12 +191,12 @@ bash linux/check/host.sh --beta 1.0.0-rc.8
 bash linux/check/all.sh --beta 1.0.0-rc.8
 ```
 
-- 全新机还需准备 Firefox、Chrome 和 Steam。T/all.sh:264、T/steam-check.sh:47–52 包含 Steam 实测，未装不能签全绿。获准后复制 linux/steam 并执行 `bash linux/steam/install-steam.sh --proton`，负责人登录、安装 Townscaper、选择 DroidDeck-Proton。不可用探针代替游戏验收。
+- 在记录纯净环境后按授权安装 Firefox、Chrome 和测试工具。Steam、游戏及其依赖不在 1.0 范围内。
 - Xfce 终端跑 `bash linux/check/clipboard-check.sh`。两个 X 客户端同时粘贴、其中一个中途关闭、手机连续复制两次并切回 X 复制，切屏后再粘贴。应无串贴或挂起。复制整个 linux/check 目录，含 clipboard-incr.c。脚本自动编译并延迟 11 秒确认首次 INCR 通知，验证超时、同属性改请求 TARGETS 及新粘贴恢复。该测试已在 ARM64 Xvfb 上用模拟选择所有者验证，正常退出 0，故意注入复用后旧分块、超时后旧分块和完全静默时均退出 1。真实 lorie 仍待测。检查 logcat 与验收日志无测试文本。
 - **大文本验收边界**。2 MiB X → X 逐字节测试不能代替跨端。手机端若能放入 2 MiB ASCII，桌面用 `xclip -sel c -o | wc -c` 预期 2097152，再比较摘要。反向 V/LorieView.java:840–848 的纯文本经 Binder 拒绝时仅保留 X 副本，手机可能仍是旧内容。需实测短文本双向及超大文本降级、不崩溃。若仍要求两向均超过 1 MB 必达，当前不能签字，应先确定接收端支持的传输方式，URI 也不保证任意应用能按文本粘贴。
 - 人工记录横竖屏、热插拔、全屏及恢复、断网切网、强杀恢复、停止无残留、Mac 局域网发现拖窗、输入法长文本、麦克风和摄像头。熄屏 30 分钟由负责人另行安排，自动脚本禁熄屏。后台一小时长测及其余 MANUAL 按实际结果签字。
 
-## DXVK 3.x 仍为已知限制
+## 1.0 后独立阶段，DXVK 3.x 调查存档
 
 r142 的 CAPTURE_REPLAY 失败只涉及抓帧。暂不隐藏 BDA，不按应用改配置。先跑无需 Steam、游戏、显示或安装包的实验。已在 ARM64 Lima llvmpipe 跑通三组 control，高通实测见下。预编译包在本工作区 build/audit/bda-arm64-v3.tar.gz，未入 Git，SHA256 为 `626256d0a037ffacc4baf7e3b951757020d5d9db2179f50a63fbc73d906f8ad0`。若被清理，可在 ARM64 Ubuntu 有 gcc、libc6-dev、libvulkan-dev、glslang-tools 的环境运行 `bash linux/vendor-wsi/desk-bda.sh build`，将同目录的 desk-bda.sh 和 bda-probe 一起复制。
 
@@ -213,10 +219,8 @@ cd ~/cbt/rc7-bda && bash desk-bda.sh
 
 未改 xdesk-core、NEED 或 Mesa。按 Mesa xdesk23 → xdesx-apt core 40 → APK，前两项已有匹配产物，无需发 41。WSI 随 APK 重建，需复核新 bundle 摘要和驱动加载。release.yml 的 publish=true 检查 main 和已发布 NEED，linux-apt.yml 自动分支条件不能代替发布核对。xdesx-apt 的 publish.yml 从 n2ray/xdesx checkout 输入 ref，未来发布传完整 SHA，工作流本身也接受分支。签名沿用 XDESK_KEYSTORE_B64、XDESK_KEYSTORE_PASSWORD、XDESK_KEY_ALIAS、XDESK_APT_KEY。rc.7 为 11000007，正式版 11000999。
 
-### 接下来按证据推进
+### 下一轮 RC
 
-1. **当前 rc.7**。已完成 Turnip 和 vendor BDA 基线，保留原始失败和复测日志。
-2. **rc.8**。按上文复验修复，先记录纯净首装结果，再准备测试依赖。用相同探针复测。Steam 未就绪时可先做独立测试，完整验收仍标未完成。安装获准后补齐游戏和两驱动全套验收。
-3. **后续 RC**。按失败证据安排最小改动和对应回归。若仅导入内存组异常，先缩小到分配或地址访问。若探针全过而游戏仍丢设备，推进 r142 抓帧。保留 vendor DXVK 3.x 已知限制，不以单次探针通过宣告修复。
-
-rc.8 验收结果用于决定下一轮工作，不自动转正式版。待正式候选提交确定后，在该版本复核全新安装、双驱动 all/host、长文本验收边界及人工签字。负责人决定发布时再核对 stream/notes10、main 和发布顺序。
+1. **浏览器与视频**。定位高通 Chrome 首秒丢帧，分离解码、AHB 导入和呈现。保留整段 ≤1% 标准，分别报告首秒、稳定段和循环切换。Chrome、Firefox、mpv 按编码核对实际播放、硬解路径和音画同步。
+2. **桌面稳定性**。复验空间不足预检、初次麦克风选择与已保存偏好。覆盖窗口切换、外屏热插拔、输入与大文本、Mac 有声共享、断网重连、后台一小时及负责人安排的熄屏 30 分钟。
+3. **放行**。最终候选版全新安装，双驱动运行新版 all.sh 和 host.sh，自动检查零失败，人工项由负责人确认。发布前再核对文案、main 和发布顺序。
