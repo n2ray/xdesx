@@ -148,12 +148,16 @@ final class XdesxRuntime {
     private void watch(int token) {
         new Thread(() -> {
             String script=script(context).getPath();
+            int shell=-1, x=-1;
             while (state.current(token)) {
-                List<SessionProcesses.P> table=ProcessTable.read();
-                int shell=SessionProcesses.shell(table,script);
-                boolean x=shell>=0 && SessionProcesses.child(table,shell,X_SERVER)>=0;
-                if (shell>=0 && x) state.up(token);
-                else if (state.running()) { ended(token,shell<0?"session":"X server"); return; }
+                if (!ProcessTable.desktopAlive(shell,x,script,X_SERVER)) {
+                    // Discover on startup and rescan before declaring either half gone.
+                    List<SessionProcesses.P> table=ProcessTable.read();
+                    shell=SessionProcesses.shell(table,script);
+                    x=shell<0?-1:SessionProcesses.child(table,shell,X_SERVER);
+                    if (x>=0) state.up(token);
+                    else if (state.running()) { ended(token,shell<0?"session":"X server"); return; }
+                }
                 try { Thread.sleep(1000); }
                 catch (InterruptedException stop) { Thread.currentThread().interrupt(); return; }
             }

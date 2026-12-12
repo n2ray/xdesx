@@ -20,8 +20,18 @@ final class ProcessTable {
 
     /** Every process of this app's uid, read from /proc: the app's own process is not in it (it reads, it is no session). */
     static List<SessionProcesses.P> read() {
+        return read(new File("/proc").listFiles());
+    }
+
+    /** Recheck both identities and their parent relationship before trusting cached PIDs. */
+    static boolean desktopAlive(int shell, int x, String script, String name) {
+        if (shell <= 0 || x <= 0) return false;
+        File[] pair = {new File("/proc/" + shell), new File("/proc/" + x)};
+        return SessionProcesses.desktop(read(pair), script, name);
+    }
+
+    private static List<SessionProcesses.P> read(File[] procs) {
         List<SessionProcesses.P> out = new ArrayList<>();
-        File[] procs = new File("/proc").listFiles();
         if (procs == null) return out;
         int me = android.os.Process.myPid(), uid = android.os.Process.myUid();
         for (File p : procs) {
