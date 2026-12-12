@@ -78,7 +78,7 @@ manual_items() {
 # FAIL - installing it would hide the very thing the area asserts.
 pkgs="v4l-utils ffmpeg vainfo mpv vlc mesa-utils x11-utils x11-xserver-utils libglib2.0-bin pulseaudio-utils
       pipewire-bin procps gcc libc6-dev perl-base curl python3-gi xclip
-      libx11-dev libxtst-dev libxrender-dev libxcomposite-dev libxdamage-dev libgl-dev"
+      libva-dev libx11-dev libxtst-dev libxrender-dev libxcomposite-dev libxdamage-dev libgl-dev"
 wants="v4l2-ctl ffmpeg vainfo mpv vlc es2_info eglinfo glxinfo vulkaninfo pactl pw-dump pw-top pw-cat pacat parec paplay
        xprop xwininfo xdpyinfo xrandr xmodmap gdbus gio ip ss curl ldd ldconfig od gcc perl python3 pgrep xclip
        dpkg apt-get sudo firefox google-chrome-stable"
