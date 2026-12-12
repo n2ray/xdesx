@@ -24,7 +24,6 @@ typedef enum {
     OP_SHOW,
     OP_SAVE,
     OP_EXPORT,
-    OP_IMPORT,
     OP_RESET
 } Op;
 
@@ -42,7 +41,6 @@ typedef struct {
     GtkWidget *save;
     GtkWidget *export_button;
     GtkWidget *import_button;
-    GtkWidget *catalog_button;
     GtkWidget *deps_button;
     GtkWidget *reset_button;
     GHashTable *row_ids;       /* list row text -> profile ID */
@@ -55,7 +53,7 @@ typedef struct {
     Op op;
     gchar *id;
     gchar *gpu;
-    gchar *filename;           /* basename for export and import */
+    gchar *filename;           /* basename for export */
 } Job;
 
 /* The desktop's language, without gettext: the image installs no locale data
@@ -103,7 +101,7 @@ set_busy(App *app, gboolean busy)
 {
     GtkWidget *widgets[] = {
         app->combo, app->reload, app->load, app->gpu_combo, app->save,
-        app->export_button, app->import_button, app->catalog_button,
+        app->export_button, app->import_button,
         app->deps_button, app->reset_button
     };
 
@@ -471,19 +469,6 @@ handle_success(App *app, Job *job, const gchar *out)
         g_free(full);
         break;
     }
-    case OP_IMPORT: {
-        gchar *message = g_strdup_printf(
-            tr("Imported %s.", "已导入 %s。"), job->filename);
-        set_status(app, FALSE, "%s", message);
-        g_free(message);
-        g_autofree gchar *imported = g_strdup(out ? out : "");
-        g_strstrip(imported);
-        if (*imported) {
-            gtk_entry_set_text(GTK_ENTRY(app->entry), imported);
-            request_show(app, imported);
-        }
-        break;
-    }
     case OP_RESET: {
         GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(app->toml_view));
         gchar *message;
@@ -542,7 +527,7 @@ job_done_cb(GObject *source, GAsyncResult *result, gpointer user_data)
 
         if (detail) {
             gchar *lower = g_ascii_strdown(detail, -1);
-            gboolean storage_op = job->op == OP_EXPORT || job->op == OP_IMPORT;
+            gboolean storage_op = job->op == OP_EXPORT;
             gboolean storage_error =
                 storage_op &&
                 (strstr(lower, "permission denied") ||
@@ -620,11 +605,6 @@ job_start(App *app, Job *job)
         argv[argc++] = "export";
         argv[argc++] = job->id;
         argv[argc++] = job->filename;   /* the CLI takes a basename here */
-        break;
-    case OP_IMPORT:
-        argv[argc++] = "import";
-        argv[argc++] = job->filename;   /* likewise: basename in Download */
-        argv[argc++] = "--replace";
         break;
     case OP_RESET:
         argv[argc++] = "reset";
@@ -858,11 +838,11 @@ on_reload_clicked(GtkWidget *widget, gpointer user_data)
                tr("Desktop app list refreshed.", "已刷新桌面应用列表。"));
 }
 
-/* The dependency gate is shared by the GitHub preview and a local profile
- * file, so both headers come in here: everything above makes the dialogs,
- * and catalog.h uses the gate the same way it uses the profile command. */
+/* The dependency gate is what an import passes before anything is written, so
+ * both headers come in here: everything above makes the dialogs, and
+ * preview.h uses the gate the same way it uses the profile command. */
 #include "deps.h"
-#include "catalog.h"
+#include "preview.h"
 
 /* Recheck the profile that is already saved for this app; nothing is
  * imported, so the gate offers no Continue. */
@@ -1126,7 +1106,7 @@ on_import_clicked(GtkWidget *widget, gpointer user_data)
      * exact bytes. The Download file is never read a second time. */
     set_status(app, FALSE, "%s", tr("Reading the profile file…",
                                     "正在读取配置文件…"));
-    catalog_preview_open_local(app, base);
+    preview_open_local(app, base);
     g_free(base);
 }
 
@@ -1353,11 +1333,6 @@ build_window(App *app, GtkApplication *application)
     gtk_widget_set_tooltip_text(app->import_button,
         tr("Load a profile file from Phone storage/Download and replace it.",
            "从“手机存储/Download”读取配置文件并替换现有配置。"));
-    app->catalog_button = gtk_button_new_with_label(
-        tr("Import from GitHub…", "从 GitHub 导入…"));
-    gtk_widget_set_tooltip_text(app->catalog_button,
-        tr("Choose a profile published for an installed app and import it.",
-           "为已安装应用选择一个已发布的配置并导入。"));
     app->deps_button = gtk_button_new_with_label(
         tr("Check dependencies…", "检查依赖…"));
     gtk_widget_set_tooltip_text(app->deps_button,
@@ -1371,7 +1346,6 @@ build_window(App *app, GtkApplication *application)
                                 "destructive-action");
     gtk_box_pack_start(GTK_BOX(actions), app->export_button, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(actions), app->import_button, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(actions), app->catalog_button, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(actions), app->deps_button, FALSE, FALSE, 0);
     gtk_box_pack_end(GTK_BOX(actions), app->reset_button, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), actions, FALSE, FALSE, 0);
@@ -1408,8 +1382,6 @@ build_window(App *app, GtkApplication *application)
                      G_CALLBACK(on_export_clicked), app);
     g_signal_connect(app->import_button, "clicked",
                      G_CALLBACK(on_import_clicked), app);
-    g_signal_connect(app->catalog_button, "clicked",
-                     G_CALLBACK(on_catalog_clicked), app);
     g_signal_connect(app->deps_button, "clicked",
                      G_CALLBACK(on_check_deps_clicked), app);
     g_signal_connect(app->reset_button, "clicked",

@@ -1,8 +1,8 @@
 # xdesx application profiles
 
 A profile is one TOML file for one app: which Vulkan driver it runs on, and one line of setup notes. xdesx ships no
-profiles — every profile in a guest is one its user wrote or imported. A fresh installation uses the Ubuntu GPU
-setting until you create one.
+profiles — every profile in a guest is one its user wrote or imported from a file. A fresh installation uses the
+Ubuntu GPU setting until you create one.
 
 | Field | Meaning |
 | --- | --- |

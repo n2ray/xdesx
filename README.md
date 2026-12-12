@@ -20,7 +20,7 @@ Use the desktop on the phone at its full refresh rate or move it to an external 
 
 Ubuntu defaults to Mesa Turnip. On supported Snapdragon devices, test the Qualcomm Vulkan driver under **Global Settings → Linux** to unlock it. The rendering test has passed on the Xiaomi 15 Ultra (Adreno 830). Compatibility Profiles can still select Turnip for an individual game.
 
-Import a tested profile by desktop ID or Steam AppID, review its device and dependency notes, or export your own TOML to Downloads. Steam and game compatibility tools are optional installs inside Ubuntu. [Browse profiles](profiles/) · [Steam setup and tested games](docs/steam.md#english)
+A profile file from somebody who tested the app imports from the phone's Downloads: review the ID, the note and what it needs, then apply it. Export writes your own TOML back to Downloads to share. Steam and game compatibility tools are optional installs inside Ubuntu. [Writing a profile](profiles/README.md) · [Steam setup and tested games](docs/steam.md#english)
 
 ## Install Steam and DroidDeck-Proton
 

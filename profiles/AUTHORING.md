@@ -1,11 +1,11 @@
 # Writing an xdesx profile · 编写应用配置
 
 A profile is a small UTF-8 TOML file that names one application and carries no code: it picks that application's Vulkan
-driver and may add one line of setup notes. xdesx ships no profiles and keeps no catalog of them, so this page plus
-`xdesx-run profile export` is the whole format.
+driver and may add one line of setup notes. xdesx ships none, so this page plus `xdesx-run profile export` is the whole
+format.
 
 应用配置是一份很小的 UTF-8 TOML 文件，只包含数据：指定某个应用使用的 Vulkan 驱动，可选一行备注。xdesx 不自带配置，
-也没有集中维护的目录，格式就是本页加 `xdesx-run profile export`。
+格式就是本页加 `xdesx-run profile export`。
 
 ```toml
 schema = 2

@@ -16,8 +16,8 @@
  * to import, and a failed check never installs anything: it reports what
  * happened and still lets the user continue.
  *
- * The gate is included before catalog.h: the GitHub preview and a local
- * profile file both pass through it with the exact bytes they will import. */
+ * The gate is included before preview.h: an import passes through it with the
+ * exact bytes it will write. */
 
 #define DEPS_MAX_BYTES (64 * 1024)
 #define DEPS_RESPONSE_RETRY 101

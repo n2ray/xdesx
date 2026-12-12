@@ -20,7 +20,7 @@
 
 Ubuntu 默认使用 Mesa Turnip。支持的骁龙设备可在**全局设置 → Linux** 运行渲染测试，通过后可选择高通原厂 Vulkan 驱动。小米 15 Ultra（Adreno 830）已通过实测。「应用兼容性配置」仍可单独为游戏选择 Turnip。
 
-配置按桌面应用 ID 或 Steam AppID 匹配。导入前可以查看实测机型和依赖，也可以把自己的 TOML 导出到手机下载目录分享。Steam 和游戏兼容工具按需在 Ubuntu 里安装。[浏览配置库](profiles/) · [Steam 安装与游戏实测](docs/steam.md#中文)
+配置按桌面应用 ID 或 Steam AppID 匹配。别人实测后给的配置文件从手机下载目录导入，导入前先看应用 ID、备注和它需要什么；也可以把自己的 TOML 导出到下载目录分享。Steam 和游戏兼容工具按需在 Ubuntu 里安装。[怎么编写配置](profiles/README.md) · [Steam 安装与游戏实测](docs/steam.md#中文)
 
 ## 安装 Steam 和 DroidDeck-Proton
 
