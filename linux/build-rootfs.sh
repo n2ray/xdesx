@@ -24,7 +24,7 @@ ls --version | head -1
 
 # XDesk's own package: the same signed ARM64 package and key the installed app uses.
 install -m 644 /src/linux/apt/xdesk-archive.asc /usr/share/keyrings/xdesk-archive.asc
-echo 'deb [signed-by=/usr/share/keyrings/xdesk-archive.asc] https://n2ray.github.io/xdesk-apt resolute main' > /etc/apt/sources.list.d/xdesx-build.list
+echo 'deb [signed-by=/usr/share/keyrings/xdesk-archive.asc] https://n2ray.github.io/xdesx-apt resolute main' > /etc/apt/sources.list.d/xdesx-build.list
 apt-get update
 core_version=$(sed -n 's/^Version: //p' /src/linux/packages/xdesk-core/DEBIAN/control)
 apt-get install -y --no-install-recommends "xdesk-core=$core_version"

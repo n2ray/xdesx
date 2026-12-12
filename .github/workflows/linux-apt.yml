@@ -4,7 +4,7 @@ name: Built-in Linux packages
 # from an old image), an unsigned repository made from them, as an artifact; and the phone's Mesa (lfdevs' tarball
 # rebuilt from their source with this tree's patch series: linux/hwvideo/build-mesa.sh), which is an artifact to
 # publish as the release xdesk-gpu's MESA_URL names. The published repository (with xdesk-mesa, signed) is
-# n2ray/xdesk-apt's: its Publish workflow builds from this tree.
+# n2ray/xdesx-apt's: its Publish workflow builds from this tree (ref = the audited commit SHA).
 #
 # The tarball is not a package, so the libraries it links against arrive only with xdesk-core: the system-mesa job
 # derives the packages they come from (mesa-needs-packages.sh, next to the tarball as packages.txt) and the packages

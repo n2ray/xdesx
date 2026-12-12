@@ -16,7 +16,7 @@ set -u
 root=$(cd "$(dirname "$0")/../.." && pwd)
 asset=${XDESK_UPDATE:-$root/lorie-app/src/main/assets/linux/xdesk-update}
 control=${XDESK_CORE_CONTROL:-$root/linux/packages/xdesk-core/DEBIAN/control}
-repo=${XDESK_APT_URL:-https://n2ray.github.io/xdesk-apt}
+repo=${XDESK_APT_URL:-https://n2ray.github.io/xdesx-apt}
 suite=resolute
 
 published=0

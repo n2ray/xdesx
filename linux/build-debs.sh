@@ -8,13 +8,13 @@ SRC=$(cd "$(dirname "$0")" && pwd)
 OUT=$1
 # XDesk's repository (linux/make-repo.sh makes it). Its public key, once there is one, is linux/apt/xdesk-archive.asc:
 # only then does xdesk-core name the repository (a source without its key would make every apt update fail)
-REPO_URL=https://n2ray.github.io/xdesk-apt
+REPO_URL=https://n2ray.github.io/xdesx-apt
 SUITE=resolute
 # The signing keys' fingerprints, checked before xdesk-core carries them
 MOZILLA_KEY=35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3
 GOOGLE_KEY=EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796
 
-# Also used by xdesk-apt's publisher in a minimal Ubuntu build container.
+# Also used by xdesx-apt's publisher in a minimal Ubuntu build container.
 [ "$(dpkg --print-architecture)" = arm64 ] || { echo "build in an arm64 Ubuntu container" >&2; exit 1; }
 # Ubuntu's mirrors 404 a package for a while when it is replaced (libheif, cups on 9 December): refresh and retry
 apt_retry() { for _try in 1 2 3; do "$@" && return 0; sleep 5; apt-get update -qq || true; done; return 1; }

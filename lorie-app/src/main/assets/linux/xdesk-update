@@ -29,7 +29,7 @@ NEED=38   # = Version in linux/packages/xdesk-core/DEBIAN/control when this app 
           #  38: Mesa xdesk23 - the VA bridge's AHardwareBuffer route is on in every vendor session again (mpv, Firefox))
 SRC=/etc/apt/sources.list.d/xdesk.sources
 KEY=/usr/share/keyrings/xdesk-archive.asc
-REPO_URL=https://n2ray.github.io/xdesk-apt
+REPO_URL=https://n2ray.github.io/xdesx-apt
 export DEBIAN_FRONTEND=noninteractive
 
 # The repository and its key as this app has them, at every start: a system from before xdesk-core has neither, and
@@ -105,11 +105,11 @@ exit 0
 # XDesk's repository key (linux/apt/xdesk-archive.asc) goes below this line when there is one
 -----BEGIN PGP PUBLIC KEY BLOCK-----
 
-mDMEawPtgxYJKwYBBAHaRw8BAQdAtQQjq6gmbWT7Pyvo/YDL8+JXNB0pQWO2IwtL
-yVV153K0NVhEZXNrIGFwdCByZXBvc2l0b3J5IDxuMnJheUB1c2Vycy5ub3JlcGx5
-LmdpdGh1Yi5jb20+iK8EExYKAFcWIQTJfEMDVR5RSZyyjuZT+YViAQvmSgUCawPt
-gxsUgAAAAAAEAA5tYW51MiwyLjUrMS4xMiwzLDICGwMFCwkIBwICIgIGFQoJCAsC
-BBYCAwECHgcCF4AACgkQU/mFYgEL5kpo+QEAth2/BcNeRUCLJ9LRWFlPRkitSsbO
-pFe8ZKzTpz8yIHgBALKw0HL2487RH0IpVZ44M6+7fuiFJcazHkhMDD+2X0MN
-=1O/2
+mDMEax1Q+RYJKwYBBAHaRw8BAQdAu6gvNyudg0NBSdq0GmTz0kG2igxkU9AURXvw
+Qd0dWBy0FHhkZXN4IGFwdCByZXBvc2l0b3J5iK8EExYKAFcWIQQeCH+B30iFj703
+Fhbvi0dJJVmJfgUCax1Q+RsUgAAAAAAEAA5tYW51MiwyLjUrMS4xMiwwLDMCGwMF
+CwkIBwICIgIGFQoJCAsCBBYCAwECHgcCF4AACgkQ74tHSSVZiX5q4AD/Quymrlbr
+dUqN2bH9vhKEUqu9YEs3bIM+yJMqGf+GiJsA/3ViAQTLsRIZKmlWBL+G295BjX4S
+vVO+dFj9gdCunx4I
+=OjpS
 -----END PGP PUBLIC KEY BLOCK-----
