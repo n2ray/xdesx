@@ -1,6 +1,6 @@
 # xdesx 1.0 候选版独立审计交接
 
-**建议合入评审后构建 rc.8，暂缓正式发版。** 优先验证验收工具的设备选择、首装失败重试和剪贴板并发。没有操作手机、安装软件、写游戏目录、改密钥、推送、触发 CI 或发布。负责人已明确跨端图片不列入 1.0。
+**负责人确认继续按 RC 迭代，1.0 没有时间压力。建议评审合入后构建 rc.8。** 优先验证验收工具的设备选择、首装失败重试和剪贴板并发。没有操作手机、安装软件、写游戏目录、改密钥、推送、触发 CI 或发布。负责人已明确跨端图片不列入 1.0。
 
 - 工作区 /Volumes/T2/Projects/xdesx-wt/audit-rc7，分支 `audit/rc7`，基线 `eb1273d9a614d6d871475505959d085906f0118a`。
 - 最后一个代码提交 `0193326a23cf7d3063e17ea1d0cff246ba98d5dc`。其后仅提交本文件。含文档的交接 SHA 用 `git rev-parse audit/rc7` 读取，文档不能嵌入自身提交哈希。评审用 `git log --reverse --oneline eb1273d9..audit/rc7`。
@@ -25,7 +25,8 @@
 
 - 413aec65 增加独立 BDA 探针，分离地址功能、实际解引用及导入内存的影响。
 - 0193326a 按负责人决定移除 T/host.sh:242 和 T/clipboard-check.sh:162 的跨端图片签字项，保留可选说明和 X 内已有 PNG 回归。C/clipboard.c:332–344 的 X 图片仍只供 X 使用。
-- 最后一笔文档提交记录复核证据、测试边界和接手步骤。
+- bb726245 记录复核证据、测试边界和接手步骤。
+- 本次文档更新记录负责人确认的 RC 节奏和分阶段验证计划。
 
 ## 已验证的范围
 
@@ -78,4 +79,10 @@ cd ~/cbt/rc7-bda && bash desk-bda.sh
 
 未改 xdesk-core、NEED 或 Mesa。按 Mesa xdesk23 → xdesx-apt core 40 → APK，前两项已有匹配产物，无需发 41。WSI 随 APK 重建，需复核新 bundle 摘要和驱动加载。release.yml 的 publish=true 检查 main 和已发布 NEED，linux-apt.yml 自动分支条件不能代替发布核对。xdesx-apt 的 publish.yml 从 n2ray/xdesx checkout 输入 ref，未来发布传完整 SHA，工作流本身也接受分支。签名沿用 XDESK_KEYSTORE_B64、XDESK_KEYSTORE_PASSWORD、XDESK_KEY_ALIAS、XDESK_APT_KEY。rc.7 为 11000007，正式版 11000999。
 
-合并前复核上述提交。rc.8 全新安装、两驱动 all/host、长文本验收范围及人工签字完成后再合并 stream/notes10，核对文案和实际限制，由发布负责人推进 main 和正式发布。vendor DXVK 3.x 可保留已知限制。
+### 接下来按证据推进
+
+1. **当前 rc.7**。若条件允许，在现有全新环境上先跑 Turnip 对照和 vendor BDA 探针，留存每组日志、版本、驱动和 bundle 摘要，作为 WSI 改动前的基线。无需等 Steam。
+2. **rc.8**。按上文复验修复，先记录纯净首装结果，再准备测试依赖。用相同探针复测。Steam 未就绪时可先做独立测试，完整验收仍标未完成。安装获准后补齐游戏和两驱动全套验收。
+3. **后续 RC**。按失败证据安排最小改动和对应回归。若仅导入内存组异常，先缩小到分配或地址访问。若探针全过而游戏仍丢设备，推进 r142 抓帧。保留 vendor DXVK 3.x 已知限制，不以单次探针通过宣告修复。
+
+rc.8 验收结果用于决定下一轮工作，不自动转正式版。待正式候选提交确定后，在该版本复核全新安装、双驱动 all/host、长文本验收边界及人工签字。负责人决定发布时再核对 stream/notes10、main 和发布顺序。
