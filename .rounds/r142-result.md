@@ -127,7 +127,7 @@ implicit manifest above the wsi layer), its uncompressed+flushed captures and it
 | `chain`, `tiny`, `tiny_below`, `tiny_above` | unchanged from round 138: the loader's order, and the swapchain-owning stand-in |
 | `info [f]`, `ll`, `facts` | what is staged, what a capture contains |
 | `replay311 [f]`, `replay311_win [f]`, `replay262 [f]`, `quit_at <n> [f]`, `dump_range <a-b> [f]` | replay, offscreen / windowed, and the narrowing steps |
-| `all` | facts, chain, probe, cap311, cap262, info (~5 min: 60 s and 90 s of game) |
+| `all` | facts, chain, probe, vcheck, then cap311, cap311_off, cap262, info (~6 min: 60 + 60 + 90 s of game); the no-display checks run first, so a run in the wrong terminal still reports before it refuses |
 
 New verdicts: `NOTAPPLIED` (frames, but the layer's log has no line about the option, so it never reached the
 game's process) next to round 138's `EMPTY` / `CHAINWRONG` / `UNREADABLE` / `NOTREACHED` / `NOCAPTURE`. A run
@@ -189,6 +189,9 @@ belongs to. `facts`/`ll` carry the hashes of what was placed, and the step now p
   round 142 build".
 * `desk.sh cap311` over SSH -> `NO DISPLAY - run this step in the desktop's own terminal`, with `pgrep`
   confirming no Steam and no `Townscaper.exe` was started.
+* `desk.sh all` over SSH -> facts, chain, probe and vcheck all run and report (`option count 1 ... the round
+  142 build`, `chain ABOVE`, `probe REPRODUCED and FIXED`, `vcheck PASS`) and the run then stops at
+  `NO DISPLAY` without starting anything - the owner's order, half of it exercised here.
 * `ls -l ~/cbt/r142/desk.sh` -> `-rwxr-xr-x`.
 * Staged in `~/cbt/r142/`: `desk.sh`, `capture-replay-probe.c` + `bin/capture-replay-probe`, `gfxr/` (the round
   142 build; round 138's copy moved to `gfxr-r138/`), `include/` (Vulkan headers **and** `vk_video/` - the

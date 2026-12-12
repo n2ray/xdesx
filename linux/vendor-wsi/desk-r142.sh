@@ -70,7 +70,9 @@
 #   quit_at <n> [f]    replay 3.1.1 and stop after frame n (the bisect step)
 #   dump_range <a-b> [f] gfxrecon-convert of the 3.1.1 capture for frames a-b (convert's numbering is
 #                      zero-indexed and inclusive)
-#   all      facts, chain, probe, cap311, cap262, info (~6 min: 60 s and 90 s of game)
+#   all      facts, chain, probe, vcheck, then cap311, cap311_off, cap262, info (~6 min: 60 s + 60 s + 90 s
+#            of game). All the no-display checks run first, so a run in the wrong terminal still says what it
+#            found before it refuses.
 #
 # A capture step's verdict is LOST/ALIVE as the library classifies it, with these additions:
 #   NOTREACHED no GFXReconstruct log file: the capture layer did not load in the game's process
@@ -929,12 +931,16 @@ case "${1:-all}" in
     cap311_off) need_display cap311_off && build_paint && cap311_off ;;
     cap262) need_display cap262 && build_paint && cap262 ;;
     all)
-        need_display all && build_paint || exit 1
+        # Everything that needs no display first: a run in the wrong terminal still produces the
+        # diagnosis (and says why it stopped) instead of nothing.
         facts
         facts_gfxr
         chain_mode
         probe_mode
+        vcheck_mode
+        need_display all && build_paint || exit 1
         cap311
+        cap311_off
         cap262
         info_mode
         ;;
