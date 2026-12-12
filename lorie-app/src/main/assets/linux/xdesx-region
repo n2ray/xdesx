@@ -13,11 +13,18 @@ trap 'exit 1' HUP INT TERM
 # symlink to ../locale.conf on R1; keep the link for terminal tools and the launcher.
 target=$(realpath -m /etc/default/locale)
 if [ "$XDESK_SET_LANG" = true ]; then
+    exec 9>>/etc/locale.gen
+    flock -x 9
     name=$(printf '%s' "$language" | sed 's/\.UTF-8/.utf8/')
     # Listed in /etc/locale.gen and generated from it: an upgrade of the locales package regenerates only what is
     # listed there, and a locale made with localedef alone was gone after the next one
-    grep -qx "$language UTF-8" /etc/locale.gen 2>/dev/null || printf '%s UTF-8\n' "$language" >>/etc/locale.gen
-    locale -a | grep -Fxiq -- "$name" || locale-gen >/dev/null
+    if [ "$language" != C.UTF-8 ]; then
+        grep -Fqx -- "$language UTF-8" /etc/locale.gen || printf '%s UTF-8\n' "$language" >&9
+        if ! locale -a | grep -Fxiq -- "$name"; then
+            locale-gen >/dev/null
+            locale -a | grep -Fxiq -- "$name" || { echo "Missing locale $language" >&2; exit 1; }
+        fi
+    fi
     if [ -f "$target" ]; then cp -p "$target" "$work/locale"; else install -m 644 /dev/null "$work/locale"; fi
     update-locale --locale-file "$work/locale" "LANG=$language" LC_ALL LC_MESSAGES LANGUAGE
 fi

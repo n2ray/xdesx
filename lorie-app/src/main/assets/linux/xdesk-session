@@ -3,23 +3,28 @@
 # and runs it in the container with DISPLAY=:19, LANG and XDESK_GPU set, after its own X server is up). Sound: PipeWire
 # ("--audio" below), whose device is xdesk-audiod's sink "xdesk" and source "xdesk-mic" (linux/audio); the app is the
 # DAC's end of that device.
-# The system's own language when the user has set one (sudo update-locale LANG=...), else the app's English
-if [ -r /etc/default/locale ]; then
-    . /etc/default/locale
-    export LANG LANGUAGE LC_ALL LC_MESSAGES 2>/dev/null
+# Only the initial pass reads the defaults. The user and audio passes inherit any UTF-8 fallback.
+if [ "$1" != --user ] && [ "$1" != --audio ]; then
+    if [ -r /etc/default/locale ]; then
+        . /etc/default/locale
+        export LANG LANGUAGE LC_ALL LC_MESSAGES
+    fi
+    case "${LANG:-}" in
+        ''|C|C.*|POSIX) ;;
+        *.UTF-8|*.UTF-8@*)
+            # Serialize rebuilds with xdesx-region. locale-gen can exit zero after a failed localedef.
+            if ! (
+                flock -x 9 || exit 1
+                name=$(printf '%s' "$LANG" | sed 's/\.UTF-8/.utf8/')
+                grep -Fqx -- "$LANG UTF-8" /etc/locale.gen || printf '%s UTF-8\n' "$LANG" >&9 || exit 1
+                locale -a | grep -Fxiq -- "$name" && exit 0
+                locale-gen && locale -a | grep -Fxiq -- "$name"
+            ) 9>>/etc/locale.gen >/dev/null 2>&1; then
+                unset LC_ALL LC_MESSAGES LANGUAGE
+                export LANG=C.UTF-8
+            fi ;;
+    esac
 fi
-# A LANG whose locale is not generated puts every program in the plain "C" locale (glibc takes all categories or
-# none): bash and the terminals then drop every non-ASCII byte, Chinese input included. An upgrade of Ubuntu's
-# locales package rebuilds the archive from /etc/locale.gen and drops what is not listed there; make it listed and
-# generated again, and if that is not possible this session still runs in UTF-8.
-case "${LANG:-}" in
-    ''|C|C.*|POSIX) ;;
-    *)  if ! locale -a 2>/dev/null | grep -Fxiq -- "$(printf '%s' "$LANG" | sed 's/\.UTF-8$/.utf8/')"; then
-            grep -qx "$LANG UTF-8" /etc/locale.gen 2>/dev/null || printf '%s UTF-8\n' "$LANG" >>/etc/locale.gen
-            locale-gen >/dev/null 2>&1 || LANG=C.UTF-8
-            export LANG
-        fi ;;
-esac
 # Android's HTTP proxy, when the phone has one: the app writes it at every start and every network change (survey
 # 6.3, gap 2). The session's programs and its terminal inherit it from here; apt reads its own copy.
 [ -r /etc/xdesk/proxy.env ] && . /etc/xdesk/proxy.env
