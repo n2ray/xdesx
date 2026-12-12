@@ -3,7 +3,7 @@
 **负责人确认继续按 RC 迭代，1.0 没有时间压力。建议评审合入后构建 rc.8。** 优先验证验收工具的设备选择、首装失败重试和剪贴板并发。已获授权在 rc.7 真机测试 GPU，未安装软件、写游戏目录、改密钥、推送、触发 CI 或发布。负责人已明确跨端图片不列入 1.0。
 
 - 工作区 /Volumes/T2/Projects/xdesx-wt/audit-rc7，分支 `audit/rc7`，基线 `eb1273d9a614d6d871475505959d085906f0118a`。
-- 最后一个代码提交 `859cbe0b861b0a302e37761472eefa7395162b25`。其后仅提交本文件。含文档的交接 SHA 用 `git rev-parse audit/rc7` 读取，文档不能嵌入自身提交哈希。评审用 `git log --reverse --oneline eb1273d9..audit/rc7`。
+- 最后一个代码提交 `c3b55aa099e40212b0224ef3d007a9056e009f11`。其后仅提交本文件。含文档的交接 SHA 用 `git rev-parse audit/rc7` 读取，文档不能嵌入自身提交哈希。评审用 `git log --reverse --oneline eb1273d9..audit/rc7`。
 - 表中每行对应一个修复提交，另有实验和范围调整各一项，列于表后。位置均基于 eb1273d9。A 为 `lorie-app/src/main/assets/linux`，J 为 `lorie-app/src/main/java/com/termux/x11`，C 为 `lorie/src/main/cpp/lorie`，V 为 `lorie/src/main/java/com/termux/x11`，T 为 `linux/check`，R 为 J 下的 `screenshare`。置信度指代码路径，手机结果另验。
 
 ## 问题与修复提交
@@ -30,6 +30,7 @@
 |应在 1.0 前修|R/ScreenShareSession.java:495–502|输入缓冲区超时静默丢帧，容量不足时已取出的槽未归还|后续依赖帧可能花屏或冻结|b614e59b 归还不可用的槽，记录丢帧并按现有限频请求关键帧。模拟跳过依赖帧直到恢复|确定|
 |应在 1.0 前修|R/AvcReceiver.java:236–265|H.264 片段不完整仍可发送部分画面，没有 SPS/PPS 也结束恢复|回退 H.264 后画面异常|9fa6dff3 检查整帧和参数集，覆盖分片丢头尾、截断聚合及分片间元数据|确定|
 |应在 1.0 前修|R/ScreenShareSession.java:203–211,784，R/DirectSession.java:134–159|连接尚未完成就断开，旧握手或等待仍占用媒体端口|立即重连失败，Mac 虚拟屏可能延迟恢复|6880eafe 允许取消建连中的套接字和启动等待。回环测试覆盖唤醒、控制和等待，实机复测取消后立即重连|确定|
+|应在 1.0 前修|R/AudioReceiver.java:34–35,217–225，R/MediaClock.java:93–100，R/ScreenShareSession.java:488,607|浏览器视频开声时，音频播放时钟让视频在入解码器前排队，拖动窗口明显滞后|交互延迟|c3b55aa0 左键按住并移动时缩短等待，暂停移动后渐进恢复。补充入解码器前的帧龄诊断。需新 APK 做下述对照|很可能|
 |可以 1.0 后修|R/AvcReceiver.java:229，R/ScreenShareSession.java:498–501|HEVC 整帧转入解码器前额外复制一次|逐帧分配和复制|446509e5 同步传有效长度与复用数组，回放 180 帧逐帧像素一致|确定|
 |可以 1.0 后修|R/AvcReceiver.java:56–74,300–302|HEVC 无帧报 AVC，DETACH 缺少队列和解码丢帧数|诊断误导|859cbe0b 区分编码及无包情况，补连接累计计数。只记录数值|确定|
 |可以 1.0 后修|J/XdesxRuntime.java:173–205,263–268|每个应用都重新枚举图标目录|应用多时启动开销增加|36ae191e 每轮只枚举一次。模拟 200 个应用共 1001 个文件，保留 601、移除 400|确定|
@@ -128,6 +129,14 @@ rc.7 APK，Adreno 830，Chrome 159，同一 1080p60 H.264 视频。临时配置�
 - 22:01:49.152 报序号缺口 451，随即要求关键帧。缺口来源未知，不能直接归为网络丢包，也不能归因于已修复的连续乱序。下一版本比对 DETACH 中 gaps、reordered、queue_drops、decoder_drops。先看首次握手类型 20 的稳定复现和阶段耗时，保留未知消息的拒绝处理。未缩短用于等候 Mac 媒体端点的 5 秒延时，未改协商档位或解码器运行频率。
 - 7 组 `sh lorie-app/src/test/screenshare/run.sh` 和 release Java 编译通过。独立合成测试用 VideoToolbox 编码 2560×1440 HEVC Main 60 fps，目标 25 Mbit/s，180 帧拆为 8025 包。在 JVM 里经测试 SRTP、序号回绕、每帧两次乱序和生产组帧代码，最后由 FFmpeg 解码。刻意每帧重复同一故障，b614e59b 报 180 个假缺口，6a2f3853 后 360 次重排、零缺口、180 帧逐帧像素校验匹配。测试不覆盖实际网络和 Android MediaCodec。下一 APK 复测冷连、连接中取消重连、窗口改尺寸、拖动及静止后恢复，分别记录 LAN 与远程链路。
 - 本机证据 `build/audit/rc7-mac-native.tar.gz`，SHA256 `e3919206ddc9548f9e666c70692f942e1dae9f60011333d7e6e1c93c8b57eb5c`。含合成码流、回放程序、测试输出、过滤后的共享日志。临时脚本依赖审计工作目录的路径变量。
+
+### 浏览器播放有声视频时拖窗，2026-12-12
+
+负责人在同一次原生共享会话对比暂停、静音播放、开声播放，仅开声时明显拖后。rc.7 的 XdesxShareAudio 日志 22:09:50、22:10:00、22:10:10 采样中，已写入帧数减播放头分别为 9504、9504、9600，按 48 kHz 折算约 198、198、200 ms。三次均无音频欠载。它们是音频排队量，不能直接当作拖窗延迟。期间也有一次 2 包缺口。原 videoWaitMs 只反映当前一帧计划再等多久，视频包可能早已排在接收队列里，静音后旧值还可能残留。不能凭此排除音频时钟的影响。
+
+c3b55aa0 保持音频缓冲和视频压缩配置不变。拖动时不再等待音频，已等待的帧每 10 ms 复核一次，不主动丢参考帧。最后一次移动后留 200 ms，再按收到的每 5 ms 视频增加 1 ms 同步等待预算。若音频提前 200 ms，约 1.2 秒恢复。代价是拖动和恢复期间画面可能暂时领先声音。普通点击和无按键移动不触发。新增 rtpToSubmitMs 从首包的本机接收时间算到送入解码器，包含队列和解码输入等待，不含实际解码、显示和 Mac 发包前的耗时。
+
+8 组共享检查、release Java 编译通过。抽取实际 frame 方法，模拟解码器和 60 fps、200 ms 提前量，移动中采样约 1 ms，停止后逐步恢复。测试不代表真机端到端延迟。本机归档 `build/audit/rc7-mac-drag.tar.gz`，SHA256 `05fe8cc3bd271d654ff1de088cec0aa45906b609ac01324ef4326cdb95c12fdb`。新 APK 复验同一视频三种状态，每段拖动至少 20 秒。比对 XdesxShareAudio 的 rtpToSubmitMs、videoWaitMs、underruns 与 DETACH 的 decoder_drops、queue_drops；重点观察开始拖动时是否因追帧触发关键帧请求，停止后是否恢复音画同步。
 
 ## rc.8 真机验收
 
