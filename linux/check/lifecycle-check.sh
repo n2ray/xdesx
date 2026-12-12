@@ -300,11 +300,11 @@ else
     # that idles rather than drawing 5 frames a second - said as the number the app's processes cost while asleep
     cpu=$(shell dumpsys cpuinfo | awk -v p="/$pkg:" 'index($2,p) > 0 { print $1; exit }')
     echo "     the app's CPU share with the screen off: ${cpu:-unreadable}" | evidence
-    if shell dumpsys power | sed -n '/^Wake Locks: size=/,/^$/p' | grep -q "xdesk:"; then
-        fail "c) a wake lock of xdesk is held with the screen off:"
-        shell dumpsys power | sed -n '/^Wake Locks: size=/,/^$/p' | grep "xdesk:" | evidence
+    if shell dumpsys power | sed -n '/^Wake Locks: size=/,/^$/p' | grep -q "xdesx:"; then
+        fail "c) a wake lock of the app is held with the screen off:"
+        shell dumpsys power | sed -n '/^Wake Locks: size=/,/^$/p' | grep "xdesx:" | evidence
     else
-        pass "c) no wake lock of xdesk is held with the screen off"
+        pass "c) no wake lock of the app is held with the screen off"
     fi
     s2=$(status)
     if [ "$(f "$s2" state)" = RUNNING ]; then
