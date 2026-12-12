@@ -115,14 +115,12 @@ update_core || exit $?
 # after the core because they are the core's (its postinst runs this too). There it can not fail the package - an
 # upgrade that is offline keeps the Mesa the system has (postinst: "|| true") - but a system the app has not finished
 # installing has no desktop to fall back on: no drivers is this install's failure, and the next start tries again.
-if [ -x /usr/lib/xdesk/xdesk-gpu ]; then
-    if ! /usr/lib/xdesk/xdesk-gpu; then
-        if [ -e /.xdesk-ok ]; then
-            echo "xdesk-update: the GPU drivers are not in place; the desktop starts with the ones it has"
-        else
-            echo "xdesk-update: no GPU drivers: this install fails, the next start tries again"
-            exit 5
-        fi
+if [ ! -x /usr/lib/xdesk/xdesk-gpu ] || ! /usr/lib/xdesk/xdesk-gpu; then
+    if [ -e /.xdesk-ok ]; then
+        echo "xdesk-update: the GPU drivers are not in place; the desktop starts with the ones it has"
+    else
+        echo "xdesk-update: no GPU drivers: this install fails, the next start tries again"
+        exit 5
     fi
 fi
 # The image's own file chooser: the app's programs are the image's application session, and a system that predates it
