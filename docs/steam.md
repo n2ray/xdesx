@@ -2,11 +2,11 @@
 
 ## 中文
 
-先在 **全局设置 → Linux** 安装 Ubuntu 核心，打开 xdesx 的 Ubuntu 桌面终端。以平时玩游戏的用户（默认 `xdesx`）运行下方命令，只有安装系统依赖和设置 FEX 路径时使用 `sudo`。Steam 库和 Wine 前缀放在 Ubuntu 主目录，保留符号链接。如果 Steam 已经能登录，想添加 Proton，直接跳到[第 4 步](#proton)。
+先在 **全局设置 → Linux** 安装 Ubuntu 核心，打开 xdesx 的 Ubuntu 桌面终端。以平时玩游戏的用户（默认 `xdesk`）运行下方命令，只有安装系统依赖和设置 FEX 路径时使用 `sudo`。Steam 库和 Wine 前缀放在 Ubuntu 主目录，保留符号链接。如果 Steam 已经能登录，想添加 Proton，直接跳到[第 4 步](#proton)。
 
 ## English
 
-Install the Ubuntu core under **Global Settings → Linux** and open a terminal in the xdesx Ubuntu desktop. Use your regular desktop account (normally `xdesx`). Use `sudo` only for system packages and the FEX path. Keep the Steam library and Wine prefixes in the Ubuntu home directory so symlinks work. If Steam already runs, go straight to [step 4](#proton).
+Install the Ubuntu core under **Global Settings → Linux** and open a terminal in the xdesx Ubuntu desktop. Use your regular desktop account (normally `xdesk`). Use `sudo` only for system packages and the FEX path. Keep the Steam library and Wine prefixes in the Ubuntu home directory so symlinks work. If Steam already runs, go straight to [step 4](#proton).
 
 | File · 文件 | Purpose · 用途 |
 | --- | --- |
