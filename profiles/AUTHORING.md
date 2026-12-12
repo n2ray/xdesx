@@ -60,4 +60,4 @@ The importer checks the local installation and previews the Ubuntu package trans
 
 从 beta.25 起，可参考[城镇叠叠乐示例](examples/townscaper-dependencies.toml)用 schema 3 描述实测依赖。`dependencies.ubuntu` 写 Ubuntu 本机架构的软件包及最低版本，任意版本写 `"*"`。Steam 官方工具用 `steam_apps` 写 AppID，自定义兼容工具用 `steam_tools` 写目录名。需要用户自己完成的步骤写进 `manual`。请 AI 辅助编写时，把本机实测过的包名、版本、工具和额外步骤提供给它，让它把无法确认的依赖留空。
 
-导入时会预览 APT 将安装或更新的包和大小，确认后才安装。游戏本体、Steam 组件和存档仍由用户管理。已有 schema 1、2 的配置可继续导入。
+导入时会预览 APT 将安装或更新的包和大小，确认后才安装。游戏本体、Steam 组件和存档仍由用户管理。已有 schema 2 的配置可继续导入。

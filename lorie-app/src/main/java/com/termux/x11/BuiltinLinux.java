@@ -928,14 +928,9 @@ final class BuiltinLinux {
         writeAsset("xdesx-run");
         writeAsset("xdesx-size-launch");
         writeAsset("xdesx_deps.py");
-        File legacyProfiles = new File(rootfs, "usr/local/share/xdesx/legacy-profiles");
-        legacyProfiles.mkdirs();
-        for (String name : c.getAssets().list("linux/legacy-profiles")) {
-            try (InputStream profile = c.getAssets().open("linux/legacy-profiles/" + name)) {
-                java.nio.file.Files.copy(profile, new File(legacyProfiles, name).toPath(),
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            }
-        }
+        // beta releases wrote frozen per-app recipes here; profiles are the user's now (xdesx-run reads only
+        // ~/.config/xdesx/profiles). One line that stays: a guest an older app wrote into keeps the stale copy.
+        rm(new File(rootfs, "usr/local/share/xdesx/legacy-profiles"));
         writeAsset("xdesx-profiles");
         File profileEntry = new File(rootfs, "usr/local/share/applications/xdesx-profiles.desktop");
         profileEntry.getParentFile().mkdirs();

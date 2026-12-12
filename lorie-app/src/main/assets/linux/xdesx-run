@@ -47,9 +47,6 @@ MAX_DLL_BYTES = 64 * 1024 * 1024
 PROFILE_SUFFIX = ".toml"
 DOWNLOAD_DIR = "/mnt/phone/Download"
 
-# Read-only migration data for explicitly named schema-1 recipes.
-LEGACY_DIR = Path("/usr/local/share/xdesx/legacy-profiles")
-
 APP_DESKTOP_RE = re.compile(r"^desktop:[A-Za-z0-9][A-Za-z0-9._+@-]*\.desktop$")
 APP_STEAM_RE = re.compile(r"^steam:[1-9][0-9]{0,9}$")
 STEAM_ID_RE = re.compile(r"^[1-9][0-9]{0,9}$")
@@ -239,7 +236,7 @@ def read_limited(path, limit):
         os.close(fd)
 
 
-def parse_profile(data, source, legacy_allowed=True):
+def parse_profile(data, source):
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError as error:
@@ -250,9 +247,9 @@ def parse_profile(data, source, legacy_allowed=True):
         raise Failure("%s: invalid TOML: %s" % (source, error))
 
     schema = document.get("schema")
-    if type(schema) is not int or schema not in ((1, 2, 3) if legacy_allowed else (2, 3)):
-        raise Failure("%s: unsupported schema" % source)
-    fields = {"requires"} if schema == 1 else {"notes", "qualcomm"}
+    if type(schema) is not int or schema not in (2, 3):
+        raise Failure("%s: unsupported schema %r (expected 2 or 3)" % (source, schema))
+    fields = {"notes", "qualcomm"}
     if schema == 3:
         fields.add("dependencies")
     unknown = set(document) - {"schema", "app", "run"} - fields
@@ -274,19 +271,6 @@ def parse_profile(data, source, legacy_allowed=True):
     if not isinstance(notes, str) or len(notes) > 1024 or any(not c.isprintable() for c in notes):
         raise Failure("notes must be a single line of up to 1024 printable characters")
     recipe = None
-    if "requires" in document:
-        old = document["requires"]
-        if not isinstance(old, dict) or set(old) - {"recipe"}:
-            raise Failure("invalid legacy requirements")
-        if "recipe" in old:
-            name = old["recipe"]
-            if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,95}", name):
-                raise Failure("invalid legacy recipe name")
-            path = LEGACY_DIR / (name + ".toml")
-            migrated = parse_profile(read_limited(path, MAX_PROFILE_BYTES), str(path), False)
-            if migrated.app != app:
-                raise Failure("legacy recipe belongs to another app")
-            recipe, notes = migrated.recipe, migrated.notes
     if "qualcomm" in document:
         settings = document["qualcomm"]
         if not isinstance(settings, dict) or set(settings) != {"wine32_placed"}:
@@ -739,7 +723,7 @@ def cmd_catalog(args, env):
             raise Failure("profile exceeds the size limit")
     else:
         raise Usage("catalog list | preview APP ENTRY | apply APP [--replace]")
-    profile = parse_profile(data, "GitHub profile", False)
+    profile = parse_profile(data, "GitHub profile")
     if profile.app != app:
         raise Failure("profile belongs to another application")
     if args[0] == "preview":
