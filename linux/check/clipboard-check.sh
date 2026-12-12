@@ -32,7 +32,10 @@ note() { printf 'NOTE  %s\n' "$*"; notes=$((notes + 1)); }
 group() { printf '\n-- %s\n' "$*"; }
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/xdesk-clipboard-check.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT
+# A copying xclip forks into the background and keeps the selection (and our stdout) until it loses it: if the bridge
+# does not take a copy over, that child would hold all.sh's pipe open forever. Its stdio goes to /dev/null, and
+# whatever is left of it goes at the end.
+trap 'pkill -f "xclip .*$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
 
 # Everything below is measured on a screen: without one there is no X server to bridge to.
 if [ -z "${DISPLAY:-}" ]; then
@@ -62,7 +65,7 @@ wait_adopted() {
     done
     return 1
 }
-targets() { xclip -sel c -o -t TARGETS 2>/dev/null | tr '\n' ' '; }
+targets() { timeout 10 xclip -sel c -o -t TARGETS 2>/dev/null | tr '\n' ' '; }
 # The server's TARGETS list carries TIMESTAMP; a client that owns the selection answers with its own list, which does
 # not (xclip answers TARGETS and the one target it was given).
 server_owns() { case $1 in *TIMESTAMP*) return 0 ;; esac; return 1; }
@@ -72,13 +75,13 @@ group "a) 2 MB of text, copied and pasted"
 # desktop both keep as it is.
 yes 'Zeile: der schnelle braune Fuchs springt ueber den faulen Hund.' | head -c 2097152 > "$tmp/big.txt"
 size=$(stat -c %s "$tmp/big.txt")
-timeout 10 xclip -sel c -i "$tmp/big.txt"
+timeout 10 xclip -sel c -i "$tmp/big.txt" </dev/null >/dev/null 2>&1
 if wait_adopted "$tmp/big.txt"; then
     ok "the server took the 2 MB copy over (the client that copied lost the selection and exited)"
 else
     bad "the server did not take the copy over in 5 s: the paste below is answered by a client, not by the bridge"
 fi
-xclip -sel c -o > "$tmp/big.out" 2>"$tmp/big.err"
+timeout 20 xclip -sel c -o > "$tmp/big.out" 2>"$tmp/big.err"
 got=$(stat -c %s "$tmp/big.out" 2>/dev/null || echo 0)
 if [ "$got" = "$size" ] && cmp -s "$tmp/big.txt" "$tmp/big.out"; then
     ok "2 MB text pasted back: $got bytes identical (INCR both ways)"
@@ -107,7 +110,7 @@ open(path, "wb").write(png)
 PY
 python3 "$tmp/png.py" 700 "$tmp/noise.png" && python3 "$tmp/png.py" 16 "$tmp/tiny.png"
 if [ -s "$tmp/noise.png" ] && [ -s "$tmp/tiny.png" ]; then
-    timeout 10 xclip -sel c -t image/png -i "$tmp/noise.png"
+    timeout 10 xclip -sel c -t image/png -i "$tmp/noise.png" </dev/null >/dev/null 2>&1
     if wait_adopted "$tmp/noise.png"; then
         ok "the server took the $(stat -c %s "$tmp/noise.png") byte image copy over"
     else
@@ -119,13 +122,13 @@ if [ -s "$tmp/noise.png" ] && [ -s "$tmp/tiny.png" ]; then
                          bad "image/png is offered, but not by the server: $t" ;;
         *)           bad "image/png is not in TARGETS: $t" ;;
     esac
-    xclip -sel c -o -t image/png > "$tmp/noise.out" 2>"$tmp/noise.err"
+    timeout 20 xclip -sel c -o -t image/png > "$tmp/noise.out" 2>"$tmp/noise.err"
     if cmp -s "$tmp/noise.png" "$tmp/noise.out"; then
         ok "image/png pasted back: $(stat -c %s "$tmp/noise.out") bytes identical"
     else
         bad "image/png pasted back as $(stat -c %s "$tmp/noise.out" 2>/dev/null || echo 0) bytes: $(head -1 "$tmp/noise.err")"
     fi
-    xclip -sel c -o >/dev/null 2>&1 &&
+    timeout 20 xclip -sel c -o >/dev/null 2>&1 &&
         bad "an image copy also answered a UTF8_STRING paste: text was invented for an image" ||
         ok "an image copy refuses a UTF8_STRING paste"
 else
@@ -134,18 +137,18 @@ fi
 
 group "d) a text copy is not offered as an image, and small copies still cross in one property"
 printf 'xdesx clipboard, kurz.\n' > "$tmp/small.txt"
-timeout 10 xclip -sel c -i "$tmp/small.txt"
+timeout 10 xclip -sel c -i "$tmp/small.txt" </dev/null >/dev/null 2>&1
 wait_adopted "$tmp/small.txt" || note "the small text copy was not taken over, so the next line is not the server's answer"
-xclip -sel c -o -t image/png >/dev/null 2>&1 &&
+timeout 20 xclip -sel c -o -t image/png >/dev/null 2>&1 &&
     bad "a text copy answered an image/png paste: an image was invented for text" ||
     ok "a text copy refuses an image/png paste"
-xclip -sel c -o > "$tmp/small.out" 2>/dev/null
+timeout 20 xclip -sel c -o > "$tmp/small.out" 2>/dev/null
 cmp -s "$tmp/small.txt" "$tmp/small.out" && ok "small text pasted back identical" ||
     bad "small text pasted back as: $(head -c 40 "$tmp/small.out" 2>/dev/null)"
 if [ -s "$tmp/tiny.png" ]; then
-    timeout 10 xclip -sel c -t image/png -i "$tmp/tiny.png"
+    timeout 10 xclip -sel c -t image/png -i "$tmp/tiny.png" </dev/null >/dev/null 2>&1
     wait_adopted "$tmp/tiny.png" || bad "the server did not take a small image copy over"
-    xclip -sel c -o -t image/png > "$tmp/tiny.out" 2>/dev/null
+    timeout 20 xclip -sel c -o -t image/png > "$tmp/tiny.out" 2>/dev/null
     cmp -s "$tmp/tiny.png" "$tmp/tiny.out" && ok "small image pasted back identical" ||
         bad "small image pasted back as $(stat -c %s "$tmp/tiny.out" 2>/dev/null || echo 0) bytes"
 fi
