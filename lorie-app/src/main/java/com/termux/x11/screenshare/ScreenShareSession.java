@@ -82,7 +82,7 @@ public final class ScreenShareSession {
     private volatile AvcReceiver receiver;
     private volatile boolean closed;
     /** The decoder for the attached Surface, or null while nothing shows the picture. */
-    private MediaCodec codec;
+    private volatile MediaCodec codec;
     // Opt in before connecting with adb shell setprop log.tag.XdesxFrame DEBUG.
     private static final String TRACE_TAG = "XdesxFrame";
     private final boolean traceFrames = Log.isLoggable(TRACE_TAG, Log.DEBUG);
@@ -410,11 +410,11 @@ public final class ScreenShareSession {
         int timeouts=0;
         try {
             while (!closed) {
-                synchronized (this) {
-                    if (codec != c) return;
-                }
+                // attach() can hold the session monitor while joining this thread.
+                if (codec != c) return;
                 long poll=traceFrames ? System.nanoTime() : 0;
                 int idx = c.dequeueOutputBuffer(info, 20000);
+                if (codec != c) return;
                 long ready=traceFrames ? System.nanoTime() : 0;
                 if (traceFrames) {
                     if (previousReturn!=0) maxGap=Math.max(maxGap,poll-previousReturn);
@@ -449,11 +449,7 @@ public final class ScreenShareSession {
             }
         } catch (IllegalStateException e) {
             // Released by a detach meanwhile: nothing. The decoder still the one in use failing: HEVC's end
-            boolean mine;
-            synchronized (this) {
-                mine = codec == c;
-            }
-            if (mine) {
+            if (codec == c) {
                 Log.w(TAG, "decoder output", e);
                 // Only the decoder in use counts (codec == c): an old one's late error is not this connection's
                 if (hevc) hevcFail("decoder: " + e.getMessage(), attempt);
