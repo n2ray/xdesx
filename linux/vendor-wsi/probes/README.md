@@ -335,3 +335,54 @@ and implicit manifests are discovered in search-path order (`VK_ADD_IMPLICIT_LAY
 the capture layer's manifest placed there lands on top of the installed wsi layer. Naming the same layer in
 `VK_INSTANCE_LAYERS` as well *demotes* it into the explicit group, below the wsi layer again, so the capture
 environment names `wine_placed` only.
+
+## The allocation the capture layer adds to `vkAllocateMemory` (round 142)
+
+Round 138's control (DXVK 2.6.2) captured 600 frames under the capture layer; its 3.1.1 step died at 17 s with 0
+frames, 0 allocations and a Proton log holding one line about it:
+
+```
+err:vulkan:vkAllocateMemory Exception 0xc0000005 in Unix call.
+```
+
+The one measured difference between the two steps is DXVK's own feature line: 3.1.1 prints
+`bufferDeviceAddress : 1`, 2.6.2 prints `: 0`. That is the switch for the capture layer's only change to
+`vkAllocateMemory`: when the application enables `bufferDeviceAddress` and the driver reports
+`bufferDeviceAddressCaptureReplay` (this one does), `EnableRequiredBufferDeviceAddressFeatures`
+(`framework/graphics/vulkan_device_util.cpp`) turns the capture-replay half on at `vkCreateDevice`, and
+`OverrideAllocateMemory` (`framework/encode/vulkan_capture_manager.cpp`) then adds
+`VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT` to the application's `VkMemoryAllocateFlagsInfo` and asks
+for the allocation's opaque capture address.
+
+That bit cannot be honoured for the memory DXVK gets. DXVK's buffers come from memory types 1 and 4 (`Memory type
+mask for buffer resources: 0x12` in its log), which are the placed layer's blob types (`blob_types=00000012`), and
+the placed layer satisfies those by importing an `AHardwareBuffer` - an import has no device address to keep.
+
+`capture-replay-probe.c` makes exactly that call, in whatever chain it is given, so this can be re-measured and the
+fix verified without a game. It enables `VK_EXT_map_memory_placed` + `VK_KHR_map_memory2` (the one thing the
+placed layer asks of its client - without them it does nothing, and the probe would measure the driver alone),
+then allocates a buffer's memory once per memory type with the flags the chain produces:
+
+```sh
+cc -O1 -I include -o capture-replay-probe capture-replay-probe.c /usr/lib/aarch64-linux-gnu/libvulkan.so.1
+# the application's own call (bufferDeviceAddress on, no capture-replay request - DXVK's shape)
+./capture-replay-probe --replay 0 --type 4
+```
+
+| chain | flags at the driver | `type 4` (blob, host-visible) | `type 0`/`3` (not blob) |
+|---|---|---|---|
+| `wine_placed` only | `DEVICE_ADDRESS` | `VK_SUCCESS` | `VK_SUCCESS` |
+| capture layer above the wsi layer | `DEVICE_ADDRESS \| CAPTURE_REPLAY` (the layer adds it) | `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS` | `VK_SUCCESS` |
+| the same, with `GFXRECON_DISABLE_ADDRESS_CAPTURE_REPLAY=1` | `DEVICE_ADDRESS` | `VK_SUCCESS` | `VK_SUCCESS` |
+
+So the driver is fine and the import is what cannot keep an address; and the capture layer is the only thing
+adding the bit. `desk.sh probe` in `linux/vendor-wsi/desk-r142.sh` runs the four shapes and reports
+`REPRODUCED and FIXED`. The capture file is *not* where the added bit can be seen, though: gfxreconstruct
+records the application's arguments, so both shapes' files hold `flags 0x2` and only the recorded return value
+differs (`VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS` vs `VK_SUCCESS`, with `Total allocations` 0 vs 1).
+
+Two notes for whoever runs the placed layer by hand: the layer's opt-in variable is `XDESK_WINE_PLACED` (one X),
+which `xdesk-wine-vulkan` sets - `XDESX_WINE_PLACED` is not read by anything; and `--type N` in the probe asks
+for that memory type even when the buffer's `typeBits` do not allow it, because the point is the allocation, not
+a bind.
+

@@ -88,6 +88,70 @@ else:
     sys.exit("neither the upstream line nor the fixed line is in %s" % path)
 PY
 
+# Round 142: a driver that advertises bufferDeviceAddressCaptureReplay and cannot honour it.
+#
+# The capture layer turns bufferDeviceAddressCaptureReplay on at vkCreateDevice whenever the application
+# enabled bufferDeviceAddress (EnableRequiredBufferDeviceAddressFeatures below), and then adds
+# VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT to every VkMemoryAllocateFlagsInfo the application
+# passes and asks for the allocation's opaque capture address
+# (framework/encode/vulkan_capture_manager.cpp, OverrideAllocateMemory).
+#
+# On this stack that combination does not work. The vendor ICD reports
+# bufferDeviceAddressCaptureReplay = true and accepts the flag on memory it allocates itself (measured in
+# the guest: memory types 0 and 3, VK_SUCCESS through the capture layer). But DXVK's buffers are not the
+# driver's memory: the placed layer hands them an imported AHardwareBuffer, and an import has no device
+# address to keep - vkAllocateMemory answers VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS for every blob memory
+# type (1 and 4, which is exactly the memory type mask DXVK 3.x uses for buffers, 0x12), and VK_SUCCESS
+# for the same call without the bit. Since the capture layer is the only thing adding the bit, a DXVK
+# that enables bufferDeviceAddress can make no allocation at all under it: round 138's cap311 (DXVK
+# 3.1.1, bufferDeviceAddress 1) exited at its first allocation with 0 frames and no device loss, while
+# cap262 (DXVK 2.6.2, bufferDeviceAddress 0) captured 600 frames with the same layer, chain and options.
+#
+# The switch is an environment variable rather than a new layer setting because it changes nothing for
+# stacks whose driver can do this; the desk sets it for the capture steps and the layer says so in its
+# own log. What is lost is only the opaque capture addresses; the capture still holds every call and
+# every address the application used, and the replay side has --address-replacement for exactly this
+# case.
+echo "=== capture-replay fix: do not enable an address capture the placed layer cannot honour"
+python3 - "$SRC" <<'PY'
+import sys
+root = sys.argv[1]
+path = root + "/framework/graphics/vulkan_device_util.cpp"
+src = open(path).read()
+marker = "// xdesx round 142:"
+if marker in src:
+    print("already applied")
+else:
+    inc_anchor = '#include "util/logging.h"\n'
+    if inc_anchor not in src:
+        sys.exit("no %r in %s" % (inc_anchor, path))
+    src = src.replace(inc_anchor, inc_anchor + '#include "util/platform.h"\n', 1)
+
+    anchor = ("    // Only one device address feature struct should be present, so bufferDeviceAddressCaptureReplay_ptr "
+              "should not have\n    // been set yet\n    assert(bufferDeviceAddressCaptureReplay_ptr == nullptr);\n")
+    if anchor not in src:
+        sys.exit("no feature-struct assert block in %s" % path)
+    block = (
+        "    // xdesx round 142: this stack advertises bufferDeviceAddressCaptureReplay and cannot honour it. The\n"
+        "    // vendor ICD accepts the flag on memory it allocates itself, but DXVK's buffers are imported\n"
+        "    // AHardwareBuffers from the placed layer, and an import has no device address to keep:\n"
+        "    // vkAllocateMemory with VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT answers\n"
+        "    // VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS for every blob memory type, and VK_SUCCESS without it.\n"
+        "    // Enabling the feature here is what makes the capture layer add that bit, so with it on no DXVK\n"
+        "    // 3.x allocation succeeds (round 138's cap311: 0 frames, no device loss, the game gone at 17 s).\n"
+        "    // Leaving it off costs the opaque capture addresses and nothing else.\n"
+        "    if (!util::platform::GetEnv(\"GFXRECON_DISABLE_ADDRESS_CAPTURE_REPLAY\").empty())\n"
+        "    {\n"
+        "        GFXRECON_LOG_WARNING(\"GFXRECON_DISABLE_ADDRESS_CAPTURE_REPLAY is set: bufferDeviceAddressCaptureReplay \"\n"
+        "                             \"stays as the application asked for it, and no capture-replay bit is added to \"\n"
+        "                             \"vkAllocateMemory\");\n"
+        "        return VK_FALSE;\n"
+        "    }\n\n")
+    src = src.replace(anchor, block + anchor, 1)
+    open(path, "w").write(src)
+    print("applied")
+PY
+
 echo "=== configure"
 cmake -S "$SRC" -B "$BUILD" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
