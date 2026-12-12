@@ -17,10 +17,7 @@ $XDG_CONFIG_HOME/xdesx/profiles (or ~/.config/xdesx/profiles):
 A profile only carries data.  Commands and environment variables are not
 accepted from profile files, including files imported from Download.
 
-The actual GPU switch is done by xdesx-gpu-run.  Profiles with a recipe are
-also checked against the DXVK files in the game's directory or Wine prefix
-before anything is started; on a vendor session the launch goes through
-xdesx-wine-vulkan so 32-bit Vulkan mappings are placed.
+The actual GPU switch is done by xdesx-gpu-run.
 """
 
 import hashlib
@@ -43,7 +40,6 @@ SCHEMA = 2
 GPU_VALUES = ("auto", "qualcomm", "turnip")
 GPU_TO_POLICY = {"auto": "inherit", "qualcomm": "vendor", "turnip": "turnip"}
 MAX_PROFILE_BYTES = 16 * 1024
-MAX_DLL_BYTES = 64 * 1024 * 1024
 PROFILE_SUFFIX = ".toml"
 DOWNLOAD_DIR = "/mnt/phone/Download"
 
@@ -61,12 +57,11 @@ class Usage(Failure):
 
 
 class Profile:
-    __slots__ = ("app", "gpu", "recipe", "notes", "dependencies")
+    __slots__ = ("app", "gpu", "notes", "dependencies")
 
-    def __init__(self, app, gpu="auto", recipe=None, notes="", dependencies=None):
+    def __init__(self, app, gpu="auto", notes="", dependencies=None):
         self.app = app
         self.gpu = gpu
-        self.recipe = recipe
         self.notes = notes
         self.dependencies = dependencies or {}
 
@@ -149,10 +144,6 @@ def format_profile(profile):
     if profile.notes:
         lines.append("notes = " + toml_quote(profile.notes))
     lines.extend(["", "[run]", "gpu = " + toml_quote(profile.gpu)])
-    if profile.recipe:
-        lines.extend(["", "[qualcomm.wine32_placed]"])
-        lines.extend(toml_quote(k) + " = " + toml_quote(v)
-                     for k, v in sorted(profile.recipe.items()))
     if profile.dependencies:
         manual = profile.dependencies.get("manual", [])
         lines.extend(["", "[dependencies]"])
@@ -270,23 +261,15 @@ def parse_profile(data, source):
     notes = document.get("notes", "")
     if not isinstance(notes, str) or len(notes) > 1024 or any(not c.isprintable() for c in notes):
         raise Failure("notes must be a single line of up to 1024 printable characters")
-    recipe = None
     if "qualcomm" in document:
-        settings = document["qualcomm"]
-        if not isinstance(settings, dict) or set(settings) != {"wine32_placed"}:
-            raise Failure("unsupported Qualcomm setting")
-        recipe = settings["wine32_placed"]
-        if not isinstance(recipe, dict) or not 1 <= len(recipe) <= 8:
-            raise Failure("wine32_placed requires 1 to 8 DLL checksums")
-        for dll, digest in recipe.items():
-            if (not re.fullmatch(r"[A-Za-z0-9_-]{1,64}\.dll", dll) or
-                    not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)):
-                raise Failure("invalid DLL name or SHA-256")
+        # 0.3.x's recipe table. Nothing here reads a game's files any more, and the layer it enabled is a launcher's
+        # (xdesx-wine-vulkan); a profile that still carries the table is otherwise valid, so it is read and dropped.
+        sys.stderr.write("xdesx-run: %s: ignoring the [qualcomm.wine32_placed] table that 1.0 does not support\n" % source)
     dependencies = {}
     if "dependencies" in document:
         import xdesx_deps
         dependencies = xdesx_deps.validate(document["dependencies"])
-    return Profile(app, gpu, recipe, notes, dependencies)
+    return Profile(app, gpu, notes, dependencies)
 
 
 def read_user_profile(env, app):
@@ -403,8 +386,7 @@ def cmd_profile_set(args, env):
     app = validate_app(args[0])
     gpu = validate_gpu(args[1])
     previous = read_user_profile(env, app)
-    recipe = previous.recipe if previous is not None else None
-    write_user_profile(env, Profile(app, gpu, recipe, previous.notes if previous else "", previous.dependencies if previous else {}))
+    write_user_profile(env, Profile(app, gpu, previous.notes if previous else "", previous.dependencies if previous else {}))
     print("%s: gpu = %s" % (app, gpu))
 
 
@@ -538,41 +520,6 @@ def detect_steam_app(env):
     return None
 
 
-def sha256_file(path):
-    flags = os.O_RDONLY
-    flags |= getattr(os, "O_CLOEXEC", 0) | os.O_NONBLOCK
-    flags |= getattr(os, "O_NOFOLLOW", 0)
-    try:
-        fd = os.open(path, flags)
-    except OSError as error:
-        raise Failure("cannot open %s: %s" % (path, error))
-    try:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode):
-            raise Failure("%s is not a regular file" % path)
-        if info.st_size > MAX_DLL_BYTES:
-            raise Failure("%s is larger than %d bytes" % (path, MAX_DLL_BYTES))
-        digest = hashlib.sha256()
-        while True:
-            chunk = os.read(fd, 1 << 20)
-            if not chunk:
-                break
-            digest.update(chunk)
-        return digest.hexdigest()
-    except OSError as error:
-        raise Failure("cannot read %s: %s" % (path, error))
-    finally:
-        os.close(fd)
-
-
-def verify_recipe(files, env):
-    root = env.get("STEAM_COMPAT_INSTALL_PATH") or os.getcwd()
-    for filename, expected in files.items():
-        path = os.path.join(root, filename)
-        if not hmac.compare_digest(sha256_file(path), expected):
-            raise Failure("%s: SHA-256 does not match the application profile" % path)
-
-
 def find_tool(name, env):
     candidates = []
     found = shutil.which(name, path=env.get("PATH"))
@@ -586,15 +533,9 @@ def find_tool(name, env):
     raise Failure("cannot find %s" % name)
 
 
-def dispatch(env, policy, program, arguments, recipe):
+def dispatch(env, policy, program, arguments):
     gpu_run = find_tool("xdesx-gpu-run", env)
-    command = [gpu_run, policy]
-    vendor = policy == "vendor" or (
-        policy == "inherit" and env.get("XDESK_VENDOR_VULKAN") == "1"
-    )
-    if recipe is not None and vendor:
-        command.append(find_tool("xdesx-wine-vulkan", env))
-    command.append(program)
+    command = [gpu_run, policy, program]
     command.extend(arguments)
     try:
         os.execvpe(gpu_run, command, env)
@@ -652,11 +593,8 @@ def cmd_run(args, env):
     profile = resolved_profile(env, app) if app is not None else None
     if gpu is None or gpu == "auto":
         gpu = profile.gpu if profile is not None else "auto"
-    recipe = profile.recipe if profile is not None else None
-    if recipe is not None and (gpu == "qualcomm" or (gpu == "auto" and env.get("XDESK_VENDOR_VULKAN") == "1")):
-        verify_recipe(recipe, env)
 
-    dispatch(env, GPU_TO_POLICY[gpu], program[0], program[1:], recipe)
+    dispatch(env, GPU_TO_POLICY[gpu], program[0], program[1:])
 
 
 CATALOG_URL = "https://raw.githubusercontent.com/n2ray/xdesx/main/profiles/"
@@ -751,7 +689,7 @@ def main(argv=None):
             data = sys.stdin.buffer.read(MAX_PROFILE_BYTES + 1)
             if len(data) > MAX_PROFILE_BYTES:
                 raise Failure("profile exceeds the size limit")
-            xdesx_deps.execute(argv[1:], parse_profile(data, "dependency check"), env, verify_recipe)
+            xdesx_deps.execute(argv[1:], parse_profile(data, "dependency check"), env)
         elif argv[0] == "catalog":
             cmd_catalog(argv[1:], env)
         elif argv[0] == "profile":

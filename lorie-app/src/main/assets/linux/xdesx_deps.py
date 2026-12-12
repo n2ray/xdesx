@@ -133,7 +133,7 @@ def desktop_installed(desktop_id, env):
     return False
 
 
-def inspect(profile, env, verify):
+def inspect(profile, env):
     notes = []
     manual = False
     if profile.app.startswith("desktop:") and not desktop_installed(profile.app[8:], env):
@@ -144,13 +144,6 @@ def inspect(profile, env, verify):
         if not game:
             manual = True
             notes.append("Steam: install this game in a Steam library first.")
-        elif profile.recipe and (profile.gpu == "qualcomm" or (profile.gpu == "auto" and env.get("XDESK_VENDOR_VULKAN") == "1")):
-            try:
-                verify(profile.recipe, {"STEAM_COMPAT_INSTALL_PATH": str(game)})
-                notes.append("Game DLL checksums: OK")
-            except Exception as error:
-                manual = True
-                notes.append("Check the installed game/DXVK files: " + str(error))
     if profile.gpu == "qualcomm" and (env.get("XDESK_VENDOR_VULKAN") != "1" or not Path("/vendor/lib64/hw/vulkan.adreno.so").is_file()):
         manual = True
         notes.append("Qualcomm Vulkan is unavailable in this session. Check the Ubuntu GPU setting.")
@@ -195,10 +188,10 @@ def inspect(profile, env, verify):
     return state, notes or ["No missing declared dependencies."], changes
 
 
-def execute(args, profile, env, verify):
+def execute(args, profile, env):
     if args != ["check"] and not (len(args) == 2 and args[0] == "install" and re.fullmatch("[0-9a-f]{64}", args[1])):
         raise ValueError("deps check | deps install PLAN_HASH")
-    state, notes, changes = inspect(profile, env, verify)
+    state, notes, changes = inspect(profile, env)
     if args == ["check"]:
         print(state, *notes, sep="\n")
         return
