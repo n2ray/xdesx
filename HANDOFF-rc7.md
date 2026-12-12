@@ -3,7 +3,7 @@
 **负责人确认继续按 RC 迭代，1.0 没有时间压力。建议评审合入后构建 rc.8。** 优先验证验收工具的设备选择、首装失败重试和剪贴板并发。没有操作手机、安装软件、写游戏目录、改密钥、推送、触发 CI 或发布。负责人已明确跨端图片不列入 1.0。
 
 - 工作区 /Volumes/T2/Projects/xdesx-wt/audit-rc7，分支 `audit/rc7`，基线 `eb1273d9a614d6d871475505959d085906f0118a`。
-- 最后一个代码提交 `0193326a23cf7d3063e17ea1d0cff246ba98d5dc`。其后仅提交本文件。含文档的交接 SHA 用 `git rev-parse audit/rc7` 读取，文档不能嵌入自身提交哈希。评审用 `git log --reverse --oneline eb1273d9..audit/rc7`。
+- 最后一个代码提交 `4b211c5a8084f677ff12abf6bd6f7dd06b4be89e`。其后仅提交本文件。含文档的交接 SHA 用 `git rev-parse audit/rc7` 读取，文档不能嵌入自身提交哈希。评审用 `git log --reverse --oneline eb1273d9..audit/rc7`。
 - 表中每行对应一个修复提交，另有实验和范围调整各一项，列于表后。位置均基于 eb1273d9。A 为 `lorie-app/src/main/assets/linux`，J 为 `lorie-app/src/main/java/com/termux/x11`，C 为 `lorie/src/main/cpp/lorie`，V 为 `lorie/src/main/java/com/termux/x11`，T 为 `linux/check`。置信度指代码路径，手机结果另验。
 
 ## 问题与修复提交
@@ -26,7 +26,10 @@
 - 413aec65 增加独立 BDA 探针，分离地址功能、实际解引用及导入内存的影响。
 - 0193326a 按负责人决定移除 T/host.sh:242 和 T/clipboard-check.sh:162 的跨端图片签字项，保留可选说明和 X 内已有 PNG 回归。C/clipboard.c:332–344 的 X 图片仍只供 X 使用。
 - bb726245 记录复核证据、测试边界和接手步骤。
-- 本次文档更新记录负责人确认的 RC 节奏和分阶段验证计划。
+- c0388c24 记录负责人确认的 RC 节奏和分阶段验证计划。
+- 3e4eb3a5 要求 BDA 日志包含目标绑定标记，修复旧版 Bash 直接运行失败。Mac 与 ARM64 Ubuntu 均已通过 `bash linux/vendor-wsi/desk-bda-selftest.sh` 的模拟测试。
+
+- 4b211c5a 将 INCR 首次通知超时与属性复用回归纳入 clipboard-check.sh，复用 2 MiB 文本。当前文档提交同步验证结果与新版探针包。
 
 ## 已验证的范围
 
@@ -52,19 +55,19 @@ bash linux/check/all.sh --beta 1.0.0-rc.8
 ```
 
 - 全新机还需准备 Firefox、Chrome 和 Steam。T/all.sh:264、T/steam-check.sh:47–52 包含 Steam 实测，未装不能签全绿。获准后复制 linux/steam 并执行 `bash linux/steam/install-steam.sh --proton`，负责人登录、安装 Townscaper、选择 DroidDeck-Proton。不可用探针代替游戏验收。
-- Xfce 终端跑 `bash linux/check/clipboard-check.sh`。两个 X 客户端同时粘贴、其中一个中途关闭、手机连续复制两次并切回 X 复制，切屏后再粘贴。应无串贴或挂起。用可延迟删除属性的 X 测试客户停在 INCR 首次通知超过 10 秒，重试应成功，同一属性改请求 TARGETS 不应夹入旧块。检查 logcat 与验收日志无测试文本。
+- Xfce 终端跑 `bash linux/check/clipboard-check.sh`。两个 X 客户端同时粘贴、其中一个中途关闭、手机连续复制两次并切回 X 复制，切屏后再粘贴。应无串贴或挂起。复制整个 linux/check 目录，含 clipboard-incr.c。脚本自动编译并延迟 11 秒确认首次 INCR 通知，验证超时、同属性改请求 TARGETS 及新粘贴恢复。该测试已在 ARM64 Xvfb 上用模拟选择所有者验证，正常退出 0，故意注入复用后旧分块、超时后旧分块和完全静默时均退出 1。真实 lorie 仍待测。检查 logcat 与验收日志无测试文本。
 - **大文本验收边界**。2 MiB X → X 逐字节测试不能代替跨端。手机端若能放入 2 MiB ASCII，桌面用 `xclip -sel c -o | wc -c` 预期 2097152，再比较摘要。反向 V/LorieView.java:840–848 的纯文本经 Binder 拒绝时仅保留 X 副本，手机可能仍是旧内容。需实测短文本双向及超大文本降级、不崩溃。若仍要求两向均超过 1 MB 必达，当前不能签字，应先确定接收端支持的传输方式，URI 也不保证任意应用能按文本粘贴。
 - 人工记录横竖屏、热插拔、全屏及恢复、断网切网、强杀恢复、停止无残留、Mac 局域网发现拖窗、输入法长文本、麦克风和摄像头。熄屏 30 分钟由负责人另行安排，自动脚本禁熄屏。后台一小时长测及其余 MANUAL 按实际结果签字。
 
 ## DXVK 3.x 仍为已知限制
 
-r142 的 CAPTURE_REPLAY 失败只涉及抓帧。暂不隐藏 BDA，不按应用改配置。先跑无需 Steam、游戏、显示或安装包的实验。已在 ARM64 Lima llvmpipe 跑通三组 control，未在高通上运行。预编译包在本工作区 build/audit/bda-arm64.tar.gz，未入 Git，SHA256 为 `f573641fbbe8fff2d6ab199af0fedae554a4fb3e9210f4a9be2d1716ac002755`。若被清理，可在 ARM64 Ubuntu 有 gcc、libc6-dev、libvulkan-dev、glslang-tools 的环境运行 `bash linux/vendor-wsi/desk-bda.sh build`，将同目录的 desk-bda.sh 和 bda-probe 一起复制。
+r142 的 CAPTURE_REPLAY 失败只涉及抓帧。暂不隐藏 BDA，不按应用改配置。先跑无需 Steam、游戏、显示或安装包的实验。已在 ARM64 Lima llvmpipe 跑通三组 control，未在高通上运行。预编译包在本工作区 build/audit/bda-arm64-v2.tar.gz，未入 Git，SHA256 为 `a5658fcd288e0018c1cdaea4eec302a1f20711acfa4b0b73e4e9440600c4c8ea`。若被清理，可在 ARM64 Ubuntu 有 gcc、libc6-dev、libvulkan-dev、glslang-tools 的环境运行 `bash linux/vendor-wsi/desk-bda.sh build`，将同目录的 desk-bda.sh 和 bda-probe 一起复制。
 
 ```bash
 # Mac，已有 18223 转发时，在 audit-rc7 根目录运行
 ssh -i ~/.ssh/xdesx_guest_claude -p 18223 xdesk@127.0.0.1 'mkdir -p ~/cbt/rc7-bda'
-scp -i ~/.ssh/xdesx_guest_claude -P 18223 build/audit/bda-arm64.tar.gz xdesk@127.0.0.1:cbt/rc7-bda/
-ssh -i ~/.ssh/xdesx_guest_claude -p 18223 xdesk@127.0.0.1 'cd ~/cbt/rc7-bda && tar xzf bda-arm64.tar.gz && chmod +x desk-bda.sh bda-probe'
+scp -i ~/.ssh/xdesx_guest_claude -P 18223 build/audit/bda-arm64-v2.tar.gz xdesk@127.0.0.1:cbt/rc7-bda/
+ssh -i ~/.ssh/xdesx_guest_claude -p 18223 xdesk@127.0.0.1 'cd ~/cbt/rc7-bda && tar xzf bda-arm64-v2.tar.gz && chmod +x desk-bda.sh bda-probe'
 # 当前 Turnip 和负责人切换 vendor 后各在新桌面终端执行一次
 cd ~/cbt/rc7-bda && bash desk-bda.sh
 ```
