@@ -46,6 +46,7 @@ typedef struct {
     GCancellable *cancel;
     GSubprocess *subprocess;
     gboolean loading;
+    gboolean empty_catalog;    /* the catalog listed no rows at all, not merely none that are installed */
 } ListFlow;
 
 typedef struct {
@@ -129,6 +130,17 @@ compare_catalog_entries(gconstpointer left, gconstpointer right)
     const CatalogEntry *b = *(CatalogEntry * const *)right;
 
     return g_utf8_collate(a->name, b->name);
+}
+
+/* A catalog answer with no rows at all: the repository publishes none. A row that is filtered out below (an app that
+ * is not installed here) is a different state and is reported as such. */
+static gboolean
+catalog_without_rows(const gchar *text)
+{
+    for (const gchar *p = text; *p; p++)
+        if (!g_ascii_isspace(*p))
+            return FALSE;
+    return TRUE;
 }
 
 /* One row is id, file name, display name and tested setup, tab separated.
@@ -344,12 +356,18 @@ list_show_entries(ListFlow *flow)
     }
 
     if (flow->entries->len == 0) {
-        list_status(flow, FALSE, "%s",
-                    g_hash_table_size(flow->installed) == 0
-                        ? tr("No installed desktop apps were found, so there is nothing to match.",
-                             "没有找到已安装的桌面应用，无法匹配配置。")
-                        : tr("The catalog lists no profile for the apps installed here.",
-                             "目录中没有适用于此处已安装应用的配置。"));
+        if (g_hash_table_size(flow->installed) == 0)
+            list_status(flow, FALSE, "%s",
+                        tr("No installed desktop apps were found, so there is nothing to match.",
+                           "没有找到已安装的桌面应用，无法匹配配置。"));
+        else if (flow->empty_catalog)
+            list_status(flow, FALSE, "%s",
+                        tr("The catalog publishes no profiles yet.",
+                           "配置库还没有发布配置。"));
+        else
+            list_status(flow, FALSE, "%s",
+                        tr("The catalog lists no profile for the apps installed here.",
+                           "目录中没有适用于此处已安装应用的配置。"));
         return;
     }
 
@@ -413,6 +431,7 @@ list_command_done(GObject *source, GAsyncResult *result, gpointer user_data)
                                "目录返回了非 UTF-8 的文本。"));
             } else {
                 g_clear_pointer(&flow->entries, g_ptr_array_unref);
+                flow->empty_catalog = catalog_without_rows(text);
                 flow->entries = parse_catalog_entries(text, flow->installed);
                 list_show_entries(flow);
                 g_free(text);

@@ -1,6 +1,0 @@
-schema = 2
-app = "steam:10"
-notes = "Counter-Strike 1.6 on Adreno 830. For an external mouse, set m_rawinput 1 in the game console. The game manages this setting."
-
-[run]
-gpu = "turnip"

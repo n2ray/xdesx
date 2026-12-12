@@ -601,11 +601,16 @@ CATALOG_URL = "https://raw.githubusercontent.com/n2ray/xdesx/main/profiles/"
 
 
 def catalog_fetch(name, limit):
-    from urllib.error import URLError
+    """The file's bytes, or None when the repository publishes no such file: an absent catalog, not a failure."""
+    from urllib.error import HTTPError, URLError
     from urllib.request import urlopen
     try:
         with urlopen(CATALOG_URL + name, timeout=12) as response:
             data = response.read(limit + 1)
+    except HTTPError as error:
+        if error.code == 404:
+            return None
+        raise Failure("GitHub: %s" % error)
     except (OSError, URLError) as error:
         raise Failure("GitHub: %s" % error)
     if len(data) > limit:
@@ -620,9 +625,12 @@ def catalog_filename(name):
 
 
 def catalog_list():
+    data = catalog_fetch("index.toml", 512 * 1024)
+    if data is None:
+        return  # the repository ships no catalog: an empty list, which is what the panel shows
     try:
-        rows = tomllib.loads(catalog_fetch("index.toml", 512 * 1024).decode("utf-8"))["profile"]
-    except (KeyError, UnicodeError, tomllib.TOMLDecodeError) as error:
+        rows = tomllib.loads(data.decode("utf-8")).get("profile", [])
+    except (UnicodeError, tomllib.TOMLDecodeError) as error:
         raise Failure("invalid catalog: %s" % error)
     if not isinstance(rows, list) or len(rows) > 1024:
         raise Failure("invalid catalog entries")
@@ -652,6 +660,8 @@ def cmd_catalog(args, env):
         if not re.fullmatch(r"[0-9a-f]{64}", digest):
             raise Failure("invalid catalog entry")
         data = catalog_fetch(catalog_filename(name), MAX_PROFILE_BYTES)
+        if data is None:
+            raise Failure("GitHub: the catalog no longer has %s; reopen it" % name)
         if not hmac.compare_digest(hashlib.sha256(data).hexdigest(), digest):
             raise Failure("catalog changed or checksum mismatch; reopen the catalog")
     elif len(args) in (2, 3) and args[0] == "apply" and args[2:] in ([], ["--replace"]):
