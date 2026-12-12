@@ -22,8 +22,9 @@
 #      small copies (one property, no INCR) still cross in both directions - the chunking must not have eaten the
 #      ordinary case.
 #
-#   e) A copy made on Android is a human's: the phone's clipboard is filled by an app, and this check runs inside the
-#      desktop. Its line is MANUAL, with the commands to run.
+#   e) A copy made on Android is the phone's clipboard being filled by an app, which a shell inside the desktop can
+#      not do: linux/check/host.sh asks it from the adb side (it sets the phone's clipboard, then pastes here). What
+#      stays a human's is a copy a person makes - a long one, and an image.
 set -u
 pass=0 fail=0 notes=0
 ok()   { printf 'PASS  %s\n' "$*"; pass=$((pass + 1)); }
@@ -154,10 +155,11 @@ if [ -s "$tmp/tiny.png" ]; then
 fi
 
 group "e) a copy made on Android"
-note "this direction is an app's clipboard, not a client's: a human has to copy something on the phone"
-note "  text: copy a long text (2 MB) in an Android app, then here:  xclip -sel c -o | wc -c    -> 2097152"
-note "  image: copy an image (a screenshot), then here:  xclip -sel c -o -t image/png > /tmp/c.png    opens as a PNG"
-printf 'MANUAL clipboard/from-android a copy made in an Android app pastes in the desktop, as text and as an image\n'
+note "the plain text copy is asked automatically from the adb side: linux/check/host.sh sets the phone's clipboard and pastes it here (clipboard/from-android)"
+note "  a long text a person copies (2 MB) in an Android app, then here:  xclip -sel c -o | wc -c    -> 2097152"
+printf 'MANUAL clipboard/from-android a copy made in an Android app pastes in the desktop as text (host.sh asks a short one; the 2 MB one is a human'"'"'s)\n'
+note "  image: copy an image (a screenshot) on the phone, then here:  xclip -sel c -o -t image/png > /tmp/c.png    opens as a PNG"
+printf 'MANUAL clipboard/from-android-image an image copied on the phone pastes in the desktop as image/png\n'
 
 printf '\n%d passed, %d failed, %d noted\n' "$pass" "$fail" "$notes"
 exit "$fail"
