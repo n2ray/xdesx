@@ -124,7 +124,7 @@ final class XdesxWindow {
     synchronized void outputRemoved(int removed) {
         if (!nativeFullscreen) return;
         boolean restored=false;
-        drawnSize(reader.getWidth(),reader.getHeight()); // the task returns to a window
+        if (!hdmiFirst && reader!=null) drawnSize(reader.getWidth(),reader.getHeight()); // the task returns to a window, as toggle's syncSize
         try { restored=injector.recoverDetachedFullscreen(display,removed); }
         catch (RemoteException e) { Log.w("Xdesx","return detached fullscreen task",e); }
         nativeFullscreen=false;
