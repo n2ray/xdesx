@@ -492,7 +492,7 @@ static Bool lorieIncrSendWork(__unused ClientPtr client, void *closure) {
             send->offset += size;
             /* The requester now has a chunk: it has INCR_IDLE_MS to take it, or the transfer goes (lorieIncrSendTimeout) */
             send->timer = TimerSet(NULL, 0, INCR_IDLE_MS, lorieIncrSendTimeout, send);
-            return TRUE;    /* the next chunk comes with the requester's next delete */
+            if (send->timer) return TRUE;
         } else
             send->dead = TRUE;  /* the empty property ended the transfer */
     }
@@ -716,9 +716,6 @@ static int lorieServeCache(ClientPtr client, WindowPtr pWin, Atom target, Atom p
     if (bytes.len > INCR_CHUNK) {
         CARD32 total;
 
-        /* An older transfer for this window and property would write the same chunks: it goes, and the paste starts
-         * again from the first one */
-        lorieIncrSendCancel(requestor, property);
         if (lorieIncrSendInFlight() + bytes.len > INCR_INFLIGHT_MAX) {
             rc = BadAlloc;              /* the pastes in flight already hold a whole copy (INCR_INFLIGHT_MAX) */
             goto out;
@@ -734,6 +731,14 @@ static int lorieServeCache(ClientPtr client, WindowPtr pWin, Atom target, Atom p
         send->requestor = requestor;
         send->property = property;
         send->type = bytes.type;
+        /* The INCR announcement itself can be the last property the requester ever sees. */
+        send->timer = TimerSet(NULL, 0, INCR_IDLE_MS, lorieIncrSendTimeout, send);
+        if (!send->timer) {
+            free(send->data);
+            free(send);
+            rc = BadAlloc;
+            goto out;
+        }
         send->next = incrSendHead;
         incrSendHead = send;
 
@@ -779,6 +784,9 @@ static int lorieConvertSelection(ClientPtr client, Atom selection, Atom target, 
         realProperty = property;
     else
         realProperty = target;
+
+    /* Even a small result or TARGETS can reuse a previous INCR property. */
+    lorieIncrSendCancel(requestor, realProperty);
 
     /* FIXME: MULTIPLE target */
 
@@ -843,7 +851,7 @@ static int lorieConvertSelection(ClientPtr client, Atom selection, Atom target, 
     event.u.selectionNotify.requestor = requestor;
     event.u.selectionNotify.selection = selection;
     event.u.selectionNotify.target = target;
-    event.u.selectionNotify.property = property;
+    event.u.selectionNotify.property = realProperty;
     WriteEventsToClient(client, 1, &event);
     return Success;
 }
