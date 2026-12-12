@@ -85,7 +85,7 @@
 - **一块屏上一次只有一个内容**：分屏、多窗口、多显示器还没做。
 - **只在一台手机上验证过**：欧洲版小米 15 Ultra（Adreno 830）；Mac 应用只在一台 M4 上试过。
 
-<!-- TODO (Claude): docs/steam.md 没有写“高通驱动上的部分 D3D11 游戏需要 DXVK 2.6.2”，所以这里先不写。Townscaper 在 2026-12-10 的实测是只选 DroidDeck-Proton 11-14.2 就能跑（D3D11 硬件加速），而它卡住时是 VK_ERROR_DEVICE_LOST；请决定要不要在这一节写 DXVK 版本，或者把这句话写进 docs/steam.md。 -->
+- **高通驱动下的部分 D3D11 游戏**：使用 DXVK 3.x 时，个别游戏（如 Townscaper）在加载完成后会丢失 GPU 设备，正在修复；在此之前可以改用 Turnip 驱动，或在游戏目录放入 DXVK 2.6.2 的 `d3d11.dll` / `dxgi.dll`。
 
 ## Desktop and windows
 
@@ -174,4 +174,4 @@
 - **One content on one screen at a time.** Split screen, several windows and multiple displays are not here yet.
 - **Tested on one phone.** The European Xiaomi 15 Ultra (Adreno 830), and the Mac app on one M4 Mac.
 
-<!-- TODO (Claude): docs/steam.md does not say that some D3D11 games on the Qualcomm driver need DXVK 2.6.2, so this note does not either. Townscaper ran on 2026-12-10 with DroidDeck-Proton 11-14.2 alone (D3D11, GPU-accelerated) and its hang is a VK_ERROR_DEVICE_LOST; decide whether to state a DXVK version here, or write it into docs/steam.md. -->
+- **Some D3D11 games on the Qualcomm driver.** With DXVK 3.x a few games (Townscaper, for one) lose the GPU device right after loading; a fix is in progress. Until then, use the Turnip driver, or put DXVK 2.6.2's `d3d11.dll` / `dxgi.dll` into the game's folder.
