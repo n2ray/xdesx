@@ -127,7 +127,7 @@ When a Mac window or desktop (from Sill) is what the streamed display shows, and
 ## Web display (browser as the receiver)
 
 XDesk can also serve the display to a browser (settings → Display → Web display). Here the **phone is the server**:
-it listens on **TCP port 47150** for HTTP/1.1, serves the page (`/`, `/xdesk.js`, `/xdesk.css`, `/manifest.webmanifest`,
+it listens on **TCP port 47150** for HTTP/1.1, serves the page (`/`, `/xdesx.js`, `/xdesx.css`, `/manifest.webmanifest`,
 `/icon.png`) and accepts a WebSocket at `/ws`. A WebSocket whose `Origin` is not the page's own host is refused.
 It answers only on the networks the settings list (Wi-Fi, hotspot, USB tethering, Ethernet; IPv4) and on the phone itself; connections on other interfaces (VPNs, mobile data, IPv6) are closed at once. Before pairing at most 16 connections, 4 per address; each must finish its requests within a minute and send its hello within 15 seconds; messages are at most 8 KiB. While the web display is on, XDesk keeps its foreground service, so a browser can connect while the phone is locked.
 
