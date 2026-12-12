@@ -9,11 +9,8 @@
 # and VA-API driver under libva's own directory), the X server imports and hands out dma-bufs itself (DRI3), and the
 # session's environment - the GL stack, the VA driver name - is in every program's. Chrome needs no per-application
 # setup.
-CHROME_FLAGS=--no-sandbox
-# With XDesk's own X (an application-only session): GTK3 dialogs and the accessibility tree its caret reader follows
-if [ "${XDESK_SHARED_X:-0}" = 1 ]; then
-    CHROME_FLAGS="$CHROME_FLAGS --gtk-version=3 --force-renderer-accessibility"
-fi
+# GTK3 dialogs, and the accessibility tree the desktop's caret reader follows (the IME's candidate box)
+CHROME_FLAGS="--no-sandbox --gtk-version=3 --force-renderer-accessibility"
 if [ ! -x /opt/google/chrome/google-chrome ]; then
     echo "Google Chrome is not installed: sudo apt install google-chrome-stable" >&2
     exit 127
