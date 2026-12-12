@@ -62,10 +62,17 @@ mark_updating() {
     trap 'rm -f /tmp/xdesk-updating' EXIT
 }
 
+# xdesk-core as dpkg has it: "installed 38", "unpacked 38", "half-configured 38", nothing when there is no package
+core_state() { dpkg-query -W -f='${db:Status-Status} ${Version}' xdesk-core 2>/dev/null; }
+# A core this app can use: configured, and not older than NEED. The version alone is not an install - a package that
+# was unpacked and whose configure failed (a dependency it could not get, dpkg interrupted) carries the new version
+# and none of the working files.
+core_ok() { [ "${1%% *}" = installed ] && dpkg --compare-versions "${1#* }" ge "$NEED"; }
+
 update_core() {
-    have=$(dpkg-query -W -f='${Version}' xdesk-core 2>/dev/null)
-    if [ -n "$have" ] && dpkg --compare-versions "$have" ge "$NEED"; then
-        echo "xdesk-update: result=up-to-date found=$have need=$NEED"
+    have=$(core_state)
+    if core_ok "$have"; then
+        echo "xdesk-update: result=up-to-date found=${have#* } need=$NEED"
         return 0
     fi
     echo "xdesk-update: xdesk-core ${have:-not installed}, this app needs $NEED"
@@ -74,13 +81,20 @@ update_core() {
         apt-get install -y $opts xdesk-core ||
         { apt-get update && apt-get install -y $opts xdesk-core; }
     # What apt answered is not the question: with an older repository it says "already the newest version" and exits 0,
-    # which is how a desktop kept running a core older than its app with nothing saying so (update.log, 12-08).
-    after=$(dpkg-query -W -f='${Version}' xdesk-core 2>/dev/null)
-    if [ -n "$after" ] && dpkg --compare-versions "$after" ge "$NEED"; then
-        echo "xdesk-update: result=updated from=${have:-none} found=$after need=$NEED"
+    # which is how a desktop kept running a core older than its app with nothing saying so (update.log, 12-08). Nor is
+    # the version: a core left unpacked or half-configured by a configure that failed has it, and is not installed.
+    after=$(core_state)
+    from=${have#* }
+    found=${after#* }
+    if core_ok "$after"; then
+        echo "xdesk-update: result=updated from=${from:-none} found=$found need=$NEED"
         return 0
     fi
-    echo "xdesk-update: result=repo-behind found=${after:-none} need=$NEED"
+    if [ -n "$after" ] && [ "${after%% *}" != installed ]; then
+        echo "xdesk-update: result=not-configured found=$found status=${after%% *} need=$NEED"
+        return 5
+    fi
+    echo "xdesk-update: result=repo-behind found=${found:-none} need=$NEED"
     return 4
 }
 
