@@ -270,6 +270,17 @@ struct LorieDataTarget {
     struct LorieDataTarget* next;
 } *lorieDataTargetHead;
 
+/* One phone read serves all simultaneous requests. A late reply must never replace a newer selection. */
+static uint32_t phoneSerial;
+static OsTimerPtr phoneTimer;
+
+static void finishPhonePastes(Bool available);
+
+static CARD32 phoneTimeout(__unused OsTimerPtr timer, __unused CARD32 now, __unused void *arg) {
+    finishPhonePastes(FALSE);
+    return 0;
+}
+
 void lorieEnableClipboardSync(Bool enable) {
     clipboardEnabled = enable;
 }
@@ -692,10 +703,12 @@ static int lorieProcSendEvent(ClientPtr client) {
 static void lorieSelectionCallback(__unused CallbackListPtr *callbacks, __unused void * data, void * args) {
     SelectionInfoRec *info = (SelectionInfoRec *) args;
 
-    if (clipboardEnabled && info->selection->selection == xaCLIPBOARD && info->kind == SelectionSetOwner && info->selection->client != serverClient) {
+    if (info->selection->selection == xaCLIPBOARD && info->selection->client != serverClient) {
         /* What was crossing was the owner before this one's: it is not this copy, and its queued deletes are stale */
+        finishPhonePastes(FALSE);
         lorieIncrReceiveFree();
-        lorieSelectionRequest(xaCLIPBOARD, xaTARGETS);
+        if (clipboardEnabled && info->kind == SelectionSetOwner && info->selection->client)
+            lorieSelectionRequest(xaCLIPBOARD, xaTARGETS);
     }
 }
 
@@ -833,11 +846,16 @@ static int lorieConvertSelection(ClientPtr client, Atom selection, Atom target, 
         ldt->requestor = requestor;
         ldt->time = time;
 
+        if (!lorieDataTargetHead) {
+            phoneTimer = TimerSet(NULL, 0, INCR_IDLE_MS, phoneTimeout, NULL);
+            if (!phoneTimer) {
+                free(ldt);
+                return BadAlloc;
+            }
+            lorieRequestClipboard(++phoneSerial);
+        }
         ldt->next = lorieDataTargetHead;
         lorieDataTargetHead = ldt;
-
-        log(DEBUG, "Requesting clipboard data from client");
-        lorieRequestClipboard();
 
         return Success;
     } else {
@@ -954,7 +972,7 @@ static int lorieOwnSelection(Atom selection) {
 }
 
 void lorieHandleClipboardAnnounce(uint32_t mime) {
-    // The data has changed in some way, so whatever is in our cache is now stale
+    finishPhonePastes(FALSE);
     lorieClearCache();
     lorieIncrReceiveFree();         /* a copy of the older one that was still crossing is not this one */
     /* What the phone holds is known already, so a client that asks for TARGETS before the bytes are read is answered
@@ -970,49 +988,48 @@ void lorieHandleClipboardAnnounce(uint32_t mime) {
         log(ERROR, "Could not set CLIPBOARD selection");
 }
 
-void lorieHandleClipboardData(const char* data, size_t len, uint32_t mime) {
-    struct LorieDataTarget* next;
+static void finishPhonePastes(Bool available) {
+    if (phoneTimer) {
+        TimerFree(phoneTimer);
+        phoneTimer = NULL;
+    }
+    while (lorieDataTargetHead) {
+        struct LorieDataTarget *t = lorieDataTargetHead;
+        lorieDataTargetHead = t->next;
+        if (!available || lorieConvertSelection(t->client, t->selection, t->target, t->property,
+                                                 t->requestor, t->time) != Success) {
+            xEvent event = {0};
+            event.u.u.type = SelectionNotify;
+            event.u.selectionNotify.time = t->time;
+            event.u.selectionNotify.requestor = t->requestor;
+            event.u.selectionNotify.selection = t->selection;
+            event.u.selectionNotify.target = t->target;
+            event.u.selectionNotify.property = None;
+            WriteEventsToClient(t->client, 1, &event);
+        }
+        free(t);
+    }
+}
 
-    log(DEBUG, "Got remote clipboard data, sending to X11 clients");
+void lorieHandleClipboardData(const char* data, size_t len, uint32_t mime, uint32_t serial) {
+    if (!lorieDataTargetHead || serial != phoneSerial)
+        return;
 
-    lorieClearCache();
-    lorieIncrReceiveFree();         /* the phone's copy replaces one that was still crossing */
-    /* The bytes live inside the event block the caller frees: the cache keeps its own copy */
+    if (!clipboardEnabled || cache.data) {
+        finishPhonePastes(FALSE);
+        return;
+    }
+    /* Only serve this batch. Never re-enter the cache-miss path on allocation failure. */
     cache.data = malloc(len + 1);
     if (!cache.data) {
-        log(ERROR, "clipboard: no memory for %zu bytes", len);
-        len = 0;
-    } else {
-        memcpy(cache.data, data, len);
-        cache.data[len] = 0;
+        finishPhonePastes(FALSE);
+        return;
     }
+    memcpy(cache.data, data, len);
+    cache.data[len] = 0;
     cache.len = len;
     cache.type = mime == LORIE_CLIPBOARD_PNG ? xaImagePng : xaUTF8_STRING;
-
-    while (lorieDataTargetHead != NULL) {
-        int rc;
-        xEvent event;
-
-        rc = lorieConvertSelection(lorieDataTargetHead->client,
-                                   lorieDataTargetHead->selection,
-                                   lorieDataTargetHead->target,
-                                   lorieDataTargetHead->property,
-                                   lorieDataTargetHead->requestor,
-                                   lorieDataTargetHead->time);
-        if (rc != Success) {
-            event.u.u.type = SelectionNotify;
-            event.u.selectionNotify.time = lorieDataTargetHead->time;
-            event.u.selectionNotify.requestor = lorieDataTargetHead->requestor;
-            event.u.selectionNotify.selection = lorieDataTargetHead->selection;
-            event.u.selectionNotify.target = lorieDataTargetHead->target;
-            event.u.selectionNotify.property = None;
-            WriteEventsToClient(lorieDataTargetHead->client, 1, &event);
-        }
-
-        next = lorieDataTargetHead->next;
-        free(lorieDataTargetHead);
-        lorieDataTargetHead = next;
-    }
+    finishPhonePastes(TRUE);
 
     /* The phone's copy is read again for every paste: a newer copy there is not always announced (no focus change, a
      * listener the system does not call), and a kept one would paste the older text instead */
@@ -1037,6 +1054,8 @@ static void lorieClientStateCallback(__unused CallbackListPtr *callbacks, __unus
             link = &target->next;
         }
     }
+
+    if (!lorieDataTargetHead) finishPhonePastes(FALSE);
 
     /* A paste in flight to a client that is gone: the work that would write its next chunk is what frees it */
     for (send = incrSendHead; send; send = next) {

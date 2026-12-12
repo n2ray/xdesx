@@ -875,7 +875,8 @@ public class LorieView extends SurfaceView implements InputStub {
 
     /** A compressed image is being read; one at a time: a burst of pastes waits for the copy that is being read, which
      *  answers them all (the server hands one copy to every client that asked). */
-    private volatile boolean readingClipboardImage;
+    private boolean readingClipboardImage;
+    private int clipboardRequest;
 
     /** Android hands an image over as a content URI, never as bytes: read the first one as PNG (a screenshot already
      *  is one). Runs on its own thread, see answerClipboardImage. */
@@ -889,14 +890,13 @@ public class LorieView extends SurfaceView implements InputStub {
             // The type of the item's own URI. A clip's description holds one entry per MIME type, not per item:
             // getMimeType(i) is indexed by type, and a clip of two items that carries one type threw
             // IndexOutOfBoundsException here - inside the answer an X client waits for, which then waited forever.
-            String type = resolver.getType(uri);
-            if (type == null || !type.startsWith("image/")) continue;
-
             try {
+                String type = resolver.getType(uri);
+                if (type == null || !type.startsWith("image/")) continue;
                 byte[] png = "image/png".equals(type) ? pngAsIs(resolver, uri) : pngReencoded(resolver, uri);
                 if (png != null) return png;
             } catch (IOException | SecurityException e) {
-                Log.w("CLIP", "clipboard image unreadable: " + e);
+                Log.w("CLIP", "clipboard image unreadable: " + e.getClass().getSimpleName());
             }
         }
         return null;
@@ -954,38 +954,49 @@ public class LorieView extends SurfaceView implements InputStub {
 
     /** Reads the phone's image and answers X with it, on its own thread: a photo is tens of megabytes of reading and
      *  re-encoding, which is seconds on the thread that draws, takes input and asked for this. */
-    private void answerClipboardImage() {
+    private void answerClipboardImage(int serial) {
         byte[] png = null;
         try {
             png = clipboardPng(clipboard.getPrimaryClip());
         } catch (RuntimeException e) {
-            Log.w("CLIP", "clipboard image unreadable: " + e);   // the item is gone, or its provider refused
-        } finally {
-            readingClipboardImage = false;
+            Log.w("CLIP", "clipboard image unreadable");
         }
-        long context = mNativeContext;
-        if (context == 0) return;               // the view is gone: there is nothing to answer with
-        if (png != null) {
-            // A requesting X11 client blocks on a SelectionNotify, so this must always answer
-            sendClipboardEvent(context, png, MIME_PNG);
-            Log.d("CLIP", "sending clipboard image, " + png.length + " bytes");
-        } else {
-            // An image that can not be read is answered with an empty copy, once, and not with text: the client that
-            // asked for image/png is told the selection is empty (SelectionNotify, property None) instead of waiting
-            // for a paste that never comes.
-            sendClipboardEvent(context, new byte[0], MIME_TEXT);
-            Log.w("CLIP", "clipboard image could not be read: answered with an empty copy");
+        byte[] result = png;
+        // Detach destroys the native context on the UI thread. Check and send on that same thread.
+        keyReleaseHandler.post(() -> {
+            readingClipboardImage = false;
+            if (mNativeContext == 0) return;
+            if (serial != clipboardRequest) {
+                if (imageRequested) requestClipboard(clipboardRequest);
+                return;
+            }
+            sendClipboardEvent(mNativeContext, result != null ? result : new byte[0],
+                    result != null ? MIME_PNG : MIME_TEXT, serial);
+        });
+    }
+
+    private boolean imageRequested;
+
+    /** @noinspection unused*/ // It is used in native code
+    void requestClipboard(int serial) {
+        clipboardRequest = serial;
+        imageRequested = false;
+        try {
+            readClipboard(serial);
+        } catch (RuntimeException e) {
+            Log.w("CLIP", "clipboard unavailable");
+            sendClipboardEvent(mNativeContext, new byte[0], MIME_TEXT, serial);
         }
     }
 
-    /** @noinspection unused*/ // It is used in native code
-    void requestClipboard() {
+    private void readClipboard(int serial) {
         ClipDescription desc = clipboardSyncEnabled ? clipboard.getPrimaryClipDescription() : null;
         boolean isText = desc != null && (desc.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) || desc.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML));
         if (!isText && desc != null && desc.hasMimeType("image/*")) {
+            imageRequested = true;
             if (!readingClipboardImage) {
                 readingClipboardImage = true;
-                new Thread(this::answerClipboardImage, "xdesk-clipboard-image").start();
+                new Thread(() -> answerClipboardImage(serial), "xdesk-clipboard-image").start();
             }
             return;
         }
@@ -997,7 +1008,7 @@ public class LorieView extends SurfaceView implements InputStub {
 
         // A requesting X11 client blocks on a SelectionNotify, so this must always answer, even
         // with an empty string, or the request is left unresolved.
-        sendClipboardEvent(mNativeContext, text.getBytes(UTF_8), MIME_TEXT);
+        sendClipboardEvent(mNativeContext, text.getBytes(UTF_8), MIME_TEXT, serial);
         if (!text.isEmpty())
             Log.d("CLIP", "sending clipboard contents, " + text.length() + " characters");  // never the text: every device's copies come here
     }
@@ -1084,7 +1095,7 @@ public class LorieView extends SurfaceView implements InputStub {
     @FastNative private native void setFiltering(long ptr, int filtering);
     @FastNative private native void setClipboardSyncEnabled(long ptr, boolean enabled, boolean ignored);
     @FastNative private native void sendClipboardAnnounce(long ptr, int mime);
-    @FastNative private native void sendClipboardEvent(long ptr, byte[] data, int mime);
+    @FastNative private native void sendClipboardEvent(long ptr, byte[] data, int mime, int serial);
     @FastNative private native void sendWindowChange(long ptr, int width, int height, int framerate, int frameCap, int dpi, String name);
     @FastNative private native void setViewport(long ptr, int x, int y, int width, int height, int expectedWidth, int expectedHeight, int hiddenBottom);
     @FastNative private native void setRendererZoom(long ptr, int percent);

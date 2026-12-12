@@ -570,13 +570,14 @@ void handleLorieEvents(int fd, __unused int ready, __unused void *ignored) {
                     return;
                 }
                 data[got] = 0;
-                QueueWorkProc(+[](__unused ClientPtr pClient, void *closure) -> Bool {
+                if (!QueueWorkProc(+[](__unused ClientPtr pClient, void *closure) -> Bool {
                     // This must be done only on X server thread.
                     auto* event = (lorieEvent*) closure;
-                    lorieHandleClipboardData((const char*) (event + 1), event->clipboardSend.count, event->clipboardSend.mime);
+                    lorieHandleClipboardData((const char*) (event + 1), event->clipboardSend.count,
+                                             event->clipboardSend.mime, event->clipboardSend.serial);
                     free(event);
                     return TRUE;
-                }, nullptr, copy);
+                }, nullptr, copy)) free(copy);
                 lorieWakeServer();
                 break;
             }
@@ -655,8 +656,8 @@ void lorieSendHeartbeat(void) {
     sendEventToApp(&e, nullptr, 0);
 }
 
-void lorieRequestClipboard(void) {
-    lorieEvent e = { .type = EVENT_CLIPBOARD_REQUEST };
+void lorieRequestClipboard(uint32_t serial) {
+    lorieEvent e = { .sync = { .t = EVENT_CLIPBOARD_REQUEST, .serial = serial } };
     sendEventToApp(&e, nullptr, 0);
 }
 

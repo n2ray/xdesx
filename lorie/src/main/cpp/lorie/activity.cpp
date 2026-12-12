@@ -551,7 +551,7 @@ int LorieViewResources::xcallback(int fd, int events) {
                     break;
                 }
                 case EVENT_CLIPBOARD_REQUEST: {
-                    env->CallVoidMethod(thiz, env->GetMethodID(env->GetObjectClass(thiz), "requestClipboard", "()V"));
+                    env->CallVoidMethod(thiz, env->GetMethodID(env->GetObjectClass(thiz), "requestClipboard", "(I)V"), (jint) e.sync.serial);
                     break;
                 }
                 case EVENT_SHARED_SERVER_STATE: {
@@ -810,7 +810,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, __unused void *reserved) {
                 auto* r = (LorieViewResources*) ptr;
                 sendEvent(r, .clipboardAnnounce = { .t = EVENT_CLIPBOARD_ANNOUNCE, .mime = (uint32_t) mime });
             }},
-            {"sendClipboardEvent", "(J[BI)V", (void *) +[](JNIEnv *env, __unused jobject thiz, jlong ptr, jbyteArray data, jint mime) {
+            {"sendClipboardEvent", "(J[BII)V", (void *) +[](JNIEnv *env, __unused jobject thiz, jlong ptr, jbyteArray data, jint mime, jint serial) {
                 auto* r = (LorieViewResources*) ptr;
                 if (r && r->connFd != -1 && data) {
                     jsize length = env->GetArrayLength(data);
@@ -818,7 +818,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, __unused void *reserved) {
                     // bytes to pin.
                     jbyte* bytes = length ? env->GetByteArrayElements(data, nullptr) : nullptr;
                     if (length && !bytes) return;
-                    lorieEvent e = { .clipboardSend = { .t = EVENT_CLIPBOARD_SEND, .mime = (uint32_t) mime, .count = (uint32_t) length } };
+                    lorieEvent e = { .clipboardSend = { .t = EVENT_CLIPBOARD_SEND, .mime = (uint32_t) mime, .count = (uint32_t) length, .serial = (uint32_t) serial } };
                     lorieSendEvent(r, e, bytes, (size_t) length);
                     if (bytes) env->ReleaseByteArrayElements(data, bytes, JNI_ABORT);
                 }

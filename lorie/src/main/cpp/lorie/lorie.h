@@ -45,9 +45,9 @@ void lorieDrainWindowsRequests(void);
 Bool lorieVidModeInit(ScreenPtr pScreen, uint32_t framerate);
 void lorieVidModeUpdate(ScreenPtr pScreen, uint32_t framerate);
 void lorieVidModeExtensionInit(void);
-void lorieRequestClipboard(void);
+void lorieRequestClipboard(uint32_t serial);
 void lorieHandleClipboardAnnounce(uint32_t mime);
-void lorieHandleClipboardData(const char* data, size_t len, uint32_t mime);
+void lorieHandleClipboardData(const char* data, size_t len, uint32_t mime, uint32_t serial);
 void lorieSetStylusEnabled(Bool enabled);
 void lorieSyncLockKeysState(uint8_t state);
 void lorieWakeServer(void);
@@ -220,6 +220,7 @@ typedef union {
         uint8_t t;
         uint32_t mime;
         uint32_t count;
+        uint32_t serial;
     } clipboardSend;
     struct {
         uint8_t t;
