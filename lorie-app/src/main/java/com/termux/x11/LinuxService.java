@@ -129,12 +129,14 @@ public class LinuxService extends Service {
         if (session == null || session == watched) return;
         watched = session;
         new Thread(() -> {
+            BuiltinLinux.get(this).updateGuestNetworkWatch();
             try {
                 session.waitFor();
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return;
             }
+            BuiltinLinux.get(this).updateGuestNetworkWatch();
             main.post(() -> {
                 synchronized (LinuxService.class) {
                     if (apps != session) return;

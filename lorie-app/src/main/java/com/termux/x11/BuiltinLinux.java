@@ -1394,34 +1394,65 @@ final class BuiltinLinux {
     // changes while a session runs (Wi-Fi to mobile to a VPN), which used to leave a stale /etc/resolv.conf behind
     // (survey 6.2, risk 1). Written here, at every start and again on every default-network change.
 
-    /** Registered while a session runs: the default network changed, so the guest's network files are stale. */
+    // Session start and callbacks replace the same temporary files. Never hold the app's lifecycle
+    // lock during network I/O, and drain an in-flight write before maintenance can remove the rootfs.
+    private final Object networkLock = new Object();
     private ConnectivityManager.NetworkCallback guestNetwork;
+    private android.os.HandlerThread networkThread;
 
-    /** Starts following the default network; called when a session (desktop or SSH) comes up. */
-    private void watchGuestNetwork() {
-        if (guestNetwork != null) return;
-        ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
-        if (cm == null) return;
-        ConnectivityManager.NetworkCallback callback = new ConnectivityManager.NetworkCallback() {
-            @Override public void onAvailable(Network network) { writeGuestNetwork(); }
-            @Override public void onLinkPropertiesChanged(Network network, LinkProperties links) { writeGuestNetwork(); }
-            @Override public void onLost(Network network) { main.post(() -> writeGuestNetwork()); }
-        };
-        try {
-            cm.registerDefaultNetworkCallback(callback, main);
-            guestNetwork = callback;
-        } catch (RuntimeException e) {
-            Log.w(TAG, "network callback", e);
+    /** Called by the app and SSH process watchers, off the UI thread. The native desktop alone needs no DNS files. */
+    void updateGuestNetworkWatch() {
+        synchronized (networkLock) {
+            if (!LinuxService.appsRunning() && !sshRunning()) {
+                unwatchGuestNetwork();
+                return;
+            }
+            if (guestNetwork != null) return;
+            ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
+            if (cm == null) return;
+            networkThread = new android.os.HandlerThread("xdesx-network");
+            networkThread.start();
+            Handler handler = new Handler(networkThread.getLooper());
+            guestNetwork = new ConnectivityManager.NetworkCallback() {
+                private final Runnable refresh = () -> {
+                    synchronized (networkLock) {
+                        if (guestNetwork != this || !installed()) return;
+                        try { writeGuestNetworkLocked(); }
+                        catch (RuntimeException e) { Log.w(TAG, "guest network refresh", e); }
+                    }
+                };
+                private void changed() {
+                    handler.removeCallbacks(refresh);
+                    handler.post(refresh);
+                }
+                @Override public void onAvailable(Network network) { changed(); }
+                @Override public void onLinkPropertiesChanged(Network network, LinkProperties links) { changed(); }
+                @Override public void onLost(Network network) { changed(); }
+            };
+            try {
+                cm.registerDefaultNetworkCallback(guestNetwork, handler);
+            } catch (RuntimeException e) {
+                networkThread.quit();
+                networkThread = null;
+                guestNetwork = null;
+                Log.w(TAG, "network callback", e);
+            }
         }
     }
 
-    /** Stops following it: no session is left to tell. */
     private void unwatchGuestNetwork() {
-        ConnectivityManager.NetworkCallback callback = guestNetwork;
-        if (callback == null) return;
-        guestNetwork = null;
-        try { c.getSystemService(ConnectivityManager.class).unregisterNetworkCallback(callback); }
-        catch (RuntimeException e) { Log.w(TAG, "network callback", e); }
+        synchronized (networkLock) {
+            if (guestNetwork == null) return;
+            try { c.getSystemService(ConnectivityManager.class).unregisterNetworkCallback(guestNetwork); }
+            catch (RuntimeException e) { Log.w(TAG, "network callback", e); }
+            guestNetwork = null;
+            networkThread.quit();
+            networkThread = null;
+        }
+    }
+
+    private void writeGuestNetwork() {
+        synchronized (networkLock) { writeGuestNetworkLocked(); }
     }
 
     /**
@@ -1430,7 +1461,7 @@ final class BuiltinLinux {
      * so split DNS arrives here too; a name that is not in the search list is still tried as-is (ndots:2 keeps the
      * common `host.example.com` from being tried as `host.example.com.<search>` first).
      */
-    private void writeGuestNetwork() {
+    private void writeGuestNetworkLocked() {
         ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
         Network n = cm == null ? null : cm.getActiveNetwork();
         LinkProperties lp = n == null ? null : cm.getLinkProperties(n);
@@ -1633,6 +1664,7 @@ final class BuiltinLinux {
      * session would find it in its /tmp: a sound server of an ended session is a desktop with no microphone.
      */
     private void stopNow(boolean keepSsh) {
+        if (!keepSsh) unwatchGuestNetwork();
         List<Integer> pids = ours(keepSsh);
         if (pids.isEmpty()) return;
         appendLog("stopping " + pids.size() + " processes" + (keepSsh ? " (SSH kept)" : "") + ": " + pids);
@@ -1648,7 +1680,6 @@ final class BuiltinLinux {
             try { Thread.sleep(100); } catch (InterruptedException e) { break; }
         }
         if (!pids.isEmpty()) appendLog("still running after SIGKILL: " + pids);
-        if (!keepSsh) unwatchGuestNetwork();
     }
 
     private List<Integer> ours(boolean keepSsh) {
@@ -1824,7 +1855,7 @@ final class BuiltinLinux {
                     throw new IOException(tail(new File(logDir(), "ssh.log"), 2).trim());
                 }
                 appendLog("SSH started (port " + sshPort() + (sshLan() ? ", network" : ", this phone only") + ")");
-                watchGuestNetwork();
+                updateGuestNetworkWatch();
                 watchSshExit(sshd);
             } catch (IOException | InterruptedException e) {
                 fail(c.getString(R.string.xd_bl_ssh_failed), e);
@@ -1839,10 +1870,10 @@ final class BuiltinLinux {
         new Thread(() -> {
             try { process.waitFor(); }
             catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
+            updateGuestNetworkWatch();
             synchronized (this) {
                 if (sshPhase == SSH_IDLE && !sessionRunning()) {
                     LinuxService.stopIfIdle(c);
-                    unwatchGuestNetwork();
                 }
             }
             changed();
