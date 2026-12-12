@@ -257,7 +257,7 @@ Ubuntu 没有自己的网：它用手机的网卡、地址和路由。在 Ubuntu
 
 ### 用 Mac 当大屏
 
-手机的画面和声音显示在 Mac 窗口里，键盘鼠标直接用 Mac 的：[下载 `xdesx-macos-arm64.dmg`](https://github.com/n2ray/xdesx/releases/latest/download/xdesx-macos-arm64.dmg)，手机和 Mac 两边的版本要一致。
+手机的画面和声音显示在 Mac 窗口里，键盘鼠标直接用 Mac 的：[下载 `XDesk-macos-arm64.dmg`](https://github.com/n2ray/xdesk/releases/latest/download/XDesk-macos-arm64.dmg)，手机和 Mac 两边的版本要一致。
 
 - **第一次打开：** 应用是自签名的，macOS 会拦下，到 **系统设置 → 隐私与安全性** 里点“仍要打开”。然后在 **辅助功能** 里打开 xdesx，键盘才能交给手机，窗口里会有提示，不用重开。
 - **连接：** 手机和 Mac 连在同一个网络，在手机 xdesx 的“连接接收器”里选这台 Mac（应用开着就会在列表里）。第一次要输配对码。

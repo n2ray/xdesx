@@ -245,7 +245,7 @@ Pairing (on the phone, in **Add device › Mac**, or settings → **Connect devi
 
 ### xdesx on the Mac as the big screen
 
-Shows the phone's picture and sound in a window on a Mac, with the Mac's keyboard and mouse: [download `xdesx-macos-arm64.dmg`](https://github.com/n2ray/xdesx/releases/latest/download/xdesx-macos-arm64.dmg), the same version as on the phone.
+Shows the phone's picture and sound in a window on a Mac, with the Mac's keyboard and mouse: [download `XDesk-macos-arm64.dmg`](https://github.com/n2ray/xdesk/releases/latest/download/XDesk-macos-arm64.dmg), the same version as on the phone.
 
 - **First start:** the app is self-signed, so macOS stops it. Choose **Open Anyway** in **System Settings → Privacy & Security**. Then turn on xdesx under **Accessibility** so that the keyboard can go to the phone. The window says so, and there is no need to restart.
 - **Connecting:** pick this Mac under Connect to a receiver in xdesx on the phone, with both on the same network. The app shows itself there for as long as it runs. The first time asks for a pairing code.
