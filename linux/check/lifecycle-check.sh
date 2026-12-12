@@ -31,7 +31,7 @@
 #   h) the injection service comes back by itself after it is killed — the path an app update takes (the update deletes
 #      the APK the old process runs from, so the service is gone and a fresh install's version must be started again).
 #      It must not cost a pairing: with the key that is already there, a start is enough. Every decision of that start is
-#      one XDeskShell line.
+#      one XdesxShell line.
 #   i) a stop (the notification's) ends every process of the guest's session - the Burrow loaders and their trees, the
 #      video helper, the sound and camera daemons - and leaves the app's own desktop (:19) alone: one of it, with the X
 #      server it started, still drawn (a shell without its X draws nothing; two shells are two desktops over one X). A
@@ -300,11 +300,11 @@ else
     # that idles rather than drawing 5 frames a second - said as the number the app's processes cost while asleep
     cpu=$(shell dumpsys cpuinfo | awk -v p="/$pkg:" 'index($2,p) > 0 { print $1; exit }')
     echo "     the app's CPU share with the screen off: ${cpu:-unreadable}" | evidence
-    if shell dumpsys power | sed -n '/^Wake Locks: size=/,/^$/p' | grep -q "xdesk:"; then
-        fail "c) a wake lock of xdesk is held with the screen off:"
-        shell dumpsys power | sed -n '/^Wake Locks: size=/,/^$/p' | grep "xdesk:" | evidence
+    if shell dumpsys power | sed -n '/^Wake Locks: size=/,/^$/p' | grep -q "xdesx:"; then
+        fail "c) a wake lock of the app is held with the screen off:"
+        shell dumpsys power | sed -n '/^Wake Locks: size=/,/^$/p' | grep "xdesx:" | evidence
     else
-        pass "c) no wake lock of xdesk is held with the screen off"
+        pass "c) no wake lock of the app is held with the screen off"
     fi
     s2=$(status)
     if [ "$(f "$s2" state)" = RUNNING ]; then
@@ -488,12 +488,12 @@ else
         if [ -n "$back" ]; then
             pass "h) a killed injection service (pid $before) was started again by the app in ${back}s (pid $now); wireless debugging was ${wireless}"
             note "h) look at the phone: only the touchpad, not the pairing page (激活注入服务) — a pairing must not be asked for"
-            if [ "$(shell logcat -d -t 400 -s XDeskShell | grep -c 'start: ')" = 0 ]; then
-                note "h) the app logged no decision of that start: it must say why it started the server (tag XDeskShell)"
+            if [ "$(shell logcat -d -t 400 -s XdesxShell | grep -c 'start: ')" = 0 ]; then
+                note "h) the app logged no decision of that start: it must say why it started the server (tag XdesxShell)"
             fi
         else
             fail "h) 90s after the injection service died the app had not started it again: an app update costs the desktop"
-            note "h) wireless debugging was ${wireless}; logcat -d -s XDeskShell says why"
+            note "h) wireless debugging was ${wireless}; logcat -d -s XdesxShell says why"
         fi
     fi
 fi

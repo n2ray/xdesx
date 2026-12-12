@@ -196,7 +196,7 @@ final class DesktopSession {
         String[] argv = new String[args.length + 3];
         argv[0] = "-c";
         argv[1] = nonceEnv() + "exec " + SCRIPT + " \"$@\"";
-        argv[2] = "xdesx";
+        argv[2] = "xdesk";
         System.arraycopy(args, 0, argv, 3, args.length);
         Intent i = new Intent("com.termux.RUN_COMMAND");
         i.setClassName("com.termux", "com.termux.app.RunCommandService");

@@ -121,23 +121,23 @@ xdesx's lifetime is separate from any desktop. Opening or swiping away xdesx nev
 xdesx only provides the display. Anything that can reach its X socket can show up on it.
 
 ```sh
-xdesx x                 # start only the X server and audio
-xdesx run CMD...        # run any program on the display
-xdesx setup             # look for desktops in Termux and proot-distro
-xdesx list              # list sessions, * marks the default
-xdesx use NAME          # choose the default session
-xdesx start [NAME]      # start a session
-xdesx switch NAME       # stop the current session and start another, the window stays
-xdesx add NAME 'CMD' [--root DIR] [--launch 'PREFIX']   # add your own session
-xdesx rm NAME           # remove a session
-xdesx status            # what is running
-xdesx stop              # stop everything
-xdesx envs              # the environments (Termux, each proot or chroot) and their sessions
-xdesx apps              # the programs xdesx can open one by one (.desktop files)
-xdesx launch SCOPE/ID   # open one of them, e.g. termux/org.xfce.mousepad
-xdesx start NAME+apps   # a session with only the window manager, no panel or desktop
-xdesx keyboard layout NAME   # the keyboard layout of xdesx's X, e.g. de-nodeadkeys; auto to forget
-xdesx ime               # whether an input method runs on the display (read-only)
+xdesk x                 # start only the X server and audio
+xdesk run CMD...        # run any program on the display
+xdesk setup             # look for desktops in Termux and proot-distro
+xdesk list              # list sessions, * marks the default
+xdesk use NAME          # choose the default session
+xdesk start [NAME]      # start a session
+xdesk switch NAME       # stop the current session and start another, the window stays
+xdesk add NAME 'CMD' [--root DIR] [--launch 'PREFIX']   # add your own session
+xdesk rm NAME           # remove a session
+xdesk status            # what is running
+xdesk stop              # stop everything
+xdesk envs              # the environments (Termux, each proot or chroot) and their sessions
+xdesk apps              # the programs xdesx can open one by one (.desktop files)
+xdesk launch SCOPE/ID   # open one of them, e.g. termux/org.xfce.mousepad
+xdesk start NAME+apps   # a session with only the window manager, no panel or desktop
+xdesk keyboard layout NAME   # the keyboard layout of xdesx's X, e.g. de-nodeadkeys; auto to forget
+xdesk ime               # whether an input method runs on the display (read-only)
 ```
 
 A session is a start script, `~/.config/xdesk/sessions/NAME.sh`: xdesx runs it to start that desktop on the external screen, and nothing else reads it, so your own `startx.sh` stays as it is. It is yours to edit, `xdesk setup` never overwrites it; the comments at its top say what xdesx sets before it runs (`DISPLAY` and the sound variables: leave those alone) and what you may add (language, your input method and its variables, anything to run first). In xdesx, Settings › Devices › your Linux device › Linux desktops opens it in an editor in Termux.
@@ -162,7 +162,7 @@ Audio from proot and chroot reaches the app through PulseAudio on `127.0.0.1`.
 The launcher lists each device's programs, and tapping one starts it — the light X first, if needed — which needs permission to run commands in Termux. xdesx asks for it when you add Termux; to allow it later:
 
 ```sh
-xdesx enable-app-start
+xdesk enable-app-start
 ```
 
 This sets `allow-external-apps = true` in Termux, so apps can ask to run commands there. Each app also has to be granted the permission, and xdesx asks the first time it runs a command.
@@ -245,7 +245,7 @@ Pairing (on the phone, in **Add device › Mac**, or settings → **Connect devi
 
 ### xdesx on the Mac as the big screen
 
-Shows the phone's picture and sound in a window on a Mac, with the Mac's keyboard and mouse: [download `xdesx-macos-arm64.dmg`](https://github.com/n2ray/xdesx/releases/latest/download/xdesx-macos-arm64.dmg), the same version as on the phone.
+Shows the phone's picture and sound in a window on a Mac, with the Mac's keyboard and mouse: [download `XDesk-macos-arm64.dmg`](https://github.com/n2ray/xdesk/releases/latest/download/XDesk-macos-arm64.dmg), the same version as on the phone.
 
 - **First start:** the app is self-signed, so macOS stops it. Choose **Open Anyway** in **System Settings → Privacy & Security**. Then turn on xdesx under **Accessibility** so that the keyboard can go to the phone. The window says so, and there is no need to restart.
 - **Connecting:** pick this Mac under Connect to a receiver in xdesx on the phone, with both on the same network. The app shows itself there for as long as it runs. The first time asks for a pairing code.
@@ -340,7 +340,7 @@ Logs are in `$PREFIX/tmp/xdesk.log`.
 | Android app list is short | Some ROMs limit what apps can see. On Xiaomi, check the permission to get installed apps |
 | Injector service does not start | Check that Wi-Fi is connected and wireless debugging is on, then return to xdesx. It has to be activated again after a reboot. With Shizuku, check that Shizuku is running |
 | Pairing fails or the notification takes no input | Keep the pairing dialog open. Enter the code on xdesx's activation page, using split screen or a small window if leaving Settings closes the dialog |
-| "Display :9 is used by another X server" | Another X server answers on the display number xdesx uses. Stop it, for example the official Termux:X11 with `pkill -f termux-x11`; or run xdesx with `XDESK_DISPLAY=:9` set to a free `:N` |
+| "Display :9 is used by another X server" | Another X server answers on the display number xdesx uses. Stop it, for example the official Termux:X11 with `pkill -f termux-x11`; or run xdesk with `XDESK_DISPLAY=:9` set to a free `:N` |
 | App's start button fails | Run `xdesk enable-app-start` and check the permission |
 | Desktop does not fit the screen | It started before the app connected. Open the app first, then restart the session |
 | External screen goes black after a few minutes | XFCE's screensaver. Move the mouse, or raise `/saver/idle-activation/delay` in the `xfce4-screensaver` xfconf channel |
@@ -365,7 +365,7 @@ Logs are in `$PREFIX/tmp/xdesk.log`.
 
 ## Building
 
-The default branch is `xdesx`, `master` tracks upstream. Pushes build on GitHub Actions, and tags like `v0.2.0` publish a release, signed with the key in the repository secrets (see `.github/workflows/release.yml`). A tag with a suffix, such as `v0.6.0-beta.1`, publishes a pre-release.
+The default branch is `main`, `master` tracks upstream. Pushes build on GitHub Actions, and tags like `v0.2.0` publish a release, signed with the key in the repository secrets (see `.github/workflows/release.yml`). A tag with a suffix, such as `v0.6.0-beta.1`, publishes a pre-release.
 
 ```sh
 git clone --recursive https://github.com/n2ray/xdesx

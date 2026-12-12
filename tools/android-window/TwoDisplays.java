@@ -25,7 +25,7 @@ import java.time.Duration;
 
 /** One shell producer, two independently sized displays. Only one handle transfer is outstanding. */
 public final class TwoDisplays {
-    static final String AUTHORITY = "io.github.n2ray.xdesk.x11.androidframe";
+    static final String AUTHORITY = "io.github.n2ray.xdesx.androidframe";
 
     static final class TapInput {
         final Object manager;

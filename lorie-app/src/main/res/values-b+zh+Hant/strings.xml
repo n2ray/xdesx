@@ -112,7 +112,7 @@
     <string name="xd_audio_cannot_switch">無法切換系統聲音：%1$s</string>
 
     <!-- TermuxCommand -->
-    <string name="xd_termux_not_allowed">Termux 還不讓別的應用運行命令。Termux 里還沒裝 xdesx：先安裝它（見下面），安裝時會問這一項；已經裝了：在 Termux 里運行 xdesx enable-app-start。然後點這裡</string>
+    <string name="xd_termux_not_allowed">Termux 還不讓別的應用運行命令。Termux 里還沒裝 xdesx：先安裝它（見下面），安裝時會問這一項；已經裝了：在 Termux 里運行 xdesk enable-app-start。然後點這裡</string>
     <string name="xd_termux_refused">Termux 沒有運行命令：%1$s</string>
     <string name="xd_termux_no_xdesx">Termux 里還沒有裝 xdesx。在 Termux 里運行下面這行，裝好後點這裡：\n%1$s</string>
     <string name="xd_termux_failed">xdesx 出錯了（%1$d）：%2$s</string>

@@ -69,7 +69,7 @@ status() {
     return 1
 }
 f() { printf '%s\n' "$1" | tr ' ' '\n' | sed -n "s/^$2=//p" | head -1; }
-xlog() { shell cat "/sdcard/Android/data/$pkg/files/logs/xdesk.log" 2>/dev/null | tail -"${1:-40}" | tr -d '\r'; }
+xlog() { shell cat "/sdcard/Android/data/$pkg/files/logs/xdesx.log" 2>/dev/null | tail -"${1:-40}" | tr -d '\r'; }
 cmd() { shell am broadcast -a "$action" --es cmd "$@" >/dev/null; }
 
 # The receiver lives in the app process: a dead app answers nothing, so start it first (and give it time)

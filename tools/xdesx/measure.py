@@ -63,7 +63,7 @@ while True:
 after = cpu()
 duration = time.monotonic()-start
 tracked = {"xdesx-x11", "xfwm4", "xfce4-panel", "surfaceflinger", "com.android.chrome",
-           "com.google.android.youtube", "io.github.n2ray.xdesk.x11", "client"}
+           "com.google.android.youtube", "io.github.n2ray.xdesx", "client"}
 samples = {}
 for (pid, name), value in after.items():
     if (pid, name) in before and name in tracked:

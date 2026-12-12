@@ -32,7 +32,7 @@
 set -u
 # CI stamps the release version into this line; a copy from the repository stays dev, which the app does not prompt about
 XDESK_CLI_VERSION=dev
-APP=io.github.n2ray.xdesk.x11
+APP=io.github.n2ray.xdesx
 # XDesk's own X server. :9 keeps it away from the official Termux:X11 and a startx.sh, which both use :1; one display
 # number for every XDesk and its sessions. XDESK_DISPLAY overrides it (a second XDesk, a test), as :N only.
 DPY=${XDESK_DISPLAY:-:9}
@@ -2469,7 +2469,7 @@ stop)
     stop_x_servers
     stop_apps_bus
     stop_audio
-    am broadcast -a io.github.n2ray.xdesk.STOPPED -p "$APP" --es nonce "$(cat "$RUN/nonce" 2>/dev/null)" >/dev/null 2>&1
+    am broadcast -a io.github.n2ray.xdesx.STOPPED -p "$APP" --es nonce "$(cat "$RUN/nonce" 2>/dev/null)" >/dev/null 2>&1
     say "Stopped"
     ;;
 list) list ;;

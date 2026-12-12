@@ -112,7 +112,7 @@ v0.2.0 起 APK 换了 xdesx 自己的签名。v0.1.x 用的是上游公开的测
 
 ## 通过 Termux 使用 Linux 桌面
 
-这部分是可选的，只用安卓应用的话可以跳过。手机自己的应用开箱就有；Linux 桌面是按需添加的设备：在 xdesx 里打开「**添加设备 › Linux**」，添加 Termux（以及 `xdesx` 命令知道的每个 proot / chroot 环境）。xdesx 会向 Termux 要运行命令的权限。之后每个环境都有自己的标签和应用列表，没有“连接”这一步，列表一直都在。
+这部分是可选的，只用安卓应用的话可以跳过。手机自己的应用开箱就有；Linux 桌面是按需添加的设备：在 xdesx 里打开「**添加设备 › Linux**」，添加 Termux（以及 `xdesk` 命令知道的每个 proot / chroot 环境）。xdesx 会向 Termux 要运行命令的权限。之后每个环境都有自己的标签和应用列表，没有“连接”这一步，列表一直都在。
 
 先装好 [Termux](https://github.com/termux/termux-app)，然后在里面运行：
 
@@ -141,23 +141,23 @@ Linux 环境是本地的设备：应用列表一直显示，点一个程序会�
 xdesx 只负责显示，任何能连上它的 X socket 的程序都能显示出来：
 
 ```sh
-xdesx x                 # 只启动 X 服务器和声音
-xdesx run 命令...        # 在显示器上运行任意程序
-xdesx setup             # 查找 Termux 和 proot-distro 里的桌面
-xdesx list              # 列出会话，* 是默认
-xdesx use 名字           # 选默认会话
-xdesx start [名字]       # 启动会话
-xdesx switch 名字        # 结束当前会话并启动另一个，窗口不断
-xdesx add 名字 '命令' [--root 目录] [--launch '前缀']   # 添加自己的会话
-xdesx rm 名字            # 删除会话
-xdesx status            # 查看运行状态
-xdesx stop              # 全部结束
-xdesx envs              # 列出环境（Termux、每个 proot / chroot）和它们的会话
-xdesx apps              # 列出 xdesx 可以逐个打开的程序（.desktop 文件）
-xdesx launch SCOPE/ID   # 打开其中一个，如 termux/org.xfce.mousepad
-xdesx start 名字+apps    # 只有窗口管理器的会话，没有面板和桌面
-xdesx keyboard layout 名字   # xdesx 这台 X 的键盘布局，如 de-nodeadkeys；auto 取消
-xdesx ime               # 只读：显示上现在有没有输入法在运行
+xdesk x                 # 只启动 X 服务器和声音
+xdesk run 命令...        # 在显示器上运行任意程序
+xdesk setup             # 查找 Termux 和 proot-distro 里的桌面
+xdesk list              # 列出会话，* 是默认
+xdesk use 名字           # 选默认会话
+xdesk start [名字]       # 启动会话
+xdesk switch 名字        # 结束当前会话并启动另一个，窗口不断
+xdesk add 名字 '命令' [--root 目录] [--launch '前缀']   # 添加自己的会话
+xdesk rm 名字            # 删除会话
+xdesk status            # 查看运行状态
+xdesk stop              # 全部结束
+xdesk envs              # 列出环境（Termux、每个 proot / chroot）和它们的会话
+xdesk apps              # 列出 xdesx 可以逐个打开的程序（.desktop 文件）
+xdesk launch SCOPE/ID   # 打开其中一个，如 termux/org.xfce.mousepad
+xdesk start 名字+apps    # 只有窗口管理器的会话，没有面板和桌面
+xdesk keyboard layout 名字   # xdesx 这台 X 的键盘布局，如 de-nodeadkeys；auto 取消
+xdesk ime               # 只读：显示上现在有没有输入法在运行
 ```
 
 一个会话就是一个启动脚本：`~/.config/xdesk/sessions/名字.sh`。xdesx 在外屏上启动这个桌面时运行它，别的都不读它，你自己的 `startx.sh` 不受影响。它归你改，`xdesk setup` 不会覆盖；文件开头的注释写明了 xdesx 运行前已经设好的（`DISPLAY` 和声音那几个变量，别动）和可以加的（语言、你自己的输入法和它的变量、启动前要跑的命令）。在 xdesx 的 设置 › 设备 › 你的 Linux 设备 › Linux 桌面 里点一下，就在 Termux 里打开编辑。
@@ -182,7 +182,7 @@ proot 和 chroot 里的声音通过 `127.0.0.1` 上的 PulseAudio 传给 App，�
 启动器里列出每个设备的程序，点一个就能启动（需要时先起轻量 X），这需要在 Termux 里运行命令的权限。添加 Termux 时 xdesx 会询问；之后要开启的话，运行：
 
 ```sh
-xdesx enable-app-start
+xdesk enable-app-start
 ```
 
 这条命令会在 Termux 里设置 `allow-external-apps = true`。xdesx 还要单独获得授权，第一次运行命令时会询问。
@@ -257,7 +257,7 @@ Ubuntu 没有自己的网：它用手机的网卡、地址和路由。在 Ubuntu
 
 ### 用 Mac 当大屏
 
-手机的画面和声音显示在 Mac 窗口里，键盘鼠标直接用 Mac 的：[下载 `xdesx-macos-arm64.dmg`](https://github.com/n2ray/xdesx/releases/latest/download/xdesx-macos-arm64.dmg)，手机和 Mac 两边的版本要一致。
+手机的画面和声音显示在 Mac 窗口里，键盘鼠标直接用 Mac 的：[下载 `XDesk-macos-arm64.dmg`](https://github.com/n2ray/xdesk/releases/latest/download/XDesk-macos-arm64.dmg)，手机和 Mac 两边的版本要一致。
 
 - **第一次打开：** 应用是自签名的，macOS 会拦下，到 **系统设置 → 隐私与安全性** 里点“仍要打开”。然后在 **辅助功能** 里打开 xdesx，键盘才能交给手机，窗口里会有提示，不用重开。
 - **连接：** 手机和 Mac 连在同一个网络，在手机 xdesx 的“连接接收器”里选这台 Mac（应用开着就会在列表里）。第一次要输配对码。
@@ -377,7 +377,7 @@ macOS 自带的屏幕共享，高性能模式：整个 Mac 桌面作为一个内
 
 ## 构建
 
-默认分支是 `xdesx`，`master` 跟随上游。推送后由 GitHub Actions 构建，`v0.2.0` 这样的标签会发布 Release，用仓库 secrets 里的密钥签名（见 `.github/workflows/release.yml`）。带后缀的标签（如 `v0.6.0-beta.1`）发布为预发布版本。
+默认分支是 `main`，`master` 跟随上游。推送后由 GitHub Actions 构建，`v0.2.0` 这样的标签会发布 Release，用仓库 secrets 里的密钥签名（见 `.github/workflows/release.yml`）。带后缀的标签（如 `v0.6.0-beta.1`）发布为预发布版本。
 
 ```sh
 git clone --recursive https://github.com/n2ray/xdesx

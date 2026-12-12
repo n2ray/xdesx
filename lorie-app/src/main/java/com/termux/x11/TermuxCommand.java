@@ -30,7 +30,7 @@ final class TermuxCommand {
         RESULT_EXIT = "exitCode", RESULT_ERR = "err", RESULT_ERRMSG = "errmsg";
     /** bash 找不到命令。 */
     private static final int EXIT_NOT_FOUND = 127;
-    private static final String INSTALL_SCRIPT = "curl -fsSL https://raw.githubusercontent.com/n2ray/xdesx/xdesx/xdesx/install.sh";
+    private static final String INSTALL_SCRIPT = "curl -fsSL https://raw.githubusercontent.com/n2ray/xdesx/main/xdesk/install.sh";
     private static final String INSTALL = INSTALL_SCRIPT + " | bash";
 
     /**
@@ -43,7 +43,7 @@ final class TermuxCommand {
             String v = BuildConfig.VERSION_NAME;
             if (v != null && !v.isEmpty() && Character.isDigit(v.charAt(0)) && !v.contains("dev")) version = "v" + v;
         }
-        return version == null ? INSTALL : INSTALL_SCRIPT + " | XDESX_VERSION=" + version + " bash";
+        return version == null ? INSTALL : INSTALL_SCRIPT + " | XDESK_VERSION=" + version + " bash";
     }
 
     private static final SparseArray<Callback> PENDING = new SparseArray<>();
@@ -80,14 +80,14 @@ final class TermuxCommand {
     }
 
     /**
-     * A session's start script (~/.config/xdesx/sessions/NAME.sh, CLI.md §5) in an editor, in a Termux terminal the
+     * A session's start script (~/.config/xdesk/sessions/NAME.sh, CLI.md §5) in an editor, in a Termux terminal the
      * user sees: $EDITOR when the shell has one, else nano, else vi. The name is checked before it goes into the
-     * command; a file that does not exist is not created (xdesx setup writes it).
+     * command; a file that does not exist is not created (xdesk setup writes it).
      */
     static boolean editSession(Context c, String name) {
         if (name == null || !name.matches("[A-Za-z0-9._+-]+")) return false;
-        String f = "$HOME/.config/xdesx/sessions/" + name + ".sh";
-        String script = "f=" + f + "; if [ ! -e \"$f\" ]; then echo \"No $f: run xdesx setup first\"; read -r _; exit 1; fi; "
+        String f = "$HOME/.config/xdesk/sessions/" + name + ".sh";
+        String script = "f=" + f + "; if [ ! -e \"$f\" ]; then echo \"No $f: run xdesk setup first\"; read -r _; exit 1; fi; "
                 + "e=${EDITOR:-}; if [ -z \"$e\" ]; then if command -v nano >/dev/null; then e=nano; else e=vi; fi; fi; "
                 + "exec $e \"$f\"";
         Intent i = new Intent("com.termux.RUN_COMMAND");
