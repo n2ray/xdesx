@@ -1005,6 +1005,10 @@ void lorieHandleClipboardData(const char* data, size_t len, uint32_t mime) {
         free(lorieDataTargetHead);
         lorieDataTargetHead = next;
     }
+
+    /* The phone's copy is read again for every paste: a newer copy there is not always announced (no focus change, a
+     * listener the system does not call), and a kept one would paste the older text instead */
+    lorieClearCache();
 }
 
 /* end functions related to clipboard announcing and sending */

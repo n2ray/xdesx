@@ -1010,9 +1010,8 @@ public class LorieView extends SurfaceView implements InputStub {
         ClipDescription desc = clipboard.getPrimaryClipDescription();
         // Below API 26 the clipboard carries no timestamp, so every change looks like a new one.
         long timestamp = desc == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O ? lastClipboardTimestamp + 1 : desc.getTimestamp();
-        boolean text = desc != null && desc.getMimeTypeCount() == 1 &&
-                (desc.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) ||
-                        desc.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML));
+        boolean text = desc != null && (desc.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) ||
+                desc.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML));   // what requestClipboard reads as text
         boolean image = desc != null && desc.hasMimeType("image/*");
         if (clipboardSyncEnabled && desc != null && lastClipboardTimestamp < timestamp && (text || image)) {
             lastClipboardTimestamp = timestamp;
