@@ -3,7 +3,7 @@
 **rc.8 已完成覆盖升级和全新安装实测。继续 RC 验证，尚未正式发布。** 跨端图片不列入 1.0。下文 rc.7 的限制及历史测试结果保留作为对照。
 
 - 工作区 /Volumes/T2/Projects/xdesx-wt/audit-rc7，分支 `audit/rc7`，基线 `eb1273d9a614d6d871475505959d085906f0118a`。
-- 最后一个代码提交 `e41a0f42bbf4c1105ea4e00ed1a8741b1c74aab3`。其后仅提交本文件。含文档的交接 SHA 用 `git rev-parse audit/rc7` 读取，文档不能嵌入自身提交哈希。评审用 `git log --reverse --oneline eb1273d9..audit/rc7`。
+- 最后一个代码提交 `e69f07e7d6a1756cc68ffa822f1c62be7d37ea19`。其后仅提交本文件。含文档的交接 SHA 用 `git rev-parse audit/rc7` 读取，文档不能嵌入自身提交哈希。评审用 `git log --reverse --oneline eb1273d9..audit/rc7`。
 - 表中每行对应一个修复提交，另有实验和范围调整各一项，列于表后。位置均基于 eb1273d9。A 为 `lorie-app/src/main/assets/linux`，J 为 `lorie-app/src/main/java/com/termux/x11`，C 为 `lorie/src/main/cpp/lorie`，V 为 `lorie/src/main/java/com/termux/x11`，T 为 `linux/check`，R 为 J 下的 `screenshare`。置信度指代码路径，手机结果另验。
 
 ## 当前 1.0 范围（优先于下方历史计划）
@@ -11,6 +11,13 @@
 负责人决定 Steam 和游戏在 1.0 后单独推进。1.0 聚焦浏览器、视频和桌面稳定性。e41a0f42 将 all.sh 调整为 18 个领域，保留透明合成、自绘标题栏、拖动缩放、全屏、Vulkan 呈现和 zink。取消 Steam 客户端、登录及游戏实测要求，DXVK、Proton 专用扩展留给独立脚本。保留 HyperOS 游戏加速的测试前提，它影响视频性能。历史 19 项结果原样保留，不能据此签新版验收。
 
 文案分支 stream/notes10（0d6cbd28）仍有旧范围。已在本地 build/audit/notes10-scope.patch 生成该版本的双语 README 及发布说明修订，已在副本试应用。整合前检查分支变动，处理 README 重叠部分并保留游戏加速说明，避免旧安装指引和支持承诺重新进入发布文案。未改动文案工作树。
+
+## rc.9 前的稳定性修复（本地，未推送、未构建 APK）
+
+- 9022731a 按负责人决定，设置页重置清空 home，删除 Ubuntu 不再静默外拷。两项操作先提示自行备份。修正手册和验收说明，初始化 home、清除旧 home、删除系统失败会报错。两条提示的简中、繁中和英文键值匹配，install-check.sh 通过 bash -n。adb --reset 保留 home，不能证明设置页清空语义。只在一次性测试环境检查重置/删除、空间不足和共享目录保留，未动用户手机数据。
+- 98f0d381 让普通 Ubuntu 会话与 SSH 共用后台网络监听，串行更新 DNS、路由偏好及代理文件。离线 Java 编译通过，DesktopState 415、SessionProcesses 29 项通过。build/audit/net-test.py 在主机抽取实际监听方法模拟注册失败、两种退出顺序、过期回调和重新启动。需实机在 SSH 关闭和开启两种状态下切换 Wi-Fi、移动网络和 VPN，5 秒内检查 resolv.conf 和 getent。已运行程序的代理环境变量不会随文件变化。
+- e69f07e7 为 Mesa xdesk24 候选修复 AHB 注册、别名和销毁。锁定源码 b84f02a451 上全部 31 个补丁按序应用成功。build/audit/ahb-test.py 用实际注册、查询、销毁和部分分配代码，模拟 fd、锁、驱动及引用计数，clang ASan/UBSan 下两轮各 300 个同时存活的 RGB 请求。旧版每轮 236 个无映射且未释放，新版接收 256，44 个退回调用方，未映射的成功返回与未释放计数均为 0。双 inode 命中由 1/2 到 2/2。NV12 正常和强制无所有权槽均释放两平面并销毁一次。未模拟真实 dma-buf 回退能否显示，也未证明浏览器一定达到此并发量。主机实验脚本在本工作树忽略目录内。
+- 下一步由负责人安排候选 Mesa 构建，先测高通多路视频打开、关闭、循环切换和 GPU 进程内存回落，再回归 Turnip。未编译完整 Mesa，未发布。xdesk-gpu 仍锁定 xdesk23，不可把 APK 升级视作 Mesa 升级。验证后依照 The one Mesa 顺序发布、更新哈希和 core/NEED。Chrome 首秒掉帧仍独立跟踪。
 
 ## rc.8 高通原厂 Chrome 159 播放启动对照，2026-12-13
 
