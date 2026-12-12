@@ -220,7 +220,7 @@ index 73c5ae9..2c34c16 100644
     {
        /* DRI3: allocate the GPU-local dma-buf, wrap it as an X pixmap (before the Vulkan import, so
         * the fds are still ours to duplicate), then import and bind. Without a dma-buf heap the driver
-@@ -887,6 +928,20 @@ void swapchain::send_present(const pending_present_request &pending_present, uin
+@@ -887,6 +928,22 @@ void swapchain::send_present(const pending_present_request &pending_present, uin
     }
  
     VkResult present_result = m_presenter->present_image(image_data, serial, target_msc);
@@ -234,7 +234,9 @@ index 73c5ae9..2c34c16 100644
 +      fence_sync *render_fence = m_swapchain_images[pending_present.image_index].get_present_fence();
 +      if (render_fence != nullptr)
 +      {
-+         render_fence->wait_payload(UINT64_MAX);
++         VkResult wait_result = render_fence->wait_payload(UINT64_MAX);
++         if (wait_result != VK_SUCCESS)
++            present_result = wait_result;
 +      }
 +      static_cast<dri3_presenter *>(m_presenter.get())->trigger_wait_fence(image_data);
 +   }
