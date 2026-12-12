@@ -40,7 +40,8 @@ final class XdesxRuntime {
         return owner;
     }
     private volatile String socketName;
-    private final List<String> apps=new ArrayList<>();
+    private final Object startup=new Object();
+    private volatile List<String> apps=Collections.emptyList();
     private volatile LocalServerSocket socket;
     private volatile java.lang.Process session;
     /** What this start says with the state machine; see DesktopState. */
@@ -161,10 +162,10 @@ final class XdesxRuntime {
 
     /** r94: a session that ends ends the desktop - the rest of it goes with the half that ended, and nothing restarts it. */
     private void ended(int token,String what) {
+        if (!close(token)) return;
         BuiltinLinux linux=BuiltinLinux.get(context);
         linux.appendLog("the desktop's "+what+" ended: ending the rest of it");
         android.util.Log.i("XDesX","the desktop's "+what+" ended");
-        close(token);
         // The system's session draws on that desktop: with it gone, nothing of the session is of use any more (SSH, the
         // way in without a screen, stays if its switch is on - BuiltinLinux.stop)
         linux.stop();
@@ -253,6 +254,7 @@ final class XdesxRuntime {
             if (names!=null) for (String n:names) if (n.startsWith("xdesx-")) new File(path("tmp"),n).delete();
         }
         String dir=prefix.getPath();
+        List<String> apps=new ArrayList<>();
         StringBuilder menu=new StringBuilder();
         AppCatalog catalog=AppCatalog.get(context);
         List<AppCatalog.App> entries=catalog.scan();
@@ -301,6 +303,7 @@ final class XdesxRuntime {
         windowIcon(mac,iconFile.getAbsolutePath());
         menu.append(mac).append("\t连接 Mac\t").append(iconFile.getAbsolutePath()).append("\tmac\n");
         text("apps.tsv",menu.toString());
+        this.apps=apps;
         int scale=100;
         List<String> state=path("run/panel-state").isFile()?Files.readAllLines(path("run/panel-state").toPath()):Collections.emptyList();
         if(!state.isEmpty())scale=Integer.parseInt(state.get(0));
@@ -346,6 +349,7 @@ final class XdesxRuntime {
     /** Use the launcher's X client so the same selection also restores a minimized window. */
     boolean requestAppWindow(String pkg, int user) {
         if (!state.running() || socket == null) return false;
+        List<String> apps=this.apps;
         String suffix=user==android.os.Process.myUserHandle().hashCode() ? "" : "@"+user;
         for (int i=0;i<apps.size();i++) {
             String component=apps.get(i);
@@ -377,22 +381,28 @@ final class XdesxRuntime {
      */
     private void run(int token) {
         try {
-            unpack();
-            // A desktop of an earlier start ends before this one begins; one that would not end means no start at all -
-            // better a screen without a desktop, which says why, than two X servers on :19 and a black screen.
-            if (!endEarlier())
-                throw new IOException("the earlier desktop did not end: not starting a second one");
-            configure();
-            spawn(token);
+            // close() may cancel a start while it is unpacking. Only the background starters
+            // serialize here: a cancelled one must never clean up the next one's X server.
+            synchronized (startup) {
+                if (!state.current(token)) return;
+                unpack();
+                if (!state.current(token)) return;
+                if (!endEarlier())
+                    throw new IOException("the earlier desktop did not end: not starting a second one");
+                if (!state.current(token)) return;
+                configure();
+                spawn(token);
+            }
             if (!state.current(token)) return;
             watch(token);
             for (int i=0;i<200 && state.current(token) && !state.running();i++) Thread.sleep(100);
+            if (!state.current(token)) return;
             if (!state.running()) throw new IOException(context.getString(com.termux.x11.app.R.string.xd_bl_start_failed));
             serve(token);
         } catch (Exception e) {
-            android.util.Log.w("XDesX","the desktop did not start",e);
-            close(token);
             java.util.function.Consumer<String> tell=fail;
+            if (!close(token)) return;
+            android.util.Log.w("XDesX","the desktop did not start",e);
             if (tell!=null) tell.accept(e.toString());
         }
     }
@@ -431,53 +441,56 @@ final class XdesxRuntime {
      * from the fields on every message.
      */
     private void serve(int token) throws Exception {
-        try {
-            while (state.current(token)) {
-                try(LocalSocket peer=socket.accept()) {
-                    if(peer.getPeerCredentials().getUid()!=Process.myUid()) continue;
-                    peer.setSoTimeout(2000);
-                    String line=new BufferedReader(new InputStreamReader(peer.getInputStream(),"UTF-8")).readLine();
-                    if(line!=null && line.matches("resize-open [0-9]{1,6} [0-9a-f]{32}")){
-                        int index=Integer.parseInt(line.substring(12,line.lastIndexOf(' ')));
-                        if(index>=apps.size()) continue;
-                        android.os.ParcelFileDescriptor fd=android.os.ParcelFileDescriptor.dup(peer.getFileDescriptor());
-                        gate.prepare(line.substring(line.lastIndexOf(' ')+1),apps.get(index), result -> {
-                            try (OutputStream out=new android.os.ParcelFileDescriptor.AutoCloseOutputStream(fd)){
-                                out.write('0'+result);
-                            } catch(IOException e){android.util.Log.w("XDesX","size launch client exited",e);}
-                        });
-                        continue;
-                    }
-                    if("notify-list".equals(line)) {
-                        try {peer.getOutputStream().write(notifications.rows());} catch(IOException ignored) {}
-                        continue;
-                    }
-                    if(line!=null && line.matches("action (caret -?[0-9]{1,6} -?[0-9]{1,6} [0-9]{1,4}|notify-(access|names|summary|rebind|(open|read|dismiss)-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})|mac-save-[A-Za-z0-9+/=]{1,4096}|mac-remove-[0-9a-f]{8}|app-density|volume-[0-9]{1,3}|wifi-details|cursor-image|wallpaper-pick|font-(get|remove)|battery-exempt|linux-storage|linux-warm|linux-catalog|linux-restart|linux-install|linux-cancel|linux-reset|linux-clear-cache|linux-remove|linux-refresh|linux-status|linux-driver-(turnip|vendor|test)|linux-region-[A-Za-z0-9+/=]{1,512}|linux-ssh-(on|off|lan-on|lan-off|retry|(add|del)-[A-Za-z0-9+/=]{1,8192})|linux-((full|profile)-)?[0-9a-f]{32}|recover|padprofile-[01]|(mouse|pad)-(75|100|150)|(reverse|remember)-(0|1)|limit-(0|2|3|4|6)|ime-picker|ime-set-[0-9a-f]{32}|exit-desktop|x-fullscreen-(on|off)|x-hold-(on|off)|lang-[0-3]|appearance-[0-2]|scale-(100|125|150|175|200|250|300)|(rotate|keepRotation)-[0-3]|render-(50|67|100)|fps-(0|30|60|120)|filter-[0-3]|confirm-(50|67|100)|full-[0-9a-f]{32})")) {
-                        menu.selected("action",line.substring(7)); continue;
-                    }
-                    if(line==null || !line.matches("[0-9a-f]{32} (hdmi:)?(mac-[0-9a-f]{8}|[0-9]{1,6})")) continue;
-                    String id=line.substring(33);
-                    boolean fullscreen=id.startsWith("hdmi:");
-                    if(fullscreen) id=id.substring(5);
-                    String target;
-                    if(id.startsWith("mac-")) {
-                        String host=id.substring(4);
-                        if(com.termux.x11.screenshare.ScreenShareStore.find(context,host)==null) continue;
-                        target=new ComponentName(context,XdesxMacActivity.class).flattenToString()+"#"+host;
-                    } else {
-                        int i=Integer.parseInt(id);
-                        if(i>=apps.size()) continue;
-                        target=apps.get(i);
-                    }
-                    menu.selected(line.substring(0,32),(fullscreen?"hdmi:":"")+target);
+        LocalServerSocket listener=socket;
+        List<String> apps=this.apps;
+        while (state.current(token)) {
+            try(LocalSocket peer=listener.accept()) {
+                if(peer.getPeerCredentials().getUid()!=Process.myUid()) continue;
+                peer.setSoTimeout(2000);
+                String line=new BufferedReader(new InputStreamReader(peer.getInputStream(),"UTF-8")).readLine();
+                if (!state.current(token)) return;
+                if(line!=null && line.matches("resize-open [0-9]{1,6} [0-9a-f]{32}")){
+                    int index=Integer.parseInt(line.substring(12,line.lastIndexOf(' ')));
+                    if(index>=apps.size()) continue;
+                    android.os.ParcelFileDescriptor fd=android.os.ParcelFileDescriptor.dup(peer.getFileDescriptor());
+                    gate.prepare(line.substring(line.lastIndexOf(' ')+1),apps.get(index), result -> {
+                        try (OutputStream out=new android.os.ParcelFileDescriptor.AutoCloseOutputStream(fd)){
+                            out.write('0'+result);
+                        } catch(IOException e){android.util.Log.w("XDesX","size launch client exited",e);}
+                    });
+                    continue;
                 }
+                if("notify-list".equals(line)) {
+                    try {peer.getOutputStream().write(notifications.rows());} catch(IOException ignored) {}
+                    continue;
+                }
+                if(line!=null && line.matches("action (caret -?[0-9]{1,6} -?[0-9]{1,6} [0-9]{1,4}|notify-(access|names|summary|rebind|(open|read|dismiss)-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})|mac-save-[A-Za-z0-9+/=]{1,4096}|mac-remove-[0-9a-f]{8}|app-density|volume-[0-9]{1,3}|wifi-details|cursor-image|wallpaper-pick|font-(get|remove)|battery-exempt|linux-storage|linux-warm|linux-catalog|linux-restart|linux-install|linux-cancel|linux-reset|linux-clear-cache|linux-remove|linux-refresh|linux-status|linux-driver-(turnip|vendor|test)|linux-region-[A-Za-z0-9+/=]{1,512}|linux-ssh-(on|off|lan-on|lan-off|retry|(add|del)-[A-Za-z0-9+/=]{1,8192})|linux-((full|profile)-)?[0-9a-f]{32}|recover|padprofile-[01]|(mouse|pad)-(75|100|150)|(reverse|remember)-(0|1)|limit-(0|2|3|4|6)|ime-picker|ime-set-[0-9a-f]{32}|exit-desktop|x-fullscreen-(on|off)|x-hold-(on|off)|lang-[0-3]|appearance-[0-2]|scale-(100|125|150|175|200|250|300)|(rotate|keepRotation)-[0-3]|render-(50|67|100)|fps-(0|30|60|120)|filter-[0-3]|confirm-(50|67|100)|full-[0-9a-f]{32})")) {
+                    menu.selected("action",line.substring(7)); continue;
+                }
+                if(line==null || !line.matches("[0-9a-f]{32} (hdmi:)?(mac-[0-9a-f]{8}|[0-9]{1,6})")) continue;
+                String id=line.substring(33);
+                boolean fullscreen=id.startsWith("hdmi:");
+                if(fullscreen) id=id.substring(5);
+                String target;
+                if(id.startsWith("mac-")) {
+                    String host=id.substring(4);
+                    if(com.termux.x11.screenshare.ScreenShareStore.find(context,host)==null) continue;
+                    target=new ComponentName(context,XdesxMacActivity.class).flattenToString()+"#"+host;
+                } else {
+                    int i=Integer.parseInt(id);
+                    if(i>=apps.size()) continue;
+                    target=apps.get(i);
+                }
+                menu.selected(line.substring(0,32),(fullscreen?"hdmi:":"")+target);
             }
-        } finally { close(token); }
+        }
     }
 
     /** The end of this start, and of the desktop it became; a close of a start that is already over does nothing. */
-    private synchronized void close(int token) {
-        if (state.current(token)) close();
+    private synchronized boolean close(int token) {
+        if (!state.current(token)) return false;
+        close();
+        return true;
     }
 
     /**
