@@ -170,7 +170,7 @@ final class XdesxRuntime {
         linux.stop();
     }
 
-    private String launcherIcon(AppCatalog catalog, AppCatalog.App entry) throws IOException {
+    private String launcherIcon(AppCatalog catalog, AppCatalog.App entry, Map<String,String> currentIcons) throws IOException {
         android.content.pm.PackageManager pm=context.getPackageManager();
         String pkg=entry.packageName;
         try {
@@ -197,11 +197,7 @@ final class XdesxRuntime {
                     Files.move(tmp.toPath(),target.toPath(),StandardCopyOption.REPLACE_EXISTING);
                 } finally { bitmap.recycle(); tmp.delete(); }
             }
-            // Earlier icons of an updated app (and their .argb) are not used any more; also those from before this
-            // cleanup existed. ponytail: one listing per app and refresh, fine for a few hundred apps
-            String[] old=target.getParentFile().list();
-            if (old!=null) for (String n:old)
-                if (n.startsWith(name+"-") && !n.startsWith(target.getName())) new File(target.getParentFile(),n).delete();
+            currentIcons.put(name,target.getName());
             return target.getAbsolutePath();
         } catch (android.content.pm.PackageManager.NameNotFoundException | IOException | RuntimeException e) {
             return "applications-other";
@@ -261,17 +257,29 @@ final class XdesxRuntime {
         AppCatalog catalog=AppCatalog.get(context);
         List<AppCatalog.App> entries=catalog.scan();
         Map<String,String> notificationIcons=new HashMap<>();
+        Map<String,String> currentIcons=new HashMap<>();
         for (AppCatalog.App app:entries) {
             int i=apps.size();
             apps.add(app.component());
             String label=app.label.replaceAll("[\\t\\r\\n]", " ");
-            String icon=launcherIcon(catalog,app);
+            String icon=launcherIcon(catalog,app,currentIcons);
             if(icon.startsWith("/")) notificationIcons.putIfAbsent(app.packageInUser(),icon);
             text("titles/"+i,label);
             // Preserve existing layout keys for originals. Each profile owns its X selection.
             text("titles/"+i+".class",app.inOtherProfile()?app.packageInUser():app.packageName);
             windowIcon(i,icon);
             menu.append(i).append('\t').append(label).append('\t').append(icon).append("\tandroid\t").append(app.component()).append('\n');
+        }
+        // A single directory scan per catalog refresh. Only prune versions we successfully replaced.
+        File iconDir=path("cache/icons");
+        String[] cached=iconDir.list();
+        if (cached!=null) for (String file:cached) {
+            if (!file.endsWith(".png") && !file.endsWith(".png.argb")) continue;
+            int split=file.lastIndexOf('-');
+            if (split<0) continue;
+            String current=currentIcons.get(file.substring(0,split));
+            if (current!=null && !file.equals(current) && !file.equals(current+".argb"))
+                new File(iconDir,file).delete();
         }
         writeShortcut("calendar-apps",new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR),entries,notificationIcons);
         writeShortcut("clock-apps",new Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS),entries,notificationIcons);
