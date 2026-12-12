@@ -16,6 +16,7 @@ public final class FrameAssemblyCheck {
         hevc();
         brokenAvc();
         decoderDrop();
+        adjacentGaps();
     }
 
     private static void avc() throws Exception {
@@ -72,6 +73,24 @@ public final class FrameAssemblyCheck {
             r.flush(sink);
             if (!r.wantKeyframe || !flags.isEmpty()) throw new AssertionError("partial AVC picture");
         }
+    }
+
+    private static void adjacentGaps() throws Exception {
+        byte[] key = new byte[46];
+        AvcReceiver r = new AvcReceiver(key, new MediaClock());
+        AvcReceiver.Sink sink = (data, size, ns, f, due) -> { };
+        // 11 is 10 ms late relative to 12, 13 only 5 ms late relative to 14.
+        // Neither gap exceeded the 12 ms window even though the entire burst did.
+        for (int[] event : new int[][]{{10,0},{12,1},{14,10},{11,11},{15,14},{13,15}}) {
+            byte[] p = SrtpCheck.protect(key, 123, event[0], new byte[]{65,1}, false);
+            r.packet(p, p.length, event[1]*1000000L, sink);
+        }
+        if (r.gaps!=0 || r.accepted!=6 || r.wantKeyframe) throw new AssertionError("false loss after reorder");
+        for (int[] event : new int[][]{{17,16},{18,29}}) {
+            byte[] p = SrtpCheck.protect(key, 123, event[0], new byte[]{65,1}, false);
+            r.packet(p, p.length, event[1]*1000000L, sink);
+        }
+        if (r.gaps!=1 || !r.wantKeyframe) throw new AssertionError("real loss not detected");
     }
 
     private static void decoderDrop() throws Exception {

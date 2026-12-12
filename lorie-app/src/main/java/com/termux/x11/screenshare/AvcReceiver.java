@@ -80,15 +80,39 @@ final class AvcReceiver {
     }
     private static final long REORDER_NS = 12_000_000L;
     private static final int MAX_PENDING = 96;
-    private final TreeMap<Long, RunnablePacket> pending = new TreeMap<>();
+    private final TreeMap<Long, Pending> pending = new TreeMap<>();
     private long gapSince;
-    private interface RunnablePacket { void deliver() throws Exception; }
+    private static final class Pending {
+        final byte[] packet;
+        final long ns;
+        final SrtpStream.Payload payload;
+        final Sink sink;
+
+        Pending(byte[] packet, long ns, SrtpStream.Payload payload, Sink sink) {
+            this.packet=packet;
+            this.ns=ns;
+            this.payload=payload;
+            this.sink=sink;
+        }
+    }
 
     private synchronized void drainPending(long now) throws Exception {
+        boolean oldestDelivered = false;
         while (!pending.isEmpty()) {
             long next = pending.firstKey();
-            if (next > lastIndex + 1 && pending.size() < MAX_PENDING && now - gapSince < REORDER_NS) break;
-            pending.pollFirstEntry().getValue().deliver();
+            if (next > lastIndex + 1 && pending.size() < MAX_PENDING) {
+                // A later hole must not inherit the previous one's deadline. Recheck
+                // only at a hole, not for each packet in a newly contiguous run.
+                if (oldestDelivered) {
+                    gapSince = Long.MAX_VALUE;
+                    for (Pending p : pending.values()) gapSince = Math.min(gapSince, p.ns);
+                    oldestDelivered = false;
+                }
+                if (now - gapSince < REORDER_NS) break;
+            }
+            Pending ready = pending.pollFirstEntry().getValue();
+            if (ready.ns == gapSince) oldestDelivered = true;
+            deliver(ready.packet, ready.ns, ready.payload, ready.sink);
         }
         if (pending.isEmpty()) gapSince = 0;
     }
@@ -135,7 +159,7 @@ final class AvcReceiver {
         if (index <= lastIndex) return;
         if (lastIndex >= 0 && index != lastIndex + 1) {
             if (pending.isEmpty()) gapSince = ns;
-            pending.putIfAbsent(index, () -> deliver(p, ns, payload, sink));
+            pending.putIfAbsent(index, new Pending(p, ns, payload, sink));
         } else {
             if (!pending.isEmpty()) reordered++;
             deliver(p, ns, payload, sink);
