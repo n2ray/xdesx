@@ -377,7 +377,7 @@ macOS 自带的屏幕共享，高性能模式：整个 Mac 桌面作为一个内
 
 ## 构建
 
-默认分支是 `xdesx`，`master` 跟随上游。推送后由 GitHub Actions 构建，`v0.2.0` 这样的标签会发布 Release，用仓库 secrets 里的密钥签名（见 `.github/workflows/release.yml`）。带后缀的标签（如 `v0.6.0-beta.1`）发布为预发布版本。
+默认分支是 `main`，`master` 跟随上游。推送后由 GitHub Actions 构建，`v0.2.0` 这样的标签会发布 Release，用仓库 secrets 里的密钥签名（见 `.github/workflows/release.yml`）。带后缀的标签（如 `v0.6.0-beta.1`）发布为预发布版本。
 
 ```sh
 git clone --recursive https://github.com/n2ray/xdesx
