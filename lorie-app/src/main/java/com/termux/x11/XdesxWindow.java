@@ -63,8 +63,8 @@ final class XdesxWindow {
         else stop();
     }
     boolean mac() { return component.endsWith("/"+XdesxMacActivity.class.getName()); }
-    String label() { return mac()?"Mac":chrome()?"Chrome":context.getString(com.termux.x11.app.R.string.xu_application); }
-    boolean chrome() { return component.startsWith("com.android.chrome/"); }
+    /** "Mac" is this app's own viewer activity, not an application of the guest; every Android app is "Application". */
+    String label() { return mac()?"Mac":context.getString(com.termux.x11.app.R.string.xu_application); }
     boolean matchesNotification(String pkg, int user) {
         if (mac() || stopped || !component.startsWith(pkg+"/")) return false;
         int at=component.lastIndexOf('@');
