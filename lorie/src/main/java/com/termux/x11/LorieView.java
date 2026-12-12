@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.content.ClipData;
 import android.content.ClipDescription;
 import android.content.ClipboardManager;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -867,11 +868,20 @@ public class LorieView extends SurfaceView implements InputStub {
     private static final int MIME_TEXT = 0, MIME_PNG = 1;
     /* An image is read whole before it goes over the socket; the server and the app both stop at 64 MB. */
     private static final int MAX_IMAGE = 64 << 20;
+    /* A decoded image is pixels in memory (4 bytes each) before it is a PNG: more than the PNG it is to become is not
+     * worth decoding to find that out. Past this budget an image is sampled down until it fits; one that does not fit
+     * even sampled (or whose PNG stays over the cap) is refused, and X hears an empty copy. */
+    private static final long MAX_PIXELS = MAX_IMAGE;
 
-    /** Android hands an image over as a content URI, never as bytes: read it as PNG (a screenshot already is one). */
-    private byte[] clipboardPng() {
-        ClipData clip = clipboard.getPrimaryClip();
+    /** A compressed image is being read; one at a time: a burst of pastes waits for the copy that is being read, which
+     *  answers them all (the server hands one copy to every client that asked). */
+    private volatile boolean readingClipboardImage;
+
+    /** Android hands an image over as a content URI, never as bytes: read the first one as PNG (a screenshot already
+     *  is one). Runs on its own thread, see answerClipboardImage. */
+    private byte[] clipboardPng(ClipData clip) {
         if (clip == null) return null;
+        ContentResolver resolver = getContext().getContentResolver();
 
         for (int i = 0; i < clip.getItemCount(); i++) {
             Uri uri = clip.getItemAt(i).getUri();
@@ -879,28 +889,57 @@ public class LorieView extends SurfaceView implements InputStub {
             // The type of the item's own URI. A clip's description holds one entry per MIME type, not per item:
             // getMimeType(i) is indexed by type, and a clip of two items that carries one type threw
             // IndexOutOfBoundsException here - inside the answer an X client waits for, which then waited forever.
-            String type = getContext().getContentResolver().getType(uri);
+            String type = resolver.getType(uri);
             if (type == null || !type.startsWith("image/")) continue;
 
-            try (InputStream in = getContext().getContentResolver().openInputStream(uri)) {
-                if (in == null) continue;
-                if ("image/png".equals(type)) {
-                    byte[] png = readFully(in, MAX_IMAGE);
-                    if (png != null) return png;
-                    continue;
-                }
-                // Anything else (a photo is a JPEG) becomes a PNG here: X clients are offered image/png only
-                Bitmap bitmap = BitmapFactory.decodeStream(in);
-                if (bitmap == null) continue;
-                ByteArrayOutputStream png = new ByteArrayOutputStream();
-                boolean ok = bitmap.compress(Bitmap.CompressFormat.PNG, 100, png) && png.size() <= MAX_IMAGE;
-                bitmap.recycle();
-                if (ok) return png.toByteArray();
+            try {
+                byte[] png = "image/png".equals(type) ? pngAsIs(resolver, uri) : pngReencoded(resolver, uri);
+                if (png != null) return png;
             } catch (IOException | SecurityException e) {
                 Log.w("CLIP", "clipboard image unreadable: " + e);
             }
         }
         return null;
+    }
+
+    /** A PNG item as it is, up to MAX_IMAGE. */
+    private static byte[] pngAsIs(ContentResolver resolver, Uri uri) throws IOException {
+        try (InputStream in = resolver.openInputStream(uri)) {
+            return in == null ? null : readFully(in, MAX_IMAGE);
+        }
+    }
+
+    /** Any other image (a photo is a JPEG) as a PNG: X clients are offered image/png only. Its size is read before it
+     *  is decoded - a 8000x6000 photo is 190 MB of pixels - and over MAX_PIXELS it is decoded sampled down by the
+     *  factor that fits (inSampleSize: w/n x h/n pixels). */
+    private static byte[] pngReencoded(ContentResolver resolver, Uri uri) throws IOException {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        try (InputStream in = resolver.openInputStream(uri)) {
+            if (in == null) return null;
+            BitmapFactory.decodeStream(in, null, bounds);   // null, and no pixels: only the size is wanted
+        }
+        if (bounds.outWidth < 1 || bounds.outHeight < 1) return null;
+
+        int sample = 1;
+        while ((long) (bounds.outWidth / sample) * (bounds.outHeight / sample) * 4 > MAX_PIXELS) sample *= 2;
+        if (bounds.outWidth / sample < 1 || bounds.outHeight / sample < 1) return null;
+
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = sample;
+        Bitmap bitmap;
+        try (InputStream in = resolver.openInputStream(uri)) {
+            if (in == null) return null;
+            bitmap = BitmapFactory.decodeStream(in, null, options);
+        }
+        if (bitmap == null) return null;
+        // The cap is on what goes over the socket: a PNG of noise can be larger than the pixels it came from
+        ByteArrayOutputStream png = new ByteArrayOutputStream();
+        try {
+            return bitmap.compress(Bitmap.CompressFormat.PNG, 100, png) && png.size() <= MAX_IMAGE ? png.toByteArray() : null;
+        } finally {
+            bitmap.recycle();
+        }
     }
 
     private static byte[] readFully(InputStream in, int limit) throws IOException {
@@ -913,18 +952,42 @@ public class LorieView extends SurfaceView implements InputStub {
         return out.size() > 0 ? out.toByteArray() : null;
     }
 
+    /** Reads the phone's image and answers X with it, on its own thread: a photo is tens of megabytes of reading and
+     *  re-encoding, which is seconds on the thread that draws, takes input and asked for this. */
+    private void answerClipboardImage() {
+        byte[] png = null;
+        try {
+            png = clipboardPng(clipboard.getPrimaryClip());
+        } catch (RuntimeException e) {
+            Log.w("CLIP", "clipboard image unreadable: " + e);   // the item is gone, or its provider refused
+        } finally {
+            readingClipboardImage = false;
+        }
+        long context = mNativeContext;
+        if (context == 0) return;               // the view is gone: there is nothing to answer with
+        if (png != null) {
+            // A requesting X11 client blocks on a SelectionNotify, so this must always answer
+            sendClipboardEvent(context, png, MIME_PNG);
+            Log.d("CLIP", "sending clipboard image, " + png.length + " bytes");
+        } else {
+            // An image that can not be read is answered with an empty copy, once, and not with text: the client that
+            // asked for image/png is told the selection is empty (SelectionNotify, property None) instead of waiting
+            // for a paste that never comes.
+            sendClipboardEvent(context, new byte[0], MIME_TEXT);
+            Log.w("CLIP", "clipboard image could not be read: answered with an empty copy");
+        }
+    }
+
     /** @noinspection unused*/ // It is used in native code
     void requestClipboard() {
         ClipDescription desc = clipboardSyncEnabled ? clipboard.getPrimaryClipDescription() : null;
         boolean isText = desc != null && (desc.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) || desc.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML));
         if (!isText && desc != null && desc.hasMimeType("image/*")) {
-            byte[] png = clipboardPng();
-            if (png != null) {
-                // A requesting X11 client blocks on a SelectionNotify, so this must always answer
-                sendClipboardEvent(mNativeContext, png, MIME_PNG);
-                Log.d("CLIP", "sending clipboard image, " + png.length + " bytes");
-                return;
+            if (!readingClipboardImage) {
+                readingClipboardImage = true;
+                new Thread(this::answerClipboardImage, "xdesk-clipboard-image").start();
             }
+            return;
         }
         CharSequence clip = isText ? clipboard.getText() : null;
         // Without the focus Android reads nothing here. What a computer just copied is known anyway

@@ -31,6 +31,10 @@ void lorieEnableClipboardSync(Bool enable);
 /* What a clipboard carries: text, which this server serves as UTF8_STRING and STRING, or a PNG image it serves as
  * image/png. */
 enum { LORIE_CLIPBOARD_TEXT = 0, LORIE_CLIPBOARD_PNG = 1 };
+/* The largest copy that crosses the socket. The app refuses a larger event and hangs up (it can not resynchronise a
+ * stream it did not read to the end), so this server never sends one: a copy that grows past it in conversion stays on
+ * the X side (clipboard.c). */
+#define LORIE_CLIPBOARD_MAX (64u << 20)
 
 void lorieSendClipboardData(const char* data, size_t len);
 void lorieInitClipboard(void);
