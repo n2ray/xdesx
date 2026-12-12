@@ -207,8 +207,10 @@ else
     pass input/f-ime "$(printf '%s\n' "$ime" | grep -c .) IME line(s), none dropped; last: $(printf '%s\n' "$ime" | tail -1 | sed 's/.*IME: //')"
 fi
 # The gate's own input area copies 64 KiB of text through XDesk: not one byte of it may reach the log.
-leak=$(adbx logcat -d 2>/dev/null | grep -c -e 'xdesk 输入 检查' -e 'Zeile [0-9]* mit Umlauten')
-if [ "$leak" -gt 0 ]; then
+if ! leak=$(set -o pipefail; adbx logcat -d 2>/dev/null |
+        awk '/xdesk 输入 检查|Zeile [0-9]* mit Umlauten/{n++} END{if (!NR) exit 1; print n+0}'); then
+    note input/f-clip "no readable logcat evidence for clipboard privacy"
+elif [ "$leak" -gt 0 ]; then
     fail input/f-clip "the clipboard's own text is in the log ($leak line(s)): a copy may log that it happened, never the text"
 else
     pass input/f-clip "no clipboard text in the log (the gate's 64 KiB copy, by its first line and its filler line)"
@@ -224,21 +226,24 @@ manual input/caret "the caret box and the tap/drag latency, haptics, and two-fin
 # processes, no human. A copy a person makes (a long one, an image) is still clipboard-check.sh's MANUAL line.
 subject "clipboard (the phone copies a text, the desktop pastes it)"
 token="xdesk-android-copy-$(date +%s)-Zeile-der-schnelle-braune-Fuchs"
-if ! shell cmd clipboard set text "$token" >/dev/null 2>&1; then
+if ! adbx shell cmd clipboard set text "$token" >/dev/null 2>&1; then
     manual clipboard/from-android "this Android answered no to 'cmd clipboard set text' (no such command, or not allowed): copy '$token' by hand in any Android app, then in the desktop: DISPLAY=:19 xclip -sel c -o"
 else
     got=
     for i in 1 2 3 4 5 6 7 8 9 10; do
-        got=$(guest "DISPLAY=:19 timeout 10 xclip -sel c -o 2>/dev/null" 2>/dev/null | tr -d '\r\n')
-        [ "$got" = "$token" ] && break
+        # Compare inside the guest. The previous clipboard can contain a password.
+        got=$(guest "DISPLAY=:19 python3 -c 'import subprocess, sys
+data = subprocess.check_output(sys.argv[2:])
+print(1 if data == sys.argv[1].encode() else 0 if data else -1)' '$token' timeout 10 xclip -sel c -o" 2>/dev/null) || got=
+        [ "$got" = 1 ] && break
         sleep 1
     done
-    if [ "$got" = "$token" ]; then
+    if [ "$got" = 1 ]; then
         pass clipboard/from-android "a copy made on the phone pasted in the desktop character for character: the app's listener announced it and the X server served it (${#token} characters)"
-    elif [ -z "$got" ]; then
+    elif [ "$got" != 0 ]; then
         note clipboard/from-android "the phone's clipboard was set but the desktop's selection stayed empty (clipboard sync off, the desktop in the background, no X session on :19, or no xclip there): DISPLAY=:19 xclip -sel c -o"
     else
-        fail clipboard/from-android "the desktop pasted '$(printf '%s' "$got" | cut -c1-60)' instead of the phone's copy"
+        fail clipboard/from-android "the desktop pasted different bytes from the test copy"
     fi
 fi
 manual clipboard/from-android-image "an image copied on the phone (a screenshot) pastes in the desktop as image/png: adb can set text, not a picture a person copied (a human, on the desktop: xclip -sel c -o -t image/png > /tmp/c.png)"
