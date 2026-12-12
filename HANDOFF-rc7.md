@@ -1,9 +1,9 @@
 # xdesx 1.0 候选版独立审计交接
 
-**负责人确认继续按 RC 迭代，1.0 没有时间压力。建议评审合入后构建 rc.8。** 优先验证验收工具的设备选择、首装失败重试和剪贴板并发。没有操作手机、安装软件、写游戏目录、改密钥、推送、触发 CI 或发布。负责人已明确跨端图片不列入 1.0。
+**负责人确认继续按 RC 迭代，1.0 没有时间压力。建议评审合入后构建 rc.8。** 优先验证验收工具的设备选择、首装失败重试和剪贴板并发。已获授权在 rc.7 真机测试 GPU，未安装软件、写游戏目录、改密钥、推送、触发 CI 或发布。负责人已明确跨端图片不列入 1.0。
 
 - 工作区 /Volumes/T2/Projects/xdesx-wt/audit-rc7，分支 `audit/rc7`，基线 `eb1273d9a614d6d871475505959d085906f0118a`。
-- 最后一个代码提交 `4b211c5a8084f677ff12abf6bd6f7dd06b4be89e`。其后仅提交本文件。含文档的交接 SHA 用 `git rev-parse audit/rc7` 读取，文档不能嵌入自身提交哈希。评审用 `git log --reverse --oneline eb1273d9..audit/rc7`。
+- 最后一个代码提交 `5398756aca5f0836b07c84c5a674d2ab887a24ad`。其后仅提交本文件。含文档的交接 SHA 用 `git rev-parse audit/rc7` 读取，文档不能嵌入自身提交哈希。评审用 `git log --reverse --oneline eb1273d9..audit/rc7`。
 - 表中每行对应一个修复提交，另有实验和范围调整各一项，列于表后。位置均基于 eb1273d9。A 为 `lorie-app/src/main/assets/linux`，J 为 `lorie-app/src/main/java/com/termux/x11`，C 为 `lorie/src/main/cpp/lorie`，V 为 `lorie/src/main/java/com/termux/x11`，T 为 `linux/check`。置信度指代码路径，手机结果另验。
 
 ## 问题与修复提交
@@ -29,7 +29,9 @@
 - c0388c24 记录负责人确认的 RC 节奏和分阶段验证计划。
 - 3e4eb3a5 要求 BDA 日志包含目标绑定标记，修复旧版 Bash 直接运行失败。Mac 与 ARM64 Ubuntu 均已通过 `bash linux/vendor-wsi/desk-bda-selftest.sh` 的模拟测试。
 
-- 4b211c5a 将 INCR 首次通知超时与属性复用回归纳入 clipboard-check.sh，复用 2 MiB 文本。当前文档提交同步验证结果与新版探针包。
+- 4b211c5a 将 INCR 首次通知超时与属性复用回归纳入 clipboard-check.sh，复用 2 MiB 文本。
+- 9ce4a4d0 同步模拟验证与第二版探针包。
+- 5398756a 根据 Adreno 830 实测修正原生内存类型。本文档更新记录手机结果与第三版探针包。
 
 ## 已验证的范围
 
@@ -38,6 +40,20 @@
 - 静态复核 J/BuiltinLinux.java:176 的 INTERACT_ACROSS_USERS_FULL 广播权限、J/XdesxRuntime.java:447 整行白名单、面板 SSH 和重启动作、A/xdesk-sshd:17,37–41 默认回环及公钥认证、docs/security.md:19,81 浏览器沙箱说明。未在这些点确认新的阻断项。没有实测 shell 注入服务、系统 seccomp、外屏恢复、无 Wi-Fi 或长时存活。
 - 本地 JDK 21 编译 standalone release Java，跳过 packageXdesxRuntime。NDK 29 借用相邻工作树的编译参数和依赖头，针对本分支 clipboard.c、activity.cpp、cmdentrypoint.cpp 编译对象通过。Lima ARM64 上应用 WSI 补丁并用锁定 Vulkan 头编译链接通过。没有构建或安装新签名 APK。
 - 改动的 shell 脚本做过 bash -n。Lima 模拟 locale 失败、假成功、并发只生成一次及回退继承。模拟 GPU helper 缺失、失败、成功、已完成离线分别退出 5/5/0/0。模拟 dpkg 残留和未配置。假 adb/SSH 下 XDESK_SERIAL=wrong 加 --serial mock 只选 mock，设置失败、相同、不同分别 MANUAL/PASS/FAIL，私有哨兵不回显，无 logcat 证据为 NOTE。
+
+## rc.7 实机基线，2026-12-12
+
+小米 15 Ultra，Adreno 830，负责人确认游戏加速，测试期间 xdesx 前台。Ubuntu 26.04.1 arm64，core 40，xdesk-gpu 与仓库摘要一致，xdesk23 三项驱动文件状态匹配，kgsl 和 termuxva 指向同一 libgallium。只有一个 Freedreno ICD。GPU 包与上文 rc.7 摘要相符。已编译 clipboard-incr.c，未改动用户剪贴板。
+
+|会话|实测|判读|
+|---|---|---|
+|Turnip，SSH 显式 xdesx-gpu-run turnip|driverID 18，Vulkan 1.4.363，193 项扩展，扩展检查 30 PASS，三组 type 0 全部 VERIFIED|SSH 无 X，surfaceless EGL 给出 4.3，不能据此签桌面 zink 版本|
+|原厂，Xfce 终端|driverID 8，Vulkan 1.3.284，170 项扩展，扩展检查 29 PASS。首次 placed 6 组通过，direct 6 组 NOTAPPLIED|原生缓冲区允许 0x41，导入缓冲区允许 0x12，不能对两者都要求类型 1/4|
+|原厂，更正对照后|连续两轮各 12/12 ALIVE。24 份日志均 VERIFIED 128 × 1 MiB，12 份 placed 日志均有正确类型的目标导入记录|本负载未复现设备丢失和数据错误，不能排除真实 DXVK 的地址生命周期、低地址映射、双设备或具体着色器问题。其他型号不支持这些类型时保留 NOTAPPLIED|
+
+负责人切到原厂并重启 Ubuntu 后，原 SSH 服务仍是 Turnip 环境，未暴露 /vendor。J/BuiltinLinux.java:1625,1654 明确保留 SSH。勿凭桌面选择推断 SSH 会话。以桌面新终端为准，核实 VK_DRIVER_FILES、driverID 与 bundle。测试后恢复原 ~/.bashrc 并逐字比较，手机回到 ChatGPT，保留原厂驱动。未运行 host、完整 all、Steam 或游戏。
+
+原始日志在手机 `~/cbt/rc7-audit-9ce4a4d0/`，Turnip 为 bda-results.s6SDwi，原厂首轮为 bda-results.evUDTM，复测为 v3/bda-results.QHq9I5 和 v3/bda-results.Z0K0wV。本机归档 `build/audit/rc7-adreno830-results.tar.gz`。这些是 rc.7 已安装包的结果，尚未验证本分支的 APK 改动。
 
 ## rc.8 真机验收
 
@@ -61,18 +77,18 @@ bash linux/check/all.sh --beta 1.0.0-rc.8
 
 ## DXVK 3.x 仍为已知限制
 
-r142 的 CAPTURE_REPLAY 失败只涉及抓帧。暂不隐藏 BDA，不按应用改配置。先跑无需 Steam、游戏、显示或安装包的实验。已在 ARM64 Lima llvmpipe 跑通三组 control，未在高通上运行。预编译包在本工作区 build/audit/bda-arm64-v2.tar.gz，未入 Git，SHA256 为 `a5658fcd288e0018c1cdaea4eec302a1f20711acfa4b0b73e4e9440600c4c8ea`。若被清理，可在 ARM64 Ubuntu 有 gcc、libc6-dev、libvulkan-dev、glslang-tools 的环境运行 `bash linux/vendor-wsi/desk-bda.sh build`，将同目录的 desk-bda.sh 和 bda-probe 一起复制。
+r142 的 CAPTURE_REPLAY 失败只涉及抓帧。暂不隐藏 BDA，不按应用改配置。先跑无需 Steam、游戏、显示或安装包的实验。已在 ARM64 Lima llvmpipe 跑通三组 control，高通实测见下。预编译包在本工作区 build/audit/bda-arm64-v3.tar.gz，未入 Git，SHA256 为 `626256d0a037ffacc4baf7e3b951757020d5d9db2179f50a63fbc73d906f8ad0`。若被清理，可在 ARM64 Ubuntu 有 gcc、libc6-dev、libvulkan-dev、glslang-tools 的环境运行 `bash linux/vendor-wsi/desk-bda.sh build`，将同目录的 desk-bda.sh 和 bda-probe 一起复制。
 
 ```bash
 # Mac，已有 18223 转发时，在 audit-rc7 根目录运行
 ssh -i ~/.ssh/xdesx_guest_claude -p 18223 xdesk@127.0.0.1 'mkdir -p ~/cbt/rc7-bda'
-scp -i ~/.ssh/xdesx_guest_claude -P 18223 build/audit/bda-arm64-v2.tar.gz xdesk@127.0.0.1:cbt/rc7-bda/
-ssh -i ~/.ssh/xdesx_guest_claude -p 18223 xdesk@127.0.0.1 'cd ~/cbt/rc7-bda && tar xzf bda-arm64-v2.tar.gz && chmod +x desk-bda.sh bda-probe'
+scp -i ~/.ssh/xdesx_guest_claude -P 18223 build/audit/bda-arm64-v3.tar.gz xdesk@127.0.0.1:cbt/rc7-bda/
+ssh -i ~/.ssh/xdesx_guest_claude -p 18223 xdesk@127.0.0.1 'cd ~/cbt/rc7-bda && tar xzf bda-arm64-v3.tar.gz && chmod +x desk-bda.sh bda-probe'
 # 当前 Turnip 和负责人切换 vendor 后各在新桌面终端执行一次
 cd ~/cbt/rc7-bda && bash desk-bda.sh
 ```
 
-每次生成 bda-results.*/summary 和各组日志。Turnip 对照看日志 driverID。vendor 核实 Qualcomm 驱动，比较内存类型 1/4 × direct/placed × ssbo/flag/address，共 12 组。每组 128 轮 1 MiB，GPU 写入后 CPU 逐字校验。placed 成功另要求目标分配前有 android-blob 路径证据。此实验没有低 4 GB CPU 别名、双设备或真实 DXVK 着色器。
+每次生成 bda-results.*/summary 和各组日志。Turnip 对照看日志 driverID。vendor 核实 Qualcomm 驱动，比较 direct 0/6、placed 1/4 各自的 ssbo/flag/address，共 12 组。每组 128 轮 1 MiB，GPU 写入后 CPU 逐字校验。placed 成功另要求目标分配前有 android-blob 路径证据。此实验没有低 4 GB CPU 别名、双设备或真实 DXVK 着色器。
 
 - 仅 placed 的 flag/address 失败，优先检查导入分配标志和地址能力。仅 address 失败，优先检查着色器实际地址访问。仅某一类型失败则保留另一类型作对照。ssbo 也失败要先查导入和同步。direct 同样失败不能归因于 AHB。
 - LOST 表示观察到设备丢失，MISMATCH 表示读回错误。CRASH、TIMEOUT、ERROR 分别取进程、等待和 API 错误日志。NOTAPPLIED 表示前提或路径未证实，不算通过。ALIVE 只覆盖本组。全部通过仍需真实负载。
@@ -84,7 +100,7 @@ cd ~/cbt/rc7-bda && bash desk-bda.sh
 
 ### 接下来按证据推进
 
-1. **当前 rc.7**。若条件允许，在现有全新环境上先跑 Turnip 对照和 vendor BDA 探针，留存每组日志、版本、驱动和 bundle 摘要，作为 WSI 改动前的基线。无需等 Steam。
+1. **当前 rc.7**。已完成 Turnip 和 vendor BDA 基线，保留原始失败和复测日志。
 2. **rc.8**。按上文复验修复，先记录纯净首装结果，再准备测试依赖。用相同探针复测。Steam 未就绪时可先做独立测试，完整验收仍标未完成。安装获准后补齐游戏和两驱动全套验收。
 3. **后续 RC**。按失败证据安排最小改动和对应回归。若仅导入内存组异常，先缩小到分配或地址访问。若探针全过而游戏仍丢设备，推进 r142 抓帧。保留 vendor DXVK 3.x 已知限制，不以单次探针通过宣告修复。
 
