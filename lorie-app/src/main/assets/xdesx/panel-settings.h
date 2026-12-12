@@ -322,7 +322,10 @@ static void confirm_linux(GtkButton *button,Panel *p) {
         T("将关闭 Linux 应用，删除系统、主目录中的文件和已下载的镜像。"):T("将关闭 Linux 应用，清空系统和主目录，还原成全新的 Ubuntu。共享文件夹 /mnt/xdesx 和手机存储不受影响。"));
     gtk_dialog_add_buttons(GTK_DIALOG(dialog),T("取消"),GTK_RESPONSE_CANCEL,restarting?T("重启 Ubuntu"):removing?T("删除"):T("重置"),GTK_RESPONSE_ACCEPT,NULL);
     gtk_dialog_set_default_response(GTK_DIALOG(dialog),GTK_RESPONSE_CANCEL);
-    if(run_dialog(GTK_DIALOG(dialog))==GTK_RESPONSE_ACCEPT) action(op);
+    if(run_dialog(GTK_DIALOG(dialog))==GTK_RESPONSE_ACCEPT) {
+        action(op);
+        if(g_object_get_data(G_OBJECT(button),"hide-on-restart"))gtk_widget_hide(GTK_WIDGET(button));   /* its restart is done */
+    }
     gtk_widget_destroy(dialog);
 }
 static void settings_contents(Panel *p) {

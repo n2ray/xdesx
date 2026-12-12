@@ -171,6 +171,7 @@ static void driver_card(GtkWidget *page,LinuxControls *c) {
     c->driver_restart=gtk_button_new_with_label(T("重启 Ubuntu"));   /* shown once the driver is switched */
     gtk_widget_set_no_show_all(c->driver_restart,TRUE);
     g_object_set_data(G_OBJECT(c->driver_restart),"action","linux-restart");
+    g_object_set_data(G_OBJECT(c->driver_restart),"hide-on-restart",GINT_TO_POINTER(1));
     gtk_box_pack_start(GTK_BOX(card),c->driver_restart,FALSE,FALSE,0);
     load_driver(c);
     g_signal_connect(c->driver,"changed",G_CALLBACK(driver_changed),c);
