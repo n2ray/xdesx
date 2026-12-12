@@ -444,10 +444,11 @@ final class XdesxRuntime {
         LocalServerSocket listener=socket;
         List<String> apps=this.apps;
         while (state.current(token)) {
-            try(LocalSocket peer=listener.accept()) {
+            LocalSocket client=listener.accept();
+            try(LocalSocket peer=client) {
                 if(peer.getPeerCredentials().getUid()!=Process.myUid()) continue;
                 peer.setSoTimeout(2000);
-                String line=new BufferedReader(new InputStreamReader(peer.getInputStream(),"UTF-8")).readLine();
+                String line=menuLine(peer.getInputStream());
                 if (!state.current(token)) return;
                 if(line!=null && line.matches("resize-open [0-9]{1,6} [0-9a-f]{32}")){
                     int index=Integer.parseInt(line.substring(12,line.lastIndexOf(' ')));
@@ -482,8 +483,24 @@ final class XdesxRuntime {
                     target=apps.get(i);
                 }
                 menu.selected(line.substring(0,32),(fullscreen?"hdmi:":"")+target);
+            } catch (IOException disconnected) {
+                // A timed-out or disconnected client ends this request, not the desktop.
+                // Keep accept() outside this catch so a broken listener still ends the session.
             }
         }
+    }
+
+    // The longest action is an SSH key (8192 base64 characters plus the command).
+    private static String menuLine(InputStream input) throws IOException {
+        BufferedReader reader=new BufferedReader(new InputStreamReader(input,"UTF-8"));
+        StringBuilder line=new StringBuilder();
+        while (line.length()<=9*1024) {
+            int c=reader.read();
+            if (c<0 && line.length()==0) return null;
+            if (c<0 || c=='\n' || c=='\r') return line.toString();
+            line.append((char)c);
+        }
+        return null;
     }
 
     /** The end of this start, and of the desktop it became; a close of a start that is already over does nothing. */
