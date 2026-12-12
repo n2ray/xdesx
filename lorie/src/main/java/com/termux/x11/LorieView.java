@@ -874,9 +874,13 @@ public class LorieView extends SurfaceView implements InputStub {
         if (clip == null) return null;
 
         for (int i = 0; i < clip.getItemCount(); i++) {
-            String type = clip.getDescription().getMimeType(i);
             Uri uri = clip.getItemAt(i).getUri();
-            if (uri == null || type == null || !type.startsWith("image/")) continue;
+            if (uri == null) continue;
+            // The type of the item's own URI. A clip's description holds one entry per MIME type, not per item:
+            // getMimeType(i) is indexed by type, and a clip of two items that carries one type threw
+            // IndexOutOfBoundsException here - inside the answer an X client waits for, which then waited forever.
+            String type = getContext().getContentResolver().getType(uri);
+            if (type == null || !type.startsWith("image/")) continue;
 
             try (InputStream in = getContext().getContentResolver().openInputStream(uri)) {
                 if (in == null) continue;
