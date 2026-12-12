@@ -1249,7 +1249,7 @@ final class WirelessDisplay {
             if (webLost || !running || generation != clipGeneration || bytes.length > MAX_CLIPBOARD) return false;
             try {
                 writer.execute(() -> {
-                    if (webLost || !running || generation != clipGeneration) return;
+                    if (webLost || !running || generation != clipGeneration || !clipboardSyncOn()) return;
                     try {
                         writeMessage(CLIPBOARD, bytes, 0, bytes.length);
                     } catch (IOException e) {

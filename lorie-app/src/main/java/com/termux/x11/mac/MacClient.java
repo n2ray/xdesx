@@ -954,6 +954,8 @@ public final class MacClient {
                     int kind = b[0] & 255;
                     byte[] payload = new byte[b.length - 1];
                     System.arraycopy(b, 1, payload, 0, payload.length);
+                    if (kind == SillWire.CLIPBOARD && !clipboardOn()
+                            && !java.util.Arrays.equals(payload, CLIPBOARD_STOP)) continue;
                     s.send(kind, payload);
                 }
             }
@@ -2906,6 +2908,8 @@ public final class MacClient {
 
     // --- clipboard (INPUT.md §8: one clipboard; xdesx's clipboard_sync switch) ---
 
+    private static final byte[] CLIPBOARD_STOP = "{\"stop\":true}".getBytes(StandardCharsets.UTF_8);
+
     private boolean clipboardOn() {
         return context.getSharedPreferences("wireless", Context.MODE_PRIVATE).getBoolean("clipboard_sync", true);
     }
@@ -2917,7 +2921,7 @@ public final class MacClient {
     private void startClipboard() {
         if (!clipboardOn()) return;
         ui.post(() -> {
-            if (clipEndpoint != null || surface == null) return;
+            if (!clipboardOn() || clipEndpoint != null || surface == null) return;
             enqueue(SillWire.CLIPBOARD, new byte[] {'{', '}'});
             // The hub never gives a device back what came from it; a text this Mac sent earlier and got again from
             // another device is a new copy there, and goes (audit: it was dropped, and the Mac kept an older one)
@@ -2942,9 +2946,7 @@ public final class MacClient {
             if (clipEndpoint == null) return;
             com.termux.x11.ShareHub.get(context).leave(clipEndpoint);
             clipEndpoint = null;
-            try {
-                enqueue(SillWire.CLIPBOARD, new JSONObject().put("stop", true));
-            } catch (JSONException ignored) { }
+            enqueue(SillWire.CLIPBOARD, CLIPBOARD_STOP);
         });
     }
 

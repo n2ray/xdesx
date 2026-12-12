@@ -73,6 +73,7 @@ public final class ShareHub {
     /** The Linux desktop: X asks LorieView when a program pastes, which answers with this when it cannot read Android's. */
     private final Endpoint x = text -> {
         ui.post(() -> {
+            if (!on() || !text.equals(current)) return;
             LorieView v = DesktopInput.view();
             if (v != null) v.setComputerClipboard(text);
         });
@@ -109,12 +110,13 @@ public final class ShareHub {
      */
     public synchronized void join(final Endpoint e, String key) {
         for (Joined j : endpoints) if (j.e == e) return;
-        endpoints.add(new Joined(e, key));
+        Joined joined = new Joined(e, key);
+        endpoints.add(joined);
         final String text = current;
         Long last = had.get(key);
         if (text == null || !on() || last != null && last >= seq) return;
         final long s = seq;
-        worker.execute(() -> deliver(e, key, text, s));
+        worker.execute(() -> deliver(joined, text, s));
     }
 
     /** Start with copies made during this authenticated screen-sharing connection. */
@@ -122,9 +124,11 @@ public final class ShareHub {
         endpoints.add(new Joined(e, key));
     }
 
-    private void deliver(Endpoint e, String key, String text, long s) {
+    private void deliver(Joined joined, String text, long s) {
+        // A slow peer can keep this queued past leave(), even through a rejoin with the same key.
+        if (!on() || !endpoints.contains(joined)) return;
         try {
-            if (e.clipboard(text)) gave(key, s);
+            if (joined.e.clipboard(text)) gave(joined.key, s);
         } catch (RuntimeException ex) {
             Log.w(TAG, "clipboard to a device", ex);
         }
@@ -169,15 +173,16 @@ public final class ShareHub {
         if (toPhone) writePhone(text);
         final long s = seq;
         worker.execute(() -> {
-            for (Joined j : to) deliver(j.e, j.key, text, s);
+            for (Joined j : to) deliver(j, text, s);
         });
     }
 
     /** Through the injector when there is one (as the receivers did), else as xdesx itself, which Android lets write. */
     private void writePhone(final String text) {
         worker.execute(() -> {
-            if (AppSession.get(context).setClipboardText(text)) return;
+            if (!on() || !text.equals(current) || AppSession.get(context).setClipboardText(text)) return;
             ui.post(() -> {
+                if (!on() || !text.equals(current)) return;
                 try {
                     context.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("xdesx", text));
                 } catch (RuntimeException e) {
@@ -193,6 +198,7 @@ public final class ShareHub {
         listening = true;
         final ClipboardManager cm = context.getSystemService(ClipboardManager.class);
         cm.addPrimaryClipChangedListener(() -> {
+            if (!on()) return;
             try {
                 ClipData d = cm.getPrimaryClip();
                 if (d == null || d.getItemCount() == 0) return;
