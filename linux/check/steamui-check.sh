@@ -75,6 +75,8 @@ cat >"$work/probe.c" <<'PROBE'
 #include <string.h>
 #include <unistd.h>
 
+/* Placed at +200+200: the popup and its backdrop stay inside a 720 px wide portrait desktop, where a window manager would
+ * otherwise move them and the points read below would land on another window */
 #define W 354
 #define H 88
 
@@ -95,7 +97,7 @@ toast_window (Display *d, int s, XVisualInfo *vi, const char *name)
     a.border_pixel = 0;                       /* a non-default visual needs an explicit one */
     a.override_redirect = False;
     a.event_mask = ExposureMask;
-    Window win = XCreateWindow (d, root, 400, 400, W, H, 0, vi->depth, InputOutput, vi->visual,
+    Window win = XCreateWindow (d, root, 200, 200, W, H, 0, vi->depth, InputOutput, vi->visual,
                                 CWColormap | CWBackPixel | CWBorderPixel | CWOverrideRedirect | CWEventMask, &a);
     XStoreName (d, win, name);
     XClassHint ch = { "argb-probe", "ArgbProbe" };   /* not a "steam" class: the last item looks for Steam's windows */
@@ -103,8 +105,8 @@ toast_window (Display *d, int s, XVisualInfo *vi, const char *name)
     XSizeHints sh;
     memset (&sh, 0, sizeof sh);
     sh.flags = USPosition | PPosition;
-    sh.x = 400;
-    sh.y = 400;
+    sh.x = 200;
+    sh.y = 200;
     XSetWMNormalHints (d, win, &sh);
 
     /* What sdl3's X11 driver sets for SDL_WINDOW_TRANSPARENT | BORDERLESS | ALWAYS_ON_TOP. */
@@ -140,7 +142,7 @@ backdrop_window (Display *d, int s)
     memset (&ba, 0, sizeof ba);
     ba.background_pixel = 0x204080;
     ba.event_mask = ExposureMask;
-    Window back = XCreateWindow (d, RootWindow (d, s), 400 - 30, 400 - 30, W + 60, H + 60, 0, DefaultDepth (d, s),
+    Window back = XCreateWindow (d, RootWindow (d, s), 200 - 30, 200 - 30, W + 60, H + 60, 0, DefaultDepth (d, s),
                                  InputOutput, DefaultVisual (d, s), CWBackPixel | CWEventMask, &ba);
     XStoreName (d, back, "argb-probe-backdrop");
     XClassHint bch = { "argb-probe", "ArgbProbe" };
@@ -148,8 +150,8 @@ backdrop_window (Display *d, int s)
     XSizeHints bsh;
     memset (&bsh, 0, sizeof bsh);
     bsh.flags = USPosition | PPosition;
-    bsh.x = 400 - 30;
-    bsh.y = 400 - 30;
+    bsh.x = 200 - 30;
+    bsh.y = 200 - 30;
     XSetWMNormalHints (d, back, &bsh);
     Atom motif = XInternAtom (d, "_MOTIF_WM_HINTS", False);
     XChangeProperty (d, back, motif, motif, 32, PropModeReplace, (unsigned char *) &mwm, 5);
@@ -370,7 +372,7 @@ pixel_at (Display *d, Drawable draw, int x, int y)
 
 /* The window's own pixels (ARGB on a 32-bit window) and the screen's, at the points popup_setup() draws: the transparent
  * rim, the opaque fill, the 50 % red block over it, the white block. On the screen those are the same points of the
- * window at +400+400, plus the backdrop beside the window — read where the window cannot cover it. */
+ * window at +200+200, plus the backdrop beside the window — read where the window cannot cover it. */
 static void
 gl_read (Display *d, Window win, Window overlay, const char *tag)
 {
@@ -378,9 +380,9 @@ gl_read (Display *d, Window win, Window overlay, const char *tag)
             pixel_at (d, win, 4, 4), pixel_at (d, win, 12, 44),
             pixel_at (d, win, 100, 68), pixel_at (d, win, 30, 30));
     printf ("%s screen backdrop=%06lx rim=%06lx fill=%06lx block=%06lx white=%06lx\n", tag,
-            pixel_at (d, overlay, 390, 444), pixel_at (d, overlay, 404, 404),
-            pixel_at (d, overlay, 412, 444), pixel_at (d, overlay, 500, 468),
-            pixel_at (d, overlay, 430, 430));
+            pixel_at (d, overlay, 190, 244), pixel_at (d, overlay, 204, 204),
+            pixel_at (d, overlay, 212, 244), pixel_at (d, overlay, 300, 268),
+            pixel_at (d, overlay, 230, 230));
 }
 
 /* GLX, the way SDL3 makes a GL window: pick a config whose visual a transparent window can be made with, create the
