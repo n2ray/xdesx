@@ -396,7 +396,8 @@ static void load_ssh(LinuxControls *c) {
             g_string_append_printf(status,"\nssh -p %d xdesk@%s",port,lines[i]+2);
         }
     }
-    if(!key_count)g_string_append_printf(status,"\n%s",T("先添加用于登录的 SSH 公钥。"));
+    /* First, not under the address: without a key the switch is greyed out and this is why */
+    if(!key_count){ g_string_prepend(status,"\n"); g_string_prepend(status,T("先添加一把 SSH 公钥，才能启用 SSH。")); }
     gtk_label_set_text(GTK_LABEL(c->status),status->str);
     g_string_free(status,TRUE);
     gtk_widget_show_all(c->keys);

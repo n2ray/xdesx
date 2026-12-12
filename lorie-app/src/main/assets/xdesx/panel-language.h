@@ -44,7 +44,7 @@ static const char *T(const char *source) {
         {"SSH 正在运行","SSH is running","SSH 執行中"},
         {"SSH 未启动","SSH couldn’t start","SSH 尚未啟動"},
         {"SSH 已关闭","SSH is off","SSH 已關閉"},
-        {"先添加用于登录的 SSH 公钥。","Add a public key to enable SSH login.","請先加入用於登入的 SSH 公鑰。"},
+        {"先添加一把 SSH 公钥，才能启用 SSH。","Add an SSH public key first to enable SSH.","請先加入一把 SSH 公鑰，才能啟用 SSH。"},
         {"重试连接服务","Retry SSH","重試 SSH"},
         {"下次连接使用 1920×1080 原生桌面，窗口保持 16∶9。","Use a native 1920×1080 desktop on the next connection. The window keeps a 16∶9 aspect ratio.","下次連線使用 1920×1080 原生桌面，視窗維持 16∶9。"},
         {"在 Mac 上打开「系统设置 → 通用 → 共享」。", "On your Mac, open System Settings → General → Sharing.", "在 Mac 上開啟「系統設定 → 一般 → 共享」。"},

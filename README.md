@@ -10,6 +10,8 @@ Install **xdesx.apk** on an ARM64 phone running Android 11 or later. The APK inc
 
 To run Linux apps, download the optional Ubuntu core from **Global Settings → Linux**.
 
+On Xiaomi phones with HyperOS, add xdesx to **Game Turbo** (游戏加速). Otherwise HyperOS caps the CPU clock for xdesx and its Linux apps, and video and games stutter. Other brands may have a similar game mode.
+
 ## Phone desktop in 0.3.7
 
 Text is larger and sharper: new UI sizes up to 300%, a choice of upscaler (Sharp, FSR) below native render, the phone's own UI font, HiDPI icons for GTK programs and an optional small-text font. Mac Screen Sharing keeps its proportions in portrait and recovers after a long absence. Ubuntu's sound no longer clicks.
