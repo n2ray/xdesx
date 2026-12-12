@@ -36,7 +36,7 @@ Run each block in the same Ubuntu terminal. The commands target a fresh Steam in
 
 ```sh
 sudo apt update
-sudo apt install ca-certificates curl libarchive-tools squashfs-tools xxhash \
+sudo apt install ca-certificates curl libarchive-tools squashfs-tools \
   libibus-1.0-5 libopenal1 libva2 libgtk2.0-0t64 libnm0 libnspr4 libnss3 libsdl2-2.0-0 lsof
 mkdir -p "$HOME/Downloads/xdesx-steam"
 cd "$HOME/Downloads/xdesx-steam"
@@ -56,7 +56,7 @@ If `/usr/share/guestos/fex-mesa/usr/lib/i386-linux-gnu` already exists alongside
 curl -fL --retry 3 -o Ubuntu_24_04.sqsh 'https://rootfs.fex-emu.gg/Ubuntu_24_04/2026-08-11/Ubuntu_24_04.sqsh'
 rootfs="$HOME/.local/share/fex-rootfs/Ubuntu_24_04"
 mkdir -p "$(dirname "$rootfs")"
-[ "$(xxhsum -H3 Ubuntu_24_04.sqsh | awk '{print $1}')" = XXH3_3517e0e5ea25a473 ] &&
+printf '%s  %s\n' 2854b06d3ff1b8f6e526135bfb6dd5b7b30ab3ab73e79ae933a3d9fed959a178 Ubuntu_24_04.sqsh | sha256sum -c - &&
   unsquashfs -no-xattrs -d "$rootfs" Ubuntu_24_04.sqsh &&
   test -d "$rootfs/usr/lib/i386-linux-gnu" &&
   test -d "$rootfs/usr/lib/x86_64-linux-gnu" &&
@@ -109,8 +109,7 @@ base='https://github.com/Droid-Deck/DroidDeck-Proton/releases/download/DroidDeck
 name=DroidDeck-Proton-11-14.2-aarch64
 tools="$HOME/.local/share/Steam/compatibilitytools.d"
 curl -fLO "$base/$name.tar.gz" &&
-  curl -fLO "$base/$name.sha512sum" &&
-  sha512sum -c "$name.sha512sum" &&
+  printf '%s  %s\n' 13902d56c8fc906ed99f43b2144e9075da7fb40bd46fedf01eb92111c4b20173 "$name.tar.gz" | sha256sum -c - &&
   mkdir -p "$tools" &&
   tar -xzf "$name.tar.gz" -C "$tools" &&
   ls "$tools/DroidDeck-Proton 11-14.2/compatibilitytool.vdf"

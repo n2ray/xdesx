@@ -19,13 +19,15 @@ done
 [ "$(id -u)" -ne 0 ] || { echo "Run this as your normal account, not as root (it uses sudo where needed)." >&2; exit 1; }
 [ "$(uname -m)" = aarch64 ] || { echo "This is for xdesx's arm64 Ubuntu." >&2; exit 1; }
 
-# Pinned downloads (docs/steam.md has the same values; Valve renames the ZIP when it updates it)
+# Pinned downloads (docs/steam.md has the same values; Valve renames the ZIP when it updates it). One kind of check:
+# sha256sum, which every Ubuntu has, computed from the files these URLs serve on 2026-12-12.
 FEX_URL='https://rootfs.fex-emu.gg/Ubuntu_24_04/2026-08-11/Ubuntu_24_04.sqsh'
-FEX_XXH3='3517e0e5ea25a473'
+FEX_SHA256='2854b06d3ff1b8f6e526135bfb6dd5b7b30ab3ab73e79ae933a3d9fed959a178'
 STEAM_URL='https://client-update.steamstatic.com/bins_linuxarm64_linuxarm64.zip.c13c3c67a90a36b03e371fa4604e85c799513b69'
 STEAM_SHA256='3facfd9bd9f046bdeb3e0765e031df4cc7d2b1237dba9d807e443cdb1bde6634'
 PROTON_BASE='https://github.com/Droid-Deck/DroidDeck-Proton/releases/download/DroidDeck-Proton-11-14.2'
 PROTON_NAME='DroidDeck-Proton-11-14.2-aarch64'
+PROTON_SHA256='13902d56c8fc906ed99f43b2144e9075da7fb40bd46fedf01eb92111c4b20173'
 
 work="$HOME/Downloads/xdesx-steam"
 rootfs="$HOME/.local/share/fex-rootfs/Ubuntu_24_04"
@@ -42,7 +44,7 @@ sudo apt-get update
 # libgtk2.0-0t64: steamui.so and vgui2_s.so load GTK 2 by name for the menus and the tray icon.
 # libnm0: steamclient.so's network state. libibus-1.0-5, libopenal1, libva2: linked by steamwebhelper,
 # libaudio/libmiles and the video paths. The pressure-vessel runtime and Proton bring their own /usr.
-sudo apt-get install -y ca-certificates curl libarchive-tools squashfs-tools xxhash \
+sudo apt-get install -y ca-certificates curl libarchive-tools squashfs-tools \
     libibus-1.0-5 libopenal1 libva2 libgtk2.0-0t64 libnm0 libnspr4 libnss3 libsdl2-2.0-0 lsof
 mkdir -p "$work"
 cd "$work"
@@ -53,7 +55,8 @@ if [ -d /usr/share/guestos/fex-mesa/usr/lib/i386-linux-gnu ] && [ -d /usr/share/
 else
     if [ ! -d "$rootfs/usr/lib/x86_64-linux-gnu" ] || [ ! -d "$rootfs/usr/lib/i386-linux-gnu" ]; then
         fetch "$FEX_URL" Ubuntu_24_04.sqsh
-        [ "$(xxhsum -H3 Ubuntu_24_04.sqsh | awk '{print $1}')" = "XXH3_$FEX_XXH3" ] || { echo "FEX image checksum mismatch: delete $work/Ubuntu_24_04.sqsh and retry" >&2; exit 1; }
+        printf '%s  %s\n' "$FEX_SHA256" Ubuntu_24_04.sqsh | sha256sum -c - >/dev/null ||
+            { echo "FEX image checksum mismatch: delete $work/Ubuntu_24_04.sqsh and retry" >&2; exit 1; }
         rm -rf "$rootfs.partial"
         mkdir -p "$(dirname "$rootfs")"
         unsquashfs -no-xattrs -d "$rootfs.partial" Ubuntu_24_04.sqsh >/dev/null
@@ -113,8 +116,8 @@ if [ "$proton" -eq 1 ]; then
     else
         if pgrep -x steam >/dev/null 2>&1; then echo "Exit Steam first (Steam → Exit), then run this again with --proton." >&2; exit 1; fi
         fetch "$PROTON_BASE/$PROTON_NAME.tar.gz" "$PROTON_NAME.tar.gz"
-        fetch "$PROTON_BASE/$PROTON_NAME.sha512sum" "$PROTON_NAME.sha512sum"
-        sha512sum -c "$PROTON_NAME.sha512sum"
+        printf '%s  %s\n' "$PROTON_SHA256" "$PROTON_NAME.tar.gz" | sha256sum -c - >/dev/null ||
+            { echo "DroidDeck-Proton checksum mismatch: delete $work/$PROTON_NAME.tar.gz and retry" >&2; exit 1; }
         mkdir -p "$tools"
         tar -xzf "$PROTON_NAME.tar.gz" -C "$tools"
         test -f "$tools/DroidDeck-Proton 11-14.2/compatibilitytool.vdf"
