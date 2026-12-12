@@ -871,7 +871,15 @@ void lorieHandleClipboardData(const char* data, size_t len, uint32_t mime) {
 
     lorieClearCache();
     lorieIncrReceiveFree();         /* the phone's copy replaces one that was still crossing */
-    cache.data = (char*) data;      /* the cache owns it now */
+    /* The bytes live inside the event block the caller frees: the cache keeps its own copy */
+    cache.data = malloc(len + 1);
+    if (!cache.data) {
+        log(ERROR, "clipboard: no memory for %zu bytes", len);
+        len = 0;
+    } else {
+        memcpy(cache.data, data, len);
+        cache.data[len] = 0;
+    }
     cache.len = len;
     cache.type = mime == LORIE_CLIPBOARD_PNG ? xaImagePng : xaUTF8_STRING;
 

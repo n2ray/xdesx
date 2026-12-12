@@ -554,6 +554,8 @@ void handleLorieEvents(int fd, __unused int ready, __unused void *ignored) {
                 // The event rides with its bytes to the server thread as one block, which the work proc frees
                 lorieEvent *copy = want <= (64u << 20) ? (lorieEvent*) calloc(1, sizeof(lorieEvent) + want + 1) : nullptr;
                 char *data = copy ? (char*) (copy + 1) : nullptr;
+                if (copy)
+                    memcpy(copy, &e, sizeof(e));    // the work proc reads the count and the type from it
                 while (data && got < want) {
                     ssize_t n = read(fd, data + got, want - got);
                     if (n < 0 && errno == EINTR) continue;
