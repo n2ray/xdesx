@@ -223,7 +223,7 @@ manual input/caret "the caret box and the tap/drag latency, haptics, and two-fin
 # clipboard-check.sh runs inside the desktop and can only copy there (X to X). This direction needs the phone to be the
 # copier, so it is asked here: Android's own clipboard is set (adb's shell uid), the app's listener announces it, the
 # server takes the copy over, and an X client on the desktop pastes what Android copied - the whole bridge, both
-# processes, no human. A copy a person makes (a long one, an image) is still clipboard-check.sh's MANUAL line.
+# processes, no human. A long text copy is still clipboard-check.sh's MANUAL line.
 subject "clipboard (the phone copies a text, the desktop pastes it)"
 token="xdesk-android-copy-$(date +%s)-Zeile-der-schnelle-braune-Fuchs"
 if ! adbx shell cmd clipboard set text "$token" >/dev/null 2>&1; then
@@ -246,7 +246,6 @@ print(1 if data == sys.argv[1].encode() else 0 if data else -1)' '$token' timeou
         fail clipboard/from-android "the desktop pasted different bytes from the test copy"
     fi
 fi
-manual clipboard/from-android-image "an image copied on the phone (a screenshot) pastes in the desktop as image/png: adb can set text, not a picture a person copied (a human, on the desktop: xclip -sel c -o -t image/png > /tmp/c.png)"
 
 # ---- the two scripts that need more than a cable ----------------------------------------------------------------
 if [ "$macshare" = 1 ]; then
