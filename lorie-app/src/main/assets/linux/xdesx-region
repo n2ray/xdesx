@@ -14,10 +14,10 @@ trap 'exit 1' HUP INT TERM
 target=$(realpath -m /etc/default/locale)
 if [ "$XDESK_SET_LANG" = true ]; then
     name=$(printf '%s' "$language" | sed 's/\.UTF-8/.utf8/')
-    if ! locale -a | grep -Fxiq -- "$name"; then
-        source=$(printf '%s' "$language" | sed 's/\.UTF-8//')
-        localedef -i "$source" -f UTF-8 "$language"
-    fi
+    # Listed in /etc/locale.gen and generated from it: an upgrade of the locales package regenerates only what is
+    # listed there, and a locale made with localedef alone was gone after the next one
+    grep -qx "$language UTF-8" /etc/locale.gen 2>/dev/null || printf '%s UTF-8\n' "$language" >>/etc/locale.gen
+    locale -a | grep -Fxiq -- "$name" || locale-gen >/dev/null
     if [ -f "$target" ]; then cp -p "$target" "$work/locale"; else install -m 644 /dev/null "$work/locale"; fi
     update-locale --locale-file "$work/locale" "LANG=$language" LC_ALL LC_MESSAGES LANGUAGE
 fi
