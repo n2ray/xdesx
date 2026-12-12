@@ -142,8 +142,8 @@ is a finding, not an assumption.
   need=N`, and the app reads it into its log (`xdesk-update: core N, this app needs N`; `cmd update` answers with
   `update exit= found= need=`). `linux/check/check-need.sh` fails a release whose `NEED` is ahead of the tree's
   `xdesk-core` (`--published` also checks the repository).
-- **Reset == fresh, home kept.** The page's reset is `reset(true)`: image re-unpacked, core reinstalled, `/home/xdesk`
-  untouched; `linux/check/install-check.sh --reset` compares the home and the package count before and after.
+- **Settings reset clears the home.** Reset and removal both require a manual backup beforehand.
+  The adb-only reset keeps the home. `linux/check/install-check.sh --reset` exercises only that recovery path.
 
 ## Reading it from adb
 

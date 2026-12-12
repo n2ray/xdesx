@@ -211,7 +211,7 @@ xdesx 在应用里跑一个 Ubuntu，它的「磁盘」是三个地方，三种�
 
 | 位置 | 是什么 | 什么时候会没 |
 |---|---|---|
-| `/home/xdesk`（`~`） | 手机上真正的 Linux 文件系统（f2fs）：软链接、硬链接、所有者、权限、`.git`、virtualenv、`node_modules`、Steam 库都能用。 | **重置**会保留；**全部删除**会先复制出来再删；卸载 xdesx 会删掉。 |
+| `/home/xdesk`（`~`） | 手机上真正的 Linux 文件系统（f2fs）：软链接、硬链接、所有者、权限、`.git`、virtualenv、`node_modules`、Steam 库都能用。 | 重置系统、删除 Ubuntu 或卸载 xdesx 都会清空主目录。 |
 | `/mnt/xdesx`（`~/xdesx`） | 安卓的共享文件夹 `Android/data/io.github.n2ray.xdesx/files/shared`，在安卓「文件」里显示为 **xdesx**。 | 卸载 xdesx 就没了。它**不是** Linux 文件系统：没有软链接、没有硬链接、没有所有者、没有扩展属性。 |
 | `/mnt/phone` | 手机自己的存储（`/storage/emulated/0`）。 | 什么都不会没。只有在 xdesx 拿到**所有文件访问权限**、并且是桌面或 SSH 会话时才出现。 |
 
@@ -220,7 +220,7 @@ xdesx 在应用里跑一个 Ubuntu，它的「磁盘」是三个地方，三种�
 - **工作放在 `~` 里。** 文档、`git clone`、`python3 -m venv`、`npm install`、Steam 库都放这儿；`/mnt/xdesx` 放不了它们（没有软硬链接，所有文件同一个所有者）。
 - **`/mnt/xdesx` 是桥，不是仓库。** 它是文件在安卓和 Ubuntu 之间来回的路：存那儿，用安卓「文件」打开；在安卓里分享进去，在 Ubuntu 里打开。重要的东西在 `~` 或手机上再留一份。
 - **`/mnt/phone` 就是手机本身**，也是唯一一个卸载也带不走的备份位置。
-- 设备页上的「**备份我的文件**」把 `/home/xdesk` 复制到手机存储的 `xdesk-backup-<日期>`；「全部删除」会先跑同一份复制。重置保留 home，不用备份。
+- **重置系统或删除 Ubuntu 前请自行备份。** 两项操作都不会自动备份。请先把重要文件复制到手机存储或其他设备并确认可以打开。卸载 xdesx 还会删除共享文件夹。
 - 空间：系统、`~`、`/tmp`、`/dev/shm`、下载的镜像和 `/mnt/xdesx` 都在手机同一个 `/data` 上。设备页显示系统占用，以及 `/` 和 `/mnt/xdesx` 的剩余空间；装系统前如果剩余空间不到镜像的三倍，会直接拒绝，而不是把手机塞满。`/dev/shm` 和 `/tmp` 每次会话启动都会清空。
 
 ## 网络：手机的网，和 xdesx 加的东西

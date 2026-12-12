@@ -191,17 +191,17 @@ xdesx runs Ubuntu inside the app, and its disks are three places with three diff
 
 | Where | What it is | Keeps |
 |---|---|---|
-| `/home/xdesk` (`~`) | A real Linux filesystem (f2fs) on the phone: symlinks, hard links, owners, modes, `.git`, virtualenvs, `node_modules`, Steam libraries. | A **reset** keeps it. **Remove everything** deletes it (after copying it out, below). Uninstalling xdesx deletes it. |
+| `/home/xdesk` (`~`) | A real Linux filesystem (f2fs) on the phone: symlinks, hard links, owners, modes, `.git`, virtualenvs, `node_modules`, Steam libraries. | Resetting or removing Ubuntu and uninstalling xdesx all delete this folder. |
 | `/mnt/xdesx` (`~/xdesx`) | Android's shared folder, `Android/data/io.github.n2ray.xdesx/files/shared`, also visible in Android's Files app as **xdesx**. | Uninstalling xdesx deletes it. It is **not** a Linux filesystem: no symlinks, no hard links, no owners, no extended attributes, and every file is `u0_a...:ext_data_rw`. |
 | `/mnt/phone` | The phone's own storage (`/storage/emulated/0`), read and written as it is. | Everything. It appears only when xdesx has **All files access** (Android 11 and later: Settings › Apps › xdesx › Permissions), and only in a desktop or SSH session. |
 
 Rules that follow from that table:
 
-- **Work in `~`.** A document opened from `~`, saved from LibreOffice, and reopened tomorrow is safe across resets. `git clone`, `python3 -m venv`, `npm install` and a Steam library belong there too: `/mnt/xdesx` cannot hold them (no symlinks or hard links, and every file has the same owner), which is why they were never meant to live there.
+- **Work in `~`.** `git clone`, `python3 -m venv`, `npm install` and a Steam library belong there too: `/mnt/xdesx` cannot hold them (no symlinks or hard links, and every file has the same owner), which is why they were never meant to live there.
 - **`/mnt/xdesx` is the bridge, not the archive.** It is how a file gets from Android (Files, Gmail, a download) into Ubuntu and back: save there, open it in Android's Files; share from Android into it, open it in Ubuntu. Keep copies of what matters in `~` or on the phone.
 - **`/mnt/phone` is the phone itself.** It is the right place for photos and downloads the phone already has, and the only place a backup can go that an uninstall cannot take with it.
 - Hard links and symlinks in `~` are real: `ln a b` gives two names for one inode (`st_nlink` 2), `mv` and `rsync -H` keep them, and no `.l2s` bookkeeping is visible. On the shared folder both fail, by design, with `EPERM`.
-- **Back up before you remove.** **Back up my files** on the device page copies `/home/xdesk` to `xdesk-backup-<date>` on the phone's storage (`/storage/emulated/0`, or the shared folder when the app may not write there), and **Remove everything** runs the same copy first. A reset keeps the home and needs no backup.
+- **Back up before resetting or removing Ubuntu.** Neither action makes a backup. Copy important files to phone storage or another device and verify them first. Uninstalling xdesx also deletes the shared folder.
 
 ### Space
 

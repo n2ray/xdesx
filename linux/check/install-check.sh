@@ -9,7 +9,7 @@
 #   linux/check/install-check.sh --resume          # clear the image, start a download, kill the app, relaunch, resume
 #   linux/check/install-check.sh --update          # xdesk-update twice: the second says up-to-date and changes nothing
 #   linux/check/install-check.sh --interrupt       # kill the app mid-update: dpkg must be clean at the next start
-#   linux/check/install-check.sh --reset           # reset == a fresh install, with /home/xdesk kept
+#   linux/check/install-check.sh --reset           # adb recovery only, keeps /home/xdesk
 #   linux/check/install-check.sh --offline         # with no network: a distinct refusal; online it then completes
 #
 # Everything but the three read-only items changes the phone: --fresh deletes the installed system and the home
@@ -330,7 +330,7 @@ fi
 # ---- 7) a reset is a fresh install, home kept -----------------------------------------------------------------
 if [ "$reset" = 1 ]; then
     echo
-    echo "7) reset == fresh, /home/xdesk kept"
+    echo "7) adb recovery keeps /home/xdesk (Settings reset deletes it)"
     s=$(status)
     home0=$(f "$s" home); pkgs0=$(f "$s" pkgs)
     cmd stop; sleep 4
@@ -350,7 +350,7 @@ if [ "$reset" = 1 ]; then
     else
         s=$(status)
         pass "7) reset finished: $(f "$s" pkgs) packages, xdesk-core $(f "$s" core), driver $(f "$s" gpu)"
-        [ "$(f "$s" dpkg_bad)" = 0 ] && pass "7) dpkg is clean after the reset"
+        [ "$(f "$s" dpkg_bad)" = 0 ] && pass "7) dpkg is clean after the reset" || fail "7) dpkg not confirmed clean after reset"
         if [ "$(f "$s" home)" = "$home0" ]; then
             pass "7) /home/xdesk is the same as before ($home0 entries)"
         else

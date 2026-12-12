@@ -42,8 +42,7 @@ import java.util.zip.GZIPInputStream;
  * the system's one session, on the X server the app itself draws with (:19, XdesxRuntime); this class owns that system:
  * the rootfs, the home, the session's processes, the install, SSH and the accounting the checks read.
  *
- * Layout under files/linux: rootfs (the system, replaced by a reset), home (the user xdesk's /home/xdesk, kept by a reset
- * unless everything is removed), cache (the downloaded image, so a reset needs no network), *.log.
+ * Layout under files/linux: rootfs (the system, replaced by a reset), home (the user xdesk's /home/xdesk, cleared by a Settings reset), cache (the downloaded image, so a reset needs no network), *.log.
  */
 final class BuiltinLinux {
     private static final String TAG = "BuiltinLinux";
@@ -388,12 +387,16 @@ final class BuiltinLinux {
         // Burrow's path-cache generation word lives beside the rootfs: a new rootfs starts from no cached paths
         new File(rootfs.getPath() + ".burrow-paths").delete();
         if (!tmp.renameTo(rootfs)) throw new IOException("rename " + tmp);
-        if (!keepHome) rm(home);
+        if (!keepHome) {
+            rm(home);
+            if (home.exists() || isLink(home)) throw new IOException("clear " + home);
+        }
         if (!home.isDirectory()) {
-            home.mkdirs();
+            if (!home.mkdirs()) throw new IOException("mkdir " + home);
             // The system's /etc/skel (.bashrc, .profile) is where the user xdesk's new home starts from
             File skel = new File(rootfs, "etc/skel");
-            run(null, "/system/bin/cp", "-a", (skel.isDirectory() ? skel : new File(rootfs, "root")).getPath() + "/.", home.getPath());
+            if (run(null, "/system/bin/cp", "-a", (skel.isDirectory() ? skel : new File(rootfs, "root")).getPath() + "/.",
+                    home.getPath()) != 0) throw new IOException("initialize " + home);
         }
         return true;
     }
@@ -571,17 +574,15 @@ final class BuiltinLinux {
             try {
                 stopNow();
                 disableSshForMaintenance();
-                // The home goes with the rest: copied out first, to the one place an uninstall cannot take with it.
-                File backup = backupHome();
-                if (backup != null) appendLog("home copied to " + backup + " before removing");
                 rm(base);
+                if (base.exists() || isLink(base)) throw new IOException("remove " + base);
                 rm(new File(c.getFilesDir(), "xd/linux-tmp")); // the guest's /tmp lives with the desktop
                 File ext = c.getExternalFilesDir(null);
-                if (ext != null) new File(ext, IMAGE).delete();
+                if (ext != null) java.nio.file.Files.deleteIfExists(new File(ext, IMAGE).toPath());
             } catch (Throwable t) {
                 fail(c.getString(R.string.xd_bl_remove_failed), t);
             }
-            end(State.NOT_INSTALLED);
+            end(installed() ? State.STOPPED : State.NOT_INSTALLED);
         }, "builtin-linux-remove").start();
     }
 
@@ -711,43 +712,6 @@ final class BuiltinLinux {
         } catch (RuntimeException e) {
             return -1;
         }
-    }
-
-    /** Where a copy of the home goes: the phone's own storage, which an uninstall leaves; else the shared folder. */
-    private File backupRoot() {
-        List<File> roots = new ArrayList<>();
-        roots.add(new File("/storage/emulated/0"));
-        File shared = XdesxFiles.sharedRoot(c);
-        if (shared != null) roots.add(shared);
-        for (File dir : roots) {
-            if (dir == null || !dir.isDirectory()) continue;
-            File probe = new File(dir, ".xdesk-write-test");
-            try {
-                if (probe.createNewFile()) {
-                    probe.delete();
-                    return dir;
-                }
-            } catch (IOException ignored) {
-                // not this one
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Copies /home/xdesk out of the app's storage: a reset keeps it, but a removal or an uninstall of the app takes
-     * it (Android/data and the shared folder go with the app). One tap in the panel, and "Remove everything" runs
-     * it first. Where it went, or null.
-     */
-    File backupHome() {
-        File root = backupRoot();
-        if (root == null || !home.isDirectory()) return null;
-        String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmm", Locale.ROOT).format(new java.util.Date());
-        File dest = new File(root, "xdesk-backup-" + stamp);
-        if (!dest.isDirectory() && !dest.mkdirs()) return null;
-        run(null, "/system/bin/cp", "-a", home.getPath() + "/.", dest.getPath());
-        appendLog("home copied to " + dest);
-        return dest;
     }
 
     /** @bytes as the panel shows it: GB with one decimal, MB below. */
