@@ -477,14 +477,17 @@ public final class ScreenShareSession {
         if (c == null) return;
         AvcReceiver r = receiver;
         if (r != null && r.wantKeyframe && (flags & 1) == 0) return;
-        long arrived=traceFrames ? System.nanoTime() : 0;
-        // Wait on the packet consumer. The UDP reader keeps its bounded compressed queue.
+        DirectSession d = direct;
+        if (d == null) return;
+        long arrived = System.nanoTime();
+        // Recheck even for the picture already waiting when the user starts dragging.
         while (!closed && !pictureHidden && codec == c) {
-            long wait = dueNs - System.nanoTime();
+            long wait = d.clock.videoDeadline(ns, dueNs) - System.nanoTime();
             if (wait <= 0) break;
             java.util.concurrent.locks.LockSupport.parkNanos(Math.min(wait, 10000000L));
         }
-        if (closed || pictureHidden || codec != c) return;
+        if (closed || pictureHidden || codec != c || direct != d) return;
+        d.clock.lastVideoWaitMs = (System.nanoTime() - arrived) / 1_000_000L;
         if (hevc && "hevc-no-output".equals(test)) return;  // test: the decoder gets nothing, so shows nothing
         try {
             int idx = c.dequeueInputBuffer(20000);
@@ -506,8 +509,9 @@ public final class ScreenShareSession {
             buf.put(data, 0, size);
             long queue=traceFrames ? System.nanoTime() : 0;
             c.queueInputBuffer(idx, 0, size, ns / 1000, flags);
+            long queued=System.nanoTime();
+            d.clock.lastSubmitAgeMs = (queued - ns) / 1_000_000L;
             if (traceFrames) {
-                long queued=System.nanoTime();
                 Log.d(TRACE_TAG,"in id="+System.identityHashCode(c)+" pts="+(ns/1000)+
                     " arrived="+arrived+" due="+dueNs+" queue="+queue+" queued="+queued);
             }
@@ -614,6 +618,8 @@ public final class ScreenShareSession {
     public void pointer(int mask, int x, int y) {
         if (asleep) { if (mask != 0) ui.post(this::wake); return; }  // the waking click is not the Mac's
         if (mask != 0) inputSent();
+        DirectSession current = direct;
+        if (current != null) current.clock.pointer(mask, x, y, System.nanoTime());
         send(d -> d.pointer(mask, x, y));
     }
 

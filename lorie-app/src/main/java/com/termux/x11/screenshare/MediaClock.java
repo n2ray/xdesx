@@ -82,7 +82,29 @@ final class MediaClock {
 
     final Mapping audio = new Mapping(), video = new Mapping();
     private long audioNtp, speakerNs, observedNs;
-    volatile long lastVideoWaitMs;
+    volatile long lastVideoWaitMs, lastSubmitAgeMs;
+    private boolean pressed;
+    private int pointerX, pointerY;
+    private volatile long lastDragNs;
+    private static final long DRAG_GRACE_NS = 200_000_000L;
+
+    synchronized void pointer(int mask, int x, int y, long now) {
+        boolean down = (mask & 1) != 0;
+        if (down && pressed && (x != pointerX || y != pointerY)) lastDragNs = now;
+        pressed = down;
+        pointerX = x;
+        pointerY = y;
+    }
+
+    // Audio may be buffered hundreds of ms ahead. During a drag, let the decoder
+    // catch up without skipping reference frames. Grow the sync budget by 1 ms
+    // per 5 ms of new video after motion stops instead of freezing for the whole lead.
+    long videoDeadline(long firstPacketNs, long dueNs) {
+        long drag = lastDragNs;
+        if (drag == 0) return dueNs;
+        long elapsed = firstPacketNs - drag - DRAG_GRACE_NS;
+        return Math.min(dueNs, firstPacketNs + Math.max(0, elapsed / 5));
+    }
 
     synchronized void played(int ssrc, int stamp, long presentationNs) {
         audioNtp = audio.time(ssrc, stamp, 48000);
@@ -94,8 +116,6 @@ final class MediaClock {
         long imageNtp = video.time(ssrc, stamp, 0);
         if (audioNtp == 0 || imageNtp == 0 || now - observedNs > 1_000_000_000L) return now;
         long delta = (long)((imageNtp - audioNtp) * (1e9 * 0x1.0p-32));
-        long target = Math.max(now, Math.min(now + 500_000_000L, speakerNs + delta));
-        lastVideoWaitMs = (target - now) / 1000000;
-        return target;
+        return Math.max(now, Math.min(now + 500_000_000L, speakerNs + delta));
     }
 }

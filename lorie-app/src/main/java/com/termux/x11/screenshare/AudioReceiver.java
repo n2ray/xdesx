@@ -252,7 +252,7 @@ final class AudioReceiver {
                 if (now >= nextReport) {
                     Log.i(TAG,"au="+frames+" pcmFrames="+written/4+" lost="+lost+" late="+late
                             +" audioHz="+clock.audio.rateHz()+" videoHz="+clock.video.rateHz()+" videoWaitMs="+clock.lastVideoWaitMs
-                            +" underruns="+track.getUnderrunCount()+" playHead="+Integer.toUnsignedLong(track.getPlaybackHeadPosition()));
+                            +" rtpToSubmitMs="+clock.lastSubmitAgeMs+" underruns="+track.getUnderrunCount()+" playHead="+Integer.toUnsignedLong(track.getPlaybackHeadPosition()));
                     nextReport = now + 10000;
                 }
             }
