@@ -47,8 +47,8 @@ not dumpable), so the loaders are what is asked for, by the command line the app
 (`lorie-app/src/test/lifecycle`) replays the tables a phone actually had.
 
 **The desktop is its shell and its X server both.** The app's desktop is one `sh session.sh` (XdesxRuntime's) and the
-`xdesk-x11` X server that shell started: `BuiltinLinux.running()` is `SessionProcesses.desktop(table, "…/xd/session.sh",
-"xdesk-x11")`, and `state=RUNNING` means exactly that — an X server alone is a screen with nothing on it, black but for
+`xdesx-x11` X server that shell started: `BuiltinLinux.running()` is `SessionProcesses.desktop(table, "…/xd/session.sh",
+"xdesx-x11")`, and `state=RUNNING` means exactly that — an X server alone is a screen with nothing on it, black but for
 the pointer, which is what beta.48 left on the phone while the app said RUNNING. `desktop=1` adds the panel below that
 shell: a desktop that says it runs and draws nothing is the same black screen. `XdesxRuntime` watches both halves once a
 second; when either ends by itself it ends the other, writes `the desktop's session ended: ending the rest of it` to
