@@ -14,6 +14,7 @@ public final class FrameAssemblyCheck {
     public static void main(String[] args) throws Exception {
         avc();
         hevc();
+        brokenAvc();
     }
 
     private static void avc() throws Exception {
@@ -36,6 +37,40 @@ public final class FrameAssemblyCheck {
         if (out.size() != 2 || receiver.lost != 1) throw new AssertionError("H.264 missing-fragment handling");
         for (int i = 0; i < 2; i++)
             if (!Arrays.equals(expected[i], out.get(i))) throw new AssertionError("H.264 Annex B " + i);
+    }
+
+    private static void brokenAvc() throws Exception {
+        AvcReceiver r = new AvcReceiver(new byte[46], new MediaClock());
+        List<Integer> flags = new ArrayList<>();
+        AvcReceiver.Sink sink = (data, size, ns, f, due) -> flags.add(f);
+        // An IDR without the parameter sets cannot start a decoder.
+        r.wantKeyframe = true;
+        r.parts.put(0L, new byte[]{101,1});
+        r.flush(sink);
+        if (!r.wantKeyframe || r.idrs != 0) throw new AssertionError("IDR without SPS/PPS");
+        r.sps = new byte[]{103,11};
+        r.pps = new byte[]{104,22};
+        r.parts.put(1L, new byte[]{124,(byte)133,1});
+        r.parts.put(2L, new byte[]{(byte)128,0,0,0,0,0,0,0,97,118,99,49});
+        r.parts.put(3L, new byte[]{124,69,2});
+        r.flush(sink);
+        if (!flags.equals(Arrays.asList(1)) || r.meta!=1) throw new AssertionError("AVC metadata between fragments");
+        for (byte[] broken : new byte[][] {
+                {124,(byte)133,1},  // first fragment, no end before timestamp changes
+                {124,69,2},        // last fragment, no start
+                {24,0,2,101,1,0,4,65} // aggregation cut inside the second unit
+        }) {
+            r.parts.put(1L, new byte[]{101,1});
+            r.flush(sink);
+            if (r.wantKeyframe) throw new AssertionError("valid IDR");
+            flags.clear();
+            r.parts.put(2L, new byte[]{101,2});
+            r.parts.put(3L, broken);
+            r.flush(sink);
+            r.parts.put(4L, new byte[]{65,3});
+            r.flush(sink);
+            if (!r.wantKeyframe || !flags.isEmpty()) throw new AssertionError("partial AVC picture");
+        }
     }
 
     private static void hevc() throws Exception {

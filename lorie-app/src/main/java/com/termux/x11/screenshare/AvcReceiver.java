@@ -234,29 +234,25 @@ final class AvcReceiver {
             }
             return;
         }
-        List<byte[]> units=new ArrayList<>();ByteArrayOutputStream fu=null;
-        for(byte[] p:parts.values()){
-            if(p.length==0)continue;
-            if((p[0]&128)!=0 && p.length>=12 && ByteBuffer.wrap(p).getInt(8)==0x61766331){meta++;parameters(p);continue;}
-            int t=p[0]&31;
-            if(t==24){
-                ByteBuffer v=ByteBuffer.wrap(p);v.get();
-                while(v.remaining()>=2){int n=word(v);if(n==0||n>v.remaining())break;units.add(bytes(v,n));}
-            }else if(t==28&&p.length>=2){
-                if((p[1]&128)!=0){fu=new ByteArrayOutputStream();fu.write((p[0]&224)|(p[1]&31));}
-                if(fu!=null){fu.write(p,2,p.length-2);if((p[1]&64)!=0){units.add(fu.toByteArray());fu=null;}}
-            }else if(t>0&&t<24)units.add(p);
-        }
+        List<byte[]> units=new ArrayList<>();
+        boolean complete=avcUnits(units);
         parts.clear();
+        if (!complete) { lost++; wantKeyframe=true; return; }
         ByteArrayOutputStream pic=new ByteArrayOutputStream();
         boolean idr=false;
         for(byte[] u:units){
             int t=u[0]&31;
             if(t==7){sps=u;continue;}if(t==8){pps=u;continue;}
-            if(t==5){keyframeReceived();idr=true;idrs++;wantKeyframe=false;}
+            if(t==5)idr=true;
             pic.write(b(0,0,0,1));pic.write(u);
         }
-        if(pic.size()>0 && sps!=null && pps!=null && (frames>0||idr)){
+        if (idr) {
+            if (sps==null || pps==null) { wantKeyframe=true; return; }
+            keyframeReceived();
+            idrs++;
+            wantKeyframe=false;
+        }
+        if(pic.size()>0 && !wantKeyframe && sps!=null && pps!=null && (frames>0||idr)){
             byte[] data=pic.toByteArray();
             if (idr && Log.isLoggable("XdesxFrame",Log.DEBUG) && !Arrays.equals(sps,loggedSps)) {
                 loggedSps=sps.clone();
@@ -266,6 +262,51 @@ final class AvcReceiver {
             sink.frame(data,data.length,firstNs,idr?1:0,clock.presentAt(mediaSsrc,(int)stamp,System.nanoTime()));frames++;epochFrames++;
         }
     }
+
+    // A timestamp boundary can cut a picture short without a hole in the sequence numbers.
+    // Validate the entire access unit before treating any slice as a recovery point.
+    private boolean avcUnits(List<byte[]> units) throws IOException {
+        ByteArrayOutputStream fu=null;
+        int fuType=0;
+        for (byte[] p:parts.values()) {
+            if (p.length==0) return false;
+            int t=p[0]&31;
+            if ((p[0]&128)!=0 && p.length>=12 && ByteBuffer.wrap(p).getInt(8)==0x61766331) {
+                meta++;
+                parameters(p);
+                continue;
+            }
+            if (fu!=null && t!=28) return false;
+            if (t==24) {
+                ByteBuffer v=ByteBuffer.wrap(p);
+                v.get();
+                if (!v.hasRemaining()) return false;
+                while (v.hasRemaining()) {
+                    if (v.remaining()<2) return false;
+                    int n=word(v);
+                    if (n==0 || n>v.remaining()) return false;
+                    units.add(bytes(v,n));
+                }
+            } else if (t==28) {
+                if (p.length<3) return false;
+                int type=p[1]&31;
+                if ((p[1]&128)!=0) {
+                    if (fu!=null) return false;
+                    fu=new ByteArrayOutputStream();
+                    fuType=type;
+                    fu.write((p[0]&224)|type);
+                }
+                if (fu==null || type!=fuType) return false;
+                fu.write(p,2,p.length-2);
+                if ((p[1]&64)!=0) {
+                    units.add(fu.toByteArray());
+                    fu=null;
+                }
+            } else if (t>0 && t<24) units.add(p);
+        }
+        return fu==null;
+    }
+
     static final class Incoming {
         final byte[] data; final long time;
         Incoming(byte[] data,long time){this.data=data;this.time=time;}
