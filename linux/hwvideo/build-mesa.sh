@@ -145,7 +145,7 @@ out=$1
 # The upstream build this is, and this build's own name (what xdesk-gpu's MESA_ID/MESA_URL name)
 SOURCE=b84f02a4514983ea9b2d96971cde72720c377320
 RELEASE=27.0.0-devel-20261025-r2
-REVISION=xdesk23
+REVISION=xdesk24
 name=mesa-for-android-container_${RELEASE}-${REVISION}_ubuntu_resolute_arm64
 patches="zink-window-blits zink-cubemap-cfg zink-cube-sampler-bind
          zink-dmabuf-semaphore-guard zink-timestamp-without-the-gpu zink-kms-handle-without-prime
@@ -157,7 +157,7 @@ patches="zink-window-blits zink-cubemap-cfg zink-cube-sampler-bind
          va-bridge-ahb-rgb va-bridge-ahb-nv12 va-bridge-derive-image va-bridge-nv12-single-write
          va-bridge-defaults va-bridge-never-withhold va-bridge-av1-rebuild
          va-bridge-av1-rebuild-fix va-bridge-av1-refresh-and-motion va-bridge-av1-shown-refresh
-         va-bridge-av1-obu-passthrough va-bridge-av1-hidden-output"
+         va-bridge-av1-obu-passthrough va-bridge-av1-hidden-output va-bridge-ahb-lifetime"
 
 export DEBIAN_FRONTEND=noninteractive
 # lfdevs' build job installs exactly this and nothing else: the dependencies of Ubuntu's own mesa, git, ccache,

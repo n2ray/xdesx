@@ -1,0 +1,130 @@
+diff --git a/src/gallium/frontends/va/tva_bridge.c b/src/gallium/frontends/va/tva_bridge.c
+index 51f2864..03c6f0d 100644
+--- a/src/gallium/frontends/va/tva_bridge.c
++++ b/src/gallium/frontends/va/tva_bridge.c
+@@ -1373,7 +1373,7 @@ struct tva_ahb_vb {
+     void (*chain_destroy)(struct pipe_video_buffer *);
+     void *ahb[2];
+ };
+-#define TVA_AHB_VB_MAX 64
++#define TVA_AHB_VB_MAX 256
+ static struct tva_ahb_vb tva_ahb_vbs[TVA_AHB_VB_MAX];
+ static simple_mtx_t tva_ahb_vbs_lock = SIMPLE_MTX_INITIALIZER;
+
+@@ -1512,8 +1512,11 @@ tva_create_ahb_rgb_buffer(struct pipe_context *context, const struct pipe_video_
+     desc.stride[0] = stride;
+     desc.offset[0] = 0;
+     desc.pixel_stride[0] = 4;
+-    if (xdesk_ahb_register(handle->data[0], &desc, ahb) != 0)
+-        fprintf(stderr, "tva: the fd -> AHardwareBuffer table is full: this frame will not be importable\n");
++    if (xdesk_ahb_register(handle->data[0], &desc, ahb) != 0) {
++        pipe_resource_reference(&resources[0], NULL);
++        api->release(ahb);
++        return NULL;
++    }
+
+     /* The contract the consumer relies on: the fd the client gets back is the AHardwareBuffer's own dma-buf, because
+      * that identity is the key the table is read by.  Compared as (st_dev, st_ino) - the table's own key - and not
+@@ -1530,7 +1533,13 @@ tva_create_ahb_rgb_buffer(struct pipe_context *context, const struct pipe_video_
+         if (fstat(handle->data[0], &ahb_stat) != 0 || fstat(check.handle, &exported_stat) != 0 ||
+             ahb_stat.st_dev != exported_stat.st_dev || ahb_stat.st_ino != exported_stat.st_ino) {
+             static bool said;
+-            xdesk_ahb_register(check.handle, &desc, ahb);
++            if (xdesk_ahb_register(check.handle, &desc, ahb) != 0) {
++                close(check.handle);
++                xdesk_ahb_forget(ahb);
++                pipe_resource_reference(&resources[0], NULL);
++                api->release(ahb);
++                return NULL;
++            }
+             if (!said) {
+                 said = true;
+                 fprintf(stderr, "tva: the resource's dma-buf is not the AHardwareBuffer's fd for this AHB "
+@@ -1542,6 +1551,7 @@ tva_create_ahb_rgb_buffer(struct pipe_context *context, const struct pipe_video_
+
+     struct pipe_video_buffer *buffer = vl_video_buffer_create_ex2(context, &bridge_templ, resources);
+     if (!buffer) {
++        pipe_resource_reference(&resources[0], NULL);
+         xdesk_ahb_forget(ahb);
+         api->release(ahb);
+         return NULL;
+@@ -1561,14 +1571,10 @@ tva_create_ahb_rgb_buffer(struct pipe_context *context, const struct pipe_video_
+     }
+     simple_mtx_unlock(&tva_ahb_vbs_lock);
+     if (!owned) {
+-        /* 64 live AHB surfaces is far past what a decoder holds; if it ever happens, the buffer is still correct and
+-         * only its AHardwareBuffer is never released - said once rather than leaked silently. */
+-        static bool said;
+-        if (!said) {
+-            said = true;
+-            fprintf(stderr, "tva: no free slot for this AHardwareBuffer (TVA_AHB_VB_MAX=%d): it is not released "
+-                    "when its surface goes\n", TVA_AHB_VB_MAX);
+-        }
++        buffer->destroy(buffer);
++        xdesk_ahb_forget(ahb);
++        api->release(ahb);
++        return NULL;
+     }
+
+     if (tva_dbg())
+@@ -1707,7 +1713,11 @@ tva_ahb_plane_create(struct pipe_screen *screen, struct tva_ahb_plane *plane, ui
+         if (fstat(handle->data[0], &ahb_stat) != 0 || fstat(check.handle, &exported_stat) != 0 ||
+             ahb_stat.st_dev != exported_stat.st_dev || ahb_stat.st_ino != exported_stat.st_ino) {
+             static bool said;
+-            xdesk_ahb_register(check.handle, &plane->desc, plane->ahb);
++            if (xdesk_ahb_register(check.handle, &plane->desc, plane->ahb) != 0) {
++                close(check.handle);
++                *why = "cannot register exported plane";
++                return false;
++            }
+             if (!said) {
+                 said = true;
+                 fprintf(stderr, "tva: an NV12 plane's resource is not the AHardwareBuffer's own dma-buf (dev/ino "
+@@ -1787,12 +1797,11 @@ tva_create_ahb_nv12_buffer(struct pipe_context *context, const struct pipe_video
+     }
+     simple_mtx_unlock(&tva_ahb_vbs_lock);
+     if (!owned) {
+-        static bool said;
+-        if (!said) {
+-            said = true;
+-            fprintf(stderr, "tva: no free slot for this NV12 surface's AHardwareBuffers (TVA_AHB_VB_MAX=%d): they "
+-                    "are not released when its surface goes\n", TVA_AHB_VB_MAX);
+-        }
++        /* create_ex2 transferred both resources to buffer. Only the AHBs remain ours. */
++        buffer->destroy(buffer);
++        resources[0] = resources[1] = NULL;
++        why = "no free video buffer owner";
++        goto fail;
+     }
+
+     if (tva_dbg())
+diff --git a/src/util/xdesk_ahb.c b/src/util/xdesk_ahb.c
+index 1c8578f..8137684 100644
+--- a/src/util/xdesk_ahb.c
++++ b/src/util/xdesk_ahb.c
+@@ -30,7 +30,8 @@
+ #include "util/simple_mtx.h"
+ #include "util/xdesk_ahb.h"
+
+-#define MAX_ENTRIES 64
++/* Several concurrent decoders can share one process. Keep a hard bound and fail cleanly. */
++#define MAX_ENTRIES 256
+
+ struct entry {
+    bool used;
+@@ -395,14 +396,7 @@ xdesk_ahb_register(int fd, const struct xdesk_ahb_desc *desc, void *ahb)
+          break;
+       }
+    }
+-   /* One fd of a handle that is already registered under another fd: nothing new to say. */
+-   if (slot < 0) {
+-      for (int i = 0; i < MAX_ENTRIES; i++)
+-         if (entries[i].used && entries[i].ahb == ahb) {
+-            slot = i;
+-            break;
+-         }
+-   }
++   /* Distinct exported inodes need separate keys. forget() clears all keys for an AHB. */
+    if (slot < 0)
+       slot = free_slot;
+    if (slot < 0) {
