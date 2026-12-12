@@ -7,6 +7,7 @@ import java.nio.ByteBuffer;
 import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.crypto.*;
 import javax.crypto.spec.*;
 import static com.termux.x11.screenshare.DirectSession.*;
@@ -34,7 +35,8 @@ final class AvcReceiver {
     volatile HevcPicture hevc;
     /** The last packet's index, to see a packet missing between pictures too (-1: none yet). */
     private long lastIndex = -1;
-    int gaps, reordered, decoderDrops;
+    private volatile AtomicInteger queueDrops;
+    volatile int gaps, reordered, decoderDrops;
     private volatile int epoch, wirePackets, verifiedPackets;
     private volatile boolean keySeen;
     /** Since the media configuration: octets of RTP, when the first arrived, and what SRTP refused. For DETACH. */
@@ -50,14 +52,17 @@ final class AvcReceiver {
     }
 
     /**
-     * What this stream got since the last media configuration, for the DETACH line: the packets the Mac sent, how many
+     * What this stream got since the last media configuration, for the DETACH line: the packets received, how many
      * of them authenticated, how many it refused, how much they were, when the first one came (ms after the
      * configuration went out) and how many pictures came out of them.
      */
     String received() {
+        AtomicInteger drops = queueDrops;
         return "rtp=" + wirePackets + " ok=" + verifiedPackets + " rejected=" + rejected + " bytes=" + bytes
                 + " first=" + (firstPacketNs == 0 ? "-" : (firstPacketNs - sentAtNs) / 1000000 + "ms")
-                + " frames=" + epochFrames + " keyframe=" + keySeen;
+                + " frames=" + epochFrames + " keyframe=" + keySeen
+                + " | connection gaps=" + gaps + " reordered=" + reordered
+                + " queue_drops=" + (drops == null ? 0 : drops.get()) + " decoder_drops=" + decoderDrops;
     }
 
     /**
@@ -66,7 +71,7 @@ final class AvcReceiver {
      * arrived and nothing authenticated (the key, or packets of another stream), or RTP that never assembled.
      */
     String noPicture() {
-        if (wirePackets == 0) return "the Mac sent no media for this offer (not one RTP packet on the video port)";
+        if (wirePackets == 0) return "no video RTP arrived for this offer";
         if (verifiedPackets == 0) return rejected > 0
                 ? "every RTP packet failed SRTP authentication"
                 : "RTP arrived, none of it this stream's (another SSRC)";
@@ -354,16 +359,17 @@ final class AvcReceiver {
         final ArrayBlockingQueue<Incoming> packets=new ArrayBlockingQueue<>(4096);
         final MacMediaPort port;
         volatile boolean closed;
-        volatile int overflows;
+        final AtomicInteger overflows = new AtomicInteger();
         Reader(MacMediaPort port){
             this.port=port;
             port.receiver=(buffer,length,time)->{
-                if(length>=22 && !packets.offer(new Incoming(Arrays.copyOf(buffer,length),time)))overflows++;
+                if(length>=22 && !packets.offer(new Incoming(Arrays.copyOf(buffer,length),time)))overflows.incrementAndGet();
             };
         }
         public void close(){closed=true;port.receiver=null;}
     }
     void run(Reader reader,int seconds,Sink sink)throws Exception{
+        queueDrops=reader.overflows;
         long end=System.nanoTime()+15_000_000_000L;
         boolean started=false;
         while(!reader.closed && reader.port.available() && (suspended || System.nanoTime()<end)){
@@ -380,6 +386,6 @@ final class AvcReceiver {
         if(!parts.isEmpty())flush(sink);
         Log.i("XdesxScreenShare","DIRECT access_units="+frames+" accepted="+accepted+" incomplete="+lost+" unauthenticated="+stream.rejected
                 +" decoder_drops="+decoderDrops+" queue_drops="+reader.overflows+" descriptions="+meta+" sps="+(sps!=null)+" pps="+(pps!=null)+" idrs="+idrs+" firs="+firs+" gaps="+gaps+" reordered="+reordered);
-        if(frames==0)throw new IOException("no decodable direct AVC frames");
+        if(frames==0)throw new IOException("no decodable " + (hevc==null?"H.264":"HEVC") + " frames: " + noPicture());
     }
 }

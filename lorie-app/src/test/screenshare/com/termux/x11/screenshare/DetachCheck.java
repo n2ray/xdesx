@@ -22,13 +22,16 @@ public final class DetachCheck {
         byte[] payload = new byte[100];
         AvcReceiver.Sink sink = (data, size, ns, flags, due) -> { };
 
-        // Nothing arrived at all: the Mac sent no media, which is what beta.43 looked like
+        // Nothing arrived at all: as in beta.43
         AvcReceiver silent = new AvcReceiver(key, new MediaClock());
         expect(silent.received(), "rtp=0");
+        expect(silent.received(), "connection gaps=0 reordered=0 queue_drops=0 decoder_drops=0");
+        silent.decoderDropped();
+        expect(silent.received(), "decoder_drops=1");
         expect(silent.received(), "bytes=0");
         expect(silent.received(), "first=-");
         expect(silent.received(), "frames=0");
-        expect(silent.noPicture(), "the Mac sent no media");
+        expect(silent.noPicture(), "no video RTP arrived");
 
         // One packet under another key: it arrived, it did not authenticate
         AvcReceiver refused = new AvcReceiver(key, new MediaClock());
