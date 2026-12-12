@@ -3,7 +3,7 @@
 **负责人确认继续按 RC 迭代，1.0 没有时间压力。建议评审合入后构建 rc.8。** 优先验证验收工具的设备选择、首装失败重试和剪贴板并发。已获授权在 rc.7 真机测试 GPU，未安装软件、写游戏目录、改密钥、推送、触发 CI 或发布。负责人已明确跨端图片不列入 1.0。
 
 - 工作区 /Volumes/T2/Projects/xdesx-wt/audit-rc7，分支 `audit/rc7`，基线 `eb1273d9a614d6d871475505959d085906f0118a`。
-- 最后一个代码提交 `5398756aca5f0836b07c84c5a674d2ab887a24ad`。其后仅提交本文件。含文档的交接 SHA 用 `git rev-parse audit/rc7` 读取，文档不能嵌入自身提交哈希。评审用 `git log --reverse --oneline eb1273d9..audit/rc7`。
+- 最后一个代码提交 `2b1f2e4341343abfea998651ea36ad4f1138cd6b`。其后仅提交本文件。含文档的交接 SHA 用 `git rev-parse audit/rc7` 读取，文档不能嵌入自身提交哈希。评审用 `git log --reverse --oneline eb1273d9..audit/rc7`。
 - 表中每行对应一个修复提交，另有实验和范围调整各一项，列于表后。位置均基于 eb1273d9。A 为 `lorie-app/src/main/assets/linux`，J 为 `lorie-app/src/main/java/com/termux/x11`，C 为 `lorie/src/main/cpp/lorie`，V 为 `lorie/src/main/java/com/termux/x11`，T 为 `linux/check`。置信度指代码路径，手机结果另验。
 
 ## 问题与修复提交
@@ -31,7 +31,11 @@
 
 - 4b211c5a 将 INCR 首次通知超时与属性复用回归纳入 clipboard-check.sh，复用 2 MiB 文本。
 - 9ce4a4d0 同步模拟验证与第二版探针包。
-- 5398756a 根据 Adreno 830 实测修正原生内存类型。本文档更新记录手机结果与第三版探针包。
+- 5398756a 根据 Adreno 830 实测修正原生内存类型。
+- 9d442901 记录手机结果与第三版探针包。
+- 19634193 要求 mpv 正常结束，硬解后回退软件解码判失败。
+- d3837328 修复 xprobe.py 启动失败时把探针错误判成三个缩放错误的问题。
+- 2b1f2e43 区分 Chrome WebCodecs 配置支持和实际 H.264 播放。四项都需有明确肯定回答，高通路径核实 AHB 查找，并按掉帧率 ≤ 1% 计算。
 
 ## 已验证的范围
 
@@ -54,6 +58,36 @@
 负责人切到原厂并重启 Ubuntu 后，原 SSH 服务仍是 Turnip 环境，未暴露 /vendor。J/BuiltinLinux.java:1625,1654 明确保留 SSH。勿凭桌面选择推断 SSH 会话。以桌面新终端为准，核实 VK_DRIVER_FILES、driverID 与 bundle。测试后恢复原 ~/.bashrc 并逐字比较，手机回到 ChatGPT，保留原厂驱动。未运行 host、完整 all、Steam 或游戏。
 
 原始日志在手机 `~/cbt/rc7-audit-9ce4a4d0/`，Turnip 为 bda-results.s6SDwi，原厂首轮为 bda-results.evUDTM，复测为 v3/bda-results.QHq9I5 和 v3/bda-results.Z0K0wV。本机归档 `build/audit/rc7-adreno830-results.tar.gz`。这些是 rc.7 已安装包的结果，尚未验证本分支的 APK 改动。
+
+## rc.7 高通桌面复测
+
+**Chrome 视频仍未达标。** 负责人确认游戏加速，Xfce 终端运行，隔离 HOME、缓存和浏览器配置。未安装包。测试素材为 H.264 1920×1080，60 fps，10 秒循环。记录为累计掉帧数 / 总帧数，启动阶段全部计入。
+
+|轮次|约 5 秒|约 10 秒|约 15 秒|完整样本掉帧率|
+|---|---|---|---|---|
+|首次|16/286|16/587|17/884|1.92%|
+|复测 1|12/299|12/599|13/898|1.45%|
+|复测 2|10/299|10/599|23/898|2.56%|
+|复测 3|13/301|13/600|13/898|1.45%|
+
+- 共享内存 3 PASS，XShm 24000 像素无差异。首次漏传 xprobe.py，面板缩放误报三项。补齐后 display 18 PASS、0 FAIL，125% 对应 Xft/DPI 120 pt、窗口因子 1。未跑 VLC 和外屏。mpv VA-API、Firefox EGL/VA 探针和同进程、跨进程帧导入均通过。
+- Chrome 159 四种配置均返回 true。实际只播放 H.264。四次均看到 31 个 AHB 表面及 64 条 lookup hit。不能据此签字通过所有编码的端到端硬解。Chrome 结果修订在本轮手机脚本部署之后，已本地重放判定逻辑，下一轮仍需用最新版完整跑。
+- 手机目录为 ~/cbt/rc7-audit-9ce4a4d0/desktop1、desktop2。临时终端钩子自动恢复，原始 ~/.bashrc 已逐字核对。不要用临时包装脚本的 finished 状态替代每个子测试的退出码。
+
+### Chrome 启动与循环播放对照
+
+在同一高通桌面按长、短、短、长顺序，用隔离配置分别启动 Chrome。短片是原 10 秒视频，长片用 ffmpeg -stream_loop 2 -c copy 无重编码拼接为 30 秒，播放观察期内没有浏览器 seek。每 0.5 秒记累计帧，每次由 timeout 在 20 秒主动结束（124 是计划结束）。下表保留约 15 秒的原始观察点，未扣除启动帧。
+
+|组别|第 1 秒累计掉帧|第 15 秒掉帧 / 总帧|是否有 seeking|
+|---|---:|---|---|
+|长 1|24|25/898|无|
+|短 1|10|12/897|有|
+|短 2|14|16/897|有|
+|长 2|11|11/900|无|
+
+59/64 个丢帧出现在首秒，长片也超标。短片两次回跳各多掉 2 帧。证据只定位到时间段，不能确定根因。下一轮在相同素材上比较保持硬解与关闭硬解、启动时是否创建 WebGL 上下文，记录首个解码帧、首次纹理导入和 requestVideoFrameCallback 的时间。只在临时探针做对照，保持正式验收阈值与启动帧统计。仍需 Turnip 同条件复测。
+
+本机归档 `build/audit/rc7-video-results.tar.gz` 包含桌面脚本结果、四组采样及页面。手机目录 `~/cbt/rc7-audit-9ce4a4d0/ab`。Chrome 新判定对四份日志的筛选字段重放均只报掉帧超标，另测过 9 个模拟样例。mpv 两套判定分别测过正常、超时、信号、非零退出、软件回退和无关回退提示。xprobe 验证了无法启动、有正确输出、无 owner 三种情况。此次只修改检查脚本，未修复 Chrome 掉帧。
 
 ## rc.8 真机验收
 
