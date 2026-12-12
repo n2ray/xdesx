@@ -59,20 +59,13 @@ That tree's own suite passes (burrow-lab's `check.sh`: 331 ok, 0 fail in each of
 builds byte for byte: `e7f30514…` from `9c7f7fb` / `f484cb7` in the 24.04 arm64 environment above, which is the
 binary the phone has been running and the hash `burrow.lock` held.
 
-## The reopen of /proc/self/fd/N (c8c6706)
+## The reopen of /proc/self/fd/N (c8c6706, reverted in e9c7e5e)
 
 Android's SELinux lets an app readlink and `O_PATH` `/proc/self/fd/N`, and open it when it names a pipe or a regular
-file, but refuses a memfd - EPERM for the very process that owns it. Programs use that answer to decide whether they
-have memfd, and Firefox decides wrongly when its two kinds of process disagree: the parent test-creates a memfd and
-reopens it read-only through `/proc/self/fd` (`HaveMemfd`/`DupReadOnly`, `ipc/glue/SharedMemoryPlatform_posix.cpp`),
-and refused, falls back to POSIX shared memory; a content process skips that test, still expects seals on every
-handle it receives, finds `F_GET_SEALS` `EINVAL` on an `shm_open` descriptor, and dies with "Shared memory
-PlatformHandle is not safe to map" - SIGSEGV for every tab. A descriptor the process already holds needs no
-permission it does not have, so NR_openat answers a refused `/proc/self/fd/N` (or `/dev/fd/N`) read-only open with a
-`dup()` of N, with the caller's `O_CLOEXEC`; the fallback only runs where the kernel said `EACCES`/`EPERM`.
-
-`tests/procfd.py` covers the reopen of a memfd, a regular file, a pipe and the two error cases; that tree's suite is
-361 ok, 0 fail in each of android, linux and robust. With the fix in the runtime, the desktop session no longer
-carries `MOZ_SHM_NO_SEALS` (`xdesk-session`, and `xdesk-core`'s postinst): the memfd test passes, Firefox uses memfd
-and the parent and content processes agree. It builds byte for byte: `cd350b9f…` from `c8c6706` in the 24.04 arm64
-environment above, from two fresh checkouts, which is the hash `burrow.lock` holds.
+file, but refuses a memfd - EPERM for the very process that owns it. `c8c6706` answered that refusal with a `dup()` of
+N, for Firefox's memfd test (`HaveMemfd`/`DupReadOnly`). `e9c7e5e` reverted it: a dup keeps the target's access mode,
+and Chromium reopens the writable memfd it is creating read-only and checks `O_RDONLY` - with the dup it held
+`O_RDWR` and died at start-up. The pinned Burrow (`burrow.lock`) contains the revert, so the kernel's refusal stands:
+Chrome copes with it (POSIX shm in /dev/shm), and Firefox's parent and content processes agree only with
+`MOZ_SHM_NO_SEALS=1`, which is therefore part of the session (`xdesk-session`) and of `/etc/environment`
+(`xdesk-core`'s postinst).
