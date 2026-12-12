@@ -11,7 +11,11 @@
 - 经负责人授权推送 `audit/rc7`，构建 SHA `930f377a4a9b54b0d854ffb293ce3e211da89c32`。[Linux CI](https://github.com/n2ray/xdesx/actions/runs/49028351488) 的新系统和旧镜像测试均通过。[签名 APK](https://github.com/n2ray/xdesx/actions/runs/49029221706) 使用 publish=false，publish 任务已跳过。core、NEED、已发布 core 均为 40。没有发布 apt、Mesa 或正式 APK。
 - 本机 `../rc8/xdesx.apk`，SHA256 `47c522131f083834281f89e58790fd81bae80cc80ab2f98e12a75b11174853bf`。签名与 rc.7 一致。已用 adb install -r 覆盖安装，手机包回读摘要一致，版本 1.0.0-rc.8（11000008）。保留原 Ubuntu、SSH 和设置。未做卸载或全新安装。Burrow 符合 lock。高通 GPU 包摘要 `bbe499dd3722b816029f8234fee7342fafc8dbade72fd93eae4d0411e93c2704` 与 APK 内 ID 及来宾系统 .ready 路径匹配。
 - 在 `~/cbt/rc8-930f377a` 部署来自构建 SHA 的 linux/check 和 linux/hwvideo，25 个测试依赖均已具备。高通原厂渲染器 Adreno 830，all.sh 共 19 项，3 PASS、15 MANUAL、1 FAIL。Chrome H.264 掉 8/897（0.89%），通过单轮门槛，仍需多轮判断启动丢帧。2 MiB 文本双向 INCR、超时取消、属性复用和 Steam UI 通用窗口测试通过。Steam 客户端、启动器和部分依赖未安装，未执行游戏验收。
-- 本机 `build/audit/rc8/vendor.log` 保留高通结果。等待负责人按约定切换到 Turnip 并重启 Ubuntu，随后跑 Turnip 的 all.sh 和禁止熄屏的 host.sh。未代签人工项目。
+- 负责人切到 Turnip 并重启 Ubuntu 后，桌面 glxinfo 确认 zink Vulkan 1.4、Adreno 830v1 MESA_TURNIP。Turnip 的 all.sh 同为 3 PASS、15 MANUAL、1 FAIL，仅 Steam 失败。Chrome H.264 掉 1/897（0.11%），2 MiB 双向 INCR 和取消测试通过。两次 all.sh 在主机报告生成前运行，保留原始结果，不把主机结果重复计入。两次脚本均恢复了原终端配置。
+- 主机执行 `XDESK_NO_SCREEN_OFF=1` 的 host.sh，未做卸载重装、长测或 --macshare 专项。退出 0，报告 8 PASS、0 FAIL、2 NOTE，另留 13 项人工判断。强停后没有残留，一次重开 4 秒恢复桌面，只有一套 X、窗口管理器和面板。X 退出后 1 秒报告停止，30 秒后未自行重启。系统通知访问未授权。Android → X 剪贴板未判定，实测 SSH 内 `DISPLAY=:19 xdpyinfo` 无法连接，不能据 SSH 下 xclip 的空结果判断剪贴板桥失败。仍需桌面终端实测。设备与本机 host-report 摘要一致。
+- 切驱动只重启 Ubuntu 时，SSH 守护进程仍保留高通启动环境，新 SSH 登录也报告 XDESK_VENDOR_VULKAN=1。桌面终端同时为 Turnip。host.sh 完整重启后，新 SSH 登录也已变为 Turnip。见 J/XdesxLinux.java:351–354、J/BuiltinLinux.java:1625、A/xdesk-sshd:59–66。保留 SSH 会话是已有行为，验收必须从桌面读取实际渲染器，不凭 SSH 的变量判定。
+- 负责人在 rc.8 反馈 macOS 原生共享开声拖窗延迟明显改善。共享日志一次有声采样的 rtpToSubmitMs=2，断开时 50174 个视频包均通过认证，gaps=5、queue_drops=0、decoder_drops=0。该次音频 lost=51、underruns=8，后续需复测声音是否中断及松手后的口型同步。不能将单次采样当作端到端延迟，也未代签完整 Mac 验收。
+- 本机证据目录 `build/audit/rc8/` 包括 vendor.log、turnip.log、host.log、host/host-report 和 rc8-drag.log。未安装 Steam、依赖包或游戏，未熄屏。正式版前仍缺 Steam、游戏、无缓存首装、长测和人工签字。
 
 ## 问题与修复提交
 
