@@ -18,7 +18,9 @@
 # own text says what that costs in the session it is missing from.
 #
 # It installs nothing, changes nothing and opens no window.
+# --desktop-only checks presentation and zink without requiring a D3D translation layer.
 set -u
+[ "${1:-}" != --desktop-only ] || XDESK_CHECK_GATE=1
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/xdesk-gpu-extensions.XXXXXX")
 failures=0
@@ -96,6 +98,16 @@ check() {
         note "$(printf '%-42s %s' "$name" "$without")"
     fi
 }
+
+if [ "${1:-}" = --desktop-only ]; then
+    check must VK_KHR_swapchain "desktop presentation" "cannot present Vulkan windows"
+    if [ -n "$gl" ] && [[ "$renderer" == *zink* ]]; then
+        pass "OpenGL $gl on $renderer"
+    else
+        fail "expected a zink OpenGL context, got ${renderer:-no renderer} ${gl:-no GL version}"
+    fi
+    exit "$failures"
+fi
 
 # ---- b) Vulkan 1.3 and the extensions DXVK and VKD3D-Proton cannot run without -------------------------------------
 echo

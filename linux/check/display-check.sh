@@ -31,9 +31,7 @@
 #      one - the app's own answer (_XDESX_TARGET_DISPLAY), because the X server has one output whichever Android display
 #      hosts it. A run with only the phone's own screen has not verified the 1.0 bar's external display, so it says so
 #      as MANUAL - and a run in one session kind says the other was not run.
-#   k) the extension matrix a game needs of this driver (check/gpu-extensions-check.sh owns it): the Vulkan 1.3
-#      extensions DXVK 2.x and VKD3D-Proton refuse a driver without, then the ones whose absence only costs speed or a
-#      visual difference, each row saying which. No display needed: it reads vulkaninfo and eglinfo.
+#   k) Vulkan presentation and zink's OpenGL context on the desktop.
 #   l) the display's settings are the panel's: it owns _XSETTINGS_S0, and the Gdk/WindowScalingFactor it publishes is the
 #      scale the panel itself draws at (_XDESX_PANEL_SCALE). A settings daemon started in the guest can take the selection
 #      over, and then GTK programs draw at 1x while the panel draws at its own scale - the two sizes come apart, with
@@ -444,15 +442,13 @@ else
         esac
     fi
 fi
-# k) The extension matrix of the driver this session runs: what DXVK 2.x, VKD3D-Proton and zink cannot run without,
-#    one row each with the reason it is asked for. check/gpu-extensions-check.sh owns the table; it reads vulkaninfo's
-#    device extensions and eglinfo's GL version, so it needs no display and answers the same over SSH.
+# k) Keep desktop presentation independent of the Direct3D translation layers.
 echo
-echo "k) what a game needs of this driver (check/gpu-extensions-check.sh)"
-if gpu=$(bash "$(dirname "$0")/gpu-extensions-check.sh" 2>&1); then
-    pass "k) every extension DXVK, VKD3D-Proton and zink cannot run without is there"
+echo "k) desktop Vulkan and OpenGL"
+if gpu=$(bash "$(dirname "$0")/gpu-extensions-check.sh" --desktop-only 2>&1); then
+    pass "k) Vulkan swapchain and zink OpenGL context available"
 else
-    fail "k) the driver is short of $(printf '%s\n' "$gpu" | grep -c '^FAIL') of them (check/gpu-extensions-check.sh)"
+    fail "k) desktop graphics check failed (check/gpu-extensions-check.sh --desktop-only)"
 fi
 printf '%s\n' "$gpu" | grep -E '^(FAIL|NOTE)' | sed 's/^/     /'
 

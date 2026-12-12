@@ -27,6 +27,7 @@
 # PASS/FAIL/NOTE per item and exits non-zero on a FAIL. It installs nothing and changes no setting.
 #
 #   linux/check/steamui-check.sh          # all of the above, plus what the Steam windows say about themselves
+#   linux/check/steamui-check.sh --desktop-only   # stop after the generic window probes
 #   XDESK_CHECK_GATE=1 ...                # all.sh: a missing test tool is a FAIL, not a NOTE
 set -u
 gate=${XDESK_CHECK_GATE:-0}
@@ -1331,6 +1332,11 @@ if [ -n "$req" ]; then
      _NET_WM_STATE_MAXIMIZED_* was ignored ($(printf '%s' "$r" | tr '\n' ' '))" ;;
         *) note "the maximize request printed: $(printf '%s' "$r" | tr '\n' ' ')" ;;
     esac
+fi
+
+if [ "${1:-}" = --desktop-only ]; then
+    [ "$fails" = 0 ] || { echo "$fails FAIL"; exit 1; }
+    exit 0
 fi
 
 # ---- 5. Steam's own windows: did they ask for decorations, and did they get what they asked for? ----------------

@@ -8,7 +8,7 @@
 #
 # The areas, in this order: the two browsers headless, the microphone and the cameras as the browsers see them, the
 # display, the phone's video decode, the network, storage, input, devices, windows (a fullscreen client that draws its
-# own frame), Burrow, audio, the lifecycle's guest-side items, and Steam. Each area is the check script that owns it, run
+# own frame), Burrow, shared memory, clipboard, audio, lifecycle and compositing. Each area is the check script that owns it, run
 # the way it runs by hand, under a timeout; its output is printed as it comes and kept in full in ~/xdesk-gate-<time>.log.
 #
 # A verdict is worth something only when every assertion actually ran, so:
@@ -263,10 +263,8 @@ if command -v adb >/dev/null 2>&1 &&
 else
     area lifecycle bash check/lifecycle-check.sh --guest
 fi
-area steam bash check/steam-check.sh
-# The shapes Steam's own windows need: a transparent popup composited instead of a black box, and the EWMH requests a
-# window without WM decorations makes (round 79: a CSD window that cannot be dragged or made fullscreen).
-area steamui bash check/steamui-check.sh
+# ARGB popups, client-side decorations and window manager requests used by browsers and GTK apps.
+area composite bash check/steamui-check.sh --desktop-only
 
 manual install/fresh "needs adb and an APK: linux/check/host.sh --install runs install-check.sh --fresh (resume, update, reset: install-check.sh's own flags)"
 manual macshare/checks "needs a Mac and adb from a computer: linux/check/host.sh --macshare runs macshare-check.sh (log-driven, 10 must-haves)"

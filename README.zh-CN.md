@@ -10,7 +10,7 @@
 
 想运行 Linux 应用时，再到 **全局设置 → Linux** 下载 Ubuntu 核心。
 
-使用 HyperOS 的小米手机，请把 xdesx 加进**游戏加速**。否则 HyperOS 会限制 xdesx 和其中 Linux 应用的 CPU 频率，视频和游戏会卡顿。其他品牌可能也有类似的游戏模式。
+使用 HyperOS 的小米手机，请把 xdesx 加进**游戏加速**。否则 HyperOS 会限制 xdesx 和其中 Linux 应用的 CPU 频率，视频播放会卡顿。其他品牌可能也有类似的游戏模式。
 
 ## 0.3.7 的手机桌面
 
@@ -18,19 +18,13 @@
 
 桌面可以在内屏按屏幕最高刷新率使用，也可以移到外屏，横竖屏都行。每块屏幕各自记住渲染分辨率、界面大小、帧率上限（自动 / 30 / 60 / 120）和窗口位置。Mac 共享桌面和安卓应用全屏都跟随当前屏幕的大小。桌面不可见时，Linux 应用降到每秒 5 帧并继续运行。Ubuntu 的声音改用 PipeWire，手机话筒和摄像头可以在浏览器、视频会议等 Linux 程序中使用。新装的 Ubuntu 一次装齐所需组件，程序马上就能打开。[0.3.7 发布说明](release-notes/xdesx-0.3.7.md)
 
-## Ubuntu 图形与游戏
+## Ubuntu 图形与视频
 
-Ubuntu 默认使用 Mesa Turnip。支持的骁龙设备可在**全局设置 → Linux** 运行渲染测试，通过后可选择高通原厂 Vulkan 驱动。小米 15 Ultra（Adreno 830）已通过实测。「应用兼容性配置」仍可单独为游戏选择 Turnip。
+Ubuntu 默认使用 Mesa Turnip。在支持的骁龙设备上，可在**全局设置 → Linux** 运行渲染测试，通过后可切换到高通原厂 Vulkan 驱动。切换前请先保存工作，重启 Ubuntu 后生效。
 
-配置按桌面应用 ID 或 Steam AppID 匹配。别人实测后给的配置文件从手机下载目录导入，导入前先看应用 ID、备注和它需要什么；也可以把自己的 TOML 导出到下载目录分享。Steam 和游戏兼容工具按需在 Ubuntu 里安装。[怎么编写配置](profiles/README.md) · [Steam 安装与游戏实测](docs/steam.md#中文)
+1.0 优先保障 Chrome 和 Firefox 的日常浏览、视频硬件解码，以及桌面窗口、输入和音频的稳定性。Steam 与游戏兼容性将在 1.0 后单独验证。
 
-## 安装 Steam 和 DroidDeck-Proton
-
-1. 在 **全局设置 → Linux** 安装 Ubuntu，然后以普通桌面用户打开 **xdesx 的 Ubuntu 桌面终端**。r2 核心提供 ARM64 环境。
-2. 解压提供 x86 运行库的 FEX 镜像，让 `/usr/share/guestos/fex-mesa` 指向它。把 Valve 的 ARM64 Steam 客户端装进 `~/.local/share/Steam`，从桌面终端启动，等它更新后登录。[可复制的分步安装命令](docs/steam.md#install)
-3. 如需 DroidDeck-Proton，先从 Steam 菜单彻底退出客户端，用 SHA-512 文件校验 ARM64 压缩包，再直接解压到 `~/.local/share/Steam/compatibilitytools.d/`。压缩包会自己创建子目录。重新打开 Steam，在 **库 → 游戏 → 属性 → 兼容性** 勾选「强制使用特定 Steam Play 兼容性工具」，选择 **DroidDeck-Proton 11-14.2**。也可以选 Steam 自带的 ARM64 Proton Experimental。
-
-**文件下载** · [xdesx 0.3.7 APK](https://github.com/n2ray/xdesx/releases/download/v0.3.7/xdesx.apk) · [Ubuntu core r2](https://github.com/n2ray/xdesx/releases/download/xdesx-ubuntu-apps-r2/xdesx-ubuntu-apps-arm64.tar.gz) · [Steam ARM64 ZIP](https://client-update.steamstatic.com/bins_linuxarm64_linuxarm64.zip.c13c3c67a90a36b03e371fa4604e85c799513b69) · [FEX Ubuntu 24.04 SquashFS](https://rootfs.fex-emu.gg/Ubuntu_24_04/2026-08-11/Ubuntu_24_04.sqsh) · [DroidDeck-Proton 11-14.2 ARM64](https://github.com/Droid-Deck/DroidDeck-Proton/releases/download/DroidDeck-Proton-11-14.2/DroidDeck-Proton-11-14.2-aarch64.tar.gz) · [SHA-512](https://github.com/Droid-Deck/DroidDeck-Proton/releases/download/DroidDeck-Proton-11-14.2/DroidDeck-Proton-11-14.2-aarch64.sha512sum)
+**文件下载** · [xdesx 0.3.7 APK](https://github.com/n2ray/xdesx/releases/download/v0.3.7/xdesx.apk) · [Ubuntu core r2](https://github.com/n2ray/xdesx/releases/download/xdesx-ubuntu-apps-r2/xdesx-ubuntu-apps-arm64.tar.gz)
 
 ## 桌面架构
 

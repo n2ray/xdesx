@@ -10,7 +10,7 @@ Install **xdesx.apk** on an ARM64 phone running Android 11 or later. The APK inc
 
 To run Linux apps, download the optional Ubuntu core from **Global Settings → Linux**.
 
-On Xiaomi phones with HyperOS, add xdesx to **Game Turbo** (游戏加速). Otherwise HyperOS caps the CPU clock for xdesx and its Linux apps, and video and games stutter. Other brands may have a similar game mode.
+On Xiaomi phones with HyperOS, add xdesx to **Game Turbo** (游戏加速). Otherwise HyperOS caps the CPU clock for xdesx and its Linux apps, and video playback stutters. Other brands may have a similar game mode.
 
 ## Phone desktop in 0.3.7
 
@@ -18,19 +18,13 @@ Text is larger and sharper: new UI sizes up to 300%, a choice of upscaler (Sharp
 
 Use the desktop on the phone at its full refresh rate or move it to an external display, in portrait or landscape. Every screen remembers its own render resolution, UI size, frame rate limit (Auto / 30 / 60 / 120) and window positions. Mac Screen Sharing and Android apps fullscreen follow the size of the current screen. When nobody sees the desktop, Linux apps slow to 5 frames per second and keep running. Ubuntu's sound runs on PipeWire, and the phone's microphone and cameras work in Linux programs such as browsers and video calls. A new Ubuntu installs with everything it needs and opens programs at once. [0.3.7 release notes](release-notes/xdesx-0.3.7.md)
 
-## Ubuntu graphics and games
+## Ubuntu graphics and video
 
-Ubuntu defaults to Mesa Turnip. On supported Snapdragon devices, test the Qualcomm Vulkan driver under **Global Settings → Linux** to unlock it. The rendering test has passed on the Xiaomi 15 Ultra (Adreno 830). Compatibility Profiles can still select Turnip for an individual game.
+Ubuntu uses Mesa Turnip by default. On supported Snapdragon devices, run the rendering test under **Global Settings → Linux** to enable the Qualcomm Vulkan driver. Save your work before restarting Ubuntu to apply the change.
 
-A profile file from somebody who tested the app imports from the phone's Downloads: review the ID, the note and what it needs, then apply it. Export writes your own TOML back to Downloads to share. Steam and game compatibility tools are optional installs inside Ubuntu. [Writing a profile](profiles/README.md) · [Steam setup and tested games](docs/steam.md#english)
+Version 1.0 focuses on browsing in Chrome and Firefox, hardware video decoding, and reliable windows, input and audio. Steam and game compatibility will be tested separately after 1.0.
 
-## Install Steam and DroidDeck-Proton
-
-1. Install Ubuntu from **Global Settings → Linux**, then open a terminal **inside the xdesx Ubuntu desktop** as the regular desktop user. The r2 image supplies the ARM64 environment.
-2. Extract the FEX image for x86 libraries and make it available at `/usr/share/guestos/fex-mesa`. Install Valve’s ARM64 Steam client in `~/.local/share/Steam`, then launch it from that desktop and let it update. [Copyable installation commands](docs/steam.md#install)
-3. If you want DroidDeck-Proton, exit Steam, verify the ARM64 tarball with its SHA-512 file, and extract it directly into `~/.local/share/Steam/compatibilitytools.d/`. The archive creates its own folder. Restart Steam and choose **Library → game → Properties → Compatibility → Force the use of a specific Steam Play compatibility tool → DroidDeck-Proton 11-14.2**. Steam’s ARM64 Proton Experimental is also an option.
-
-**Downloads** · [xdesx 0.3.7 APK](https://github.com/n2ray/xdesx/releases/download/v0.3.7/xdesx.apk) · [Ubuntu core r2](https://github.com/n2ray/xdesx/releases/download/xdesx-ubuntu-apps-r2/xdesx-ubuntu-apps-arm64.tar.gz) · [Steam ARM64 ZIP](https://client-update.steamstatic.com/bins_linuxarm64_linuxarm64.zip.c13c3c67a90a36b03e371fa4604e85c799513b69) · [FEX Ubuntu 24.04 SquashFS](https://rootfs.fex-emu.gg/Ubuntu_24_04/2026-08-11/Ubuntu_24_04.sqsh) · [DroidDeck-Proton 11-14.2 ARM64](https://github.com/Droid-Deck/DroidDeck-Proton/releases/download/DroidDeck-Proton-11-14.2/DroidDeck-Proton-11-14.2-aarch64.tar.gz) · [SHA-512](https://github.com/Droid-Deck/DroidDeck-Proton/releases/download/DroidDeck-Proton-11-14.2/DroidDeck-Proton-11-14.2-aarch64.sha512sum)
+**Downloads** · [xdesx 0.3.7 APK](https://github.com/n2ray/xdesx/releases/download/v0.3.7/xdesx.apk) · [Ubuntu core r2](https://github.com/n2ray/xdesx/releases/download/xdesx-ubuntu-apps-r2/xdesx-ubuntu-apps-arm64.tar.gz)
 
 ## Desktop architecture
 

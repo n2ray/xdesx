@@ -1,6 +1,6 @@
 # linux/check — the acceptance checks and the gate
 
-Each `*-check.sh` is one area's must-haves of the 1.0 bar: it prints `PASS`/`FAIL`/`NOTE` per item, `MANUAL` for what
+Each area in the 1.0 gate prints `PASS`/`FAIL`/`NOTE` per item, `MANUAL` for what
 only a human (or adb from a computer) can judge, and exits non-zero on FAIL.
 
 - `all.sh` — the gate. It installs the test tools its areas need (one list at the top, apt, recorded in
@@ -47,16 +47,19 @@ What the areas assert, and the three rules they follow:
   access) are the phone's, not the build's — and the 1.0 bar asks the *app* to offer them and to say when they are
   missing, which is what item b and `devices/f-listener` do assert.
 
-The areas are `browsers-check.sh`, `media-check.sh`, `display-check.sh`, `../hwvideo/phone-check.sh`, `network-check.sh`,
-`storage-check.sh`, `input-check.sh`, `devices-check.sh`, `corners-check.sh`, `burrow-check.sh`, `clipboard-check.sh`,
-`audio-check.sh`, `lifecycle-check.sh`, `steam-check.sh` and `steamui-check.sh`. `install-check.sh` and
-`macshare-check.sh` need adb and an APK or a Mac, so the gate lists them as MANUAL and `host.sh` runs them
-(`--install`, `--macshare`).
-`check-need.sh` compares the app's NEED with xdesk-core (also in CI), `verdicts-selftest.sh` runs `verdicts.sh`'s three
-answers in a temporary gate directory (no sign-off file, a line for this beta, a line for another one; no phone
-needed), `xprobe.py` is the probe the input and device checks share, and `gpu-extensions-check.sh` is the extension
-matrix the display area's item k) reads: one row per extension a game needs, with what its absence costs, so a driver
-one extension short of DXVK is not read like a driver that has it.
+The 1.0 gate covers 18 areas. Run `all.sh` with both Turnip and the Qualcomm driver. Browser startup,
+hardware video playback (including the first second), audio, input, storage and desktop lifecycle remain in scope.
+The `composite` row runs `steamui-check.sh --desktop-only` for transparent windows, resizing and fullscreen
+without inspecting a Steam client. Display item k checks Vulkan presentation and the zink OpenGL context.
+`install-check.sh` and `macshare-check.sh` need adb and an APK or a Mac, so the gate lists them as MANUAL
+and `host.sh` runs them (`--install`, `--macshare`).
+
+Steam and games have their own validation phase after 1.0. Keep `steam-check.sh`, the full `steamui-check.sh`
+and the full `gpu-extensions-check.sh` for that phase. No Steam account, game or Proton installation is
+required for 1.0. Keep reports from earlier candidates intact when comparing results.
+
+`check-need.sh` checks the published core version. `verdicts-selftest.sh` tests sign-off handling without a phone.
+`xprobe.py` is the probe the input and device checks share.
 
 ## host.sh
 

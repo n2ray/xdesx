@@ -484,7 +484,7 @@ echo "f) the app side - a human, or adb from a computer, not this script"
 # them on the phone from a computer, where adb is: one question, one answer, and this guest cannot ask it at all.
 note "f) the exemptions (phantom limit, monitor, deviceidle) are lifecycle-check.sh item b, read on the phone from a computer"
 manual burrow/f-screen-off "30 min with the screen off: dumpsys activity activities | grep xdesx, the desktop still there and not trimmed"
-manual burrow/f-programs "a real sudo apt install over the network, a Steam login and a game, an Electron window (a human)"
+manual burrow/f-programs "a real sudo apt install over the network and an Electron window (a human)"
 
 echo
 if [ "$failures" -eq 0 ]; then
