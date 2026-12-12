@@ -46,9 +46,6 @@ printf 'Types: deb\nURIs: %s\nSuites: resolute\nComponents: main\nSigned-By: %s\
 cmp -s /tmp/xdesk.sources "$SRC" || cp /tmp/xdesk.sources "$SRC"
 rm -f /tmp/xdesk.sources
 
-# The GPU drivers as xdesk-core wants them (quick when they are: a few stats; a download failed before tries again)
-[ -x /usr/lib/xdesk/xdesk-gpu ] && /usr/lib/xdesk/xdesk-gpu
-
 # The Android tar reader strips set-ID bits. Restore this package-owned helper
 # inside Burrow so its guest uid transition also works on already extracted images.
 helper=/usr/lib/xdesk/setpriv-root
@@ -62,10 +59,17 @@ mark_updating() {
     trap 'rm -f /tmp/xdesk-updating' EXIT
 }
 
+# xdesk-core as dpkg has it: "installed 38", "unpacked 38", "half-configured 38", nothing when there is no package
+core_state() { dpkg-query -W -f='${db:Status-Status} ${Version}' xdesk-core 2>/dev/null; }
+# A core this app can use: configured, and not older than NEED. The version alone is not an install - a package that
+# was unpacked and whose configure failed (a dependency it could not get, dpkg interrupted) carries the new version
+# and none of the working files.
+core_ok() { [ "${1%% *}" = installed ] && dpkg --compare-versions "${1#* }" ge "$NEED"; }
+
 update_core() {
-    have=$(dpkg-query -W -f='${Version}' xdesk-core 2>/dev/null)
-    if [ -n "$have" ] && dpkg --compare-versions "$have" ge "$NEED"; then
-        echo "xdesk-update: result=up-to-date found=$have need=$NEED"
+    have=$(core_state)
+    if core_ok "$have"; then
+        echo "xdesk-update: result=up-to-date found=${have#* } need=$NEED"
         return 0
     fi
     echo "xdesk-update: xdesk-core ${have:-not installed}, this app needs $NEED"
@@ -74,13 +78,20 @@ update_core() {
         apt-get install -y $opts xdesk-core ||
         { apt-get update && apt-get install -y $opts xdesk-core; }
     # What apt answered is not the question: with an older repository it says "already the newest version" and exits 0,
-    # which is how a desktop kept running a core older than its app with nothing saying so (update.log, 12-08).
-    after=$(dpkg-query -W -f='${Version}' xdesk-core 2>/dev/null)
-    if [ -n "$after" ] && dpkg --compare-versions "$after" ge "$NEED"; then
-        echo "xdesk-update: result=updated from=${have:-none} found=$after need=$NEED"
+    # which is how a desktop kept running a core older than its app with nothing saying so (update.log, 12-08). Nor is
+    # the version: a core left unpacked or half-configured by a configure that failed has it, and is not installed.
+    after=$(core_state)
+    from=${have#* }
+    found=${after#* }
+    if core_ok "$after"; then
+        echo "xdesk-update: result=updated from=${from:-none} found=$found need=$NEED"
         return 0
     fi
-    echo "xdesk-update: result=repo-behind found=${after:-none} need=$NEED"
+    if [ -n "$after" ] && [ "${after%% *}" != installed ]; then
+        echo "xdesk-update: result=not-configured found=$found status=${after%% *} need=$NEED"
+        return 5
+    fi
+    echo "xdesk-update: result=repo-behind found=${found:-none} need=$NEED"
     return 4
 }
 
@@ -98,6 +109,20 @@ ensure_file_chooser() {
 }
 
 update_core || exit $?
+# The GPU drivers as xdesk-core wants them (quick when they are: a few stats; a download failed before tries again),
+# after the core because they are the core's (its postinst runs this too). There it can not fail the package - an
+# upgrade that is offline keeps the Mesa the system has (postinst: "|| true") - but a system the app has not finished
+# installing has no desktop to fall back on: no drivers is this install's failure, and the next start tries again.
+if [ -x /usr/lib/xdesk/xdesk-gpu ]; then
+    if ! /usr/lib/xdesk/xdesk-gpu; then
+        if [ -e /.xdesk-ok ]; then
+            echo "xdesk-update: the GPU drivers are not in place; the desktop starts with the ones it has"
+        else
+            echo "xdesk-update: no GPU drivers: this install fails, the next start tries again"
+            exit 5
+        fi
+    fi
+fi
 # The image's own file chooser: the app's programs are the image's application session, and a system that predates it
 ensure_file_chooser || exit $?
 exit 0

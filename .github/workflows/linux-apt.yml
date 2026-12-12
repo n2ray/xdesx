@@ -42,8 +42,11 @@ jobs:
         sh linux/hwvideo/check-mesa-depends.sh mesa/packages.txt linux/packages/xdesk-core/DEBIAN/control
     - name: The app does not need a newer xdesk-core than this
       # NEED in the app's xdesk-update against this tree's control file: a release is refused rather than shipped with
-      # a desktop that runs an older core (survey 9.2: the app needed 15, the repository had 14).
-      run: sh linux/check/check-need.sh
+      # a desktop that runs an older core (survey 9.2: the app needed 15, the repository had 14). The self-test first:
+      # the repository keeps several xdesk-core versions, and the newest is the one to compare against.
+      run: |
+        sh linux/check/check-need.sh --self-test
+        sh linux/check/check-need.sh
     - name: Test, new system
       run: docker run --rm --platform linux/arm64 -v "$PWD:/src:ro" ubuntu:26.04 sh /src/linux/test-xdesk-core.sh /src/debs
     - name: Test, system from an old image

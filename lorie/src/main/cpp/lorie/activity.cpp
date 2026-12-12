@@ -520,10 +520,9 @@ int LorieViewResources::xcallback(int fd, int events) {
                 case EVENT_CLIPBOARD_SEND: {
                     // As on the other side: anything larger is refused, the stream can not be
                     // resynchronised after swallowing it.
-                    const size_t maxClipboard = 64u << 20;
                     if (!e.clipboardSend.count)
                         break;
-                    if (e.clipboardSend.count > maxClipboard) {
+                    if (e.clipboardSend.count > LORIE_CLIPBOARD_MAX) {
                         log(ERROR, "Refusing a clipboard of %u bytes", e.clipboardSend.count);
                         return xcallback(fd, ALOOPER_EVENT_HANGUP);
                     }
@@ -815,11 +814,13 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, __unused void *reserved) {
                 auto* r = (LorieViewResources*) ptr;
                 if (r && r->connFd != -1 && data) {
                     jsize length = env->GetArrayLength(data);
-                    jbyte* bytes = env->GetByteArrayElements(data, nullptr);
-                    if (!bytes) return;
+                    // An empty copy is an event too (an image that could not be read is answered with one) and has no
+                    // bytes to pin.
+                    jbyte* bytes = length ? env->GetByteArrayElements(data, nullptr) : nullptr;
+                    if (length && !bytes) return;
                     lorieEvent e = { .clipboardSend = { .t = EVENT_CLIPBOARD_SEND, .mime = (uint32_t) mime, .count = (uint32_t) length } };
                     lorieSendEvent(r, e, bytes, (size_t) length);
-                    env->ReleaseByteArrayElements(data, bytes, JNI_ABORT);
+                    if (bytes) env->ReleaseByteArrayElements(data, bytes, JNI_ABORT);
                 }
             }},
             {"sendWindowChange", "(JIIIIILjava/lang/String;)V", (void *) +[](__unused JNIEnv* env, __unused jobject cls, jlong ptr, jint width, jint height, jint framerate, jint frameCap, jint dpi, jstring jname) {

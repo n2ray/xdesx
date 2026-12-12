@@ -21,6 +21,8 @@
 #   corners/ends   logcat -d | grep 'panel ends': the app's own two numbers, X px.
 #   devices/…      dumpsys notification (the listener the system bound), dumpsys battery (the level the panel shows).
 #   input/…        logcat -d: the IME bridge's lines, and no clipboard text in the log.
+#   clipboard/…    a text set on the phone with cmd clipboard, then read back in the desktop with xclip over the app's
+#                  own ssh (8223): the app announces the copy, the server takes it over, an X client pastes it.
 #   macshare/…     macshare-check.sh --macshare: it reads the app's log while a human drives the Mac.
 #   install/fresh  install-check.sh --fresh --install: it uninstalls, installs the APK and the system, checks dpkg.
 #
@@ -62,6 +64,18 @@ failures=0; notes=0; recorded=0; held_n=0; left=0
 
 adbx() { adb -s "$serial" "$@"; }
 shell() { adb -s "$serial" shell "$@" 2>/dev/null | tr -d '\r'; }
+
+# The desktop, from here: the app's own sshd (8223) through adb. The clipboard section below pastes in the desktop with
+# it, and the report at the end lands where all.sh reads it. The key is the panel's own.
+guest_user=${XDESK_SSH_USER:-xdesk}
+guest_key=${XDESK_SSH_KEY:-$HOME/.ssh/xdesk-guest}
+guest_host=${XDESK_SSH:-127.0.0.1:18223}
+guest_addr=${guest_host%%:*}; guest_port=${guest_host##*:}
+guest() {
+    ssh -i "$guest_key" -p "$guest_port" -o BatchMode=yes -o ConnectTimeout=8 \
+        -o StrictHostKeyChecking=accept-new "$guest_user@$guest_addr" "$@"
+}
+adbx forward "tcp:$guest_port" tcp:8223 >/dev/null 2>&1
 
 # Every PASS/FAIL/NOTE names the item's key as its first word - the same key its MANUAL line carries - so all.sh can
 # put this run's answer where the human's would be. A NOTE is read but inconclusive: the item stays a human's in
@@ -201,6 +215,32 @@ manual input/gestures "every gesture in SHORTCUTS.md §5 (pad, keyboard, Ctrl+Al
 manual input/text "text input: 500 characters of CJK + emoji + autocorrect through Gboard and fcitx5-android, no loss, no duplication"
 manual input/caret "the caret box and the tap/drag latency, haptics, and two-finger inertia (a human in Chrome, Firefox, LibreOffice)"
 
+# ---- clipboard: a copy made on Android, pasted in the desktop ---------------------------------------------------
+# clipboard-check.sh runs inside the desktop and can only copy there (X to X). This direction needs the phone to be the
+# copier, so it is asked here: Android's own clipboard is set (adb's shell uid), the app's listener announces it, the
+# server takes the copy over, and an X client on the desktop pastes what Android copied - the whole bridge, both
+# processes, no human. A copy a person makes (a long one, an image) is still clipboard-check.sh's MANUAL line.
+subject "clipboard (the phone copies a text, the desktop pastes it)"
+token="xdesk-android-copy-$(date +%s)-Zeile-der-schnelle-braune-Fuchs"
+if ! shell cmd clipboard set text "$token" >/dev/null 2>&1; then
+    manual clipboard/from-android "this Android answered no to 'cmd clipboard set text' (no such command, or not allowed): copy '$token' by hand in any Android app, then in the desktop: DISPLAY=:19 xclip -sel c -o"
+else
+    got=
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        got=$(guest "DISPLAY=:19 timeout 10 xclip -sel c -o 2>/dev/null" 2>/dev/null | tr -d '\r\n')
+        [ "$got" = "$token" ] && break
+        sleep 1
+    done
+    if [ "$got" = "$token" ]; then
+        pass clipboard/from-android "a copy made on the phone pasted in the desktop character for character: the app's listener announced it and the X server served it (${#token} characters)"
+    elif [ -z "$got" ]; then
+        note clipboard/from-android "the phone's clipboard was set but the desktop's selection stayed empty (clipboard sync off, the desktop in the background, no X session on :19, or no xclip there): DISPLAY=:19 xclip -sel c -o"
+    else
+        fail clipboard/from-android "the desktop pasted '$(printf '%s' "$got" | cut -c1-60)' instead of the phone's copy"
+    fi
+fi
+manual clipboard/from-android-image "an image copied on the phone (a screenshot) pastes in the desktop as image/png: adb can set text, not a picture a person copied (a human, on the desktop: xclip -sel c -o -t image/png > /tmp/c.png)"
+
 # ---- the two scripts that need more than a cable ----------------------------------------------------------------
 if [ "$macshare" = 1 ]; then
     subject "macshare (macshare-check.sh: a human drives the Mac, the app's log is read here)"
@@ -238,12 +278,6 @@ else
 fi
 
 # ---- the report, where all.sh reads it --------------------------------------------------------------------------
-# The forward is what makes the guest reachable from here (the app's sshd on 8223); the key is the panel's own.
-guest_user=${XDESK_SSH_USER:-xdesk}
-guest_key=${XDESK_SSH_KEY:-$HOME/.ssh/xdesk-guest}
-guest_host=${XDESK_SSH:-127.0.0.1:18223}
-guest_addr=${guest_host%%:*}; guest_port=${guest_host##*:}
-
 echo
 if [ ! -s "$report" ]; then
     echo "nothing was recorded: no beta is known, so no line would count (name one with --beta)" >&2
@@ -254,10 +288,7 @@ else
     else
         echo "report: could not be written to $gate_host" >&2
     fi
-    adbx forward "tcp:$guest_port" tcp:8223 >/dev/null 2>&1
-    if ssh -i "$guest_key" -p "$guest_port" -o BatchMode=yes -o ConnectTimeout=8 \
-            -o StrictHostKeyChecking=accept-new "$guest_user@$guest_addr" \
-            "mkdir -p .config/xdesk && cat > .config/xdesk/host-report" <"$report" 2>/dev/null; then
+    if guest "mkdir -p .config/xdesk && cat > .config/xdesk/host-report" <"$report" 2>/dev/null; then
         echo "        and in the guest: ~/.config/xdesk/host-report (where all.sh reads it)"
     else
         echo "        not copied into the guest: no ssh with $guest_key (XDESK_SSH, XDESK_SSH_USER)" >&2

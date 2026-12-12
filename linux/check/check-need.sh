@@ -8,6 +8,7 @@
 #
 #   linux/check/check-need.sh            NEED against this tree's linux/packages/xdesk-core/DEBIAN/control
 #   linux/check/check-need.sh --published NEED against the repository the app installs from (network)
+#   linux/check/check-need.sh --self-test the version scan itself, on made-up Packages files (no network)
 #
 # Exit 0 PASS, 1 FAIL, 2 could not tell (a NOTE, not a pass). Used by .github/workflows/linux-apt.yml before publishing
 # and by linux/check/install-check.sh on a phone.
@@ -20,10 +21,12 @@ repo=${XDESK_APT_URL:-https://n2ray.github.io/xdesx-apt}
 suite=resolute
 
 published=0
+selftest=0
 for arg in "$@"; do
     case $arg in
         --published) published=1 ;;
-        *) echo "usage: $0 [--published]" >&2; exit 2 ;;
+        --self-test) selftest=1 ;;
+        *) echo "usage: $0 [--published] [--self-test]" >&2; exit 2 ;;
     esac
 done
 
@@ -46,6 +49,39 @@ version_le() {
         *) [ "$1" -le "$2" ] ;;
     esac
 }
+
+# The newest xdesk-core version in a Packages file. The repository keeps several (make-repo.sh copies every package in
+# its pool, and apt-ftparchive lists them all), and in no order: the first stanza is not the newest, and "14" is not
+# newer than "38".
+published_version() {
+    top=
+    for v in $(awk '/^Package: /{p = ($2 == "xdesk-core")} p && /^Version: /{print $2}' "$1"); do
+        if [ -z "$top" ] || version_le "$top" "$v"; then top=$v; fi
+    done
+    printf '%s' "$top"
+}
+
+# What published_version() takes out of a Packages file, in the orders a repository lists versions in. Takes the
+# version wanted, then the versions the file is to list.
+highest() {
+    want=$1
+    shift
+    : > "$selftest_file"
+    for v in "$@"; do printf 'Package: xdesk-core\nVersion: %s\nArchitecture: arm64\n\n' "$v" >> "$selftest_file"; done
+    got=$(published_version "$selftest_file")
+    if [ "$got" = "$want" ]; then pass "Packages with xdesk-core $*: $got"
+    else fail "Packages with xdesk-core $*: took $got, wanted $want"
+    fi
+}
+
+if [ "$selftest" -eq 1 ]; then
+    selftest_file=$(mktemp "${TMPDIR:-/tmp}/xdesk-need.XXXXXX")
+    trap 'rm -f "$selftest_file"' EXIT INT TERM
+    highest 14 12 13 14
+    highest 38 14 38
+    highest 38 38 14
+    exit 0
+fi
 
 tree=
 if [ -r "$control" ]; then
@@ -71,7 +107,7 @@ if ! curl -fsSL --max-time 30 "$want" -o "$tmp" 2>/dev/null; then
     [ -n "$tree" ] && echo "     this tree has xdesk-core $tree"
     exit 2
 fi
-pub=$(awk '/^Package: /{p = ($2 == "xdesk-core")} p && /^Version: /{print $2; exit}' "$tmp")
+pub=$(published_version "$tmp")
 [ -n "$pub" ] || { note "$want lists no xdesk-core"; exit 2; }
 echo "xdesk-core published: $pub"
 if version_le "$need" "$pub"; then

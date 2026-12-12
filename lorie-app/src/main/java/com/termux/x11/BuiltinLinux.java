@@ -1328,7 +1328,8 @@ final class BuiltinLinux {
      * deadline could cut dpkg in the middle of configuring packages.
      *
      * @return xdesk-update's exit status, -1 when it was stopped at the deadline. 4: the repository has no xdesk-core
-     *     as new as this app needs (the app is ahead of what was published).
+     *     as new as this app needs (the app is ahead of what was published). 5: the core did not end up installed
+     *     (unpacked, its configure failed) - a failed apt is not a success.
      */
     private int updateSystem(boolean shows, boolean install) throws IOException, InterruptedException {
         writeAsset("xdesk-update");
