@@ -121,7 +121,13 @@ done
 sink=$(pactl get-default-sink 2>/dev/null)
 src=$(pactl get-default-source 2>/dev/null)
 [ "$sink" = xdesk ] && pass "a) default sink is xdesk" || fail "a) default sink is ${sink:-none}, not xdesk"
-[ "$src" = xdesk-mic ] && pass "a) default source is xdesk-mic" || note "a) default source is ${src:-none}, not xdesk-mic (a choice the user made stays)"
+if [ "$src" = xdesk-mic ]; then
+    pass "a) default source is xdesk-mic"
+elif [ -n "$src" ] && grep -qs '^default.configured.audio.source=' "${XDG_STATE_HOME:-$HOME/.local/state}/wireplumber/default-nodes"; then
+    note "a) default source is $src (saved input selection)"
+else
+    fail "a) default source is ${src:-none}, expected xdesk-mic with no saved input selection"
+fi
 
 for name in pipewire wireplumber pipewire-pulse xdesk-audiod; do
     n=$(pgrep -cx "$name" 2>/dev/null || true)

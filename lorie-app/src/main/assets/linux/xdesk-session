@@ -62,16 +62,16 @@ if [ "$1" = --audio ]; then
     # the case that used to leave a session silent ("Connection refused")
     pipewire-pulse >/tmp/pipewire-pulse.log 2>&1 </dev/null &
     i=0; until pactl info >/dev/null 2>&1 || [ $i -ge 150 ]; do sleep 0.1; i=$((i+1)); done
+    # The sound device: the sink "xdesk" (and the source "xdesk-mic"), clocked by the phone's DAC - the app is asked
+    # for room before every period, so the guest's graph runs at the DAC's rate (linux/audio). The device creates its
+    # sockets itself, and there is none of an earlier session: the app ended that one, so the app connects to this one.
+    [ -x /usr/local/bin/xdesk-audiod ] && /usr/local/bin/xdesk-audiod >/tmp/xdesk-audiod.log 2>&1 </dev/null &
     # The phone's microphone as the default input. WirePlumber does not pick the pipe source on its own: a new home
     # (fresh install, reset) had the speakers' monitor as default, and browsers recorded that. A choice the user made
     # (WirePlumber keeps it in default-nodes) stays
     if ! grep -qs '^default.configured.audio.source=' "${XDG_STATE_HOME:-$HOME/.local/state}/wireplumber/default-nodes"; then
         i=0; until pactl set-default-source xdesk-mic 2>/dev/null || [ $i -ge 30 ]; do sleep 0.1; i=$((i+1)); done
     fi
-    # The sound device: the sink "xdesk" (and the source "xdesk-mic"), clocked by the phone's DAC - the app is asked
-    # for room before every period, so the guest's graph runs at the DAC's rate (linux/audio). The device creates its
-    # sockets itself, and there is none of an earlier session: the app ended that one, so the app connects to this one.
-    [ -x /usr/local/bin/xdesk-audiod ] && /usr/local/bin/xdesk-audiod >/tmp/xdesk-audiod.log 2>&1 </dev/null &
     # The phone's cameras as /dev/video* for every program (linux/camera, and Burrow's video.c): this service answers
     # their V4L2, the app opens a camera only while a program streams it. Started here, with the session's other
     # devices.
