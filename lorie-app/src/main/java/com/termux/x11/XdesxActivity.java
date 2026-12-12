@@ -1447,6 +1447,9 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         // its bars over the desktop: hide them again, as onCreate does, whenever the focus comes back
         if(focused) getWindow().getDecorView().setSystemUiVisibility(5894);
         if(focused) capture(); else { leavingGameTouch=false; releasePhoneKeys(-1); router.cancelAll(); if(mouse!=null) mouse.releaseMouse(); }
+        // Android lets only the focused window read the clipboard, and on the phone that is this one, not the
+        // LorieView's: a copy made in another app is told to the desktop when the desktop comes back
+        if(focused) { LorieView v=DesktopInput.view(); if(v!=null) v.checkForClipboardChange(); }
     }
     private ActivationPage activation;
     private boolean offerStartupSetup=true;
