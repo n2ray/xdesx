@@ -1,10 +1,17 @@
 # xdesx 1.0 候选版独立审计交接
 
-**负责人确认继续按 RC 迭代，1.0 没有时间压力。建议评审合入后构建 rc.8。** 优先验证验收工具的设备选择、首装失败重试和剪贴板并发。已获授权在 rc.7 真机测试 GPU，未安装软件、写游戏目录、改密钥、推送、触发 CI 或发布。负责人已明确跨端图片不列入 1.0。
+**rc.8 已按负责人授权构建并覆盖安装。继续 RC 验证，尚未正式发布。** 跨端图片不列入 1.0。下文 rc.7 的限制及历史测试结果保留作为对照。
 
 - 工作区 /Volumes/T2/Projects/xdesx-wt/audit-rc7，分支 `audit/rc7`，基线 `eb1273d9a614d6d871475505959d085906f0118a`。
 - 最后一个代码提交 `c3b55aa099e40212b0224ef3d007a9056e009f11`。其后仅提交本文件。含文档的交接 SHA 用 `git rev-parse audit/rc7` 读取，文档不能嵌入自身提交哈希。评审用 `git log --reverse --oneline eb1273d9..audit/rc7`。
 - 表中每行对应一个修复提交，另有实验和范围调整各一项，列于表后。位置均基于 eb1273d9。A 为 `lorie-app/src/main/assets/linux`，J 为 `lorie-app/src/main/java/com/termux/x11`，C 为 `lorie/src/main/cpp/lorie`，V 为 `lorie/src/main/java/com/termux/x11`，T 为 `linux/check`，R 为 J 下的 `screenshare`。置信度指代码路径，手机结果另验。
+
+## rc.8 覆盖升级实测，2026-12-12
+
+- 经负责人授权推送 `audit/rc7`，构建 SHA `930f377a4a9b54b0d854ffb293ce3e211da89c32`。[Linux CI](https://github.com/n2ray/xdesx/actions/runs/49028351488) 的新系统和旧镜像测试均通过。[签名 APK](https://github.com/n2ray/xdesx/actions/runs/49029221706) 使用 publish=false，publish 任务已跳过。core、NEED、已发布 core 均为 40。没有发布 apt、Mesa 或正式 APK。
+- 本机 `../rc8/xdesx.apk`，SHA256 `47c522131f083834281f89e58790fd81bae80cc80ab2f98e12a75b11174853bf`。签名与 rc.7 一致。已用 adb install -r 覆盖安装，手机包回读摘要一致，版本 1.0.0-rc.8（11000008）。保留原 Ubuntu、SSH 和设置。未做卸载或全新安装。Burrow 符合 lock。高通 GPU 包摘要 `bbe499dd3722b816029f8234fee7342fafc8dbade72fd93eae4d0411e93c2704` 与 APK 内 ID 及来宾系统 .ready 路径匹配。
+- 在 `~/cbt/rc8-930f377a` 部署来自构建 SHA 的 linux/check 和 linux/hwvideo，25 个测试依赖均已具备。高通原厂渲染器 Adreno 830，all.sh 共 19 项，3 PASS、15 MANUAL、1 FAIL。Chrome H.264 掉 8/897（0.89%），通过单轮门槛，仍需多轮判断启动丢帧。2 MiB 文本双向 INCR、超时取消、属性复用和 Steam UI 通用窗口测试通过。Steam 客户端、启动器和部分依赖未安装，未执行游戏验收。
+- 本机 `build/audit/rc8/vendor.log` 保留高通结果。等待负责人按约定切换到 Turnip 并重启 Ubuntu，随后跑 Turnip 的 all.sh 和禁止熄屏的 host.sh。未代签人工项目。
 
 ## 问题与修复提交
 
@@ -138,7 +145,7 @@ c3b55aa0 保持音频缓冲和视频压缩配置不变。拖动时不再等待�
 
 8 组共享检查、release Java 编译通过。抽取实际 frame 方法，模拟解码器和 60 fps、200 ms 提前量，移动中采样约 1 ms，停止后逐步恢复。测试不代表真机端到端延迟。本机归档 `build/audit/rc7-mac-drag.tar.gz`，SHA256 `05fe8cc3bd271d654ff1de088cec0aa45906b609ac01324ef4326cdb95c12fdb`。新 APK 复验同一视频三种状态，每段拖动至少 20 秒。比对 XdesxShareAudio 的 rtpToSubmitMs、videoWaitMs、underruns 与 DETACH 的 decoder_drops、queue_drops；重点观察开始拖动时是否因追帧触发关键帧请求，停止后是否恢复音画同步。
 
-## rc.8 真机验收
+## rc.8 真机验收计划与命令（原交接）
 
 由 Claude 集成并以 publish=false 构建，负责人确认后再做全新安装、安装测试包和切驱动。先验无缓存解包、更新 core、Mesa 校验、桌面、中文 locale，再验中断下载重试和已完成后断网启动。确认 SSH 公钥登录与 LAN 开关、面板切驱动重启后仅有一套会话。切换前保存工作，host 会停启应用。不要把 --install 用于留有数据的设备。
 
