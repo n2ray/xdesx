@@ -145,7 +145,7 @@ timeout 20 xclip -sel c -o -t image/png >/dev/null 2>&1 &&
     ok "a text copy refuses an image/png paste"
 timeout 20 xclip -sel c -o > "$tmp/small.out" 2>/dev/null
 cmp -s "$tmp/small.txt" "$tmp/small.out" && ok "small text pasted back identical" ||
-    bad "small text pasted back as: $(head -c 40 "$tmp/small.out" 2>/dev/null)"
+    bad "small text paste differs from the test copy"
 if [ -s "$tmp/tiny.png" ]; then
     timeout 10 xclip -sel c -t image/png -i "$tmp/tiny.png" </dev/null >/dev/null 2>&1
     wait_adopted "$tmp/tiny.png" || bad "the server did not take a small image copy over"
