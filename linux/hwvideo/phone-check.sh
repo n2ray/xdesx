@@ -37,10 +37,8 @@ here=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 clip=$HOME/cbt/v.mp4
 page=file://$HOME/cbt/t.html#video
 display=${DISPLAY:-}
-work=$(mktemp -d "${TMPDIR:-/tmp}/xdesk-phone-check.XXXXXX")
-profiles=()
-pids=()
-groups=()
+work=$(mktemp -d "${TMPDIR:-/tmp}/xdesk-phone-check.XXXXXX") || exit 1
+chrome_group=''
 failures=0
 
 red=$(printf '\033[31m'); green=$(printf '\033[32m'); yellow=$(printf '\033[33m'); plain=$(printf '\033[0m')
@@ -73,32 +71,17 @@ driver_name() {
     esac
 }
 
-cleanup() {
-    local pid file group
-    # Chrome runs in a session of its own (chrome_run): its GPU process and the helpers that carry no profile on their
-    # command line go with the group, which killing the launcher alone does not do.
-    for file in "${groups[@]:-}"; do
-        [ -n "$file" ] || continue
-        group=$(cat "$file" 2>/dev/null) || continue
-        [ -n "$group" ] && kill -TERM -- "-$group" 2>/dev/null
-    done
-    for pid in "${pids[@]:-}"; do
-        [ -n "$pid" ] && kill "$pid" 2>/dev/null
-    done
-    sleep 1
-    for file in "${groups[@]:-}"; do
-        [ -n "$file" ] || continue
-        group=$(cat "$file" 2>/dev/null) || continue
-        [ -n "$group" ] && kill -KILL -- "-$group" 2>/dev/null
-    done
-    # Anything of ours that outlived both: the temporary directories name them (mpv, a browser that ignored the signal)
-    for pid in $(pgrep -f 'xdesk-phone-check\.' 2>/dev/null); do
-        kill -KILL "$pid" 2>/dev/null
-    done
-    if [ ${#profiles[@]} -gt 0 ]; then rm -rf "${profiles[@]}"; fi
-    rm -rf "$work"
+stop_chrome() {
+    [ -n "$chrome_group" ] || return 0
+    if kill -TERM -- "-$chrome_group" 2>/dev/null; then
+        sleep 1
+        kill -KILL -- "-$chrome_group" 2>/dev/null || :
+    fi
+    chrome_group=''
 }
-trap cleanup EXIT INT TERM
+trap 'stop_chrome; rm -rf "$work"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 [ -r "$clip" ] || { fail "no $clip (1080p H.264, the file the checks play)"; echo "Stopped: nothing to test."; exit 1; }
 [ -r "$HOME/cbt/t.html" ] || unmet "no $HOME/cbt/t.html (the page c) and d) load: all.sh installs it from linux/hwvideo/t.html)"
@@ -286,11 +269,9 @@ ticks() {   # CPU ticks of every process of one Chrome profile
 }
 chrome_run() {  # $1 log, extra arguments after it; prints the CPU percentage of the 15 s window, the browser's status
                 # and whether the browser was still there when the window ended
-    local log=$1 profile pidfile launcher before after held tck status up
+    local log=$1 profile launcher before after held tck status up
     shift
-    profile=$(mktemp -d "$work/profile.XXXXXX")
-    profiles+=("$profile")
-    pidfile=$profile/pid
+    profile=$(mktemp -d "$work/profile.XXXXXX") || exit 1
     # A session of its own, so that everything Chrome starts shares one process group: its GPU process and its helpers
     # do not carry --user-data-dir, but they do inherit the group, and that is what cleanup signals. timeout runs the
     # browser in that same group (--foreground: it does not make one of its own), and is only there for a browser that
@@ -298,13 +279,15 @@ chrome_run() {  # $1 log, extra arguments after it; prints the CPU percentage of
     # 20 s of page: 5 s for the browser to start and load, then a 15 s window in which CPU time and frames are counted.
     # XDESK_AHB_DEBUG=1 only adds lines to the log (the fd -> AHardwareBuffer table, and zink's lookups in it), which
     # is how the run below says which route the frames took; it changes no behaviour.
-    setsid sh -c 'echo $$ >"$1"; shift; exec timeout --foreground --kill-after=5 60 "$@"' sh "$pidfile" env XDESK_AHB_DEBUG=1 \
+    # Without job control the background child is not a group leader, so setsid keeps its PID.
+    set +m
+    setsid timeout --foreground --kill-after=5 60 env XDESK_AHB_DEBUG=1 \
         "$chrome" --user-data-dir="$profile" --no-first-run --no-default-browser-check --no-sandbox \
         --disable-extensions --disable-sync --disable-background-networking --disable-component-update \
         --autoplay-policy=no-user-gesture-required --enable-logging=stderr --log-level=0 \
         --window-size=1280,720 "$@" "$page" >"$log" 2>&1 &
     launcher=$!
-    groups+=("$pidfile")
+    chrome_group=$launcher
     sleep 5
     before=$(ticks "$profile")
     sleep 15
@@ -314,7 +297,7 @@ chrome_run() {  # $1 log, extra arguments after it; prints the CPU percentage of
     # is then read against.
     up=0
     pgrep -f -- "$profile" >/dev/null 2>&1 && up=1
-    kill -TERM -- "-$(cat "$pidfile" 2>/dev/null)" 2>/dev/null
+    stop_chrome
     wait "$launcher" 2>/dev/null
     status=$?
     tck=$(getconf CLK_TCK)
@@ -342,8 +325,8 @@ else
     echo
     echo "d) $chrome, plain, 20 s"
     log=$work/chrome.log
-    run=$(chrome_run "$log")
-    read -r held status up <<<"$run"
+    chrome_run "$log" >"$work/chrome.status"
+    read -r held status up <"$work/chrome.status"
     decodes=$(hwdec_lines "$log")
     video=$(video_line "$log")
     consoles=$(grep -ac 'INFO:CONSOLE' "$log" 2>/dev/null || true)

@@ -49,8 +49,7 @@ set -u
 
 clip=${XDESK_CLIP:-$HOME/cbt/v.mp4}
 display=${DISPLAY:-}
-work=$(mktemp -d "${TMPDIR:-/tmp}/xdesk-display-check.XXXXXX")
-pids=()
+work=$(mktemp -d "${TMPDIR:-/tmp}/xdesk-display-check.XXXXXX") || exit 1
 failures=0
 with_firefox=1 with_vlc=1
 
@@ -78,15 +77,10 @@ unmet() { if [ "${XDESK_CHECK_GATE:-0}" = 1 ]; then fail "$*"; else note "$*"; f
 need() { command -v "$1" >/dev/null 2>&1 && return 0; unmet "$2"; return 1; }
 evidence() { sed -e 's/^/     /' "$@"; }
 
-cleanup() {
-    local pid
-    for pid in "${pids[@]:-}"; do [ -n "$pid" ] && kill "$pid" 2>/dev/null; done
-    sleep 1
-    for pid in "${pids[@]:-}"; do [ -n "$pid" ] && kill -KILL "$pid" 2>/dev/null; done
-    for pid in $(pgrep -f 'xdesk-display-check\.' 2>/dev/null); do kill -KILL "$pid" 2>/dev/null; done
-    rm -rf "$work"
-}
-trap cleanup EXIT INT TERM
+# All probes are synchronous. Other concurrent runs own their own temporary files.
+trap 'rm -rf "$work"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 L=/usr/lib/aarch64-linux-gnu
 vendor_session=0
