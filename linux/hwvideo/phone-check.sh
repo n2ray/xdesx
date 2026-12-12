@@ -238,19 +238,19 @@ else
         evidence "$mpv_log" | tail -5
         warn "   the stack: LD_PRELOAD of linux/hwvideo/segv-backtrace.c, or hwvideo-debug.sh's mpv section"
     elif grep -qi 'using hardware decoding (vaapi)' "$mpv_log"; then
-        if grep -qiE 'using software decoding|falling back|Falling back' "$mpv_log"; then
+        if grep -qiE 'using software decoding|falling back to software decoding' "$mpv_log"; then
             if [ "$vendor_session" -eq 1 ]; then
                 # mpv's zero-copy is EGL_EXT_image_dma_buf_import per plane, and the vendor ICD has no dma-buf import at
                 # all - which is why the bridge hands it two AHardwareBuffers, one per plane (README, "Design A,
                 # phase 2"). The Mesa that does it is the system's (xdesk-gpu installed it); a fallback means its zink
                 # refused the AHB import, and the log line below says so.
-                warn "c) mpv fell back to software decoding: $(grep -iE 'software decoding|falling back' "$mpv_log" | head -1)"
+                fail "c) mpv fell back to software decoding: $(grep -iE 'software decoding|falling back to software decoding' "$mpv_log" | head -1)"
                 warn "   a vendor session can only import an AHardwareBuffer; the NV12 planes are two of them (phase 2)."
                 warn "   Tell them apart with: DMD_VA_LOG=1 mpv --hwdec=vaapi ... 2>&1 | grep 'AHardwareBuffer NV12'"
                 warn "   (two 'registered' lines per surface = the AHB path; a zink line about 'not an AHardwareBuffer' is"
                 warn "   the import itself)"
             else
-                fail "c) hardware decoding started and then fell back: $(grep -iE 'software decoding|falling back' "$mpv_log" | head -1)"
+                fail "c) hardware decoding started and then fell back: $(grep -iE 'software decoding|falling back to software decoding' "$mpv_log" | head -1)"
             fi
         elif [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
             fail "c) mpv did not stop after --length=8 (timeout, status $status)"

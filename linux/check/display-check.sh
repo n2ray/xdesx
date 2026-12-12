@@ -308,14 +308,13 @@ else
     timeout 60 mpv --hwdec=vaapi --vo=gpu --gpu-api=opengl --gpu-context=x11egl --length=8 \
         --msg-level=vd=info,vo=info "$clip" >"$work/mpv.log" 2>&1
     status=$?
-    if [ "$status" -eq 139 ] || [ "$status" -eq 134 ]; then
-        fail "g) mpv crashed (status $status) on the decoded frame's import"
+    if [ "$status" -ne 0 ]; then
+        fail "g) mpv did not complete playback (status $status)"
         evidence "$work/mpv.log" | tail -5
+    elif grep -qiE 'falling back to software decoding|using software decoding' "$work/mpv.log"; then
+        fail "g) mpv fell back to software decoding"
     elif grep -qi 'using hardware decoding (vaapi)' "$work/mpv.log"; then
         pass "g) $(grep -i 'using hardware decoding' "$work/mpv.log" | head -1)"
-        if grep -qiE 'falling back|using software decoding' "$work/mpv.log"; then
-            fail "g) ...and it fell back to software"
-        fi
     else
         fail "g) mpv did not decode in hardware (status $status):"
         evidence "$work/mpv.log" | tail -10
