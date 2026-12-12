@@ -30,7 +30,7 @@ final class TermuxCommand {
         RESULT_EXIT = "exitCode", RESULT_ERR = "err", RESULT_ERRMSG = "errmsg";
     /** bash 找不到命令。 */
     private static final int EXIT_NOT_FOUND = 127;
-    private static final String INSTALL_SCRIPT = "curl -fsSL https://raw.githubusercontent.com/n2ray/xdesx/xdesx/xdesx/install.sh";
+    private static final String INSTALL_SCRIPT = "curl -fsSL https://raw.githubusercontent.com/n2ray/xdesx/main/xdesk/install.sh";
     private static final String INSTALL = INSTALL_SCRIPT + " | bash";
 
     /**
@@ -43,7 +43,7 @@ final class TermuxCommand {
             String v = BuildConfig.VERSION_NAME;
             if (v != null && !v.isEmpty() && Character.isDigit(v.charAt(0)) && !v.contains("dev")) version = "v" + v;
         }
-        return version == null ? INSTALL : INSTALL_SCRIPT + " | XDESX_VERSION=" + version + " bash";
+        return version == null ? INSTALL : INSTALL_SCRIPT + " | XDESK_VERSION=" + version + " bash";
     }
 
     private static final SparseArray<Callback> PENDING = new SparseArray<>();
