@@ -1232,12 +1232,12 @@ public class InjectorService extends IInjector.Stub {
 
     }
     private volatile boolean padPointerVisible;
-    // The watcher and its owner are scoped to one move of one Chrome task onto HDMI.
+    // The watcher and its owner are scoped to one move of one task onto HDMI.
     private FullscreenSecureWatch secureWatch;
-    private boolean securePage, securePointer;
+    private boolean secureWindow, securePointer;
 
     private void updateSecurePointer() {
-        boolean enabled = securePage && !fullscreenPassthrough && fullscreenMouse != null;
+        boolean enabled = secureWindow && !fullscreenPassthrough && fullscreenMouse != null;
         if (enabled == securePointer) return;
         securePointer = enabled;
         fullscreenMouse.setGrabbed(enabled);
@@ -1248,14 +1248,16 @@ public class InjectorService extends IInjector.Stub {
         });
     }
 
-    private void watchChromeCursor(String pkg, int display, EvdevReader owner) {
-        if (desktopDevices == null || !"com.android.chrome".equals(pkg)
-                || !"Xiaomi".equalsIgnoreCase(android.os.Build.MANUFACTURER)) return;
+    // A fullscreen task on the external display may carry FLAG_SECURE (a browser's protected page, a player, a
+    // banking app): the system then hides every pointer it knows, ours included, so the desktop mouse gets one drawn
+    // here. Whichever window is secure decides, not which application it is.
+    private void watchSecureCursor(int display, EvdevReader owner) {
+        if (desktopDevices == null) return;
         try {
-            secureWatch = new FullscreenSecureWatch(display, pkg, secure -> post(() -> {
+            secureWatch = new FullscreenSecureWatch(display, secure -> post(() -> {
                 synchronized (appDisplays) {
                     if (fullscreenMouse != owner || secureWatch == null) return;
-                    securePage = secure;
+                    secureWindow = secure;
                     updateSecurePointer();
                 }
             }));
@@ -1271,7 +1273,7 @@ public class InjectorService extends IInjector.Stub {
             try { secureWatch.unregister(); } catch (RuntimeException | LinkageError ignored) {}
             secureWatch = null;
         }
-        securePage = securePointer = false;
+        secureWindow = securePointer = false;
     }
 
     private final EvdevReader.Sink fullscreenInput = new EvdevReader.Sink() {
@@ -1469,7 +1471,7 @@ public class InjectorService extends IInjector.Stub {
                 mouse.setHotkeyEnabled(fullscreenGamePackage != null);
                 fullscreenMouse = mouse;
                 fullscreenMouse.start();
-                watchChromeCursor(pkg,external,mouse);
+                watchSecureCursor(external,mouse);
             } else if (moved >= 0) {
                 if (hdmiLaunch!=null) {
                     hdmiLaunch.closeExcept(moved);
