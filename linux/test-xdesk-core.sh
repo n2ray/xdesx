@@ -214,7 +214,9 @@ else
     echo "skip: xdesk-gpu's unpack, a quiet second run, and whether what it links against is installed (MESA_SHA PENDING)"
 fi
 
-apt_get install -y -q --reinstall "$DEB" && ok "reinstall"
+# --allow-downgrades: once the repository this package names carries the same version, apt ranks its copy above
+# this rebuild (other bytes) and calls the reinstall a downgrade
+apt_get install -y -q --allow-downgrades --reinstall "$DEB" && ok "reinstall"
 # The system's libdrm again, and the search order without ours: ldconfig's first libdrm.so.2 is not ours any more
 apt_get remove -y -q xdesk-core
 [ ! -e /etc/ld.so.conf.d/00-xdesk-hwvideo.conf ] && ok "ld.so.conf.d entry removed" || no "ld.so.conf.d entry left"
