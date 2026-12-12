@@ -633,6 +633,12 @@ void handleLorieEvents(int fd, __unused int ready, __unused void *ignored) {
 }
 
 void lorieSendClipboardData(const char* data, size_t len) {
+    // The app hangs up on a larger event than this (activity.cpp): a copy that grew past the limit on the way here - the
+    // widening to UTF-8 doubles a Latin-1 copy's size - stays on the X side, where the cache keeps it, and says so once.
+    if (len > LORIE_CLIPBOARD_MAX) {
+        log(WARN, "clipboard: %zu bytes stay on the X side (the app takes %u)", len, LORIE_CLIPBOARD_MAX);
+        return;
+    }
     if (data) {
         lorieEvent e = { .clipboardSend = { .t = EVENT_CLIPBOARD_SEND, .mime = LORIE_CLIPBOARD_TEXT, .count = (uint32_t) len } };
         sendEventToApp(&e, data, len);
