@@ -72,11 +72,12 @@ scenario() {    # label want_exit want_alive want_notapplied want_rows
     check "$1: total rows" "$5" "$(grep -c ' (exit [0-9][0-9]*)$' "$summ")"
 }
 
-# Vendor session: 2 blob types x 2 layers x 3 modes = 12 rows.
+# Vendor session: 2 compatible types per layer x 2 layers x 3 modes = 12 rows.
 export XDESK_VENDOR_VULKAN=1
 scenario "vendor-ok" 0 12 0 12
 check "vendor-ok: launcher calls" 6 "$(grep -c '' "$FAKE_LAUNCH_LOG")"
-check "vendor-ok: blob types" "6 6" "$(grep -c 'type=1' "$summ") $(grep -c 'type=4' "$summ")"
+for t in 0 6; do check "native type $t" 3 "$(grep -c "^direct .*type=$t " "$summ")"; done
+for t in 1 4; do check "import type $t" 3 "$(grep -c "^placed .*type=$t " "$summ")"; done
 export FAKE_ACTIVE_ANY=1; scenario "direct-sees-placed" 2 6 6 12; unset FAKE_ACTIVE_ANY
 export FAKE_BLOB=nobound; scenario "target-marker-missing" 2 6 6 12; unset FAKE_BLOB
 export FAKE_BLOB=missing; scenario "blob-missing" 2 6 6 12; unset FAKE_BLOB

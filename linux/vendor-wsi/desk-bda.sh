@@ -52,8 +52,12 @@ run() {
     case "$verdict" in ALIVE) ;; NOTAPPLIED) [ "$status" = 0 ] && status=2 || :;; *) status=1;; esac
 }
 if [ "$vendor" = 1 ]; then
-    for t in 1 4; do
-        for layer in direct placed; do
+    # Adreno 830 reports 0x41 for native buffers and 0x12 for imported AHBs.
+    # The probe checks each requested type against the actual buffer requirements.
+    for layer in direct placed; do
+        types="0 6"
+        if [ "$layer" = placed ]; then types="1 4"; fi
+        for t in $types; do
             for mode in ssbo flag address; do run "$layer" "$mode" "$t"; done
         done
     done
