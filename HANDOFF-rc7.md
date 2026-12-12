@@ -1,10 +1,31 @@
 # xdesx 1.0 候选版独立审计交接
 
-**rc.8 已按负责人授权构建并覆盖安装。继续 RC 验证，尚未正式发布。** 跨端图片不列入 1.0。下文 rc.7 的限制及历史测试结果保留作为对照。
+**rc.8 已完成覆盖升级和全新安装实测。继续 RC 验证，尚未正式发布。** 跨端图片不列入 1.0。下文 rc.7 的限制及历史测试结果保留作为对照。
 
 - 工作区 /Volumes/T2/Projects/xdesx-wt/audit-rc7，分支 `audit/rc7`，基线 `eb1273d9a614d6d871475505959d085906f0118a`。
-- 最后一个代码提交 `c3b55aa099e40212b0224ef3d007a9056e009f11`。其后仅提交本文件。含文档的交接 SHA 用 `git rev-parse audit/rc7` 读取，文档不能嵌入自身提交哈希。评审用 `git log --reverse --oneline eb1273d9..audit/rc7`。
+- 最后一个代码提交 `7917ec28e9d534a2ed7b2f02dadf92ffd05d9ac2`。其后仅提交本文件。含文档的交接 SHA 用 `git rev-parse audit/rc7` 读取，文档不能嵌入自身提交哈希。评审用 `git log --reverse --oneline eb1273d9..audit/rc7`。
 - 表中每行对应一个修复提交，另有实验和范围调整各一项，列于表后。位置均基于 eb1273d9。A 为 `lorie-app/src/main/assets/linux`，J 为 `lorie-app/src/main/java/com/termux/x11`，C 为 `lorie/src/main/cpp/lorie`，V 为 `lorie/src/main/java/com/termux/x11`，T 为 `linux/check`，R 为 J 下的 `screenshare`。置信度指代码路径，手机结果另验。
+
+## rc.8 全新安装与双驱动复验，2026-12-12
+
+负责人卸载后，确认旧包不存在，使用与下节相同的签名 APK 全新安装。原生桌面可在 Ubuntu 安装前独立启动，SSH 默认关闭。23:14:18 开始装 Ubuntu，23:16:34 完成。416 MiB 镜像通过校验，解包约 6 秒。仅刷新项目源时缺 libllvm22，自动刷新全部源后从 core 12 升到 40。507 包、dpkg 无损坏或待处理日志、Mesa 固定为 xdesk23。SSH 公钥登录后核对中文 locale、仓库候选版本、DNS、共享目录和三个 Mesa 文件记录。实测启用后的 SSH 监听所有地址，未验证仅本机模式。
+
+经授权安装 Chrome 159、Firefox 162 和验收依赖，新增 171 包、升级 10 包、删除 0 包。dpkg --audit 和 apt-get check 正常。未安装 Steam。桌面终端运行构建时的 all.sh，未使用后续修复，证据在 build/audit/rc8/fresh/。
+
+|驱动|PASS / MANUAL / FAIL|Chrome H.264 实播|失败领域|
+|---|---|---|---|
+|Turnip|3 / 15 / 1|0 / 898|Steam|
+|高通原厂|3 / 14 / 2|11 / 898（1.22%）|视频、Steam|
+
+高通 zink Vulkan 1.3，31 个 AHB 表面。第 5、10、15 秒累计掉帧为 10/299、10/599、11/898，未达到 1% 标准。两种驱动均通过 2 MiB X 内 INCR，显式麦克风连接通过，但默认输入均为 xdesk.monitor，旧脚本仅记 NOTE。未证明跨端大文本或所有编码的实播均通过。
+
+高通原厂追加三次独立 Chrome 配置启动，使用同一 1080p60 H.264 视频、增加分段计数的页面，见 fresh/replay/frames。三次 1 秒采样累计掉帧 9、5、6，15 秒分别为 9/888、5/897、6/897。20 帧全部在首秒采样前丢失，包括循环回跳在内的后续播放未新增掉帧。每次 AHB 查找均命中 64 次，未检测到 GPU 进程退出。三次定时结束（timeout 124），脚本返回 0，.bashrc 已恢复。此为诊断样本，不覆盖原始 all.sh 失败，不放宽 1% 标准。下一步拆分首帧解码、AHB 导入和呈现耗时，暂不归因。
+
+以下修复尚未装机，下一版需复验。
+
+- c039a9d4：首次安装时 files/linux 尚不存在，StatFs 报 ENOENT 并跳过空间检查。改查父目录，区分空间为零和未知，模拟 10 项通过。
+- 714f8794：首装脚本检查新系统的面板、包、驱动与空间预检。12 项模拟通过，重放本次日志可检出错误的 0 MB。
+- 7917ec28：在选择默认输入前启动 xdesk-audiod。模拟验证首次选择与已有偏好，修正无保存偏好时的验收判定。
 
 ## rc.8 覆盖升级实测，2026-12-12
 
