@@ -313,8 +313,9 @@ else
             note "c) the Go test needs Go in the guest (GOOS=linux GOARCH=arm64 go build -o go/burrowtest main.go)"
         fi
         if command -v cc >/dev/null; then
-            if ( cd "$suite" && cc -O1 -o "$suite/sigctx" sigctx.c -lpthread 2>/dev/null ) &&
-               run "$suite" "$work/sigctx.log" timeout 120 ./sigctx; then
+            if ! ( cd "$suite" && cc -O1 -o "$suite/sigctx" sigctx.c -lpthread 2>"$work/sigctx.cc" ); then
+                fail "c) sigctx did not build: $(grep -m1 error "$work/sigctx.cc")"
+            elif run "$suite" "$work/sigctx.log" timeout 120 ./sigctx; then
                 cat "$work/sigctx.log"
                 pass "c) sigctx: a guest signal handler sees the guest's context, never Burrow's"
             else

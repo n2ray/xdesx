@@ -77,7 +77,7 @@ manual_items() {
 # wants: every command an area calls. One that is not in pkgs belongs to the image under test, so its absence is a
 # FAIL - installing it would hide the very thing the area asserts.
 pkgs="v4l-utils ffmpeg vainfo mpv vlc mesa-utils x11-utils x11-xserver-utils libglib2.0-bin pulseaudio-utils
-      pipewire-bin procps gcc perl-base curl python3-gi xclip
+      pipewire-bin procps gcc libc6-dev perl-base curl python3-gi xclip
       libx11-dev libxtst-dev libxrender-dev libxcomposite-dev libxdamage-dev libgl-dev"
 wants="v4l2-ctl ffmpeg vainfo mpv vlc es2_info eglinfo glxinfo vulkaninfo pactl pw-dump pw-top pw-cat pacat parec paplay
        xprop xwininfo xdpyinfo xrandr xmodmap gdbus gio ip ss curl ldd ldconfig od gcc perl python3 pgrep xclip
@@ -110,6 +110,8 @@ fi
 
 missing=""
 for c in $wants; do command -v "$c" >/dev/null 2>&1 || missing="$missing $c"; done
+# xdesk-core's wrapper is there before Chrome is: it is the browser behind it that the areas use
+[ -x /opt/google/chrome/google-chrome ] || case "$missing" in *google-chrome-stable*) ;; *) missing="$missing google-chrome-stable";; esac
 if [ -n "$missing" ]; then
     say ""
     say "FAIL tools:$missing"
