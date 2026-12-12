@@ -49,12 +49,14 @@ while [ $# -gt 0 ]; do
         --install) install=1 ;;
         --macshare) macshare=1 ;;
         --beta) gate_beta=${2:-}; shift ;;
-        --serial) serial=${2:-$serial}; shift ;;
+        --serial) [ -n "${2:-}" ] || { echo "--serial needs a device" >&2; exit 2; }; serial=$2; shift ;;
         -h|--help) sed -n '2,/^set -u$/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown option $1 (see --help)" >&2; exit 2 ;;
     esac
     shift
 done
+# The lifecycle and fresh-install children must operate on the selected device too.
+export XDESK_SERIAL="$serial"
 
 red=$(printf '\033[31m'); green=$(printf '\033[32m'); yellow=$(printf '\033[33m'); plain=$(printf '\033[0m')
 if [ ! -t 1 ]; then red=; green=; yellow=; plain=; fi
