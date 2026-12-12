@@ -15,7 +15,9 @@
 # What is installed is recorded in /var/lib/xdesk/gpu; a run does something only when that differs from the version
 # below or when a package put its own files back (dpkg triggers this: xdesk-core's "triggers").
 # A new version: change it here, raise xdesk-core's version and the app's NEED (xdesk-update).
-# Run by xdesk-core's postinst and trigger, and at each start by xdesk-update; no network leaves things as they are.
+# Run by xdesk-core's postinst and trigger, and at each start by xdesk-update. No network leaves the system's own Mesa
+# in place, and the run says so with a non-zero exit: the package's own steps ignore it (an offline upgrade keeps what
+# the system has), xdesk-update makes it a failed first install (there is no desktop to fall back on yet).
 set -u
 # Our Mesa: the tarball linux/hwvideo/build-mesa.sh builds (lfdevs' source, options and file list, plus the patches),
 # published as a release of XDesk's fork of their repository. MESA_SHA is that release's sha256sums.txt; until it is
@@ -81,11 +83,19 @@ elif get "$MESA_URL" "$MESA_SHA" "$CACHE/mesa-$MESA_ID.tar.gz"; then
     tar -xzf "$CACHE/mesa-$MESA_ID.tar.gz" -C / && ldconfig && unduplicate || ok=0
     # What the tarball links against has to be on the system already: it is not a package, so xdesk-core's Depends is
     # what installs it (linux/hwvideo/mesa-needs-packages.sh derives that list). A system that still lacks one has GL
-    # clients without a visual and no reason in any log - say it here, once, at the unpack.
+    # clients without a visual and no reason in any log - say it here, at the unpack, and do not call the Mesa in place:
+    # a driver that can not load is not installed either.
     for f in "$L/libgallium-27.0.0-devel.so" "$L/libvulkan_freedreno.so"; do
-        [ -e "$f" ] || continue
+        if [ ! -e "$f" ]; then
+            ok=0
+            echo "xdesk-gpu: ${f##*/} is missing after the unpack" >&2
+            continue
+        fi
         lacking=$(ldd "$f" 2>/dev/null | sed -n 's/^[[:space:]]*\([^ ]*\) => not found$/\1/p' | tr '\n' ' ')
-        [ -z "$lacking" ] || echo "xdesk-gpu: ${f##*/} needs what is not installed: ${lacking% } - xdesk-core's Depends should have (raise it, or install them)" >&2
+        if [ -n "$lacking" ]; then
+            ok=0
+            echo "xdesk-gpu: ${f##*/} needs what is not installed: ${lacking% } - xdesk-core's Depends should have (raise it, or install them)" >&2
+        fi
     done
     # Only the one wanted: an older download goes
     for f in "$CACHE"/mesa-*.tar.gz; do [ "$f" = "$CACHE/mesa-$MESA_ID.tar.gz" ] || rm -f "$f"; done
@@ -93,7 +103,12 @@ else ok=0; fi
 if [ $ok = 1 ]; then
     printf '%s\n%s\n' "$want" "$(stamp)" > "$STATE"
     echo "xdesk-gpu: $MESA_ID"
-else
-    rm -f "$STATE"    # the next run tries again
+    exit 0
 fi
-exit 0
+rm -f "$STATE"    # the next run tries again
+# Not having this Mesa is a start that keeps what the system has (an older Mesa, Ubuntu's own) - but a system the app
+# has not finished installing (it writes .xdesk-ok after this, xdesk-update) has nothing to keep, and there the reason
+# above is the install's failure, retried when the network is back.
+[ -e /.xdesk-ok ] && exit 0
+echo "xdesk-gpu: $MESA_ID is not installed: the install fails, the next start tries again" >&2
+exit 1

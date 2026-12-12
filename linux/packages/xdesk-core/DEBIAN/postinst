@@ -52,7 +52,7 @@ hwvideo() {
 # one Mesa possible at all (linux/hwvideo/build-mesa.sh). Nothing here puts a driver there any more: there is no facade
 # and no second gallium, so nothing to put back when a Mesa package touches that directory. What does come back is the
 # Mesa: the trigger on it below runs xdesk-gpu again.
-if [ "$1" = triggered ]; then vblank; rootway; hwvideo; /usr/lib/xdesk/xdesk-gpu; exit 0; fi
+if [ "$1" = triggered ]; then vblank; rootway; hwvideo; /usr/lib/xdesk/xdesk-gpu || true; exit 0; fi
 [ "$1" = configure ] || exit 0
 vblank
 hwvideo
