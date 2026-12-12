@@ -28,9 +28,9 @@ cat >"$dir/page.html" <<'HTML'
 HTML
 
 chrome=/opt/google/chrome/chrome
-[ -x "$chrome" ] || chrome=$(command -v google-chrome-stable || command -v google-chrome || true)
+if [ ! -x "$chrome" ] && [ -x /opt/google/chrome/google-chrome ]; then chrome=/usr/bin/google-chrome-stable; fi
 if [ -z "$chrome" ] || [ ! -x "$chrome" ]; then
-    fail "a) no Chrome: /opt/google/chrome/chrome and google-chrome-stable are both missing (xdesk-core installs the wrapper)"
+    fail "a) Chrome is missing (sudo apt install google-chrome-stable)"
 else
     if timeout 60 "$chrome" --headless=new --no-sandbox --user-data-dir="$dir/chrome" \
             --dump-dom "data:text/html,<p>hi</p>" 2>/dev/null | grep -q '<p>hi</p>'; then

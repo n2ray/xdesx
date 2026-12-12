@@ -270,7 +270,11 @@ fi
 # browser a user starts. Its own GPU scan has to name the same device: Chrome compares the two, and that comparison is
 # why libpci3 is a dependency (ANGLE's PCI scan reads the same sysfs tree libdrm does; without it the scan is Vulkan's,
 # whose 32-bit device id no PCI device can carry).
-chrome=$(command -v google-chrome-stable || command -v google-chrome || command -v chromium)
+chrome=
+if [ -x /opt/google/chrome/google-chrome ]; then
+    chrome=$(command -v google-chrome-stable || command -v google-chrome || true)
+fi
+[ -n "$chrome" ] || chrome=$(command -v chromium || true)
 ticks() {   # CPU ticks of every process of one Chrome profile
     local total=0 pid value
     for pid in $(pgrep -f -- "$1" 2>/dev/null); do
@@ -333,7 +337,7 @@ chrome_left() {
 hwdec_lines() { grep -oE 'HWDEC [A-Za-z0-9._-]+ (true|false)' "$1" | sort -u; }
 video_line() { grep -oE 'VIDEO total [0-9]+ dropped [0-9]+' "$1" | tail -1; }
 if [ -z "$chrome" ]; then
-    unmet "no Chrome or Chromium (xdesk-core installs google-chrome-stable): the browser was not asked"
+    unmet "no Chrome or Chromium (sudo apt install google-chrome-stable): the browser was not asked"
 else
     echo
     echo "d) $chrome, plain, 20 s"

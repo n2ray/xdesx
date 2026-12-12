@@ -248,13 +248,13 @@ browser() {  # browser <name> <command...>
     return 0
 }
 
-if [ -x /usr/bin/google-chrome-stable ]; then
+if [ -x /usr/bin/google-chrome-stable ] && [ -x /opt/google/chrome/google-chrome ]; then
     # The wrapper (xdesk-core) is what the menu starts; --no-sandbox is its flag. The permission prompt has nobody to
     # answer it here, and Chrome hides every label until it is granted: the fake UI answers it, as a user would.
     browser "c" /usr/bin/google-chrome-stable --headless=new --use-fake-ui-for-media-stream \
         --user-data-dir="$work/chrome-data" "$url"
 else
-    need google-chrome-stable "c) no Google Chrome at /usr/bin/google-chrome-stable (xdesk-core installs it): the browser was not asked"
+    if [ "${XDESK_CHECK_GATE:-0}" = 1 ]; then fail "c) Chrome or its wrapper is missing"; else note "c) Chrome or its wrapper is missing"; fi
 fi
 
 if need firefox "d) no Firefox (sudo apt install firefox): the second browser was not asked"; then

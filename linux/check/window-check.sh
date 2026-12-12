@@ -50,6 +50,7 @@ echo
 
 browser=
 for candidate in google-chrome-stable google-chrome chromium; do
+    [ "$candidate" = chromium ] || [ -x /opt/google/chrome/google-chrome ] || continue
     command -v "$candidate" >/dev/null 2>&1 && { browser=$candidate; break; }
 done
 [ -n "$browser" ] || unmet "a CSD client to fullscreen: no Chrome on this image (it is the gate's browser)"
