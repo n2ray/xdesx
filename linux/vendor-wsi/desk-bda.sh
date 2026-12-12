@@ -31,9 +31,9 @@ fi
 status=0
 run() {
     local layer=$1 mode=$2 type=$3 log="$out/$1-$2-$3.log" rc=0 verdict
-    local -a prefix=()
-    if [ "$layer" = placed ]; then prefix=("$launcher"); fi
-    timeout -k 5 60 "${prefix[@]}" ./bda-probe "$layer" "$mode" "$type" >"$log" 2>&1 || rc=$?
+    set -- ./bda-probe "$layer" "$mode" "$type"
+    if [ "$layer" = placed ]; then set -- "$launcher" "$@"; fi
+    timeout -k 5 60 "$@" >"$log" 2>&1 || rc=$?
     if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then verdict=TIMEOUT
     elif [ "$rc" -gt 128 ]; then verdict=CRASH
     elif [ "$rc" = 4 ]; then verdict=LOST
@@ -43,8 +43,8 @@ run() {
     elif [ "$layer" = placed ] && ! awk -v t="$type" '
         /^DD_PLACED device active backend=android-blob/ {active=1}
         /^DD_PLACED blob / && $4=="type=" t {blob=1}
-        /^target bound$/ {exit}
-        END {exit !(active && blob)}' "$log"; then verdict=NOTAPPLIED
+        /^target bound$/ {bound=1; exit}
+        END {exit !(active && blob && bound)}' "$log"; then verdict=NOTAPPLIED
     elif [ "$layer" = direct ] && grep -q 'DD_PLACED device active' "$log"; then verdict=NOTAPPLIED
     else verdict=ALIVE
     fi
