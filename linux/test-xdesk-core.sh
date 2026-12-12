@@ -66,8 +66,10 @@ asx() { setpriv --reuid=xdesk --regid=xdesk --init-groups env USER=xdesk HOME=/h
 [ "$(asx sudo sh -c 'echo $SUDO_USER:$SUDO_UID:$HOME')" = xdesk:1000:/root ] && ok "sudo: SUDO_USER, HOME" || no "sudo env: $(asx sudo env 2>&1)"
 [ "$(asx sudo -u xdesk id -u):$(asx sudo -i pwd)" = 1000:/root ] && ok "sudo -u, -i" || no "sudo -u/-i"
 [ "$(dpkg-divert --listpackage /usr/bin/google-chrome-stable)" = xdesk-core ] && ok "chrome diversion" || no "chrome diversion"
-# Chrome needs one flag (no user namespaces in the container) and nothing else: the GPU and video are the system's
-grep -qx 'CHROME_FLAGS=--no-sandbox' /usr/bin/google-chrome-stable && ok "chrome wrapper: --no-sandbox" || no "chrome wrapper: $(sed -n 's/^CHROME_FLAGS=//p' /usr/bin/google-chrome-stable)"
+# Chrome's flags: --no-sandbox (no user namespaces in the container), GTK3 and the accessibility tree (the IME's
+# caret); nothing about the GPU or video, which are the system's
+grep -qx 'CHROME_FLAGS="--no-sandbox --gtk-version=3 --force-renderer-accessibility"' /usr/bin/google-chrome-stable &&
+    ok "chrome wrapper: its flags" || no "chrome wrapper: $(sed -n 's/^CHROME_FLAGS=//p' /usr/bin/google-chrome-stable)"
 [ ! -e /usr/lib/xdesk/chrome-zink.sh ] && [ ! -e /usr/lib/xdesk/chrome-zink ] && ok "no Chrome-only video scripts" || no "chrome-zink left behind"
 
 # Hardware video decoding, for every program (linux/hwvideo): a libdrm that knows the phone's GPU node first in the
