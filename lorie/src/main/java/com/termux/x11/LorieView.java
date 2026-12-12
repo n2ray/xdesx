@@ -837,7 +837,14 @@ public class LorieView extends SurfaceView implements InputStub {
     public static volatile java.util.function.Consumer<String> onClipboardFromX;
 
     void setClipboardText(String text) {
-        clipboard.setPrimaryClip(ClipData.newPlainText("X11 clipboard", text));
+        try {
+            clipboard.setPrimaryClip(ClipData.newPlainText("X11 clipboard", text));
+        } catch (RuntimeException e) {
+            // A copy over Binder's ~1 MB transaction limit (TransactionTooLargeException) stays an X copy: the X
+            // server keeps serving it to X clients, only Android's clipboard does not get it.
+            android.util.Log.w("LorieView", "clipboard: " + text.length() + " chars stay on the X side: " + e);
+            return;
+        }
         java.util.function.Consumer<String> share = onClipboardFromX;
         if (share != null) share.accept(text);
 
