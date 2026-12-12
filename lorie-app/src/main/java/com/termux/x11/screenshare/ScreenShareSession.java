@@ -78,6 +78,8 @@ public final class ScreenShareSession {
     private final Listener listener;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService input = Executors.newSingleThreadExecutor();
+    // Owned from socket allocation, even before direct is ready to accept input.
+    private volatile DirectSession transport;
     private volatile DirectSession direct;
     private volatile AvcReceiver receiver;
     private volatile boolean closed;
@@ -202,7 +204,7 @@ public final class ScreenShareSession {
     /** Disconnects: sockets and decoder; the Mac's display layout comes back when its sharing session ends. */
     public void close() {
         closed = true;
-        DirectSession d = direct;
+        DirectSession d = transport;
         if (d != null) d.close();
         input.shutdown();
         detach();
@@ -725,9 +727,14 @@ public final class ScreenShareSession {
                 }
                 if (again != null) {
                     Log.i(TAG, "HEVC_FALLBACK reconnecting with H.264" + (failure != null ? " after: " + failure : ""));
-                    switchToAvc();
-                    failure = null;
-                    connect(again);
+                    try {
+                        switchToAvc();
+                        failure = null;
+                        connect(again);
+                    } finally {
+                        // Cancellation may precede the login that normally clears this copy.
+                        Arrays.fill(again, (char) 0);
+                    }
                 }
             }
             if (failure != null) throw failure;
@@ -754,7 +761,9 @@ public final class ScreenShareSession {
         mediaFailed = false;
         // At home, straight over the local network when this Mac's key answers there (MacLan); else the saved address
         String address = MacLan.pick(context, host);
+        if (closed) return;
         try (DirectSession d = new DirectSession(context, address, width, height, sizing.desktopW, sizing.desktopH, !host.fixed1080)) {
+            transport = d;
             if (closed) return;
             d.cursorChanged = shape -> ui.post(() -> {
                 if (closed || my != attempt) return;
@@ -788,11 +797,7 @@ public final class ScreenShareSession {
                 receiver = r;
                 direct = d;
                 if (mediaPaused) send(current -> current.setMediaPaused(mediaPaused,receiver));
-                // Disconnected while this was connecting (close() found no connection to close yet): it ends here
-                if (closed) {
-                    d.close();
-                    return;
-                }
+                if (closed) return;
                 if (pictureHidden) send(session -> {
                     if (pictureHidden) session.hidePicture(r);
                 });
@@ -842,6 +847,7 @@ public final class ScreenShareSession {
             }
         } finally {
             direct = null;
+            transport = null;
             receiver = null;
             cancelFirstFrameTimer();
         }

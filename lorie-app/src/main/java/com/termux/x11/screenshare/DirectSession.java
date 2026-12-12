@@ -19,6 +19,8 @@ final class DirectSession implements Closeable {
     final InetAddress host;
     final SecureRandom rng=new SecureRandom();
     final Socket control=new Socket();
+    private final Socket wake=new Socket();
+    private final CountDownLatch stopped=new CountDownLatch(1);
     /** SHA-256 of the Mac's RSA key, once the login has fetched it (MacLan: the same Mac at another address). */
     volatile String serverKey;
     final MacMediaPort video, audio;
@@ -93,7 +95,20 @@ final class DirectSession implements Closeable {
             if (report != null) report.run();
         });
     }
-    public void close(){probes.shutdownNow();audio.close();soundReceiver.close();video.close();try{control.close();}catch(IOException ignored){}}
+    public void close() {
+        stopped.countDown();
+        probes.shutdownNow();
+        try { wake.close(); } catch (IOException ignored) { }
+        try { control.close(); } catch (IOException ignored) { }
+        audio.close();
+        soundReceiver.close();
+        video.close();
+    }
+
+    private void startupDelay(int millis) throws IOException, InterruptedException {
+        if (stopped.await(millis,TimeUnit.MILLISECONDS)) throw new IOException("screen sharing cancelled");
+    }
+
     byte[] asset(String n)throws IOException{try(InputStream s=assets.open("screenshare/"+n)){ByteArrayOutputStream b=new ByteArrayOutputStream();byte[] buf=new byte[1024];int len;while((len=s.read(buf))!=-1)b.write(buf,0,len);return b.toByteArray();}}
     static byte[] cat(byte[]... parts){ByteArrayOutputStream o=new ByteArrayOutputStream();for(byte[] p:parts)o.write(p,0,p.length);return o.toByteArray();}
     static byte[] b(int... v){byte[] a=new byte[v.length];for(int i=0;i<v.length;i++)a[i]=(byte)v[i];return a;}
@@ -132,12 +147,12 @@ final class DirectSession implements Closeable {
     byte[] start(String username, char[] password, java.util.function.IntConsumer stage) throws Exception {
         stage.accept(ScreenShareSession.STAGE_CONNECT);
         InetSocketAddress server = new InetSocketAddress(host, 5900);
-        try (Socket wake = new Socket()) {
-            wake.connect(server, 5000);
-            wake.setSoTimeout(5000);
-            banner(wake);
+        try (Socket waking = wake) {
+            waking.connect(server, 5000);
+            waking.setSoTimeout(5000);
+            banner(waking);
         }
-        Thread.sleep(1400);
+        startupDelay(1400);
         control.connect(server, 5000);
         control.setTcpNoDelay(true);
         control.setSoTimeout(15000);
@@ -156,7 +171,7 @@ final class DirectSession implements Closeable {
         }
         startMediaProbes();
         // Allow avconferenced to open its UDP endpoints before advertising the streams.
-        Thread.sleep(5000);
+        startupDelay(5000);
         byte[] receiveKey = random(46);
         configuringMedia = true;
         sendMediaConfiguration(receiveKey);
