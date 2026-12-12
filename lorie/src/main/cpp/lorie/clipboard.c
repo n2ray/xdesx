@@ -219,6 +219,12 @@ static struct {
 #define INCR_CHUNK (64u * 1024)
 /* A transfer that never ends must not grow the server without bound; the phone's own limit is the same 64 MB. */
 #define INCR_MAX (64u << 20)
+/* The pastes in flight together may hold two whole copies - a client that never reads to the end must not be able to
+ * keep one allocated per request, and one big paste must not lock the clipboard against the next one. */
+#define INCR_INFLIGHT_MAX (2 * INCR_MAX)
+/* A chunk is 64 KB and the reader's next delete asks for the next one: a reader that has not come back in this long has
+ * gone, and its transfer (and the copy it holds) goes with it. */
+#define INCR_IDLE_MS (10 * 1000)
 
 /* An X client's copy being received from it. */
 static struct {
@@ -238,6 +244,7 @@ struct LorieIncrSend {
     size_t len, offset;
     Bool pending;       /* a write is on the work queue */
     Bool dead;          /* finished, or the requester is gone: freed by that write */
+    OsTimerPtr timer;   /* armed while the requester has a chunk to take: no delete for INCR_IDLE_MS ends it */
     struct LorieIncrSend* next;
 };
 static struct LorieIncrSend *incrSendHead;
@@ -410,8 +417,52 @@ static void lorieIncrSendUnlink(struct LorieIncrSend *send) {
     if (*link)
         *link = send->next;
 
+    if (send->timer) {
+        TimerFree(send->timer);
+        send->timer = NULL;
+    }
     free(send->data);
     free(send);
+}
+
+/* Takes a transfer out: at once when none of it is queued, else the write that is queued frees it - it must not run
+ * into a transfer that has been freed under it. */
+static void lorieIncrSendDrop(struct LorieIncrSend *send) {
+    send->dead = TRUE;
+    if (!send->pending)
+        lorieIncrSendUnlink(send);
+}
+
+/* The requester has its chunk and has not come back for the next one: the transfer is over. */
+static CARD32 lorieIncrSendTimeout(__unused OsTimerPtr timer, __unused CARD32 now, void *arg) {
+    struct LorieIncrSend *send = (struct LorieIncrSend*) arg;
+
+    log(DEBUG, "Paste of %zu bytes stopped at %zu: no chunk was taken for %d s", send->len, send->offset,
+        INCR_IDLE_MS / 1000);
+    lorieIncrSendDrop(send);    /* frees the timer that fired, as this callback must */
+    return 0;
+}
+
+/* One client asking twice for the same property would have two transfers writing it: the older one goes, so a paste
+ * that is asked again restarts instead of interleaving with itself. */
+static void lorieIncrSendCancel(Window requestor, Atom property) {
+    struct LorieIncrSend *send, *next;
+
+    for (send = incrSendHead; send; send = next) {
+        next = send->next;
+        if (send->requestor == requestor && send->property == property)
+            lorieIncrSendDrop(send);
+    }
+}
+
+/* What the transfers in flight hold together: refused over INCR_INFLIGHT_MAX, see there. */
+static size_t lorieIncrSendInFlight(void) {
+    struct LorieIncrSend *send;
+    size_t total = 0;
+
+    for (send = incrSendHead; send; send = send->next)
+        total += send->len;
+    return total;
 }
 
 /* The requester takes a chunk by deleting the property, so the next one is written from the work queue: deleting is
@@ -435,6 +486,8 @@ static Bool lorieIncrSendWork(__unused ClientPtr client, void *closure) {
             send->dead = TRUE;
         else if (size > 0) {
             send->offset += size;
+            /* The requester now has a chunk: it has INCR_IDLE_MS to take it, or the transfer goes (lorieIncrSendTimeout) */
+            send->timer = TimerSet(NULL, 0, INCR_IDLE_MS, lorieIncrSendTimeout, send);
             return TRUE;    /* the next chunk comes with the requester's next delete */
         } else
             send->dead = TRUE;  /* the empty property ended the transfer */
@@ -447,8 +500,12 @@ static Bool lorieIncrSendWork(__unused ClientPtr client, void *closure) {
 static void lorieIncrSendQueue(struct LorieIncrSend *send) {
     if (send->pending)
         return;
+    if (!QueueWorkProc(lorieIncrSendWork, NULL, send)) {
+        send->dead = TRUE;      /* no work slot: this transfer can not go on, and nothing is queued to free it */
+        lorieIncrSendUnlink(send);
+        return;
+    }
     send->pending = TRUE;
-    QueueWorkProc(lorieIncrSendWork, NULL, send);
 }
 
 /* The reader of an INCR transfer must delete the property, and a property must not be deleted from inside the change
@@ -531,6 +588,10 @@ static void loriePropertyChanged(__unused CallbackListPtr *callbacks, __unused v
     if (rec->state == PropertyDelete) {
         for (send = incrSendHead; send; send = send->next)
             if (send->requestor == rec->win->drawable.id && send->property == rec->prop->propertyName) {
+                if (send->timer) {      /* the requester took its chunk: the transfer is not stalled */
+                    TimerFree(send->timer);
+                    send->timer = NULL;
+                }
                 lorieIncrSendQueue(send);
                 return;
             }
@@ -625,6 +686,13 @@ static int lorieServeCache(ClientPtr client, WindowPtr pWin, Atom target, Atom p
     if (bytes.len > INCR_CHUNK) {
         CARD32 total;
 
+        /* An older transfer for this window and property would write the same chunks: it goes, and the paste starts
+         * again from the first one */
+        lorieIncrSendCancel(requestor, property);
+        if (lorieIncrSendInFlight() + bytes.len > INCR_INFLIGHT_MAX) {
+            rc = BadAlloc;              /* the pastes in flight already hold a whole copy (INCR_INFLIGHT_MAX) */
+            goto out;
+        }
         if (!(send = calloc(1, sizeof(*send))) || !(send->data = malloc(bytes.len))) {
             free(send);
             rc = BadAlloc;
@@ -913,27 +981,27 @@ void lorieHandleClipboardData(const char* data, size_t len, uint32_t mime) {
 
 static void lorieClientStateCallback(__unused CallbackListPtr *callbacks, __unused void *data, void *args) {
     ClientPtr client = ((NewClientInfoRec *) args)->client;
-    struct LorieIncrSend* send;
+    struct LorieIncrSend *send, *next;
     if (client->clientState != ClientStateGone)
         return;
 
-    struct LorieDataTarget **next = &lorieDataTargetHead;
-    while (*next) {
-        struct LorieDataTarget *target = *next;
+    struct LorieDataTarget **link = &lorieDataTargetHead;
+    while (*link) {
+        struct LorieDataTarget *target = *link;
         if (target->client == client) {
-            *next = target->next;
+            *link = target->next;
             free(target);
         } else {
-            next = &target->next;
+            link = &target->next;
         }
     }
 
     /* A paste in flight to a client that is gone: the work that would write its next chunk is what frees it */
-    for (send = incrSendHead; send; send = send->next)
-        if (send->client == client) {
-            send->dead = TRUE;
-            lorieIncrSendQueue(send);
-        }
+    for (send = incrSendHead; send; send = next) {
+        next = send->next;
+        if (send->client == client)
+            lorieIncrSendDrop(send);
+    }
 }
 
 void lorieInitClipboard(void) {
