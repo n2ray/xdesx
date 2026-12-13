@@ -6,6 +6,8 @@ Run a desktop browser on your phone next to an Android chat window. Connect to a
 
 [Download 1.0.0 APK](https://github.com/n2ray/xdesx/releases/download/v1.0.0/xdesx.apk) · [Release notes](release-notes/xdesx-1.0.0.md) · [User manual](MANUAL.md) · [简体中文](README.zh-CN.md)
 
+![Android Calculator beside an Ubuntu terminal on the xdesx phone desktop](docs/img/xdesx-desktop.png)
+
 ## What it can do
 
 | Environment | Where apps run | Usage |

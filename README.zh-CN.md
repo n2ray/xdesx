@@ -6,6 +6,8 @@
 
 [下载 1.0.0 APK](https://github.com/n2ray/xdesx/releases/download/v1.0.0/xdesx.apk) · [发布说明](release-notes/xdesx-1.0.0.md) · [使用手册](MANUAL.zh-CN.md) · [English](README.md)
 
+![xdesx 手机内屏桌面，左侧是 Android 计算器，右侧是 Ubuntu 终端](docs/img/xdesx-desktop.png)
+
 ## 能做什么
 
 | 工作环境 | 应用运行在哪里 | 用法 |
