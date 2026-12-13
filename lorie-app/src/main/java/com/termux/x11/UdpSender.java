@@ -1,0 +1,121 @@
+package com.termux.x11;
+
+import java.io.IOException;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.nio.ByteBuffer;
+import java.security.SecureRandom;
+import java.util.Arrays;
+
+/** Per TCP session, serialized by WirelessDisplay.writeLock. See receiver/PROTOCOL.md. */
+final class UdpSender {
+    static final int CAPABILITY = 8, OPEN = 40, READY = 41, STOP = 42;
+    static final int MAX_FRAME = 2 << 20;
+    private static final int HEADER = 48, CHUNK = 1152, GROUP = 8;
+    private static final long TIMEOUT_MS = 500;
+
+    interface Transport {
+        int port();
+        void connect(int port) throws IOException;
+        void send(byte[] data, int length) throws IOException;
+        void close();
+    }
+
+    static Transport bind(Socket tcp) throws IOException {
+        DatagramSocket socket = new DatagramSocket(new InetSocketAddress(tcp.getLocalAddress(), 0));
+        return new Transport() {
+            final DatagramPacket packet = new DatagramPacket(new byte[0], 0);
+            public int port() { return socket.getLocalPort(); }
+            public void connect(int port) throws IOException {
+                socket.connect(new InetSocketAddress(tcp.getInetAddress(), port));
+            }
+            public void send(byte[] data, int length) throws IOException {
+                packet.setData(data, 0, length);
+                socket.send(packet);
+            }
+            public void close() { socket.close(); }
+        };
+    }
+
+    private final Transport transport;
+    private final int id;
+    private final long started;
+    private final ByteBuffer packet = ByteBuffer.allocate(HEADER + CHUNK);
+    private final byte[] repair = new byte[CHUNK];
+    private int sequence, frame;
+    private long a, b;
+    private boolean ready, waitingKey = true;
+
+    UdpSender(Transport transport, int id, long now) {
+        this.transport = transport;
+        this.id = id;
+        started = now;
+        sequence = new SecureRandom().nextInt();
+    }
+
+    byte[] offer() {
+        return ByteBuffer.allocate(6).putInt(id).putShort((short) transport.port()).array();
+    }
+
+    boolean matches(byte[] reply) {
+        return reply.length >= 4 && ByteBuffer.wrap(reply).getInt() == id;
+    }
+
+    boolean accept(byte[] reply, long now) throws IOException {
+        if (ready || reply.length != 22 || !matches(reply) || expired(now)) return false;
+        ByteBuffer data = ByteBuffer.wrap(reply);
+        data.getInt();
+        int port = data.getShort() & 65535;
+        if (port == 0) return false;
+        transport.connect(port);
+        a = data.getLong();
+        b = data.getLong();
+        ready = true;
+        return true;
+    }
+
+    boolean expired(long now) { return !ready && now - started >= TIMEOUT_MS; }
+    boolean ready() { return ready; }
+    void close() { transport.close(); }
+    byte[] stop() { return ByteBuffer.allocate(4).putInt(id).array(); }
+
+    // Read a duplicate so TCP can still send an IDR after a partial UDP write.
+    void send(ByteBuffer encoded, long pts, boolean key) throws IOException {
+        if (!ready || (waitingKey && !key)) return;
+        ByteBuffer data = encoded.duplicate();
+        int size = data.remaining();
+        if (size <= 0 || size > MAX_FRAME) throw new IOException("invalid UDP frame size");
+        int count = (size + CHUNK - 1) / CHUNK;
+        for (int first = 0; first < count; first += GROUP) {
+            int end = Math.min(count, first + GROUP);
+            // Bound parity overhead on small desktop updates. No padding packet for tiny tails.
+            boolean protect = end - first >= 4;
+            if (protect) Arrays.fill(repair, (byte) 0);
+            for (int i = first; i < end; i++) {
+                int n = Math.min(CHUNK, data.remaining());
+                header(i == count - 1 ? 224 : 96, i, size, pts, key);
+                data.get(packet.array(), HEADER, n);
+                if (protect) {
+                    for (int j = 0; j < n; j++) repair[j] ^= packet.array()[HEADER + j];
+                }
+                transport.send(packet.array(), HEADER + n);
+            }
+            if (protect) {
+                header(97, first, size, pts, key);
+                System.arraycopy(repair, 0, packet.array(), HEADER, CHUNK);
+                transport.send(packet.array(), HEADER + CHUNK);
+            }
+        }
+        frame++;
+        waitingKey = false;
+    }
+
+    private void header(int type, int index, int size, long pts, boolean key) {
+        packet.clear();
+        packet.put((byte) 0x80).put((byte) type).putShort((short) sequence++).putInt((int) (pts * 9 / 100));
+        packet.putInt((int) a).putLong(a).putLong(b).putInt(frame).putInt(size).putLong(pts);
+        packet.putShort((short) index).put((byte) (key ? 2 : 0)).put((byte) 0);
+    }
+}

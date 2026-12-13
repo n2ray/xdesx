@@ -10,7 +10,7 @@ import java.util.Arrays;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * MediaCodec decoding straight to the SurfaceView. Used from the session's reading thread only; a second thread
+ * MediaCodec decoding straight to the SurfaceView. One input owner at a time (TCP or UDP); a second thread
  * takes the decoded frames out and shows each one at once.
  */
 final class Video {
@@ -18,6 +18,7 @@ final class Video {
     static final int FLAG_CONFIG = 1, FLAG_KEY = 2;
     // A decoder that has had no free input buffer for this long is behind: drop frames until the next key frame
     private static final long INPUT_WAIT_US = 100_000;
+    private static final long UDP_WAIT_US = 8_000;
 
     interface Listener {
         void firstFrame();
@@ -62,6 +63,14 @@ final class Video {
 
     /** Queues one VIDEO_FRAME. Returns true when the phone should send a key frame. */
     boolean frame(long pts, int flags, byte[] data, int len) {
+        return frame(pts, flags, data, len, INPUT_WAIT_US);
+    }
+
+    boolean datagramFrame(long pts, int flags, byte[] data, int len) {
+        return frame(pts, flags, data, len, UDP_WAIT_US) || broken;
+    }
+
+    private boolean frame(long pts, int flags, byte[] data, int len, long waitUs) {
         if (mime == null || broken) return false;
         if (output != null && output.failed) {
             Log.w(MainActivity.TAG, "decoder failed, resetting");
@@ -71,7 +80,7 @@ final class Video {
         try {
             if ((flags & FLAG_CONFIG) != 0) {
                 config = Arrays.copyOf(data, len);
-                int r = queue(config, config.length, 0, MediaCodec.BUFFER_FLAG_CODEC_CONFIG);
+                int r = queue(config, config.length, 0, MediaCodec.BUFFER_FLAG_CODEC_CONFIG, waitUs);
                 configQueued = r == QUEUED;
                 return r != QUEUED;
             }
@@ -79,10 +88,10 @@ final class Video {
             if (needKey && !key) return true;
             if (!configQueued) {
                 if (config == null) return true;
-                if (queue(config, config.length, 0, MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != QUEUED) return behind();
+                if (queue(config, config.length, 0, MediaCodec.BUFFER_FLAG_CODEC_CONFIG, waitUs) != QUEUED) return behind();
                 configQueued = true;
             }
-            int r = queue(data, len, pts, 0);
+            int r = queue(data, len, pts, 0, waitUs);
             if (r == TOO_BIG) {
                 // Input buffers are smaller than this frame: start again with room for it, once per size, as a
                 // decoder that ignores the size asked for would only fail again
@@ -90,7 +99,7 @@ final class Video {
                 maxInput = len + len / 2;
                 release();
                 if (!create() || !key) return true;
-                return frame(pts, flags, data, len);
+                return frame(pts, flags, data, len, waitUs);
             }
             if (r != QUEUED) return behind();
             needKey = false;
@@ -104,6 +113,11 @@ final class Video {
         }
     }
 
+    // A TCP fallback may follow an incomplete UDP reference chain.
+    void requireKeyFrame() {
+        needKey = true;
+    }
+
     private boolean behind() {
         needKey = true;
         return true;
@@ -111,8 +125,8 @@ final class Video {
 
     private static final int QUEUED = 0, NO_BUFFER = 1, TOO_BIG = 2;
 
-    private int queue(byte[] data, int len, long pts, int flags) {
-        int i = codec.dequeueInputBuffer(INPUT_WAIT_US);
+    private int queue(byte[] data, int len, long pts, int flags, long waitUs) {
+        int i = codec.dequeueInputBuffer(waitUs);
         if (i < 0) return NO_BUFFER;
         ByteBuffer b = codec.getInputBuffer(i);
         if (b == null || b.capacity() < len) {

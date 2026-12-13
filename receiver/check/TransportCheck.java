@@ -1,0 +1,68 @@
+package com.termux.x11;
+
+import io.github.n2ray.xdesk.receiver.Peer;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Random;
+
+public final class TransportCheck implements UdpSender.Transport {
+    final ArrayList<byte[]> packets = new ArrayList<>();
+    boolean closed;
+    public int port() { return 60001; }
+    public void connect(int port) { check(port == 60002); }
+    public void close() { closed = true; }
+    public void send(byte[] data, int size) {
+        check(size <= 1200 && size > 48);
+        packets.add(Arrays.copyOf(data, size));
+    }
+    static void check(boolean ok) { if (!ok) throw new AssertionError(); }
+
+    public static void main(String[] args) throws Exception {
+        TransportCheck link = new TransportCheck();
+        UdpSender tx = new UdpSender(link, 17, 100);
+        ByteBuffer offer = ByteBuffer.wrap(tx.offer());
+        check(offer.getInt() == 17 && (offer.getShort() & 65535) == 60001);
+        byte[] ready = ByteBuffer.allocate(22).putInt(17).putShort((short)60002).putLong(11).putLong(22).array();
+        check(!tx.expired(599) && tx.expired(600) && !tx.accept(ready, 600));
+        check(!tx.accept(new byte[22], 101) && tx.accept(ready, 102) && !tx.accept(ready, 103));
+        check(!tx.expired(1000));
+        Peer rx = new Peer();
+        Random random = new Random(101);
+        long pts = 123456789012L;
+        tx.send(ByteBuffer.allocate(50), pts, false);
+        check(link.packets.isEmpty());
+        for (int i = 0; i < 250; i++) {
+            rx.expected = new byte[i == 0 ? 2 << 20 : 1 + random.nextInt(55000)];
+            random.nextBytes(rx.expected);
+            ByteBuffer input = ByteBuffer.allocateDirect(rx.expected.length + 7);
+            input.position(7);
+            input.put(rx.expected).position(7);
+            tx.send(input, pts, i == 0);
+            check(input.position() == 7);
+            // Lose the first data fragment of each protected group. Shuffle across groups.
+            int parts = (rx.expected.length + 1151) / 1152;
+            Collections.shuffle(link.packets, random);
+            for (byte[] p : link.packets) {
+                int index = ByteBuffer.wrap(p).getShort(44) & 65535;
+                if ((p[1] & 127) == 96 && index % 8 == 0 && parts - index >= 4) continue;
+                rx.receive(p);
+            }
+            link.packets.clear();
+            check(rx.count == i + 1 && rx.requests == 0);
+        }
+        rx.expected = new byte[9000];
+        tx.send(ByteBuffer.wrap(rx.expected), pts, false);
+        for (int i = 2; i < link.packets.size(); i++) rx.receive(link.packets.get(i));
+        rx.expire();
+        check(rx.count == 250 && rx.requests > 0);
+        link.packets.clear();
+        tx.send(ByteBuffer.wrap(rx.expected), pts, true);
+        for (byte[] p : link.packets) rx.receive(p);
+        check(rx.count == 251 && ByteBuffer.wrap(tx.stop()).getInt() == 17);
+        tx.close();
+        check(link.closed);
+        System.out.println("UDP sender/receiver round trip OK");
+    }
+}

@@ -1,5 +1,8 @@
 name: xdesx signed APK
 on:
+  push:
+    branches: ['release/xdesx-1.0.1-beta.1']
+    paths: ['release-notes/xdesx-1.0.1-beta.1.md']
   workflow_dispatch:
     inputs:
       version:
@@ -280,7 +283,7 @@ jobs:
         path: lorie-app/src/main/jniLibs/arm64-v8a
     - name: Version
       env:
-        INPUT: ${{ inputs.version }}
+        INPUT: ${{ inputs.version || '1.0.1-beta.1' }}
       run: |
         [[ "$INPUT" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
         echo "VERSION=$INPUT" >> "$GITHUB_ENV"
@@ -338,7 +341,9 @@ jobs:
     - name: JVM checks
       # The screen-sharing receive path (packet assembly, sizing, SRTP against the RFC vectors, the frame buffer) on a
       # JVM, before anything is built or signed: it also runs on every push and pull request, in debug_build.yml.
-      run: sh lorie-app/src/test/screenshare/run.sh
+      run: |
+        sh lorie-app/src/test/screenshare/run.sh
+        sh receiver/check/run.sh
     - name: JVM checks (audio buffer policy)
       # What the AudioTrack holds is what a stream's latency is made of: the growth on an underrun, the cap the 75 ms
       # bar leaves, and the shrink after quiet minutes. Arithmetic, so it is checked here and not only on a phone.
@@ -356,17 +361,23 @@ jobs:
         XDESX_KEY_ALIAS: ${{ secrets.XDESK_KEY_ALIAS }}
       # :input-core:test runs the shared gesture table (input-core/src/test/resources/gestures.json). In this step because
       # configuring the other projects needs its version and key settings.
-      run: ./gradlew -PxdesxVersion="$VERSION" :input-core:test :lorie-app:assembleStandaloneRelease
+      run: ./gradlew -PxdesxVersion="$VERSION" :input-core:test :receiver:testDebugUnitTest :receiver:assembleRelease :lorie-app:assembleStandaloneRelease
     - name: Collect release files
       run: |
         mkdir out
         cp lorie-app/build/outputs/apk/standalone/release/termux-x11-universal-release.apk out/xdesx.apk
         "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs out/xdesx.apk > "$RUNNER_TEMP/cert.txt"
         grep -Fx "Signer #1 certificate SHA-256 digest: 889f083c828739d982442bed6fed02d69f7a381830709827dc919fa891b606d9" "$RUNNER_TEMP/cert.txt"
-        (cd out && sha256sum xdesx.apk > SHA256SUMS)
+        cp receiver/build/outputs/apk/release/receiver-release.apk out/xdesx-receiver.apk
+        "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs out/xdesx-receiver.apk > "$RUNNER_TEMP/receiver-cert.txt"
+        grep -Fx "Signer #1 certificate SHA-256 digest: 889f083c828739d982442bed6fed02d69f7a381830709827dc919fa891b606d9" "$RUNNER_TEMP/receiver-cert.txt"
+        for apk in out/*.apk; do
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep -F "versionName='$VERSION'" "$RUNNER_TEMP/badging.txt"
+        done
+        (cd out && sha256sum xdesx.apk xdesx-receiver.apk > SHA256SUMS)
         rm -f "$XDESX_KEYSTORE"
-    - name: Upload (manual runs)
-      if: github.event_name == 'workflow_dispatch'
+    - name: Upload signed test APKs
       uses: actions/upload-artifact@v7
       with:
         name: xdesx-release-${{ env.VERSION }}

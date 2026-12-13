@@ -179,7 +179,10 @@ final class WirelessDisplay {
     /** Why the stream ended for good, for a browser (see finalMessage); null for a lost connection. */
     private volatile String endReason;
     /** Key frames at most once a second: a browser behind asks with every frame, and IDR frames make it worse. */
-    private long lastSyncRequest;
+    private volatile long lastSyncRequest;
+    private volatile UdpSender udp;
+    private int udpOffer;
+    private boolean udpDisabled, tcpNeedsKey;
     private DataOutputStream out;
     private final Object writeLock = new Object();
     // Shared by encoder output buffers under writeLock. Audio and Mac passthrough already have byte arrays.
@@ -428,6 +431,7 @@ final class WirelessDisplay {
         }
         closeQuietly(s);
         closeQuietly(socket);   // a browser that returned is on another one
+        synchronized (writeLock) { resetUdp(); }
         socket = null;
         webSocket = null;
         webLost = false;
@@ -844,6 +848,7 @@ final class WirelessDisplay {
                 in.readUnsignedShort();  // refresh rate: the encoder runs at up to 60 anyway
                 int codecs = in.readUnsignedByte();   // H.264 is always there
                 receiverCodecs = codecs;
+                udpDisabled = false;
                 inputReceiver = !displayOnly && (codecs & CODECS_SENDS_INPUT) != 0;
                 computer = inputReceiver && (codecs & CODECS_NOT_COMPUTER) == 0;
                 if (computer) prefs.edit().putString("auto_receiver", id).apply();
@@ -989,6 +994,7 @@ final class WirelessDisplay {
         // Every receiver that got through its handshake, not only computers: DISPLAY.md §5.4
         if (!running || (!web && receiverId == null)) return false;
         if (!webLost) {
+            resetUdp();
             webLost = true;
             long grace = web ? GRACE_MS : RECEIVER_GRACE_MS;
             graceUntil = SystemClock.uptimeMillis() + grace;
@@ -1047,6 +1053,7 @@ final class WirelessDisplay {
         if (config != null) {
             byte[] head = ByteBuffer.allocate(9).putLong(0).put((byte) 1).array();
             writeMessage(VIDEO_FRAME, head, ByteBuffer.wrap(config), config.length);
+            offerUdp();
         }
         // The receiver on this connection may be a fresh one (a browser that reloaded): its settings start over too
         sendSettings();
@@ -1411,6 +1418,12 @@ final class WirelessDisplay {
                     if (size < 0 || size > MAX_PAYLOAD) throw new IOException("bad size " + size);
                     byte[] b = new byte[size];
                     in.readFully(b);
+                    if (type == UdpSender.READY || type == UdpSender.STOP) {
+                        synchronized (writeLock) {
+                            if (socket == mine && !webLost) udpReply(type, b);
+                        }
+                        continue;
+                    }
                     if(displayOnly && type!=KEY_FRAME && type!=SIZE && type!=BYE)continue;
                     if (type == FILE_START && inputReceiver) fileStart(new String(b, StandardCharsets.UTF_8));
                     else if (type == FILE_DATA && inputReceiver) fileData(b);
@@ -1426,7 +1439,7 @@ final class WirelessDisplay {
                         if (p != null) p.askKeyframe.run();
                         else {
                             keyFrameWanted = true;
-                            receiverBehind = true;
+                            if (udp == null) receiverBehind = true;
                         }
                     }
                     else if (type == TIME && (web || inputReceiver) && size == 8) {
@@ -1618,6 +1631,7 @@ final class WirelessDisplay {
                 format = ByteBuffer.allocate(8).putInt(CODEC_H264).putShort((short) width).putShort((short) height);
                 synchronized (writeLock) {
                     // A Mac passthrough has the receiver now: it gets this format when the Mac leaves (MacPass.end)
+                    resetUdp();
                     if (macPass == null) writeMessage(VIDEO_FORMAT, format.array(), 0, 8);
                 }
             }
@@ -1699,6 +1713,83 @@ final class WirelessDisplay {
         if (running && displayId != Display.INVALID_DISPLAY) resizeTo = new int[]{streamWidth, streamHeight};
     }
 
+    // Transport changes and encoded frame writes share writeLock. No concurrent TCP and UDP video.
+    private void resetUdp() {
+        if (udp != null) udp.close();
+        udp = null;
+        tcpNeedsKey = false;
+    }
+
+    private void offerUdp() throws IOException {
+        if (web || wired() || webLost || udpDisabled || udp != null ||
+                (receiverCodecs & UdpSender.CAPABILITY) == 0) return;
+        try {
+            udp = new UdpSender(UdpSender.bind(socket), ++udpOffer, SystemClock.uptimeMillis());
+        } catch (IOException | RuntimeException e) {
+            udpDisabled = true;
+            Log.i(TAG, "UDP unavailable: " + e);
+            return;
+        }
+        byte[] offer = udp.offer();
+        writeMessage(UdpSender.OPEN, offer, 0, offer.length);
+    }
+
+    private void fallbackUdp(boolean notify) throws IOException {
+        byte[] stop = udp.stop();
+        resetUdp();
+        udpDisabled = true;
+        tcpNeedsKey = true;
+        lastSyncRequest = 0;
+        keyFrameWanted = true;
+        if (notify) writeMessage(UdpSender.STOP, stop, 0, stop.length);
+        Log.i(TAG, "UDP stopped, resuming TCP at key frame");
+    }
+
+    private void udpReply(int type, byte[] reply) throws IOException {
+        if (udp == null || !udp.matches(reply)) return;
+        if (type == UdpSender.STOP) {
+            if (reply.length == 4) fallbackUdp(false);
+            return;
+        }
+        if (udp.ready()) return;
+        try {
+            if (udp.accept(reply, SystemClock.uptimeMillis())) {
+                lastSyncRequest = 0;
+                keyFrameWanted = true;
+                Log.i(TAG, "UDP video ready");
+                return;
+            }
+        } catch (IOException | RuntimeException e) {
+            Log.i(TAG, "UDP connect: " + e);
+        }
+        fallbackUdp(true);
+    }
+
+    private void sendAvc(byte[] head, ByteBuffer data, int size, long pts, int flags) throws IOException {
+        if ((flags & 1) != 0) {
+            resetUdp();
+            writeMessage(VIDEO_FRAME, head, data, size);
+            offerUdp();
+            return;
+        }
+        boolean key = (flags & 2) != 0;
+        if (udp != null) {
+            if (!udp.ready()) return;
+            long start = System.nanoTime();
+            try {
+                udp.send(data, pts, key);
+                writeNanos.addAndGet(System.nanoTime() - start);
+                return;
+            } catch (IOException | RuntimeException e) {
+                Log.i(TAG, "UDP write: " + e);
+            }
+            fallbackUdp(true);
+        }
+        if (tcpNeedsKey && !key) return;
+        tcpNeedsKey = false;
+        writeMessage(VIDEO_FRAME, head, data, size);
+    }
+
     private long lastBitrateCheck;
 
     private void adjustBitrate(MediaCodec encoder) {
@@ -1755,7 +1846,12 @@ final class WirelessDisplay {
                 running = false;
                 break;
             }
-            if (keyFrameWanted && SystemClock.uptimeMillis() - lastSyncRequest >= 1000) {
+            if (udp != null) {
+                synchronized (writeLock) {
+                    if (udp != null && udp.expired(SystemClock.uptimeMillis())) fallbackUdp(true);
+                }
+            }
+            if (keyFrameWanted && SystemClock.uptimeMillis() - lastSyncRequest >= (udp == null ? 1000 : 150)) {
                 keyFrameWanted = false;
                 lastSyncRequest = SystemClock.uptimeMillis();
                 Bundle b = new Bundle();
@@ -1778,7 +1874,7 @@ final class WirelessDisplay {
                         | ((info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0 ? 2 : 0);
                     byte[] head = ByteBuffer.allocate(9).putLong(info.presentationTimeUs).put((byte) flags).array();
                     synchronized (writeLock) {
-                        if (macPass == null) writeMessage(VIDEO_FRAME, head, data, info.size);
+                        if (macPass == null && !webLost) sendAvc(head, data, info.size, info.presentationTimeUs, flags);
                     }
                 }
             } finally {
@@ -1926,6 +2022,7 @@ final class WirelessDisplay {
         synchronized (writeLock) {
             MacPass old = macPass;
             if (old != null) old.dead = true;
+            resetUdp();
             macPass = p;
         }
         return p;

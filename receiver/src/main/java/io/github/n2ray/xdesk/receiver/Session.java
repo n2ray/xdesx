@@ -15,6 +15,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Arrays;
@@ -217,12 +218,51 @@ final class Session extends Thread implements Video.Listener {
             d.writeShort(s.density);
             d.writeShort(s.fps);
             control = r.control;
-            d.writeByte(1 | (s.hevc ? 2 | PASSTHROUGH : 0) | (control ? SENDS_INPUT | NOT_COMPUTER : 0));
+            d.writeByte(1 | UdpVideo.CAPABILITY | (s.hevc ? 2 | PASSTHROUGH : 0) | (control ? SENDS_INPUT | NOT_COMPUTER : 0));
             Log.i(MainActivity.TAG, "streaming from " + phoneName + ", asking for " + s.width + "x" + s.height
                     + " " + s.density + "dpi " + s.fps + "fps" + (s.hevc ? " h265" : "")
                     + (control ? ", with input" : ""));
         }
         write(b.toByteArray());
+    }
+
+    private UdpVideo udp;
+    private int offer;
+
+    private void stopUdp(Video video) {
+        if (udp == null) return;
+        Log.i(MainActivity.TAG, udp.finish());
+        udp = null;
+        video.requireKeyFrame();
+        lastKeyRequest = -KEY_FRAME_EVERY_MS;
+    }
+
+    private void openUdp(Video video, int id, int port, boolean configured) {
+        Runnable fallback = () -> outbox.offer(message(UdpVideo.STOP, ByteBuffer.allocate(4).putInt(id).array()));
+        if (!configured || port == 0 || udp != null) {
+            fallback.run();
+            return;
+        }
+        long a = Store.RANDOM.nextLong(), b = Store.RANDOM.nextLong();
+        try {
+            udp = new UdpVideo(socket, port, a, b, new RtpVideo.Sink() {
+                public boolean frame(long pts, int flags, byte[] bytes, int size) {
+                    return video.datagramFrame(pts, flags, bytes, size);
+                }
+                public void requestKey() {
+                    requestKeyFrame(150);
+                }
+            }, fallback);
+        } catch (IOException | RuntimeException e) {
+            Log.i(MainActivity.TAG, "UDP unavailable: " + e);
+            fallback.run();
+            return;
+        }
+        offer = id;
+        byte[] ready = ByteBuffer.allocate(22).putInt(id).putShort((short) udp.port()).putLong(a).putLong(b).array();
+        outbox.offer(message(UdpVideo.READY, ready));
+        udp.start();
+        Log.i(MainActivity.TAG, "UDP video negotiated");
     }
 
     private void stream() throws IOException {
@@ -231,6 +271,7 @@ final class Session extends Thread implements Video.Listener {
         sender.start();
         Video video = new Video(r.surface(), this);
         Audio audio = null;
+        boolean avc = false, configured = false;
         byte[] buf = new byte[1 << 18], abuf = new byte[1 << 14];
         try {
             while (!closed) {
@@ -238,7 +279,17 @@ final class Session extends Thread implements Video.Listener {
                 int len = in.readInt();
                 if (len < 0 || len > MAX_PAYLOAD) throw new IOException("payload length " + len);
                 switch (type) {
+                    case UdpVideo.OPEN:
+                        if (len == 6) openUdp(video, in.readInt(), in.readUnsignedShort(), configured);
+                        else skip(len);
+                        break;
+                    case UdpVideo.STOP:
+                        if (len != 4) skip(len);
+                        else if (in.readInt() == offer) stopUdp(video);
+                        break;
                     case VIDEO_FORMAT: {
+                        stopUdp(video);
+                        configured = false;
                         need(len, 8);
                         int codec = in.readInt();
                         int w = in.readUnsignedShort(), h = in.readUnsignedShort();
@@ -251,17 +302,21 @@ final class Session extends Thread implements Video.Listener {
                             r.ui.passthrough(codec == CODEC_H265);
                         }
                         video.format(codec, w, h);
+                        avc = codec == Video.H264;
                         lastKeyRequest = -KEY_FRAME_EVERY_MS;
                         break;
                     }
                     case VIDEO_FRAME: {
+                        stopUdp(video);
                         need(len, 9);
                         long pts = in.readLong();
                         int flags = in.readUnsignedByte();
                         int n = len - 9;
                         if (n > buf.length) buf = new byte[n + n / 4];
                         in.readFully(buf, 0, n);
-                        if (video.frame(pts, flags, buf, n)) requestKeyFrame();
+                        boolean missing = video.frame(pts, flags, buf, n);
+                        if ((flags & Video.FLAG_CONFIG) != 0) configured = avc && n > 0 && !missing;
+                        if (missing) requestKeyFrame(KEY_FRAME_EVERY_MS);
                         break;
                     }
                     case AUDIO_FORMAT: {
@@ -400,6 +455,7 @@ final class Session extends Thread implements Video.Listener {
         } finally {
             closed = true;
             sender.interrupt();
+            stopUdp(video);
             video.release();
             if (audio != null) audio.close();
             if (control) files().drop();
@@ -416,9 +472,9 @@ final class Session extends Thread implements Video.Listener {
         outbox.offer(message(type, payload));
     }
 
-    private void requestKeyFrame() {
+    private void requestKeyFrame(long interval) {
         long now = SystemClock.elapsedRealtime();
-        if (now - lastKeyRequest < KEY_FRAME_EVERY_MS) return;
+        if (now - lastKeyRequest < interval) return;
         lastKeyRequest = now;
         outbox.offer(message(KEY_FRAME, new byte[0]));
     }

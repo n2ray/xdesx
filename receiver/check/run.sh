@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../.."
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+javac --release 8 -d "$out" lorie-app/src/main/java/com/termux/x11/UdpSender.java \
+    receiver/src/main/java/io/github/n2ray/xdesk/receiver/RtpVideo.java receiver/check/*.java
+java -cp "$out" com.termux.x11.TransportCheck

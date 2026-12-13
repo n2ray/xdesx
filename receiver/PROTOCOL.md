@@ -1,4 +1,4 @@
-# XDesk wireless display protocol, version 1
+# XDesk wireless display protocol, version 2
 
 XDesk on the phone (the sender) streams one of its displays to XDesk Receiver on another device (a phone without
 video output, a projector, a TV box) over the local network. The receiver shows the picture and plays the sound;
@@ -51,7 +51,7 @@ bytes are an error.
        already capped to what its decoder handles (see below), both even
      - u16 density: the receiver screen's density in dpi, as `DisplayMetrics.densityDpi`; a computer says 160 for each pixel per point of its window (a Retina window 320), and 160 alone tells the phone nothing
      - u16 refresh rate in frames per second, rounded
-     - u8 codecs: bit 0 H.264 (always set), bit 1 H.265, bit 2 with bit 1: takes a Mac passed through (see below), bit 6 with bit 7: not a computer (see below), bit 7 this receiver sends keyboard and mouse input as the web display does (XDesk for a computer)
+     - u8 codecs: bit 0 H.264 (always set), bit 1 H.265, bit 2 with bit 1: takes a Mac passed through (see below), bit 3: optional [UDP video](#optional-udp-video), bit 6 with bit 7: not a computer (see below), bit 7 this receiver sends keyboard and mouse input as the web display does (XDesk for a computer)
 4. While the status is PAIR, the phone sends `CODE`: a string with the 4 digits the user typed. The receiver answers
    with another `WELCOME`: OK (paired, with a new token), PAIR (wrong code, try again, same code still shown) or
    REFUSED. After 3 wrong codes the receiver answers REFUSED, closes, and shows a new code next time.
@@ -183,3 +183,62 @@ A receiver with bit 7 of its codecs set is XDesk for a computer, or XDesk Receiv
 | 29, 30, 31 | FILE_START, FILE_DATA, FILE_END | Both ways. A file's UTF-8 name, its bytes in chunks, and its end: saved in Downloads. An empty name drops what came of the file so far |
 
 If the connection to such a receiver is lost the phone keeps the session for 8 seconds and connects again: to the address in use, then to the others.
+
+## Optional UDP video
+
+Experimental xdesx receiver extension, protocol 2. Only regular H.264 video changes transport.
+Pairing, keepalives, input, audio, configuration and Mac passthrough stay on TCP. No change
+to the WELCOME length. Old senders ignore bit 3. A sender must see bit 3 before offering UDP.
+All multibyte fields below are big endian.
+
+### Negotiation over TCP
+
+1. After OK, send VIDEO_FORMAT and a VIDEO_FRAME with the H.264 codec config on TCP.
+   Bind the sending UDP socket on the TCP interface. Send type 40 OPEN (u32 unique offer ID,
+   u16 UDP source port) and pause TCP video. Allow only one outstanding offer.
+2. The receiver binds on the TCP local address and accepts only the TCP peer IP and offered
+   port. Type 41 READY echoes the u32 ID, then u16 receiver port and a fresh 16-byte random
+   cookie. Start frame 0 with an independent IDR. Send regular frames even on a still desktop
+   (the existing 100 ms repeat suffices). Do not queue stale frames while awaiting READY.
+3. Type 42 STOP (u32 ID, either direction) rejects or ends the matching offer. Ignore stale
+   replies. If READY takes over 500 ms, the sender should send STOP and resume TCP from an
+   IDR. On a receiver STOP, immediately resume TCP with an IDR. The receiver requests STOP on
+   socket failure or 500 ms without a frame accepted by the decoder. Keep the TCP session alive.
+   A TCP VIDEO_FRAME or VIDEO_FORMAT also ends UDP, joining the reader before decoder reuse.
+   On resize, oversized video, codec change or suspension return to TCP. Renegotiate with a new ID.
+4. Handle READY and STOP before any input-only filters, including in display-only mode.
+   KEY_FRAME during UDP requests an immediate IDR and does not by itself prove congestion.
+   Avoid automatic retry loops. A receiver cannot switch the sender back without sender support.
+
+### Private RTP payload
+
+RTP v2 fixed 12-byte header, no CSRC, padding or extension. Dynamic PT 96 for data,
+97 for optional XOR repair. Increment sequence per packet. Use a 90 kHz timestamp, one
+per access unit, marker on last data fragment. SSRC is bytes 4–7 of the cookie (zero-based).
+The receiver orders by frame and fragment, independent of sequence and marker. This private
+format carries the exact bytes of a TCP VIDEO_FRAME after its PTS and flags, not RFC 6184.
+
+| Offset | Field |
+| --- | --- |
+| 12 | 16 bytes of READY cookie |
+| 28 | u32 frame ID starting at 0, increment once per access unit, wrapping |
+| 32 | u32 original byte count, 1 to 2 MiB inclusive |
+| 36 | u64 original presentation time in microseconds |
+| 44 | u16 fragment index starting at 0, or first index of repair group |
+| 46 | u8 flags, 2 for IDR or 0 for dependent frames |
+| 47 | u8 reserved, zero |
+| 48 | 1152 bytes per fragment except the final data fragment, which has exactly the remaining bytes |
+
+At most 1200 UDP payload bytes. Each optional repair packet covers one aligned group
+of eight data fragments (or fewer at the end). XOR the group bytewise, zero-padding the
+last short fragment. Send repair promptly, accounting for it in the bitrate budget.
+A complete frame never waits for parity. The three-slot window allows 20 ms for gaps
+(checked on arrivals and 10 ms socket timeouts). After unrepaired loss or decoder rejection,
+skip dependent frames and request a key frame at most once per 150 ms. No retransmission in v1.
+The cookie separates sessions. It does not provide encryption or integrity against an observer.
+Use on trusted networks only.
+
+Run the receiver JVM tests with `./gradlew :receiver:testDebugUnitTest`. Before release,
+test a legacy sender, both control modes, UDP blocked, loss bursts, resize, a still desktop,
+Mac transitions and reconnect on real devices. Compare input-to-display latency and readability
+against TCP at the same encoder settings. The receiver's decode log alone cannot measure this.
