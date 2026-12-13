@@ -1,0 +1,48 @@
+--- a/src/util/xdesk_ahb.c
++++ b/src/util/xdesk_ahb.c
+@@ -16,6 +16,7 @@
+ #include <dlfcn.h>
+ #include <errno.h>
+ #include <pthread.h>
++#include <signal.h>
+ #include <stdbool.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -232,14 +233,26 @@
+ {
+    int fd = (int)(intptr_t)arg;
+
++   /* A consumer may exit during the platform handle send. Block SIGPIPE
++    * only here, without changing the application's signal disposition. */
++   sigset_t mask;
++   sigemptyset(&mask);
++   sigaddset(&mask, SIGPIPE);
++   pthread_sigmask(SIG_BLOCK, &mask, NULL);
++
+    for (;;) {
+-      int client = accept(fd, NULL, NULL);
++      int client = accept4(fd, NULL, NULL, SOCK_CLOEXEC);
+       if (client < 0) {
+          if (errno == EINTR || errno == ECONNABORTED)
+             continue;
+          break;
+       }
+-      serve_one(client);
++      /* A stalled peer must not monopolize this single reader or hold the
++       * registry lock during a send. Leave room in the caller's 500 ms. */
++      struct timeval timeout = {.tv_usec = 100000};
++      if (!setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) &&
++          !setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)))
++         serve_one(client);
+       close(client);
+    }
+    return NULL;
+@@ -341,7 +354,7 @@
+       }
+       session_live++;
+
+-      if (write(fd, &req, sizeof(req)) != (ssize_t)sizeof(req)) {
++      if (send(fd, &req, sizeof(req), MSG_NOSIGNAL) != (ssize_t)sizeof(req)) {
+          close(fd);
+          continue;
+       }
