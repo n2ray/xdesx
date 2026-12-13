@@ -1,5 +1,6 @@
 package com.termux.x11;
 
+import io.github.n2ray.xdesx.video.VideoWire;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -186,6 +187,47 @@ final class WirelessDisplay {
     private final UdpSender.Retry retry = new UdpSender.Retry();
     private volatile int receiverFps = 60;
     private int encoderFps;
+    private volatile VideoWire videoWire;
+    private volatile int desktopCodec = CODEC_H264;
+    private volatile boolean avcOnly, restartEncoder;
+    private int videoEpoch;
+    private long firstOutputDeadline;
+
+    private boolean advancedVideo() { return !web && videoWire != null; }
+
+    private void videoFormat(int codec, int width, int height, boolean direct) throws IOException {
+        byte[] format = advancedVideo() ? videoWire.format(codec, width, height, ++videoEpoch, direct)
+                : ByteBuffer.allocate(8).putInt(codec).putShort((short) width).putShort((short) height).array();
+        firstOutputDeadline = 0;
+        writeMessage(VIDEO_FORMAT, format, 0, format.length);
+        Log.i(TAG, "video #" + videoEpoch + (direct ? " Mac direct " : " desktop ")
+                + (codec == CODEC_H265 ? "HEVC " : "AVC ") + width + "x" + height + " sealed=" + advancedVideo());
+    }
+
+    private ByteBuffer videoPayload(ByteBuffer data, long pts, int flags) throws IOException {
+        if (!advancedVideo()) return data;
+        return videoWire.seal(data, pts, flags);
+    }
+
+    private void tcpFrame(byte[] head, ByteBuffer data) throws IOException {
+        ByteBuffer payload = videoPayload(data, ByteBuffer.wrap(head).getLong(), head[8]);
+        writeMessage(VIDEO_FRAME, head, payload, payload.remaining());
+    }
+
+    private void outputStatus(int id, boolean ok) {
+        if (!advancedVideo() || id != videoEpoch) return;
+        firstOutputDeadline = ok ? -1 : 0;
+        MacPass p = macPass;
+        if (p != null) {
+            if (!ok) p.dead = true;
+            else if (p.formatSent && p.keySent) p.confirmed = true;
+        } else if (!ok && desktopCodec == CODEC_H265 && !avcOnly) {
+            avcOnly = true;
+            resizeTo = new int[]{streamWidth, streamHeight};
+            Log.w(TAG, "HEVC decoder unavailable, restarting in AVC");
+        }
+    }
+
     private DataOutputStream out;
     private final Object writeLock = new Object();
     // Shared by encoder output buffers under writeLock. Audio and Mac passthrough already have byte arrays.
@@ -800,6 +842,7 @@ final class WirelessDisplay {
      */
     private int[] handshake(DataInputStream in, boolean requireProof) throws IOException {
         final String phoneNonce = randomHex(32);
+        String receiverNonce = "";
         synchronized (writeLock) {
             out.write(MAGIC);
             out.writeByte(VERSION);
@@ -817,6 +860,7 @@ final class WirelessDisplay {
                 // The id is only a claim: anyone can announce it. The token is used, never sent, and only for a
                 // receiver that has shown it holds it; otherwise it is a new pairing, and the code decides
                 String nonce = readString(in), theirs = readString(in);
+                receiverNonce = nonce;
                 String token = prefs.getString("token_" + id, "");
                 String answer = "";
                 if (!token.isEmpty() && !theirs.isEmpty() && java.security.MessageDigest.isEqual(
@@ -850,6 +894,8 @@ final class WirelessDisplay {
                 int w = in.readUnsignedShort(), h = in.readUnsignedShort(), dpi = in.readUnsignedShort();
                 int refresh = in.readUnsignedShort();
                 int codecs = in.readUnsignedByte();   // H.264 is always there
+                videoWire = (codecs & VideoWire.CAP) == 0 ? null : new VideoWire(
+                        token.isEmpty() ? prefs.getString("token_" + id, "") : token, phoneNonce, receiverNonce);
                 receiverCodecs = codecs;
                 receiverFps = (codecs & UdpSender.PROBE_CAP) != 0 ? Math.min(120, refresh) : 60;
                 synchronized (writeLock) {
@@ -1002,6 +1048,8 @@ final class WirelessDisplay {
         if (!running || (!web && receiverId == null)) return false;
         if (!webLost) {
             resetUdp();
+            if (macPass != null) { macPass.dead = true; macPass = null; }
+            firstOutputDeadline = 0;
             webLost = true;
             long grace = web ? GRACE_MS : RECEIVER_GRACE_MS;
             graceUntil = SystemClock.uptimeMillis() + grace;
@@ -1053,13 +1101,12 @@ final class WirelessDisplay {
         sentInputMode = -1;
         // The X cursor is back in the picture until this connection places its pointer
         placedAbsolutely(false);
-        ByteBuffer format = ByteBuffer.allocate(8).putInt(CODEC_H264).putShort((short) streamWidth).putShort((short) streamHeight);
-        writeMessage(VIDEO_FORMAT, format.array(), 0, 8);
+        videoFormat(desktopCodec, streamWidth, streamHeight, false);
         sendFeatures();
         byte[] config = lastConfig;
         if (config != null) {
             byte[] head = ByteBuffer.allocate(9).putLong(0).put((byte) 1).array();
-            writeMessage(VIDEO_FRAME, head, ByteBuffer.wrap(config), config.length);
+            tcpFrame(head, ByteBuffer.wrap(config));
             offerUdp();
         }
         // The receiver on this connection may be a fresh one (a browser that reloaded): its settings start over too
@@ -1380,6 +1427,13 @@ final class WirelessDisplay {
             synchronized (writeLock) {
                 webLost = false;
                 preferHost = null;
+                if (desktopCodec == CODEC_H265 && (!advancedVideo() || (receiverCodecs & CODECS_H265) == 0)) {
+                    avcOnly = true;
+                    lastConfig = null;
+                    desktopCodec = CODEC_H264;
+                    // Recreate even when the returning receiver asks for the same size.
+                    restartEncoder = true;
+                }
                 restartStream();
                 startReader(in);
             }
@@ -1425,6 +1479,18 @@ final class WirelessDisplay {
                     if (size < 0 || size > MAX_PAYLOAD) throw new IOException("bad size " + size);
                     byte[] b = new byte[size];
                     in.readFully(b);
+                    if (type == VideoWire.STATUS || type == VideoWire.TIMING) {
+                        synchronized (writeLock) {
+                            if (socket != mine || webLost || !advancedVideo()) continue;
+                            ByteBuffer report = ByteBuffer.wrap(b);
+                            if (type == VideoWire.STATUS && size == 5) outputStatus(report.getInt(), report.get() == 1);
+                            if (type == VideoWire.TIMING && size == 20 && report.getInt() == videoEpoch)
+                                Log.i(TAG, "receiver #" + videoEpoch + " assembled_to_output_ms=" + report.getInt()/1000f
+                                        + " rendered_callbacks=" + report.getInt() + " queue_drops=" + report.getInt()
+                                        + " audio_backlog_ms=" + report.getInt());
+                        }
+                        continue;
+                    }
                     if (type == UdpSender.READY || type == UdpSender.STOP || type == UdpSender.PATH_OK ||
                             type == UdpSender.STATS || type == UdpSender.HEALTH) {
                         synchronized (writeLock) {
@@ -1521,6 +1587,8 @@ final class WirelessDisplay {
     private boolean stream(int width, int height, int receiverDpi) throws IOException {
         streamWidth = width;
         streamHeight = height;
+        lastConfig = null;
+        avcOnly = restartEncoder = false;
         final IInjector[] got = new IInjector[1];
         final CountDownLatch connected = new CountDownLatch(1);
         final ServiceConnection connection = new ServiceConnection() {
@@ -1565,9 +1633,9 @@ final class WirelessDisplay {
             }
             i.setEnabled(false);
             boolean encoderWired = wired();
-            encoder = encoder(width, height, encoderWired);
-            input = encoder.createInputSurface();
-            encoder.start();
+            StartedEncoder initial = encoder(width, height, encoderWired);
+            encoder = initial.codec;
+            input = initial.input;
             // DISPLAY.md §4.1: 160·b·u, b from the receiver's own density and its profile
             int dpi = density(width);
             int id;
@@ -1593,8 +1661,7 @@ final class WirelessDisplay {
             ui.post(() -> {
                 if (listener != null) listener.onWirelessDisplay(shown);
             });
-            ByteBuffer format = ByteBuffer.allocate(8).putInt(CODEC_H264).putShort((short) width).putShort((short) height);
-            writeMessage(VIDEO_FORMAT, format.array(), 0, 8);
+            synchronized (writeLock) { videoFormat(desktopCodec, width, height, false); }
             if(displayOnly){
                 writeMessage(FEATURES,ByteBuffer.allocate(4).putInt(FEATURE_PICTURE_CURSOR).array(),0,4);
                 writeMessage(INPUT_MODE,new byte[]{3},0,1);
@@ -1607,7 +1674,7 @@ final class WirelessDisplay {
                 int[] size = resizeTo;
                 resizeTo = null;
                 if (size == null || !running || died[0]) return died[0];
-                if (size[0] == width && size[1] == height && encoderWired == wired()) {
+                if (size[0] == width && size[1] == height && encoderWired == wired() && !restartEncoder && !(desktopCodec == CODEC_H265 && avcOnly)) {
                     // Only the density (the screen's kind or size in the settings, its own density): same encoder
                     int denser = density(width);
                     if (denser != dpi) {
@@ -1622,10 +1689,18 @@ final class WirelessDisplay {
                 height = size[1];
                 dpi = density(width);
                 encoderWired = wired();
-                MediaCodec resized = encoder(width, height, encoderWired);
-                Surface resizedInput = resized.createInputSurface();
-                resized.start();
-                i.resizeVirtualDisplay(id, width, height, dpi, resizedInput);
+                synchronized (writeLock) { lastConfig = null; }
+                restartEncoder = false;
+                StartedEncoder replacement = encoder(width, height, encoderWired);
+                MediaCodec resized = replacement.codec;
+                Surface resizedInput = replacement.input;
+                try {
+                    i.resizeVirtualDisplay(id, width, height, dpi, resizedInput);
+                } catch (RemoteException | RuntimeException e) {
+                    resized.release();
+                    resizedInput.release();
+                    throw e;
+                }
                 try {
                     encoder.stop();
                 } catch (IllegalStateException ignored) { }
@@ -1636,11 +1711,10 @@ final class WirelessDisplay {
                 streamWidth = width;
                 streamHeight = height;
                 Log.i(TAG, "display " + id + " now " + width + "x" + height + " " + dpi + " dpi");
-                format = ByteBuffer.allocate(8).putInt(CODEC_H264).putShort((short) width).putShort((short) height);
                 synchronized (writeLock) {
                     // A Mac passthrough has the receiver now: it gets this format when the Mac leaves (MacPass.end)
                     resetUdp();
-                    if (macPass == null) writeMessage(VIDEO_FORMAT, format.array(), 0, 8);
+                    if (macPass == null) videoFormat(desktopCodec, width, height, false);
                 }
             }
         } catch (RemoteException e) {
@@ -1815,14 +1889,19 @@ final class WirelessDisplay {
         if (udp != null) fallbackUdp(true);
     }
 
-    private void sendAvc(byte[] head, ByteBuffer data, int size, long pts, int flags) throws IOException {
+    // The encoder pump holds writeLock through sealing, fragmentation and any TCP fallback.
+    private void sendDesktopFrame(byte[] head, ByteBuffer data, long pts, int flags) throws IOException {
         if ((flags & 1) != 0) {
             resetUdp();
-            writeMessage(VIDEO_FRAME, head, data, size);
+            tcpFrame(head, data);
             offerUdp();
             return;
         }
         boolean key = (flags & 2) != 0;
+        if (key && advancedVideo() && desktopCodec == CODEC_H265 && firstOutputDeadline == 0)
+            firstOutputDeadline = SystemClock.uptimeMillis() + 3500;
+        data = videoPayload(data, pts, flags);
+        int size = data.remaining();
         if (udp == null && !tcpNeedsKey && retry.due(SystemClock.uptimeMillis())) offerUdp();
         if (udp != null && !udp.probing()) {
             if (!udp.ready()) return;
@@ -1888,7 +1967,7 @@ final class WirelessDisplay {
                     break;
                 }
             }
-            if (SystemClock.uptimeMillis() - lastBitrateCheck >= 1000) {
+            if (!rest && SystemClock.uptimeMillis() - lastBitrateCheck >= 1000) {
                 lastBitrateCheck = SystemClock.uptimeMillis();
                 adjustBitrate(encoder);
             }
@@ -1897,12 +1976,16 @@ final class WirelessDisplay {
                 running = false;
                 break;
             }
+            synchronized (writeLock) {
+                if (firstOutputDeadline > 0 && SystemClock.uptimeMillis() >= firstOutputDeadline)
+                    outputStatus(videoEpoch, false);
+            }
             if (udp != null) {
                 synchronized (writeLock) {
                     if (udp != null && udp.expired(SystemClock.uptimeMillis())) fallbackUdp(true);
                 }
             }
-            if (keyFrameWanted && SystemClock.uptimeMillis() - lastSyncRequest >= (udp == null ? 1000 : 150)) {
+            if (!rest && keyFrameWanted && SystemClock.uptimeMillis() - lastSyncRequest >= (udp == null ? 1000 : 150)) {
                 keyFrameWanted = false;
                 lastSyncRequest = SystemClock.uptimeMillis();
                 Bundle b = new Bundle();
@@ -1925,7 +2008,7 @@ final class WirelessDisplay {
                         | ((info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0 ? 2 : 0);
                     byte[] head = ByteBuffer.allocate(9).putLong(info.presentationTimeUs).put((byte) flags).array();
                     synchronized (writeLock) {
-                        if (macPass == null && !webLost) sendAvc(head, data, info.size, info.presentationTimeUs, flags);
+                        if (!restartEncoder && macPass == null && !webLost) sendDesktopFrame(head, data, info.presentationTimeUs, flags);
                     }
                 }
             } finally {
@@ -1934,21 +2017,36 @@ final class WirelessDisplay {
         }
     }
 
-    /** Low latency H.264 as h10cast's sender: no B-frames, a frame every 100 ms even when nothing moves. */
-    private MediaCodec encoder(int w, int h, boolean wired) throws IOException {
+    private static final class StartedEncoder {
+        final MediaCodec codec;
+        final Surface input;
+        StartedEncoder(MediaCodec codec, Surface input) { this.codec = codec; this.input = input; }
+    }
+
+    /** Include surface creation and start in the fallback boundary. Some codecs reject a mode only at start. */
+    private StartedEncoder encoder(int w, int h, boolean wired) throws IOException {
         int target = wired ? WIRED_FPS : (!web && Build.VERSION.SDK_INT >= 34 ? receiverFps : 60);
+        if (advancedVideo() && !avcOnly && !wired && (receiverCodecs & CODECS_H265) != 0) {
+            try {
+                return encoderAt(w, h, target, true);
+            } catch (IOException | RuntimeException e) {
+                Log.i(TAG, "HEVC unavailable, trying AVC: " + e);
+                avcOnly = true;
+            }
+        }
         if (target > 60) {
             try {
-                return encoderAt(w, h, target);
+                return encoderAt(w, h, target, false);
             } catch (RuntimeException e) {
                 Log.i(TAG, "no " + target + " fps at " + w + "x" + h + ": " + e);
             }
         }
-        return encoderAt(w, h, 60);
+        return encoderAt(w, h, 60, false);
     }
 
-    private MediaCodec encoderAt(int w, int h, int fps) throws IOException {
-        MediaFormat f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h);
+    private StartedEncoder encoderAt(int w, int h, int fps, boolean hevc) throws IOException {
+        String mime = hevc ? MediaFormat.MIMETYPE_VIDEO_HEVC : MediaFormat.MIMETYPE_VIDEO_AVC;
+        MediaFormat f = MediaFormat.createVideoFormat(mime, w, h);
         f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         long rate = (long) BITRATE_1080P * w * h / (1920L * 1080L);
         if (!wired() && fps > 60) rate = rate * fps / 60;
@@ -1967,20 +2065,26 @@ final class WirelessDisplay {
         f.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0);
         // Qualcomm's low latency mode; other vendors ignore the key
         f.setInteger("vendor.qti-ext-enc-low-latency.enable", 1);
-        MediaCodec c = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
+        MediaCodec c = MediaCodec.createEncoderByType(mime);
+        Surface surface = null;
         try {
-            if (fps > 60 && !wired() && !c.getCodecInfo().getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            if (hevc && !c.getCodecInfo().isHardwareAccelerated()) throw new IllegalArgumentException("software HEVC");
+            if ((hevc || fps > 60) && !wired() && !c.getCodecInfo().getCapabilitiesForType(mime)
                     .getVideoCapabilities().areSizeAndRateSupported(w, h, fps)) {
                 throw new IllegalArgumentException("encoder rate unsupported");
             }
             c.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            surface = c.createInputSurface();
+            c.start();
             encoderFps = fps;
-            Log.i(TAG, "AVC target " + w + "x" + h + " fps=" + fps + " bitrate=" + fullBitrate);
+            desktopCodec = hevc ? CODEC_H265 : CODEC_H264;
+            Log.i(TAG, mime + " target " + w + "x" + h + " fps=" + fps + " bitrate=" + fullBitrate);
         } catch (RuntimeException e) {
             c.release();
+            if (surface != null) surface.release();
             throw e;
         }
-        return c;
+        return new StartedEncoder(c, surface);
     }
 
     /** The phone's sound output into AUDIO_DATA, sets soundPipe; under soundLock. Without it the picture still goes, and sound stays on the phone. */
@@ -2053,9 +2157,8 @@ final class WirelessDisplay {
     }
 
     // --- Mac passthrough (DISPLAY.md §3.0, §3.4) ---
-    // A Mac on this display goes to a receiver that decodes HEVC as Sill sent it: the phone decodes and encodes
-    // nothing, its own encoder rests (pump), and the receiver draws the Mac's cursor. Only for a receiver with codecs
-    // bits 1 and 2 (PROTOCOL.md); the others get the Mac decoded on the phone and encoded again, as any picture.
+    // Forward compressed Mac frames on TCP. The receiver draws the cursor. Native sharing requires
+    // extended formats and a matching output acknowledgement before the phone releases its decoder.
 
     private static final int CODECS_H265 = 0x02, CODECS_PASSTHROUGH = 0x04;
     private static final int CODEC_H265 = 0x68323635, CURSOR_SHAPE = 16, CURSOR_POSITION = 17;
@@ -2077,7 +2180,7 @@ final class WirelessDisplay {
 
     private com.termux.x11.mac.Passthrough openMacPass(int display, Runnable ask) {
         if (display == Display.INVALID_DISPLAY || display != displayId || state != STREAMING || !takesPassthrough()) return null;
-        MacPass p = new MacPass(ask);
+        MacPass p = new MacPass(ask, CODEC_H265);
         synchronized (writeLock) {
             MacPass old = macPass;
             if (old != null) old.dead = true;
@@ -2087,6 +2190,21 @@ final class WirelessDisplay {
         return p;
     }
 
+    boolean canForward(boolean hevc) {
+        return advancedVideo() && state == STREAMING && !webLost && running && (!hevc || takesPassthrough());
+    }
+
+    com.termux.x11.mac.Passthrough openNativeMac(int display, boolean hevc, Runnable ask) {
+        synchronized (writeLock) {
+            if (display != displayId || display < 0 || restartEncoder || resizeTo != null || !advancedVideo() || state != STREAMING ||
+                    !running || webLost || macPass != null || lastConfig == null ||
+                    (hevc && !takesPassthrough())) return null;
+            resetUdp();
+            macPass = new MacPass(ask, hevc ? CODEC_H265 : CODEC_H264);
+            return macPass;
+        }
+    }
+
     private static short fraction(float f) {
         return (short) Math.round(Math.max(0f, Math.min(1f, f)) * 65535f);
     }
@@ -2094,10 +2212,15 @@ final class WirelessDisplay {
     private final class MacPass implements com.termux.x11.mac.Passthrough {
         final Runnable askKeyframe;
         volatile boolean dead;
-        /** Under writeLock: the receiver has been told H.265 at this size, and has had a keyframe since. */
+        /** Under writeLock, track the format and the first keyframe for this owner. */
         private boolean formatSent, keySent;
 
-        MacPass(Runnable askKeyframe) {
+        final int codec;
+        volatile boolean confirmed;
+        @Override public boolean confirmed() { return confirmed && alive(); }
+
+        MacPass(Runnable askKeyframe, int codec) {
+            this.codec = codec;
             this.askKeyframe = askKeyframe;
         }
 
@@ -2108,17 +2231,16 @@ final class WirelessDisplay {
         @Override public boolean parameters(byte[] config, int w, int h) {
             int[] r = receiverSize;
             // Its decoder was checked for the size it asked for, no more (PROTOCOL.md)
-            if (r == null || Math.max(w, h) > Math.max(r[0], r[1]) || Math.min(w, h) > Math.min(r[0], r[1])) {
+            if (w < 1 || h < 1 || r == null || Math.max(w, h) > Math.max(r[0], r[1]) || Math.min(w, h) > Math.min(r[0], r[1])) {
                 Log.i(TAG, "Mac picture " + w + "x" + h + " is larger than the receiver's " + (r != null ? r[0] + "x" + r[1] : "?"));
                 return false;
             }
             synchronized (writeLock) {
                 if (!mine()) return true;
                 try {
-                    ByteBuffer format = ByteBuffer.allocate(8).putInt(CODEC_H265).putShort((short) w).putShort((short) h);
-                    writeMessage(VIDEO_FORMAT, format.array(), 0, 8);
+                    videoFormat(codec, w, h, true);
                     byte[] head = ByteBuffer.allocate(9).putLong(0).put((byte) 1).array();
-                    writeMessage(VIDEO_FRAME, head, ByteBuffer.wrap(config), config.length);
+                    tcpFrame(head, ByteBuffer.wrap(config));
                     formatSent = true;
                     keySent = false;
                 } catch (IOException e) {
@@ -2134,7 +2256,8 @@ final class WirelessDisplay {
                 if (!formatSent || (!keySent && !keyframe)) return false;
                 try {
                     byte[] head = ByteBuffer.allocate(9).putLong(ptsUs).put((byte) (keyframe ? 2 : 0)).array();
-                    writeMessage(VIDEO_FRAME, head, ByteBuffer.wrap(data, 0, length), length);
+                    tcpFrame(head, ByteBuffer.wrap(data, 0, length));
+                    if (!keySent && advancedVideo()) firstOutputDeadline = SystemClock.uptimeMillis() + 3000;
                     keySent = true;
                 } catch (IOException e) {
                     dead = true;
@@ -2169,7 +2292,7 @@ final class WirelessDisplay {
         }
 
         @Override public boolean alive() {
-            return mine() && running && state == STREAMING && takesPassthrough();
+            return mine() && running && state == STREAMING && !webLost && (codec == CODEC_H264 || takesPassthrough());
         }
 
         @Override public void end() {
@@ -2178,6 +2301,7 @@ final class WirelessDisplay {
                 dead = true;
                 if (!had) return;
                 macPass = null;
+                if (!running || webLost) return;
                 try {
                     writeMessage(CURSOR_POSITION, new byte[5], 0, 5);
                     // The phone's own picture again, from a keyframe; the encoder wakes up in pump

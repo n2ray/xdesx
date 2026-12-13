@@ -51,6 +51,17 @@ public class RtpVideoTest implements RtpVideo.Sink {
         video.packet(packet(id, key, data, part, false), 0);
     }
 
+    @Test public void reorderBudgetShrinksAndRecoversAfterAGap() {
+        for (int i=0; i<360; i++) send(i, i==0, SMALL, 0);
+        assertEquals(8_000_000L, video.reorderNs());
+        send(361, false, SMALL, 0);
+        video.tick(7_999_999L);
+        assertEquals(0, video.losses);
+        video.tick(8_000_000L);
+        assertEquals(1, video.losses);
+        assertEquals(20_000_000L, video.reorderNs());
+    }
+
     @Test public void inOrderDoesNotWaitForParityOrTimer() {
         send(0, true, SMALL, 0);
         assertEquals(1, output.size());

@@ -10,6 +10,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.Surface;
+import com.termux.x11.mac.Passthrough;
 
 import java.io.IOException;
 import java.net.DatagramPacket;
@@ -242,8 +243,56 @@ public final class ScreenShareSession {
         Log.i(TAG,"WINDOW_MODE "+next);
     }
 
+    // The local decoder stays warm until the receiver acknowledges its first decoded picture.
+    private volatile MacRelay relay;
+    private long blockedUntil;
+
+    private void stopRelay() {
+        MacRelay old = relay;
+        relay = null;
+        if (old == null) return;
+        Passthrough p = old.revoke();
+        if (p != null) new Thread(p::end, "mac-return-desktop").start();
+    }
+
+    // Main thread. Only the current viewer on the actual wireless display may take it over.
+    synchronized Passthrough route(PictureListener owner, int display, Passthrough.Provider provider) {
+        if (shown != owner || closed) return null;
+        long now = android.os.SystemClock.uptimeMillis();
+        MacRelay current = relay;
+        if (current != null) {
+            Passthrough p = current.confirmed();
+            boolean failed = current.failed(now);
+            if (provider == null || current.display != display || failed || current.hevc != hevc) {
+                stopRelay();
+                if (failed) blockedUntil = now + 30000;
+                if (codec == null && surface != null && surface.isValid() && !mediaPaused) attach(surface, owner);
+                return null;
+            }
+            if (p != null) {
+                if (codec != null) {
+                    releaseDecoder();
+                    Log.i(TAG, "Mac direct confirmed, local decoder released");
+                }
+                return p;
+            }
+        } else if (provider != null && now >= blockedUntil && !pictureHidden && !mediaPaused &&
+                !host.measure && pictureSeen && codec != null && direct != null) {
+            AvcReceiver source = receiver;
+            if (source == null) return null;
+            relay = new MacRelay(provider, display, hevc, now, () -> {
+                if (source != receiver || pictureHidden) return;
+                source.wantKeyframe = true;
+                send(d -> { if (source == receiver && relay != null) d.requestFullUpdate(); });
+            });
+            relay.requestKey();
+        }
+        return null;
+    }
+
     /** A screen shows the Mac: decode into this Surface from the next IDR on. */
     public synchronized void attach(Surface surface, PictureListener l) {
+        stopRelay();
         releaseDecoder();
         if (closed) return;
         this.surface = surface;
@@ -326,6 +375,7 @@ public final class ScreenShareSession {
     /** Taken off the screen: the decoder goes; the connection stays. */
     public void detach() {
         synchronized (this) {
+            stopRelay();
             surface = null;
             shown = null;
         }
@@ -473,6 +523,10 @@ public final class ScreenShareSession {
 
     /** One access unit from the Mac: to the decoder if a screen shows the picture and it has had its IDR. */
     private void frame(byte[] data, int size, long ns, int flags, long dueNs) {
+        MacRelay current = relay;
+        if (current != null && !closed && !pictureHidden && !mediaPaused &&
+                current.forward(data, size, ns, (flags & 1) != 0, pictureW(), pictureH()))
+            lastFrameMs = android.os.SystemClock.uptimeMillis();
         MediaCodec c = codec;
         if (c == null) return;
         AvcReceiver r = receiver;
@@ -650,7 +704,7 @@ public final class ScreenShareSession {
 
     /** A picture was shown before, it is on screen, and the Mac has sent none for ms. */
     public boolean idleFor(long ms) {
-        return anyPicture && !pictureHidden && !mediaPaused && codec != null && lastFrameMs > 0
+        return anyPicture && !pictureHidden && !mediaPaused && (codec != null || relay != null) && lastFrameMs > 0
                 && android.os.SystemClock.uptimeMillis() - lastFrameMs > ms;
     }
 
@@ -672,7 +726,7 @@ public final class ScreenShareSession {
         lastStallCheckMs = at;
         ui.postDelayed(() -> {
             synchronized (this) {
-                if (closed || pictureHidden || mediaPaused || codec == null || !anyPicture || lastFrameMs >= at) return;
+                if (closed || pictureHidden || mediaPaused || (codec == null && relay == null) || !anyPicture || lastFrameMs >= at) return;
                 if (android.os.SystemClock.uptimeMillis() - lastStallRestartMs < 60_000) return;
                 lastStallRestartMs = android.os.SystemClock.uptimeMillis();
             }

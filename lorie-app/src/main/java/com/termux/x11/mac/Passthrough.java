@@ -27,6 +27,8 @@ public interface Passthrough {
     /** False once the receiver went away or can't take it any more: the caller decodes again. */
     boolean alive();
 
+    default boolean confirmed() { return false; }
+
     /** The Mac leaves this display: the phone's own stream comes back, from a keyframe. */
     void end();
 }

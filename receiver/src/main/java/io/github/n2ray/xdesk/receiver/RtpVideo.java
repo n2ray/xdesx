@@ -7,7 +7,9 @@ import java.util.Arrays;
 final class RtpVideo {
     static final int HEADER = 48, CHUNK = 1152, MAX_FRAME = 2 << 20;
     private static final int WINDOW = 5, GROUP = 8, KEY = 2;
-    private static final long WAIT_NS = 20_000_000L;
+    private long waitNs = 20_000_000L;
+    private int clean;
+    long reorderNs() { return waitNs; }
     private static final int MAX_PARTS = (MAX_FRAME + CHUNK - 1) / CHUNK;
 
     interface Sink {
@@ -78,6 +80,8 @@ final class RtpVideo {
 
     private void lose() {
         losses++;
+        waitNs = 20_000_000L;
+        clean = 0;
         needKey = true;
         sink.requestKey();
     }
@@ -92,7 +96,17 @@ final class RtpVideo {
                 } else {
                     needKey = sink.frame(s.pts, s.flags, s.data, s.size);
                     if (needKey) { rejected++; sink.requestKey(); }
-                    else delivered++;
+                    else {
+                        delivered++;
+                        long span = now - s.start;
+                        if (span > waitNs) {
+                            waitNs = Math.min(20_000_000L, span + 2_000_000L);
+                            clean = 0;
+                        } else if (++clean >= 60) {
+                            waitNs = Math.max(8_000_000L, waitNs - 2_000_000L);
+                            clean = 0;
+                        }
+                    }
                 }
                 s.used = false;
                 next++;
@@ -101,7 +115,7 @@ final class RtpVideo {
             // Do not wait for missing references when a fresh independent frame is ready.
             boolean skip = false;
             for (Slot later : slots) {
-                if (later.used && (now - later.start >= WAIT_NS ||
+                if (later.used && (now - later.start >= waitNs ||
                         (later.flags == KEY && later.received == later.count))) skip = true;
             }
             if (!skip) return;

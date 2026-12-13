@@ -47,6 +47,10 @@ final class Screen {
                 fps = 60;
             }
         }
+        if (hevc && fps > 60) {
+            try { hevc = h265.areSizeAndRateSupported(size[0], size[1], fps); }
+            catch (RuntimeException unsupported) { hevc = false; }
+        }
         // The density for the picture asked for, which may be smaller than the screen: the phone sizes things by it
         int density = Math.max(1, Math.round((float) m.densityDpi * size[0] / Math.max(1, m.widthPixels)));
         return new Screen(size[0], size[1], density, fps, hevc);

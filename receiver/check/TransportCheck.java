@@ -1,6 +1,7 @@
 package com.termux.x11;
 
 import io.github.n2ray.xdesk.receiver.Peer;
+import io.github.n2ray.xdesx.video.VideoWire;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -82,6 +83,21 @@ public final class TransportCheck implements UdpSender.Transport {
         tx.send(ByteBuffer.wrap(rx.expected), pts, true);
         for (byte[] p : link.packets) rx.receive(p);
         check(rx.count == 251 && ByteBuffer.wrap(tx.stop()).getInt() == 17);
+        String nonce = String.format("%064d", 3);
+        VideoWire seal = new VideoWire("test", nonce, nonce);
+        rx.wire = new VideoWire("test", nonce, nonce);
+        seal.format(VideoWire.HEVC, 1920, 1080, 3, false);
+        rx.wire.format(VideoWire.HEVC, 1920, 1080, 3, false);
+        for (int i=0; i<120; i++) {
+            link.packets.clear();
+            rx.expected = new byte[25000];
+            random.nextBytes(rx.expected);
+            tx.send(seal.seal(ByteBuffer.wrap(rx.expected), pts, i==0 ? 2 : 0), pts, i==0);
+            link.packets.remove(0);
+            Collections.shuffle(link.packets, random);
+            for (byte[] p : link.packets) rx.receive(p);
+            check(rx.count == 252+i);
+        }
         tx.close();
         check(link.closed);
         System.out.println("UDP sender/receiver round trip OK");

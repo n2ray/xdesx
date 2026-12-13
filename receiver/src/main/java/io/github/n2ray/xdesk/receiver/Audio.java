@@ -56,10 +56,25 @@ final class Audio extends Thread {
         }
     }
 
-    void write(byte[] data, int off, int len) {
+    volatile int backlogMs;
+    private volatile long anchorNs, updatedNs;
+
+    // AUDIO_DATA carries the phone clock at the end of the captured PCM block.
+    long deadline(long ptsUs, long now) {
+        if (now - updatedNs > 250_000_000L || ptsUs <= 0) return 0;
+        long delay = ptsUs * 1000L + anchorNs - now;
+        return delay <= 0 || delay > 250_000_000L ? 0 : now + Math.min(delay, 32_000_000L);
+    }
+
+    void write(byte[] data, int off, int len, long ptsUs) {
         long played = track.getPlaybackHeadPosition() & 0xffffffffL;
         long backlog = queuedBytes.get() / frameBytes + written - played;
+        backlogMs = (int)(Math.max(0, backlog) * 1000 / rate);
         if (backlog > (long) rate * MAX_BACKLOG_MS / 1000) return;
+        long now = System.nanoTime();
+        long next = now + (Math.max(0, backlog) + len / frameBytes) * 1_000_000_000L / rate - ptsUs * 1000L;
+        anchorNs = now - updatedNs > 250_000_000L ? next : anchorNs + (next - anchorNs) / 8;
+        updatedNs = now;
         byte[] copy = new byte[len - len % frameBytes];
         System.arraycopy(data, off, copy, 0, copy.length);
         queuedBytes.addAndGet(copy.length);

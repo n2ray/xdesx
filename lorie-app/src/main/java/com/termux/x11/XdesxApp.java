@@ -104,6 +104,14 @@ public final class XdesxApp extends LorieApp implements Application.ActivityLife
 
     int activeDesktopDisplay = android.view.Display.INVALID_DISPLAY;
     int phoneDesktopId = android.view.Display.INVALID_DISPLAY;
+    public com.termux.x11.mac.Passthrough.Provider directMac(int display, boolean desktop, boolean hevc) {
+        if (display < 0 || display != WirelessDisplay.displayId()) return null;
+        if (desktop && (desktopController == null || !desktopController.directMacFullscreen(display))) return null;
+        WirelessDisplay output = WirelessDisplay.get(this);
+        if (!output.canForward(hevc)) return null;
+        return (target, ask) -> output.openNativeMac(target, hevc, ask);
+    }
+
     public int desktopScale(){
         XdesxActivity controller = desktopController;
         if (controller != null && activeDesktopDisplay >= 0) return controller.uiScale(); // the current screen's

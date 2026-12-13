@@ -1,5 +1,6 @@
 package io.github.n2ray.xdesk.receiver;
 
+import io.github.n2ray.xdesx.video.VideoWire;
 import android.os.SystemClock;
 import android.util.Log;
 
@@ -36,7 +37,7 @@ final class Session extends Thread implements Video.Listener {
     static final int CURSOR_SHAPE = 16, CURSOR_POSITION = 17, MAX_CURSOR = 1 << 20;
     /** SETTINGS (type 19): the phone's input settings as UTF-8 JSON, every field optional (INPUT.md §12). */
     static final int SETTINGS = 19;
-    /** The passthrough codec: a VIDEO_FORMAT with it means the cursor is drawn here, not in the picture. */
+    /** Legacy eight-byte formats use HEVC only for passthrough. */
     static final int CODEC_H265 = 0x68323635;
     /** Codecs bit 2, with bit 1: VIDEO_FORMAT may switch to H.265 and back during a stream, and the cursor messages are drawn */
     private static final int PASSTHROUGH = 0x04;
@@ -188,6 +189,7 @@ final class Session extends Thread implements Video.Listener {
         }
         deadline = 0;
         if (r.isActive(this)) r.ui.connecting(phoneName);
+        keys = new VideoWire(newToken.isEmpty() ? stored : newToken, phoneNonce, nonce);
         welcome(OK, newToken);
         streaming = true;
         return true;
@@ -218,7 +220,7 @@ final class Session extends Thread implements Video.Listener {
             d.writeShort(s.density);
             d.writeShort(s.fps);
             control = r.control;
-            d.writeByte(1 | UdpVideo.CAPABILITY | UdpVideo.PROBE_CAP | (s.hevc ? 2 | PASSTHROUGH : 0) | (control ? SENDS_INPUT | NOT_COMPUTER : 0));
+            d.writeByte(1 | VideoWire.CAP | UdpVideo.CAPABILITY | UdpVideo.PROBE_CAP | (s.hevc ? 2 | PASSTHROUGH : 0) | (control ? SENDS_INPUT | NOT_COMPUTER : 0));
             Log.i(MainActivity.TAG, "streaming from " + phoneName + ", asking for " + s.width + "x" + s.height
                     + " " + s.density + "dpi " + s.fps + "fps" + (s.hevc ? " h265" : "")
                     + (control ? ", with input" : ""));
@@ -226,7 +228,45 @@ final class Session extends Thread implements Video.Listener {
         write(b.toByteArray());
     }
 
-    private UdpVideo udp;
+    private volatile UdpVideo udp;
+    private VideoWire keys;
+    private volatile VideoWire wire;
+    private volatile int epoch;
+    private volatile boolean directVideo, canFallback;
+    private volatile Audio audio;
+    private volatile long lastInteraction;
+
+    private void status(int id, boolean ok) {
+        if (wire != null && !closed && id == epoch)
+            outbox.offer(message(VideoWire.STATUS, ByteBuffer.allocate(5).putInt(id).put((byte)(ok ? 1 : 0)).array()));
+    }
+
+    @Override public long presentation(long pts) {
+        Audio a = audio;
+        long now = System.nanoTime();
+        if (wire == null || a == null || now - lastInteraction < 250_000_000L) return 0;
+        return a.deadline(pts, now);
+    }
+
+    @Override public void timing(int id, int elapsedUs, int rendered) {
+        if (wire == null || id != epoch || closed) return;
+        UdpVideo u = udp;
+        Audio a = audio;
+        outbox.offer(message(VideoWire.TIMING, ByteBuffer.allocate(20).putInt(id).putInt(elapsedUs)
+                .putInt(rendered).putInt(u == null ? 0 : u.drops()).putInt(a == null ? 0 : a.backlogMs).array()));
+    }
+
+    private boolean receive(Video video, long pts, int flags, byte[] bytes, int size, boolean datagram) {
+        long assembled = System.nanoTime();
+        if (wire != null) {
+            bytes = wire.open(bytes, size, pts, flags);
+            if (bytes == null) return true;
+            size = bytes.length;
+        }
+        video.assembledNs = assembled;
+        return datagram ? video.datagramFrame(pts, flags, bytes, size) : video.frame(pts, flags, bytes, size);
+    }
+
     private int offer;
     private volatile boolean reporting;
     private volatile int activeOffer;
@@ -273,7 +313,7 @@ final class Session extends Thread implements Video.Listener {
         try {
             udp = new UdpVideo(socket, port, a, b, new RtpVideo.Sink() {
                 public boolean frame(long pts, int flags, byte[] bytes, int size) {
-                    return video.datagramFrame(pts, flags, bytes, size);
+                    return receive(video, pts, flags, bytes, size, true);
                 }
                 public void requestKey() {
                     requestKeyFrame(150);
@@ -297,8 +337,7 @@ final class Session extends Thread implements Video.Listener {
         Thread sender = new Thread(this::sendLoop, "sender");
         sender.start();
         Video video = new Video(r.surface(), this);
-        Audio audio = null;
-        boolean avc = false, configured = false;
+        boolean udpAllowed = false, configured = false;
         byte[] buf = new byte[1 << 18], abuf = new byte[1 << 14];
         try {
             while (!closed) {
@@ -325,16 +364,27 @@ final class Session extends Thread implements Video.Listener {
                         need(len, 8);
                         int codec = in.readInt();
                         int w = in.readUnsignedShort(), h = in.readUnsignedShort();
-                        skip(len - 8);
+                        video.release();
+                        if (len == VideoWire.FORMAT_SIZE) {
+                            epoch = in.readInt();
+                            directVideo = in.readUnsignedByte() == VideoWire.DIRECT;
+                            wire = keys;
+                            wire.format(codec, w, h, epoch, directVideo);
+                            reporting = true;
+                        } else {
+                            if (wire != null) throw new IOException("unexpected video downgrade");
+                            skip(len - 8);
+                            directVideo = codec == CODEC_H265;
+                        }
+                        canFallback = wire != null && (directVideo || codec == CODEC_H265);
                         Log.i(MainActivity.TAG, "video " + Integer.toHexString(codec) + " " + w + "x" + h);
                         if (r.isActive(this)) {
                             r.ui.videoSize(w, h);
-                            // Only a passed-through Mac has its cursor drawn here; the phone hides the X cursor
-                            // for absolute placement, so back on H.264 the local pointer must show again
-                            r.ui.passthrough(codec == CODEC_H265);
+                            // Direct Mac streams have a separate cursor, independently of codec.
+                            r.ui.passthrough(directVideo);
                         }
-                        video.format(codec, w, h);
-                        avc = codec == Video.H264;
+                        video.format(codec, w, h, epoch);
+                        udpAllowed = !directVideo && (codec == Video.H264 || (wire != null && codec == Video.H265));
                         lastKeyRequest = -KEY_FRAME_EVERY_MS;
                         break;
                     }
@@ -347,8 +397,8 @@ final class Session extends Thread implements Video.Listener {
                         int n = len - 9;
                         if (n > buf.length) buf = new byte[n + n / 4];
                         in.readFully(buf, 0, n);
-                        boolean missing = video.frame(pts, flags, buf, n);
-                        if ((flags & Video.FLAG_CONFIG) != 0) configured = avc && n > 0 && !missing;
+                        boolean missing = receive(video, pts, flags, buf, n, false);
+                        if ((flags & Video.FLAG_CONFIG) != 0) configured = udpAllowed && n > 0 && !missing;
                         if (missing) requestKeyFrame(KEY_FRAME_EVERY_MS);
                         break;
                     }
@@ -362,11 +412,11 @@ final class Session extends Thread implements Video.Listener {
                     }
                     case AUDIO_DATA: {
                         need(len, 8);
-                        in.readLong();
+                        long audioPts = in.readLong();
                         int n = len - 8;
                         if (n > abuf.length) abuf = new byte[n];
                         in.readFully(abuf, 0, n);
-                        if (audio != null) audio.write(abuf, 0, n);
+                        if (audio != null) audio.write(abuf, 0, n, audioPts);
                         break;
                     }
                     case CURSOR_SHAPE: {
@@ -390,6 +440,7 @@ final class Session extends Thread implements Video.Listener {
                             skip(len);
                             break;
                         }
+                        lastInteraction = System.nanoTime();
                         float cx = in.readUnsignedShort() / 65535f, cy = in.readUnsignedShort() / 65535f;
                         boolean shown = in.readUnsignedByte() != 0;
                         if (r.isActive(this)) r.ui.cursorPosition(cx, cy, shown);
@@ -502,6 +553,7 @@ final class Session extends Thread implements Video.Listener {
     /** Input for the phone, in order, from any thread. Nothing before the stream or from a receiver that did not say it sends input. */
     void send(int type, byte[] payload) {
         if (!control || !streaming || closed) return;
+        if (type >= 20 && type <= 26 || type == 33 || type == 34) lastInteraction = System.nanoTime();
         outbox.offer(message(type, payload));
     }
 
@@ -562,13 +614,15 @@ final class Session extends Thread implements Video.Listener {
     }
 
     @Override
-    public void firstFrame() {
+    public void firstFrame(int id) {
+        status(id, true);
         if (!closed && r.isActive(this)) r.ui.streaming();
     }
 
     @Override
     public void cannotDecode(int width, int height) {
-        if (r.isActive(this)) r.ui.cannotDecode(phoneName, width, height);
+        if (canFallback) status(epoch, false);
+        else if (r.isActive(this)) r.ui.cannotDecode(phoneName, width, height);
     }
 
     private void write(byte[] b) throws IOException {

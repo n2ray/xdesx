@@ -21,7 +21,9 @@ final class Video {
     private static final long UDP_WAIT_US = 8_000;
 
     interface Listener {
-        void firstFrame();
+        void firstFrame(int epoch);
+        long presentation(long pts);
+        void timing(int epoch, int elapsedUs, int rendered);
         int activeOffer();
         void stats(int offer, int fpsTenths, int avgUs, int maxUs);
 
@@ -33,7 +35,8 @@ final class Video {
     private MediaCodec codec;
     private Output output;
     private String mime;
-    private int width, height, maxInput;
+    private int width, height, maxInput, epoch;
+    long assembledNs;
     // The phone sends SPS/PPS once per format; kept so a reset decoder can start again from the next key frame
     private byte[] config;
     private boolean configQueued, needKey, broken, plainFormat;
@@ -43,7 +46,8 @@ final class Video {
         this.listener = listener;
     }
 
-    void format(int codecId, int w, int h) {
+    void format(int codecId, int w, int h, int id) {
+        epoch = id;
         release();
         config = null;
         broken = false;
@@ -136,7 +140,7 @@ final class Video {
         }
         b.clear();
         b.put(data, 0, len);
-        if (flags == 0) output.received(pts);
+        if (flags == 0) output.received(pts, assembledNs);
         codec.queueInputBuffer(i, 0, len, pts, flags);
         return QUEUED;
     }
@@ -168,7 +172,14 @@ final class Video {
             return false;
         }
         Log.i(MainActivity.TAG, "decoder " + codec.getName() + " " + mime + " " + width + "x" + height);
-        output = new Output(codec, listener);
+        output = new Output(codec, listener, epoch);
+        if (android.os.Build.VERSION.SDK_INT >= 23) {
+            Output current = output;
+            try {
+                codec.setOnFrameRenderedListener((c, pts, time) -> current.rendered.incrementAndGet(),
+                        new android.os.Handler(android.os.Looper.getMainLooper()));
+            } catch (RuntimeException ignored) { }
+        }
         output.start();
         configQueued = false;
         needKey = true;
@@ -193,64 +204,71 @@ final class Video {
     }
 
     /**
-     * Shows each frame as soon as it is decoded, not by its time stamp, for the lowest latency. Logs the time from
+     * Submit immediately during input, otherwise allow a bounded audio lead. Logs the time from
      * codec enqueue to output release every 2 seconds (logcat -s xdesk-receiver).
      */
     static final class Output extends Thread {
         private final MediaCodec codec;
         private final Listener listener;
-        private final ConcurrentHashMap<Long, Long> received = new ConcurrentHashMap<>();
+        final java.util.concurrent.atomic.AtomicInteger rendered = new java.util.concurrent.atomic.AtomicInteger();
+        private final int epoch;
+        private final ConcurrentHashMap<Long, long[]> received = new ConcurrentHashMap<>();
         volatile boolean quit, failed;
 
-        Output(MediaCodec codec, Listener listener) {
+        Output(MediaCodec codec, Listener listener, int id) {
             super("video-out");
+            epoch = id;
             this.codec = codec;
             this.listener = listener;
         }
 
-        void received(long pts) {
+        void received(long pts, long assembled) {
             // Dropped frames never come out; do not let their entries pile up
             if (received.size() > 120) received.clear();
-            received.put(pts, System.nanoTime());
+            received.put(pts, new long[]{assembled, System.nanoTime()});
         }
 
         @Override
         public void run() {
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-            long statStart = System.nanoTime(), sum = 0, max = 0;
+            long statStart = System.nanoTime(), sum = 0, max = 0, total = 0;
             int frames = 0, offer = listener.activeOffer();
             boolean shown = false;
             while (!quit) {
                 try {
                     int i = codec.dequeueOutputBuffer(info, 10_000);
                     if (i < 0) continue;
-                    codec.releaseOutputBuffer(i, true);
-                    if (!shown) {
+                    long due = listener.presentation(info.presentationTimeUs);
+                    if (due == 0) codec.releaseOutputBuffer(i, true);
+                    else codec.releaseOutputBuffer(i, due);
+                    if (!shown && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && !quit) {
                         shown = true;
-                        listener.firstFrame();
+                        listener.firstFrame(epoch);
                     }
-                    Long t = received.remove(info.presentationTimeUs);
+                    long[] t = received.remove(info.presentationTimeUs);
                     long now = System.nanoTime();
                     int active = listener.activeOffer();
                     if (offer != active) {
                         offer = active;
                         statStart = now;
-                        sum = max = 0;
+                        sum = max = total = 0;
                         frames = 0;
                     }
                     if (t != null) {
-                        long d = now - t;
+                        long d = now - t[1];
+                        total += now - t[0];
                         sum += d;
                         max = Math.max(max, d);
                         frames++;
                     }
                     if (now - statStart >= 2_000_000_000L && frames > 0) {
+                        listener.timing(epoch, (int)(total / frames / 1000), rendered.getAndSet(0));
                         listener.stats(offer, (int) Math.round(frames * 1e10 / (now - statStart)),
                                 (int) (sum / frames / 1000), (int) (max / 1000));
                         Log.i(MainActivity.TAG, String.format("decode avg %.1fms max %.1fms, %.1f fps",
                                 sum / 1e6 / frames, max / 1e6, frames * 1e9 / (now - statStart)));
                         statStart = now;
-                        sum = max = 0;
+                        sum = max = total = 0;
                         frames = 0;
                     }
                 } catch (IllegalStateException e) {

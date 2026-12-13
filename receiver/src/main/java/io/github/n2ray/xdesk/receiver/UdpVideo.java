@@ -8,6 +8,7 @@ import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 /** A single offer, scoped to one TCP connection and video format. */
@@ -39,7 +40,7 @@ final class UdpVideo extends Thread {
         try {
             socket.bind(new InetSocketAddress(tcp.getLocalAddress(), 0));
             socket.connect(new InetSocketAddress(tcp.getInetAddress(), port));
-            socket.setReceiveBufferSize(1 << 20);
+            socket.setReceiveBufferSize(4 << 20);
             socket.setSoTimeout(10);
         } catch (IOException | RuntimeException e) {
             socket.close();
@@ -133,10 +134,65 @@ final class UdpVideo extends Thread {
         }
     }
 
+    private volatile int dropped;
+    int drops() { return dropped; }
+
+    // Only the socket reader touches receive(). Codec stalls cannot hold the socket lock.
+    // Recycle packet buffers, cap queued bytes and discard stale bursts before decoding.
+    private final class Inbox implements Source, Runnable {
+        final ArrayBlockingQueue<DatagramPacket> ready = new ArrayBlockingQueue<>(256);
+        final ArrayBlockingQueue<DatagramPacket> free = new ArrayBlockingQueue<>(258);
+        volatile IOException failure;
+
+        @Override public void run() {
+            try {
+                while (!closing && !socket.isClosed()) {
+                    DatagramPacket p = free.poll();
+                    if (p == null) p = new DatagramPacket(new byte[1201], 1201);
+                    p.setLength(1201);
+                    try {
+                        socket.receive(p);
+                    } catch (SocketTimeoutException idle) {
+                        free.offer(p);
+                        continue;
+                    }
+                    if (!ready.offer(p)) {
+                        DatagramPacket old = ready.poll();
+                        if (old != null) { free.offer(old); dropped++; }
+                        ready.offer(p);
+                    }
+                }
+            } catch (IOException e) { failure = e; }
+        }
+
+        public void receive(DatagramPacket target) throws IOException {
+            if (closing || socket.isClosed()) throw new IOException("closed");
+            if (failure != null) throw failure;
+            try {
+                DatagramPacket p = ready.poll(4, TimeUnit.MILLISECONDS);
+                if (p == null) throw new SocketTimeoutException();
+                System.arraycopy(p.getData(), 0, target.getData(), 0, p.getLength());
+                target.setLength(p.getLength());
+                free.offer(p);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException(e);
+            }
+        }
+    }
+
     @Override public void run() {
         try {
             if (feedback != null && !probe()) return;
-            read(socket::receive, frames, System::nanoTime, feedback);
+            Inbox inbox = new Inbox();
+            Thread reader = new Thread(inbox, "video-socket");
+            reader.start();
+            try {
+                read(inbox, frames, System::nanoTime, feedback);
+            } finally {
+                socket.close();
+                reader.join();
+            }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         } catch (IOException e) {

@@ -17,7 +17,7 @@ sources=$(ls "$src"/*.java | grep -v -e '/ScreenShareActivity\.java$' -e '/Scree
 checks=$(ls "$here"/com/termux/x11/screenshare/*Check.java)
 javac -nowarn -d "$out" -cp "$jar" \
     "$here/android/util/Log.java" "$here/com/termux/x11/AudioRoute.java" "$here/com/termux/x11/ShareHub.java" \
-    "$here/com/termux/x11/TargetDisplay.java" "$here"/org/json/*.java $sources $checks
+    "$here/com/termux/x11/TargetDisplay.java" "$here"/org/json/*.java "$src/../mac/Passthrough.java" $sources $checks
 for check in $checks; do
     name=$(basename "$check" .java)
     java -cp "$out:$jar:$assets" "com.termux.x11.screenshare.$name"

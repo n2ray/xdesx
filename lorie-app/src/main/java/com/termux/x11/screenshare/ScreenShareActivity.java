@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.termux.x11.screenshare;
 
+import com.termux.x11.mac.Passthrough;
 import android.app.Activity;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -148,7 +149,74 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         return resumed && viewers.get(hostId) == this && desktopInput != null && getDisplay() != null
                 && getDisplay().getDisplayId() == display;
     }
-    @Override protected void onResume() { super.onResume(); resumed = true; ui.removeCallbacks(sleepCheck); ui.postDelayed(sleepCheck, 5000); }
+    private Passthrough forwarding;
+    private CursorUpdates.Shape sentShape;
+    private int sentWidth;
+    private final java.util.concurrent.ExecutorService cursorWriter = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private boolean cursorPending;
+    private int sentX = -2, sentY = -2;
+    private final Runnable checkRoute = new Runnable() {
+        public void run() {
+            if (!resumed || isFinishing() || isDestroyed() || session == null || viewers.get(hostId) != ScreenShareActivity.this) return;
+            int id = getDisplay() == null ? -1 : getDisplay().getDisplayId();
+            boolean eligible = pictureSurfaceReady && !isInMultiWindowMode() && !isInPictureInPictureMode()
+                    && sleepCover == null && connecting == null && !session.asleep && !ui.hasCallbacks(resizeMode)
+                    && (desktopInput == null || !desktopMediaPaused);
+            Passthrough.Provider provider = eligible ? ((com.termux.x11.XdesxApp)getApplication())
+                    .directMac(id, desktopInput != null, "hevc".equals(session.codecName())) : null;
+            Passthrough next = session.route(ScreenShareActivity.this, id, provider);
+            if (next != forwarding) {
+                forwarding = next;
+                sentWidth = 0;
+            }
+            sendCursor();
+            ui.postDelayed(this, 150);
+        }
+    };
+
+    // Coalesce pointer movement while a TCP write is pending. Never write the network on the UI thread.
+    private void sendCursor() {
+        Passthrough p = forwarding;
+        if (p == null || cursorPending || !resumed || view.getWidth() < 2 || cursorWriter.isShutdown()) return;
+        int width = view.getWidth();
+        CursorUpdates.Shape shape = shownShape;
+        boolean changed = sentWidth != width || shape != sentShape;
+        if (!changed && sentX == pointerX && sentY == pointerY) return;
+        sentWidth = width;
+        sentShape = shape;
+        sentX = pointerX;
+        sentY = pointerY;
+        float x = Math.max(0, Math.min(1, (float)sentX/session.pictureW()));
+        float y = Math.max(0, Math.min(1, (float)sentY/session.pictureH()));
+        boolean inside = sentX >= 0 && sentY >= 0;
+        android.graphics.Bitmap image = null;
+        if (changed) {
+            if (shape != null) image = shape.bitmap;
+            else {
+                image = android.graphics.Bitmap.createBitmap(arrow.w(), arrow.h(), android.graphics.Bitmap.Config.ARGB_8888);
+                arrow.drawDefault(new android.graphics.Canvas(image));
+            }
+        }
+        final android.graphics.Bitmap bitmap = image;
+        float hotX = (shape == null ? arrow.tip : shape.hotX) / (float)width;
+        float hotY = (shape == null ? arrow.tip : shape.hotY) / (float)width;
+        cursorPending = true;
+        cursorWriter.execute(() -> {
+            try {
+                if (bitmap != null && p.alive()) {
+                    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                    if (bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out))
+                        p.cursorShape(out.toByteArray(), 0, out.size(), (float)bitmap.getWidth()/width,
+                                (float)bitmap.getHeight()/width, hotX, hotY);
+                }
+                if (p.alive()) p.cursorPosition(x, y, inside);
+            } finally {
+                ui.post(() -> { cursorPending = false; sendCursor(); });
+            }
+        });
+    }
+
+    @Override protected void onResume() { super.onResume(); resumed = true; ui.removeCallbacks(checkRoute); ui.post(checkRoute); ui.removeCallbacks(sleepCheck); ui.postDelayed(sleepCheck, 5000); }
 
     /** No picture from the Mac for this long (an idle Mac still sends one every few seconds, at most ~20 s apart). */
     private static final long ASLEEP_MS = 60_000;
@@ -178,6 +246,9 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
     };
     @Override protected void onPause() {
         resumed = false;
+        ui.removeCallbacks(checkRoute);
+        forwarding = null;
+        if (session != null) session.route(this, -1, null);
         ui.removeCallbacks(sleepCheck);
         phonePointer = false;
         if (desktopInput != null && arrow != null) arrow.setVisibility(View.GONE);
@@ -431,6 +502,7 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
             }
         }
         a.placeArrow();
+        a.sendCursor();
     }
 
     private final CursorShake shake=new CursorShake();
@@ -773,6 +845,9 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
     }
 
     @Override protected void onDestroy() {
+        ui.removeCallbacks(checkRoute);
+        forwarding = null;
+        cursorWriter.shutdownNow();
         ui.removeCallbacks(showStage);
         if(resizeMode!=null)ui.removeCallbacks(resizeMode);
         if (devices != null) devices.unregisterInputDeviceListener(deviceListener);

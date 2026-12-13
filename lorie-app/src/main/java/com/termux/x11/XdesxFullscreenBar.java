@@ -146,6 +146,8 @@ final class XdesxFullscreenBar {
         return true;
     }
 
+    synchronized boolean visible() { return attached; }
+
     synchronized void geometryChanged() {
         padPressed = null;
         zone = -1;

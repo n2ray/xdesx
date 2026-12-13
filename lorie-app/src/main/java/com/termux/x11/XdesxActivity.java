@@ -1848,6 +1848,11 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         return bounds.width()>bounds.height() ? XdesxPanelState.PHONE_LANDSCAPE : XdesxPanelState.PHONE_PORTRAIT;
     }
     int uiScale() { return panel==null ? 100 : panel.scale; }
+    boolean directMacFullscreen(int display) {
+        return !switching && display == external && fullWindow != null && fullWindow.mac()
+                && toolbar != null && !toolbar.visible();
+    }
+
     int uiRender() { return panel==null ? 100 : panel.render; }
     /** True if displayId is an X window's own display and that window is not fullscreen: what is drawn there is in X
      *  pixels. A Mac taken fullscreen is moved to another display, so asking "is it the fullscreen one" missed it. */

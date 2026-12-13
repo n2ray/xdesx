@@ -51,7 +51,7 @@ bytes are an error.
        already capped to what its decoder handles (see below), both even
      - u16 density: the receiver screen's density in dpi, as `DisplayMetrics.densityDpi`; a computer says 160 for each pixel per point of its window (a Retina window 320), and 160 alone tells the phone nothing
      - u16 refresh rate in frames per second, rounded
-     - u8 codecs: bit 0 H.264 (always set), bit 1 H.265, bit 2 with bit 1: takes a Mac passed through (see below), bit 3: optional [UDP video](#optional-udp-video), bit 4 with bit 3: verified UDP probes and feedback, bit 6 with bit 7: not a computer (see below), bit 7 this receiver sends keyboard and mouse input as the web display does (XDesk for a computer)
+     - u8 codecs: bit 0 H.264 (always set), bit 1 H.265, bit 2 with bit 1: takes a Mac passed through (see below), bit 3: optional [UDP video](#optional-udp-video), bit 4 with bit 3: verified UDP probes and feedback, bit 5: extended video format (below), bit 6 with bit 7: not a computer (see below), bit 7 this receiver sends keyboard and mouse input as the web display does (XDesk for a computer)
 4. While the status is PAIR, the phone sends `CODE`: a string with the 4 digits the user typed. The receiver answers
    with another `WELCOME`: OK (paired, with a new token), PAIR (wrong code, try again, same code still shown) or
    REFUSED. After 3 wrong codes the receiver answers REFUSED, closes, and shows a new code next time.
@@ -62,8 +62,8 @@ bytes are an error.
 
 Pairing: the receiver stores phone id → token (32 random bytes as 64 hex characters) and accepts a right answer
 without asking. The phone stores receiver id → token. A wrong or empty answer gets PAIR. The receiver offers "Forget
-paired phones". The new token in the OK after a pairing, the codes and the stream all travel unencrypted, so this does
-not protect against someone who can read the network. A device that only announces a receiver's id learns nothing
+paired phones". The new token in the OK after a pairing, the codes, audio, control traffic and legacy video travel unencrypted.
+Use a trusted LAN even with extended video because observing the first pairing exposes its token. A device that only announces a receiver's id learns nothing
 about the token.
 
 Limits: at most 16 connections that have not proved themselves, 4 per address; more are closed at once. The HELLO and
@@ -184,9 +184,38 @@ A receiver with bit 7 of its codecs set is XDesk for a computer, or XDesk Receiv
 
 If the connection to such a receiver is lost the phone keeps the session for 8 seconds and connects again: to the address in use, then to the others.
 
+## Extended video (receiver codecs bit 5)
+
+A supporting phone sends a 13-byte VIDEO_FORMAT. Append a u32 epoch and a u8 direct flag
+to the original eight bytes. Direct=1 means the receiver draws the Mac cursor. Both AVC
+and HEVC may be desktop video or direct video. Legacy eight-byte formats retain their
+old meaning. After the first extended format never switch back to legacy on that connection.
+
+The phone and receiver derive a 256-bit AES key using HMAC-SHA256 with the UTF-8 token
+as key and the UTF-8 string `xdesx-video-v1\n<phoneNonce>\n<receiverNonce>` as message,
+using LF separators and no final LF. Before fragmentation, seal each access unit including
+codec config using AES-GCM with a 128-bit tag. IV = u32 1 followed by a u64 counter starting
+at 1. Never reset this counter across format or transport changes on a connection. AAD is
+the 13-byte format followed by u64 PTS and u8 flags. The encoded data field becomes u64
+counter, ciphertext, tag. All integers are big-endian. Reassemble and repair before verifying;
+reject stale indices and failed authentication before decoding. This does not authenticate
+the control channel, pairing, negotiation or audio, and older peers still use plaintext.
+
+Type 48 from the receiver is u32 epoch and u8 status (1 first decoder output, 0 decoder
+failure). Ignore stale epochs. Type 49 carries five u32 fields: epoch, mean microseconds
+from complete frame to decoder output, render callback count for the window, cumulative
+socket queue drops for this offer and estimated PCM backlog in ms. Render callbacks may
+be coalesced or unavailable. They are not an end-to-end latency measurement.
+
+Native macOS Screen Sharing in fullscreen starts on the local decoder. On a suitable key
+frame forward Annex B video on TCP, pause the display encoder and wait for status 1 before
+releasing the local decoder. The Mac can be silent for seconds when idle, so the 500 ms UDP
+watchdog is unsuitable for this source. Exit, overlay, resize, failed decoder or disconnect
+restores the desktop path. The phone continues handling input, audio and cursor updates.
+
 ## Optional UDP video
 
-Experimental xdesx receiver extension, protocol 2. Only regular H.264 video changes transport.
+Experimental xdesx receiver extension, protocol 2. Regular desktop video changes transport (AVC, plus HEVC with bit 5).
 Pairing, keepalives, input, audio, configuration and Mac passthrough stay on TCP. No change
 to the WELCOME length. Old senders ignore bit 3. A sender must see bit 3 before offering UDP.
 All multibyte fields below are big endian.
@@ -260,8 +289,9 @@ format carries the exact bytes of a TCP VIDEO_FRAME after its PTS and flags, not
 At most 1200 UDP payload bytes. Each optional repair packet covers one aligned group
 of eight data fragments (or fewer at the end). XOR the group bytewise, zero-padding the
 last short fragment. Send repair promptly, accounting for it in the bitrate budget.
-A complete frame never waits for parity. The five-slot window allows 20 ms for gaps
-(checked on arrivals and 10 ms socket timeouts). After unrepaired loss or decoder rejection,
+A complete frame never waits for parity. The five-slot window uses an 8–20 ms gap budget.
+A separate socket reader feeds a bounded queue. After 60 clean frames the budget shrinks
+by 2 ms, and a missing frame restores 20 ms. After unrepaired loss or decoder rejection,
 skip dependent frames and request a key frame at most once per 150 ms. No retransmission in v1.
 The cookie separates sessions. It does not provide encryption or integrity against an observer.
 Use on trusted networks only.
