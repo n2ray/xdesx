@@ -54,7 +54,7 @@ static void say_frame(int i, const void *pc) {
     } else {
         len = snprintf(line, sizeof(line), "  #%02d %p ?\n", i, pc);
     }
-    (void) !write(2, line, (size_t) len);
+    if (len > 0) say(line);
 }
 
 static void handler(int sig, siginfo_t *info, void *ucontext) {
@@ -89,7 +89,7 @@ static void handler(int sig, siginfo_t *info, void *ucontext) {
     len = snprintf(line, sizeof(line),
                    "\n== segv-backtrace: signal %d (%s) at %p, fault address %p, tid %ld (%s), pc %#lx lr %#lx sp %#lx fp %#lx\n",
                    sig, strsignal(sig), (void *) pc, info->si_addr, tid, comm, pc, lr, sp, fp);
-    (void) !write(2, line, (size_t) len);
+    if (len > 0) say(line);
 
     /* 1. The registers: the only truth when the call itself faulted (pc 0 or lr into a module). */
     say_frame(0, (void *) lr);
@@ -114,7 +114,7 @@ static void handler(int sig, siginfo_t *info, void *ucontext) {
     void *frames[FRAMES];
     int n = backtrace(frames, FRAMES);
     for (i = 0; i < n; i++) say_frame(i, frames[i]);
-    (void) !write(2, "== backtrace_symbols_fd:\n", 27);
+    say("== backtrace_symbols_fd:\n");
     backtrace_symbols_fd(frames, n, 2);
     _exit(128 + sig);
 }
@@ -137,7 +137,7 @@ int sigaction(int sig, const struct sigaction *act, struct sigaction *old) {
             said[sig] = 1;
             len = snprintf(line, sizeof(line),
                            "== segv-backtrace: refused the program's signal %d handler\n", sig);
-            (void) !write(2, line, (size_t) len);
+            if (len > 0) say(line);
         }
         return real_sigaction(sig, NULL, old);
     }
@@ -166,5 +166,5 @@ __attribute__((constructor)) static void install(void) {
         real_sigaction(SIGILL, &sa, NULL);
         real_sigaction(SIGABRT, &sa, NULL);
     }
-    (void) !write(2, "== segv-backtrace installed\n", 28);
+    say("== segv-backtrace installed\n");
 }
