@@ -12,19 +12,21 @@ To run Linux apps, download the optional Ubuntu core from **Global Settings → 
 
 On Xiaomi phones with HyperOS, add xdesx to **Game Turbo** (游戏加速). Otherwise HyperOS caps the CPU clock for xdesx and its Linux apps, and video playback stutters. Other brands may have a similar game mode.
 
-## Phone desktop in 0.3.7
+## Phone desktop in 1.0.0
 
 Text is larger and sharper: new UI sizes up to 300%, a choice of upscaler (Sharp, FSR) below native render, the phone's own UI font, HiDPI icons for GTK programs and an optional small-text font. Mac Screen Sharing keeps its proportions in portrait and recovers after a long absence. Ubuntu's sound no longer clicks.
 
-Use the desktop on the phone at its full refresh rate or move it to an external display, in portrait or landscape. Every screen remembers its own render resolution, UI size, frame rate limit (Auto / 30 / 60 / 120) and window positions. Mac Screen Sharing and Android apps fullscreen follow the size of the current screen. When nobody sees the desktop, Linux apps slow to 5 frames per second and keep running. Ubuntu's sound runs on PipeWire, and the phone's microphone and cameras work in Linux programs such as browsers and video calls. A new Ubuntu installs with everything it needs and opens programs at once. [0.3.7 release notes](release-notes/xdesx-0.3.7.md)
+Use the desktop on the phone at its full refresh rate or move it to an external display, in portrait or landscape. Every screen remembers its own render resolution, UI size, frame rate limit (Auto / 30 / 60 / 120) and window positions. Mac Screen Sharing and Android apps fullscreen follow the size of the current screen. When nobody sees the desktop, Linux apps slow to 5 frames per second and keep running. Ubuntu's sound runs on PipeWire, and the phone's microphone and cameras work in Linux programs such as browsers and video calls. A new Ubuntu installs with everything it needs and opens programs at once. [1.0.0 release notes](release-notes/xdesx-1.0.0.md)
 
 ## Ubuntu graphics and video
 
 Ubuntu uses Mesa Turnip by default. On supported Snapdragon devices, run the rendering test under **Global Settings → Linux** to enable the Qualcomm Vulkan driver. Save your work before restarting Ubuntu to apply the change.
 
+In a Qualcomm session, you can run one program with Turnip without restarting Ubuntu. For example, fully quit Firefox, then run `xdesx-gpu-run turnip firefox` in the desktop terminal. An existing process keeps its original driver. Other programs still use the session default.
+
 Version 1.0 focuses on browsing in Chrome and Firefox, hardware video decoding, and reliable windows, input and audio. Steam and game compatibility will be tested separately after 1.0.
 
-**Downloads** · [xdesx 0.3.7 APK](https://github.com/n2ray/xdesx/releases/download/v0.3.7/xdesx.apk) · [Ubuntu core r2](https://github.com/n2ray/xdesx/releases/download/xdesx-ubuntu-apps-r2/xdesx-ubuntu-apps-arm64.tar.gz)
+**Downloads** · [xdesx 1.0.0 APK](https://github.com/n2ray/xdesx/releases/download/v1.0.0/xdesx.apk) · [Ubuntu core r2](https://github.com/n2ray/xdesx/releases/download/xdesx-ubuntu-apps-r2/xdesx-ubuntu-apps-arm64.tar.gz)
 
 ## Desktop architecture
 

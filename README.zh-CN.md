@@ -12,19 +12,21 @@
 
 使用 HyperOS 的小米手机，请把 xdesx 加进**游戏加速**。否则 HyperOS 会限制 xdesx 和其中 Linux 应用的 CPU 频率，视频播放会卡顿。其他品牌可能也有类似的游戏模式。
 
-## 0.3.7 的手机桌面
+## 1.0.0 的手机桌面
 
 文字更大、更清楚：界面大小最高 300%，渲染低于原生时可选清晰或 FSR 放大，使用手机自己的界面字体，GTK 程序在高分屏下绘制 2 倍图标，还可下载小字优化字体。Mac 共享桌面竖屏比例正确，长时间离开后能自动恢复画面。Ubuntu 的声音不再有爆音。
 
-桌面可以在内屏按屏幕最高刷新率使用，也可以移到外屏，横竖屏都行。每块屏幕各自记住渲染分辨率、界面大小、帧率上限（自动 / 30 / 60 / 120）和窗口位置。Mac 共享桌面和安卓应用全屏都跟随当前屏幕的大小。桌面不可见时，Linux 应用降到每秒 5 帧并继续运行。Ubuntu 的声音改用 PipeWire，手机话筒和摄像头可以在浏览器、视频会议等 Linux 程序中使用。新装的 Ubuntu 一次装齐所需组件，程序马上就能打开。[0.3.7 发布说明](release-notes/xdesx-0.3.7.md)
+桌面可以在内屏按屏幕最高刷新率使用，也可以移到外屏，横竖屏都行。每块屏幕各自记住渲染分辨率、界面大小、帧率上限（自动 / 30 / 60 / 120）和窗口位置。Mac 共享桌面和安卓应用全屏都跟随当前屏幕的大小。桌面不可见时，Linux 应用降到每秒 5 帧并继续运行。Ubuntu 的声音改用 PipeWire，手机话筒和摄像头可以在浏览器、视频会议等 Linux 程序中使用。新装的 Ubuntu 一次装齐所需组件，程序马上就能打开。[1.0.0 发布说明](release-notes/xdesx-1.0.0.md)
 
 ## Ubuntu 图形与视频
 
 Ubuntu 默认使用 Mesa Turnip。在支持的骁龙设备上，可在**全局设置 → Linux** 运行渲染测试，通过后可切换到高通原厂 Vulkan 驱动。切换前请先保存工作，重启 Ubuntu 后生效。
 
+在高通原厂会话里，可以让单个程序使用 Turnip，无需重启 Ubuntu。例如，先完全退出 Firefox，再在桌面终端运行 `xdesx-gpu-run turnip firefox`。已运行的进程会沿用原驱动，其他程序仍使用会话默认驱动。
+
 1.0 优先保障 Chrome 和 Firefox 的日常浏览、视频硬件解码，以及桌面窗口、输入和音频的稳定性。Steam 与游戏兼容性将在 1.0 后单独验证。
 
-**文件下载** · [xdesx 0.3.7 APK](https://github.com/n2ray/xdesx/releases/download/v0.3.7/xdesx.apk) · [Ubuntu core r2](https://github.com/n2ray/xdesx/releases/download/xdesx-ubuntu-apps-r2/xdesx-ubuntu-apps-arm64.tar.gz)
+**文件下载** · [xdesx 1.0.0 APK](https://github.com/n2ray/xdesx/releases/download/v1.0.0/xdesx.apk) · [Ubuntu core r2](https://github.com/n2ray/xdesx/releases/download/xdesx-ubuntu-apps-r2/xdesx-ubuntu-apps-arm64.tar.gz)
 
 ## 桌面架构
 
