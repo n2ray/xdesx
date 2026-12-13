@@ -772,8 +772,8 @@ int main(int argc, char **argv) {
     win = XCreateWindow(d, root, x, y, W, H, 0, CopyFromParent, InputOutput, CopyFromParent,
                         CWBackPixel | CWEventMask, &a);
     XStoreName(d, win, "argb-probe-req");
-    XClassHint ch = { "argb-probe-req", "ArgbProbeReq" };
-    XSetClassHint(d, win, &ch);
+    /* No WM_CLASS: the panel saves geometry per class, and xfwm would restore the previous
+     * edge probe's enlarged window. A top edge already at the work area cannot grow upward. */
     XSizeHints sh;
     memset(&sh, 0, sizeof sh);
     sh.flags = USPosition | PPosition;
