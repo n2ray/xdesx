@@ -1,9 +1,9 @@
 # xdesx 1.0 候选版独立审计交接
 
-**rc.8 已完成覆盖升级和全新安装实测。继续 RC 验证，尚未正式发布。** 跨端图片不列入 1.0。下文 rc.7 的限制及历史测试结果保留作为对照。
+**rc.9 已覆盖安装。默认系统仍是 core 40、xdesk23。xdesk25 独立验证了多路视频修复，高通短视频仍有 FAIL，暂不放行 1.0。** 跨端图片不列入 1.0。下文 rc.7 的限制及历史测试结果保留作为对照。
 
 - 工作区 /Volumes/T2/Projects/xdesx-wt/audit-rc7，分支 `audit/rc7`，基线 `eb1273d9a614d6d871475505959d085906f0118a`。
-- 最后一个代码提交 `e69f07e7d6a1756cc68ffa822f1c62be7d37ea19`。其后仅提交本文件。含文档的交接 SHA 用 `git rev-parse audit/rc7` 读取，文档不能嵌入自身提交哈希。评审用 `git log --reverse --oneline eb1273d9..audit/rc7`。
+- 最后一个代码提交 `515b2fa36125e49adc1c7659d2bba36f13fc45de`。其后仅提交本文件。含文档的交接 SHA 用 `git rev-parse audit/rc7` 读取，文档不能嵌入自身提交哈希。评审用 `git log --reverse --oneline eb1273d9..audit/rc7`。
 - 表中每行对应一个修复提交，另有实验和范围调整各一项，列于表后。位置均基于 eb1273d9。A 为 `lorie-app/src/main/assets/linux`，J 为 `lorie-app/src/main/java/com/termux/x11`，C 为 `lorie/src/main/cpp/lorie`，V 为 `lorie/src/main/java/com/termux/x11`，T 为 `linux/check`，R 为 J 下的 `screenshare`。置信度指代码路径，手机结果另验。
 
 ## 当前 1.0 范围（优先于下方历史计划）
@@ -11,6 +11,15 @@
 负责人决定 Steam 和游戏在 1.0 后单独推进。1.0 聚焦浏览器、视频和桌面稳定性。e41a0f42 将 all.sh 调整为 18 个领域，保留透明合成、自绘标题栏、拖动缩放、全屏、Vulkan 呈现和 zink。取消 Steam 客户端、登录及游戏实测要求，DXVK、Proton 专用扩展留给独立脚本。保留 HyperOS 游戏加速的测试前提，它影响视频性能。历史 19 项结果原样保留，不能据此签新版验收。
 
 文案分支 stream/notes10（0d6cbd28）仍有旧范围。已在本地 build/audit/notes10-scope.patch 生成该版本的双语 README 及发布说明修订，已在副本试应用。整合前检查分支变动，处理 README 重叠部分并保留游戏加速说明，避免旧安装指引和支持承诺重新进入发布文案。未改动文案工作树。
+
+## rc.9 夜间交接，2026-12-13（优先于历史记录）
+
+交付目录 `/Volumes/T2/Projects/xdesx-wt/rc9/`，详见 README.md 和 validation/。签名 APK 来自 e59b32d9，[CI 49041921445](https://github.com/n2ray/xdesx/actions/runs/49041921445) 的 publish 跳过。SHA256SUMS 及与 rc.8 相同的签名已核，覆盖安装后确认 11000009。未卸载、重置或发布。默认系统 18 领域自动断言通过，仍有人工项。host.sh --soak 60 记录 9 通过、0 失败、2 未确认。亮屏后台一小时桌面仍 RUNNING，RSS 468 → 310 MB。按要求保持亮屏，超时 86400000 → 2147483647 ms，充电长亮 0 → 7。终端钩子已清除。通知权限、Android 向 X 粘贴、关闭 SSH 换网、熄屏和人工画面等未确认。
+
+- xdesk23 同屏三路 1080p60 实测 29 次表满、3 路解码失败、Chrome GPU 进程退出。xdesk24 消除表满，但 196 轮长测出现两次 GPU 退出。三路同时关闭诊断在第 27 轮后复现 SIGSEGV。故障栈 vlVaEndPicture → vl_compositor_gfx_render → fd_draw_vbo → batch_draw_tracking，xdesk24 libgallium 偏移 0xab952c。多路 VA 处理共享 pipe，深度状态只在创建时绑定，销毁后可能继续使用。
+- adf91864 修正缩放验收窗口继承历史尺寸的假失败，同屏 9 次实测旧探针失败 6 次，改后 9 次全部通过。25750132 修复崩溃诊断输出长度越界，ARM64 GCC -Werror 通过。515b2fa3 每次绘制绑定所属合成器的深度状态，销毁前解除绑定。仅脚本及 Mesa 改动，无新 APK 代码。
+- xdesk25 本地 ARM64 构建三路反复关闭 92 轮，0 GPU 退出。[CI 49047064466](https://github.com/n2ray/xdesx/actions/runs/49047064466) 完成，xdesk25 SHA256 为 c6623ae80e411a07c8dc4b7a2b5e7d317344b996b845bfcdcb7244bcd00eb6f0。高通 196 轮 343 次播放，GPU 退出、播放错误、表满均为 0，10633 个注册对应同数释放。每轮前 1.8 秒以外 123484 帧掉 4 帧。Turnip 进程级 18 领域自动断言通过，掉 2/898。高通完整验收仅视频 FAIL，掉 15/897、11/898，独立复测掉 5/897、9/897、11/897。全程 ≤1% 的标准保持不变。
+- 未切换系统驱动，候选库限测试进程。手机终端 `~/cbt/rc9-night/with-mesa25 mpv --hwdec=vaapi ~/cbt/v.mp4` 已验证 VA-API。core 41 联动补丁仅在交付目录，未改已发布依赖。离线 ARM64 预备包测试通过损坏缓存拒绝、正确缓存解包与幂等复跑。待高通短视频达标，负责人协调 Mesa 发布并验证公开下载 → 更新 core/NEED、跑 CI、获授权后发布 apt → 核实公开版本再建 APK。必须补全新安装和真实双会话验收。
 
 ## rc.9 前的稳定性修复（本地，未推送、未构建 APK）
 
