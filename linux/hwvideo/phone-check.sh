@@ -28,8 +28,8 @@
 # explicitFragmentLocations path (exit_code=8704, "overlapping component ... _usk_FragColor and
 # _ufsSecondaryColorOut"). A check must not ask for that.
 #
-# Needs: ~/cbt/v.mp4 (1080p H.264) and ~/cbt/t.html, which logs "HWDEC <codec> <true|false>" and
-# "VIDEO total <N> dropped <M>" when it is opened as file://$HOME/cbt/t.html#video.  Case e) also needs gcc (the probe
+# Needs: ~/cbt/v.mp4 (1080p H.264) and t.html beside this script (fallback ~/cbt/t.html), which logs "HWDEC <codec> <true|false>" and
+# "VIDEO total <N> dropped <M>" when opened with #video.  Case e) also needs gcc (the probe
 # is compiled here) and the session's DISPLAY.
 set -u
 
@@ -84,7 +84,12 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 [ -r "$clip" ] || { fail "no $clip (1080p H.264, the file the checks play)"; echo "Stopped: nothing to test."; exit 1; }
-[ -r "$HOME/cbt/t.html" ] || unmet "no $HOME/cbt/t.html (the page c) and d) load: all.sh installs it from linux/hwvideo/t.html)"
+# Use the matching page even when ~/cbt still holds a previous run's copy.
+if [ -r "$here/t.html" ] && cp "$here/t.html" "$work/t.html" && ln -s "$clip" "$work/v.mp4"; then
+    page=file://$work/t.html#video
+elif [ ! -r "$HOME/cbt/t.html" ]; then
+    unmet "no t.html beside phone-check.sh or in $HOME/cbt"
+fi
 
 [ -n "$display" ] || unmet "DISPLAY is not set: run this in the desktop's terminal, not from SSH"
 
@@ -404,6 +409,13 @@ else
         unmet "d) glxinfo or a display is missing (sudo apt install mesa-utils; run it in the desktop's terminal): the GL vendor was not asked"
     fi
     [ -n "$decodes" ] && echo "$decodes" | evidence
+    startup=$(grep -aoE 'STARTUP ms [0-9]+ total [0-9]+ dropped [0-9]+' "$log" | head -1)
+    if [ -n "$startup" ] && [ -n "$video" ]; then
+        echo "   $startup"
+        if [ "${video##* }" -ge "${startup##* }" ]; then
+            echo "   additional drops since sample: $(( ${video##* } - ${startup##* } ))"
+        fi
+    fi
     [ -n "$video" ] && echo "   $video"
     problems=0
     # The frame the decoder produced is a dma-buf, and Chrome has to turn it into a GL texture once per frame to draw

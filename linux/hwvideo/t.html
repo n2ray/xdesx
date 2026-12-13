@@ -24,7 +24,13 @@ if(mode=='gl'){
  (async()=>{for(const c of ['avc1.640028','vp09.00.40.08','av01.0.08M.08','hev1.1.6.L120.90']){
   let r='n/a';try{const s=await VideoDecoder.isConfigSupported({codec:c,codedWidth:1920,codedHeight:1080,hardwareAcceleration:'prefer-hardware'});r=s.supported;}catch(e){r='err '+e.name;}
   console.log('HWDEC '+c+' '+r);}})();
+ const start=performance.now();
  const v=document.createElement('video');v.src='v.mp4';v.muted=true;v.loop=true;v.style.width='100%';document.body.appendChild(v);v.play();
+ // Keep startup separate from the cumulative VIDEO sample used for acceptance.
+ setTimeout(()=>{
+   const q=v.getVideoPlaybackQuality();
+   console.log('STARTUP ms '+Math.round(performance.now()-start)+' total '+q.totalVideoFrames+' dropped '+q.droppedVideoFrames);
+ },1000);
  setInterval(()=>{const q=v.getVideoPlaybackQuality();console.log('VIDEO total '+q.totalVideoFrames+' dropped '+q.droppedVideoFrames);},5000);
 }
 </script></body></html>
