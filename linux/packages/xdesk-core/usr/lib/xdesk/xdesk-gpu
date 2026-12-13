@@ -22,9 +22,9 @@ set -u
 # Our Mesa: the tarball linux/hwvideo/build-mesa.sh builds (lfdevs' source, options and file list, plus the patches),
 # published as a release of XDesk's fork of their repository. MESA_SHA is that release's sha256sums.txt; until it is
 # filled in nothing is installed (linux/hwvideo/README.md, "The one Mesa", says how to publish).
-MESA_ID=2026-12-09-b84f02a451-xdesk23
-MESA_URL=https://github.com/n2ray/mesa-for-android-container/releases/download/xdesk-mesa-2026-12-09-b84f02a451-xdesk23/mesa-for-android-container_27.0.0-devel-20261025-r2-xdesk23_ubuntu_resolute_arm64.tar.gz
-MESA_SHA=72d7a3d356f3c362de68e0c98fd2c75bcb52467ef51f6d25338533c5656bc890
+MESA_ID=2026-12-09-b84f02a451-xdesk26
+MESA_URL=https://github.com/n2ray/mesa-for-android-container/releases/download/xdesk-mesa-2026-12-09-b84f02a451-xdesk26/mesa-for-android-container_27.0.0-devel-20261025-r2-xdesk26_ubuntu_resolute_arm64.tar.gz
+MESA_SHA=a998234a07401dff274aedd690d34e31c413d766c8b491d12d968e4770aebc7a
 
 L=/usr/lib/aarch64-linux-gnu
 STATE=/var/lib/xdesk/gpu
@@ -52,13 +52,21 @@ unduplicate() { [ ! -e "$ICD/freedreno_icd.aarch64.json" ] || mv -f "$ICD/freedr
 unduplicate
 
 # What the system has now: each driver file's size and time (a package that puts its own back changes them)
+# The GL loader, libva aliases and Vulkan manifest can be replaced independently.
+drivers_ready() {
+    gallium=$L/libgallium-27.0.0-devel.so
+    [ -s "$gallium" ] && [ -s "$ICD/freedreno_icd.json" ] &&
+        [ "$L/dri/termuxva_drv_video.so" -ef "$gallium" ] &&
+        [ "$L/dri/kgsl_drv_video.so" -ef "$gallium" ]
+}
 stamp() {
-    for f in $L/libvulkan_freedreno.so $L/dri/kgsl_dri.so $L/libGLX_mesa.so.0; do
+    for f in $L/libvulkan_freedreno.so $L/dri/kgsl_dri.so $L/libGLX_mesa.so.0 \
+             $L/libgallium-27.0.0-devel.so $ICD/freedreno_icd.json; do
         stat -L -c '%n %s %Y' "$f" 2>/dev/null || echo "$f missing"
     done
 }
 want="mesa $MESA_ID"
-if [ -f "$STATE" ] && [ "$(sed -n '1p' "$STATE")" = "$want" ] && [ "$(sed '1d' "$STATE")" = "$(stamp)" ]; then
+if [ -f "$STATE" ] && drivers_ready && [ "$(sed -n '1p' "$STATE")" = "$want" ] && [ "$(sed '1d' "$STATE")" = "$(stamp)" ]; then
     exit 0
 fi
 
@@ -100,7 +108,7 @@ elif get "$MESA_URL" "$MESA_SHA" "$CACHE/mesa-$MESA_ID.tar.gz"; then
     # Only the one wanted: an older download goes
     for f in "$CACHE"/mesa-*.tar.gz; do [ "$f" = "$CACHE/mesa-$MESA_ID.tar.gz" ] || rm -f "$f"; done
 else ok=0; fi
-if [ $ok = 1 ]; then
+if [ $ok = 1 ] && drivers_ready; then
     printf '%s\n%s\n' "$want" "$(stamp)" > "$STATE"
     echo "xdesk-gpu: $MESA_ID"
     exit 0

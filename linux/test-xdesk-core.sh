@@ -192,6 +192,17 @@ if mesa_published; then
     kgsl && ok "back over a reinstall (trigger)" || no "reinstall left Ubuntu's Turnip"
     one_mesa && ok "one Mesa after a reinstall (trigger)" || no "a reinstall split the driver from the GL stack"
 fi
+# Retain the success marker: a partial installation must not pass the fast path.
+if mesa_published; then
+    for missing in "$L/dri/termuxva_drv_video.so" "$L/dri/kgsl_drv_video.so" /usr/share/vulkan/icd.d/freedreno_icd.json; do
+        rm -f "$missing"
+        if /usr/lib/xdesk/xdesk-gpu >/dev/null && [ -s "$missing" ] && one_mesa; then
+            ok "restored $missing with state intact"
+        else
+            no "success marker masked missing $missing"
+        fi
+    done
+fi
 # And a full run of xdesk-gpu (state removed, so it unpacks its Mesa tarball again): its two names for libva come out of
 # that tarball, as symlinks into its libgallium
 rm -f /var/lib/xdesk/gpu
