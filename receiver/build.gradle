@@ -4,6 +4,7 @@ apply from: '../lorie/version.gradle'
 android {
     namespace 'io.github.n2ray.xdesk.receiver'
     compileSdkVersion 34
+    buildFeatures { buildConfig = true }
     defaultConfig {
         applicationId "io.github.n2ray.xdesk.receiver"
         // Old projectors and TV boxes run Android 7 or earlier

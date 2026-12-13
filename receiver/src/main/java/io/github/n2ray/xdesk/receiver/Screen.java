@@ -33,11 +33,20 @@ final class Screen {
     static Screen of(Display d) {
         DisplayMetrics m = new DisplayMetrics();
         d.getRealMetrics(m);
-        int[] size = fit(m.widthPixels, m.heightPixels, caps(AVC));
+        MediaCodecInfo.VideoCapabilities decoder = caps(AVC);
+        int[] size = fit(m.widthPixels, m.heightPixels, decoder);
         MediaCodecInfo.VideoCapabilities h265 = caps(HEVC);
         // Offer H.265 only when its decoder takes the same size, the phone does not ask again per codec
         boolean hevc = h265 != null && h265.isSizeSupported(size[0], size[1]);
         int fps = Math.max(1, Math.round(d.getRefreshRate()));
+        if (fps > 60) {
+            fps = Math.min(fps, 120);
+            try {
+                if (decoder == null || !decoder.areSizeAndRateSupported(size[0], size[1], fps)) fps = 60;
+            } catch (RuntimeException unsupported) {
+                fps = 60;
+            }
+        }
         // The density for the picture asked for, which may be smaller than the screen: the phone sizes things by it
         int density = Math.max(1, Math.round((float) m.densityDpi * size[0] / Math.max(1, m.widthPixels)));
         return new Screen(size[0], size[1], density, fps, hevc);

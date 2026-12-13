@@ -218,7 +218,7 @@ final class Session extends Thread implements Video.Listener {
             d.writeShort(s.density);
             d.writeShort(s.fps);
             control = r.control;
-            d.writeByte(1 | UdpVideo.CAPABILITY | (s.hevc ? 2 | PASSTHROUGH : 0) | (control ? SENDS_INPUT | NOT_COMPUTER : 0));
+            d.writeByte(1 | UdpVideo.CAPABILITY | UdpVideo.PROBE_CAP | (s.hevc ? 2 | PASSTHROUGH : 0) | (control ? SENDS_INPUT | NOT_COMPUTER : 0));
             Log.i(MainActivity.TAG, "streaming from " + phoneName + ", asking for " + s.width + "x" + s.height
                     + " " + s.density + "dpi " + s.fps + "fps" + (s.hevc ? " h265" : "")
                     + (control ? ", with input" : ""));
@@ -228,16 +228,42 @@ final class Session extends Thread implements Video.Listener {
 
     private UdpVideo udp;
     private int offer;
+    private volatile boolean reporting;
+    private volatile int activeOffer;
+
+    @Override public int activeOffer() { return activeOffer; }
+
+    @Override public void stats(int id, int fpsTenths, int avgUs, int maxUs) {
+        if (!reporting || closed) return;
+        byte[] version = BuildConfig.VERSION_NAME.getBytes(StandardCharsets.UTF_8);
+        outbox.offer(message(UdpVideo.STATS, ByteBuffer.allocate(16 + version.length)
+                .putInt(id).putInt(fpsTenths).putInt(avgUs).putInt(maxUs).put(version).array()));
+    }
+
+    private UdpVideo.Feedback feedback(int id) {
+        return new UdpVideo.Feedback() {
+            public void pathOk() {
+                outbox.offer(message(UdpVideo.PATH_OK, ByteBuffer.allocate(4).putInt(id).array()));
+            }
+            public void report(int reason, int delivered, int repaired, int gaps, int rejected, int skipped) {
+                outbox.offer(message(UdpVideo.HEALTH, ByteBuffer.allocate(28).putInt(id).putInt(reason)
+                        .putInt(delivered).putInt(repaired).putInt(gaps).putInt(rejected).putInt(skipped).array()));
+            }
+        };
+    }
 
     private void stopUdp(Video video) {
         if (udp == null) return;
+        boolean active = !udp.pending();
         Log.i(MainActivity.TAG, udp.finish());
+        activeOffer = 0;
         udp = null;
+        if (!active) return;
         video.requireKeyFrame();
         lastKeyRequest = -KEY_FRAME_EVERY_MS;
     }
 
-    private void openUdp(Video video, int id, int port, boolean configured) {
+    private void openUdp(Video video, int id, int port, boolean configured, boolean probe) {
         Runnable fallback = () -> outbox.offer(message(UdpVideo.STOP, ByteBuffer.allocate(4).putInt(id).array()));
         if (!configured || port == 0 || udp != null) {
             fallback.run();
@@ -252,13 +278,14 @@ final class Session extends Thread implements Video.Listener {
                 public void requestKey() {
                     requestKeyFrame(150);
                 }
-            }, fallback);
+            }, fallback, probe ? feedback(id) : null);
         } catch (IOException | RuntimeException e) {
             Log.i(MainActivity.TAG, "UDP unavailable: " + e);
             fallback.run();
             return;
         }
         offer = id;
+        if (probe) reporting = true;
         byte[] ready = ByteBuffer.allocate(22).putInt(id).putShort((short) udp.port()).putLong(a).putLong(b).array();
         outbox.offer(message(UdpVideo.READY, ready));
         udp.start();
@@ -279,8 +306,13 @@ final class Session extends Thread implements Video.Listener {
                 int len = in.readInt();
                 if (len < 0 || len > MAX_PAYLOAD) throw new IOException("payload length " + len);
                 switch (type) {
+                    case UdpVideo.START:
+                        if (len != 4) skip(len);
+                        else if (in.readInt() == offer && udp != null && udp.commit()) activeOffer = offer;
+                        break;
+                    case UdpVideo.PROBE:
                     case UdpVideo.OPEN:
-                        if (len == 6) openUdp(video, in.readInt(), in.readUnsignedShort(), configured);
+                        if (len == 6) openUdp(video, in.readInt(), in.readUnsignedShort(), configured, type == UdpVideo.PROBE);
                         else skip(len);
                         break;
                     case UdpVideo.STOP:
@@ -307,10 +339,11 @@ final class Session extends Thread implements Video.Listener {
                         break;
                     }
                     case VIDEO_FRAME: {
-                        stopUdp(video);
+                        if (udp != null && !udp.pending()) stopUdp(video);
                         need(len, 9);
                         long pts = in.readLong();
                         int flags = in.readUnsignedByte();
+                        if ((flags & Video.FLAG_CONFIG) != 0) stopUdp(video);
                         int n = len - 9;
                         if (n > buf.length) buf = new byte[n + n / 4];
                         in.readFully(buf, 0, n);

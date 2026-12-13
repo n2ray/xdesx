@@ -2,6 +2,13 @@ package io.github.n2ray.xdesk.receiver;
 
 import org.junit.Test;
 import java.net.SocketTimeoutException;
+import java.net.Socket;
+import java.net.ServerSocket;
+import java.net.InetAddress;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -142,15 +149,81 @@ public class RtpVideoTest implements RtpVideo.Sink {
     @Test public void idleAndReplayTriggerFallbackAfterLastAcceptedFrame() throws Exception {
         long[] now = {0};
         byte[] data = packet(0, true, SMALL, 0, false).array();
-        UdpVideo.read(p -> {
+        int reason = UdpVideo.read(p -> {
             now[0] += 10_000_000;
             assertTrue(now[0] <= 600_000_000);
             if (now[0] < 100_000_000) throw new SocketTimeoutException();
             assertEquals(1201, p.getLength());
             System.arraycopy(data, 0, p.getData(), 0, data.length);
             p.setLength(data.length);
-        }, video, () -> now[0]);
+        }, video, () -> now[0], null);
         assertEquals(1, output.size());
         assertEquals(600_000_000, now[0]);
+        assertEquals(UdpVideo.SILENT, reason);
+        assertTrue(requests > 0);
+    }
+
+    private int simulate(boolean incomplete, int recoverAt) throws Exception {
+        long[] now = {0};
+        return UdpVideo.read(p -> {
+            now[0] += 10_000_000;
+            int id = (int) (now[0] / 10_000_000) - 1;
+            assertTrue(id < 200);
+            if (id > recoverAt) throw new SocketTimeoutException();
+            reject = id < recoverAt && !incomplete;
+            byte[] data = packet(id, true, id < recoverAt && incomplete ? new byte[2*C] : SMALL, 0, false).array();
+            System.arraycopy(data, 0, p.getData(), 0, data.length);
+            p.setLength(data.length);
+        }, video, () -> now[0], null);
+    }
+
+    @Test public void activeStreamSurvivesBriefDecoderStarvation() throws Exception {
+        assertEquals(UdpVideo.SILENT, simulate(false, 80));
+        assertEquals(80, video.rejected);
+        assertEquals(1, video.delivered);
+    }
+
+    @Test public void persistentDecoderStarvationIsBounded() throws Exception {
+        assertEquals(UdpVideo.DECODER, simulate(false, 200));
+        assertEquals(150, video.rejected);
+    }
+
+    @Test public void partialFramesDoNotMaskLossForever() throws Exception {
+        assertEquals(UdpVideo.INCOMPLETE, simulate(true, 200));
+        assertTrue(video.losses > 0);
+    }
+
+    @Test public void actualUdpPathMustBeProvenAndCommittedBeforeDecoding() throws Exception {
+        InetAddress local = InetAddress.getLoopbackAddress();
+        try (ServerSocket server = new ServerSocket(0, 1, local);
+             Socket phone = new Socket(local, server.getLocalPort());
+             Socket tcp = server.accept();
+             DatagramSocket tx = new DatagramSocket(0, local)) {
+            CountDownLatch ok = new CountDownLatch(1), stopped = new CountDownLatch(1);
+            UdpVideo rx = new UdpVideo(tcp, tx.getLocalPort(), 11, 22, this, stopped::countDown, new UdpVideo.Feedback() {
+                public void pathOk() { ok.countDown(); }
+                public void report(int reason, int frames, int repaired, int gaps, int rejected, int skipped) {}
+            });
+            rx.start();
+            try {
+                byte[] cookie = ByteBuffer.allocate(16).putLong(11).putLong(23).array();
+                tx.send(new DatagramPacket(cookie, 16, local, rx.port()));
+                assertFalse(ok.await(40, TimeUnit.MILLISECONDS));
+                assertFalse(rx.commit());
+                cookie[15] = 22;
+                tx.send(new DatagramPacket(cookie, 16, local, rx.port()));
+                assertTrue(ok.await(1, TimeUnit.SECONDS));
+                byte[] frame = packet(0, true, SMALL, 0, false).array();
+                tx.send(new DatagramPacket(frame, frame.length, local, rx.port()));
+                assertTrue(rx.pending());
+                assertTrue(output.isEmpty());
+                assertTrue(rx.commit());
+                assertFalse(rx.commit());
+                assertTrue(stopped.await(2, TimeUnit.SECONDS));
+                assertEquals(1, output.size());
+            } finally {
+                rx.finish();
+            }
+        }
     }
 }

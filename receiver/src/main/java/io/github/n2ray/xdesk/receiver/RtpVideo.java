@@ -6,7 +6,7 @@ import java.util.Arrays;
 /** Private RTP payload for one encoded access unit. All callbacks run on the reader thread. */
 final class RtpVideo {
     static final int HEADER = 48, CHUNK = 1152, MAX_FRAME = 2 << 20;
-    private static final int WINDOW = 3, GROUP = 8, KEY = 2;
+    private static final int WINDOW = 5, GROUP = 8, KEY = 2;
     private static final long WAIT_NS = 20_000_000L;
     private static final int MAX_PARTS = (MAX_FRAME + CHUNK - 1) / CHUNK;
 
@@ -20,7 +20,8 @@ final class RtpVideo {
     private final Slot[] slots = new Slot[WINDOW];
     private int next;
     private boolean needKey = true;
-    int delivered, recovered, losses;
+    int delivered, recovered, losses, rejected, skipped, fragments;
+    void refresh() { sink.requestKey(); }
 
     RtpVideo(long a, long b, Sink sink) {
         tokenA = a;
@@ -64,6 +65,8 @@ final class RtpVideo {
             }
         }
         if (s == null || s.size != size || s.pts != pts || s.flags != flags) return;
+        if (parity ? s.parity[index / GROUP] : s.present[index]) return;
+        fragments++;
         if (s.add(p, index, parity)) recovered++;
         tick(now);
     }
@@ -84,10 +87,11 @@ final class RtpVideo {
             Slot s = find(next);
             if (s != null && s.received == s.count) {
                 if (needKey && s.flags != KEY) {
+                    skipped++;
                     sink.requestKey();
                 } else {
                     needKey = sink.frame(s.pts, s.flags, s.data, s.size);
-                    if (needKey) sink.requestKey();
+                    if (needKey) { rejected++; sink.requestKey(); }
                     else delivered++;
                 }
                 s.used = false;

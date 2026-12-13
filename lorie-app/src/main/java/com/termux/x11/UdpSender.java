@@ -12,6 +12,20 @@ import java.util.Arrays;
 /** Per TCP session, serialized by WirelessDisplay.writeLock. See receiver/PROTOCOL.md. */
 final class UdpSender {
     static final int CAPABILITY = 8, OPEN = 40, READY = 41, STOP = 42;
+    static final int PROBE_CAP = 16, PROBE = 43, PATH_OK = 44, START = 45, STATS = 46, HEALTH = 47;
+
+    static final class Retry {
+        private long due = Long.MAX_VALUE;
+        private int delay = 5;
+        void failed(long now) {
+            due = now + delay * 1000L;
+            delay = Math.min(60, delay * 2);
+        }
+        boolean due(long now) { return now >= due; }
+        void cancel() { due = Long.MAX_VALUE; }
+        void reset() { cancel(); delay = 5; }
+    }
+
     static final int MAX_FRAME = 2 << 20;
     private static final int HEADER = 48, CHUNK = 1152, GROUP = 8;
     private static final long TIMEOUT_MS = 500;
@@ -46,7 +60,20 @@ final class UdpSender {
     private final byte[] repair = new byte[CHUNK];
     private int sequence, frame;
     private long a, b;
-    private boolean ready, waitingKey = true;
+    private boolean ready, waitingKey = true, probing;
+    private long activeSince;
+    boolean probing() { return probing; }
+    boolean connected() { return connected; }
+    boolean stable(long now) { return ready && now - activeSince >= 30000; }
+    void probeMode() { probing = true; }
+    boolean confirmed(byte[] reply, long now) {
+        if (!probing || !connected || reply.length != 4 || !matches(reply) || expired(now)) return false;
+        probing = false;
+        activeSince = now;
+        ready = true;
+        return true;
+    }
+    private boolean connected;
 
     UdpSender(Transport transport, int id, long now) {
         this.transport = transport;
@@ -64,7 +91,7 @@ final class UdpSender {
     }
 
     boolean accept(byte[] reply, long now) throws IOException {
-        if (ready || reply.length != 22 || !matches(reply) || expired(now)) return false;
+        if (connected || reply.length != 22 || !matches(reply) || expired(now)) return false;
         ByteBuffer data = ByteBuffer.wrap(reply);
         data.getInt();
         int port = data.getShort() & 65535;
@@ -72,7 +99,15 @@ final class UdpSender {
         transport.connect(port);
         a = data.getLong();
         b = data.getLong();
-        ready = true;
+        connected = true;
+        if (probing) {
+            byte[] cookie = Arrays.copyOfRange(reply, 6, 22);
+            transport.send(cookie, cookie.length);
+            transport.send(cookie, cookie.length);
+        } else {
+            ready = true;
+            activeSince = now;
+        }
         return true;
     }
 

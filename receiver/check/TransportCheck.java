@@ -14,7 +14,7 @@ public final class TransportCheck implements UdpSender.Transport {
     public void connect(int port) { check(port == 60002); }
     public void close() { closed = true; }
     public void send(byte[] data, int size) {
-        check(size <= 1200 && size > 48);
+        check(size == 16 || (size <= 1200 && size > 48));
         packets.add(Arrays.copyOf(data, size));
     }
     static void check(boolean ok) { if (!ok) throw new AssertionError(); }
@@ -28,6 +28,27 @@ public final class TransportCheck implements UdpSender.Transport {
         check(!tx.expired(599) && tx.expired(600) && !tx.accept(ready, 600));
         check(!tx.accept(new byte[22], 101) && tx.accept(ready, 102) && !tx.accept(ready, 103));
         check(!tx.expired(1000));
+        UdpSender.Retry retry = new UdpSender.Retry();
+        check(!retry.due(5000));
+        for (int seconds : new int[]{5, 10, 20, 40, 60, 60}) {
+            retry.failed(123);
+            check(!retry.due(122 + seconds * 1000) && retry.due(123 + seconds * 1000));
+            retry.cancel();
+        }
+        retry.reset();
+        retry.failed(500);
+        check(retry.due(5500));
+        UdpSender probe = new UdpSender(link, 17, 100);
+        probe.probeMode();
+        check(!probe.confirmed(tx.stop(), 101));
+        check(probe.accept(ready, 102) && !probe.ready());
+        check(link.packets.size() == 2 && Arrays.equals(link.packets.get(0), Arrays.copyOfRange(ready, 6, 22)));
+        link.packets.clear();
+        probe.send(ByteBuffer.allocate(50), 0, true);
+        check(link.packets.isEmpty() && !probe.confirmed(new byte[4], 103));
+        check(probe.confirmed(tx.stop(), 104) && probe.ready() && !probe.probing());
+        check(!probe.stable(30103) && probe.stable(30104));
+        check(!probe.confirmed(tx.stop(), 105));
         Peer rx = new Peer();
         Random random = new Random(101);
         long pts = 123456789012L;

@@ -183,6 +183,9 @@ final class WirelessDisplay {
     private volatile UdpSender udp;
     private int udpOffer;
     private boolean udpDisabled, tcpNeedsKey;
+    private final UdpSender.Retry retry = new UdpSender.Retry();
+    private volatile int receiverFps = 60;
+    private int encoderFps;
     private DataOutputStream out;
     private final Object writeLock = new Object();
     // Shared by encoder output buffers under writeLock. Audio and Mac passthrough already have byte arrays.
@@ -845,10 +848,14 @@ final class WirelessDisplay {
                 String token = readString(in);
                 if (!token.isEmpty()) prefs.edit().putString("token_" + id, token).apply();
                 int w = in.readUnsignedShort(), h = in.readUnsignedShort(), dpi = in.readUnsignedShort();
-                in.readUnsignedShort();  // refresh rate: the encoder runs at up to 60 anyway
+                int refresh = in.readUnsignedShort();
                 int codecs = in.readUnsignedByte();   // H.264 is always there
                 receiverCodecs = codecs;
-                udpDisabled = false;
+                receiverFps = (codecs & UdpSender.PROBE_CAP) != 0 ? Math.min(120, refresh) : 60;
+                synchronized (writeLock) {
+                    udpDisabled = false;
+                    retry.reset();
+                }
                 inputReceiver = !displayOnly && (codecs & CODECS_SENDS_INPUT) != 0;
                 computer = inputReceiver && (codecs & CODECS_NOT_COMPUTER) == 0;
                 if (computer) prefs.edit().putString("auto_receiver", id).apply();
@@ -1418,7 +1425,8 @@ final class WirelessDisplay {
                     if (size < 0 || size > MAX_PAYLOAD) throw new IOException("bad size " + size);
                     byte[] b = new byte[size];
                     in.readFully(b);
-                    if (type == UdpSender.READY || type == UdpSender.STOP) {
+                    if (type == UdpSender.READY || type == UdpSender.STOP || type == UdpSender.PATH_OK ||
+                            type == UdpSender.STATS || type == UdpSender.HEALTH) {
                         synchronized (writeLock) {
                             if (socket == mine && !webLost) udpReply(type, b);
                         }
@@ -1564,7 +1572,7 @@ final class WirelessDisplay {
             int dpi = density(width);
             int id;
             try {
-                id = i.createVirtualDisplay("xdesx wireless", width, height, dpi, input, encoderWired ? WIRED_FPS : 0);
+                id = i.createVirtualDisplay("xdesx wireless", width, height, dpi, input, encoderFps > 60 ? encoderFps : 0);
             } catch (IllegalStateException e) {
                 finalMessage(R.string.xd_wireless_no_display, ShellText.localize(context, String.valueOf(e.getMessage())));
                 running = false;
@@ -1717,52 +1725,94 @@ final class WirelessDisplay {
     private void resetUdp() {
         if (udp != null) udp.close();
         udp = null;
+        retry.cancel();
         tcpNeedsKey = false;
+    }
+
+    private void retryLater() {
+        if ((receiverCodecs & UdpSender.PROBE_CAP) != 0) retry.failed(SystemClock.uptimeMillis());
+        else udpDisabled = true;
     }
 
     private void offerUdp() throws IOException {
         if (web || wired() || webLost || udpDisabled || udp != null ||
                 (receiverCodecs & UdpSender.CAPABILITY) == 0) return;
+        retry.cancel();
         try {
             udp = new UdpSender(UdpSender.bind(socket), ++udpOffer, SystemClock.uptimeMillis());
         } catch (IOException | RuntimeException e) {
-            udpDisabled = true;
+            retryLater();
             Log.i(TAG, "UDP unavailable: " + e);
             return;
         }
         byte[] offer = udp.offer();
-        writeMessage(UdpSender.OPEN, offer, 0, offer.length);
+        if ((receiverCodecs & UdpSender.PROBE_CAP) != 0) udp.probeMode();
+        writeMessage(udp.probing() ? UdpSender.PROBE : UdpSender.OPEN, offer, 0, offer.length);
     }
 
     private void fallbackUdp(boolean notify) throws IOException {
         byte[] stop = udp.stop();
+        boolean probing = udp.probing();
+        if (udp.stable(SystemClock.uptimeMillis())) retry.reset();
         resetUdp();
-        udpDisabled = true;
-        tcpNeedsKey = true;
-        lastSyncRequest = 0;
-        keyFrameWanted = true;
+        retryLater();
+        if (!probing) {
+            tcpNeedsKey = true;
+            lastSyncRequest = 0;
+            keyFrameWanted = true;
+        }
         if (notify) writeMessage(UdpSender.STOP, stop, 0, stop.length);
-        Log.i(TAG, "UDP stopped, resuming TCP at key frame");
+        Log.i(TAG, probing ? "UDP probe failed, TCP continues" : "UDP stopped, resuming TCP at key frame");
     }
 
     private void udpReply(int type, byte[] reply) throws IOException {
-        if (udp == null || !udp.matches(reply)) return;
-        if (type == UdpSender.STOP) {
-            if (reply.length == 4) fallbackUdp(false);
+        if (type == UdpSender.STATS) {
+            if (reply.length > 16 && reply.length <= 80) {
+                ByteBuffer b = ByteBuffer.wrap(reply);
+                int id = b.getInt();
+                Log.i(TAG, "receiver " + (id == 0 ? "TCP" : "UDP #" + id) + " fps=" + b.getInt()/10f
+                        + " decode avg=" + b.getInt()/1000f + "ms max=" + b.getInt()/1000f
+                        + "ms version=" + new String(reply, 16, reply.length - 16, StandardCharsets.UTF_8).replaceAll("[^a-zA-Z0-9._-]", "?"));
+            }
             return;
         }
-        if (udp.ready()) return;
+        if (udp == null || !udp.matches(reply)) return;
+        if (type == UdpSender.HEALTH) {
+            if (reply.length == 28 && udp.ready()) {
+                ByteBuffer b = ByteBuffer.wrap(reply);
+                int id = b.getInt(), reason = b.getInt(), frames = b.getInt(), repaired = b.getInt();
+                int gaps = b.getInt(), rejected = b.getInt(), skipped = b.getInt();
+                Log.i(TAG, "UDP #" + id + " reason=" + reason + " frames=" + frames + " repaired=" + repaired
+                        + " gaps=" + gaps + " decoderRejects=" + rejected + " skipped=" + skipped);
+                if (rejected >= 2 || gaps >= 3) receiverBehind = true;
+            }
+            return;
+        }
+        if (type == UdpSender.STOP) {
+            if (reply.length == 4) fallbackUdp(udp.probing());
+            return;
+        }
+        if (udp.ready() || (type == UdpSender.READY && udp.connected())) return;
         try {
-            if (udp.accept(reply, SystemClock.uptimeMillis())) {
-                lastSyncRequest = 0;
-                keyFrameWanted = true;
-                Log.i(TAG, "UDP video ready");
+            long now = SystemClock.uptimeMillis();
+            if (type == UdpSender.PATH_OK) {
+                if (!udp.confirmed(reply, now)) return;
+                writeMessage(UdpSender.START, reply, 0, reply.length);
+                if (udp == null) return; // TCP write may have closed this session
+            } else if (!udp.accept(reply, now)) {
+                fallbackUdp(true);
                 return;
             }
+            if (udp.ready()) {
+                lastSyncRequest = 0;
+                keyFrameWanted = true;
+                Log.i(TAG, "UDP video ready #" + ByteBuffer.wrap(reply).getInt());
+            }
+            return;
         } catch (IOException | RuntimeException e) {
             Log.i(TAG, "UDP connect: " + e);
         }
-        fallbackUdp(true);
+        if (udp != null) fallbackUdp(true);
     }
 
     private void sendAvc(byte[] head, ByteBuffer data, int size, long pts, int flags) throws IOException {
@@ -1773,7 +1823,8 @@ final class WirelessDisplay {
             return;
         }
         boolean key = (flags & 2) != 0;
-        if (udp != null) {
+        if (udp == null && !tcpNeedsKey && retry.due(SystemClock.uptimeMillis())) offerUdp();
+        if (udp != null && !udp.probing()) {
             if (!udp.ready()) return;
             long start = System.nanoTime();
             try {
@@ -1885,11 +1936,12 @@ final class WirelessDisplay {
 
     /** Low latency H.264 as h10cast's sender: no B-frames, a frame every 100 ms even when nothing moves. */
     private MediaCodec encoder(int w, int h, boolean wired) throws IOException {
-        if (wired) {
+        int target = wired ? WIRED_FPS : (!web && Build.VERSION.SDK_INT >= 34 ? receiverFps : 60);
+        if (target > 60) {
             try {
-                return encoderAt(w, h, WIRED_FPS);
-            } catch (IllegalStateException | IllegalArgumentException e) {
-                Log.i(TAG, "no " + WIRED_FPS + " fps at " + w + "x" + h + ": " + e);
+                return encoderAt(w, h, target);
+            } catch (RuntimeException e) {
+                Log.i(TAG, "no " + target + " fps at " + w + "x" + h + ": " + e);
             }
         }
         return encoderAt(w, h, 60);
@@ -1899,6 +1951,7 @@ final class WirelessDisplay {
         MediaFormat f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h);
         f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         long rate = (long) BITRATE_1080P * w * h / (1920L * 1080L);
+        if (!wired() && fps > 60) rate = rate * fps / 60;
         fullBitrate = (int) Math.max(MIN_BITRATE, rate);
         currentBitrate = fullBitrate;
         calmSeconds = 0;
@@ -1916,8 +1969,14 @@ final class WirelessDisplay {
         f.setInteger("vendor.qti-ext-enc-low-latency.enable", 1);
         MediaCodec c = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
         try {
+            if (fps > 60 && !wired() && !c.getCodecInfo().getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                    .getVideoCapabilities().areSizeAndRateSupported(w, h, fps)) {
+                throw new IllegalArgumentException("encoder rate unsupported");
+            }
             c.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-        } catch (IllegalStateException | IllegalArgumentException e) {
+            encoderFps = fps;
+            Log.i(TAG, "AVC target " + w + "x" + h + " fps=" + fps + " bitrate=" + fullBitrate);
+        } catch (RuntimeException e) {
             c.release();
             throw e;
         }

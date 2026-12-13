@@ -22,6 +22,8 @@ final class Video {
 
     interface Listener {
         void firstFrame();
+        int activeOffer();
+        void stats(int offer, int fpsTenths, int avgUs, int maxUs);
 
         void cannotDecode(int width, int height);
     }
@@ -103,7 +105,6 @@ final class Video {
             }
             if (r != QUEUED) return behind();
             needKey = false;
-            output.received(pts);
             return false;
         } catch (IllegalStateException e) {
             // CodecException is one: the decoder is unusable, the next frame makes a new one
@@ -135,6 +136,7 @@ final class Video {
         }
         b.clear();
         b.put(data, 0, len);
+        if (flags == 0) output.received(pts);
         codec.queueInputBuffer(i, 0, len, pts, flags);
         return QUEUED;
     }
@@ -192,7 +194,7 @@ final class Video {
 
     /**
      * Shows each frame as soon as it is decoded, not by its time stamp, for the lowest latency. Logs the time from
-     * a frame's data arriving to its picture every 5 seconds (logcat -s xdesk-receiver).
+     * codec enqueue to output release every 2 seconds (logcat -s xdesk-receiver).
      */
     static final class Output extends Thread {
         private final MediaCodec codec;
@@ -216,7 +218,7 @@ final class Video {
         public void run() {
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             long statStart = System.nanoTime(), sum = 0, max = 0;
-            int frames = 0;
+            int frames = 0, offer = listener.activeOffer();
             boolean shown = false;
             while (!quit) {
                 try {
@@ -229,13 +231,22 @@ final class Video {
                     }
                     Long t = received.remove(info.presentationTimeUs);
                     long now = System.nanoTime();
+                    int active = listener.activeOffer();
+                    if (offer != active) {
+                        offer = active;
+                        statStart = now;
+                        sum = max = 0;
+                        frames = 0;
+                    }
                     if (t != null) {
                         long d = now - t;
                         sum += d;
                         max = Math.max(max, d);
                         frames++;
                     }
-                    if (now - statStart > 5_000_000_000L && frames > 0) {
+                    if (now - statStart >= 2_000_000_000L && frames > 0) {
+                        listener.stats(offer, (int) Math.round(frames * 1e10 / (now - statStart)),
+                                (int) (sum / frames / 1000), (int) (max / 1000));
                         Log.i(MainActivity.TAG, String.format("decode avg %.1fms max %.1fms, %.1f fps",
                                 sum / 1e6 / frames, max / 1e6, frames * 1e9 / (now - statStart)));
                         statStart = now;

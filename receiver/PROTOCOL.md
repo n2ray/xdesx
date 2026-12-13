@@ -51,7 +51,7 @@ bytes are an error.
        already capped to what its decoder handles (see below), both even
      - u16 density: the receiver screen's density in dpi, as `DisplayMetrics.densityDpi`; a computer says 160 for each pixel per point of its window (a Retina window 320), and 160 alone tells the phone nothing
      - u16 refresh rate in frames per second, rounded
-     - u8 codecs: bit 0 H.264 (always set), bit 1 H.265, bit 2 with bit 1: takes a Mac passed through (see below), bit 3: optional [UDP video](#optional-udp-video), bit 6 with bit 7: not a computer (see below), bit 7 this receiver sends keyboard and mouse input as the web display does (XDesk for a computer)
+     - u8 codecs: bit 0 H.264 (always set), bit 1 H.265, bit 2 with bit 1: takes a Mac passed through (see below), bit 3: optional [UDP video](#optional-udp-video), bit 4 with bit 3: verified UDP probes and feedback, bit 6 with bit 7: not a computer (see below), bit 7 this receiver sends keyboard and mouse input as the web display does (XDesk for a computer)
 4. While the status is PAIR, the phone sends `CODE`: a string with the 4 digits the user typed. The receiver answers
    with another `WELCOME`: OK (paired, with a new token), PAIR (wrong code, try again, same code still shown) or
    REFUSED. After 3 wrong codes the receiver answers REFUSED, closes, and shows a new code next time.
@@ -191,7 +191,7 @@ Pairing, keepalives, input, audio, configuration and Mac passthrough stay on TCP
 to the WELCOME length. Old senders ignore bit 3. A sender must see bit 3 before offering UDP.
 All multibyte fields below are big endian.
 
-### Negotiation over TCP
+### Original negotiation over TCP (bit 3)
 
 1. After OK, send VIDEO_FORMAT and a VIDEO_FRAME with the H.264 codec config on TCP.
    Bind the sending UDP socket on the TCP interface. Send type 40 OPEN (u32 unique offer ID,
@@ -209,6 +209,34 @@ All multibyte fields below are big endian.
 4. Handle READY and STOP before any input-only filters, including in display-only mode.
    KEY_FRAME during UDP requests an immediate IDR and does not by itself prove congestion.
    Avoid automatic retry loops. A receiver cannot switch the sender back without sender support.
+
+### Verified path and feedback (bits 3 and 4)
+
+A new sender uses type 43 PROBE instead of OPEN, with the same fields. TCP video continues
+during negotiation. The receiver replies with READY and waits for a 16-byte UDP datagram
+equal to the cookie, from the agreed endpoint. The sender sends it twice. Only after matching
+the cookie does the receiver return type 44 PATH_OK (u32 offer ID) on TCP. The sender then
+writes type 45 START (u32 ID) on TCP and requests an IDR. The receiver must consume START
+before feeding queued UDP video to its decoder. A pending probe never owns the decoder.
+A new config, format or matching STOP cancels it. The sender abandons unconfirmed offers
+after 500 ms. Failed attempts back off for 5, 10, 20, 40 and then 60 seconds, reset after
+30 seconds of active UDP or on a new connection. A legacy OPEN retains the original handshake.
+
+Ask for an IDR after 200 ms without decoder input. Stop after 500 ms without fresh fragments
+or accepted video, or after 1500 ms of continuous fragments without an accepted frame.
+Only after PROBE, the receiver sends the following TCP reports, including in display-only mode.
+
+- 46 STATS: u32 active offer ID (0 for TCP), u32 decoder output fps in tenths, u32 mean
+  and u32 maximum decode time in microseconds, then the receiver version name in UTF-8.
+  Output windows are approximately two seconds. Decode time starts at codec input and
+  ends at output release, not physical presentation.
+- 47 HEALTH: seven u32 fields: offer ID, reason (0 periodic, 1 silent, 2 incomplete,
+  3 decoder rejection, 4 socket error), accepted frames, repaired fragments, gap events,
+  rejected frames and skipped dependent frames. Counters are deltas per two-second window
+  or final partial window. A socket error may report zeros. Gap events are not packet counts.
+
+The receiver advertises refresh rates above 60 only for a supported AVC size/rate, capped at
+120. The phone checks its encoder before requesting that rate on Android 14 or newer.
 
 ### Private RTP payload
 
@@ -232,7 +260,7 @@ format carries the exact bytes of a TCP VIDEO_FRAME after its PTS and flags, not
 At most 1200 UDP payload bytes. Each optional repair packet covers one aligned group
 of eight data fragments (or fewer at the end). XOR the group bytewise, zero-padding the
 last short fragment. Send repair promptly, accounting for it in the bitrate budget.
-A complete frame never waits for parity. The three-slot window allows 20 ms for gaps
+A complete frame never waits for parity. The five-slot window allows 20 ms for gaps
 (checked on arrivals and 10 ms socket timeouts). After unrepaired loss or decoder rejection,
 skip dependent frames and request a key frame at most once per 150 ms. No retransmission in v1.
 The cookie separates sessions. It does not provide encryption or integrity against an observer.
