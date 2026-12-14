@@ -204,6 +204,55 @@ public class RtpVideoTest implements RtpVideo.Sink {
         assertTrue(video.losses > 0);
     }
 
+    private static ByteBuffer pulse(int next, int sequence) {
+        ByteBuffer b = ByteBuffer.allocate(24).putLong(11).putLong(22).putInt(next).putInt(sequence);
+        b.rewind();
+        return b;
+    }
+
+    @Test public void idleNeedsCorrectOfferFreshPulseAndCompleteVideo() {
+        send(0, true, SMALL, 0);
+        assertFalse(video.idle(pulse(1, 1)));
+        video.allowIdle();
+        assertFalse(video.idle(pulse(1, 1).putLong(8, 23)));
+        assertTrue(video.idle(pulse(1, 1)));
+        assertFalse(video.idle(pulse(1, 1)));
+        assertFalse(video.idle(pulse(2, 2)));
+        send(1, false, new byte[2*C], 0);
+        video.tick(21_000_000L);
+        assertFalse(video.idle(pulse(2, 2)));
+        send(2, true, SMALL, 0);
+        assertTrue(video.idle(pulse(3, 3)));
+    }
+
+    @Test public void staticDesktopSurvivesThirtySecondsThenDetectsDeadLink() throws Exception {
+        video.allowIdle();
+        long[] now = {0};
+        int reason = UdpVideo.read(p -> {
+            now[0] += 10_000_000L;
+            int tick = (int)(now[0] / 10_000_000L);
+            assertTrue(tick <= 3050);
+            byte[] data;
+            if (tick == 1) data = packet(0, true, SMALL, 0, false).array();
+            else if (tick % 10 == 0 && tick <= 3000) data = pulse(1, tick).array();
+            else throw new SocketTimeoutException();
+            System.arraycopy(data, 0, p.getData(), 0, data.length);
+            p.setLength(data.length);
+            if (tick <= 3000) assertEquals(0, requests);
+        }, video, () -> now[0], null);
+        assertEquals(30_500_000_000L, now[0]);
+        assertEquals(UdpVideo.SILENT, reason);
+        assertEquals(1, output.size());
+    }
+
+    @Test public void audioHeadWrapAndBufferLimits() {
+        assertEquals(2880, Audio.budget(48000, 1536));
+        assertEquals(5760, Audio.budget(48000, 4800));
+        assertEquals(1000L, Audio.advance(1000, 900, 2000));
+        assertEquals(1100L, Audio.advance(1000, 1100, 2000));
+        assertEquals(0x100000005L, Audio.advance(0xfffffffeL, 5, 0x100000010L));
+    }
+
     @Test public void actualUdpPathMustBeProvenAndCommittedBeforeDecoding() throws Exception {
         InetAddress local = InetAddress.getLoopbackAddress();
         try (ServerSocket server = new ServerSocket(0, 1, local);

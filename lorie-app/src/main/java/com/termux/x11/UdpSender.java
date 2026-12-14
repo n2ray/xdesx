@@ -61,17 +61,40 @@ final class UdpSender {
     private int sequence, frame;
     private long a, b;
     private boolean ready, waitingKey = true, probing;
-    private long activeSince;
+    private long activeSince, verifiedAt, lastVideo, lastPulse;
+    private int pulse;
+    private boolean verified;
+
+    // PATH_OK proves reachability. Continue the old video until the new path has an IDR.
+    boolean verify(byte[] reply, long now) {
+        if (!probing || !connected || verified || reply.length != 4 || !matches(reply) || expired(now)) return false;
+        verifiedAt = now;
+        verified = true;
+        return true;
+    }
+
+    boolean startOnKey(boolean key, long now) {
+        if (!verified || !probing || !key || expired(now)) return false;
+        probing = false;
+        activeSince = lastVideo = now;
+        ready = true;
+        return true;
+    }
+
+    // Static Mac desktops may emit nothing. Never disguise a missing frame as idle.
+    void idle(long now) throws IOException {
+        if (!ready || waitingKey || now - lastVideo < 100 || now - lastPulse < 100) return;
+        byte[] beat = ByteBuffer.allocate(24).putLong(a).putLong(b).putInt(frame).putInt(++pulse).array();
+        transport.send(beat, beat.length);
+        lastPulse = now;
+    }
+
     boolean probing() { return probing; }
     boolean connected() { return connected; }
     boolean stable(long now) { return ready && now - activeSince >= 30000; }
     void probeMode() { probing = true; }
     boolean confirmed(byte[] reply, long now) {
-        if (!probing || !connected || reply.length != 4 || !matches(reply) || expired(now)) return false;
-        probing = false;
-        activeSince = now;
-        ready = true;
-        return true;
+        return verify(reply, now) && startOnKey(true, now);
     }
     private boolean connected;
 
@@ -111,13 +134,19 @@ final class UdpSender {
         return true;
     }
 
-    boolean expired(long now) { return !ready && now - started >= TIMEOUT_MS; }
+    boolean expired(long now) {
+        return !ready && (verified ? now - verifiedAt >= 850 : now - started >= (probing ? 950 : TIMEOUT_MS));
+    }
     boolean ready() { return ready; }
     void close() { transport.close(); }
     byte[] stop() { return ByteBuffer.allocate(4).putInt(id).array(); }
 
     // Read a duplicate so TCP can still send an IDR after a partial UDP write.
     void send(ByteBuffer encoded, long pts, boolean key) throws IOException {
+        send(encoded, pts, key, 0);
+    }
+
+    void send(ByteBuffer encoded, long pts, boolean key, long now) throws IOException {
         if (!ready || (waitingKey && !key)) return;
         ByteBuffer data = encoded.duplicate();
         int size = data.remaining();
@@ -143,6 +172,7 @@ final class UdpSender {
                 transport.send(packet.array(), HEADER + CHUNK);
             }
         }
+        lastVideo = now;
         frame++;
         waitingKey = false;
     }

@@ -20,7 +20,18 @@ final class RtpVideo {
     private final long tokenA, tokenB;
     private final Sink sink;
     private final Slot[] slots = new Slot[WINDOW];
-    private int next;
+    private int next, pulse;
+    private boolean allowIdle;
+    void allowIdle() { allowIdle = true; }
+
+    boolean idle(ByteBuffer p) {
+        if (!allowIdle || needKey || p.remaining() != 24 || p.getLong() != tokenA ||
+                p.getLong() != tokenB || p.getInt() != next) return false;
+        int n = p.getInt();
+        if (n - pulse <= 0) return false;
+        pulse = n;
+        return true;
+    }
     private boolean needKey = true;
     int delivered, recovered, losses, rejected, skipped, fragments;
     void refresh() { sink.requestKey(); }

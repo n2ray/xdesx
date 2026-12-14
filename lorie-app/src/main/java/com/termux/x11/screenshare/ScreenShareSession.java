@@ -245,7 +245,7 @@ public final class ScreenShareSession {
 
     // The local decoder stays warm until the receiver acknowledges its first decoded picture.
     private volatile MacRelay relay;
-    private long blockedUntil;
+    private boolean failedVisit;
 
     private void stopRelay() {
         MacRelay old = relay;
@@ -259,13 +259,17 @@ public final class ScreenShareSession {
     synchronized Passthrough route(PictureListener owner, int display, Passthrough.Provider provider) {
         if (shown != owner || closed) return null;
         long now = android.os.SystemClock.uptimeMillis();
+        if (provider == null) failedVisit = false;
         MacRelay current = relay;
         if (current != null) {
             Passthrough p = current.confirmed();
             boolean failed = current.failed(now);
             if (provider == null || current.display != display || failed || current.hevc != hevc) {
                 stopRelay();
-                if (failed) blockedUntil = now + 30000;
+                if (failed && provider != null) {
+                    failedVisit = true;
+                    Log.w(TAG, "Mac direct unavailable, keeping desktop until fullscreen re-entry");
+                }
                 if (codec == null && surface != null && surface.isValid() && !mediaPaused) attach(surface, owner);
                 return null;
             }
@@ -276,13 +280,13 @@ public final class ScreenShareSession {
                 }
                 return p;
             }
-        } else if (provider != null && now >= blockedUntil && !pictureHidden && !mediaPaused &&
+        } else if (provider != null && !failedVisit && !pictureHidden && !mediaPaused &&
                 !host.measure && pictureSeen && codec != null && direct != null) {
             AvcReceiver source = receiver;
             if (source == null) return null;
             relay = new MacRelay(provider, display, hevc, now, () -> {
                 if (source != receiver || pictureHidden) return;
-                source.wantKeyframe = true;
+                source.requestRefresh();
                 send(d -> { if (source == receiver && relay != null) d.requestFullUpdate(); });
             });
             relay.requestKey();

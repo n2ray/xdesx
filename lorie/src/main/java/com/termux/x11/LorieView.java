@@ -1199,7 +1199,17 @@ public class LorieView extends SurfaceView implements InputStub {
     }
 
     /** Hides the X cursor while another pointer stands in for it, a browser's. */
-    public void setCursorHidden(boolean hidden) { setCursorHidden(mNativeContext, hidden); }
+    private boolean receiverCursor, localCursorHidden;
+    public void setCursorHidden(boolean hidden) {
+        localCursorHidden = hidden;
+        setCursorHidden(mNativeContext, hidden || receiverCursor);
+    }
+
+    /** Keep the X pointer moving, but draw its sprite only on the wireless receiver. */
+    public void setReceiverCursor(boolean remote) {
+        receiverCursor = remote;
+        setCursorHidden(mNativeContext, remote || localCursorHidden);
+    }
     private native void setCursorHidden(long ptr, boolean hidden);
 
     public void sendMouseEvent(float x, float y, int whichButton, boolean buttonDown, boolean relative) { sendMouseEvent(mNativeContext, x, y, whichButton, buttonDown, relative); }

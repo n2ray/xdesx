@@ -4,30 +4,31 @@ import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
 import android.util.Log;
+import android.os.Build;
 
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * PCM from the phone through AudioTrack. Its own thread, so a blocking write never holds up the video sharing the
- * socket. Played as it comes; with more than 150 ms queued, new data is dropped so the sound stays with the picture.
+ * socket. Bound the total duration, including blocks inside a blocking write and inside AudioTrack.
  */
 final class Audio extends Thread {
-    private static final int MAX_BACKLOG_MS = 150;
+    private final int budgetFrames;
 
     private final AudioTrack track;
     private final int rate, frameBytes;
     private final LinkedBlockingQueue<byte[]> queue = new LinkedBlockingQueue<>();
-    private final AtomicLong queuedBytes = new AtomicLong();
-    private volatile long written;
+    private long submitted, lastHead;
     private volatile boolean quit;
 
-    private Audio(AudioTrack track, int rate, int frameBytes) {
+    private Audio(AudioTrack track, int rate, int frameBytes, int bufferFrames) {
         super("audio");
         this.track = track;
         this.rate = rate;
         this.frameBytes = frameBytes;
+        // A device may insist on a larger startup threshold. Always leave room to prime it.
+        budgetFrames = budget(rate, bufferFrames);
     }
 
     /** Null when the format is not one this version knows */
@@ -40,14 +41,24 @@ final class Audio extends Thread {
         int frameBytes = 2 * channels;
         try {
             int min = AudioTrack.getMinBufferSize(rate, mask, AudioFormat.ENCODING_PCM_16BIT);
+            if (min <= 0) return null;
+            int capacity = Math.max(min, rate * frameBytes * 40 / 1000);
             AudioTrack t = new AudioTrack(
                     new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                             .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build(),
                     new AudioFormat.Builder().setSampleRate(rate).setChannelMask(mask)
                             .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build(),
-                    Math.max(min, rate * frameBytes * 60 / 1000), AudioTrack.MODE_STREAM, 0);
-            t.play();
-            Audio a = new Audio(t, rate, frameBytes);
+                    capacity, AudioTrack.MODE_STREAM, 0);
+            int frames = capacity / frameBytes;
+            if (Build.VERSION.SDK_INT >= 24) {
+                try {
+                    int actual = t.setBufferSizeInFrames(rate * 32 / 1000);
+                    if (actual > 0) frames = actual;
+                } catch (RuntimeException ignored) { }
+            }
+            try { t.play(); }
+            catch (RuntimeException failed) { t.release(); throw failed; }
+            Audio a = new Audio(t, rate, frameBytes, frames);
             a.start();
             return a;
         } catch (RuntimeException e) {
@@ -63,21 +74,32 @@ final class Audio extends Thread {
     long deadline(long ptsUs, long now) {
         if (now - updatedNs > 250_000_000L || ptsUs <= 0) return 0;
         long delay = ptsUs * 1000L + anchorNs - now;
-        return delay <= 0 || delay > 250_000_000L ? 0 : now + Math.min(delay, 32_000_000L);
+        return delay <= 0 || delay > 250_000_000L ? 0 : now + Math.min(delay, 8_000_000L);
+    }
+
+    static long advance(long played, int head, long submitted) {
+        long next = played + ((head - played) & 0xffffffffL);
+        // Ignore an implausible backward hardware sample, but allow a real 32-bit wrap.
+        return next > submitted ? played : next;
+    }
+
+    static int budget(int rate, int bufferFrames) {
+        return Math.max(rate * 60 / 1000, bufferFrames + rate / 50);
     }
 
     void write(byte[] data, int off, int len, long ptsUs) {
-        long played = track.getPlaybackHeadPosition() & 0xffffffffL;
-        long backlog = queuedBytes.get() / frameBytes + written - played;
-        backlogMs = (int)(Math.max(0, backlog) * 1000 / rate);
-        if (backlog > (long) rate * MAX_BACKLOG_MS / 1000) return;
+        if (quit || len < frameBytes) return;
+        lastHead = advance(lastHead, track.getPlaybackHeadPosition(), submitted);
+        long backlog = submitted - lastHead;
+        backlogMs = (int)(backlog * 1000 / rate);
+        if (backlog > 0 && backlog + len / frameBytes > budgetFrames) return;
         long now = System.nanoTime();
-        long next = now + (Math.max(0, backlog) + len / frameBytes) * 1_000_000_000L / rate - ptsUs * 1000L;
+        long next = now + (backlog + len / frameBytes) * 1_000_000_000L / rate - ptsUs * 1000L;
         anchorNs = now - updatedNs > 250_000_000L ? next : anchorNs + (next - anchorNs) / 8;
         updatedNs = now;
         byte[] copy = new byte[len - len % frameBytes];
         System.arraycopy(data, off, copy, 0, copy.length);
-        queuedBytes.addAndGet(copy.length);
+        submitted += copy.length / frameBytes;
         queue.offer(copy);
     }
 
@@ -87,10 +109,11 @@ final class Audio extends Thread {
             while (!quit) {
                 byte[] b = queue.poll(200, TimeUnit.MILLISECONDS);
                 if (b == null) continue;
-                queuedBytes.addAndGet(-b.length);
-                int n = track.write(b, 0, b.length);
-                if (n < 0) break;
-                written += n / frameBytes;
+                for (int off = 0; off < b.length && !quit;) {
+                    int n = track.write(b, off, b.length - off);
+                    if (n <= 0) { quit = true; break; }
+                    off += n;
+                }
             }
         } catch (InterruptedException e) {
             // Closing

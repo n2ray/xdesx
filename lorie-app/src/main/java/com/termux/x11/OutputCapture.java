@@ -20,7 +20,8 @@ import java.io.IOException;
 final class OutputCapture {
     private static final String TAG = "XdesxInjector";
     static final int RATE = 48000;
-    private static final int FRAME = 4, CHUNK = RATE * FRAME / 50;
+    private static final int FRAME = 4;
+    static final int CHUNK = RATE * FRAME / 100;
 
     private AudioRecord record;
     private Thread thread;

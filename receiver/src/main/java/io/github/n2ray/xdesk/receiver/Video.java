@@ -17,7 +17,7 @@ final class Video {
     static final int H264 = 0x68323634, H265 = 0x68323635;
     static final int FLAG_CONFIG = 1, FLAG_KEY = 2;
     // A decoder that has had no free input buffer for this long is behind: drop frames until the next key frame
-    private static final long INPUT_WAIT_US = 100_000;
+    private static final long INPUT_WAIT_US = 40_000;
     private static final long UDP_WAIT_US = 8_000;
 
     interface Listener {
@@ -47,6 +47,22 @@ final class Video {
     }
 
     void format(int codecId, int w, int h, int id) {
+        // Reuse a healthy surface decoder at a same-codec source change. Flush old
+        // references and timestamps before the new config + independent picture.
+        boolean reuse = codec != null && output != null && !output.failed && w == width && h == height &&
+                (codecId == H264 && Screen.AVC.equals(mime) || codecId == H265 && Screen.HEVC.equals(mime));
+        if (reuse) {
+            output.quit();
+            if (!output.isAlive() && !output.failed) {
+                try {
+                    codec.flush();
+                    epoch = id;
+                    config = null;
+                    startOutput();
+                    return;
+                } catch (RuntimeException ignored) { }
+            }
+        }
         epoch = id;
         release();
         config = null;
@@ -73,7 +89,7 @@ final class Video {
     }
 
     boolean datagramFrame(long pts, int flags, byte[] data, int len) {
-        return frame(pts, flags, data, len, UDP_WAIT_US) || broken;
+        return frame(pts, flags, data, len, (flags & FLAG_KEY) != 0 ? INPUT_WAIT_US : UDP_WAIT_US) || broken;
     }
 
     private boolean frame(long pts, int flags, byte[] data, int len, long waitUs) {
@@ -146,13 +162,19 @@ final class Video {
     }
 
     private boolean create() {
+        return create(Screen.lowLatencyDecoder(mime, width, height));
+    }
+
+    private boolean create(String fast) {
         try {
-            codec = MediaCodec.createDecoderByType(mime);
+            codec = fast == null ? MediaCodec.createDecoderByType(mime) : MediaCodec.createByCodecName(fast);
             MediaFormat f = MediaFormat.createVideoFormat(mime, width, height);
             f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, maxInput);
             if (!plainFormat) {
                 f.setInteger("low-latency", 1);
                 f.setInteger("priority", 0);
+                if (android.os.Build.VERSION.SDK_INT >= 23)
+                    f.setInteger(MediaFormat.KEY_OPERATING_RATE, 60);
                 // Amlogic decoders hold about 5 frames (100 ms) before showing anything; this private key makes
                 // them output each frame as it is decoded (Moonlight does the same)
                 f.setInteger("vdec-lowlatency", 1);
@@ -162,16 +184,22 @@ final class Video {
         } catch (Exception e) {
             Log.w(MainActivity.TAG, "decoder " + mime + " " + width + "x" + height + ": " + e);
             releaseCodec();
+            if (fast != null) return create(null);
             if (!plainFormat) {
                 // Some decoders refuse keys they do not know
                 plainFormat = true;
-                return create();
+                return create(null);
             }
             broken = true;
             listener.cannotDecode(width, height);
             return false;
         }
         Log.i(MainActivity.TAG, "decoder " + codec.getName() + " " + mime + " " + width + "x" + height);
+        startOutput();
+        return true;
+    }
+
+    private void startOutput() {
         output = new Output(codec, listener, epoch);
         if (android.os.Build.VERSION.SDK_INT >= 23) {
             Output current = output;
@@ -183,7 +211,6 @@ final class Video {
         output.start();
         configQueued = false;
         needKey = true;
-        return true;
     }
 
     void release() {
@@ -231,6 +258,7 @@ final class Video {
         @Override
         public void run() {
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            MediaCodec.BufferInfo newer = new MediaCodec.BufferInfo();
             long statStart = System.nanoTime(), sum = 0, max = 0, total = 0;
             int frames = 0, offer = listener.activeOffer();
             boolean shown = false;
@@ -238,10 +266,32 @@ final class Video {
                 try {
                     int i = codec.dequeueOutputBuffer(info, 10_000);
                     if (i < 0) continue;
+                    if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
+                        codec.releaseOutputBuffer(i, false);
+                        continue;
+                    }
+                    // Only skip *decoded* stale pictures if a newer output is already available.
+                    // Never discard an encoded reference, the first picture, or the last still.
+                    for (int drain = 0; shown && drain < 4; drain++) {
+                        long[] stamp = received.get(info.presentationTimeUs);
+                        if (stamp == null || System.nanoTime() - stamp[0] < 40_000_000L) break;
+                        int next = codec.dequeueOutputBuffer(newer, 0);
+                        if (next < 0) break;
+                        if ((newer.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
+                            codec.releaseOutputBuffer(next, false);
+                            break;
+                        }
+                        received.remove(info.presentationTimeUs);
+                        codec.releaseOutputBuffer(i, false);
+                        i = next;
+                        MediaCodec.BufferInfo old = info;
+                        info = newer;
+                        newer = old;
+                    }
                     long due = listener.presentation(info.presentationTimeUs);
                     if (due == 0) codec.releaseOutputBuffer(i, true);
                     else codec.releaseOutputBuffer(i, due);
-                    if (!shown && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && !quit) {
+                    if (!shown && !quit && !received.isEmpty()) {
                         shown = true;
                         listener.firstFrame(epoch);
                     }

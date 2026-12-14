@@ -114,8 +114,9 @@ lost connection.
   the receiver may drop frames until the next key frame and send KEY_FRAME.
 - **Size the receiver asks for:** its screen's real size, scaled down to fit the decoder's largest supported size
   (`MediaCodecInfo.VideoCapabilities`) and at most 1920 on the long side, keeping the aspect ratio, rounded to even.
-- **Audio:** played with `AudioTrack`; when more than 150 ms is queued the receiver drops data to catch up, so sound
-  stays with the picture.
+- **Audio:** 10 ms PCM capture blocks. The receiver requests a 32 ms AudioTrack buffer where supported
+  and budgets 60 ms total, or the effective track size plus 20 ms if larger. Include writes in flight.
+  Video presentation waits at most 8 ms for audio and skips this wait during interaction.
 - **One phone at a time.** A second phone gets BUSY.
 - **Idle screen:** the receiver's name, its address and port, and how to start from XDesk. While pairing, the
   phone's name and the 4-digit code in large digits. While streaming, only the picture.
@@ -209,14 +210,22 @@ be coalesced or unavailable. They are not an end-to-end latency measurement.
 
 Native macOS Screen Sharing in fullscreen starts on the local decoder. On a suitable key
 frame forward Annex B video on TCP, pause the display encoder and wait for status 1 before
-releasing the local decoder. The Mac can be silent for seconds when idle, so the 500 ms UDP
-watchdog is unsuitable for this source. Exit, overlay, resize, failed decoder or disconnect
-restores the desktop path. The phone continues handling input, audio and cursor updates.
+releasing the local decoder. A receiver may send type 50 OPTIONS (one byte) after OK.
+Bit 0 allows verified UDP for direct video after first output and idle pulses on extended UDP
+streams. Bit 1 accepts CURSOR_SHAPE and CURSOR_POSITION for the ordinary X desktop. Clear
+the overlay on format changes. Older peers keep direct video on TCP and the X cursor in
+the picture. Exit, overlay, resize, failed decoder or disconnect restores the desktop path.
+
+For an idle source send a 24-byte UDP pulse at about 100 ms intervals. It carries the offer
+cookie, the next u32 frame number and an increasing u32 pulse sequence. A pulse renews the
+watchdog only after an accepted keyframe with an intact reference chain, matching cookie,
+matching next frame and fresh sequence. It never advances frame counters or enters the codec.
+A lost final frame, stale pulse or dead path still triggers recovery.
 
 ## Optional UDP video
 
 Experimental xdesx receiver extension, protocol 2. Regular desktop video changes transport (AVC, plus HEVC with bit 5).
-Pairing, keepalives, input, audio, configuration and Mac passthrough stay on TCP. No change
+Pairing, control, input, audio and codec configuration stay on TCP. No change
 to the WELCOME length. Old senders ignore bit 3. A sender must see bit 3 before offering UDP.
 All multibyte fields below are big endian.
 
@@ -245,10 +254,11 @@ A new sender uses type 43 PROBE instead of OPEN, with the same fields. TCP video
 during negotiation. The receiver replies with READY and waits for a 16-byte UDP datagram
 equal to the cookie, from the agreed endpoint. The sender sends it twice. Only after matching
 the cookie does the receiver return type 44 PATH_OK (u32 offer ID) on TCP. The sender then
-writes type 45 START (u32 ID) on TCP and requests an IDR. The receiver must consume START
+requests a keyframe from the active source and writes type 45 START (u32 ID) on TCP
+only when that independent picture is ready. The receiver must consume START
 before feeding queued UDP video to its decoder. A pending probe never owns the decoder.
 A new config, format or matching STOP cancels it. The sender abandons unconfirmed offers
-after 500 ms. Failed attempts back off for 5, 10, 20, 40 and then 60 seconds, reset after
+after 950 ms and verified probes without a keyframe after another 850 ms. Failed attempts back off for 5, 10, 20, 40 and then 60 seconds, reset after
 30 seconds of active UDP or on a new connection. A legacy OPEN retains the original handshake.
 
 Ask for an IDR after 200 ms without decoder input. Stop after 500 ms without fresh fragments

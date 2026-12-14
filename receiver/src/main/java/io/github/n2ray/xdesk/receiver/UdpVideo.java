@@ -48,6 +48,8 @@ final class UdpVideo extends Thread {
         }
     }
 
+    void allowIdle() { frames.allowIdle(); }
+
     int port() {
         return socket.getLocalPort();
     }
@@ -103,7 +105,9 @@ final class UdpVideo extends Thread {
                 source.receive(packet);
                 data.clear();
                 data.limit(packet.getLength());
-                frames.packet(data, clock.now());
+                if (packet.getLength() == 24) {
+                    if (frames.idle(data)) progress = packetTime = clock.now();
+                } else frames.packet(data, clock.now());
             } catch (SocketTimeoutException idle) {
                 frames.tick(clock.now());
             }
@@ -140,8 +144,8 @@ final class UdpVideo extends Thread {
     // Only the socket reader touches receive(). Codec stalls cannot hold the socket lock.
     // Recycle packet buffers, cap queued bytes and discard stale bursts before decoding.
     private final class Inbox implements Source, Runnable {
-        final ArrayBlockingQueue<DatagramPacket> ready = new ArrayBlockingQueue<>(256);
-        final ArrayBlockingQueue<DatagramPacket> free = new ArrayBlockingQueue<>(258);
+        final ArrayBlockingQueue<DatagramPacket> ready = new ArrayBlockingQueue<>(512);
+        final ArrayBlockingQueue<DatagramPacket> free = new ArrayBlockingQueue<>(514);
         volatile IOException failure;
 
         @Override public void run() {

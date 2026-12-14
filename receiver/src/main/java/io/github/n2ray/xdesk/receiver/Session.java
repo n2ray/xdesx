@@ -33,7 +33,7 @@ final class Session extends Thread implements Video.Listener {
     static final int VIDEO_FORMAT = 1, VIDEO_FRAME = 2, AUDIO_FORMAT = 3, AUDIO_DATA = 4, PING = 5, BYE = 6,
             SIZE = 7, KEY_FRAME = 8, CLIPBOARD = 12, INPUT_MODE = 14, IME_AREA = 15, FEATURES = 18, TOUCH_MODE = 35,
             FILE_START = 29, FILE_DATA = 30, FILE_END = 31;
-    /** A Mac picture passed through the phone as the Mac sent it: its cursor, which is not in the picture (PROTOCOL.md) */
+    /** Separate sprites for Mac passthrough and negotiated X desktop cursors. */
     static final int CURSOR_SHAPE = 16, CURSOR_POSITION = 17, MAX_CURSOR = 1 << 20;
     /** SETTINGS (type 19): the phone's input settings as UTF-8 JSON, every field optional (INPUT.md §12). */
     static final int SETTINGS = 19;
@@ -328,12 +328,14 @@ final class Session extends Thread implements Video.Listener {
         if (probe) reporting = true;
         byte[] ready = ByteBuffer.allocate(22).putInt(id).putShort((short) udp.port()).putLong(a).putLong(b).array();
         outbox.offer(message(UdpVideo.READY, ready));
+        if (wire != null && probe) udp.allowIdle();
         udp.start();
         Log.i(MainActivity.TAG, "UDP video negotiated");
     }
 
     private void stream() throws IOException {
         socket.setSoTimeout(LOST_AFTER_MS);
+        outbox.offer(message(VideoWire.OPTIONS, new byte[]{VideoWire.DIRECT_UDP | VideoWire.DESKTOP_CURSOR}));
         Thread sender = new Thread(this::sendLoop, "sender");
         sender.start();
         Video video = new Video(r.surface(), this);
@@ -364,7 +366,6 @@ final class Session extends Thread implements Video.Listener {
                         need(len, 8);
                         int codec = in.readInt();
                         int w = in.readUnsignedShort(), h = in.readUnsignedShort();
-                        video.release();
                         if (len == VideoWire.FORMAT_SIZE) {
                             epoch = in.readInt();
                             directVideo = in.readUnsignedByte() == VideoWire.DIRECT;
@@ -381,10 +382,12 @@ final class Session extends Thread implements Video.Listener {
                         if (r.isActive(this)) {
                             r.ui.videoSize(w, h);
                             // Direct Mac streams have a separate cursor, independently of codec.
+                            r.ui.cursorPosition(0, 0, false);
                             r.ui.passthrough(directVideo);
                         }
                         video.format(codec, w, h, epoch);
-                        udpAllowed = !directVideo && (codec == Video.H264 || (wire != null && codec == Video.H265));
+                        udpAllowed = wire != null ? (codec == Video.H264 || codec == Video.H265)
+                                : !directVideo && codec == Video.H264;
                         lastKeyRequest = -KEY_FRAME_EVERY_MS;
                         break;
                     }
@@ -398,7 +401,8 @@ final class Session extends Thread implements Video.Listener {
                         if (n > buf.length) buf = new byte[n + n / 4];
                         in.readFully(buf, 0, n);
                         boolean missing = receive(video, pts, flags, buf, n, false);
-                        if ((flags & Video.FLAG_CONFIG) != 0) configured = udpAllowed && n > 0 && !missing;
+                        if ((flags & (Video.FLAG_CONFIG | Video.FLAG_KEY)) != 0)
+                            configured = udpAllowed && n > 0 && !missing;
                         if (missing) requestKeyFrame(KEY_FRAME_EVERY_MS);
                         break;
                     }

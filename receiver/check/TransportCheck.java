@@ -15,7 +15,7 @@ public final class TransportCheck implements UdpSender.Transport {
     public void connect(int port) { check(port == 60002); }
     public void close() { closed = true; }
     public void send(byte[] data, int size) {
-        check(size == 16 || (size <= 1200 && size > 48));
+        check(size == 16 || size == 24 || (size <= 1200 && size > 48));
         packets.add(Arrays.copyOf(data, size));
     }
     static void check(boolean ok) { if (!ok) throw new AssertionError(); }
@@ -47,7 +47,22 @@ public final class TransportCheck implements UdpSender.Transport {
         link.packets.clear();
         probe.send(ByteBuffer.allocate(50), 0, true);
         check(link.packets.isEmpty() && !probe.confirmed(new byte[4], 103));
-        check(probe.confirmed(tx.stop(), 104) && probe.ready() && !probe.probing());
+        check(probe.verify(tx.stop(), 103) && probe.probing() && !probe.ready());
+        check(!probe.startOnKey(false, 104));
+        check(probe.startOnKey(true, 104) && probe.ready() && !probe.probing());
+        probe.idle(1000);
+        check(link.packets.isEmpty());
+        probe.send(ByteBuffer.allocate(10), 123, true, 1000);
+        probe.idle(1099);
+        check(link.packets.size() == 1);
+        probe.idle(1100);
+        ByteBuffer beat = ByteBuffer.wrap(link.packets.get(1));
+        check(beat.getLong() == 11 && beat.getLong() == 22 && beat.getInt() == 1 && beat.getInt() == 1);
+        UdpSender late = new UdpSender(link, 17, 100);
+        late.probeMode();
+        check(late.accept(ready, 700) && late.verify(tx.stop(), 800));
+        check(late.expired(1650) && !late.startOnKey(true, 1650));
+        link.packets.clear();
         check(!probe.stable(30103) && probe.stable(30104));
         check(!probe.confirmed(tx.stop(), 105));
         Peer rx = new Peer();
@@ -89,10 +104,14 @@ public final class TransportCheck implements UdpSender.Transport {
         seal.format(VideoWire.HEVC, 1920, 1080, 3, false);
         rx.wire.format(VideoWire.HEVC, 1920, 1080, 3, false);
         for (int i=0; i<120; i++) {
+            if (i == 60) {
+                seal.format(VideoWire.HEVC, 1920, 1080, 4, true);
+                rx.wire.format(VideoWire.HEVC, 1920, 1080, 4, true);
+            }
             link.packets.clear();
             rx.expected = new byte[25000];
             random.nextBytes(rx.expected);
-            tx.send(seal.seal(ByteBuffer.wrap(rx.expected), pts, i==0 ? 2 : 0), pts, i==0);
+            tx.send(seal.seal(ByteBuffer.wrap(rx.expected), pts, i%60==0 ? 2 : 0), pts, i%60==0);
             link.packets.remove(0);
             Collections.shuffle(link.packets, random);
             for (byte[] p : link.packets) rx.receive(p);

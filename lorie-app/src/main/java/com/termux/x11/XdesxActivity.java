@@ -95,6 +95,15 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private XdesxRuntime runtime;
     private XdesxCast cast;
     private int castDisplay=Display.INVALID_DISPLAY;
+    private CastCursor castCursor;
+    private final Runnable followCastCursor = new Runnable() {
+        public void run() {
+            if (castCursor == null) return;
+            boolean desktop = casting() && !switching && fullWindow == null && !linuxGameCapture;
+            castCursor.follow(castDisplay, desktop ? DesktopInput.view() : null);
+            if (castDisplay > 0) settingsHandler.postDelayed(this, desktop ? 10 : 100);
+        }
+    };
     private Display output(){
         int id=WirelessDisplay.displayId();
         Display wireless=id>0?displays.getDisplay(id):null;
@@ -1373,7 +1382,14 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         setContentView(layout);
         sizePhoneScreen();
         displays = getSystemService(DisplayManager.class);
-        cast=new XdesxCast(this,id->{castDisplay=id;place();});
+        castCursor = new CastCursor(WirelessDisplay.get(this));
+        cast=new XdesxCast(this,id->{
+            if (isDestroyed() || isFinishing() || id != WirelessDisplay.displayId()) return;
+            castDisplay=id;
+            place();
+            settingsHandler.removeCallbacks(followCastCursor);
+            settingsHandler.post(followCastCursor);
+        });
         XdesxApp desktopApp=(XdesxApp)getApplication();
         resumePhoneAfterDenial=!desktopApp.deniedDesktopOutputs.isEmpty();
         desktopApp.desktopController=this;
@@ -1994,6 +2010,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 bitmap=android.graphics.Bitmap.createScaledBitmap(bitmap,sw,sh,true);
                 x=Math.min(sw-1,Math.round(x*k)); y=Math.min(sh-1,Math.round(y*k));
             }
+            if (castCursor != null) castCursor.shape(bitmap, x, y);
             MainActivity.xdesxShape(android.view.PointerIcon.create(bitmap,x,y));
         } catch(IOException | IllegalArgumentException e){Log.w("Xdesx","cursor image",e);}
     }
@@ -2175,21 +2192,14 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     public void onDisplayRemoved(int id) {
         updateDesktopRefresh();
         if (id==external) { if(phoneViewport!=null)phoneViewport.cancelGestures(); padCycle.finish(true); if (pad!=null) pad.cancel(); router.cancelAll(); }
-        if(id==castDisplay){
+        // A cast is another external output. Preserve the viewer task and reattach
+        // its surface using the same lifecycle as a physical display removal.
+        if (id==castDisplay) {
             castDisplay=Display.INVALID_DISPLAY;
-            if(external!=id)return;
-            external=-1;
-            ((XdesxApp)getApplication()).activeDesktopDisplay=Display.INVALID_DISPLAY;
-            if(fullWindow!=null){fullWindow.stop();fullWindow=null;}
-            closeToolbar();
-            MainActivity screen=MainActivity.getInstance("");
-            if(screen!=null && screen.getIntent().getBooleanExtra("xdesx_quiet",false))screen.finishAndRemoveTask();
-            desktopNative=false;
-            MainActivity.xdesxHardwareCursor(false);
-            try{if(injector!=null)injector.routeXdesxdesxtop(-1);}catch(RemoteException e){Log.w("Xdesx","release cast route",e);}
-            if(mouse.hasPointerCapture())mouse.releasePointerCapture();
-            syncDesktopKeys();refreshPhoneControls();place();
-        } else if (external==id && !isFinishing() && !isDestroyed()) {
+            settingsHandler.removeCallbacks(followCastCursor);
+            if (castCursor != null) castCursor.follow(-1, null);
+        }
+        if (external==id && !isFinishing() && !isDestroyed()) {
             if (switching) return; // The transition callback rechecks its captured output.
             releasePhoneKeys(-1);
             if (functionKeys!=null) functionKeys.release();
@@ -2556,6 +2566,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         settingsHandler.removeCallbacks(revertRender);
         settingsHandler.removeCallbacks(dimPhone);
         ((XdesxApp)getApplication()).activeDesktopDisplay=Display.INVALID_DISPLAY;
+        settingsHandler.removeCallbacks(followCastCursor);
+        if (castCursor != null) { castCursor.close(); castCursor = null; }
         if(cast!=null)cast.close();
         controls.close();
         AudioRoute.get(this).detachInjector();

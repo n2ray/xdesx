@@ -31,6 +31,10 @@ final class AvcReceiver {
     private long nextRecovery, nextKeyframeAsk;
     /** xdesx: set when a decoder was (re)attached; cleared by the next IDR. */
     volatile boolean wantKeyframe;
+    private volatile long refreshUntil;
+
+    // A downstream handoff needs a fresh IDR, but the current Mac stream is intact.
+    void requestRefresh() { refreshUntil = System.nanoTime() + 1_000_000_000L; }
     /** HEVC: its access units are assembled here instead (ScreenShareSession sets it before the first packet). */
     volatile HevcPicture hevc;
     /** The last packet's index, to see a packet missing between pictures too (-1: none yet). */
@@ -79,6 +83,7 @@ final class AvcReceiver {
     }
 
     private void keyframeReceived() {
+        refreshUntil = 0;
         if (keySeen) return;
         keySeen=true;
         Log.i("XdesxScreenShare","STREAM first keyframe "+progress());
@@ -204,7 +209,7 @@ final class AvcReceiver {
                 Log.i("XdesxScreenShare", "FIR sent (no picture yet)");
                 nextRecovery = ns + 1000000000L;
             }
-        } else if (wantKeyframe) askKeyframe(ns);
+        } else if (wantKeyframe || ns < refreshUntil) askKeyframe(ns);
         accepted++;
         haveSsrc = true;
         long ts=Integer.toUnsignedLong(h.getInt(4));
