@@ -18,6 +18,28 @@ public final class FrameAssemblyCheck {
         decoderDrop();
         adjacentGaps();
         refreshOnQuietStream();
+        relayRefresh();
+    }
+
+    private static void relayRefresh() throws Exception {
+        AvcReceiver r = new AvcReceiver(new byte[46], new MediaClock());
+        r.haveSsrc = true;
+        r.frames = 1;
+        r.feedback = ignored -> {};
+        r.requestRelayRefresh();
+        long t = System.nanoTime();
+        r.refreshIfIdle(t);
+        for (int i = 1; i < 7; i++) {
+            r.requestRelayRefresh();
+            r.refreshIfIdle(t + i * 100_000_000L);
+        }
+        if (r.firs != 1) throw new AssertionError("downstream FIR burst");
+        r.refreshIfIdle(t + 700_000_000L);
+        if (r.firs != 2) throw new AssertionError("lost last quiet refresh");
+        r.requestRelayRefresh();
+        r.wantKeyframe = true;
+        r.refreshIfIdle(t + 951_000_000L);
+        if (r.firs != 3) throw new AssertionError("real loss incorrectly throttled");
     }
 
     private static void refreshOnQuietStream() throws Exception {

@@ -732,6 +732,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Re
 
     @Override
     public void cursorShape(android.graphics.Bitmap shape, float width, float height, float hotX, float hotY) {
+        moves.barrier();
         ui.post(() -> {
             cursor.setImageBitmap(shape);
             cursorW = width;
@@ -742,14 +743,17 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Re
         });
     }
 
+    private final CursorMoves moves = new CursorMoves((x, y, shown) -> {
+        cursorX = x;
+        cursorY = y;
+        cursor.setVisibility(shown && cursor.getDrawable() != null ? View.VISIBLE : View.GONE);
+        placeCursor();
+    });
+
     @Override
     public void cursorPosition(float x, float y, boolean shown) {
-        ui.post(() -> {
-            cursorX = x;
-            cursorY = y;
-            cursor.setVisibility(shown && cursor.getDrawable() != null ? View.VISIBLE : View.GONE);
-            placeCursor();
-        });
+        Runnable move = moves.update(x, y, shown);
+        if (move != null) ui.post(move);
     }
 
     @Override
@@ -774,6 +778,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Re
 
     @Override
     public void idle() {
+        moves.barrier();
         ui.post(() -> {
             state = State.IDLE;
             videoWidth = videoHeight = 0;

@@ -62,7 +62,9 @@ final class DecodePressure {
             if (motion == 8 || gap >= 4_000_000_000L) attempts = 0;
             previous = now;
             wanted = number;
-            due = now + 100_000_000L;
+            // Short interruptions during sustained motion usually heal without
+            // an expensive IDR. Preserve quick response to a single desktop action.
+            due = now + (motion == 8 ? 180_000_000L : 100_000_000L);
         }
 
         synchronized boolean refresh(long completed, long now) {

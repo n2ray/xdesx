@@ -70,6 +70,8 @@ final class OutputCapture {
     }
 
     private void pump(AudioRecord r, ParcelFileDescriptor pfd) {
+        try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO); }
+        catch (RuntimeException ignored) { }
         // Deliver 5 ms at a time so Opus does not get two packets in a 10 ms burst.
         // Leave the recorder capacity and the PCM writer's maximum block unchanged.
         byte[] buf = new byte[CHUNK / 2];

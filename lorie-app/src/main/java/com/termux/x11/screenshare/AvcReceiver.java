@@ -33,9 +33,18 @@ final class AvcReceiver {
     /** xdesx: set when a decoder was (re)attached; cleared by the next IDR. */
     volatile boolean wantKeyframe;
     private volatile long refreshUntil;
+    private long nextRelayAsk;
+    private volatile boolean relayRefresh;
+
+    // Coalesce downstream tail, pressure and sender recovery requests. The last
+    // request survives the cooldown even if a still Mac sends no new packets.
+    void requestRelayRefresh() {
+        relayRefresh = true;
+        refreshUntil = System.nanoTime() + 1_000_000_000L;
+    }
 
     // A downstream handoff needs a fresh IDR, but the current Mac stream is intact.
-    void requestRefresh() { refreshUntil = System.nanoTime() + 500_000_000L; }
+    void requestRefresh() { relayRefresh = false; refreshUntil = System.nanoTime() + 500_000_000L; }
 
     // The Mac may have stopped sending pictures. Service downstream requests on
     // the media reader even when no new RTP arrives to trigger deliver().
@@ -146,6 +155,7 @@ final class AvcReceiver {
         pending.clear();gapSince=0;
         stream=new SrtpStream(key); reports=new MediaClock.Reports(key);
         feedback=next;parts.clear();stamp=-1;lastIndex=-1;haveSsrc=false;
+        nextRelayAsk = 0; relayRefresh = false;
         nextRecovery=nextKeyframeAsk=0;sps=pps=null;seenTypes=0;wantKeyframe=true;
         refreshUntil = 0;
         hevc = useHevc ? new HevcPicture() : null;
@@ -247,7 +257,11 @@ final class AvcReceiver {
 
     private void askKeyframe(long ns) throws Exception {
         if (feedback==null || ns<nextKeyframeAsk) return;
+        // A missing upstream reference still uses the short loss-recovery interval.
+        if (relayRefresh && !wantKeyframe && ns < nextRelayAsk) return;
+        nextRelayAsk = ns + 700_000_000L;
         // Consume before the send. A concurrent request during I/O must remain armed.
+        relayRefresh = false;
         refreshUntil = 0;
         feedback.request(mediaSsrc);
         firs++;

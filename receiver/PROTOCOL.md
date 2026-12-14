@@ -407,3 +407,28 @@ Opus data type 53 carries the same timestamp as AUDIO_DATA followed by one 5 ms
 48 kHz stereo low-delay Opus frame. It shares the ordered TCP audio path and
 AUDIO_FORMAT describes its PCM output. Type 4 remains supported. Clearing bit 3
 requests PCM fallback. Audio and control still require a trusted network.
+
+### Beta 10 scheduling
+
+The wire format stays unchanged. After UDP activation each offer owns one writer
+for encryption, fragmentation, parity, socket sends and idle pulses. Control and
+audio keep TCP ordering, as do video warm-up and TCP fallback. Closing an offer
+revokes its queue before closing its socket. A failed writer returns to TCP at a
+fresh keyframe. The sender queues up to five pictures plus the in-flight frame,
+spaces starts by at least 15 ms, and supersedes pending pictures at an IDR.
+Overflow or a delta older than 90 ms invalidates the unsent chain. After the
+current write finishes the producer requests a key, retrying at most every 750 ms
+until it arrives. Frame numbers are allocated only on the writer.
+
+The sender reports peak queue depth, peak wait of transmitted pictures in ms,
+and the number discarded before transmission per reporting window. These counts
+are independent of UDP losses and decoded output drops. During confirmed Mac
+passthrough, repeated downstream FIRs share a 700 ms interval. Upstream reference
+loss keeps the 250 ms path. After sustained motion a pending tail waits 180 ms
+instead of 100 ms before requesting a refresh. The receiver combines pending
+pointer moves between visibility or shape changes. For Moonlight, a frame already
+a refresh late can bypass the extra presentation hold on any decoder.
+
+Opus remains 5 ms per packet. Back-to-back reads are paced about 4 ms apart before
+encoding, outside the TCP lock. The phone's capture and send threads and receiver
+playback thread request audio priority when allowed by the system.

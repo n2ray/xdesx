@@ -87,8 +87,9 @@ public class DecodePressureTest {
         }
         assertEquals(4, asks);
         for (int i = 0; i < 8; i++) tail.delta(25 + i, 13_500_000_000L + i * 17_000_000L);
-        assertTrue(tail.refresh(31, 13_750_000_000L));
-        assertTrue(tail.refresh(31, 14_310_000_000L));
+        assertFalse(tail.refresh(31, 13_750_000_000L));
+        assertTrue(tail.refresh(31, 13_800_000_000L));
+        assertTrue(tail.refresh(31, 14_360_000_000L));
         assertFalse(tail.refresh(31, 19_000_000_000L));
         tail.delta(33, 20_000_000_000L);
         assertTrue(tail.refresh(32, 20_101_000_000L));

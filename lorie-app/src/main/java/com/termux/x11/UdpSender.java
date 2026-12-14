@@ -10,7 +10,7 @@ import java.nio.ByteBuffer;
 import java.security.SecureRandom;
 import java.util.Arrays;
 
-/** Per TCP session, serialized by WirelessDisplay.writeLock. See receiver/PROTOCOL.md. */
+/** Control under writeLock. Active video and idle datagrams belong to VideoPump. See receiver/PROTOCOL.md. */
 final class UdpSender {
     static final int CAPABILITY = 8, OPEN = 40, READY = 41, STOP = 42;
     static final int PROBE_CAP = 16, PROBE = 43, PATH_OK = 44, START = 45, STATS = 46, HEALTH = 47;

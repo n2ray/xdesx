@@ -193,6 +193,8 @@ final class Audio extends Thread {
 
     @Override
     public void run() {
+        try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO); }
+        catch (RuntimeException ignored) { }
         try {
             while (!quit) {
                 byte[] b = queue.poll(200, TimeUnit.MILLISECONDS);

@@ -183,6 +183,7 @@ final class WirelessDisplay {
     /** Key frames at most once a second: a browser behind asks with every frame, and IDR frames make it worse. */
     private volatile long lastSyncRequest;
     private volatile UdpSender udp;
+    private VideoPump videoPump; // Owned by writeLock, one per active UDP offer.
     private int udpOffer;
     private boolean udpDisabled, tcpNeedsKey;
     private final UdpSender.Profile moonlightProfile = new UdpSender.Profile();
@@ -1858,8 +1859,12 @@ final class WirelessDisplay {
         if (running && displayId != Display.INVALID_DISPLAY) resizeTo = new int[]{streamWidth, streamHeight};
     }
 
-    // Transport changes and encoded frame writes share writeLock. No concurrent TCP and UDP video.
+    // Revoke the writer before closing its offer. Never wait here for a blocked datagram.
     private void resetUdp() {
+        if (videoPump != null) {
+            videoPump.shutdown();
+            videoPump = null;
+        }
         if (udp != null) udp.close();
         udp = null;
         retry.cancel();
@@ -1992,7 +1997,7 @@ final class WirelessDisplay {
         if (udp != null) fallbackUdp(true);
     }
 
-    // The encoder pump holds writeLock through sealing, fragmentation and any TCP fallback.
+    // The producer orders format, START and queued frames under writeLock.
     private void sendDesktopFrame(byte[] head, ByteBuffer data, long pts, int flags) throws IOException {
         if ((flags & 1) != 0) {
             resetUdp();
@@ -2009,17 +2014,25 @@ final class WirelessDisplay {
     private void logFrameRates(long now) {
         long elapsed = now - rateStartMs;
         if (rateStartMs == 0 || elapsed < 2000 || !advancedVideo()) return;
+        VideoPump.Stats stats = videoPump == null ? null : videoPump.drain();
+        if (stats != null) {
+            udpPictures = stats.sent;
+            sendPeakNs = Math.max(sendPeakNs, stats.sendNs);
+        }
         Log.i(TAG, "sender #" + videoEpoch + (macPass == null ? " desktop" : " Mac direct")
                 + " offered_fps=" + Math.round(submittedPictures * 10000.0 / elapsed) / 10f
                 + " sent_fps=" + Math.round((udpPictures + tcpPictures) * 10000.0 / elapsed) / 10f
                 + " udp_frames=" + udpPictures + " tcp_frames=" + tcpPictures
-                + " send_peak_ms=" + sendPeakNs / 1e6);
+                + " send_peak_ms=" + sendPeakNs / 1e6
+                + (stats == null ? "" : " queue_peak_ms=" + stats.waitNs / 1e6
+                + " queue_max=" + stats.depth + " unsent=" + stats.dropped));
         rateStartMs = now;
         submittedPictures = udpPictures = tcpPictures = 0;
         sendPeakNs = 0;
     }
 
-    // One writer, one sealed payload and one reference chain across either transport.
+    // TCP warm-up keeps the existing order. Once active, no UDP video I/O, FEC
+    // or encryption can hold the audio/cursor lock or stall the Mac reader.
     private void sendPicture(byte[] head, ByteBuffer data, long pts, int flags) throws IOException {
         boolean key = (flags & 2) != 0;
         long now = SystemClock.uptimeMillis();
@@ -2034,28 +2047,31 @@ final class WirelessDisplay {
                     (macPass == null ? " desktop" : " Mac direct") + " epoch=" + videoEpoch
                     + (udp.moonlight() ? " Moonlight RTP/RS" : " Xdesx RTP/XOR"));
         }
-        data = videoPayload(data, pts, flags);
-        int size = data.remaining();
+        checkVideoWriter();
         if (udp != null && !udp.probing()) {
             if (!udp.ready()) return;
-            long start = System.nanoTime();
-            try {
-                udp.send(data, pts, key, now);
-                udpPictures++;
-                sendPeakNs = Math.max(sendPeakNs, System.nanoTime() - startedNs);
-                writeNanos.addAndGet(System.nanoTime() - start);
-                return;
-            } catch (IOException | RuntimeException e) {
-                Log.i(TAG, "UDP write: " + e);
+            if (videoPump == null) {
+                videoPump = new VideoPump(udp, advancedVideo() ? videoWire : null);
+                videoPump.start();
             }
-            fallbackUdp(true);
+            videoPump.offer(data, pts, flags);
+            return;
         }
         if (tcpNeedsKey && !key) return;
+        data = videoPayload(data, pts, flags);
         tcpNeedsKey = false;
-        writeMessage(VIDEO_FRAME, head, data, size);
+        writeMessage(VIDEO_FRAME, head, data, data.remaining());
         if (!webLost) {
             tcpPictures++;
             sendPeakNs = Math.max(sendPeakNs, System.nanoTime() - startedNs);
+        }
+    }
+
+    // Check on incoming pictures as well as on quiet streams (the encoder pump).
+    private void checkVideoWriter() throws IOException {
+        if (videoPump != null && videoPump.failure != null) {
+            Log.i(TAG, "UDP writer failed: " + videoPump.failure);
+            fallbackUdp(true);
         }
     }
 
@@ -2117,6 +2133,14 @@ final class WirelessDisplay {
             }
             synchronized (writeLock) {
                 long now = SystemClock.uptimeMillis();
+                checkVideoWriter();
+                if (videoPump != null) {
+                    if (videoPump.refreshDue(System.nanoTime())) {
+                        receiverBehind = true;
+                        requestVideoKey();
+                    }
+                    if (!rest) writeNanos.addAndGet(videoPump.takeBusy());
+                }
                 logFrameRates(now);
                 if (firstOutputDeadline > 0 && now >= firstOutputDeadline) {
                     Log.w(TAG, "first output timed out, epoch=" + videoEpoch);
@@ -2141,10 +2165,8 @@ final class WirelessDisplay {
                     pass.offered = true;
                     offerUdp();
                 }
-                if (udp != null && udp.ready() && supportsIdleAndDirectUdp()) {
-                    try { udp.idle(now); }
-                    catch (IOException | RuntimeException e) { fallbackUdp(true); }
-                }
+                if (videoPump != null && supportsIdleAndDirectUdp())
+                    videoPump.pulse(System.nanoTime() / 1_000_000L);
             }
             if (!rest && keyFrameWanted && SystemClock.uptimeMillis() - lastSyncRequest >= (udp == null ? 1000 : 150)) {
                 keyFrameWanted = false;
@@ -2261,7 +2283,10 @@ final class WirelessDisplay {
         soundPipe = pfd;
         soundCaptured = true;
         new Thread(() -> {
+            try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO); }
+            catch (RuntimeException ignored) { }
             byte[] buf = new byte[OutputCapture.CHUNK], packet = new byte[256];
+            AudioPacer pacer = new AudioPacer();
             Moonlight.AudioEncoder opus = null;
             boolean opusFailed = false;
             try (DataInputStream in = new DataInputStream(new FileInputStream(pfd.getFileDescriptor()))) {
@@ -2275,6 +2300,8 @@ final class WirelessDisplay {
                     if (compress) {
                         n = Moonlight.PCM_BYTES;
                         in.readFully(buf, 0, n);
+                        // Smooth close-together reads without sleeping under the TCP lock.
+                        pacer.pace();
                     } else {
                         n = in.read(buf);
                         if (n < 0) break;

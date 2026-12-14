@@ -385,7 +385,7 @@ final class Video {
 
         @Override
         public void run() {
-            if (projector) {
+            if (latest || projector) {
                 try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY); }
                 catch (RuntimeException ignored) { /* Some TV firmwares disallow nice changes. */ }
             }
@@ -431,7 +431,7 @@ final class Video {
                         newer = old;
                     }
                     long due = listener.presentation(info.presentationTimeUs);
-                    if (projector && due != 0) {
+                    if ((latest || projector) && due != 0) {
                         long[] stamp = received.get(info.presentationTimeUs);
                         if (stamp != null && System.nanoTime() - stamp[1] >= 16_666_667L)
                             due = 0; // Do not add a sync hold to a picture already one refresh late.
