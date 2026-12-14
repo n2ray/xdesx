@@ -3,6 +3,7 @@ package io.github.n2ray.xdesk.receiver;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
+import android.media.AudioTimestamp;
 import android.util.Log;
 import android.os.Build;
 
@@ -23,7 +24,7 @@ final class Audio extends Thread {
     volatile int underruns = -1, droppedBlocks, writeErrors, bufferMs;
     private boolean monitor = Build.VERSION.SDK_INT >= 24;
 
-    // Query hardware only on the TCP input owner. The audio writer never waits for network I/O.
+    // The active source samples hardware. The audio writer never waits for network I/O.
     static final class BufferPolicy {
         static final int BASE_MS = 32, MAX_MS = 56;
         private int target = BASE_MS, lastCount;
@@ -33,7 +34,7 @@ final class Audio extends Thread {
             if (count > lastCount) {
                 target = Math.min(MAX_MS, target + 8);
                 changed = now;
-            } else if (target > BASE_MS && now - changed >= 30_000_000_000L) {
+            } else if (target > BASE_MS && now - changed >= 8_000_000_000L) {
                 target -= 8;
                 changed = now;
             }
@@ -64,7 +65,7 @@ final class Audio extends Thread {
             if (empty || full) {
                 extra = Math.min(24, extra + 8);
                 changed = now;
-            } else if (extra > 0 && now - changed >= 30_000_000_000L) {
+            } else if (extra > 0 && now - changed >= 8_000_000_000L) {
                 extra -= 8;
                 changed = now;
             }
@@ -148,13 +149,58 @@ final class Audio extends Thread {
     }
 
     volatile int backlogMs;
-    private volatile long anchorNs, updatedNs;
+    final AvSync sync = new AvSync();
+    private final AudioTimestamp hardware = new AudioTimestamp();
+    private long nextHardware, hardwareEnd, hardwareFrame;
+    private MacAudio owner;
 
-    // AUDIO_DATA carries the phone clock at the end of the captured PCM block.
-    long deadline(long ptsUs, long now) {
-        if (now - updatedNs > 250_000_000L || ptsUs <= 0) return 0;
-        long delay = ptsUs * 1000L + anchorNs - now;
-        return delay <= 0 || delay > 250_000_000L ? 0 : now + Math.min(delay, 8_000_000L);
+    boolean stereo48() { return rate == 48000 && frameBytes == 4 && !quit; }
+
+    // Transfer ownership without joining a platform codec from the socket thread.
+    synchronized void attach(MacAudio next) {
+        owner = next;
+        sync.reset();
+    }
+
+    synchronized void direct(MacAudio source, byte[] pcm, long pts, boolean mapped) {
+        if (source == owner) submit(pcm, 0, pcm.length, pts, mapped ? 2 : 1);
+    }
+
+    synchronized void write(byte[] data, int off, int len, long ptsUs) {
+        if (owner == null) submit(data, off, len, ptsUs, 0);
+    }
+
+    // Leave room for normal write granularity and jitter. Correct a surplus
+    // gradually (1–2%), or stretch by 1% at the low watermark after startup.
+    static int adjust(int frames, int backlogMs, int targetMs, boolean playing) {
+        if (!playing || frames < 100) return frames;
+        int excess = backlogMs - targetMs;
+        if (excess >= 10) return frames - frames / (excess >= 24 ? 50 : 100);
+        if (backlogMs < 12 && backlogMs > 0) return frames + frames / 100;
+        return frames;
+    }
+
+    // Signed PCM16 LE, one shared fractional position for every channel.
+    static byte[] resample(byte[] data, int off, int frames, int count, int stride) {
+        byte[] result = new byte[count * stride];
+        if (count == frames) {
+            System.arraycopy(data, off, result, 0, result.length);
+            return result;
+        }
+        int scale = count - 1;
+        for (int i = 0; i < count; i++) {
+            long pos = (long)i * (frames - 1);
+            int k = (int)(pos / scale), fraction = (int)(pos % scale);
+            int left = off + k * stride, right = k + 1 < frames ? left + stride : left;
+            for (int ch = 0; ch < stride; ch += 2) {
+                int a = (data[left + ch] & 255) | data[left + ch + 1] << 8;
+                int b = (data[right + ch] & 255) | data[right + ch + 1] << 8;
+                int value = a + (int)((long)(b - a) * fraction / scale);
+                result[i * stride + ch] = (byte)value;
+                result[i * stride + ch + 1] = (byte)(value >> 8);
+            }
+        }
+        return result;
     }
 
     static long advance(long played, int head, long submitted) {
@@ -168,7 +214,7 @@ final class Audio extends Thread {
         return Math.max(rate * 60 / 1000, bufferFrames + rate / 50);
     }
 
-    void write(byte[] data, int off, int len, long ptsUs) {
+    private void submit(byte[] data, int off, int len, long ptsUs, int mode) {
         if (quit || len < frameBytes) return;
         long now = System.nanoTime();
         sampleBuffer(now);
@@ -178,16 +224,36 @@ final class Audio extends Thread {
         extraMs = guard.update(now, backlog, len / frameBytes, rate, budgetFrames, underruns < 0);
         primeUntilNs = guard.primeUntil;
         emptyEvents = guard.emptyEvents;
-        if (backlog > 0 && backlog + len / frameBytes > budgetFrames + rate * extraMs / 1000) {
+        int frames = len / frameBytes;
+        int target = Math.max(24, Math.min(48, bufferMs - 8)) + extraMs / 2;
+        int count = adjust(frames, backlogMs, target, lastHead > 0);
+        if (backlog > 0 && backlog + count > budgetFrames + rate * extraMs / 1000) {
             droppedBlocks++;
             return;
         }
-        long next = now + (backlog + len / frameBytes) * 1_000_000_000L / rate - ptsUs * 1000L;
-        anchorNs = now - updatedNs > 250_000_000L ? next : anchorNs + (next - anchorNs) / 8;
-        updatedNs = now;
-        byte[] copy = new byte[len - len % frameBytes];
-        System.arraycopy(data, off, copy, 0, copy.length);
-        submitted += copy.length / frameBytes;
+        byte[] copy = resample(data, off, frames, count, frameBytes);
+        submitted += count;
+        long end = now + (backlog + count) * 1_000_000_000L / rate;
+        if (mode == 2) {
+            if (now >= nextHardware) {
+                nextHardware = now + 50_000_000L;
+                try {
+                    if (track.getTimestamp(hardware)) {
+                        hardwareEnd = hardware.nanoTime;
+                        // Unwrap near the current play head, including a slightly older timestamp.
+                        hardwareFrame = lastHead + (int)(hardware.framePosition - lastHead);
+                    }
+                } catch (RuntimeException unavailable) { hardwareEnd = 0; }
+            }
+            if (hardwareEnd != 0 && Math.abs(now - hardwareEnd) < 150_000_000L) {
+                long prediction = hardwareEnd + (submitted - hardwareFrame) * 1_000_000_000L / rate;
+                if (prediction >= now && prediction - now < 250_000_000L) {
+                    end = prediction;
+                    mode = 3;
+                }
+            }
+        }
+        sync.block(mode, ptsUs, end, now, Math.abs(frames - count));
         queue.offer(copy);
     }
 

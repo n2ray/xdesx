@@ -5,7 +5,8 @@ import java.util.Arrays;
 
 public final class MacRelayCheck implements Passthrough {
     private static final byte[] KEY = {0,0,0,1,103,7,0,0,0,1,104,8,0,0,0,1,101,9};
-    private boolean ready, ended;
+    private boolean ready, ended, audio;
+    public boolean directSound() { return audio; }
     private int opens, frames, requests;
     private Runnable request;
 
@@ -23,7 +24,7 @@ public final class MacRelayCheck implements Passthrough {
         return w==1920 && h==1080;
     }
     public boolean frame(byte[] bytes,int n,long pts,boolean key) {
-        check(pts==123 && (frames!=0 || key));
+        check(pts==(audio ? 987 : 123) && (frames!=0 || key));
         frames++;
         return true;
     }
@@ -58,6 +59,10 @@ public final class MacRelayCheck implements Passthrough {
         request.run();
         check(requests==1);
         check(r.forward(KEY,KEY.length,123000,false,1920,1080) && frames==2);
+        audio = true;
+        check(r.forward(KEY, KEY.length, 123000, 987000, false, 1920, 1080) && frames == 3);
+        audio = false;
+        check(r.forward(KEY, KEY.length, 123000, 987000, false, 1920, 1080) && frames == 4);
         byte[] changed = KEY.clone();
         changed[5]++;
         check(!r.forward(changed,changed.length,123000,true,1920,1080) && r.failed(500));

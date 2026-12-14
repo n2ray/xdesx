@@ -152,7 +152,11 @@ final class WirelessDisplay {
     private volatile int receiverPort;
     /** The injector of the display being streamed, and its sound recording (null while the sound stays on the phone). */
     private volatile IInjector injector;
-    private volatile ParcelFileDescriptor soundPipe;
+    private volatile ParcelFileDescriptor soundPipe, formattedSound;
+    private boolean forwardingSound() {
+        MacPass pass = macPass;
+        return pass != null && pass.directSound();
+    }
     private final Object soundLock = new Object();
     private volatile Socket socket;
     private volatile WebSocket webSocket;
@@ -1027,6 +1031,8 @@ final class WirelessDisplay {
 
     private void writeMessage(int type, byte[] head, ByteBuffer data, int size) throws IOException {
         synchronized (writeLock) {
+            // Recheck under the same lock as the first AAC packet, even for an in-flight Opus encode.
+            if ((type == AUDIO_DATA || type == VideoWire.OPUS) && forwardingSound()) return;
             if (webLost) return;
             DataOutputStream o = out;
             if (o == null) throw new IOException("not connected");
@@ -1515,7 +1521,7 @@ final class WirelessDisplay {
                         continue;
                     }
                     if (type == VideoWire.STATUS || type == VideoWire.TIMING || type == VideoWire.DIAGNOSTICS
-                            || type == VideoWire.PLAYBACK || type == VideoWire.PIPELINE) {
+                            || type == VideoWire.PLAYBACK || type == VideoWire.PIPELINE || type == VideoWire.AV_SYNC) {
                         synchronized (writeLock) {
                             if (socket != mine || webLost || !advancedVideo()) continue;
                             ByteBuffer report = ByteBuffer.wrap(b);
@@ -1524,6 +1530,11 @@ final class WirelessDisplay {
                                 Log.i(TAG, "receiver #" + videoEpoch + " input_retries=" + report.getInt()
                                         + " timeouts=" + report.getInt() + " decoder_resets=" + report.getInt()
                                         + " stale_outputs=" + report.getInt() + " auth_rejects=" + report.getInt());
+                            if (type == VideoWire.AV_SYNC && size == 32 && report.getInt() == videoEpoch)
+                                Log.i(TAG, "receiver #" + videoEpoch + " mac_audio_mode=" + report.getInt()
+                                        + " av_samples=" + report.getInt() + " audio_late_ms=" + report.getInt()/1000f
+                                        + " av_abs_ms=" + report.getInt()/1000f + " av_peak_ms=" + report.getInt()/1000f
+                                        + " av_within20=" + report.getInt() + " adjusted_frames=" + report.getInt());
                             if (type == VideoWire.PIPELINE && size == 32 && report.getInt() == videoEpoch)
                                 Log.i(TAG, "receiver #" + videoEpoch + " input_fps=" + report.getInt()/10f
                                         + " rendered_fps=" + report.getInt()/10f + " pending=" + report.getInt()
@@ -2292,7 +2303,11 @@ final class WirelessDisplay {
             try (DataInputStream in = new DataInputStream(new FileInputStream(pfd.getFileDescriptor()))) {
                 // Again after the sound came back from the phone: the receiver starts a new player
                 ByteBuffer format = ByteBuffer.allocate(6).putInt(OutputCapture.RATE).put((byte) 2).put((byte) 1);
-                writeMessage(AUDIO_FORMAT, format.array(), 0, 6);
+                synchronized (writeLock) {
+                    if (soundPipe != pfd) return;
+                    writeMessage(AUDIO_FORMAT, format.array(), 0, 6);
+                    formattedSound = pfd;
+                }
                 while (running && soundPipe == pfd) {
                     boolean compress = !opusFailed && !web && !wired() && advancedVideo()
                             && (receiverOptions & VideoWire.OPUS_CAP) != 0 && Moonlight.AVAILABLE;
@@ -2307,6 +2322,7 @@ final class WirelessDisplay {
                         if (n < 0) break;
                     }
                     if (soundPipe != pfd) break;
+                    if (forwardingSound()) continue; // Drain capture for an immediate route change.
                     byte[] head = ByteBuffer.allocate(8).putLong(System.nanoTime() / 1000).array();
                     if (compress) {
                         try {
@@ -2345,6 +2361,7 @@ final class WirelessDisplay {
     private void stopSound() {
         ParcelFileDescriptor pfd = soundPipe;
         soundPipe = null;
+        formattedSound = null;
         soundCaptured = false;
         if (pfd != null) closeQuietly(pfd);
         ui.post(() -> {
@@ -2474,6 +2491,36 @@ final class WirelessDisplay {
         final int codec;
         volatile boolean confirmed;
         @Override public boolean confirmed() { return confirmed && alive(); }
+
+        private volatile long lastAudioNs;
+        private boolean takesAudio() {
+            ParcelFileDescriptor route = soundPipe;
+            return route != null && route == formattedSound && confirmed() && advancedVideo()
+                    && (receiverOptions & VideoWire.MAC_AUDIO_CAP) != 0;
+        }
+
+        @Override public boolean directSound() {
+            long last = lastAudioNs;
+            return last != 0 && System.nanoTime() - last < 200_000_000L && takesAudio();
+        }
+
+        @Override public boolean audio(byte[] au, long startUs, boolean mapped) {
+            if (au.length == 0 || au.length > VideoWire.MAX_MAC_AU || !takesAudio()) return false;
+            synchronized (writeLock) {
+                if (!takesAudio()) return false;
+                byte[] head = ByteBuffer.allocate(13).putInt(videoEpoch).putLong(startUs)
+                        .put((byte)(mapped ? 1 : 0)).array();
+                try {
+                    writeMessage(VideoWire.MAC_AUDIO, head, ByteBuffer.wrap(au), au.length);
+                    if (!directSound()) Log.i(TAG, "Mac AAC-ELD direct #" + videoEpoch);
+                    lastAudioNs = System.nanoTime();
+                    return true;
+                } catch (IOException e) {
+                    dead = true;
+                    return false;
+                }
+            }
+        }
 
         MacPass(Runnable askKeyframe, int codec) {
             this.codec = codec;

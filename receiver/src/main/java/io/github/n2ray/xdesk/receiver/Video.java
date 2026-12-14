@@ -35,6 +35,7 @@ final class Video {
         void firstFrame(int epoch);
         default void refreshTail(int epoch) {}
         long presentation(long pts);
+        default void rendered(int epoch, long pts, long timeNs) {}
         void timing(int epoch, int elapsedUs, int rendered);
         int activeOffer();
         void stats(int offer, int fpsTenths, int avgUs, int maxUs);
@@ -319,7 +320,10 @@ final class Video {
         if (android.os.Build.VERSION.SDK_INT >= 23) {
             Output current = output;
             try {
-                codec.setOnFrameRenderedListener((c, pts, time) -> current.rendered.incrementAndGet(),
+                codec.setOnFrameRenderedListener((c, pts, time) -> {
+                    current.rendered.incrementAndGet();
+                    listener.rendered(current.epoch, pts, time);
+                },
                         new android.os.Handler(android.os.Looper.getMainLooper()));
             } catch (RuntimeException ignored) { }
         }
@@ -431,7 +435,7 @@ final class Video {
                         newer = old;
                     }
                     long due = listener.presentation(info.presentationTimeUs);
-                    if ((latest || projector) && due != 0) {
+                    if ((latest || projector) && !direct && due != 0) {
                         long[] stamp = received.get(info.presentationTimeUs);
                         if (stamp != null && System.nanoTime() - stamp[1] >= 16_666_667L)
                             due = 0; // Do not add a sync hold to a picture already one refresh late.

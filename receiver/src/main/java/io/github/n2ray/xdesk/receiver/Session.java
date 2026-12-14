@@ -243,11 +243,16 @@ final class Session extends Thread implements Video.Listener {
             outbox.offer(message(VideoWire.STATUS, ByteBuffer.allocate(5).putInt(id).put((byte)(ok ? 1 : 0)).array()));
     }
 
+    @Override public void rendered(int id, long pts, long timeNs) {
+        Audio a = audio;
+        if (!closed && a != null && id == epoch && directVideo) a.sync.rendered(pts, timeNs);
+    }
+
     @Override public long presentation(long pts) {
         Audio a = audio;
         long now = System.nanoTime();
-        if (wire == null || a == null || now - lastInteraction < 250_000_000L) return 0;
-        return a.deadline(pts, now);
+        if (wire == null || a == null) return 0;
+        return a.sync.deadline(pts, now, lastInteraction);
     }
 
     @Override public void timing(int id, int elapsedUs, int rendered) {
@@ -256,6 +261,8 @@ final class Session extends Thread implements Video.Listener {
                 .putInt(metrics.timeouts).putInt(metrics.resets).putInt(metrics.stale).putInt(metrics.authRejects).array()));
         UdpVideo u = udp;
         Audio a = audio;
+        if (directVideo && a != null && a.sync.mode() != 0)
+            outbox.offer(message(VideoWire.AV_SYNC, a.sync.report(id)));
         byte[] name = metrics.decoder.getBytes(StandardCharsets.UTF_8);
         int n = Math.min(96, name.length);
         outbox.offer(message(VideoWire.PLAYBACK, ByteBuffer.allocate(28 + n).putInt(id)
@@ -359,6 +366,9 @@ final class Session extends Thread implements Video.Listener {
         socket.setSoTimeout(LOST_AFTER_MS);
         boolean moon = r.store.moonlight() && Moonlight.AVAILABLE;
         int options = VideoWire.DIRECT_UDP | VideoWire.DESKTOP_CURSOR | VideoWire.EXTENDED_PROBE;
+        MacAudio mac = null;
+        int cursorX = -1, cursorY = -1;
+        options |= VideoWire.MAC_AUDIO_CAP;
         if (moon) options |= VideoWire.MOONLIGHT | VideoWire.OPUS_CAP;
         outbox.offer(message(VideoWire.OPTIONS, new byte[]{(byte) options}));
         Moonlight.AudioDecoder opus = null;
@@ -394,6 +404,7 @@ final class Session extends Thread implements Video.Listener {
                         else if (in.readInt() == offer) stopUdp(video);
                         break;
                     case VIDEO_FORMAT: {
+                        if (mac != null) { mac.close(); mac = null; }
                         stopUdp(video);
                         configured = false;
                         need(len, 8);
@@ -444,12 +455,31 @@ final class Session extends Thread implements Video.Listener {
                         need(len, 6);
                         int rate = in.readInt(), channels = in.readUnsignedByte(), encoding = in.readUnsignedByte();
                         skip(len - 6);
+                        if (mac != null) { mac.close(); mac = null; }
                         if (audio != null) audio.close();
                         if (opus != null) { opus.close(); opus = null; }
                         audio = Audio.create(rate, channels, encoding);
                         break;
                     }
+                    case VideoWire.MAC_AUDIO: {
+                        if (wire == null || !directVideo || (options & VideoWire.MAC_AUDIO_CAP) == 0
+                                || len <= 13 || len > 13 + VideoWire.MAX_MAC_AU) { skip(len); break; }
+                        int id = in.readInt();
+                        long startUs = in.readLong();
+                        int mapped = in.readUnsignedByte();
+                        byte[] au = new byte[len - 13];
+                        in.readFully(au);
+                        if (id != epoch || mapped > 1 || startUs <= 0) break;
+                        if (mac == null && audio != null && audio.stereo48()) mac = new MacAudio(audio);
+                        if (mac == null || !mac.offer(au, startUs, mapped != 0)) {
+                            if (mac != null) { mac.close(); mac = null; }
+                            options &= ~VideoWire.MAC_AUDIO_CAP;
+                            outbox.offer(message(VideoWire.OPTIONS, new byte[]{(byte) options}));
+                        }
+                        break;
+                    }
                     case VideoWire.OPUS: {
+                        if (mac != null) { mac.close(); mac = null; }
                         if ((options & VideoWire.OPUS_CAP) == 0 || len < 9 || len > 1283) { skip(len); break; }
                         long pts = in.readLong();
                         int bytes = len - 8;
@@ -464,6 +494,7 @@ final class Session extends Thread implements Video.Listener {
                         break;
                     }
                     case AUDIO_DATA: {
+                        if (mac != null) { mac.close(); mac = null; }
                         need(len, 8);
                         long audioPts = in.readLong();
                         int n = len - 8;
@@ -493,9 +524,12 @@ final class Session extends Thread implements Video.Listener {
                             skip(len);
                             break;
                         }
-                        lastInteraction = System.nanoTime();
-                        float cx = in.readUnsignedShort() / 65535f, cy = in.readUnsignedShort() / 65535f;
+                        int x = in.readUnsignedShort(), y = in.readUnsignedShort();
+                        float cx = x / 65535f, cy = y / 65535f;
                         boolean shown = in.readUnsignedByte() != 0;
+                        if (shown && (x != cursorX || y != cursorY)) lastInteraction = System.nanoTime();
+                        cursorX = x;
+                        cursorY = y;
                         if (r.isActive(this)) r.ui.cursorPosition(cx, cy, shown);
                         break;
                     }
@@ -594,6 +628,7 @@ final class Session extends Thread implements Video.Listener {
             sender.interrupt();
             stopUdp(video);
             video.release();
+            if (mac != null) mac.close();
             if (opus != null) opus.close();
             if (audio != null) audio.close();
             if (control) files().drop();

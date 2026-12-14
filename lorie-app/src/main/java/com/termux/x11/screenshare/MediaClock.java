@@ -81,6 +81,39 @@ final class MediaClock {
     }
 
     final Mapping audio = new Mapping(), video = new Mapping();
+    interface AudioRelay { boolean send(byte[] au, long startUs, boolean mapped); }
+    volatile AudioRelay relay;
+    private long originNtp, originNs, videoMappedNs;
+
+    // Project both host clocks onto one monotonic phone timeline. Never mix the
+    // local AudioTrack's playout delay into the receiver's timestamps.
+    private synchronized long project(long ntp, long now, boolean picture) {
+        if (ntp == 0) {
+            if (picture) videoMappedNs = 0;
+            return 0;
+        }
+        long ns = originNs + (long)((ntp - originNtp) * (1e9 * 0x1.0p-32));
+        if (originNtp == 0 || Math.abs(ns - now) > 2_000_000_000L) {
+            originNtp = ntp;
+            originNs = ns = now;
+            videoMappedNs = 0;
+        }
+        if (picture) videoMappedNs = now;
+        return videoMappedNs != 0 && now - videoMappedNs < 2_000_000_000L ? ns : 0;
+    }
+
+    long relayVideo(int ssrc, int stamp, long arrivalNs) {
+        long ns = project(video.time(ssrc, stamp, 0), arrivalNs, true);
+        return ns == 0 ? arrivalNs : ns;
+    }
+
+    boolean relayAudio(byte[] au, int ssrc, int stamp, long now) {
+        AudioRelay sink = relay;
+        if (sink == null) return false;
+        long ns = project(audio.time(ssrc, stamp, 48000), now, false);
+        return sink.send(au, (ns == 0 ? now : ns) / 1000, ns != 0);
+    }
+
     private long audioNtp, speakerNs, observedNs;
     volatile long lastVideoWaitMs, lastSubmitAgeMs;
     private boolean pressed;

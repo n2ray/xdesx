@@ -556,7 +556,7 @@ public final class ScreenShareSession {
         if (activeSource == null || (activeSource.hevc != null) != hevc) return;
         MacRelay current = relay;
         if (current != null && !closed && !pictureHidden && !mediaPaused &&
-                current.forward(data, size, ns, (flags & 1) != 0, pictureW(), pictureH()))
+                current.forward(data, size, ns, activeSource.relayTime(ns), (flags & 1) != 0, pictureW(), pictureH()))
             lastFrameMs = android.os.SystemClock.uptimeMillis();
         MediaCodec c = codec;
         if (c == null || (activeSource.hevc != null) != hevc) return;
@@ -886,6 +886,12 @@ public final class ScreenShareSession {
                 if (d.hevc) r.hevc = new HevcPicture();
                 r.feedback = d.feedback;
                 receiver = r;
+                d.clock.relay = (au, pts, mapped) -> {
+                    MacRelay current = relay;
+                    if (direct != d || current == null || closed || pictureHidden || mediaPaused) return false;
+                    Passthrough pass = current.confirmed();
+                    return pass != null && pass.audio(au, pts, mapped);
+                };
                 direct = d;
                 if (mediaPaused) send(current -> current.setMediaPaused(mediaPaused,receiver));
                 if (closed) return;

@@ -296,7 +296,7 @@ public class RtpVideoTest implements RtpVideo.Sink {
         assertEquals(2, output.size());
     }
 
-    @Test public void audioBufferGrowsOnUnderrunsAndDecaysSlowly() {
+    @Test public void audioBufferGrowsOnUnderrunsAndDecaysAfterEightQuietSeconds() {
         Audio.BufferPolicy policy = new Audio.BufferPolicy();
         assertEquals(32, policy.update(0, 0));
         assertEquals(40, policy.update(1, 1));
@@ -304,11 +304,11 @@ public class RtpVideoTest implements RtpVideo.Sink {
         assertEquals(48, policy.update(3, 5));
         assertEquals(56, policy.update(4, 6));
         assertEquals(56, policy.update(5, 8));
-        assertEquals(56, policy.update(30_000_000_004L, 8));
-        assertEquals(48, policy.update(30_000_000_005L, 8));
-        assertEquals(40, policy.update(60_000_000_005L, 8));
-        assertEquals(32, policy.update(90_000_000_005L, 8));
-        assertEquals(32, policy.update(120_000_000_005L, 8));
+        assertEquals(56, policy.update(8_000_000_004L, 8));
+        assertEquals(48, policy.update(8_000_000_005L, 8));
+        assertEquals(40, policy.update(16_000_000_005L, 8));
+        assertEquals(32, policy.update(24_000_000_005L, 8));
+        assertEquals(32, policy.update(32_000_000_005L, 8));
     }
 
     @Test public void legacyTrackDetectsDryPlaybackAndBoundsBursts() {

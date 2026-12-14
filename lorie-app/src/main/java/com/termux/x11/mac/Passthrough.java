@@ -21,6 +21,10 @@ public interface Passthrough {
     /** False: the picture waits for a keyframe (the caller asks the Mac for one). */
     boolean frame(byte[] annexB, int length, long ptsUs, boolean keyframe);
 
+    /** One authenticated Mac AAC-ELD unit, from the audio thread. False keeps local playback. */
+    default boolean audio(byte[] au, long startUs, boolean mapped) { return false; }
+    default boolean directSound() { return false; }
+
     /** The cursor's PNG; sizes and hot spot in fractions of the picture's width. */
     void cursorShape(byte[] png, int offset, int length, float width, float height, float hotX, float hotY);
 

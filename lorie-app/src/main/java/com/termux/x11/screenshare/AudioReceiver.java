@@ -129,7 +129,8 @@ final class AudioReceiver {
                     .setBufferSizeInBytes(Math.max(min, (PRIME_FRAMES + FRAME * 4) * CHANNELS * 2)).build();
             AudioRoute route = AudioRoute.forScreenSharing(context);
             track.setPreferredDevice(route.screenSharingDevice());
-            boolean playing = false;
+            boolean playing = false, forwarding = false;
+            long relayed = 0;
             long quietSince = 0;
             long started = SystemClock.elapsedRealtime();
             boolean said = false;
@@ -188,20 +189,37 @@ final class AudioReceiver {
                             continue;
                         }
                     }
-                    int index = decoder.dequeueInputBuffer(1000);
-                    if (index < 0) break;
-                    byte[] data = gap == 0 ? pending.remove(expected) : SILENCE;
-                    ByteBuffer in = decoder.getInputBuffer(index);
-                    int size = data.length <= in.remaining() ? data.length : 0;
-                    if (size > 0) in.put(data);
                     long sample = Integer.toUnsignedLong(originStamp) + (expected - originIndex) * FRAME;
-                    decoder.queueInputBuffer(index, 0, size, sample * 1000000L / RATE, 0);
+                    byte[] data = gap == 0 ? pending.get(expected) : SILENCE;
+                    if (clock.relayAudio(data, ssrc, (int)sample, System.nanoTime())) {
+                        if (!forwarding) {
+                            if (playing) track.pause();
+                            track.flush();
+                            decoder.flush();
+                            written = quietSince = 0;
+                            playing = false;
+                            forwarding = true;
+                        }
+                        relayed++;
+                    } else {
+                        if (forwarding) {
+                            forwarding = false;
+                            started = SystemClock.elapsedRealtime();
+                        }
+                        int index = decoder.dequeueInputBuffer(1000);
+                        if (index < 0) break;
+                        ByteBuffer in = decoder.getInputBuffer(index);
+                        int size = data.length <= in.remaining() ? data.length : 0;
+                        if (size > 0) in.put(data);
+                        decoder.queueInputBuffer(index, 0, size, sample * 1000000L / RATE, 0);
+                    }
+                    if (gap == 0) pending.remove(expected);
                     if (gap > 0) lost++;
                     else gapSince = 0;
                     frames++;
                     expected++;
                 }
-                for (int i; Thread.currentThread()==worker && (i = decoder.dequeueOutputBuffer(info,0)) >= 0;) {
+                for (int i; !forwarding && Thread.currentThread()==worker && (i = decoder.dequeueOutputBuffer(info,0)) >= 0;) {
                     try {
                         ByteBuffer out = decoder.getOutputBuffer(i);
                         if (info.size > 0) decoded++;
@@ -236,7 +254,7 @@ final class AudioReceiver {
                 }
                 // The Mac sends one format (AAC-ELD/SBR, 48 kHz, stereo). Any other decodes to nothing, which used to
                 // show only as a silent session: say it once, with the numbers, instead of leaving it to be guessed.
-                if (!said && frames > 0 && decoded == 0 && SystemClock.elapsedRealtime() - started > 5000) {
+                if (!forwarding && !said && frames > relayed && decoded == 0 && SystemClock.elapsedRealtime() - started > 5000) {
                     said = true;
                     Log.w(TAG, "AUDIO_UNSUPPORTED au=" + frames + " pcm=0: the Mac's sound is not AAC-ELD 48 kHz stereo");
                     unsupported.run();
@@ -250,7 +268,7 @@ final class AudioReceiver {
                     nextRoute = now + 500;
                 }
                 if (now >= nextReport) {
-                    Log.i(TAG,"au="+frames+" pcmFrames="+written/4+" lost="+lost+" late="+late
+                    Log.i(TAG,"au="+frames+" direct="+forwarding+" direct_au="+relayed+" pcmFrames="+written/4+" lost="+lost+" late="+late
                             +" audioHz="+clock.audio.rateHz()+" videoHz="+clock.video.rateHz()+" videoWaitMs="+clock.lastVideoWaitMs
                             +" rtpToSubmitMs="+clock.lastSubmitAgeMs+" underruns="+track.getUnderrunCount()+" playHead="+Integer.toUnsignedLong(track.getPlaybackHeadPosition()));
                     nextReport = now + 10000;

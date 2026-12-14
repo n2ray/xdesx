@@ -19,6 +19,9 @@ final class AvcReceiver {
     private final MediaClock clock;
     private MediaClock.Reports reports;
     private int mediaSsrc;
+    long relayTime(long firstPacketNs) {
+        return clock.relayVideo(mediaSsrc, (int)stamp, firstPacketNs);
+    }
     volatile boolean suspended;
     final TreeMap<Long,byte[]> parts=new TreeMap<>();
     long firstNs, stamp=-1;

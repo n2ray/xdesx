@@ -74,6 +74,10 @@ final class MacRelay {
     }
 
     boolean forward(byte[] bytes, int size, long ns, boolean key, int w, int h) {
+        return forward(bytes, size, ns, ns, key, w, h);
+    }
+
+    boolean forward(byte[] bytes, int size, long ns, long sourceNs, boolean key, int w, int h) {
         if (closed || failed) return false;
         countSource(ns, key);
         Passthrough p = output;
@@ -95,7 +99,7 @@ final class MacRelay {
             } else if (!Arrays.equals(params, config)) { failed = true; return false; }
         }
         if (closed || p == null || !p.alive()) return false;
-        if (p.frame(bytes, size, ns/1000, key)) return true;
+        if (p.frame(bytes, size, (p.directSound() ? sourceNs : ns) / 1000, key)) return true;
         requestKey();
         return false;
     }

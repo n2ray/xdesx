@@ -16,6 +16,8 @@ public final class VideoWire {
     public static final int OPTIONS = 50, DIRECT_UDP = 1, DESKTOP_CURSOR = 2;
     public static final int MOONLIGHT = 4, OPUS_CAP = 8, MOONLIGHT_PROBE = 52, OPUS = 53;
     public static final int EXTENDED_PROBE = 16, PLAYBACK = 54, PIPELINE = 55;
+    public static final int MAC_AUDIO_CAP = 32, MAC_AUDIO = 56, AV_SYNC = 57;
+    public static final int MAX_MAC_AU = 4096;
     public static final int AVC = 0x68323634, HEVC = 0x68323635;
     public static final int DIRECT = 1, FORMAT_SIZE = 13;
     private final SecretKeySpec key;

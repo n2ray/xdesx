@@ -110,21 +110,23 @@ lost connection.
 - **Codec config:** the phone sends the encoder's codec config (SPS/PPS, VIDEO_FRAME with flag bit 0) after every VIDEO_FORMAT, usually only then. A receiver that resets its decoder feeds the last config again before the next key frame; KEY_FRAME may be answered with a key frame alone.
 - **Density:** the receiver reports its screen's own `densityDpi`, not scaled to the size it asks for. The phone chooses the display's density itself (XDesk: as for a monitor of that width, 1920 wide is 160 dpi).
 - **Video:** H.264 without B-frames; the receiver decodes with low latency and shows each frame as soon as it is
-  decoded, not by its time stamp. It keeps the picture's aspect ratio, black around it. If the decoder cannot keep up,
+  decoded, subject to the bounded audio synchronization below. It keeps the picture's aspect ratio, black around it. If the decoder cannot keep up,
   the receiver may drop frames until the next key frame and send KEY_FRAME.
 - **Size the receiver asks for:** its screen's real size, scaled down to fit the decoder's largest supported size
   (`MediaCodecInfo.VideoCapabilities`) and at most 1920 on the long side, keeping the aspect ratio, rounded to even.
 - **Audio:** 10 ms PCM or 5 ms Opus blocks. The receiver requests 32 ms on supported audio tracks.
-  Samples with new underruns raise the request in 8 ms steps to 56 ms. Each quiet 30 s
+  Samples with new underruns raise the request in 8 ms steps to 56 ms. Each quiet 8 s
   lowers it by one step. Budget 60 ms total or the effective track size plus 20 ms if
   larger, including writes in flight. Device minimums may exceed the requested size.
   A burst that would overflow the budget can temporarily expand it in 8 ms
-  steps up to 24 ms extra, decaying one step after each quiet 30 s. If underrun
+  steps up to 24 ms extra, decaying one step after each quiet 8 s. If underrun
   telemetry is unavailable, an empty track after a gap of at least 15 ms or after
   reaching 20 ms of queued sound can also grow this reserve. Only the writer
   waits up to 10 ms to prime the dry track. Hardware underruns remain unknown.
-  Video presentation waits at most 8 ms for audio and skips this wait during interaction.
-  The Moonlight MS AVC profile also skips the sync hold after a full refresh of decode time.
+  Small queue errors change PCM duration by up to 2% before the hard overflow limit.
+  Ordinary video waits at most 8 ms for audio. Mac direct video with a shared clock can
+  schedule presentation up to 48 ms ahead. During interaction the receiver skips the
+  hold, then restores it gradually after 200 ms without movement.
 - **One phone at a time.** A second phone gets BUSY.
 - **Idle screen:** the receiver's name, its address and port, and how to start from XDesk. While pairing, the
   phone's name and the 4-digit code in large digits. While streaming, only the picture.
@@ -432,3 +434,28 @@ a refresh late can bypass the extra presentation hold on any decoder.
 Opus remains 5 ms per packet. Back-to-back reads are paced about 4 ms apart before
 encoding, outside the TCP lock. The phone's capture and send threads and receiver
 playback thread request audio priority when allowed by the system.
+
+### Mac audio passthrough (beta.12)
+
+OPTIONS bit 5 accepts type 56 MAC_AUDIO after AUDIO_FORMAT and a confirmed direct
+video epoch. A TCP payload contains a u32 epoch, u64 first-sample PTS in µs, a
+byte (1 for a shared sender-report clock, 0 for arrival timing), and one 1–4096
+byte AAC-ELD/SBR access unit (48 kHz stereo, 480 samples, ASC f8 e6 51 34 e0 00).
+This replaces the phone mix during Mac fullscreen playback. Video stays on its
+negotiated transport. Type 56 uses the existing audio channel, without the video
+AEAD wrapper. When both RTCP clocks are available the sender maps the Mac audio
+and picture timestamps to the same phone timeline. With no recent mapping the
+receiver uses arrival timing and excludes these samples from synchronization stats.
+
+A format change or ordinary Opus/PCM ends the direct audio run. The receiver
+clears bit 5 via OPTIONS if decoding fails or falls behind. Older peers keep
+their existing audio path. The sender also resumes the mix if no direct audio
+arrives for 200 ms or the fullscreen session ends.
+
+Type 57 AV_SYNC reports eight big-endian 32-bit values per interval: epoch,
+mode (1 arrival, 2 shared clock using playback head, 3 shared clock using hardware
+timestamp), sample count, signed mean audio lateness in µs, mean absolute error
+in µs, peak absolute error in µs, count within ±20 ms, and adjusted PCM frames.
+The receiver compares estimated audio playout for a picture PTS to its frame-rendered
+timestamp. Zero samples means no observation. Downstream speaker and panel delays
+are outside this measurement.
