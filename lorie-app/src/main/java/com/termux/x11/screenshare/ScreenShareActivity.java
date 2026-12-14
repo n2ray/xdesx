@@ -162,8 +162,12 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
             boolean eligible = pictureSurfaceReady && !isInMultiWindowMode() && !isInPictureInPictureMode()
                     && sleepCover == null && connecting == null && !session.asleep && !ui.hasCallbacks(resizeMode)
                     && (desktopInput == null || !desktopMediaPaused);
-            Passthrough.Provider provider = eligible ? ((com.termux.x11.XdesxApp)getApplication())
-                    .directMac(id, desktopInput != null, "hevc".equals(session.codecName())) : null;
+            com.termux.x11.XdesxApp app = (com.termux.x11.XdesxApp)getApplication();
+            boolean hevc = "hevc".equals(session.codecName());
+            Passthrough.Provider provider = eligible ? app.directMac(id, desktopInput != null, hevc) : null;
+            // An AVC-only target must also be able to trigger the HEVC -> AVC media switch.
+            if (eligible && hevc && provider == null && app.directMac(id, desktopInput != null, false) != null)
+                session.preferCastAvc(ScreenShareActivity.this);
             Passthrough next = session.route(ScreenShareActivity.this, id, provider);
             if (next != forwarding) {
                 forwarding = next;

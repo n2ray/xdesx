@@ -53,7 +53,7 @@ public final class DetachCheck {
         expect(opened.received(), "ok=1");
         expect(opened.received(), "rejected=0");
         expect(opened.received(), "frames=0");   // one packet is not a picture
-        opened.restart(key, null);
+        opened.restart(key, null, false);
         expect(opened.received(), "rtp=0");
         expect(opened.received(), "ok=0");
         expect(opened.received(), "first=-");

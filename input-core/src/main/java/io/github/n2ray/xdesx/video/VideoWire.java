@@ -12,6 +12,7 @@ import javax.crypto.spec.SecretKeySpec;
 /** One direction, one authenticated pairing handshake. Encrypt before RTP fragmentation and FEC. */
 public final class VideoWire {
     public static final int CAP = 32, STATUS = 48, TIMING = 49;
+    public static final int DECODER_STALL = 3, DIAGNOSTICS = 51;
     public static final int OPTIONS = 50, DIRECT_UDP = 1, DESKTOP_CURSOR = 2;
     public static final int AVC = 0x68323634, HEVC = 0x68323635;
     public static final int DIRECT = 1, FORMAT_SIZE = 13;

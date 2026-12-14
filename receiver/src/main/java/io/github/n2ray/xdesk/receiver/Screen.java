@@ -86,17 +86,23 @@ final class Screen {
     private static MediaCodecInfo.VideoCapabilities avc, hevcCaps;
 
     static String lowLatencyDecoder(String mime, int width, int height) {
-        if (android.os.Build.VERSION.SDK_INT < 30) return null;
+        if (android.os.Build.VERSION.SDK_INT < 29) return null;
         try {
             android.media.MediaFormat f = android.media.MediaFormat.createVideoFormat(mime, width, height);
-            f.setFeatureEnabled(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency, true);
+            String hardware60 = null;
+            boolean lowLatency = android.os.Build.VERSION.SDK_INT >= 30;
+            if (lowLatency) f.setFeatureEnabled(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency, true);
             f.setInteger(android.media.MediaFormat.KEY_FRAME_RATE, 60);
             for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
                 if (info.isEncoder() || !info.isHardwareAccelerated()) continue;
                 try {
-                    if (info.getCapabilitiesForType(mime).isFormatSupported(f)) return info.getName();
+                    MediaCodecInfo.CodecCapabilities caps = info.getCapabilitiesForType(mime);
+                    if (lowLatency && caps.isFormatSupported(f)) return info.getName();
+                    if (hardware60 == null && caps.getVideoCapabilities().areSizeAndRateSupported(width, height, 60))
+                        hardware60 = info.getName();
                 } catch (IllegalArgumentException ignored) { }
             }
+            return hardware60;
         } catch (RuntimeException ignored) { }
         return null;
     }

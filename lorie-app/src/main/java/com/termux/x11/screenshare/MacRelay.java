@@ -8,6 +8,7 @@ final class MacRelay {
     final int display;
     final boolean hevc;
     private final long started;
+    private long retryAt;
     private final Passthrough.Provider provider;
     private final Runnable request;
     private volatile Passthrough output;
@@ -19,11 +20,16 @@ final class MacRelay {
         this.display = display;
         this.hevc = hevc;
         this.started = now;
+        retryAt = now + 900;
         this.request = request;
     }
 
     boolean failed(long now) {
         Passthrough p = output;
+        if (p == null && now >= retryAt && now - started <= 4500) {
+            retryAt = now + 900;
+            requestKey();
+        }
         return failed || (p != null && !p.alive()) || (confirmed() == null && now - started > 4500);
     }
 

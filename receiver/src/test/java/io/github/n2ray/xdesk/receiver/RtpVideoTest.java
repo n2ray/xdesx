@@ -21,7 +21,12 @@ public class RtpVideoTest implements RtpVideo.Sink {
     private final RtpVideo video = new RtpVideo(11, 22, this);
     private final List<byte[]> output = new ArrayList<>();
     private int requests;
-    private boolean reject;
+    private boolean reject, resetAllowed;
+    private int resets;
+    public boolean recoverDecoder() {
+        resets++;
+        return resetAllowed;
+    }
     private static final int C = 1152;
     private static final byte[] SMALL = {1, 2, 3};
 
@@ -60,6 +65,17 @@ public class RtpVideoTest implements RtpVideo.Sink {
         video.tick(8_000_000L);
         assertEquals(1, video.losses);
         assertEquals(20_000_000L, video.reorderNs());
+    }
+
+    @Test public void partialPictureGetsFullBudgetEvenAfterCleanRun() {
+        for (int i=0; i<360; i++) send(i, i==0, SMALL, 0);
+        byte[] frame = new byte[3*C];
+        send(360, false, frame, 0);
+        video.packet(packet(360, false, frame, 1, false), 12_000_000L);
+        video.packet(packet(360, false, frame, 0, true), 14_000_000L);
+        assertEquals(361, video.delivered);
+        assertEquals(1, video.recovered);
+        assertEquals(0, video.losses);
     }
 
     @Test public void inOrderDoesNotWaitForParityOrTimer() {
@@ -179,7 +195,7 @@ public class RtpVideoTest implements RtpVideo.Sink {
         return UdpVideo.read(p -> {
             now[0] += 10_000_000;
             int id = (int) (now[0] / 10_000_000) - 1;
-            assertTrue(id < 200);
+            assertTrue(id < 310);
             if (id > recoverAt) throw new SocketTimeoutException();
             reject = id < recoverAt && !incomplete;
             byte[] data = packet(id, true, id < recoverAt && incomplete ? new byte[2*C] : SMALL, 0, false).array();
@@ -199,9 +215,24 @@ public class RtpVideoTest implements RtpVideo.Sink {
         assertEquals(150, video.rejected);
     }
 
+    @Test public void lateKeyAfterLocalResetKeepsUdp() throws Exception {
+        resetAllowed = true;
+        assertEquals(UdpVideo.SILENT, simulate(false, 180));
+        assertEquals(1, resets);
+        assertEquals(1, video.delivered);
+    }
+
+    @Test public void localRecoveryCannotExtendStallForever() throws Exception {
+        resetAllowed = true;
+        assertEquals(UdpVideo.DECODER, simulate(false, 300));
+        assertEquals(1, resets);
+        assertEquals(250, video.rejected);
+    }
+
     @Test public void partialFramesDoNotMaskLossForever() throws Exception {
         assertEquals(UdpVideo.INCOMPLETE, simulate(true, 200));
         assertTrue(video.losses > 0);
+        assertEquals(0, resets);
     }
 
     private static ByteBuffer pulse(int next, int sequence) {

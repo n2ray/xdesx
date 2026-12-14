@@ -34,6 +34,13 @@ public final class MacRelayCheck implements Passthrough {
     public void end() { ended = true; }
 
     private void run() {
+        MacRelay pending = relay();
+        check(!pending.failed(999) && requests == 0);
+        check(!pending.failed(1000) && !pending.failed(1001) && requests == 1);
+        check(!pending.failed(1900) && requests == 2);
+        check(pending.failed(4601) && requests == 2);
+        pending.revoke();
+        requests = 0;
         MacRelay r = relay();
         check(!r.forward(KEY, KEY.length, 123000, false,1920,1080) && opens==0);
         check(r.forward(KEY,KEY.length,123000,true,1920,1080) && opens==1);

@@ -197,6 +197,7 @@ final class WirelessDisplay {
     private boolean advancedVideo() { return !web && videoWire != null; }
 
     private void videoFormat(int codec, int width, int height, boolean direct) throws IOException {
+        decoderStalled = false;
         byte[] format = advancedVideo() ? videoWire.format(codec, width, height, ++videoEpoch, direct)
                 : ByteBuffer.allocate(8).putInt(codec).putShort((short) width).putShort((short) height).array();
         firstOutputDeadline = 0;
@@ -1489,11 +1490,15 @@ final class WirelessDisplay {
                         }
                         continue;
                     }
-                    if (type == VideoWire.STATUS || type == VideoWire.TIMING) {
+                    if (type == VideoWire.STATUS || type == VideoWire.TIMING || type == VideoWire.DIAGNOSTICS) {
                         synchronized (writeLock) {
                             if (socket != mine || webLost || !advancedVideo()) continue;
                             ByteBuffer report = ByteBuffer.wrap(b);
                             if (type == VideoWire.STATUS && size == 5) outputStatus(report.getInt(), report.get() == 1);
+                            if (type == VideoWire.DIAGNOSTICS && size == 24 && report.getInt() == videoEpoch)
+                                Log.i(TAG, "receiver #" + videoEpoch + " input_retries=" + report.getInt()
+                                        + " timeouts=" + report.getInt() + " decoder_resets=" + report.getInt()
+                                        + " stale_outputs=" + report.getInt() + " auth_rejects=" + report.getInt());
                             if (type == VideoWire.TIMING && size == 20 && report.getInt() == videoEpoch) {
                                 int elapsedUs = report.getInt();
                                 Log.i(TAG, "receiver #" + videoEpoch + " assembled_to_output_ms=" + elapsedUs/1000f
@@ -1826,7 +1831,12 @@ final class WirelessDisplay {
         tcpNeedsKey = false;
     }
 
+    // A verified path cannot fix a stuck codec. Retry network failures normally,
+    // but wait for a new format/connection after terminal decoder starvation.
+    private boolean decoderStalled;
+
     private void retryLater() {
+        if (decoderStalled) return;
         if ((receiverCodecs & UdpSender.PROBE_CAP) != 0) retry.failed(SystemClock.uptimeMillis());
         else udpDisabled = true;
     }
@@ -1849,7 +1859,7 @@ final class WirelessDisplay {
 
     private void offerUdp() throws IOException {
         if (macPass != null && !supportsIdleAndDirectUdp()) return;
-        if (web || wired() || webLost || udpDisabled || udp != null ||
+        if (web || wired() || webLost || udpDisabled || decoderStalled || udp != null ||
                 (receiverCodecs & UdpSender.CAPABILITY) == 0) return;
         retry.cancel();
         try {
@@ -1898,6 +1908,11 @@ final class WirelessDisplay {
                 int gaps = b.getInt(), rejected = b.getInt(), skipped = b.getInt();
                 Log.i(TAG, "UDP #" + id + " reason=" + reason + " frames=" + frames + " repaired=" + repaired
                         + " gaps=" + gaps + " decoderRejects=" + rejected + " skipped=" + skipped);
+                if (reason == VideoWire.DECODER_STALL && advancedVideo()) {
+                    decoderStalled = true;
+                    retry.cancel();
+                    Log.w(TAG, "decoder stalled, holding TCP until next video format");
+                }
                 if (rejected >= 2 || gaps >= 3) receiverBehind = true;
             }
             return;
@@ -2091,7 +2106,7 @@ final class WirelessDisplay {
     /** Include surface creation and start in the fallback boundary. Some codecs reject a mode only at start. */
     private StartedEncoder encoder(int w, int h, boolean wired) throws IOException {
         int target = wired ? WIRED_FPS : (!web && Build.VERSION.SDK_INT >= 34 ? receiverFps : 60);
-        if (advancedVideo() && !avcOnly && !wired && (receiverCodecs & CODECS_H265) != 0) {
+        if (advancedVideo() && !displayOnly && !avcOnly && !wired && (receiverCodecs & CODECS_H265) != 0) {
             try {
                 return encoderAt(w, h, target, true);
             } catch (IOException | RuntimeException e) {

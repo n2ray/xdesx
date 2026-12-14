@@ -105,8 +105,8 @@ public final class TransportCheck implements UdpSender.Transport {
         rx.wire.format(VideoWire.HEVC, 1920, 1080, 3, false);
         for (int i=0; i<120; i++) {
             if (i == 60) {
-                seal.format(VideoWire.HEVC, 1920, 1080, 4, true);
-                rx.wire.format(VideoWire.HEVC, 1920, 1080, 4, true);
+                seal.format(VideoWire.AVC, 1920, 1080, 4, true);
+                rx.wire.format(VideoWire.AVC, 1920, 1080, 4, true);
             }
             link.packets.clear();
             rx.expected = new byte[25000];

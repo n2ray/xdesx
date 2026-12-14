@@ -20,6 +20,14 @@ final class Video {
     private static final long INPUT_WAIT_US = 40_000;
     private static final long UDP_WAIT_US = 8_000;
 
+    static final class Metrics {
+        volatile int retries, timeouts, resets, stale, authRejects;
+    }
+    private final Metrics metrics;
+    private DecodePressure pressure;
+    private boolean blocked;
+    private long lastResetNs;
+
     interface Listener {
         void firstFrame(int epoch);
         long presentation(long pts);
@@ -41,12 +49,16 @@ final class Video {
     private byte[] config;
     private boolean configQueued, needKey, broken, plainFormat;
 
-    Video(Surface surface, Listener listener) {
+    Video(Surface surface, Listener listener, Metrics metrics) {
+        this.metrics = metrics;
         this.surface = surface;
         this.listener = listener;
     }
 
     void format(int codecId, int w, int h, int id) {
+        pressure = new DecodePressure();
+        blocked = false;
+        lastResetNs = 0;
         // Reuse a healthy surface decoder at a same-codec source change. Flush old
         // references and timestamps before the new config + independent picture.
         boolean reuse = codec != null && output != null && !output.failed && w == width && h == height &&
@@ -88,6 +100,10 @@ final class Video {
         return frame(pts, flags, data, len, INPUT_WAIT_US);
     }
 
+    boolean requestCatchUp() {
+        return pressure != null && !needKey && pressure.requestKey();
+    }
+
     boolean datagramFrame(long pts, int flags, byte[] data, int len) {
         return frame(pts, flags, data, len, (flags & FLAG_KEY) != 0 ? INPUT_WAIT_US : UDP_WAIT_US) || broken;
     }
@@ -108,6 +124,19 @@ final class Video {
             }
             boolean key = (flags & FLAG_KEY) != 0;
             if (needKey && !key) return true;
+            if (key && !needKey && config != null && pressure.resyncAtKey()) {
+                // A slow but still running decoder never triggers the stall watchdog.
+                // Keep displaying until a safe boundary, then discard its old queue once.
+                output.quit();
+                if (output.isAlive() || output.failed) {
+                    release();
+                    if (!create()) return true;
+                } else {
+                    codec.flush();
+                    startOutput();
+                }
+                metrics.resets++;
+            }
             if (!configQueued) {
                 if (config == null) return true;
                 if (queue(config, config.length, 0, MediaCodec.BUFFER_FLAG_CODEC_CONFIG, waitUs) != QUEUED) return behind();
@@ -124,6 +153,7 @@ final class Video {
                 return frame(pts, flags, data, len, waitUs);
             }
             if (r != QUEUED) return behind();
+            blocked = false;
             needKey = false;
             return false;
         } catch (IllegalStateException e) {
@@ -139,6 +169,20 @@ final class Video {
         needKey = true;
     }
 
+    // Called only on the active UDP input thread, after a real input timeout.
+    boolean recoverDecoder() {
+        long now = System.nanoTime();
+        if (!blocked || broken || config == null || codec == null ||
+                (lastResetNs != 0 && now - lastResetNs < 10_000_000_000L)) return false;
+        lastResetNs = now;
+        blocked = false;
+        metrics.resets++;
+        release();
+        needKey = true;
+        configQueued = false;
+        return true; // Recreate with cached CSD on the next keyframe.
+    }
+
     private boolean behind() {
         needKey = true;
         return true;
@@ -148,7 +192,16 @@ final class Video {
 
     private int queue(byte[] data, int len, long pts, int flags, long waitUs) {
         int i = codec.dequeueInputBuffer(waitUs);
-        if (i < 0) return NO_BUFFER;
+        if (i < 0 && waitUs == UDP_WAIT_US) {
+            // Keep the same reference across short scheduling stalls (32 ms total).
+            metrics.retries++;
+            i = codec.dequeueInputBuffer(24_000);
+        }
+        if (i < 0) {
+            metrics.timeouts++;
+            blocked = true;
+            return NO_BUFFER;
+        }
         ByteBuffer b = codec.getInputBuffer(i);
         if (b == null || b.capacity() < len) {
             codec.queueInputBuffer(i, 0, 0, 0, 0);
@@ -200,7 +253,7 @@ final class Video {
     }
 
     private void startOutput() {
-        output = new Output(codec, listener, epoch);
+        output = new Output(codec, listener, epoch, metrics, pressure);
         if (android.os.Build.VERSION.SDK_INT >= 23) {
             Output current = output;
             try {
@@ -242,8 +295,13 @@ final class Video {
         private final ConcurrentHashMap<Long, long[]> received = new ConcurrentHashMap<>();
         volatile boolean quit, failed;
 
-        Output(MediaCodec codec, Listener listener, int id) {
+        private final Metrics metrics;
+
+        private final DecodePressure pressure;
+        Output(MediaCodec codec, Listener listener, int id, Metrics metrics, DecodePressure pressure) {
             super("video-out");
+            this.pressure = pressure;
+            this.metrics = metrics;
             epoch = id;
             this.codec = codec;
             this.listener = listener;
@@ -274,13 +332,14 @@ final class Video {
                     // Never discard an encoded reference, the first picture, or the last still.
                     for (int drain = 0; shown && drain < 4; drain++) {
                         long[] stamp = received.get(info.presentationTimeUs);
-                        if (stamp == null || System.nanoTime() - stamp[0] < 40_000_000L) break;
+                        if (stamp == null || System.nanoTime() - stamp[0] < 33_333_333L) break;
                         int next = codec.dequeueOutputBuffer(newer, 0);
                         if (next < 0) break;
                         if ((newer.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
                             codec.releaseOutputBuffer(next, false);
                             break;
                         }
+                        metrics.stale++;
                         received.remove(info.presentationTimeUs);
                         codec.releaseOutputBuffer(i, false);
                         i = next;
@@ -306,6 +365,7 @@ final class Video {
                     }
                     if (t != null) {
                         long d = now - t[1];
+                        pressure.output(d);
                         total += now - t[0];
                         sum += d;
                         max = Math.max(max, d);

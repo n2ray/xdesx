@@ -197,7 +197,7 @@ final class DirectSession implements Closeable {
         try {
             synchronized(receiver) {
                 sendMediaConfiguration(key);
-                receiver.restart(key,feedback);
+                receiver.restart(key,feedback,hevc);
             }
             requestFullUpdate();
         } finally {Arrays.fill(key,(byte)0);}

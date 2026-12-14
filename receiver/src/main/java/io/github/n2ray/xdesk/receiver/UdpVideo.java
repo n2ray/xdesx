@@ -97,6 +97,7 @@ final class UdpVideo extends Thread {
         DatagramPacket packet = new DatagramPacket(bytes, bytes.length);
         ByteBuffer data = ByteBuffer.wrap(bytes);
         long progress = clock.now(), packetTime = progress, sample = progress, refresh = progress;
+        boolean attempted = false, recovering = false;
         int delivered = 0, repaired = 0, gaps = 0, rejected = 0, skipped = 0, lastReject = 0;
         while (true) {
             int before = frames.delivered, fragments = frames.fragments;
@@ -116,6 +117,18 @@ final class UdpVideo extends Thread {
             if (before != frames.delivered) {
                 progress = now;
                 lastReject = frames.rejected;
+                attempted = recovering = false;
+            }
+            // A busy codec can be reset on its input owner while UDP remains verified.
+            // Give the replacement one extra second to accept a fresh independent picture.
+            if (!attempted && frames.rejected != lastReject && now - packetTime < STALL_NS
+                    && now - progress >= 750_000_000L) {
+                attempted = true;
+                recovering = frames.recoverDecoder();
+                if (recovering) {
+                    frames.refresh();
+                    refresh = now;
+                }
             }
             if (now - progress >= 200_000_000L && now - refresh >= 150_000_000L) {
                 frames.refresh();
@@ -123,7 +136,7 @@ final class UdpVideo extends Thread {
             }
             int reason = SAMPLE;
             if (now - packetTime >= STALL_NS && now - progress >= STALL_NS) reason = SILENT;
-            else if (now - progress >= 3 * STALL_NS) reason = frames.rejected != lastReject ? DECODER : INCOMPLETE;
+            else if (now - progress >= (recovering ? 5 : 3) * STALL_NS) reason = frames.rejected != lastReject ? DECODER : INCOMPLETE;
             if (feedback != null && (reason != SAMPLE || now - sample >= 2_000_000_000L)) {
                 feedback.report(reason, frames.delivered - delivered, frames.recovered - repaired,
                         frames.losses - gaps, frames.rejected - rejected, frames.skipped - skipped);

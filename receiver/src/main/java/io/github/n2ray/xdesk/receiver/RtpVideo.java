@@ -15,6 +15,7 @@ final class RtpVideo {
     interface Sink {
         boolean frame(long pts, int flags, byte[] bytes, int size);
         void requestKey();
+        default boolean recoverDecoder() { return false; }
     }
 
     private final long tokenA, tokenB;
@@ -34,6 +35,7 @@ final class RtpVideo {
     }
     private boolean needKey = true;
     int delivered, recovered, losses, rejected, skipped, fragments;
+    boolean recoverDecoder() { return needKey && sink.recoverDecoder(); }
     void refresh() { sink.requestKey(); }
 
     RtpVideo(long a, long b, Sink sink) {
@@ -126,7 +128,10 @@ final class RtpVideo {
             // Do not wait for missing references when a fresh independent frame is ready.
             boolean skip = false;
             for (Slot later : slots) {
-                if (later.used && (now - later.start >= waitNs ||
+                // A JIT/scheduler pause in the middle of a large access unit is
+                // not a missing frame. Keep the full budget for partial frames.
+                long deadline = later == s ? 20_000_000L : waitNs;
+                if (later.used && (now - later.start >= deadline ||
                         (later.flags == KEY && later.received == later.count))) skip = true;
             }
             if (!skip) return;

@@ -34,7 +34,7 @@ final class AvcReceiver {
     private volatile long refreshUntil;
 
     // A downstream handoff needs a fresh IDR, but the current Mac stream is intact.
-    void requestRefresh() { refreshUntil = System.nanoTime() + 1_000_000_000L; }
+    void requestRefresh() { refreshUntil = System.nanoTime() + 500_000_000L; }
     /** HEVC: its access units are assembled here instead (ScreenShareSession sets it before the first packet). */
     volatile HevcPicture hevc;
     /** The last packet's index, to see a packet missing between pictures too (-1: none yet). */
@@ -132,7 +132,7 @@ final class AvcReceiver {
         stream = new SrtpStream(seed);
         sentAtNs = System.nanoTime();
     }
-    synchronized void restart(byte[] key,KeyframeFeedback next)throws Exception {
+    synchronized void restart(byte[] key,KeyframeFeedback next, boolean useHevc)throws Exception {
         epoch++; wirePackets=0; verifiedPackets=0; keySeen=false;
         bytes=0; firstPacketNs=0; rejected=0; epochFrames=0; sentAtNs=System.nanoTime();
         Log.i("XdesxScreenShare","STREAM start epoch="+epoch);
@@ -140,7 +140,8 @@ final class AvcReceiver {
         stream=new SrtpStream(key); reports=new MediaClock.Reports(key);
         feedback=next;parts.clear();stamp=-1;lastIndex=-1;haveSsrc=false;
         nextRecovery=nextKeyframeAsk=0;sps=pps=null;seenTypes=0;wantKeyframe=true;
-        if(hevc!=null)hevc=new HevcPicture();
+        refreshUntil = 0;
+        hevc = useHevc ? new HevcPicture() : null;
     }
     synchronized void hide() {
         suspended = true;

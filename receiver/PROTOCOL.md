@@ -262,7 +262,8 @@ after 950 ms and verified probes without a keyframe after another 850 ms. Failed
 30 seconds of active UDP or on a new connection. A legacy OPEN retains the original handshake.
 
 Ask for an IDR after 200 ms without decoder input. Stop after 500 ms without fresh fragments
-or accepted video, or after 1500 ms of continuous fragments without an accepted frame.
+or accepted video, or after 1500 ms of continuous fragments without an accepted frame
+(2500 ms when recovering a blocked decoder).
 Only after PROBE, the receiver sends the following TCP reports, including in display-only mode.
 
 - 46 STATS: u32 active offer ID (0 for TCP), u32 decoder output fps in tenths, u32 mean
@@ -301,8 +302,20 @@ of eight data fragments (or fewer at the end). XOR the group bytewise, zero-padd
 last short fragment. Send repair promptly, accounting for it in the bitrate budget.
 A complete frame never waits for parity. The five-slot window uses an 8–20 ms gap budget.
 A separate socket reader feeds a bounded queue. After 60 clean frames the budget shrinks
-by 2 ms, and a missing frame restores 20 ms. After unrepaired loss or decoder rejection,
-skip dependent frames and request a key frame at most once per 150 ms. No retransmission in v1.
+by 2 ms. A partial picture keeps the full 20 ms budget until a newer frame arrives,
+and a missing frame restores 20 ms. After unrepaired loss or decoder rejection,
+skip dependent frames and request a key frame at most once per 150 ms (500 ms for Mac direct).
+A UDP delta frame can wait 8 ms plus one 24 ms retry for a codec input buffer. With
+ongoing fragments and a real input timeout, the receiver may reset its decoder once
+after 750 ms without progress, retaining the configuration. Recovery extends the
+1.5 s deadline to 2.5 s. Silence still times out after 500 ms. A terminal HEALTH
+reason 3 suppresses new UDP probes until a new video format or connection.
+After 24 consecutive outputs above 100 ms the receiver asks for an independent picture.
+If latency has not fallen below 65 ms by that picture, it flushes once per format
+and reapplies the cached configuration before queuing the picture.
+DIAGNOSTICS (51) accompanies TIMING. Six big-endian u32 values carry the format ID,
+then connection totals for input retries, input timeouts, decoder resets, skipped
+decoded outputs and authentication failures. No retransmission in v1.
 The cookie separates sessions. It does not provide encryption or integrity against an observer.
 Use on trusted networks only.
 

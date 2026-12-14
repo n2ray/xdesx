@@ -234,6 +234,7 @@ final class Session extends Thread implements Video.Listener {
     private volatile int epoch;
     private volatile boolean directVideo, canFallback;
     private volatile Audio audio;
+    private final Video.Metrics metrics = new Video.Metrics();
     private volatile long lastInteraction;
 
     private void status(int id, boolean ok) {
@@ -250,6 +251,8 @@ final class Session extends Thread implements Video.Listener {
 
     @Override public void timing(int id, int elapsedUs, int rendered) {
         if (wire == null || id != epoch || closed) return;
+        outbox.offer(message(VideoWire.DIAGNOSTICS, ByteBuffer.allocate(24).putInt(id).putInt(metrics.retries)
+                .putInt(metrics.timeouts).putInt(metrics.resets).putInt(metrics.stale).putInt(metrics.authRejects).array()));
         UdpVideo u = udp;
         Audio a = audio;
         outbox.offer(message(VideoWire.TIMING, ByteBuffer.allocate(20).putInt(id).putInt(elapsedUs)
@@ -260,11 +263,13 @@ final class Session extends Thread implements Video.Listener {
         long assembled = System.nanoTime();
         if (wire != null) {
             bytes = wire.open(bytes, size, pts, flags);
-            if (bytes == null) return true;
+            if (bytes == null) { metrics.authRejects++; return true; }
             size = bytes.length;
         }
         video.assembledNs = assembled;
-        return datagram ? video.datagramFrame(pts, flags, bytes, size) : video.frame(pts, flags, bytes, size);
+        boolean missing = datagram ? video.datagramFrame(pts, flags, bytes, size) : video.frame(pts, flags, bytes, size);
+        if (!missing && video.requestCatchUp()) requestKeyFrame(0);
+        return missing;
     }
 
     private int offer;
@@ -316,7 +321,10 @@ final class Session extends Thread implements Video.Listener {
                     return receive(video, pts, flags, bytes, size, true);
                 }
                 public void requestKey() {
-                    requestKeyFrame(150);
+                    requestKeyFrame(directVideo ? 500 : 150);
+                }
+                public boolean recoverDecoder() {
+                    return video.recoverDecoder();
                 }
             }, fallback, probe ? feedback(id) : null);
         } catch (IOException | RuntimeException e) {
@@ -338,7 +346,7 @@ final class Session extends Thread implements Video.Listener {
         outbox.offer(message(VideoWire.OPTIONS, new byte[]{VideoWire.DIRECT_UDP | VideoWire.DESKTOP_CURSOR}));
         Thread sender = new Thread(this::sendLoop, "sender");
         sender.start();
-        Video video = new Video(r.surface(), this);
+        Video video = new Video(r.surface(), this, metrics);
         boolean udpAllowed = false, configured = false;
         byte[] buf = new byte[1 << 18], abuf = new byte[1 << 14];
         try {

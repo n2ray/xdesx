@@ -176,16 +176,17 @@ public final class ScreenShareSession {
 
     /** Connects; the password is cleared once the authentication used it. */
     public static synchronized ScreenShareSession start(Context c, ScreenShareStore.Host h, char[] password,
-                                                        ScreenShareSizing z, Listener l) {
+                                                        ScreenShareSizing z, Listener l, boolean projecting) {
         if (active.containsKey(h.id)) { Arrays.fill(password,(char)0); return active.get(h.id); }
         ScreenShareSession s = new ScreenShareSession(c, h, z, l);
         // Chosen before the connection and any attach: the decoder made for a screen is of this codec
         String test = testCodec;
         s.test = test;
-        String hevcDecoder = "avc".equals(test) ? null : hardware("video/hevc", s.width, s.height);
+        boolean castAvc = projecting && test == null && !h.measure && hardware("video/avc", s.width, s.height) != null;
+        String hevcDecoder = castAvc || "avc".equals(test) ? null : hardware("video/hevc", s.width, s.height);
         s.hevc = hevcDecoder != null;
         if (s.hevc) s.retryPassword = password.clone();
-        Log.i(TAG, "CODEC " + (s.hevc ? "hevc " + hevcDecoder : "avc (no hardware HEVC decoder for "
+        Log.i(TAG, "CODEC " + (s.hevc ? "hevc " + hevcDecoder : castAvc ? "avc (wireless display)" : "avc (no hardware HEVC decoder for "
             + s.width + "x" + s.height + (test != null ? ", test " + test : "") + ")"));
         active.put(h.id,s);
         Thread t = new Thread(() -> s.run(password), "screen-sharing");
@@ -232,6 +233,7 @@ public final class ScreenShareSession {
         int generation=++modeGeneration;
         send(d->{
             if(modeGeneration!=generation)return;
+            d.hevc = hevc;
             d.resizeDisplay(next);
             // The Mac replaces its virtual display asynchronously. Give its media endpoints
             // time to restart before offering the new keys, without blocking keyboard input.
@@ -255,11 +257,27 @@ public final class ScreenShareSession {
         if (p != null) new Thread(p::end, "mac-return-desktop").start();
     }
 
+    synchronized boolean preferCastAvc(PictureListener owner) {
+        // A Mac connected before casting can renegotiate on its authenticated
+        // control socket. Only the next media epoch may feed the new decoder.
+        if (shown == owner && !closed && hevc && !hevcFailed && test == null && !host.measure &&
+                pictureSeen && direct != null && receiver != null && !pictureHidden && !mediaPaused &&
+                hardware("video/avc", width, height) != null) {
+            hevc = false;
+            clearRetryPassword();
+            Log.i(TAG, "CODEC avc (moving to wireless fullscreen)");
+            changeMode(sizing);
+            return true;
+        }
+        return false;
+    }
+
     // Main thread. Only the current viewer on the actual wireless display may take it over.
     synchronized Passthrough route(PictureListener owner, int display, Passthrough.Provider provider) {
         if (shown != owner || closed) return null;
         long now = android.os.SystemClock.uptimeMillis();
         if (provider == null) failedVisit = false;
+        if (provider != null && preferCastAvc(owner)) return null;
         MacRelay current = relay;
         if (current != null) {
             Passthrough p = current.confirmed();
@@ -285,9 +303,10 @@ public final class ScreenShareSession {
             AvcReceiver source = receiver;
             if (source == null) return null;
             relay = new MacRelay(provider, display, hevc, now, () -> {
-                if (source != receiver || pictureHidden) return;
+                MacRelay ownerRelay = relay;
+                if (ownerRelay == null || source != receiver || pictureHidden) return;
                 source.requestRefresh();
-                send(d -> { if (source == receiver && relay != null) d.requestFullUpdate(); });
+                send(d -> { if (source == receiver && relay == ownerRelay) d.requestFullUpdate(); });
             });
             relay.requestKey();
         }
@@ -527,12 +546,14 @@ public final class ScreenShareSession {
 
     /** One access unit from the Mac: to the decoder if a screen shows the picture and it has had its IDR. */
     private void frame(byte[] data, int size, long ns, int flags, long dueNs) {
+        AvcReceiver activeSource = receiver;
+        if (activeSource == null || (activeSource.hevc != null) != hevc) return;
         MacRelay current = relay;
         if (current != null && !closed && !pictureHidden && !mediaPaused &&
                 current.forward(data, size, ns, (flags & 1) != 0, pictureW(), pictureH()))
             lastFrameMs = android.os.SystemClock.uptimeMillis();
         MediaCodec c = codec;
-        if (c == null) return;
+        if (c == null || (activeSource.hevc != null) != hevc) return;
         AvcReceiver r = receiver;
         if (r != null && r.wantKeyframe && (flags & 1) == 0) return;
         DirectSession d = direct;

@@ -21,6 +21,11 @@ public final class FrameAssemblyCheck {
 
     private static void avc() throws Exception {
         AvcReceiver receiver = new AvcReceiver(new byte[46], new MediaClock());
+        receiver.hevc = new HevcPicture();
+        receiver.parts.put(99L, new byte[]{32,1,1});
+        receiver.restart(new byte[46], null, false);
+        if (receiver.hevc != null || !receiver.parts.isEmpty() || !receiver.wantKeyframe)
+            throw new AssertionError("HEVC state leaked across AVC restart");
         byte[][] expected = {
             {0,0,0,1,103,11,0,0,0,1,104,22,0,0,0,1,101,7,8,9},
             {0,0,0,1,65,4}
