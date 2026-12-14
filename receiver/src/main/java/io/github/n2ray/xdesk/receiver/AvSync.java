@@ -31,10 +31,11 @@ final class AvSync {
         resetFeedback();
     }
 
-    // 0: ordinary phone audio, 1: Mac arrival clock, 2: common SR, 3: SR + hardware timestamp.
+    // 0: ordinary phone audio, 1: Mac arrival, 2/3: Mac SR, 4/5: Linux
+    // monotonic display clock. Odd mapped modes use the track timestamp.
     synchronized void block(int source, long ptsUs, long endNs, long now, int changed) {
         long next = endNs - ptsUs * 1000;
-        if (updated == 0 || (mode >= 2) != (source >= 2) || now - updated > STALE
+        if (updated == 0 || mode / 2 != source / 2 || now - updated > STALE
                 || Math.abs(next - anchor) > 100_000_000L) {
             anchor = next;
             since = now;
@@ -52,7 +53,14 @@ final class AvSync {
         // The separate Mac cursor is posted immediately. Its motion must not
         // invalidate the movie clock or force every video frame to present early.
         if (mode >= 2) {
-            long hold = Math.min(delay + correction, limit);
+            long ceiling = limit;
+            // Keep Linux drags responsive. Ramp back to the movie clock after
+            // motion instead of freezing a frame on the first quiet callback.
+            if (mode >= 4 && interaction != 0) {
+                long idle = Math.max(0, now - interaction - 80_000_000L);
+                ceiling = Math.min(limit, 16_000_000L + idle / 3);
+            }
+            long hold = Math.min(delay + correction, ceiling);
             return hold <= 0 ? 0 : now + hold;
         }
         long limit = 8_000_000L;

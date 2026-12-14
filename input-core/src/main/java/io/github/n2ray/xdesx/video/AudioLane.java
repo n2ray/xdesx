@@ -9,7 +9,7 @@ import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.security.SecureRandom;
 
-/** A single direct AAC run. A shared sequence orders TCP startup/fallback and authenticated UDP. */
+/** A single direct audio run. A shared sequence orders TCP startup/fallback and authenticated UDP. */
 public final class AudioLane {
     private static final int MTU = 1200, OVERHEAD = 24, UNIT_HEADER = 11;
     public static final int HEADER = 25, FEEDBACK = 26;
@@ -31,7 +31,9 @@ public final class AudioLane {
         private volatile long ack;
         private volatile boolean closed;
         private volatile DatagramSocket udp;
-        private boolean fallback;
+        private volatile boolean fallback;
+        private long retryAt, backoff = 500_000_000L;
+        public volatile int failures, resumes;
         private long probed, lastPts;
         private boolean lastMapped;
         private byte[] last;
@@ -78,14 +80,27 @@ public final class AudioLane {
             if (s != null) s.close();
         }
 
-        // Sole writer is the Mac audio consumer. Return the TCP header when UDP is not usable.
+        private void retry(long now) {
+            failures++;
+            fallback = true;
+            retryAt = now + backoff;
+            backoff = Math.min(4_000_000_000L, backoff * 2);
+            DatagramSocket old = udp;
+            udp = null;
+            if (old != null) old.close();
+        }
+
+        // Sole writer is the audio consumer. Return the TCP header when UDP is not usable.
         public byte[] send(byte[] au, long pts, boolean mapped) {
             int number = ++seq;
             int destination = port;
-            if (!closed && !fallback && destination != 0) {
+            long now = clock.now();
+            if (!closed && destination != 0 && (!fallback || now >= retryAt)) {
                 try {
-                    long now = clock.now();
-                    boolean probe = udp == null || now - previousSend >= TIMEOUT / 2;
+                    // A retry starts a new probe, not a new codec or sequence.
+                    // Keep the run key and monotonic encryption counter.
+                    if (fallback) retryAt = 0;
+                    boolean probe = udp == null || (now - previousSend >= TIMEOUT / 2 && ack != 0);
                     previousSend = now;
                     if (udp == null) {
                         udp = new DatagramSocket(new InetSocketAddress(control.getLocalAddress(), 0));
@@ -104,8 +119,7 @@ public final class AudioLane {
                     }
                     long proof = ack;
                     if (now - (proof == 0 ? probed : proof) > TIMEOUT) {
-                        fallback = true;
-                        udp.close();
+                        retry(now);
                     } else if (proof != 0 && au.length + UNIT_HEADER + 4 + OVERHEAD <= MTU) {
                         ByteBuffer b = ByteBuffer.allocate(MTU - OVERHEAD).putInt(number);
                         unit(b, au, pts, mapped);
@@ -115,12 +129,16 @@ public final class AudioLane {
                         last = au;
                         lastPts = pts;
                         lastMapped = mapped;
+                        if (fallback) {
+                            fallback = false;
+                            resumes++;
+                        }
+                        if (now - probed >= 5_000_000_000L) backoff = 500_000_000L;
                         sent++;
                         return null;
                     }
                 } catch (IOException | RuntimeException unavailable) {
-                    fallback = true;
-                    if (udp != null) udp.close();
+                    retry(now);
                 }
             }
             // Repeat the last TCP unit in the first UDP packet too, since the sockets
@@ -206,7 +224,7 @@ public final class AudioLane {
                 }
             }
             if (!tcp(number, au, pts, mapped)) return false;
-            if (++count % 6 == 0) feedback(number);
+            if (++count % 4 == 0) feedback(number);
             return true;
         }
 

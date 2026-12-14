@@ -35,6 +35,7 @@ final class Video {
         void firstFrame(int epoch);
         default void refreshTail(int epoch) {}
         long presentation(long pts);
+        default boolean clockedAudio() { return false; }
         default void rendered(int epoch, long pts, long timeNs) {}
         void timing(int epoch, int elapsedUs, int rendered);
         int activeOffer();
@@ -417,7 +418,11 @@ final class Video {
                     // Never discard an encoded reference, the first picture, or the last still.
                     // Adapted from Moonlight Android MediaCodecDecoderRenderer's
                     // lowest latency mode. Bound draining so a busy codec still presents.
+                    boolean clocked = listener.clockedAudio();
                     for (int drain = 0; shown && drain < (latest ? 8 : 4); drain++) {
+                        // A decoded frame still ahead of the sound clock is not stale.
+                        // Hand it to Surface immediately with its due time, never sleep here.
+                        if (clocked && listener.presentation(info.presentationTimeUs) > System.nanoTime()) break;
                         long[] stamp = received.get(info.presentationTimeUs);
                         if (!latest && (stamp == null || System.nanoTime() - stamp[0] < 33_333_333L)) break;
                         int next = codec.dequeueOutputBuffer(newer, 0);
@@ -435,7 +440,7 @@ final class Video {
                         newer = old;
                     }
                     long due = listener.presentation(info.presentationTimeUs);
-                    if ((latest || projector) && !direct && due != 0) {
+                    if ((latest || projector) && !direct && !clocked && due != 0) {
                         long[] stamp = received.get(info.presentationTimeUs);
                         if (stamp != null && System.nanoTime() - stamp[1] >= 16_666_667L)
                             due = 0; // Do not add a sync hold to a picture already one refresh late.

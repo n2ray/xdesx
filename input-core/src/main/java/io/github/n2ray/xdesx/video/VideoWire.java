@@ -19,6 +19,7 @@ public final class VideoWire {
     public static final int MAC_AUDIO_CAP = 32, MAC_AUDIO = 56, AV_SYNC = 57;
     public static final int AUDIO_UDP_CAP = 64, CURSOR_TIME_CAP = 128;
     public static final int AUDIO_START = 58, AUDIO_FEEDBACK = 59, CURSOR_TIME = 60, CURSOR_ACK = 61;
+    public static final int LINUX_AUDIO = 62, LINUX_OPUS_CAP = 1; // second OPTIONS byte
     public static final int MAX_MAC_AU = 4096;
     public static final int AVC = 0x68323634, HEVC = 0x68323635;
     public static final int DIRECT = 1, FORMAT_SIZE = 13;

@@ -247,7 +247,12 @@ final class Session extends Thread implements Video.Listener {
 
     @Override public void rendered(int id, long pts, long timeNs) {
         Audio a = audio;
-        if (!closed && a != null && id == epoch && directVideo) a.sync.rendered(pts, timeNs);
+        if (!closed && a != null && id == epoch && a.sync.mode() >= 2) a.sync.rendered(pts, timeNs);
+    }
+
+    @Override public boolean clockedAudio() {
+        Audio a = audio;
+        return a != null && a.sync.mode() >= 2;
     }
 
     @Override public long presentation(long pts) {
@@ -263,7 +268,7 @@ final class Session extends Thread implements Video.Listener {
                 .putInt(metrics.timeouts).putInt(metrics.resets).putInt(metrics.stale).putInt(metrics.authRejects).array()));
         UdpVideo u = udp;
         Audio a = audio;
-        if (directVideo && a != null && a.sync.mode() != 0) {
+        if (a != null && (directVideo || a.sync.mode() >= 4) && a.sync.mode() != 0) {
             byte[] report = a.sync.report(id);
             if (audioRunActive) report = ByteBuffer.allocate(36).put(report).putInt(a.sync.holdLimitMs()).array();
             outbox.offer(message(VideoWire.AV_SYNC, report));
@@ -272,7 +277,7 @@ final class Session extends Thread implements Video.Listener {
         int n = Math.min(96, name.length);
         outbox.offer(message(VideoWire.PLAYBACK, ByteBuffer.allocate(28 + n).putInt(id)
                 .putInt(metrics.keyWaits).putInt(metrics.lastKeyWaitMs)
-                .putInt(a == null ? -1 : a.underruns).putInt(a == null ? 0 : a.droppedBlocks)
+                .putInt(a == null ? -1 : a.underruns).putInt(a == null ? 0 : a.droppedBlocks + a.inputDrops.get())
                 .putInt(a == null ? 0 : a.writeErrors).putInt(a == null ? 0 : a.bufferMs)
                 .put(name, 0, n).array()));
         outbox.offer(message(VideoWire.PIPELINE, ByteBuffer.allocate(32).putInt(id)
@@ -371,12 +376,16 @@ final class Session extends Thread implements Video.Listener {
         socket.setSoTimeout(LOST_AFTER_MS);
         boolean moon = r.store.moonlight() && Moonlight.AVAILABLE;
         int options = VideoWire.DIRECT_UDP | VideoWire.DESKTOP_CURSOR | VideoWire.EXTENDED_PROBE;
-        MacAudio mac = null;
+        DirectAudio source = null;
         long audioRun = 0;
         int cursorX = -1, cursorY = -1;
         options |= VideoWire.MAC_AUDIO_CAP | VideoWire.AUDIO_UDP_CAP | VideoWire.CURSOR_TIME_CAP;
         if (moon) options |= VideoWire.MOONLIGHT | VideoWire.OPUS_CAP;
         outbox.offer(message(VideoWire.OPTIONS, new byte[]{(byte) options}));
+        // Preserve the one-byte advertisement for senders before beta.14.
+        boolean desktopAudio = moon;
+        if (desktopAudio) outbox.offer(message(VideoWire.OPTIONS,
+                new byte[]{(byte) options, VideoWire.LINUX_OPUS_CAP}));
         Moonlight.AudioDecoder opus = null;
         byte[] pcm = new byte[Moonlight.PCM_BYTES];
         Thread sender = new Thread(this::sendLoop, "sender");
@@ -410,7 +419,7 @@ final class Session extends Thread implements Video.Listener {
                         else if (in.readInt() == offer) stopUdp(video);
                         break;
                     case VIDEO_FORMAT: {
-                        if (mac != null) { mac.close(); mac = null; }
+                        if (source != null) { source.close(); source = null; }
                         stopUdp(video);
                         configured = false;
                         need(len, 8);
@@ -461,18 +470,21 @@ final class Session extends Thread implements Video.Listener {
                         need(len, 6);
                         int rate = in.readInt(), channels = in.readUnsignedByte(), encoding = in.readUnsignedByte();
                         skip(len - 6);
-                        if (mac != null) { mac.close(); mac = null; }
+                        if (source != null) { source.close(); source = null; }
                         if (audio != null) audio.close();
                         if (opus != null) { opus.close(); opus = null; }
                         audio = Audio.create(rate, channels, encoding);
                         break;
                     }
+                    case VideoWire.LINUX_AUDIO:
                     case VideoWire.AUDIO_START:
                     case VideoWire.MAC_AUDIO: {
-                        boolean separate = type == VideoWire.AUDIO_START;
+                        boolean desktop = type == VideoWire.LINUX_AUDIO;
+                        boolean separate = desktop || type == VideoWire.AUDIO_START;
                         int header = separate ? AudioLane.HEADER : 13;
-                        if (wire == null || !directVideo || (options & VideoWire.MAC_AUDIO_CAP) == 0
-                                || len <= header || len > header + VideoWire.MAX_MAC_AU) { skip(len); break; }
+                        if (wire == null || directVideo == desktop
+                                || (desktop ? !desktopAudio : (options & VideoWire.MAC_AUDIO_CAP) == 0)
+                                || len <= header || len > header + (desktop ? 1275 : VideoWire.MAX_MAC_AU)) { skip(len); break; }
                         int id = in.readInt();
                         long run = separate ? in.readLong() : 0;
                         int number = separate ? in.readInt() : 0;
@@ -481,24 +493,27 @@ final class Session extends Thread implements Video.Listener {
                         byte[] au = new byte[len - header];
                         in.readFully(au);
                         if (id != epoch || mapped > 1 || startUs <= 0 || (separate && number <= 0)) break;
-                        if (mac != null && audioRun != run) { mac.close(); mac = null; }
-                        if (mac == null && audio != null && audio.stereo48()) {
-                            mac = new MacAudio(audio);
+                        if (source != null && audioRun != run) { source.close(); source = null; }
+                        if (source == null && audio != null && audio.stereo48()) {
+                            source = new DirectAudio(audio, desktop);
                             audioRun = run;
                             audioRunActive = separate;
-                            if (separate) mac.listen(socket, wire, id, run, bytes -> {
+                            if (separate) source.listen(socket, wire, id, run, bytes -> {
                                 if (!closed && id == epoch) outbox.offer(message(VideoWire.AUDIO_FEEDBACK, bytes));
                             });
                         }
-                        if (mac == null || !mac.tcp(number, au, startUs, mapped != 0)) {
-                            if (mac != null) { mac.close(); mac = null; }
-                            options &= ~VideoWire.MAC_AUDIO_CAP;
-                            outbox.offer(message(VideoWire.OPTIONS, new byte[]{(byte) options}));
+                        if (source == null || !source.tcp(number, au, startUs, mapped != 0)) {
+                            if (source != null) { source.close(); source = null; }
+                            if (desktop) desktopAudio = false;
+                            else options &= ~VideoWire.MAC_AUDIO_CAP;
+                            outbox.offer(message(VideoWire.OPTIONS, desktopAudio
+                                    ? new byte[]{(byte) options, VideoWire.LINUX_OPUS_CAP}
+                                    : new byte[]{(byte) options}));
                         }
                         break;
                     }
                     case VideoWire.OPUS: {
-                        if (mac != null) { mac.close(); mac = null; }
+                        if (source != null) { source.close(); source = null; }
                         if ((options & VideoWire.OPUS_CAP) == 0 || len < 9 || len > 1283) { skip(len); break; }
                         long pts = in.readLong();
                         int bytes = len - 8;
@@ -507,13 +522,14 @@ final class Session extends Thread implements Video.Listener {
                         if (opus == null) opus = new Moonlight.AudioDecoder();
                         if (opus.decodeFrame(abuf, bytes, pcm)) audio.write(pcm, 0, pcm.length, pts);
                         else {
+                            desktopAudio = false;
                             options &= ~VideoWire.OPUS_CAP;
                             outbox.offer(message(VideoWire.OPTIONS, new byte[]{(byte) options}));
                         }
                         break;
                     }
                     case AUDIO_DATA: {
-                        if (mac != null) { mac.close(); mac = null; }
+                        if (source != null) { source.close(); source = null; }
                         need(len, 8);
                         long audioPts = in.readLong();
                         int n = len - 8;
@@ -662,7 +678,7 @@ final class Session extends Thread implements Video.Listener {
             sender.interrupt();
             stopUdp(video);
             video.release();
-            if (mac != null) mac.close();
+            if (source != null) source.close();
             if (opus != null) opus.close();
             if (audio != null) audio.close();
             if (control) files().drop();

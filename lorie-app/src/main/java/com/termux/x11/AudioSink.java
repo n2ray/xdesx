@@ -244,13 +244,48 @@ final class AudioSink implements AutoCloseable {
                 long underruns = 0;
                 sendLatency = 0;
                 reportedType = -1;
-                prime(t, in, out, pcm);
+                boolean bypass = WirelessDisplay.linuxPcm() != null && period <= 480;
+                if (!bypass) prime(t, in, out, pcm);
 
                 while (running) {
                     send(out, MSG_CREDIT, period, null);
                     int n = nextPeriod(t, in, pcm);
                     if (n < 0) break;
                     long now = SystemClock.elapsedRealtime();
+                    LinuxPcm direct = period <= 480 ? WirelessDisplay.linuxPcm() : null;
+                    if (direct != null && SoundCover.covered()) java.util.Arrays.fill(pcm, 0, n, (byte)0);
+                    if (direct != null && direct.put(pcm, n)) {
+                        if (!bypass) {
+                            t.pause();
+                            t.flush();
+                            written = 0;
+                            bypass = true;
+                            sendLatency = 0;
+                        }
+                        if (now - sendLatency >= LATENCY_MS) {
+                            sendLatency = now;
+                            send(out, MSG_LAT, direct.queuedUs(), null);
+                        }
+                        if (now - lastLog >= 5000) {
+                            lastLog = now;
+                            Log.i(TAG, "Linux PCM direct queued_us=" + direct.queuedUs());
+                        }
+                        continue;
+                    }
+                    if (bypass) {
+                        bypass = false;
+                        sendLatency = 0;
+                        coverQuiet = SoundCover.covered();
+                        t.setVolume(coverQuiet ? 0f : 1f);
+                        // Start with the period already read, then resume normal credits.
+                        int first = t.write(pcm, 0, n, AudioTrack.WRITE_BLOCKING);
+                        if (first <= 0) throw new IOException("resume audio: " + first);
+                        written = first / FRAME;
+                        t.play();
+                        underruns = t.getUnderrunCount() & 0xffffffffL;
+                        Log.i(TAG, "Linux audio returned to AudioTrack");
+                        continue;
+                    }
                     boolean covered = SoundCover.covered();
                     if (covered != coverQuiet) {
                         coverQuiet = covered;

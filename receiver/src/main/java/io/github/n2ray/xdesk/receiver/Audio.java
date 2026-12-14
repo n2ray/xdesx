@@ -21,6 +21,7 @@ final class Audio extends Thread {
     private volatile long primeUntilNs;
     private final BufferPolicy policy = new BufferPolicy();
     private long nextSampleNs;
+    final java.util.concurrent.atomic.AtomicInteger inputDrops = new java.util.concurrent.atomic.AtomicInteger();
     volatile int underruns = -1, droppedBlocks, writeErrors, bufferMs;
     private boolean monitor = Build.VERSION.SDK_INT >= 24;
 
@@ -152,8 +153,27 @@ final class Audio extends Thread {
     final AvSync sync = new AvSync();
     private final AudioTimestamp hardware = new AudioTimestamp();
     private long nextHardware, hardwareEnd, hardwareFrame;
-    private MacAudio owner;
+    private DirectAudio owner;
     private final Reserve reserve = new Reserve();
+    private final Playout playout = new Playout();
+
+    /** Tolerate a short catch-up burst, then converge without throwing away
+     * an entire AAC/Opus unit for a small overflow. All arguments are frames. */
+    static final class Playout {
+        private long reliefUntil;
+        private int lastUnderruns = -1;
+
+        int fit(int count, long backlog, int budget, int rate, int underruns, long now) {
+            if (lastUnderruns >= 0 && underruns > lastUnderruns) reliefUntil = now + 500_000_000L;
+            lastUnderruns = underruns;
+            int ceiling = budget + (now < reliefUntil ? rate / 100 : 0);
+            long room = ceiling - backlog;
+            if (room >= count) return count;
+            return room >= count * 95L / 100 ? (int) room : 0;
+        }
+
+        void reset() { lastUnderruns = -1; reliefUntil = 0; }
+    }
 
     // Estimate burst size from the arrival cadence of decoded 10 ms units.
     // Grow on a real gap, then decay gradually. This is a target, not a second buffer.
@@ -177,14 +197,19 @@ final class Audio extends Thread {
     boolean stereo48() { return rate == 48000 && frameBytes == 4 && !quit; }
 
     // Transfer ownership without joining a platform codec from the socket thread.
-    synchronized void attach(MacAudio next) {
+    synchronized void attach(DirectAudio next) {
         owner = next;
+        playout.reset();
+        primeUntilNs = 0;
         nextHardware = hardwareEnd = 0;
         sync.reset();
     }
 
-    synchronized void direct(MacAudio source, byte[] pcm, long pts, boolean mapped) {
-        if (source == owner) submit(pcm, 0, pcm.length, pts, mapped ? 2 : 1);
+    synchronized void direct(DirectAudio source, byte[] pcm, long pts, boolean mapped) {
+        if (source == owner) {
+            int mode = source.desktop ? (mapped ? 4 : 0) : (mapped ? 2 : 1);
+            submit(pcm, 0, pcm.length, pts, mode);
+        }
     }
 
     synchronized void write(byte[] data, int off, int len, long ptsUs) {
@@ -257,7 +282,13 @@ final class Audio extends Thread {
         int count = adjust(frames, backlogMs, target, lastHead > 0);
         if (mode != 0 && lastHead > 0 && backlogMs > 0 && backlogMs < target - 10)
             count = frames + frames / (backlogMs < 16 ? 50 : 100);
-        if (backlog > 0 && backlog + count > budgetFrames + rate * extraMs / 1000) {
+        int ceiling = budgetFrames + rate * extraMs / 1000;
+        if (mode >= 2) {
+            // Recover faster after bursts, while limiting continuous rate change.
+            if (backlogMs > target + 24) count = Math.min(count, frames - frames / 32);
+            count = playout.fit(count, backlog, ceiling, rate, underruns, now);
+        }
+        if (count == 0 || (mode < 2 && backlog > 0 && backlog + count > ceiling)) {
             droppedBlocks++;
             return;
         }
@@ -265,7 +296,7 @@ final class Audio extends Thread {
         submitted += count;
         long end = now + (backlog + count) * 1_000_000_000L / rate;
         if (backlog == 0) hardwareEnd = 0;
-        if (mode == 2 && backlog > 0) {
+        if (mode >= 2 && backlog > 0) {
             if (now >= nextHardware) {
                 nextHardware = now + 50_000_000L;
                 try {
@@ -280,7 +311,7 @@ final class Audio extends Thread {
                 long prediction = hardwareEnd + (submitted - hardwareFrame) * 1_000_000_000L / rate;
                 if (prediction >= now && prediction - now < 250_000_000L) {
                     end = prediction;
-                    mode = 3;
+                    mode++;
                 }
             }
         }

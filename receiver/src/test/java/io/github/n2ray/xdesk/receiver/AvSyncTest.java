@@ -108,4 +108,34 @@ public class AvSyncTest {
             while (out.hasRemaining()) assertEquals(0, out.getShort() + out.getShort());
         }
     }
+
+    @Test public void linuxUsesDisplayClockAndLimitsDragHold() {
+        AvSync sync = new AvSync();
+        long t = 10_000_000_000L;
+        sync.block(4, 1_000_000L, t + 50_000_000L, t, 0);
+        assertEquals(t + 50_000_000L, sync.deadline(1_000_000L, t, 0));
+        assertEquals(t + 16_000_000L, sync.deadline(1_000_000L, t, t));
+        assertEquals(t + 50_000_000L, sync.deadline(1_000_000L, t, t - 250_000_000L));
+        sync.block(5, 1_005_000L, t + 55_000_000L, t + 5_000_000L, 0);
+        sync.rendered(1_000_000L, t + 55_000_000L);
+        ByteBuffer b = ByteBuffer.wrap(sync.report(4));
+        assertEquals(5, b.getInt(4));
+        assertEquals(-5000, b.getInt(12));
+        assertEquals(1, b.getInt(24));
+        sync.block(0, 1_010_000L, t + 60_000_000L, t + 10_000_000L, 0);
+        assertEquals(0, sync.deadline(1_010_000L, t + 10_000_000L, t));
+    }
+
+    @Test public void shortBurstReliefIsBoundedAndExpires() {
+        Audio.Playout p = new Audio.Playout();
+        int cap = 4800;
+        assertEquals(480, p.fit(480, 4320, cap, 48000, 0, 1));
+        assertEquals(470, p.fit(480, 4330, cap, 48000, 0, 2));
+        assertEquals(0, p.fit(480, 4700, cap, 48000, 0, 3));
+        assertEquals(480, p.fit(480, 4700, cap, 48000, 1, 4));
+        assertEquals(0, p.fit(480, 5300, cap, 48000, 1, 5));
+        assertEquals(0, p.fit(480, 4700, cap, 48000, 1, 500_000_005L));
+        p.reset();
+        assertEquals(0, p.fit(480, 4700, cap, 48000, 5, 500_000_006L));
+    }
 }

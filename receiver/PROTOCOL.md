@@ -473,8 +473,11 @@ Type 59 AUDIO_FEEDBACK travels back over control TCP and contains epoch, run,
 UDP port (u16), sequence (i32), recovered and missing counts (u32 each). Sequence
 -1 advertises a port. A GCM-protected probe carries the bitwise complement
 of the current sequence. Only an echo of that value confirms the probe. Until then the phone keeps sending type 58. The receiver
-acknowledges every six datagrams. After 180 ms without feedback the sender
-returns to type 58 for the run, independently of video transport. After an idle
+acknowledges every four datagrams in beta.14 (six in beta.13). After 180 ms
+without feedback the sender returns to TCP independently of video transport.
+Beta.14 keeps sending TCP units while retrying the authenticated probe after
+0.5, 1, 2 and then 4 seconds. A new echo is required. The run, counters and
+decoder survive transport changes. After an idle
 source gap of at least 90 ms the phone probes again before judging feedback stale.
 
 Audio uses the video envelope with separate counters and an AES key derived by
@@ -495,3 +498,23 @@ and a phone monotonic u64 timestamp in ns. For a sampled move actually applied
 on the UI thread, type 61 CURSOR_ACK echoes both fields and appends the local UI
 dispatch time (u32 µs). The phone measures the full round trip from submission
 through UI dispatch and acknowledgement. These measurements exclude panel scanout.
+
+### Linux audio (beta.14)
+
+After the original one-byte OPTIONS, an Opus receiver sends a two-byte OPTIONS
+with the same first byte and bit 0 of the second byte set. A subsequent one-byte
+OPTIONS revokes the extension. Without it the phone keeps the original mixer.
+On desktop video, type 62 LINUX_AUDIO uses the type 58 envelope and type 59
+feedback with one stereo 48 kHz Opus packet per 5 ms. The same dedicated UDP
+channel, sequence, redundancy and authenticated probes apply. A format change
+ends the run. Mac direct video still uses AAC.
+
+The phone consumes 240 stereo frames per capture tick from a bounded Linux
+PCM queue, mixing Android audio with saturation. Linux credits follow this
+consumer instead of a second AudioTrack. The clock flag is set while Linux
+audio is active. The first-sample PTS uses the phone monotonic display clock.
+The receiver uses the end of the decoded block to estimate playout, as for AAC.
+AV_SYNC modes 4 and 5 indicate Linux with play-head or hardware timing.
+These are transport estimates, without browser, panel or speaker calibration.
+The cursor overlay is independent. During desktop interaction the receiver
+caps additional video hold at 16 ms, then returns gradually to the media clock.

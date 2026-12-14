@@ -5,6 +5,7 @@ import android.media.MediaFormat;
 import android.util.Log;
 
 import io.github.n2ray.xdesx.video.AudioLane;
+import io.github.rasulnurmamedow.moonlighthost.Moonlight;
 import io.github.n2ray.xdesx.video.VideoWire;
 
 import java.io.IOException;
@@ -15,7 +16,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 /** One direct audio run. Never wait for a codec on the control/packet reader. */
-final class MacAudio extends Thread {
+final class DirectAudio extends Thread {
     private static final byte[] CONFIG = {(byte)0xf8, (byte)0xe6, 0x51, 0x34, (byte)0xe0, 0};
     private static final class Unit {
         final byte[] data;
@@ -33,8 +34,11 @@ final class MacAudio extends Thread {
     private final ArrayDeque<Unit> pending = new ArrayDeque<>();
     private volatile boolean stopped;
 
-    MacAudio(Audio audio) {
-        super("Mac AAC");
+    final boolean desktop;
+
+    DirectAudio(Audio audio, boolean desktop) {
+        super(desktop ? "Desktop Opus" : "Mac AAC");
+        this.desktop = desktop;
         this.audio = audio;
         audio.attach(this);
         start();
@@ -47,7 +51,7 @@ final class MacAudio extends Thread {
         try {
             AudioLane.Receiver next = new AudioLane.Receiver(socket, keys, epoch, run, new AudioLane.Sink() {
                 @Override public boolean offer(byte[] au, long pts, boolean mapped) {
-                    return MacAudio.this.offer(au, pts, mapped);
+                    return DirectAudio.this.offer(au, pts, mapped);
                 }
                 @Override public void feedback(byte[] data) { reply.send(data); }
             });
@@ -66,7 +70,14 @@ final class MacAudio extends Thread {
     }
 
     private boolean offer(byte[] data, long pts, boolean mapped) {
-        return !stopped && input.offer(new Unit(data, pts, mapped));
+        if (stopped) return false;
+        Unit next = new Unit(data, pts, mapped);
+        if (input.offer(next)) return true;
+        // Producers are serialized by AudioLane. A full decode queue is
+        // transient pressure, not a dead UDP socket. Prefer fresh sound.
+        Unit oldest = input.peek();
+        if (oldest != null && input.remove(oldest)) audio.inputDrops.incrementAndGet();
+        return !stopped && input.offer(next);
     }
 
     void close() {
@@ -76,11 +87,24 @@ final class MacAudio extends Thread {
         interrupt();
     }
 
+    private void decodeOpus() throws InterruptedException, IOException {
+        byte[] pcm = new byte[Moonlight.PCM_BYTES];
+        try (Moonlight.AudioDecoder opus = new Moonlight.AudioDecoder()) {
+            while (!stopped) {
+                Unit unit = input.take();
+                if (!opus.decodeFrame(unit.data, unit.data.length, pcm))
+                    throw new IOException("invalid desktop Opus");
+                audio.direct(this, pcm, unit.pts + 5000, unit.mapped);
+            }
+        }
+    }
+
     @Override public void run() {
         try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO); }
         catch (RuntimeException ignored) { }
         MediaCodec decoder = null;
         try {
+            if (desktop) { decodeOpus(); return; }
             MediaFormat format = MediaFormat.createAudioFormat("audio/mp4a-latm", 48000, 2);
             format.setByteBuffer("csd-0", ByteBuffer.wrap(CONFIG));
             decoder = MediaCodec.createDecoderByType("audio/mp4a-latm");
@@ -130,8 +154,8 @@ final class MacAudio extends Thread {
             }
         } catch (InterruptedException done) {
             interrupt();
-        } catch (IOException | RuntimeException e) {
-            if (!stopped) Log.w(MainActivity.TAG, "Mac AAC unavailable, requesting phone audio", e);
+        } catch (IOException | RuntimeException | LinkageError e) {
+            if (!stopped) Log.w(MainActivity.TAG, getName() + " unavailable, requesting phone audio", e);
         } finally {
             stopped = true;
             if (lane != null) lane.close();

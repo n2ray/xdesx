@@ -125,7 +125,7 @@ final class WirelessDisplay {
 
     static final int IDLE = 0, CONNECTING = 1, STREAMING = 2;
 
-    private static WirelessDisplay instance;
+    private static volatile WirelessDisplay instance;
     /** For TargetDisplay, which asks from anywhere. */
     private static volatile int displayId = Display.INVALID_DISPLAY;
 
@@ -154,6 +154,15 @@ final class WirelessDisplay {
     /** The injector of the display being streamed, and its sound recording (null while the sound stays on the phone). */
     private volatile IInjector injector;
     private volatile ParcelFileDescriptor soundPipe, formattedSound;
+    private volatile boolean linuxCap;
+    private volatile DesktopSound desktopSound;
+
+    static LinuxPcm linuxPcm() {
+        WirelessDisplay d = instance;
+        DesktopSound route = d == null ? null : d.desktopSound;
+        return route != null && route.active() ? route.pcm : null;
+    }
+
     private boolean forwardingSound() {
         MacPass pass = macPass;
         return pass != null && pass.directSound();
@@ -208,6 +217,7 @@ final class WirelessDisplay {
     private boolean advancedVideo() { return !web && videoWire != null; }
 
     private void videoFormat(int codec, int width, int height, boolean direct) throws IOException {
+        closeDesktopSound();
         decoderStalled = false;
         formatStartedMs = rateStartMs = SystemClock.uptimeMillis();
         submittedPictures = udpPictures = tcpPictures = 0;
@@ -916,6 +926,7 @@ final class WirelessDisplay {
                 int codecs = in.readUnsignedByte();   // H.264 is always there
                 videoWire = (codecs & VideoWire.CAP) == 0 ? null : new VideoWire(
                         token.isEmpty() ? prefs.getString("token_" + id, "") : token, phoneNonce, receiverNonce);
+                linuxCap = false;
                 receiverOptions = 0;
                 receiverCodecs = codecs;
                 receiverFps = (codecs & UdpSender.PROBE_CAP) != 0 ? Math.min(120, refresh) : 60;
@@ -1516,6 +1527,9 @@ final class WirelessDisplay {
                     byte[] b = new byte[size];
                     in.readFully(b);
                     if (type == VideoWire.AUDIO_FEEDBACK || type == VideoWire.CURSOR_ACK) {
+                        DesktopSound desktop = desktopSound;
+                        if (type == VideoWire.AUDIO_FEEDBACK && socket == mine && desktop != null && desktop.active())
+                            desktop.lane.feedback(b);
                         MacPass pass = macPass;
                         if (socket != mine || webLost || pass == null || !pass.confirmed()) continue;
                         AudioLane.Sender lane = pass.lane;
@@ -1523,11 +1537,13 @@ final class WirelessDisplay {
                         if (type == VideoWire.CURSOR_ACK && size == 16) pass.cursorAck(ByteBuffer.wrap(b));
                         continue;
                     }
-                    if (type == VideoWire.OPTIONS && size == 1) {
+                    if (type == VideoWire.OPTIONS && (size == 1 || size == 2)) {
                         synchronized (writeLock) {
                             if (socket == mine && !webLost && advancedVideo()) {
                                 boolean wasMoon = moonlightEnabled();
                                 receiverOptions = b[0] & 255;
+                                linuxCap = size == 2 && (b[1] & VideoWire.LINUX_OPUS_CAP) != 0;
+                                if (!linuxCap) closeDesktopSound();
                                 if (macPass != null && (receiverOptions & VideoWire.MAC_AUDIO_CAP) == 0)
                                     macPass.closeLane();
                                 // A cached desktop config can start a legacy probe before OPTIONS
@@ -1553,7 +1569,7 @@ final class WirelessDisplay {
                                         + " timeouts=" + report.getInt() + " decoder_resets=" + report.getInt()
                                         + " stale_outputs=" + report.getInt() + " auth_rejects=" + report.getInt());
                             if (type == VideoWire.AV_SYNC && (size == 32 || size == 36) && report.getInt() == videoEpoch)
-                                Log.i(TAG, "receiver #" + videoEpoch + " mac_audio_mode=" + report.getInt()
+                                Log.i(TAG, "receiver #" + videoEpoch + (macPass == null ? " linux_audio_mode=" : " mac_audio_mode=") + report.getInt()
                                         + " av_samples=" + report.getInt() + " audio_late_ms=" + report.getInt()/1000f
                                         + " av_abs_ms=" + report.getInt()/1000f + " av_peak_ms=" + report.getInt()/1000f
                                         + " av_within20=" + report.getInt() + " adjusted_frames=" + report.getInt()
@@ -2306,6 +2322,78 @@ final class WirelessDisplay {
         return new StartedEncoder(c, surface);
     }
 
+    // Published only after capability negotiation and AUDIO_FORMAT on this socket.
+    // The capture thread is the sole encoder and lane writer. Linux only supplies PCM.
+    private final class DesktopSound {
+        final ParcelFileDescriptor route;
+        final Socket peer = socket;
+        final int epoch = videoEpoch;
+        final LinuxPcm pcm = new LinuxPcm();
+        final AudioLane.Sender lane;
+        long nextLog;
+        int resumes, failures;
+
+        DesktopSound(ParcelFileDescriptor route) throws IOException {
+            this.route = route;
+            lane = new AudioLane.Sender(peer, videoWire, epoch);
+        }
+
+        boolean active() {
+            return desktopSound == this && peer == socket && epoch == videoEpoch
+                    && route == soundPipe && formattedSound == route && !webLost && macPass == null
+                    && running && linuxCap && !pcm.closed();
+        }
+
+        void send(byte[] encoded, int bytes, boolean mapped, long nowUs) throws IOException {
+            if (!active()) return;
+            // UDP redundancy retains the preceding Opus packet past the encoder's next call.
+            byte[] data = java.util.Arrays.copyOf(encoded, bytes);
+            byte[] header = lane.send(data, mapped ? pcm.startUs : nowUs, mapped);
+            if (header != null) {
+                synchronized (writeLock) {
+                    if (!active()) return;
+                    writeMessage(VideoWire.LINUX_AUDIO, header, ByteBuffer.wrap(data), bytes);
+                }
+            }
+            if (nowUs >= nextLog || resumes != lane.resumes || failures != lane.failures) {
+                resumes = lane.resumes;
+                failures = lane.failures;
+                nextLog = nowUs + 5_000_000L;
+                Log.i(TAG, "Desktop Opus #" + epoch + " linux_direct=" + mapped
+                        + " udp_sent=" + lane.sent + " recovered=" + lane.recovered + " gaps=" + lane.gaps
+                        + " fallbacks=" + failures + " resumes=" + resumes + " short_reads=" + pcm.shortReads);
+            }
+        }
+    }
+
+    private void closeDesktopSound() {
+        DesktopSound old = desktopSound;
+        desktopSound = null;
+        if (old != null) {
+            old.pcm.close();
+            old.lane.close();
+        }
+    }
+
+    private DesktopSound desktopRoute(ParcelFileDescriptor route, boolean compress) {
+        DesktopSound current = desktopSound;
+        if (compress && current != null && current.active()) return current;
+        if (current == null && (!compress || !linuxCap || macPass != null)) return null;
+        synchronized (writeLock) {
+            if (soundPipe != route) return null;
+            closeDesktopSound();
+            if (!compress || !linuxCap || macPass != null || formattedSound != route
+                    || webLost || socket == null || videoEpoch == 0 || !advancedVideo()) return null;
+            try {
+                return desktopSound = new DesktopSound(route);
+            } catch (IOException unavailable) {
+                linuxCap = false;
+                Log.w(TAG, "using normal desktop sound", unavailable);
+                return null;
+            }
+        }
+    }
+
     // Under writeLock, before the next audio payload on this connection.
     private void announceSound(ParcelFileDescriptor route) throws IOException {
         byte[] format = ByteBuffer.allocate(6).putInt(OutputCapture.RATE).put((byte)2).put((byte)1).array();
@@ -2353,7 +2441,10 @@ final class WirelessDisplay {
                     }
                     if (soundPipe != pfd) break;
                     if (forwardingSound()) continue; // Drain capture for an immediate route change.
-                    byte[] head = ByteBuffer.allocate(8).putLong(System.nanoTime() / 1000).array();
+                    DesktopSound desktop = desktopRoute(pfd, compress);
+                    long nowUs = System.nanoTime() / 1000;
+                    boolean mapped = desktop != null && desktop.pcm.mix(buf, nowUs, SoundCover.covered());
+                    byte[] head = ByteBuffer.allocate(8).putLong(nowUs).array();
                     if (compress) {
                         try {
                             if (opus == null) {
@@ -2362,6 +2453,10 @@ final class WirelessDisplay {
                             }
                             int bytes = opus.encode(buf, packet);
                             if (bytes > 0) {
+                                if (desktop != null) {
+                                    desktop.send(packet, bytes, mapped, nowUs);
+                                    continue;
+                                }
                                 synchronized (writeLock) {
                                     if ((receiverOptions & VideoWire.OPUS_CAP) != 0 && advancedVideo() && !web) {
                                         writeMessage(VideoWire.OPUS, head, ByteBuffer.wrap(packet, 0, bytes), bytes);
@@ -2379,6 +2474,9 @@ final class WirelessDisplay {
             } catch (IOException e) {
                 Log.i(TAG, "sound: " + e.getMessage());
             } finally {
+                synchronized (writeLock) {
+                    if (desktopSound != null && desktopSound.route == pfd) closeDesktopSound();
+                }
                 if (opus != null) opus.close();
             }
         }, "xdesk-wireless-sound").start();
@@ -2392,6 +2490,7 @@ final class WirelessDisplay {
         ParcelFileDescriptor pfd = soundPipe;
         soundPipe = null;
         formattedSound = null;
+        synchronized (writeLock) { closeDesktopSound(); }
         MacPass pass = macPass;
         if (pass != null) pass.closeLane();
         soundCaptured = false;
@@ -2568,6 +2667,10 @@ final class WirelessDisplay {
             if (head == null) {
                 if (lane != current || !takesAudio()) return false;
                 lastAudioNs = System.nanoTime();
+                if (fallbackLogged) {
+                    Log.i(TAG, "Mac audio UDP resumed #" + videoEpoch + " resumes=" + current.resumes);
+                    fallbackLogged = false;
+                }
                 if (lastAudioNs >= nextLaneLog) {
                     nextLaneLog = lastAudioNs + 5_000_000_000L;
                     Log.i(TAG, "Mac audio UDP #" + videoEpoch + " sent=" + current.sent

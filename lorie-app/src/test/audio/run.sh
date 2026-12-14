@@ -8,7 +8,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 checks=$(ls "$here"/com/termux/x11/*Check.java)
-javac -nowarn -d "$out" "$here/../../main/java/com/termux/x11/AudioBuffer.java" $checks
+javac -nowarn -d "$out" "$here/../../main/java/com/termux/x11/AudioBuffer.java" "$here/../../main/java/com/termux/x11/LinuxPcm.java" $checks
 for check in $checks; do
     name=$(basename "$check" .java)
     java -cp "$out" "com.termux.x11.$name"

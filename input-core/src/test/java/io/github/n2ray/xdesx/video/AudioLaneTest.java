@@ -85,6 +85,27 @@ public class AudioLaneTest {
                 now[0] += 10_000_000L;
                 assertNotNull(tx.send(data, 250, true));
                 assertTrue(tx.usingTcpFallback());
+                // Old ACKs, including a previous probe echo, cannot reactivate UDP.
+                now[0] += 490_000_000L;
+                assertNotNull(tx.send(data, 260, true));
+                now[0] += 10_000_000L;
+                assertNotNull(tx.send(data, 270, true));
+                tx.feedback(firstProof);
+                assertNotNull(tx.send(data, 280, true));
+                assertTrue(tx.usingTcpFallback());
+                for (;;) {
+                    byte[] report = sink.reports.poll(2, TimeUnit.SECONDS);
+                    assertNotNull(report);
+                    tx.feedback(report);
+                    if (ByteBuffer.wrap(report).getInt(14) == ~27) break;
+                }
+                assertNull(tx.send(data, 290, true));
+                assertFalse(tx.usingTcpFallback());
+                assertEquals(1, tx.resumes);
+                assertEquals(1, tx.failures);
+                assertEquals(3, ByteBuffer.wrap(start.array()).getInt());
+                tx.close();
+                assertNotNull(tx.send(data, 300, true));
             } finally {
                 tx.close();
                 rx.close();
