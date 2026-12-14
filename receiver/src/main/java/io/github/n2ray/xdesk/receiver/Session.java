@@ -1,6 +1,7 @@
 package io.github.n2ray.xdesk.receiver;
 
 import io.github.n2ray.xdesx.video.VideoWire;
+import io.github.n2ray.xdesx.video.AudioLane;
 import io.github.rasulnurmamedow.moonlighthost.Moonlight;
 import android.os.SystemClock;
 import android.util.Log;
@@ -237,6 +238,7 @@ final class Session extends Thread implements Video.Listener {
     private volatile Audio audio;
     private final Video.Metrics metrics = new Video.Metrics();
     private volatile long lastInteraction;
+    private volatile boolean audioRunActive;
 
     private void status(int id, boolean ok) {
         if (wire != null && !closed && id == epoch)
@@ -261,8 +263,11 @@ final class Session extends Thread implements Video.Listener {
                 .putInt(metrics.timeouts).putInt(metrics.resets).putInt(metrics.stale).putInt(metrics.authRejects).array()));
         UdpVideo u = udp;
         Audio a = audio;
-        if (directVideo && a != null && a.sync.mode() != 0)
-            outbox.offer(message(VideoWire.AV_SYNC, a.sync.report(id)));
+        if (directVideo && a != null && a.sync.mode() != 0) {
+            byte[] report = a.sync.report(id);
+            if (audioRunActive) report = ByteBuffer.allocate(36).put(report).putInt(a.sync.holdLimitMs()).array();
+            outbox.offer(message(VideoWire.AV_SYNC, report));
+        }
         byte[] name = metrics.decoder.getBytes(StandardCharsets.UTF_8);
         int n = Math.min(96, name.length);
         outbox.offer(message(VideoWire.PLAYBACK, ByteBuffer.allocate(28 + n).putInt(id)
@@ -367,8 +372,9 @@ final class Session extends Thread implements Video.Listener {
         boolean moon = r.store.moonlight() && Moonlight.AVAILABLE;
         int options = VideoWire.DIRECT_UDP | VideoWire.DESKTOP_CURSOR | VideoWire.EXTENDED_PROBE;
         MacAudio mac = null;
+        long audioRun = 0;
         int cursorX = -1, cursorY = -1;
-        options |= VideoWire.MAC_AUDIO_CAP;
+        options |= VideoWire.MAC_AUDIO_CAP | VideoWire.AUDIO_UDP_CAP | VideoWire.CURSOR_TIME_CAP;
         if (moon) options |= VideoWire.MOONLIGHT | VideoWire.OPUS_CAP;
         outbox.offer(message(VideoWire.OPTIONS, new byte[]{(byte) options}));
         Moonlight.AudioDecoder opus = null;
@@ -461,17 +467,30 @@ final class Session extends Thread implements Video.Listener {
                         audio = Audio.create(rate, channels, encoding);
                         break;
                     }
+                    case VideoWire.AUDIO_START:
                     case VideoWire.MAC_AUDIO: {
+                        boolean separate = type == VideoWire.AUDIO_START;
+                        int header = separate ? AudioLane.HEADER : 13;
                         if (wire == null || !directVideo || (options & VideoWire.MAC_AUDIO_CAP) == 0
-                                || len <= 13 || len > 13 + VideoWire.MAX_MAC_AU) { skip(len); break; }
+                                || len <= header || len > header + VideoWire.MAX_MAC_AU) { skip(len); break; }
                         int id = in.readInt();
+                        long run = separate ? in.readLong() : 0;
+                        int number = separate ? in.readInt() : 0;
                         long startUs = in.readLong();
                         int mapped = in.readUnsignedByte();
-                        byte[] au = new byte[len - 13];
+                        byte[] au = new byte[len - header];
                         in.readFully(au);
-                        if (id != epoch || mapped > 1 || startUs <= 0) break;
-                        if (mac == null && audio != null && audio.stereo48()) mac = new MacAudio(audio);
-                        if (mac == null || !mac.offer(au, startUs, mapped != 0)) {
+                        if (id != epoch || mapped > 1 || startUs <= 0 || (separate && number <= 0)) break;
+                        if (mac != null && audioRun != run) { mac.close(); mac = null; }
+                        if (mac == null && audio != null && audio.stereo48()) {
+                            mac = new MacAudio(audio);
+                            audioRun = run;
+                            audioRunActive = separate;
+                            if (separate) mac.listen(socket, wire, id, run, bytes -> {
+                                if (!closed && id == epoch) outbox.offer(message(VideoWire.AUDIO_FEEDBACK, bytes));
+                            });
+                        }
+                        if (mac == null || !mac.tcp(number, au, startUs, mapped != 0)) {
                             if (mac != null) { mac.close(); mac = null; }
                             options &= ~VideoWire.MAC_AUDIO_CAP;
                             outbox.offer(message(VideoWire.OPTIONS, new byte[]{(byte) options}));
@@ -519,18 +538,33 @@ final class Session extends Thread implements Video.Listener {
                         if (shape != null && r.isActive(this)) r.ui.cursorShape(shape, cw, ch, hx, hy);
                         break;
                     }
+                    case VideoWire.CURSOR_TIME:
                     case CURSOR_POSITION: {
-                        if (len != 5) {
+                        boolean timed = type == VideoWire.CURSOR_TIME;
+                        if (len != (timed ? 17 : 5)) {
                             skip(len);
                             break;
                         }
                         int x = in.readUnsignedShort(), y = in.readUnsignedShort();
                         float cx = x / 65535f, cy = y / 65535f;
                         boolean shown = in.readUnsignedByte() != 0;
-                        if (shown && (x != cursorX || y != cursorY)) lastInteraction = System.nanoTime();
+                        long arrived = System.nanoTime();
+                        Runnable applied = null;
+                        if (timed) {
+                            int id = in.readInt();
+                            long queued = in.readLong();
+                            if (id != epoch || !directVideo || wire == null) break;
+                            applied = () -> {
+                                long uiUs = (System.nanoTime() - arrived) / 1000;
+                                if (!closed && epoch == id && uiUs <= 2_000_000)
+                                    outbox.offer(message(VideoWire.CURSOR_ACK, ByteBuffer.allocate(16)
+                                            .putInt(id).putLong(queued).putInt((int)uiUs).array()));
+                            };
+                        }
+                        if (!directVideo && shown && (x != cursorX || y != cursorY)) lastInteraction = arrived;
                         cursorX = x;
                         cursorY = y;
-                        if (r.isActive(this)) r.ui.cursorPosition(cx, cy, shown);
+                        if (r.isActive(this)) r.ui.cursorPosition(cx, cy, shown, applied);
                         break;
                     }
                     case SETTINGS: {

@@ -124,9 +124,9 @@ lost connection.
   reaching 20 ms of queued sound can also grow this reserve. Only the writer
   waits up to 10 ms to prime the dry track. Hardware underruns remain unknown.
   Small queue errors change PCM duration by up to 2% before the hard overflow limit.
-  Ordinary video waits at most 8 ms for audio. Mac direct video with a shared clock can
-  schedule presentation up to 48 ms ahead. During interaction the receiver skips the
-  hold, then restores it gradually after 200 ms without movement.
+  Ordinary video waits at most 8 ms for audio. Interaction skips this wait, then
+  restores it gradually after 200 ms. For Mac video on a shared clock, the receiver
+  schedules presentation independently of cursor motion as described below.
 - **One phone at a time.** A second phone gets BUSY.
 - **Idle screen:** the receiver's name, its address and port, and how to start from XDesk. While pairing, the
   phone's name and the 4-digit code in large digits. While streaming, only the picture.
@@ -459,3 +459,39 @@ in µs, peak absolute error in µs, count within ±20 ms, and adjusted PCM frame
 The receiver compares estimated audio playout for a picture PTS to its frame-rendered
 timestamp. Zero samples means no observation. Downstream speaker and panel delays
 are outside this measurement.
+
+### Separate Mac audio and cursor timing (beta.13)
+
+The phone resends AUDIO_FORMAT after a receiver reconnect if capture is active.
+OPTIONS bit 6 allows type 58 AUDIO_START in place of type 56. This TCP message
+carries epoch (u32), random audio run (u64), unit sequence starting at 1 (u32),
+first-sample PTS (u64), clock flag (u8) and the original AAC unit. Type 58 works
+throughout playback if the dedicated audio path is unavailable. A new run or
+format replaces the previous decoder and closes its socket.
+
+Type 59 AUDIO_FEEDBACK travels back over control TCP and contains epoch, run,
+UDP port (u16), sequence (i32), recovered and missing counts (u32 each). Sequence
+-1 advertises a port. A GCM-protected probe carries the bitwise complement
+of the current sequence. Only an echo of that value confirms the probe. Until then the phone keeps sending type 58. The receiver
+acknowledges every six datagrams. After 180 ms without feedback the sender
+returns to type 58 for the run, independently of video transport. After an idle
+source gap of at least 90 ms the phone probes again before judging feedback stale.
+
+Audio uses the video envelope with separate counters and an AES key derived by
+HMAC-SHA256 with the session video key over ASCII xdesx-audio-v1 followed by the
+big-endian epoch and run. The envelope uses epoch and run as format, and zero PTS
+and flags. The encrypted body contains the sequence and one or two units. Each
+unit has a u64 PTS, u8 clock flag, u16 length and AAC bytes. The current unit comes
+first and the preceding unit follows when both fit in 1200 bytes. The common
+sequence suppresses duplicates across transports and allows single-loss recovery.
+
+For mapped audio the receiver adjusts the video scheduling limit between 56 and
+112 ms from rendered-frame feedback and applies a bounded timing correction.
+This is a ceiling, not a constant delay. The audio reserve tracks decoded-unit
+gaps. Type 57 can append the u32 hold ceiling in ms for type 58 runs.
+
+OPTIONS bit 7 accepts type 60 CURSOR_TIME, a five-byte position followed by epoch
+and a phone monotonic u64 timestamp in ns. For a sampled move actually applied
+on the UI thread, type 61 CURSOR_ACK echoes both fields and appends the local UI
+dispatch time (u32 µs). The phone measures the full round trip from submission
+through UI dispatch and acknowledgement. These measurements exclude panel scanout.

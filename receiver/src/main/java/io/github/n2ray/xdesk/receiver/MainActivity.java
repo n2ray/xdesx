@@ -752,7 +752,11 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Re
 
     @Override
     public void cursorPosition(float x, float y, boolean shown) {
-        Runnable move = moves.update(x, y, shown);
+        cursorPosition(x, y, shown, null);
+    }
+
+    @Override public void cursorPosition(float x, float y, boolean shown, Runnable applied) {
+        Runnable move = moves.update(x, y, shown, applied);
         if (move != null) ui.post(move);
     }
 

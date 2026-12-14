@@ -182,7 +182,7 @@ final class AudioReceiver {
                     if (gap > 0) {
                         long now = SystemClock.elapsedRealtime();
                         if (gapSince == 0) gapSince = now;
-                        if (now - gapSince < REORDER_MS && pending.size() <= MAX_GAP) break;
+                        if (now - gapSince < (forwarding ? 20 : REORDER_MS) && pending.size() <= MAX_GAP) break;
                         if (gap > MAX_GAP) {
                             lost += gap;
                             expected += gap;

@@ -31,6 +31,10 @@ public interface Passthrough {
     /** Where the Mac's pointer is, in fractions of the picture. */
     void cursorPosition(float x, float y, boolean inside);
 
+    default void cursorPosition(float x, float y, boolean inside, long queuedNs) {
+        cursorPosition(x, y, inside);
+    }
+
     /** False once the receiver went away or can't take it any more: the caller decodes again. */
     boolean alive();
 

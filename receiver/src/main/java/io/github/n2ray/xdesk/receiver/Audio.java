@@ -153,12 +153,33 @@ final class Audio extends Thread {
     private final AudioTimestamp hardware = new AudioTimestamp();
     private long nextHardware, hardwareEnd, hardwareFrame;
     private MacAudio owner;
+    private final Reserve reserve = new Reserve();
+
+    // Estimate burst size from the arrival cadence of decoded 10 ms units.
+    // Grow on a real gap, then decay gradually. This is a target, not a second buffer.
+    static final class Reserve {
+        private long previous, changed;
+        private int ms = 32;
+        int target(long now, int buffer) {
+            long gap = now - previous;
+            if (previous != 0 && gap > 20_000_000L) {
+                ms = Math.max(ms, (int)Math.min(56L, gap / 1_000_000L + 10));
+                changed = now;
+            } else if (ms > 32 && now - changed >= 2_000_000_000L) {
+                ms -= Math.min(4, ms - 32);
+                changed = now;
+            }
+            previous = now;
+            return Math.max(ms, Math.min(48, buffer - 8));
+        }
+    }
 
     boolean stereo48() { return rate == 48000 && frameBytes == 4 && !quit; }
 
     // Transfer ownership without joining a platform codec from the socket thread.
     synchronized void attach(MacAudio next) {
         owner = next;
+        nextHardware = hardwareEnd = 0;
         sync.reset();
     }
 
@@ -222,11 +243,20 @@ final class Audio extends Thread {
         long backlog = submitted - lastHead;
         backlogMs = (int)(backlog * 1000 / rate);
         extraMs = guard.update(now, backlog, len / frameBytes, rate, budgetFrames, underruns < 0);
-        primeUntilNs = guard.primeUntil;
+        primeUntilNs = Math.max(primeUntilNs, guard.primeUntil);
         emptyEvents = guard.emptyEvents;
         int frames = len / frameBytes;
         int target = Math.max(24, Math.min(48, bufferMs - 8)) + extraMs / 2;
+        if (mode != 0) {
+            int reserveMs = reserve.target(now, bufferMs);
+            target = Math.max(reserveMs - 6, sync.target(reserveMs, now));
+            // Prime only after a real dry spell. The writer wakes as soon as the next two blocks arrive.
+            if (backlog == 0 && submitted > 0 && now >= primeUntilNs)
+                primeUntilNs = now + 18_000_000L;
+        }
         int count = adjust(frames, backlogMs, target, lastHead > 0);
+        if (mode != 0 && lastHead > 0 && backlogMs > 0 && backlogMs < target - 10)
+            count = frames + frames / (backlogMs < 16 ? 50 : 100);
         if (backlog > 0 && backlog + count > budgetFrames + rate * extraMs / 1000) {
             droppedBlocks++;
             return;
@@ -234,7 +264,8 @@ final class Audio extends Thread {
         byte[] copy = resample(data, off, frames, count, frameBytes);
         submitted += count;
         long end = now + (backlog + count) * 1_000_000_000L / rate;
-        if (mode == 2) {
+        if (backlog == 0) hardwareEnd = 0;
+        if (mode == 2 && backlog > 0) {
             if (now >= nextHardware) {
                 nextHardware = now + 50_000_000L;
                 try {
@@ -265,11 +296,13 @@ final class Audio extends Thread {
             while (!quit) {
                 byte[] b = queue.poll(200, TimeUnit.MILLISECONDS);
                 if (b == null) continue;
-                long prime = primeUntilNs - System.nanoTime();
-                if (prime > 0 && queue.size() < 2)
-                    TimeUnit.NANOSECONDS.sleep(Math.min(prime, 10_000_000L));
+                while (!quit && queue.size() < 2) {
+                    long remaining = primeUntilNs - System.nanoTime();
+                    if (remaining <= 0) break;
+                    TimeUnit.NANOSECONDS.sleep(Math.min(remaining, 1_000_000L));
+                }
                 for (int off = 0; off < b.length && !quit;) {
-                    int n = track.write(b, off, b.length - off);
+                    int n = track.write(b, off, Math.min(b.length - off, rate / 200 * frameBytes));
                     if (n <= 0) { writeErrors++; quit = true; break; }
                     off += n;
                 }

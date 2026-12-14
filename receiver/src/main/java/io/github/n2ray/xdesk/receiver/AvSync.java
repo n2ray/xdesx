@@ -7,12 +7,28 @@ final class AvSync {
     private static final long STALE = 250_000_000L;
     private long anchor, updated, since, sum, absolute;
     private int mode, samples, within, peak, adjusted;
+    private static final long INITIAL = 56_000_000L, MAX_HOLD = 112_000_000L;
+    private long limit = INITIAL, feedbackNs, filtered, correction;
+
+    private void resetFeedback() {
+        limit = INITIAL;
+        feedbackNs = filtered = correction = 0;
+    }
+
+    // Never trade the entire jitter reserve for a better lip-sync score.
+    synchronized int target(int base, long now) {
+        if (mode < 2 || feedbackNs == 0 || now - feedbackNs > STALE) return base;
+        return Math.max(28, Math.min(60, base - (int)(filtered / 3_000_000L)));
+    }
+
+    synchronized int holdLimitMs() { return (int)(limit / 1_000_000L); }
 
     synchronized int mode() { return mode; }
 
     synchronized void reset() {
         mode = samples = within = peak = adjusted = 0;
         updated = since = sum = absolute = 0;
+        resetFeedback();
     }
 
     // 0: ordinary phone audio, 1: Mac arrival clock, 2: common SR, 3: SR + hardware timestamp.
@@ -22,6 +38,7 @@ final class AvSync {
                 || Math.abs(next - anchor) > 100_000_000L) {
             anchor = next;
             since = now;
+            resetFeedback();
         } else anchor += (next - anchor) / 8;
         updated = now;
         adjusted += changed;
@@ -32,7 +49,13 @@ final class AvSync {
         if (updated == 0 || now - updated > STALE || ptsUs <= 0) return 0;
         long delay = ptsUs * 1000 + anchor - now;
         if (delay <= 0 || delay > STALE) return 0;
-        long limit = mode >= 2 ? 48_000_000L : 8_000_000L;
+        // The separate Mac cursor is posted immediately. Its motion must not
+        // invalidate the movie clock or force every video frame to present early.
+        if (mode >= 2) {
+            long hold = Math.min(delay + correction, limit);
+            return hold <= 0 ? 0 : now + hold;
+        }
+        long limit = 8_000_000L;
         if (interaction != 0) {
             long idle = now - interaction - 200_000_000L;
             if (idle <= 0) return 0;
@@ -46,6 +69,18 @@ final class AvSync {
                 || Math.abs(when - updated) > STALE) return;
         long error = ptsUs * 1000 + anchor - when;
         if (Math.abs(error) > 1_000_000_000L) return;
+        // Keep outliers in telemetry, but never let a stalled frame steer playback.
+        if (Math.abs(error) <= 150_000_000L && when > feedbackNs) {
+            filtered += (error - filtered) / 6;
+            if (when - feedbackNs >= 50_000_000L) {
+                feedbackNs = when;
+                if (filtered > 8_000_000L) limit = Math.min(MAX_HOLD, limit + 4_000_000L);
+                else if (filtered < -8_000_000L) limit = Math.max(INITIAL, limit - 2_000_000L);
+                // Compensate for scheduling/display quantization, with anti-windup.
+                long step = Math.max(-1_000_000L, Math.min(1_000_000L, filtered / 8));
+                correction = Math.max(-12_000_000L, Math.min(8_000_000L, correction + step));
+            }
+        }
         int us = (int)(error / 1000);
         sum += us;
         absolute += Math.abs(us);

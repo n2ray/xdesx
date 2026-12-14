@@ -210,6 +210,7 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         final android.graphics.Bitmap bitmap = image;
         float hotX = (shape == null ? arrow.tip : shape.hotX) / (float)width;
         float hotY = (shape == null ? arrow.tip : shape.hotY) / (float)width;
+        long queuedNs = System.nanoTime();
         cursorPending = true;
         cursorWriter.execute(() -> {
             try {
@@ -219,7 +220,7 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
                         p.cursorShape(out.toByteArray(), 0, out.size(), (float)bitmap.getWidth()/width,
                                 (float)bitmap.getHeight()/width, hotX, hotY);
                 }
-                if (p.alive()) p.cursorPosition(x, y, inside);
+                if (p.alive()) p.cursorPosition(x, y, inside, queuedNs);
             } finally {
                 ui.post(() -> { cursorPending = false; sendCursor(); });
             }

@@ -12,23 +12,30 @@ final class CursorMoves {
     private final class Move implements Runnable {
         float x, y;
         boolean shown;
+        Runnable applied;
 
         @Override public void run() {
             synchronized (CursorMoves.this) {
                 if (pending == this) pending = null;
             }
             target.place(x, y, shown);
+            if (applied != null) applied.run();
         }
     }
 
     synchronized void barrier() { pending = null; }
 
-    synchronized Runnable update(float x, float y, boolean shown) {
+    Runnable update(float x, float y, boolean shown) {
+        return update(x, y, shown, null);
+    }
+
+    synchronized Runnable update(float x, float y, boolean shown, Runnable applied) {
         boolean post = pending == null || shown != pending.shown;
         if (post) pending = new Move();
         pending.x = x;
         pending.y = y;
         pending.shown = shown;
+        pending.applied = applied; // A coalesced-away sample never reached the UI.
         return post ? pending : null;
     }
 }
