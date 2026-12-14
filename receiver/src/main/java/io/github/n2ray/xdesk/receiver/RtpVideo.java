@@ -1,5 +1,6 @@
 package io.github.n2ray.xdesk.receiver;
 
+import io.github.rasulnurmamedow.moonlighthost.Moonlight;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 
@@ -33,6 +34,33 @@ final class RtpVideo {
         pulse = n;
         return true;
     }
+    private Moonlight.Receiver moon;
+    void enableMoonlight() { moon = new Moonlight.Receiver(); }
+    void close() { if (moon != null) moon.close(); }
+
+    // The host starts at frame 1. 'next' counts completed frames, matching idle pulses.
+    private void moonPacket(ByteBuffer p) {
+        if (p.remaining() != 1200 || p.getLong() != tokenA || p.getLong() != tokenB) return;
+        int n = moon.packet(p.array());
+        if (n == 0) return;
+        fragments++;
+        if (n == 1) return;
+        recovered = moon.recovered;
+        if (moon.frame != next + 1) {
+            losses++;
+            needKey = true;
+        }
+        next = moon.frame;
+        if (needKey && moon.flags != KEY) {
+            skipped++;
+            sink.requestKey();
+        } else {
+            needKey = sink.frame(moon.pts, moon.flags, moon.data, n);
+            if (needKey) { rejected++; sink.requestKey(); }
+            else delivered++;
+        }
+    }
+
     private boolean needKey = true;
     int delivered, recovered, losses, rejected, skipped, fragments;
     boolean recoverDecoder() { return needKey && sink.recoverDecoder(); }
@@ -47,6 +75,7 @@ final class RtpVideo {
 
     // Frame numbers use modulo-2^32 arithmetic. Find by identity, not id % WINDOW across wrap.
     void packet(ByteBuffer p, long now) {
+        if (moon != null) { moonPacket(p); return; }
         int length = p.remaining() - HEADER;
         if (length <= 0 || length > CHUNK || (p.get() & 255) != 0x80) return;
         int type = p.get() & 127;

@@ -1,6 +1,7 @@
 package io.github.n2ray.xdesk.receiver;
 
 import io.github.n2ray.xdesx.video.VideoWire;
+import io.github.rasulnurmamedow.moonlighthost.Moonlight;
 import android.os.SystemClock;
 import android.util.Log;
 
@@ -308,7 +309,7 @@ final class Session extends Thread implements Video.Listener {
         lastKeyRequest = -KEY_FRAME_EVERY_MS;
     }
 
-    private void openUdp(Video video, int id, int port, boolean configured, boolean probe) {
+    private void openUdp(Video video, int id, int port, boolean configured, boolean probe, boolean moon) {
         Runnable fallback = () -> outbox.offer(message(UdpVideo.STOP, ByteBuffer.allocate(4).putInt(id).array()));
         if (!configured || port == 0 || udp != null) {
             fallback.run();
@@ -316,7 +317,7 @@ final class Session extends Thread implements Video.Listener {
         }
         long a = Store.RANDOM.nextLong(), b = Store.RANDOM.nextLong();
         try {
-            udp = new UdpVideo(socket, port, a, b, new RtpVideo.Sink() {
+            UdpVideo next = new UdpVideo(socket, port, a, b, new RtpVideo.Sink() {
                 public boolean frame(long pts, int flags, byte[] bytes, int size) {
                     return receive(video, pts, flags, bytes, size, true);
                 }
@@ -327,7 +328,9 @@ final class Session extends Thread implements Video.Listener {
                     return video.recoverDecoder();
                 }
             }, fallback, probe ? feedback(id) : null);
-        } catch (IOException | RuntimeException e) {
+            if (moon) next.enableMoonlight();
+            udp = next;
+        } catch (IOException | RuntimeException | LinkageError e) {
             Log.i(MainActivity.TAG, "UDP unavailable: " + e);
             fallback.run();
             return;
@@ -338,15 +341,21 @@ final class Session extends Thread implements Video.Listener {
         outbox.offer(message(UdpVideo.READY, ready));
         if (wire != null && probe) udp.allowIdle();
         udp.start();
-        Log.i(MainActivity.TAG, "UDP video negotiated");
+        Log.i(MainActivity.TAG, moon ? "Moonlight RTP/RS negotiated" : "UDP video negotiated");
     }
 
     private void stream() throws IOException {
         socket.setSoTimeout(LOST_AFTER_MS);
-        outbox.offer(message(VideoWire.OPTIONS, new byte[]{VideoWire.DIRECT_UDP | VideoWire.DESKTOP_CURSOR}));
+        boolean moon = r.store.moonlight() && Moonlight.AVAILABLE;
+        int options = VideoWire.DIRECT_UDP | VideoWire.DESKTOP_CURSOR;
+        if (moon) options |= VideoWire.MOONLIGHT | VideoWire.OPUS_CAP;
+        outbox.offer(message(VideoWire.OPTIONS, new byte[]{(byte) options}));
+        Moonlight.AudioDecoder opus = null;
+        byte[] pcm = new byte[Moonlight.PCM_BYTES];
         Thread sender = new Thread(this::sendLoop, "sender");
         sender.start();
         Video video = new Video(r.surface(), this, metrics);
+        video.moonlight = moon;
         boolean udpAllowed = false, configured = false;
         byte[] buf = new byte[1 << 18], abuf = new byte[1 << 14];
         try {
@@ -359,9 +368,14 @@ final class Session extends Thread implements Video.Listener {
                         if (len != 4) skip(len);
                         else if (in.readInt() == offer && udp != null && udp.commit()) activeOffer = offer;
                         break;
+                    case VideoWire.MOONLIGHT_PROBE:
                     case UdpVideo.PROBE:
                     case UdpVideo.OPEN:
-                        if (len == 6) openUdp(video, in.readInt(), in.readUnsignedShort(), configured, type == UdpVideo.PROBE);
+                        if (len == 6) {
+                            boolean requested = type == VideoWire.MOONLIGHT_PROBE;
+                            openUdp(video, in.readInt(), in.readUnsignedShort(),
+                                    configured && (!requested || (moon && wire != null)), type != UdpVideo.OPEN, requested);
+                        }
                         else skip(len);
                         break;
                     case UdpVideo.STOP:
@@ -393,7 +407,7 @@ final class Session extends Thread implements Video.Listener {
                             r.ui.cursorPosition(0, 0, false);
                             r.ui.passthrough(directVideo);
                         }
-                        video.format(codec, w, h, epoch);
+                        video.prepare(codec, w, h, epoch);
                         udpAllowed = wire != null ? (codec == Video.H264 || codec == Video.H265)
                                 : !directVideo && codec == Video.H264;
                         lastKeyRequest = -KEY_FRAME_EVERY_MS;
@@ -419,7 +433,22 @@ final class Session extends Thread implements Video.Listener {
                         int rate = in.readInt(), channels = in.readUnsignedByte(), encoding = in.readUnsignedByte();
                         skip(len - 6);
                         if (audio != null) audio.close();
+                        if (opus != null) { opus.close(); opus = null; }
                         audio = Audio.create(rate, channels, encoding);
+                        break;
+                    }
+                    case VideoWire.OPUS: {
+                        if ((options & VideoWire.OPUS_CAP) == 0 || len < 9 || len > 1283) { skip(len); break; }
+                        long pts = in.readLong();
+                        int bytes = len - 8;
+                        in.readFully(abuf, 0, bytes);
+                        if (audio == null) break;
+                        if (opus == null) opus = new Moonlight.AudioDecoder();
+                        if (opus.decodeFrame(abuf, bytes, pcm)) audio.write(pcm, 0, pcm.length, pts);
+                        else {
+                            options &= ~VideoWire.OPUS_CAP;
+                            outbox.offer(message(VideoWire.OPTIONS, new byte[]{(byte) options}));
+                        }
                         break;
                     }
                     case AUDIO_DATA: {
@@ -553,6 +582,7 @@ final class Session extends Thread implements Video.Listener {
             sender.interrupt();
             stopUdp(video);
             video.release();
+            if (opus != null) opus.close();
             if (audio != null) audio.close();
             if (control) files().drop();
         }

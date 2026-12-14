@@ -323,3 +323,42 @@ Run the receiver JVM tests with `./gradlew :receiver:testDebugUnitTest`. Before 
 test a legacy sender, both control modes, UDP blocked, loss bursts, resize, a still desktop,
 Mac transitions and reconnect on real devices. Compare input-to-display latency and readability
 against TCP at the same encoder settings. The receiver's decode log alone cannot measure this.
+
+## Embedded Moonlight media (1.0.1-beta.6)
+
+The Xdesx pairing, cursor, input, video format, authenticated video envelope and
+first-picture status remain in use. This requires an Xdesx peer. A stock GameStream
+client cannot initiate the Xdesx session. The receiver's Moonlight switch applies
+on the next connection. The old protocol remains available with the switch off,
+with older peers, and when native libraries are unavailable.
+
+OPTIONS bit 2 advertises Moonlight video and bit 3 advertises Opus. A type 52
+MOONLIGHT_PROBE has the same payload and path validation as type 43. Only send it
+for extended authenticated video with verified UDP and idle support. An unconfirmed
+older probe may be canceled by STOP when OPTIONS arrives. START still waits for
+a keyframe. A failed Moonlight path falls back to TCP at a keyframe and subsequent
+UDP probes on that connection use the compatibility packetizer.
+
+Each 1200-byte datagram has the 16-byte verified cookie followed by a 1184-byte
+Moonlight RTP packet. The 16-byte extended RTP and 16-byte NV header leave 1152
+bytes per data shard. Frame numbers start at 1. Sequence numbers start at 0.
+The 8-byte Sunshine short frame header includes frame type and final shard length.
+Next come u64 big-endian original PTS in microseconds and the sealed access unit.
+The exact PTS and IDR flag are authenticated by the existing video envelope.
+Moonlight Host computes 20% Reed-Solomon parity using nanors, up to 255 total
+shards per block and four blocks per picture. Extremely large frames use zero
+parity or return to TCP beyond the four-block limit. Moonlight Common C reorders
+and repairs shards before opening the authenticated payload. The idle pulse
+counts completed frame numbers. IDR recovery is requested over Xdesx control.
+
+A source change keeps the control connection and audio alive. The receiver holds
+the prior display while staging new configuration until a matching independent
+picture arrives. Compatible surface decoders are flushed and reused at that
+boundary. The Mac relay forwards compressed access units, with the local decoder
+kept until first output is acknowledged. A fresh UDP probe can run during that
+first TCP picture. Oversized Mac modes leave desktop transport intact.
+
+Opus data type 53 carries the same timestamp as AUDIO_DATA followed by one 5 ms
+48 kHz stereo low-delay Opus frame. It shares the ordered TCP audio path and
+AUDIO_FORMAT describes its PCM output. Type 4 remains supported. Clearing bit 3
+requests PCM fallback. Audio and control still require a trusted network.

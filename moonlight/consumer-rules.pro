@@ -1,0 +1,1 @@
+-keepclasseswithmembers,includedescriptorclasses class io.github.rasulnurmamedow.moonlighthost.** { native <methods>; }

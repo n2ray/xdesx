@@ -32,4 +32,7 @@
     <string name="bar_switcher">切换器</string>
     <string name="bar_disconnect">断开</string>
     <string name="file_saved">已保存到 %1$s</string>
+    <string name="moonlight">Moonlight 串流</string>
+    <string name="moonlight_on">下次连接优先使用 Moonlight 串流</string>
+    <string name="moonlight_off">下次连接使用 Xdesx 兼容模式</string>
 </resources>

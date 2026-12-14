@@ -48,6 +48,11 @@ final class UdpVideo extends Thread {
         }
     }
 
+    void enableMoonlight() {
+        try { frames.enableMoonlight(); }
+        catch (RuntimeException | LinkageError e) { socket.close(); throw e; }
+    }
+
     void allowIdle() { frames.allowIdle(); }
 
     int port() {
@@ -216,6 +221,7 @@ final class UdpVideo extends Thread {
             if (!closing && feedback != null) feedback.report(SOCKET, 0, 0, 0, 0, 0);
         } finally {
             socket.close();
+            frames.close();
             if (!closing) fallback.run();
         }
     }

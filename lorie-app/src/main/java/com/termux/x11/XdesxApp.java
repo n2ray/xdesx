@@ -109,7 +109,12 @@ public final class XdesxApp extends LorieApp implements Application.ActivityLife
         if (desktop && (desktopController == null || !desktopController.directMacFullscreen(display))) return null;
         WirelessDisplay output = WirelessDisplay.get(this);
         if (!output.canForward(hevc)) return null;
-        return (target, ask) -> output.openNativeMac(target, hevc, ask);
+        return new com.termux.x11.mac.Passthrough.Provider() {
+            @Override public boolean accepts(int w, int h) { return output.fitsMacPicture(w, h); }
+            @Override public com.termux.x11.mac.Passthrough open(int target, Runnable ask) {
+                return output.openNativeMac(target, hevc, ask);
+            }
+        };
     }
 
     public int desktopScale(){

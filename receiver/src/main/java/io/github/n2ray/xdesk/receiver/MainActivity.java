@@ -998,6 +998,17 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Re
                 });
         panel.addView(controlRow, new LinearLayout.LayoutParams(-1, -2));
 
+        if (io.github.rasulnurmamedow.moonlighthost.Moonlight.AVAILABLE) {
+            View media = optionRow(Chrome.COMPUTER, getString(R.string.moonlight), Chrome.TEXT,
+                    new Chrome.Toggle(this, store.moonlight()), v -> {
+                        store.setMoonlight(!store.moonlight());
+                        Toast.makeText(this, store.moonlight() ? R.string.moonlight_on : R.string.moonlight_off,
+                                Toast.LENGTH_LONG).show();
+                        dialog.dismiss();
+                    });
+            panel.addView(media, new LinearLayout.LayoutParams(-1, -2));
+        }
+
         View forgetRow = optionRow(Chrome.FORGET, getString(R.string.menu_forget), Chrome.DANGER, null, v -> {
             store.forgetPhones();
             Toast.makeText(this, R.string.forgotten, Toast.LENGTH_LONG).show();

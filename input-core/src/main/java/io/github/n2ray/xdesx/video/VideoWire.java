@@ -14,6 +14,7 @@ public final class VideoWire {
     public static final int CAP = 32, STATUS = 48, TIMING = 49;
     public static final int DECODER_STALL = 3, DIAGNOSTICS = 51;
     public static final int OPTIONS = 50, DIRECT_UDP = 1, DESKTOP_CURSOR = 2;
+    public static final int MOONLIGHT = 4, OPUS_CAP = 8, MOONLIGHT_PROBE = 52, OPUS = 53;
     public static final int AVC = 0x68323634, HEVC = 0x68323635;
     public static final int DIRECT = 1, FORMAT_SIZE = 13;
     private final SecretKeySpec key;

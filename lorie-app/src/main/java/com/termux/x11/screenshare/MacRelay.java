@@ -57,6 +57,7 @@ final class MacRelay {
             byte[] params = DirectPicture.config(bytes, size, hevc);
             if (params == null) { failed = true; return false; }
             if (p == null) {
+                if (!provider.accepts(w, h)) { failed = true; return false; }
                 p = provider.open(display, this::requestKey);
                 if (p == null) { failed = true; return false; }
                 synchronized (this) {

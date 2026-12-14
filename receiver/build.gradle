@@ -39,5 +39,6 @@ android {
 dependencies {
     // The gesture engine, shared with the phone
     implementation project(':input-core')
+    implementation project(':moonlight')
     testImplementation 'junit:junit:4.13.2'
 }

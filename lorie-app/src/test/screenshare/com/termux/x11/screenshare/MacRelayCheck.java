@@ -34,6 +34,14 @@ public final class MacRelayCheck implements Passthrough {
     public void end() { ended = true; }
 
     private void run() {
+        MacRelay incompatible = new MacRelay(new Passthrough.Provider() {
+            @Override public boolean accepts(int w, int h) { return w <= 1920 && h <= 1080; }
+            @Override public Passthrough open(int id, Runnable request) {
+                throw new AssertionError("incompatible Mac took over the desktop");
+            }
+        }, 387, false, 100, () -> requests++);
+        check(!incompatible.forward(KEY, KEY.length, 123000, true, 2560, 1600));
+        check(incompatible.failed(200) && incompatible.revoke() == null);
         MacRelay pending = relay();
         check(!pending.failed(999) && requests == 0);
         check(!pending.failed(1000) && !pending.failed(1001) && requests == 1);

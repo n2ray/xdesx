@@ -1,0 +1,18 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(moonlighthost C)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(OPUS_INSTALL_PKG_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
+set(OPUS_INSTALL_CMAKE_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
+add_subdirectory(opus)
+add_library(moonlighthost SHARED
+    opus_jni.c fec_jni.c bridge.c common/RtpVideoQueue.c
+    nanors/rs.c nanors/deps/obl/oblas_common.c nanors/deps/obl/oblas_lite.c)
+target_include_directories(moonlighthost PRIVATE opus/include nanors nanors/deps nanors/deps/obl common)
+target_link_libraries(moonlighthost PRIVATE opus)
+if(ANDROID)
+    target_link_options(moonlighthost PRIVATE "-Wl,--exclude-libs,ALL")
+else()
+    find_package(JNI REQUIRED)
+    target_include_directories(moonlighthost PRIVATE ${JNI_INCLUDE_DIRS})
+endif()
+set_target_properties(moonlighthost PROPERTIES C_VISIBILITY_PRESET hidden)

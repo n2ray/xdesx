@@ -33,4 +33,7 @@
     <string name="bar_switcher">Switcher</string>
     <string name="bar_disconnect">Disconnect</string>
     <string name="file_saved">Saved to %1$s</string>
+    <string name="moonlight">Moonlight streaming</string>
+    <string name="moonlight_on">Moonlight enabled for the next connection</string>
+    <string name="moonlight_off">Next connection will use Xdesx compatibility mode</string>
 </resources>

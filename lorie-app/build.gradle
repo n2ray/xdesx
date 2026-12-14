@@ -138,6 +138,7 @@ dependencies {
     implementation 'com.caverock:androidsvg-aar:1.4'
     // The gesture engine, shared with the receiver
     implementation project(':input-core')
+    implementation project(':moonlight')
     // The settings pages (LoriePreferences, upstream) are androidx.preference's; AppCompatActivity comes with it
     implementation "androidx.preference:preference:1.2.1"
     // Android apps on the external display: runs the input injector as the shell user

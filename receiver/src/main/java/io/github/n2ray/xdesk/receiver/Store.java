@@ -51,6 +51,12 @@ final class Store {
         return prefs.getBoolean("control", context.getPackageManager().hasSystemFeature("android.hardware.touchscreen"));
     }
 
+    synchronized boolean moonlight() { return prefs.getBoolean("moonlight", true); }
+
+    synchronized void setMoonlight(boolean on) {
+        prefs.edit().putBoolean("moonlight", on).apply();
+    }
+
     synchronized void setControl(boolean on) {
         prefs.edit().putBoolean("control", on).apply();
     }

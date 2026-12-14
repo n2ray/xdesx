@@ -1,5 +1,6 @@
 package com.termux.x11;
 
+import io.github.rasulnurmamedow.moonlighthost.MoonlightSender;
 import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
@@ -59,6 +60,10 @@ final class UdpSender {
     private final ByteBuffer packet = ByteBuffer.allocate(HEADER + CHUNK);
     private final byte[] repair = new byte[CHUNK];
     private int sequence, frame;
+    private boolean moonlight;
+    private MoonlightSender sender;
+    void enableMoonlight() { moonlight = true; }
+    boolean moonlight() { return moonlight; }
     private long a, b;
     private boolean ready, waitingKey = true, probing;
     private long activeSince, verifiedAt, lastVideo, lastPulse;
@@ -122,6 +127,7 @@ final class UdpSender {
         transport.connect(port);
         a = data.getLong();
         b = data.getLong();
+        if (moonlight) sender = new MoonlightSender(a, b, transport::send);
         connected = true;
         if (probing) {
             byte[] cookie = Arrays.copyOfRange(reply, 6, 22);
@@ -148,6 +154,13 @@ final class UdpSender {
 
     void send(ByteBuffer encoded, long pts, boolean key, long now) throws IOException {
         if (!ready || (waitingKey && !key)) return;
+        if (sender != null) {
+            sender.send(encoded, pts, key, frame + 1);
+            frame++;
+            lastVideo = now;
+            waitingKey = false;
+            return;
+        }
         ByteBuffer data = encoded.duplicate();
         int size = data.remaining();
         if (size <= 0 || size > MAX_FRAME) throw new IOException("invalid UDP frame size");

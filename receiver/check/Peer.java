@@ -8,6 +8,11 @@ public final class Peer implements RtpVideo.Sink {
     public byte[] expected;
     public io.github.n2ray.xdesx.video.VideoWire wire;
     public int count, requests;
+    public void moonlight() { video.enableMoonlight(); video.allowIdle(); }
+    public void close() { video.close(); }
+    public int repaired() { return video.recovered; }
+    public int lost() { return video.losses; }
+    public boolean idle(byte[] pulse) { return video.idle(ByteBuffer.wrap(pulse)); }
     public void receive(byte[] data) { video.packet(ByteBuffer.wrap(data), 0); }
     public void expire() { video.tick(21_000_000); }
     public boolean frame(long pts, int flags, byte[] data, int length) {

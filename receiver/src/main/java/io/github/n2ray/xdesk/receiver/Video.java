@@ -55,6 +55,27 @@ final class Video {
         this.listener = listener;
     }
 
+    private int pendingCodec, pendingW, pendingH, pendingEpoch;
+    private byte[] pendingConfig;
+    private boolean switching;
+    boolean moonlight;
+
+    // Leave the previous surface and codec alone until the replacement has
+    // both authenticated parameter sets and an independent picture.
+    void prepare(int codecId, int w, int h, int id) {
+        switching = false;
+        pendingConfig = null;
+        if (codec == null || broken || (codecId != H264 && codecId != H265)) {
+            format(codecId, w, h, id);
+            return;
+        }
+        pendingCodec = codecId;
+        pendingW = w;
+        pendingH = h;
+        pendingEpoch = id;
+        switching = true;
+    }
+
     void format(int codecId, int w, int h, int id) {
         pressure = new DecodePressure();
         blocked = false;
@@ -101,7 +122,7 @@ final class Video {
     }
 
     boolean requestCatchUp() {
-        return pressure != null && !needKey && pressure.requestKey();
+        return !switching && pressure != null && !needKey && pressure.requestKey();
     }
 
     boolean datagramFrame(long pts, int flags, byte[] data, int len) {
@@ -109,6 +130,19 @@ final class Video {
     }
 
     private boolean frame(long pts, int flags, byte[] data, int len, long waitUs) {
+        if (switching) {
+            if ((flags & FLAG_CONFIG) != 0) {
+                pendingConfig = Arrays.copyOf(data, len);
+                return false;
+            }
+            // Both desktop and Mac send CSD separately after every VIDEO_FORMAT.
+            // Never flush on an unauthenticated or incomplete handoff.
+            if ((flags & FLAG_KEY) == 0 || pendingConfig == null) return true;
+            switching = false;
+            format(pendingCodec, pendingW, pendingH, pendingEpoch);
+            config = pendingConfig;
+            pendingConfig = null;
+        }
         if (mime == null || broken) return false;
         if (output != null && output.failed) {
             Log.w(MainActivity.TAG, "decoder failed, resetting");
@@ -215,10 +249,10 @@ final class Video {
     }
 
     private boolean create() {
-        return create(Screen.lowLatencyDecoder(mime, width, height));
+        return create(Screen.lowLatencyDecoder(mime, width, height), moonlight);
     }
 
-    private boolean create(String fast) {
+    private boolean create(String fast, boolean vendor) {
         try {
             codec = fast == null ? MediaCodec.createDecoderByType(mime) : MediaCodec.createByCodecName(fast);
             MediaFormat f = MediaFormat.createVideoFormat(mime, width, height);
@@ -231,17 +265,19 @@ final class Video {
                 // Amlogic decoders hold about 5 frames (100 ms) before showing anything; this private key makes
                 // them output each frame as it is decoded (Moonlight does the same)
                 f.setInteger("vdec-lowlatency", 1);
+                if (vendor) MoonlightCodec.configure(f, codec.getName());
             }
             codec.configure(f, surface, null, 0);
             codec.start();
         } catch (Exception e) {
             Log.w(MainActivity.TAG, "decoder " + mime + " " + width + "x" + height + ": " + e);
             releaseCodec();
-            if (fast != null) return create(null);
+            if (vendor) return create(fast, false);
+            if (fast != null) return create(null, false);
             if (!plainFormat) {
                 // Some decoders refuse keys they do not know
                 plainFormat = true;
-                return create(null);
+                return create(null, false);
             }
             broken = true;
             listener.cannotDecode(width, height);
@@ -254,6 +290,7 @@ final class Video {
 
     private void startOutput() {
         output = new Output(codec, listener, epoch, metrics, pressure);
+        output.latest = moonlight;
         if (android.os.Build.VERSION.SDK_INT >= 23) {
             Output current = output;
             try {
@@ -294,6 +331,7 @@ final class Video {
         private final int epoch;
         private final ConcurrentHashMap<Long, long[]> received = new ConcurrentHashMap<>();
         volatile boolean quit, failed;
+        boolean latest;
 
         private final Metrics metrics;
 
@@ -330,9 +368,11 @@ final class Video {
                     }
                     // Only skip *decoded* stale pictures if a newer output is already available.
                     // Never discard an encoded reference, the first picture, or the last still.
-                    for (int drain = 0; shown && drain < 4; drain++) {
+                    // Adapted from Moonlight Android MediaCodecDecoderRenderer's
+                    // lowest latency mode. Bound draining so a busy codec still presents.
+                    for (int drain = 0; shown && drain < (latest ? 8 : 4); drain++) {
                         long[] stamp = received.get(info.presentationTimeUs);
-                        if (stamp == null || System.nanoTime() - stamp[0] < 33_333_333L) break;
+                        if (!latest && (stamp == null || System.nanoTime() - stamp[0] < 33_333_333L)) break;
                         int next = codec.dequeueOutputBuffer(newer, 0);
                         if (next < 0) break;
                         if ((newer.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
@@ -348,7 +388,8 @@ final class Video {
                         newer = old;
                     }
                     long due = listener.presentation(info.presentationTimeUs);
-                    if (due == 0) codec.releaseOutputBuffer(i, true);
+                    if (latest) codec.releaseOutputBuffer(i, due == 0 ? System.nanoTime() : due);
+                    else if (due == 0) codec.releaseOutputBuffer(i, true);
                     else codec.releaseOutputBuffer(i, due);
                     if (!shown && !quit && !received.isEmpty()) {
                         shown = true;

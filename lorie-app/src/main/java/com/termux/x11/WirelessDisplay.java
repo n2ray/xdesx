@@ -1,6 +1,7 @@
 package com.termux.x11;
 
 import io.github.n2ray.xdesx.video.VideoWire;
+import io.github.rasulnurmamedow.moonlighthost.Moonlight;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -183,7 +184,7 @@ final class WirelessDisplay {
     private volatile long lastSyncRequest;
     private volatile UdpSender udp;
     private int udpOffer;
-    private boolean udpDisabled, tcpNeedsKey;
+    private boolean udpDisabled, tcpNeedsKey, moonlightFailed;
     private final UdpSender.Retry retry = new UdpSender.Retry();
     private volatile int receiverFps = 60;
     private int encoderFps;
@@ -192,12 +193,13 @@ final class WirelessDisplay {
     private volatile boolean avcOnly, restartEncoder;
     private volatile int videoEpoch, receiverOptions;
     private int slowWindows;
-    private long firstOutputDeadline;
+    private long firstOutputDeadline, formatStartedMs;
 
     private boolean advancedVideo() { return !web && videoWire != null; }
 
     private void videoFormat(int codec, int width, int height, boolean direct) throws IOException {
         decoderStalled = false;
+        formatStartedMs = SystemClock.uptimeMillis();
         byte[] format = advancedVideo() ? videoWire.format(codec, width, height, ++videoEpoch, direct)
                 : ByteBuffer.allocate(8).putInt(codec).putShort((short) width).putShort((short) height).array();
         firstOutputDeadline = 0;
@@ -219,6 +221,9 @@ final class WirelessDisplay {
 
     private void outputStatus(int id, boolean ok) {
         if (!advancedVideo() || id != videoEpoch) return;
+        Log.i(TAG, "receiver #" + id + (macPass == null ? " desktop" : " Mac direct") +
+                (ok ? " first output" : " output failed") + " handoff_ms=" +
+                (SystemClock.uptimeMillis() - formatStartedMs));
         firstOutputDeadline = ok ? -1 : 0;
         MacPass p = macPass;
         if (p != null) {
@@ -903,7 +908,7 @@ final class WirelessDisplay {
                 receiverCodecs = codecs;
                 receiverFps = (codecs & UdpSender.PROBE_CAP) != 0 ? Math.min(120, refresh) : 60;
                 synchronized (writeLock) {
-                    udpDisabled = false;
+                    moonlightFailed = udpDisabled = false;
                     retry.reset();
                 }
                 inputReceiver = !displayOnly && (codecs & CODECS_SENDS_INPUT) != 0;
@@ -1486,7 +1491,18 @@ final class WirelessDisplay {
                     in.readFully(b);
                     if (type == VideoWire.OPTIONS && size == 1) {
                         synchronized (writeLock) {
-                            if (socket == mine && !webLost && advancedVideo()) receiverOptions = b[0] & 255;
+                            if (socket == mine && !webLost && advancedVideo()) {
+                                boolean wasMoon = moonlightEnabled();
+                                receiverOptions = b[0] & 255;
+                                // A cached desktop config can start a legacy probe before OPTIONS
+                                // arrives. Replace only a pending probe, never a playing stream.
+                                if (!wasMoon && moonlightEnabled() && udp != null && udp.probing()) {
+                                    byte[] cancel = udp.stop();
+                                    resetUdp();
+                                    writeMessage(UdpSender.STOP, cancel, 0, cancel.length);
+                                    offerUdp();
+                                }
+                            }
                         }
                         continue;
                     }
@@ -1857,6 +1873,10 @@ final class WirelessDisplay {
         }
     }
 
+    private boolean moonlightEnabled() {
+        return !moonlightFailed && supportsIdleAndDirectUdp() && (receiverOptions & VideoWire.MOONLIGHT) != 0 && Moonlight.AVAILABLE;
+    }
+
     private void offerUdp() throws IOException {
         if (macPass != null && !supportsIdleAndDirectUdp()) return;
         if (web || wired() || webLost || udpDisabled || decoderStalled || udp != null ||
@@ -1871,11 +1891,18 @@ final class WirelessDisplay {
         }
         byte[] offer = udp.offer();
         if ((receiverCodecs & UdpSender.PROBE_CAP) != 0) udp.probeMode();
-        writeMessage(udp.probing() ? UdpSender.PROBE : UdpSender.OPEN, offer, 0, offer.length);
+        if (moonlightEnabled()) udp.enableMoonlight();
+        int type = udp.moonlight() ? VideoWire.MOONLIGHT_PROBE : udp.probing() ? UdpSender.PROBE : UdpSender.OPEN;
+        writeMessage(type, offer, 0, offer.length);
     }
 
     private void fallbackUdp(boolean notify) throws IOException {
         byte[] stop = udp.stop();
+        if (udp.moonlight()) {
+            // Do not cycle a failed media profile on every probe in this session.
+            moonlightFailed = true;
+            Log.i(TAG, "Moonlight stopped, next UDP probe uses compatibility mode");
+        }
         boolean probing = udp.probing();
         if (udp.stable(SystemClock.uptimeMillis())) retry.reset();
         resetUdp();
@@ -1967,7 +1994,8 @@ final class WirelessDisplay {
             writeMessage(UdpSender.START, id, 0, id.length);
             if (udp == null) return;
             Log.i(TAG, "UDP video ready #" + ByteBuffer.wrap(id).getInt() +
-                    (macPass == null ? " desktop" : " Mac direct") + " epoch=" + videoEpoch);
+                    (macPass == null ? " desktop" : " Mac direct") + " epoch=" + videoEpoch
+                    + (udp.moonlight() ? " Moonlight RTP/RS" : " Xdesx RTP/XOR"));
         }
         data = videoPayload(data, pts, flags);
         int size = data.remaining();
@@ -2056,7 +2084,8 @@ final class WirelessDisplay {
                     requestVideoKey();
                 }
                 if (udp != null && udp.expired(now)) fallbackUdp(true);
-                if (pass != null && pass.confirmed() && supportsIdleAndDirectUdp() && !pass.offered) {
+                if (pass != null && pass.alive() && pass.keySent && (pass.confirmed() || moonlightEnabled())
+                        && supportsIdleAndDirectUdp() && !pass.offered) {
                     pass.offered = true;
                     offerUdp();
                 }
@@ -2072,7 +2101,7 @@ final class WirelessDisplay {
                 b.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
                 encoder.setParameters(b);
             }
-            int index = encoder.dequeueOutputBuffer(info, rest ? 40_000 : 16_000);
+            int index = encoder.dequeueOutputBuffer(info, rest && !supportsIdleAndDirectUdp() ? 40_000 : 16_000);
             if (index < 0) continue;
             try {
                 if (info.size > 0) {
@@ -2180,19 +2209,52 @@ final class WirelessDisplay {
         soundPipe = pfd;
         soundCaptured = true;
         new Thread(() -> {
-            byte[] buf = new byte[OutputCapture.CHUNK];
-            try (InputStream in = new FileInputStream(pfd.getFileDescriptor())) {
+            byte[] buf = new byte[OutputCapture.CHUNK], packet = new byte[256];
+            Moonlight.AudioEncoder opus = null;
+            boolean opusFailed = false;
+            try (DataInputStream in = new DataInputStream(new FileInputStream(pfd.getFileDescriptor()))) {
                 // Again after the sound came back from the phone: the receiver starts a new player
                 ByteBuffer format = ByteBuffer.allocate(6).putInt(OutputCapture.RATE).put((byte) 2).put((byte) 1);
                 writeMessage(AUDIO_FORMAT, format.array(), 0, 6);
                 while (running && soundPipe == pfd) {
-                    int n = in.read(buf);
-                    if (n < 0 || soundPipe != pfd) break;
+                    boolean compress = !opusFailed && !web && !wired() && advancedVideo()
+                            && (receiverOptions & VideoWire.OPUS_CAP) != 0 && Moonlight.AVAILABLE;
+                    int n;
+                    if (compress) {
+                        n = Moonlight.PCM_BYTES;
+                        in.readFully(buf, 0, n);
+                    } else {
+                        n = in.read(buf);
+                        if (n < 0) break;
+                    }
+                    if (soundPipe != pfd) break;
                     byte[] head = ByteBuffer.allocate(8).putLong(System.nanoTime() / 1000).array();
+                    if (compress) {
+                        try {
+                            if (opus == null) {
+                                opus = new Moonlight.AudioEncoder();
+                                Log.i(TAG, "Moonlight Opus stereo 48 kHz 5 ms");
+                            }
+                            int bytes = opus.encode(buf, packet);
+                            if (bytes > 0) {
+                                synchronized (writeLock) {
+                                    if ((receiverOptions & VideoWire.OPUS_CAP) != 0 && advancedVideo() && !web) {
+                                        writeMessage(VideoWire.OPUS, head, ByteBuffer.wrap(packet, 0, bytes), bytes);
+                                        continue;
+                                    }
+                                }
+                            } else opusFailed = true;
+                        } catch (RuntimeException | LinkageError failure) {
+                            opusFailed = true;
+                            Log.w(TAG, "Opus unavailable, using PCM", failure);
+                        }
+                    }
                     writeMessage(AUDIO_DATA, head, ByteBuffer.wrap(buf, 0, n), n);
                 }
             } catch (IOException e) {
                 Log.i(TAG, "sound: " + e.getMessage());
+            } finally {
+                if (opus != null) opus.close();
             }
         }, "xdesk-wireless-sound").start();
         ui.post(() -> {
@@ -2270,6 +2332,12 @@ final class WirelessDisplay {
         return p;
     }
 
+    boolean fitsMacPicture(int w, int h) {
+        int[] r = receiverSize;
+        return w > 0 && h > 0 && r != null && Math.max(w, h) <= Math.max(r[0], r[1])
+                && Math.min(w, h) <= Math.min(r[0], r[1]);
+    }
+
     boolean canForward(boolean hevc) {
         return advancedVideo() && state == STREAMING && !webLost && running && (!hevc || takesPassthrough());
     }
@@ -2340,7 +2408,7 @@ final class WirelessDisplay {
         @Override public boolean parameters(byte[] config, int w, int h) {
             int[] r = receiverSize;
             // Its decoder was checked for the size it asked for, no more (PROTOCOL.md)
-            if (w < 1 || h < 1 || r == null || Math.max(w, h) > Math.max(r[0], r[1]) || Math.min(w, h) > Math.min(r[0], r[1])) {
+            if (!fitsMacPicture(w, h)) {
                 Log.i(TAG, "Mac picture " + w + "x" + h + " is larger than the receiver's " + (r != null ? r[0] + "x" + r[1] : "?"));
                 return false;
             }

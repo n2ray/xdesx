@@ -10,6 +10,9 @@ public interface Passthrough {
     interface Provider {
         /** A passthrough to the receiver of this display, or null when there is none that takes HEVC this way. */
         Passthrough open(int displayId, Runnable askKeyframe);
+
+        /** Preflight before revoking a working desktop path. */
+        default boolean accepts(int width, int height) { return true; }
     }
 
     /** The stream (re)starts with these VPS/SPS/PPS. False: this stream can't go through (too big): decode it. */
