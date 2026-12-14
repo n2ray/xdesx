@@ -114,8 +114,8 @@ lost connection.
   the receiver may drop frames until the next key frame and send KEY_FRAME.
 - **Size the receiver asks for:** its screen's real size, scaled down to fit the decoder's largest supported size
   (`MediaCodecInfo.VideoCapabilities`) and at most 1920 on the long side, keeping the aspect ratio, rounded to even.
-- **Audio:** 10 ms PCM capture blocks. The receiver requests a 32 ms AudioTrack buffer where supported
-  and budgets 60 ms total, or the effective track size plus 20 ms if larger. Include writes in flight.
+- **Audio:** 10 ms PCM or 5 ms Opus blocks. The receiver requests a 20 ms AudioTrack buffer where supported
+  and budgets 30 ms total, or the effective track size plus 10 ms if larger. Include writes in flight.
   Video presentation waits at most 8 ms for audio and skips this wait during interaction.
 - **One phone at a time.** A second phone gets BUSY.
 - **Idle screen:** the receiver's name, its address and port, and how to start from XDesk. While pairing, the
@@ -258,7 +258,11 @@ requests a keyframe from the active source and writes type 45 START (u32 ID) on 
 only when that independent picture is ready. The receiver must consume START
 before feeding queued UDP video to its decoder. A pending probe never owns the decoder.
 A new config, format or matching STOP cancels it. The sender abandons unconfirmed offers
-after 950 ms and verified probes without a keyframe after another 850 ms. Failed attempts back off for 5, 10, 20, 40 and then 60 seconds, reset after
+after 950 ms and verified probes without a keyframe after another 850 ms with older receivers.
+OPTIONS bit 4 advertises longer waits (2.2 s for path proof, then 3 s for an IDR).
+Receivers allow 2.6 s for a cookie and 4 s from PATH_OK for START. The sender retries
+the cookie twice and asks for up to three more IDRs, spaced beyond the Mac FIR throttle.
+The encoder pump services pending retries even if the desktop is still. Failed attempts back off for 5, 10, 20, 40 and then 60 seconds, reset after
 30 seconds of active UDP or on a new connection. A legacy OPEN retains the original handshake.
 
 Ask for an IDR after 200 ms without decoder input. Stop after 500 ms without fresh fragments
@@ -305,14 +309,18 @@ A separate socket reader feeds a bounded queue. After 60 clean frames the budget
 by 2 ms. A partial picture keeps the full 20 ms budget until a newer frame arrives,
 and a missing frame restores 20 ms. After unrepaired loss or decoder rejection,
 skip dependent frames and request a key frame at most once per 150 ms (500 ms for Mac direct).
-A UDP delta frame can wait 8 ms plus one 24 ms retry for a codec input buffer. With
+A UDP delta frame can wait 6 ms plus one 10 ms retry for a codec input buffer. With
 ongoing fragments and a real input timeout, the receiver may reset its decoder once
 after 750 ms without progress, retaining the configuration. Recovery extends the
-1.5 s deadline to 2.5 s. Silence still times out after 500 ms. A terminal HEALTH
+1.5 s deadline to 2.5 s. Active silence times out after 500 ms. A validated idle pulse extends this to 1 s
+until fresh fragments arrive. The receiver begins requesting a keyframe after 500 ms of idle silence. A terminal HEALTH
 reason 3 suppresses new UDP probes until a new video format or connection.
-After 24 consecutive outputs above 100 ms the receiver asks for an independent picture.
-If latency has not fallen below 65 ms by that picture, it flushes once per format
-and reapplies the cached configuration before queuing the picture.
+After startup, six outstanding inputs or sustained delay at a queue depth of three or more
+trigger an IDR request. Eight outputs at 65 ms or three at 140 ms count as sustained.
+An outstanding resync can gate dependent pictures at ten pending inputs. If the decoder
+has caught up, cancel the flush. Otherwise reapply configuration at an IDR, with a
+three-second cooldown. On Mac direct, a pending delta followed by a pause can request
+two refreshes at most. A refresh IDR never rearms that timer.
 DIAGNOSTICS (51) accompanies TIMING. Six big-endian u32 values carry the format ID,
 then connection totals for input retries, input timeouts, decoder resets, skipped
 decoded outputs and authentication failures. No retransmission in v1.
@@ -336,8 +344,9 @@ OPTIONS bit 2 advertises Moonlight video and bit 3 advertises Opus. A type 52
 MOONLIGHT_PROBE has the same payload and path validation as type 43. Only send it
 for extended authenticated video with verified UDP and idle support. An unconfirmed
 older probe may be canceled by STOP when OPTIONS arrives. START still waits for
-a keyframe. A failed Moonlight path falls back to TCP at a keyframe and subsequent
-UDP probes on that connection use the compatibility packetizer.
+a keyframe. If the IDR is late, continue TCP and keep Moonlight eligible. Two transport
+failures within 30 seconds temporarily select compatibility for 30 seconds. Expiry
+does not interrupt a working stream. Active failures still resume TCP at a keyframe.
 
 Each 1200-byte datagram has the 16-byte verified cookie followed by a 1184-byte
 Moonlight RTP packet. The 16-byte extended RTP and 16-byte NV header leave 1152

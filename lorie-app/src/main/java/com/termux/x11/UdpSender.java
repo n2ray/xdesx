@@ -27,6 +27,24 @@ final class UdpSender {
         void reset() { cancel(); delay = 5; }
     }
 
+    // A verified socket awaiting an IDR is not a failed Moonlight transport.
+    // Back off across actual connection errors and leave working legacy video alone.
+    static final class Profile {
+        private int failures;
+        private long retryAt, lastFailure;
+        void reset() { failures = 0; retryAt = 0; }
+        boolean allowed(long now) { return now >= retryAt; }
+        void failed(long now, boolean waitingForKey) {
+            if (waitingForKey) return;
+            if (now - lastFailure >= 30_000) failures = 0;
+            lastFailure = now;
+            if (++failures >= 2) {
+                failures = 0;
+                retryAt = now + 30_000;
+            }
+        }
+    }
+
     static final int MAX_FRAME = 2 << 20;
     private static final int HEADER = 48, CHUNK = 1152, GROUP = 8;
     private static final long TIMEOUT_MS = 500;
@@ -68,12 +86,33 @@ final class UdpSender {
     private boolean ready, waitingKey = true, probing;
     private long activeSince, verifiedAt, lastVideo, lastPulse;
     private int pulse;
-    private boolean verified;
+    private boolean verified, extended;
+    private long nextRequest, nextCookie;
+    private int refreshes, cookies;
+    void extendedProbe() { extended = true; }
+    boolean awaitingKey() { return probing && verified; }
+    String phase() {
+        return ready ? "active" : verified ? "keyframe" : connected ? "cookie" : "ready";
+    }
+    boolean refreshDue(long now) {
+        if (!awaitingKey() || expired(now) || now < nextRequest || refreshes >= 3) return false;
+        // The Mac FIR sender coalesces requests for 500 ms after each request.
+        nextRequest = now + (++refreshes == 1 ? 600 : 900);
+        return true;
+    }
+    void retryCookie(long now) throws IOException {
+        if (!probing || !connected || verified || cookies >= 2 || now < nextCookie || expired(now)) return;
+        byte[] cookie = ByteBuffer.allocate(16).putLong(a).putLong(b).array();
+        transport.send(cookie, cookie.length);
+        nextCookie = now + 350;
+        cookies++;
+    }
 
     // PATH_OK proves reachability. Continue the old video until the new path has an IDR.
     boolean verify(byte[] reply, long now) {
         if (!probing || !connected || verified || reply.length != 4 || !matches(reply) || expired(now)) return false;
         verifiedAt = now;
+        nextRequest = now + 550;
         verified = true;
         return true;
     }
@@ -130,6 +169,7 @@ final class UdpSender {
         if (moonlight) sender = new MoonlightSender(a, b, transport::send);
         connected = true;
         if (probing) {
+            nextCookie = now + 200;
             byte[] cookie = Arrays.copyOfRange(reply, 6, 22);
             transport.send(cookie, cookie.length);
             transport.send(cookie, cookie.length);
@@ -141,7 +181,9 @@ final class UdpSender {
     }
 
     boolean expired(long now) {
-        return !ready && (verified ? now - verifiedAt >= 850 : now - started >= (probing ? 950 : TIMEOUT_MS));
+        if (ready) return false;
+        if (verified) return now - verifiedAt >= (extended ? 3000 : 850);
+        return now - started >= (probing ? (extended ? 2200 : 950) : TIMEOUT_MS);
     }
     boolean ready() { return ready; }
     void close() { transport.close(); }

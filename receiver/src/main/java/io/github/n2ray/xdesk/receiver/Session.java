@@ -67,7 +67,7 @@ final class Session extends Thread implements Video.Listener {
     private final LinkedBlockingQueue<byte[]> outbox = new LinkedBlockingQueue<>();
     private volatile long lastSent;
     private volatile boolean streaming, closed;
-    private long lastKeyRequest = -KEY_FRAME_EVERY_MS;
+    private volatile long lastKeyRequest = -KEY_FRAME_EVERY_MS;
     volatile String phoneId = "", phoneName = "";
     // Holds a valid token or has entered the code
     volatile boolean authenticated;
@@ -347,7 +347,7 @@ final class Session extends Thread implements Video.Listener {
     private void stream() throws IOException {
         socket.setSoTimeout(LOST_AFTER_MS);
         boolean moon = r.store.moonlight() && Moonlight.AVAILABLE;
-        int options = VideoWire.DIRECT_UDP | VideoWire.DESKTOP_CURSOR;
+        int options = VideoWire.DIRECT_UDP | VideoWire.DESKTOP_CURSOR | VideoWire.EXTENDED_PROBE;
         if (moon) options |= VideoWire.MOONLIGHT | VideoWire.OPUS_CAP;
         outbox.offer(message(VideoWire.OPTIONS, new byte[]{(byte) options}));
         Moonlight.AudioDecoder opus = null;
@@ -407,6 +407,7 @@ final class Session extends Thread implements Video.Listener {
                             r.ui.cursorPosition(0, 0, false);
                             r.ui.passthrough(directVideo);
                         }
+                        video.direct = wire != null && directVideo;
                         video.prepare(codec, w, h, epoch);
                         udpAllowed = wire != null ? (codec == Video.H264 || codec == Video.H265)
                                 : !directVideo && codec == Video.H264;
@@ -599,7 +600,11 @@ final class Session extends Thread implements Video.Listener {
         outbox.offer(message(type, payload));
     }
 
-    private void requestKeyFrame(long interval) {
+    @Override public void refreshTail(int id) {
+        if (!closed && directVideo && id == epoch && wire != null) requestKeyFrame(500);
+    }
+
+    private synchronized void requestKeyFrame(long interval) {
         long now = SystemClock.elapsedRealtime();
         if (now - lastKeyRequest < interval) return;
         lastKeyRequest = now;

@@ -262,7 +262,7 @@ public class RtpVideoTest implements RtpVideo.Sink {
         int reason = UdpVideo.read(p -> {
             now[0] += 10_000_000L;
             int tick = (int)(now[0] / 10_000_000L);
-            assertTrue(tick <= 3050);
+            assertTrue(tick <= 3100);
             byte[] data;
             if (tick == 1) data = packet(0, true, SMALL, 0, false).array();
             else if (tick % 10 == 0 && tick <= 3000) data = pulse(1, tick).array();
@@ -271,14 +271,35 @@ public class RtpVideoTest implements RtpVideo.Sink {
             p.setLength(data.length);
             if (tick <= 3000) assertEquals(0, requests);
         }, video, () -> now[0], null);
-        assertEquals(30_500_000_000L, now[0]);
+        assertEquals(31_000_000_000L, now[0]);
         assertEquals(UdpVideo.SILENT, reason);
         assertEquals(1, output.size());
     }
 
+    @Test public void verifiedIdleSurvivesAHiccupButMotionRestoresShortDeadline() throws Exception {
+        video.allowIdle();
+        long[] now = {0};
+        int reason = UdpVideo.read(p -> {
+            now[0] += 10_000_000L;
+            int tick = (int)(now[0] / 10_000_000L);
+            assertTrue(tick <= 130);
+            byte[] data;
+            if (tick == 1) data = packet(0, true, SMALL, 0, false).array();
+            else if (tick == 10) data = pulse(1, 1).array();
+            else if (tick == 80) data = packet(1, false, SMALL, 0, false).array();
+            else throw new SocketTimeoutException();
+            System.arraycopy(data, 0, p.getData(), 0, data.length);
+            p.setLength(data.length);
+        }, video, () -> now[0], null);
+        assertEquals(1_300_000_000L, now[0]);
+        assertEquals(UdpVideo.SILENT, reason);
+        assertEquals(2, output.size());
+    }
+
     @Test public void audioHeadWrapAndBufferLimits() {
-        assertEquals(2880, Audio.budget(48000, 1536));
-        assertEquals(5760, Audio.budget(48000, 4800));
+        assertEquals(1440, Audio.budget(48000, 960));
+        assertEquals(2016, Audio.budget(48000, 1536));
+        assertEquals(5280, Audio.budget(48000, 4800));
         assertEquals(1000L, Audio.advance(1000, 900, 2000));
         assertEquals(1100L, Audio.advance(1000, 1100, 2000));
         assertEquals(0x100000005L, Audio.advance(0xfffffffeL, 5, 0x100000010L));
@@ -304,6 +325,8 @@ public class RtpVideoTest implements RtpVideo.Sink {
                 cookie[15] = 22;
                 tx.send(new DatagramPacket(cookie, 16, local, rx.port()));
                 assertTrue(ok.await(1, TimeUnit.SECONDS));
+                // A quiet Mac can answer a second FIR after the old one second receiver timeout.
+                assertFalse(stopped.await(1150, TimeUnit.MILLISECONDS));
                 byte[] frame = packet(0, true, SMALL, 0, false).array();
                 tx.send(new DatagramPacket(frame, frame.length, local, rx.port()));
                 assertTrue(rx.pending());

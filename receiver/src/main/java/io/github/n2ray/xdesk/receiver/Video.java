@@ -18,7 +18,7 @@ final class Video {
     static final int FLAG_CONFIG = 1, FLAG_KEY = 2;
     // A decoder that has had no free input buffer for this long is behind: drop frames until the next key frame
     private static final long INPUT_WAIT_US = 40_000;
-    private static final long UDP_WAIT_US = 8_000;
+    private static final long UDP_WAIT_US = 6_000;
 
     static final class Metrics {
         volatile int retries, timeouts, resets, stale, authRejects;
@@ -30,6 +30,7 @@ final class Video {
 
     interface Listener {
         void firstFrame(int epoch);
+        default void refreshTail(int epoch) {}
         long presentation(long pts);
         void timing(int epoch, int elapsedUs, int rendered);
         int activeOffer();
@@ -58,7 +59,7 @@ final class Video {
     private int pendingCodec, pendingW, pendingH, pendingEpoch;
     private byte[] pendingConfig;
     private boolean switching;
-    boolean moonlight;
+    boolean moonlight, direct;
 
     // Leave the previous surface and codec alone until the replacement has
     // both authenticated parameter sets and an independent picture.
@@ -122,7 +123,8 @@ final class Video {
     }
 
     boolean requestCatchUp() {
-        return !switching && pressure != null && !needKey && pressure.requestKey();
+        return !switching && output != null && output.completed != 0 && !needKey
+                && pressure.requestKey(System.nanoTime(), output.pending());
     }
 
     boolean datagramFrame(long pts, int flags, byte[] data, int len) {
@@ -158,7 +160,8 @@ final class Video {
             }
             boolean key = (flags & FLAG_KEY) != 0;
             if (needKey && !key) return true;
-            if (key && !needKey && config != null && pressure.resyncAtKey()) {
+            if (!key && pressure.shed(System.nanoTime(), output.pending())) return behind();
+            if (key && config != null && pressure.resyncAtKey(System.nanoTime())) {
                 // A slow but still running decoder never triggers the stall watchdog.
                 // Keep displaying until a safe boundary, then discard its old queue once.
                 output.quit();
@@ -176,7 +179,7 @@ final class Video {
                 if (queue(config, config.length, 0, MediaCodec.BUFFER_FLAG_CODEC_CONFIG, waitUs) != QUEUED) return behind();
                 configQueued = true;
             }
-            int r = queue(data, len, pts, 0, waitUs);
+            int r = queue(data, len, pts, 0, waitUs, key);
             if (r == TOO_BIG) {
                 // Input buffers are smaller than this frame: start again with room for it, once per size, as a
                 // decoder that ignores the size asked for would only fail again
@@ -225,11 +228,15 @@ final class Video {
     private static final int QUEUED = 0, NO_BUFFER = 1, TOO_BIG = 2;
 
     private int queue(byte[] data, int len, long pts, int flags, long waitUs) {
+        return queue(data, len, pts, flags, waitUs, false);
+    }
+
+    private int queue(byte[] data, int len, long pts, int flags, long waitUs, boolean key) {
         int i = codec.dequeueInputBuffer(waitUs);
         if (i < 0 && waitUs == UDP_WAIT_US) {
-            // Keep the same reference across short scheduling stalls (32 ms total).
+            // Allow a short scheduling stall within one 60 Hz frame budget.
             metrics.retries++;
-            i = codec.dequeueInputBuffer(24_000);
+            i = codec.dequeueInputBuffer(10_000);
         }
         if (i < 0) {
             metrics.timeouts++;
@@ -243,7 +250,7 @@ final class Video {
         }
         b.clear();
         b.put(data, 0, len);
-        if (flags == 0) output.received(pts, assembledNs);
+        if (flags == 0) output.received(pts, assembledNs, key);
         codec.queueInputBuffer(i, 0, len, pts, flags);
         return QUEUED;
     }
@@ -260,6 +267,7 @@ final class Video {
             if (!plainFormat) {
                 f.setInteger("low-latency", 1);
                 f.setInteger("priority", 0);
+                f.setInteger("frame-rate", 60);
                 if (android.os.Build.VERSION.SDK_INT >= 23)
                     f.setInteger(MediaFormat.KEY_OPERATING_RATE, 60);
                 // Amlogic decoders hold about 5 frames (100 ms) before showing anything; this private key makes
@@ -291,6 +299,7 @@ final class Video {
     private void startOutput() {
         output = new Output(codec, listener, epoch, metrics, pressure);
         output.latest = moonlight;
+        output.direct = direct;
         if (android.os.Build.VERSION.SDK_INT >= 23) {
             Output current = output;
             try {
@@ -331,7 +340,11 @@ final class Video {
         private final int epoch;
         private final ConcurrentHashMap<Long, long[]> received = new ConcurrentHashMap<>();
         volatile boolean quit, failed;
-        boolean latest;
+        boolean latest, direct;
+        private volatile long submitted;
+        private volatile long completed;
+        private final DecodePressure.Tail tail = new DecodePressure.Tail();
+        long pending() { return submitted - completed; }
 
         private final Metrics metrics;
 
@@ -345,10 +358,13 @@ final class Video {
             this.listener = listener;
         }
 
-        void received(long pts, long assembled) {
+        void received(long pts, long assembled, boolean key) {
             // Dropped frames never come out; do not let their entries pile up
             if (received.size() > 120) received.clear();
-            received.put(pts, new long[]{assembled, System.nanoTime()});
+            long now = System.nanoTime();
+            long number = ++submitted;
+            received.put(pts, new long[]{assembled, now, number});
+            if (direct && !key) tail.delta(number, now);
         }
 
         @Override
@@ -361,7 +377,11 @@ final class Video {
             while (!quit) {
                 try {
                     int i = codec.dequeueOutputBuffer(info, 10_000);
-                    if (i < 0) continue;
+                    if (i < 0) {
+                        if (direct && !quit && tail.refresh(completed, System.nanoTime()))
+                            listener.refreshTail(epoch);
+                        continue;
+                    }
                     if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
                         codec.releaseOutputBuffer(i, false);
                         continue;
@@ -406,7 +426,8 @@ final class Video {
                     }
                     if (t != null) {
                         long d = now - t[1];
-                        pressure.output(d);
+                        completed = Math.max(completed, t[2]);
+                        pressure.output(d, pending());
                         total += now - t[0];
                         sum += d;
                         max = Math.max(max, d);

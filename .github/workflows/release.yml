@@ -1,8 +1,8 @@
 name: xdesx signed APK
 on:
   push:
-    branches: ['release/xdesx-1.0.1-beta.6']
-    paths: ['release-notes/xdesx-1.0.1-beta.6.md']
+    branches: ['release/xdesx-1.0.1-beta.7']
+    paths: ['release-notes/xdesx-1.0.1-beta.7.md']
   workflow_dispatch:
     inputs:
       version:
@@ -283,7 +283,7 @@ jobs:
         path: lorie-app/src/main/jniLibs/arm64-v8a
     - name: Version
       env:
-        INPUT: ${{ inputs.version || '1.0.1-beta.6' }}
+        INPUT: ${{ inputs.version || '1.0.1-beta.7' }}
       run: |
         [[ "$INPUT" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
         echo "VERSION=$INPUT" >> "$GITHUB_ENV"

@@ -184,7 +184,8 @@ final class WirelessDisplay {
     private volatile long lastSyncRequest;
     private volatile UdpSender udp;
     private int udpOffer;
-    private boolean udpDisabled, tcpNeedsKey, moonlightFailed;
+    private boolean udpDisabled, tcpNeedsKey;
+    private final UdpSender.Profile moonlightProfile = new UdpSender.Profile();
     private final UdpSender.Retry retry = new UdpSender.Retry();
     private volatile int receiverFps = 60;
     private int encoderFps;
@@ -220,7 +221,7 @@ final class WirelessDisplay {
     }
 
     private void outputStatus(int id, boolean ok) {
-        if (!advancedVideo() || id != videoEpoch) return;
+        if (!advancedVideo() || id != videoEpoch || (ok && firstOutputDeadline < 0)) return;
         Log.i(TAG, "receiver #" + id + (macPass == null ? " desktop" : " Mac direct") +
                 (ok ? " first output" : " output failed") + " handoff_ms=" +
                 (SystemClock.uptimeMillis() - formatStartedMs));
@@ -908,7 +909,8 @@ final class WirelessDisplay {
                 receiverCodecs = codecs;
                 receiverFps = (codecs & UdpSender.PROBE_CAP) != 0 ? Math.min(120, refresh) : 60;
                 synchronized (writeLock) {
-                    moonlightFailed = udpDisabled = false;
+                    moonlightProfile.reset();
+                    udpDisabled = false;
                     retry.reset();
                 }
                 inputReceiver = !displayOnly && (codecs & CODECS_SENDS_INPUT) != 0;
@@ -1874,7 +1876,7 @@ final class WirelessDisplay {
     }
 
     private boolean moonlightEnabled() {
-        return !moonlightFailed && supportsIdleAndDirectUdp() && (receiverOptions & VideoWire.MOONLIGHT) != 0 && Moonlight.AVAILABLE;
+        return moonlightProfile.allowed(SystemClock.uptimeMillis()) && supportsIdleAndDirectUdp() && (receiverOptions & VideoWire.MOONLIGHT) != 0 && Moonlight.AVAILABLE;
     }
 
     private void offerUdp() throws IOException {
@@ -1891,6 +1893,7 @@ final class WirelessDisplay {
         }
         byte[] offer = udp.offer();
         if ((receiverCodecs & UdpSender.PROBE_CAP) != 0) udp.probeMode();
+        if ((receiverOptions & VideoWire.EXTENDED_PROBE) != 0) udp.extendedProbe();
         if (moonlightEnabled()) udp.enableMoonlight();
         int type = udp.moonlight() ? VideoWire.MOONLIGHT_PROBE : udp.probing() ? UdpSender.PROBE : UdpSender.OPEN;
         writeMessage(type, offer, 0, offer.length);
@@ -1898,13 +1901,15 @@ final class WirelessDisplay {
 
     private void fallbackUdp(boolean notify) throws IOException {
         byte[] stop = udp.stop();
-        if (udp.moonlight()) {
-            // Do not cycle a failed media profile on every probe in this session.
-            moonlightFailed = true;
-            Log.i(TAG, "Moonlight stopped, next UDP probe uses compatibility mode");
-        }
+        long now = SystemClock.uptimeMillis();
         boolean probing = udp.probing();
-        if (udp.stable(SystemClock.uptimeMillis())) retry.reset();
+        if (udp.stable(now)) {
+            retry.reset();
+            if (udp.moonlight()) moonlightProfile.reset();
+        }
+        if (udp.moonlight() && !decoderStalled) moonlightProfile.failed(now, udp.awaitingKey());
+        Log.i(TAG, "UDP stop #" + ByteBuffer.wrap(stop).getInt() + " phase=" + udp.phase()
+                + " moonlight=" + udp.moonlight() + " cooldown=" + !moonlightProfile.allowed(now));
         resetUdp();
         retryLater();
         if (!probing) {
@@ -2084,6 +2089,14 @@ final class WirelessDisplay {
                     requestVideoKey();
                 }
                 if (udp != null && udp.expired(now)) fallbackUdp(true);
+                // The encoder pump is alive even for a motionless Mac desktop.
+                if (udp != null && udp.probing()) {
+                    try { udp.retryCookie(now); }
+                    catch (IOException | RuntimeException e) { fallbackUdp(true); }
+                    if (udp != null && udp.refreshDue(now)) requestVideoKey();
+                }
+                if (udp == null && !tcpNeedsKey && retry.due(now)
+                        && (pass == null || (pass.alive() && pass.keySent))) offerUdp();
                 if (pass != null && pass.alive() && pass.keySent && (pass.confirmed() || moonlightEnabled())
                         && supportsIdleAndDirectUdp() && !pass.offered) {
                     pass.offered = true;

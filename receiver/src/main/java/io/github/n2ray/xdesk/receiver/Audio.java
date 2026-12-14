@@ -52,7 +52,7 @@ final class Audio extends Thread {
             int frames = capacity / frameBytes;
             if (Build.VERSION.SDK_INT >= 24) {
                 try {
-                    int actual = t.setBufferSizeInFrames(rate * 32 / 1000);
+                    int actual = t.setBufferSizeInFrames(rate * 20 / 1000);
                     if (actual > 0) frames = actual;
                 } catch (RuntimeException ignored) { }
             }
@@ -84,7 +84,8 @@ final class Audio extends Thread {
     }
 
     static int budget(int rate, int bufferFrames) {
-        return Math.max(rate * 60 / 1000, bufferFrames + rate / 50);
+        // Include a full PCM block above the actual hardware priming threshold.
+        return Math.max(rate * 30 / 1000, bufferFrames + rate / 100);
     }
 
     void write(byte[] data, int off, int len, long ptsUs) {

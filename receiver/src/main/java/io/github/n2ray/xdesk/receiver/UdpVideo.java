@@ -78,7 +78,7 @@ final class UdpVideo extends Thread {
     private boolean probe() throws IOException, InterruptedException {
         byte[] bytes = new byte[17];
         DatagramPacket packet = new DatagramPacket(bytes, bytes.length);
-        long deadline = System.nanoTime() + 1_000_000_000L;
+        long deadline = System.nanoTime() + 2_600_000_000L;
         while (!closing && System.nanoTime() < deadline) {
             packet.setLength(bytes.length);
             try {
@@ -92,7 +92,8 @@ final class UdpVideo extends Thread {
             if (diff != 0) continue;
             validated = true;
             feedback.pathOk();
-            return startVideo.await(1, TimeUnit.SECONDS) && !closing;
+            // Older senders still cancel their shorter probe by STOP.
+            return startVideo.await(4, TimeUnit.SECONDS) && !closing;
         }
         return false;
     }
@@ -102,7 +103,7 @@ final class UdpVideo extends Thread {
         DatagramPacket packet = new DatagramPacket(bytes, bytes.length);
         ByteBuffer data = ByteBuffer.wrap(bytes);
         long progress = clock.now(), packetTime = progress, sample = progress, refresh = progress;
-        boolean attempted = false, recovering = false;
+        boolean attempted = false, recovering = false, idleProven = false;
         int delivered = 0, repaired = 0, gaps = 0, rejected = 0, skipped = 0, lastReject = 0;
         while (true) {
             int before = frames.delivered, fragments = frames.fragments;
@@ -112,13 +113,19 @@ final class UdpVideo extends Thread {
                 data.clear();
                 data.limit(packet.getLength());
                 if (packet.getLength() == 24) {
-                    if (frames.idle(data)) progress = packetTime = clock.now();
+                    if (frames.idle(data)) {
+                        progress = packetTime = clock.now();
+                        idleProven = true;
+                    }
                 } else frames.packet(data, clock.now());
             } catch (SocketTimeoutException idle) {
                 frames.tick(clock.now());
             }
             long now = clock.now();
-            if (fragments != frames.fragments) packetTime = now;
+            if (fragments != frames.fragments) {
+                idleProven = false;
+                packetTime = now;
+            }
             if (before != frames.delivered) {
                 progress = now;
                 lastReject = frames.rejected;
@@ -135,12 +142,15 @@ final class UdpVideo extends Thread {
                     refresh = now;
                 }
             }
-            if (now - progress >= 200_000_000L && now - refresh >= 150_000_000L) {
+            // Only a fresh cookie + matching completed frame can extend idle grace.
+            // A real fragment immediately restores the active-video watchdog.
+            if (now - progress >= (idleProven ? STALL_NS : 200_000_000L) && now - refresh >= 150_000_000L) {
                 frames.refresh();
                 refresh = now;
             }
             int reason = SAMPLE;
-            if (now - packetTime >= STALL_NS && now - progress >= STALL_NS) reason = SILENT;
+            long silence = idleProven ? 2 * STALL_NS : STALL_NS;
+            if (now - packetTime >= silence && now - progress >= silence) reason = SILENT;
             else if (now - progress >= (recovering ? 5 : 3) * STALL_NS) reason = frames.rejected != lastReject ? DECODER : INCOMPLETE;
             if (feedback != null && (reason != SAMPLE || now - sample >= 2_000_000_000L)) {
                 feedback.report(reason, frames.delivered - delivered, frames.recovered - repaired,
