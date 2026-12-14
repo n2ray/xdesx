@@ -10,7 +10,18 @@ import java.util.Locale;
 final class MoonlightCodec {
     private MoonlightCodec() {}
 
+    static boolean projector(String name) {
+        return "OMX.MS.AVC.Decoder".equalsIgnoreCase(name);
+    }
+
     static void configure(MediaFormat format, String component) {
+        if (projector(component)) {
+            // Reserve headroom for bursts without changing the stream frame rate.
+            // Video retries at the ordinary 60 Hz operating point on configure failure.
+            if (android.os.Build.VERSION.SDK_INT >= 23)
+                format.setInteger(MediaFormat.KEY_OPERATING_RATE, 120);
+            return;
+        }
         if (android.os.Build.VERSION.SDK_INT < 26) return;
         String name = component.toLowerCase(Locale.ROOT);
         if (name.startsWith("omx.qcom.") || name.startsWith("c2.qti.")) {

@@ -95,13 +95,19 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private XdesxRuntime runtime;
     private XdesxCast cast;
     private int castDisplay=Display.INVALID_DISPLAY;
-    private CastCursor castCursor;
+    private volatile CastCursor castCursor;
+    private android.graphics.Bitmap castArrow;
+    private int castHotspot, castWidth, castHeight;
     private final Runnable followCastCursor = new Runnable() {
         public void run() {
             if (castCursor == null) return;
             boolean desktop = casting() && !switching && fullWindow == null && !linuxGameCapture;
-            castCursor.follow(castDisplay, desktop ? DesktopInput.view() : null);
-            if (castDisplay > 0) settingsHandler.postDelayed(this, desktop ? 10 : 100);
+            boolean androidApp = casting() && !switching && fullWindow != null && !fullWindow.mac()
+                    && !gamePassthrough && castArrow != null && desktopNative;
+            if (androidApp) castCursor.followApp(injector, fullWindow.displayId(), castDisplay,
+                    castArrow, castHotspot, castWidth, castHeight);
+            else castCursor.follow(castDisplay, desktop ? DesktopInput.view() : null);
+            if (castDisplay > 0) settingsHandler.postDelayed(this, androidApp ? 8 : desktop ? 10 : 100);
         }
     };
     private Display output(){
@@ -151,6 +157,12 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private final IInjectorListener fullscreenEvents = new IInjectorListener.Stub() {
         public void onForwarding(boolean on,int count) {}
         public void onMessage(String message) {
+            if (ShellText.code(ShellText.INJECT_REFUSED).equals(message))
+                runOnUiThread(() -> {
+                    castArrow = null;
+                    if (castCursor != null && fullWindow != null && !fullWindow.mac())
+                        castCursor.follow(-1, null);
+                });
             if (ShellText.code(ShellText.TEXT_NOT_SENT).equals(message))
                 error(ShellText.localize(XdesxActivity.this,message));
         }
@@ -174,6 +186,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             });
         }
         @Override public void onCursor(int x, int y) {
+            CastCursor cursor = castCursor;
+            if (cursor != null) cursor.position(x, y);
             XdesxFullscreenBar bar = toolbar;
             if (bar != null) bar.cursor(y);
         }
@@ -230,6 +244,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 switching=false;
                 if (moved) {
                     fullWindow=w.fullscreen() && windows.containsValue(w)?w:null;
+                    castArrow = fullWindow != null && !w.mac() && target == castDisplay ? cursor : null;
+                    castHotspot = hotspot;
                     bindPhoneSurface(false); // the app is shown by its display, the desktop by the renderer
                 } else {
                     w.cancelInitialFullscreen();
@@ -1852,6 +1868,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
     private void updateFullscreenGeometry(android.graphics.Point px,boolean rotated) {
         if (switching || fullWindow==null || injector==null) return;
+        castWidth = px.x;
+        castHeight = px.y;
         try { injector.resizeXdesxFullscreen(fullWindow.displayId(),external,px.x,px.y,rotated); }
         catch(RemoteException e){Log.w("Xdesx","resize fullscreen input",e);}
     }

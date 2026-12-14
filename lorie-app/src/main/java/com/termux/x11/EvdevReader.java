@@ -135,6 +135,16 @@ final class EvdevReader extends Thread {
         return false;
     }
 
+    // Already running: on failure keep the native route and its poll descriptors intact.
+    synchronized boolean tryCastMouse() {
+        if (!mouseOnly || !running || new File(DIR).list() == null) return false;
+        scan();
+        setGrabbed(true);
+        if (exclusive.size() == devices.size() - keyboards.size()) return true;
+        setGrabbed(false);
+        return false;
+    }
+
     private void applyGrab(int fd, boolean on) {
         if (keyboards.contains(fd)) return;
         int r = Evdev.grab(fd, on);

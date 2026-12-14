@@ -70,7 +70,9 @@ final class OutputCapture {
     }
 
     private void pump(AudioRecord r, ParcelFileDescriptor pfd) {
-        byte[] buf = new byte[CHUNK];
+        // Deliver 5 ms at a time so Opus does not get two packets in a 10 ms burst.
+        // Leave the recorder capacity and the PCM writer's maximum block unchanged.
+        byte[] buf = new byte[CHUNK / 2];
         try (FileOutputStream out = new FileOutputStream(pfd.getFileDescriptor())) {
             while (!Thread.currentThread().isInterrupted()) {
                 int n = r.read(buf, 0, buf.length);

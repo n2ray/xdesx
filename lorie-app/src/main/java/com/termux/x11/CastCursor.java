@@ -25,11 +25,91 @@ final class CastCursor {
     private float lastX, lastY;
     private boolean pending, visible;
     private LorieView owner;
+    private AppPath app;
+    private Bitmap failedArrow;
+
+    // The Binder listener replaces one position. No per-event UI or encoder queue.
+    private volatile long appPosition = -1;
+    void position(int x, int y) {
+        appPosition = ((long)x << 32) | (y & 0xffffffffL);
+    }
+
+    private static final class AppPath {
+        final IInjector service;
+        final int window, display, epoch;
+        final Bitmap arrow;
+        long sent = -1;
+        boolean ready;
+
+        AppPath(IInjector service, int window, int display, int epoch, Bitmap arrow) {
+            this.service = service;
+            this.window = window;
+            this.display = display;
+            this.epoch = epoch;
+            this.arrow = arrow;
+        }
+
+        boolean route(boolean enable) {
+            try { return service.xdesxCastCursor(window, display, enable); }
+            catch (android.os.RemoteException | RuntimeException e) { return false; }
+        }
+    }
+
+    void followApp(IInjector service, int window, int display, Bitmap arrow, int hotspot, int w, int h) {
+        if (writer.isShutdown()) return;
+        int epoch = link.cursorEpoch(display);
+        if (active != epoch || owner != null || (app != null && (app.window != window
+                || app.service != service || app.display != display || app.arrow != arrow))) hide();
+        if (pending || epoch == 0 || service == null || window < 0 || arrow == null
+                || failedArrow == arrow || w <= 0 || h <= 0) return;
+        if (app == null) {
+            appPosition = -1;
+            app = new AppPath(service, window, display, epoch, arrow);
+            active = epoch;
+            target = display;
+        }
+        AppPath path = app;
+        long point = appPosition;
+        if (path.ready && (point == -1 || point == path.sent)) return;
+        boolean first = !path.ready;
+        pending = true;
+        writer.execute(() -> {
+            boolean ok = false;
+            try {
+                byte[] png = null;
+                if (first) {
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    if (!arrow.compress(Bitmap.CompressFormat.PNG, 100, out) || out.size() > (1 << 20) - 8) return;
+                    png = out.toByteArray();
+                    if (link.cursorEpoch(display) != epoch || !path.route(true)) return;
+                }
+                float x = point == -1 ? .5f : (int)(point >> 32) / (float)w;
+                float y = point == -1 ? .5f : (int)point / (float)h;
+                ok = link.desktopCursor(display, epoch, png, arrow.getWidth(), arrow.getHeight(),
+                        hotspot, 0, x, y, true);
+            } finally {
+                boolean delivered = ok;
+                ui.post(() -> {
+                    pending = false;
+                    if (app != path) return;
+                    if (!delivered) {
+                        failedArrow = arrow;
+                        hide();
+                        Log.i("XdesxWireless", "Android fullscreen cursor using local route");
+                        return;
+                    }
+                    if (first) Log.i("XdesxWireless", "Android fullscreen cursor separated #" + epoch);
+                    path.ready = true;
+                    path.sent = point;
+                });
+            }
+        });
+    }
 
     CastCursor(WirelessDisplay link) { this.link = link; }
 
     void shape(Bitmap bitmap, int x, int y) {
-        if (bitmap == null && active != 0) hide();
+        if (bitmap == null && owner != null) hide();
         rejected = null;
         image = bitmap;
         hotX = x;
@@ -37,6 +117,9 @@ final class CastCursor {
     }
 
     private void hide() {
+        AppPath previous = app;
+        app = null;
+        if (previous != null) writer.execute(() -> previous.route(false));
         int old = active, id = target;
         if (old != 0) writer.execute(() -> link.desktopCursor(id, old, null, 0, 0, 0, 0, 0, 0, false));
         release();
@@ -53,7 +136,7 @@ final class CastCursor {
         if (writer.isShutdown()) return;
         int epoch = link.cursorEpoch(display);
         Display d = view == null ? null : view.getDisplay();
-        if (active != epoch || owner != view || d == null || d.getDisplayId() != display || !view.isShown()) {
+        if (app != null || active != epoch || owner != view || d == null || d.getDisplayId() != display || !view.isShown()) {
             if (active != 0) hide();
             if (epoch == 0 || d == null || d.getDisplayId() != display || !view.isShown()) return;
         }

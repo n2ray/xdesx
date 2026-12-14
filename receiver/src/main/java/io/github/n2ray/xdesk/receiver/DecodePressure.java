@@ -51,18 +51,28 @@ final class DecodePressure {
 
     // Only delta pictures arm this timer. A refresh IDR must never start another FIR loop.
     static final class Tail {
-        private long wanted, due;
-        private int attempts;
-        private long nextAllowed;
+        private long wanted, due, previous, lastRequest;
+        private int attempts, motion;
+
         synchronized void delta(long number, long now) {
+            // An IDR from the Mac may be followed by a few deltas. They are still
+            // part of the same quiet tail, not permission for two more FIRs.
+            long gap = now - previous;
+            motion = previous != 0 && gap <= 65_000_000L ? Math.min(8, motion + 1) : 1;
+            if (motion == 8 || gap >= 4_000_000_000L) attempts = 0;
+            previous = now;
             wanted = number;
             due = now + 100_000_000L;
-            attempts = 0;
         }
+
         synchronized boolean refresh(long completed, long now) {
-            if (completed >= wanted || now < due || now < nextAllowed || attempts >= 2) return false;
-            attempts++;
-            nextAllowed = due = now + 550_000_000L;
+            if (completed >= wanted || now < due) return false;
+            if (lastRequest != 0 && now - lastRequest < 550_000_000L) return false;
+            if (attempts == 2) {
+                // One more chance only for a newer action after a long backoff.
+                if (previous <= lastRequest || now - lastRequest < 4_000_000_000L) return false;
+            } else attempts++;
+            lastRequest = now;
             return true;
         }
     }

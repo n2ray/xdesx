@@ -306,7 +306,11 @@ public final class ScreenShareSession {
                 MacRelay ownerRelay = relay;
                 if (ownerRelay == null || source != receiver || pictureHidden) return;
                 source.requestRefresh();
-                send(d -> { if (source == receiver && relay == ownerRelay) d.requestFullUpdate(); });
+                // Wake the Mac during handoff. Once confirmed, FIR alone can
+                // wake a still source without a second framebuffer update burst.
+                if (ownerRelay.confirmed() == null)
+                    send(d -> { if (source == receiver && relay == ownerRelay && ownerRelay.confirmed() == null)
+                        d.requestFullUpdate(); });
             });
             relay.requestKey();
         }

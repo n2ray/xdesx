@@ -9,6 +9,10 @@ final class MacRelay {
     final boolean hevc;
     private final long started;
     private long retryAt;
+    // The Mac media reader owns these. Count assembled access units before
+    // handoff gating, independently of the phone's transport and decoder.
+    private long sampleStartNs, lastSourceNs, longestGapNs;
+    private int sourceFrames, sourceKeys;
     private final Passthrough.Provider provider;
     private final Runnable request;
     private volatile Passthrough output;
@@ -50,8 +54,28 @@ final class MacRelay {
         return p;
     }
 
+    private void countSource(long ns, boolean key) {
+        if (sampleStartNs == 0) {
+            sampleStartNs = lastSourceNs = ns;
+            return;
+        }
+        longestGapNs = Math.max(longestGapNs, ns - lastSourceNs);
+        lastSourceNs = ns;
+        sourceFrames++;
+        if (key) sourceKeys++;
+        long elapsed = ns - sampleStartNs;
+        if (elapsed < 2_000_000_000L) return;
+        android.util.Log.i("XdesxScreenShare", "Mac direct source_fps="
+                + Math.round(sourceFrames * 1e10 / elapsed) / 10f + " keyframes=" + sourceKeys
+                + " max_gap_ms=" + longestGapNs / 1e6);
+        sampleStartNs = ns;
+        sourceFrames = sourceKeys = 0;
+        longestGapNs = 0;
+    }
+
     boolean forward(byte[] bytes, int size, long ns, boolean key, int w, int h) {
         if (closed || failed) return false;
+        countSource(ns, key);
         Passthrough p = output;
         if (key) {
             byte[] params = DirectPicture.config(bytes, size, hevc);

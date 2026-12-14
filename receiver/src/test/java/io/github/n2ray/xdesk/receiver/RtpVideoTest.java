@@ -311,6 +311,33 @@ public class RtpVideoTest implements RtpVideo.Sink {
         assertEquals(32, policy.update(120_000_000_005L, 8));
     }
 
+    @Test public void legacyTrackDetectsDryPlaybackAndBoundsBursts() {
+        Audio.BurstGuard guard = new Audio.BurstGuard();
+        int cap = Audio.budget(48000, 2048);
+        assertEquals(0, guard.update(1, 0, 240, 48000, cap, true));
+        assertEquals(0, guard.update(5_000_001, 0, 240, 48000, cap, true));
+        assertEquals(8, guard.update(40_000_001, 0, 240, 48000, cap, true));
+        assertEquals(1, guard.emptyEvents);
+        assertEquals(50_000_001, guard.primeUntil);
+        assertEquals(16, guard.update(41_000_001, cap + 300, 240, 48000, cap, true));
+        for (int i = 0; i < 10; i++)
+            assertEquals(24, guard.update(50_000_000 + i, cap + 2000, 240, 48000, cap, true));
+        assertEquals(16, guard.update(31_000_000_000L, 300, 240, 48000, cap, true));
+        assertEquals(8, guard.update(62_000_000_000L, 300, 240, 48000, cap, true));
+        assertEquals(0, guard.update(93_000_000_000L, 300, 240, 48000, cap, true));
+        assertEquals(0, guard.update(94_000_000_000L, 0, 240, 48000, cap, false));
+        assertEquals(1, guard.emptyEvents);
+    }
+
+    @Test public void coarseLegacyPlayHeadCannotKeepReprimingOnEveryBlock() {
+        Audio.BurstGuard guard = new Audio.BurstGuard();
+        int cap = Audio.budget(48000, 2048);
+        guard.update(1, 1200, 240, 48000, cap, true);
+        for (int i = 1; i < 50; i++) guard.update(i * 5_000_000L, 0, 240, 48000, cap, true);
+        assertEquals(1, guard.emptyEvents);
+        assertEquals(15_000_000L, guard.primeUntil);
+    }
+
     @Test public void audioHeadWrapAndBufferLimits() {
         assertEquals(2880, Audio.budget(48000, 960));
         assertEquals(2880, Audio.budget(48000, 1536));

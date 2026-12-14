@@ -4,6 +4,14 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class DecodePressureTest {
+    @Test public void projectorTuningOnlyTargetsTheKnownAvcComponent() {
+        assertTrue(MoonlightCodec.projector("OMX.MS.AVC.Decoder"));
+        assertTrue(MoonlightCodec.projector("omx.ms.avc.decoder"));
+        assertFalse(MoonlightCodec.projector("OMX.MS.HEVC.Decoder"));
+        assertFalse(MoonlightCodec.projector("OMX.MS.AVC.Decoder.secure"));
+        assertFalse(MoonlightCodec.projector("c2.qti.avc.decoder"));
+    }
+
     @Test public void requestsAtSustainedLagAndResyncsAgainOnlyAfterCooldown() {
         DecodePressure p = new DecodePressure();
         for (int i = 0; i < 7; i++) p.output(75_000_000L, 3);
@@ -67,6 +75,24 @@ public class DecodePressureTest {
         tail.delta(2, 200_000_000);
         assertFalse(tail.refresh(1, 400_000_000));
         assertTrue(tail.refresh(1, 650_000_001));
+    }
+
+    @Test public void sparseMacBurstsCannotRearmEveryFirButMotionAndNewActionsCan() {
+        DecodePressure.Tail tail = new DecodePressure.Tail();
+        int asks = 0;
+        for (int i = 0; i < 24; i++) {
+            long now = 1L + i * 550_000_000L;
+            tail.delta(i + 1, now);
+            if (tail.refresh(i, now + 101_000_000L)) asks++;
+        }
+        assertEquals(4, asks);
+        for (int i = 0; i < 8; i++) tail.delta(25 + i, 13_500_000_000L + i * 17_000_000L);
+        assertTrue(tail.refresh(31, 13_750_000_000L));
+        assertTrue(tail.refresh(31, 14_310_000_000L));
+        assertFalse(tail.refresh(31, 19_000_000_000L));
+        tail.delta(33, 20_000_000_000L);
+        assertTrue(tail.refresh(32, 20_101_000_000L));
+        assertFalse(tail.refresh(33, 21_101_000_000L));
     }
 
     @Test public void staticTailIsBoundedAndStopsWhenShown() {

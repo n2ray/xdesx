@@ -424,6 +424,9 @@ public class InjectorService extends IInjector.Stub {
                 Log.w(TAG, "input failed", e);
                 if (!toldInjectionRefused && refused(e)) {
                     toldInjectionRefused = true;
+                    synchronized (appDisplays) {
+                        if (castPointer) xdesxCastCursor(xdesxFullscreenWindow, xdesxNativeDisplay, false);
+                    }
                     message(ShellText.code(ShellText.INJECT_REFUSED));
                 }
             }
@@ -1105,8 +1108,38 @@ public class InjectorService extends IInjector.Stub {
         return imes.target(display, !hardware);
     }
 
+    private int receiverDisplay = -1;
+    private volatile boolean castPointer;
+
     @Override public boolean routeXdesxReceiver(int id) {
-        return routeXdesxdesxtop(id);
+        synchronized (appDisplays) {
+            if (!routeXdesxdesxtop(id)) return false;
+            receiverDisplay = id;
+            return true;
+        }
+    }
+
+    // Only the owning fullscreen task on the current wireless display can switch.
+    // Use the existing software mouse path so the injector reports the same
+    // coordinates that Android receives. Leave the HDMI and game routes alone.
+    @Override public boolean xdesxCastCursor(int window, int display, boolean enable) {
+        synchronized (appDisplays) {
+            if (display <= 0 || display != receiverDisplay || display != xdesxNativeDisplay
+                    || window != xdesxFullscreenWindow || fullscreenMouse == null) return false;
+            if (enable && (sessionOver || toldInjectionRefused || fullscreenPassthrough || fullscreenGamePackage == null
+                    || injector == null || desktopDevices == null || listener == null)) return false;
+            if (castPointer == enable) return true;
+            if (enable && !securePointer && !fullscreenMouse.tryCastMouse()) return false;
+            castPointer = enable;
+            if (!enable && !securePointer) fullscreenMouse.setGrabbed(false);
+            post(() -> {
+                if (display != xdesxNativeDisplay || window != xdesxFullscreenWindow || castPointer != enable) return;
+                pointer.show(!enable && !fullscreenPassthrough && (securePointer || padPointerVisible));
+                injector.releaseAll();
+                if (enable) injector.reportCursor();
+            });
+            return true;
+        }
     }
 
     // A window session borrows the desktop's descriptor routes. Keep one owner for restoration.
@@ -1184,7 +1217,7 @@ public class InjectorService extends IInjector.Stub {
     }
     @Override public void desktopMouse(int op,float x,float y) {
         synchronized(appDisplays) {
-            if (securePointer) {
+            if (securePointer || castPointer) {
                 post(() -> {
                     if (op==1) injector.moveBy(x,y);
                     else if (op==2) injector.button((int)x==1?1:(int)x==2?4:2,y!=0);
@@ -1223,6 +1256,7 @@ public class InjectorService extends IInjector.Stub {
     }
 
     private void closeDesktopRoute() {
+        receiverDisplay = -1;
         endWindowPassthrough();
         if(desktopPad!=null) try {desktopPad.close();} catch(java.io.IOException ignored) {}
         desktopPad=null;
@@ -1240,10 +1274,10 @@ public class InjectorService extends IInjector.Stub {
         boolean enabled = secureWindow && !fullscreenPassthrough && fullscreenMouse != null;
         if (enabled == securePointer) return;
         securePointer = enabled;
-        fullscreenMouse.setGrabbed(enabled);
+        fullscreenMouse.setGrabbed(enabled || castPointer);
         post(() -> {
             injector.releaseAll();
-            pointer.show(enabled || (linearFullscreenPad && padPointerVisible));
+            pointer.show(!castPointer && (enabled || (linearFullscreenPad && padPointerVisible)));
             Log.i(TAG, "protected fullscreen cursor " + (enabled ? "software" : "system"));
         });
     }
@@ -1315,6 +1349,10 @@ public class InjectorService extends IInjector.Stub {
     private void fullscreenGame(boolean on) {
         if (fullscreenGamePackage == null || fullscreenMouse == null || fullscreenPassthrough == on) return;
         fullscreenPassthrough = on;
+        if (on && castPointer) {
+            castPointer = false;
+            fullscreenMouse.setGrabbed(false);
+        }
         updateSecurePointer();
         xdesxTasks.gameFrontChanged(on ? checkGameFront : null);
         fullscreenMouse.setGameMode(on);
@@ -1361,7 +1399,7 @@ public class InjectorService extends IInjector.Stub {
         }
         if (phoneImeDisplay == external) phoneImeDisplay = -1;
         imes.place(external, false);
-        padPointerVisible = false;
+        padPointerVisible = castPointer = false;
         if(linearFullscreenPad) restoreDesktopPad();
         linearFullscreenPad=false;
         xdesxNativeDisplay = -1;
@@ -1392,7 +1430,7 @@ public class InjectorService extends IInjector.Stub {
         if (display<0) return;
         post(() -> {
             if (xdesxNativeDisplay!=display || fullscreenPassthrough) return;
-            if ((fullscreenDevices != null || linearFullscreenPad) && op >= 1 && op <= 3 && !padPointerVisible) {
+            if (!castPointer && (fullscreenDevices != null || linearFullscreenPad) && op >= 1 && op <= 3 && !padPointerVisible) {
                 padPointerVisible = true;
                 pointer.show(true);
             }

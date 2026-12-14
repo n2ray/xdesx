@@ -15,6 +15,9 @@ import java.util.concurrent.TimeUnit;
  */
 final class Audio extends Thread {
     private int budgetFrames;
+    private final BurstGuard guard = new BurstGuard();
+    volatile int emptyEvents, extraMs;
+    private volatile long primeUntilNs;
     private final BufferPolicy policy = new BufferPolicy();
     private long nextSampleNs;
     volatile int underruns = -1, droppedBlocks, writeErrors, bufferMs;
@@ -39,6 +42,38 @@ final class Audio extends Thread {
         }
     }
 
+    // Some TV tracks expose neither underrun counts nor a writable buffer size.
+    // Observe the hardware play head and use a bounded, software-only reserve.
+    static final class BurstGuard {
+        private int extra;
+        private long changed, lastWrite;
+        private boolean started, primed;
+        int emptyEvents;
+        long primeUntil;
+
+        int update(long now, long backlog, int frames, int rate, int base, boolean legacy) {
+            if (backlog >= rate / 50) primed = true;
+            boolean empty = legacy && started && backlog == 0 && (primed || now - lastWrite >= 15_000_000L);
+            boolean full = backlog > 0 && backlog + frames > base + rate * extra / 1000;
+            if (empty) {
+                emptyEvents++;
+                primed = false;
+                // Only the writer waits, and only on a dry track. TCP stays responsive.
+                primeUntil = now + 10_000_000L;
+            }
+            if (empty || full) {
+                extra = Math.min(24, extra + 8);
+                changed = now;
+            } else if (extra > 0 && now - changed >= 30_000_000_000L) {
+                extra -= 8;
+                changed = now;
+            }
+            started = true;
+            lastWrite = now;
+            return extra;
+        }
+    }
+
     private int requestedMs = BufferPolicy.BASE_MS;
     private void sampleBuffer(long now) {
         if (!monitor || now < nextSampleNs || Build.VERSION.SDK_INT < 24) return;
@@ -54,6 +89,7 @@ final class Audio extends Thread {
                 bufferMs = actual * 1000 / rate;
             }
         } catch (RuntimeException unsupported) {
+            underruns = -1;
             monitor = false;
         }
     }
@@ -139,7 +175,10 @@ final class Audio extends Thread {
         lastHead = advance(lastHead, track.getPlaybackHeadPosition(), submitted);
         long backlog = submitted - lastHead;
         backlogMs = (int)(backlog * 1000 / rate);
-        if (backlog > 0 && backlog + len / frameBytes > budgetFrames) {
+        extraMs = guard.update(now, backlog, len / frameBytes, rate, budgetFrames, underruns < 0);
+        primeUntilNs = guard.primeUntil;
+        emptyEvents = guard.emptyEvents;
+        if (backlog > 0 && backlog + len / frameBytes > budgetFrames + rate * extraMs / 1000) {
             droppedBlocks++;
             return;
         }
@@ -158,6 +197,9 @@ final class Audio extends Thread {
             while (!quit) {
                 byte[] b = queue.poll(200, TimeUnit.MILLISECONDS);
                 if (b == null) continue;
+                long prime = primeUntilNs - System.nanoTime();
+                if (prime > 0 && queue.size() < 2)
+                    TimeUnit.NANOSECONDS.sleep(Math.min(prime, 10_000_000L));
                 for (int off = 0; off < b.length && !quit;) {
                     int n = track.write(b, off, b.length - off);
                     if (n <= 0) { writeErrors++; quit = true; break; }

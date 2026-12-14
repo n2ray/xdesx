@@ -147,6 +147,8 @@ interface IInjector {
     int restartResizedApp(String pkg, int user, boolean confirmed) = 90;
     /** Only the density of one of our virtual displays: its size and output surface stay. */
     void setVirtualDisplayDensity(int displayId, int dpi) = 91;
+    // A cast receiver draws the Android fullscreen cursor independently of the picture.
+    boolean xdesxCastCursor(int window, int display, boolean enable) = 92;
     // Transactions 85–87 retired.
     void phoneLoginKeyboard(boolean active) = 88;
     boolean windowPassthrough(int display, com.termux.x11.IWindowPassthrough callback) = 89;

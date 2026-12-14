@@ -22,7 +22,8 @@ final class Video {
 
     static final class Metrics {
         volatile int retries, timeouts, resets, stale, authRejects;
-        volatile int keyWaits, lastKeyWaitMs;
+        volatile int keyWaits, lastKeyWaitMs, tailRequests;
+        volatile int inputTenths, renderedTenths, pending, projectorMode;
         volatile String decoder = "";
     }
     private final Metrics metrics;
@@ -50,7 +51,7 @@ final class Video {
     long assembledNs;
     // The phone sends SPS/PPS once per format; kept so a reset decoder can start again from the next key frame
     private byte[] config;
-    private boolean configQueued, needKey, broken, plainFormat;
+    private boolean configQueued, needKey, broken, plainFormat, projector;
 
     Video(Surface surface, Listener listener, Metrics metrics) {
         this.metrics = metrics;
@@ -303,6 +304,8 @@ final class Video {
             return false;
         }
         metrics.decoder = codec.getName();
+        projector = vendor && !plainFormat && MoonlightCodec.projector(metrics.decoder);
+        metrics.projectorMode = projector ? (android.os.Build.VERSION.SDK_INT >= 23 ? 2 : 1) : 0;
         Log.i(MainActivity.TAG, "decoder " + metrics.decoder + " " + mime + " " + width + "x" + height);
         startOutput();
         return true;
@@ -311,6 +314,7 @@ final class Video {
     private void startOutput() {
         output = new Output(codec, listener, epoch, metrics, pressure);
         output.latest = moonlight;
+        output.projector = projector;
         output.direct = direct;
         if (android.os.Build.VERSION.SDK_INT >= 23) {
             Output current = output;
@@ -352,7 +356,7 @@ final class Video {
         private final int epoch;
         private final ConcurrentHashMap<Long, long[]> received = new ConcurrentHashMap<>();
         volatile boolean quit, failed;
-        boolean latest, direct;
+        boolean latest, direct, projector;
         private volatile long submitted;
         private volatile long completed;
         private final DecodePressure.Tail tail = new DecodePressure.Tail();
@@ -381,17 +385,24 @@ final class Video {
 
         @Override
         public void run() {
+            if (projector) {
+                try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY); }
+                catch (RuntimeException ignored) { /* Some TV firmwares disallow nice changes. */ }
+            }
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             MediaCodec.BufferInfo newer = new MediaCodec.BufferInfo();
             long statStart = System.nanoTime(), sum = 0, max = 0, total = 0;
             int frames = 0, offer = listener.activeOffer();
+            long inputStart = 0;
             boolean shown = false;
             while (!quit) {
                 try {
                     int i = codec.dequeueOutputBuffer(info, 10_000);
                     if (i < 0) {
-                        if (direct && !quit && tail.refresh(completed, System.nanoTime()))
+                        if (direct && !quit && tail.refresh(completed, System.nanoTime())) {
+                            metrics.tailRequests++;
                             listener.refreshTail(epoch);
+                        }
                         continue;
                     }
                     if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
@@ -420,6 +431,11 @@ final class Video {
                         newer = old;
                     }
                     long due = listener.presentation(info.presentationTimeUs);
+                    if (projector && due != 0) {
+                        long[] stamp = received.get(info.presentationTimeUs);
+                        if (stamp != null && System.nanoTime() - stamp[1] >= 16_666_667L)
+                            due = 0; // Do not add a sync hold to a picture already one refresh late.
+                    }
                     if (latest) codec.releaseOutputBuffer(i, due == 0 ? System.nanoTime() : due);
                     else if (due == 0) codec.releaseOutputBuffer(i, true);
                     else codec.releaseOutputBuffer(i, due);
@@ -435,6 +451,8 @@ final class Video {
                         statStart = now;
                         sum = max = total = 0;
                         frames = 0;
+                        inputStart = submitted;
+                        rendered.set(0);
                     }
                     if (t != null) {
                         long d = now - t[1];
@@ -446,7 +464,14 @@ final class Video {
                         frames++;
                     }
                     if (now - statStart >= 2_000_000_000L && frames > 0) {
-                        listener.timing(epoch, (int)(total / frames / 1000), rendered.getAndSet(0));
+                        int callbacks = rendered.getAndSet(0);
+                        long inputs = submitted;
+                        metrics.inputTenths = (int)Math.round((inputs - inputStart) * 1e10 / (now - statStart));
+                        metrics.renderedTenths = android.os.Build.VERSION.SDK_INT >= 23
+                                ? (int)Math.round(callbacks * 1e10 / (now - statStart)) : -1;
+                        metrics.pending = (int)Math.max(0, inputs - completed);
+                        inputStart = inputs;
+                        listener.timing(epoch, (int)(total / frames / 1000), callbacks);
                         listener.stats(offer, (int) Math.round(frames * 1e10 / (now - statStart)),
                                 (int) (sum / frames / 1000), (int) (max / 1000));
                         Log.i(MainActivity.TAG, String.format("decode avg %.1fms max %.1fms, %.1f fps",

@@ -118,7 +118,13 @@ lost connection.
   Samples with new underruns raise the request in 8 ms steps to 56 ms. Each quiet 30 s
   lowers it by one step. Budget 60 ms total or the effective track size plus 20 ms if
   larger, including writes in flight. Device minimums may exceed the requested size.
+  A burst that would overflow the budget can temporarily expand it in 8 ms
+  steps up to 24 ms extra, decaying one step after each quiet 30 s. If underrun
+  telemetry is unavailable, an empty track after a gap of at least 15 ms or after
+  reaching 20 ms of queued sound can also grow this reserve. Only the writer
+  waits up to 10 ms to prime the dry track. Hardware underruns remain unknown.
   Video presentation waits at most 8 ms for audio and skips this wait during interaction.
+  The Moonlight MS AVC profile also skips the sync hold after a full refresh of decode time.
 - **One phone at a time.** A second phone gets BUSY.
 - **Idle screen:** the receiver's name, its address and port, and how to start from XDesk. While pairing, the
   phone's name and the 4-digit code in large digits. While streaming, only the picture.
@@ -323,8 +329,12 @@ at 65 ms or three at 140 ms count as sustained. Preserve encoded references duri
 a backlog. Skip stale decoded outputs only when newer pictures are available.
 Cancel the flush if the queue recovers before the IDR. Otherwise reapply configuration
 at the IDR, with a three-second cooldown. On Mac direct, a pending delta followed
-by a pause can request two refreshes at most, spaced at least 550 ms apart even
-across bursts. The Mac reader also services refreshes during RTP silence.
+by a pause can request two refreshes, spaced at least 550 ms apart. Sparse
+updates share the limit. A newer delta may retry after four seconds. Eight
+consecutive deltas no more than 65 ms apart or four seconds of inactivity
+restore the original allowance. Loss and decoder rejection remain independent.
+The Mac reader also services refreshes during RTP silence. After a confirmed
+handoff the phone sends FIR without also requesting a full framebuffer update.
 DIAGNOSTICS (51) accompanies TIMING. Six big-endian u32 values carry the format ID,
 then connection totals for input retries, input timeouts, decoder resets, skipped
 decoded outputs and authentication failures. No retransmission in v1.
@@ -336,6 +346,20 @@ underruns (-1 if unavailable), dropped audio blocks over budget, write errors
 and effective track buffer ms. The remainder is the decoder name (up to 96 UTF-8 bytes).
 Audio counters restart when the track is replaced. Decoder counters are per connection.
 Older receivers omit this message and older Android senders ignore it.
+Beta 9 adds PIPELINE (55), eight big-endian 32-bit integers. These are the format ID,
+codec input and render callback rates in tenths of a frame per second (-1 when
+callbacks are unavailable), pending pictures, cumulative tail refresh attempts,
+projector mode (0 ordinary, 1 fast output, 2 fast output with 120 operating rate
+requested), cumulative estimated dry events and temporary audio reserve in ms.
+The MS AVC profile falls back to the existing settings on configuration failure.
+In wireless Android fullscreen, peers advertising DESKTOP_CURSOR can also display
+the app pointer via the existing shape and position messages. The phone keeps only
+the latest coordinates and restores native input for game passthrough, a rejected
+route or a display change. Local HDMI displays keep the original route.
+Source FPS counts complete Mac pictures arriving at the phone. The sender separately
+logs offered pictures and successful writes, including quiet intervals. The rates
+use local windows, not synchronized clocks, and cannot measure panel latency.
+
 The cookie separates sessions. It does not provide encryption or integrity against an observer.
 Use on trusted networks only.
 

@@ -534,7 +534,7 @@ final class InputInjector {
             (int) x, (int) y, false);
     }
 
-    private void reportCursor() throws ReflectiveOperationException {
+    void reportCursor() throws ReflectiveOperationException {
         if (placedFromComputer) return;
         lastFromComputer = false;
         cursor.onCursor((int) x, (int) y);

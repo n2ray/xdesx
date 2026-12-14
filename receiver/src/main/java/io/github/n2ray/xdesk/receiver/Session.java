@@ -263,6 +263,10 @@ final class Session extends Thread implements Video.Listener {
                 .putInt(a == null ? -1 : a.underruns).putInt(a == null ? 0 : a.droppedBlocks)
                 .putInt(a == null ? 0 : a.writeErrors).putInt(a == null ? 0 : a.bufferMs)
                 .put(name, 0, n).array()));
+        outbox.offer(message(VideoWire.PIPELINE, ByteBuffer.allocate(32).putInt(id)
+                .putInt(metrics.inputTenths).putInt(metrics.renderedTenths).putInt(metrics.pending)
+                .putInt(metrics.tailRequests).putInt(metrics.projectorMode)
+                .putInt(a == null ? 0 : a.emptyEvents).putInt(a == null ? 0 : a.extraMs).array()));
         outbox.offer(message(VideoWire.TIMING, ByteBuffer.allocate(20).putInt(id).putInt(elapsedUs)
                 .putInt(rendered).putInt(u == null ? 0 : u.drops()).putInt(a == null ? 0 : a.backlogMs).array()));
     }

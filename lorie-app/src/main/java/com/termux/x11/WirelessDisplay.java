@@ -194,13 +194,18 @@ final class WirelessDisplay {
     private volatile boolean avcOnly, restartEncoder;
     private volatile int videoEpoch, receiverOptions;
     private int slowWindows;
+    // Owned by writeLock. Count completed writes, including the TCP handoff.
+    private int submittedPictures, udpPictures, tcpPictures;
+    private long rateStartMs, sendPeakNs;
     private long firstOutputDeadline, formatStartedMs;
 
     private boolean advancedVideo() { return !web && videoWire != null; }
 
     private void videoFormat(int codec, int width, int height, boolean direct) throws IOException {
         decoderStalled = false;
-        formatStartedMs = SystemClock.uptimeMillis();
+        formatStartedMs = rateStartMs = SystemClock.uptimeMillis();
+        submittedPictures = udpPictures = tcpPictures = 0;
+        sendPeakNs = 0;
         byte[] format = advancedVideo() ? videoWire.format(codec, width, height, ++videoEpoch, direct)
                 : ByteBuffer.allocate(8).putInt(codec).putShort((short) width).putShort((short) height).array();
         firstOutputDeadline = 0;
@@ -1509,7 +1514,7 @@ final class WirelessDisplay {
                         continue;
                     }
                     if (type == VideoWire.STATUS || type == VideoWire.TIMING || type == VideoWire.DIAGNOSTICS
-                            || type == VideoWire.PLAYBACK) {
+                            || type == VideoWire.PLAYBACK || type == VideoWire.PIPELINE) {
                         synchronized (writeLock) {
                             if (socket != mine || webLost || !advancedVideo()) continue;
                             ByteBuffer report = ByteBuffer.wrap(b);
@@ -1518,6 +1523,11 @@ final class WirelessDisplay {
                                 Log.i(TAG, "receiver #" + videoEpoch + " input_retries=" + report.getInt()
                                         + " timeouts=" + report.getInt() + " decoder_resets=" + report.getInt()
                                         + " stale_outputs=" + report.getInt() + " auth_rejects=" + report.getInt());
+                            if (type == VideoWire.PIPELINE && size == 32 && report.getInt() == videoEpoch)
+                                Log.i(TAG, "receiver #" + videoEpoch + " input_fps=" + report.getInt()/10f
+                                        + " rendered_fps=" + report.getInt()/10f + " pending=" + report.getInt()
+                                        + " tail_requests=" + report.getInt() + " projector_mode=" + report.getInt()
+                                        + " audio_empty_events=" + report.getInt() + " audio_extra_ms=" + report.getInt());
                             if (type == VideoWire.PLAYBACK && size >= 28 && size <= 124 && report.getInt() == videoEpoch)
                                 Log.i(TAG, "receiver #" + videoEpoch + " key_waits=" + report.getInt()
                                         + " last_key_wait_ms=" + report.getInt() + " audio_underruns=" + report.getInt()
@@ -1996,10 +2006,25 @@ final class WirelessDisplay {
         sendPicture(head, data, pts, flags);
     }
 
+    private void logFrameRates(long now) {
+        long elapsed = now - rateStartMs;
+        if (rateStartMs == 0 || elapsed < 2000 || !advancedVideo()) return;
+        Log.i(TAG, "sender #" + videoEpoch + (macPass == null ? " desktop" : " Mac direct")
+                + " offered_fps=" + Math.round(submittedPictures * 10000.0 / elapsed) / 10f
+                + " sent_fps=" + Math.round((udpPictures + tcpPictures) * 10000.0 / elapsed) / 10f
+                + " udp_frames=" + udpPictures + " tcp_frames=" + tcpPictures
+                + " send_peak_ms=" + sendPeakNs / 1e6);
+        rateStartMs = now;
+        submittedPictures = udpPictures = tcpPictures = 0;
+        sendPeakNs = 0;
+    }
+
     // One writer, one sealed payload and one reference chain across either transport.
     private void sendPicture(byte[] head, ByteBuffer data, long pts, int flags) throws IOException {
         boolean key = (flags & 2) != 0;
         long now = SystemClock.uptimeMillis();
+        submittedPictures++;
+        long startedNs = System.nanoTime();
         if (udp == null && !tcpNeedsKey && retry.due(now)) offerUdp();
         if (udp != null && udp.startOnKey(key, now)) {
             byte[] id = udp.stop();
@@ -2016,6 +2041,8 @@ final class WirelessDisplay {
             long start = System.nanoTime();
             try {
                 udp.send(data, pts, key, now);
+                udpPictures++;
+                sendPeakNs = Math.max(sendPeakNs, System.nanoTime() - startedNs);
                 writeNanos.addAndGet(System.nanoTime() - start);
                 return;
             } catch (IOException | RuntimeException e) {
@@ -2026,6 +2053,10 @@ final class WirelessDisplay {
         if (tcpNeedsKey && !key) return;
         tcpNeedsKey = false;
         writeMessage(VIDEO_FRAME, head, data, size);
+        if (!webLost) {
+            tcpPictures++;
+            sendPeakNs = Math.max(sendPeakNs, System.nanoTime() - startedNs);
+        }
     }
 
     private long lastBitrateCheck;
@@ -2086,6 +2117,7 @@ final class WirelessDisplay {
             }
             synchronized (writeLock) {
                 long now = SystemClock.uptimeMillis();
+                logFrameRates(now);
                 if (firstOutputDeadline > 0 && now >= firstOutputDeadline) {
                     Log.w(TAG, "first output timed out, epoch=" + videoEpoch);
                     outputStatus(videoEpoch, false);
