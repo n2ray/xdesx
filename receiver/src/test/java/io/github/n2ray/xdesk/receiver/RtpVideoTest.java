@@ -296,10 +296,25 @@ public class RtpVideoTest implements RtpVideo.Sink {
         assertEquals(2, output.size());
     }
 
+    @Test public void audioBufferGrowsOnUnderrunsAndDecaysSlowly() {
+        Audio.BufferPolicy policy = new Audio.BufferPolicy();
+        assertEquals(32, policy.update(0, 0));
+        assertEquals(40, policy.update(1, 1));
+        assertEquals(40, policy.update(2, 1));
+        assertEquals(48, policy.update(3, 5));
+        assertEquals(56, policy.update(4, 6));
+        assertEquals(56, policy.update(5, 8));
+        assertEquals(56, policy.update(30_000_000_004L, 8));
+        assertEquals(48, policy.update(30_000_000_005L, 8));
+        assertEquals(40, policy.update(60_000_000_005L, 8));
+        assertEquals(32, policy.update(90_000_000_005L, 8));
+        assertEquals(32, policy.update(120_000_000_005L, 8));
+    }
+
     @Test public void audioHeadWrapAndBufferLimits() {
-        assertEquals(1440, Audio.budget(48000, 960));
-        assertEquals(2016, Audio.budget(48000, 1536));
-        assertEquals(5280, Audio.budget(48000, 4800));
+        assertEquals(2880, Audio.budget(48000, 960));
+        assertEquals(2880, Audio.budget(48000, 1536));
+        assertEquals(5760, Audio.budget(48000, 4800));
         assertEquals(1000L, Audio.advance(1000, 900, 2000));
         assertEquals(1100L, Audio.advance(1000, 1100, 2000));
         assertEquals(0x100000005L, Audio.advance(0xfffffffeL, 5, 0x100000010L));

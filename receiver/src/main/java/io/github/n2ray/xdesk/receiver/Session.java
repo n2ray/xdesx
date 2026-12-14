@@ -256,6 +256,13 @@ final class Session extends Thread implements Video.Listener {
                 .putInt(metrics.timeouts).putInt(metrics.resets).putInt(metrics.stale).putInt(metrics.authRejects).array()));
         UdpVideo u = udp;
         Audio a = audio;
+        byte[] name = metrics.decoder.getBytes(StandardCharsets.UTF_8);
+        int n = Math.min(96, name.length);
+        outbox.offer(message(VideoWire.PLAYBACK, ByteBuffer.allocate(28 + n).putInt(id)
+                .putInt(metrics.keyWaits).putInt(metrics.lastKeyWaitMs)
+                .putInt(a == null ? -1 : a.underruns).putInt(a == null ? 0 : a.droppedBlocks)
+                .putInt(a == null ? 0 : a.writeErrors).putInt(a == null ? 0 : a.bufferMs)
+                .put(name, 0, n).array()));
         outbox.offer(message(VideoWire.TIMING, ByteBuffer.allocate(20).putInt(id).putInt(elapsedUs)
                 .putInt(rendered).putInt(u == null ? 0 : u.drops()).putInt(a == null ? 0 : a.backlogMs).array()));
     }
@@ -269,7 +276,7 @@ final class Session extends Thread implements Video.Listener {
         }
         video.assembledNs = assembled;
         boolean missing = datagram ? video.datagramFrame(pts, flags, bytes, size) : video.frame(pts, flags, bytes, size);
-        if (!missing && video.requestCatchUp()) requestKeyFrame(0);
+        if (!missing && video.requestCatchUp()) requestKeyFrame(500);
         return missing;
     }
 
@@ -322,7 +329,7 @@ final class Session extends Thread implements Video.Listener {
                     return receive(video, pts, flags, bytes, size, true);
                 }
                 public void requestKey() {
-                    requestKeyFrame(directVideo ? 500 : 150);
+                    requestKeyFrame(directVideo ? 250 : 150);
                 }
                 public boolean recoverDecoder() {
                     return video.recoverDecoder();

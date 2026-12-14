@@ -2,7 +2,7 @@ package io.github.n2ray.xdesk.receiver;
 
 /** Input and output have separate owners. Count outstanding pictures, not idle wall time alone. */
 final class DecodePressure {
-    private int slow;
+    private int slow, deep;
     private boolean behind, requested;
     private long nextRequestNs, lastFlushNs;
     private static final long COOLDOWN_NS = 3_000_000_000L;
@@ -25,24 +25,26 @@ final class DecodePressure {
 
     synchronized boolean requestKey(long now, long pending) {
         if (cooling(now)) return false;
-        if (pending >= 6) behind = true;
+        // An IDR or a short burst can fill the input queue while output is healthy.
+        // Never skip an encoded reference just because the decoder has accepted it.
+        deep = pending >= 8 ? Math.min(4, deep + 1) : 0;
+        if (deep == 4) behind = true;
         if (!behind || (requested && now < nextRequestNs)) return false;
         requested = true;
         nextRequestNs = now + 650_000_000L;
         return true;
     }
 
-    synchronized boolean shed(long now, long pending) {
-        // Only break a dependent chain at hard overload. Video gates the rest until an IDR.
-        return pending >= 10 && requested && !cooling(now);
-    }
-
-    synchronized boolean resyncAtKey(long now) {
+    synchronized boolean resyncAtKey(long now, long pending) {
         if (!requested) return false;
         requested = false;
+        if (pending < 3) {
+            behind = false;
+            slow = deep = 0;
+        }
         if (!behind || cooling(now)) return false;
         behind = false;
-        slow = 0;
+        slow = deep = 0;
         lastFlushNs = now;
         return true;
     }
@@ -51,15 +53,16 @@ final class DecodePressure {
     static final class Tail {
         private long wanted, due;
         private int attempts;
+        private long nextAllowed;
         synchronized void delta(long number, long now) {
             wanted = number;
             due = now + 100_000_000L;
             attempts = 0;
         }
         synchronized boolean refresh(long completed, long now) {
-            if (completed >= wanted || now < due || attempts >= 2) return false;
+            if (completed >= wanted || now < due || now < nextAllowed || attempts >= 2) return false;
             attempts++;
-            due = now + 550_000_000L;
+            nextAllowed = due = now + 550_000_000L;
             return true;
         }
     }

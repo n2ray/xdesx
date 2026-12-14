@@ -17,6 +17,39 @@ public final class FrameAssemblyCheck {
         brokenAvc();
         decoderDrop();
         adjacentGaps();
+        refreshOnQuietStream();
+    }
+
+    private static void refreshOnQuietStream() throws Exception {
+        AvcReceiver r = new AvcReceiver(new byte[46], new MediaClock());
+        List<Integer> asks = new ArrayList<>();
+        r.feedback = asks::add;
+        r.haveSsrc = true;
+        r.frames = 1;
+        r.requestRefresh();
+        long t = System.nanoTime();
+        r.refreshIfIdle(t);
+        r.refreshIfIdle(t + 300_000_000L);
+        if (asks.size() != 1 || r.wantKeyframe) throw new AssertionError("refresh loop or dropped references");
+        r.requestRefresh();
+        r.refreshIfIdle(t + 240_000_000L);
+        if (asks.size() != 1) throw new AssertionError("FIR throttle");
+        r.refreshIfIdle(t + 250_000_000L);
+        if (asks.size() != 2) throw new AssertionError("lost deferred FIR");
+        r.suspended = true;
+        r.requestRefresh();
+        r.refreshIfIdle(System.nanoTime() + 300_000_000L);
+        if (asks.size() != 2) throw new AssertionError("suspended stream");
+
+        AvcReceiver active = new AvcReceiver(new byte[46], new MediaClock());
+        active.haveSsrc = true;
+        active.frames = 1;
+        active.feedback = ignored -> active.requestRefresh();
+        active.requestRefresh();
+        long first = System.nanoTime();
+        active.refreshIfIdle(first);
+        active.refreshIfIdle(first + 251_000_000L);
+        if (active.firs != 2) throw new AssertionError("refresh during feedback was lost");
     }
 
     private static void avc() throws Exception {

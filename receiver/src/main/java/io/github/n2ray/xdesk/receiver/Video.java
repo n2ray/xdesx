@@ -22,11 +22,13 @@ final class Video {
 
     static final class Metrics {
         volatile int retries, timeouts, resets, stale, authRejects;
+        volatile int keyWaits, lastKeyWaitMs;
+        volatile String decoder = "";
     }
     private final Metrics metrics;
     private DecodePressure pressure;
     private boolean blocked;
-    private long lastResetNs;
+    private long lastResetNs, waitStartedNs;
 
     interface Listener {
         void firstFrame(int epoch);
@@ -80,7 +82,7 @@ final class Video {
     void format(int codecId, int w, int h, int id) {
         pressure = new DecodePressure();
         blocked = false;
-        lastResetNs = 0;
+        lastResetNs = waitStartedNs = 0;
         // Reuse a healthy surface decoder at a same-codec source change. Flush old
         // references and timestamps before the new config + independent picture.
         boolean reuse = codec != null && output != null && !output.failed && w == width && h == height &&
@@ -128,7 +130,12 @@ final class Video {
     }
 
     boolean datagramFrame(long pts, int flags, byte[] data, int len) {
-        return frame(pts, flags, data, len, (flags & FLAG_KEY) != 0 ? INPUT_WAIT_US : UDP_WAIT_US) || broken;
+        boolean missing = frame(pts, flags, data, len, (flags & FLAG_KEY) != 0 ? INPUT_WAIT_US : UDP_WAIT_US) || broken;
+        if (missing && waitStartedNs == 0) {
+            waitStartedNs = System.nanoTime();
+            metrics.keyWaits++;
+        }
+        return missing;
     }
 
     private boolean frame(long pts, int flags, byte[] data, int len, long waitUs) {
@@ -160,8 +167,7 @@ final class Video {
             }
             boolean key = (flags & FLAG_KEY) != 0;
             if (needKey && !key) return true;
-            if (!key && pressure.shed(System.nanoTime(), output.pending())) return behind();
-            if (key && config != null && pressure.resyncAtKey(System.nanoTime())) {
+            if (key && config != null && pressure.resyncAtKey(System.nanoTime(), output.pending())) {
                 // A slow but still running decoder never triggers the stall watchdog.
                 // Keep displaying until a safe boundary, then discard its old queue once.
                 output.quit();
@@ -190,6 +196,10 @@ final class Video {
                 return frame(pts, flags, data, len, waitUs);
             }
             if (r != QUEUED) return behind();
+            if (key && waitStartedNs != 0) {
+                metrics.lastKeyWaitMs = (int)((System.nanoTime() - waitStartedNs) / 1_000_000L);
+                waitStartedNs = 0;
+            }
             blocked = false;
             needKey = false;
             return false;
@@ -234,9 +244,10 @@ final class Video {
     private int queue(byte[] data, int len, long pts, int flags, long waitUs, boolean key) {
         int i = codec.dequeueInputBuffer(waitUs);
         if (i < 0 && waitUs == UDP_WAIT_US) {
-            // Allow a short scheduling stall within one 60 Hz frame budget.
+            // Retain this reference across a short stall. The UDP socket has its own reader.
+            // Dropping one valid delta can strand a whole GOP waiting for the next IDR.
             metrics.retries++;
-            i = codec.dequeueInputBuffer(10_000);
+            i = codec.dequeueInputBuffer(26_000);
         }
         if (i < 0) {
             metrics.timeouts++;
@@ -291,7 +302,8 @@ final class Video {
             listener.cannotDecode(width, height);
             return false;
         }
-        Log.i(MainActivity.TAG, "decoder " + codec.getName() + " " + mime + " " + width + "x" + height);
+        metrics.decoder = codec.getName();
+        Log.i(MainActivity.TAG, "decoder " + metrics.decoder + " " + mime + " " + width + "x" + height);
         startOutput();
         return true;
     }

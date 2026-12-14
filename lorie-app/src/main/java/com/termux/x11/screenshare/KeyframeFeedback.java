@@ -8,7 +8,7 @@ import javax.crypto.Mac;
 import javax.crypto.spec.IvParameterSpec;
 
 /** Reduced-size RTCP FIR, protected with the negotiated viewer-to-host SRTCP key. */
-final class KeyframeFeedback {
+final class KeyframeFeedback implements AvcReceiver.Feedback {
     private final int sender;
     private final MacMediaPort socket;
     private final InetAddress host;
@@ -25,7 +25,7 @@ final class KeyframeFeedback {
         mac.init(keys.authentication);
     }
 
-    void request(int mediaSsrc) throws Exception {
+    @Override public void request(int mediaSsrc) throws Exception {
         int id = ++index;
         // SRTCP's counter is (k_s * 2^16) XOR (SSRC * 2^64) XOR (index * 2^16), RFC 3711 sections 4.1.1 and 4.3.2
         ByteBuffer iv = ByteBuffer.allocate(16);

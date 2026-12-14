@@ -1508,7 +1508,8 @@ final class WirelessDisplay {
                         }
                         continue;
                     }
-                    if (type == VideoWire.STATUS || type == VideoWire.TIMING || type == VideoWire.DIAGNOSTICS) {
+                    if (type == VideoWire.STATUS || type == VideoWire.TIMING || type == VideoWire.DIAGNOSTICS
+                            || type == VideoWire.PLAYBACK) {
                         synchronized (writeLock) {
                             if (socket != mine || webLost || !advancedVideo()) continue;
                             ByteBuffer report = ByteBuffer.wrap(b);
@@ -1517,6 +1518,12 @@ final class WirelessDisplay {
                                 Log.i(TAG, "receiver #" + videoEpoch + " input_retries=" + report.getInt()
                                         + " timeouts=" + report.getInt() + " decoder_resets=" + report.getInt()
                                         + " stale_outputs=" + report.getInt() + " auth_rejects=" + report.getInt());
+                            if (type == VideoWire.PLAYBACK && size >= 28 && size <= 124 && report.getInt() == videoEpoch)
+                                Log.i(TAG, "receiver #" + videoEpoch + " key_waits=" + report.getInt()
+                                        + " last_key_wait_ms=" + report.getInt() + " audio_underruns=" + report.getInt()
+                                        + " audio_dropped_blocks=" + report.getInt() + " audio_write_errors=" + report.getInt()
+                                        + " audio_buffer_ms=" + report.getInt() + " decoder="
+                                        + new String(b, 28, size - 28, StandardCharsets.UTF_8).replaceAll("[^a-zA-Z0-9._-]", "?"));
                             if (type == VideoWire.TIMING && size == 20 && report.getInt() == videoEpoch) {
                                 int elapsedUs = report.getInt();
                                 Log.i(TAG, "receiver #" + videoEpoch + " assembled_to_output_ms=" + elapsedUs/1000f

@@ -14,7 +14,49 @@ import java.util.concurrent.TimeUnit;
  * socket. Bound the total duration, including blocks inside a blocking write and inside AudioTrack.
  */
 final class Audio extends Thread {
-    private final int budgetFrames;
+    private int budgetFrames;
+    private final BufferPolicy policy = new BufferPolicy();
+    private long nextSampleNs;
+    volatile int underruns = -1, droppedBlocks, writeErrors, bufferMs;
+    private boolean monitor = Build.VERSION.SDK_INT >= 24;
+
+    // Query hardware only on the TCP input owner. The audio writer never waits for network I/O.
+    static final class BufferPolicy {
+        static final int BASE_MS = 32, MAX_MS = 56;
+        private int target = BASE_MS, lastCount;
+        private long changed;
+
+        int update(long now, int count) {
+            if (count > lastCount) {
+                target = Math.min(MAX_MS, target + 8);
+                changed = now;
+            } else if (target > BASE_MS && now - changed >= 30_000_000_000L) {
+                target -= 8;
+                changed = now;
+            }
+            lastCount = count;
+            return target;
+        }
+    }
+
+    private int requestedMs = BufferPolicy.BASE_MS;
+    private void sampleBuffer(long now) {
+        if (!monitor || now < nextSampleNs || Build.VERSION.SDK_INT < 24) return;
+        nextSampleNs = now + 250_000_000L;
+        try {
+            underruns = track.getUnderrunCount();
+            int target = policy.update(now, underruns);
+            if (target == requestedMs) return;
+            int actual = track.setBufferSizeInFrames(rate * target / 1000);
+            if (actual > 0) {
+                requestedMs = target;
+                budgetFrames = budget(rate, actual);
+                bufferMs = actual * 1000 / rate;
+            }
+        } catch (RuntimeException unsupported) {
+            monitor = false;
+        }
+    }
 
     private final AudioTrack track;
     private final int rate, frameBytes;
@@ -29,6 +71,7 @@ final class Audio extends Thread {
         this.frameBytes = frameBytes;
         // A device may insist on a larger startup threshold. Always leave room to prime it.
         budgetFrames = budget(rate, bufferFrames);
+        bufferMs = bufferFrames * 1000 / rate;
     }
 
     /** Null when the format is not one this version knows */
@@ -42,7 +85,8 @@ final class Audio extends Thread {
         try {
             int min = AudioTrack.getMinBufferSize(rate, mask, AudioFormat.ENCODING_PCM_16BIT);
             if (min <= 0) return null;
-            int capacity = Math.max(min, rate * frameBytes * 40 / 1000);
+            int capacityMs = Build.VERSION.SDK_INT >= 24 ? BufferPolicy.MAX_MS : 40;
+            int capacity = Math.max(min, rate * frameBytes * capacityMs / 1000);
             AudioTrack t = new AudioTrack(
                     new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                             .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build(),
@@ -52,7 +96,7 @@ final class Audio extends Thread {
             int frames = capacity / frameBytes;
             if (Build.VERSION.SDK_INT >= 24) {
                 try {
-                    int actual = t.setBufferSizeInFrames(rate * 20 / 1000);
+                    int actual = t.setBufferSizeInFrames(rate * BufferPolicy.BASE_MS / 1000);
                     if (actual > 0) frames = actual;
                 } catch (RuntimeException ignored) { }
             }
@@ -84,17 +128,21 @@ final class Audio extends Thread {
     }
 
     static int budget(int rate, int bufferFrames) {
-        // Include a full PCM block above the actual hardware priming threshold.
-        return Math.max(rate * 30 / 1000, bufferFrames + rate / 100);
+        // Preserve room for TCP bursts, including the block held by track.write().
+        return Math.max(rate * 60 / 1000, bufferFrames + rate / 50);
     }
 
     void write(byte[] data, int off, int len, long ptsUs) {
         if (quit || len < frameBytes) return;
+        long now = System.nanoTime();
+        sampleBuffer(now);
         lastHead = advance(lastHead, track.getPlaybackHeadPosition(), submitted);
         long backlog = submitted - lastHead;
         backlogMs = (int)(backlog * 1000 / rate);
-        if (backlog > 0 && backlog + len / frameBytes > budgetFrames) return;
-        long now = System.nanoTime();
+        if (backlog > 0 && backlog + len / frameBytes > budgetFrames) {
+            droppedBlocks++;
+            return;
+        }
         long next = now + (backlog + len / frameBytes) * 1_000_000_000L / rate - ptsUs * 1000L;
         anchorNs = now - updatedNs > 250_000_000L ? next : anchorNs + (next - anchorNs) / 8;
         updatedNs = now;
@@ -112,10 +160,14 @@ final class Audio extends Thread {
                 if (b == null) continue;
                 for (int off = 0; off < b.length && !quit;) {
                     int n = track.write(b, off, b.length - off);
-                    if (n <= 0) { quit = true; break; }
+                    if (n <= 0) { writeErrors++; quit = true; break; }
                     off += n;
                 }
             }
+        } catch (RuntimeException failed) {
+            writeErrors++;
+            quit = true;
+            Log.w(MainActivity.TAG, "audio write: " + failed);
         } catch (InterruptedException e) {
             // Closing
         }

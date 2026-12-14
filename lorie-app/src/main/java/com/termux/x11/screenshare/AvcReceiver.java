@@ -27,7 +27,8 @@ final class AvcReceiver {
     byte[] sps,pps;
     private byte[] loggedSps;
     private int seenTypes;
-    KeyframeFeedback feedback;
+    interface Feedback { void request(int mediaSsrc) throws Exception; }
+    Feedback feedback;
     private long nextRecovery, nextKeyframeAsk;
     /** xdesx: set when a decoder was (re)attached; cleared by the next IDR. */
     volatile boolean wantKeyframe;
@@ -35,6 +36,12 @@ final class AvcReceiver {
 
     // A downstream handoff needs a fresh IDR, but the current Mac stream is intact.
     void requestRefresh() { refreshUntil = System.nanoTime() + 500_000_000L; }
+
+    // The Mac may have stopped sending pictures. Service downstream requests on
+    // the media reader even when no new RTP arrives to trigger deliver().
+    synchronized void refreshIfIdle(long now) throws Exception {
+        if (!suspended && haveSsrc && frames > 0 && now < refreshUntil) askKeyframe(now);
+    }
     /** HEVC: its access units are assembled here instead (ScreenShareSession sets it before the first packet). */
     volatile HevcPicture hevc;
     /** The last packet's index, to see a packet missing between pictures too (-1: none yet). */
@@ -210,7 +217,10 @@ final class AvcReceiver {
                 Log.i("XdesxScreenShare", "FIR sent (no picture yet)");
                 nextRecovery = ns + 1000000000L;
             }
-        } else if (wantKeyframe || ns < refreshUntil) askKeyframe(ns);
+        } else if (wantKeyframe || refreshUntil != 0) {
+            long now = System.nanoTime();
+            if (wantKeyframe || now < refreshUntil) askKeyframe(now);
+        }
         accepted++;
         haveSsrc = true;
         long ts=Integer.toUnsignedLong(h.getInt(4));
@@ -237,9 +247,11 @@ final class AvcReceiver {
 
     private void askKeyframe(long ns) throws Exception {
         if (feedback==null || ns<nextKeyframeAsk) return;
+        // Consume before the send. A concurrent request during I/O must remain armed.
+        refreshUntil = 0;
         feedback.request(mediaSsrc);
         firs++;
-        nextKeyframeAsk=ns+500000000L;
+        nextKeyframeAsk = ns + 250_000_000L;
         Log.i("XdesxScreenShare","FIR sent (picture shown again or reference lost)");
     }
 
@@ -385,7 +397,11 @@ final class AvcReceiver {
                 waitNs=pending.isEmpty()?150_000_000L:Math.max(0,REORDER_NS-(System.nanoTime()-gapSince));
             }
             Incoming p=reader.packets.poll(waitNs,TimeUnit.NANOSECONDS);
-            if(p==null){drainPending(System.nanoTime());continue;}
+            if (p == null) {
+                drainPending(System.nanoTime());
+                if (refreshUntil != 0) refreshIfIdle(System.nanoTime());
+                continue;
+            }
             packet(p.data,p.data.length,p.time,sink);
             if(!started&&haveSsrc){end=seconds>0?p.time+seconds*1_000_000_000L:Long.MAX_VALUE;started=true;}
         }

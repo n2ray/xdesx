@@ -114,8 +114,10 @@ lost connection.
   the receiver may drop frames until the next key frame and send KEY_FRAME.
 - **Size the receiver asks for:** its screen's real size, scaled down to fit the decoder's largest supported size
   (`MediaCodecInfo.VideoCapabilities`) and at most 1920 on the long side, keeping the aspect ratio, rounded to even.
-- **Audio:** 10 ms PCM or 5 ms Opus blocks. The receiver requests a 20 ms AudioTrack buffer where supported
-  and budgets 30 ms total, or the effective track size plus 10 ms if larger. Include writes in flight.
+- **Audio:** 10 ms PCM or 5 ms Opus blocks. The receiver requests 32 ms on supported audio tracks.
+  Samples with new underruns raise the request in 8 ms steps to 56 ms. Each quiet 30 s
+  lowers it by one step. Budget 60 ms total or the effective track size plus 20 ms if
+  larger, including writes in flight. Device minimums may exceed the requested size.
   Video presentation waits at most 8 ms for audio and skips this wait during interaction.
 - **One phone at a time.** A second phone gets BUSY.
 - **Idle screen:** the receiver's name, its address and port, and how to start from XDesk. While pairing, the
@@ -308,22 +310,32 @@ A complete frame never waits for parity. The five-slot window uses an 8–20 ms 
 A separate socket reader feeds a bounded queue. After 60 clean frames the budget shrinks
 by 2 ms. A partial picture keeps the full 20 ms budget until a newer frame arrives,
 and a missing frame restores 20 ms. After unrepaired loss or decoder rejection,
-skip dependent frames and request a key frame at most once per 150 ms (500 ms for Mac direct).
-A UDP delta frame can wait 6 ms plus one 10 ms retry for a codec input buffer. With
+skip dependent frames and request a key frame at most once per 150 ms (250 ms for Mac direct).
+A UDP delta frame can wait 6 ms plus one 26 ms retry for a codec input buffer. With
 ongoing fragments and a real input timeout, the receiver may reset its decoder once
 after 750 ms without progress, retaining the configuration. Recovery extends the
 1.5 s deadline to 2.5 s. Active silence times out after 500 ms. A validated idle pulse extends this to 1 s
 until fresh fragments arrive. The receiver begins requesting a keyframe after 500 ms of idle silence. A terminal HEALTH
 reason 3 suppresses new UDP probes until a new video format or connection.
-After startup, six outstanding inputs or sustained delay at a queue depth of three or more
-trigger an IDR request. Eight outputs at 65 ms or three at 140 ms count as sustained.
-An outstanding resync can gate dependent pictures at ten pending inputs. If the decoder
-has caught up, cancel the flush. Otherwise reapply configuration at an IDR, with a
-three-second cooldown. On Mac direct, a pending delta followed by a pause can request
-two refreshes at most. A refresh IDR never rearms that timer.
+After startup, four consecutive inputs with at least eight pictures pending or
+sustained delay at a depth of three or more can trigger an IDR request. Eight outputs
+at 65 ms or three at 140 ms count as sustained. Preserve encoded references during
+a backlog. Skip stale decoded outputs only when newer pictures are available.
+Cancel the flush if the queue recovers before the IDR. Otherwise reapply configuration
+at the IDR, with a three-second cooldown. On Mac direct, a pending delta followed
+by a pause can request two refreshes at most, spaced at least 550 ms apart even
+across bursts. The Mac reader also services refreshes during RTP silence.
 DIAGNOSTICS (51) accompanies TIMING. Six big-endian u32 values carry the format ID,
 then connection totals for input retries, input timeouts, decoder resets, skipped
 decoded outputs and authentication failures. No retransmission in v1.
+
+Beta 8 adds PLAYBACK (54) to extended video timing reports. Seven big-endian
+32-bit integers carry the format ID, count of UDP decoder rejection episodes,
+duration in ms of the last completed wait for a key after rejection, AudioTrack
+underruns (-1 if unavailable), dropped audio blocks over budget, write errors
+and effective track buffer ms. The remainder is the decoder name (up to 96 UTF-8 bytes).
+Audio counters restart when the track is replaced. Decoder counters are per connection.
+Older receivers omit this message and older Android senders ignore it.
 The cookie separates sessions. It does not provide encryption or integrity against an observer.
 Use on trusted networks only.
 

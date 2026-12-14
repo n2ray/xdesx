@@ -12,12 +12,12 @@ public class DecodePressureTest {
         assertTrue(p.requestKey(2, 4));
         assertFalse(p.requestKey(3, 4));
         assertTrue(p.requestKey(650_000_002L, 4));
-        assertTrue(p.resyncAtKey(700_000_000L));
+        assertTrue(p.resyncAtKey(700_000_000L, 4));
         for (int i = 0; i < 3; i++) p.output(150_000_000L, 4);
         assertFalse(p.requestKey(3_699_999_999L, 7));
-        assertFalse(p.resyncAtKey(3_699_999_999L));
+        assertFalse(p.resyncAtKey(3_699_999_999L, 4));
         assertTrue(p.requestKey(3_700_000_000L, 4));
-        assertTrue(p.resyncAtKey(3_700_000_001L));
+        assertTrue(p.resyncAtKey(3_700_000_001L, 4));
     }
 
     @Test public void cancelWhenOutputCatchesUpBeforeKey() {
@@ -25,7 +25,7 @@ public class DecodePressureTest {
         for (int i = 0; i < 3; i++) p.output(150_000_000L, 4);
         assertTrue(p.requestKey(1, 4));
         p.output(40_000_000L, 2);
-        assertFalse(p.resyncAtKey(2));
+        assertFalse(p.resyncAtKey(2, 4));
         assertFalse(p.requestKey(3, 2));
     }
 
@@ -38,15 +38,35 @@ public class DecodePressureTest {
         }
     }
 
-    @Test public void boundInputsAndWaitForIndependentPicture() {
+    @Test public void aBurstIsNotAStallAndCatchUpKeepsReferences() {
         DecodePressure p = new DecodePressure();
-        assertFalse(p.shed(1, 10));
-        assertTrue(p.requestKey(2, 6));
-        assertFalse(p.shed(3, 9));
-        assertTrue(p.shed(4, 10));
-        assertTrue(p.resyncAtKey(5));
-        assertFalse(p.shed(6, 12));
-        assertFalse(p.resyncAtKey(7));
+        for (int i = 0; i < 10; i++) {
+            assertFalse(p.requestKey(i, 9));
+            assertFalse(p.requestKey(i, 3));
+        }
+        for (int i = 0; i < 3; i++) assertFalse(p.requestKey(20 + i, 8));
+        assertTrue(p.requestKey(23, 11));
+        assertFalse(p.requestKey(24, 12));
+        assertFalse(p.resyncAtKey(25, 2));
+        assertFalse(p.requestKey(26, 3));
+    }
+
+    @Test public void deepQueueWaitsForKeyAndAllowsLaterRecovery() {
+        DecodePressure p = new DecodePressure();
+        for (int i = 1; i < 4; i++) assertFalse(p.requestKey(i, 10));
+        assertTrue(p.requestKey(4, 10));
+        assertTrue(p.resyncAtKey(5, 12));
+        assertFalse(p.requestKey(6, 12));
+        assertFalse(p.resyncAtKey(7, 12));
+    }
+
+    @Test public void tailBurstsShareAThrottle() {
+        DecodePressure.Tail tail = new DecodePressure.Tail();
+        tail.delta(1, 1);
+        assertTrue(tail.refresh(0, 100_000_001));
+        tail.delta(2, 200_000_000);
+        assertFalse(tail.refresh(1, 400_000_000));
+        assertTrue(tail.refresh(1, 650_000_001));
     }
 
     @Test public void staticTailIsBoundedAndStopsWhenShown() {
