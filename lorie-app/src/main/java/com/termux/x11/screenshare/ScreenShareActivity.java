@@ -104,6 +104,12 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         return toViewer(display, input -> input.keyWithLayout(scan, keysym, down));
     }
 
+    /** UI thread only. Bind a held gesture to this viewer even if the focused window changes. */
+    public static com.termux.x11.ScreenShareInput padTarget(int display) {
+        ScreenShareActivity viewer = onDisplay(display);
+        return viewer == null ? null : viewer.desktopInput;
+    }
+
     public static boolean sendScan(int display, int scan, boolean down) {
         return sendKeysym(display, scan, 0, down);
     }

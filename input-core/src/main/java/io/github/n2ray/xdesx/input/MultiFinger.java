@@ -25,7 +25,7 @@ final class MultiFinger {
     private final boolean[] used = new boolean[MAX];
     private final long[] landedAt = new long[MAX];
     private final float[] landedX = new float[MAX], landedY = new float[MAX], nowX = new float[MAX], nowY = new float[MAX];
-    // Armed: the three that started the gesture, where they were then. Others: fingers down beside them.
+    // Armed: the fingers that started the gesture, where they were then. Others: fingers down beside them.
     private final boolean[] armed = new boolean[MAX], other = new boolean[MAX];
     private final float[] armedX = new float[MAX], armedY = new float[MAX], otherX = new float[MAX], otherY = new float[MAX];
     // Recent centroids of the armed fingers, oldest first from sampleHead
@@ -98,6 +98,33 @@ final class MultiFinger {
             addSample(time, cx, cy);
         }
         return justSilenced;
+    }
+
+    /** Rebase at the third or fourth landing. Settling fingers must not count as travel. */
+    void armPad(long time) {
+        if (done || armedCount != 3 || (downCount != 3 && downCount != 4)) return;
+        for (int i = 0; i < MAX; i++) {
+            armed[i] = used[i];
+            other[i] = false;
+            if (used[i]) {
+                armedX[i] = nowX[i];
+                armedY[i] = nowY[i];
+            }
+        }
+        armedCount = downCount;
+        sampleHead = sampleCount = 0;
+        centroidArmed(false);
+        addSample(time, cx, cy);
+    }
+
+    /** Each finger has to contribute to the centroid's movement, including diagonal drags. */
+    boolean movingTogether(float dx, float dy) {
+        float minimum = TOGETHER * (dx * dx + dy * dy);
+        for (int i = 0; i < MAX; i++) {
+            if (armed[i] && (!used[i] || (nowX[i] - armedX[i]) * dx + (nowY[i] - armedY[i]) * dy < minimum))
+                return false;
+        }
+        return true;
     }
 
     private boolean later(int a, int b) {
@@ -213,7 +240,7 @@ final class MultiFinger {
         double travel = Math.hypot(dx, dy);
         int movers = 0;
         for (int i = 0; i < MAX; i++) if (mover(i)) movers++;
-        int fingers = Math.min(4, 3 + movers);
+        int fingers = Math.min(4, armedCount + movers);
         if (travel >= 40 || (travel >= 20 && speed(endX, endY, time) >= 500)) {
             float major = Math.max(Math.abs(dx), Math.abs(dy)), minor = Math.min(Math.abs(dx), Math.abs(dy));
             if (major > AXIS_RATIO * minor) {

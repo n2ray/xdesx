@@ -23,16 +23,15 @@ public class PadActionsTest {
 
     /** SHORTCUTS.md §5, the table row by row. */
     @Test public void everyDocumentedGestureHasAnAnswer() {
-        // 三指上滑 / 总览
-        gesture("three fingers up (overview)", Input.OVERVIEW, 0, PadActions.WINDOW_LIST, PadActions.WINDOW_LIST);
-        // 三指下滑 / 回桌面: the desktop gets Ctrl+Alt+D from the Router; over a window xdesx shows the desktop
-        gesture("three fingers down (home)", Input.HOME, 0, PadActions.NOTHING, PadActions.SHOW_DESKTOP);
-        // 三指左右滑 / 切应用: the desktop holds Alt and steps (Router); over a window xdesx steps its own
-        gesture("three fingers sideways (app switching)", Input.SWITCH_APP, 1, PadActions.NOTHING, PadActions.WINDOW_STEP);
-        gesture("three fingers sideways, lifted", Input.SWITCH_APP, 0, PadActions.WINDOW_STEP, PadActions.WINDOW_STEP);
-        // 四指上滑 / 切换器
+        // 四指上滑 / 总览
+        gesture("four fingers up (overview)", Input.OVERVIEW, 0, PadActions.WINDOW_LIST, PadActions.WINDOW_LIST);
+        // 四指下滑 / 回桌面: the desktop gets Ctrl+Alt+D from the Router; over a window xdesx shows the desktop
+        gesture("four fingers down (home)", Input.HOME, 0, PadActions.NOTHING, PadActions.SHOW_DESKTOP);
+        // 四指左右滑 / 切应用: the desktop holds Alt and steps (Router); over a window xdesx steps its own
+        gesture("four fingers sideways (app switching)", Input.SWITCH_APP, 1, PadActions.NOTHING, PadActions.WINDOW_STEP);
+        gesture("four fingers sideways, lifted", Input.SWITCH_APP, 0, PadActions.WINDOW_STEP, PadActions.WINDOW_STEP);
+        // Receiver pad only: switcher and screen navigation
         gesture("four fingers up (switcher)", Input.SWITCHER, 0, PadActions.WINDOW_LIST, PadActions.WINDOW_LIST);
-        // 四指左右滑 / 切换当前屏 (📝 until there is more than one content screen)
         gesture("four fingers sideways (screen)", Input.SWITCH_SCREEN, 1, PadActions.SCREEN_STEP, PadActions.SCREEN_STEP);
     }
 

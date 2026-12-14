@@ -143,7 +143,7 @@
 
     <!-- Hints in the touch area, drawn centred. Short lines: they shrink to fit -->
     <string name="xd_pad_hint_move">One finger moves · Tap to left-click</string>
-    <string name="xd_pad_hint_drag">Long press: lift to right-click, move to drag</string>
+    <string name="xd_pad_hint_drag">Drag with three fingers · Switch apps with four</string>
     <string name="xd_pad_hint_two">Two fingers: tap to right-click, swipe to scroll</string>
 
     <string name="xd_switcher_short">Launchpad</string>

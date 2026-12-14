@@ -63,5 +63,8 @@ interface InputSink {
      */
     default boolean takesRepeats() { return false; }
     void tapKey(int scan);
+    /** Shortcut from a gesture, already in the target OS's modifier layout. */
+    default void gestureKey(int scan, boolean down) { key(scan, down); }
+    default void gestureTap(int scan) { tapKey(scan); }
     void text(String s);
 }

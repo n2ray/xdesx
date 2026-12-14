@@ -54,7 +54,7 @@ final class TouchpadView extends View {
         hint.setColor(Style.TEXT_DIM);
         hint.setTextSize(15 * density);
         hint.setTextAlign(Paint.Align.CENTER);
-        hints = new String[]{c.getString(R.string.xd_pad_hint_move), c.getString(R.string.xd_pad_hint_drag), c.getString(R.string.xd_pad_hint_two)};
+        hints = new String[]{c.getString(R.string.xd_pad_hint_move), c.getString(R.string.xd_pad_hint_two), c.getString(R.string.xd_pad_hint_drag)};
     }
 
     void setMacTracking(boolean enabled) {

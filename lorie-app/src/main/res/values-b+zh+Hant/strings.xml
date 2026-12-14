@@ -135,7 +135,7 @@
 
     <!-- 觸控區里的提示 -->
     <string name="xd_pad_hint_move">單指移動 · 輕點左鍵</string>
-    <string name="xd_pad_hint_drag">長按後松開右鍵 · 長按後移動拖動</string>
+    <string name="xd_pad_hint_drag">三指拖移 · 四指左右切換 App · 上滑看總覽</string>
     <string name="xd_pad_hint_two">雙指輕點右鍵 · 雙指滑動滾動</string>
 
     <string name="xd_switcher_short">啓動台</string>

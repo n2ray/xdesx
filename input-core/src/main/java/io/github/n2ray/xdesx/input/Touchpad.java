@@ -16,14 +16,14 @@ package io.github.n2ray.xdesx.input;
  * is a right click. A press right after a tap does the same with the left button: moving drags, lifting is the second
  * click of a double click.</li>
  * <li>Two fingers scroll finely, with phases and momentum, or pinch to zoom.</li>
- * <li>Three and four fingers landing together are gestures: three up overview, down home, sideways app switching held
- * as long as the fingers stay; four up the switcher, sideways the screen.</li>
+ * <li>On the phone pad three fingers drag, four navigate (up overview, down home, sideways app switching).
+ * Receiver pads keep their three-finger navigation and four-finger switcher and screen gestures.</li>
  * </ul>
  */
 public final class Touchpad {
     private static final int IDLE = 0, ONE = 1, CURSOR = 2, LONG_ARMED = 3, TAP_ARMED = 4, DRAG = 5, TWO = 6, SCROLL = 7,
         PINCH = 8, MULTI = 9, SWITCHING = 10, DONE = 11, THREE_DRAG = 12;
-    /** Sideways travel of three fingers that starts app switching, and each further step. */
+    /** Sideways travel that starts app switching, and each further step. */
     private static final float SWITCH_START_DP = 40, SWITCH_STEP_DP = 80;
     /** Span change that makes two fingers a pinch, and the ratio of one zoom step. */
     private static final float PINCH_DP = 12, ZOOM_STEP = 1.25f;
@@ -67,9 +67,9 @@ public final class Touchpad {
     private float twoAX, twoAY, twoBX, twoBY;
     // App switching
     private float switchFromX;
-    private long threeRestAt = -1;
-    private float threeStartX, threeStartY;
-    private static final long THREE_DRAG_HOLD_MS = 300;
+    // A small motion threshold distinguishes a drag from a middle tap without a hold timer.
+    private static final float THREE_DRAG_DP = 4;
+    private long threeDownAt;
 
     private void endThreeDrag() {
         out.button(Input.LEFT, false);
@@ -143,7 +143,6 @@ public final class Touchpad {
                 onMove(t);
                 break;
             case Touches.POINTER_UP:
-                threeRestAt = -1;
                 if (state == THREE_DRAG) endThreeDrag();
                 feedMulti(t);
                 decided(multi.up(t.id[t.index], t.x[t.index] / d, t.y[t.index] / d, t.time));
@@ -172,15 +171,17 @@ public final class Touchpad {
         float d = tuning.density;
         scheduler.cancel(longPress);
         stopMomentum();
-        threeRestAt = -1;
         if (state == THREE_DRAG) endThreeDrag();
+        if (state == SWITCHING && tuning.desktopPad) endSwitch();
         fingers = t.count;
         if (fingers > maxFingers) maxFingers = fingers;
         boolean silenced = multi.down(t.id[t.index], t.x[t.index] / d, t.y[t.index] / d, t.time, state == DRAG);
         // A second finger ends a drag, as it always has
         if (state == DRAG) out.button(Input.LEFT, false);
         int before = state;
-        if (multi.isArmed() && state != MULTI && state != SWITCHING) {
+        if (tuning.desktopPad && multi.isDone()) {
+            state = DONE;
+        } else if (multi.isArmed() && state != MULTI && state != SWITCHING) {
             state = MULTI;
         } else if (silenced || fingers > 2) {
             if (state != MULTI && state != SWITCHING) state = DONE;
@@ -200,10 +201,14 @@ public final class Touchpad {
         }
         if (before == SCROLL && state != SCROLL) emitScroll(Input.END, 0, 0);
         rebase = true;
-        if (tuning.desktopPad && state == MULTI && !multi.isDone() && fingers == 3) {
-            threeRestAt = t.time;
-            threeStartX = t.centroidX();
-            threeStartY = t.centroidY();
+        if (tuning.desktopPad && state == MULTI && !multi.isDone()) {
+            if (fingers == 3) {
+                threeDownAt = t.time;
+                trackingSpeed = 0;
+                rest.clear();
+            }
+            feedMulti(t);
+            multi.armPad(t.time);
             setLast(t);
         }
     }
@@ -287,19 +292,18 @@ public final class Touchpad {
                 pinch(t);
                 break;
             case MULTI:
-                if (threeRestAt >= 0 && Math.hypot(x-threeStartX, y-threeStartY) >= d*tuning.slopDp) {
-                    boolean rested = t.time-threeRestAt >= THREE_DRAG_HOLD_MS;
-                    threeRestAt = -1;
-                    if (rested) {
-                        multi.finish();
-                        gestured = true;
-                        state = THREE_DRAG;
-                        out.button(Input.LEFT, true);
-                        out.feedback(Input.FEEDBACK_GESTURE);
-                        break;
-                    }
-                }
-                maybeSwitch();
+                if (tuning.desktopPad && fingers == 3) {
+                    if (maxFingers != 3 || multi.isDone()) break;
+                    multi.armedTravel(travel2);
+                    float tx = travel2[0], ty = travel2[1];
+                    if (Math.hypot(tx, ty) < THREE_DRAG_DP || !multi.movingTogether(tx, ty)) break;
+                    multi.finish();
+                    gestured = true;
+                    state = THREE_DRAG;
+                    out.button(Input.LEFT, true);
+                    out.feedback(Input.FEEDBACK_GESTURE);
+                    moveCursor(tx, ty, Math.max(1, t.time - threeDownAt));
+                } else maybeSwitch();
                 break;
             case SWITCHING:
                 switchSteps();
@@ -503,11 +507,12 @@ public final class Touchpad {
     }
 
     private void maybeSwitch() {
-        if (multi.downCount() != 3 || multi.isDone()) return;
+        if (multi.downCount() != (tuning.desktopPad ? 4 : 3) || multi.isDone()) return;
         multi.armedTravel(travel2);
         float dx = travel2[0], dy = travel2[1];
         // More across than down is across (17 November: was 1.3 times, too straight for a finger on glass)
         if (Math.abs(dx) < SWITCH_START_DP || Math.abs(dx) <= Math.abs(dy)) return;
+        if (tuning.desktopPad && !multi.movingTogether(dx, dy)) return;
         multi.finish();
         state = SWITCHING;
         gestured = true;
@@ -534,7 +539,8 @@ public final class Touchpad {
         if (decision == 0 || state != MULTI) return;
         int g = MultiFinger.gesture(decision), n = MultiFinger.fingers(decision);
         int action = 0, arg = 0;
-        if (n == 3) {
+        if (tuning.desktopPad && n != 4) return;
+        if (tuning.desktopPad || n == 3) {
             if (g == MultiFinger.SWIPE_UP) action = Input.OVERVIEW;
             else if (g == MultiFinger.SWIPE_DOWN) action = Input.HOME;
             else if (g == MultiFinger.SWIPE_LEFT || g == MultiFinger.SWIPE_RIGHT) {
@@ -602,7 +608,6 @@ public final class Touchpad {
 
     /** The stroke cannot finish (§2 cancel): whatever it holds goes up, without a click. */
     public void cancel() {
-        threeRestAt = -1;
         scheduler.cancel(longPress);
         if (state == DRAG || state == THREE_DRAG) out.button(Input.LEFT, false);
         else if (state == SCROLL) emitScroll(Input.END, 0, 0);

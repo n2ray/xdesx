@@ -14,6 +14,7 @@ import android.view.*;
 import android.widget.Toast;
 import io.github.n2ray.xdesx.input.Caps;
 import io.github.n2ray.xdesx.input.GestureOutput;
+import io.github.n2ray.xdesx.input.Input;
 import io.github.n2ray.xdesx.input.PadActions;
 import com.termux.x11.screenshare.ScreenShareActivity;
 import java.io.*;
@@ -43,7 +44,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             steps=0;
         }
 
-        /** The list up for a moment and let go again: a look at every window without stepping (three/four fingers up). */
+        /** The list up for a moment and let go again: a look at every window without stepping (four fingers up). */
         void show() {
             step(1);
             settingsHandler.removeCallbacks(cycleLetGo);
@@ -51,7 +52,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         }
     }
     private final WindowCycle viewportCycle=new WindowCycle(), padCycle=new WindowCycle();
-    /** How long the window list stays up for a peek (three or four fingers up) before it lets go. */
+    /** How long the window list stays up for a peek (four fingers up) before it lets go. */
     private static final long CYCLE_SHOW_MS=1500;
 
     // --- One input pipeline (INPUT.md §9): every device of the phone reaches the content through the Router, which
@@ -1106,8 +1107,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         return real>1 || (castDisplay>0 && !casting()) || carActive;
     }
     private boolean windowCycleAvailable() {
-        // The list is X's own (Alt+Tab): an app's window or a Mac picture in front has none of it
-        return phoneInputTarget()==null && external>0 && !switching && fullWindow==null && !gamePassthrough
+        // The X window list also includes windowed Android apps.
+        return external>0 && !switching && fullWindow==null && !gamePassthrough
             && ((XdesxApp)getApplication()).desktopVisible(external);
     }
     private void cycleWindows(int arg) {
@@ -1115,7 +1116,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if (!available || arg==0) padCycle.finish(!available);
         else padCycle.step(-arg); // Match the viewport: swipe left to select the next X window.
     }
-    /** Three or four fingers up: the window list, up for a moment and let go again (CYCLE_SHOW_MS). */
+    /** Four fingers up: the window list, up for a moment and let go again (CYCLE_SHOW_MS). */
     private void peekWindows() {
         if (!windowCycleAvailable()) { padCycle.finish(true); return; }
         padCycle.show();
@@ -1282,10 +1283,24 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         });
         pad=new TouchpadView(this, new GestureOutput() {
             @Override public void action(int action,int arg) {
-                // The Router decides: keys for a whole desktop, this shell (PadActions) for everything else. Before
-                // 1.0 this handler returned for every action but app switching, so three fingers up and all the
-                // four-finger gestures did nothing at all (INPUT.md 2.2.1).
-                padIn.action(action,arg);
+                if (action != Input.SWITCH_APP && action != Input.OVERVIEW && action != Input.HOME) {
+                    padIn.action(action,arg);
+                    return;
+                }
+                // A step and its eventual release must go to the same desktop.
+                if (action == Input.SWITCH_APP && padIn.boundTo() != null) {
+                    padIn.action(action,arg);
+                    return;
+                }
+                if (switching || gamePassthrough || external < 0) return;
+                XdesxWindow target = phoneInputTarget();
+                if (target != null && target.mac()) {
+                    ScreenShareInput mac = ScreenShareActivity.padTarget(phoneInputDisplay(target));
+                    if (mac != null) padIn.desktopGesture(mac,action,arg);
+                } else if (fullWindow == null) {
+                    padCycle.finish(true);
+                    padIn.desktopGesture(input,action,arg);
+                } else padIn.action(action,arg);
             }
             public void move(int x,int y) {
                 gestureMove(x,y);
@@ -1478,7 +1493,15 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         // The viewer passing through this display on unplug takes the focus for a moment, and the system then shows
         // its bars over the desktop: hide them again, as onCreate does, whenever the focus comes back
         if(focused) getWindow().getDecorView().setSystemUiVisibility(5894);
-        if(focused) capture(); else { leavingGameTouch=false; releasePhoneKeys(-1); router.cancelAll(); if(mouse!=null) mouse.releaseMouse(); }
+        if (focused) capture();
+        else {
+            leavingGameTouch=false;
+            releasePhoneKeys(-1);
+            if (pad!=null) pad.cancel();
+            padCycle.finish(true);
+            router.cancelAll();
+            if (mouse!=null) mouse.releaseMouse();
+        }
         // Android lets only the focused window read the clipboard, and on the phone that is this one, not the
         // LorieView's: a copy made in another app is told to the desktop when the desktop comes back
         if(focused) { LorieView v=DesktopInput.view(); if(v!=null) v.checkForClipboardChange(); }

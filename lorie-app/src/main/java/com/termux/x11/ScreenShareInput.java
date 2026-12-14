@@ -171,11 +171,22 @@ public final class ScreenShareInput implements InputSink {
         return deviceKey(-1, scan, layoutSym, isDown);
     }
 
+    // Keep synthesized shortcuts separate from the keyboard, including when both hold Command.
+    private static final int PAD_KEYS = Integer.MIN_VALUE + 1;
+    @Override public void gestureKey(int scan, boolean down) {
+        deviceKey(PAD_KEYS, scan, 0, down);
+    }
+
+    @Override public void gestureTap(int scan) {
+        gestureKey(scan, true);
+        gestureKey(scan, false);
+    }
+
     public boolean deviceKey(int device, int scan, int layoutSym, boolean isDown) {
         long key = ((long) device << 32) | (scan & 0xffffffffL);
-        int sym = layoutSym != 0 ? translateModifier(layoutSym) : keysym(scan);
+        int sym = layoutSym != 0 ? translateModifier(layoutSym) : keysym(scan, device != PAD_KEYS && MacInput.translateModifiers);
         if (sym == 0 && !down.containsKey(key)) return false;
-        if (isDown && sym == 0xff09) {
+        if (device != PAD_KEYS && isDown && sym == 0xff09) {
             // Keep Command down across repeated Tab presses until the physical switcher modifier lifts.
             for (java.util.Map.Entry<Long,Integer> entry : down.entrySet()) {
                 int modifier = entry.getKey().intValue();
@@ -287,8 +298,7 @@ public final class ScreenShareInput implements InputSink {
 
     private static final String ROW1 = "1234567890-=", ROW2 = "qwertyuiop[]", ROW3 = "asdfghjkl;'`", ROW4 = "\\zxcvbnm,./";
 
-    private static int keysym(int scan) {
-        boolean swap = MacInput.translateModifiers;
+    private static int keysym(int scan, boolean swap) {
         if (scan >= 2 && scan <= 13) return ROW1.charAt(scan - 2);
         if (scan >= 16 && scan <= 27) return ROW2.charAt(scan - 16);
         if (scan >= 30 && scan <= 41) return ROW3.charAt(scan - 30);

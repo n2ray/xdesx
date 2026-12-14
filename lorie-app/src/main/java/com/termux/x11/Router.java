@@ -46,7 +46,7 @@ final class Router {
     // Linux key codes used for actions on desktops
     static final int KEY_ESC = 1, KEY_MINUS = 12, KEY_EQUAL = 13, KEY_TAB = 15, KEY_W = 17, KEY_LEFTBRACE = 26,
         KEY_RIGHTBRACE = 27, KEY_LEFTCTRL = 29, KEY_D = 32, KEY_LEFTSHIFT = 42, KEY_LEFTALT = 56, KEY_F4 = 62,
-        KEY_F11 = 87, KEY_RIGHTCTRL = 97, KEY_UP = 103, KEY_LEFT = 105, KEY_RIGHT = 106, KEY_LEFTMETA = 125, KEY_RIGHTMETA = 126;
+        KEY_F11 = 87, KEY_RIGHTCTRL = 97, KEY_UP = 103, KEY_LEFT = 105, KEY_RIGHT = 106, KEY_DOWN = 108, KEY_LEFTMETA = 125, KEY_RIGHTMETA = 126;
 
     private final Host host;
     private final Device[] devices = new Device[DEVICES];
@@ -313,7 +313,7 @@ final class Router {
             if (t != null) {
                 for (int b = 1; b < 31; b++) if ((buttons & 1 << b) != 0) t.button(b, false);
                 for (int i = keyCount - 1; i >= 0; i--) t.key(keys[i], false);
-                if (switchModifier != 0) t.key(switchModifier, false);
+                if (switchModifier != 0) t.gestureKey(switchModifier, false);
             }
             buttons = 0;
             keyCount = 0;
@@ -323,7 +323,21 @@ final class Router {
 
         /** A semantic action (§3.4): keys for a whole desktop, xdesx's own work for an app or a window. */
         void action(int action, int arg) {
-            InputSink t = action == Input.SWITCH_APP && switchModifier != 0 ? bound : target();
+            action(target(), action, arg);
+        }
+
+        /** Four-finger navigation addresses the desktop itself, including a Mac inside an X window. */
+        void desktopGesture(InputSink desktop, int action, int arg) {
+            if (action == Input.HOME && desktop.caps() == Caps.MAC_DESKTOP) {
+                // App Exposé: show just this application's windows.
+                combo(desktop, KEY_LEFTCTRL, KEY_DOWN);
+                return;
+            }
+            action(desktop, action, arg);
+        }
+
+        private void action(InputSink t, int action, int arg) {
+            if (action == Input.SWITCH_APP && switchModifier != 0) t = bound;
             Caps c = t != null ? t.caps() : null;
             if (t == null || c == null || c.scope != Caps.DESKTOP || !macAwareAction(t, c, action, arg)) {
                 host.hostAction(t, action, arg);
@@ -387,9 +401,9 @@ final class Router {
         }
 
         private void combo(InputSink t, int modifier, int key) {
-            t.key(modifier, true);
-            t.tapKey(key);
-            t.key(modifier, false);
+            t.gestureKey(modifier, true);
+            t.gestureTap(key);
+            t.gestureKey(modifier, false);
         }
 
         /**
@@ -398,19 +412,19 @@ final class Router {
          */
         private void switchApp(InputSink t, int modifier, int arg) {
             if (arg == 0) {
-                if (switchModifier != 0) t.key(switchModifier, false);
+                if (switchModifier != 0) t.gestureKey(switchModifier, false);
                 switchModifier = 0;
                 unbindIfFree();
                 return;
             }
             if (switchModifier == 0) {
-                bindTo();
+                bound = t;
                 switchModifier = modifier;
-                t.key(modifier, true);
+                t.gestureKey(modifier, true);
             }
-            if (arg < 0) t.key(KEY_LEFTSHIFT, true);
-            t.tapKey(KEY_TAB);
-            if (arg < 0) t.key(KEY_LEFTSHIFT, false);
+            if (arg < 0) t.gestureKey(KEY_LEFTSHIFT, true);
+            t.gestureTap(KEY_TAB);
+            if (arg < 0) t.gestureKey(KEY_LEFTSHIFT, false);
         }
     }
 }
