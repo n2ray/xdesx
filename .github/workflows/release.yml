@@ -1,8 +1,5 @@
 name: xdesx signed APK
 on:
-  push:
-    branches: ['release/xdesx-1.0.1-beta.14']
-    paths: ['release-notes/xdesx-1.0.1-beta.14.md']
   workflow_dispatch:
     inputs:
       version:
@@ -283,7 +280,7 @@ jobs:
         path: lorie-app/src/main/jniLibs/arm64-v8a
     - name: Version
       env:
-        INPUT: ${{ inputs.version || '1.0.1-beta.14' }}
+        INPUT: ${{ inputs.version }}
       run: |
         [[ "$INPUT" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
         echo "VERSION=$INPUT" >> "$GITHUB_ENV"
@@ -379,7 +376,7 @@ jobs:
         done
         (cd out && sha256sum xdesx.apk xdesx-receiver.apk > SHA256SUMS)
         rm -f "$XDESX_KEYSTORE"
-    - name: Upload signed test APKs
+    - name: Upload signed APKs
       uses: actions/upload-artifact@v7
       with:
         name: xdesx-release-${{ env.VERSION }}
@@ -398,7 +395,7 @@ jobs:
       with:
         name: xdesx-release-${{ inputs.version }}
         path: out
-    - name: Publish xdesx APK
+    - name: Publish xdesx APKs
       if: inputs.publish
       env:
         GH_TOKEN: ${{ github.token }}
@@ -411,4 +408,4 @@ jobs:
         if [[ -f "release-notes/xdesx-$VERSION.md" ]]; then notes=(--notes-file "release-notes/xdesx-$VERSION.md"); fi
         gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" "${args[@]}" \
           --title "xdesx $VERSION" "${notes[@]}" \
-          out/xdesx.apk out/SHA256SUMS
+          out/xdesx.apk out/xdesx-receiver.apk out/SHA256SUMS

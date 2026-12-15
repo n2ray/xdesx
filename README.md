@@ -4,7 +4,7 @@
 
 Run a desktop browser on your phone next to an Android chat window. Connect to a Mac on your local network when you need it. Unplug the monitor and keep working on the phone screen.
 
-[Download 1.0.0 APK](https://github.com/n2ray/xdesx/releases/download/v1.0.0/xdesx.apk) · [Release notes](release-notes/xdesx-1.0.0.md) · [User manual](MANUAL.md) · [简体中文](README.zh-CN.md)
+[Download 1.0.1 for phones](https://github.com/n2ray/xdesx/releases/download/v1.0.1/xdesx.apk) · [Download the receiver](https://github.com/n2ray/xdesx/releases/download/v1.0.1/xdesx-receiver.apk) · [Release notes](release-notes/xdesx-1.0.1.md) · [User manual](MANUAL.md) · [简体中文](README.zh-CN.md)
 
 ![Android Calculator beside an Ubuntu terminal on the xdesx phone desktop](docs/img/xdesx-desktop.png)
 

@@ -4,7 +4,7 @@
 
 手机上跑 Ubuntu 浏览器，旁边开着 Android 聊天窗口，需要时连回局域网里的 Mac。接上显示器和键鼠就能办公，拔掉外屏后可以在手机上继续。
 
-[下载 1.0.0 APK](https://github.com/n2ray/xdesx/releases/download/v1.0.0/xdesx.apk) · [发布说明](release-notes/xdesx-1.0.0.md) · [使用手册](MANUAL.zh-CN.md) · [English](README.md)
+[下载 1.0.1 手机端](https://github.com/n2ray/xdesx/releases/download/v1.0.1/xdesx.apk) · [下载接收端](https://github.com/n2ray/xdesx/releases/download/v1.0.1/xdesx-receiver.apk) · [发布说明](release-notes/xdesx-1.0.1.md) · [使用手册](MANUAL.zh-CN.md) · [English](README.md)
 
 ![xdesx 手机内屏桌面，左侧是 Android 计算器，右侧是 Ubuntu 终端](docs/img/xdesx-desktop.png)
 
