@@ -90,13 +90,15 @@ struct audiod {
     struct ring out;                   /* graph -> app: the sound */
     struct ring in;                    /* app -> graph: the microphone */
     _Atomic int64_t budget;            /* frames the app said it can take */
-    int trigger_pending;
+    int sink_streaming;                /* main loop only */
+    _Atomic int trigger_pending;       /* cleared by the RT process callback */
     struct timespec trigger_at;        /* when the last trigger went out, to notice one that never arrived */
 
     /* Microphone demand: our source is only processed while something is linked to it and running, so a change in
      * the process count is exactly "a program records from xdesk-mic". */
     _Atomic unsigned long mic_cycles;
     unsigned long mic_cycles_seen;
+    int source_streaming;              /* main loop only, gates the demand timer */
     int mic_on;                        /* what the source is doing now */
     int mic_reported;                  /* what this app has been told and took; -1: nothing yet */
 
@@ -297,17 +299,29 @@ static void on_sink_state(void *userdata, enum pw_stream_state old, enum pw_stre
           error ? error : "");
     if (state == PW_STREAM_STATE_ERROR || (state == PW_STREAM_STATE_UNCONNECTED && a->connected))
         pw_main_loop_quit(a->loop);
-    /* A trigger sent before the node was streaming is lost: the credits are still there, so ask again */
-    if (state == PW_STREAM_STATE_STREAMING || state == PW_STREAM_STATE_PAUSED) pump(a);
+    /* A paused sink can hold credits indefinitely. Only a running graph needs lost-trigger recovery.
+     * Keep the credits across pauses and spend them immediately on resume, without waiting for a tick. */
+    if (state != PW_STREAM_STATE_STREAMING && old != PW_STREAM_STATE_STREAMING) return;
+    a->sink_streaming = state == PW_STREAM_STATE_STREAMING;
+    struct timespec kick = { .tv_nsec = a->sink_streaming ? 10 * SPA_NSEC_PER_MSEC : 0 };
+    pw_loop_update_timer(pw_main_loop_get_loop(a->loop), a->kick_src, &kick, &kick, false);
+    a->trigger_pending = 0;
+    pump(a);
 }
 
 static void on_source_state(void *userdata, enum pw_stream_state old, enum pw_stream_state state, const char *error)
 {
     struct audiod *a = userdata;
-    (void)old;
-    (void)error;
-    (void)state;
-    (void)a;
+    trace(a, "source %s -> %s %s", pw_stream_state_as_string(old), pw_stream_state_as_string(state),
+          error ? error : "");
+    a->source_streaming = state == PW_STREAM_STATE_STREAMING;
+    if (a->source_streaming) {
+        /* Check after the first few graph cycles, then use the normal retry interval. */
+        struct timespec first = { .tv_nsec = 20 * SPA_NSEC_PER_MSEC };
+        struct timespec interval = { .tv_nsec = 250 * SPA_NSEC_PER_MSEC };
+        pw_loop_update_timer(pw_main_loop_get_loop(a->loop), a->timer_src, &first, &interval, false);
+    }
+    /* On pause the last tick still needs to send MIC 0, even under backpressure. */
 }
 
 static const struct pw_stream_events sink_events = {
@@ -422,7 +436,7 @@ static void pump(struct audiod *a)
      * LinuxMic ignores a state it already has; on_tick forgets a state the app has not acknowledged. */
     if (!blocked && a->mic_on != a->mic_reported)
         if (send_msg(a->app_fd, MSG_MIC, (uint32_t)a->mic_on, NULL) == 0) a->mic_reported = a->mic_on;
-    if (a->sink == NULL || a->trigger_pending || atomic_load(&a->budget) <= 0) return;
+    if (!a->sink_streaming || a->trigger_pending || atomic_load(&a->budget) <= 0) return;
     if (ring_room(&a->out) < 2 * PERIOD_BYTES) return;
     if (!pw_stream_is_driving(a->sink)) {
         /* A trigger before the node is the graph's driver is lost; the state change asks again */
@@ -601,17 +615,14 @@ static void on_mic_accept(void *userdata, int fd, uint32_t mask)
     }
 }
 
-/* Does a program record from xdesk-mic? Our source is only processed while one is linked, so a change in the
- * process count since the last tick is exactly that. Two quiet ticks (0.5 s) turn the phone's microphone off;
- * one busy tick turns it on, which is what keeps a recording's first 0.25 s from being silence. Telling the app is
- * pump()'s business, because only the socket's own writability can say when the word will fit. */
+/* Streaming alone is not a request for the phone's microphone. Require a real process cycle too. */
 static void on_tick(void *userdata, uint64_t expirations)
 {
     struct audiod *a = userdata;
     (void)expirations;
     unsigned long cycles = atomic_load(&a->mic_cycles);
-    int wanted = cycles != a->mic_cycles_seen;
-    if (wanted) a->mic_cycles_seen = cycles;
+    int wanted = a->source_streaming && cycles != a->mic_cycles_seen;
+    a->mic_cycles_seen = cycles;
     if (wanted != a->mic_on) {
         a->mic_on = wanted;
         fprintf(stderr, "xdesk-audiod: microphone %s\n", wanted ? "on" : "off");
@@ -622,6 +633,10 @@ static void on_tick(void *userdata, uint64_t expirations)
      * to a full socket costs a quarter of a second, not the recording. */
     if (a->mic_on && a->mic_fd < 0) a->mic_reported = -1;
     pump(a);
+    if (!a->source_streaming && (a->app_fd < 0 || a->mic_reported == 0)) {
+        struct timespec off = {0};
+        pw_loop_update_timer(pw_main_loop_get_loop(a->loop), a->timer_src, &off, &off, false);
+    }
 }
 
 /* ---- events --------------------------------------------------------------------------------------------- */
@@ -635,7 +650,7 @@ static void on_wake(void *userdata, int fd, uint32_t mask)
     pump(a);
 }
 
-/* The demand clock, 100 times a second: hand over what the graph made, and notice a trigger that never became a
+/* While streaming, 100 times a second: hand over what the graph made, and notice a trigger that never became a
  * cycle (the node was reconfigured, the app connected before the graph was running). Without it one lost trigger
  * would stop the sound for good. */
 static void on_kick(void *userdata, uint64_t expirations)
@@ -700,7 +715,10 @@ int main(int argc, char *argv[])
     if (a.core == NULL) return 1;
     pw_core_add_listener(a.core, &a.core_listener, &core_events, &a);
 
-    if (make_sink(&a) < 0 || make_source(&a) < 0) {
+    struct pw_loop *l = pw_main_loop_get_loop(a.loop);
+    a.kick_src = pw_loop_add_timer(l, on_kick, &a);
+    a.timer_src = pw_loop_add_timer(l, on_tick, &a);
+    if (!a.kick_src || !a.timer_src || make_sink(&a) < 0 || make_source(&a) < 0) {
         fprintf(stderr, "xdesk-audiod: cannot create the streams\n");
         return 1;
     }
@@ -711,20 +729,11 @@ int main(int argc, char *argv[])
         fprintf(stderr, "xdesk-audiod: cannot listen on " AUDIO_SOCK ": %s\n", strerror(errno));
         return 1;
     }
-    struct pw_loop *l = pw_main_loop_get_loop(a.loop);
     a.listen_src = pw_loop_add_io(l, a.listen_fd, SPA_IO_IN, false, on_app_accept, &a);
     a.mic_listen_src = pw_loop_add_io(l, a.mic_listen_fd, SPA_IO_IN, false, on_mic_accept, &a);
 
     a.wake_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
     a.wake_src = pw_loop_add_io(l, a.wake_fd, SPA_IO_IN, false, on_wake, &a);
-
-    struct timespec interval = { .tv_sec = 0, .tv_nsec = 250 * SPA_NSEC_PER_MSEC };
-    a.timer_src = pw_loop_add_timer(l, on_tick, &a);
-    pw_loop_update_timer(l, a.timer_src, &interval, &interval, false);
-
-    struct timespec kick = { .tv_sec = 0, .tv_nsec = 10 * SPA_NSEC_PER_MSEC };
-    a.kick_src = pw_loop_add_timer(l, on_kick, &a);
-    pw_loop_update_timer(l, a.kick_src, &kick, &kick, false);
 
     fprintf(stderr, "xdesk-audiod: %d Hz, %d channels, period %d frames; %s and %s\n",
             RATE, CHANNELS, PERIOD, AUDIO_SOCK, MIC_SOCK);

@@ -20,16 +20,24 @@ def shell(cmd):
 
 def cpu():
     result = {}
-    for line in shell("ps -A -w -o PID,NAME,TIME+").splitlines()[1:]:
-        fields = line.split()
-        if len(fields) != 3:
+    # Toybox NAME can include a Chrome helper's entire command line. Aggregate by
+    # COMM instead and keep full names only for known Android and desktop services.
+    named = {"io.github.n2ray.xdesx", "com.android.chrome", "com.google.android.youtube",
+             "xdesx-x11", "libtermux_va.so", "surfaceflinger"}
+    for line in shell("ps -A -w -o UID,PID,TIME+,COMM,NAME").splitlines()[1:]:
+        fields = line.split(maxsplit=3)
+        if len(fields) != 4:
             continue
-        pid, name, value = fields
+        uid, pid, value, rest = fields
+        comm, _, name = rest.partition("]" if rest.startswith("[") else " ")
+        name = name.strip()
+        if name not in named:
+            name = comm.removeprefix("[")
         parts = value.split(":")
         total = 0
         for part in parts:
             total = 60 * total + float(part)
-        result[(pid,name)] = total
+        result[(uid, pid, name)] = total
     return result
 
 def battery():
@@ -62,15 +70,29 @@ while True:
     time.sleep(min(1.5 if args.layer else 10, remaining))
 after = cpu()
 duration = time.monotonic()-start
-tracked = {"xdesx-x11", "xfwm4", "xfce4-panel", "surfaceflinger", "com.android.chrome",
-           "com.google.android.youtube", "io.github.n2ray.xdesx", "client"}
+# The Android UI, X server and Ubuntu share an app UID. A second desktop can run its
+# own xfwm4, Burrow and Linux applications under identical names on the same phone.
+package = "io.github.n2ray.xdesx"
+owners = {uid for uid, _, name in before.keys() | after.keys() if name == package}
+if len(owners) > 1:
+    parser.error("multiple xdesx users active during the sample")
+owner = next(iter(owners), None)  # Native Android baseline runs can have no xdesx process.
+references = {"surfaceflinger", "com.android.chrome", "com.google.android.youtube"}
 samples = {}
-for (pid, name), value in after.items():
-    if (pid, name) in before and name in tracked:
-        samples[name] = samples.get(name, 0) + 100 * (value-before[(pid,name)])/duration
-samples = {name: round(value,2) for name,value in samples.items()}
-out = dict(label=args.label, seconds=round(duration,2), cpu_one_core_pct=samples, battery=states,
-           burrow_seen=any("burrow" in name.lower() for _, name in set(before)|set(after)))
+app_cpu = 0
+for key, value in after.items():
+    uid, _, name = key
+    if key not in before or (uid != owner and name not in references):
+        continue
+    pct = 100 * (value - before[key]) / duration
+    if uid == owner:
+        app_cpu += pct
+    samples[name] = samples.get(name, 0) + pct
+samples = {name: round(value, 2) for name, value in samples.items()}
+out = dict(label=args.label, seconds=round(duration, 2), cpu_one_core_pct=samples, battery=states,
+           xdesx_cpu_one_core_pct=round(app_cpu, 2) if owner else None,
+           burrow_seen=any(uid == owner and "burrow" in name.lower()
+                           for uid, _, name in before.keys() | after.keys()))
 if all(s["plugged"]=="UNPLUGGED" and s["status"]=="DISCHARGING" for s in states):
     out["mean_battery_watts"]=round(statistics.mean(abs(s["current"])*s["voltage"]/1e9 for s in states),3)
 if args.layer:
