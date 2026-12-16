@@ -1,9 +1,9 @@
 #!/bin/sh
-# XDesk's own packages for its built-in Ubuntu (linux/packages/*), built into OUT: build-debs.sh OUT
-# Run in Ubuntu (dpkg-deb, curl, gpg): by build-rootfs.sh for the image and by linux-apt.yml for XDesk's repository.
-# A package's version is the one in its DEBIAN/control: raise it with every change (the app asks for a version,
-# lorie-app/src/main/assets/linux/xdesk-update).
+# Build xdesk-core and the GTK portal backport into OUT: build-debs.sh OUT
+# The signed xdesx-apt repository supplies both the application image and existing installations.
+# Version xdesk-core in DEBIAN/control and the independent GTK backport in portal/build-portal.sh.
 set -eu
+unset XDESK_APT_KEY  # only make-repo.sh signs the index
 SRC=$(cd "$(dirname "$0")" && pwd)
 OUT=$1
 # XDesk's repository (linux/make-repo.sh makes it). Its public key, once there is one, is linux/apt/xdesk-archive.asc:
@@ -18,8 +18,10 @@ GOOGLE_KEY=EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796
 [ "$(dpkg --print-architecture)" = arm64 ] || { echo "build in an arm64 Ubuntu container" >&2; exit 1; }
 # Ubuntu's mirrors 404 a package for a while when it is replaced (libheif, cups on 9 December): refresh and retry
 apt_retry() { for _try in 1 2 3; do "$@" && return 0; sleep 5; apt-get update -qq || true; done; return 1; }
-apt_retry apt-get install -y --no-install-recommends gcc libdrm-dev
+apt_retry apt-get install -y --no-install-recommends build-essential libdrm-dev debhelper \
+    gsettings-desktop-schemas-dev libfontconfig-dev libglib2.0-dev libgtk-3-dev meson xdg-desktop-portal-dev xmlto
 mkdir -p "$OUT"
+sh "$SRC/portal/build-portal.sh" "$OUT"
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 export GNUPGHOME=$W/gnupg

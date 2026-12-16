@@ -1,0 +1,24 @@
+Description: Treat closing a GTK file chooser with Escape as user cancellation.
+Origin: upstream, https://github.com/flatpak/xdg-desktop-portal-gtk/commit/7fe3fd1708a70a6049a2ec66d99d88136bccd4e0
+Bug: https://github.com/flatpak/xdg-desktop-portal-gtk/issues/499
+Forwarded: not-needed
+Author: Emilio Cobos Álvarez <emilio@crisal.io>
+Last-Update: 2026-12-16
+
+--- a/src/filechooser.c
++++ b/src/filechooser.c
+@@ -226,9 +226,7 @@ file_chooser_response (GtkWidget *widget,
+     {
+     default:
+       g_warning ("Unexpected response: %d", response);
+-      /* Fall through */
+-    case GTK_RESPONSE_DELETE_EVENT:
+       handle->response = 2;
+       handle->filter = NULL;
+       handle->uris = NULL;
+       break;
+@@ -236,3 +234,4 @@ file_chooser_response (GtkWidget *widget,
++    case GTK_RESPONSE_DELETE_EVENT:
+     case GTK_RESPONSE_CANCEL:
+       handle->response = 1;
+       handle->filter = NULL;

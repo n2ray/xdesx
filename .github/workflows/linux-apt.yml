@@ -1,6 +1,6 @@
 name: Built-in Linux packages
 
-# xdesx's own packages for its built-in Ubuntu (linux/packages: xdesk-core), tested in a fresh ubuntu:26.04 (new and
+# xdesx's Ubuntu packages (xdesk-core and the GTK portal backport), tested in a fresh ubuntu:26.04 (new and
 # from an old image), an unsigned repository made from them, as an artifact; and the phone's Mesa (lfdevs' tarball
 # rebuilt from their source with this tree's patch series: linux/hwvideo/build-mesa.sh), which is an artifact to
 # publish as the release xdesk-gpu's MESA_URL names. The published repository (with xdesk-mesa, signed) is
@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
   push:
     branches: [builtin-linux]
-    paths: ['linux/packages/**', 'linux/hwvideo/**', 'linux/build-debs.sh', 'linux/make-repo.sh', 'linux/test-xdesk-core.sh', 'linux/check/check-need.sh', 'lorie-app/src/main/assets/linux/xdesk-update', '.github/workflows/linux-apt.yml']
+    paths: ['linux/packages/**', 'linux/hwvideo/**', 'linux/portal/**', 'linux/build-debs.sh', 'linux/make-repo.sh', 'linux/test-xdesk-core.sh', 'linux/check/check-need.sh', 'linux/check/xportal.py', 'linux/check/xprobe.py', 'lorie-app/src/main/assets/linux/xdesk-update', '.github/workflows/linux-apt.yml']
 
 jobs:
   packages:
@@ -34,7 +34,8 @@ jobs:
       run: |
         docker run --rm --platform linux/arm64 -v "$PWD:/src" ubuntu:26.04 sh -c '
           apt-get update -q && apt-get install -y -q --no-install-recommends ca-certificates curl gnupg >/dev/null &&
-          sh /src/linux/build-debs.sh /src/debs'
+          sh /src/linux/build-debs.sh /src/debs &&
+          sh /src/linux/portal/test-portal.sh /src/debs'
         ls -la debs
     - name: xdesk-core Depends on every package the Mesa needs
       run: |
@@ -47,6 +48,7 @@ jobs:
       run: |
         sh linux/check/check-need.sh --self-test
         sh linux/check/check-need.sh
+        sh linux/portal/test-update.sh
     - name: Test, new system
       run: docker run --rm --platform linux/arm64 -v "$PWD:/src:ro" ubuntu:26.04 sh /src/linux/test-xdesk-core.sh /src/debs
     - name: Test, system from an old image

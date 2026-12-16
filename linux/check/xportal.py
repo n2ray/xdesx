@@ -6,8 +6,8 @@ check that opens the dialog with one gdbus and cancels it with the next one prov
 speaks the whole exchange on one connection, in the order a program does:
 
   open      OpenFile: the request object path, then the dialog on screen
-  close     Request.Close (what a program calls to take back a dialog it opened): the dialog gone, Response back
-  escape    Escape pressed into the dialog (what a person does with the Cancel button): the same
+  close     Request.Close: the dialog goes away without a Response signal
+  escape    Escape pressed in the dialog: the caller receives Response(1), user cancelled
 
 Both cancellations are run, so a request that cannot be taken back and a dialog whose Cancel does nothing are told
 apart. Facts come out as key=value lines; the last one is "verdict=". Exit 0 when the exchange held. It installs
@@ -137,7 +137,9 @@ def main(argv):
             print("verdict=the portal refused to end its own request, so the dialog cannot be taken back")
             return 1
     else:
-        subprocess.run(["python3", PROBE, "activate", dialog], check=False)
+        if subprocess.run(["python3", PROBE, "activate", dialog]).returncode != 0:
+            print("verdict=could not focus the file chooser")
+            return 1
         time.sleep(0.3)
         if subprocess.run(["python3", PROBE, "key", "Escape"]).returncode != 0:
             print("escape=not sent")
@@ -150,18 +152,24 @@ def main(argv):
     print("dialog_gone=%s" % ("yes" if gone else "no"))
     # The portal's Request.Close says it plainly: "A Response signal will not be emitted in this case." Escape is the
     # other way round: the dialog answers the call, and that answer is what the program has been waiting for.
-    response = None if how == "close" else request.wait(5)
+    response = request.wait(0.3 if how == "close" else 5)
     print("response=%s" % ("none" if response is None else response))
     print("after_ms=%d" % int((time.time() - started) * 1000))
     if how == "close":
+        if response is not None:
+            print("verdict=Request.Close unexpectedly emitted Response(%s)" % response)
+            return 1
         if gone:
             print("verdict=the request ended: the dialog is gone (a closed request gets no Response, by the spec)")
             return 0
         print("verdict=the dialog stayed on screen")
         return 1
-    if gone and response is not None:
+    if gone and response == 1:
         print("verdict=the request ended: the dialog is gone and the program was answered, Response(%s)" % response)
         return 0
+    if gone and response is not None:
+        print("verdict=Escape returned Response(%s), expected Response(1) for cancellation" % response)
+        return 1
     print("verdict=%s" % ("the dialog stayed on screen" if not gone
                           else "the dialog closed but the portal never answered the program"))
     return 1
