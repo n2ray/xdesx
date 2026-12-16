@@ -62,7 +62,15 @@ jobs:
         sudo apt-get update -qq
         sudo apt-get install -y patchelf ninja-build libdrm-dev libx11-xcb-dev libxcb-dri3-dev libxcb-present-dev libxcb-randr0-dev libxcb-shm0-dev libxcb-sync-dev libxrandr-dev libvulkan-dev libwayland-dev
         mkdir -p "$RUNNER_TEMP/compute"
-        docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/compute:/out" gcc:15-trixie sh /src/linux/vendor-wsi/build-compute.sh /out
+        # Match the public gcc:15-trixie image used by v1.0.3. An invalid
+        # Docker Hub login on a hosted runner must not block a public pull.
+        image=library/gcc@sha256:153dc8ba4da632a9f113a39462b37232aeae478ec5d47e0b6d909bece4a65511
+        export DOCKER_CONFIG="$(mktemp -d)"
+        if ! docker pull "$image"; then
+          image="mirror.gcr.io/$image"
+          docker pull "$image"
+        fi
+        docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/compute:/out" "$image" sh /src/linux/vendor-wsi/build-compute.sh /out
         sh linux/vendor-wsi/build-runtime.sh "$RUNNER_TEMP/xdesx-vendor-v1.tgz" "$RUNNER_TEMP/compute"
     - uses: actions/upload-artifact@v7
       with:
@@ -182,7 +190,14 @@ jobs:
         cc -O2 -o "$RUNNER_TEMP/android-sim" "$RUNNER_TEMP/android-sim.c"
     - name: A rootfs with what the suite needs (perl, python3, a C compiler for sigctx)
       run: |
-        printf 'FROM debian:trixie\nRUN apt-get update && apt-get install -y --no-install-recommends perl python3 gcc libc6-dev && rm -rf /var/lib/apt/lists/*\n' |
+        # The same public debian:trixie manifest as v1.0.3 on either registry.
+        image=library/debian@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
+        export DOCKER_CONFIG="$(mktemp -d)"
+        if ! docker pull "$image"; then
+          image="mirror.gcr.io/$image"
+          docker pull "$image"
+        fi
+        printf 'FROM %s\nRUN apt-get update && apt-get install -y --no-install-recommends perl python3 gcc libc6-dev && rm -rf /var/lib/apt/lists/*\n' "$image" |
             docker build -t burrow-rootfs -
         docker create --name rootfs burrow-rootfs
         mkdir -p "$RUNNER_TEMP/rootfs"
