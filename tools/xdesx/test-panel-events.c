@@ -25,47 +25,53 @@ static void iterate(guint ms) {
     } while(g_get_monotonic_time()<end);
 }
 
-static GtkWidget *trial_page(gboolean layers,GtkSwitch **toggle) {
+static GtkWidget *trial_page(gboolean layers,GtkComboBox **choice) {
     GtkWidget *page=gtk_window_new(GTK_WINDOW_TOPLEVEL);
     GtkWidget *card=gtk_box_new(GTK_ORIENTATION_VERTICAL,8);
     gtk_container_add(GTK_CONTAINER(page),card);
+    *choice=GTK_COMBO_BOX(wm_startup(card));
     wm_settings(card,layers);
-    GList *rows=gtk_container_get_children(GTK_CONTAINER(card));
-    GList *controls=gtk_container_get_children(GTK_CONTAINER(rows->data));
-    *toggle=GTK_SWITCH(g_list_last(controls)->data);
-    g_list_free(controls);
-    g_list_free(rows);
     return page;
 }
 
 static void check_wm_trial(void) {
-    GtkSwitch *toggle;
+    GtkComboBox *toggle;
     GtkWidget *page=trial_page(FALSE,&toggle);
     g_assert_null(wm_probe_button);
-    g_assert_false(gtk_switch_get_active(toggle));
-    /* A missing runtime directory must roll back the switch. */
-    gtk_switch_set_active(toggle,TRUE);
-    g_assert_false(gtk_switch_get_active(toggle));
+    g_assert_cmpint(gtk_combo_box_get_active(toggle),==,WM_COMPAT);
+    /* A missing runtime directory must roll back the selection. */
+    gtk_combo_box_set_active(toggle,WM_ONCE);
+    g_assert_cmpint(gtk_combo_box_get_active(toggle),==,WM_COMPAT);
     gtk_widget_destroy(page);
     g_assert_cmpint(mkdir("run",0700),==,0);
+    g_assert_cmpint(mkdir("config",0700),==,0);
     page=trial_page(FALSE,&toggle);
-    gtk_switch_set_active(toggle,TRUE);
-    g_assert_cmpint(wm_request(),==,1);
+    gtk_combo_box_set_active(toggle,WM_ONCE);
+    g_assert_cmpint(wm_request(),==,WM_ONCE);
     gtk_widget_destroy(page);
     page=trial_page(FALSE,&toggle);
-    g_assert_true(gtk_switch_get_active(toggle));
-    gtk_switch_set_active(toggle,FALSE);
-    g_assert_cmpint(wm_request(),==,0);
+    g_assert_cmpint(gtk_combo_box_get_active(toggle),==,WM_ONCE);
+    gtk_combo_box_set_active(toggle,WM_ALWAYS);
+    g_assert_cmpint(wm_request(),==,WM_ALWAYS);
+    g_assert_false(g_file_test(wm_once,G_FILE_TEST_EXISTS));
+    gtk_widget_destroy(page);
+    page=trial_page(FALSE,&toggle);
+    g_assert_cmpint(gtk_combo_box_get_active(toggle),==,WM_ALWAYS);
+    gtk_combo_box_set_active(toggle,WM_ONCE);
+    g_assert_cmpint(wm_request(),==,WM_ONCE);
+    gtk_combo_box_set_active(toggle,WM_COMPAT);
+    g_assert_cmpint(wm_request(),==,WM_COMPAT);
     /* An explicit P1 request, even after the page opened, belongs to its creator. */
     g_assert_true(g_file_set_contents(wm_once,"",0,NULL));
-    gtk_switch_set_active(toggle,TRUE);
-    g_assert_false(gtk_switch_get_active(toggle));
+    gtk_combo_box_set_active(toggle,WM_ALWAYS);
+    g_assert_cmpint(gtk_combo_box_get_active(toggle),==,WM_COMPAT);
     g_assert_false(gtk_widget_get_sensitive(GTK_WIDGET(toggle)));
     struct stat st;
     g_assert_cmpint(stat(wm_once,&st),==,0);
     g_assert_cmpint(st.st_size,==,0);
     g_assert_cmpint(unlink(wm_once),==,0);
     gtk_widget_destroy(page);
+    g_assert_cmpint(rmdir("config"),==,0);
 
     page=trial_page(TRUE,&toggle);
     gtk_button_clicked(GTK_BUTTON(wm_probe_button));
@@ -90,7 +96,7 @@ static void check_wm_trial(void) {
     g_assert_true(gtk_widget_get_sensitive(wm_probe_button));
     gtk_widget_destroy(page);
     g_assert_cmpint(rmdir("run"),==,0);
-    puts("PASS WM trial, cancellation, conflicting marker and asynchronous layer probe across settings reopen");
+    puts("PASS WM startup choices, cancellation, conflicting marker and asynchronous layer probe across settings reopen");
 }
 
 static int listen_menu(void) {

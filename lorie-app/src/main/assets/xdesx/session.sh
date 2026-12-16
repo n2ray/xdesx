@@ -1,6 +1,6 @@
 set -eu
 umask 077
-unset XDESX_WM_MODE
+unset XDESX_WM_MODE XDESX_WM_START_FAILED
 # One desktop: :19 is one X server, and two shells over it split its window manager and its panel between them (beta.50:
 # xfwm4 under one shell, the panel under the other, two X servers, a black screen). The app starts one shell and the
 # runtime serializes its starts; this is the second line - a shell that a second start got going anyway ends here,
@@ -56,13 +56,21 @@ if [ -r "$PWD/../linux/rootfs/etc/hostname" ]; then
 fi
 "$PWD/lib/xfce4/xfconf/xfconfd" &
 children="$! $children"
-# A developer can request one trial in files/xd/run. Consume the request before
-# starting the WM so even a crash returns the next desktop to its usual setup.
+# Only the lock holder may claim the one-shot setting. Keep an explicit
+# developer request separate from the persistent desktop preference.
 try_xdesx_wm() {
-    [ -f run/xdesx-wm-once ] || return 1
-    # Only an explicit "layers" marker opts into the XRender preview.
-    mode=$(cat run/xdesx-wm-once) || return 1
-    rm run/xdesx-wm-once || return 1
+    persistent=false
+    if [ -f run/xdesx-wm-once ] && [ ! -L run/xdesx-wm-once ]; then
+        mode=$(cat run/xdesx-wm-once) || return 1
+        case "$mode" in layers|"") ;; *) return 1 ;; esac
+        rm run/xdesx-wm-once || return 1
+    elif [ -f config/xdesx-wm ] && [ ! -L config/xdesx-wm ]; then
+        mode=$(cat config/xdesx-wm) || return 1
+        [ "$mode" = layers ] || return 1
+        persistent=true
+    else
+        return 1
+    fi
     set -- --ready-fd 3
     if [ "$mode" = layers ]; then set -- --layers "$@"; fi
     marker=$(mktemp "$TMPDIR/xdesx-wm.XXXXXX") || return 1
@@ -90,6 +98,12 @@ try_xdesx_wm() {
     wait "$wm" 2>/dev/null || :
     children=${children#* }
     rm -f "$marker"
+    if [ "$persistent" = true ]; then
+        # A broken binary must not delay every subsequent start. Record the
+        # failure only for the panel of this fallback session.
+        rm -f config/xdesx-wm || :
+    fi
+    export XDESX_WM_START_FAILED=1
     echo "xdesx-wm did not start, falling back to xfwm4" >&2
     return 1
 }

@@ -23,6 +23,11 @@
     <string name="xu_open_notification_settings">Open Notification Settings</string>
     <string name="xu_open_permissions">Open Permissions</string>
     <string name="xu_refresh_the_linux_application_list">Refresh the Linux application list.</string>
+    <string name="xu_desktop_recovery">Desktop recovery</string>
+    <string name="xu_compatible_desktop">Use compatible desktop</string>
+    <string name="xu_desktop_recovery_detail">Request XRender now and use the compatible window manager at the next desktop start. Your apps stay open. Save your work before ending the desktop.</string>
+    <string name="xu_desktop_recovery_saved">Compatibility saved for the next desktop start.</string>
+    <string name="xu_desktop_recovery_failed">Could not save the desktop choice.</string>
     <string name="xu_restore_native_display">Restore Native Display</string>
     <string name="xu_start_shizuku_then_return_to_xdesx">Start Shizuku, then return to xdesx.</string>
     <string name="xu_switch_task">Unable to switch the %1$s task.</string>

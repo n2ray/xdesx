@@ -112,17 +112,19 @@ while pending:
 client=native/"libxdclient.so"
 subprocess.run([BIN/"aarch64-linux-android30-clang","-O2","-I"+str(prefix/"include"),assets/"client.c","-L"+str(prefix/"lib"),"-Wl,--allow-shlib-undefined","-lX11","-lX11-xcb","-lxcb","-lxcb-dri3","-lXcursor","-lXi","-lxkbcommon","-o",client],check=True)
 links["bin/xdesx-window"]=client.name
-wm=native/"libxdwm.so"
-subprocess.run([BIN/"aarch64-linux-android30-clang","-O2","-std=c11","-I"+str(prefix/"include"),
-    HERE/"wm/main.c",HERE/"wm/layers.c",HERE/"wm/probe-ahb.c",HERE/"wm/live-output.c","-L"+str(prefix/"lib"),"-Wl,--allow-shlib-undefined",
-    "-lXcomposite","-lXdamage","-lXfixes","-lXrender","-lXext","-lX11","-lX11-xcb",
-    "-lxcb","-lxcb-dri3","-landroid","-o",wm],check=True)
-links["bin/xdesx-wm"]=wm.name
-# Compile the internal panel module against the same pinned Bionic ABI as its host.
+# Compile the window manager and panel against the same pinned Bionic ABI as its host.
 includes = ["include", "include/gtk-3.0", "include/glib-2.0", "lib/glib-2.0/include",
             "include/cairo", "include/pango-1.0", "include/harfbuzz", "include/gdk-pixbuf-2.0",
             "include/atk-1.0", "include/xfce4", "include/xfce4/libxfce4panel-2.0",
             "include/xfce4/xfconf-0", "include/libwnck-3.0", "include/freetype2"]
+wm=native/"libxdwm.so"
+subprocess.run([BIN/"aarch64-linux-android30-clang","-O2","-std=c11",
+    *["-I"+str(prefix/i) for i in includes],
+    HERE/"wm/main.c",HERE/"wm/layers.c",HERE/"wm/probe-ahb.c",HERE/"wm/live-output.c","-L"+str(prefix/"lib"),"-Wl,--allow-shlib-undefined",
+    "-lXcomposite","-lXdamage","-lXfixes","-lXrender","-lXext","-lX11","-lX11-xcb",
+    "-lxcb","-lxcb-dri3","-landroid","-lpangocairo-1.0","-lpango-1.0","-lcairo",
+    "-lgobject-2.0","-lglib-2.0","-o",wm],check=True)
+links["bin/xdesx-wm"]=wm.name
 # Compile a GTK 3 module for the arm64 Ubuntu guest. Resolve its public GTK/X11
 # symbols in the loading GTK process; do not link Bionic or any Android libraries.
 anchor = work/"im-vte-anchor.so"

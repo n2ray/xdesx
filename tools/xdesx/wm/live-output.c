@@ -6,6 +6,7 @@
 #include "live-output.h"
 #include "live-protocol.h"
 #include <android/hardware_buffer.h>
+#include <dirent.h>
 #include <errno.h>
 #include <inttypes.h>
 #include <poll.h>
@@ -36,6 +37,8 @@ struct LiveOutput {
     XRenderPictFormat *format;
     Pool pools[LIVE_MAX];
     uint64_t bytes, peak, copies, frames, moves;
+    unsigned peak_layers;
+    bool limited;
     /* Publishing LIVE_PENDING transfers read access to the IPC thread.
      * Publishing LIVE_PRESENTED returns ownership to the WM after release. */
     LiveFrame frame;
@@ -160,6 +163,20 @@ enum LiveState live_poll(LiveOutput *out) {
     return atomic_load(&out->state);
 }
 
+bool live_limited(const LiveOutput *out) { return out->limited; }
+
+/* Sample at teardown only. An unavailable procfs does not affect output. */
+static int descriptor_count(void) {
+    DIR *dir = opendir("/proc/self/fd");
+    if (!dir) return -1;
+    struct dirent *entry;
+    int total = -1; /* exclude this directory */
+    while ((entry = readdir(dir)) != NULL)
+        if (entry->d_name[0] != '.') ++total;
+    closedir(dir);
+    return total;
+}
+
 static void drop_pictures(Display *d, Pool *pool) {
     for (int j=0; j<LIVE_SLOTS; ++j) {
         Target *t = &pool->targets[j];
@@ -170,13 +187,14 @@ static void drop_pictures(Display *d, Pool *pool) {
 
 void live_close(LiveOutput *out) {
     if (!out) return;
-    atomic_store(&out->state,LIVE_FAILED);
+    bool pending = atomic_exchange(&out->state,LIVE_FAILED) == LIVE_PENDING;
     shutdown(out->socket,SHUT_RDWR);
     signal_fd(out->request);
     for (int i=0; i<LIVE_MAX; ++i) drop_pictures(out->d,&out->pools[i]);
     fprintf(stderr,"xdesx-wm live: submitted=%"PRIu64" copies=%"PRIu64
-            " geometry-only=%"PRIu64" peak-bytes=%"PRIu64"\n",
-            out->frames,out->copies,out->moves,out->peak);
+            " geometry-only=%"PRIu64" peak-bytes=%"PRIu64
+            " peak-layers=%u in-flight=%d fds-at-close=%d\n",
+            out->frames,out->copies,out->moves,out->peak,out->peak_layers,pending,descriptor_count());
     unref(out);
 }
 
@@ -208,11 +226,17 @@ static bool allocate(LiveOutput *out, Pool *p, const LiveItem *item) {
     p->height = desc.height;
     for (int i=0; i<LIVE_SLOTS; ++i) {
         Target *t = &p->targets[i];
-        if (AHardwareBuffer_allocate(&desc,&t->buffer)) return false;
+        if (AHardwareBuffer_allocate(&desc,&t->buffer)) {
+            out->limited = true;
+            return false;
+        }
         AHardwareBuffer_Desc actual;
         AHardwareBuffer_describe(t->buffer,&actual);
         uint64_t bytes = (uint64_t)actual.stride * desc.height * 4;
-        if (actual.stride < desc.width || bytes > LIVE_BYTES - out->bytes) return false;
+        if (actual.stride < desc.width || bytes > LIVE_BYTES - out->bytes) {
+            out->limited = true;
+            return false;
+        }
         out->bytes += bytes;
         p->bytes += bytes;
         if (out->bytes > out->peak) out->peak = out->bytes;
@@ -300,6 +324,7 @@ bool live_send(LiveOutput *out, int width, int height, const LiveSource *sources
     out->frame = next;
     if (!atomic_compare_exchange_strong(&out->state,&state,LIVE_PENDING)) return false;
     ++out->frames;
+    if (next.count > out->peak_layers) out->peak_layers = next.count;
     if (!last_copy) ++out->moves;
     signal_fd(out->request);
     return true;

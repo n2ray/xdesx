@@ -25,6 +25,7 @@ import java.util.regex.Pattern;
 final class XWindows {
     private static final String TAG = "XdesxWindows";
     static final int ACTIVATE = 1, FULLSCREEN_ON = 2, FULLSCREEN_OFF = 3, CLOSE = 4, MAXIMIZE_ON = 5, MAXIMIZE_OFF = 6;
+    static final int OUTPUT_READY = 7, USE_XRENDER = 8, TRIM_LAYERS = 9;
     private static final String PREFIX = env("PREFIX", "/data/data/com.termux/files/usr");
     /** Where xdesx keeps per-launch status and logs (CLI.md §5.4): $PREFIX/tmp/xdesk/launch. */
     private static final String LAUNCH = PREFIX + "/tmp/xdesk/launch";
@@ -105,7 +106,9 @@ final class XWindows {
     }
 
     static void command(int window, int command) {
-        if (command >= ACTIVATE && command <= MAXIMIZE_OFF) nativeCommand(window, command);
+        if ((command >= ACTIVATE && command <= MAXIMIZE_OFF) ||
+                (window == 0 && command >= OUTPUT_READY && command <= TRIM_LAYERS))
+            nativeCommand(window, command);
     }
 
     static ParcelFileDescriptor catalog() {

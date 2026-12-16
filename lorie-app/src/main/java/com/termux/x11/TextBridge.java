@@ -64,7 +64,7 @@ final class TextBridge {
     private BaseInputConnection active;
     private long generation, activeGeneration;
     private boolean mutating, preserveOnCreate, trimPosted;
-    private Object lastTarget;
+    private final WindowInputState.Target target = new WindowInputState.Target();
     /** Input methods may correct what they committed. Off: a plain text field without suggestions, as before. */
     private boolean corrections = true;
     /** Set from any thread when the caret may have moved (a click): forgotten at the next edit. */
@@ -131,25 +131,33 @@ final class TextBridge {
         return active != null && BaseInputConnection.getComposingSpanStart(active.getEditable()) >= 0;
     }
 
-    /** Before an edit: a new target, or a click since the last edit, starts with an empty text. */
+    /** Switching editors discards the old preedit. Calling finishComposingText
+     * here would commit it to whichever application just took focus. */
+    private boolean changeTarget() {
+        if (!target.change(out.target())) return false;
+        stale = preserveOnCreate = false;
+        releaseKeys();
+        active = null;
+        state.clear();
+        updateHolding();
+        return true;
+    }
+
+    void targetChanged() {
+        if (changeTarget()) restart();
+    }
+
+    /** A click within the same editor forgets committed text but keeps its preedit. */
     private void checkFresh() {
-        Object t = out.target();
-        boolean moved = stale && !composing();
-        if (t == lastTarget && !moved) return;
-        lastTarget = t;
+        if (!stale || composing()) return;
         stale = false;
-        if (active != null) {
-            Editable e = active.getEditable();
-            // A word being composed stays: it is still only on the phone
-            int start = BaseInputConnection.getComposingSpanStart(e);
-            if (start > 0) e.delete(0, start);
-            else if (start < 0) e.clear();
-        }
+        if (active != null) active.getEditable().clear();
         state.clear();
         updateHolding();
     }
 
     InputConnection create(EditorInfo o) {
+        changeTarget();
         releaseKeys();
         boolean preserve = preserveOnCreate;
         preserveOnCreate = false;
@@ -178,15 +186,18 @@ final class TextBridge {
      * method's later corrections still line up.
      */
     void type(String s) {
+        targetChanged();
         if (active == null || generation != activeGeneration || !view.hasFocus()) {
             out.text(s);
             return;
         }
         checkFresh();
-        Editable e = active.getEditable();
-        if (composing()) active.finishComposingText();
+        BaseInputConnection connection = active;
+        Editable e = connection.getEditable();
+        if (composing()) connection.finishComposingText();
+        if (active != connection) return;
         Selection.setSelection(e, e.length());
-        active.commitText(s, 1);
+        connection.commitText(s, 1);
         InputMethodManager m = imm();
         if (m != null) m.updateSelection(view, e.length(), e.length(), -1, -1);
     }
@@ -231,9 +242,11 @@ final class TextBridge {
     }
 
     private void finishCurrent() {
-        if (active != null) {
-            active.finishComposingText();
-            active.getEditable().clear();
+        BaseInputConnection connection = active;
+        if (connection != null) {
+            connection.finishComposingText();
+            if (active != connection) return;
+            connection.getEditable().clear();
         }
         state.clear();
         updateHolding();
@@ -269,6 +282,7 @@ final class TextBridge {
     }
 
     private boolean reconcile(Editable e, boolean finalBackspace) {
+        if (changeTarget()) { restart(); return false; }
         int previousFence = state.fence();
         RemoteTextState.Edit edit = state.reconcile(e.toString(), finalBackspace);
         if (edit == null) {
@@ -327,6 +341,7 @@ final class TextBridge {
 
     private final class Connection extends BaseInputConnection {
         private long mine;
+        private final long editor = target.version();
         /** The input method has called it: it is the one the input method uses. */
         private boolean used;
 
@@ -335,7 +350,13 @@ final class TextBridge {
             this.mine = mine;
         }
 
+        private boolean sameEditor() {
+            targetChanged();
+            return editor == target.version();
+        }
+
         private boolean valid() {
+            if (!sameEditor()) return false;
             if (generation != mine) {
                 if (active != this && (!(active instanceof Connection) || ((Connection) active).used)) {
                     // Replaced by a newer connection the input method already uses: a late call on this one
@@ -436,7 +457,7 @@ final class TextBridge {
         }
 
         @Override public boolean finishComposingText() {
-            if (generation != mine) return false;
+            if (!sameEditor() || generation != mine) return false;
             boolean retiring = !mutating && state.hasComposingRetype() && getComposingSpanStart(getEditable()) >= 0;
             boolean result = super.finishComposingText();
             if (result && !mutating) reconcile(getEditable(), false);
@@ -490,7 +511,7 @@ final class TextBridge {
         }
 
         @Override public boolean performEditorAction(int action) {
-            if (generation != mine) return false;
+            if (!sameEditor() || generation != mine) return false;
             finishCurrent();
             out.tapKey(SCAN_ENTER);
             return true;
@@ -499,7 +520,7 @@ final class TextBridge {
         @Override public boolean sendKeyEvent(KeyEvent event) {
             // A physical keyboard's key handed back by the input method: it goes the way of the keys the method
             // never took. Asked before anything else, so it does not depend on the state of this text
-            if (out.physicalKey(event)) return true;
+            if ((event.getAction()==KeyEvent.ACTION_UP || sameEditor()) && out.physicalKey(event)) return true;
             if (!valid()) return false;
             int scan = scanFor(event.getKeyCode());
             if (scan == 0) {

@@ -9,7 +9,7 @@
 #include "live-protocol.h"
 
 typedef struct { int w, h; } ANativeWindow;
-typedef struct { uint32_t width, height, layers, format; uint64_t usage; } AHardwareBuffer_Desc;
+typedef struct { uint32_t width, height, layers, format; uint64_t usage; uint32_t stride; } AHardwareBuffer_Desc;
 typedef struct { AHardwareBuffer_Desc desc; } AHardwareBuffer;
 typedef struct { int left, top, right, bottom; } ARect;
 typedef struct { unsigned z; bool hidden; AHardwareBuffer *shown; } ASurfaceControl;
@@ -105,7 +105,7 @@ static int ASurfaceTransactionStats_getPreviousReleaseFenceFd(ASurfaceTransactio
 static void *consumer(void *arg) {
     ANativeWindow win = {1292,646};
     int fd = *(int *)arg;
-    clean = run_scene(&win, fd, 6, 3, 1280, 640);
+    clean = run_scene(&win, fd, 6, 3, 1280, 640, 640, 320);
     close(fd);
     return NULL;
 }
@@ -118,15 +118,16 @@ static void expect(int fd, int v) {
 static void send_frame(int fd, const LiveFrame *f) {
     assert(send(fd, f, sizeof(*f), 0) == sizeof(*f));
 }
-static void handles(int fd, const LiveItem *p, bool bad) {
-    AHardwareBuffer_Desc d = {p->width, p->height, 1, 1, 2 | 4 | 8};
+enum Test { NORMAL, DUPLICATE, BAD_BUFFER, STALE_SLOT, BUDGET, PARTIAL, STALE_MODE, PADDED };
+static void handles(int fd, const LiveItem *p, enum Test bad) {
+    AHardwareBuffer_Desc d = {p->width, p->height, 1, 1, 2 | 4 | 8, p->width};
     for (int i = 0; i < LIVE_SLOTS; ++i) {
         expect(fd, LIVE_READY);
-        if (bad && i == 1) d.usage &= ~AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY;
+        if (bad == BAD_BUFFER && i == 1) d.usage &= ~AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY;
+        if (bad == PADDED && i == 1) d.stride = LIVE_BYTES / p->height / 4;
         assert(send(fd, &d, sizeof(d), 0) == sizeof(d));
     }
 }
-enum Test { NORMAL, DUPLICATE, BAD_BUFFER, STALE_SLOT, BUDGET, PARTIAL };
 static void run(enum Test test) {
     int pair[2];
     pthread_t thread;
@@ -140,16 +141,17 @@ static void run(enum Test test) {
                    .items={{1,-15,4,320,200,LIVE_NEW|LIVE_CONTENT,0},
                            {2,450,50,240,280,LIVE_NEW|LIVE_CONTENT,0}}};
     if (test == DUPLICATE) f.items[1].id = 1;
+    if (test == STALE_MODE) { f.width *= 2; f.height *= 2; }
     if (test == BUDGET) f.items[1].width = f.items[1].height = LIVE_LIMIT;
     if (test == PARTIAL) {
         assert(send(fd, &f, 20, 0) == 20);
         goto finish;
     }
     send_frame(fd, &f);
-    if (test == DUPLICATE || test == BUDGET) goto finish;
-    handles(fd, &f.items[0], false);
-    handles(fd, &f.items[1], test == BAD_BUFFER);
-    if (test == BAD_BUFFER) goto finish;
+    if (test == DUPLICATE || test == BUDGET || test == STALE_MODE) goto finish;
+    handles(fd, &f.items[0], NORMAL);
+    handles(fd, &f.items[1], test);
+    if (test == BAD_BUFFER || test == PADDED) goto finish;
     expect(fd, LIVE_DONE);
     f.items[0].flags = f.items[1].flags = 0;
     f.items[0].x += 40;
@@ -173,7 +175,7 @@ static void run(enum Test test) {
     f.items[0] = (LiveItem){3,40,40,320,210,LIVE_NEW|LIVE_CONTENT,0};
     f.count = 1;
     send_frame(fd, &f);
-    handles(fd, &f.items[0], false);
+    handles(fd, &f.items[0], NORMAL);
     expect(fd, LIVE_DONE);
     f.count = 0;
     send_frame(fd, &f);
@@ -187,11 +189,20 @@ finish:
     if (test == NORMAL) assert(commits == 6 && copies == 4 && placements == 4 && imports == 6);
 }
 int main(void) {
+    ARect src, dst, right;
+    assert(live_placement(-3,-8,24,24,1504,720,6,3,3008,1440,&src,&dst));
+    assert(src.left==3 && src.top==8 && dst.left==6 && dst.top==3);
+    assert(live_placement(1499,714,24,24,1504,720,6,3,3008,1440,&src,&dst));
+    assert(src.right==5 && src.bottom==6 && dst.right==3014 && dst.bottom==1443);
+    assert(!live_placement(1504,50,24,24,1504,720,6,3,3008,1440,&src,&dst));
+    assert(live_placement(0,0,197,300,1504,720,2,7,2133,1021,&src,&dst));
+    assert(live_placement(197,0,300,300,1504,720,2,7,2133,1021,&src,&right));
+    assert(dst.right==right.left);
     signal(SIGPIPE, SIG_IGN);
     alarm(12);
     assert(!pipe(fence));
-    for (int i = NORMAL; i <= PARTIAL; ++i) run(i);
+    for (int i = NORMAL; i <= PADDED; ++i) run(i);
     close(fence[0]);
     close(fence[1]);
-    puts("PASS live layers: scale/clip, move/restack without copies, release fence, replace, detach, malformed stack");
+    puts("PASS live layers: scale/clip, move/restack, release fence, replace, detach, stale mode, stride budget");
 }

@@ -190,6 +190,7 @@ final class InputInjector {
     void setDisplay(int id, int w, int h) throws ReflectiveOperationException, InterruptedException {
         boolean first = width == 0;
         if (!first && id != display) releaseAll();
+        else if (!first && (w!=width || h!=height)) releasePointer();
         display = id;
         width = w;
         height = h;
@@ -199,10 +200,7 @@ final class InputInjector {
 
     void resizeFullscreen(int id,int w,int h,boolean rotated) throws ReflectiveOperationException, InterruptedException {
         if (id!=display || w<=0 || h<=0 || (!rotated && w==width && h==height)) return;
-        pendingButton=0;
-        endSwipe();
-        cancelTouch();
-        for(int bit:ALL_BUTTONS) if((buttons & bit)!=0) button(bit,false);
+        releasePointer();
         x=scaleCoordinate(x,width,w);
         y=scaleCoordinate(y,height,h);
         width=w;
@@ -723,11 +721,16 @@ final class InputInjector {
     /** The X client packs its active XKB locks above the scan so they survive a focus or device change. */
     void windowKey(int packet, boolean down, int deviceId) throws ReflectiveOperationException {
         int scan = packet & 0xffff;
-        if (!down && windowKeys.remove(scan)) {
-            if (windowKeyboard!=null) windowKeyboard.key(scan,false);
+        // A layout refresh or a reconnect between down and repeat cannot
+        // move a held key between UHID and injected events.
+        if (windowKeys.contains(scan)) {
+            if (!down) {
+                windowKeys.remove(scan);
+                if (windowKeyboard!=null) windowKeyboard.key(scan,false);
+            }
             return;
         }
-        if (down && deviceId>=0 && Build.VERSION.SDK_INT>=33 && UhidKeyboard.supports(scan)) {
+        if (down && !held.containsKey(scan) && deviceId>=0 && Build.VERSION.SDK_INT>=33 && UhidKeyboard.supports(scan)) {
             if (checkWindowLayout && windowKeys.isEmpty()) {
                 checkWindowLayout=false;
                 InputDevice source=InputDevice.getDevice(deviceId);
@@ -946,17 +949,24 @@ final class InputInjector {
         if (!lastFromComputer) cursor.onCursor((int) x, (int) y);
     }
 
-    /** Release every held key and button. Runs when physical input goes back to the phone and when stopping. */
-    void releaseAll() throws ReflectiveOperationException, InterruptedException {
-        if (windowKeyboard!=null) windowKeyboard.close();
-        windowKeyboard=null;
-        windowKeyboardSource=-1;
-        windowKeys.clear();
+    private void releasePointer() throws ReflectiveOperationException, InterruptedException {
         pendingButton = 0;  // a click that never finished, do not fire it now
         endSwipe();
         cancelTouch();
+        for (int bit : ALL_BUTTONS) if ((buttons & bit)!=0) button(bit,false);
+    }
+
+    /** Release every held key and button. Runs when physical input goes back to the phone and when stopping. */
+    void releaseAll() throws ReflectiveOperationException, InterruptedException {
+        if (windowKeyboard!=null) {
+            for (int scan:windowKeys) windowKeyboard.key(scan,false);
+            windowKeyboard.close();
+        }
+        windowKeyboard=null;
+        windowKeyboardSource=-1;
+        windowKeys.clear();
         for (Integer code : new ArrayList<>(held.keySet())) key(code, 0);
-        for (int bit : ALL_BUTTONS) button(bit, false);
+        releasePointer();
     }
 
     void hoverExit() throws ReflectiveOperationException {

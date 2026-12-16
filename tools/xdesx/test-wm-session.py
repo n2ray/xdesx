@@ -11,7 +11,9 @@ import time
 
 
 def desktop_child(name):
-    trial = os.environ["TRIAL"]
+    trial = os.environ["TRIAL"].replace("persistent-", "layers-")
+    if name == "xfce4-panel":
+        assert bool(os.environ.get("XDESX_WM_START_FAILED")) == (trial in ("exit","malformed","hang","layers-exit","layers-hang"))
     expected_mode = {"ready":"wm", "layers-ready":"layers"}.get(trial) if name == "xfce4-panel" else None
     assert os.environ.get("XDESX_WM_MODE") == expected_mode
     if name == "xdesx-window":
@@ -41,20 +43,25 @@ def desktop_child(name):
 def check(root, trial):
     run = root / "run"
     request = run / "xdesx-wm-once"
-    if trial:
+    preference = root / "config/xdesx-wm"
+    if trial.startswith("persistent-"):
+        preference.parent.mkdir()
+        preference.write_text("layers\n")
+    elif trial:
         request.write_text("layers\n" if trial.startswith("layers-") else "")
     # Even a stale inherited mode must not expose the test on the fallback desktop.
     env = dict(os.environ, XDG_RUNTIME_DIR=str(run), TMPDIR=str(root), TRIAL=trial, XDESX_WM_MODE="layers")
     shell = ["/bin/sh", "session.sh"]
     with subprocess.Popen(shell, cwd=root, env=env, stdin=subprocess.PIPE) as session:
         try:
-            wm = "xdesx-wm" if trial in ("ready", "layers-ready") else "xfwm4"
+            wm = "xdesx-wm" if trial in ("ready", "layers-ready", "persistent-ready") else "xfwm4"
             deadline = time.monotonic() + 6
             while not ((root / wm).exists() and (root / "xfce4-panel").exists()):
                 assert session.poll() is None and time.monotonic() < deadline, trial
                 time.sleep(.02)
             assert (root / "xdesx-wm").exists() == bool(trial)
             assert (root / "xfwm4").exists() == (wm == "xfwm4")
+            assert preference.exists() == (trial == "persistent-ready")
             assert not request.exists() and not list(root.glob("xdesx-wm.*"))
             # A second launch cannot consume a request meant for the next desktop.
             request.touch()
@@ -75,7 +82,8 @@ def check(root, trial):
 
 def main():
     source = Path(__file__).resolve().parents[2] / "lorie-app/src/main/assets/xdesx/session.sh"
-    for trial in ("", "ready", "exit", "malformed", "hang", "layers-ready", "layers-exit"):
+    for trial in ("", "ready", "exit", "malformed", "hang", "layers-ready", "layers-exit",
+                  "persistent-ready", "persistent-exit", "persistent-hang"):
         with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as bus:
             root = Path(tmp)
             (root / "run").mkdir()

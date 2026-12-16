@@ -1,12 +1,12 @@
-# xdesx experimental window manager
+# xdesx window manager
 
 The 1.1.0 beta on `glx` includes the 1.0.3 release (`8c7884c1`). The desktop still uses the same X server, panel and Ubuntu app session. Default launches keep the existing window manager. The one-session trial starts with an XRender fallback while the Android output is being acquired.
 
-| Contents of the one-shot marker | Session | Display |
+| Startup choice | Session | Display |
 | --- | --- | --- |
-| File absent | Existing desktop | xfwm4 with its usual compositor |
-| Empty file | P1 window policy | xdesx-wm alone. Transparent popups may appear black |
-| `layers` | P3 application layers | xdesx-wm with per-window Android layers or the XRender fallback |
+| No preference | Existing desktop | xfwm4 with its usual compositor |
+| Empty run/xdesx-wm-once | P1 window policy | xdesx-wm alone. Transparent popups may appear black |
+| `layers` in run/xdesx-wm-once or config/xdesx-wm | New desktop | xdesx-wm with per-window Android layers or the XRender fallback |
 
 ## Run the host checks
 
@@ -22,44 +22,41 @@ The first command runs the state replay, checks the SurfaceControl receiver with
 
 On Linux with GTK 3, xvfb-run and dbus-run-session, run `bash tools/xdesx/wm/test-gtk.sh` as well. Two GTK drawing areas exercise full occlusion, partial repaint, move, resize and hide/show. The test retains an old named pixmap to confirm a new buffer replaced it.
 
-## Opt in for one desktop start
+## Choose a desktop
 
 The desktop packaging task compiles `main.c`, `layers.c` and the Android-only `probe-ahb.c` for the same arm64 Bionic runtime as the panel. Its runtime link is `bin/xdesx-wm` → `libxdwm.so`. Use a development build containing both the binary and the updated session script.
 
-For a one-time layers trial, use the switch in Settings → About & Diagnostics. Save your work, exit the desktop and open it again.
+Use Settings → Desktop & Windows → Window manager. The default is the compatible desktop. Choose the new desktop for one start or for every start. Save your work, exit the desktop and open it again. The phone More menu → Desktop recovery requests XRender for this session and resets future starts to the compatible desktop without closing applications. A failure during the WM readiness handshake clears the persistent preference and starts xfwm4 after the failed process exits.
 
 For manual testing with the desktop stopped, create `files/xd/run/xdesx-wm-once` in the application's private data directory, with the contents listed above. This is a developer control. An ordinary Ubuntu terminal has a different working directory. Delete the file to cancel the request before launch.
 
 1. The desktop shell acquires its existing session lock and starts X and D-Bus. A duplicate launcher cannot consume the request.
 2. The shell consumes the marker before starting the trial. The WM claims root redirection, adopts existing windows and publishes its EWMH properties before it acknowledges readiness on fd 3.
 3. If startup fails, reports a malformed response or times out after about two seconds, the shell reaps the trial process before starting the usual manager. A successful start launches just one panel and one WM. A layers trial also requires ownership of the compositor selection and successful manual redirection. If another compositor later claims the selection, xdesx yields the overlay and keeps the P1 manager and applications alive.
-4. The next desktop start uses the default manager. There is no live replacement after the trial has acknowledged readiness. If the trial fails later, save any work you can before ending the desktop. Ending a desktop closes its windows.
+4. A one-time choice returns to the default on the following start. There is no live replacement after the trial has acknowledged readiness. If the trial fails later, save any work you can before ending the desktop. Ending a desktop closes its windows.
 
-## Contract and limits
+## Window behavior
 
-| Area | Implemented | Still to validate or build |
-| --- | --- | --- |
-| Identity | Session, creation serial and XID identify a client. Transient parents and interactive operations refer to that key. | Rebinding applications across multiple simultaneous outputs. |
-| Window policy | One workspace, existing-window adoption, requested geometry, stacking, activation, minimize/restore, maximization and fullscreen. | Placement history, modal groups, panel-specific rules and migration across displays. |
-| Interaction | First-click replay, WM_TAKE_FOCUS, WM_DELETE_WINDOW, EWMH move/resize by keyboard or pointer. Arrows adjust by 10 px before size hints. Enter accepts and Escape cancels. | Server-side frames, global shortcuts, IME integration and full Android/remote input parity. |
-| Panel | Client lists, active window, allowed actions, dock struts and a single work area. | Actual packaged panel and Chrome on the target device. Xvfb uses a synthetic dock and client-side shadow extents. |
-| Display | The P2 preview includes ordinary windows and override-redirect menus in stacking order. The latter stay outside the task list. | Device checks of live window handoff, output migration and hardware performance. |
+The manager tracks XID, session and creation serial, transient owners, modal activation and explicit stacking. It preserves application-drawn frames and adds a title, resize targets and buttons to ordinary clients. The panel publishes scale and dark appearance, saved layout and the work area. Restoring a saved frame or fitting an oversized terminal uses client size increments. Each title is a root sibling, with its own image and no entry in the task list.
 
-For the first device session, verify all three desktop startup modes, then a terminal and a browser together. Check real menu activation, focus, fullscreen restore, the panel and teardown. Keep the trial opt-in until transparent windows and output recovery work. Use the existing [window checks](../../../linux/check/window-check.sh) for actual browser geometry and the [lifecycle checks](../../../linux/check/lifecycle-check.sh) for process ownership.
+- Drag to the left or right edge to tile, or to the top to maximize. The taskbar context menu can tile or restore a window through `_XDESX_TILE_WINDOW`. Super plus an arrow offers the same actions. Down restores or minimizes.
+- Alt+Tab and Alt+Shift+Tab cycle windows. Alt+F4 requests close. Alt+F7 and Alt+F8 enter keyboard move and resize. Enter accepts and Escape cancels. Alt+F11 and Super+F11 toggle fullscreen. Plain F11 remains with the application.
+- Android windows retain their original virtual displays, X11 proxies and native fullscreen controls. The input owner is checked across proxy connections. Stale IME connections cannot commit into a different editor. The Android image still goes through its X proxy before being presented in a window layer.
+- `sh lorie-app/src/test/textbridge/run.sh` exercises the proxy input state. Actual external keyboard delivery, IME candidates, mixed native fullscreen and display hotplug still require a device. Use the existing [window checks](../../../linux/check/window-check.sh) and [lifecycle checks](../../../linux/check/lifecycle-check.sh).
 
 ## What the preview proves
 
 The manager tracks each mapped InputOutput window with a named pixmap, a picture and a Damage subscription. Pure moves reuse the source image. Resizes and remaps replace it, and stale damage events must match the new resource pair to be accepted. The reference renderer restores the previous and current window bounds, composites into a clipped canvas, then copies the dirty region to an input-transparent X overlay. A single X connection orders rendering and resource release. Android layers need their own acquire and release fences.
 
-## Real window output in beta.2
+## Real window output
 
 Only a layers trial may connect to the Android host on the existing same-UID menu socket. The WM sends the visible stack in bottom-to-top order. Each named pixmap generation gets a pair of reusable RGBA hardware buffers. XRender copies changed windows into the free slot, clearing the exterior of shaped windows. The worker waits for the X fence, sends buffer handles only on first use and waits for Android to release the replaced slots. At most one stack is in flight. New X events coalesce until an acknowledgement arrives. An idle desktop has no periodic IPC.
 
 After the first acknowledged transaction the X overlay holds wallpaper only. A window covered by one opaque rectangle can leave the stack. On reveal it gets a fresh copy. The X server patch skips the synthetic CopyWindow damage on pure translations under this backend. Actual content damage still forces a copy. The cursor is an independent foreground layer. Its shape has an immutable buffer and moving it alone skips the root GL swap.
 
-The receiver clips to the X desktop and places windows inside the renderer viewport. Android scales those layers independently of the X renderer filter. The limit is 12 visible windows with 192 MiB of producer buffer storage, including row padding. Retiring generations may temporarily hold additional memory. A failed transfer, unsupported viewport or exceeded budget restores the full XRender overlay. The panel can also switch back or retry without restarting applications.
+The receiver clips to the X desktop and places windows inside the renderer viewport. Android scales those layers independently of the X renderer filter. The limit is 24 visible layers including title bars and popups with 192 MiB of producer buffer storage, including row padding. Retiring generations may temporarily hold additional memory. A failed transfer, unsupported viewport or exceeded budget restores the full XRender overlay. The host sends a readiness notification after the viewport stabilizes. A stack that exceeded the budget may retry when it shrinks. Explicit XRender selection blocks both automatic recovery paths until the user enables layers again. The panel can also retry without restarting applications.
 
-The root property `_XDESX_LIVE_STATE` is 0 for XRender, 1 while connecting, 2 after Android acknowledgement and 3 after fallback. The WM logs submitted stacks, copied buffers, geometry-only transactions and peak bytes on disconnect. The Android log tag XDesX records completed frames, imports and buffer updates. Compare these with the actual on-screen image and presentation timestamps. The host checks use a mock Android consumer and replay configure-only events because stock Xvfb lacks the server patch. Device measurements are needed to verify real drag traffic and energy use.
+The root property `_XDESX_LIVE_STATE` is 0 for XRender, 1 while connecting, 2 after Android acknowledgement and 3 after fallback. The WM logs submitted stacks, copied buffers, geometry-only transactions and peak bytes on disconnect. The Android log tag XDesX records frames, imports, buffer updates, peak layers, fences and memory, and file descriptors at close. Compare these with the actual on-screen image and presentation timestamps. The host checks use a mock Android consumer and replay configure-only events because stock Xvfb lacks the server patch. Device measurements are needed to verify real drag traffic and energy use.
 
 ## Android buffer check
 

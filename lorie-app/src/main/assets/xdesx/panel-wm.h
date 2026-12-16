@@ -2,54 +2,95 @@
 #include <fcntl.h>
 #include <unistd.h>
 
-/* This request belongs to the next start. Leave a developer's P1 or unknown
- * marker alone, even if it appeared while Settings was open. */
+/* Only the known layers markers may be changed by this preference. */
 static const char wm_once[]="run/xdesx-wm-once";
-static int wm_request(void) {
+static const char wm_always[]="config/xdesx-wm";
+enum { WM_COMPAT, WM_ONCE, WM_ALWAYS };
+
+static int wm_marker(const char *path) {
     char data[8];
-    int fd=open(wm_once,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
+    int fd=open(path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
     if(fd<0)return errno==ENOENT?0:-1;
     ssize_t n=read(fd,data,sizeof(data));
     close(fd);
     return ((n==6 || (n==7 && data[6]=='\n')) && !memcmp(data,"layers",6))?1:-1;
 }
 
-static gboolean wm_set_request(gboolean on) {
-    if(!on)return wm_request()==1 && unlink(wm_once)==0;
-    int fd=open(wm_once,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC,0600);
+static int wm_request(void) {
+    int once=wm_marker(wm_once),always=wm_marker(wm_always);
+    if(once<0 || always<0 || (once && always))return -1;
+    return once?WM_ONCE:always?WM_ALWAYS:WM_COMPAT;
+}
+
+static gboolean wm_set_request(int mode) {
+    int old=wm_request();
+    if(old<0 || mode<WM_COMPAT || mode>WM_ALWAYS)return FALSE;
+    if(old==mode)return TRUE;
+    const char *previous=old==WM_ALWAYS?wm_always:wm_once;
+    if(mode==WM_COMPAT)return unlink(previous)==0;
+    const char *target=mode==WM_ALWAYS?wm_always:wm_once;
+    /* Never overwrite a developer request that appeared since the last read. */
+    int fd=open(target,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC,0600);
     if(fd<0)return FALSE;
     gboolean ok=write(fd,"layers\n",7)==7;
-    if(close(fd)!=0 || !ok){
-        unlink(wm_once);
+    if(close(fd)!=0 || !ok || (old!=WM_COMPAT && unlink(previous)!=0)){
+        unlink(target);
         return FALSE;
     }
     return TRUE;
 }
 
-static const char *wm_hint(void) {
-    return T("功能尚不完整。请保存工作后手动退出桌面。下次启动仅试用一次，再次启动将恢复原桌面。");
+static const char *wm_hint(int mode) {
+    if(mode<0)return T("无法更改启动设置。请检查是否已有其他启动请求。");
+    if(mode==WM_ONCE)return T("下次仅试用一次，之后恢复兼容桌面。请先保存工作再退出桌面。");
+    if(mode==WM_ALWAYS)return T("下次起使用新桌面。若显示异常，请在手机的更多菜单选择桌面显示恢复。");
+    return T("下次启动使用兼容桌面。更改设置不会关闭当前窗口。");
 }
 
-static gboolean wm_toggled(GtkSwitch *toggle,gboolean on,GtkLabel *hint) {
-    if(wm_set_request(on)){
-        gtk_label_set_text(hint,wm_hint());
-        return FALSE;
-    }
+static void wm_changed(GtkComboBox *combo,GtkLabel *hint);
+static void wm_sync(GtkComboBox *combo,GtkLabel *hint,gboolean ok) {
     int saved=wm_request();
-    g_signal_handlers_block_by_func(toggle,wm_toggled,hint);
-    gtk_switch_set_active(toggle,saved==1);
-    gtk_switch_set_state(toggle,saved==1);
-    g_signal_handlers_unblock_by_func(toggle,wm_toggled,hint);
-    gtk_widget_set_sensitive(GTK_WIDGET(toggle),saved>=0);
-    gtk_label_set_text(hint,T("无法更改试用设置。请检查是否已有其他启动请求。"));
-    return TRUE;
+    g_signal_handlers_block_by_func(combo,wm_changed,hint);
+    gtk_combo_box_set_active(combo,MAX(0,saved));
+    g_signal_handlers_unblock_by_func(combo,wm_changed,hint);
+    gtk_widget_set_sensitive(GTK_WIDGET(combo),saved>=0);
+    gtk_label_set_text(hint,wm_hint(ok?saved:-1));
+}
+
+static void wm_changed(GtkComboBox *combo,GtkLabel *hint) {
+    wm_sync(combo,hint,wm_set_request(gtk_combo_box_get_active(combo)));
+}
+
+static void wm_mapped(GtkWidget *combo,GtkLabel *hint) {
+    /* The phone can reset this preference while Settings remains open. */
+    wm_sync(GTK_COMBO_BOX(combo),hint,TRUE);
+}
+
+static GtkWidget *wm_startup(GtkWidget *box) {
+    const char *title=T("窗口管理器");
+    gtk_box_pack_start(GTK_BOX(box),notification_label(title),FALSE,FALSE,0);
+    GtkWidget *combo=settings_combo(gtk_combo_box_text_new());
+    atk_object_set_name(gtk_widget_get_accessible(combo),title);
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo),"compat",T("兼容桌面 · xfwm4"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo),"once",T("新桌面 · 仅下次启动"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo),"always",T("新桌面 · 每次启动"));
+    gtk_widget_set_halign(combo,GTK_ALIGN_START);
+    gtk_box_pack_start(GTK_BOX(box),combo,FALSE,FALSE,0);
+    GtkWidget *hint=notification_label("");
+    gtk_box_pack_start(GTK_BOX(box),hint,FALSE,FALSE,0);
+    g_signal_connect(combo,"changed",G_CALLBACK(wm_changed),hint);
+    g_signal_connect(combo,"map",G_CALLBACK(wm_mapped),hint);
+    wm_mapped(combo,GTK_LABEL(hint));
+    if(g_getenv("XDESX_WM_START_FAILED"))
+        gtk_box_pack_start(GTK_BOX(box),notification_label(T("新窗口管理器启动失败，本次已使用兼容桌面。")),FALSE,FALSE,0);
+    return combo;
 }
 
 /* A probe can outlive the settings window. The panel owns its status, and
  * rebuilding the page must not start a second copy or retain old widgets. */
 static enum { PROBE_IDLE, PROBE_RUNNING, PROBE_DONE, PROBE_FAILED } wm_probe_state;
 static GtkWidget *wm_probe_button,*wm_probe_hint;
-static GtkWidget *live_button,*live_hint;
+static GtkWidget *live_button,*live_hint,*live_lock;
 static Atom live_atom;
 static unsigned long live_state;
 
@@ -63,7 +104,7 @@ static void wm_probe_refresh(void) {
     case PROBE_FAILED: message=T("图层测试失败。请查看桌面日志。");break;
     default: message=T("桌面会短暂显示测试图形，用于检查图层显示，不测量性能。");break;
     }
-    gboolean busy=live_state==1 || live_state==2;
+    gboolean busy=live_state!=0;
     gtk_widget_set_sensitive(wm_probe_button,!busy && wm_probe_state!=PROBE_RUNNING);
     if(live_button)gtk_widget_set_sensitive(live_button,wm_probe_state!=PROBE_RUNNING);
     if(busy)message=T("切换到 XRender 后可运行测试图形。");
@@ -104,10 +145,11 @@ static void live_refresh(void) {
         live_state=*(unsigned long *)data;
     if(data)XFree(data);
     gboolean busy=live_state==1 || live_state==2;
+    gtk_widget_set_visible(live_lock,live_state==3);
     gtk_button_set_label(GTK_BUTTON(live_button),busy?T("切换到 XRender"):T("启用 Android 独立窗口"));
     const char *status=live_state==2?T("已启用 Android 独立窗口。移动静止窗口时复用画面。"):
         live_state==1?T("正在连接 Android 图层…"):
-        live_state==3?T("已回到 XRender。请收起键盘并恢复默认缩放后重试。"):
+        live_state==3?T("暂用 XRender。显示或窗口资源恢复后会自动重试，也可手动重试。"):
         T("当前由 XRender 合成桌面。");
     gtk_label_set_text(GTK_LABEL(live_hint),status);
     wm_probe_refresh();
@@ -124,7 +166,7 @@ static void live_switch(GtkButton *button,gpointer unused) {
     Display *d=GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
     Window root=DefaultRootWindow(d);
     XEvent e={.xclient={.type=ClientMessage,.window=root,.message_type=live_atom,.format=32}};
-    e.xclient.data.l[0]=live_state==1 || live_state==2?0:1;
+    e.xclient.data.l[0]=GTK_WIDGET(button)==live_lock || live_state==1 || live_state==2?0:1;
     XSendEvent(d,root,False,SubstructureRedirectMask,&e);
     XFlush(d);
 }
@@ -132,26 +174,13 @@ static void live_switch(GtkButton *button,gpointer unused) {
 static void live_closed(GtkWidget *widget,gpointer data) {
     gdk_window_remove_filter(NULL,live_event,widget);
     if(widget==live_button){
-        live_button=live_hint=NULL;
+        live_button=live_hint=live_lock=NULL;
         live_state=0;
     }
 }
 
 static void wm_settings(GtkWidget *box,gboolean layers) {
-    GtkWidget *row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,12);
-    const char *title=T("下次启动试用新窗口管理器");
-    gtk_box_pack_start(GTK_BOX(row),notification_label(title),TRUE,TRUE,0);
-    GtkWidget *toggle=gtk_switch_new();
-    gtk_widget_set_valign(toggle,GTK_ALIGN_CENTER);
-    atk_object_set_name(gtk_widget_get_accessible(toggle),title);
-    int saved=wm_request();
-    gtk_switch_set_active(GTK_SWITCH(toggle),saved==1);
-    gtk_widget_set_sensitive(toggle,saved>=0);
-    gtk_box_pack_end(GTK_BOX(row),toggle,FALSE,FALSE,0);
-    gtk_box_pack_start(GTK_BOX(box),row,FALSE,FALSE,0);
-    GtkWidget *hint=notification_label(saved<0?T("无法更改试用设置。请检查是否已有其他启动请求。"):wm_hint());
-    gtk_box_pack_start(GTK_BOX(box),hint,FALSE,FALSE,0);
-    g_signal_connect(toggle,"state-set",G_CALLBACK(wm_toggled),hint);
+    gtk_box_pack_start(GTK_BOX(box),notification_label(T("在「桌面与窗口」中选择下次启动的窗口管理器。")),FALSE,FALSE,0);
     if(!layers)return;
     Display *d=GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
     live_atom=XInternAtom(d,"_XDESX_LIVE_STATE",False);
@@ -159,9 +188,14 @@ static void wm_settings(GtkWidget *box,gboolean layers) {
     if(XGetWindowAttributes(d,DefaultRootWindow(d),&attr))
         XSelectInput(d,DefaultRootWindow(d),attr.your_event_mask|PropertyChangeMask);
     live_button=gtk_button_new();
+    live_lock=gtk_button_new_with_label(T("本次保持 XRender"));
+    gtk_widget_set_no_show_all(live_lock,TRUE);
+    gtk_widget_set_halign(live_lock,GTK_ALIGN_START);
+    g_signal_connect(live_lock,"clicked",G_CALLBACK(live_switch),NULL);
     live_hint=notification_label("");
     gtk_widget_set_halign(live_button,GTK_ALIGN_START);
     gtk_box_pack_start(GTK_BOX(box),live_button,FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(box),live_lock,FALSE,FALSE,0);
     gtk_box_pack_start(GTK_BOX(box),live_hint,FALSE,FALSE,0);
     g_signal_connect(live_button,"clicked",G_CALLBACK(live_switch),NULL);
     g_signal_connect(live_button,"destroy",G_CALLBACK(live_closed),NULL);

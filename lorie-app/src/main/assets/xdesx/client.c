@@ -21,6 +21,7 @@
 #include <strings.h>
 #include <sys/socket.h>
 #include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 
 static int event(int fd, unsigned kind, unsigned x, unsigned y) {
@@ -28,6 +29,30 @@ static int event(int fd, unsigned kind, unsigned x, unsigned y) {
     return send(fd, msg, sizeof(msg), MSG_NOSIGNAL) == sizeof(msg);
 }
 #include "window-wheel.h"
+
+/* A different process owns each Android proxy. Their FocusIn messages can
+ * arrive at Android out of order. Timestamp before querying X so a sleeping
+ * client can't take focus back from a more recent, verified owner. Keep x
+ * nonzero on entry, zero on exit, as in the original op 9 protocol. */
+static int editor_focus(Display *d, Window win, int fd, int focused) {
+    if (!focused) return event(fd,9,0,0);
+    struct timespec sample={0};
+    clock_gettime(CLOCK_MONOTONIC,&sample);
+    Window current;
+    int revert;
+    if (!XGetInputFocus(d,&current,&revert) || current!=win) return 1;
+    uint64_t stamp=(uint64_t)sample.tv_sec*1000000000u+sample.tv_nsec;
+    return event(fd,9,1u+(unsigned)(stamp>>32),(unsigned)stamp);
+}
+
+static void activate_proxy(Display *d, Window win) {
+    XEvent msg = {0};
+    msg.xclient = (XClientMessageEvent){.type=ClientMessage,.window=win,
+        .message_type=XInternAtom(d,"_NET_ACTIVE_WINDOW",False),.format=32};
+    msg.xclient.data.l[0]=2; // launcher activation, also restores an iconic window
+    XSendEvent(d,DefaultRootWindow(d),False,SubstructureRedirectMask|SubstructureNotifyMask,&msg);
+    XFlush(d);
+}
 
 static void window_icon(Display *d, Window w, const char *title_file) {
     char filename[PATH_MAX], raw[PATH_MAX];
@@ -192,7 +217,7 @@ static void forget_buffers(Display *d) {
  * that follows as id and shows it, 3 forgets every buffer. A shown frame gives *fence, a sync_file the X
  * server signals when its GPU is done with everything so far, this copy included; the ack waits for it.
  * Nonzero: the stream is unusable. */
-static int android_frame(Display *d,xcb_connection_t *conn,Window win,GC gc,int stream,int *fence) {
+static int android_frame(Display *d,xcb_connection_t *conn,Window win,GC gc,int stream,int *fence,int w,int h) {
     uint32_t msg[5];
     if (recv(stream,msg,sizeof(msg),MSG_WAITALL)!=sizeof(msg)) return 1;
     unsigned op=ntohl(msg[0]);
@@ -211,9 +236,12 @@ static int android_frame(Display *d,xcb_connection_t *conn,Window win,GC gc,int 
         struct timeval none={0}; // the X server set a receive timeout on the shared socket
         setsockopt(stream,SOL_SOCKET,SO_RCVTIMEO,&none,sizeof(none));
         buffers[nbuffers++]=(struct android_buffer){id,pix,fw,fh};
-    } else if (op!=1 || b==nbuffers) return 1;
-    shown=b;
-    XCopyArea(d,buffers[b].pix,win,gc,0,0,buffers[b].w,buffers[b].h,0,0);
+    } else if (op!=1 || b==nbuffers || buffers[b].w!=fw || buffers[b].h!=fh) return 1;
+    /* A resize and a submitted Android frame travel on independent sockets.
+     * Drain an old-size frame and its fence normally, but never put its pixels
+     * under the new input geometry (including replays on Expose). */
+    shown=fw==w && fh==h ? b : -1;
+    if (shown>=0) XCopyArea(d,buffers[b].pix,win,gc,0,0,fw,fh,0,0);
     XFlush(d); // the copy must reach the server before the xcb request whose fence covers it
     xcb_dri3_buffers_from_pixmap_reply_t *reply=xcb_dri3_buffers_from_pixmap_reply(conn,
         xcb_dri3_buffers_from_pixmap(conn,buffers[b].pix),NULL);
@@ -343,7 +371,7 @@ int main(int argc, char **argv) {
     Atom wm=XInternAtom(d,"WM_PROTOCOLS",False);
     XSetWMProtocols(d,win,protocols,2);
     Atom wm_state=XInternAtom(d,"WM_STATE",False);
-    int minimized=0;
+    int minimized=0, deferred_focus=0;
     struct picture_cursor cursor={0};
     XSelectInput(d, win, ExposureMask | EnterWindowMask | FocusChangeMask | PropertyChangeMask | StructureNotifyMask | PointerMotionMask | ButtonPressMask | ButtonReleaseMask | KeyPressMask | KeyReleaseMask);
     struct window_wheel wheel={0};
@@ -384,21 +412,25 @@ int main(int argc, char **argv) {
                 if (!ok) return 1;
                 continue;
             }
-            // Temporary keyboard grabs (menus, Alt+Tab) do not change the active editor.
-            if (e.xany.window==win && ((e.type==FocusOut && e.xfocus.mode==NotifyGrab) ||
-                    (e.type==FocusIn && e.xfocus.mode==NotifyUngrab)) &&
-                    !event(ctrl,11,e.type==FocusOut,0)) return 1;
-            if ((e.type==FocusIn || e.type==FocusOut) &&
-                (e.xfocus.mode==NotifyNormal || e.xfocus.mode==NotifyWhileGrabbed) &&
-                e.xfocus.detail!=NotifyInferior && !event(ctrl,9,e.type==FocusIn,0)) return 1;
-            if (e.type==ClientMessage && e.xclient.message_type==activate) {
+            if (e.xany.window==win && (e.type==FocusIn || e.type==FocusOut)) {
+                int entering=e.type==FocusIn, mode=e.xfocus.mode;
+                if ((!entering && mode==NotifyGrab) || (entering && mode==NotifyUngrab)) {
+                    if (!event(ctrl,11,!entering,0)) return 1;
+                    if (entering && deferred_focus) {
+                        deferred_focus=0;
+                        if (!editor_focus(d,win,ctrl,1)) return 1;
+                    }
+                } else if ((mode==NotifyNormal || mode==NotifyWhileGrabbed) &&
+                        e.xfocus.detail!=NotifyInferior) {
+                    // Alt+Tab can preview multiple X windows before the grab ends.
+                    // Raise an Android task and its IME only for the final owner.
+                    deferred_focus=entering && mode==NotifyWhileGrabbed;
+                    if (!deferred_focus && !editor_focus(d,win,ctrl,entering)) return 1;
+                }
+            }
+            if (e.type==ClientMessage && e.xclient.message_type==activate && e.xclient.format==32) {
+                activate_proxy(d,win);
                 if (e.xclient.data.l[0]==1 && !event(ctrl,10,0,0)) return 1;
-                XEvent msg = {0};
-                msg.xclient = (XClientMessageEvent){.type=ClientMessage,.window=win,
-                    .message_type=XInternAtom(d,"_NET_ACTIVE_WINDOW",False),.format=32};
-                msg.xclient.data.l[0]=2; // launcher activation, also restores an iconic window
-                XSendEvent(d,DefaultRootWindow(d),False,SubstructureRedirectMask|SubstructureNotifyMask,&msg);
-                XFlush(d);
             }
             if (e.type==ClientMessage && e.xclient.message_type==wm && e.xclient.format==32) {
                 if ((Atom)e.xclient.data.l[0]==del) return 0;
@@ -420,7 +452,16 @@ int main(int argc, char **argv) {
                 if (!event(ctrl,1,w,h)) return 1;
             }
             if (mapped && e.type == ConfigureNotify && (w != e.xconfigure.width || h != e.xconfigure.height)) {
+                // A pointer event in between must still use the corresponding size.
+                while (XEventsQueued(d,QueuedAlready)) {
+                    XEvent next;
+                    XPeekEvent(d,&next);
+                    if (next.type!=ConfigureNotify || next.xconfigure.window!=win) break;
+                    XNextEvent(d,&e);
+                }
+                if (w==e.xconfigure.width && h==e.xconfigure.height) continue;
                 w = e.xconfigure.width; h = e.xconfigure.height;
+                shown=-1;
                 if (!event(ctrl, 1, w, h)) return 1;
             }
             if (e.type==Expose && shown>=0)
@@ -467,8 +508,8 @@ int main(int argc, char **argv) {
                 if (awaiting_return) {
                     awaiting_return=0;
                     XMapWindow(d,win);
-                    XFlush(d);
                 }
+                activate_proxy(d,win);
                 continue;
             }
             if (aw > 0 && aw < ah && ah <= 32767) {
@@ -490,7 +531,7 @@ int main(int argc, char **argv) {
             if (send(stream,"\1",1,MSG_NOSIGNAL)!=1) return 1;
         }
         if (fds[3].revents && fence<0) { // one frame at a time: Android waits for the ack
-            if (android_frame(d,conn,win,gc,stream,&fence)) return 1;
+            if (android_frame(d,conn,win,gc,stream,&fence,w,h)) return 1;
             fds[4].fd=fence;
             if (fence>=0) fds[3].fd=-1; // a hangup or early data would wake poll at once until the fence signals
         }

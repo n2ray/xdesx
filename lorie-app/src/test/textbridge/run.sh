@@ -9,7 +9,10 @@ core=$here/../../../../input-core/src/main/java
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 javac -nowarn -d "$out" \
+    "$app/main/java/com/termux/x11/WindowInputState.java" \
+    "$here/com/termux/x11/WindowInputStateCheck.java" \
     "$app/main/java/com/termux/x11/mac/RemoteTextState.java" \
     "$core/io/github/n2ray/xdesx/input/TextEdits.java" \
     "$here/com/termux/x11/mac/TextBridgeCheck.java"
 java -cp "$out" com.termux.x11.mac.TextBridgeCheck
+java -cp "$out" com.termux.x11.WindowInputStateCheck

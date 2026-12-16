@@ -23,6 +23,7 @@ import org.json.JSONArray;
 
 /** Minimal phone controller for the native Termux energy experiment. */
 public final class XdesxActivity extends Activity implements DisplayManager.DisplayListener, InputManager.InputDeviceListener {
+    private final WindowInputState.PhoneTargets phoneTargets=new WindowInputState.PhoneTargets();
     private final DesktopInput input = new DesktopInput();
     private final class WindowCycle {
         private boolean held;
@@ -359,6 +360,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
 
     void windowFocusChanged() {
+        if (mouse!=null) mouse.bridge().targetChanged();
         XdesxWindow w=phonePassthroughTarget();
         if (windowCapture!=null && (w==null || w.displayId()!=windowCaptureDisplay)) stopWindowCapture();
         else refreshPhoneControls();
@@ -1330,7 +1332,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             public void mouseButton(int b,boolean down) { if (!padInput(2,b,down?1:0)) input.button(b,down); }
             public void mouseScroll(float v,float h) { float k=panel!=null && panel.reverse?-1:1; if (!padInput(3,h*k,-v*k)) input.scrollFine(-2*v*k,2*h*k,0); } // a notch is 2 DesktopInput units, one X step
             public void captureChanged(boolean has) { if(!has) { mouse.releaseMouse(); mouse.postDelayed(XdesxActivity.this::capture,200); } }
-            public Object target() { XdesxWindow w=phoneInputTarget(); return w==null?input:w; }
+            public Object target() { return phoneTargets.current(phoneInputTarget()); }
             public boolean latched() { return false; }
             public boolean phoneEditor() {
                 XdesxWindow target=phoneInputTarget();
@@ -1382,6 +1384,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 if(fullWindow!=null && !switching) fullWindow.stop();
             }
             public void recover(){panelAction("recover");}
+            public boolean layerModeSelected(){return runtime!=null && runtime.layerModeSelected();}
+            public boolean useCompatibleDesktop(){return runtime!=null && runtime.useCompatibleDesktop();}
             public void permissions(){connectionPage();}
             public void cast(){if(injector==null)setup();else cast.show();}
             public void endSession(){confirmEndDesktop();}
@@ -2066,6 +2070,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
     private void panelAction(String action) {
         if (action.equals("x-active-changed")) {
+            phoneTargets.activeWindowChanged();
+            if (mouse!=null) mouse.bridge().targetChanged();
             setLinuxGameCapture(false);
             refreshPhoneControls();
             return;
@@ -2232,7 +2238,16 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
     public void onDisplayRemoved(int id) {
         updateDesktopRefresh();
-        if (id==external) { if(phoneViewport!=null)phoneViewport.cancelGestures(); padCycle.finish(true); if (pad!=null) pad.cancel(); router.cancelAll(); }
+        if (id==external) {
+            if (phoneViewport!=null) phoneViewport.cancelGestures();
+            padCycle.finish(true);
+            if (pad!=null) pad.cancel();
+            router.cancelAll();
+            // The old display may never deliver the up events after a hot unplug.
+            if (screenPressed) { input.button(1,false); screenPressed=false; }
+            if (mouse!=null) mouse.releaseMouse();
+            input.resetCapturedKeys();
+        }
         // A cast is another external output. Preserve the viewer task and reattach
         // its surface using the same lifecycle as a physical display removal.
         if (id==castDisplay) {

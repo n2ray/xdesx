@@ -23,6 +23,11 @@
     <string name="xu_open_notification_settings">打开通知设置</string>
     <string name="xu_open_permissions">打开权限设置</string>
     <string name="xu_refresh_the_linux_application_list">请刷新 Linux 应用列表</string>
+    <string name="xu_desktop_recovery">桌面显示恢复</string>
+    <string name="xu_compatible_desktop">切回兼容桌面</string>
+    <string name="xu_desktop_recovery_detail">尝试立即切到 XRender，下次启动使用兼容窗口管理器。当前应用会保持打开。请在退出桌面前保存工作。</string>
+    <string name="xu_desktop_recovery_saved">已设置下次启动使用兼容桌面。</string>
+    <string name="xu_desktop_recovery_failed">无法保存桌面启动设置。</string>
     <string name="xu_restore_native_display">恢复外屏原生显示</string>
     <string name="xu_start_shizuku_then_return_to_xdesx">请启动 Shizuku，然后回到 xdesx</string>
     <string name="xu_switch_task">无法切换 %1$s 的任务</string>

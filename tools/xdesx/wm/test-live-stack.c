@@ -10,26 +10,31 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 struct LiveOutput { enum LiveState state; };
 static struct LiveOutput output;
 static LiveSource sent[LIVE_MAX];
-static int count, batches;
+static int count, batches, opens;
+static bool limited;
 static Display *d;
 static Window root;
 static Layers *layers;
 
 LiveOutput *live_open(Display *display) {
     assert(display==d);
+    ++opens;
     output.state=LIVE_READY_TO_SEND;
     return &output;
 }
 int live_fd(LiveOutput *out) { (void)out; return -1; }
 enum LiveState live_poll(LiveOutput *out) { return out->state; }
+bool live_limited(const LiveOutput *out) { (void)out; return limited; }
 void live_close(LiveOutput *out) { out->state=LIVE_FAILED; }
 bool live_send(LiveOutput *out,int w,int h,const LiveSource *items,int n) {
     assert(w==1280 && h==720 && n>=0 && n<=LIVE_MAX);
     assert(out->state==LIVE_READY_TO_SEND || out->state==LIVE_PRESENTED);
+    if (limited) return false;
     memcpy(sent,items,n*sizeof(*sent));
     count=n;
     ++batches;
@@ -72,6 +77,33 @@ static unsigned long pixel(void) {
     unsigned long color=XGetPixel(img,0,0)&0xffffff;
     XDestroyImage(img);
     return color;
+}
+
+static unsigned long mode(void) {
+    Atom type;
+    int bits;
+    unsigned long count, remaining;
+    unsigned char *data = NULL;
+    assert(XGetWindowProperty(d,root,XInternAtom(d,"_XDESX_LIVE_STATE",False),0,1,
+        False,XA_CARDINAL,&type,&bits,&count,&remaining,&data)==Success);
+    assert(type==XA_CARDINAL && bits==32 && count==1);
+    unsigned long result = *(unsigned long *)data;
+    XFree(data);
+    return result;
+}
+
+static void notify(XEvent *e, long request) {
+    e->xclient.data.l[0]=request;
+    layers_event(layers,e);
+    layers_present(layers);
+    drain();
+}
+
+static void settle(void) {
+    struct timespec quiet = {.tv_nsec=400000000};
+    nanosleep(&quiet,NULL);
+    layers_present(layers);
+    drain();
 }
 
 int main(void) {
@@ -128,9 +160,64 @@ int main(void) {
     drain();
     assert(count==1 && sent[0].x==100);
     acknowledge();
-    output.state=LIVE_FAILED;
-    layers_present(layers);
-    assert(pixel()==0x345678);
+    int old=opens;
+    for (int round=0;round<10;++round) {
+        old=opens;
+        output.state=LIVE_FAILED;
+        layers_present(layers);
+        assert(pixel()==0x345678 && mode()==3);
+        notify(&e,2); /* a real Surface became usable again */
+        assert(opens==old+1 && mode()==1 && pixel()==0x345678);
+        acknowledge();
+        assert(mode()==2 && pixel()==0);
+        notify(&e,2);
+        assert(opens==old+1);
+    }
+    notify(&e,3); /* trim pressure */
+    assert(mode()==3 && pixel()==0x345678);
+    XClearWindow(d,back);
+    drain();
+    settle();
+    assert(opens==old+1 && mode()==3);
+    XResizeWindow(d,back,170,90);
+    drain();
+    settle();
+    assert(opens==old+2 && count==1 && sent[0].width==170);
+    acknowledge();
+    notify(&e,0); /* late host notifications cannot override user intent */
+    notify(&e,2);
+    notify(&e,3);
+    assert(opens==old+2 && mode()==0 && pixel()==0x345678);
+    notify(&e,1);
+    acknowledge();
+    assert(mode()==2);
+
+    Window windows[LIVE_MAX];
+    for (int i=0;i<LIVE_MAX;i++) {
+        windows[i]=XCreateSimpleWindow(d,root,30+8*i,8,3,3,0,0,0xfefefe);
+        XMapWindow(d,windows[i]);
+    }
+    drain();
+    if (output.state==LIVE_PENDING) acknowledge();
+    old=opens;
+    assert(mode()==3 && pixel()==0x345678);
+    notify(&e,2);
+    assert(opens==old); /* still over budget */
+    XDestroyWindow(d,windows[0]);
+    drain();
+    settle();
+    assert(opens==old+1 && count==LIVE_MAX);
+    acknowledge();
+    limited=true;
+    XClearWindow(d,back);
+    drain();
+    assert(mode()==3);
+    limited=false;
+    XDestroyWindow(d,windows[1]);
+    drain();
+    notify(&e,0); /* cancel a pending resource retry */
+    settle();
+    assert(mode()==0 && opens==old+1);
     XCloseDisplay(d);
-    puts("PASS independent stack: first ACK, occlusion, static moves, coalescing, resize, unmap, full fallback");
+    puts("PASS independent stack: first ACK, occlusion, static moves, resize, 10 fallback/resume cycles, trim, manual lock");
 }

@@ -368,6 +368,57 @@ public class LorieView extends SurfaceView implements InputStub {
     private Runnable cancelProbe, cancelLive;
     private long liveSerial;
     private int liveWidth, liveHeight;
+    private boolean liveEligible;
+    private final Runnable liveReady = () -> {
+        if (cancelLive == null && canPresentLayers()) layerCommand(XWindows.OUTPUT_READY);
+    };
+
+    private void layerCommand(int command) {
+        ICmdEntryInterface server = activity.service;
+        if (server == null || server != MainActivity.verifiedServer ||
+                activity != MainActivity.getInstance("") || mNativeContext == 0 ||
+                !connected() || !activity.getIntent().getBooleanExtra("xdesx_quiet", false)) return;
+        try {
+            server.windowCommand(0, command);
+        } catch (android.os.RemoteException | RuntimeException e) {
+            Log.w("LorieView", "Desktop output changed during layer request", e);
+        }
+    }
+
+    // Input, layer placement and pointer must agree on one full desktop.
+    // Panning a zoomed or occluded root still uses the single XRender picture.
+    private boolean canPresentLayers() {
+        return hiddenFramerate == 0 && presented != null && presented.isValid() && mNativeContext != 0 &&
+                rendererZoom == 100 && obscuredBottom == 0 && !dimensionsFrozen &&
+                !availableRect.isEmpty() && !viewport.isEmpty() && p.x > 0 && p.y > 0 &&
+                inputViewport.equals(viewport) && inputSourceLeft == 0 && inputSourceTop == 0 &&
+                inputSourceWidth == p.x && inputSourceHeight == p.y;
+    }
+
+    // Coalesce one change of Surface/geometry. Do not retry on frames,
+    // unsuccessful binds, or the end of an ordinary layer lease.
+    private void layerOutputChanged(boolean replaced) {
+        boolean eligible = canPresentLayers();
+        if (!replaced && eligible == liveEligible) return;
+        liveEligible = eligible;
+        MainActivity.handler.removeCallbacks(liveReady);
+        if (eligible && cancelLive == null && activity.getIntent().getBooleanExtra("xdesx_quiet", false))
+            MainActivity.handler.postDelayed(liveReady, 260);
+    }
+
+    private final android.content.ComponentCallbacks2 layerMemory = new android.content.ComponentCallbacks2() {
+        @Override public void onConfigurationChanged(android.content.res.Configuration config) { }
+        @Override public void onLowMemory() {
+            MainActivity.handler.removeCallbacks(liveReady);
+            layerCommand(XWindows.TRIM_LAYERS);
+        }
+        @Override public void onTrimMemory(int level) {
+            // UI_HIDDEN alone need not mean pressure on an external display.
+            if (level >= TRIM_MEMORY_BACKGROUND ||
+                    (level >= TRIM_MEMORY_RUNNING_LOW && level < TRIM_MEMORY_UI_HIDDEN))
+                onLowMemory();
+        }
+    };
 
     // Live window and pointer layers share this exact rectangle. In particular,
     // a CVT-rounded mode may leave a few columns on either side of the phone.
@@ -376,11 +427,10 @@ public class LorieView extends SurfaceView implements InputStub {
     }
 
     Surface bindLive(Runnable cancel) {
-        if (presented == null || !presented.isValid() || cancelLive != null || cancelProbe != null ||
-                cancel == null || mNativeContext == 0 || rendererZoom != 100 || obscuredBottom != 0 ||
-                dimensionsFrozen || viewport.isEmpty() || p.x <= 0 || p.y <= 0) return null;
+        if (!canPresentLayers() || cancelLive != null || cancelProbe != null || cancel == null) return null;
         if (!setLiveCursor(mNativeContext, ++liveSerial)) return null;
         cancelLive = cancel;
+        MainActivity.handler.removeCallbacks(liveReady);
         liveWidth = p.x;
         liveHeight = p.y;
         return presented;
@@ -463,6 +513,7 @@ public class LorieView extends SurfaceView implements InputStub {
         presented = target;
         presentedSerial = serial;
         surfaceChanged(mNativeContext, target, phone ? phoneOutputHint : 0);
+        layerOutputChanged(true);
     }
 
     @Override
@@ -521,12 +572,16 @@ public class LorieView extends SurfaceView implements InputStub {
         // A view attached again after onDetachedFromWindow gets a new native side, or it stays dead
         if (mNativeContext == 0)
             mNativeContext = nativeInit();
+        getContext().getApplicationContext().registerComponentCallbacks(layerMemory);
     }
 
     @Override
     protected void onDetachedFromWindow() {
         stopLive();
         stopProbe();
+        getContext().getApplicationContext().unregisterComponentCallbacks(layerMemory);
+        MainActivity.handler.removeCallbacks(liveReady);
+        liveEligible = false;
         removeCallbacks(replayDesktopCaret);
         super.onDetachedFromWindow();
         nativeDestroy(mNativeContext);
@@ -663,7 +718,10 @@ public class LorieView extends SurfaceView implements InputStub {
         hiddenFramerate = framerate;
         for (MainActivity a : MainActivity.getInstances()) {
             LorieView v = a.getLorieView();
-            if (v != null && v.p.x > 0 && v.p.y > 0) v.sendWindowChange();
+            if (v == null) continue;
+            if (framerate > 0) v.stopLive();
+            if (v.p.x > 0 && v.p.y > 0) v.sendWindowChange();
+            v.layerOutputChanged(true);
         }
     }
 
@@ -712,12 +770,19 @@ public class LorieView extends SurfaceView implements InputStub {
     private void setRendererViewport(int viewportLeft, int viewportTop, int viewportWidth, int viewportHeight,
                                             float sourceLeft, float sourceTop, float sourceWidth, float sourceHeight) {
         MainActivity.handler.post(() -> {
+            if (mNativeContext == 0) return;
+            // A queued report from the previous geometry must not retarget
+            // input while an independent stack has the newer lease.
+            if (cancelLive != null && (viewportLeft != viewport.left || viewportTop != viewport.top ||
+                    viewportWidth != viewport.width() || viewportHeight != viewport.height() ||
+                    sourceLeft != 0 || sourceTop != 0 || sourceWidth != p.x || sourceHeight != p.y)) return;
             inputViewport.set(viewportLeft, viewportTop, viewportLeft + viewportWidth, viewportTop + viewportHeight);
             inputSourceLeft = sourceLeft;
             inputSourceTop = sourceTop;
             inputSourceWidth = sourceWidth;
             inputSourceHeight = sourceHeight;
             updateInputTransform();
+            layerOutputChanged(false);
         });
     }
 
@@ -728,6 +793,7 @@ public class LorieView extends SurfaceView implements InputStub {
 
         if (freeze) stopLive();
         dimensionsFrozen = freeze;
+        layerOutputChanged(false);
         if (!freeze)
             requestLayout(); // measuring is what reapplies the dimensions, and the window may still be resizing
     }
@@ -779,9 +845,11 @@ public class LorieView extends SurfaceView implements InputStub {
 
         if (availableW == 0 || availableH == 0) {
             stopLive();
+            layerOutputChanged(false);
             return;
         }
 
+        int previousWidth = p.x, previousHeight = p.y;
         if (!dimensionsFrozen)
             getDimensionsFromSettings(availableW, availableH);
 
@@ -802,9 +870,10 @@ public class LorieView extends SurfaceView implements InputStub {
         int left = availableLeft + (availableW - drawW) / 2;
         int top = availableTop + Math.max(0, (visibleH - drawH) / 2);
 
-        if (cancelLive != null && (left != viewport.left || top != viewport.top ||
+        boolean resized = left != viewport.left || top != viewport.top ||
                 drawW != viewport.width() || drawH != viewport.height() ||
-                liveWidth != p.x || liveHeight != p.y))
+                previousWidth != p.x || previousHeight != p.y;
+        if (cancelLive != null && (resized || liveWidth != p.x || liveHeight != p.y))
             stopLive();
         viewport.set(left, top, left + drawW, top + drawH);
         int hiddenBottom = Math.max(0, viewport.bottom - (availableTop + visibleH));
@@ -819,6 +888,7 @@ public class LorieView extends SurfaceView implements InputStub {
         updateInputTransform();
         if (!dimensionsFrozen)
             sendWindowChange();
+        layerOutputChanged(resized);
     }
 
     @Override
@@ -1190,6 +1260,7 @@ public class LorieView extends SurfaceView implements InputStub {
             return false;
         }
         connect(mNativeContext, fd);
+        if (fd >= 0) layerOutputChanged(true);
         return true;
     }
     @FastNative private static native void connect(long ptr, int fd);
@@ -1204,6 +1275,7 @@ public class LorieView extends SurfaceView implements InputStub {
         rendererZoom = MathUtils.clamp(rendererZoom + delta, 100, 400);
         if (rendererZoom != 100) stopLive();
         setRendererZoom(mNativeContext, Math.round(rendererZoom));
+        layerOutputChanged(false);
     }
 
     /** Multiplies the current zoom by {@code factor}; returns the resulting percentage (100-400). */
@@ -1211,6 +1283,7 @@ public class LorieView extends SurfaceView implements InputStub {
         rendererZoom = MathUtils.clamp(rendererZoom * factor, 100f, 400f);
         if (rendererZoom != 100) stopLive();
         setRendererZoom(mNativeContext, Math.round(rendererZoom));
+        layerOutputChanged(false);
         return Math.round(rendererZoom);
     }
 
@@ -1263,6 +1336,7 @@ public class LorieView extends SurfaceView implements InputStub {
     public void resetRendererZoom() {
         rendererZoom = 100f;
         setRendererZoom(mNativeContext, Math.round(rendererZoom));
+        layerOutputChanged(false);
     }
 
     public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode) {

@@ -8,9 +8,11 @@
  * handles. No writes may follow the handles until LIVE_DONE. The transaction
  * consumes the whole stack; absent entries are retired. LIVE_DONE guarantees
  * that every replaced buffer's release fence has signalled. */
-#define LIVE_REQUEST "wm-live-v1\n"
+#define LIVE_REQUEST "wm-live-v2\n"
 enum {
-    LIVE_READY = 0x71, LIVE_DONE = 0x72, LIVE_MAX = 12, LIVE_SLOTS = 2,
+    /* Decorations consume a layer too. The byte limit applies to the whole
+     * visible stack, not to each application or each of its buffers. */
+    LIVE_READY = 0x71, LIVE_DONE = 0x72, LIVE_MAX = 24, LIVE_SLOTS = 2,
     LIVE_NEW = 1, LIVE_CONTENT = 2, LIVE_LIMIT = 8192,
     LIVE_BYTES = 192 * 1024 * 1024
 };

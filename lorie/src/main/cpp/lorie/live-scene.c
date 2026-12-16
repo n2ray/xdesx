@@ -11,11 +11,13 @@
 #include <stdio.h>
 #include <sys/socket.h>
 #include <sys/time.h>
+#include "live-placement.h"
 
 typedef struct {
     LiveItem item;
     ASurfaceControl *layer;
     AHardwareBuffer *buffers[LIVE_SLOTS];
+    uint64_t bytes;
     unsigned z;
 } Child;
 
@@ -27,7 +29,9 @@ typedef struct {
     int surface_w, surface_h;
     int left, top, width, height;
     uint32_t desktop_w, desktop_h;
-    unsigned frames, copies, imports;
+    unsigned frames, copies, imports, peak_layers, peak_pending;
+    uint64_t peak_bytes;
+    size_t peak_fences;
 } Scene;
 
 static void completed(void *cookie, ASurfaceTransactionStats *stats) {
@@ -47,7 +51,7 @@ static void completed(void *cookie, ASurfaceTransactionStats *stats) {
 /* No completion callback runs on the render thread or references a Scene.
  * A missing callback or a stalled fence terminates this connection without
  * authorising further writes to the pair that was just displayed. */
-static bool submit(ASurfaceTransaction *t, unsigned changed) {
+static bool submit(Scene *s, ASurfaceTransaction *t, unsigned changed) {
     Receipt *r = NULL;
     if (changed) {
         r = new_receipt_for(changed);
@@ -55,7 +59,7 @@ static bool submit(ASurfaceTransaction *t, unsigned changed) {
         ASurfaceTransaction_apply(t);
     }
     ASurfaceTransaction_delete(t);
-    return !changed || (r && await_release(r, 1200));
+    return !changed || (r && await_release_counted(r, 1200, &s->peak_fences));
 }
 
 static bool reply(int fd, uint8_t value) {
@@ -71,10 +75,9 @@ static int find(const Scene *s, uint32_t id) {
 static bool valid_frame(const Scene *s, const LiveFrame *f) {
     if (f->count > LIVE_MAX || !f->width || !f->height ||
         f->width > LIVE_LIMIT || f->height > LIVE_LIMIT) return false;
-    /* The view admits a full, unrotated output only. Permit the rounding
-     * used by scaled X modes but do not stretch into a mismatched viewport. */
-    int64_t w = (int64_t)s->width * f->height, h = (int64_t)s->height * f->width;
-    if (llabs(w - h) * 20 > h) return false;
+    /* A hotplug can replace the desktop without changing its aspect ratio.
+     * The lease belongs to the exact CVT mode used by the input transform. */
+    if (f->width != s->desktop_w || f->height != s->desktop_h) return false;
     uint64_t bytes = 0;
     for (unsigned i = 0; i < f->count; ++i) {
         const LiveItem *p = &f->items[i];
@@ -112,8 +115,12 @@ static bool import_child(ANativeWindow *win, int fd, Child *c, const LiveItem *p
         AHardwareBuffer_Desc desc;
         AHardwareBuffer_describe(*b, &desc);
         if (desc.width != p->width || desc.height != p->height || desc.layers != 1 ||
+            desc.stride < desc.width ||
             desc.format != AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM ||
             (desc.usage & usage) != usage) return false;
+        uint64_t bytes = (uint64_t)desc.stride * desc.height * 4;
+        if (bytes > LIVE_BYTES - c->bytes) return false;
+        c->bytes += bytes;
     }
     char name[48];
     snprintf(name, sizeof(name), "xdesx window %u", p->id);
@@ -143,27 +150,16 @@ static void clear_scene(Scene *s) {
             detach(t, c);
             ++changed;
         }
-        submit(t, changed);
+        submit(s, t, changed);
     }
     for (int i = 0; i < CAPACITY; ++i) dispose(&s->pool[i]);
 }
 
-static int scale(int edge, int output, int desktop) {
-    return (int)(((int64_t)edge * output + desktop / 2) / desktop);
-}
-
-/* Clip in X coordinates first. Mapping both edges independently avoids
- * seams where two adjacent windows round in opposite directions. */
 static bool geometry(ASurfaceTransaction *t, ASurfaceControl *layer,
                      const Scene *s, const LiveFrame *f, const LiveItem *p) {
-    int l = p->x < 0 ? 0 : p->x, r = p->x + (int)p->width;
-    int top = p->y < 0 ? 0 : p->y, b = p->y + (int)p->height;
-    if (r > (int)f->width) r = (int)f->width;
-    if (b > (int)f->height) b = (int)f->height;
-    ARect src = {l - p->x, top - p->y, r - p->x, b - p->y};
-    ARect dst = {s->left + scale(l, s->width, f->width), s->top + scale(top, s->height, f->height),
-                 s->left + scale(r, s->width, f->width), s->top + scale(b, s->height, f->height)};
-    if (dst.left >= dst.right || dst.top >= dst.bottom) return false;
+    ARect src, dst;
+    if (!live_placement(p->x, p->y, p->width, p->height, f->width, f->height,
+                        s->left, s->top, s->width, s->height, &src, &dst)) return false;
     ASurfaceTransaction_setGeometry(t, layer, &src, &dst, 0);
     return true;
 }
@@ -171,16 +167,23 @@ static bool geometry(ASurfaceTransaction *t, ASurfaceControl *layer,
 static bool present(Scene *s, ANativeWindow *win, int fd, const LiveFrame *f) {
     unsigned order[CAPACITY] = {0};
     if (!valid_frame(s, f)) return false;
+    uint64_t active = 0, resident = 0;
+    for (int i = 0; i < CAPACITY; ++i) resident += s->pool[i].bytes;
     for (unsigned i = 0; i < f->count; ++i) {
         const LiveItem *p = &f->items[i];
         int idx = find(s, p->flags & LIVE_NEW ? 0 : p->id);
         if (idx < 0) return false;
         if (p->flags & LIVE_NEW) {
             if (!import_child(win, fd, &s->pool[idx], p)) return false;
+            resident += s->pool[idx].bytes;
             ++s->imports;
         }
+        active += s->pool[idx].bytes;
+        if (active > LIVE_BYTES) return false;
         order[idx] = i + 1;
     }
+    if (resident > s->peak_bytes) s->peak_bytes = resident;
+    if (f->count > s->peak_layers) s->peak_layers = f->count;
     if (s->surface_w != ANativeWindow_getWidth(win) || s->surface_h != ANativeWindow_getHeight(win))
         return false;
     ASurfaceTransaction *t = ASurfaceTransaction_create();
@@ -195,8 +198,7 @@ static bool present(Scene *s, ANativeWindow *win, int fd, const LiveFrame *f) {
             continue;
         }
         const LiveItem *p = &f->items[order[i] - 1];
-        bool moved = !c->z || c->item.x != p->x || c->item.y != p->y ||
-                     s->desktop_w != f->width || s->desktop_h != f->height;
+        bool moved = !c->z || c->item.x != p->x || c->item.y != p->y;
         if (!moved && c->z == order[i] && !(p->flags & LIVE_CONTENT)) continue;
         if (moved && !geometry(t, c->layer, s, f, p)) {
             ASurfaceTransaction_delete(t);
@@ -213,20 +215,22 @@ static bool present(Scene *s, ANativeWindow *win, int fd, const LiveFrame *f) {
         c->z = order[i];
         ++changed;
     }
-    if (!submit(t, changed)) return false;
+    if (changed > s->peak_pending) s->peak_pending = changed;
+    if (!submit(s, t, changed)) return false;
     for (int i = 0; i < CAPACITY; ++i)
         if (!order[i] && s->pool[i].layer) dispose(&s->pool[i]);
-    s->desktop_w = f->width;
-    s->desktop_h = f->height;
     ++s->frames;
     return reply(fd, LIVE_DONE);
 }
 
-static bool run_scene(ANativeWindow *win, int fd, int left, int top, int width, int height) {
+static bool run_scene(ANativeWindow *win, int fd, int left, int top, int width, int height,
+                      int desktop_w, int desktop_h) {
     Scene s = {.surface_w = ANativeWindow_getWidth(win), .surface_h = ANativeWindow_getHeight(win),
-               .left = left, .top = top, .width = width, .height = height};
+               .left = left, .top = top, .width = width, .height = height,
+               .desktop_w = desktop_w, .desktop_h = desktop_h};
     const struct timeval timeout = {.tv_sec = 2};
     if (left < 0 || top < 0 || width <= 0 || height <= 0 ||
+        desktop_w <= 0 || desktop_h <= 0 || desktop_w > LIVE_LIMIT || desktop_h > LIVE_LIMIT ||
         (int64_t)left + width > s.surface_w || (int64_t)top + height > s.surface_h ||
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) ||
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)) ||
@@ -246,18 +250,21 @@ static bool run_scene(ANativeWindow *win, int fd, int left, int top, int width, 
         if (n != (ssize_t)sizeof(f) || !present(&s, win, fd, &f)) break;
     }
     clear_scene(&s);
-    __android_log_print(ANDROID_LOG_INFO, "XDesX", "Live scene %s: %u frames, %u imports, %u buffer updates",
-                        ok ? "closed" : "aborted", s.frames, s.imports, s.copies);
+    __android_log_print(ANDROID_LOG_INFO, "XDesX", "Live scene %s: %u frames, %u imports, %u buffer updates"
+                        ", peak-layers=%u peak-resident-bytes=%llu peak-transaction-layers=%u peak-fences=%zu",
+                        ok ? "closed" : "aborted", s.frames, s.imports, s.copies,
+                        s.peak_layers, (unsigned long long)s.peak_bytes, s.peak_pending, s.peak_fences);
     return ok;
 }
 
 #ifdef __ANDROID__
 JNIEXPORT jboolean JNICALL Java_com_termux_x11_SurfaceProbe_live(
-        JNIEnv *env, jclass type, jobject surface, jint fd, jint left, jint top, jint width, jint height) {
+        JNIEnv *env, jclass type, jobject surface, jint fd, jint left, jint top, jint width, jint height,
+        jint desktop_w, jint desktop_h) {
     (void)type;
     ANativeWindow *win = ANativeWindow_fromSurface(env, surface);
     if (!win) return JNI_FALSE;
-    bool ok = run_scene(win, fd, left, top, width, height);
+    bool ok = run_scene(win, fd, left, top, width, height, desktop_w, desktop_h);
     ANativeWindow_release(win);
     return ok ? JNI_TRUE : JNI_FALSE;
 }

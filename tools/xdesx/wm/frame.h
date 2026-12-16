@@ -1,0 +1,285 @@
+/* A narrow root sibling leaves the client pixmap, XID and input coordinates
+ * untouched. The other three siblings are input-only resize targets, so they
+ * consume neither graphics buffers nor additional SurfaceControl layers. */
+#include <X11/extensions/shape.h>
+#include <X11/cursorfont.h>
+#ifdef __ANDROID__
+#include <cairo-xlib.h>
+#include <pango/pangocairo.h>
+#include "../xfwm/titlebar-rule.h"
+#endif
+
+static int panel_scale=100;
+static bool dark, has_shape;
+static Cursor resize_cursor[4];
+
+static unsigned long cardinal(Window w, Atom name, unsigned long fallback) {
+    unsigned long n;
+    unsigned long *v=get(w,name,XA_CARDINAL,&n);
+    unsigned long result=n==1 ? v[0] : fallback;
+    if (v) XFree(v);
+    return result;
+}
+
+static void read_style(void) {
+    unsigned long scale=cardinal(root,A(_XDESX_PANEL_SCALE),100);
+    panel_scale=scale>=50 && scale<=400 ? (int)scale : 100;
+    dark=cardinal(root,A(_XDESX_PREFER_DARK),0)!=0;
+}
+
+static bool title_enabled(Client *c, const char *klass) {
+    if (!klass || !*klass || c->role!=APP || c->no_input) return false;
+    unsigned long n;
+    Atom *types=get(c->key.xid,A(_NET_WM_WINDOW_TYPE),XA_ATOM,&n);
+    Atom type=n ? types[0] : None;
+    if (types) XFree(types);
+    c->dialog=type==A(_NET_WM_WINDOW_TYPE_DIALOG) || c->parent.xid;
+    if (type && type!=A(_NET_WM_WINDOW_TYPE_NORMAL) &&
+            type!=A(_NET_WM_WINDOW_TYPE_DIALOG) && type!=A(_NET_WM_WINDOW_TYPE_UTILITY)) return false;
+    unsigned long rule=cardinal(c->key.xid,A(_XDESX_TITLEBAR_RULE),2);
+#ifdef __ANDROID__
+    if (rule==2 && !c->dialog) {
+        char *path=desktopTitlebarPath(klass);
+        if (path && g_file_test(path,G_FILE_TEST_IS_REGULAR)) rule=1;
+        g_free(path);
+    }
+#endif
+    if (rule==1 && !c->dialog) return true;
+    if (c->csd) return false;
+    Atom motif=A(_MOTIF_WM_HINTS);
+    unsigned long *h=get(c->key.xid,motif,motif,&n);
+    /* All, or an explicit title. A decorations mask of zero is common for
+     * Chromium, GTK header bars and intrinsically frameless utilities. */
+    bool title=n<3 || !(h[0]&2) || (h[2]&(1|8));
+    if (h) XFree(h);
+    return title;
+}
+
+static void read_frame(Client *c, bool restore) {
+    XClassHint hint={0};
+    XGetClassHint(display,c->key.xid,&hint);
+    c->settings=hint.res_class && !strcmp(hint.res_class,"XdesxSettings");
+    c->title=title_enabled(c,hint.res_class) ? (32*panel_scale+50)/100 : 0;
+#ifdef __ANDROID__
+    /* Reuse the panel's per-class, per-output saved outer rectangle. */
+    if (restore && c->role==APP && !c->parent.xid && !c->dialog && !c->skip_switch &&
+            hint.res_class && *hint.res_class) {
+        char *state=NULL;
+        if (g_file_get_contents("run/panel-state",&state,NULL,NULL)) {
+            gchar **lines=g_strsplit(state,"\n",6);
+            int remember=0;
+            if (g_strv_length(lines)>=5 && sscanf(lines[3],"%*d %*d %*d %*d %d",&remember)==1 &&
+                    remember && *lines[4] && strspn(lines[4],"0123456789abcdef-")==strlen(lines[4])) {
+                char *key=g_compute_checksum_for_string(G_CHECKSUM_SHA256,hint.res_class,-1);
+                char *path=g_build_filename("config","layout",lines[4],key,NULL);
+                char *record=NULL;
+                Rect saved;
+                int maximized;
+                if (g_file_get_contents(path,&record,NULL,NULL) &&
+                        sscanf(record,"%d %d %d %d %d",&saved.x,&saved.y,&saved.w,&saved.h,&maximized)==5 &&
+                        saved.w>0 && saved.h>c->title && saved.w<=65535 && saved.h<=65535 &&
+                        saved.y>=-65535 && saved.y<=65535 && saved.x>=-65535 && saved.x<=65535) {
+                    saved.y+=c->title;
+                    saved.h-=c->title;
+                    XSizeHints hints=size_hints(c->key.xid);
+                    constrain_size(&saved,&hints,false);
+                    c->normal=saved;
+                    if (maximized) c->layout|=MAX_H|MAX_V;
+                }
+                g_free(record);
+                g_free(path);
+                g_free(key);
+            }
+            g_strfreev(lines);
+            g_free(state);
+        }
+    }
+#else
+    (void)restore;
+#endif
+    if (hint.res_name) XFree(hint.res_name);
+    if (hint.res_class) XFree(hint.res_class);
+}
+
+static void frame_extents(Window w) {
+    Client temporary={.key={.xid=w},.role=APP};
+    Client *c=find(&desk,w);
+    if (!c) {
+        c=&temporary;
+        read_shadow(c);
+        read_frame(c,false);
+    }
+    const unsigned long extents[4]={0,0,title_height(&desk,c),0};
+    put(w,A(_NET_FRAME_EXTENTS),XA_CARDINAL,extents,4);
+}
+
+static void destroy_frame(Client *c) {
+    for (int i=0;i<4;i++) {
+        if (c->frame[i]) XDestroyWindow(display,c->frame[i]);
+        c->frame[i]=None;
+    }
+    c->frame_mapped=false;
+    c->frame_width=c->frame_height=0;
+}
+
+enum DecorationAction { CLOSE_BUTTON, MAX_BUTTON, MIN_BUTTON, FULL_BUTTON, NO_BUTTON };
+static int button_count(Client *c) {
+    int count=c->dialog ? 1 : c->settings ? 3 : 4;
+    int room=c->frame_width/c->title;
+    return room<count ? room : count;
+}
+
+static char *window_title(Window w) {
+    Atom type;
+    int format;
+    unsigned long count,after;
+    unsigned char *data=NULL;
+    if (XGetWindowProperty(display,w,A(_NET_WM_NAME),0,512,False,A(UTF8_STRING),
+            &type,&format,&count,&after,&data)==Success && format==8 && count)
+        return (char *)data;
+    if (data) XFree(data);
+    char *fallback=NULL;
+    XFetchName(display,w,&fallback);
+    return fallback;
+}
+
+static void paint_frame(Client *c) {
+    if (!c || !c->frame_mapped || !c->title) return;
+    int w=c->frame_width,h=c->title,n=button_count(c);
+    int space=w-n*h;
+    char *text=window_title(c->key.xid);
+    int screen=DefaultScreen(display);
+    Pixmap pm=XCreatePixmap(display,root,w,h,DefaultDepth(display,screen));
+    GC gc=XCreateGC(display,pm,0,NULL);
+    unsigned long bg=dark?0x25262a:0xf7f7f8, fg=dark?0xeeeff2:0x19191b;
+    if (desk.active!=c) fg=dark?0xa9abb0:0x68696e;
+    XSetForeground(display,gc,bg);
+    XFillRectangle(display,pm,gc,0,0,w,h);
+    XSetForeground(display,gc,dark?0x46474c:0xc5c5c7);
+    XDrawLine(display,pm,gc,0,h-1,w,h-1);
+    XSetForeground(display,gc,fg);
+    if (text && space>h) {
+#ifdef __ANDROID__
+        cairo_surface_t *surface=cairo_xlib_surface_create(display,pm,DefaultVisual(display,screen),w,h);
+        cairo_t *cr=cairo_create(surface);
+        cairo_set_source_rgb(cr,((fg>>16)&255)/255.,((fg>>8)&255)/255.,(fg&255)/255.);
+        PangoLayout *layout=pango_cairo_create_layout(cr);
+        PangoFontDescription *font=pango_font_description_from_string("Sans Medium");
+        pango_font_description_set_absolute_size(font,h*.41*PANGO_SCALE);
+        pango_layout_set_font_description(layout,font);
+        pango_layout_set_single_paragraph_mode(layout,TRUE);
+        pango_layout_set_ellipsize(layout,PANGO_ELLIPSIZE_END);
+        pango_layout_set_width(layout,(space-h/2)*PANGO_SCALE);
+        char *safe=g_utf8_make_valid(text,-1);
+        pango_layout_set_text(layout,safe,-1);
+        int height;
+        pango_layout_get_pixel_size(layout,NULL,&height);
+        cairo_move_to(cr,h*.35,(h-height)*.5);
+        pango_cairo_show_layout(cr,layout);
+        g_free(safe);
+        pango_font_description_free(font);
+        g_object_unref(layout);
+        cairo_destroy(cr);
+        cairo_surface_destroy(surface);
+#else
+        int limit=(space-h/2)/8;
+        XDrawString(display,pm,gc,h/3,h/2+4,text,(int)strnlen(text,limit));
+#endif
+    }
+    if (text) XFree(text);
+    XSetLineAttributes(display,gc,(unsigned)(h+15)/24,LineSolid,CapRound,JoinRound);
+    for (int i=0;i<n;++i) {
+        int x=w-i*h-h/2,y=h/2,t=h/6;
+        if (i==CLOSE_BUTTON) {
+            XDrawLine(display,pm,gc,x-t,y-t,x+t,y+t);
+            XDrawLine(display,pm,gc,x+t,y-t,x-t,y+t);
+        } else if (i==MAX_BUTTON) {
+            if (c->layout) {
+                XDrawRectangle(display,pm,gc,x-t,y-t+3,2*t-3,2*t-3);
+                XDrawLine(display,pm,gc,x-t+3,y-t,x+t,y-t);
+                XDrawLine(display,pm,gc,x+t,y-t,x+t,y+t-3);
+            } else XDrawRectangle(display,pm,gc,x-t,y-t,2*t,2*t);
+        } else if (i==MIN_BUTTON) XDrawLine(display,pm,gc,x-t,y,x+t,y);
+        else {
+            XDrawLine(display,pm,gc,x-t,y+t,x+t,y-t);
+            for (int s=-1;s<=1;s+=2) {
+                XDrawLine(display,pm,gc,x+s*t,y-s*t,x+s*t,y);
+                XDrawLine(display,pm,gc,x+s*t,y-s*t,x,y-s*t);
+            }
+        }
+    }
+    XCopyArea(display,pm,c->frame[0],gc,0,0,w,h,0,0);
+    XFreeGC(display,gc);
+    XFreePixmap(display,pm);
+}
+
+/* Crop the title alone without modifying the client's bounding or input shape. */
+static void round_title(Client *c) {
+    if (!has_shape) return;
+    int radius=c->layout ? 0 : c->title*3/8;
+    if (radius>c->frame_width/2) radius=c->frame_width/2;
+    XRectangle lines[49];
+    for (int y=0;y<radius;y++) {
+        int dx=radius,dy=radius-y-1;
+        while (dx>0 && dx*dx+dy*dy>=radius*radius) --dx;
+        int inset=radius-dx-1;
+        lines[y]=(XRectangle){inset,y,c->frame_width-2*inset,1};
+    }
+    lines[radius]=(XRectangle){0,radius,c->frame_width,c->title-radius};
+    XShapeCombineRectangles(display,c->frame[0],ShapeBounding,0,0,lines,radius+1,ShapeSet,YSorted);
+}
+
+static void stack_frame(Client *c) {
+    if (!c->frame_mapped) return;
+    XWindowChanges v={.sibling=c->key.xid,.stack_mode=Above};
+    for (int i=0;i<4;i++) {
+        XConfigureWindow(display,c->frame[i],CWSibling|CWStackMode,&v);
+        v.sibling=c->frame[i];
+    }
+}
+
+static void sync_frame(Client *c, Rect r) {
+    int h=title_height(&desk,c);
+    if (!c->title) { destroy_frame(c); return; }
+    if (c->iconic || !h) {
+        if (c->frame_mapped) for (int i=0;i<4;i++) XUnmapWindow(display,c->frame[i]);
+        c->frame_mapped=false;
+        return;
+    }
+    int g=(h+5)/6;
+    Rect strips[]={{r.x,r.y-h,r.w,h},{r.x-g,r.y-h,g,r.h+h},
+                  {r.x+r.w,r.y-h,g,r.h+h},{r.x-g,r.y+r.h,r.w+2*g,g}};
+    bool resized=c->frame_width!=r.w || c->frame_height!=h;
+    c->frame_width=r.w;
+    c->frame_height=h;
+    for (int i=0;i<4;i++) {
+        Rect t=strips[i];
+        if (!c->frame[i]) {
+            XSetWindowAttributes a={.override_redirect=True,.event_mask=ButtonPressMask|ButtonReleaseMask,
+                                    .cursor=resize_cursor[i]};
+            if (!i) a.event_mask|=ExposureMask;
+            c->frame[i]=XCreateWindow(display,root,t.x,t.y,t.w,t.h,0,CopyFromParent,
+                i ? InputOnly : InputOutput,CopyFromParent,CWOverrideRedirect|CWEventMask|CWCursor,&a);
+            if (!i) put(c->frame[i],A(_XDESX_FRAME_FOR),XA_WINDOW,&c->key.xid,1);
+        } else XMoveResizeWindow(display,c->frame[i],t.x,t.y,t.w,t.h);
+        if (!c->frame_mapped) XMapWindow(display,c->frame[i]);
+    }
+    bool mapped=!c->frame_mapped;
+    c->frame_mapped=true;
+    if (mapped) stack_frame(c);
+    if (mapped || resized) {
+        round_title(c);
+        paint_frame(c);
+    }
+}
+
+static Client *frame_owner(Window w, int *part) {
+    if (!w) return NULL;
+    EACH(c) if (c->frame_mapped) {
+        for (int i=0;i<4;i++) if (c->frame[i]==w) {
+            if (part) *part=i;
+            return c;
+        }
+    }
+    return NULL;
+}

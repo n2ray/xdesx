@@ -45,7 +45,8 @@ struct Layers {
 #ifdef LIVE_OUTPUT
     Atom status;
     LiveOutput *live;
-    bool changed;
+    bool changed, requested, layout_changed;
+    uint64_t blocked_bytes;
     unsigned retries;
     int64_t retry_at;
 #endif
@@ -65,6 +66,9 @@ static void invalidate(Layers *s, int x, int y, int width, int height) {
 }
 
 static void footprint(Layers *s, const Layer *p) {
+#ifdef LIVE_OUTPUT
+    s->layout_changed = true;
+#endif
     invalidate(s,p->x,p->y,p->width,p->height);
 }
 
@@ -252,11 +256,15 @@ static void fallback(Layers *s, bool failed) {
     if (s->live) live_close(s->live);
     s->live = NULL;
     s->retry_at = 0;
+    s->retries = 0;
+    s->blocked_bytes = 0;
+    s->requested = failed;
     status(s,failed ? OUTPUT_FALLBACK : OUTPUT_RENDER);
 }
 
 static void connect_output(Layers *s) {
     s->retry_at = 0;
+    s->blocked_bytes = 0;
     s->live = live_open(s->d);
     if (!s->live) { fallback(s,true); return; }
     s->changed = true;
@@ -277,26 +285,64 @@ static bool visible(const Layers *s, const Layer *p) {
     return true;
 }
 
-static bool export_stack(Layers *s) {
-    LiveSource items[LIVE_MAX];
+/* The preflight avoids opening an Android lease when it is already clear
+ * that the complete stack cannot fit. Allocation also checks row padding. */
+static int stack_sources(const Layers *s, LiveSource *items, uint64_t *bytes) {
     int n = 0;
+    *bytes = 0;
     for (Layer *p=s->bottom; p; p=p->next) {
         if (!visible(s,p)) continue;
-        if (n==LIVE_MAX) return false; /* never place the overflow underneath */
-        items[n++] = (LiveSource){p->generation,p->version,p->picture,p->shape,
-                                 p->border,p->x,p->y,p->width,p->height};
+        *bytes += (uint64_t)p->width * p->height * 4 * LIVE_SLOTS;
+        if (n==LIVE_MAX || *bytes>LIVE_BYTES || p->width>LIVE_LIMIT || p->height>LIVE_LIMIT)
+            return -1; /* never place the overflow underneath */
+        if (items) items[n] = (LiveSource){p->generation,p->version,p->picture,p->shape,
+                                          p->border,p->x,p->y,p->width,p->height};
+        ++n;
     }
-    return live_send(s->live,s->width,s->height,items,n);
+    return n;
+}
+
+/* A byte ceiling of UINT64_MAX means the stack simply exceeded a hard
+ * limit. Under memory pressure wait for a smaller stack or a new output.
+ * Neither damage nor a failed handshake wakes an idle fallback desktop. */
+static void trim_output(Layers *s, uint64_t ceiling) {
+    fallback(s,true);
+    s->blocked_bytes = ceiling ? ceiling : 1;
+    s->layout_changed = false;
+}
+
+static void output_ready(Layers *s, int delay) {
+    if (!s->requested || s->live) return;
+    uint64_t bytes;
+    if (stack_sources(s,NULL,&bytes)<0) {
+        trim_output(s,UINT64_MAX);
+        return;
+    }
+    s->blocked_bytes = 0;
+    s->retries = 1; /* the old lease may still be waiting on its last fence */
+    if (delay) s->retry_at = now_ms()+delay;
+    else connect_output(s);
 }
 
 static void service_output(Layers *s) {
-    if (s->retry_at && now_ms()>=s->retry_at) connect_output(s);
+    if (s->blocked_bytes && s->layout_changed) {
+        uint64_t bytes;
+        bool fits = stack_sources(s,NULL,&bytes)>=0 && bytes<s->blocked_bytes;
+        s->retry_at = fits ? now_ms()+300 : 0;
+        if (fits) s->retries = 1;
+    }
+    s->layout_changed = false;
+    if (s->retry_at && now_ms()>=s->retry_at) {
+        uint64_t bytes;
+        if (stack_sources(s,NULL,&bytes)<0) trim_output(s,UINT64_MAX);
+        else connect_output(s);
+    }
     if (!s->live) return;
     if (s->pending) s->changed = true;
     enum LiveState state = live_poll(s->live);
     if (state==LIVE_FAILED) {
-        /* On a cold start the desktop can precede its Surface. Retry only
-         * during startup, never loop on an unsupported or lost output. */
+        /* Bound handshake races. After a successful handoff only a new
+         * Surface/layout notification or the user may request a new lease. */
         if (!s->independent && s->retries) {
             live_close(s->live);
             s->live = NULL;
@@ -313,7 +359,14 @@ static void service_output(Layers *s) {
     }
     if (s->changed) {
         s->changed = false;
-        if (!export_stack(s)) fallback(s,true);
+        LiveSource items[LIVE_MAX];
+        uint64_t bytes;
+        int n = stack_sources(s,items,&bytes);
+        if (n<0) trim_output(s,UINT64_MAX);
+        else if (!live_send(s->live,s->width,s->height,items,n)) {
+            if (live_limited(s->live)) trim_output(s,bytes);
+            else fallback(s,true);
+        }
     }
 }
 #endif
@@ -354,8 +407,20 @@ Layers *layers_event(Layers *s, XEvent *e) {
 #ifdef LIVE_OUTPUT
     if (e->type==ClientMessage && e->xclient.window==s->root &&
         e->xclient.message_type==s->status && e->xclient.format==32) {
-        if (e->xclient.data.l[0]==0) fallback(s,false);
-        else if (e->xclient.data.l[0]==1 && !s->live) connect_output(s);
+        long action = e->xclient.data.l[0];
+        if (action==0) fallback(s,false);
+        else if (action==1) {
+            s->requested = true;
+            output_ready(s,0);
+        } else if (action==2) {
+            /* A notification may be queued alongside the previous EOF. */
+            if (s->live && live_poll(s->live)==LIVE_FAILED) fallback(s,true);
+            output_ready(s,0);
+        } else if (action==3 && s->requested) {
+            uint64_t bytes;
+            int n = stack_sources(s,NULL,&bytes);
+            trim_output(s,n<0 ? UINT64_MAX : bytes);
+        }
         return s;
     }
 #endif
@@ -428,10 +493,14 @@ Layers *layers_event(Layers *s, XEvent *e) {
     case ConfigureNotify: {
         XConfigureEvent *q = &e->xconfigure;
         if (q->window == s->root) {
+            if (s->width == q->width && s->height == q->height) break;
 #ifdef LIVE_OUTPUT
             if (s->live) fallback(s,true);
 #endif
             resize(s,q->width,q->height);
+#ifdef LIVE_OUTPUT
+            output_ready(s,350);
+#endif
             break;
         }
         Layer *p = lookup(s,q->window);
@@ -450,6 +519,9 @@ Layers *layers_event(Layers *s, XEvent *e) {
     }
     case CirculateNotify:
         s->reorder = true;
+#ifdef LIVE_OUTPUT
+        s->layout_changed = true;
+#endif
         invalidate(s,0,0,s->width,s->height);
         break;
     case PropertyNotify:
@@ -528,6 +600,7 @@ Layers *layers_start(Display *display, Window owner) {
     if (XGetSelectionOwner(display,selection)!=owner) return NULL;
 #ifdef LIVE_OUTPUT
     s->status = XInternAtom(display,"_XDESX_LIVE_STATE",False);
+    s->requested = true;
     s->retries = 2;
     s->retry_at = now_ms()+700;
     status(s,OUTPUT_CONNECTING);

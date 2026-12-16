@@ -1,5 +1,6 @@
 package com.termux.x11;
 
+import android.graphics.Point;
 import android.graphics.Rect;
 import android.net.LocalSocket;
 import android.os.Handler;
@@ -15,14 +16,38 @@ import java.io.IOException;
 /** The one-shot diagnostic and the live scene share an exclusive output lease. */
 final class SurfaceProbe {
     private final Handler main = new Handler(Looper.getMainLooper());
-    private ParcelFileDescriptor active;
+    private ParcelFileDescriptor active, waiting;
     private boolean cancelled;
+
+    // Available from the phone even when the previous desktop Surface no
+    // longer exists. Enqueue only. The X server checks the current WM owner.
+    static boolean useXRender() {
+        ICmdEntryInterface server = MainActivity.verifiedServer;
+        if (server == null) return false;
+        try {
+            server.windowCommand(0, XWindows.USE_XRENDER);
+            return true;
+        } catch (android.os.RemoteException | RuntimeException e) {
+            Log.w("XDesX", "Cannot request XRender", e);
+            return false;
+        }
+    }
 
     // Called after the menu service checked the peer UID and desktop generation.
     synchronized void start(LocalSocket peer, boolean scene) throws IOException {
-        if (active != null) return;
         if (scene) peer.setSoTimeout(0); // A static desktop may be idle indefinitely.
-        active = ParcelFileDescriptor.dup(peer.getFileDescriptor());
+        if (active != null) {
+            // A replacement output may become usable before the old worker
+            // finishes retiring its last transaction. Keep at most one peer.
+            if (scene && cancelled && waiting == null)
+                waiting = ParcelFileDescriptor.dup(peer.getFileDescriptor());
+            return;
+        }
+        begin(ParcelFileDescriptor.dup(peer.getFileDescriptor()), scene);
+    }
+
+    private void begin(ParcelFileDescriptor peer, boolean scene) {
+        active = peer;
         cancelled = false;
         if (!main.post(() -> bind(scene))) finish();
     }
@@ -41,13 +66,14 @@ final class SurfaceProbe {
             return;
         }
         Rect viewport = scene ? view.liveViewport() : null;
+        Point desktop = scene ? view.screenSize() : null;
         int fd = active.getFd();
         new Thread(() -> {
             try {
                 System.loadLibrary("xdesx_android_frame");
                 if (scene) {
                     boolean done = live(output, fd, viewport.left, viewport.top,
-                            viewport.width(), viewport.height());
+                            viewport.width(), viewport.height(), desktop.x, desktop.y);
                     Log.i("XDesX", "Window layers " + (done ? "closed" : "disconnected"));
                     return;
                 }
@@ -69,6 +95,10 @@ final class SurfaceProbe {
     // down a later connection that happens to reuse the same descriptor.
     synchronized void cancel() {
         cancelled = true;
+        if (waiting != null) {
+            try { waiting.close(); } catch (IOException ignored) { }
+            waiting = null;
+        }
         if (active == null) return;
         try { Os.shutdown(active.getFileDescriptor(), OsConstants.SHUT_RDWR); }
         catch (ErrnoException ignored) { }
@@ -77,8 +107,14 @@ final class SurfaceProbe {
     private synchronized void finish() {
         try { active.close(); } catch (IOException ignored) { }
         active = null;
+        if (waiting != null) {
+            ParcelFileDescriptor next = waiting;
+            waiting = null;
+            begin(next, true);
+        }
     }
 
-    private static native boolean live(Surface output, int fd, int x, int y, int width, int height);
+    private static native boolean live(Surface output, int fd, int x, int y, int width, int height,
+                                       int desktopWidth, int desktopHeight);
     private static native boolean present(Surface output, int fd);
 }

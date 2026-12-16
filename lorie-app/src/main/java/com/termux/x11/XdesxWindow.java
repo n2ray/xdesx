@@ -12,19 +12,28 @@ import android.util.Log;
 import com.termux.x11.screenshare.ScreenShareActivity;
 import java.io.*;
 import java.time.Duration;
-import java.util.concurrent.atomic.AtomicReference;
 
 /** A window owns one virtual display. Both ends sleep while there is no damage or input. */
 final class XdesxWindow {
-    private static final AtomicReference<XdesxWindow> focused = new AtomicReference<>();
+    private static final WindowInputState.Editors<XdesxWindow> focused = new WindowInputState.Editors<>();
+    private final WindowInputState input = new WindowInputState();
     static XdesxWindow focused() { return focused.get(); }
     private volatile boolean xGrab;
-    boolean ownsAndroidEditor() { return !mac() && !nativeFullscreen && !minimized && !stopped && !xGrab; }
-    private void editorFocus(boolean active) {
-        boolean changed=active ? focused.getAndSet(this)!=this : focused.compareAndSet(this,null);
+    boolean ownsAndroidEditor() { return focused.get()==this && !mac() && !nativeFullscreen && !minimized && !stopped && !xGrab; }
+    private boolean editorFocus(int high,int low) {
+        boolean changed;
+        if (high!=0) {
+            if (stopped || !focused.acquire(this,high,low)) return false;
+            changed=true;
+        } else {
+            changed=focused.release(this);
+            input.clear(); // The injector releases the old target on blur.
+            if (mac() && display>=0) ScreenShareActivity.releaseInput(display);
+        }
         boolean grabbed=xGrab;
         xGrab=false;
         if (changed || grabbed) syncHost();
+        return true;
     }
     private void syncHost() {
         XdesxApp app=(XdesxApp)context.getApplicationContext();
@@ -48,12 +57,16 @@ final class XdesxWindow {
     private int task=-1, densityTarget=-1;
     private volatile boolean hdmiFirst;
     boolean awaitingHdmi() { return hdmiFirst; }
-    private boolean awaitingMap;
+    private int returnWidth,returnHeight;
     private synchronized void showReturnWindow() {
-        if (!awaitingMap || stopped) return;
+        if (stopped || control==null) return;
+        if (returnWidth!=0) {
+            try { resize(returnWidth,returnHeight); }
+            catch (Exception e) { Log.w("Xdesx","return window size",e); }
+            returnWidth=returnHeight=0;
+        }
         try {
-            sendAspect(-1,0); // Reveal the previously unmapped X window.
-            awaitingMap=false;
+            sendAspect(-1,0); // Map an HDMI-first task or reactivate an existing proxy.
         } catch (Exception e) { Log.w("Xdesx","show return window",e); stop(); }
     }
     void cancelInitialFullscreen() {
@@ -94,6 +107,7 @@ final class XdesxWindow {
         boolean syncSize=!hdmiFirst && reader!=null;
         boolean didMove=false;
         try {
+            if (enter && minimized) setMinimized(false);
             if (enter && !mac()) {
                 densityTarget=external;
                 HdmiScale.enter(context,injector,external,fullscreenDpi()); // a no-op on the phone desktop's virtual display
@@ -106,6 +120,7 @@ final class XdesxWindow {
             if(launch) started();
             task=moved;
             nativeFullscreen=enter;
+            if (enter) synchronized (injector) { input.clear(); }
             syncHost();
             didMove=true;
             if (!enter) showReturnWindow();
@@ -142,7 +157,6 @@ final class XdesxWindow {
     XdesxWindow(android.content.Context context,ICmdEntryInterface s,IInjector i,String k,String c,Runnable fs,Runnable f) {
         this.context=context; server=s; injector=i; key=k;
         hdmiFirst=c.startsWith("hdmi:");
-        awaitingMap=hdmiFirst;
         if (hdmiFirst) c=c.substring(5);
         int marker=c.indexOf('#');
         component=marker<0?c:c.substring(0,marker);
@@ -181,6 +195,13 @@ final class XdesxWindow {
         ParcelFileDescriptor fd=control;
         if (fd!=null) try { Os.shutdown(fd.getFileDescriptor(),OsConstants.SHUT_RDWR); } catch(Exception ignored) {}
     }
+    private void sendKey(int op,int packet,int symbol) throws RemoteException {
+        int scan=packet & 0xffff;
+        if (mac() && ScreenShareActivity.sendKeysym(display,scan,symbol,op==4)) return;
+        int source=op==4 ? DesktopInput.keyboardForScan(scan) : -1;
+        injector.xdesxWindowInput(display,reader.getWidth(),reader.getHeight(),op,packet,source);
+    }
+
     private void run() {
         try (ParcelFileDescriptor fd=server.xdesxSocket(key);
              DataInputStream in=new DataInputStream(new ParcelFileDescriptor.AutoCloseInputStream(fd))) {
@@ -194,34 +215,28 @@ final class XdesxWindow {
                 if (display<0) continue;
                 synchronized (injector) {
                     if (op==9) {
-                        editorFocus(x!=0);
-                        if (mac() && x==0) ScreenShareActivity.releaseInput(display);
-                        injector.xdesxWindowFocus(display,x!=0);
+                        if (editorFocus(x,y)) injector.xdesxWindowFocus(display,x!=0);
                         continue;
                     }
                     if (op==11) {
                         xGrab=x!=0;
-                        if (focused.get()==this) syncHost();
+                        if (focused.get()==this) {
+                            if (xGrab && !nativeFullscreen && !minimized)
+                                input.releaseKeys((packet,symbol) -> sendKey(5,packet,symbol));
+                            syncHost();
+                        }
                         continue;
                     }
-                    if (nativeFullscreen) continue;
+                    if (nativeFullscreen || minimized || stopped) continue;
                     if (op==4 || op==5) {
-                        int scan=x & 0xffff;
-                        if (!mac() || !ScreenShareActivity.sendKeysym(display,scan,y,op==4)) {
-                            int source=op==4 ? DesktopInput.keyboardForScan(scan) : -1;
-                            injector.xdesxWindowInput(display,reader.getWidth(),reader.getHeight(),op,x,source);
-                        }
+                        if (!xGrab && focused.get()==this && input.key(x,y,op==4)) sendKey(op,x,y);
                     } else if (op==12 || op==13) {
                         if (!mac() || !ScreenShareActivity.windowPointer(display,op,x,y))
                             injector.xdesxWindowInput(display,reader.getWidth(),reader.getHeight(),op,x,y);
                     } else if (op==6 || (op>=17 && op<=23) || (op>=33 && op<=39)) {
-                        // Keep the X editor selected for phone input. Android receives ACTION_DOWN
-                        // on the target display and handles pointer focus itself. The Mac viewer
-                        // consumes the click here, so it still needs explicit display focus.
-                        if (op==17) {
-                            editorFocus(true);
-                            if (mac()) injector.xdesxWindowFocus(display,true);
-                        }
+                        // Only an X focus event may change the editor. A delayed click
+                        // can arrive after another window already took the keyboard.
+                        if (op==17 && mac() && focused.get()==this) injector.xdesxWindowFocus(display,true);
                         if (!mac() || !ScreenShareActivity.windowPointer(display,op,x,y))
                             injector.xdesxWindowInput(display,reader.getWidth(),reader.getHeight(),op,x,y);
                     }
@@ -230,8 +245,8 @@ final class XdesxWindow {
         } catch (EOFException ignored) {
         } catch (Exception e) { Log.e("Xdesx","window "+component,e); }
         finally {
-            editorFocus(false);
             stopped=true; control=null;
+            synchronized (injector) { editorFocus(0,0); }
             restoreDensity();
             if (mac()) { XdesxMacActivity.cursorWindows.remove(key,this); XdesxMacActivity.closeWindow(key); }
             if (display>=0) try { injector.releaseXdesxDisplay(display); } catch(Exception ignored) {}
@@ -247,9 +262,11 @@ final class XdesxWindow {
         injector.setVirtualDisplaySurface(display,value?null:reader.getSurface());
         minimized=value;
         if (value) {
-            editorFocus(false);
-            injector.xdesxWindowFocus(display,false);
-        }
+            synchronized (injector) {
+                editorFocus(0,0);
+                injector.xdesxWindowFocus(display,false);
+            }
+        } else if (focused.get()==this) syncHost();
     }
     // The window's density is in X pixels; render is the % of the screen's pixels that are X pixels.
     private volatile int dpi=160, render=100;
@@ -262,7 +279,7 @@ final class XdesxWindow {
         if (stopped || (dpi==next && this.render==render)) return;
         if (reader==null || display<0) { dpi=next; this.render=render; return; }
         try {
-            if (dpi!=next) injector.resizeVirtualDisplay(display,reader.getWidth(),reader.getHeight(),next,minimized?null:reader.getSurface());
+            if (dpi!=next && !nativeFullscreen) injector.resizeVirtualDisplay(display,reader.getWidth(),reader.getHeight(),next,minimized?null:reader.getSurface());
             if (nativeFullscreen && densityTarget>0) HdmiScale.enter(context,injector,densityTarget,fullscreenDpi(next,render));
             dpi=next;
             this.render=render;
@@ -270,7 +287,11 @@ final class XdesxWindow {
         catch (RemoteException e) { Log.w("Xdesx","window density",e); }
     }
     private synchronized void resize(int w,int h) throws Exception {
-        if (w<=0 || h<=0 || (long)w*h>16777216) throw new IOException("invalid window dimensions");
+        if (w<=0 || h<=0 || w>32767 || h>32767 || (long)w*h>16777216) throw new IOException("invalid window dimensions");
+        // A work-area change may move/resize the background proxy while the
+        // task itself occupies a different display. Only the last size matters.
+        if (nativeFullscreen) { returnWidth=w; returnHeight=h; return; }
+        if (reader!=null && reader.getWidth()==w && reader.getHeight()==h) return;
         ImageReader next=ImageReader.newInstance(w,h,PixelFormat.RGBA_8888,5,HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE);
         try {
             if (display<0) {
@@ -445,7 +466,11 @@ final class XdesxWindow {
             try {
                 if (nativeFullscreen || minimized) { image.close(); return; }
                 try (HardwareBuffer buffer=image.getHardwareBuffer(); SyncFence fence=image.getFence()) {
-                    if (fence.isValid() && !fence.await(Duration.ofSeconds(1))) { image.close(); stop(); return; }
+                    boolean ready=!fence.isValid() || fence.await(Duration.ofSeconds(1));
+                    // A fence from a retired reader must not close a replacement
+                    // window or repaint the proxy after a fullscreen switch.
+                    if (stopped || src!=reader || nativeFullscreen || minimized) { image.close(); return; }
+                    if (!ready) { image.close(); stop(); return; }
                     send(src,buffer);
                     sent=image; // closed after the next frame's ack
                     sentFrames++;

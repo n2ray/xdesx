@@ -11,16 +11,22 @@ typedef struct { int x, y, w, h; } Rect;
 typedef struct { int left, right, top, bottom; } Insets;
 typedef struct { uint64_t session, serial; unsigned long xid; } WindowKey;
 enum Role { APP, DOCK, BACKGROUND };
-enum Layout { MAX_H = 1, MAX_V = 2, FULL = 4 };
+enum Layout { MAX_H = 1, MAX_V = 2, FULL = 4, TILE_LEFT = 8, TILE_RIGHT = 16, TILED = TILE_LEFT | TILE_RIGHT };
 
 typedef struct Client {
     struct Client *next;                 /* initial mapping order, not Z order */
     WindowKey key, parent;
     Rect normal;                         /* client geometry before max/full */
+    Rect preferred;                      /* normal geometry before an output shrank */
     Insets shadow;
     enum Role role;
     unsigned layout, pending_unmaps;
     bool iconic, no_input, direct_input, take_focus, can_delete;
+    bool modal, skip_switch, dialog, settings, native_full, csd;
+    int title;                           /* title height, retained in fullscreen */
+    unsigned long frame[4];              /* title, left/right/bottom input strips */
+    int frame_width, frame_height;
+    bool frame_mapped;
     uint64_t last_focus;
 } Client;
 
@@ -87,18 +93,68 @@ static inline void set_active(Desktop *d, Client *c) {
     if (c) c->last_focus = ++d->focus_clock;
 }
 
+/* Transient hints can form a cycle or outlive the original owner. Only a
+ * mapped, focusable modal child can displace an activation request. */
+static inline Client *modal_target(const Desktop *d, Client *c) {
+    for (size_t depth=0; c && depth<d->count; ++depth) {
+        Client *best = NULL;
+        for (Client *p=d->first; p; p=p->next) {
+            if (!p->modal || !focusable(p) || p->parent.xid!=c->key.xid ||
+                p->parent.serial!=c->key.serial || p->parent.session!=c->key.session) continue;
+            if (!best || p->last_focus>=best->last_focus) best=p;
+        }
+        if (!best) break;
+        c=best;
+    }
+    return c;
+}
+
+static inline bool switchable(const Desktop *d, Client *c) {
+    return c->role==APP && !c->no_input && !c->skip_switch && modal_target(d,c)==c;
+}
+
+/* Stable order during the entire gesture, independent of raises and of the
+ * last-focus counters. Reversing the direction retraces the same path. */
+static inline Client *cycle_client(const Desktop *d, Client *current, bool reverse) {
+    bool passed = !current;
+    Client *first=NULL, *last=NULL, *previous=NULL;
+    for (Client *c=d->first; c; c=c->next) {
+        if (c==current) { passed=true; previous=last; continue; }
+        if (!switchable(d,c)) continue;
+        if (!first) first=c;
+        if (passed && !reverse) return c;
+        last=c;
+    }
+    return reverse ? (previous ? previous : last) : first;
+}
+
+static inline int title_height(const Desktop *d, const Client *c) {
+    return (c->layout & FULL) || d->work.h <= c->title ? 0 : c->title;
+}
+
 static inline Rect geometry(const Desktop *d, const Client *c) {
     Rect r = c->normal;
     const Insets s = c->shadow;
     if (c->layout & FULL)
         return (Rect){-s.left, -s.top, d->screen.w+s.left+s.right, d->screen.h+s.top+s.bottom};
+    int title = title_height(d,c);
+    if ((c->layout & TILED) && d->work.w>1) {
+        int split=d->work.w/2;
+        r=d->work;
+        if (c->layout & TILE_RIGHT) { r.x+=split; r.w-=split; }
+        else r.w=split;
+        r.y+=title;
+        r.h-=title;
+        return r;
+    }
     if (c->layout & MAX_H) { r.x = d->work.x; r.w = d->work.w; }
-    if (c->layout & MAX_V) { r.y = d->work.y; r.h = d->work.h; }
+    if (c->layout & MAX_V) { r.y = d->work.y+title; r.h = d->work.h-title; }
     return r;
 }
 
 /* EWMH state requests operate on a set. A duplicated toggle is still one toggle. */
 static inline void change_layout(Client *c, long action, unsigned mask) {
+    if ((mask & (MAX_H|MAX_V)) && (action == 1 || action == 2)) c->layout &= ~TILED;
     if (action == 0) c->layout &= ~mask;
     if (action == 1) c->layout |= mask;
     if (action == 2) c->layout ^= mask;

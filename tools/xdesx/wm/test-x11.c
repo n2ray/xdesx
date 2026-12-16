@@ -226,6 +226,121 @@ static int received(Window w, Atom protocol, Time *time) {
     return 0;
 }
 
+static void modifier(KeySym sym, Bool down) {
+    KeyCode code=XKeysymToKeycode(d,sym);
+    CHECK(code && XTestFakeKeyEvent(d,code,down,0));
+    XFlush(d);
+}
+
+static void chord(KeySym mod, KeySym sym) {
+    modifier(mod,True);
+    key(sym);
+    modifier(mod,False);
+}
+
+static Window title_for(Window child) {
+    Window parent,r,*kids=NULL,found=None;
+    unsigned int n=0;
+    CHECK(XQueryTree(d,root,&r,&parent,&kids,&n));
+    for (unsigned int i=0;i<n;++i)
+        if (value(kids[i],"_XDESX_FRAME_FOR",XA_WINDOW,0)==child) found=kids[i];
+    if (kids) XFree(kids);
+    return found;
+}
+
+static void frame_drag(Window w, int x, int y, int dx, int dy) {
+    CHECK(XTestFakeMotionEvent(d,DefaultScreen(d),x,y,0));
+    CHECK(XTestFakeButtonEvent(d,Button1,True,0));
+    settle(w);
+    CHECK(XTestFakeMotionEvent(d,DefaultScreen(d),x+dx,y+dy,0));
+    CHECK(XTestFakeButtonEvent(d,Button1,False,0));
+    settle(w);
+}
+
+static void decorations(Window previous, int width, int height) {
+    unsigned long scale=125;
+    XChangeProperty(d,root,atom("_XDESX_PANEL_SCALE"),XA_CARDINAL,32,PropModeReplace,
+                    (unsigned char *)&scale,1);
+    Window w=create("framed terminal");
+    XSetClassHint(d,w,&(XClassHint){.res_name="terminal",.res_class="Xfce4-terminal"});
+    XResizeWindow(d,w,817,752);
+    XSizeHints hints={.flags=PResizeInc|PBaseSize,.base_width=17,.base_height=12,
+                      .width_inc=10,.height_inc=20};
+    XSetWMNormalHints(d,w,&hints);
+    XMapWindow(d,w);
+    AWAIT(focused(w));
+    Window title=title_for(w);
+    CHECK(title && mapped(title) && client(-1)==4);
+    int h=12+((height-32-40-12)/20)*20;
+    CHECK(geometry(w,40,72,817,h));
+    CHECK(geometry(title,40,32,817,40));
+    CHECK(value(w,"_NET_FRAME_EXTENTS",XA_CARDINAL,2)==40);
+    XMoveResizeWindow(d,w,120,160,417,232);
+    AWAIT(geometry(w,120,160,417,232) && geometry(title,120,120,417,40));
+    frame_drag(w,170,140,25,30);
+    AWAIT(geometry(w,145,190,417,232) && geometry(title,145,150,417,40));
+    frame_drag(w,564,280,20,0);
+    AWAIT(geometry(w,145,190,437,232));
+    chord(XK_Super_L,XK_Left);
+    AWAIT(geometry(w,0,72,width/2,height-72));
+    chord(XK_Super_L,XK_Right);
+    AWAIT(geometry(w,width/2,72,width-width/2,height-72));
+    request(w,"_XDESX_TILE_WINDOW",1,0,0);
+    AWAIT(geometry(w,0,72,width/2,height-72));
+    request(w,"_XDESX_TILE_WINDOW",0,0,0);
+    AWAIT(geometry(w,145,190,437,232));
+    chord(XK_Super_L,XK_Up);
+    AWAIT(geometry(w,0,72,width,height-72));
+    chord(XK_Super_L,XK_Down);
+    AWAIT(geometry(w,145,190,437,232));
+    for (int round=0;round<20;++round) {
+        request(w,"_NET_WM_STATE",1,atom("_NET_WM_STATE_FULLSCREEN"),0);
+        AWAIT(geometry(w,0,0,width,height) && !mapped(title) &&
+              value(w,"_NET_FRAME_EXTENTS",XA_CARDINAL,2)==0);
+        request(w,"_NET_WM_STATE",0,atom("_NET_WM_STATE_FULLSCREEN"),0);
+        AWAIT(geometry(w,145,190,437,232) && mapped(title));
+    }
+    Atom native=atom("_XDESX_NATIVE_FULLSCREEN");
+    Atom protocols[]={atom("WM_DELETE_WINDOW"),native};
+    XSetWMProtocols(d,w,protocols,2);
+    settle(w);
+    frame_drag(w,442,168,0,0);
+    AWAIT(received(w,native,NULL));
+    frame_drag(w,482,168,0,0);
+    AWAIT(!mapped(w) && !mapped(title) && focused(previous));
+    request(w,"_NET_ACTIVE_WINDOW",2,CurrentTime,0);
+    AWAIT(mapped(w) && mapped(title) && focused(w));
+    modifier(XK_Alt_L,True);
+    key(XK_Tab);
+    AWAIT(focused(previous));
+    key(XK_Escape);
+    AWAIT(focused(w));
+    modifier(XK_Alt_L,False);
+    modifier(XK_Shift_L,True);
+    chord(XK_Alt_L,XK_Tab);
+    modifier(XK_Shift_L,False);
+    AWAIT(active()==client(1));
+    request(w,"_NET_ACTIVE_WINDOW",2,CurrentTime,0);
+    AWAIT(focused(w));
+    chord(XK_Alt_L,XK_F4);
+    AWAIT(received(w,atom("WM_DELETE_WINDOW"),NULL));
+    unsigned long motif[]={2,0,0,0,0};
+    XChangeProperty(d,w,atom("_MOTIF_WM_HINTS"),atom("_MOTIF_WM_HINTS"),32,PropModeReplace,
+                    (unsigned char *)motif,5);
+    settle(w);
+    CHECK(!title_for(w) && value(w,"_NET_FRAME_EXTENTS",XA_CARDINAL,2)==0);
+    unsigned long enabled=1;
+    XChangeProperty(d,w,atom("_XDESX_TITLEBAR_RULE"),XA_CARDINAL,32,PropModeReplace,
+                    (unsigned char *)&enabled,1);
+    settle(w);
+    CHECK(title_for(w) && value(w,"_NET_FRAME_EXTENTS",XA_CARDINAL,2)==40);
+    XDestroyWindow(d,w);
+    XDeleteProperty(d,root,atom("_XDESX_PANEL_SCALE"));
+    request(previous,"_NET_ACTIVE_WINDOW",2,CurrentTime,0);
+    AWAIT(focused(previous) && client(-1)==3);
+    puts("PASS decorations, work-area fit, frame drag/resize, 20 fullscreen round trips, native fullscreen, shortcuts and title rule");
+}
+
 int main(int argc, char **argv) {
     const char *display = getenv("XDESX_WM_TEST_DISPLAY");
     CHECK(argc == 2 && display && getenv("DISPLAY") && !strcmp(display, getenv("DISPLAY")));
@@ -291,6 +406,7 @@ int main(int argc, char **argv) {
     XMapWindow(d, panel);
     AWAIT(mapped(panel) && value(root, "_NET_WORKAREA", XA_CARDINAL, 1) == 32);
     CHECK(focused(first));
+    decorations(first,width,height);
     Window settings = XCreateSimpleWindow(d,root,0,0,600,370,0,0,0);
     XMapWindow(d,settings);
     AWAIT(mapped(settings) && geometry(settings,0,32,600,370));
@@ -365,8 +481,14 @@ int main(int argc, char **argv) {
     AWAIT(focused(first));
     Window dialog = create("transient");
     XSetTransientForHint(d, dialog, second);
+    Atom modal=atom("_NET_WM_STATE_MODAL");
+    XChangeProperty(d,dialog,atom("_NET_WM_STATE"),XA_ATOM,32,PropModeReplace,
+                    (unsigned char *)&modal,1);
     XMapWindow(d, dialog);
     AWAIT(mapped(dialog) && focused(dialog));
+    request(second,"_NET_ACTIVE_WINDOW",2,CurrentTime,0);
+    settle(dialog);
+    CHECK(focused(dialog));
     request(dialog, "_NET_CLOSE_WINDOW", CurrentTime, 2, 0);
     AWAIT(received(dialog, atom("WM_DELETE_WINDOW"), NULL));
     CHECK(mapped(dialog));
@@ -375,7 +497,7 @@ int main(int argc, char **argv) {
     XDestroyWindow(d, second);
     AWAIT(client(-1) == 1 && client(0) == first && focused(first));
     /* A client can vanish while its MapRequest is still being processed. */
-    for (int i = 0; i < 50; i++) {
+    for (int i = 0; i < 100; i++) {
         Window flicker = XCreateSimpleWindow(d, root, 40, 50, 100, 100, 0, 0, 0);
         XMapWindow(d, flicker);
         XDestroyWindow(d, flicker);
@@ -388,7 +510,7 @@ int main(int argc, char **argv) {
     XDestroyWindow(d, first);
     AWAIT(client(-1) == 0 && active() == None);
     CHECK(owner(root) == wm);
-    puts("PASS WM_DELETE_WINDOW, transient focus return, rapid map/destroy and teardown");
+    puts("PASS WM_DELETE_WINDOW, transient focus return, 100 rapid map/destroy cycles and teardown");
     XCloseDisplay(d);
     return 0;
 }

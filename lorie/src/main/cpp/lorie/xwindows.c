@@ -49,6 +49,9 @@
 #define CMD_CLOSE 4
 #define CMD_MAXIMIZE_ON 5
 #define CMD_MAXIMIZE_OFF 6
+#define CMD_OUTPUT_READY 7
+#define CMD_USE_XRENDER 8
+#define CMD_TRIM_LAYERS 9
 
 #define FLAG_FULLSCREEN 1
 #define FLAG_ACTIVE 2
@@ -387,6 +390,22 @@ typedef struct Command { struct Command *next; Window window; int command; } Com
 static void runCommand(Command *c) {
     WindowPtr w;
     UpdateCurrentTimeIf();
+    if (!c->window && c->command >= CMD_OUTPUT_READY && c->command <= CMD_TRIM_LAYERS) {
+        /* A view can outlive a session or reconnect to a different X server.
+         * Only notify the active layers WM, never the compatibility desktop. */
+        WindowPtr root = screenInfo.numScreens ? screenInfo.screens[0]->root : NULL;
+        Atom live = atom("_XDESX_LIVE_STATE"), check = atom("_NET_SUPPORTING_WM_CHECK");
+        if (!root || !prop(root, live)) return;
+        Window owner = card32(prop(root, check), None);
+        if (!owner || dixLookupWindow(&w, owner, serverClient, DixGetAttrAccess) != Success ||
+            card32(prop(w, check), None) != owner) return;
+        PropertyPtr name = prop(w, aName);
+        if (!name || name->format != 8 || name->size != 8 || memcmp(name->data, "xdesx-wm", 8)) return;
+        sendToWindowManager(root->drawable.id, live,
+                            c->command == CMD_USE_XRENDER ? 0 : c->command == CMD_OUTPUT_READY ? 2 : 3,
+                            0, 0, 0);
+        return;
+    }
     if (dixLookupWindow(&w, c->window, serverClient, DixGetAttrAccess) == Success) {
         switch (c->command) {
             case CMD_ACTIVATE:

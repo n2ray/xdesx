@@ -47,7 +47,19 @@ final class XdesxRuntime {
     /** What this start says with the state machine; see DesktopState. */
     private final DesktopState state=new DesktopState();
     private final SurfaceProbe surfaceProbe=new SurfaceProbe();
-    private int layerTrial=-1;
+    private int layerSession=-1;
+
+    synchronized boolean layerModeSelected() {
+        return layerSession>=0 || DesktopWindowMode.wantsLayers(prefix);
+    }
+
+    /** Do not stop or replace a running WM. The startup choice is independent
+     * of the in-session request, which needs a connected X server. */
+    synchronized boolean useCompatibleDesktop() {
+        boolean saved=DesktopWindowMode.clearLayers(prefix);
+        if (layerSession>=0) SurfaceProbe.useXRender();
+        return saved;
+    }
     /** The controller of the desktop that is up, the last one to ask for it (its callbacks, its notifications). */
     private volatile Menu menu;
     private volatile ResizeGate gate;
@@ -432,15 +444,9 @@ final class XdesxRuntime {
         b.redirectErrorStream(true).redirectOutput(logs==null?path("session.log"):new File(logs,"xdesx-session.log"));
         synchronized(this) {
             if (!state.current(token)) return;
-            // session.sh consumes the marker. Never accept a probe on a normal start.
-            File trial=path("run/xdesx-wm-once");
-            layerTrial=-1;
-            if (trial.isFile() && trial.length()<=8) {
-                try {
-                    String mode=new String(Files.readAllBytes(trial.toPath()),java.nio.charset.StandardCharsets.US_ASCII);
-                    if (mode.equals("layers") || mode.equals("layers\n")) layerTrial=token;
-                } catch (IOException ignored) { }
-            }
+            // The desktop lock holder consumes the one-shot marker. A normal
+            // desktop must never serve Android layer handles on its menu socket.
+            layerSession=DesktopWindowMode.wantsLayers(prefix) ? token : -1;
             socket=new LocalServerSocket(socketName);
             session=b.start();
         }
@@ -465,10 +471,10 @@ final class XdesxRuntime {
                 peer.setSoTimeout(2000);
                 String line=menuLine(peer.getInputStream());
                 if (!state.current(token)) return;
-                boolean live="wm-live-v1".equals(line);
+                boolean live="wm-live-v2".equals(line);
                 if (live || "wm-surface-v1".equals(line)) {
                     synchronized(this) {
-                        if (layerTrial==token && state.current(token)) surfaceProbe.start(peer,live);
+                        if (layerSession==token && state.current(token)) surfaceProbe.start(peer,live);
                     }
                     continue;
                 }
@@ -487,7 +493,7 @@ final class XdesxRuntime {
                     try {peer.getOutputStream().write(notifications.rows());} catch(IOException ignored) {}
                     continue;
                 }
-                if(line!=null && line.matches("action (caret -?[0-9]{1,6} -?[0-9]{1,6} [0-9]{1,4}|notify-(access|names|summary|rebind|(open|read|dismiss)-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})|mac-save-[A-Za-z0-9+/=]{1,4096}|mac-remove-[0-9a-f]{8}|app-density|volume-[0-9]{1,3}|wifi-details|cursor-image|wallpaper-pick|font-(get|remove)|battery-exempt|linux-storage|linux-warm|linux-catalog|linux-restart|linux-install|linux-cancel|linux-reset|linux-clear-cache|linux-remove|linux-refresh|linux-status|linux-driver-(turnip|vendor|test)|linux-region-[A-Za-z0-9+/=]{1,512}|linux-ssh-(on|off|lan-on|lan-off|retry|(add|del)-[A-Za-z0-9+/=]{1,8192})|linux-((full|profile)-)?[0-9a-f]{32}|recover|padprofile-[01]|(mouse|pad)-(75|100|150)|(reverse|remember)-(0|1)|limit-(0|2|3|4|6)|ime-picker|ime-set-[0-9a-f]{32}|exit-desktop|x-fullscreen-(on|off)|x-hold-(on|off)|lang-[0-3]|appearance-[0-2]|scale-(100|125|150|175|200|250|300)|(rotate|keepRotation)-[0-3]|render-(50|67|100)|fps-(0|30|60|120)|filter-[0-3]|confirm-(50|67|100)|full-[0-9a-f]{32})")) {
+                if(line!=null && line.matches("action (caret -?[0-9]{1,6} -?[0-9]{1,6} [0-9]{1,4}|notify-(access|names|summary|rebind|(open|read|dismiss)-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})|mac-save-[A-Za-z0-9+/=]{1,4096}|mac-remove-[0-9a-f]{8}|app-density|volume-[0-9]{1,3}|wifi-details|cursor-image|wallpaper-pick|font-(get|remove)|battery-exempt|linux-storage|linux-warm|linux-catalog|linux-restart|linux-install|linux-cancel|linux-reset|linux-clear-cache|linux-remove|linux-refresh|linux-status|linux-driver-(turnip|vendor|test)|linux-region-[A-Za-z0-9+/=]{1,512}|linux-ssh-(on|off|lan-on|lan-off|retry|(add|del)-[A-Za-z0-9+/=]{1,8192})|linux-((full|profile)-)?[0-9a-f]{32}|recover|padprofile-[01]|(mouse|pad)-(75|100|150)|(reverse|remember)-(0|1)|limit-(0|2|3|4|6)|ime-picker|ime-set-[0-9a-f]{32}|exit-desktop|x-active-changed|x-fullscreen-(on|off)|x-hold-(on|off)|lang-[0-3]|appearance-[0-2]|scale-(100|125|150|175|200|250|300)|(rotate|keepRotation)-[0-3]|render-(50|67|100)|fps-(0|30|60|120)|filter-[0-3]|confirm-(50|67|100)|full-[0-9a-f]{32})")) {
                     menu.selected("action",line.substring(7)); continue;
                 }
                 if(line==null || !line.matches("[0-9a-f]{32} (hdmi:)?(mac-[0-9a-f]{8}|[0-9]{1,6})")) continue;
@@ -538,6 +544,7 @@ final class XdesxRuntime {
      * pipe, whose EOF is the desktop's own signal to stop.
      */
     synchronized void close() {
+        layerSession=-1;
         state.end();
         surfaceProbe.cancel();
         LocalServerSocket open=socket; socket=null;

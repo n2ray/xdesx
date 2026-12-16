@@ -3,7 +3,9 @@
 enum { MOVE = 8, KEY_SIZE, KEY_MOVE, CANCEL };
 static struct {
     WindowKey target;
-    Rect start;
+    Rect start, original, preferred;
+    unsigned layout;
+    bool moved;
     int direction, x, y;
     unsigned button;
     XSizeHints hints;
@@ -13,8 +15,11 @@ static void finish_drag(bool cancel) {
     if (!drag.target.xid) return;
     Client *c = resolve(&desk,drag.target);
     if (cancel && c) {
-        c->normal = drag.start;
+        c->normal=drag.original;
+        c->preferred=drag.preferred;
+        c->layout=drag.layout;
         place(c);
+        publish_state(c);
     }
     XUngrabPointer(display,CurrentTime);
     XUngrabKeyboard(display,CurrentTime);
@@ -26,7 +31,7 @@ static void begin_drag(Client *c, long direction, int x, int y, unsigned button)
         if (resolve(&desk,drag.target) == c) finish_drag(true);
         return;
     }
-    if (direction < 0 || direction > KEY_MOVE || drag.target.xid || c->layout ||
+    if (direction < 0 || direction > KEY_MOVE || drag.target.xid || (c->layout && (direction!=MOVE || (c->layout & FULL))) ||
         !focusable(c) || c != desk.active) return;
     if (XGrabKeyboard(display,root,False,GrabModeAsync,GrabModeAsync,CurrentTime) != GrabSuccess)
         return;
@@ -36,7 +41,10 @@ static void begin_drag(Client *c, long direction, int x, int y, unsigned button)
         return;
     }
     drag.target = c->key;
-    drag.start = c->normal;
+    drag.start=drag.original=c->normal;
+    drag.layout=c->layout;
+    drag.preferred=c->preferred;
+    drag.moved=false;
     drag.direction = (int)direction;
     drag.button = button;
     drag.x = x;
@@ -53,21 +61,23 @@ static void begin_drag(Client *c, long direction, int x, int y, unsigned button)
             return;
         }
     }
-    long supplied;
-    if (!XGetWMNormalHints(display,c->key.xid,&drag.hints,&supplied)) drag.hints.flags = 0;
-}
-
-static int dimension(int value, int min, int max, int base, int inc) {
-    if (min < 1 || min > 65535) min = 1;
-    if (max < min || max > 65535) max = 65535;
-    if (base < 0 || base > max) base = 0;
-    if (value > max) value = max;
-    if (inc > 1 && value > base) value -= (value-base)%inc;
-    return value < min ? min : value;
+    drag.hints=size_hints(c->key.xid);
 }
 
 static void drag_by(Client *c, Rect r, int dx, int dy) {
     int dir = drag.direction;
+    if (!drag.moved && !dx && !dy) return;
+    if (c->layout) {
+        Rect old=geometry(&desk,c);
+        if (dx>-4 && dx<4 && dy>-4 && dy<4) return;
+        c->layout=0;
+        r.x=drag.x-(int)((int64_t)(drag.x-old.x)*r.w/old.w);
+        r.y=old.y;
+        drag.start=r;
+        publish_state(c);
+    }
+    drag.moved=true;
+    c->preferred=(Rect){0};
     if (dir == MOVE || dir == KEY_MOVE) {
         r.x += dx;
         r.y += dy;
@@ -78,20 +88,14 @@ static void drag_by(Client *c, Rect r, int dx, int dy) {
         if (dir == KEY_SIZE) left = false;
         int dw = (dir == 1 || dir == 5) ? 0 : (left ? -dx : dx);
         int dh = (dir == 3 || dir == 7) ? 0 : (top ? -dy : dy);
-        XSizeHints *h = &drag.hints;
-        int w = dimension(r.w+dw, h->flags & PMinSize ? h->min_width : 1,
-                h->flags & PMaxSize ? h->max_width : 65535,
-                h->flags & PBaseSize ? h->base_width : (h->flags & PMinSize ? h->min_width : 0),
-                h->flags & PResizeInc ? h->width_inc : 1);
-        int height = dimension(r.h+dh, h->flags & PMinSize ? h->min_height : 1,
-                h->flags & PMaxSize ? h->max_height : 65535,
-                h->flags & PBaseSize ? h->base_height : (h->flags & PMinSize ? h->min_height : 0),
-                h->flags & PResizeInc ? h->height_inc : 1);
-        if (left) r.x += r.w-w;
-        if (top) r.y += r.h-height;
-        r.w = w;
-        r.h = height;
+        Rect old=r;
+        r.w=r.w+dw>0 ? r.w+dw : 1;
+        r.h=r.h+dh>0 ? r.h+dh : 1;
+        constrain_size(&r,&drag.hints,!dw);
+        if (left) r.x+=old.w-r.w;
+        if (top) r.y+=old.h-r.h;
     }
+    keep_reachable(&r,available(c),false);
     c->normal = r;
     place(c);
 }

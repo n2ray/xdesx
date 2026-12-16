@@ -58,7 +58,7 @@ static void handoff(Receipt *r, bool valid) {
     if (abandoned) free_receipt(r);
 }
 
-static bool await_release(Receipt *r, int timeout_ms) {
+static bool await_release_counted(Receipt *r, int timeout_ms, size_t *peak_fences) {
     struct timespec deadline;
 #ifdef __ANDROID__
     const clockid_t clock = CLOCK_MONOTONIC;
@@ -85,6 +85,12 @@ static bool await_release(Receipt *r, int timeout_ms) {
     pthread_mutex_unlock(&r->lock);
 
     bool ok = r->valid;
+    if (peak_fences) {
+        size_t fences = 0;
+        for (size_t i = 0; i < r->count; ++i)
+            if (r->fences[i] >= 0) ++fences;
+        if (fences > *peak_fences) *peak_fences = fences;
+    }
     for (size_t i = 0; ok && i < r->count; ++i) {
         if (r->fences[i] == -1) continue;
         struct timespec now;
@@ -97,5 +103,9 @@ static bool await_release(Receipt *r, int timeout_ms) {
     }
     free_receipt(r);
     return ok;
+}
+
+static inline bool await_release(Receipt *r, int timeout_ms) {
+    return await_release_counted(r, timeout_ms, NULL);
 }
 #endif

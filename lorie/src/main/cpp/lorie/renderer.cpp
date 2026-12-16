@@ -42,6 +42,7 @@
 #include <unistd.h>
 #include "list.h"
 #include "lorie.h"
+#include "live-placement.h"
 
 // libEGL exports this only since API 26, weak so the library still loads below that.
 __attribute__((weak)) EGLClientBuffer eglGetNativeClientBufferANDROID(const struct AHardwareBuffer* buffer);
@@ -1402,7 +1403,12 @@ bool Renderer::updateLiveCursor(bool visible, int desktopW, int desktopH) {
         live.height = h;
     }
 
-    bool show = visible && live.width > 0 && live.height > 0;
+    ARect src, dst;
+    int x = (int)__atomic_load_n(&c.x, __ATOMIC_RELAXED);
+    int y = (int)__atomic_load_n(&c.y, __ATOMIC_RELAXED);
+    bool show = visible && live_placement(x - live.hotX, y - live.hotY, live.width, live.height,
+                                         desktopW, desktopH, viewportX, viewportY,
+                                         viewportW, viewportH, &src, &dst);
     if (!show && !live.shown && !image) return true;
     ASurfaceTransaction *t = ASurfaceTransaction_create();
     if (!t) {
@@ -1416,17 +1422,7 @@ bool Renderer::updateLiveCursor(bool visible, int desktopW, int desktopH) {
     if (image || show != live.shown)
         ASurfaceTransaction_setVisibility(t, live.layer, show ? ASURFACE_TRANSACTION_VISIBILITY_SHOW
                                                               : ASURFACE_TRANSACTION_VISIBILITY_HIDE);
-    if (show) {
-        float sx = (float)viewportW / desktopW, sy = (float)viewportH / desktopH;
-        int x = (int)__atomic_load_n(&c.x, __ATOMIC_RELAXED);
-        int y = (int)__atomic_load_n(&c.y, __ATOMIC_RELAXED);
-        int left = viewportX + (int)lroundf((x - live.hotX) * sx);
-        int top = viewportY + (int)lroundf((y - live.hotY) * sy);
-        int w = (int)fmaxf(1, roundf(live.width * sx));
-        int h = (int)fmaxf(1, roundf(live.height * sy));
-        ARect src = {0, 0, live.width, live.height}, dst = {left, top, left+w, top+h};
-        ASurfaceTransaction_setGeometry(t, live.layer, src, dst, 0);
-    }
+    if (show) ASurfaceTransaction_setGeometry(t, live.layer, src, dst, 0);
     ASurfaceTransaction_apply(t);
     ASurfaceTransaction_delete(t);
     if (image) AHardwareBuffer_release(image);

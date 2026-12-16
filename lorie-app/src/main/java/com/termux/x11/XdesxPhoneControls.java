@@ -39,6 +39,8 @@ final class XdesxPhoneControls {
         void toggleGame();
         void quitApp();
         void recover();
+        boolean layerModeSelected();
+        boolean useCompatibleDesktop();
         void permissions();
         void cast();
         void endSession();
@@ -46,7 +48,7 @@ final class XdesxPhoneControls {
         void menuDismissed();
     }
 
-    private enum Page { MORE, TIMEOUT, KEYS, AUDIO, HELP, END }
+    private enum Page { MORE, TIMEOUT, KEYS, AUDIO, HELP, RECOVERY, END }
     private static final int WRAP = -2, MATCH = -1;
     private static final int[] MINUTES = {1, 5, 10, 15, 0};
     private final Activity host;
@@ -295,7 +297,7 @@ final class XdesxPhoneControls {
     }
 
     private boolean hasParentPage() {
-        return page == Page.TIMEOUT || page == Page.KEYS || page == Page.AUDIO || page == Page.HELP;
+        return page == Page.TIMEOUT || page == Page.KEYS || page == Page.AUDIO || page == Page.HELP || page == Page.RECOVERY;
     }
 
     private void sizeWindow() {
@@ -320,7 +322,7 @@ final class XdesxPhoneControls {
         LinearLayout header = new LinearLayout(host);
         header.setGravity(Gravity.CENTER_VERTICAL);
         body.addView(header, MATCH, WRAP);
-        int title = page == Page.END ? R.string.xu_end_the_desktop_session :
+        int title = page == Page.RECOVERY ? R.string.xu_desktop_recovery : page == Page.END ? R.string.xu_end_the_desktop_session :
                 page == Page.HELP ? R.string.xu_toolbar_help : page == Page.AUDIO ? R.string.xu_audio_output : page == Page.KEYS ? R.string.xu_customize_keys : page == Page.TIMEOUT ? R.string.xu_pad_dim : R.string.xu_desktop_controls;
         TextView heading = label(text(title), 24, ink(), false);
         heading.setAccessibilityHeading(true);
@@ -368,6 +370,15 @@ final class XdesxPhoneControls {
                     show(Page.MORE);
                 }).setSelected(n == minutes);
             }
+        } else if (page == Page.RECOVERY) {
+            body.addView(label(text(R.string.xu_desktop_recovery_detail),15,muted(),false));
+            row(body,text(R.string.xu_compatible_desktop),R.drawable.xd_ic_display,null,false,() -> {
+                boolean saved = actions.useCompatibleDesktop();
+                android.widget.Toast.makeText(host,text(saved ? R.string.xu_desktop_recovery_saved :
+                        R.string.xu_desktop_recovery_failed),android.widget.Toast.LENGTH_LONG).show();
+                if (saved) sheet.dismiss();
+            });
+            row(body,text(R.string.xu_cancel),0,null,false,() -> show(Page.MORE));
         } else if (page == Page.END) {
             TextView detail = label(text(R.string.xu_all_desktop_windows_will_close_save_your_work_before_conti),
                     15, muted(), false);
@@ -393,6 +404,8 @@ final class XdesxPhoneControls {
             });
             row(body,text(R.string.xu_customize_keys),R.drawable.xu_fn_keys,null,false,() -> show(Page.KEYS));
             row(body,text(R.string.xu_pad_dim),R.drawable.xd_ic_moon,interval(minutes),false,() -> show(Page.TIMEOUT));
+            if (actions.layerModeSelected()) row(body,text(R.string.xu_desktop_recovery),
+                    R.drawable.xd_ic_display,null,false,() -> show(Page.RECOVERY));
             row(body,text(R.string.xu_restore_native_display),R.drawable.xd_ic_display,null,false,() -> run(actions::recover));
             row(body,text(R.string.xu_connection_permissions),R.drawable.xd_ic_shield,null,false,() -> run(actions::permissions));
             row(body,text(R.string.xu_toolbar_help),R.drawable.xu_toolbar_help,null,false,() -> show(Page.HELP));

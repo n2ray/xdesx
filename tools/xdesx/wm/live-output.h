@@ -24,6 +24,9 @@ int live_fd(LiveOutput *out);
 enum LiveState live_poll(LiveOutput *out);
 /* Submit from READY_TO_SEND or PRESENTED. Exact repeats stay PRESENTED. */
 bool live_send(LiveOutput *out, int width, int height, const LiveSource *sources, int count);
+/* Only meaningful if live_send failed because allocating the stack was
+ * impossible. A protocol or device error must not trigger resize retries. */
+bool live_limited(const LiveOutput *out);
 void live_close(LiveOutput *out);
 
 #ifdef __ANDROID__

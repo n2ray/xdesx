@@ -24,6 +24,18 @@ static void move_task(GtkMenuItem *entry,WnckWindow *w) {
     activate_window(GTK_WIDGET(entry),w);
     wnck_window_keyboard_move(w);
 }
+/* Placement is decided against the WM's current work area, including
+ * struts and title bars. Never replay a position cached when a menu opened. */
+static void tile_task(GtkMenuItem *entry,WnckWindow *w) {
+    Display *d=GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
+    XEvent msg={.xclient={.type=ClientMessage,.format=32,.window=wnck_window_get_xid(w),
+        .message_type=XInternAtom(d,"_XDESX_TILE_WINDOW",False)}};
+    msg.xclient.data.l[0]=GPOINTER_TO_INT(g_object_get_data(G_OBJECT(entry),"placement"));
+    activate_window(GTK_WIDGET(entry),w);
+    XSendEvent(d,DefaultRootWindow(d),False,SubstructureRedirectMask,&msg);
+    XFlush(d);
+}
+
 static void toggle_titlebar(GtkCheckMenuItem *entry,WnckWindow *w) {
     const char *klass=wnck_window_get_class_group_name(w);
     char *path=desktopTitlebarPath(klass);
@@ -54,6 +66,15 @@ static GtkWidget *task_window_menu(WnckWindow *w) {
     GtkWidget *move=item(menu,T("移动"));
     gtk_widget_set_sensitive(move,(wnck_window_get_actions(w)&WNCK_WINDOW_ACTION_MOVE)!=0);
     g_signal_connect_object(move,"activate",G_CALLBACK(move_task),w,0);
+    if(g_getenv("XDESX_WM_MODE") && !wnck_window_get_transient(w) && !wnck_window_is_fullscreen(w)){
+        const char *names[]={T("恢复原来大小"),T("贴靠左半屏"),T("贴靠右半屏")};
+        for(int i=1;i<=3;i++){
+            int action=i%3;
+            GtkWidget *entry=item(menu,names[action]);
+            g_object_set_data(G_OBJECT(entry),"placement",GINT_TO_POINTER(action));
+            g_signal_connect_object(entry,"activate",G_CALLBACK(tile_task),w,0);
+        }
+    }
     Display *d=GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
     Atom type=None; int format; unsigned long count,remaining; unsigned char *key=NULL;
     if (XGetWindowProperty(d,wnck_window_get_xid(w),XInternAtom(d,"_XDESX_KEY",False),0,8,
