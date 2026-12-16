@@ -4,5 +4,5 @@
 # Update the commit, the digest and the README together. The release job
 # checks the digest again before packaging the runtime in the APK.
 repository=n2ray/burrow
-commit=e8b4ae7052408f4e4cc987178d7e12b6957c56b9
-sha256=225f0d27a4707480d4355d34c2e0d31c6c6db5472ee0ddf462ffd22531f78608
+commit=cf0b3107e72ac978808f7edb57ec71901c630879
+sha256=45557bca770b61671490bccf513b218358f182585e3ca4f3275218863f175061

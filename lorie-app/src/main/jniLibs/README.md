@@ -26,13 +26,20 @@ and a local `assembleStandaloneRelease` needs it put there first.
 
 ## The source it is built from
 
+The current pin keeps the invoked name and the resolved guest executable distinct across
+`execve`, `PR_GET_AUXV` and procfs. This lets Ubuntu 26.04 run the stock uutils applets before
+and after a package upgrade. Emulated hard links now report consistent inode and link counts
+through directory entries, paths and descriptors. File permission probes and process credentials
+also follow the guest's IDs. Existing rootfs installations keep their coreutils selection.
+The graphics and video bindings and the browser launch flags are unchanged.
+
+## Earlier runtime changes
+
 The 1.0.2-beta.2 pin builds on the runtime in beta.1. It reduces redundant directory lookups and
 final symlink checks, revalidates rapidly replaced links, checks destinations before creating emulated
 hard links and reads common ELF headers together. Shared memory scans stop once a request cannot fit.
 The on-disk hard-link format and the scope of the Ubuntu session are unchanged. The lock records the
 exact revision and the SHA-256 of a clean native ARM64 build.
-
-## Earlier runtime changes
 
 `c8c6706` is `9c7f7fb` - the merge of `feat/upstream-port` into `n2ray/burrow` (PR #26), tree-identical to `f484cb7`
 - plus the reopen of `/proc/self/fd/N` (below). On top of upstream RickyTr99/burrow: `afc0df8` plus `0b35981` /proc
