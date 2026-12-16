@@ -1,0 +1,58 @@
+--- a/src/compositor.c
++++ b/src/compositor.c
+@@ -2387,17 +2387,6 @@
+     XFree (rects);
+
+     return nrects;
+-}
+-
+-static gboolean
+-is_region_empty (Display *dpy, XserverRegion region)
+-{
+-    XRectangle bounds;
+-    int nrects;
+-
+-    nrects = get_region_bounds (dpy, region, &bounds);
+-
+-    return (nrects == 0 || bounds.width == 0 || bounds.height == 0);
+ }
+
+ static void
+@@ -2515,8 +2504,9 @@
+         if (cw->borderClip == None)
+         {
+             cw->borderClip = XFixesCreateRegion (dpy, NULL, 0);
+-            XFixesCopyRegion (dpy, cw->borderClip, paint_region);
+         }
++        /* Refill the scratch region on every pass. free_win_data owns its lifetime. */
++        XFixesCopyRegion (dpy, cw->borderClip, paint_region);
+
+         if ((cw->opacity == NET_WM_OPAQUE) && !WIN_IS_SHADED(cw))
+         {
+@@ -2531,10 +2521,9 @@
+      * reapply clipping for the last iteration.
+      */
+     XFixesSetPictureClipRegion (dpy, paint_buffer, 0, 0, paint_region);
+-    if (!is_region_empty (dpy, paint_region))
+-    {
+-        paint_root (screen_info, paint_buffer);
+-    }
++    /* The server already has the clip, including when empty. Avoid a round trip
++     * to fetch its rectangles just to decide whether to issue this composite. */
++    paint_root (screen_info, paint_buffer);
+
+     /*
+      * Painting from bottom to top, translucent windows and shadows are painted now...
+@@ -2585,12 +2574,6 @@
+         {
+             XFixesDestroyRegion (dpy, shadowClip);
+         }
+-
+-        if (cw->borderClip)
+-        {
+-            XFixesDestroyRegion (dpy, cw->borderClip);
+-            cw->borderClip = None;
+-        }
+     }
+
+     TRACE ("copying data back to screen");

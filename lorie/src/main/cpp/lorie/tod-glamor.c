@@ -21,6 +21,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/ioctl.h>
+#include <sys/system_properties.h>
 #include <fcntl.h>
 #include <linux/dma-buf.h>
 #include <android/hardware_buffer.h>
@@ -53,20 +54,33 @@ void lorieUnregisterBuffer(LorieBuffer* buffer);
 // xdesx: where a Present of a client's image spends its time (TERMUX_X11_MISURA=1, written with tod-misura):
 // wall time of each step of todGlamorAggiorna, and of todGlamorPubblica, summed over 5 s
 enum { TOD_ATTESA, TOD_SYNC, TOD_MEMCPY, TOD_FINE, TOD_COPIA_CPU, TOD_PUBBLICA, TOD_PUBBLICA_CPU, TOD_MOSTRA, TOD_PASSI };
+static Bool todMisuraAttiva;
 static uint64_t todPassoNs[TOD_PASSI], todPassoN[TOD_PASSI];
 static uint64_t todAdesso(clockid_t c) {
     struct timespec t;
     clock_gettime(c, &t);
     return (uint64_t) t.tv_sec * 1000000000ull + t.tv_nsec;
 }
-#define TOD_PASSO(i, da) do { uint64_t _a = todAdesso(CLOCK_MONOTONIC); todPassoNs[i] += _a - (da); todPassoN[i]++; (da) = _a; } while (0)
+// Keep profiling clocks off the normal Present path. The GPU timeout still uses todAdesso directly.
+static uint64_t todInizioPasso(clockid_t clock) {
+    return todMisuraAttiva ? todAdesso(clock) : 0;
+}
+
+static uint64_t todFinePasso(int i, uint64_t inizio, clockid_t clock) {
+    if (!todMisuraAttiva)
+        return 0;
+    uint64_t fine = todAdesso(clock);
+    todPassoNs[i] += fine - inizio;
+    todPassoN[i]++;
+    return fine;
+}
 
 void todGlamorMisura(uint64_t muro) {
     static const char *nomi[TOD_PASSI] = { "waiting for the GPU to be done with the copy", "dma-buf sync start", "memcpy",
                                            "sync end + swap", "the whole step, CPU time",
                                            "root to a vetrina, X thread wall time (queue the blit; one vetrina: also the wait)",
                                            "root to a vetrina, X thread CPU time",
-                                           "root to a vetrina, blit queued to shown (GPU done, polled every 1 ms)" };
+                                           "root to a vetrina, blit queued to shown (GPU done)" };
     for (int i = 0; i < TOD_PASSI; i++) {
         if (todPassoN[i])
             log(INFO, "tod-misura:   present step %s: %.1f%% of the time, %llu times, %.0f us each", nomi[i],
@@ -77,6 +91,7 @@ void todGlamorMisura(uint64_t muro) {
 
 static EGLDisplay todDpy = EGL_NO_DISPLAY;
 static EGLContext todCtx = EGL_NO_CONTEXT;
+static Bool todNativeFence;
 /** Il lato più grande che glamor può disegnare in un fbo: oltre, la radice non si crea (FatalError). */
 static GLint todMaxLato = 0;
 
@@ -290,10 +305,10 @@ static void todScrivi(TodMappa *m, TodCopia *c, int larghezza, int altezza, uint
     }
     if (sync)
         ioctl(m->fd, DMA_BUF_IOCTL_SYNC, &s);
-    TOD_PASSO(TOD_SYNC, *t);
+    *t = todFinePasso(TOD_SYNC, *t, CLOCK_MONOTONIC);
     for (int y = 0; y < altezza; y++)
         memcpy(c->dati + (size_t) y * c->passo * 4, m->dati + (size_t) y * m->passo, (size_t) larghezza * 4);
-    TOD_PASSO(TOD_MEMCPY, *t);
+    *t = todFinePasso(TOD_MEMCPY, *t, CLOCK_MONOTONIC);
     if (sync) {
         s.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ;
         ioctl(m->fd, DMA_BUF_IOCTL_SYNC, &s);
@@ -326,16 +341,16 @@ void todGlamorAggiorna(PixmapPtr pixmap, RegionPtr zona) {
     priv = glamor_get_pixmap_private(pixmap);
     if (!m->copie || !priv || !priv->fbo)
         return;
-    t = todAdesso(CLOCK_MONOTONIC);
-    cpu = todAdesso(CLOCK_THREAD_CPUTIME_ID);
+    t = todInizioPasso(CLOCK_MONOTONIC);
+    cpu = todInizioPasso(CLOCK_THREAD_CPUTIME_ID);
     glamor_make_current(glamor_get_screen_private(pixmap->drawable.pScreen));
     vecchia = &m->copia[m->mostrata];
     if (m->copie == 1) {
         // one copy: the GPU may still be reading it
         glFinish();
-        TOD_PASSO(TOD_ATTESA, t);
+        t = todFinePasso(TOD_ATTESA, t, CLOCK_MONOTONIC);
         todScrivi(m, vecchia, w, h, &t);
-        TOD_PASSO(TOD_FINE, t);
+        todFinePasso(TOD_FINE, t, CLOCK_MONOTONIC);
     } else {
         nuova = &m->copia[1 - m->mostrata];
         if (nuova->fine != EGL_NO_SYNC_KHR) {
@@ -350,7 +365,7 @@ void todGlamorAggiorna(PixmapPtr pixmap, RegionPtr zona) {
             nuova->fine = EGL_NO_SYNC_KHR;
         } else
             glFinish();   // no fence was had: the old way
-        TOD_PASSO(TOD_ATTESA, t);
+        t = todFinePasso(TOD_ATTESA, t, CLOCK_MONOTONIC);
         todScrivi(m, nuova, w, h, &t);
         // what glamor queued so far may read the old copy: a fence for it, before it is written again
         vecchia->fine = eglCreateSyncKHR(todDpy, EGL_SYNC_FENCE_KHR, NULL);
@@ -362,10 +377,9 @@ void todGlamorAggiorna(PixmapPtr pixmap, RegionPtr zona) {
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
         }
         m->mostrata = 1 - m->mostrata;
-        TOD_PASSO(TOD_FINE, t);
+        todFinePasso(TOD_FINE, t, CLOCK_MONOTONIC);
     }
-    todPassoNs[TOD_COPIA_CPU] += todAdesso(CLOCK_THREAD_CPUTIME_ID) - cpu;
-    todPassoN[TOD_COPIA_CPU]++;
+    todFinePasso(TOD_COPIA_CPU, cpu, CLOCK_THREAD_CPUTIME_ID);
 }
 
 // Whether the copies in AHardwareBuffer can be had on this device: -1 to be tried, 0 no (once refused, every later
@@ -406,13 +420,14 @@ static Bool todCopiaSubito(void) {
 static PixmapPtr todImportaAhb(ScreenPtr screen, TodMappa *m, CARD16 width, CARD16 height, CARD8 depth) {
     PixmapPtr pixmap = NullPixmap;
     glamor_pixmap_fbo *fbo;
-    uint64_t t = 0;
+    uint64_t t;
 
     if (!todCopiaSubito())
         return NullPixmap;
     glamor_make_current(glamor_get_screen_private(screen));
     if (!todNuoveCopie(m, width, height))
         goto fallito;
+    t = todInizioPasso(CLOCK_MONOTONIC);
     todScrivi(m, &m->copia[0], width, height, &t);
     pixmap = glamor_create_pixmap(screen, width, height, depth, GLAMOR_CREATE_PIXMAP_NO_TEXTURE);
     if (!pixmap) {
@@ -447,7 +462,7 @@ static Bool todAggiungiCopie(PixmapPtr pixmap) {
     TodMappa *m = todMappa(pixmap);
     glamor_pixmap_fbo *fbo = NULL;
     int w = pixmap->drawable.width, h = pixmap->drawable.height;
-    uint64_t t = 0;
+    uint64_t t;
     static unsigned fatte;
 
     if (subito < 0) {
@@ -461,6 +476,7 @@ static Bool todAggiungiCopie(PixmapPtr pixmap) {
     glamor_make_current(glamor_get_screen_private(screen));
     if (!todNuoveCopie(m, w, h))
         return FALSE;
+    t = todInizioPasso(CLOCK_MONOTONIC);
     todScrivi(m, &m->copia[0], w, h, &t);
     // The fbo first: if it can not be made, the pixmap keeps the one it has and nothing is lost
     if (!(fbo = glamor_create_fbo_from_tex(glamor_get_screen_private(screen), pixmap, w, h, m->copia[0].tex, 0))) {
@@ -734,7 +750,7 @@ static Bool todNuovaVetrina(TodVetrina *v, int width, int height) {
 // la "vetrina" è un AHardwareBuffer BGRA (come i pixel di X: l'app lo mostra senza scambiare i canali) che l'app
 // legge con il suo id (29 ottobre: con una sola copia, scritta mentre l'app la leggeva, c'erano glitch).
 // xdesx: two vetrine. todGlamorPubblica copies into the one the app does not show, without the lock and without
-// waiting for the GPU; once the GPU is done (todGlamorPronta, polled) the X server makes it the shown one under the
+// waiting for the GPU; once the GPU is done (todGlamorPronta) the X server makes it the shown one under the
 // lock (lorieShowRoot). The renderer reads rootWindowTextureID under that lock and waits for its own reads before
 // letting go, so by then it is done with the other one, the next to be written. With TERMUX_X11_GLAMOR_VETRINE=1,
 // or when the second can not be had, one vetrina, written under the lock waiting for the GPU, as before.
@@ -796,7 +812,7 @@ Bool todGlamorUnaVetrina(PixmapPtr radice) {
 // FALSE, senza copiare, se la copia di prima non è ancora mostrata: il danno resta al chiamante.
 Bool todGlamorPubblica(PixmapPtr radice, RegionPtr zona) {
     static int errori, scadute, intera = -1;
-    uint64_t t = todAdesso(CLOCK_MONOTONIC), cpu = todAdesso(CLOCK_THREAD_CPUTIME_ID);
+    uint64_t t = todInizioPasso(CLOCK_MONOTONIC), cpu = todInizioPasso(CLOCK_THREAD_CPUTIME_ID);
     glamor_pixmap_private *priv;
     TodRadice *r;
     TodVetrina *v;
@@ -829,7 +845,17 @@ Bool todGlamorPubblica(PixmapPtr radice, RegionPtr zona) {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     RegionEmpty(&v->manca);
     r->inVolo = v - r->v;
-    r->fine = eglCreateSyncKHR(todDpy, EGL_SYNC_FENCE_KHR, NULL);
+    // Let the X event loop wake on the GPU's sync_file. Keep the EGL sync for the
+    // actual readiness test, including when a driver cannot export its fence.
+    if (r->n == 2 && todNativeFence) {
+        r->fine = eglCreateSyncKHR(todDpy, EGL_SYNC_NATIVE_FENCE_ANDROID, NULL);
+        if (r->fine == EGL_NO_SYNC_KHR) {
+            log(ERROR, "tod-glamor: root fence creation failed (0x%x), using EGL polling", eglGetError());
+            todNativeFence = FALSE;
+        }
+    }
+    if (r->fine == EGL_NO_SYNC_KHR)
+        r->fine = eglCreateSyncKHR(todDpy, EGL_SYNC_FENCE_KHR, NULL);
     glFlush();
     r->blitNs = todAdesso(CLOCK_MONOTONIC);
     if (r->fine == EGL_NO_SYNC_KHR) {
@@ -844,12 +870,25 @@ Bool todGlamorPubblica(PixmapPtr radice, RegionPtr zona) {
         eglDestroySyncKHR(todDpy, r->fine);
         r->fine = EGL_NO_SYNC_KHR;
     }
-    TOD_PASSO(TOD_PUBBLICA, t);
-    todPassoNs[TOD_PUBBLICA_CPU] += todAdesso(CLOCK_THREAD_CPUTIME_ID) - cpu;
-    todPassoN[TOD_PUBBLICA_CPU]++;
+    todFinePasso(TOD_PUBBLICA, t, CLOCK_MONOTONIC);
+    todFinePasso(TOD_PUBBLICA_CPU, cpu, CLOCK_THREAD_CPUTIME_ID);
     if ((err = glGetError()) != GL_NO_ERROR && errori++ < 5)
         log(ERROR, "tod-glamor: copia nella vetrina non riuscita (0x%x)", err);
     return TRUE;
+}
+
+// Caller owns the duplicate. An already complete blit waiting for the renderer
+// lock has no sync left and goes through the normal 1 ms lock retry instead.
+int todGlamorDupFence(PixmapPtr radice) {
+    TodRadice *r = radice ? todMappa(radice)->radice : NULL;
+    if (!todNativeFence || !r || r->n != 2 || r->fine == EGL_NO_SYNC_KHR)
+        return -1;
+    int fd = eglDupNativeFenceFDANDROID(todDpy, r->fine);
+    if (fd < 0) {
+        log(ERROR, "tod-glamor: root fence export failed (0x%x), using EGL polling", eglGetError());
+        todNativeFence = FALSE;
+    }
+    return fd;
 }
 
 // The vetrina the GPU has finished copying into, to be shown; NULL if there is none or the GPU is not done yet.
@@ -861,7 +900,12 @@ struct LorieBuffer *todGlamorPronta(PixmapPtr radice) {
     if (!r || r->inVolo < 0)
         return NULL;
     if (r->fine != EGL_NO_SYNC_KHR) {
-        if (eglClientWaitSyncKHR(todDpy, r->fine, 0, 0) == EGL_TIMEOUT_EXPIRED_KHR) {
+        EGLint ready = eglClientWaitSyncKHR(todDpy, r->fine, 0, 0);
+        if (ready != EGL_CONDITION_SATISFIED_KHR) {
+            if (ready == EGL_FALSE && todNativeFence) {
+                log(ERROR, "tod-glamor: root fence check failed (0x%x), using EGL polling", eglGetError());
+                todNativeFence = FALSE;
+            }
             // as the old wait: a GPU that does not answer must not stop the screen for good
             if (todAdesso(CLOCK_MONOTONIC) - r->blitNs < TOD_ATTESA_GPU_NS)
                 return NULL;
@@ -886,8 +930,7 @@ void todGlamorMostrata(PixmapPtr radice) {
         return;
     r->mostrata = r->inVolo;
     r->inVolo = -1;
-    todPassoNs[TOD_MOSTRA] += todAdesso(CLOCK_MONOTONIC) - r->blitNs;
-    todPassoN[TOD_MOSTRA]++;
+    todFinePasso(TOD_MOSTRA, r->blitNs, CLOCK_MONOTONIC);
 }
 
 // Chiusura dello schermo: le risorse della radice escono dalla sua immagine (che distruggerà la chiusura stessa)
@@ -915,6 +958,8 @@ Bool todGlamorAttivo(void) {
     if (todAttivo < 0) {
         const char *e = getenv("TERMUX_X11_GLAMOR");
         todAttivo = !(e && !strcmp(e, "0"));
+        e = getenv("TERMUX_X11_MISURA");
+        todMisuraAttiva = e && !strcmp(e, "1");
     }
     return todAttivo;
 }
@@ -1021,6 +1066,10 @@ Bool todGlamorPrepara(ScreenPtr screen) {
         }
     }
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &todMaxLato);
+    char prop[PROP_VALUE_MAX] = "";
+    __system_property_get("debug.xdesx.fencefd", prop);
+    todNativeFence = strcmp(prop, "0") && epoxy_has_egl_extension(todDpy, "EGL_ANDROID_native_fence_sync");
+    log(INFO, "tod-glamor: root fence %s", todNativeFence ? "sync_file for double buffering" : "EGL polling");
     {
         static const char *egl[] = { "EGL_EXT_image_dma_buf_import", "EGL_EXT_image_dma_buf_import_modifiers",
                                      "EGL_ANDROID_image_native_buffer", "EGL_ANDROID_get_native_client_buffer",

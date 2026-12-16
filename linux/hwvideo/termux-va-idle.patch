@@ -1,0 +1,51 @@
+--- a/daemon/termux-va.c
++++ b/daemon/termux-va.c
+@@ -466,8 +466,9 @@
+ typedef struct {
+     int              fd;
+     AMediaCodec     *codec;
+-    volatile sig_atomic_t stop;        /* set on any-direction error; both threads exit */
+-    volatile sig_atomic_t input_done;  /* input thread finished (EOS attempted) */
++    /* Session flags cross worker threads, not signal handlers. */
++    _Atomic int      stop;             /* set on any-direction error; both threads exit */
++    _Atomic int      input_done;       /* input thread finished (EOS attempted) */
+     unsigned int     output_progress; /* atomic count of returned codec buffers */
+     int              stall_timeout_ms;
+     int              w, h;             /* written by the output thread only */
+@@ -525,8 +526,8 @@
+      * output thread after finishing the EOS handling + AMediaCodec_flush.
+      * The input thread waits until they are equal before feeding more
+      * data, otherwise new data would be flushed away too (lost frames). */
+-    volatile sig_atomic_t drain_req;
+-    volatile sig_atomic_t drain_done;
++    _Atomic unsigned drain_req;
++    _Atomic unsigned drain_done;
+
+     /* Input unit index used as the PTS tag (starting at 1).  Written by the
+      * input thread only.  Gives every output frame a traceable "which
+@@ -1578,11 +1579,24 @@
+ {
+     Session *s = arg;
+     int idle_after_eof = 0;
++    unsigned misses = 0;
++    enum { IDLE_AFTER = 5, IDLE_TIMEOUT_US = 200000 };
+
+     while (running && !s->stop) {
+         AMediaCodecBufferInfo info;
+         int64_t before = (s->frames_out & 31) == 0 ? clock_us(CLOCK_MONOTONIC) : 0;
+-        ssize_t oi = AMediaCodec_dequeueOutputBuffer(s->codec, &info, OUTPUT_TIMEOUT_US);
++        /* A paused client keeps the session open. After 100 ms without
++         * output, reduce timeout wakeups. This is a blocking dequeue, not
++         * a sleep: a frame, format change or EOS still wakes it immediately.
++         * Bound shutdown latency and keep the original EOF retry budget. */
++        int idle = misses == IDLE_AFTER && !s->input_done &&
++                   s->drain_req == s->drain_done;
++        ssize_t oi = AMediaCodec_dequeueOutputBuffer(s->codec, &info,
++                            idle ? IDLE_TIMEOUT_US : OUTPUT_TIMEOUT_US);
++        if (oi != AMEDIACODEC_INFO_TRY_AGAIN_LATER)
++            misses = 0;
++        else if (misses < IDLE_AFTER)
++            misses++;
+
+         if (oi >= 0) {
+             if (before && info.size > 0) {

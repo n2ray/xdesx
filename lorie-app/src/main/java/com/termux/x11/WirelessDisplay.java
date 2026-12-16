@@ -2103,7 +2103,8 @@ final class WirelessDisplay {
         if (udp != null && !udp.probing()) {
             if (!udp.ready()) return;
             if (videoPump == null) {
-                videoPump = new VideoPump(udp, advancedVideo() ? videoWire : null);
+                videoPump = new VideoPump(udp, advancedVideo() ? videoWire : null,
+                        macPass == null ? encoderFps : receiverFps);
                 videoPump.start();
             }
             videoPump.offer(data, pts, flags);

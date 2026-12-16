@@ -3,6 +3,39 @@
 # and runs it in the container with DISPLAY=:19, LANG and XDESK_GPU set, after its own X server is up). Sound: PipeWire
 # ("--audio" below), whose device is xdesk-audiod's sink "xdesk" and source "xdesk-mic" (linux/audio); the app is the
 # DAC's end of that device.
+# WirePlumber can leave a newly created stream on the invalid sink. Preserve every valid
+# route, including an explicit choice of a device other than the session default.
+if [ "$1" = --watch-audio ]; then
+    export LC_ALL=C
+    unlinked_streams() {
+        pactl list short sink-inputs | while read -r stream sink rest; do
+            if [ "$sink" = 4294967295 ]; then printf '%s ' "$stream"; fi
+        done
+    }
+    repair_routes() {
+        # A new stream may briefly have no link while the user's route is being set up.
+        pending=$(unlinked_streams)
+        [ -n "$pending" ] || return 0
+        sleep 0.1
+        for stream in $(unlinked_streams); do
+            case " $pending" in
+                *" $stream "*) pactl move-sink-input "$stream" @DEFAULT_SINK@ || : ;;
+            esac
+        done
+    }
+    # Subscribe before the first scan so a stream arriving during startup is not missed.
+    # Volume and mute changes also emit events. They do not need a process per event.
+    pactl subscribe | {
+        sleep 0.3
+        repair_routes
+        while IFS= read -r event; do
+            case "$event" in
+                "Event 'new' on sink-input #"*|"Event 'new' on sink #"*|"Event 'remove' on sink #"*) repair_routes ;;
+            esac
+        done
+    }
+    exit 0
+fi
 # Only the initial pass reads the defaults. The user and audio passes inherit any UTF-8 fallback.
 if [ "$1" != --user ] && [ "$1" != --audio ]; then
     if [ -r /etc/default/locale ]; then
@@ -76,19 +109,8 @@ if [ "$1" = --audio ]; then
     # their V4L2, the app opens a camera only while a program streams it. Started here, with the session's other
     # devices.
     [ -x /usr/local/bin/xdesk-camera ] && /usr/local/bin/xdesk-camera >/tmp/xdesk-camera.log 2>&1 </dev/null &
-    # A stream that is not routed to a sink plays into nothing: under PipeWire a client can arrive with its
-    # sink-input on the invalid sink (4294967295) when WirePlumber does not link it - Steam's per-game audio group
-    # lost a game's stream that way on its second start - and then there is no sound at all, not even a silent one.
-    # Every such stream goes to the default sink. (The microphone needs no watcher: xdesk-audiod owns that source and
-    # asks the app for the microphone while a program records from it.)
-    (pactl subscribe & sub=$!; sleep 0.3; echo "Event 'new' on sink-input #0"; wait $sub) |
-        while read -r _ _ _ kind _; do
-            [ "$kind" = sink-input ] || continue
-            pactl list short sink-inputs | awk '$2 == 4294967295 { print $1 }' | while read -r i; do
-                pactl move-sink-input "$i" @DEFAULT_SINK@ 2>/dev/null
-            done
-        done </dev/null >/dev/null 2>&1 &
-    # The phone's cameras are V4L2 devices (/dev/video0 and up), started below and outside this block: no PipeWire.
+    # Redirect the watcher as a whole. Redirecting the read loop would disconnect it from pactl.
+    sh "$0" --watch-audio </dev/null >/dev/null 2>&1 &
     exit 0
 fi
 # D-Bus needs a machine id; the image has none of its own

@@ -3,6 +3,8 @@
 set -eu
 sh /src/lorie-app/src/main/assets/linux/xdesk-update
 test -z "$(dpkg --audit)"
+runuser -u xdesk -- sh /src/linux/test-xdesx-run.sh
+runuser -u xdesk -- sh /src/linux/audio/test-routes.sh
 test -s /usr/share/applications/mimeinfo.cache
 fc-match -f '%{family}' ':charset=1f600:family=Noto Color Emoji' | grep -F 'Noto Color Emoji'
 runuser -u xdesk -- sh -ec 'test -d "$(xdg-user-dir DOWNLOAD)" && test "$(xdg-user-dir DOWNLOAD)" != "$HOME"'

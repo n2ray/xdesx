@@ -70,7 +70,7 @@
      chr = 0;
      switch (i)
      {
-@@ -733,6 +745,33 @@
+@@ -733,6 +745,35 @@
      rect.width  = frameWidth (c);
      rect.height = frameHeight (c);
      XShapeCombineRectangles (display_info->dpy, screen_info->shape_win, ShapeBounding, 0, 0, &rect, 1, ShapeIntersect, Unsorted);
@@ -78,17 +78,19 @@
 +    if (frame_pix && CLIENT_HAS_FRAME (c) && !FLAG_TEST_ALL (c->flags, CLIENT_FLAG_MAXIMIZED))
 +    {
 +        int w = frameWidth (c), h = frameHeight (c);
-+        int radius = MIN (MIN (w / 2, h / 2), MIN (16, MAX (1, frameTop (c) / 5)));
-+        XRectangle cuts[64];
++        /* 12 px on a 32 px title bar, up to 36 px at 300% desktop scale. */
++        enum { MAX_RADIUS = 36 };
++        int radius = MIN (MIN (w / 2, h / 2), MIN (MAX_RADIUS, frameTop (c) * 3 / 8));
++        XRectangle cuts[4 * MAX_RADIUS];
 +        int count = 0;
 +        for (int y = 0; y < radius; y++)
 +        {
 +            int inset = 0;
-+            int dy = 2 * (radius - y) - 1;
++            int dy = radius - y - 1; /* Keep pixels even partly covered by the arc. */
 +            while (inset < radius)
 +            {
-+                int dx = 2 * (radius - inset) - 1;
-+                if (dx * dx + dy * dy <= 4 * radius * radius) break;
++                int dx = radius - inset - 1;
++                if (dx * dx + dy * dy < radius * radius) break;
 +                inset++;
 +            }
 +            if (!inset) continue;

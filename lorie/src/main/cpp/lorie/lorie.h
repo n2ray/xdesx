@@ -15,6 +15,7 @@
 #include "linux/input-event-codes.h"
 #include "buffer.h"
 #include "frame-permit.h"
+#include "cursor-motion.h"
 
 #define PORT 17892
 #define DOCUMENT_PORT_BASE 7900
@@ -397,7 +398,7 @@ struct Renderer {
     struct lorie_shared_server_state* state = nullptr;
     struct {
         GLuint id;
-        bool cursorChanged;
+        bool wasVisible;
     } cursor{};
 
     // FBO used to blit deferred Present "copy" entries (see lorieTryScheduleGpuCopy) into the root texture.
@@ -463,7 +464,7 @@ struct Renderer {
     void reportViewport(int dstX, int dstY, int dstW, int dstH, float left, float top, float width, float height);
     void drawRegion(GLuint id, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, uint8_t flip,
                     GLuint program = 0);
-    void drawCursor(float displayWidth, float displayHeight, float sourceLeft, float sourceTop, float cursorX, float cursorY);
+    bool drawCursor(float displayWidth, float displayHeight, float sourceLeft, float sourceTop, float cursorX, float cursorY);
 };
 #endif
 

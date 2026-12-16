@@ -112,7 +112,11 @@ disconnects on `MIC 0`. A connection is a recording — the app connects after `
 before — and it is also the acknowledgement: a `MIC` the app has been told is not repeated, but while `MIC 1` is
 wanted and no connection came the daemon asks again every tick (4×/s), and a message the socket could not take (its
 send buffer is four periods, so a busy app leaves no room) is forgotten and retried rather than counted as said.
-There is no flag file and no `pactl subscribe`.
+The source timer starts when PipeWire enters streaming. It first checks for a process cycle after 20 ms, then
+every 250 ms. On pause the timer stops after the app has been told to stop recording or has disconnected.
+The separate playback-only `pactl subscribe` watcher in `xdesk-session` checks for streams without an output at
+startup, when a playback stream appears or when output devices change. It rechecks after 100 ms before asking
+Pulse to move a still-unlinked stream to the default output.
 
 ## Why this is not just a smaller buffer
 

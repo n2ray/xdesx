@@ -9,7 +9,8 @@ import java.util.ArrayDeque;
  * Only this thread touches the active sender's sequence, FEC scratch and idle state. */
 final class VideoPump extends Thread {
     static final int CAPACITY = 5;
-    static final long SPACING_NS = 15_000_000L, MAX_AGE_NS = 90_000_000L;
+    private final long spacingNs;
+    static final long MAX_AGE_NS = 90_000_000L;
     private static final long RETRY_NS = 750_000_000L;
     private final UdpSender path;
     private final VideoWire wire;
@@ -35,8 +36,17 @@ final class VideoPump extends Thread {
         }
     }
 
-    VideoPump(UdpSender path, VideoWire wire) {
+    // Allow scheduler jitter within a frame. A fixed 15 ms gap backs up 90/120 Hz
+    // sources until the queue discards the entire chain and waits for another IDR.
+    static long spacing(int fps) {
+        // Timed waits can round up to a millisecond and wake late. Leave two
+        // milliseconds of headroom at high refresh rates to absorb that overshoot.
+        return fps <= 60 ? 15_000_000L : 1_000_000_000L / Math.min(120, fps) - 2_000_000L;
+    }
+
+    VideoPump(UdpSender path, VideoWire wire, int fps) {
         super("xdesx-video-udp");
+        spacingNs = spacing(fps);
         this.path = path;
         this.wire = wire;
     }
@@ -133,7 +143,7 @@ final class VideoPump extends Thread {
                         }
                         queue.removeFirst();
                         queuePeakNs = Math.max(queuePeakNs, now - f.added);
-                        nextSend = now + SPACING_NS;
+                        nextSend = now + spacingNs;
                     }
                     busy = true;
                     beat = pulse;

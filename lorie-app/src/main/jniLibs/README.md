@@ -26,6 +26,14 @@ and a local `assembleStandaloneRelease` needs it put there first.
 
 ## The source it is built from
 
+The 1.0.2-beta.2 pin builds on the runtime in beta.1. It reduces redundant directory lookups and
+final symlink checks, revalidates rapidly replaced links, checks destinations before creating emulated
+hard links and reads common ELF headers together. Shared memory scans stop once a request cannot fit.
+The on-disk hard-link format and the scope of the Ubuntu session are unchanged. The lock records the
+exact revision and the SHA-256 of a clean native ARM64 build.
+
+## Earlier runtime changes
+
 `c8c6706` is `9c7f7fb` - the merge of `feat/upstream-port` into `n2ray/burrow` (PR #26), tree-identical to `f484cb7`
 - plus the reopen of `/proc/self/fd/N` (below). On top of upstream RickyTr99/burrow: `afc0df8` plus `0b35981` /proc
 mounts, `f9ed279` + `746e8ea` netlink routes and the host name, `3835435` recv past the filter, part of `e0ba63e`;

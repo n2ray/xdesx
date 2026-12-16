@@ -1,5 +1,21 @@
-// Keep only the active window's insertion point. The GTK client owns coordinates
-// inside the window; xfwm4 can move its frame without moving that insertion point.
+// Window-local coordinates are stable across frame moves. A zero height caches
+// the absence of both properties, never the fallback from the last click.
+static gboolean read_anchor(Panel *p,Display *d,Window id,GdkRectangle *rect) {
+    Atom sources[]={p->anchor_atom,p->accessible_anchor_atom};
+    for (unsigned i=0;i<G_N_ELEMENTS(sources);++i) {
+        Atom type; int format; unsigned long n,remaining; unsigned char *bytes=NULL;
+        int status=XGetWindowProperty(d,id,sources[i],0,3,False,XA_INTEGER,
+                                      &type,&format,&n,&remaining,&bytes);
+        if (status==Success && type==XA_INTEGER && format==32 && n==3 && !remaining) {
+            long *a=(long *)bytes;
+            if (a[2]>0 && a[2]<=8192) *rect=(GdkRectangle){a[0],a[1],0,a[2]};
+        }
+        if (bytes) XFree(bytes);
+        if (status!=Success) return FALSE;
+        if (rect->height) break;
+    }
+    return TRUE;
+}
 static gboolean publish_anchor(gpointer data) {
     Panel *p=data;
     p->anchor_idle=0;
@@ -9,22 +25,20 @@ static gboolean publish_anchor(gpointer data) {
         GdkDisplay *gd=gdk_display_get_default();
         Display *d=GDK_DISPLAY_XDISPLAY(gd);
         Window id=wnck_window_get_xid(w), child;
-        Atom type; int format; unsigned long n, remaining; unsigned char *bytes=NULL;
-        gdk_x11_display_error_trap_push(gd);
-        Atom sources[]={p->anchor_atom,p->accessible_anchor_atom};
-        for (unsigned i=0;i<G_N_ELEMENTS(sources) && !h;++i) {
-            if (XGetWindowProperty(d,id,sources[i],0,3,False,XA_INTEGER,&type,&format,&n,&remaining,&bytes)==Success &&
-                    type==XA_INTEGER && format==32 && n==3 && !remaining) {
-                long *a=(long *)bytes;
-                if (a[2]>0 && a[2]<=8192 && XTranslateCoordinates(d,id,DefaultRootWindow(d),a[0],a[1],&x,&y,&child))
-                    h=a[2];
-            }
-            if (bytes) { XFree(bytes); bytes=NULL; }
-        }
+        GdkRectangle *cached=g_object_get_data(G_OBJECT(w),"xdesx-insertion");
         GdkPoint *click=g_object_get_data(G_OBJECT(w),"xdesx-last-click");
-        if (!h && click && XTranslateCoordinates(d,id,DefaultRootWindow(d),click->x,click->y,&x,&y,&child))
-            h=MAX(1,8*p->scale/100);
-        if (gdk_x11_display_error_trap_pop(gd)) h=0;
+        if (!cached || cached->height || click) {
+            GdkRectangle rect={0};
+            gdk_x11_display_error_trap_push(gd);
+            gboolean ok=cached || read_anchor(p,d,id,&rect);
+            GdkRectangle local=cached?*cached:rect;
+            if (!local.height && click) local=(GdkRectangle){click->x,click->y,0,MAX(1,8*p->scale/100)};
+            if (local.height && XTranslateCoordinates(d,id,DefaultRootWindow(d),local.x,local.y,&x,&y,&child))
+                h=local.height;
+            if (gdk_x11_display_error_trap_pop(gd)) h=0;
+            else if (ok && !cached)
+                g_object_set_data_full(G_OBJECT(w),"xdesx-insertion",g_memdup2(&rect,sizeof(rect)),g_free);
+        }
     }
     if (!h) x=y=0;
     if (x!=p->anchor_x || y!=p->anchor_y || h!=p->anchor_h) {
@@ -34,11 +48,17 @@ static gboolean publish_anchor(gpointer data) {
     }
     return G_SOURCE_REMOVE;
 }
-static void queue_anchor(Panel *p) {
+static void schedule_anchor(Panel *p) {
     if (!p->anchor_idle) p->anchor_idle=g_idle_add(publish_anchor,p);
 }
+// Focus and either insertion property invalidate both positive and negative results.
+static void queue_anchor(Panel *p) {
+    WnckWindow *w=wnck_screen_get_active_window(p->screen);
+    if (w) g_object_set_data(G_OBJECT(w),"xdesx-insertion",NULL);
+    schedule_anchor(p);
+}
 static void anchor_geometry(WnckWindow *w,Panel *p) {
-    if (w==wnck_screen_get_active_window(p->screen)) queue_anchor(p);
+    if (w==wnck_screen_get_active_window(p->screen)) schedule_anchor(p);
 }
 static GdkFilterReturn anchor_event(GdkXEvent *raw,GdkEvent *unused,gpointer data) {
     XEvent *e=raw; Panel *p=data;
@@ -78,7 +98,7 @@ static void remember_anchor_click(Panel *p) {
             g_object_set_data_full(G_OBJECT(target),"xdesx-last-click",g_memdup2(&point,sizeof(point)),g_free);
     }
     gdk_x11_display_error_trap_pop_ignored(gd);
-    queue_anchor(p);
+    schedule_anchor(p);
 }
 
 static gboolean anchor_buttons(GIOChannel *channel,GIOCondition condition,gpointer data) {

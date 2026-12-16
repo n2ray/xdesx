@@ -269,6 +269,7 @@ jobs:
     - name: Build the MediaCodec service for the built-in Linux
       run: |
         src=build/termux-va-src
+        git -C "$src" apply "$PWD/linux/hwvideo/termux-va-idle.patch"
         cc="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang"
         # The directory holds no committed binary any more (libburrow.so comes from burrow-runtime)
         mkdir -p lorie-app/src/main/jniLibs/arm64-v8a

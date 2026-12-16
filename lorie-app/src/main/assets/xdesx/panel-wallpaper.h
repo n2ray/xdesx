@@ -2,6 +2,7 @@
 
 // Keep the rendered image as the X root pixmap. No drawing process runs between changes.
 static void paint_wallpaper(Panel *p) {
+    if (p->wallpaper_timer) {g_source_remove(p->wallpaper_timer);p->wallpaper_timer=0;}
     Display *d=GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
     Window root=DefaultRootWindow(d);
     int w=wnck_screen_get_width(p->screen), h=wnck_screen_get_height(p->screen);
@@ -28,7 +29,22 @@ static void paint_wallpaper(Panel *p) {
     XChangeProperty(d,root,XInternAtom(d,"_XROOTPMAP_ID",False),XA_PIXMAP,32,PropModeReplace,(unsigned char*)&pix,1);
     XSetWindowBackgroundPixmap(d,root,pix);XClearWindow(d,root);XFlush(d);
     if(p->wallpaper) XFreePixmap(d,p->wallpaper);
-    p->wallpaper=pix;g_free(mode);
+    p->wallpaper=pix;p->wallpaper_width=w;p->wallpaper_height=h;g_free(mode);
+}
+static gboolean wallpaper_resized(gpointer data) {
+    Panel *p=data;
+    p->wallpaper_timer=0;
+    if (wnck_screen_get_width(p->screen)!=p->wallpaper_width ||
+        wnck_screen_get_height(p->screen)!=p->wallpaper_height)
+        paint_wallpaper(p);
+    return G_SOURCE_REMOVE;
+}
+// GDK can report both monitor and size changes for a single rotation. Let
+// libwnck catch up and decode the image only for the settled dimensions.
+static void queue_wallpaper(Panel *p,gboolean new_image) {
+    if (new_image) p->wallpaper_width=p->wallpaper_height=0;
+    if (p->wallpaper_timer) g_source_remove(p->wallpaper_timer);
+    p->wallpaper_timer=g_timeout_add(80,wallpaper_resized,p);
 }
 static void wallpaper_choice(GtkButton *button,Panel *p){
     const char *mode=g_object_get_data(G_OBJECT(button),"mode");

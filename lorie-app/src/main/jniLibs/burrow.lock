@@ -1,17 +1,8 @@
-# Burrow, the container runtime of xdesx's built-in Linux (GPL-3.0), as arm64-v8a/libburrow.so of the APK. The binary
-# is not in this repository: the release workflow builds it (job burrow-runtime), and the release job cannot start
-# without that artifact. This file is the one place the pin is written - the job reads it, nothing else names a commit.
-#
-# It is built in the form its first builds were: `make` at the root of n2ray/burrow, with a native arm64 Ubuntu 24.04
-# (the runner ubuntu-24.04-arm) and clang 18.1.3 + LLD 18.1.3 from that distribution's archive. So built, the source is
-# byte-reproducible: an Ubuntu 24.04.5 arm64 VM with those packages built this commit (2445ab2, integ/xdesx: feat/v4l2
-# on bac503f and feat/suid - the phone's cameras as /dev/video* for every program, under the /dev an app is really
-# given: refused for reading, and EACCES for the vendor's own nodes. /dev answers for every spelling of itself - a
-# shell's glob of the nodes opens "/dev/" - and access() says what open() and the listing say) to the sha256 below,
-# from a fresh checkout. The
-# job fails on any other hash: a different toolchain is a decision taken here, with a new hash written down, not a
-# difference that reaches the APK unnoticed.
-# A new Burrow: the commit, this hash (from a build in that environment) and the README next to it change together.
+# Burrow is the GPL-3.0 runtime for the built-in Ubuntu session.
+# The workflow builds lib/arm64-v8a/libburrow.so on native Ubuntu 24.04 ARM64
+# using clang-18 and LLD 18.1.3. A clean local build reproduced this SHA-256.
+# Update the commit, the digest and the README together. The release job
+# checks the digest again before packaging the runtime in the APK.
 repository=n2ray/burrow
-commit=4a896394391047fe7b94a20a90c15a8268a20555
-sha256=1f259fce2d2baaa992afc311e616c2115172117781d5614644afa17c7fd32bfd
+commit=e8b4ae7052408f4e4cc987178d7e12b6957c56b9
+sha256=225f0d27a4707480d4355d34c2e0d31c6c6db5472ee0ddf462ffd22531f78608

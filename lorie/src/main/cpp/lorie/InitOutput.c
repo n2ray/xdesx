@@ -64,6 +64,7 @@ int todGlamorMaxLato(void);
 struct LorieBuffer *todGlamorVetrina(int i);
 Bool todGlamorUnaVetrina(PixmapPtr radice);
 Bool todGlamorPubblica(PixmapPtr radice, RegionPtr zona);
+int todGlamorDupFence(PixmapPtr radice);
 struct LorieBuffer *todGlamorPronta(PixmapPtr radice);
 Bool todGlamorInVolo(PixmapPtr radice);
 void todGlamorMostrata(PixmapPtr radice);
@@ -612,26 +613,29 @@ void lorieSetCursorVisible(Bool visible) {
 
     // Called for every touch and mouse event: only an actual visibility change needs a redraw,
     // otherwise a finger resting on the screen keeps the renderer drawing every vsync.
-    if (pvfb->state->cursor.visible == now)
+    if (__atomic_load_n(&pvfb->state->cursor.visible, __ATOMIC_RELAXED) == now)
         return;
 
-    pvfb->state->cursor.visible = now;
-    pvfb->state->cursor.moved = TRUE;
+    __atomic_store_n(&pvfb->state->cursor.visible, now, __ATOMIC_RELAXED);
+    lorieMarkCursor(&pvfb->state->cursor.moved);
     lorieRequestDesktopFrame();
     pthread_cond_signal(rendererCond);
 }
 
-static void lorieMoveCursor(DeviceIntPtr pDev, unused ScreenPtr pScr, int x, int y) {
-    if (!lorieCursorFromMouse(pDev))
+static void loriePositionCursor(int x, int y, Bool newShape) {
+    if (lorieStorePosition(&pvfb->state->cursor.x, &pvfb->state->cursor.y, x, y))
+        lorieMarkCursor(&pvfb->state->cursor.moved);
+    else if (!newShape)
         return;
-
-    pvfb->state->cursor.x = x;
-    pvfb->state->cursor.y = y;
-    pvfb->state->cursor.moved = TRUE;
     lorieRequestDesktopFrame();
     // No need to explicitly lock the mutex, it will cause waiting for rendering to be finished.
     // We are simply signaling the renderer in the case if it sleeps.
     pthread_cond_signal(rendererCond);
+}
+
+static void lorieMoveCursor(DeviceIntPtr pDev, unused ScreenPtr pScr, int x, int y) {
+    if (lorieCursorFromMouse(pDev))
+        loriePositionCursor(x, y, FALSE);
 }
 
 static void lorieConvertCursor(CursorPtr pCurs, uint32_t *data) {
@@ -687,10 +691,9 @@ static void lorieSetCursor(DeviceIntPtr pDev, unused ScreenPtr pScr, CursorPtr p
         pvfb->state->cursor.width = pvfb->state->cursor.height = 0;
     }
     pvfb->state->cursor.updated = true;
-    lorieRequestDesktopFrame();
     lorie_mutex_unlock(&pvfb->state->cursor.lock, &pvfb->state->cursor.lockingPid);
 
-    lorieMoveCursor(NULL, NULL, x0, y0);
+    loriePositionCursor(x0, y0, TRUE);
 }
 
 static miPointerSpriteFuncRec loriePointerSpriteFuncs = {
@@ -750,9 +753,18 @@ void ddxRequestDone(void) {
 
 // tod: the vetrina glamor has finished writing becomes the one the app shows. The lock is held only to switch
 // rootWindowTextureID: the renderer reads it under the lock, so after this it never samples the other vetrina,
-// which the next publish writes. FALSE while the GPU is not done, or the renderer holds the lock for its draw:
-// lorieShowTimer looks again 1 ms later, the X thread does not wait for either.
+// which the next publish writes. FALSE while the GPU is not done, or the renderer holds the lock for its draw.
 static OsTimerPtr lorieShowTimer;
+static int lorieShowFd = -1;
+
+static void lorieUnwatchFence(void) {
+    if (lorieShowFd < 0)
+        return;
+    RemoveNotifyFd(lorieShowFd);
+    close(lorieShowFd);
+    lorieShowFd = -1;
+}
+
 static Bool lorieShowRoot(void) {
     PixmapPtr root = pScreenPtr ? pScreenPtr->devPrivate : NULL;
     LorieBuffer *shown = todGlamorPronta(root);
@@ -772,6 +784,11 @@ static Bool lorieShowRoot(void) {
     pvfb->state->drawRequested = TRUE;
     lorie_mutex_unlock(&pvfb->state->lock, &pvfb->state->lockingPid);
     todGlamorMostrata(root);
+    // A refresh may have completed the handoff before the fd callback.
+    if (lorieShowFd >= 0) {
+        lorieUnwatchFence();
+        TimerCancel(lorieShowTimer);
+    }
     if (pvfb->frameHeld) {
         pvfb->frameHeld = FALSE;
         lorieGrantFrame(&pvfb->state->waitForNextFrame);
@@ -781,7 +798,34 @@ static Bool lorieShowRoot(void) {
 }
 
 static CARD32 lorieShowRootTimer(__unused OsTimerPtr timer, __unused CARD32 time, __unused void *arg) {
+    lorieUnwatchFence();
     return lorieShowRoot() ? 0 : 1;
+}
+
+static void lorieFenceReady(int fd, unused int ready, unused void *arg) {
+    if (fd != lorieShowFd)
+        return;
+    lorieUnwatchFence();
+    // The fd is only a wakeup. Check the EGL sync even on an error notification.
+    if (lorieShowRoot())
+        TimerCancel(lorieShowTimer);
+    else
+        lorieShowTimer = TimerSet(lorieShowTimer, 0, 1, lorieShowRootTimer, NULL);
+}
+
+static void lorieAwaitRoot(PixmapPtr root) {
+    if (lorieShowRoot())
+        return;
+    int fd = todGlamorDupFence(root);
+    if (fd >= 0) {
+        if (SetNotifyFd(fd, lorieFenceReady, X_NOTIFY_READ, NULL))
+            lorieShowFd = fd;
+        else
+            close(fd);
+    }
+    // If the driver misses a notification, resume the original 1 ms checks
+    // within 4 ms. Lock contention and non-exportable fences always use 1 ms.
+    lorieShowTimer = TimerSet(lorieShowTimer, 0, lorieShowFd >= 0 ? 4 : 1, lorieShowRootTimer, NULL);
 }
 
 // tod: the root's damage into the vetrina the app does not show, without waiting for the GPU. With one vetrina
@@ -804,8 +848,7 @@ static Bool loriePublishRoot(void) {
     // while the old publish waited for the GPU); the next tick grants it again in any case.
     if (lorieClaimFrame(&pvfb->state->waitForNextFrame))
         pvfb->frameHeld = TRUE;
-    if (!lorieShowRoot())
-        lorieShowTimer = TimerSet(lorieShowTimer, 0, 1, lorieShowRootTimer, NULL);
+    lorieAwaitRoot(root);
     return TRUE;
 }
 
@@ -891,7 +934,7 @@ static Bool lorieRedraw(__unused ClientPtr pClient, __unused void *closure) {
         lorieShowRoot();
         if (!nonEmpty || !loriePublishRoot())
             pvfb->awaitRootDamage = TRUE;
-        if (pvfb->state->drawRequested || pvfb->state->cursor.moved || pvfb->state->cursor.updated)
+        if (pvfb->state->drawRequested || lorieCursorPending(&pvfb->state->cursor.moved) || pvfb->state->cursor.updated)
             pthread_cond_signal(rendererCond);
         return TRUE;
     }
@@ -919,7 +962,7 @@ static Bool lorieRedraw(__unused ClientPtr pClient, __unused void *closure) {
         pvfb->state->drawRequested = TRUE;
     }
 
-    if (pvfb->state->drawRequested || pvfb->state->cursor.moved || pvfb->state->cursor.updated) {
+    if (pvfb->state->drawRequested || lorieCursorPending(&pvfb->state->cursor.moved) || pvfb->state->cursor.updated) {
         pvfb->state->rootWindowTextureID = LorieBuffer_description(priv->buffer)->id;
 
         // Sending signal about pending root window changes to renderer thread.
@@ -1143,6 +1186,7 @@ static Bool lorieCloseScreen(ScreenPtr pScreen) {
         free(vblank);
     }
     __atomic_store_n(&pvfb->vblank_pending, 0, __ATOMIC_RELEASE);
+    lorieUnwatchFence();
     TimerFree(lorieShowTimer);   // tod: a pending show belongs to this generation's root
     lorieShowTimer = NULL;
 
@@ -1239,6 +1283,8 @@ static Bool lorieRRScreenSetSize(ScreenPtr pScreen, CARD16 width, CARD16 height,
     lorieSyncOutputSize(pScreen);
 
     oldPixmap = pScreen->GetScreenPixmap(pScreen);
+    lorieUnwatchFence();
+    TimerCancel(lorieShowTimer);
     pScreen->SetScreenPixmap(newPixmap);
     if (pvfb->damage) {
         DamageUnregister(pvfb->damage);
@@ -1272,7 +1318,7 @@ static Bool lorieRRScreenSetSize(ScreenPtr pScreen, CARD16 width, CARD16 height,
     RRScreenSizeNotify(pScreen);
     lorieVidModeUpdate(pScreen, pvfb->root.framerate);
     update_desktop_dimensions();
-    pvfb->state->cursor.moved = TRUE;
+    pvfb->state->drawRequested = TRUE;
     lorieRequestDesktopFrame();
 
     // tod: the renderer refuses the old root's vetrina at the new size and waits for another one, which only a
@@ -1283,8 +1329,7 @@ static Bool lorieRRScreenSetSize(ScreenPtr pScreen, CARD16 width, CARD16 height,
         RegionInit(&all, &box, 1);
         if (todGlamorPubblica(newPixmap, &all)) {
             DamageEmpty(pvfb->damage);
-            if (!lorieShowRoot())
-                lorieShowTimer = TimerSet(lorieShowTimer, 0, 1, lorieShowRootTimer, NULL);
+            lorieAwaitRoot(newPixmap);
         }
         RegionUninit(&all);
     }

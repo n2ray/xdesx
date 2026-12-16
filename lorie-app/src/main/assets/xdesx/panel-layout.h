@@ -12,13 +12,17 @@ typedef struct {
 static void remember_geometry(Placement *t,const char *screen,int max) {
     if (t->w<=0 || t->h<=0 || !screen[0]) return;
     GdkRectangle r={t->x,t->y,t->w,t->h};
-    g_hash_table_insert(t->screens,g_strdup(screen),g_memdup2(&r,sizeof(r)));
-    char *dir=g_build_filename("config","layout",screen,NULL),*file=g_build_filename(dir,t->hash,NULL);
-    g_mkdir_with_parents(dir,0700);
+    GdkRectangle *saved=g_hash_table_lookup(t->screens,screen);
+    if (!saved) g_hash_table_insert(t->screens,g_strdup(screen),g_memdup2(&r,sizeof(r)));
+    else *saved=r;
+    g_autofree char *dir=g_build_filename("config","layout",screen,NULL);
+    g_autofree char *file=g_build_filename(dir,t->hash,NULL),*previous=NULL;
     char line[128];
     snprintf(line,sizeof(line),"%d %d %d %d %d",t->x,t->y,t->w,t->h,max);
+    // Windows of the same class share this file but have independent in-memory positions.
+    if (g_file_get_contents(file,&previous,NULL,NULL) && !strcmp(previous,line)) return;
+    if (!previous) g_mkdir_with_parents(dir,0700);
     g_file_set_contents(file,line,-1,NULL);
-    g_free(file); g_free(dir);
 }
 static gboolean save_position(gpointer data) {
     Placement *t=data;
@@ -33,12 +37,15 @@ static gboolean save_position(gpointer data) {
     return G_SOURCE_REMOVE;
 }
 static void position_changed(WnckWindow *w,Placement *t) {
+    if (!t->panel->remember) return;
     if (t->timer) g_source_remove(t->timer);
     t->timer=g_timeout_add(450,save_position,t);
 }
 static void state_change(WnckWindow *w,WnckWindowState changed,WnckWindowState state,Placement *t) {
     if(changed&(WNCK_WINDOW_STATE_FULLSCREEN|WNCK_WINDOW_STATE_MINIMIZED)) update_fullscreen(t->panel);
-    position_changed(w,t);
+    if(changed&(WNCK_WINDOW_STATE_FULLSCREEN|WNCK_WINDOW_STATE_MINIMIZED|
+                WNCK_WINDOW_STATE_MAXIMIZED_HORIZONTALLY|WNCK_WINDOW_STATE_MAXIMIZED_VERTICALLY))
+        position_changed(w,t);
 }
 static void free_position(gpointer data) {
     Placement *t=data;

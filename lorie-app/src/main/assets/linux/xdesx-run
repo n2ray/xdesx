@@ -23,16 +23,8 @@ The actual GPU switch is done by xdesx-gpu-run.
 import os
 from pathlib import Path
 import re
-import shutil
 import stat
 import sys
-import tempfile
-
-try:
-    import tomllib
-except ImportError:
-    sys.exit("xdesx-run: Python 3.11 or newer is required (tomllib)")
-
 
 SCHEMA = 2
 GPU_VALUES = ("auto", "qualcomm", "turnip")
@@ -227,6 +219,10 @@ def read_limited(path, limit):
 
 def parse_profile(data, source):
     try:
+        import tomllib
+    except ImportError:
+        raise Failure("Python 3.11 or newer is required (tomllib)")
+    try:
         text = data.decode("utf-8")
     except UnicodeDecodeError as error:
         raise Failure("%s is not UTF-8: %s" % (source, error))
@@ -297,6 +293,8 @@ def resolved_profile(env, app):
 
 
 def atomic_write(path, data, mode, replace=True):
+    import tempfile
+
     directory = os.path.dirname(path) or "."
     fd = -1
     temporary = None
@@ -542,6 +540,8 @@ def detect_steam_app(env):
 
 
 def find_tool(name, env):
+    import shutil
+
     candidates = []
     found = shutil.which(name, path=env.get("PATH"))
     if found:
@@ -555,13 +555,15 @@ def find_tool(name, env):
 
 
 def dispatch(env, policy, program, arguments):
-    gpu_run = find_tool("xdesx-gpu-run", env)
-    command = [gpu_run, policy, program]
-    command.extend(arguments)
+    # Inheriting the session GPU needs no environment changes. Avoid loading
+    # a second Python interpreter and its libraries through Burrow on every launch.
+    command = [program, *arguments]
+    if policy != "inherit":
+        command = [find_tool("xdesx-gpu-run", env), policy, *command]
     try:
-        os.execvpe(gpu_run, command, env)
+        os.execvpe(command[0], command, env)
     except OSError as error:
-        raise Failure("cannot launch %s: %s" % (program, error))
+        raise Failure("cannot launch %s: %s" % (command[0], error))
 
 
 def cmd_run(args, env):

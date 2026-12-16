@@ -5,7 +5,7 @@
 #
 #   a) A file dialog opens on a fresh install with no manual apt step: the portal answers a FileChooser request, the
 #      chooser window is mapped, and both ways a person or a program ends it - closing the request, Escape in the
-#      dialog - take it away and answer the program that asked. This is the path a sandboxed program (and Chrome's
+#      dialog - take it away with the expected signal behavior. This is the path a sandboxed program (and Chrome's
 #      portal-enabled dialog) uses; an image without xdg-desktop-portal-gtk, with a backend the portal does not select,
 #      or with a backend that never answers its requests, fails right here.
 #   b) The phone's storage is in the dialog's sidebar: /mnt/xdesx and /mnt/phone are directories, are in the GTK
@@ -60,10 +60,10 @@ done
 # --- a) a file dialog through the portal --------------------------------------------------------------------------
 # The portal's FileChooser has OpenFile/SaveFile/SaveFiles (1.21): OpenDialog was removed long ago, and asking for it
 # answers UnknownMethod on an image where file dialogs otherwise work. The request's own object answers a Response
-# signal (0 chosen, 1 cancelled, 2 failed), and the portal only lets the program that made the request end it: a
+# signal (0 chosen, 1 cancelled, 2 other termination), and the portal only lets the program that made the request end it: a
 # second bus client is told "Unmatched caller". So one process (xportal.py) opens the dialog and cancels it, the way a
 # program does: once by closing the request, once by pressing Escape in the dialog (the Cancel button's key). Both must
-# take the dialog away and answer the program.
+# take the dialog away. Only Escape should emit a Response, with code 1.
 if ! python3 -c 'import gi' 2>/dev/null; then
     unmet "a) python3-gi is missing (sudo apt install python3-gi), so the portal cannot be asked from here"
 elif ! command -v xprop >/dev/null 2>&1; then
@@ -71,7 +71,8 @@ elif ! command -v xprop >/dev/null 2>&1; then
 else
     portal_case() {     # how (close|escape), what a person or a program would call it
         log=$work/portal-$1.log
-        python3 "$here/xportal.py" cancel "$1" >"$log" 2>&1 || true
+        status=0
+        python3 "$here/xportal.py" cancel "$1" >"$log" 2>&1 || status=$?
         evidence "$log"
         request=$(sed -n 's/^request=//p' "$log" | head -1)
         dialog=$(sed -n 's/^dialog=//p' "$log" | head -1)
@@ -84,13 +85,8 @@ else
             fail "a) $2: the portal did not take a request: $(head -1 "$log")"
         elif [ -z "$dialog" ] || [ "$dialog" = none ]; then
             fail "a) $2: no chooser window appeared within 15 s ($verdict)"
-        elif grep -q "^verdict=the request ended" "$log"; then
+        elif [ "$status" = 0 ] && grep -q "^verdict=the request ended" "$log"; then
             pass "a) $2: $verdict"
-            # A closed request answers nobody (the portal's own words), an escape answers with the dialog's response:
-            # 1 is cancelled, and anything else is the backend's, not the program's, idea of what happened.
-            if [ "$1" = escape ] && [ "$response" != 1 ]; then
-                note "a) the dialog answered Response($response) to Escape; 1 (cancelled) is what the spec names"
-            fi
         elif [ -n "$refusal" ]; then
             fail "a) $2: the portal refused to end the request ($refusal) — a program that closes its own file dialog
      (Firefox, Chrome, a save-as cancelled) is told the same, and the dialog stays on screen"
