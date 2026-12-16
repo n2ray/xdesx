@@ -22,7 +22,7 @@ src = work / "xfwm4-4.20.0"
 # behaviour, fullscreen-csd.patch the geometry a client that draws its own frame needs in fullscreen, window-icons.patch
 # drops the icon work that has no visible result, local-hostname.patch the guest's host name (each file says why).
 for name in ("fullscreen.patch", "fullscreen-csd.patch", "window-icons.patch", "local-hostname.patch",
-             "compositor-clip.patch"):
+             "compositor-clip.patch", "smooth-corners.patch"):
     with (here / name).open() as patch:
         subprocess.run(["patch", "-p1"], cwd=src, stdin=patch, check=True)
 (src/"src/xdesx-placement.h").write_bytes((here/"placement.h").read_bytes())

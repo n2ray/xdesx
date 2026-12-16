@@ -1,7 +1,7 @@
 """Generate sharp XFWM decoration and Xcursor assets at the three desktop scales."""
 import io
 import struct
-from PIL import Image, ImageDraw
+from PIL import Image, ImageColor, ImageDraw
 
 PAPER = "#f7f7f8"
 EDGE = "#c5c5c7"
@@ -19,6 +19,36 @@ def png(im):
     im.save(buf,format="PNG")
     return buf.getvalue()
 
+def corner_atlas(radius, grip, paper, edge):
+    """Four mirrored corners. Left half masks the window, right half paints its rim."""
+    paper, edge = map(ImageColor.getrgb, (paper, edge))
+    size = 2 * radius
+    atlas = Image.new("RGBA", (2 * size, size))
+    # Supersample at build time only. The lower inner arc follows the resize
+    # border so the client's square corners cannot reach the outside stroke.
+    samples = 8
+    area = samples ** 2
+    for y in range(radius):
+        for x in range(radius):
+            distances = [(x + (i + .5) / samples) ** 2 + (y + (j + .5) / samples) ** 2
+                         for i in range(samples) for j in range(samples)]
+            outer = sum(d < radius ** 2 for d in distances)
+            fill = sum(d < (radius - 1) ** 2 for d in distances)
+            stroke = outer - fill
+            for bottom in (False, True):
+                inner = sum(d < (radius - grip) ** 2 for d in distances) if bottom else fill
+                rim = outer - inner
+                # The rim is composited over the masked window. Account for the
+                # remaining transmittance so inner + rim equals outer coverage.
+                mask = round(255 * inner / (area - rim)) if inner else 0
+                color = tuple(round((a * stroke + b * (fill - inner)) / rim)
+                              for a, b in zip(edge, paper)) if rim else (0, 0, 0)
+                v = radius + y if bottom else radius - 1 - y
+                for u in (radius - 1 - x, radius + x):
+                    atlas.putpixel((u, v), (255, 255, 255, mask))
+                    atlas.putpixel((size + u, v), (*color, round(255 * rim / area)))
+    return atlas
+
 def decorations(z,scale,dark=False):
     paper,edge,ink=("#25262a","#46474c","#eeeff2") if dark else (PAPER,EDGE,INK)
     factor=scale/100
@@ -26,6 +56,7 @@ def decorations(z,scale,dark=False):
     folder=f"share/themes/Xdesx{'Dark' if dark else ''}{scale}/xfwm4/"
     def save(name,im): z.writestr(folder+name+".png",png(im))
     h=px(32)
+    save("xdesx-corners", corner_atlas(px(12), px(4), paper, edge))
     for state in ("active","inactive"):
         for name in ["title-"+str(i) for i in range(1,6)]+["top-left","top-right","left","right","bottom","bottom-left","bottom-right"]:
             corner=name in ("top-left","top-right","bottom-left","bottom-right")

@@ -86,11 +86,11 @@
 +        for (int y = 0; y < radius; y++)
 +        {
 +            int inset = 0;
-+            int dy = 2 * (radius - y) - 1;
++            int dy = radius - y - 1; /* Keep pixels even partly covered by the arc. */
 +            while (inset < radius)
 +            {
-+                int dx = 2 * (radius - inset) - 1;
-+                if (dx * dx + dy * dy <= 4 * radius * radius) break;
++                int dx = radius - inset - 1;
++                if (dx * dx + dy * dy < radius * radius) break;
 +                inset++;
 +            }
 +            if (!inset) continue;
