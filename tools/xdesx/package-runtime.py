@@ -114,7 +114,9 @@ subprocess.run([BIN/"aarch64-linux-android30-clang","-O2","-I"+str(prefix/"inclu
 links["bin/xdesx-window"]=client.name
 wm=native/"libxdwm.so"
 subprocess.run([BIN/"aarch64-linux-android30-clang","-O2","-std=c11","-I"+str(prefix/"include"),
-    HERE/"wm/main.c","-L"+str(prefix/"lib"),"-Wl,--allow-shlib-undefined","-lX11","-o",wm],check=True)
+    HERE/"wm/main.c",HERE/"wm/layers.c",HERE/"wm/probe-ahb.c","-L"+str(prefix/"lib"),"-Wl,--allow-shlib-undefined",
+    "-lXcomposite","-lXdamage","-lXfixes","-lXrender","-lXext","-lX11","-lX11-xcb",
+    "-lxcb","-lxcb-dri3","-landroid","-o",wm],check=True)
 links["bin/xdesx-wm"]=wm.name
 # Compile the internal panel module against the same pinned Bionic ABI as its host.
 includes = ["include", "include/gtk-3.0", "include/glib-2.0", "lib/glib-2.0/include",

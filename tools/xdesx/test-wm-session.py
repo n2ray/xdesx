@@ -22,8 +22,12 @@ def desktop_child(name):
         assert sys.argv[1:] == ["--compositor=on"]
     Path(name).write_text(str(os.getpid()))
     if name == "xdesx-wm":
-        assert sys.argv[1:] == ["--ready-fd", "3"]
         trial = os.environ["TRIAL"]
+        args = ["--ready-fd", "3"]
+        if trial.startswith("layers-"):
+            args.insert(0, "--layers")
+            trial = trial.removeprefix("layers-")
+        assert sys.argv[1:] == args
         if trial == "exit":
             sys.exit(1)
         if trial != "hang":
@@ -36,18 +40,18 @@ def check(root, trial):
     run = root / "run"
     request = run / "xdesx-wm-once"
     if trial:
-        request.touch()
+        request.write_text("layers\n" if trial.startswith("layers-") else "")
     env = dict(os.environ, XDG_RUNTIME_DIR=str(run), TMPDIR=str(root), TRIAL=trial)
     shell = ["/bin/sh", "session.sh"]
     with subprocess.Popen(shell, cwd=root, env=env, stdin=subprocess.PIPE) as session:
         try:
-            wm = "xdesx-wm" if trial == "ready" else "xfwm4"
+            wm = "xdesx-wm" if trial in ("ready", "layers-ready") else "xfwm4"
             deadline = time.monotonic() + 6
             while not ((root / wm).exists() and (root / "xfce4-panel").exists()):
                 assert session.poll() is None and time.monotonic() < deadline, trial
                 time.sleep(.02)
             assert (root / "xdesx-wm").exists() == bool(trial)
-            assert (root / "xfwm4").exists() == (trial != "ready")
+            assert (root / "xfwm4").exists() == (wm == "xfwm4")
             assert not request.exists() and not list(root.glob("xdesx-wm.*"))
             # A second launch cannot consume a request meant for the next desktop.
             request.touch()
@@ -68,7 +72,7 @@ def check(root, trial):
 
 def main():
     source = Path(__file__).resolve().parents[2] / "lorie-app/src/main/assets/xdesx/session.sh"
-    for trial in ("", "ready", "exit", "malformed", "hang"):
+    for trial in ("", "ready", "exit", "malformed", "hang", "layers-ready", "layers-exit"):
         with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as bus:
             root = Path(tmp)
             (root / "run").mkdir()

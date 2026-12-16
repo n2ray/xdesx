@@ -20,13 +20,16 @@ cc=${CC:-cc}
 if [ -x /opt/X11/bin/Xvfb ]; then
     PATH=$PATH:/opt/X11/bin
     x11="-I/opt/X11/include -L/opt/X11/lib -lX11"
+    layers="-lXcomposite -lXdamage -lXfixes -lXrender -lXext"
     xtst=-lXtst
 else
     x11=$(pkg-config --cflags --libs x11)
+    layers=$(pkg-config --cflags --libs xcomposite xdamage xfixes xrender xext)
     xtst=$(pkg-config --cflags --libs xtst)
 fi
-"$cc" -std=c11 -Wall -Wextra -Werror wm/main.c -o "$tmp/xdesx-wm" $x11
-"$cc" -std=c11 -Wall -Wextra -Werror wm/test-x11.c -o "$tmp/test-x11" $x11 $xtst
+"$cc" -std=c11 -Wall -Wextra -Werror wm/main.c wm/layers.c -o "$tmp/xdesx-wm" $layers $x11
+"$cc" -std=c11 -Wall -Wextra -Werror wm/test-x11.c -o "$tmp/test-x11" $xtst $x11
+"$cc" -std=c11 -Wall -Wextra -Werror wm/test-layers.c -o "$tmp/test-layers" $xtst $layers $x11
 
 # Never use the caller's X server or touch their cookie file. Bootstrap the
 # server's cookie before Xvfb picks the free display number for the client.
@@ -51,4 +54,6 @@ done
 case "$number" in ''|*[!0-9]*) exit 1 ;; esac
 export DISPLAY=":$number"
 xauth add "$DISPLAY" . "$cookie"
-XDESX_WM_TEST_DISPLAY=$DISPLAY "$tmp/test-x11" "$tmp/xdesx-wm"
+export XDESX_WM_TEST_DISPLAY=$DISPLAY
+"$tmp/test-x11" "$tmp/xdesx-wm"
+"$tmp/test-layers" "$tmp/xdesx-wm"

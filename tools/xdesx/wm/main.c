@@ -12,6 +12,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "model.h"
+#include "layers.h"
 
 static Display *display;
 static Window root, check;
@@ -478,11 +479,12 @@ static void dispatch(XEvent *e) {
     }
 }
 
-static bool start(void) {
+static bool start(bool preview) {
     root = DefaultRootWindow(display);
     XSetErrorHandler(xerror);
     claiming = true;
-    XSelectInput(display,root,SubstructureRedirectMask | SubstructureNotifyMask | StructureNotifyMask);
+    XSelectInput(display,root,SubstructureRedirectMask | SubstructureNotifyMask | StructureNotifyMask |
+                 (preview ? PropertyChangeMask : 0));
     XSync(display,False);
     claiming = false;
     if (conflict) {
@@ -526,7 +528,23 @@ static bool start(void) {
     return true;
 }
 
+#ifdef __ANDROID__
+int probe_ahb(Display *d);
+#endif
+
 int main(int argc, char **argv) {
+#ifdef __ANDROID__
+    /* Keep a diagnostic failure isolated from the session's owning WM. */
+    if (argc == 2 && !strcmp(argv[1],"--probe-ahb")) {
+        Display *probe = XOpenDisplay(NULL);
+        if (!probe) return 1;
+        int status = probe_ahb(probe);
+        XCloseDisplay(probe);
+        return status;
+    }
+#endif
+    bool preview = argc > 1 && !strcmp(argv[1],"--layers");
+    if (preview) { --argc; ++argv; }
     int ready_fd = -1;
     if (argc == 3 && !strcmp(argv[1],"--ready-fd")) {
         char *end;
@@ -540,7 +558,13 @@ int main(int argc, char **argv) {
         fputs("xdesx-wm: cannot open display\n",stderr);
         return 1;
     }
-    if (!start()) {
+    if (!start(preview)) {
+        XCloseDisplay(display);
+        return 1;
+    }
+    Layers *layers = preview ? layers_start(display,check) : NULL;
+    if (preview && !layers) {
+        fputs("xdesx-wm: cannot start isolated window layers\n",stderr);
         XCloseDisplay(display);
         return 1;
     }
@@ -550,10 +574,20 @@ int main(int argc, char **argv) {
         close(ready_fd);
         if (n != 6) return 1;
     }
+    unsigned burst = 0;
     for (;;) {
         XEvent event;
         XNextEvent(display,&event);
         dispatch(&event);
         if (stack_dirty) publish_stack();
+        if (layers) {
+            layers = layers_event(layers,&event);
+            if (!layers) continue;
+            /* Batch queued events but keep presenting during continuous input. */
+            if (++burst >= 64 || !XPending(display)) {
+                layers_present(layers);
+                burst = 0;
+            }
+        }
     }
 }

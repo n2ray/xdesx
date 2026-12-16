@@ -1,0 +1,294 @@
+/* Run on test-wm.sh's private Xvfb, after the plain WM has exited. */
+#define _POSIX_C_SOURCE 200809L
+#include <X11/Xlib.h>
+#include <X11/Xatom.h>
+#include <X11/Xutil.h>
+#include <X11/extensions/XTest.h>
+#include <X11/extensions/Xcomposite.h>
+#include <X11/extensions/Xrender.h>
+#include <X11/extensions/shape.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+static Display *d;
+static Window root;
+static pid_t manager;
+
+#define CHECK(expr) do { if (!(expr)) { \
+    fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #expr); exit(1); \
+} } while (0)
+#define AWAIT(expr) do { \
+    int tries = 300; \
+    while (!(expr)) { \
+        if (!--tries) { fprintf(stderr, "TIMEOUT %s:%d: %s\n", __FILE__, __LINE__, #expr); exit(1); } \
+        nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL); \
+    } \
+} while (0)
+
+static void stop_wm(void) {
+    if (manager > 0) {
+        kill(manager, SIGKILL);
+        waitpid(manager, NULL, 0);
+    }
+}
+
+static int visible(Window w, int width, int height) {
+    XWindowAttributes a;
+    CHECK(XGetWindowAttributes(d, w, &a));
+    return a.map_state == IsViewable && a.width == width && a.height == height;
+}
+
+static void paint(Drawable w, int x, int width, int height, unsigned long argb) {
+    GC gc = XCreateGC(d, w, GCForeground, &(XGCValues){.foreground = argb});
+    XFillRectangle(d, w, gc, x, 0, (unsigned)width, (unsigned)height);
+    XFreeGC(d, gc);
+}
+
+static Pixmap wallpaper(Atom property, unsigned long color) {
+    Pixmap p = XCreatePixmap(d, root, 1, 1, DefaultDepth(d, DefaultScreen(d)));
+    paint(p, 0, 1, 1, color);
+    XChangeProperty(d, root, property, XA_PIXMAP, 32, PropModeReplace, (unsigned char *)&p, 1);
+    return p;
+}
+
+/* Read the root for the final composite, or a separately named window pixmap
+ * for its unobscured contents. Never infer either from a WM-private property. */
+static unsigned long rgb(Drawable src, int x, int y) {
+    XImage *image = XGetImage(d, src, x, y, 1, 1, AllPlanes, ZPixmap);
+    CHECK(image);
+    unsigned long pixel = XGetPixel(image, 0, 0) & 0xffffff;
+    XDestroyImage(image);
+    return pixel;
+}
+
+static void expect(int x, int y, unsigned long expected, int tolerance, const char *what) {
+    unsigned long got = 0;
+    for (int i = 0; i < 300; ++i) {
+        got = rgb(root, x, y);
+        int shift;
+        for (shift = 0; shift < 24; shift += 8)
+            if (abs((int)((got >> shift) & 255) - (int)((expected >> shift) & 255)) > tolerance) break;
+        if (shift == 24) return;
+        nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL);
+    }
+    fprintf(stderr, "FAIL %s at (%d,%d), expected #%06lx ±%d, got #%06lx\n",
+            what, x, y, expected, tolerance, got);
+    exit(1);
+}
+
+static void popup(Window back) {
+    XVisualInfo v;
+    CHECK(XMatchVisualInfo(d, DefaultScreen(d), 32, TrueColor, &v));
+    XRenderPictFormat *f = XRenderFindVisualFormat(d, v.visual);
+    CHECK(f && f->direct.alpha == 24 && f->direct.alphaMask == 255);
+    XSetWindowAttributes a = {.override_redirect = True,
+        .colormap = XCreateColormap(d, root, v.visual, AllocNone)};
+    Window w = XCreateWindow(d, root, 140, 120, 288, 84, 0, 32, InputOutput, v.visual,
+                             CWOverrideRedirect | CWBorderPixel | CWBackPixel | CWColormap, &a);
+    XMapWindow(d, w);
+    paint(w, 0, 96, 84, 0);
+    paint(w, 96, 96, 84, 0x80782814);
+    paint(w, 192, 96, 84, 0xfff05028);
+    expect(380, 150, 0xf05028, 0, "opaque popup");
+    expect(188, 150, 0x204080, 0, "transparent popup");
+    /* Premultiplied #782814 + (127/255) * #204080. */
+    expect(284, 150, 0x884854, 1, "half-transparent popup");
+    /* A pure damage update below a stationary popup must be recomposited. */
+    paint(back, 0, 580, 360, 0x402040);
+    expect(188, 150, 0x402040, 0, "transparent over new content");
+    expect(284, 150, 0x983834, 1, "new blend");
+    expect(380, 150, 0xf05028, 0, "opaque over new content");
+    paint(back, 0, 580, 360, 0x204080);
+    expect(284, 150, 0x884854, 1, "restore blend");
+    XDestroyWindow(d, w);
+    XFreeColormap(d, a.colormap);
+    expect(380, 150, 0x204080, 0, "popup closed");
+    puts("PASS ARGB popup (0%, 50%, 100%), damage below it and teardown");
+}
+
+static void shaped_popup(void) {
+    XSetWindowAttributes a = {.override_redirect = True, .background_pixel = 0xefaa12};
+    Window w = XCreateWindow(d, root, 140, 120, 240, 80, 0, 24, InputOutput, CopyFromParent,
+                             CWOverrideRedirect | CWBackPixel, &a);
+    XRectangle half = {0, 0, 120, 80};
+    XShapeCombineRectangles(d, w, ShapeBounding, 0, 0, &half, 1, ShapeSet, Unsorted);
+    XMapWindow(d, w);
+    expect(200, 150, 0xefaa12, 0, "shaped popup left");
+    expect(320, 150, 0x204080, 0, "shaped popup right cutout");
+    half.x = 120;
+    XShapeCombineRectangles(d, w, ShapeBounding, 0, 0, &half, 1, ShapeSet, Unsorted);
+    expect(320, 150, 0xefaa12, 0, "swapped shape");
+    expect(200, 150, 0x204080, 0, "old shape cleared");
+    XShapeCombineMask(d, w, ShapeBounding, 0, 0, None, ShapeSet);
+    expect(200, 150, 0xefaa12, 0, "restored rectangle left");
+    expect(320, 150, 0xefaa12, 0, "restored rectangle right");
+    XDestroyWindow(d, w);
+    expect(200, 150, 0x204080, 0, "shaped popup closed");
+    puts("PASS 24-bit bounding shape, dynamic change and reset");
+}
+
+static Window focus(void) {
+    Window w;
+    int revert;
+    XGetInputFocus(d, &w, &revert);
+    return w;
+}
+
+static void handoff(Atom cm) {
+    Window existing = XCreateSimpleWindow(d, root, 100, 100, 300, 180, 0, 0, 0x9ca724);
+    XSelectInput(d, existing, ButtonPressMask | ButtonReleaseMask);
+    XMapWindow(d, existing);
+    AWAIT(focus() == existing);
+    expect(220, 180, 0x9ca724, 0, "existing client before handoff");
+
+    Window successor = XCreateSimpleWindow(d, root, 0, 0, 1, 1, 0, 0, 0);
+    XSetSelectionOwner(d, cm, successor, CurrentTime);
+    CHECK(XGetSelectionOwner(d, cm) == successor);
+    /* A mapped client after SelectionClear proves the WM still handles requests.
+     * With the overlay gone, painting the real root must now reach the screen. */
+    Window next = XCreateSimpleWindow(d, root, 200, 150, 300, 180, 0, 0, 0x518ec1);
+    XMapWindow(d, next);
+    AWAIT(focus() == next);
+    XSetWindowBackground(d, root, 0x263957);
+    XClearWindow(d, root);
+    expect(89, 89, 0x263957, 0, "uncovered root after handoff");
+    expect(220, 180, 0x518ec1, 0, "new client after handoff");
+
+    CHECK(XTestFakeMotionEvent(d, DefaultScreen(d), 130, 120, 0));
+    CHECK(XTestFakeButtonEvent(d, Button1, True, 0));
+    CHECK(XTestFakeButtonEvent(d, Button1, False, 0));
+    XEvent event;
+    AWAIT(XCheckTypedWindowEvent(d, existing, ButtonPress, &event));
+    AWAIT(XCheckTypedWindowEvent(d, existing, ButtonRelease, &event));
+    AWAIT(focus() == existing);
+    expect(220, 180, 0x9ca724, 0, "raise existing client after handoff");
+    CHECK(XGetSelectionOwner(d, cm) == successor);
+    XDestroyWindow(d, existing);
+    XDestroyWindow(d, next);
+    /* The successor must be able to take exclusive manual redirection. */
+    XCompositeRedirectSubwindows(d, root, CompositeRedirectManual);
+    XCompositeUnredirectSubwindows(d, root, CompositeRedirectManual);
+    XSync(d, False);
+    XDestroyWindow(d, successor);
+    puts("PASS compositor selection handoff, ordinary desktop, focus and click replay");
+}
+
+static void launch(const char *path) {
+    manager = fork();
+    CHECK(manager >= 0);
+    if (!manager) {
+        close(ConnectionNumber(d));
+        execl(path, path, "--layers", (char *)NULL);
+        perror("exec xdesx-wm --layers");
+        _exit(127);
+    }
+}
+
+int main(int argc, char **argv) {
+    const char *display = getenv("XDESX_WM_TEST_DISPLAY");
+    CHECK(argc == 2 && display && getenv("DISPLAY") && !strcmp(display, getenv("DISPLAY")));
+    CHECK((d = XOpenDisplay(display)) != NULL);
+    root = DefaultRootWindow(d);
+    Atom cm = XInternAtom(d, "_NET_WM_CM_S0", False);
+    CHECK(XGetSelectionOwner(d, cm) == None);
+    int major, minor;
+    CHECK(XCompositeQueryVersion(d, &major, &minor));
+    CHECK(major > 0 || minor >= 3);
+    atexit(stop_wm);
+    Window incumbent = XCreateSimpleWindow(d, root, 0, 0, 1, 1, 0, 0, 0);
+    XSetSelectionOwner(d, cm, incumbent, CurrentTime);
+    CHECK(XGetSelectionOwner(d, cm) == incumbent);
+    launch(argv[1]);
+    int status;
+    AWAIT(waitpid(manager, &status, WNOHANG) == manager);
+    manager = 0;
+    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 1);
+    CHECK(XGetSelectionOwner(d, cm) == incumbent);
+    XDestroyWindow(d, incumbent);
+    CHECK(XGetSelectionOwner(d, cm) == None);
+    puts("PASS existing compositor keeps its selection");
+
+    Atom background = XInternAtom(d, "_XROOTPMAP_ID", False);
+    Pixmap tile = wallpaper(background, 0x162c40);
+    launch(argv[1]);
+    AWAIT(XGetSelectionOwner(d, cm) != None);
+    Window owner = XGetSelectionOwner(d, cm);
+    CHECK(owner);
+    expect(89, 89, 0x162c40, 0, "initial tiled wallpaper");
+
+    Window back = XCreateSimpleWindow(d, root, 100, 100, 560, 340, 0, 0, 0x912776);
+    XSelectInput(d, back, ButtonPressMask | ButtonReleaseMask);
+    XMapWindow(d, back);
+    expect(220, 190, 0x912776, 0, "lower window");
+    Window front = XCreateSimpleWindow(d, root, 80, 80, 620, 400, 0, 0, 0x37b35a);
+    XMapWindow(d, front);
+    expect(220, 190, 0x37b35a, 0, "fully covering window");
+
+    Pixmap layer = XCompositeNameWindowPixmap(d, back);
+    CHECK(rgb(layer, 120, 90) == 0x912776);
+    paint(back, 0, 560, 340, 0x315579);
+    CHECK(rgb(layer, 120, 90) == 0x315579);
+    CHECK(rgb(root, 220, 190) == 0x37b35a);
+    XResizeWindow(d, back, 580, 360);
+    AWAIT(visible(back, 580, 360));
+    Pixmap resized = XCompositeNameWindowPixmap(d, back);
+    paint(back, 0, 580, 360, 0x204080);
+    CHECK(rgb(resized, 120, 90) == 0x204080);
+    CHECK(rgb(layer, 120, 90) == 0x315579);
+    XFreePixmap(d, resized);
+    CHECK(rgb(root, 220, 190) == 0x37b35a);
+    XFreePixmap(d, layer);
+    XMoveWindow(d, front, 350, 230);
+    expect(220, 190, 0x204080, 0, "reveal updated contents");
+    expect(520, 360, 0x37b35a, 0, "moved window");
+    expect(89, 89, 0x162c40, 0, "move exposed wallpaper");
+    puts("PASS fully covered pixmaps old #315579 / new #204080, screen #37b35a, revealed #204080");
+    Pixmap replacement = wallpaper(background, 0x9260bc);
+    expect(89, 89, 0x9260bc, 0, "updated wallpaper");
+    XFreePixmap(d, tile);
+
+    XResizeWindow(d, front, 160, 90);
+    AWAIT(visible(front, 160, 90));
+    paint(front, 0, 160, 90, 0xc13e15);
+    expect(430, 275, 0xc13e15, 0, "shrink and repaint");
+    expect(520, 360, 0x204080, 0, "clear old bounds");
+    XResizeWindow(d, front, 400, 280);
+    AWAIT(visible(front, 400, 280));
+    paint(front, 0, 400, 280, 0x73bc82);
+    expect(720, 475, 0x73bc82, 0, "expanded area");
+    XUnmapWindow(d, front);
+    expect(430, 275, 0x204080, 0, "hidden window");
+    expect(720, 475, 0x9260bc, 0, "hide exposed new wallpaper");
+    XMapWindow(d, front);
+    AWAIT(visible(front, 400, 280));
+    paint(front, 0, 400, 280, 0x2479d3);
+    expect(430, 275, 0x2479d3, 0, "remapped window");
+    puts("PASS shrink, grow, old bounds, remap and tiled wallpaper updates");
+    popup(back);
+    shaped_popup();
+
+    CHECK(XTestFakeMotionEvent(d, DefaultScreen(d), 170, 140, 0));
+    CHECK(XTestFakeButtonEvent(d, Button1, True, 0));
+    CHECK(XTestFakeButtonEvent(d, Button1, False, 0));
+    XEvent event;
+    AWAIT(XCheckTypedWindowEvent(d, back, ButtonPress, &event));
+    CHECK(event.xbutton.x == 70 && event.xbutton.y == 40);
+    AWAIT(XCheckTypedWindowEvent(d, back, ButtonRelease, &event));
+    expect(430, 275, 0x204080, 0, "raise on click");
+    XDestroyWindow(d, back);
+    expect(430, 275, 0x2479d3, 0, "destroy raised window");
+    XDestroyWindow(d, front);
+    expect(430, 275, 0x9260bc, 0, "last window destroyed");
+    CHECK(XGetSelectionOwner(d, cm) == owner);
+    puts("PASS overlay input passthrough, restacking and destruction");
+    handoff(cm);
+    XDeleteProperty(d, root, background);
+    XFreePixmap(d, replacement);
+    XCloseDisplay(d);
+    return 0;
+}

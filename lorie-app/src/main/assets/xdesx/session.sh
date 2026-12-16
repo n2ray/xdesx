@@ -58,9 +58,14 @@ children="$! $children"
 # A developer can request one trial in files/xd/run. Consume the request before
 # starting the WM so even a crash returns the next desktop to its usual setup.
 try_xdesx_wm() {
-    [ -f run/xdesx-wm-once ] && rm run/xdesx-wm-once || return 1
+    [ -f run/xdesx-wm-once ] || return 1
+    # Only an explicit "layers" marker opts into the XRender preview.
+    mode=$(cat run/xdesx-wm-once) || return 1
+    rm run/xdesx-wm-once || return 1
+    set -- --ready-fd 3
+    if [ "$mode" = layers ]; then set -- --layers "$@"; fi
     marker=$(mktemp "$TMPDIR/xdesx-wm.XXXXXX") || return 1
-    "$PWD/bin/xdesx-wm" --ready-fd 3 3>"$marker" &
+    "$PWD/bin/xdesx-wm" "$@" 3>"$marker" &
     wm=$!
     children="$wm $children"
     # The WM acknowledges ownership of the root on fd 3. Keep stdin for the
