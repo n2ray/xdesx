@@ -1,5 +1,7 @@
 # Android apps on the external display
 
+> Historical XDesk engineering notes. For the current xdesx app, see the [user manual](../../MANUAL.md).
+
 Status: shipped in v0.2.0. It started from a prototype on a Xiaomi 15 Ultra (HyperOS 3, Android 16, no root) with RustDesk 1.5.1 controlling a Mac, and this document specified turning it into a proper XDesk feature. The prototype (`Bridge.java`, `evcap.c` and others) was removed for v0.2.0 and is in the git history before that. Later sections record what was decided after each round, newest last.
 
 ## Goal

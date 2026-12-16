@@ -1,8 +1,6 @@
-# XDesk wireless display protocol, version 2
+# xdesx wireless display protocol, version 2
 
-XDesk on the phone (the sender) streams one of its displays to XDesk Receiver on another device (a phone without
-video output, a projector, a TV box) over the local network. The receiver shows the picture and plays the sound;
-with a touch screen, mouse or keyboard it can also send input, as XDesk for a computer does (see below).
+The xdesx phone app sends the external desktop to **XDesk Receiver** on an Android device. See the [pairing instructions](README.md) for user-facing steps. The receiver name, service identifiers and wire formats are shared with XDesk. Sections about browser and computer clients describe interoperability and do not imply those controls appear in xdesx.
 
 ## Discovery
 

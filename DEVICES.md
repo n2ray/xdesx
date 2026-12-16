@@ -1,5 +1,7 @@
 # xdesx 设备设计
 
+> **历史设计** · 原文保留当时的功能和界面名称。当前 xdesx 的操作步骤见[使用手册](MANUAL.zh-CN.md)。
+
 状态：v4（2026-11-15，分支 `ds-badge`：外部设备的条目图标加设备徽章，见 §3.2），v3（2026-11-14，分支 `exch-board7`：手机启动器、外接屏主屏、启动台、Dock 合成一个"交换台"，见 §3、§4），v2（同日，`exch-lin4`：Linux 环境改成本地设备，不再有"连接"），v1 同日随 `exch-dev` 落地。前提是 `DISPLAY.md` 第一期（单窗口交换机）和 `INPUT.md`。
 
 > **2026-12-09（round 37）：** 本文写的实现是旧外壳（`XdesxActivity` 与 `ChooserView`/`Switchboard`/`SwitcherOverlay`/

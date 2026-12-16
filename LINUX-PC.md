@@ -1,5 +1,7 @@
 # Linux 电脑（LINUX-PC.md）
 
+> **设计记录** · 原文保留当时的功能和界面名称。当前 xdesx 的操作步骤见[使用手册](MANUAL.zh-CN.md)。
+
 状态：设想 v0.1（2026-11-15），还没有写代码，什么都没定。公开讨论在 issue #9（https://github.com/n2ray/xdesx/issues/9）。优先级：在 Windows（WINDOWS.md、issue #8）之后；整个桌面那一层和 Windows 共用。
 相关：DEVICES.md §2 的设备表、DISPLAY.md（以后的无根 X、Wayland 路线）、SHELF.md（和 Linux 电脑互传文件走 LocalSend）。
 

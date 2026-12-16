@@ -56,9 +56,7 @@ this page is the whole guarantee.
 
 ## Reporting a vulnerability
 
-The app packages Termux:X11's X server: see https://termux.dev/security for that part. For xdesx
-itself, open an issue in this repository; do not attach a guest's private keys, and remember that a
-report about "a Linux program did X" starts from one uid that can do X by design.
+See the [xdesx reporting instructions](../SECURITY.md). Public reports must omit credentials, key material and private files.
 
 ---
 
@@ -112,6 +110,4 @@ keystore 而不是客人里；锁屏时让 X 服务器不再接受新程序的�
 
 ## 报告漏洞
 
-应用打包的是 Termux:X11 的 X 服务器，那部分见 https://termux.dev/security。xdesx 本身请在本仓库
-开 issue；不要附上客人的私钥，也请记得"某个 Linux 程序做了 X"这类报告，起点是一个本来就能做 X 的
-uid。
+参阅 [xdesx 安全问题反馈说明](../SECURITY.md)。请勿在公开反馈中提交密码、密钥或私人文件。

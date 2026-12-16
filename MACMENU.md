@@ -1,5 +1,7 @@
 # Mac 应用的菜单（MACMENU.md）
 
+> **历史设计** · 原文保留当时的功能和界面名称。当前 xdesx 的操作步骤见[使用手册](MANUAL.zh-CN.md)。
+
 状态：v1（2026-11-15 实现：§2–§5，§8 的关闭和退出已先行）；依赖 Sill 菜单协议的客户端（kind 24 / 27 / 25，为「退出应用」移植，见 SALL-SYNC.md）和通知的角落按钮（NOTIFY.md §4.1 的铃铛，抽成共用的 `CornerButton`）。
 
 > **2026-12-09（round 37）：** 本文写的实现是旧外壳（`XDeskActivity` 与 `ChooserView`/`Switchboard`/`SwitcherOverlay`/

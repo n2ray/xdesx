@@ -1,5 +1,7 @@
 # Keeping XDesk's Mac support in step with Sall
 
+> Historical XDesk engineering notes. For the current xdesx app, see the [user manual](MANUAL.md).
+
 XDesk shows a Mac through [Sill](https://github.com/Saffsanity/sill) on the Mac. Its client code is a port of
 Sall, the owner's own third-party Android client for Sill (github.com/n2ray/sall, `AndroidClient/`; not an official Sill app), which follows upstream
 Sill. This file says which Sall commit each part follows and how to see what changed since.

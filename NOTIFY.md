@@ -1,5 +1,7 @@
 # 外屏上的通知（NOTIFY.md）
 
+> **历史设计** · 原文保留当时的功能和界面名称。当前 xdesx 的操作步骤见[使用手册](MANUAL.zh-CN.md)。
+
 状态：v1 已实现，随 0.6.0-beta.2 发布（2026-11-15）。优先级：0.6.0 之后的第一项。快捷键登记在 SHORTCUTS.md。
 
 > **2026-12-09（round 37）：** 本文写的实现是旧外壳（`XdesxActivity` 与 `ChooserView`/`Switchboard`/`SwitcherOverlay`/

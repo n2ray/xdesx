@@ -1,5 +1,7 @@
 # xdesx 显示设计
 
+> **历史设计** · 原文保留当时的功能和界面名称。当前 xdesx 的操作步骤见[使用手册](MANUAL.zh-CN.md)。
+
 状态：v3.1（2026-11-13），还没有写代码。v3.1 按用户的决定分成两期：先做单窗口，性能第一。
 
 > **2026-12-09（round 37）：** 本文写的实现是旧外壳（`XdesxActivity` 与 `ChooserView`/`Switchboard`/`SwitcherOverlay`/

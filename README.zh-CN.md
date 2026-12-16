@@ -4,7 +4,7 @@
 
 手机上跑 Ubuntu 浏览器，旁边开着 Android 聊天窗口，需要时连回局域网里的 Mac。接上显示器和键鼠就能办公，拔掉外屏后可以在手机上继续。
 
-[下载 1.0.1 手机端](https://github.com/n2ray/xdesx/releases/download/v1.0.1/xdesx.apk) · [下载接收端](https://github.com/n2ray/xdesx/releases/download/v1.0.1/xdesx-receiver.apk) · [发布说明](release-notes/xdesx-1.0.1.md) · [使用手册](MANUAL.zh-CN.md) · [English](README.md)
+[官网](https://xdesx.app/) · [下载手机端](https://github.com/n2ray/xdesx/releases/latest/download/xdesx.apk) · [下载接收端](https://github.com/n2ray/xdesx/releases/latest/download/xdesx-receiver.apk) · [使用手册](MANUAL.zh-CN.md) · [发布说明](https://github.com/n2ray/xdesx/releases/latest) · [English](README.md)
 
 ![xdesx 手机内屏桌面，左侧是 Android 计算器，右侧是 Ubuntu 终端](docs/img/xdesx-desktop.png)
 
@@ -13,8 +13,8 @@
 | 工作环境 | 应用运行在哪里 | 用法 |
 | --- | --- | --- |
 | Android | 手机本地 | 在窗口中使用聊天、邮件等应用，支持全屏 |
-| Ubuntu | 手机本地，按需安装 | 用 APT 装软件，运行桌面浏览器、办公软件和开发工具 |
-| Mac | 局域网中的 Mac | 通过 macOS 自带的高性能屏幕共享操作远端桌面，支持声音和键鼠 |
+| Ubuntu | 手机内置，按需安装 | 用 APT 装软件，运行桌面浏览器、办公软件和开发工具 |
+| Mac | 局域网中的 Mac | 仅支持具备「高性能」屏幕共享功能的 Mac（Apple 芯片，macOS 14 或更高版本），通过局域网传输画面、声音和键鼠操作 |
 
 - **显示**　内屏、有线外屏或兼容的无线接收端。每块屏幕分别记住分辨率、缩放和帧率上限。
 - **输入**　可接键盘鼠标，也可用手机当触摸板和键盘。Android 和 Linux 之间可复制粘贴文本。
@@ -22,11 +22,11 @@
 
 ## 快速开始
 
-**需要 Android 11 或更高版本的 ARM64 手机。** 无需 Root，也无需另装 Termux 或 XDesk。有线外屏要求手机支持视频输出。
+**需要 Android 11 或更高版本的 ARM64 手机。** 无需 Root。有线外屏要求手机支持视频输出。
 
 1. 安装 APK，按提示用无线调试配对或通过 Shizuku 激活。这项授权用于控制其他应用，手机重启后需重新激活。
-2. 接上显示器，或从手机的「更多」菜单开启内屏桌面。
-3. 需要 Linux 软件时，在「全局设置 → Linux」下载并安装 Ubuntu。
+2. 接上显示器，或点手机上的「更多 → 在手机上使用桌面」。
+3. 需要 Linux 软件时，在桌面左上角的 X 菜单中选择「全局设置 → Linux → 安装 Ubuntu 核心」。
 
 **HyperOS**　按提示开启「USB 调试（安全设置）」。建议把 xdesx 加入「游戏加速」，减少系统限频导致的视频卡顿。
 
@@ -51,7 +51,7 @@ flowchart TD
 
 | 组件 | 实现 |
 | --- | --- |
-| 桌面 | 基于 Termux:X11 的内置 X 服务器、xfwm4 窗口管理器和自研面板插件 |
+| 桌面 | 内置 X 服务器、xfwm4 窗口管理器和自研面板插件 |
 | Linux | [Burrow](https://github.com/n2ray/burrow) 通过 seccomp trap 提供系统调用兼容，Ubuntu 与 Android 共享内核，无需 ptrace |
 | 图形 | Mesa Zink 将 OpenGL 转为 Vulkan。默认使用 Turnip，兼容设备可通过 [libhybris 与 WSI](linux/vendor-wsi/README.md) 使用高通原厂驱动 |
 | 音视频 | PipeWire 处理音频，[VA-API 桥接层](linux/hwvideo/README.md) 将视频解码交给 Android MediaCodec |
@@ -80,6 +80,6 @@ xdesx 与 [XDesk](https://github.com/n2ray/xdesk) 同源，独立发布。xdesx 
 - **Android 与输入**　AOSP、Shizuku、libadb-android、scrcpy、libinput
 - **Mac 共享**　控制记录及键鼠消息格式来自 rootshell-vnc（MIT）。[实现与来源](docs/mac-share-provenance.md)
 
-[GPL-3.0-only](LICENSE) · [第三方许可声明](lorie-app/src/main/assets/licenses) · [已知问题](COMPATIBILITY.md) · [提交反馈](https://github.com/n2ray/xdesx/issues)
+[GPL-3.0-only](LICENSE) · [第三方许可声明](lorie-app/src/main/assets/licenses) · [文档索引](docs/README.md) · [已知问题](COMPATIBILITY.md) · [提交反馈](https://github.com/n2ray/xdesx/issues)
 
 反馈时请附手机型号、Android 版本、显示器连接方式和复现步骤。

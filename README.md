@@ -4,7 +4,7 @@
 
 Run a desktop browser on your phone next to an Android chat window. Connect to a Mac on your local network when you need it. Unplug the monitor and keep working on the phone screen.
 
-[Download 1.0.1 for phones](https://github.com/n2ray/xdesx/releases/download/v1.0.1/xdesx.apk) · [Download the receiver](https://github.com/n2ray/xdesx/releases/download/v1.0.1/xdesx-receiver.apk) · [Release notes](release-notes/xdesx-1.0.1.md) · [User manual](MANUAL.md) · [简体中文](README.zh-CN.md)
+[Website](https://xdesx.app/en/) · [Download for Android](https://github.com/n2ray/xdesx/releases/latest/download/xdesx.apk) · [Download receiver](https://github.com/n2ray/xdesx/releases/latest/download/xdesx-receiver.apk) · [User manual](MANUAL.md) · [Release notes](https://github.com/n2ray/xdesx/releases/latest) · [简体中文](README.zh-CN.md)
 
 ![Android Calculator beside an Ubuntu terminal on the xdesx phone desktop](docs/img/xdesx-desktop.png)
 
@@ -13,8 +13,8 @@ Run a desktop browser on your phone next to an Android chat window. Connect to a
 | Environment | Where apps run | Usage |
 | --- | --- | --- |
 | Android | On your phone | Open chat, email and other apps in windows or fullscreen |
-| Ubuntu | On your phone, after optional setup | Install desktop browsers, office suites and developer tools with APT |
-| Mac | On your Mac | Use high-performance macOS Screen Sharing over the local network with audio, keyboard and mouse input |
+| Ubuntu | On your phone, in the built-in Ubuntu environment | Install desktop browsers, office suites and developer tools with APT |
+| Mac | On your Mac | Requires High Performance Screen Sharing (Apple silicon, macOS 14 or later). Control the Mac over the local network with sound, keyboard and mouse input |
 
 - **Display** The built-in screen, a wired external display, or a compatible wireless receiver. Each screen remembers its own resolution, scaling, and frame rate cap.
 - **Input** Connect a keyboard and mouse, or use the phone as a touchpad and keyboard. Text can be copied and pasted between Android and Linux.
@@ -22,11 +22,11 @@ Run a desktop browser on your phone next to an Android chat window. Connect to a
 
 ## Quick start
 
-**Requires an ARM64 phone running Android 11 or later.** No root, Termux or separate XDesk install required. Your phone needs video output for a wired monitor.
+**Requires an ARM64 phone running Android 11 or later.** No root required. Your phone needs video output for a wired monitor.
 
 1. Install the APK. Pair via wireless debugging or use Shizuku to let xdesx send input to other apps. Reactivate after restarting the phone.
-2. Connect a monitor or open **More** on your phone to start the desktop on its built-in screen.
-3. For Linux apps, install Ubuntu under **Global Settings → Linux**.
+2. Connect a monitor or tap **More → Use desktop on phone**.
+3. For Linux apps, install Ubuntu under **Settings → Linux**.
 
 **HyperOS** Enable **USB debugging (Security settings)** when prompted. Adding xdesx to Game Turbo can reduce video stutter caused by CPU throttling.
 
@@ -51,7 +51,7 @@ flowchart TD
 
 | Component | Implementation |
 | --- | --- |
-| Desktop | A built-in X server based on Termux:X11, the xfwm4 window manager, and custom panel plugins |
+| Desktop | A built-in X server, the xfwm4 window manager, and custom panel plugins |
 | Linux | [Burrow](https://github.com/n2ray/burrow) provides system call compatibility via seccomp trap. Ubuntu shares the kernel with Android, with no ptrace needed |
 | Graphics | Mesa Zink translates OpenGL to Vulkan. Turnip is used by default. On compatible devices, the Qualcomm vendor driver can be used via [libhybris and WSI](linux/vendor-wsi/README.md) |
 | Audio and video | PipeWire handles audio. The [VA-API bridge layer](linux/hwvideo/README.md) hands video decoding to Android MediaCodec |
@@ -80,6 +80,6 @@ We thank the developers and maintainers of these projects.
 - **Android and input** AOSP, Shizuku, libadb-android, scrcpy, libinput
 - **Mac sharing** The control records and keyboard/mouse message formats come from rootshell-vnc (MIT). [Implementation and provenance](docs/mac-share-provenance.md)
 
-[GPL-3.0-only](LICENSE) · [Third-party license notices](lorie-app/src/main/assets/licenses) · [Known issues](COMPATIBILITY.md) · [Submit feedback](https://github.com/n2ray/xdesx/issues)
+[GPL-3.0-only](LICENSE) · [Third-party license notices](lorie-app/src/main/assets/licenses) · [Documentation](docs/README.md) · [Known issues](COMPATIBILITY.md) · [Submit feedback](https://github.com/n2ray/xdesx/issues)
 
 When reporting, please include your phone model, Android version, how the display is connected, and steps to reproduce.
