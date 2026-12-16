@@ -417,7 +417,11 @@ for encryption, fragmentation, parity, socket sends and idle pulses. Control and
 audio keep TCP ordering, as do video warm-up and TCP fallback. Closing an offer
 revokes its queue before closing its socket. A failed writer returns to TCP at a
 fresh keyframe. The sender queues up to five pictures plus the in-flight frame,
-spaces starts by at least 15 ms, and supersedes pending pictures at an IDR.
+and an IDR supersedes pending pictures. The minimum interval between sends is
+15 ms up to 60 fps. Above 60 fps it is one frame period minus 2 ms for scheduler
+jitter, using at most 120 fps. The desktop uses the active encoder rate and Mac
+passthrough uses the receiver rate. Run `CHECK_CADENCE=1 sh receiver/check/run.sh`
+to measure the queue with a synthetic source and a no-op transport.
 Overflow or a delta older than 90 ms invalidates the unsent chain. After the
 current write finishes the producer requests a key, retrying at most every 750 ms
 until it arrives. Frame numbers are allocated only on the writer.
