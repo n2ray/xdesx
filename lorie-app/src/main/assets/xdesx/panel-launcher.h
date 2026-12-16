@@ -1,9 +1,81 @@
-// The launcher and its thumbnails live only while the menu window is open.
+#include <sys/stat.h>
+
+// Keep scaled images on the panel's menu button, never the transient tiles.
+typedef struct {
+    GList link;
+    struct stat file;
+    GdkPixbuf *image;
+} LauncherIcon;
+typedef struct {
+    GHashTable *paths;
+    GQueue recent;
+    gsize bytes;
+    int side;
+} LauncherIcons;
+
+static void free_launcher_icon(gpointer data) {
+    LauncherIcon *icon=data;
+    g_object_unref(icon->image);
+    g_free(icon);
+}
+static void free_launcher_icons(gpointer data) {
+    LauncherIcons *cache=data;
+    g_hash_table_unref(cache->paths);
+    g_free(cache);
+}
+static void evict_launcher_icon(LauncherIcons *cache,LauncherIcon *icon) {
+    cache->bytes-=gdk_pixbuf_get_byte_length(icon->image);
+    g_queue_unlink(&cache->recent,&icon->link);
+    g_hash_table_remove(cache->paths,icon->link.data);
+}
+static GdkPixbuf *launcher_icon(Panel *p,const char *path,int side) {
+    GObject *owner=G_OBJECT(p->main_button);
+    LauncherIcons *cache=g_object_get_data(owner,"launcher-icons");
+    if(!cache || cache->side!=side){
+        cache=g_new0(LauncherIcons,1);
+        cache->side=side;
+        cache->paths=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,free_launcher_icon);
+        g_object_set_data_full(owner,"launcher-icons",cache,free_launcher_icons);
+    }
+    // Android icon filenames are versioned, but a Linux icon may change in place.
+    struct stat file;
+    LauncherIcon *icon=g_hash_table_lookup(cache->paths,path);
+    if(stat(path,&file)!=0 || !S_ISREG(file.st_mode)){
+        if(icon)evict_launcher_icon(cache,icon);
+        return NULL;
+    }
+    if(icon){
+        if(icon->file.st_dev==file.st_dev && icon->file.st_ino==file.st_ino &&
+           icon->file.st_size==file.st_size && icon->file.st_mtim.tv_sec==file.st_mtim.tv_sec &&
+           icon->file.st_mtim.tv_nsec==file.st_mtim.tv_nsec &&
+           icon->file.st_ctim.tv_sec==file.st_ctim.tv_sec && icon->file.st_ctim.tv_nsec==file.st_ctim.tv_nsec){
+            g_queue_unlink(&cache->recent,&icon->link);
+            g_queue_push_head_link(&cache->recent,&icon->link);
+            return g_object_ref(icon->image);
+        }
+        evict_launcher_icon(cache,icon);
+    }
+    GdkPixbuf *image=gdk_pixbuf_new_from_file_at_scale(path,side,side,TRUE,NULL);
+    if(!image)return NULL;
+    icon=g_new0(LauncherIcon,1);
+    icon->image=g_object_ref(image);
+    icon->file=file;
+    icon->link.data=g_strdup(path);
+    g_hash_table_insert(cache->paths,icon->link.data,icon);
+    g_queue_push_head_link(&cache->recent,&icon->link);
+    cache->bytes+=gdk_pixbuf_get_byte_length(image);
+    while(cache->bytes>4*1024*1024 || cache->recent.length>384)
+        evict_launcher_icon(cache,g_hash_table_lookup(cache->paths,cache->recent.tail->data));
+    return image;
+}
+
 typedef struct {
     Panel *panel;
     GtkWidget *popup, *grid, *search, *empty, *scroll, *gear;
     int tab;
     GKeyFile *favorites;
+    gchar *query;
+    guint icons_idle;
 } Launcher;
 
 static void update_launcher_gear(Launcher *l) {
@@ -19,19 +91,58 @@ static void size_launcher(Panel *p, GtkWidget *scroll) {
                                 MAX(1,MIN(gdk_screen_get_height(screen)*2/3,390*p->scale/100)));
 }
 
+// Read the current children each slice. Search, tab changes and a live Linux
+// catalog refresh can remove or reorder tiles between two slices.
+static gboolean load_launcher_icons(gpointer data) {
+    Launcher *l=data;
+    l->icons_idle=0;
+    if(!gtk_widget_get_mapped(l->grid))return G_SOURCE_REMOVE;
+    GtkAdjustment *adj=gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(l->scroll));
+    double top=gtk_adjustment_get_value(adj),bottom=top+gtk_adjustment_get_page_size(adj);
+    gint64 deadline=g_get_monotonic_time()+2000;
+    GList *rows=gtk_container_get_children(GTK_CONTAINER(l->grid));
+    for(GList *it=rows;it;it=it->next){
+        GtkWidget *row=it->data;
+        if(!gtk_widget_get_child_visible(row))continue;
+        GtkAllocation allocation;
+        gtk_widget_get_allocation(row,&allocation);
+        if(allocation.y+allocation.height<=top || allocation.y>=bottom)continue;
+        GtkWidget *tile=gtk_bin_get_child(GTK_BIN(row));
+        g_autofree char *path=g_object_steal_data(G_OBJECT(tile),"icon-path");
+        if(!path)continue;
+        GtkImage *picture=g_object_get_data(G_OBJECT(tile),"picture");
+        GdkPixbuf *icon=launcher_icon(l->panel,path,gtk_image_get_pixel_size(picture));
+        if(icon){
+            gtk_image_set_from_pixbuf(picture,icon);
+            g_object_unref(icon);
+        }else{
+            int category=GPOINTER_TO_INT(g_object_get_data(G_OBJECT(tile),"category"));
+            gtk_image_set_from_icon_name(picture,category==2?"utilities-terminal":"computer",GTK_ICON_SIZE_DIALOG);
+        }
+        if(g_get_monotonic_time()>=deadline){
+            l->icons_idle=g_idle_add(load_launcher_icons,l);
+            break;
+        }
+    }
+    g_list_free(rows);
+    return G_SOURCE_REMOVE;
+}
+static void queue_launcher_icons(GtkWidget *widget,Launcher *l) {
+    // First slice after layout and before paint. Further slices yield to GTK.
+    if(!l->icons_idle) l->icons_idle=g_idle_add_full(GTK_PRIORITY_RESIZE+1,load_launcher_icons,l,NULL);
+}
 static gboolean matches_app(GtkFlowBoxChild *child,gpointer data) {
     Launcher *l=data;
     GtkWidget *tile=gtk_bin_get_child(GTK_BIN(child));
     int tab=l->tab;
     if(tab==4 && !g_key_file_has_key(l->favorites,"apps",g_object_get_data(G_OBJECT(tile),"favorite-key"),NULL)) return FALSE;
     if(tab && tab!=4 && tab!=GPOINTER_TO_INT(g_object_get_data(G_OBJECT(tile),"category"))) return FALSE;
-    gchar *query=g_utf8_casefold(gtk_entry_get_text(GTK_ENTRY(l->search)),-1);
-    gboolean match=strstr(g_object_get_data(G_OBJECT(tile),"search-name"),query)!=NULL;
-    g_free(query);
-    return match;
+    return !l->query || !*l->query || strstr(g_object_get_data(G_OBJECT(tile),"search-name"),l->query)!=NULL;
 }
 static void filter_apps(GtkWidget *widget,Launcher *l) {
     if(!l->grid)return;
+    g_free(l->query);
+    l->query=g_utf8_casefold(gtk_entry_get_text(GTK_ENTRY(l->search)),-1);
     gtk_flow_box_invalidate_filter(GTK_FLOW_BOX(l->grid));
     GList *children=gtk_container_get_children(GTK_CONTAINER(l->grid));
     gboolean found=FALSE;
@@ -39,6 +150,7 @@ static void filter_apps(GtkWidget *widget,Launcher *l) {
     g_list_free(children);
     gtk_label_set_text(GTK_LABEL(l->empty),l->tab==4 && !*gtk_entry_get_text(GTK_ENTRY(l->search))?T("暂无收藏。右键点按应用即可添加。"):T("没有匹配的应用"));
     gtk_widget_set_visible(l->empty,!found);
+    queue_launcher_icons(NULL,l);
 }
 static void choose_tab(GtkToggleButton *button, Launcher *l) {
     if (!gtk_toggle_button_get_active(button)) return;
@@ -182,8 +294,14 @@ static gboolean favorite_menu(GtkWidget *tile,GdkEventButton *event,Launcher *l)
     gtk_widget_show_all(menu);
     return TRUE;
 }
+static void launcher_shutdown(GtkWidget *popup,Launcher *l) {
+    GtkAdjustment *adj=gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(l->scroll));
+    g_signal_handlers_disconnect_by_data(adj,l);
+    cancel_timer(&l->icons_idle);
+}
 static void launcher_free(gpointer data) {
     Launcher *l=data;
+    g_free(l->query);
     g_key_file_unref(l->favorites);
     g_free(l);
 }
@@ -199,10 +317,13 @@ static void app_tile(Launcher *l,const char *name,const char *id,const char *ico
     GtkWidget *tile=gtk_button_new(), *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,4);
     gtk_style_context_add_class(gtk_widget_get_style_context(tile),"app-tile");
     gtk_button_set_relief(GTK_BUTTON(tile),GTK_RELIEF_NONE);
-    GdkPixbuf *image=icon && g_path_is_absolute(icon)?gdk_pixbuf_new_from_file_at_scale(icon,side,side,TRUE,NULL):NULL;
-    GtkWidget *picture=image?gtk_image_new_from_pixbuf(image):gtk_image_new_from_icon_name(category==2?"utilities-terminal":"computer",GTK_ICON_SIZE_DIALOG);
+    GtkWidget *picture=gtk_image_new();
+    if(icon && g_path_is_absolute(icon)){
+        g_object_set_data_full(G_OBJECT(tile),"icon-path",g_strdup(icon),g_free);
+        g_object_set_data(G_OBJECT(tile),"picture",picture);
+    }else gtk_image_set_from_icon_name(GTK_IMAGE(picture),category==2?"utilities-terminal":"computer",GTK_ICON_SIZE_DIALOG);
+    gtk_widget_set_size_request(picture,side,side);
     gtk_image_set_pixel_size(GTK_IMAGE(picture),side);
-    if(image) g_object_unref(image);
     GtkWidget *label=gtk_label_new(name);
     gtk_label_set_max_width_chars(GTK_LABEL(label),10);
     gtk_label_set_ellipsize(GTK_LABEL(label),PANGO_ELLIPSIZE_END);
@@ -360,6 +481,11 @@ static void main_menu(GtkWidget *button,Panel *p) {
     gtk_box_pack_end(GTK_BOX(row),exit,FALSE,FALSE,0);
     gtk_box_pack_end(GTK_BOX(box),row,FALSE,FALSE,0);
     gtk_container_add(GTK_CONTAINER(l->popup),box);
+    GtkAdjustment *adj=gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll));
+    g_signal_connect(adj,"value-changed",G_CALLBACK(queue_launcher_icons),l);
+    g_signal_connect(adj,"changed",G_CALLBACK(queue_launcher_icons),l);
+    g_signal_connect(l->grid,"map",G_CALLBACK(queue_launcher_icons),l);
+    g_signal_connect(l->popup,"destroy",G_CALLBACK(launcher_shutdown),l);
     gtk_flow_box_set_filter_func(GTK_FLOW_BOX(l->grid),matches_app,l,NULL);
     g_signal_connect(l->search,"search-changed",G_CALLBACK(filter_apps),l);
     g_signal_connect(l->search,"activate",G_CALLBACK(first_result),l);

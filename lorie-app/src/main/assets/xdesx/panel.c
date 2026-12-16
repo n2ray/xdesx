@@ -40,6 +40,8 @@ typedef struct {
     Window dpi_owner;
     guint32 dpi_serial;
     Pixmap wallpaper;
+    guint wallpaper_timer;
+    int wallpaper_width,wallpaper_height;
     int cursor_event;
     int scale, render, return_sequence, rotation, fps, filter;
     // The room the panel's ends need for the phone display's rounded corners: the menu icon's inset on the left,
@@ -55,6 +57,7 @@ typedef struct {
     Display *click_display;
     int xi_opcode;
     guint tasks_idle, relayout_timer;
+    gboolean tasks_rebuild;
     GtkWidget *bar;      // the panel's own box: its next allocation is where the popups re-anchor
     gulong bar_handler;
     int screen_w, screen_h;
@@ -77,16 +80,17 @@ static gint run_dialog(GtkDialog *d) {
 #include "panel-art.h"
 
 
-static int menu_connect(void) {
+static int menu_connect_flags(int flags) {
     const char *name = g_getenv("XDESK_MENU");
     struct sockaddr_un addr = {.sun_family = AF_UNIX};
     if (!name || strlen(name) >= sizeof(addr.sun_path)-1) return -1;
     strcpy(addr.sun_path+1, name);
-    int fd = socket(AF_UNIX, SOCK_STREAM|SOCK_CLOEXEC, 0);
+    int fd = socket(AF_UNIX, SOCK_STREAM|SOCK_CLOEXEC|flags, 0);
     if (fd < 0) return -1;
     if(connect(fd,(void*)&addr,offsetof(struct sockaddr_un,sun_path)+1+strlen(name))<0){close(fd);return -1;}
     return fd;
 }
+static int menu_connect(void) { return menu_connect_flags(0); }
 static gboolean action(const char *value) {
     int fd=menu_connect();if(fd<0)return FALSE;
     char *line = g_strdup_printf("action %s\n", value);
@@ -376,7 +380,7 @@ static void queue_popup_placement(Panel *p) {
 
 static void panel_screen_size(GdkScreen *screen,Panel *p) {
     queue_relayout(p);
-    paint_wallpaper(p);
+    queue_wallpaper(p,FALSE);
     if (p->settings) update_setting_values(p);  // the resolution shown is the screen's, not the last one's
     if (p->fullscreen_bar) {
         int width=MAX(100,136*p->scale/100);
@@ -437,11 +441,15 @@ static void refresh(Panel *p) {
             }
         }
         int volume=0, maximum=0, fixed=0;
+        int old_bars=p->wifi_bars;
         p->wifi_bars=-1;
         if (g_strv_length(fields)>8 && sscanf(fields[8],"%d %d %d %d",&p->wifi_bars,&volume,&maximum,&fixed)==4) {
-            g_signal_handlers_block_by_func(p->volume_level,volume_changed,p);
-            gtk_adjustment_configure(p->volume_level,volume,0,MAX(1,maximum),1,10,0);
-            g_signal_handlers_unblock_by_func(p->volume_level,volume_changed,p);
+            if (gtk_adjustment_get_value(p->volume_level)!=volume ||
+                gtk_adjustment_get_upper(p->volume_level)!=MAX(1,maximum)) {
+                g_signal_handlers_block_by_func(p->volume_level,volume_changed,p);
+                gtk_adjustment_configure(p->volume_level,volume,0,MAX(1,maximum),1,10,0);
+                g_signal_handlers_unblock_by_func(p->volume_level,volume_changed,p);
+            }
             gtk_widget_set_sensitive(p->volume,!fixed && maximum>0);
             if ((fixed || maximum<=0) && p->volume_popup) gtk_widget_hide(p->volume_popup);
         }
@@ -479,6 +487,9 @@ static void refresh(Panel *p) {
         else if (strcmp(p->placed,p->profile)!=0) screen_changed(p);
         gchar **parts=g_strsplit(fields[2],"     ",3);
         if(g_strv_length(parts)==3) {
+            gboolean redraw=palette_changed || colors_changed || scale!=p->scale;
+            gboolean network_changed=old_bars!=p->wifi_bars || strcmp(p->network,parts[0])!=0;
+            int old_battery=p->battery,old_charging=p->charging;
             g_strlcpy(p->network,parts[0],sizeof(p->network));
             p->battery=-1;p->charging=g_str_has_prefix(parts[1],"充电");
             const char *num=strchr(parts[1],' ');
@@ -495,8 +506,8 @@ static void refresh(Panel *p) {
             const char *power=g_strv_length(fields)>9 ? fields[9] : parts[1];
             gtk_widget_set_tooltip_text(p->power_icon,power);
             atk_object_set_name(gtk_widget_get_accessible(p->power_icon),power);
-            gtk_widget_queue_draw(p->network_icon);
-            gtk_widget_queue_draw(p->power_icon);
+            if (redraw || network_changed) gtk_widget_queue_draw(p->network_icon);
+            if (redraw || old_battery!=p->battery || old_charging!=p->charging) gtk_widget_queue_draw(p->power_icon);
         }
         g_strfreev(parts);
         gboolean scale_changed=scale!=p->scale;
@@ -557,7 +568,7 @@ static void state_changed(GFileMonitor *m,GFile *file,GFile *other,GFileMonitorE
     char *name=g_file_get_basename(file);
     char *target=other?g_file_get_basename(other):NULL;
     if (g_strcmp0(name,"panel-state")==0 || g_strcmp0(target,"panel-state")==0) refresh(p);
-    if (!g_strcmp0(name,"wallpaper-update") || !g_strcmp0(target,"wallpaper-update")) paint_wallpaper(p);
+    if (!g_strcmp0(name,"wallpaper-update") || !g_strcmp0(target,"wallpaper-update")) queue_wallpaper(p,TRUE);
     if (!g_strcmp0(name,"notify-state") || !g_strcmp0(target,"notify-state")) {
         int previous=p->notify_names;notification_refresh(p);
         if(p->settings && previous!=p->notify_names)update_setting_values(p);
@@ -587,12 +598,13 @@ static void destroy(XfcePanelPlugin *plugin,Panel *p) {
     if (p->volume_popup) gtk_widget_destroy(p->volume_popup);
     g_object_unref(p->volume_level);
     if(p->launcher) gtk_widget_hide(p->launcher);
-    if(p->notification_popup) gtk_widget_hide(p->notification_popup);
+    if(p->notification_popup) gtk_widget_destroy(p->notification_popup);
     if(p->notify_expanded) g_hash_table_unref(p->notify_expanded);
     if(p->settings) gtk_widget_destroy(p->settings);
     Display *d=GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
     g_signal_handlers_disconnect_by_data(gdk_screen_get_default(),p);
     if(p->dpi_owner)XDestroyWindow(d,p->dpi_owner);
+    if (p->wallpaper_timer) g_source_remove(p->wallpaper_timer);
     Pixmap wallpaper=p->wallpaper;
     if(wallpaper) { XDeleteProperty(d,DefaultRootWindow(d),XInternAtom(d,"_XROOTPMAP_ID",False));XFreePixmap(d,wallpaper); }
     if(p->cursor_event) gdk_window_remove_filter(NULL,cursor_event,p);

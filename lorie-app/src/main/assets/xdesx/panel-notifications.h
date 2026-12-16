@@ -1,24 +1,13 @@
-static int notify_state(Panel *p){
-    char *data=NULL;int unread=0,version=0;
-    p->notify_access=p->notify_ready=0;p->notify_names=1;
-    if(g_file_get_contents("run/notify-state",&data,NULL,NULL))
-        sscanf(data,"%d %d %d %d %d",&p->notify_access,&p->notify_ready,&p->notify_names,&unread,&version);
-    g_free(data);return unread;
-}
-static gchar *notification_rows(void){
-    int fd=menu_connect();
-    if(fd<0)return NULL;
-    struct timeval timeout={1,0};setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof(timeout));
-    const char request[]="notify-list\n";
-    GString *data=g_string_new(NULL);
-    char buf[8192];ssize_t count=-1;
-    if(send(fd,request,sizeof(request)-1,MSG_NOSIGNAL)==sizeof(request)-1){
-        while((count=recv(fd,buf,sizeof(buf),0))>0 && data->len<4*1024*1024)
-            g_string_append_len(data,buf,count);
-    }
-    close(fd);
-    if(count!=0){g_string_free(data,TRUE);return NULL;}
-    return g_string_free(data,FALSE);
+#include <errno.h>
+
+typedef struct { int access,ready,names,unread,version; } NotifyState;
+static NotifyState notify_state(void) {
+    g_autofree char *data=NULL;
+    NotifyState s;
+    if(g_file_get_contents("run/notify-state",&data,NULL,NULL) &&
+       sscanf(data,"%d %d %d %d %d",&s.access,&s.ready,&s.names,&s.unread,&s.version)==5 &&
+       (!s.ready || s.access)) return s;
+    return (NotifyState){.names=1};
 }
 static void notification_command(GtkWidget *button,gpointer unused){
     action(g_object_get_data(G_OBJECT(button),"notify-action"));
@@ -57,7 +46,10 @@ struct NotifyPage {
     GHashTable *groups;
     GPtrArray *confirmation;
     guint generation,visible_timer,restore_timer;
-    gboolean closing,names;
+    gboolean closing;
+    NotifyState state;
+    guint read_watch,deadline;
+    GString *incoming;
     gchar *anchor_group,*anchor_row;
     double anchor_offset,old_scroll;
 };
@@ -331,6 +323,7 @@ static void notify_set_rows(NotifyPage *v,const char *data) {
         r->seen=seen;r->clearable=!strcmp(f[3],"1");r->opening=!strcmp(f[8],"1");
         g->unread+=!seen;g->clearable+=r->clearable;
         any_unread|=!seen;any_clear|=r->clearable;
+        if(v->state.names) f[4][0]=f[5][0]='\0';
         notify_label_text(r->title,*f[4]?f[4]:*f[5]?f[5]:T("通知"));
         notify_label_text(r->text,f[5]);gtk_widget_set_visible(r->text,*f[4] && *f[5]);
         notify_time(r,f[6]);gtk_widget_set_visible(r->dot,!seen);
@@ -358,27 +351,91 @@ static void notify_set_rows(NotifyPage *v,const char *data) {
     if(!any_clear)notify_cancel_clear(NULL,v);
     if(!v->restore_timer)v->restore_timer=g_timeout_add(40,notify_restore,v);
 }
-static void notification_contents(Panel *p) {
-    NotifyPage *v=g_object_get_data(G_OBJECT(p->notification_popup),"notify-page");
-    if(!v || v->closing)return;
-    gchar *data=p->notify_ready?notification_rows():NULL;
-    // A names-only policy change must remove old previews even during a socket failure.
-    if(data || !p->notify_ready || v->names!=p->notify_names)notify_set_rows(v,data?data:"");
-    v->names=p->notify_names;
-    const char *status=!p->notify_ready?T("无法读取手机通知"):(!data?T("暂时无法读取通知"):T("暂无通知"));
-    notify_label_text(v->status,status);
-    gtk_widget_set_visible(v->status,!p->notify_ready || !data || !g_hash_table_size(v->groups));
-    gtk_widget_set_visible(v->access,!p->notify_ready);
-    gtk_button_set_label(GTK_BUTTON(v->access),p->notify_access?T("重新连接通知服务"):T("在手机上授权通知访问"));
-    g_object_set_data_full(G_OBJECT(v->access),"notify-action",g_strdup(p->notify_access?"notify-rebind":"notify-access"),g_free);
-    g_free(data);
+// One nonblocking request per popup. Removing the watch also closes its socket.
+static void notify_cancel_read(NotifyPage *v) {
+    g_clear_handle_id(&v->read_watch,g_source_remove);
+    g_clear_handle_id(&v->deadline,g_source_remove);
+    if(v->incoming){g_string_free(v->incoming,TRUE);v->incoming=NULL;}
+}
+static gboolean same_notifications(NotifyState a,NotifyState b) {
+    return a.ready==b.ready && a.names==b.names && a.version==b.version && a.unread==b.unread;
+}
+static void notification_contents(NotifyPage *v,NotifyState state);
+static void notify_finish_read(NotifyPage *v,gboolean success) {
+    // The sender replaces notify-state atomically. Its file monitor event may
+    // still be waiting behind this socket event when previews are disabled.
+    NotifyState current=notify_state();
+    GString *rows=g_steal_pointer(&v->incoming);
+    notify_cancel_read(v);
+    if(!same_notifications(current,v->state)) notification_contents(v,current);
+    else {
+        if(success) notify_set_rows(v,rows->str);
+        notify_label_text(v->status,success?T("暂无通知"):T("暂时无法读取通知"));
+        gtk_widget_set_visible(v->status,!success || !g_hash_table_size(v->groups));
+    }
+    if(rows)g_string_free(rows,TRUE);
+}
+static gboolean notify_read_timeout(gpointer data) {
+    NotifyPage *v=data;
+    v->deadline=0;
+    notify_finish_read(v,FALSE);
+    return G_SOURCE_REMOVE;
+}
+static gboolean notify_receive(GIOChannel *channel,GIOCondition condition,gpointer data) {
+    NotifyPage *v=data;
+    // Yield to GTK between chunks even when the sender is continuously writable.
+    char buf[16384];
+    ssize_t n=recv(g_io_channel_unix_get_fd(channel),buf,sizeof(buf),0);
+    if(n>0 && v->incoming->len+n<=4*1024*1024) {
+        g_string_append_len(v->incoming,buf,n);
+        return G_SOURCE_CONTINUE;
+    }
+    if(n<0 && (errno==EINTR || errno==EAGAIN) && !(condition&(G_IO_ERR|G_IO_HUP|G_IO_NVAL)))
+        return G_SOURCE_CONTINUE;
+    v->read_watch=0;
+    notify_finish_read(v,n==0);
+    return G_SOURCE_REMOVE;
+}
+static void notification_contents(NotifyPage *v,NotifyState state) {
+    if(!v || v->closing || (v->read_watch && same_notifications(v->state,state)))return;
+    notify_cancel_read(v);
+    if(!state.ready || state.names!=v->state.names || !v->state.ready)notify_set_rows(v,"");
+    v->state=state;
+    gtk_widget_set_visible(v->access,!state.ready);
+    if(!state.ready) {
+        gtk_button_set_label(GTK_BUTTON(v->access),state.access?T("重新连接通知服务"):T("在手机上授权通知访问"));
+        g_object_set_data_full(G_OBJECT(v->access),"notify-action",g_strdup(state.access?"notify-rebind":"notify-access"),g_free);
+        notify_label_text(v->status,T("无法读取手机通知"));
+        gtk_widget_show(v->status);
+        return;
+    }
+    const char request[]="notify-list\n";
+    int fd=menu_connect_flags(SOCK_NONBLOCK);
+    if(fd<0 || send(fd,request,sizeof(request)-1,MSG_NOSIGNAL)!=sizeof(request)-1) {
+        if(fd>=0)close(fd);
+        notify_label_text(v->status,T("暂时无法读取通知"));
+        gtk_widget_show(v->status);
+        return;
+    }
+    gtk_widget_hide(v->status);
+    GIOChannel *channel=g_io_channel_unix_new(fd);
+    g_io_channel_set_close_on_unref(channel,TRUE);
+    v->incoming=g_string_new(NULL);
+    v->read_watch=g_io_add_watch(channel,G_IO_IN|G_IO_ERR|G_IO_HUP|G_IO_NVAL,notify_receive,v);
+    v->deadline=g_timeout_add(1000,notify_read_timeout,v);
+    g_io_channel_unref(channel);
 }
 static void notification_refresh(Panel *p) {
-    p->notify_unread=notify_state(p);gtk_widget_queue_draw(p->bell_art);
-    if(p->notification_popup)notification_contents(p);
+    NotifyState state=notify_state();
+    if(!!p->notify_unread!=!!state.unread)gtk_widget_queue_draw(p->bell_art);
+    p->notify_unread=state.unread;p->notify_access=state.access;
+    p->notify_ready=state.ready;p->notify_names=state.names;
+    if(p->notification_popup)
+        notification_contents(g_object_get_data(G_OBJECT(p->notification_popup),"notify-page"),state);
 }
 static void notify_shutdown(GtkWidget *window,NotifyPage *v){
     v->closing=TRUE;
+    notify_cancel_read(v);
     if(v->visible_timer)g_source_remove(v->visible_timer);
     if(v->restore_timer)g_source_remove(v->restore_timer);
     if(v->panel->notification_popup==window)v->panel->notification_popup=NULL;

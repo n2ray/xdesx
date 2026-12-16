@@ -1,0 +1,197 @@
+/* Run via test-panel-events.sh in a private working directory and Xvfb.
+ * The panel code uses a real abstract Unix socket, GTK, and X11 properties.
+ * Supply an active client and show the popup without starting a full WM. */
+#define WNCK_I_KNOW_THIS_IS_UNSTABLE
+#include <libxfce4panel/libxfce4panel.h>
+#include <libwnck/libwnck.h>
+#include <gdk/gdkx.h>
+#include <sys/stat.h>
+#include <utime.h>
+
+static WnckWindow *test_active;
+static Window test_client;
+static unsigned queries;
+#define wnck_screen_get_active_window(s) test_active
+#define wnck_window_get_xid(w) test_client
+#define XGetWindowProperty(...) (++queries,XGetWindowProperty(__VA_ARGS__))
+#define xfce_panel_plugin_popup_window(p,w,b) gtk_widget_show(GTK_WIDGET(w))
+#include "../../lorie-app/src/main/assets/xdesx/panel.c"
+
+static void iterate(guint ms) {
+    gint64 end=g_get_monotonic_time()+ms*1000;
+    do {
+        while(g_main_context_iteration(NULL,FALSE)) {}
+        g_usleep(1000);
+    } while(g_get_monotonic_time()<end);
+}
+
+static int listen_menu(void) {
+    g_autofree char *name=g_uuid_string_random();
+    g_assert_true(g_setenv("XDESK_MENU",name,TRUE));
+    int listener=socket(AF_UNIX,SOCK_STREAM|SOCK_NONBLOCK,0);
+    struct sockaddr_un path={.sun_family=AF_UNIX};
+    strcpy(path.sun_path+1,name);
+    g_assert_cmpint(bind(listener,(void*)&path,offsetof(struct sockaddr_un,sun_path)+1+strlen(name)),==,0);
+    g_assert_cmpint(listen(listener,16),==,0);
+    return listener;
+}
+
+static int accept_list(int listener) {
+    int fd=accept(listener,NULL,NULL);
+    g_assert_cmpint(fd,>=,0);
+    char request[32]={0};
+    g_assert_cmpint(recv(fd,request,sizeof(request),MSG_DONTWAIT),==,12);
+    g_assert_cmpstr(request,==,"notify-list\n");
+    return fd;
+}
+
+#define ROW_ID "01807604-46de-4bdd-9614-c51d107cf25b"
+static void finish_list(int fd) {
+    const char row[]="group\tApp\t" ROW_ID "\t1\tTitle\tPreview\t123456789\t1\t0\t\t0\n";
+    g_assert_cmpint(send(fd,row,sizeof(row)-1,MSG_NOSIGNAL),==,sizeof(row)-1);
+    close(fd);
+    iterate(30);
+}
+
+static void check_notifications(Panel *p,int listener) {
+    GtkWidget *bar=gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    p->bell_art=gtk_button_new();
+    gtk_container_add(GTK_CONTAINER(bar),p->bell_art);
+    gtk_widget_show_all(bar);
+    g_assert_cmpint(mkdir("run",0700),==,0);
+    g_assert_true(g_file_set_contents("run/notify-state","1 1 0 0 1",-1,NULL));
+    show_notifications(p->bell_art,p);
+    NotifyPage *v=g_object_get_data(G_OBJECT(p->notification_popup),"notify-page");
+    int fd=accept_list(listener);
+    notification_refresh(p);
+    g_assert_cmpint(accept(listener,NULL,NULL),==,-1);
+    finish_list(fd);
+    NotifyGroup *group=g_hash_table_lookup(v->groups,"group");
+    g_assert_nonnull(group);
+    NotifyRow *row=g_hash_table_lookup(group->by_id,ROW_ID);
+    g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(row->text)),==,"Preview");
+
+    // A late response can arrive before the policy change's file notification.
+    notification_refresh(p);
+    fd=accept_list(listener);
+    g_assert_true(g_file_set_contents("run/notify-state","1 1 1 0 2",-1,NULL));
+    finish_list(fd);
+    g_assert_cmpuint(g_hash_table_size(v->groups),==,0);
+    finish_list(accept_list(listener));
+    group=g_hash_table_lookup(v->groups,"group");
+    g_assert_nonnull(group);
+    row=g_hash_table_lookup(group->by_id,ROW_ID);
+    g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(row->text)),==,"");
+    g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(row->title)),==,T("通知"));
+
+    // A stream that never finishes must not extend the total deadline.
+    notification_refresh(p);
+    fd=accept_list(listener);
+    for(int i=0;i<12 && v->read_watch;i++) {
+        g_assert_cmpint(send(fd,"x",1,MSG_NOSIGNAL),==,1);
+        iterate(100);
+        if(i==0)g_assert_cmpuint(v->incoming->len,==,1);
+    }
+    g_assert_cmpuint(v->read_watch,==,0);
+    g_assert_cmpuint(v->deadline,==,0);
+    g_assert_null(v->incoming);
+    g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(v->status)),==,T("暂时无法读取通知"));
+    close(fd);
+
+    notification_refresh(p);
+    fd=accept_list(listener);
+    g_assert_true(g_file_set_contents("run/notify-state","0 0 1 0 3",-1,NULL));
+    notification_refresh(p);
+    g_assert_cmpuint(g_hash_table_size(v->groups),==,0);
+    g_assert_cmpuint(v->read_watch,==,0);
+    g_assert_cmpint(recv(fd,(char[1]){0},1,MSG_DONTWAIT),==,0);
+    close(fd);
+    g_assert_true(g_file_set_contents("run/notify-state","1 1 0 0 4",-1,NULL));
+    notification_refresh(p);
+    fd=accept_list(listener);
+    gtk_widget_destroy(p->notification_popup);
+    g_assert_null(p->notification_popup);
+    g_assert_cmpint(recv(fd,(char[1]){0},1,MSG_DONTWAIT),==,0);
+    close(fd);
+    iterate(1050);
+    gtk_widget_destroy(bar);
+    g_hash_table_unref(p->notify_expanded);
+    puts("PASS asynchronous notifications, privacy, deadline, revoke and teardown");
+}
+
+static void check_anchor(Panel *p,Display *d) {
+    test_client=XCreateSimpleWindow(d,DefaultRootWindow(d),20,40,120,80,0,0,0);
+    test_active=(WnckWindow*)g_object_new(G_TYPE_OBJECT,NULL);
+    p->anchor_atom=XInternAtom(d,"_XDESX_INSERTION_RECT",False);
+    p->accessible_anchor_atom=XInternAtom(d,"_XDESX_ACCESSIBLE_INSERTION_RECT",False);
+    queries=0;
+    queue_anchor(p);iterate(5);
+    g_assert_cmpuint(queries,==,2);
+    anchor_geometry(test_active,p);iterate(5);
+    g_assert_cmpuint(queries,==,2);
+    GdkPoint click={3,4};
+    g_object_set_data(G_OBJECT(test_active),"xdesx-last-click",&click);
+    anchor_geometry(test_active,p);iterate(5);
+    g_assert_cmpint(p->anchor_x,==,23);
+    XEvent event={.xproperty={.type=PropertyNotify,.window=test_client,.atom=p->anchor_atom}};
+    long rect[]={7,11,14};
+    XChangeProperty(d,test_client,p->anchor_atom,XA_INTEGER,32,PropModeReplace,(unsigned char*)rect,3);
+    anchor_event(&event,NULL,p);iterate(5);
+    g_assert_cmpuint(queries,==,3);
+    g_assert_cmpint(p->anchor_x,==,27);
+    g_assert_cmpint(p->anchor_h,==,14);
+    XMoveWindow(d,test_client,42,61);
+    anchor_geometry(test_active,p);iterate(5);
+    g_assert_cmpuint(queries,==,3);
+    g_assert_cmpint(p->anchor_x,==,49);
+    g_assert_cmpint(p->anchor_y,==,72);
+    XDeleteProperty(d,test_client,p->anchor_atom);
+    anchor_event(&event,NULL,p);iterate(5);
+    g_assert_cmpuint(queries,==,5);
+    g_assert_cmpint(p->anchor_x,==,45);
+    XDestroyWindow(d,test_client);
+    g_clear_object(&test_active);
+    queue_anchor(p);iterate(5);
+    g_assert_cmpint(p->anchor_h,==,0);
+    puts("PASS positive and negative caret cache, move, invalidation and click fallback");
+}
+
+static void check_layout(Panel *p,Display *d) {
+    Placement t={.x=3,.y=4,.w=500,.h=300,.hash="app"};
+    t.screens=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,g_free);
+    remember_geometry(&t,"display",0);
+    const char *path="config/layout/display/app";
+    struct utimbuf fixed={10,10};
+    g_assert_cmpint(utime(path,&fixed),==,0);
+    remember_geometry(&t,"display",0);
+    struct stat s;
+    g_assert_cmpint(stat(path,&s),==,0);
+    g_assert_cmpint(s.st_mtime,==,10);
+    remember_geometry(&t,"display",1);
+    g_autofree char *line=NULL;
+    g_assert_true(g_file_get_contents(path,&line,NULL,NULL));
+    g_assert_cmpstr(line,==,"3 4 500 300 1");
+    g_hash_table_unref(t.screens);
+
+    paint_wallpaper(p);
+    Pixmap initial=p->wallpaper;
+    g_assert_cmpuint(initial,!=,0);
+    queue_wallpaper(p,FALSE);queue_wallpaper(p,FALSE);iterate(100);
+    g_assert_cmpuint(p->wallpaper,==,initial);
+    queue_wallpaper(p,TRUE);queue_wallpaper(p,FALSE);iterate(100);
+    g_assert_cmpuint(p->wallpaper,!=,initial);
+    XFreePixmap(d,p->wallpaper);
+    puts("PASS redundant layout writes, maximization and wallpaper coalescing");
+}
+
+int main(int argc,char **argv) {
+    int listener=listen_menu();
+    gtk_init(&argc,&argv);
+    Display *d=GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
+    Panel p={.scale=125,.screen=wnck_screen_get_default()};
+    check_notifications(&p,listener);
+    check_anchor(&p,d);
+    check_layout(&p,d);
+    close(listener);
+    return 0;
+}

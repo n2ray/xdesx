@@ -120,9 +120,52 @@ static void active_task_changed(WnckScreen *screen,WnckWindow *previous,Panel *p
     update_fullscreen(p);
     gtk_container_foreach(GTK_CONTAINER(p->tasks),highlight_task,wnck_screen_get_active_window(screen));
 }
+enum { TASK_TITLE=1, TASK_ICON=2 };
+// Setting a tooltip on an already visible button queues a display-wide pointer
+// query. Read the full label on hover instead of doing that on every title event.
+static gboolean task_tooltip(GtkWidget *button,gint x,gint y,gboolean keyboard,GtkTooltip *tooltip,GtkLabel *label) {
+    gtk_tooltip_set_text(tooltip,gtk_label_get_text(label));
+    return TRUE;
+}
+static void refresh_task(GtkWidget *btn,gpointer data) {
+    guint changes=GPOINTER_TO_UINT(g_object_steal_data(G_OBJECT(btn),"task-changes"));
+    if (!changes) return;
+    Panel *p=data;
+    GPtrArray *members=g_object_get_data(G_OBJECT(btn),"windows");
+    WnckWindow *w=g_ptr_array_index(members,0);
+    if (changes & TASK_TITLE) {
+        g_autofree gchar *group_title=NULL;
+        if (members->len>1)
+            group_title=g_strdup_printf("%s (%u)",wnck_class_group_get_name(wnck_window_get_class_group(w)),members->len);
+        const char *title=group_title?group_title:wnck_window_get_name(w);
+        GtkLabel *label=g_object_get_data(G_OBJECT(btn),"label");
+        if (g_strcmp0(gtk_label_get_text(label),title)) {
+            gtk_label_set_text(label,title);
+            if (gtk_widget_get_state_flags(btn)&GTK_STATE_FLAG_PRELIGHT)
+                gtk_widget_trigger_tooltip_query(btn);
+        }
+    }
+    if (changes & TASK_ICON) {
+        GtkWidget *image=g_object_get_data(G_OBJECT(btn),"image");
+        GdkPixbuf *original=wnck_window_get_icon(w);
+        g_autoptr(GdkPixbuf) icon=NULL;
+        if (original) {
+            int side=MAX(16,(24*p->scale+50)/100);
+            int ow=gdk_pixbuf_get_width(original),oh=gdk_pixbuf_get_height(original);
+            icon=gdk_pixbuf_scale_simple(original,ow>=oh?side:MAX(1,side*ow/oh),oh>=ow?side:MAX(1,side*oh/ow),GDK_INTERP_HYPER);
+        }
+        gtk_image_set_from_pixbuf(GTK_IMAGE(image),icon);
+        gtk_widget_set_visible(image,icon!=NULL);
+    }
+}
 static gboolean rebuild_tasks(gpointer data) {
     Panel *p=data;
     p->tasks_idle=0;
+    if (!p->tasks_rebuild) {
+        gtk_container_foreach(GTK_CONTAINER(p->tasks),refresh_task,p);
+        return G_SOURCE_REMOVE;
+    }
+    p->tasks_rebuild=FALSE;
     gtk_container_foreach(GTK_CONTAINER(p->tasks),(GtkCallback)gtk_widget_destroy,NULL);
     GHashTable *groups=g_hash_table_new(g_direct_hash,g_direct_equal);
     GList *sorted=g_list_sort(g_list_copy(wnck_screen_get_windows(p->screen)),task_order);
@@ -139,22 +182,19 @@ static gboolean rebuild_tasks(gpointer data) {
             GPtrArray *members=g_ptr_array_new_with_free_func(g_object_unref);
             g_object_set_data_full(G_OBJECT(btn),"windows",members,(GDestroyNotify)g_ptr_array_unref);
             GtkWidget *box=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,5);
-            GdkPixbuf *original=wnck_window_get_icon(w);
-            int side=MAX(16,(24*p->scale+50)/100);
-            if (original) {
-                int ow=gdk_pixbuf_get_width(original),oh=gdk_pixbuf_get_height(original);
-                GdkPixbuf *icon=gdk_pixbuf_scale_simple(original,ow>=oh?side:MAX(1,side*ow/oh),oh>=ow?side:MAX(1,side*oh/ow),GDK_INTERP_HYPER);
-                gtk_box_pack_start(GTK_BOX(box),gtk_image_new_from_pixbuf(icon),FALSE,FALSE,0);
-                g_object_unref(icon);
-            }
-            const char *title=wnck_window_get_name(w);
-            GtkWidget *label=gtk_label_new(title);
+            GtkWidget *image=gtk_image_new();
+            gtk_widget_set_no_show_all(image,TRUE);
+            gtk_box_pack_start(GTK_BOX(box),image,FALSE,FALSE,0);
+            g_object_set_data(G_OBJECT(btn),"image",image);
+            GtkWidget *label=gtk_label_new(NULL);
             gtk_label_set_max_width_chars(GTK_LABEL(label),16);
             gtk_label_set_ellipsize(GTK_LABEL(label),PANGO_ELLIPSIZE_END);
             gtk_box_pack_start(GTK_BOX(box),label,FALSE,FALSE,0);
             g_object_set_data(G_OBJECT(btn),"label",label);
+            gtk_widget_set_has_tooltip(btn,TRUE);
+            g_signal_connect_object(btn,"query-tooltip",G_CALLBACK(task_tooltip),label,0);
             gtk_container_add(GTK_CONTAINER(btn),box);
-            gtk_widget_set_tooltip_text(btn,title);
+            g_object_set_data(G_OBJECT(btn),"task-changes",GUINT_TO_POINTER(TASK_TITLE|TASK_ICON));
             g_signal_connect(btn,"clicked",G_CALLBACK(task_click),p);
             g_signal_connect(btn,"button-press-event",G_CALLBACK(task_context),p);
             gtk_box_pack_start(GTK_BOX(p->tasks),btn,FALSE,FALSE,0);
@@ -162,17 +202,11 @@ static gboolean rebuild_tasks(gpointer data) {
         }
         GPtrArray *members=g_object_get_data(G_OBJECT(btn),"windows");
         g_ptr_array_add(members,g_object_ref(w));
-        if (members->len>1) {
-            gchar *label=g_strdup_printf("%s (%u)",wnck_class_group_get_name(group),members->len);
-            gtk_label_set_text(g_object_get_data(G_OBJECT(btn),"label"),label);
-            gtk_widget_set_tooltip_text(btn,label);
-            g_free(label);
-        }
-
     }
     gboolean any=g_hash_table_size(groups)>0;
     g_hash_table_unref(groups);
     g_list_free(sorted);
+    gtk_container_foreach(GTK_CONTAINER(p->tasks),refresh_task,p);
     gtk_container_foreach(GTK_CONTAINER(p->tasks),highlight_task,wnck_screen_get_active_window(p->screen));
     gtk_widget_show_all(p->tasks);
     gtk_widget_set_visible(p->separator,any);
@@ -180,7 +214,32 @@ static gboolean rebuild_tasks(gpointer data) {
     return G_SOURCE_REMOVE;
 }
 static void schedule_tasks(Panel *p) {
+    p->tasks_rebuild=TRUE;
     if (!p->tasks_idle) p->tasks_idle=g_idle_add(rebuild_tasks,p);
+}
+// A structural change supersedes pending per-button updates in this idle cycle.
+typedef struct { WnckWindow *window; guint changed; gboolean found; } TaskChange;
+static void mark_task(GtkWidget *btn,gpointer data) {
+    TaskChange *change=data;
+    if (change->found) return;
+    GPtrArray *members=g_object_get_data(G_OBJECT(btn),"windows");
+    if (change->changed==TASK_ICON ? g_ptr_array_index(members,0)!=change->window :
+        !g_ptr_array_find(members,change->window,NULL)) return;
+    guint flags=GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(btn),"task-changes"));
+    g_object_set_data(G_OBJECT(btn),"task-changes",GUINT_TO_POINTER(flags|change->changed));
+    change->found=TRUE;
+}
+static void update_task(Panel *p,WnckWindow *w,guint changed) {
+    if (p->tasks_rebuild) return;
+    TaskChange change={w,changed,FALSE};
+    gtk_container_foreach(GTK_CONTAINER(p->tasks),mark_task,&change);
+    if (change.found && !p->tasks_idle) p->tasks_idle=g_idle_add(rebuild_tasks,p);
+}
+static void task_name_changed(WnckWindow *w,Panel *p) {
+    update_task(p,w,TASK_TITLE);
+}
+static void task_icon_changed(WnckWindow *w,Panel *p) {
+    update_task(p,w,TASK_ICON);
 }
 static void task_list_changed(WnckScreen *s,WnckWindow *w,Panel *p) {
     update_fullscreen(p);
@@ -190,8 +249,8 @@ static void task_state(WnckWindow *w,WnckWindowState changed,WnckWindowState sta
     if (changed & WNCK_WINDOW_STATE_SKIP_TASKLIST) schedule_tasks(p);
 }
 static void watch_task(WnckScreen *s,WnckWindow *w,Panel *p) {
-    g_signal_connect_swapped(w,"name-changed",G_CALLBACK(schedule_tasks),p);
-    g_signal_connect_swapped(w,"icon-changed",G_CALLBACK(schedule_tasks),p);
+    g_signal_connect(w,"name-changed",G_CALLBACK(task_name_changed),p);
+    g_signal_connect(w,"icon-changed",G_CALLBACK(task_icon_changed),p);
     g_signal_connect_swapped(w,"class-changed",G_CALLBACK(schedule_tasks),p);
     g_signal_connect(w,"geometry-changed",G_CALLBACK(anchor_geometry),p);
     g_signal_connect(w,"state-changed",G_CALLBACK(task_state),p);
