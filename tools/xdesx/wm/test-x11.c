@@ -1,0 +1,387 @@
+/* A real X client and a second competing WM on test-wm.sh's private Xvfb. */
+#define _POSIX_C_SOURCE 200809L
+#include <X11/Xlib.h>
+#include <X11/Xatom.h>
+#include <X11/Xutil.h>
+#include <X11/keysym.h>
+#include <X11/extensions/XTest.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+static Display *d;
+static Window root;
+static pid_t manager, rival;
+
+#define CHECK(expr) do { if (!(expr)) { \
+    fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #expr); exit(1); \
+} } while (0)
+
+/* The X server and the manager run independently. Wait for the observable
+ * effect of each request, rather than assuming a round trip includes the WM. */
+#define AWAIT(expr) do { \
+    int tries = 300; \
+    while (!(expr)) { \
+        if (!--tries) { fprintf(stderr, "TIMEOUT %s:%d: %s\n", __FILE__, __LINE__, #expr); exit(1); } \
+        nanosleep(&(struct timespec){.tv_nsec = 10000000}, NULL); \
+    } \
+} while (0)
+
+static pid_t start(const char *path, int marker) {
+    pid_t pid = fork();
+    CHECK(pid >= 0);
+    if (!pid) {
+        close(ConnectionNumber(d));
+        if (marker >= 0) {
+            if (dup2(marker, 3) < 0) _exit(127);
+            if (marker != 3) close(marker);
+            execl(path, path, "--ready-fd", "3", (char *)NULL);
+        } else {
+            execl(path, path, (char *)NULL);
+        }
+        perror("exec xdesx-wm");
+        _exit(127);
+    }
+    return pid;
+}
+
+static void stop(pid_t pid) {
+    if (pid > 0) {
+        kill(pid, SIGKILL);
+        waitpid(pid, NULL, 0);
+    }
+}
+
+static void cleanup(void) {
+    stop(rival);
+    stop(manager);
+}
+
+static Atom atom(const char *name) { return XInternAtom(d, name, False); }
+
+/* All properties used by the test are 32-bit XIDs, atoms or WM_STATE. */
+static unsigned long value(Window w, const char *name, Atom type, int index) {
+    Atom actual;
+    int format;
+    unsigned long n, after;
+    unsigned char *data = NULL;
+    CHECK(XGetWindowProperty(d, w, atom(name), 0, 64, False, type,
+                             &actual, &format, &n, &after, &data) == Success);
+    CHECK(actual == None || (actual == type && format == 32 && !after));
+    unsigned long result = index < 0 ? n : (unsigned long)index < n ? ((unsigned long *)data)[index] : 0;
+    XFree(data);
+    return result;
+}
+
+static Window active(void) { return value(root, "_NET_ACTIVE_WINDOW", XA_WINDOW, 0); }
+static Window owner(Window w) { return value(w, "_NET_SUPPORTING_WM_CHECK", XA_WINDOW, 0); }
+static Window client(int i) { return value(root, "_NET_CLIENT_LIST", XA_WINDOW, i); }
+static int state(Window w) { return (int)value(w, "WM_STATE", atom("WM_STATE"), 0); }
+
+static int includes(Window w, const char *property, Atom a) {
+    unsigned long count = value(w, property, XA_ATOM, -1);
+    for (unsigned long i = 0; i < count; ++i)
+        if (value(w, property, XA_ATOM, (int)i) == a) return 1;
+    return 0;
+}
+
+static int has(Window w, Atom a) { return includes(w, "_NET_WM_STATE", a); }
+
+static Window input_focus(void) {
+    Window current;
+    int revert;
+    XGetInputFocus(d, &current, &revert);
+    return current;
+}
+
+static int focused(Window w) { return active() == w && input_focus() == w; }
+
+static int mapped(Window w) {
+    XWindowAttributes attr;
+    CHECK(XGetWindowAttributes(d, w, &attr));
+    return attr.map_state == IsViewable;
+}
+
+static int geometry(Window w, int x, int y, int width, int height) {
+    XWindowAttributes a;
+    CHECK(XGetWindowAttributes(d, w, &a));
+    return a.x == x && a.y == y && a.width == width && a.height == height;
+}
+
+static Window create(const char *name) {
+    Window w = XCreateSimpleWindow(d, root, 40, 50, 320, 180, 0, 0, 0);
+    XStoreName(d, w, name);
+    Atom protocol = atom("WM_DELETE_WINDOW");
+    XSetWMProtocols(d, w, &protocol, 1);
+    return w;
+}
+
+static void message(Window w, const char *name, long a, long b, long c, long button, long source) {
+    XEvent event = {.xclient = {.type = ClientMessage, .window = w, .message_type = atom(name),
+                                .format = 32, .data.l = {a, b, c, button, source}}};
+    CHECK(XSendEvent(d, root, False, SubstructureRedirectMask | SubstructureNotifyMask, &event));
+    XFlush(d);
+}
+
+static void request(Window w, const char *name, long a, long b, long c) {
+    message(w, name, a, b, c, 0, 0);
+}
+
+/* Ask the WM for a reply on the same connection. This puts a barrier after
+ * grabbing or releasing the keyboard/pointer, before injecting more events. */
+static void settle(Window w) {
+    XDeleteProperty(d, w, atom("_NET_FRAME_EXTENTS"));
+    request(w, "_NET_REQUEST_FRAME_EXTENTS", 0, 0, 0);
+    AWAIT(value(w, "_NET_FRAME_EXTENTS", XA_CARDINAL, -1) == 4);
+}
+
+static void key(KeySym sym) {
+    KeyCode code = XKeysymToKeycode(d, sym);
+    CHECK(code && XTestFakeKeyEvent(d, code, True, 0) && XTestFakeKeyEvent(d, code, False, 0));
+    XFlush(d);
+}
+
+static void drag(Window w, int direction, int x, int y, int dx, int dy) {
+    CHECK(XTestFakeMotionEvent(d, DefaultScreen(d), x, y, 0));
+    CHECK(XTestFakeButtonEvent(d, Button1, True, 0));
+    XEvent e;
+    AWAIT(XCheckTypedWindowEvent(d, w, ButtonPress, &e));
+    /* Release the client's implicit button grab before requesting a WM drag. */
+    XUngrabPointer(d, CurrentTime);
+    message(w, "_NET_WM_MOVERESIZE", x, y, direction, Button1, 1);
+    settle(w);
+    CHECK(XTestFakeMotionEvent(d, DefaultScreen(d), x + dx, y + dy, 0));
+    CHECK(XTestFakeButtonEvent(d, Button1, False, 0));
+    settle(w);
+}
+
+static void input(Window first, Window second) {
+    int event, error, major, minor;
+    CHECK(XTestQueryExtension(d, &event, &error, &major, &minor));
+    XSelectInput(d, first, ButtonPressMask | ButtonReleaseMask);
+    XSelectInput(d, second, ButtonPressMask | ButtonReleaseMask);
+    CHECK(XTestFakeMotionEvent(d, DefaultScreen(d), 60, 70, 0));
+    CHECK(XTestFakeButtonEvent(d, Button1, True, 0));
+    CHECK(XTestFakeButtonEvent(d, Button1, False, 0));
+    AWAIT(focused(first));
+    XEvent e;
+    AWAIT(XCheckTypedWindowEvent(d, first, ButtonPress, &e));
+    CHECK(e.xbutton.button == Button1 && e.xbutton.x_root == 60 && e.xbutton.y_root == 70);
+    AWAIT(XCheckTypedWindowEvent(d, first, ButtonRelease, &e));
+    CHECK(!XCheckTypedWindowEvent(d, first, ButtonPress, &e));
+
+    request(second, "_NET_ACTIVE_WINDOW", 2, CurrentTime, 0);
+    AWAIT(focused(second));
+    message(second, "_NET_WM_MOVERESIZE", 0, 0, 10, 0, 2);
+    settle(second);
+    key(XK_Right);
+    AWAIT(geometry(second, 80, 90, 480, 300));
+    key(XK_Escape);
+    AWAIT(geometry(second, 70, 90, 480, 300));
+    message(second, "_NET_WM_MOVERESIZE", 0, 0, 9, 0, 2);
+    settle(second);
+    key(XK_Down);
+    AWAIT(geometry(second, 70, 90, 480, 310));
+    key(XK_Return);
+    settle(second);
+    CHECK(geometry(second, 70, 90, 480, 310));
+
+    drag(second, 8, 110, 120, 28, 19);
+    AWAIT(geometry(second, 98, 109, 480, 310));
+    message(second, "_NET_WM_MOVERESIZE", 0, 0, 10, 0, 2);
+    settle(second);
+    key(XK_Left);
+    AWAIT(geometry(second, 88, 109, 480, 310));
+    message(second, "_NET_WM_MOVERESIZE", 0, 0, 11, 0, 2);
+    AWAIT(geometry(second, 98, 109, 480, 310));
+    /* A button already released before the request cannot leave either device grabbed. */
+    message(second, "_NET_WM_MOVERESIZE", 110, 120, 8, Button1, 1);
+    settle(second);
+    CHECK(XGrabKeyboard(d, root, False, GrabModeAsync, GrabModeAsync, CurrentTime) == GrabSuccess);
+    CHECK(XGrabPointer(d, root, False, ButtonPressMask, GrabModeAsync, GrabModeAsync,
+                       None, None, CurrentTime) == GrabSuccess);
+    XUngrabKeyboard(d, CurrentTime);
+    XUngrabPointer(d, CurrentTime);
+
+    XSizeHints hints = {.flags = PMinSize | PBaseSize | PResizeInc, .min_width = 450, .min_height = 300,
+                        .width_inc = 10, .height_inc = 5};
+    XSetWMNormalHints(d, second, &hints);
+    drag(second, 0, 100, 111, 14, 35);
+    AWAIT(geometry(second, 118, 119, 460, 300));
+    puts("PASS focus-click replay, keyboard and pointer move/resize, size hints and cancellation");
+}
+
+static int received(Window w, Atom protocol, Time *time) {
+    XEvent e;
+    while (XCheckTypedWindowEvent(d, w, ClientMessage, &e))
+        if (e.xclient.message_type == atom("WM_PROTOCOLS") && e.xclient.format == 32 &&
+            (Atom)e.xclient.data.l[0] == protocol) {
+            if (time) *time = (Time)e.xclient.data.l[1];
+            return 1;
+        }
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    const char *display = getenv("XDESX_WM_TEST_DISPLAY");
+    CHECK(argc == 2 && display && getenv("DISPLAY") && !strcmp(display, getenv("DISPLAY")));
+    CHECK((d = XOpenDisplay(display)) != NULL);
+    root = DefaultRootWindow(d);
+    CHECK(!owner(root));
+    atexit(cleanup);
+
+    Window first = create("already open");
+    unsigned long shadow[] = {7, 9, 5, 6};
+    XChangeProperty(d, first, atom("_GTK_FRAME_EXTENTS"), XA_CARDINAL, 32, PropModeReplace,
+                    (unsigned char *)shadow, 4);
+    XMapWindow(d, first);
+    CHECK(mapped(first));
+    FILE *marker = tmpfile();
+    CHECK(marker);
+    manager = start(argv[1], fileno(marker));
+    char ready[6];
+    AWAIT(pread(fileno(marker), ready, sizeof(ready), 0) == (ssize_t)sizeof(ready));
+    CHECK(!memcmp(ready, "ready\n", sizeof(ready)));
+    fclose(marker);
+    Window wm = owner(root);
+    CHECK(wm && owner(wm) == wm);
+    AWAIT(client(-1) == 1 && client(0) == first && state(first) == NormalState);
+    rival = start(argv[1], -1);
+    int status;
+    AWAIT(waitpid(rival, &status, WNOHANG) == rival);
+    rival = 0;
+    CHECK(WIFEXITED(status) && WEXITSTATUS(status) != 0 && WEXITSTATUS(status) != 127);
+    CHECK(owner(root) == wm);
+    puts("PASS session ready signal, adoption and exclusive ownership");
+
+    Window second = create("new window");
+    XMapWindow(d, second);
+    AWAIT(mapped(second) && client(-1) == 2 && client(1) == second && focused(second));
+    XMoveResizeWindow(d, second, 70, 90, 480, 300);
+    AWAIT(geometry(second, 70, 90, 480, 300));
+    Window popup = create("override-redirect popup");
+    XChangeWindowAttributes(d, popup, CWOverrideRedirect, &(XSetWindowAttributes){.override_redirect = True});
+    XMapWindow(d, popup);
+    request(first, "_NET_ACTIVE_WINDOW", 2, CurrentTime, 0);
+    AWAIT(focused(first) && value(root, "_NET_CLIENT_LIST_STACKING", XA_WINDOW, 1) == first);
+    CHECK(mapped(popup) && client(-1) == 2 && client(0) == first && client(1) == second);
+    XDestroyWindow(d, popup);
+    CHECK(XIconifyWindow(d, first, DefaultScreen(d)));
+    Atom hidden = atom("_NET_WM_STATE_HIDDEN");
+    AWAIT(!mapped(first) && state(first) == IconicState && has(first, hidden) && focused(second));
+    CHECK(client(-1) == 2);
+    request(first, "_NET_ACTIVE_WINDOW", 2, CurrentTime, 0);
+    AWAIT(mapped(first) && state(first) == NormalState && !has(first, hidden) && focused(first));
+    puts("PASS map, configure, stacking, popup exclusion, minimize and restore");
+
+    int width = DisplayWidth(d, DefaultScreen(d)), height = DisplayHeight(d, DefaultScreen(d));
+    Atom fullscreen = atom("_NET_WM_STATE_FULLSCREEN");
+    Atom horiz = atom("_NET_WM_STATE_MAXIMIZED_HORZ"), vert = atom("_NET_WM_STATE_MAXIMIZED_VERT");
+    Window panel = XCreateSimpleWindow(d, root, 0, 0, (unsigned)width, 32, 0, 0, 0);
+    Atom dock = atom("_NET_WM_WINDOW_TYPE_DOCK");
+    unsigned long strut[12] = {[2] = 32, [9] = (unsigned long)width - 1};
+    XChangeProperty(d, panel, atom("_NET_WM_WINDOW_TYPE"), XA_ATOM, 32, PropModeReplace,
+                    (unsigned char *)&dock, 1);
+    XChangeProperty(d, panel, atom("_NET_WM_STRUT_PARTIAL"), XA_CARDINAL, 32, PropModeReplace,
+                    (unsigned char *)strut, 12);
+    XMapWindow(d, panel);
+    AWAIT(mapped(panel) && value(root, "_NET_WORKAREA", XA_CARDINAL, 1) == 32);
+    CHECK(focused(first));
+    request(first, "_NET_WM_STATE", 1, fullscreen, 0);
+    AWAIT(has(first, fullscreen) && geometry(first, -7, -5, width + 16, height + 11));
+    request(first, "_NET_WM_STATE", 0, fullscreen, 0);
+    AWAIT(!has(first, fullscreen) && geometry(first, 40, 50, 320, 180));
+    request(second, "_NET_ACTIVE_WINDOW", 2, CurrentTime, 0);
+    AWAIT(focused(second));
+    request(second, "_NET_WM_STATE", 1, fullscreen, 0);
+    AWAIT(has(second, fullscreen) && geometry(second, 0, 0, width, height));
+    request(second, "_NET_WM_STATE", 0, fullscreen, 0);
+    AWAIT(!has(second, fullscreen) && geometry(second, 70, 90, 480, 300));
+    request(second, "_NET_WM_STATE", 1, horiz, vert);
+    AWAIT(has(second, horiz) && has(second, vert) && geometry(second, 0, 32, width, height - 32));
+    XDestroyWindow(d, panel);
+    AWAIT(value(root, "_NET_WORKAREA", XA_CARDINAL, 3) == (unsigned long)height &&
+          geometry(second, 0, 0, width, height));
+    request(second, "_NET_WM_STATE", 0, horiz, vert);
+    AWAIT(!has(second, horiz) && !has(second, vert) && geometry(second, 70, 90, 480, 300));
+    puts("PASS fullscreen with and without client shadows, maximize and restore geometry");
+
+    Window passive = XCreateSimpleWindow(d, root, 720, 20, 200, 80, 0, 0, 0);
+    XWMHints no_input = {.flags = InputHint, .input = False};
+    XSetWMHints(d, passive, &no_input);
+    XMapWindow(d, passive);
+    AWAIT(mapped(passive) && client(-1) == 3);
+    settle(passive);
+    CHECK(focused(second));
+    Atom close_action = atom("_NET_WM_ACTION_CLOSE");
+    CHECK(includes(second, "_NET_WM_ALLOWED_ACTIONS", close_action));
+    CHECK(!includes(passive, "_NET_WM_ALLOWED_ACTIONS", close_action));
+    request(passive, "_NET_ACTIVE_WINDOW", 2, CurrentTime, 0);
+    settle(passive);
+    CHECK(focused(second));
+    XSelectInput(d, second, KeyPressMask);
+    XSelectInput(d, passive, KeyPressMask);
+    XEvent stroke;
+    key(XK_a);
+    AWAIT(XCheckTypedWindowEvent(d, second, KeyPress, &stroke));
+    CHECK(!XCheckTypedWindowEvent(d, passive, KeyPress, &stroke));
+    Atom protocols[] = {atom("WM_TAKE_FOCUS"), atom("WM_DELETE_WINDOW")};
+    XSetWMProtocols(d, passive, protocols, 2);
+    request(passive, "_NET_ACTIVE_WINDOW", 2, CurrentTime, 0);
+    Time timestamp = CurrentTime;
+    AWAIT(received(passive, protocols[0], &timestamp));
+    CHECK(timestamp != CurrentTime);
+    AWAIT(active() == passive && input_focus() == None);
+    CHECK(includes(passive, "_NET_WM_ALLOWED_ACTIONS", close_action));
+    key(XK_b);
+    XSync(d, False);
+    CHECK(!XCheckTypedEvent(d, KeyPress, &stroke));
+    XSetInputFocus(d, passive, RevertToPointerRoot, timestamp);
+    AWAIT(focused(passive));
+    key(XK_c);
+    AWAIT(XCheckTypedWindowEvent(d, passive, KeyPress, &stroke));
+    CHECK(!XCheckTypedWindowEvent(d, second, KeyPress, &stroke));
+    request(second, "_NET_ACTIVE_WINDOW", 2, CurrentTime, 0);
+    AWAIT(focused(second));
+    XDestroyWindow(d, passive);
+    AWAIT(client(-1) == 2 && focused(second));
+    puts("PASS no-input focus retention, dynamic WM_TAKE_FOCUS and close protocol");
+
+    input(first, second);
+
+    /* Focus must return to the parent, even when another app held it last. */
+    request(first, "_NET_ACTIVE_WINDOW", 2, CurrentTime, 0);
+    AWAIT(focused(first));
+    Window dialog = create("transient");
+    XSetTransientForHint(d, dialog, second);
+    XMapWindow(d, dialog);
+    AWAIT(mapped(dialog) && focused(dialog));
+    request(dialog, "_NET_CLOSE_WINDOW", CurrentTime, 2, 0);
+    AWAIT(received(dialog, atom("WM_DELETE_WINDOW"), NULL));
+    CHECK(mapped(dialog));
+    XDestroyWindow(d, dialog);
+    AWAIT(focused(second) && client(-1) == 2);
+    XDestroyWindow(d, second);
+    AWAIT(client(-1) == 1 && client(0) == first && focused(first));
+    /* A client can vanish while its MapRequest is still being processed. */
+    for (int i = 0; i < 50; i++) {
+        Window flicker = XCreateSimpleWindow(d, root, 40, 50, 100, 100, 0, 0, 0);
+        XMapWindow(d, flicker);
+        XDestroyWindow(d, flicker);
+    }
+    Window survivor = create("after churn");
+    XMapWindow(d, survivor);
+    AWAIT(client(-1) == 2 && client(1) == survivor && focused(survivor));
+    XDestroyWindow(d, survivor);
+    AWAIT(client(-1) == 1 && focused(first));
+    XDestroyWindow(d, first);
+    AWAIT(client(-1) == 0 && active() == None);
+    CHECK(owner(root) == wm);
+    puts("PASS WM_DELETE_WINDOW, transient focus return, rapid map/destroy and teardown");
+    XCloseDisplay(d);
+    return 0;
+}

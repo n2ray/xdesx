@@ -112,6 +112,10 @@ while pending:
 client=native/"libxdclient.so"
 subprocess.run([BIN/"aarch64-linux-android30-clang","-O2","-I"+str(prefix/"include"),assets/"client.c","-L"+str(prefix/"lib"),"-Wl,--allow-shlib-undefined","-lX11","-lX11-xcb","-lxcb","-lxcb-dri3","-lXcursor","-lXi","-lxkbcommon","-o",client],check=True)
 links["bin/xdesx-window"]=client.name
+wm=native/"libxdwm.so"
+subprocess.run([BIN/"aarch64-linux-android30-clang","-O2","-std=c11","-I"+str(prefix/"include"),
+    HERE/"wm/main.c","-L"+str(prefix/"lib"),"-Wl,--allow-shlib-undefined","-lX11","-o",wm],check=True)
+links["bin/xdesx-wm"]=wm.name
 # Compile the internal panel module against the same pinned Bionic ABI as its host.
 includes = ["include", "include/gtk-3.0", "include/glib-2.0", "lib/glib-2.0/include",
             "include/cairo", "include/pango-1.0", "include/harfbuzz", "include/gdk-pixbuf-2.0",

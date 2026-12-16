@@ -577,12 +577,20 @@ else
         # second: the process table says whose children they are. One desktop is one session, so both are the shell's.
         table=$(shell ps -A -o UID,PPID,PID,ARGS | tr -d '\r')
         one=$(printf '%s\n' "$table" | awk -v u="$uid" '$1 == u && index($0, "/files/xd/session.sh") > 0 { print $3; exit }')
-        drawn=$(printf '%s\n' "$table" | awk -v u="$uid" '$1 == u && (index($0, "xfwm4") > 0 || index($0, "xfce4-panel") > 0) { n++ } END { print n + 0 }')
-        under=$(printf '%s\n' "$table" | awk -v u="$uid" -v s="$one" '$1 == u && $2 == s && (index($0, "xfwm4") > 0 || index($0, "xfce4-panel") > 0) { n++ } END { print n + 0 }')
-        if [ -n "$one" ] && [ "$drawn" = 2 ] && [ "$under" = 2 ]; then
-            pass "i) the window manager and the panel are children of that one shell ($under of $drawn): a desktop is one session"
+        # Count each role separately so that two managers and a missing panel cannot pass.
+        read -r managers panels under <<< "$(awk -v u="$uid" -v s="$one" '
+            $1 == u {
+                sub(/^.*\//, "", $4)
+                if ($4 == "xfwm4" || $4 == "xdesx-wm") managers++
+                else if ($4 == "xfce4-panel") panels++
+                else next
+                if ($2 == s) under++
+            }
+            END { print managers+0, panels+0, under+0 }' <<< "$table")"
+        if [ -n "$one" ] && [ "$managers:$panels:$under" = 1:1:2 ]; then
+            pass "i) the window manager and the panel are children of that one shell: a desktop is one session"
         else
-            fail "i) $under of the app's $drawn window manager and panel processes are children of the desktop's one shell: a desktop is one session (beta.50's two starts)"
+            fail "i) $managers window managers, $panels panels, $under children of the desktop's one shell: a desktop is one session (beta.50's two starts)"
         fi
     fi
     # The phone is left as it was found - and with something drawn on it: a desktop that only says RUNNING (an X server

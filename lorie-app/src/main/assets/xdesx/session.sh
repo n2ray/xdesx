@@ -55,8 +55,37 @@ if [ -r "$PWD/../linux/rootfs/etc/hostname" ]; then
 fi
 "$PWD/lib/xfce4/xfconf/xfconfd" &
 children="$! $children"
-"$PWD/bin/xfwm4" --compositor=on &
-children="$! $children"
+# A developer can request one trial in files/xd/run. Consume the request before
+# starting the WM so even a crash returns the next desktop to its usual setup.
+try_xdesx_wm() {
+    [ -f run/xdesx-wm-once ] && rm run/xdesx-wm-once || return 1
+    marker=$(mktemp "$TMPDIR/xdesx-wm.XXXXXX") || return 1
+    "$PWD/bin/xdesx-wm" --ready-fd 3 3>"$marker" &
+    wm=$!
+    children="$wm $children"
+    # The WM acknowledges ownership of the root on fd 3. Keep stdin for the
+    # controller, and bound the wait even if the child never reaches XOpenDisplay.
+    for i in $(seq 1 40); do
+        kill -0 "$wm" 2>/dev/null || break
+        if [ -s "$marker" ] && IFS= read -r answer < "$marker"; then
+            [ "$answer" = ready ] || break
+            rm -f "$marker"
+            return 0
+        fi
+        sleep .05
+    done
+    # An unresponsive trial may already own the root. Reap it before xfwm4 starts.
+    kill -KILL "$wm" 2>/dev/null || :
+    wait "$wm" 2>/dev/null || :
+    children=${children#* }
+    rm -f "$marker"
+    echo "xdesx-wm did not start, falling back to xfwm4" >&2
+    return 1
+}
+if ! try_xdesx_wm; then
+    "$PWD/bin/xfwm4" --compositor=on &
+    children="$! $children"
+fi
 "$PWD/bin/xfce4-panel" --disable-wm-check &
 children="$! $children"
 read -r stop || :

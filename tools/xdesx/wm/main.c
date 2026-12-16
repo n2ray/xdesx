@@ -1,0 +1,559 @@
+/* Experimental, non-reparenting X11 WM. The X server still presents one
+ * desktop. No draw/redirect requests belong in the window policy below. */
+#define _POSIX_C_SOURCE 200809L
+#include <X11/Xlib.h>
+#include <X11/Xatom.h>
+#include <X11/Xutil.h>
+#include <X11/keysym.h>
+#include <errno.h>
+#include <limits.h>
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+#include "model.h"
+
+static Display *display;
+static Window root, check;
+static Desktop desk;
+
+#define PROPERTIES(X) \
+    X(_NET_SUPPORTED) X(_NET_SUPPORTING_WM_CHECK) X(_NET_WM_NAME) \
+    X(_NET_CLIENT_LIST) X(_NET_CLIENT_LIST_STACKING) X(_NET_ACTIVE_WINDOW) \
+    X(_NET_NUMBER_OF_DESKTOPS) X(_NET_CURRENT_DESKTOP) X(_NET_DESKTOP_VIEWPORT) \
+    X(_NET_DESKTOP_GEOMETRY) X(_NET_WORKAREA) X(_NET_WM_DESKTOP) \
+    X(_NET_WM_WINDOW_TYPE) X(_NET_WM_WINDOW_TYPE_DOCK) X(_NET_WM_WINDOW_TYPE_DESKTOP) \
+    X(_NET_WM_STRUT) X(_NET_WM_STRUT_PARTIAL) X(_NET_CLOSE_WINDOW) \
+    X(_NET_FRAME_EXTENTS) X(_NET_REQUEST_FRAME_EXTENTS) X(_NET_WM_STATE) \
+    X(_NET_WM_STATE_FULLSCREEN) X(_NET_WM_STATE_MAXIMIZED_HORZ) \
+    X(_NET_WM_STATE_MAXIMIZED_VERT) X(_NET_WM_STATE_HIDDEN) \
+    X(_NET_WM_ALLOWED_ACTIONS) X(_NET_WM_ACTION_CLOSE) X(_NET_WM_ACTION_MINIMIZE) \
+    X(_NET_WM_ACTION_MAXIMIZE_HORZ) X(_NET_WM_ACTION_MAXIMIZE_VERT) \
+    X(_NET_WM_ACTION_FULLSCREEN) X(_NET_MOVERESIZE_WINDOW) X(_NET_WM_MOVERESIZE) X(_NET_WM_ACTION_MOVE) X(_NET_WM_ACTION_RESIZE) \
+    X(UTF8_STRING) X(_GTK_FRAME_EXTENTS) X(WM_PROTOCOLS) X(WM_DELETE_WINDOW) \
+    X(WM_TAKE_FOCUS) X(WM_STATE) X(WM_CHANGE_STATE)
+#define INDEX(name) ID##name,
+#define NAME(name) #name,
+enum { PROPERTIES(INDEX) NUM_ATOMS };
+static char *names[] = { PROPERTIES(NAME) };
+static Atom atoms[NUM_ATOMS];
+#define A(name) atoms[ID##name]
+#define EACH(c) for (Client *c = desk.first; c; c = c->next)
+
+static bool claiming, conflict;
+static int xerror(Display *d, XErrorEvent *e) {
+    if (claiming) conflict = true;
+    /* A client can disappear between any event and our next request. */
+    if (!claiming && e->error_code != BadWindow && e->error_code != BadMatch &&
+        e->error_code != BadDrawable && e->error_code != BadAccess) {
+        char msg[128];
+        XGetErrorText(d,e->error_code,msg,sizeof(msg));
+        fprintf(stderr,"xdesx-wm: request %u on 0x%lx: %s\n", e->request_code,e->resourceid,msg);
+    }
+    return 0;
+}
+
+static void put(Window w, Atom name, Atom type, const unsigned long *values, int n) {
+    XChangeProperty(display,w,name,type,32,PropModeReplace,(const unsigned char *)values,n);
+}
+static void number(Window w, Atom name, unsigned long value) {
+    put(w,name,XA_CARDINAL,&value,1);
+}
+static unsigned long *get(Window w, Atom name, Atom type, unsigned long *n) {
+    Atom actual;
+    int format;
+    unsigned long after;
+    unsigned char *data = NULL;
+    if (XGetWindowProperty(display,w,name,0,1024,False,type,&actual,&format,n,&after,&data)
+        != Success || actual != type || format != 32 || after) {
+        if (data) XFree(data);
+        *n = 0;
+        return NULL;
+    }
+    return (unsigned long *)data;
+}
+
+static unsigned layout_flag(Atom a) {
+    if (a == A(_NET_WM_STATE_FULLSCREEN)) return FULL;
+    if (a == A(_NET_WM_STATE_MAXIMIZED_HORZ)) return MAX_H;
+    if (a == A(_NET_WM_STATE_MAXIMIZED_VERT)) return MAX_V;
+    return 0;
+}
+
+/* Keep other initial hints, including SKIP_TASKBAR and MODAL, intact. */
+static void publish_state(Client *c) {
+    Window w = c->key.xid;
+    unsigned long n;
+    Atom *old = get(w,A(_NET_WM_STATE),XA_ATOM,&n);
+    Atom state[1024+4];
+    int used = 0;
+    for (unsigned long i=0; i<n; i++)
+        if (!layout_flag(old[i]) && old[i] != A(_NET_WM_STATE_HIDDEN)) state[used++] = old[i];
+    if (old) XFree(old);
+    if (c->layout & FULL) state[used++] = A(_NET_WM_STATE_FULLSCREEN);
+    if (c->layout & MAX_H) state[used++] = A(_NET_WM_STATE_MAXIMIZED_HORZ);
+    if (c->layout & MAX_V) state[used++] = A(_NET_WM_STATE_MAXIMIZED_VERT);
+    if (c->iconic) state[used++] = A(_NET_WM_STATE_HIDDEN);
+    put(w,A(_NET_WM_STATE),XA_ATOM,state,used);
+    unsigned long wm[] = {c->iconic ? IconicState : NormalState, None};
+    put(w,A(WM_STATE),A(WM_STATE),wm,2);
+}
+
+static void publish_clients(void) {
+    Window *list = calloc(desk.count+1,sizeof(Window));
+    if (!list) exit(1);
+    int i=0;
+    EACH(c) list[i++] = c->key.xid;
+    put(root,A(_NET_CLIENT_LIST),XA_WINDOW,list,i);
+    free(list);
+}
+
+/* Read the authoritative X stacking order, including client restacks. Only
+ * query on a stack change, never on a stream of window position changes. */
+static bool stack_dirty;
+static void publish_stack(void) {
+    Window parent, r, *children = NULL;
+    unsigned int n;
+    if (XQueryTree(display,root,&r,&parent,&children,&n)) {
+        int count = 0;
+        for (unsigned int i=0; i<n; i++)
+            if (find(&desk,children[i])) children[count++] = children[i];
+        put(root,A(_NET_CLIENT_LIST_STACKING),XA_WINDOW,children,count);
+        if (children) XFree(children);
+    }
+    stack_dirty = false;
+}
+
+static void place(Client *c) {
+    Rect r = geometry(&desk,c);
+    XMoveResizeWindow(display,c->key.xid,r.x,r.y,r.w,r.h);
+}
+
+static int inset(unsigned long value, int bound) {
+    return value <= (unsigned long)bound ? (int)value : 0;
+}
+static void read_shadow(Client *c) {
+    unsigned long n;
+    unsigned long *s = get(c->key.xid,A(_GTK_FRAME_EXTENTS),XA_CARDINAL,&n);
+    c->shadow = n == 4 ? (Insets){inset(s[0],4096),inset(s[1],4096),
+                                 inset(s[2],4096),inset(s[3],4096)} : (Insets){0};
+    if (s) XFree(s);
+}
+
+static void update_workarea(void) {
+    unsigned long margin[4] = {0};
+    int width = desk.screen.w, height = desk.screen.h;
+    EACH(c) {
+        if (c->role != DOCK || c->iconic) continue;
+        unsigned long n;
+        unsigned long *s = get(c->key.xid,A(_NET_WM_STRUT_PARTIAL),XA_CARDINAL,&n);
+        if (n != 12) {
+            if (s) XFree(s);
+            s = get(c->key.xid,A(_NET_WM_STRUT),XA_CARDINAL,&n);
+        }
+        if (n >= 4) for (int i=0; i<4; i++) {
+            int amount = inset(s[i],(i<2 ? width : height)-1);
+            if ((unsigned long)amount > margin[i]) margin[i] = amount;
+        }
+        if (s) XFree(s);
+    }
+    if (margin[0]+margin[1] >= (unsigned long)width) margin[0] = margin[1] = 0;
+    if (margin[2]+margin[3] >= (unsigned long)height) margin[2] = margin[3] = 0;
+    desk.work = (Rect){(int)margin[0],(int)margin[2],width-(int)(margin[0]+margin[1]),
+                       height-(int)(margin[2]+margin[3])};
+    unsigned long area[] = {margin[0],margin[2],desk.work.w,desk.work.h};
+    put(root,A(_NET_WORKAREA),XA_CARDINAL,area,4);
+    unsigned long size[] = {width,height};
+    put(root,A(_NET_DESKTOP_GEOMETRY),XA_CARDINAL,size,2);
+    EACH(c) if (c->layout) place(c);
+}
+
+static void read_hints(Client *c, bool initial) {
+    Window w = c->key.xid;
+    XWMHints *h = XGetWMHints(display,w);
+    c->direct_input = !h || !(h->flags & InputHint) || h->input;
+    if (initial && c->role == APP)
+        c->iconic = h && (h->flags & StateHint) && h->initial_state == IconicState;
+    if (h) XFree(h);
+
+    int n = 0;
+    Atom *list = NULL;
+    c->take_focus = c->can_delete = false;
+    if (XGetWMProtocols(display,w,&list,&n)) {
+        for (int i=0; i<n; i++) {
+            if (list[i] == A(WM_TAKE_FOCUS)) c->take_focus = true;
+            if (list[i] == A(WM_DELETE_WINDOW)) c->can_delete = true;
+        }
+        XFree(list);
+    }
+    c->no_input = !c->direct_input && !c->take_focus;
+    const Atom actions[] = {A(_NET_WM_ACTION_MINIMIZE),A(_NET_WM_ACTION_MAXIMIZE_HORZ),
+        A(_NET_WM_ACTION_MAXIMIZE_VERT),A(_NET_WM_ACTION_FULLSCREEN),
+        A(_NET_WM_ACTION_MOVE),A(_NET_WM_ACTION_RESIZE),A(_NET_WM_ACTION_CLOSE)};
+    /* Do not kill an entire X connection to close one window. */
+    int count = (int)(sizeof(actions)/sizeof(actions[0])) - !c->can_delete;
+    put(w,A(_NET_WM_ALLOWED_ACTIONS),XA_ATOM,actions,c->role == APP ? count : 0);
+}
+
+/* ICCCM WM_TAKE_FOCUS needs a real X server timestamp. The check window
+ * belongs to this process, so this round trip never waits on the client. */
+static Time server_time(void) {
+    XEvent ev;
+    number(check,A(WM_TAKE_FOCUS),0);
+    XWindowEvent(display,check,PropertyChangeMask,&ev);
+    return ev.xproperty.time;
+}
+
+static void protocol(Window w, Atom request, Time time) {
+    XEvent ev = {0};
+    ev.xclient = (XClientMessageEvent){.type=ClientMessage,.window=w,
+        .message_type=A(WM_PROTOCOLS),.format=32,.data.l={request,time}};
+    XSendEvent(display,w,False,NoEventMask,&ev);
+}
+
+#include "interact.h"
+
+/* Click-to-focus must replay the original button to the client. Never put
+ * passive grabs on menus or on the panel's windows. */
+static void grab_click(Client *c, bool grab) {
+    if (!c || c->role != APP) return;
+    if (grab && !c->no_input)
+        XGrabButton(display,Button1,AnyModifier,c->key.xid,False,ButtonPressMask,
+                    GrabModeSync,GrabModeAsync,None,None);
+    else XUngrabButton(display,Button1,AnyModifier,c->key.xid);
+}
+
+static void focus(Client *c, Time time) {
+    if (c && c->role != APP) return;
+    if (c && c->iconic) {
+        c->iconic=false;
+        XMapWindow(display,c->key.xid);
+        publish_state(c);
+    }
+    if (c && c->no_input) return;
+    if (desk.active != c) {
+        finish_drag(false);
+        grab_click(desk.active,true);
+        grab_click(c,false);
+        set_active(&desk,c);
+    }
+    Window w = c ? c->key.xid : None;
+    if (c) {
+        XRaiseWindow(display,w);
+        if (!(c->layout & FULL)) {
+            EACH(panel) if (panel->role==DOCK) XRaiseWindow(display,panel->key.xid);
+        }
+        stack_dirty = true;
+        if (c->take_focus && time == CurrentTime) time = server_time();
+        /* Globally active clients set their own focus after WM_TAKE_FOCUS.
+         * Until then, keystrokes must not go to the previous client. */
+        XSetInputFocus(display,c->direct_input ? w : None,RevertToPointerRoot,time);
+        if (c->take_focus) protocol(w,A(WM_TAKE_FOCUS),time);
+    } else XSetInputFocus(display,PointerRoot,RevertToPointerRoot,time);
+    put(root,A(_NET_ACTIVE_WINDOW),XA_WINDOW,&w,1);
+}
+
+static void iconify(Client *c) {
+    if (c->role != APP || c->iconic) return;
+    c->iconic = true;
+    ++c->pending_unmaps;
+    XUnmapWindow(display,c->key.xid);
+    publish_state(c);
+    if (desk.active == c) focus(next_focus(&desk,c),CurrentTime);
+}
+
+static void forget(Client *c, bool destroyed) {
+    if (resolve(&desk,drag.target) == c) finish_drag(false);
+    bool dock = c->role == DOCK;
+    bool refocus = desk.active == c;
+    Client *next = refocus ? next_focus(&desk,c) : NULL;
+    if (!destroyed) {
+        Window w = c->key.xid;
+        grab_click(c,false);
+        XSelectInput(display,w,NoEventMask);
+        XDeleteProperty(display,w,A(WM_STATE));
+        XDeleteProperty(display,w,A(_NET_WM_ALLOWED_ACTIONS));
+        XDeleteProperty(display,w,A(_NET_FRAME_EXTENTS));
+        XDeleteProperty(display,w,A(_NET_WM_DESKTOP));
+    }
+    detach(&desk,c);
+    if (refocus) focus(next,CurrentTime);
+    if (dock) update_workarea();
+    publish_clients();
+    stack_dirty = true;
+}
+
+static void frame_extents(Window w) {
+    const unsigned long zero[4] = {0};
+    put(w,A(_NET_FRAME_EXTENTS),XA_CARDINAL,zero,4);
+}
+
+static void read_parent(Client *c) {
+    Window owner = None;
+    XGetTransientForHint(display,c->key.xid,&owner);
+    Client *p = find(&desk,owner);
+    c->parent = p && p != c ? p->key : (WindowKey){0};
+}
+
+static void manage(Window w, bool existing) {
+    if (w == check) return;
+    Client *c = find(&desk,w);
+    if (c) {
+        XMapWindow(display,w);
+        focus(c,CurrentTime);
+        return;
+    }
+    XWindowAttributes attr;
+    if (!XGetWindowAttributes(display,w,&attr)) return;
+    if (attr.override_redirect || attr.class == InputOnly) {
+        if (!existing) XMapWindow(display,w);
+        return;
+    }
+    if (existing && attr.map_state != IsViewable) return;
+
+    unsigned long count;
+    Atom *types = get(w,A(_NET_WM_WINDOW_TYPE),XA_ATOM,&count);
+    enum Role role = APP;
+    if (count && types[0]==A(_NET_WM_WINDOW_TYPE_DOCK)) role = DOCK;
+    if (count && types[0]==A(_NET_WM_WINDOW_TYPE_DESKTOP)) role = BACKGROUND;
+    if (types) XFree(types);
+    c = attach(&desk,w,(Rect){attr.x,attr.y,attr.width,attr.height},role);
+    if (!c) exit(1);
+    XSelectInput(display,w,PropertyChangeMask);
+    read_parent(c);
+    read_shadow(c);
+    Atom *state = get(w,A(_NET_WM_STATE),XA_ATOM,&count);
+    if (role == APP) for (unsigned long i=0; i<count; i++) c->layout |= layout_flag(state[i]);
+    if (state) XFree(state);
+    read_hints(c,!existing);
+    XSetWindowBorderWidth(display,w,0);
+    frame_extents(w);
+    number(w,A(_NET_WM_DESKTOP),0);
+    if (c->layout) place(c);
+    publish_state(c);
+    if (!c->iconic && !existing) XMapWindow(display,w);
+    if (role == DOCK) update_workarea();
+    if (role == BACKGROUND) XLowerWindow(display,w);
+    if (existing || c->iconic) grab_click(c,true);
+    else if (role == APP) focus(c,CurrentTime);
+    publish_clients();
+    stack_dirty = true;
+}
+
+/* Maximized axes and fullscreen are WM-owned. A denied ConfigureRequest
+ * still needs a ConfigureNotify so a toolkit waiting on it can continue. */
+static void configure(Client *c, unsigned mask, XWindowChanges v) {
+    Window w = c->key.xid;
+    if (!(c->layout & (MAX_H|FULL))) {
+        if (mask & CWX) c->normal.x = v.x;
+        if ((mask & CWWidth) && v.width>0) c->normal.w = v.width;
+    }
+    if (!(c->layout & (MAX_V|FULL))) {
+        if (mask & CWY) c->normal.y = v.y;
+        if ((mask & CWHeight) && v.height>0) c->normal.h = v.height;
+    }
+    Rect r = geometry(&desk,c);
+    v.x = r.x; v.y = r.y; v.width = r.w; v.height = r.h;
+    v.border_width = 0;
+    XConfigureWindow(display,w,mask,&v);
+    if (mask & CWStackMode) stack_dirty = true;
+    if (c->layout || (mask & CWBorderWidth)) {
+        XEvent ev = {0};
+        ev.xconfigure = (XConfigureEvent){.type=ConfigureNotify,.event=w,.window=w,
+            .x=r.x,.y=r.y,.width=r.w,.height=r.h};
+        XSendEvent(display,w,False,StructureNotifyMask,&ev);
+    }
+}
+
+static void request(XClientMessageEvent *m) {
+    if (m->format != 32) return;
+    if (m->message_type == A(_NET_REQUEST_FRAME_EXTENTS)) {
+        frame_extents(m->window);
+        return;
+    }
+    Client *c = find(&desk,m->window);
+    if (!c || c->role != APP) return;
+    long *data = m->data.l;
+    if (m->message_type == A(_NET_ACTIVE_WINDOW)) {
+        focus(c,CurrentTime);
+    } else if (m->message_type == A(WM_CHANGE_STATE) && data[0] == IconicState) {
+        iconify(c);
+    } else if (m->message_type == A(_NET_CLOSE_WINDOW)) {
+        if (c->can_delete) protocol(m->window,A(WM_DELETE_WINDOW),data[0]);
+    } else if (m->message_type == A(_NET_WM_STATE)) {
+        unsigned mask = layout_flag(data[1]) | layout_flag(data[2]);
+        unsigned before = c->layout;
+        change_layout(c,data[0],mask);
+        if (c->layout == before) return;
+        if (resolve(&desk,drag.target)==c) finish_drag(false);
+        place(c);
+        publish_state(c);
+        if (desk.active==c && ((before ^ c->layout) & FULL)) focus(c,CurrentTime);
+    } else if (m->message_type == A(_NET_WM_MOVERESIZE)) {
+        begin_drag(c,data[2],(int)data[0],(int)data[1],(unsigned)data[3]);
+    } else if (m->message_type == A(_NET_MOVERESIZE_WINDOW)) {
+        unsigned mask = ((unsigned long)data[0] >> 8) & 15;
+        if (mask) configure(c,mask,(XWindowChanges){
+            .x=(int)data[1],.y=(int)data[2],.width=(int)data[3],.height=(int)data[4]});
+    }
+}
+
+static void dispatch(XEvent *e) {
+    Client *c;
+    switch (e->type) {
+    case MapRequest:
+        manage(e->xmaprequest.window,false);
+        break;
+    case ConfigureRequest: {
+        XConfigureRequestEvent *q = &e->xconfigurerequest;
+        XWindowChanges v = {q->x,q->y,q->width,q->height,q->border_width,q->above,q->detail};
+        c = find(&desk,q->window);
+        if (c) configure(c,q->value_mask,v);
+        else XConfigureWindow(display,q->window,q->value_mask,&v);
+        break;
+    }
+    case ConfigureNotify:
+        if (e->xconfigure.window == root && !e->xconfigure.send_event) {
+            finish_drag(false);
+            desk.screen = (Rect){0,0,e->xconfigure.width,e->xconfigure.height};
+            update_workarea();
+        }
+        break;
+    case UnmapNotify:
+        c = find(&desk,e->xunmap.window);
+        if (c && c->pending_unmaps && !e->xunmap.send_event) c->pending_unmaps--;
+        else if (c) forget(c,false);
+        break;
+    case DestroyNotify:
+        c = find(&desk,e->xdestroywindow.window);
+        if (c) forget(c,true);
+        break;
+    case ReparentNotify:
+        c = find(&desk,e->xreparent.window);
+        if (c && e->xreparent.parent != root) forget(c,false);
+        break;
+    case KeyPress:
+        drag_key(&e->xkey);
+        break;
+    case MotionNotify:
+        c = resolve(&desk,drag.target);
+        if (c && drag.direction < KEY_SIZE)
+            drag_by(c,drag.start,e->xmotion.x_root-drag.x,e->xmotion.y_root-drag.y);
+        break;
+    case ButtonRelease:
+        if (!drag.button || drag.button == e->xbutton.button) finish_drag(false);
+        break;
+    case ButtonPress:
+        if (drag.target.xid) {
+            finish_drag(false);
+            break;
+        }
+        c = find(&desk,e->xbutton.window);
+        if (focusable(c)) focus(c,e->xbutton.time);
+        XAllowEvents(display,ReplayPointer,e->xbutton.time);
+        break;
+    case ClientMessage:
+        request(&e->xclient);
+        break;
+    case PropertyNotify: {
+        Atom a = e->xproperty.atom;
+        c = find(&desk,e->xproperty.window);
+        if (!c) break;
+        if (a == XA_WM_TRANSIENT_FOR) read_parent(c);
+        if (a == XA_WM_HINTS || a == A(WM_PROTOCOLS)) {
+            bool direct = c->direct_input, take = c->take_focus, no_input = c->no_input;
+            read_hints(c,false);
+            if (desk.active == c && (direct != c->direct_input || take != c->take_focus))
+                focus(c->no_input ? next_focus(&desk,c) : c,CurrentTime);
+            else if (desk.active != c && no_input != c->no_input) grab_click(c,true);
+        }
+        if (a == A(_GTK_FRAME_EXTENTS)) {
+            read_shadow(c);
+            if (c->layout & FULL) place(c);
+        }
+        if (c->role == DOCK && (a==A(_NET_WM_STRUT) || a==A(_NET_WM_STRUT_PARTIAL)))
+            update_workarea();
+        break;
+    }
+    }
+}
+
+static bool start(void) {
+    root = DefaultRootWindow(display);
+    XSetErrorHandler(xerror);
+    claiming = true;
+    XSelectInput(display,root,SubstructureRedirectMask | SubstructureNotifyMask | StructureNotifyMask);
+    XSync(display,False);
+    claiming = false;
+    if (conflict) {
+        fputs("xdesx-wm: cannot claim root, another WM may be running\n",stderr);
+        return false;
+    }
+
+    XInternAtoms(display,names,NUM_ATOMS,False,atoms);
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC,&now);
+    desk.session = (uint64_t)now.tv_sec*1000000000 + now.tv_nsec;
+    desk.screen = (Rect){0,0,DisplayWidth(display,DefaultScreen(display)),
+                              DisplayHeight(display,DefaultScreen(display))};
+    check = XCreateSimpleWindow(display,root,-1,-1,1,1,0,0,0);
+    put(check,A(_NET_SUPPORTING_WM_CHECK),XA_WINDOW,&check,1);
+    const unsigned char title[] = "xdesx-wm";
+    XChangeProperty(display,check,A(_NET_WM_NAME),A(UTF8_STRING),8,PropModeReplace,title,sizeof(title)-1);
+    XSelectInput(display,check,PropertyChangeMask);
+    put(root,A(_NET_SUPPORTED),XA_ATOM,atoms,IDUTF8_STRING);
+    number(root,A(_NET_NUMBER_OF_DESKTOPS),1);
+    number(root,A(_NET_CURRENT_DESKTOP),0);
+    const unsigned long viewport[2] = {0,0};
+    put(root,A(_NET_DESKTOP_VIEWPORT),XA_CARDINAL,viewport,2);
+    update_workarea();
+
+    Window r, parent, *children = NULL;
+    unsigned int n;
+    if (!XQueryTree(display,root,&r,&parent,&children,&n)) return false;
+    for (unsigned int i=0; i<n; i++) manage(children[i],true);
+    if (children) XFree(children);
+    Client *top = NULL;
+    EACH(c) {
+        read_parent(c); /* existing children can precede their owner */
+        if (focusable(c)) top = c;
+    }
+    focus(top,CurrentTime);
+    publish_clients();
+    publish_stack();
+    put(root,A(_NET_SUPPORTING_WM_CHECK),XA_WINDOW,&check,1);
+    XSync(display,False);
+    return true;
+}
+
+int main(int argc, char **argv) {
+    int ready_fd = -1;
+    if (argc == 3 && !strcmp(argv[1],"--ready-fd")) {
+        char *end;
+        long fd = strtol(argv[2],&end,10);
+        if (*end || fd < 3 || fd > INT_MAX) return 2;
+        ready_fd = (int)fd;
+    } else if (argc != 1) return 2;
+
+    display = XOpenDisplay(NULL);
+    if (!display) {
+        fputs("xdesx-wm: cannot open display\n",stderr);
+        return 1;
+    }
+    if (!start()) {
+        XCloseDisplay(display);
+        return 1;
+    }
+    if (ready_fd >= 0) {
+        ssize_t n;
+        do n = write(ready_fd,"ready\n",6); while (n < 0 && errno == EINTR);
+        close(ready_fd);
+        if (n != 6) return 1;
+    }
+    for (;;) {
+        XEvent event;
+        XNextEvent(display,&event);
+        dispatch(&event);
+        if (stack_dirty) publish_stack();
+    }
+}

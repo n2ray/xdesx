@@ -1,0 +1,93 @@
+"""Exercise the desktop shell and its real lock, stdin and readiness handshake on a Unix host."""
+import fcntl
+import os
+from pathlib import Path
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+
+def desktop_child(name):
+    if name == "xdesx-window":
+        assert sys.argv[1:] == ["--check-display"]
+        return
+    if name in ("xfwm4", "xdesx-wm"):
+        owner = open("wm.lock", "w")
+        # A timed-out process must be gone before the fallback even starts.
+        fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    if name == "xfwm4":
+        assert sys.argv[1:] == ["--compositor=on"]
+    Path(name).write_text(str(os.getpid()))
+    if name == "xdesx-wm":
+        assert sys.argv[1:] == ["--ready-fd", "3"]
+        trial = os.environ["TRIAL"]
+        if trial == "exit":
+            sys.exit(1)
+        if trial != "hang":
+            os.write(3, (trial + "\n").encode())
+            os.close(3)
+    signal.pause()
+
+
+def check(root, trial):
+    run = root / "run"
+    request = run / "xdesx-wm-once"
+    if trial:
+        request.touch()
+    env = dict(os.environ, XDG_RUNTIME_DIR=str(run), TMPDIR=str(root), TRIAL=trial)
+    shell = ["/bin/sh", "session.sh"]
+    with subprocess.Popen(shell, cwd=root, env=env, stdin=subprocess.PIPE) as session:
+        try:
+            wm = "xdesx-wm" if trial == "ready" else "xfwm4"
+            deadline = time.monotonic() + 6
+            while not ((root / wm).exists() and (root / "xfce4-panel").exists()):
+                assert session.poll() is None and time.monotonic() < deadline, trial
+                time.sleep(.02)
+            assert (root / "xdesx-wm").exists() == bool(trial)
+            assert (root / "xfwm4").exists() == (trial != "ready")
+            assert not request.exists() and not list(root.glob("xdesx-wm.*"))
+            # A second launch cannot consume a request meant for the next desktop.
+            request.touch()
+            duplicate = subprocess.run(shell, cwd=root, env=env, stdin=subprocess.DEVNULL, timeout=2)
+            assert duplicate.returncode != 0 and request.exists()
+            request.unlink()
+        finally:
+            session.stdin.close()
+            if session.poll() is None:
+                try:
+                    session.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    session.terminate()
+                    raise
+        assert session.returncode == 0 and not (run / "desktop").exists()
+    print("ok", trial or "default")
+
+
+def main():
+    source = Path(__file__).resolve().parents[2] / "lorie-app/src/main/assets/xdesx/session.sh"
+    for trial in ("", "ready", "exit", "malformed", "hang"):
+        with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as bus:
+            root = Path(tmp)
+            (root / "run").mkdir()
+            bus.bind(str(root / "run/bus"))
+            # Only app_process uses an absolute Android path. All other executables
+            # are already resolved relative to the runtime prefix.
+            (root / "session.sh").write_text(source.read_text().replace("/system/bin/app_process", '"$PWD/bin/app_process"'))
+            for name in ("bin/app_process", "bin/dbus-daemon", "bin/xdesx-window", "lib/xfce4/xfconf/xfconfd",
+                         "bin/xdesx-wm", "bin/xfwm4", "bin/xfce4-panel"):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(f"#!{sys.executable}\n" + Path(__file__).read_text())
+                path.chmod(0o700)
+            check(root, trial)
+
+
+if __name__ == "__main__":
+    role = Path(sys.argv[0]).name
+    if role == "test-wm-session.py":
+        main()
+    else:
+        desktop_child(role)
