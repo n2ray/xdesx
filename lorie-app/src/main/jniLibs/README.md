@@ -26,7 +26,13 @@ and a local `assembleStandaloneRelease` needs it put there first.
 
 ## The source it is built from
 
-The current pin keeps the invoked name and the resolved guest executable distinct across
+The 1.0.3-beta.3 runtime reuses the FIFO check during open to remember ordinary files by
+device and inode. Hard links, inherited descriptors and cache misses still use the backing
+file when needed. The shared path generation invalidates cached counts across processes.
+Starting a program also avoids a redundant truncate of that shared file and reduces copying
+when passing the session configuration through exec.
+
+The 1.0.3-beta.2 pin keeps the invoked name and the resolved guest executable distinct across
 `execve`, `PR_GET_AUXV` and procfs. This lets Ubuntu 26.04 run the stock uutils applets before
 and after a package upgrade. Emulated hard links now report consistent inode and link counts
 through directory entries, paths and descriptors. File permission probes and process credentials

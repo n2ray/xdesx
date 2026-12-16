@@ -1,5 +1,5 @@
 #!/bin/sh
-# The audio buffer policy, on a JVM (no device): sh lorie-app/src/test/audio/run.sh
+# The JVM audio buffer policy and isolated session startup (no device): sh lorie-app/src/test/audio/run.sh
 # AudioBuffer is plain arithmetic - what the AudioTrack holds, which is what a stream's latency is made of - so this
 # needs no android.jar, only javac. It is checked here rather than on the phone because a policy that only shows itself
 # over an hour of underruns cannot be a gate: every *Check.java here runs, so a new check needs no line in this script.
@@ -14,3 +14,4 @@ for check in $checks; do
     java -cp "$out" "com.termux.x11.$name"
     echo "$name ok"
 done
+python3 "$here/session.py"

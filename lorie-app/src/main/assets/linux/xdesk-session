@@ -91,10 +91,36 @@ if [ "$1" = --audio ]; then
     # 0.1 s each on the phone; the cap is for a slow start under Burrow (both clients exit without their server)
     i=0; while [ $i -lt 150 ] && [ ! -S "$XDG_RUNTIME_DIR/pipewire-0" ]; do sleep 0.1; i=$((i+1)); done
     wireplumber >/tmp/wireplumber.log 2>&1 </dev/null &
-    # The Pulse server, and this session waits until its socket answers: a file that is there but does not answer is
-    # the case that used to leave a session silent ("Connection refused")
-    pipewire-pulse >/tmp/pipewire-pulse.log 2>&1 </dev/null &
-    i=0; until pactl info >/dev/null 2>&1 || [ $i -ge 150 ]; do sleep 0.1; i=$((i+1)); done
+    start_pulse() {
+        # Both libpulse and pipewire-pulse create this directory on first use. A concurrent
+        # pactl probe can win mkdir and leave the server exiting with EEXIST.
+        pulse_dir=$XDG_RUNTIME_DIR/pulse
+        [ ! -L "$pulse_dir" ] && mkdir -p "$pulse_dir" && chmod 700 "$pulse_dir" || return 1
+        for attempt in 1 2; do
+            pipewire-pulse &
+            pulse_pid=$!
+            # Wait for the socket before probing. A stale socket or a stalled server
+            # must neither hold up the desktop indefinitely nor start a second server.
+            i=0
+            while kill -0 "$pulse_pid" 2>/dev/null; do
+                # Keep the original slow-start allowance. A refused connection
+                # may be to a socket left by an earlier failed start.
+                [ "$i" -lt 150 ] || { echo "Pulse socket did not answer"; return 1; }
+                if [ -S "$pulse_dir/native" ]; then
+                    timeout -k 1 1 pactl info >/dev/null 2>&1 && return 0
+                    case $? in 124|137) i=$((i+10)) ;; esac
+                    sleep 0.4
+                    i=$((i+4))
+                fi
+                sleep 0.1
+                i=$((i+1))
+            done
+            echo "pipewire-pulse exited during startup (attempt $attempt)"
+        done
+        return 1
+    }
+    pulse_ready=0
+    start_pulse >/tmp/pipewire-pulse.log 2>&1 </dev/null && pulse_ready=1
     # The sound device: the sink "xdesk" (and the source "xdesk-mic"), clocked by the phone's DAC - the app is asked
     # for room before every period, so the guest's graph runs at the DAC's rate (linux/audio). The device creates its
     # sockets itself, and there is none of an earlier session: the app ended that one, so the app connects to this one.
@@ -102,15 +128,18 @@ if [ "$1" = --audio ]; then
     # The phone's microphone as the default input. WirePlumber does not pick the pipe source on its own: a new home
     # (fresh install, reset) had the speakers' monitor as default, and browsers recorded that. A choice the user made
     # (WirePlumber keeps it in default-nodes) stays
-    if ! grep -qs '^default.configured.audio.source=' "${XDG_STATE_HOME:-$HOME/.local/state}/wireplumber/default-nodes"; then
-        i=0; until pactl set-default-source xdesk-mic 2>/dev/null || [ $i -ge 30 ]; do sleep 0.1; i=$((i+1)); done
+    if [ "$pulse_ready" = 1 ] && ! grep -qs '^default.configured.audio.source=' "${XDG_STATE_HOME:-$HOME/.local/state}/wireplumber/default-nodes"; then
+        # Bound the whole wait even if a connected server stops answering.
+        timeout -k 1 3 sh -c 'until pactl set-default-source xdesk-mic 2>/dev/null; do sleep 0.1; done'
     fi
     # The phone's cameras as /dev/video* for every program (linux/camera, and Burrow's video.c): this service answers
     # their V4L2, the app opens a camera only while a program streams it. Started here, with the session's other
     # devices.
     [ -x /usr/local/bin/xdesk-camera ] && /usr/local/bin/xdesk-camera >/tmp/xdesk-camera.log 2>&1 </dev/null &
     # Redirect the watcher as a whole. Redirecting the read loop would disconnect it from pactl.
-    sh "$0" --watch-audio </dev/null >/dev/null 2>&1 &
+    if [ "$pulse_ready" = 1 ]; then
+        sh "$0" --watch-audio </dev/null >/dev/null 2>&1 &
+    fi
     exit 0
 fi
 # D-Bus needs a machine id; the image has none of its own
