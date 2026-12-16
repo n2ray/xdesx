@@ -2,7 +2,6 @@ package com.termux.x11;
 
 import android.content.*;
 import android.net.*;
-import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.media.AudioManager;
 import android.os.*;
@@ -20,11 +19,11 @@ import java.util.Locale;
 final class XdesxPanelState {
     private final Context context;
     private final ConnectivityManager network;
-    private final WifiManager wifi;
+    private final XdesxPanelNetwork indicators;
     private final AudioManager audio;
     private final android.database.ContentObserver volumeObserver = new android.database.ContentObserver(
             new Handler(Looper.getMainLooper())) {
-        @Override public void onChange(boolean selfChange) { publish(); }
+        @Override public void onChange(boolean selfChange) { schedule(false); }
     };
     private final Handler main = new Handler(Looper.getMainLooper());
     private final SharedPreferences prefs;
@@ -67,8 +66,8 @@ final class XdesxPanelState {
         reverse=prefs.getBoolean("reverse",false);
         remember=prefs.getBoolean("remember",true);
         audio = context.getSystemService(AudioManager.class);
-        wifi = context.getApplicationContext().getSystemService(WifiManager.class);
         network = context.getSystemService(ConnectivityManager.class);
+        indicators = new XdesxPanelNetwork(context, network);
         IntentFilter events = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
         events.addAction(Intent.ACTION_TIME_TICK);
         events.addAction(Intent.ACTION_TIME_CHANGED);
@@ -90,7 +89,7 @@ final class XdesxPanelState {
     }
     private String imeName = "";
     private final android.database.ContentObserver imeObserver = new android.database.ContentObserver(main) {
-        @Override public void onChange(boolean selfChange) { refreshIme(); publish(); keyboardChanged.run(); }
+        @Override public void onChange(boolean selfChange) { refreshIme(); schedule(false); keyboardChanged.run(); }
     };
     private void refreshIme() {
         String id = android.provider.Settings.Secure.getString(context.getContentResolver(),
@@ -183,24 +182,19 @@ final class XdesxPanelState {
                 battery = level < 0 || max <= 0 ? "电量未知" :
                     (charging ? "充电 " : "电量 ") + Math.round(100f*level/max) + "%";
             }
-            if (Intent.ACTION_TIMEZONE_CHANGED.equals(i.getAction()) || Intent.ACTION_LOCALE_CHANGED.equals(i.getAction()))
+            if (Intent.ACTION_TIMEZONE_CHANGED.equals(i.getAction()) || Intent.ACTION_LOCALE_CHANGED.equals(i.getAction())) {
+                dateLocale = null;
                 regionChanged.run();
-            publish();
+            }
+            // The minute tick also refreshes routes behind a VPN whose default network stayed put.
+            schedule(!Intent.ACTION_BATTERY_CHANGED.equals(i.getAction()));
         }
     };
     private final ConnectivityManager.NetworkCallback callback = new ConnectivityManager.NetworkCallback() {
-        @Override public void onCapabilitiesChanged(Network n, NetworkCapabilities c) { publish(); }
-        @Override public void onLinkPropertiesChanged(Network n, LinkProperties links) { publish(); }
-        @Override public void onLost(Network n) { publish(); }
+        @Override public void onCapabilitiesChanged(Network n, NetworkCapabilities c) { schedule(true); }
+        @Override public void onLinkPropertiesChanged(Network n, LinkProperties links) { schedule(true); }
+        @Override public void onLost(Network n) { schedule(true); }
     };
-    private String connection(NetworkCapabilities n) {
-        if (n == null) return "离线";
-        String name = n.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ? "Wi-Fi" :
-            n.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ? "以太网" :
-            n.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ? "移动网络" :
-            n.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ? "VPN" : "网络";
-        return n.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ? name : name+" · 未验证";
-    }
     boolean onWifi() {
         NetworkCapabilities caps = network.getNetworkCapabilities(network.getActiveNetwork());
         return caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
@@ -209,7 +203,7 @@ final class XdesxPanelState {
     void mediaVolume(int index) {
         if (index < 0 || index > audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) || audio.isVolumeFixed()) return;
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, index, 0);
-        publish();
+        schedule(false);
     }
     Locale locale() { return languageLocale(language); }
     static Locale languageLocale(int language) { return language==1 ? Locale.ENGLISH : language==2 ? Locale.SIMPLIFIED_CHINESE : language==3 ? Locale.TRADITIONAL_CHINESE : android.content.res.Resources.getSystem().getConfiguration().getLocales().get(0); }
@@ -220,65 +214,52 @@ final class XdesxPanelState {
         if (left==endLeft && right==endRight) return;
         Log.i("XDesX","panel ends "+left+"/"+right+" X px: rounded corners");
         endLeft=left; endRight=right;
-        publish();
+        writeState();
+    }
+
+    // Callbacks share the main looper. Collapse a burst into one sample, without deferring
+    // explicit profile changes: the desktop reads panel-state during startup.
+    private boolean networkChanged = true, pending;
+    private Locale dateLocale;
+    private java.text.DateFormat day;
+    private final Runnable flush = this::writeState;
+
+    private void schedule(boolean refreshNetwork) {
+        if (closed) return;
+        networkChanged |= refreshNetwork;
+        if (!pending) pending = main.post(flush);
     }
 
     void publish() {
+        networkChanged = true;
+        writeState();
+    }
+
+    private void writeState() {
         if (closed) return;
+        if (pending) {
+            main.removeCallbacks(flush);
+            pending = false;
+        }
         Date now = new Date();
         Locale locale = locale();
         boolean traditional = locale.getScript().equals("Hant") || java.util.Arrays.asList("TW","HK","MO").contains(locale.getCountry());
         int effectiveLanguage = locale.getLanguage().equals("zh") ? (traditional?3:2) : 1;
         boolean dark = isDark();
-        String pattern = DateFormat.getBestDateTimePattern(locale,"MMMdEEE");
-        String date = new java.text.SimpleDateFormat(pattern,locale).format(now);
-        Network active = network.getActiveNetwork();
-        NetworkCapabilities caps = network.getNetworkCapabilities(active);
-        Network addressNetwork = active;
-        if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-                && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
-            addressNetwork = null;
-            for (Network candidate : network.getAllNetworks()) {
-                NetworkCapabilities physical = network.getNetworkCapabilities(candidate);
-                if (physical != null && physical.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-                        && !physical.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
-                    addressNetwork = candidate;
-                    break;
-                }
-            }
+        if (!locale.equals(dateLocale)) {
+            dateLocale = locale;
+            day = new java.text.SimpleDateFormat(DateFormat.getBestDateTimePattern(locale,"MMMdEEE"),locale);
         }
-        String connection = connection(caps);
-        int bars = -1;
-        String ssid = "";
-        if (wifi != null && caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
-            WifiInfo info = wifi.getConnectionInfo();
-            if (info != null) {
-                if (info.getRssi() > -127) bars = WifiManager.calculateSignalLevel(info.getRssi(), 4);
-                String name = info.getSSID();
-                if (name != null && !WifiManager.UNKNOWN_SSID.equals(name))
-                    ssid = name.replaceAll("^\"|\"$", "").replaceAll("[\\p{Cntrl}]", " ");
-            }
-        }
+        String date = day.format(now);
+        indicators.refresh(effectiveLanguage, networkChanged);
+        networkChanged = false;
         int max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
         int volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
-        boolean wireless = caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
-        String tooltip = wireless ? ssid : connection;
-        if (!wireless && effectiveLanguage==1) tooltip=tooltip.replace("移动网络","Mobile network").replace("以太网","Ethernet").replace("网络","Network").replace("离线","Offline").replace("未验证","Unverified");
-        if (!wireless && effectiveLanguage==3) tooltip=tooltip.replace("移动网络","行動網路").replace("以太网","乙太網路").replace("网络","網路").replace("离线","離線").replace("未验证","未驗證");
-        LinkProperties links = addressNetwork == null ? null : network.getLinkProperties(addressNetwork);
-        String ip = "";
-        if (links != null) for (LinkAddress link : links.getLinkAddresses()) {
-            java.net.InetAddress address = link.getAddress();
-            if (address.isLoopbackAddress() || address.isLinkLocalAddress()) continue;
-            if (address instanceof java.net.Inet4Address) { ip = address.getHostAddress(); break; }
-            if (ip.isEmpty()) ip = address.getHostAddress();
-        }
-        if (!ip.isEmpty()) tooltip = tooltip.isEmpty() ? ip : tooltip + " · " + ip;
         String power = battery;
         if (effectiveLanguage==1) power=power.replace("充电","Charging").replace("电量未知","Battery unavailable").replace("电量","Battery");
         if (effectiveLanguage==3) power=power.replace("电","電");
-        String state = scale+"\n"+render+"\n"+connection+"     "+battery+"     "+date+"\t"+
-            DateFormat.getTimeFormat(context).format(now)+"\n"+mouseSpeed+" "+padSpeed+" "+limit+" "+(reverse?1:0)+" "+(remember?1:0)+" "+opened+" "+returnSequence+" "+language+" "+effectiveLanguage+" "+appearance+" "+(dark?1:0)+" "+(macTracking?1:0)+" "+rotation+" "+fps+" "+filter+"\n"+layoutKey+"\n"+tooltip+"\n"+imeName.replaceAll("[\r\n]"," ")+"\n"+Style.desktopPalette+"\n"+bars+" "+volume+" "+max+" "+(audio.isVolumeFixed()?1:0)+"\n"+power;
+        String state = scale+"\n"+render+"\n"+indicators.connection+"     "+battery+"     "+date+"\t"+
+            DateFormat.getTimeFormat(context).format(now)+"\n"+mouseSpeed+" "+padSpeed+" "+limit+" "+(reverse?1:0)+" "+(remember?1:0)+" "+opened+" "+returnSequence+" "+language+" "+effectiveLanguage+" "+appearance+" "+(dark?1:0)+" "+(macTracking?1:0)+" "+rotation+" "+fps+" "+filter+"\n"+layoutKey+"\n"+indicators.tooltip+"\n"+imeName.replaceAll("[\r\n]"," ")+"\n"+Style.desktopPalette+"\n"+indicators.bars+" "+volume+" "+max+" "+(audio.isVolumeFixed()?1:0)+"\n"+power;
         // The panel's ends (X pixels) on a last line, so the fields before it keep their places
         state += "\n" + endLeft + " " + endRight;
         if (state.equals(previous)) return;
@@ -291,6 +272,7 @@ final class XdesxPanelState {
     }
     void close() {
         closed = true;
+        main.removeCallbacks(flush);
         context.getContentResolver().unregisterContentObserver(imeObserver);
         context.getContentResolver().unregisterContentObserver(volumeObserver);
         context.unregisterReceiver(receiver);
