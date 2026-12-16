@@ -365,6 +365,23 @@ public class LorieView extends SurfaceView implements InputStub {
     private static int phoneOutputDisplay = Display.INVALID_DISPLAY, phoneOutputHint, phoneOutputSerial;
     private Surface presented;
     private int presentedSerial;
+    private Runnable cancelProbe;
+
+    // Main thread only. The output can be a phone Surface owned by a different view.
+    Surface bindProbe(Runnable cancel) {
+        if (presented == null || !presented.isValid() || cancelProbe != null) return null;
+        cancelProbe = cancel;
+        return presented;
+    }
+
+    void unbindProbe(Runnable cancel) {
+        if (cancelProbe == cancel) cancelProbe = null;
+    }
+
+    private void stopProbe() {
+        if (cancelProbe != null) cancelProbe.run();
+        cancelProbe = null;
+    }
 
     /** The view on display {@code displayId} draws into {@code surface}, whose buffer transform hint is {@code hint},
      *  instead of its own surface; null puts every view back on its own. Publish again whenever the surface changes.
@@ -400,6 +417,7 @@ public class LorieView extends SurfaceView implements InputStub {
         int serial = phone ? phoneOutputSerial : 0;
         if (target == presented && serial == presentedSerial && (phone || !ownChanged))
             return;
+        stopProbe();
         presented = target;
         presentedSerial = serial;
         surfaceChanged(mNativeContext, target, phone ? phoneOutputHint : 0);
@@ -465,6 +483,7 @@ public class LorieView extends SurfaceView implements InputStub {
 
     @Override
     protected void onDetachedFromWindow() {
+        stopProbe();
         removeCallbacks(replayDesktopCaret);
         super.onDetachedFromWindow();
         nativeDestroy(mNativeContext);

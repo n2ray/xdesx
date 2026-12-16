@@ -46,6 +46,8 @@ final class XdesxRuntime {
     private volatile java.lang.Process session;
     /** What this start says with the state machine; see DesktopState. */
     private final DesktopState state=new DesktopState();
+    private final SurfaceProbe surfaceProbe=new SurfaceProbe();
+    private int layerTrial=-1;
     /** The controller of the desktop that is up, the last one to ask for it (its callbacks, its notifications). */
     private volatile Menu menu;
     private volatile ResizeGate gate;
@@ -430,6 +432,15 @@ final class XdesxRuntime {
         b.redirectErrorStream(true).redirectOutput(logs==null?path("session.log"):new File(logs,"xdesx-session.log"));
         synchronized(this) {
             if (!state.current(token)) return;
+            // session.sh consumes the marker. Never accept a probe on a normal start.
+            File trial=path("run/xdesx-wm-once");
+            layerTrial=-1;
+            if (trial.isFile() && trial.length()<=8) {
+                try {
+                    String mode=new String(Files.readAllBytes(trial.toPath()),java.nio.charset.StandardCharsets.US_ASCII);
+                    if (mode.equals("layers") || mode.equals("layers\n")) layerTrial=token;
+                } catch (IOException ignored) { }
+            }
             socket=new LocalServerSocket(socketName);
             session=b.start();
         }
@@ -454,6 +465,12 @@ final class XdesxRuntime {
                 peer.setSoTimeout(2000);
                 String line=menuLine(peer.getInputStream());
                 if (!state.current(token)) return;
+                if ("wm-surface-v1".equals(line)) {
+                    synchronized(this) {
+                        if (layerTrial==token && state.current(token)) surfaceProbe.start(peer);
+                    }
+                    continue;
+                }
                 if(line!=null && line.matches("resize-open [0-9]{1,6} [0-9a-f]{32}")){
                     int index=Integer.parseInt(line.substring(12,line.lastIndexOf(' ')));
                     if(index>=apps.size()) continue;
@@ -521,6 +538,7 @@ final class XdesxRuntime {
      */
     synchronized void close() {
         state.end();
+        surfaceProbe.cancel();
         LocalServerSocket open=socket; socket=null;
         if(open!=null) try { open.close(); } catch(IOException ignored) {}
         java.lang.Process shell=session; session=null;

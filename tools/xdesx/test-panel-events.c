@@ -25,6 +25,74 @@ static void iterate(guint ms) {
     } while(g_get_monotonic_time()<end);
 }
 
+static GtkWidget *trial_page(gboolean layers,GtkSwitch **toggle) {
+    GtkWidget *page=gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    GtkWidget *card=gtk_box_new(GTK_ORIENTATION_VERTICAL,8);
+    gtk_container_add(GTK_CONTAINER(page),card);
+    wm_settings(card,layers);
+    GList *rows=gtk_container_get_children(GTK_CONTAINER(card));
+    GList *controls=gtk_container_get_children(GTK_CONTAINER(rows->data));
+    *toggle=GTK_SWITCH(g_list_last(controls)->data);
+    g_list_free(controls);
+    g_list_free(rows);
+    return page;
+}
+
+static void check_wm_trial(void) {
+    GtkSwitch *toggle;
+    GtkWidget *page=trial_page(FALSE,&toggle);
+    g_assert_null(wm_probe_button);
+    g_assert_false(gtk_switch_get_active(toggle));
+    /* A missing runtime directory must roll back the switch. */
+    gtk_switch_set_active(toggle,TRUE);
+    g_assert_false(gtk_switch_get_active(toggle));
+    gtk_widget_destroy(page);
+    g_assert_cmpint(mkdir("run",0700),==,0);
+    page=trial_page(FALSE,&toggle);
+    gtk_switch_set_active(toggle,TRUE);
+    g_assert_cmpint(wm_request(),==,1);
+    gtk_widget_destroy(page);
+    page=trial_page(FALSE,&toggle);
+    g_assert_true(gtk_switch_get_active(toggle));
+    gtk_switch_set_active(toggle,FALSE);
+    g_assert_cmpint(wm_request(),==,0);
+    /* An explicit P1 request, even after the page opened, belongs to its creator. */
+    g_assert_true(g_file_set_contents(wm_once,"",0,NULL));
+    gtk_switch_set_active(toggle,TRUE);
+    g_assert_false(gtk_switch_get_active(toggle));
+    g_assert_false(gtk_widget_get_sensitive(GTK_WIDGET(toggle)));
+    struct stat st;
+    g_assert_cmpint(stat(wm_once,&st),==,0);
+    g_assert_cmpint(st.st_size,==,0);
+    g_assert_cmpint(unlink(wm_once),==,0);
+    gtk_widget_destroy(page);
+
+    page=trial_page(TRUE,&toggle);
+    gtk_button_clicked(GTK_BUTTON(wm_probe_button));
+    g_assert_cmpint(wm_probe_state,==,PROBE_FAILED);
+    g_assert_cmpint(mkdir("bin",0700),==,0);
+    g_assert_cmpint(symlink("../test-panel-events","bin/xdesx-wm"),==,0);
+    gtk_button_clicked(GTK_BUTTON(wm_probe_button));
+    g_assert_cmpint(wm_probe_state,==,PROBE_RUNNING);
+    gtk_widget_destroy(page);
+    g_assert_null(wm_probe_button);
+    page=trial_page(TRUE,&toggle);
+    g_assert_false(gtk_widget_get_sensitive(wm_probe_button));
+    gtk_button_clicked(GTK_BUTTON(wm_probe_button)); /* duplicate request */
+    for(int i=0;i<200 && wm_probe_state==PROBE_RUNNING;i++)iterate(10);
+    g_assert_cmpint(wm_probe_state,==,PROBE_DONE);
+    g_assert_true(gtk_widget_get_sensitive(wm_probe_button));
+    g_assert_cmpint(stat("probe",&st),==,0);
+    g_assert_cmpint(st.st_size,==,1);
+    gtk_button_clicked(GTK_BUTTON(wm_probe_button)); /* second child exits nonzero */
+    for(int i=0;i<200 && wm_probe_state==PROBE_RUNNING;i++)iterate(10);
+    g_assert_cmpint(wm_probe_state,==,PROBE_FAILED);
+    g_assert_true(gtk_widget_get_sensitive(wm_probe_button));
+    gtk_widget_destroy(page);
+    g_assert_cmpint(rmdir("run"),==,0);
+    puts("PASS WM trial, cancellation, conflicting marker and asynchronous layer probe across settings reopen");
+}
+
 static int listen_menu(void) {
     g_autofree char *name=g_uuid_string_random();
     g_assert_true(g_setenv("XDESK_MENU",name,TRUE));
@@ -185,10 +253,18 @@ static void check_layout(Panel *p,Display *d) {
 }
 
 int main(int argc,char **argv) {
+    if(argc==2 && !strcmp(argv[1],"--probe-surface")){
+        int fd=open("probe",O_WRONLY|O_CREAT|O_APPEND,0600);
+        g_assert_cmpint(write(fd,".",1),==,1);
+        off_t count=lseek(fd,0,SEEK_END);
+        close(fd);
+        return count==1?0:1;
+    }
     int listener=listen_menu();
     gtk_init(&argc,&argv);
     Display *d=GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
     Panel p={.scale=125,.screen=wnck_screen_get_default()};
+    check_wm_trial();
     check_notifications(&p,listener);
     check_anchor(&p,d);
     check_layout(&p,d);

@@ -1,6 +1,6 @@
 # xdesx experimental window manager
 
-The 1.1.0 development work on `glx` starts from `342b80d1` (1.0.3-beta.3). The desktop still uses the same X server, panel and Ubuntu app session. Default launches keep the existing window manager. These opt-in modes share the current single Android output.
+The 1.1.0 beta on `glx` includes the 1.0.3 release (`8c7884c1`). The desktop still uses the same X server, panel and Ubuntu app session. Default launches keep the existing window manager. These opt-in modes share the current single Android output.
 
 | Contents of the one-shot marker | Session | Display |
 | --- | --- | --- |
@@ -18,7 +18,7 @@ python3 tools/xdesx/test-wm-session.py
 sh lorie-app/src/test/lifecycle/run.sh
 ```
 
-The first command runs the state replay and starts a private Xvfb with temporary authorization. It tests WM policy and compares independent window pixels with final screen pixels, including fully covered redraws, transparency, Shape bounding regions, wallpaper changes and click-through. The second runs the production session shell with substitute processes in temporary directories, including a failed handshake and a hung manager. The last runs JVM tests for desktop ownership. These checks do not require a phone.
+The first command runs the state replay, checks the SurfaceControl receiver with simulated Android callbacks, then starts a private Xvfb with temporary authorization. It tests WM policy and compares independent window pixels with final screen pixels, including fully covered redraws, transparency, Shape bounding regions, wallpaper changes and click-through. The second runs the production session shell with substitute processes in temporary directories, including a failed handshake and a hung manager. The last runs JVM tests for desktop ownership. These checks do not require a phone.
 
 On Linux with GTK 3, xvfb-run and dbus-run-session, run `bash tools/xdesx/wm/test-gtk.sh` as well. Two GTK drawing areas exercise full occlusion, partial repaint, move, resize and hide/show. The test retains an old named pixmap to confirm a new buffer replaced it.
 
@@ -26,7 +26,9 @@ On Linux with GTK 3, xvfb-run and dbus-run-session, run `bash tools/xdesx/wm/tes
 
 The desktop packaging task compiles `main.c`, `layers.c` and the Android-only `probe-ahb.c` for the same arm64 Bionic runtime as the panel. Its runtime link is `bin/xdesx-wm` → `libxdwm.so`. Use a development build containing both the binary and the updated session script.
 
-With the desktop stopped, create `files/xd/run/xdesx-wm-once` in the application's private data directory, with the contents listed above. This is a developer control. An ordinary Ubuntu terminal has a different working directory. Delete the file to cancel the request before launch.
+For a one-time layers trial, use the switch in Settings → About & Diagnostics. Save your work, exit the desktop and open it again.
+
+For manual testing with the desktop stopped, create `files/xd/run/xdesx-wm-once` in the application's private data directory, with the contents listed above. This is a developer control. An ordinary Ubuntu terminal has a different working directory. Delete the file to cancel the request before launch.
 
 1. The desktop shell acquires its existing session lock and starts X and D-Bus. A duplicate launcher cannot consume the request.
 2. The shell consumes the marker before starting the trial. The WM claims root redirection, adopts existing windows and publishes its EWMH properties before it acknowledges readiness on fd 3.
@@ -60,3 +62,14 @@ DISPLAY=:19 TMPDIR="$PWD/tmp" LD_LIBRARY_PATH="$PWD/lib" ./bin/xdesx-wm --probe-
 ```
 
 This separate client creates two small off-screen test windows, submits their 24-bit RGB and 32-bit ARGB patterns to one Android-owned RGBA image through lorie's private DRI3 import, requests its completion fence, then checks channel order, alpha and orientation. It reads only the diagnostic image. The test fails if either format or the second write differs. Passing this probe would establish the copy path on that device. The [GLX prototype](../../glx-present/README.md) remains the reference for presenting Android buffers to a child SurfaceControl and waiting for consumer release. The diagnostic does not establish zero-copy, compositor timing or power consumption.
+
+
+## P3 Android layer test
+
+During a layers trial, use the Android layer test in Settings → About & Diagnostics. The panel starts a separate `xdesx-wm --probe-surface` process with the current session environment. It first runs the RGB and ARGB calibration above. It then draws three test windows off-screen and copies their named pixmaps into two sets of three 160 × 96 RGBA buffers. Only the small calibration target is read back. No application pixels are sampled.
+
+The client connects to the existing random same-UID menu socket. A versioned request and a ready byte separate the text protocol from the six handle transfers. The app binds to the current LorieView output, including a redirected phone surface. A worker submits one transaction for all three children per frame. The producer waits for the X copy before notifying the worker. After Android completes frame n, the worker waits for the previous release fences before allowing the producer to write slot (n + 1) % 2. A late callback only owns its receipt. A change of output or session closes the test channel. The worker hides and detaches the children before the final acknowledgement.
+
+Check the two animated blue and green rectangles, translucent amber popup, white upper-left marks and complete disappearance after 60 frames. Check the physical display again after unplugging mid-test and reopening the desktop. A completed transaction cannot verify visible pixels. The diagnostic is paced for inspection. It does not substitute for redirecting arbitrary applications, preserving the cursor over them, or measuring external-display performance.
+
+The host suite checks all 2,764,800 source pixels. The simulated receiver tests socket ordering, delayed and missing releases, incorrect buffer dimensions, incomplete layer creation, disconnects, resize, invalid frames, incomplete stats and a callback following timeout. It does not emulate Android's graphics driver.

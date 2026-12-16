@@ -84,5 +84,5 @@ endforeach()
 # xdesx: raw input device access for the injector process, see lorie-app's Evdev.java
 add_library(xdesx_evdev SHARED lorie/xdesx_evdev.c)
 
-add_library(xdesx_android_frame SHARED lorie/android-frame.c)
-target_link_libraries(xdesx_android_frame android dl)
+add_library(xdesx_android_frame SHARED lorie/android-frame.c lorie/surface-probe.c)
+target_link_libraries(xdesx_android_frame android dl log)

@@ -1,0 +1,93 @@
+#ifndef XDESX_SURFACE_RECEIPT_H
+#define XDESX_SURFACE_RECEIPT_H
+#include "../../../../../tools/xdesx/wm/surface-protocol.h"
+#include <errno.h>
+#include <poll.h>
+#include <pthread.h>
+#include <stdbool.h>
+#include <stdlib.h>
+#include <time.h>
+#include <unistd.h>
+
+/* The callback may outlive both the worker and its Surface. Never store a JNI
+ * reference, layer pointer or socket here. Only the worker may wait on fences. */
+typedef struct {
+    pthread_mutex_t lock;
+    pthread_cond_t ready;
+    bool done, abandoned, valid;
+    int fences[XD_LAYERS];
+} Receipt;
+
+static Receipt *new_receipt(void) {
+    Receipt *r = calloc(1, sizeof(*r));
+    if (!r) return NULL;
+    if (pthread_mutex_init(&r->lock, NULL)) { free(r); return NULL; }
+    if (pthread_cond_init(&r->ready, NULL)) {
+        pthread_mutex_destroy(&r->lock);
+        free(r);
+        return NULL;
+    }
+    for (int i = 0; i < XD_LAYERS; ++i) r->fences[i] = -1;
+    return r;
+}
+
+static void free_receipt(Receipt *r) {
+    for (int i = 0; i < XD_LAYERS; ++i)
+        if (r->fences[i] >= 0) close(r->fences[i]);
+    pthread_cond_destroy(&r->ready);
+    pthread_mutex_destroy(&r->lock);
+    free(r);
+}
+
+/* The callback owns its receipt until this handoff. */
+static void handoff(Receipt *r, bool valid) {
+    pthread_mutex_lock(&r->lock);
+    bool abandoned = r->abandoned;
+    r->valid = valid;
+    r->done = true;
+    pthread_cond_signal(&r->ready);
+    pthread_mutex_unlock(&r->lock);
+    if (abandoned) free_receipt(r);
+}
+
+static bool await_release(Receipt *r, int timeout_ms) {
+    struct timespec deadline;
+#ifdef __ANDROID__
+    const clockid_t clock = CLOCK_MONOTONIC;
+#else
+    const clockid_t clock = CLOCK_REALTIME; /* host pthread_cond_timedwait */
+#endif
+    clock_gettime(clock, &deadline);
+    deadline.tv_nsec += (long)timeout_ms * 1000000L;
+    deadline.tv_sec += deadline.tv_nsec / 1000000000L;
+    deadline.tv_nsec %= 1000000000L;
+    pthread_mutex_lock(&r->lock);
+    while (!r->done) {
+#ifdef __ANDROID__
+        int rc = pthread_cond_clockwait(&r->ready, &r->lock, clock, &deadline);
+#else
+        int rc = pthread_cond_timedwait(&r->ready, &r->lock, &deadline);
+#endif
+        if (rc && !r->done) {
+            r->abandoned = true;
+            pthread_mutex_unlock(&r->lock);
+            return false; /* a late callback owns disposal */
+        }
+    }
+    pthread_mutex_unlock(&r->lock);
+
+    bool ok = r->valid;
+    for (int i = 0; ok && i < XD_LAYERS; ++i) {
+        if (r->fences[i] == -1) continue;
+        struct timespec now;
+        clock_gettime(clock, &now);
+        long left = (deadline.tv_sec - now.tv_sec) * 1000L +
+                    (deadline.tv_nsec - now.tv_nsec) / 1000000L;
+        struct pollfd fence = {.fd = r->fences[i], .events = POLLIN};
+        ok = left > 0 && poll(&fence, 1, left > timeout_ms ? timeout_ms : (int)left) == 1 &&
+             fence.revents == POLLIN;
+    }
+    free_receipt(r);
+    return ok;
+}
+#endif

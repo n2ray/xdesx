@@ -7,6 +7,7 @@
 #include <X11/extensions/Xcomposite.h>
 #include <X11/extensions/Xrender.h>
 #include <X11/extensions/shape.h>
+#include "probe-pattern.h"
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -189,6 +190,41 @@ static void launch(const char *path) {
     }
 }
 
+
+/* Capture independent X sources, before the device-specific DRI3 import. */
+static void probe_patterns(void) {
+    Pattern p[XD_LAYERS] = {0};
+    for (int i=0; i<XD_LAYERS; ++i) CHECK(open_pattern(d,p+i,i==2 ? 32 : 24,XD_WIDTH,XD_HEIGHT));
+    XRenderPictFormat *f = XRenderFindStandardFormat(d,PictStandardARGB32);
+    CHECK(f);
+    Pixmap target = XCreatePixmap(d,root,XD_WIDTH,XD_HEIGHT,32);
+    Picture dest = XRenderCreatePicture(d,target,f,0,NULL);
+    unsigned samples = 0;
+    for (int frame=0; frame<XD_FRAMES; ++frame) {
+        for (int i=0; i<XD_LAYERS; ++i) paint_frame(d,p+i,i,frame);
+        for (int i=0; i<XD_LAYERS; ++i) {
+            XRenderComposite(d,PictOpSrc,p[i].picture,None,dest,0,0,0,0,0,0,XD_WIDTH,XD_HEIGHT);
+            XImage *img = XGetImage(d,target,0,0,XD_WIDTH,XD_HEIGHT,AllPlanes,ZPixmap);
+            CHECK(img);
+            static const unsigned bg[] = {0xff245bcc,0xff11945b,0xaaa76610};
+            static const unsigned stripe[] = {0xff86d7ff,0xff86f7ba,0xe6e6c16a};
+            int x0=frame*3%(XD_WIDTH-12), y0=frame*2%(XD_HEIGHT-12);
+            for (int y=0; y<XD_HEIGHT; ++y) for (int x=0; x<XD_WIDTH; ++x) {
+                int notch=(x>=6 && x<30 && y>=6 && y<10)||(x>=6 && x<10 && y>=6 && y<20);
+                int pos=i==0 ? x-x0 : i==1 ? y-y0 : XD_WIDTH-1-x-x0;
+                unsigned expected=notch ? 0xffffffff : (pos>=0 && pos<12) ? stripe[i] : bg[i];
+                CHECK(XGetPixel(img,x,y) == expected);
+                ++samples;
+            }
+            XDestroyImage(img);
+        }
+    }
+    printf("PASS %u ARGB pixels on %d frames from three off-screen X windows\n",samples,XD_FRAMES);
+    XRenderFreePicture(d,dest);
+    XFreePixmap(d,target);
+    for (int i=0; i<XD_LAYERS; ++i) close_pattern(d,p+i);
+}
+
 int main(int argc, char **argv) {
     const char *display = getenv("XDESX_WM_TEST_DISPLAY");
     CHECK(argc == 2 && display && getenv("DISPLAY") && !strcmp(display, getenv("DISPLAY")));
@@ -219,6 +255,7 @@ int main(int argc, char **argv) {
     AWAIT(XGetSelectionOwner(d, cm) != None);
     Window owner = XGetSelectionOwner(d, cm);
     CHECK(owner);
+    probe_patterns();
     expect(89, 89, 0x162c40, 0, "initial tiled wallpaper");
 
     Window back = XCreateSimpleWindow(d, root, 100, 100, 560, 340, 0, 0, 0x912776);

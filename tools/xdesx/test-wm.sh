@@ -17,6 +17,8 @@ trap 'exit 1' HUP INT TERM
 cc=${CC:-cc}
 "$cc" -std=c11 -Wall -Wextra -Werror wm/test-model.c -o "$tmp/test-model"
 "$tmp/test-model"
+"$cc" -std=gnu11 -Wall -Wextra -Werror -pthread wm/test-surface.c -o "$tmp/test-surface"
+"$tmp/test-surface"
 if [ -x /opt/X11/bin/Xvfb ]; then
     PATH=$PATH:/opt/X11/bin
     x11="-I/opt/X11/include -L/opt/X11/lib -lX11"

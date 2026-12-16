@@ -7,6 +7,7 @@
 #include <X11/keysym.h>
 #include <errno.h>
 #include <limits.h>
+#include <signal.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -530,16 +531,23 @@ static bool start(bool preview) {
 
 #ifdef __ANDROID__
 int probe_ahb(Display *d);
+int probe_surface(Display *d);
 #endif
 
 int main(int argc, char **argv) {
 #ifdef __ANDROID__
     /* Keep a diagnostic failure isolated from the session's owning WM. */
-    if (argc == 2 && !strcmp(argv[1],"--probe-ahb")) {
+    bool surface = argc == 2 && !strcmp(argv[1],"--probe-surface");
+    if (surface || (argc == 2 && !strcmp(argv[1],"--probe-ahb"))) {
+        /* Bound XOpenDisplay and synchronous X replies as well as socket I/O. */
+        signal(SIGPIPE,SIG_IGN);
+        alarm(20);
         Display *probe = XOpenDisplay(NULL);
         if (!probe) return 1;
         int status = probe_ahb(probe);
+        if (!status && surface) status = probe_surface(probe);
         XCloseDisplay(probe);
+        alarm(0);
         return status;
     }
 #endif

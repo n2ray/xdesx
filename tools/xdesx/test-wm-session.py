@@ -11,6 +11,9 @@ import time
 
 
 def desktop_child(name):
+    trial = os.environ["TRIAL"]
+    expected_mode = {"ready":"wm", "layers-ready":"layers"}.get(trial) if name == "xfce4-panel" else None
+    assert os.environ.get("XDESX_WM_MODE") == expected_mode
     if name == "xdesx-window":
         assert sys.argv[1:] == ["--check-display"]
         return
@@ -22,7 +25,6 @@ def desktop_child(name):
         assert sys.argv[1:] == ["--compositor=on"]
     Path(name).write_text(str(os.getpid()))
     if name == "xdesx-wm":
-        trial = os.environ["TRIAL"]
         args = ["--ready-fd", "3"]
         if trial.startswith("layers-"):
             args.insert(0, "--layers")
@@ -41,7 +43,8 @@ def check(root, trial):
     request = run / "xdesx-wm-once"
     if trial:
         request.write_text("layers\n" if trial.startswith("layers-") else "")
-    env = dict(os.environ, XDG_RUNTIME_DIR=str(run), TMPDIR=str(root), TRIAL=trial)
+    # Even a stale inherited mode must not expose the test on the fallback desktop.
+    env = dict(os.environ, XDG_RUNTIME_DIR=str(run), TMPDIR=str(root), TRIAL=trial, XDESX_WM_MODE="layers")
     shell = ["/bin/sh", "session.sh"]
     with subprocess.Popen(shell, cwd=root, env=env, stdin=subprocess.PIPE) as session:
         try:

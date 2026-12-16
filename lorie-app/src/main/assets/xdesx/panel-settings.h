@@ -1,4 +1,5 @@
 #include "panel-combo.h"
+#include "panel-wm.h"
 
 /* Draw the category marks with Cairo so the bundled desktop needs no icon theme. */
 static gboolean category_mark(GtkWidget *widget,cairo_t *cr,gpointer data) {
@@ -456,11 +457,15 @@ static void settings_contents(Panel *p) {
     gtk_box_pack_start(GTK_BOX(view),p->count_label,FALSE,FALSE,4);
     setting_row(view,T("安卓应用窗口上限"),"limit",limits,ls,5,&p->limit);
     battery_card(view,guest_controls);
-    view=settings_card(page(p,"about",T("关于与诊断")));
+    GtkWidget *about_page=page(p,"about",T("关于与诊断"));
+    view=settings_card(about_page);
     g_autofree gchar *version=NULL;
     g_file_get_contents("run/xdesx-version",&version,NULL,NULL);
     if(version)g_strstrip(version);
-    g_autofree gchar *about=g_strdup_printf("xdesx %s · xfwm4 4.20.0 · xfce4-panel 4.20",version&&*version?version:"");
+    const char *mode=g_getenv("XDESX_WM_MODE");
+    gboolean layers=!g_strcmp0(mode,"layers");
+    const char *manager=layers?"xdesx-wm · XRender":!g_strcmp0(mode,"wm")?"xdesx-wm":"xfwm4 4.20.0";
+    g_autofree gchar *about=g_strdup_printf("xdesx %s · %s · xfce4-panel 4.20",version&&*version?version:"",manager);
     GtkWidget *about_label=gtk_label_new(about);
     gtk_label_set_selectable(GTK_LABEL(about_label),TRUE);
     gtk_box_pack_start(GTK_BOX(view),about_label,FALSE,FALSE,2);
@@ -477,6 +482,7 @@ static void settings_contents(Panel *p) {
     b=gtk_button_new_with_label(T("恢复外屏原生分辨率和 1× 界面"));
     g_object_set_data(G_OBJECT(b),"action","recover");g_signal_connect(b,"clicked",G_CALLBACK(selected),NULL);
     gtk_widget_set_halign(b,GTK_ALIGN_START);gtk_box_pack_start(GTK_BOX(view),b,FALSE,FALSE,0);
+    wm_settings(settings_card(about_page),layers);
     gtk_widget_show_all(body);
     update_setting_values(p);
 }

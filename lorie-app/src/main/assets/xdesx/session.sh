@@ -1,5 +1,6 @@
 set -eu
 umask 077
+unset XDESX_WM_MODE
 # One desktop: :19 is one X server, and two shells over it split its window manager and its panel between them (beta.50:
 # xfwm4 under one shell, the panel under the other, two X servers, a black screen). The app starts one shell and the
 # runtime serializes its starts; this is the second line - a shell that a second start got going anyway ends here,
@@ -75,6 +76,11 @@ try_xdesx_wm() {
         if [ -s "$marker" ] && IFS= read -r answer < "$marker"; then
             [ "$answer" = ready ] || break
             rm -f "$marker"
+            if [ "$mode" = layers ]; then
+                export XDESX_WM_MODE=layers
+            else
+                export XDESX_WM_MODE=wm
+            fi
             return 0
         fi
         sleep .05
