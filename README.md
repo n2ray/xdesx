@@ -26,7 +26,7 @@ Run a desktop browser on your phone next to an Android chat window. Connect to a
 
 1. Install the APK. Pair via wireless debugging or use Shizuku to let xdesx send input to other apps. Reactivate after restarting the phone.
 2. Connect a monitor or tap **More → Use desktop on phone**.
-3. For Linux apps, install Ubuntu under **Settings → Linux**.
+3. For Linux apps, install Ubuntu under **Settings → Ubuntu / Linux**.
 
 **HyperOS** Enable **USB debugging (Security settings)** when prompted. Adding xdesx to Game Turbo can reduce video stutter caused by CPU throttling.
 
@@ -59,7 +59,7 @@ flowchart TD
 <details>
 <summary>How to choose Turnip for a single program</summary>
 
-After passing the render test under "Global Settings → Linux", you can switch to the Qualcomm vendor driver. Save your work first, then restart Ubuntu.
+After passing the render test under "Settings → Ubuntu / Linux", you can switch to the Qualcomm vendor driver. Save your work first, then restart Ubuntu.
 
 In a vendor-driver session, fully quit Firefox, then run the following command in the desktop terminal to launch it with Turnip alone. Other programs continue to use the vendor driver.
 

@@ -51,7 +51,7 @@ Use **Keyboard** for the phone input method. Customize the function key strip un
 
 ## 4. Run Ubuntu software on the phone
 
-1. In the desktop's X menu, open **Settings → Linux → Install Ubuntu**. Use Wi-Fi and leave space for the download, unpacked system and apps.
+1. In the desktop's X menu, open **Settings → Ubuntu / Linux → Install Ubuntu**. Use Wi-Fi and leave space for the download, unpacked system and apps.
 2. Open **X → Linux** and launch a terminal. To install a file manager, run these commands inside Ubuntu.
 
    ```sh
