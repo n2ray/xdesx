@@ -1343,10 +1343,20 @@ void Renderer::redrawLocked(bool* waitingForBuffers) {
         return;
     }
 
-    // A missing or mismatched buffer can be retried in this refresh. From here on
-    // we will actually draw. Never write the permit at fence completion.
-    if (!lorieClaimFrame(&state->waitForNextFrame))
+    // Take the event before the snapshot. Don't spend this refresh on a hidden
+    // pointer if the displayed frame already has no cursor and cannot pan.
+    bool moved = lorieClaimCursor(&state->cursor.moved);
+    bool visible = __atomic_load_n(&state->cursor.visible, __ATOMIC_RELAXED);
+    if (moved && lorieCursorCanSkip(cursor.wasVisible, visible, zoomPercent, hiddenBottom) &&
+        !state->drawRequested && !state->cursor.updated &&
+        state->gpuCopyQueue.readIndex == state->gpuCopyQueue.writeIndex)
         return;
+
+    // Glamor may have taken back this permit while publishing a new root.
+    if (!lorieClaimFrame(&state->waitForNextFrame)) {
+        if (moved) lorieMarkCursor(&state->cursor.moved);
+        return;
+    }
 
     // Everything below is laid out on the surface as the user sees it; only the GL calls go to the turned buffer.
     int bufferW = ANativeWindow_getWidth(win), bufferH = ANativeWindow_getHeight(win);
@@ -1406,7 +1416,8 @@ void Renderer::redrawLocked(bool* waitingForBuffers) {
             panSourceTop = other;
     }
 
-    auto cursorX = (float) state->cursor.x, cursorY = (float) state->cursor.y; // snapshot, cursor.x/y is updated lock-free
+    auto cursorX = (float) __atomic_load_n(&state->cursor.x, __ATOMIC_RELAXED);
+    auto cursorY = (float) __atomic_load_n(&state->cursor.y, __ATOMIC_RELAXED);
 
     if (pinchAnchorSourceX >= 0.f) {
         panSourceLeft = fmaxf(0.f, fminf(pinchAnchorSourceX - pinchAnchorFracX * sourceWidth, (float) expectedW - sourceWidth));
@@ -1449,7 +1460,10 @@ void Renderer::redrawLocked(bool* waitingForBuffers) {
     // before state->lock (a wait under it stalls every X request).
     prefetchGpuCopyBuffers();
     // We should signal X server to not use root window while we actively copy it
+    const bool trace = ATrace_isEnabled();
+    if (trace) ATrace_beginSection("xdesx root lock");
     lockServerState(state, connFd());
+    if (trace) ATrace_endSection();
     // glamor publishes into two vetrine and switches rootWindowTextureID under this lock; the one looked up above,
     // before it, may already be the one the X server writes again. Take the one named now.
     if (state->rootWindowTextureID != desc->id) {
@@ -1459,6 +1473,7 @@ void Renderer::redrawLocked(bool* waitingForBuffers) {
         const LorieBuffer_Desc *shownDesc = shown ? LorieBuffer_description(shown) : nullptr;
         if (!shownDesc || shownDesc->width != desc->width || shownDesc->height != desc->height) {
             // Not attached yet, or a new size: drawRequested stays set, the next refresh sorts it out
+            if (moved) lorieMarkCursor(&state->cursor.moved);
             lorie_mutex_unlock(&state->lock, &state->lockingPid);
             *waitingForBuffers = !shown;
             applyPendingGpuCopies();
@@ -1510,28 +1525,39 @@ void Renderer::redrawLocked(bool* waitingForBuffers) {
         lorie_mutex_unlock(&state->cursor.lock, &state->cursor.lockingPid);
     }
 
-    state->cursor.moved = FALSE;
-    drawCursor(sourceWidth, sourceHeight, sourceLeft, sourceTop, cursorX, cursorY);
+    bool drewCursor = visible && drawCursor(sourceWidth, sourceHeight, sourceLeft, sourceTop, cursorX, cursorY);
     ndcTransform = 0;
-    glFlush();
+    if (drewCursor)
+        glFlush();
 
     // Wait until root window drawing is finished before giving control back to X server
+    if (trace) ATrace_beginSection("xdesx root fence");
     waitForFence(egl_display, fence, 0);
+    if (trace) ATrace_endSection();
     if (gpuCopyAck) {
         __atomic_store_n(&state->gpuCopyQueue.completedSerial, gpuCopyAck, __ATOMIC_RELEASE);
         notifyGpuCopyDone();
     }
     // A trace marker at the old completion-time store identifies draws that
     // would have consumed the next refresh permit.
-    if (ATrace_isEnabled() && lorieFrameAvailable(&state->waitForNextFrame)) {
+    if (trace && lorieFrameAvailable(&state->waitForNextFrame)) {
         ATrace_beginSection("xdesx refresh during redraw");
         ATrace_endSection();
     }
     lorie_mutex_unlock(&state->lock, &state->lockingPid);
 
-    if (eglSwapBuffers(egl_display, sfc) != EGL_TRUE)
+    if (trace) ATrace_beginSection("xdesx swap");
+    if (eglSwapBuffers(egl_display, sfc) != EGL_TRUE) {
+        if (moved) lorieMarkCursor(&state->cursor.moved);
         printEglError("Failed to swap buffers", __LINE__);
+    } else {
+        cursor.wasVisible = drewCursor;
+    }
 
+    if (trace) {
+        ATrace_endSection();
+        ATrace_beginSection("xdesx next buffer");
+    }
     // Perform a little drawing operation to make sure the next buffer is ready on the next invocation of drawing
     glEnable(GL_SCISSOR_TEST);
     glScissor(0, 0, 1, 1);
@@ -1540,6 +1566,7 @@ void Renderer::redrawLocked(bool* waitingForBuffers) {
     glDisable(GL_SCISSOR_TEST);
     fence = eglCreateSyncKHR(egl_display, EGL_SYNC_FENCE_KHR, nullptr);
     waitForFence(egl_display, fence, EGL_SYNC_FLUSH_COMMANDS_BIT_KHR);
+    if (trace) ATrace_endSection();
 
     state->renderedFrames++;
 }
@@ -1570,7 +1597,7 @@ bool Renderer::shouldWait(bool *waitingForBuffers) {
         // Even in the case if there are pending changes, we can not draw it without rendering surface
         return true;
 
-    if (state->drawRequested || state->cursor.moved || state->cursor.updated)
+    if (state->drawRequested || lorieCursorPending(&state->cursor.moved) || state->cursor.updated)
         // X server reported drawing or cursor changes, no need to wait.
         return false;
 
@@ -1646,7 +1673,7 @@ void Renderer::threadLoop() {
         // lock+fence with the root/cursor draw, instead of two GPU round trips per frame.
         bool gpuCopyPending = state && state->gpuCopyQueue.readIndex != state->gpuCopyQueue.writeIndex;
         if (state && state->surfaceAvailable && lorieFrameAvailable(&state->waitForNextFrame) &&
-            (state->drawRequested || state->cursor.moved || state->cursor.updated || gpuCopyPending))
+            (state->drawRequested || lorieCursorPending(&state->cursor.moved) || state->cursor.updated || gpuCopyPending))
             redrawLocked(&waitingForBuffers);
         else if (gpuCopyPending)
             applyPendingGpuCopies();
@@ -1793,11 +1820,11 @@ void Renderer::drawRegion(GLuint id, float x0, float y0, float x1, float y1, flo
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4); checkGlError();
 }
 
-void Renderer::drawCursor(float displayWidth, float displayHeight, float sourceLeft, float sourceTop, float cursorX, float cursorY) {
+bool Renderer::drawCursor(float displayWidth, float displayHeight, float sourceLeft, float sourceTop, float cursorX, float cursorY) {
     float x, y, w, h;
 
-    if (!state->cursor.width || !state->cursor.height || !state->cursor.visible)
-        return;
+    if (!state->cursor.width || !state->cursor.height)
+        return false;
 
     x = 2.f * (cursorX - sourceLeft - (float) state->cursor.xhot) / displayWidth - 1.f;
     y = 2.f * (cursorY - sourceTop - (float) state->cursor.yhot) / displayHeight - 1.f;
@@ -1807,4 +1834,5 @@ void Renderer::drawCursor(float displayWidth, float displayHeight, float sourceL
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     drawRegion(cursor.id, x, y, x + w, y + h, 0.f, 0.f, 1.f, 1.f, false);
     glDisable(GL_BLEND);
+    return true;
 }

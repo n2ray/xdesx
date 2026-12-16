@@ -780,7 +780,9 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, __unused void *reserved) {
             {"getCursorPosition", "(J)J", (void *) +[](__unused JNIEnv *env, __unused jobject thiz, jlong ptr) -> jlong {
                 auto* r = (LorieViewResources*) ptr;
                 if (!r || r->destroyed || !r->renderer.state) return 0;
-                return ((jlong) r->renderer.state->cursor.x << 32) | (jlong) r->renderer.state->cursor.y;
+                auto &cursor = r->renderer.state->cursor;
+                return ((jlong) __atomic_load_n(&cursor.x, __ATOMIC_RELAXED) << 32) |
+                       (jlong) __atomic_load_n(&cursor.y, __ATOMIC_RELAXED);
             }},
             {"sendSync", "(JI)V", (void *) +[](__unused JNIEnv *env, __unused jobject thiz, jlong ptr, jint serial) {
                 auto* r = (LorieViewResources*) ptr;

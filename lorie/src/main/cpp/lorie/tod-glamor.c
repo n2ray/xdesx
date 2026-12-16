@@ -21,6 +21,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/ioctl.h>
+#include <sys/system_properties.h>
 #include <fcntl.h>
 #include <linux/dma-buf.h>
 #include <android/hardware_buffer.h>
@@ -79,7 +80,7 @@ void todGlamorMisura(uint64_t muro) {
                                            "sync end + swap", "the whole step, CPU time",
                                            "root to a vetrina, X thread wall time (queue the blit; one vetrina: also the wait)",
                                            "root to a vetrina, X thread CPU time",
-                                           "root to a vetrina, blit queued to shown (GPU done, polled every 1 ms)" };
+                                           "root to a vetrina, blit queued to shown (GPU done)" };
     for (int i = 0; i < TOD_PASSI; i++) {
         if (todPassoN[i])
             log(INFO, "tod-misura:   present step %s: %.1f%% of the time, %llu times, %.0f us each", nomi[i],
@@ -90,6 +91,7 @@ void todGlamorMisura(uint64_t muro) {
 
 static EGLDisplay todDpy = EGL_NO_DISPLAY;
 static EGLContext todCtx = EGL_NO_CONTEXT;
+static Bool todNativeFence;
 /** Il lato più grande che glamor può disegnare in un fbo: oltre, la radice non si crea (FatalError). */
 static GLint todMaxLato = 0;
 
@@ -748,7 +750,7 @@ static Bool todNuovaVetrina(TodVetrina *v, int width, int height) {
 // la "vetrina" è un AHardwareBuffer BGRA (come i pixel di X: l'app lo mostra senza scambiare i canali) che l'app
 // legge con il suo id (29 ottobre: con una sola copia, scritta mentre l'app la leggeva, c'erano glitch).
 // xdesx: two vetrine. todGlamorPubblica copies into the one the app does not show, without the lock and without
-// waiting for the GPU; once the GPU is done (todGlamorPronta, polled) the X server makes it the shown one under the
+// waiting for the GPU; once the GPU is done (todGlamorPronta) the X server makes it the shown one under the
 // lock (lorieShowRoot). The renderer reads rootWindowTextureID under that lock and waits for its own reads before
 // letting go, so by then it is done with the other one, the next to be written. With TERMUX_X11_GLAMOR_VETRINE=1,
 // or when the second can not be had, one vetrina, written under the lock waiting for the GPU, as before.
@@ -843,7 +845,17 @@ Bool todGlamorPubblica(PixmapPtr radice, RegionPtr zona) {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     RegionEmpty(&v->manca);
     r->inVolo = v - r->v;
-    r->fine = eglCreateSyncKHR(todDpy, EGL_SYNC_FENCE_KHR, NULL);
+    // Let the X event loop wake on the GPU's sync_file. Keep the EGL sync for the
+    // actual readiness test, including when a driver cannot export its fence.
+    if (r->n == 2 && todNativeFence) {
+        r->fine = eglCreateSyncKHR(todDpy, EGL_SYNC_NATIVE_FENCE_ANDROID, NULL);
+        if (r->fine == EGL_NO_SYNC_KHR) {
+            log(ERROR, "tod-glamor: root fence creation failed (0x%x), using EGL polling", eglGetError());
+            todNativeFence = FALSE;
+        }
+    }
+    if (r->fine == EGL_NO_SYNC_KHR)
+        r->fine = eglCreateSyncKHR(todDpy, EGL_SYNC_FENCE_KHR, NULL);
     glFlush();
     r->blitNs = todAdesso(CLOCK_MONOTONIC);
     if (r->fine == EGL_NO_SYNC_KHR) {
@@ -865,6 +877,20 @@ Bool todGlamorPubblica(PixmapPtr radice, RegionPtr zona) {
     return TRUE;
 }
 
+// Caller owns the duplicate. An already complete blit waiting for the renderer
+// lock has no sync left and goes through the normal 1 ms lock retry instead.
+int todGlamorDupFence(PixmapPtr radice) {
+    TodRadice *r = radice ? todMappa(radice)->radice : NULL;
+    if (!todNativeFence || !r || r->n != 2 || r->fine == EGL_NO_SYNC_KHR)
+        return -1;
+    int fd = eglDupNativeFenceFDANDROID(todDpy, r->fine);
+    if (fd < 0) {
+        log(ERROR, "tod-glamor: root fence export failed (0x%x), using EGL polling", eglGetError());
+        todNativeFence = FALSE;
+    }
+    return fd;
+}
+
 // The vetrina the GPU has finished copying into, to be shown; NULL if there is none or the GPU is not done yet.
 // It does not wait, it only looks at the fence. It becomes the shown one with todGlamorMostrata, once the app is told.
 struct LorieBuffer *todGlamorPronta(PixmapPtr radice) {
@@ -874,7 +900,12 @@ struct LorieBuffer *todGlamorPronta(PixmapPtr radice) {
     if (!r || r->inVolo < 0)
         return NULL;
     if (r->fine != EGL_NO_SYNC_KHR) {
-        if (eglClientWaitSyncKHR(todDpy, r->fine, 0, 0) == EGL_TIMEOUT_EXPIRED_KHR) {
+        EGLint ready = eglClientWaitSyncKHR(todDpy, r->fine, 0, 0);
+        if (ready != EGL_CONDITION_SATISFIED_KHR) {
+            if (ready == EGL_FALSE && todNativeFence) {
+                log(ERROR, "tod-glamor: root fence check failed (0x%x), using EGL polling", eglGetError());
+                todNativeFence = FALSE;
+            }
             // as the old wait: a GPU that does not answer must not stop the screen for good
             if (todAdesso(CLOCK_MONOTONIC) - r->blitNs < TOD_ATTESA_GPU_NS)
                 return NULL;
@@ -1035,6 +1066,10 @@ Bool todGlamorPrepara(ScreenPtr screen) {
         }
     }
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &todMaxLato);
+    char prop[PROP_VALUE_MAX] = "";
+    __system_property_get("debug.xdesx.fencefd", prop);
+    todNativeFence = strcmp(prop, "0") && epoxy_has_egl_extension(todDpy, "EGL_ANDROID_native_fence_sync");
+    log(INFO, "tod-glamor: root fence %s", todNativeFence ? "sync_file for double buffering" : "EGL polling");
     {
         static const char *egl[] = { "EGL_EXT_image_dma_buf_import", "EGL_EXT_image_dma_buf_import_modifiers",
                                      "EGL_ANDROID_image_native_buffer", "EGL_ANDROID_get_native_client_buffer",
