@@ -45,12 +45,7 @@ def decorations(z,scale,dark=False):
             if "left" in name: draw.line([(0,0),(0,height)],fill=edge)
             if "right" in name: draw.line([(width-1,0),(width-1,height)],fill=edge)
             if "bottom" in name: draw.line([(0,height-1),(width,height-1)],fill=edge)
-            if name in ("top-left","top-right"):
-                radius=px(7)
-                for x in range(radius):
-                    for y in range(radius):
-                        if (radius-x-.5)**2+(radius-y-.5)**2>radius**2:
-                            im.putpixel((x if "left" in name else width-1-x,y if "top" in name else height-1-y),(0,0,0,0))
+            # frameSetShape clips all four corners together and keeps maximized frames square.
             save(name+"-"+state,im)
     for name,lines in LINES.items():
         for state in ("active","inactive","pressed","prelight"):
