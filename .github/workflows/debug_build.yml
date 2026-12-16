@@ -98,6 +98,9 @@ jobs:
       # and its session both). beta.48's own table - an X server with no session - is one of the cases.
       run: sh lorie-app/src/test/lifecycle/run.sh
 
+    - name: Ubuntu launch protocol
+      run: sh lorie-app/src/test/launch/run.sh
+
     - name: Capability resources match their generator
       # The Mac client's five assets are generated, not edited: docs/mac-share-provenance.md says what each value is.
       run: python3 tools/screenshare/capabilities.py --check

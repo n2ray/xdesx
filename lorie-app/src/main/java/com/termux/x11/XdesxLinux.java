@@ -23,6 +23,7 @@ final class XdesxLinux implements AutoCloseable {
     private final Context context;
     private final BuiltinLinux linux;
     private final BuiltinApps apps;
+    private final LinuxAppLauncher launcher;
     private final File desktop;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Map<String,String> keys = new HashMap<>();
@@ -54,6 +55,7 @@ final class XdesxLinux implements AutoCloseable {
         this.askCamera = askCamera;
         audioRoute = AudioRoute.get(context.getApplicationContext());
         desktop = new File(context.getFilesDir(), "xd").getCanonicalFile();
+        launcher = new LinuxAppLauncher(new File(desktop, "linux-tmp"));
         linux = BuiltinLinux.get(context);
         apps = new BuiltinApps(linux.rootfs, linux.home);
         linux.addListener(listener);
@@ -404,7 +406,7 @@ final class XdesxLinux implements AutoCloseable {
                 if(!saved.matches("[0-9]{1,3} [0-9]{2,3} [0-9a-f-]{36}")) throw new IOException("Invalid size adjustment");
                 size=saved+" "+Math.round(96*desktopScale/100f)+(saved.equals(approvedSetting)?" confirm":"");
             }
-            String result = apps.launch(key, startupId, TextUtils.join("\n", linux.xdesxCommand(desktop, "xdesk-launch")), editProfile,size);
+            String result = launcher.launch(apps.launchArguments(key, startupId, editProfile, size));
             Log.i("Xdesx","Linux app launch guest="+(cold?"cold":"warm")+" prepareMs="+(ready-start)
                     +" launchToPidMs="+(android.os.SystemClock.elapsedRealtime()-ready));
             if(result.equals("!SIZE_WINDOW_OPEN")){
@@ -454,7 +456,7 @@ final class XdesxLinux implements AutoCloseable {
         if (session != null && session.isAlive()) return;
         if (video != null) video.destroy();
         File tmp = new File(desktop, "linux-tmp");
-        Files.deleteIfExists(new File(tmp, "xdesk-launch/req").toPath());
+        launcher.prepare();
         video = linux.startVideoHelper(tmp);
         try {
             ProcessBuilder b = new ProcessBuilder(linux.xdesxCommand(desktop, "xdesk-session"));

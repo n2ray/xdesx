@@ -1,6 +1,6 @@
 #!/bin/sh
 # XDesk's built-in Linux: opens one program for the app's launcher (the app writes this file into the system at every
-# start). The X server runs it (XWindows, BuiltinApps) with the desktop file's values:
+# start). xdesx posts requests directly to the FIFO. The XWindows command client also accepts:
 #   xdesk-launch STARTUP_ID TERMINAL(0|1) DIRECTORY COMMAND [DESKTOP_FILE_ID]
 # and reads "pid N".
 #
@@ -26,19 +26,28 @@ case "$1" in
     done
     ;;
 --serve)
-    mkdir -p "$D"
-    rm -f "$D"/*.req "$D"/*.pid "$D"/*.log "$D/req"
-    mkfifo "$D/req" || exit 1
-    while :; do
-        while IFS= read -r id; do
-            case "$id" in ''|*[!A-Za-z0-9_.-]*) continue ;; esac
-            sh "$0" --run "$id"
-        done <"$D/req"
+    [ -d "$D" ] || mkdir -p "$D" || exit 1
+    rm -f "$D"/*.req "$D"/*.pid "$D"/*.log "$D/req" "$D/req.new"
+    # Publish only once a reader exists. Keep both ends open across requests so a nonblocking
+    # writer never hits a gap between readers. Applications must not inherit this descriptor.
+    mkfifo "$D/req.new" || exit 1
+    exec 3<>"$D/req.new" || exit 1
+    mv "$D/req.new" "$D/req" || exit 1
+    while IFS= read -r id <&3; do
+        case "$id" in ''|*[!A-Za-z0-9_.-]*) continue ;; esac
+        [ -s "$D/$id.req" ] || continue
+        sh "$0" --run "$id" 3>&-
     done
     ;;
 --run)
     id=$2 f=$D/$2.req
-    { IFS= read -r sid; IFS= read -r term; IFS= read -r dir; IFS= read -r cmd; IFS= read -r desktop_id || desktop_id=; IFS= read -r mode || mode=; IFS= read -r size || size=; IFS= read -r wmclass || wmclass=; } <"$f"
+    {
+        IFS= read -r sid && IFS= read -r term && IFS= read -r dir && IFS= read -r cmd || exit 1
+        IFS= read -r desktop_id || desktop_id=
+        IFS= read -r mode || mode=
+        IFS= read -r size || size=
+        IFS= read -r wmclass || wmclass=
+    } <"$f" || exit 1
     rm -f "$f"
     if [ -n "$sid" ]; then export DESKTOP_STARTUP_ID="$sid"; else unset DESKTOP_STARTUP_ID; fi
     cd "${dir:-$HOME}" 2>/dev/null || cd "$HOME"

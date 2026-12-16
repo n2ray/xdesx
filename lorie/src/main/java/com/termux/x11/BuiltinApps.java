@@ -289,14 +289,13 @@ public final class BuiltinApps {
         return launch(key,startupId,launchCommand,editProfile,"");
     }
 
-    public String launch(String key, String startupId, String launchCommand, boolean editProfile, String size) {
+    // The eight lines consumed by xdesk-launch --run. Keep the desktop and XWindows clients in sync.
+    List<String> launchArguments(String key, String startupId, boolean editProfile, String size) throws IOException {
         Entry e = entry(key);
-        if (e == null) return "!No app " + key;
+        if (e == null) throw new IOException("No app " + key);
         String cmd = command(e.get("Exec"));
-        if (cmd.isEmpty()) return "!App " + key + " has no command";
-        if (launchCommand == null || launchCommand.isEmpty()) return "!The built-in Linux cannot run programs from here";
+        if (cmd.isEmpty()) throw new IOException("App " + key + " has no command");
         List<String> argv = new ArrayList<>();
-        for (String w : launchCommand.split("\n")) if (!w.isEmpty()) argv.add(w);
         argv.add(startupId != null ? startupId : "");
         argv.add("true".equals(e.get("Terminal")) ? "1" : "0");
         argv.add(e.get("Path"));
@@ -305,7 +304,19 @@ public final class BuiltinApps {
         argv.add(editProfile ? "edit-profile" : "");
         argv.add(size);
         argv.add(e.get("StartupWMClass").replaceAll("[\r\n]", ""));
+        for (String field : argv) {
+            if (field.indexOf('\n') >= 0 || field.indexOf('\r') >= 0 || field.indexOf('\0') >= 0)
+                throw new IOException("Invalid launch field for " + key);
+        }
+        return argv;
+    }
+
+    public String launch(String key, String startupId, String launchCommand, boolean editProfile, String size) {
+        if (launchCommand == null || launchCommand.isEmpty()) return "!The built-in Linux cannot run programs from here";
         try {
+            List<String> argv = new ArrayList<>();
+            for (String w : launchCommand.split("\n")) if (!w.isEmpty()) argv.add(w);
+            argv.addAll(launchArguments(key, startupId, editProfile, size));
             ProcessBuilder pb = new ProcessBuilder(argv).redirectErrorStream(true);
             pb.environment().remove("CLASSPATH");
             pb.environment().remove("LD_PRELOAD");

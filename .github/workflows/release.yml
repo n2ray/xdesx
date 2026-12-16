@@ -350,6 +350,8 @@ jobs:
       # Which processes are the session's, which is the SSH server, and whether the desktop is really up (its X server
       # and its session both): the phone's own tables are replayed, beta.48's black screen among them.
       run: sh lorie-app/src/test/lifecycle/run.sh
+    - name: Ubuntu launch protocol
+      run: sh lorie-app/src/test/launch/run.sh
     - name: Capability resources match their generator
       # The Mac client's five assets are generated, not edited (docs/mac-share-provenance.md).
       run: python3 tools/screenshare/capabilities.py --check
