@@ -464,7 +464,7 @@ static void settings_contents(Panel *p) {
     if(version)g_strstrip(version);
     const char *mode=g_getenv("XDESX_WM_MODE");
     gboolean layers=!g_strcmp0(mode,"layers");
-    const char *manager=layers?"xdesx-wm · XRender":!g_strcmp0(mode,"wm")?"xdesx-wm":"xfwm4 4.20.0";
+    const char *manager=(layers || !g_strcmp0(mode,"wm"))?"xdesx-wm":"xfwm4 4.20.0";
     g_autofree gchar *about=g_strdup_printf("xdesx %s · %s · xfce4-panel 4.20",version&&*version?version:"",manager);
     GtkWidget *about_label=gtk_label_new(about);
     gtk_label_set_selectable(GTK_LABEL(about_label),TRUE);

@@ -1,0 +1,73 @@
+xdesx: the named pixmap is unchanged when Composite only translates its
+origin. Do not generate content damage for this one case while the live WM
+owns the visible stack. Keep actual drawing, clipping, resizes and the X
+overlay compositor unchanged. Damage and Composite wrap CopyWindow separately.
+
+--- a/composite/compwindow.c
++++ b/composite/compwindow.c
+@@ -47,4 +47,6 @@
+
+ #include "compint.h"
++#include "propertyst.h"
++#include <X11/Xatom.h>
+
+ #ifdef PANORAMIX
+@@ -484,4 +486,29 @@
+
+     compCheckTree(pWin->drawable.pScreen);
++}
++
++/* Both CopyWindow wrappers can announce the same synthetic damage. Only
++ * ignore the no-copy branch with unchanged local pixel coordinates. */
++Bool
++xdesxLiveTranslation(WindowPtr win, DDXPointRec old)
++{
++    static const char name[] = "_XDESX_LIVE_STATE";
++    ScreenPtr screen = win->drawable.pScreen;
++    if (win->parent != screen->root || win->redirectDraw != RedirectDrawManual)
++        return FALSE;
++    CompWindowPtr cw = GetCompWindow(win);
++    PixmapPtr pix = screen->GetWindowPixmap(win);
++    if (!cw || !pix || cw->pOldPixmap || cw->oldx == COMP_ORIGIN_INVALID ||
++        cw->oldy == COMP_ORIGIN_INVALID)
++        return FALSE;
++    int dx = pix->screen_x - cw->oldx, dy = pix->screen_y - cw->oldy;
++    if ((!dx && !dy) || old.x + dx != win->drawable.x || old.y + dy != win->drawable.y)
++        return FALSE;
++    Atom atom = MakeAtom(name, sizeof(name) - 1, FALSE);
++    PropertyPtr mode;
++    return atom && dixLookupProperty(&mode, screen->root, atom, serverClient,
++                                     DixReadAccess) == Success &&
++           mode->type == XA_CARDINAL && mode->format == 32 && mode->size == 1 &&
++           *(CARD32 *)mode->data == 2;
+ }
+
+@@ -560,5 +587,6 @@
+                         pWin->drawable.x - ptOldOrg.x,
+                         pWin->drawable.y - ptOldOrg.y);
+-        DamageDamageRegion(&pWin->drawable, prgnSrc);
++        if (!xdesxLiveTranslation(pWin, ptOldOrg))
++            DamageDamageRegion(&pWin->drawable, prgnSrc);
+     }
+     cs->CopyWindow = pScreen->CopyWindow;
+--- a/miext/damage/damage.c
++++ b/miext/damage/damage.c
+@@ -1507,4 +1507,7 @@
+ }
+
++#ifdef COMPOSITE
++extern Bool xdesxLiveTranslation(WindowPtr win, DDXPointRec old);
++#endif
+ static void
+ damageCopyWindow(WindowPtr pWindow, DDXPointRec ptOldOrg, RegionPtr prgnSrc)
+@@ -1514,5 +1517,9 @@
+     damageScrPriv(pScreen);
+
+-    if (getWindowDamage(pWindow)) {
++    if (getWindowDamage(pWindow)
++#ifdef COMPOSITE
++        && !xdesxLiveTranslation(pWindow, ptOldOrg)
++#endif
++    ) {
+         int dx = pWindow->drawable.x - ptOldOrg.x;
+         int dy = pWindow->drawable.y - ptOldOrg.y;

@@ -291,6 +291,13 @@ int main(int argc, char **argv) {
     XMapWindow(d, panel);
     AWAIT(mapped(panel) && value(root, "_NET_WORKAREA", XA_CARDINAL, 1) == 32);
     CHECK(focused(first));
+    Window settings = XCreateSimpleWindow(d,root,0,0,600,370,0,0,0);
+    XMapWindow(d,settings);
+    AWAIT(mapped(settings) && geometry(settings,0,32,600,370));
+    XMoveWindow(d,settings,100,0);
+    AWAIT(geometry(settings,100,32,600,370));
+    XDestroyWindow(d,settings);
+    AWAIT(focused(first));
     request(first, "_NET_WM_STATE", 1, fullscreen, 0);
     AWAIT(has(first, fullscreen) && geometry(first, -7, -5, width + 16, height + 11));
     request(first, "_NET_WM_STATE", 0, fullscreen, 0);

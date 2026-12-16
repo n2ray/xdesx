@@ -22,6 +22,7 @@
 #include <unistd.h>
 #include <xcb/dri3.h>
 #include "probe-pattern.h"
+#include "live-output.h"
 
 enum { W = 32, H = 16 };
 
@@ -30,7 +31,10 @@ enum { W = 32, H = 16 };
 #define XD3_RGBA UINT64_C(0x58443333)
 #define XD3_FENCE UINT64_C(0x58443346)
 
-static Pixmap import_target(xcb_connection_t *conn, Window root, AHardwareBuffer *target) {
+Pixmap ahb_import(Display *d, AHardwareBuffer *target) {
+    xcb_connection_t *conn = XGetXCBConnection(d);
+    if (!conn || xcb_connection_has_error(conn)) return None;
+    Window root = DefaultRootWindow(d);
     AHardwareBuffer_Desc desc;
     AHardwareBuffer_describe(target,&desc);
     int pair[2];
@@ -50,23 +54,33 @@ static Pixmap import_target(xcb_connection_t *conn, Window root, AHardwareBuffer
         free(error);
         return None;
     }
-    return pix;
+    return xcb_connection_has_error(conn) ? None : pix;
 }
 
-static int wait_for_copy(xcb_connection_t *conn, Pixmap pix) {
+/* Export the completion point after the last ordered XRender request. The
+ * diagnostic waits inline; the live presenter polls it on its IPC thread. */
+int ahb_copy_fence(Display *d, Pixmap pix) {
+    xcb_connection_t *conn = XGetXCBConnection(d);
+    if (!conn) return -1;
+    XFlush(d);
     xcb_dri3_buffers_from_pixmap_reply_t *r = xcb_dri3_buffers_from_pixmap_reply(conn,
         xcb_dri3_buffers_from_pixmap(conn,pix),NULL);
-    if (!r) return 0;
+    if (!r) return -1;
     int *fds = xcb_dri3_buffers_from_pixmap_reply_fds(conn,r);
-    int ok = 0;
-    if (r->modifier == XD3_FENCE && r->nfd == 1) {
-        /* tod-glamor may return a readable /dev/null after glFinish. Wait
-         * here and never pass that descriptor to Android as a sync_file. */
-        struct pollfd fd = {.fd=fds[0],.events=POLLIN};
-        ok = poll(&fd,1,1500)==1 && (fd.revents & POLLIN) && !(fd.revents & (POLLERR|POLLNVAL));
-    }
-    for (int i=0; i<r->nfd; ++i) close(fds[i]);
+    int fence = -1;
+    if (r->modifier == XD3_FENCE && r->nfd == 1) fence = fds[0];
+    else for (int i=0; i<r->nfd; ++i) close(fds[i]);
     free(r);
+    return fence;
+}
+
+static int wait_for_copy(Display *d, Pixmap pix) {
+    /* tod-glamor may return a readable /dev/null after glFinish. Wait here
+     * and never pass that descriptor to Android as a sync_file. */
+    struct pollfd fd = {.fd=ahb_copy_fence(d,pix),.events=POLLIN};
+    if (fd.fd < 0) return 0;
+    int ok = poll(&fd,1,1500)==1 && fd.revents == POLLIN;
+    close(fd.fd);
     return ok;
 }
 
@@ -91,7 +105,7 @@ static int pixels(AHardwareBuffer *target, uint32_t top, uint32_t bottom) {
     return AHardwareBuffer_unlock(target,NULL)==0 && ok;
 }
 
-static int pattern(Display *d, xcb_connection_t *conn, Pixmap pix, Picture dest,
+static int pattern(Display *d, Pixmap pix, Picture dest,
                    AHardwareBuffer *target, int depth) {
     Pattern p = {0};
     int ok = open_pattern(d,&p,depth,W,H);
@@ -103,8 +117,7 @@ static int pattern(Display *d, xcb_connection_t *conn, Pixmap pix, Picture dest,
         XSetForeground(d,p.gc,bottom);
         XFillRectangle(d,p.window,p.gc,0,H/2,W,H/2);
         XRenderComposite(d,PictOpSrc,p.picture,None,dest,0,0,0,0,0,0,W,H);
-        XFlush(d);
-        ok = wait_for_copy(conn,pix) && pixels(target,top,bottom);
+        ok = wait_for_copy(d,pix) && pixels(target,top,bottom);
     }
     close_pattern(d,&p);
     fprintf(stderr,"xdesx-wm AHB %d-bit pattern: %s\n",depth,ok?"PASS":"FAIL");
@@ -125,13 +138,13 @@ int probe_ahb(Display *d) {
                AHARDWAREBUFFER_USAGE_CPU_READ_RARELY};
     AHardwareBuffer *target = NULL;
     if (AHardwareBuffer_allocate(&desc,&target)) return 1;
-    Pixmap pix = import_target(conn,DefaultRootWindow(d),target);
+    Pixmap pix = ahb_import(d,target);
     int ok = 0;
     if (pix) {
         XRenderPictFormat *format = XRenderFindStandardFormat(d,PictStandardARGB32);
         if (format) {
             Picture dest = XRenderCreatePicture(d,pix,format,0,NULL);
-            ok = pattern(d,conn,pix,dest,target,24) && pattern(d,conn,pix,dest,target,32);
+            ok = pattern(d,pix,dest,target,24) && pattern(d,pix,dest,target,32);
             XRenderFreePicture(d,dest);
         }
         XFreePixmap(d,pix);
@@ -152,29 +165,24 @@ static int expect_byte(int fd, uint8_t expected) {
     return recv(fd,&byte,1,0) == 1 && byte == expected;
 }
 
-static int connect_surface(void) {
+bool ahb_connect(int fd, const char *request, uint8_t ready) {
     const char *name = getenv("XDESK_MENU");
     struct sockaddr_un addr = {.sun_family=AF_UNIX};
-    if (!name || !*name || strlen(name) > sizeof(addr.sun_path)-1) return -1;
+    if (!name || !*name || strlen(name) > sizeof(addr.sun_path)-1) return false;
     size_t n = strlen(name);
     memcpy(addr.sun_path+1,name,n);
-    int fd = socket(AF_UNIX,SOCK_STREAM | SOCK_CLOEXEC,0);
-    if (fd < 0) return -1;
     struct timeval timeout = {.tv_sec=3};
     struct ucred peer;
     socklen_t len = sizeof(peer);
-    size_t request_len = strlen(XD_REQUEST);
+    size_t request_len = strlen(request);
     /* No binary data until the controller has stopped reading text commands. */
     if (setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof(timeout)) ||
         setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof(timeout)) ||
         connect(fd,(struct sockaddr *)&addr,offsetof(struct sockaddr_un,sun_path)+1+n) ||
         getsockopt(fd,SOL_SOCKET,SO_PEERCRED,&peer,&len) || len != sizeof(peer) || peer.uid != getuid() ||
-        send(fd,XD_REQUEST,request_len,MSG_NOSIGNAL) != (ssize_t)request_len ||
-        !expect_byte(fd,XD_READY)) {
-        close(fd);
-        return -1;
-    }
-    return fd;
+        send(fd,request,request_len,MSG_NOSIGNAL) != (ssize_t)request_len ||
+        !expect_byte(fd,ready)) return false;
+    return true;
 }
 
 /* probe_ahb has already verified the pixel layout on this connection. The
@@ -200,7 +208,7 @@ int probe_surface(Display *d) {
         for (int i=0; i<XD_LAYERS; ++i) {
             Target *t = &targets[slot][i];
             if (AHardwareBuffer_allocate(&desc,&t->buffer)) goto end;
-            t->pixmap = import_target(conn,DefaultRootWindow(d),t->buffer);
+            t->pixmap = ahb_import(d,t->buffer);
             if (!t->pixmap) goto end;
             t->picture = XRenderCreatePicture(d,t->pixmap,format,0,NULL);
             if (!t->picture) goto end;
@@ -208,8 +216,8 @@ int probe_surface(Display *d) {
     }
     XSync(d,False);
     stage = "controller handshake";
-    fd = connect_surface();
-    if (fd < 0) goto end;
+    fd = socket(AF_UNIX,SOCK_STREAM | SOCK_CLOEXEC,0);
+    if (fd < 0 || !ahb_connect(fd,XD_REQUEST,XD_READY)) goto end;
     stage = "buffer handshake";
     for (int slot=0; slot<XD_SLOTS; ++slot)
         for (int i=0; i<XD_LAYERS; ++i)
@@ -222,10 +230,9 @@ int probe_surface(Display *d) {
             XRenderComposite(d,PictOpSrc,sources[i].picture,None,out[i].picture,
                              0,0,0,0,0,0,XD_WIDTH,XD_HEIGHT);
         }
-        XFlush(d);
         stage = "X completion";
         for (int i=0; i<XD_LAYERS; ++i)
-            if (!wait_for_copy(conn,out[i].pixmap)) goto end;
+            if (!wait_for_copy(d,out[i].pixmap)) goto end;
         stage = "frame acknowledgement";
         uint8_t id = frame;
         if (send(fd,&id,1,MSG_NOSIGNAL) != 1 || !expect_byte(fd,id)) goto end;

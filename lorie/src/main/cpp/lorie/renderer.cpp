@@ -20,6 +20,7 @@
 #include <GLES2/gl2.h>
 #include <GLES2/gl2ext.h>
 #include <android/native_window_jni.h>
+#include <android/surface_control.h>
 #include <android/log.h>
 #include <android/trace.h>
 #include <media/NdkImageReader.h>
@@ -474,6 +475,7 @@ void Renderer::init(JNIEnv* env, jobject view) {
     jclass clazz = env->FindClass("com/termux/x11/LorieView");
     lorieViewClass = (jclass) env->NewGlobalRef(clazz);
     setRendererViewportMethod = env->GetMethodID(lorieViewClass, "setRendererViewport", "(IIIIFFFF)V");
+    liveCursorFailedMethod = env->GetMethodID(lorieViewClass, "liveCursorFailed", "(J)V");
 
     pthread_mutex_init(&stateLock, nullptr);
 
@@ -1304,6 +1306,134 @@ static float panToCursor(float offset, float cursor, float shown, float total) {
     return fmaxf(0.f, fminf(offset, total - shown));
 }
 
+// A child of the same output as the window layers, above all of them. The
+// main thread can reject the lease before the WM hands off the desktop. Once
+// handed over, only the renderer touches the layer or submits transactions.
+bool Renderer::setLiveCursor(jlong serial) {
+    if (!thread) return false;
+    pthread_mutex_lock(&stateLock);
+    bool ok = !stopping && !threadDone;
+    ASurfaceControl *layer = nullptr;
+    if (ok && serial) {
+        ok = state && state->surfaceAvailable && !stateChanged && !windowChanged &&
+             win && win != defaultWin && !transform && zoomPercent == 100 && !hiddenBottom &&
+             expectedW > 0 && expectedH > 0 && viewportX >= 0 && viewportY >= 0 &&
+             viewportW > 0 && viewportH > 0 &&
+             viewportX + viewportW <= ANativeWindow_getWidth(win) &&
+             viewportY + viewportH <= ANativeWindow_getHeight(win);
+        if (ok) layer = ASurfaceControl_createFromWindow(win, "xdesx pointer");
+        ok = layer != nullptr;
+    }
+    if (ok) {
+        // A bind followed immediately by cancel may never reach the renderer.
+        if (pendingLive.layer) ASurfaceControl_release(pendingLive.layer);
+        pendingLive = {layer, serial};
+        liveChanged = true;
+        pthread_cond_signal(stateCond);
+    }
+    pthread_mutex_unlock(&stateLock);
+    return ok;
+}
+
+void Renderer::dropLiveCursor(bool notify) {
+    if (!live.layer) return;
+    ASurfaceTransaction *t = ASurfaceTransaction_create();
+    if (t) {
+        ASurfaceTransaction_setVisibility(t, live.layer, ASURFACE_TRANSACTION_VISIBILITY_HIDE);
+        ASurfaceTransaction_reparent(t, live.layer, nullptr);
+        ASurfaceTransaction_apply(t);
+        ASurfaceTransaction_delete(t);
+    }
+    ASurfaceControl_release(live.layer);
+    jlong serial = live.serial;
+    live = {};
+    if (notify) {
+        rendererEnv->CallVoidMethod(thiz, liveCursorFailedMethod, serial);
+        if (rendererEnv->ExceptionCheck()) {
+            rendererEnv->ExceptionDescribe();
+            rendererEnv->ExceptionClear();
+        }
+    }
+}
+
+// Shape changes are infrequent. Give each a fresh, immutable buffer so a
+// delayed release cannot race the next shape. Copy shared pixels under the
+// cursor lock only. Gralloc and SurfaceFlinger run outside both X mutexes.
+bool Renderer::updateLiveCursor(bool visible, int desktopW, int desktopH) {
+    auto &c = state->cursor;
+    AHardwareBuffer *image = nullptr;
+    if (c.updated) {
+        lorie_mutex_lock(&c.lock, &c.lockingPid, connFd());
+        const int w = (int)c.width, h = (int)c.height;
+        live.hotX = (int)c.xhot;
+        live.hotY = (int)c.yhot;
+        c.updated = false;
+        uint32_t *pixels = nullptr;
+        if (w > 0 && h > 0 && w <= 512 && h <= 512) {
+            pixels = (uint32_t*)malloc(w * h * sizeof(*pixels));
+            if (pixels) memcpy(pixels, c.bits, w * h * sizeof(*pixels));
+        }
+        lorie_mutex_unlock(&c.lock, &c.lockingPid);
+        if (w && h) {
+            if (!pixels) return false;
+            AHardwareBuffer_Desc desc = {};
+            desc.width = w;
+            desc.height = h;
+            desc.layers = 1;
+            desc.format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM;
+            desc.usage = AHARDWAREBUFFER_USAGE_CPU_WRITE_RARELY |
+                         AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE | AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY;
+            void *data = nullptr;
+            bool ok = AHardwareBuffer_allocate(&desc, &image) == 0 &&
+                      AHardwareBuffer_lock(image, AHARDWAREBUFFER_USAGE_CPU_WRITE_RARELY, -1, nullptr, &data) == 0;
+            if (ok) {
+                AHardwareBuffer_describe(image, &desc);
+                for (int y = 0; y < h; ++y)
+                    memcpy((uint32_t*)data + y * desc.stride, pixels + y * w, w * sizeof(*pixels));
+                ok = AHardwareBuffer_unlock(image, nullptr) == 0;
+            }
+            free(pixels);
+            if (!ok) {
+                if (image) AHardwareBuffer_release(image);
+                return false;
+            }
+        }
+        live.width = w;
+        live.height = h;
+    }
+
+    bool show = visible && live.width > 0 && live.height > 0;
+    if (!show && !live.shown && !image) return true;
+    ASurfaceTransaction *t = ASurfaceTransaction_create();
+    if (!t) {
+        if (image) AHardwareBuffer_release(image);
+        return false;
+    }
+    if (image) {
+        ASurfaceTransaction_setZOrder(t, live.layer, 10000);
+        ASurfaceTransaction_setBuffer(t, live.layer, image, -1);
+    }
+    if (image || show != live.shown)
+        ASurfaceTransaction_setVisibility(t, live.layer, show ? ASURFACE_TRANSACTION_VISIBILITY_SHOW
+                                                              : ASURFACE_TRANSACTION_VISIBILITY_HIDE);
+    if (show) {
+        float sx = (float)viewportW / desktopW, sy = (float)viewportH / desktopH;
+        int x = (int)__atomic_load_n(&c.x, __ATOMIC_RELAXED);
+        int y = (int)__atomic_load_n(&c.y, __ATOMIC_RELAXED);
+        int left = viewportX + (int)lroundf((x - live.hotX) * sx);
+        int top = viewportY + (int)lroundf((y - live.hotY) * sy);
+        int w = (int)fmaxf(1, roundf(live.width * sx));
+        int h = (int)fmaxf(1, roundf(live.height * sy));
+        ARect src = {0, 0, live.width, live.height}, dst = {left, top, left+w, top+h};
+        ASurfaceTransaction_setGeometry(t, live.layer, src, dst, 0);
+    }
+    ASurfaceTransaction_apply(t);
+    ASurfaceTransaction_delete(t);
+    if (image) AHardwareBuffer_release(image);
+    live.shown = show;
+    return true;
+}
+
 void Renderer::redrawLocked(bool* waitingForBuffers) {
     float xfactor = 1.f;
     const LorieBuffer_Desc *desc = nullptr;
@@ -1347,15 +1477,36 @@ void Renderer::redrawLocked(bool* waitingForBuffers) {
     // pointer if the displayed frame already has no cursor and cannot pan.
     bool moved = lorieClaimCursor(&state->cursor.moved);
     bool visible = __atomic_load_n(&state->cursor.visible, __ATOMIC_RELAXED);
-    if (moved && lorieCursorCanSkip(cursor.wasVisible, visible, zoomPercent, hiddenBottom) &&
+    if (!live.layer && moved && lorieCursorCanSkip(cursor.wasVisible, visible, zoomPercent, hiddenBottom) &&
         !state->drawRequested && !state->cursor.updated &&
         state->gpuCopyQueue.readIndex == state->gpuCopyQueue.writeIndex)
         return;
+
+    // A window-only GPU copy is not a displayed frame. Keep the permit for
+    // the root if damage follows this copy in the same refresh.
+    if (live.layer && !moved && !state->cursor.updated && !state->drawRequested) {
+        applyPendingGpuCopies();
+        return;
+    }
 
     // Glamor may have taken back this permit while publishing a new root.
     if (!lorieClaimFrame(&state->waitForNextFrame)) {
         if (moved) lorieMarkCursor(&state->cursor.moved);
         return;
+    }
+
+    if (live.layer) {
+        if ((moved || state->cursor.updated) &&
+            !updateLiveCursor(visible, desc->width, desc->height)) {
+            loge("Window layers: cursor update failed, returning to the desktop surface");
+            dropLiveCursor(true);
+            state->cursor.updated = true;
+            state->drawRequested = true;
+        } else if (!state->drawRequested) {
+            // Moving the pointer alone never needs a root GL pass or swap.
+            applyPendingGpuCopies();
+            return;
+        }
     }
 
     // Everything below is laid out on the surface as the user sees it; only the GL calls go to the turned buffer.
@@ -1516,7 +1667,7 @@ void Renderer::redrawLocked(bool* waitingForBuffers) {
     fence = eglCreateSyncKHR(egl_display, EGL_SYNC_FENCE_KHR, nullptr);
     glFlush();
 
-    if (state->cursor.updated) {
+    if (!live.layer && state->cursor.updated) {
         log("Xlorie: updating cursor\n");
         lorie_mutex_lock(&state->cursor.lock, &state->cursor.lockingPid, connFd());
         state->cursor.updated = false;
@@ -1525,7 +1676,7 @@ void Renderer::redrawLocked(bool* waitingForBuffers) {
         lorie_mutex_unlock(&state->cursor.lock, &state->cursor.lockingPid);
     }
 
-    bool drewCursor = visible && drawCursor(sourceWidth, sourceHeight, sourceLeft, sourceTop, cursorX, cursorY);
+    bool drewCursor = !live.layer && visible && drawCursor(sourceWidth, sourceHeight, sourceLeft, sourceTop, cursorX, cursorY);
     ndcTransform = 0;
     if (drewCursor)
         glFlush();
@@ -1583,7 +1734,7 @@ bool Renderer::shouldWait(bool *waitingForBuffers) {
     buffersChanged = !xorg_list_is_empty(&addedBuffers) || !xorg_list_is_empty(&removedBuffers);
     pthread_spin_unlock(&bufferLock);
     gpuCopyPending = state && state->gpuCopyQueue.readIndex != state->gpuCopyQueue.writeIndex;
-    if (stateChanged || windowChanged || buffersChanged || gpuCopyPending)
+    if (stateChanged || windowChanged || liveChanged || buffersChanged || gpuCopyPending)
         // If there are pending changes we should process them immediately.
         return false;
 
@@ -1631,6 +1782,15 @@ void Renderer::threadLoop() {
             pthread_cond_wait(stateCond, &stateLock);
         if (stopping)
             break;
+
+        if (liveChanged) {
+            dropLiveCursor(false);
+            live = pendingLive;
+            pendingLive = {};
+            liveChanged = false;
+            if (state) state->cursor.updated = state->drawRequested = true;
+        }
+        if (live.layer && (stateChanged || windowChanged)) dropLiveCursor(true);
 
         if (stateChanged) {
             struct lorie_shared_server_state* oldState = nullptr;
@@ -1687,6 +1847,11 @@ void Renderer::threadLoop() {
         pthread_mutex_lock(&stateLock);
     }
     pthread_mutex_unlock(&stateLock);
+
+    dropLiveCursor(false);
+    if (pendingLive.layer) ASurfaceControl_release(pendingLive.layer);
+    pendingLive = {};
+    liveChanged = false;
 
     // Runs on the renderer thread: safe to touch GL/EGL here, they are thread-affine.
     removeAllBuffers();

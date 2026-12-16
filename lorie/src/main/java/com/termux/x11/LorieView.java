@@ -365,11 +365,52 @@ public class LorieView extends SurfaceView implements InputStub {
     private static int phoneOutputDisplay = Display.INVALID_DISPLAY, phoneOutputHint, phoneOutputSerial;
     private Surface presented;
     private int presentedSerial;
-    private Runnable cancelProbe;
+    private Runnable cancelProbe, cancelLive;
+    private long liveSerial;
+    private int liveWidth, liveHeight;
+
+    // Live window and pointer layers share this exact rectangle. In particular,
+    // a CVT-rounded mode may leave a few columns on either side of the phone.
+    Rect liveViewport() {
+        return new Rect(viewport);
+    }
+
+    Surface bindLive(Runnable cancel) {
+        if (presented == null || !presented.isValid() || cancelLive != null || cancelProbe != null ||
+                cancel == null || mNativeContext == 0 || rendererZoom != 100 || obscuredBottom != 0 ||
+                dimensionsFrozen || viewport.isEmpty() || p.x <= 0 || p.y <= 0) return null;
+        if (!setLiveCursor(mNativeContext, ++liveSerial)) return null;
+        cancelLive = cancel;
+        liveWidth = p.x;
+        liveHeight = p.y;
+        return presented;
+    }
+
+    void unbindLive(Runnable cancel) {
+        if (cancel == null || cancelLive != cancel) return;
+        cancelLive = null;
+        setLiveCursor(mNativeContext, 0);
+    }
+
+    private void stopLive() {
+        Runnable stop = cancelLive;
+        if (stop != null) {
+            unbindLive(stop);
+            stop.run();
+        }
+    }
+
+    // Reported from the renderer. A late failure cannot cancel a later lease.
+    @Keep
+    private void liveCursorFailed(long serial) {
+        MainActivity.handler.post(() -> {
+            if (liveSerial == serial) stopLive();
+        });
+    }
 
     // Main thread only. The output can be a phone Surface owned by a different view.
     Surface bindProbe(Runnable cancel) {
-        if (presented == null || !presented.isValid() || cancelProbe != null) return null;
+        if (presented == null || !presented.isValid() || cancelProbe != null || cancelLive != null) return null;
         cancelProbe = cancel;
         return presented;
     }
@@ -417,6 +458,7 @@ public class LorieView extends SurfaceView implements InputStub {
         int serial = phone ? phoneOutputSerial : 0;
         if (target == presented && serial == presentedSerial && (phone || !ownChanged))
             return;
+        stopLive();
         stopProbe();
         presented = target;
         presentedSerial = serial;
@@ -483,6 +525,7 @@ public class LorieView extends SurfaceView implements InputStub {
 
     @Override
     protected void onDetachedFromWindow() {
+        stopLive();
         stopProbe();
         removeCallbacks(replayDesktopCaret);
         super.onDetachedFromWindow();
@@ -683,6 +726,7 @@ public class LorieView extends SurfaceView implements InputStub {
         if (dimensionsFrozen == freeze || (freeze && (p.x == 0 || p.y == 0)))
             return;
 
+        if (freeze) stopLive();
         dimensionsFrozen = freeze;
         if (!freeze)
             requestLayout(); // measuring is what reapplies the dimensions, and the window may still be resizing
@@ -703,6 +747,7 @@ public class LorieView extends SurfaceView implements InputStub {
         if (obscuredBottom == height)
             return;
 
+        if (height != 0) stopLive();
         obscuredBottom = height;
         updateViewport();
     }
@@ -732,8 +777,10 @@ public class LorieView extends SurfaceView implements InputStub {
 
         availableRect.set(availableLeft, availableTop, availableLeft + availableW, availableTop + availableH);
 
-        if (availableW == 0 || availableH == 0)
+        if (availableW == 0 || availableH == 0) {
+            stopLive();
             return;
+        }
 
         if (!dimensionsFrozen)
             getDimensionsFromSettings(availableW, availableH);
@@ -755,6 +802,10 @@ public class LorieView extends SurfaceView implements InputStub {
         int left = availableLeft + (availableW - drawW) / 2;
         int top = availableTop + Math.max(0, (visibleH - drawH) / 2);
 
+        if (cancelLive != null && (left != viewport.left || top != viewport.top ||
+                drawW != viewport.width() || drawH != viewport.height() ||
+                liveWidth != p.x || liveHeight != p.y))
+            stopLive();
         viewport.set(left, top, left + drawW, top + drawH);
         int hiddenBottom = Math.max(0, viewport.bottom - (availableTop + visibleH));
         if ((rendererZoom == 100 && hiddenBottom == 0) || inputSourceWidth == 0.f || inputSourceHeight == 0.f) {
@@ -1111,6 +1162,7 @@ public class LorieView extends SurfaceView implements InputStub {
     private native void nativeDestroy(long ptr);
     /** transformHint: the surface's buffer transform hint (SurfaceControl.BUFFER_TRANSFORM_*), the renderer draws pre-rotated for it. */
     @FastNative private native void surfaceChanged(long ptr, Surface surface, int transformHint);
+    private native boolean setLiveCursor(long ptr, long serial);
     @FastNative private native void setFiltering(long ptr, int filtering);
     @FastNative private native void setClipboardSyncEnabled(long ptr, boolean enabled, boolean ignored);
     @FastNative private native void sendClipboardAnnounce(long ptr, int mime);
@@ -1150,12 +1202,14 @@ public class LorieView extends SurfaceView implements InputStub {
 
     public void adjustRendererZoom(int delta) {
         rendererZoom = MathUtils.clamp(rendererZoom + delta, 100, 400);
+        if (rendererZoom != 100) stopLive();
         setRendererZoom(mNativeContext, Math.round(rendererZoom));
     }
 
     /** Multiplies the current zoom by {@code factor}; returns the resulting percentage (100-400). */
     public int adjustRendererZoomByFactor(float factor) {
         rendererZoom = MathUtils.clamp(rendererZoom * factor, 100f, 400f);
+        if (rendererZoom != 100) stopLive();
         setRendererZoom(mNativeContext, Math.round(rendererZoom));
         return Math.round(rendererZoom);
     }

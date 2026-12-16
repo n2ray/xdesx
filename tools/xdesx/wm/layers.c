@@ -1,6 +1,6 @@
-/* A reference consumer for the window pixels supplied by X Composite.
- * Nothing is read back to the CPU. The only output is the X overlay; Android
- * buffer export and display ownership belong to a later consumer. */
+/* Keep the X overlay as the fallback. Android must acknowledge an entire
+ * visible stack before its windows can disappear from that overlay. */
+#define _POSIX_C_SOURCE 200809L
 #include "layers.h"
 #include <X11/Xatom.h>
 #include <X11/extensions/Xcomposite.h>
@@ -9,11 +9,22 @@
 #include <X11/extensions/shape.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdint.h>
+#if defined(__ANDROID__) || defined(XDESX_HOST_LIVE)
+#define LIVE_OUTPUT 1
+#include "live-output.h"
+#include "live-protocol.h"
+#include <poll.h>
+#include <time.h>
+#endif
 
 typedef struct Layer {
     struct Layer *next;
     Window window, below;
     int x, y, width, height, border;
+    uint32_t generation;
+    uint64_t version;
+    bool opaque;
     Pixmap pixmap;
     Picture picture;
     Damage damage;
@@ -29,7 +40,15 @@ struct Layers {
     Picture output, canvas, background;
     XRenderPictFormat *format;
     XserverRegion dirty, scratch;
-    bool pending, reorder;
+    uint32_t serial;
+    bool pending, reorder, independent, backdrop;
+#ifdef LIVE_OUTPUT
+    Atom status;
+    LiveOutput *live;
+    bool changed;
+    unsigned retries;
+    int64_t retry_at;
+#endif
 };
 
 static Layer *lookup(Layers *s, Window w) {
@@ -38,10 +57,11 @@ static Layer *lookup(Layers *s, Window w) {
 }
 
 static void invalidate(Layers *s, int x, int y, int width, int height) {
+    s->pending = true;
+    if (s->independent) return;
     XRectangle rect = {x, y, width, height};
     XFixesSetRegion(s->d,s->scratch,&rect,1);
     XFixesUnionRegion(s->d,s->dirty,s->dirty,s->scratch);
-    s->pending = true;
 }
 
 static void footprint(Layers *s, const Layer *p) {
@@ -97,6 +117,10 @@ static void track(Layers *s, Window w) {
     Layer *p = calloc(1,sizeof(*p));
     if (!p) exit(1);
     p->window = w;
+    p->generation = ++s->serial;
+    if (!p->generation) p->generation = ++s->serial;
+    p->version = 1;
+    p->opaque = format->type == PictTypeDirect && !format->direct.alphaMask;
     p->x = a.x;
     p->y = a.y;
     p->width = width;
@@ -139,6 +163,7 @@ static void order(Layers *s) {
 }
 
 static void wallpaper(Layers *s) {
+    s->backdrop = true;
     if (s->background) XRenderFreePicture(s->d,s->background);
     s->background = None;
     Atom type;
@@ -162,6 +187,7 @@ static void wallpaper(Layers *s) {
 }
 
 static void resize(Layers *s, int w, int h) {
+    s->backdrop = true;
     if (s->canvas) XRenderFreePicture(s->d,s->canvas);
     Pixmap canvas = XCreatePixmap(s->d,s->root,w,h,s->format->depth);
     s->canvas = XRenderCreatePicture(s->d,canvas,s->format,0,NULL);
@@ -171,9 +197,9 @@ static void resize(Layers *s, int w, int h) {
     invalidate(s,0,0,w,h);
 }
 
-void layers_present(Layers *s) {
-    if (!s->pending) return;
-    if (s->reorder) order(s);
+/* The fallback is clipped to Damage. Once Android owns the windows, this
+ * path only paints the wallpaper on handover, wallpaper change or expose. */
+static void paint_root(Layers *s) {
     Display *d = s->d;
     XFixesSetPictureClipRegion(d,s->canvas,0,0,s->dirty);
     XFixesSetPictureClipRegion(d,s->output,0,0,s->dirty);
@@ -183,7 +209,7 @@ void layers_present(Layers *s) {
         XRenderColor bg = {0,0,0,0xffff};
         XRenderFillRectangle(d,PictOpSrc,s->canvas,&bg,0,0,s->width,s->height);
     }
-    for (Layer *p=s->bottom; p; p=p->next) {
+    for (Layer *p=s->independent ? NULL : s->bottom; p; p=p->next) {
         if (p->shape) {
             XFixesCopyRegion(d,s->scratch,p->shape);
             XFixesTranslateRegion(d,s->scratch,p->x+p->border,p->y+p->border);
@@ -195,15 +221,152 @@ void layers_present(Layers *s) {
     }
     XRenderComposite(d,PictOpSrc,s->canvas,None,s->output,0,0,0,0,0,0,s->width,s->height);
     XFixesSetRegion(d,s->dirty,NULL,0);
-    s->pending = false;
+    s->backdrop = false;
     XFlush(d);
 }
 
+#ifdef LIVE_OUTPUT
+/* Session-local status, also used by the panel to request a manual retry. */
+enum { OUTPUT_RENDER, OUTPUT_CONNECTING, OUTPUT_ANDROID, OUTPUT_FALLBACK };
+
+static int64_t now_ms(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC,&t);
+    return (int64_t)t.tv_sec*1000 + t.tv_nsec/1000000;
+}
+
+static void status(Layers *s, unsigned long mode) {
+    XChangeProperty(s->d,s->root,s->status,XA_CARDINAL,32,PropModeReplace,
+                    (unsigned char *)&mode,1);
+    XFlush(s->d);
+}
+
+static void fallback(Layers *s, bool failed) {
+    /* Never try to reconstruct a desktop from the set of damaged regions
+     * accumulated while the compositor was absent. Repaint it once. */
+    if (s->independent) {
+        s->independent = false;
+        invalidate(s,0,0,s->width,s->height);
+        paint_root(s);
+    }
+    if (s->live) live_close(s->live);
+    s->live = NULL;
+    s->retry_at = 0;
+    status(s,failed ? OUTPUT_FALLBACK : OUTPUT_RENDER);
+}
+
+static void connect_output(Layers *s) {
+    s->retry_at = 0;
+    s->live = live_open(s->d);
+    if (!s->live) { fallback(s,true); return; }
+    s->changed = true;
+    status(s,OUTPUT_CONNECTING);
+}
+
+/* Fully covered RGB windows need no buffer. Never infer opacity from an
+ * ARGB visual or a bounding shape. Re-entry always starts from a fresh copy. */
+static bool visible(const Layers *s, const Layer *p) {
+    int left = p->x > 0 ? p->x : 0, top = p->y > 0 ? p->y : 0;
+    int right = p->x+p->width, bottom = p->y+p->height;
+    if (right > s->width) right = s->width;
+    if (bottom > s->height) bottom = s->height;
+    if (left>=right || top>=bottom) return false;
+    for (const Layer *q=p->next; q; q=q->next)
+        if (q->opaque && !q->shape && q->x<=left && q->y<=top &&
+            q->x+q->width>=right && q->y+q->height>=bottom) return false;
+    return true;
+}
+
+static bool export_stack(Layers *s) {
+    LiveSource items[LIVE_MAX];
+    int n = 0;
+    for (Layer *p=s->bottom; p; p=p->next) {
+        if (!visible(s,p)) continue;
+        if (n==LIVE_MAX) return false; /* never place the overflow underneath */
+        items[n++] = (LiveSource){p->generation,p->version,p->picture,p->shape,
+                                 p->border,p->x,p->y,p->width,p->height};
+    }
+    return live_send(s->live,s->width,s->height,items,n);
+}
+
+static void service_output(Layers *s) {
+    if (s->retry_at && now_ms()>=s->retry_at) connect_output(s);
+    if (!s->live) return;
+    if (s->pending) s->changed = true;
+    enum LiveState state = live_poll(s->live);
+    if (state==LIVE_FAILED) {
+        /* On a cold start the desktop can precede its Surface. Retry only
+         * during startup, never loop on an unsupported or lost output. */
+        if (!s->independent && s->retries) {
+            live_close(s->live);
+            s->live = NULL;
+            s->retry_at = now_ms() + (s->retries-- == 2 ? 600 : 1800);
+        } else fallback(s,true);
+        return;
+    }
+    if (state==LIVE_CONNECTING || state==LIVE_PENDING) return;
+    if (state==LIVE_PRESENTED && !s->independent) {
+        s->independent = true;
+        s->backdrop = true;
+        s->retries = 0;
+        status(s,OUTPUT_ANDROID);
+    }
+    if (s->changed) {
+        s->changed = false;
+        if (!export_stack(s)) fallback(s,true);
+    }
+}
+#endif
+
+void layers_present(Layers *s) {
+    if (s->reorder) order(s);
+#ifdef LIVE_OUTPUT
+    service_output(s);
+#endif
+    if (s->independent && s->backdrop) {
+        XRectangle all = {0,0,s->width,s->height};
+        XFixesSetRegion(s->d,s->dirty,&all,1);
+        paint_root(s);
+    } else if (s->pending && !s->independent) paint_root(s);
+    s->pending = false;
+    XFlush(s->d);
+}
+
+/* Wake on a release or a disconnect even when there are no X events. */
+void layers_wait(Layers *s) {
+#ifdef LIVE_OUTPUT
+    while ((s->live || s->retry_at) && !XPending(s->d)) {
+        int64_t delay = s->retry_at ? s->retry_at-now_ms() : -1;
+        if (s->retry_at && delay<0) delay=0;
+        struct pollfd fds[] = {{ConnectionNumber(s->d),POLLIN,0},
+                               {s->live ? live_fd(s->live) : -1,POLLIN,0}};
+        int n = poll(fds,2,(int)delay);
+        if (n<0) continue;
+        if (!n || fds[1].revents) layers_present(s);
+        if (fds[0].revents && XPending(s->d)) break;
+    }
+#else
+    (void)s;
+#endif
+}
+
 Layers *layers_event(Layers *s, XEvent *e) {
+#ifdef LIVE_OUTPUT
+    if (e->type==ClientMessage && e->xclient.window==s->root &&
+        e->xclient.message_type==s->status && e->xclient.format==32) {
+        if (e->xclient.data.l[0]==0) fallback(s,false);
+        else if (e->xclient.data.l[0]==1 && !s->live) connect_output(s);
+        return s;
+    }
+#endif
     if (e->xany.send_event) return s;
     if (e->type == SelectionClear && e->xselectionclear.selection == s->selection) {
         /* Only the preview relinquishes ownership. Keep the X session,
          * window policy, and app connections alive. */
+#ifdef LIVE_OUTPUT
+        if (s->live) live_close(s->live);
+        XDeleteProperty(s->d,s->root,s->status);
+#endif
         while (s->bottom) {
             XShapeSelectInput(s->d,s->bottom->window,NoEventMask);
             retire(s,s->bottom->window);
@@ -225,6 +388,7 @@ Layers *layers_event(Layers *s, XEvent *e) {
         Layer *p = lookup(s,shape->window);
         if (p && shape->kind==ShapeBounding) {
             read_shape(s,p);
+            ++p->version;
             footprint(s,p);
         }
         return s;
@@ -233,6 +397,12 @@ Layers *layers_event(Layers *s, XEvent *e) {
         XDamageNotifyEvent *change = (XDamageNotifyEvent *)e;
         for (Layer *p=s->bottom; p; p=p->next) {
             if (p->damage != change->damage || p->pixmap != change->drawable) continue;
+            ++p->version;
+            if (s->independent) {
+                XDamageSubtract(s->d,p->damage,None,None);
+                s->pending = true;
+                break;
+            }
             XDamageSubtract(s->d,p->damage,None,s->scratch);
             XFixesTranslateRegion(s->d,s->scratch,p->x,p->y);
             XFixesUnionRegion(s->d,s->dirty,s->dirty,s->scratch);
@@ -258,6 +428,9 @@ Layers *layers_event(Layers *s, XEvent *e) {
     case ConfigureNotify: {
         XConfigureEvent *q = &e->xconfigure;
         if (q->window == s->root) {
+#ifdef LIVE_OUTPUT
+            if (s->live) fallback(s,true);
+#endif
             resize(s,q->width,q->height);
             break;
         }
@@ -283,8 +456,10 @@ Layers *layers_event(Layers *s, XEvent *e) {
         if (e->xproperty.window==s->root && e->xproperty.atom==s->wallpaper) wallpaper(s);
         break;
     case Expose:
-        if (e->xexpose.window==s->overlay)
+        if (e->xexpose.window==s->overlay) {
+            s->backdrop = true;
             invalidate(s,e->xexpose.x,e->xexpose.y,e->xexpose.width,e->xexpose.height);
+        }
         break;
     }
     return s;
@@ -351,5 +526,11 @@ Layers *layers_start(Display *display, Window owner) {
     layers_present(s);
     XSetSelectionOwner(display,selection,owner,CurrentTime);
     if (XGetSelectionOwner(display,selection)!=owner) return NULL;
+#ifdef LIVE_OUTPUT
+    s->status = XInternAtom(display,"_XDESX_LIVE_STATE",False);
+    s->retries = 2;
+    s->retry_at = now_ms()+700;
+    status(s,OUTPUT_CONNECTING);
+#endif
     return s;
 }

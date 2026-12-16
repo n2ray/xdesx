@@ -1,5 +1,4 @@
-/* Experimental, non-reparenting X11 WM. The X server still presents one
- * desktop. No draw/redirect requests belong in the window policy below. */
+/* Non-reparenting WM. Window policy is independent of the output backend. */
 #define _POSIX_C_SOURCE 200809L
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
@@ -142,6 +141,30 @@ static void read_shadow(Client *c) {
     if (s) XFree(s);
 }
 
+/* Keep the top of a normal window reachable below a panel. A transient
+ * without explicit positioning belongs in the centre of its owner. */
+static bool position_client(Client *c, bool initial) {
+    if (c->role != APP || c->layout) return false;
+    Rect *r=&c->normal, work=desk.work;
+    int x=r->x,y=r->y;
+    Client *parent=initial ? resolve(&desk,c->parent) : NULL;
+    if (parent && parent != c) {
+        XSizeHints hints;
+        long supplied;
+        if (!XGetWMNormalHints(display,c->key.xid,&hints,&supplied) ||
+                !(hints.flags & (USPosition|PPosition))) {
+            Rect owner=geometry(&desk,parent);
+            r->x=owner.x+(owner.w-r->w)/2;
+            r->y=owner.y+(owner.h-r->h)/2;
+        }
+    }
+    if (initial && r->x+r->w>work.x+work.w && r->w<=work.w) r->x=work.x+work.w-r->w;
+    if (initial && r->y+r->h>work.y+work.h && r->h<=work.h) r->y=work.y+work.h-r->h;
+    if (initial && r->x<work.x) r->x=work.x;
+    if (r->y<work.y) r->y=work.y;
+    return x!=r->x || y!=r->y;
+}
+
 static void update_workarea(void) {
     unsigned long margin[4] = {0};
     int width = desk.screen.w, height = desk.screen.h;
@@ -167,7 +190,7 @@ static void update_workarea(void) {
     put(root,A(_NET_WORKAREA),XA_CARDINAL,area,4);
     unsigned long size[] = {width,height};
     put(root,A(_NET_DESKTOP_GEOMETRY),XA_CARDINAL,size,2);
-    EACH(c) if (c->layout) place(c);
+    EACH(c) if (c->layout || position_client(c,false)) place(c);
 }
 
 static void read_hints(Client *c, bool initial) {
@@ -331,7 +354,7 @@ static void manage(Window w, bool existing) {
     XSetWindowBorderWidth(display,w,0);
     frame_extents(w);
     number(w,A(_NET_WM_DESKTOP),0);
-    if (c->layout) place(c);
+    if (c->layout || position_client(c,!existing)) place(c);
     publish_state(c);
     if (!c->iconic && !existing) XMapWindow(display,w);
     if (role == DOCK) update_workarea();
@@ -354,12 +377,13 @@ static void configure(Client *c, unsigned mask, XWindowChanges v) {
         if (mask & CWY) c->normal.y = v.y;
         if ((mask & CWHeight) && v.height>0) c->normal.h = v.height;
     }
+    bool adjusted=(mask & CWY) && position_client(c,false);
     Rect r = geometry(&desk,c);
     v.x = r.x; v.y = r.y; v.width = r.w; v.height = r.h;
     v.border_width = 0;
     XConfigureWindow(display,w,mask,&v);
     if (mask & CWStackMode) stack_dirty = true;
-    if (c->layout || (mask & CWBorderWidth)) {
+    if (adjusted || c->layout || (mask & CWBorderWidth)) {
         XEvent ev = {0};
         ev.xconfigure = (XConfigureEvent){.type=ConfigureNotify,.event=w,.window=w,
             .x=r.x,.y=r.y,.width=r.w,.height=r.h};
@@ -585,6 +609,7 @@ int main(int argc, char **argv) {
     unsigned burst = 0;
     for (;;) {
         XEvent event;
+        if (layers) layers_wait(layers);
         XNextEvent(display,&event);
         dispatch(&event);
         if (stack_dirty) publish_stack();

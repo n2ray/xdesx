@@ -465,9 +465,10 @@ final class XdesxRuntime {
                 peer.setSoTimeout(2000);
                 String line=menuLine(peer.getInputStream());
                 if (!state.current(token)) return;
-                if ("wm-surface-v1".equals(line)) {
+                boolean live="wm-live-v1".equals(line);
+                if (live || "wm-surface-v1".equals(line)) {
                     synchronized(this) {
-                        if (layerTrial==token && state.current(token)) surfaceProbe.start(peer);
+                        if (layerTrial==token && state.current(token)) surfaceProbe.start(peer,live);
                     }
                     continue;
                 }

@@ -752,6 +752,10 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, __unused void *reserved) {
                 if (!r || r->destroyed) return;
                 r->renderer.setWindow(env, sfc, transformHint);
             }},
+            {"setLiveCursor", "(JJ)Z", (void *) +[](__unused JNIEnv *env, __unused jobject thiz, jlong ptr, jlong serial) -> jboolean {
+                auto* r = (LorieViewResources*) ptr;
+                return r && !r->destroyed && r->renderer.setLiveCursor(serial);
+            }},
             {"setViewport", "(JIIIIIII)V", (void *) +[](__unused JNIEnv *env, __unused jobject thiz, jlong ptr, jint x, jint y, jint w, jint h, jint ew, jint eh, jint hidden) {
                 auto* r = (LorieViewResources*) ptr;
                 if (!r || r->destroyed) return;

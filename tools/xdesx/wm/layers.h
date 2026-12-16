@@ -10,6 +10,7 @@ typedef struct Layers Layers;
 Layers *layers_start(Display *display, Window owner);
 /* Returns NULL after yielding composite ownership, leaving the WM running. */
 Layers *layers_event(Layers *scene, XEvent *event);
+void layers_wait(Layers *scene);
 void layers_present(Layers *scene);
 
 #endif

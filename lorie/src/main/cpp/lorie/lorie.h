@@ -384,7 +384,7 @@ struct Renderer {
     JavaVM* jvm = nullptr; // Stashed by init() so initThread() can be reached via `this` from a plain (non-capturing) pthread_create callback.
     jclass lorieViewClass = nullptr;
     jobject thiz = nullptr; // global ref to the owning LorieView
-    jmethodID setRendererViewportMethod = nullptr;
+    jmethodID setRendererViewportMethod = nullptr, liveCursorFailedMethod = nullptr;
     int reportedViewportX = -1, reportedViewportY = -1, reportedViewportW = -1, reportedViewportH = -1;
     float reportedSourceLeft = -1.f, reportedSourceTop = -1.f, reportedSourceWidth = -1.f, reportedSourceHeight = -1.f;
 
@@ -400,6 +400,19 @@ struct Renderer {
         GLuint id;
         bool wasVisible;
     } cursor{};
+
+    // Pending handoff is protected by stateLock. Only the renderer uses live.
+    struct LiveCursor {
+        struct ASurfaceControl *layer = nullptr;
+        jlong serial = 0;
+        int width = 0, height = 0, hotX = 0, hotY = 0;
+        bool shown = false;
+    } pendingLive{}, live{};
+    bool liveChanged = false;
+
+    bool setLiveCursor(jlong serial);
+    bool updateLiveCursor(bool visible, int desktopW, int desktopH);
+    void dropLiveCursor(bool notify);
 
     // FBO used to blit deferred Present "copy" entries (see lorieTryScheduleGpuCopy) into the root texture.
     GLuint gpuCopyFbo = 0;

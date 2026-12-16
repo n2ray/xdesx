@@ -5,6 +5,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <time.h>
 #include <unistd.h>
@@ -15,11 +16,13 @@ typedef struct {
     pthread_mutex_t lock;
     pthread_cond_t ready;
     bool done, abandoned, valid;
-    int fences[XD_LAYERS];
+    size_t count;
+    int fences[];
 } Receipt;
 
-static Receipt *new_receipt(void) {
-    Receipt *r = calloc(1, sizeof(*r));
+static Receipt *new_receipt_for(size_t count) {
+    if (!count || count > (SIZE_MAX - sizeof(Receipt)) / sizeof(int)) return NULL;
+    Receipt *r = calloc(1, sizeof(*r) + count * sizeof(int));
     if (!r) return NULL;
     if (pthread_mutex_init(&r->lock, NULL)) { free(r); return NULL; }
     if (pthread_cond_init(&r->ready, NULL)) {
@@ -27,12 +30,17 @@ static Receipt *new_receipt(void) {
         free(r);
         return NULL;
     }
-    for (int i = 0; i < XD_LAYERS; ++i) r->fences[i] = -1;
+    r->count = count;
+    for (size_t i = 0; i < count; ++i) r->fences[i] = -1;
     return r;
 }
 
+static inline Receipt *new_receipt(void) {
+    return new_receipt_for(XD_LAYERS);
+}
+
 static void free_receipt(Receipt *r) {
-    for (int i = 0; i < XD_LAYERS; ++i)
+    for (size_t i = 0; i < r->count; ++i)
         if (r->fences[i] >= 0) close(r->fences[i]);
     pthread_cond_destroy(&r->ready);
     pthread_mutex_destroy(&r->lock);
@@ -77,7 +85,7 @@ static bool await_release(Receipt *r, int timeout_ms) {
     pthread_mutex_unlock(&r->lock);
 
     bool ok = r->valid;
-    for (int i = 0; ok && i < XD_LAYERS; ++i) {
+    for (size_t i = 0; ok && i < r->count; ++i) {
         if (r->fences[i] == -1) continue;
         struct timespec now;
         clock_gettime(clock, &now);
