@@ -12,3 +12,6 @@ java -cp "$out" com.termux.x11.VideoPumpCheck
 if [ -n "${MOONLIGHT_NATIVE:-}" ]; then
     java -Djava.library.path="$MOONLIGHT_NATIVE" -cp "$out" com.termux.x11.MoonlightCheck
 fi
+if [ "${CHECK_CADENCE:-0}" = 1 ]; then
+    java -cp "$out" com.termux.x11.CadenceCheck
+fi

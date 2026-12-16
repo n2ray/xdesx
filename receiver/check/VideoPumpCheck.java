@@ -14,7 +14,7 @@ public final class VideoPumpCheck implements UdpSender.Transport {
     private final LinkedBlockingQueue<Integer> received = new LinkedBlockingQueue<>();
     private boolean fail;
     private final UdpSender sender = new UdpSender(this, 17, 100);
-    private final VideoPump pump = new VideoPump(sender, null);
+    private final VideoPump pump = new VideoPump(sender, null, 60);
 
     public int port() { return 60001; }
     public void connect(int port) {}
@@ -131,6 +131,9 @@ public final class VideoPumpCheck implements UdpSender.Transport {
     }
 
     public static void main(String[] args) throws Exception {
+        check(VideoPump.spacing(30) == 15_000_000L && VideoPump.spacing(60) == 15_000_000L);
+        check(VideoPump.spacing(90) == 9_111_111L && VideoPump.spacing(120) == 6_333_333L);
+        check(VideoPump.spacing(Integer.MAX_VALUE) == VideoPump.spacing(120));
         new VideoPumpCheck().pressure();
         new VideoPumpCheck().replace();
         new VideoPumpCheck().expired();
