@@ -364,7 +364,9 @@ public class LorieView extends SurfaceView implements InputStub {
     private static Surface phoneOutput;
     private static int phoneOutputDisplay = Display.INVALID_DISPLAY, phoneOutputHint, phoneOutputSerial;
     private Surface presented;
-    private int presentedSerial;
+    private static int phoneOutputWidth, phoneOutputHeight;
+    private volatile int presentedSerial;
+    private int inputSerial;
     private Runnable cancelProbe, cancelLive;
     private long liveSerial;
     private int liveWidth, liveHeight;
@@ -474,10 +476,27 @@ public class LorieView extends SurfaceView implements InputStub {
         cancelProbe = null;
     }
 
+    static boolean usesPhoneOutput(Display display) {
+        return phoneOutput != null && display != null && display.getDisplayId() == phoneOutputDisplay;
+    }
+
+    boolean matchesPhoneSurface(int width, int height) {
+        return mNativeContext != 0 && presented == phoneOutput && presentedSerial == phoneOutputSerial &&
+                inputSerial == presentedSerial &&
+                width == phoneOutputWidth && height == phoneOutputHeight;
+    }
+
+    public static void clearPhoneOutput() {
+        setPhoneOutput(null, 0, Display.INVALID_DISPLAY, 0, 0);
+    }
+
     /** The view on display {@code displayId} draws into {@code surface}, whose buffer transform hint is {@code hint},
      *  instead of its own surface; null puts every view back on its own. Publish again whenever the surface changes.
      *  When this returns no renderer draws into the previous surface any more. */
-    public static void setPhoneOutput(Surface surface, int hint, int displayId) {
+    public static void setPhoneOutput(Surface surface, int hint, int displayId, int width, int height) {
+        // Use the physical holder's logical frame before any buffer rotation.
+        phoneOutputWidth = width;
+        phoneOutputHeight = height;
         phoneOutput = surface;
         phoneOutputHint = hint;
         phoneOutputDisplay = surface == null ? Display.INVALID_DISPLAY : displayId;
@@ -497,7 +516,7 @@ public class LorieView extends SurfaceView implements InputStub {
      *  was just created or resized, the renderer takes it again as it always did. */
     private void present(Surface own, boolean ownChanged) {
         Display d = getDisplay();
-        boolean phone = phoneOutput != null && d != null && d.getDisplayId() == phoneOutputDisplay;
+        boolean phone = usesPhoneOutput(d);
         Surface target = phone ? phoneOutput : own;
         // xdesx's viewer never belongs on the phone's own display (the phone desktop is its virtual display): there it
         // is only passing through, after an unplug, until xdesx moves it. Drawing into its own surface there showed the
@@ -511,8 +530,12 @@ public class LorieView extends SurfaceView implements InputStub {
         stopLive();
         stopProbe();
         presented = target;
-        presentedSerial = serial;
         surfaceChanged(mNativeContext, target, phone ? phoneOutputHint : 0);
+        presentedSerial = serial;
+        // A new native window clears expectedW/H. Its holder can be the only
+        // one to resize on resume, so don't wait for the virtual view to lay out.
+        if (target != null && !ownChanged && mNativeContext != 0 && activity.prefs != null)
+            updateViewport();
         layerOutputChanged(true);
     }
 
@@ -769,13 +792,16 @@ public class LorieView extends SurfaceView implements InputStub {
     @SuppressWarnings("unused")
     private void setRendererViewport(int viewportLeft, int viewportTop, int viewportWidth, int viewportHeight,
                                             float sourceLeft, float sourceTop, float sourceWidth, float sourceHeight) {
+        int serial = presentedSerial;
         MainActivity.handler.post(() -> {
-            if (mNativeContext == 0) return;
+            // A report still queued from the previous output must not undo the new touch map.
+            if (mNativeContext == 0 || serial != presentedSerial) return;
             // A queued report from the previous geometry must not retarget
             // input while an independent stack has the newer lease.
             if (cancelLive != null && (viewportLeft != viewport.left || viewportTop != viewport.top ||
                     viewportWidth != viewport.width() || viewportHeight != viewport.height() ||
                     sourceLeft != 0 || sourceTop != 0 || sourceWidth != p.x || sourceHeight != p.y)) return;
+            inputSerial = serial;
             inputViewport.set(viewportLeft, viewportTop, viewportLeft + viewportWidth, viewportTop + viewportHeight);
             inputSourceLeft = sourceLeft;
             inputSourceTop = sourceTop;
@@ -834,7 +860,11 @@ public class LorieView extends SurfaceView implements InputStub {
     private void updateViewport() {
         Prefs prefs = activity.prefs;
 
-        int surfaceW = getMeasuredWidth(), surfaceH = getMeasuredHeight();
+        // The virtual display may retain its landscape layout after the phone
+        // surface has rotated. Center the picture in the actual render target.
+        boolean phone = usesPhoneOutput(getDisplay());
+        int surfaceW = phone ? phoneOutputWidth : getMeasuredWidth();
+        int surfaceH = phone ? phoneOutputHeight : getMeasuredHeight();
         // Views the insets reserve room for are hidden while the dimensions are frozen.
         Rect insets = dimensionsFrozen ? NO_INSETS : contentInsets;
         int availableLeft = insets.left, availableTop = insets.top;
@@ -877,7 +907,11 @@ public class LorieView extends SurfaceView implements InputStub {
             stopLive();
         viewport.set(left, top, left + drawW, top + drawH);
         int hiddenBottom = Math.max(0, viewport.bottom - (availableTop + visibleH));
-        if ((rendererZoom == 100 && hiddenBottom == 0) || inputSourceWidth == 0.f || inputSourceHeight == 0.f) {
+        // With zoom or the IME cropping the picture only the renderer knows the
+        // new source rectangle. Don't accept taps against the previous output.
+        boolean fullSource = rendererZoom == 100 && hiddenBottom == 0;
+        if (fullSource) inputSerial = presentedSerial;
+        if (fullSource || inputSourceWidth == 0.f || inputSourceHeight == 0.f) {
             inputViewport.set(viewport);
             inputSourceLeft = inputSourceTop = 0.f;
             inputSourceWidth = p.x;

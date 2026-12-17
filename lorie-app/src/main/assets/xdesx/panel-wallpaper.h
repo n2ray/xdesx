@@ -39,6 +39,26 @@ static gboolean wallpaper_resized(gpointer data) {
         paint_wallpaper(p);
     return G_SOURCE_REMOVE;
 }
+// A custom photo can take longer to decode and upload than the panel takes
+// to draw. Submit the first panel frame before starting that work.
+static gboolean first_dock_draw(GtkWidget *dock,cairo_t *cr,gpointer data) {
+    (void)cr;
+    Panel *p=data;
+    g_signal_handlers_disconnect_by_func(dock,G_CALLBACK(first_dock_draw),p);
+    if (!p->wallpaper_timer)
+        p->wallpaper_timer=g_idle_add_full(G_PRIORITY_LOW,wallpaper_resized,p,NULL);
+    return FALSE;
+}
+static void start_wallpaper(GtkWidget *dock,Panel *p) {
+    gchar *mode=NULL;
+    g_file_get_contents("wallpaper-mode",&mode,NULL,NULL);
+    gboolean photo=mode && (!strcmp(mode,"fit") || !strcmp(mode,"fill"));
+    g_free(mode);
+    if (photo)
+        g_signal_connect_after(dock,"draw",G_CALLBACK(first_dock_draw),p);
+    else
+        paint_wallpaper(p);
+}
 // GDK can report both monitor and size changes for a single rotation. Let
 // libwnck catch up and decode the image only for the settled dimensions.
 static void queue_wallpaper(Panel *p,gboolean new_image) {

@@ -815,7 +815,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             phoneViewport.cancelGestures();
             phoneViewport.setVisibility(View.GONE);
             sizePhoneScreen();
-            LorieView.setPhoneOutput(null, 0, Display.INVALID_DISPLAY); // the car shows the display itself
+            LorieView.clearPhoneOutput(); // the car shows the display itself
             desktopSurface(app.carSurface, app.carWidth, app.carHeight);
         } else if (carActive) {
             touchPhoneScreen(MotionEvent.ACTION_CANCEL,0,0);
@@ -851,7 +851,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         int hint = phoneTransformHint();
         if (!force && phoneDisplay >= 0 && boundPhoneDisplay == phoneDisplay &&
                 width == boundWidth && height == boundHeight && direct == boundDirect && hint == boundHint) return;
-        if (!direct) LorieView.setPhoneOutput(null, 0, Display.INVALID_DISPLAY); // the renderer lets go of it first
+        if (!direct) LorieView.clearPhoneOutput(); // the renderer lets go of it first
         desktopSurface(direct ? phoneSink(width, height) : surface, width, height);
         if (phoneMode && phoneDisplay >= 0 && !carActive) {
             boundPhoneDisplay = phoneDisplay;
@@ -859,7 +859,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             boundHeight = height;
             boundDirect = direct;
             boundHint = hint;
-            if (direct) LorieView.setPhoneOutput(surface, hint, phoneDisplay);
+            if (direct) LorieView.setPhoneOutput(surface, hint, phoneDisplay, width, height);
         }
     }
     private boolean boundDirect, hintWatched;
@@ -1274,7 +1274,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             public void surfaceCreated(SurfaceHolder h) {}
             public void surfaceChanged(SurfaceHolder h,int format,int w,int height){bindPhoneSurface(true);}
             public void surfaceDestroyed(SurfaceHolder h){
-                LorieView.setPhoneOutput(null, 0, Display.INVALID_DISPLAY); // the renderer lets go before it is gone
+                LorieView.clearPhoneOutput(); // the renderer lets go before it is gone
                 phoneViewport.cancelGestures();
                 if(screenPressed){input.button(1,false);screenPressed=false;}
                 int attached = boundPhoneDisplay;
@@ -2094,7 +2094,10 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             if(view!=null) view.setDesktopCaret(Integer.parseInt(fields[1]),Integer.parseInt(fields[2]),Integer.parseInt(fields[3]));
             return;
         }
-        if(action.startsWith("notify-")) {notifications.action(action.substring(7));return;}
+        if(action.startsWith("notify-")) {
+            notificationAction(action.substring(7),external,SystemClock.uptimeMillis()+15000);
+            return;
+        }
         if(action.startsWith("mac-")) {
             try {if(macProfiles!=null) macProfiles.apply(action);} catch(IllegalArgumentException e){error(e.getMessage());}
             return;
@@ -2291,7 +2294,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 ((XdesxApp)getApplication()).phoneDesktopId=phoneDisplay;
                 phoneMode=false;
                 boundPhoneDisplay=Display.INVALID_DISPLAY;
-                LorieView.setPhoneOutput(null,0,Display.INVALID_DISPLAY);
+                LorieView.clearPhoneOutput();
                 phoneViewport.setVisibility(View.GONE);
                 restorePhoneDesktop=true;
                 restorePhoneIfReady();
@@ -2315,6 +2318,18 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
 
     private boolean androidLimitReached() {
         return panel.limit>0 && androidWindowCount()>=panel.limit;
+    }
+
+    private void notificationAction(String action,int desktop,long deadline) {
+        if (isFinishing() || isDestroyed() || desktop!=external) return;
+        // The panel may be up before package enumeration finishes. Resolve
+        // the notification again when its app can actually be launched.
+        if (action.startsWith("open-") && runtime!=null && runtime.catalogPending() &&
+                SystemClock.uptimeMillis()<deadline) {
+            settingsHandler.postDelayed(()->notificationAction(action,desktop,deadline),100);
+            return;
+        }
+        notifications.action(action);
     }
 
     private boolean openNotification(android.service.notification.StatusBarNotification notification) {

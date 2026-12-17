@@ -586,6 +586,13 @@ static void state_changed(GFileMonitor *m,GFile *file,GFile *other,GFileMonitorE
     }
     if (p->mac_manager && (!g_strcmp0(name,"mac-hosts") || !g_strcmp0(target,"mac-hosts")))
         refresh_mac_settings(p);
+    if(p->launcher && (!g_strcmp0(name,"apps.tsv") || !g_strcmp0(target,"apps.tsv"))) {
+        Launcher *l=g_object_get_data(G_OBJECT(p->launcher),"launcher");
+        if(load_apps(l)){
+            gtk_widget_show_all(l->grid);
+            filter_apps(NULL,l);
+        }
+    }
     if(p->launcher && (!g_strcmp0(name,"ubuntu-apps") || !g_strcmp0(target,"ubuntu-apps")))
         reload_linux_tiles(p);
     if(p->settings && (!g_strcmp0(name,"ubuntu-storage") || !g_strcmp0(target,"ubuntu-storage")))
@@ -708,7 +715,7 @@ static void construct(GtkWidget *dock) {
     refresh(p);notification_refresh(p);
     g_signal_connect(p->screen,"window-opened",G_CALLBACK(watch_window),p);
     for(GList *l=wnck_screen_get_windows(p->screen);l;l=l->next) watch_window(p->screen,l->data,p);
-    paint_wallpaper(p);watch_cursor(p);
+    start_wallpaper(dock,p);watch_cursor(p);
     p->screen_w=gdk_screen_get_width(gdk_screen_get_default());
     p->screen_h=gdk_screen_get_height(gdk_screen_get_default());
     g_signal_connect(gdk_screen_get_default(),"size-changed",G_CALLBACK(panel_screen_size),p);

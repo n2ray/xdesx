@@ -287,13 +287,26 @@ final class XdesxWindow {
         }
         catch (RemoteException e) { Log.w("Xdesx","window density",e); }
     }
+    private static final long FIRST_FRAME_TIMEOUT_MS=1500;
+
+    private ImageReader openReader(int w,int h,Handler handler) {
+        ImageReader next=ImageReader.newInstance(w,h,PixelFormat.RGBA_8888,5,HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE);
+        next.setOnImageAvailableListener(this::frame,handler);
+        return next;
+    }
+
     private synchronized void resize(int w,int h) throws Exception {
         if (w<=0 || h<=0 || w>32767 || h>32767 || (long)w*h>16777216) throw new IOException("invalid window dimensions");
         // A work-area change may move/resize the background proxy while the
         // task itself occupies a different display. Only the last size matters.
         if (nativeFullscreen) { returnWidth=w; returnHeight=h; return; }
         if (reader!=null && reader.getWidth()==w && reader.getHeight()==h) return;
-        ImageReader next=ImageReader.newInstance(w,h,PixelFormat.RGBA_8888,5,HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE);
+        Handler handler=new Handler(frames.getLooper());
+        ImageReader old=reader;
+        ImageReader next=openReader(w,h,handler);
+        // Start draining before the display or the task can produce a frame.
+        // On resize the old reader still owns the live stream until the IPC succeeds.
+        if (old==null) reader=next;
         try {
             if (display<0) {
                 Log.i("Xdesx",(hdmiFirst?"reserved return window ":"first mapped content ")+component+" "+w+"x"+h);
@@ -319,11 +332,14 @@ final class XdesxWindow {
                 injector.resizeVirtualDisplay(display,w,h,dpi,minimized?null:next.getSurface());
                 Log.i("Xdesx","committed resize "+w+"x"+h);
             }
-        } catch(Exception e) { next.close(); throw e; }
-        ImageReader old=reader;
-        reader=next;
-        Handler handler=new Handler(frames.getLooper());
+        } catch(Exception e) {
+            // The first reader is already live. run() joins the frame thread
+            // and closes it after releasing the display, even on launch failure.
+            if (old!=null) next.close();
+            throw e;
+        }
         if (old!=null) {
+            reader=next;
             old.setOnImageAvailableListener(null,null);
             handler.post(() -> {
                 // Closing an ImageReader also releases its acquired images. X may
@@ -334,9 +350,42 @@ final class XdesxWindow {
                 else old.close();
             });
         }
-        next.setOnImageAvailableListener(this::frame,handler);
         handler.post(() -> frame(next));
+        if (old==null && !hdmiFirst) handler.postDelayed(() -> checkFirstFrame(next,handler),FIRST_FRAME_TIMEOUT_MS);
         if (old==null && hdmiFirst && !mac()) requestFullscreen.run();
+    }
+
+    // Frame thread, once per launch. Do not disturb a static picture, an
+    // outstanding GPU fence, or any reader superseded by a resize.
+    private void checkFirstFrame(ImageReader expected,Handler handler) {
+        if (stopped || reader!=expected || firstFrameSent || nativeFullscreen || minimized) return;
+        if (refreshPaused) {
+            deferredFirstFrame=expected;
+            return;
+        }
+        // A callback may be queued behind this check. Never hold the window
+        // lock while waiting for a GPU fence or sending a buffer to X.
+        frame(expected);
+        ImageReader fresh=rebindEmptyReader(expected,handler);
+        if (fresh!=null) frame(fresh);
+    }
+
+    private synchronized ImageReader rebindEmptyReader(ImageReader expected,Handler handler) {
+        if (stopped || reader!=expected || firstFrameSent || sent!=null || hiddenImage!=null ||
+                refreshPaused || nativeFullscreen || minimized || display<0) return null;
+        ImageReader fresh=null;
+        try {
+            fresh=openReader(expected.getWidth(),expected.getHeight(),handler);
+            injector.setVirtualDisplaySurface(display,fresh.getSurface());
+        } catch (RemoteException | RuntimeException e) {
+            if (fresh!=null) fresh.close();
+            Log.w("Xdesx","no initial window frame, could not rebind display "+display,e);
+            return null;
+        }
+        reader=fresh;
+        expected.close();
+        Log.w("Xdesx","no initial window frame, rebound surface on display "+display);
+        return fresh;
     }
     private void watchTask() throws RemoteException {
         injector.watchXdesxWindow(display,new IXdesxWindowListener.Stub() {
@@ -388,14 +437,21 @@ final class XdesxWindow {
     // Accessed on the frame thread. Keeping one image lets a static window show its
     // newest contents on return even if the producer never submits another frame.
     private Image hiddenImage;
-    private ImageReader hiddenReader;
+    private ImageReader hiddenReader, deferredFirstFrame;
 
     void setRefreshPaused(boolean paused) {
         if (refreshPaused==paused) return;
         refreshPaused=paused;
         android.os.Looper looper=paused?null:frames.getLooper();
-        if (looper!=null) new Handler(looper).post(() -> {
-            if (!refreshPaused && reader!=null) frame(reader);
+        if (looper==null) return;
+        Handler handler=new Handler(looper);
+        handler.post(() -> {
+            if (refreshPaused || stopped || reader==null) return;
+            frame(reader);
+            ImageReader expected=deferredFirstFrame;
+            deferredFirstFrame=null;
+            if (expected==reader && !firstFrameSent)
+                handler.postDelayed(() -> checkFirstFrame(expected,handler),FIRST_FRAME_TIMEOUT_MS);
         });
     }
 
@@ -449,6 +505,7 @@ final class XdesxWindow {
             if (!stopped) { Log.e("Xdesx","frame ack "+component,e); stop(); }
             return 0;
         }
+        if (shown==null) Log.i("Xdesx","first X frame acknowledged on display "+display);
         if (shown!=null) shown.close();
         if (shownReader!=streamReader && retired.remove(shownReader)) shownReader.close();
         shownReader=streamReader;
@@ -459,13 +516,15 @@ final class XdesxWindow {
         return MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT;
     }
 
-    private boolean logged;
+    private boolean firstFrameSent;
     private int sentFrames;
     private long countedSince;
     private void frame(ImageReader src) {
         if (stopped || src!=reader || sent!=null) return; // the ack calls this again
         try {
             Image latest=src.acquireLatestImage();
+            // The empty virtual display can post a buffer before create returns.
+            if (latest!=null && display<0) { latest.close(); return; }
             if (hiddenImage!=null && (latest!=null || hiddenReader!=src)) {
                 hiddenImage.close();
                 hiddenImage=null;
@@ -494,7 +553,7 @@ final class XdesxWindow {
                         Log.i("Xdesx","window "+component+": "+sentFrames+" frames to X in "+(now-countedSince)+" ms");
                         sentFrames=0; countedSince=now;
                     }
-                    if (!logged) { logged=true; Log.i("Xdesx","imported "+component+" "+buffer.getWidth()+"x"+buffer.getHeight()); }
+                    if (!firstFrameSent) { firstFrameSent=true; Log.i("Xdesx","imported "+component+" "+buffer.getWidth()+"x"+buffer.getHeight()); }
                 }
             } catch (Exception e) {
                 if (sent!=image) image.close();

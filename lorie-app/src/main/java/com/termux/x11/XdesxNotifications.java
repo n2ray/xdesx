@@ -43,7 +43,7 @@ final class XdesxNotifications implements AutoCloseable {
         center=NotifyCenter.get(context);
         state=new File(context.getFilesDir(),"xd/run/notify-state");
         center.addListener(changed);
-        refresh();
+        main.post(update);
     }
     private static String clean(String text){
         if(text==null)return "";

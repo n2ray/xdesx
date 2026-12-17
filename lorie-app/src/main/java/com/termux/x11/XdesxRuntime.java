@@ -182,7 +182,8 @@ final class XdesxRuntime {
                     if (x>=0) state.up(token);
                     else if (state.running()) { ended(token,shell<0?"session":"X server"); return; }
                 }
-                try { Thread.sleep(1000); }
+                // Only discovery gates the menu socket. Keep the regular watchdog at 1 Hz.
+                try { Thread.sleep(state.starting()?100:1000); }
                 catch (InterruptedException stop) { Thread.currentThread().interrupt(); return; }
             }
         },"xdesx-desktop").start();
@@ -267,7 +268,7 @@ final class XdesxRuntime {
             }
             choices.append(row);
         }
-        text("run/"+name,choices.toString());
+        text("run/"+name+".new",choices.toString());
     }
     private void configure() throws Exception {
         for(String dir:new String[]{"tmp","run","data/applications","cache","config"}) path(dir).mkdirs();
@@ -282,56 +283,10 @@ final class XdesxRuntime {
             if (names!=null) for (String n:names) if (n.startsWith("xdesx-")) new File(path("tmp"),n).delete();
         }
         String dir=prefix.getPath();
-        List<String> apps=new ArrayList<>();
-        StringBuilder menu=new StringBuilder();
-        AppCatalog catalog=AppCatalog.get(context);
-        List<AppCatalog.App> entries=catalog.scan();
-        Map<String,String> notificationIcons=new HashMap<>();
-        Map<String,String> currentIcons=new HashMap<>();
-        for (AppCatalog.App app:entries) {
-            int i=apps.size();
-            apps.add(app.component());
-            String label=app.label.replaceAll("[\\t\\r\\n]", " ");
-            String icon=launcherIcon(catalog,app,currentIcons);
-            if(icon.startsWith("/")) notificationIcons.putIfAbsent(app.packageInUser(),icon);
-            text("titles/"+i,label);
-            // Preserve existing layout keys for originals. Each profile owns its X selection.
-            text("titles/"+i+".class",app.inOtherProfile()?app.packageInUser():app.packageName);
-            windowIcon(i,icon);
-            menu.append(i).append('\t').append(label).append('\t').append(icon).append("\tandroid\t").append(app.component()).append('\n');
-        }
-        // A single directory scan per catalog refresh. Only prune versions we successfully replaced.
-        File iconDir=path("cache/icons");
-        String[] cached=iconDir.list();
-        if (cached!=null) for (String file:cached) {
-            if (!file.endsWith(".png") && !file.endsWith(".png.argb")) continue;
-            int split=file.lastIndexOf('-');
-            if (split<0) continue;
-            String current=currentIcons.get(file.substring(0,split));
-            if (current!=null && !file.equals(current) && !file.equals(current+".argb"))
-                new File(iconDir,file).delete();
-        }
-        writeShortcut("calendar-apps",new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR),entries,notificationIcons);
-        writeShortcut("clock-apps",new Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS),entries,notificationIcons);
-        notifications.setIcons(notificationIcons);
-        int mac=apps.size();
-        apps.add(new ComponentName(context,XdesxMacActivity.class).flattenToString());
-        text("titles/"+mac,context.getString(com.termux.x11.app.R.string.xu_mac_screen_sharing));
-        text("titles/"+mac+".class","xdesx.mac");
-        File iconFile=path("cache/imac-v1.png");
-        if(!iconFile.isFile()) {
-            android.graphics.drawable.Drawable icon=context.getDrawable(com.termux.x11.app.R.drawable.xdesx_mac_display);
-            android.graphics.Bitmap bitmap=android.graphics.Bitmap.createBitmap(64,64,android.graphics.Bitmap.Config.ARGB_8888);
-            try(OutputStream out=new FileOutputStream(iconFile)){
-                icon.setBounds(0,0,64,64);
-                icon.draw(new android.graphics.Canvas(bitmap));
-                if(!bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out))throw new IOException("Mac icon");
-            } finally {bitmap.recycle();}
-        }
-        windowIcon(mac,iconFile.getAbsolutePath());
-        menu.append(mac).append("\t连接 Mac\t").append(iconFile.getAbsolutePath()).append("\tmac\n");
-        text("apps.tsv",menu.toString());
-        this.apps=apps;
+        // A launcher opened during a cold start must never use the previous
+        // session's numeric ids. Only publish a complete catalog for this start.
+        for (String stale:new String[]{"apps.tsv","run/apps.tsv","run/calendar-apps","run/clock-apps"})
+            Files.deleteIfExists(path(stale).toPath());
         int scale=100;
         List<String> state=path("run/panel-state").isFile()?Files.readAllLines(path("run/panel-state").toPath()):Collections.emptyList();
         if(!state.isEmpty())scale=Integer.parseInt(state.get(0));
@@ -366,6 +321,92 @@ final class XdesxRuntime {
             "<servicedir>"+dir+"/services</servicedir><policy context=\"default\"><allow send_destination=\"*\"/><allow receive_sender=\"*\"/><allow own=\"*\"/></policy></busconfig>");
         text("services/org.xfce.Xfconf.service","[D-BUS Service]\nName=org.xfce.Xfconf\nExec="+dir+"/lib/xfce4/xfconf/xfconfd\n");
     }
+    // App labels, package metadata and PNGs can take longer than the entire X
+    // startup. Only this worker and the next session's setup touch these files.
+    private void startCatalog(int token,long start) {
+        new Thread(() -> {
+            synchronized (startup) {
+                if (!state.current(token)) return;
+                try {
+                    writeCatalog(token);
+                    if (state.current(token)) android.util.Log.i("XDesX","desktop catalog ready after "+
+                            (android.os.SystemClock.uptimeMillis()-start)+" ms");
+                } catch (Exception e) {
+                    android.util.Log.w("XDesX","desktop application catalog",e);
+                    java.util.function.Consumer<String> tell=fail;
+                    if (state.current(token) && tell!=null) tell.accept(e.toString());
+                } finally {
+                    state.catalogFinished(token);
+                }
+            }
+        },"xdesx-catalog").start();
+    }
+
+    private void writeCatalog(int token) throws Exception {
+        List<String> apps=new ArrayList<>();
+        StringBuilder menu=new StringBuilder();
+        AppCatalog catalog=AppCatalog.get(context);
+        List<AppCatalog.App> entries=catalog.scan();
+        Map<String,String> notificationIcons=new HashMap<>();
+        Map<String,String> currentIcons=new HashMap<>();
+        for (AppCatalog.App app:entries) {
+            if (!state.current(token)) return;
+            int i=apps.size();
+            apps.add(app.component());
+            String label=app.label.replaceAll("[\\t\\r\\n]", " ");
+            String icon=launcherIcon(catalog,app,currentIcons);
+            if(icon.startsWith("/")) notificationIcons.putIfAbsent(app.packageInUser(),icon);
+            text("titles/"+i,label);
+            // Preserve existing layout keys for originals. Each profile owns its X selection.
+            text("titles/"+i+".class",app.inOtherProfile()?app.packageInUser():app.packageName);
+            windowIcon(i,icon);
+            menu.append(i).append('\t').append(label).append('\t').append(icon).append("\tandroid\t").append(app.component()).append('\n');
+        }
+        // A single directory scan per catalog refresh. Only prune versions we successfully replaced.
+        File iconDir=path("cache/icons");
+        String[] cached=iconDir.list();
+        if (cached!=null) for (String file:cached) {
+            if (!file.endsWith(".png") && !file.endsWith(".png.argb")) continue;
+            int split=file.lastIndexOf('-');
+            if (split<0) continue;
+            String current=currentIcons.get(file.substring(0,split));
+            if (current!=null && !file.equals(current) && !file.equals(current+".argb"))
+                new File(iconDir,file).delete();
+        }
+        if (!state.current(token)) return;
+        int mac=apps.size();
+        apps.add(new ComponentName(context,XdesxMacActivity.class).flattenToString());
+        text("titles/"+mac,context.getString(com.termux.x11.app.R.string.xu_mac_screen_sharing));
+        text("titles/"+mac+".class","xdesx.mac");
+        File iconFile=path("cache/imac-v1.png");
+        if(!iconFile.isFile()) {
+            android.graphics.drawable.Drawable icon=context.getDrawable(com.termux.x11.app.R.drawable.xdesx_mac_display);
+            android.graphics.Bitmap bitmap=android.graphics.Bitmap.createBitmap(64,64,android.graphics.Bitmap.Config.ARGB_8888);
+            try(OutputStream out=new FileOutputStream(iconFile)){
+                icon.setBounds(0,0,64,64);
+                icon.draw(new android.graphics.Canvas(bitmap));
+                if(!bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out))throw new IOException("Mac icon");
+            } finally {bitmap.recycle();}
+        }
+        windowIcon(mac,iconFile.getAbsolutePath());
+        menu.append(mac).append("\t连接 Mac\t").append(iconFile.getAbsolutePath()).append("\tmac\n");
+        text("run/apps.tsv.new",menu.toString());
+        writeShortcut("calendar-apps",new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR),entries,notificationIcons);
+        writeShortcut("clock-apps",new Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS),entries,notificationIcons);
+        if (!state.current(token)) return;
+        // The socket may receive a click immediately after a rename. Publish
+        // the launcher last so all its associated resources already exist.
+        this.apps=apps;
+        for (String file:new String[]{"calendar-apps","clock-apps","apps.tsv"})
+            Files.move(path("run/"+file+".new").toPath(),path("run/"+file).toPath(),
+                    StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+        notifications.setIcons(notificationIcons);
+    }
+
+    boolean catalogPending() {
+        return state.catalogPending();
+    }
+
     /** Use the launcher's X client so the same selection also restores a minimized window. */
     boolean requestAppWindow(String pkg, int user) {
         if (!state.running() || socket == null) return false;
@@ -400,6 +441,7 @@ final class XdesxRuntime {
      * the flag its close had set, and a start that was meant to be cancelled started a second shell).
      */
     private void run(int token) {
+        long start=android.os.SystemClock.uptimeMillis();
         try {
             // close() may cancel a start while it is unpacking. Only the background starters
             // serialize here: a cancelled one must never clean up the next one's X server.
@@ -410,11 +452,14 @@ final class XdesxRuntime {
                 if (!endEarlier())
                     throw new IOException("the earlier desktop did not end: not starting a second one");
                 if (!state.current(token)) return;
+                apps=Collections.emptyList();
                 configure();
                 spawn(token);
             }
             if (!state.current(token)) return;
+            android.util.Log.i("XDesX","desktop shell spawned after "+(android.os.SystemClock.uptimeMillis()-start)+" ms");
             watch(token);
+            startCatalog(token,start);
             for (int i=0;i<200 && state.current(token) && !state.running();i++) Thread.sleep(100);
             if (!state.current(token)) return;
             if (!state.running()) throw new IOException(context.getString(com.termux.x11.app.R.string.xd_bl_start_failed));
@@ -465,7 +510,6 @@ final class XdesxRuntime {
      */
     private void serve(int token) throws Exception {
         LocalServerSocket listener=socket;
-        List<String> apps=this.apps;
         while (state.current(token)) {
             LocalSocket client=listener.accept();
             try(LocalSocket peer=client) {
@@ -473,6 +517,7 @@ final class XdesxRuntime {
                 peer.setSoTimeout(2000);
                 String line=menuLine(peer.getInputStream());
                 if (!state.current(token)) return;
+                List<String> apps=this.apps;
                 boolean live="wm-live-v2".equals(line);
                 if (live || "wm-surface-v1".equals(line)) {
                     synchronized(this) {

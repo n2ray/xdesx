@@ -20,11 +20,13 @@ final class DesktopState {
     private Phase phase = Phase.NONE;
     /** Counts every start and every end: a token that is not the current one belongs to a start that is over. */
     private int token;
+    private boolean catalogPending;
 
     /** This start's token, or -1 when a desktop is starting or running: the desktop is one. */
     synchronized int start() {
         if (phase != Phase.NONE) return -1;
         phase = Phase.STARTING;
+        catalogPending = true;
         return ++token;
     }
 
@@ -37,7 +39,15 @@ final class DesktopState {
     synchronized void end() {
         token++;
         phase = Phase.NONE;
+        catalogPending = false;
     }
+
+    /** Package enumeration can finish before or after the X server, or fail independently. */
+    synchronized void catalogFinished(int t) {
+        if (t == token) catalogPending = false;
+    }
+
+    synchronized boolean catalogPending() { return catalogPending; }
 
     synchronized boolean current(int t) { return t == token && phase != Phase.NONE; }
     synchronized boolean starting() { return phase == Phase.STARTING; }

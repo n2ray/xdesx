@@ -76,6 +76,7 @@ typedef struct {
     GKeyFile *favorites;
     gchar *query;
     guint icons_idle;
+    gboolean apps_loaded;
 } Launcher;
 
 static void update_launcher_gear(Launcher *l) {
@@ -332,7 +333,7 @@ static void open_tile(GtkButton *button,Launcher *l) {
     else launch(NULL,(gpointer)id);
     gtk_widget_hide(l->popup);
 }
-static void app_tile(Launcher *l,const char *name,const char *id,const char *icon,int category,const char *identity) {
+static void app_tile(Launcher *l,const char *name,const char *id,const char *icon,int category,const char *identity,int position) {
     int side=40*l->panel->scale/100;
     GtkWidget *tile=gtk_button_new(), *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,4);
     gtk_style_context_add_class(gtk_widget_get_style_context(tile),"app-tile");
@@ -365,7 +366,7 @@ static void app_tile(Launcher *l,const char *name,const char *id,const char *ico
     g_object_set_data_full(G_OBJECT(tile),"favorite-key",g_compute_checksum_for_string(G_CHECKSUM_SHA256,identity,-1),g_free);
     g_signal_connect(tile,"button-press-event",G_CALLBACK(favorite_menu),l);
     g_signal_connect(tile,"clicked",G_CALLBACK(open_tile),l);
-    gtk_flow_box_insert(GTK_FLOW_BOX(l->grid),tile,-1);
+    gtk_flow_box_insert(GTK_FLOW_BOX(l->grid),tile,position);
 }
 static void first_result(GtkEntry *entry,Launcher *l) {
     GList *items=gtk_container_get_children(GTK_CONTAINER(l->grid));
@@ -389,13 +390,30 @@ static void launcher_exit(GtkButton *b,Launcher *l) {
     if(run_dialog(GTK_DIALOG(d))==GTK_RESPONSE_ACCEPT) action("exit-desktop");
     gtk_widget_destroy(d);
 }
+// The host atomically publishes one complete catalog per desktop session.
+static gboolean load_apps(Launcher *l) {
+    g_autofree gchar *data=NULL;
+    if(l->apps_loaded || !g_file_get_contents("run/apps.tsv",&data,NULL,NULL)) return FALSE;
+    l->apps_loaded=TRUE;
+    int position=0; // Keep catalog order ahead of any Linux tiles already displayed.
+    g_auto(GStrv) lines=g_strsplit(data,"\n",-1);
+    for(int i=0;lines[i];i++){
+        g_auto(GStrv) f=g_strsplit(lines[i],"\t",5);
+        if(g_strv_length(f)<4) continue;
+        gboolean mac=!strcmp(f[3],"mac");
+        app_tile(l,mac?T("共享桌面"):f[1],mac?"mac-manager":f[0],f[2],mac?3:1,
+                 mac?"xdesx.mac":f[4]?f[4]:f[1],position++);
+    }
+    return TRUE;
+}
+
 static void add_linux_tiles(Launcher *l) {
     gchar *data=NULL;
     if(g_file_get_contents("run/ubuntu-apps",&data,NULL,NULL)){
         gchar **lines=g_strsplit(data,"\n",-1);
         for(int i=0;lines[i];i++){
             gchar **f=g_strsplit(lines[i],"\t",3);
-            if(f[0] && f[1] && *f[1]){gchar *id=g_strconcat("linux-",f[1],NULL);app_tile(l,f[0],id,f[2],2,id);g_free(id);}
+            if(f[0] && f[1] && *f[1]){gchar *id=g_strconcat("linux-",f[1],NULL);app_tile(l,f[0],id,f[2],2,id,-1);g_free(id);}
             g_strfreev(f);
         }
         g_strfreev(lines);g_free(data);
@@ -469,19 +487,7 @@ static void main_menu(GtkWidget *button,Panel *p) {
     gtk_widget_set_valign(l->grid,GTK_ALIGN_START);
     gtk_container_add(GTK_CONTAINER(scroll),l->grid);
     gtk_box_pack_start(GTK_BOX(content),scroll,TRUE,TRUE,0);
-    gchar *data=NULL;
-    if(g_file_get_contents("apps.tsv",&data,NULL,NULL)){
-        gchar **lines=g_strsplit(data,"\n",-1);
-        for(int i=0;lines[i];i++){
-            gchar **f=g_strsplit(lines[i],"\t",5);
-            if(g_strv_length(f)>=4){
-                gboolean mac=!strcmp(f[3],"mac");
-                app_tile(l,mac?T("共享桌面"):f[1],mac?"mac-manager":f[0],f[2],mac?3:1,mac?"xdesx.mac":f[4]?f[4]:f[1]);
-            }
-            g_strfreev(f);
-        }
-        g_strfreev(lines);g_free(data);data=NULL;
-    }
+    load_apps(l);
     add_linux_tiles(l);
     row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);
     GtkWidget *settings=gtk_button_new_with_label(T("全局设置"));

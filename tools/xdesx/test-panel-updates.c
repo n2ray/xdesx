@@ -18,10 +18,63 @@ static void settle(void) {
 static GtkWidget *tile_at(Launcher *l,int index) {
     return gtk_bin_get_child(GTK_BIN(gtk_flow_box_get_child_at_index(GTK_FLOW_BOX(l->grid),index)));
 }
+static void check_late_catalog(Panel *p) {
+    // Listen before opening just as the real dock does. Linux is already ready.
+    g_assert_true(g_file_set_contents("run/ubuntu-apps","Editor\tfirst\n",-1,NULL));
+    g_autoptr(GFile) dir=g_file_new_for_path("run");
+    g_autoptr(GFileMonitor) monitor=g_file_monitor_directory(dir,G_FILE_MONITOR_WATCH_MOVES,NULL,NULL);
+    g_assert_nonnull(monitor);
+    g_signal_connect(monitor,"changed",G_CALLBACK(state_changed),p);
+    main_menu(p->main_button,p);
+    Launcher *l=g_object_get_data(G_OBJECT(p->launcher),"launcher");
+    g_assert_false(l->apps_loaded);
+    GtkWidget *linux_tile=tile_at(l,0);
+    g_assert_cmpstr(g_object_get_data(G_OBJECT(linux_tile),"app-id"),==,"linux-first");
+
+    l->tab=1;
+    gtk_entry_set_text(GTK_ENTRY(l->search),"editor");
+    filter_apps(NULL,l);
+    // Duplicate labels across categories catch accidental loss of the active tab.
+    const char *apps="1\tEditor\t\tandroid\tapp/Editor\n2\tOther\t\tandroid\tapp/Other\n3\tMac\t\tmac\tmac\n";
+    g_assert_true(g_file_set_contents("run/apps.tmp",apps,-1,NULL));
+    g_assert_cmpint(g_rename("run/apps.tmp","run/apps.tsv"),==,0);
+    for(int i=0;i<20 && !l->apps_loaded;i++) settle();
+    g_assert_true(l->apps_loaded);
+    GtkWidget *editor=tile_at(l,0);
+    g_assert_cmpstr(g_object_get_data(G_OBJECT(editor),"app-id"),==,"1");
+    g_assert_cmpstr(g_object_get_data(G_OBJECT(tile_at(l,2)),"app-id"),==,"mac-manager");
+    g_assert_true(tile_at(l,3)==linux_tile);
+    g_assert_cmpstr(gtk_entry_get_text(GTK_ENTRY(l->search)),==,"editor");
+    g_assert_cmpint(l->tab,==,1);
+    g_assert_true(gtk_widget_get_child_visible(gtk_widget_get_parent(editor)));
+    for(int i=1;i<=3;i++)
+        g_assert_false(gtk_widget_get_child_visible(gtk_widget_get_parent(tile_at(l,i))));
+    g_autoptr(GFile) catalog=g_file_get_child(dir,"apps.tsv");
+    state_changed(monitor,catalog,NULL,G_FILE_MONITOR_EVENT_CHANGES_DONE_HINT,p);
+    state_changed(monitor,catalog,NULL,G_FILE_MONITOR_EVENT_CHANGED,p);
+    g_assert_true(tile_at(l,0)==editor);
+    g_assert_null(gtk_flow_box_get_child_at_index(GTK_FLOW_BOX(l->grid),4));
+
+    g_assert_true(g_file_set_contents("run/ubuntu.tmp","Calculator\tsecond\n",-1,NULL));
+    g_assert_cmpint(g_rename("run/ubuntu.tmp","run/ubuntu-apps"),==,0);
+    for(int i=0;i<20;i++){
+        settle();
+        if(!g_strcmp0(g_object_get_data(G_OBJECT(tile_at(l,3)),"app-id"),"linux-second"))break;
+    }
+    g_assert_cmpstr(g_object_get_data(G_OBJECT(tile_at(l,3)),"app-id"),==,"linux-second");
+    g_assert_true(tile_at(l,0)==editor);
+    g_assert_null(gtk_flow_box_get_child_at_index(GTK_FLOW_BOX(l->grid),4));
+    gtk_widget_destroy(p->launcher);
+    g_assert_cmpint(g_remove("run/ubuntu-apps"),==,0);
+    g_assert_cmpint(g_remove("run/apps.tsv"),==,0);
+    puts("PASS atomic late catalog, active query and tab, duplicate notifications, Linux update");
+}
 static void check_launcher(Panel *p) {
     g_autofree gchar *dir=g_dir_make_tmp("panel-test-XXXXXX",NULL);
     g_assert_nonnull(dir);
     g_assert_cmpint(g_chdir(dir),==,0);
+    g_assert_cmpint(g_mkdir("run",0700),==,0);
+    check_late_catalog(p);
     g_autofree gchar *path=g_build_filename(dir,"icon.png",NULL);
     GdkPixbuf *png=gdk_pixbuf_new(GDK_COLORSPACE_RGB,TRUE,8,64,64);
     gdk_pixbuf_fill(png,0xff0000ff);
@@ -29,7 +82,7 @@ static void check_launcher(Panel *p) {
     GString *tsv=g_string_new(NULL);
     for(int i=0;i<100;i++)
         g_string_append_printf(tsv,"%d\tExample %d\t%s\tandroid\tapp%d/Main\n",i,i,path,i);
-    g_assert_true(g_file_set_contents("apps.tsv",tsv->str,-1,NULL));
+    g_assert_true(g_file_set_contents("run/apps.tsv",tsv->str,-1,NULL));
     g_string_free(tsv,TRUE);
     main_menu(p->main_button,p);
     Launcher *l=g_object_get_data(G_OBJECT(p->launcher),"launcher");
@@ -84,7 +137,8 @@ static void check_launcher(Panel *p) {
     g_object_unref(png);
     g_assert_cmpint(g_remove(path),==,0);
     g_assert_null(launcher_icon(p,path,80));
-    g_assert_cmpint(g_remove("apps.tsv"),==,0);
+    g_assert_cmpint(g_remove("run/apps.tsv"),==,0);
+    g_assert_cmpint(g_rmdir("run"),==,0);
     g_assert_cmpint(g_chdir(".."),==,0);
     g_assert_cmpint(g_rmdir(dir),==,0);
 }

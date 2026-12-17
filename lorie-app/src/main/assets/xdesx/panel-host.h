@@ -59,16 +59,19 @@ static void popup_shape(GtkWidget *w,GtkAllocation *a,gpointer data) {
     gtk_style_context_get(gtk_widget_get_style_context(w),gtk_widget_get_state_flags(w),
                           "font-size",&font_px,NULL);
     int radius=MIN(MIN(a->width,a->height)/2,(int)round(font_px/2));
+    const char *name=gtk_widget_get_name(w);
+    int bottom_radius=!strcmp(name,"xdesx-notifications") ? 0 : radius;
+    int top_radius=!strcmp(name,"xdesx-launcher") ? 0 : bottom_radius;
     cairo_region_t *region=cairo_region_create();
-    for(int y=0;y<radius;y++) {
+    for(int y=0;y<bottom_radius;y++) {
         double dy=radius-y-.5;
         int inset=(int)floor(radius-sqrt(radius*radius-dy*dy)+.5);
         cairo_rectangle_int_t band={inset,y,a->width-2*inset,1};
-        cairo_region_union_rectangle(region,&band);
+        if(y<top_radius) cairo_region_union_rectangle(region,&band);
         band.y=a->height-y-1;
         cairo_region_union_rectangle(region,&band);
     }
-    cairo_rectangle_int_t center={0,radius,a->width,a->height-2*radius};
+    cairo_rectangle_int_t center={0,top_radius,a->width,a->height-top_radius-bottom_radius};
     cairo_region_union_rectangle(region,&center);
     GdkScreen *screen=gtk_widget_get_screen(w);
     gboolean alpha=gdk_screen_is_composited(screen) &&

@@ -20,7 +20,29 @@ public final class DesktopStateCheck {
         aCloseBeforeTheSpawn();
         thePhoneSSessionOfBeta50();
         aStartAfterTheStop();
+        catalogAndDisplayAreIndependent();
         System.out.println("DesktopStateCheck: " + checks + " checks ok");
+    }
+
+    private static void catalogAndDisplayAreIndependent() {
+        DesktopState s = new DesktopState();
+        int old = s.start();
+        s.up(old);
+        check("X can serve the panel while scanning", s.running() && s.catalogPending());
+        s.end();
+        check("closing discards an unfinished catalog", !s.catalogPending());
+        int current = s.start();
+        s.catalogFinished(old);
+        check("an old scan cannot finish the replacement", s.catalogPending());
+        s.catalogFinished(current);
+        check("the catalog can finish first", !s.catalogPending() && s.starting());
+        s.up(current);
+        check("a reopen keeps the published catalog", s.start() < 0 && !s.catalogPending());
+        s.end();
+        current = s.start();
+        s.up(current);
+        s.catalogFinished(current);
+        check("a completed or failed scan releases waiters without ending X", s.running() && !s.catalogPending());
     }
 
     /** The race itself: 8 callers at once, 200 times - one of them is the start. */

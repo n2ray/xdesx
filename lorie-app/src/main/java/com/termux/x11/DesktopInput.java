@@ -80,13 +80,20 @@ final class DesktopInput implements InputSink {
         LorieView v=view();
         android.view.Display d=v==null ? null : v.getDisplay();
         if (d==null || d.getDisplayId()!=displayId) return false;
-        d.getRealSize(displayPixels);
-        // VirtualDisplay.resize and the task relayout arrive separately. A touch in the old orientation
-        // must not reach a different spot while SurfaceFlinger is replacing the buffers.
-        if (displayPixels.x!=surfaceWidth || displayPixels.y!=surfaceHeight) return false;
-        v.getLocationOnScreen(viewOrigin);
-        viewPoint[0]=x-viewOrigin[0];
-        viewPoint[1]=y-viewOrigin[1];
+        if (LorieView.usesPhoneOutput(d)) {
+            // Direct output starts at the phone surface's origin. The hidden
+            // virtual display can still report its pre-rotation bounds.
+            if (!v.matchesPhoneSurface(surfaceWidth,surfaceHeight)) return false;
+            viewPoint[0]=x;
+            viewPoint[1]=y;
+        } else {
+            // When Android composites the display, wait for the display to catch up.
+            d.getRealSize(displayPixels);
+            if (displayPixels.x!=surfaceWidth || displayPixels.y!=surfaceHeight) return false;
+            v.getLocationOnScreen(viewOrigin);
+            viewPoint[0]=x-viewOrigin[0];
+            viewPoint[1]=y-viewOrigin[1];
+        }
         if (!v.mapViewPointToDesktop(viewPoint)) return false;
         setCursorHidden(v,false);
         v.sendMouseEvent(viewPoint[0],viewPoint[1],InputStub.BUTTON_UNDEFINED,false,false);
