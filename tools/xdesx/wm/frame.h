@@ -158,6 +158,40 @@ static void clear_frame_style(Client *c) {
     }
 }
 
+/* One line, centered vertically in its box and shortened to fit. */
+static void draw_text(Pixmap to, GC gc, const char *text, Rect box, double size, unsigned long color) {
+    if (!text || box.w<1) return;
+#ifdef __ANDROID__
+    (void)gc;
+    cairo_surface_t *surface=cairo_xlib_surface_create(display,to,DefaultVisual(display,DefaultScreen(display)),
+            box.x+box.w,box.y+box.h);
+    cairo_t *cr=cairo_create(surface);
+    cairo_set_source_rgb(cr,((color>>16)&255)/255.,((color>>8)&255)/255.,(color&255)/255.);
+    PangoLayout *layout=pango_cairo_create_layout(cr);
+    PangoFontDescription *font=pango_font_description_from_string("Sans Medium");
+    pango_font_description_set_absolute_size(font,size*PANGO_SCALE);
+    pango_layout_set_font_description(layout,font);
+    pango_layout_set_single_paragraph_mode(layout,TRUE);
+    pango_layout_set_ellipsize(layout,PANGO_ELLIPSIZE_END);
+    pango_layout_set_width(layout,box.w*PANGO_SCALE);
+    char *safe=g_utf8_make_valid(text,-1);
+    pango_layout_set_text(layout,safe,-1);
+    int height;
+    pango_layout_get_pixel_size(layout,NULL,&height);
+    cairo_move_to(cr,box.x,box.y+(box.h-height)*.5);
+    pango_cairo_show_layout(cr,layout);
+    g_free(safe);
+    pango_font_description_free(font);
+    g_object_unref(layout);
+    cairo_destroy(cr);
+    cairo_surface_destroy(surface);
+#else
+    (void)size;
+    XSetForeground(display,gc,color);
+    XDrawString(display,to,gc,box.x,box.y+box.h/2+4,text,(int)strnlen(text,box.w/8));
+#endif
+}
+
 static void paint_frame(Client *c) {
     if (!c || !c->frame_mapped || !c->title) return;
     int w=c->frame_width,h=c->title,n=button_count(c);
@@ -200,34 +234,7 @@ static void paint_frame(Client *c) {
         }
     }
     XSetForeground(display,gc,fg);
-    if (text && space>h) {
-#ifdef __ANDROID__
-        cairo_surface_t *surface=cairo_xlib_surface_create(display,pm,DefaultVisual(display,screen),w,h);
-        cairo_t *cr=cairo_create(surface);
-        cairo_set_source_rgb(cr,((fg>>16)&255)/255.,((fg>>8)&255)/255.,(fg&255)/255.);
-        PangoLayout *layout=pango_cairo_create_layout(cr);
-        PangoFontDescription *font=pango_font_description_from_string("Sans Medium");
-        pango_font_description_set_absolute_size(font,h*.41*PANGO_SCALE);
-        pango_layout_set_font_description(layout,font);
-        pango_layout_set_single_paragraph_mode(layout,TRUE);
-        pango_layout_set_ellipsize(layout,PANGO_ELLIPSIZE_END);
-        pango_layout_set_width(layout,(space-h/2)*PANGO_SCALE);
-        char *safe=g_utf8_make_valid(text,-1);
-        pango_layout_set_text(layout,safe,-1);
-        int height;
-        pango_layout_get_pixel_size(layout,NULL,&height);
-        cairo_move_to(cr,h*.35,(h-height)*.5);
-        pango_cairo_show_layout(cr,layout);
-        g_free(safe);
-        pango_font_description_free(font);
-        g_object_unref(layout);
-        cairo_destroy(cr);
-        cairo_surface_destroy(surface);
-#else
-        int limit=(space-h/2)/8;
-        XDrawString(display,pm,gc,h/3,h/2+4,text,(int)strnlen(text,limit));
-#endif
-    }
+    if (space>h) draw_text(pm,gc,text,(Rect){h*.35,0,space-h/2,h},h*.41,fg);
     if (text) XFree(text);
     XSetLineAttributes(display,gc,(unsigned)(h+15)/24,LineSolid,CapRound,JoinRound);
     for (int i=0;i<n;++i) {

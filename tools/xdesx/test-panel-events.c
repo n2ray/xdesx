@@ -95,7 +95,7 @@ static void check_wm_trial(void) {
     g_assert_nonnull(gpu);
     gtk_toggle_button_set_active(gpu,TRUE);
     g_assert_cmpint(gpu_pending(),==,1);
-    g_assert_cmpstr(gpu_once,==,"run/xdesx-wm-b15");
+    g_assert_cmpstr(gpu_once,==,"run/xdesx-wm-b16");
     g_assert_cmpstr(gpu_request,==,"layers,gpu");
     g_assert_false(gtk_widget_get_sensitive(GTK_WIDGET(toggle)));
     gtk_toggle_button_set_active(gpu,FALSE);
@@ -334,6 +334,112 @@ static void check_takeover(Display *d) {
     puts("PASS window manager loss: takeover, minimised windows, saved choice and notice");
 }
 
+static void mark_close(Display *d,Window w,unsigned long stamp) {
+    XChangeProperty(d,w,close_pending,XA_CARDINAL,32,PropModeReplace,(unsigned char *)&stamp,1);
+}
+
+static void check_close(Display *d) {
+    Display *app=XOpenDisplay(NULL); /* its own connection, so that ending it is visible */
+    Window w=XCreateSimpleWindow(app,DefaultRootWindow(app),0,0,40,40,0,0,0);
+    XSync(app,False);
+    XSelectInput(d,w,PropertyChangeMask);
+    close_wait=60;
+    close_guard();
+    mark_close(d,w,7);iterate(20);
+    XDeleteProperty(d,w,close_pending);iterate(120);
+    g_assert_null(close_dialog);
+    /* The answer arrives while the question is open. */
+    mark_close(d,w,8);iterate(150);
+    g_assert_nonnull(close_dialog);
+    XDeleteProperty(d,w,close_pending);iterate(30);
+    g_assert_null(close_dialog);
+    /* Waiting arms the next attempt and leaves the application alone. */
+    mark_close(d,w,9);iterate(150);
+    gtk_dialog_response(GTK_DIALOG(close_dialog),GTK_RESPONSE_CANCEL);iterate(30);
+    g_assert_null(close_dialog);
+    g_assert_cmpuint(close_stamp(w),==,0);
+    XWindowAttributes attr;
+    g_assert_true(XGetWindowAttributes(d,w,&attr));
+    mark_close(d,w,10);iterate(150);
+    gtk_dialog_response(GTK_DIALOG(close_dialog),GTK_RESPONSE_ACCEPT);iterate(50);
+    g_assert_null(close_dialog);
+    GdkDisplay *display=gdk_display_get_default();
+    gdk_x11_display_error_trap_push(display);
+    g_assert_false(XGetWindowAttributes(d,w,&attr));
+    gdk_x11_display_error_trap_pop_ignored(display);
+    close(ConnectionNumber(app)); /* Xlib would exit on a killed connection */
+    gdk_window_remove_filter(NULL,close_event,NULL);
+    puts("PASS unresponsive application: answer in time, late answer, wait and force quit");
+}
+
+static void count_click(GtkButton *button,unsigned *clicks) { (void)button;++*clicks; }
+
+static void ask(Display *d,unsigned long what,unsigned long window) {
+    unsigned long request[]={what,window,30,40};
+    XChangeProperty(d,DefaultRootWindow(d),XInternAtom(d,"_XDESX_PANEL_REQUEST",False),XA_CARDINAL,32,
+        PropModeReplace,(unsigned char *)request,4);
+    iterate(30);
+}
+
+static void check_panel_request(Display *d) {
+    unsigned clicks=0;
+    GtkWidget *button=g_object_ref_sink(gtk_button_new());
+    g_signal_connect(button,"clicked",G_CALLBACK(count_click),&clicks);
+    gdk_window_add_filter(NULL,panel_request,button);
+    ask(d,2,0);
+    g_assert_cmpuint(clicks,==,1);
+    ask(d,1,0x1234); /* gone before the panel got to it */
+    ask(d,9,0);
+    XDeleteProperty(d,DefaultRootWindow(d),XInternAtom(d,"_XDESX_PANEL_REQUEST",False));iterate(20);
+    g_assert_cmpuint(clicks,==,1);
+    /* libwnck takes its windows from these lists, there is no manager here. */
+    Window root=DefaultRootWindow(d),w=XCreateSimpleWindow(d,root,0,0,90,60,0,0,0);
+    Atom lists[]={XInternAtom(d,"_NET_CLIENT_LIST",False),XInternAtom(d,"_NET_CLIENT_LIST_STACKING",False)};
+    XStoreName(d,w,"menu target");
+    XMapWindow(d,w);
+    for(int i=0;i<2;i++)XChangeProperty(d,root,lists[i],XA_WINDOW,32,PropModeReplace,(unsigned char *)&w,1);
+    for(int i=0;i<50 && !wnck_window_get(w);i++)iterate(20);
+    g_assert_nonnull(wnck_window_get(w));
+    test_client=w;
+    /* The notice of a launch: ends with a window of that name, not any other. */
+    Panel p={.tasks=g_object_ref_sink(gtk_box_new(GTK_ORIENTATION_HORIZONTAL,0)),
+        .task_scroll=g_object_ref_sink(gtk_box_new(GTK_ORIENTATION_HORIZONTAL,0)),
+        .separator=g_object_ref_sink(gtk_box_new(GTK_ORIENTATION_HORIZONTAL,0)),
+        .starting=g_object_ref_sink(gtk_label_new(NULL))};
+    WnckWindow *opened=wnck_window_get(w);
+    task_starting(&p,"Calculator");
+    g_assert_nonnull(strstr(gtk_label_get_text(GTK_LABEL(p.starting)),"Calculator"));
+    g_assert_true(gtk_widget_get_visible(p.starting) && gtk_widget_get_visible(p.task_scroll));
+    starting_active(&p,NULL);
+    starting_active(&p,opened);
+    g_assert_cmpuint(p.starting_timer,!=,0);
+    task_starting(&p,"Menu Target");
+    starting_active(&p,opened);
+    g_assert_cmpuint(p.starting_timer,==,0);
+    g_assert_false(gtk_widget_get_visible(p.starting) || gtk_widget_get_visible(p.task_scroll));
+    task_starting(&p,"Calculator");
+    task_opened(NULL,opened,&p);
+    g_assert_cmpuint(p.starting_timer,==,0);
+    g_object_unref(p.tasks);g_object_unref(p.task_scroll);g_object_unref(p.separator);g_object_unref(p.starting);
+    puts("PASS launch notice until a window opens");
+    ask(d,1,w);
+    GtkWidget *menu=gtk_grab_get_current();
+    g_assert_true(GTK_IS_MENU(menu));
+    int x,y;
+    gdk_window_get_origin(gtk_widget_get_window(gtk_widget_get_toplevel(menu)),&x,&y);
+    g_assert_cmpint(x,==,30);
+    g_assert_cmpint(y,==,41); /* under the one pixel asked for */
+    gtk_menu_shell_cancel(GTK_MENU_SHELL(menu));iterate(50);
+    g_assert_null(gtk_grab_get_current());
+    for(int i=0;i<2;i++)XDeleteProperty(d,root,lists[i]);
+    XDestroyWindow(d,w);iterate(50);
+    test_client=None;
+    gdk_window_remove_filter(NULL,panel_request,button);
+    gtk_widget_destroy(button);
+    g_object_unref(button);
+    puts("PASS launcher and window menu requests from the window manager");
+}
+
 static int listen_menu(void) {
     g_autofree char *name=g_uuid_string_random();
     g_assert_true(g_setenv("XDESK_MENU",name,TRUE));
@@ -511,6 +617,8 @@ int main(int argc,char **argv) {
     check_wm_trial();
     check_enrollment();
     check_takeover(d);
+    check_close(d);
+    check_panel_request(d);
     check_mac_connect();
     check_notifications(&p,listener);
     check_anchor(&p,d);

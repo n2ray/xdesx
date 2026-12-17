@@ -180,6 +180,24 @@ static int preview(Window w) {
     return 1;
 }
 
+static Window list;
+/* The window marked in the Alt+Tab list, if the list is shown. */
+static Window marked(void) {
+    Window parent,r,*kids=NULL,found=None;
+    unsigned n=0;
+    XGrabServer(d); /* the list can go between two replies */
+    CHECK(XQueryTree(d,root,&r,&parent,&kids,&n));
+    list=None;
+    for (unsigned i=0;i<n;i++) {
+        Window w=value(kids[i],"_XDESX_SWITCHER",XA_WINDOW,0);
+        if (w && mapped(kids[i])) { found=w; list=kids[i]; }
+    }
+    if (kids) XFree(kids);
+    XUngrabServer(d);
+    XFlush(d);
+    return found;
+}
+
 /* Call after settle() so even a resize followed by an immediate restore
  * counts as two notifications in the application, not zero. */
 static int configures(Window w) {
@@ -444,6 +462,42 @@ static void decorations(Window previous, int width, int height) {
     AWAIT(geometry(w,0,72,width/2,height-72));
     request(w,"_XDESX_TILE_WINDOW",0,0,0);
     AWAIT(geometry(w,145,190,437,232));
+    /* Title bars take 40 out of each quarter. */
+    int half=(height-32)/2, lower=32+half+40, rest=height-lower;
+    chord(XK_Super_L,XK_Left);
+    chord(XK_Super_L,XK_Down);
+    AWAIT(geometry(w,0,lower,width/2,rest));
+    chord(XK_Super_L,XK_Up);
+    AWAIT(geometry(w,0,72,width/2,height-72));
+    chord(XK_Super_L,XK_Up);
+    AWAIT(geometry(w,0,72,width/2,half-40) && geometry(title,0,32,width/2,40));
+    chord(XK_Super_L,XK_Right);
+    AWAIT(geometry(w,width/2,72,width-width/2,half-40));
+    request(w,"_XDESX_TILE_WINDOW",6,0,0);
+    AWAIT(geometry(w,width/2,lower,width-width/2,rest));
+    request(w,"_XDESX_TILE_WINDOW",7,0,0);
+    settle(w);
+    CHECK(geometry(w,width/2,lower,width-width/2,rest));
+    request(w,"_XDESX_TILE_WINDOW",0,0,0);
+    AWAIT(geometry(w,145,190,437,232));
+    /* Dragging to an edge shows where a release would put the window. */
+    frame_press(w,200,170);
+    CHECK(XTestFakeMotionEvent(d,DefaultScreen(d),2,400,0));
+    settle(w);
+    CHECK(preview(w));
+    CHECK(XTestFakeMotionEvent(d,DefaultScreen(d),300,400,0));
+    settle(w);
+    CHECK(!preview(w));
+    CHECK(XTestFakeMotionEvent(d,DefaultScreen(d),2,60,0));
+    settle(w);
+    CHECK(preview(w));
+    release_at(w,2,60);
+    CHECK(!preview(w));
+    AWAIT(geometry(w,0,72,width/2,half-40));
+    request(w,"_XDESX_TILE_WINDOW",0,0,0);
+    XMoveResizeWindow(d,w,145,190,437,232);
+    AWAIT(geometry(w,145,190,437,232));
+    puts("PASS quarters by shortcut, request and drag, with a preview of the drop");
     chord(XK_Super_L,XK_Up);
     AWAIT(geometry(w,0,72,width,height-72));
     chord(XK_Super_L,XK_Down);
@@ -467,12 +521,49 @@ static void decorations(Window previous, int width, int height) {
     AWAIT(!mapped(w) && !mapped(title) && focused(previous));
     request(w,"_NET_ACTIVE_WINDOW",2,CurrentTime,0);
     AWAIT(mapped(w) && mapped(title) && focused(w));
+    /* Holding Alt only marks a window. Escape leaves everything as it was. */
     modifier(XK_Alt_L,True);
     key(XK_Tab);
-    AWAIT(focused(previous));
+    AWAIT(marked()==previous);
+    CHECK(focused(w));
     key(XK_Escape);
-    AWAIT(focused(w));
+    AWAIT(!marked());
+    CHECK(focused(w));
     modifier(XK_Alt_L,False);
+    settle(w);
+    /* The last two windows alternate. */
+    chord(XK_Alt_L,XK_Tab);
+    AWAIT(focused(previous) && !marked());
+    chord(XK_Alt_L,XK_Tab);
+    AWAIT(focused(w));
+    /* Passing over a minimized window does not restore it. A click picks one. */
+    Window second=client(1);
+    CHECK(XIconifyWindow(d,second,DefaultScreen(d)));
+    AWAIT(!mapped(second));
+    modifier(XK_Alt_L,True);
+    key(XK_Tab);
+    AWAIT(marked()==previous);
+    key(XK_Tab);
+    AWAIT(marked()==second);
+    key(XK_Tab);
+    AWAIT(marked()==w);
+    CHECK(!mapped(second) && focused(w) && stacked_above(list,w));
+    XWindowAttributes box;
+    CHECK(XGetWindowAttributes(d,list,&box));
+    /* The border below the last row belongs to no window. */
+    click_at(w,box.x+60,box.y+box.height-3,Button1);
+    AWAIT(!marked());
+    CHECK(focused(w) && !mapped(second));
+    key(XK_Tab);
+    AWAIT(marked()==previous);
+    click_at(w,box.x+60,box.y+8+2*45+10,Button1);
+    AWAIT(focused(second) && mapped(second) && !marked());
+    modifier(XK_Alt_L,False);
+    request(previous,"_NET_ACTIVE_WINDOW",2,CurrentTime,0);
+    AWAIT(focused(previous));
+    request(w,"_NET_ACTIVE_WINDOW",2,CurrentTime,0);
+    AWAIT(focused(w));
+    puts("PASS window list: recent order, cancel, minimized windows and mouse");
     modifier(XK_Shift_L,True);
     chord(XK_Alt_L,XK_Tab);
     modifier(XK_Shift_L,False);
@@ -496,6 +587,206 @@ static void decorations(Window previous, int width, int height) {
     request(previous,"_NET_ACTIVE_WINDOW",2,CurrentTime,0);
     AWAIT(focused(previous) && client(-1)==3);
     puts("PASS decorations, work-area fit, frame drag/resize, 20 fullscreen round trips, native fullscreen, shortcuts and title rule");
+}
+
+/* A window may ask not to be focused, or not answer at all. */
+static void quiet_and_silent(Window user) {
+    Atom attention=atom("_NET_WM_STATE_DEMANDS_ATTENTION"), ping=atom("_NET_WM_PING");
+    Window w=create("opened in the background");
+    Atom protocols[]={atom("WM_DELETE_WINDOW"),ping};
+    XSetWMProtocols(d,w,protocols,2);
+    unsigned long never=0;
+    XChangeProperty(d,w,atom("_NET_WM_USER_TIME"),XA_CARDINAL,32,PropModeReplace,(unsigned char *)&never,1);
+    unsigned long before=value(root,"_NET_CLIENT_LIST",XA_WINDOW,-1);
+    XMapWindow(d,w);
+    AWAIT(mapped(w) && has(w,attention));
+    settle(w);
+    CHECK(focused(user) && stacked_above(user,w));
+    /* So does its dialog. One of the window in use stays in front. */
+    for (int own=0;own<2;own++) {
+        Window dialog=create("background dialog");
+        XSetTransientForHint(d,dialog,own ? user : w);
+        XChangeProperty(d,dialog,atom("_NET_WM_USER_TIME"),XA_CARDINAL,32,PropModeReplace,(unsigned char *)&never,1);
+        XMapWindow(d,dialog);
+        AWAIT(mapped(dialog) && state(dialog)==NormalState);
+        settle(dialog);
+        CHECK(focused(user) && has(dialog,attention)==!own);
+        CHECK(own ? stacked_above(dialog,user) : stacked_above(user,dialog) && stacked_above(dialog,w));
+        XDestroyWindow(d,dialog);
+        AWAIT(value(root,"_NET_CLIENT_LIST",XA_WINDOW,-1)==before+1);
+    }
+    request(w,"_NET_ACTIVE_WINDOW",2,CurrentTime,0);
+    AWAIT(focused(w) && !has(w,attention));
+    request(w,"_NET_WM_STATE",1,attention,0);
+    request(user,"_NET_WM_STATE",1,attention,0);
+    AWAIT(has(user,attention));
+    CHECK(!has(w,attention));
+    request(user,"_NET_ACTIVE_WINDOW",2,CurrentTime,0);
+    AWAIT(focused(user) && !has(user,attention));
+    puts("PASS windows opened in the background and requests for attention");
+
+    Time asked=0;
+    request(w,"_NET_CLOSE_WINDOW",CurrentTime,0,0);
+    AWAIT(received(w,protocols[0],NULL));
+    AWAIT(received(w,ping,&asked));
+    CHECK(asked && value(w,"_XDESX_CLOSE_PENDING",XA_CARDINAL,0)==asked);
+    request(w,"_NET_CLOSE_WINDOW",CurrentTime,0,0);
+    AWAIT(received(w,protocols[0],NULL));
+    settle(w);
+    CHECK(!received(w,ping,NULL));
+    message(root,"WM_PROTOCOLS",(long)ping,(long)asked+1,(long)w,0,0);
+    settle(w);
+    CHECK(value(w,"_XDESX_CLOSE_PENDING",XA_CARDINAL,0)==asked);
+    message(root,"WM_PROTOCOLS",(long)ping,(long)asked,(long)w,0,0);
+    AWAIT(value(w,"_XDESX_CLOSE_PENDING",XA_CARDINAL,-1)==0);
+    XDestroyWindow(d,w);
+    AWAIT(value(root,"_NET_CLIENT_LIST",XA_WINDOW,-1)==before && focused(user));
+    puts("PASS close requests wait for the answer to one ping");
+}
+
+static unsigned long asked(int index) { return value(root,"_XDESX_PANEL_REQUEST",XA_CARDINAL,index); }
+
+static void press_at(Window barrier, int x, int y, unsigned button) {
+    CHECK(XTestFakeMotionEvent(d,DefaultScreen(d),x,y,0));
+    CHECK(XTestFakeButtonEvent(d,button,True,0));
+    settle(barrier);
+}
+
+static void user_time(Window w, unsigned long time) {
+    XChangeProperty(d,w,atom("_NET_WM_USER_TIME"),XA_CARDINAL,32,PropModeReplace,(unsigned char *)&time,1);
+}
+
+/* A launch is as old as its startup ID says. Input since then keeps the focus. */
+static void slow_start(Window user) {
+    const struct { unsigned long used, opened; const char *klass; int waits; } cases[]={
+        {100000,97000,"Other",1}, {100000,97000,"Same",0}, {100000,99900,"Other",0},
+        {97000,100000,"Other",0}, {200000,97000,"Other",0}, {2000,0xfffffc00ul,"Other",1},
+    };
+    Atom attention=atom("_NET_WM_STATE_DEMANDS_ATTENTION");
+    XClassHint before={0};
+    XGetClassHint(d,user,&before);
+    XSetClassHint(d,user,&(XClassHint){.res_name="same",.res_class="Same"});
+    unsigned long windows=value(root,"_NET_CLIENT_LIST",XA_WINDOW,-1);
+    for (unsigned i=0;i<sizeof(cases)/sizeof(*cases);i++) {
+        user_time(user,cases[i].used);
+        Window w=create("slow start");
+        XSetClassHint(d,w,&(XClassHint){.res_name="w",.res_class=(char *)cases[i].klass});
+        user_time(w,cases[i].opened);
+        XMapWindow(d,w);
+        AWAIT(mapped(w) && state(w)==NormalState);
+        settle(w);
+        CHECK(focused(cases[i].waits ? user : w) && has(w,attention)==cases[i].waits);
+        CHECK(!cases[i].waits || stacked_above(user,w));
+        XDestroyWindow(d,w);
+        AWAIT(value(root,"_NET_CLIENT_LIST",XA_WINDOW,-1)==windows && focused(user));
+    }
+    XDeleteProperty(d,user,atom("_NET_WM_USER_TIME"));
+    if (before.res_class) XSetClassHint(d,user,&before);
+    else XDeleteProperty(d,user,XA_WM_CLASS);
+    puts("PASS an application that opens late leaves the focus to later input");
+}
+
+static void alt_and_menus(Window user, int width) {
+    Window w=create("mouse");
+    XSetClassHint(d,w,&(XClassHint){.res_name="mouse",.res_class="Mouse"});
+    XSelectInput(d,w,ButtonPressMask|ButtonReleaseMask);
+    XMapWindow(d,w);
+    AWAIT(focused(w) && title_for(w));
+    XMoveResizeWindow(d,w,300,200,400,300); /* title 32 */
+    AWAIT(geometry(w,300,200,400,300));
+    XEvent e;
+    /* Alt and a button work from anywhere in the window, also unfocused. */
+    request(user,"_NET_ACTIVE_WINDOW",2,CurrentTime,0);
+    AWAIT(focused(user));
+    XRaiseWindow(d,w);
+    settle(w);
+    modifier(XK_Alt_L,True);
+    press_at(w,600,450,Button1);
+    CHECK(focused(w));
+    release_at(w,630,460);
+    AWAIT(geometry(w,330,210,400,300));
+    press_at(w,700,480,Button3);
+    CHECK(XTestFakeMotionEvent(d,DefaultScreen(d),710,490,0));
+    settle(w);
+    CHECK(preview(w) && geometry(w,330,210,400,300));
+    CHECK(XTestFakeMotionEvent(d,DefaultScreen(d),720,500,0));
+    CHECK(XTestFakeButtonEvent(d,Button3,False,0));
+    AWAIT(geometry(w,330,210,420,320) && !preview(w));
+    press_at(w,340,220,Button3);
+    CHECK(XTestFakeMotionEvent(d,DefaultScreen(d),320,210,0));
+    CHECK(XTestFakeButtonEvent(d,Button3,False,0));
+    AWAIT(geometry(w,310,200,440,330));
+    settle(w);
+    CHECK(!XCheckTypedWindowEvent(d,w,ButtonPress,&e));
+    /* A fullscreen application and a proxy get the click instead. */
+    request(w,"_NET_WM_STATE",1,atom("_NET_WM_STATE_FULLSCREEN"),0);
+    AWAIT(has(w,atom("_NET_WM_STATE_FULLSCREEN")));
+    click_at(w,600,450,Button1);
+    AWAIT(XCheckTypedWindowEvent(d,w,ButtonPress,&e));
+    AWAIT(XCheckTypedWindowEvent(d,w,ButtonRelease,&e));
+    request(w,"_NET_WM_STATE",0,atom("_NET_WM_STATE_FULLSCREEN"),0);
+    AWAIT(geometry(w,310,200,440,330));
+    Atom protocols[]={atom("WM_DELETE_WINDOW"),atom("_XDESX_NATIVE_FULLSCREEN")};
+    XSetWMProtocols(d,w,protocols,2);
+    settle(w);
+    click_at(w,600,450,Button3);
+    AWAIT(XCheckTypedWindowEvent(d,w,ButtonPress,&e));
+    AWAIT(XCheckTypedWindowEvent(d,w,ButtonRelease,&e));
+    /* The wallpaper must not be left with a frozen pointer. */
+    CHECK(XIconifyWindow(d,user,DefaultScreen(d)));
+    AWAIT(!mapped(user));
+    click_at(w,width-5,700,Button1);
+    modifier(XK_Alt_L,False);
+    request(user,"_NET_ACTIVE_WINDOW",2,CurrentTime,0);
+    AWAIT(focused(user));
+    request(w,"_NET_ACTIVE_WINDOW",2,CurrentTime,0);
+    AWAIT(focused(w));
+    click_at(w,600,450,Button1);
+    AWAIT(XCheckTypedWindowEvent(d,w,ButtonPress,&e));
+    AWAIT(XCheckTypedWindowEvent(d,w,ButtonRelease,&e));
+    puts("PASS Alt with a mouse button: move, resize by corner and clicks left to applications");
+
+    /* Near an edge of the work area the window lines up with it. */
+    frame_press(w,400,180);
+    CHECK(XTestFakeMotionEvent(d,DefaultScreen(d),96,52,0));
+    settle(w);
+    CHECK(geometry(w,0,64,440,330) && !preview(w)); /* asked for 6,72 */
+    release_at(w,110,180);
+    AWAIT(geometry(w,20,200,440,330));
+    puts("PASS a moved window lines up with the work area");
+
+    /* Motion that piled up is one move. The last position always counts. */
+    XSync(d,False);
+    while (XCheckTypedWindowEvent(d,w,ConfigureNotify,&e)) {}
+    XSelectInput(d,w,ButtonPressMask|ButtonReleaseMask|StructureNotifyMask);
+    frame_press(w,120,180);
+    for (int i=1;i<=400;i++) XTestFakeMotionEvent(d,DefaultScreen(d),120+i,180,0);
+    XTestFakeButtonEvent(d,Button1,False,0);
+    AWAIT(geometry(w,420,200,440,330));
+    settle(w);
+    int moves=0;
+    while (XCheckTypedWindowEvent(d,w,ConfigureNotify,&e)) moves++;
+    printf("INFO 400 queued motions moved the window %d times\n",moves);
+    frame_press(w,520,180);
+    release_at(w,120,180);
+    AWAIT(geometry(w,20,200,440,330));
+    XSelectInput(d,w,ButtonPressMask|ButtonReleaseMask);
+
+    click_at(w,120,180,Button3);
+    AWAIT(asked(0)==1 && asked(1)==w && asked(2)==120 && asked(3)==180);
+    XDeleteProperty(d,root,atom("_XDESX_PANEL_REQUEST"));
+    chord(XK_Alt_L,XK_space);
+    AWAIT(asked(0)==1 && asked(1)==w && asked(2)==20 && asked(3)==200);
+    chord(XK_Alt_L,XK_F1);
+    AWAIT(asked(0)==2);
+    /* The panel has to be able to grab both devices for a menu. */
+    CHECK(XGrabKeyboard(d,root,False,GrabModeAsync,GrabModeAsync,CurrentTime)==GrabSuccess);
+    CHECK(XGrabPointer(d,root,False,ButtonPressMask,GrabModeAsync,GrabModeAsync,None,None,CurrentTime)==GrabSuccess);
+    XUngrabKeyboard(d,CurrentTime);
+    XUngrabPointer(d,CurrentTime);
+    XDestroyWindow(d,w);
+    AWAIT(focused(user));
+    puts("PASS window menu and launcher requests to the panel");
 }
 
 int main(int argc, char **argv) {
@@ -691,6 +982,9 @@ int main(int argc, char **argv) {
     request(second,"_NET_ACTIVE_WINDOW",2,CurrentTime,0);
     AWAIT(focused(second));
     puts("PASS show desktop: modal owner, earlier minimized window, focus, shortcut and early end");
+    quiet_and_silent(second);
+    slow_start(second);
+    alt_and_menus(second,width);
     XDestroyWindow(d, panel);
     AWAIT(value(root, "_NET_WORKAREA", XA_CARDINAL, 3) == (unsigned long)height &&
           geometry(second, 0, 0, width, height));

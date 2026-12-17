@@ -1,4 +1,5 @@
 #include "titlebar-rule.h"
+#include "panel-close.h"
 // The class group is the Android package or the Linux application's WM_CLASS.
 static void task_click(GtkButton *button, Panel *p) {
     GPtrArray *windows=g_object_get_data(G_OBJECT(button),"windows");
@@ -67,10 +68,13 @@ static GtkWidget *task_window_menu(WnckWindow *w) {
     gtk_widget_set_sensitive(move,(wnck_window_get_actions(w)&WNCK_WINDOW_ACTION_MOVE)!=0);
     g_signal_connect_object(move,"activate",G_CALLBACK(move_task),w,0);
     if(g_getenv("XDESX_WM_MODE") && !wnck_window_get_transient(w) && !wnck_window_is_fullscreen(w)){
-        const char *names[]={T("恢复原来大小"),T("贴靠左半屏"),T("贴靠右半屏")};
-        for(int i=1;i<=3;i++){
-            int action=i%3;
-            GtkWidget *entry=item(menu,names[action]);
+        const char *names[]={T("恢复原来大小"),T("贴靠左半屏"),T("贴靠右半屏"),
+            T("贴靠左上角"),T("贴靠右上角"),T("贴靠左下角"),T("贴靠右下角")};
+        GtkWidget *tiles=gtk_menu_new();
+        gtk_menu_item_set_submenu(GTK_MENU_ITEM(item(menu,T("贴靠"))),tiles);
+        for(int i=1;i<=7;i++){
+            int action=i%7;
+            GtkWidget *entry=item(action?tiles:menu,names[action]);
             g_object_set_data(G_OBJECT(entry),"placement",GINT_TO_POINTER(action));
             g_signal_connect_object(entry,"activate",G_CALLBACK(tile_task),w,0);
         }
@@ -101,8 +105,45 @@ static GtkWidget *task_window_menu(WnckWindow *w) {
     if (key) XFree(key);
     return menu;
 }
+/* xdesx-wm asks for a window's menu at a point, or for the launcher. */
+static GdkFilterReturn panel_request(GdkXEvent *raw,GdkEvent *unused,gpointer launcher) {
+    (void)unused;
+    XEvent *e=raw;
+    if (e->type!=PropertyNotify || e->xproperty.state!=PropertyNewValue ||
+        e->xproperty.window!=DefaultRootWindow(e->xproperty.display)) return GDK_FILTER_CONTINUE;
+    Display *d=e->xproperty.display;
+    static Atom request;
+    if (!request) request=XInternAtom(d,"_XDESX_PANEL_REQUEST",False);
+    if (e->xproperty.atom!=request) return GDK_FILTER_CONTINUE;
+    Atom type=None; int format=0; unsigned long n=0,left; unsigned char *data=NULL;
+    if (XGetWindowProperty(d,e->xproperty.window,request,0,4,False,XA_CARDINAL,&type,&format,&n,&left,&data)==Success &&
+        type==XA_CARDINAL && format==32 && n==4) {
+        unsigned long *v=(unsigned long *)data;
+        WnckWindow *w=v[0]==1?wnck_window_get(v[1]):NULL;
+        if (v[0]==2) gtk_button_clicked(GTK_BUTTON(launcher));
+        else if (w) {
+            GdkWindow *root=gdk_get_default_root_window();
+            GdkRectangle at={(int)v[2],(int)v[3],1,1};
+            /* GTK takes the device and the time to grab with from an event. */
+            g_autoptr(GdkEvent) event=gdk_event_new(GDK_BUTTON_RELEASE);
+            event->button.window=g_object_ref(root);
+            event->button.time=e->xproperty.time;
+            gdk_event_set_device(event,gdk_seat_get_pointer(gdk_display_get_default_seat(gdk_display_get_default())));
+            GtkWidget *menu=task_window_menu(w);
+            g_signal_connect_swapped(menu,"selection-done",G_CALLBACK(gtk_widget_destroy),menu);
+            gtk_widget_show_all(menu);
+            gtk_menu_popup_at_rect(GTK_MENU(menu),root,&at,GDK_GRAVITY_SOUTH_WEST,GDK_GRAVITY_NORTH_WEST,event);
+        }
+    }
+    if (data) XFree(data);
+    return GDK_FILTER_CONTINUE;
+}
 static void toggle_desktop(GtkMenuItem *entry,Panel *p) {
     wnck_screen_toggle_showing_desktop(p->screen,!wnck_screen_get_showing_desktop(p->screen));
+}
+static void close_task(GtkMenuItem *entry,WnckWindow *w) {
+    (void)entry;
+    wnck_window_close(w,gtk_get_current_event_time());
 }
 static gboolean task_context(GtkWidget *button,GdkEventButton *event,Panel *p) {
     if (event->button!=3) return FALSE;
@@ -117,6 +158,9 @@ static gboolean task_context(GtkWidget *button,GdkEventButton *event,Panel *p) {
             GtkWidget *entry=item(menu,wnck_window_get_name(w));
             gtk_menu_item_set_submenu(GTK_MENU_ITEM(entry),task_window_menu(w));
         }
+        GtkWidget *all=item(menu,T("全部关闭"));
+        for (guint i=0;i<windows->len;i++)
+            g_signal_connect_object(all,"activate",G_CALLBACK(close_task),g_ptr_array_index(windows,i),0);
     }
     g_signal_connect(item(menu,wnck_screen_get_showing_desktop(p->screen)?T("恢复窗口"):T("显示桌面")),
         "activate",G_CALLBACK(toggle_desktop),p);
@@ -134,13 +178,24 @@ static gboolean scroll_tasks(GtkWidget *widget,GdkEventScroll *e,gpointer unused
 static gint task_order(gconstpointer a,gconstpointer b) {
     return wnck_window_get_sort_order((WnckWindow*)a)-wnck_window_get_sort_order((WnckWindow*)b);
 }
+static void task_class(GtkWidget *button,const char *name,gboolean on) {
+    GtkStyleContext *style=gtk_widget_get_style_context(button);
+    if (on) gtk_style_context_add_class(style,name);
+    else gtk_style_context_remove_class(style,name);
+}
 static void highlight_task(GtkWidget *button,gpointer active) {
     GPtrArray *members=g_object_get_data(G_OBJECT(button),"windows");
-    GtkStyleContext *style=gtk_widget_get_style_context(button);
-    if (active && g_ptr_array_find(members,active,NULL)) gtk_style_context_add_class(style,"active");
-    else gtk_style_context_remove_class(style,"active");
+    gboolean attention=FALSE;
+    for (guint i=0;i<members->len;i++) {
+        WnckWindow *w=g_ptr_array_index(members,i);
+        attention|=w!=active && wnck_window_needs_attention(w);
+    }
+    task_class(button,"active",active && g_ptr_array_find(members,active,NULL));
+    task_class(button,"attention",attention);
 }
+static void starting_active(Panel *p,WnckWindow *w);
 static void active_task_changed(WnckScreen *screen,WnckWindow *previous,Panel *p) {
+    starting_active(p,wnck_screen_get_active_window(screen));
     action("x-active-changed");
     queue_anchor(p);
     update_fullscreen(p);
@@ -152,6 +207,40 @@ enum { TASK_TITLE=1, TASK_ICON=2 };
 static gboolean task_tooltip(GtkWidget *button,gint x,gint y,gboolean keyboard,GtkTooltip *tooltip,GtkLabel *label) {
     gtk_tooltip_set_text(tooltip,gtk_label_get_text(label));
     return TRUE;
+}
+static void tasks_visible(Panel *p) {
+    g_autoptr(GList) tasks=gtk_container_get_children(GTK_CONTAINER(p->tasks));
+    gboolean any=tasks || gtk_widget_get_visible(p->starting);
+    gtk_widget_set_visible(p->separator,any);
+    gtk_widget_set_visible(p->task_scroll,any);
+}
+/* A launch says so in the task bar until a window opens, or for 20 seconds. */
+static gboolean starting_done(gpointer data) {
+    Panel *p=data;
+    cancel_timer(&p->starting_timer);
+    gtk_widget_hide(p->starting);
+    tasks_visible(p);
+    return G_SOURCE_REMOVE;
+}
+static void task_starting(Panel *p,const char *name) {
+    g_autofree gchar *text=g_strdup_printf("%s %s…",T("正在启动"),name);
+    cancel_timer(&p->starting_timer);
+    g_object_set_data_full(G_OBJECT(p->starting),"app",g_utf8_casefold(name,-1),g_free);
+    gtk_label_set_text(GTK_LABEL(p->starting),text);
+    gtk_widget_show(p->starting);
+    tasks_visible(p);
+    p->starting_timer=g_timeout_add_seconds(20,starting_done,p);
+}
+/* The launch of an application that is already open may only activate it.
+ * ponytail: compares names, the time limit covers applications named otherwise. */
+static void starting_active(Panel *p,WnckWindow *w) {
+    if (!w || !p->starting_timer) return;
+    const char *app=g_object_get_data(G_OBJECT(p->starting),"app");
+    const char *names[]={wnck_window_get_name(w),wnck_window_get_class_group_name(w)};
+    for (int i=0;i<2;i++) {
+        g_autofree gchar *name=g_utf8_casefold(names[i]?names[i]:"",-1);
+        if (*name && (strstr(app,name) || strstr(name,app))) { starting_done(p); return; }
+    }
 }
 static void refresh_task(GtkWidget *btn,gpointer data) {
     guint changes=GPOINTER_TO_UINT(g_object_steal_data(G_OBJECT(btn),"task-changes"));
@@ -229,14 +318,12 @@ static gboolean rebuild_tasks(gpointer data) {
         GPtrArray *members=g_object_get_data(G_OBJECT(btn),"windows");
         g_ptr_array_add(members,g_object_ref(w));
     }
-    gboolean any=g_hash_table_size(groups)>0;
     g_hash_table_unref(groups);
     g_list_free(sorted);
     gtk_container_foreach(GTK_CONTAINER(p->tasks),refresh_task,p);
     gtk_container_foreach(GTK_CONTAINER(p->tasks),highlight_task,wnck_screen_get_active_window(p->screen));
     gtk_widget_show_all(p->tasks);
-    gtk_widget_set_visible(p->separator,any);
-    gtk_widget_set_visible(p->task_scroll,any);
+    tasks_visible(p);
     return G_SOURCE_REMOVE;
 }
 static void schedule_tasks(Panel *p) {
@@ -273,6 +360,12 @@ static void task_list_changed(WnckScreen *s,WnckWindow *w,Panel *p) {
 }
 static void task_state(WnckWindow *w,WnckWindowState changed,WnckWindowState state,Panel *p) {
     if (changed & WNCK_WINDOW_STATE_SKIP_TASKLIST) schedule_tasks(p);
+    if (changed & (WNCK_WINDOW_STATE_DEMANDS_ATTENTION|WNCK_WINDOW_STATE_URGENT))
+        gtk_container_foreach(GTK_CONTAINER(p->tasks),highlight_task,wnck_screen_get_active_window(p->screen));
+}
+static void task_opened(WnckScreen *s,WnckWindow *w,Panel *p) {
+    (void)s;
+    if (p->starting_timer && !wnck_window_is_skip_tasklist(w)) starting_done(p);
 }
 static void watch_task(WnckScreen *s,WnckWindow *w,Panel *p) {
     g_signal_connect(w,"name-changed",G_CALLBACK(task_name_changed),p);

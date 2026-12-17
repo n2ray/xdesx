@@ -315,7 +315,11 @@ final class XdesxLinux implements AutoCloseable {
 
     void action(String verb){action(verb,100);}
     void action(String verb,int desktopScale) {action(verb,desktopScale,null);}
-    private void action(String verb,int desktopScale,String approvedSetting) {
+    private void action(String request,int desktopScale,String approvedSetting) {
+        // at-TIME-APP: the X server time of the click, so a slow start does not take the focus from later input
+        boolean timed = request.matches("at-[0-9]{1,10}-.+");
+        String clicked = timed ? request.substring(3, request.indexOf('-', 3)) : "";
+        String verb = timed ? request.substring(4 + clicked.length()) : request;
         submit(() -> {
             if (verb.equals("clear-cache")) { linux.clearImageCache(); return; }
             // The panel is up, so is X: start the base session (sound, microphone, camera, portals) now, not with the
@@ -397,7 +401,7 @@ final class XdesxLinux implements AutoCloseable {
             long start=android.os.SystemClock.elapsedRealtime();
             boolean cold=startSession();
             long ready=android.os.SystemClock.elapsedRealtime();
-            String startupId = fullscreen ? "xdesx-"+UUID.randomUUID() : "";
+            String startupId = fullscreen || timed ? "xdesx-"+UUID.randomUUID()+(timed ? "_TIME"+clicked : "") : "";
             String size="";
             String appId=fullscreen?verb.substring(5):verb;
             File setting=new File(desktop,"config/android-dpi/linux-"+appId);

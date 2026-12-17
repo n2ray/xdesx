@@ -50,13 +50,25 @@ static void replay(uint64_t session) {
     assert(modal_target(&d,a)==popup && modal_target(&d,b)==b);
     assert(cycle_client(&d,b,false)==popup && cycle_client(&d,b,true)==popup);
     popup->modal=false;
-    assert(cycle_client(&d,b,true)==a && cycle_client(&d,b,false)==popup);
+    /* Most recent first: popup, b, a. */
+    assert(cycle_client(&d,NULL,false)==popup && cycle_client(&d,popup,false)==b);
+    assert(cycle_client(&d,b,false)==a && cycle_client(&d,a,false)==popup);
+    assert(cycle_client(&d,popup,true)==a && cycle_client(&d,a,true)==b);
+    b->skip_switch=true;
+    assert(cycle_client(&d,popup,false)==a && cycle_client(&d,b,false)==a);
+    b->skip_switch=false;
     a->title=40;
     d.work=(Rect){0,46,1505,674};
     a->layout=TILE_LEFT;
     check(geometry(&d,a),0,86,752,634);
     a->layout=TILE_RIGHT;
     check(geometry(&d,a),752,86,753,634);
+    a->layout=TILE_LEFT|TILE_TOP;
+    check(geometry(&d,a),0,86,752,297);
+    a->layout=TILE_RIGHT|TILE_BOTTOM;
+    check(geometry(&d,a),752,423,753,297);
+    a->layout=tile_step(a->layout,1,0);
+    assert(a->layout==TILE_RIGHT);
     change_layout(a,1,FULL);
     check(geometry(&d,a),0,0,1280,720);
     change_layout(a,0,FULL);
@@ -81,7 +93,20 @@ static void replay(uint64_t session) {
     assert(!d.count && !d.active);
 }
 
+static void steps(void) {
+    const unsigned max=MAX_H|MAX_V, left=TILE_LEFT, right=TILE_RIGHT, top=TILE_TOP, bottom=TILE_BOTTOM;
+    const struct { unsigned from; int dx, dy; unsigned to; } path[]={
+        {0,-1,0,left}, {max,1,0,right}, {left,1,0,right}, {left,-1,0,left},
+        {left,0,-1,left|top}, {left|top,1,0,right|top}, {right|top,1,0,right},
+        {left|top,0,1,left}, {left,0,1,left|bottom}, {left|bottom,0,-1,left},
+        {left|top,0,-1,max}, {left|bottom,0,1,0}, {0,0,-1,max}, {max,0,1,0}
+    };
+    for (size_t i=0;i<sizeof(path)/sizeof(*path);i++)
+        assert(tile_step(path[i].from,path[i].dx,path[i].dy)==path[i].to);
+}
+
 int main(void) {
+    steps();
     for (uint64_t i=1; i<=100; ++i) replay(i);
     puts("WM model: 100 replays passed");
 }

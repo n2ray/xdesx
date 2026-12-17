@@ -42,11 +42,18 @@ The manager tracks XID, session and creation serial, transient owners, modal act
 
 - Drag a border to preview the new size. Only release or Enter applies it. Escape dismisses the outline without resizing the application. This also applies to interactive resize requests from client-side decorations and Alt+F8. Moving a window still follows the pointer.
 - On a size change the Android proxy scales its last frame once into an X background pixmap while it waits for the new display buffer. The first matching frame replaces that background. Ordinary frame updates skip the scaling path.
-- Drag to the left or right edge to tile, or to the top to maximize. The taskbar context menu can tile or restore a window through `_XDESX_TILE_WINDOW`. Super plus an arrow offers the same actions. Down restores or minimizes.
+- Drag to the left or right edge to tile, near a corner for a quarter, or to the top to maximize. An outline shows where a release puts the window. The taskbar context menu can tile or restore a window through `_XDESX_TILE_WINDOW` (0 restores, 1 left, 2 right, 3 to 6 top left, top right, bottom left, bottom right). Super plus Left or Right tiles to a half. Up or Down then selects a quarter or returns to the half. On other windows Up maximizes and Down restores or minimizes.
+- A Linux launch carries the time of the click as `_TIME` in its startup ID. If the window in use has had a key or a click more than half a second after that, the new window opens behind it and asks for attention. This compares `_NET_WM_USER_TIME` of both windows, so it only works for toolkits that set it. The same application, and differences over a minute, are not held back.
+- Motion events that piled up during a move are applied as one, as they already were for a resize.
+- A moved window lines up with the work area when an edge comes within 8 pixels of it at 100% scale.
+- Hold Alt and drag with the left button to move a window from anywhere, or with the right button to resize its nearest corner. The WM grabs these two combinations on the root window and replays the click for fullscreen windows, panel popups and the Android and Mac proxies.
+- Right-click a title or press Alt+Space for the window menu, and Alt+F1 for the launcher. The WM writes `_XDESX_PANEL_REQUEST` on the root window (1 menu or 2 launcher, window, x, y) and the panel opens them. Super on its own is not taken, because a shared Mac may need it.
 - A window that names no position opens centered in the work area. Further windows on the same spot step aside by a title height. A saved layout or a position the user asked for is kept.
 - `_NET_WM_STATE_ABOVE` keeps a window and its dialogs over other windows, below the panel and an active fullscreen window. Use "More window actions" in the taskbar menu. Picture-in-picture windows ask for it themselves.
 - Super+D, the taskbar context menu or `_NET_SHOWING_DESKTOP` minimize all application windows, then bring back exactly those. Opening a window ends the mode and leaves the others minimized.
-- Alt+Tab and Alt+Shift+Tab cycle windows. Alt+F4 requests close. Alt+F7 and Alt+F8 enter keyboard move and resize. Enter accepts and Escape cancels. Alt+F11 and Super+F11 toggle fullscreen. Plain F11 remains with the application.
+- Alt+Tab and Alt+Shift+Tab walk through a list of windows, most recently used first. Nothing is focused or restored before Alt is released or a row is clicked. Escape or a click elsewhere cancels. Alt+F4 requests close. Alt+F7 and Alt+F8 enter keyboard move and resize. Enter accepts and Escape cancels. Alt+F11 and Super+F11 toggle fullscreen. Plain F11 remains with the application.
+- A new window with a `_NET_WM_USER_TIME` of zero opens behind the active one, without the focus. It gets `_NET_WM_STATE_DEMANDS_ATTENTION`, which applications can also request. The taskbar underlines such a window until it is focused. A window that states an older time still gets the focus, because the launcher does not pass startup times on.
+- A close request also pings applications that support `_NET_WM_PING` and marks the window with `_XDESX_CLOSE_PENDING` until the answer. If the mark is still there after five seconds, the panel offers to end the application's X connection. That closes all its windows. A process that ignores the loss of its display keeps running.
 - Android windows retain their original virtual displays, X11 proxies and native fullscreen controls. The input owner is checked across proxy connections. Stale IME connections cannot commit into a different editor. The Android image still goes through its X proxy before being presented in a window layer.
 - `sh lorie-app/src/test/textbridge/run.sh` exercises the proxy input state. Actual external keyboard delivery, IME candidates, mixed native fullscreen and display hotplug still require a device. Use the existing [window checks](../../../linux/check/window-check.sh) and [lifecycle checks](../../../linux/check/lifecycle-check.sh).
 
@@ -108,13 +115,13 @@ and an explicit compatible choice set `config/xdesx-wm-compat`. Changing
 outputs while running never switches the session's WM.
 
 Each beta accepts a one-start test configuration through the shell-only frame
-probe, under its own method name (`wm-beta15` here). Save work and exit the desktop normally before testing.
+probe, under its own method name (`wm-beta16` here). Save work and exit the desktop normally before testing.
 This does not change the persistent preference. Check the returned
 `accepted=true` before opening the desktop. Use `cancel` to remove an unused
 request. The existing developer WM marker takes priority.
 
 ```sh
-adb shell content call --uri content://io.github.n2ray.xdesx.androidframe --method wm-beta15 --arg layers,damage,async,trace
+adb shell content call --uri content://io.github.n2ray.xdesx.androidframe --method wm-beta16 --arg layers,damage,async,trace
 ```
 
 Compare `compat`, `layers`, `layers,damage`, `layers,async`, `layers,direct` and

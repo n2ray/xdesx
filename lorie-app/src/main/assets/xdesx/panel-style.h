@@ -75,6 +75,7 @@ static void style_desktop(Panel *p) {
         "#xdesx-settings button:focus,#xdesx-settings entry:focus,#xdesx-settings switch:focus {outline:2px solid @md_primary;outline-offset:-2px;}"
         "#xdesx-settings button:disabled,#xdesx-settings entry:disabled {background:@md_card;color:@md_muted;border-color:@md_outline;opacity:0.60;}"
         "#xdesx-bar .task,#xdesx-launcher button.app-tile {border-radius:0.22em;} #xdesx-bar .task.active {background:@accent;color:@on_selected;font-weight:600;}"
+        "#xdesx-bar .task.attention {font-weight:600;box-shadow:inset 0 -0.2em @focus_ring;}"
         "#settings-nav .settings-group {color:@muted;font-size:0.85em;font-weight:600;margin:0.8em 0.9em 0.25em;}"
         "#xdesx-panel {border-bottom:1px solid @divider;}"
         "#xdesx-notifications {border:0;border-radius:0;box-shadow:none;}"

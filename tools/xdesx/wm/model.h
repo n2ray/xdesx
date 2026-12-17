@@ -11,7 +11,9 @@ typedef struct { int x, y, w, h; } Rect;
 typedef struct { int left, right, top, bottom; } Insets;
 typedef struct { uint64_t session, serial; unsigned long xid; } WindowKey;
 enum Role { APP, DOCK, BACKGROUND };
-enum Layout { MAX_H = 1, MAX_V = 2, FULL = 4, TILE_LEFT = 8, TILE_RIGHT = 16, TILED = TILE_LEFT | TILE_RIGHT };
+/* A quarter is a side together with the top or the bottom. */
+enum Layout { MAX_H = 1, MAX_V = 2, FULL = 4, TILE_LEFT = 8, TILE_RIGHT = 16, TILE_TOP = 32, TILE_BOTTOM = 64,
+              TILED = TILE_LEFT | TILE_RIGHT | TILE_TOP | TILE_BOTTOM };
 
 typedef struct Client {
     struct Client *next;                 /* initial mapping order, not Z order */
@@ -21,7 +23,8 @@ typedef struct Client {
     Insets shadow;
     enum Role role;
     unsigned layout, pending_unmaps;
-    bool iconic, no_input, direct_input, take_focus, can_delete;
+    bool iconic, no_input, direct_input, take_focus, can_delete, can_ping;
+    bool attention;                      /* asked for focus and did not get it */
     bool above, swept;                   /* swept: minimized by "show desktop" */
     bool modal, skip_switch, dialog, settings, native_full, csd;
     int title;                           /* title height, retained in fullscreen */
@@ -117,19 +120,20 @@ static inline bool switchable(const Desktop *d, Client *c) {
     return c->role==APP && !c->no_input && !c->skip_switch && modal_target(d,c)==c;
 }
 
-/* Stable order during the entire gesture, independent of raises and of the
- * last-focus counters. Reversing the direction retraces the same path. */
+static inline bool newer(const Client *a, const Client *b) {
+    return a->last_focus!=b->last_focus ? a->last_focus>b->last_focus : a->key.serial>b->key.serial;
+}
+
+/* Most recently used first. Nothing is focused before the gesture ends, so
+ * the order holds still and reversing the direction retraces the same path. */
 static inline Client *cycle_client(const Desktop *d, Client *current, bool reverse) {
-    bool passed = !current;
-    Client *first=NULL, *last=NULL, *previous=NULL;
+    Client *next=NULL, *wrap=NULL;
     for (Client *c=d->first; c; c=c->next) {
-        if (c==current) { passed=true; previous=last; continue; }
-        if (!switchable(d,c)) continue;
-        if (!first) first=c;
-        if (passed && !reverse) return c;
-        last=c;
+        if (c==current || !switchable(d,c)) continue;
+        if (current && newer(c,current)==reverse && (!next || newer(c,next)!=reverse)) next=c;
+        if (!wrap || newer(c,wrap)!=reverse) wrap=c;
     }
-    return reverse ? (previous ? previous : last) : first;
+    return next ? next : wrap;
 }
 
 static inline int title_height(const Desktop *d, const Client *c) {
@@ -143,17 +147,32 @@ static inline Rect geometry(const Desktop *d, const Client *c) {
         return (Rect){-s.left, -s.top, d->screen.w+s.left+s.right, d->screen.h+s.top+s.bottom};
     int title = title_height(d,c);
     if ((c->layout & TILED) && d->work.w>1) {
-        int split=d->work.w/2;
+        int split=d->work.w/2, half=d->work.h/2;
         r=d->work;
         if (c->layout & TILE_RIGHT) { r.x+=split; r.w-=split; }
         else r.w=split;
+        if (c->layout & TILE_BOTTOM) { r.y+=half; r.h-=half; }
+        else if (c->layout & TILE_TOP) r.h=half;
         r.y+=title;
-        r.h-=title;
+        r.h=r.h>title ? r.h-title : 1;
         return r;
     }
     if (c->layout & MAX_H) { r.x = d->work.x; r.w = d->work.w; }
     if (c->layout & MAX_V) { r.y = d->work.y+title; r.h = d->work.h-title; }
     return r;
+}
+
+/* Arrow keys walk between halves, quarters, the whole work area and the
+ * normal size. The arrow towards a quarter's own side widens it to the half. */
+static inline unsigned tile_step(unsigned layout, int dx, int dy) {
+    unsigned side=layout&(TILE_LEFT|TILE_RIGHT), row=layout&(TILE_TOP|TILE_BOTTOM);
+    if (dx) {
+        unsigned want=dx<0 ? TILE_LEFT : TILE_RIGHT;
+        return side==want ? want : want|row;
+    }
+    unsigned want=dy<0 ? TILE_TOP : TILE_BOTTOM;
+    if (side && row!=want) return row ? side : side|want;
+    return dy<0 ? MAX_H|MAX_V : 0;
 }
 
 /* EWMH state requests operate on a set. A duplicated toggle is still one toggle. */

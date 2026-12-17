@@ -32,11 +32,13 @@ static Desktop desk;
     X(_NET_WM_ACTION_MAXIMIZE_HORZ) X(_NET_WM_ACTION_MAXIMIZE_VERT) \
     X(_NET_WM_ACTION_FULLSCREEN) X(_NET_MOVERESIZE_WINDOW) X(_NET_WM_MOVERESIZE) X(_NET_WM_ACTION_MOVE) X(_NET_WM_ACTION_RESIZE) \
     X(_NET_WM_STATE_MODAL) X(_NET_WM_STATE_SKIP_TASKBAR) X(_NET_WM_STATE_ABOVE) \
+    X(_NET_WM_STATE_DEMANDS_ATTENTION) X(_NET_WM_USER_TIME) X(_NET_WM_PING) \
     X(_NET_WM_ACTION_ABOVE) X(_NET_SHOWING_DESKTOP) \
     X(_NET_WM_WINDOW_TYPE_NORMAL) X(_NET_WM_WINDOW_TYPE_DIALOG) X(_NET_WM_WINDOW_TYPE_UTILITY) \
     X(_XDESX_TILE_WINDOW) X(UTF8_STRING) X(_MOTIF_WM_HINTS) X(_XDESX_FRAME_FOR) X(_XDESX_FRAME_STYLE) X(_XDESX_PANEL_SCALE) X(_XDESX_PREFER_DARK) \
     X(_XDESX_TITLEBAR_RULE) X(_XDESX_NATIVE_FULLSCREEN) X(_GTK_FRAME_EXTENTS) X(WM_PROTOCOLS) X(WM_DELETE_WINDOW) \
-    X(WM_TAKE_FOCUS) X(WM_STATE) X(WM_CHANGE_STATE) X(_XDESX_RESIZE_PREVIEW)
+    X(WM_TAKE_FOCUS) X(WM_STATE) X(WM_CHANGE_STATE) X(_XDESX_RESIZE_PREVIEW) \
+    X(_XDESX_SWITCHER) X(_XDESX_CLOSE_PENDING) X(_XDESX_PANEL_REQUEST)
 #define INDEX(name) ID##name,
 #define NAME(name) #name,
 enum { PROPERTIES(INDEX) NUM_ATOMS };
@@ -90,12 +92,12 @@ static void publish_state(Client *c) {
     Window w = c->key.xid;
     unsigned long n;
     Atom *old = get(w,A(_NET_WM_STATE),XA_ATOM,&n);
-    Atom state[1024+7];
+    Atom state[1024+8];
     int used = 0;
     for (unsigned long i=0; i<n; i++)
         if (!layout_flag(old[i]) && old[i]!=A(_NET_WM_STATE_HIDDEN) &&
                 old[i]!=A(_NET_WM_STATE_MODAL) && old[i]!=A(_NET_WM_STATE_SKIP_TASKBAR) &&
-                old[i]!=A(_NET_WM_STATE_ABOVE)) state[used++]=old[i];
+                old[i]!=A(_NET_WM_STATE_ABOVE) && old[i]!=A(_NET_WM_STATE_DEMANDS_ATTENTION)) state[used++]=old[i];
     if (old) XFree(old);
     if (c->layout & FULL) state[used++] = A(_NET_WM_STATE_FULLSCREEN);
     if (c->layout & MAX_H) state[used++] = A(_NET_WM_STATE_MAXIMIZED_HORZ);
@@ -103,6 +105,7 @@ static void publish_state(Client *c) {
     if (c->modal) state[used++]=A(_NET_WM_STATE_MODAL);
     if (c->skip_switch) state[used++]=A(_NET_WM_STATE_SKIP_TASKBAR);
     if (c->above) state[used++]=A(_NET_WM_STATE_ABOVE);
+    if (c->attention) state[used++]=A(_NET_WM_STATE_DEMANDS_ATTENTION);
     if (c->iconic) state[used++] = A(_NET_WM_STATE_HIDDEN);
     put(w,A(_NET_WM_STATE),XA_ATOM,state,used);
     unsigned long wm[] = {c->iconic ? IconicState : NormalState, None};
@@ -269,11 +272,12 @@ static void read_hints(Client *c, bool initial) {
 
     int n = 0;
     Atom *list = NULL;
-    c->take_focus = c->can_delete = c->native_full = false;
+    c->take_focus = c->can_delete = c->can_ping = c->native_full = false;
     if (XGetWMProtocols(display,w,&list,&n)) {
         for (int i=0; i<n; i++) {
             if (list[i] == A(WM_TAKE_FOCUS)) c->take_focus = true;
             if (list[i] == A(WM_DELETE_WINDOW)) c->can_delete = true;
+            if (list[i] == A(_NET_WM_PING)) c->can_ping = true;
             if (list[i] == A(_XDESX_NATIVE_FULLSCREEN)) c->native_full = true;
         }
         XFree(list);
@@ -299,7 +303,7 @@ static Time server_time(void) {
 static void protocol(Window w, Atom request, Time time) {
     XEvent ev = {0};
     ev.xclient = (XClientMessageEvent){.type=ClientMessage,.window=w,
-        .message_type=A(WM_PROTOCOLS),.format=32,.data.l={request,time}};
+        .message_type=A(WM_PROTOCOLS),.format=32,.data.l={request,time,request==A(_NET_WM_PING) ? (long)w : 0}};
     XSendEvent(display,w,False,NoEventMask,&ev);
 }
 
@@ -334,6 +338,10 @@ static void focus(Client *c, Time time) {
         publish_state(c);
     }
     if (c && c->no_input) return;
+    if (c && c->attention) {
+        c->attention=false;
+        publish_state(c);
+    }
     if (desk.active != c) {
         end_drag();
         grab_click(desk.active,true);
@@ -402,7 +410,10 @@ static void show_desktop(bool show) {
     if (top) focus(top,CurrentTime);
 }
 
+#include "switcher.h"
+
 static void forget(Client *c, bool destroyed) {
+    if (c->role == APP) end_cycle(true);
     if (resolve(&desk,drag.target) == c) end_drag();
     bool dock = c->role == DOCK;
     bool refocus = desk.active == c;
@@ -455,6 +466,25 @@ static void place_new(Client *c, bool restored) {
     }
 }
 
+/* An application that was slow to open: the window in use has had a key or a
+ * click since the launch. Toolkits put both times in _NET_WM_USER_TIME, for a
+ * new window from its startup ID. The application in use may always open more.
+ * ponytail: the limit is for a child that inherited an old startup ID. */
+static bool overtaken(Window w, Client *user) {
+    unsigned long opened=cardinal(w,A(_NET_WM_USER_TIME),0), used=cardinal(user->key.xid,A(_NET_WM_USER_TIME),0);
+    int32_t late=(int32_t)((uint32_t)used-(uint32_t)opened);
+    if (!opened || !used || late<500 || late>60000) return false;
+    XClassHint a={0}, b={0};
+    XGetClassHint(display,w,&a);
+    XGetClassHint(display,user->key.xid,&b);
+    bool same=a.res_class && b.res_class && !strcmp(a.res_class,b.res_class);
+    if (a.res_name) XFree(a.res_name);
+    if (a.res_class) XFree(a.res_class);
+    if (b.res_name) XFree(b.res_name);
+    if (b.res_class) XFree(b.res_class);
+    return !same;
+}
+
 static void manage(Window w, bool existing) {
     if (w == check) return;
     Client *c = find(&desk,w);
@@ -488,6 +518,7 @@ static void manage(Window w, bool existing) {
         if (state[i]==A(_NET_WM_STATE_MODAL)) c->modal=true;
         if (state[i]==A(_NET_WM_STATE_SKIP_TASKBAR)) c->skip_switch=true;
         if (state[i]==A(_NET_WM_STATE_ABOVE)) c->above=true;
+        if (state[i]==A(_NET_WM_STATE_DEMANDS_ATTENTION)) c->attention=true;
     }
     if (state) XFree(state);
     read_hints(c,!existing);
@@ -502,12 +533,26 @@ static void manage(Window w, bool existing) {
         if (!existing && (restored || (!asked.x && !asked.y))) place_new(c,restored);
         place(c);
     }
+    XDeleteProperty(display,w,A(_XDESX_CLOSE_PENDING));
+    /* A user time of zero asks not to take the focus. Open such a window
+     * behind the one in use and mark it. A modal dialog of that one still
+     * has to take over. */
+    Client *user=desk.active;
+    bool quiet=!existing && role==APP && !c->iconic && user && modal_target(&desk,user)==user &&
+               (!cardinal(w,A(_NET_WM_USER_TIME),1) || overtaken(w,user));
+    if (quiet && !c->skip_switch && resolve(&desk,c->parent)!=user) {
+        c->attention=true;
+        XConfigureWindow(display,w,CWSibling|CWStackMode,
+                         &(XWindowChanges){.sibling=user->key.xid,.stack_mode=Below});
+        stack_frame(c);
+    }
     publish_state(c);
     if (!c->iconic && !existing) XMapWindow(display,w);
     if (role == DOCK) update_workarea();
     if (role == BACKGROUND) XLowerWindow(display,w);
-    if (existing || c->iconic) grab_click(c,true);
+    if (existing || c->iconic || quiet) grab_click(c,true);
     else if (role == APP) focus(c,CurrentTime);
+    if (cycle.active) paint_switcher();
     publish_clients();
     stack_dirty = true;
 }
@@ -568,19 +613,28 @@ static void request(XClientMessageEvent *m) {
         show_desktop(data[0]!=0);
         return;
     }
+    if (m->message_type == A(WM_PROTOCOLS)) {
+        /* The answer to a ping comes back to the root window. */
+        if (m->window==root && data[0]==(long)A(_NET_WM_PING) && find(&desk,data[2]) &&
+                (uint32_t)cardinal(data[2],A(_XDESX_CLOSE_PENDING),0)==(uint32_t)data[1])
+            XDeleteProperty(display,data[2],A(_XDESX_CLOSE_PENDING));
+        return;
+    }
     Client *c = find(&desk,m->window);
     if (!c || c->role != APP) return;
     if (m->message_type == A(_NET_ACTIVE_WINDOW)) {
         focus(c,CurrentTime);
     } else if (m->message_type == A(_XDESX_TILE_WINDOW)) {
-        if (data[0]<0 || data[0]>2 || c->dialog || (c->layout & FULL)) return;
+        static const unsigned tiles[]={0,TILE_LEFT,TILE_RIGHT,TILE_LEFT|TILE_TOP,TILE_RIGHT|TILE_TOP,
+                                       TILE_LEFT|TILE_BOTTOM,TILE_RIGHT|TILE_BOTTOM};
+        if (data[0]<0 || data[0]>6 || c->dialog || (c->layout & FULL)) return;
         focus(c,CurrentTime);
         if (desk.active==c)
-            set_layout(c,data[0]==1 ? TILE_LEFT : data[0]==2 ? TILE_RIGHT : 0);
+            set_layout(c,tiles[data[0]]);
     } else if (m->message_type == A(WM_CHANGE_STATE) && data[0] == IconicState) {
         iconify(c);
     } else if (m->message_type == A(_NET_CLOSE_WINDOW)) {
-        if (c->can_delete) protocol(m->window,A(WM_DELETE_WINDOW),data[0]);
+        ask_close(c,data[0]);
     } else if (m->message_type == A(_NET_WM_STATE)) {
         unsigned mask = layout_flag(data[1]) | layout_flag(data[2]);
         if (data[0]<0 || data[0]>2) return;
@@ -591,12 +645,15 @@ static void request(XClientMessageEvent *m) {
             c->above=data[0]==2 ? !c->above : data[0]==1;
             stack_dirty=true;
         }
+        bool attention=data[1]==(long)A(_NET_WM_STATE_DEMANDS_ATTENTION) ||
+                       data[2]==(long)A(_NET_WM_STATE_DEMANDS_ATTENTION);
+        if (attention) c->attention=c!=desk.active && (data[0]==2 ? !c->attention : data[0]==1);
         if (modal) c->modal=data[0]==2 ? !c->modal : data[0]==1;
         if (skip) c->skip_switch=data[0]==2 ? !c->skip_switch : data[0]==1;
         unsigned before=c->layout;
         change_layout(c,data[0],mask);
         if (before!=c->layout) layout_changed(c,before);
-        else if (modal || skip || above) publish_state(c);
+        else if (modal || skip || above || attention) publish_state(c);
         if (modal && c->modal && resolve(&desk,c->parent)==desk.active && !c->iconic) focus(c,CurrentTime);
     } else if (m->message_type == A(_NET_WM_MOVERESIZE)) {
         begin_drag(c,data[2],(int)data[0],(int)data[1],(unsigned)data[3]);
@@ -631,6 +688,7 @@ static void dispatch(XEvent *e) {
     case ConfigureNotify:
         if (e->xconfigure.window == root && !e->xconfigure.send_event) {
             end_drag();
+            end_cycle(true);
             desk.screen = (Rect){0,0,e->xconfigure.width,e->xconfigure.height};
             update_workarea();
         }
@@ -664,7 +722,7 @@ static void dispatch(XEvent *e) {
         if (c && drag.direction < KEY_SIZE) {
             /* Coalesce only adjacent motion. Never consume a release, a
              * keyboard adjustment or a client request out of order. */
-            while (resizing() && XEventsQueued(display,QueuedAlready)) {
+            while (XEventsQueued(display,QueuedAlready)) {
                 XEvent next;
                 XPeekEvent(display,&next);
                 if (next.type!=MotionNotify || next.xmotion.window!=e->xmotion.window) break;
@@ -684,7 +742,7 @@ static void dispatch(XEvent *e) {
             else end_drag();
             break;
         }
-        if (e->xbutton.send_event || press_frame(&e->xbutton)) break;
+        if (e->xbutton.send_event || press_alt(&e->xbutton) || press_switcher(&e->xbutton) || press_frame(&e->xbutton)) break;
         if (e->xbutton.window == root) {
             /* The wallpaper is the root pixmap. Give panel popups the same
              * FocusOut as an app click, but ignore presses from children. */

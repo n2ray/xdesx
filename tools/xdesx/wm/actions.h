@@ -21,9 +21,21 @@ static void set_layout(Client *c, unsigned target) {
     layout_changed(c,before);
 }
 
+/* An application that still runs its event loop answers the ping, even while
+ * it asks whether to save. The panel watches the mark and offers to end one
+ * that stays silent. */
+static void ask_close(Client *c, Time time) {
+    Window w=c->key.xid;
+    if (!c->can_delete) return;
+    protocol(w,A(WM_DELETE_WINDOW),time);
+    if (!c->can_ping || cardinal(w,A(_XDESX_CLOSE_PENDING),0)) return;
+    Time stamp=server_time();
+    number(w,A(_XDESX_CLOSE_PENDING),stamp);
+    protocol(w,A(_NET_WM_PING),stamp);
+}
+
 static void act(Client *c, int action, Time time) {
-    if (action==CLOSE_BUTTON && c->can_delete)
-        protocol(c->key.xid,A(WM_DELETE_WINDOW),time);
+    if (action==CLOSE_BUTTON) ask_close(c,time);
     if (action==MIN_BUTTON) iconify(c);
     if (action==MAX_BUTTON) set_layout(c,c->layout ? 0 : MAX_H|MAX_V);
     if (action==FULL_BUTTON) {
@@ -37,11 +49,15 @@ static void release_drag(XButtonEvent *e) {
     bool snap=c && drag.direction==MOVE && drag.moved && !c->dialog;
     if (c && drag.direction<MOVE) drag_pointer(c,e->x_root,e->y_root,true);
     commit_drag();
-    if (!snap) return;
-    int edge=(panel_scale*6+50)/100;
-    if (e->x_root<=desk.work.x+edge) set_layout(c,TILE_LEFT);
-    else if (e->x_root>=desk.work.x+desk.work.w-edge-1) set_layout(c,TILE_RIGHT);
-    else if (e->y_root<=desk.work.y+edge) set_layout(c,MAX_H|MAX_V);
+    unsigned target=snap ? snap_target(e->x_root,e->y_root) : 0;
+    if (target) set_layout(c,target);
+}
+
+/* The panel owns menus and the launcher. A request without one does nothing. */
+enum { ASK_MENU=1, ASK_LAUNCHER };
+static void ask_panel(int what, Window w, int x, int y) {
+    const unsigned long request[]={what,w,x<0 ? 0 : x,y<0 ? 0 : y};
+    put(root,A(_XDESX_PANEL_REQUEST),XA_CARDINAL,request,4);
 }
 
 static struct { WindowKey key; int action; } control;
@@ -53,6 +69,14 @@ static int control_at(Client *c, XButtonEvent *e) {
 }
 
 static void release_control(XButtonEvent *e) {
+    if (e->button==Button3) {
+        /* Not on the press: the panel could not grab the pointer for its menu. */
+        int part;
+        Client *owner=frame_owner(e->window,&part);
+        if (owner && !part && owner==desk.active && e->x>=0 && e->x<owner->frame_width && e->y>=0 && e->y<owner->title)
+            ask_panel(ASK_MENU,owner->key.xid,e->x_root,e->y_root);
+        return;
+    }
     Client *c=resolve(&desk,control.key);
     control.key=(WindowKey){0};
     if (c && c==desk.active && e->button==Button1 && c->frame_mapped &&
@@ -118,6 +142,33 @@ static bool press_frame(XButtonEvent *e) {
 }
 
 static unsigned alt_mask, super_mask;
+
+/* Alt with the left button moves a window from anywhere, with the right one
+ * it resizes the nearest corner. Everything else gets its click back. Android
+ * and Mac proxies keep theirs, the application behind may use it. */
+static bool press_alt(XButtonEvent *e) {
+    if (e->window!=root || !(e->state & alt_mask)) return false;
+    if (!e->subwindow) {
+        XAllowEvents(display,ReplayPointer,e->time);
+        return false;
+    }
+    Client *c=find(&desk,e->subwindow);
+    if (!c) c=frame_owner(e->subwindow,NULL);
+    if (!focusable(c) || c->native_full || (c->layout & FULL) || stack_rank(c,NULL)==RANK_DOCK_CHILD) {
+        XAllowEvents(display,ReplayPointer,e->time);
+        return true;
+    }
+    XAllowEvents(display,AsyncPointer,e->time);
+    end_cycle(true);
+    focus(c,e->time);
+    if (c!=desk.active) return true;
+    Rect r=geometry(&desk,c);
+    bool right=e->x_root>=r.x+r.w/2, bottom=e->y_root>=r.y+r.h/2;
+    begin_drag(c,e->button==Button1 ? MOVE : bottom ? (right ? 4 : 6) : (right ? 2 : 0),
+               e->x_root,e->y_root,e->button);
+    return true;
+}
+
 static unsigned modifier_for(XModifierKeymap *map, KeySym sym, unsigned fallback) {
     KeyCode key=XKeysymToKeycode(display,sym);
     if (map && key) for (int i=0;i<8*map->max_keypermod;i++)
@@ -135,7 +186,8 @@ static void grab_shortcuts(void) {
     const struct { KeySym sym; unsigned mask; } keys[]={
         {XK_Tab,alt_mask},{XK_Tab,alt_mask|ShiftMask},{XK_F4,alt_mask},
         {XK_Left,super_mask},{XK_Right,super_mask},{XK_Up,super_mask},{XK_Down,super_mask},
-        {XK_d,super_mask},{XK_F11,super_mask},{XK_F11,alt_mask},{XK_F7,alt_mask},{XK_F8,alt_mask}
+        {XK_d,super_mask},{XK_F11,super_mask},{XK_F11,alt_mask},{XK_F7,alt_mask},{XK_F8,alt_mask},
+        {XK_space,alt_mask},{XK_F1,alt_mask}
     };
     for (size_t i=0;i<sizeof(keys)/sizeof(*keys);i++) {
         KeyCode code=XKeysymToKeycode(display,keys[i].sym);
@@ -143,47 +195,10 @@ static void grab_shortcuts(void) {
         for (int j=0;j<4;j++) XGrabKey(display,code,keys[i].mask |
                 (j&1 ? LockMask : 0) | (j&2 ? num : 0),root,False,GrabModeAsync,GrabModeAsync);
     }
-}
-
-static struct { bool active, restore_icon; WindowKey start, current; } cycle;
-
-static void end_cycle(bool cancel) {
-    if (!cycle.active) return;
-    cycle.active=false;
-    XUngrabKeyboard(display,CurrentTime);
-    if (cancel) {
-        Client *c=resolve(&desk,cycle.current);
-        if (cycle.restore_icon && c) iconify(c);
-        Client *original=resolve(&desk,cycle.start);
-        if (original) focus(original,CurrentTime);
-    }
-}
-
-static bool alt_down(void) {
-    char keys[32];
-    XQueryKeymap(display,keys);
-    KeyCode left=XKeysymToKeycode(display,XK_Alt_L), right=XKeysymToKeycode(display,XK_Alt_R);
-    return (keys[left/8]&(1<<(left%8))) || (keys[right/8]&(1<<(right%8)));
-}
-
-static void switch_window(bool reverse) {
-    Client *next=cycle_client(&desk,desk.active,reverse);
-    if (!next) return;
-    if (!cycle.active) {
-        if (XGrabKeyboard(display,root,False,GrabModeAsync,GrabModeAsync,CurrentTime)!=GrabSuccess)
-            return;
-        cycle.active=true;
-        cycle.start=desk.active ? desk.active->key : (WindowKey){0};
-        cycle.restore_icon=false;
-    } else if (cycle.restore_icon) {
-        Client *last=resolve(&desk,cycle.current);
-        if (last) iconify(last);
-    }
-    cycle.restore_icon=next->iconic;
-    cycle.current=next->key;
-    focus(next,CurrentTime);
-    /* A quick release may have reached the server before our active grab. */
-    if (!alt_down()) end_cycle(false);
+    XUngrabButton(display,AnyButton,AnyModifier,root);
+    for (int j=0;j<8;j++) XGrabButton(display,j&4 ? Button3 : Button1,alt_mask |
+            (j&1 ? LockMask : 0) | (j&2 ? num : 0),root,False,ButtonPressMask|ButtonReleaseMask,
+            GrabModeSync,GrabModeAsync,None,None);
 }
 
 static void shortcut(XKeyEvent *key) {
@@ -205,6 +220,16 @@ static void shortcut(XKeyEvent *key) {
         return;
     }
     Client *c=desk.active;
+    if ((key->state & alt_mask) && (sym==XK_F1 || sym==XK_space)) {
+        /* Let go of the key first, the panel grabs the keyboard for a menu. */
+        XUngrabKeyboard(display,key->time);
+        if (sym==XK_F1) ask_panel(ASK_LAUNCHER,None,0,0);
+        else if (c && switchable(&desk,c)) {
+            Rect r=geometry(&desk,c);
+            ask_panel(ASK_MENU,c->key.xid,r.x+c->shadow.left,r.y+c->shadow.top);
+        }
+        return;
+    }
     if (!c) return;
     if (key->state & alt_mask) {
         if (sym==XK_F4) act(c,CLOSE_BUTTON,key->time);
@@ -213,12 +238,11 @@ static void shortcut(XKeyEvent *key) {
             begin_drag(c,sym==XK_F7 ? KEY_MOVE : KEY_SIZE,0,0,0);
     } else if (key->state & super_mask) {
         if (sym==XK_F11) act(c,FULL_BUTTON,key->time);
-        else if (sym==XK_Down && c->layout) set_layout(c,0);
+        else if (sym==XK_Down && c->layout && (c->dialog || !(c->layout & TILED) || (c->layout & FULL)))
+            set_layout(c,0);
         else if (!(c->layout & FULL) && !c->dialog) {
-            if (sym==XK_Left) set_layout(c,TILE_LEFT);
-            if (sym==XK_Right) set_layout(c,TILE_RIGHT);
-            if (sym==XK_Up) set_layout(c,MAX_H|MAX_V);
-            if (sym==XK_Down) iconify(c);
+            if (sym==XK_Down && !c->layout) iconify(c);
+            else set_layout(c,tile_step(c->layout,sym==XK_Left ? -1 : sym==XK_Right,sym==XK_Up ? -1 : 1));
         }
     }
 }

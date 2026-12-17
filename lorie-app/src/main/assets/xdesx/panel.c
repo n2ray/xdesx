@@ -56,6 +56,8 @@ typedef struct {
     guint anchor_idle, click_watch;
     Display *click_display;
     int xi_opcode;
+    GtkWidget *starting; // names the application being opened, hidden otherwise
+    guint starting_timer;
     guint tasks_idle, relayout_timer;
     gboolean tasks_rebuild;
     GtkWidget *bar;      // the panel's own box: its next allocation is where the popups re-anchor
@@ -632,6 +634,7 @@ static void destroy(GtkWidget *dock,Panel *p) {
     gdk_window_remove_filter(NULL,anchor_event,p);
     if (p->anchor_idle) g_source_remove(p->anchor_idle);
     if (p->tasks_idle) g_source_remove(p->tasks_idle);
+    cancel_timer(&p->starting_timer);
     for (GList *l=wnck_screen_get_windows(p->screen);l;l=l->next)
         g_signal_handlers_disconnect_by_data(l->data,p);
     if(p->mac_manager)gtk_widget_destroy(p->mac_manager);
@@ -670,7 +673,13 @@ static void construct(GtkWidget *dock) {
     p->tasks=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,3);
     p->task_scroll=gtk_scrolled_window_new(NULL,NULL);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(p->task_scroll),GTK_POLICY_EXTERNAL,GTK_POLICY_NEVER);
-    gtk_container_add(GTK_CONTAINER(p->task_scroll),p->tasks);
+    p->starting=gtk_label_new(NULL);
+    gtk_label_set_max_width_chars(GTK_LABEL(p->starting),24);
+    gtk_label_set_ellipsize(GTK_LABEL(p->starting),PANGO_ELLIPSIZE_END);
+    GtkWidget *row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+    gtk_box_pack_start(GTK_BOX(row),p->tasks,FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(row),p->starting,FALSE,FALSE,0);
+    gtk_container_add(GTK_CONTAINER(p->task_scroll),row);
     gtk_box_pack_start(GTK_BOX(bar),p->task_scroll,TRUE,TRUE,0);
     g_signal_connect(p->task_scroll,"scroll-event",G_CALLBACK(scroll_tasks),NULL);
     GtkWidget *bell=p->bell=gtk_button_new();p->bell_art=gtk_drawing_area_new();
@@ -702,9 +711,10 @@ static void construct(GtkWidget *dock) {
     watch_anchor_clicks(p);
     gdk_window_add_filter(NULL,anchor_event,p);
     queue_anchor(p);
-    if(g_getenv("XDESX_WM_MODE"))wm_guard();
+    if(g_getenv("XDESX_WM_MODE")){wm_guard();close_guard();gdk_window_add_filter(NULL,panel_request,main);}
     g_signal_connect(p->screen,"active-window-changed",G_CALLBACK(active_task_changed),p);
     g_signal_connect(p->screen,"window-opened",G_CALLBACK(watch_task),p);
+    g_signal_connect(p->screen,"window-opened",G_CALLBACK(task_opened),p);
     g_signal_connect(p->screen,"window-closed",G_CALLBACK(task_list_changed),p);
     g_signal_connect(main,"clicked",G_CALLBACK(main_menu),p);
     for (GList *l=wnck_screen_get_windows(p->screen);l;l=l->next) watch_task(p->screen,l->data,p);
@@ -725,6 +735,7 @@ static void construct(GtkWidget *dock) {
     g_signal_connect(gdk_screen_get_default(),"monitors-changed",G_CALLBACK(panel_screen_size),p);
     gtk_widget_show_all(bar);
     gtk_widget_set_no_show_all(p->task_scroll,TRUE);
+    gtk_widget_hide(p->starting);
     gtk_widget_set_no_show_all(p->separator,TRUE);
     schedule_tasks(p);
     g_signal_connect(dock,"destroy",G_CALLBACK(destroy),p);

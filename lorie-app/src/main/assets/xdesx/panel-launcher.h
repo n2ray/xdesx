@@ -330,11 +330,21 @@ static void launcher_free(gpointer data) {
     g_key_file_unref(l->favorites);
     g_free(l);
 }
+static void task_starting(Panel *p,const char *name);
 static void open_tile(GtkButton *button,Launcher *l) {
     const char *id=g_object_get_data(G_OBJECT(button),"app-id");
     if(!strcmp(id,"mac-manager"))mac_manager_open(l->panel,FALSE);
-    else if(g_str_has_prefix(id,"linux-")) action(id);
-    else launch(NULL,(gpointer)id);
+    else {
+        guint32 clicked=gtk_get_current_event_time();
+        if(g_str_has_prefix(id,"linux-") && clicked){
+            /* The window manager compares this with later input elsewhere. */
+            g_autofree gchar *op=g_strdup_printf("linux-at-%u-%s",clicked,id+6);
+            action(op);
+        }else if(g_str_has_prefix(id,"linux-")) action(id);
+        else launch(NULL,(gpointer)id);
+        g_autofree gchar *name=gtk_widget_get_tooltip_text(GTK_WIDGET(button));
+        task_starting(l->panel,name);
+    }
     gtk_widget_hide(l->popup);
 }
 static void app_tile(Launcher *l,const char *name,const char *id,const char *icon,int category,const char *identity,int position) {

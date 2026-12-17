@@ -7,19 +7,24 @@ static struct {
     Rect start, original, preferred, pending;
     OutlineEdge edges[4];
     int line;
-    unsigned layout;
+    unsigned layout, snap;               /* before the drag, under the pointer */
     bool moved;
     int direction, x, y, last_x, last_y;
     unsigned button;
     XSizeHints hints;
 } drag;
 
+static void hide_outline(void) {
+    for (int i=0;i<4;i++)
+        if (drag.edges[i].window) XDestroyWindow(display,drag.edges[i].window);
+    memset(drag.edges,0,sizeof(drag.edges));
+}
+
 /* Focus, layout and output changes can interrupt a resize. Only an explicit
  * acceptance should commit the outline to the application. */
 static void end_drag(void) {
     if (!drag.target.xid) return;
-    for (int i=0;i<4;i++)
-        if (drag.edges[i].window) XDestroyWindow(display,drag.edges[i].window);
+    hide_outline();
     XUngrabPointer(display,CurrentTime);
     XUngrabKeyboard(display,CurrentTime);
     memset(&drag,0,sizeof(drag));
@@ -90,6 +95,14 @@ static void begin_drag(Client *c, long direction, int x, int y, unsigned button)
     drag.hints=size_hints(c->key.xid);
 }
 
+/* Pull an edge that comes near the work area's edge onto it. */
+static int magnet(int at, int size, int from, int to) {
+    int reach=(8*panel_scale+50)/100;
+    if (abs(at-from)<=reach) return from;
+    if (abs(at+size-to)<=reach) return to-size;
+    return at;
+}
+
 static void drag_by(Client *c, Rect r, int dx, int dy, bool final) {
     int dir = drag.direction;
     if (!drag.moved && !dx && !dy) return;
@@ -107,6 +120,14 @@ static void drag_by(Client *c, Rect r, int dx, int dy, bool final) {
         c->preferred=(Rect){0};
         r.x += dx;
         r.y += dy;
+        if (dir == MOVE) {
+            /* Align what is visible: the title, but not an application's shadow. */
+            Insets s=c->shadow;
+            Rect work=desk.work;
+            int title=title_height(&desk,c);
+            r.x=magnet(r.x+s.left,r.w-s.left-s.right,work.x,work.x+work.w)-s.left;
+            r.y=magnet(r.y-title+s.top,r.h+title-s.top-s.bottom,work.y,work.y+work.h)+title-s.top;
+        }
     } else {
         /* EWMH directions go clockwise from the top left. */
         bool left = dir == 0 || dir >= 6;
@@ -131,6 +152,29 @@ static void drag_by(Client *c, Rect r, int dx, int dy, bool final) {
     place(c);
 }
 
+/* Where a window dropped here goes: a half, a quarter near the corners, or
+ * the whole work area along the top. */
+static unsigned snap_target(int x, int y) {
+    Rect w=desk.work;
+    int edge=(panel_scale*6+50)/100, corner=w.h/4;
+    unsigned side=x<=w.x+edge ? TILE_LEFT : x>=w.x+w.w-edge-1 ? TILE_RIGHT : 0;
+    if (!side) return y<=w.y+edge ? MAX_H|MAX_V : 0;
+    return side | (y<w.y+corner ? TILE_TOP : y>=w.y+w.h-corner ? TILE_BOTTOM : 0);
+}
+
+static void preview_snap(Client *c, int x, int y) {
+    unsigned target=drag.moved && !c->dialog ? snap_target(x,y) : 0;
+    if (target==drag.snap) return;
+    drag.snap=target;
+    if (!target) {
+        hide_outline();
+        return;
+    }
+    Client shown=*c;
+    shown.layout=target;
+    outline(drag.edges,&shown,geometry(&desk,&shown),drag.line);
+}
+
 static void drag_pointer(Client *c, int x, int y, bool final) {
     /* A release can carry a newer position, or it can follow a keyboard
      * adjustment with the pointer still in the same place. */
@@ -138,6 +182,7 @@ static void drag_pointer(Client *c, int x, int y, bool final) {
     drag.last_x=x;
     drag.last_y=y;
     drag_by(c,drag.start,x-drag.x,y-drag.y,final);
+    if (drag.direction==MOVE) preview_snap(c,x,y);
 }
 
 static void drag_key(XKeyEvent *key) {
