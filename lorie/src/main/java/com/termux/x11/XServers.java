@@ -5,6 +5,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.Process;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -32,6 +33,8 @@ public final class XServers {
     private static final int MAX = 8;
     public static final int UNKNOWN_UID = -1;
     private static final Map<IBinder, Integer> known = new LinkedHashMap<>();
+    private static WeakReference<IBinder> builtinPeer = new WeakReference<>(null);
+    private static int builtinPid;
     private static IBinder preferred;
     private static IBinder shown;
     public static volatile Listener listener;
@@ -64,8 +67,18 @@ public final class XServers {
     }
 
     /** The socket of a connection said who made it (MainActivity.madeByXServer). */
-    static synchronized void setUid(IBinder b, int uid) {
+    static synchronized void setPeer(IBinder b, int uid, int pid) {
         if (known.containsKey(b) || known.size() < MAX) known.put(b, uid);
+        if (uid == Process.myUid()) {
+            builtinPeer = new WeakReference<>(b);
+            builtinPid = pid;
+        }
+    }
+
+    /** Match the shell's X child against SO_PEERCRED, even when another server shares its UID. */
+    public static synchronized IBinder builtin(int pid) {
+        IBinder b = builtinPeer.get();
+        return pid > 0 && pid == builtinPid && isBuiltin(b) && b.isBinderAlive() ? b : null;
     }
 
     public static synchronized int uid(IBinder b) {

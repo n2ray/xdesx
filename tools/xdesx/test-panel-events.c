@@ -25,6 +25,34 @@ static void iterate(guint ms) {
     } while(g_get_monotonic_time()<end);
 }
 
+static void check_menu_corners(void) {
+    Panel p={.css=gtk_css_provider_new()};
+    GdkScreen *screen=gdk_screen_get_default();
+    gtk_style_context_add_provider_for_screen(screen,GTK_STYLE_PROVIDER(p.css),GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    for(int dark=1;dark>=0;dark--) for(int scale=100;scale<=150;scale+=50) {
+        p.dark=dark; p.scale=scale;
+        style_desktop(&p);
+        GtkWidget *menu=g_object_ref_sink(gtk_menu_new());
+        GtkStyleContext *style=gtk_widget_get_style_context(menu);
+        /* Any transparent corner exposes the black backing window without a compositor. */
+        cairo_surface_t *surface=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,96,64);
+        cairo_t *cr=cairo_create(surface);
+        gtk_render_background(style,cr,0,0,96,64);
+        gtk_render_frame(style,cr,0,0,96,64);
+        cairo_surface_flush(surface);
+        for(int y=0;y<64;y+=63) {
+            guint32 *row=(guint32*)(cairo_image_surface_get_data(surface)+y*cairo_image_surface_get_stride(surface));
+            for(int x=0;x<96;x+=95) g_assert_cmpuint(row[x]>>24,==,255);
+        }
+        cairo_destroy(cr);
+        cairo_surface_destroy(surface);
+        gtk_widget_destroy(menu);
+        g_object_unref(menu);
+    }
+    gtk_style_context_remove_provider_for_screen(screen,GTK_STYLE_PROVIDER(p.css));
+    g_object_unref(p.css);
+}
+
 static GtkWidget *trial_page(gboolean layers,GtkComboBox **choice) {
     GtkWidget *page=gtk_window_new(GTK_WINDOW_TOPLEVEL);
     GtkWidget *card=gtk_box_new(GTK_ORIENTATION_VERTICAL,8);
@@ -46,6 +74,20 @@ static void check_wm_trial(void) {
     g_assert_cmpint(mkdir("run",0700),==,0);
     g_assert_cmpint(mkdir("config",0700),==,0);
     page=trial_page(FALSE,&toggle);
+    GtkWidget *box=gtk_bin_get_child(GTK_BIN(page));
+    GList *children=gtk_container_get_children(GTK_CONTAINER(box));
+    GtkToggleButton *gpu=NULL;
+    for(GList *it=children;it;it=it->next)
+        if(GTK_IS_CHECK_BUTTON(it->data))gpu=GTK_TOGGLE_BUTTON(it->data);
+    g_list_free(children);
+    g_assert_nonnull(gpu);
+    gtk_toggle_button_set_active(gpu,TRUE);
+    g_assert_cmpint(gpu_pending(),==,1);
+    g_assert_false(gtk_widget_get_sensitive(GTK_WIDGET(toggle)));
+    gtk_toggle_button_set_active(gpu,FALSE);
+    g_assert_true(gtk_widget_get_sensitive(GTK_WIDGET(toggle)));
+    g_assert_cmpint(gpu_pending(),==,0);
+    g_assert_cmpint(wm_request(),==,WM_AUTO);
     gtk_combo_box_set_active(toggle,WM_ONCE);
     g_assert_cmpint(wm_request(),==,WM_ONCE);
     gtk_widget_destroy(page);
@@ -276,6 +318,7 @@ int main(int argc,char **argv) {
     gtk_init(&argc,&argv);
     Display *d=GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
     Panel p={.scale=125,.screen=wnck_screen_get_default()};
+    check_menu_corners();
     check_wm_trial();
     check_notifications(&p,listener);
     check_anchor(&p,d);

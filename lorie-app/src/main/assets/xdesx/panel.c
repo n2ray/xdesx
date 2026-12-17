@@ -578,6 +578,7 @@ static void refresh(Panel *p) {
 static void state_changed(GFileMonitor *m,GFile *file,GFile *other,GFileMonitorEvent e,Panel *p) {
     char *name=g_file_get_basename(file);
     char *target=other?g_file_get_basename(other):NULL;
+    if (!g_strcmp0(name,"trim-icons") || !g_strcmp0(target,"trim-icons")) trim_launcher_icons(p);
     if (g_strcmp0(name,"panel-state")==0 || g_strcmp0(target,"panel-state")==0) refresh(p);
     if (!g_strcmp0(name,"wallpaper-update") || !g_strcmp0(target,"wallpaper-update")) queue_wallpaper(p,TRUE);
     if (!g_strcmp0(name,"notify-state") || !g_strcmp0(target,"notify-state")) {

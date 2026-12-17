@@ -206,6 +206,13 @@ static void release_at(Window w, int x, int y) {
     settle(w);
 }
 
+static void click_at(Window barrier, int x, int y, unsigned button) {
+    CHECK(XTestFakeMotionEvent(d, DefaultScreen(d), x, y, 0));
+    CHECK(XTestFakeButtonEvent(d, button, True, 0));
+    CHECK(XTestFakeButtonEvent(d, button, False, 0));
+    settle(barrier);
+}
+
 static void input(Window first, Window second) {
     int event, error, major, minor;
     CHECK(XTestQueryExtension(d, &event, &error, &major, &minor));
@@ -558,12 +565,40 @@ int main(int argc, char **argv) {
     CHECK(focused(first));
     Window utility=create("panel utility");
     XSetTransientForHint(d,utility,panel);
+    Atom skip=atom("_NET_WM_STATE_SKIP_TASKBAR");
+    XChangeProperty(d,utility,atom("_NET_WM_STATE"),XA_ATOM,32,PropModeReplace,
+                    (unsigned char *)&skip,1);
+    XSelectInput(d,utility,FocusChangeMask);
     XMapWindow(d,utility);
     AWAIT(focused(utility) && stacked_above(utility,panel));
     XRaiseWindow(d,second);
     settle(second);
     CHECK(stacked_above(utility,panel) && stacked_above(panel,second));
+    /* A click propagated from a child (including the launcher toggle) is
+     * not a desktop click. The popup dismisses itself on FocusOut. */
+    click_at(utility,16,16,Button1);
+    click_at(utility,width-10,height-10,Button3);
+    CHECK(focused(utility));
+    click_at(utility,width-10,height-10,Button1);
+    XEvent blur;
+    AWAIT(XCheckTypedWindowEvent(d,utility,FocusOut,&blur));
+    CHECK(focused(first));
+    click_at(first,width-10,height-10,Button1);
+    CHECK(focused(first));
+    /* With no other visible client, a click must still deliver FocusOut,
+     * without restoring either minimized application. */
+    request(utility,"_NET_ACTIVE_WINDOW",2,CurrentTime,0);
+    AWAIT(focused(utility));
+    CHECK(XIconifyWindow(d,first,DefaultScreen(d)));
+    CHECK(XIconifyWindow(d,second,DefaultScreen(d)));
+    AWAIT(!mapped(first) && !mapped(second) && focused(utility));
+    click_at(utility,width-10,height-10,Button1);
+    AWAIT(XCheckTypedWindowEvent(d,utility,FocusOut,&blur));
+    CHECK(active() == None && input_focus() == PointerRoot && !mapped(first) && !mapped(second));
     XDestroyWindow(d,utility);
+    puts("PASS desktop click blurs panel popup with and without visible applications");
+    request(second,"_NET_ACTIVE_WINDOW",2,CurrentTime,0);
+    AWAIT(focused(second));
     request(first,"_NET_ACTIVE_WINDOW",2,CurrentTime,0);
     AWAIT(focused(first) && stacked_above(panel,first));
     decorations(first,width,height);

@@ -56,7 +56,8 @@ struct Layers {
 #ifdef LIVE_OUTPUT
     Atom status, proxy_key, frame_for;
     LiveOutput *live;
-    bool changed, requested, layout_changed, partial;
+    bool changed, requested, layout_changed, partial, gpu;
+    uint32_t wallpaper_id;
     uint64_t blocked_bytes;
     unsigned retries;
     int64_t retry_at;
@@ -351,6 +352,15 @@ static void wallpaper(Layers *s) {
         }
     }
     if (data) XFree(data);
+#ifdef LIVE_OUTPUT
+    if (s->gpu) {
+        if (!s->background) {
+            XRenderColor black={0,0,0,0xffff};
+            s->background=XRenderCreateSolidFill(s->d,&black);
+        }
+        if (!(s->wallpaper_id=++s->serial)) s->wallpaper_id=++s->serial;
+    }
+#endif
     invalidate(s,0,0,s->width,s->height);
 }
 
@@ -362,6 +372,9 @@ static void resize(Layers *s, int w, int h) {
     XFreePixmap(s->d,canvas); /* the Picture retains it */
     s->width = w;
     s->height = h;
+#ifdef LIVE_OUTPUT
+    if (s->gpu && !(s->wallpaper_id=++s->serial)) s->wallpaper_id=++s->serial;
+#endif
     invalidate(s,0,0,w,h);
 }
 
@@ -488,6 +501,15 @@ static Layer *paired_title(const Layers *s, Layer *p) {
 static int stack_sources(Layers *s, LiveSource *items, uint64_t *bytes) {
     int n = 0;
     *bytes = 0;
+    if (s->gpu) {
+        /* Reserve both the backdrop and the two final output slots. A stable
+         * generation keeps the wallpaper out of the steady-state copy path. */
+        *bytes=(uint64_t)s->width*s->height*4*LIVE_SLOTS*2;
+        if (!s->background || !s->wallpaper_id || *bytes>LIVE_BYTES) return -1;
+        if (items) items[0]=(LiveSource){.id=s->wallpaper_id,.version=1,
+            .picture=s->background,.width=s->width,.height=s->height};
+        ++n;
+    }
     for (Layer *p=s->bottom; p; p=p->next) {
         if (!visible(s,p)) {
             if (items) live_reset_damage(s->d,&p->history);
@@ -804,6 +826,8 @@ Layers *layers_start(Display *display, Window owner) {
     s->selection = selection;
     s->frame_style = XInternAtom(display,"_XDESX_FRAME_STYLE",False);
 #ifdef LIVE_OUTPUT
+    const char *gpu=getenv("XDESX_WM_GPU");
+    s->gpu=gpu && !strcmp(gpu,"1");
     const char *compact=getenv("XDESX_WM_COMPACT");
     if (compact && !strcmp(compact,"1")) s->frame_for=XInternAtom(display,"_XDESX_FRAME_FOR",False);
     const char *damage_mode=getenv("XDESX_WM_DAMAGE");

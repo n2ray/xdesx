@@ -25,11 +25,15 @@ public final class DesktopWindowModeCheck {
             expect(!DesktopWindowMode.automatic(dir.toFile(),null));
             expect(!DesktopWindowMode.automatic(dir.toFile(),DesktopWindowMode.profile("phone",36,"w:local:42",2560,1600,75)));
             java.util.Map<String,String> env=new java.util.HashMap<>();
+            expect(DesktopExperiment.request(dir.toFile(),"layers,gpu"));
+            expect(DesktopExperiment.begin(dir.toFile(),env).gpu && DesktopExperiment.gpu());
+            expect(env.get("XDESX_WM_GPU").equals("1") && !Files.exists(trial));
+            expect(!DesktopExperiment.begin(dir.toFile(),env).gpu && env.get("XDESX_WM_GPU").equals("0"));
             expect(DesktopExperiment.request(dir.toFile(),"wm"));
             expect(DesktopExperiment.begin(dir.toFile(),env).mode.equals("wm"));
             expect(DesktopExperiment.request(dir.toFile(),"render"));
             expect(DesktopExperiment.begin(dir.toFile(),env).mode.equals("render"));
-            for (String invalid:new String[]{"render,motion","wm,compact","compat,motion","wm,direct","layers,other"}) {
+            for (String invalid:new String[]{"render,motion","wm,compact","compat,motion","wm,direct","layers,other","render,gpu","layers,gpu,direct","layers,gpu,motion","layers,compact,gpu"}) {
                 try { DesktopExperiment.request(dir.toFile(),invalid); throw new AssertionError(invalid); }
                 catch (IllegalArgumentException expected) { expect(!Files.exists(trial)); }
             }
@@ -69,12 +73,14 @@ public final class DesktopWindowModeCheck {
             expect(!DesktopWindowMode.clearLayers(dir.toFile()));
             expect(Files.readString(always).equals("unknown"));
             Files.writeString(always,"layers\n");
+            expect(DesktopExperiment.request(dir.toFile(),"layers,gpu"));
             Files.createSymbolicLink(once,always);
             expect(!DesktopWindowMode.wantsLayers(dir.toFile()));
             Files.delete(once);
             expect(DesktopWindowMode.clearLayers(dir.toFile()));
             expect(!DesktopWindowMode.wantsLayers(dir.toFile()));
             expect(!DesktopWindowMode.automatic(dir.toFile(),profile) && Files.exists(block));
+            expect(!Files.exists(trial));
         } finally {
             Files.deleteIfExists(verified);
             Files.deleteIfExists(trial);

@@ -9,6 +9,8 @@
 #include <android/log.h>
 #include <android/native_window_jni.h>
 #include <android/surface_control.h>
+#include "live-gpu.h"
+#define LIVE_GPU 1
 #endif
 #include <stdio.h>
 #include <sys/socket.h>
@@ -18,6 +20,9 @@
 
 typedef struct {
     LiveItem item;
+#ifdef LIVE_GPU
+    LiveTexture textures[LIVE_SLOTS];
+#endif
     ASurfaceControl *layer;
     AHardwareBuffer *buffers[LIVE_SLOTS];
     uint64_t bytes;
@@ -36,6 +41,11 @@ typedef struct {
 
 typedef struct {
     Child pool[CAPACITY];
+    bool unified;
+#ifdef LIVE_GPU
+    LiveGpu gpu;
+    Child output;
+#endif
     int surface_w, surface_h;
     int left, top, width, height;
     uint32_t desktop_w, desktop_h;
@@ -222,6 +232,7 @@ static bool import_child(ANativeWindow *win, int fd, Child *c, const LiveItem *p
         if (bytes > LIVE_BYTES - c->bytes) return false;
         c->bytes += bytes;
     }
+    if (!win) return true; /* GPU inputs need no individual SurfaceControls. */
     char name[48];
     snprintf(name, sizeof(name), "xdesx window %u", p->id);
     c->layer = ASurfaceControl_createFromWindow(win, name);
@@ -257,8 +268,22 @@ static void clear_scene(Scene *s) {
             detach(t, c);
             ++changed;
         }
+#ifdef LIVE_GPU
+        if (s->unified && s->output.layer) {
+            detach(t,&s->output);
+            ++changed;
+        }
+#endif
         submit(s, t, changed);
     }
+#ifdef LIVE_GPU
+    if (s->unified) {
+        for (int i=0; i<CAPACITY; ++i)
+            for (int k=0; k<LIVE_SLOTS; ++k) gpu_forget(&s->gpu,&s->pool[i].textures[k]);
+        gpu_destroy(&s->gpu);
+        dispose(&s->output);
+    }
+#endif
     for (int i = 0; i < CAPACITY; ++i) dispose(&s->pool[i]);
 }
 
@@ -278,19 +303,91 @@ static bool geometry(ASurfaceTransaction *t, Child *c, Scene *s, const LiveFrame
     return true;
 }
 
+#ifdef LIVE_GPU
+/* A GPU lease has a single opaque output. Neither the wallpaper nor any
+ * individual client ever gets its own SurfaceControl on this path. */
+static bool unified_init(Scene *s, ANativeWindow *win) {
+    Child *out=&s->output;
+    AHardwareBuffer_Desc desc={
+        .width=s->desktop_w, .height=s->desktop_h, .layers=1,
+        .format=AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM,
+        .usage=AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT | AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE |
+               AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY
+    };
+    if ((uint64_t)desc.width*desc.height*4*LIVE_SLOTS*2 > LIVE_BYTES ||
+        !gpu_init(&s->gpu,desc.width,desc.height)) return false;
+    for (int slot=0; slot<LIVE_SLOTS; ++slot) {
+        if (AHardwareBuffer_allocate(&desc,&out->buffers[slot]) || !out->buffers[slot]) return false;
+        AHardwareBuffer_Desc allocated;
+        AHardwareBuffer_describe(out->buffers[slot],&allocated);
+        out->bytes+=(uint64_t)allocated.stride*allocated.height*4;
+    }
+    out->layer=ASurfaceControl_createFromWindow(win,"xdesx gpu desktop");
+    return out->layer != NULL;
+}
+
+static bool unified_present(Scene *s, const LiveFrame *f, int acquire, const unsigned *order) {
+    Child *out=&s->output;
+    AHardwareBuffer *inputs[LIVE_MAX]={0};
+    LiveTexture *textures[LIVE_MAX]={0};
+    for (int i=0; i<CAPACITY; ++i) {
+        Child *c=&s->pool[i];
+        if (!c->item.id) continue;
+        if (!order[i]) {
+            for (int k=0; k<LIVE_SLOTS; ++k) gpu_forget(&s->gpu,&c->textures[k]);
+            dispose(c);
+            ++s->retired;
+            continue;
+        }
+        unsigned j=order[i]-1;
+        c->item=f->items[j];
+        inputs[j]=c->buffers[c->item.slot];
+        textures[j]=&c->textures[c->item.slot];
+        if (c->item.flags & LIVE_CONTENT) ++s->copies;
+    }
+    AHardwareBuffer *buffer=out->buffers[s->frames % LIVE_SLOTS];
+    /* gpu_draw waits for both the X copies and our final sampling of inputs.
+     * submit waits for SF to release the previous output before we reuse it. */
+    if (!gpu_draw(&s->gpu,f,inputs,textures,buffer,acquire)) return false;
+    ASurfaceTransaction *t=ASurfaceTransaction_create();
+    if (!t) return false;
+    if (!s->frames) {
+        ARect src={0,0,(int)f->width,(int)f->height};
+        ARect dst={s->left,s->top,s->left+s->width,s->top+s->height};
+        ASurfaceTransaction_setGeometry(t,out->layer,&src,&dst,0);
+        ASurfaceTransaction_setBufferTransparency(t,out->layer,ASURFACE_TRANSACTION_TRANSPARENCY_OPAQUE);
+        ASurfaceTransaction_setZOrder(t,out->layer,1);
+        ASurfaceTransaction_setVisibility(t,out->layer,ASURFACE_TRANSACTION_VISIBILITY_SHOW);
+        s->geometry=s->restack=1;
+    }
+    ASurfaceTransaction_setBuffer(t,out->layer,buffer,-1);
+    s->buffers=s->layers=s->peak_pending=1;
+    if (!submit(s,t,1)) return false;
+    if (!s->frames) __android_log_print(ANDROID_LOG_INFO,"XDesX",
+        "Unified GPU active: %ux%u inputs=%u output-layers=1",f->width,f->height,f->count);
+    return true;
+}
+#endif
+
 static bool present(Scene *s, ANativeWindow *win, int fd, const LiveFrame *f, int acquire) {
     unsigned order[CAPACITY] = {0};
     if (!valid_frame(s, f)) return false;
+    if (s->unified && (!f->count || (f->extra.flags & (LIVE_DIRECT | LIVE_MOTION)) ||
+        f->items[0].x || f->items[0].y || f->items[0].width != f->width ||
+        f->items[0].height != f->height)) return false;
     s->layers = f->count;
     s->geometry = s->position = s->buffers = s->restack = s->retired = 0;
     uint64_t active = 0, resident = 0;
+#ifdef LIVE_GPU
+    if (s->unified) active=resident=s->output.bytes;
+#endif
     for (int i = 0; i < CAPACITY; ++i) resident += s->pool[i].bytes;
     for (unsigned i = 0; i < f->count; ++i) {
         const LiveItem *p = &f->items[i];
         int idx = find(s, p->flags & LIVE_NEW ? 0 : p->id);
         if (idx < 0) return false;
         if (p->flags & LIVE_NEW) {
-            if (!import_child(win, fd, &s->pool[idx], p)) return false;
+            if (!import_child(s->unified ? NULL : win, fd, &s->pool[idx], p)) return false;
             resident += s->pool[idx].bytes;
             ++s->imports;
         }
@@ -302,6 +399,13 @@ static bool present(Scene *s, ANativeWindow *win, int fd, const LiveFrame *f, in
     if (f->count > s->peak_layers) s->peak_layers = f->count;
     if (s->surface_w != ANativeWindow_getWidth(win) || s->surface_h != ANativeWindow_getHeight(win))
         return false;
+#ifdef LIVE_GPU
+    if (s->unified) {
+        if (!unified_present(s,f,acquire,order)) return false;
+        ++s->frames;
+        return reply(fd,LIVE_DONE);
+    }
+#endif
     ASurfaceTransaction *t = ASurfaceTransaction_create();
     if (!t) return false;
     unsigned changed = 0;
@@ -364,8 +468,8 @@ static bool present(Scene *s, ANativeWindow *win, int fd, const LiveFrame *f, in
 }
 
 static bool run_scene(ANativeWindow *win, int fd, int left, int top, int width, int height,
-                      int desktop_w, int desktop_h) {
-    Scene s = {.surface_w = ANativeWindow_getWidth(win), .surface_h = ANativeWindow_getHeight(win),
+                      int desktop_w, int desktop_h, bool unified) {
+    Scene s = {.unified=unified, .surface_w = ANativeWindow_getWidth(win), .surface_h = ANativeWindow_getHeight(win),
                .left = left, .top = top, .width = width, .height = height,
                .desktop_w = desktop_w, .desktop_h = desktop_h};
     const struct timeval timeout = {.tv_sec = 2};
@@ -373,10 +477,15 @@ static bool run_scene(ANativeWindow *win, int fd, int left, int top, int width, 
         desktop_w <= 0 || desktop_h <= 0 || desktop_w > LIVE_LIMIT || desktop_h > LIVE_LIMIT ||
         (int64_t)left + width > s.surface_w || (int64_t)top + height > s.surface_h ||
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) ||
-        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)) ||
-        !reply(fd, LIVE_READY)) return false;
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout))) return false;
 
     bool ok = false;
+#ifdef LIVE_GPU
+    if (unified && !unified_init(&s,win)) goto done;
+#else
+    if (unified) return false;
+#endif
+    if (!reply(fd, LIVE_READY)) goto done;
     for (;;) {
         /* No heartbeat or idle timeout. Surface/session cancellation uses
          * shutdown(2); only partial frames and handle transfers have a limit. */
@@ -393,6 +502,9 @@ static bool run_scene(ANativeWindow *win, int fd, int left, int top, int width, 
         if (acquire >= 0) close(acquire);
         if (!accepted) break;
     }
+done:
+    if (unified && !ok) __android_log_print(ANDROID_LOG_WARN,"XDesX",
+        "Unified GPU fallback after %u frames",s.frames);
     clear_scene(&s);
     __android_log_print(ANDROID_LOG_INFO, "XDesX", "Live scene %s: %u frames, %u imports, %u buffer updates"
                         ", peak-layers=%u peak-resident-bytes=%llu peak-transaction-layers=%u peak-fences=%zu",
@@ -404,11 +516,11 @@ static bool run_scene(ANativeWindow *win, int fd, int left, int top, int width, 
 #ifdef __ANDROID__
 JNIEXPORT jboolean JNICALL Java_com_termux_x11_SurfaceProbe_live(
         JNIEnv *env, jclass type, jobject surface, jint fd, jint left, jint top, jint width, jint height,
-        jint desktop_w, jint desktop_h) {
+        jint desktop_w, jint desktop_h, jboolean unified) {
     (void)type;
     ANativeWindow *win = ANativeWindow_fromSurface(env, surface);
     if (!win) return JNI_FALSE;
-    bool ok = run_scene(win, fd, left, top, width, height, desktop_w, desktop_h);
+    bool ok = run_scene(win, fd, left, top, width, height, desktop_w, desktop_h, unified);
     ANativeWindow_release(win);
     return ok ? JNI_TRUE : JNI_FALSE;
 }

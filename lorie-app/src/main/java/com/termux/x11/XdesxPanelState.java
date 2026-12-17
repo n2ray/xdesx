@@ -24,6 +24,13 @@ final class XdesxPanelState {
     private final android.database.ContentObserver volumeObserver = new android.database.ContentObserver(
             new Handler(Looper.getMainLooper())) {
         @Override public void onChange(boolean selfChange) { schedule(false); }
+        @Override public void onChange(boolean selfChange, android.net.Uri uri) {
+            // Observe the whole table for per-device volume keys, but skip unrelated auto-brightness updates.
+            String key = uri == null ? null : uri.getLastPathSegment();
+            if (android.provider.Settings.System.SCREEN_BRIGHTNESS.equals(key)
+                    || android.provider.Settings.System.SCREEN_BRIGHTNESS_MODE.equals(key)) return;
+            schedule(false);
+        }
     };
     private final Handler main = new Handler(Looper.getMainLooper());
     private final SharedPreferences prefs;
@@ -179,8 +186,11 @@ final class XdesxPanelState {
                 int level = i.getIntExtra(BatteryManager.EXTRA_LEVEL,-1);
                 int max = i.getIntExtra(BatteryManager.EXTRA_SCALE,100);
                 boolean charging = i.getIntExtra(BatteryManager.EXTRA_PLUGGED,0) != 0;
-                battery = level < 0 || max <= 0 ? "电量未知" :
+                String next = level < 0 || max <= 0 ? "电量未知" :
                     (charging ? "充电 " : "电量 ") + Math.round(100f*level/max) + "%";
+                // Temperature and current can change repeatedly within one displayed percent.
+                if (battery.equals(next) && !previous.isEmpty()) return;
+                battery = next;
             }
             if (Intent.ACTION_TIMEZONE_CHANGED.equals(i.getAction()) || Intent.ACTION_LOCALE_CHANGED.equals(i.getAction())) {
                 dateLocale = null;

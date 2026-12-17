@@ -1,0 +1,186 @@
+#ifndef XDESX_LIVE_GPU_H
+#define XDESX_LIVE_GPU_H
+
+/* A private GLES context on the live scene's worker. The scene owns all AHB
+ * references and waits for SurfaceFlinger before reusing either output slot. */
+#ifndef EGL_EGLEXT_PROTOTYPES
+#define EGL_EGLEXT_PROTOTYPES 1
+#endif
+#ifndef GL_GLEXT_PROTOTYPES
+#define GL_GLEXT_PROTOTYPES 1
+#endif
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <GLES2/gl2.h>
+#include <GLES2/gl2ext.h>
+#include <poll.h>
+
+typedef struct {
+    AHardwareBuffer *buffer;
+    EGLImageKHR image;
+    GLuint name;
+} LiveTexture;
+
+typedef struct {
+    EGLDisplay display;
+    EGLContext context;
+    EGLSurface surface;
+    GLuint program, fbo;
+    int width, height;
+    LiveTexture outputs[LIVE_SLOTS];
+} LiveGpu;
+
+static void gpu_forget(LiveGpu *g, LiveTexture *tex) {
+    if (tex->name) glDeleteTextures(1, &tex->name);
+    if (tex->image) eglDestroyImageKHR(g->display, tex->image);
+    *tex = (LiveTexture){0};
+}
+
+static void gpu_destroy(LiveGpu *g) {
+    if (g->context && eglGetCurrentContext() == g->context) {
+        if (g->fbo) glDeleteFramebuffers(1, &g->fbo);
+        for (int i = 0; i < LIVE_SLOTS; ++i) gpu_forget(g, &g->outputs[i]);
+        if (g->program) glDeleteProgram(g->program);
+        eglMakeCurrent(g->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    }
+    if (g->surface) eglDestroySurface(g->display, g->surface);
+    if (g->context) eglDestroyContext(g->display, g->context);
+    /* EGL_DEFAULT_DISPLAY is shared with the desktop renderer. Never terminate it. */
+    *g = (LiveGpu){0};
+}
+
+static bool gpu_shader(GLuint program, GLenum kind, const char *source) {
+    GLuint shader = glCreateShader(kind);
+    if (!shader) return false;
+    glShaderSource(shader, 1, &source, NULL);
+    glCompileShader(shader);
+    GLint ok = 0;
+    glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+    if (ok) glAttachShader(program, shader);
+    glDeleteShader(shader);
+    return ok != 0;
+}
+
+static bool gpu_init(LiveGpu *g, int width, int height) {
+    const EGLint attrs[] = { EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE,
+                            EGL_OPENGL_ES2_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8,
+                            EGL_BLUE_SIZE, 8, EGL_NONE };
+    const EGLint context[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
+    const EGLint size[] = { EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE };
+    EGLConfig config;
+    EGLint count = 0;
+    if (width <= 0 || height <= 0 || eglGetCurrentContext() != EGL_NO_CONTEXT) return false;
+    EGLDisplay d = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    if (d == EGL_NO_DISPLAY ||
+        (!eglQueryString(d, EGL_VERSION) && !eglInitialize(d, NULL, NULL)) ||
+        !eglChooseConfig(d, attrs, &config, 1, &count) || !count) return false;
+    g->display = d;
+    g->context = eglCreateContext(d, config, EGL_NO_CONTEXT, context);
+    if (!g->context) goto fail;
+    g->surface = eglCreatePbufferSurface(d, config, size);
+    if (!g->surface || !eglMakeCurrent(d, g->surface, g->surface, g->context)) goto fail;
+    GLint limit = 0, viewport[2] = {0};
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &limit);
+    glGetIntegerv(GL_MAX_VIEWPORT_DIMS, viewport);
+    if (width > limit || height > limit || width > viewport[0] || height > viewport[1]) goto fail;
+    g->width = width;
+    g->height = height;
+    g->program = glCreateProgram();
+    if (!g->program || !gpu_shader(g->program, GL_VERTEX_SHADER,
+            "attribute vec4 point; varying highp vec2 uv;"
+            "void main(){gl_Position=vec4(point.xy,0.,1.);uv=point.zw;}") ||
+        !gpu_shader(g->program, GL_FRAGMENT_SHADER,
+            "varying highp vec2 uv; uniform sampler2D image;"
+            "void main(){gl_FragColor=texture2D(image,uv);}")) goto fail;
+    glBindAttribLocation(g->program, 0, "point");
+    glLinkProgram(g->program);
+    GLint linked = 0;
+    glGetProgramiv(g->program, GL_LINK_STATUS, &linked);
+    if (!linked) goto fail;
+    glUseProgram(g->program);
+    glEnableVertexAttribArray(0);
+    glGenFramebuffers(1, &g->fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, g->fbo);
+    glViewport(0, 0, width, height);
+    glDisable(GL_DITHER);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glClearColor(0, 0, 0, 1);
+    if (g->fbo && glGetError() == GL_NO_ERROR) return true;
+fail:
+    gpu_destroy(g);
+    return false;
+}
+
+static bool gpu_import(LiveGpu *g, LiveTexture *tex, AHardwareBuffer *buffer, bool updated) {
+    if (!buffer || (tex->buffer && tex->buffer != buffer)) return false;
+    if (!tex->buffer) {
+        const EGLint attrs[] = { EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE };
+        EGLClientBuffer client = eglGetNativeClientBufferANDROID(buffer);
+        if (!client) return false;
+        tex->image = eglCreateImageKHR(g->display, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID,
+                                      client, attrs);
+        if (!tex->image) return false;
+        glGenTextures(1, &tex->name);
+        if (!tex->name) return false;
+        glBindTexture(GL_TEXTURE_2D, tex->name);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        tex->buffer = buffer;
+        updated = true;
+    }
+    /* The X server may have replaced pixels since we last sampled this slot.
+     * Rebind its EGLImage after acquire, retaining the import across moves. */
+    if (updated) {
+        glBindTexture(GL_TEXTURE_2D, tex->name);
+        glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, tex->image);
+    }
+    return true;
+}
+
+static bool gpu_draw(LiveGpu *g, const LiveFrame *frame, AHardwareBuffer **inputs,
+                     LiveTexture **textures, AHardwareBuffer *target, int acquire_fd) {
+    if (!target || frame->width != (uint32_t)g->width || frame->height != (uint32_t)g->height ||
+        frame->count > LIVE_MAX) return false;
+    if (acquire_fd >= 0) {
+        struct pollfd fence = {.fd=acquire_fd, .events=POLLIN};
+        if (poll(&fence, 1, 250) != 1 || fence.revents != POLLIN ||
+            live_fence_type(acquire_fd) != LIVE_SYNC_FILE) return false;
+    }
+    LiveTexture *out = NULL;
+    for (int i = 0; i < LIVE_SLOTS; ++i)
+        if (!g->outputs[i].buffer || g->outputs[i].buffer == target) { out = &g->outputs[i]; break; }
+    if (!out || !gpu_import(g, out, target, false)) return false;
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, out->name, 0);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) return false;
+    for (unsigned i = 0; i < frame->count; ++i)
+        if (inputs[i] == target ||
+            !gpu_import(g, textures[i], inputs[i], frame->items[i].flags & LIVE_CONTENT)) return false;
+    if (glGetError() != GL_NO_ERROR) return false;
+
+    glClear(GL_COLOR_BUFFER_BIT);
+    for (unsigned i = 0; i < frame->count; ++i) {
+        const LiveItem *p = &frame->items[i];
+        /* Both EGLImages start at buffer row zero. Map X y=0 to FBO row
+         * zero (NDC -1, texture v=0); there is no window-surface Y flip. */
+        float x0 = 2.f * p->x / g->width - 1.f;
+        float y0 = 2.f * p->y / g->height - 1.f;
+        float x1 = 2.f * (p->x + (int)p->width) / g->width - 1.f;
+        float y1 = 2.f * (p->y + (int)p->height) / g->height - 1.f;
+        const GLfloat v[] = { x0,y0,0,0, x1,y0,1,0, x0,y1,0,1, x1,y1,1,1 };
+        glBindTexture(GL_TEXTURE_2D, textures[i]->name);
+        glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, v);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    }
+    /* LIVE_DONE also releases inputs. Never acknowledge a failed or incomplete
+     * batch, even when SurfaceFlinger has already released the old output. */
+    EGLSyncKHR sync = eglCreateSyncKHR(g->display, EGL_SYNC_FENCE_KHR, NULL);
+    if (!sync) return false;
+    EGLint status = eglClientWaitSyncKHR(g->display, sync, EGL_SYNC_FLUSH_COMMANDS_BIT_KHR, 250000000);
+    eglDestroySyncKHR(g->display, sync);
+    return status == EGL_CONDITION_SATISFIED_KHR && glGetError() == GL_NO_ERROR;
+}
+
+#endif

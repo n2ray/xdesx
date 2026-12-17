@@ -85,6 +85,47 @@ static void wm_mapped(GtkWidget *combo,GtkLabel *hint) {
     wm_sync(GTK_COMBO_BOX(combo),hint,TRUE);
 }
 
+/* Shares the one-start request with DesktopExperiment. Never overwrite or
+ * cancel a different diagnostic, or a startup choice saved by the user. */
+static const char gpu_once[]="run/xdesx-wm-b10";
+static const char gpu_request[]="layers,gpu";
+
+static int gpu_pending(void) {
+    char value[sizeof(gpu_request)];
+    int fd=open(gpu_once,O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC);
+    if(fd<0) return errno==ENOENT?0:-1;
+    struct stat st;
+    gboolean owned=!fstat(fd,&st) && S_ISREG(st.st_mode) &&
+        read(fd,value,sizeof(value))==(ssize_t)sizeof(gpu_request)-1 &&
+        !memcmp(value,gpu_request,sizeof(gpu_request)-1);
+    close(fd);
+    return owned?1:-1;
+}
+
+static void gpu_toggled(GtkToggleButton *button,GtkComboBox *combo);
+static void gpu_sync(GtkComboBox *combo,GtkToggleButton *button) {
+    int pending=gpu_pending(),mode=wm_request();
+    g_signal_handlers_block_by_func(button,gpu_toggled,combo);
+    gtk_toggle_button_set_active(button,pending==1);
+    g_signal_handlers_unblock_by_func(button,gpu_toggled,combo);
+    gtk_widget_set_sensitive(GTK_WIDGET(button),pending==1 || (!pending && mode>=0 && mode!=WM_ONCE));
+    gtk_widget_set_sensitive(GTK_WIDGET(combo),!pending && mode>=0);
+}
+
+static void gpu_toggled(GtkToggleButton *button,GtkComboBox *combo) {
+    if(gtk_toggle_button_get_active(button)) {
+        int mode=wm_request();
+        if(mode>=0 && mode!=WM_ONCE) {
+            int fd=open(gpu_once,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC,0600);
+            if(fd>=0) {
+                gboolean ok=write(fd,gpu_request,sizeof(gpu_request)-1)==(ssize_t)sizeof(gpu_request)-1;
+                if(close(fd)!=0 || !ok)unlink(gpu_once);
+            }
+        }
+    } else if(gpu_pending()==1) unlink(gpu_once);
+    gpu_sync(combo,button);
+}
+
 static GtkWidget *wm_startup(GtkWidget *box) {
     const char *title=T("窗口管理器");
     gtk_box_pack_start(GTK_BOX(box),notification_label(title),FALSE,FALSE,0);
@@ -101,6 +142,12 @@ static GtkWidget *wm_startup(GtkWidget *box) {
     g_signal_connect(combo,"changed",G_CALLBACK(wm_changed),hint);
     g_signal_connect(combo,"map",G_CALLBACK(wm_mapped),hint);
     wm_mapped(combo,GTK_LABEL(hint));
+    GtkWidget *gpu=gtk_check_button_new_with_label(T("统一 GPU 合成（实验，仅下次启动）"));
+    gtk_box_pack_start(GTK_BOX(box),gpu,FALSE,FALSE,0);
+    g_signal_connect_object(gpu,"toggled",G_CALLBACK(gpu_toggled),combo,0);
+    g_signal_connect_object(combo,"changed",G_CALLBACK(gpu_sync),gpu,G_CONNECT_AFTER);
+    g_signal_connect_object(combo,"map",G_CALLBACK(gpu_sync),gpu,G_CONNECT_AFTER);
+    gpu_sync(GTK_COMBO_BOX(combo),GTK_TOGGLE_BUTTON(gpu));
     if(g_getenv("XDESX_WM_START_FAILED"))
         gtk_box_pack_start(GTK_BOX(box),notification_label(T("新窗口管理器启动失败，本次已使用兼容桌面。")),FALSE,FALSE,0);
     return combo;
@@ -166,8 +213,11 @@ static void live_refresh(void) {
     if(data)XFree(data);
     gboolean busy=live_state==1 || live_state==2;
     gtk_widget_set_visible(live_lock,live_state==3);
-    gtk_button_set_label(GTK_BUTTON(live_button),busy?T("切换到 XRender"):T("启用 Android 独立窗口"));
-    const char *status=live_state==2?T("已启用 Android 独立窗口。移动静止窗口时复用画面。"):
+    gboolean gpu=!g_strcmp0(g_getenv("XDESX_WM_GPU"),"1");
+    gtk_button_set_label(GTK_BUTTON(live_button),busy?T("切换到 XRender"):
+        gpu?T("启用统一 GPU 合成"):T("启用 Android 独立窗口"));
+    const char *status=live_state==2 && gpu?T("统一 GPU 合成已启用。"):
+        live_state==2?T("已启用 Android 独立窗口。移动静止窗口时复用画面。"):
         live_state==1?T("正在连接 Android 图层…"):
         live_state==3?T("暂用 XRender。显示或窗口资源恢复后会自动重试，也可手动重试。"):
         T("当前由 XRender 合成桌面。");

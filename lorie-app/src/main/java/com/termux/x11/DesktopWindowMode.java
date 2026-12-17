@@ -54,6 +54,9 @@ final class DesktopWindowMode {
 
     static boolean clearLayers(File prefix) {
         try {
+            // Recovery must also disarm an unconsumed GPU trial.
+            Path trial=prefix.toPath().resolve(DesktopExperiment.REQUEST);
+            if (Files.isRegularFile(trial,LinkOption.NOFOLLOW_LINKS)) Files.delete(trial);
             for (String name : new String[]{ALWAYS,ONCE}) {
                 Path marker=prefix.toPath().resolve(name);
                 if (layers(marker)) Files.deleteIfExists(marker);

@@ -124,7 +124,7 @@ static int ASurfaceTransactionStats_getPresentFenceFd(ASurfaceTransactionStats *
 static void *consumer(void *arg) {
     ANativeWindow win = {1292,646};
     int fd = *(int *)arg;
-    clean = run_scene(&win, fd, 6, 3, 1280, 640, 640, 320);
+    clean = run_scene(&win, fd, 6, 3, 1280, 640, 640, 320, false);
     close(fd);
     return NULL;
 }

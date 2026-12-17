@@ -601,6 +601,17 @@ static void dispatch(XEvent *e) {
             break;
         }
         if (e->xbutton.send_event || press_frame(&e->xbutton)) break;
+        if (e->xbutton.window == root) {
+            /* The wallpaper is the root pixmap. Give panel popups the same
+             * FocusOut as an app click, but ignore presses from children. */
+            c = desk.active;
+            if (e->xbutton.subwindow == None && e->xbutton.button == Button1 &&
+                c && c->skip_switch && !c->modal) {
+                Client *owner = resolve(&desk,c->parent);
+                if (owner && owner->role == DOCK) focus(next_focus(&desk,c),e->xbutton.time);
+            }
+            break;
+        }
         c = find(&desk,e->xbutton.window);
         if (focusable(c)) {
             focus(c,e->xbutton.time);
@@ -653,14 +664,18 @@ static bool start(void) {
     root = DefaultRootWindow(display);
     XSetErrorHandler(xerror);
     claiming = true;
-    XSelectInput(display,root,SubstructureRedirectMask | SubstructureNotifyMask | StructureNotifyMask |
-                 PropertyChangeMask);
+    const long root_events = SubstructureRedirectMask | SubstructureNotifyMask |
+                             StructureNotifyMask | PropertyChangeMask;
+    XSelectInput(display,root,root_events);
     XSync(display,False);
     claiming = false;
     if (conflict) {
         fputs("xdesx-wm: cannot claim root, another WM may be running\n",stderr);
         return false;
     }
+    /* ButtonPressMask is exclusive. A separate desktop client owning it
+     * must not prevent the WM from acquiring SubstructureRedirectMask. */
+    XSelectInput(display,root,root_events | ButtonPressMask);
 
     XInternAtoms(display,names,NUM_ATOMS,False,atoms);
     int event,error;

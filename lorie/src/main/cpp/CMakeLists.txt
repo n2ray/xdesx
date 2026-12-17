@@ -85,4 +85,4 @@ endforeach()
 add_library(xdesx_evdev SHARED lorie/xdesx_evdev.c)
 
 add_library(xdesx_android_frame SHARED lorie/android-frame.c lorie/surface-probe.c lorie/live-scene.c)
-target_link_libraries(xdesx_android_frame android dl log)
+target_link_libraries(xdesx_android_frame android dl log EGL GLESv2)

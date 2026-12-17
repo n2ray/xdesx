@@ -43,12 +43,16 @@ public final class PairingService extends Service {
         return new Intent(c, PairingService.class).setAction(ACTION_START);
     }
 
-    @Override public void onCreate() {
-        super.onCreate();
-        NotificationChannel channel = new NotificationChannel(CHANNEL, getString(R.string.xd_pair_channel), NotificationManager.IMPORTANCE_HIGH);
+    static void ensureChannel(Context context) {
+        NotificationChannel channel = new NotificationChannel(CHANNEL, context.getString(R.string.xd_pair_channel), NotificationManager.IMPORTANCE_HIGH);
         channel.setSound(null, null);
         channel.setShowBadge(false);
-        notifications().createNotificationChannel(channel);
+        context.getSystemService(NotificationManager.class).createNotificationChannel(channel);
+    }
+
+    @Override public void onCreate() {
+        super.onCreate();
+        ensureChannel(this);
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) handler.postDelayed(ownTimeout, OWN_TIMEOUT_MS);
     }
 
@@ -127,11 +131,14 @@ public final class PairingService extends Service {
     }
 
     private Notification.Builder base(String title, String text) {
-        return new Notification.Builder(this, CHANNEL)
+        Notification.Builder builder = new Notification.Builder(this, CHANNEL)
             .setSmallIcon(ICON)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(new Notification.BigTextStyle().bigText(text));
+        // The user needs the reply action while the system pairing dialog is still open.
+        if (Build.VERSION.SDK_INT >= 31) builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+        return builder;
     }
 
     private Notification message(String title, String text) {

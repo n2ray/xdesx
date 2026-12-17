@@ -31,6 +31,7 @@ final class ActivationPage {
     private final ShellActivation shell;
     private final Actions actions;
     private final Dialog dialog;
+    private Dialog notificationHelp;
     private final EditText codeField, portField;
     private final TextView portNote, status, pairButton;
     private boolean closing;
@@ -108,9 +109,21 @@ final class ActivationPage {
 
         dialog = ui.page(c.getString(R.string.xd_act_title), content);
         dialog.setOnDismissListener(d -> {
+            if (notificationHelp != null) notificationHelp.dismiss();
             if (!closing) actions.cancelled();
         });
         refresh();
+    }
+
+    void showNotificationHelp(Runnable settings, Runnable manual) {
+        if (notificationHelp != null && notificationHelp.isShowing()) return;
+        notificationHelp = new android.app.AlertDialog.Builder(c, Style.dark
+                ? android.R.style.Theme_Material_Dialog_Alert : android.R.style.Theme_Material_Light_Dialog_Alert)
+                .setTitle(R.string.xu_enable_pairing_notifications)
+                .setMessage(R.string.xu_pairing_notifications_hint)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setNeutralButton(R.string.xd_act_manual, (dialog, which) -> manual.run())
+                .setPositiveButton(R.string.xu_open_notification_settings, (dialog, which) -> settings.run()).show();
     }
 
     private int dp(float v) {

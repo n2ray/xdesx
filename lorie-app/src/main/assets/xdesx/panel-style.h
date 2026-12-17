@@ -79,8 +79,10 @@ static void style_desktop(Panel *p) {
         "#xdesx-panel {border-bottom:1px solid @divider;}"
         "#xdesx-notifications {border:0;border-radius:0;box-shadow:none;}"
         "#xdesx-launcher {border:0;border-radius:0 0 0.5em 0.5em;box-shadow:none;}"
-        "#xdesx-volume,menu,popover {"
-        "border:1px solid mix(@surface,@ink,0.16);border-radius:0.5em;}"
+        "#xdesx-volume,menu,popover {border:1px solid mix(@surface,@ink,0.16);}"
+        "#xdesx-volume,popover {border-radius:0.5em;}"
+        /* GtkMenu uses a rectangular X window, including nested task menus. */
+        "menu {border-radius:0;box-shadow:none;}"
         "dialog#xdesx-settings {border:1px solid @divider;}"
         "#xdesx-launcher entry:focus {border-color:@focus_ring;}"
         "menuitem {padding:0.35em 0.65em;}",colors->str,settings_colors,14*p->scale/100,8*p->scale/100,8*p->scale/100,(5*p->scale+50)/100,22*p->scale/100,p->dark?"#ff827b":"#ba322e",7*p->scale/100);

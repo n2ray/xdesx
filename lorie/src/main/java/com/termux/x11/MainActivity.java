@@ -877,8 +877,13 @@ public class MainActivity extends AppCompatActivity {
             int uid = cred.getClass().getField("uid").getInt(cred);
             if (uid == Process.myUid() || uid == 0 || uid == Process.SHELL_UID
                     || uid == getPackageManager().getPackageUid("com.termux", 0)) {
-                if (tag.isEmpty())
-                    XServers.setUid(server, uid);
+                if (tag.isEmpty()) {
+                    // A missing pid only disables event-driven monitoring, never a valid connection.
+                    int pid = -1;
+                    try { pid = cred.getClass().getField("pid").getInt(cred); }
+                    catch (ReflectiveOperationException | RuntimeException ignored) { }
+                    XServers.setPeer(server, uid, pid);
+                }
                 return true;
             }
             Log.e("MainActivity", "Refusing an X connection made by uid " + uid);

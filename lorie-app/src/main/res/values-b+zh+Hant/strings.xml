@@ -209,8 +209,9 @@
     <!-- 0.7.0, A5a: 設定頁、隱私遮罩和手柄編輯器按設計稿 -->
     <string name="xd_act_intro">安卓應用的鍵鼠轉發要靠一個 shell 權限的小服務。不用 root，也不用裝別的 App。配對只要做一次。</string>
     <string name="xd_act_step1">連上 Wi-Fi。激活時必須連著，手機自己的熱點可能不算。</string>
-    <string name="xd_act_step2">進入開發者選項，打開「無線調試」，再點「使用配對碼配對設備」。</string>
-    <string name="xd_act_step3">配對框里有 6 位配對碼。xdesx 的通知里可以直接輸入，也可以填在下面。</string>
+    <string name="xd_act_manual">手動配對</string>
+    <string name="xd_act_step2">點下方按鈕，允許傳送通知。在開發人員選項中開啟「無線偵錯」，再點「使用配對碼配對裝置」。</string>
+    <string name="xd_act_step3">下拉通知欄，在 xdesx 通知中輸入 6 位配對碼。若無法輸入，請保持配對視窗開啟，用浮動視窗或分割畫面在下方填寫配對碼和連接埠。</string>
     <string name="xd_act_later_short">打開 xdesx 時，只要無線調試開著，它會自己啓動服務。重啓手機後要重新激活：系統允許的話，xdesx 會在連著 Wi-Fi 時自己打開無線調試。</string>
     <string name="xd_dash_cover_note">內容每分鐘輕微挪動，防燒屏</string>
     <string name="xd_dash_cover_status">電量 %1$d%% · 聲音已暫停 · 鍵鼠在手機</string>

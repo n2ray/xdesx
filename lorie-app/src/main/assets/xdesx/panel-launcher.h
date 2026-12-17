@@ -23,6 +23,10 @@ static void free_launcher_icons(gpointer data) {
     g_hash_table_unref(cache->paths);
     g_free(cache);
 }
+static void trim_launcher_icons(Panel *p) {
+    // The tiles own their pixbuf refs. Later launches may refill this cache from disk.
+    if(p->main_button) g_object_set_data(G_OBJECT(p->main_button),"launcher-icons",NULL);
+}
 static void evict_launcher_icon(LauncherIcons *cache,LauncherIcon *icon) {
     cache->bytes-=gdk_pixbuf_get_byte_length(icon->image);
     g_queue_unlink(&cache->recent,&icon->link);

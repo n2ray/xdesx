@@ -44,6 +44,7 @@ final class XdesxRuntime {
     private volatile List<String> apps=Collections.emptyList();
     private volatile LocalServerSocket socket;
     private volatile java.lang.Process session;
+    private Thread watcher;
     /** What this start says with the state machine; see DesktopState. */
     private final DesktopState state=new DesktopState();
     private final SurfaceProbe surfaceProbe=new SurfaceProbe();
@@ -169,8 +170,10 @@ final class XdesxRuntime {
      * beta.48), or a shell whose X is gone - so the rest of it is ended here, reported, and not restarted
      * (docs/LIFECYCLE.md). Starting it again is the user's: the next open of the app.
      */
-    private void watch(int token) {
-        new Thread(() -> {
+    private synchronized void watch(int token) {
+        if (!state.current(token)) return;
+        java.lang.Process owner=session;
+        watcher=new Thread(() -> {
             String script=script(context).getPath();
             int shell=-1, x=-1;
             while (state.current(token)) {
@@ -182,11 +185,23 @@ final class XdesxRuntime {
                     if (x>=0) state.up(token);
                     else if (state.running()) { ended(token,shell<0?"session":"X server"); return; }
                 }
-                // Only discovery gates the menu socket. Keep the regular watchdog at 1 Hz.
+                android.os.IBinder server = x > 0 ? XServers.builtin(x) : null;
+                if (server != null && DesktopWatch.await(owner, wake -> {
+                    android.os.IBinder.DeathRecipient died = wake::run;
+                    try { server.linkToDeath(died, 0); }
+                    catch (android.os.RemoteException | RuntimeException unavailable) { return null; }
+                    if (DesktopExperiment.trace()) android.util.Log.i("XDesX", "desktop trace: token="+token+" event_watch=1");
+                    return () -> {
+                        try { server.unlinkToDeath(died, 0); }
+                        catch (RuntimeException alreadyGone) { }
+                    };
+                })) continue;
+                // Discover quickly. Until a verified Binder is available, retain the old 1 Hz check.
                 try { Thread.sleep(state.starting()?100:1000); }
                 catch (InterruptedException stop) { Thread.currentThread().interrupt(); return; }
             }
-        },"xdesx-desktop").start();
+        },"xdesx-desktop");
+        watcher.start();
     }
 
     /** r94: a session that ends ends the desktop - the rest of it goes with the half that ended, and nothing restarts it. */
@@ -606,6 +621,8 @@ final class XdesxRuntime {
     synchronized void close() {
         layerSession=-1;
         state.end();
+        if (watcher!=null && watcher!=Thread.currentThread()) watcher.interrupt();
+        watcher=null;
         surfaceProbe.cancel();
         LocalServerSocket open=socket; socket=null;
         if(open!=null) try { open.close(); } catch(IOException ignored) {}

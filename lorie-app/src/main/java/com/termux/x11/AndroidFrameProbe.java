@@ -23,7 +23,7 @@ public final class AndroidFrameProbe extends ContentProvider {
         if (Binder.getCallingUid() != 2000) throw new SecurityException("shell only");
         // This provider already requires DUMP. Only the test build accepts
         // fixed one-start profiles. It cannot stop or alter a live session.
-        if ("wm-beta9".equals(method) && "1.1.0-beta.9".equals(BuildConfig.VERSION_NAME)) {
+        if ("wm-beta10".equals(method) && "1.1.0-beta.10".equals(BuildConfig.VERSION_NAME)) {
             Bundle result=new Bundle();
             try {
                 result.putBoolean("accepted",DesktopExperiment.request(

@@ -507,6 +507,9 @@ final class XdesxWindow {
     // At most the displayed and the in-flight reader, owned by the frame thread.
     private final java.util.Set<ImageReader> retired=new java.util.HashSet<>();
     private final java.util.Set<Long> imported=new java.util.HashSet<>();
+    private final byte[] ackByte=new byte[1];
+    private long latestImport;
+    private MemoryPressure.Tier trimAfterAck;
     private Image shown, sent;
     private boolean sentMatches, shownMatches;
     private static native int sendBuffer(HardwareBuffer buffer,int fd);
@@ -517,6 +520,35 @@ final class XdesxWindow {
         for (int word:words) bytes.putInt(word);
         byte[] data=bytes.array();
         for (int done=0; done<data.length; ) done+=Os.write(stream.getFileDescriptor(),data,done,data.length-done);
+    }
+
+    boolean trimMemory(MemoryPressure.Tier tier) {
+        if (stopped || reader==null || !MemoryPressure.trimWindow(tier,minimized || refreshPaused || nativeFullscreen))
+            return false;
+        Looper looper=frames.getLooper();
+        return looper!=null && new Handler(looper).post(()->trimOnFrames(tier));
+    }
+
+    // On the frame thread, behind the GPU fence. The proxy also holds imported pixmaps.
+    // Keep the shown id for Expose. Never close acquired, queued or direct-window images.
+    private void trimOnFrames(MemoryPressure.Tier tier) {
+        ImageReader current=reader;
+        if (stopped || current==null || !MemoryPressure.trimWindow(tier,minimized || refreshPaused || nativeFullscreen))
+            return;
+        if (sent!=null) {
+            if (trimAfterAck==null || trimAfterAck.ordinal()<tier.ordinal()) trimAfterAck=tier;
+            return;
+        }
+        try {
+            if (imported.size()>1) {
+                if (ackByte[0]!=2 || latestImport==0 || !imported.contains(latestImport)) return;
+                write(4,0,0,(int)(latestImport>>>32),(int)latestImport);
+                imported.clear();
+                imported.add(latestImport);
+            }
+            current.discardFreeBuffers();
+            for (ImageReader old : retired) old.discardFreeBuffers();
+        } catch (Exception unavailable) { Log.w("Xdesx","window buffer trim",unavailable); }
     }
 
     private void send(ImageReader src,HardwareBuffer buffer) throws Exception {
@@ -536,6 +568,7 @@ final class XdesxWindow {
             streamReader=src;
         }
         write(known?1:2,buffer.getWidth(),buffer.getHeight(),(int)(id>>>32),(int)id);
+        latestImport=id;
         if (known) return;
         if (sendBuffer(buffer,stream.getFd())!=0) throw new IOException("AHardwareBuffer not sent");
         imported.add(id);
@@ -544,7 +577,7 @@ final class XdesxWindow {
     private int ack(FileDescriptor fd,int events) {
         if (stopped) return 0;
         try {
-            if ((events & MessageQueue.OnFileDescriptorEventListener.EVENT_ERROR)!=0 || Os.read(fd,new byte[1],0,1)!=1)
+            if ((events & MessageQueue.OnFileDescriptorEventListener.EVENT_ERROR)!=0 || Os.read(fd,ackByte,0,1)!=1)
                 throw new EOFException("X client closed the frame stream");
         } catch (Exception e) {
             if (!stopped) { Log.e("Xdesx","frame ack "+component,e); stop(); }
@@ -560,6 +593,11 @@ final class XdesxWindow {
         shown=sent;
         shownMatches=sentMatches;
         sent=null;
+        if (trimAfterAck!=null) {
+            MemoryPressure.Tier pending=trimAfterAck;
+            trimAfterAck=null;
+            trimOnFrames(pending);
+        }
         ImageReader current=reader;
         if (current!=null) frame(current);
         return MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT;

@@ -207,7 +207,7 @@ static void read_picture_cursor(int fd,uint32_t bytes,Display *d,Window win,stru
 /* Android frames come on one stream per window. ImageReader cycles through a few buffers: each is
  * imported once, and copied straight into the window. Android keeps the
  * last shown image until the next frame is acknowledged, so Expose copies it again. */
-struct android_buffer { uint64_t id; xcb_pixmap_t pix; int w, h; };
+#include "window-buffers.h"
 static struct android_buffer buffers[8];
 static int nbuffers, shown=-1;
 static struct resize_hold resize_hold;
@@ -216,7 +216,8 @@ static void forget_buffers(Display *d) {
     nbuffers=0; shown=-1;
 }
 /* A message is op, width, height, id (two words): 1 shows buffer id, 2 imports the AHardwareBuffer handle
- * that follows as id and shows it, 3 forgets every buffer. A shown frame gives *fence, a sync_file the X
+ * that follows as id and shows it, 3 forgets every buffer, 4 trims all but the last acknowledged id.
+ * A shown frame gives *fence, a sync_file the X
  * server signals when its GPU is done with everything so far, this copy included; the ack waits for it.
  * Nonzero: the stream is unusable. */
 static int android_frame(Display *d,xcb_connection_t *conn,Window win,GC gc,int stream,int *fence,int w,int h) {
@@ -226,6 +227,7 @@ static int android_frame(Display *d,xcb_connection_t *conn,Window win,GC gc,int 
     int fw=(int)ntohl(msg[1]), fh=(int)ntohl(msg[2]), b=0;
     uint64_t id=(uint64_t)ntohl(msg[3])<<32 | ntohl(msg[4]);
     if (op==3) { forget_buffers(d); return 0; }
+    if (op==4) { trim_android_buffers(d,buffers,&nbuffers,&shown,id); return 0; }
     while (b<nbuffers && buffers[b].id!=id) b++;
     if (op==2) {
         if (b<nbuffers || nbuffers==8 || fw<=0 || fh<=0 || fw>32767 || fh>32767) return 1;
@@ -543,7 +545,8 @@ int main(int argc, char **argv) {
             close(fence);
             fence=fds[4].fd=-1;
             fds[3].fd=stream; // listen for the next frame again
-            if (send(stream,"\1",1,MSG_NOSIGNAL)!=1) return 1;
+            // Legacy senders accept any one-byte ACK. This client also accepts op 4.
+            if (send(stream,"\2",1,MSG_NOSIGNAL)!=1) return 1;
         }
         if (fds[3].revents && fence<0) { // one frame at a time: Android waits for the ack
             if (android_frame(d,conn,win,gc,stream,&fence,w,h)) return 1;

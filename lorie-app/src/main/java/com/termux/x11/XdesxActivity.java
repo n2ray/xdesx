@@ -507,6 +507,17 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         return true;
     }
     private final Map<String,XdesxWindow> windows = new HashMap<>();
+    int trimWindows(MemoryPressure.Tier tier) {
+        int scheduled=0;
+        for (XdesxWindow window : windows.values()) if (window.trimMemory(tier)) scheduled++;
+        if (phoneSink!=null && tier==MemoryPressure.Tier.ALL_FREE) {
+            try {
+                phoneSink.discardFreeBuffers();
+                scheduled++;
+            } catch (RuntimeException unavailable) { Log.w("Xdesx","phone sink trim",unavailable); }
+        }
+        return scheduled;
+    }
     private DisplayManager displays;
     private InputManager devices;
     private final Set<Integer> keyboards=new HashSet<>();
@@ -635,6 +646,9 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if (external >= 0 || phoneMode || output()!=null) return;
         // No injector yet: the desktop starts as soon as one is there, see restorePhoneIfReady
         if (injector==null) { restorePhoneDesktop=true; setup(); return; }
+        showPhoneDesktop();
+    }
+    private void showPhoneDesktop() {
         phoneMode=true;
         updateDesktopRefresh();
         phoneViewport.reset();
@@ -1442,15 +1456,15 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         shizukuArrivalDeadline=SystemClock.uptimeMillis()+10000;
         settingsHandler.post(activationChanged);
         try {macProfiles=new XdesxMacProfiles(this);} catch(IOException e){error(e.toString());}
-        place();
+        place(saved==null);
         try { linux = new XdesxLinux(this, this::error, retry -> runOnUiThread(()->{
             if(!isFinishing() && !isDestroyed()) new android.app.AlertDialog.Builder(this)
                 .setMessage(com.termux.x11.app.R.string.xu_restart_size_linux)
                 .setNegativeButton(android.R.string.cancel,null)
                 .setPositiveButton(com.termux.x11.app.R.string.xu_restart_size_confirm,(d,b)->retry.run()).show();
         }), // A Linux program wants the microphone (LinuxMic) or streams a camera (LinuxCamera)
-            () -> runOnUiThread(() -> askLinuxPermission(android.Manifest.permission.RECORD_AUDIO, REQUEST_MICROPHONE)),
-            () -> runOnUiThread(() -> askLinuxPermission(android.Manifest.permission.CAMERA, REQUEST_CAMERA))); }
+            () -> runOnUiThread(() -> runtimePermissions.request(REQUEST_MICROPHONE, android.Manifest.permission.RECORD_AUDIO)),
+            () -> runOnUiThread(() -> runtimePermissions.request(REQUEST_CAMERA, android.Manifest.permission.CAMERA))); }
         catch (IOException e) { error(e.toString()); }
         notifications=new XdesxNotifications(this);
         notifications.setOpener(this::openNotification);
@@ -1524,6 +1538,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if(focused) { LorieView v=DesktopInput.view(); if(v!=null) v.checkForClipboardChange(); }
     }
     private ActivationPage activation;
+    private final PairingNotifications pairingNotifications = new PairingNotifications();
+    private static final String PAIRING_PERMISSION_OFFERED = "pairing-notification-offered";
     private boolean offerStartupSetup=true;
     private long shizukuArrivalDeadline;
     private final Runnable activationChanged=this::refreshActivation;
@@ -1594,7 +1610,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         offerStartupSetup=false;
         activation=new ActivationPage(this,new SettingsUi(this),shell,session.shizukuInstalled(),new ActivationPage.Actions(){
             public void openPairingSettings(){
-                beginWirelessPairing();
+                pairingNotifications.open();
+                advancePairing();
             }
             public void useShizuku(){
                 if(session.shizukuState()==AppSession.SHIZUKU_NO_PERMISSION) session.requestPermission();
@@ -1602,7 +1619,11 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             }
             public void cancelled(){activation=null;settingsHandler.removeCallbacks(checkSetup);}
         });
+        // Don't prompt on ordinary starts, reconnects or while Shizuku is an option.
+        pairingNotifications.showPage(!shell.hasKey() && !session.shizukuInstalled()
+                && !getSharedPreferences("xdesx-phone", MODE_PRIVATE).getBoolean(PAIRING_PERMISSION_OFFERED, false));
         settingsHandler.post(checkSetup);
+        settingsHandler.post(this::advancePairing);
     }
     private static final int REQUEST_WIFI_NAME = 733;
     private static final int REQUEST_PAIRING_NOTIFICATIONS = 731;
@@ -1613,36 +1634,53 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private static final int REQUEST_CAMERA = 735;
     /** Said once per process: Linux programs get no picture without the camera permission. */
     private static boolean toldCameraDenied;
-    /** A video call wants the microphone and a camera at once, but Android answers a second request made while the
-     *  first is shown with nothing: it waits here. Answered in onRequestPermissionsResult. */
-    private boolean askingLinux;
-    private String waitingPermission;
-    private int waitingRequest;
+    private final RuntimePermissions runtimePermissions = new RuntimePermissions((permissions, request) -> {
+        if (!isFinishing() && !isDestroyed()) requestPermissions(permissions, request);
+    });
 
-    private void askLinuxPermission(String permission, int request) {
-        if (isFinishing() || isDestroyed()) return;
-        if (askingLinux) {
-            waitingPermission = permission;
-            waitingRequest = request;
-            return;
-        }
-        askingLinux = true;
-        requestPermissions(new String[]{permission}, request);
+    private boolean pairingPageActive() {
+        return phoneResumed && !isFinishing() && !isDestroyed() && activation != null && activation.isShowing()
+                && !AppSession.get(this).injectorReady();
     }
 
-    private void beginWirelessPairing() {
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
-                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, REQUEST_PAIRING_NOTIFICATIONS);
-            return;
+    private void advancePairing() {
+        if (!pairingNotifications.needsCheck() || runtimePermissions.busy() || !pairingPageActive()) return;
+        android.app.NotificationManager manager = getSystemService(android.app.NotificationManager.class);
+        PairingService.ensureChannel(this);
+        android.app.NotificationChannel channel = manager.getNotificationChannel(PairingService.CHANNEL);
+        boolean granted = Build.VERSION.SDK_INT < 33 || checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        PairingNotifications.Action action = pairingNotifications.next(granted, manager.areNotificationsEnabled(),
+                channel != null && channel.getImportance() != android.app.NotificationManager.IMPORTANCE_NONE);
+        switch (action) {
+            case REQUEST:
+                getSharedPreferences("xdesx-phone", MODE_PRIVATE).edit().putBoolean(PAIRING_PERMISSION_OFFERED, true).apply();
+                try {
+                    runtimePermissions.request(REQUEST_PAIRING_NOTIFICATIONS, android.Manifest.permission.POST_NOTIFICATIONS);
+                } catch (RuntimeException e) {
+                    Log.w("Xdesx", "pairing notification permission", e);
+                    pairingNotifications.permissionAnswered();
+                    runtimePermissions.answered(REQUEST_PAIRING_NOTIFICATIONS);
+                    settingsHandler.post(this::advancePairing);
+                }
+                break;
+            case ENABLE_APP:
+            case ENABLE_CHANNEL:
+                showPairingNotificationHelp(action);
+                break;
+            case START:
+                openWirelessSettingsForPairing(true);
+                break;
+            case NONE:
+                break;
         }
-        openWirelessSettingsForPairing();
     }
 
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] grants) {
         super.onRequestPermissionsResult(request, permissions, grants);
         if (request == REQUEST_WIFI_NAME && panel != null) panel.publish();
-        if (request == REQUEST_PAIRING_NOTIFICATIONS && grants.length > 0) openWirelessSettingsForPairing();
+        // Even an empty result ends the request. Re-read all three switches when the activity is resumed.
+        if (request == REQUEST_PAIRING_NOTIFICATIONS) pairingNotifications.permissionAnswered();
         if (request == REQUEST_MICROPHONE && grants.length > 0) {
             if (grants[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 LinuxService.appsPermissionGranted(this);  // first: capturing in the background needs its type
@@ -1661,32 +1699,33 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             }
             if (linux != null) linux.cameraAnswered();
         }
-        if (request == REQUEST_MICROPHONE || request == REQUEST_CAMERA) {
-            askingLinux = false;
-            String next = waitingPermission;
-            waitingPermission = null;
-            if (next != null) askLinuxPermission(next, waitingRequest);
-        }
+        runtimePermissions.answered(request);
+        if (pairingNotifications.needsCheck()) settingsHandler.post(this::advancePairing);
     }
 
-    private void openWirelessSettingsForPairing() {
-        android.app.NotificationManager manager = getSystemService(android.app.NotificationManager.class);
-        android.app.NotificationChannel channel = manager.getNotificationChannel(PairingService.CHANNEL);
-        boolean blockedChannel = channel != null && channel.getImportance() == android.app.NotificationManager.IMPORTANCE_NONE;
-        if (!manager.areNotificationsEnabled() || blockedChannel) {
-            boolean appEnabled = manager.areNotificationsEnabled();
-            Intent settings = new Intent(appEnabled ? android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
-                    : android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName());
-            if (appEnabled) settings.putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, PairingService.CHANNEL);
-            new android.app.AlertDialog.Builder(this, Style.dark ? android.R.style.Theme_Material_Dialog_Alert : android.R.style.Theme_Material_Light_Dialog_Alert).setTitle(getString(com.termux.x11.app.R.string.xu_enable_pairing_notifications))
-                    .setMessage(getString(com.termux.x11.app.R.string.xu_pairing_notifications_hint))
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .setPositiveButton(getString(com.termux.x11.app.R.string.xu_open_notification_settings), (dialog, which) -> startActivityForResult(settings, REQUEST_PAIRING_SETTINGS)).show();
-            return;
-        }
+    private void showPairingNotificationHelp(PairingNotifications.Action action) {
+        boolean channel = action == PairingNotifications.Action.ENABLE_CHANNEL;
+        Intent settings = new Intent(channel ? android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
+                : android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName());
+        if (channel) settings.putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, PairingService.CHANNEL);
+        ActivationPage page = activation;
+        page.showNotificationHelp(() -> {
+            if (activation != page || !pairingPageActive()) return;
+            try {
+                startActivityForResult(settings, REQUEST_PAIRING_SETTINGS);
+                pairingNotifications.visitingSettings(action);
+            } catch (RuntimeException e) {
+                error(getString(com.termux.x11.app.R.string.xu_wireless_pairing_failed) + e.getLocalizedMessage());
+            }
+        }, () -> {
+            if (activation == page && pairingPageActive()) openWirelessSettingsForPairing(false);
+        });
+    }
+
+    private void openWirelessSettingsForPairing(boolean withNotification) {
         try {
-            startForegroundService(PairingService.startIntent(this));
+            if (withNotification) startForegroundService(PairingService.startIntent(this));
             startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
                     .putExtra(":settings:fragment_args_key", "toggle_adb_wireless"));
         } catch (RuntimeException e) {
@@ -1702,6 +1741,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if (pending.viaShizuku==null) connection=null;
     }
     private boolean resumePhoneAfterDenial;
+    private final WiredViewerRetry coldViewer=new WiredViewerRetry();
     private int awaitingViewer=Display.INVALID_DISPLAY;
     private long viewerDeadline;
     private final Runnable checkWiredViewer=this::place;
@@ -1733,13 +1773,18 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_NO_ANIMATION),opts.toBundle());
     }
 
+    private static MainActivity liveViewer() {
+        MainActivity host=MainActivity.getInstance("");
+        return host!=null && !host.isFinishing() && !host.isDestroyed() &&
+                host.getIntent().getBooleanExtra("xdesx_quiet",false) && host.getDisplay()!=null ? host : null;
+    }
+
     /** Move only our existing viewer. An accepted cold launch still needs to reach
      * the requested display before its input route or the phone surface is changed. */
-    private boolean acceptWiredViewer(Display target) {
+    private boolean acceptWiredViewer(Display target,boolean initial) {
         int id=target.getDisplayId();
-        MainActivity host=MainActivity.getInstance("");
-        boolean live=host!=null && !host.isFinishing() && !host.isDestroyed() &&
-                host.getIntent().getBooleanExtra("xdesx_quiet",false) && host.getDisplay()!=null;
+        MainActivity host=liveViewer();
+        boolean live=host!=null;
         if (live && host.getDisplay().getDisplayId()==id && host.getWindow().getDecorView().isAttachedToWindow()) {
             clearViewerWait();
             return true;
@@ -1758,7 +1803,15 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 } else try {
                     launchViewer(id);
                 } catch (SecurityException e) {
-                    // Android 17 refuses launches onto displays that cannot host tasks; moving our task still works.
+                    // Some wired outputs reject a direct cold launch, yet accept the same
+                    // move as a hot plug. Never do this for a cast, car or virtual display.
+                    if (coldViewer.denied(id,initial,TargetDisplay.isWired(target),
+                            !live && external<0 && !phoneMode && phoneDisplay<0)) {
+                        clearViewerWait();
+                        Log.i("Xdesx","Cold wired launch denied, preparing phone viewer for "+id);
+                        settingsHandler.post(checkWiredViewer);
+                        return false;
+                    }
                     if (!live || injector==null || !injector.movePhoneDesktop(from,id,host.getTaskId())) throw e;
                 }
             } catch (RemoteException | RuntimeException e) {
@@ -1776,11 +1829,44 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
 
     /** A display that refused the desktop changed state: try it again. */
     void retryOutput() { if (!isFinishing() && !isDestroyed()) place(); }
-    private void place() {
+    private void place() { place(false); }
+    private void place(boolean initial) {
         if (isFinishing() || isDestroyed()) return;
         Display wired=output();
         XdesxApp app=(XdesxApp)getApplication();
         if (awaitingViewer>=0 && (wired==null || wired.getDisplayId()!=awaitingViewer)) clearViewerWait();
+        if (coldViewer.pending()) {
+            int selected=TargetDisplay.isWired(wired) && !leavePhoneRequested && !carActive &&
+                    !switching && fullWindow==null ? wired.getDisplayId() : Display.INVALID_DISPLAY;
+            MainActivity host=liveViewer();
+            boolean attached=phoneDisplay>0 && external==phoneDisplay && host!=null && host.getTaskId()>=0 &&
+                    host.getDisplay().getDisplayId()==phoneDisplay && host.getWindow().getDecorView().isAttachedToWindow();
+            switch (coldViewer.next(selected,injector!=null,phoneMode,attached,SystemClock.uptimeMillis())) {
+                case WAIT_SERVICE: return;  // DesktopConnection will call place().
+                case START_PHONE:
+                    settingsHandler.postDelayed(checkWiredViewer,WiredViewerRetry.TIMEOUT_MS);
+                    showPhoneDesktop();
+                    return;
+                case USE_PHONE:
+                    // Let the usual phone path create and attach MainActivity before
+                    // acceptWiredViewer moves its own task. No change to output() or the profile.
+                    wired=null;
+                    settingsHandler.removeCallbacks(checkWiredViewer);
+                    settingsHandler.postDelayed(checkWiredViewer,100);
+                    break;
+                case MOVE:
+                    settingsHandler.removeCallbacks(checkWiredViewer);
+                    Log.i("Xdesx","Moving cold viewer from "+phoneDisplay+" to "+selected);
+                    break;
+                case FAILED:
+                    rejectOutput(wired,"phone viewer did not attach");
+                    return;
+                case CANCEL:
+                    settingsHandler.removeCallbacks(checkWiredViewer);
+                    if (wired==null && !phoneMode && external<0) resumePhoneAfterDenial=true;
+                    break;
+            }
+        }
         if (wired==null && resumePhoneAfterDenial && external<0 && !phoneMode && injector!=null) {
             resumePhoneAfterDenial=false;
             startPhoneDesktop();
@@ -1790,7 +1876,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if (physical && external!=wired.getDisplayId()) {
             if (switching) return;
             if (fullWindow!=null) {toggleWindow(fullWindow);return;}
-            if (!acceptWiredViewer(wired)) return;
+            if (!acceptWiredViewer(wired,initial)) return;
             desktopNative=false;
         }
         if ((phoneMode || phoneDisplay>=0) && (wired!=null || leavePhoneRequested)) {
@@ -2012,10 +2098,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
         if (request == REQUEST_PAIRING_SETTINGS) {
-            android.app.NotificationManager manager = getSystemService(android.app.NotificationManager.class);
-            android.app.NotificationChannel channel = manager.getNotificationChannel(PairingService.CHANNEL);
-            if (manager.areNotificationsEnabled() && (channel == null || channel.getImportance() != android.app.NotificationManager.IMPORTANCE_NONE))
-                openWirelessSettingsForPairing();
+            pairingNotifications.settingsReturned();
+            settingsHandler.post(this::advancePairing);
             return;
         }
         if(request!=730 || result!=RESULT_OK || data==null || data.getData()==null) return;
@@ -2159,8 +2243,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if (action.equals("wifi-details")) {
             if (!panel.onWifi()) return;
             if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED)
-                requestPermissions(new String[]{android.Manifest.permission.ACCESS_COARSE_LOCATION,
-                        android.Manifest.permission.ACCESS_FINE_LOCATION}, REQUEST_WIFI_NAME);
+                runtimePermissions.request(REQUEST_WIFI_NAME, android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                        android.Manifest.permission.ACCESS_FINE_LOCATION);
             else panel.publish();
             return;
         }
@@ -2253,6 +2337,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if (controls!=null && getDisplay()!=null && id==getDisplay().getDisplayId()) sizePhoneScreen();
     }
     public void onDisplayRemoved(int id) {
+        if (coldViewer.targets(id)) place();
         updateDesktopRefresh();
         if (id==external) {
             if (phoneViewport!=null) phoneViewport.cancelGestures();
@@ -2488,6 +2573,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         w.setRefreshPaused(refreshPaused);
         panel.opened=androidWindowCount(); panel.publish();
         w.start();
+        ((XdesxApp)getApplication()).windowOpened();
     }
     private boolean routeUncapturedMouse(MotionEvent e) {
         if (mouse==null || external<0 || !e.isFromSource(InputDevice.SOURCE_MOUSE)) return false;
@@ -2627,6 +2713,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             AppSession.get(this).activateIfPaired();
             refreshActivation();
         }
+        if (pairingNotifications.needsCheck()) settingsHandler.post(this::advancePairing);
         restorePhoneIfReady();
         armPhoneTimeout();if(notifications!=null)notifications.refresh();}
     @Override protected void onDestroy() {

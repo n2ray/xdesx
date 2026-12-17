@@ -233,8 +233,9 @@
     <!-- 0.7.0, A5a: the setup pages, the privacy cover and the gamepad editor follow the design file -->
     <string name="xd_act_intro">Forwarding mouse and keyboard to Android apps needs a small service with shell permissions. No root, and no other app to install. You only pair once.</string>
     <string name="xd_act_step1">Connect to Wi-Fi. It must be connected while you activate; the phone\'s own hotspot may not count.</string>
-    <string name="xd_act_step2">Open Developer options, turn on “Wireless debugging”, then tap “Pair device with pairing code”.</string>
-    <string name="xd_act_step3">The pairing dialog has a 6-digit code. You can type it in xdesx\'s notification, or fill it in below.</string>
+    <string name="xd_act_manual">Pair manually</string>
+    <string name="xd_act_step2">Tap the button below and allow notifications. In Developer options, turn on “Wireless debugging” and tap “Pair device with pairing code”.</string>
+    <string name="xd_act_step3">Enter the 6-digit code in the xdesx notification. If you cannot, keep the pairing dialog open and use split screen or a floating window to enter the code and port below.</string>
     <string name="xd_act_later_short">When you open xdesx with wireless debugging on, it starts the service by itself. After a restart, activate again: if the system allows it, xdesx turns on wireless debugging by itself while on Wi-Fi.</string>
     <string name="xd_dash_cover_note">Content moves slightly every minute, against burn-in</string>
     <string name="xd_dash_cover_status">Battery %1$d%% · Sound paused · Mouse &amp; keyboard on the phone</string>

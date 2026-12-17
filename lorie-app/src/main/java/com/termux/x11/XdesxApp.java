@@ -12,6 +12,45 @@ import java.util.WeakHashMap;
 /** Apply desktop language inside our process. A framework locale relaunch tears down the X session. */
 public final class XdesxApp extends LorieApp implements Application.ActivityLifecycleCallbacks {
     private final WeakHashMap<Activity,Boolean> screens=new WeakHashMap<>();
+    private final MemoryPressure memory = new MemoryPressure();
+
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        trimDesktop(MemoryPressure.trim(level, visibleDesktop != null || carSurface != null), level);
+    }
+
+    @Override public void onLowMemory() {
+        super.onLowMemory();
+        trimDesktop(MemoryPressure.Tier.ALL_FREE, -1);
+    }
+
+    // Android 14+ can omit running-low callbacks. Sample once after a launch has allocated its
+    // working set. There is no observer, timer or system call on the frame and idle paths.
+    void windowOpened() {
+        if (!memory.afterLaunch(android.os.SystemClock.uptimeMillis())) return;
+        new android.os.Handler(getMainLooper()).postDelayed(() -> {
+            if (desktopController == null) return;
+            android.app.ActivityManager.MemoryInfo info = new android.app.ActivityManager.MemoryInfo();
+            try {
+                getSystemService(android.app.ActivityManager.class).getMemoryInfo(info);
+            } catch (RuntimeException unavailable) { return; }
+            trimDesktop(MemoryPressure.sample(info.lowMemory, info.availMem, info.threshold), 0);
+        }, 2000);
+    }
+
+    private void trimDesktop(MemoryPressure.Tier tier, int level) {
+        if (desktopController == null || !memory.accept(tier, android.os.SystemClock.uptimeMillis())) return;
+        int scheduled = desktopController.trimWindows(tier);
+        // The panel already watches xd/run. Dropping cache references preserves visible GTK images.
+        java.io.File signal = new java.io.File(getFilesDir(), "xd/run/trim-icons");
+        boolean sent = false;
+        try {
+            if (signal.getParentFile().isDirectory())
+                sent = signal.createNewFile() || signal.setLastModified(System.currentTimeMillis());
+        } catch (java.io.IOException | SecurityException ignored) {}
+        android.util.Log.i("Xdesx", "memory trim level=" + level + " tier=" + tier +
+                " panelSignal=" + sent + " readersScheduled=" + scheduled);
+    }
 
     @Override protected boolean showX11ControlsNotification() { return false; }
 

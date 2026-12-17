@@ -50,8 +50,9 @@ not dumpable), so the loaders are what is asked for, by the command line the app
 `xdesx-x11` X server that shell started: `BuiltinLinux.running()` is `SessionProcesses.desktop(table, "…/xd/session.sh",
 "xdesx-x11")`, and `state=RUNNING` means exactly that — an X server alone is a screen with nothing on it, black but for
 the pointer, which is what beta.48 left on the phone while the app said RUNNING. `desktop=1` adds the panel below that
-shell: a desktop that says it runs and draws nothing is the same black screen. `XdesxRuntime` watches both halves once a
-second; when either ends by itself it ends the other, writes `the desktop's session ended: ending the rest of it` to
+shell: a desktop that says it runs and draws nothing is the same black screen. `XdesxRuntime` waits for the shell to exit or for
+a Binder death notification from the verified X server. It checks once a second when the server identity or
+notification cannot be established. If either process exits on its own, the runtime stops the other, writes `the desktop's session ended: ending the rest of it` to
 `xdesx.log`, and reports STOPPED. Nothing restarts it.
 
 **A command is never dropped.** `stop()` takes one gate (`begin()`); a stop that arrives while an install, a stop or

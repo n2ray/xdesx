@@ -415,6 +415,7 @@ final class XdesxLinux implements AutoCloseable {
                 return;
             }
             if (result.startsWith("!")) throw new IOException(result.substring(1));
+            ((XdesxApp)context).windowOpened();
             if (fullscreen) {
                 BuiltinApps.Entry entry=apps.entry(key);
                 String wmClass=entry==null?"":entry.get("StartupWMClass");

@@ -81,8 +81,8 @@ final class Background {
 
     /** ON: Android will not trim this app's child processes. OFF: it will (more than the limit). UNKNOWN: unreadable. */
     static State childProcesses(Context c) {
-        Integer flag = globalInt(c, PHANTOM_SETTING);
-        if (flag != null && flag == 0) return State.ON;          // monitoring off (AOSP)
+        Boolean flag = monitorEnabled(c);
+        if (Boolean.FALSE.equals(flag)) return State.ON;
         int limit = phantomLimit();
         if (limit > 0) return limit >= RAISED ? State.ON : State.OFF;
         if (flag != null) return State.OFF;                      // monitoring on, limit unknown: the limit governs
@@ -138,7 +138,7 @@ final class Background {
         // AOSP's switch, and the only thing some ROMs honour. Written only when the limit path is not available or did
         // not make the exemption visible: on HyperOS this key is not read at all, so it stays as the ROM left it.
         if (childProcesses(c) != State.ON) {
-            Integer flag = globalInt(c, PHANTOM_SETTING);
+            Boolean flag = monitorEnabled(c);
             if (flag != null) {
                 try {
                     Settings.Global.putInt(c.getContentResolver(), PHANTOM_SETTING, 0);
@@ -243,11 +243,9 @@ final class Background {
 
     // ---- helpers ----
 
-    private static Integer globalInt(Context c, String key) {
+    private static Boolean monitorEnabled(Context c) {
         try {
-            String v = Settings.Global.getString(c.getContentResolver(), key);
-            if (v == null) return null;           // the key does not exist on this ROM
-            return Integer.parseInt(v.trim());
+            return PhantomMonitor.read(Settings.Global.getString(c.getContentResolver(), PHANTOM_SETTING));
         } catch (RuntimeException e) {
             return null;
         }

@@ -93,6 +93,16 @@ static void check_launcher(Panel *p) {
     GtkImage *picture=g_object_get_data(G_OBJECT(first),"picture");
     GdkPixbuf *cached=launcher_icon(p,path,50);
     g_assert_true(cached==gtk_image_get_pixbuf(picture));
+    GFile *trim=g_file_new_for_path("run/trim-icons");
+    state_changed(NULL,trim,NULL,G_FILE_MONITOR_EVENT_CREATED,p);
+    state_changed(NULL,trim,NULL,G_FILE_MONITOR_EVENT_ATTRIBUTE_CHANGED,p);
+    g_object_unref(trim);
+    g_assert_null(g_object_get_data(G_OBJECT(p->main_button),"launcher-icons"));
+    g_assert_true(cached==gtk_image_get_pixbuf(picture));
+    GdkPixbuf *refilled=launcher_icon(p,path,50);
+    g_assert_nonnull(refilled);
+    g_assert_true(refilled!=cached);
+    g_object_unref(refilled);
     gtk_entry_set_text(GTK_ENTRY(l->search),"EXAMPLE 99");
     filter_apps(NULL,l);
     settle();
