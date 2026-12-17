@@ -68,7 +68,7 @@ final class SurfaceProbe {
         Rect viewport = scene ? view.liveViewport() : null;
         Point desktop = scene ? view.screenSize() : null;
         int fd = active.getFd();
-        boolean gpu = scene && DesktopExperiment.gpu(), boost = gpu && DesktopExperiment.boost();
+        boolean gpu = scene && DesktopExperiment.gpu();
         new Thread(() -> {
             try {
                 System.loadLibrary("xdesx_android_frame");
@@ -76,7 +76,7 @@ final class SurfaceProbe {
                     // Every desktop frame waits for this thread, like the other display workers.
                     android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);
                     boolean done = live(output, fd, viewport.left, viewport.top,
-                            viewport.width(), viewport.height(), desktop.x, desktop.y, gpu, boost);
+                            viewport.width(), viewport.height(), desktop.x, desktop.y, gpu);
                     Log.i("XDesX", "Window layers " + (done ? "closed" : "disconnected"));
                     return;
                 }
@@ -118,6 +118,6 @@ final class SurfaceProbe {
     }
 
     private static native boolean live(Surface output, int fd, int x, int y, int width, int height,
-                                       int desktopWidth, int desktopHeight, boolean gpu, boolean boost);
+                                       int desktopWidth, int desktopHeight, boolean gpu);
     private static native boolean present(Surface output, int fd);
 }

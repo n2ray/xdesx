@@ -56,7 +56,7 @@ static Pixel over(Pixel fg, Pixel bg) {
 
 static void check(int w, int h) {
     LiveGpu gpu = {0};
-    assert(gpu_init(&gpu, w, h, w > W*4));
+    assert(gpu_init(&gpu, w, h));
     Pixel *bg = malloc(w*h*sizeof(Pixel)), *pixels = malloc(w*h*sizeof(Pixel)), top[W*H], cover[W*H];
     assert(bg && pixels);
     for (int y=0; y<h; ++y) for (int x=0; x<w; ++x)

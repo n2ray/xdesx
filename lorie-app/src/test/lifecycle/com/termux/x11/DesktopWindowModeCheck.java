@@ -25,12 +25,12 @@ public final class DesktopWindowModeCheck {
             expect(!DesktopWindowMode.automatic(dir.toFile(),null));
             expect(!DesktopWindowMode.automatic(dir.toFile(),DesktopWindowMode.profile("phone",36,"w:local:42",2560,1600,75)));
             java.util.Map<String,String> env=new java.util.HashMap<>();
-            expect(DesktopExperiment.acceptsProbe("wm-beta14","1.1.0-beta.14"));
-            expect(!DesktopExperiment.acceptsProbe("wm-beta13","1.1.0-beta.14"));
-            expect(!DesktopExperiment.acceptsProbe("wm-beta14","1.1.0-beta.13"));
-            expect(!DesktopExperiment.acceptsProbe("wm-beta14","1.1.0"));
-            expect(trial.equals(run.resolve("xdesx-wm-b14")));
-            Path previous=run.resolve("xdesx-wm-b13");
+            expect(DesktopExperiment.acceptsProbe("wm-beta15","1.1.0-beta.15"));
+            expect(!DesktopExperiment.acceptsProbe("wm-beta14","1.1.0-beta.15"));
+            expect(!DesktopExperiment.acceptsProbe("wm-beta15","1.1.0-beta.14"));
+            expect(!DesktopExperiment.acceptsProbe("wm-beta15","1.1.0"));
+            expect(trial.equals(run.resolve("xdesx-wm-b15")));
+            Path previous=run.resolve("xdesx-wm-b14");
             Files.writeString(previous,"layers,gpu,trace");
             expect(DesktopExperiment.begin(dir.toFile(),env).mode.isEmpty() && Files.exists(previous));
             Files.delete(previous);
@@ -48,16 +48,11 @@ public final class DesktopWindowModeCheck {
                 expect(DesktopExperiment.begin(dir.toFile(),env).mode.isEmpty());
                 expect(!DesktopExperiment.gpu() && !DesktopExperiment.trace() && env.get("XDESX_WM_ASYNC").equals("0"));
             }
-            expect(env.get("XDESX_WM_BOOST").equals("0") && !DesktopExperiment.boost());
-            expect(DesktopExperiment.request(dir.toFile(),"layers,gpu,boost,trace"));
-            expect(DesktopExperiment.begin(dir.toFile(),env).boost && DesktopExperiment.boost() && DesktopExperiment.gpu());
-            expect(env.get("XDESX_WM_BOOST").equals("1"));
-            expect(!DesktopExperiment.begin(dir.toFile(),env).boost && env.get("XDESX_WM_BOOST").equals("0"));
             expect(DesktopExperiment.request(dir.toFile(),"wm"));
             expect(DesktopExperiment.begin(dir.toFile(),env).mode.equals("wm"));
             expect(DesktopExperiment.request(dir.toFile(),"render"));
             expect(DesktopExperiment.begin(dir.toFile(),env).mode.equals("render"));
-            for (String invalid:new String[]{"render,motion","wm,compact","compat,motion","wm,direct","layers,other","render,gpu","layers,gpu,direct","layers,gpu,motion","layers,compact,gpu","layers,boost","boost"}) {
+            for (String invalid:new String[]{"render,motion","wm,compact","compat,motion","wm,direct","layers,other","render,gpu","layers,gpu,direct","layers,gpu,motion","layers,compact,gpu","layers,gpu,boost"}) {
                 try { DesktopExperiment.request(dir.toFile(),invalid); throw new AssertionError(invalid); }
                 catch (IllegalArgumentException expected) { expect(!Files.exists(trial)); }
             }

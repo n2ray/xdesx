@@ -374,6 +374,7 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         PictureSurface(android.content.Context c) {
             super(c);
             setClickable(true);   // the fingers of one gesture keep coming here
+            setWillNotDraw(true); // or the whole window is blended over the picture on every frame (placeArrow)
         }
 
         @Override public boolean onTouchEvent(android.view.MotionEvent e) {

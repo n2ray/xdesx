@@ -485,6 +485,12 @@ static bool visible(const Layers *s, const Layer *p) {
     return true;
 }
 
+/* An RGB pixmap that fills its rectangle. Rounded corners and shapes leave
+ * transparent pixels in the copy. */
+static bool solid(const Layer *p) {
+    return p->opaque && !p->opaque_radius;
+}
+
 /* The preflight avoids opening an Android lease when it is already clear
  * that the complete stack cannot fit. Allocation also checks row padding. */
 static Layer *paired_title(const Layers *s, Layer *p) {
@@ -526,7 +532,8 @@ static int stack_sources(Layers *s, LiveSource *items, uint64_t *bytes) {
                 .xid=!p->cutout && !p->edge ? p->proxy : 0,
                 .damage=s->partial ? &p->history : NULL,
                 .picture=p->picture,.cutout=p->cutout,.edge=p->edge,.outline=p->outline,.corners=p->corners,
-                .x=p->x,.y=t ? t->y : p->y,.width=p->width,.height=height};
+                .x=p->x,.y=t ? t->y : p->y,.width=p->width,.height=height,
+                .opaque=solid(p) && (!t || solid(t))};
             if (t) {
                 if (p->paired_title!=t->generation) {
                     p->paired_title=t->generation;

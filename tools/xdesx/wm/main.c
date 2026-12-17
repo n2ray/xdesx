@@ -31,7 +31,8 @@ static Desktop desk;
     X(_NET_WM_ALLOWED_ACTIONS) X(_NET_WM_ACTION_CLOSE) X(_NET_WM_ACTION_MINIMIZE) \
     X(_NET_WM_ACTION_MAXIMIZE_HORZ) X(_NET_WM_ACTION_MAXIMIZE_VERT) \
     X(_NET_WM_ACTION_FULLSCREEN) X(_NET_MOVERESIZE_WINDOW) X(_NET_WM_MOVERESIZE) X(_NET_WM_ACTION_MOVE) X(_NET_WM_ACTION_RESIZE) \
-    X(_NET_WM_STATE_MODAL) X(_NET_WM_STATE_SKIP_TASKBAR) \
+    X(_NET_WM_STATE_MODAL) X(_NET_WM_STATE_SKIP_TASKBAR) X(_NET_WM_STATE_ABOVE) \
+    X(_NET_WM_ACTION_ABOVE) X(_NET_SHOWING_DESKTOP) \
     X(_NET_WM_WINDOW_TYPE_NORMAL) X(_NET_WM_WINDOW_TYPE_DIALOG) X(_NET_WM_WINDOW_TYPE_UTILITY) \
     X(_XDESX_TILE_WINDOW) X(UTF8_STRING) X(_MOTIF_WM_HINTS) X(_XDESX_FRAME_FOR) X(_XDESX_FRAME_STYLE) X(_XDESX_PANEL_SCALE) X(_XDESX_PREFER_DARK) \
     X(_XDESX_TITLEBAR_RULE) X(_XDESX_NATIVE_FULLSCREEN) X(_GTK_FRAME_EXTENTS) X(WM_PROTOCOLS) X(WM_DELETE_WINDOW) \
@@ -89,17 +90,19 @@ static void publish_state(Client *c) {
     Window w = c->key.xid;
     unsigned long n;
     Atom *old = get(w,A(_NET_WM_STATE),XA_ATOM,&n);
-    Atom state[1024+6];
+    Atom state[1024+7];
     int used = 0;
     for (unsigned long i=0; i<n; i++)
         if (!layout_flag(old[i]) && old[i]!=A(_NET_WM_STATE_HIDDEN) &&
-                old[i]!=A(_NET_WM_STATE_MODAL) && old[i]!=A(_NET_WM_STATE_SKIP_TASKBAR)) state[used++]=old[i];
+                old[i]!=A(_NET_WM_STATE_MODAL) && old[i]!=A(_NET_WM_STATE_SKIP_TASKBAR) &&
+                old[i]!=A(_NET_WM_STATE_ABOVE)) state[used++]=old[i];
     if (old) XFree(old);
     if (c->layout & FULL) state[used++] = A(_NET_WM_STATE_FULLSCREEN);
     if (c->layout & MAX_H) state[used++] = A(_NET_WM_STATE_MAXIMIZED_HORZ);
     if (c->layout & MAX_V) state[used++] = A(_NET_WM_STATE_MAXIMIZED_VERT);
     if (c->modal) state[used++]=A(_NET_WM_STATE_MODAL);
     if (c->skip_switch) state[used++]=A(_NET_WM_STATE_SKIP_TASKBAR);
+    if (c->above) state[used++]=A(_NET_WM_STATE_ABOVE);
     if (c->iconic) state[used++] = A(_NET_WM_STATE_HIDDEN);
     put(w,A(_NET_WM_STATE),XA_ATOM,state,used);
     unsigned long wm[] = {c->iconic ? IconicState : NormalState, None};
@@ -120,6 +123,7 @@ static void publish_clients(void) {
 static bool stack_dirty;
 static void stack_frame(Client *c);
 
+enum Rank { RANK_BACK, RANK_APP, RANK_ABOVE, RANK_DOCK, RANK_DOCK_CHILD, RANK_FULL, RANKS };
 /* A transient follows its owner into the dock or active-fullscreen layer.
  * Bound the walk because clients may supply cyclic transient hints. */
 static Client *fullscreen_owner(Client *c) {
@@ -128,26 +132,29 @@ static Client *fullscreen_owner(Client *c) {
     return NULL;
 }
 static int stack_rank(Client *c, Client *full) {
-    if (full && fullscreen_owner(c)==full) return 4;
-    if (c->role==DOCK) return 2;
-    if (c->role==BACKGROUND) return 0;
-    for (size_t n=0;c && n<desk.count;n++,c=resolve(&desk,c->parent))
-        if (c->role==DOCK) return 3;
-    return 1;
+    if (full && fullscreen_owner(c)==full) return RANK_FULL;
+    if (c->role==DOCK) return RANK_DOCK;
+    if (c->role==BACKGROUND) return RANK_BACK;
+    int rank=RANK_APP;
+    for (size_t n=0;c && n<desk.count;n++,c=resolve(&desk,c->parent)) {
+        if (c->role==DOCK) return RANK_DOCK_CHILD;
+        if (c->above) rank=RANK_ABOVE;
+    }
+    return rank;
 }
 
 /* Insert out-of-order clients below the first higher layer. Native GTK popup
  * windows are override-redirect: leave their stacking relative to the dock
  * intact. ConfigureNotify from these requests never schedules another pass. */
 static bool order_docks(Window *children,unsigned n) {
-    Window first[5]={0};
+    Window first[RANKS]={0};
     Client *full=fullscreen_owner(desk.active);
     bool changed=false;
     for (unsigned i=0;i<n;i++) {
         Client *c=find(&desk,children[i]);
         if (!c || c->iconic) continue;
         int rank=stack_rank(c,full);
-        for (int j=rank+1;j<5;j++) if (first[j]) {
+        for (int j=rank+1;j<RANKS;j++) if (first[j]) {
             XWindowChanges v={.sibling=first[j],.stack_mode=Below};
             XConfigureWindow(display,c->key.xid,CWSibling|CWStackMode,&v);
             stack_frame(c);
@@ -274,7 +281,7 @@ static void read_hints(Client *c, bool initial) {
     c->no_input = !c->direct_input && !c->take_focus;
     const Atom actions[] = {A(_NET_WM_ACTION_MINIMIZE),A(_NET_WM_ACTION_MAXIMIZE_HORZ),
         A(_NET_WM_ACTION_MAXIMIZE_VERT),A(_NET_WM_ACTION_FULLSCREEN),
-        A(_NET_WM_ACTION_MOVE),A(_NET_WM_ACTION_RESIZE),A(_NET_WM_ACTION_CLOSE)};
+        A(_NET_WM_ACTION_MOVE),A(_NET_WM_ACTION_RESIZE),A(_NET_WM_ACTION_ABOVE),A(_NET_WM_ACTION_CLOSE)};
     /* Do not kill an entire X connection to close one window. */
     int count = (int)(sizeof(actions)/sizeof(actions[0])) - !c->can_delete;
     put(w,A(_NET_WM_ALLOWED_ACTIONS),XA_ATOM,actions,c->role == APP ? count : 0);
@@ -306,9 +313,20 @@ static void grab_click(Client *c, bool grab) {
     else XUngrabButton(display,Button1,AnyModifier,c->key.xid);
 }
 
+static void set_showing(bool showing) {
+    desk.showing=showing;
+    number(root,A(_NET_SHOWING_DESKTOP),showing);
+}
+
 static void focus(Client *c, Time time) {
     c=modal_target(&desk,c);
     if (c && c->role != APP) return;
+    /* Opening a window ends "show desktop". The others stay minimized. A
+     * panel popup is part of the desktop. */
+    if (c && desk.showing && stack_rank(c,NULL)!=RANK_DOCK_CHILD) {
+        EACH(item) item->swept=false;
+        set_showing(false);
+    }
     if (c && c->iconic) {
         c->iconic=false;
         XMapWindow(display,c->key.xid);
@@ -354,6 +372,36 @@ static void iconify(Client *c) {
     if (desk.active == c) focus(next_focus(&desk,c),CurrentTime);
 }
 
+/* Minimize every application window, then bring back exactly those. */
+static void show_desktop(bool show) {
+    if (show==desk.showing) return;
+    if (show) {
+        focus(NULL,CurrentTime);
+        /* iconify refuses the owner of a visible modal child. */
+        for (bool again=true;again;) {
+            again=false;
+            EACH(c) {
+                if (c->role!=APP || c->iconic || stack_rank(c,NULL)==RANK_DOCK_CHILD) continue;
+                iconify(c);
+                if (c->iconic) c->swept=again=true;
+            }
+        }
+        set_showing(true);
+        return;
+    }
+    set_showing(false);
+    Client *top=NULL;
+    EACH(c) {
+        if (!c->swept) continue;
+        c->swept=c->iconic=false;
+        XMapWindow(display,c->key.xid);
+        sync_frame(c,geometry(&desk,c));
+        publish_state(c);
+        if (focusable(c) && (!top || c->last_focus>top->last_focus)) top=c;
+    }
+    if (top) focus(top,CurrentTime);
+}
+
 static void forget(Client *c, bool destroyed) {
     if (resolve(&desk,drag.target) == c) end_drag();
     bool dock = c->role == DOCK;
@@ -382,6 +430,29 @@ static void read_parent(Client *c) {
     XGetTransientForHint(display,c->key.xid,&owner);
     Client *p = find(&desk,owner);
     c->parent = p && p != c ? p->key : (WindowKey){0};
+}
+
+/* Toolkits leave a window without a wanted position at the origin. Open it
+ * centered, and step aside from windows already standing on that spot. */
+static void place_new(Client *c, bool restored) {
+    Rect *r=&c->normal, work=available(c);
+    if (c->role!=APP || resolve(&desk,c->parent)) return;
+    if (!restored) {
+        XSizeHints hints=size_hints(c->key.xid);
+        if (hints.flags & USPosition) return;
+        r->x=work.x+(work.w-r->w)/2;
+        r->y=work.y+(work.h-r->h)/2;
+    }
+    int step=(32*panel_scale+50)/100;
+    for (size_t n=0;n<desk.count;n++) {
+        bool taken=false;
+        EACH(o)
+            if (o!=c && o->role==APP && !o->iconic && !o->layout &&
+                    o->normal.x==r->x && o->normal.y==r->y) taken=true;
+        if (!taken || r->x+step+r->w>work.x+work.w || r->y+step+r->h>work.y+work.h) break;
+        r->x+=step;
+        r->y+=step;
+    }
 }
 
 static void manage(Window w, bool existing) {
@@ -416,15 +487,19 @@ static void manage(Window w, bool existing) {
         c->layout |= layout_flag(state[i]);
         if (state[i]==A(_NET_WM_STATE_MODAL)) c->modal=true;
         if (state[i]==A(_NET_WM_STATE_SKIP_TASKBAR)) c->skip_switch=true;
+        if (state[i]==A(_NET_WM_STATE_ABOVE)) c->above=true;
     }
     if (state) XFree(state);
     read_hints(c,!existing);
+    Rect asked=c->normal;
     if (role==APP) read_frame(c,!existing);
+    bool restored=memcmp(&asked,&c->normal,sizeof(Rect))!=0;
     XSetWindowBorderWidth(display,w,0);
     frame_extents(w);
     number(w,A(_NET_WM_DESKTOP),0);
     if (role==APP) {
         fit_client(c,!existing);
+        if (!existing && (restored || (!asked.x && !asked.y))) place_new(c,restored);
         place(c);
     }
     publish_state(c);
@@ -488,9 +563,13 @@ static void request(XClientMessageEvent *m) {
         frame_extents(m->window);
         return;
     }
+    long *data = m->data.l;
+    if (m->message_type == A(_NET_SHOWING_DESKTOP)) {
+        show_desktop(data[0]!=0);
+        return;
+    }
     Client *c = find(&desk,m->window);
     if (!c || c->role != APP) return;
-    long *data = m->data.l;
     if (m->message_type == A(_NET_ACTIVE_WINDOW)) {
         focus(c,CurrentTime);
     } else if (m->message_type == A(_XDESX_TILE_WINDOW)) {
@@ -507,12 +586,17 @@ static void request(XClientMessageEvent *m) {
         if (data[0]<0 || data[0]>2) return;
         bool modal=data[1]==(long)A(_NET_WM_STATE_MODAL) || data[2]==(long)A(_NET_WM_STATE_MODAL);
         bool skip=data[1]==(long)A(_NET_WM_STATE_SKIP_TASKBAR) || data[2]==(long)A(_NET_WM_STATE_SKIP_TASKBAR);
+        bool above=data[1]==(long)A(_NET_WM_STATE_ABOVE) || data[2]==(long)A(_NET_WM_STATE_ABOVE);
+        if (above) {
+            c->above=data[0]==2 ? !c->above : data[0]==1;
+            stack_dirty=true;
+        }
         if (modal) c->modal=data[0]==2 ? !c->modal : data[0]==1;
         if (skip) c->skip_switch=data[0]==2 ? !c->skip_switch : data[0]==1;
         unsigned before=c->layout;
         change_layout(c,data[0],mask);
         if (before!=c->layout) layout_changed(c,before);
-        else if (modal || skip) publish_state(c);
+        else if (modal || skip || above) publish_state(c);
         if (modal && c->modal && resolve(&desk,c->parent)==desk.active && !c->iconic) focus(c,CurrentTime);
     } else if (m->message_type == A(_NET_WM_MOVERESIZE)) {
         begin_drag(c,data[2],(int)data[0],(int)data[1],(unsigned)data[3]);
@@ -696,6 +780,7 @@ static bool start(void) {
     put(root,A(_NET_SUPPORTED),XA_ATOM,atoms,IDUTF8_STRING);
     number(root,A(_NET_NUMBER_OF_DESKTOPS),1);
     number(root,A(_NET_CURRENT_DESKTOP),0);
+    set_showing(false);
     const unsigned long viewport[2] = {0,0};
     put(root,A(_NET_DESKTOP_VIEWPORT),XA_CARDINAL,viewport,2);
     update_workarea();

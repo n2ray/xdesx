@@ -121,7 +121,7 @@ try_xdesx_wm() {
     return 1
 }
 if [ -n "${XDESX_WM_TRIAL:-}" ]; then
-    echo "xdesx trial: wm=$XDESX_WM_TRIAL damage=${XDESX_WM_DAMAGE:-0} async=${XDESX_WM_ASYNC:-0} direct=${XDESX_WM_DIRECT:-0} trace=${XDESX_WM_TRACE:-0} compact=${XDESX_WM_COMPACT:-0} motion=${XDESX_WM_MOTION:-0} gpu=${XDESX_WM_GPU:-0} boost=${XDESX_WM_BOOST:-0}"
+    echo "xdesx trial: wm=$XDESX_WM_TRIAL damage=${XDESX_WM_DAMAGE:-0} async=${XDESX_WM_ASYNC:-0} direct=${XDESX_WM_DIRECT:-0} trace=${XDESX_WM_TRACE:-0} compact=${XDESX_WM_COMPACT:-0} motion=${XDESX_WM_MOTION:-0} gpu=${XDESX_WM_GPU:-0}"
 fi
 if ! try_xdesx_wm; then
     "$PWD/bin/xfwm4" --compositor=on &

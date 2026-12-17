@@ -1145,6 +1145,15 @@ public class MainActivity extends AppCompatActivity {
         return findViewById(R.id.lorieView);
     }
 
+    /** Whether one of the views that move over the desktop picture is shown. */
+    boolean overlaysPicture() {
+        for (int id : new int[]{R.id.mouse_buttons, R.id.mouse_helper_visibility, R.id.terminal_toolbar_view_pager}) {
+            View v = findViewById(id);
+            if (v != null && v.getVisibility() == View.VISIBLE) return true;
+        }
+        return false;
+    }
+
     public ViewPager getTerminalToolbarViewPager() {
         return findViewById(R.id.terminal_toolbar_view_pager);
     }

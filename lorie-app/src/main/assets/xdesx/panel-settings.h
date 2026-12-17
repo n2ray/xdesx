@@ -411,6 +411,7 @@ static void settings_contents(Panel *p) {
         gtk_box_pack_start(GTK_BOX(shortcuts),notification_label(T("窗口快捷键")),FALSE,FALSE,0);
         gtk_box_pack_start(GTK_BOX(shortcuts),notification_label(T("Alt + Tab 切换窗口，按住 Shift 反向切换。Alt + F4 关闭窗口。")),FALSE,FALSE,0);
         gtk_box_pack_start(GTK_BOX(shortcuts),notification_label(T("Super + ← / → 贴靠，↑ 最大化，↓ 还原或最小化。也可以右键点击任务栏中的窗口。")),FALSE,FALSE,0);
+        gtk_box_pack_start(GTK_BOX(shortcuts),notification_label(T("Super + D 显示桌面，再按一次恢复窗口。")),FALSE,FALSE,0);
     }
     setting_row(view,T("记住窗口布局"),"remember",yesno,yn,2,&p->remember);
     GtkWidget *b=gtk_button_new_with_label(T("将窗口移回屏幕内"));g_signal_connect(b,"clicked",G_CALLBACK(bring_back),p);gtk_widget_set_halign(b,GTK_ALIGN_START);gtk_box_pack_start(GTK_BOX(view),b,FALSE,FALSE,0);

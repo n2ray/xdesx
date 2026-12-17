@@ -604,7 +604,21 @@ int main(int argc, char **argv) {
     decorations(first,width,height);
     Window settings = XCreateSimpleWindow(d,root,0,0,600,370,0,0,0);
     XMapWindow(d,settings);
-    AWAIT(mapped(settings) && geometry(settings,0,32,600,370));
+    /* No position asked for: centered in the work area. The next one steps aside. */
+    int midx=(width-600)/2, midy=32+(height-32-370)/2;
+    AWAIT(mapped(settings) && geometry(settings,midx,midy,600,370));
+    Window twin=XCreateSimpleWindow(d,root,0,0,600,370,0,0,0);
+    XMapWindow(d,twin);
+    AWAIT(mapped(twin) && geometry(twin,midx+32,midy+32,600,370));
+    XDestroyWindow(d,twin);
+    Window pinned=XCreateSimpleWindow(d,root,0,0,600,370,0,0,0);
+    XSizeHints wanted={.flags=USPosition};
+    XSetWMNormalHints(d,pinned,&wanted);
+    XMapWindow(d,pinned);
+    AWAIT(mapped(pinned) && geometry(pinned,0,32,600,370));
+    XDestroyWindow(d,pinned);
+    AWAIT(client(-1)==4);
+    puts("PASS new windows open centered, step aside and keep a position the user asked for");
     XMoveWindow(d,settings,100,0);
     AWAIT(geometry(settings,100,32,600,370));
     XDestroyWindow(d,settings);
@@ -623,6 +637,60 @@ int main(int argc, char **argv) {
     AWAIT(has(second, horiz) && has(second, vert) && geometry(second, 0, 32, width, height - 32));
     CHECK(stacked_above(panel,second));
     puts("PASS dock, utility and fullscreen stacking after focus and explicit restack");
+    /* Keep above: over other windows and their dialogs, below the dock and a
+     * focused fullscreen window. */
+    Atom above=atom("_NET_WM_STATE_ABOVE");
+    CHECK(includes(root,"_NET_SUPPORTED",above) &&
+          includes(first,"_NET_WM_ALLOWED_ACTIONS",atom("_NET_WM_ACTION_ABOVE")));
+    request(first,"_NET_WM_STATE",1,above,0);
+    AWAIT(has(first,above) && stacked_above(first,second) && stacked_above(panel,first));
+    CHECK(focused(second));
+    XRaiseWindow(d,second);
+    settle(second);
+    AWAIT(stacked_above(first,second));
+    request(second,"_NET_WM_STATE",1,fullscreen,0);
+    AWAIT(has(second,fullscreen) && stacked_above(second,first));
+    request(second,"_NET_WM_STATE",0,fullscreen,0);
+    AWAIT(!has(second,fullscreen) && stacked_above(first,second));
+    request(first,"_NET_WM_STATE",0,above,0);
+    AWAIT(!has(first,above));
+    request(second,"_NET_ACTIVE_WINDOW",2,CurrentTime,0);
+    AWAIT(focused(second) && stacked_above(second,first));
+    puts("PASS keep above other windows, below the dock and fullscreen, and back");
+    /* Show desktop brings back what it minimized, and only that. */
+    Window owned=create("modal child"), away=create("minimized before");
+    Atom is_modal=atom("_NET_WM_STATE_MODAL");
+    XSetTransientForHint(d,owned,first);
+    XChangeProperty(d,owned,atom("_NET_WM_STATE"),XA_ATOM,32,PropModeReplace,(unsigned char *)&is_modal,1);
+    XMapWindow(d,owned);
+    AWAIT(focused(owned));
+    XMapWindow(d,away);
+    AWAIT(focused(away));
+    XIconifyWindow(d,away,DefaultScreen(d));
+    request(second,"_NET_ACTIVE_WINDOW",2,CurrentTime,0);
+    AWAIT(!mapped(away) && focused(second));
+    for (int round=0;round<2;round++) {
+        if (round) chord(XK_Super_L,XK_d);
+        else request(root,"_NET_SHOWING_DESKTOP",1,0,0);
+        AWAIT(value(root,"_NET_SHOWING_DESKTOP",XA_CARDINAL,0)==1 && active()==None);
+        CHECK(!mapped(first) && !mapped(second) && !mapped(owned) && mapped(panel) && has(first,hidden));
+        if (round) chord(XK_Super_L,XK_d);
+        else request(root,"_NET_SHOWING_DESKTOP",0,0,0);
+        AWAIT(value(root,"_NET_SHOWING_DESKTOP",XA_CARDINAL,0)==0 && focused(second));
+        CHECK(mapped(first) && mapped(owned) && !mapped(away) && !has(first,hidden));
+    }
+    chord(XK_Super_L,XK_d);
+    AWAIT(active()==None && !mapped(second));
+    request(second,"_NET_ACTIVE_WINDOW",2,CurrentTime,0); /* ends it, the rest stays away */
+    AWAIT(focused(second) && value(root,"_NET_SHOWING_DESKTOP",XA_CARDINAL,0)==0);
+    CHECK(!mapped(first) && !mapped(owned));
+    XDestroyWindow(d,owned);
+    XDestroyWindow(d,away);
+    request(first,"_NET_ACTIVE_WINDOW",2,CurrentTime,0);
+    AWAIT(focused(first) && client(-1)==3);
+    request(second,"_NET_ACTIVE_WINDOW",2,CurrentTime,0);
+    AWAIT(focused(second));
+    puts("PASS show desktop: modal owner, earlier minimized window, focus, shortcut and early end");
     XDestroyWindow(d, panel);
     AWAIT(value(root, "_NET_WORKAREA", XA_CARDINAL, 3) == (unsigned long)height &&
           geometry(second, 0, 0, width, height));

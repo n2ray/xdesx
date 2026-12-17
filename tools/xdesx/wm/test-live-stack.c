@@ -61,7 +61,7 @@ static void acknowledge(void);
 
 static void check_slot(Pixmap pm, Picture target, Pixmap reference, Picture full,
                        unsigned slot, bool fresh, int64_t expected) {
-    assert(count==1 && output.state==LIVE_PENDING && sent[0].damage);
+    assert(count==1 && output.state==LIVE_PENDING && sent[0].damage && sent[0].opaque==!sent[0].edge);
     LiveCopy copy=live_copy_slot(d,target,&sent[0],slot,fresh,true);
     assert(copy.clipped==(expected!=250*140));
     assert(copy.pixels==expected);
@@ -137,7 +137,7 @@ static void check_corner_pixels(Window w, Window back) {
     unsigned long v[]={12,2,0x987654};
     XChangeProperty(d,w,style,XA_CARDINAL,32,PropModeReplace,(unsigned char *)v,3);
     drain();
-    assert(count==1 && sent[0].edge && sent[0].corners.mask && !sent[0].cutout && !sent[0].xid);
+    assert(count==1 && sent[0].edge && sent[0].corners.mask && !sent[0].cutout && !sent[0].xid && !sent[0].opaque);
     assert(!sent[0].damage->stale[0] && !sent[0].damage->stale[1]);
     Pixmap pm=XCreatePixmap(d,root,250,140,32);
     Picture target=XRenderCreatePicture(d,pm,XRenderFindStandardFormat(d,PictStandardARGB32),0,NULL);

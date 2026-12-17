@@ -308,7 +308,7 @@ int main(int argc, char **argv) {
     unsigned num_mask = XkbKeysymToModifiers(d, XK_Num_Lock);
     unsigned scroll_mask = XkbKeysymToModifiers(d, XK_Scroll_Lock);
     int w = 800, h = fixed1080 ? 450 : 560;
-    Window win = XCreateSimpleWindow(d, DefaultRootWindow(d), 40, 70, w, h, 0, 0, 0);
+    Window win = XCreateSimpleWindow(d, DefaultRootWindow(d), 0, 0, w, h, 0, 0, 0); // the origin: the WM places it
     // Keep the overlap even before ConfigureNotify reaches this client.
     XSetWindowAttributes gravity={.bit_gravity=NorthWestGravity};
     XChangeWindowAttributes(d,win,CWBitGravity,&gravity);

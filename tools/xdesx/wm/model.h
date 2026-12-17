@@ -22,6 +22,7 @@ typedef struct Client {
     enum Role role;
     unsigned layout, pending_unmaps;
     bool iconic, no_input, direct_input, take_focus, can_delete;
+    bool above, swept;                   /* swept: minimized by "show desktop" */
     bool modal, skip_switch, dialog, settings, native_full, csd;
     int title;                           /* title height, retained in fullscreen */
     unsigned long frame[5]; /* title, left, right, bottom, top */
@@ -37,6 +38,7 @@ typedef struct {
     Rect screen, work;
     Client *first, *active;
     size_t count;
+    bool showing;                        /* the desktop, with windows swept aside */
 } Desktop;
 
 static inline Client *find(const Desktop *d, unsigned long id) {

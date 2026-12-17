@@ -8,13 +8,11 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Point;
 import android.graphics.PointF;
 import android.graphics.Rect;
 import android.graphics.RectF;
-import android.graphics.drawable.ColorDrawable;
 import android.opengl.GLES20;
 import android.net.Uri;
 import android.os.Build;
@@ -579,14 +577,17 @@ public class LorieView extends SurfaceView implements InputStub {
         setFocusable(true);
         setFocusableInTouchMode(true);
 
-        setBackground(new ColorDrawable(Color.TRANSPARENT) {
-            public boolean isStateful() {
-                return true;
-            }
-            public boolean hasFocusStateSpecified() {
-                return true;
-            }
-        });
+        // No background, not even a transparent one: a view that draws is kept out of the window's transparent region,
+        // and SurfaceFlinger then blends this whole window over the desktop on every frame.
+        setDefaultFocusHighlightEnabled(false);
+    }
+
+    /** Movable buttons are translated without a layout, so this region would go stale and cut them off. */
+    @Override public boolean gatherTransparentRegion(android.graphics.Region region) {
+        if (region == null || activity == null || !activity.overlaysPicture())
+            return super.gatherTransparentRegion(region);
+        region.setEmpty();
+        return true;
     }
 
     @Override

@@ -43,6 +43,9 @@ The manager tracks XID, session and creation serial, transient owners, modal act
 - Drag a border to preview the new size. Only release or Enter applies it. Escape dismisses the outline without resizing the application. This also applies to interactive resize requests from client-side decorations and Alt+F8. Moving a window still follows the pointer.
 - On a size change the Android proxy scales its last frame once into an X background pixmap while it waits for the new display buffer. The first matching frame replaces that background. Ordinary frame updates skip the scaling path.
 - Drag to the left or right edge to tile, or to the top to maximize. The taskbar context menu can tile or restore a window through `_XDESX_TILE_WINDOW`. Super plus an arrow offers the same actions. Down restores or minimizes.
+- A window that names no position opens centered in the work area. Further windows on the same spot step aside by a title height. A saved layout or a position the user asked for is kept.
+- `_NET_WM_STATE_ABOVE` keeps a window and its dialogs over other windows, below the panel and an active fullscreen window. Use "More window actions" in the taskbar menu. Picture-in-picture windows ask for it themselves.
+- Super+D, the taskbar context menu or `_NET_SHOWING_DESKTOP` minimize all application windows, then bring back exactly those. Opening a window ends the mode and leaves the others minimized.
 - Alt+Tab and Alt+Shift+Tab cycle windows. Alt+F4 requests close. Alt+F7 and Alt+F8 enter keyboard move and resize. Enter accepts and Escape cancels. Alt+F11 and Super+F11 toggle fullscreen. Plain F11 remains with the application.
 - Android windows retain their original virtual displays, X11 proxies and native fullscreen controls. The input owner is checked across proxy connections. Stale IME connections cannot commit into a different editor. The Android image still goes through its X proxy before being presented in a window layer.
 - `sh lorie-app/src/test/textbridge/run.sh` exercises the proxy input state. Actual external keyboard delivery, IME candidates, mixed native fullscreen and display hotplug still require a device. Use the existing [window checks](../../../linux/check/window-check.sh) and [lifecycle checks](../../../linux/check/lifecycle-check.sh).
@@ -62,6 +65,8 @@ The manager tracks each mapped InputOutput window with a named pixmap, a picture
 Only a layers trial may connect to the Android host on the existing same-UID menu socket. The WM sends the visible stack in bottom-to-top order. Each named pixmap generation gets a pair of reusable RGBA hardware buffers. XRender copies changed windows into the free slot, clearing the exterior of shaped windows. The worker waits for the X fence, sends buffer handles only on first use and waits for Android to release the replaced slots. At most one stack is in flight. New X events coalesce until an acknowledgement arrives. An idle desktop has no periodic IPC.
 
 After the first acknowledged transaction the X overlay holds wallpaper only. A window covered by one opaque rectangle can leave the stack. On reveal it gets a fresh copy. The X server patch skips the synthetic CopyWindow damage on pure translations under this backend. Actual content damage still forces a copy. The cursor is an independent foreground layer. Its shape has an immutable buffer and moving it alone skips the root GL swap.
+
+An RGB window that fills its rectangle is sent with `LIVE_OPAQUE`, so Android can leave out everything below it. Rounded or shaped windows stay translucent. The Android window hosting the desktop reports itself transparent over the picture unless a movable on-screen control is shown. Otherwise SurfaceFlinger blends that whole window on every frame. In `dumpsys SurfaceFlinger` neither it nor a fully covered base layer should be listed among the output layers.
 
 The receiver clips to the X desktop and places windows inside the renderer viewport. Android scales those layers independently of the X renderer filter. The limit is 24 visible layers including title bars and popups with 192 MiB of producer buffer storage, including row padding. Retiring generations may temporarily hold additional memory. A failed transfer, unsupported viewport or exceeded budget restores the full XRender overlay. The host sends a readiness notification after the viewport stabilizes. A stack that exceeded the budget may retry when it shrinks. Explicit XRender selection blocks both automatic recovery paths until the user enables layers again. The panel can also retry without restarting applications.
 
@@ -103,13 +108,13 @@ and an explicit compatible choice set `config/xdesx-wm-compat`. Changing
 outputs while running never switches the session's WM.
 
 Each beta accepts a one-start test configuration through the shell-only frame
-probe, under its own method name (`wm-beta14` here). Save work and exit the desktop normally before testing.
+probe, under its own method name (`wm-beta15` here). Save work and exit the desktop normally before testing.
 This does not change the persistent preference. Check the returned
 `accepted=true` before opening the desktop. Use `cancel` to remove an unused
 request. The existing developer WM marker takes priority.
 
 ```sh
-adb shell content call --uri content://io.github.n2ray.xdesx.androidframe --method wm-beta14 --arg layers,damage,async,trace
+adb shell content call --uri content://io.github.n2ray.xdesx.androidframe --method wm-beta15 --arg layers,damage,async,trace
 ```
 
 Compare `compat`, `layers`, `layers,damage`, `layers,async`, `layers,direct` and
@@ -120,10 +125,8 @@ acknowledged X image. Maximize or tile them and check the direct submission
 counter. The ordinary proxy path remains available. Check actual layer
 status, routing and the output image before crediting a result.
 
-`layers,gpu` composes the desktop into one output layer. `layers,gpu,boost`
-adds an ADPF hint session (Android 13+) and asks for a high-priority EGL
-context. The log line `Unified GPU boost:` tells what the device granted. With
-`trace`, each GPU frame logs its stages as `live gpu:`.
+`layers,gpu` composes the desktop into one output layer. With `trace`, each
+GPU frame logs its stages as `live gpu:`.
 
 Add `trace` to a short diagnostic run only. Capture xdesx-session.log before
 the next cold start and the corresponding XDesX logcat lines, then run

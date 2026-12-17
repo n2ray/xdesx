@@ -13,7 +13,7 @@ typedef struct { int w, h; } ANativeWindow;
 typedef struct { uint32_t width, height, layers, format; uint64_t usage; uint32_t stride; } AHardwareBuffer_Desc;
 typedef struct { AHardwareBuffer_Desc desc; } AHardwareBuffer;
 typedef struct { int left, top, right, bottom; } ARect;
-typedef struct { unsigned z; bool hidden; AHardwareBuffer *shown; } ASurfaceControl;
+typedef struct { unsigned z; bool hidden, opaque; AHardwareBuffer *shown; } ASurfaceControl;
 typedef struct Transaction {
     ASurfaceControl *changed[2 * LIVE_MAX];
     size_t count;
@@ -26,7 +26,7 @@ enum { AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM = 1, AHARDWAREBUFFER_USAGE_GPU_COLO
        ASURFACE_TRANSACTION_VISIBILITY_HIDE, ASURFACE_TRANSACTION_VISIBILITY_SHOW };
 #define __android_log_print(level,tag,...) do { if (0) fprintf(stderr,__VA_ARGS__); } while (0)
 
-static unsigned imports, released, created, removed, commits, copies, placements;
+static unsigned imports, released, created, removed, commits, copies, placements, opacities;
 static int mock_acquire = -1, transferred[2], timing_fd = -1;
 static unsigned transfers;
 static int fence[2];
@@ -130,9 +130,10 @@ static int ASurfaceTransactionStats_getPresentFenceFd(ASurfaceTransactionStats *
 }
 /* Keep the real scene loop and callback. test-live-gpu covers the shaders. */
 #define LIVE_GPU 1
-enum { ASURFACE_TRANSACTION_TRANSPARENCY_OPAQUE = 0 };
+enum { ASURFACE_TRANSACTION_TRANSPARENCY_TRANSPARENT, ASURFACE_TRANSACTION_TRANSPARENCY_TRANSLUCENT,
+       ASURFACE_TRANSACTION_TRANSPARENCY_OPAQUE };
 enum { GPU_RECV, GPU_SLOT, GPU_ACQUIRE, GPU_IMPORT, GPU_DRAW, GPU_WAIT, GPU_MARKS };
-typedef struct { bool trace, priority; uint64_t mark[GPU_MARKS], pixels; } LiveGpu;
+typedef struct { bool trace; uint64_t mark[GPU_MARKS], pixels; } LiveGpu;
 typedef struct { int unused; } LiveTexture;
 static void gpu_mark(LiveGpu *g, int stage) { if (g->trace) g->mark[stage] = 1; }
 static int AHardwareBuffer_allocate(AHardwareBuffer_Desc *d, AHardwareBuffer **out) {
@@ -145,10 +146,13 @@ static int AHardwareBuffer_allocate(AHardwareBuffer_Desc *d, AHardwareBuffer **o
     return 0;
 }
 static void ASurfaceTransaction_setBufferTransparency(ASurfaceTransaction *t, ASurfaceControl *c, int v) {
-    assert(v==ASURFACE_TRANSACTION_TRANSPARENCY_OPAQUE);
+    bool opaque = v==ASURFACE_TRANSACTION_TRANSPARENCY_OPAQUE;
+    assert(opaque != c->opaque && (opaque || (!unified && v==ASURFACE_TRANSACTION_TRANSPARENCY_TRANSLUCENT)));
+    c->opaque = opaque;
+    ++opacities;
     mark(t,c);
 }
-static bool gpu_init(LiveGpu *g, int w, int h, bool boost) { return g && w>0 && h>0 && boost==unified; }
+static bool gpu_init(LiveGpu *g, int w, int h) { return g && w>0 && h>0; }
 static void gpu_destroy(LiveGpu *g) { assert(g); }
 static void gpu_forget(LiveGpu *g, LiveTexture *tex) { assert(g && tex); }
 static bool gpu_draw(LiveGpu *g, const LiveFrame *f, AHardwareBuffer **inputs,
@@ -167,7 +171,7 @@ static bool gpu_draw(LiveGpu *g, const LiveFrame *f, AHardwareBuffer **inputs,
 static void *consumer(void *arg) {
     ANativeWindow win = {1292,646};
     int fd = *(int *)arg;
-    clean = run_scene(&win, fd, 6, 3, 1280, 640, 640, 320, unified, true);
+    clean = run_scene(&win, fd, 6, 3, 1280, 640, 640, 320, unified);
     close(fd);
     return NULL;
 }
@@ -193,14 +197,14 @@ static void handles(int fd, const LiveItem *p, enum Test bad) {
 static void run(enum Test test) {
     int pair[2];
     pthread_t thread;
-    imports = released = created = removed = commits = copies = placements = 0;
+    imports = released = created = removed = commits = copies = placements = opacities = 0;
     delay = test == NORMAL;
     assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
     assert(!pthread_create(&thread, NULL, consumer, &pair[1]));
     int fd = pair[0];
     expect(fd, LIVE_READY);
     LiveFrame f = {.width=640, .height=320, .count=2,
-                   .items={{1,-15,4,320,200,LIVE_NEW|LIVE_CONTENT,0},
+                   .items={{1,-15,4,320,200,LIVE_NEW|LIVE_CONTENT|LIVE_OPAQUE,0},
                            {2,450,50,240,280,LIVE_NEW|LIVE_CONTENT,0}}};
     if (test == DUPLICATE) f.items[1].id = 1;
     if (test == STALE_MODE) { f.width *= 2; f.height *= 2; }
@@ -239,6 +243,11 @@ static void run(enum Test test) {
     send_frame(fd, &f);
     handles(fd, &f.items[0], NORMAL);
     expect(fd, LIVE_DONE);
+    f.items[0].flags = LIVE_OPAQUE; /* neither moved nor repainted */
+    send_frame(fd, &f);
+    expect(fd, LIVE_DONE);
+    send_frame(fd, &f);
+    expect(fd, LIVE_DONE);
     f.count = 0;
     send_frame(fd, &f);
     expect(fd, LIVE_DONE);
@@ -248,7 +257,7 @@ finish:
     assert(!pthread_join(thread, NULL));
     close(fd);
     assert(clean == (test == NORMAL) && released == imports && removed == created);
-    if (test == NORMAL) assert(commits == 6 && copies == 4 && placements == 4 && imports == 6);
+    if (test == NORMAL) assert(commits == 7 && copies == 4 && placements == 4 && imports == 6 && opacities == 3);
 }
 static void check_v3(void) {
     int pair[2], received;

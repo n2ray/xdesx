@@ -328,7 +328,8 @@ bool live_send(LiveOutput *out, int width, int height, const LiveSource *sources
         visible[next.count] = s;
         if (next.extra.flags & LIVE_DIRECT) next.extra.xid[next.count] = s->xid;
         next.items[next.count++] = (LiveItem){
-            .id=s->id,.x=s->x,.y=s->y,.width=s->width,.height=s->height
+            .id=s->id,.x=s->x,.y=s->y,.width=s->width,.height=s->height,
+            .flags=s->opaque ? LIVE_OPAQUE : 0
         };
     }
 
@@ -340,7 +341,8 @@ bool live_send(LiveOutput *out, int width, int height, const LiveSource *sources
         LiveItem *item = &next.items[i];
         const LiveSource *s = visible[i];
         const LiveItem *prev = &out->frame.items[i];
-        if (prev->id != item->id || prev->x != item->x || prev->y != item->y) changed = true;
+        if (prev->id != item->id || prev->x != item->x || prev->y != item->y ||
+            (prev->flags ^ item->flags) & LIVE_OPAQUE) changed = true;
 
         Pool *p = NULL, *empty = NULL;
         for (int j=0; j<LIVE_MAX; ++j) {
@@ -350,7 +352,7 @@ bool live_send(LiveOutput *out, int width, int height, const LiveSource *sources
         if (!p) {
             p = empty;
             if (!p || !allocate(out,p,item)) return false;
-            item->flags = LIVE_NEW | LIVE_CONTENT;
+            item->flags |= LIVE_NEW | LIVE_CONTENT;
             for (int k=0; k<LIVE_SLOTS; ++k) out->handles[i][k] = p->targets[k].buffer;
         } else if (p->width != item->width || p->height != item->height) {
             return false; /* resize must have a fresh generation */
@@ -358,7 +360,7 @@ bool live_send(LiveOutput *out, int width, int height, const LiveSource *sources
             /* Even without damage, changing the owner of the content must
              * replace the previous direct buffer, never just reposition it. */
             p->slot ^= 1;
-            item->flags = LIVE_CONTENT;
+            item->flags |= LIVE_CONTENT;
         }
         item->slot = p->slot;
         if (item->flags & LIVE_CONTENT) {

@@ -17,7 +17,6 @@
 #include <sys/time.h>
 #include "live-placement.h"
 #include "live-motion.h"
-#include "live-hint.h"
 
 typedef struct {
     LiveItem item;
@@ -29,6 +28,7 @@ typedef struct {
     uint64_t bytes;
     unsigned z;
     uint32_t proxy;
+    bool opaque; /* as last told to Android, whose default is translucent */
     ARect src, dst;
 } Child;
 
@@ -52,8 +52,7 @@ typedef struct {
 
 typedef struct {
     Child pool[CAPACITY];
-    bool unified, boost;
-    LiveHint hint;
+    bool unified;
 #ifdef LIVE_GPU
     LiveGpu gpu;
     GpuRing output;
@@ -209,7 +208,7 @@ static bool valid_frame(const Scene *s, const LiveFrame *f) {
             p->width > LIVE_LIMIT || p->height > LIVE_LIMIT ||
             p->x <= -(int)p->width || p->x >= (int)f->width ||
             p->y <= -(int)p->height || p->y >= (int)f->height ||
-            (p->flags & ~(LIVE_NEW | LIVE_CONTENT))) return false;
+            (p->flags & ~(LIVE_NEW | LIVE_CONTENT | LIVE_OPAQUE))) return false;
         bytes += (uint64_t)p->width * p->height * 4 * LIVE_SLOTS;
         if (bytes > LIVE_BYTES) return false;
         for (unsigned j = 0; j < i; ++j)
@@ -275,7 +274,6 @@ static void dispose(Child *c) {
 }
 
 static void clear_scene(Scene *s) {
-    hint_close(&s->hint);
     s->trace_seq = 0;
     for (unsigned i=0; i<PRESENCE_SLOTS; ++i) {
         if (s->pending[i].seq) close(s->pending[i].fd);
@@ -344,7 +342,7 @@ static bool unified_init(Scene *s, ANativeWindow *win) {
                AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY
     };
     if ((uint64_t)desc.width*desc.height*4*(LIVE_SLOTS+GPU_OUTPUT_SLOTS) > LIVE_BYTES ||
-        !gpu_init(&s->gpu,desc.width,desc.height,s->boost)) return false;
+        !gpu_init(&s->gpu,desc.width,desc.height)) return false;
     for (int slot=0; slot<GPU_OUTPUT_SLOTS; ++slot) {
         if (AHardwareBuffer_allocate(&desc,&out->buffers[slot]) || !out->buffers[slot]) return false;
         AHardwareBuffer_Desc allocated;
@@ -395,7 +393,7 @@ static void trace_gpu(const Scene *s, uint64_t cpu) {
 
 static bool unified_present(Scene *s, const LiveFrame *f, int acquire, const unsigned *order) {
     GpuRing *out=&s->output;
-    uint64_t cpu=s->gpu.trace ? thread_cpu_ns() : 0, began=s->hint.session ? live_now_ns() : 0;
+    uint64_t cpu=s->gpu.trace ? thread_cpu_ns() : 0;
     AHardwareBuffer *inputs[LIVE_MAX]={0};
     LiveTexture *textures[LIVE_MAX]={0};
     for (int i=0; i<CAPACITY; ++i) {
@@ -420,7 +418,6 @@ static bool unified_present(Scene *s, const LiveFrame *f, int acquire, const uns
     AHardwareBuffer *buffer=out->buffers[slot];
     /* gpu_draw still finishes sampling every X input before LIVE_DONE. */
     if (!gpu_draw(&s->gpu,f,inputs,textures,buffer,acquire)) return false;
-    if (began) hint_report(&s->hint,live_now_ns()-began);
     if (s->gpu.trace) trace_gpu(s,thread_cpu_ns()-cpu);
     ASurfaceTransaction *t=ASurfaceTransaction_create();
     if (!t) return false;
@@ -500,12 +497,18 @@ static bool present(Scene *s, ANativeWindow *win, int fd, const LiveFrame *f, in
             c->proxy = 0;
         }
         bool moved = !c->z || c->item.x != p->x || c->item.y != p->y;
-        if (!moved && c->z == order[i] && !(p->flags & LIVE_CONTENT)) continue;
+        bool opaque = p->flags & LIVE_OPAQUE;
+        if (!moved && c->z == order[i] && !(p->flags & LIVE_CONTENT) && opaque == c->opaque) continue;
         if (moved && !geometry(t, c, s, f, p)) {
             ASurfaceTransaction_delete(t);
             return false;
         }
         if (!c->z) ASurfaceTransaction_setVisibility(t, c->layer, ASURFACE_TRANSACTION_VISIBILITY_SHOW);
+        if (opaque != c->opaque) {
+            ASurfaceTransaction_setBufferTransparency(t, c->layer, opaque ?
+                ASURFACE_TRANSACTION_TRANSPARENCY_OPAQUE : ASURFACE_TRANSACTION_TRANSPARENCY_TRANSLUCENT);
+            c->opaque = opaque;
+        }
         if (c->z != order[i]) {
             ASurfaceTransaction_setZOrder(t, c->layer, (int)order[i]);
             ++s->restack;
@@ -543,8 +546,8 @@ static bool present(Scene *s, ANativeWindow *win, int fd, const LiveFrame *f, in
 }
 
 static bool run_scene(ANativeWindow *win, int fd, int left, int top, int width, int height,
-                      int desktop_w, int desktop_h, bool unified, bool boost) {
-    Scene s = {.unified=unified, .boost=unified && boost, .surface_w = ANativeWindow_getWidth(win), .surface_h = ANativeWindow_getHeight(win),
+                      int desktop_w, int desktop_h, bool unified) {
+    Scene s = {.unified=unified, .surface_w = ANativeWindow_getWidth(win), .surface_h = ANativeWindow_getHeight(win),
                .left = left, .top = top, .width = width, .height = height,
                .desktop_w = desktop_w, .desktop_h = desktop_h};
     const struct timeval timeout = {.tv_sec = 2};
@@ -557,11 +560,6 @@ static bool run_scene(ANativeWindow *win, int fd, int left, int top, int width, 
     bool ok = false;
 #ifdef LIVE_GPU
     if (unified && !unified_init(&s,win)) goto done;
-    if (s.boost) {
-        bool hinted=hint_open(&s.hint);
-        __android_log_print(ANDROID_LOG_INFO,"XDesX","Unified GPU boost: hint=%d high-priority=%d",
-                            hinted,s.gpu.priority);
-    }
 #else
     if (unified) return false;
 #endif
@@ -600,11 +598,11 @@ done:
 #ifdef __ANDROID__
 JNIEXPORT jboolean JNICALL Java_com_termux_x11_SurfaceProbe_live(
         JNIEnv *env, jclass type, jobject surface, jint fd, jint left, jint top, jint width, jint height,
-        jint desktop_w, jint desktop_h, jboolean unified, jboolean boost) {
+        jint desktop_w, jint desktop_h, jboolean unified) {
     (void)type;
     ANativeWindow *win = ANativeWindow_fromSurface(env, surface);
     if (!win) return JNI_FALSE;
-    bool ok = run_scene(win, fd, left, top, width, height, desktop_w, desktop_h, unified, boost);
+    bool ok = run_scene(win, fd, left, top, width, height, desktop_w, desktop_h, unified);
     ANativeWindow_release(win);
     return ok ? JNI_TRUE : JNI_FALSE;
 }

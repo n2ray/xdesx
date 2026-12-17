@@ -57,6 +57,7 @@ typedef struct {
     CornerPaint corners;
     LiveTitle title; /* Optional title at row zero, included in height. */
     int x, y, width, height;
+    bool opaque;
 } LiveSource;
 
 /* Shared with the Xvfb pixel tests. Paint into the existing ARGB slot.

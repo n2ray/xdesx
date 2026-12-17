@@ -12,15 +12,15 @@ import java.util.Map;
 /** Private, one-start diagnostics. A trial never edits the saved startup choice. */
 final class DesktopExperiment {
     // Keep the shell method, build guard and one-start file on the same beta.
-    private static final int BETA=14;
+    private static final int BETA=15;
     static final String REQUEST="run/xdesx-wm-b"+BETA;
     private static volatile DesktopExperiment current=new DesktopExperiment("");
     final String mode;
-    final boolean damage, async, direct, trace, compact, motion, gpu, boost;
+    final boolean damage, async, direct, trace, compact, motion, gpu;
 
     private DesktopExperiment(String request) {
         String[] parts=request.split(",",-1);
-        boolean d=false,a=false,r=false,t=false,c=false,p=false,g=false,b=false;
+        boolean d=false,a=false,r=false,t=false,c=false,p=false,g=false;
         String m=parts[0];
         if (!m.equals("layers") && !m.equals("compat") && !m.equals("wm") &&
             !m.equals("render") && !m.isEmpty())
@@ -29,7 +29,6 @@ final class DesktopExperiment {
             switch(parts[i]) {
                 case "compact": c=true; break;
                 case "gpu": g=true; break;
-                case "boost": b=true; break;
                 case "motion": p=true; break;
                 case "trace": t=true; break;
                 case "damage": d=true; break;
@@ -41,10 +40,7 @@ final class DesktopExperiment {
         if (!m.equals("layers") && (d || a || r || c || p || g)) throw new IllegalArgumentException();
         // Direct Android proxies and position-only transactions require independent layers.
         if (g && (r || p || c)) throw new IllegalArgumentException();
-        // Scheduling hints for the GPU compositor only, to compare against plain gpu.
-        if (b && !g) throw new IllegalArgumentException();
         gpu=g;
-        boost=b;
         mode=m; damage=d; async=a; direct=r; trace=t; compact=c; motion=p;
     }
 
@@ -53,7 +49,6 @@ final class DesktopExperiment {
     }
 
     static boolean gpu() { return current.gpu; }
-    static boolean boost() { return current.boost; }
     static boolean motion() { return current.motion; }
     static boolean direct() { return current.direct; }
     static boolean trace() { return current.trace; }
@@ -90,7 +85,6 @@ final class DesktopExperiment {
         env.put("XDESX_WM_ASYNC",next.async?"1":"0");
         env.put("XDESX_WM_COMPACT",next.compact?"1":"0");
         env.put("XDESX_WM_GPU",next.gpu?"1":"0");
-        env.put("XDESX_WM_BOOST",next.boost?"1":"0");
         env.put("XDESX_WM_MOTION",next.motion?"1":"0");
         env.put("XDESX_WM_DIRECT",next.direct?"1":"0");
         current=next;

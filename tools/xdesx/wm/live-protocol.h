@@ -23,7 +23,9 @@ enum {
     LIVE_READY = 0x71, LIVE_DONE = 0x72, LIVE_MAX = 24, LIVE_SLOTS = 2,
     /* Local compositor storage only. The wire still exchanges two slots per input. */
     GPU_OUTPUT_SLOTS = 3,
-    LIVE_NEW = 1, LIVE_CONTENT = 2, LIVE_LIMIT = 8192,
+    /* OPAQUE: every pixel of the item is solid. Android may skip blending it
+     * and drop whatever it covers. */
+    LIVE_NEW = 1, LIVE_CONTENT = 2, LIVE_OPAQUE = 4, LIVE_LIMIT = 8192,
     LIVE_ACQUIRE = 1, LIVE_TRACE = 2, LIVE_DIRECT = 4, LIVE_MOTION = 8, LIVE_TRACE_LIMIT = 6000,
     LIVE_BYTES = 192 * 1024 * 1024
 };

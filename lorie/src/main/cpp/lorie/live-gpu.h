@@ -44,7 +44,7 @@ typedef struct {
     int width, height;
     uint64_t revision;
     GpuOutput outputs[GPU_OUTPUT_SLOTS];
-    bool trace, priority;
+    bool trace;
     uint64_t mark[GPU_MARKS], pixels;
 } LiveGpu;
 
@@ -83,21 +83,8 @@ static bool gpu_shader(GLuint program, GLenum kind, const char *source) {
     return ok != 0;
 }
 
-/* Ask for priority over the X server's copies. A driver may refuse it. */
-static EGLContext gpu_context(EGLDisplay d, EGLConfig config, bool boost) {
-    const EGLint normal[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
-    const EGLint high[] = { EGL_CONTEXT_CLIENT_VERSION, 2,
-                            EGL_CONTEXT_PRIORITY_LEVEL_IMG, EGL_CONTEXT_PRIORITY_HIGH_IMG, EGL_NONE };
-    const char *extensions = boost ? eglQueryString(d, EGL_EXTENSIONS) : NULL;
-    if (extensions && strstr(extensions, "EGL_IMG_context_priority")) {
-        EGLContext c = eglCreateContext(d, config, EGL_NO_CONTEXT, high);
-        if (c) return c;
-        eglGetError();
-    }
-    return eglCreateContext(d, config, EGL_NO_CONTEXT, normal);
-}
-
-static bool gpu_init(LiveGpu *g, int width, int height, bool boost) {
+static bool gpu_init(LiveGpu *g, int width, int height) {
+    const EGLint context[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
     const EGLint attrs[] = { EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE,
                             EGL_OPENGL_ES2_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8,
                             EGL_BLUE_SIZE, 8, EGL_NONE };
@@ -110,14 +97,8 @@ static bool gpu_init(LiveGpu *g, int width, int height, bool boost) {
         (!eglQueryString(d, EGL_VERSION) && !eglInitialize(d, NULL, NULL)) ||
         !eglChooseConfig(d, attrs, &config, 1, &count) || !count) return false;
     g->display = d;
-    g->context = gpu_context(d, config, boost);
+    g->context = eglCreateContext(d, config, EGL_NO_CONTEXT, context);
     if (!g->context) goto fail;
-    if (boost) {
-        EGLint level = 0;
-        g->priority = eglQueryContext(d, g->context, EGL_CONTEXT_PRIORITY_LEVEL_IMG, &level) &&
-                      level == EGL_CONTEXT_PRIORITY_HIGH_IMG;
-        eglGetError(); /* unsupported attribute */
-    }
     g->surface = eglCreatePbufferSurface(d, config, size);
     if (!g->surface || !eglMakeCurrent(d, g->surface, g->surface, g->context)) goto fail;
     GLint limit = 0, viewport[2] = {0};

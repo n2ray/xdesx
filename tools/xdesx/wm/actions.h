@@ -135,7 +135,7 @@ static void grab_shortcuts(void) {
     const struct { KeySym sym; unsigned mask; } keys[]={
         {XK_Tab,alt_mask},{XK_Tab,alt_mask|ShiftMask},{XK_F4,alt_mask},
         {XK_Left,super_mask},{XK_Right,super_mask},{XK_Up,super_mask},{XK_Down,super_mask},
-        {XK_F11,super_mask},{XK_F11,alt_mask},{XK_F7,alt_mask},{XK_F8,alt_mask}
+        {XK_d,super_mask},{XK_F11,super_mask},{XK_F11,alt_mask},{XK_F7,alt_mask},{XK_F8,alt_mask}
     };
     for (size_t i=0;i<sizeof(keys)/sizeof(*keys);i++) {
         KeyCode code=XKeysymToKeycode(display,keys[i].sym);
@@ -198,6 +198,10 @@ static void shortcut(XKeyEvent *key) {
     }
     if (cycle.active) {
         if (sym==XK_Escape) end_cycle(true);
+        return;
+    }
+    if (sym==XK_d) {
+        if (key->state & super_mask) show_desktop(!desk.showing);
         return;
     }
     Client *c=desk.active;

@@ -101,6 +101,9 @@ static GtkWidget *task_window_menu(WnckWindow *w) {
     if (key) XFree(key);
     return menu;
 }
+static void toggle_desktop(GtkMenuItem *entry,Panel *p) {
+    wnck_screen_toggle_showing_desktop(p->screen,!wnck_screen_get_showing_desktop(p->screen));
+}
 static gboolean task_context(GtkWidget *button,GdkEventButton *event,Panel *p) {
     if (event->button!=3) return FALSE;
     GPtrArray *windows=g_object_get_data(G_OBJECT(button),"windows");
@@ -115,6 +118,8 @@ static gboolean task_context(GtkWidget *button,GdkEventButton *event,Panel *p) {
             gtk_menu_item_set_submenu(GTK_MENU_ITEM(entry),task_window_menu(w));
         }
     }
+    g_signal_connect(item(menu,wnck_screen_get_showing_desktop(p->screen)?T("恢复窗口"):T("显示桌面")),
+        "activate",G_CALLBACK(toggle_desktop),p);
     popup(menu,button);
     return TRUE;
 }
