@@ -95,6 +95,9 @@ public class InjectorService extends IInjector.Stub {
     private final int onlyUid;
     /** Displays this session made for apps, by id, see AppDisplay. They end with the session. */
     private final HashMap<Integer, VirtualDisplay> appDisplays = new HashMap<>();
+    // Never block the input worker on dumpsys. Each attached reader has a new
+    // Surface, so a newer resize or a minimize supersedes the pending check.
+    private final ScheduledExecutorService layoutChecks = Executors.newSingleThreadScheduledExecutor();
 
     private static final int BACK_CHECK_MS = 800;
     private final boolean[] sideButtonIsKey = new boolean[2];
@@ -883,8 +886,39 @@ public class InjectorService extends IInjector.Stub {
         synchronized (appDisplays) {
             VirtualDisplay d = appDisplays.get(id);
             if (d == null) throw new IllegalArgumentException("no display " + id);
-            AppDisplay.resize(d, width, height, dpi, surface);
+            boolean checkLayout = AppDisplay.resize(d, width, height, dpi, surface);
+            if (!checkLayout || sessionOver || id <= 0 || width < 2 || height < 2) return;
+            String name = d.getDisplay().getName();
+            int slash = name.indexOf('/');
+            if (slash <= AppDisplay.WINDOW_PREFIX.length() || name.endsWith("/" + XdesxMacActivity.class.getName())) return;
+            String pkg = name.substring(AppDisplay.WINDOW_PREFIX.length(), slash);
+            if (!pkg.matches("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+")) return;
+            layoutChecks.schedule(() -> {
+                try {
+                    synchronized (appDisplays) {
+                        if (!sameWindow(id, d, surface)) return;
+                    }
+                    // TaskInfo and DisplayInfo already have the right dimensions.
+                    // Check the actual WindowState, scoped to this package, once.
+                    String[] result = exec(1000, "/system/bin/dumpsys", "window", pkg);
+                    if (result[0] != null || !WindowDump.staleFrame(result[1], pkg, id, width, height)) return;
+                    synchronized (appDisplays) {
+                        if (!sameWindow(id, d, surface)) return;
+                        Log.i(TAG, "Refreshing stale full-screen window on display " + id);
+                        AppDisplay.refreshLayout(d, width, height, dpi);
+                    }
+                } catch (RuntimeException e) {
+                    Log.w(TAG, "Could not refresh window on display " + id, e);
+                }
+            }, 450, TimeUnit.MILLISECONDS);
         }
+    }
+
+    // Guarded by appDisplays.
+    private boolean sameWindow(int id, VirtualDisplay d, Surface surface) {
+        return !sessionOver && id != xdesxFullscreenWindow && appDisplays.get(id) == d
+                && surface != null && d.getSurface() == surface && surface.isValid()
+                && d.getDisplay().getState() == android.view.Display.STATE_ON;
     }
 
     @Override public void setVirtualDisplayDensity(int id, int dpi) {
@@ -1679,6 +1713,7 @@ public class InjectorService extends IInjector.Stub {
 
     private void releaseDisplays() {
         synchronized (appDisplays) {
+            layoutChecks.shutdownNow();
             if (xdesxFullscreenWindow >= 0) closeXdesxFullscreen();
             closeReturnedHdmiLaunches();
             phoneLoginActive=false;

@@ -116,7 +116,8 @@ final class AppDisplay {
         }
     }
 
-    static void resize(VirtualDisplay display, int width, int height, int dpi, Surface surface) {
+    /** Whether to check for a stale letterbox after reattaching a shrinking display. */
+    static boolean resize(VirtualDisplay display, int width, int height, int dpi, Surface surface) {
         android.view.Display viewport = display.getDisplay();
         android.graphics.Point size = new android.graphics.Point();
         viewport.getRealSize(size);
@@ -124,12 +125,13 @@ final class AppDisplay {
                 || (size.x == width && size.y == height)) {
             display.resize(width, height, dpi);
             display.setSurface(surface);
-            return;
+            return false;
         }
 
         // HyperOS can put the live display-change snapshot on the phone. Commit the size
         // while this window's output is off, then attach the new reader to the same display.
         Surface previous = display.getSurface();
+        boolean checkLayout = previous != null && surface != null && (size.x > width || size.y > height);
         display.setSurface(null);
         try {
             long deadline = android.os.SystemClock.uptimeMillis() + 300;
@@ -143,9 +145,39 @@ final class AppDisplay {
                 android.os.SystemClock.sleep(8);
             } while (android.os.SystemClock.uptimeMillis() < deadline);
             display.setSurface(surface);
+            return checkLayout;
         } catch (RuntimeException failure) {
             display.setSurface(previous);
             throw failure;
+        }
+    }
+
+    /* A stale Android window needs an actual layout pass with the display on.
+     * Only the affected virtual display changes. Never use wm size/reset here:
+     * HyperOS can apply the phone's dimensions to the virtual display. */
+    static void refreshLayout(VirtualDisplay display, int width, int height, int dpi) {
+        android.view.Display viewport = display.getDisplay();
+        android.util.DisplayMetrics metrics = new android.util.DisplayMetrics();
+        viewport.getRealMetrics(metrics);
+        if (viewport.getState() != android.view.Display.STATE_ON || metrics.widthPixels != width
+                || metrics.heightPixels != height || metrics.densityDpi != dpi) return;
+        // Keep orientation unchanged. Wait for the transition so Android cannot
+        // coalesce both resize requests and skip the layout pass.
+        int w = width > height ? width : width - 1;
+        int h = width > height ? height - 1 : height;
+        if (w <= 0 || h <= 0) return;
+        android.graphics.Point size = new android.graphics.Point();
+        try {
+            display.resize(w, h, dpi);
+            long deadline = android.os.SystemClock.uptimeMillis() + 64;
+            do {
+                android.os.SystemClock.sleep(8);
+                viewport.getRealSize(size);
+                if (size.x == w && size.y == h) return;
+            } while (android.os.SystemClock.uptimeMillis() < deadline);
+            android.util.Log.w("XdesxInjector", "No layout transition on display " + viewport.getDisplayId());
+        } finally {
+            display.resize(width, height, dpi);
         }
     }
 
