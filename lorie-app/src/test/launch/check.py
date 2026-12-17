@@ -126,4 +126,23 @@ def check(root):
 
 with tempfile.TemporaryDirectory() as directory:
     check(Path(directory).resolve())
-print("xdesk-launch FIFO and command client ok")
+
+
+def check_panel_requests():
+    """Every launch the panel writes must pass the app's list of accepted panel actions."""
+    import re
+    main = Path(__file__).resolve().parents[2] / "main"
+    runtime = (main / "java/com/termux/x11/XdesxRuntime.java").read_text()
+    accepted = re.search(r'line\.matches\("(action \(.*?\))"\)\) \{\n\s*menu\.selected\("action"', runtime).group(1)
+    panel = (main / "assets/xdesx/panel-launcher.h").read_text()
+    for written in ('"linux-at-%u-%s"', '"linux-full-"', '"linux-profile-"'):
+        assert written in panel, written
+    app = "0123456789abcdef" * 2
+    for action in ("linux-" + app, "linux-at-4294967295-" + app, "linux-full-" + app, "linux-profile-" + app):
+        assert re.fullmatch(accepted, "action " + action), action
+    for action in ("linux-at--" + app, "linux-at-12345678901-" + app, "linux-at-1-" + app + "0"):
+        assert not re.fullmatch(accepted, "action " + action), action
+
+
+check_panel_requests()
+print("xdesk-launch FIFO, command client and panel launch requests ok")
