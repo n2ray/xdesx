@@ -35,7 +35,7 @@ static Desktop desk;
     X(_NET_WM_WINDOW_TYPE_NORMAL) X(_NET_WM_WINDOW_TYPE_DIALOG) X(_NET_WM_WINDOW_TYPE_UTILITY) \
     X(_XDESX_TILE_WINDOW) X(UTF8_STRING) X(_MOTIF_WM_HINTS) X(_XDESX_FRAME_FOR) X(_XDESX_PANEL_SCALE) X(_XDESX_PREFER_DARK) \
     X(_XDESX_TITLEBAR_RULE) X(_XDESX_NATIVE_FULLSCREEN) X(_GTK_FRAME_EXTENTS) X(WM_PROTOCOLS) X(WM_DELETE_WINDOW) \
-    X(WM_TAKE_FOCUS) X(WM_STATE) X(WM_CHANGE_STATE)
+    X(WM_TAKE_FOCUS) X(WM_STATE) X(WM_CHANGE_STATE) X(_XDESX_RESIZE_PREVIEW)
 #define INDEX(name) ID##name,
 #define NAME(name) #name,
 enum { PROPERTIES(INDEX) NUM_ATOMS };
@@ -152,11 +152,15 @@ static void place(Client *c) {
     sync_frame(c,r);
 }
 
+#include "interact.h"
+
 static void refit(Client *c) {
     if (c->role!=APP) return;
     if (c->preferred.w) c->normal=c->preferred;
     Rect before=c->normal;
     fit_client(c,false);
+    if (resolve(&desk,drag.target)==c && resizing() && memcmp(&drag.start,&c->normal,sizeof(Rect)))
+        end_drag();
     c->preferred=memcmp(&before,&c->normal,sizeof(Rect)) ? before : (Rect){0};
     place(c);
 }
@@ -166,6 +170,7 @@ static void refresh_frame(Client *c) {
     int title=c->title;
     read_frame(c,false);
     if (title!=c->title) {
+        if (resolve(&desk,drag.target)==c) end_drag();
         frame_extents(c->key.xid);
         refit(c);
     }
@@ -244,8 +249,6 @@ static void protocol(Window w, Atom request, Time time) {
     XSendEvent(display,w,False,NoEventMask,&ev);
 }
 
-#include "interact.h"
-
 /* Click-to-focus must replay the original button to the client. Never put
  * passive grabs on menus or on the panel's windows. */
 static void grab_click(Client *c, bool grab) {
@@ -267,7 +270,7 @@ static void focus(Client *c, Time time) {
     }
     if (c && c->no_input) return;
     if (desk.active != c) {
-        finish_drag(false);
+        end_drag();
         grab_click(desk.active,true);
         grab_click(c,false);
         Client *previous=desk.active;
@@ -308,7 +311,7 @@ static void iconify(Client *c) {
 }
 
 static void forget(Client *c, bool destroyed) {
-    if (resolve(&desk,drag.target) == c) finish_drag(false);
+    if (resolve(&desk,drag.target) == c) end_drag();
     bool dock = c->role == DOCK;
     bool refocus = desk.active == c;
     Client *next = refocus ? next_focus(&desk,c) : NULL;
@@ -410,6 +413,10 @@ static void configure(Client *c, unsigned mask, XWindowChanges v) {
         else if (mask & (CWX|CWY)) keep_reachable(&c->normal,work,false);
     }
     bool adjusted=memcmp(&requested,&c->normal,sizeof(Rect))!=0;
+    /* A real application-initiated geometry change supersedes a pending
+     * outline. Restacking or a request for the current size can keep it. */
+    if (resolve(&desk,drag.target)==c && resizing() && memcmp(&drag.start,&c->normal,sizeof(Rect)))
+        end_drag();
     if (adjusted) mask|=CWX|CWY|CWWidth|CWHeight;
     Rect r = geometry(&desk,c);
     v.x = r.x; v.y = r.y; v.width = r.w; v.height = r.h;
@@ -494,7 +501,7 @@ static void dispatch(XEvent *e) {
     }
     case ConfigureNotify:
         if (e->xconfigure.window == root && !e->xconfigure.send_event) {
-            finish_drag(false);
+            end_drag();
             desk.screen = (Rect){0,0,e->xconfigure.width,e->xconfigure.height};
             update_workarea();
         }
@@ -522,8 +529,17 @@ static void dispatch(XEvent *e) {
         break;
     case MotionNotify:
         c = resolve(&desk,drag.target);
-        if (c && drag.direction < KEY_SIZE)
-            drag_by(c,drag.start,e->xmotion.x_root-drag.x,e->xmotion.y_root-drag.y);
+        if (c && drag.direction < KEY_SIZE) {
+            /* Coalesce only adjacent motion. Never consume a release, a
+             * keyboard adjustment or a client request out of order. */
+            while (resizing() && XEventsQueued(display,QueuedAlready)) {
+                XEvent next;
+                XPeekEvent(display,&next);
+                if (next.type!=MotionNotify || next.xmotion.window!=e->xmotion.window) break;
+                XNextEvent(display,e);
+            }
+            drag_pointer(c,e->xmotion.x_root,e->xmotion.y_root,false);
+        }
         break;
     case ButtonRelease:
         if (drag.target.xid && (!drag.button || drag.button==e->xbutton.button))
@@ -532,7 +548,8 @@ static void dispatch(XEvent *e) {
         break;
     case ButtonPress:
         if (drag.target.xid) {
-            finish_drag(false);
+            if (drag.direction>=KEY_SIZE) commit_drag();
+            else end_drag();
             break;
         }
         if (e->xbutton.send_event || press_frame(&e->xbutton)) break;

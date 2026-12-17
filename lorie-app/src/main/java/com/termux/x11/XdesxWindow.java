@@ -253,6 +253,7 @@ final class XdesxWindow {
             frames.quitSafely();
             try { frames.join(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
             if (stream!=null) try { stream.close(); } catch (IOException ignored) {}
+            for (ImageReader old:retired) old.close();
             if (reader!=null) reader.close();
             finished.run();
         }
@@ -322,7 +323,17 @@ final class XdesxWindow {
         ImageReader old=reader;
         reader=next;
         Handler handler=new Handler(frames.getLooper());
-        if (old!=null) { old.setOnImageAvailableListener(null,null); handler.post(old::close); }
+        if (old!=null) {
+            old.setOnImageAvailableListener(null,null);
+            handler.post(() -> {
+                // Closing an ImageReader also releases its acquired images. X may
+                // still be sampling the previous frame for its resize background.
+                // streamReader alone only identifies the import table. A failed
+                // send can switch that table without leaving a frame to ack.
+                if (old==shownReader || (sent!=null && old==streamReader)) retired.add(old);
+                else old.close();
+            });
+        }
         next.setOnImageAvailableListener(this::frame,handler);
         handler.post(() -> frame(next));
         if (old==null && hdmiFirst && !mac()) requestFullscreen.run();
@@ -392,7 +403,9 @@ final class XdesxWindow {
     // and acks a frame once X's GPU is done with everything up to it: the image shown before may be reused
     // then, the one just shown stays held so X can draw it again on Expose. One frame is in flight at a time.
     private ParcelFileDescriptor stream;
-    private ImageReader streamReader;
+    private ImageReader streamReader,shownReader;
+    // At most the displayed and the in-flight reader, owned by the frame thread.
+    private final java.util.Set<ImageReader> retired=new java.util.HashSet<>();
     private final java.util.Set<Long> imported=new java.util.HashSet<>();
     private Image shown, sent;
     private static native int sendBuffer(HardwareBuffer buffer,int fd);
@@ -437,6 +450,8 @@ final class XdesxWindow {
             return 0;
         }
         if (shown!=null) shown.close();
+        if (shownReader!=streamReader && retired.remove(shownReader)) shownReader.close();
+        shownReader=streamReader;
         shown=sent;
         sent=null;
         ImageReader current=reader;

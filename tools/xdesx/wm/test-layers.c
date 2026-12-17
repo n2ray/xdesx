@@ -140,6 +140,41 @@ static Window focus(void) {
     return w;
 }
 
+static void resize_outline(void) {
+    Window w=XCreateSimpleWindow(d,root,100,160,300,180,0,0,0x86bd54);
+    XSetClassHint(d,w,&(XClassHint){.res_name="terminal",.res_class="Xfce4-terminal"});
+    XMapWindow(d,w);
+    AWAIT(focus()==w);
+    expect(396,240,0x86bd54,0,"original frame");
+    CHECK(XTestFakeMotionEvent(d,DefaultScreen(d),402,240,0));
+    CHECK(XTestFakeButtonEvent(d,Button1,True,0));
+    /* Wait for the grab before injecting motion. */
+    XSelectInput(d,w,PropertyChangeMask);
+    XEvent request={.xclient={.type=ClientMessage,.window=w,.format=32,
+        .message_type=XInternAtom(d,"_NET_REQUEST_FRAME_EXTENTS",False)}};
+    CHECK(XSendEvent(d,root,False,SubstructureRedirectMask,&request));
+    XEvent reply;
+    AWAIT(XCheckTypedWindowEvent(d,w,PropertyNotify,&reply) &&
+          reply.xproperty.atom==XInternAtom(d,"_NET_FRAME_EXTENTS",False));
+    CHECK(XTestFakeMotionEvent(d,DefaultScreen(d),462,240,0));
+    expect(458,240,0x398bf5,0,"moving outline");
+    expect(450,129,0x398bf5,0,"outline includes title");
+    expect(490,129,0x9260bc,0,"outline clipped");
+    expect(450,240,0x9260bc,0,"wallpaper inside extension");
+    expect(396,240,0x86bd54,0,"old client kept visible");
+    CHECK(XTestFakeMotionEvent(d,DefaultScreen(d),432,240,0));
+    expect(428,240,0x398bf5,0,"contracted outline");
+    expect(458,240,0x9260bc,0,"old edge removed");
+    expect(450,129,0x9260bc,0,"old title edge removed");
+    CHECK(visible(w,300,180));
+    CHECK(XTestFakeButtonEvent(d,Button1,False,0));
+    AWAIT(visible(w,330,180));
+    expect(428,240,0x86bd54,0,"outline replaced by resized client");
+    XDestroyWindow(d,w);
+    expect(428,240,0x9260bc,0,"outline cleaned up");
+    puts("PASS composited resize outline, old content and final bounds");
+}
+
 static void handoff(Atom cm) {
     Window existing = XCreateSimpleWindow(d, root, 100, 100, 300, 180, 0, 0, 0x9ca724);
     XSelectInput(d, existing, ButtonPressMask | ButtonReleaseMask);
@@ -323,6 +358,7 @@ int main(int argc, char **argv) {
     expect(430, 275, 0x9260bc, 0, "last window destroyed");
     CHECK(XGetSelectionOwner(d, cm) == owner);
     puts("PASS overlay input passthrough, restacking and destruction");
+    resize_outline();
     handoff(cm);
     XDeleteProperty(d, root, background);
     XFreePixmap(d, replacement);

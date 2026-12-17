@@ -145,7 +145,36 @@ static void key(KeySym sym) {
     XFlush(d);
 }
 
-static void drag(Window w, int direction, int x, int y, int dx, int dy) {
+static Window decoration_for(Window child, const char *property) {
+    Window parent, r, *kids = NULL, found = None;
+    unsigned int n = 0;
+    CHECK(XQueryTree(d, root, &r, &parent, &kids, &n));
+    for (unsigned int i = 0; i < n; ++i)
+        if (value(kids[i], property, XA_WINDOW, 0) == child) found = kids[i];
+    if (kids) XFree(kids);
+    return found;
+}
+
+static Window title_for(Window w) { return decoration_for(w, "_XDESX_FRAME_FOR"); }
+
+static int preview(Window w) {
+    Window p = decoration_for(w, "_XDESX_RESIZE_PREVIEW");
+    if (!p) return 0;
+    XWindowAttributes a;
+    CHECK(XGetWindowAttributes(d, p, &a) && a.override_redirect && a.map_state == IsViewable);
+    return 1;
+}
+
+/* Call after settle() so even a resize followed by an immediate restore
+ * counts as two notifications in the application, not zero. */
+static int configures(Window w) {
+    int count = 0;
+    XEvent event;
+    while (XCheckTypedWindowEvent(d, w, ConfigureNotify, &event)) ++count;
+    return count;
+}
+
+static void begin_drag(Window w, int direction, int x, int y) {
     CHECK(XTestFakeMotionEvent(d, DefaultScreen(d), x, y, 0));
     CHECK(XTestFakeButtonEvent(d, Button1, True, 0));
     XEvent e;
@@ -154,7 +183,10 @@ static void drag(Window w, int direction, int x, int y, int dx, int dy) {
     XUngrabPointer(d, CurrentTime);
     message(w, "_NET_WM_MOVERESIZE", x, y, direction, Button1, 1);
     settle(w);
-    CHECK(XTestFakeMotionEvent(d, DefaultScreen(d), x + dx, y + dy, 0));
+}
+
+static void release_at(Window w, int x, int y) {
+    CHECK(XTestFakeMotionEvent(d, DefaultScreen(d), x, y, 0));
     CHECK(XTestFakeButtonEvent(d, Button1, False, 0));
     settle(w);
 }
@@ -182,15 +214,54 @@ static void input(Window first, Window second) {
     AWAIT(geometry(second, 80, 90, 480, 300));
     key(XK_Escape);
     AWAIT(geometry(second, 70, 90, 480, 300));
+    XSelectInput(d, second, ButtonPressMask | ButtonReleaseMask | StructureNotifyMask);
     message(second, "_NET_WM_MOVERESIZE", 0, 0, 9, 0, 2);
     settle(second);
     key(XK_Down);
-    AWAIT(geometry(second, 70, 90, 480, 310));
+    key(XK_Down);
+    key(XK_Up);
+    settle(second);
+    CHECK(preview(second) && geometry(second, 70, 90, 480, 300) && configures(second) == 0);
     key(XK_Return);
     settle(second);
-    CHECK(geometry(second, 70, 90, 480, 310));
+    CHECK(!preview(second) && geometry(second, 70, 90, 480, 310) && configures(second) == 1);
 
-    drag(second, 8, 110, 120, 28, 19);
+    message(second, "_NET_WM_MOVERESIZE", 0, 0, 9, 0, 2);
+    settle(second);
+    key(XK_Right);
+    settle(second);
+    CHECK(preview(second));
+    key(XK_Escape);
+    settle(second);
+    CHECK(!preview(second) && geometry(second, 70, 90, 480, 310) && configures(second) == 0);
+
+    /* A client may change its own layout mid-drag. A late release must not
+     * replace that new geometry with a stale preview. */
+    begin_drag(second, 4, 110, 120);
+    CHECK(XTestFakeMotionEvent(d, DefaultScreen(d), 150, 150, 0));
+    settle(second);
+    CHECK(preview(second));
+    XResizeWindow(d, second, 490, 310);
+    settle(second);
+    CHECK(!preview(second) && geometry(second, 70, 90, 490, 310) && configures(second) == 1);
+    release_at(second, 166, 152);
+    CHECK(geometry(second, 70, 90, 490, 310) && configures(second) == 0);
+    XResizeWindow(d, second, 480, 310);
+    settle(second);
+    CHECK(configures(second) == 1);
+
+    begin_drag(second, 4, 110, 120);
+    CHECK(XTestFakeMotionEvent(d, DefaultScreen(d), 130, 130, 0));
+    settle(second);
+    CHECK(preview(second));
+    release_at(second, 110, 120);
+    CHECK(!preview(second) && geometry(second, 70, 90, 480, 310) && configures(second) == 0);
+
+    begin_drag(second, 8, 110, 120);
+    CHECK(XTestFakeMotionEvent(d, DefaultScreen(d), 125, 135, 0));
+    settle(second);
+    CHECK(!preview(second) && geometry(second, 85, 105, 480, 310));
+    release_at(second, 138, 139);
     AWAIT(geometry(second, 98, 109, 480, 310));
     message(second, "_NET_WM_MOVERESIZE", 0, 0, 10, 0, 2);
     settle(second);
@@ -210,9 +281,17 @@ static void input(Window first, Window second) {
     XSizeHints hints = {.flags = PMinSize | PBaseSize | PResizeInc, .min_width = 450, .min_height = 300,
                         .width_inc = 10, .height_inc = 5};
     XSetWMNormalHints(d, second, &hints);
-    drag(second, 0, 100, 111, 14, 35);
-    AWAIT(geometry(second, 118, 119, 460, 300));
-    puts("PASS focus-click replay, keyboard and pointer move/resize, size hints and cancellation");
+    begin_drag(second, 0, 100, 111);
+    (void)configures(second); /* Discard the live moves above. */
+    for (int step = 1; step <= 4; ++step) {
+        CHECK(XTestFakeMotionEvent(d, DefaultScreen(d), 100 + 3*step, 111 + 2*step, 0));
+        settle(second);
+        CHECK(preview(second) && focused(second) && client(-1) == 2);
+        CHECK(geometry(second, 98, 109, 480, 310) && configures(second) == 0);
+    }
+    release_at(second, 114, 146);
+    CHECK(!preview(second) && geometry(second, 118, 119, 460, 300) && configures(second) == 1);
+    puts("PASS focus-click replay, live moves, pointer and keyboard resize on commit, size hints and cancellation");
 }
 
 static int received(Window w, Atom protocol, Time *time) {
@@ -238,22 +317,9 @@ static void chord(KeySym mod, KeySym sym) {
     modifier(mod,False);
 }
 
-static Window title_for(Window child) {
-    Window parent,r,*kids=NULL,found=None;
-    unsigned int n=0;
-    CHECK(XQueryTree(d,root,&r,&parent,&kids,&n));
-    for (unsigned int i=0;i<n;++i)
-        if (value(kids[i],"_XDESX_FRAME_FOR",XA_WINDOW,0)==child) found=kids[i];
-    if (kids) XFree(kids);
-    return found;
-}
-
-static void frame_drag(Window w, int x, int y, int dx, int dy) {
+static void frame_press(Window w, int x, int y) {
     CHECK(XTestFakeMotionEvent(d,DefaultScreen(d),x,y,0));
     CHECK(XTestFakeButtonEvent(d,Button1,True,0));
-    settle(w);
-    CHECK(XTestFakeMotionEvent(d,DefaultScreen(d),x+dx,y+dy,0));
-    CHECK(XTestFakeButtonEvent(d,Button1,False,0));
     settle(w);
 }
 
@@ -277,10 +343,18 @@ static void decorations(Window previous, int width, int height) {
     CHECK(value(w,"_NET_FRAME_EXTENTS",XA_CARDINAL,2)==40);
     XMoveResizeWindow(d,w,120,160,417,232);
     AWAIT(geometry(w,120,160,417,232) && geometry(title,120,120,417,40));
-    frame_drag(w,170,140,25,30);
+    frame_press(w,170,140);
+    release_at(w,195,170);
     AWAIT(geometry(w,145,190,417,232) && geometry(title,145,150,417,40));
-    frame_drag(w,564,280,20,0);
-    AWAIT(geometry(w,145,190,437,232));
+    frame_press(w,564,280);
+    XSelectInput(d,w,StructureNotifyMask);
+    CHECK(XTestFakeMotionEvent(d,DefaultScreen(d),574,280,0));
+    settle(w);
+    CHECK(preview(w) && geometry(w,145,190,417,232) && geometry(title,145,150,417,40));
+    CHECK(configures(w)==0);
+    release_at(w,584,280);
+    CHECK(!preview(w) && geometry(w,145,190,437,232) && geometry(title,145,150,437,40));
+    CHECK(configures(w)==1);
     chord(XK_Super_L,XK_Left);
     AWAIT(geometry(w,0,72,width/2,height-72));
     chord(XK_Super_L,XK_Right);
@@ -304,9 +378,11 @@ static void decorations(Window previous, int width, int height) {
     Atom protocols[]={atom("WM_DELETE_WINDOW"),native};
     XSetWMProtocols(d,w,protocols,2);
     settle(w);
-    frame_drag(w,442,168,0,0);
+    frame_press(w,442,168);
+    release_at(w,442,168);
     AWAIT(received(w,native,NULL));
-    frame_drag(w,482,168,0,0);
+    frame_press(w,482,168);
+    release_at(w,482,168);
     AWAIT(!mapped(w) && !mapped(title) && focused(previous));
     request(w,"_NET_ACTIVE_WINDOW",2,CurrentTime,0);
     AWAIT(mapped(w) && mapped(title) && focused(w));
@@ -505,8 +581,15 @@ int main(int argc, char **argv) {
     Window survivor = create("after churn");
     XMapWindow(d, survivor);
     AWAIT(client(-1) == 2 && client(1) == survivor && focused(survivor));
+    message(survivor, "_NET_WM_MOVERESIZE", 0, 0, 9, 0, 2);
+    settle(survivor);
+    key(XK_Right);
+    settle(survivor);
+    CHECK(preview(survivor));
     XDestroyWindow(d, survivor);
     AWAIT(client(-1) == 1 && focused(first));
+    settle(first);
+    CHECK(!preview(survivor));
     XDestroyWindow(d, first);
     AWAIT(client(-1) == 0 && active() == None);
     CHECK(owner(root) == wm);

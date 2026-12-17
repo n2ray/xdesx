@@ -34,6 +34,7 @@ fi
 "$cc" -std=c11 -Wall -Wextra -Werror wm/main.c wm/layers.c -o "$tmp/xdesx-wm" $layers $x11
 "$cc" -std=c11 -Wall -Wextra -Werror wm/test-x11.c -o "$tmp/test-x11" $xtst $x11
 "$cc" -std=c11 -Wall -Wextra -Werror wm/test-layers.c -o "$tmp/test-layers" $xtst $layers $x11
+"$cc" -std=c11 -Wall -Wextra -Werror test-window-resize.c -o "$tmp/test-window-resize" $layers $x11
 
 "$cc" -std=c11 -Wall -Wextra -Werror -DXDESX_HOST_LIVE wm/test-live-stack.c wm/layers.c -o "$tmp/test-live-stack" $layers $x11
 
@@ -64,3 +65,4 @@ export XDESX_WM_TEST_DISPLAY=$DISPLAY
 "$tmp/test-x11" "$tmp/xdesx-wm"
 "$tmp/test-layers" "$tmp/xdesx-wm"
 "$tmp/test-live-stack"
+"$tmp/test-window-resize"

@@ -1,7 +1,7 @@
 /* Title buttons, pointer snapping and accelerators share the same state
  * transitions as requests from the dock and applications. */
 static void layout_changed(Client *c, unsigned before) {
-    if (resolve(&desk,drag.target)==c) finish_drag(false);
+    if (resolve(&desk,drag.target)==c) end_drag();
     place(c);
     publish_state(c);
     if ((before^c->layout)&FULL) {
@@ -35,7 +35,8 @@ static void act(Client *c, int action, Time time) {
 static void release_drag(XButtonEvent *e) {
     Client *c=resolve(&desk,drag.target);
     bool snap=c && drag.direction==MOVE && drag.moved && !c->dialog;
-    finish_drag(false);
+    if (c && drag.direction<MOVE) drag_pointer(c,e->x_root,e->y_root,true);
+    commit_drag();
     if (!snap) return;
     int edge=(panel_scale*6+50)/100;
     if (e->x_root<=desk.work.x+edge) set_layout(c,TILE_LEFT);

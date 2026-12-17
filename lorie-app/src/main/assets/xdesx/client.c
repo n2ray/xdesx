@@ -29,6 +29,7 @@ static int event(int fd, unsigned kind, unsigned x, unsigned y) {
     return send(fd, msg, sizeof(msg), MSG_NOSIGNAL) == sizeof(msg);
 }
 #include "window-wheel.h"
+#include "window-resize.h"
 
 /* A different process owns each Android proxy. Their FocusIn messages can
  * arrive at Android out of order. Timestamp before querying X so a sleeping
@@ -204,11 +205,12 @@ static void read_picture_cursor(int fd,uint32_t bytes,Display *d,Window win,stru
 }
 
 /* Android frames come on one stream per window. ImageReader cycles through a few buffers: each is
- * imported once, and copied straight into the window, whose background stays black. Android keeps the
+ * imported once, and copied straight into the window. Android keeps the
  * last shown image until the next frame is acknowledged, so Expose copies it again. */
 struct android_buffer { uint64_t id; xcb_pixmap_t pix; int w, h; };
 static struct android_buffer buffers[8];
 static int nbuffers, shown=-1;
+static struct resize_hold resize_hold;
 static void forget_buffers(Display *d) {
     for (int i=0;i<nbuffers;i++) XFreePixmap(d,buffers[i].pix);
     nbuffers=0; shown=-1;
@@ -238,10 +240,12 @@ static int android_frame(Display *d,xcb_connection_t *conn,Window win,GC gc,int 
         buffers[nbuffers++]=(struct android_buffer){id,pix,fw,fh};
     } else if (op!=1 || b==nbuffers || buffers[b].w!=fw || buffers[b].h!=fh) return 1;
     /* A resize and a submitted Android frame travel on independent sockets.
-     * Drain an old-size frame and its fence normally, but never put its pixels
-     * under the new input geometry (including replays on Expose). */
+     * Drain old-size frames and their fences without replacing the snapshot. */
     shown=fw==w && fh==h ? b : -1;
-    if (shown>=0) XCopyArea(d,buffers[b].pix,win,gc,0,0,fw,fh,0,0);
+    if (shown>=0) {
+        XCopyArea(d,buffers[b].pix,win,gc,0,0,fw,fh,0,0);
+        release_resize(d,win,&resize_hold);
+    }
     XFlush(d); // the copy must reach the server before the xcb request whose fence covers it
     xcb_dri3_buffers_from_pixmap_reply_t *reply=xcb_dri3_buffers_from_pixmap_reply(conn,
         xcb_dri3_buffers_from_pixmap(conn,buffers[b].pix),NULL);
@@ -303,6 +307,9 @@ int main(int argc, char **argv) {
     unsigned scroll_mask = XkbKeysymToModifiers(d, XK_Scroll_Lock);
     int w = 800, h = fixed1080 ? 450 : 560;
     Window win = XCreateSimpleWindow(d, DefaultRootWindow(d), 40, 70, w, h, 0, 0, 0);
+    // Keep the overlap even before ConfigureNotify reaches this client.
+    XSetWindowAttributes gravity={.bit_gravity=NorthWestGravity};
+    XChangeWindowAttributes(d,win,CWBitGravity,&gravity);
     char identity[256]="xdesx.app",metadata[PATH_MAX];
     snprintf(metadata,sizeof(metadata),"%s.class",argv[2]);
     FILE *identity_file=fopen(metadata,"r");
@@ -460,6 +467,8 @@ int main(int argc, char **argv) {
                     XNextEvent(d,&e);
                 }
                 if (w==e.xconfigure.width && h==e.xconfigure.height) continue;
+                hold_resize(d,win,&resize_hold,shown>=0?buffers[shown].pix:None,w,h,
+                            e.xconfigure.width,e.xconfigure.height);
                 w = e.xconfigure.width; h = e.xconfigure.height;
                 shown=-1;
                 if (!event(ctrl, 1, w, h)) return 1;
