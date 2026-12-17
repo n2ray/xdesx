@@ -21,6 +21,19 @@ final class XdesxWindow {
     private volatile boolean xGrab;
     private volatile boolean loginEditor;
     private final Object loginTarget=new Object();
+    // Only the main thread touches the Android view. The window thread can revoke its focus.
+    private android.widget.EditText loginField;
+    private volatile Object loginFocus=new Object();
+    Object loginFocus() { return loginFocus; }
+    android.widget.EditText loginField() { return loginEditor && !stopped ? loginField : null; }
+    void clearLoginField(android.widget.EditText field) {
+        if (loginField==field) loginField(null);
+    }
+    void loginField(android.widget.EditText field) {
+        loginField=field;
+        loginFocus=new Object();
+        syncHost();
+    }
     boolean loginEditor() { return loginEditor; }
     boolean androidEditor() { return !mac() || loginEditor; }
     Object phoneTarget() { return loginEditor ? loginTarget : this; }
@@ -55,6 +68,7 @@ final class XdesxWindow {
             if (stopped || !focused.acquire(this,high,low)) return false;
             changed=true;
         } else {
+            if (loginEditor) loginFocus=new Object();
             changed=focused.release(this);
             input.clear(); // The injector releases the old target on blur.
             if (!androidEditor() && display>=0) ScreenShareActivity.releaseInput(display);
@@ -278,6 +292,7 @@ final class XdesxWindow {
                     }
                     if (op==11) {
                         xGrab=x!=0;
+                        if (xGrab && loginEditor) loginFocus=new Object();
                         if (focused.get()==this) {
                             if (xGrab && !nativeFullscreen && !minimized)
                                 input.releaseKeys((packet,symbol) -> sendKey(5,packet,symbol));

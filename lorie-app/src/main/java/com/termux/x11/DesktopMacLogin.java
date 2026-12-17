@@ -127,12 +127,24 @@ final class DesktopMacLogin {
         cancel.setOnClickListener(v -> cancel());
         go.setOnClickListener(v -> submit(remember.isChecked()));
         secret.setOnEditorActionListener((v,action,event) -> { submit(remember.isChecked()); return true; });
+        // The editor is on a captured display. Use the already visible phone controller
+        // to host the IME, otherwise Android can place it behind the desktop.
+        if (phone()!=null) {
+            secret.setShowSoftInputOnFocus(false);
+            secret.setOnClickListener(v -> {
+                XdesxActivity controller=phone();
+                if (controller!=null && v==secret && !ImePlacement.hasPhysicalKeyboard())
+                    controller.showMacKeyboard(secret);
+            });
+        }
         owner.setContentView(scroll);
         secret.requestFocus();
+        window.loginField(secret);
     }
 
     private void clearField() {
         if (secret==null) return;
+        window.clearLoginField(secret);
         secret.getText().clear();
         secret.clearFocus();
         secret=null;

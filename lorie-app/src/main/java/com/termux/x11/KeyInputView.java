@@ -20,6 +20,8 @@ final class KeyInputView extends View {
         /** One of xdesx's modifier buttons is latched. */
         boolean latched();
         default boolean phoneEditor() { return true; }
+        default android.widget.EditText macField() { return null; }
+        default Object macFocus() { return null; }
         /** A physical keyboard's key the input method handed back through its connection. True when taken. */
         boolean physicalKey(android.view.KeyEvent e);
     }
@@ -133,7 +135,7 @@ final class KeyInputView extends View {
     }
 
     @Override public boolean onCheckIsTextEditor() {
-        return sink.phoneEditor();
+        return sink.macField()!=null || sink.phoneEditor();
     }
 
     /**
@@ -141,8 +143,18 @@ final class KeyInputView extends View {
      * so composing stays on the phone and corrections become backspaces and retyping on the target.
      */
     @Override public InputConnection onCreateInputConnection(EditorInfo o) {
+        final long id=++inputGeneration;
+        android.widget.EditText field=sink.macField();
+        if (field!=null) {
+            Object token=sink.macFocus();
+            return new MacPhoneIme(this,field,o,() -> inputGeneration==id && token!=null &&
+                    token==sink.macFocus() && field==sink.macField() && isAttachedToWindow() && hasWindowFocus());
+        }
         return sink.phoneEditor() ? bridge.create(o) : null;
     }
+
+    private long inputGeneration;
+    void revokeMacInput() { inputGeneration++; }
 
     TextBridge bridge() {
         return bridge;

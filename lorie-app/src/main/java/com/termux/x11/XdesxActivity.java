@@ -281,6 +281,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                     capture();
                 }
                 else if (mouse.hasPointerCapture()) mouse.releasePointerCapture();
+                syncMacKeyboard();
                 if (moved && fullWindow==null && (leavePhoneRequested || output()!=null)) place();
                 if (!moved) leavePhoneRequested=false;
             });
@@ -373,6 +374,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             keysIn.cancel();
         }
         if (mouse!=null) mouse.bridge().targetChanged();
+        syncMacKeyboard();
         XdesxWindow w=phonePassthroughTarget();
         if (windowCapture!=null && (w==null || w.displayId()!=windowCaptureDisplay)) stopWindowCapture();
         else refreshPhoneControls();
@@ -581,12 +583,18 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if (!keyboard) return;
         if (added && injector!=null) try { injector.xdesxRestorePhoneIme(); }
         catch (RemoteException e) { Log.w("Xdesx","restore external IME",e); }
-        if (added) keyboardEnvironmentChanged();
+        if (added) {
+            releaseMacKeyboard();
+            keyboardEnvironmentChanged();
+        }
         else scheduleKeyboardRefresh();
     }
     @Override public void onInputDeviceRemoved(int id) {
         refreshPhysicalPointer(id);
-        if (keyboards.remove(id)) scheduleKeyboardRefresh();
+        if (keyboards.remove(id)) {
+            scheduleKeyboardRefresh();
+            if (keyboards.isEmpty()) syncMacKeyboard();
+        }
         refreshInputDevices();
         releasePhoneKeys(id);
     }
@@ -1383,6 +1391,13 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 return phoneTargets.current(target==null ? null : target.phoneTarget());
             }
             public boolean latched() { return false; }
+            public android.widget.EditText macField() {
+                return boundMacField!=null && boundMacField==focusedMacField() ? boundMacField : null;
+            }
+            public Object macFocus() {
+                XdesxWindow target=phoneInputTarget();
+                return target==null ? null : target.loginFocus();
+            }
             public boolean phoneEditor() {
                 XdesxWindow target=phoneInputTarget();
                 return !gamePassthrough && (target==null || !target.androidEditor());
@@ -1559,8 +1574,11 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         // The viewer passing through this display on unplug takes the focus for a moment, and the system then shows
         // its bars over the desktop: hide them again, as onCreate does, whenever the focus comes back
         if(focused) getWindow().getDecorView().setSystemUiVisibility(5894);
-        if (focused) capture();
-        else {
+        if (focused) {
+            capture();
+            syncMacKeyboard();
+            if (macKeyboardPending) postMacKeyboard();
+        } else {
             leavingGameTouch=false;
             releasePhoneKeys(-1);
             if (pad!=null) pad.cancel();
@@ -2731,6 +2749,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         router.cancelAll();
         if(phoneViewport!=null)phoneViewport.cancelGestures();
         phoneResumed=false; touching=false; waking=false;
+        releaseMacKeyboard();
         settingsHandler.removeCallbacks(dimPhone);
         wakePhone();
         leavingGameTouch=false;
@@ -2741,15 +2760,85 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         // Dialogs consume Back themselves. At the touchpad root keep the desktop session alive.
         getWindow().getInsetsController().hide(WindowInsets.Type.ime());
     }
+    private android.widget.EditText boundMacField;
+    private Object boundMacFocus;
+    private boolean macKeyboardPending;
+    private android.widget.EditText focusedMacField() {
+        XdesxWindow target=phoneInputTarget();
+        if (!phoneResumed || switching || gamePassthrough || external<0 || target==null ||
+                (target!=fullWindow && !target.ownsAndroidEditor())) return null;
+        return target.loginField();
+    }
+
+    private void syncMacKeyboard() {
+        android.widget.EditText next=focusedMacField();
+        XdesxWindow target=phoneInputTarget();
+        if (next==boundMacField && (next==null || (target!=null && boundMacFocus==target.loginFocus()))) return;
+        releaseMacKeyboard();
+        if (next!=null && !ImePlacement.hasPhysicalKeyboard()) showMacKeyboard(next);
+    }
+
+    private void releaseMacKeyboard() {
+        if (boundMacField==null) return;
+        boundMacField=null;
+        boundMacFocus=null;
+        macKeyboardPending=false;
+        mouse.removeCallbacks(openMacKeyboard);
+        mouse.revokeMacInput();
+        if (mouse.hasWindowFocus()) {
+            getWindow().getInsetsController().hide(WindowInsets.Type.ime());
+            getSystemService(android.view.inputmethod.InputMethodManager.class).restartInput(mouse);
+        }
+    }
+
+    void showMacKeyboard(android.widget.EditText field) {
+        XdesxWindow target=phoneInputTarget();
+        if (target==null || field==null || field!=focusedMacField() || mouse==null) return;
+        if (boundMacField!=field) releaseMacKeyboard();
+        boundMacField=field;
+        boundMacFocus=target.loginFocus();
+        macKeyboardPending=true;
+        wakePhone();
+        // The virtual app may have taken display focus on the same pointer-down.
+        if (injector!=null && getDisplay()!=null && getDisplay().getDisplayId()==Display.DEFAULT_DISPLAY)
+            try { injector.focusDisplay(Display.DEFAULT_DISPLAY); }
+            catch (RemoteException e) { Log.w("Xdesx","focus phone keyboard",e); }
+        postMacKeyboard();
+    }
+
+    private void postMacKeyboard() {
+        mouse.removeCallbacks(openMacKeyboard);
+        mouse.post(openMacKeyboard);
+    }
+
+    private final Runnable openMacKeyboard=() -> {
+        if (!macKeyboardPending || boundMacField==null || boundMacField!=focusedMacField() ||
+                !mouse.isAttachedToWindow() || !mouse.hasWindowFocus() || !mouse.requestFocus()) return;
+        macKeyboardPending=false;
+        showControllerIme();
+    };
+
+    private void showControllerIme() {
+        android.view.inputmethod.InputMethodManager ime=getSystemService(android.view.inputmethod.InputMethodManager.class);
+        ime.restartInput(mouse);
+        ime.showSoftInput(mouse,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+        getWindow().getInsetsController().show(WindowInsets.Type.ime());
+    }
+
     private void showPhoneKeyboard() {
         if (switching || gamePassthrough || external<0) return;
         if (phoneImeVisible) {
+            macKeyboardPending=false;
             getWindow().getInsetsController().hide(WindowInsets.Type.ime());
             if (injector!=null) try {injector.xdesxRestorePhoneIme();}
             catch(RemoteException e){Log.w("Xdesx","restore input method route",e);}
             return;
         }
         XdesxWindow target=phoneInputTarget();
+        if (target!=null && target.loginEditor()) {
+            showMacKeyboard(target.loginField());
+            return;
+        }
         if (target!=null && target.androidEditor()) {
             if (injector==null) return;
             try {
@@ -2760,9 +2849,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             // text to the controller if the editor disappeared during a window switch.
             return;
         }
-        mouse.requestFocus();
-        getSystemService(android.view.inputmethod.InputMethodManager.class).restartInput(mouse);
-        getWindow().getInsetsController().show(WindowInsets.Type.ime());
+        if (mouse.requestFocus()) showControllerIme();
     }
     private void endDesktop() {
         ((XdesxApp)getApplication()).editorHostDisplay(-1);
@@ -2785,6 +2872,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         }
         if (pairingNotifications.needsCheck()) settingsHandler.post(this::advancePairing);
         restorePhoneIfReady();
+        syncMacKeyboard();
         armPhoneTimeout();if(notifications!=null)notifications.refresh();}
     @Override protected void onDestroy() {
         LorieView.hideDesktop(0); // static: must not outlive this controller at 5 fps
