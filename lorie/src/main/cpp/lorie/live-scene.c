@@ -17,6 +17,7 @@
 #include <sys/time.h>
 #include "live-placement.h"
 #include "live-motion.h"
+#include "live-hint.h"
 
 typedef struct {
     LiveItem item;
@@ -51,7 +52,8 @@ typedef struct {
 
 typedef struct {
     Child pool[CAPACITY];
-    bool unified;
+    bool unified, boost;
+    LiveHint hint;
 #ifdef LIVE_GPU
     LiveGpu gpu;
     GpuRing output;
@@ -273,6 +275,7 @@ static void dispose(Child *c) {
 }
 
 static void clear_scene(Scene *s) {
+    hint_close(&s->hint);
     s->trace_seq = 0;
     for (unsigned i=0; i<PRESENCE_SLOTS; ++i) {
         if (s->pending[i].seq) close(s->pending[i].fd);
@@ -341,7 +344,7 @@ static bool unified_init(Scene *s, ANativeWindow *win) {
                AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY
     };
     if ((uint64_t)desc.width*desc.height*4*(LIVE_SLOTS+GPU_OUTPUT_SLOTS) > LIVE_BYTES ||
-        !gpu_init(&s->gpu,desc.width,desc.height)) return false;
+        !gpu_init(&s->gpu,desc.width,desc.height,s->boost)) return false;
     for (int slot=0; slot<GPU_OUTPUT_SLOTS; ++slot) {
         if (AHardwareBuffer_allocate(&desc,&out->buffers[slot]) || !out->buffers[slot]) return false;
         AHardwareBuffer_Desc allocated;
@@ -372,8 +375,27 @@ static bool output_writable(int *release) {
     return true;
 }
 
+static uint64_t thread_cpu_ns(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID,&t);
+    return (uint64_t)t.tv_sec*1000000000+t.tv_nsec;
+}
+
+/* cpu_ns well below the sum of import and draw means we were preempted. The
+ * same work costing more cpu_ns means a slower core or a lower clock. */
+static void trace_gpu(const Scene *s, uint64_t cpu) {
+    const uint64_t *m=s->gpu.mark;
+    __android_log_print(ANDROID_LOG_INFO,"XDesX","live gpu: seq=%u lease=%u recv_ns=%"PRIu64
+                        " slot_ns=%"PRIu64" acquire_ns=%"PRIu64" import_ns=%"PRIu64" draw_ns=%"PRIu64
+                        " gpuwait_ns=%"PRIu64" cpu_ns=%"PRIu64" pixels=%"PRIu64,
+                        s->trace_seq,s->trace_id,m[GPU_RECV],m[GPU_SLOT]-m[GPU_RECV],
+                        m[GPU_ACQUIRE]-m[GPU_SLOT],m[GPU_IMPORT]-m[GPU_ACQUIRE],m[GPU_DRAW]-m[GPU_IMPORT],
+                        m[GPU_WAIT]-m[GPU_DRAW],cpu,s->gpu.pixels);
+}
+
 static bool unified_present(Scene *s, const LiveFrame *f, int acquire, const unsigned *order) {
     GpuRing *out=&s->output;
+    uint64_t cpu=s->gpu.trace ? thread_cpu_ns() : 0, began=s->hint.session ? live_now_ns() : 0;
     AHardwareBuffer *inputs[LIVE_MAX]={0};
     LiveTexture *textures[LIVE_MAX]={0};
     for (int i=0; i<CAPACITY; ++i) {
@@ -394,9 +416,12 @@ static bool unified_present(Scene *s, const LiveFrame *f, int acquire, const uns
     unsigned slot=out->next;
     unsigned previous=(slot+GPU_OUTPUT_SLOTS-1)%GPU_OUTPUT_SLOTS;
     if (!output_writable(&out->release[slot])) return false;
+    gpu_mark(&s->gpu,GPU_SLOT);
     AHardwareBuffer *buffer=out->buffers[slot];
     /* gpu_draw still finishes sampling every X input before LIVE_DONE. */
     if (!gpu_draw(&s->gpu,f,inputs,textures,buffer,acquire)) return false;
+    if (began) hint_report(&s->hint,live_now_ns()-began);
+    if (s->gpu.trace) trace_gpu(s,thread_cpu_ns()-cpu);
     ASurfaceTransaction *t=ASurfaceTransaction_create();
     if (!t) return false;
     if (!s->frames) {
@@ -518,8 +543,8 @@ static bool present(Scene *s, ANativeWindow *win, int fd, const LiveFrame *f, in
 }
 
 static bool run_scene(ANativeWindow *win, int fd, int left, int top, int width, int height,
-                      int desktop_w, int desktop_h, bool unified) {
-    Scene s = {.unified=unified, .surface_w = ANativeWindow_getWidth(win), .surface_h = ANativeWindow_getHeight(win),
+                      int desktop_w, int desktop_h, bool unified, bool boost) {
+    Scene s = {.unified=unified, .boost=unified && boost, .surface_w = ANativeWindow_getWidth(win), .surface_h = ANativeWindow_getHeight(win),
                .left = left, .top = top, .width = width, .height = height,
                .desktop_w = desktop_w, .desktop_h = desktop_h};
     const struct timeval timeout = {.tv_sec = 2};
@@ -532,6 +557,11 @@ static bool run_scene(ANativeWindow *win, int fd, int left, int top, int width, 
     bool ok = false;
 #ifdef LIVE_GPU
     if (unified && !unified_init(&s,win)) goto done;
+    if (s.boost) {
+        bool hinted=hint_open(&s.hint);
+        __android_log_print(ANDROID_LOG_INFO,"XDesX","Unified GPU boost: hint=%d high-priority=%d",
+                            hinted,s.gpu.priority);
+    }
 #else
     if (unified) return false;
 #endif
@@ -547,6 +577,10 @@ static bool run_scene(ANativeWindow *win, int fd, int left, int top, int width, 
         if (rc_frame < 0) break;
         s.trace_seq = (f.extra.flags & LIVE_TRACE) ? f.extra.seq : 0;
         s.trace_id = f.extra.trace_id;
+#ifdef LIVE_GPU
+        s.gpu.trace = s.trace_seq != 0;
+        gpu_mark(&s.gpu,GPU_RECV);
+#endif
         bool accepted = present(&s, win, fd, &f, acquire);
         s.trace_seq = 0;
         if (acquire >= 0) close(acquire);
@@ -566,11 +600,11 @@ done:
 #ifdef __ANDROID__
 JNIEXPORT jboolean JNICALL Java_com_termux_x11_SurfaceProbe_live(
         JNIEnv *env, jclass type, jobject surface, jint fd, jint left, jint top, jint width, jint height,
-        jint desktop_w, jint desktop_h, jboolean unified) {
+        jint desktop_w, jint desktop_h, jboolean unified, jboolean boost) {
     (void)type;
     ANativeWindow *win = ANativeWindow_fromSurface(env, surface);
     if (!win) return JNI_FALSE;
-    bool ok = run_scene(win, fd, left, top, width, height, desktop_w, desktop_h, unified);
+    bool ok = run_scene(win, fd, left, top, width, height, desktop_w, desktop_h, unified, boost);
     ANativeWindow_release(win);
     return ok ? JNI_TRUE : JNI_FALSE;
 }

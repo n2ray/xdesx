@@ -56,7 +56,7 @@ static Pixel over(Pixel fg, Pixel bg) {
 
 static void check(int w, int h) {
     LiveGpu gpu = {0};
-    assert(gpu_init(&gpu, w, h));
+    assert(gpu_init(&gpu, w, h, w > W*4));
     Pixel *bg = malloc(w*h*sizeof(Pixel)), *pixels = malloc(w*h*sizeof(Pixel)), top[W*H], cover[W*H];
     assert(bg && pixels);
     for (int y=0; y<h; ++y) for (int x=0; x<w; ++x)
@@ -104,7 +104,14 @@ static void check(int w, int h) {
             close(fd[1]);
         }
         unsigned before = clears;
+        gpu.trace = i==3 || i==6;
+        memset(gpu.mark, 0, sizeof(gpu.mark));
+        gpu.pixels = 99;
+        gpu_mark(&gpu, GPU_SLOT);
         assert(gpu_draw(&gpu, &f, inputs, textures, target, -1));
+        for (int m=GPU_ACQUIRE; m<GPU_MARKS; ++m)
+            assert(gpu.trace ? gpu.mark[m] && gpu.mark[m]>=gpu.mark[m-1] : !gpu.mark[m]);
+        if (gpu.trace) assert(gpu.pixels == (i==3 ? 0 : W*H));
         if (i<3 || i==14) assert(clears == before+1 && !glIsEnabled(GL_SCISSOR_TEST));
         if (i==3) assert(clears == before); /* reuse the identical first output */
         if (i==6) {

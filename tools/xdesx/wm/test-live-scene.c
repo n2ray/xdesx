@@ -131,7 +131,10 @@ static int ASurfaceTransactionStats_getPresentFenceFd(ASurfaceTransactionStats *
 /* Keep the real scene loop and callback. test-live-gpu covers the shaders. */
 #define LIVE_GPU 1
 enum { ASURFACE_TRANSACTION_TRANSPARENCY_OPAQUE = 0 };
-typedef struct { int unused; } LiveGpu, LiveTexture;
+enum { GPU_RECV, GPU_SLOT, GPU_ACQUIRE, GPU_IMPORT, GPU_DRAW, GPU_WAIT, GPU_MARKS };
+typedef struct { bool trace, priority; uint64_t mark[GPU_MARKS], pixels; } LiveGpu;
+typedef struct { int unused; } LiveTexture;
+static void gpu_mark(LiveGpu *g, int stage) { if (g->trace) g->mark[stage] = 1; }
 static int AHardwareBuffer_allocate(AHardwareBuffer_Desc *d, AHardwareBuffer **out) {
     assert(allocated_outputs < GPU_OUTPUT_SLOTS);
     *out=malloc(sizeof(**out));
@@ -145,7 +148,7 @@ static void ASurfaceTransaction_setBufferTransparency(ASurfaceTransaction *t, AS
     assert(v==ASURFACE_TRANSACTION_TRANSPARENCY_OPAQUE);
     mark(t,c);
 }
-static bool gpu_init(LiveGpu *g, int w, int h) { return g && w>0 && h>0; }
+static bool gpu_init(LiveGpu *g, int w, int h, bool boost) { return g && w>0 && h>0 && boost==unified; }
 static void gpu_destroy(LiveGpu *g) { assert(g); }
 static void gpu_forget(LiveGpu *g, LiveTexture *tex) { assert(g && tex); }
 static bool gpu_draw(LiveGpu *g, const LiveFrame *f, AHardwareBuffer **inputs,
@@ -164,7 +167,7 @@ static bool gpu_draw(LiveGpu *g, const LiveFrame *f, AHardwareBuffer **inputs,
 static void *consumer(void *arg) {
     ANativeWindow win = {1292,646};
     int fd = *(int *)arg;
-    clean = run_scene(&win, fd, 6, 3, 1280, 640, 640, 320, unified);
+    clean = run_scene(&win, fd, 6, 3, 1280, 640, 640, 320, unified, true);
     close(fd);
     return NULL;
 }

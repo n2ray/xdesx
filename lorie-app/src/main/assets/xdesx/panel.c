@@ -702,6 +702,7 @@ static void construct(GtkWidget *dock) {
     watch_anchor_clicks(p);
     gdk_window_add_filter(NULL,anchor_event,p);
     queue_anchor(p);
+    if(g_getenv("XDESX_WM_MODE"))wm_guard();
     g_signal_connect(p->screen,"active-window-changed",G_CALLBACK(active_task_changed),p);
     g_signal_connect(p->screen,"window-opened",G_CALLBACK(watch_task),p);
     g_signal_connect(p->screen,"window-closed",G_CALLBACK(task_list_changed),p);

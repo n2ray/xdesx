@@ -32,6 +32,10 @@ typedef struct {
     uint64_t revisions[LIVE_MAX];
 } GpuOutput;
 
+/* Diagnostic runs only: when each stage of a frame ended. GPU_WAIT is the
+ * time until our own commands completed, GPU_ACQUIRE until X's copies did. */
+enum { GPU_RECV, GPU_SLOT, GPU_ACQUIRE, GPU_IMPORT, GPU_DRAW, GPU_WAIT, GPU_MARKS };
+
 typedef struct {
     EGLDisplay display;
     EGLContext context;
@@ -40,7 +44,13 @@ typedef struct {
     int width, height;
     uint64_t revision;
     GpuOutput outputs[GPU_OUTPUT_SLOTS];
+    bool trace, priority;
+    uint64_t mark[GPU_MARKS], pixels;
 } LiveGpu;
+
+static void gpu_mark(LiveGpu *g, int stage) {
+    if (g->trace) g->mark[stage] = live_now_ns();
+}
 
 static void gpu_forget(LiveGpu *g, LiveTexture *tex) {
     if (tex->name) glDeleteTextures(1, &tex->name);
@@ -73,11 +83,24 @@ static bool gpu_shader(GLuint program, GLenum kind, const char *source) {
     return ok != 0;
 }
 
-static bool gpu_init(LiveGpu *g, int width, int height) {
+/* Ask for priority over the X server's copies. A driver may refuse it. */
+static EGLContext gpu_context(EGLDisplay d, EGLConfig config, bool boost) {
+    const EGLint normal[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
+    const EGLint high[] = { EGL_CONTEXT_CLIENT_VERSION, 2,
+                            EGL_CONTEXT_PRIORITY_LEVEL_IMG, EGL_CONTEXT_PRIORITY_HIGH_IMG, EGL_NONE };
+    const char *extensions = boost ? eglQueryString(d, EGL_EXTENSIONS) : NULL;
+    if (extensions && strstr(extensions, "EGL_IMG_context_priority")) {
+        EGLContext c = eglCreateContext(d, config, EGL_NO_CONTEXT, high);
+        if (c) return c;
+        eglGetError();
+    }
+    return eglCreateContext(d, config, EGL_NO_CONTEXT, normal);
+}
+
+static bool gpu_init(LiveGpu *g, int width, int height, bool boost) {
     const EGLint attrs[] = { EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE,
                             EGL_OPENGL_ES2_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8,
                             EGL_BLUE_SIZE, 8, EGL_NONE };
-    const EGLint context[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
     const EGLint size[] = { EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE };
     EGLConfig config;
     EGLint count = 0;
@@ -87,8 +110,14 @@ static bool gpu_init(LiveGpu *g, int width, int height) {
         (!eglQueryString(d, EGL_VERSION) && !eglInitialize(d, NULL, NULL)) ||
         !eglChooseConfig(d, attrs, &config, 1, &count) || !count) return false;
     g->display = d;
-    g->context = eglCreateContext(d, config, EGL_NO_CONTEXT, context);
+    g->context = gpu_context(d, config, boost);
     if (!g->context) goto fail;
+    if (boost) {
+        EGLint level = 0;
+        g->priority = eglQueryContext(d, g->context, EGL_CONTEXT_PRIORITY_LEVEL_IMG, &level) &&
+                      level == EGL_CONTEXT_PRIORITY_HIGH_IMG;
+        eglGetError(); /* unsupported attribute */
+    }
     g->surface = eglCreatePbufferSurface(d, config, size);
     if (!g->surface || !eglMakeCurrent(d, g->surface, g->surface, g->context)) goto fail;
     GLint limit = 0, viewport[2] = {0};
@@ -193,6 +222,7 @@ static bool gpu_draw(LiveGpu *g, const LiveFrame *frame, AHardwareBuffer **input
         if (poll(&fence, 1, 250) != 1 || fence.revents != POLLIN ||
             live_fence_type(acquire_fd) != LIVE_SYNC_FILE) return false;
     }
+    gpu_mark(g, GPU_ACQUIRE);
     GpuOutput *out = NULL;
     for (int i = 0; i < GPU_OUTPUT_SLOTS; ++i) {
         GpuOutput *slot = &g->outputs[i];
@@ -209,9 +239,16 @@ static bool gpu_draw(LiveGpu *g, const LiveFrame *frame, AHardwareBuffer **input
         if (updated || !textures[i]->revision) textures[i]->revision = ++g->revision;
     }
     if (glGetError() != GL_NO_ERROR) return false;
+    gpu_mark(g, GPU_IMPORT);
 
     GpuDamage d = gpu_damage(out, frame, textures);
-    if (d.left >= d.right || d.top >= d.bottom) return true;
+    if (d.left >= d.right || d.top >= d.bottom) {
+        g->pixels = 0;
+        gpu_mark(g, GPU_DRAW);
+        gpu_mark(g, GPU_WAIT);
+        return true;
+    }
+    g->pixels = (uint64_t)(d.right-d.left) * (d.bottom-d.top);
     out->valid = false;
     if (d.left || d.top || d.right != g->width || d.bottom != g->height) {
         glEnable(GL_SCISSOR_TEST);
@@ -233,6 +270,7 @@ static bool gpu_draw(LiveGpu *g, const LiveFrame *frame, AHardwareBuffer **input
         glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, v);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     }
+    gpu_mark(g, GPU_DRAW);
     /* LIVE_DONE also releases inputs. Never acknowledge a failed or incomplete
      * batch, even when SurfaceFlinger has already released the old output. */
     EGLSyncKHR sync = eglCreateSyncKHR(g->display, EGL_SYNC_FENCE_KHR, NULL);
@@ -240,6 +278,7 @@ static bool gpu_draw(LiveGpu *g, const LiveFrame *frame, AHardwareBuffer **input
     EGLint status = eglClientWaitSyncKHR(g->display, sync, EGL_SYNC_FLUSH_COMMANDS_BIT_KHR, 250000000);
     eglDestroySyncKHR(g->display, sync);
     if (status != EGL_CONDITION_SATISFIED_KHR || glGetError() != GL_NO_ERROR) return false;
+    gpu_mark(g, GPU_WAIT);
     out->count = frame->count;
     for (unsigned i=0; i<out->count; ++i) {
         out->items[i] = frame->items[i];

@@ -87,7 +87,7 @@ static void wm_mapped(GtkWidget *combo,GtkLabel *hint) {
 
 /* Shares the one-start request with DesktopExperiment. Never overwrite or
  * cancel a different diagnostic, or a startup choice saved by the user. */
-static const char gpu_once[]="run/xdesx-wm-b13";
+static const char gpu_once[]="run/xdesx-wm-b14";
 static const char gpu_request[]="layers,gpu";
 
 static int gpu_pending(void) {
@@ -126,6 +126,151 @@ static void gpu_toggled(GtkToggleButton *button,GtkComboBox *combo) {
     gpu_sync(combo,button);
 }
 
+/* The user vouches for the wired output this desktop was started on, after
+ * seeing it work. DesktopWindowMode hashes the phone, its Android version, the
+ * display and its mode: a change of any of them asks for a new confirmation. */
+static GtkWidget *enroll_button,*enroll_hint;
+static unsigned long live_state;
+static gboolean wm_lost;
+
+static char *enroll_path(void) {
+    const char *id=g_getenv("XDESX_WM_PROFILE");
+    if(!id || strlen(id)!=64 || strspn(id,"0123456789abcdef")!=64)return NULL;
+    return g_strconcat("config/verified-",id,NULL);
+}
+
+static void enroll_toggled(GtkToggleButton *button,GtkComboBox *combo);
+static void enroll_refresh(void) {
+    if(!enroll_button)return;
+    g_autofree char *path=enroll_path();
+    int saved=path?wm_marker(path):-1;
+    /* Only independent layers on the normal path prove what auto would start. */
+    gboolean works=live_state==2 && !wm_lost && g_strcmp0(g_getenv("XDESX_WM_GPU"),"1");
+    g_signal_handlers_block_matched(enroll_button,G_SIGNAL_MATCH_FUNC,0,0,NULL,enroll_toggled,NULL);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(enroll_button),saved==1);
+    g_signal_handlers_unblock_matched(enroll_button,G_SIGNAL_MATCH_FUNC,0,0,NULL,enroll_toggled,NULL);
+    gtk_widget_set_sensitive(enroll_button,saved==1 || (!saved && works));
+    gtk_label_set_text(GTK_LABEL(enroll_hint),
+        saved==1?T("已记住这台外屏。更换外屏、分辨率、刷新率或升级系统后需要重新确认。"):
+        !saved && works?T("确认窗口、菜单和全屏都正常后再勾选。只对启动本次桌面时连接的外屏生效。"):
+        T("请先在有线外屏上试用新桌面。独立窗口正常启用后，可在这里记住这台外屏。"));
+}
+
+static void enroll_toggled(GtkToggleButton *button,GtkComboBox *combo) {
+    g_autofree char *path=enroll_path();
+    if(path && gtk_toggle_button_get_active(button)) {
+        int fd=open(path,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC,0600);
+        if(fd>=0) {
+            gboolean ok=write(fd,"layers\n",7)==7;
+            if(close(fd)!=0 || !ok)unlink(path);
+            /* A one-start trial leaves the compatible choice behind, which
+             * would silently defeat the box just ticked. */
+            else if(wm_request()==WM_COMPAT)gtk_combo_box_set_active(combo,WM_AUTO);
+        }
+    } else if(path && wm_marker(path)==1)unlink(path);
+    enroll_refresh();
+}
+
+static void enroll_closed(GtkWidget *button,gpointer data) {
+    (void)data;
+    if(enroll_button==button)enroll_button=enroll_hint=NULL;
+}
+
+/* A window manager that dies leaves the applications alive on the X server,
+ * without frames or focus. The panel outlives it and sees its check window go,
+ * so the compatible manager can adopt them without ending the desktop. */
+static Window wm_check;
+static GtkWidget *wm_notice;
+
+static Window wm_current(void) {
+    GdkDisplay *display=gdk_display_get_default();
+    Display *d=GDK_DISPLAY_XDISPLAY(display);
+    Atom name=XInternAtom(d,"_NET_SUPPORTING_WM_CHECK",False);
+    Window found=DefaultRootWindow(d),last=None;
+    gdk_x11_display_error_trap_push(display);
+    /* The root's property outlives its owner. A live one points to itself. */
+    for(int i=0;i<2 && found;i++) {
+        Atom type=None;int format=0;unsigned long n=0,left;unsigned char *data=NULL;
+        last=found;
+        found=None;
+        if(XGetWindowProperty(d,last,name,0,1,False,XA_WINDOW,&type,&format,&n,&left,&data)==Success &&
+                type==XA_WINDOW && format==32 && n==1)found=*(Window *)data;
+        if(data)XFree(data);
+    }
+    gdk_x11_display_error_trap_pop_ignored(display);
+    return found==last?found:None;
+}
+
+/* Minimised windows are unmapped, and a starting window manager only adopts
+ * mapped ones. Show them again rather than losing them without a task button. */
+static void wm_show_iconic(void) {
+    GdkDisplay *display=gdk_display_get_default();
+    Display *d=GDK_DISPLAY_XDISPLAY(display);
+    Atom name=XInternAtom(d,"WM_STATE",False);
+    Window root,parent,*windows=NULL;
+    unsigned int count=0;
+    gdk_x11_display_error_trap_push(display);
+    if(XQueryTree(d,DefaultRootWindow(d),&root,&parent,&windows,&count))for(unsigned int i=0;i<count;i++) {
+        Atom type=None;int format=0;unsigned long n=0,left;unsigned char *data=NULL;
+        if(XGetWindowProperty(d,windows[i],name,0,2,False,name,&type,&format,&n,&left,&data)==Success &&
+                type==name && format==32 && n && *(unsigned long *)data==IconicState)XMapWindow(d,windows[i]);
+        if(data)XFree(data);
+    }
+    if(windows)XFree(windows);
+    XSync(d,False);
+    gdk_x11_display_error_trap_pop_ignored(display);
+}
+
+static gboolean wm_takeover(gpointer unused) {
+    (void)unused;
+    if(wm_current())return G_SOURCE_REMOVE;
+    wm_show_iconic();
+    g_autoptr(GSubprocess) child=g_subprocess_new(G_SUBPROCESS_FLAGS_NONE,NULL,"./bin/xfwm4","--compositor=on",NULL);
+    g_printerr("xdesx-wm ended, compatible window manager %s\n",child?"started":"unavailable");
+    wm_lost=TRUE;
+    g_unsetenv("XDESX_WM_MODE");
+    Display *d=GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
+    XDeleteProperty(d,DefaultRootWindow(d),XInternAtom(d,"_XDESX_LIVE_STATE",False));
+    XFlush(d);
+    /* The user never chose this manager by hand: do not start it again by
+     * itself. An explicit choice of every start stays as it is. */
+    if(!g_strcmp0(g_getenv("XDESX_WM_AUTO"),"1") && wm_request()==WM_AUTO)wm_set_request(WM_COMPAT);
+    live_state=0;
+    enroll_refresh();
+    if(!child)return G_SOURCE_REMOVE;
+    wm_notice=gtk_message_dialog_new(NULL,0,GTK_MESSAGE_WARNING,GTK_BUTTONS_CLOSE,"%s",T("已切换到兼容桌面"));
+    gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(wm_notice),"%s",
+        T("新窗口管理器意外退出，打开的窗口仍然保留。如果显示异常，请先保存工作，再重新打开桌面。"));
+    g_signal_connect(wm_notice,"response",G_CALLBACK(gtk_widget_destroy),NULL);
+    g_signal_connect(wm_notice,"destroy",G_CALLBACK(gtk_widget_destroyed),&wm_notice);
+    gtk_widget_show(wm_notice);
+    return G_SOURCE_REMOVE;
+}
+
+static GdkFilterReturn wm_event(GdkXEvent *raw,GdkEvent *unused,gpointer data) {
+    (void)unused;(void)data;
+    XEvent *e=raw;
+    if(wm_check && e->type==DestroyNotify && e->xdestroywindow.window==wm_check) {
+        wm_check=None;
+        /* Leave a moment for the X server to release what it held. */
+        g_timeout_add(300,wm_takeover,NULL);
+    }
+    return GDK_FILTER_CONTINUE;
+}
+
+static void wm_guard(void) {
+    GdkDisplay *display=gdk_display_get_default();
+    wm_check=wm_current();
+    gdk_window_add_filter(NULL,wm_event,NULL);
+    gdk_x11_display_error_trap_push(display);
+    if(wm_check)XSelectInput(GDK_DISPLAY_XDISPLAY(display),wm_check,StructureNotifyMask);
+    /* It can also have ended since session.sh saw it ready. */
+    if(gdk_x11_display_error_trap_pop(display) || !wm_check) {
+        wm_check=None;
+        g_timeout_add(300,wm_takeover,NULL);
+    }
+}
+
 static GtkWidget *wm_startup(GtkWidget *box) {
     const char *title=T("窗口管理器");
     gtk_box_pack_start(GTK_BOX(box),notification_label(title),FALSE,FALSE,0);
@@ -142,13 +287,22 @@ static GtkWidget *wm_startup(GtkWidget *box) {
     g_signal_connect(combo,"changed",G_CALLBACK(wm_changed),hint);
     g_signal_connect(combo,"map",G_CALLBACK(wm_mapped),hint);
     wm_mapped(combo,GTK_LABEL(hint));
+    enroll_button=gtk_check_button_new_with_label(T("在这台外屏上自动使用新桌面"));
+    enroll_hint=notification_label("");
+    gtk_box_pack_start(GTK_BOX(box),enroll_button,FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(box),enroll_hint,FALSE,FALSE,0);
+    g_signal_connect_object(enroll_button,"toggled",G_CALLBACK(enroll_toggled),combo,0);
+    g_signal_connect(enroll_button,"destroy",G_CALLBACK(enroll_closed),NULL);
+    enroll_refresh();
     GtkWidget *gpu=gtk_check_button_new_with_label(T("统一 GPU 合成（实验，仅下次启动）"));
     gtk_box_pack_start(GTK_BOX(box),gpu,FALSE,FALSE,0);
     g_signal_connect_object(gpu,"toggled",G_CALLBACK(gpu_toggled),combo,0);
     g_signal_connect_object(combo,"changed",G_CALLBACK(gpu_sync),gpu,G_CONNECT_AFTER);
     g_signal_connect_object(combo,"map",G_CALLBACK(gpu_sync),gpu,G_CONNECT_AFTER);
     gpu_sync(GTK_COMBO_BOX(combo),GTK_TOGGLE_BUTTON(gpu));
-    if(g_getenv("XDESX_WM_START_FAILED"))
+    if(wm_lost)
+        gtk_box_pack_start(GTK_BOX(box),notification_label(T("新窗口管理器意外退出，本次已改用兼容桌面。")),FALSE,FALSE,0);
+    else if(g_getenv("XDESX_WM_START_FAILED"))
         gtk_box_pack_start(GTK_BOX(box),notification_label(T("新窗口管理器启动失败，本次已使用兼容桌面。")),FALSE,FALSE,0);
     return combo;
 }
@@ -159,8 +313,6 @@ static enum { PROBE_IDLE, PROBE_RUNNING, PROBE_DONE, PROBE_FAILED } wm_probe_sta
 static GtkWidget *wm_probe_button,*wm_probe_hint;
 static GtkWidget *live_button,*live_hint,*live_lock;
 static Atom live_atom;
-static unsigned long live_state;
-
 
 static void wm_probe_refresh(void) {
     if(!wm_probe_button)return;
@@ -173,7 +325,7 @@ static void wm_probe_refresh(void) {
     }
     gboolean busy=live_state!=0;
     gtk_widget_set_sensitive(wm_probe_button,!busy && wm_probe_state!=PROBE_RUNNING);
-    if(live_button)gtk_widget_set_sensitive(live_button,wm_probe_state!=PROBE_RUNNING);
+    if(live_button)gtk_widget_set_sensitive(live_button,!wm_lost && wm_probe_state!=PROBE_RUNNING);
     if(busy)message=T("切换到 XRender 后可运行测试图形。");
     gtk_label_set_text(GTK_LABEL(wm_probe_hint),message);
 }
@@ -223,6 +375,7 @@ static void live_refresh(void) {
         T("当前由 XRender 合成桌面。");
     gtk_label_set_text(GTK_LABEL(live_hint),status);
     wm_probe_refresh();
+    enroll_refresh();
 }
 
 static GdkFilterReturn live_event(GdkXEvent *raw,GdkEvent *unused,gpointer data) {

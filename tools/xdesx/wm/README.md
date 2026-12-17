@@ -7,6 +7,7 @@ The 1.1.0 beta on `glx` includes the 1.0.3 release (`8c7884c1`). The desktop sti
 | No preference | Existing desktop | xfwm4 with its usual compositor |
 | Empty run/xdesx-wm-once | P1 window policy | xdesx-wm alone. Transparent popups may appear black |
 | `layers` in run/xdesx-wm-once or config/xdesx-wm | New desktop | xdesx-wm with per-window Android layers or the XRender fallback |
+| `layers` in config/verified-&lt;digest&gt; of the connected wired output, no other preference | New desktop | The same |
 
 ## Run the host checks
 
@@ -26,14 +27,14 @@ On Linux with GTK 3, xvfb-run and dbus-run-session, run `bash tools/xdesx/wm/tes
 
 The desktop packaging task compiles `main.c`, `layers.c` and the Android-only `probe-ahb.c` for the same arm64 Bionic runtime as the panel. Its runtime link is `bin/xdesx-wm` → `libxdwm.so`. Use a development build containing both the binary and the updated session script.
 
-Use Settings → Desktop & Windows → Window manager. The default is the compatible desktop. Choose the new desktop for one start or for every start. Save your work, exit the desktop and open it again. The phone More menu → Desktop recovery requests XRender for this session and resets future starts to the compatible desktop without closing applications. A failure during the WM readiness handshake clears the persistent preference and starts xfwm4 after the failed process exits.
+Use Settings → Desktop & Windows → Window manager. The default is automatic, which is the compatible desktop until a wired display has been remembered. Choose the new desktop for one start or for every start, or remember the connected display once its layers work. Save your work, exit the desktop and open it again. The phone More menu → Desktop recovery requests XRender for this session and resets future starts to the compatible desktop without closing applications. A failure during the WM readiness handshake clears the persistent preference and starts xfwm4 after the failed process exits.
 
 For manual testing with the desktop stopped, create `files/xd/run/xdesx-wm-once` in the application's private data directory, with the contents listed above. This is a developer control. An ordinary Ubuntu terminal has a different working directory. Delete the file to cancel the request before launch.
 
 1. The desktop shell acquires its existing session lock and starts X and D-Bus. A duplicate launcher cannot consume the request.
 2. The shell consumes the marker before starting the trial. The WM claims root redirection, adopts existing windows and publishes its EWMH properties before it acknowledges readiness on fd 3.
 3. If startup fails, reports a malformed response or times out after about two seconds, the shell reaps the trial process before starting the usual manager. A successful start launches just one panel and one WM. A layers trial also requires ownership of the compositor selection and successful manual redirection. If another compositor later claims the selection, xdesx yields the overlay and keeps the P1 manager and applications alive.
-4. A one-time choice returns to the default on the following start. There is no live replacement after the trial has acknowledged readiness. If the trial fails later, save any work you can before ending the desktop. Ending a desktop closes its windows.
+4. A one-time choice returns to the default on the following start. If the manager ends after it has acknowledged readiness, the panel notices that its check window is gone and starts xfwm4 in its place. Applications keep running, minimized windows are mapped again so that xfwm4 adopts them, and a notice asks to save work. An automatic start is then blocked by `config/xdesx-wm-compat`. An explicit choice of every start is kept.
 
 ## Window behavior
 
@@ -87,24 +88,28 @@ Check the two animated blue and green rectangles, translucent amber popup, white
 
 The host suite checks all 2,764,800 source pixels. The simulated receiver tests socket ordering, delayed and missing releases, incorrect buffer dimensions, incomplete layer creation, disconnects, resize, invalid frames, incomplete stats and a callback following timeout. It does not emulate Android's graphics driver.
 
-## 1.1.0-beta.8 display trials
+## Display enrollment and trials
 
 A cold start with no preference uses the compatible WM unless the selected
 output is a wired display whose exact profile has been validated locally.
 The profile digest includes the device, API level, display key, physical mode
 and refresh rate. Enrollment uses a private `config/verified-<digest>` file
-containing `layers`. The shipped list is empty. The phone recovery command
+containing `layers`. The shipped list is empty. The user adds the display of
+the running desktop with Settings → Desktop & Windows → "Use the new desktop
+automatically on this display". The box is available only while independent
+layers are acknowledged (`_XDESX_LIVE_STATE` 2) outside the GPU trial, and it
+can always be cleared. The phone recovery command
 and an explicit compatible choice set `config/xdesx-wm-compat`. Changing
 outputs while running never switches the session's WM.
 
-On beta.8 only, the existing shell-only frame probe accepts a one-start
-test configuration. Save work and exit the desktop normally before testing.
+Each beta accepts a one-start test configuration through the shell-only frame
+probe, under its own method name (`wm-beta14` here). Save work and exit the desktop normally before testing.
 This does not change the persistent preference. Check the returned
 `accepted=true` before opening the desktop. Use `cancel` to remove an unused
 request. The existing developer WM marker takes priority.
 
 ```sh
-adb shell content call --uri content://io.github.n2ray.xdesx.androidframe --method wm-beta8 --arg layers,damage,async,trace
+adb shell content call --uri content://io.github.n2ray.xdesx.androidframe --method wm-beta14 --arg layers,damage,async,trace
 ```
 
 Compare `compat`, `layers`, `layers,damage`, `layers,async`, `layers,direct` and
@@ -114,6 +119,11 @@ eligible rectangular Android or Mac proxy clients on API 36+ after the first
 acknowledged X image. Maximize or tile them and check the direct submission
 counter. The ordinary proxy path remains available. Check actual layer
 status, routing and the output image before crediting a result.
+
+`layers,gpu` composes the desktop into one output layer. `layers,gpu,boost`
+adds an ADPF hint session (Android 13+) and asks for a high-priority EGL
+context. The log line `Unified GPU boost:` tells what the device granted. With
+`trace`, each GPU frame logs its stages as `live gpu:`.
 
 Add `trace` to a short diagnostic run only. Capture xdesx-session.log before
 the next cold start and the corresponding XDesX logcat lines, then run

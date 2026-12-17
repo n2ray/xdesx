@@ -120,9 +120,9 @@ done:
         unsigned copies = 0;
         for (unsigned i=0; i<frame->count; ++i) copies += !!(frame->items[i].flags & LIVE_CONTENT);
         fprintf(stderr,"xdesx-wm trace: seq=%u start_ns=%"PRIu64" copies=%u prep_ns=%"PRIu64
-                " dri3_ns=%"PRIu64" wait_ns=%"PRIu64" ipc_ns=%"PRIu64" async=%d ok=%d v3=%d lease=%u\n",
+                " dri3_ns=%"PRIu64" wait_ns=%"PRIu64" ipc_ns=%"PRIu64" async=%d ok=%d v3=%d lease=%u sent_ns=%"PRIu64"\n",
                 frame->extra.seq,out->start_ns,copies,out->prep_ns,out->dri3_ns,
-                sent-began,live_now_ns()-sent,forward,ok,out->v3,out->trace_id);
+                sent-began,live_now_ns()-sent,forward,ok,out->v3,out->trace_id,sent);
     }
     return ok;
 }
