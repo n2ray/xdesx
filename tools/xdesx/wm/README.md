@@ -46,6 +46,12 @@ The manager tracks XID, session and creation serial, transient owners, modal act
 - Android windows retain their original virtual displays, X11 proxies and native fullscreen controls. The input owner is checked across proxy connections. Stale IME connections cannot commit into a different editor. The Android image still goes through its X proxy before being presented in a window layer.
 - `sh lorie-app/src/test/textbridge/run.sh` exercises the proxy input state. Actual external keyboard delivery, IME candidates, mixed native fullscreen and display hotplug still require a device. Use the existing [window checks](../../../linux/check/window-check.sh) and [lifecycle checks](../../../linux/check/lifecycle-check.sh).
 
+## HyperOS window resize check
+
+Open a portrait Android app in a window at 200 dpi. Start with a 606 × 648 client area, widen it to 1504 × 634 and return to 606 × 648. Repeat the round trip, including rapid changes and a pause in the wide position. Test both desktop modes. The app can be centered between bars while wide. It should fill the portrait client again, respond to clicks at both edges and leave the phone display undisturbed.
+
+Use `adb shell dumpsys window <package>` for manual diagnosis. Match the base application on the window's virtual display. After the last resize, verify that the frame, current bounds and last reported bounds agree. In the failing case the task returned to 606 × 648 but the frame remained at `[492,0][1012,634]`. A live reader replacement should keep the output attached and commit only the target size. Check that minimizing still detaches the output and restoring resumes updates.
+
 ## What the preview proves
 
 The manager tracks each mapped InputOutput window with a named pixmap, a picture and a Damage subscription. Pure moves reuse the source image. Resizes and remaps replace it, and stale damage events must match the new resource pair to be accepted. The reference renderer restores the previous and current window bounds, composites into a clipped canvas, then copies the dirty region to an input-transparent X overlay. A single X connection orders rendering and resource release. Android layers need their own acquire and release fences.

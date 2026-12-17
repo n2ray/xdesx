@@ -116,69 +116,26 @@ final class AppDisplay {
         }
     }
 
-    /** Whether to check for a stale letterbox after reattaching a shrinking display. */
-    static boolean resize(VirtualDisplay display, int width, int height, int dpi, Surface surface) {
-        android.view.Display viewport = display.getDisplay();
-        android.graphics.Point size = new android.graphics.Point();
-        viewport.getRealSize(size);
-        if (!"Xiaomi".equalsIgnoreCase(Build.MANUFACTURER) || !viewport.getName().startsWith(AppDisplay.WINDOW_PREFIX)
-                || (size.x == width && size.y == height)) {
-            display.resize(width, height, dpi);
-            display.setSurface(surface);
-            return false;
+    static void resize(VirtualDisplay display, int width, int height, int dpi, Surface surface) {
+        // On HyperOS an OFF display can keep the previous letterbox even
+        // after its task accepts the new bounds. Hand the live app directly
+        // to the next reader, then commit the final dimensions exactly once.
+        if (surface != null && "Xiaomi".equalsIgnoreCase(Build.MANUFACTURER)
+                && display.getDisplay().getName().startsWith(WINDOW_PREFIX)) {
+            Surface previous = display.getSurface();
+            if (previous != null && previous != surface) {
+                display.setSurface(surface);
+                try {
+                    display.resize(width, height, dpi);
+                } catch (RuntimeException failure) {
+                    display.setSurface(previous);
+                    throw failure;
+                }
+                return;
+            }
         }
-
-        // HyperOS can put the live display-change snapshot on the phone. Commit the size
-        // while this window's output is off, then attach the new reader to the same display.
-        Surface previous = display.getSurface();
-        boolean checkLayout = previous != null && surface != null && (size.x > width || size.y > height);
-        display.setSurface(null);
-        try {
-            long deadline = android.os.SystemClock.uptimeMillis() + 300;
-            while (viewport.getState() != android.view.Display.STATE_OFF && android.os.SystemClock.uptimeMillis() < deadline)
-                android.os.SystemClock.sleep(8);
-            display.resize(width, height, dpi);
-            deadline = android.os.SystemClock.uptimeMillis() + 300;
-            do {
-                viewport.getRealSize(size);
-                if (size.x == width && size.y == height) break;
-                android.os.SystemClock.sleep(8);
-            } while (android.os.SystemClock.uptimeMillis() < deadline);
-            display.setSurface(surface);
-            return checkLayout;
-        } catch (RuntimeException failure) {
-            display.setSurface(previous);
-            throw failure;
-        }
-    }
-
-    /* A stale Android window needs an actual layout pass with the display on.
-     * Only the affected virtual display changes. Never use wm size/reset here:
-     * HyperOS can apply the phone's dimensions to the virtual display. */
-    static void refreshLayout(VirtualDisplay display, int width, int height, int dpi) {
-        android.view.Display viewport = display.getDisplay();
-        android.util.DisplayMetrics metrics = new android.util.DisplayMetrics();
-        viewport.getRealMetrics(metrics);
-        if (viewport.getState() != android.view.Display.STATE_ON || metrics.widthPixels != width
-                || metrics.heightPixels != height || metrics.densityDpi != dpi) return;
-        // Keep orientation unchanged. Wait for the transition so Android cannot
-        // coalesce both resize requests and skip the layout pass.
-        int w = width > height ? width : width - 1;
-        int h = width > height ? height - 1 : height;
-        if (w <= 0 || h <= 0) return;
-        android.graphics.Point size = new android.graphics.Point();
-        try {
-            display.resize(w, h, dpi);
-            long deadline = android.os.SystemClock.uptimeMillis() + 64;
-            do {
-                android.os.SystemClock.sleep(8);
-                viewport.getRealSize(size);
-                if (size.x == w && size.y == h) return;
-            } while (android.os.SystemClock.uptimeMillis() < deadline);
-            android.util.Log.w("XdesxInjector", "No layout transition on display " + viewport.getDisplayId());
-        } finally {
-            display.resize(width, height, dpi);
-        }
+        display.resize(width, height, dpi);
+        display.setSurface(surface);
     }
 
     /** A context the system takes as the shell package, for services that check the caller's package. */
