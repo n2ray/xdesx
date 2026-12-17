@@ -7,6 +7,7 @@
 #include <X11/Xatom.h>
 #include <X11/Xutil.h>
 #include <assert.h>
+#include <X11/extensions/shape.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -55,6 +56,54 @@ static void drain(void) {
         layers_present(layers);
     }
 }
+/* Exercise the exact copy operation used for Android hardware buffers. */
+static void check_corner_pixels(Window w, Window back) {
+    Atom style=XInternAtom(d,"_XDESX_FRAME_STYLE",False);
+    XSelectInput(d,w,PropertyChangeMask);
+    unsigned long v[]={12,2,0x987654};
+    XChangeProperty(d,w,style,XA_CARDINAL,32,PropModeReplace,(unsigned char *)v,3);
+    drain();
+    assert(count==1 && sent[0].edge && sent[0].cutout);
+    Pixmap pm=XCreatePixmap(d,root,250,140,32);
+    Picture target=XRenderCreatePicture(d,pm,XRenderFindStandardFormat(d,PictStandardARGB32),0,NULL);
+    live_copy_picture(d,target,&sent[0]);
+    XImage *img=XGetImage(d,pm,0,0,250,140,AllPlanes,ZPixmap);
+    assert(img && XGetPixel(img,0,139)==0 && XGetPixel(img,249,139)==0);
+    assert(XGetPixel(img,0,0)==0xff987654 && XGetPixel(img,249,79)==0xff987654);
+    assert(XGetPixel(img,4,0)==0xff00ff00 && XGetPixel(img,111,138)==0xff987654);
+    XDestroyImage(img);
+    output.state=LIVE_PRESENTED;
+    /* Move the lower surface under a transparent bottom corner, then
+     * return it to the opaque band and introduce a client-shaped hole. */
+    XMoveWindow(d,back,80,120);
+    drain();
+    assert(count==2);
+    output.state=LIVE_PRESENTED;
+    XMoveWindow(d,back,100,100);
+    drain();
+    assert(count==1);
+    output.state=LIVE_PRESENTED;
+    XRectangle hole={40,40,20,20};
+    XShapeCombineRectangles(d,w,ShapeBounding,0,0,&hole,1,ShapeSubtract,Unsorted);
+    drain();
+    assert(count==2);
+    output.state=LIVE_PRESENTED;
+    XShapeCombineMask(d,w,ShapeBounding,0,0,None,ShapeSet);
+    drain();
+    assert(count==1);
+    output.state=LIVE_PRESENTED;
+    XDeleteProperty(d,w,style);
+    drain();
+    assert(count==1 && !sent[0].edge && !sent[0].cutout);
+    live_copy_picture(d,target,&sent[0]);
+    img=XGetImage(d,pm,0,0,250,140,AllPlanes,ZPixmap);
+    assert(img && XGetPixel(img,0,139)==0xff00ff00 && XGetPixel(img,0,0)==0xff00ff00);
+    XDestroyImage(img);
+    XRenderFreePicture(d,target);
+    XFreePixmap(d,pm);
+    puts("PASS live ARGB corner alpha, edge colour, clip reset and occlusion");
+}
+
 static void acknowledge(void) {
     assert(output.state==LIVE_PENDING);
     output.state=LIVE_PRESENTED;
@@ -127,6 +176,8 @@ int main(void) {
     layers_event(layers,&e);
     layers_present(layers);
     assert(count==1 && sent[0].x==80 && pixel()==0x00ff00);
+    acknowledge();
+    check_corner_pixels(front,back);
     LiveSource original=sent[0];
     acknowledge();
     assert(pixel()==0);

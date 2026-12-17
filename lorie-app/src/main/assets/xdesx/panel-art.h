@@ -91,7 +91,7 @@ static void desktop_cursor(Panel *p) {
         "pointer","hand1","hand2","watch","wait","progress","left_ptr_watch","crosshair","cross","col-resize","row-resize",
         "sb_h_double_arrow","sb_v_double_arrow","move","fleur","grab","grabbing","not-allowed","help","copy","alias",NULL};
     // Programs started after a UI size change load their cursors at this size too (libXcursor reads it first)
-    char env[8]; snprintf(env,sizeof(env),"%d",size); g_setenv("XCURSOR_SIZE",env,TRUE);
+    char env[16]; snprintf(env,sizeof(env),"%d",size); g_setenv("XCURSOR_SIZE",env,TRUE);
     for(int i=0;names[i];i++) {
         Cursor c=XcursorLibraryLoadCursor(d,names[i]);
         if (!c) continue;

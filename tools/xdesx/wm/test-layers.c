@@ -146,6 +146,15 @@ static void resize_outline(void) {
     XMapWindow(d,w);
     AWAIT(focus()==w);
     expect(396,240,0x86bd54,0,"original frame");
+    expect(100,160,0x858994,0,"active left edge meets title");
+    expect(399,247,0x858994,0,"right outline");
+    expect(240,339,0x858994,0,"bottom outline");
+    expect(100,339,0x9260bc,0,"bottom left cutout");
+    expect(399,339,0x9260bc,0,"bottom right cutout");
+    expect(100,128,0x9260bc,0,"top left cutout");
+    expect(399,128,0x9260bc,0,"top right cutout");
+    expect(180,128,0x858994,0,"title outline");
+    puts("PASS shared title/client outline and four rounded corners");
     CHECK(XTestFakeMotionEvent(d,DefaultScreen(d),402,240,0));
     CHECK(XTestFakeButtonEvent(d,Button1,True,0));
     /* Wait for the grab before injecting motion. */

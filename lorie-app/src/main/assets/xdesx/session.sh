@@ -111,6 +111,6 @@ if ! try_xdesx_wm; then
     "$PWD/bin/xfwm4" --compositor=on &
     children="$! $children"
 fi
-"$PWD/bin/xfce4-panel" --disable-wm-check &
+"$PWD/bin/xdesx-panel" &
 children="$! $children"
 read -r stop || :

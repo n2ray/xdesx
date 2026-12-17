@@ -207,7 +207,7 @@ if [ "$fresh" = 1 ]; then
         if [ -n "$ok" ]; then
             pass "2) installed and RUNNING in ${ok}s (≤ ${timeout_s}s), no tap, no setting"
             if [ "$(f "$s" desktop)" = 1 ]; then
-                pass "2) the whole desktop runs (xfce4-panel)"
+                pass "2) the whole desktop runs (xdesx-panel)"
             else
                 fail "2) RUNNING without a desktop panel"
             fi

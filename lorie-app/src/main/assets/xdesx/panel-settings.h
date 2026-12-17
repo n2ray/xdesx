@@ -329,6 +329,14 @@ static void confirm_linux(GtkButton *button,Panel *p) {
     }
     gtk_widget_destroy(dialog);
 }
+static void size_settings_sidebar(GtkWidget *body,GtkAllocation *area,GtkWidget *nav) {
+    int normal=GPOINTER_TO_INT(g_object_get_data(G_OBJECT(nav),"sidebar-width"));
+    int width=MAX(1,MIN(normal,area->width/3));
+    int previous;
+    gtk_widget_get_size_request(nav,&previous,NULL);
+    if(width!=previous)gtk_widget_set_size_request(nav,width,-1);
+}
+
 static void settings_contents(Panel *p) {
     GtkWidget *body=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,1);
     p->stack=gtk_stack_new();
@@ -336,19 +344,20 @@ static void settings_contents(Panel *p) {
     gtk_stack_set_homogeneous(s,FALSE);
     gtk_widget_set_hexpand(p->stack,TRUE);
     GtkWidget *nav=gtk_scrolled_window_new(NULL,NULL);
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(nav),GTK_POLICY_NEVER,GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(nav),GTK_POLICY_AUTOMATIC,GTK_POLICY_AUTOMATIC);
     p->sidebar=gtk_list_box_new();
     gtk_widget_set_name(p->sidebar,"settings-nav");
     gtk_list_box_set_header_func(GTK_LIST_BOX(p->sidebar),settings_group,NULL,NULL);
     gtk_container_add(GTK_CONTAINER(nav),p->sidebar);
     gtk_stack_set_transition_type(s,GTK_STACK_TRANSITION_TYPE_NONE);
-    gtk_widget_set_size_request(nav,148*p->scale/100,-1);
+    g_signal_connect_object(body,"size-allocate",G_CALLBACK(size_settings_sidebar),nav,0);
+    g_object_set_data(G_OBJECT(nav),"sidebar-width",GINT_TO_POINTER(148*p->scale/100));
     g_signal_connect(p->sidebar,"row-selected",G_CALLBACK(select_settings_page),p);
     g_signal_connect_object(s,"notify::visible-child-name",G_CALLBACK(sync_sidebar),p->sidebar,0);
     gtk_box_pack_start(GTK_BOX(body),nav,FALSE,FALSE,0);
     GtkWidget *scroll=gtk_scrolled_window_new(NULL,NULL);
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),GTK_POLICY_NEVER,GTK_POLICY_AUTOMATIC);
-    gtk_scrolled_window_set_min_content_width(GTK_SCROLLED_WINDOW(scroll),320*p->scale/100);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),GTK_POLICY_AUTOMATIC,GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_min_content_width(GTK_SCROLLED_WINDOW(scroll),1);
     gtk_container_add(GTK_CONTAINER(scroll),p->stack);
     gtk_box_pack_start(GTK_BOX(body),scroll,TRUE,TRUE,0);
     gtk_container_add(GTK_CONTAINER(p->settings),body);
@@ -472,7 +481,7 @@ static void settings_contents(Panel *p) {
     const char *mode=g_getenv("XDESX_WM_MODE");
     gboolean layers=!g_strcmp0(mode,"layers");
     const char *manager=(layers || !g_strcmp0(mode,"wm"))?"xdesx-wm":"xfwm4 4.20.0";
-    g_autofree gchar *about=g_strdup_printf("xdesx %s · %s · xfce4-panel 4.20",version&&*version?version:"",manager);
+    g_autofree gchar *about=g_strdup_printf("xdesx %s · %s · xdesx-panel",version&&*version?version:"",manager);
     GtkWidget *about_label=gtk_label_new(about);
     gtk_label_set_selectable(GTK_LABEL(about_label),TRUE);
     gtk_box_pack_start(GTK_BOX(view),about_label,FALSE,FALSE,2);

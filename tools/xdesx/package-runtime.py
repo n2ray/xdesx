@@ -73,12 +73,12 @@ def install(name):
         subprocess.run(["tar","-xf",f.name,"-C",work],check=True)
     selected.add(name)
 
-for n in (["xfwm4","xfce4-panel","xfconf","dbus","glib","libx11","libxcb","xorgproto","xkeyboard-config","gsettings-desktop-schemas","gtk3","libxau","libxdmcp"] if update else packages):
+for n in (["xfwm4","xfconf","dbus","glib","libx11","libxcb","xorgproto","xkeyboard-config","gsettings-desktop-schemas","gtk3","libxau","libxdmcp"] if update else packages):
     install(n)
-programs=["bin/xfwm4","bin/xfce4-panel","bin/dbus-daemon","lib/xfce4/xfconf/xfconfd",
-          "libexec/gio-launch-desktop","lib/xfce4/panel/wrapper-2.0"]
+programs=["bin/xfwm4","bin/dbus-daemon","lib/xfce4/xfconf/xfconfd",
+          "libexec/gio-launch-desktop"]
 system=set("libandroid.so libc.so libdl.so liblog.so libm.so libz.so libEGL.so libGLESv1_CM.so libGLESv2.so libGLESv3.so libjnigraphics.so libOpenSLES.so libvulkan.so libmediandk.so libnativewindow.so libaaudio.so".split())
-roots=programs+["lib/libX11-xcb.so","lib/libxkbcommon.so","lib/libxcb-dri3.so","lib/libwnck-3.so","lib/libxfconf-0.so"]
+roots=programs+["lib/libgtk-3.so","lib/libatk-1.0.so","lib/libXcursor.so","lib/libXi.so","lib/libXfixes.so","lib/libX11-xcb.so","lib/libxkbcommon.so","lib/libxcb-dri3.so","lib/libwnck-3.so","lib/libxfconf-0.so"]
 def needs(path):
     return ["lib/"+n for n in re.findall(r'Shared library: \[(.*?)\]',subprocess.check_output([BIN/"llvm-readelf","-d",path],text=True)) if n not in system]
 # --lock seeds the pinned programs only, and compiling them needs the headers of everything they link against, so
@@ -115,7 +115,7 @@ links["bin/xdesx-window"]=client.name
 # Compile the window manager and panel against the same pinned Bionic ABI as its host.
 includes = ["include", "include/gtk-3.0", "include/glib-2.0", "lib/glib-2.0/include",
             "include/cairo", "include/pango-1.0", "include/harfbuzz", "include/gdk-pixbuf-2.0",
-            "include/atk-1.0", "include/xfce4", "include/xfce4/libxfce4panel-2.0",
+            "include/atk-1.0", "include/xfce4",
             "include/xfce4/xfconf-0", "include/libwnck-3.0", "include/freetype2"]
 wm=native/"libxdwm.so"
 subprocess.run([BIN/"aarch64-linux-android30-clang","-O2","-std=c11",
@@ -132,16 +132,21 @@ subprocess.run([BIN/"aarch64-linux-android30-clang","-O2","-fPIC","-fno-stack-pr
     *["-I"+str(prefix/i) for i in includes],"-c",HERE/"vte-anchor.c","-o",work/"anchor.o"],check=True)
 subprocess.run([BIN/"ld.lld","-shared","-z","noexecstack","-o",anchor,work/"anchor.o"],check=True)
 panel=native/"libxdpanel.so"
-subprocess.run([BIN/"aarch64-linux-android30-clang","-O2","-fPIC","-shared",
+subprocess.run([BIN/"aarch64-linux-android30-clang","-O2","-fPIE","-pie",
     *["-I"+str(prefix/i) for i in includes],"-I"+str(HERE/"xfwm"),assets/"panel.c","-L"+str(prefix/"lib"),
-    "-Wl,--allow-shlib-undefined","-lxfce4panel-2.0","-lxfconf-0","-lwnck-3","-lgtk-3",
+    "-Wl,--allow-shlib-undefined","-latk-1.0","-lpango-1.0","-lxfconf-0","-lwnck-3","-lgtk-3",
     "-lgdk-3","-lgdk_pixbuf-2.0","-lgio-2.0","-lgobject-2.0","-lglib-2.0","-lX11","-lcairo","-lXcursor","-lXi","-lXfixes","-lm","-o",panel],check=True)
-links["lib/xfce4/panel/plugins/libxdesx.so"]=panel.name
+links["bin/xdesx-panel"]=panel.name
+# Changes to the dependency graph can leave old numbered runtime libraries
+# behind in an incremental Android build. Only remove our own obsolete outputs.
+for stale in native.glob("libxd_*.so"):
+    if re.fullmatch(r"libxd_[0-9]+\.so",stale.name) and stale.name not in links.values():
+        stale.unlink()
 schemas=prefix/"share/glib-2.0/schemas"
 subprocess.run(["glib-compile-schemas",schemas],check=True)
 with zipfile.ZipFile(assets/"runtime.zip","w",zipfile.ZIP_DEFLATED) as z:
     for pattern in ["share/X11/xkb/**/*","share/xkeyboard-config*/**/*","share/xfwm4/defaults","share/themes/Default/xfwm4/*",
-                    "share/xfce4/panel/plugins/applicationsmenu.desktop","share/glib-2.0/schemas/gschemas.compiled",
+                    "share/glib-2.0/schemas/gschemas.compiled",
                     "etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml","etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-keyboard-shortcuts.xml","share/licenses/**/*","share/doc/*/copyright"]:
         for p in prefix.glob(pattern):
             if p.is_file(): z.writestr(str(p.relative_to(prefix)),p.read_bytes().replace(PREFIX,RELOCATED))
@@ -170,7 +175,6 @@ with zipfile.ZipFile(assets/"runtime.zip","w",zipfile.ZIP_DEFLATED) as z:
     z.write(HERE/"art/settings-white.png","share/xdesx/settings-white.png")
     z.write(HERE/"art/power.png","share/xdesx/power.png")
     z.write(HERE/"art/fonts/LICENSE.txt","share/licenses/source-han-sans/LICENSE.txt")
-    z.write(assets/"xdesx.desktop","share/xfce4/panel/plugins/xdesx.desktop")
     z.writestr("links.json",json.dumps(links))
 if update:
     LOCK.write_text(json.dumps({"release":BASE, "packages":{n:[packages[n][0].rsplit("/",1)[1],packages[n][1]]

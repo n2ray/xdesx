@@ -12,7 +12,7 @@
 #
 # What the guest cannot see, and why it stays an item of its own: the ends themselves. The app publishes them in
 # files/xd/run/panel-state -- its own private directory beside the runtime, not inside the guest -- and applies them
-# inside the panel's plugin, so neither the file nor the result is in the X server. It logs them when they change
+# inside the panel, so neither the file nor the result is in the X server. It logs them when they change
 # ("panel ends L/R X px", read on the phone as corners/ends by linux/check/host.sh) and a screencap shows the icons
 # (corners/icons, a human's). Both are MANUAL here, with the key all.sh answers them by.
 #
@@ -54,9 +54,9 @@ else
     unmet "b) xrandr is missing (sudo apt install x11-xserver-utils)"
 fi
 
-# a) the panel: xfce4-panel's own window in the window tree, with the geometry the tree prints beside it. Its
-# plugins are windows too, so the widest of its windows is the panel itself.
-geometry=$(xwininfo -root -tree 2>/dev/null | grep -Ei '\("xfce4-panel"|"xdesk[a-z-]*panel"' | awk '
+# a) the panel: xdesx-panel's own window in the window tree, with the geometry the tree prints beside it. Its
+# popups can share the class, so use the widest matching window.
+geometry=$(xwininfo -root -tree 2>/dev/null | grep -Ei '\("xdesx-panel"|"xdesx[a-z-]*panel"' | awk '
     {
         for (f = 1; f <= NF; f++)
             if ($f ~ /^[0-9]+x[0-9]+\+[-0-9]+\+[-0-9]+$/) {
@@ -66,7 +66,7 @@ geometry=$(xwininfo -root -tree 2>/dev/null | grep -Ei '\("xfce4-panel"|"xdesk[a
     }
     END { if (w) printf "%d %d %d %d\n", w, h, x, y }')
 if [ -z "$geometry" ]; then
-    unmet "a) no window of xfce4-panel in the X window list: the panel the ends are for is not there"
+    unmet "a) no window of xdesx-panel in the X window list: the panel the ends are for is not there"
 else
     read -r panel_width panel_height panel_x panel_y <<<"$geometry"
     pass "a) the panel window is there: ${panel_width}x${panel_height}+${panel_x}+${panel_y}"

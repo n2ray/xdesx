@@ -12,9 +12,9 @@ import time
 
 def desktop_child(name):
     trial = os.environ["TRIAL"].replace("persistent-", "layers-")
-    if name == "xfce4-panel":
+    if name == "xdesx-panel":
         assert bool(os.environ.get("XDESX_WM_START_FAILED")) == (trial in ("exit","malformed","hang","layers-exit","layers-hang"))
-    expected_mode = {"ready":"wm", "layers-ready":"layers"}.get(trial) if name == "xfce4-panel" else None
+    expected_mode = {"ready":"wm", "layers-ready":"layers"}.get(trial) if name == "xdesx-panel" else None
     assert os.environ.get("XDESX_WM_MODE") == expected_mode
     if name == "xdesx-window":
         assert sys.argv[1:] == ["--check-display"]
@@ -56,7 +56,7 @@ def check(root, trial):
         try:
             wm = "xdesx-wm" if trial in ("ready", "layers-ready", "persistent-ready") else "xfwm4"
             deadline = time.monotonic() + 6
-            while not ((root / wm).exists() and (root / "xfce4-panel").exists()):
+            while not ((root / wm).exists() and (root / "xdesx-panel").exists()):
                 assert session.poll() is None and time.monotonic() < deadline, trial
                 time.sleep(.02)
             assert (root / "xdesx-wm").exists() == bool(trial)
@@ -92,7 +92,7 @@ def main():
             # are already resolved relative to the runtime prefix.
             (root / "session.sh").write_text(source.read_text().replace("/system/bin/app_process", '"$PWD/bin/app_process"'))
             for name in ("bin/app_process", "bin/dbus-daemon", "bin/xdesx-window", "lib/xfce4/xfconf/xfconfd",
-                         "bin/xdesx-wm", "bin/xfwm4", "bin/xfce4-panel"):
+                         "bin/xdesx-wm", "bin/xfwm4", "bin/xdesx-panel"):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(f"#!{sys.executable}\n" + Path(__file__).read_text())

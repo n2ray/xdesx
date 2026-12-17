@@ -41,7 +41,7 @@ Run a desktop browser on your phone next to an Android chat window. Connect to a
 
 ```mermaid
 flowchart TD
-    A["Android apps"] -->|Virtual displays| X["xdesx desktop · X11 / xfwm4 / Xfce panel"]
+    A["Android apps"] -->|Virtual displays| X["xdesx desktop · X11 / xdesx-wm or xfwm4 / xdesx-panel"]
     U["Ubuntu apps · Burrow"] -->|X11| X
     M["Mac on LAN"] -->|Screen Sharing| X
     X --> P["Phone screen"]
@@ -51,7 +51,7 @@ flowchart TD
 
 | Component | Implementation |
 | --- | --- |
-| Desktop | A built-in X server, the xfwm4 window manager, and custom panel plugins |
+| Desktop | A built-in X server, a choice of xdesx-wm or xfwm4, and the standalone xdesx-panel |
 | Linux | [Burrow](https://github.com/n2ray/burrow) provides system call compatibility via seccomp trap. Ubuntu shares the kernel with Android, with no ptrace needed |
 | Graphics | Mesa Zink translates OpenGL to Vulkan. Turnip is used by default. On compatible devices, the Qualcomm vendor driver can be used via [libhybris and WSI](linux/vendor-wsi/README.md) |
 | Audio and video | PipeWire handles audio. The [VA-API bridge layer](linux/hwvideo/README.md) hands video decoding to Android MediaCodec |

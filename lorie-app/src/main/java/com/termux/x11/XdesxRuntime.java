@@ -98,6 +98,16 @@ final class XdesxRuntime {
         try (InputStream in=context.getAssets().open("xdesx/session.sh")) {
             Files.copy(in,path("session.sh").toPath(),StandardCopyOption.REPLACE_EXISTING);
         }
+        // Older versions hosted the panel as an Xfce plugin. Only retire
+        // generated links and descriptors, preserving the user's settings.
+        for (String legacy : new String[]{"bin/xfce4-panel","lib/xfce4/panel/wrapper-2.0",
+                "lib/xfce4/panel/plugins/libxdesx.so","lib/libxfce4panel-2.0.so",
+                "lib/libxfce4windowing-0.so","lib/libdisplay-info.so","lib/libgtk-layer-shell.so"}) {
+            java.nio.file.Path entry=path(legacy).toPath();
+            if (Files.isSymbolicLink(entry)) Files.deleteIfExists(entry);
+        }
+        Files.deleteIfExists(path("share/xfce4/panel/plugins/xdesx.desktop").toPath());
+        Files.deleteIfExists(path("share/xfce4/panel/plugins/applicationsmenu.desktop").toPath());
         // The UI font is the phone's own (fonts.conf below); the Source Han Sans copy of before goes
         Files.deleteIfExists(path("share/fonts/SourceHanSansCN-Regular.otf").toPath());
         // One marker: the earlier installs' are stale (they piled up, one per update)
@@ -331,14 +341,6 @@ final class XdesxRuntime {
             "<channel name='xfwm4' version='1.0'><property name='general' type='empty'><property name='box_resize' type='bool' value='true'/>"+
             "<property name='theme' type='string' value='Xdesx"+(dark?"Dark":"")+scale+"'/>"+
             "<property name='show_frame_shadow' type='bool' value='false'/><property name='show_dock_shadow' type='bool' value='false'/></property></channel>");
-        // Xfconf accepts semicolon-separated usernames. An empty allowlist locks the panel for every UID.
-        text("etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml",
-            "<channel name='xfce4-panel' version='1.0'><property name='panels' type='empty'>"+
-            "<property name='panel-1' type='empty' unlocked=';'/></property></channel>");
-        try(InputStream in=context.getAssets().open("xdesx/panel.xml"); BufferedReader r=new BufferedReader(new InputStreamReader(in))) {
-            StringBuilder xml=new StringBuilder(); String line; while((line=r.readLine())!=null) xml.append(line);
-            text("config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml",xml.toString().replace("@SIZE@",String.valueOf((36*scale+50)/100)));
-        }
         // The phone's own UI font (owner, 7 December: near-native, and MiSans and the like are made for screens): the
         // vendors' first, then Android's Noto Sans CJK, which every phone has; no font in the APK. Rendering for a
         // desktop that is scaled up: grey anti-aliasing (subpixel colour would smear when scaled), light hinting (the

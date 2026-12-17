@@ -2,6 +2,7 @@
  * visible stack before its windows can disappear from that overlay. */
 #define _POSIX_C_SOURCE 200809L
 #include "layers.h"
+#include "corner.h"
 #include <X11/Xatom.h>
 #include <X11/extensions/Xcomposite.h>
 #include <X11/extensions/Xdamage.h>
@@ -25,16 +26,18 @@ typedef struct Layer {
     uint32_t generation;
     uint64_t version;
     bool opaque;
+    int opaque_radius; /* -1 for a client-supplied shape, else WM bottom radius. */
     Pixmap pixmap;
     Picture picture;
     Damage damage;
-    XserverRegion shape;
+    XserverRegion shape, edge, cutout;
+    XRenderColor outline;
 } Layer;
 
 struct Layers {
     Display *d;
     Window root, overlay;
-    Atom selection, wallpaper;
+    Atom selection, wallpaper, frame_style;
     int damage_event, shape_event, width, height;
     Layer *bottom;
     Picture output, canvas, background;
@@ -75,6 +78,13 @@ static void footprint(Layers *s, const Layer *p) {
 /* Server requests on this connection execute in order. A previous frame can
  * still use its Picture until its composite request has run. The Damage ID is
  * specific to this pixmap lifetime, so a late event cannot dirty a new map. */
+static void release_shape(Display *d, Layer *p) {
+    if (p->shape) XFixesDestroyRegion(d,p->shape);
+    if (p->edge) XFixesDestroyRegion(d,p->edge);
+    if (p->cutout) XFixesDestroyRegion(d,p->cutout);
+    p->shape = p->edge = p->cutout = None;
+}
+
 static void retire(Layers *s, Window w) {
     Layer **link = &s->bottom;
     while (*link && (*link)->window != w) link=&(*link)->next;
@@ -82,23 +92,74 @@ static void retire(Layers *s, Window w) {
     Layer *p = *link;
     *link = p->next;
     footprint(s,p);
-    if (p->shape) XFixesDestroyRegion(s->d,p->shape);
+    release_shape(s->d,p);
     XDamageDestroy(s->d,p->damage);
     XRenderFreePicture(s->d,p->picture);
     XFreePixmap(s->d,p->pixmap);
     free(p);
 }
 
-/* An RGB backing pixmap is rectangular even when a client has cut holes
- * out of its X bounding shape. Keep the shape local so moves do not re-query it. */
+/* The title has its own X Shape. Round the two bottom corners of its
+ * client without modifying that client's bounding shape or input region.
+ * Regions use pixmap coordinates and survive geometry-only moves. */
+static XserverRegion body(Display *d, const Layer *p, int radius, int inset) {
+    int w=p->width-2*inset, h=p->height-inset;
+    if (w<=0 || h<=0) return XFixesCreateRegion(d,NULL,0);
+    int r=radius>inset ? radius-inset : 0;
+    XRectangle lines[49];
+    int n=0;
+    if (h>r) lines[n++]=(XRectangle){inset,0,w,h-r};
+    for (int y=r-1; y>=0; --y) {
+        int dx=corner_inset(r,y);
+        if (w>2*dx) lines[n++]=(XRectangle){inset+dx,h-1-y,w-2*dx,1};
+    }
+    return XFixesCreateRegion(d,lines,n);
+}
+
 static void read_shape(Layers *s, Layer *p) {
-    int count = 0, ordering;
-    XRectangle *rects = XShapeGetRectangles(s->d,p->window,ShapeBounding,&count,&ordering);
-    if (p->shape) XFixesDestroyRegion(s->d,p->shape);
-    bool full = count==1 && rects && rects->x == -p->border && rects->y == -p->border &&
-                rects->width == p->width && rects->height == p->height;
-    p->shape = full ? None : XFixesCreateRegion(s->d,rects,count);
+    Display *d=s->d;
+    release_shape(d,p);
+    int count=0,ordering;
+    XRectangle *rects=XShapeGetRectangles(d,p->window,ShapeBounding,&count,&ordering);
+    bool full=count==1 && rects && rects->x==-p->border && rects->y==-p->border &&
+              rects->width==p->width && rects->height==p->height;
+    p->opaque_radius=full ? 0 : -1;
+    if (!full) {
+        p->shape=XFixesCreateRegion(d,rects,count);
+        if (p->border) XFixesTranslateRegion(d,p->shape,p->border,p->border);
+    }
     if (rects) XFree(rects);
+    Atom type;
+    int bits;
+    unsigned long n,left;
+    unsigned char *data=NULL;
+    if (XGetWindowProperty(d,p->window,s->frame_style,0,3,False,XA_CARDINAL,
+            &type,&bits,&n,&left,&data)==Success && type==XA_CARDINAL && bits==32 && n==3 && !left) {
+        const unsigned long *v=(const unsigned long *)data;
+        if (v[0]<=48 && v[1]>=1 && v[1]<=4 && p->width>2*(int)v[1] && p->height>(int)v[1]) {
+            int r=v[0];
+            if (r>p->width/2) r=p->width/2;
+            if (r>p->height) r=p->height;
+            if (full) p->opaque_radius=r;
+            XserverRegion mask=body(d,p,r,0);
+            if (p->shape) {
+                XFixesIntersectRegion(d,mask,mask,p->shape);
+                XFixesDestroyRegion(d,p->shape);
+            }
+            p->shape=mask;
+            p->edge=body(d,p,r,v[1]);
+            XFixesSubtractRegion(d,p->edge,mask,p->edge);
+            p->outline=(XRenderColor){((v[2]>>16)&255)*257,((v[2]>>8)&255)*257,(v[2]&255)*257,65535};
+        }
+    }
+    if (data) XFree(data);
+#ifdef LIVE_OUTPUT
+    if (p->shape) {
+        XRectangle rect={0,0,p->width,p->height};
+        p->cutout=XFixesCreateRegion(d,&rect,1);
+        XFixesSubtractRegion(d,p->cutout,p->cutout,p->shape);
+    }
+#endif
 }
 
 static void track(Layers *s, Window w) {
@@ -216,11 +277,18 @@ static void paint_root(Layers *s) {
     for (Layer *p=s->independent ? NULL : s->bottom; p; p=p->next) {
         if (p->shape) {
             XFixesCopyRegion(d,s->scratch,p->shape);
-            XFixesTranslateRegion(d,s->scratch,p->x+p->border,p->y+p->border);
+            XFixesTranslateRegion(d,s->scratch,p->x,p->y);
             XFixesIntersectRegion(d,s->scratch,s->scratch,s->dirty);
             XFixesSetPictureClipRegion(d,s->canvas,0,0,s->scratch);
         }
         XRenderComposite(d,PictOpOver,p->picture,None,s->canvas,0,0,0,0,p->x,p->y,p->width,p->height);
+        if (p->edge) {
+            XFixesCopyRegion(d,s->scratch,p->edge);
+            XFixesTranslateRegion(d,s->scratch,p->x,p->y);
+            XFixesIntersectRegion(d,s->scratch,s->scratch,s->dirty);
+            XFixesSetPictureClipRegion(d,s->canvas,0,0,s->scratch);
+            XRenderFillRectangle(d,PictOpSrc,s->canvas,&p->outline,p->x,p->y,p->width,p->height);
+        }
         if (p->shape) XFixesSetPictureClipRegion(d,s->canvas,0,0,s->dirty);
     }
     XRenderComposite(d,PictOpSrc,s->canvas,None,s->output,0,0,0,0,0,0,s->width,s->height);
@@ -279,9 +347,15 @@ static bool visible(const Layers *s, const Layer *p) {
     if (right > s->width) right = s->width;
     if (bottom > s->height) bottom = s->height;
     if (left>=right || top>=bottom) return false;
-    for (const Layer *q=p->next; q; q=q->next)
-        if (q->opaque && !q->shape && q->x<=left && q->y<=top &&
-            q->x+q->width>=right && q->y+q->height>=bottom) return false;
+    for (const Layer *q=p->next; q; q=q->next) {
+        int r=q->opaque_radius;
+        if (!q->opaque || r<0 || q->x>left || q->y>top ||
+                q->x+q->width<right || q->y+q->height<bottom) continue;
+        /* The full-width upper band and the full-height central strip are
+         * opaque even with WM-rounded bottom corners. */
+        if (bottom<=q->y+q->height-r || (left>=q->x+r && right<=q->x+q->width-r))
+            return false;
+    }
     return true;
 }
 
@@ -295,8 +369,9 @@ static int stack_sources(const Layers *s, LiveSource *items, uint64_t *bytes) {
         *bytes += (uint64_t)p->width * p->height * 4 * LIVE_SLOTS;
         if (n==LIVE_MAX || *bytes>LIVE_BYTES || p->width>LIVE_LIMIT || p->height>LIVE_LIMIT)
             return -1; /* never place the overflow underneath */
-        if (items) items[n] = (LiveSource){p->generation,p->version,p->picture,p->shape,
-                                          p->border,p->x,p->y,p->width,p->height};
+        if (items) items[n] = (LiveSource){.id=p->generation,.version=p->version,
+            .picture=p->picture,.cutout=p->cutout,.edge=p->edge,.outline=p->outline,
+            .x=p->x,.y=p->y,.width=p->width,.height=p->height};
         ++n;
     }
     return n;
@@ -526,6 +601,14 @@ Layers *layers_event(Layers *s, XEvent *e) {
         break;
     case PropertyNotify:
         if (e->xproperty.window==s->root && e->xproperty.atom==s->wallpaper) wallpaper(s);
+        if (e->xproperty.atom==s->frame_style) {
+            Layer *p=lookup(s,e->xproperty.window);
+            if (p) {
+                read_shape(s,p);
+                ++p->version;
+                footprint(s,p);
+            }
+        }
         break;
     case Expose:
         if (e->xexpose.window==s->overlay) {
@@ -568,6 +651,7 @@ Layers *layers_start(Display *display, Window owner) {
     s->damage_event = damage;
     s->shape_event = shape;
     s->selection = selection;
+    s->frame_style = XInternAtom(display,"_XDESX_FRAME_STYLE",False);
     s->wallpaper = XInternAtom(display,"_XROOTPMAP_ID",False);
     s->format = XRenderFindVisualFormat(display,DefaultVisual(display,screen));
     if (!s->format) { free(s); return NULL; }

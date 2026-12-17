@@ -2,7 +2,8 @@
  * The panel code uses a real abstract Unix socket, GTK, and X11 properties.
  * Supply an active client and show the popup without starting a full WM. */
 #define WNCK_I_KNOW_THIS_IS_UNSTABLE
-#include <libxfce4panel/libxfce4panel.h>
+#define XDESX_PANEL_TEST
+#include <gtk/gtk.h>
 #include <libwnck/libwnck.h>
 #include <gdk/gdkx.h>
 #include <sys/stat.h>
@@ -14,7 +15,6 @@ static unsigned queries;
 #define wnck_screen_get_active_window(s) test_active
 #define wnck_window_get_xid(w) test_client
 #define XGetWindowProperty(...) (++queries,XGetWindowProperty(__VA_ARGS__))
-#define xfce_panel_plugin_popup_window(p,w,b) gtk_widget_show(GTK_WIDGET(w))
 #include "../../lorie-app/src/main/assets/xdesx/panel.c"
 
 static void iterate(guint ms) {

@@ -12,9 +12,27 @@ typedef struct {
     uint32_t id;      /* Unique to this pixmap lifetime, including resize/remap. */
     uint64_t version; /* Content or shape change, independent of geometry. */
     Picture picture;
-    XserverRegion shape;
-    int border, x, y, width, height;
+    XserverRegion cutout, edge;
+    XRenderColor outline;
+    int x, y, width, height;
 } LiveSource;
+
+/* Shared with the Xvfb pixel tests. Paint into the existing ARGB slot.
+ * Clear just the holes after copying, avoiding a full transparent pass for
+ * every decorated window and keeping the client pixmap untouched. */
+static inline void live_copy_picture(Display *d, Picture target, const LiveSource *src) {
+    XRenderComposite(d,PictOpSrc,src->picture,None,target,0,0,0,0,0,0,src->width,src->height);
+    if (src->cutout) {
+        XRenderColor clear={0};
+        XFixesSetPictureClipRegion(d,target,0,0,src->cutout);
+        XRenderFillRectangle(d,PictOpClear,target,&clear,0,0,src->width,src->height);
+    }
+    if (src->edge) {
+        XFixesSetPictureClipRegion(d,target,0,0,src->edge);
+        XRenderFillRectangle(d,PictOpSrc,target,&src->outline,0,0,src->width,src->height);
+    }
+    if (src->cutout || src->edge) XFixesSetPictureClipRegion(d,target,0,0,None);
+}
 
 enum LiveState { LIVE_FAILED, LIVE_CONNECTING, LIVE_READY_TO_SEND, LIVE_PENDING, LIVE_PRESENTED };
 

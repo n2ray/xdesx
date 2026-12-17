@@ -481,7 +481,11 @@ static void show_notifications(GtkWidget *button,Panel *p){
     size_notification_popup(p,button,w);
     GtkWidget *body=gtk_box_new(GTK_ORIENTATION_VERTICAL,8);
     gtk_container_set_border_width(GTK_CONTAINER(body),12*p->scale/100);
-    gtk_container_add(GTK_CONTAINER(w),body);
+    // Retain access to header actions and the list on a short, highly scaled output.
+    GtkWidget *bounds=gtk_scrolled_window_new(NULL,NULL);
+    gtk_container_add(GTK_CONTAINER(bounds),body);
+    gtk_container_add(GTK_CONTAINER(w),bounds);
+    gtk_widget_show(bounds);
     GtkWidget *clear=v->clear=notify_inline(T("清除全部"),T("清除全部"),G_CALLBACK(notify_ask_clear),v);
     v->read_all=notify_inline("✓",T("全部标为已读"),G_CALLBACK(notify_read_all),v);
     GtkWidget *header=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
@@ -508,6 +512,7 @@ static void show_notifications(GtkWidget *button,Panel *p){
     v->access=notify_button("","notify-access");gtk_box_pack_start(GTK_BOX(body),v->access,FALSE,FALSE,0);
     GtkWidget *scroll=v->scroll=gtk_scrolled_window_new(NULL,NULL);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),GTK_POLICY_NEVER,GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(scroll),MAX(64,72*p->scale/100));
     gtk_box_pack_start(GTK_BOX(body),scroll,TRUE,TRUE,0);
     GtkWidget *items=v->items=gtk_box_new(GTK_ORIENTATION_VERTICAL,10*p->scale/100);
     gtk_container_add(GTK_CONTAINER(scroll),items);
@@ -518,7 +523,6 @@ static void show_notifications(GtkWidget *button,Panel *p){
     for(guint i=0;i<G_N_ELEMENTS(conditional);i++)gtk_widget_set_no_show_all(conditional[i],TRUE);
     gtk_widget_hide(v->confirm);
     notification_refresh(p);
-    XfcePanelPlugin *plugin=XFCE_PANEL_PLUGIN(gtk_widget_get_ancestor(button,XFCE_TYPE_PANEL_PLUGIN));
-    xfce_panel_plugin_popup_window(plugin,GTK_WINDOW(w),button);
+    panel_popup(GTK_WINDOW(w),button);
     g_signal_connect_after(w,"hide",G_CALLBACK(gtk_widget_destroy),NULL);
 }

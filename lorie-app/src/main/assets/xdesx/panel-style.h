@@ -17,7 +17,7 @@ static void style_desktop(Panel *p) {
         "@define-color md_outline @divider; @define-color md_primary @focus_ring; @define-color md_selected @accent;";
     g_object_set(gtk_settings_get_default(),"gtk-application-prefer-dark-theme",p->dark,NULL);
     char *css=g_strdup_printf("%s %s * {font-family:sans-serif;font-size:%dpx;}"
-        ".xfce4-panel,#xdesx-bar,#xdesx-launcher,#xdesx-notifications,#xdesx-volume,#xdesx-settings,menu,popover {background:@surface;color:@ink;}"
+        "#xdesx-panel,#xdesx-bar,#xdesx-launcher,#xdesx-notifications,#xdesx-volume,#xdesx-settings,menu,popover {background:@surface;color:@ink;}"
         "button,entry,menuitem {color:@ink;} #xdesx-launcher button,#xdesx-notifications button,#xdesx-settings button,popover button,#xdesx-bar button {background:@card;color:@ink;border:0;box-shadow:none;border-radius:6px;padding:4px %dpx;}"
         "#xdesx-volume scale trough {background:@divider;border:0;border-radius:4px;box-shadow:none;min-height:4px;}"
         "#xdesx-volume scale highlight {background:@focus_ring;border:0;border-radius:4px;box-shadow:none;}"
@@ -76,7 +76,12 @@ static void style_desktop(Panel *p) {
         "#xdesx-settings button:disabled,#xdesx-settings entry:disabled {background:@md_card;color:@md_muted;border-color:@md_outline;opacity:0.60;}"
         "#xdesx-bar .task,#xdesx-launcher button.app-tile {border-radius:0.22em;} #xdesx-bar .task.active {background:@accent;color:@on_selected;font-weight:600;}"
         "#settings-nav .settings-group {color:@muted;font-size:0.85em;font-weight:600;margin:0.8em 0.9em 0.25em;}"
-        "menuitem {padding:5px 9px;}",colors->str,settings_colors,14*p->scale/100,8*p->scale/100,8*p->scale/100,(5*p->scale+50)/100,22*p->scale/100,p->dark?"#ff827b":"#ba322e",7*p->scale/100);
+        "#xdesx-panel {border-bottom:1px solid @divider;}"
+        "#xdesx-launcher,#xdesx-notifications,#xdesx-volume,menu,popover {"
+        "border:1px solid mix(@divider,@ink,0.22);border-radius:0.5em;}"
+        "dialog#xdesx-settings {border:1px solid @divider;}"
+        "#xdesx-launcher entry:focus {border-color:@focus_ring;}"
+        "menuitem {padding:0.35em 0.65em;}",colors->str,settings_colors,14*p->scale/100,8*p->scale/100,8*p->scale/100,(5*p->scale+50)/100,22*p->scale/100,p->dark?"#ff827b":"#ba322e",7*p->scale/100);
     gtk_css_provider_load_from_data(p->css,css,-1,NULL);
     g_string_free(colors,TRUE);
     g_free(css);

@@ -145,6 +145,19 @@ static void key(KeySym sym) {
     XFlush(d);
 }
 
+static int stacked_above(Window upper,Window lower) {
+    Window parent,r,*kids=NULL;
+    unsigned n;
+    CHECK(XQueryTree(d,root,&r,&parent,&kids,&n));
+    int up=-1,down=-1;
+    for (unsigned i=0;i<n;i++) {
+        if (kids[i]==upper) up=(int)i;
+        if (kids[i]==lower) down=(int)i;
+    }
+    if (kids) XFree(kids);
+    return down>=0 && up>down;
+}
+
 static Window decoration_for(Window child, const char *property) {
     Window parent, r, *kids = NULL, found = None;
     unsigned int n = 0;
@@ -343,6 +356,33 @@ static void decorations(Window previous, int width, int height) {
     CHECK(value(w,"_NET_FRAME_EXTENTS",XA_CARDINAL,2)==40);
     XMoveResizeWindow(d,w,120,160,417,232);
     AWAIT(geometry(w,120,160,417,232) && geometry(title,120,120,417,40));
+    CHECK(value(w,"_XDESX_FRAME_STYLE",XA_CARDINAL,0)==15);
+    for (int corner=0;corner<4;corner++) {
+        int left=corner==0 || corner==3, top=corner<2;
+        int x=left?119:538, y=top?119:393;
+        frame_press(w,x,y);
+        release_at(w,x+(left?-20:20),y+(top?-20:20));
+        AWAIT(geometry(w,left?100:120,top?140:160,437,252));
+        XMoveResizeWindow(d,w,120,160,417,232);
+        AWAIT(geometry(w,120,160,417,232));
+    }
+    unsigned long theme=1;
+    unsigned long light=value(w,"_XDESX_FRAME_STYLE",XA_CARDINAL,2);
+    XChangeProperty(d,root,atom("_XDESX_PREFER_DARK"),XA_CARDINAL,32,PropModeReplace,
+                    (unsigned char *)&theme,1);
+    AWAIT(value(w,"_XDESX_FRAME_STYLE",XA_CARDINAL,2)!=light);
+    XDeleteProperty(d,root,atom("_XDESX_PREFER_DARK"));
+    AWAIT(value(w,"_XDESX_FRAME_STYLE",XA_CARDINAL,2)==light);
+    for (unsigned long ui=100;ui<=300;ui+=50) {
+        XChangeProperty(d,root,atom("_XDESX_PANEL_SCALE"),XA_CARDINAL,32,PropModeReplace,
+                        (unsigned char *)&ui,1);
+        AWAIT(value(w,"_XDESX_FRAME_STYLE",XA_CARDINAL,0)==32*ui/100*3/8);
+        CHECK(value(w,"_XDESX_FRAME_STYLE",XA_CARDINAL,1)==(ui+50)/100);
+    }
+    XChangeProperty(d,root,atom("_XDESX_PANEL_SCALE"),XA_CARDINAL,32,PropModeReplace,
+                    (unsigned char *)&scale,1);
+    AWAIT(geometry(title,120,120,417,40));
+    puts("PASS all four external diagonal resize corners, dark/light stroke and 100-300 percent UI scales");
     frame_press(w,170,140);
     release_at(w,195,170);
     AWAIT(geometry(w,145,190,417,232) && geometry(title,145,150,417,40));
@@ -369,7 +409,7 @@ static void decorations(Window previous, int width, int height) {
     AWAIT(geometry(w,145,190,437,232));
     for (int round=0;round<20;++round) {
         request(w,"_NET_WM_STATE",1,atom("_NET_WM_STATE_FULLSCREEN"),0);
-        AWAIT(geometry(w,0,0,width,height) && !mapped(title) &&
+        AWAIT(geometry(w,0,0,width,height) && !mapped(title) && value(w,"_XDESX_FRAME_STYLE",XA_CARDINAL,-1)==0 &&
               value(w,"_NET_FRAME_EXTENTS",XA_CARDINAL,2)==0);
         request(w,"_NET_WM_STATE",0,atom("_NET_WM_STATE_FULLSCREEN"),0);
         AWAIT(geometry(w,145,190,437,232) && mapped(title));
@@ -482,6 +522,16 @@ int main(int argc, char **argv) {
     XMapWindow(d, panel);
     AWAIT(mapped(panel) && value(root, "_NET_WORKAREA", XA_CARDINAL, 1) == 32);
     CHECK(focused(first));
+    Window utility=create("panel utility");
+    XSetTransientForHint(d,utility,panel);
+    XMapWindow(d,utility);
+    AWAIT(focused(utility) && stacked_above(utility,panel));
+    XRaiseWindow(d,second);
+    settle(second);
+    CHECK(stacked_above(utility,panel) && stacked_above(panel,second));
+    XDestroyWindow(d,utility);
+    request(first,"_NET_ACTIVE_WINDOW",2,CurrentTime,0);
+    AWAIT(focused(first) && stacked_above(panel,first));
     decorations(first,width,height);
     Window settings = XCreateSimpleWindow(d,root,0,0,600,370,0,0,0);
     XMapWindow(d,settings);
@@ -497,11 +547,13 @@ int main(int argc, char **argv) {
     request(second, "_NET_ACTIVE_WINDOW", 2, CurrentTime, 0);
     AWAIT(focused(second));
     request(second, "_NET_WM_STATE", 1, fullscreen, 0);
-    AWAIT(has(second, fullscreen) && geometry(second, 0, 0, width, height));
+    AWAIT(has(second, fullscreen) && geometry(second, 0, 0, width, height) && stacked_above(second,panel));
     request(second, "_NET_WM_STATE", 0, fullscreen, 0);
     AWAIT(!has(second, fullscreen) && geometry(second, 70, 90, 480, 300));
     request(second, "_NET_WM_STATE", 1, horiz, vert);
     AWAIT(has(second, horiz) && has(second, vert) && geometry(second, 0, 32, width, height - 32));
+    CHECK(stacked_above(panel,second));
+    puts("PASS dock, utility and fullscreen stacking after focus and explicit restack");
     XDestroyWindow(d, panel);
     AWAIT(value(root, "_NET_WORKAREA", XA_CARDINAL, 3) == (unsigned long)height &&
           geometry(second, 0, 0, width, height));

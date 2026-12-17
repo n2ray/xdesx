@@ -24,9 +24,11 @@ typedef struct Client {
     bool iconic, no_input, direct_input, take_focus, can_delete;
     bool modal, skip_switch, dialog, settings, native_full, csd;
     int title;                           /* title height, retained in fullscreen */
-    unsigned long frame[4];              /* title, left/right/bottom input strips */
+    unsigned long frame[5]; /* title, left, right, bottom, top */
+    unsigned long frame_style[3];
+    int hover_dir[5];
     int frame_width, frame_height;
-    bool frame_mapped;
+    bool frame_mapped, grips_mapped;
     uint64_t last_focus;
 } Client;
 

@@ -31,6 +31,11 @@ public final class SessionProcessesCheck {
     private static int checks;
 
     public static void main(String[] args) {
+        List<SessionProcesses.P> current = table("201 " + APP + " /system/bin/sh " + SCRIPT,
+                "202 201 " + X, "203 201 " + XD + "/bin/xdesx-wm --layers",
+                "204 201 " + XD + "/bin/xdesx-panel", "205 201 " + XD + "/bin/xdesx-panel-helper");
+        check("standalone panel belongs to the desktop", SessionProcesses.child(current,201,"xdesx-panel")==204);
+        check("the app does not directly own the panel", SessionProcesses.child(current,APP,"xdesx-panel")==-1);
         beta48sBlackScreen();
         beta50sTwoDesktops();
         aDesktopWithoutOneOfItsHalves();

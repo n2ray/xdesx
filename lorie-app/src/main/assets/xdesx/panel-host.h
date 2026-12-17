@@ -1,0 +1,87 @@
+/* Each desktop owns a single X screen. Keep the dock attached to its primary output. */
+static GdkRectangle dock_geometry(void) {
+    GdkDisplay *display=gdk_display_get_default();
+    GdkMonitor *monitor=gdk_display_get_primary_monitor(display);
+    if(!monitor) monitor=gdk_display_get_monitor(display,0);
+    GdkRectangle area={0,0,gdk_screen_width(),gdk_screen_height()};
+    if(monitor) gdk_monitor_get_geometry(monitor,&area);
+    return area;
+}
+
+static void dock_layout(Panel *p) {
+    GtkWidget *dock=gtk_widget_get_toplevel(p->bar);
+    if(!GTK_IS_WINDOW(dock)) return;
+    GdkRectangle area=dock_geometry();
+    int height=MAX(1,(36*MAX(100,p->scale)+50)/100);
+    gtk_widget_set_size_request(dock,area.width,height);
+    gtk_window_move(GTK_WINDOW(dock),area.x,area.y);
+    gtk_window_resize(GTK_WINDOW(dock),area.width,height);
+    if(!gtk_widget_get_realized(dock)) return;
+    GdkWindow *window=gtk_widget_get_window(dock);
+    Display *d=GDK_WINDOW_XDISPLAY(window);
+    Window xid=GDK_WINDOW_XID(window);
+    int factor=gdk_window_get_scale_factor(window);
+    unsigned long strut[12]={0};
+    strut[2]=(area.y+height)*factor;
+    strut[8]=area.x*factor;
+    strut[9]=(area.x+area.width)*factor-1;
+    XChangeProperty(d,xid,XInternAtom(d,"_NET_WM_STRUT_PARTIAL",False),XA_CARDINAL,32,PropModeReplace,(unsigned char*)strut,12);
+    XChangeProperty(d,xid,XInternAtom(d,"_NET_WM_STRUT",False),XA_CARDINAL,32,PropModeReplace,(unsigned char*)strut,4);
+}
+
+static void popup_position(GtkWindow *window,GtkWidget *anchor) {
+    GtkWidget *host=gtk_widget_get_toplevel(anchor);
+    if(!gtk_widget_get_realized(host)) return;
+    int x,y,dx=0,dy=0;
+    gdk_window_get_origin(gtk_widget_get_window(host),&x,&y);
+    gtk_widget_translate_coordinates(anchor,host,0,0,&dx,&dy);
+    GdkRectangle area=dock_geometry();
+    GtkRequisition size;
+    gtk_widget_get_preferred_size(GTK_WIDGET(window),NULL,&size);
+    gtk_window_move(window,CLAMP(x+dx,area.x,MAX(area.x,area.x+area.width-size.width)),
+                    CLAMP(y+dy+gtk_widget_get_allocated_height(anchor),area.y,MAX(area.y,area.y+area.height-size.height)));
+}
+
+static gboolean dismiss_key(GtkWidget *w,GdkEventKey *key,gpointer data) {
+    if(key->keyval!=GDK_KEY_Escape) return FALSE;
+    gtk_widget_hide(w);
+    return TRUE;
+}
+
+static gboolean dismiss_blur(GtkWidget *w,GdkEventFocus *e,gpointer data) {
+    if(!gtk_grab_get_current()) gtk_widget_hide(w);
+    return FALSE;
+}
+
+static void popup_shape(GtkWidget *w,GtkAllocation *a,GtkWidget *anchor) {
+    int radius=MIN(MIN(a->width,a->height)/2,MAX(3,gtk_widget_get_allocated_height(anchor)/4));
+    cairo_region_t *region=cairo_region_create();
+    for(int y=0;y<radius;y++) {
+        double dy=radius-y-.5;
+        int inset=(int)floor(radius-sqrt(radius*radius-dy*dy)+.5);
+        cairo_rectangle_int_t band={inset,y,a->width-2*inset,1};
+        cairo_region_union_rectangle(region,&band);
+        band.y=a->height-y-1;
+        cairo_region_union_rectangle(region,&band);
+    }
+    cairo_rectangle_int_t center={0,radius,a->width,a->height-2*radius};
+    cairo_region_union_rectangle(region,&center);
+    gtk_widget_shape_combine_region(w,region);
+    cairo_region_destroy(region);
+}
+
+static void panel_popup(GtkWindow *window,GtkWidget *anchor) {
+    gtk_window_set_decorated(window,FALSE);
+    gtk_window_set_resizable(window,FALSE);
+    gtk_window_set_skip_taskbar_hint(window,TRUE);
+    gtk_window_set_skip_pager_hint(window,TRUE);
+    gtk_window_set_type_hint(window,GDK_WINDOW_TYPE_HINT_UTILITY);
+    gtk_window_set_transient_for(window,GTK_WINDOW(gtk_widget_get_toplevel(anchor)));
+    g_signal_connect(window,"key-press-event",G_CALLBACK(dismiss_key),NULL);
+    g_signal_connect(window,"focus-out-event",G_CALLBACK(dismiss_blur),NULL);
+    g_signal_connect_object(window,"size-allocate",G_CALLBACK(popup_shape),anchor,0);
+    popup_position(window,anchor);
+    gtk_widget_show(GTK_WIDGET(window));
+    popup_position(window,anchor);
+    gtk_window_present(window);
+}

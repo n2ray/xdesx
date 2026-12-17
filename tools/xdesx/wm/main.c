@@ -33,7 +33,7 @@ static Desktop desk;
     X(_NET_WM_ACTION_FULLSCREEN) X(_NET_MOVERESIZE_WINDOW) X(_NET_WM_MOVERESIZE) X(_NET_WM_ACTION_MOVE) X(_NET_WM_ACTION_RESIZE) \
     X(_NET_WM_STATE_MODAL) X(_NET_WM_STATE_SKIP_TASKBAR) \
     X(_NET_WM_WINDOW_TYPE_NORMAL) X(_NET_WM_WINDOW_TYPE_DIALOG) X(_NET_WM_WINDOW_TYPE_UTILITY) \
-    X(_XDESX_TILE_WINDOW) X(UTF8_STRING) X(_MOTIF_WM_HINTS) X(_XDESX_FRAME_FOR) X(_XDESX_PANEL_SCALE) X(_XDESX_PREFER_DARK) \
+    X(_XDESX_TILE_WINDOW) X(UTF8_STRING) X(_MOTIF_WM_HINTS) X(_XDESX_FRAME_FOR) X(_XDESX_FRAME_STYLE) X(_XDESX_PANEL_SCALE) X(_XDESX_PREFER_DARK) \
     X(_XDESX_TITLEBAR_RULE) X(_XDESX_NATIVE_FULLSCREEN) X(_GTK_FRAME_EXTENTS) X(WM_PROTOCOLS) X(WM_DELETE_WINDOW) \
     X(WM_TAKE_FOCUS) X(WM_STATE) X(WM_CHANGE_STATE) X(_XDESX_RESIZE_PREVIEW)
 #define INDEX(name) ID##name,
@@ -118,10 +118,56 @@ static void publish_clients(void) {
 /* Read the authoritative X stacking order, including client restacks. Only
  * query on a stack change, never on a stream of window position changes. */
 static bool stack_dirty;
+static void stack_frame(Client *c);
+
+/* A transient follows its owner into the dock or active-fullscreen layer.
+ * Bound the walk because clients may supply cyclic transient hints. */
+static Client *fullscreen_owner(Client *c) {
+    for (size_t n=0;c && n<desk.count;n++,c=resolve(&desk,c->parent))
+        if (c->layout & FULL) return c;
+    return NULL;
+}
+static int stack_rank(Client *c, Client *full) {
+    if (full && fullscreen_owner(c)==full) return 4;
+    if (c->role==DOCK) return 2;
+    if (c->role==BACKGROUND) return 0;
+    for (size_t n=0;c && n<desk.count;n++,c=resolve(&desk,c->parent))
+        if (c->role==DOCK) return 3;
+    return 1;
+}
+
+/* Insert out-of-order clients below the first higher layer. Native GTK popup
+ * windows are override-redirect: leave their stacking relative to the dock
+ * intact. ConfigureNotify from these requests never schedules another pass. */
+static bool order_docks(Window *children,unsigned n) {
+    Window first[5]={0};
+    Client *full=fullscreen_owner(desk.active);
+    bool changed=false;
+    for (unsigned i=0;i<n;i++) {
+        Client *c=find(&desk,children[i]);
+        if (!c || c->iconic) continue;
+        int rank=stack_rank(c,full);
+        for (int j=rank+1;j<5;j++) if (first[j]) {
+            XWindowChanges v={.sibling=first[j],.stack_mode=Below};
+            XConfigureWindow(display,c->key.xid,CWSibling|CWStackMode,&v);
+            stack_frame(c);
+            changed=true;
+            break;
+        }
+        if (!first[rank]) first[rank]=c->key.xid;
+    }
+    return changed;
+}
+
 static void publish_stack(void) {
     Window parent, r, *children = NULL;
     unsigned int n;
     if (XQueryTree(display,root,&r,&parent,&children,&n)) {
+        if (order_docks(children,n)) {
+            XFree(children);
+            children=NULL;
+            if (!XQueryTree(display,root,&r,&parent,&children,&n)) n=0;
+        }
         int count = 0;
         for (unsigned int i=0; i<n; i++)
             if (find(&desk,children[i])) children[count++] = children[i];
@@ -287,9 +333,6 @@ static void focus(Client *c, Time time) {
         }
         XRaiseWindow(display,w);
         stack_frame(c);
-        if (!(c->layout & FULL) && !(owner && (owner->layout & FULL))) {
-            EACH(panel) if (panel->role==DOCK) XRaiseWindow(display,panel->key.xid);
-        }
         stack_dirty = true;
         if (c->take_focus && time == CurrentTime) time = server_time();
         /* Globally active clients set their own focus after WM_TAKE_FOCUS.
@@ -324,6 +367,7 @@ static void forget(Client *c, bool destroyed) {
         XDeleteProperty(display,w,A(_NET_FRAME_EXTENTS));
         XDeleteProperty(display,w,A(_NET_WM_DESKTOP));
     }
+    if (!destroyed) clear_frame_style(c);
     destroy_frame(c);
     detach(&desk,c);
     if (refocus) focus(next,CurrentTime);
@@ -527,6 +571,9 @@ static void dispatch(XEvent *e) {
             } else shortcut(&e->xkey);
         }
         break;
+    case EnterNotify:
+        frame_hover(e->xcrossing.window,e->xcrossing.y,e->xcrossing.x_root,e->xcrossing.y_root);
+        break;
     case MotionNotify:
         c = resolve(&desk,drag.target);
         if (c && drag.direction < KEY_SIZE) {
@@ -539,7 +586,7 @@ static void dispatch(XEvent *e) {
                 XNextEvent(display,e);
             }
             drag_pointer(c,e->xmotion.x_root,e->xmotion.y_root,false);
-        }
+        } else if (!c) frame_hover(e->xmotion.window,e->xmotion.y,e->xmotion.x_root,e->xmotion.y_root);
         break;
     case ButtonRelease:
         if (drag.target.xid && (!drag.button || drag.button==e->xbutton.button))
@@ -577,7 +624,7 @@ static void dispatch(XEvent *e) {
         }
         c = find(&desk,e->xproperty.window);
         if (!c) break;
-        if (a == XA_WM_TRANSIENT_FOR) read_parent(c);
+        if (a == XA_WM_TRANSIENT_FOR) { read_parent(c); stack_dirty=true; }
         if (a==XA_WM_NAME || a==A(_NET_WM_NAME)) paint_frame(c);
         if (a == XA_WM_HINTS || a == A(WM_PROTOCOLS)) {
             bool direct = c->direct_input, take = c->take_focus, no_input = c->no_input;
@@ -617,9 +664,9 @@ static bool start(void) {
     int event,error;
     has_shape=XShapeQueryExtension(display,&event,&error);
     read_style();
-    resize_cursor[1]=XCreateFontCursor(display,XC_left_side);
-    resize_cursor[2]=XCreateFontCursor(display,XC_right_side);
-    resize_cursor[3]=XCreateFontCursor(display,XC_bottom_side);
+    const unsigned cursor_shapes[]={XC_top_left_corner,XC_top_side,XC_top_right_corner,XC_right_side,
+                                    XC_bottom_right_corner,XC_bottom_side,XC_bottom_left_corner,XC_left_side};
+    for (int i=0;i<8;i++) resize_cursor[i]=XCreateFontCursor(display,cursor_shapes[i]);
     grab_shortcuts();
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC,&now);

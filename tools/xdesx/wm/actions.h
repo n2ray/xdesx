@@ -60,15 +60,37 @@ static void release_control(XButtonEvent *e) {
         act(c,control.action,e->time);
 }
 
+static int frame_direction(Client *c,int part,int y,int root_x,int root_y) {
+    Rect r=geometry(&desk,c);
+    int span=(c->title+1)/2;
+    if (part==0 && (c->layout || y>=c->title/8)) return MOVE;
+    bool left=root_x<r.x+r.w/2 && root_x<r.x+span;
+    bool right=!left && root_x>=r.x+r.w-span;
+    if (part==4 || part==0) return left?0:right?2:1;
+    if (part==3) return left?6:right?4:5;
+    bool top=root_y<r.y-c->title+span;
+    bool bottom=root_y>=r.y+r.h-span;
+    return part==1 ? (top?0:bottom?6:7) : (top?2:bottom?4:3);
+}
+
+static void frame_hover(Window w,int y,int root_x,int root_y) {
+    int part;
+    Client *c=frame_owner(w,&part);
+    if (!c) return;
+    int dir=frame_direction(c,part,y,root_x,root_y);
+    if (dir!=c->hover_dir[part]) {
+        XDefineCursor(display,w,dir==MOVE ? None : resize_cursor[dir]);
+        c->hover_dir[part]=dir;
+    }
+}
+
 static bool press_frame(XButtonEvent *e) {
     int part;
     Client *c=frame_owner(e->window,&part);
     if (!c) return false;
     focus(c,e->time);
     if (c!=desk.active || e->button!=Button1) return true;
-    int dir=MOVE, h=c->title;
-    int edge=h/2;
-    Rect r=geometry(&desk,c);
+    int dir=frame_direction(c,part,e->y,e->x_root,e->y_root);
     if (part==0) {
         int action=control_at(c,e);
         if (action!=NO_BUTTON) {
@@ -76,8 +98,7 @@ static bool press_frame(XButtonEvent *e) {
             control.action=action;
             return true;
         }
-        if (e->y<h/8 && !c->layout) dir=e->x<edge ? 0 : e->x>=r.w-edge ? 2 : 1;
-        else {
+        if (dir==MOVE) {
             static WindowKey last;
             static Time pressed;
             static int x,y;
@@ -91,9 +112,7 @@ static bool press_frame(XButtonEvent *e) {
             pressed=e->time;
             x=e->x_root; y=e->y_root;
         }
-    } else if (part==3) dir=e->x_root<r.x+edge ? 6 : e->x_root>=r.x+r.w-edge ? 4 : 5;
-    else if (part==1) dir=e->y<edge ? 0 : e->y_root>=r.y+r.h-edge ? 6 : 7;
-    else dir=e->y<edge ? 2 : e->y_root>=r.y+r.h-edge ? 4 : 3;
+    }
     begin_drag(c,dir,e->x_root,e->y_root,Button1);
     return true;
 }

@@ -1,11 +1,11 @@
 /* Run under an isolated Xvfb with a window manager. Host GTK build:
  * cc -O2 -Itools/xdesx/xfwm tools/xdesx/test-panel-updates.c -lm \
- *    $(pkg-config --cflags --libs gtk+-3.0 libxfce4panel-2.0 libwnck-3.0 libxfconf-0 x11 xi xfixes xcursor)
+ *    $(pkg-config --cflags --libs gtk+-3.0 libwnck-3.0 libxfconf-0 x11 xi xfixes xcursor)
  */
-#include <libxfce4panel/libxfce4panel.h>
+#define XDESX_PANEL_TEST
+#include <gtk/gtk.h>
 #include <glib/gstdio.h>
-// Supply the popup host without requiring a running xfce4-panel.
-#define xfce_panel_plugin_popup_window(plugin,window,anchor) gtk_widget_show(GTK_WIDGET(window))
+// Supply the popup host without requiring a running xdesx-panel.
 #include "../../lorie-app/src/main/assets/xdesx/panel.c"
 
 static void settle(void) {
@@ -146,8 +146,15 @@ int main(int argc,char **argv) {
     g_unsetenv("XDESK_MENU");
     gtk_init(&argc,&argv);
     Panel p={.scale=125,.main_button=g_object_ref_sink(gtk_button_new())};
+    GtkWidget *dock=gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    // The test host must stay out of the task list just like the real dock.
+    gtk_window_set_type_hint(GTK_WINDOW(dock),GDK_WINDOW_TYPE_HINT_DOCK);
+    gtk_window_set_skip_taskbar_hint(GTK_WINDOW(dock),TRUE);
+    gtk_container_add(GTK_CONTAINER(dock),p.main_button);
+    gtk_widget_show_all(dock);
     check_launcher(&p);
     check_tasks(&p);
+    gtk_widget_destroy(dock);
     g_object_unref(p.main_button);
     puts("PASS launcher viewport, search, scroll, icon replacement, DPI, pending close, task title and icon");
     return 0;

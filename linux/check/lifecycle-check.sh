@@ -170,7 +170,7 @@ else
     elif [ "$state" = RUNNING ]; then
         # beta.48: the X server was there and the session of the desktop was not, so the screen was black but for the
         # pointer, the app called that RUNNING, and only a force-stop brought it back.
-        fail "a) RUNNING with desktop=0 (no xfce4-panel): an X server with nothing drawn on it, not a desktop"
+        fail "a) RUNNING with desktop=0 (no xdesx-panel): an X server with nothing drawn on it, not a desktop"
     else
         fail "a) the desktop did not come up: state=$state error=$(f "$s" error)"
     fi
@@ -502,7 +502,7 @@ fi
 # The guest's programs run under Burrow loaders, one tree per session part, and none of them may outlive the stop: /tmp
 # is cleared before the next session, so a sound server or a camera daemon left behind is a session with no microphone
 # and no camera. Asserted by name, because a name is all adb sees of another uid's processes (the guest's own names
-# are among the app shell's: xfce4-panel is both). The other direction is asserted too: the app's own desktop - the :19
+# are among the app shell's: xdesx-panel is both). The other direction is asserted too: the app's own desktop - the :19
 # window the phone shows, which XdesxRuntime starts and only the user starts again - must still be there and drawn. A
 # stop is the session's end, not the app's; the phone is left as it was found.
 echo
@@ -582,7 +582,7 @@ else
             $1 == u {
                 sub(/^.*\//, "", $4)
                 if ($4 == "xfwm4" || $4 == "xdesx-wm") managers++
-                else if ($4 == "xfce4-panel") panels++
+                else if ($4 == "xdesx-panel") panels++
                 else next
                 if ($2 == s) under++
             }

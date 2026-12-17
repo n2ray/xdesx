@@ -1939,7 +1939,7 @@ final class BuiltinLinux {
     }
 
     /** The panel of the app's own desktop: the proof that it is drawn, not only that its X answers. */
-    private static final String PANEL = "xfce4-panel";
+    private static final String PANEL = "xdesx-panel";
 
     /**
      * The app's own desktop (:19), as this app's process table has it: the pid of its shell, or -1 when it does not run.
@@ -1978,7 +1978,7 @@ final class BuiltinLinux {
     // ponytail: a name list, so an unknown helper counts as a program; the cost is a notice instead of a restart
     private static final java.util.Set<String> BASE_PROCESSES = new java.util.HashSet<>(java.util.Arrays.asList(
             "sh", "bash", "sleep", "stdbuf", "xprop", "pactl", "dbus-daemon", "dbus-run-sessio", "xfconfd", "xfwm4",
-            "xdesx-wm", "xfce4-panel", "xdesx-x11", "xdesx-window", "xdesx-accessibl", "xdesk-camera", "libburrow.so",
+            "xdesx-wm", "xdesx-panel", "xdesx-x11", "xdesx-window", "xdesx-accessibl", "xdesk-camera", "libburrow.so",
             "libtermux_va.so", "pipewire", "wireplumber", "pipewire-pulse", "at-spi-bus-laun", "at-spi2-registr",
             "xdg-permission-", "xdg-desktop-por", "xdg-document-po", "gvfsd", "gvfsd-fuse", "dconf-service",
             "sshd", "sshd-session"));

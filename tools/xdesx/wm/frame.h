@@ -1,5 +1,5 @@
 /* A narrow root sibling leaves the client pixmap, XID and input coordinates
- * untouched. The other three siblings are input-only resize targets, so they
+ * untouched. The other four siblings are input-only resize targets, so they
  * consume neither graphics buffers nor additional SurfaceControl layers. */
 #include <X11/extensions/shape.h>
 #include <X11/cursorfont.h>
@@ -11,7 +11,7 @@
 
 static int panel_scale=100;
 static bool dark, has_shape;
-static Cursor resize_cursor[4];
+static Cursor resize_cursor[8];
 
 static unsigned long cardinal(Window w, Atom name, unsigned long fallback) {
     unsigned long n;
@@ -114,11 +114,11 @@ static void frame_extents(Window w) {
 }
 
 static void destroy_frame(Client *c) {
-    for (int i=0;i<4;i++) {
+    for (int i=0;i<5;i++) {
         if (c->frame[i]) XDestroyWindow(display,c->frame[i]);
         c->frame[i]=None;
     }
-    c->frame_mapped=false;
+    c->frame_mapped=c->grips_mapped=false;
     c->frame_width=c->frame_height=0;
 }
 
@@ -143,6 +143,20 @@ static char *window_title(Window w) {
     return fallback;
 }
 
+static int frame_radius(Client *c) {
+    int radius=c->layout ? 0 : c->title*3/8;
+    return radius<c->frame_width/2 ? radius : c->frame_width/2;
+}
+
+#include "corner.h"
+
+static void clear_frame_style(Client *c) {
+    if (c->frame_style[1]) {
+        XDeleteProperty(display,c->key.xid,A(_XDESX_FRAME_STYLE));
+        memset(c->frame_style,0,sizeof(c->frame_style));
+    }
+}
+
 static void paint_frame(Client *c) {
     if (!c || !c->frame_mapped || !c->title) return;
     int w=c->frame_width,h=c->title,n=button_count(c);
@@ -151,12 +165,37 @@ static void paint_frame(Client *c) {
     int screen=DefaultScreen(display);
     Pixmap pm=XCreatePixmap(display,root,w,h,DefaultDepth(display,screen));
     GC gc=XCreateGC(display,pm,0,NULL);
-    unsigned long bg=dark?0x25262a:0xf7f7f8, fg=dark?0xeeeff2:0x19191b;
+    bool active=desk.active==c;
+    unsigned long bg=dark?(active?0x303238:0x26282c):(active?0xf8f8fa:0xe9eaed);
+    unsigned long fg=dark?0xeeeff2:0x19191b;
+    unsigned long line=dark?(active?0x777b83:0x565960):(active?0x858994:0xa6a9b0);
+    int radius=frame_radius(c), stroke=(panel_scale+50)/100;
+    unsigned long style[]={(unsigned long)radius,(unsigned long)stroke,line};
+    if (c->layout) clear_frame_style(c);
+    else if (memcmp(c->frame_style,style,sizeof(style))) {
+        memcpy(c->frame_style,style,sizeof(style));
+        put(c->key.xid,A(_XDESX_FRAME_STYLE),XA_CARDINAL,style,3);
+    }
     if (desk.active!=c) fg=dark?0xa9abb0:0x68696e;
     XSetForeground(display,gc,bg);
     XFillRectangle(display,pm,gc,0,0,w,h);
-    XSetForeground(display,gc,dark?0x46474c:0xc5c5c7);
-    XDrawLine(display,pm,gc,0,h-1,w,h-1);
+    XSetForeground(display,gc,line);
+    XFillRectangle(display,pm,gc,0,h-stroke,w,stroke);
+    if (!c->layout) {
+        for (int y=0;y<radius+stroke && y<h;++y) {
+            int inset=corner_inset(radius,y);
+            if (y<stroke) XFillRectangle(display,pm,gc,inset,y,w-2*inset,1);
+            else {
+                int inner=stroke+corner_inset(radius>stroke?radius-stroke:0,y-stroke);
+                XFillRectangle(display,pm,gc,inset,y,inner-inset,1);
+                XFillRectangle(display,pm,gc,w-inner,y,inner-inset,1);
+            }
+        }
+        if (h>radius+stroke) {
+            XFillRectangle(display,pm,gc,0,radius+stroke,stroke,h-radius-stroke);
+            XFillRectangle(display,pm,gc,w-stroke,radius+stroke,stroke,h-radius-stroke);
+        }
+    }
     XSetForeground(display,gc,fg);
     if (text && space>h) {
 #ifdef __ANDROID__
@@ -216,13 +255,10 @@ static void paint_frame(Client *c) {
 /* Crop the title alone without modifying the client's bounding or input shape. */
 static void round_title(Client *c) {
     if (!has_shape) return;
-    int radius=c->layout ? 0 : c->title*3/8;
-    if (radius>c->frame_width/2) radius=c->frame_width/2;
+    int radius=frame_radius(c);
     XRectangle lines[49];
     for (int y=0;y<radius;y++) {
-        int dx=radius,dy=radius-y-1;
-        while (dx>0 && dx*dx+dy*dy>=radius*radius) --dx;
-        int inset=radius-dx-1;
+        int inset=corner_inset(radius,y);
         lines[y]=(XRectangle){inset,y,c->frame_width-2*inset,1};
     }
     lines[radius]=(XRectangle){0,radius,c->frame_width,c->title-radius};
@@ -232,7 +268,7 @@ static void round_title(Client *c) {
 static void stack_frame(Client *c) {
     if (!c->frame_mapped) return;
     XWindowChanges v={.sibling=c->key.xid,.stack_mode=Above};
-    for (int i=0;i<4;i++) {
+    for (int i=0;i<5;i++) {
         XConfigureWindow(display,c->frame[i],CWSibling|CWStackMode,&v);
         v.sibling=c->frame[i];
     }
@@ -240,31 +276,38 @@ static void stack_frame(Client *c) {
 
 static void sync_frame(Client *c, Rect r) {
     int h=title_height(&desk,c);
-    if (!c->title) { destroy_frame(c); return; }
+    if (!c->title) { clear_frame_style(c); destroy_frame(c); return; }
     if (c->iconic || !h) {
-        if (c->frame_mapped) for (int i=0;i<4;i++) XUnmapWindow(display,c->frame[i]);
-        c->frame_mapped=false;
+        clear_frame_style(c);
+        if (c->frame_mapped) for (int i=0;i<5;i++) XUnmapWindow(display,c->frame[i]);
+        c->frame_mapped=c->grips_mapped=false;
         return;
     }
-    int g=(h+5)/6;
+    int g=(h+3)/4;
     Rect strips[]={{r.x,r.y-h,r.w,h},{r.x-g,r.y-h,g,r.h+h},
-                  {r.x+r.w,r.y-h,g,r.h+h},{r.x-g,r.y+r.h,r.w+2*g,g}};
+                  {r.x+r.w,r.y-h,g,r.h+h},{r.x-g,r.y+r.h,r.w+2*g,g},
+                  {r.x-g,r.y-h-g,r.w+2*g,g}};
     bool resized=c->frame_width!=r.w || c->frame_height!=h;
     c->frame_width=r.w;
     c->frame_height=h;
-    for (int i=0;i<4;i++) {
+    for (int i=0;i<5;i++) {
         Rect t=strips[i];
         if (!c->frame[i]) {
-            XSetWindowAttributes a={.override_redirect=True,.event_mask=ButtonPressMask|ButtonReleaseMask,
-                                    .cursor=resize_cursor[i]};
+            XSetWindowAttributes a={.override_redirect=True,.event_mask=ButtonPressMask|ButtonReleaseMask|PointerMotionMask|EnterWindowMask};
             if (!i) a.event_mask|=ExposureMask;
             c->frame[i]=XCreateWindow(display,root,t.x,t.y,t.w,t.h,0,CopyFromParent,
-                i ? InputOnly : InputOutput,CopyFromParent,CWOverrideRedirect|CWEventMask|CWCursor,&a);
+                i ? InputOnly : InputOutput,CopyFromParent,CWOverrideRedirect|CWEventMask,&a);
+            c->hover_dir[i]=-1;
             if (!i) put(c->frame[i],A(_XDESX_FRAME_FOR),XA_WINDOW,&c->key.xid,1);
         } else XMoveResizeWindow(display,c->frame[i],t.x,t.y,t.w,t.h);
-        if (!c->frame_mapped) XMapWindow(display,c->frame[i]);
+        if (!i && !c->frame_mapped) XMapWindow(display,c->frame[i]);
+        if (i && c->grips_mapped != !c->layout) {
+            if (c->layout) XUnmapWindow(display,c->frame[i]);
+            else XMapWindow(display,c->frame[i]);
+        }
     }
     bool mapped=!c->frame_mapped;
+    c->grips_mapped=!c->layout;
     c->frame_mapped=true;
     if (mapped) stack_frame(c);
     if (mapped || resized) {
@@ -276,7 +319,7 @@ static void sync_frame(Client *c, Rect r) {
 static Client *frame_owner(Window w, int *part) {
     if (!w) return NULL;
     EACH(c) if (c->frame_mapped) {
-        for (int i=0;i<4;i++) if (c->frame[i]==w) {
+        for (int i=0;i<5;i++) if (c->frame[i]==w) {
             if (part) *part=i;
             return c;
         }

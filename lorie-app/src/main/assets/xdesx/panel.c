@@ -1,5 +1,5 @@
 #define WNCK_I_KNOW_THIS_IS_UNSTABLE
-#include <libxfce4panel/libxfce4panel.h>
+#include <gtk/gtk.h>
 #include <xfconf/xfconf.h>
 #include <libwnck/libwnck.h>
 #include <gdk/gdkx.h>
@@ -63,6 +63,8 @@ typedef struct {
     int screen_w, screen_h;
     guint reveal_timer, hide_timer;
 } Panel;
+
+#include "panel-host.h"
 
 /* gtk_dialog_run's modal grab blocks every window in the dialog's window group, by default all of the panel's: a
  * dialog left open (an SSH key waiting for its paste) froze the launcher, which then held the dialog too. A dialog
@@ -133,10 +135,12 @@ static void volume_changed(GtkAdjustment *level, Panel *p) {
     snprintf(command,sizeof(command),"volume-%d",(int)round(gtk_adjustment_get_value(level)));
     action(command);
 }
+static void size_volume_slider(Panel *p,GtkWidget *slider) {
+    gtk_widget_set_size_request(slider,MIN(MAX(1,dock_geometry().width-24),MAX(160,160*p->scale/100)),-1);
+}
 static void show_volume(GtkButton *button, Panel *p) {
     if (p->volume_popup) { gtk_widget_hide(p->volume_popup); return; }
     GtkWidget *anchor=GTK_WIDGET(button);
-    XfcePanelPlugin *plugin=XFCE_PANEL_PLUGIN(gtk_widget_get_ancestor(anchor,XFCE_TYPE_PANEL_PLUGIN));
     GtkWidget *window=p->volume_popup=gtk_window_new(GTK_WINDOW_TOPLEVEL);
     g_object_add_weak_pointer(G_OBJECT(window),(gpointer*)&p->volume_popup);
     gtk_widget_set_name(window,"xdesx-volume");
@@ -144,12 +148,12 @@ static void show_volume(GtkButton *button, Panel *p) {
     GtkWidget *slider=gtk_scale_new(GTK_ORIENTATION_HORIZONTAL,p->volume_level);
     gtk_scale_set_draw_value(GTK_SCALE(slider),FALSE);
     gtk_scale_set_digits(GTK_SCALE(slider),0);
-    gtk_widget_set_size_request(slider,MAX(160,160*p->scale/100),-1);
+    size_volume_slider(p,slider);
     atk_object_set_name(gtk_widget_get_accessible(slider),T("媒体音量"));
     gtk_container_set_border_width(GTK_CONTAINER(window),10);
     gtk_container_add(GTK_CONTAINER(window),slider);
     gtk_widget_show(slider);
-    xfce_panel_plugin_popup_window(plugin,GTK_WINDOW(window),anchor);
+    panel_popup(GTK_WINDOW(window),anchor);
     g_signal_connect_after(window,"hide",G_CALLBACK(gtk_widget_destroy),NULL);
 }
 /* X fullscreen stays inside X, so its edge and button must see X pointer events. */
@@ -340,11 +344,8 @@ static void open_shortcut(GtkWidget *button, gpointer path) {
 }
 #include "panel-launcher.h"
 static void reposition_popup(GtkWidget *popup,GtkWidget *button) {
-    XfcePanelPlugin *plugin=XFCE_PANEL_PLUGIN(gtk_widget_get_ancestor(button,XFCE_TYPE_PANEL_PLUGIN));
-    gint x,y;
     gtk_window_resize(GTK_WINDOW(popup),1,1);
-    xfce_panel_plugin_position_widget(plugin,popup,button,&x,&y);
-    gtk_window_move(GTK_WINDOW(popup),x,y);
+    popup_position(GTK_WINDOW(popup),button);
 }
 
 static void place_popups(Panel *p) {
@@ -353,7 +354,10 @@ static void place_popups(Panel *p) {
     for (GList *l=toplevels;l;l=l->next)
         if (GTK_IS_MENU(l->data) && gtk_widget_get_visible(GTK_WIDGET(l->data))) gtk_menu_popdown(GTK_MENU(l->data));
     g_list_free(toplevels);
-    if (p->volume_popup) reposition_popup(p->volume_popup,p->volume);
+    if (p->volume_popup) {
+        size_volume_slider(p,gtk_bin_get_child(GTK_BIN(p->volume_popup)));
+        reposition_popup(p->volume_popup,p->volume);
+    }
     if (p->notification_popup) {
         size_notification_popup(p,p->bell,p->notification_popup);
         reposition_popup(p->notification_popup,p->bell);
@@ -370,7 +374,7 @@ static void bar_allocated(GtkWidget *bar,GtkAllocation *unused,Panel *p) {
     place_popups(p);
 }
 /* Every popup is placed once, from where the panel bar's ends are at that moment, and a screen change moves them: GDK
- * emits size-changed while it handles the root's ConfigureNotify, before xfce4-panel has re-allocated the bar, so at
+ * emits size-changed while it handles the root's ConfigureNotify, before GTK has re-allocated the bar, so at
  * that moment every button still sits at the old screen's edge. Placed there, the notification centre stayed at the
  * phone screen's right edge after the monitor came back (owner, round 118). The placement waits for the bar's next
  * allocation instead - it is the first moment its ends are where the new screen puts them. */
@@ -379,6 +383,7 @@ static void queue_popup_placement(Panel *p) {
 }
 
 static void panel_screen_size(GdkScreen *screen,Panel *p) {
+    if(p->volume_popup) gtk_widget_hide(p->volume_popup);
     queue_relayout(p);
     queue_wallpaper(p,FALSE);
     if (p->settings) update_setting_values(p);  // the resolution shown is the screen's, not the last one's
@@ -387,6 +392,7 @@ static void panel_screen_size(GdkScreen *screen,Panel *p) {
         gtk_window_move(GTK_WINDOW(p->fullscreen_bar),(gdk_screen_get_width(screen)-width)/2,0);
     }
     queue_popup_placement(p);
+    dock_layout(p);
 }
 
 static void activate_window(GtkWidget *i,WnckWindow *w) {
@@ -527,7 +533,7 @@ static void refresh(Panel *p) {
             gtk_widget_set_margin_start(p->clock_label,(6*scale+50)/100);
             gtk_widget_set_size_request(p->logo,icon,icon);
             style_desktop(p);
-            xfconf_channel_set_uint(xfconf_channel_get("xfce4-panel"),"/panels/panel-1/size",(36*scale+50)/100);
+            dock_layout(p);
             char theme[32];snprintf(theme,sizeof(theme),"Xdesx%s%d",dark?"Dark":"",scale);
             xfconf_channel_set_string(xfconf_channel_get("xfwm4"),"/general/theme",theme);
             xfconf_channel_set_string(xfconf_channel_get("xfwm4"),"/general/title_alignment","left");
@@ -545,6 +551,11 @@ static void refresh(Panel *p) {
         // side bar and spacing stayed small at 250%; only the CSS text followed). Made again, on the same page
         if(scale_changed && !language_changed && p->launcher) gtk_widget_destroy(p->launcher);
         if(language_changed || scale_changed){
+            if(p->volume_popup) gtk_widget_hide(p->volume_popup);
+            if(p->mac_manager) {
+                gtk_window_set_title(GTK_WINDOW(p->mac_manager),T("共享桌面"));
+                refresh_mac_settings(p);
+            }
             gtk_widget_set_tooltip_text(p->main_button,T("应用"));
             gtk_widget_set_tooltip_text(p->bell,T("通知中心"));
             if(p->launcher) gtk_widget_hide(p->launcher);
@@ -593,7 +604,7 @@ static void state_changed(GFileMonitor *m,GFile *file,GFile *other,GFileMonitorE
         load_battery(linux_controls(p));
     g_free(name); g_free(target);
 }
-static void destroy(XfcePanelPlugin *plugin,Panel *p) {
+static void destroy(GtkWidget *dock,Panel *p) {
     remove_fullscreen_bar(p);
     if (p->volume_popup) gtk_widget_destroy(p->volume_popup);
     g_object_unref(p->volume_level);
@@ -622,7 +633,7 @@ static void destroy(XfcePanelPlugin *plugin,Panel *p) {
     gtk_style_context_remove_provider_for_screen(gdk_screen_get_default(),GTK_STYLE_PROVIDER(p->css));
     g_object_unref(p->css); g_free(p);
 }
-static void construct(XfcePanelPlugin *plugin) {
+static void construct(GtkWidget *dock) {
     Panel *p=g_new0(Panel,1);
     p->hold=-1; // unknown: the first check tells xdesx either way (a restarted panel must clear a stale hold)
     GtkWidget *bar=p->bar=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,4);
@@ -671,8 +682,8 @@ static void construct(XfcePanelPlugin *plugin) {
     g_signal_connect(p->ime_button,"clicked",G_CALLBACK(pick_ime),NULL);
     g_signal_connect(p->bell_art,"draw",G_CALLBACK(bell_draw),p);
     g_signal_connect(bell,"clicked",G_CALLBACK(show_notifications),p);
-    gtk_container_add(GTK_CONTAINER(plugin),bar);
-    xfce_panel_plugin_set_expand(plugin,TRUE);
+    gtk_container_add(GTK_CONTAINER(dock),bar);
+
     action("linux-warm"); // X is up: xdesx starts Ubuntu's base session now, ready before the first program
     // Window icons from the largest size apps offer, scaled down to the task button: libwnck's default 32 px was
     // scaled to the button blurred, and squashed when not square
@@ -707,6 +718,29 @@ static void construct(XfcePanelPlugin *plugin) {
     gtk_widget_set_no_show_all(p->task_scroll,TRUE);
     gtk_widget_set_no_show_all(p->separator,TRUE);
     schedule_tasks(p);
-    g_signal_connect(plugin,"free-data",G_CALLBACK(destroy),p);
+    g_signal_connect(dock,"destroy",G_CALLBACK(destroy),p);
+    gtk_widget_realize(dock);
+    dock_layout(p);
 }
-XFCE_PANEL_PLUGIN_REGISTER(construct)
+#ifndef XDESX_PANEL_TEST
+int main(int argc,char **argv) {
+    gtk_init(&argc,&argv);
+    GError *error=NULL;
+    if(!xfconf_init(&error)) { g_warning("xfconf: %s",error->message); g_error_free(error); return 1; }
+    GtkWidget *dock=gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    gtk_widget_set_name(dock,"xdesx-panel");
+    gtk_window_set_title(GTK_WINDOW(dock),"xdesx-panel");
+    gtk_window_set_decorated(GTK_WINDOW(dock),FALSE);
+    gtk_window_set_type_hint(GTK_WINDOW(dock),GDK_WINDOW_TYPE_HINT_DOCK);
+    gtk_window_set_skip_taskbar_hint(GTK_WINDOW(dock),TRUE);
+    gtk_window_set_skip_pager_hint(GTK_WINDOW(dock),TRUE);
+    gtk_window_set_accept_focus(GTK_WINDOW(dock),FALSE);
+    gtk_window_stick(GTK_WINDOW(dock));
+    construct(dock);
+    g_signal_connect(dock,"destroy",G_CALLBACK(gtk_main_quit),NULL);
+    gtk_widget_show(dock);
+    gtk_main();
+    xfconf_shutdown();
+    return 0;
+}
+#endif

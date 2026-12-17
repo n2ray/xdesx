@@ -118,7 +118,7 @@ final class SessionProcesses {
         return shell >= 0 && child(table, shell, xName) >= 0;
     }
 
-    /** The command line's first word is {@code name}, or a path ending in it ("/data/.../bin/xfce4-panel"). */
+    /** The command line's first word is {@code name}, or a path ending in it ("/data/.../bin/xdesx-panel"). */
     private static boolean runs(String cmd, String name) {
         int space = cmd.indexOf(' ');
         String argv0 = space < 0 ? cmd : cmd.substring(0, space);

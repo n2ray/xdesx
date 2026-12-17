@@ -61,7 +61,7 @@ static void begin_drag(Client *c, long direction, int x, int y, unsigned button)
     if (XGrabKeyboard(display,root,False,GrabModeAsync,GrabModeAsync,CurrentTime) != GrabSuccess)
         return;
     if (XGrabPointer(display,root,False,ButtonReleaseMask|ButtonPressMask|PointerMotionMask,
-            GrabModeAsync,GrabModeAsync,None,None,CurrentTime) != GrabSuccess) {
+            GrabModeAsync,GrabModeAsync,None,direction<MOVE?resize_cursor[direction]:None,CurrentTime) != GrabSuccess) {
         XUngrabKeyboard(display,CurrentTime);
         return;
     }

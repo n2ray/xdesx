@@ -37,10 +37,6 @@
       "gsettings-desktop-schemas_51.0-1_all.deb",
       "b45124ff8516ba7b126ab55a493fce0b13b6e60c1b8d0855b23bb38eecbc4ba9"
     ],
-    "gtk-layer-shell": [
-      "gtk-layer-shell_0.10.1_aarch64.deb",
-      "e1e3dcdd2f5eb0e57e4c59b552925c9c038f706d8a2feae738aadfa326c95f24"
-    ],
     "gtk3": [
       "gtk3_3.24.52_aarch64.deb",
       "65e72860a80e97d730012e9d2b686e91f67800ec33d89ae3258778eb298df971"
@@ -72,10 +68,6 @@
     "libcairo": [
       "libcairo_1.18.6_aarch64.deb",
       "c2caebbd7a5e2c778729868fdbae54f87a324cccb5ad254bcae050a412d9cd57"
-    ],
-    "libdisplay-info": [
-      "libdisplay-info_0.4.0_aarch64.deb",
-      "6ff6d3a10ced70518860687281ccb9ed48e9cac1e696193332043a81c34ba6ed"
     ],
     "libepoxy": [
       "libepoxy_1.5.10-3_aarch64.deb",
@@ -169,10 +161,6 @@
       "libxfce4util_4.20.1-1_aarch64.deb",
       "284d62d3d95f89266a4e388d32da0867795b9a693100009e5cefd288d91c5c49"
     ],
-    "libxfce4windowing": [
-      "libxfce4windowing_4.20.7_aarch64.deb",
-      "8130a05956005fd0d87e8b4222faeddc7ba61ac77fc09b513314dfe08e2d2943"
-    ],
     "libxfixes": [
       "libxfixes_6.0.2_aarch64.deb",
       "d6791716490c45faae8d7fcfa782f93edceef692c79b61c40ef8191c4e546ef1"
@@ -220,10 +208,6 @@
     "xcb-util": [
       "xcb-util_0.4.1-1_aarch64.deb",
       "95f985a71136c6036a61db655315b291b7ef83e281bedc4493838c91d9da4f2e"
-    ],
-    "xfce4-panel": [
-      "xfce4-panel_4.20.8_aarch64.deb",
-      "00669ac02f643fb530f8a6d61726bb6c3112fd07e939a74ec727aa53a3807dec"
     ],
     "xfconf": [
       "xfconf_4.20.0_aarch64.deb",

@@ -484,7 +484,7 @@ else
     # (200% -> 2), Xft/DPI is in 1024ths of a point and (96 * scale + 50) / 100 in points (150% -> 144)
     want_factor=$((panel_scale / 100)); [ "$want_factor" -lt 1 ] && want_factor=1
     want_dpi=$(((96 * panel_scale + 50) / 100))
-    panel_pid=$(pgrep -f 'bin/xfce4-panel' 2>/dev/null | head -1)
+    panel_pid=$(pgrep -f 'bin/xdesx-panel' 2>/dev/null | head -1)
     if [ -z "$owner" ] || [ "$owner" = "0x0" ]; then
         fail "l) no one owns _XSETTINGS_S0: GTK programs draw at 1x while the panel draws at ${panel_scale}%"
     elif [ -n "$panel_pid" ] && [ "$owner_pid" != "$panel_pid" ]; then

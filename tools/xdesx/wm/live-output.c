@@ -248,16 +248,6 @@ static bool allocate(LiveOutput *out, Pool *p, const LiveItem *item) {
     return true;
 }
 
-static void copy_picture(Display *d, Picture target, const LiveSource *src) {
-    if (src->shape) {
-        XRenderColor clear = {0};
-        XRenderFillRectangle(d,PictOpClear,target,&clear,0,0,src->width,src->height);
-        XFixesSetPictureClipRegion(d,target,src->border,src->border,src->shape);
-    }
-    XRenderComposite(d,PictOpSrc,src->picture,None,target,0,0,0,0,0,0,src->width,src->height);
-    if (src->shape) XFixesSetPictureClipRegion(d,target,0,0,None);
-}
-
 bool live_send(LiveOutput *out, int width, int height, const LiveSource *sources, int count) {
     enum LiveState state = atomic_load(&out->state);
     if ((state != LIVE_PRESENTED && state != LIVE_READY_TO_SEND) ||
@@ -311,7 +301,7 @@ bool live_send(LiveOutput *out, int width, int height, const LiveSource *sources
         item->slot = p->slot;
         if (item->flags & LIVE_CONTENT) {
             Target *t = &p->targets[p->slot];
-            copy_picture(out->d,t->picture,s);
+            live_copy_picture(out->d,t->picture,s);
             p->version = s->version;
             last_copy = t->pixmap;
             ++out->copies;

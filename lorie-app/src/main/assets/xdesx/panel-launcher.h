@@ -86,9 +86,24 @@ static void update_launcher_gear(Launcher *l) {
 }
 
 static void size_launcher(Panel *p, GtkWidget *scroll) {
-    GdkScreen *screen=gtk_widget_get_screen(scroll);
-    gtk_widget_set_size_request(scroll,MAX(1,MIN(gdk_screen_get_width(screen)-48,520*p->scale/100)),
-                                MAX(1,MIN(gdk_screen_get_height(screen)*2/3,390*p->scale/100)));
+    GdkWindow *anchor=gtk_widget_get_window(p->main_button);
+    if(!anchor)return;
+    GdkMonitor *monitor=gdk_display_get_monitor_at_window(gtk_widget_get_display(scroll),anchor);
+    GdkRectangle area;
+    gdk_monitor_get_workarea(monitor,&area);
+    // Keep room for the search, category tabs and footer even at 300% UI size.
+    int chrome=MAX(1,132*p->scale/100);
+    gtk_widget_set_size_request(scroll,MAX(1,MIN(area.width-32,520*p->scale/100)),
+                                MAX(1,MIN(area.height-chrome,390*p->scale/100)));
+    GtkWidget *bounds=g_object_get_data(G_OBJECT(scroll),"launcher-bounds");
+    if(bounds){
+        // A popup asks for the minimum requisition. Reserve a usable viewport
+        // even on backends where a scroller's natural size is larger.
+        gtk_widget_set_size_request(bounds,MAX(1,MIN(area.width-8,520*p->scale/100+32)),
+                                    MAX(1,MIN(area.height-8,390*p->scale/100+chrome)));
+        gtk_scrolled_window_set_max_content_width(GTK_SCROLLED_WINDOW(bounds),MAX(1,area.width-8));
+        gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(bounds),MAX(1,area.height-8));
+    }
 }
 
 // Read the current children each slice. Search, tab changes and a live Linux
@@ -130,6 +145,11 @@ static gboolean load_launcher_icons(gpointer data) {
 static void queue_launcher_icons(GtkWidget *widget,Launcher *l) {
     // First slice after layout and before paint. Further slices yield to GTK.
     if(!l->icons_idle) l->icons_idle=g_idle_add_full(GTK_PRIORITY_RESIZE+1,load_launcher_icons,l,NULL);
+}
+// Filtering can move a result into view without changing the scroll range.
+// The first idle may still observe the old allocation during that frame.
+static void launcher_allocated(GtkWidget *grid,GtkAllocation *allocation,Launcher *l) {
+    queue_launcher_icons(grid,l);
 }
 static gboolean matches_app(GtkFlowBoxChild *child,gpointer data) {
     Launcher *l=data;
@@ -441,7 +461,7 @@ static void main_menu(GtkWidget *button,Panel *p) {
     l->grid=gtk_flow_box_new();
     gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(l->grid),GTK_SELECTION_NONE);
     gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(l->grid),5);
-    gtk_flow_box_set_min_children_per_line(GTK_FLOW_BOX(l->grid),2);
+    gtk_flow_box_set_min_children_per_line(GTK_FLOW_BOX(l->grid),1);
     gtk_flow_box_set_column_spacing(GTK_FLOW_BOX(l->grid),6*p->scale/100);
     gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(l->grid),6*p->scale/100);
     gtk_container_set_border_width(GTK_CONTAINER(l->grid),6*p->scale/100);
@@ -480,11 +500,21 @@ static void main_menu(GtkWidget *button,Panel *p) {
     gtk_box_pack_start(GTK_BOX(row),settings,FALSE,FALSE,0);
     gtk_box_pack_end(GTK_BOX(row),exit,FALSE,FALSE,0);
     gtk_box_pack_end(GTK_BOX(box),row,FALSE,FALSE,0);
-    gtk_container_add(GTK_CONTAINER(l->popup),box);
+    // On small outputs the tabs and action row can themselves exceed the work area.
+    GtkWidget *bounds=gtk_scrolled_window_new(NULL,NULL);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(bounds),GTK_POLICY_AUTOMATIC,GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(bounds),TRUE);
+    gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(bounds),TRUE);
+    gtk_container_add(GTK_CONTAINER(bounds),box);
+    gtk_container_add(GTK_CONTAINER(l->popup),bounds);
+    gtk_widget_show(bounds);
+    g_object_set_data(G_OBJECT(scroll),"launcher-bounds",bounds);
+    size_launcher(p,scroll);
     GtkAdjustment *adj=gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll));
     g_signal_connect(adj,"value-changed",G_CALLBACK(queue_launcher_icons),l);
     g_signal_connect(adj,"changed",G_CALLBACK(queue_launcher_icons),l);
     g_signal_connect(l->grid,"map",G_CALLBACK(queue_launcher_icons),l);
+    g_signal_connect_after(l->grid,"size-allocate",G_CALLBACK(launcher_allocated),l);
     g_signal_connect(l->popup,"destroy",G_CALLBACK(launcher_shutdown),l);
     gtk_flow_box_set_filter_func(GTK_FLOW_BOX(l->grid),matches_app,l,NULL);
     g_signal_connect(l->search,"search-changed",G_CALLBACK(filter_apps),l);
@@ -494,7 +524,6 @@ static void main_menu(GtkWidget *button,Panel *p) {
     gtk_widget_show_all(box);
     filter_apps(NULL,l);
     gtk_widget_grab_focus(l->search);
-    XfcePanelPlugin *plugin=XFCE_PANEL_PLUGIN(gtk_widget_get_ancestor(button,XFCE_TYPE_PANEL_PLUGIN));
-    xfce_panel_plugin_popup_window(plugin,GTK_WINDOW(l->popup),button);
+    panel_popup(GTK_WINDOW(l->popup),button);
     g_signal_connect_after(l->popup,"hide",G_CALLBACK(gtk_widget_destroy),NULL);
 }
