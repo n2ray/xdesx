@@ -19,7 +19,36 @@ final class XdesxWindow {
     private final WindowInputState input = new WindowInputState();
     static XdesxWindow focused() { return focused.get(); }
     private volatile boolean xGrab;
-    boolean ownsAndroidEditor() { return focused.get()==this && !mac() && !nativeFullscreen && !minimized && !stopped && !xGrab; }
+    private volatile boolean loginEditor;
+    private final Object loginTarget=new Object();
+    boolean loginEditor() { return loginEditor; }
+    boolean androidEditor() { return !mac() || loginEditor; }
+    Object phoneTarget() { return loginEditor ? loginTarget : this; }
+    boolean ownsAndroidEditor() { return focused.get()==this && androidEditor() && !nativeFullscreen && !minimized && !stopped && !xGrab; }
+
+    // The local login form and the remote Mac share a display, never an input route.
+    boolean loginEditor(boolean active) {
+        if (injector==null) return false;
+        synchronized (injector) {
+            if (!mac() || display<0 || stopped) return false;
+            if (loginEditor==active) return true;
+            if (active) loginEditor=true; // block even a queued desktop key during the Binder call
+            try {
+                if (!injector.xdesxMacLoginEditor(display,active)) {
+                    loginEditor=!active;
+                    return false;
+                }
+            } catch (RemoteException | RuntimeException e) {
+                loginEditor=!active;
+                Log.w("Xdesx","change Mac login editor",e);
+                return false;
+            }
+            input.clear();
+            loginEditor=active;
+        }
+        syncHost();
+        return true;
+    }
     private boolean editorFocus(int high,int low) {
         boolean changed;
         if (high!=0) {
@@ -28,7 +57,7 @@ final class XdesxWindow {
         } else {
             changed=focused.release(this);
             input.clear(); // The injector releases the old target on blur.
-            if (mac() && display>=0) ScreenShareActivity.releaseInput(display);
+            if (!androidEditor() && display>=0) ScreenShareActivity.releaseInput(display);
         }
         boolean grabbed=xGrab;
         xGrab=false;
@@ -252,21 +281,24 @@ final class XdesxWindow {
                         if (focused.get()==this) {
                             if (xGrab && !nativeFullscreen && !minimized)
                                 input.releaseKeys((packet,symbol) -> sendKey(5,packet,symbol));
+                            // NotifyGrab/Ungrab has no matching normal focus event.
+                            if (loginEditor && !nativeFullscreen && !minimized)
+                                injector.xdesxWindowFocus(display,!xGrab);
                             syncHost();
                         }
                         continue;
                     }
                     if (nativeFullscreen || minimized || stopped) continue;
                     if (op==4 || op==5) {
-                        if (!xGrab && focused.get()==this && input.key(x,y,op==4)) sendKey(op,x,y);
+                        if (!loginEditor && !xGrab && focused.get()==this && input.key(x,y,op==4)) sendKey(op,x,y);
                     } else if (op==12 || op==13) {
-                        if (!mac() || !ScreenShareActivity.windowPointer(display,op,x,y))
+                        if (androidEditor() || !ScreenShareActivity.windowPointer(display,op,x,y))
                             injector.xdesxWindowInput(display,reader.getWidth(),reader.getHeight(),op,x,y);
                     } else if (op==6 || (op>=17 && op<=23) || (op>=33 && op<=39)) {
                         // Only an X focus event may change the editor. A delayed click
                         // can arrive after another window already took the keyboard.
-                        if (op==17 && mac() && focused.get()==this) injector.xdesxWindowFocus(display,true);
-                        if (!mac() || !ScreenShareActivity.windowPointer(display,op,x,y))
+                        if (op==17 && mac() && !xGrab && focused.get()==this) injector.xdesxWindowFocus(display,true);
+                        if (androidEditor() || !ScreenShareActivity.windowPointer(display,op,x,y))
                             injector.xdesxWindowInput(display,reader.getWidth(),reader.getHeight(),op,x,y);
                     }
                 }

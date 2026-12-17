@@ -28,15 +28,18 @@ import java.util.List;
  * "v:": "v:<id>:desktop" is that Mac's desktop, one virtual screen the size of the screen it first shows on (or the
  * 1920×1080 baseline).
  *
- * The connection is the user's: opened once (the password asked on the phone, or unlocked if they chose to keep
- * it, ScreenShareLoginActivity), it stays until they disconnect (the device's Disconnect, closing the entry) or
+ * The connection is the user's: opened once (password entered inside its own desktop window or unlocked on the
+ * phone when saved), it stays until they disconnect (the device's Disconnect, closing the entry) or
  * xdesx ends. Putting a Linux or Android app on the screen only takes the picture away (hidden: the decoder goes,
  * the connection and the Mac's virtual screen stay); opening the Mac again shows it at once, from a fresh IDR.
  */
 final class ScreenShareSource implements ContentSource {
     static final String PREFIX = "v:";
     private static final String TAG = ScreenShareSession.TAG;
-    interface WindowResult extends ContentSource.Result { void showSession(String id); }
+    interface WindowResult extends ContentSource.Result {
+        void requestLogin(ScreenShareStore.Host host, java.util.function.Consumer<char[]> answer);
+        void showSession(String id);
+    }
     private static ScreenShareSource instance;
 
     private final Context context;
@@ -161,33 +164,25 @@ final class ScreenShareSource implements ContentSource {
         }
         Object[] old = pending.put(id, new Object[] { key, displayId, result });
         if (old != null) ((Result) old[2]).failed((String) old[0], context.getString(R.string.xd_ss_cancelled));
-        // Opened on the external screen and no kept password to unlock with the finger: the password is asked there,
-        // where one is looking (owner, 22 November). A kept one needs the phone's fingerprint prompt anyway
+        // Standalone viewer only. Desktop windows own both the form and the eventual picture.
         if (!(result instanceof WindowResult) && displayId != android.view.Display.DEFAULT_DISPLAY
             && !com.termux.x11.screenshare.ScreenSharePasswords.has(context, id)
             && MacLogin.ask(context, h, displayId)) return;
+        if (result instanceof WindowResult) {
+            Object[] request=pending.get(id);
+            ((WindowResult)result).requestLogin(h,pass -> {
+                // A closed window or a late biometric callback belongs to one open only.
+                if (pending.get(id)!=request) {
+                    if (pass!=null) Arrays.fill(pass,(char)0);
+                } else if (pass==null) loginCancelled(id);
+                else connect(id,pass);
+            });
+            return;
+        }
         Intent i = new Intent(context, ScreenShareLoginActivity.class);
         i.putExtra(ScreenShareLoginActivity.EXTRA_HOST, id);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        if (result instanceof WindowResult) {
-            // Without a physical keyboard the phone hosts both the secure editor and its IME.
-            // Only the login moves; the viewer still opens on displayId.
-            int target=Display.DEFAULT_DISPLAY;
-            XdesxApp desktop=(XdesxApp)context;
-            int receiver=WirelessDisplay.displayId();
-            boolean projecting=receiver>0 && desktop.activeDesktopDisplay==receiver;
-            if (desktop.phoneDesktopId==Display.INVALID_DISPLAY && !projecting && ImePlacement.hasPhysicalKeyboard()) {
-                Display hdmi=TargetDisplay.real(context.getSystemService(DisplayManager.class));
-                if (hdmi==null) { loginCancelled(id); return; }
-                target=hdmi.getDisplayId();
-            }
-            i.addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
-            i.putExtra(ScreenShareLoginActivity.EXTRA_DISPLAY,target);
-            ActivityOptions options=ActivityOptions.makeBasic();
-            options.setLaunchDisplayId(target);
-            try { context.startActivity(i,options.toBundle()); }
-            catch(RuntimeException e) { pending.remove(id); result.failed(key,"无法在外屏打开登录窗口"); }
-        } else context.startActivity(i);
+        context.startActivity(i);
     }
 
     /** The sizes for this Mac on that display (its output now; an assumed 1920×1080 one when it is not there). */
@@ -256,7 +251,6 @@ final class ScreenShareSource implements ContentSource {
         Object[] p=pending.get(id);
         if (p!=null && p[2]==owner) {
             pending.remove(id);
-            ScreenShareLoginActivity.closeFor(id);
         }
     }
 

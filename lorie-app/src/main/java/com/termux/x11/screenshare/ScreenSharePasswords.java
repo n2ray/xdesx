@@ -96,12 +96,16 @@ public final class ScreenSharePasswords {
 
     /** Asks for the user's fingerprint or lock screen, then encrypts and stores the password (a copy of it). */
     public static void save(Context activity, String hostId, String title, char[] password, Result result) {
+        save(activity, hostId, new CancellationSignal(), title, password, result);
+    }
+
+    public static void save(Context activity, String hostId, CancellationSignal signal, String title, char[] password, Result result) {
         final char[] copy = Arrays.copyOf(password, password.length);
         try {
             forget(activity, hostId);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE, newKey(hostId));
-            prompt(activity, title, cipher, result, c -> {
+            prompt(activity, title, cipher, signal, result, c -> {
                 byte[] plain = bytes(copy);
                 Arrays.fill(copy, (char) 0);
                 try {
@@ -122,6 +126,10 @@ public final class ScreenSharePasswords {
 
     /** Asks for the user's fingerprint or lock screen, then hands the saved password over. */
     public static void load(Context activity, String hostId, String title, Result result) {
+        load(activity, hostId, new CancellationSignal(), title, result);
+    }
+
+    public static void load(Context activity, String hostId, CancellationSignal signal, String title, Result result) {
         SharedPreferences p = prefs(activity);
         String data = p.getString(hostId + ".data", null), iv = p.getString(hostId + ".iv", null);
         if (data == null || iv == null) {
@@ -133,7 +141,7 @@ public final class ScreenSharePasswords {
             if (k == null) throw new KeyPermanentlyInvalidatedException();
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, k, new GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)));
-            prompt(activity, title, cipher, result, c -> {
+            prompt(activity, title, cipher, signal, result, c -> {
                 byte[] plain = c.doFinal(Base64.decode(data, Base64.NO_WRAP));
                 try {
                     result.done(chars(plain), null);
@@ -153,15 +161,19 @@ public final class ScreenSharePasswords {
 
     private interface Use { void run(Cipher c) throws Exception; }
 
-    private static void prompt(Context activity, String title, Cipher cipher, Result result, Use use, Runnable cancelled) {
+    private static void prompt(Context activity, String title, Cipher cipher, CancellationSignal signal, Result result, Use use, Runnable cancelled) {
         Executor main = activity.getMainExecutor();
         BiometricPrompt bp = new BiometricPrompt.Builder(activity)
             .setTitle(title)
             .setAllowedAuthenticators(AUTH)
             .build();
-        bp.authenticate(new BiometricPrompt.CryptoObject(cipher), new CancellationSignal(), main,
+        bp.authenticate(new BiometricPrompt.CryptoObject(cipher), signal, main,
             new BiometricPrompt.AuthenticationCallback() {
                 @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) {
+                    if (signal.isCanceled()) {
+                        if (cancelled!=null) cancelled.run();
+                        return;
+                    }
                     try {
                         use.run(r.getCryptoObject().getCipher());
                     } catch (Exception e) {

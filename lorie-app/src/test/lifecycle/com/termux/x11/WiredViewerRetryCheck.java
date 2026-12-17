@@ -24,6 +24,35 @@ public final class WiredViewerRetryCheck {
         check(!normal.denied(2, true, true, false));   // Existing viewer.
         check(!normal.pending());
 
+        // An existing viewer can land after the move call signalled an error.
+        normal.moving(6060);
+        check(!normal.accepts(6060,7,2,true));
+        check(!normal.accepts(6060,2,2,false));
+        check(!normal.accepts(6061,2,2,true));
+        check(normal.accepts(6060,2,2,true));
+        normal.clearMove();
+        check(normal.accepts(6061,2,2,true));
+
+        WiredViewerRetry reconnect = new WiredViewerRetry();
+        check(!reconnect.restoreMissing(2,false,7,7));
+        check(!reconnect.restoreMissing(2,true,7,3));
+        check(!reconnect.restoreMissing(2,true,2,2));
+        check(!reconnect.restoreMissing(2,true,-1,-1));
+        check(reconnect.restoreMissing(2,true,7,7));
+        check(reconnect.next(2,true,true,false,12000)==USE_PHONE);
+        check(reconnect.next(2,true,true,true,12100)==MOVE);
+        check(!reconnect.restoreMissing(2,true,7,7));
+        reconnect.disconnected(7);
+        check(!reconnect.restoreMissing(2,true,7,7));
+        reconnect.disconnected(2);
+        check(reconnect.restoreMissing(2,true,8,8));
+        check(reconnect.next(2,true,true,false,23000)==USE_PHONE);
+        check(reconnect.next(2,true,true,false,28000)==FAILED);
+        reconnect.disconnected(2);
+        check(reconnect.restoreMissing(2,true,8,8));
+        reconnect.cancel();
+        check(!reconnect.pending() && !reconnect.restoreMissing(2,true,8,8));
+
         WiredViewerRetry cold = rejected();
         check(cold.next(2,false,false,false,9000)==WAIT_SERVICE);
         check(cold.next(2,true,false,false,52000)==START_PHONE);

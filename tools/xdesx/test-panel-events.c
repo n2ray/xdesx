@@ -12,10 +12,22 @@
 static WnckWindow *test_active;
 static Window test_client;
 static unsigned queries;
+static unsigned mac_launches;
+static gboolean mac_fullscreen;
+static gboolean capture_mac_launch(char **args) {
+    if(g_strcmp0(args[0],"xdesx-window"))return FALSE;
+    g_assert_cmpstr(args[1],==,"mac-0123abcd");
+    g_assert_cmpstr(args[3],==,"--fixed-1080");
+    g_assert_cmpstr(args[4],==,mac_fullscreen?"--fullscreen":NULL);
+    mac_launches++;
+    return TRUE;
+}
+#define g_spawn_async(cwd,args,...) (capture_mac_launch(args) || g_spawn_async(cwd,args,__VA_ARGS__))
 #define wnck_screen_get_active_window(s) test_active
 #define wnck_window_get_xid(w) test_client
 #define XGetWindowProperty(...) (++queries,XGetWindowProperty(__VA_ARGS__))
 #include "../../lorie-app/src/main/assets/xdesx/panel.c"
+#undef g_spawn_async
 
 static void iterate(guint ms) {
     gint64 end=g_get_monotonic_time()+ms*1000;
@@ -83,7 +95,7 @@ static void check_wm_trial(void) {
     g_assert_nonnull(gpu);
     gtk_toggle_button_set_active(gpu,TRUE);
     g_assert_cmpint(gpu_pending(),==,1);
-    g_assert_cmpstr(gpu_once,==,"run/xdesx-wm-b11");
+    g_assert_cmpstr(gpu_once,==,"run/xdesx-wm-b12");
     g_assert_cmpstr(gpu_request,==,"layers,gpu");
     g_assert_false(gtk_widget_get_sensitive(GTK_WIDGET(toggle)));
     gtk_toggle_button_set_active(gpu,FALSE);
@@ -156,6 +168,49 @@ static void check_wm_trial(void) {
     gtk_widget_destroy(page);
     g_assert_cmpint(rmdir("run"),==,0);
     puts("PASS WM startup choices, cancellation, conflicting marker and asynchronous layer probe across settings reopen");
+}
+
+static void check_mac_connect(void) {
+    const char *labels[]={"Connect","连接","連線"};
+    int saved=ui_language;
+    g_assert_cmpint(mkdir("run",0700),==,0);
+    g_assert_true(g_file_set_contents("run/mac-hosts","0123abcd\tTest Mac\texample.invalid\tuser\t0\t1\t0\n",-1,NULL));
+    for(int i=0;i<3;i++) {
+        ui_language=i+1;
+        mac_fullscreen=i==2;
+        Panel p={.scale=100+i*50,.mac_open_full=mac_fullscreen,.mac_manager=gtk_window_new(GTK_WINDOW_TOPLEVEL),
+            .mac_page=gtk_box_new(GTK_ORIENTATION_VERTICAL,0)};
+        gtk_container_add(GTK_CONTAINER(p.mac_manager),p.mac_page);
+        g_signal_connect(p.mac_manager,"destroy",G_CALLBACK(mac_manager_closed),&p);
+        refresh_mac_settings(&p);
+        GList *rows=gtk_container_get_children(GTK_CONTAINER(p.mac_page));
+        GtkWidget *grid=g_list_nth_data(rows,1);
+        GList *tiles=gtk_container_get_children(GTK_CONTAINER(grid));
+        GtkWidget *child=tiles->data;
+        GList *items=gtk_container_get_children(GTK_CONTAINER(gtk_bin_get_child(GTK_BIN(child))));
+        GtkWidget *actions=g_list_last(items)->data;
+        GList *buttons=gtk_container_get_children(GTK_CONTAINER(actions));
+        GtkWidget *connect=buttons->data;
+        g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(gtk_bin_get_child(GTK_BIN(connect)))),==,labels[i]);
+        g_assert_nonnull(g_object_get_data(G_OBJECT(buttons->next->data),"device"));
+        mac_launches=0;
+        gtk_button_clicked(GTK_BUTTON(connect));
+        g_assert_cmpuint(mac_launches,==,1);
+        if(mac_fullscreen)g_assert_null(p.mac_manager);
+        else {
+            g_signal_emit_by_name(grid,"child-activated",child);
+            g_assert_cmpuint(mac_launches,==,1);
+            g_object_set_data(G_OBJECT(child),"mac-connect-ms",NULL);
+            g_signal_emit_by_name(grid,"child-activated",child);
+            g_assert_cmpuint(mac_launches,==,2);
+            gtk_widget_destroy(p.mac_manager);
+        }
+        g_list_free(buttons);g_list_free(items);g_list_free(tiles);g_list_free(rows);
+    }
+    ui_language=saved;
+    g_assert_cmpint(unlink("run/mac-hosts"),==,0);
+    g_assert_cmpint(rmdir("run"),==,0);
+    puts("PASS Mac Connect, card activation, duplicate suppression, fullscreen and three languages");
 }
 
 static int listen_menu(void) {
@@ -331,6 +386,7 @@ int main(int argc,char **argv) {
     Panel p={.scale=125,.screen=wnck_screen_get_default()};
     check_menu_corners();
     check_wm_trial();
+    check_mac_connect();
     check_notifications(&p,listener);
     check_anchor(&p,d);
     check_layout(&p,d);

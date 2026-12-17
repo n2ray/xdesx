@@ -30,6 +30,7 @@ final class FullscreenDevices implements InputManager.InputDeviceListener, Displ
     private final String target;
     private boolean closed;
     private String editorDisplay, loginDisplay, passthroughDisplay;
+    private boolean editorLogin;
 
     synchronized boolean passthrough(int id) {
         try {
@@ -96,13 +97,17 @@ final class FullscreenDevices implements InputManager.InputDeviceListener, Displ
         }
     }
 
-    synchronized void keyboardEditor(int id) {
+    void keyboardEditor(int id) { keyboardEditor(id,false); }
+
+    synchronized void keyboardEditor(int id,boolean login) {
         if (closed) return;
         Display editor=id>0?displays.getDisplay(id):null;
         try {
             String next=editor==null?null:(String)uniqueId.invoke(editor);
-            if (java.util.Objects.equals(next,editorDisplay)) return;
+            boolean nextLogin=login && next!=null;
+            if (java.util.Objects.equals(next,editorDisplay) && nextLogin==editorLogin) return;
             editorDisplay=next;
+            editorLogin=nextLogin;
             for (int device:inputs.getInputDeviceIds()) route(device);
         } catch (ReflectiveOperationException | RuntimeException e) {
             Log.w("XDesX","window keyboard association",e);
@@ -117,10 +122,11 @@ final class FullscreenDevices implements InputManager.InputDeviceListener, Displ
               d.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC)) return;
         String descriptor = d.getDescriptor();
         if (descriptor == null || UhidKeyboard.owned(d.getName())) return;
-        // A composite mouse/keyboard must keep its pointer on HDMI.
+        // Keep composite pointers on HDMI except while the focused Mac editor needs
+        // the whole descriptor. Android cannot split the keys off the pointer.
         boolean keyboard = d.getKeyboardType()==InputDevice.KEYBOARD_TYPE_ALPHABETIC &&
-                !d.supportsSource(InputDevice.SOURCE_MOUSE) && !d.supportsSource(InputDevice.SOURCE_MOUSE_RELATIVE) &&
-                !d.supportsSource(InputDevice.SOURCE_TOUCHPAD);
+                (editorLogin || (!d.supportsSource(InputDevice.SOURCE_MOUSE) &&
+                !d.supportsSource(InputDevice.SOURCE_MOUSE_RELATIVE) && !d.supportsSource(InputDevice.SOURCE_TOUCHPAD)));
         String destination = keyboard && editorDisplay!=null ? editorDisplay : target;
         if (passthroughDisplay!=null && !DesktopMouse.ours(d))
             destination=passthroughDisplay;

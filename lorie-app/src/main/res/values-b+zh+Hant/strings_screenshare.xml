@@ -6,6 +6,8 @@
     <string name="xd_ss_login_who">%2$s 上的 %1$s</string>
     <string name="xd_ss_password">Mac 密碼</string>
     <string name="xd_ss_connect">連接</string>
+    <string name="xd_ss_login_phone">請在手機上完成 Mac 登入</string>
+    <string name="xd_ss_login_unavailable">無法開啟 Mac 登入視窗，請再試一次。</string>
     <string name="xd_ss_cancelled">已取消</string>
     <string name="xd_ss_unknown">這台 Mac 已不在設定里</string>
     <string name="xd_ss_remember_short">記住密碼</string>

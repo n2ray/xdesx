@@ -128,6 +128,8 @@ final class XdesxPhoneControls {
         update(null, false, false, false, false, false, 5);
     }
 
+    int railWidth() { return rail ? bar.getLayoutParams().width : 0; }
+
     /** Landscape: a rail on the camera's edge. Portrait: a strip at the top as tall as the camera hole, where a
      *  two-handed grip does not reach (the bottom corners did, and opened More by mistake). */
     void placeToolbar(boolean side,boolean left,android.graphics.Rect cutout) {

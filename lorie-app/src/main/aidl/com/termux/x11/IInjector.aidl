@@ -151,5 +151,7 @@ interface IInjector {
     boolean xdesxCastCursor(int window, int display, boolean enable) = 92;
     // Transactions 85–87 retired.
     void phoneLoginKeyboard(boolean active) = 88;
+    // The Mac proxy's original virtual display id, also while its task is fullscreen.
+    boolean xdesxMacLoginEditor(int window, boolean active) = 93;
     boolean windowPassthrough(int display, com.termux.x11.IWindowPassthrough callback) = 89;
 }

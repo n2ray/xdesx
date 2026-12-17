@@ -14,6 +14,7 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.util.ArrayDeque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -95,6 +96,8 @@ public class InjectorService extends IInjector.Stub {
     private final int onlyUid;
     /** Displays this session made for apps, by id, see AppDisplay. They end with the session. */
     private final HashMap<Integer, VirtualDisplay> appDisplays = new HashMap<>();
+    // Guarded by appDisplays. Login lifetime and current keyboard focus are independent.
+    private final HashSet<Integer> macLoginEditors = new HashSet<>();
 
     private static final int BACK_CHECK_MS = 800;
     private final boolean[] sideButtonIsKey = new boolean[2];
@@ -913,19 +916,26 @@ public class InjectorService extends IInjector.Stub {
     // Both IDs are private to this desktop session. A fullscreen task retains its original window ID.
     private int phoneImeDisplay = -1;
 
+    private boolean ownsEditorDisplay(int window,int target) {
+        return !sessionOver && appDisplays.containsKey(window) && (xdesxNativeDisplay>=0
+                ? xdesxFullscreenWindow==window && target==xdesxNativeDisplay
+                : xdesxEditor==window && target==window);
+    }
+
     @Override public int xdesxRequestPhoneIme(int window) {
         synchronized (appDisplays) {
             VirtualDisplay vd = appDisplays.get(window);
             if (sessionOver || injector == null || vd == null || !vd.getDisplay().getName().startsWith(AppDisplay.WINDOW_PREFIX)
-                    || vd.getDisplay().getName().endsWith("/"+XdesxMacActivity.class.getName())) return -1;
-            if (xdesxNativeDisplay >= 0 ? xdesxFullscreenWindow != window : xdesxEditor != window) return -1;
+                    || (vd.getDisplay().getName().endsWith("/"+XdesxMacActivity.class.getName()) &&
+                        !macLoginEditors.contains(window))) return -1;
             int target = xdesxNativeDisplay >= 0 ? xdesxNativeDisplay : window;
+            if (!ownsEditorDisplay(window,target)) return -1;
             if (phoneImeDisplay!=target && !restorePhoneIme()) return -1;
             if (!imes.target(target,true)) return -1;
             phoneImeDisplay = target;
             post(() -> {
                 synchronized (appDisplays) {
-                    if (phoneImeDisplay == target) injector.focus(target);
+                    if (phoneImeDisplay == target && ownsEditorDisplay(window,target)) injector.focus(target);
                 }
             });
             return 1;
@@ -950,7 +960,8 @@ public class InjectorService extends IInjector.Stub {
         post(() -> {
             synchronized (appDisplays) {
                 VirtualDisplay vd = appDisplays.get(id);
-                if (sessionOver || xdesxNativeDisplay != nativeTarget || vd == null || !vd.getDisplay().getName().startsWith(AppDisplay.WINDOW_PREFIX)) return;
+                if (sessionOver || macLoginEditors.contains(id) || xdesxNativeDisplay != nativeTarget ||
+                        vd == null || !vd.getDisplay().getName().startsWith(AppDisplay.WINDOW_PREFIX)) return;
                 InputInjector target;
                 if (xdesxNativeDisplay >= 0) {
                     if (xdesxFullscreenWindow != id || fullscreenPassthrough || injector.displayId() != nativeTarget) return;
@@ -971,7 +982,7 @@ public class InjectorService extends IInjector.Stub {
         post(() -> {
             synchronized (appDisplays) {
                 if (sessionOver || xdesxNativeDisplay >= 0 || !appDisplays.containsKey(id)) return;
-                if (id==passthroughWindow) return;
+                if (id==passthroughWindow || ((op==4 || op==5) && macLoginEditors.contains(id))) return;
                 InputInjector target = windowInput(id);
                 // Positions arrive in window pixels (w,h); the display may be larger for its apps.
                 android.graphics.Point logical = new android.graphics.Point();
@@ -1098,6 +1109,7 @@ public class InjectorService extends IInjector.Stub {
             if (restored && hdmiLaunch!=null) returnedHdmiLaunches.put(window,hdmiLaunch);
             xdesxTasks.fullscreen(window,-1,-1,null);
             leaveXdesxFullscreen();
+            if (restored && macLoginEditors.contains(window)) xdesxWindowFocus(window,true);
             return restored;
         }
     }
@@ -1438,7 +1450,12 @@ public class InjectorService extends IInjector.Stub {
                 case 1: injector.moveBy(x,y); break;
                 case 2: injector.button((int)x==1?1:(int)x==2?4:2,y!=0); break;
                 case 3: injector.scroll(-y,x); break;
-                case 4: injector.key((int)x,y!=0?1:0); break;
+                case 4:
+                    synchronized (appDisplays) {
+                        if (display!=xdesxNativeDisplay || macLoginEditors.contains(xdesxFullscreenWindow)) return;
+                    }
+                    injector.key((int)x,y!=0?1:0);
+                    break;
             }
         });
     }
@@ -1498,7 +1515,8 @@ public class InjectorService extends IInjector.Stub {
                 ownedFullscreenPackage=pkg;
                 xdesxTasks.fullscreen(window, external, moved,direct);
                 boolean nativeDevices = fullscreenDevices != null || desktopDevices!=null;
-                if (!pkg.equals(ownPackage)) setWindowKeyboard(external,ImePlacement.hasPhysicalKeyboard());
+                if (!pkg.equals(ownPackage) || macLoginEditors.contains(window))
+                    setWindowKeyboard(external,ImePlacement.hasPhysicalKeyboard());
                 post(() -> {
                     injector.setDisplay(external,width,height);
                     injector.moveTo(.5f,.5f);
@@ -1517,7 +1535,7 @@ public class InjectorService extends IInjector.Stub {
                 }
                 xdesxTasks.fullscreen(window, -1, -1,null);
                 leaveXdesxFullscreen();
-                if (pkg.equals(ownPackage))
+                if (pkg.equals(ownPackage) && !macLoginEditors.contains(window))
                     post(() -> injector.focus(desktopTarget>0?desktopTarget:android.view.Display.DEFAULT_DISPLAY));
                 else
                     xdesxWindowFocus(window, true);
@@ -1589,17 +1607,50 @@ public class InjectorService extends IInjector.Stub {
     // Guarded by appDisplays; ignore a late FocusOut from the previous X window.
     private int xdesxEditor = -1;
     private int phoneDesktopBlurredEditor = -1;
+    @Override public boolean xdesxMacLoginEditor(int window, boolean active) {
+        synchronized (appDisplays) {
+            VirtualDisplay vd=appDisplays.get(window);
+            if (sessionOver || vd==null || vd.getDisplay()==null || ownPackage==null || !vd.getDisplay().getName().equals(
+                    AppDisplay.WINDOW_PREFIX+ownPackage+"/"+XdesxMacActivity.class.getName())) return false;
+            if (!(active ? macLoginEditors.add(window) : macLoginEditors.remove(window))) return true;
+
+            // Keep the private window ready for a return from fullscreen. Only the
+            // foreground editor may change a physical route or raise its task.
+            boolean fullscreen=xdesxFullscreenWindow==window;
+            int destination=fullscreen ? xdesxNativeDisplay : window;
+            if (active) {
+                boolean hardware=ImePlacement.hasPhysicalKeyboard();
+                setWindowKeyboard(window,hardware);
+                if (fullscreen) setWindowKeyboard(destination,hardware);
+            } else {
+                if (phoneImeDisplay==destination || phoneImeDisplay==window) phoneImeDisplay=-1;
+                imes.place(window,false);
+                if (fullscreen) imes.place(destination,false);
+            }
+            if (xdesxNativeDisplay<0 && xdesxEditor==window) routeEditorKeyboard(window);
+            if (active && ownsEditorDisplay(window,destination)) post(() -> {
+                synchronized (appDisplays) {
+                    if (macLoginEditors.contains(window) && ownsEditorDisplay(window,destination))
+                        injector.focus(destination);
+                }
+            });
+            return true;
+        }
+    }
+
     @Override public void refreshWindowKeyboard() {
         post(() -> {
             synchronized (appDisplays) {
                 boolean hardware=ImePlacement.hasPhysicalKeyboard();
                 if (xdesxNativeDisplay>0 && xdesxNativeDisplay!=phoneImeDisplay && ownedFullscreenPackage!=null
-                        && !ownedFullscreenPackage.equals(ownPackage)) setWindowKeyboard(xdesxNativeDisplay,hardware);
+                        && (!ownedFullscreenPackage.equals(ownPackage) || macLoginEditors.contains(xdesxFullscreenWindow)))
+                    setWindowKeyboard(xdesxNativeDisplay,hardware);
                 for (InputInjector target:windowInputs.values()) target.refreshKeyboardLayout();
                 for (VirtualDisplay vd:appDisplays.values()) {
                     android.view.Display display=vd.getDisplay();
                     if (display!=null && display.getDisplayId()!=phoneImeDisplay && display.getName().startsWith(AppDisplay.WINDOW_PREFIX)
-                            && !display.getName().endsWith("/"+XdesxMacActivity.class.getName()))
+                            && (!display.getName().endsWith("/"+XdesxMacActivity.class.getName()) ||
+                                macLoginEditors.contains(display.getDisplayId())))
                         setWindowKeyboard(display.getDisplayId(),hardware);
                 }
             }
@@ -1610,8 +1661,9 @@ public class InjectorService extends IInjector.Stub {
     private void routeEditorKeyboard(int id) {
         if (desktopDevices==null) return;
         VirtualDisplay vd=appDisplays.get(id);
-        boolean androidEditor=vd!=null && !vd.getDisplay().getName().endsWith("/"+XdesxMacActivity.class.getName());
-        desktopDevices.keyboardEditor(androidEditor?id:-1);
+        boolean login=macLoginEditors.contains(id);
+        boolean androidEditor=vd!=null && (login || !vd.getDisplay().getName().endsWith("/"+XdesxMacActivity.class.getName()));
+        desktopDevices.keyboardEditor(androidEditor?id:-1,login);
     }
 
     @Override public void xdesxWindowFocus(int id, boolean focused) {
@@ -1651,6 +1703,7 @@ public class InjectorService extends IInjector.Stub {
     @Override public void releaseXdesxDisplay(int id) {
         synchronized (appDisplays) {
             if (id==passthroughWindow) endWindowPassthrough();
+            macLoginEditors.remove(id);
             if (id == phoneDesktopBlurredEditor) phoneDesktopBlurredEditor = -1;
             if (id == xdesxFullscreenWindow) closeXdesxFullscreen();
             HdmiLaunch returned=returnedHdmiLaunches.remove(id);
@@ -1682,6 +1735,7 @@ public class InjectorService extends IInjector.Stub {
             if (xdesxFullscreenWindow >= 0) closeXdesxFullscreen();
             closeReturnedHdmiLaunches();
             phoneLoginActive=false;
+            macLoginEditors.clear();
             closeDesktopRoute();
             xdesxTasks.clear();
             phoneDesktopBlurredEditor = -1;

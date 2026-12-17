@@ -6,6 +6,8 @@
     <string name="xd_ss_login_who">%1$s on %2$s</string>
     <string name="xd_ss_password">Mac password</string>
     <string name="xd_ss_connect">Connect</string>
+    <string name="xd_ss_login_phone">Complete sign-in on your phone</string>
+    <string name="xd_ss_login_unavailable">Could not open Mac sign-in. Please try again.</string>
     <string name="xd_ss_cancelled">Cancelled</string>
     <string name="xd_ss_unknown">This Mac is no longer set up</string>
     <string name="xd_ss_remember_short">Remember password</string>

@@ -36,6 +36,14 @@ public final class XdesxMacActivity extends Activity implements ScreenShareSourc
     private String key,host;
     private boolean waitingForMove;
     private boolean pending;
+    private DesktopMacLogin login;
+    private Button connect;
+    private FrameLayout page;
+    void status(String message) {
+        connect.setText(message);
+        connect.setEnabled(false);
+        setContentView(page);
+    }
     static void closeWindow(String key) {
         fullscreenRequests.remove(key);
         new Handler(Looper.getMainLooper()).post(()->{
@@ -53,9 +61,9 @@ public final class XdesxMacActivity extends Activity implements ScreenShareSourc
         if(waitingForMove && !fullscreenRequests.containsKey(key)){finishAndRemoveTask();return;}
         owners.put(key,this);
         ScreenShareSource.start(this);
-        Button connect=new Button(this);
+        connect=new Button(this);
         connect.setText(com.termux.x11.app.R.string.xd_ss_connect);
-        android.widget.FrameLayout page=new android.widget.FrameLayout(this);
+        page=new FrameLayout(this);
         page.addView(connect,new android.widget.FrameLayout.LayoutParams(-2,-2,android.view.Gravity.CENTER));
         setContentView(page);
         connect.setOnClickListener(v->{
@@ -67,6 +75,13 @@ public final class XdesxMacActivity extends Activity implements ScreenShareSourc
         super.onSaveInstanceState(state);
         state.putBoolean("hdmiReady",!waitingForMove);
     }
+    @Override protected void onRestart() {
+        super.onRestart();
+        if (!pending && connect!=null) {
+            connect.setText(com.termux.x11.app.R.string.xd_ss_connect);
+            connect.setEnabled(true);
+        }
+    }
     @Override protected void onPostResume() {
         super.onPostResume();
         if(!waitingForMove) return;
@@ -76,12 +91,26 @@ public final class XdesxMacActivity extends Activity implements ScreenShareSourc
     private void open(int display){
         if(pending || isFinishing())return;
         pending=true;
+        connect.setEnabled(false);
         ScreenShareSource.get().open(ScreenShareSource.key(host),display,this);
+    }
+    @Override public void requestLogin(ScreenShareStore.Host mac, java.util.function.Consumer<char[]> answer) {
+        if (login!=null) login.cancel();
+        login=new DesktopMacLogin(this, cursorWindows.get(key), mac, answer);
+        login.start();
+    }
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        if (login!=null && event.getKeyCode()==android.view.KeyEvent.KEYCODE_ESCAPE) {
+            if (event.getAction()==android.view.KeyEvent.ACTION_UP) login.cancel();
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
     }
     public void showSession(String id) {
         if (isFinishing() || isDestroyed() || !id.equals(host)) return;
 
         pending=false;
+        login=null;
         startActivity(new Intent(this,ScreenShareActivity.class)
             .putExtra(ScreenShareActivity.EXTRA_HOST,id).putExtra("xdesx_input",true).putExtra("xdesx_window",key)
             .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION));
@@ -96,11 +125,13 @@ public final class XdesxMacActivity extends Activity implements ScreenShareSourc
         if (host==null) return;
         ScreenShareSource source=ScreenShareSource.get();
         source.closeWindowLogin(host,this);
+        if (login!=null) login.cancel();
         source.disconnect(host);
         host=null;
     }
     @Override protected void onDestroy() {
-        if (owners.remove(key,this))disconnect();
+        if (owners.remove(key,this)) disconnect();
+        else if (login!=null) login.cancel();
         super.onDestroy();
     }
 }

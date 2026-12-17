@@ -59,9 +59,18 @@ static GtkWidget *mac_label(const char *text,const char *style) {
 static void connect_card(GtkFlowBox *box,GtkFlowBoxChild *child,Panel *p) {
     const char *session=g_object_get_data(G_OBJECT(child),"session");
     if(session) {
+        /* A double click on Connect can also activate the surrounding card. */
+        guint now=(guint)(g_get_monotonic_time()/1000);
+        gpointer last=g_object_get_data(G_OBJECT(child),"mac-connect-ms");
+        if(last && now-GPOINTER_TO_UINT(last)<350)return;
+        g_object_set_data(G_OBJECT(child),"mac-connect-ms",GUINT_TO_POINTER(now));
         launch_window(session,GPOINTER_TO_INT(g_object_get_data(G_OBJECT(child),"fixed-1080")),p->mac_open_full);
         if(p->mac_open_full) gtk_widget_destroy(p->mac_manager);
     }
+}
+static void connect_mac_clicked(GtkButton *button,Panel *p) {
+    GtkWidget *child=gtk_widget_get_ancestor(GTK_WIDGET(button),GTK_TYPE_FLOW_BOX_CHILD);
+    if(child)connect_card(NULL,GTK_FLOW_BOX_CHILD(child),p);
 }
 static void fullscreen_card(GtkButton *button,GtkWidget *child) {
     launch_window(g_object_get_data(G_OBJECT(child),"session"),
@@ -148,11 +157,16 @@ static void refresh_mac_settings(Panel *p) {
             gtk_label_set_max_width_chars(GTK_LABEL(address),18);
             gtk_label_set_ellipsize(GTK_LABEL(address),PANGO_ELLIPSIZE_MIDDLE);
             gtk_container_add(GTK_CONTAINER(card),address);
-            GtkWidget *edit=gtk_button_new_with_label(T("设备设置"));
-            gtk_widget_set_halign(edit,GTK_ALIGN_CENTER);
+            GtkWidget *actions=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6*p->scale/100);
+            gtk_widget_set_halign(actions,GTK_ALIGN_CENTER);
+            GtkWidget *connect=gtk_button_new_with_label(T("连接")),*edit=gtk_button_new_with_label(T("设备设置"));
+            gtk_style_context_add_class(gtk_widget_get_style_context(connect),"chosen");
+            g_signal_connect(connect,"clicked",G_CALLBACK(connect_mac_clicked),p);
             g_object_set_data_full(G_OBJECT(edit),"device",g_strdup(rows[i]),g_free);
             g_signal_connect(edit,"clicked",G_CALLBACK(edit_mac),p);
-            gtk_container_add(GTK_CONTAINER(card),edit);
+            gtk_container_add(GTK_CONTAINER(actions),connect);
+            gtk_container_add(GTK_CONTAINER(actions),edit);
+            gtk_container_add(GTK_CONTAINER(card),actions);
             g_object_set_data(G_OBJECT(child),"fixed-1080",GINT_TO_POINTER(atoi(v[5])));
             g_object_set_data_full(G_OBJECT(child),"session",g_strconcat("mac-",v[0],NULL),g_free);
             g_signal_connect(child,"button-press-event",G_CALLBACK(mac_card_menu),NULL);
@@ -176,7 +190,7 @@ static void refresh_mac_settings(Panel *p) {
     guide_heading(guide,"在 Mac 上开启屏幕共享");
     guide_line(guide,"1","在 Mac 上打开「系统设置 → 通用 → 共享」。");
     guide_line(guide,"2","开启「屏幕共享」，点详情按钮，允许你的 Mac 账户访问。");
-    guide_line(guide,"3","在这里点「添加 Mac」，填写地址和账户。双击保存的设备即可连接。");
+    guide_line(guide,"3","点「添加 Mac」，填写地址和账户。保存后点「连接」。");
     GtkWidget *requirements=settings_card(page);
     guide_heading(requirements,"高性能共享要求");
     guide_line(requirements,"•","Apple 芯片，macOS Sonoma 14 或更新版本。");

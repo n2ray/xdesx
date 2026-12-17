@@ -55,12 +55,13 @@ static const char *T(const char *source) {
         {"下次连接使用 1920×1080 原生桌面，窗口保持 16∶9。","Use a native 1920×1080 desktop on the next connection. The window keeps a 16∶9 aspect ratio.","下次連線使用 1920×1080 原生桌面，視窗維持 16∶9。"},
         {"在 Mac 上打开「系统设置 → 通用 → 共享」。", "On your Mac, open System Settings → General → Sharing.", "在 Mac 上開啟「系統設定 → 一般 → 共享」。"},
         {"开启「屏幕共享」，点详情按钮，允许你的 Mac 账户访问。", "Turn on Screen Sharing. Click the info button and allow your Mac account to connect.", "開啟「螢幕共享」，按一下資訊按鈕，允許你的 Mac 帳號連線。"},
-        {"在这里点「添加 Mac」，填写地址和账户。双击保存的设备即可连接。", "Choose Add Mac here and enter its address and account. Double-click the saved device to connect.", "在此按一下「加入 Mac」，輸入位址與帳號。按兩下已儲存的裝置即可連線。"},
+        {"点「添加 Mac」，填写地址和账户。保存后点「连接」。", "Choose Add a Mac and enter its address and account. Save, then click Connect.", "按一下「添加 Mac」，輸入位址與帳號。儲存後按一下「連線」。"},
         {"高性能共享要求", "High Performance requirements", "高效能共享需求"},
         {"Apple 芯片，macOS Sonoma 14 或更新版本。", "Apple silicon with macOS Sonoma 14 or later.", "Apple 晶片，搭配 macOS Sonoma 14 或以上版本。"},
         {"建议使用低延迟有线网络。每台 Mac 同时支持一个高性能会话。", "A low-latency wired network is recommended. Each Mac supports one High Performance session at a time.", "建議使用低延遲有線網路。每台 Mac 同時支援一個高效能連線。"},
 
         {"共享桌面", "Screen Sharing", "螢幕共享"},
+        {"连接", "Connect", "連線"},
         {"双击连接，或选中后按 Enter。", "Double-click to connect, or select and press Enter.", "按兩下以連線，或選取後按 Enter。"},
         {"在 Mac 上开启屏幕共享", "Set up Screen Sharing on your Mac", "在 Mac 上開啟螢幕共享"},
 

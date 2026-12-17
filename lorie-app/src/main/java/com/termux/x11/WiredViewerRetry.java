@@ -1,20 +1,45 @@
 package com.termux.x11;
 
-/** One cold-launch fallback. Only an attached viewer of our phone desktop may be moved.
- * The controller retains the original wired id for its desktop profile and checks it on every step. */
+/** Prepare an attached viewer on the phone for a wired move. Cold startup and a viewer lost
+ * during reconnection each get one attempt. A physical disconnect resets that connection. */
 final class WiredViewerRetry {
     enum Step { CANCEL, WAIT_SERVICE, START_PHONE, USE_PHONE, MOVE, FAILED }
     static final long TIMEOUT_MS = 5000;
     private int target = -1;
-    private boolean tried;
+    private int coldAttempt = -1;
+    private int restored = -1;
     private long deadline;
+    private int movingTask = -1;
+
+    void moving(int task) { movingTask = task; }
+    void clearMove() { movingTask = -1; }
+    boolean accepts(int task, int actual, int selected, boolean attached) {
+        return attached && selected > 0 && selected == actual && (movingTask < 0 || task == movingTask);
+    }
 
     boolean denied(int id, boolean initial, boolean wired, boolean cold) {
-        if (tried || id <= 0 || !initial || !wired || !cold) return false;
+        if (pending() || coldAttempt == id || id <= 0 || !initial || !wired || !cold) return false;
+        coldAttempt = id;
+        deadline = 0;
         target = id;
-        tried = true;
         return true;
     }
+
+    // A cached phone route is not proof that its viewer survived a display change.
+    boolean restoreMissing(int id, boolean wired, int phone, int active) {
+        if (pending() || restored == id || id <= 0 || !wired ||
+                phone <= 0 || active != phone || id == phone) return false;
+        restored = target = id;
+        deadline = 0;
+        return true;
+    }
+
+    void disconnected(int id) {
+        if (coldAttempt == id) coldAttempt = -1;
+        if (restored == id) restored = -1;
+    }
+
+    void cancel() { finish(Step.CANCEL); }
 
     boolean pending() { return target > 0; }
     boolean targets(int id) { return pending() && id == target; }
