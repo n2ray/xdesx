@@ -63,7 +63,9 @@ try_xdesx_wm() {
     automatic=false
     if [ "${XDESX_WM_TRIAL:-}" = compat ]; then
         return 1
-    elif [ "${XDESX_WM_TRIAL:-}" = layers ]; then
+    elif [ "${XDESX_WM_TRIAL:-}" = wm ]; then
+        mode=wm
+    elif [ "${XDESX_WM_TRIAL:-}" = layers ] || [ "${XDESX_WM_TRIAL:-}" = render ]; then
         mode=layers
     elif [ -f run/xdesx-wm-once ] && [ ! -L run/xdesx-wm-once ]; then
         mode=$(cat run/xdesx-wm-once) || return 1
@@ -119,7 +121,7 @@ try_xdesx_wm() {
     return 1
 }
 if [ -n "${XDESX_WM_TRIAL:-}" ]; then
-    echo "xdesx trial: wm=$XDESX_WM_TRIAL damage=${XDESX_WM_DAMAGE:-0} async=${XDESX_WM_ASYNC:-0} direct=${XDESX_WM_DIRECT:-0} trace=${XDESX_WM_TRACE:-0}"
+    echo "xdesx trial: wm=$XDESX_WM_TRIAL damage=${XDESX_WM_DAMAGE:-0} async=${XDESX_WM_ASYNC:-0} direct=${XDESX_WM_DIRECT:-0} trace=${XDESX_WM_TRACE:-0} compact=${XDESX_WM_COMPACT:-0} motion=${XDESX_WM_MOTION:-0}"
 fi
 if ! try_xdesx_wm; then
     "$PWD/bin/xfwm4" --compositor=on &

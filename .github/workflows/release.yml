@@ -105,6 +105,7 @@ jobs:
         SHA256: ${{ steps.pin.outputs.sha256 }}
         COMMIT: ${{ steps.pin.outputs.commit }}
       run: |
+        sh tools/xdesx/apply-burrow.sh build/burrow-src
         cd build/burrow-src
         test "$(git rev-parse HEAD)" = "$COMMIT"
         make CC=clang-18
@@ -142,7 +143,9 @@ jobs:
         sudo apt-get update -qq
         sudo apt-get install -y --no-install-recommends clang-18 lld-18 lld make
     - name: Build
-      run: cd build/burrow-src && make CC=clang-18
+      run: |
+        sh tools/xdesx/apply-burrow.sh build/burrow-src
+        cd build/burrow-src && make CC=clang-18
     - uses: actions/setup-go@v5
       with:
         go-version: stable
@@ -202,11 +205,13 @@ jobs:
         docker create --name rootfs burrow-rootfs
         mkdir -p "$RUNNER_TEMP/rootfs"
         docker export rootfs | tar -x -C "$RUNNER_TEMP/rootfs" --exclude='dev/*'
-    - name: The suite, in all three modes
+    - name: The suite, including opt-in cached reads under Android restrictions
       run: |
         set -eu
         src=$PWD/build/burrow-src
-        for mode in android linux robust; do
+        for mode in android linux robust cached; do
+          extra=
+          [ "$mode" = cached ] && extra=BURROW_TEST_CACHED_READ=1
           rootfs=$(mktemp -d "$RUNNER_TEMP/rootfs-$mode.XXXXXX")
           cp -a "$RUNNER_TEMP/rootfs/." "$rootfs/"
           pre=
@@ -216,7 +221,7 @@ jobs:
           set +e
           $pre "$src/burrow" $robust -r "$rootfs" -b /dev -b /proc -b /sys \
               -b "$src/tests:/tmp/burrow-tests" -k /tmp/burrow-tests -x /tmp/burrow-tests/x86-interp.py -w /root -- \
-              /usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin BURROW_TEST_KEPT=/tmp/burrow-tests \
+              /usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin BURROW_TEST_KEPT=/tmp/burrow-tests $extra \
               /bin/sh /tmp/burrow-tests/run.sh > "$RUNNER_TEMP/$mode.log" 2>&1
           rc=$?
           set -e

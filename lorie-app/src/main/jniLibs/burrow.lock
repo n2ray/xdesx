@@ -5,4 +5,5 @@
 # checks the digest again before packaging the runtime in the APK.
 repository=n2ray/burrow
 commit=d490a2a8c48b2a9df0958e8d7fd21e09bb59e925
-sha256=abd028c6343c91a9593893cda1061803293ac40fad7f988ec90e70fb9de6e754
+patch_sha256=8119febf2eb3d3339fe66148ecfa03788d70d91f548e89d1a9353da201164c84
+sha256=bd9f89811c8c8f2ab92c349ce615ae33bf970013a68d1800b7903bab345380d9

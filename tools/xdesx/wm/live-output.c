@@ -24,11 +24,12 @@ typedef struct {
     AHardwareBuffer *buffer;
     Picture picture;
     Pixmap pixmap;
+    LiveVersions stored;
 } Target;
 
 typedef struct {
     uint32_t id, width, height, slot, proxy;
-    uint64_t version, bytes;
+    uint64_t version, title_version, bytes;
     Target targets[LIVE_SLOTS];
 } Pool;
 
@@ -45,7 +46,7 @@ struct LiveOutput {
     AHardwareBuffer *handles[LIVE_MAX][LIVE_SLOTS];
     int fence;
     int socket, extended_socket, request, completion;
-    bool v3, async, trace, direct;
+    bool v3, async, trace, direct, motion;
     uint32_t trace_id;
     uint64_t start_ns, prep_ns, dri3_ns;
     _Atomic enum LiveState state;
@@ -138,8 +139,8 @@ static void *present(void *arg) {
     int fd = out->v3 ? out->extended_socket : out->socket;
     if (!out->v3 && (atomic_load(&out->state) != LIVE_CONNECTING ||
                      !ahb_connect(fd,LIVE_REQUEST,LIVE_READY))) goto end;
-    fprintf(stderr,"xdesx-wm live: protocol=%d async=%d trace=%d direct=%d\n",
-            out->v3?3:2,out->v3 && out->async,out->trace,out->v3 && out->direct);
+    fprintf(stderr,"xdesx-wm live: protocol=%d async=%d trace=%d direct=%d motion=%d\n",
+            out->v3?3:2,out->v3 && out->async,out->trace,out->v3 && out->direct,out->v3 && out->motion);
     struct pollfd waits[] = {
         {.fd=out->request,.events=POLLIN}, {.fd=fd,.events=POLLIN}
     };
@@ -185,7 +186,8 @@ LiveOutput *live_open(Display *d) {
         out->trace_id = (uint32_t)(stamp ^ (stamp >> 32) ^ (uint64_t)getpid()) | 1u;
     }
     out->direct = enabled("XDESX_WM_DIRECT");
-    out->extended_socket = out->async || out->trace || out->direct
+    out->motion = enabled("XDESX_WM_MOTION");
+    out->extended_socket = out->async || out->trace || out->direct || out->motion
                          ? socket(AF_UNIX,SOCK_STREAM | SOCK_CLOEXEC,0) : -1;
     atomic_init(&out->state,LIVE_CONNECTING);
     atomic_init(&out->refs,2);
@@ -309,6 +311,8 @@ bool live_send(LiveOutput *out, int width, int height, const LiveSource *sources
         next.extra.trace_id = out->trace_id;
     }
     if (out->v3 && out->direct) next.extra.flags |= LIVE_DIRECT;
+    if (out->v3 && out->motion) next.extra.flags |= LIVE_MOTION;
+    unsigned packed=0;
     const LiveSource *visible[LIVE_MAX];
     uint64_t required = 0;
     for (int i=0; i<count; ++i) {
@@ -320,6 +324,7 @@ bool live_send(LiveOutput *out, int width, int height, const LiveSource *sources
             if (s->id == next.items[j].id) return false;
         required += (uint64_t)s->width * s->height * 4 * LIVE_SLOTS;
         if (required > LIVE_BYTES) return false;
+        if (s->title.height) ++packed;
         visible[next.count] = s;
         if (next.extra.flags & LIVE_DIRECT) next.extra.xid[next.count] = s->xid;
         next.items[next.count++] = (LiveItem){
@@ -349,7 +354,7 @@ bool live_send(LiveOutput *out, int width, int height, const LiveSource *sources
             for (int k=0; k<LIVE_SLOTS; ++k) out->handles[i][k] = p->targets[k].buffer;
         } else if (p->width != item->width || p->height != item->height) {
             return false; /* resize must have a fresh generation */
-        } else if (p->version != s->version || p->proxy != next.extra.xid[i]) {
+        } else if (p->version != s->version || p->title_version != s->title.version || p->proxy != next.extra.xid[i]) {
             /* Even without damage, changing the owner of the content must
              * replace the previous direct buffer, never just reposition it. */
             p->slot ^= 1;
@@ -360,7 +365,8 @@ bool live_send(LiveOutput *out, int width, int height, const LiveSource *sources
             Target *t = &p->targets[p->slot];
             bool sample=trace && out->copies%16==0;
             bool fresh=(item->flags & LIVE_NEW) || p->proxy != next.extra.xid[i];
-            LiveCopy copy=live_copy_slot(out->d,t->picture,s,p->slot,fresh,sample);
+            LiveCopy copy=live_update_slot(out->d,t->picture,s,p->slot,fresh,sample,&t->stored);
+            p->title_version=s->title.version;
             p->proxy=next.extra.xid[i];
             if (trace) fprintf(stderr,"xdesx-wm damage: seq=%u id=%u version=%"PRIu64
                 " slot=%u clipped=%d sampled=%d pixels=%"PRId64" full=%d lease=%u\n",
@@ -377,6 +383,8 @@ bool live_send(LiveOutput *out, int width, int height, const LiveSource *sources
     uint64_t before = trace ? live_now_ns() : 0;
     if (last_copy && (out->fence = ahb_copy_fence(out->d,last_copy)) < 0) return false;
     if (trace) {
+        fprintf(stderr,"xdesx-wm stack: seq=%u lease=%u layers=%u packed=%u\n",
+                next.extra.seq,out->trace_id,next.count,packed);
         out->prep_ns = before - out->start_ns;
         out->dri3_ns = last_copy ? live_now_ns() - before : 0;
     }

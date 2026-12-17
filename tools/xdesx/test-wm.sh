@@ -21,6 +21,8 @@ cc=${CC:-cc}
 "$tmp/test-surface"
 "$cc" -std=gnu11 -Wall -Wextra -Werror -pthread wm/test-live-scene.c -o "$tmp/test-live-scene"
 "$tmp/test-live-scene"
+"$cc" -std=gnu11 -Wall -Wextra -Werror -pthread wm/test-direct-window.c -o "$tmp/test-direct-window"
+"$tmp/test-direct-window"
 if [ -x /opt/X11/bin/Xvfb ]; then
     PATH=$PATH:/opt/X11/bin
     x11="-I/opt/X11/include -L/opt/X11/lib -lX11"

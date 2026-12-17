@@ -1,0 +1,252 @@
+diff --git a/src/burrow.h b/src/burrow.h
+index d0904eb..6c25314 100644
+--- a/src/burrow.h
++++ b/src/burrow.h
+@@ -356,9 +356,10 @@ int guest_sees(const char* host);
+ long host_fd(long dirfd, const char* path, int follow, char* host, long* fd);
+ /* openat() in one walk, when the kernel resolves the path as we would: a
+  * plain path and no symlink. -ELOOP, -EINVAL (openat2() is stricter) and
+- * -EACCES (the fake root's permissions) mean taking to_host()'s way. Where the
+- * kernel has no openat2 it is to_host()'s way already: -ELOOP. */
+-long open_direct(const char* guest, long flags, long mode);
++ * -EACCES (the fake root's permissions) mean taking to_host()'s way. Without
++ * openat2 only ordinary reads in a proven directory can use the shortcut.
++ * *resolve requests an uncached fallback (own namespace or untrusted leaf). */
++long open_direct(const char* guest, long flags, long mode, int* resolve);
+
+ /* trap.c */
+ void install_handler(void);
+diff --git a/src/path.c b/src/path.c
+index f516f40..2c08ca2 100644
+--- a/src/path.c
++++ b/src/path.c
+@@ -125,12 +125,15 @@ static long join(char* to, const char* a, long an, const char* b) {
+
+ /* The host path of the resolved guest path @p (@n bytes), as the kernel would
+  * find it without symlinks. */
+-static long host_of(const char* p, long n, char* host) {
+-    const struct bind* b = binding_of(p, n);
++static long host_bound(const char* p, long n, char* host, const struct bind* b) {
+     if (b != 0) return join(host, b->host, b->host_length, p + b->guest_length);
+     return join(host, cfg.root, cfg.root_length, n == 1 ? "" : p);
+ }
+
++static long host_of(const char* p, long n, char* host) {
++    return host_bound(p, n, host, binding_of(p, n));
++}
++
+ /* Whether the host path @s starts with the directory @prefix (@n bytes). */
+ static int under(const char* s, const char* prefix, long n) {
+     return n > 0 && memcmp(s, prefix, n) == 0 && (s[n] == 0 || s[n] == '/');
+@@ -664,11 +667,14 @@ static struct path_entry path_cache[PATH_CACHE];
+ static uint32_t own_generation = 1; /* an entry never written has 0 */
+ static uint64_t* changes;           /* the shared word, 0: no cache but the stat's */
+ static int no_path_cache;           /* BURROW_NO_PATH_CACHE=1, for A/B */
++static int try_cached_read;         /* O_NOFOLLOW is visible to F_GETFL: opt in only. */
+
+ /* BURROW_NO_PATH_CACHE=1: the path cache off (the walk is what it is measured against). */
+ void path_cache_switch(char** envp) {
+-    for (long e = 0; envp != 0 && envp[e] != 0; e++)
++    for (long e = 0; envp != 0 && envp[e] != 0; e++) {
+         if (starts_with(envp[e], "BURROW_NO_PATH_CACHE=")) no_path_cache = envp[e][21] != '0';
++        if (same(envp[e], "BURROW_TEST_CACHED_READ=1")) try_cached_read = 1;
++    }
+ }
+
+ /* The word every path-mutating call of this rootfs counts in: a file beside the
+@@ -803,7 +809,7 @@ static int path_cached(const char* guest, int follow, uint32_t generation, char*
+
+ /* Remembers @guest, which the walk resolved to host_of() of it, its directory
+  * stat'ed (its device and inode) and @follow proved no symlink at the last component. */
+-static void path_remember(const char* guest, int follow, uint32_t generation) {
++static void path_remember(const char* guest, int follow, uint32_t generation, char* host) {
+     long n = length_of(guest);
+     if (n < 3 || n >= DIR_CACHE_PATH || guest[n - 1] == '/' || !plain(guest)) return;
+     long d = n - 1;
+@@ -811,11 +817,9 @@ static void path_remember(const char* guest, int follow, uint32_t generation) {
+     /* One binding: the path and the directory it is in have the same host side. */
+     const struct bind* b = binding_of(guest, n);
+     if (!(b == 0 || b->walked) || binding_of(guest, d) != b) return;
+-    char host[PATH_MAX];
+-    long h = host_of(guest, n, host);
+-    if (h < 0) return;
+-    long pl = h - (n - d); /* its directory: host_of() joins the guest path's own slash */
+-    if (pl <= 1 || pl >= DIR_CACHE_PATH) return;
++    /* Both callers already translated this exact path before proving it. */
++    long pl = length_of(host) - (n - d);
++    if (pl <= 1 || pl >= DIR_CACHE_PATH || host[pl] != '/') return;
+     uint64_t dev, ino;
+     struct kstat st;
+     if (!dir_cached(host, pl, &dev, &ino)) { /* the walk's stat of it, unless it trusted it */
+@@ -842,9 +846,10 @@ static void path_remember(const char* guest, int follow, uint32_t generation) {
+  * LEAF_LINK if only the last component needs walking, -ELOOP otherwise. */
+ static long probe(const char* guest, int follow, char* host, char* resolved) {
+     long n = length_of(guest);
+-    const struct bind* b = plain(guest) ? binding_of(guest, n) : 0;
+-    if (!plain(guest) || (b != 0 && !b->walked)) return -ELOOP;
+-    long h = host_of(guest, n, host);
++    if (!plain(guest)) return -ELOOP;
++    const struct bind* b = binding_of(guest, n);
++    if (b != 0 && !b->walked) return -ELOOP;
++    long h = host_bound(guest, n, host, b);
+     if (h < 0) return h;
+     long r = no_symlinks(host, follow, 0);
+     if (r == LEAF_LINK) return b == 0 || b->guest_length < n ? LEAF_LINK : -ELOOP;
+@@ -1328,7 +1333,7 @@ long to_host(const char* guest, int follow, char* host, char* resolved) {
+     if (r != -ELOOP && r != LEAF_LINK) {
+         /* A path whose way through here was a symlink is the walk's answer, not host_of() of the
+          * guest path: only a path proven whole is remembered. */
+-        if (r == 0 && served && p == g) path_remember(g, follow, generation);
++        if (r == 0 && served && p == g) path_remember(g, follow, generation, host);
+         stats_step(STATS_PROBE, start);
+         return r;
+     }
+@@ -1353,8 +1358,6 @@ long host_fd(long dirfd, const char* path, int follow, char* host, long* fd) {
+     if (r < 0) return r;
+     if (!direct(guest)) return to_host(guest, follow, host, 0);
+     uint64_t start = stats_start();
+-    r = host_of(guest, length_of(guest), host);
+-    if (r < 0) return r;
+     if (no_openat2) {
+         char via[PATH_MAX];
+         uint32_t generation = 0;
+@@ -1368,12 +1371,15 @@ long host_fd(long dirfd, const char* path, int follow, char* host, long* fd) {
+                 return 0;
+             }
+         }
++        /* A hit above already translated the path with host_of(). */
++        r = host_of(guest, length_of(guest), host);
++        if (r < 0) return r;
+         /* A symlink on the way (link2symlink's, Wine's c:): @host becomes its target, or stays the
+          * guest path's own when that is too long. Such a path is not remembered: only one proven
+          * whole is. */
+         int linked = !cached && via_link(guest, via) && direct(via) && host_of(via, length_of(via), host) >= 0;
+         r = cached ? -ELOOP : no_symlinks_path(host, follow);
+-        if (r == 0 && !linked && !no_path_cache) path_remember(guest, follow, generation);
++        if (r == 0 && !linked && !no_path_cache) path_remember(guest, follow, generation, host);
+         if (r != -ELOOP && r != LEAF_LINK) {
+             stats_step(STATS_PROBE, start);
+             return r;
+@@ -1383,6 +1389,8 @@ long host_fd(long dirfd, const char* path, int follow, char* host, long* fd) {
+         stats_step(leaf ? STATS_LEAF : STATS_WALK, start);
+         return r;
+     }
++    r = host_of(guest, length_of(guest), host);
++    if (r < 0) return r;
+     struct open_how how = {O_PATH | O_CLOEXEC | (follow ? 0 : O_NOFOLLOW), 0, RESOLVE_NO_SYMLINKS};
+     r = open_how_host(host, &how);
+     if (r != -ELOOP) {
+@@ -1396,11 +1404,31 @@ long host_fd(long dirfd, const char* path, int follow, char* host, long* fd) {
+     return r;
+ }
+
+-long open_direct(const char* guest, long flags, long mode) {
+-    /* Without openat2 this is no one call -- a stat of every directory, and then the open, as
+-     * to_host() makes them -- and it is the one path call the path cache never served. */
+-    if (no_openat2) return -ELOOP;
++/* stat followed by open is common in file browsers and interpreters.
++ * path_cached(..., 0) proves the directory only. Use the final FIFO probe
++ * itself to check the leaf, never a remembered file type. A link, a FIFO,
++ * a concurrent change or a special open takes the normal resolution path. */
++static long cached_read(const char* guest, long flags, long mode, char* host, int* resolve) {
++    if ((flags & ~(O_CLOEXEC | 0400000 /* arm64 O_LARGEFILE */)) || !changes ||
++        starts_with(guest, "/proc/")) return -ELOOP;
++    uint64_t start = stats_start(), stamp = path_stamp();
++    if (!stamp || path_cached(guest, 0, generation_now(), host) <= 0 ||
++        starts_with(host, "/proc/")) return -ELOOP;
++    /* A rejected probe, including a symlink newly visible after a rename,
++     * must not fall through to a previously cached leaf proof. */
++    *resolve = 1;
++    stats_step(STATS_CACHE, start);
++    struct kstat st;
++    if (sys(NR_newfstatat, AT_FDCWD, host, &st, AT_SYMLINK_NOFOLLOW) != 0 ||
++        (st.mode & S_IFMT) != S_IFREG || path_stamp() != stamp) return -ELOOP;
++    l2s_plain(host, &st, stamp);
++    /* A replacement symlink after the probe must return to the guest walk. */
++    return sys(NR_openat, AT_FDCWD, host, flags | O_NOFOLLOW, mode);
++}
++
++long open_direct(const char* guest, long flags, long mode, int* resolve) {
+     char host[PATH_MAX];
++    if (no_openat2) return try_cached_read && !*resolve ? cached_read(guest, flags, mode, host, resolve) : -ELOOP;
+     if (!direct(guest)) return -ELOOP;
+     uint64_t start = stats_start();
+     long r = host_of(guest, length_of(guest), host);
+diff --git a/src/trap.c b/src/trap.c
+index 604f328..1ce6a5a 100644
+--- a/src/trap.c
++++ b/src/trap.c
+@@ -2184,7 +2184,8 @@ static long emulate(long nr, const uint64_t* x) {
+         int camera = video_node(guest);
+         if (camera >= 0) return video_open(camera, flags);
+         if (!may_inspect(guest)) return -EACCES;
+-        r = open_direct(guest, flags, (long) x[3]);
++        int resolve = own_namespace;
++        r = open_direct(guest, flags, (long) x[3], &resolve);
+         if (r != -ELOOP && r != -EINVAL && r != -EACCES) return l2s_path_fd(r, flags);
+         int follow = !(flags & O_NOFOLLOW) && (flags & (O_CREAT | O_EXCL)) != (O_CREAT | O_EXCL);
+         char resolved[PATH_MAX];
+@@ -2193,7 +2194,7 @@ static long emulate(long nr, const uint64_t* x) {
+          * was given has to say). Elsewhere the open is served by the path cache: it was, of
+          * all the path calls, the one that never was, and it is the one build, git and apt
+          * make most (18, 26 and 30% of their traps). */
+-        r = to_host(guest, follow, host, own_namespace ? resolved : 0);
++        r = to_host(guest, follow, host, resolve ? resolved : 0);
+         /* /proc/self/fd/N of a descriptor this process holds is left to the kernel, which refuses a memfd
+          * (SELinux; a pipe or a regular file reopens).  A dup() of N would answer it, but not as the reopen: it
+          * keeps the target's access mode, and a caller that reopens a *writable* memfd read-only (Chromium's
+diff --git a/tests/pathcache.py b/tests/pathcache.py
+index de8b566..78f3bfb 100644
+--- a/tests/pathcache.py
++++ b/tests/pathcache.py
+@@ -10,6 +10,7 @@
+ # are those calls.
+ import ctypes
+ import errno
++import fcntl
+ import os
+ import stat
+ import sys
+@@ -108,6 +109,42 @@ ok(read(d + "/a/b/f") == "two", "...and it is followed as a guest path")
+ in_child(os.replace, d + "/saved", d + "/a/b/f")
+ ok(ino(d + "/a/b/f") == f_ino, "...and back to a file of its own")
+
++# stat followed by a read must still examine the current leaf. In particular
++# the first warm path must not be used as evidence about the replacement.
++probe = d + "/a/read-probe"
++with open(probe, "w") as out:
++    out.write("first")
++ok(stat.S_ISREG(os.lstat(probe).st_mode) and read(probe) == "first", "open after regular lstat")
++fd = os.open(probe, os.O_RDONLY)
++flags = fcntl.fcntl(fd, fcntl.F_GETFL)
++ok((flags & os.O_ACCMODE) == os.O_RDONLY, "stat/read keeps read-only access")
++if os.environ.get("BURROW_TEST_CACHED_READ") != "1":
++    ok(not (flags & os.O_NOFOLLOW), "ordinary reads keep their flags by default")
++os.close(fd)
++os.symlink(d + "/other/f", probe + ".new")
++in_child(os.replace, probe + ".new", probe)
++ok(stat.S_ISLNK(os.lstat(probe).st_mode) and read(probe) == "two", "read follows new guest link after lstat")
++ok(error_of(lambda: os.open(probe, os.O_RDONLY | os.O_NOFOLLOW)) == errno.ELOOP,
++   "stat/read shortcut leaves O_NOFOLLOW intact")
++with open(probe + ".new", "w") as out:
++    out.write("second")
++in_child(os.replace, probe + ".new", probe)
++ok(read(probe) == "second" and stat.S_ISREG(os.lstat(probe).st_mode), "link replaced with file")
++os.mkfifo(probe + ".new")
++in_child(os.replace, probe + ".new", probe)
++fd = os.open(probe, os.O_RDONLY | os.O_NONBLOCK)
++ok(stat.S_ISFIFO(os.fstat(fd).st_mode), "nonblocking open sees replacement FIFO")
++os.close(fd)
++pid = harness.fork()
++if pid == 0:
++    fd = os.open(probe, os.O_WRONLY)
++    os.write(fd, b"fifo")
++    os.close(fd)
++    os._exit(0)
++ok(read(probe) == "fifo" and os.waitpid(pid, 0)[1] == 0, "blocking read after regular file replaced by FIFO")
++os.unlink(probe)
++ok(read(probe) == "E2", "deleted leaf is not cached")
++
+ # A symlink repointed, and one made to dangle and back.
+ os.symlink(d + "/a/b/g", d + "/l1")
+ ok(ino(d + "/l1") == g_ino, "symlink stat")

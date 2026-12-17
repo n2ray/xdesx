@@ -428,9 +428,9 @@ public class LorieView extends SurfaceView implements InputStub {
         return new Rect(viewport);
     }
 
-    Surface bindLive(Runnable cancel) {
+    Surface bindLive(Runnable cancel, boolean motion, boolean trace) {
         if (!canPresentLayers() || cancelLive != null || cancelProbe != null || cancel == null) return null;
-        if (!setLiveCursor(mNativeContext, ++liveSerial)) return null;
+        if (!setLiveCursor(mNativeContext, ++liveSerial, motion, trace)) return null;
         cancelLive = cancel;
         MainActivity.handler.removeCallbacks(liveReady);
         liveWidth = p.x;
@@ -441,7 +441,7 @@ public class LorieView extends SurfaceView implements InputStub {
     void unbindLive(Runnable cancel) {
         if (cancel == null || cancelLive != cancel) return;
         cancelLive = null;
-        setLiveCursor(mNativeContext, 0);
+        setLiveCursor(mNativeContext, 0, false, false);
     }
 
     private void stopLive() {
@@ -1266,7 +1266,7 @@ public class LorieView extends SurfaceView implements InputStub {
     private native void nativeDestroy(long ptr);
     /** transformHint: the surface's buffer transform hint (SurfaceControl.BUFFER_TRANSFORM_*), the renderer draws pre-rotated for it. */
     @FastNative private native void surfaceChanged(long ptr, Surface surface, int transformHint);
-    private native boolean setLiveCursor(long ptr, long serial);
+    private native boolean setLiveCursor(long ptr, long serial, boolean motion, boolean trace);
     @FastNative private native void setFiltering(long ptr, int filtering);
     @FastNative private native void setClipboardSyncEnabled(long ptr, boolean enabled, boolean ignored);
     @FastNative private native void sendClipboardAnnounce(long ptr, int mime);

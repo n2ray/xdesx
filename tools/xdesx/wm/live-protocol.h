@@ -21,7 +21,7 @@ enum {
      * visible stack, not to each application or each of its buffers. */
     LIVE_READY = 0x71, LIVE_DONE = 0x72, LIVE_MAX = 24, LIVE_SLOTS = 2,
     LIVE_NEW = 1, LIVE_CONTENT = 2, LIVE_LIMIT = 8192,
-    LIVE_ACQUIRE = 1, LIVE_TRACE = 2, LIVE_DIRECT = 4, LIVE_TRACE_LIMIT = 6000,
+    LIVE_ACQUIRE = 1, LIVE_TRACE = 2, LIVE_DIRECT = 4, LIVE_MOTION = 8, LIVE_TRACE_LIMIT = 6000,
     LIVE_BYTES = 192 * 1024 * 1024
 };
 typedef struct {

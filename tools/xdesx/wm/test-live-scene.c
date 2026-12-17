@@ -289,11 +289,38 @@ int main(void) {
     assert(live_placement(0,0,197,300,1504,720,2,7,2133,1021,&src,&dst));
     assert(live_placement(197,0,300,300,1504,720,2,7,2133,1021,&src,&right));
     assert(dst.right==right.left);
+    ARect full = {0,0,100,100}, shifted = {6,7,106,107}, clip = {3,0,100,100};
+    assert(live_translation(full,full,full,shifted,100,100));
+    assert(!live_translation(clip,full,full,shifted,100,100));
+    assert(!live_translation(clip,full,clip,shifted,100,100));
+    shifted.right++;
+    assert(!live_translation(full,full,full,shifted,100,100));
     signal(SIGPIPE, SIG_IGN);
     alarm(12);
     assert(!pipe(fence));
     for (int i = NORMAL; i <= PADDED; ++i) run(i);
     check_v3();
+    int pipefd[2], fds[PRESENCE_SLOTS+1];
+    assert(!pipe(pipefd));
+    Scene pending = {.trace_seq=31, .trace_id=7};
+    for (unsigned i=0; i<=PRESENCE_SLOTS; ++i) {
+        fds[i] = dup(pipefd[0]);
+        assert(fds[i]>=0 && !trace_present(&pending,fds[i]));
+        pending.trace_seq++;
+    }
+    assert(fcntl(fds[PRESENCE_SLOTS],F_GETFD)==-1 && errno==EBADF);
+    assert(pending.pending[0].seq==31 && pending.pending[0].lease==7);
+    assert(write(pipefd[1],"r",1)==1 && wait_for_frame(&pending,pipefd[0]));
+    for (unsigned i=0; i<PRESENCE_SLOTS; ++i) {
+        assert(!pending.pending[i].seq);
+        assert(fcntl(fds[i],F_GETFD)==-1 && errno==EBADF);
+    }
+    char byte;
+    assert(read(pipefd[0],&byte,1)==1);
+    assert(!trace_present(&pending,pipefd[0]));
+    clear_scene(&pending);
+    assert(fcntl(pipefd[0],F_GETFD)==-1 && errno==EBADF);
+    close(pipefd[1]);
     close(fence[0]);
     close(fence[1]);
     puts("PASS live layers: scale/clip, move/restack, release fence, replace, detach, stale mode, stride budget, v2/v3, acquire ownership, invalid rights, trace, direct token");

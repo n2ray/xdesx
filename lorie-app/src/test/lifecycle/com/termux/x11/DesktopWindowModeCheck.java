@@ -25,12 +25,21 @@ public final class DesktopWindowModeCheck {
             expect(!DesktopWindowMode.automatic(dir.toFile(),null));
             expect(!DesktopWindowMode.automatic(dir.toFile(),DesktopWindowMode.profile("phone",36,"w:local:42",2560,1600,75)));
             java.util.Map<String,String> env=new java.util.HashMap<>();
-            expect(DesktopExperiment.request(dir.toFile(),"layers,damage,direct,trace,async"));
+            expect(DesktopExperiment.request(dir.toFile(),"wm"));
+            expect(DesktopExperiment.begin(dir.toFile(),env).mode.equals("wm"));
+            expect(DesktopExperiment.request(dir.toFile(),"render"));
+            expect(DesktopExperiment.begin(dir.toFile(),env).mode.equals("render"));
+            for (String invalid:new String[]{"render,motion","wm,compact","compat,motion","wm,direct","layers,other"}) {
+                try { DesktopExperiment.request(dir.toFile(),invalid); throw new AssertionError(invalid); }
+                catch (IllegalArgumentException expected) { expect(!Files.exists(trial)); }
+            }
+            expect(DesktopExperiment.request(dir.toFile(),"layers,damage,direct,trace,async,compact,motion"));
             try {
                 DesktopExperiment.request(dir.toFile(),"compat");
                 throw new AssertionError("Overwrote pending trial");
             } catch(java.nio.file.FileAlreadyExistsException expected) { }
             expect(DesktopExperiment.begin(dir.toFile(),env).damage);
+            expect(DesktopExperiment.motion() && env.get("XDESX_WM_COMPACT").equals("1"));
             expect(DesktopExperiment.direct() && DesktopExperiment.trace() && env.get("XDESX_WM_ASYNC").equals("1"));
             expect(!Files.exists(trial));
             expect(DesktopExperiment.begin(dir.toFile(),env).mode.isEmpty() && !DesktopExperiment.direct());
@@ -39,6 +48,7 @@ public final class DesktopWindowModeCheck {
             Files.writeString(trial,"compat");
             expect(DesktopExperiment.begin(dir.toFile(),env).mode.equals("compat"));
             expect(!DesktopExperiment.direct() && !DesktopExperiment.trace());
+            expect(!DesktopExperiment.motion() && env.get("XDESX_WM_COMPACT").equals("0"));
             expect(!DesktopWindowMode.wantsLayers(dir.toFile()));
             expect(DesktopExperiment.request(dir.toFile(),"layers"));
             expect(DesktopExperiment.request(dir.toFile(),"cancel") && !Files.exists(trial));

@@ -38,6 +38,15 @@ static inline void live_accumulate_damage(Display *d, LiveDamage *damage, Xserve
 
 typedef struct LiveOutput LiveOutput;
 typedef struct {
+    Picture picture;
+    XserverRegion edge;
+    XRenderColor outline;
+    CornerPaint corners;
+    uint64_t version;
+    int height;
+} LiveTitle;
+typedef struct { uint64_t body, title; } LiveVersions;
+typedef struct {
     uint32_t id;      /* Unique to this pixmap lifetime, including resize/remap. */
     uint32_t xid;     /* Generation-tagged direct proxy token, or 0. */
     uint64_t version; /* Content or shape change, independent of geometry. */
@@ -46,27 +55,35 @@ typedef struct {
     XserverRegion cutout, edge;
     XRenderColor outline;
     CornerPaint corners;
+    LiveTitle title; /* Optional title at row zero, included in height. */
     int x, y, width, height;
 } LiveSource;
 
 /* Shared with the Xvfb pixel tests. Paint into the existing ARGB slot.
  * Clear just the holes after copying, avoiding a full transparent pass for
  * every decorated window and keeping the client pixmap untouched. */
-static inline void live_copy_picture(Display *d, Picture target, const LiveSource *src, XserverRegion clip) {
-    if (clip) XFixesSetPictureClipRegion(d,target,0,0,clip);
-    XRenderComposite(d,PictOpSrc,src->picture,None,target,0,0,0,0,0,0,src->width,src->height);
+static inline void live_copy_band(Display *d, Picture target, Picture picture, XserverRegion clip,
+        XserverRegion edge, const XRenderColor *outline, const CornerPaint *corners,
+        int y, int width, int height) {
+    if (clip) XFixesSetPictureClipRegion(d,target,0,y,clip);
+    XRenderComposite(d,PictOpSrc,picture,None,target,0,0,0,0,0,y,width,height);
     if (clip) XFixesSetPictureClipRegion(d,target,0,0,None);
-    if (src->edge) {
-        XFixesSetPictureClipRegion(d,target,0,0,src->edge);
-        XRenderFillRectangle(d,PictOpSrc,target,&src->outline,0,0,src->width,src->height);
+    if (edge) {
+        XFixesSetPictureClipRegion(d,target,0,y,edge);
+        XRenderFillRectangle(d,PictOpSrc,target,outline,0,y,width,height);
         XFixesSetPictureClipRegion(d,target,0,0,None);
     }
-    if (src->corners.mask)
-        paint_corners(d,&src->corners,src->picture,target,PictOpSrc,0,0,src->width,src->height);
+    if (corners->mask) paint_corners(d,corners,picture,target,PictOpSrc,0,y,width,height);
+}
+
+static inline void live_copy_picture(Display *d, Picture target, const LiveSource *src, XserverRegion clip) {
+    int y=src->title.height;
+    live_copy_band(d,target,src->picture,clip,src->edge,&src->outline,&src->corners,
+                   y,src->width,src->height-y);
     if (src->cutout) {
         XRenderColor clear={0};
-        XFixesSetPictureClipRegion(d,target,0,0,src->cutout);
-        XRenderFillRectangle(d,PictOpClear,target,&clear,0,0,src->width,src->height);
+        XFixesSetPictureClipRegion(d,target,0,y,src->cutout);
+        XRenderFillRectangle(d,PictOpClear,target,&clear,0,y,src->width,src->height-y);
         XFixesSetPictureClipRegion(d,target,0,0,None);
     }
 }
@@ -81,7 +98,7 @@ static inline LiveCopy live_copy_slot(Display *d, Picture target, const LiveSour
     LiveDamage *damage=src->damage;
     if (damage && fresh) live_reset_damage(d,damage);
     XserverRegion clip=damage && damage->updates[slot] ? damage->stale[slot] : None;
-    LiveCopy copy={.pixels=clip ? -1 : (int64_t)src->width*src->height,.clipped=clip!=None};
+    LiveCopy copy={.pixels=clip ? -1 : (int64_t)src->width*(src->height-src->title.height),.clipped=clip!=None};
     /* Fetching rectangles is a round trip. Only diagnostic samples need it. */
     if (clip && sample) {
         int n=0;
@@ -100,6 +117,23 @@ static inline LiveCopy live_copy_slot(Display *d, Picture target, const LiveSour
         damage->updates[slot]=0;
     }
     return copy;
+}
+
+/* A geometry-only move touches neither band. A title repaint may pick
+ * the older body slot, so compare both versions against that exact slot. */
+static inline LiveCopy live_update_slot(Display *d, Picture target, const LiveSource *src,
+        unsigned slot, bool fresh, bool sample, LiveVersions *stored) {
+    LiveCopy work={0};
+    const LiveTitle *title=&src->title;
+    if (fresh || !title->height || stored->body!=src->version)
+        work=live_copy_slot(d,target,src,slot,fresh,sample);
+    if (title->height && (fresh || stored->title!=title->version)) {
+        live_copy_band(d,target,title->picture,None,title->edge,&title->outline,
+                       &title->corners,0,src->width,title->height);
+        if (work.pixels>=0) work.pixels+=(int64_t)title->height*src->width;
+    }
+    *stored=(LiveVersions){src->version,title->version};
+    return work;
 }
 
 enum LiveState { LIVE_FAILED, LIVE_CONNECTING, LIVE_READY_TO_SEND, LIVE_PENDING, LIVE_PRESENTED };

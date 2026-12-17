@@ -60,7 +60,7 @@ final class SurfaceProbe {
                 if (active == lease) cancel();
             }
         };
-        Surface output = view == null ? null : scene ? view.bindLive(stop) : view.bindProbe(stop);
+        Surface output = view == null ? null : scene ? view.bindLive(stop, DesktopExperiment.motion(), DesktopExperiment.trace()) : view.bindProbe(stop);
         if (output == null) {
             finish();
             return;

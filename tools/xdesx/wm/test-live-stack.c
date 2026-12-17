@@ -221,6 +221,139 @@ static void geometry_only(Window window, int x) {
     layers_present(layers);
 }
 
+/* Compare a compacted slot with two separately painted bands. The client
+ * keeps its own damage coordinates, even though its first row is now 30. */
+static void pair_slot(Pixmap pm, Picture target, LiveVersions *stored, unsigned slot,
+                      bool fresh, bool clipped, int64_t area) {
+    LiveSource *p=&sent[0];
+    assert(count==1 && output.state==LIVE_PENDING && p->damage && !p->xid);
+    assert(p->width==250 && p->height==170 && p->title.height==30);
+    assert(p->edge && p->title.edge && p->corners.mask && p->title.corners.mask);
+    LiveCopy work=live_update_slot(d,target,p,slot,fresh,true,stored);
+    assert(work.clipped==clipped && work.pixels==area);
+    assert(stored->body==p->version && stored->title==p->title.version);
+    Pixmap ref=XCreatePixmap(d,root,250,170,32);
+    Picture full=XRenderCreatePicture(d,ref,XRenderFindStandardFormat(d,PictStandardARGB32),0,NULL);
+    live_copy_band(d,full,p->title.picture,None,p->title.edge,&p->title.outline,
+                   &p->title.corners,0,250,30);
+    live_copy_band(d,full,p->picture,None,p->edge,&p->outline,&p->corners,30,250,140);
+    XImage *a=XGetImage(d,pm,0,0,250,170,AllPlanes,ZPixmap);
+    XImage *b=XGetImage(d,ref,0,0,250,170,AllPlanes,ZPixmap);
+    assert(a && b && a->bytes_per_line==b->bytes_per_line);
+    assert(!memcmp(a->data,b->data,(size_t)a->height*a->bytes_per_line));
+    assert(XGetPixel(a,0,0)==0 && XGetPixel(a,249,169)==0);
+    assert(XGetPixel(a,0,29)==0xff906543 && XGetPixel(a,0,30)==0xff906543);
+    assert(XGetPixel(a,115,29)==0xff643821 && XGetPixel(a,115,30)==0xff315579);
+    XDestroyImage(a);
+    XDestroyImage(b);
+    XRenderFreePicture(d,full);
+    XFreePixmap(d,ref);
+}
+
+static void check_paired_title(void) {
+    Window body=XCreateSimpleWindow(d,root,80,80,250,140,0,0,0x315579);
+    Window title=XCreateSimpleWindow(d,root,80,50,250,30,0,0,0x643821);
+    XSetWindowAttributes attr={.override_redirect=True};
+    XChangeWindowAttributes(d,title,CWOverrideRedirect,&attr);
+    XSelectInput(d,body,PropertyChangeMask);
+    Atom style=XInternAtom(d,"_XDESX_FRAME_STYLE",False);
+    unsigned long v[]={12,2,0x906543,1};
+    XChangeProperty(d,body,style,XA_CARDINAL,32,PropModeReplace,(unsigned char *)v,3);
+    XChangeProperty(d,title,style,XA_CARDINAL,32,PropModeReplace,(unsigned char *)v,4);
+    XChangeProperty(d,title,XInternAtom(d,"_XDESX_FRAME_FOR",False),XA_WINDOW,32,
+                    PropModeReplace,(unsigned char *)&body,1);
+    XChangeProperty(d,body,XInternAtom(d,"_XDESX_KEY",False),XA_STRING,8,PropModeReplace,
+                    (unsigned char *)"abcdef10000000000000000000000000",32);
+    XMapWindow(d,body);
+    XMapWindow(d,title);
+    drain();
+    assert(count==1 && sent[0].x==80 && sent[0].y==50 && sent[0].title.height==30);
+    uint32_t pair=sent[0].id;
+    /* Drain initial Damage notifications before testing local updates. */
+    for (int i=0;i<4 && output.state==LIVE_PENDING;++i) acknowledge();
+    assert(output.state==LIVE_PRESENTED);
+    Pixmap pm[2];
+    Picture pic[2];
+    LiveVersions stored[2]={{0}};
+    for (int i=0;i<2;++i) {
+        pm[i]=XCreatePixmap(d,root,250,170,32);
+        pic[i]=XRenderCreatePicture(d,pm[i],XRenderFindStandardFormat(d,PictStandardARGB32),0,NULL);
+    }
+    GC gc=XCreateGC(d,body,0,NULL);
+    XClearWindow(d,body);
+    drain();
+    pair_slot(pm[0],pic[0],&stored[0],0,true,false,250*170);
+    acknowledge();
+    XSetForeground(d,gc,0x431143);
+    XFillRectangle(d,title,gc,30,8,7,5);
+    drain();
+    assert(sent[0].id==pair && sent[0].version==stored[0].body &&
+           sent[0].title.version!=stored[0].title);
+    pair_slot(pm[1],pic[1],&stored[1],1,false,false,250*170);
+    acknowledge();
+    XFillRectangle(d,body,gc,20,10,7,5);
+    drain();
+    /* Slot zero needs the previous title update as well as today's damage. */
+    pair_slot(pm[0],pic[0],&stored[0],0,false,true,250*30+35);
+    int prior=batches;
+    XSetForeground(d,gc,0x2488ac);
+    XFillRectangle(d,body,gc,150,80,9,5);
+    drain();
+    assert(batches==prior);
+    acknowledge();
+    pair_slot(pm[1],pic[1],&stored[1],1,false,true,35+45);
+    acknowledge();
+    XFillRectangle(d,title,gc,100,10,4,5);
+    drain();
+    pair_slot(pm[0],pic[0],&stored[0],0,false,true,250*30+45);
+    acknowledge();
+    XFillRectangle(d,title,gc,160,20,5,4);
+    drain();
+    pair_slot(pm[1],pic[1],&stored[1],1,false,false,250*30);
+    acknowledge();
+
+    XEvent pos={.xconfigure={.type=ConfigureNotify,.window=body,
+        .x=85,.y=80,.width=250,.height=140}};
+    layers_event(layers,&pos);
+    pos.xconfigure.window=title;
+    pos.xconfigure.y=50;
+    pos.xconfigure.height=30;
+    layers_event(layers,&pos);
+    layers_present(layers);
+    assert(sent[0].id==pair && sent[0].x==85);
+    pair_slot(pm[1],pic[1],&stored[1],1,false,false,0);
+    acknowledge();
+
+    /* Direct Android content must regain its own layer. A fresh body slot
+     * has no title offset, even though the previous shared slot did. */
+    XDeleteProperty(d,body,style);
+    drain();
+    assert(count==2 && sent[0].id!=pair && sent[1].id!=pair);
+    assert(sent[0].xid==((uint32_t)body^0xabcdef10u) && !sent[0].title.height);
+    assert(sent[0].height==140 && sent[0].y==80 && sent[1].height==30 && sent[1].y==50);
+    LiveCopy split=live_update_slot(d,pic[0],&sent[0],0,true,true,&stored[0]);
+    assert(!split.clipped && split.pixels==250*140 && !stored[0].title);
+    XImage *img=XGetImage(d,pm[0],0,0,250,140,AllPlanes,ZPixmap);
+    assert(img && XGetPixel(img,20,10)==0xff431143 && XGetPixel(img,150,80)==0xff2488ac);
+    XDestroyImage(img);
+    acknowledge();
+    XChangeProperty(d,body,style,XA_CARDINAL,32,PropModeReplace,(unsigned char *)v,3);
+    drain();
+    pair_slot(pm[0],pic[0],&stored[0],0,true,false,250*170);
+    acknowledge();
+    XFreeGC(d,gc);
+    for (int i=0;i<2;++i) {
+        XRenderFreePicture(d,pic[i]);
+        XFreePixmap(d,pm[i]);
+    }
+    XDestroyWindow(d,title);
+    XDestroyWindow(d,body);
+    drain();
+    assert(count==1 && sent[0].width==170);
+    acknowledge();
+    puts("PASS compact title: pair, unchanged move, slot history, title repaint, direct split and rejoin");
+}
+
 static unsigned long pixel(void) {
     XImage *img=XGetImage(d,root,120,110,1,1,AllPlanes,ZPixmap);
     assert(img);
@@ -266,7 +399,10 @@ int main(void) {
     Window owner=XCreateSimpleWindow(d,root,0,0,1,1,0,0,0);
     assert(!setenv("XDESX_WM_DAMAGE","1",1));
     assert(!setenv("XDESX_WM_DIRECT","1",1));
+    assert(!setenv("XDESX_WM_COMPACT","1",1));
+    assert(!setenv("XDESX_WM_TRIAL","render",1));
     layers=layers_start(d,owner);
+    assert(!unsetenv("XDESX_WM_TRIAL"));
     assert(layers);
     Window back=XCreateSimpleWindow(d,root,100,100,200,100,0,0,0xff0000);
     Window front=XCreateSimpleWindow(d,root,80,80,250,140,0,0,0x00ff00);
@@ -281,6 +417,12 @@ int main(void) {
     assert(pixel()==0x00ff00);
     XEvent e={.xclient={.type=ClientMessage,.window=root,.format=32,.data.l={1},
         .message_type=XInternAtom(d,"_XDESX_LIVE_STATE",False)}};
+    /* Announcing Android readiness must not leave the XRender control. */
+    e.xclient.data.l[0]=2;
+    layers_event(layers,&e);
+    layers_present(layers);
+    assert(mode()==0 && !batches && pixel()==0x00ff00);
+    e.xclient.data.l[0]=1;
     layers_event(layers,&e);
     layers_present(layers);
     assert(count==1 && sent[0].x==80 && pixel()==0x00ff00);
@@ -352,6 +494,7 @@ int main(void) {
     acknowledge();
     assert(mode()==2);
 
+    check_paired_title();
     Window windows[LIVE_MAX];
     for (int i=0;i<LIVE_MAX;i++) {
         windows[i]=XCreateSimpleWindow(d,root,30+8*i,8,3,3,0,0,0xfefefe);

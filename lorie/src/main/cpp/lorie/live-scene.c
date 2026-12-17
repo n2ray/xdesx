@@ -14,6 +14,7 @@
 #include <sys/socket.h>
 #include <sys/time.h>
 #include "live-placement.h"
+#include "live-motion.h"
 
 typedef struct {
     LiveItem item;
@@ -22,17 +23,25 @@ typedef struct {
     uint64_t bytes;
     unsigned z;
     uint32_t proxy;
+    ARect src, dst;
 } Child;
 
 /* An entire stack can be replaced in one atomic transaction. Keep the old
  * generations until the new ones are installed, including on partial import. */
-enum { CAPACITY = 2 * LIVE_MAX };
+enum { CAPACITY = 2 * LIVE_MAX, PRESENCE_SLOTS = 4 };
+typedef struct {
+    uint32_t seq, lease;
+    int fd;
+} PendingPresent;
+
 typedef struct {
     Child pool[CAPACITY];
     int surface_w, surface_h;
     int left, top, width, height;
     uint32_t desktop_w, desktop_h;
     uint32_t trace_seq, trace_id;
+    PendingPresent pending[PRESENCE_SLOTS];
+    unsigned layers, geometry, position, buffers, restack, retired;
     unsigned frames, copies, imports, peak_layers, peak_pending;
     uint64_t peak_bytes;
     size_t peak_fences;
@@ -73,6 +82,46 @@ static uint64_t present_time(int fd) {
     return stamp;
 }
 
+/* The callback often precedes the present fence. Retain a bounded set only
+ * in diagnostic runs. Never postpone LIVE_DONE or wait on a fence by itself. */
+static uint64_t trace_present(Scene *s, int fd) {
+    if (fd < 0) return 0;
+    struct pollfd p = {.fd=fd, .events=POLLIN};
+    if (poll(&p, 1, 0) != 0) return present_time(fd);
+    for (unsigned i=0; i<PRESENCE_SLOTS; ++i) {
+        if (s->pending[i].seq) continue;
+        s->pending[i] = (PendingPresent){s->trace_seq, s->trace_id, fd};
+        return 0;
+    }
+    close(fd);
+    return 0;
+}
+
+static bool wait_for_frame(Scene *s, int fd) {
+    for (;;) {
+        struct pollfd p[1 + PRESENCE_SLOTS] = {{.fd=fd, .events=POLLIN}};
+        PendingPresent *map[PRESENCE_SLOTS];
+        unsigned n = 0;
+        for (unsigned i=0; i<PRESENCE_SLOTS; ++i) {
+            if (!s->pending[i].seq) continue;
+            map[n] = &s->pending[i];
+            p[++n] = (struct pollfd){.fd=s->pending[i].fd, .events=POLLIN};
+        }
+        int rc;
+        do rc = poll(p, n+1, -1); while (rc < 0 && errno == EINTR);
+        if (rc <= 0) return false;
+        for (unsigned i=0; i<n; ++i) {
+            if (!p[i+1].revents) continue;
+            PendingPresent *q = map[i];
+            uint64_t shown = present_time(q->fd);
+            if (shown) __android_log_print(ANDROID_LOG_INFO,"XDesX",
+                "live presented: seq=%u lease=%u present_ns=%"PRIu64, q->seq, q->lease, shown);
+            q->seq = 0;
+        }
+        if (p[0].revents) return (p[0].revents & (POLLIN | POLLHUP)) != 0;
+    }
+}
+
 /* No completion callback runs on the render thread or references a Scene.
  * A missing callback or a stalled fence terminates this connection without
  * authorising further writes to the pair that was just displayed. */
@@ -94,11 +143,13 @@ static bool submit(Scene *s, ASurfaceTransaction *t, unsigned changed) {
                                                        s->trace_seq ? &timing : NULL));
     if (s->trace_seq && changed) {
         uint64_t released = live_now_ns();
-        uint64_t shown = present_time(timing.present_fd);
+        uint64_t shown = trace_present(s,timing.present_fd);
         __android_log_print(ANDROID_LOG_INFO,"XDesX","live trace: seq=%u apply_ns=%"PRIu64
                             " callback_ns=%"PRIu64" latch_ns=%"PRId64" present_ns=%"PRIu64
-                            " release_ns=%"PRIu64" ok=%d lease=%u",s->trace_seq,apply_ns,timing.callback_ns,
-                            timing.latch_ns,shown,released,ok,s->trace_id);
+                            " release_ns=%"PRIu64" ok=%d lease=%u layers=%u changed=%u geometry=%u"
+                            " position=%u buffers=%u restack=%u retired=%u",
+                            s->trace_seq,apply_ns,timing.callback_ns,timing.latch_ns,shown,released,ok,
+                            s->trace_id,s->layers,changed,s->geometry,s->position,s->buffers,s->restack,s->retired);
     }
     return ok;
 }
@@ -192,6 +243,11 @@ static void dispose(Child *c) {
 }
 
 static void clear_scene(Scene *s) {
+    s->trace_seq = 0;
+    for (unsigned i=0; i<PRESENCE_SLOTS; ++i) {
+        if (s->pending[i].seq) close(s->pending[i].fd);
+        s->pending[i].seq = 0;
+    }
     ASurfaceTransaction *t = ASurfaceTransaction_create();
     if (t) {
         unsigned changed = 0;
@@ -206,18 +262,27 @@ static void clear_scene(Scene *s) {
     for (int i = 0; i < CAPACITY; ++i) dispose(&s->pool[i]);
 }
 
-static bool geometry(ASurfaceTransaction *t, ASurfaceControl *layer,
-                     const Scene *s, const LiveFrame *f, const LiveItem *p) {
+static bool geometry(ASurfaceTransaction *t, Child *c, Scene *s, const LiveFrame *f, const LiveItem *p) {
     ARect src, dst;
     if (!live_placement(p->x, p->y, p->width, p->height, f->width, f->height,
                         s->left, s->top, s->width, s->height, &src, &dst)) return false;
-    ASurfaceTransaction_setGeometry(t, layer, &src, &dst, 0);
+    if ((f->extra.flags & LIVE_MOTION) && c->z &&
+        live_translation(c->src,c->dst,src,dst,p->width,p->height) && live_position(t,c->layer,dst)) {
+        ++s->position;
+    } else {
+        ASurfaceTransaction_setGeometry(t, c->layer, &src, &dst, 0);
+        ++s->geometry;
+    }
+    c->src = src;
+    c->dst = dst;
     return true;
 }
 
 static bool present(Scene *s, ANativeWindow *win, int fd, const LiveFrame *f, int acquire) {
     unsigned order[CAPACITY] = {0};
     if (!valid_frame(s, f)) return false;
+    s->layers = f->count;
+    s->geometry = s->position = s->buffers = s->restack = s->retired = 0;
     uint64_t active = 0, resident = 0;
     for (int i = 0; i < CAPACITY; ++i) resident += s->pool[i].bytes;
     for (unsigned i = 0; i < f->count; ++i) {
@@ -245,6 +310,7 @@ static bool present(Scene *s, ANativeWindow *win, int fd, const LiveFrame *f, in
         if (!c->layer) continue;
         if (!order[i]) {
             detach(t, c);
+            ++s->retired;
             ++changed;
             continue;
         }
@@ -256,12 +322,15 @@ static bool present(Scene *s, ANativeWindow *win, int fd, const LiveFrame *f, in
         }
         bool moved = !c->z || c->item.x != p->x || c->item.y != p->y;
         if (!moved && c->z == order[i] && !(p->flags & LIVE_CONTENT)) continue;
-        if (moved && !geometry(t, c->layer, s, f, p)) {
+        if (moved && !geometry(t, c, s, f, p)) {
             ASurfaceTransaction_delete(t);
             return false;
         }
         if (!c->z) ASurfaceTransaction_setVisibility(t, c->layer, ASURFACE_TRANSACTION_VISIBILITY_SHOW);
-        if (c->z != order[i]) ASurfaceTransaction_setZOrder(t, c->layer, (int)order[i]);
+        if (c->z != order[i]) {
+            ASurfaceTransaction_setZOrder(t, c->layer, (int)order[i]);
+            ++s->restack;
+        }
         if (p->flags & LIVE_CONTENT) {
             /* Android owns the descriptor passed to setBuffer. One copy
              * per updated layer, none for movement or restacking. */
@@ -272,6 +341,7 @@ static bool present(Scene *s, ANativeWindow *win, int fd, const LiveFrame *f, in
             }
             ASurfaceTransaction_setBuffer(t, c->layer, c->buffers[p->slot], copy);
             ++s->copies;
+            ++s->buffers;
         }
         c->item = *p;
         c->z = order[i];
@@ -310,10 +380,7 @@ static bool run_scene(ANativeWindow *win, int fd, int left, int top, int width, 
     for (;;) {
         /* No heartbeat or idle timeout. Surface/session cancellation uses
          * shutdown(2); only partial frames and handle transfers have a limit. */
-        struct pollfd p = {.fd = fd, .events = POLLIN};
-        int rc;
-        do rc = poll(&p, 1, -1); while (rc < 0 && errno == EINTR);
-        if (rc <= 0 || !(p.revents & (POLLIN | POLLHUP))) break;
+        if (!wait_for_frame(&s, fd)) break;
         LiveFrame f;
         int acquire;
         int rc_frame = live_read_frame(fd,&f,&acquire);

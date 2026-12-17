@@ -105,7 +105,7 @@ static inline int live_read_frame(int fd, LiveFrame *f, int *acquire) {
     }
     f->count &= ~LIVE_EXTENDED;
     if (f->count > LIVE_MAX || recv(fd,&f->extra,sizeof(f->extra),MSG_WAITALL) != sizeof(f->extra) ||
-        !f->extra.seq || (f->extra.flags & ~(LIVE_TRACE|LIVE_DIRECT|LIVE_ACQUIRE))) return -1;
+        !f->extra.seq || (f->extra.flags & ~(LIVE_TRACE|LIVE_DIRECT|LIVE_ACQUIRE|LIVE_MOTION))) return -1;
     if (f->extra.flags & LIVE_ACQUIRE) {
         int right = live_read_right(fd);
         if (right < 0) return -1;

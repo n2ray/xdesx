@@ -8,16 +8,20 @@ typedef struct {
     ASurfaceControl *layer;
     uint32_t cookie, width, height;
     int socket;
-    bool direct;
+    bool direct, handoff;
 } DirectLease;
 
 static DirectLease leases[LIVE_MAX];
 static pthread_mutex_t lease_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t lease_ready = PTHREAD_COND_INITIALIZER;
 
 static void revoke_direct(ASurfaceControl *layer) {
     pthread_mutex_lock(&lease_lock);
-    for (int i=0; i<LIVE_MAX; ++i)
+    for (int i=0; i<LIVE_MAX; ++i) {
+        while (leases[i].layer == layer && leases[i].handoff)
+            pthread_cond_wait(&lease_ready,&lease_lock);
         if (leases[i].layer == layer) leases[i] = (DirectLease){0};
+    }
     pthread_mutex_unlock(&lease_lock);
 }
 
@@ -30,8 +34,8 @@ static void publish_direct(ASurfaceControl *layer, uint32_t cookie, uint32_t wid
         if (leases[i].layer == layer) { slot = &leases[i]; break; }
         if (!leases[i].layer) slot = &leases[i];
     }
-    if (slot && (slot->layer != layer || slot->cookie != cookie))
-        *slot = (DirectLease){layer, cookie, width, height, fd, false};
+    if (slot && !slot->handoff && (slot->layer != layer || slot->cookie != cookie))
+        *slot = (DirectLease){layer, cookie, width, height, fd, false, false};
     pthread_mutex_unlock(&lease_lock);
 }
 
@@ -42,10 +46,29 @@ static inline DirectLease *match_direct(uint32_t cookie, uint32_t width, uint32_
     if (!cookie) return NULL;
     for (int i=0; i<LIVE_MAX; ++i) {
         if (leases[i].cookie != cookie) continue;
-        if (found || leases[i].width != width || leases[i].height != height) return NULL;
+        if (found || leases[i].handoff || leases[i].width != width || leases[i].height != height) return NULL;
         found = &leases[i];
     }
     return found;
+}
+
+/* Enter and leave with lease_lock held. Only this layer has a previous
+ * WM buffer to retire. Other windows may submit or detach during the wait. */
+static inline void retire_direct_slot(DirectLease *lease, Receipt *previous) {
+    lease->handoff = true;
+    pthread_mutex_unlock(&lease_lock);
+    // A revoke on this layer must not acknowledge reuse before its fence.
+    // Leave room for the scene's own 1200 ms wait within the WM's 1500 ms
+    // IPC timeout. A late handoff takes down this session, never the fence.
+    bool released = await_release(previous,250);
+    pthread_mutex_lock(&lease_lock);
+    if (!released) {
+        shutdown(lease->socket,SHUT_RDWR);
+        *lease = (DirectLease){0};
+    } else {
+        lease->handoff = false;
+    }
+    pthread_cond_broadcast(&lease_ready);
 }
 
 #ifdef __ANDROID__
@@ -127,10 +150,7 @@ JNIEXPORT jboolean JNICALL Java_com_termux_x11_DirectWindow_offer(
     ASurfaceTransaction_apply(t);
     ASurfaceTransaction_delete(t);
     lease->direct = true;
-    if (previous && !await_release(previous,1200)) {
-        shutdown(lease->socket,SHUT_RDWR);
-        *lease = (DirectLease){0};
-    }
+    if (previous) retire_direct_slot(lease,previous);
     pthread_mutex_unlock(&lease_lock);
     return JNI_TRUE;
 }

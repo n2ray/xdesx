@@ -67,6 +67,7 @@ jobs:
         SHA256: ${{ steps.pin.outputs.sha256 }}
         COMMIT: ${{ steps.pin.outputs.commit }}
       run: |
+        sh tools/xdesx/apply-burrow.sh build/burrow-src
         cd build/burrow-src
         test "$(git rev-parse HEAD)" = "$COMMIT"
         make CC=clang-18

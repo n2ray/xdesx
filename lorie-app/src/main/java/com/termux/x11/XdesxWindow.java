@@ -62,7 +62,7 @@ final class XdesxWindow {
     private volatile boolean stopped;
     private volatile ImageReader reader;
     private volatile int display = -1;
-    private volatile boolean nativeFullscreen, minimized;
+    private volatile boolean nativeFullscreen, minimized, returning;
     private int task=-1, densityTarget=-1;
     private volatile boolean hdmiFirst;
     boolean awaitingHdmi() { return hdmiFirst; }
@@ -115,6 +115,7 @@ final class XdesxWindow {
         // the size it is drawn at, and the window's again on the way back.
         boolean syncSize=!hdmiFirst && reader!=null;
         boolean didMove=false;
+        if (!enter && direct!=null) returning=true;
         try {
             if (enter && minimized) setMinimized(false);
             if (enter && !mac()) {
@@ -143,11 +144,13 @@ final class XdesxWindow {
         } finally {
             if (syncSize && !didMove) drawnSize(enter?reader.getWidth():width,enter?reader.getHeight():height); // what is drawn again
             if (enter!=didMove) restoreDensity();
+            if (!enter) finishReturn();
         }
     }
     synchronized void outputRemoved(int removed) {
         if (!nativeFullscreen) return;
         boolean restored=false;
+        if (direct!=null) returning=true;
         if (!hdmiFirst && reader!=null) drawnSize(reader.getWidth(),reader.getHeight()); // the task returns to a window, as toggle's syncSize
         try { restored=injector.recoverDetachedFullscreen(display,removed); }
         catch (RemoteException e) { Log.w("Xdesx","return detached fullscreen task",e); }
@@ -155,7 +158,20 @@ final class XdesxWindow {
         restoreDensity();
         if (restored) showReturnWindow();
         else stop(); // The system may have destroyed the fullscreen task with its display.
+        finishReturn();
         syncHost();
+    }
+    // The replacement surface may have posted its only frame during the
+    // Binder call, while the window still appeared hidden to the frame loop.
+    private void finishReturn() {
+        if (!returning) return;
+        returning=false;
+        if (stopped || nativeFullscreen || minimized) return;
+        Looper looper=frames.getLooper();
+        if (looper!=null) new Handler(looper).post(() -> {
+            ImageReader current=reader;
+            if (current!=null) frame(current);
+        });
     }
     private synchronized void restoreDensity() {
         if (densityTarget>0) {
@@ -197,7 +213,7 @@ final class XdesxWindow {
     void start() {
         frames.start();
         if (DesktopExperiment.direct() && Build.VERSION.SDK_INT>=36)
-            direct=new DirectWindow(new Handler(frames.getLooper()),this::replay);
+            direct=new DirectWindow(new Handler(frames.getLooper()),this::replay,this::frame);
         stage("start");
         if(mac())XdesxMacActivity.cursorWindows.put(key,this);
         new Thread(this::run,"xdesx-window").start();
@@ -268,13 +284,19 @@ final class XdesxWindow {
             if (stream!=null) try { stream.close(); } catch (IOException ignored) {}
             for (ImageReader old:retired) closeReader(old);
             if (reader!=null) closeReader(reader);
+            if (direct!=null) direct.stop(display);
             finished.run();
         }
     }
     private synchronized void setMinimized(boolean value) throws RemoteException {
         if (value==minimized || display<0 || reader==null || nativeFullscreen) return;
-        injector.setVirtualDisplaySurface(display,value?null:reader.getSurface());
-        minimized=value;
+        if (!value && direct!=null) returning=true;
+        try {
+            injector.setVirtualDisplaySurface(display,value?null:reader.getSurface());
+            minimized=value;
+        } finally {
+            if (!value) finishReturn();
+        }
         if (value) {
             synchronized (injector) {
                 editorFocus(0,0);
@@ -459,6 +481,7 @@ final class XdesxWindow {
     // newest contents on return even if the producer never submits another frame.
     private Image hiddenImage;
     private ImageReader hiddenReader, deferredFirstFrame;
+    private boolean hiddenReplay;
 
     void setRefreshPaused(boolean paused) {
         if (refreshPaused==paused) return;
@@ -545,17 +568,19 @@ final class XdesxWindow {
     // No new virtual display frame is guaranteed after losing a live layer.
     // Transfer the last released image back to the existing X stream once.
     private boolean replay(ImageReader src,Image image) {
-        if (stopped || src!=reader || nativeFullscreen || minimized || sent!=null || hiddenImage!=null)
+        if (stopped || src!=reader || sent!=null || hiddenImage!=null)
             return false;
-        if (refreshPaused) {
+        if (refreshPaused || minimized || nativeFullscreen || returning) {
             hiddenImage=image;
             hiddenReader=src;
+            hiddenReplay=true;
             return true;
         }
         try (HardwareBuffer buffer=image.getHardwareBuffer()) {
             send(src,buffer);
             sentMatches=true;
             sent=image;
+            direct.sentToProxy(true);
             stage("proxy-resumed");
             return true;
         } catch (Exception e) {
@@ -564,29 +589,51 @@ final class XdesxWindow {
         }
     }
 
+    private boolean holdForReturn() {
+        return direct!=null && (nativeFullscreen || minimized || returning);
+    }
+
     private boolean firstFrameSent;
     private int sentFrames;
     private long countedSince;
     private void frame(ImageReader src) {
+        frame(src,false);
+    }
+    private void frame(ImageReader src,boolean timedOut) {
         if (stopped || src!=reader || sent!=null) return; // the ack calls this again
         try {
             Image latest=src.acquireLatestImage();
             // The empty virtual display can post a buffer before create returns.
             if (latest!=null && display<0) { latest.close(); return; }
+            // Keep the newest window-sized frame even if the producer goes
+            // quiet before restore. The fullscreen virtual display can still
+            // post buffers at the external screen size during the move.
+            if (latest!=null && holdForReturn() &&
+                    (latest.getWidth()!=src.getWidth() || latest.getHeight()!=src.getHeight())) {
+                latest.close();
+                latest=null;
+            }
+            boolean replaced=latest!=null && hiddenImage!=null && hiddenReader==src;
             if (hiddenImage!=null && (latest!=null || hiddenReader!=src)) {
                 hiddenImage.close();
                 hiddenImage=null;
+                hiddenReader=null;
+                hiddenReplay=false;
             }
             if (latest!=null) {
                 hiddenImage=latest;
                 hiddenReader=src;
             }
-            if (hiddenImage==null || refreshPaused) return;
+            if (hiddenImage==null || refreshPaused || holdForReturn()) return;
+            if (direct!=null && !hiddenReplay && !timedOut && shownReader==src && shownMatches &&
+                    direct.defer(src,replaced)) return;
             Image image=hiddenImage;
+            boolean replayed=hiddenReplay;
             hiddenImage=null;
             hiddenReader=null;
+            hiddenReplay=false;
             try {
-                if (nativeFullscreen || minimized) { image.close(); return; }
+                if (direct==null && (nativeFullscreen || minimized)) { image.close(); return; }
                 try (HardwareBuffer buffer=image.getHardwareBuffer(); SyncFence fence=image.getFence()) {
                     boolean matches=buffer.getWidth()==src.getWidth() && buffer.getHeight()==src.getHeight();
                     if (traceStart!=0 && !matches && ++staleSizes<=3) stage("stale-size");
@@ -597,21 +644,32 @@ final class XdesxWindow {
                     boolean ready=!fence.isValid() || fence.await(Duration.ofSeconds(1));
                     // A fence from a retired reader must not close a replacement
                     // window or repaint the proxy after a fullscreen switch.
-                    if (stopped || src!=reader || nativeFullscreen || minimized) { image.close(); return; }
+                    if (stopped || src!=reader) { image.close(); return; }
+                    if (nativeFullscreen || minimized || returning || (direct!=null && refreshPaused)) {
+                        if (direct!=null && matches && ready) {
+                            hiddenImage=image;
+                            hiddenReader=src;
+                            hiddenReplay=replayed;
+                        } else image.close();
+                        return;
+                    }
                     if (!ready) { image.close(); stop(); return; }
                     if (direct!=null) {
                         // Each reader starts with a real X frame to seed the
                         // resize background and guarantee a working fallback.
-                        if (matches && shownReader==src && shownMatches && direct.submit(proxyCookie,src,image,buffer)) return;
-                        direct.supersede();
+                        if (!replayed && matches && shownReader==src && shownMatches &&
+                                direct.submit(display,proxyCookie,src,image,buffer)) return;
                     }
                     send(src,buffer);
+                    if (direct!=null) direct.sentToProxy(replayed);
+                    if (replayed) stage("proxy-resumed");
                     if (!firstFrameSent) stage("first-x-send");
                     sentMatches=matches;
                     sent=image; // closed after the next frame's ack
                     sentFrames++;
                     long now=android.os.SystemClock.uptimeMillis();
-                    if (now-countedSince>=5000) {
+                    if (countedSince==0) countedSince=now;
+                    else if (now-countedSince>=5000) {
                         Log.i("Xdesx","window "+component+": "+sentFrames+" frames to X in "+(now-countedSince)+" ms");
                         sentFrames=0; countedSince=now;
                     }

@@ -406,11 +406,13 @@ struct Renderer {
         struct ASurfaceControl *layer = nullptr;
         jlong serial = 0;
         int width = 0, height = 0, hotX = 0, hotY = 0;
-        bool shown = false;
+        bool shown = false, motion = false, diagnostics = false;
+        ARect src{}, dst{};
+        unsigned samples = 0;
     } pendingLive{}, live{};
     bool liveChanged = false;
 
-    bool setLiveCursor(jlong serial);
+    bool setLiveCursor(jlong serial, bool motion, bool diagnostics);
     bool updateLiveCursor(bool visible, int desktopW, int desktopH);
     void dropLiveCursor(bool notify);
 

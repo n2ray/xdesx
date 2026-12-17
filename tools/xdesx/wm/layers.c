@@ -37,7 +37,8 @@ typedef struct Layer {
     XRenderColor outline;
 #ifdef LIVE_OUTPUT
     LiveDamage history;
-    uint32_t proxy;
+    uint32_t proxy, pair_id, paired_title;
+    Window frame_for;
 #endif
 } Layer;
 
@@ -53,7 +54,7 @@ struct Layers {
     uint32_t serial;
     bool pending, reorder, independent, backdrop;
 #ifdef LIVE_OUTPUT
-    Atom status, proxy_key;
+    Atom status, proxy_key, frame_for;
     LiveOutput *live;
     bool changed, requested, layout_changed, partial;
     uint64_t blocked_bytes;
@@ -276,6 +277,16 @@ static void track(Layers *s, Window w) {
     p->version = 1;
     p->opaque = format->type == PictTypeDirect && !format->direct.alphaMask;
 #ifdef LIVE_OUTPUT
+    if (s->frame_for && a.override_redirect && p->opaque && !a.border_width) {
+        Atom type;
+        int bits;
+        unsigned long n,left;
+        unsigned char *data=NULL;
+        if (XGetWindowProperty(s->d,w,s->frame_for,0,1,False,XA_WINDOW,
+                &type,&bits,&n,&left,&data)==Success && type==XA_WINDOW &&
+                bits==32 && n==1 && !left) p->frame_for=*(Window *)data;
+        if (data) XFree(data);
+    }
     if (s->proxy_key && p->opaque && !a.border_width) p->proxy=direct_token(s,w);
 #endif
     p->x = a.x;
@@ -463,7 +474,18 @@ static bool visible(const Layers *s, const Layer *p) {
 
 /* The preflight avoids opening an Android lease when it is already clear
  * that the complete stack cannot fit. Allocation also checks row padding. */
-static int stack_sources(const Layers *s, LiveSource *items, uint64_t *bytes) {
+static Layer *paired_title(const Layers *s, Layer *p) {
+    Layer *t=p->next;
+    /* Never flatten an intervening popup or a client eligible for direct
+     * submission. The X input windows and their hit areas stay unchanged. */
+    if (!t || t->frame_for!=p->window || p->border || p->cutout || t->cutout ||
+        (p->proxy && !p->edge) || t->x!=p->x || t->width!=p->width ||
+        t->y+t->height!=p->y || t->height+p->height>LIVE_LIMIT ||
+        !visible(s,t)) return NULL;
+    return t;
+}
+
+static int stack_sources(Layers *s, LiveSource *items, uint64_t *bytes) {
     int n = 0;
     *bytes = 0;
     for (Layer *p=s->bottom; p; p=p->next) {
@@ -471,14 +493,30 @@ static int stack_sources(const Layers *s, LiveSource *items, uint64_t *bytes) {
             if (items) live_reset_damage(s->d,&p->history);
             continue;
         }
-        *bytes += (uint64_t)p->width * p->height * 4 * LIVE_SLOTS;
-        if (n==LIVE_MAX || *bytes>LIVE_BYTES || p->width>LIVE_LIMIT || p->height>LIVE_LIMIT)
-            return -1; /* never place the overflow underneath */
-        if (items) items[n] = (LiveSource){.id=p->generation,.version=p->version,
-            .xid=!p->cutout && !p->edge ? p->proxy : 0,
-            .damage=s->partial ? &p->history : NULL,
-            .picture=p->picture,.cutout=p->cutout,.edge=p->edge,.outline=p->outline,.corners=p->corners,
-            .x=p->x,.y=p->y,.width=p->width,.height=p->height};
+        Layer *t=s->frame_for ? paired_title(s,p) : NULL;
+        int height=p->height+(t ? t->height : 0);
+        *bytes += (uint64_t)p->width * height * 4 * LIVE_SLOTS;
+        if (n==LIVE_MAX || *bytes>LIVE_BYTES || p->width>LIVE_LIMIT || height>LIVE_LIMIT)
+            return -1;
+        if (items) {
+            LiveSource *src=&items[n];
+            *src=(LiveSource){.id=p->generation,.version=p->version,
+                .xid=!p->cutout && !p->edge ? p->proxy : 0,
+                .damage=s->partial ? &p->history : NULL,
+                .picture=p->picture,.cutout=p->cutout,.edge=p->edge,.outline=p->outline,.corners=p->corners,
+                .x=p->x,.y=t ? t->y : p->y,.width=p->width,.height=height};
+            if (t) {
+                if (p->paired_title!=t->generation) {
+                    p->paired_title=t->generation;
+                    if (!(p->pair_id=++s->serial)) p->pair_id=++s->serial;
+                }
+                src->id=p->pair_id;
+                src->title=(LiveTitle){.picture=t->picture,.edge=t->edge,.outline=t->outline,
+                    .corners=t->corners,.version=t->version,.height=t->height};
+                live_reset_damage(s->d,&t->history);
+            }
+        }
+        if (t) p=t;
         ++n;
     }
     return n;
@@ -766,6 +804,8 @@ Layers *layers_start(Display *display, Window owner) {
     s->selection = selection;
     s->frame_style = XInternAtom(display,"_XDESX_FRAME_STYLE",False);
 #ifdef LIVE_OUTPUT
+    const char *compact=getenv("XDESX_WM_COMPACT");
+    if (compact && !strcmp(compact,"1")) s->frame_for=XInternAtom(display,"_XDESX_FRAME_FOR",False);
     const char *damage_mode=getenv("XDESX_WM_DAMAGE");
     const char *direct_mode=getenv("XDESX_WM_DIRECT");
     s->partial=damage_mode && !strcmp(damage_mode,"1");
@@ -803,10 +843,17 @@ Layers *layers_start(Display *display, Window owner) {
     if (XGetSelectionOwner(display,selection)!=owner) return NULL;
 #ifdef LIVE_OUTPUT
     s->status = XInternAtom(display,"_XDESX_LIVE_STATE",False);
-    s->requested = true;
-    s->retries = 2;
-    s->retry_at = now_ms()+700;
-    status(s,OUTPUT_CONNECTING);
+    /* Keep the same compositor and decorations in the XRender control.
+     * A plain WM without --layers has no compositor at all. */
+    const char *trial = getenv("XDESX_WM_TRIAL");
+    if (trial && !strcmp(trial,"render")) {
+        status(s,OUTPUT_RENDER);
+    } else {
+        s->requested = true;
+        s->retries = 2;
+        s->retry_at = now_ms()+700;
+        status(s,OUTPUT_CONNECTING);
+    }
 #endif
     return s;
 }

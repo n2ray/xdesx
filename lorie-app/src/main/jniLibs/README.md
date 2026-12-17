@@ -16,6 +16,7 @@ it):
 
 ```
 git clone https://github.com/n2ray/burrow && cd burrow && git checkout <commit from burrow.lock>
+sh /path/to/xdesx/tools/xdesx/apply-burrow.sh "$PWD"
 make CC=clang-18
 sha256sum burrow                                   # must equal burrow.lock's sha256
 install -D -m 755 burrow <this repository>/lorie-app/src/main/jniLibs/arm64-v8a/libburrow.so
@@ -25,6 +26,15 @@ An APK built without the file has no container runtime for the built-in Linux; t
 and a local `assembleStandaloneRelease` needs it put there first.
 
 ## The source it is built from
+
+For 1.1.0-beta.9, apply the pinned `tools/xdesx/burrow-beta9.patch` to the clean
+checkout before building. Both APK workflows and the runtime suite check the
+base revision and patch digest. The patch reuses path translations within a
+lookup. On systems without openat2 the extra cached read experiment requires
+`BURROW_TEST_CACHED_READ=1` in the guest program's environment. Keep it off in
+normal sessions. On eligible plain reads the kernel enforces O_NOFOLLOW after
+the leaf check, so F_GETFL can expose this additional flag. A cache miss or
+a non-regular file takes the existing path walk.
 
 The 1.0.3-beta.3 runtime reuses the FIFO check during open to remember ordinary files by
 device and inode. Hard links, inherited descriptors and cache misses still use the backing

@@ -11,19 +11,22 @@ import java.util.Map;
 
 /** Private, one-start diagnostics. A trial never edits the saved startup choice. */
 final class DesktopExperiment {
-    static final String REQUEST="run/xdesx-wm-b8";
+    static final String REQUEST="run/xdesx-wm-b9";
     private static volatile DesktopExperiment current=new DesktopExperiment("");
     final String mode;
-    final boolean damage, async, direct, trace;
+    final boolean damage, async, direct, trace, compact, motion;
 
     private DesktopExperiment(String request) {
         String[] parts=request.split(",",-1);
-        boolean d=false,a=false,r=false,t=false;
+        boolean d=false,a=false,r=false,t=false,c=false,p=false;
         String m=parts[0];
-        if (!m.equals("layers") && !m.equals("compat") && !m.isEmpty())
+        if (!m.equals("layers") && !m.equals("compat") && !m.equals("wm") &&
+            !m.equals("render") && !m.isEmpty())
             throw new IllegalArgumentException();
         for (int i=1;i<parts.length;i++) {
             switch(parts[i]) {
+                case "compact": c=true; break;
+                case "motion": p=true; break;
                 case "trace": t=true; break;
                 case "damage": d=true; break;
                 case "async": a=true; break;
@@ -31,10 +34,11 @@ final class DesktopExperiment {
                 default: throw new IllegalArgumentException();
             }
         }
-        if (!m.equals("layers") && (d || a || r)) throw new IllegalArgumentException();
-        mode=m; damage=d; async=a; direct=r; trace=t;
+        if (!m.equals("layers") && (d || a || r || c || p)) throw new IllegalArgumentException();
+        mode=m; damage=d; async=a; direct=r; trace=t; compact=c; motion=p;
     }
 
+    static boolean motion() { return current.motion; }
     static boolean direct() { return current.direct; }
     static boolean trace() { return current.trace; }
 
@@ -68,6 +72,8 @@ final class DesktopExperiment {
         env.put("XDESX_WM_TRACE",next.trace?"1":"0");
         env.put("XDESX_WM_DAMAGE",next.damage?"1":"0");
         env.put("XDESX_WM_ASYNC",next.async?"1":"0");
+        env.put("XDESX_WM_COMPACT",next.compact?"1":"0");
+        env.put("XDESX_WM_MOTION",next.motion?"1":"0");
         env.put("XDESX_WM_DIRECT",next.direct?"1":"0");
         current=next;
         return next;

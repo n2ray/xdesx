@@ -43,6 +43,7 @@
 #include "list.h"
 #include "lorie.h"
 #include "live-placement.h"
+#include "live-motion.h"
 
 // libEGL exports this only since API 26, weak so the library still loads below that.
 __attribute__((weak)) EGLClientBuffer eglGetNativeClientBufferANDROID(const struct AHardwareBuffer* buffer);
@@ -1310,7 +1311,7 @@ static float panToCursor(float offset, float cursor, float shown, float total) {
 // A child of the same output as the window layers, above all of them. The
 // main thread can reject the lease before the WM hands off the desktop. Once
 // handed over, only the renderer touches the layer or submits transactions.
-bool Renderer::setLiveCursor(jlong serial) {
+bool Renderer::setLiveCursor(jlong serial, bool motion, bool diagnostics) {
     if (!thread) return false;
     pthread_mutex_lock(&stateLock);
     bool ok = !stopping && !threadDone;
@@ -1329,6 +1330,8 @@ bool Renderer::setLiveCursor(jlong serial) {
         // A bind followed immediately by cancel may never reach the renderer.
         if (pendingLive.layer) ASurfaceControl_release(pendingLive.layer);
         pendingLive = {layer, serial};
+        pendingLive.motion = motion;
+        pendingLive.diagnostics = diagnostics;
         liveChanged = true;
         pthread_cond_signal(stateCond);
     }
@@ -1355,6 +1358,15 @@ void Renderer::dropLiveCursor(bool notify) {
             rendererEnv->ExceptionClear();
         }
     }
+}
+
+static void logLiveUpdate(unsigned *count, const char *event) {
+    if (*count > 6000) return;
+    if ((*count)++ == 6000) event = "limit";
+    timespec stamp;
+    clock_gettime(CLOCK_MONOTONIC, &stamp);
+    __android_log_print(ANDROID_LOG_INFO,"XDesX","live renderer: event=%s time_ns=%lld",
+                        event, (long long)stamp.tv_sec*1000000000LL+stamp.tv_nsec);
 }
 
 // Shape changes are infrequent. Give each a fresh, immutable buffer so a
@@ -1410,6 +1422,11 @@ bool Renderer::updateLiveCursor(bool visible, int desktopW, int desktopH) {
                                          desktopW, desktopH, viewportX, viewportY,
                                          viewportW, viewportH, &src, &dst);
     if (!show && !live.shown && !image) return true;
+    if (live.motion && show && live.shown && !image &&
+            live_rect_equal(src,live.src) && live_rect_equal(dst,live.dst)) {
+        if (live.diagnostics) logLiveUpdate(&live.samples,"duplicate");
+        return true;
+    }
     ASurfaceTransaction *t = ASurfaceTransaction_create();
     if (!t) {
         if (image) AHardwareBuffer_release(image);
@@ -1422,7 +1439,16 @@ bool Renderer::updateLiveCursor(bool visible, int desktopW, int desktopH) {
     if (image || show != live.shown)
         ASurfaceTransaction_setVisibility(t, live.layer, show ? ASURFACE_TRANSACTION_VISIBILITY_SHOW
                                                               : ASURFACE_TRANSACTION_VISIBILITY_HIDE);
-    if (show) ASurfaceTransaction_setGeometry(t, live.layer, src, dst, 0);
+    bool translated = show && live.motion && live.shown && !image &&
+            live_translation(live.src,live.dst,src,dst,live.width,live.height) &&
+            live_position(t,live.layer,dst);
+    if (show) {
+        if (!translated) ASurfaceTransaction_setGeometry(t, live.layer, src, dst, 0);
+        live.src=src;
+        live.dst=dst;
+    }
+    if (live.diagnostics) logLiveUpdate(&live.samples, image ? "shape" :
+            translated ? "position" : show ? "geometry" : "hide");
     ASurfaceTransaction_apply(t);
     ASurfaceTransaction_delete(t);
     if (image) AHardwareBuffer_release(image);
@@ -1699,6 +1725,7 @@ void Renderer::redrawLocked(bool* waitingForBuffers) {
         printEglError("Failed to swap buffers", __LINE__);
     } else {
         cursor.wasVisible = drewCursor;
+        if (live.layer && live.diagnostics) logLiveUpdate(&live.samples,"root");
     }
 
     if (trace) {
