@@ -5,6 +5,8 @@
 -keep class com.termux.x11.Evdev { native <methods>; }
 # The SurfaceControl worker binds by name. Preserve the JNI parameter order in optimized builds.
 -keep class com.termux.x11.SurfaceProbe { native <methods>; }
+-keep class com.termux.x11.DirectWindow { native <methods>; }
+-keep class com.termux.x11.DirectWindow$Frame { void released(int); }
 
 # Started by name through app_process over wireless debugging.
 -keep class com.termux.x11.ShellServer { public static void main(java.lang.String[]); }

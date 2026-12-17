@@ -1464,7 +1464,20 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
      */
     private void openDesktop() {
         runtime=XdesxRuntime.get(this,this::error);
-        runtime.start(notifications,
+        // Snapshot only the output selected for this cold start. Reattaching to a
+        // live desktop must never replace its manager or consume another trial.
+        Display target=output();
+        String profile=null;
+        if (TargetDisplay.isWired(target)) {
+            try {
+                Display.Mode m=target.getMode();
+                profile=DesktopWindowMode.profile(android.os.Build.DEVICE,android.os.Build.VERSION.SDK_INT,
+                        ScreenProfiles.wiredKey(target),m.getPhysicalWidth(),m.getPhysicalHeight(),m.getRefreshRate());
+            } catch (RuntimeException unavailable) {
+                Log.w("Xdesx","Cannot identify wired desktop output",unavailable);
+            }
+        }
+        runtime.start(profile,notifications,
             (key,app) -> runOnUiThread(() -> openWindow(key,app,SystemClock.elapsedRealtime()+25000)),
             (key,component,reply) -> runOnUiThread(() -> prepareResizedApp(key,component,reply)));
     }

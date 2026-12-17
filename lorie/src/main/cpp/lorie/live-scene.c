@@ -1,7 +1,9 @@
 /* A complete stack per message. Slots belong to a pixmap generation, not
  * to a global frame number: an untouched window can stay on screen forever. */
 #include "surface-receipt.h"
-#include "../../../../../tools/xdesx/wm/live-protocol.h"
+#include "../../../../../tools/xdesx/wm/live-wire.h"
+#include <fcntl.h>
+#include <inttypes.h>
 #ifdef __ANDROID__
 #include <android/hardware_buffer.h>
 #include <android/log.h>
@@ -19,6 +21,7 @@ typedef struct {
     AHardwareBuffer *buffers[LIVE_SLOTS];
     uint64_t bytes;
     unsigned z;
+    uint32_t proxy;
 } Child;
 
 /* An entire stack can be replaced in one atomic transaction. Keep the old
@@ -29,6 +32,7 @@ typedef struct {
     int surface_w, surface_h;
     int left, top, width, height;
     uint32_t desktop_w, desktop_h;
+    uint32_t trace_seq, trace_id;
     unsigned frames, copies, imports, peak_layers, peak_pending;
     uint64_t peak_bytes;
     size_t peak_fences;
@@ -36,6 +40,11 @@ typedef struct {
 
 static void completed(void *cookie, ASurfaceTransactionStats *stats) {
     Receipt *r = cookie;
+    if (r->trace) {
+        r->timing.callback_ns = live_now_ns();
+        r->timing.latch_ns = ASurfaceTransactionStats_getLatchTime(stats);
+        r->timing.present_fd = ASurfaceTransactionStats_getPresentFenceFd(stats);
+    }
     ASurfaceControl **layers = NULL;
     size_t count = 0;
     ASurfaceTransactionStats_getASurfaceControls(stats, &layers, &count);
@@ -48,19 +57,53 @@ static void completed(void *cookie, ASurfaceTransactionStats *stats) {
     handoff(r, valid);
 }
 
+/* Diagnostic only. Do not wait on a new fence for the sake of measuring it.
+ * Zero means no timestamp was available at release, not a zero-latency frame. */
+static uint64_t present_time(int fd) {
+    uint64_t stamp = 0;
+    if (fd < 0) return 0;
+#ifdef __linux__
+    struct sync_fence_info details[32] = {0};
+    struct sync_file_info info = {.num_fences=32,.sync_fence_info=(uintptr_t)details};
+    if (!ioctl(fd,SYNC_IOC_FILE_INFO,&info) && info.status == 1 && info.num_fences <= 32)
+        for (unsigned i=0; i<info.num_fences; ++i)
+            if (details[i].status == 1 && stamp < details[i].timestamp_ns) stamp = details[i].timestamp_ns;
+#endif
+    close(fd);
+    return stamp;
+}
+
 /* No completion callback runs on the render thread or references a Scene.
  * A missing callback or a stalled fence terminates this connection without
  * authorising further writes to the pair that was just displayed. */
 static bool submit(Scene *s, ASurfaceTransaction *t, unsigned changed) {
     Receipt *r = NULL;
+    uint64_t apply_ns = 0;
     if (changed) {
         r = new_receipt_for(changed);
-        if (r) ASurfaceTransaction_setOnComplete(t, r, completed);
+        if (r) {
+            r->trace = s->trace_seq != 0;
+            ASurfaceTransaction_setOnComplete(t, r, completed);
+        }
+        if (s->trace_seq) apply_ns = live_now_ns();
         ASurfaceTransaction_apply(t);
     }
     ASurfaceTransaction_delete(t);
-    return !changed || (r && await_release_counted(r, 1200, &s->peak_fences));
+    ReceiptTiming timing = {.present_fd=-1};
+    bool ok = !changed || (r && await_release_counted(r, 1200, &s->peak_fences,
+                                                       s->trace_seq ? &timing : NULL));
+    if (s->trace_seq && changed) {
+        uint64_t released = live_now_ns();
+        uint64_t shown = present_time(timing.present_fd);
+        __android_log_print(ANDROID_LOG_INFO,"XDesX","live trace: seq=%u apply_ns=%"PRIu64
+                            " callback_ns=%"PRIu64" latch_ns=%"PRId64" present_ns=%"PRIu64
+                            " release_ns=%"PRIu64" ok=%d lease=%u",s->trace_seq,apply_ns,timing.callback_ns,
+                            timing.latch_ns,shown,released,ok,s->trace_id);
+    }
+    return ok;
 }
+
+#include "direct-window.h"
 
 static bool reply(int fd, uint8_t value) {
     return send(fd, &value, 1, MSG_NOSIGNAL) == 1;
@@ -79,8 +122,11 @@ static bool valid_frame(const Scene *s, const LiveFrame *f) {
      * The lease belongs to the exact CVT mode used by the input transform. */
     if (f->width != s->desktop_w || f->height != s->desktop_h) return false;
     uint64_t bytes = 0;
+    bool content = false;
     for (unsigned i = 0; i < f->count; ++i) {
         const LiveItem *p = &f->items[i];
+        if (p->flags & LIVE_CONTENT) content = true;
+        if (f->extra.xid[i] && !(f->extra.flags & LIVE_DIRECT)) return false;
         if (!p->id || !p->width || !p->height ||
             p->width > LIVE_LIMIT || p->height > LIVE_LIMIT ||
             p->x <= -(int)p->width || p->x >= (int)f->width ||
@@ -95,12 +141,15 @@ static bool valid_frame(const Scene *s, const LiveFrame *f) {
             if (idx >= 0 || p->slot || !(p->flags & LIVE_CONTENT)) return false;
         } else {
             if (idx < 0) return false;
+            /* Dropping an active direct lease must install a replacement
+             * image. A position-only update cannot retire its last buffer. */
+            if (s->pool[idx].proxy != f->extra.xid[i] && !(p->flags & LIVE_CONTENT)) return false;
             const LiveItem *prev = &s->pool[idx].item;
             if (p->width != prev->width || p->height != prev->height ||
                 p->slot != (prev->slot ^ !!(p->flags & LIVE_CONTENT))) return false;
         }
     }
-    return true;
+    return content || !(f->extra.flags & LIVE_ACQUIRE);
 }
 
 static bool import_child(ANativeWindow *win, int fd, Child *c, const LiveItem *p) {
@@ -129,11 +178,13 @@ static bool import_child(ANativeWindow *win, int fd, Child *c, const LiveItem *p
 }
 
 static void detach(ASurfaceTransaction *t, Child *c) {
+    if (c->proxy) { revoke_direct(c->layer); c->proxy=0; }
     ASurfaceTransaction_setVisibility(t, c->layer, ASURFACE_TRANSACTION_VISIBILITY_HIDE);
     ASurfaceTransaction_reparent(t, c->layer, NULL);
 }
 
 static void dispose(Child *c) {
+    if (c->proxy) revoke_direct(c->layer);
     if (c->layer) ASurfaceControl_release(c->layer);
     for (int i = 0; i < LIVE_SLOTS; ++i)
         if (c->buffers[i]) AHardwareBuffer_release(c->buffers[i]);
@@ -164,7 +215,7 @@ static bool geometry(ASurfaceTransaction *t, ASurfaceControl *layer,
     return true;
 }
 
-static bool present(Scene *s, ANativeWindow *win, int fd, const LiveFrame *f) {
+static bool present(Scene *s, ANativeWindow *win, int fd, const LiveFrame *f, int acquire) {
     unsigned order[CAPACITY] = {0};
     if (!valid_frame(s, f)) return false;
     uint64_t active = 0, resident = 0;
@@ -198,6 +249,11 @@ static bool present(Scene *s, ANativeWindow *win, int fd, const LiveFrame *f) {
             continue;
         }
         const LiveItem *p = &f->items[order[i] - 1];
+        uint32_t proxy = f->extra.xid[order[i]-1];
+        if (c->proxy && (proxy != c->proxy || (p->flags & LIVE_CONTENT))) {
+            revoke_direct(c->layer);
+            c->proxy = 0;
+        }
         bool moved = !c->z || c->item.x != p->x || c->item.y != p->y;
         if (!moved && c->z == order[i] && !(p->flags & LIVE_CONTENT)) continue;
         if (moved && !geometry(t, c->layer, s, f, p)) {
@@ -207,8 +263,14 @@ static bool present(Scene *s, ANativeWindow *win, int fd, const LiveFrame *f) {
         if (!c->z) ASurfaceTransaction_setVisibility(t, c->layer, ASURFACE_TRANSACTION_VISIBILITY_SHOW);
         if (c->z != order[i]) ASurfaceTransaction_setZOrder(t, c->layer, (int)order[i]);
         if (p->flags & LIVE_CONTENT) {
-            /* The producer has already waited on the X copy fence. */
-            ASurfaceTransaction_setBuffer(t, c->layer, c->buffers[p->slot], -1);
+            /* Android owns the descriptor passed to setBuffer. One copy
+             * per updated layer, none for movement or restacking. */
+            int copy = acquire < 0 ? -1 : fcntl(acquire,F_DUPFD_CLOEXEC,3);
+            if (acquire >= 0 && copy < 0) {
+                ASurfaceTransaction_delete(t);
+                return false;
+            }
+            ASurfaceTransaction_setBuffer(t, c->layer, c->buffers[p->slot], copy);
             ++s->copies;
         }
         c->item = *p;
@@ -217,6 +279,14 @@ static bool present(Scene *s, ANativeWindow *win, int fd, const LiveFrame *f) {
     }
     if (changed > s->peak_pending) s->peak_pending = changed;
     if (!submit(s, t, changed)) return false;
+    if (f->extra.flags & LIVE_DIRECT) {
+        for (int i=0; i<CAPACITY; ++i) {
+            Child *c=&s->pool[i];
+            if (!order[i] || c->proxy) continue;
+            c->proxy = f->extra.xid[order[i]-1];
+            if (c->proxy) publish_direct(c->layer,c->proxy,c->item.width,c->item.height,fd);
+        }
+    }
     for (int i = 0; i < CAPACITY; ++i)
         if (!order[i] && s->pool[i].layer) dispose(&s->pool[i]);
     ++s->frames;
@@ -245,9 +315,16 @@ static bool run_scene(ANativeWindow *win, int fd, int left, int top, int width, 
         do rc = poll(&p, 1, -1); while (rc < 0 && errno == EINTR);
         if (rc <= 0 || !(p.revents & (POLLIN | POLLHUP))) break;
         LiveFrame f;
-        ssize_t n = recv(fd, &f, sizeof(f), MSG_WAITALL);
-        if (!n) { ok = s.frames > 0; break; }
-        if (n != (ssize_t)sizeof(f) || !present(&s, win, fd, &f)) break;
+        int acquire;
+        int rc_frame = live_read_frame(fd,&f,&acquire);
+        if (!rc_frame) { ok = s.frames > 0; break; }
+        if (rc_frame < 0) break;
+        s.trace_seq = (f.extra.flags & LIVE_TRACE) ? f.extra.seq : 0;
+        s.trace_id = f.extra.trace_id;
+        bool accepted = present(&s, win, fd, &f, acquire);
+        s.trace_seq = 0;
+        if (acquire >= 0) close(acquire);
+        if (!accepted) break;
     }
     clear_scene(&s);
     __android_log_print(ANDROID_LOG_INFO, "XDesX", "Live scene %s: %u frames, %u imports, %u buffer updates"

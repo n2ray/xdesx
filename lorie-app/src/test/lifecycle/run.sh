@@ -11,7 +11,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 checks=$(ls "$here"/com/termux/x11/*Check.java)
-classes=$(ls "$here"/../../main/java/com/termux/x11/DesktopWindowMode.java "$here"/../../main/java/com/termux/x11/SessionProcesses.java "$here"/../../main/java/com/termux/x11/DesktopState.java)
+classes=$(ls "$here"/../../main/java/com/termux/x11/DirectWindowQueue.java "$here"/../../main/java/com/termux/x11/DesktopExperiment.java "$here"/../../main/java/com/termux/x11/DesktopWindowMode.java "$here"/../../main/java/com/termux/x11/SessionProcesses.java "$here"/../../main/java/com/termux/x11/DesktopState.java)
 javac -nowarn -d "$out" $classes $checks
 for check in $checks; do
     name=$(basename "$check" .java)

@@ -56,6 +56,80 @@ static void drain(void) {
         layers_present(layers);
     }
 }
+
+static void acknowledge(void);
+
+static void check_slot(Pixmap pm, Picture target, Pixmap reference, Picture full,
+                       unsigned slot, bool fresh, int64_t expected) {
+    assert(count==1 && output.state==LIVE_PENDING && sent[0].damage);
+    LiveCopy copy=live_copy_slot(d,target,&sent[0],slot,fresh,true);
+    assert(copy.clipped==(expected!=250*140));
+    assert(copy.pixels==expected);
+    live_copy_picture(d,full,&sent[0],None);
+    XImage *a=XGetImage(d,pm,0,0,250,140,AllPlanes,ZPixmap);
+    XImage *b=XGetImage(d,reference,0,0,250,140,AllPlanes,ZPixmap);
+    assert(a && b && a->bytes_per_line==b->bytes_per_line);
+    assert(!memcmp(a->data,b->data,(size_t)a->height*a->bytes_per_line));
+    XDestroyImage(a);
+    XDestroyImage(b);
+}
+
+/* Damage on one side must survive a swap on the other. Compare each slot
+ * to an unclipped copy, including changes while awaiting a previous ACK. */
+static void check_damage(Window w) {
+    Pixmap pm[3];
+    Picture pic[3];
+    for (int i=0; i<3; ++i) {
+        pm[i]=XCreatePixmap(d,root,250,140,32);
+        pic[i]=XRenderCreatePicture(d,pm[i],XRenderFindStandardFormat(d,PictStandardARGB32),0,NULL);
+    }
+    GC gc=XCreateGC(d,w,0,NULL);
+    check_slot(pm[0],pic[0],pm[2],pic[2],0,true,250*140);
+    /* A paint during the first handoff still belongs in slot zero's history. */
+    XSetForeground(d,gc,0x123456);
+    XFillRectangle(d,w,gc,10,20,7,5);
+    drain();
+    acknowledge();
+    check_slot(pm[1],pic[1],pm[2],pic[2],1,false,250*140);
+    acknowledge();
+    XFillRectangle(d,w,gc,170,70,9,5);
+    drain();
+    check_slot(pm[0],pic[0],pm[2],pic[2],0,false,(7+9)*5);
+    int before=batches;
+    for (int i=0; i<3; ++i) {
+        XSetForeground(d,gc,0x010101*(i+1));
+        XFillRectangle(d,w,gc,30+20*i,80,10,5);
+        drain();
+    }
+    assert(batches==before);
+    acknowledge();
+    check_slot(pm[1],pic[1],pm[2],pic[2],1,false,(9+30)*5);
+    acknowledge();
+    for (int i=0; i<8; ++i) {
+        XSetForeground(d,gc,0x010101*(i+4));
+        XFillRectangle(d,w,gc,i%2 ? 10 : 175,40,4,4);
+        drain();
+        check_slot(pm[i%2],pic[i%2],pm[2],pic[2],i%2,false,i ? 32 : 30*5+16);
+        if (i<7) acknowledge();
+    }
+    for (int i=0; i<18; ++i) {
+        XFillRectangle(d,w,gc,10+i,10,1,1);
+        drain();
+    }
+    acknowledge();
+    check_slot(pm[0],pic[0],pm[2],pic[2],0,false,250*140);
+    acknowledge();
+    XClearWindow(d,w);
+    drain();
+    check_slot(pm[1],pic[1],pm[2],pic[2],1,false,250*140);
+    acknowledge();
+    for (int i=0; i<3; ++i) {
+        XRenderFreePicture(d,pic[i]);
+        XFreePixmap(d,pm[i]);
+    }
+    XFreeGC(d,gc);
+    puts("PASS live damage: alternating slots, deferred ACKs, full-reference pixels and stall reset");
+}
 /* Exercise the exact copy operation used for Android hardware buffers. */
 static void check_corner_pixels(Window w, Window back) {
     Atom style=XInternAtom(d,"_XDESX_FRAME_STYLE",False);
@@ -63,10 +137,12 @@ static void check_corner_pixels(Window w, Window back) {
     unsigned long v[]={12,2,0x987654};
     XChangeProperty(d,w,style,XA_CARDINAL,32,PropModeReplace,(unsigned char *)v,3);
     drain();
-    assert(count==1 && sent[0].edge && sent[0].corners.mask && !sent[0].cutout);
+    assert(count==1 && sent[0].edge && sent[0].corners.mask && !sent[0].cutout && !sent[0].xid);
+    assert(!sent[0].damage->stale[0] && !sent[0].damage->stale[1]);
     Pixmap pm=XCreatePixmap(d,root,250,140,32);
     Picture target=XRenderCreatePicture(d,pm,XRenderFindStandardFormat(d,PictStandardARGB32),0,NULL);
-    live_copy_picture(d,target,&sent[0]);
+    LiveCopy first=live_copy_slot(d,target,&sent[0],0,false,true);
+    assert(!first.clipped && first.pixels==250*140);
     XImage *img=XGetImage(d,pm,0,0,250,140,AllPlanes,ZPixmap);
     assert(img && XGetPixel(img,0,139)==0 && XGetPixel(img,249,139)==0);
     unsigned long half=XGetPixel(img,8,139);
@@ -76,7 +152,22 @@ static void check_corner_pixels(Window w, Window back) {
     assert(XGetPixel(img,0,0)==0xff987654 && XGetPixel(img,249,79)==0xff987654);
     assert(XGetPixel(img,4,0)==0xff00ff00 && XGetPixel(img,111,138)==0xff987654);
     XDestroyImage(img);
-    output.state=LIVE_PRESENTED;
+    acknowledge();
+    Pixmap ref=XCreatePixmap(d,root,250,140,32);
+    Picture full=XRenderCreatePicture(d,ref,XRenderFindStandardFormat(d,PictStandardARGB32),0,NULL);
+    GC gc=XCreateGC(d,w,0,NULL);
+    XSetForeground(d,gc,0x423921);
+    XFillRectangle(d,w,gc,0,126,14,14);
+    drain();
+    check_slot(pm,target,ref,full,0,false,14*14);
+    acknowledge();
+    XClearArea(d,w,0,126,14,14,False);
+    drain();
+    check_slot(pm,target,ref,full,0,false,14*14);
+    acknowledge();
+    XFreeGC(d,gc);
+    XRenderFreePicture(d,full);
+    XFreePixmap(d,ref);
     /* Move the lower surface under a transparent bottom corner, then
      * return it to the opaque band and introduce a client-shaped hole. */
     XMoveWindow(d,back,80,120);
@@ -90,8 +181,8 @@ static void check_corner_pixels(Window w, Window back) {
     XRectangle hole={0,122,20,18};
     XShapeCombineRectangles(d,w,ShapeBounding,0,0,&hole,1,ShapeSubtract,Unsorted);
     drain();
-    assert(count==2 && sent[1].cutout);
-    live_copy_picture(d,target,&sent[1]);
+    assert(count==2 && sent[1].cutout && !sent[1].xid && !sent[0].xid);
+    live_copy_picture(d,target,&sent[1],None);
     img=XGetImage(d,pm,0,0,250,140,AllPlanes,ZPixmap);
     assert(img && XGetPixel(img,8,139)==0 && XGetPixel(img,18,123)==0);
     assert(XGetPixel(img,241,139)==half);
@@ -104,7 +195,8 @@ static void check_corner_pixels(Window w, Window back) {
     XDeleteProperty(d,w,style);
     drain();
     assert(count==1 && !sent[0].edge && !sent[0].cutout && !sent[0].corners.mask);
-    live_copy_picture(d,target,&sent[0]);
+    assert(sent[0].xid==((uint32_t)w ^ 0xabcdef10u));
+    live_copy_picture(d,target,&sent[0],None);
     img=XGetImage(d,pm,0,0,250,140,AllPlanes,ZPixmap);
     assert(img && XGetPixel(img,0,139)==0xff00ff00 && XGetPixel(img,0,0)==0xff00ff00);
     XDestroyImage(img);
@@ -172,10 +264,17 @@ int main(void) {
     root=DefaultRootWindow(d);
     XSelectInput(d,root,SubstructureNotifyMask|PropertyChangeMask);
     Window owner=XCreateSimpleWindow(d,root,0,0,1,1,0,0,0);
+    assert(!setenv("XDESX_WM_DAMAGE","1",1));
+    assert(!setenv("XDESX_WM_DIRECT","1",1));
     layers=layers_start(d,owner);
     assert(layers);
     Window back=XCreateSimpleWindow(d,root,100,100,200,100,0,0,0xff0000);
     Window front=XCreateSimpleWindow(d,root,80,80,250,140,0,0,0x00ff00);
+    Atom key=XInternAtom(d,"_XDESX_KEY",False);
+    XChangeProperty(d,front,key,XA_STRING,8,PropModeReplace,
+        (unsigned char *)"abcdef10000000000000000000000000",32);
+    XChangeProperty(d,back,key,XA_STRING,8,PropModeReplace,
+        (unsigned char *)"abcdef1000000000000000000000000G",32);
     XMapWindow(d,back);
     XMapWindow(d,front);
     drain();
@@ -185,7 +284,8 @@ int main(void) {
     layers_event(layers,&e);
     layers_present(layers);
     assert(count==1 && sent[0].x==80 && pixel()==0x00ff00);
-    acknowledge();
+    assert(sent[0].xid==((uint32_t)front ^ 0xabcdef10u));
+    check_damage(front);
     check_corner_pixels(front,back);
     LiveSource original=sent[0];
     acknowledge();

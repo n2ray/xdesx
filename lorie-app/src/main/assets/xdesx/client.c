@@ -395,6 +395,12 @@ int main(int argc, char **argv) {
         hints.min_aspect.y=hints.max_aspect.y=ah;
         XSetWMNormalHints(d,win,&hints);
     }
+    // Identify this proxy over the control socket. Mix in the process-specific
+    // key so a reused XID cannot silently inherit a previous proxy's lease.
+    uint32_t nonce=(uint32_t)random[0]<<24 | (uint32_t)random[1]<<16 |
+                   (uint32_t)random[2]<<8 | (uint32_t)random[3];
+    if (!initial_aspect[0] && (int32_t)ntohl(initial_aspect[1])==-14 &&
+            !event(ctrl,14,(uint32_t)win ^ nonce,0)) return 1;
     // Reserve the X identity, but let xfwm4 place the window only when first shown.
     int awaiting_return=fullscreen;
     if (awaiting_return) {

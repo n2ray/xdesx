@@ -124,7 +124,7 @@ final class XdesxRuntime {
      *
      * @return true when this call is the start (its thread runs it), false when a desktop was already starting or running
      */
-    boolean start(XdesxNotifications notifications, Menu menu, ResizeGate gate) {
+    boolean start(String profile,XdesxNotifications notifications, Menu menu, ResizeGate gate) {
         this.notifications=notifications; this.menu=menu; this.gate=gate;
         int token=state.start();
         if (token<0) {
@@ -136,7 +136,7 @@ final class XdesxRuntime {
             }
             return false;
         }
-        new Thread(() -> run(token),"xdesx-start").start();
+        new Thread(() -> run(token,profile),"xdesx-start").start();
         return true;
     }
 
@@ -440,7 +440,7 @@ final class XdesxRuntime {
      * then nothing is spawned - or it ends the desktop that was spawned, never neither of the two (beta.50: run() reset
      * the flag its close had set, and a start that was meant to be cancelled started a second shell).
      */
-    private void run(int token) {
+    private void run(int token,String profile) {
         long start=android.os.SystemClock.uptimeMillis();
         try {
             // close() may cancel a start while it is unpacking. Only the background starters
@@ -454,7 +454,7 @@ final class XdesxRuntime {
                 if (!state.current(token)) return;
                 apps=Collections.emptyList();
                 configure();
-                spawn(token);
+                spawn(token,profile,start);
             }
             if (!state.current(token)) return;
             android.util.Log.i("XDesX","desktop shell spawned after "+(android.os.SystemClock.uptimeMillis()-start)+" ms");
@@ -463,6 +463,8 @@ final class XdesxRuntime {
             for (int i=0;i<200 && state.current(token) && !state.running();i++) Thread.sleep(100);
             if (!state.current(token)) return;
             if (!state.running()) throw new IOException(context.getString(com.termux.x11.app.R.string.xd_bl_start_failed));
+            if (DesktopExperiment.trace()) android.util.Log.i("XDesX","desktop trace: token="+token+
+                    " server_observed_ms="+android.os.SystemClock.uptimeMillis());
             serve(token);
         } catch (Exception e) {
             java.util.function.Consumer<String> tell=fail;
@@ -473,7 +475,7 @@ final class XdesxRuntime {
     }
 
     /** The desktop's shell, with the environment it draws in; the socket it opens windows through is this start's own. */
-    private void spawn(int token) throws IOException {
+    private void spawn(int token,String profile,long start) throws IOException {
         String dir=prefix.getPath();
         socketName="xdesx-menu-"+UUID.randomUUID();
         ProcessBuilder b=new ProcessBuilder("/system/bin/sh",script(context).getPath()).directory(prefix);
@@ -493,7 +495,18 @@ final class XdesxRuntime {
             if (!state.current(token)) return;
             // The desktop lock holder consumes the one-shot marker. A normal
             // desktop must never serve Android layer handles on its menu socket.
-            layerSession=DesktopWindowMode.wantsLayers(prefix) ? token : -1;
+            DesktopExperiment trial=DesktopExperiment.begin(prefix,env);
+            boolean auto=trial.mode.isEmpty() && DesktopWindowMode.automatic(prefix,profile);
+            boolean layers=trial.mode.isEmpty() ? auto || DesktopWindowMode.wantsLayers(prefix)
+                    : trial.mode.equals("layers");
+            env.put("XDESX_WM_AUTO",auto?"1":"0");
+            if (profile!=null) env.put("XDESX_WM_PROFILE",profile);
+            if (trial.trace) {
+                env.put("XDESX_START_MS",String.valueOf(start));
+                android.util.Log.i("XDesX","desktop trace: token="+token+" start_ms="+start+
+                        " configured_ms="+android.os.SystemClock.uptimeMillis());
+            }
+            layerSession=layers ? token : -1;
             socket=new LocalServerSocket(socketName);
             session=b.start();
         }
@@ -518,7 +531,7 @@ final class XdesxRuntime {
                 String line=menuLine(peer.getInputStream());
                 if (!state.current(token)) return;
                 List<String> apps=this.apps;
-                boolean live="wm-live-v2".equals(line);
+                boolean live="wm-live-v2".equals(line) || "wm-live-v3".equals(line);
                 if (live || "wm-surface-v1".equals(line)) {
                     synchronized(this) {
                         if (layerSession==token && state.current(token)) surfaceProbe.start(peer,live);

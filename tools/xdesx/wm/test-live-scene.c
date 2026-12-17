@@ -1,6 +1,7 @@
 /* Exercise the real frame parser, transactions, release wait and disposal.
  * Only NDK objects are mocked. Run with cc -std=gnu11 -pthread. */
 #include <assert.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
@@ -23,9 +24,11 @@ typedef ASurfaceTransaction ASurfaceTransactionStats;
 enum { AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM = 1, AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT = 2,
        AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE = 4, AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY = 8,
        ASURFACE_TRANSACTION_VISIBILITY_HIDE, ASURFACE_TRANSACTION_VISIBILITY_SHOW };
-#define __android_log_print(...) ((void)0)
+#define __android_log_print(level,tag,...) do { if (0) fprintf(stderr,__VA_ARGS__); } while (0)
 
 static unsigned imports, released, created, removed, commits, copies, placements;
+static int mock_acquire = -1, transferred[2], timing_fd = -1;
+static unsigned transfers;
 static int fence[2];
 static bool delay, clean;
 static int ANativeWindow_getWidth(ANativeWindow *w) { return w->w; }
@@ -74,7 +77,13 @@ static void ASurfaceTransaction_setZOrder(ASurfaceTransaction *t, ASurfaceContro
     mark(t, c);
 }
 static void ASurfaceTransaction_setBuffer(ASurfaceTransaction *t, ASurfaceControl *c, AHardwareBuffer *b, int f) {
-    assert(c->shown != b && b && f == -1 && c->z);
+    assert(c->shown != b && b && c->z);
+    if (mock_acquire < 0) assert(f == -1);
+    else {
+        assert(f >= 0 && f != mock_acquire && transfers < 2);
+        assert(fcntl(f,F_GETFD) == FD_CLOEXEC);
+        transferred[transfers++] = f;
+    }
     c->shown = b;
     ++copies;
     mark(t, c);
@@ -100,6 +109,16 @@ static int ASurfaceTransactionStats_getPreviousReleaseFenceFd(ASurfaceTransactio
     assert(s && c);
     return delay && commits == 3 && c->z == 1 ? dup(fence[0]) : -1;
 }
+static int64_t ASurfaceTransactionStats_getLatchTime(ASurfaceTransactionStats *s) {
+    assert(s);
+    return 1;
+}
+static int ASurfaceTransactionStats_getPresentFenceFd(ASurfaceTransactionStats *s) {
+    assert(s);
+    timing_fd = dup(fence[0]);
+    assert(timing_fd >= 0);
+    return timing_fd;
+}
 #include "../../../lorie/src/main/cpp/lorie/live-scene.c"
 
 static void *consumer(void *arg) {
@@ -116,7 +135,7 @@ static void expect(int fd, int v) {
     else assert(n == 1 && c == v);
 }
 static void send_frame(int fd, const LiveFrame *f) {
-    assert(send(fd, f, sizeof(*f), 0) == sizeof(*f));
+    assert(live_write_frame(fd,f,false,-1));
 }
 enum Test { NORMAL, DUPLICATE, BAD_BUFFER, STALE_SLOT, BUDGET, PARTIAL, STALE_MODE, PADDED };
 static void handles(int fd, const LiveItem *p, enum Test bad) {
@@ -188,6 +207,69 @@ finish:
     assert(clean == (test == NORMAL) && released == imports && removed == created);
     if (test == NORMAL) assert(commits == 6 && copies == 4 && placements == 4 && imports == 6);
 }
+static void check_v3(void) {
+    int pair[2], received;
+    assert(!socketpair(AF_UNIX,SOCK_STREAM,0,pair));
+    LiveFrame f = {.width=640,.height=320,.count=2,
+                   .items={{1,-15,4,320,200,LIVE_CONTENT,1},
+                           {2,450,50,240,280,LIVE_CONTENT,1}},
+                   .extra={.seq=42,.flags=LIVE_TRACE|LIVE_DIRECT,.xid={733,0}}};
+    LiveFrame wire;
+    /* A v2 controller must see exactly the old prefix, even when the new
+     * controller was requested but the v3 handshake failed. */
+    assert(live_write_frame(pair[0],&f,false,-1));
+    assert(live_write_frame(pair[0],&f,true,-1));
+    assert(live_read_frame(pair[1],&wire,&received)==1 && received==-1);
+    assert(!wire.extra.flags && !wire.extra.xid[0] && wire.count==2);
+    assert(live_read_frame(pair[1],&wire,&received)==1 && received==-1);
+    assert(wire.extra.seq==42 && wire.extra.xid[0]==733 && wire.count==2);
+    int nullfd = open("/dev/null",O_RDONLY);
+    assert(nullfd>=0 && live_fence_type(nullfd)==LIVE_LOCAL_WAIT);
+    assert(!live_write_frame(pair[0],&f,false,nullfd));
+    assert(live_write_frame(pair[0],&f,true,nullfd));
+    assert(live_read_frame(pair[1],&wire,&received)==-1 && received==-1);
+    close(nullfd);
+    f.extra.flags |= 0x80;
+    assert(live_write_frame(pair[0],&f,true,-1));
+    assert(live_read_frame(pair[1],&wire,&received)==-1 && received==-1);
+    f.extra.flags &= ~0x80u;
+    /* Exercise descriptor transfer with a pipe in place of a GPU device.
+     * The real parser above rejects non-sync_file descriptors. */
+    assert(live_write_frame(pair[0],&f,true,fence[0]));
+    assert(recv(pair[1],&wire,sizeof(wire),MSG_WAITALL)==sizeof(wire));
+    assert(wire.count==(LIVE_EXTENDED|2) && (wire.extra.flags & LIVE_ACQUIRE));
+    mock_acquire = live_read_right(pair[1]);
+    assert(mock_acquire >= 0 && fcntl(mock_acquire,F_GETFD)==FD_CLOEXEC);
+    f.extra.flags |= LIVE_ACQUIRE;
+    ANativeWindow win = {1292,646};
+    Scene scene = {.surface_w=1292,.surface_h=646,.left=6,.top=3,.width=1280,.height=640,
+                   .desktop_w=640,.desktop_h=320,.trace_seq=f.extra.seq};
+    delay = false;
+    placements = 0;
+    for (unsigned i=0; i<2; ++i) {
+        Child *c=&scene.pool[i];
+        c->item=f.items[i];
+        c->item.slot=0;
+        c->layer=ASurfaceControl_createFromWindow(&win,"mock");
+        c->buffers[1]=calloc(1,sizeof(AHardwareBuffer));
+        assert(c->buffers[1]);
+    }
+    assert(present(&scene,&win,pair[0],&f,mock_acquire));
+    expect(pair[1],LIVE_DONE);
+    assert(timing_fd>=0 && fcntl(timing_fd,F_GETFD)==-1 && errno==EBADF);
+    assert(transfers==2 && transferred[0]!=transferred[1]);
+    assert(match_direct(733,320,200) && !match_direct(733,200,320));
+    assert(!close(transferred[0]) && !close(transferred[1]) && !close(mock_acquire));
+    mock_acquire = -1;
+    scene.trace_seq = 0;
+    clear_scene(&scene);
+    assert(!match_direct(733,320,200));
+    uint8_t tag = LIVE_ACQUIRE;
+    assert(send(pair[0],&tag,1,0)==1 && live_read_right(pair[1])==-1);
+    close(pair[0]);
+    close(pair[1]);
+}
+
 int main(void) {
     ARect src, dst, right;
     assert(live_placement(-3,-8,24,24,1504,720,6,3,3008,1440,&src,&dst));
@@ -211,7 +293,8 @@ int main(void) {
     alarm(12);
     assert(!pipe(fence));
     for (int i = NORMAL; i <= PADDED; ++i) run(i);
+    check_v3();
     close(fence[0]);
     close(fence[1]);
-    puts("PASS live layers: scale/clip, move/restack, release fence, replace, detach, stale mode, stride budget");
+    puts("PASS live layers: scale/clip, move/restack, release fence, replace, detach, stale mode, stride budget, v2/v3, acquire ownership, invalid rights, trace, direct token");
 }

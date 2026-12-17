@@ -60,7 +60,12 @@ children="$! $children"
 # developer request separate from the persistent desktop preference.
 try_xdesx_wm() {
     persistent=false
-    if [ -f run/xdesx-wm-once ] && [ ! -L run/xdesx-wm-once ]; then
+    automatic=false
+    if [ "${XDESX_WM_TRIAL:-}" = compat ]; then
+        return 1
+    elif [ "${XDESX_WM_TRIAL:-}" = layers ]; then
+        mode=layers
+    elif [ -f run/xdesx-wm-once ] && [ ! -L run/xdesx-wm-once ]; then
         mode=$(cat run/xdesx-wm-once) || return 1
         case "$mode" in layers|"") ;; *) return 1 ;; esac
         rm run/xdesx-wm-once || return 1
@@ -68,6 +73,9 @@ try_xdesx_wm() {
         mode=$(cat config/xdesx-wm) || return 1
         [ "$mode" = layers ] || return 1
         persistent=true
+    elif [ "${XDESX_WM_AUTO:-}" = 1 ] && [ ! -e config/xdesx-wm-compat ]; then
+        mode=layers
+        automatic=true
     else
         return 1
     fi
@@ -103,10 +111,16 @@ try_xdesx_wm() {
         # failure only for the panel of this fallback session.
         rm -f config/xdesx-wm || :
     fi
+    if [ "$persistent" = true ] || [ "$automatic" = true ]; then
+        (set -C; : > config/xdesx-wm-compat) 2>/dev/null || :
+    fi
     export XDESX_WM_START_FAILED=1
     echo "xdesx-wm did not start, falling back to xfwm4" >&2
     return 1
 }
+if [ -n "${XDESX_WM_TRIAL:-}" ]; then
+    echo "xdesx trial: wm=$XDESX_WM_TRIAL damage=${XDESX_WM_DAMAGE:-0} async=${XDESX_WM_ASYNC:-0} direct=${XDESX_WM_DIRECT:-0} trace=${XDESX_WM_TRACE:-0}"
+fi
 if ! try_xdesx_wm; then
     "$PWD/bin/xfwm4" --compositor=on &
     children="$! $children"

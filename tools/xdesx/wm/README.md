@@ -86,3 +86,38 @@ The client connects to the existing random same-UID menu socket. A versioned req
 Check the two animated blue and green rectangles, translucent amber popup, white upper-left marks and complete disappearance after 60 frames. Check the physical display again after unplugging mid-test and reopening the desktop. A completed transaction cannot verify visible pixels. The diagnostic is paced for inspection. It does not substitute for redirecting arbitrary applications, preserving the cursor over them, or measuring external-display performance.
 
 The host suite checks all 2,764,800 source pixels. The simulated receiver tests socket ordering, delayed and missing releases, incorrect buffer dimensions, incomplete layer creation, disconnects, resize, invalid frames, incomplete stats and a callback following timeout. It does not emulate Android's graphics driver.
+
+## 1.1.0-beta.8 display trials
+
+A cold start with no preference uses the compatible WM unless the selected
+output is a wired display whose exact profile has been validated locally.
+The profile digest includes the device, API level, display key, physical mode
+and refresh rate. Enrollment uses a private `config/verified-<digest>` file
+containing `layers`. The shipped list is empty. The phone recovery command
+and an explicit compatible choice set `config/xdesx-wm-compat`. Changing
+outputs while running never switches the session's WM.
+
+On beta.8 only, the existing shell-only frame probe accepts a one-start
+test configuration. Save work and exit the desktop normally before testing.
+This does not change the persistent preference. Check the returned
+`accepted=true` before opening the desktop. Use `cancel` to remove an unused
+request. The existing developer WM marker takes priority.
+
+```sh
+adb shell content call --uri content://io.github.n2ray.xdesx.androidframe --method wm-beta8 --arg layers,damage,async,trace
+```
+
+Compare `compat`, `layers`, `layers,damage`, `layers,async`, `layers,direct` and
+the combination. Damage clips the content copy using per-slot history.
+Async forwards a validated sync file to the consumer. Direct is limited to
+eligible rectangular Android or Mac proxy clients on API 36+ after the first
+acknowledged X image. Maximize or tile them and check the direct submission
+counter. The ordinary proxy path remains available. Check actual layer
+status, routing and the output image before crediting a result.
+
+Add `trace` to a short diagnostic run only. Capture xdesx-session.log before
+the next cold start and the corresponding XDesX logcat lines, then run
+`python3 tools/xdesx/summarize-live.py SESSION_LOG LOGCAT`. Compare identical
+loads with tracing off for power and CPU. Sampled damage areas are logical
+pixels. Missing presentation timestamps and fallback runs must be reported
+separately. No app content or window titles are needed for the counters.

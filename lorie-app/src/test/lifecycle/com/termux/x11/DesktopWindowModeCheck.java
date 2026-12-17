@@ -13,9 +13,38 @@ public final class DesktopWindowModeCheck {
         Path run=Files.createDirectory(dir.resolve("run"));
         Path config=Files.createDirectory(dir.resolve("config"));
         Path once=run.resolve("xdesx-wm-once"), always=config.resolve("xdesx-wm");
+        Path block=config.resolve("xdesx-wm-compat"),trial=dir.resolve(DesktopExperiment.REQUEST);
+        String profile=DesktopWindowMode.profile("phone",36,"w:local:42",2560,1600,60.000004f);
+        Path verified=config.resolve("verified-"+profile);
         try {
+            expect(profile!=null && profile.length()==64);
+            expect(DesktopWindowMode.profile("phone",36,"w:name:HDMI",2560,1600,60)==null);
+            expect(!DesktopWindowMode.automatic(dir.toFile(),profile));
+            Files.writeString(verified,"layers\n");
+            expect(DesktopWindowMode.automatic(dir.toFile(),profile));
+            expect(!DesktopWindowMode.automatic(dir.toFile(),null));
+            expect(!DesktopWindowMode.automatic(dir.toFile(),DesktopWindowMode.profile("phone",36,"w:local:42",2560,1600,75)));
+            java.util.Map<String,String> env=new java.util.HashMap<>();
+            expect(DesktopExperiment.request(dir.toFile(),"layers,damage,direct,trace,async"));
+            try {
+                DesktopExperiment.request(dir.toFile(),"compat");
+                throw new AssertionError("Overwrote pending trial");
+            } catch(java.nio.file.FileAlreadyExistsException expected) { }
+            expect(DesktopExperiment.begin(dir.toFile(),env).damage);
+            expect(DesktopExperiment.direct() && DesktopExperiment.trace() && env.get("XDESX_WM_ASYNC").equals("1"));
+            expect(!Files.exists(trial));
+            expect(DesktopExperiment.begin(dir.toFile(),env).mode.isEmpty() && !DesktopExperiment.direct());
+            Files.writeString(trial,"compat,direct");
+            expect(DesktopExperiment.begin(dir.toFile(),env).mode.isEmpty() && Files.exists(trial));
+            Files.writeString(trial,"compat");
+            expect(DesktopExperiment.begin(dir.toFile(),env).mode.equals("compat"));
+            expect(!DesktopExperiment.direct() && !DesktopExperiment.trace());
             expect(!DesktopWindowMode.wantsLayers(dir.toFile()));
+            expect(DesktopExperiment.request(dir.toFile(),"layers"));
+            expect(DesktopExperiment.request(dir.toFile(),"cancel") && !Files.exists(trial));
             Files.writeString(once,"layers");
+            expect(!DesktopExperiment.request(dir.toFile(),"layers"));
+            expect(!DesktopWindowMode.automatic(dir.toFile(),profile));
             expect(DesktopWindowMode.wantsLayers(dir.toFile()));
             expect(DesktopWindowMode.clearLayers(dir.toFile()));
             Files.writeString(always,"layers\n");
@@ -35,7 +64,11 @@ public final class DesktopWindowModeCheck {
             Files.delete(once);
             expect(DesktopWindowMode.clearLayers(dir.toFile()));
             expect(!DesktopWindowMode.wantsLayers(dir.toFile()));
+            expect(!DesktopWindowMode.automatic(dir.toFile(),profile) && Files.exists(block));
         } finally {
+            Files.deleteIfExists(verified);
+            Files.deleteIfExists(trial);
+            Files.deleteIfExists(block);
             Files.deleteIfExists(once);
             Files.deleteIfExists(always);
             Files.delete(run);

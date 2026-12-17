@@ -38,10 +38,10 @@ static void check_wm_trial(void) {
     GtkComboBox *toggle;
     GtkWidget *page=trial_page(FALSE,&toggle);
     g_assert_null(wm_probe_button);
-    g_assert_cmpint(gtk_combo_box_get_active(toggle),==,WM_COMPAT);
+    g_assert_cmpint(gtk_combo_box_get_active(toggle),==,WM_AUTO);
     /* A missing runtime directory must roll back the selection. */
     gtk_combo_box_set_active(toggle,WM_ONCE);
-    g_assert_cmpint(gtk_combo_box_get_active(toggle),==,WM_COMPAT);
+    g_assert_cmpint(gtk_combo_box_get_active(toggle),==,WM_AUTO);
     gtk_widget_destroy(page);
     g_assert_cmpint(mkdir("run",0700),==,0);
     g_assert_cmpint(mkdir("config",0700),==,0);
@@ -70,6 +70,12 @@ static void check_wm_trial(void) {
     g_assert_cmpint(stat(wm_once,&st),==,0);
     g_assert_cmpint(st.st_size,==,0);
     g_assert_cmpint(unlink(wm_once),==,0);
+    gtk_widget_destroy(page);
+    page=trial_page(FALSE,&toggle);
+    g_assert_cmpint(wm_request(),==,WM_COMPAT);
+    gtk_combo_box_set_active(toggle,WM_AUTO);
+    g_assert_cmpint(wm_request(),==,WM_AUTO);
+    g_assert_false(g_file_test(wm_block,G_FILE_TEST_EXISTS));
     gtk_widget_destroy(page);
     g_assert_cmpint(rmdir("config"),==,0);
 

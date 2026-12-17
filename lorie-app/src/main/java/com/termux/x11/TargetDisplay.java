@@ -51,6 +51,15 @@ public final class TargetDisplay {
         return target != null && target.getDisplayId() == id;
     }
 
+    static boolean isWired(Display d) {
+        if (!isReal(d)) return false;
+        try {
+            return (Integer) Display.class.getMethod("getType").invoke(d) == TYPE_EXTERNAL;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return false;
+        }
+    }
+
     /**
      * HDMI or DisplayPort, also wireless and simulated displays. Not the phone, not the car, not virtual, and not a second
      * built-in screen: a cover screen or the other half of a foldable is TYPE_INTERNAL.

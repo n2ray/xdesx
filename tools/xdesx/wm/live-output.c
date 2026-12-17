@@ -4,7 +4,7 @@
  * loop. The IPC worker only sees a frozen snapshot and the associated handles.
  */
 #include "live-output.h"
-#include "live-protocol.h"
+#include "live-wire.h"
 #include <android/hardware_buffer.h>
 #include <dirent.h>
 #include <errno.h>
@@ -27,7 +27,7 @@ typedef struct {
 } Target;
 
 typedef struct {
-    uint32_t id, width, height, slot;
+    uint32_t id, width, height, slot, proxy;
     uint64_t version, bytes;
     Target targets[LIVE_SLOTS];
 } Pool;
@@ -44,7 +44,10 @@ struct LiveOutput {
     LiveFrame frame;
     AHardwareBuffer *handles[LIVE_MAX][LIVE_SLOTS];
     int fence;
-    int socket, request, completion;
+    int socket, extended_socket, request, completion;
+    bool v3, async, trace, direct;
+    uint32_t trace_id;
+    uint64_t start_ns, prep_ns, dri3_ns;
     _Atomic enum LiveState state;
     atomic_int refs;
 };
@@ -69,6 +72,7 @@ static void unref(LiveOutput *out) {
         }
     if (out->fence >= 0) close(out->fence);
     if (out->socket >= 0) close(out->socket);
+    if (out->extended_socket >= 0) close(out->extended_socket);
     if (out->request >= 0) close(out->request);
     if (out->completion >= 0) close(out->completion);
     free(out);
@@ -79,27 +83,47 @@ static bool expect(int fd, uint8_t expected) {
     return recv(fd,&byte,1,0) == 1 && byte == expected;
 }
 
-static bool transmit(LiveOutput *out) {
-    if (out->fence >= 0) {
+static bool transmit(LiveOutput *out, int fd) {
+    const LiveFrame *frame = &out->frame;
+    bool trace = frame->extra.flags & LIVE_TRACE;
+    uint64_t began = trace ? live_now_ns() : 0, sent = began;
+    int fence = out->fence;
+    out->fence = -1;
+    bool ok = false;
+    bool forward = false;
+    if (fence >= 0 && out->v3 && out->async) {
+        enum LiveFence kind = live_fence_type(fence);
+        if (kind == LIVE_FENCE_ERROR) goto done;
+        forward = kind == LIVE_SYNC_FILE;
+    }
+    if (fence >= 0 && !forward) {
         struct pollfd waits[] = {
-            {.fd=out->fence,.events=POLLIN}, {.fd=out->request,.events=POLLIN},
-            {.fd=out->socket,.events=POLLIN}
+            {.fd=fence,.events=POLLIN}, {.fd=out->request,.events=POLLIN},
+            {.fd=fd,.events=POLLIN}
         };
         int n = poll(waits,3,1500);
-        close(out->fence);
-        out->fence = -1;
-        if (n != 1 || waits[0].revents != POLLIN) return false;
+        if (trace) sent = live_now_ns();
+        if (n != 1 || waits[0].revents != POLLIN) goto done;
     }
-    const LiveFrame *frame = &out->frame;
-    int fd = out->socket;
-    if (send(fd,frame,sizeof(*frame),MSG_NOSIGNAL) != sizeof(*frame)) return false;
+    if (!live_write_frame(fd,frame,out->v3,forward ? fence : -1)) goto done;
     for (unsigned i=0; i<frame->count; ++i) {
         if (!(frame->items[i].flags & LIVE_NEW)) continue;
         for (int slot=0; slot<LIVE_SLOTS; ++slot)
             if (!expect(fd,LIVE_READY) ||
-                AHardwareBuffer_sendHandleToUnixSocket(out->handles[i][slot],fd)) return false;
+                AHardwareBuffer_sendHandleToUnixSocket(out->handles[i][slot],fd)) goto done;
     }
-    return expect(fd,LIVE_DONE);
+    ok = expect(fd,LIVE_DONE);
+done:
+    if (fence >= 0) close(fence);
+    if (trace) {
+        unsigned copies = 0;
+        for (unsigned i=0; i<frame->count; ++i) copies += !!(frame->items[i].flags & LIVE_CONTENT);
+        fprintf(stderr,"xdesx-wm trace: seq=%u start_ns=%"PRIu64" copies=%u prep_ns=%"PRIu64
+                " dri3_ns=%"PRIu64" wait_ns=%"PRIu64" ipc_ns=%"PRIu64" async=%d ok=%d v3=%d lease=%u\n",
+                frame->extra.seq,out->start_ns,copies,out->prep_ns,out->dri3_ns,
+                sent-began,live_now_ns()-sent,forward,ok,out->v3,out->trace_id);
+    }
+    return ok;
 }
 
 static void *present(void *arg) {
@@ -108,12 +132,19 @@ static void *present(void *arg) {
     sigemptyset(&mask);
     sigaddset(&mask,SIGPIPE);
     pthread_sigmask(SIG_BLOCK,&mask,NULL);
+    /* Keep both socket numbers stable until unref: a concurrent close can
+     * cancel either negotiation without shutting down an unrelated fd. */
+    out->v3 = out->extended_socket >= 0 && ahb_connect(out->extended_socket,LIVE_REQUEST_V3,LIVE_READY);
+    int fd = out->v3 ? out->extended_socket : out->socket;
+    if (!out->v3 && (atomic_load(&out->state) != LIVE_CONNECTING ||
+                     !ahb_connect(fd,LIVE_REQUEST,LIVE_READY))) goto end;
+    fprintf(stderr,"xdesx-wm live: protocol=%d async=%d trace=%d direct=%d\n",
+            out->v3?3:2,out->v3 && out->async,out->trace,out->v3 && out->direct);
     struct pollfd waits[] = {
-        {.fd=out->request,.events=POLLIN}, {.fd=out->socket,.events=POLLIN}
+        {.fd=out->request,.events=POLLIN}, {.fd=fd,.events=POLLIN}
     };
     enum LiveState from = LIVE_CONNECTING;
     enum LiveState next = LIVE_READY_TO_SEND;
-    if (!ahb_connect(out->socket,LIVE_REQUEST,LIVE_READY)) goto end;
     while (atomic_compare_exchange_strong(&out->state,&from,next)) {
         signal_fd(out->completion);
         /* No heartbeat: an idle scene sleeps until new content or peer EOF. */
@@ -121,16 +152,21 @@ static void *present(void *arg) {
         do n = poll(waits,2,-1); while (n < 0 && errno == EINTR);
         if (n != 1 || waits[0].revents != POLLIN) break;
         drain_fd(out->request);
-        if (atomic_load(&out->state) != LIVE_PENDING || !transmit(out)) break;
+        if (atomic_load(&out->state) != LIVE_PENDING || !transmit(out,fd)) break;
         from = LIVE_PENDING;
         next = LIVE_PRESENTED;
     }
 end:
-    shutdown(out->socket,SHUT_RDWR);
+    shutdown(fd,SHUT_RDWR);
     atomic_store(&out->state,LIVE_FAILED);
     signal_fd(out->completion);
     unref(out);
     return NULL;
+}
+
+static bool enabled(const char *name) {
+    const char *value = getenv(name);
+    return value && !strcmp(value,"1");
 }
 
 LiveOutput *live_open(Display *d) {
@@ -142,6 +178,15 @@ LiveOutput *live_open(Display *d) {
     out->request = eventfd(0,EFD_CLOEXEC | EFD_NONBLOCK);
     out->completion = eventfd(0,EFD_CLOEXEC | EFD_NONBLOCK);
     out->socket = socket(AF_UNIX,SOCK_STREAM | SOCK_CLOEXEC,0);
+    out->async = enabled("XDESX_WM_ASYNC");
+    out->trace = enabled("XDESX_WM_TRACE");
+    if (out->trace) {
+        uint64_t stamp = live_now_ns();
+        out->trace_id = (uint32_t)(stamp ^ (stamp >> 32) ^ (uint64_t)getpid()) | 1u;
+    }
+    out->direct = enabled("XDESX_WM_DIRECT");
+    out->extended_socket = out->async || out->trace || out->direct
+                         ? socket(AF_UNIX,SOCK_STREAM | SOCK_CLOEXEC,0) : -1;
     atomic_init(&out->state,LIVE_CONNECTING);
     atomic_init(&out->refs,2);
     if (out->format && out->request >= 0 && out->completion >= 0 && out->socket >= 0) {
@@ -189,6 +234,7 @@ void live_close(LiveOutput *out) {
     if (!out) return;
     bool pending = atomic_exchange(&out->state,LIVE_FAILED) == LIVE_PENDING;
     shutdown(out->socket,SHUT_RDWR);
+    if (out->extended_socket >= 0) shutdown(out->extended_socket,SHUT_RDWR);
     signal_fd(out->request);
     for (int i=0; i<LIVE_MAX; ++i) drop_pictures(out->d,&out->pools[i]);
     fprintf(stderr,"xdesx-wm live: submitted=%"PRIu64" copies=%"PRIu64
@@ -255,6 +301,14 @@ bool live_send(LiveOutput *out, int width, int height, const LiveSource *sources
         count < 0 || count > LIVE_MAX || (count && !sources)) return false;
 
     LiveFrame next = {.width=width,.height=height};
+    bool trace = out->trace && out->frames < LIVE_TRACE_LIMIT;
+    if (trace) out->start_ns = live_now_ns();
+    next.extra.seq = (uint32_t)(out->frames % UINT32_MAX) + 1;
+    if (trace) {
+        next.extra.flags |= LIVE_TRACE;
+        next.extra.trace_id = out->trace_id;
+    }
+    if (out->v3 && out->direct) next.extra.flags |= LIVE_DIRECT;
     const LiveSource *visible[LIVE_MAX];
     uint64_t required = 0;
     for (int i=0; i<count; ++i) {
@@ -267,6 +321,7 @@ bool live_send(LiveOutput *out, int width, int height, const LiveSource *sources
         required += (uint64_t)s->width * s->height * 4 * LIVE_SLOTS;
         if (required > LIVE_BYTES) return false;
         visible[next.count] = s;
+        if (next.extra.flags & LIVE_DIRECT) next.extra.xid[next.count] = s->xid;
         next.items[next.count++] = (LiveItem){
             .id=s->id,.x=s->x,.y=s->y,.width=s->width,.height=s->height
         };
@@ -294,14 +349,23 @@ bool live_send(LiveOutput *out, int width, int height, const LiveSource *sources
             for (int k=0; k<LIVE_SLOTS; ++k) out->handles[i][k] = p->targets[k].buffer;
         } else if (p->width != item->width || p->height != item->height) {
             return false; /* resize must have a fresh generation */
-        } else if (p->version != s->version) {
+        } else if (p->version != s->version || p->proxy != next.extra.xid[i]) {
+            /* Even without damage, changing the owner of the content must
+             * replace the previous direct buffer, never just reposition it. */
             p->slot ^= 1;
             item->flags = LIVE_CONTENT;
         }
         item->slot = p->slot;
         if (item->flags & LIVE_CONTENT) {
             Target *t = &p->targets[p->slot];
-            live_copy_picture(out->d,t->picture,s);
+            bool sample=trace && out->copies%16==0;
+            bool fresh=(item->flags & LIVE_NEW) || p->proxy != next.extra.xid[i];
+            LiveCopy copy=live_copy_slot(out->d,t->picture,s,p->slot,fresh,sample);
+            p->proxy=next.extra.xid[i];
+            if (trace) fprintf(stderr,"xdesx-wm damage: seq=%u id=%u version=%"PRIu64
+                " slot=%u clipped=%d sampled=%d pixels=%"PRId64" full=%d lease=%u\n",
+                next.extra.seq,s->id,s->version,p->slot,copy.clipped,copy.clipped && sample,
+                copy.pixels,s->width*s->height,out->trace_id);
             p->version = s->version;
             last_copy = t->pixmap;
             ++out->copies;
@@ -310,7 +374,12 @@ bool live_send(LiveOutput *out, int width, int height, const LiveSource *sources
     if (!changed && !last_copy) return true;
     /* tod-glamor exports an EGL fence on the same ordered context used by
      * every XRender copy above. One fence covers the entire burst. */
+    uint64_t before = trace ? live_now_ns() : 0;
     if (last_copy && (out->fence = ahb_copy_fence(out->d,last_copy)) < 0) return false;
+    if (trace) {
+        out->prep_ns = before - out->start_ns;
+        out->dri3_ns = last_copy ? live_now_ns() - before : 0;
+    }
     out->frame = next;
     if (!atomic_compare_exchange_strong(&out->state,&state,LIVE_PENDING)) return false;
     ++out->frames;

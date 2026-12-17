@@ -10,12 +10,20 @@
 #include <time.h>
 #include <unistd.h>
 
+typedef struct {
+    uint64_t callback_ns;
+    int64_t latch_ns;
+    int present_fd;
+} ReceiptTiming;
+
 /* The callback may outlive both the worker and its Surface. Never store a JNI
  * reference, layer pointer or socket here. Only the worker may wait on fences. */
 typedef struct {
     pthread_mutex_t lock;
     pthread_cond_t ready;
     bool done, abandoned, valid;
+    bool trace;
+    ReceiptTiming timing;
     size_t count;
     int fences[];
 } Receipt;
@@ -31,6 +39,7 @@ static Receipt *new_receipt_for(size_t count) {
         return NULL;
     }
     r->count = count;
+    r->timing.present_fd = -1;
     for (size_t i = 0; i < count; ++i) r->fences[i] = -1;
     return r;
 }
@@ -40,6 +49,7 @@ static inline Receipt *new_receipt(void) {
 }
 
 static void free_receipt(Receipt *r) {
+    if (r->timing.present_fd >= 0) close(r->timing.present_fd);
     for (size_t i = 0; i < r->count; ++i)
         if (r->fences[i] >= 0) close(r->fences[i]);
     pthread_cond_destroy(&r->ready);
@@ -58,7 +68,8 @@ static void handoff(Receipt *r, bool valid) {
     if (abandoned) free_receipt(r);
 }
 
-static bool await_release_counted(Receipt *r, int timeout_ms, size_t *peak_fences) {
+static bool await_release_counted(Receipt *r, int timeout_ms, size_t *peak_fences,
+                                  ReceiptTiming *timing) {
     struct timespec deadline;
 #ifdef __ANDROID__
     const clockid_t clock = CLOCK_MONOTONIC;
@@ -101,11 +112,15 @@ static bool await_release_counted(Receipt *r, int timeout_ms, size_t *peak_fence
         ok = left > 0 && poll(&fence, 1, left > timeout_ms ? timeout_ms : (int)left) == 1 &&
              fence.revents == POLLIN;
     }
+    if (timing) {
+        *timing = r->timing;
+        r->timing.present_fd = -1;
+    }
     free_receipt(r);
     return ok;
 }
 
 static inline bool await_release(Receipt *r, int timeout_ms) {
-    return await_release_counted(r, timeout_ms, NULL);
+    return await_release_counted(r, timeout_ms, NULL, NULL);
 }
 #endif

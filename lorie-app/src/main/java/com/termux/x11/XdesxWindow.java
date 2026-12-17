@@ -50,6 +50,15 @@ final class XdesxWindow {
     private final Runnable finished, requestFullscreen;
     private final HandlerThread frames = new HandlerThread("xdesx-frames");
     private volatile ParcelFileDescriptor control;
+    private volatile int proxyCookie;
+    private DirectWindow direct;
+    private final long traceStart=DesktopExperiment.trace() ? SystemClock.elapsedRealtimeNanos() : 0;
+    private int staleSizes;
+    private boolean firstSizedImage;
+    private void stage(String event) {
+        if (traceStart!=0) Log.i("Xdesx","window trace display="+display+" kind="+(mac()?"mac":"app")+
+                " event="+event+" elapsed_us="+((SystemClock.elapsedRealtimeNanos()-traceStart)/1000));
+    }
     private volatile boolean stopped;
     private volatile ImageReader reader;
     private volatile int display = -1;
@@ -187,6 +196,9 @@ final class XdesxWindow {
     }
     void start() {
         frames.start();
+        if (DesktopExperiment.direct() && Build.VERSION.SDK_INT>=36)
+            direct=new DirectWindow(new Handler(frames.getLooper()),this::replay);
+        stage("start");
         if(mac())XdesxMacActivity.cursorWindows.put(key,this);
         new Thread(this::run,"xdesx-window").start();
     }
@@ -206,9 +218,10 @@ final class XdesxWindow {
         try (ParcelFileDescriptor fd=server.xdesxSocket(key);
              DataInputStream in=new DataInputStream(new ParcelFileDescriptor.AutoCloseInputStream(fd))) {
             control=fd;
-            sendAspect(0,0); // No aspect hint for Android app windows.
+            sendAspect(0,direct==null ? 0 : -14); // Optional cookie request, no aspect hint.
             while (!stopped) {
                 int op=in.readInt(), x=in.readInt(), y=in.readInt();
+                if (op==14) { proxyCookie=x; continue; }
                 if (op==8 && !mac()) setMinimized(x!=0);
                 if (op==7 || (op==10 && !nativeFullscreen)) requestFullscreen.run();
                 if (op==1) resize(x,y);
@@ -253,8 +266,8 @@ final class XdesxWindow {
             frames.quitSafely();
             try { frames.join(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
             if (stream!=null) try { stream.close(); } catch (IOException ignored) {}
-            for (ImageReader old:retired) old.close();
-            if (reader!=null) reader.close();
+            for (ImageReader old:retired) closeReader(old);
+            if (reader!=null) closeReader(reader);
             finished.run();
         }
     }
@@ -289,6 +302,11 @@ final class XdesxWindow {
     }
     private static final long FIRST_FRAME_TIMEOUT_MS=1500;
 
+    private void closeReader(ImageReader source) {
+        if (direct!=null) direct.closeWhenReleased(source);
+        else source.close();
+    }
+
     private ImageReader openReader(int w,int h,Handler handler) {
         ImageReader next=ImageReader.newInstance(w,h,PixelFormat.RGBA_8888,5,HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE);
         next.setOnImageAvailableListener(this::frame,handler);
@@ -311,6 +329,7 @@ final class XdesxWindow {
             if (display<0) {
                 Log.i("Xdesx",(hdmiFirst?"reserved return window ":"first mapped content ")+component+" "+w+"x"+h);
                 display=injector.createVirtualDisplay(AppDisplay.WINDOW_PREFIX+component,w,h,dpi,next.getSurface(),0); // the default rate: at a requested one HyperOS delivered ~12 fps of 60
+                stage("display-ready");
                 if (mac()) {
                     android.app.ActivityOptions options=android.app.ActivityOptions.makeBasic();
                     options.setLaunchDisplayId(display);
@@ -327,6 +346,7 @@ final class XdesxWindow {
                     if (failure!=null) throw new IOException(failure);
                     started();
                 }
+                stage(hdmiFirst ? "reserved" : "launch-requested");
                 if (!hdmiFirst || mac()) watchTask();
             } else {
                 injector.resizeVirtualDisplay(display,w,h,dpi,minimized?null:next.getSurface());
@@ -347,7 +367,7 @@ final class XdesxWindow {
                 // streamReader alone only identifies the import table. A failed
                 // send can switch that table without leaving a frame to ack.
                 if (old==shownReader || (sent!=null && old==streamReader)) retired.add(old);
-                else old.close();
+                else closeReader(old);
             });
         }
         handler.post(() -> frame(next));
@@ -373,6 +393,7 @@ final class XdesxWindow {
     private synchronized ImageReader rebindEmptyReader(ImageReader expected,Handler handler) {
         if (stopped || reader!=expected || firstFrameSent || sent!=null || hiddenImage!=null ||
                 refreshPaused || nativeFullscreen || minimized || display<0) return null;
+        stage("no-first-frame");
         ImageReader fresh=null;
         try {
             fresh=openReader(expected.getWidth(),expected.getHeight(),handler);
@@ -464,6 +485,7 @@ final class XdesxWindow {
     private final java.util.Set<ImageReader> retired=new java.util.HashSet<>();
     private final java.util.Set<Long> imported=new java.util.HashSet<>();
     private Image shown, sent;
+    private boolean sentMatches, shownMatches;
     private static native int sendBuffer(HardwareBuffer buffer,int fd);
     private static native long bufferId(HardwareBuffer buffer);
 
@@ -505,15 +527,41 @@ final class XdesxWindow {
             if (!stopped) { Log.e("Xdesx","frame ack "+component,e); stop(); }
             return 0;
         }
-        if (shown==null) Log.i("Xdesx","first X frame acknowledged on display "+display);
+        if (shown==null) {
+            stage("first-x-ack");
+            Log.i("Xdesx","first X frame acknowledged on display "+display);
+        }
         if (shown!=null) shown.close();
-        if (shownReader!=streamReader && retired.remove(shownReader)) shownReader.close();
+        if (shownReader!=streamReader && retired.remove(shownReader)) closeReader(shownReader);
         shownReader=streamReader;
         shown=sent;
+        shownMatches=sentMatches;
         sent=null;
         ImageReader current=reader;
         if (current!=null) frame(current);
         return MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT;
+    }
+
+    // No new virtual display frame is guaranteed after losing a live layer.
+    // Transfer the last released image back to the existing X stream once.
+    private boolean replay(ImageReader src,Image image) {
+        if (stopped || src!=reader || nativeFullscreen || minimized || sent!=null || hiddenImage!=null)
+            return false;
+        if (refreshPaused) {
+            hiddenImage=image;
+            hiddenReader=src;
+            return true;
+        }
+        try (HardwareBuffer buffer=image.getHardwareBuffer()) {
+            send(src,buffer);
+            sentMatches=true;
+            sent=image;
+            stage("proxy-resumed");
+            return true;
+        } catch (Exception e) {
+            Log.w("Xdesx","Could not restore proxy image",e);
+            return false;
+        }
     }
 
     private boolean firstFrameSent;
@@ -540,12 +588,26 @@ final class XdesxWindow {
             try {
                 if (nativeFullscreen || minimized) { image.close(); return; }
                 try (HardwareBuffer buffer=image.getHardwareBuffer(); SyncFence fence=image.getFence()) {
+                    boolean matches=buffer.getWidth()==src.getWidth() && buffer.getHeight()==src.getHeight();
+                    if (traceStart!=0 && !matches && ++staleSizes<=3) stage("stale-size");
+                    if (traceStart!=0 && !firstSizedImage && matches) {
+                        firstSizedImage=true;
+                        stage("first-sized-image");
+                    }
                     boolean ready=!fence.isValid() || fence.await(Duration.ofSeconds(1));
                     // A fence from a retired reader must not close a replacement
                     // window or repaint the proxy after a fullscreen switch.
                     if (stopped || src!=reader || nativeFullscreen || minimized) { image.close(); return; }
                     if (!ready) { image.close(); stop(); return; }
+                    if (direct!=null) {
+                        // Each reader starts with a real X frame to seed the
+                        // resize background and guarantee a working fallback.
+                        if (matches && shownReader==src && shownMatches && direct.submit(proxyCookie,src,image,buffer)) return;
+                        direct.supersede();
+                    }
                     send(src,buffer);
+                    if (!firstFrameSent) stage("first-x-send");
+                    sentMatches=matches;
                     sent=image; // closed after the next frame's ack
                     sentFrames++;
                     long now=android.os.SystemClock.uptimeMillis();

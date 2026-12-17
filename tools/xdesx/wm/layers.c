@@ -17,6 +17,7 @@
 #include "live-output.h"
 #include "live-protocol.h"
 #include <poll.h>
+#include <string.h>
 #include <time.h>
 #endif
 
@@ -34,6 +35,10 @@ typedef struct Layer {
     XserverRegion shape, edge, cutout, arcs;
     CornerPaint corners;
     XRenderColor outline;
+#ifdef LIVE_OUTPUT
+    LiveDamage history;
+    uint32_t proxy;
+#endif
 } Layer;
 
 struct Layers {
@@ -48,9 +53,9 @@ struct Layers {
     uint32_t serial;
     bool pending, reorder, independent, backdrop;
 #ifdef LIVE_OUTPUT
-    Atom status;
+    Atom status, proxy_key;
     LiveOutput *live;
-    bool changed, requested, layout_changed;
+    bool changed, requested, layout_changed, partial;
     uint64_t blocked_bytes;
     unsigned retries;
     int64_t retry_at;
@@ -155,6 +160,9 @@ static void frame_regions(Layers *s, Layer *p, int r, int stroke, bool top) {
  * still use its Picture until its composite request has run. The Damage ID is
  * specific to this pixmap lifetime, so a late event cannot dirty a new map. */
 static void release_shape(Display *d, Layer *p) {
+#ifdef LIVE_OUTPUT
+    live_reset_damage(d,&p->history);
+#endif
     if (p->shape) XFixesDestroyRegion(d,p->shape);
     if (p->edge) XFixesDestroyRegion(d,p->edge);
     if (p->cutout) XFixesDestroyRegion(d,p->cutout);
@@ -223,6 +231,26 @@ static void read_shape(Layers *s, Layer *p) {
     if (data) XFree(data);
 }
 
+#ifdef LIVE_OUTPUT
+/* The proxy sets its random key before mapping. A reused XID alone must
+ * never redirect a new window to the previous application's reader. */
+static uint32_t direct_token(Layers *s, Window w) {
+    Atom type;
+    int bits;
+    unsigned long count,left;
+    unsigned char *data=NULL;
+    uint32_t token=0;
+    if (XGetWindowProperty(s->d,w,s->proxy_key,0,8,False,XA_STRING,
+            &type,&bits,&count,&left,&data)==Success && type==XA_STRING && bits==8 &&
+            count==32 && !left && data && strspn((char *)data,"0123456789abcdef")==32) {
+        data[8]='\0';
+        token=(uint32_t)w ^ (uint32_t)strtoul((char *)data,NULL,16);
+    }
+    if (data) XFree(data);
+    return token;
+}
+#endif
+
 static void track(Layers *s, Window w) {
     if (w == s->overlay || w == s->root) return;
     retire(s,w);
@@ -247,6 +275,9 @@ static void track(Layers *s, Window w) {
     if (!p->generation) p->generation = ++s->serial;
     p->version = 1;
     p->opaque = format->type == PictTypeDirect && !format->direct.alphaMask;
+#ifdef LIVE_OUTPUT
+    if (s->proxy_key && p->opaque && !a.border_width) p->proxy=direct_token(s,w);
+#endif
     p->x = a.x;
     p->y = a.y;
     p->width = width;
@@ -389,7 +420,10 @@ static void fallback(Layers *s, bool failed) {
         invalidate(s,0,0,s->width,s->height);
         paint_root(s);
     }
-    if (s->live) live_close(s->live);
+    if (s->live) {
+        live_close(s->live);
+        for (Layer *p=s->bottom; p; p=p->next) live_reset_damage(s->d,&p->history);
+    }
     s->live = NULL;
     s->retry_at = 0;
     s->retries = 0;
@@ -433,11 +467,16 @@ static int stack_sources(const Layers *s, LiveSource *items, uint64_t *bytes) {
     int n = 0;
     *bytes = 0;
     for (Layer *p=s->bottom; p; p=p->next) {
-        if (!visible(s,p)) continue;
+        if (!visible(s,p)) {
+            if (items) live_reset_damage(s->d,&p->history);
+            continue;
+        }
         *bytes += (uint64_t)p->width * p->height * 4 * LIVE_SLOTS;
         if (n==LIVE_MAX || *bytes>LIVE_BYTES || p->width>LIVE_LIMIT || p->height>LIVE_LIMIT)
             return -1; /* never place the overflow underneath */
         if (items) items[n] = (LiveSource){.id=p->generation,.version=p->version,
+            .xid=!p->cutout && !p->edge ? p->proxy : 0,
+            .damage=s->partial ? &p->history : NULL,
             .picture=p->picture,.cutout=p->cutout,.edge=p->edge,.outline=p->outline,.corners=p->corners,
             .x=p->x,.y=p->y,.width=p->width,.height=p->height};
         ++n;
@@ -606,14 +645,20 @@ Layers *layers_event(Layers *s, XEvent *e) {
         for (Layer *p=s->bottom; p; p=p->next) {
             if (p->damage != change->damage || p->pixmap != change->drawable) continue;
             ++p->version;
-            if (s->independent) {
-                XDamageSubtract(s->d,p->damage,None,None);
-                s->pending = true;
-                break;
+            bool collect=false;
+#ifdef LIVE_OUTPUT
+            /* The first stack may have been submitted before its ACK.
+             * Preserve those changes for both the overlay and live slots. */
+            collect=s->partial && s->live && (p->history.stale[0] || p->history.stale[1]);
+#endif
+            XDamageSubtract(s->d,p->damage,None,collect || !s->independent ? s->scratch : None);
+#ifdef LIVE_OUTPUT
+            if (collect) live_accumulate_damage(s->d,&p->history,s->scratch);
+#endif
+            if (!s->independent) {
+                XFixesTranslateRegion(s->d,s->scratch,p->x,p->y);
+                XFixesUnionRegion(s->d,s->dirty,s->dirty,s->scratch);
             }
-            XDamageSubtract(s->d,p->damage,None,s->scratch);
-            XFixesTranslateRegion(s->d,s->scratch,p->x,p->y);
-            XFixesUnionRegion(s->d,s->dirty,s->dirty,s->scratch);
             s->pending = true;
             break;
         }
@@ -720,6 +765,12 @@ Layers *layers_start(Display *display, Window owner) {
     s->shape_event = shape;
     s->selection = selection;
     s->frame_style = XInternAtom(display,"_XDESX_FRAME_STYLE",False);
+#ifdef LIVE_OUTPUT
+    const char *damage_mode=getenv("XDESX_WM_DAMAGE");
+    const char *direct_mode=getenv("XDESX_WM_DIRECT");
+    s->partial=damage_mode && !strcmp(damage_mode,"1");
+    if (direct_mode && !strcmp(direct_mode,"1")) s->proxy_key=XInternAtom(display,"_XDESX_KEY",False);
+#endif
     s->wallpaper = XInternAtom(display,"_XROOTPMAP_ID",False);
     s->format = XRenderFindVisualFormat(display,DefaultVisual(display,screen));
     if (!s->format) { free(s); return NULL; }

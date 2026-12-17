@@ -746,6 +746,8 @@ int main(int argc,char **argv) {
     construct(dock);
     g_signal_connect(dock,"destroy",G_CALLBACK(gtk_main_quit),NULL);
     gtk_widget_show(dock);
+    if(g_strcmp0(g_getenv("XDESX_WM_TRACE"),"1")==0)
+        g_printerr("desktop trace: panel_loop_ms=%" G_GINT64_FORMAT "\n",g_get_monotonic_time()/1000);
     gtk_main();
     xfconf_shutdown();
     return 0;

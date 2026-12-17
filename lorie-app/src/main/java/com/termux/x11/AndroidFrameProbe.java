@@ -20,7 +20,20 @@ public final class AndroidFrameProbe extends ContentProvider {
     @Override public boolean onCreate() { return true; }
 
     @Override public Bundle call(String method, String arg, Bundle extras) {
-        if (Binder.getCallingUid() != 2000 || !"frame".equals(method))
+        if (Binder.getCallingUid() != 2000) throw new SecurityException("shell only");
+        // This provider already requires DUMP. Only the test build accepts
+        // fixed one-start profiles. It cannot stop or alter a live session.
+        if ("wm-beta8".equals(method) && "1.1.0-beta.8".equals(BuildConfig.VERSION_NAME)) {
+            Bundle result=new Bundle();
+            try {
+                result.putBoolean("accepted",DesktopExperiment.request(
+                        new java.io.File(getContext().getFilesDir(),"xd"),arg));
+            } catch (IOException | IllegalArgumentException invalid) {
+                result.putBoolean("accepted",false);
+            }
+            return result;
+        }
+        if (!"frame".equals(method))
             throw new SecurityException("shell frame probe only");
         System.loadLibrary("xdesx_android_frame");
         try (HardwareBuffer buffer = extras.getParcelable("buffer");

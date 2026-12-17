@@ -108,6 +108,8 @@ static const char *T(const char *source) {
         {"窗口管理器","Window manager","視窗管理器"},
         {"兼容桌面 · xfwm4","Compatible desktop · xfwm4","相容桌面 · xfwm4"},
         {"新桌面 · 仅下次启动","New desktop · next start only","新桌面 · 僅下次啟動"},
+        {"自动 · 按外屏选择","Automatic · by display","自動 · 按外接螢幕選擇"},
+        {"仅在已验证的有线外屏上自动启用新桌面。切屏时保留当前窗口。","Use the new desktop automatically on verified wired displays only. Switching displays keeps current windows open.","僅在已驗證的有線外接螢幕上自動啟用新桌面。切換螢幕時保留目前的視窗。"},
         {"新桌面 · 每次启动","New desktop · every start","新桌面 · 每次啟動"},
         {"下次仅试用一次，之后恢复兼容桌面。请先保存工作再退出桌面。","Try once on the next start, then return to the compatible desktop. Save your work before exiting.","下次僅試用一次，之後恢復相容桌面。請先儲存工作再結束桌面。"},
         {"下次起使用新桌面。若显示异常，请在手机的更多菜单选择桌面显示恢复。","Use the new desktop from the next start. For display problems, choose Desktop recovery in the More menu on your phone.","下次起使用新桌面。若顯示異常，請在手機的更多選單選擇桌面顯示復原。"},

@@ -11,7 +11,7 @@ import time
 
 
 def desktop_child(name):
-    trial = os.environ["TRIAL"].replace("persistent-", "layers-")
+    trial = os.environ["TRIAL"].replace("persistent-", "layers-").replace("auto-", "layers-").replace("lab-", "layers-")
     if name == "xdesx-panel":
         assert bool(os.environ.get("XDESX_WM_START_FAILED")) == (trial in ("exit","malformed","hang","layers-exit","layers-hang"))
     expected_mode = {"ready":"wm", "layers-ready":"layers"}.get(trial) if name == "xdesx-panel" else None
@@ -47,20 +47,24 @@ def check(root, trial):
     if trial.startswith("persistent-"):
         preference.parent.mkdir()
         preference.write_text("layers\n")
-    elif trial:
+    elif trial and not trial.startswith(("auto-","lab-")):
         request.write_text("layers\n" if trial.startswith("layers-") else "")
     # Even a stale inherited mode must not expose the test on the fallback desktop.
     env = dict(os.environ, XDG_RUNTIME_DIR=str(run), TMPDIR=str(root), TRIAL=trial, XDESX_WM_MODE="layers")
+    (root/"config").mkdir(exist_ok=True)
+    env.update(XDESX_WM_AUTO="1" if trial.startswith("auto-") else "0",
+               XDESX_WM_TRIAL="layers" if trial.startswith("lab-") else "")
     shell = ["/bin/sh", "session.sh"]
     with subprocess.Popen(shell, cwd=root, env=env, stdin=subprocess.PIPE) as session:
         try:
-            wm = "xdesx-wm" if trial in ("ready", "layers-ready", "persistent-ready") else "xfwm4"
+            wm = "xdesx-wm" if trial in ("ready", "layers-ready", "persistent-ready","auto-ready","lab-ready") else "xfwm4"
             deadline = time.monotonic() + 6
             while not ((root / wm).exists() and (root / "xdesx-panel").exists()):
                 assert session.poll() is None and time.monotonic() < deadline, trial
                 time.sleep(.02)
             assert (root / "xdesx-wm").exists() == bool(trial)
             assert (root / "xfwm4").exists() == (wm == "xfwm4")
+            assert (root/"config/xdesx-wm-compat").exists()==(trial in ("persistent-exit","persistent-hang","auto-exit"))
             assert preference.exists() == (trial == "persistent-ready")
             assert not request.exists() and not list(root.glob("xdesx-wm.*"))
             # A second launch cannot consume a request meant for the next desktop.
@@ -83,7 +87,7 @@ def check(root, trial):
 def main():
     source = Path(__file__).resolve().parents[2] / "lorie-app/src/main/assets/xdesx/session.sh"
     for trial in ("", "ready", "exit", "malformed", "hang", "layers-ready", "layers-exit",
-                  "persistent-ready", "persistent-exit", "persistent-hang"):
+                  "persistent-ready", "persistent-exit", "persistent-hang", "auto-ready", "auto-exit", "lab-ready","lab-exit"):
         with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as bus:
             root = Path(tmp)
             (root / "run").mkdir()

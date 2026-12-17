@@ -7,11 +7,41 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "corner-paint.h"
+#include "live-protocol.h"
+
+/* Every slot keeps the union of damage since its last copy. A missing
+ * region means that slot has no usable history and needs a full copy.
+ * The regions live on the X server, in unscaled pixmap coordinates. */
+typedef struct {
+    XserverRegion stale[LIVE_SLOTS];
+    unsigned updates[LIVE_SLOTS];
+} LiveDamage;
+
+static inline void live_reset_damage(Display *d, LiveDamage *damage) {
+    for (int i=0; i<LIVE_SLOTS; ++i) {
+        if (damage->stale[i]) XFixesDestroyRegion(d,damage->stale[i]);
+    }
+    *damage=(LiveDamage){0};
+}
+
+static inline void live_accumulate_damage(Display *d, LiveDamage *damage, XserverRegion area) {
+    for (int i=0; i<LIVE_SLOTS; ++i) {
+        XserverRegion stale=damage->stale[i];
+        if (!stale) continue;
+        /* Bound work if the consumer stalls while the window animates. */
+        if (++damage->updates[i] > 16) {
+            XFixesDestroyRegion(d,stale);
+            damage->stale[i]=None;
+        } else XFixesUnionRegion(d,stale,stale,area);
+    }
+}
 
 typedef struct LiveOutput LiveOutput;
 typedef struct {
     uint32_t id;      /* Unique to this pixmap lifetime, including resize/remap. */
+    uint32_t xid;     /* Generation-tagged direct proxy token, or 0. */
     uint64_t version; /* Content or shape change, independent of geometry. */
+    LiveDamage *damage; /* WM thread only. Never retained by the IPC worker. */
     Picture picture;
     XserverRegion cutout, edge;
     XRenderColor outline;
@@ -22,8 +52,10 @@ typedef struct {
 /* Shared with the Xvfb pixel tests. Paint into the existing ARGB slot.
  * Clear just the holes after copying, avoiding a full transparent pass for
  * every decorated window and keeping the client pixmap untouched. */
-static inline void live_copy_picture(Display *d, Picture target, const LiveSource *src) {
+static inline void live_copy_picture(Display *d, Picture target, const LiveSource *src, XserverRegion clip) {
+    if (clip) XFixesSetPictureClipRegion(d,target,0,0,clip);
     XRenderComposite(d,PictOpSrc,src->picture,None,target,0,0,0,0,0,0,src->width,src->height);
+    if (clip) XFixesSetPictureClipRegion(d,target,0,0,None);
     if (src->edge) {
         XFixesSetPictureClipRegion(d,target,0,0,src->edge);
         XRenderFillRectangle(d,PictOpSrc,target,&src->outline,0,0,src->width,src->height);
@@ -37,6 +69,37 @@ static inline void live_copy_picture(Display *d, Picture target, const LiveSourc
         XRenderFillRectangle(d,PictOpClear,target,&clear,0,0,src->width,src->height);
         XFixesSetPictureClipRegion(d,target,0,0,None);
     }
+}
+
+typedef struct {
+    int64_t pixels; /* Requested content area, -1 for an unsampled clip. */
+    bool clipped;
+} LiveCopy;
+
+static inline LiveCopy live_copy_slot(Display *d, Picture target, const LiveSource *src,
+                                      unsigned slot, bool fresh, bool sample) {
+    LiveDamage *damage=src->damage;
+    if (damage && fresh) live_reset_damage(d,damage);
+    XserverRegion clip=damage && damage->updates[slot] ? damage->stale[slot] : None;
+    LiveCopy copy={.pixels=clip ? -1 : (int64_t)src->width*src->height,.clipped=clip!=None};
+    /* Fetching rectangles is a round trip. Only diagnostic samples need it. */
+    if (clip && sample) {
+        int n=0;
+        XRectangle *rects=XFixesFetchRegion(d,clip,&n);
+        if (rects) {
+            copy.pixels=0;
+            for (int i=0; i<n; ++i)
+                copy.pixels+=(int64_t)rects[i].width*rects[i].height;
+            XFree(rects);
+        }
+    }
+    live_copy_picture(d,target,src,clip);
+    if (damage) {
+        if (damage->stale[slot]) XFixesSetRegion(d,damage->stale[slot],NULL,0);
+        else damage->stale[slot]=XFixesCreateRegion(d,NULL,0);
+        damage->updates[slot]=0;
+    }
+    return copy;
 }
 
 enum LiveState { LIVE_FAILED, LIVE_CONNECTING, LIVE_READY_TO_SEND, LIVE_PENDING, LIVE_PRESENTED };

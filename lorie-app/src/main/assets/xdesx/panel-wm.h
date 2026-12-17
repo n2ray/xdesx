@@ -1,11 +1,13 @@
 #include <errno.h>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 /* Only the known layers markers may be changed by this preference. */
 static const char wm_once[]="run/xdesx-wm-once";
 static const char wm_always[]="config/xdesx-wm";
-enum { WM_COMPAT, WM_ONCE, WM_ALWAYS };
+static const char wm_block[]="config/xdesx-wm-compat";
+enum { WM_COMPAT, WM_ONCE, WM_ALWAYS, WM_AUTO };
 
 static int wm_marker(const char *path) {
     char data[8];
@@ -19,29 +21,46 @@ static int wm_marker(const char *path) {
 static int wm_request(void) {
     int once=wm_marker(wm_once),always=wm_marker(wm_always);
     if(once<0 || always<0 || (once && always))return -1;
-    return once?WM_ONCE:always?WM_ALWAYS:WM_COMPAT;
+    struct stat st;
+    int block=lstat(wm_block,&st);
+    if((block==0 && (!S_ISREG(st.st_mode) || st.st_size)) || (block<0 && errno!=ENOENT))return -1;
+    return once?WM_ONCE:always?WM_ALWAYS:block==0?WM_COMPAT:WM_AUTO;
 }
 
 static gboolean wm_set_request(int mode) {
     int old=wm_request();
-    if(old<0 || mode<WM_COMPAT || mode>WM_ALWAYS)return FALSE;
+    if(old<0 || mode<WM_COMPAT || mode>WM_AUTO)return FALSE;
     if(old==mode)return TRUE;
-    const char *previous=old==WM_ALWAYS?wm_always:wm_once;
-    if(mode==WM_COMPAT)return unlink(previous)==0;
-    const char *target=mode==WM_ALWAYS?wm_always:wm_once;
-    /* Never overwrite a developer request that appeared since the last read. */
-    int fd=open(target,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC,0600);
-    if(fd<0)return FALSE;
-    gboolean ok=write(fd,"layers\n",7)==7;
-    if(close(fd)!=0 || !ok || (old!=WM_COMPAT && unlink(previous)!=0)){
-        unlink(target);
-        return FALSE;
+    const char *previous=old==WM_ALWAYS?wm_always:old==WM_ONCE?wm_once:NULL;
+    /* A one-shot trial must still return to a compatible desktop. The
+     * independent block also protects the phone's recovery choice. */
+    gboolean created=FALSE;
+    if(mode==WM_ONCE || mode==WM_COMPAT) {
+        int fd=open(wm_block,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC,0600);
+        if(fd>=0){close(fd);created=TRUE;}
+        else if(errno!=EEXIST)return FALSE;
     }
+    const char *target=mode==WM_ONCE?wm_once:mode==WM_ALWAYS?wm_always:NULL;
+    if(target) {
+        int fd=open(target,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC,0600);
+        if(fd<0)goto failed;
+        gboolean ok=write(fd,"layers\n",7)==7;
+        if(close(fd)!=0 || !ok){unlink(target);goto failed;}
+    }
+    if(previous && unlink(previous)!=0){
+        if(target)unlink(target);
+        goto failed;
+    }
+    if((mode==WM_AUTO || mode==WM_ALWAYS) && unlink(wm_block)!=0 && errno!=ENOENT)return FALSE;
     return TRUE;
+failed:
+    if(created)unlink(wm_block);
+    return FALSE;
 }
 
 static const char *wm_hint(int mode) {
     if(mode<0)return T("无法更改启动设置。请检查是否已有其他启动请求。");
+    if(mode==WM_AUTO)return T("仅在已验证的有线外屏上自动启用新桌面。切屏时保留当前窗口。");
     if(mode==WM_ONCE)return T("下次仅试用一次，之后恢复兼容桌面。请先保存工作再退出桌面。");
     if(mode==WM_ALWAYS)return T("下次起使用新桌面。若显示异常，请在手机的更多菜单选择桌面显示恢复。");
     return T("下次启动使用兼容桌面。更改设置不会关闭当前窗口。");
@@ -74,6 +93,7 @@ static GtkWidget *wm_startup(GtkWidget *box) {
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo),"compat",T("兼容桌面 · xfwm4"));
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo),"once",T("新桌面 · 仅下次启动"));
     gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo),"always",T("新桌面 · 每次启动"));
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo),"auto",T("自动 · 按外屏选择"));
     gtk_widget_set_halign(combo,GTK_ALIGN_START);
     gtk_box_pack_start(GTK_BOX(box),combo,FALSE,FALSE,0);
     GtkWidget *hint=notification_label("");
