@@ -195,6 +195,15 @@ int main(void) {
     assert(live_placement(1499,714,24,24,1504,720,6,3,3008,1440,&src,&dst));
     assert(src.right==5 && src.bottom==6 && dst.right==3014 && dst.bottom==1443);
     assert(!live_placement(1504,50,24,24,1504,720,6,3,3008,1440,&src,&dst));
+    /* A resize outline can cross the edge of a downscaled desktop. */
+    assert(live_placement(3839,2159,3,3,3840,2160,6,3,1920,1080,&src,&dst));
+    assert(src.right==1 && src.bottom==1);
+    assert(dst.left==1925 && dst.right==1926 && dst.top==1082 && dst.bottom==1083);
+    assert(live_placement(-2,-2,3,3,3840,2160,6,3,960,540,&src,&dst));
+    assert(src.left==2 && src.top==2);
+    assert(dst.left==6 && dst.right==7 && dst.top==3 && dst.bottom==4);
+    assert(!live_placement(3840,100,3,2160,3840,2160,0,0,1920,1080,&src,&dst));
+    assert(!live_placement(10,12,3,3,3840,2160,0,0,0,1080,&src,&dst));
     assert(live_placement(0,0,197,300,1504,720,2,7,2133,1021,&src,&dst));
     assert(live_placement(197,0,300,300,1504,720,2,7,2133,1021,&src,&right));
     assert(dst.right==right.left);
