@@ -8,7 +8,8 @@
  * stacking order the receiver then sends LIVE_READY before EACH of its two
  * handles. No writes may follow the handles until LIVE_DONE. The transaction
  * consumes the whole stack; absent entries are retired. LIVE_DONE guarantees
- * that every replaced buffer's release fence has signalled. */
+ * that each replaced input is safe to reuse. The GPU compositor owns its
+ * private output buffers independently. */
 #define LIVE_REQUEST "wm-live-v2\n"
 #define LIVE_REQUEST_V3 "wm-live-v3\n"
 /* The v2 prefix stays byte-for-byte identical. The count high bit announces
@@ -20,6 +21,8 @@ enum {
     /* Decorations consume a layer too. The byte limit applies to the whole
      * visible stack, not to each application or each of its buffers. */
     LIVE_READY = 0x71, LIVE_DONE = 0x72, LIVE_MAX = 24, LIVE_SLOTS = 2,
+    /* Local compositor storage only. The wire still exchanges two slots per input. */
+    GPU_OUTPUT_SLOTS = 3,
     LIVE_NEW = 1, LIVE_CONTENT = 2, LIVE_LIMIT = 8192,
     LIVE_ACQUIRE = 1, LIVE_TRACE = 2, LIVE_DIRECT = 4, LIVE_MOTION = 8, LIVE_TRACE_LIMIT = 6000,
     LIVE_BYTES = 192 * 1024 * 1024

@@ -31,6 +31,10 @@ static int mock_acquire = -1, transferred[2], timing_fd = -1;
 static unsigned transfers;
 static int fence[2];
 static bool delay, clean;
+static int held[2], held_fd;
+static bool unified;
+static unsigned draws, allocated_outputs;
+static AHardwareBuffer *targets[GPU_OUTPUT_SLOTS];
 static int ANativeWindow_getWidth(ANativeWindow *w) { return w->w; }
 static int ANativeWindow_getHeight(ANativeWindow *w) { return w->h; }
 static int AHardwareBuffer_recvHandleFromUnixSocket(int fd, AHardwareBuffer **b) {
@@ -68,7 +72,7 @@ static void ASurfaceTransaction_setGeometry(ASurfaceTransaction *t, ASurfaceCont
     assert(!transform && to->left >= 6 && to->right <= 1286 && to->top >= 3 && to->bottom <= 643);
     assert(to->right - to->left == (from->right - from->left) * 2);
     assert(to->bottom - to->top == (from->bottom - from->top) * 2);
-    if (!placements++) assert(to->left == 6 && from->left == 15);
+    if (!placements++) assert(to->left == 6 && from->left == (unified ? 0 : 15));
     mark(t, c);
 }
 static void ASurfaceTransaction_setZOrder(ASurfaceTransaction *t, ASurfaceControl *c, int z) {
@@ -107,6 +111,11 @@ static void ASurfaceTransactionStats_getASurfaceControls(ASurfaceTransactionStat
 static void ASurfaceTransactionStats_releaseASurfaceControls(ASurfaceControl **list) { free(list); }
 static int ASurfaceTransactionStats_getPreviousReleaseFenceFd(ASurfaceTransactionStats *s, ASurfaceControl *c) {
     assert(s && c);
+    if (unified && commits == 2 && !c->hidden) {
+        held_fd=dup(held[0]);
+        assert(held_fd>=0);
+        return held_fd;
+    }
     return delay && commits == 3 && c->z == 1 ? dup(fence[0]) : -1;
 }
 static int64_t ASurfaceTransactionStats_getLatchTime(ASurfaceTransactionStats *s) {
@@ -119,12 +128,43 @@ static int ASurfaceTransactionStats_getPresentFenceFd(ASurfaceTransactionStats *
     assert(timing_fd >= 0);
     return timing_fd;
 }
+/* Keep the real scene loop and callback. test-live-gpu covers the shaders. */
+#define LIVE_GPU 1
+enum { ASURFACE_TRANSACTION_TRANSPARENCY_OPAQUE = 0 };
+typedef struct { int unused; } LiveGpu, LiveTexture;
+static int AHardwareBuffer_allocate(AHardwareBuffer_Desc *d, AHardwareBuffer **out) {
+    assert(allocated_outputs < GPU_OUTPUT_SLOTS);
+    *out=malloc(sizeof(**out));
+    assert(*out);
+    (*out)->desc=*d;
+    (*out)->desc.stride=d->width;
+    targets[allocated_outputs++]=*out;
+    return 0;
+}
+static void ASurfaceTransaction_setBufferTransparency(ASurfaceTransaction *t, ASurfaceControl *c, int v) {
+    assert(v==ASURFACE_TRANSACTION_TRANSPARENCY_OPAQUE);
+    mark(t,c);
+}
+static bool gpu_init(LiveGpu *g, int w, int h) { return g && w>0 && h>0; }
+static void gpu_destroy(LiveGpu *g) { assert(g); }
+static void gpu_forget(LiveGpu *g, LiveTexture *tex) { assert(g && tex); }
+static bool gpu_draw(LiveGpu *g, const LiveFrame *f, AHardwareBuffer **inputs,
+                     LiveTexture **textures, AHardwareBuffer *buffer, int acquire) {
+    assert(g && f->count==1 && inputs[0] && textures[0] && acquire==-1);
+    assert(buffer==targets[draws%GPU_OUTPUT_SLOTS]);
+    if (draws==GPU_OUTPUT_SLOTS) {
+        struct pollfd release={.fd=held[0],.events=POLLIN};
+        assert(poll(&release,1,0)==1 && release.revents==POLLIN);
+    }
+    ++draws;
+    return true;
+}
 #include "../../../lorie/src/main/cpp/lorie/live-scene.c"
 
 static void *consumer(void *arg) {
     ANativeWindow win = {1292,646};
     int fd = *(int *)arg;
-    clean = run_scene(&win, fd, 6, 3, 1280, 640, 640, 320, false);
+    clean = run_scene(&win, fd, 6, 3, 1280, 640, 640, 320, unified);
     close(fd);
     return NULL;
 }
@@ -270,6 +310,56 @@ static void check_v3(void) {
     close(pair[1]);
 }
 
+enum OutputTest { RELEASED, DISCONNECT, BROKEN_FENCE };
+static void check_output(enum OutputTest test) {
+    int pair[2];
+    pthread_t thread;
+    imports=released=created=removed=commits=copies=placements=draws=allocated_outputs=0;
+    unified=true;
+    delay=false;
+    held_fd=-1;
+    assert(!pipe(held) && !socketpair(AF_UNIX,SOCK_STREAM,0,pair));
+    assert(!pthread_create(&thread,NULL,consumer,&pair[1]));
+    int fd=pair[0];
+    expect(fd,LIVE_READY);
+    LiveFrame f={.width=640,.height=320,.count=1,
+                 .items={{1,0,0,640,320,LIVE_NEW|LIVE_CONTENT,0}}};
+    send_frame(fd,&f);
+    handles(fd,&f.items[0],NORMAL);
+    expect(fd,LIVE_DONE);
+    /* The second callback returns an unsignalled release fence for slot 0.
+     * Slots 1 and 2 must finish even while the display retains slot 0. */
+    f.items[0].flags=LIVE_CONTENT;
+    for (unsigned i=1;i<GPU_OUTPUT_SLOTS;++i) {
+        f.items[0].slot^=1;
+        send_frame(fd,&f);
+        expect(fd,LIVE_DONE);
+    }
+    if (test!=DISCONNECT) {
+        f.items[0].slot^=1;
+        send_frame(fd,&f);
+        struct pollfd p={.fd=fd,.events=POLLIN};
+        assert(!poll(&p,1,30));
+        if (test==RELEASED) {
+            assert(write(held[1],"r",1)==1);
+            expect(fd,LIVE_DONE);
+        } else {
+            close(held[1]);
+            expect(fd,-1);
+        }
+    }
+    close(fd);
+    assert(!pthread_join(thread,NULL));
+    assert(clean==(test!=BROKEN_FENCE));
+    assert(draws==GPU_OUTPUT_SLOTS+(test==RELEASED));
+    assert(allocated_outputs==GPU_OUTPUT_SLOTS && released==GPU_OUTPUT_SLOTS+LIVE_SLOTS);
+    assert(created==1 && removed==1);
+    assert(held_fd>=0 && fcntl(held_fd,F_GETFD)==-1 && errno==EBADF);
+    close(held[0]);
+    if (test!=BROKEN_FENCE) close(held[1]);
+    unified=false;
+}
+
 int main(void) {
     ARect src, dst, right;
     assert(live_placement(-3,-8,24,24,1504,720,6,3,3008,1440,&src,&dst));
@@ -300,6 +390,10 @@ int main(void) {
     assert(!pipe(fence));
     for (int i = NORMAL; i <= PADDED; ++i) run(i);
     check_v3();
+    check_output(RELEASED);
+    check_output(DISCONNECT);
+    check_output(BROKEN_FENCE);
+    puts("PASS GPU output slots: overlap, delayed reuse, disconnect, broken fence and cleanup");
     int pipefd[2], fds[PRESENCE_SLOTS+1];
     assert(!pipe(pipefd));
     Scene pending = {.trace_seq=31, .trace_id=7};

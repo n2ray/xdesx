@@ -68,8 +68,10 @@ static void handoff(Receipt *r, bool valid) {
     if (abandoned) free_receipt(r);
 }
 
+/* Only a private single-layer output may take ownership of its old buffer's
+ * release fence. A client-owned stack always waits before acknowledging it. */
 static bool await_release_counted(Receipt *r, int timeout_ms, size_t *peak_fences,
-                                  ReceiptTiming *timing) {
+                                  ReceiptTiming *timing, int *previous_release) {
     struct timespec deadline;
 #ifdef __ANDROID__
     const clockid_t clock = CLOCK_MONOTONIC;
@@ -102,6 +104,13 @@ static bool await_release_counted(Receipt *r, int timeout_ms, size_t *peak_fence
             if (r->fences[i] >= 0) ++fences;
         if (fences > *peak_fences) *peak_fences = fences;
     }
+    if (ok && previous_release) {
+        ok = r->count == 1 && *previous_release == -1;
+        if (ok) {
+            *previous_release = r->fences[0];
+            r->fences[0] = -1;
+        }
+    }
     for (size_t i = 0; ok && i < r->count; ++i) {
         if (r->fences[i] == -1) continue;
         struct timespec now;
@@ -121,6 +130,6 @@ static bool await_release_counted(Receipt *r, int timeout_ms, size_t *peak_fence
 }
 
 static inline bool await_release(Receipt *r, int timeout_ms) {
-    return await_release_counted(r, timeout_ms, NULL, NULL);
+    return await_release_counted(r, timeout_ms, NULL, NULL, NULL);
 }
 #endif

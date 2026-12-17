@@ -83,11 +83,22 @@ static void check_wm_trial(void) {
     g_assert_nonnull(gpu);
     gtk_toggle_button_set_active(gpu,TRUE);
     g_assert_cmpint(gpu_pending(),==,1);
+    g_assert_cmpstr(gpu_once,==,"run/xdesx-wm-b11");
+    g_assert_cmpstr(gpu_request,==,"layers,gpu");
     g_assert_false(gtk_widget_get_sensitive(GTK_WIDGET(toggle)));
     gtk_toggle_button_set_active(gpu,FALSE);
     g_assert_true(gtk_widget_get_sensitive(GTK_WIDGET(toggle)));
     g_assert_cmpint(gpu_pending(),==,0);
     g_assert_cmpint(wm_request(),==,WM_AUTO);
+    /* A shell trial with tracing belongs to the caller, not the checkbox. */
+    g_assert_true(g_file_set_contents(gpu_once,"layers,gpu,trace",-1,NULL));
+    gpu_sync(toggle,gpu);
+    g_assert_false(gtk_widget_get_sensitive(GTK_WIDGET(gpu)));
+    g_assert_false(gtk_widget_get_sensitive(GTK_WIDGET(toggle)));
+    g_assert_false(gtk_toggle_button_get_active(gpu));
+    g_assert_cmpint(gpu_pending(),==,-1);
+    g_assert_cmpint(unlink(gpu_once),==,0);
+    gpu_sync(toggle,gpu);
     gtk_combo_box_set_active(toggle,WM_ONCE);
     g_assert_cmpint(wm_request(),==,WM_ONCE);
     gtk_widget_destroy(page);

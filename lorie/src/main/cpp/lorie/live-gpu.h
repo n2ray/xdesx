@@ -2,7 +2,7 @@
 #define XDESX_LIVE_GPU_H
 
 /* A private GLES context on the live scene's worker. The scene owns all AHB
- * references and waits for SurfaceFlinger before reusing either output slot. */
+ * references and waits for SurfaceFlinger before reusing an output slot. */
 #ifndef EGL_EGLEXT_PROTOTYPES
 #define EGL_EGLEXT_PROTOTYPES 1
 #endif
@@ -19,7 +19,18 @@ typedef struct {
     AHardwareBuffer *buffer;
     EGLImageKHR image;
     GLuint name;
+    uint64_t revision;
 } LiveTexture;
+
+/* The output queue may return slots out of order. Remember what each one
+ * actually contains, without keeping any retired input buffers alive. */
+typedef struct {
+    LiveTexture texture;
+    bool valid;
+    unsigned count;
+    LiveItem items[LIVE_MAX];
+    uint64_t revisions[LIVE_MAX];
+} GpuOutput;
 
 typedef struct {
     EGLDisplay display;
@@ -27,7 +38,8 @@ typedef struct {
     EGLSurface surface;
     GLuint program, fbo;
     int width, height;
-    LiveTexture outputs[LIVE_SLOTS];
+    uint64_t revision;
+    GpuOutput outputs[GPU_OUTPUT_SLOTS];
 } LiveGpu;
 
 static void gpu_forget(LiveGpu *g, LiveTexture *tex) {
@@ -39,7 +51,7 @@ static void gpu_forget(LiveGpu *g, LiveTexture *tex) {
 static void gpu_destroy(LiveGpu *g) {
     if (g->context && eglGetCurrentContext() == g->context) {
         if (g->fbo) glDeleteFramebuffers(1, &g->fbo);
-        for (int i = 0; i < LIVE_SLOTS; ++i) gpu_forget(g, &g->outputs[i]);
+        for (int i = 0; i < GPU_OUTPUT_SLOTS; ++i) gpu_forget(g, &g->outputs[i].texture);
         if (g->program) glDeleteProgram(g->program);
         eglMakeCurrent(g->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     }
@@ -140,6 +152,38 @@ static bool gpu_import(LiveGpu *g, LiveTexture *tex, AHardwareBuffer *buffer, bo
     return true;
 }
 
+typedef struct { int left, top, right, bottom; } GpuDamage;
+
+static void gpu_include(GpuDamage *d, const LiveItem *p) {
+    int right = p->x + (int)p->width, bottom = p->y + (int)p->height;
+    if (p->x < d->left) d->left = p->x;
+    if (p->y < d->top) d->top = p->y;
+    if (right > d->right) d->right = right;
+    if (bottom > d->bottom) d->bottom = bottom;
+}
+
+/* Compare in stacking order. A move, replacement or restack damages both
+ * footprints. Replay every overlapping layer in the clip, including alpha. */
+static GpuDamage gpu_damage(const GpuOutput *out, const LiveFrame *f, LiveTexture **textures) {
+    int w = (int)f->width, h = (int)f->height;
+    if (!out->valid) return (GpuDamage){0,0,w,h};
+    GpuDamage d = {w,h,0,0};
+    for (unsigned i=0; i<out->count || i<f->count; ++i) {
+        const LiveItem *a = i<out->count ? &out->items[i] : NULL;
+        const LiveItem *b = i<f->count ? &f->items[i] : NULL;
+        if (a && b && a->id == b->id && a->x == b->x && a->y == b->y &&
+            a->width == b->width && a->height == b->height &&
+            out->revisions[i] == textures[i]->revision) continue;
+        if (a) gpu_include(&d, a);
+        if (b) gpu_include(&d, b);
+    }
+    if (d.left < 0) d.left = 0;
+    if (d.top < 0) d.top = 0;
+    if (d.right > w) d.right = w;
+    if (d.bottom > h) d.bottom = h;
+    return d;
+}
+
 static bool gpu_draw(LiveGpu *g, const LiveFrame *frame, AHardwareBuffer **inputs,
                      LiveTexture **textures, AHardwareBuffer *target, int acquire_fd) {
     if (!target || frame->width != (uint32_t)g->width || frame->height != (uint32_t)g->height ||
@@ -149,20 +193,35 @@ static bool gpu_draw(LiveGpu *g, const LiveFrame *frame, AHardwareBuffer **input
         if (poll(&fence, 1, 250) != 1 || fence.revents != POLLIN ||
             live_fence_type(acquire_fd) != LIVE_SYNC_FILE) return false;
     }
-    LiveTexture *out = NULL;
-    for (int i = 0; i < LIVE_SLOTS; ++i)
-        if (!g->outputs[i].buffer || g->outputs[i].buffer == target) { out = &g->outputs[i]; break; }
-    if (!out || !gpu_import(g, out, target, false)) return false;
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, out->name, 0);
+    GpuOutput *out = NULL;
+    for (int i = 0; i < GPU_OUTPUT_SLOTS; ++i) {
+        GpuOutput *slot = &g->outputs[i];
+        if (!slot->texture.buffer || slot->texture.buffer == target) { out = slot; break; }
+    }
+    if (!out || !gpu_import(g, &out->texture, target, false)) return false;
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, out->texture.name, 0);
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) return false;
-    for (unsigned i = 0; i < frame->count; ++i)
-        if (inputs[i] == target ||
-            !gpu_import(g, textures[i], inputs[i], frame->items[i].flags & LIVE_CONTENT)) return false;
+    for (unsigned i = 0; i < frame->count; ++i) {
+        bool updated = frame->items[i].flags & LIVE_CONTENT;
+        if (inputs[i] == target || !gpu_import(g, textures[i], inputs[i], updated)) return false;
+        /* A double-buffered input can have cycled twice since this output
+         * was last used. Its slot number alone cannot establish equality. */
+        if (updated || !textures[i]->revision) textures[i]->revision = ++g->revision;
+    }
     if (glGetError() != GL_NO_ERROR) return false;
 
+    GpuDamage d = gpu_damage(out, frame, textures);
+    if (d.left >= d.right || d.top >= d.bottom) return true;
+    out->valid = false;
+    if (d.left || d.top || d.right != g->width || d.bottom != g->height) {
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(d.left, d.top, d.right-d.left, d.bottom-d.top);
+    } else glDisable(GL_SCISSOR_TEST);
     glClear(GL_COLOR_BUFFER_BIT);
     for (unsigned i = 0; i < frame->count; ++i) {
         const LiveItem *p = &frame->items[i];
+        if (p->x >= d.right || p->y >= d.bottom ||
+            p->x + (int)p->width <= d.left || p->y + (int)p->height <= d.top) continue;
         /* Both EGLImages start at buffer row zero. Map X y=0 to FBO row
          * zero (NDC -1, texture v=0); there is no window-surface Y flip. */
         float x0 = 2.f * p->x / g->width - 1.f;
@@ -180,7 +239,14 @@ static bool gpu_draw(LiveGpu *g, const LiveFrame *frame, AHardwareBuffer **input
     if (!sync) return false;
     EGLint status = eglClientWaitSyncKHR(g->display, sync, EGL_SYNC_FLUSH_COMMANDS_BIT_KHR, 250000000);
     eglDestroySyncKHR(g->display, sync);
-    return status == EGL_CONDITION_SATISFIED_KHR && glGetError() == GL_NO_ERROR;
+    if (status != EGL_CONDITION_SATISFIED_KHR || glGetError() != GL_NO_ERROR) return false;
+    out->count = frame->count;
+    for (unsigned i=0; i<out->count; ++i) {
+        out->items[i] = frame->items[i];
+        out->revisions[i] = textures[i]->revision;
+    }
+    out->valid = true;
+    return true;
 }
 
 #endif

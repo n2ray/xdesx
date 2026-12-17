@@ -39,12 +39,22 @@ typedef struct {
     int fd;
 } PendingPresent;
 
+#ifdef LIVE_GPU
+typedef struct {
+    ASurfaceControl *layer;
+    AHardwareBuffer *buffers[GPU_OUTPUT_SLOTS];
+    int release[GPU_OUTPUT_SLOTS];
+    unsigned next;
+    uint64_t bytes;
+} GpuRing;
+#endif
+
 typedef struct {
     Child pool[CAPACITY];
     bool unified;
 #ifdef LIVE_GPU
     LiveGpu gpu;
-    Child output;
+    GpuRing output;
 #endif
     int surface_w, surface_h;
     int left, top, width, height;
@@ -135,7 +145,8 @@ static bool wait_for_frame(Scene *s, int fd) {
 /* No completion callback runs on the render thread or references a Scene.
  * A missing callback or a stalled fence terminates this connection without
  * authorising further writes to the pair that was just displayed. */
-static bool submit(Scene *s, ASurfaceTransaction *t, unsigned changed) {
+static bool submit_transaction(Scene *s, ASurfaceTransaction *t, unsigned changed,
+                               int *previous_release) {
     Receipt *r = NULL;
     uint64_t apply_ns = 0;
     if (changed) {
@@ -150,7 +161,7 @@ static bool submit(Scene *s, ASurfaceTransaction *t, unsigned changed) {
     ASurfaceTransaction_delete(t);
     ReceiptTiming timing = {.present_fd=-1};
     bool ok = !changed || (r && await_release_counted(r, 1200, &s->peak_fences,
-                                                       s->trace_seq ? &timing : NULL));
+                                                       s->trace_seq ? &timing : NULL, previous_release));
     if (s->trace_seq && changed) {
         uint64_t released = live_now_ns();
         uint64_t shown = trace_present(s,timing.present_fd);
@@ -162,6 +173,10 @@ static bool submit(Scene *s, ASurfaceTransaction *t, unsigned changed) {
                             s->trace_id,s->layers,changed,s->geometry,s->position,s->buffers,s->restack,s->retired);
     }
     return ok;
+}
+
+static bool submit(Scene *s, ASurfaceTransaction *t, unsigned changed) {
+    return submit_transaction(s, t, changed, NULL);
 }
 
 #include "direct-window.h"
@@ -239,10 +254,14 @@ static bool import_child(ANativeWindow *win, int fd, Child *c, const LiveItem *p
     return c->layer != NULL;
 }
 
+static void detach_layer(ASurfaceTransaction *t, ASurfaceControl *layer) {
+    ASurfaceTransaction_setVisibility(t, layer, ASURFACE_TRANSACTION_VISIBILITY_HIDE);
+    ASurfaceTransaction_reparent(t, layer, NULL);
+}
+
 static void detach(ASurfaceTransaction *t, Child *c) {
     if (c->proxy) { revoke_direct(c->layer); c->proxy=0; }
-    ASurfaceTransaction_setVisibility(t, c->layer, ASURFACE_TRANSACTION_VISIBILITY_HIDE);
-    ASurfaceTransaction_reparent(t, c->layer, NULL);
+    detach_layer(t, c->layer);
 }
 
 static void dispose(Child *c) {
@@ -270,7 +289,7 @@ static void clear_scene(Scene *s) {
         }
 #ifdef LIVE_GPU
         if (s->unified && s->output.layer) {
-            detach(t,&s->output);
+            detach_layer(t,s->output.layer);
             ++changed;
         }
 #endif
@@ -281,7 +300,13 @@ static void clear_scene(Scene *s) {
         for (int i=0; i<CAPACITY; ++i)
             for (int k=0; k<LIVE_SLOTS; ++k) gpu_forget(&s->gpu,&s->pool[i].textures[k]);
         gpu_destroy(&s->gpu);
-        dispose(&s->output);
+        GpuRing *out = &s->output;
+        if (out->layer) ASurfaceControl_release(out->layer);
+        /* No later writes. SurfaceFlinger retains its own references. */
+        for (unsigned i=0; i<GPU_OUTPUT_SLOTS; ++i) {
+            if (out->release[i] >= 0) close(out->release[i]);
+            if (out->buffers[i]) AHardwareBuffer_release(out->buffers[i]);
+        }
     }
 #endif
     for (int i = 0; i < CAPACITY; ++i) dispose(&s->pool[i]);
@@ -307,27 +332,48 @@ static bool geometry(ASurfaceTransaction *t, Child *c, Scene *s, const LiveFrame
 /* A GPU lease has a single opaque output. Neither the wallpaper nor any
  * individual client ever gets its own SurfaceControl on this path. */
 static bool unified_init(Scene *s, ANativeWindow *win) {
-    Child *out=&s->output;
+    GpuRing *out=&s->output;
+    for (unsigned i=0; i<GPU_OUTPUT_SLOTS; ++i) out->release[i]=-1;
     AHardwareBuffer_Desc desc={
         .width=s->desktop_w, .height=s->desktop_h, .layers=1,
         .format=AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM,
         .usage=AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT | AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE |
                AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY
     };
-    if ((uint64_t)desc.width*desc.height*4*LIVE_SLOTS*2 > LIVE_BYTES ||
+    if ((uint64_t)desc.width*desc.height*4*(LIVE_SLOTS+GPU_OUTPUT_SLOTS) > LIVE_BYTES ||
         !gpu_init(&s->gpu,desc.width,desc.height)) return false;
-    for (int slot=0; slot<LIVE_SLOTS; ++slot) {
+    for (int slot=0; slot<GPU_OUTPUT_SLOTS; ++slot) {
         if (AHardwareBuffer_allocate(&desc,&out->buffers[slot]) || !out->buffers[slot]) return false;
         AHardwareBuffer_Desc allocated;
         AHardwareBuffer_describe(out->buffers[slot],&allocated);
         out->bytes+=(uint64_t)allocated.stride*allocated.height*4;
+        if (out->bytes+(uint64_t)desc.width*desc.height*4*LIVE_SLOTS > LIVE_BYTES) return false;
     }
     out->layer=ASurfaceControl_createFromWindow(win,"xdesx gpu desktop");
     return out->layer != NULL;
 }
 
+/* Each transaction releases the PREVIOUS output. Keep that fence with its
+ * slot while we draw into the third buffer. Never advance on an invalid fence
+ * or overwrite the buffer SurfaceFlinger is still reading. */
+static bool output_writable(int *release) {
+    if (*release < 0) return true;
+    struct pollfd fence = {.fd=*release, .events=POLLIN};
+    uint64_t deadline = live_now_ns() + UINT64_C(1200000000);
+    int rc;
+    do {
+        uint64_t now = live_now_ns();
+        if (now >= deadline) return false;
+        rc = poll(&fence, 1, (int)((deadline-now+999999)/1000000));
+    } while (rc < 0 && errno == EINTR);
+    if (rc != 1 || fence.revents != POLLIN) return false;
+    close(*release);
+    *release=-1;
+    return true;
+}
+
 static bool unified_present(Scene *s, const LiveFrame *f, int acquire, const unsigned *order) {
-    Child *out=&s->output;
+    GpuRing *out=&s->output;
     AHardwareBuffer *inputs[LIVE_MAX]={0};
     LiveTexture *textures[LIVE_MAX]={0};
     for (int i=0; i<CAPACITY; ++i) {
@@ -345,9 +391,11 @@ static bool unified_present(Scene *s, const LiveFrame *f, int acquire, const uns
         textures[j]=&c->textures[c->item.slot];
         if (c->item.flags & LIVE_CONTENT) ++s->copies;
     }
-    AHardwareBuffer *buffer=out->buffers[s->frames % LIVE_SLOTS];
-    /* gpu_draw waits for both the X copies and our final sampling of inputs.
-     * submit waits for SF to release the previous output before we reuse it. */
+    unsigned slot=out->next;
+    unsigned previous=(slot+GPU_OUTPUT_SLOTS-1)%GPU_OUTPUT_SLOTS;
+    if (!output_writable(&out->release[slot])) return false;
+    AHardwareBuffer *buffer=out->buffers[slot];
+    /* gpu_draw still finishes sampling every X input before LIVE_DONE. */
     if (!gpu_draw(&s->gpu,f,inputs,textures,buffer,acquire)) return false;
     ASurfaceTransaction *t=ASurfaceTransaction_create();
     if (!t) return false;
@@ -362,7 +410,9 @@ static bool unified_present(Scene *s, const LiveFrame *f, int acquire, const uns
     }
     ASurfaceTransaction_setBuffer(t,out->layer,buffer,-1);
     s->buffers=s->layers=s->peak_pending=1;
-    if (!submit(s,t,1)) return false;
+    /* Keep one transaction per callback. The first frame has no predecessor. */
+    if (!submit_transaction(s,t,1,s->frames ? &out->release[previous] : NULL)) return false;
+    out->next=(slot+1)%GPU_OUTPUT_SLOTS;
     if (!s->frames) __android_log_print(ANDROID_LOG_INFO,"XDesX",
         "Unified GPU active: %ux%u inputs=%u output-layers=1",f->width,f->height,f->count);
     return true;

@@ -502,9 +502,9 @@ static int stack_sources(Layers *s, LiveSource *items, uint64_t *bytes) {
     int n = 0;
     *bytes = 0;
     if (s->gpu) {
-        /* Reserve both the backdrop and the two final output slots. A stable
+        /* Reserve the backdrop and all final output slots. A stable
          * generation keeps the wallpaper out of the steady-state copy path. */
-        *bytes=(uint64_t)s->width*s->height*4*LIVE_SLOTS*2;
+        *bytes=(uint64_t)s->width*s->height*4*(LIVE_SLOTS+GPU_OUTPUT_SLOTS);
         if (!s->background || !s->wallpaper_id || *bytes>LIVE_BYTES) return -1;
         if (items) items[0]=(LiveSource){.id=s->wallpaper_id,.version=1,
             .picture=s->background,.width=s->width,.height=s->height};

@@ -28,7 +28,14 @@ static EGLImageKHR mesa_image(EGLDisplay d, EGLContext c, EGLenum target, EGLCli
 #define eglCreateSyncKHR(...) EXT(eglCreateSyncKHR)(__VA_ARGS__)
 #define eglDestroySyncKHR(...) EXT(eglDestroySyncKHR)(__VA_ARGS__)
 #define eglDestroyImageKHR(...) EXT(eglDestroyImageKHR)(__VA_ARGS__)
+static unsigned clears;
+static void count_clear(GLbitfield mask) {
+    ++clears;
+    glClear(mask);
+}
+#define glClear count_clear
 #include "live-gpu.h"
+#undef glClear
 
 typedef struct { uint8_t r, g, b, a; } Pixel;
 enum { W = 5, H = 4 };
@@ -42,40 +49,53 @@ static void create(AHardwareBuffer *b, int w, int h, const Pixel *pixels) {
     assert(glGetError() == GL_NO_ERROR);
 }
 
-static void check(int w, int h, int frames) {
+static Pixel over(Pixel fg, Pixel bg) {
+    return (Pixel){fg.r + (bg.r*(255-fg.a)+127)/255, fg.g + (bg.g*(255-fg.a)+127)/255,
+                   fg.b + (bg.b*(255-fg.a)+127)/255, 255};
+}
+
+static void check(int w, int h) {
     LiveGpu gpu = {0};
     assert(gpu_init(&gpu, w, h));
-    Pixel *bg = malloc(w*h*sizeof(Pixel)), *pixels = malloc(w*h*sizeof(Pixel)), top[W*H];
+    Pixel *bg = malloc(w*h*sizeof(Pixel)), *pixels = malloc(w*h*sizeof(Pixel)), top[W*H], cover[W*H];
     assert(bg && pixels);
     for (int y=0; y<h; ++y) for (int x=0; x<w; ++x)
         bg[y*w+x] = (Pixel){x % 251, y % 253, (x+y) % 247, 255};
-    AHardwareBuffer root, slot[2], out[2];
+    for (int i=0; i<W*H; ++i) cover[i] = (Pixel){32,96,60,i % 2 ? 255 : 128};
+    AHardwareBuffer root, slot[LIVE_SLOTS], out[GPU_OUTPUT_SLOTS], overlay;
     create(&root, w, h, bg);
-    for (int k=0; k<2; ++k) {
-        create(&slot[k], W, H, NULL);
-        create(&out[k], w, h, NULL);
-    }
-    LiveTexture tx[3] = {0};
-    LiveFrame f = {.width=w, .height=h, .count=2,
-                   .items={{.width=w, .height=h}, {.width=W, .height=H}}};
-    LiveItem *p = &f.items[1];
+    create(&overlay, W, H, cover);
+    for (int k=0; k<LIVE_SLOTS; ++k) create(&slot[k], W, H, NULL);
+    for (int k=0; k<GPU_OUTPUT_SLOTS; ++k) create(&out[k], w, h, NULL);
+    LiveTexture tx[4] = {0};
     GLuint read;
     glGenFramebuffers(1, &read);
-    for (int i=0; i<frames; ++i) {
-        int k = (i/3) & 1;
-        /* Refresh a slot on every third frame. Move without writing in between. */
-        f.items[0].flags = i ? 0 : LIVE_NEW | LIVE_CONTENT;
-        p->flags = i % 3 ? 0 : LIVE_CONTENT;
-        p->slot = k;
-        if (p->flags & LIVE_CONTENT) {
+    /* Return outputs in a non-round-robin order after the first two cycles. */
+    const int queue[] = {0,1,2, 0,1,2, 0,2,1, 0,2,1, 2,1,0, 1,0,2, 0,1,2};
+    for (int i=0; i<(int)(sizeof(queue)/sizeof(*queue)); ++i) {
+        int k = i == 4;
+        bool update = i == 0 || i == 4 || i == 5;
+        if (update) {
             for (int j=0; j<W*H; ++j) top[j] = (Pixel){20+j+i, 5+j, 32+i, 128};
             glBindTexture(GL_TEXTURE_2D, slot[k].id);
             glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, top);
         }
-        p->x = i%3 == 0 ? -2 : i%3 == 1 ? w-2 : w/2;
-        p->y = i%3 == 0 ? -1 : i%3 == 1 ? h-2 : h/2;
-        AHardwareBuffer *inputs[] = {&root, &slot[k]};
-        LiveTexture *textures[] = {&tx[0], &tx[1+k]};
+        if (i == 14) {
+            for (int j=0; j<w*h; ++j) bg[j].r ^= 0x7f;
+            glBindTexture(GL_TEXTURE_2D, root.id);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, bg);
+        }
+        bool swap = i == 10 || i == 13;
+        LiveFrame f = {.width=w, .height=h, .count= i==17 ? 0 : i==11 ? 2 : 3};
+        f.items[0] = (LiveItem){.id=1, .width=w, .height=h, .flags=(!i || i==14)?LIVE_CONTENT:0};
+        LiveItem *p = &f.items[1+swap];
+        *p = (LiveItem){.id=2, .width=W, .height=H, .slot=k, .flags=update ? LIVE_CONTENT : 0,
+                        .x=i==7 ? -2 : i==8 ? w-2 : i==9 ? w/2 : 1,
+                        .y=i==7 ? -1 : i==8 ? h-2 : i==9 ? h/2 : 1};
+        f.items[2-swap] = (LiveItem){.id=3, .x=3, .y=2, .width=W, .height=H};
+        AHardwareBuffer *inputs[] = {&root, swap?&overlay:&slot[k], swap?&slot[k]:&overlay};
+        LiveTexture *textures[] = {&tx[0], swap?&tx[3]:&tx[1+k], swap?&tx[1+k]:&tx[3]};
+        AHardwareBuffer *target = &out[queue[i]];
         if (!i) {
             int fd[2];
             assert(!pipe(fd));
@@ -83,22 +103,30 @@ static void check(int w, int h, int frames) {
             close(fd[0]);
             close(fd[1]);
         }
-        assert(gpu_draw(&gpu, &f, inputs, textures, &out[i&1], -1));
+        unsigned before = clears;
+        assert(gpu_draw(&gpu, &f, inputs, textures, target, -1));
+        if (i<3 || i==14) assert(clears == before+1 && !glIsEnabled(GL_SCISSOR_TEST));
+        if (i==3) assert(clears == before); /* reuse the identical first output */
+        if (i==6) {
+            /* The same input slot as frame 3, but refreshed twice on other outputs. */
+            GLint box[4];
+            glGetIntegerv(GL_SCISSOR_BOX, box);
+            assert(clears == before+1 && glIsEnabled(GL_SCISSOR_TEST));
+            assert(box[0]==1 && box[1]==1 && box[2]==W && box[3]==H);
+        }
         glBindFramebuffer(GL_FRAMEBUFFER, read);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, out[i&1].id, 0);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, target->id, 0);
         assert(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
         glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
         assert(glGetError() == GL_NO_ERROR);
         glBindFramebuffer(GL_FRAMEBUFFER, gpu.fbo);
         for (int y=0; y<h; ++y) for (int x=0; x<w; ++x) {
-            Pixel want = bg[y*w+x], got = pixels[y*w+x];
+            Pixel want = f.count ? bg[y*w+x] : (Pixel){0,0,0,255}, got = pixels[y*w+x];
             int u = x-p->x, v = y-p->y;
-            if (u>=0 && u<W && v>=0 && v<H) {
-                Pixel fg = top[v*W+u];
-                want.r = fg.r + (want.r*(255-fg.a)+127)/255;
-                want.g = fg.g + (want.g*(255-fg.a)+127)/255;
-                want.b = fg.b + (want.b*(255-fg.a)+127)/255;
-            }
+            bool overlap = f.count==3 && x>=3 && x<3+W && y>=2 && y<2+H;
+            if (overlap && swap) want = over(cover[(y-2)*W+x-3], want);
+            if (f.count && u>=0 && u<W && v>=0 && v<H) want = over(top[v*W+u], want);
+            if (overlap && !swap) want = over(cover[(y-2)*W+x-3], want);
             if (abs(got.r-want.r)>1 || abs(got.g-want.g)>1 || abs(got.b-want.b)>1 || got.a!=255) {
                 fprintf(stderr, "frame %d wrong pixel at (%d,%d) on %dx%d\n", i, x, y, w, h);
                 abort();
@@ -106,16 +134,16 @@ static void check(int w, int h, int frames) {
         }
     }
     glDeleteFramebuffers(1, &read);
-    for (int k=0; k<3; ++k) gpu_forget(&gpu, &tx[k]);
+    for (int k=0; k<4; ++k) gpu_forget(&gpu, &tx[k]);
     gpu_destroy(&gpu);
     assert(eglGetCurrentContext() == EGL_NO_CONTEXT);
     free(pixels);
     free(bg);
-    printf("PASS %dx%d: %d frames, slot reuse, translation, clipping, alpha, row order and timeout\n", w,h,frames);
+    printf("PASS %dx%d: three outputs, scissor, stale slots, restack, alpha, backdrop, clear and timeout\n", w,h);
 }
 
 int main(void) {
-    check(13, 9, 40);
-    check(2560, 1600, 4);
+    check(13, 9);
+    check(2560, 1600);
     return 0;
 }

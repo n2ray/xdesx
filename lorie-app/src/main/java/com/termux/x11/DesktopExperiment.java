@@ -11,7 +11,9 @@ import java.util.Map;
 
 /** Private, one-start diagnostics. A trial never edits the saved startup choice. */
 final class DesktopExperiment {
-    static final String REQUEST="run/xdesx-wm-b10";
+    // Keep the shell method, build guard and one-start file on the same beta.
+    private static final int BETA=11;
+    static final String REQUEST="run/xdesx-wm-b"+BETA;
     private static volatile DesktopExperiment current=new DesktopExperiment("");
     final String mode;
     final boolean damage, async, direct, trace, compact, motion, gpu;
@@ -40,6 +42,10 @@ final class DesktopExperiment {
         if (g && (r || p || c)) throw new IllegalArgumentException();
         gpu=g;
         mode=m; damage=d; async=a; direct=r; trace=t; compact=c; motion=p;
+    }
+
+    static boolean acceptsProbe(String method,String version) {
+        return ("wm-beta"+BETA).equals(method) && ("1.1.0-beta."+BETA).equals(version);
     }
 
     static boolean gpu() { return current.gpu; }
