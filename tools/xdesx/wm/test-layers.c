@@ -146,15 +146,31 @@ static void resize_outline(void) {
     XMapWindow(d,w);
     AWAIT(focus()==w);
     expect(396,240,0x86bd54,0,"original frame");
-    expect(100,160,0x858994,0,"active left edge meets title");
-    expect(399,247,0x858994,0,"right outline");
-    expect(240,339,0x858994,0,"bottom outline");
+    expect(100,160,0xc6c8ce,0,"active left edge meets title");
+    expect(399,247,0xc6c8ce,0,"right outline");
+    expect(240,339,0xc6c8ce,0,"bottom outline");
     expect(100,339,0x9260bc,0,"bottom left cutout");
     expect(399,339,0x9260bc,0,"bottom right cutout");
     expect(100,128,0x9260bc,0,"top left cutout");
     expect(399,128,0x9260bc,0,"top right cutout");
-    expect(180,128,0x858994,0,"title outline");
-    puts("PASS shared title/client outline and four rounded corners");
+    expect(180,128,0xc6c8ce,0,"title outline");
+    /* Pixel eight is almost half stroke and half wallpaper at radius 12.
+     * Both fully opaque and fully transparent binary cuts must fail here. */
+    for (int i=0;i<2;++i) {
+        int x=i ? 391 : 108;
+        expect(x,128,0xab92c5,2,"smooth title edge");
+        expect(x,339,0xab92c5,2,"smooth content edge");
+    }
+    Atom dark=XInternAtom(d,"_XDESX_PREFER_DARK",False);
+    unsigned long on=1;
+    XChangeProperty(d,root,dark,XA_CARDINAL,32,PropModeReplace,(unsigned char *)&on,1);
+    expect(180,128,0x505359,0,"dark title outline");
+    expect(240,339,0x505359,0,"dark content outline");
+    expect(108,128,0x725a8c,2,"smooth dark title edge");
+    expect(391,339,0x725a8c,2,"smooth dark content edge");
+    XDeleteProperty(d,root,dark);
+    expect(180,128,0xc6c8ce,0,"light outline restored");
+    puts("PASS light/dark title and client outlines, four antialiased corners");
     CHECK(XTestFakeMotionEvent(d,DefaultScreen(d),402,240,0));
     CHECK(XTestFakeButtonEvent(d,Button1,True,0));
     /* Wait for the grab before injecting motion. */
@@ -184,12 +200,25 @@ static void resize_outline(void) {
     puts("PASS composited resize outline, old content and final bounds");
 }
 
+static Window pointer_child(void) {
+    Window screen,child;
+    int x,y,dx,dy;
+    unsigned int mask;
+    CHECK(XQueryPointer(d,root,&screen,&child,&x,&y,&dx,&dy,&mask));
+    return child;
+}
+
 static void handoff(Atom cm) {
     Window existing = XCreateSimpleWindow(d, root, 100, 100, 300, 180, 0, 0, 0x9ca724);
+    XSetClassHint(d,existing,&(XClassHint){.res_name="terminal",.res_class="Xfce4-terminal"});
     XSelectInput(d, existing, ButtonPressMask | ButtonReleaseMask);
     XMapWindow(d, existing);
     AWAIT(focus() == existing);
     expect(220, 180, 0x9ca724, 0, "existing client before handoff");
+
+    CHECK(XTestFakeMotionEvent(d,DefaultScreen(d),180,82,0));
+    Window title=pointer_child();
+    CHECK(title && title!=existing);
 
     Window successor = XCreateSimpleWindow(d, root, 0, 0, 1, 1, 0, 0, 0);
     XSetSelectionOwner(d, cm, successor, CurrentTime);
@@ -212,6 +241,11 @@ static void handoff(Atom cm) {
     AWAIT(XCheckTypedWindowEvent(d, existing, ButtonRelease, &event));
     AWAIT(focus() == existing);
     expect(220, 180, 0x9ca724, 0, "raise existing client after handoff");
+    XResizeWindow(d,existing,500,180);
+    AWAIT(visible(existing,500,180));
+    CHECK(XTestFakeMotionEvent(d,DefaultScreen(d),570,82,0));
+    AWAIT(pointer_child()==title);
+    puts("PASS expanded title hit area after compositor handoff");
     CHECK(XGetSelectionOwner(d, cm) == successor);
     XDestroyWindow(d, existing);
     XDestroyWindow(d, next);

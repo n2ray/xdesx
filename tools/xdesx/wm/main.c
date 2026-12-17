@@ -199,6 +199,7 @@ static void place(Client *c) {
 }
 
 #include "interact.h"
+#include "resize-cursor.h"
 
 static void refit(Client *c) {
     if (c->role!=APP) return;
@@ -619,6 +620,7 @@ static void dispatch(XEvent *e) {
             int before=panel_scale;
             bool old_dark=dark;
             read_style();
+            if (before!=panel_scale) update_resize_cursors();
             if (before!=panel_scale || old_dark!=dark) EACH(item) refresh_frame(item);
             break;
         }
@@ -664,9 +666,7 @@ static bool start(void) {
     int event,error;
     has_shape=XShapeQueryExtension(display,&event,&error);
     read_style();
-    const unsigned cursor_shapes[]={XC_top_left_corner,XC_top_side,XC_top_right_corner,XC_right_side,
-                                    XC_bottom_right_corner,XC_bottom_side,XC_bottom_left_corner,XC_left_side};
-    for (int i=0;i<8;i++) resize_cursor[i]=XCreateFontCursor(display,cursor_shapes[i]);
+    update_resize_cursors();
     grab_shortcuts();
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC,&now);
@@ -740,6 +740,7 @@ int main(int argc, char **argv) {
         fputs("xdesx-wm: cannot open display\n",stderr);
         return 1;
     }
+    smooth_frames=preview;
     if (!start()) {
         XCloseDisplay(display);
         return 1;
@@ -765,7 +766,20 @@ int main(int argc, char **argv) {
         if (stack_dirty) publish_stack();
         if (layers) {
             layers = layers_event(layers,&event);
-            if (!layers) continue;
+            if (!layers) {
+                smooth_frames=false;
+                /* An explicit input shape would retain its previous size
+                 * when a title grows after compositor handoff. */
+                EACH(item) if (item->frame[0]) {
+                    XShapeCombineMask(display,item->frame[0],ShapeInput,0,0,None,ShapeSet);
+                    XDeleteProperty(display,item->frame[0],A(_XDESX_FRAME_STYLE));
+                    if (item->frame_mapped) {
+                        round_title(item);
+                        paint_frame(item);
+                    }
+                }
+                continue;
+            }
             /* Batch queued events but keep presenting during continuous input. */
             if (++burst >= 64 || !XPending(display)) {
                 layers_present(layers);

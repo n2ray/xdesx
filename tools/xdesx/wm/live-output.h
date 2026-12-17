@@ -6,6 +6,7 @@
 #include <X11/extensions/Xrender.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include "corner-paint.h"
 
 typedef struct LiveOutput LiveOutput;
 typedef struct {
@@ -14,6 +15,7 @@ typedef struct {
     Picture picture;
     XserverRegion cutout, edge;
     XRenderColor outline;
+    CornerPaint corners;
     int x, y, width, height;
 } LiveSource;
 
@@ -22,16 +24,19 @@ typedef struct {
  * every decorated window and keeping the client pixmap untouched. */
 static inline void live_copy_picture(Display *d, Picture target, const LiveSource *src) {
     XRenderComposite(d,PictOpSrc,src->picture,None,target,0,0,0,0,0,0,src->width,src->height);
+    if (src->edge) {
+        XFixesSetPictureClipRegion(d,target,0,0,src->edge);
+        XRenderFillRectangle(d,PictOpSrc,target,&src->outline,0,0,src->width,src->height);
+        XFixesSetPictureClipRegion(d,target,0,0,None);
+    }
+    if (src->corners.mask)
+        paint_corners(d,&src->corners,src->picture,target,PictOpSrc,0,0,src->width,src->height);
     if (src->cutout) {
         XRenderColor clear={0};
         XFixesSetPictureClipRegion(d,target,0,0,src->cutout);
         XRenderFillRectangle(d,PictOpClear,target,&clear,0,0,src->width,src->height);
+        XFixesSetPictureClipRegion(d,target,0,0,None);
     }
-    if (src->edge) {
-        XFixesSetPictureClipRegion(d,target,0,0,src->edge);
-        XRenderFillRectangle(d,PictOpSrc,target,&src->outline,0,0,src->width,src->height);
-    }
-    if (src->cutout || src->edge) XFixesSetPictureClipRegion(d,target,0,0,None);
 }
 
 enum LiveState { LIVE_FAILED, LIVE_CONNECTING, LIVE_READY_TO_SEND, LIVE_PENDING, LIVE_PRESENTED };

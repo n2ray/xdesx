@@ -94,7 +94,7 @@ def decorations(z,scale,dark=False):
 
 def cursor_images(kind):
     entries=[]
-    for size in (24,32,40,48):
+    for size in (24,30,32,36,40,42,48,60,72):
         im=Image.new("RGBA",(size*4,size*4))
         draw=ImageDraw.Draw(im)
         k=size/6
@@ -130,9 +130,9 @@ def write(z):
     for scale in (100,125,150,175,200,250,300):
         for dark in (False,True): decorations(z,scale,dark)
     for kind,names in {"arrow":"left_ptr default arrow top_left_arrow","text":"xterm text",
-        "horizontal":"left_side right_side sb_h_double_arrow ew-resize w-resize e-resize",
-        "vertical":"top_side bottom_side sb_v_double_arrow ns-resize n-resize s-resize",
-        "nwse":"top_left_corner bottom_right_corner nwse-resize nw-resize se-resize",
-        "nesw":"top_right_corner bottom_left_corner nesw-resize ne-resize sw-resize"}.items():
+        "horizontal":"xdesx-wm-ew left_side right_side sb_h_double_arrow ew-resize w-resize e-resize",
+        "vertical":"xdesx-wm-ns top_side bottom_side sb_v_double_arrow ns-resize n-resize s-resize",
+        "nwse":"xdesx-wm-nwse top_left_corner bottom_right_corner nwse-resize nw-resize se-resize",
+        "nesw":"xdesx-wm-nesw top_right_corner bottom_left_corner nesw-resize ne-resize sw-resize"}.items():
         data=cursor_images(kind)
         for name in names.split():z.writestr("share/icons/Xdesx/cursors/"+name,data)

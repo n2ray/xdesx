@@ -2,7 +2,8 @@
  * visible stack before its windows can disappear from that overlay. */
 #define _POSIX_C_SOURCE 200809L
 #include "layers.h"
-#include "corner.h"
+#include "corner-paint.h"
+#include <X11/Xutil.h>
 #include <X11/Xatom.h>
 #include <X11/extensions/Xcomposite.h>
 #include <X11/extensions/Xdamage.h>
@@ -30,7 +31,8 @@ typedef struct Layer {
     Pixmap pixmap;
     Picture picture;
     Damage damage;
-    XserverRegion shape, edge, cutout;
+    XserverRegion shape, edge, cutout, arcs;
+    CornerPaint corners;
     XRenderColor outline;
 } Layer;
 
@@ -75,6 +77,80 @@ static void footprint(Layers *s, const Layer *p) {
     invalidate(s,p->x,p->y,p->width,p->height);
 }
 
+/* Supersample only the small corner tiles, once per geometry. A colour or
+ * focus change reuses the A8 coverage, as do moves and content updates. */
+static Picture corner_mask(Display *d, Window root, int radius, int stroke, bool top) {
+    int side=2*radius;
+    XRenderPictFormat *alpha=XRenderFindStandardFormat(d,PictStandardA8);
+    if (!alpha) return None;
+    XImage *img=XCreateImage(d,DefaultVisual(d,DefaultScreen(d)),8,ZPixmap,0,NULL,side,side,8,0);
+    if (!img) return None;
+    img->data=calloc(side,img->bytes_per_line);
+    if (!img->data) { XDestroyImage(img); return None; }
+    enum { S=8 };
+    int outer=2*S*radius, inner=2*S*(radius>stroke ? radius-stroke : 0);
+    for (int row=0; row<radius; ++row) for (int x=0; x<radius; ++x) {
+        int inside=0, border=0;
+        for (int sy=0;sy<S;sy++) for (int sx=0;sx<S;sx++) {
+            int dx=outer-2*(S*x+sx)-1, dy=outer-2*(S*row+sy)-1;
+            int dist=dx*dx+dy*dy;
+            if (dist<inner*inner) ++inside;
+            else if (dist<outer*outer) ++border;
+        }
+        /* The second Over pass leaves (1 - border) of the first pass.
+         * Normalize so each final pixel contains exactly the sampled areas
+         * of client, stroke and background, including translucent clients. */
+        int available=S*S-border;
+        int content=available ? (inside*255+available/2)/available : 0;
+        int line=(border*255+S*S/2)/(S*S);
+        int y=top ? row : radius-row-1;
+        XPutPixel(img,x,y,content);
+        XPutPixel(img,side-1-x,y,content);
+        XPutPixel(img,x,y+radius,line);
+        XPutPixel(img,side-1-x,y+radius,line);
+    }
+    Pixmap map=XCreatePixmap(d,root,side,side,8);
+    GC gc=XCreateGC(d,map,0,NULL);
+    XPutImage(d,map,gc,img,0,0,0,0,side,side);
+    XFreeGC(d,gc);
+    XDestroyImage(img);
+    Picture mask=XRenderCreatePicture(d,map,alpha,0,NULL);
+    XFreePixmap(d,map);
+    return mask;
+}
+
+static void release_corners(Display *d, CornerPaint *c) {
+    if (c->mask) XRenderFreePicture(d,c->mask);
+    if (c->ink) XRenderFreePicture(d,c->ink);
+    *c=(CornerPaint){0};
+}
+
+static void frame_regions(Layers *s, Layer *p, int r, int stroke, bool top) {
+    Display *d=s->d;
+    CornerPaint *c=&p->corners;
+    if (r!=c->radius || stroke!=c->stroke || top!=c->top) {
+        release_corners(d,c);
+        if (r) *c=(CornerPaint){.mask=corner_mask(d,s->root,r,stroke,top),
+                                .radius=r,.stroke=stroke,.top=top};
+    }
+    if (!p->shape) {
+        XRectangle rect={0,0,p->width,p->height};
+        p->shape=XFixesCreateRegion(d,&rect,1);
+    }
+    if (c->mask) {
+        if (c->ink) XRenderFreePicture(d,c->ink);
+        c->ink=XRenderCreateSolidFill(d,&p->outline);
+        int y=top ? 0 : p->height-r;
+        XRectangle corners[]={{0,y,r,r},{p->width-r,y,r,r}};
+        p->arcs=XFixesCreateRegion(d,corners,2);
+        XFixesIntersectRegion(d,p->arcs,p->arcs,p->shape);
+        XFixesSubtractRegion(d,p->shape,p->shape,p->arcs);
+    }
+    XRectangle rect={stroke,top ? stroke : 0,p->width-2*stroke,p->height-stroke};
+    p->edge=XFixesCreateRegion(d,&rect,1);
+    XFixesSubtractRegion(d,p->edge,p->shape,p->edge);
+}
+
 /* Server requests on this connection execute in order. A previous frame can
  * still use its Picture until its composite request has run. The Damage ID is
  * specific to this pixmap lifetime, so a late event cannot dirty a new map. */
@@ -82,7 +158,8 @@ static void release_shape(Display *d, Layer *p) {
     if (p->shape) XFixesDestroyRegion(d,p->shape);
     if (p->edge) XFixesDestroyRegion(d,p->edge);
     if (p->cutout) XFixesDestroyRegion(d,p->cutout);
-    p->shape = p->edge = p->cutout = None;
+    if (p->arcs) XFixesDestroyRegion(d,p->arcs);
+    p->shape = p->edge = p->cutout = p->arcs = None;
 }
 
 static void retire(Layers *s, Window w) {
@@ -93,27 +170,11 @@ static void retire(Layers *s, Window w) {
     *link = p->next;
     footprint(s,p);
     release_shape(s->d,p);
+    release_corners(s->d,&p->corners);
     XDamageDestroy(s->d,p->damage);
     XRenderFreePicture(s->d,p->picture);
     XFreePixmap(s->d,p->pixmap);
     free(p);
-}
-
-/* The title has its own X Shape. Round the two bottom corners of its
- * client without modifying that client's bounding shape or input region.
- * Regions use pixmap coordinates and survive geometry-only moves. */
-static XserverRegion body(Display *d, const Layer *p, int radius, int inset) {
-    int w=p->width-2*inset, h=p->height-inset;
-    if (w<=0 || h<=0) return XFixesCreateRegion(d,NULL,0);
-    int r=radius>inset ? radius-inset : 0;
-    XRectangle lines[49];
-    int n=0;
-    if (h>r) lines[n++]=(XRectangle){inset,0,w,h-r};
-    for (int y=r-1; y>=0; --y) {
-        int dx=corner_inset(r,y);
-        if (w>2*dx) lines[n++]=(XRectangle){inset+dx,h-1-y,w-2*dx,1};
-    }
-    return XFixesCreateRegion(d,lines,n);
 }
 
 static void read_shape(Layers *s, Layer *p) {
@@ -133,33 +194,33 @@ static void read_shape(Layers *s, Layer *p) {
     int bits;
     unsigned long n,left;
     unsigned char *data=NULL;
-    if (XGetWindowProperty(d,p->window,s->frame_style,0,3,False,XA_CARDINAL,
-            &type,&bits,&n,&left,&data)==Success && type==XA_CARDINAL && bits==32 && n==3 && !left) {
-        const unsigned long *v=(const unsigned long *)data;
-        if (v[0]<=48 && v[1]>=1 && v[1]<=4 && p->width>2*(int)v[1] && p->height>(int)v[1]) {
-            int r=v[0];
-            if (r>p->width/2) r=p->width/2;
-            if (r>p->height) r=p->height;
-            if (full) p->opaque_radius=r;
-            XserverRegion mask=body(d,p,r,0);
-            if (p->shape) {
-                XFixesIntersectRegion(d,mask,mask,p->shape);
-                XFixesDestroyRegion(d,p->shape);
-            }
-            p->shape=mask;
-            p->edge=body(d,p,r,v[1]);
-            XFixesSubtractRegion(d,p->edge,mask,p->edge);
-            p->outline=(XRenderColor){((v[2]>>16)&255)*257,((v[2]>>8)&255)*257,(v[2]&255)*257,65535};
-        }
-    }
-    if (data) XFree(data);
 #ifdef LIVE_OUTPUT
+    /* Clear client-defined holes after all drawing, including the corners. */
     if (p->shape) {
         XRectangle rect={0,0,p->width,p->height};
         p->cutout=XFixesCreateRegion(d,&rect,1);
         XFixesSubtractRegion(d,p->cutout,p->cutout,p->shape);
     }
 #endif
+    bool styled=false;
+    if (XGetWindowProperty(d,p->window,s->frame_style,0,4,False,XA_CARDINAL,
+            &type,&bits,&n,&left,&data)==Success && type==XA_CARDINAL && bits==32 &&
+            (n==3 || n==4) && !left) {
+        const unsigned long *v=(const unsigned long *)data;
+        bool top=n==4 && v[3]==1;
+        if ((n==3 || top) && v[0]<=48 && v[1]>=1 && v[1]<=4 &&
+                p->width>2*(int)v[1] && p->height>(int)v[1]) {
+            int r=v[0];
+            if (r>p->width/2) r=p->width/2;
+            if (r>p->height) r=p->height;
+            if (full) p->opaque_radius=top ? -1 : r;
+            p->outline=(XRenderColor){((v[2]>>16)&255)*257,((v[2]>>8)&255)*257,(v[2]&255)*257,65535};
+            frame_regions(s,p,r,v[1],top);
+            styled=true;
+        }
+    }
+    if (!styled) release_corners(d,&p->corners);
+    if (data) XFree(data);
 }
 
 static void track(Layers *s, Window w) {
@@ -289,6 +350,13 @@ static void paint_root(Layers *s) {
             XFixesSetPictureClipRegion(d,s->canvas,0,0,s->scratch);
             XRenderFillRectangle(d,PictOpSrc,s->canvas,&p->outline,p->x,p->y,p->width,p->height);
         }
+        if (p->arcs) {
+            XFixesCopyRegion(d,s->scratch,p->arcs);
+            XFixesTranslateRegion(d,s->scratch,p->x,p->y);
+            XFixesIntersectRegion(d,s->scratch,s->scratch,s->dirty);
+            XFixesSetPictureClipRegion(d,s->canvas,0,0,s->scratch);
+            paint_corners(d,&p->corners,p->picture,s->canvas,PictOpOver,p->x,p->y,p->width,p->height);
+        }
         if (p->shape) XFixesSetPictureClipRegion(d,s->canvas,0,0,s->dirty);
     }
     XRenderComposite(d,PictOpSrc,s->canvas,None,s->output,0,0,0,0,0,0,s->width,s->height);
@@ -370,7 +438,7 @@ static int stack_sources(const Layers *s, LiveSource *items, uint64_t *bytes) {
         if (n==LIVE_MAX || *bytes>LIVE_BYTES || p->width>LIVE_LIMIT || p->height>LIVE_LIMIT)
             return -1; /* never place the overflow underneath */
         if (items) items[n] = (LiveSource){.id=p->generation,.version=p->version,
-            .picture=p->picture,.cutout=p->cutout,.edge=p->edge,.outline=p->outline,
+            .picture=p->picture,.cutout=p->cutout,.edge=p->edge,.outline=p->outline,.corners=p->corners,
             .x=p->x,.y=p->y,.width=p->width,.height=p->height};
         ++n;
     }

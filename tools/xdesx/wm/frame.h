@@ -10,7 +10,7 @@
 #endif
 
 static int panel_scale=100;
-static bool dark, has_shape;
+static bool dark, has_shape, smooth_frames;
 static Cursor resize_cursor[8];
 
 static unsigned long cardinal(Window w, Atom name, unsigned long fallback) {
@@ -153,6 +153,7 @@ static int frame_radius(Client *c) {
 static void clear_frame_style(Client *c) {
     if (c->frame_style[1]) {
         XDeleteProperty(display,c->key.xid,A(_XDESX_FRAME_STYLE));
+        if (c->frame[0]) XDeleteProperty(display,c->frame[0],A(_XDESX_FRAME_STYLE));
         memset(c->frame_style,0,sizeof(c->frame_style));
     }
 }
@@ -168,20 +169,22 @@ static void paint_frame(Client *c) {
     bool active=desk.active==c;
     unsigned long bg=dark?(active?0x303238:0x26282c):(active?0xf8f8fa:0xe9eaed);
     unsigned long fg=dark?0xeeeff2:0x19191b;
-    unsigned long line=dark?(active?0x777b83:0x565960):(active?0x858994:0xa6a9b0);
+    unsigned long line=dark?(active?0x505359:0x414349):(active?0xc6c8ce:0xcccfd4);
     int radius=frame_radius(c), stroke=(panel_scale+50)/100;
-    unsigned long style[]={(unsigned long)radius,(unsigned long)stroke,line};
+    unsigned long style[]={(unsigned long)radius,(unsigned long)stroke,line,1};
     if (c->layout) clear_frame_style(c);
-    else if (memcmp(c->frame_style,style,sizeof(style))) {
-        memcpy(c->frame_style,style,sizeof(style));
+    else if (memcmp(c->frame_style,style,sizeof(c->frame_style))) {
+        memcpy(c->frame_style,style,sizeof(c->frame_style));
         put(c->key.xid,A(_XDESX_FRAME_STYLE),XA_CARDINAL,style,3);
+        /* The fourth word identifies the title's upper corners. */
+        if (smooth_frames) put(c->frame[0],A(_XDESX_FRAME_STYLE),XA_CARDINAL,style,4);
     }
     if (desk.active!=c) fg=dark?0xa9abb0:0x68696e;
     XSetForeground(display,gc,bg);
     XFillRectangle(display,pm,gc,0,0,w,h);
     XSetForeground(display,gc,line);
     XFillRectangle(display,pm,gc,0,h-stroke,w,stroke);
-    if (!c->layout) {
+    if (!smooth_frames && !c->layout) {
         for (int y=0;y<radius+stroke && y<h;++y) {
             int inset=corner_inset(radius,y);
             if (y<stroke) XFillRectangle(display,pm,gc,inset,y,w-2*inset,1);
@@ -252,7 +255,8 @@ static void paint_frame(Client *c) {
     XFreePixmap(display,pm);
 }
 
-/* Crop the title alone without modifying the client's bounding or input shape. */
+/* Let the compositor blend the outermost pixels. Keep binary hit testing
+ * for the title; without a compositor the same shape crops its image. */
 static void round_title(Client *c) {
     if (!has_shape) return;
     int radius=frame_radius(c);
@@ -262,7 +266,7 @@ static void round_title(Client *c) {
         lines[y]=(XRectangle){inset,y,c->frame_width-2*inset,1};
     }
     lines[radius]=(XRectangle){0,radius,c->frame_width,c->title-radius};
-    XShapeCombineRectangles(display,c->frame[0],ShapeBounding,0,0,lines,radius+1,ShapeSet,YSorted);
+    XShapeCombineRectangles(display,c->frame[0],smooth_frames ? ShapeInput : ShapeBounding,0,0,lines,radius+1,ShapeSet,YSorted);
 }
 
 static void stack_frame(Client *c) {
@@ -294,7 +298,7 @@ static void sync_frame(Client *c, Rect r) {
         Rect t=strips[i];
         if (!c->frame[i]) {
             XSetWindowAttributes a={.override_redirect=True,.event_mask=ButtonPressMask|ButtonReleaseMask|PointerMotionMask|EnterWindowMask};
-            if (!i) a.event_mask|=ExposureMask;
+            if (!i) a.event_mask|=ExposureMask|PropertyChangeMask;
             c->frame[i]=XCreateWindow(display,root,t.x,t.y,t.w,t.h,0,CopyFromParent,
                 i ? InputOnly : InputOutput,CopyFromParent,CWOverrideRedirect|CWEventMask,&a);
             c->hover_dir[i]=-1;

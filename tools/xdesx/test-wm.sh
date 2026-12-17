@@ -26,13 +26,17 @@ if [ -x /opt/X11/bin/Xvfb ]; then
     x11="-I/opt/X11/include -L/opt/X11/lib -lX11"
     layers="-lXcomposite -lXdamage -lXfixes -lXrender -lXext"
     xtst=-lXtst
+    fixes=-lXfixes
+    cursor=-lXcursor
 else
     x11=$(pkg-config --cflags --libs x11)
     layers=$(pkg-config --cflags --libs xcomposite xdamage xfixes xrender xext)
     xtst=$(pkg-config --cflags --libs xtst)
+    fixes=$(pkg-config --cflags --libs xfixes)
+    cursor=$(pkg-config --cflags --libs xcursor)
 fi
-"$cc" -std=c11 -Wall -Wextra -Werror wm/main.c wm/layers.c -o "$tmp/xdesx-wm" $layers $x11
-"$cc" -std=c11 -Wall -Wextra -Werror wm/test-x11.c -o "$tmp/test-x11" $xtst $x11
+"$cc" -std=c11 -Wall -Wextra -Werror wm/main.c wm/layers.c -o "$tmp/xdesx-wm" $cursor $layers $x11
+"$cc" -std=c11 -Wall -Wextra -Werror wm/test-x11.c -o "$tmp/test-x11" $xtst $fixes $x11
 "$cc" -std=c11 -Wall -Wextra -Werror wm/test-layers.c -o "$tmp/test-layers" $xtst $layers $x11
 "$cc" -std=c11 -Wall -Wextra -Werror test-window-resize.c -o "$tmp/test-window-resize" $layers $x11
 

@@ -53,8 +53,12 @@ static gboolean dismiss_blur(GtkWidget *w,GdkEventFocus *e,gpointer data) {
     return FALSE;
 }
 
-static void popup_shape(GtkWidget *w,GtkAllocation *a,GtkWidget *anchor) {
-    int radius=MIN(MIN(a->width,a->height)/2,MAX(3,gtk_widget_get_allocated_height(anchor)/4));
+static void popup_shape(GtkWidget *w,GtkAllocation *a,gpointer data) {
+    // Match the popup CSS radius (0.5em) in GTK logical pixels.
+    double font_px=14;
+    gtk_style_context_get(gtk_widget_get_style_context(w),gtk_widget_get_state_flags(w),
+                          "font-size",&font_px,NULL);
+    int radius=MIN(MIN(a->width,a->height)/2,(int)round(font_px/2));
     cairo_region_t *region=cairo_region_create();
     for(int y=0;y<radius;y++) {
         double dy=radius-y-.5;
@@ -66,11 +70,28 @@ static void popup_shape(GtkWidget *w,GtkAllocation *a,GtkWidget *anchor) {
     }
     cairo_rectangle_int_t center={0,radius,a->width,a->height-2*radius};
     cairo_region_union_rectangle(region,&center);
-    gtk_widget_shape_combine_region(w,region);
+    GdkScreen *screen=gtk_widget_get_screen(w);
+    gboolean alpha=gdk_screen_is_composited(screen) &&
+                   gtk_widget_get_visual(w)==gdk_screen_get_rgba_visual(screen);
+    // Keep transparent corners click-through on both paths. GTK also sets
+    // the toplevel input region while mapping, so reapply ours after map.
+    if(gtk_widget_get_realized(w))
+        gdk_window_input_shape_combine_region(gtk_widget_get_window(w),region,0,0);
+    gtk_widget_shape_combine_region(w,alpha ? NULL : region);
     cairo_region_destroy(region);
 }
 
+static void refresh_popup_shape(GtkWidget *w,gpointer data) {
+    GtkAllocation a;
+    gtk_widget_get_allocation(w,&a);
+    popup_shape(w,&a,NULL);
+    gtk_widget_queue_draw(w);
+}
+
 static void panel_popup(GtkWindow *window,GtkWidget *anchor) {
+    GtkWidget *popup=GTK_WIDGET(window);
+    GdkVisual *rgba=gdk_screen_get_rgba_visual(gtk_widget_get_screen(popup));
+    if(rgba) gtk_widget_set_visual(popup,rgba);
     gtk_window_set_decorated(window,FALSE);
     gtk_window_set_resizable(window,FALSE);
     gtk_window_set_skip_taskbar_hint(window,TRUE);
@@ -79,7 +100,9 @@ static void panel_popup(GtkWindow *window,GtkWidget *anchor) {
     gtk_window_set_transient_for(window,GTK_WINDOW(gtk_widget_get_toplevel(anchor)));
     g_signal_connect(window,"key-press-event",G_CALLBACK(dismiss_key),NULL);
     g_signal_connect(window,"focus-out-event",G_CALLBACK(dismiss_blur),NULL);
-    g_signal_connect_object(window,"size-allocate",G_CALLBACK(popup_shape),anchor,0);
+    g_signal_connect(window,"size-allocate",G_CALLBACK(popup_shape),NULL);
+    g_signal_connect_after(window,"map",G_CALLBACK(refresh_popup_shape),NULL);
+    g_signal_connect(window,"composited-changed",G_CALLBACK(refresh_popup_shape),NULL);
     popup_position(window,anchor);
     gtk_widget_show(GTK_WIDGET(window));
     popup_position(window,anchor);

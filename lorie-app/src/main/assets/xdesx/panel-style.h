@@ -78,7 +78,7 @@ static void style_desktop(Panel *p) {
         "#settings-nav .settings-group {color:@muted;font-size:0.85em;font-weight:600;margin:0.8em 0.9em 0.25em;}"
         "#xdesx-panel {border-bottom:1px solid @divider;}"
         "#xdesx-launcher,#xdesx-notifications,#xdesx-volume,menu,popover {"
-        "border:1px solid mix(@divider,@ink,0.22);border-radius:0.5em;}"
+        "border:1px solid mix(@surface,@ink,0.16);border-radius:0.5em;}"
         "dialog#xdesx-settings {border:1px solid @divider;}"
         "#xdesx-launcher entry:focus {border-color:@focus_ring;}"
         "menuitem {padding:0.35em 0.65em;}",colors->str,settings_colors,14*p->scale/100,8*p->scale/100,8*p->scale/100,(5*p->scale+50)/100,22*p->scale/100,p->dark?"#ff827b":"#ba322e",7*p->scale/100);

@@ -4,7 +4,9 @@
 #include <X11/Xatom.h>
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
+#include <X11/cursorfont.h>
 #include <X11/extensions/XTest.h>
+#include <X11/extensions/Xfixes.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -336,6 +338,19 @@ static void frame_press(Window w, int x, int y) {
     settle(w);
 }
 
+static int diagonal_cursor(int size,int slope) {
+    XFixesCursorImage *image=XFixesGetCursorImage(d);
+    if (!image) return 0;
+    int centered=image->width==size && image->height==size &&
+                 image->xhot==size/2 && image->yhot==size/2;
+    long long moment=0;
+    for (int y=0;y<image->height;y++) for (int x=0;x<image->width;x++)
+        moment+=(long long)((image->pixels[y*image->width+x]>>24)&255)*
+                 (x-image->xhot)*(y-image->yhot);
+    XFree(image);
+    return centered && moment*slope>0;
+}
+
 static void decorations(Window previous, int width, int height) {
     unsigned long scale=125;
     XChangeProperty(d,root,atom("_XDESX_PANEL_SCALE"),XA_CARDINAL,32,PropModeReplace,
@@ -360,7 +375,21 @@ static void decorations(Window previous, int width, int height) {
     for (int corner=0;corner<4;corner++) {
         int left=corner==0 || corner==3, top=corner<2;
         int x=left?119:538, y=top?119:393;
+        int slope=left==top ? 1 : -1;
+        CHECK(XTestFakeMotionEvent(d,DefaultScreen(d),x,y,0));
+        AWAIT(diagonal_cursor(30,slope));
+        if (!corner) {
+            /* The panel replaces named theme cursors on a different connection. */
+            Cursor arrow=XCreateFontCursor(d,XC_left_ptr);
+            XFixesChangeCursorByName(d,arrow,"top_left_corner");
+            XFixesChangeCursorByName(d,arrow,"nwse-resize");
+            XFreeCursor(d,arrow);
+            XSync(d,False);
+            CHECK(diagonal_cursor(30,slope));
+        }
         frame_press(w,x,y);
+        CHECK(XTestFakeMotionEvent(d,DefaultScreen(d),300,200,0));
+        AWAIT(preview(w) && diagonal_cursor(30,slope));
         release_at(w,x+(left?-20:20),y+(top?-20:20));
         AWAIT(geometry(w,left?100:120,top?140:160,437,252));
         XMoveResizeWindow(d,w,120,160,417,232);
@@ -378,10 +407,15 @@ static void decorations(Window previous, int width, int height) {
                         (unsigned char *)&ui,1);
         AWAIT(value(w,"_XDESX_FRAME_STYLE",XA_CARDINAL,0)==32*ui/100*3/8);
         CHECK(value(w,"_XDESX_FRAME_STYLE",XA_CARDINAL,1)==(ui+50)/100);
+        XWindowAttributes attr;
+        CHECK(XGetWindowAttributes(d,title,&attr));
+        CHECK(XTestFakeMotionEvent(d,DefaultScreen(d),attr.x-1,attr.y-1,0));
+        AWAIT(diagonal_cursor(24*ui/100,1));
     }
     XChangeProperty(d,root,atom("_XDESX_PANEL_SCALE"),XA_CARDINAL,32,PropModeReplace,
                     (unsigned char *)&scale,1);
     AWAIT(geometry(title,120,120,417,40));
+    puts("PASS XFixes cursor images: centered hotspot and diagonal orientation in all four hover and drag grabs, 24-72px at 100-300 percent");
     puts("PASS all four external diagonal resize corners, dark/light stroke and 100-300 percent UI scales");
     frame_press(w,170,140);
     release_at(w,195,170);
