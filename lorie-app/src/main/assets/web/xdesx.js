@@ -17,7 +17,7 @@ const T = zh ? {
   full: '全屏', kbd: '键盘', sound: '声音', quit: '断开', soundOn: '点一下画面，打开声音并保持屏幕常亮',
   back: '返回', home: '主页', overview: '启动台', tools: '工具',
   backBlocked: '已拦住返回，要离开请点右边的蓝条，再点断开', bye: '已断开。', reconnect: '重新连接',
-  lockHint: '点一下画面锁定鼠标，按 Esc 解锁', ended: '手机结束了投屏', leave: '要断开 xdesx 吗？',
+  lockHint: '点一下画面锁定鼠标，按 Esc 解锁', ended: '手机结束了投屏',
   noPicture: '连上了手机，但几次都没有画面，已停止重连。看一下手机上 xdesx 的提示。',
 } : {
   title: 'Connect to the phone', connecting: 'Connecting to the phone…',
@@ -29,7 +29,7 @@ const T = zh ? {
   full: 'Full screen', kbd: 'Keyboard', sound: 'Sound', quit: 'Disconnect', soundOn: 'Tap the picture to turn on sound and keep the screen on',
   back: 'Back', home: 'Home', overview: 'Launchpad', tools: 'Tools',
   backBlocked: 'Back is blocked; to leave, tap the blue handle on the right, then Disconnect', bye: 'Disconnected.', reconnect: 'Connect again',
-  lockHint: 'Click the picture to capture the mouse, Esc to release', ended: 'The phone ended the stream', leave: 'Disconnect xdesx?',
+  lockHint: 'Click the picture to capture the mouse, Esc to release', ended: 'The phone ended the stream',
   noPicture: 'Connected several times without a picture, so this stopped trying. Look at xdesx on the phone.',
 };
 
@@ -41,7 +41,7 @@ const IN_MOVE = 20, IN_BUTTON = 21, IN_SCROLL = 22, IN_KEY = 23, IN_TEXT = 24, I
 const FEATURE_ACTIONS = 1;
 
 const $ = id => document.getElementById(id);
-const stage = $('stage'), video = $('video'), canvas = $('canvas'), kbd = $('kbd');
+const stage = $('stage'), video = $('video'), rtcVideo = $('rtc'), canvas = $('canvas'), kbd = $('kbd');
 const panel = $('panel'), statusEl = $('status'), awake = $('awake'), noteEl = $('note');
 const connectBtn = $('b-connect'), bar = $('bar'), hint = $('hint');
 const titleEl = $('title'), footEl = $('foot');
@@ -86,7 +86,15 @@ const apple = /Mac|iPad|iPhone/.test(navigator.platform || navigator.userAgent);
 
 const pixelRatio = () => Math.min(devicePixelRatio || 1, 3);
 // The page's area in device pixels. The phone makes the desktop in this shape, so the picture fills the page
-function pageSize() { return [Math.round(innerWidth * pixelRatio()), Math.round(innerHeight * pixelRatio())]; }
+function pageSize() {
+  let w = innerWidth, h = innerHeight;
+  // The video alone fills the screen, whose sides iPadOS gives as held upright
+  if (rtcVideo.webkitDisplayingFullscreen) {
+    const wide = w > h;
+    [h, w] = [screen.width, screen.height].sort((a, b) => wide ? a - b : b - a);
+  }
+  return [Math.round(w * pixelRatio()), Math.round(h * pixelRatio())];
+}
 
 function show(text, opts = {}) {
   panel.classList.remove('hidden');
@@ -189,7 +197,7 @@ const stats = { path: '', framesIn: 0, keys: 0, configs: 0, decoded: 0, errors: 
 // offset from this one comes from TIME messages, keeping the sample with the shortest round trip, as NTP does.
 // rttMs: to the phone and back. arriveMs: capture to here (encoding, sending, network). decodeMs: here to handed to the
 // display. totalMs: capture to handed to the display. The monitor's own delay comes on top and cannot be seen from here.
-const lat = { times: [], arrivals: new Map(), arrive: [], decode: [], total: [], input: [], inputAt: 0, lastInput: 0, bytes: 0, shown: 0, shownAt: 0, gap: 0 };
+const lat = { times: [], arrivals: new Map(), arrive: [], decode: [], total: [], input: [], inputAt: 0, lastInput: 0, bytes: 0, shown: 0, shownAt: 0, gap: 0, pts: 0, sourceGap: 0 };
 function askTime() {
   const b = new DataView(new ArrayBuffer(8));
   b.setFloat64(0, performance.now());
@@ -206,6 +214,8 @@ function bestTime() { return lat.times.reduce((a, b) => !a || b.rtt < a.rtt ? b 
 function ageOf(pts, at) { const t = bestTime(); return t ? at - (pts / 1000 - t.offset) : null; }
 function noteArrival(pts) {
   const now = performance.now();
+  if (lat.pts) lat.sourceGap = Math.max(lat.sourceGap, pts - lat.pts);
+  lat.pts = pts;
   lat.arrivals.set(pts, now);
   if (lat.arrivals.size > 240) lat.arrivals.delete(lat.arrivals.keys().next().value);
   const age = ageOf(pts, now);
@@ -270,21 +280,22 @@ function debugTick() {
   Object.assign(stats, { path: rtc && rtc.shown !== null ? 'webrtc' : player ? player.name : '' }, rtc ? rtc.info : null);
   const best = bestTime();
   Object.assign(stats, { rttMs: best ? Math.round(best.rtt) : null, arriveMs: median(lat.arrive), decodeMs: median(lat.decode), totalMs: median(lat.total), inputMs: recentMedian(lat.input) });
-  // gapMs: the longest time without a new picture. While something moves it should stay near 17
-  Object.assign(stats, { shown: lat.shown, gapMs: Math.round(lat.gap), mbps: Math.round(lat.bytes * 8 / 1e5) / 10, size: streamW + 'x' + streamH });
-  lat.shown = lat.gap = lat.bytes = 0;
+  // gapMs: the longest time without a new picture. While something moves it should stay near 17. sourceGapMs: the same
+  // between two pictures as the phone took them, so what is above it came on the way
+  Object.assign(stats, { shown: lat.shown, gapMs: Math.round(lat.gap), sourceGapMs: Math.round(lat.sourceGap / 1000), mbps: Math.round(lat.bytes * 8 / 1e5) / 10, size: streamW + 'x' + streamH });
+  lat.shown = lat.gap = lat.bytes = lat.sourceGap = 0;
   askTime();
   const s = JSON.stringify(stats);
   if (!debugEl) {
     // Outside the stage, so a click here does not take the mouse. It is rewritten every second, hence the button
     const box = document.createElement('div');
-    box.style.cssText = 'position:fixed;left:6px;bottom:6px;padding:6px 8px;background:rgba(0,0,0,.7);z-index:20;max-width:90vw';
+    box.style.cssText = 'position:fixed;left:6px;bottom:6px;padding:6px 8px;background:rgba(0,0,0,.7);z-index:20;max-width:90vw;pointer-events:none';
     const copy = document.createElement('button');
     copy.textContent = 'Copy';
-    copy.style.cssText = 'font:12px monospace;margin-bottom:4px';
+    copy.style.cssText = 'font:12px monospace;margin-bottom:4px;pointer-events:auto';
     copy.addEventListener('click', () => copyText(JSON.stringify(stats), copy));
     debugEl = document.createElement('pre');
-    debugEl.style.cssText = 'margin:0;font:12px monospace;color:#7f7;white-space:pre-wrap;-webkit-user-select:text;user-select:text';
+    debugEl.style.cssText = 'margin:0;font:12px monospace;color:#7f7;white-space:pre-wrap';
     box.append(copy, debugEl);
     document.body.appendChild(box);
   }
@@ -658,7 +669,6 @@ class MsePlayer {
 // ---------------------------------------------------------------- video: WebRTC
 // The phone offers, the stream goes on over the WebSocket until UDP is through, and goes back to it when UDP fails. Lost
 // packets are asked for again and the decoder is the browser's own, on plain HTTP too.
-const rtcVideo = $('rtc');
 let rtc = null, rtcUsable = false, rtcHevc = false, rtcProfile = '';
 try {
   const codecs = RTCRtpReceiver.getCapabilities('video').codecs;
@@ -729,6 +739,8 @@ function closeRtc() {
   clearInterval(rtc.timer);
   rtc.pc.close();
   rtc = null;
+  // The picture goes on in the page
+  if (rtcVideo.webkitDisplayingFullscreen) rtcVideo.webkitExitFullscreen();
   rtcVideo.srcObject = null;
   rtcVideo.classList.remove('on');
 }
@@ -1186,6 +1198,12 @@ for (const ev of ['touchend', 'click']) document.addEventListener(ev, () => {
 function fullscreenEl() { return document.fullscreenElement || document.webkitFullscreenElement; }
 function toggleFullscreen() {
   const d = document.documentElement;
+  // Chrome and the like on an iPad (CriOS, FxiOS, EdgiOS): the video itself. For a page that is full screen their toolbar
+  // goes on taking its height and leaves the top empty; Safari's does not, and the page keeps its tools there.
+  // An iPhone may have no other full screen
+  if (apple && (/iOS\//.test(navigator.userAgent) || !(d.requestFullscreen || d.webkitRequestFullscreen)) && viewOnly && rtcVideo.classList.contains('on') && rtcVideo.webkitSupportsFullscreen) {
+    try { rtcVideo.webkitEnterFullscreen(); return; } catch (e) { noteError(e); }
+  }
   if (fullscreenEl()) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
   const req = d.requestFullscreen || d.webkitRequestFullscreen;
   if (!req) return;
@@ -1221,7 +1239,7 @@ $('b-kbd').addEventListener('click', () => {
 });
 $('b-sound').addEventListener('click', () => { if (sound) sound.unlock(); });
 $('b-quit').addEventListener('click', () => {
-  if (!confirm(T.leave)) return;
+  // No confirm(): the browsers in projectors and TVs often show none and answer no. "Connect again" undoes a wrong press
   quitting = true;
   // Let go of keys and buttons first: the phone stops reading at BYE (item 8)
   releaseAll();
@@ -1268,10 +1286,14 @@ const standalone = matchMedia('(display-mode: standalone), (display-mode: fullsc
 noteEl.textContent = standalone ? '' : T.noteHttp;
 // Once the window has its new shape, not on the way there: each size is a new desktop size and a new encoder
 let resizeTimer = 0;
-window.addEventListener('resize', () => {
+function resized() {
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => { if (live) send(SIZE, new Uint8Array([...pageSize(), Math.round(160 * pixelRatio())].flatMap(u16))); }, 300);
-});
+}
+window.addEventListener('resize', resized);
+rtcVideo.addEventListener('webkitbeginfullscreen', resized);
+// iPadOS stops a video that leaves its full screen
+rtcVideo.addEventListener('webkitendfullscreen', () => { resized(); rtcVideo.play().catch(() => { /* the next tap */ }); });
 requestWakeLock();
 detected.then(connect, connect);
 })();

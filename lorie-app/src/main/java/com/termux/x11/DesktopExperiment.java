@@ -12,7 +12,7 @@ import java.util.Map;
 /** Private, one-start diagnostics. Not a user setting. */
 final class DesktopExperiment {
     // Keep the shell method, build guard and one-start file on the same beta.
-    private static final int BETA=34;
+    private static final int BETA=35;
     static final String REQUEST="run/xdesx-wm-b"+BETA;
     private static volatile DesktopExperiment current=new DesktopExperiment("");
     final String mode;

@@ -1637,7 +1637,7 @@ final class WirelessDisplay {
                         }
                         continue;
                     }
-                    if(displayOnly && type!=KEY_FRAME && type!=SIZE && type!=BYE)continue;
+                    if(displayOnly && type!=KEY_FRAME && type!=SIZE && type!=TIME && type!=BYE)continue;
                     if (type == FILE_START && inputReceiver) fileStart(new String(b, StandardCharsets.UTF_8));
                     else if (type == FILE_DATA && inputReceiver) fileData(b);
                     else if (type == FILE_END && inputReceiver) fileEnd(true);

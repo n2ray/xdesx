@@ -46,7 +46,8 @@ html, body {
 #tools button:active { background: rgba(255, 255, 255, .12); }
 #tools button.on { color: #7fabfa; }
 #tools #b-quit { color: #ffdd55; }
-#handle { padding: 16px 8px 16px 10px; cursor: pointer; }
+/* A button, so that a TV remote's arrow keys reach it */
+#handle { padding: 16px 8px 16px 10px; border: 0; background: none; cursor: pointer; }
 #handle span { display: block; width: 7px; height: 64px; border-radius: 4px; background: #3d7ef5; }
 #hint {
   position: fixed; bottom: calc(env(safe-area-inset-bottom) + 18px); left: 50%; transform: translateX(-50%);
