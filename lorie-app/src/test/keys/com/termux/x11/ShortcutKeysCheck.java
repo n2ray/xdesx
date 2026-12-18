@@ -35,7 +35,28 @@ public final class ShortcutKeysCheck {
             x.input.resetCapturedKeys();
             check(x.held.isEmpty(), "a reset leaves " + x.held);
         }
+        oneCursor();
         System.out.println("ShortcutKeysCheck ok");
+    }
+
+    /** A browser's mouse has its own pointer: the desktop's cursor is in the picture only while that one does not stand in. */
+    private static void oneCursor() {
+        DesktopInput input = new X(false).input;
+        boolean[] shown = {false};
+        input.cursorShown = () -> shown[0] = true;
+        LorieView v = DesktopInput.view();
+        LorieView.onDesktop = false;
+        check(!input.warpToDisplayPoint(2, 10, 10, 5, 5, true) && !v.browser, "a place off the desktop must leave its cursor");
+        LorieView.onDesktop = true;
+        check(input.warpToDisplayPoint(2, 10, 10, 5, 5, true) && v.browser, "the browser's pointer alone");
+        v.browser = false;  // another X server or view: its cursor is back
+        android.os.SystemClock.now += 1000;
+        input.keepCursorHidden();
+        check(v.browser, "two cursors while the mouse rests");
+        input.move(1, 1);
+        check(!v.browser && shown[0], "the phone's touchpad shows the desktop's cursor, and says so");
+        input.keepCursorHidden();
+        check(!v.browser, "nothing hides it again");
     }
 
     private static void expect(X x, String wanted, int[] keys) {
@@ -116,15 +137,17 @@ final class LorieView {
     void sendKeyboardKey(int scan, boolean down) { ShortcutKeysCheck.X.now.key(scan, down); }
     void sendLayoutKey(int sym, boolean down) { ShortcutKeysCheck.X.now.symbol(sym, down); }
     // Not for keys
-    void setCursorHidden(boolean hidden) {}
+    boolean browser;
+    static boolean onDesktop;
+    void setBrowserCursor(boolean shown) { browser = shown; }
     void sendMouseEvent(float x, float y, int button, boolean down, boolean relative) {}
     void sendMouseWheelEvent(float x, float y) {}
     void sendTextEvent(byte[] text) {}
     android.graphics.Point screenSize() { return null; }
     android.graphics.PointF getRealCursorPosition() { return null; }
-    android.view.Display getDisplay() { return null; }
-    static boolean usesPhoneOutput(android.view.Display d) { return false; }
-    boolean matchesPhoneSurface(int w, int h) { return false; }
-    boolean mapViewPointToDesktop(float[] p) { return false; }
+    android.view.Display getDisplay() { return new android.view.Display(); }
+    static boolean usesPhoneOutput(android.view.Display d) { return true; }
+    boolean matchesPhoneSurface(int w, int h) { return true; }
+    boolean mapViewPointToDesktop(float[] p) { return onDesktop; }
     void getLocationOnScreen(int[] at) {}
 }

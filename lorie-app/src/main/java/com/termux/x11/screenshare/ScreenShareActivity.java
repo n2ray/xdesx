@@ -387,6 +387,15 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         return true;
     }
 
+    /** A browser's mouse at this pixel of the display. The arrow is drawn there, as for the phone's touchpad. */
+    public static void picturePointer(int display, float x, float y, PadControls controls) {
+        ScreenShareActivity a = onDisplay(display);
+        if (a == null || !a.acceptsInput(display) || !a.picturePoint(x, y, null)) return;
+        a.phonePointer = true;
+        a.desktopInput.moveToFraction(a.padPosition[0], a.padPosition[1]);
+        if (controls != null) controls.handle((int)x, (int)y, 1, 0, false);
+    }
+
     /** The phone controller and the viewer share the main thread and the authenticated input session. */
     public static boolean fullscreenPad(int display, int op, float x, float y, PadControls controls) {
         ScreenShareActivity a = onDisplay(display);

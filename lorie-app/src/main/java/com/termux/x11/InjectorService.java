@@ -1261,7 +1261,7 @@ public class InjectorService extends IInjector.Stub {
         }
     }
     private void restoreDesktopPad() {
-        if(desktopDevices!=null && desktopPad==null) {
+        if(desktopDevices!=null && desktopPad==null && !browserMouse) {
             try {desktopPad=new DesktopMouse();}
             catch(java.io.IOException e){Log.w(TAG,"restore phone mouse",e);}
         }
@@ -1282,8 +1282,23 @@ public class InjectorService extends IInjector.Stub {
     private FullscreenSecureWatch secureWatch;
     private boolean secureWindow, securePointer;
 
+    // A browser's mouse says where the pointer is, and Android's own cannot be put there: until fullscreen ends every
+    // mouse and the phone's touchpad move the one drawn here, as over a protected window. Ours goes, or its arrow stays.
+    private volatile boolean browserMouse;
+    private void browserMouse() {
+        if (browserMouse) return;
+        synchronized (appDisplays) {
+            if (fullscreenMouse == null || fullscreenPassthrough) return;
+            browserMouse = true;
+            if (desktopPad != null) try { desktopPad.close(); }
+            catch (java.io.IOException e) { Log.w(TAG, "close phone mouse", e); }
+            desktopPad = null;
+            updateSecurePointer();
+        }
+    }
+
     private void updateSecurePointer() {
-        boolean enabled = secureWindow && !fullscreenPassthrough && fullscreenMouse != null;
+        boolean enabled = (secureWindow || browserMouse) && !fullscreenPassthrough && fullscreenMouse != null;
         if (enabled == securePointer) return;
         securePointer = enabled;
         fullscreenMouse.setGrabbed(enabled || castPointer);
@@ -1412,8 +1427,9 @@ public class InjectorService extends IInjector.Stub {
         }
         if (phoneImeDisplay == external) phoneImeDisplay = -1;
         imes.place(external, false);
-        padPointerVisible = castPointer = false;
-        if(linearFullscreenPad) restoreDesktopPad();
+        boolean padClosed = linearFullscreenPad || browserMouse;
+        padPointerVisible = castPointer = browserMouse = false;
+        if (padClosed) restoreDesktopPad();
         linearFullscreenPad=false;
         xdesxNativeDisplay = -1;
         xdesxFullscreenWindow = -1;
@@ -1441,6 +1457,7 @@ public class InjectorService extends IInjector.Stub {
     @Override public void xdesxNativeInput(int op,float x,float y) {
         int display=xdesxNativeDisplay;
         if (display<0) return;
+        if (op==5) browserMouse();
         post(() -> {
             if (xdesxNativeDisplay!=display || fullscreenPassthrough) return;
             if (!castPointer && (fullscreenDevices != null || linearFullscreenPad) && op >= 1 && op <= 3 && !padPointerVisible) {
@@ -1451,6 +1468,7 @@ public class InjectorService extends IInjector.Stub {
                 case 1: injector.moveBy(x,y); break;
                 case 2: injector.button((int)x==1?1:(int)x==2?4:2,y!=0); break;
                 case 3: injector.scroll(-y,x); break;
+                case 5: injector.placeAt(x,y); break;
                 case 4:
                     synchronized (appDisplays) {
                         if (display!=xdesxNativeDisplay || macLoginEditors.contains(xdesxFullscreenWindow)) return;

@@ -1,1 +1,1 @@
-package android.os; public class SystemClock { public static long uptimeMillis() { return 1; } }
+package android.os; public class SystemClock { public static long now = 1; public static long uptimeMillis() { return now; } }

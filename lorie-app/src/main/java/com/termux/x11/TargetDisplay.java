@@ -5,8 +5,8 @@ import android.hardware.display.DisplayManager;
 import android.view.Display;
 
 /**
- * Which display xdesx uses, decided only here: the wireless display while xdesx streams one (WirelessDisplay), then a
- * real external display, otherwise the car's screen. Every other
+ * Which display xdesx uses, decided only here: a display on a cable, then the wireless display while xdesx streams one
+ * (WirelessDisplay), then another real external display, otherwise the car's screen. Every other
  * display is ignored, among them Android Auto's own virtual displays (maps, toolbars, the dashboard), screen recording
  * and casting.
  *

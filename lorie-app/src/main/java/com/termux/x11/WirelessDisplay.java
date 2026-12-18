@@ -139,7 +139,43 @@ final class WirelessDisplay {
     private boolean displayOnly;
     void useAsDesktopOutput(){displayOnly=true;}
     /** What a receiver or browser sends is ignored: the desktop is worked from the phone. */
-    boolean isViewOnly(){return displayOnly;}
+    /** The browser with the stream may work the desktop, as the user allowed on the phone. */
+    private volatile boolean webControl;
+    private android.content.SharedPreferences webBrowsers() {
+        return context.getSharedPreferences("xdesx-web-control", Context.MODE_PRIVATE);
+    }
+    /** By the page's own random id, which only that browser and this phone know. */
+    boolean webAllowed(String id) {
+        return !displayOnly || webBrowsers().getBoolean(id, false);
+    }
+    boolean webControl() {
+        return web && webControl;
+    }
+    /** Main thread. Kept for this browser's next visits. */
+    void setWebControl(boolean on) {
+        String id = webClient;
+        if (!web || id == null) return;
+        if (on) webBrowsers().edit().putBoolean(id, true).apply();
+        else webBrowsers().edit().remove(id).apply();
+        webControl = on;
+        // Behind what is already on its way to the desktop
+        if (!on) ui.post(this::releaseWebInput);
+        pointerWriter.execute(() -> {
+            synchronized (writeLock) {
+                if (webSocket == null || webLost || !id.equals(webClient)) return;
+                try {
+                    webSocket.sendText("{\"status\":\"control\",\"view\":" + !on + "}");
+                } catch (IOException e) {
+                    Log.i(TAG, "web control: " + e);
+                }
+            }
+        });
+    }
+    /** What a browser may send to the desktop, see webInput(). */
+    private static boolean webInputType(int type) {
+        return type >= IN_MOVE && type <= IN_ABS || type == IN_ANDROID || type == IN_SCROLL_FINE || type == IN_TOUCH
+                || type == IN_TOUCH_MODE;
+    }
 
     private volatile int state = IDLE;
     private volatile String receiverName, address;
@@ -563,7 +599,10 @@ final class WirelessDisplay {
         synchronized (writeLock) {
             if (canResume(id)) {
                 if (!resumeWeb(s, ws, okJson)) return false;
+                webControl = webAllowed(id);
                 rtcWanted = webRtc;
+                rtcRetryAt = 0;
+                rtcRetryMs = RTC_RETRY_MS;
                 // It came back because it could not decode HEVC after all
                 boolean avc = !hevc && desktopCodec == CODEC_H265;
                 if (avc) avcOnly = true;
@@ -575,7 +614,11 @@ final class WirelessDisplay {
             }
         }
         webHevc = hevc;
-        synchronized (writeLock) { rtcWanted = webRtc; }
+        synchronized (writeLock) {
+            rtcWanted = webRtc;
+            rtcRetryAt = 0;
+            rtcRetryMs = RTC_RETRY_MS;
+        }
         // Android 12+ refuses a foreground service from the background (ForegroundServiceStartNotAllowedException).
         // WebServer keeps the service in the foreground while the web display is on, so this is only an update; if it
         // fails anyway, nothing has been set yet and the browser is told.
@@ -596,6 +639,7 @@ final class WirelessDisplay {
         phonePointer = false;
         webLost = false;
         webClient = id;
+        webControl = webAllowed(id);
         receiverId = null;
         receiverDensity = density;
         keyboardKind = 0;
@@ -662,6 +706,7 @@ final class WirelessDisplay {
         if (sink != null) {
             for (int b : webButtons) sink.button(b, false);
             for (int k : webKeys) sink.key(k, false);
+            if (displayOnly) sink.touches(android.view.MotionEvent.ACTION_CANCEL, new int[0], new float[0], new float[0]);
             if (pointerToo) sink.pointerGone();
         }
         webButtons.clear();
@@ -693,8 +738,9 @@ final class WirelessDisplay {
                 if (b.length < 4) return;
                 phonePointer = false;
                 final float fx = (p.getShort() & 0xffff) / 65535f, fy = (p.getShort() & 0xffff) / 65535f;
-                // An absolute placement hides the X cursor (INPUT_MODE 1)
-                if (!absolutePlacement) {
+                // An absolute placement hides the X cursor (INPUT_MODE 1). XdesxActivity says so itself: not every
+                // content of its desktop can (pointerInPicture)
+                if (!displayOnly && !absolutePlacement) {
                     placedAbsolutely(true);
                     sendInputMode();
                 }
@@ -1184,6 +1230,7 @@ final class WirelessDisplay {
         resetUdp();
         closeRtc();
         sentInputMode = -1;
+        sentCursor = null;
         // The X cursor is back in the picture until this connection places its pointer
         placedAbsolutely(false);
         videoFormat(desktopCodec, streamWidth, streamHeight, false);
@@ -1366,7 +1413,7 @@ final class WirelessDisplay {
         // Worked out, compared and sent under the write lock: three threads call this, and a mode sent out of order
         // against the one recorded was never sent again (no pointer at all on the receiver)
         synchronized (writeLock) {
-            int mode = !desktopShown ? touchMode && !computer ? 2 : 0 : !absolutePlacement ? 3 : 1;
+            int mode = displayOnly ? absolutePlacement ? 1 : 3 : !desktopShown ? touchMode && !computer ? 2 : 0 : !absolutePlacement ? 3 : 1;
             if (mode == sentInputMode || webLost) return;
             try {
                 writeMessage(INPUT_MODE, new byte[]{(byte) mode}, 0, 1);
@@ -1375,6 +1422,50 @@ final class WirelessDisplay {
                 Log.i(TAG, "input mode: " + e);
             }
         }
+    }
+
+    private static final class CursorImage {
+        final android.graphics.Bitmap image;
+        final int x, y;
+        CursorImage(android.graphics.Bitmap image, int x, int y) { this.image = image; this.x = x; this.y = y; }
+    }
+    private volatile CursorImage cursorImage;
+    private CursorImage sentCursor;
+    private final java.util.concurrent.ExecutorService pointerWriter = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    /** The desktop's cursor in pixels of the picture, with its hot spot. A browser's own pointer takes its shape. */
+    void cursorImage(android.graphics.Bitmap image, int x, int y) {
+        cursorImage = image == null ? null : new CursorImage(image, x, y);
+        if (web && absolutePlacement) pointerWriter.execute(this::syncPointer);
+    }
+
+    /** The desktop output's pointer: in the picture, or the browser's own in its place. Main thread. */
+    void pointerInPicture(boolean in) {
+        if (!web || absolutePlacement != in) return;
+        placedAbsolutely(!in);
+        pointerWriter.execute(this::syncPointer);
+    }
+
+    private void syncPointer() {
+        synchronized (writeLock) {
+            sendInputMode();
+            CursorImage c = cursorImage;
+            if (!absolutePlacement || c == null || c == sentCursor || webLost || webSocket == null) return;
+            java.io.ByteArrayOutputStream png = new java.io.ByteArrayOutputStream();
+            c.image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, png);
+            try {
+                webSocket.sendText("{\"cursor\":\"data:image/png;base64," + android.util.Base64.encodeToString(png.toByteArray(),
+                        android.util.Base64.NO_WRAP) + "\",\"x\":" + c.x + ",\"y\":" + c.y + "}");
+                sentCursor = c;
+            } catch (IOException e) {
+                Log.i(TAG, "web cursor: " + e);
+            }
+        }
+    }
+
+    /** Pixels of the picture per CSS pixel of the page: its fingers and distances are measured with it. */
+    float webScale() {
+        return receiverDensity > 0 ? receiverDensity / 160f : 1;
     }
 
     /** This stream's receiver in the shared clipboard, null for a browser or between streams. */
@@ -1655,7 +1746,7 @@ final class WirelessDisplay {
                         }
                         continue;
                     }
-                    if(displayOnly && type!=KEY_FRAME && type!=SIZE && type!=TIME && type!=BYE)continue;
+                    if(displayOnly && type!=KEY_FRAME && type!=SIZE && type!=TIME && type!=BYE && !(webControl() && webInputType(type)))continue;
                     if (type == FILE_START && inputReceiver) fileStart(new String(b, StandardCharsets.UTF_8));
                     else if (type == FILE_DATA && inputReceiver) fileData(b);
                     else if (type == FILE_END && inputReceiver) fileEnd(true);
@@ -1822,7 +1913,8 @@ final class WirelessDisplay {
             synchronized (writeLock) { videoFormat(desktopCodec, width, height, false); }
             if(displayOnly){
                 writeMessage(FEATURES,ByteBuffer.allocate(4).putInt(FEATURE_PICTURE_CURSOR).array(),0,4);
-                writeMessage(INPUT_MODE,new byte[]{3},0,1);
+                synchronized (writeLock) { sentInputMode = -1; sentCursor = null; }
+                pointerWriter.execute(this::syncPointer);
             }else{
                 sendFeatures();
                 sendSettings();
@@ -2113,6 +2205,9 @@ final class WirelessDisplay {
         sendPicture(head, data, pts, flags);
     }
 
+    private static final long RTC_RETRY_MS = 30000;
+    private long rtcRetryAt, rtcRetryMs;
+
     /** Under writeLock. False while the frame has to go over the WebSocket. */
     private boolean rtcFrame(byte[] head, ByteBuffer data, long pts, boolean key) throws IOException {
         boolean hevc = desktopCodec == CODEC_H265;
@@ -2120,8 +2215,10 @@ final class WirelessDisplay {
             closeRtc();
             rtcWanted = true;
         }
+        if (rtcRetryAt > 0 && SystemClock.uptimeMillis() >= rtcRetryAt) rtcWanted = true;
         if (rtcWanted) {
             rtcWanted = false;
+            rtcRetryAt = 0;
             rtcHevc = hevc;
             rtc = WebRtcVideo.open(socket.getLocalAddress().getHostAddress(), hevc);
             String offer = rtc == null ? null : rtc.offer();
@@ -2161,7 +2258,11 @@ final class WirelessDisplay {
         if (rtcLive) {
             tcpNeedsKey = true;
             keyFrameWanted = true;
+            lastSyncRequest = 0;
             pictureDueAt = SystemClock.uptimeMillis() + PICTURE_WAIT_MS;
+            // It did work here: once more later, each time after twice as long
+            rtcRetryAt = SystemClock.uptimeMillis() + rtcRetryMs;
+            rtcRetryMs *= 2;
         }
         closeRtc();
     }

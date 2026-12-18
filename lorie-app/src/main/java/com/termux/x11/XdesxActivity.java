@@ -16,6 +16,7 @@ import io.github.n2ray.xdesx.input.Caps;
 import io.github.n2ray.xdesx.input.GestureOutput;
 import io.github.n2ray.xdesx.input.Input;
 import io.github.n2ray.xdesx.input.PadActions;
+import io.github.n2ray.xdesx.input.Tuning;
 import com.termux.x11.screenshare.ScreenShareActivity;
 import java.io.*;
 import java.util.*;
@@ -78,7 +79,9 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             return w==null ? Caps.X11_DESKTOP : !w.androidEditor() ? Caps.MAC_WINDOW : Caps.ANDROID_APP;
         }
         @Override public void move(int dx,int dy) { movePointer(dx,dy); }
-        @Override public void moveToFraction(float x,float y) { input.moveToFraction(x,y); }
+        @Override public void moveToFraction(float x,float y) { browserPointer(x,y); }
+        @Override public void touches(int action,int[] ids,float[] x,float[] y) { browserTouches(action,ids,x,y); }
+        @Override public void touchMode(boolean tablet) { webTouch.onPicture(tablet); }
         @Override public void warpTo(float x,float y) { input.warpTo(x,y); }
         @Override public boolean pointerPlace(float[] out) { return input.pointerPlace(out); }
         @Override public void pointerGone() { input.pointerGone(); }
@@ -86,7 +89,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         @Override public void click(int button) { button(button,true); button(button,false); }
         @Override public void scroll(int dy,int dx) { if (!padInput(3,dx,dy)) input.scroll(dy,dx); }
         @Override public boolean scrollFine(float dy,float dx,int phase) {
-            return padInput(3,dx,dy) || input.scrollFine(dy,dx,phase);
+            // DesktopInput uses 60 wheel units per step; X11 uses 120 per detent.
+            return padInput(3,dx,dy) || input.scrollFine(2*dy,2*dx,phase);
         }
         @Override public void key(int scan,boolean down) { phoneKey(scan,down); }
         @Override public boolean takesRepeats() { return false; } // X repeats a held key by itself (INPUT.md §5.4)
@@ -109,14 +113,18 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             if (androidApp) castCursor.followApp(injector, fullWindow.displayId(), castDisplay,
                     castArrow, castHotspot, castWidth, castHeight);
             else castCursor.follow(castDisplay, desktop ? DesktopInput.view() : null);
+            input.keepCursorHidden();
             if (castDisplay > 0) settingsHandler.postDelayed(this, androidApp ? 8 : desktop ? 10 : 100);
         }
     };
+    /** A cable comes first: plugging one in takes the desktop from a wireless display (place ends that one then). */
     private Display output(){
+        XdesxApp app=(XdesxApp)getApplication();
+        for (Display d:displays.getDisplays())
+            if (TargetDisplay.isWired(d) && !app.deniedDesktopOutputs.contains(d.getDisplayId())) return d;
         int id=WirelessDisplay.displayId();
         Display wireless=id>0?displays.getDisplay(id):null;
         if (wireless!=null) return wireless;
-        XdesxApp app=(XdesxApp)getApplication();
         for (Display d:displays.getDisplays())
             if (TargetDisplay.isReal(d) && !app.deniedDesktopOutputs.contains(d.getDisplayId())) return d;
         return null;
@@ -483,7 +491,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private boolean padRightDrag(int meta) {
         XdesxWindow w=phoneInputTarget();
         return fullWindow==null && (w==null || !w.mac()) &&
-                (input.altHeld() || keysIn.holdsScan(56) || (meta & KeyEvent.META_ALT_LEFT_ON)!=0);
+                (input.altHeld() || keysIn.holdsScan(56) || router.device(Router.REMOTE).holdsScan(56) || (meta & KeyEvent.META_ALT_LEFT_ON)!=0);
     }
 
     private float padScale(boolean inX) {
@@ -1009,8 +1017,12 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         return phoneMode && !switching && external>=0 && external==phoneDisplay;
     }
 
+    /** Fingers work the desktop on this phone, or on a browser's page. */
+    private boolean touchDesktop() {
+        return phoneDesktopActive() || (casting() && !switching);
+    }
     private boolean beginPhoneScroll(float x,float y) {
-        if (!phoneDesktopActive()) return true;
+        if (!touchDesktop()) return true;
         if (fullWindow!=null && (fullWindow.androidEditor() || !ScreenShareActivity.beginPictureScroll(
                 external,x,y,toolbar==null?null:toolbar::coversPoint))) return false;
         if (fullWindow==null && !placePhonePointer(x,y)) return true; // Consume a swipe beginning on the border.
@@ -1020,14 +1032,16 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
 
     private boolean placePhonePointer(float x,float y) {
-        XdesxApp app=(XdesxApp)getApplication();
-        return input.warpToDisplayPoint(external,carActive?app.carWidth:phoneScreen.getWidth(),
-                carActive?app.carHeight:phoneScreen.getHeight(),x,y);
+        Display d=displays.getDisplay(external);
+        if (d==null) return false;
+        android.graphics.Point size=outputSize(d);
+        return input.warpToDisplayPoint(external,size.x,size.y,x,y,false);
     }
 
     private void movePhoneScroll(float dx,float dy) {
-        if (!phoneDesktopActive() || external!=phoneScrollDisplay || fullWindow!=phoneScrollWindow) return;
-        float step=io.github.n2ray.xdesx.input.Tuning.SCROLL_STEP_DP*getResources().getDisplayMetrics().density;
+        if (!touchDesktop() || external!=phoneScrollDisplay || fullWindow!=phoneScrollWindow) return;
+        float step=Tuning.SCROLL_STEP_DP*
+                (casting()?WirelessDisplay.get(this).webScale():getResources().getDisplayMetrics().density);
         // 自然滚动 is every device's one setting (§3.1): the content follows the finger, as on the phone's touchpad —
         // a finger moving down is a wheel turning up. The sign is the touchpad's (XdesxActivity, the pad's scroll).
         float sign=panel!=null && panel.reverse?-1:1;
@@ -1045,13 +1059,47 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         phoneScrollWindow=null;
         phoneScrollDisplay=Display.INVALID_DISPLAY;
     }
+    /** A browser's mouse, 0 to 1 across and down the picture. Over the X desktop the browser shows its own pointer. */
+    private void browserPointer(float x,float y) {
+        Display d=casting() && !switching && !gamePassthrough ? displays.getDisplay(external) : null;
+        if (d==null) return;
+        android.graphics.Point size=outputSize(d);
+        float px=x*(size.x-1), py=y*(size.y-1);
+        if (fullWindow==null) {
+            // Only once the desktop's cursor is out of the picture
+            if (input.warpToDisplayPoint(external,size.x,size.y,px,py,true)) WirelessDisplay.get(this).pointerInPicture(false);
+            return;
+        }
+        WirelessDisplay.get(this).pointerInPicture(true);
+        if (fullWindow.androidEditor()) nativeInput(5,x,y);
+        else ScreenShareActivity.picturePointer(external,px,py,toolbar==null?null:toolbar::padEvent);
+    }
+    private WebTouch webTouch;
+    /** Fingers on a browser's page, 0 to 1 across and down the picture. No fingers: the gesture is over. */
+    private void browserTouches(int action,int[] ids,float[] x,float[] y) {
+        Display d=ids.length>0 && casting() && !switching && !gamePassthrough ? displays.getDisplay(external) : null;
+        if (d==null) { webTouch.cancel(); return; }
+        android.graphics.Point size=outputSize(d);
+        for (int i=0; i<ids.length; i++) { x[i]*=size.x-1; y[i]*=size.y-1; }
+        if (webTouch.onPicture() && fullWindow!=null && fullWindow.androidEditor()) {
+            // An Android app gets the fingers themselves, pinches and all
+            webTouch.cancel();
+            try { if (injector!=null) injector.screenTouch(action,ids,x,y); }
+            catch(RemoteException e) { error(e.toString()); }
+            return;
+        }
+        Tuning like=pad.tuning();
+        like.rightDrag=padRightDrag(0);
+        like.systemPointerAcceleration=padUsesSystemCurve();
+        webTouch.touch(action,ids,x,y,WirelessDisplay.get(this).webScale(),like);
+    }
     private void touchPhoneScreen(int action,float x,float y) {
         if (action==MotionEvent.ACTION_CANCEL && screenPressed) {
             input.button(1,false);
             screenPressed=false;
             return;
         }
-        if (switching || external!=phoneDisplay || external<0) return;
+        if (!touchDesktop()) return;
         if (fullWindow!=null) {
             if (injector!=null) try {
                 injector.screenTouch(action,new int[]{0},new float[]{x},new float[]{y});
@@ -1345,15 +1393,16 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         };
         column.setOrientation(android.widget.LinearLayout.VERTICAL);
         layout.addView(column,new android.widget.FrameLayout.LayoutParams(-1,-1));
-        phoneViewport=new PhoneDesktopViewport(this,this::touchPhoneScreen,new PhoneDesktopViewport.Scroll() {
+        PhoneDesktopViewport.Scroll desktopScroll=new PhoneDesktopViewport.Scroll() {
             public boolean begin(float x,float y) {return beginPhoneScroll(x,y);}
             public void move(float dx,float dy) {movePhoneScroll(dx,dy);}
             public void end() {endPhoneScroll();}
-        },new PhoneDesktopViewport.DesktopActions() {
-            public boolean available(){return phoneDesktopActive() && (fullWindow==null || macStreamPad());}
-            public boolean canCycle(){return phoneDesktopActive() && fullWindow==null;}
+        };
+        PhoneDesktopViewport.DesktopActions desktopActions=new PhoneDesktopViewport.DesktopActions() {
+            public boolean available(){return touchDesktop() && (fullWindow==null || macStreamPad());}
+            public boolean canCycle(){return touchDesktop() && fullWindow==null;}
             public void contextClick(float x,float y){
-                if (!phoneDesktopActive()) return;
+                if (!touchDesktop()) return;
                 if (fullWindow==null) {
                     if (placePhonePointer(x,y)) input.click(3);
                 } else if (!fullWindow.androidEditor()) {
@@ -1366,7 +1415,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             public void finishCycle(boolean cancel){
                 viewportCycle.finish(cancel);
             }
-        });
+        };
+        phoneViewport=new PhoneDesktopViewport(this,this::touchPhoneScreen,desktopScroll,desktopActions);
         phoneScreen=phoneViewport.screen;
         phoneViewport.setVisibility(View.GONE);
         column.addView(phoneViewport,new android.widget.LinearLayout.LayoutParams(-1,0));
@@ -1383,7 +1433,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 catch(RemoteException | RuntimeException e){Log.w("Xdesx","detach phone surface",e);}
             }
         });
-        pad=new TouchpadView(this, new GestureOutput() {
+        GestureOutput padOutput=new GestureOutput() {
             @Override public void action(int action,int arg) {
                 if (action != Input.SWITCH_APP && action != Input.OVERVIEW && action != Input.HOME) {
                     padIn.action(action,arg);
@@ -1416,7 +1466,9 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                     float factor=macPad()?2:1;
                     input.scrollFine(y*sign*factor,x*sign*factor,phase);
                 } }
-        }, this::padUsesSystemCurve, this::padRightDrag);
+        };
+        pad=new TouchpadView(this, padOutput, this::padUsesSystemCurve, this::padRightDrag);
+        webTouch=new WebTouch(padOutput,this::touchPhoneScreen,desktopScroll,desktopActions);
         column.addView(pad,new android.widget.LinearLayout.LayoutParams(-1,0,1));
         mouse=new KeyInputView(this,new KeyInputView.Sink() {
             public void text(String s) { phoneText(s); }
@@ -1497,13 +1549,12 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             public boolean hasWindowLayers(){return runtime!=null && runtime.hasWindowLayers();}
             public boolean restoreDisplay(){return SurfaceProbe.useXRender();}
             public void permissions(){connectionPage();}
-            public void cast(){if(injector==null)setup();else cast.show();}
-            public boolean webDisplay(){return WebServer.get(XdesxActivity.this).isRunning();}
-            public boolean setWebDisplay(boolean on){
-                if(on && injector==null){setup();return false;}
-                if(on)WebServer.get(XdesxActivity.this).start();else WebServer.get(XdesxActivity.this).stop();
-                return true;
+            public XdesxCast wireless(){return cast;}
+            public boolean wirelessReady(){
+                if(injector==null)setup();
+                return injector!=null;
             }
+            public boolean onCable(){return external>0 && TargetDisplay.isWired(displays.getDisplay(external));}
             public void endSession(){confirmEndDesktop();}
             public void menuDismissed(){armPhoneTimeout();}
             public void typingChanged(){if(!isDestroyed())syncDesktopKeys();}
@@ -1535,13 +1586,15 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         sizePhoneScreen();
         displays = getSystemService(DisplayManager.class);
         castCursor = new CastCursor(WirelessDisplay.get(this));
+        input.cursorShown=() -> WirelessDisplay.get(this).pointerInPicture(true);
+        WirelessDisplay.get(this).setWebInput(router.device(Router.REMOTE));
         cast=new XdesxCast(this,id->{
             if (isDestroyed() || isFinishing() || id != WirelessDisplay.displayId()) return;
             castDisplay=id;
             place();
             settingsHandler.removeCallbacks(followCastCursor);
             settingsHandler.post(followCastCursor);
-        });
+        },() -> controls.wirelessChanged());
         XdesxApp desktopApp=(XdesxApp)getApplication();
         resumePhoneAfterDenial=!desktopApp.deniedDesktopOutputs.isEmpty();
         desktopApp.desktopController=this;
@@ -1909,7 +1962,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             int from=live ? host.getDisplay().getDisplayId() : -1;
             try {
                 if (from>0 && (from==external || from==phoneDisplay)) {
-                    if (from==phoneDisplay && phoneMode && TargetDisplay.isWired(target)) {
+                    if ((from==phoneDisplay && phoneMode || from==castDisplay) && TargetDisplay.isWired(target)) {
                         // A display callback can arrive after the binder call returns.
                         // Don't mark the destination as denied while this viewer is moving.
                         int task=host.getTaskId();
@@ -2039,6 +2092,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         external=d.getDisplayId();
         app.activeDesktopDisplay=external;
         if(external==WirelessDisplay.displayId())castDisplay=external;
+        // Only now: a cable that refuses the desktop leaves it on the wireless display
+        else if(TargetDisplay.isWired(d))cast.yieldToCable();
         armPhoneTimeout();
         routeDesktop();
         syncDesktopKeys(); // the viewer may have moved there before external said so
@@ -2940,6 +2995,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         settingsHandler.removeCallbacks(dimPhone);
         ((XdesxApp)getApplication()).activeDesktopDisplay=Display.INVALID_DISPLAY;
         settingsHandler.removeCallbacks(followCastCursor);
+        WirelessDisplay.get(this).setWebInput(null);
         if (castCursor != null) { castCursor.close(); castCursor = null; }
         if(cast!=null)cast.close();
         controls.close();

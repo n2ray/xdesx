@@ -8,9 +8,9 @@ html, body {
   -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
 }
 #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; cursor: none; }
-#stage.free { cursor: default; }
-#stage.free.phone-pointer { cursor: none; }
-/* INPUT_MODE 3 (FEATURES bit 3): the picture contains the desktop's cursor; this pointer would double it */
+/* The desktop's own cursor as this computer's pointer, see setCursor */
+#stage.free { cursor: var(--cursor, default); }
+/* INPUT_MODE 3: the picture contains the desktop's cursor; this pointer would double it */
 #stage.free.picture-cursor { cursor: none; }
 #video, #canvas { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; display: none; pointer-events: none; }
 #video.on, #canvas.on { display: block; }
@@ -19,7 +19,7 @@ html, body {
 #rtc.on { opacity: 1; }
 /* On the screen, however small: a hidden video does not keep it on */
 #awake { position: fixed; left: 0; top: 0; width: 2px; height: 2px; opacity: .01; pointer-events: none; }
-#kbd { position: fixed; left: -1000px; top: 0; width: 10px; height: 10px; opacity: 0; font-size: 16px; }
+#kbd { position: fixed; left: -1000px; top: 0; width: 10px; height: 10px; opacity: 0; font-size: 16px; pointer-events: none; }
 
 /* As xdesx Receiver's and the Mac app's: a blue handle on the right edge, the tools beside it while open */
 #bar {

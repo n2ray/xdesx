@@ -6,6 +6,7 @@
 // percent of its packets, DELAY=20 holds each back that many ms, both towards the browser, and DEAD=8 lets nothing through
 // from 8 s on.
 // CLOSE=3 cuts a page's first connection after 3 s: it must come back by itself, as a retry.
+// INPUT=1 lets the page work the desktop, LOG_INPUT=1 prints what it sends, CURSOR=file.png is the desktop's cursor.
 // Pages opened with ?debug send their decoder statistics, which are printed here.
 //
 //   node fake-phone.js stream.h264 [port=47199] [fps=30]
@@ -72,7 +73,7 @@ server.on('upgrade', (req, sock) => {
   const accept = crypto.createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
   sock.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
   sock.setNoDelay(true);
-  let rtc = null, rtcOn = false;
+  let rtc = null, rtcOn = false, placed = false;
   let buf = Buffer.alloc(0), timer = null, live = false, inputs = 0, t0 = Date.now(), i = 0;
   const send = (op, b) => { if (!sock.destroyed) sock.write(wsFrame(op, b)); };
   sock.on('data', d => {
@@ -103,7 +104,12 @@ server.on('upgrade', (req, sock) => {
         if (t === 8) { console.log('KEY_FRAME requested'); i = 0; }
         else if (t === 7) console.log('SIZE', p.readUInt16BE(5) + 'x' + p.readUInt16BE(7), p.readUInt16BE(9));
         else if (t === 9) { const c = Buffer.alloc(8); c.writeBigUInt64BE(BigInt(Math.round((Date.now() - t0) * 1000))); send(2, message(9, Buffer.concat([p.subarray(5, 13), c]))); }
-        else if (t >= 20 && process.env.LOG_INPUT) console.log('in', t, p.subarray(5).toString('hex'));
+        else if (t === 25 && process.env.CURSOR && !placed) {
+          // The first placement of the pointer: the browser shows its own from now on, with the desktop's shape
+          placed = true;
+          send(2, message(14, Buffer.from([1])));
+          send(1, Buffer.from(JSON.stringify({ cursor: 'data:image/png;base64,' + fs.readFileSync(process.env.CURSOR).toString('base64'), x: 4, y: 4 })));
+        } else if (t >= 20 && process.env.LOG_INPUT) console.log('in', t, p.subarray(5).toString('hex'));
         else if (t >= 20) { inputs++; if (inputs % 50 === 1) console.log('input type', t, 'count', inputs); }
       }
     }
@@ -151,6 +157,7 @@ function openRtc(address, offer) {
   });
   back.bind(0, address);
   child.stdin.on('error', () => {});
+  child.on('exit', () => { r.open = false; });
   child.stdout.on('data', d => {
     buf = Buffer.concat([buf, d]);
     while (buf.length >= 5 && buf.length >= 5 + buf.readUInt32BE(1)) {

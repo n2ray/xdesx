@@ -9,36 +9,38 @@
 const zh = /^zh/i.test(navigator.language || '');
 const T = zh ? {
   title: '连接手机', connecting: '正在连接手机…',
-  foot: '画面和声音走这个页面，操作用手机 · 同一时间只连一个浏览器',
+  foot: '画面和声音走这个页面 · 同一时间只连一个浏览器',
   busy: n => `手机正在投屏到 ${n || '别的设备'}，结束后会自动连上`,
   closed: '请在手机上打开 xdesx，打开后会自动连上', version: '手机上的 xdesx 版本不对，请更新', lost: '连接断开，正在重连…',
   noVideo: '这个浏览器不能播放 H.264 视频流，请换 Safari、Chrome、Edge 或 Firefox', connect: '连接',
   noteHttp: '提示：添加到主屏幕后，可以像 App 一样全屏使用。',
   full: '全屏', kbd: '键盘', sound: '声音', quit: '断开', soundOn: '点一下画面，打开声音并保持屏幕常亮',
-  back: '返回', home: '主页', overview: '启动台', tools: '工具',
+  back: '后退', home: '显示桌面', tools: '工具', finger: '触屏', trackpad: '触控板',
+  askControl: '要在这里操作桌面，请在手机的「更多 → 无线显示」里打开「允许它操作桌面」', control: '现在可以在这里操作桌面了',
+  fingerHint: '触屏：点哪里就操作哪里，滑动滚动，长按是右键，长按再拖是拖动', trackpadHint: '触控板：单指移动光标，轻点是左键，双指轻点是右键，双指滑动滚动',
   backBlocked: '已拦住返回，要离开请点右边的蓝条，再点断开', bye: '已断开。', reconnect: '重新连接',
   lockHint: '点一下画面锁定鼠标，按 Esc 解锁', ended: '手机结束了投屏',
   noPicture: '连上了手机，但几次都没有画面，已停止重连。看一下手机上 xdesx 的提示。',
 } : {
   title: 'Connect to the phone', connecting: 'Connecting to the phone…',
-  foot: 'Picture and sound go through this page, the phone works the desktop · one browser at a time',
+  foot: 'Picture and sound go through this page · one browser at a time',
   busy: n => `The phone is streaming to ${n || 'another device'}; this connects when it ends`,
   closed: 'Open xdesx on the phone; this connects once it is open', version: 'xdesx on the phone does not match, update it', lost: 'Connection lost, reconnecting…',
   noVideo: 'This browser cannot play an H.264 stream. Try Safari, Chrome, Edge or Firefox', connect: 'Connect',
   noteHttp: 'Tip: add this page to the home screen to use it full screen like an app.',
   full: 'Full screen', kbd: 'Keyboard', sound: 'Sound', quit: 'Disconnect', soundOn: 'Tap the picture to turn on sound and keep the screen on',
-  back: 'Back', home: 'Home', overview: 'Launchpad', tools: 'Tools',
+  back: 'Back', home: 'Show desktop', tools: 'Tools', finger: 'Touch', trackpad: 'Trackpad',
+  askControl: 'To use the desktop from here, turn on "Let it use the desktop" on the phone, under More, Wireless display', control: 'You can use the desktop from here now',
+  fingerHint: 'Touch: tap what you want, swipe to scroll, hold for a right click, hold and move to drag', trackpadHint: 'Trackpad: one finger moves the pointer, tap to click, two fingers tap for a right click or scroll',
   backBlocked: 'Back is blocked; to leave, tap the blue handle on the right, then Disconnect', bye: 'Disconnected.', reconnect: 'Connect again',
   lockHint: 'Click the picture to capture the mouse, Esc to release', ended: 'The phone ended the stream',
   noPicture: 'Connected several times without a picture, so this stopped trying. Look at xdesx on the phone.',
 };
 
 // ---------------------------------------------------------------- protocol
-const VIDEO_FORMAT = 1, VIDEO_FRAME = 2, AUDIO_FORMAT = 3, AUDIO_DATA = 4, PING = 5, BYE = 6, SIZE = 7, KEY_FRAME = 8, TIME = 9, POINTER = 10;
-const INPUT_MODE = 14, FEATURES = 18, SETTINGS = 19;
-const IN_MOVE = 20, IN_BUTTON = 21, IN_SCROLL = 22, IN_KEY = 23, IN_TEXT = 24, IN_ABS = 25, IN_LAYOUT = 26, IN_ANDROID = 27;
-// FEATURES bits: 0 the phone handles ANDROID 4 (the switchboard); 1 a Mac keyboard; 2 SETTINGS
-const FEATURE_ACTIONS = 1;
+const VIDEO_FORMAT = 1, VIDEO_FRAME = 2, AUDIO_FORMAT = 3, AUDIO_DATA = 4, PING = 5, BYE = 6, SIZE = 7, KEY_FRAME = 8, TIME = 9;
+const INPUT_MODE = 14;
+const IN_MOVE = 20, IN_BUTTON = 21, IN_KEY = 23, IN_TEXT = 24, IN_ABS = 25, IN_ANDROID = 27, IN_SCROLL_FINE = 33, IN_TOUCH = 34, IN_TOUCH_MODE = 35;
 
 const $ = id => document.getElementById(id);
 const stage = $('stage'), video = $('video'), rtcVideo = $('rtc'), canvas = $('canvas'), kbd = $('kbd');
@@ -52,10 +54,8 @@ let ws = null, live = false, quitting = false, retryTimer = 0, retryDelay = 1500
 let lastSent = 0;
 // Sessions in a row that ended before any picture: stop after 3 rather than reconnecting forever
 let gotPicture = false, noPicture = 0;
-// What the phone said in FEATURES: bit 0 it handles ANDROID 4 (the switchboard button)
-let features = 0;
-// The phone takes no input from here: it is the touchpad and keyboard
-let viewOnly = false;
+// The phone takes no input from here until its user allows it
+let viewOnly = true;
 let player = null, sound = null, streamW = 0, streamH = 0;
 
 const store = {
@@ -137,6 +137,8 @@ function connect(again) {
       let m;
       try { m = JSON.parse(e.data); } catch (x) { return; }
       if (m.rtc) { openRtc(m.rtc); return; }
+      if (m.cursor) { setCursor(m); return; }
+      if (m.status === 'control') { setControl(!m.view); flash(m.view ? T.askControl : T.control, 4000); return; }
       lastStatus = m.status;
       onStatus(m);
     } else if (live) {
@@ -173,19 +175,15 @@ function onStatus(m) {
     // An ending that reconnecting would not help (no injector, no display, no foreground service)
     case 'ended': quitting = true; show(m.reason || T.ended, { button: T.reconnect }); break;
     case 'ok':
-      viewOnly = m.view === true;
       // xdesx was updated while this page stayed open: its page may no longer fit
       if (m.version) {
         if (pageVersion && m.version !== pageVersion) { location.reload(); return; }
         pageVersion = m.version;
       }
       streamW = m.w; streamH = m.h;
-      stage.classList.remove('phone-pointer');
-      stage.classList.toggle('picture-cursor', viewOnly);
-      for (const id of ['b-kbd', 'b-back', 'b-home']) $(id).classList.toggle('hidden', viewOnly);
       retryDelay = 1500;
       gotPicture = false;
-      startSession();
+      startSession(!m.view);
       break;
   }
 }
@@ -306,11 +304,9 @@ function debugTick() {
 }
 
 let pingTimer = 0, debugTimer = 0;
-function startSession() {
+function startSession(control) {
   live = true;
-  features = 0;
-  applyFeatures();
-  announceLayout();
+  setControl(control);
   panel.classList.add('hidden');
   if (!player) {
     player = makePlayer();
@@ -321,7 +317,7 @@ function startSession() {
   pingTimer = setInterval(() => send(PING), 2000);
   if (DEBUG) { stats.path = player.name; debugTimer = setInterval(debugTick, 1000); askTime(); }
   trapHistory();
-  flash(viewOnly ? T.soundOn : LOCK ? T.lockHint : '', 4000);
+  flash(viewOnly ? T.soundOn + '\n' + T.askControl : LOCK ? T.lockHint : T.soundOn, 5000);
   openBar(false);
 }
 
@@ -357,6 +353,8 @@ function onMessage(v) {
       if (DEBUG && !(flags & 1)) noteArrival(pts);
       // Only says that this frame went over WebRTC
       if (flags & 4) { player.waitKey = true; if (rtc) { rtc.sent = rtpClock(pts); rtc.frames++; } break; }
+      // The phone gave WebRTC up: its last picture must not stay on top of these
+      if (rtc && rtc.sent && !(flags & 1)) closeRtc();
       try {
         player.frame(flags, pts, new Uint8Array(v.buffer, v.byteOffset + 14, len - 9));
       } catch (e) { noteError(e); }
@@ -366,29 +364,21 @@ function onMessage(v) {
     case AUDIO_DATA: sound.data(new Uint8Array(v.buffer, v.byteOffset + 13, len - 8)); break;
     case PING: break;
     case TIME: if (len >= 16) onTime(v); break;
-    case POINTER: stage.classList.toggle('phone-pointer', len >= 1 && p[0] === 1); break;
-    // INPUT_MODE 3 (FEATURES bit 3): the picture contains the desktop's cursor; this pointer would double it
+    // INPUT_MODE 3: the picture contains the desktop's cursor; this pointer would double it
     case INPUT_MODE: stage.classList.toggle('picture-cursor', viewOnly || (len >= 1 && p[0] === 3)); break;
-    case FEATURES:
-      if (len >= 4) { features = v.getUint32(5); applyFeatures(); }
-      break;
-    case SETTINGS: {
-      // The phone's input settings (INPUT.md §12), every field optional: without them the defaults below stand
-      let s = null;
-      try { s = JSON.parse(new TextDecoder().decode(p)); } catch (e) { break; }
-      if (!s || typeof s !== 'object') break;
-      if (typeof s.naturalScroll === 'boolean') naturalScroll = s.naturalScroll;
-      if (typeof s.pointerSpeed === 'number' && isFinite(s.pointerSpeed) && s.pointerSpeed > 0) pointerSpeed = s.pointerSpeed;
-      if (typeof s.scrollSpeed === 'number' && isFinite(s.scrollSpeed) && s.scrollSpeed > 0) scrollSpeed = s.scrollSpeed;
-      break;
-    }
     case BYE: quitting = true; show(T.ended, { button: T.reconnect }); ws.close(); break;
   }
 }
 
-// The Launchpad button only for a phone that said FEATURES bit 0: it opens the switchboard (ANDROID 4)
-function applyFeatures() {
-  $('b-overview').classList.toggle('hidden', viewOnly || !(features & FEATURE_ACTIONS));
+// The phone's user allowed this browser to work the desktop, or took that back
+function setControl(on) {
+  if (!on) releaseAll();
+  viewOnly = !on;
+  lastAbs = -1;
+  stage.classList.add('picture-cursor');
+  for (const id of ['b-kbd', 'b-back', 'b-home']) $(id).classList.toggle('hidden', viewOnly);
+  $('b-touch').classList.toggle('hidden', viewOnly || !navigator.maxTouchPoints);
+  showTouchMode();
 }
 
 // At most once a second, as xdesx Receiver: a decoder behind would otherwise ask with every frame, and a run of
@@ -801,7 +791,7 @@ function pictureRect() {
 
 // ---------------------------------------------------------------- sound
 class Sound {
-  constructor() { this.ctx = null; this.next = 0; this.warned = false; }
+  constructor() { this.ctx = null; this.next = 0; this.warned = false; this.late = false; }
   unlock() {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
@@ -828,8 +818,10 @@ class Sound {
     }
     const now = c.currentTime;
     if (this.next < now + 0.01) this.next = now + 0.06;
-    // More than this queued: drop, so sound stays with the picture
-    if (this.next - now > 0.25) return;
+    // More than this queued: drop until little is left, or sound would stay this late behind the picture from then on
+    if (this.next - now > 0.25) this.late = true;
+    if (this.late && this.next - now > 0.06) return;
+    this.late = false;
     const s = c.createBufferSource();
     s.buffer = buf;
     s.connect(c.destination);
@@ -841,7 +833,7 @@ class Sound {
 
 // ---------------------------------------------------------------- input: mouse
 let restX = 0, restY = 0, wheelX = 0, wheelY = 0, moveQueued = false;
-const buttonsDown = new Set(), keysDown = new Set();
+const buttonsDown = new Set(), keysDown = new Set(), fingers = [];
 
 function i16(n) { return [n >> 8 & 255, n & 255]; }
 function queueMove(dx, dy) {
@@ -863,11 +855,15 @@ function sendButton(b, down) {
   flushMove();
   send(IN_BUTTON, new Uint8Array([b, down ? 1 : 0]));
 }
-function sendScroll(dy, dx) { send(IN_SCROLL, new Uint8Array([...i16(dy), ...i16(dx)])); }
-function releaseAll() {
-  for (const b of [...buttonsDown]) sendButton(b, false);
+function releaseKeys() {
   for (const k of [...keysDown]) sendKey(k, false);
   typedKeys.clear();
+}
+function releaseAll() {
+  for (const b of [...buttonsDown]) sendButton(b, false);
+  releaseKeys();
+  if (fingers.length) sendTouches(3, 0);
+  fingers.length = 0;
 }
 // Movement in the page's CSS pixels → the display's pixels, so the remote cursor keeps up with the hand
 function toRemote() { const r = pictureRect(); return r.scale ? 1 / r.scale : 1; }
@@ -892,14 +888,30 @@ function sendAbsolute(e) {
   send(IN_ABS, new Uint8Array([x >> 8, x & 255, y >> 8, y & 255]));
 }
 
+// The desktop's cursor, for this computer's pointer to look like it: x and y are its hot spot, all in the picture's pixels
+function setCursor(m) {
+  const s = pictureRect().scale || 1;
+  const value = ['image-set', '-webkit-image-set'].map(set => `${set}(url("${m.cursor}") ${1 / s}x) ${Math.round(m.x * s)} ${Math.round(m.y * s)}, default`)
+    .find(v => CSS.supports('cursor', v));
+  if (value) stage.style.setProperty('--cursor', value);
+}
+
+// Keeps what the hidden text field has: a click would take its focus, and with it the input method
+stage.addEventListener('mousedown', e => e.preventDefault());
 stage.addEventListener('pointerdown', e => {
   if (!live) return;
   if (sound) sound.unlock();
   if (e.pointerType === 'mouse') {
     e.preventDefault();
     if (!LOCK) {
-      stage.classList.remove('phone-pointer');
+      // Said again even if it did not move: the phone's touchpad may have
+      lastAbs = -1;
       sendAbsolute(e);
+      if (!viewOnly) {
+        // An input method shows its words there
+        kbd.style.left = e.clientX + 'px'; kbd.style.top = e.clientY + 'px';
+        if (!navigator.maxTouchPoints) kbd.focus({ preventScroll: true });
+      }
       // Keeps the moves and the release coming when the mouse leaves the window during a drag
       try { stage.setPointerCapture(e.pointerId); } catch (x) { /* it ended already */ }
     }
@@ -936,15 +948,10 @@ let mouseUnlockedOnPurpose = false;
 // pointermove, not mousemove: the pointerdown above is canceled, and browsers then send no mousemove while a button is down
 document.addEventListener('pointermove', e => {
   if (!live || e.pointerType !== 'mouse') return;
-  if (!locked() && !e.buttons && document.activeElement !== kbd && !stage.contains(e.target)) return;
+  if (!locked() && !e.buttons && !stage.contains(e.target)) return;
   if (!locked()) {
     // A release the page never saw: the button must not stay held on the desktop
     if (!e.buttons && buttonsDown.size) for (const b of [...buttonsDown]) sendButton(b, false);
-    // The phone's touchpad has the pointer until this mouse really moves; browsers also send moves for layout changes
-    if (stage.classList.contains('phone-pointer')) {
-      if (!e.movementX && !e.movementY) return;
-      stage.classList.remove('phone-pointer');
-    }
     sendAbsolute(e);
     return;
   }
@@ -958,59 +965,61 @@ document.addEventListener('pointerlockchange', () => {
 stage.addEventListener('wheel', e => {
   if (!live) return;
   e.preventDefault();
-  const unit = e.deltaMode === 1 ? 1 / 3 : e.deltaMode === 2 ? 3 : 1 / 100;
+  // In 1/120 of a wheel step
+  const unit = (e.deltaMode === 1 ? 1 / 3 : e.deltaMode === 2 ? 3 : 1 / 100) * 120;
   wheelY += e.deltaY * unit; wheelX += e.deltaX * unit;
   const y = Math.trunc(wheelY), x = Math.trunc(wheelX);
-  if (x || y) { wheelY -= y; wheelX -= x; sendScroll(y, x); }
+  if (!x && !y) return;
+  wheelY -= y; wheelX -= x;
+  // A trackpad's pinch comes as a wheel with a Ctrl that nobody holds
+  const pinch = e.ctrlKey && !keysDown.has(29) && !keysDown.has(97);
+  if (pinch) sendKey(29, true);
+  send(IN_SCROLL_FINE, new Uint8Array([...i16(y), ...i16(x), 0]));
+  if (pinch) sendKey(29, false);
 }, { passive: false });
 
-// ---------------------------------------------------------------- input: touch, as a touchpad
-const touches = new Map();
-let tapStart = 0, tapMoved = 0, maxFingers = 0, lastTapEnd = 0, dragging = false, scrollAcc = 0, scrollAccX = 0;
-const TOUCH_SPEED = 1.6, TAP_MS = 220, TAP_MOVE = 12, SCROLL_STEP = 36;
-// The phone's input settings (SETTINGS, INPUT.md §12), 1 and on: the same as without the message
-let pointerSpeed = 1, scrollSpeed = 1, naturalScroll = true;
-
+// ---------------------------------------------------------------- input: touch
+// Only where the fingers are: the phone knows the gestures, on the picture or as a trackpad, and they are the same there
+let onPicture = store.get('touch') !== 'trackpad', touchQueued = false;
+function showTouchMode() {
+  const b = $('b-touch');
+  b.querySelector('span').textContent = b.title = onPicture ? T.finger : T.trackpad;
+  b.setAttribute('aria-label', b.title);
+  send(IN_TOUCH_MODE, new Uint8Array([onPicture ? 1 : 0]));
+}
+// A MotionEvent: its action, the finger it is about, and every finger's number and place on the picture
+function sendTouches(action, index) {
+  touchQueued = false;
+  const r = pictureRect(), at = (v, from, size) => Math.round(Math.max(0, Math.min(1, (v - from) / size)) * 65535);
+  if (!r.width || !r.height) return;
+  send(IN_TOUCH, new Uint8Array([action, index, fingers.length, ...fingers.flatMap(f => [f.slot, ...i16(at(f.x, r.left, r.width)), ...i16(at(f.y, r.top, r.height))])]));
+}
 function touchDown(e) {
   e.preventDefault();
+  if (fingers.length >= 10) return;
   try { stage.setPointerCapture(e.pointerId); } catch (x) { /* fine */ }
-  if (touches.size === 0) {
-    tapStart = performance.now(); tapMoved = 0; maxFingers = 0;
-    // Tap, then touch again and move: drag with the left button
-    if (tapStart - lastTapEnd < 280) { dragging = true; sendButton(1, true); }
-  }
-  touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  maxFingers = Math.max(maxFingers, touches.size);
+  if (touchQueued) sendTouches(2, 0);
+  let slot = 0;
+  while (fingers.some(f => f.slot === slot)) slot++;
+  fingers.push({ id: e.pointerId, slot, x: e.clientX, y: e.clientY });
+  sendTouches(fingers.length === 1 ? 0 : 5, fingers.length - 1);
 }
 stage.addEventListener('pointermove', e => {
-  if (!live || e.pointerType === 'mouse') return;
-  const t = touches.get(e.pointerId);
-  if (!t) return;
+  const f = live && fingers.find(f => f.id === e.pointerId);
+  if (!f) return;
   e.preventDefault();
-  const dx = e.clientX - t.x, dy = e.clientY - t.y;
-  t.x = e.clientX; t.y = e.clientY;
-  tapMoved += Math.abs(dx) + Math.abs(dy);
-  if (touches.size === 1) {
-    const f = toRemote() * TOUCH_SPEED * pointerSpeed;
-    queueMove(dx * f, dy * f);
-  } else if (touches.size === 2) {
-    // Two fingers scroll, content follows the fingers (the phone's naturalScroll turns it around).
-    // Half for each finger's event; scrollSpeed shortens the travel per wheel step
-    const sign = naturalScroll ? -1 : 1, step = SCROLL_STEP / scrollSpeed;
-    scrollAcc += sign * dy / 2; scrollAccX += sign * dx / 2;
-    const y = Math.trunc(scrollAcc / step), x = Math.trunc(scrollAccX / step);
-    if (x || y) { scrollAcc -= y * step; scrollAccX -= x * step; sendScroll(y, x); }
-  }
+  f.x = e.clientX; f.y = e.clientY;
+  if (DEBUG) noteInput();
+  // Each finger has its own event: one message for all of them
+  if (!touchQueued) { touchQueued = true; requestAnimationFrame(() => { if (touchQueued && fingers.length) sendTouches(2, 0); touchQueued = false; }); }
 });
 function touchUp(e, cancelled) {
-  if (!touches.delete(e.pointerId) || touches.size) return;
-  scrollAcc = scrollAccX = 0;
-  if (dragging) { dragging = false; sendButton(1, false); lastTapEnd = 0; return; }
-  const short = performance.now() - tapStart < TAP_MS && tapMoved < TAP_MOVE * maxFingers;
-  if (cancelled || !short) return;
-  const b = maxFingers === 1 ? 1 : maxFingers === 2 ? 3 : 2;
-  sendButton(b, true); sendButton(b, false);
-  lastTapEnd = maxFingers === 1 ? performance.now() : 0;
+  const index = fingers.findIndex(f => f.id === e.pointerId);
+  if (index < 0) return;
+  if (cancelled) { sendTouches(3, 0); fingers.length = 0; return; }
+  fingers[index].x = e.clientX; fingers[index].y = e.clientY;
+  sendTouches(fingers.length === 1 ? 1 : 6, index);
+  fingers.splice(index, 1);
 }
 
 // ---------------------------------------------------------------- input: keyboard
@@ -1050,49 +1059,9 @@ function sendText(s) {
   send(IN_TEXT, new TextEncoder().encode(s));
 }
 
-// What the computer's keyboard is. No browser says which model it is, so each way that may work is tried, best first:
-//   1. the layout the browser reports (Chromium, on localhost or https only)
-//   2. what the keys typed so far have shown, also remembered from last time
-//   3. the language of the browser, a weak hint: an English system can have a German keyboard
-//   4. a US keyboard
-// The phone only needs this for a layout with the right characters. What is typed is always what the computer typed.
-const LAYOUT_LANGUAGES = { de: 'de', fr: 'fr', it: 'it', es: 'es' };
-let keyboardLayout = '';
-
-function layoutFromKey(code, key) {
-  const k = (key || '').toLowerCase();
-  if (k.length !== 1) return '';
-  if ((code === 'KeyY' && k === 'z') || (code === 'KeyZ' && k === 'y') || 'äöüß'.includes(k)) return 'de';
-  if ((code === 'KeyQ' && k === 'a') || (code === 'KeyA' && k === 'q')) return 'fr';
-  if (k === 'ñ') return 'es';
-  if ('òì'.includes(k)) return 'it';
-  if (k === '£') return 'gb';
-  return '';
-}
-function layoutFromLanguage() {
-  const tag = (navigator.languages && navigator.languages[0]) || navigator.language || '';
-  if (/^en-gb/i.test(tag)) return 'gb';
-  return LAYOUT_LANGUAGES[tag.slice(0, 2).toLowerCase()] || '';
-}
-function setLayout(layout, remember) {
-  if (remember) store.set('layout', layout);
-  if (layout === keyboardLayout) return;
-  keyboardLayout = layout;
-  if (live) send(IN_LAYOUT, new TextEncoder().encode(layout));
-}
-// Every session tells the phone at once, which is also how it knows a browser is here
-function announceLayout() {
-  keyboardLayout = '';
-  setLayout(store.get('layout') || layoutFromLanguage() || 'us', false);
-  if (!navigator.keyboard || !navigator.keyboard.getLayoutMap) return;
-  navigator.keyboard.getLayoutMap().then(map => {
-    for (const [code, key] of map) {
-      const found = layoutFromKey(code, key);
-      if (found) { setLayout(found, true); return; }
-    }
-    setLayout('us', true);
-  }).catch(() => { /* not allowed here: the keys typed will show it */ });
-}
+// The desktop's shortcuts are those of a US keyboard: Ctrl+Z is the key that says Z here, wherever it is
+const SHORTCUTS = { '-': 12, '=': 13, '+': 13, ',': 51, '.': 52 };
+const shortcutOf = e => (/^[a-z]$/i.test(e.key) ? CODES['Key' + e.key.toUpperCase()] : SHORTCUTS[e.key]) || 0;
 
 // A key that types a character here sends that character, whatever the layout, so Option+L on a German Mac is @.
 // Shortcuts and keys that type nothing go as the key's place.
@@ -1103,14 +1072,17 @@ function typedChar(e) {
   if (e.altKey && !altGr && !apple) return '';
   return e.key;
 }
-const typedKeys = new Set();
+const typedKeys = new Set(), sentAs = new Map();
+let dead = false;
 
 window.addEventListener('keydown', e => {
   if (!live || viewOnly) return;
+  // Input methods and accents need a text field; a key shows that there is a keyboard, so none opens on the screen
+  if (document.activeElement !== kbd) kbd.focus({ preventScroll: true });
   if (e.isComposing || e.keyCode === 229) return;   // an input method is composing: its text comes at the end
-  // Not with Option: on a US Mac Option+S also types ß
-  const found = e.altKey ? '' : layoutFromKey(e.code, e.key);
-  if (found) setLayout(found, true);
+  // An accent waits for its letter: the text field puts them together
+  if (e.key === 'Dead') { dead = true; return; }
+  if (dead && (typedChar(e) || e.key === ' ')) { dead = false; return; }
   const ch = typedChar(e);
   if (ch) {
     e.preventDefault();
@@ -1121,26 +1093,29 @@ window.addEventListener('keydown', e => {
     sendText(ch);
     return;
   }
-  const scan = scanOf(e);
+  const scan = shortcutOf(e) || scanOf(e);
   if (!scan) return;
   e.preventDefault();
   e.stopPropagation();
-  if (!e.repeat || !keysDown.has(scan)) sendKey(scan, true);
-  else { sendKey(scan, false); sendKey(scan, true); }
+  // The desktop repeats a held key itself
+  if (keysDown.has(scan)) return;
+  sentAs.set(e.code, scan);
+  sendKey(scan, true);
 }, true);
 window.addEventListener('keyup', e => {
   if (!live || viewOnly) return;
   if (typedKeys.delete(e.code || e.key)) { e.preventDefault(); return; }
-  const scan = scanOf(e);
+  const scan = sentAs.get(e.code) || scanOf(e);
+  sentAs.delete(e.code);
   if (scan) { e.preventDefault(); sendKey(scan, false); }
   // Mac: no keyup for other keys while Command is held
-  if (apple && (e.key === 'Meta')) releaseAll();
+  if (apple && (e.key === 'Meta')) releaseKeys();
 }, true);
 
 // Text from input methods and soft keyboards, through the hidden text field
 let composing = false;
 kbd.addEventListener('compositionstart', () => { composing = true; });
-kbd.addEventListener('compositionend', e => { composing = false; sendText(e.data); kbd.value = ''; });
+kbd.addEventListener('compositionend', e => { composing = dead = false; sendText(e.data); kbd.value = ''; });
 kbd.addEventListener('input', e => {
   if (composing || e.isComposing) return;
   if (e.inputType === 'insertText' || e.inputType === 'insertReplacementText') sendText(e.data || kbd.value);
@@ -1164,8 +1139,7 @@ window.addEventListener('popstate', () => {
 window.addEventListener('beforeunload', e => {
   if (!live || viewOnly) return;
   e.preventDefault();
-  e.returnValue = T.leave;
-  return T.leave;
+  e.returnValue = true;
 });
 for (const ev of ['contextmenu', 'dragstart', 'selectstart', 'gesturestart', 'gesturechange', 'gestureend', 'dblclick']) {
   document.addEventListener(ev, e => e.preventDefault(), { passive: false });
@@ -1228,7 +1202,7 @@ function onFullscreen() { $('b-full').classList.toggle('on', !!fullscreenEl()); 
 document.addEventListener('fullscreenchange', onFullscreen);
 document.addEventListener('webkitfullscreenchange', onFullscreen);
 
-for (const [k, id] of [['back', 'b-back'], ['home', 'b-home'], ['overview', 'b-overview'], ['full', 'b-full'], ['kbd', 'b-kbd'], ['sound', 'b-sound'], ['quit', 'b-quit']]) {
+for (const [k, id] of [['back', 'b-back'], ['home', 'b-home'], ['full', 'b-full'], ['kbd', 'b-kbd'], ['sound', 'b-sound'], ['quit', 'b-quit']]) {
   const button = $(id);
   button.querySelector('span').textContent = T[k];
   button.title = T[k];
@@ -1239,7 +1213,12 @@ $('handle').setAttribute('aria-label', T.tools);
 function sendAndroid(which) { send(IN_ANDROID, new Uint8Array([which])); }
 $('b-back').addEventListener('click', () => sendAndroid(1));
 $('b-home').addEventListener('click', () => sendAndroid(2));
-$('b-overview').addEventListener('click', () => sendAndroid(4));
+$('b-touch').addEventListener('click', () => {
+  onPicture = !onPicture;
+  store.set('touch', onPicture ? 'finger' : 'trackpad');
+  showTouchMode();
+  flash(onPicture ? T.fingerHint : T.trackpadHint, 5000);
+});
 $('b-full').addEventListener('click', toggleFullscreen);
 $('b-kbd').addEventListener('click', () => {
   if (document.activeElement === kbd) { kbd.blur(); return; }

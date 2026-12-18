@@ -161,7 +161,6 @@
     <string name="xd_wireless_address">輸入地址</string>
     <string name="xd_wireless_address_note">找不到時用</string>
     <string name="xd_wireless_connect">連接</string>
-    <string name="xd_wireless_stop">停止投到 %1$s</string>
     <string name="xd_wireless_pair_title">和 %1$s 配對</string>
     <string name="xd_wireless_pair">配對</string>
     <string name="xd_wireless_code_note">請輸入 %1$s 上顯示的 4 位數字</string>

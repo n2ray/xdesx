@@ -168,6 +168,16 @@ final class Router {
             if (t != null) t.browserLayout(layout);
         }
 
+        @Override public void touches(int action, int[] ids, float[] x, float[] y) {
+            InputSink t = target();
+            if (t != null) t.touches(action, ids, x, y);
+        }
+
+        @Override public void touchMode(boolean tablet) {
+            InputSink t = target();
+            if (t != null) t.touchMode(tablet);
+        }
+
         @Override public void chooseApp(String key) {
             InputSink t = target();
             if (t != null) t.chooseApp(key);

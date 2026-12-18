@@ -1383,17 +1383,24 @@ public class LorieView extends SurfaceView implements InputStub {
         setRendererZoom(mNativeContext, isInPictureInPictureMode ? 100 : Math.round(rendererZoom));
     }
 
-    /** Hides the X cursor while another pointer stands in for it, a browser's. */
-    private boolean receiverCursor, localCursorHidden;
+    private boolean receiverCursor, localCursorHidden, browserCursor;
+    private void hideCursor() { setCursorHidden(mNativeContext, localCursorHidden || receiverCursor || browserCursor); }
+    /** Hides the X cursor while Android's own pointer stands in for it. */
     public void setCursorHidden(boolean hidden) {
         localCursorHidden = hidden;
-        setCursorHidden(mNativeContext, hidden || receiverCursor);
+        hideCursor();
+    }
+
+    /** The same for a browser's pointer. On its own: Android's comes and goes meanwhile (MainActivity.applyPointerMode). */
+    public void setBrowserCursor(boolean shown) {
+        browserCursor = shown;
+        hideCursor();
     }
 
     /** Keep the X pointer moving, but draw its sprite only on the wireless receiver. */
     public void setReceiverCursor(boolean remote) {
         receiverCursor = remote;
-        setCursorHidden(mNativeContext, remote || localCursorHidden);
+        hideCursor();
     }
     private native void setCursorHidden(long ptr, boolean hidden);
 

@@ -23,12 +23,12 @@
     <string name="xu_open_notification_settings">Open Notification Settings</string>
     <string name="xu_open_permissions">Open Permissions</string>
     <string name="xu_refresh_the_linux_application_list">Refresh the Linux application list.</string>
-    <string name="xu_desktop_recovery">Desktop recovery</string>
+    <string name="xu_desktop_recovery">Windows or menus look wrong</string>
     <string name="xu_desktop_restore">Restore display</string>
     <string name="xu_desktop_recovery_detail">Use this if windows or menus on the desktop look wrong. xdesx draws them in another way until you reopen the desktop. Your apps stay open.</string>
     <string name="xu_desktop_recovery_done">Display restored.</string>
     <string name="xu_desktop_recovery_failed">Could not restore the display. Save your work, then reopen the desktop.</string>
-    <string name="xu_restore_native_display">Restore Native Display</string>
+    <string name="xu_restore_native_display">External display has the wrong size</string>
     <string name="xu_start_shizuku_then_return_to_xdesx">Start Shizuku, then return to xdesx.</string>
     <string name="xu_switch_task">Unable to switch the %1$s task.</string>
     <string name="xu_the_desktop_session_has_ended">The desktop session has ended.</string>

@@ -112,6 +112,7 @@ final class CastCursor {
         if (bitmap == null && owner != null) hide();
         rejected = null;
         image = bitmap;
+        link.cursorImage(bitmap, x, y);
         hotX = x;
         hotY = y;
     }

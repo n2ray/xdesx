@@ -146,14 +146,22 @@ First, as JSON text messages:
 
 1. Browser → phone: `{"hello":1, "id":"<32 hex, made once per browser>", "name":"iPad Safari", "w":<px>, "h":<px>, "dpr":2, "hevc":true, "rtc":true, "retry":false, "hidden":false}`. `w` and `h` are the page's area in device pixels, and the desktop takes its shape; SIZE (7) follows when it changes, with 160 times `dpr` as the density. `retry`: the page reconnects by itself; without it, the user opened the page, and an older page of the same browser id loses its connection to this one. `hidden`: the page was not on the screen, for the log. `hevc`: the page can decode `h265` with WebCodecs, and over WebRTC if it has that; `rtc`: it takes [the video over WebRTC](#web-display-video-over-webrtc). VIDEO_FORMAT says which codec it gets. A page that fails at it connects again without.
 2. Phone → browser, `{"status": ...}`:
-   - `ok`, with `phone` (its name), `version` (XDesk's; a page that was loaded from another version reloads), `w`, `h` (the size it streams: the page's, at most 2560 on the longer side and at least 720 on the shorter one, aspect kept, even) and `view` (true: the phone ignores the input messages below, and the page sends none). The binary protocol starts.
+   - `ok`, with `phone` (its name), `version` (XDesk's; a page that was loaded from another version reloads), `w`, `h` (the size it streams: the page's, at most 2560 on the longer side and at least 720 on the shorter one, aspect kept, even) and `view` (true: the phone ignores the input messages below, and the page sends none; false only for a browser id whose user was allowed to work the desktop, on the phone under Wireless display). The binary protocol starts.
+   - `control`, during the stream, with `view`: the phone's user allowed this browser to work the desktop, or took that back.
    - `ended`, with `reason`: the phone could not start, or it stopped in a way trying again would not help (no injector, no display). The browser shows the reason and does not reconnect by itself. Also sent after a stream, before the phone closes.
    - `busy` (the phone streams elsewhere now), `closed` (XDesk is not open on the phone), `version`: the phone closes the WebSocket.
 
 After `ok` each binary WebSocket message holds exactly one message of the framing above (u8 type, u32 length, payload),
 both ways, with the same types, timing and pings. The browser decodes with WebCodecs, or with Media Source
 Extensions by wrapping each frame in a fragmented MP4 segment. Browser → phone also has input, which only the web
-display sends:
+display sends.
+
+The page of xdesx's desktop sends POSITION, BUTTON, SCROLL_FINE (phase 0), KEY, TEXT, ANDROID 1 and 2, TOUCH and TOUCH_MODE,
+whatever FEATURES says; the phone takes no other input from it. Its TOUCH and TOUCH_MODE differ from the table: TOUCH always
+says where the fingers are and the phone works out the gestures, TOUCH_MODE 1 on the picture as on the phone's own screen, 0 as a
+touchpad. INPUT_MODE is 3 while the picture contains the pointer and 1 while the browser's own takes its place; then the phone also
+sends the text `{"cursor":"data:image/png;base64,…","x":4,"y":4}`, the desktop's cursor and its hot spot in pixels of the picture.
+
 
 | Type | Name | Payload |
 |---|---|---|

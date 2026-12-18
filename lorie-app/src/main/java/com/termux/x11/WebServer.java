@@ -123,6 +123,7 @@ final class WebServer {
         new Thread(() -> accept(s), "xdesk-web-accept").start();
     }
 
+    /** Main thread. Ends a browser's session at once: a receiver's may start right after. */
     synchronized void stop() {
         ServerSocket s = server;
         server = null;
@@ -132,7 +133,7 @@ final class WebServer {
             } catch (IOException ignored) { }
         }
         WirelessDisplay w = WirelessDisplay.get(context);
-        if (w.isWeb() && w.isActive()) ui.post(w::stop);
+        if (w.isWeb() && w.isActive()) w.stop();
         ui.post(() -> DesktopService.stopIfIdle(context));
     }
 
@@ -347,6 +348,8 @@ final class WebServer {
             + "Cache-Control: no-cache\r\n"
             + "Connection: close\r\n"
             + "X-Content-Type-Options: nosniff\r\n"
+            // Another site must not lay this page under its own and catch clicks for the desktop
+            + "X-Frame-Options: DENY\r\n"
             + "Referrer-Policy: no-referrer\r\n"
             + "\r\n";
         out.write(head.getBytes(StandardCharsets.US_ASCII));
@@ -468,7 +471,7 @@ final class WebServer {
             ws.setMaxMessage(STREAM_MESSAGE);
             JSONObject ok = new JSONObject();
             ok.put("status", "ok");
-            ok.put("view", wd.isViewOnly());
+            ok.put("view", !wd.webAllowed(id));
             ok.put("phone", phoneName());
             ok.put("version", appVersion());
             ok.put("w", size[0]);

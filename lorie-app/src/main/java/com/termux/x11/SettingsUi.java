@@ -585,13 +585,7 @@ final class SettingsUi {
             null, null, onTap);
     }
 
-    /** A row that opens a page or a choice: its current value, then a chevron, as the mockups draw them. */
-    TextView linkRow(LinearLayout card, String label, String description, String value, final Runnable onTap) {
-        return row(card, label, description, value, Style.TEXT, Style.TEXT_DIM, Style.TEXT_DIM, TRAIL_CHEVRON,
-            null, null, onTap);
-    }
-
-    /** The same, with the state of the row said in the description's colour (green for running, for example). */
+    /** A row that opens a page or a choice: its current value, then a chevron. With the state of the row said in the description's colour (green for running, for example). */
     TextView linkRow(LinearLayout card, String label, String description, int descriptionColor, String value,
                      final Runnable onTap) {
         return row(card, label, description, value, Style.TEXT, descriptionColor, Style.TEXT_DIM, TRAIL_CHEVRON,
@@ -638,12 +632,6 @@ final class SettingsUi {
         });
         card.addView(row, new LinearLayout.LayoutParams(-1, -2));
         return text;
-    }
-
-    /** A row that is an action of its own: its label in the accent colour, no chevron (Add device, Enter address). */
-    TextView accentRow(LinearLayout card, String label, String description, final Runnable onTap) {
-        return row(card, label, description, null, Style.ACCENT, Style.TEXT_DIM, Style.TEXT_DIM, TRAIL_NONE,
-            null, null, onTap);
     }
 
     /**
@@ -957,11 +945,6 @@ final class SettingsUi {
     /** 橙色的动作行，单独一张卡片：断开、停止这类可以再来的动作。 */
     void stopRow(LinearLayout parent, String label, String description, final Runnable onTap) {
         actionRow(parent, label, description, Style.STOP, onTap);
-    }
-
-    /** 橙色的动作行，加进已有的卡片，和那一页的其他行在一起。 */
-    void stopRowIn(LinearLayout card, String label, String description, final Runnable onTap) {
-        coloredRow(card, label, description, Style.STOP, onTap);
     }
 
     /** 红色的移除行，加进已有的卡片：文字是红的，卡片不另加底色（SetHome、设备页的 mockup）。 */

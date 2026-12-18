@@ -97,13 +97,13 @@ The host suite checks all 2,764,800 source pixels. The simulated receiver tests 
 ## Developer trials
 
 Each beta accepts a one-start test configuration through the shell-only frame
-probe, under its own method name (`wm-beta36` here). Save work and exit the desktop normally before testing.
+probe, under its own method name (`wm-beta37` here). Save work and exit the desktop normally before testing.
 It applies to that start only. Check the returned
 `accepted=true` before opening the desktop. Use `cancel` to remove an unused
 request.
 
 ```sh
-adb shell content call --uri content://io.github.n2ray.xdesx.androidframe --method wm-beta36 --arg layers,damage,async,trace
+adb shell content call --uri content://io.github.n2ray.xdesx.androidframe --method wm-beta37 --arg layers,damage,async,trace
 ```
 
 Compare `render`, `layers`, `layers,damage`, `layers,async`, `layers,direct` and

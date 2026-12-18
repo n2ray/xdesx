@@ -60,6 +60,9 @@ final class TouchpadView extends View {
         hints = new String[]{c.getString(R.string.xd_pad_hint_move), c.getString(R.string.xd_pad_hint_two), c.getString(R.string.xd_pad_hint_drag)};
     }
 
+    /** Its settings, also for fingers on a browser's page (WebTouch). */
+    Tuning tuning() { return tuning; }
+
     void setMacTracking(boolean enabled) {
         if (tuning.macTracking == enabled) return;
         pad.cancel();

@@ -181,7 +181,6 @@
     <string name="xd_wireless_address">Enter address</string>
     <string name="xd_wireless_address_note">If it is not found</string>
     <string name="xd_wireless_connect">Connect</string>
-    <string name="xd_wireless_stop">Stop showing on %1$s</string>
     <string name="xd_wireless_pair_title">Pair with %1$s</string>
     <string name="xd_wireless_pair">Pair</string>
     <string name="xd_wireless_code_note">Enter the 4 digits shown on %1$s</string>

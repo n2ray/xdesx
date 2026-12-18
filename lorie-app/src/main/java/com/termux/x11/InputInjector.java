@@ -549,6 +549,11 @@ final class InputInjector {
         }
     }
 
+    /** The same for a pointer the phone draws: its cursor goes there too. */
+    void placeAt(float fx, float fy) throws ReflectiveOperationException, InterruptedException {
+        moveBy(fx * (width - 1) - x, fy * (height - 1) - y);
+    }
+
     /** @param vertical wheel steps, positive is up. @param horizontal wheel steps, positive is right. */
     void scroll(float vertical, float horizontal) throws ReflectiveOperationException, InterruptedException {
         if (touching()) swipe(vertical, horizontal);

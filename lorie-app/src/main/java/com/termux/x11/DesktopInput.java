@@ -17,6 +17,8 @@ final class DesktopInput implements InputSink {
     private boolean cursorHidden;
     private LorieView cursorView;
     private long cursorSaidAt;
+    /** The X cursor is in the picture again. */
+    Runnable cursorShown;
 
     /** 桌面窗口已连上 X 时返回它的 LorieView，否则返回 null。 */
     static LorieView view() {
@@ -35,7 +37,13 @@ final class DesktopInput implements InputSink {
         cursorHidden = hidden;
         cursorView = v;
         cursorSaidAt = now;
-        v.setCursorHidden(hidden);
+        v.setBrowserCursor(hidden);
+        if (!hidden && cursorShown != null) cursorShown.run();
+    }
+
+    /** Again for a new view or X server, also while the browser's pointer rests: else there would be two. */
+    void keepCursorHidden() {
+        if (cursorHidden) setCursorHidden(view(), true);
     }
 
     @Override public void pointerGone() {
@@ -76,7 +84,7 @@ final class DesktopInput implements InputSink {
     private final float[] viewPoint = new float[2];
 
     /** The phone viewport already removed its own pan/zoom; remove the X renderer's letterbox and crop too. */
-    boolean warpToDisplayPoint(int displayId,int surfaceWidth,int surfaceHeight,float x,float y) {
+    boolean warpToDisplayPoint(int displayId,int surfaceWidth,int surfaceHeight,float x,float y,boolean hideCursor) {
         LorieView v=view();
         android.view.Display d=v==null ? null : v.getDisplay();
         if (d==null || d.getDisplayId()!=displayId) return false;
@@ -95,7 +103,7 @@ final class DesktopInput implements InputSink {
             viewPoint[1]=y-viewOrigin[1];
         }
         if (!v.mapViewPointToDesktop(viewPoint)) return false;
-        setCursorHidden(v,false);
+        setCursorHidden(v,hideCursor);
         v.sendMouseEvent(viewPoint[0],viewPoint[1],InputStub.BUTTON_UNDEFINED,false,false);
         return true;
     }
