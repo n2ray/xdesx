@@ -38,11 +38,19 @@ public final class XdesxMacActivity extends Activity implements ScreenShareSourc
     private boolean pending;
     private DesktopMacLogin login;
     private Button connect;
-    private FrameLayout page;
+    private LinearLayout page;
+    private TextView problem;
     void status(String message) {
         connect.setText(message);
         connect.setEnabled(false);
         setContentView(page);
+    }
+    /** Why the connection ended, above the button for the next try: the phone's toast is easily missed here. */
+    static void ended(String host,String reason) {
+        for (XdesxMacActivity owner:owners.values()) if (host.equals(owner.host)) {
+            owner.problem.setText(reason);
+            owner.problem.setVisibility(android.view.View.VISIBLE);
+        }
     }
     static void closeWindow(String key) {
         fullscreenRequests.remove(key);
@@ -63,8 +71,17 @@ public final class XdesxMacActivity extends Activity implements ScreenShareSourc
         ScreenShareSource.start(this);
         connect=new Button(this);
         connect.setText(com.termux.x11.app.R.string.xd_ss_connect);
-        page=new FrameLayout(this);
-        page.addView(connect,new android.widget.FrameLayout.LayoutParams(-2,-2,android.view.Gravity.CENTER));
+        problem=Style.label(this,"",Style.TEXT,Style.TEXT_BODY);
+        problem.setGravity(android.view.Gravity.CENTER);
+        int gap=Style.dp(this,20);
+        problem.setPadding(gap,0,gap,gap);
+        problem.setVisibility(android.view.View.GONE);
+        page=new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setGravity(android.view.Gravity.CENTER);
+        page.setBackgroundColor(Style.BACKGROUND);
+        page.addView(problem,-2,-2);
+        page.addView(connect,-2,-2);
         setContentView(page);
         connect.setOnClickListener(v->{
             if (!waitingForMove) open(getDisplay().getDisplayId());
@@ -93,6 +110,7 @@ public final class XdesxMacActivity extends Activity implements ScreenShareSourc
         if(pending || isFinishing())return;
         pending=true;
         connect.setEnabled(false);
+        problem.setVisibility(android.view.View.GONE);
         ScreenShareSource.get().open(ScreenShareSource.key(host),display,this);
     }
     @Override public void requestLogin(ScreenShareStore.Host mac, java.util.function.Consumer<char[]> answer) {

@@ -61,8 +61,11 @@ final class ScreenShareSource implements ContentSource {
                 ScreenSharePasswords.refused(id);
                 reason = context.getString(R.string.xd_ss_refused);
             }
-            if (reason != null) Toast.makeText(context, context.getString(R.string.xd_ss_ended, s.host.label(), reason),
-                Toast.LENGTH_LONG).show();
+            if (reason != null) {
+                String text = context.getString(R.string.xd_ss_ended, s.host.label(), reason);
+                Toast.makeText(context, text, Toast.LENGTH_LONG).show();
+                XdesxMacActivity.ended(id, text);
+            }
             ScreenShareInput in = inputs.get(id);
             if (in != null) in.releaseAll();
             boolean wasShown = ScreenShareActivity.isShowing(id);
