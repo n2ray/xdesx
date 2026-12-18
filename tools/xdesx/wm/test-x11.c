@@ -550,13 +550,13 @@ static void decorations(Window previous, int width, int height) {
     CHECK(!mapped(second) && focused(w) && stacked_above(list,w));
     XWindowAttributes box;
     CHECK(XGetWindowAttributes(d,list,&box));
-    /* The border below the last row belongs to no window. */
+    /* The border below the last card belongs to no window. */
     click_at(w,box.x+60,box.y+box.height-3,Button1);
     AWAIT(!marked());
     CHECK(focused(w) && !mapped(second));
     key(XK_Tab);
     AWAIT(marked()==previous);
-    click_at(w,box.x+60,box.y+8+2*45+10,Button1);
+    click_at(w,box.x+15+2*290+45,box.y+60,Button1); /* the third card at 125% */
     AWAIT(focused(second) && mapped(second) && !marked());
     modifier(XK_Alt_L,False);
     request(previous,"_NET_ACTIVE_WINDOW",2,CurrentTime,0);
@@ -718,7 +718,7 @@ static void alt_and_menus(Window user, int width) {
     AWAIT(geometry(w,310,200,440,330));
     settle(w);
     CHECK(!XCheckTypedWindowEvent(d,w,ButtonPress,&e));
-    /* A fullscreen application and a proxy get the click instead. */
+    /* A fullscreen application and a shared Mac get the click instead. */
     request(w,"_NET_WM_STATE",1,atom("_NET_WM_STATE_FULLSCREEN"),0);
     AWAIT(has(w,atom("_NET_WM_STATE_FULLSCREEN")));
     click_at(w,600,450,Button1);
@@ -728,6 +728,14 @@ static void alt_and_menus(Window user, int width) {
     AWAIT(geometry(w,310,200,440,330));
     Atom protocols[]={atom("WM_DELETE_WINDOW"),atom("_XDESX_NATIVE_FULLSCREEN")};
     XSetWMProtocols(d,w,protocols,2);
+    settle(w);
+    press_at(w,600,450,Button1); /* an Android window moves */
+    release_at(w,620,450);
+    AWAIT(geometry(w,330,200,440,330));
+    CHECK(!XCheckTypedWindowEvent(d,w,ButtonPress,&e));
+    XMoveWindow(d,w,310,200);
+    AWAIT(geometry(w,310,200,440,330));
+    XSetClassHint(d,w,&(XClassHint){.res_name="xdesx.mac.1",.res_class="xdesx.mac.1"});
     settle(w);
     click_at(w,600,450,Button3);
     AWAIT(XCheckTypedWindowEvent(d,w,ButtonPress,&e));

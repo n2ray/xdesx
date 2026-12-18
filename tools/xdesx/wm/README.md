@@ -46,12 +46,12 @@ The manager tracks XID, session and creation serial, transient owners, modal act
 - A Linux launch carries the time of the click as `_TIME` in its startup ID. If the window in use has had a key or a click more than half a second after that, the new window opens behind it and asks for attention. This compares `_NET_WM_USER_TIME` of both windows, so it only works for toolkits that set it. The same application, and differences over a minute, are not held back.
 - Motion events that piled up during a move are applied as one, as they already were for a resize.
 - A moved window lines up with the work area when an edge comes within 8 pixels of it at 100% scale.
-- Hold Alt and drag with the left button to move a window from anywhere, or with the right button to resize its nearest corner. The WM grabs these two combinations on the root window and replays the click for fullscreen windows, panel popups and the Android and Mac proxies.
+- Hold Alt and drag with the left button to move a window from anywhere, or with the right button to resize its nearest corner. The WM grabs these two combinations on the root window and replays the click for fullscreen windows, panel popups and shared Macs, where Option with a click has a meaning. Android windows move and resize like any other.
 - Right-click a title or press Alt+Space for the window menu, and Alt+F1 for the launcher. The WM writes `_XDESX_PANEL_REQUEST` on the root window (1 menu or 2 launcher, window, x, y) and the panel opens them. Super on its own is not taken, because a shared Mac may need it.
 - A window that names no position opens centered in the work area. Further windows on the same spot step aside by a title height. A saved layout or a position the user asked for is kept.
 - `_NET_WM_STATE_ABOVE` keeps a window and its dialogs over other windows, below the panel and an active fullscreen window. Use "More window actions" in the taskbar menu. Picture-in-picture windows ask for it themselves.
 - Super+D, the taskbar context menu or `_NET_SHOWING_DESKTOP` minimize all application windows, then bring back exactly those. Opening a window ends the mode and leaves the others minimized.
-- Alt+Tab and Alt+Shift+Tab walk through a list of windows, most recently used first. Nothing is focused or restored before Alt is released or a row is clicked. Escape or a click elsewhere cancels. Alt+F4 requests close. Alt+F7 and Alt+F8 enter keyboard move and resize. Enter accepts and Escape cancels. Alt+F11 and Super+F11 toggle fullscreen. Plain F11 remains with the application.
+- Alt+Tab and Alt+Shift+Tab walk through previews of the windows, most recently used first. Nothing is focused or restored before Alt is released or a preview is clicked. A minimized window shows the picture taken when it went away. Without `--layers` there are only names. Escape or a click elsewhere cancels. Alt+F4 requests close. Alt+F7 and Alt+F8 enter keyboard move and resize. Enter accepts and Escape cancels. Alt+F11 and Super+F11 toggle fullscreen. Plain F11 remains with the application.
 - A new window with a `_NET_WM_USER_TIME` of zero opens behind the active one, without the focus. It gets `_NET_WM_STATE_DEMANDS_ATTENTION`, which applications can also request. The taskbar underlines such a window until it is focused. A window that states an older time still gets the focus, because the launcher does not pass startup times on.
 - A close request also pings applications that support `_NET_WM_PING` and marks the window with `_XDESX_CLOSE_PENDING` until the answer. If the mark is still there after five seconds, the panel offers to end the application's X connection. That closes all its windows. A process that ignores the loss of its display keeps running.
 - Android windows retain their original virtual displays, X11 proxies and native fullscreen controls. The input owner is checked across proxy connections. Stale IME connections cannot commit into a different editor. The Android image still goes through its X proxy before being presented in a window layer.
@@ -115,13 +115,13 @@ and an explicit compatible choice set `config/xdesx-wm-compat`. Changing
 outputs while running never switches the session's WM.
 
 Each beta accepts a one-start test configuration through the shell-only frame
-probe, under its own method name (`wm-beta19` here). Save work and exit the desktop normally before testing.
+probe, under its own method name (`wm-beta20` here). Save work and exit the desktop normally before testing.
 This does not change the persistent preference. Check the returned
 `accepted=true` before opening the desktop. Use `cancel` to remove an unused
 request. The existing developer WM marker takes priority.
 
 ```sh
-adb shell content call --uri content://io.github.n2ray.xdesx.androidframe --method wm-beta19 --arg layers,damage,async,trace
+adb shell content call --uri content://io.github.n2ray.xdesx.androidframe --method wm-beta20 --arg layers,damage,async,trace
 ```
 
 Compare `compat`, `layers`, `layers,damage`, `layers,async`, `layers,direct` and

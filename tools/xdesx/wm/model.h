@@ -26,13 +26,15 @@ typedef struct Client {
     bool iconic, no_input, direct_input, take_focus, can_delete, can_ping;
     bool attention;                      /* asked for focus and did not get it */
     bool above, swept;                   /* swept: minimized by "show desktop" */
-    bool modal, skip_switch, dialog, settings, native_full, csd;
+    bool modal, skip_switch, dialog, settings, native_full, mac, csd;
     int title;                           /* title height, retained in fullscreen */
     unsigned long frame[5]; /* title, left, right, bottom, top */
     unsigned long frame_style[3];
     int hover_dir[5];
     int frame_width, frame_height;
     bool frame_mapped, grips_mapped;
+    unsigned long thumb;                 /* pixmap for the window list, or 0 */
+    int thumb_w, thumb_h;
     uint64_t last_focus;
 } Client;
 

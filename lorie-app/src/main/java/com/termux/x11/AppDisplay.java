@@ -59,7 +59,23 @@ final class AppDisplay {
             // The Mac viewer forwards raw input; keep its display from taking top focus.
             if (name.endsWith("/" + XdesxMacActivity.class.getName())) f |= 1 << 16;
         }
+        if (name.startsWith(AppDisplay.WINDOW_PREFIX)) f |= resizeWithoutAnimation();
         return f;
+    }
+
+    /**
+     * HyperOS animates every resize of a display with a screenshot of it. Now and then that layer loses its parent,
+     * lands in the default layer stack and flashes on the phone. A display with this flag of theirs is resized without
+     * a transition (MiuiOrientationImpl.skipChangeTransition). Its orientation is fixed anyway, see
+     * followWindowOrientation. VIRTUAL_DISPLAY_FLAG_NO_ANIMATION does not help, Android 17 uses that bit for content
+     * mode switches. Looked up by name because other systems may use the bit for something else.
+     */
+    private static int resizeWithoutAnimation() {
+        try {
+            return DisplayManager.class.getField("VIRTUAL_DISPLAY_FLAG_DISABLE_FOLLOW_SENSOR_ROTATION").getInt(null);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return 0;
+        }
     }
 
     // Only the app's private display is configured. A fixed-orientation activity may still

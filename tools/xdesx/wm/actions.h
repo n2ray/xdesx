@@ -144,8 +144,8 @@ static bool press_frame(XButtonEvent *e) {
 static unsigned alt_mask, super_mask;
 
 /* Alt with the left button moves a window from anywhere, with the right one
- * it resizes the nearest corner. Everything else gets its click back. Android
- * and Mac proxies keep theirs, the application behind may use it. */
+ * it resizes the nearest corner. Everything else gets its click back. A shared
+ * Mac keeps it too, Option with a click has a meaning there. */
 static bool press_alt(XButtonEvent *e) {
     if (e->window!=root || !(e->state & alt_mask)) return false;
     if (!e->subwindow) {
@@ -154,7 +154,7 @@ static bool press_alt(XButtonEvent *e) {
     }
     Client *c=find(&desk,e->subwindow);
     if (!c) c=frame_owner(e->subwindow,NULL);
-    if (!focusable(c) || c->native_full || (c->layout & FULL) || stack_rank(c,NULL)==RANK_DOCK_CHILD) {
+    if (!focusable(c) || c->mac || (c->layout & FULL) || stack_rank(c,NULL)==RANK_DOCK_CHILD) {
         XAllowEvents(display,ReplayPointer,e->time);
         return true;
     }

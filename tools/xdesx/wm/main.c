@@ -370,8 +370,12 @@ static void focus(Client *c, Time time) {
     put(root,A(_NET_ACTIVE_WINDOW),XA_WINDOW,&w,1);
 }
 
+static void take_thumb(Client *c);
+static void drop_thumb(Client *c);
+
 static void iconify(Client *c) {
     if (c->role != APP || c->iconic || c!=modal_target(&desk,c)) return;
+    if (switchable(&desk,c)) take_thumb(c);
     c->iconic = true;
     ++c->pending_unmaps;
     XUnmapWindow(display,c->key.xid);
@@ -429,6 +433,7 @@ static void forget(Client *c, bool destroyed) {
     }
     if (!destroyed) clear_frame_style(c);
     destroy_frame(c);
+    drop_thumb(c);
     detach(&desk,c);
     if (refocus) focus(next,CurrentTime);
     if (dock) update_workarea();

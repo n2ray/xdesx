@@ -3,6 +3,7 @@
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
 #include <X11/Xutil.h>
+#include <X11/keysym.h>
 #include <X11/extensions/XTest.h>
 #include <X11/extensions/Xcomposite.h>
 #include <X11/extensions/Xrender.h>
@@ -303,6 +304,51 @@ static void probe_patterns(void) {
     for (int i=0; i<XD_LAYERS; ++i) close_pattern(d,p+i);
 }
 
+static void tap(KeySym sym, Bool down) {
+    CHECK(XTestFakeKeyEvent(d,XKeysymToKeycode(d,sym),down,0));
+    XSync(d,False);
+}
+
+/* Windows are 400x250, so they fill a 208x130 preview on a 232x176 card. */
+static void previews(void) {
+    const unsigned long red=0xd02030, blue=0x2040d0, back=0xf8f8fa, mark=0x2f6bc4;
+    Window w[2];
+    for (int i=0;i<2;i++) {
+        w[i]=XCreateSimpleWindow(d,root,100,100,400,250,0,0,i ? blue : red);
+        XSetClassHint(d,w[i],&(XClassHint){.res_name="preview",.res_class="Preview"});
+        XMapWindow(d,w[i]);
+        AWAIT(visible(w[i],400,250));
+    }
+    int left=(DisplayWidth(d,DefaultScreen(d))-2*232-24)/2, top=(DisplayHeight(d,DefaultScreen(d))-176-24)/2;
+    expect(300,200,blue,0,"newer window");
+    for (int minimized=0;minimized<2;minimized++) {
+        if (minimized) {
+            CHECK(XIconifyWindow(d,w[0],DefaultScreen(d)));
+            AWAIT(!visible(w[0],400,250));
+        }
+        tap(XK_Alt_L,True);
+        tap(XK_Tab,True);
+        tap(XK_Tab,False);
+        expect(left+12+232+116,top+12+77,red,0,minimized ? "preview of a minimized window" : "preview of a covered window");
+        expect(left+12+116,top+12+77,blue,0,"preview of the active window");
+        expect(left+12+232+4,top+12+77,mark,0,"mark around the chosen preview");
+        expect(left+12+4,top+12+77,back,0,"nothing around the other preview");
+        tap(XK_Escape,True);
+        tap(XK_Escape,False);
+        tap(XK_Alt_L,False);
+        expect(left+2*232+24-4,top+12,0x9260bc,0,"closed previews");
+        if (!minimized) {
+            XRaiseWindow(d,w[0]);
+            expect(300,200,red,0,"raised window");
+            XRaiseWindow(d,w[1]);
+            expect(300,200,blue,0,"lowered again");
+        }
+    }
+    XDestroyWindow(d,w[0]);
+    XDestroyWindow(d,w[1]);
+    puts("PASS window previews, also of covered and minimized windows");
+}
+
 int main(int argc, char **argv) {
     const char *display = getenv("XDESX_WM_TEST_DISPLAY");
     CHECK(argc == 2 && display && getenv("DISPLAY") && !strcmp(display, getenv("DISPLAY")));
@@ -401,6 +447,7 @@ int main(int argc, char **argv) {
     expect(430, 275, 0x9260bc, 0, "last window destroyed");
     CHECK(XGetSelectionOwner(d, cm) == owner);
     puts("PASS overlay input passthrough, restacking and destruction");
+    previews();
     resize_outline();
     handoff(cm);
     XDeleteProperty(d, root, background);

@@ -59,6 +59,7 @@ static void read_frame(Client *c, bool restore) {
     XClassHint hint={0};
     XGetClassHint(display,c->key.xid,&hint);
     c->settings=hint.res_class && !strcmp(hint.res_class,"XdesxSettings");
+    c->mac=hint.res_class && !strncmp(hint.res_class,"xdesx.mac",9);
     c->title=title_enabled(c,hint.res_class) ? (32*panel_scale+50)/100 : 0;
 #ifdef __ANDROID__
     /* Reuse the panel's per-class, per-output saved outer rectangle. */
@@ -159,7 +160,7 @@ static void clear_frame_style(Client *c) {
 }
 
 /* One line, centered vertically in its box and shortened to fit. */
-static void draw_text(Pixmap to, GC gc, const char *text, Rect box, double size, unsigned long color) {
+static void draw_text(Pixmap to, GC gc, const char *text, Rect box, double size, unsigned long color, bool center) {
     if (!text || box.w<1) return;
 #ifdef __ANDROID__
     (void)gc;
@@ -174,6 +175,7 @@ static void draw_text(Pixmap to, GC gc, const char *text, Rect box, double size,
     pango_layout_set_single_paragraph_mode(layout,TRUE);
     pango_layout_set_ellipsize(layout,PANGO_ELLIPSIZE_END);
     pango_layout_set_width(layout,box.w*PANGO_SCALE);
+    if (center) pango_layout_set_alignment(layout,PANGO_ALIGN_CENTER);
     char *safe=g_utf8_make_valid(text,-1);
     pango_layout_set_text(layout,safe,-1);
     int height;
@@ -187,8 +189,29 @@ static void draw_text(Pixmap to, GC gc, const char *text, Rect box, double size,
     cairo_surface_destroy(surface);
 #else
     (void)size;
+    (void)center;
     XSetForeground(display,gc,color);
     XDrawString(display,to,gc,box.x,box.y+box.h/2+4,text,(int)strnlen(text,box.w/8));
+#endif
+}
+
+static void fill_round(Pixmap to, GC gc, Rect box, int radius, unsigned long color) {
+#ifdef __ANDROID__
+    (void)gc;
+    cairo_surface_t *surface=cairo_xlib_surface_create(display,to,DefaultVisual(display,DefaultScreen(display)),
+            box.x+box.w,box.y+box.h);
+    cairo_t *cr=cairo_create(surface);
+    cairo_set_source_rgb(cr,((color>>16)&255)/255.,((color>>8)&255)/255.,(color&255)/255.);
+    for (int i=0;i<4;i++)
+        cairo_arc(cr,i==1 || i==2 ? box.x+radius : box.x+box.w-radius,
+                  i>1 ? box.y+radius : box.y+box.h-radius,radius,i*G_PI/2,(i+1)*G_PI/2);
+    cairo_fill(cr);
+    cairo_destroy(cr);
+    cairo_surface_destroy(surface);
+#else
+    (void)radius;
+    XSetForeground(display,gc,color);
+    XFillRectangle(display,to,gc,box.x,box.y,box.w,box.h);
 #endif
 }
 
@@ -234,7 +257,7 @@ static void paint_frame(Client *c) {
         }
     }
     XSetForeground(display,gc,fg);
-    if (space>h) draw_text(pm,gc,text,(Rect){h*.35,0,space-h/2,h},h*.41,fg);
+    if (space>h) draw_text(pm,gc,text,(Rect){h*.35,0,space-h/2,h},h*.41,fg,false);
     if (text) XFree(text);
     XSetLineAttributes(display,gc,(unsigned)(h+15)/24,LineSolid,CapRound,JoinRound);
     for (int i=0;i<n;++i) {
