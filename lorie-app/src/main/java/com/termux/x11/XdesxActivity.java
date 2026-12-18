@@ -1296,6 +1296,21 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 if (side) screen.height=LayoutParams.MATCH_PARENT;
                 super.onMeasure(widthSpec,heightSpec);
             }
+            @Override protected void onLayout(boolean changed,int l,int t,int r,int b) {
+                // A cold wired start shows the portrait phone viewport for ~0.1 s, then hands off to HDMI. When
+                // the pad turns visible between this pass's measure and layout, it is placed with its portrait
+                // size (1440x1435 on a 3200x1440 screen) and nothing asks for another pass: measure again here.
+                int width=Math.max(0,r-l-controls.railWidth());
+                for (View v:new View[]{pad,phoneViewport}) {
+                    if (getOrientation()!=HORIZONTAL || v.getVisibility()==GONE ||
+                            (v.getMeasuredWidth()==width && v.getMeasuredHeight()==b-t)) continue;
+                    Log.i("Xdesx","landscape remeasure "+v.getMeasuredWidth()+"x"+v.getMeasuredHeight()+" -> "+width+"x"+(b-t));
+                    forceLayout();
+                    measure(MeasureSpec.makeMeasureSpec(r-l,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(b-t,MeasureSpec.EXACTLY));
+                    break;
+                }
+                super.onLayout(changed,l,t,r,b);
+            }
         };
         column.setOrientation(android.widget.LinearLayout.VERTICAL);
         layout.addView(column,new android.widget.FrameLayout.LayoutParams(-1,-1));
