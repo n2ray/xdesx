@@ -213,8 +213,6 @@ final class AppSession {
         @Override public void onClipboard(String text) {
             ShareHub.get(context).phone(text);
         }
-        @Override public void onSwitchWindow(int step) { }  // the desktop's own listener (XdesxActivity)
-        @Override public void onAlt(boolean down) { }
         @Override public void onGameMode(final boolean on) {
             ui.post(() -> {
                 gameMode = on;

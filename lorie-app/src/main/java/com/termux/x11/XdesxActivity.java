@@ -52,7 +52,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             settingsHandler.postDelayed(cycleLetGo,CYCLE_SHOW_MS);
         }
     }
-    private final WindowCycle viewportCycle=new WindowCycle(), padCycle=new WindowCycle(), keyCycle=new WindowCycle();
+    private final WindowCycle viewportCycle=new WindowCycle(), padCycle=new WindowCycle();
     /** How long the window list stays up for a peek (four fingers up) before it lets go. */
     private static final long CYCLE_SHOW_MS=1500;
 
@@ -172,14 +172,6 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         public void onButtonUp() {}
         public void onTopApp(String pkg) {}
         public void onFingers(float[] x,float[] y) {}
-        public void onSwitchWindow(int step) {
-            runOnUiThread(() -> {
-                boolean available=windowCycleAvailable();
-                if (available && step!=0) keyCycle.step(step);
-                else keyCycle.finish(!available);
-            });
-        }
-        public void onAlt(boolean down) { com.termux.x11.input.InputEventSender.altHeld=down; }
         public void onEdgePush(int edge,int dx,int dy,boolean held,int x,int y,boolean left) {}
         public void onClipboard(String text) {
             ShareHub hub = ShareHub.peek();
@@ -296,24 +288,42 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         },"xdesx-fullscreen").start();
     }
     private IMacKeyboard desktopKeys;
+    private KeyRoute keyRoute=KeyRoute.ANDROID;
+    private KeyRoute wantedRoute() {
+        return KeyRoute.of(injector!=null && !switching && !isFinishing() && !isDestroyed(),
+                loginEditorFocused() || cast!=null && cast.typing(),
+                windowCapture!=null, fullWindow!=null, fullWindow!=null && fullWindow.mac(),
+                ((XdesxApp)getApplication()).desktopVisible(external));
+    }
     // Android consumes system shortcuts before Activity key dispatch. The existing external
-    // keyboard reader sends physical scan codes straight to X, where xfwm4 owns the shortcuts.
+    // keyboard reader sends physical scan codes straight to their owner (KeyRoute).
     private void syncDesktopKeys() {
         ((XdesxApp)getApplication()).editorHostDisplay(injector!=null && !switching && fullWindow==null &&
                 !isFinishing() && !isDestroyed() ? external : -1);
-        boolean wanted=desktopKeysWanted();
+        KeyRoute route=wantedRoute();
         if (!linuxGameAvailable()) setLinuxGameCapture(false);
-        if(wanted==(desktopKeys!=null))return;
+        if(route==keyRoute)return;
+        Log.i("Xdesx","keyboard goes to "+route+(phoneImeVisible?", phone keyboard up":""));
+        keyRoute=route;
         input.resetCapturedKeys();
-        if (wanted) scheduleKeyboardRefresh();
-        desktopKeys=wanted?new IMacKeyboard.Stub(){
-            public void reset(){runOnUiThread(()->{if(desktopKeys==this)input.resetCapturedKeys();});}
+        if (route==KeyRoute.DESKTOP) scheduleKeyboardRefresh();
+        desktopKeys=route!=KeyRoute.ANDROID?new IMacKeyboard.Stub(){
+            // The reader is told to end only after another one, or none, took its place here: this one failed
+            public void reset(){runOnUiThread(()->{
+                if(desktopKeys!=this)return;
+                input.resetCapturedKeys();
+                desktopKeys=null;
+                keyRoute=KeyRoute.ANDROID;
+                settingsHandler.postDelayed(()->{if(!isDestroyed())syncDesktopKeys();},1000);
+            });}
             public void key(String device,int scan,int value){
                 // Check on arrival and again at delivery: focus may change while this is queued.
                 XdesxWindow owner=XdesxWindow.focused();
                 if (owner!=null && owner.loginEditor() && owner.ownsAndroidEditor()) return;
                 runOnUiThread(()->{
-                    if(desktopKeys!=this || DesktopInput.view()==null || loginEditorFocused())return;
+                    if(desktopKeys!=this || loginEditorFocused())return;
+                    if(route==KeyRoute.MAC){fullscreenMacKey(device,scan,value);return;}
+                    if(DesktopInput.view()==null)return;
                     if (value==1 && keyboardEditorPending && watchedEditor!=DesktopInput.view())
                         refreshKeyboardLayouts.run();
                     XdesxWindow focused=XdesxWindow.focused();
@@ -325,7 +335,14 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             }
         }:null;
         if(injector!=null)try {injector.macKeyboard(desktopKeys);}
-        catch(RemoteException e){desktopKeys=null;Log.w("Xdesx","desktop keyboard route",e);}
+        catch(RemoteException e){desktopKeys=null;keyRoute=KeyRoute.ANDROID;Log.w("Xdesx","desktop keyboard route",e);}
+    }
+    /** Ctrl+Alt+G (34), and Ctrl+Alt+M (50) to leave, are the only keys a fullscreen Mac does not get. */
+    private void fullscreenMacKey(String device,int scan,int value) {
+        if (value==1 && (scan==34 || scan==50 && gamePassthrough) && input.ctrlAltHeld()) {
+            input.resetCapturedKeys();
+            setGame(!gamePassthrough);
+        } else input.macKey(ScreenShareActivity.padTarget(external),device,scan,value);
     }
     private IWindowPassthrough windowCapture;
     private int windowCaptureDisplay=-1;
@@ -389,14 +406,9 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
 
     private boolean linuxGameCapture;
-    /** The physical keyboard goes to X through the grab route (desktopKeys). */
-    private boolean desktopKeysWanted() {
-        return !loginEditorFocused() && windowCapture==null && injector!=null && !isFinishing() && !isDestroyed() && !switching && !phoneImeVisible && fullWindow==null
-            && ((XdesxApp)getApplication()).desktopVisible(external);
-    }
     // Passthrough sends the keys raw through the grab route: never on without it
     private boolean linuxGameAvailable() {
-        return desktopKeysWanted() && external>0 && desktopNative && (!phoneMode || hasExternalInput()) &&
+        return wantedRoute()==KeyRoute.DESKTOP && external>0 && desktopNative && (!phoneMode || hasExternalInput()) &&
                 !casting() && !carActive && !switching &&
                 !phoneImeVisible && fullWindow==null && XdesxWindow.focused()==null;
     }
@@ -1597,6 +1609,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         // The viewer passing through this display on unplug takes the focus for a moment, and the system then shows
         // its bars over the desktop: hide them again, as onCreate does, whenever the focus comes back
         if(focused) getWindow().getDecorView().setSystemUiVisibility(5894);
+        syncDesktopKeys(); // a dialog of this window opened or closed (XdesxCast.typing)
         if (focused) {
             capture();
             syncMacKeyboard();
@@ -2916,6 +2929,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         settingsHandler.removeCallbacks(revertRotation);
         hdmiRotation.detach();
         desktopKeys=null;
+        keyRoute=KeyRoute.ANDROID;
         input.resetCapturedKeys();
         settingsHandler.removeCallbacks(revertRender);
         settingsHandler.removeCallbacks(dimPhone);

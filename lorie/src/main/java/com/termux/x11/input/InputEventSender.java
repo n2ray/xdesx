@@ -98,41 +98,6 @@ public final class InputEventSender {
         }
     }
 
-    private boolean altFromMouse;
-
-    /** Left Alt is down on a hardware keyboard, as the injector's keyboard reader hears it (XdesxActivity). */
-    public static volatile boolean altHeld;
-    /** X has left Alt down from the keyboard itself (DesktopInput.capturedKey). UI thread. */
-    public static boolean altInX;
-
-    /** The event's modifiers and altHeld: on HyperOS the modifiers alone did not start a drag (beta.22). */
-    public static int mouseMeta(MotionEvent event) {
-        return event.getMetaState() | (altHeld ? META_ALT_ON | META_ALT_LEFT_ON : 0);
-    }
-
-    /**
-     * With an Android window focused the keyboard goes to that window's display and X never hears Alt, so Alt+drag did
-     * nothing. The mouse still comes here, with the modifiers held (mouseMeta): X gets Alt for as long as a button is down.
-     * Left Alt only, the right one is AltGr on many layouts.
-     * Not while X hears the keyboard itself (altInX): the release after the first drag would lift an Alt still held.
-     */
-    public void syncMouseAlt(MotionEvent event, int metaState) {
-        int action = event.getActionMasked();
-        // ACTION_BUTTON_RELEASE comes before ACTION_UP, so the button is up in X by now
-        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-            Integer scancode = altFromMouse ? mPressedKeys.remove(KEYCODE_ALT_LEFT) : null;
-            altFromMouse = false;
-            if (scancode != null)
-                mInjector.sendKeyEvent(scancode, KEYCODE_ALT_LEFT, false);
-        } else if (!altInX && event.getButtonState() != 0 && (metaState & META_ALT_LEFT_ON) != 0
-                && (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_BUTTON_PRESS) && !mPressedKeys.containsKey(KEYCODE_ALT_LEFT)) {
-            altFromMouse = true;
-            android.util.Log.i("Xdesx", "Alt for a mouse button, from the " + ((event.getMetaState() & META_ALT_LEFT_ON) != 0 ? "event" : "keyboard reader"));
-            mPressedKeys.put(KEYCODE_ALT_LEFT, 56);
-            mInjector.sendKeyEvent(56, KEYCODE_ALT_LEFT, true);
-        }
-    }
-
     /**
      * Mirrors Android's current Caps/Num/Scroll Lock state onto the host, e.g. after regaining
      * focus with the state possibly having changed while backgrounded. Every KeyEvent and

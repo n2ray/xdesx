@@ -115,7 +115,10 @@ final class MacKeyboard extends Thread {
                 int[] fds = new int[open.length];
                 for (int i = 0; i < open.length; i++) fds[i] = open[i];
                 int count = Evdev.poll(fds, fds.length, events, 100, watch);
-                if (count < 0) break;
+                if (count < 0) {
+                    Log.w("XdesxInjector", "keyboard reader ended: poll " + count);
+                    break;
+                }
                 for (int i = 0; active && i < count; i++) {
                     int offset = i * Evdev.STRIDE;
                     if (events[offset + 1] == Evdev.DEVICES_CHANGED) { nextScan = 0; continue; }

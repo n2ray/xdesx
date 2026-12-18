@@ -23,8 +23,3 @@ for check in $checks; do
     java -cp "$out:$jar:$assets" "com.termux.x11.screenshare.$name"
     echo "$name ok"
 done
-# The keyboard reader of the window desktop, here for android.jar and the Log stub.
-javac -nowarn -d "$out" -cp "$out:$jar" "$src/../EvdevReader.java" "$src/../Evdev.java" \
-    "$here/../../../../lorie/src/main/java/com/termux/x11/NativeLibs.java" "$here/com/termux/x11/UhidKeyboard.java" "$here/com/termux/x11/SwitchKeysCheck.java"
-java -cp "$out:$jar" com.termux.x11.SwitchKeysCheck
-echo "SwitchKeysCheck ok"

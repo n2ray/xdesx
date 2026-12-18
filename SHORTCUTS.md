@@ -37,11 +37,11 @@ xdesx 只占 **Ctrl+Alt+字母** 这一组，其余按键原样交给外屏上�
 
 | 按键 | 作用 | 状态 | 出处 |
 |---|---|---|---|
-| Alt+Tab、⌘Tab | 切应用（不翻译，作为「切应用」动作） | ✅ | INPUT.md §5.5 |
+| Alt+Tab、⌘Tab | 切应用（不翻译，作为「切应用」动作）；macOS 原生屏幕共享见下 | ✅ | INPUT.md §5.5 |
 | PC 键盘 → Mac 的修饰键 | Ctrl→⌘ 等（「Mac 键盘」开关关时）；Mac 接收端的 ⌘ 原样 | ✅ | INPUT.md §5.5，设备页「Mac 键盘」 |
 | Shift+空格 | 切换 X 这边 fcitx5 的输入法（Ctrl+空格被安卓占用） | ✅ | INPUT.md §5.2 |
 
-macOS 原生屏幕共享：键鼠归外屏、手机窗口有焦点且注入服务可用时，外接键盘由 Mac 接管。Alt+Tab 和 ⌘Tab 均发送 ⌘Tab。Ctrl+空格和 ⌘+空格随「修饰键翻译」设置发送，由 Mac 的输入源和 Spotlight 设置决定动作。Ctrl+Alt+M 交还手机后，Android 恢复处理实体键盘。
+macOS 原生屏幕共享：注入服务可用时，外接键盘由 xdesx 独占读取（`KeyRoute`），手机的输入法和系统快捷键不参与。在窗口里时先经过桌面，Alt+Tab 是桌面的窗口列表；全屏时直接给 Mac，键鼠直通开或关都一样，只留 Ctrl+Alt+G。全屏时 Alt+Tab 原样发送 ⌥Tab；「修饰键翻译」打开时 Ctrl+Tab 发送 ⌘Tab。Ctrl+空格和 ⌘+空格随「修饰键翻译」设置发送，由 Mac 的输入源和 Spotlight 设置决定动作。Ctrl+Alt+M 交还手机后，Android 恢复处理实体键盘。
 
 Linux 整个桌面接管外接键盘时，Alt+Tab 和 Alt+Shift+Tab 交给 XFCE 切换窗口。Ctrl+Alt+M 把键鼠交还手机。单个 Linux 窗口继续使用原来的切换逻辑。X 这边的输入法是 Ubuntu 自己的 fcitx5（按 Ubuntu 的方式装和启动），键盘布局在 XFCE 的键盘设置里改；xdesx 不管这两件。
 

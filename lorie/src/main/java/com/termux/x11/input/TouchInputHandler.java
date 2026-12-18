@@ -312,9 +312,7 @@ public class TouchInputHandler {
             return true;
 
         if (event.getDeviceId() >= 0) {
-            int metaState = InputEventSender.mouseMeta(event);
-            mInjector.releaseStuckModifiers(metaState);
-            mInjector.syncMouseAlt(event, metaState);
+            mInjector.releaseStuckModifiers(event.getMetaState());
             mInjector.syncLockKeysState(event.getMetaState());
         }
 

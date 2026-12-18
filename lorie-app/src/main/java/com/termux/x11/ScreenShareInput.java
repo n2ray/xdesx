@@ -186,19 +186,6 @@ public final class ScreenShareInput implements InputSink {
         long key = ((long) device << 32) | (scan & 0xffffffffL);
         int sym = layoutSym != 0 ? translateModifier(layoutSym) : keysym(scan, device != PAD_KEYS && MacInput.translateModifiers);
         if (sym == 0 && !down.containsKey(key)) return false;
-        if (device != PAD_KEYS && isDown && sym == 0xff09) {
-            // Keep Command down across repeated Tab presses until the physical switcher modifier lifts.
-            for (java.util.Map.Entry<Long,Integer> entry : down.entrySet()) {
-                int modifier = entry.getKey().intValue();
-                if (modifier != 56 && modifier != 100 && modifier != 125 && modifier != 126) continue;
-                Integer original = entry.getValue();
-                if (original == null || original == 0xffeb || original == 0xffec) continue;
-                int command = modifier == 100 || modifier == 126 ? 0xffec : 0xffeb;
-                entry.setValue(command);
-                if (!down.containsValue(original)) keysym(false, original);
-                if (java.util.Collections.frequency(down.values(), command) == 1) keysym(true, command);
-            }
-        }
         if (isDown) {
             if (down.containsKey(key)) return true;
             down.put(key, sym);

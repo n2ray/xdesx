@@ -17,7 +17,7 @@ final class XdesxCast implements WirelessDisplay.Listener {
     private final SettingsUi ui;
     private final WirelessDisplay wireless;
     private final IntConsumer output;
-    private Dialog dialog;
+    private Dialog dialog, form;
     private boolean closed;
 
     XdesxCast(Activity host,IntConsumer output){
@@ -29,6 +29,8 @@ final class XdesxCast implements WirelessDisplay.Listener {
         wireless.setListener(this);
         AudioRoute.get(host).setWireless(wireless.capturesSound());
     }
+    /** One of its two text fields is open on the phone: the physical keyboard types there. */
+    boolean typing(){return form!=null && form.isShowing();}
     void show(){
         if(closed)return;
         dismiss();
@@ -61,7 +63,7 @@ final class XdesxCast implements WirelessDisplay.Listener {
     }
     private void address(){
         dismiss();
-        dialog=ui.input(host.getString(R.string.xd_wireless_address),host.getString(R.string.xd_wireless_address_note),
+        dialog=form=ui.input(host.getString(R.string.xd_wireless_address),host.getString(R.string.xd_wireless_address_note),
                 "192.168.1.20",wireless.lastAddress(),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI,
                 host.getString(R.string.xd_wireless_connect),value->{
                     try{
@@ -80,7 +82,7 @@ final class XdesxCast implements WirelessDisplay.Listener {
     private void dismiss(){if(dialog!=null){dialog.dismiss();dialog=null;}}
     @Override public void onWirelessPairing(String name,boolean retry,WirelessDisplay.Pairing reply){
         dismiss();
-        dialog=ui.codeInput(host.getString(R.string.xd_wireless_pair_title,name),
+        dialog=form=ui.codeInput(host.getString(R.string.xd_wireless_pair_title,name),
                 host.getString(retry?R.string.xd_wireless_code_wrong:R.string.xd_wireless_code_note,name),
                 4,host.getString(R.string.xd_wireless_pair),code->{reply.answer(code);return true;},()->reply.answer(null));
     }

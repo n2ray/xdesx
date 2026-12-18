@@ -1219,8 +1219,6 @@ public class InjectorService extends IInjector.Stub {
                 desktopPad=new DesktopMouse();
                 desktopTarget=id;
                 desktopIme.place(id,true);
-                switchKeys=EvdevReader.switchKeys(fullscreenInput);
-                switchKeys.start();
                 return true;
             } catch(Exception | LinkageError e) {
                 closeDesktopRoute();
@@ -1269,18 +1267,8 @@ public class InjectorService extends IInjector.Stub {
         }
     }
 
-    /** Android gives the keyboard to the focused Android window; this hears its Alt+Tab. Guarded by appDisplays. */
-    private EvdevReader switchKeys;
-    private boolean switchingWindow;
-
     private void closeDesktopRoute() {
         receiverDisplay = -1;
-        if (switchKeys!=null) {
-            fullscreenInput.onSwitchKey(0);
-            fullscreenInput.onAlt(false);
-            switchKeys.shutdown();
-            switchKeys=null;
-        }
         endWindowPassthrough();
         if(desktopPad!=null) try {desktopPad.close();} catch(java.io.IOException ignored) {}
         desktopPad=null;
@@ -1351,21 +1339,6 @@ public class InjectorService extends IInjector.Stub {
         }
         public void onModifiersUp() { }
         public void onKeyboardUsed() { }
-        // The desktop's own list: once it is up, X has the keyboard and later Tabs come to the desktop by themselves.
-        public void onSwitchKey(int step) {
-            synchronized (appDisplays) {
-                VirtualDisplay editor=appDisplays.get(xdesxEditor);
-                if (step==0 ? !switchingWindow : editor==null || macWindow(editor) || xdesxNativeDisplay>=0 ||
-                        passthroughWindow>=0 || phoneLoginActive) return;
-                switchingWindow=step!=0;
-                IInjectorListener l=listener;
-                try { if (l!=null) l.onSwitchWindow(step); } catch (RemoteException ignored) { }
-            }
-        }
-        public void onAlt(boolean down) {
-            IInjectorListener l=listener;
-            try { if (l!=null) l.onAlt(down); } catch (RemoteException ignored) { }
-        }
         public void onGameKey() {
             synchronized (appDisplays) {
                 if (Thread.currentThread()==windowHotkey) endWindowPassthrough();
@@ -2047,6 +2020,10 @@ public class InjectorService extends IInjector.Stub {
         if (target != null && !sessionOver && linked) {
             macKeys = new MacKeyboard(target);
             macKeys.start();
+        } else if (target != null) {
+            // Never silently: the desktop would believe it has the keyboard, and not ask again
+            Log.w(TAG, "keyboard request refused: over=" + sessionOver + " linked=" + linked);
+            try { target.reset(); } catch (RemoteException ignored) { }
         }
     }
 

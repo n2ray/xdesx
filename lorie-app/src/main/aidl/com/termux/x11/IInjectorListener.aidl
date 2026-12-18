@@ -28,11 +28,4 @@ oneway interface IInjectorListener {
     void onGameMode(boolean on) = 9;
     /** The phone's clipboard changed (watchClipboard): its text, null when it holds none. */
     void onClipboard(String text) = 10;
-    /**
-     * Alt+Tab (1) or Alt+Shift+Tab (-1) while an Android window has the keyboard, so neither the desktop nor X hears it;
-     * 0 when Alt was let go.
-     */
-    void onSwitchWindow(int step) = 11;
-    /** Left Alt went down or up on a hardware keyboard: the desktop does not hear it while an Android window has the keys. */
-    void onAlt(boolean down) = 12;
 }

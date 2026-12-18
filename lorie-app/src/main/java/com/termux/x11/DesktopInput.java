@@ -317,19 +317,42 @@ final class DesktopInput implements InputSink {
             else keyboardIds.remove(scan);
             int sym = useAndroidLayout ? layoutSymbol(physical, scan) : 0;
             captured.put(scan, sym);
-            if (scan == 56) com.termux.x11.input.InputEventSender.altInX = true;
             if (sym != 0) v.sendLayoutKey(sym, true);
             else v.sendKeyEvent(scan, 0, true);
         } else if (value == 0) {
             Integer sym = captured.remove(scan);
             if (sym == null) return;
-            if (scan == 56) com.termux.x11.input.InputEventSender.altInX = false;
             if (sym != 0) v.sendLayoutKey(sym, false);
             else v.sendKeyEvent(scan, 0, false);
         }
     }
 
+    private ScreenShareInput capturedMac;
+
+    /** A fullscreen Mac, or null when its viewer is not there: the same held keys and layout, sent to it instead of X.
+     *  It repeats a held key itself. */
+    void macKey(ScreenShareInput mac, String device, int scan, int value) {
+        if (mac != capturedMac) {
+            resetCapturedKeys();
+            capturedMac = mac;
+        }
+        if (mac == null) return;
+        if (value == 1 && !captured.containsKey(scan)) {
+            if (scan == 58) capsLock = !capsLock;
+            int sym = layoutSymbol(keyboard(device), scan);
+            captured.put(scan, sym);
+            mac.keyWithLayout(scan, sym, true);
+        } else if (value == 0 && captured.remove(scan) != null) mac.keyWithLayout(scan, 0, false);
+    }
+
+    boolean ctrlAltHeld() {
+        return (captured.containsKey(29) || captured.containsKey(97)) && (captured.containsKey(56) || captured.containsKey(100));
+    }
+
     void resetCapturedKeys() {
+        if (capturedMac != null)
+            for (int scan : captured.keySet()) capturedMac.keyWithLayout(scan, 0, false);
+        capturedMac = null;
         if (capturedView!=null)
             for (int sym:linuxLevelThree.values()) capturedView.sendLayoutKey(sym,false);
         linuxLevelThree.clear();
@@ -344,7 +367,6 @@ final class DesktopInput implements InputSink {
             }
         }
         captured.clear();
-        com.termux.x11.input.InputEventSender.altInX = false;
         keyboards.clear();
         keyboardIds.clear();
         capturedView = null;

@@ -2513,8 +2513,6 @@ final class WirelessDisplay {
         @Override public void onFingers(float[] x, float[] y) { }
         @Override public void onEdgePush(int edge, int dx, int dy, boolean held, int x, int y, boolean left) { } // empty on purpose: this injector never moves a pointer, only the app session's does
         @Override public void onGameMode(boolean on) { }  // game passthrough belongs to the app session
-        @Override public void onSwitchWindow(int step) { }  // the desktop's own listener (XdesxActivity)
-        @Override public void onAlt(boolean down) { }
         @Override public void onClipboard(String text) {
             ShareHub h = ShareHub.peek();
             if (h != null) h.phone(text);

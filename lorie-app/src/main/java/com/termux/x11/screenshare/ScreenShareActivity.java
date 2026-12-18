@@ -514,22 +514,6 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
     @Override public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
         if (!focus) releaseDesktopInput();
-        checkFocus();
-    }
-
-    // The move to the external display takes the focus along. Android tells the window of the focus on the new display
-    // and of its end on the old one, in either order: with the end last the window has the focus and drops every key
-    // ("Dropping event (no window focus)"). Not focusable for a moment makes Android say it again.
-    private final Runnable regainFocus = () -> {
-        if (!resumed || desktopInput == null || hasWindowFocus() || !LorieView.realDisplay.test(getDisplay())) return;
-        Log.i(ScreenShareSession.TAG, "no window focus in fullscreen, asking again");
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
-        ui.postDelayed(() -> getWindow().clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE), 50);
-    };
-
-    private void checkFocus() {
-        ui.removeCallbacks(regainFocus);
-        if (!hasWindowFocus()) ui.postDelayed(regainFocus, 200);
     }
 
     /** Like the desktop, whose layers always ask for a rate. With a Mac in fullscreen none did, and HyperOS at times gave
@@ -859,7 +843,7 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         frame.addOnLayoutChangeListener((v,l,t,r,bottom,ol,ot,or,ob)->{
             fitPicture.run();
             boolean boundsChanged=(r-l)!=(or-ol) || (bottom-t)!=(ob-ot);
-            if(boundsChanged){ preferRate(); checkFocus(); }
+            if(boundsChanged) preferRate();
             if(boundsChanged && desktop && !s.host.fixed1080){
                 ui.removeCallbacks(resizeMode);ui.postDelayed(resizeMode,450);
             }
