@@ -95,7 +95,7 @@ static void check_wm_trial(void) {
     g_assert_nonnull(gpu);
     gtk_toggle_button_set_active(gpu,TRUE);
     g_assert_cmpint(gpu_pending(),==,1);
-    g_assert_cmpstr(gpu_once,==,"run/xdesx-wm-b18");
+    g_assert_cmpstr(gpu_once,==,"run/xdesx-wm-b19");
     g_assert_cmpstr(gpu_request,==,"layers,gpu");
     g_assert_false(gtk_widget_get_sensitive(GTK_WIDGET(toggle)));
     gtk_toggle_button_set_active(gpu,FALSE);

@@ -87,7 +87,7 @@ static void wm_mapped(GtkWidget *combo,GtkLabel *hint) {
 
 /* Shares the one-start request with DesktopExperiment. Never overwrite or
  * cancel a different diagnostic, or a startup choice saved by the user. */
-static const char gpu_once[]="run/xdesx-wm-b18";
+static const char gpu_once[]="run/xdesx-wm-b19";
 static const char gpu_request[]="layers,gpu";
 
 static int gpu_pending(void) {

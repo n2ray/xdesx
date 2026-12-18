@@ -115,13 +115,13 @@ and an explicit compatible choice set `config/xdesx-wm-compat`. Changing
 outputs while running never switches the session's WM.
 
 Each beta accepts a one-start test configuration through the shell-only frame
-probe, under its own method name (`wm-beta18` here). Save work and exit the desktop normally before testing.
+probe, under its own method name (`wm-beta19` here). Save work and exit the desktop normally before testing.
 This does not change the persistent preference. Check the returned
 `accepted=true` before opening the desktop. Use `cancel` to remove an unused
 request. The existing developer WM marker takes priority.
 
 ```sh
-adb shell content call --uri content://io.github.n2ray.xdesx.androidframe --method wm-beta18 --arg layers,damage,async,trace
+adb shell content call --uri content://io.github.n2ray.xdesx.androidframe --method wm-beta19 --arg layers,damage,async,trace
 ```
 
 Compare `compat`, `layers`, `layers,damage`, `layers,async`, `layers,direct` and

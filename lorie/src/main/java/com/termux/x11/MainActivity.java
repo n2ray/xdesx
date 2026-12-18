@@ -226,11 +226,29 @@ public class MainActivity extends AppCompatActivity {
             return true;
         if (!misplacedViewer && (allowed == null || (d != null && allowed.test(d.getDisplayId()))))
             return true;
+        // The host has placed the desktop, and its launch moved a viewer task left from before (an update, a killed
+        // process) off display 0: the resume can run a few ms before getDisplay() follows. Closing then left the
+        // external screen without a viewer. It is hidden here; close it only if it is still on display 0 in a moment.
+        if (misplacedViewer && allowed != null && !transitOver) {
+            if (!closePending)
+                closePending = handler.postDelayed(closeIfMisplaced, 1000);
+            return true;
+        }
         Log.w("MainActivity", "closing, not allowed on display " + (d != null ? d.getDisplayId() : "null"));
         finish();
         if (misplacedViewer) overridePendingTransition(0, 0);
         return false;
     }
+
+    private boolean closePending, transitOver;
+    private final Runnable closeIfMisplaced = () -> {
+        closePending = false;
+        if (redirected || isFinishing() || isDestroyed())
+            return;
+        transitOver = true;
+        onAllowedDisplay();
+        transitOver = false;
+    };
 
     private boolean hiddenInTransit;
 
@@ -523,6 +541,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onDestroy() {
         handler.removeCallbacks(screenIdleTimeoutCheck);
         handler.removeCallbacks(serverWatchdog);
+        handler.removeCallbacks(closeIfMisplaced);
         // A retry posted after the view is gone would connect a LorieView whose native side has been released
         handler.removeCallbacks(connectRetry);
         handler.removeCallbacks(preferencesChangedCallback);

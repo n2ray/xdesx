@@ -2869,6 +2869,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private void endDesktop() {
         ((XdesxApp)getApplication()).editorHostDisplay(-1);
         if (isFinishing()) return;
+        // Now, not in onDestroy: xdesx can be opened again before this activity is destroyed
+        ((XdesxApp)getApplication()).forgetDeniedOutputs();
         // The HDMI surface and phone controller belong to separate Android tasks.
         for (MainActivity screen : new java.util.ArrayList<>(MainActivity.getInstances())) {
             if (screen.getIntent().getBooleanExtra("xdesx_quiet", false))
@@ -2921,7 +2923,10 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if(notifications!=null) notifications.close();
         if(macProfiles!=null) macProfiles.close();
         if(panel!=null) panel.close();
-        if (((XdesxApp)getApplication()).desktopController==this) ((XdesxApp)getApplication()).desktopController=null;
+        if (((XdesxApp)getApplication()).desktopController==this) {
+            ((XdesxApp)getApplication()).desktopController=null;
+            if (isFinishing()) ((XdesxApp)getApplication()).forgetDeniedOutputs(); // swiped away from the recents
+        }
         displays.unregisterDisplayListener(this);
         ((XdesxApp)getApplication()).phoneDesktopId=-1;
         devices.unregisterInputDeviceListener(this);

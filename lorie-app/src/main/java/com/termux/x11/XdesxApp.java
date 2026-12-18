@@ -103,10 +103,15 @@ public final class XdesxApp extends LorieApp implements Application.ActivityLife
     }
 
     // Display ids identify a connection. Keep denials across controller recreation, and
-    // forget them on unplug even if no activity is listening at the time.
+    // forget them on unplug even if no activity is listening at the time. Ending the desktop
+    // forgets them too: this process outlives it, and opening xdesx again is a new attempt.
     final java.util.Set<Integer> deniedDesktopOutputs = new java.util.HashSet<>();
     // Connections whose refusal the user has already been told about: a retry that fails again stays quiet
     final java.util.Set<Integer> toldDesktopOutputs = new java.util.HashSet<>();
+    void forgetDeniedOutputs() {
+        deniedDesktopOutputs.clear();
+        toldDesktopOutputs.clear();
+    }
     private final android.util.SparseLongArray outputRetried = new android.util.SparseLongArray();
     private final android.hardware.display.DisplayManager.DisplayListener outputConnections =
             new android.hardware.display.DisplayManager.DisplayListener() {
