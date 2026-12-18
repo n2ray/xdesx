@@ -47,6 +47,19 @@ final class Router {
     static final int KEY_ESC = 1, KEY_MINUS = 12, KEY_EQUAL = 13, KEY_TAB = 15, KEY_W = 17, KEY_LEFTBRACE = 26,
         KEY_RIGHTBRACE = 27, KEY_LEFTCTRL = 29, KEY_D = 32, KEY_LEFTSHIFT = 42, KEY_LEFTALT = 56, KEY_F4 = 62,
         KEY_F11 = 87, KEY_RIGHTCTRL = 97, KEY_UP = 103, KEY_LEFT = 105, KEY_RIGHT = 106, KEY_DOWN = 108, KEY_LEFTMETA = 125, KEY_RIGHTMETA = 126;
+    /**
+     * The phone key row's keys named after a Mac's, above all key codes. A Mac gets exactly that key, not what it makes of
+     * a PC keyboard's (INPUT.md §5.5). Anything else gets scan(): ⌘ is Ctrl there, so copy and paste are one key.
+     */
+    static final int MAC_OPTION = 0x1000 | KEY_LEFTALT, MAC_CONTROL = 0x1000 | KEY_LEFTCTRL, MAC_COMMAND = 0x2000 | KEY_LEFTCTRL;
+
+    static int scan(int key) {
+        return key & 0xfff;
+    }
+
+    static int macScan(int key) {
+        return key == MAC_COMMAND ? KEY_LEFTMETA : scan(key);
+    }
 
     private final Host host;
     private final Device[] devices = new Device[DEVICES];
@@ -72,7 +85,7 @@ final class Router {
     }
 
     private static boolean modifier(int scan) {
-        switch (scan) {
+        switch (scan(scan)) {
             case KEY_LEFTCTRL: case 97: case KEY_LEFTSHIFT: case 54: case KEY_LEFTALT: case 100: case KEY_LEFTMETA:
             case 126: case 58:
                 return true;
@@ -259,6 +272,12 @@ final class Router {
             return held(scan);
         }
 
+        /** Some key down on this device is this key code off a Mac: Ctrl, ⌘ and ⌃ are one key there. */
+        boolean holdsScan(int scan) {
+            for (int i = 0; i < keyCount; i++) if (scan(keys[i]) == scan) return true;
+            return false;
+        }
+
         /** For the log: the target this device is bound to by what it holds, null when free. */
         InputSink boundTo() {
             return bound;
@@ -312,7 +331,7 @@ final class Router {
             InputSink t = bound;
             if (t != null) {
                 for (int b = 1; b < 31; b++) if ((buttons & 1 << b) != 0) t.button(b, false);
-                for (int i = keyCount - 1; i >= 0; i--) t.key(keys[i], false);
+                while (keyCount > 0) t.key(keys[--keyCount], false);
                 if (switchModifier != 0) t.gestureKey(switchModifier, false);
             }
             buttons = 0;

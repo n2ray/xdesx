@@ -115,6 +115,11 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         return sendKeysym(display, scan, 0, down);
     }
 
+    /** The key as a Mac names it: Command is Command, whatever a PC keyboard's Ctrl becomes. */
+    public static boolean sendMacKey(int display, int scan, boolean down) {
+        return toViewer(display, input -> input.gestureKey(scan, down));
+    }
+
     public static boolean sendText(int display, String text) {
         return toViewer(display, input -> input.text(text));
     }

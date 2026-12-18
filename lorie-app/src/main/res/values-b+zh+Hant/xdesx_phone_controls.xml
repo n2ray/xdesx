@@ -11,6 +11,7 @@
     <string name="xu_customize_keys">自訂功能鍵列</string>
     <string name="xu_visible_keys">已顯示的按鍵</string>
     <string name="xu_candidate_keys">候選按鍵</string>
+    <string name="xu_key_undo">還原</string>
     <string name="xu_key_gesture">點一下即可加入或移除。長按拖曳可調整順序，也可拖到另一組。</string>
     <string name="xu_project_receiver">投放至接收器</string>
     <string name="xu_invalid_receiver">請輸入主機名稱或 IP 位址，可在末尾指定連接埠。</string>

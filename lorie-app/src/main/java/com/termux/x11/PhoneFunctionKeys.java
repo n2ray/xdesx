@@ -105,13 +105,21 @@ final class PhoneFunctionKeys extends LinearLayout {
 
         addText("@",insertText);
         addKey(42,"Shift");
+        addKey(Router.MAC_COMMAND,"⌘").setContentDescription("Command");
+        addKey(Router.MAC_OPTION,"⌥").setContentDescription("Option");
+        addKey(Router.MAC_CONTROL,"⌃").setContentDescription("Control");
+        // ⌘ on a Mac, Ctrl elsewhere. The catalog's names are saved, so they are not the translated labels.
+        addShortcut(46,"Copy",android.R.string.copy);addShortcut(47,"Paste",android.R.string.paste);
+        addShortcut(45,"Cut",android.R.string.cut);addShortcut(30,"SelectAll",android.R.string.selectAll);
+        addShortcut(44,"Undo",com.termux.x11.app.R.string.xu_key_undo);
         addKey(102,"Home");addKey(107,"End");
         addKey(104,"PgUp");addKey(109,"PgDn");
         for(int i=0;i<10;i++) addKey(59+i,"F"+(i+1));
         addKey(87,"F11");addKey(88,"F12");
         addKey(125,"Super");
         addKey(110,"Ins");addKey(58,"Caps");addKey(127,"Menu");
-        for(String literal:new String[]{"~","|","\\","-","_","$","#","&","*","[","]","{","}"}) addText(literal,insertText);
+        for(String literal:new String[]{"~","|","\\","-","_","$","#","&","*","[","]","{","}",
+                "`","'","\"","=","+",":",";","<",">","(",")","!","^","%"}) addText(literal,insertText);
         preferences=root.getContext().getSharedPreferences("xdesx-phone",0);
         loadPosition();
         String saved=preferences.getString("function-key-order",null);
@@ -125,11 +133,19 @@ final class PhoneFunctionKeys extends LinearLayout {
         pad.addOnLayoutChangeListener(reposition);
         viewport.addOnLayoutChangeListener(reposition);
     }
-    private void addKey(int scan,String label) {
+    private Key addKey(int scan,String label) {
         Key key=new Key(scan,label);
         keys.put(scan,key);
         catalog.put(label,key);
+        return key;
     }
+    private void addShortcut(int scan,String id,int label) {
+        Key key=addKey(scan,id);
+        key.shortcut=true;
+        key.setText(label);
+    }
+    CharSequence label(String id){return catalog.get(id).getText();}
+    CharSequence description(String id){return catalog.get(id).getContentDescription();}
     private void addText(String literal, Consumer<String> insertText){
         TextView key=new TextView(getContext());
         key.setText(literal);key.setGravity(Gravity.CENTER);key.setTextSize(14);
@@ -156,7 +172,10 @@ final class PhoneFunctionKeys extends LinearLayout {
     private void rebuildRow(){
         release();
         row.removeAllViews();
-        for(String id:visible)row.addView(catalog.get(id),dp(id.length()>3?57:44),-1);
+        for(String id:visible){
+            TextView key=catalog.get(id);
+            row.addView(key,Math.max(dp(id.length()>3?57:44),dp(16)+Math.round(key.getPaint().measureText(key.getText().toString()))),-1);
+        }
     }
     private int dp(int n){return Math.round(getResources().getDisplayMetrics().density*n);}
     void configure(boolean landscape,boolean night) {
@@ -199,17 +218,21 @@ final class PhoneFunctionKeys extends LinearLayout {
     private void promoteModifiers(Key except){
         for(Key k:keys.values())if(k!=except && k.modifier && k.tracking && !k.held){k.removeCallbacks(k.hold);k.startHold();}
     }
-    boolean shortcutArmed(){promoteModifiers(null);return keys.get(29).down || keys.get(56).down || keys.get(42).down || keys.get(125).down;}
+    boolean shortcutArmed(){
+        promoteModifiers(null);
+        for(Key k:keys.values())if(k.modifier && k.down)return true;
+        return false;
+    }
     private final class Key extends TextView {
         final int scan;final boolean modifier;
-        boolean down,sticky,tracking,held;
+        boolean down,sticky,tracking,held,shortcut;
         float x,y;
         final Runnable hold=this::startHold;
-        Key(int scan,String label){super(root.getContext());this.scan=scan;modifier=scan==29||scan==56||scan==42||scan==125;
+        Key(int scan,String label){super(root.getContext());this.scan=scan;modifier=scan==29||scan==56||scan==42||scan==125||scan!=Router.scan(scan);
             setText(label);setGravity(Gravity.CENTER);setTextSize(14);setClickable(true);setFocusable(false);}
         void paint(){setTextColor(dark?Color.WHITE:Color.BLACK);setBackgroundColor(down?0x665990db:Color.TRANSPARENT);setSelected(down);}
-        void press(){if(!down){sink.key(scan,true);down=true;}paint();}
-        void up(){if(down){sink.key(scan,false);down=false;}paint();}
+        void press(){if(!down){if(shortcut)sink.key(Router.MAC_COMMAND,true);sink.key(scan,true);down=true;}paint();}
+        void up(){if(down){sink.key(scan,false);if(shortcut)sink.key(Router.MAC_COMMAND,false);down=false;}paint();}
         void startHold(){if(tracking && !held){tick(this);if(!modifier)promoteModifiers(this);held=true;sticky=false;press();getParent().requestDisallowInterceptTouchEvent(true);}}
         @Override public boolean performClick(){
             super.performClick();

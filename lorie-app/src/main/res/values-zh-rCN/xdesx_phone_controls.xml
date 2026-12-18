@@ -11,6 +11,7 @@
     <string name="xu_customize_keys">自定义功能键条</string>
     <string name="xu_visible_keys">已显示的按键</string>
     <string name="xu_candidate_keys">候选按键</string>
+    <string name="xu_key_undo">撤销</string>
     <string name="xu_key_gesture">轻点添加或移除。长按拖动可调整顺序，也可拖到另一组。</string>
     <string name="xu_project_receiver">投射到接收器</string>
     <string name="xu_invalid_receiver">请输入主机名或 IP 地址，可在末尾指定端口。</string>

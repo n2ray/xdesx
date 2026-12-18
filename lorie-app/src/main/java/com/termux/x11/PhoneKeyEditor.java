@@ -105,7 +105,8 @@ final class PhoneKeyEditor {
                 tile.setTextSize(16);
                 tile.setTextColor(ink);
             }
-            tile.setText(getItem(position));
+            tile.setText(keys.label(getItem(position)));
+            tile.setContentDescription(keys.description(getItem(position)));
             paint(tile,position==marker);
             return tile;
         }

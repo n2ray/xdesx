@@ -483,7 +483,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private boolean padRightDrag(int meta) {
         XdesxWindow w=phoneInputTarget();
         return fullWindow==null && (w==null || !w.mac()) &&
-                (input.altHeld() || keysIn.holdsKey(56) || (meta & KeyEvent.META_ALT_LEFT_ON)!=0);
+                (input.altHeld() || keysIn.holdsScan(56) || (meta & KeyEvent.META_ALT_LEFT_ON)!=0);
     }
 
     private float padScale(boolean inX) {
@@ -1144,11 +1144,15 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         keysIn.key(scan,down);
     }
     /** A key of the phone's own key row (Esc, Tab, arrows, a latched modifier), to wherever the content is. */
-    private void phoneKey(int scan,boolean down) {
+    private void phoneKey(int key,boolean down) {
         if (external<0 || switching || gamePassthrough) return;
         XdesxWindow target=phoneInputTarget();
         if (target!=null && target.loginEditor()) return;
-        if (target!=null && target.mac() && ScreenShareActivity.sendScan(phoneInputDisplay(target),scan,down)) return;
+        int scan=Router.scan(key);
+        if (target!=null && target.mac() && (key==scan ? ScreenShareActivity.sendScan(phoneInputDisplay(target),scan,down) :
+                ScreenShareActivity.sendMacKey(phoneInputDisplay(target),Router.macScan(key),down))) return;
+        // Ctrl stays down here while another key of the row that is Ctrl here holds it
+        if(!down && keysIn.holdsScan(scan)) return;
         if(!nativeInput(4,scan,down?1:0)) input.key(scan,down);
     }
     private void phoneTapKey(int scan) {
