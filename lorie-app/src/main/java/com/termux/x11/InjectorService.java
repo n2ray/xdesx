@@ -1138,7 +1138,7 @@ public class InjectorService extends IInjector.Stub {
         synchronized (appDisplays) {
             if (display <= 0 || display != receiverDisplay || display != xdesxNativeDisplay
                     || window != xdesxFullscreenWindow || fullscreenMouse == null) return false;
-            if (enable && (sessionOver || toldInjectionRefused || fullscreenPassthrough || fullscreenGamePackage == null
+            if (enable && (sessionOver || toldInjectionRefused || fullscreenPassthrough || ownPackage.equals(fullscreenGamePackage)
                     || injector == null || desktopDevices == null || listener == null)) return false;
             if (castPointer == enable) return true;
             if (enable && !securePointer && !fullscreenMouse.tryCastMouse()) return false;
@@ -1277,6 +1277,7 @@ public class InjectorService extends IInjector.Stub {
         receiverDisplay = -1;
         if (switchKeys!=null) {
             fullscreenInput.onSwitchKey(0);
+            fullscreenInput.onAlt(false);
             switchKeys.shutdown();
             switchKeys=null;
         }
@@ -1361,6 +1362,10 @@ public class InjectorService extends IInjector.Stub {
                 try { if (l!=null) l.onSwitchWindow(step); } catch (RemoteException ignored) { }
             }
         }
+        public void onAlt(boolean down) {
+            IInjectorListener l=listener;
+            try { if (l!=null) l.onAlt(down); } catch (RemoteException ignored) { }
+        }
         public void onGameKey() {
             synchronized (appDisplays) {
                 if (Thread.currentThread()==windowHotkey) endWindowPassthrough();
@@ -1375,7 +1380,8 @@ public class InjectorService extends IInjector.Stub {
         synchronized (appDisplays) {
             if (!fullscreenPassthrough) return;
             String front = TaskMover.topPackage(xdesxNativeDisplay, ownPackage);
-            if (front != null && !front.equals(fullscreenGamePackage)) fullscreenGame(false);
+            // topPackage has no name for xdesx itself, which shows the Mac
+            if (front != null && !front.equals(ownPackage.equals(fullscreenGamePackage) ? "" : fullscreenGamePackage)) fullscreenGame(false);
         }
     };
 
@@ -1545,8 +1551,8 @@ public class InjectorService extends IInjector.Stub {
                     pointer.set(external,cursor,hotspot,0,!nativeDevices,width/2,height/2);
                     if (nativeDevices) injector.focus(external);
                 });
-                fullscreenGamePackage = pkg.equals(ownPackage) ? null : pkg;
-                mouse.setHotkeyEnabled(fullscreenGamePackage != null);
+                fullscreenGamePackage = pkg;
+                mouse.setHotkeyEnabled(true);
                 fullscreenMouse = mouse;
                 fullscreenMouse.start();
                 watchSecureCursor(external,mouse);

@@ -179,6 +179,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 else keyCycle.finish(!available);
             });
         }
+        public void onAlt(boolean down) { com.termux.x11.input.InputEventSender.altHeld=down; }
         public void onEdgePush(int edge,int dx,int dy,boolean held,int x,int y,boolean left) {}
         public void onClipboard(String text) {
             ShareHub hub = ShareHub.peek();
@@ -270,7 +271,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                     closeToolbar();
                     if (fullWindow != null) {
                         Runnable exit = () -> { if (fullWindow == w) toggleWindow(w); };
-                        toolbar = new XdesxFullscreenBar(this, d, panel, exit, w.mac() ? null : () -> setGame(true),
+                        toolbar = new XdesxFullscreenBar(this, d, panel, exit, () -> setGame(true),
                                 () -> { if (fullWindow == w && !switching) w.stop(); }, () -> {
                             error(getString(com.termux.x11.app.R.string.xu_toolbar_unavailable));
                             exit.run();
@@ -1222,7 +1223,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private void refreshPhoneControls() {
         updateFullscreenPad();
         if (controls != null) controls.update(panel, fullWindow != null || xFullscreen, fullWindow != null,
-                (fullWindow != null && !fullWindow.mac() && (!phoneMode || hasExternalInput())) ||
+                (fullWindow != null && (!phoneMode || hasExternalInput())) ||
                         phonePassthroughTarget()!=null || windowCapture!=null || linuxGameAvailable() || linuxGameCapture,
                 gamePassthrough || windowCapture!=null || linuxGameCapture, phoneImeVisible, idleMinutes);
         if (pad != null && panel != null) pad.desktopAppearance(panel.isDark());
@@ -1463,7 +1464,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 XdesxWindow w=phonePassthroughTarget();
                 if(windowCapture!=null) stopWindowCapture();
                 else if(w!=null) startWindowCapture(w);
-                else if(fullWindow!=null && !fullWindow.mac() && !switching) setGame(!gamePassthrough);
+                else if(fullWindow!=null && !switching) setGame(!gamePassthrough);
                 else setLinuxGameCapture(!linuxGameCapture);
             }
             public void quitApp(){

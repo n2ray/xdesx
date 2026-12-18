@@ -34,6 +34,8 @@ final class EvdevReader extends Thread {
         void onGameKey();
         /** Keyboards-only reader: Alt+Tab (1), Alt+Shift+Tab (-1), and Alt let go (0). */
         default void onSwitchKey(int step) { }
+        /** Keyboards-only reader: left Alt went down or up, or its keyboard is gone. */
+        default void onAlt(boolean down) { }
     }
 
     private static final String TAG = "XdesxInjector";
@@ -206,7 +208,7 @@ final class EvdevReader extends Thread {
         Log.i(TAG, "device gone: " + found);
         // Its keys will never report going up
         leftCtrl = rightCtrl = leftAlt = rightAlt = leftShift = rightShift = swallowM = swallowG = false;
-        if (switchOnly) sink.onSwitchKey(0);
+        if (switchOnly) forgetSwitchKeys();
         if (waitingForModifiers) {
             waitingForModifiers = false;
             sink.onModifiersUp();
@@ -352,13 +354,18 @@ final class EvdevReader extends Thread {
         dropping.add(fd);
         dx = dy = wheel = hwheel = 0;
         leftCtrl = rightCtrl = leftAlt = rightAlt = leftShift = rightShift = swallowM = swallowG = false;
-        if (switchOnly) sink.onSwitchKey(0);
+        if (switchOnly) forgetSwitchKeys();
         if (waitingForModifiers) {
             waitingForModifiers = false;
             sink.onModifiersUp();
         }
         // Like a device that went away, which releases everything held
         if (grabbed) sink.onDeviceCount(devices.size(), true);
+    }
+
+    private void forgetSwitchKeys() {
+        sink.onSwitchKey(0);
+        sink.onAlt(false);
     }
 
     private void handleKey(int fd, int code, int value) {
@@ -374,6 +381,7 @@ final class EvdevReader extends Thread {
             default: modifier = false; break;
         }
         if (switchOnly) {
+            if (code == KEY_LEFTALT && value != 2) sink.onAlt(down);
             if (code == KEY_TAB && value == 1 && leftAlt && !ctrl()) sink.onSwitchKey(leftShift || rightShift ? -1 : 1);
             else if (code == KEY_LEFTALT && !down) sink.onSwitchKey(0);
             return;

@@ -17,7 +17,7 @@ xdesx 只占 **Ctrl+Alt+字母** 这一组，其余按键原样交给外屏上�
 | Ctrl+Alt+N | 打开 / 关上通知中心 | 外屏上任何内容 | 📝 没有实现：旧外壳的通知中心随它删掉了，新面板还没有接这个键 | NOTIFY.md §4.1 |
 | Ctrl+Alt+Space | 打开 Mac 应用的菜单 | 外屏上是单个 Mac 窗口或应用时 | 📝 没有实现：旧外壳的 Mac 菜单随它删掉了 | MACMENU.md §3 |
 | Ctrl+Alt+S（暂定） | 打开文件中转架 | 外屏上任何内容 | 📝 | SHELF.md §3 |
-| Ctrl+Alt+G | 游戏直通：键鼠不经 xdesx，直接交给外屏上的安卓应用，再按一次或碰一下手机退出 | 外屏上是安卓应用、键鼠在外屏时 | ✅ | `EvdevReader.handleKey`、`InjectorService.game` |
+| Ctrl+Alt+G | 键鼠直通：键鼠不经 xdesx，直接交给外屏上全屏的安卓应用或共享的 Mac（顶部的全屏工具条也不再弹出），再按一次或碰一下手机退出 | 外屏上是全屏的安卓应用或共享的 Mac、键鼠在外屏时 | ✅ | `EvdevReader.handleKey`、`InjectorService.game` |
 
 已经用掉的 Ctrl+Alt 字母：M、Q、N、Space、G；暂定 S。新的先查这里。
 

@@ -33,4 +33,6 @@ oneway interface IInjectorListener {
      * 0 when Alt was let go.
      */
     void onSwitchWindow(int step) = 11;
+    /** Left Alt went down or up on a hardware keyboard: the desktop does not hear it while an Android window has the keys. */
+    void onAlt(boolean down) = 12;
 }

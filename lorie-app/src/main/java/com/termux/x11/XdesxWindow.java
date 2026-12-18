@@ -157,7 +157,9 @@ final class XdesxWindow {
         // An app asks the display it was started on how big it is - to lay out, and for a stream to pick its
         // resolution - long after the start, so while the app is drawn fullscreen on another display its own says
         // the size it is drawn at, and the window's again on the way back.
-        boolean syncSize=!hdmiFirst && reader!=null;
+        // Not the Mac viewer: it goes by its view. HyperOS plays the resize and the move as one transition, with a
+        // screenshot that flashed on the phone.
+        boolean syncSize=!hdmiFirst && reader!=null && !mac();
         boolean didMove=false;
         if (!enter && direct!=null) returning=true;
         try {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.termux.x11.screenshare;
 
+import com.termux.x11.LorieView;
 import com.termux.x11.mac.Passthrough;
 import android.app.Activity;
 import android.graphics.Bitmap;
@@ -883,6 +884,10 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
             if (session!=null && session.alive()) { session.setMediaPaused(true); session.detach(); }
             return;
         }
+        // Like the desktop, whose layers always ask for a rate. With a Mac in fullscreen none did, and HyperOS at times
+        // gave the monitor the number of the phone's idle mode, 1280x1024 there, for some 40 ms.
+        if (LorieView.realDisplay.test(getDisplay()))
+            LorieView.preferDesktopRate(h.getSurface(), getDisplay(), getDisplay().getDisplayId());
         if (session != null && session.alive()) session.attach(h.getSurface(), this);
         else finish();
     }

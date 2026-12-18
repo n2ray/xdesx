@@ -50,7 +50,7 @@ final class XdesxFullscreenBar {
         int ink = dark ? 0xfff2f3f5 : 0xff20232a;
         int hover = dark ? 0xff41444b : 0xffe4e7ec;
         addAction(dc, scale, R.string.xu_exit_fullscreen, R.drawable.xu_bar_window, ink, hover, exit);
-        if (play != null) addAction(dc, scale, R.string.xu_direct_game_input, R.drawable.xu_bar_game, ink, hover, play);
+        addAction(dc, scale, R.string.xu_direct_game_input, R.drawable.xu_bar_game, ink, hover, play);
         addAction(dc, scale, R.string.xu_quit_app, R.drawable.xu_bar_quit, dark ? 0xffff827b : 0xffba322e, hover, quit);
         edge = new android.view.View(dc);
         edge.setOnHoverListener((v, event) -> {
