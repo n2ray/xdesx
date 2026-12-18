@@ -135,22 +135,20 @@ When a Mac window or desktop (from Sill) is what the streamed display shows, and
 
 ## Web display (browser as the receiver)
 
-XDesk can also serve the display to a browser (settings → Display → Web display). Here the **phone is the server**:
+XDesk can also serve the display to a browser (More → Show in a browser). Here the **phone is the server**:
 it listens on **TCP port 47150** for HTTP/1.1, serves the page (`/`, `/xdesx.js`, `/xdesx.css`, `/manifest.webmanifest`,
-`/icon.png`) and accepts a WebSocket at `/ws`. A WebSocket whose `Origin` is not the page's own host is refused.
-It answers only on the networks the settings list (Wi-Fi, hotspot, USB tethering, Ethernet; IPv4) and on the phone itself; connections on other interfaces (VPNs, mobile data, IPv6) are closed at once. Before pairing at most 16 connections, 4 per address; each must finish its requests within a minute and send its hello within 15 seconds; messages are at most 8 KiB. While the web display is on, XDesk keeps its foreground service, so a browser can connect while the phone is locked.
+`/icon.png`, `/awake.mp4`) and accepts a WebSocket at `/ws`. There is no pairing: the user turns it on while it is needed, and it is off again when XDesk ends.
+It answers only on the addresses the switch lists (Wi-Fi, hotspot, USB tethering, Ethernet, Tailscale; IPv4); connections on other interfaces (other VPNs, mobile data, IPv6) are closed at once. A request whose `Host` is not the address it arrived at gets 404, a WebSocket with another `Host` or `Origin` 403, so other web pages cannot use it. Before the stream at most 16 connections, 4 per address; each must finish its requests within a minute and send its hello within 15 seconds; messages are at most 8 KiB.
 
 If a browser's connection is lost without a BYE, the phone keeps the session and its display for 8 seconds. The same browser id with the same picture size then continues it: after `ok` it gets VIDEO_FORMAT, the codec config and a key frame, as at the start.
 
-Pairing, as JSON text messages, before anything else:
+First, as JSON text messages:
 
-1. Browser → phone: `{"hello":1, "id":"<32 hex, made once per browser>", "name":"iPad Safari", "token":"<from an earlier pairing, or empty>", "w":<px>, "h":<px>}`. `w` and `h` are the browser screen's size in device pixels, in its current orientation.
+1. Browser → phone: `{"hello":1, "id":"<32 hex, made once per browser>", "name":"iPad Safari", "w":<px>, "h":<px>, "dpr":2}`. `w` and `h` are the browser screen's size in device pixels, in its current orientation.
 2. Phone → browser, `{"status": ...}`:
-   - `ok`, with `token` (new after pairing, otherwise empty: keep the old one), `phone` (its name), `version` (XDesk's; a page that was loaded from another version reloads), `w`, `h` (the size it streams: at most 1920 on the long side and 1088 on the short one, aspect kept, even). The binary protocol starts.
-   - `pair`: XDesk shows a 4-digit code on the phone. The browser sends `{"code":"1234"}`; a wrong one gets `wrong` and another try, the third `refused`. Wrong codes count per address across connections, and so does a pairing that ends without a right code (closed, timed out, anything else sent): 3 lock the address out for a minute, 10 from anyone within 10 minutes pause pairing for 10 minutes. A pairing ends 2 minutes after it began.
-   - `pairing`: another browser is pairing now; try again later.
+   - `ok`, with `phone` (its name), `version` (XDesk's; a page that was loaded from another version reloads), `w`, `h` (the size it streams: at most 2560 on the long side and 1600 on the short one, aspect kept, even) and `view` (true: the phone ignores the input messages below, and the page sends none). The binary protocol starts.
    - `ended`, with `reason`: the phone could not start, or it stopped in a way trying again would not help (no injector, no display). The browser shows the reason and does not reconnect by itself. Also sent after a stream, before the phone closes.
-   - `busy` (with `name`, where the phone streams now), `closed` (XDesk is not open on the phone), `version`, `refused`: the phone closes the WebSocket.
+   - `busy` (the phone streams elsewhere now), `closed` (XDesk is not open on the phone), `version`: the phone closes the WebSocket.
 
 After `ok` each binary WebSocket message holds exactly one message of the framing above (u8 type, u32 length, payload),
 both ways, with the same types, timing and pings. The browser decodes with WebCodecs, or with Media Source

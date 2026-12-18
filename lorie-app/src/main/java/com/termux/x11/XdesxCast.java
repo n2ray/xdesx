@@ -27,6 +27,7 @@ final class XdesxCast implements WirelessDisplay.Listener {
         wireless=WirelessDisplay.get(host);
         wireless.useAsDesktopOutput();
         wireless.setListener(this);
+        WebServer.get(host).setListener(this::onWirelessMessage);
         AudioRoute.get(host).setWireless(wireless.capturesSound());
     }
     /** One of its two text fields is open on the phone: the physical keyboard types there. */
@@ -92,5 +93,5 @@ final class XdesxCast implements WirelessDisplay.Listener {
         if(!wireless.isActive())dismiss();
     }
     @Override public void onWirelessMessage(String message){Toast.makeText(host,message,Toast.LENGTH_LONG).show();}
-    void close(){closed=true;wireless.setListener(null);dismiss();if(wireless.isActive())wireless.stop();}
+    void close(){closed=true;WebServer.get(host).setListener(null);WebServer.get(host).stop();wireless.setListener(null);dismiss();if(wireless.isActive())wireless.stop();}
 }

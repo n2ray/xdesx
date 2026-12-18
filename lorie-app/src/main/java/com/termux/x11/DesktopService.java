@@ -35,7 +35,8 @@ public class DesktopService extends Service {
         android.content.Context app = c.getApplicationContext();
         // Before deciding: whatever ended may be the last thing that needed the CPU, see updateWakeLock
         updateWakeLock(app);
-        if (DashboardActivity.isAlive() || AppSession.get(app).isActive() || DesktopSession.get(app).isActive()) return;
+        if (DashboardActivity.isAlive() || AppSession.get(app).isActive() || DesktopSession.get(app).isActive()
+            || WebServer.get(app).isRunning()) return;
         app.stopService(new Intent(app, DesktopService.class));
     }
 

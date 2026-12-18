@@ -211,8 +211,6 @@
     <string name="xd_web_receiver_name">Web: %1$s</string>
     <string name="xd_web_service_title">xdesx web display is on</string>
     <string name="xd_web_no_service">The phone did not let xdesx start in the background. Open xdesx on the phone, then connect again.</string>
-    <string name="xd_web_pairing_closed">Web display pairing is closed after too many failed attempts. Turn Web display off and on in the settings to reopen it. Browsers already paired still connect.</string>
-    <string name="xd_web_pairing_paused">Many wrong codes from browsers: web display pairing is paused for 10 minutes. Paired browsers still connect.</string>
     <string name="xd_screen_kind">Kind of screen</string>
     <string name="xd_screen_kind_note">Sets how big text is</string>
     <string name="xd_kind_monitor">Monitor</string>

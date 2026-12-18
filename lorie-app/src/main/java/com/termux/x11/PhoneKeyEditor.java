@@ -38,6 +38,10 @@ final class PhoneKeyEditor {
 
     private void move(String id,boolean show,int slot){
         keys.moveKey(id,show,slot);
+        refresh();
+    }
+
+    void refresh(){
         active.refresh();
         available.refresh();
     }

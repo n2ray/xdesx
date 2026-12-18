@@ -23,7 +23,7 @@ final class WebSocket {
     private final OutputStream out;
     private final Object sendLock = new Object();
     private volatile boolean closed;
-    /** Before pairing: messages are small, and every read ends by an absolute time, pings or not. */
+    /** Before the stream: messages are small, and every read ends by an absolute time, pings or not. */
     private volatile int maxMessage = MAX_MESSAGE;
     private volatile java.net.Socket deadlineSocket;
     private volatile long deadline;
@@ -43,7 +43,7 @@ final class WebSocket {
 
     WebSocket(InputStream in, OutputStream out) {
         // Every read of the socket checks the deadline, not only the start of a frame: a frame sent a byte at a time
-        // would otherwise keep an unpaired connection, and the one pairing attempt, past it
+        // would otherwise keep a connection open past it
         this.in = new DataInputStream(new java.io.FilterInputStream(in) {
             @Override public int read() throws IOException {
                 beforeFrame();
@@ -57,7 +57,7 @@ final class WebSocket {
         this.out = out;
     }
 
-    /** Largest message accepted; small until a browser has paired. */
+    /** Largest message accepted; small until the stream starts. */
     void setMaxMessage(int bytes) {
         maxMessage = bytes;
     }

@@ -43,9 +43,14 @@ final class XdesxPhoneControls {
         boolean restoreDisplay();
         void permissions();
         void cast();
+        boolean webDisplay();
+        /** False when the phone has to be set up first, which then has the screen. */
+        boolean setWebDisplay(boolean on);
         void endSession();
         void idleMinutes(int minutes);
         void menuDismissed();
+        /** Text entry in a dialog of these controls started or ended. */
+        void typingChanged();
     }
 
     private enum Page { MORE, TIMEOUT, KEYS, AUDIO, HELP, RECOVERY, END }
@@ -67,6 +72,9 @@ final class XdesxPhoneControls {
     private Dialog sheet;
     private Page page;
     private Runnable end;
+    private LinearLayout profileTabs;
+    private PhoneKeyEditor keyEditor;
+    private Dialog nameForm;
 
     XdesxPhoneControls(Activity host, LinearLayout root, PhoneFunctionKeys functionKeys, Actions actions) {
         this.host = host;
@@ -185,6 +193,7 @@ final class XdesxPhoneControls {
     }
 
     boolean showing() { return sheet != null && sheet.isShowing(); }
+    boolean typing() { return nameForm != null && nameForm.isShowing(); }
 
     void confirmEnd(Runnable confirmed) {
         end = confirmed;
@@ -279,6 +288,7 @@ final class XdesxPhoneControls {
         sheet = dialog;
         dialog.setCanceledOnTouchOutside(true);
         dialog.setOnDismissListener(which -> {
+            if (typing()) nameForm.dismiss();
             if (sheet == dialog) { sheet = null; page = null; end = null; actions.menuDismissed(); }
         });
         Window window = dialog.getWindow();
@@ -341,7 +351,8 @@ final class XdesxPhoneControls {
             scroller.removeView(body);
             body.setBackground(shape(surface(),28));
             body.addView(label(text(R.string.xu_key_gesture),14,muted(),false));
-            new PhoneKeyEditor(host,functionKeys,body,text(R.string.xu_visible_keys),text(R.string.xu_candidate_keys),ink(),card());
+            addProfileTabs(body);
+            keyEditor=new PhoneKeyEditor(host,functionKeys,body,text(R.string.xu_visible_keys),text(R.string.xu_candidate_keys),ink(),card());
             sheet.setContentView(body);
             if(sheet.isShowing())sizeWindow();
             return;
@@ -399,6 +410,11 @@ final class XdesxPhoneControls {
             switchRow(body,R.string.xu_leave_fullscreen_on_screen_change,R.drawable.xd_ic_fullscreen,
                     actions.leaveFullscreenOnChange(),actions::setLeaveFullscreenOnChange);
             row(body,text(R.string.xu_project_receiver),R.drawable.xd_ic_display,null,false,() -> run(actions::cast));
+            switchRow(body,R.string.xu_web_display,R.drawable.xd_ic_display,actions.webDisplay(),on -> {
+                if (actions.setWebDisplay(on)) renderSheet();
+                else sheet.dismiss();
+            });
+            if (actions.webDisplay()) addWebAddresses(body);
             row(body,text(R.string.xu_audio_output),R.drawable.xd_ic_sound,AudioRoute.get(host).shortLabel(),false,() -> {
                 if (AudioRoute.get(host).isCar()) android.widget.Toast.makeText(host,text(R.string.xd_output_car),
                         android.widget.Toast.LENGTH_LONG).show();
@@ -415,6 +431,145 @@ final class XdesxPhoneControls {
         }
         sheet.setContentView(scroller);
         if (sheet.isShowing()) sizeWindow();
+    }
+
+    private void addWebAddresses(LinearLayout body) {
+        StringBuilder urls=new StringBuilder();
+        for (WebAddress a : WebServer.addresses()) {
+            String kind=a.kind==WebAddress.WIFI ? "Wi-Fi  " : a.kind==WebAddress.HOTSPOT ? text(R.string.xu_web_hotspot)+"  " :
+                    a.kind==WebAddress.USB ? "USB  " : a.kind==WebAddress.ETHERNET ? "Ethernet  " :
+                    a.kind==WebAddress.TAILSCALE ? "Tailscale  " : "";
+            urls.append(urls.length()==0 ? "" : "\n").append(kind).append(a.url());
+        }
+        TextView list=label(urls.length()==0 ? text(R.string.xu_web_no_network) : urls.toString(),16,ink(),false);
+        list.setTextIsSelectable(true);
+        list.setPaddingRelative(dp(50),dp(6),dp(14),0);
+        body.addView(list);
+        TextView note=label(text(R.string.xu_web_note),13,muted(),false);
+        note.setPaddingRelative(dp(50),dp(2),dp(14),dp(8));
+        body.addView(note);
+    }
+
+    /** The key bar's profiles: the tab that is lit is the one on the key bar and the one edited below. */
+    private void addProfileTabs(LinearLayout body) {
+        LinearLayout line=new LinearLayout(host);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        android.widget.HorizontalScrollView scroll=new android.widget.HorizontalScrollView(host);
+        scroll.setHorizontalScrollBarEnabled(false);
+        profileTabs=new LinearLayout(host);
+        scroll.addView(profileTabs);
+        line.addView(scroll,new LinearLayout.LayoutParams(0,MATCH,1));
+        TextView add=label("＋",20,ink(),false);
+        add.setGravity(Gravity.CENTER);
+        add.setContentDescription(text(R.string.xu_profile_new));
+        add.setFocusable(true);
+        add.setBackground(ripple(surface(),24));
+        add.setOnClickListener(this::newProfile);
+        line.addView(add,dp(48),dp(48));
+        ImageButton more=new ImageButton(host);
+        more.setImageDrawable(icon(R.drawable.xu_pad_more,ink(),22));
+        more.setContentDescription(text(R.string.xu_profile_edit));
+        more.setBackground(ripple(surface(),24));
+        more.setOnClickListener(this::editProfile);
+        line.addView(more,dp(48),dp(48));
+        body.addView(line,MATCH,dp(48));
+        renderProfileTabs();
+    }
+
+    private String profileName(int i) {
+        String name=functionKeys.profiles.name(i);
+        return name.isEmpty() ? text(R.string.xu_profile_default) : name;
+    }
+
+    private void renderProfileTabs() {
+        KeyProfiles profiles=functionKeys.profiles;
+        profileTabs.removeAllViews();
+        for (int i=0;i<profiles.size();i++) {
+            int index=i;
+            boolean chosen=i==profiles.current();
+            TextView tab=label(profileName(i),15,chosen ? Style.onSelected : ink(),chosen);
+            tab.setSingleLine(true);
+            tab.setGravity(Gravity.CENTER);
+            tab.setMinWidth(dp(56));
+            tab.setPadding(dp(14),0,dp(14),0);
+            tab.setBackground(ripple(chosen ? Style.ACCENT_SOFT : card(),12));
+            tab.setSelected(chosen);
+            tab.setFocusable(true);
+            tab.setOnClickListener(v -> { if (index!=profiles.current()) changeProfiles(() -> profiles.select(index)); });
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(WRAP,dp(40));
+            lp.topMargin=dp(4);
+            lp.setMarginEnd(dp(6));
+            profileTabs.addView(tab,lp);
+            if (chosen) tab.post(() -> {
+                View scroll=(View)profileTabs.getParent();
+                if (tab.getLeft()<scroll.getScrollX() || tab.getRight()>scroll.getScrollX()+scroll.getWidth())
+                    ((android.widget.HorizontalScrollView)scroll).smoothScrollTo(tab.getLeft()-dp(40),0);
+            });
+        }
+    }
+
+    private void changeProfiles(Runnable change) {
+        change.run();
+        functionKeys.profilesChanged();
+        if (!showing() || page != Page.KEYS) return;
+        renderProfileTabs();
+        keyEditor.refresh();
+    }
+
+    private android.widget.PopupMenu menu(View anchor) {
+        return new android.widget.PopupMenu(new android.view.ContextThemeWrapper(host,dark ?
+                android.R.style.Theme_Material : android.R.style.Theme_Material_Light),anchor);
+    }
+
+    private void newProfile(View anchor) {
+        KeyProfiles profiles=functionKeys.profiles;
+        android.widget.PopupMenu menu=menu(anchor);
+        menu.getMenu().add(0,0,0,text(R.string.xu_profile_copy));
+        menu.getMenu().add(0,1,1,text(R.string.xu_profile_start));
+        menu.setOnMenuItemClickListener(item -> {
+            String keys=item.getItemId()==0 ? profiles.keys() : KeyProfiles.START;
+            askName(R.string.xu_profile_new,null,-1,name -> profiles.add(name,keys));
+            return true;
+        });
+        menu.show();
+    }
+
+    private void editProfile(View anchor) {
+        KeyProfiles profiles=functionKeys.profiles;
+        android.widget.PopupMenu menu=menu(anchor);
+        menu.getMenu().add(0,0,0,text(R.string.xu_profile_rename));
+        menu.getMenu().add(0,1,1,text(R.string.xu_profile_left)).setEnabled(profiles.canMove(-1));
+        menu.getMenu().add(0,2,2,text(R.string.xu_profile_right)).setEnabled(profiles.canMove(1));
+        menu.getMenu().add(0,3,3,text(R.string.xu_profile_delete)).setEnabled(profiles.size()>1);
+        menu.setOnMenuItemClickListener(item -> {
+            switch (item.getItemId()) {
+                case 0: askName(R.string.xu_profile_rename,profileName(profiles.current()),profiles.current(),profiles::rename); break;
+                case 1: changeProfiles(() -> profiles.move(-1)); break;
+                case 2: changeProfiles(() -> profiles.move(1)); break;
+                default:
+                    new SettingsUi(host).confirm(labels.getString(R.string.xu_profile_delete_ask,profileName(profiles.current())),
+                            null,text(R.string.xu_profile_delete),SettingsUi.LEVEL_DANGER,() -> changeProfiles(profiles::delete),null);
+            }
+            return true;
+        });
+        menu.show();
+    }
+
+    private void askName(int title, String value, int except, java.util.function.Consumer<String> take) {
+        // Keys of an external keyboard go to the desktop unless it is told that this field takes them
+        Runnable ended=() -> root.post(actions::typingChanged);
+        nameForm=new SettingsUi(host).input(text(title),null,text(R.string.xu_profile_name),value,
+                android.text.InputType.TYPE_CLASS_TEXT,text(android.R.string.ok),name -> {
+            if (!functionKeys.profiles.accepts(name,except,text(R.string.xu_profile_default))) {
+                android.widget.Toast.makeText(host,labels.getString(R.string.xu_profile_name_taken,KeyProfiles.NAME_MAX),
+                        android.widget.Toast.LENGTH_LONG).show();
+                return false;
+            }
+            changeProfiles(() -> take.accept(name));
+            ended.run();
+            return true;
+        },ended);
+        actions.typingChanged();
     }
 
     private void switchRow(LinearLayout body, int title, int image, boolean checked,

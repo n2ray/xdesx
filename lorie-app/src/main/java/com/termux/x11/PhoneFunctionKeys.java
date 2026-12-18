@@ -28,9 +28,12 @@ final class PhoneFunctionKeys extends LinearLayout {
     private final Map<String,TextView> catalog=new LinkedHashMap<>();
     private final List<String> visible=new ArrayList<>();
     private final SharedPreferences preferences;
+    final KeyProfiles profiles;
+    private final HorizontalScrollView scroll;
     private final Map<Integer,Key> keys=new LinkedHashMap<>();
     private boolean side,dark;
-    private static final String POSITION_X="function-key-position-x", POSITION_Y="function-key-position-y";
+    private static final String POSITION_X="function-key-position-x", POSITION_Y="function-key-position-y",
+            PROFILES="function-key-profiles";
     private float fractionX, fractionY;
     private final int slop;
 
@@ -78,7 +81,7 @@ final class PhoneFunctionKeys extends LinearLayout {
                 return true;
             }
         });
-        HorizontalScrollView scroll=new HorizontalScrollView(getContext()) {
+        scroll=new HorizontalScrollView(getContext()) {
             private int tickX;
             private long lastTick;
             @Override public boolean dispatchTouchEvent(MotionEvent event) {
@@ -122,16 +125,26 @@ final class PhoneFunctionKeys extends LinearLayout {
                 "`","'","\"","=","+",":",";","<",">","(",")","!","^","%"}) addText(literal,insertText);
         preferences=root.getContext().getSharedPreferences("xdesx-phone",0);
         loadPosition();
-        String saved=preferences.getString("function-key-order",null);
-        String order=saved==null ? "Esc Tab Ctrl Alt ← ↓ ↑ → ↵" : saved;
-        for(String id:order.split(" ")) if(catalog.containsKey(id) && !visible.contains(id)) visible.add(id);
-        rebuildRow();
+        // function-key-order: the only one before 1.1.0-beta.33
+        profiles=new KeyProfiles(preferences.getString(PROFILES,null),preferences.getString("function-key-order",null));
+        showProfile();
         root.addView(this,new FrameLayout.LayoutParams(-1,dp(46)));
         setVisibility(GONE);
         View.OnLayoutChangeListener reposition=(v,l,t,r,b,ol,ot,or,ob)->place();
         root.addOnLayoutChangeListener(reposition);
         pad.addOnLayoutChangeListener(reposition);
         viewport.addOnLayoutChangeListener(reposition);
+    }
+    private void showProfile(){
+        visible.clear();
+        for(String id:profiles.keys().split(" ")) if(catalog.containsKey(id) && !visible.contains(id)) visible.add(id);
+        rebuildRow();
+        scroll.scrollTo(0,0);
+    }
+    /** The profiles were edited or another one was chosen. */
+    void profilesChanged(){
+        preferences.edit().putString(PROFILES,profiles.save()).apply();
+        showProfile();
     }
     private Key addKey(int scan,String label) {
         Key key=new Key(scan,label);
@@ -166,7 +179,8 @@ final class PhoneFunctionKeys extends LinearLayout {
             if(previous<slot)slot--;
         }
         if(active)visible.add(Math.max(0,Math.min(slot,visible.size())),id);
-        preferences.edit().putString("function-key-order",String.join(" ",visible)).apply();
+        profiles.setKeys(String.join(" ",visible));
+        preferences.edit().putString(PROFILES,profiles.save()).apply();
         rebuildRow();
     }
     private void rebuildRow(){

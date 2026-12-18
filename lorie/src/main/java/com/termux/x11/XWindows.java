@@ -217,8 +217,8 @@ final class XWindows {
      * ones after it on this binder.
      */
     static void scale(int dpi) {
-        // The built-in Linux's desktop takes its DPI from the X server when it starts (xdesk-session)
-        if (dpi < 30 || dpi > 1000 || builtin != null) return;
+        // Only Termux's xdesk command has this and names itself here; xdesx's own panel sets the DPI (panel-dpi.h)
+        if (dpi < 30 || dpi > 1000 || System.getenv("XDESK_CLI") == null) return;
         new Thread(() -> {
             try {
                 ProcessBuilder pb = new ProcessBuilder(xdesx("scale", String.valueOf(dpi))).redirectErrorStream(true)

@@ -1,29 +1,22 @@
 #!/usr/bin/env node
 // Connects to a phone's web display like the page does and reports what arrives: video, codec config, key frames,
-// sound. For pairing it runs the command in $CODE_CMD, which must print the 4-digit code shown on the phone.
-//   CODE_CMD='...' node probe-client.js 192.168.1.20 [seconds=15]
+// sound.
+//   node probe-client.js 192.168.1.20 [seconds=15]
 'use strict';
-const { execSync } = require('child_process');
 const host = process.argv[2], secs = +(process.argv[3] || 15);
 const port = process.env.PORT || 47150;
 const id = process.env.ID || 'a'.repeat(32);
-let token = process.env.TOKEN || '';
 const ws = new WebSocket(`ws://${host}:${port}/ws`);
 ws.binaryType = 'arraybuffer';
 const c = { formats: 0, frames: 0, configs: 0, keys: 0, bytes: 0, audioFormat: null, audioMsgs: 0, audioBytes: 0, audioPeak: 0, pings: 0, bye: 0 };
 let live = false, t0 = 0;
 const msg = (type, payload = new Uint8Array(0)) => { const b = new Uint8Array(5 + payload.length); b[0] = type; new DataView(b.buffer).setUint32(1, payload.length); b.set(payload, 5); return b; };
-ws.onopen = () => ws.send(JSON.stringify({ hello: 1, id, name: 'probe', token, w: 1280, h: 720 }));
+ws.onopen = () => ws.send(JSON.stringify({ hello: 1, id, name: 'probe', w: 1280, h: 720 }));
 ws.onmessage = e => {
   if (typeof e.data === 'string') {
     const m = JSON.parse(e.data);
     console.log('status', JSON.stringify(m));
-    if (m.status === 'pair' || m.status === 'wrong') {
-      const code = execSync(process.env.CODE_CMD, { encoding: 'utf8' }).trim();
-      console.log('code from phone:', code);
-      ws.send(JSON.stringify({ code }));
-    } else if (m.status === 'ok') {
-      if (m.token) console.log('TOKEN=' + m.token);
+    if (m.status === 'ok') {
       live = true; t0 = Date.now();
       setInterval(() => ws.send(msg(5)), 2000);
       setTimeout(() => ws.send(msg(20, new Uint8Array([0, 10, 0, 10]))), 2000);

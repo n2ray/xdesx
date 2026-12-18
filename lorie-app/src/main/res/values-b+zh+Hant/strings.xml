@@ -187,8 +187,6 @@
     <string name="xd_web_receiver_name">網頁：%1$s</string>
     <string name="xd_web_service_title">xdesx 網頁顯示已開啓</string>
     <string name="xd_web_no_service">手機不讓 xdesx 在後台啓動。請在手機上打開 xdesx，再重新連接。</string>
-    <string name="xd_web_pairing_closed">失敗次數太多，網頁顯示的配對已關閉。在設定里把網頁顯示關掉再打開即可恢復；已配對的瀏覽器不受影響。</string>
-    <string name="xd_web_pairing_paused">瀏覽器輸錯配對碼太多次：網頁顯示的配對暫停 10 分鐘，已配對的瀏覽器不受影響。</string>
     <string name="xd_screen_kind">螢幕種類</string>
     <string name="xd_screen_kind_note">決定字的大小</string>
     <string name="xd_kind_monitor">顯示器</string>

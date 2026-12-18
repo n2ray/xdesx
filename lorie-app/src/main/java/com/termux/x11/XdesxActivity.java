@@ -291,7 +291,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private KeyRoute keyRoute=KeyRoute.ANDROID;
     private KeyRoute wantedRoute() {
         return KeyRoute.of(injector!=null && !switching && !isFinishing() && !isDestroyed(),
-                loginEditorFocused() || cast!=null && cast.typing(),
+                loginEditorFocused() || cast!=null && cast.typing() || controls!=null && controls.typing(),
                 windowCapture!=null, fullWindow!=null, fullWindow!=null && fullWindow.mac(),
                 ((XdesxApp)getApplication()).desktopVisible(external));
     }
@@ -1498,8 +1498,15 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             public boolean restoreDisplay(){return SurfaceProbe.useXRender();}
             public void permissions(){connectionPage();}
             public void cast(){if(injector==null)setup();else cast.show();}
+            public boolean webDisplay(){return WebServer.get(XdesxActivity.this).isRunning();}
+            public boolean setWebDisplay(boolean on){
+                if(on && injector==null){setup();return false;}
+                if(on)WebServer.get(XdesxActivity.this).start();else WebServer.get(XdesxActivity.this).stop();
+                return true;
+            }
             public void endSession(){confirmEndDesktop();}
             public void menuDismissed(){armPhoneTimeout();}
+            public void typingChanged(){if(!isDestroyed())syncDesktopKeys();}
             public void idleMinutes(int value){
                 idleMinutes=value;
                 getSharedPreferences("xdesx-phone",MODE_PRIVATE).edit().putInt("idle-minutes",value).apply();

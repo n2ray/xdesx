@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Test the web display page without a phone: serves lorie-app/src/main/assets/web/ and speaks its WebSocket protocol,
-// pairing at once and streaming an Annex B H.264 file (made with x264 aud=1, no B-frames) in a loop at its frame rate.
+// answering the hello and streaming an Annex B H.264 file (made with x264 aud=1, no B-frames) in a loop at its frame rate.
 // Pages opened with ?debug send their decoder statistics, which are printed here.
 //
 //   node fake-phone.js stream.h264 [port=47199] [fps=30]
@@ -51,7 +51,7 @@ function wsFrame(op, payload) {
   return Buffer.concat([head, payload]);
 }
 
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.webmanifest': 'application/manifest+json' };
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.webmanifest': 'application/manifest+json', '.mp4': 'video/mp4' };
 const server = http.createServer((req, res) => {
   const p = req.url.split('?')[0];
   const f = p === '/' ? 'index.html' : p.slice(1);
@@ -84,7 +84,7 @@ server.on('upgrade', (req, sock) => {
         const m = JSON.parse(p.toString());
         if (m.hello) {
           console.log('hello', m.name, m.w + 'x' + m.h);
-          send(1, Buffer.from(JSON.stringify({ status: 'ok', token: 'fake', phone: 'fake phone', w: W, h: H })));
+          send(1, Buffer.from(JSON.stringify({ status: 'ok', view: !process.env.INPUT, phone: 'fake phone', w: W, h: H })));
           live = true; start();
         } else if (m.debug) console.log('debug', JSON.stringify(m.debug));
       } else if (op === 2 && p.length >= 5) {

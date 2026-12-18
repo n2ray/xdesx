@@ -135,6 +135,8 @@ final class WirelessDisplay {
     private Listener listener;
     private boolean displayOnly;
     void useAsDesktopOutput(){displayOnly=true;}
+    /** What a receiver or browser sends is ignored: the desktop is worked from the phone. */
+    boolean isViewOnly(){return displayOnly;}
 
     private volatile int state = IDLE;
     private volatile String receiverName, address;
@@ -522,7 +524,7 @@ final class WirelessDisplay {
         if (starting == null) setState(IDLE);
     }
 
-    // --- 网页显示：浏览器经 WebServer 配对后，从这里开始和接收端走同一套消息 ---
+    // --- 网页显示：浏览器经 WebServer 连上后，从这里开始和接收端走同一套消息 ---
 
     /** Whether the stream goes to a browser (WebServer) rather than xdesx Receiver. */
     boolean isWeb() {
@@ -535,7 +537,7 @@ final class WirelessDisplay {
     }
 
     /**
-     * A browser paired through WebServer: stream to it over its WebSocket. The caller checked isActive() first.
+     * A browser came through WebServer: stream to it over its WebSocket. The caller checked isActive() first.
      * Any thread.
      */
     boolean startWeb(final Socket s, final WebSocket ws, String id, String name, final int width, final int height, final int density,
@@ -940,7 +942,7 @@ final class WirelessDisplay {
                 if (computer) prefs.edit().putString("auto_receiver", id).apply();
                 Log.i(TAG, "receiver " + receiverName + " wants " + w + "x" + h + " at " + dpi + " dpi");
                 // It comes from the network: even, and a size encoders take, as for a browser
-                int[] size = WebServer.fit(w, h, wired());
+                int[] size = WebAddress.fit(w, h, wired());
                 handshakeId = id;
                 receiverSize = size;
                 return new int[]{size[0], size[1], densityFor(dpi, w, size[0])};
@@ -1646,7 +1648,7 @@ final class WirelessDisplay {
                         receiverAddresses = new String(b, StandardCharsets.UTF_8).split(",");
                     } else if (type == SIZE && size >= 4) {
                         int w = ByteBuffer.wrap(b).getShort() & 0xffff;
-                        int[] wanted = WebServer.fit(w, ByteBuffer.wrap(b, 2, 2).getShort() & 0xffff, wired());
+                        int[] wanted = WebAddress.fit(w, ByteBuffer.wrap(b, 2, 2).getShort() & 0xffff, web || wired());
                         // xdesx Receiver adds its density (a turned tablet, a new window): the display follows it
                         boolean denser = false;
                         if (size >= 6 && !web) {
@@ -2532,7 +2534,7 @@ final class WirelessDisplay {
 
     private static final int CODECS_H265 = 0x02, CODECS_PASSTHROUGH = 0x04;
     private static final int CODEC_H265 = 0x68323635, CURSOR_SHAPE = 16, CURSOR_POSITION = 17;
-    /** The codecs byte of the receiver's WELCOME, and the size it asked for (after WebServer.fit). */
+    /** The codecs byte of the receiver's WELCOME, and the size it asked for (after WebAddress.fit). */
     private volatile int receiverCodecs;
     private volatile int[] receiverSize;
     /** The Mac passthrough that has the receiver's picture now; changed under writeLock. */

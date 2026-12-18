@@ -1,37 +1,36 @@
-// xdesx web display. The phone serves this page; the WebSocket at /ws first pairs (JSON), then carries the wireless
-// display protocol of receiver/PROTOCOL.md, one protocol message per WebSocket message, plus input messages back.
-// Video: WebCodecs where the page is a secure context (localhost, https), otherwise MSE with fragmented MP4 made here.
+// xdesx web display. The phone serves this page; the WebSocket at /ws says hello (JSON), then carries the
+// wireless display protocol of receiver/PROTOCOL.md, one protocol message per WebSocket message, plus input messages back.
+// Video: WebCodecs where the browser has it (WebKit also on plain HTTP, others only on localhost and https), otherwise
+// MSE with fragmented MP4 made here.
 'use strict';
 (() => {
 
 // ---------------------------------------------------------------- text
 const zh = /^zh/i.test(navigator.language || '');
 const T = zh ? {
-  title: '连接手机', connecting: '正在连接手机…', pair: '输入手机上「网页显示」里显示的 4 位码。\n同一个浏览器只要输一次。',
-  wrong: '码不对，再看一下手机', pairBtn: '连接', codeLabel: '配对码',
-  foot: '画面、声音、鼠标和键盘都走这个页面 · 同一时间只连一个浏览器',
-  refused: '输错太多次，请 1 分钟后再试', busy: n => `手机正在投屏到 ${n || '别的设备'}，结束后会自动连上`,
+  title: '连接手机', connecting: '正在连接手机…',
+  foot: '画面和声音走这个页面，操作用手机 · 同一时间只连一个浏览器',
+  busy: n => `手机正在投屏到 ${n || '别的设备'}，结束后会自动连上`,
   closed: '请在手机上打开 xdesx，打开后会自动连上', version: '手机上的 xdesx 版本不对，请更新', lost: '连接断开，正在重连…',
   noVideo: '这个浏览器不能播放 H.264 视频流，请换 Safari、Chrome、Edge 或 Firefox', connect: '连接',
   noteHttp: '提示：添加到主屏幕后，可以像 App 一样全屏使用。',
-  full: '全屏', kbd: '键盘', sound: '声音', quit: '断开', soundOn: '点一下画面打开声音',
+  full: '全屏', kbd: '键盘', sound: '声音', quit: '断开', soundOn: '点一下画面，打开声音并保持屏幕常亮',
   back: '返回', home: '主页', overview: '启动台', tools: '工具',
   backBlocked: '已拦住返回，要离开请点右边的蓝条，再点断开', bye: '已断开。', reconnect: '重新连接',
   lockHint: '点一下画面锁定鼠标，按 Esc 解锁', ended: '手机结束了投屏', leave: '要断开 xdesx 吗？',
-  pairing: '另一个浏览器正在配对，稍后自动重试', noPicture: '连上了手机，但几次都没有画面，已停止重连。看一下手机上 xdesx 的提示。',
+  noPicture: '连上了手机，但几次都没有画面，已停止重连。看一下手机上 xdesx 的提示。',
 } : {
-  title: 'Connect to the phone', connecting: 'Connecting to the phone…', pair: 'Enter the 4-digit code shown under Web display on the phone.\nThis browser only has to enter it once.',
-  wrong: 'Wrong code, look at the phone again', pairBtn: 'Connect', codeLabel: 'Pairing code',
-  foot: 'Picture, sound, mouse and keyboard all go through this page · one browser at a time',
-  refused: 'Too many wrong codes, try again in a minute', busy: n => `The phone is streaming to ${n || 'another device'}; this connects when it ends`,
+  title: 'Connect to the phone', connecting: 'Connecting to the phone…',
+  foot: 'Picture and sound go through this page, the phone works the desktop · one browser at a time',
+  busy: n => `The phone is streaming to ${n || 'another device'}; this connects when it ends`,
   closed: 'Open xdesx on the phone; this connects once it is open', version: 'xdesx on the phone does not match, update it', lost: 'Connection lost, reconnecting…',
   noVideo: 'This browser cannot play an H.264 stream. Try Safari, Chrome, Edge or Firefox', connect: 'Connect',
   noteHttp: 'Tip: add this page to the home screen to use it full screen like an app.',
-  full: 'Full screen', kbd: 'Keyboard', sound: 'Sound', quit: 'Disconnect', soundOn: 'Tap the picture to turn on sound',
+  full: 'Full screen', kbd: 'Keyboard', sound: 'Sound', quit: 'Disconnect', soundOn: 'Tap the picture to turn on sound and keep the screen on',
   back: 'Back', home: 'Home', overview: 'Launchpad', tools: 'Tools',
   backBlocked: 'Back is blocked; to leave, tap the blue handle on the right, then Disconnect', bye: 'Disconnected.', reconnect: 'Connect again',
   lockHint: 'Click the picture to capture the mouse, Esc to release', ended: 'The phone ended the stream', leave: 'Disconnect xdesx?',
-  pairing: 'Another browser is pairing; trying again shortly', noPicture: 'Connected several times without a picture, so this stopped trying. Look at xdesx on the phone.',
+  noPicture: 'Connected several times without a picture, so this stopped trying. Look at xdesx on the phone.',
 };
 
 // ---------------------------------------------------------------- protocol
@@ -43,9 +42,9 @@ const FEATURE_ACTIONS = 1;
 
 const $ = id => document.getElementById(id);
 const stage = $('stage'), video = $('video'), canvas = $('canvas'), kbd = $('kbd');
-const panel = $('panel'), statusEl = $('status'), pairForm = $('pair'), codeIn = $('code'), noteEl = $('note');
+const panel = $('panel'), statusEl = $('status'), awake = $('awake'), noteEl = $('note');
 const connectBtn = $('b-connect'), bar = $('bar'), hint = $('hint');
-const titleEl = $('title'), footEl = $('foot'), codeBoxes = Array.prototype.slice.call(document.querySelectorAll('#boxes .cb'));
+const titleEl = $('title'), footEl = $('foot');
 
 let pageVersion = null;
 let ws = null, live = false, quitting = false, retryTimer = 0, retryDelay = 1500;
@@ -55,11 +54,13 @@ let lastSent = 0;
 let gotPicture = false, noPicture = 0;
 // What the phone said in FEATURES: bit 0 it handles ANDROID 4 (the switchboard button)
 let features = 0;
+// The phone takes no input from here: it is the touchpad and keyboard
+let viewOnly = false;
 let player = null, sound = null, streamW = 0, streamH = 0;
 
 const store = {
   get(k) { try { return localStorage.getItem('xdesx.' + k); } catch (e) { return null; } },
-  set(k, v) { try { localStorage.setItem('xdesx.' + k, v); } catch (e) { /* private mode: pair again next time */ } },
+  set(k, v) { try { localStorage.setItem('xdesx.' + k, v); } catch (e) { /* private mode: another id next time */ } },
 };
 
 function browserId() {
@@ -94,15 +95,12 @@ function screenSize() {
 function show(text, opts = {}) {
   panel.classList.remove('hidden');
   statusEl.textContent = text;
-  pairForm.classList.toggle('hidden', !opts.pair);
   connectBtn.classList.toggle('hidden', !opts.button);
   connectBtn.textContent = opts.button || '';
-  if (opts.pair) setTimeout(() => codeIn.focus(), 50);
-  paintCode();
 }
 
 function send(type, payload) {
-  if (!ws || ws.readyState !== 1) return;
+  if (!ws || ws.readyState !== 1 || (viewOnly && type >= IN_MOVE)) return;
   const n = payload ? payload.byteLength : 0;
   const b = new Uint8Array(5 + n);
   const v = new DataView(b.buffer);
@@ -126,7 +124,7 @@ function connect() {
   let lastStatus = null;
   ws.onopen = () => {
     const [w, h] = screenSize();
-    ws.send(JSON.stringify({ hello: 1, id: browserId(), name: browserName(), token: store.get('token') || '', w, h, dpr: Math.min(devicePixelRatio || 1, 3) }));
+    ws.send(JSON.stringify({ hello: 1, id: browserId(), name: browserName(), w, h, dpr: Math.min(devicePixelRatio || 1, 3) }));
   };
   ws.onmessage = e => {
     if (typeof e.data === 'string') {
@@ -145,10 +143,8 @@ function connect() {
     live = false;
     stopSession();
     if (quitting) return;
-    if (lastStatus === 'refused') { show(T.refused, { button: T.reconnect }); return; }
     if (lastStatus === 'version') { show(T.version, { button: T.reconnect }); return; }
-    if (lastStatus === 'busy' || lastStatus === 'closed' || lastStatus === 'pairing') { retryLater(5000); return; }
-    if (lastStatus === 'pair' || lastStatus === 'wrong') { show(T.lost, { button: T.reconnect }); return; }
+    if (lastStatus === 'busy' || lastStatus === 'closed') { retryLater(5000); return; }
     // Connected but never a picture, again and again: the phone has a lasting problem, stop and say so
     if (wasLive && !gotPicture && ++noPicture >= 3) { noPicture = 0; show(T.noPicture, { button: T.reconnect }); return; }
     show(wasLive ? T.lost : T.connecting);
@@ -164,17 +160,13 @@ function retryLater(ms) {
 
 function onStatus(m) {
   switch (m.status) {
-    case 'pair': show(T.pair, { pair: true }); codeIn.value = ''; paintCode(); break;
-    case 'wrong': show(T.wrong, { pair: true }); codeIn.value = ''; paintCode(); break;
-    case 'refused': show(T.refused); break;
     case 'busy': show(T.busy(m.name)); break;
     case 'closed': show(T.closed); break;
     case 'version': show(T.version); break;
-    case 'pairing': show(T.pairing); break;
     // An ending that reconnecting would not help (no injector, no display, no foreground service)
     case 'ended': quitting = true; show(m.reason || T.ended, { button: T.reconnect }); break;
     case 'ok':
-      if (m.token) store.set('token', m.token);
+      viewOnly = m.view === true;
       // xdesx was updated while this page stayed open: its page may no longer fit
       if (m.version) {
         if (pageVersion && m.version !== pageVersion) { location.reload(); return; }
@@ -182,7 +174,8 @@ function onStatus(m) {
       }
       streamW = m.w; streamH = m.h;
       stage.classList.remove('phone-pointer');
-      stage.classList.remove('picture-cursor');
+      stage.classList.toggle('picture-cursor', viewOnly);
+      for (const id of ['b-kbd', 'b-back', 'b-home']) $(id).classList.toggle('hidden', viewOnly);
       retryDelay = 1500;
       gotPicture = false;
       startSession();
@@ -190,32 +183,6 @@ function onStatus(m) {
   }
 }
 
-// WebPair.dc.html draws four boxes; the field is still the one that takes the code, as before
-function paintCode() {
-  const digits = codeIn.value.replace(/\D/g, '');
-  const focused = document.activeElement === codeIn;
-  const active = Math.min(digits.length ? digits.length - 1 : 0, 3);
-  codeBoxes.forEach((b, i) => {
-    b.textContent = digits[i] || '';
-    b.classList.toggle('f', focused && i === active);
-  });
-}
-codeIn.addEventListener('focus', paintCode);
-codeIn.addEventListener('blur', paintCode);
-$('boxes').addEventListener('click', () => codeIn.focus());
-
-pairForm.addEventListener('submit', e => {
-  e.preventDefault();
-  const code = codeIn.value.replace(/\D/g, '');
-  if (code.length !== 4 || !ws) return;
-  ws.send(JSON.stringify({ code }));
-  codeIn.blur();
-  show(T.connecting);
-});
-codeIn.addEventListener('input', () => {
-  paintCode();
-  if (codeIn.value.replace(/\D/g, '').length === 4) pairForm.requestSubmit ? pairForm.requestSubmit() : pairForm.dispatchEvent(new Event('submit'));
-});
 connectBtn.addEventListener('click', () => { retryDelay = 1500; connect(); });
 
 // ?debug: statistics on screen, and sent to the phone as text messages (it ignores them, a test server logs them)
@@ -333,7 +300,7 @@ function startSession() {
   pingTimer = setInterval(() => send(PING), 2000);
   if (DEBUG) { stats.path = player.name; debugTimer = setInterval(debugTick, 1000); askTime(); }
   trapHistory();
-  flash(matchMedia('(pointer: fine)').matches ? T.lockHint : '', 3500);
+  flash(viewOnly ? T.soundOn : LOCK ? T.lockHint : '', 4000);
   openBar(false);
 }
 
@@ -344,6 +311,7 @@ function stopSession() {
   if (document.pointerLockElement) document.exitPointerLock();
   if (player) player.reset();
   if (sound) sound.reset();
+  awake.pause();
 }
 
 function onMessage(v) {
@@ -375,7 +343,7 @@ function onMessage(v) {
     case TIME: if (len >= 16) onTime(v); break;
     case POINTER: stage.classList.toggle('phone-pointer', len >= 1 && p[0] === 1); break;
     // INPUT_MODE 3 (FEATURES bit 3): the picture contains the desktop's cursor; this pointer would double it
-    case INPUT_MODE: stage.classList.toggle('picture-cursor', len >= 1 && p[0] === 3); break;
+    case INPUT_MODE: stage.classList.toggle('picture-cursor', viewOnly || (len >= 1 && p[0] === 3)); break;
     case FEATURES:
       if (len >= 4) { features = v.getUint32(5); applyFeatures(); }
       break;
@@ -395,7 +363,7 @@ function onMessage(v) {
 
 // The Launchpad button only for a phone that said FEATURES bit 0: it opens the switchboard (ANDROID 4)
 function applyFeatures() {
-  $('b-overview').classList.toggle('hidden', !(features & FEATURE_ACTIONS));
+  $('b-overview').classList.toggle('hidden', viewOnly || !(features & FEATURE_ACTIONS));
 }
 
 // At most once a second, as xdesx Receiver: a decoder behind would otherwise ask with every frame, and a run of
@@ -669,7 +637,7 @@ class MsePlayer {
 // H.264 there, and still play it through MSE. Decided once at start, before connecting.
 let webCodecsH264 = false;
 const detected = (async () => {
-  if (!window.isSecureContext || !('VideoDecoder' in window) || !('EncodedVideoChunk' in window)) return;
+  if (!('VideoDecoder' in window) || !('EncodedVideoChunk' in window)) return;
   try {
     const r = await Promise.all(['avc1.42e01f', 'avc1.640028'].map(codec => VideoDecoder.isConfigSupported({ codec, optimizeForLatency: true })));
     webCodecsH264 = r.every(x => x.supported);
@@ -1014,7 +982,7 @@ function typedChar(e) {
 const typedKeys = new Set();
 
 window.addEventListener('keydown', e => {
-  if (!live || document.activeElement === codeIn) return;
+  if (!live || viewOnly) return;
   if (e.isComposing || e.keyCode === 229) return;   // an input method is composing: its text comes at the end
   // Not with Option: on a US Mac Option+S also types ß
   const found = e.altKey ? '' : layoutFromKey(e.code, e.key);
@@ -1037,7 +1005,7 @@ window.addEventListener('keydown', e => {
   else { sendKey(scan, false); sendKey(scan, true); }
 }, true);
 window.addEventListener('keyup', e => {
-  if (!live || document.activeElement === codeIn) return;
+  if (!live || viewOnly) return;
   if (typedKeys.delete(e.code || e.key)) { e.preventDefault(); return; }
   const scan = scanOf(e);
   if (scan) { e.preventDefault(); sendKey(scan, false); }
@@ -1070,16 +1038,16 @@ window.addEventListener('popstate', () => {
   flash(T.backBlocked, 2500);
 });
 window.addEventListener('beforeunload', e => {
-  if (!live) return;
+  if (!live || viewOnly) return;
   e.preventDefault();
   e.returnValue = T.leave;
   return T.leave;
 });
 for (const ev of ['contextmenu', 'dragstart', 'selectstart', 'gesturestart', 'gesturechange', 'gestureend', 'dblclick']) {
-  document.addEventListener(ev, e => { if (e.target !== codeIn) e.preventDefault(); }, { passive: false });
+  document.addEventListener(ev, e => e.preventDefault(), { passive: false });
 }
 // No pinch zoom, pull to refresh or rubber band from the page itself
-document.addEventListener('touchmove', e => { if (e.touches.length > 1 || e.target !== codeIn) e.preventDefault(); }, { passive: false });
+document.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
 document.addEventListener('touchstart', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 window.addEventListener('blur', releaseAll);
 document.addEventListener('visibilitychange', () => {
@@ -1093,6 +1061,16 @@ function requestWakeLock() {
   if (!('wakeLock' in navigator) || document.hidden) return;
   navigator.wakeLock.request('screen').then(l => { wakeLock = l; }).catch(() => {});
 }
+
+// Wake lock needs https. A video with sound, playing and not looping by itself, keeps the screen on as well; its sound is
+// silence. Browsers start sound only from a tap, and on a touch screen that is the finger's lift, not its landing.
+fetch('/awake.mp4').then(r => r.blob()).then(b => { awake.src = URL.createObjectURL(b); }).catch(() => {});
+awake.addEventListener('timeupdate', () => { if (awake.currentTime > awake.duration - 5) awake.currentTime = 0; });
+for (const ev of ['touchend', 'click']) document.addEventListener(ev, () => {
+  if (!live) return;
+  if (sound) sound.unlock();
+  if (awake.paused) awake.play().catch(() => {});
+});
 
 // ---------------------------------------------------------------- toolbar
 function fullscreenEl() { return document.fullscreenElement || document.webkitFullscreenElement; }
@@ -1176,8 +1154,6 @@ function flash(text, ms) {
 stage.classList.add('free');
 titleEl.textContent = T.title;
 footEl.textContent = T.foot;
-codeIn.setAttribute('aria-label', T.codeLabel);
-pairForm.querySelector('button').textContent = T.pairBtn;
 const standalone = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone;
 noteEl.textContent = standalone ? '' : T.noteHttp;
 window.addEventListener('resize', () => { if (live) send(SIZE, new Uint8Array([...u16(screenSize()[0]), ...u16(screenSize()[1]), 0, 0])); });
