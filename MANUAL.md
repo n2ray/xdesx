@@ -24,7 +24,7 @@ On HyperOS, enable **USB debugging (Security settings)** if prompted. After rebo
 | Phone | Open **More → Use desktop on phone**. Try the X menu at the top left. |
 | Wired monitor | Use a phone with video output and a compatible USB-C cable or HDMI adapter. A charging cable alone may carry no video. Use the phone as a touchpad or attach a keyboard and mouse. |
 | Wireless display | Install the [Android receiver](https://github.com/n2ray/xdesx/releases/latest/download/xdesx-receiver.apk) on the other device. Follow the pairing steps below. |
-| A browser, such as on an iPad | Turn on **More → Show in a browser** and open the address it shows, on the same network or your Tailscale. The phone still works the desktop. There is no code: anyone who can reach the address sees the desktop, so turn it off when you are done. |
+| A browser, such as on an iPad | Turn on the switch in **More → Show in a browser** and open one of the addresses it lists, on the same network or your Tailscale. The desktop takes the shape of the browser's window, up to 2560 pixels wide or high. The phone still works the desktop. There is no code: anyone who can reach the address sees the desktop, so turn it off when you are done. |
 
 Wired and wireless displays show the **same external desktop**. The wireless receiver streams its picture and sound. Unplug the monitor or stop casting to continue on the phone. **More → End Session** closes all desktop windows, so save your work before using it.
 

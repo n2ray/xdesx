@@ -38,9 +38,16 @@ public final class WebAddressCheck {
         expect(WebAddress.asks(null, null, phone), false);
 
         expect(Arrays.toString(WebAddress.fit(2388, 1668, true)), "[2290, 1600]");
-        expect(Arrays.toString(WebAddress.fit(1668, 2388, true)), "[1600, 2290]");
         expect(Arrays.toString(WebAddress.fit(2388, 1668, false)), "[1558, 1088]");
         expect(Arrays.toString(WebAddress.fit(1280, 720, true)), "[1280, 720]");
+
+        // An iPad's page below its toolbars, pixel for pixel, either way up
+        expect(Arrays.toString(WebAddress.fitPage(2360, 1492)), "[2360, 1492]");
+        expect(Arrays.toString(WebAddress.fitPage(1640, 2212)), "[1640, 2212]");
+        expect(Arrays.toString(WebAddress.fitPage(2880, 1600)), "[2560, 1422]");
+        expect(Arrays.toString(WebAddress.fitPage(3000, 3000)), "[2560, 2560]");
+        expect(Arrays.toString(WebAddress.fitPage(500, 900)), "[720, 1296]");
+        expect(WebAddress.fitPage(0, 0)[0] >= 320, true);
         System.out.println("WebAddressCheck ok");
     }
 }

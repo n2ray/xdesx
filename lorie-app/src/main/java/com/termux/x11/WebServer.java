@@ -438,7 +438,7 @@ final class WebServer {
             if (name.isEmpty() || name.length() > 60) name = "Browser";
             String label = name + " (" + ip + ")";
             int w = clampEven(hello.optInt("w", 1280)), hh = clampEven(hello.optInt("h", 720));
-            int[] size = WebAddress.fit(w, hh, true);
+            int[] size = WebAddress.fitPage(w, hh);
             // The page's device pixel ratio as a density for the picture it gets (DISPLAY.md §4.1); 0 from an older page
             double dpr = hello.optDouble("dpr", 0);
             int density = dpr >= 0.5 && dpr <= 4 ? (int) Math.round(160 * dpr * size[0] / w) : 0;
@@ -477,7 +477,7 @@ final class WebServer {
                 }
                 // Sends ok itself, before any stream message; false when it may not start (see startWeb)
                 if (!wd.startWeb(c, ws, id, context.getString(com.termux.x11.app.R.string.xd_web_receiver_name, label),
-                        size[0], size[1], density, ok.toString())) {
+                        size[0], size[1], density, hello.optBoolean("hevc"), hello.optBoolean("rtc"), ok.toString())) {
                     ws.sendText(status("ended").replace("}", ",\"reason\":"
                         + JSONObject.quote(context.getString(com.termux.x11.app.R.string.xd_web_no_service)) + "}"));
                     ws.close();

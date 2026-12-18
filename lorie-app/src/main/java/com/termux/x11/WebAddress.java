@@ -56,12 +56,23 @@ final class WebAddress {
     }
 
     /**
-     * The picture for a screen of w×h: at most 1920×1088, aspect kept, even.
-     * @param big over a cable or for a browser, whose encoder runs at 60 fps: up to 2560×1600
+     * The picture for a receiver's screen of w×h: at most 1920×1088, aspect kept, even.
+     * @param big over a cable: up to 2560×1600
      */
     static int[] fit(int w, int h, boolean big) {
         float scale = Math.min(1f, Math.min((big ? 2560f : 1920f) / Math.max(w, h), (big ? 1600f : 1088f) / Math.min(w, h)));
         int sw = Math.round(w * scale) & ~1, sh = Math.round(h * scale) & ~1;
         return new int[]{Math.max(320, sw), Math.max(240, sh)};
+    }
+
+    /**
+     * The desktop for a page of w×h device pixels: the page's own shape, pixel for pixel up to 2560 on the longer side.
+     * The page scales what is beyond that, and a window too small to work in, under 720 on the shorter side.
+     */
+    static int[] fitPage(int w, int h) {
+        w = Math.max(1, w);
+        h = Math.max(1, h);
+        float scale = Math.min(2560f / Math.max(w, h), Math.max(1f, 720f / Math.min(w, h)));
+        return new int[]{Math.max(320, Math.round(w * scale) & ~1), Math.max(240, Math.round(h * scale) & ~1)};
     }
 }

@@ -27,6 +27,8 @@ final class WebSocket {
     private volatile int maxMessage = MAX_MESSAGE;
     private volatile java.net.Socket deadlineSocket;
     private volatile long deadline;
+    /** Takes the text messages that come while input() is read, on the reading thread. */
+    volatile java.util.function.Consumer<String> onText;
 
     /** A message as received: its opcode (TEXT or BINARY) and payload. */
     static final class Message {
@@ -178,7 +180,7 @@ final class WebSocket {
         };
     }
 
-    /** The payloads of binary messages as one stream; text messages are skipped. */
+    /** The payloads of binary messages as one stream; text messages go to onText. */
     InputStream input() {
         return new InputStream() {
             private byte[] current = new byte[0];
@@ -191,7 +193,13 @@ final class WebSocket {
                     } catch (java.io.EOFException e) {
                         return false;
                     }
-                    if (m.type != BINARY) continue;
+                    if (m.type != BINARY) {
+                        // A page opened with ?debug: what it measures, once a second
+                        if (m.data.length < 1000 && m.text().startsWith("{\"debug\""))
+                            android.util.Log.i("XdesxWeb", m.text().replaceAll("[^ -~]", "?"));
+                        else if (onText != null) onText.accept(m.text());
+                        continue;
+                    }
                     current = m.data;
                     pos = 0;
                 }

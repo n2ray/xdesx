@@ -20,6 +20,8 @@
 <div id="stage">
   <video id="video" muted playsinline disablepictureinpicture disableremoteplayback></video>
   <canvas id="canvas"></canvas>
+  <!-- The same picture over WebRTC, above the other two once it runs -->
+  <video id="rtc" muted autoplay playsinline disablepictureinpicture disableremoteplayback></video>
   <!-- Playing with (silent) sound keeps the screen on where plain HTTP has no wake lock -->
   <video id="awake" playsinline disablepictureinpicture disableremoteplayback></video>
 </div>

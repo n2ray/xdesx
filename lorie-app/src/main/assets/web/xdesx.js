@@ -1,7 +1,7 @@
 // xdesx web display. The phone serves this page; the WebSocket at /ws says hello (JSON), then carries the
 // wireless display protocol of receiver/PROTOCOL.md, one protocol message per WebSocket message, plus input messages back.
 // Video: WebCodecs where the browser has it (WebKit also on plain HTTP, others only on localhost and https), otherwise
-// MSE with fragmented MP4 made here.
+// MSE with fragmented MP4 made here. Once WebRTC connects, the phone sends the video over it (UDP) instead.
 'use strict';
 (() => {
 
@@ -84,13 +84,9 @@ function browserName() {
 }
 const apple = /Mac|iPad|iPhone/.test(navigator.platform || navigator.userAgent);
 
-function screenSize() {
-  let w = screen.width, h = screen.height;
-  // iOS reports the portrait size whatever the orientation
-  if ((innerWidth > innerHeight) !== (w > h)) [w, h] = [h, w];
-  const dpr = Math.min(devicePixelRatio || 1, 3);
-  return [Math.round(w * dpr), Math.round(h * dpr)];
-}
+const pixelRatio = () => Math.min(devicePixelRatio || 1, 3);
+// The page's area in device pixels. The phone makes the desktop in this shape, so the picture fills the page
+function pageSize() { return [Math.round(innerWidth * pixelRatio()), Math.round(innerHeight * pixelRatio())]; }
 
 function show(text, opts = {}) {
   panel.classList.remove('hidden');
@@ -123,13 +119,14 @@ function connect() {
   ws.binaryType = 'arraybuffer';
   let lastStatus = null;
   ws.onopen = () => {
-    const [w, h] = screenSize();
-    ws.send(JSON.stringify({ hello: 1, id: browserId(), name: browserName(), w, h, dpr: Math.min(devicePixelRatio || 1, 3) }));
+    const [w, h] = pageSize();
+    ws.send(JSON.stringify({ hello: 1, id: browserId(), name: browserName(), w, h, dpr: pixelRatio(), hevc: webCodecsHevc && (!rtcUsable || rtcHevc), rtc: rtcUsable }));
   };
   ws.onmessage = e => {
     if (typeof e.data === 'string') {
       let m;
       try { m = JSON.parse(e.data); } catch (x) { return; }
+      if (m.rtc) { openRtc(m.rtc); return; }
       lastStatus = m.status;
       onStatus(m);
     } else if (live) {
@@ -192,7 +189,7 @@ const stats = { path: '', framesIn: 0, keys: 0, configs: 0, decoded: 0, errors: 
 // offset from this one comes from TIME messages, keeping the sample with the shortest round trip, as NTP does.
 // rttMs: to the phone and back. arriveMs: capture to here (encoding, sending, network). decodeMs: here to handed to the
 // display. totalMs: capture to handed to the display. The monitor's own delay comes on top and cannot be seen from here.
-const lat = { times: [], arrivals: new Map(), arrive: [], decode: [], total: [], input: [], inputAt: 0, lastInput: 0 };
+const lat = { times: [], arrivals: new Map(), arrive: [], decode: [], total: [], input: [], inputAt: 0, lastInput: 0, bytes: 0, shown: 0, shownAt: 0, gap: 0 };
 function askTime() {
   const b = new DataView(new ArrayBuffer(8));
   b.setFloat64(0, performance.now());
@@ -222,6 +219,9 @@ function noteInput() {
   lat.lastInput = now;
 }
 function noteShown(pts, at) {
+  lat.shown++;
+  if (lat.shownAt) lat.gap = Math.max(lat.gap, at - lat.shownAt);
+  lat.shownAt = at;
   if (lat.inputAt && at >= lat.inputAt) {
     // A frame captured before the move reached the phone cannot be the answer to it
     const t = bestTime();
@@ -234,6 +234,10 @@ function noteShown(pts, at) {
   lat.decode.push(at - came);
   const age = ageOf(pts, at);
   if (age !== null) lat.total.push(age);
+}
+function noteRtcShown(clock, m) {
+  const at = m.expectedDisplayTime || performance.now();
+  for (const pts of lat.arrivals.keys()) if (rtpClock(pts) === clock) { noteShown(pts, at); return; }
 }
 function median(a) {
   if (!a.length) return null;
@@ -263,8 +267,12 @@ function copyText(text, button) {
 }
 function debugTick() {
   if (player && player.extra) Object.assign(stats, player.extra());
+  Object.assign(stats, { path: rtc && rtc.shown !== null ? 'webrtc' : player ? player.name : '' }, rtc ? rtc.info : null);
   const best = bestTime();
   Object.assign(stats, { rttMs: best ? Math.round(best.rtt) : null, arriveMs: median(lat.arrive), decodeMs: median(lat.decode), totalMs: median(lat.total), inputMs: recentMedian(lat.input) });
+  // gapMs: the longest time without a new picture. While something moves it should stay near 17
+  Object.assign(stats, { shown: lat.shown, gapMs: Math.round(lat.gap), mbps: Math.round(lat.bytes * 8 / 1e5) / 10, size: streamW + 'x' + streamH });
+  lat.shown = lat.gap = lat.bytes = 0;
   askTime();
   const s = JSON.stringify(stats);
   if (!debugEl) {
@@ -309,6 +317,7 @@ function stopSession() {
   clearInterval(debugTimer);
   releaseAll();
   if (document.pointerLockElement) document.exitPointerLock();
+  closeRtc();
   if (player) player.reset();
   if (sound) sound.reset();
   awake.pause();
@@ -321,17 +330,20 @@ function onMessage(v) {
     case VIDEO_FORMAT: {
       const w = v.getUint16(9), h = v.getUint16(11);
       streamW = w; streamH = h;
-      player.format(w, h);
+      player.format(w, h, v.getUint32(5) === H265);
       break;
     }
     case VIDEO_FRAME: {
       const pts = Number(v.getBigUint64 ? v.getBigUint64(5) : v.getUint32(5) * 4294967296 + v.getUint32(9));
       const flags = v.getUint8(13);
       stats.framesIn++;
+      lat.bytes += len;
       if (!gotPicture) { gotPicture = true; noPicture = 0; }
       if (flags & 1) stats.configs++;
       if (flags & 2) stats.keys++;
       if (DEBUG && !(flags & 1)) noteArrival(pts);
+      // Only says that this frame went over WebRTC
+      if (flags & 4) { player.waitKey = true; if (rtc) { rtc.sent = rtpClock(pts); rtc.frames++; } break; }
       try {
         player.frame(flags, pts, new Uint8Array(v.buffer, v.byteOffset + 14, len - 9));
       } catch (e) { noteError(e); }
@@ -393,6 +405,14 @@ function nalUnits(b) {
   else if (b.length) out.push(b);
   return out.map(n => { let e = n.length; while (e > 0 && n[e - 1] === 0) e--; return n.subarray(0, e); }).filter(n => n.length);
 }
+const H265 = 0x68323635;
+// Profile and level from the HEVC SPS, past its two header bytes and the one before them. Without the emulation prevention
+function codecOfHevc(sps) {
+  const b = [];
+  for (let i = 0; i < sps.length && b.length < 15; i++) if (!(sps[i] === 3 && i > 1 && !sps[i - 1] && !sps[i - 2])) b.push(sps[i]);
+  const profile = b[3] & 31;
+  return `hvc1.${profile}.${profile === 2 ? 4 : 6}.${b[3] & 32 ? 'H' : 'L'}${b[14]}.B0`;
+}
 const hex2 = x => x.toString(16).padStart(2, '0');
 function codecOf(sps) { return 'avc1.' + hex2(sps[1]) + hex2(sps[2]) + hex2(sps[3]); }
 
@@ -405,16 +425,18 @@ class CodecsPlayer {
     this.name = 'webcodecs'; this.decoded = 0; this.failures = 0;
   }
   extra() { return { decoded: this.decoded, codec: this.codec, queue: this.decoder ? this.decoder.decodeQueueSize : -1, state: this.decoder ? this.decoder.state : 'none' }; }
-  format(w, h) { canvas.width = w; canvas.height = h; this.reset(); }
+  format(w, h, hevc) { canvas.width = w; canvas.height = h; this.hevc = hevc; this.reset(); }
   reset() {
     if (this.decoder && this.decoder.state !== 'closed') { try { this.decoder.close(); } catch (e) { /* closed */ } }
     this.decoder = null; this.waitKey = true;
   }
   frame(flags, pts, data) {
+    // It failed here: the phone changes to H.264 in a moment
+    if (this.hevc && !webCodecsHevc) return;
     if (flags & 1) {
       this.config = data.slice();
-      const sps = nalUnits(this.config).find(n => (n[0] & 31) === 7);
-      if (sps) this.codec = codecOf(sps);
+      const sps = nalUnits(this.config).find(n => this.hevc ? (n[0] >> 1 & 63) === 33 : (n[0] & 31) === 7);
+      if (sps) this.codec = this.hevc ? codecOfHevc(sps) : codecOf(sps);
       return;
     }
     const key = (flags & 2) !== 0;
@@ -633,15 +655,97 @@ class MsePlayer {
   rect() { return video.getBoundingClientRect(); }
 }
 
+// ---------------------------------------------------------------- video: WebRTC
+// The phone offers, the stream goes on over the WebSocket until UDP is through, and goes back to it when UDP fails. Lost
+// packets are asked for again and the decoder is the browser's own, on plain HTTP too.
+const rtcVideo = $('rtc');
+let rtc = null, rtcUsable = false, rtcHevc = false, rtcProfile = '';
+try {
+  const codecs = RTCRtpReceiver.getCapabilities('video').codecs;
+  // WebRTC compares profiles by name, decoders take any H.264: the phone's High under the highest name there is here
+  rtcProfile = codecs.map(c => /packetization-mode=1/.test(c.sdpFmtpLine) && (/profile-level-id=(\w{6})/.exec(c.sdpFmtpLine) || [])[1] || '').sort().pop();
+  rtcUsable = 'requestVideoFrameCallback' in rtcVideo && !!rtcProfile && !/[?&]tcp\b/.test(location.search);
+  rtcHevc = rtcUsable && codecs.some(c => /h265/i.test(c.mimeType));
+} catch (e) { /* no WebRTC */ }
+// A frame's time as RTP counts it, to find its timestamp again when it is shown
+const rtpClock = pts => Math.floor(pts * 9 / 100) % 4294967296;
+
+async function openRtc(sdp) {
+  closeRtc();
+  // sent, shown: RTP clock of the newest frame the phone sent and of the newest one shown
+  const r = rtc = { pc: new RTCPeerConnection(), sent: 0, shown: null, frames: 0, info: {}, last: null, still: 0, timer: 0 };
+  r.pc.ontrack = e => {
+    if ('jitterBufferTarget' in e.receiver) e.receiver.jitterBufferTarget = 0;
+    rtcVideo.srcObject = new MediaStream([e.track]);
+    rtcVideo.play().catch(() => { /* starts on the first tap */ });
+    const shown = (now, m) => {
+      if (rtc !== r) return;
+      if (r.shown === null) rtcVideo.classList.add('on');
+      r.shown = m.rtpTimestamp === undefined ? r.sent : m.rtpTimestamp;
+      if (DEBUG) noteRtcShown(r.shown, m);
+      rtcVideo.requestVideoFrameCallback(shown);
+    };
+    rtcVideo.requestVideoFrameCallback(shown);
+  };
+  try {
+    await r.pc.setRemoteDescription({ type: 'offer', sdp: sdp.replace(/profile-level-id=\w+/, 'profile-level-id=' + rtcProfile) });
+    await r.pc.setLocalDescription(await r.pc.createAnswer());
+    if (/m=video 0 /.test(r.pc.localDescription.sdp)) throw new Error('rtc: codec refused');
+    if (rtc !== r) return;
+    ws.send(JSON.stringify({ rtc: r.pc.localDescription.sdp }));
+    r.timer = setInterval(() => checkRtc(r), 1000);
+  } catch (e) { noteError(e); if (rtc === r) stopRtc(); }
+}
+
+// Once a second: tells the phone when the network cannot take this much, and to go back to TCP when nothing comes through
+async function checkRtc(r) {
+  let now = null;
+  (await r.pc.getStats()).forEach(x => { if (x.type === 'inbound-rtp' && x.kind === 'video') now = x; });
+  if (rtc !== r || !now) return;
+  const last = r.last || { packetsLost: 0, packetsReceived: 0, framesDecoded: 0, jitterBufferDelay: 0, jitterBufferEmittedCount: 0 };
+  const of = k => (now[k] || 0) - (last[k] || 0);
+  const frames = r.frames, lost = of('packetsLost'), got = of('packetsReceived'), decoded = of('framesDecoded');
+  // The newest frame out of the decoder, not the newest on the screen: a covered window shows one or two a second
+  const out = (r.pc.getReceivers()[0].getSynchronizationSources() || [])[0];
+  const lag = out && out.rtpTimestamp !== undefined && !document.hidden ? ((r.sent - out.rtpTimestamp) | 0) / 90 : 0;
+  r.last = now; r.frames = 0;
+  if (r.shown === null && decoded) { r.shown = r.sent; rtcVideo.classList.add('on'); }
+  if (DEBUG) {
+    lat.bytes += of('bytesReceived');
+    const buffered = of('jitterBufferEmittedCount');
+    r.info = { lost: now.packetsLost, nack: now.nackCount, pli: now.pliCount, dropped: now.framesDropped, decoded: now.framesDecoded,
+      bufferMs: buffered ? Math.round(of('jitterBufferDelay') / buffered * 1000) : null, lagMs: Math.round(lag), codec: rtcHevc && player && player.hevc ? 'h265' : 'h264' };
+  }
+  r.still = frames > 0 && !decoded ? r.still + 1 : 0;
+  // A hidden page may not decode
+  if (r.still >= 3 && !document.hidden) { noteError('rtc: no picture'); stopRtc(); return; }
+  if (lost > 5 && lost > (lost + got) * 0.05 || frames > 1 && lag > 250) tellRtc('slow');
+}
+function tellRtc(what) { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ rtc: what })); }
+// Back to the WebSocket; the next connection tries again
+function stopRtc() { closeRtc(); tellRtc('stop'); }
+function closeRtc() {
+  if (!rtc) return;
+  clearInterval(rtc.timer);
+  rtc.pc.close();
+  rtc = null;
+  rtcVideo.srcObject = null;
+  rtcVideo.classList.remove('on');
+}
+
 // WebCodecs only where it really decodes H.264: Chromium builds without proprietary codecs have the API, refuse
 // H.264 there, and still play it through MSE. Decided once at start, before connecting.
 let webCodecsH264 = false;
+let webCodecsHevc = false;
 const detected = (async () => {
   if (!('VideoDecoder' in window) || !('EncodedVideoChunk' in window)) return;
   try {
     const r = await Promise.all(['avc1.42e01f', 'avc1.640028'].map(codec => VideoDecoder.isConfigSupported({ codec, optimizeForLatency: true })));
     webCodecsH264 = r.every(x => x.supported);
   } catch (e) { webCodecsH264 = false; }
+  if (webCodecsH264) try {
+    webCodecsHevc = (await VideoDecoder.isConfigSupported({ codec: 'hvc1.1.6.L156.B0', codedWidth: 2560, codedHeight: 2560, hardwareAcceleration: 'prefer-hardware', optimizeForLatency: true })).supported === true;
+  } catch (e) { /* H.264 then */ }
 })();
 
 function mseClass() {
@@ -655,6 +759,12 @@ function makePlayer() {
 }
 // WebCodecs refused this stream after all: continue with MSE, from the codec config and the next key frame
 function fallBackToMse(config) {
+  if (player && player.hevc) {
+    // Says so in the next hello and gets H.264
+    webCodecsHevc = false;
+    if (ws) ws.close();
+    return true;
+  }
   const MS = mseClass();
   if (!MS || !player || player.name !== 'webcodecs') return false;
   canvas.classList.remove('on');
@@ -1156,7 +1266,12 @@ titleEl.textContent = T.title;
 footEl.textContent = T.foot;
 const standalone = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone;
 noteEl.textContent = standalone ? '' : T.noteHttp;
-window.addEventListener('resize', () => { if (live) send(SIZE, new Uint8Array([...u16(screenSize()[0]), ...u16(screenSize()[1]), 0, 0])); });
+// Once the window has its new shape, not on the way there: each size is a new desktop size and a new encoder
+let resizeTimer = 0;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { if (live) send(SIZE, new Uint8Array([...pageSize(), Math.round(160 * pixelRatio())].flatMap(u16))); }, 300);
+});
 requestWakeLock();
 detected.then(connect, connect);
 })();

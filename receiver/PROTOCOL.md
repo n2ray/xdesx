@@ -144,9 +144,9 @@ If a browser's connection is lost without a BYE, the phone keeps the session and
 
 First, as JSON text messages:
 
-1. Browser → phone: `{"hello":1, "id":"<32 hex, made once per browser>", "name":"iPad Safari", "w":<px>, "h":<px>, "dpr":2}`. `w` and `h` are the browser screen's size in device pixels, in its current orientation.
+1. Browser → phone: `{"hello":1, "id":"<32 hex, made once per browser>", "name":"iPad Safari", "w":<px>, "h":<px>, "dpr":2, "hevc":true, "rtc":true}`. `w` and `h` are the page's area in device pixels, and the desktop takes its shape; SIZE (7) follows when it changes, with 160 times `dpr` as the density. `hevc`: the page can decode `h265` with WebCodecs, and over WebRTC if it has that; `rtc`: it takes [the video over WebRTC](#web-display-video-over-webrtc). VIDEO_FORMAT says which codec it gets. A page that fails at it connects again without.
 2. Phone → browser, `{"status": ...}`:
-   - `ok`, with `phone` (its name), `version` (XDesk's; a page that was loaded from another version reloads), `w`, `h` (the size it streams: at most 2560 on the long side and 1600 on the short one, aspect kept, even) and `view` (true: the phone ignores the input messages below, and the page sends none). The binary protocol starts.
+   - `ok`, with `phone` (its name), `version` (XDesk's; a page that was loaded from another version reloads), `w`, `h` (the size it streams: the page's, at most 2560 on the longer side and at least 720 on the shorter one, aspect kept, even) and `view` (true: the phone ignores the input messages below, and the page sends none). The binary protocol starts.
    - `ended`, with `reason`: the phone could not start, or it stopped in a way trying again would not help (no injector, no display). The browser shows the reason and does not reconnect by itself. Also sent after a stream, before the phone closes.
    - `busy` (the phone streams elsewhere now), `closed` (XDesk is not open on the phone), `version`: the phone closes the WebSocket.
 
@@ -171,6 +171,21 @@ display sends:
 | 9 | TIME | With `?debug`, and from a computer.  8 bytes of the browser's own; the phone answers with TIME: those 8 bytes, then u64 its clock in microseconds, the clock of the frames' timestamps |
 
 Input goes where the phone's touchpad and keyboard go: the Termux desktop or the Android app on the display.
+
+### Web display: video over WebRTC
+
+TCP holds everything back while it repeats a lost packet. For a page that said `rtc`, the phone therefore moves the video, and only that, to
+WebRTC (UDP, SRTP) soon after the stream started over the WebSocket. Signalling is JSON text on the same WebSocket:
+
+1. Phone → browser: `{"rtc":"<SDP offer>"}`, one H.264 or H.265 track with the phone's only candidate, on the address the browser came to.
+2. Browser → phone: `{"rtc":"<SDP answer>"}`. The profile it names is the browser's own: WebRTC compares names, decoders take any.
+3. Once connected the phone goes on with a key frame, which has the codec config in front. Each frame's RTP timestamp is its timestamp × 9 / 100.
+   For every frame sent this way the WebSocket carries a VIDEO_FRAME with flag bit 2 and no data, so the page knows what should arrive.
+4. Browser → phone, at most once a second: `{"rtc":"slow"}` when over 5 % of the packets are lost or the picture is more than 250 ms behind: the bit rate goes down.
+   `{"rtc":"stop"}` when frames were sent for 3 seconds and none could be decoded, or the browser refused the offer.
+
+After `stop`, or when the connection fails, the video continues over the WebSocket from a key frame. There is one try per WebSocket connection.
+Lost packets are repeated on request (NACK), a key frame is made on request (PLI). `/?tcp` keeps a page off WebRTC, for comparison.
 
 ## XDesk for a computer
 

@@ -27,9 +27,10 @@
     <string name="xu_key_gesture">Tap to add or remove. Hold and drag to reorder or move between grids.</string>
     <string name="xu_project_receiver">Cast to receiver</string>
     <string name="xu_web_display">Show in a browser</string>
+    <string name="xu_web_allow">Allow a browser to connect</string>
     <string name="xu_web_hotspot">Hotspot</string>
     <string name="xu_web_no_network">This phone is not on a network a browser can reach.</string>
-    <string name="xu_web_note">Open this address in a browser on the same network or your Tailscale. Anyone who can reach it sees the desktop, so turn this off when you are done.</string>
+    <string name="xu_web_note">Open one of the addresses in a browser on the same network or your Tailscale. Anyone who can reach it sees the desktop, so turn this off when you are done.</string>
     <string name="xu_invalid_receiver">Enter a host name or IP address, optionally followed by a port.</string>
     <string name="xu_switch_landscape">Landscape</string>
     <string name="xu_switch_portrait">Portrait</string>

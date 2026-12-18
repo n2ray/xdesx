@@ -53,7 +53,7 @@ final class XdesxPhoneControls {
         void typingChanged();
     }
 
-    private enum Page { MORE, TIMEOUT, KEYS, AUDIO, HELP, RECOVERY, END }
+    private enum Page { MORE, TIMEOUT, KEYS, WEB, AUDIO, HELP, RECOVERY, END }
     private static final int WRAP = -2, MATCH = -1;
     private static final int[] MINUTES = {1, 5, 10, 15, 0};
     private final Activity host;
@@ -309,7 +309,7 @@ final class XdesxPhoneControls {
     }
 
     private boolean hasParentPage() {
-        return page == Page.TIMEOUT || page == Page.KEYS || page == Page.AUDIO || page == Page.HELP || page == Page.RECOVERY;
+        return page == Page.TIMEOUT || page == Page.KEYS || page == Page.WEB || page == Page.AUDIO || page == Page.HELP || page == Page.RECOVERY;
     }
 
     private void sizeWindow() {
@@ -335,7 +335,7 @@ final class XdesxPhoneControls {
         header.setGravity(Gravity.CENTER_VERTICAL);
         body.addView(header, MATCH, WRAP);
         int title = page == Page.RECOVERY ? R.string.xu_desktop_recovery : page == Page.END ? R.string.xu_end_the_desktop_session :
-                page == Page.HELP ? R.string.xu_toolbar_help : page == Page.AUDIO ? R.string.xu_audio_output : page == Page.KEYS ? R.string.xu_customize_keys : page == Page.TIMEOUT ? R.string.xu_pad_dim : R.string.xu_desktop_controls;
+                page == Page.HELP ? R.string.xu_toolbar_help : page == Page.AUDIO ? R.string.xu_audio_output : page == Page.WEB ? R.string.xu_web_display : page == Page.KEYS ? R.string.xu_customize_keys : page == Page.TIMEOUT ? R.string.xu_pad_dim : R.string.xu_desktop_controls;
         TextView heading = label(text(title), 24, ink(), false);
         heading.setAccessibilityHeading(true);
         header.addView(heading, new LinearLayout.LayoutParams(0, WRAP, 1));
@@ -375,6 +375,15 @@ final class XdesxPhoneControls {
                 row(body,output.deviceName,selected != null && output.key.equals(selected.key) ? R.drawable.xu_pad_check : 0,
                         null,false,() -> route.select(output.key));
             if (route.isMissing()) body.addView(label(text(R.string.xd_output_missing),14,muted(),false));
+        } else if (page == Page.WEB) {
+            switchRow(body,R.string.xu_web_allow,R.drawable.xd_ic_display,actions.webDisplay(),on -> {
+                if (actions.setWebDisplay(on)) renderSheet();
+                else sheet.dismiss();
+            });
+            TextView note=label(text(R.string.xu_web_note),14,muted(),false);
+            note.setPaddingRelative(dp(14),dp(10),dp(14),dp(4));
+            body.addView(note);
+            if (actions.webDisplay()) addWebAddresses(body);
         } else if (page == Page.TIMEOUT) {
             for (int n : MINUTES) {
                 row(body, interval(n), n == minutes ? R.drawable.xu_pad_check : 0, null, false, () -> {
@@ -410,11 +419,8 @@ final class XdesxPhoneControls {
             switchRow(body,R.string.xu_leave_fullscreen_on_screen_change,R.drawable.xd_ic_fullscreen,
                     actions.leaveFullscreenOnChange(),actions::setLeaveFullscreenOnChange);
             row(body,text(R.string.xu_project_receiver),R.drawable.xd_ic_display,null,false,() -> run(actions::cast));
-            switchRow(body,R.string.xu_web_display,R.drawable.xd_ic_display,actions.webDisplay(),on -> {
-                if (actions.setWebDisplay(on)) renderSheet();
-                else sheet.dismiss();
-            });
-            if (actions.webDisplay()) addWebAddresses(body);
+            row(body,text(R.string.xu_web_display),R.drawable.xd_ic_display,
+                    actions.webDisplay() ? text(R.string.xd_permit_done) : null,false,() -> show(Page.WEB));
             row(body,text(R.string.xu_audio_output),R.drawable.xd_ic_sound,AudioRoute.get(host).shortLabel(),false,() -> {
                 if (AudioRoute.get(host).isCar()) android.widget.Toast.makeText(host,text(R.string.xd_output_car),
                         android.widget.Toast.LENGTH_LONG).show();
@@ -434,20 +440,25 @@ final class XdesxPhoneControls {
     }
 
     private void addWebAddresses(LinearLayout body) {
-        StringBuilder urls=new StringBuilder();
-        for (WebAddress a : WebServer.addresses()) {
-            String kind=a.kind==WebAddress.WIFI ? "Wi-Fi  " : a.kind==WebAddress.HOTSPOT ? text(R.string.xu_web_hotspot)+"  " :
-                    a.kind==WebAddress.USB ? "USB  " : a.kind==WebAddress.ETHERNET ? "Ethernet  " :
-                    a.kind==WebAddress.TAILSCALE ? "Tailscale  " : "";
-            urls.append(urls.length()==0 ? "" : "\n").append(kind).append(a.url());
-        }
-        TextView list=label(urls.length()==0 ? text(R.string.xu_web_no_network) : urls.toString(),16,ink(),false);
-        list.setTextIsSelectable(true);
-        list.setPaddingRelative(dp(50),dp(6),dp(14),0);
-        body.addView(list);
-        TextView note=label(text(R.string.xu_web_note),13,muted(),false);
-        note.setPaddingRelative(dp(50),dp(2),dp(14),dp(8));
-        body.addView(note);
+        java.util.List<WebAddress> addresses=WebServer.addresses();
+        if (addresses.isEmpty()) addWebAddress(body,null,text(R.string.xu_web_no_network));
+        for (WebAddress a : addresses)
+            addWebAddress(body,a.kind==WebAddress.WIFI ? "Wi-Fi" : a.kind==WebAddress.HOTSPOT ? text(R.string.xu_web_hotspot) :
+                    a.kind==WebAddress.USB ? "USB" : a.kind==WebAddress.ETHERNET ? "Ethernet" :
+                    a.kind==WebAddress.TAILSCALE ? "Tailscale" : null,a.url());
+    }
+    private void addWebAddress(LinearLayout body, String kind, String url) {
+        LinearLayout item=new LinearLayout(host);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setPadding(dp(14),dp(8),dp(14),dp(8));
+        item.setBackground(shape(card(),16));
+        if (kind!=null) item.addView(label(kind,13,muted(),false));
+        TextView address=label(url,17,ink(),false);
+        address.setTextIsSelectable(true);
+        item.addView(address);
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(MATCH,WRAP);
+        params.topMargin=dp(4);
+        body.addView(item,params);
     }
 
     /** The key bar's profiles: the tab that is lit is the one on the key bar and the one edited below. */

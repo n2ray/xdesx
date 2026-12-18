@@ -2,6 +2,7 @@ package com.termux.x11;
 
 import io.github.n2ray.xdesx.video.VideoWire;
 import io.github.n2ray.xdesx.video.AudioLane;
+import io.github.n2ray.xdesx.webrtc.WebRtcVideo;
 import io.github.rasulnurmamedow.moonlighthost.Moonlight;
 import android.content.ComponentName;
 import android.content.Context;
@@ -117,6 +118,8 @@ final class WirelessDisplay {
     private static final int MAX_INJECTOR_RETRIES = 3;
     /** Pixels per second at 1920x1080 and 60 fps; text on a desktop needs a fair rate. */
     private static final int BITRATE_1080P = 12_000_000, MIN_BITRATE = 4_000_000, WIRED_FPS = 120;
+    /** A browser shows the picture pixel for pixel, so text needs more. The network decides what is left of it (adjustBitrate). */
+    private static final int BITRATE_1080P_WEB = 20_000_000;
     private static final int CALM_SECONDS_TO_RISE = 4;
     /** Over a network the bit rate follows how much of each second went into waiting for the socket. */
     private volatile int fullBitrate, currentBitrate, calmSeconds;
@@ -209,6 +212,14 @@ final class WirelessDisplay {
     private volatile VideoWire videoWire;
     private volatile int desktopCodec = CODEC_H264;
     private volatile boolean avcOnly, restartEncoder;
+    /** The browser decodes HEVC with WebCodecs. */
+    private volatile boolean webHevc;
+    /**
+     * The same video over UDP to a browser that takes WebRTC. The stream starts over the WebSocket and moves with a key
+     * frame once the connection stands, and back when it fails. One try per connection. Under writeLock.
+     */
+    private WebRtcVideo rtc;
+    private boolean rtcWanted, rtcOpen, rtcLive, rtcHevc;
     private volatile int videoEpoch, receiverOptions;
     private int slowWindows;
     // Owned by writeLock. Count completed writes, including the TCP handoff.
@@ -508,7 +519,7 @@ final class WirelessDisplay {
         }
         closeQuietly(s);
         closeQuietly(socket);   // a browser that returned is on another one
-        synchronized (writeLock) { resetUdp(); }
+        synchronized (writeLock) { resetUdp(); closeRtc(); }
         socket = null;
         webSocket = null;
         webLost = false;
@@ -541,10 +552,22 @@ final class WirelessDisplay {
      * Any thread.
      */
     boolean startWeb(final Socket s, final WebSocket ws, String id, String name, final int width, final int height, final int density,
-                     String okJson) {
+                     boolean hevc, boolean webRtc, String okJson) {
+        ws.onText = text -> webText(ws, text);
         synchronized (writeLock) {
-            if (canResume(id, width, height)) return resumeWeb(s, ws, okJson);
+            if (canResume(id, width, height)) {
+                if (!resumeWeb(s, ws, okJson)) return false;
+                rtcWanted = webRtc;
+                // It came back because it could not decode HEVC after all
+                if (!hevc && desktopCodec == CODEC_H265) {
+                    avcOnly = true;
+                    resizeTo = new int[]{streamWidth, streamHeight};
+                }
+                return true;
+            }
         }
+        webHevc = hevc;
+        synchronized (writeLock) { rtcWanted = webRtc; }
         // Android 12+ refuses a foreground service from the background (ForegroundServiceStartNotAllowedException).
         // WebServer keeps the service in the foreground while the web display is on, so this is only an update; if it
         // fails anyway, nothing has been set yet and the browser is told.
@@ -1090,6 +1113,7 @@ final class WirelessDisplay {
         if (!running || (!web && receiverId == null)) return false;
         if (!webLost) {
             resetUdp();
+            closeRtc();
             if (macPass != null) { macPass.dead = true; macPass.closeLane(); macPass = null; }
             firstOutputDeadline = 0;
             webLost = true;
@@ -1141,6 +1165,7 @@ final class WirelessDisplay {
     /** Under writeLock, on a new connection: the stream starts over from a key frame. */
     private void restartStream() throws IOException {
         resetUdp();
+        closeRtc();
         sentInputMode = -1;
         // The X cursor is back in the picture until this connection places its pointer
         placedAbsolutely(false);
@@ -1648,10 +1673,11 @@ final class WirelessDisplay {
                         receiverAddresses = new String(b, StandardCharsets.UTF_8).split(",");
                     } else if (type == SIZE && size >= 4) {
                         int w = ByteBuffer.wrap(b).getShort() & 0xffff;
-                        int[] wanted = WebAddress.fit(w, ByteBuffer.wrap(b, 2, 2).getShort() & 0xffff, web || wired());
-                        // xdesx Receiver adds its density (a turned tablet, a new window): the display follows it
+                        int h = ByteBuffer.wrap(b, 2, 2).getShort() & 0xffff;
+                        int[] wanted = web ? WebAddress.fitPage(w, h) : WebAddress.fit(w, h, wired());
+                        // xdesx Receiver and the page add its density (a turned tablet, a new window): the display follows it
                         boolean denser = false;
-                        if (size >= 6 && !web) {
+                        if (size >= 6) {
                             int d = densityFor(ByteBuffer.wrap(b, 4, 2).getShort() & 0xffff, w, wanted[0]);
                             denser = d != receiverDensity;
                             receiverDensity = d;
@@ -2062,7 +2088,82 @@ final class WirelessDisplay {
         boolean key = (flags & 2) != 0;
         if (key && advancedVideo() && desktopCodec == CODEC_H265 && firstOutputDeadline == 0)
             firstOutputDeadline = SystemClock.uptimeMillis() + 3500;
+        if (web && rtcFrame(head, data, pts, key)) return;
         sendPicture(head, data, pts, flags);
+    }
+
+    /** Under writeLock. False while the frame has to go over the WebSocket. */
+    private boolean rtcFrame(byte[] head, ByteBuffer data, long pts, boolean key) throws IOException {
+        boolean hevc = desktopCodec == CODEC_H265;
+        if (rtc != null && rtcHevc != hevc) {
+            closeRtc();
+            rtcWanted = true;
+        }
+        if (rtcWanted) {
+            rtcWanted = false;
+            rtcHevc = hevc;
+            rtc = WebRtcVideo.open(socket.getLocalAddress().getHostAddress(), hevc);
+            String offer = rtc == null ? null : rtc.offer();
+            if (offer != null) webSocket.sendText("{\"rtc\":" + org.json.JSONObject.quote(offer) + "}");
+            else closeRtc();
+        }
+        pollRtc();
+        if (rtc == null || !rtcLive && !(key && rtcOpen)) return false;
+        if (!rtcLive) Log.i(TAG, "web video over WebRTC");
+        rtcLive = true;
+        if (!rtc.send(key ? lastConfig : null, data, pts)) {
+            rtcFailed("send");
+            return false;
+        }
+        // The page learns over the WebSocket what to expect: it notices when nothing of it arrives
+        head[8] |= 4;
+        writeMessage(VIDEO_FRAME, head, ByteBuffer.allocate(0), 0);
+        return true;
+    }
+
+    /** Under writeLock, also between frames: a browser that lost one may ask while nothing moves on the desktop. */
+    private void pollRtc() {
+        if (rtc == null) return;
+        int state = rtc.state();
+        if ((state & WebRtcVideo.CLOSED) != 0) {
+            rtcFailed("connection");
+            return;
+        }
+        boolean open = (state & WebRtcVideo.OPEN) != 0;
+        // The move to WebRTC starts with a key frame
+        if ((state & WebRtcVideo.KEY) != 0 || open && !rtcOpen) keyFrameWanted = true;
+        rtcOpen = open;
+    }
+
+    private void rtcFailed(String why) {
+        Log.i(TAG, "WebRTC ended: " + why + (rtcLive ? ", back to TCP" : ""));
+        if (rtcLive) {
+            tcpNeedsKey = true;
+            keyFrameWanted = true;
+        }
+        closeRtc();
+    }
+
+    private void closeRtc() {
+        if (rtc != null) rtc.close();
+        rtc = null;
+        rtcLive = rtcOpen = false;
+    }
+
+    /** A text message of the page during the stream: its answer to the offer, or how WebRTC does there. */
+    private void webText(WebSocket from, String text) {
+        String said;
+        try {
+            said = new org.json.JSONObject(text).optString("rtc");
+        } catch (org.json.JSONException e) {
+            return;
+        }
+        synchronized (writeLock) {
+            if (webSocket != from || rtc == null) return;
+            if (said.equals("slow")) receiverBehind = true;
+            else if (said.equals("stop")) rtcFailed("the browser");
+            else if (said.startsWith("v=0") && !rtc.answer(said)) rtcFailed("answer");
+        }
     }
 
     private void logFrameRates(long now) {
@@ -2142,7 +2243,7 @@ final class WirelessDisplay {
             next = Math.max(MIN_BITRATE, currentBitrate * 7 / 10);
             calmSeconds = 0;
         } else if (busy < 0.15 && ++calmSeconds >= CALM_SECONDS_TO_RISE) {
-            next = Math.min(fullBitrate, currentBitrate * 115 / 100);
+            next = (int) Math.min(fullBitrate, currentBitrate * 115L / 100);
             calmSeconds = 0;
         }
         if (next == currentBitrate) return;
@@ -2189,6 +2290,7 @@ final class WirelessDisplay {
             synchronized (writeLock) {
                 long now = SystemClock.uptimeMillis();
                 checkVideoWriter();
+                pollRtc();
                 if (videoPump != null) {
                     if (videoPump.refreshDue(System.nanoTime())) {
                         receiverBehind = true;
@@ -2223,7 +2325,7 @@ final class WirelessDisplay {
                 if (videoPump != null && supportsIdleAndDirectUdp())
                     videoPump.pulse(System.nanoTime() / 1_000_000L);
             }
-            if (!rest && keyFrameWanted && SystemClock.uptimeMillis() - lastSyncRequest >= (udp == null ? 1000 : 150)) {
+            if (!rest && keyFrameWanted && SystemClock.uptimeMillis() - lastSyncRequest >= (udp == null && !rtcLive ? 1000 : 150)) {
                 keyFrameWanted = false;
                 lastSyncRequest = SystemClock.uptimeMillis();
                 Bundle b = new Bundle();
@@ -2264,7 +2366,9 @@ final class WirelessDisplay {
     /** Include surface creation and start in the fallback boundary. Some codecs reject a mode only at start. */
     private StartedEncoder encoder(int w, int h, boolean wired) throws IOException {
         int target = wired ? WIRED_FPS : (!web && Build.VERSION.SDK_INT >= 34 ? receiverFps : 60);
-        if (advancedVideo() && !displayOnly && !avcOnly && !wired && (receiverCodecs & CODECS_H265) != 0) {
+        boolean hevc = web ? webHevc
+            : advancedVideo() && !displayOnly && !wired && (receiverCodecs & CODECS_H265) != 0;
+        if (hevc && !avcOnly) {
             try {
                 return encoderAt(w, h, target, true);
             } catch (IOException | RuntimeException e) {
@@ -2286,14 +2390,16 @@ final class WirelessDisplay {
         String mime = hevc ? MediaFormat.MIMETYPE_VIDEO_HEVC : MediaFormat.MIMETYPE_VIDEO_AVC;
         MediaFormat f = MediaFormat.createVideoFormat(mime, w, h);
         f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-        long rate = (long) BITRATE_1080P * w * h / (1920L * 1080L);
+        long rate = (long) (web ? BITRATE_1080P_WEB : BITRATE_1080P) * w * h / (1920L * 1080L);
         if (!wired() && fps > 60) rate = rate * fps / 60;
         fullBitrate = (int) Math.max(MIN_BITRATE, rate);
         currentBitrate = fullBitrate;
         calmSeconds = 0;
         f.setInteger(MediaFormat.KEY_BIT_RATE, fullBitrate);
         f.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
-        f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 10);
+        // Nothing is lost over a browser's TCP, where a key frame is only a burst that holds up the next pictures. It asks
+        // for one when it needs it. Not with H.264: the page may play that with MSE, which drops old video up to a key frame
+        f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, web && hevc ? 3600 : 10);
         // The receiver would otherwise keep an old picture until something moves
         f.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000);
         f.setFloat("max-fps-to-encoder", fps);

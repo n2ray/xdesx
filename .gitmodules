@@ -67,3 +67,9 @@
 [submodule "moonlight/src/main/cpp/opus"]
 	path = moonlight/src/main/cpp/opus
 	url = https://github.com/xiph/opus.git
+[submodule "webrtc/src/main/cpp/libdatachannel"]
+	path = webrtc/src/main/cpp/libdatachannel
+	url = https://github.com/paullouisageneau/libdatachannel.git
+[submodule "webrtc/src/main/cpp/mbedtls"]
+	path = webrtc/src/main/cpp/mbedtls
+	url = https://github.com/Mbed-TLS/mbedtls.git

@@ -1,0 +1,1 @@
+-keepclasseswithmembers,includedescriptorclasses class io.github.n2ray.xdesx.webrtc.** { native <methods>; }
