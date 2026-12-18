@@ -318,12 +318,12 @@ final class DesktopInput implements InputSink {
             int sym = useAndroidLayout ? layoutSymbol(physical, scan) : 0;
             captured.put(scan, sym);
             if (sym != 0) v.sendLayoutKey(sym, true);
-            else v.sendKeyEvent(scan, 0, true);
+            else v.sendKeyboardKey(scan, true);
         } else if (value == 0) {
             Integer sym = captured.remove(scan);
             if (sym == null) return;
             if (sym != 0) v.sendLayoutKey(sym, false);
-            else v.sendKeyEvent(scan, 0, false);
+            else v.sendKeyboardKey(scan, false);
         }
     }
 
@@ -363,7 +363,7 @@ final class DesktopInput implements InputSink {
         if (capturedView != null && capturedView.connected()) {
             for (Map.Entry<Integer,Integer> press : captured.entrySet()) {
                 if (press.getValue() != 0) capturedView.sendLayoutKey(press.getValue(), false);
-                else capturedView.sendKeyEvent(press.getKey(), 0, false);
+                else capturedView.sendKeyboardKey(press.getKey(), false);
             }
         }
         captured.clear();

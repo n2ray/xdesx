@@ -24,7 +24,8 @@ The desktop packaging task compiles `main.c`, `layers.c`, `live-output.c` and `p
 1. The desktop shell acquires its session lock and starts X and D-Bus, then `xdesx-wm --layers`. The WM claims root redirection, adopts existing windows and publishes its EWMH properties before it acknowledges readiness on fd 3.
 2. A start that ends, answers wrongly or takes more than about two seconds is reaped and tried once more. After that the WM starts without `--layers`: frames and focus work, transparent popups may appear black, and the panel asks to save work and reopen the desktop. If that fails too, the desktop does not start and the app reports it.
 3. When the WM ends later, the panel notices that its check window is gone and starts it again. Applications keep running. Minimized windows stay minimized, because the WM adopts unmapped windows whose `WM_STATE` is iconic. A maximized window stays maximized, but its earlier size is lost.
-4. The third end within a minute of the one before starts it without `--layers`, the fourth stops the restarts. Each case shows a notice. A quiet minute starts the count again.
+4. A WM stuck in one event ends itself, so that the same restart covers it. `alarm` runs only while it handles something, so an idle desktop has no timer. Five seconds raise a first alarm, five more end it: a process that Android froze for a while gets the first one on waking and can go on.
+5. The third end within a minute of the one before starts it without `--layers`, the fourth stops the restarts. Each case shows a notice. A quiet minute starts the count again.
 
 If another compositor claims the selection, xdesx yields the overlay and keeps the WM and applications alive. The phone More menu → Desktop recovery switches this session to XRender without closing applications. The next start uses layers again.
 
@@ -95,13 +96,13 @@ The host suite checks all 2,764,800 source pixels. The simulated receiver tests 
 ## Developer trials
 
 Each beta accepts a one-start test configuration through the shell-only frame
-probe, under its own method name (`wm-beta29` here). Save work and exit the desktop normally before testing.
+probe, under its own method name (`wm-beta30` here). Save work and exit the desktop normally before testing.
 It applies to that start only. Check the returned
 `accepted=true` before opening the desktop. Use `cancel` to remove an unused
 request.
 
 ```sh
-adb shell content call --uri content://io.github.n2ray.xdesx.androidframe --method wm-beta29 --arg layers,damage,async,trace
+adb shell content call --uri content://io.github.n2ray.xdesx.androidframe --method wm-beta30 --arg layers,damage,async,trace
 ```
 
 Compare `render`, `layers`, `layers,damage`, `layers,async`, `layers,direct` and

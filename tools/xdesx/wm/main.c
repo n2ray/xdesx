@@ -879,6 +879,26 @@ int probe_ahb(Display *d);
 int probe_surface(Display *d);
 #endif
 
+/* A manager stuck in one event leaves the desktop without frames or focus
+ * while its process lives on, so nobody restarts it. Time only the work: an
+ * idle desktop has no timer and never wakes for this. The second alarm ends
+ * it, not the first: a process Android froze for a while gets its alarm on
+ * waking and must have the chance to go on. */
+#ifndef HANG_SECONDS
+#define HANG_SECONDS 5
+#endif
+static volatile sig_atomic_t hung;
+static void hang(int signal) {
+    (void)signal;
+    if (hung++) {
+        static const char text[] = "xdesx-wm: stuck in one event, ending\n";
+        ssize_t n = write(STDERR_FILENO,text,sizeof(text)-1);
+        (void)n;
+        _exit(1);
+    }
+    alarm(HANG_SECONDS);
+}
+
 int main(int argc, char **argv) {
 #ifdef __ANDROID__
     /* Keep a diagnostic failure isolated from the session's owning WM. */
@@ -906,6 +926,8 @@ int main(int argc, char **argv) {
         ready_fd = (int)fd;
     } else if (argc != 1) return 2;
 
+    sigaction(SIGALRM,&(struct sigaction){.sa_handler=hang,.sa_flags=SA_RESTART},NULL);
+    alarm(HANG_SECONDS);
     display = XOpenDisplay(NULL);
     if (!display) {
         fputs("xdesx-wm: cannot open display\n",stderr);
@@ -932,6 +954,12 @@ int main(int argc, char **argv) {
     for (;;) {
         XEvent event;
         if (layers) layers_wait(layers);
+        if (!XPending(display)) {
+            alarm(0);
+            XPeekEvent(display,&event);
+        }
+        hung = 0;
+        alarm(HANG_SECONDS);
         XNextEvent(display,&event);
         dispatch(&event);
         if (stack_dirty) publish_stack();

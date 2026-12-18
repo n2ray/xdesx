@@ -132,6 +132,7 @@ static void *present(void *arg) {
     sigset_t mask;
     sigemptyset(&mask);
     sigaddset(&mask,SIGPIPE);
+    sigaddset(&mask,SIGALRM); /* the manager's own, see hang() in main.c */
     pthread_sigmask(SIG_BLOCK,&mask,NULL);
     /* Keep both socket numbers stable until unref: a concurrent close can
      * cancel either negotiation without shutting down an unrelated fd. */

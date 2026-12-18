@@ -228,12 +228,12 @@ public class LorieView extends SurfaceView implements InputStub {
                 keyReleaseHandler.removeMessages(KeyEvent.KEYCODE_DEL);
             }
 
-            sendKeysWithoutCtrlAlt(() -> {
+            keyboardCtrl.without(() -> sendKeysWithoutCtrlAlt(() -> {
                 for (int i=0; i<beforeLength; i++)
                     sendKey(KeyEvent.KEYCODE_DEL);
                 for (int i=0; i<afterLength; i++)
                     sendKey(KeyEvent.KEYCODE_FORWARD_DEL);
-            });
+            }));
 
             currentPos -= beforeLength;
             if (currentPos <= 1)
@@ -252,6 +252,16 @@ public class LorieView extends SurfaceView implements InputStub {
          *
          * @noinspection SameReturnValue*/
         boolean replaceText(CharSequence newText, boolean reuse) {
+            keyboardCtrl.without(() -> typeText(newText));
+            currentComposingText = reuse ? newText : null;
+
+            if (activity.useTermuxEKBarBehaviour && activity.mExtraKeys != null)
+                activity.mExtraKeys.unsetSpecialKeys();
+            commitedText = true;
+            return true;
+        }
+
+        private void typeText(CharSequence newText) {
             int oldLen = currentComposingText != null ? currentComposingText.length() : 0;
             int newLen = newText != null ? newText.length() : 0;
             if (oldLen > 0 && newLen > 0 && (currentComposingText.toString().startsWith(newText.toString())
@@ -266,13 +276,6 @@ public class LorieView extends SurfaceView implements InputStub {
                 if (newText != null)
                     sendTextEvent(newText.toString().getBytes(UTF_8));
             }
-
-            currentComposingText = reuse ? newText : null;
-
-            if (activity.useTermuxEKBarBehaviour && activity.mExtraKeys != null)
-                activity.mExtraKeys.unsetSpecialKeys();
-            commitedText = true;
-            return true;
         }
 
         public boolean setSelection(int start, int end) {
@@ -1415,7 +1418,12 @@ public class LorieView extends SurfaceView implements InputStub {
     public void sendLayoutKey(int keysym, boolean down) { sendLayoutKey(mNativeContext, keysym, down); }
     @FastNative private native void sendLayoutKey(long ptr, int keysym, boolean down);
 
-    public void sendTextEvent(byte[] text) { sendTextEvent(mNativeContext, text); }
+    private final com.termux.x11.input.KeyboardCtrl keyboardCtrl =
+            new com.termux.x11.input.KeyboardCtrl((scan, down) -> sendKeyEvent(scan, 0, down));
+    /** A key held on the hardware keyboard, by scan code. */
+    public void sendKeyboardKey(int scan, boolean down) { keyboardCtrl.key(scan, down); }
+
+    public void sendTextEvent(byte[] text) { keyboardCtrl.without(() -> sendTextEvent(mNativeContext, text)); }
     @FastNative private native void sendTextEvent(long ptr, byte[] text);
 
     public boolean requestConnection() { return requestConnection(mNativeContext); }

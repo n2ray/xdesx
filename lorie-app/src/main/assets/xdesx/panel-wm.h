@@ -1,6 +1,7 @@
 /* A window manager that dies leaves the applications alive on the X server,
  * without frames or focus. The panel outlives it and starts it again, and the
- * new one adopts every window, minimized ones included. */
+ * new one adopts every window, minimized ones included. One that hangs ends
+ * itself (hang() in wm/main.c) and comes back the same way. */
 static Window wm_check;
 static GtkWidget *wm_notice;
 static int wm_failures;

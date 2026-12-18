@@ -19,6 +19,7 @@
 #include <poll.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 #endif
 
 typedef struct Layer {
@@ -642,7 +643,9 @@ void layers_wait(Layers *s) {
         if (s->retry_at && delay<0) delay=0;
         struct pollfd fds[] = {{ConnectionNumber(s->d),POLLIN,0},
                                {s->live ? live_fd(s->live) : -1,POLLIN,0}};
+        unsigned left = alarm(0);
         int n = poll(fds,2,(int)delay);
+        alarm(left);
         if (n<0) continue;
         if (!n || fds[1].revents) layers_present(s);
         if (fds[0].revents && XPending(s->d)) break;
