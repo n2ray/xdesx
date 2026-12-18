@@ -5,6 +5,7 @@
 // RTC=path/to/xdeskrtc (webrtc/check.sh builds it) moves the video to WebRTC as the phone does; DROP=2 loses that many
 // percent of its packets, DELAY=20 holds each back that many ms, both towards the browser, and DEAD=8 lets nothing through
 // from 8 s on.
+// CLOSE=3 cuts a page's first connection after 3 s: it must come back by itself, as a retry.
 // Pages opened with ?debug send their decoder statistics, which are printed here.
 //
 //   node fake-phone.js stream.h264 [port=47199] [fps=30]
@@ -88,7 +89,8 @@ server.on('upgrade', (req, sock) => {
       if (op === 1) {
         const m = JSON.parse(p.toString());
         if (m.hello) {
-          console.log('hello', m.name, m.w + 'x' + m.h, 'hevc', m.hevc);
+          console.log('hello', m.name, m.w + 'x' + m.h, 'hevc', m.hevc, 'retry', m.retry, 'hidden', m.hidden);
+          if (process.env.CLOSE && !m.retry) setTimeout(() => sock.destroy(), process.env.CLOSE * 1000);
           send(1, Buffer.from(JSON.stringify({ status: 'ok', view: !process.env.INPUT, phone: 'fake phone', w: W, h: H })));
           live = true; start();
           if (process.env.RTC && m.rtc) rtc = openRtc(sock.localAddress.replace('::ffff:', ''), sdp => send(1, Buffer.from(JSON.stringify({ rtc: sdp }))));

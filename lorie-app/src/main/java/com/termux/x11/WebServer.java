@@ -443,14 +443,18 @@ final class WebServer {
             double dpr = hello.optDouble("dpr", 0);
             int density = dpr >= 0.5 && dpr <= 4 ? (int) Math.round(160 * dpr * size[0] / w) : 0;
             WirelessDisplay wd = WirelessDisplay.get(context);
+            if (!hello.optBoolean("retry")) wd.webReopened(id);
             // A reloaded page is here before its old connection has ended
-            for (int i = 0; i < BUSY_WAITS && wd.isActive() && !wd.webResumable(id, size[0], size[1]); i++) android.os.SystemClock.sleep(100);
+            for (int i = 0; i < BUSY_WAITS && wd.isActive() && !wd.webResumable(id); i++) android.os.SystemClock.sleep(100);
+            boolean busy = wd.isActive() && !wd.webResumable(id);
+            Log.i(TAG, "hello from " + label + " " + w + "x" + hh + (hello.optBoolean("hidden") ? " hidden" : "")
+                + (hello.optBoolean("retry") ? " again" : "") + (listener == null ? ": closed" : busy ? ": busy" : ": ok"));
             if (listener == null) {
                 ws.sendText(status("closed"));
                 ws.close();
                 return false;
             }
-            if (wd.isActive() && !wd.webResumable(id, size[0], size[1])) {
+            if (busy) {
                 ws.sendText(status("busy"));
                 ws.close();
                 return false;
@@ -470,7 +474,7 @@ final class WebServer {
             ok.put("w", size[0]);
             ok.put("h", size[1]);
             synchronized (wd) {
-                if (wd.isActive() && !wd.webResumable(id, size[0], size[1])) {
+                if (wd.isActive() && !wd.webResumable(id)) {
                     ws.sendText(status("busy"));
                     ws.close();
                     return false;

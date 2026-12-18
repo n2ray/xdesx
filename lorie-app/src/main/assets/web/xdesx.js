@@ -88,8 +88,9 @@ const pixelRatio = () => Math.min(devicePixelRatio || 1, 3);
 // The page's area in device pixels. The phone makes the desktop in this shape, so the picture fills the page
 function pageSize() {
   let w = innerWidth, h = innerHeight;
-  // The video alone fills the screen, whose sides iPadOS gives as held upright
-  if (rtcVideo.webkitDisplayingFullscreen) {
+  // The video alone fills the screen, whose sides iPadOS gives as held upright. A browser in a window of its own, narrower
+  // than the screen, keeps the page's shape: whether its video leaves the window is not known
+  if (rtcVideo.webkitDisplayingFullscreen && (w === screen.width || w === screen.height)) {
     const wide = w > h;
     [h, w] = [screen.width, screen.height].sort((a, b) => wide ? a - b : b - a);
   }
@@ -116,7 +117,8 @@ function send(type, payload) {
 }
 
 // ---------------------------------------------------------------- connection
-function connect() {
+// again: by itself. Otherwise the user opened or returned to this page, and an older one of this browser gives way
+function connect(again) {
   clearTimeout(retryTimer);
   if (ws) { try { ws.onclose = null; ws.close(); } catch (e) { /* gone */ } }
   quitting = false;
@@ -128,7 +130,7 @@ function connect() {
   let lastStatus = null;
   ws.onopen = () => {
     const [w, h] = pageSize();
-    ws.send(JSON.stringify({ hello: 1, id: browserId(), name: browserName(), w, h, dpr: pixelRatio(), hevc: webCodecsHevc && (!rtcUsable || rtcHevc), rtc: rtcUsable }));
+    ws.send(JSON.stringify({ hello: 1, id: browserId(), name: browserName(), w, h, dpr: pixelRatio(), hevc: webCodecsHevc && (!rtcUsable || rtcHevc), rtc: rtcUsable, retry: again === true, hidden: document.hidden }));
   };
   ws.onmessage = e => {
     if (typeof e.data === 'string') {
@@ -160,7 +162,7 @@ function connect() {
 
 function retryLater(ms) {
   clearTimeout(retryTimer);
-  retryTimer = setTimeout(() => { if (!document.hidden) connect(); else retryLater(1000); }, ms);
+  retryTimer = setTimeout(() => { if (!document.hidden) connect(true); else retryLater(1000); }, ms);
 }
 
 function onStatus(m) {
@@ -282,7 +284,7 @@ function debugTick() {
   Object.assign(stats, { rttMs: best ? Math.round(best.rtt) : null, arriveMs: median(lat.arrive), decodeMs: median(lat.decode), totalMs: median(lat.total), inputMs: recentMedian(lat.input) });
   // gapMs: the longest time without a new picture. While something moves it should stay near 17. sourceGapMs: the same
   // between two pictures as the phone took them, so what is above it came on the way
-  Object.assign(stats, { shown: lat.shown, gapMs: Math.round(lat.gap), sourceGapMs: Math.round(lat.sourceGap / 1000), mbps: Math.round(lat.bytes * 8 / 1e5) / 10, size: streamW + 'x' + streamH });
+  Object.assign(stats, { shown: lat.shown, gapMs: Math.round(lat.gap), sourceGapMs: Math.round(lat.sourceGap / 1000), mbps: Math.round(lat.bytes * 8 / 1e5) / 10, size: streamW + 'x' + streamH, win: [innerWidth, innerHeight, outerWidth, outerHeight, screen.width, screen.height].join(' ') + (rtcVideo.webkitDisplayingFullscreen ? ' video' : fullscreenEl() ? ' page' : '') });
   lat.shown = lat.gap = lat.bytes = lat.sourceGap = 0;
   askTime();
   const s = JSON.stringify(stats);
@@ -1188,8 +1190,15 @@ function requestWakeLock() {
 // silence. Browsers start sound only from a tap, and on a touch screen that is the finger's lift, not its landing.
 fetch('/awake.mp4').then(r => r.blob()).then(b => { awake.src = URL.createObjectURL(b); }).catch(() => {});
 awake.addEventListener('timeupdate', () => { if (awake.currentTime > awake.duration - 5) awake.currentTime = 0; });
-for (const ev of ['touchend', 'click']) document.addEventListener(ev, () => {
+// Opened from an iPad's home screen, the status bar lies over the picture until the page is full screen, which needs a tap
+// too: the first one on the picture does it. Once, so that the user can leave it
+let wentFull = false;
+for (const ev of ['touchend', 'click']) document.addEventListener(ev, e => {
   if (!live) return;
+  if (navigator.standalone && !wentFull && !bar.contains(e.target)) {
+    wentFull = true;
+    if (!fullscreenEl()) toggleFullscreen();
+  }
   if (sound) sound.unlock();
   if (awake.paused) awake.play().catch(() => {});
 });
@@ -1295,5 +1304,5 @@ rtcVideo.addEventListener('webkitbeginfullscreen', resized);
 // iPadOS stops a video that leaves its full screen
 rtcVideo.addEventListener('webkitendfullscreen', () => { resized(); rtcVideo.play().catch(() => { /* the next tap */ }); });
 requestWakeLock();
-detected.then(connect, connect);
+detected.then(() => connect(), () => connect());
 })();

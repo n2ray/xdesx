@@ -212,6 +212,12 @@ final class WirelessDisplay {
     private volatile VideoWire videoWire;
     private volatile int desktopCodec = CODEC_H264;
     private volatile boolean avcOnly, restartEncoder;
+    /**
+     * When the picture that a new connection waits for must have left, 0 for none. The encoder makes a key frame only from
+     * a new picture, and a desktop on which nothing moves has none: the page stayed black until something did.
+     */
+    private volatile long pictureDueAt;
+    private static final long PICTURE_WAIT_MS = 400;
     /** The browser decodes HEVC with WebCodecs. */
     private volatile boolean webHevc;
     /**
@@ -555,13 +561,15 @@ final class WirelessDisplay {
                      boolean hevc, boolean webRtc, String okJson) {
         ws.onText = text -> webText(ws, text);
         synchronized (writeLock) {
-            if (canResume(id, width, height)) {
+            if (canResume(id)) {
                 if (!resumeWeb(s, ws, okJson)) return false;
                 rtcWanted = webRtc;
                 // It came back because it could not decode HEVC after all
-                if (!hevc && desktopCodec == CODEC_H265) {
-                    avcOnly = true;
-                    resizeTo = new int[]{streamWidth, streamHeight};
+                boolean avc = !hevc && desktopCodec == CODEC_H265;
+                if (avc) avcOnly = true;
+                if (avc || width != streamWidth || height != streamHeight || density != receiverDensity) {
+                    receiverDensity = density;
+                    resizeTo = new int[]{width, height};
                 }
                 return true;
             }
@@ -1129,17 +1137,26 @@ final class WirelessDisplay {
         return true;
     }
 
-    /** The same browser, back in time, and the display still fits it. */
-    private boolean canResume(String id, int width, int height) {
-        return web && running && webLost && id.equals(webClient) && width == streamWidth && height == streamHeight
-            && SystemClock.uptimeMillis() <= graceUntil;
+    /** The same browser, back in time. The display takes its size. */
+    private boolean canResume(String id) {
+        return web && running && webLost && id.equals(webClient) && SystemClock.uptimeMillis() <= graceUntil;
     }
 
-    /** Whether a browser with this id and picture size would take over the waiting session rather than be busy. */
-    boolean webResumable(String id, int width, int height) {
+    /** Whether a browser with this id would take over the waiting session rather than be busy. */
+    boolean webResumable(String id) {
         synchronized (writeLock) {
-            return canResume(id, width, height);
+            return canResume(id);
         }
+    }
+
+    /**
+     * The browser that has the stream opened the page again, by hand: the old page lets go of it. Chrome on an iPad loads
+     * a page while its address is typed and then again, each in its own size, and the first may still be connected.
+     * Without writeLock, which a write to the old page may hold; closing its socket ends that write.
+     */
+    void webReopened(String id) {
+        Socket s = socket;
+        if (web && running && !webLost && id.equals(webClient)) closeQuietly(s);
     }
 
     /** Under writeLock. Gives the session to the browser's new connection: the stream starts over from a key frame. */
@@ -1183,6 +1200,7 @@ final class WirelessDisplay {
         sendInputMode();
         lastSyncRequest = 0;
         keyFrameWanted = true;
+        pictureDueAt = SystemClock.uptimeMillis() + PICTURE_WAIT_MS;
     }
 
     /**
@@ -1831,6 +1849,8 @@ final class WirelessDisplay {
                 encoderWired = wired();
                 synchronized (writeLock) { lastConfig = null; }
                 restartEncoder = false;
+                // A new encoder's surface gets the whole desktop at once
+                pictureDueAt = 0;
                 StartedEncoder replacement = encoder(width, height, encoderWired);
                 MediaCodec resized = replacement.codec;
                 Surface resizedInput = replacement.input;
@@ -2086,6 +2106,7 @@ final class WirelessDisplay {
             return;
         }
         boolean key = (flags & 2) != 0;
+        if (key) pictureDueAt = 0;
         if (key && advancedVideo() && desktopCodec == CODEC_H265 && firstOutputDeadline == 0)
             firstOutputDeadline = SystemClock.uptimeMillis() + 3500;
         if (web && rtcFrame(head, data, pts, key)) return;
@@ -2140,6 +2161,7 @@ final class WirelessDisplay {
         if (rtcLive) {
             tcpNeedsKey = true;
             keyFrameWanted = true;
+            pictureDueAt = SystemClock.uptimeMillis() + PICTURE_WAIT_MS;
         }
         closeRtc();
     }
@@ -2331,6 +2353,14 @@ final class WirelessDisplay {
                 Bundle b = new Bundle();
                 b.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
                 encoder.setParameters(b);
+            }
+            long due = pictureDueAt;
+            if (!rest && due > 0 && SystemClock.uptimeMillis() >= due) {
+                Log.i(TAG, "nothing moves and the new connection has no picture: new encoder");
+                pictureDueAt = 0;
+                restartEncoder = true;
+                if (resizeTo == null) resizeTo = new int[]{streamWidth, streamHeight};
+                break;
             }
             int index = encoder.dequeueOutputBuffer(info, rest && !supportsIdleAndDirectUdp() ? 40_000 : 16_000);
             if (index < 0) continue;
