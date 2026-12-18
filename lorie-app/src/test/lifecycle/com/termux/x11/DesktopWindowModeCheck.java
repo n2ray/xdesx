@@ -25,12 +25,12 @@ public final class DesktopWindowModeCheck {
             expect(!DesktopWindowMode.automatic(dir.toFile(),null));
             expect(!DesktopWindowMode.automatic(dir.toFile(),DesktopWindowMode.profile("phone",36,"w:local:42",2560,1600,75)));
             java.util.Map<String,String> env=new java.util.HashMap<>();
-            expect(DesktopExperiment.acceptsProbe("wm-beta23","1.1.0-beta.23"));
-            expect(!DesktopExperiment.acceptsProbe("wm-beta22","1.1.0-beta.23"));
-            expect(!DesktopExperiment.acceptsProbe("wm-beta23","1.1.0-beta.22"));
-            expect(!DesktopExperiment.acceptsProbe("wm-beta23","1.1.0"));
-            expect(trial.equals(run.resolve("xdesx-wm-b23")));
-            Path previous=run.resolve("xdesx-wm-b22");
+            expect(DesktopExperiment.acceptsProbe("wm-beta24","1.1.0-beta.24"));
+            expect(!DesktopExperiment.acceptsProbe("wm-beta23","1.1.0-beta.24"));
+            expect(!DesktopExperiment.acceptsProbe("wm-beta24","1.1.0-beta.23"));
+            expect(!DesktopExperiment.acceptsProbe("wm-beta24","1.1.0"));
+            expect(trial.equals(run.resolve("xdesx-wm-b24")));
+            Path previous=run.resolve("xdesx-wm-b23");
             Files.writeString(previous,"layers,gpu,trace");
             expect(DesktopExperiment.begin(dir.toFile(),env).mode.isEmpty() && Files.exists(previous));
             Files.delete(previous);

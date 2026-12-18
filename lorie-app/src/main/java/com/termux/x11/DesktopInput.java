@@ -317,11 +317,13 @@ final class DesktopInput implements InputSink {
             else keyboardIds.remove(scan);
             int sym = useAndroidLayout ? layoutSymbol(physical, scan) : 0;
             captured.put(scan, sym);
+            if (scan == 56) com.termux.x11.input.InputEventSender.altInX = true;
             if (sym != 0) v.sendLayoutKey(sym, true);
             else v.sendKeyEvent(scan, 0, true);
         } else if (value == 0) {
             Integer sym = captured.remove(scan);
             if (sym == null) return;
+            if (scan == 56) com.termux.x11.input.InputEventSender.altInX = false;
             if (sym != 0) v.sendLayoutKey(sym, false);
             else v.sendKeyEvent(scan, 0, false);
         }
@@ -342,6 +344,7 @@ final class DesktopInput implements InputSink {
             }
         }
         captured.clear();
+        com.termux.x11.input.InputEventSender.altInX = false;
         keyboards.clear();
         keyboardIds.clear();
         capturedView = null;

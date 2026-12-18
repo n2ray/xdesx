@@ -514,6 +514,30 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
     @Override public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
         if (!focus) releaseDesktopInput();
+        checkFocus();
+    }
+
+    // The move to the external display takes the focus along. Android tells the window of the focus on the new display
+    // and of its end on the old one, in either order: with the end last the window has the focus and drops every key
+    // ("Dropping event (no window focus)"). Not focusable for a moment makes Android say it again.
+    private final Runnable regainFocus = () -> {
+        if (!resumed || desktopInput == null || hasWindowFocus() || !LorieView.realDisplay.test(getDisplay())) return;
+        Log.i(ScreenShareSession.TAG, "no window focus in fullscreen, asking again");
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
+        ui.postDelayed(() -> getWindow().clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE), 50);
+    };
+
+    private void checkFocus() {
+        ui.removeCallbacks(regainFocus);
+        if (!hasWindowFocus()) ui.postDelayed(regainFocus, 200);
+    }
+
+    /** Like the desktop, whose layers always ask for a rate. With a Mac in fullscreen none did, and HyperOS at times gave
+     *  the monitor the number of the phone's idle mode, 1280x1024 there, for some 40 ms. The surface is made on the
+     *  window's display and kept when the window moves, so this is called again then. */
+    private void preferRate() {
+        if (LorieView.realDisplay.test(getDisplay()))
+            LorieView.preferDesktopRate(view.getHolder().getSurface(), getDisplay(), getDisplay().getDisplayId());
     }
     /** The pointer: Screen Sharing's fast mode does not put the Mac's cursor in the picture, so it is drawn here. */
     private ArrowView arrow;
@@ -835,6 +859,7 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         frame.addOnLayoutChangeListener((v,l,t,r,bottom,ol,ot,or,ob)->{
             fitPicture.run();
             boolean boundsChanged=(r-l)!=(or-ol) || (bottom-t)!=(ob-ot);
+            if(boundsChanged){ preferRate(); checkFocus(); }
             if(boundsChanged && desktop && !s.host.fixed1080){
                 ui.removeCallbacks(resizeMode);ui.postDelayed(resizeMode,450);
             }
@@ -884,15 +909,12 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
             if (session!=null && session.alive()) { session.setMediaPaused(true); session.detach(); }
             return;
         }
-        // Like the desktop, whose layers always ask for a rate. With a Mac in fullscreen none did, and HyperOS at times
-        // gave the monitor the number of the phone's idle mode, 1280x1024 there, for some 40 ms.
-        if (LorieView.realDisplay.test(getDisplay()))
-            LorieView.preferDesktopRate(h.getSurface(), getDisplay(), getDisplay().getDisplayId());
+        preferRate();
         if (session != null && session.alive()) session.attach(h.getSurface(), this);
         else finish();
     }
 
-    @Override public void surfaceChanged(SurfaceHolder h, int f, int w, int hh) { }
+    @Override public void surfaceChanged(SurfaceHolder h, int f, int w, int hh) { preferRate(); }
 
     @Override public void surfaceDestroyed(SurfaceHolder h) {
         pictureSurfaceReady=false;
