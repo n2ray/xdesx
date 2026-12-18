@@ -130,9 +130,30 @@ public final class XdesxMacActivity extends Activity implements ScreenShareSourc
 
         pending=false;
         login=null;
-        startActivity(new Intent(this,ScreenShareActivity.class)
-            .putExtra(ScreenShareActivity.EXTRA_HOST,id).putExtra("xdesx_input",true).putExtra("xdesx_window",key)
-            .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION));
+        // The login has just given the keyboard back, which changes this display's configuration a moment later. When
+        // that falls into the opening of the picture, HyperOS leaves the window's size behind as a crop of the task,
+        // and fullscreen shows only the top left part of the picture. So the keyboard goes first.
+        picture=()->{
+            picture=null;
+            if (isFinishing() || isDestroyed()) return;
+            startActivity(new Intent(this,ScreenShareActivity.class)
+                .putExtra(ScreenShareActivity.EXTRA_HOST,id).putExtra("xdesx_input",true).putExtra("xdesx_window",key)
+                .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION));
+        };
+        XdesxWindow window=cursorWindows.get(key);
+        if (window==null || window.fullscreen() || !hasKeyboard(getResources().getConfiguration())) picture.run();
+        else {
+            Runnable late=picture; // a keyboard that stays must not keep the picture away
+            connect.postDelayed(()->{ if (picture==late) late.run(); },500);
+        }
+    }
+    private Runnable picture;
+    private static boolean hasKeyboard(android.content.res.Configuration c) {
+        return c.keyboard!=android.content.res.Configuration.KEYBOARD_NOKEYS;
+    }
+    @Override public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        if (picture!=null && !hasKeyboard(c)) picture.run();
     }
     public void shown(String key, InputSink input) { }
     public void failed(String key,String reason) {

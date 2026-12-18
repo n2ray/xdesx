@@ -741,15 +741,6 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         }
     }
 
-    /**
-     * Without the closing animation in a desktop window: HyperOS leaves the window's size behind as the crop of the
-     * task, and the task keeps it when it moves to the screen for fullscreen (only a corner of the picture showed).
-     */
-    @Override public void finish() {
-        super.finish();
-        if (getIntent().getBooleanExtra("xdesx_input", false)) overridePendingTransition(0, 0);
-    }
-
     public static void finishFor(String hostId) {
         ScreenShareActivity a = viewers.get(hostId);
         if (a != null && hostId.equals(a.hostId)) a.finish();
