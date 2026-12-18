@@ -1219,6 +1219,8 @@ public class InjectorService extends IInjector.Stub {
                 desktopPad=new DesktopMouse();
                 desktopTarget=id;
                 desktopIme.place(id,true);
+                switchKeys=EvdevReader.switchKeys(fullscreenInput);
+                switchKeys.start();
                 return true;
             } catch(Exception | LinkageError e) {
                 closeDesktopRoute();
@@ -1267,8 +1269,17 @@ public class InjectorService extends IInjector.Stub {
         }
     }
 
+    /** Android gives the keyboard to the focused Android window; this hears its Alt+Tab. Guarded by appDisplays. */
+    private EvdevReader switchKeys;
+    private boolean switchingWindow;
+
     private void closeDesktopRoute() {
         receiverDisplay = -1;
+        if (switchKeys!=null) {
+            fullscreenInput.onSwitchKey(0);
+            switchKeys.shutdown();
+            switchKeys=null;
+        }
         endWindowPassthrough();
         if(desktopPad!=null) try {desktopPad.close();} catch(java.io.IOException ignored) {}
         desktopPad=null;
@@ -1339,6 +1350,17 @@ public class InjectorService extends IInjector.Stub {
         }
         public void onModifiersUp() { }
         public void onKeyboardUsed() { }
+        // The desktop's own list: once it is up, X has the keyboard and later Tabs come to the desktop by themselves.
+        public void onSwitchKey(int step) {
+            synchronized (appDisplays) {
+                VirtualDisplay editor=appDisplays.get(xdesxEditor);
+                if (step==0 ? !switchingWindow : editor==null || macWindow(editor) || xdesxNativeDisplay>=0 ||
+                        passthroughWindow>=0 || phoneLoginActive) return;
+                switchingWindow=step!=0;
+                IInjectorListener l=listener;
+                try { if (l!=null) l.onSwitchWindow(step); } catch (RemoteException ignored) { }
+            }
+        }
         public void onGameKey() {
             synchronized (appDisplays) {
                 if (Thread.currentThread()==windowHotkey) endWindowPassthrough();
@@ -1657,12 +1679,16 @@ public class InjectorService extends IInjector.Stub {
         });
     }
 
+    private static boolean macWindow(VirtualDisplay d) {
+        return d.getDisplay().getName().endsWith("/"+XdesxMacActivity.class.getName());
+    }
+
     // A new output creates a new physical keyboard route even when X focus did not change.
     private void routeEditorKeyboard(int id) {
         if (desktopDevices==null) return;
         VirtualDisplay vd=appDisplays.get(id);
         boolean login=macLoginEditors.contains(id);
-        boolean androidEditor=vd!=null && (login || !vd.getDisplay().getName().endsWith("/"+XdesxMacActivity.class.getName()));
+        boolean androidEditor=vd!=null && (login || !macWindow(vd));
         desktopDevices.keyboardEditor(androidEditor?id:-1,login);
     }
 

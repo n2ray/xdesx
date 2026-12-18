@@ -52,7 +52,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             settingsHandler.postDelayed(cycleLetGo,CYCLE_SHOW_MS);
         }
     }
-    private final WindowCycle viewportCycle=new WindowCycle(), padCycle=new WindowCycle();
+    private final WindowCycle viewportCycle=new WindowCycle(), padCycle=new WindowCycle(), keyCycle=new WindowCycle();
     /** How long the window list stays up for a peek (four fingers up) before it lets go. */
     private static final long CYCLE_SHOW_MS=1500;
 
@@ -172,6 +172,13 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         public void onButtonUp() {}
         public void onTopApp(String pkg) {}
         public void onFingers(float[] x,float[] y) {}
+        public void onSwitchWindow(int step) {
+            runOnUiThread(() -> {
+                boolean available=windowCycleAvailable();
+                if (available && step!=0) keyCycle.step(step);
+                else keyCycle.finish(!available);
+            });
+        }
         public void onEdgePush(int edge,int dx,int dy,boolean held,int x,int y,boolean left) {}
         public void onClipboard(String text) {
             ShareHub hub = ShareHub.peek();

@@ -287,6 +287,18 @@ public class MainActivity extends AppCompatActivity {
         return tag;
     }
 
+    /**
+     * While this window has the focus, system shortcuts are the desktop's. Otherwise Android keeps the first Tab of
+     * Alt+Tab, cancels Alt, and the application under X gets the next Tab alone. Needs CAPTURE_KEYBOARD.
+     */
+    private void captureKeyboard() {
+        try {
+            WindowManager.LayoutParams attributes = getWindow().getAttributes();
+            WindowManager.LayoutParams.class.getMethod("setKeyboardCaptureEnabled", boolean.class).invoke(attributes, true);
+            getWindow().setAttributes(attributes);
+        } catch (ReflectiveOperationException ignored) {} // an Android without it
+    }
+
     /** The window registered under the given "-tag" argument, or the default window for "". */
     public static MainActivity getInstance(String tag) {
         WeakReference<MainActivity> ref = instances.get(tag == null ? "" : tag);
@@ -440,6 +452,7 @@ public class MainActivity extends AppCompatActivity {
         setContentView(R.layout.main_activity);
         if (getIntent().getBooleanExtra("xdesx_quiet",false)) findViewById(R.id.stub).setVisibility(View.GONE);
         applyWindowSettings();
+        captureKeyboard();
 
         frm = findViewById(R.id.frame);
         noServerSignal = findViewById(R.id.no_server_signal);

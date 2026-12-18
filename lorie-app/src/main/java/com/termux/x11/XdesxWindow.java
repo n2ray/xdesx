@@ -296,8 +296,9 @@ final class XdesxWindow {
                         if (focused.get()==this) {
                             if (xGrab && !nativeFullscreen && !minimized)
                                 input.releaseKeys((packet,symbol) -> sendKey(5,packet,symbol));
-                            // NotifyGrab/Ungrab has no matching normal focus event.
-                            if (loginEditor && !nativeFullscreen && !minimized)
+                            // NotifyGrab/Ungrab has no matching normal focus event. The keyboard is X's
+                            // meanwhile: the window list of Alt+Tab, a menu.
+                            if (androidEditor() && !nativeFullscreen && !minimized)
                                 injector.xdesxWindowFocus(display,!xGrab);
                             syncHost();
                         }

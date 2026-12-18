@@ -64,9 +64,9 @@ final class AppDisplay {
     }
 
     /**
-     * HyperOS animates every resize of a display with a screenshot of it. Now and then that layer loses its parent,
-     * lands in the default layer stack and flashes on the phone. A display with this flag of theirs is resized without
-     * a transition (MiuiOrientationImpl.skipChangeTransition). Its orientation is fixed anyway, see
+     * HyperOS animates a resize of a display with a screenshot of it, which can flash on the phone (ResizeStep). A
+     * display with this flag of theirs asks for no change transition itself (MiuiOrientationImpl.skipChangeTransition),
+     * but the display update still starts one, so the flag alone is not enough. Its orientation is fixed anyway, see
      * followWindowOrientation. VIRTUAL_DISPLAY_FLAG_NO_ANIMATION does not help, Android 17 uses that bit for content
      * mode switches. Looked up by name because other systems may use the bit for something else.
      */
@@ -132,16 +132,38 @@ final class AppDisplay {
         }
     }
 
+    /** Two sizes set at once are one resize to the window manager: wait until it has the first. */
+    private static void awaitWindowManager(int display, int width, int height) {
+        try {
+            Object wm = DensityOverride.windowManager();
+            java.lang.reflect.Method size = wm.getClass().getMethod("getInitialDisplaySize", int.class, android.graphics.Point.class);
+            android.graphics.Point seen = new android.graphics.Point();
+            for (long end = android.os.SystemClock.uptimeMillis() + 200; android.os.SystemClock.uptimeMillis() < end; android.os.SystemClock.sleep(4)) {
+                size.invoke(wm, display, seen);
+                if (seen.equals(width, height)) return;
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            android.util.Log.w("Xdesx", "window manager size of " + display, e);
+        }
+    }
+
     static void resize(VirtualDisplay display, int width, int height, int dpi, Surface surface) {
         // On HyperOS an OFF display can keep the previous letterbox even
         // after its task accepts the new bounds. Hand the live app directly
-        // to the next reader, then commit the final dimensions exactly once.
+        // to the next reader, then commit the final dimensions.
         if (surface != null && "Xiaomi".equalsIgnoreCase(Build.MANUFACTURER)
                 && display.getDisplay().getName().startsWith(WINDOW_PREFIX)) {
             Surface previous = display.getSurface();
             if (previous != null && previous != surface) {
                 display.setSurface(surface);
                 try {
+                    android.graphics.Point now = new android.graphics.Point();
+                    display.getDisplay().getRealSize(now);
+                    int[] between = ResizeStep.between(now.x, now.y, width, height);
+                    if (between != null) {
+                        display.resize(between[0], between[1], dpi);
+                        awaitWindowManager(display.getDisplay().getDisplayId(), between[0], between[1]);
+                    }
                     display.resize(width, height, dpi);
                 } catch (RuntimeException failure) {
                     display.setSurface(previous);

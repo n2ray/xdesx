@@ -98,6 +98,29 @@ public final class InputEventSender {
         }
     }
 
+    private boolean altFromMouse;
+
+    /**
+     * With an Android window focused the keyboard goes to that window's display and X never hears Alt, so Alt+drag did
+     * nothing. The mouse still comes here and says which modifiers are held: X gets Alt for as long as a button is down.
+     * Left Alt only, the right one is AltGr on many layouts.
+     */
+    public void syncMouseAlt(MotionEvent event) {
+        int action = event.getActionMasked();
+        // ACTION_BUTTON_RELEASE comes before ACTION_UP, so the button is up in X by now
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            Integer scancode = altFromMouse ? mPressedKeys.remove(KEYCODE_ALT_LEFT) : null;
+            altFromMouse = false;
+            if (scancode != null)
+                mInjector.sendKeyEvent(scancode, KEYCODE_ALT_LEFT, false);
+        } else if (event.getButtonState() != 0 && (event.getMetaState() & META_ALT_LEFT_ON) != 0
+                && (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_BUTTON_PRESS) && !mPressedKeys.containsKey(KEYCODE_ALT_LEFT)) {
+            altFromMouse = true;
+            mPressedKeys.put(KEYCODE_ALT_LEFT, 56);
+            mInjector.sendKeyEvent(56, KEYCODE_ALT_LEFT, true);
+        }
+    }
+
     /**
      * Mirrors Android's current Caps/Num/Scroll Lock state onto the host, e.g. after regaining
      * focus with the state possibly having changed while backgrounded. Every KeyEvent and

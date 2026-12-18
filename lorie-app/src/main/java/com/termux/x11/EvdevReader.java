@@ -32,6 +32,8 @@ final class EvdevReader extends Thread {
          * never grabbed; in passthrough Ctrl+Alt+M comes here as well, as a way out.
          */
         void onGameKey();
+        /** Keyboards-only reader: Alt+Tab (1), Alt+Shift+Tab (-1), and Alt let go (0). */
+        default void onSwitchKey(int step) { }
     }
 
     private static final String TAG = "XdesxInjector";
@@ -43,11 +45,14 @@ final class EvdevReader extends Thread {
     /** One less than the native poll's limit, for the wake pipe's fd. */
     private static final int MAX_DEVICES = 31, BUFFER_EVENTS = 256;
     private static final int REL_X = 0, REL_Y = 1, REL_HWHEEL = 6, REL_WHEEL = 8, SYN_REPORT = 0, SYN_DROPPED = 3;
-    private static final int KEY_LEFTCTRL = 29, KEY_RIGHTCTRL = 97, KEY_LEFTALT = 56, KEY_RIGHTALT = 100, KEY_M = 50, KEY_G = 34;
+    private static final int KEY_LEFTCTRL = 29, KEY_RIGHTCTRL = 97, KEY_LEFTALT = 56, KEY_RIGHTALT = 100, KEY_M = 50, KEY_G = 34,
+        KEY_TAB = 15, KEY_LEFTSHIFT = 42, KEY_RIGHTSHIFT = 54;
     private static final int FIRST_BUTTON = 256;
 
     private final Sink sink;
     private final boolean mouseOnly;
+    /** Opens no mouse, grabs nothing and only listens for Alt+Tab. */
+    private final boolean switchOnly;
     private final HashSet<Integer> exclusive = new HashSet<>();
     private final HashMap<String, Integer> devices = new HashMap<>();
     /**
@@ -67,7 +72,7 @@ final class EvdevReader extends Thread {
     private long lastScan;
     /** Poll waits without a timeout; closing the write end wakes it for shutdown. */
     private ParcelFileDescriptor wakeRead, wakeWrite;
-    private boolean leftCtrl, rightCtrl, leftAlt, rightAlt, swallowM, swallowG, waitingForModifiers;
+    private boolean leftCtrl, rightCtrl, leftAlt, rightAlt, leftShift, rightShift, swallowM, swallowG, waitingForModifiers;
     private int dx, dy, wheel, hwheel;
 
     EvdevReader(Sink sink) {
@@ -75,8 +80,17 @@ final class EvdevReader extends Thread {
     }
 
     EvdevReader(Sink sink, boolean mouseOnly) {
+        this(sink, mouseOnly, false);
+    }
+
+    static EvdevReader switchKeys(Sink sink) {
+        return new EvdevReader(sink, false, true);
+    }
+
+    private EvdevReader(Sink sink, boolean mouseOnly, boolean switchOnly) {
         super("xdesk-evdev");
         this.mouseOnly = mouseOnly;
+        this.switchOnly = switchOnly;
         hotkeyEnabled = !mouseOnly;
         this.sink = sink;
         setDaemon(true);
@@ -167,7 +181,7 @@ final class EvdevReader extends Thread {
             if (fd < 0) continue; // creation can precede ueventd setting the node permissions
             // The phone's own touch screen, buttons and sensors have no capability that matches and stay untouched
             int capabilities = Evdev.capabilities(fd);
-            if (capabilities == 0 || UhidKeyboard.owned(Evdev.name(fd))) {
+            if (capabilities == 0 || (switchOnly && capabilities != Evdev.CAP_KEYBOARD) || UhidKeyboard.owned(Evdev.name(fd))) {
                 Evdev.close(fd);
                 continue;
             }
@@ -191,7 +205,8 @@ final class EvdevReader extends Thread {
         dropping.remove(fd);
         Log.i(TAG, "device gone: " + found);
         // Its keys will never report going up
-        leftCtrl = rightCtrl = leftAlt = rightAlt = swallowM = swallowG = false;
+        leftCtrl = rightCtrl = leftAlt = rightAlt = leftShift = rightShift = swallowM = swallowG = false;
+        if (switchOnly) sink.onSwitchKey(0);
         if (waitingForModifiers) {
             waitingForModifiers = false;
             sink.onModifiersUp();
@@ -336,7 +351,8 @@ final class EvdevReader extends Thread {
         Log.w(TAG, "events lost on a device, releasing all keys and buttons");
         dropping.add(fd);
         dx = dy = wheel = hwheel = 0;
-        leftCtrl = rightCtrl = leftAlt = rightAlt = swallowM = swallowG = false;
+        leftCtrl = rightCtrl = leftAlt = rightAlt = leftShift = rightShift = swallowM = swallowG = false;
+        if (switchOnly) sink.onSwitchKey(0);
         if (waitingForModifiers) {
             waitingForModifiers = false;
             sink.onModifiersUp();
@@ -353,7 +369,14 @@ final class EvdevReader extends Thread {
             case KEY_RIGHTCTRL: rightCtrl = down; break;
             case KEY_LEFTALT: leftAlt = down; break;
             case KEY_RIGHTALT: rightAlt = down; break;
+            case KEY_LEFTSHIFT: leftShift = down; modifier = false; break;
+            case KEY_RIGHTSHIFT: rightShift = down; modifier = false; break;
             default: modifier = false; break;
+        }
+        if (switchOnly) {
+            if (code == KEY_TAB && value == 1 && leftAlt && !ctrl()) sink.onSwitchKey(leftShift || rightShift ? -1 : 1);
+            else if (code == KEY_LEFTALT && !down) sink.onSwitchKey(0);
+            return;
         }
         // Ctrl+Alt+M switches. While taking input nothing of it reaches the app. While giving input back, Ctrl and
         // Alt already went out before M showed what they were for: releaseAll lifts them, and the next take clears
