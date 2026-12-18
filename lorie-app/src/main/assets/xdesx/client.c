@@ -430,7 +430,10 @@ int main(int argc, char **argv) {
             if (e.xany.window==win && (e.type==FocusIn || e.type==FocusOut)) {
                 int entering=e.type==FocusIn, mode=e.xfocus.mode;
                 if ((!entering && mode==NotifyGrab) || (entering && mode==NotifyUngrab)) {
-                    if (!event(ctrl,11,!entering,0)) return 1;
+                    // A grab under a held mouse button is a drag of the window: no use for the keyboard.
+                    Window r,child; int rx,ry,wx,wy; unsigned held=0;
+                    XQueryPointer(d,DefaultRootWindow(d),&r,&child,&rx,&ry,&wx,&wy,&held);
+                    if (!event(ctrl,11,!entering,(held&(Button1Mask|Button2Mask|Button3Mask))!=0)) return 1;
                     if (entering && deferred_focus) {
                         deferred_focus=0;
                         if (!editor_focus(d,win,ctrl,1)) return 1;

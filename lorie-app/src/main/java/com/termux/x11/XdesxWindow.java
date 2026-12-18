@@ -19,6 +19,7 @@ final class XdesxWindow {
     private final WindowInputState input = new WindowInputState();
     static XdesxWindow focused() { return focused.get(); }
     private volatile boolean xGrab;
+    private boolean keyboardLent; // the window thread only
     private volatile boolean loginEditor;
     private final Object loginTarget=new Object();
     // Only the main thread touches the Android view. The window thread can revoke its focus.
@@ -292,13 +293,15 @@ final class XdesxWindow {
                     }
                     if (op==11) {
                         xGrab=x!=0;
+                        if (xGrab) keyboardLent=loginEditor || y==0;
                         if (xGrab && loginEditor) loginFocus=new Object();
                         if (focused.get()==this) {
                             if (xGrab && !nativeFullscreen && !minimized)
                                 input.releaseKeys((packet,symbol) -> sendKey(5,packet,symbol));
                             // NotifyGrab/Ungrab has no matching normal focus event. The keyboard is X's
-                            // meanwhile: the window list of Alt+Tab, a menu.
-                            if (androidEditor() && !nativeFullscreen && !minimized)
+                            // meanwhile: the window list of Alt+Tab. Not for a mouse drag (y): it needs no keys, and
+                            // each hand-over moves Android's focus away and back.
+                            if (keyboardLent && androidEditor() && !nativeFullscreen && !minimized)
                                 injector.xdesxWindowFocus(display,!xGrab);
                             syncHost();
                         }

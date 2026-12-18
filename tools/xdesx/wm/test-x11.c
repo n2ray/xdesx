@@ -686,10 +686,21 @@ static void slow_start(Window user) {
     puts("PASS an application that opens late leaves the focus to later input");
 }
 
+/* What client.c reads when the keyboard is grabbed: 1 under a held mouse button (a drag), 0 without, -1 no grab. */
+static int grab_kind(Window w) {
+    XEvent e;
+    Window r, child;
+    int rx, ry, wx, wy, seen=0;
+    unsigned held=0;
+    while (XCheckTypedWindowEvent(d,w,FocusOut,&e)) seen|=e.xfocus.mode==NotifyGrab;
+    XQueryPointer(d,root,&r,&child,&rx,&ry,&wx,&wy,&held);
+    return seen ? (held&(Button1Mask|Button2Mask|Button3Mask))!=0 : -1;
+}
+
 static void alt_and_menus(Window user, int width) {
     Window w=create("mouse");
     XSetClassHint(d,w,&(XClassHint){.res_name="mouse",.res_class="Mouse"});
-    XSelectInput(d,w,ButtonPressMask|ButtonReleaseMask);
+    XSelectInput(d,w,ButtonPressMask|ButtonReleaseMask|FocusChangeMask);
     XMapWindow(d,w);
     AWAIT(focused(w) && title_for(w));
     XMoveResizeWindow(d,w,300,200,400,300); /* title 32 */
@@ -729,9 +740,17 @@ static void alt_and_menus(Window user, int width) {
     Atom protocols[]={atom("WM_DELETE_WINDOW"),atom("_XDESX_NATIVE_FULLSCREEN")};
     XSetWMProtocols(d,w,protocols,2);
     settle(w);
-    press_at(w,600,450,Button1); /* an Android window moves */
+    CHECK(focused(w));
+    grab_kind(w);
+    press_at(w,600,450,Button1); /* an Android window moves, and keeps the keyboard */
+    CHECK(grab_kind(w)==1);
     release_at(w,620,450);
     AWAIT(geometry(w,330,200,440,330));
+    key(XK_Tab); /* Alt is still down: the list does take it */
+    AWAIT(marked());
+    CHECK(grab_kind(w)==0);
+    key(XK_Escape);
+    AWAIT(!marked());
     CHECK(!XCheckTypedWindowEvent(d,w,ButtonPress,&e));
     XMoveWindow(d,w,310,200);
     AWAIT(geometry(w,310,200,440,330));

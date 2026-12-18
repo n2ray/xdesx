@@ -46,6 +46,30 @@ final class FullscreenDevices implements InputManager.InputDeviceListener, Displ
     }
     private final Map<String,String> assigned = new HashMap<>();
 
+    // When the only keyboard goes to an Android window, the desktop display's configuration loses its keyboard, and
+    // HyperOS plays a display transition over a screenshot that has the pointer in it: a second arrow, and a picture that
+    // stands still under a drag. A silent keyboard of ours stays on the display for as long as the real one is there.
+    private UhidKeyboard standIn;
+    private int standInSource=-1;
+
+    private void keepKeyboard(InputDevice source) {
+        if (standInSource>=0) return;
+        int id=standInSource=source.getId();
+        new Thread(() -> {
+            UhidKeyboard made=UhidKeyboard.window(source,displayId); // waits for Android to show it
+            synchronized (this) {
+                if (!closed && standInSource==id) standIn=made;
+                else if (made!=null) made.close();
+            }
+        },"xdesx-keyboard-stand-in").start();
+    }
+
+    private void dropStandIn() {
+        standInSource=-1;
+        if (standIn!=null) standIn.close();
+        standIn=null;
+    }
+
     FullscreenDevices(int displayId) throws Exception {
         Context context = AppDisplay.shellContext();
         this.displayId = displayId;
@@ -127,6 +151,7 @@ final class FullscreenDevices implements InputManager.InputDeviceListener, Displ
         boolean keyboard = d.getKeyboardType()==InputDevice.KEYBOARD_TYPE_ALPHABETIC &&
                 (editorLogin || (!d.supportsSource(InputDevice.SOURCE_MOUSE) &&
                 !d.supportsSource(InputDevice.SOURCE_MOUSE_RELATIVE) && !d.supportsSource(InputDevice.SOURCE_TOUCHPAD)));
+        if (keyboard) keepKeyboard(d);
         String destination = keyboard && editorDisplay!=null ? editorDisplay : target;
         if (passthroughDisplay!=null && !DesktopMouse.ours(d))
             destination=passthroughDisplay;
@@ -149,7 +174,11 @@ final class FullscreenDevices implements InputManager.InputDeviceListener, Displ
         try { route(id); }
         catch (ReflectiveOperationException | RuntimeException e) { Log.w("XDesX", "route input device", e); }
     }
-    public void onInputDeviceRemoved(int id) { }
+    public synchronized void onInputDeviceRemoved(int id) {
+        if (closed || id!=standInSource) return;
+        dropStandIn();
+        for (int other:inputs.getInputDeviceIds()) onInputDeviceChanged(other); // another keyboard may still be there
+    }
 
     public void onDisplayAdded(int id) { }
     public void onDisplayChanged(int id) { }
@@ -173,6 +202,7 @@ final class FullscreenDevices implements InputManager.InputDeviceListener, Displ
     @Override public synchronized void close() {
         if (closed) return;
         closed = true;
+        dropStandIn();
         inputs.unregisterInputDeviceListener(this);
         displays.unregisterDisplayListener(this);
         Map<String,String> current=null;

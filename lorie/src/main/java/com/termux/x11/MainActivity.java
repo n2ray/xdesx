@@ -288,14 +288,15 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
-     * While this window has the focus, system shortcuts are the desktop's. Otherwise Android keeps the first Tab of
-     * Alt+Tab, cancels Alt, and the application under X gets the next Tab alone. Needs CAPTURE_KEYBOARD.
+     * While the window has the focus, system shortcuts are its own: the desktop's, or the shared Mac's. Otherwise
+     * Android keeps the first Tab of Alt+Tab, cancels Alt, and X or the Mac gets the next Tab alone. Needs
+     * CAPTURE_KEYBOARD.
      */
-    private void captureKeyboard() {
+    public static void captureKeyboard(android.view.Window window) {
         try {
-            WindowManager.LayoutParams attributes = getWindow().getAttributes();
+            WindowManager.LayoutParams attributes = window.getAttributes();
             WindowManager.LayoutParams.class.getMethod("setKeyboardCaptureEnabled", boolean.class).invoke(attributes, true);
-            getWindow().setAttributes(attributes);
+            window.setAttributes(attributes);
         } catch (ReflectiveOperationException ignored) {} // an Android without it
     }
 
@@ -452,7 +453,7 @@ public class MainActivity extends AppCompatActivity {
         setContentView(R.layout.main_activity);
         if (getIntent().getBooleanExtra("xdesx_quiet",false)) findViewById(R.id.stub).setVisibility(View.GONE);
         applyWindowSettings();
-        captureKeyboard();
+        captureKeyboard(getWindow());
 
         frm = findViewById(R.id.frame);
         noServerSignal = findViewById(R.id.no_server_signal);

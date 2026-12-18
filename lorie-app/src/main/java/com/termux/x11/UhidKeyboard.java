@@ -43,6 +43,7 @@ final class UhidKeyboard {
     static final String WINDOW_NAME = "xdesx Window Keyboard";
     private String routedPort;
     private int relayId=-1;
+    private static final java.util.concurrent.atomic.AtomicInteger made = new java.util.concurrent.atomic.AtomicInteger();
     boolean matches(InputDevice source,int display) {
         InputDevice relay=InputDevice.getDevice(relayId);
         if (relay==null || !WINDOW_NAME.equals(relay.getName())) return false;
@@ -59,7 +60,7 @@ final class UhidKeyboard {
 
     static UhidKeyboard window(InputDevice source, int display) {
         UhidKeyboard result = null;
-        String port = "xdesx/window/" + android.os.Process.myPid() + "/" + display + "/" + source.getId();
+        String port = "xdesx/window/" + android.os.Process.myPid() + "/" + display + "/" + source.getId() + "/" + made.incrementAndGet();
         Object service = null;
         boolean associated = false;
         try {

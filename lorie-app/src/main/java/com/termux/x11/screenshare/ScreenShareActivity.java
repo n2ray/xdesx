@@ -231,28 +231,66 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
 
     /** No picture from the Mac for this long (an idle Mac still sends one every few seconds, at most ~20 s apart). */
     private static final long ASLEEP_MS = 60_000;
+    /** Once the picture stood still for this long it is looked at: a magenta one is a sleeping Mac's, no need to wait. */
+    private static final long LOOK_MS = 1500;
     private com.termux.x11.SleepCover sleepCover;
+    private long lookedAt;
+    /** Covered for its colour: goes again by itself when the Mac sends a real picture. */
+    private boolean colourCover;
+
+    private void cover(FrameLayout frame, ScreenShareSession s, boolean colour) {
+        s.asleep = true;
+        colourCover = colour;
+        sleepCover = new com.termux.x11.SleepCover(this, getDisplay(), getString(R.string.xd_ss_asleep));
+        sleepCover.setOnClickListener(v -> s.wake());
+        frame.addView(sleepCover, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    private void uncover() {
+        ((android.view.ViewGroup) sleepCover.getParent()).removeView(sleepCover);
+        sleepCover = null;
+    }
+
+    /** Looks at each last picture once, again if it may not have been on screen yet or could not be read. */
+    private void look(FrameLayout frame, ScreenShareSession s) {
+        long at = s.lastFrameMs();
+        if (at == lookedAt || !pictureSurfaceReady || view.getWidth() < 1 || !view.getHolder().getSurface().isValid()) return;
+        lookedAt = s.idleFor(100) ? at : 0;
+        Bitmap bm = Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888);
+        PixelCopy.request(view, bm, result -> {
+            int[] pixels = new int[16 * 9];
+            bm.getPixels(pixels, 0, 16, 0, 0, 16, 9);
+            bm.recycle();
+            if (result != PixelCopy.SUCCESS) lookedAt = 0;
+            if (result != PixelCopy.SUCCESS || s != session || isFinishing() || isDestroyed() || connecting != null) return;
+            boolean asleep = ScreenShareSession.asleepPicture(pixels);
+            if (asleep && sleepCover == null && s.idleFor(LOOK_MS)) cover(frame, s, true);
+            else if (!asleep && sleepCover != null && colourCover && s.asleep) {
+                s.asleep = false;
+                uncover();
+            }
+        }, ui);
+    }
+
     private final Runnable sleepCheck = new Runnable() {
         @Override public void run() {
             ScreenShareSession s = session;
             if (s == null || isFinishing() || isDestroyed()) return;
             FrameLayout frame = view != null && view.getParent() instanceof FrameLayout ? (FrameLayout) view.getParent() : null;
-            if (sleepCover == null && frame != null && connecting == null && s.idleFor(ASLEEP_MS)) {
-                s.asleep = true;
-                sleepCover = new com.termux.x11.SleepCover(ScreenShareActivity.this, getDisplay(), getString(R.string.xd_ss_asleep));
-                sleepCover.setOnClickListener(v -> s.wake());
-                frame.addView(sleepCover, new FrameLayout.LayoutParams(-1, -1));
+            if (sleepCover == null && frame != null && connecting == null) {
+                if (s.idleFor(ASLEEP_MS)) cover(frame, s, false);
+                else if (s.idleFor(LOOK_MS)) look(frame, s);
             } else if (sleepCover != null) {
                 if (s.asleep) {
-                    // still asleep: wait for a press
+                    // still asleep: wait for a press, or for a real picture after a magenta one
+                    if (colourCover && frame != null) look(frame, s);
                 } else if (s.lastFrameMs() > s.wokenMs) {
-                    ((android.view.ViewGroup) sleepCover.getParent()).removeView(sleepCover);  // a picture again
-                    sleepCover = null;
+                    uncover();  // a picture again
                 } else {
                     sleepCover.text(getString(R.string.xd_ss_waking));
                 }
             }
-            ui.postDelayed(this, sleepCover != null ? 1000 : 5000);
+            ui.postDelayed(this, 1000);
         }
     };
     @Override protected void onPause() {
@@ -737,6 +775,7 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         ScreenShareActivity previous=viewers.put(hostId,this);
         if(previous!=null && previous!=this)previous.finish();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (desktopInput != null) com.termux.x11.MainActivity.captureKeyboard(getWindow()); // Alt+Tab is the Mac's
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
             | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
             | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);

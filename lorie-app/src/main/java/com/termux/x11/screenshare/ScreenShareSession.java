@@ -376,6 +376,10 @@ public final class ScreenShareSession {
             MediaFormat fmt = MediaFormat.createVideoFormat(mime, width, height);
             fmt.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
             fmt.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 4 * 1024 * 1024);
+            // HyperOS votes a display rate for every video. With the picture fullscreen on HDMI that vote can apply the
+            // phone's mode number to the monitor (5: 1280x1024 there) for 40 ms, a flicker. This key of theirs turns the
+            // vote off (libmimediacodec, MiMediaCodec::configure); elsewhere it is unknown and ignored.
+            fmt.setInteger("video-analysis-mode", 1);
             c.configure(fmt, surface, null, 0);
             c.setOnFrameRenderedListener(this::rendered, ui);
             c.start();
@@ -740,6 +744,12 @@ public final class ScreenShareSession {
     }
 
     public long lastFrameMs() { return lastFrameMs; }
+
+    /** Magenta all over: what a Mac often leaves as its last frame when its display goes to sleep. */
+    static boolean asleepPicture(int[] pixels) {
+        for (int p : pixels) if ((p >> 16 & 255) < 240 || (p >> 8 & 255) > 16 || (p & 255) < 240) return false;
+        return pixels.length > 0;
+    }
 
     /** The Mac stopped long ago: restart its media now (as a turn), no waiting for an answer to a click. UI thread. */
     public void wake() {
