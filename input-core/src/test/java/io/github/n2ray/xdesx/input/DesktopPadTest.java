@@ -10,6 +10,7 @@ import org.junit.Test;
 public class DesktopPadTest {
     private final Tuning tuning = new Tuning();
     private final Recorder rec = new Recorder();
+    private final FakeScheduler clock = new FakeScheduler();
     private final Touchpad pad;
     private final Touches e = new Touches();
     private int count;
@@ -19,11 +20,12 @@ public class DesktopPadTest {
     public DesktopPadTest() {
         tuning.desktopPad = tuning.systemPointerAcceleration = true;
         tuning.density = 2;
-        pad = new Touchpad(tuning, new FakeScheduler(), rec);
+        pad = new Touchpad(tuning, clock, rec);
     }
 
     private void send(int action, int index) {
-        e.set(action, index, time += 10);
+        clock.advance(time += 10);
+        e.set(action, index, time);
         for (int i = 0; i < count; i++) e.pointer(i, (x + 25 * i) * tuning.density, y * tuning.density);
         pad.onTouch(e);
     }
@@ -118,6 +120,38 @@ public class DesktopPadTest {
         move(100, 0);
         release();
         assertEquals(Arrays.asList("button 1 down", "move 12 0", "button 1 up"), rec.raw);
+    }
+
+    @Test public void withoutAltTwoFingersScrollHoweverLongTheyRested() {
+        land(2);
+        clock.advance(time += 2 * tuning.longPressMs);
+        for (int i = 0; i < 10; i++) move(0, 5);
+        release();
+        assertTrue(rec.raw.toString(), rec.raw.stream().allMatch(s -> s.startsWith("scroll")));
+        assertTrue(rec.scrollY != 0);
+    }
+
+    @Test public void withAltTwoFingersDragAtOnceAndStillTap() {
+        tuning.rightDrag = true;
+        land(2);
+        release();
+        land(2);
+        move(0, 0);
+        move(0, 9);
+        move(12, 0);
+        land(3);
+        move(50, 0);
+        release();
+        land(2);
+        move(0, 0);
+        move(9, 0);
+        send(Touches.CANCEL, 0);
+        count = 0;
+        land(3);
+        move(12, 0);
+        release();
+        assertEquals(Arrays.asList("button 3 down", "button 3 up",
+                "button 3 down", "move 12 0", "button 3 up", "button 3 down", "button 3 up", "button 1 down", "move 12 0", "button 1 up"), rec.raw);
     }
 
     @Test public void cancelSwitchReleasesOnceAndNextStrokeWorks() {

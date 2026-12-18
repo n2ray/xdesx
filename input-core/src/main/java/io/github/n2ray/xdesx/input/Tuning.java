@@ -23,6 +23,8 @@ public final class Tuning {
     /** Desktop pad reports logical movement; Android may accelerate the virtual mouse again. */
     public boolean desktopPad;
     public boolean systemPointerAcceleration;
+    /** Desktop pad: two fingers landing now move with the right button at once (Alt is held: that resizes a window). */
+    public boolean rightDrag;
     public boolean macTracking;
     /** Convert a logical Android dp to 1/160 physical inch, separately for each display axis. */
     public float physicalX = 1, physicalY = 1;

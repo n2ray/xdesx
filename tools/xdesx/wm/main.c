@@ -35,7 +35,7 @@ static Desktop desk;
     X(_NET_WM_STATE_DEMANDS_ATTENTION) X(_NET_WM_USER_TIME) X(_NET_WM_PING) \
     X(_NET_WM_ACTION_ABOVE) X(_NET_SHOWING_DESKTOP) \
     X(_NET_WM_WINDOW_TYPE_NORMAL) X(_NET_WM_WINDOW_TYPE_DIALOG) X(_NET_WM_WINDOW_TYPE_UTILITY) \
-    X(_XDESX_TILE_WINDOW) X(UTF8_STRING) X(_MOTIF_WM_HINTS) X(_XDESX_FRAME_FOR) X(_XDESX_FRAME_STYLE) X(_XDESX_PANEL_SCALE) X(_XDESX_PREFER_DARK) \
+    X(_XDESX_TILE_WINDOW) X(UTF8_STRING) X(_MOTIF_WM_HINTS) X(_XDESX_FRAME_FOR) X(_XDESX_FRAME_STYLE) X(_XDESX_LAYOUT) X(_XDESX_PANEL_SCALE) X(_XDESX_PREFER_DARK) \
     X(_XDESX_TITLEBAR_RULE) X(_XDESX_NATIVE_FULLSCREEN) X(_GTK_FRAME_EXTENTS) X(WM_PROTOCOLS) X(WM_DELETE_WINDOW) \
     X(WM_TAKE_FOCUS) X(WM_STATE) X(WM_CHANGE_STATE) X(_XDESX_RESIZE_PREVIEW) \
     X(_XDESX_SWITCHER) X(_XDESX_CLOSE_PENDING) X(_XDESX_PANEL_REQUEST)
@@ -108,6 +108,12 @@ static void publish_state(Client *c) {
     if (c->attention) state[used++]=A(_NET_WM_STATE_DEMANDS_ATTENTION);
     if (c->iconic) state[used++] = A(_NET_WM_STATE_HIDDEN);
     put(w,A(_NET_WM_STATE),XA_ATOM,state,used);
+    /* The state names neither a tile nor the size to go back to. Both must outlive
+     * this process: its successor only sees the window as it is now. */
+    if (c->layout) {
+        const unsigned long layout[] = {c->layout,c->normal.x,c->normal.y,c->normal.w,c->normal.h};
+        put(w,A(_XDESX_LAYOUT),XA_CARDINAL,layout,5);
+    } else XDeleteProperty(display,w,A(_XDESX_LAYOUT));
     unsigned long wm[] = {c->iconic ? IconicState : NormalState, None};
     put(w,A(WM_STATE),A(WM_STATE),wm,2);
 }
@@ -430,6 +436,7 @@ static void forget(Client *c, bool destroyed) {
         XDeleteProperty(display,w,A(_NET_WM_ALLOWED_ACTIONS));
         XDeleteProperty(display,w,A(_NET_FRAME_EXTENTS));
         XDeleteProperty(display,w,A(_NET_WM_DESKTOP));
+        XDeleteProperty(display,w,A(_XDESX_LAYOUT));
     }
     if (!destroyed) clear_frame_style(c);
     destroy_frame(c);
@@ -490,6 +497,20 @@ static bool overtaken(Window w, Client *user) {
     return !same;
 }
 
+/* What publish_state() of the manager before this one left. An axis that is not
+ * taken up by the layout can have moved since, so the window itself is right. */
+static void read_layout(Client *c) {
+    unsigned long n;
+    unsigned long *old = get(c->key.xid,A(_XDESX_LAYOUT),XA_CARDINAL,&n);
+    if (n == 5 && old[0]<=(FULL|MAX_H|MAX_V|TILED) && (int)old[3]>0 && (int)old[3]<=65535 &&
+            (int)old[4]>0 && (int)old[4]<=65535) {
+        c->layout |= old[0] & TILED;
+        if (c->layout & (MAX_H|FULL|TILED)) { c->normal.x=(int)old[1]; c->normal.w=(int)old[3]; }
+        if (c->layout & (MAX_V|FULL|TILED)) { c->normal.y=(int)old[2]; c->normal.h=(int)old[4]; }
+    }
+    if (old) XFree(old);
+}
+
 static void manage(Window w, bool existing) {
     if (w == check) return;
     Client *c = find(&desk,w);
@@ -533,6 +554,7 @@ static void manage(Window w, bool existing) {
         if (state[i]==A(_NET_WM_STATE_DEMANDS_ATTENTION)) c->attention=true;
     }
     if (state) XFree(state);
+    if (existing && role == APP) read_layout(c);
     read_hints(c,!existing);
     if (minimized && role == APP) c->iconic = true;
     Rect asked=c->normal;

@@ -10,7 +10,7 @@ public final class WiredViewerRetryCheck {
 
     private static WiredViewerRetry rejected() {
         WiredViewerRetry r = new WiredViewerRetry();
-        check(r.denied(2, true, true, true));
+        check(r.denied(2, true, true));
         check(r.pending() && r.targets(2) && !r.targets(3));
         return r;
     }
@@ -18,10 +18,9 @@ public final class WiredViewerRetryCheck {
     public static void main(String[] args) {
         WiredViewerRetry normal = new WiredViewerRetry();
         check(!normal.pending());
-        check(!normal.denied(0, true, true, true));
-        check(!normal.denied(2, false, true, true));   // Hot plug.
-        check(!normal.denied(2, true, false, true));   // Cast, car or virtual.
-        check(!normal.denied(2, true, true, false));   // Existing viewer.
+        check(!normal.denied(0, true, true));
+        check(!normal.denied(2, false, true));   // Cast, car or virtual.
+        check(!normal.denied(2, true, false));   // Existing viewer.
         check(!normal.pending());
 
         // An existing viewer can land after the move call signalled an error.
@@ -59,7 +58,7 @@ public final class WiredViewerRetryCheck {
         check(cold.next(2,true,true,false,52010)==USE_PHONE);
         check(cold.next(2,true,true,false,52100)==USE_PHONE);
         check(cold.next(2,true,true,true,52101)==MOVE);
-        check(!cold.pending() && !cold.denied(2,true,true,true));
+        check(!cold.pending() && !cold.denied(2,true,true));
         check(cold.next(2,true,true,true,52102)==CANCEL);
 
         WiredViewerRetry lost = rejected();

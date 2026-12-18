@@ -16,13 +16,14 @@ package io.github.n2ray.xdesx.input;
  * is a right click. A press right after a tap does the same with the left button: moving drags, lifting is the second
  * click of a double click.</li>
  * <li>Two fingers scroll finely, with phases and momentum, or pinch to zoom.</li>
+ * <li>On the phone pad two fingers drag with the right button while Alt is held, as a mouse does to resize a window.</li>
  * <li>On the phone pad three fingers drag, four navigate (up overview, down home, sideways app switching).
  * Receiver pads keep their three-finger navigation and four-finger switcher and screen gestures.</li>
  * </ul>
  */
 public final class Touchpad {
     private static final int IDLE = 0, ONE = 1, CURSOR = 2, LONG_ARMED = 3, TAP_ARMED = 4, DRAG = 5, TWO = 6, SCROLL = 7,
-        PINCH = 8, MULTI = 9, SWITCHING = 10, DONE = 11, THREE_DRAG = 12;
+        PINCH = 8, MULTI = 9, SWITCHING = 10, DONE = 11, THREE_DRAG = 12, TWO_ARMED = 13, TWO_DRAG = 14;
     /** Sideways travel that starts app switching, and each further step. */
     private static final float SWITCH_START_DP = 40, SWITCH_STEP_DP = 80;
     /** Span change that makes two fingers a pinch, and the ratio of one zoom step. */
@@ -71,9 +72,19 @@ public final class Touchpad {
     private static final float THREE_DRAG_DP = 4;
     private long threeDownAt;
 
-    private void endThreeDrag() {
-        out.button(Input.LEFT, false);
+    private boolean fingersDrag() {
+        return state == THREE_DRAG || state == TWO_DRAG;
+    }
+
+    private void endFingersDrag() {
+        out.button(state == TWO_DRAG ? Input.RIGHT : Input.LEFT, false);
         state = DONE;
+    }
+
+    private void arm(int armed) {
+        state = armed;
+        armedTravelDp = 0;
+        pendingX = pendingY = 0;
     }
     // Momentum
     private boolean coasting;
@@ -82,9 +93,7 @@ public final class Touchpad {
     private final Runnable longPress = new Runnable() {
         @Override public void run() {
             if (state != ONE || fingers != 1 || travelDp >= tuning.slopDp) return;
-            state = LONG_ARMED;
-            armedTravelDp = 0;
-            pendingX = pendingY = 0;
+            arm(LONG_ARMED);
             out.feedback(Input.FEEDBACK_LONG_PRESS);
         }
     };
@@ -129,9 +138,7 @@ public final class Touchpad {
                 downY = lastY;
                 multi.down(t.id[0], t.x[0] / d, t.y[0] / d, t.time, false);
                 if (!tuning.desktopPad && t.time - lastTapUp < tuning.doubleTapMs) {
-                    state = TAP_ARMED;
-                    pendingX = pendingY = 0;
-                    armedTravelDp = 0;
+                    arm(TAP_ARMED);
                 } else {
                     scheduler.post(longPress, tuning.longPressMs);
                 }
@@ -143,13 +150,14 @@ public final class Touchpad {
                 onMove(t);
                 break;
             case Touches.POINTER_UP:
-                if (state == THREE_DRAG) endThreeDrag();
+                if (fingersDrag()) endFingersDrag();
                 feedMulti(t);
                 decided(multi.up(t.id[t.index], t.x[t.index] / d, t.y[t.index] / d, t.time));
                 fingers = t.count - 1;
                 if (state == SWITCHING) endSwitch();
                 if (state == SCROLL && fingers < 2) endScroll(t);
                 if (state == PINCH && fingers < 2) state = DONE;
+                if (state == TWO_ARMED) state = TWO; // a tap still, no drag with the finger that is left
                 rebase = true;
                 break;
             case Touches.UP:
@@ -171,7 +179,7 @@ public final class Touchpad {
         float d = tuning.density;
         scheduler.cancel(longPress);
         stopMomentum();
-        if (state == THREE_DRAG) endThreeDrag();
+        if (fingersDrag()) endFingersDrag();
         if (state == SWITCHING && tuning.desktopPad) endSwitch();
         fingers = t.count;
         if (fingers > maxFingers) maxFingers = fingers;
@@ -198,6 +206,7 @@ public final class Touchpad {
             twoBY = t.y[1];
             twoAt = t.time;
             velocity.clear();
+            if (tuning.desktopPad && tuning.rightDrag) arm(TWO_ARMED);
         }
         if (before == SCROLL && state != SCROLL) emitScroll(Input.END, 0, 0);
         rebase = true;
@@ -253,18 +262,25 @@ public final class Touchpad {
                 break;
             case CURSOR:
             case THREE_DRAG:
+            case TWO_DRAG:
             case DRAG:
                 moveCursor(dx, dy, interval);
                 break;
             case LONG_ARMED:
             case TAP_ARMED:
+            case TWO_ARMED:
                 // Nothing moves until it is a drag, so that a double click or a right click lands where the cursor was
                 armedTravelDp += step;
                 pendingX += dx;
                 pendingY += dy;
                 if ((tuning.desktopPad ? Math.hypot(pendingX, pendingY) : armedTravelDp) >= tuning.slopDp) {
-                    state = DRAG;
-                    out.button(Input.LEFT, true);
+                    boolean two = state == TWO_ARMED;
+                    if (two) {
+                        multi.finish();
+                        gestured = true;
+                    }
+                    state = two ? TWO_DRAG : DRAG;
+                    out.button(two ? Input.RIGHT : Input.LEFT, true);
                     if (!tuning.desktopPad) {
                         out.feedback(Input.FEEDBACK_LONG_PRESS);
                         moveCursor(pendingX, pendingY, interval);
@@ -609,7 +625,8 @@ public final class Touchpad {
     /** The stroke cannot finish (§2 cancel): whatever it holds goes up, without a click. */
     public void cancel() {
         scheduler.cancel(longPress);
-        if (state == DRAG || state == THREE_DRAG) out.button(Input.LEFT, false);
+        if (fingersDrag()) endFingersDrag();
+        else if (state == DRAG) out.button(Input.LEFT, false);
         else if (state == SCROLL) emitScroll(Input.END, 0, 0);
         else if (state == SWITCHING) out.action(Input.SWITCH_APP, 0);
         stopMomentum();

@@ -26,19 +26,22 @@ final class TouchpadView extends View {
     private final Tuning tuning;
     private final Touchpad pad;
     private final java.util.function.BooleanSupplier systemPointerRoute;
+    private final java.util.function.IntPredicate rightDrag;
     private final Touches touches = new Touches();
     private boolean used, desktopStyled, desktopDark;
     private long lastSampleAt = Long.MIN_VALUE;
 
     TouchpadView(Context c, final GestureOutput output) {
-        this(c, output, null);
+        this(c, output, null, null);
     }
 
-    TouchpadView(Context c, final GestureOutput output, java.util.function.BooleanSupplier systemPointerRoute) {
+    TouchpadView(Context c, final GestureOutput output, java.util.function.BooleanSupplier systemPointerRoute,
+                 java.util.function.IntPredicate rightDrag) {
         super(c);
         density = c.getResources().getDisplayMetrics().density;
         tuning = MotionTouches.tuning(this);
         this.systemPointerRoute = systemPointerRoute;
+        this.rightDrag = rightDrag;
         tuning.desktopPad = systemPointerRoute != null;
         if (tuning.desktopPad) tuning.longPressMs = Math.max(600, tuning.longPressMs);
         // Vibrations are the view's, the rest goes on as it is
@@ -110,6 +113,7 @@ final class TouchpadView extends View {
             invalidate();
         }
         tuning.systemPointerAcceleration = systemPointerRoute != null && systemPointerRoute.getAsBoolean();
+        tuning.rightDrag = rightDrag != null && rightDrag.test(e.getMetaState());
         // UHID stamps reports at delivery. Replaying merged pointer samples there as a burst
         // would change Android's measured velocity; two-finger scroll still uses the actual history.
         if (tuning.macTracking && (!tuning.systemPointerAcceleration || e.getPointerCount() == 2)

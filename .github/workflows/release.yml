@@ -372,6 +372,7 @@ jobs:
       run: |
         sh lorie-app/src/test/lifecycle/run.sh
         sh lorie-app/src/test/textbridge/run.sh
+        sh lorie-app/src/test/keys/run.sh
         python3 tools/xdesx/test-wm-session.py
     - name: Ubuntu launch protocol
       run: sh lorie-app/src/test/launch/run.sh

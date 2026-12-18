@@ -737,7 +737,9 @@ static void construct(GtkWidget *dock) {
     dock_layout(p);
 }
 #ifndef XDESX_PANEL_TEST
+#include "panel-keep.h"
 int main(int argc,char **argv) {
+    keep_panel();
     gtk_init(&argc,&argv);
     GtkWidget *dock=gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_widget_set_name(dock,"xdesx-panel");
@@ -753,6 +755,7 @@ int main(int argc,char **argv) {
     gtk_widget_show(dock);
     if(g_strcmp0(g_getenv("XDESX_WM_TRACE"),"1")==0)
         g_printerr("desktop trace: panel_loop_ms=%" G_GINT64_FORMAT "\n",g_get_monotonic_time()/1000);
+    watch_hang(); // not before: a slow first start is no hang
     gtk_main();
     return 0;
 }

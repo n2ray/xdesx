@@ -1,0 +1,130 @@
+package com.termux.x11;
+
+import android.view.KeyEvent;
+import java.util.Map;
+import java.util.TreeSet;
+
+/**
+ * A shortcut with Shift is the same in whatever order its modifiers go down, as on any X desktop. DesktopInput sends
+ * Shift alone to the input method and Ctrl, Alt and Super straight to X, so the order decides which way Shift takes.
+ */
+public final class ShortcutKeysCheck {
+    static final int SHIFT = 42, RIGHT_SHIFT = 54, CTRL = 29, ALT = 56, C = 46, TAB = 15;
+
+    public static void main(String[] args) {
+        // An input method hands Shift on to X, or keeps it for itself
+        for (boolean keepsShift : new boolean[]{false, true}) {
+            X x = new X(keepsShift);
+            for (int shift : new int[]{SHIFT, RIGHT_SHIFT}) {
+                expect(x, "Ctrl+Shift+C", new int[]{CTRL, shift, C});
+                expect(x, "Ctrl+Shift+C", new int[]{shift, CTRL, C});
+                expect(x, "Ctrl+Shift+Tab", new int[]{shift, CTRL, TAB});
+                expect(x, "Alt+Shift+Tab", new int[]{shift, ALT, TAB});
+            }
+            expect(x, "Ctrl+C", new int[]{CTRL, C});
+            expect(x, "Ctrl+Tab", new int[]{CTRL, TAB});
+
+            // Shift with a shortcut is no tap of Shift, which switches the language in many input methods. Alone it is one.
+            x.press(SHIFT); x.press(CTRL); x.press(C); x.release(C); x.release(CTRL); x.release(SHIFT);
+            check(x.canceled, "Shift's release after a shortcut must not look like a tap");
+            x.press(SHIFT); x.release(SHIFT);
+            check(!x.canceled, "a tap of Shift must stay one");
+
+            // The keys of a lost target go up
+            x.press(SHIFT); x.press(CTRL);
+            x.input.resetCapturedKeys();
+            check(x.held.isEmpty(), "a reset leaves " + x.held);
+        }
+        System.out.println("ShortcutKeysCheck ok");
+    }
+
+    private static void expect(X x, String wanted, int[] keys) {
+        for (int upFirst = 0; upFirst < 2; upFirst++) {
+            x.got = "";
+            for (int k : keys) x.press(k);
+            check(x.got.equals(wanted), java.util.Arrays.toString(keys) + " gives " + x.got + ", not " + wanted);
+            for (int i = 0; i < keys.length; i++) x.release(keys[upFirst == 0 ? i : keys.length - 1 - i]);
+            check(x.held.isEmpty(), wanted + " leaves " + x.held);
+        }
+    }
+
+    static void check(boolean ok, String what) {
+        if (!ok) throw new AssertionError(what);
+    }
+
+    /** X and the input method: the keys down, and the last shortcut X saw. */
+    static final class X {
+        static X now;
+        final boolean keepsShift;
+        final TreeSet<Integer> held = new TreeSet<>();
+        final DesktopInput input = new DesktopInput();
+        String got = "";
+        boolean canceled;
+
+        X(boolean keepsShift) {
+            this.keepsShift = keepsShift;
+            now = this;
+        }
+        void press(int scan) { input.capturedKey("keyboard", scan, 1, true, true); }
+        void release(int scan) { input.capturedKey("keyboard", scan, 0, true, true); }
+
+        void key(int scan, boolean down) {
+            if (!down) held.remove(scan);
+            else if (held.add(scan) && scan == TAB) shortcut("Tab", held.contains(SHIFT) || held.contains(RIGHT_SHIFT));
+        }
+        /** As InputXKB.c: the symbol decides, Shift is pressed or released around it. */
+        void symbol(int sym, boolean down) {
+            if (down) shortcut(String.valueOf((char) Character.toUpperCase(sym)), Character.isUpperCase(sym));
+        }
+        void shortcut(String key, boolean shift) {
+            got = (held.contains(CTRL) ? "Ctrl+" : "") + (held.contains(ALT) ? "Alt+" : "") + (shift ? "Shift+" : "") + key;
+        }
+        void ime(KeyEvent e) {
+            if (e.getScanCode() != SHIFT && e.getScanCode() != RIGHT_SHIFT) throw new AssertionError("to the IME: " + e.getScanCode());
+            boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+            if (!down) canceled = (e.getFlags() & KeyEvent.FLAG_CANCELED) != 0;
+            if (!keepsShift) key(e.getScanCode(), down);
+        }
+    }
+}
+
+final class InputInjector {
+    static final Map<Integer, Integer> KEYS = Map.of(42, KeyEvent.KEYCODE_SHIFT_LEFT, 54, KeyEvent.KEYCODE_SHIFT_RIGHT,
+            29, KeyEvent.KEYCODE_CTRL_LEFT, 46, KeyEvent.KEYCODE_C, 15, KeyEvent.KEYCODE_TAB);
+    static int metaOf(int scan) {
+        return scan == 42 || scan == 54 ? KeyEvent.META_SHIFT_ON : scan == 29 ? KeyEvent.META_CTRL_ON
+                : scan == 56 ? KeyEvent.META_ALT_ON | KeyEvent.META_ALT_LEFT_ON : 0;
+    }
+}
+final class UhidKeyboard { static boolean owned(String name) { return false; } }
+final class ScreenShareInput {
+    static int hardwareCharacterKeysym(int ch) { return ch; }
+    void keyWithLayout(int scan, int sym, boolean down) {}
+}
+final class MainActivity {
+    private static final MainActivity ONLY = new MainActivity();
+    private final LorieView view = new LorieView();
+    static MainActivity getInstance(String name) { return ONLY; }
+    LorieView getLorieView() { return view; }
+    MainActivity getWindow() { return this; }
+    void injectInputEvent(KeyEvent e) { ShortcutKeysCheck.X.now.ime(e); }
+}
+final class LorieView {
+    boolean connected() { return true; }
+    boolean hasWindowFocus() { return true; }
+    void sendKeyEvent(int scan, int code, boolean down) { ShortcutKeysCheck.X.now.key(scan, down); }
+    void sendKeyboardKey(int scan, boolean down) { ShortcutKeysCheck.X.now.key(scan, down); }
+    void sendLayoutKey(int sym, boolean down) { ShortcutKeysCheck.X.now.symbol(sym, down); }
+    // Not for keys
+    void setCursorHidden(boolean hidden) {}
+    void sendMouseEvent(float x, float y, int button, boolean down, boolean relative) {}
+    void sendMouseWheelEvent(float x, float y) {}
+    void sendTextEvent(byte[] text) {}
+    android.graphics.Point screenSize() { return null; }
+    android.graphics.PointF getRealCursorPosition() { return null; }
+    android.view.Display getDisplay() { return null; }
+    static boolean usesPhoneOutput(android.view.Display d) { return false; }
+    boolean matchesPhoneSurface(int w, int h) { return false; }
+    boolean mapViewPointToDesktop(float[] p) { return false; }
+    void getLocationOnScreen(int[] at) {}
+}

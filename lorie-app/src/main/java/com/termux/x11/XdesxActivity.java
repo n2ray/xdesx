@@ -479,6 +479,13 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         return fullWindow!=null && !macStreamPad() && desktopNative && !linearFullscreenPad;
     }
 
+    /** Alt with the right button resizes a window (wm/README.md). A Mac keeps its Option with a scroll. */
+    private boolean padRightDrag(int meta) {
+        XdesxWindow w=phoneInputTarget();
+        return fullWindow==null && (w==null || !w.mac()) &&
+                (input.altHeld() || keysIn.holdsKey(56) || (meta & KeyEvent.META_ALT_LEFT_ON)!=0);
+    }
+
     private float padScale(boolean inX) {
         float scale=panel.scale/100f;
         if (!inX) return scale;
@@ -1405,7 +1412,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                     float factor=macPad()?2:1;
                     input.scrollFine(y*sign*factor,x*sign*factor,phase);
                 } }
-        }, this::padUsesSystemCurve);
+        }, this::padUsesSystemCurve, this::padRightDrag);
         column.addView(pad,new android.widget.LinearLayout.LayoutParams(-1,0,1));
         mouse=new KeyInputView(this,new KeyInputView.Sink() {
             public void text(String s) { phoneText(s); }
@@ -1541,7 +1548,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         shizukuArrivalDeadline=SystemClock.uptimeMillis()+10000;
         settingsHandler.post(activationChanged);
         try {macProfiles=new XdesxMacProfiles(this);} catch(IOException e){error(e.toString());}
-        place(saved==null);
+        place();
         try { linux = new XdesxLinux(this, this::error, retry -> runOnUiThread(()->{
             if(!isFinishing() && !isDestroyed()) new android.app.AlertDialog.Builder(this)
                 .setMessage(com.termux.x11.app.R.string.xu_restart_size_linux)
@@ -1858,7 +1865,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
 
     /** Move only our existing viewer. An accepted cold launch still needs to reach
      * the requested display before its input route or the phone surface is changed. */
-    private boolean acceptWiredViewer(Display target,boolean initial) {
+    private boolean acceptWiredViewer(Display target) {
         int id=target.getDisplayId();
         MainActivity host=liveViewer();
         boolean live=host!=null;
@@ -1912,7 +1919,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 } catch (SecurityException e) {
                     // Some wired outputs reject a direct cold launch, yet accept the same
                     // move as a hot plug. Never do this for a cast, car or virtual display.
-                    if (wiredRetry.denied(id,initial,TargetDisplay.isWired(target),
+                    if (wiredRetry.denied(id,TargetDisplay.isWired(target),
                             !live && external<0 && !phoneMode && phoneDisplay<0)) {
                         clearViewerWait();
                         Log.i("Xdesx","Cold wired launch denied, preparing phone viewer for "+id);
@@ -1936,8 +1943,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
 
     /** A display that refused the desktop changed state: try it again. */
     void retryOutput() { if (!isFinishing() && !isDestroyed()) place(); }
-    private void place() { place(false); }
-    private void place(boolean initial) {
+    private void place() {
         if (isFinishing() || isDestroyed()) return;
         Display wired=output();
         XdesxApp app=(XdesxApp)getApplication();
@@ -1983,7 +1989,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if (physical && external!=wired.getDisplayId()) {
             if (switching) return;
             if (fullWindow!=null) {toggleWindow(fullWindow);return;}
-            if (!acceptWiredViewer(wired,initial)) return;
+            if (!acceptWiredViewer(wired)) return;
             desktopNative=false;
         }
         if ((phoneMode || phoneDisplay>=0) && (wired!=null || leavePhoneRequested)) {

@@ -13,7 +13,7 @@ bash tools/xdesx/test-wm-restart.sh
 sh lorie-app/src/test/lifecycle/run.sh
 ```
 
-The first command runs the state replay, checks the SurfaceControl receiver with simulated Android callbacks, then starts a private Xvfb with temporary authorization. It tests WM policy and compares independent window pixels with final screen pixels, including fully covered redraws, transparency, Shape bounding regions, wallpaper changes and click-through. The second runs the production session shell with substitute processes in temporary directories, including a failed handshake and a hung manager. The third needs Linux and kills the real WM under the real panel until the restarts end. The last runs JVM tests for desktop ownership. These checks do not require a phone.
+The first command runs the state replay, checks the SurfaceControl receiver with simulated Android callbacks, then starts a private Xvfb with temporary authorization. It tests WM policy, applies random window operations while it watches state and X resources (`test-soak.c`), and compares independent window pixels with final screen pixels, including fully covered redraws, transparency, Shape bounding regions, wallpaper changes and click-through. The second runs the production session shell with substitute processes in temporary directories, including a failed handshake and a hung manager. The third needs Linux. It hangs and kills the real WM under the real panel until the restarts end, checks that each window keeps its state and size, and then does the same to the panel. The last runs JVM tests for desktop ownership. These checks do not require a phone.
 
 On Linux with GTK 3, xvfb-run and dbus-run-session, run `bash tools/xdesx/wm/test-gtk.sh` as well. Two GTK drawing areas exercise full occlusion, partial repaint, move, resize and hide/show. The test retains an old named pixmap to confirm a new buffer replaced it.
 
@@ -23,9 +23,10 @@ The desktop packaging task compiles `main.c`, `layers.c`, `live-output.c` and `p
 
 1. The desktop shell acquires its session lock and starts X and D-Bus, then `xdesx-wm --layers`. The WM claims root redirection, adopts existing windows and publishes its EWMH properties before it acknowledges readiness on fd 3.
 2. A start that ends, answers wrongly or takes more than about two seconds is reaped and tried once more. After that the WM starts without `--layers`: frames and focus work, transparent popups may appear black, and the panel asks to save work and reopen the desktop. If that fails too, the desktop does not start and the app reports it.
-3. When the WM ends later, the panel notices that its check window is gone and starts it again. Applications keep running. Minimized windows stay minimized, because the WM adopts unmapped windows whose `WM_STATE` is iconic. A maximized window stays maximized, but its earlier size is lost.
+3. When the WM ends later, the panel notices that its check window is gone and starts it again. Applications keep running. Minimized windows stay minimized, because the WM adopts unmapped windows whose `WM_STATE` is iconic. A maximized, tiled or fullscreen window stays so and keeps the size it goes back to: `_XDESX_LAYOUT` on the window holds its layout and its normal position and size.
 4. A WM stuck in one event ends itself, so that the same restart covers it. `alarm` runs only while it handles something, so an idle desktop has no timer. Five seconds raise a first alarm, five more end it: a process that Android froze for a while gets the first one on waking and can go on.
-5. The third end within a minute of the one before starts it without `--layers`, the fourth stops the restarts. Each case shows a notice. A quiet minute starts the count again.
+5. The panel runs under a small parent of the same name (`panel-keep.h`), which starts it again when it ends or is stuck in one event for ten seconds. The new panel also starts a missing WM. Applications keep running, an open menu or dialog of the panel is gone. After three quick ends it tries once a minute.
+6. The third end of the WM within a minute of the one before starts it without `--layers`, the fourth stops the restarts. Each case shows a notice. A quiet minute starts the count again.
 
 If another compositor claims the selection, xdesx yields the overlay and keeps the WM and applications alive. The phone More menu → Desktop recovery switches this session to XRender without closing applications. The next start uses layers again.
 
@@ -96,13 +97,13 @@ The host suite checks all 2,764,800 source pixels. The simulated receiver tests 
 ## Developer trials
 
 Each beta accepts a one-start test configuration through the shell-only frame
-probe, under its own method name (`wm-beta30` here). Save work and exit the desktop normally before testing.
+probe, under its own method name (`wm-beta31` here). Save work and exit the desktop normally before testing.
 It applies to that start only. Check the returned
 `accepted=true` before opening the desktop. Use `cancel` to remove an unused
 request.
 
 ```sh
-adb shell content call --uri content://io.github.n2ray.xdesx.androidframe --method wm-beta30 --arg layers,damage,async,trace
+adb shell content call --uri content://io.github.n2ray.xdesx.androidframe --method wm-beta31 --arg layers,damage,async,trace
 ```
 
 Compare `render`, `layers`, `layers,damage`, `layers,async`, `layers,direct` and

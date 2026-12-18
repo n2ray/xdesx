@@ -1,7 +1,7 @@
 package com.termux.x11;
 
-/** Prepare an attached viewer on the phone for a wired move. Cold startup and a viewer lost
- * during reconnection each get one attempt. A physical disconnect resets that connection. */
+/** Prepare an attached viewer on the phone for a wired move. A start without any viewer, also when the
+ * display is plugged in later, and a viewer lost during reconnection each get one attempt. A physical disconnect resets that connection. */
 final class WiredViewerRetry {
     enum Step { CANCEL, WAIT_SERVICE, START_PHONE, USE_PHONE, MOVE, FAILED }
     static final long TIMEOUT_MS = 5000;
@@ -17,8 +17,8 @@ final class WiredViewerRetry {
         return attached && selected > 0 && selected == actual && (movingTask < 0 || task == movingTask);
     }
 
-    boolean denied(int id, boolean initial, boolean wired, boolean cold) {
-        if (pending() || coldAttempt == id || id <= 0 || !initial || !wired || !cold) return false;
+    boolean denied(int id, boolean wired, boolean cold) {
+        if (pending() || coldAttempt == id || id <= 0 || !wired || !cold) return false;
         coldAttempt = id;
         deadline = 0;
         target = id;

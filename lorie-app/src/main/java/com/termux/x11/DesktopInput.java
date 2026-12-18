@@ -220,6 +220,11 @@ final class DesktopInput implements InputSink {
             if (value==0) {
                 composingKeys.remove(scan);
                 next=KeyEvent.changeAction(next,KeyEvent.ACTION_UP);
+                // A Shift used for a shortcut (shortcutShift) is no tap: many IMEs switch language on one.
+                if (captured.remove(scan)!=null) {
+                    capturedView.sendKeyboardKey(scan,false);
+                    next=KeyEvent.changeFlags(next,next.getFlags()|KeyEvent.FLAG_CANCELED);
+                }
             } else composingKeys.put(scan,next);
             if (linux || value==0) dispatchImeKey(next);
             return true;
@@ -240,6 +245,12 @@ final class DesktopInput implements InputSink {
         if (!dispatchImeKey(down)) return false;
         composingKeys.put(scan,down);
         return true;
+    }
+    /** Shift alone goes to the IME, which hands it on later or keeps it. A key that goes straight to X needs it held there
+     *  first, also to look up its symbol: with Shift down before Ctrl, Ctrl+Shift+C arrived as Ctrl+C. X ignores the second press. */
+    private void shortcutShift(LorieView v) {
+        for (int shift : new int[]{42,54})
+            if (composingKeys.containsKey(shift) && captured.putIfAbsent(shift,0)==null) v.sendKeyboardKey(shift,true);
     }
     private boolean dispatchImeKey(KeyEvent event) {
         MainActivity host=MainActivity.getInstance("");
@@ -312,7 +323,7 @@ final class DesktopInput implements InputSink {
         if (linuxImeKey(physical,scan,value,linux) || value == 2) return; // XKB owns repeat, including its configured rate and delay.
         if (value == 1 && !captured.containsKey(scan)) {
             if (scan == 58) capsLock = !capsLock;
-
+            shortcutShift(v);
             if (physical != null) keyboardIds.put(scan, physical.getId());
             else keyboardIds.remove(scan);
             int sym = useAndroidLayout ? layoutSymbol(physical, scan) : 0;
@@ -344,6 +355,8 @@ final class DesktopInput implements InputSink {
             mac.keyWithLayout(scan, sym, true);
         } else if (value == 0 && captured.remove(scan) != null) mac.keyWithLayout(scan, 0, false);
     }
+
+    boolean altHeld() { return captured.containsKey(56); }
 
     boolean ctrlAltHeld() {
         return (captured.containsKey(29) || captured.containsKey(97)) && (captured.containsKey(56) || captured.containsKey(100));
