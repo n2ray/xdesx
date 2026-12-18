@@ -14,7 +14,7 @@ checks=$(ls "$here"/com/termux/x11/*Check.java)
 src="$here/../../main/java/com/termux/x11"
 classes=$(ls "$src/ResizeStep.java" "$src/KeyRoute.java" "$src/MacPasswordMask.java" "$src/PhantomMonitor.java" "$src/DesktopWatch.java" "$src/MemoryPressure.java" "$src/WiredViewerRetry.java" \
     "$src/PairingNotifications.java" "$src/RuntimePermissions.java" "$src/DirectWindowQueue.java" \
-    "$src/DesktopExperiment.java" "$src/DesktopWindowMode.java" "$src/SessionProcesses.java" "$src/DesktopState.java")
+    "$src/DesktopExperiment.java" "$src/SessionProcesses.java" "$src/DesktopState.java")
 javac -nowarn -d "$out" $classes $checks
 for check in $checks; do
     name=$(basename "$check" .java)

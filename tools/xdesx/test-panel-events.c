@@ -3,6 +3,8 @@
  * Supply an active client and show the popup without starting a full WM. */
 #define WNCK_I_KNOW_THIS_IS_UNSTABLE
 #define XDESX_PANEL_TEST
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <gtk/gtk.h>
 #include <libwnck/libwnck.h>
 #include <gdk/gdkx.h>
@@ -65,86 +67,16 @@ static void check_menu_corners(void) {
     g_object_unref(p.css);
 }
 
-static GtkWidget *trial_page(gboolean layers,GtkComboBox **choice) {
+static GtkWidget *probe_page(void) {
     GtkWidget *page=gtk_window_new(GTK_WINDOW_TOPLEVEL);
     GtkWidget *card=gtk_box_new(GTK_ORIENTATION_VERTICAL,8);
     gtk_container_add(GTK_CONTAINER(page),card);
-    *choice=GTK_COMBO_BOX(wm_startup(card));
-    wm_settings(card,layers);
+    wm_settings(card);
     return page;
 }
 
-static void check_wm_trial(void) {
-    GtkComboBox *toggle;
-    GtkWidget *page=trial_page(FALSE,&toggle);
-    g_assert_null(wm_probe_button);
-    g_assert_cmpint(gtk_combo_box_get_active(toggle),==,WM_AUTO);
-    /* A missing runtime directory must roll back the selection. */
-    gtk_combo_box_set_active(toggle,WM_ONCE);
-    g_assert_cmpint(gtk_combo_box_get_active(toggle),==,WM_AUTO);
-    gtk_widget_destroy(page);
-    g_assert_cmpint(mkdir("run",0700),==,0);
-    g_assert_cmpint(mkdir("config",0700),==,0);
-    page=trial_page(FALSE,&toggle);
-    GtkWidget *box=gtk_bin_get_child(GTK_BIN(page));
-    GList *children=gtk_container_get_children(GTK_CONTAINER(box));
-    GtkToggleButton *gpu=NULL;
-    for(GList *it=children;it;it=it->next)
-        if(GTK_IS_CHECK_BUTTON(it->data) && it->data!=enroll_button)gpu=GTK_TOGGLE_BUTTON(it->data);
-    g_list_free(children);
-    g_assert_nonnull(gpu);
-    gtk_toggle_button_set_active(gpu,TRUE);
-    g_assert_cmpint(gpu_pending(),==,1);
-    g_assert_cmpstr(gpu_once,==,"run/xdesx-wm-b28");
-    g_assert_cmpstr(gpu_request,==,"layers,gpu");
-    g_assert_false(gtk_widget_get_sensitive(GTK_WIDGET(toggle)));
-    gtk_toggle_button_set_active(gpu,FALSE);
-    g_assert_true(gtk_widget_get_sensitive(GTK_WIDGET(toggle)));
-    g_assert_cmpint(gpu_pending(),==,0);
-    g_assert_cmpint(wm_request(),==,WM_AUTO);
-    /* A shell trial with tracing belongs to the caller, not the checkbox. */
-    g_assert_true(g_file_set_contents(gpu_once,"layers,gpu,trace",-1,NULL));
-    gpu_sync(toggle,gpu);
-    g_assert_false(gtk_widget_get_sensitive(GTK_WIDGET(gpu)));
-    g_assert_false(gtk_widget_get_sensitive(GTK_WIDGET(toggle)));
-    g_assert_false(gtk_toggle_button_get_active(gpu));
-    g_assert_cmpint(gpu_pending(),==,-1);
-    g_assert_cmpint(unlink(gpu_once),==,0);
-    gpu_sync(toggle,gpu);
-    gtk_combo_box_set_active(toggle,WM_ONCE);
-    g_assert_cmpint(wm_request(),==,WM_ONCE);
-    gtk_widget_destroy(page);
-    page=trial_page(FALSE,&toggle);
-    g_assert_cmpint(gtk_combo_box_get_active(toggle),==,WM_ONCE);
-    gtk_combo_box_set_active(toggle,WM_ALWAYS);
-    g_assert_cmpint(wm_request(),==,WM_ALWAYS);
-    g_assert_false(g_file_test(wm_once,G_FILE_TEST_EXISTS));
-    gtk_widget_destroy(page);
-    page=trial_page(FALSE,&toggle);
-    g_assert_cmpint(gtk_combo_box_get_active(toggle),==,WM_ALWAYS);
-    gtk_combo_box_set_active(toggle,WM_ONCE);
-    g_assert_cmpint(wm_request(),==,WM_ONCE);
-    gtk_combo_box_set_active(toggle,WM_COMPAT);
-    g_assert_cmpint(wm_request(),==,WM_COMPAT);
-    /* An explicit P1 request, even after the page opened, belongs to its creator. */
-    g_assert_true(g_file_set_contents(wm_once,"",0,NULL));
-    gtk_combo_box_set_active(toggle,WM_ALWAYS);
-    g_assert_cmpint(gtk_combo_box_get_active(toggle),==,WM_COMPAT);
-    g_assert_false(gtk_widget_get_sensitive(GTK_WIDGET(toggle)));
-    struct stat st;
-    g_assert_cmpint(stat(wm_once,&st),==,0);
-    g_assert_cmpint(st.st_size,==,0);
-    g_assert_cmpint(unlink(wm_once),==,0);
-    gtk_widget_destroy(page);
-    page=trial_page(FALSE,&toggle);
-    g_assert_cmpint(wm_request(),==,WM_COMPAT);
-    gtk_combo_box_set_active(toggle,WM_AUTO);
-    g_assert_cmpint(wm_request(),==,WM_AUTO);
-    g_assert_false(g_file_test(wm_block,G_FILE_TEST_EXISTS));
-    gtk_widget_destroy(page);
-    g_assert_cmpint(rmdir("config"),==,0);
-
-    page=trial_page(TRUE,&toggle);
+static void check_probe(void) {
+    GtkWidget *page=probe_page();
     gtk_button_clicked(GTK_BUTTON(wm_probe_button));
     g_assert_cmpint(wm_probe_state,==,PROBE_FAILED);
     g_assert_cmpint(mkdir("bin",0700),==,0);
@@ -153,12 +85,13 @@ static void check_wm_trial(void) {
     g_assert_cmpint(wm_probe_state,==,PROBE_RUNNING);
     gtk_widget_destroy(page);
     g_assert_null(wm_probe_button);
-    page=trial_page(TRUE,&toggle);
+    page=probe_page();
     g_assert_false(gtk_widget_get_sensitive(wm_probe_button));
     gtk_button_clicked(GTK_BUTTON(wm_probe_button)); /* duplicate request */
     for(int i=0;i<200 && wm_probe_state==PROBE_RUNNING;i++)iterate(10);
     g_assert_cmpint(wm_probe_state,==,PROBE_DONE);
     g_assert_true(gtk_widget_get_sensitive(wm_probe_button));
+    struct stat st;
     g_assert_cmpint(stat("probe",&st),==,0);
     g_assert_cmpint(st.st_size,==,1);
     gtk_button_clicked(GTK_BUTTON(wm_probe_button)); /* second child exits nonzero */
@@ -166,8 +99,7 @@ static void check_wm_trial(void) {
     g_assert_cmpint(wm_probe_state,==,PROBE_FAILED);
     g_assert_true(gtk_widget_get_sensitive(wm_probe_button));
     gtk_widget_destroy(page);
-    g_assert_cmpint(rmdir("run"),==,0);
-    puts("PASS WM startup choices, cancellation, conflicting marker and asynchronous layer probe across settings reopen");
+    puts("PASS asynchronous layer probe across settings reopen");
 }
 
 static void check_mac_connect(void) {
@@ -213,66 +145,6 @@ static void check_mac_connect(void) {
     puts("PASS Mac Connect, card activation, duplicate suppression, fullscreen and three languages");
 }
 
-static void check_enrollment(void) {
-    GtkComboBox *combo;
-    const char id[]="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-    g_autofree char *path=g_strconcat("config/verified-",id,NULL),*saved=NULL;
-    g_assert_cmpint(mkdir("run",0700),==,0);
-    g_assert_cmpint(mkdir("config",0700),==,0);
-    /* The inner screen, a cast output and a broken digest have nothing to remember. */
-    const char *bad[]={NULL,"","../xdesx-wm","0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef"};
-    live_state=2;
-    for(guint i=0;i<G_N_ELEMENTS(bad);i++) {
-        if(bad[i])g_setenv("XDESX_WM_PROFILE",bad[i],TRUE);else g_unsetenv("XDESX_WM_PROFILE");
-        GtkWidget *page=gtk_window_new(GTK_WINDOW_TOPLEVEL),*box=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
-        gtk_container_add(GTK_CONTAINER(page),box);
-        wm_startup(box);
-        g_assert_false(gtk_widget_get_sensitive(enroll_button));
-        gtk_widget_destroy(page);
-        g_assert_null(enroll_button);
-    }
-    g_setenv("XDESX_WM_PROFILE",id,TRUE);
-    g_assert_true(wm_set_request(WM_ONCE));
-    g_assert_cmpint(unlink(wm_once),==,0); /* consumed by the trial now running */
-    live_state=0;
-    GtkWidget *page=gtk_window_new(GTK_WINDOW_TOPLEVEL),*box=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
-    gtk_container_add(GTK_CONTAINER(page),box);
-    combo=GTK_COMBO_BOX(wm_startup(box));
-    g_assert_false(gtk_widget_get_sensitive(enroll_button)); /* XRender proves nothing */
-    live_state=2;
-    g_setenv("XDESX_WM_GPU","1",TRUE);enroll_refresh();
-    g_assert_false(gtk_widget_get_sensitive(enroll_button)); /* nor does the GPU trial */
-    g_unsetenv("XDESX_WM_GPU");enroll_refresh();
-    g_assert_true(gtk_widget_get_sensitive(enroll_button));
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(enroll_button),TRUE);
-    g_assert_true(g_file_get_contents(path,&saved,NULL,NULL));
-    g_assert_cmpstr(saved,==,"layers\n");
-    struct stat st;
-    g_assert_cmpint(stat(path,&st),==,0);
-    g_assert_cmpint(st.st_mode&0777,==,0600);
-    g_assert_cmpint(wm_request(),==,WM_AUTO);
-    g_assert_cmpint(gtk_combo_box_get_active(combo),==,WM_AUTO);
-    live_state=0;enroll_refresh();
-    g_assert_true(gtk_widget_get_sensitive(enroll_button)); /* can always be withdrawn */
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(enroll_button),FALSE);
-    g_assert_false(g_file_test(path,G_FILE_TEST_EXISTS));
-    /* A file this setting did not write is neither followed nor removed. */
-    g_assert_cmpint(symlink("elsewhere",path),==,0);
-    live_state=2;enroll_refresh();
-    g_assert_false(gtk_widget_get_sensitive(enroll_button));
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(enroll_button),TRUE);
-    g_assert_false(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(enroll_button)));
-    g_assert_cmpint(lstat(path,&st),==,0);
-    g_assert_false(g_file_test("elsewhere",G_FILE_TEST_EXISTS));
-    g_assert_cmpint(unlink(path),==,0);
-    gtk_widget_destroy(page);
-    live_state=0;
-    g_unsetenv("XDESX_WM_PROFILE");
-    g_assert_cmpint(rmdir("config"),==,0);
-    g_assert_cmpint(rmdir("run"),==,0);
-    puts("PASS wired output enrollment: identity, proof, privacy, withdrawal and foreign files");
-}
-
 static Display *fake_wm(void) {
     Display *d=XOpenDisplay(NULL);
     Atom name=XInternAtom(d,"_NET_SUPPORTING_WM_CHECK",False);
@@ -283,38 +155,27 @@ static Display *fake_wm(void) {
     return d;
 }
 
-static void check_takeover(Display *d) {
-    g_assert_cmpint(mkdir("run",0700),==,0);
-    g_assert_cmpint(mkdir("config",0700),==,0);
-    g_assert_cmpint(symlink("../test-panel-events","bin/xfwm4"),==,0);
-    Atom state=XInternAtom(d,"WM_STATE",False);
-    Window hidden[2];
-    for(int i=0;i<2;i++) {
-        long value[]={i?WithdrawnState:IconicState,None};
-        hidden[i]=XCreateSimpleWindow(d,DefaultRootWindow(d),0,0,40,40,0,0,0);
-        XChangeProperty(d,hidden[i],state,state,32,PropModeReplace,(unsigned char *)value,2);
-    }
-    XWindowAttributes attr;
-    for(int automatic=0;automatic<2;automatic++) {
-        wm_lost=FALSE;
+/* Every replacement ends at once here: the worst case. */
+static void check_restart(void) {
+    for(int round=0;round<2;round++) {
+        /* The second round follows a quiet minute, so it counts from the start. */
+        wm_failed_at-=61*G_USEC_PER_SEC;
+        wm_plain=FALSE;
         g_setenv("XDESX_WM_MODE","layers",TRUE);
-        g_setenv("XDESX_WM_AUTO",automatic?"1":"0",TRUE);
         Display *wm=fake_wm();
         wm_guard();
         iterate(400);
-        g_assert_false(wm_lost);
-        g_assert_false(g_file_test("takeover",G_FILE_TEST_EXISTS));
+        g_assert_false(g_file_test("restarts",G_FILE_TEST_EXISTS));
         XCloseDisplay(wm); /* what the X server does for a killed client */
-        for(int i=0;i<300 && !g_file_test("takeover",G_FILE_TEST_EXISTS);i++)iterate(10);
-        g_assert_true(wm_lost);
-        g_assert_cmpint(unlink("takeover"),==,0);
-        g_assert_null(g_getenv("XDESX_WM_MODE"));
-        g_assert_cmpint(wm_request(),==,automatic?WM_COMPAT:WM_AUTO);
-        XGetWindowAttributes(d,hidden[0],&attr);
-        g_assert_cmpint(attr.map_state,==,IsViewable);
-        XGetWindowAttributes(d,hidden[1],&attr);
-        g_assert_cmpint(attr.map_state,==,IsUnmapped);
-        XUnmapWindow(d,hidden[0]);
+        for(int i=0;i<500 && !(wm_failures==4 && g_file_test("restarts",G_FILE_TEST_EXISTS));i++)iterate(10);
+        iterate(500); /* and no more after the last */
+        g_autofree char *restarts=NULL;
+        g_assert_true(g_file_get_contents("restarts",&restarts,NULL,NULL));
+        g_assert_cmpstr(restarts,==,"LLP");
+        g_assert_cmpint(unlink("restarts"),==,0);
+        g_assert_cmpint(wm_failures,==,4);
+        g_assert_true(wm_plain);
+        g_assert_cmpstr(g_getenv("XDESX_WM_MODE"),==,"wm");
         g_assert_nonnull(wm_notice);
         gtk_dialog_response(GTK_DIALOG(wm_notice),GTK_RESPONSE_CLOSE);
         g_assert_null(wm_notice);
@@ -322,16 +183,11 @@ static void check_takeover(Display *d) {
     }
     /* A replacement that already owns the screen is left alone. */
     Display *wm=fake_wm();
-    wm_lost=FALSE;
-    wm_takeover(NULL);
-    g_assert_false(wm_lost);
+    wm_failures=0;
+    wm_restart(NULL);
+    g_assert_cmpint(wm_failures,==,0);
     XCloseDisplay(wm);
-    g_unsetenv("XDESX_WM_AUTO");
-    XDestroyWindow(d,hidden[0]);XDestroyWindow(d,hidden[1]);
-    g_assert_cmpint(unlink(wm_block),==,0);
-    g_assert_cmpint(rmdir("config"),==,0);
-    g_assert_cmpint(rmdir("run"),==,0);
-    puts("PASS window manager loss: takeover, minimised windows, saved choice and notice");
+    puts("PASS window manager loss: restarts, plain fallback, limit, quiet minute and notice");
 }
 
 static void mark_close(Display *d,Window w,unsigned long stamp) {
@@ -607,16 +463,17 @@ int main(int argc,char **argv) {
         close(fd);
         return count==1?0:1;
     }
-    if(argc==2 && !strcmp(argv[1],"--compositor=on"))
-        return g_file_set_contents("takeover","",0,NULL)?0:1;
+    if(g_str_has_suffix(argv[0],"/xdesx-wm")){
+        int fd=open("restarts",O_WRONLY|O_CREAT|O_APPEND,0600);
+        return write(fd,argc==2 && !strcmp(argv[1],"--layers")?"L":argc==1?"P":"?",1)==1?1:2;
+    }
     int listener=listen_menu();
     gtk_init(&argc,&argv);
     Display *d=GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
     Panel p={.scale=125,.screen=wnck_screen_get_default()};
     check_menu_corners();
-    check_wm_trial();
-    check_enrollment();
-    check_takeover(d);
+    check_probe();
+    check_restart();
     check_close(d);
     check_panel_request(d);
     check_mac_connect();

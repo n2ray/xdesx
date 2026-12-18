@@ -565,7 +565,7 @@ else
         # The app's own desktop (:19) is the app's, not the session's, so a stop keeps it - one of it, and with the X
         # server it started. A shell whose X is gone draws nothing and nothing starts it again; two shells are two
         # desktops over one X (beta.48 left a desktop of an earlier start beside the current one, beta.50 started two at
-        # once: xfwm4 under one shell and the panel under the other, which is a drawn desktop of neither).
+        # once: the window manager under one shell and the panel under the other, which is a drawn desktop of neither).
         native=$(user_cmd_count "$user" "/files/xd/session.sh"); x19=$(user_cmd_count "$user" "xdesx-x11")
         case "$native:$x19" in
             1:1) pass "i) one native desktop (:19) survived the stop with its own X server, and a second open of the app is not a second start: a stop is the session's end, not the app's" ;;
@@ -581,7 +581,7 @@ else
         read -r managers panels under <<< "$(awk -v u="$uid" -v s="$one" '
             $1 == u {
                 sub(/^.*\//, "", $4)
-                if ($4 == "xfwm4" || $4 == "xdesx-wm") managers++
+                if ($4 == "xdesx-wm") managers++
                 else if ($4 == "xdesx-panel") panels++
                 else next
                 if ($2 == s) under++

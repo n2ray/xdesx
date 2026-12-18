@@ -1977,7 +1977,7 @@ final class BuiltinLinux {
     /** What xdesx's desktop and Ubuntu's base session run; anything else of this app's uid is a program the user opened. */
     // ponytail: a name list, so an unknown helper counts as a program; the cost is a notice instead of a restart
     private static final java.util.Set<String> BASE_PROCESSES = new java.util.HashSet<>(java.util.Arrays.asList(
-            "sh", "bash", "sleep", "stdbuf", "xprop", "pactl", "dbus-daemon", "dbus-run-sessio", "xfconfd", "xfwm4",
+            "sh", "bash", "sleep", "stdbuf", "xprop", "pactl", "dbus-daemon", "dbus-run-sessio",
             "xdesx-wm", "xdesx-panel", "xdesx-x11", "xdesx-window", "xdesx-accessibl", "xdesk-camera", "libburrow.so",
             "libtermux_va.so", "pipewire", "wireplumber", "pipewire-pulse", "at-spi-bus-laun", "at-spi2-registr",
             "xdg-permission-", "xdg-desktop-por", "xdg-document-po", "gvfsd", "gvfsd-fuse", "dconf-service",

@@ -504,9 +504,16 @@ static void manage(Window w, bool existing) {
         if (!existing) XMapWindow(display,w);
         return;
     }
-    if (existing && attr.map_state != IsViewable) return;
-
     unsigned long count;
+    bool minimized = false;
+    if (existing && attr.map_state != IsViewable) {
+        /* Left minimized by the manager before this one. */
+        unsigned long *old = get(w,A(WM_STATE),A(WM_STATE),&count);
+        minimized = old && count && old[0] == IconicState;
+        if (old) XFree(old);
+        if (!minimized) return;
+    }
+
     Atom *types = get(w,A(_NET_WM_WINDOW_TYPE),XA_ATOM,&count);
     enum Role role = APP;
     if (count && types[0]==A(_NET_WM_WINDOW_TYPE_DOCK)) role = DOCK;
@@ -527,6 +534,7 @@ static void manage(Window w, bool existing) {
     }
     if (state) XFree(state);
     read_hints(c,!existing);
+    if (minimized && role == APP) c->iconic = true;
     Rect asked=c->normal;
     if (role==APP) read_frame(c,!existing);
     bool restored=memcmp(&asked,&c->normal,sizeof(Rect))!=0;

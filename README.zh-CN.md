@@ -41,7 +41,7 @@
 
 ```mermaid
 flowchart TD
-    A["Android 应用"] -->|虚拟显示| X["xdesx 桌面 · X11 / xdesx-wm 或 xfwm4 / xdesx-panel"]
+    A["Android 应用"] -->|虚拟显示| X["xdesx 桌面 · X11 / xdesx-wm / xdesx-panel"]
     U["Ubuntu 应用 · Burrow"] -->|X11| X
     M["局域网中的 Mac"] -->|屏幕共享| X
     X --> P["手机内屏"]
@@ -51,7 +51,7 @@ flowchart TD
 
 | 组件 | 实现 |
 | --- | --- |
-| 桌面 | 内置 X 服务器、可切换的 xdesx-wm 与 xfwm4 窗口管理器，以及独立的 xdesx-panel 面板 |
+| 桌面 | 内置 X 服务器、自己的窗口管理器 xdesx-wm，以及独立的 xdesx-panel 面板 |
 | Linux | [Burrow](https://github.com/n2ray/burrow) 通过 seccomp trap 提供系统调用兼容，Ubuntu 与 Android 共享内核，无需 ptrace |
 | 图形 | Mesa Zink 将 OpenGL 转为 Vulkan。默认使用 Turnip，兼容设备可通过 [libhybris 与 WSI](linux/vendor-wsi/README.md) 使用高通原厂驱动 |
 | 音视频 | PipeWire 处理音频，[VA-API 桥接层](linux/hwvideo/README.md) 将视频解码交给 Android MediaCodec |

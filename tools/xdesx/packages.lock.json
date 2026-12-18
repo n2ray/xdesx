@@ -85,10 +85,6 @@
       "libgraphite_1.3.15_aarch64.deb",
       "15ac85737a35150cecb9e46ecb32567ae2a4fc28071cdf58fb95e1b77d7889d9"
     ],
-    "libice": [
-      "libice_1.1.2-1_aarch64.deb",
-      "7dadc832b7476778f1bf5d1164218762b5abcd1ffe0beebfcb78bc43c281fe12"
-    ],
     "libiconv": [
       "libiconv_1.19.1_aarch64.deb",
       "a1c6323eff4f660e16ae6f5832356444b3269c19a4f61146355a49e7c4be5ed1"
@@ -104,14 +100,6 @@
     "libpng": [
       "libpng_1.6.59_aarch64.deb",
       "32d61f0b1a60cf7283aa3a80e288737493df2c6b84c8c749606b77c94a10f2b2"
-    ],
-    "libsm": [
-      "libsm_1.2.6-1_aarch64.deb",
-      "b3d0577db54b9a3663ca10d894fe34ca53339d90974f9cb6c9493f133113cebd"
-    ],
-    "libuuid": [
-      "libuuid_2.42.4_aarch64.deb",
-      "ecbaab0afd7f4c2c84d687c8e4ba46794d71001866efc261a7015f663eec4e85"
     ],
     "libwayland": [
       "libwayland_1.26.0_aarch64.deb",
@@ -153,14 +141,6 @@
       "libxext_1.3.7_aarch64.deb",
       "6e98a24e0d1996d25f7db8d70ecae02cfe5fc146343428a065149003454c7fc9"
     ],
-    "libxfce4ui": [
-      "libxfce4ui_4.20.2-2_aarch64.deb",
-      "e1b97f92e71cc9231b41f713edf360c08bec5c6605391714964fd59bacedac20"
-    ],
-    "libxfce4util": [
-      "libxfce4util_4.20.1-1_aarch64.deb",
-      "284d62d3d95f89266a4e388d32da0867795b9a693100009e5cefd288d91c5c49"
-    ],
     "libxfixes": [
       "libxfixes_6.0.2_aarch64.deb",
       "d6791716490c45faae8d7fcfa782f93edceef692c79b61c40ef8191c4e546ef1"
@@ -177,10 +157,6 @@
       "libxkbcommon_1.13.3_aarch64.deb",
       "f6cacdee4067d602eabbef31cfb728f3aa01323b6304529813e5458e66dc7e69"
     ],
-    "libxpresent": [
-      "libxpresent_1.0.2_aarch64.deb",
-      "b445ddb27d718ccd1568e53f40023df6039a7f329d991ea090327bedc880621f"
-    ],
     "libxrandr": [
       "libxrandr_1.5.5_aarch64.deb",
       "07d0ff1c6baa4d343d56706b71781af8ad4c494c345fee5dc542c53732ef08d2"
@@ -188,10 +164,6 @@
     "libxrender": [
       "libxrender_0.9.13_aarch64.deb",
       "66b96ac572a9133836b638fb773b0dde4980541d9c49279a75a9ebace8f827c8"
-    ],
-    "libxres": [
-      "libxres_1.2.3_aarch64.deb",
-      "af0845006a2526e40209e79a80bd63d953ed4be36f46499b7515fc3a6ae0bea8"
     ],
     "pango": [
       "pango_1.59.0_aarch64.deb",
@@ -208,14 +180,6 @@
     "xcb-util": [
       "xcb-util_0.4.1-1_aarch64.deb",
       "95f985a71136c6036a61db655315b291b7ef83e281bedc4493838c91d9da4f2e"
-    ],
-    "xfconf": [
-      "xfconf_4.20.0_aarch64.deb",
-      "e34f6e2c145ee0f949a6cdc7ed92708d8ec08b9978720c7ee1bdfbd3c451a640"
-    ],
-    "xfwm4": [
-      "xfwm4_4.20.0-3_aarch64.deb",
-      "468abba229fc57ff2ea73ddabfb3d632452d75732e0a92a697c52364a75ddbd7"
     ],
     "xkeyboard-config": [
       "xkeyboard-config_2.49_all.deb",

@@ -9,10 +9,10 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Map;
 
-/** Private, one-start diagnostics. A trial never edits the saved startup choice. */
+/** Private, one-start diagnostics. Not a user setting. */
 final class DesktopExperiment {
     // Keep the shell method, build guard and one-start file on the same beta.
-    private static final int BETA=28;
+    private static final int BETA=29;
     static final String REQUEST="run/xdesx-wm-b"+BETA;
     private static volatile DesktopExperiment current=new DesktopExperiment("");
     final String mode;
@@ -22,7 +22,7 @@ final class DesktopExperiment {
         String[] parts=request.split(",",-1);
         boolean d=false,a=false,r=false,t=false,c=false,p=false,g=false;
         String m=parts[0];
-        if (!m.equals("layers") && !m.equals("compat") && !m.equals("wm") &&
+        if (!m.equals("layers") && !m.equals("wm") &&
             !m.equals("render") && !m.isEmpty())
             throw new IllegalArgumentException();
         for (int i=1;i<parts.length;i++) {
@@ -59,7 +59,6 @@ final class DesktopExperiment {
         Path p=prefix.toPath().resolve(REQUEST);
         if ("cancel".equals(value)) return Files.deleteIfExists(p);
         new DesktopExperiment(value); // Validate before touching the one-shot setting.
-        if (!Files.notExists(prefix.toPath().resolve("run/xdesx-wm-once"),LinkOption.NOFOLLOW_LINKS)) return false;
         Files.createDirectories(p.getParent());
         Files.write(p,value.getBytes(StandardCharsets.US_ASCII),StandardOpenOption.CREATE_NEW);
         return true;
@@ -69,8 +68,7 @@ final class DesktopExperiment {
         DesktopExperiment next=new DesktopExperiment("");
         Path p=prefix.toPath().resolve(REQUEST);
         try {
-            if (Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS) && Files.size(p)<=64 &&
-                    !Files.exists(prefix.toPath().resolve("run/xdesx-wm-once"),LinkOption.NOFOLLOW_LINKS)) {
+            if (Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS) && Files.size(p)<=64) {
                 String s=new String(Files.readAllBytes(p),StandardCharsets.US_ASCII).trim();
                 DesktopExperiment request=new DesktopExperiment(s);
                 Files.delete(p);

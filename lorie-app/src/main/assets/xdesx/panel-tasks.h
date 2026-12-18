@@ -67,7 +67,7 @@ static GtkWidget *task_window_menu(WnckWindow *w) {
     GtkWidget *move=item(menu,T("移动"));
     gtk_widget_set_sensitive(move,(wnck_window_get_actions(w)&WNCK_WINDOW_ACTION_MOVE)!=0);
     g_signal_connect_object(move,"activate",G_CALLBACK(move_task),w,0);
-    if(g_getenv("XDESX_WM_MODE") && !wnck_window_get_transient(w) && !wnck_window_is_fullscreen(w)){
+    if(!wnck_window_get_transient(w) && !wnck_window_is_fullscreen(w)){
         const char *names[]={T("恢复原来大小"),T("贴靠左半屏"),T("贴靠右半屏"),
             T("贴靠左上角"),T("贴靠右上角"),T("贴靠左下角"),T("贴靠右下角")};
         GtkWidget *tiles=gtk_menu_new();

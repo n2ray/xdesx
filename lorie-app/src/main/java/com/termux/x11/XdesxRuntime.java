@@ -50,17 +50,8 @@ final class XdesxRuntime {
     private final SurfaceProbe surfaceProbe=new SurfaceProbe();
     private int layerSession=-1;
 
-    synchronized boolean layerModeSelected() {
-        return layerSession>=0 || DesktopWindowMode.wantsLayers(prefix);
-    }
+    synchronized boolean hasWindowLayers() { return layerSession>=0; }
 
-    /** Do not stop or replace a running WM. The startup choice is independent
-     * of the in-session request, which needs a connected X server. */
-    synchronized boolean useCompatibleDesktop() {
-        boolean saved=DesktopWindowMode.clearLayers(prefix);
-        if (layerSession>=0) SurfaceProbe.useXRender();
-        return saved;
-    }
     /** The controller of the desktop that is up, the last one to ask for it (its callbacks, its notifications). */
     private volatile Menu menu;
     private volatile ResizeGate gate;
@@ -99,14 +90,20 @@ final class XdesxRuntime {
         try (InputStream in=context.getAssets().open("xdesx/session.sh")) {
             Files.copy(in,path("session.sh").toPath(),StandardCopyOption.REPLACE_EXISTING);
         }
-        // Older versions hosted the panel as an Xfce plugin. Only retire
-        // generated links and descriptors, preserving the user's settings.
-        for (String legacy : new String[]{"bin/xfce4-panel","lib/xfce4/panel/wrapper-2.0",
-                "lib/xfce4/panel/plugins/libxdesx.so","lib/libxfce4panel-2.0.so",
-                "lib/libxfce4windowing-0.so","lib/libdisplay-info.so","lib/libgtk-layer-shell.so"}) {
-            java.nio.file.Path entry=path(legacy).toPath();
-            if (Files.isSymbolicLink(entry)) Files.deleteIfExists(entry);
-        }
+        // Programs and libraries an earlier version linked and this one does not
+        // (the Xfce panel, xfwm4, xfconf) point into an APK that is gone. A live
+        // link was renewed above. The user's settings stay.
+        for (String dir:new String[]{"bin","lib","libexec"}) if (path(dir).isDirectory())
+            try (java.util.stream.Stream<java.nio.file.Path> all=Files.walk(path(dir).toPath())) {
+                for (java.nio.file.Path entry:(Iterable<java.nio.file.Path>)all::iterator)
+                    if (Files.isSymbolicLink(entry) && Files.notExists(entry)) Files.delete(entry);
+            }
+        // xfwm4's data: nothing else used these directories
+        for (String dir:new String[]{"share/xfwm4","share/themes"}) if (path(dir).isDirectory())
+            try (java.util.stream.Stream<java.nio.file.Path> all=Files.walk(path(dir).toPath())) {
+                for (java.nio.file.Path entry:(Iterable<java.nio.file.Path>)all.sorted(java.util.Comparator.reverseOrder())::iterator)
+                    Files.delete(entry);
+            }
         Files.deleteIfExists(path("share/xfce4/panel/plugins/xdesx.desktop").toPath());
         Files.deleteIfExists(path("share/xfce4/panel/plugins/applicationsmenu.desktop").toPath());
         // The UI font is the phone's own (fonts.conf below); the Source Han Sans copy of before goes
@@ -125,7 +122,7 @@ final class XdesxRuntime {
      *
      * @return true when this call is the start (its thread runs it), false when a desktop was already starting or running
      */
-    boolean start(String profile,XdesxNotifications notifications, Menu menu, ResizeGate gate) {
+    boolean start(XdesxNotifications notifications, Menu menu, ResizeGate gate) {
         this.notifications=notifications; this.menu=menu; this.gate=gate;
         int token=state.start();
         if (token<0) {
@@ -137,7 +134,7 @@ final class XdesxRuntime {
             }
             return false;
         }
-        new Thread(() -> run(token,profile),"xdesx-start").start();
+        new Thread(() -> run(token),"xdesx-start").start();
         return true;
     }
 
@@ -302,15 +299,6 @@ final class XdesxRuntime {
         // session's numeric ids. Only publish a complete catalog for this start.
         for (String stale:new String[]{"apps.tsv","run/apps.tsv","run/calendar-apps","run/clock-apps"})
             Files.deleteIfExists(path(stale).toPath());
-        int scale=100;
-        List<String> state=path("run/panel-state").isFile()?Files.readAllLines(path("run/panel-state").toPath()):Collections.emptyList();
-        if(!state.isEmpty())scale=Integer.parseInt(state.get(0));
-        String[] options=state.size()>3 ? state.get(3).split(" ") : new String[0];
-        boolean dark=options.length>10 && "1".equals(options[10]);
-        text("config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml",
-            "<channel name='xfwm4' version='1.0'><property name='general' type='empty'><property name='box_resize' type='bool' value='true'/>"+
-            "<property name='theme' type='string' value='Xdesx"+(dark?"Dark":"")+scale+"'/>"+
-            "<property name='show_frame_shadow' type='bool' value='false'/><property name='show_dock_shadow' type='bool' value='false'/></property></channel>");
         // The phone's own UI font (owner, 7 December: near-native, and MiSans and the like are made for screens): the
         // vendors' first, then Android's Noto Sans CJK, which every phone has; no font in the APK. Rendering for a
         // desktop that is scaled up: grey anti-aliasing (subpixel colour would smear when scaled), light hinting (the
@@ -323,7 +311,7 @@ final class XdesxRuntime {
         text("run/xdesx-version",com.termux.x11.BuildConfig.VERSION_NAME);  // the About page shows it
         text("fonts.conf","<fontconfig><dir>"+dir+"/share/fonts</dir><dir>/system/fonts</dir><dir>/product/fonts</dir>"
             +"<alias binding=\"strong\"><family>sans-serif</family><prefer>"+UI_FONTS+"</prefer></alias>"
-            // GTK and xfwm4 ask for "Sans", which only Ubuntu's conf.d makes sans-serif; there is none here
+            // GTK asks for "Sans", which only Ubuntu's conf.d makes sans-serif; there is none here
             +"<alias binding=\"strong\"><family>Sans</family><prefer>"+UI_FONTS+"</prefer></alias>"
             +"<match target=\"font\"><edit name=\"antialias\" mode=\"assign\"><bool>true</bool></edit><edit name=\"hinting\" mode=\"assign\"><bool>true</bool></edit>"
             +"<edit name=\"hintstyle\" mode=\"assign\"><const>hintslight</const></edit><edit name=\"rgba\" mode=\"assign\"><const>none</const></edit>"
@@ -333,8 +321,7 @@ final class XdesxRuntime {
             +"<edit name=\"hintstyle\" mode=\"assign\"><const>hintfull</const></edit><edit name=\"autohint\" mode=\"assign\"><bool>false</bool></edit></match>"
             +"<cachedir>"+dir+"/cache/fonts</cachedir></fontconfig>");
         text("dbus.conf","<busconfig><type>session</type><listen>unix:path="+dir+"/run/bus</listen><auth>EXTERNAL</auth>"+
-            "<servicedir>"+dir+"/services</servicedir><policy context=\"default\"><allow send_destination=\"*\"/><allow receive_sender=\"*\"/><allow own=\"*\"/></policy></busconfig>");
-        text("services/org.xfce.Xfconf.service","[D-BUS Service]\nName=org.xfce.Xfconf\nExec="+dir+"/lib/xfce4/xfconf/xfconfd\n");
+            "<policy context=\"default\"><allow send_destination=\"*\"/><allow receive_sender=\"*\"/><allow own=\"*\"/></policy></busconfig>");
     }
     // App labels, package metadata and PNGs can take longer than the entire X
     // startup. Only this worker and the next session's setup touch these files.
@@ -455,7 +442,7 @@ final class XdesxRuntime {
      * then nothing is spawned - or it ends the desktop that was spawned, never neither of the two (beta.50: run() reset
      * the flag its close had set, and a start that was meant to be cancelled started a second shell).
      */
-    private void run(int token,String profile) {
+    private void run(int token) {
         long start=android.os.SystemClock.uptimeMillis();
         try {
             // close() may cancel a start while it is unpacking. Only the background starters
@@ -469,7 +456,7 @@ final class XdesxRuntime {
                 if (!state.current(token)) return;
                 apps=Collections.emptyList();
                 configure();
-                spawn(token,profile,start);
+                spawn(token,start);
             }
             if (!state.current(token)) return;
             android.util.Log.i("XDesX","desktop shell spawned after "+(android.os.SystemClock.uptimeMillis()-start)+" ms");
@@ -490,7 +477,7 @@ final class XdesxRuntime {
     }
 
     /** The desktop's shell, with the environment it draws in; the socket it opens windows through is this start's own. */
-    private void spawn(int token,String profile,long start) throws IOException {
+    private void spawn(int token,long start) throws IOException {
         String dir=prefix.getPath();
         socketName="xdesx-menu-"+UUID.randomUUID();
         ProcessBuilder b=new ProcessBuilder("/system/bin/sh",script(context).getPath()).directory(prefix);
@@ -508,14 +495,8 @@ final class XdesxRuntime {
         b.redirectErrorStream(true).redirectOutput(logs==null?path("session.log"):new File(logs,"xdesx-session.log"));
         synchronized(this) {
             if (!state.current(token)) return;
-            // The desktop lock holder consumes the one-shot marker. A normal
-            // desktop must never serve Android layer handles on its menu socket.
             DesktopExperiment trial=DesktopExperiment.begin(prefix,env);
-            boolean auto=trial.mode.isEmpty() && DesktopWindowMode.automatic(prefix,profile);
-            boolean layers=trial.mode.isEmpty() ? auto || DesktopWindowMode.wantsLayers(prefix)
-                    : trial.mode.equals("layers");
-            env.put("XDESX_WM_AUTO",auto?"1":"0");
-            if (profile!=null) env.put("XDESX_WM_PROFILE",profile);
+            boolean layers=trial.mode.isEmpty() || trial.mode.equals("layers");
             if (trial.trace) {
                 env.put("XDESX_START_MS",String.valueOf(start));
                 android.util.Log.i("XDesX","desktop trace: token="+token+" start_ms="+start+

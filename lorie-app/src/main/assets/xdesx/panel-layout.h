@@ -1,6 +1,6 @@
 // Track normal geometry independently of maximization. Coalesce configure bursts.
 // Every screen (panel-state's layout key) has its own memory: in this session per X window (screens), across
-// restarts per app (config/layout/<key>/<class hash>, which xfwm4 reads when a window of the app is mapped).
+// restarts per app (config/layout/<key>/<class hash>, which the window manager reads when a window of the app is mapped).
 typedef struct {
     Panel *panel;
     WnckWindow *window;
@@ -27,7 +27,7 @@ static void remember_geometry(Placement *t,const char *screen,int max) {
 static gboolean save_position(gpointer data) {
     Placement *t=data;
     t->timer=0;
-    // A relayout pending: the screen changed and this geometry is xfwm4's clamp of it, not the user's. The
+    // A relayout pending: the screen changed and this geometry is the window manager's clamp of it, not the user's. The
     // relayout's own move saves again, then on the new screen.
     if (!t->panel->remember || t->panel->relayout_timer ||
         wnck_window_is_fullscreen(t->window) || wnck_window_is_minimized(t->window)) return G_SOURCE_REMOVE;
@@ -74,10 +74,10 @@ static void watch_window(WnckScreen *screen,WnckWindow *w,Panel *p) {
     g_signal_connect(w,"state-changed",G_CALLBACK(state_change),t);
 }
 
-// Keep windows at the same relative place when the X screen changes size. xfwm4
+// Keep windows at the same relative place when the X screen changes size. The window manager
 // resizes maximized/fullscreen windows itself and only keeps a strip of the others
 // visible. GDK emits size-changed while handling the root event, before the frame
-// moves xfwm4 makes in reaction, so wnck still holds the old frame geometry here.
+// moves the window manager makes in reaction, so wnck still holds the old frame geometry here.
 static gboolean relayout_candidate(Panel *p,WnckWindow *w) {
     WnckWindowType type=wnck_window_get_window_type(w);
     if ((type!=WNCK_WINDOW_NORMAL && type!=WNCK_WINDOW_DIALOG && type!=WNCK_WINDOW_UTILITY) ||
@@ -135,7 +135,7 @@ static gboolean relayout_windows(gpointer data) {
             y=own ? CLAMP(own->y,a.y,a.y+a.height-height) : CLAMP(a.y+(int)lround(fy*a.height-height/2.),a.y,a.y+a.height-height);
             wnck_window_get_geometry(w,&cx,&cy,&cw,&ch);
             // libwnck takes frame geometry and converts it to the client window with
-            // _NET_FRAME_EXTENTS; static gravity stops xfwm4 adding the frame again.
+            // _NET_FRAME_EXTENTS; static gravity stops the window manager adding the frame again.
             if (x!=cx || y!=cy || width!=cw || height!=ch)
                 wnck_window_set_geometry(w,WNCK_WINDOW_GRAVITY_STATIC,mask,x,y,width,height);
         }
@@ -144,7 +144,7 @@ static gboolean relayout_windows(gpointer data) {
     return G_SOURCE_REMOVE;
 }
 // One pass per burst: remember the geometry before the first change, act once
-// xfwm4 and the panel strut have settled on the new size.
+// The window manager and the panel strut have settled on the new size.
 static void queue_relayout(Panel *p) {
     if (p->relayout_timer) g_source_remove(p->relayout_timer);
     else for (GList *l=wnck_screen_get_windows(p->screen);l;l=l->next) {

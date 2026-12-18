@@ -1483,8 +1483,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 if(fullWindow!=null && !switching) fullWindow.stop();
             }
             public void recover(){panelAction("recover");}
-            public boolean layerModeSelected(){return runtime!=null && runtime.layerModeSelected();}
-            public boolean useCompatibleDesktop(){return runtime!=null && runtime.useCompatibleDesktop();}
+            public boolean hasWindowLayers(){return runtime!=null && runtime.hasWindowLayers();}
+            public boolean restoreDisplay(){return SurfaceProbe.useXRender();}
             public void permissions(){connectionPage();}
             public void cast(){if(injector==null)setup();else cast.show();}
             public void endSession(){confirmEndDesktop();}
@@ -1563,20 +1563,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
      */
     private void openDesktop() {
         runtime=XdesxRuntime.get(this,this::error);
-        // Snapshot only the output selected for this cold start. Reattaching to a
-        // live desktop must never replace its manager or consume another trial.
-        Display target=output();
-        String profile=null;
-        if (TargetDisplay.isWired(target)) {
-            try {
-                Display.Mode m=target.getMode();
-                profile=DesktopWindowMode.profile(android.os.Build.DEVICE,android.os.Build.VERSION.SDK_INT,
-                        ScreenProfiles.wiredKey(target),m.getPhysicalWidth(),m.getPhysicalHeight(),m.getRefreshRate());
-            } catch (RuntimeException unavailable) {
-                Log.w("Xdesx","Cannot identify wired desktop output",unavailable);
-            }
-        }
-        runtime.start(profile,notifications,
+        runtime.start(notifications,
             (key,app) -> runOnUiThread(() -> openWindow(key,app,SystemClock.elapsedRealtime()+25000)),
             (key,component,reply) -> runOnUiThread(() -> prepareResizedApp(key,component,reply)));
     }

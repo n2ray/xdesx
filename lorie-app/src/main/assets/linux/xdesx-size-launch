@@ -43,7 +43,7 @@ def windows():
 
 
 def request_close(ids):
-    # Ask xfwm4 to close the clients normally so document save dialogs still work.
+    # Ask the window manager to close the clients normally so document save dialogs still work.
     x = ctypes.CDLL("libX11.so.6")
     ptr, ulong, integer = ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int
     class Message(ctypes.Structure):

@@ -402,14 +402,8 @@ Two things in the log are red herrings and one is real:
 
 ### Window titles: "(on xdesk)" on every window
 
-The desktop's window manager runs on this side (`tools/xdesx/xfwm`, the Bionic xfwm4 4.20 the app ships), and Burrow
-gives the guest its own nodename from `/etc/hostname` (`xdesx`). Every guest program puts that name in
-`WM_CLIENT_MACHINE`, and xfwm4 titles a client whose machine differs from *its own* `gethostname()` as remote:
-`name (on xdesk)` on every window (`src/client.c`, `clientCreateTitleName`). Neither name is wrong - the WM is not in
-the guest - so the session tells the WM the guest's name: `session.sh` exports `XDESK_LOCAL_HOSTS` from the guest's
-`/etc/hostname`, and `local-hostname.patch` treats the names in it as local for the title. Only the title:
-`clientTerminate()` still wants the WM's own name before it signals a pid, because a guest pid is not a pid on this
-side. `tools/xdesx/xfwm/hostname-rule.c` is the rule on its own, with its tests.
+Up to 1.0.3 the app shipped xfwm4, which titled every guest window as one of another machine, and a patch corrected
+that. `xdesx-wm` shows the title the program gives and needs no host name.
 
 
 ## The one Mesa: the tarball `xdesk-gpu` installs

@@ -117,11 +117,10 @@ def nativeDesktop = tasks.register('packageXdesxRuntime', Exec) {
     }
     inputs.property('androidLibraries', androidLibraries)
     doFirst { environment 'XDESX_ANDROID_LIBRARIES', androidLibraries.get() }
-    inputs.files(rootProject.file('tools/xdesx/package-runtime.py'), rootProject.file('tools/xdesx/packages.lock.json'), rootProject.file('tools/xdesx/vte-anchor.c'),
+    inputs.files(rootProject.file('tools/xdesx/package-runtime.py'), rootProject.file('tools/xdesx/packages.lock.json'), rootProject.file('tools/xdesx/vte-anchor.c'), rootProject.file('tools/xdesx/cursors.py'),
         file('src/main/assets/xdesx/panel-anchor.h'),
         file('src/main/assets/xdesx/client.c'), file('src/main/assets/xdesx/panel.c'))
     inputs.files(fileTree('src/main/assets/xdesx') { include '*.h' })
-    inputs.dir(rootProject.file('tools/xdesx/xfwm'))
     inputs.dir(rootProject.file('tools/xdesx/wm'))
     inputs.dir(rootProject.file('tools/xdesx/art'))
     outputs.file(file('src/main/assets/xdesx/runtime.zip'))

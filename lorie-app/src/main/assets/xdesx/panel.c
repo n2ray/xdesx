@@ -1,6 +1,5 @@
 #define WNCK_I_KNOW_THIS_IS_UNSTABLE
 #include <gtk/gtk.h>
-#include <xfconf/xfconf.h>
 #include <libwnck/libwnck.h>
 #include <gdk/gdkx.h>
 #include <X11/Xatom.h>
@@ -536,13 +535,8 @@ static void refresh(Panel *p) {
             gtk_widget_set_size_request(p->logo,icon,icon);
             style_desktop(p);
             dock_layout(p);
-            char theme[32];snprintf(theme,sizeof(theme),"Xdesx%s%d",dark?"Dark":"",scale);
-            xfconf_channel_set_string(xfconf_channel_get("xfwm4"),"/general/theme",theme);
-            xfconf_channel_set_string(xfconf_channel_get("xfwm4"),"/general/title_alignment","left");
             desktop_cursor(p);
             schedule_tasks(p);
-            const char *font="Sans Bold 10";
-            xfconf_channel_set_string(xfconf_channel_get("xfwm4"),"/general/title_font",font);
         }
         if(colors_changed && !scale_changed && !palette_changed && !language_changed)style_desktop(p);
         if(palette_changed){
@@ -711,7 +705,7 @@ static void construct(GtkWidget *dock) {
     watch_anchor_clicks(p);
     gdk_window_add_filter(NULL,anchor_event,p);
     queue_anchor(p);
-    if(g_getenv("XDESX_WM_MODE")){wm_guard();close_guard();gdk_window_add_filter(NULL,panel_request,main);}
+    wm_guard();close_guard();gdk_window_add_filter(NULL,panel_request,main);
     g_signal_connect(p->screen,"active-window-changed",G_CALLBACK(active_task_changed),p);
     g_signal_connect(p->screen,"window-opened",G_CALLBACK(watch_task),p);
     g_signal_connect(p->screen,"window-opened",G_CALLBACK(task_opened),p);
@@ -745,8 +739,6 @@ static void construct(GtkWidget *dock) {
 #ifndef XDESX_PANEL_TEST
 int main(int argc,char **argv) {
     gtk_init(&argc,&argv);
-    GError *error=NULL;
-    if(!xfconf_init(&error)) { g_warning("xfconf: %s",error->message); g_error_free(error); return 1; }
     GtkWidget *dock=gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_widget_set_name(dock,"xdesx-panel");
     gtk_window_set_title(GTK_WINDOW(dock),"xdesx-panel");
@@ -762,7 +754,6 @@ int main(int argc,char **argv) {
     if(g_strcmp0(g_getenv("XDESX_WM_TRACE"),"1")==0)
         g_printerr("desktop trace: panel_loop_ms=%" G_GINT64_FORMAT "\n",g_get_monotonic_time()/1000);
     gtk_main();
-    xfconf_shutdown();
     return 0;
 }
 #endif

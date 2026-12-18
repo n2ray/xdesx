@@ -1,5 +1,5 @@
 """Bundle the arm64 Bionic desktop from pinned Termux debs and resolve its ELF closure."""
-from xfwm import theme
+import cursors
 import gzip
 import hashlib
 import json
@@ -73,15 +73,14 @@ def install(name):
         subprocess.run(["tar","-xf",f.name,"-C",work],check=True)
     selected.add(name)
 
-for n in (["xfwm4","xfconf","dbus","glib","libx11","libxcb","xorgproto","xkeyboard-config","gsettings-desktop-schemas","gtk3","libxau","libxdmcp"] if update else packages):
+for n in (["libwnck","dbus","glib","libx11","libxcb","xorgproto","xkeyboard-config","gsettings-desktop-schemas","gtk3","libxau","libxdmcp"] if update else packages):
     install(n)
-programs=["bin/xfwm4","bin/dbus-daemon","lib/xfce4/xfconf/xfconfd",
-          "libexec/gio-launch-desktop"]
+programs=["bin/dbus-daemon","libexec/gio-launch-desktop"]
 system=set("libandroid.so libc.so libdl.so liblog.so libm.so libz.so libEGL.so libGLESv1_CM.so libGLESv2.so libGLESv3.so libjnigraphics.so libOpenSLES.so libvulkan.so libmediandk.so libnativewindow.so libaaudio.so".split())
-roots=programs+["lib/libgtk-3.so","lib/libatk-1.0.so","lib/libXcursor.so","lib/libXi.so","lib/libXfixes.so","lib/libX11-xcb.so","lib/libxkbcommon.so","lib/libxcb-dri3.so","lib/libwnck-3.so","lib/libxfconf-0.so"]
+roots=programs+["lib/libgtk-3.so","lib/libatk-1.0.so","lib/libXcursor.so","lib/libXi.so","lib/libXfixes.so","lib/libX11-xcb.so","lib/libxkbcommon.so","lib/libxcb-dri3.so","lib/libwnck-3.so"]
 def needs(path):
     return ["lib/"+n for n in re.findall(r'Shared library: \[(.*?)\]',subprocess.check_output([BIN/"llvm-readelf","-d",path],text=True)) if n not in system]
-# --lock seeds the pinned programs only, and compiling them needs the headers of everything they link against, so
+# --lock seeds the pinned programs only, and compiling the window manager and the panel needs the headers of everything they link against, so
 # the closure is installed before the build: each file that is not on disk yet comes from its Contents owner.
 if update:
     seen,stack=set(),list(roots)
@@ -91,7 +90,6 @@ if update:
         seen.add(item)
         if not (prefix/item).exists(): install(owners[item])
         stack.extend(needs(prefix/item))
-subprocess.run([sys.executable,HERE/"xfwm/build.py",prefix,BIN/"aarch64-linux-android30-clang",CACHE,work],check=True)
 pending=list(roots)
 links={}
 blobs={}
@@ -115,8 +113,7 @@ links["bin/xdesx-window"]=client.name
 # Compile the window manager and panel against the same pinned Bionic ABI as its host.
 includes = ["include", "include/gtk-3.0", "include/glib-2.0", "lib/glib-2.0/include",
             "include/cairo", "include/pango-1.0", "include/harfbuzz", "include/gdk-pixbuf-2.0",
-            "include/atk-1.0", "include/xfce4",
-            "include/xfce4/xfconf-0", "include/libwnck-3.0", "include/freetype2"]
+            "include/atk-1.0", "include/libwnck-3.0", "include/freetype2"]
 wm=native/"libxdwm.so"
 subprocess.run([BIN/"aarch64-linux-android30-clang","-O2","-std=c11",
     *["-I"+str(prefix/i) for i in includes],
@@ -133,8 +130,8 @@ subprocess.run([BIN/"aarch64-linux-android30-clang","-O2","-fPIC","-fno-stack-pr
 subprocess.run([BIN/"ld.lld","-shared","-z","noexecstack","-o",anchor,work/"anchor.o"],check=True)
 panel=native/"libxdpanel.so"
 subprocess.run([BIN/"aarch64-linux-android30-clang","-O2","-fPIE","-pie",
-    *["-I"+str(prefix/i) for i in includes],"-I"+str(HERE/"xfwm"),assets/"panel.c","-L"+str(prefix/"lib"),
-    "-Wl,--allow-shlib-undefined","-latk-1.0","-lpango-1.0","-lxfconf-0","-lwnck-3","-lgtk-3",
+    *["-I"+str(prefix/i) for i in includes],"-I"+str(HERE/"wm"),assets/"panel.c","-L"+str(prefix/"lib"),
+    "-Wl,--allow-shlib-undefined","-latk-1.0","-lpango-1.0","-lwnck-3","-lgtk-3",
     "-lgdk-3","-lgdk_pixbuf-2.0","-lgio-2.0","-lgobject-2.0","-lglib-2.0","-lX11","-lcairo","-lXcursor","-lXi","-lXfixes","-lm","-o",panel],check=True)
 links["bin/xdesx-panel"]=panel.name
 # Changes to the dependency graph can leave old numbered runtime libraries
@@ -145,9 +142,9 @@ for stale in native.glob("libxd_*.so"):
 schemas=prefix/"share/glib-2.0/schemas"
 subprocess.run(["glib-compile-schemas",schemas],check=True)
 with zipfile.ZipFile(assets/"runtime.zip","w",zipfile.ZIP_DEFLATED) as z:
-    for pattern in ["share/X11/xkb/**/*","share/xkeyboard-config*/**/*","share/xfwm4/defaults","share/themes/Default/xfwm4/*",
+    for pattern in ["share/X11/xkb/**/*","share/xkeyboard-config*/**/*",
                     "share/glib-2.0/schemas/gschemas.compiled",
-                    "etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml","etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-keyboard-shortcuts.xml","share/licenses/**/*","share/doc/*/copyright"]:
+                    "share/licenses/**/*","share/doc/*/copyright"]:
         for p in prefix.glob(pattern):
             if p.is_file(): z.writestr(str(p.relative_to(prefix)),p.read_bytes().replace(PREFIX,RELOCATED))
     xorg = sorted(p.name for p in (ROOT/"lorie/src/main/cpp").iterdir() if (p/".git").exists())
@@ -170,7 +167,7 @@ with zipfile.ZipFile(assets/"runtime.zip","w",zipfile.ZIP_DEFLATED) as z:
     z.writestr("share/xdesx/credits.txt", "\n\n".join(credits)+"\n")
     z.write(ROOT/"LICENSES/rootshell-vnc-MIT.txt","share/licenses/rootshell-vnc-MIT.txt")
     z.write(anchor,"guest/im-vte-anchor.so")
-    theme.write(z)
+    cursors.write(z)
     z.write(ROOT/"tools/xdesx/art/settings.png","share/xdesx/settings.png")
     z.write(HERE/"art/settings-white.png","share/xdesx/settings-white.png")
     z.write(HERE/"art/power.png","share/xdesx/power.png")

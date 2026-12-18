@@ -39,8 +39,8 @@ final class XdesxPhoneControls {
         void toggleGame();
         void quitApp();
         void recover();
-        boolean layerModeSelected();
-        boolean useCompatibleDesktop();
+        boolean hasWindowLayers();
+        boolean restoreDisplay();
         void permissions();
         void cast();
         void endSession();
@@ -374,11 +374,11 @@ final class XdesxPhoneControls {
             }
         } else if (page == Page.RECOVERY) {
             body.addView(label(text(R.string.xu_desktop_recovery_detail),15,muted(),false));
-            row(body,text(R.string.xu_compatible_desktop),R.drawable.xd_ic_display,null,false,() -> {
-                boolean saved = actions.useCompatibleDesktop();
-                android.widget.Toast.makeText(host,text(saved ? R.string.xu_desktop_recovery_saved :
+            row(body,text(R.string.xu_desktop_restore),R.drawable.xd_ic_display,null,false,() -> {
+                boolean restored = actions.restoreDisplay();
+                android.widget.Toast.makeText(host,text(restored ? R.string.xu_desktop_recovery_done :
                         R.string.xu_desktop_recovery_failed),android.widget.Toast.LENGTH_LONG).show();
-                if (saved) sheet.dismiss();
+                if (restored) sheet.dismiss();
             });
             row(body,text(R.string.xu_cancel),0,null,false,() -> show(Page.MORE));
         } else if (page == Page.END) {
@@ -406,7 +406,7 @@ final class XdesxPhoneControls {
             });
             row(body,text(R.string.xu_customize_keys),R.drawable.xu_fn_keys,null,false,() -> show(Page.KEYS));
             row(body,text(R.string.xu_pad_dim),R.drawable.xd_ic_moon,interval(minutes),false,() -> show(Page.TIMEOUT));
-            if (actions.layerModeSelected()) row(body,text(R.string.xu_desktop_recovery),
+            if (actions.hasWindowLayers()) row(body,text(R.string.xu_desktop_recovery),
                     R.drawable.xd_ic_display,null,false,() -> show(Page.RECOVERY));
             row(body,text(R.string.xu_restore_native_display),R.drawable.xd_ic_display,null,false,() -> run(actions::recover));
             row(body,text(R.string.xu_connection_permissions),R.drawable.xd_ic_shield,null,false,() -> run(actions::permissions));

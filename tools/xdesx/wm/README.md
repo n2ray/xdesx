@@ -1,13 +1,6 @@
 # xdesx window manager
 
-The 1.1.0 beta on `glx` includes the 1.0.3 release (`8c7884c1`). The desktop still uses the same X server, panel and Ubuntu app session. Default launches keep the existing window manager. The one-session trial starts with an XRender fallback while the Android output is being acquired.
-
-| Startup choice | Session | Display |
-| --- | --- | --- |
-| No preference | Existing desktop | xfwm4 with its usual compositor |
-| Empty run/xdesx-wm-once | P1 window policy | xdesx-wm alone. Transparent popups may appear black |
-| `layers` in run/xdesx-wm-once or config/xdesx-wm | New desktop | xdesx-wm with per-window Android layers or the XRender fallback |
-| `layers` in config/verified-&lt;digest&gt; of the connected wired output, no other preference | New desktop | The same |
+`xdesx-wm` is the desktop's only window manager. xfwm4, which earlier versions shipped, is gone from 1.1.0, and there is nothing to choose in the settings. The X server, panel and Ubuntu app session are the same. Every start uses per-window Android layers and draws with XRender until the Android output is acquired.
 
 ## Run the host checks
 
@@ -16,25 +9,24 @@ From the repository root, use a C11 compiler, Python 3, Xvfb, xauth, libX11 and 
 ```sh
 sh tools/xdesx/test-wm.sh
 python3 tools/xdesx/test-wm-session.py
+bash tools/xdesx/test-wm-restart.sh
 sh lorie-app/src/test/lifecycle/run.sh
 ```
 
-The first command runs the state replay, checks the SurfaceControl receiver with simulated Android callbacks, then starts a private Xvfb with temporary authorization. It tests WM policy and compares independent window pixels with final screen pixels, including fully covered redraws, transparency, Shape bounding regions, wallpaper changes and click-through. The second runs the production session shell with substitute processes in temporary directories, including a failed handshake and a hung manager. The last runs JVM tests for desktop ownership. These checks do not require a phone.
+The first command runs the state replay, checks the SurfaceControl receiver with simulated Android callbacks, then starts a private Xvfb with temporary authorization. It tests WM policy and compares independent window pixels with final screen pixels, including fully covered redraws, transparency, Shape bounding regions, wallpaper changes and click-through. The second runs the production session shell with substitute processes in temporary directories, including a failed handshake and a hung manager. The third needs Linux and kills the real WM under the real panel until the restarts end. The last runs JVM tests for desktop ownership. These checks do not require a phone.
 
 On Linux with GTK 3, xvfb-run and dbus-run-session, run `bash tools/xdesx/wm/test-gtk.sh` as well. Two GTK drawing areas exercise full occlusion, partial repaint, move, resize and hide/show. The test retains an old named pixmap to confirm a new buffer replaced it.
 
-## Choose a desktop
+## Start and recovery
 
-The desktop packaging task compiles `main.c`, `layers.c` and the Android-only `probe-ahb.c` for the same arm64 Bionic runtime as the panel. Its runtime link is `bin/xdesx-wm` → `libxdwm.so`. Use a development build containing both the binary and the updated session script.
+The desktop packaging task compiles `main.c`, `layers.c`, `live-output.c` and `probe-ahb.c` for the same arm64 Bionic runtime as the panel. The runtime link is `bin/xdesx-wm` → `libxdwm.so`.
 
-Use Settings → Desktop & Windows → Window manager. The default is automatic, which is the compatible desktop until a wired display has been remembered. Choose the new desktop for one start or for every start, or remember the connected display once its layers work. Save your work, exit the desktop and open it again. The phone More menu → Desktop recovery requests XRender for this session and resets future starts to the compatible desktop without closing applications. A failure during the WM readiness handshake clears the persistent preference and starts xfwm4 after the failed process exits.
+1. The desktop shell acquires its session lock and starts X and D-Bus, then `xdesx-wm --layers`. The WM claims root redirection, adopts existing windows and publishes its EWMH properties before it acknowledges readiness on fd 3.
+2. A start that ends, answers wrongly or takes more than about two seconds is reaped and tried once more. After that the WM starts without `--layers`: frames and focus work, transparent popups may appear black, and the panel asks to save work and reopen the desktop. If that fails too, the desktop does not start and the app reports it.
+3. When the WM ends later, the panel notices that its check window is gone and starts it again. Applications keep running. Minimized windows stay minimized, because the WM adopts unmapped windows whose `WM_STATE` is iconic. A maximized window stays maximized, but its earlier size is lost.
+4. The third end within a minute of the one before starts it without `--layers`, the fourth stops the restarts. Each case shows a notice. A quiet minute starts the count again.
 
-For manual testing with the desktop stopped, create `files/xd/run/xdesx-wm-once` in the application's private data directory, with the contents listed above. This is a developer control. An ordinary Ubuntu terminal has a different working directory. Delete the file to cancel the request before launch.
-
-1. The desktop shell acquires its existing session lock and starts X and D-Bus. A duplicate launcher cannot consume the request.
-2. The shell consumes the marker before starting the trial. The WM claims root redirection, adopts existing windows and publishes its EWMH properties before it acknowledges readiness on fd 3.
-3. If startup fails, reports a malformed response or times out after about two seconds, the shell reaps the trial process before starting the usual manager. A successful start launches just one panel and one WM. A layers trial also requires ownership of the compositor selection and successful manual redirection. If another compositor later claims the selection, xdesx yields the overlay and keeps the P1 manager and applications alive.
-4. A one-time choice returns to the default on the following start. If the manager ends after it has acknowledged readiness, the panel notices that its check window is gone and starts xfwm4 in its place. Applications keep running, minimized windows are mapped again so that xfwm4 adopts them, and a notice asks to save work. An automatic start is then blocked by `config/xdesx-wm-compat`. An explicit choice of every start is kept.
+If another compositor claims the selection, xdesx yields the overlay and keeps the WM and applications alive. The phone More menu → Desktop recovery switches this session to XRender without closing applications. The next start uses layers again.
 
 ## Window behavior
 
@@ -100,31 +92,19 @@ Check the two animated blue and green rectangles, translucent amber popup, white
 
 The host suite checks all 2,764,800 source pixels. The simulated receiver tests socket ordering, delayed and missing releases, incorrect buffer dimensions, incomplete layer creation, disconnects, resize, invalid frames, incomplete stats and a callback following timeout. It does not emulate Android's graphics driver.
 
-## Display enrollment and trials
-
-A cold start with no preference uses the compatible WM unless the selected
-output is a wired display whose exact profile has been validated locally.
-The profile digest includes the device, API level, display key, physical mode
-and refresh rate. Enrollment uses a private `config/verified-<digest>` file
-containing `layers`. The shipped list is empty. The user adds the display of
-the running desktop with Settings → Desktop & Windows → "Use the new desktop
-automatically on this display". The box is available only while independent
-layers are acknowledged (`_XDESX_LIVE_STATE` 2) outside the GPU trial, and it
-can always be cleared. The phone recovery command
-and an explicit compatible choice set `config/xdesx-wm-compat`. Changing
-outputs while running never switches the session's WM.
+## Developer trials
 
 Each beta accepts a one-start test configuration through the shell-only frame
-probe, under its own method name (`wm-beta28` here). Save work and exit the desktop normally before testing.
-This does not change the persistent preference. Check the returned
+probe, under its own method name (`wm-beta29` here). Save work and exit the desktop normally before testing.
+It applies to that start only. Check the returned
 `accepted=true` before opening the desktop. Use `cancel` to remove an unused
-request. The existing developer WM marker takes priority.
+request.
 
 ```sh
-adb shell content call --uri content://io.github.n2ray.xdesx.androidframe --method wm-beta28 --arg layers,damage,async,trace
+adb shell content call --uri content://io.github.n2ray.xdesx.androidframe --method wm-beta29 --arg layers,damage,async,trace
 ```
 
-Compare `compat`, `layers`, `layers,damage`, `layers,async`, `layers,direct` and
+Compare `render`, `layers`, `layers,damage`, `layers,async`, `layers,direct` and
 the combination. Damage clips the content copy using per-slot history.
 Async forwards a validated sync file to the consumer. Direct is limited to
 eligible rectangular Android or Mac proxy clients on API 36+ after the first
@@ -132,7 +112,10 @@ acknowledged X image. Maximize or tile them and check the direct submission
 counter. The ordinary proxy path remains available. Check actual layer
 status, routing and the output image before crediting a result.
 
-`layers,gpu` composes the desktop into one output layer. With `trace`, each
+`render` is the same WM without Android layers, `wm` the WM without its compositor.
+
+`layers,gpu` composes the desktop into one output layer. It is off by default and
+has no setting: scrolling was slower than with independent layers on the test phone. With `trace`, each
 GPU frame logs its stages as `live gpu:`.
 
 Add `trace` to a short diagnostic run only. Capture xdesx-session.log before

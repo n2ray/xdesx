@@ -403,7 +403,7 @@ int main(int argc, char **argv) {
                    (uint32_t)random[2]<<8 | (uint32_t)random[3];
     if (!initial_aspect[0] && (int32_t)ntohl(initial_aspect[1])==-14 &&
             !event(ctrl,14,(uint32_t)win ^ nonce,0)) return 1;
-    // Reserve the X identity, but let xfwm4 place the window only when first shown.
+    // Reserve the X identity, but let the window manager place the window only when first shown.
     int awaiting_return=fullscreen;
     if (awaiting_return) {
         if (!event(ctrl,1,w,h)) return 1;

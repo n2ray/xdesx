@@ -24,10 +24,10 @@
     <string name="xu_open_permissions">打開權限設定</string>
     <string name="xu_refresh_the_linux_application_list">請刷新 Linux 應用程式列表</string>
     <string name="xu_desktop_recovery">桌面顯示復原</string>
-    <string name="xu_compatible_desktop">切回相容桌面</string>
-    <string name="xu_desktop_recovery_detail">嘗試立即切換至 XRender，下次啟動使用相容視窗管理器。目前的應用程式會保持開啟。請在結束桌面前儲存工作。</string>
-    <string name="xu_desktop_recovery_saved">已設定下次啟動使用相容桌面。</string>
-    <string name="xu_desktop_recovery_failed">無法儲存桌面啟動設定。</string>
+    <string name="xu_desktop_restore">恢復顯示</string>
+    <string name="xu_desktop_recovery_detail">桌面上的視窗或選單顯示異常時使用。xdesx 會改用另一種方式繪製，直到重新開啟桌面。應用程式會保持開啟。</string>
+    <string name="xu_desktop_recovery_done">已恢復顯示。</string>
+    <string name="xu_desktop_recovery_failed">無法恢復顯示。請先儲存工作，再重新開啟桌面。</string>
     <string name="xu_restore_native_display">恢復外接螢幕原生顯示</string>
     <string name="xu_start_shizuku_then_return_to_xdesx">請啓動 Shizuku，然後回到 xdesx</string>
     <string name="xu_switch_task">無法切換 %1$s 的任務</string>

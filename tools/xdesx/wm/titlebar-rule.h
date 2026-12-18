@@ -1,4 +1,4 @@
-/* The panel and xfwm share the native desktop's private working directory. */
+/* The panel and the window manager share the native desktop's private working directory. */
 static char *desktopTitlebarPath(const char *klass)
 {
     if (!klass || !*klass) return NULL;

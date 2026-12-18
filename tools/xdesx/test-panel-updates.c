@@ -1,6 +1,6 @@
 /* Run under an isolated Xvfb with a window manager. Host GTK build:
- * cc -O2 -Itools/xdesx/xfwm tools/xdesx/test-panel-updates.c -lm \
- *    $(pkg-config --cflags --libs gtk+-3.0 libwnck-3.0 libxfconf-0 x11 xi xfixes xcursor)
+ * cc -O2 -Itools/xdesx/wm tools/xdesx/test-panel-updates.c -lm \
+ *    $(pkg-config --cflags --libs gtk+-3.0 libwnck-3.0 x11 xi xfixes xcursor)
  */
 #define XDESX_PANEL_TEST
 #include <gtk/gtk.h>

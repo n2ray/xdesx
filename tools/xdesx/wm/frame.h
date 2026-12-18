@@ -6,7 +6,7 @@
 #ifdef __ANDROID__
 #include <cairo-xlib.h>
 #include <pango/pangocairo.h>
-#include "../xfwm/titlebar-rule.h"
+#include "titlebar-rule.h"
 #endif
 
 static int panel_scale=100;
