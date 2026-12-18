@@ -60,11 +60,17 @@ public final class ScreenSharePasswords {
             | BiometricManager.Authenticators.DEVICE_CREDENTIAL) == BiometricManager.BIOMETRIC_SUCCESS;
     }
 
+    /** Hosts that refused a login since the app started: ask there, or a wrong kept password is tried for ever. */
+    private static final java.util.Set<String> refused = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    public static void refused(String hostId) { refused.add(hostId); }
+
     public static boolean has(Context c, String hostId) {
-        return prefs(c).contains(hostId + ".data");
+        return !refused.contains(hostId) && prefs(c).contains(hostId + ".data");
     }
 
     public static void forget(Context c, String hostId) {
+        refused.remove(hostId);
         prefs(c).edit().remove(hostId + ".data").remove(hostId + ".iv").apply();
         try {
             KeyStore ks = KeyStore.getInstance(KEYSTORE);

@@ -14,6 +14,11 @@ import static com.termux.x11.screenshare.DirectSession.*;
 final class AppleLogin {
     private final DirectSession socket;
 
+    /** The Mac did not take this account and password. */
+    static final class Refused extends IOException {
+        Refused() { super("Mac rejected SRP exchange"); }
+    }
+
     AppleLogin(DirectSession socket) { this.socket = socket; }
 
     private static byte[] shortField(byte[] value) throws IOException {
@@ -21,8 +26,8 @@ final class AppleLogin {
         return cat(u16(value.length), value);
     }
 
-    private static ByteBuffer section(byte[] packet) throws IOException {
-        if (packet.length < 10) throw new IOException("Mac rejected SRP exchange");
+    static ByteBuffer section(byte[] packet) throws IOException {
+        if (packet.length < 10) throw new Refused();
         ByteBuffer in = ByteBuffer.wrap(packet);
         in.getInt();
         int size = word(in);
@@ -103,10 +108,12 @@ final class AppleLogin {
         byte[] proof = sha(prefix,sha(),salt,client,peer,shared);
         byte[] evidence = cat(shortField(client),b(proof.length),proof,shortField(options),b(16),socket.random(16));
         send(cat(u32(evidence.length),evidence),1076);
-        ByteBuffer confirmation = section(socket.packet());
+        ByteBuffer confirmation;
+        try { confirmation = section(socket.packet()); }
+        catch (EOFException hungUp) { throw new Refused(); } // right after the proof
         byte[] m2 = bytes(confirmation,Byte.toUnsignedInt(confirmation.get()));
-        if (!MessageDigest.isEqual(m2,sha(client,proof,shared)) || socket.in.readInt()!=0)
-            throw new IOException("Mac SRP proof or login result invalid");
+        if (!MessageDigest.isEqual(m2,sha(client,proof,shared))) throw new IOException("Mac SRP proof invalid");
+        if (socket.in.readInt()!=0) throw new Refused();
         return Arrays.copyOf(hash("SHA-256",shared),16);
     }
 }

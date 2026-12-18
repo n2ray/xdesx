@@ -14,6 +14,7 @@ import android.widget.Toast;
 import com.termux.x11.app.R;
 import com.termux.x11.screenshare.ScreenShareActivity;
 import com.termux.x11.screenshare.ScreenShareLoginActivity;
+import com.termux.x11.screenshare.ScreenSharePasswords;
 import com.termux.x11.screenshare.ScreenShareSession;
 import com.termux.x11.screenshare.ScreenShareSizing;
 import com.termux.x11.screenshare.ScreenShareStore;
@@ -56,6 +57,10 @@ final class ScreenShareSource implements ContentSource {
         @Override public void ended(ScreenShareSession s, String reason) {
             String id = s.host.id;
             if(ScreenShareSession.forHost(id)!=null)return;
+            if (s.refused) {
+                ScreenSharePasswords.refused(id);
+                reason = context.getString(R.string.xd_ss_refused);
+            }
             if (reason != null) Toast.makeText(context, context.getString(R.string.xd_ss_ended, s.host.label(), reason),
                 Toast.LENGTH_LONG).show();
             ScreenShareInput in = inputs.get(id);
@@ -166,7 +171,7 @@ final class ScreenShareSource implements ContentSource {
         if (old != null) ((Result) old[2]).failed((String) old[0], context.getString(R.string.xd_ss_cancelled));
         // Standalone viewer only. Desktop windows own both the form and the eventual picture.
         if (!(result instanceof WindowResult) && displayId != android.view.Display.DEFAULT_DISPLAY
-            && !com.termux.x11.screenshare.ScreenSharePasswords.has(context, id)
+            && !ScreenSharePasswords.has(context, id)
             && MacLogin.ask(context, h, displayId)) return;
         if (result instanceof WindowResult) {
             Object[] request=pending.get(id);

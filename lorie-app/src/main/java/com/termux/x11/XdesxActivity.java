@@ -2037,6 +2037,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if(external==WirelessDisplay.displayId())castDisplay=external;
         armPhoneTimeout();
         routeDesktop();
+        syncDesktopKeys(); // the viewer may have moved there before external said so
         MainActivity.returnDesktopViewer=returnViewer;
         MainActivity.displayAllowed=id -> id==WirelessDisplay.displayId() || id==app.phoneDesktopId || (!app.deniedDesktopOutputs.contains(id) && TargetDisplay.allowsDesktop(app,id));
         settingsHandler.removeCallbacks(revertRotation);

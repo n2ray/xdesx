@@ -75,8 +75,9 @@ public final class XdesxMacActivity extends Activity implements ScreenShareSourc
         super.onSaveInstanceState(state);
         state.putBoolean("hdmiReady",!waitingForMove);
     }
-    @Override protected void onRestart() {
-        super.onRestart();
+    // Not onRestart: a connection that fails before its picture opens only pauses this window.
+    @Override protected void onResume() {
+        super.onResume();
         if (!pending && connect!=null) {
             connect.setText(com.termux.x11.app.R.string.xd_ss_connect);
             connect.setEnabled(true);

@@ -140,6 +140,8 @@ public final class ScreenShareSession {
     private volatile boolean hevc;
     private volatile boolean hevcFailed, mediaFailed;
     private char[] retryPassword;
+    /** It ended because the Mac did not take the account or password. Set before Listener.ended. */
+    public volatile boolean refused;
     /** Which connection (1, or 2 after the fallback): what an older one's decoder or timer reports late is ignored. */
     private volatile int attempt;
     private boolean announced;
@@ -842,6 +844,7 @@ public final class ScreenShareSession {
         } catch (Exception e) {
             if (!closed) {
                 Log.e(TAG, "session", e);
+                refused = e instanceof AppleLogin.Refused;
                 reason = e.getMessage() != null ? e.getMessage() : e.toString();
             }
         } finally {

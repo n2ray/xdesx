@@ -263,6 +263,10 @@ public class LorieApp extends Application {
 
     private void onConnectionDied(String tag, IBinder binder) {
         pendingConnections.remove(tag, binder);
+        // Everything outside the window calls this one: null means wait for the next server
+        ICmdEntryInterface verified = MainActivity.verifiedServer;
+        if (verified != null && verified.asBinder() == binder)
+            MainActivity.verifiedServer = null;
 
         MainActivity activity = MainActivity.getInstance(tag);
         if (activity != null && activity.service != null && activity.service.asBinder() == binder) {

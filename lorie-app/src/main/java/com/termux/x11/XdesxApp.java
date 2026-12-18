@@ -261,13 +261,17 @@ public final class XdesxApp extends LorieApp implements Application.ActivityLife
             if(desktopChanged!=null)desktopChanged.run();
             syncLoginKeyboard();
         }
-        if(screen instanceof MainActivity && screen.getIntent().getBooleanExtra("xdesx_quiet",false)){
-            visibleDesktop=screen;
-            syncEditorHost();
-            if(desktopChanged!=null)desktopChanged.run();
-        }
+        showDesktop(screen);
     }
-    @Override public void onActivityResumed(Activity screen){}
+    // After an update Android restores the viewer's task by itself, without our extra. The intent that has it comes
+    // after the start, and between it and the next stop only a resume follows.
+    @Override public void onActivityResumed(Activity screen){showDesktop(screen);}
+    private void showDesktop(Activity screen){
+        if(visibleDesktop==screen || !(screen instanceof MainActivity) || !screen.getIntent().getBooleanExtra("xdesx_quiet",false))return;
+        visibleDesktop=screen;
+        syncEditorHost();
+        if(desktopChanged!=null)desktopChanged.run();
+    }
     @Override public void onActivityPaused(Activity screen){}
     @Override public void onActivityStopped(Activity screen){
         if(externalLogins.remove(screen)){
