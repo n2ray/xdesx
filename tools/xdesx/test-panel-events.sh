@@ -6,4 +6,4 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cc -O2 -Wno-deprecated-declarations -Iwm test-panel-events.c -o "$tmp/test-panel-events" \
     $(pkg-config --cflags --libs gtk+-3.0 libwnck-3.0 x11 xi xfixes xcursor) -lm
-(cd "$tmp" && G_DEBUG=fatal-warnings xvfb-run -a ./test-panel-events)
+(cd "$tmp" && NO_AT_BRIDGE=1 G_DEBUG=fatal-warnings xvfb-run -a ./test-panel-events)
