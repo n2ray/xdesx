@@ -129,8 +129,7 @@ era clients: the SDL window selects no button events at all, the child selects B
 Motion, and a press in the title strip never reaches the window). Dragging Steam's own title bar therefore
 does nothing, with any window manager — this is Steam's own bug, not the desktop's.
 
-To move the window: hold **Alt** and drag it anywhere (xfwm4's easy-click, the modifier `easy_click` names),
-or let the window manager draw a title bar for its window class (`steamwebhelper`/`steam`).
+To move the window: hold **Alt** and drag it anywhere (the xdesx window manager handles this for every window).
 
 Steam 自己画标题栏、不要求窗口管理器画边框，所以移动窗口只能靠它自己发的请求（SDL3 hit test 发出的
 `_NET_WM_MOVERESIZE`）。在 X11 上这个请求根本不会发生：Steam 在内容区里放了一个 CEF 子窗口，按键先被这个
@@ -138,8 +137,7 @@ Steam 自己画标题栏、不要求窗口管理器画边框，所以移动窗�
 ButtonPress/ButtonRelease/Motion，标题栏上的按下也到不了该窗口）。所以拖 Steam 自己的标题栏没有任何反应，
 换任何窗口管理器都一样，这是 Steam 自身的问题，不是桌面的问题。
 
-要移动窗口：按住 **Alt** 拖动（xfwm4 的 easy click，修饰键由 `easy_click` 指定），或者让窗口管理器按窗口类
-（`steamwebhelper`/`steam`）给它画标题栏。
+要移动窗口：按住 **Alt** 拖动（xdesx 的窗口管理器对所有窗口都这样处理）。
 
 ## Game notes · 游戏实测
 
