@@ -17,6 +17,7 @@ static const char *T(const char *source) {
         {"贴靠右上角","Top right","靠齊右上角"},
         {"贴靠左下角","Bottom left","靠齊左下角"},
         {"贴靠右下角","Bottom right","靠齊右下角"},
+        {"这个窗口只能强制结束","This window can only be force quit","這個視窗只能強制結束"},
         {"应用没有响应","This app isn’t responding","應用程式沒有回應"},
         {"强制结束会关闭这个应用的所有窗口，未保存的内容会丢失。","Force quitting closes all windows of this app. Unsaved work will be lost.","強制結束會關閉這個應用程式的所有視窗，未儲存的內容會遺失。"},
         {"继续等待","Keep waiting","繼續等待"},

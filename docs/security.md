@@ -30,6 +30,12 @@ program runs as the same account with everything mounted: install what you would
   the app, not kept in the guest. But any program in the guest can add a key to the guest's
   `authorized_keys` or replace the host keys, and `sudo` does not ask for a password: guest code
   execution is root over SSH, and with "LAN access" on, root on your network.
+- **The browser display has no pairing code and no encryption you can rely on.** While its switch is on,
+  anyone who can reach the phone's address sees the desktop and hears its sound, and someone on the same
+  network can read the connection. A browser works the desktop only after you allow it on the phone; the
+  phone then knows it by an identifier that also crosses the network in the clear. The switch is off until
+  you turn it on and goes off when xdesx ends. The wireless receiver asks for a pairing code, but its stream
+  is not encrypted either.
 - **A post-install script is root.** `apt install` runs maintainer scripts inside the guest: a package
   you did not mean to install is as dangerous as on a laptop, more so because the desktop has your
   phone's storage mounted.
@@ -42,11 +48,13 @@ program runs as the same account with everything mounted: install what you would
    piped from the internet.
 2. Keep SSH's "LAN access" off unless you use it, and keep its key list to keys you know.
 3. Open untrusted links in Android Chrome, not in the Linux browser.
-4. Grant storage when you need it; a session without it has no access to the phone's files.
-5. Watch what a program does: the app's log, and `/tmp` in the guest, are where its output and its
+4. Use the browser display on your own network or Tailscale, not on a public Wi-Fi, and turn it off when
+   you are done. Allow only your own browsers to work the desktop.
+5. Grant storage when you need it; a session without it has no access to the phone's files.
+6. Watch what a program does: the app's log, and `/tmp` in the guest, are where its output and its
    errors land.
 
-## What 1.0 does not have yet
+## What is not there yet
 
 Per-program storage and microphone/camera consent with an audit line; `process_vm_readv` refused
 between guest programs; secrets kept in the Android keystore instead of the guest; and a locked-phone
@@ -89,6 +97,10 @@ uid 跑在 `untrusted_app` 下，Linux 程序够不到应用的数据、其他�
 - **SSH。** 桌面的 SSH 只认密钥、不认密码，密钥由应用保管而不是放在客人里。但客人里的任何程序
   都能往客人的 `authorized_keys` 里加一把钥匙或者换掉主机密钥，`sudo` 又不问密码：客人的代码执行
   就是 SSH 上的 root，开着"局域网访问"时就是你网络上的 root。
+- **网页显示没有配对码，也没有可靠的加密。** 开关打开时，能访问手机地址的人都能看到桌面、听到声音，
+  同一网络里的人也能读取这条连接。浏览器要在手机上允许后才能操作桌面；之后手机靠一个标识认出它，
+  这个标识同样在网络上明文传输。开关默认关着，结束 xdesx 时也会关闭。无线接收器要配对码，但画面
+  同样不加密。
 - **安装脚本就是 root。** `apt install` 在客人里跑维护脚本：装错一个包，后果和笔记本上一样严重，
   而且桌面还挂着手机存储。
 - **不可信的网页留给 Android 版 Chrome。** Linux 浏览器里的恶意页面最多逃到客人里——而客人里有你
@@ -99,10 +111,11 @@ uid 跑在 `untrusted_app` 下，Linux 程序够不到应用的数据、其他�
 1. 只装你自己会以本机身份运行的东西，优先发行版的包，少用从网上直管道进来的脚本。
 2. 不用 SSH 时把"局域网访问"关掉，密钥列表只留自己认识的。
 3. 不可信的链接用 Android 版 Chrome 打开，别用 Linux 里的浏览器。
-4. 需要时才授权存储；没有授权就没有对手机文件的访问。
-5. 看程序在做什么：应用的日志和客人里的 `/tmp` 是它输出和报错落地的地方。
+4. 网页显示只在自己的网络或 Tailscale 里用，别在公共 Wi-Fi 上开，用完关掉。只允许自己的浏览器操作桌面。
+5. 需要时才授权存储；没有授权就没有对手机文件的访问。
+6. 看程序在做什么：应用的日志和客人里的 `/tmp` 是它输出和报错落地的地方。
 
-## 1.0 还没有的
+## 还没有的
 
 逐程序的存储与麦克风/相机授权和审计记录；程序之间拒绝 `process_vm_readv`；把密钥放进 Android
 keystore 而不是客人里；锁屏时让 X 服务器不再接受新程序的策略。每一条都要改应用和运行时，不是

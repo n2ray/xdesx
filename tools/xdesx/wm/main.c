@@ -274,7 +274,13 @@ static void read_hints(Client *c, bool initial) {
     c->direct_input = !h || !(h->flags & InputHint) || h->input;
     if (initial && c->role == APP)
         c->iconic = h && (h->flags & StateHint) && h->initial_state == IconicState;
+    bool urgent = h && (h->flags & XUrgencyHint);
+    if (urgent != c->urgent) c->attention = urgent && c != desk.active;
+    c->urgent = urgent;
     if (h) XFree(h);
+    XSizeHints size = size_hints(w);
+    c->fixed = (size.flags & PMinSize) && (size.flags & PMaxSize) && size.min_width > 0 && size.min_height > 0 &&
+        size.min_width == size.max_width && size.min_height == size.max_height;
 
     int n = 0;
     Atom *list = NULL;
@@ -289,11 +295,10 @@ static void read_hints(Client *c, bool initial) {
         XFree(list);
     }
     c->no_input = !c->direct_input && !c->take_focus;
-    const Atom actions[] = {A(_NET_WM_ACTION_MINIMIZE),A(_NET_WM_ACTION_MAXIMIZE_HORZ),
-        A(_NET_WM_ACTION_MAXIMIZE_VERT),A(_NET_WM_ACTION_FULLSCREEN),
-        A(_NET_WM_ACTION_MOVE),A(_NET_WM_ACTION_RESIZE),A(_NET_WM_ACTION_ABOVE),A(_NET_WM_ACTION_CLOSE)};
-    /* Do not kill an entire X connection to close one window. */
-    int count = (int)(sizeof(actions)/sizeof(actions[0])) - !c->can_delete;
+    const Atom actions[] = {A(_NET_WM_ACTION_MINIMIZE),A(_NET_WM_ACTION_FULLSCREEN),
+        A(_NET_WM_ACTION_MOVE),A(_NET_WM_ACTION_ABOVE),A(_NET_WM_ACTION_CLOSE),
+        A(_NET_WM_ACTION_MAXIMIZE_HORZ),A(_NET_WM_ACTION_MAXIMIZE_VERT),A(_NET_WM_ACTION_RESIZE)};
+    int count = (int)(sizeof(actions)/sizeof(actions[0])) - (c->fixed ? 3 : 0);
     put(w,A(_NET_WM_ALLOWED_ACTIONS),XA_ATOM,actions,c->role == APP ? count : 0);
 }
 
@@ -556,6 +561,7 @@ static void manage(Window w, bool existing) {
     if (state) XFree(state);
     if (existing && role == APP) read_layout(c);
     read_hints(c,!existing);
+    if (c->fixed && !existing) c->layout &= FULL;
     if (minimized && role == APP) c->iconic = true;
     Rect asked=c->normal;
     if (role==APP) read_frame(c,!existing);
@@ -687,6 +693,7 @@ static void request(XClientMessageEvent *m) {
         if (skip) c->skip_switch=data[0]==2 ? !c->skip_switch : data[0]==1;
         unsigned before=c->layout;
         change_layout(c,data[0],mask);
+        if (c->fixed) c->layout &= before|FULL;
         if (before!=c->layout) layout_changed(c,before);
         else if (modal || skip || above || attention) publish_state(c);
         if (modal && c->modal && resolve(&desk,c->parent)==desk.active && !c->iconic) focus(c,CurrentTime);
@@ -816,9 +823,12 @@ static void dispatch(XEvent *e) {
         if (!c) break;
         if (a == XA_WM_TRANSIENT_FOR) { read_parent(c); stack_dirty=true; }
         if (a==XA_WM_NAME || a==A(_NET_WM_NAME)) paint_frame(c);
-        if (a == XA_WM_HINTS || a == A(WM_PROTOCOLS)) {
+        if (a == XA_WM_HINTS || a == XA_WM_NORMAL_HINTS || a == A(WM_PROTOCOLS)) {
             bool direct = c->direct_input, take = c->take_focus, no_input = c->no_input;
+            bool attention = c->attention, fixed = c->fixed;
             read_hints(c,false);
+            if (attention != c->attention) publish_state(c);
+            if (fixed != c->fixed) paint_frame(c);
             if (desk.active == c && (direct != c->direct_input || take != c->take_focus))
                 focus(c->no_input ? next_focus(&desk,c) : c,CurrentTime);
             else if (desk.active != c && no_input != c->no_input) grab_click(c,true);

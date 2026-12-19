@@ -36,6 +36,7 @@
     <string name="xu_toolbar_unavailable">外接螢幕工具條無法顯示，正在返回視窗</string>
     <string name="xu_the_image_could_not_be_saved">圖片保存失敗</string>
     <string name="xu_wallpaper">背景圖片 · </string>
+    <string name="xu_window_input_unavailable">無法將鍵盤和滑鼠直通到這個視窗。</string>
     <string name="xu_window_limit">已達到 Android 應用程式視窗上限（%1$d）。請先關閉一個 Android 視窗，或在設定中調整上限。</string>
     <string name="xu_wireless_pairing_failed">無法開啓無線配對：</string>
     <string name="xu_application">應用程式</string>

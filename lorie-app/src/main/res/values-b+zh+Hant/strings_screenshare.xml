@@ -26,6 +26,7 @@
     <string name="xd_ss_unlock_title">連接 %1$s</string>
     <string name="xd_ss_password_invalidated">保存的密碼已無法解鎖（指紋或鎖屏有變動），請重新輸入</string>
     <string name="xd_ss_refused">帳戶或密碼沒有通過，請重新輸入</string>
+    <string name="xd_ss_lost">與 Mac 的連線中斷了</string>
     <string name="xd_ss_ended">%1$s 已斷開：%2$s</string>
     <string name="xd_ss_audio_unsupported">Mac 的聲音放不出來：這個版本只支援 AAC-ELD 48 kHz 立體聲。</string>
 </resources>

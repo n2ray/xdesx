@@ -16,6 +16,7 @@ static void layout_changed(Client *c, unsigned before) {
 
 static void set_layout(Client *c, unsigned target) {
     unsigned before=c->layout;
+    if (c->fixed) target&=before|FULL; /* a window of one size only gets empty space around it */
     if (before==target) return;
     c->layout=target;
     layout_changed(c,before);
@@ -23,15 +24,14 @@ static void set_layout(Client *c, unsigned target) {
 
 /* An application that still runs its event loop answers the ping, even while
  * it asks whether to save. The panel watches the mark and offers to end one
- * that stays silent. */
+ * that stays silent, and at once one that has no way to be asked. */
 static void ask_close(Client *c, Time time) {
     Window w=c->key.xid;
-    if (!c->can_delete) return;
-    protocol(w,A(WM_DELETE_WINDOW),time);
-    if (!c->can_ping || cardinal(w,A(_XDESX_CLOSE_PENDING),0)) return;
+    if (c->can_delete) protocol(w,A(WM_DELETE_WINDOW),time);
+    if ((c->can_delete && !c->can_ping) || cardinal(w,A(_XDESX_CLOSE_PENDING),0)) return;
     Time stamp=server_time();
     number(w,A(_XDESX_CLOSE_PENDING),stamp);
-    protocol(w,A(_NET_WM_PING),stamp);
+    if (c->can_delete) protocol(w,A(_NET_WM_PING),stamp);
 }
 
 static void act(Client *c, int action, Time time) {

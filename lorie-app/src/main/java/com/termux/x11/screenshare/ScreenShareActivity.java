@@ -874,14 +874,21 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         frame.addView(arrow, new FrameLayout.LayoutParams(arrow.w(), arrow.h(), Gravity.TOP | Gravity.START));
         view.addOnLayoutChangeListener((v, l, t, r, bottom, ol, ot, or, ob) -> {placeArrow();publishWindowCursor();});
         // Black until the first picture (about ten seconds after the password): say what is going on
-        if (!s.hadPicture()) {
-            connecting = new com.termux.x11.ConnectingCard(this, getDisplay(), getString(R.string.xd_ss_connecting, s.host.label()));
-            frame.addView(connecting, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
-            stageShown = -1;
-            showStage.run();
-        }
+        if (!s.hadPicture()) showConnecting(frame);
         setContentView(frame);
         Log.i(ScreenShareSession.TAG, "SCREEN display=" + getDisplay().getDisplayId() + " picture=" + width + "x" + height);
+    }
+
+    private void showConnecting(FrameLayout frame) {
+        if (connecting != null) return;
+        connecting = new com.termux.x11.ConnectingCard(this, getDisplay(), getString(R.string.xd_ss_connecting, session.host.label()));
+        frame.addView(connecting, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        stageShown = -1;
+        showStage.run();
+    }
+
+    @Override public void reconnecting() {
+        if (session != null && !isFinishing()) showConnecting((FrameLayout) view.getParent());
     }
 
     private static boolean desktopMediaPaused;

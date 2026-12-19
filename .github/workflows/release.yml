@@ -258,8 +258,28 @@ jobs:
           exec /tmp/xdesx-test-appearance
         '
 
+  # The desktop's only window manager and its panel, on a real X server: stacking, focus, full screen, tiling, closing,
+  # the Android layers, and a manager or panel that hangs or dies and is started anew.
+  window-manager-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+    - uses: actions/checkout@v7
+    - name: Toolchain
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y --no-install-recommends gcc pkg-config xvfb xauth x11-utils dbus dbus-x11 python3-gi gir1.2-gtk-3.0 libgtk-3-dev libwnck-3-dev libx11-dev libxtst-dev libxcomposite-dev libxdamage-dev libxfixes-dev libxrender-dev libxext-dev libxres-dev libxcursor-dev libxi-dev
+    - name: Window manager
+      run: sh tools/xdesx/test-wm.sh
+    - name: GTK windows through resize and remap
+      run: bash tools/xdesx/wm/test-gtk.sh
+    - name: Panel
+      run: bash tools/xdesx/test-panel-events.sh
+    - name: A hung or killed manager or panel comes back
+      run: bash tools/xdesx/test-wm-restart.sh
+
   release:
-    needs: [burrow-runtime, burrow-suite, guest-caret, chrome-caret-test, vendor-runtime, sdl2-runtime]
+    needs: [burrow-runtime, burrow-suite, guest-caret, chrome-caret-test, window-manager-test, vendor-runtime, sdl2-runtime]
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7

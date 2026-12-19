@@ -119,10 +119,13 @@ public final class DesktopStateCheck {
     /** The stop of the system's session is not the desktop's end; the desktop's own end is what allows a new start. */
     private static void aStartAfterTheStop() {
         DesktopState state = new DesktopState();
+        check("no desktop, no token to refresh the launcher for", state.token() == -1);
         int desktop = state.start();
         state.up(desktop);
         check("a desktop that runs takes no start", state.start() == -1);
+        check("the running desktop's token is its start's", state.token() == desktop);
         state.end();
+        check("... and it is gone with the desktop", state.token() == -1);
         int again = state.start();
         check("a start after the end is a start, and the old one is over", again >= 0 && !state.current(desktop));
         state.up(desktop);

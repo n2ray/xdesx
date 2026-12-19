@@ -319,7 +319,7 @@ final class WirelessDisplay {
     private byte[] videoScratch;
     private volatile long lastWrite;
     private final LinkedBlockingQueue<String> codes = new LinkedBlockingQueue<>();
-    private Thread worker;
+    private volatile Thread worker;
     /** A start() waiting for the previous session to end; stop() or a newer start() replaces it. */
     private volatile Thread starting;
     private Thread byeThread;
@@ -536,8 +536,13 @@ final class WirelessDisplay {
         if(!displayOnly)startClipboardSync();
         int retries = 0;
         while (running) {
+            long began = SystemClock.elapsedRealtime();
             boolean injectorDied = stream(width, height, dpi);
             if (!injectorDied || !running) break;
+            // It may have changed size since the handshake; and one death an hour is no injector that keeps dying
+            width = streamWidth;
+            height = streamHeight;
+            if (SystemClock.elapsedRealtime() - began > 60_000) retries = 0;
             if (++retries > MAX_INJECTOR_RETRIES) {
                 finalMessage(R.string.xd_wireless_injector_lost);
                 break;
@@ -636,6 +641,7 @@ final class WirelessDisplay {
         }
         running = true;
         web = true;
+        resizeTo = null;
         phonePointer = false;
         webLost = false;
         webClient = id;
@@ -1810,9 +1816,10 @@ final class WirelessDisplay {
     }
 
     private void startPings() {
+        final Thread session = worker; // the next session has pings of its own
         new Thread(() -> {
             byte[] none = new byte[0];
-            while (running) {
+            while (running && worker == session) {
                 SystemClock.sleep(1000);
                 if (SystemClock.uptimeMillis() - lastWrite < PING_AFTER_MS) continue;
                 try {

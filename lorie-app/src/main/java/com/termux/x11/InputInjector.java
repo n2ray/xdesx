@@ -863,6 +863,25 @@ final class InputInjector {
         return true;
     }
 
+    /** Whether every character has a key on the keyboard {@link #text} types on. */
+    static boolean typable(String s) {
+        InputDevice keyboard = physicalKeyboard();
+        KeyCharacterMap map = keyboard != null ? keyboard.getKeyCharacterMap() : KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD);
+        return map.getEvents(s.toCharArray()) != null;
+    }
+
+    /** Ctrl+V, whatever else is held. */
+    void paste() throws ReflectiveOperationException {
+        long now = android.os.SystemClock.uptimeMillis();
+        int ctrl = KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON, source = android.view.InputDevice.SOURCE_KEYBOARD;
+        KeyEvent[] events = new KeyEvent[4];
+        int[] codes = {KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_V, KeyEvent.KEYCODE_V, KeyEvent.KEYCODE_CTRL_LEFT};
+        for (int i = 0; i < 4; i++)
+            events[i] = new KeyEvent(now, now, i < 2 ? KeyEvent.ACTION_DOWN : KeyEvent.ACTION_UP, codes[i], 0,
+                i < 3 ? ctrl : 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, source);
+        sendCharacters(events, KeyCharacterMap.VIRTUAL_KEYBOARD, 0);
+    }
+
     private void sendCharacters(KeyEvent[] events,int device,int additionalMeta) throws ReflectiveOperationException {
         for (KeyEvent k : events) {
             KeyEvent e = new KeyEvent(k.getDownTime(), k.getEventTime(), k.getAction(), k.getKeyCode(), k.getRepeatCount(),

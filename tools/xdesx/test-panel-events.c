@@ -199,8 +199,15 @@ static void check_close(Display *d) {
     Window w=XCreateSimpleWindow(app,DefaultRootWindow(app),0,0,40,40,0,0,0);
     XSync(app,False);
     XSelectInput(d,w,PropertyChangeMask);
-    close_wait=60;
     close_guard();
+    /* It cannot be asked to close: the question comes without the wait. */
+    mark_close(d,w,6);iterate(100);
+    g_assert_nonnull(close_dialog);
+    gtk_dialog_response(GTK_DIALOG(close_dialog),GTK_RESPONSE_CANCEL);iterate(30);
+    Atom ask=XInternAtom(app,"WM_DELETE_WINDOW",False);
+    XSetWMProtocols(app,w,&ask,1);
+    XSync(app,False);
+    close_wait=60;
     mark_close(d,w,7);iterate(20);
     XDeleteProperty(d,w,close_pending);iterate(120);
     g_assert_null(close_dialog);
@@ -455,6 +462,41 @@ static void check_layout(Panel *p,Display *d) {
     puts("PASS redundant layout writes, maximization and wallpaper coalescing");
 }
 
+static unsigned tiles(Launcher *l,int category,const char *name) {
+    unsigned n=0;
+    GList *rows=gtk_container_get_children(GTK_CONTAINER(l->grid));
+    for(GList *i=rows;i;i=i->next){
+        GtkWidget *tile=gtk_bin_get_child(GTK_BIN(i->data));
+        n+=GPOINTER_TO_INT(g_object_get_data(G_OBJECT(tile),"category"))==category &&
+            (!name || !g_strcmp0(g_object_get_data(G_OBJECT(tile),"app-id"),name));
+    }
+    g_list_free(rows);
+    return n;
+}
+/* An app installed or removed while the launcher is open. */
+static void check_catalog(Panel *p) {
+    g_mkdir_with_parents("run",0700);
+    Launcher l={.panel=p,.grid=gtk_flow_box_new(),.favorites=g_key_file_new()};
+    g_object_ref_sink(l.grid);
+    g_assert_true(g_file_set_contents("run/ubuntu-apps","Files\tfiles\t\n",-1,NULL));
+    add_linux_tiles(&l);
+    g_assert_true(g_file_set_contents("run/apps.tsv","0\tA\tx\tandroid\ta/.A\n1\tB\tx\tandroid\tb/.B\n2\tMac\tx\tmac\n",-1,NULL));
+    g_assert_true(load_apps(&l));
+    g_assert_cmpuint(tiles(&l,1,NULL),==,2);
+    g_assert_true(g_file_set_contents("run/apps.tsv","1\tB\tx\tandroid\tb/.B\n3\tC\tx\tandroid\tc/.C\n2\tMac\tx\tmac\n",-1,NULL));
+    g_assert_true(load_apps(&l));
+    g_assert_cmpuint(tiles(&l,1,NULL),==,2);
+    g_assert_cmpuint(tiles(&l,1,"0"),==,0);
+    g_assert_cmpuint(tiles(&l,1,"3"),==,1);
+    g_assert_cmpuint(tiles(&l,2,NULL),==,1);
+    g_assert_cmpuint(tiles(&l,3,NULL),==,1);
+    gtk_widget_destroy(l.grid);
+    g_object_unref(l.grid);
+    g_key_file_unref(l.favorites);
+    g_assert_cmpint(unlink("run/apps.tsv")|unlink("run/ubuntu-apps")|rmdir("run"),==,0);
+    puts("PASS launcher follows installed and removed apps");
+}
+
 int main(int argc,char **argv) {
     if(argc==2 && !strcmp(argv[1],"--probe-surface")){
         int fd=open("probe",O_WRONLY|O_CREAT|O_APPEND,0600);
@@ -477,6 +519,7 @@ int main(int argc,char **argv) {
     check_close(d);
     check_panel_request(d);
     check_mac_connect();
+    check_catalog(&p);
     check_notifications(&p,listener);
     check_anchor(&p,d);
     check_layout(&p,d);

@@ -80,7 +80,6 @@ typedef struct {
     GKeyFile *favorites;
     gchar *query;
     guint icons_idle;
-    gboolean apps_loaded;
 } Launcher;
 
 static void update_launcher_gear(Launcher *l) {
@@ -404,11 +403,20 @@ static void launcher_exit(GtkButton *b,Launcher *l) {
     if(run_dialog(GTK_DIALOG(d))==GTK_RESPONSE_ACCEPT) action("exit-desktop");
     gtk_widget_destroy(d);
 }
-// The host atomically publishes one complete catalog per desktop session.
+static void clear_tiles(Launcher *l,gboolean linux_tiles) {
+    GList *rows=gtk_container_get_children(GTK_CONTAINER(l->grid));
+    for(GList *it=rows;it;it=it->next){
+        GtkWidget *tile=gtk_bin_get_child(GTK_BIN(it->data));
+        if((GPOINTER_TO_INT(g_object_get_data(G_OBJECT(tile),"category"))==2)==linux_tiles)
+            gtk_widget_destroy(it->data);
+    }
+    g_list_free(rows);
+}
+// The host atomically publishes one complete catalog, again when an Android app was installed or removed.
 static gboolean load_apps(Launcher *l) {
     g_autofree gchar *data=NULL;
-    if(l->apps_loaded || !g_file_get_contents("run/apps.tsv",&data,NULL,NULL)) return FALSE;
-    l->apps_loaded=TRUE;
+    if(!g_file_get_contents("run/apps.tsv",&data,NULL,NULL)) return FALSE;
+    clear_tiles(l,FALSE);
     int position=0; // Keep catalog order ahead of any Linux tiles already displayed.
     g_auto(GStrv) lines=g_strsplit(data,"\n",-1);
     for(int i=0;lines[i];i++){
@@ -437,13 +445,7 @@ static void add_linux_tiles(Launcher *l) {
 static void reload_linux_tiles(Panel *p) {
     Launcher *l=g_object_get_data(G_OBJECT(p->launcher),"launcher");
     if(!l || !l->grid)return;
-    GList *rows=gtk_container_get_children(GTK_CONTAINER(l->grid));
-    for(GList *it=rows;it;it=it->next){
-        GtkWidget *tile=gtk_bin_get_child(GTK_BIN(it->data));
-        if(GPOINTER_TO_INT(g_object_get_data(G_OBJECT(tile),"category"))==2)
-            gtk_widget_destroy(it->data);
-    }
-    g_list_free(rows);
+    clear_tiles(l,TRUE);
     add_linux_tiles(l);
     gtk_widget_show_all(l->grid);
     filter_apps(NULL,l);

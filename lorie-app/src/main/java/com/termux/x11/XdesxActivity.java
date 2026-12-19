@@ -1624,7 +1624,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         catch (IOException e) { error(e.toString()); }
         notifications=new XdesxNotifications(this);
         notifications.setOpener(this::openNotification);
-        openDesktop();
+        // "End xdesx" on the notification of a web display or an app that outlived this screen: nothing to ask about
+        if (endRequested()) endDesktop(); else openDesktop();
     }
     /**
      * The desktop: the app's own, at :19 - there is one owner of it in the process and this asks it to start (XdesxRuntime).
@@ -1641,7 +1642,15 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     @Override protected void onNewIntent(android.content.Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        openDesktop();
+        if (endRequested()) confirmEndDesktop(); else openDesktop();
+    }
+    /** The notification's action, once: the recents hand the same intent out again. */
+    private boolean endRequested() {
+        android.content.Intent intent=getIntent();
+        boolean end=intent.getBooleanExtra(DesktopService.EXTRA_END,false) &&
+                (intent.getFlags()&android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)==0;
+        intent.removeExtra(DesktopService.EXTRA_END);
+        return end;
     }
     private void movePointer(float dx,float dy) {
         if (!padInput(1,dx,dy)) moveXPointer(dx,dy);

@@ -41,7 +41,8 @@ import org.json.JSONObject;
  * Tailscale.
  *
  * The user turns it on for as long as they need it and it ends with xdesx; it is never remembered. There is no code and
- * no encryption: whoever can reach the address while it is on sees the desktop. What a browser sends is not input.
+ * no encryption: whoever can reach the address while it is on sees the desktop. What a browser sends is input only
+ * once the user has allowed that browser on the phone.
  *
  * The WebSocket carries the wireless display protocol, see WirelessDisplay.startWeb.
  */

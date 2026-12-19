@@ -128,6 +128,7 @@
     <!-- DesktopService: the notification while xdesx runs -->
     <string name="xd_service_channel">Desktop status</string>
     <string name="xd_service_title">xdesx is running</string>
+    <string name="xd_desktop_ended">The desktop ended unexpectedly. Open xdesx from the home screen again to restart it.</string>
     <string name="xd_service_text">Tap to go back to the touchpad</string>
     <string name="xd_service_not_moved">The input service is not running, so the apps on the display could not move back to the phone</string>
 
@@ -146,7 +147,6 @@
     <string name="xd_pad_hint_drag">Drag with three fingers · Switch apps with four</string>
     <string name="xd_pad_hint_two">Two fingers: tap to right-click, swipe to scroll</string>
 
-    <string name="xd_switcher_short">Launchpad</string>
     <!-- Why a launched program did not come up (CLI.md §5.4): %1$s is the program, %2$s the detail -->
     <!-- The button on a Linux desktop row, 60dp wide -->
 

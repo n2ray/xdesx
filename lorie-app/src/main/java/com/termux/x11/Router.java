@@ -346,6 +346,7 @@ final class Router {
             }
             buttons = 0;
             keyCount = 0;
+            metaAsCtrl = 0; // what it recorded went up above; a Meta pressed later must not be released as Ctrl
             switchModifier = 0;
             bound = null;
         }

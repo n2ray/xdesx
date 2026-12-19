@@ -266,11 +266,13 @@ static void paint_frame(Client *c) {
             XDrawLine(display,pm,gc,x-t,y-t,x+t,y+t);
             XDrawLine(display,pm,gc,x+t,y-t,x-t,y+t);
         } else if (i==MAX_BUTTON) {
+            if (c->fixed) XSetForeground(display,gc,line); /* shown as off */
             if (c->layout) {
                 XDrawRectangle(display,pm,gc,x-t,y-t+3,2*t-3,2*t-3);
                 XDrawLine(display,pm,gc,x-t+3,y-t,x+t,y-t);
                 XDrawLine(display,pm,gc,x+t,y-t,x+t,y+t-3);
             } else XDrawRectangle(display,pm,gc,x-t,y-t,2*t,2*t);
+            XSetForeground(display,gc,fg);
         } else if (i==MIN_BUTTON) XDrawLine(display,pm,gc,x-t,y,x+t,y);
         else {
             XDrawLine(display,pm,gc,x-t,y+t,x+t,y-t);

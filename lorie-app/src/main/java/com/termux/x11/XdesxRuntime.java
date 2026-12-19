@@ -42,6 +42,9 @@ final class XdesxRuntime {
     private volatile String socketName;
     private final Object startup=new Object();
     private volatile List<String> apps=Collections.emptyList();
+    /** The start whose ids are in {@link #apps}, and what the panel was given: startup guards both. */
+    private int catalogToken=-1;
+    private String catalogMenu;
     private volatile LocalServerSocket socket;
     private volatile java.lang.Process session;
     private Thread watcher;
@@ -57,7 +60,20 @@ final class XdesxRuntime {
     private volatile ResizeGate gate;
     private volatile XdesxNotifications notifications;
     private volatile java.util.function.Consumer<String> fail;
-    private XdesxRuntime(Context c) { context=c.getApplicationContext(); prefix=new File(c.getFilesDir(),"xd"); }
+    private final android.os.Handler ui=new android.os.Handler(android.os.Looper.getMainLooper());
+    /** An app installed, updated or removed while the desktop runs: one update sends several of these. */
+    private final Runnable packagesChanged=() -> { int token=state.token(); if (token>=0) startCatalog(token,android.os.SystemClock.uptimeMillis()); };
+    private XdesxRuntime(Context c) {
+        context=c.getApplicationContext(); prefix=new File(c.getFilesDir(),"xd");
+        context.getSystemService(android.content.pm.LauncherApps.class).registerCallback(new android.content.pm.LauncherApps.Callback() {
+            private void changed() { ui.removeCallbacks(packagesChanged); ui.postDelayed(packagesChanged,1000); }
+            @Override public void onPackageRemoved(String pkg,android.os.UserHandle user) { changed(); }
+            @Override public void onPackageAdded(String pkg,android.os.UserHandle user) { changed(); }
+            @Override public void onPackageChanged(String pkg,android.os.UserHandle user) { changed(); }
+            @Override public void onPackagesAvailable(String[] pkgs,android.os.UserHandle user,boolean replacing) { changed(); }
+            @Override public void onPackagesUnavailable(String[] pkgs,android.os.UserHandle user,boolean replacing) { changed(); }
+        },ui);
+    }
     private File path(String name) { return new File(prefix,name); }
     private void text(String name,String value) throws IOException {
         File f=path(name); f.getParentFile().mkdirs();
@@ -207,6 +223,8 @@ final class XdesxRuntime {
         BuiltinLinux linux=BuiltinLinux.get(context);
         linux.appendLog("the desktop's "+what+" ended: ending the rest of it");
         android.util.Log.i("XDesX","the desktop's "+what+" ended");
+        java.util.function.Consumer<String> tell=fail;
+        if (tell!=null) tell.accept(context.getString(com.termux.x11.app.R.string.xd_desktop_ended));
         // The system's session draws on that desktop: with it gone, nothing of the session is of use any more (SSH, the
         // way in without a screen, stays if its switch is on - BuiltinLinux.stop)
         linux.stop();
@@ -263,16 +281,15 @@ final class XdesxRuntime {
         } else path("titles/"+index+".icon").delete();
     }
     // Resolve the role on Android, then launch its regular catalog window on X11.
-    private void writeShortcut(String name, Intent intent, List<AppCatalog.App> entries, Map<String,String> icons) throws IOException {
+    private void writeShortcut(String name, Intent intent, List<AppCatalog.App> entries, List<String> apps, Map<String,String> icons) throws IOException {
         PackageManager pm=context.getPackageManager();
         Set<String> handlers=new HashSet<>();
         for (ResolveInfo hit:pm.queryIntentActivities(intent,0)) handlers.add(hit.activityInfo.packageName);
         ResolveInfo preferred=pm.resolveActivity(intent,PackageManager.MATCH_DEFAULT_ONLY);
         StringBuilder choices=new StringBuilder();
-        for (int i=0;i<entries.size();i++) {
-            AppCatalog.App app=entries.get(i);
+        for (AppCatalog.App app:entries) {
             if (app.inOtherProfile() || !handlers.remove(app.packageName)) continue;
-            String row=i+"\t"+app.label.replaceAll("[\t\r\n]"," ")+"\t"+icons.getOrDefault(app.packageInUser(),"applications-other")+"\n";
+            String row=apps.indexOf(app.component())+"\t"+app.label.replaceAll("[\t\r\n]"," ")+"\t"+icons.getOrDefault(app.packageInUser(),"applications-other")+"\n";
             if (preferred!=null && app.packageName.equals(preferred.activityInfo.packageName)) {
                 choices.setLength(0);
                 choices.append(row);
@@ -345,7 +362,9 @@ final class XdesxRuntime {
     }
 
     private void writeCatalog(int token) throws Exception {
-        List<String> apps=new ArrayList<>();
+        // Windows, shortcuts and the launcher hold an app's number: it stays the same for as long as this desktop runs
+        boolean refresh=catalogToken==token;
+        List<String> apps=refresh?new ArrayList<>(this.apps):new ArrayList<>();
         StringBuilder menu=new StringBuilder();
         AppCatalog catalog=AppCatalog.get(context);
         List<AppCatalog.App> entries=catalog.scan();
@@ -353,8 +372,7 @@ final class XdesxRuntime {
         Map<String,String> currentIcons=new HashMap<>();
         for (AppCatalog.App app:entries) {
             if (!state.current(token)) return;
-            int i=apps.size();
-            apps.add(app.component());
+            int i=number(apps,app.component());
             String label=app.label.replaceAll("[\\t\\r\\n]", " ");
             String icon=launcherIcon(catalog,app,currentIcons);
             if(icon.startsWith("/")) notificationIcons.putIfAbsent(app.packageInUser(),icon);
@@ -376,8 +394,7 @@ final class XdesxRuntime {
                 new File(iconDir,file).delete();
         }
         if (!state.current(token)) return;
-        int mac=apps.size();
-        apps.add(new ComponentName(context,XdesxMacActivity.class).flattenToString());
+        int mac=number(apps,new ComponentName(context,XdesxMacActivity.class).flattenToString());
         text("titles/"+mac,context.getString(com.termux.x11.app.R.string.xu_mac_screen_sharing));
         text("titles/"+mac+".class","xdesx.mac");
         File iconFile=path("cache/imac-v1.png");
@@ -392,17 +409,26 @@ final class XdesxRuntime {
         }
         windowIcon(mac,iconFile.getAbsolutePath());
         menu.append(mac).append("\t连接 Mac\t").append(iconFile.getAbsolutePath()).append("\tmac\n");
+        if (refresh && menu.toString().equals(catalogMenu)) return;
         text("run/apps.tsv.new",menu.toString());
-        writeShortcut("calendar-apps",new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR),entries,notificationIcons);
-        writeShortcut("clock-apps",new Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS),entries,notificationIcons);
+        writeShortcut("calendar-apps",new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR),entries,apps,notificationIcons);
+        writeShortcut("clock-apps",new Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS),entries,apps,notificationIcons);
         if (!state.current(token)) return;
         // The socket may receive a click immediately after a rename. Publish
         // the launcher last so all its associated resources already exist.
         this.apps=apps;
+        catalogToken=token;
+        catalogMenu=menu.toString();
         for (String file:new String[]{"calendar-apps","clock-apps","apps.tsv"})
             Files.move(path("run/"+file+".new").toPath(),path("run/"+file).toPath(),
                     StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
         notifications.setIcons(notificationIcons);
+    }
+
+    private static int number(List<String> apps,String component) {
+        int i=apps.indexOf(component);
+        if (i<0) { i=apps.size(); apps.add(component); }
+        return i;
     }
 
     boolean catalogPending() {

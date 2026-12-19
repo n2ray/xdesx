@@ -24,6 +24,7 @@ typedef struct Client {
     enum Role role;
     unsigned layout, pending_unmaps;
     bool iconic, no_input, direct_input, take_focus, can_delete, can_ping;
+    bool fixed, urgent;                  /* one size only; its XUrgencyHint is set */
     bool attention;                      /* asked for focus and did not get it */
     bool above, swept;                   /* swept: minimized by "show desktop" */
     bool modal, skip_switch, dialog, settings, native_full, mac, csd;

@@ -639,9 +639,50 @@ static void quiet_and_silent(Window user) {
     CHECK(value(w,"_XDESX_CLOSE_PENDING",XA_CARDINAL,0)==asked);
     message(root,"WM_PROTOCOLS",(long)ping,(long)asked,(long)w,0,0);
     AWAIT(value(w,"_XDESX_CLOSE_PENDING",XA_CARDINAL,-1)==0);
+    /* Without WM_DELETE_WINDOW there is nobody to ask: only the mark, for the panel's question. */
+    XDeleteProperty(d,w,atom("WM_PROTOCOLS"));
+    settle(w);
+    request(w,"_NET_CLOSE_WINDOW",CurrentTime,0,0);
+    AWAIT(value(w,"_XDESX_CLOSE_PENDING",XA_CARDINAL,-1)==1);
+    CHECK(!received(w,protocols[0],NULL) && !received(w,ping,NULL));
     XDestroyWindow(d,w);
     AWAIT(value(root,"_NET_CLIENT_LIST",XA_WINDOW,-1)==before && focused(user));
     puts("PASS close requests wait for the answer to one ping");
+
+    /* XUrgencyHint asks for attention once, and a window of one size is not maximized. */
+    w=create("one size");
+    XSizeHints one={.flags=PMinSize|PMaxSize,.min_width=320,.max_width=320,.min_height=180,.max_height=180};
+    XSetWMNormalHints(d,w,&one);
+    XMapWindow(d,w);
+    AWAIT(focused(w));
+    Atom horiz=atom("_NET_WM_STATE_MAXIMIZED_HORZ"), full=atom("_NET_WM_STATE_FULLSCREEN");
+    request(w,"_NET_WM_STATE",1,horiz,atom("_NET_WM_STATE_MAXIMIZED_VERT"));
+    request(w,"_XDESX_TILE_WINDOW",1,0,0);
+    settle(w);
+    CHECK(!has(w,horiz) && value(w,"_XDESX_LAYOUT",XA_CARDINAL,-1)==0);
+    request(w,"_NET_WM_STATE",1,full,0);
+    AWAIT(has(w,full));
+    request(w,"_NET_WM_STATE",0,full,0);
+    AWAIT(!has(w,full));
+    one.max_width=2000; one.max_height=2000;
+    XSetWMNormalHints(d,w,&one);
+    request(w,"_NET_WM_STATE",1,horiz,0);
+    AWAIT(has(w,horiz));
+    request(user,"_NET_ACTIVE_WINDOW",2,CurrentTime,0);
+    AWAIT(focused(user));
+    XWMHints urgent={.flags=XUrgencyHint};
+    XSetWMHints(d,w,&urgent);
+    AWAIT(has(w,attention));
+    request(w,"_NET_ACTIVE_WINDOW",2,CurrentTime,0);
+    AWAIT(focused(w) && !has(w,attention));
+    request(user,"_NET_ACTIVE_WINDOW",2,CurrentTime,0);
+    AWAIT(focused(user));
+    XSetWMHints(d,w,&urgent);
+    settle(w);
+    CHECK(!has(w,attention));
+    XDestroyWindow(d,w);
+    AWAIT(value(root,"_NET_CLIENT_LIST",XA_WINDOW,-1)==before && focused(user));
+    puts("PASS one-size windows and the urgency hint");
 }
 
 static unsigned long asked(int index) { return value(root,"_XDESX_PANEL_REQUEST",XA_CARDINAL,index); }
@@ -1028,7 +1069,7 @@ int main(int argc, char **argv) {
     CHECK(focused(second));
     Atom close_action = atom("_NET_WM_ACTION_CLOSE");
     CHECK(includes(second, "_NET_WM_ALLOWED_ACTIONS", close_action));
-    CHECK(!includes(passive, "_NET_WM_ALLOWED_ACTIONS", close_action));
+    CHECK(includes(passive, "_NET_WM_ALLOWED_ACTIONS", close_action));
     request(passive, "_NET_ACTIVE_WINDOW", 2, CurrentTime, 0);
     settle(passive);
     CHECK(focused(second));

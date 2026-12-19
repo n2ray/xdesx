@@ -19,9 +19,9 @@ public class DesktopService extends Service {
     private static final int NOTIFICATION = 1;
     /** 通知的标题，不给就是桌面。 */
     static final String EXTRA_TITLE = "title";
-    /** PhoneNotify.dc.html's two actions: the Launchpad on the display, and the way to end xdesx. */
-    static final String EXTRA_LAUNCHPAD = "launchpad", EXTRA_END = "end";
-    private static final int REQUEST_LAUNCHPAD = 10, REQUEST_END = 11;
+    /** The notification's action: end xdesx (XdesxActivity asks first). */
+    static final String EXTRA_END = "end";
+    private static final int REQUEST_END = 11;
     private static final Object WAKE_GUARD = new Object();
     private static PowerManager.WakeLock wakeLock;
     private static boolean ending, running;
@@ -69,13 +69,6 @@ public class DesktopService extends Service {
         PendingIntent open = PendingIntent.getActivity(this, 0,
             new Intent(this, XdesxActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
             PendingIntent.FLAG_IMMUTABLE);
-        // PhoneNotify.dc.html: both actions open the activity, one asking for the launchpad, one to end xdesx
-        PendingIntent launchpad = PendingIntent.getActivity(this, REQUEST_LAUNCHPAD,
-            new Intent(this, XdesxActivity.class)
-                .setAction("com.termux.x11.action.LAUNCHPAD")
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-                .putExtra(EXTRA_LAUNCHPAD, true),
-            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent end = PendingIntent.getActivity(this, REQUEST_END,
             new Intent(this, XdesxActivity.class)
                 .setAction("com.termux.x11.action.END")
@@ -89,7 +82,6 @@ public class DesktopService extends Service {
             .setContentTitle(title != null ? title : getString(R.string.xd_service_title))
             .setContentText(getString(R.string.xd_service_text))
             .setContentIntent(open)
-            .addAction(new Notification.Action.Builder(actionIcon, getString(R.string.xd_switcher_short), launchpad).build())
             .addAction(new Notification.Action.Builder(actionIcon, getString(R.string.xd_end_xdesx), end).build())
             .setOngoing(true)
             .build();

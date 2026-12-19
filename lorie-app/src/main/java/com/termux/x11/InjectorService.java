@@ -973,9 +973,47 @@ public class InjectorService extends IInjector.Stub {
                     vd.getDisplay().getRealSize(size);
                     target.setDisplay(id,size.x,size.y);
                 }
-                if (!target.textCommit(text)) message(ShellText.code(ShellText.TEXT_NOT_SENT));
+                if (target.textCommit(text)) return;
+                // Never the Mac's own screen: its login, and its clipboard is the Mac's
+                if (vd.getDisplay().getName().endsWith("/"+XdesxMacActivity.class.getName()) || !paste(target,text))
+                    message(ShellText.code(ShellText.TEXT_NOT_SENT));
             }
         });
+    }
+
+    /** How long an app may take to read the clipboard after Ctrl+V, and the least time between two pastes. */
+    private static final long PASTE_READ_MS = 700, PASTE_GAP_MS = 150;
+    private long pastedAt;
+
+    /**
+     * Text no keyboard has the characters of (Chinese typed in a browser, an emoji) goes in as a paste: the one way that
+     * any Android app takes it from outside without being the input method. The clipboard is put back afterwards.
+     * On the worker. False when it could not: nothing was changed.
+     */
+    private boolean paste(InputInjector target, String text) {
+        try {
+            // ponytail: a fixed gap; an app that reads later than this pastes the second text twice
+            long wait = pastedAt + PASTE_GAP_MS - SystemClock.uptimeMillis();
+            if (wait > 0) Thread.sleep(wait);
+            if (!clipboard().lend(text)) return false;
+            target.paste();
+            long at = pastedAt = SystemClock.uptimeMillis();
+            worker.schedule(() -> { if (pastedAt == at) giveClipboardBack(); }, PASTE_READ_MS, TimeUnit.MILLISECONDS);
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            Log.w(TAG, "paste text", e);
+            giveClipboardBack();
+            return false;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    private void giveClipboardBack() {
+        ShellClipboard c = clipboard;
+        if (c != null) try { c.giveBack(); }
+        catch (ReflectiveOperationException | RuntimeException e) { Log.w(TAG, "clipboard back", e); }
     }
 
     @Override public void xdesxWindowInput(int id,int w,int h,int op,int x,int y) {
@@ -1792,8 +1830,11 @@ public class InjectorService extends IInjector.Stub {
 
     @Override public void text(final String s) {
         typed(() -> {
-            if (webKeyboard.text(s, InputInjector.physicalKeyboard()) > 0) message(ShellText.code(ShellText.TEXT_NOT_SENT));
+            android.view.InputDevice keyboard = InputInjector.physicalKeyboard();
+            if (!webKeyboard.types(s, keyboard) && paste(injector, s)) return;
+            if (webKeyboard.text(s, keyboard) > 0) message(ShellText.code(ShellText.TEXT_NOT_SENT));
         }, () -> {
+            if (!InputInjector.typable(s) && paste(injector, s)) return;
             if (injector.text(s) > 0) message(ShellText.code(ShellText.TEXT_NOT_SENT));
         });
     }
@@ -2074,6 +2115,7 @@ public class InjectorService extends IInjector.Stub {
         listener = null;
         ShellClipboard c = clipboard;
         if (c != null) c.unwatch();
+        giveClipboardBack();
         stopSessionWatcher();
         if (injector == null) return;
         enqueue(injector::releaseAll);

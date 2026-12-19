@@ -120,6 +120,7 @@
     <!-- DesktopService -->
     <string name="xd_service_channel">桌面运行状态</string>
     <string name="xd_service_title">xdesx 运行中</string>
+    <string name="xd_desktop_ended">桌面意外结束了。从手机主屏幕重新打开 xdesx 即可再次启动。</string>
     <string name="xd_service_text">点击回到触摸板</string>
     <string name="xd_service_not_moved">注入服务没有运行，外接屏上的应用没能移回手机</string>
 
@@ -138,7 +139,6 @@
     <string name="xd_pad_hint_drag">三指拖动 · 四指左右切应用 · 上滑看总览</string>
     <string name="xd_pad_hint_two">双指轻点右键 · 双指滑动滚动</string>
 
-    <string name="xd_switcher_short">启动台</string>
     <!-- 启动后没起来的原因（CLI.md §5.4）：%1$s 是程序，%2$s 是说明 -->
 
     <string name="xd_end_xdesx">结束 xdesx</string>

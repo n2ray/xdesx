@@ -274,6 +274,14 @@ final class UhidKeyboard {
         }
     }
 
+    /** Whether the layout has a key for every character. */
+    boolean types(String s, InputDevice keyboard) {
+        if (keyboard == null) return false;
+        mapKeys(keyboard);
+        for (int i = 0; i < s.length(); i++) if (!keysOfChar.containsKey(s.charAt(i))) return false;
+        return true;
+    }
+
     /** Types the keys that make this text in the layout. Returns how many characters it has no key for. */
     int text(String s, InputDevice keyboard) {
         if (keyboard == null) return s.length();

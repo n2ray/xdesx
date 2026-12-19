@@ -60,6 +60,7 @@ final class FullscreenDevices implements InputManager.InputDeviceListener, Displ
             synchronized (this) {
                 if (!closed && standInSource==id) standIn=made;
                 else if (made!=null) made.close();
+                if (made==null && standInSource==id) standInSource=-1; // tried again at the next device change
             }
         },"xdesx-keyboard-stand-in").start();
     }

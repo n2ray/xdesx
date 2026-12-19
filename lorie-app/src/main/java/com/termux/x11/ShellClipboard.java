@@ -12,7 +12,10 @@ import java.lang.reflect.Method;
 final class ShellClipboard {
     private static final String PACKAGE = "com.android.shell";
     private final Object service;
-    private Method get, set, addListener, removeListener;
+    private Method get, set, clear, addListener, removeListener;
+    /** What the clipboard held before lend(), and whether our text is there now. */
+    private ClipData kept;
+    private boolean lent;
     /** The watch's listener as Android's interface (a proxy over our binder), null while none. */
     private Object watching;
 
@@ -22,6 +25,7 @@ final class ShellClipboard {
         for (Method m : service.getClass().getMethods()) {
             if (m.getName().equals("getPrimaryClip")) get = m;
             if (m.getName().equals("setPrimaryClip")) set = m;
+            if (m.getName().equals("clearPrimaryClip")) clear = m;
             if (m.getName().equals("addPrimaryClipChangedListener")) addListener = m;
             if (m.getName().equals("removePrimaryClipChangedListener")) removeListener = m;
         }
@@ -96,6 +100,50 @@ final class ShellClipboard {
             removeListener.invoke(service, arguments(removeListener, null, watching));
         } catch (ReflectiveOperationException | RuntimeException ignored) { }
         watching = null;
+    }
+
+    private static final String TYPED = "xdesx-typed";
+
+    /**
+     * Holds text for one paste, until {@link #giveBack}. Marked sensitive: no preview, not for the other devices (text()).
+     * False, with nothing changed, when what is there now could not be put back: a file or a picture is readable only
+     * through the copying app's own permission.
+     */
+    synchronized boolean lend(String text) throws ReflectiveOperationException {
+        ClipData now = (ClipData) get.invoke(service, arguments(get, null));
+        if (!lent || !typed(now)) { // the first, or something was copied since the last
+            if (now == null ? clear == null : !restorable(now)) return false;
+            kept = now;
+        }
+        ClipDescription about = new ClipDescription(TYPED, new String[]{ClipDescription.MIMETYPE_TEXT_PLAIN});
+        android.os.PersistableBundle extras = new android.os.PersistableBundle();
+        extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
+        extras.putBoolean("com.android.systemui.SUPPRESS_CLIPBOARD_OVERLAY", true); // honoured for the shell's clips
+        about.setExtras(extras);
+        set.invoke(service, arguments(set, new ClipData(about, new ClipData.Item(text))));
+        lent = true;
+        return true;
+    }
+
+    private static boolean typed(ClipData clip) {
+        return clip != null && TYPED.contentEquals(String.valueOf(clip.getDescription().getLabel()));
+    }
+
+    private static boolean restorable(ClipData clip) {
+        for (int i = 0; i < clip.getItemCount(); i++)
+            if (clip.getItemAt(i).getUri() != null || clip.getItemAt(i).getIntent() != null) return false;
+        return true;
+    }
+
+    /** Puts back what lend() replaced, unless something was copied meanwhile. */
+    synchronized void giveBack() throws ReflectiveOperationException {
+        if (!lent) return;
+        ClipData before = kept, now = (ClipData) get.invoke(service, arguments(get, null));
+        kept = null;
+        lent = false;
+        if (!typed(now)) return;
+        if (before != null) set.invoke(service, arguments(set, before));
+        else clear.invoke(service, arguments(clear, null));
     }
 
     void setText(String text) throws ReflectiveOperationException {

@@ -345,6 +345,9 @@ final class DirectSession implements Closeable {
     /** Told once when the Mac's sound cannot be played (AudioReceiver): the user is to hear of it. */
     volatile Runnable audioUnsupported;
 
+    /** The Mac ended the session itself (a clean end of the connection), not the network between. */
+    volatile boolean macEnded;
+
     private void monitorControl() {
         CursorUpdates updates = new CursorUpdates();
         try {
@@ -367,6 +370,7 @@ final class DirectSession implements Closeable {
                 }
             }
         } catch (IOException closed) {
+            if (!control.isClosed()) macEnded = closed instanceof EOFException;
             if (!control.isClosed()) Log.i("XdesxScreenShare", "Control reader ended", closed);
         } finally {
             close();

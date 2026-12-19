@@ -341,9 +341,10 @@ final class BuiltinLinux {
 
     /**
      * The two refusals that used to surface as "Could not install" after a 437 MB download or halfway through unpacking.
-     * @return false when there is nothing to do, the error and its code already set.
+     * @return true when it may go on; false with the error and its code already set.
      */
-    private boolean refuseInstall() {
+    boolean refuseInstall() {
+        rm(new File(base, "rootfs.new")); // of an unpack that the app or the phone cut off: it would count as used space
         File image = localImage();
         long need = (image == null ? IMAGE_BYTES : 0) + IMAGE_UNPACKED_BYTES + CORE_BYTES;
         // On first install linux/ does not exist yet. Its parent is on the same volume.
@@ -354,7 +355,7 @@ final class BuiltinLinux {
             fail(c.getString(R.string.xd_bl_no_space, need / (1024 * 1024), have / (1024 * 1024)), "space", null);
             return false;
         }
-        if (image == null && !online()) {
+        if (!online()) { // a kept image still needs the core from the repository
             fail(c.getString(R.string.xd_bl_no_network), "network", null);
             return false;
         }
@@ -381,8 +382,14 @@ final class BuiltinLinux {
         File tmp = new File(base, "rootfs.new");
         rm(tmp);
         if (!tmp.mkdirs()) throw new IOException("mkdir " + tmp);
-        extract(image, tmp);
-        prepare(tmp);
+        boolean unpacked = false;
+        try {
+            extract(image, tmp);
+            prepare(tmp);
+            unpacked = true;
+        } finally {
+            if (!unpacked) rm(tmp); // gigabytes that would keep the next try from fitting
+        }
         rm(rootfs);
         // Burrow's path-cache generation word lives beside the rootfs: a new rootfs starts from no cached paths
         new File(rootfs.getPath() + ".burrow-paths").delete();
@@ -451,7 +458,13 @@ final class BuiltinLinux {
         boolean resumed = part.length() > 0;
         for (;;) {
             if (part.length() > IMAGE_BYTES) java.nio.file.Files.delete(part.toPath());
-            if (part.length() != IMAGE_BYTES) transferImage(url, part);
+            if (part.length() != IMAGE_BYTES) try {
+                transferImage(url, part);
+            } catch (java.net.SocketException | java.net.SocketTimeoutException | java.net.UnknownHostException
+                    | java.net.ProtocolException | javax.net.ssl.SSLException e) {
+                // The network's failure, not the unpack's: the next app start resumes it (PREF_INSTALL_PENDING)
+                throw new Refusal(c.getString(R.string.xd_bl_incomplete) + ": " + e.getMessage(), "network");
+            }
             if (downloadCancelled) return null;
             if (part.length() != IMAGE_BYTES) throw new Refusal(c.getString(R.string.xd_bl_incomplete), "network");
             set(State.INSTALLING, c.getString(R.string.xd_bl_checking));
@@ -550,9 +563,12 @@ final class BuiltinLinux {
         new Thread(() -> {
             boolean ok = false;
             try {
-                stopNow();
-                disableSshForMaintenance();
-                ok = installNow(keepHome) && installCore();
+                // Before anything is ended or deleted: a reset that cannot finish must leave the system as it is
+                if (refuseInstall()) {
+                    stopNow();
+                    disableSshForMaintenance();
+                    ok = installNow(keepHome) && installCore();
+                }
             } catch (Refusal r) {
                 fail(r.getMessage(), r.code, null);
             } catch (Throwable t) {

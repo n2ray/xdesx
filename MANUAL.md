@@ -24,16 +24,25 @@ On HyperOS, enable **USB debugging (Security settings)** if prompted. After rebo
 | Phone | Open **More → Use desktop on phone**. Try the X menu at the top left. |
 | Wired monitor | Use a phone with video output and a compatible USB-C cable or HDMI adapter. A charging cable alone may carry no video. Use the phone as a touchpad or attach a keyboard and mouse. |
 | Wireless display | Install the [Android receiver](https://github.com/n2ray/xdesx/releases/latest/download/xdesx-receiver.apk) on the other device. Follow the pairing steps below. |
-| A browser, such as on an iPad | Turn on the switch in **More → Show in a browser** and open one of the addresses it lists, on the same network or your Tailscale. The desktop takes the shape of the browser's window, up to 2560 pixels wide or high. The phone still works the desktop. There is no code: anyone who can reach the address sees the desktop, so turn it off when you are done. |
+| A browser, such as on an iPad | Open **More → Wireless display** and turn on **Allow a browser to connect**. Then follow the [browser steps](#show-and-use-the-desktop-in-a-browser) below. |
 
-Wired and wireless displays show the **same external desktop**. The wireless receiver streams its picture and sound. Unplug the monitor or stop casting to continue on the phone. **More → End Session** closes all desktop windows, so save your work before using it.
+Wired and wireless displays show the **same external desktop**. A wired display comes first: plug one in and the desktop moves there, the wireless display ends, and it does not reconnect by itself when you unplug. Use a receiver or a browser, one at a time. After either ends you can continue on the phone. **More → End Session** closes all desktop windows, so save your work before using it.
 
 ### Pair a wireless display
 
 1. Open **XDesk Receiver** on an Android projector, TV box, tablet or second phone. That is the receiver's launcher name. Put both devices on the same trusted network.
-2. On the sending phone, choose **More → Cast to receiver**. Select the receiver or choose **Enter address** and type the address displayed on it.
+2. On the sending phone, choose **More → Wireless display**. Select the receiver or choose **Enter address** and type the address displayed on it.
 3. Enter the **four digits on the receiver** on the phone. The six-digit code from Android settings is only for initial activation.
-4. To disconnect, return to **Cast to receiver** and select the stop action, or exit the receiver. To remove an old pairing, open the receiver's options. [Receiver instructions](receiver/README.md)
+4. To disconnect, return to **Wireless display** and tap **Disconnect**, or exit the receiver. To remove an old pairing, open the receiver's options. [Receiver instructions](receiver/README.md)
+
+### Show and use the desktop in a browser
+
+1. In **More → Wireless display**, turn on **Allow a browser to connect**. Open one of the listed addresses in a browser on the same network or your Tailscale. The desktop takes the shape of the browser's window, up to 2560 pixels wide or high. Tap the picture once for sound.
+2. A browser can only watch at first. To work the desktop from it, wait until it is connected and turn on **Let it use the desktop** on the same page of the phone. The phone remembers that browser.
+3. On a tablet, the page's toolbar switches between touch and trackpad, with the same gestures as on the phone. On a computer, use its own mouse, keyboard and input method. Shortcuts the browser or system keeps for itself, such as Ctrl+W, Ctrl+T and Alt+Tab, do not reach the desktop.
+4. Turn the switch off when you are done. **There is no pairing code and no encryption.** While it is on, anyone who can reach the address sees the desktop, so use it only on your own network. It also ends with xdesx.
+
+On an iPad, Safari works best. For real full screen in Chrome, add the page to the Home Screen and open it from its icon.
 
 ## 3. Open and manage windows
 
@@ -47,6 +56,8 @@ For an Android app in native fullscreen, **Exit Fullscreen** brings the app back
 | Swipe left or right with four fingers | Switch apps |
 | Swipe up with four fingers | Preview local windows, or open Mission Control on the Mac |
 | Swipe down with four fingers | Show the local desktop, or the current Mac app's windows |
+
+With the phone in landscape, the trackpad button on the toolbar switches between a trackpad and touching the desktop directly.
 
 Use **Keyboard** for the phone input method. Customize the function key strip under **More**, where you can also keep several named sets of keys and tap a tab to switch. If audio is playing on the wrong device, check **More → Audio output**.
 
@@ -93,7 +104,10 @@ Install only software you trust. Linux programs share a user account, display an
 | --- | --- |
 | The phone shows a touchpad and no desktop | With no monitor attached, select **More → Use desktop on phone**. |
 | Android apps open but ignore input | Check **Connection & Permissions**, especially after a reboot. If using Shizuku, check that it is running. |
-| A monitor stays blank | Test the phone desktop first. Verify video output, the cable and the monitor input. After a display mode change, try **More → Restore Native Display**. |
+| A monitor stays blank | Test the phone desktop first. Verify video output, the cable and the monitor input. |
+| The picture on a monitor has the wrong size | Open **More → Screen** and tap **External display has the wrong size**. |
+| Windows or menus on the desktop look wrong | In **More → Screen**, tap **Windows or menus look wrong**. Your apps stay open, and the next desktop start uses the default again. |
+| A browser cannot open the address | Check the switch in **More → Wireless display** and that both devices are on the same network or Tailscale. A router's guest network may keep devices apart. |
 | The receiver is missing | Keep the receiver open. Check that the network allows devices to reach one another and try **Enter address**. |
 | Mac login fails | Check the Mac model, macOS version, allowed account and existing High Performance sessions. |
 | A Linux file dialog fails to open | See the [file chooser and graphics workarounds](COMPATIBILITY.md) before considering a reset. |

@@ -57,6 +57,8 @@ public final class ScreenShareSession {
         void firstFrame(long ms);
         default void cursorChanged(CursorUpdates.Shape shape) {}
         default void modeChanged() {}
+        /** The network went away and the session connects again: no picture until the next firstFrame. */
+        default void reconnecting() {}
     }
 
     private static final java.util.Map<String,ScreenShareSession> active=new java.util.HashMap<>();
@@ -840,6 +842,7 @@ public final class ScreenShareSession {
                     }
                 }
             }
+            failure = reconnect(failure);
             if (failure != null) throw failure;
         } catch (Exception e) {
             if (!closed) {
@@ -857,6 +860,50 @@ public final class ScreenShareSession {
             final String why = reason;
             ui.post(() -> listener.ended(this, why));
         }
+    }
+
+    /** Waits between the tries after a lost network, in seconds: about a minute and a half with their own time-outs. */
+    private static final int[] RECONNECT_S = {1, 2, 4, 8, 8, 8, 8, 8};
+    private boolean macEnded;
+
+    /**
+     * The network went away under a picture (another Wi-Fi, the phone's radio off for a moment): connects again, on the
+     * same screen, with the password HEVC keeps until the connection ends (retryPassword). Without it, or when the Mac
+     * itself ended the session, the end is the end. Returns why it stopped, or null for the user's own disconnect.
+     */
+    private Exception reconnect(Exception failure) throws InterruptedException {
+        if (!hadPicture()) return failure; // it never worked: the reason is the answer
+        for (int i = 0; i < RECONNECT_S.length && !closed && !macEnded && !(failure instanceof AppleLogin.Refused); i++) {
+            char[] again;
+            synchronized (this) {
+                if (pictureSeen) i = 0; // it had come back: a new loss
+                if (retryPassword == null || hevcFailed) break;
+                again = retryPassword.clone();
+                pictureSeen = false;
+            }
+            Log.i(TAG, "RECONNECT try=" + (i + 1) + (failure != null ? " after: " + failure : ""));
+            stage = STAGE_CONNECT;
+            ui.post(() -> {
+                PictureListener l = shown;
+                if (closed || l == null || surface == null || !surface.isValid()) return;
+                attach(surface, l); // a decoder for the new stream
+                l.reconnecting();
+            });
+            try {
+                for (int n = RECONNECT_S[i] * 4; n > 0 && !closed; n--) Thread.sleep(250);
+                if (closed) return null;
+                connect(again);
+                failure = null;
+            } catch (InterruptedException e) {
+                throw e;
+            } catch (Exception e) {
+                failure = e;
+            } finally {
+                Arrays.fill(again, (char) 0);
+            }
+        }
+        if (closed || macEnded || failure instanceof AppleLogin.Refused) return failure;
+        return new IOException(context.getString(com.termux.x11.app.R.string.xd_ss_lost), failure);
     }
 
     /** One connection with the codec chosen now: returns or throws when its media ends. Clears the password. */
@@ -956,6 +1003,8 @@ public final class ScreenShareSession {
                 }
             }
         } finally {
+            DirectSession ended = transport;
+            macEnded = ended != null && ended.macEnded;
             direct = null;
             transport = null;
             receiver = null;

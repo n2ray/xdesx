@@ -45,6 +45,8 @@ final class AudioReceiver {
     private volatile SrtpStream incoming;
     private volatile boolean closed;
     private volatile Thread worker;
+    /** Failures in a row, each after some sound had played: the audio service or the output went away for a moment. */
+    private int failures;
     /** Since the media configuration: packets, their octets, when the first came, what SRTP refused. For DETACH. */
     private volatile int packets, rejected;
     private volatile long bytes, firstNs, keyAtNs;
@@ -102,6 +104,7 @@ final class AudioReceiver {
         AudioTrack track = null;
         long frames = 0, written = 0, lost = 0, late = 0;
         long decoded = 0;
+        boolean again = false;
         try {
             java.util.concurrent.ArrayBlockingQueue<byte[]> incomingAudio=new java.util.concurrent.ArrayBlockingQueue<>(256);
             synchronized (this) {
@@ -279,8 +282,10 @@ final class AudioReceiver {
         } catch (IOException | GeneralSecurityException | RuntimeException failure) {
             if (!closed) {
                 Log.w(TAG,"Audio playback stopped",failure);
+                if (frames > 0) failures = 0;
                 // A decoder that never took one access unit: no AAC-ELD decoder here, or the sound is not what it says
-                if (frames == 0) {
+                again = (frames > 0 || failures > 0) && failures++ < 10;
+                if (frames == 0 && !again) {
                     Log.w(TAG, "AUDIO_UNSUPPORTED decoder=" + failure);
                     unsupported.run();
                 }
@@ -288,6 +293,20 @@ final class AudioReceiver {
         } finally {
             if (track != null) track.release();
             if (decoder != null) decoder.release();
+            finished(again);
         }
+    }
+
+    /** A worker that ended by itself must not stay the worker: setKey would start no other, and the Mac stays silent. */
+    private synchronized void finished(boolean again) {
+        if (Thread.currentThread() != worker) return; // suspend() or a new one was first
+        socket.receiver = null;
+        worker = null;
+        if (!again || closed) return;
+        worker = new Thread(() -> {
+            try { Thread.sleep(1000); } catch (InterruptedException suspended) { return; }
+            receive();
+        }, "screen-sharing-audio");
+        worker.start();
     }
 }

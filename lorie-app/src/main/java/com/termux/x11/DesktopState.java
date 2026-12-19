@@ -49,6 +49,9 @@ final class DesktopState {
 
     synchronized boolean catalogPending() { return catalogPending; }
 
+    /** The start that is under way or running, or -1. */
+    synchronized int token() { return phase == Phase.NONE ? -1 : token; }
+
     synchronized boolean current(int t) { return t == token && phase != Phase.NONE; }
     synchronized boolean starting() { return phase == Phase.STARTING; }
     synchronized boolean running() { return phase == Phase.RUNNING; }

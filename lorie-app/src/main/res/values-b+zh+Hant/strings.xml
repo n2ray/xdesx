@@ -120,6 +120,7 @@
     <!-- DesktopService -->
     <string name="xd_service_channel">桌面運行狀態</string>
     <string name="xd_service_title">xdesx 運行中</string>
+    <string name="xd_desktop_ended">桌面意外結束了。從手機主畫面重新開啟 xdesx 即可再次啟動。</string>
     <string name="xd_service_text">點擊回到觸控板</string>
     <string name="xd_service_not_moved">注入服務沒有運行，外接屏上的應用沒能移回手機</string>
 
@@ -138,7 +139,6 @@
     <string name="xd_pad_hint_drag">三指拖移 · 四指左右切換 App · 上滑看總覽</string>
     <string name="xd_pad_hint_two">雙指輕點右鍵 · 雙指滑動滾動</string>
 
-    <string name="xd_switcher_short">啓動台</string>
     <!-- 啓動後沒起來的原因（CLI.md §5.4）：%1$s 是程序，%2$s 是說明 -->
 
     <string name="xd_end_xdesx">結束 xdesx</string>

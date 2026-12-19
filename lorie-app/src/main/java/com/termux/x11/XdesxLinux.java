@@ -110,7 +110,11 @@ final class XdesxLinux implements AutoCloseable {
             }
             if (installed && !installing && !listed) refreshApps();
             // An install or reset just ended: the base session comes up now (the panel's warm does the same at a start)
-            if (wasInstalling && installed) startSession();
+            if (wasInstalling && installed && !installing) {
+                // A reset that failed leaves the old system: the status line says "installed", so say why here
+                if (linux.error() != null) error.accept(linux.error());
+                startSession();
+            }
             wasInstalling = state == BuiltinLinux.State.INSTALLING;
             if (!installed) {
                 keys.clear();
@@ -376,6 +380,8 @@ final class XdesxLinux implements AutoCloseable {
             if (verb.equals("reset") || verb.equals("remove")) {
                 if (linux.sshPhase() != BuiltinLinux.SSH_IDLE)
                     throw new IOException(context.getString(com.termux.x11.app.R.string.xu_guest_busy));
+                // Asked before the programs end: no space or no network leaves everything running
+                if (verb.equals("reset") && !linux.refuseInstall()) throw new IOException(linux.error());
                 stopGuestForMaintenance();
                 keys.clear();
                 publish("ubuntu-apps","");
@@ -446,6 +452,9 @@ final class XdesxLinux implements AutoCloseable {
             if (closed) throw new InterruptedException();
             if (session != null && session.isAlive()) return false;
         }
+        // An install or a reset still has .xdesk-ok of the system it is about to delete: its end starts the session
+        BuiltinLinux.State now = linux.state();
+        if (now == BuiltinLinux.State.INSTALLING || now == BuiltinLinux.State.STOPPING) return false;
         String oldLanguage = linux.ubuntuLanguage();
         // One system, one session: whatever an ended one left behind ends here, as this session takes the system over
         linux.endForAppSession();
