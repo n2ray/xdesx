@@ -147,6 +147,16 @@ fi
 if [ "$1" != --user ]; then
 [ -s /etc/machine-id ] || dbus-uuidgen > /etc/machine-id 2>/dev/null
 mkdir -p /var/lib/dbus && [ -s /var/lib/dbus/machine-id ] || cp /etc/machine-id /var/lib/dbus/machine-id 2>/dev/null
+# A program must not hang when input arrives while it closes its display (linux/x11): this libX11.so.6 is found before
+# the distribution's, which it loads underneath itself. The cache is older than the library after an interrupted install
+# BEGIN libX11
+x11=/usr/local/lib/xdesx/x11
+if [ -s /usr/local/bin/xdesx-libx11.so ] &&
+   ! { cmp -s /usr/local/bin/xdesx-libx11.so $x11/libX11.so.6 && [ /etc/ld.so.cache -nt $x11/libX11.so.6 ]; }; then
+    mkdir -p $x11 && echo $x11 >/etc/ld.so.conf.d/00-xdesx-x11.conf &&
+        cp /usr/local/bin/xdesx-libx11.so $x11/libX11.so.6.new && mv -f $x11/libX11.so.6.new $x11/libX11.so.6 && ldconfig
+fi
+# END libX11
 # Linux programs in the phone's own UI font, as xdesx's panel (XdesxRuntime's fonts.conf; owner, 7 December: one look
 # for the whole desktop). Only those files of Android's font folders, not Roboto and the rest. 55: after the user's own
 # (50-user.conf, ~/.config/fontconfig, which still wins) and before Ubuntu's 60-latin, whose sans-serif it comes first of.

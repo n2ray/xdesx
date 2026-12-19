@@ -44,6 +44,8 @@ jobs:
         cc -std=gnu11 -Wall -Wextra -Werror -O2 linux/camera/xdesk-camera.c -o xdesk-camera
         # The sound device: the sink/source the guest's graph runs on, clocked by the phone's DAC (linux/audio)
         cc -std=gnu11 -Wall -Wextra -O2 linux/audio/xdesk-audiod.c $(pkg-config --cflags --libs libpipewire-0.3) -o xdesk-audiod
+        # libX11's close that does not hang when input arrives meanwhile (linux/x11)
+        sh linux/x11/build.sh xdesx-libx11.so
     - uses: actions/upload-artifact@v7
       with:
         name: ubuntu-arm64-caret
@@ -52,6 +54,7 @@ jobs:
           xdesx-profiles
           xdesk-camera
           xdesk-audiod
+          xdesx-libx11.so
 
   vendor-runtime:
     runs-on: ubuntu-24.04-arm
@@ -272,6 +275,8 @@ jobs:
         sudo apt-get install -y --no-install-recommends gcc pkg-config xvfb xauth x11-utils dbus dbus-x11 python3-gi gir1.2-gtk-3.0 libgtk-3-dev libwnck-3-dev libx11-dev libxtst-dev libxcomposite-dev libxdamage-dev libxfixes-dev libxrender-dev libxext-dev libxres-dev libxcursor-dev libxi-dev xserver-xorg-core xserver-xorg-dev xserver-xorg-video-dummy
     - name: A hung game lets go of the pointer
       run: sh lorie/src/test/lost-grab/run.sh
+    - name: A display closes while the mouse moves
+      run: sh linux/x11/test.sh
     - name: Window manager
       run: sh tools/xdesx/test-wm.sh
     - name: GTK windows through resize and remap

@@ -899,6 +899,12 @@ final class BuiltinLinux {
         } catch (java.io.FileNotFoundException e) {
             Log.i(TAG, "this build has no xdesk-audiod: no sound in Linux");
         }
+        // libX11's close that does not hang (linux/x11), installed by xdesk-session: also compiled by CI
+        try {
+            writeAsset("xdesx-libx11.so");
+        } catch (java.io.FileNotFoundException e) {
+            Log.i(TAG, "this build has no xdesx-libx11: the distribution's libX11 is used");
+        }
         writeAsset("xdesx-sdl2.so");
         writeAsset("xdesx-sdl2-standard.so");
         writeAsset("xdesx-sdl2-extended.so");
