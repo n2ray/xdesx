@@ -261,7 +261,8 @@ jobs:
   # The desktop's only window manager and its panel, on a real X server: stacking, focus, full screen, tiling, closing,
   # the Android layers, and a manager or panel that hangs or dies and is started anew.
   window-manager-test:
-    runs-on: ubuntu-24.04
+    # 26.04 for its libwnck, 43.3 as in the app: 43.0 of 24.04 crashes when a closed window outlives its class group.
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
     - uses: actions/checkout@v7

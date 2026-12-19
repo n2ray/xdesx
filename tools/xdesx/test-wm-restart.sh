@@ -121,7 +121,7 @@ until_true shows client-a Normal
 # Both hang at once, both come back.
 old=$(panel_pid)
 python3 grab.py 20 $old
-grep -q "xdesx-panel: stuck in one event" panel.log || { echo "a hung panel went unnoticed"; exit 1; }
+grep -q "xdesx-panel: stuck in one event" panel.log || { echo "a hung panel went unnoticed"; ps -o pid,ppid,etimes,stat,wchan:20,args; cat panel.log; exit 1; }
 until_true replaced $old
 until_true managed_by xdesx-wm
 until_true shows client-a Normal
