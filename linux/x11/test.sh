@@ -31,8 +31,9 @@ d="$w/root/usr/local/lib/xdesx/x11"
 start() { PATH="$w/bin:$PATH" sh -eu "$w/install"; }
 runs() { [ "$(wc -l <"$w/ldconfig.log")" -eq "$1" ] && echo "ok: $2" || { echo "FAIL: $2: ldconfig ran $(wc -l <"$w/ldconfig.log") times" >&2; exit 1; }; }
 start; cmp "$w/xdesx-libx11.so" "$d/libX11.so.6"; [ "$(cat "$w/root/etc/ld.so.conf.d/00-xdesx-x11.conf")" = "$d" ]; runs 1 "the first start installs it"
-start; runs 1 "the next start changes nothing"
-rm "$w/root/etc/ld.so.cache"; start; runs 2 "an interrupted install is finished"
+# Both can be written within one tick of the file system's clock
+touch -r "$d/libX11.so.6" "$w/root/etc/ld.so.cache"; start; runs 1 "the next start changes nothing"
+touch -d "1 hour ago" "$w/root/etc/ld.so.cache"; start; runs 2 "an interrupted install is finished"
 echo old >"$d/libX11.so.6"; start; cmp "$w/xdesx-libx11.so" "$d/libX11.so.6"; runs 3 "a new version replaces it"
 rm "$d/libX11-distribution.so.6"; start; [ -e "$d/libX11-distribution.so.6" ]; runs 4 "a lost link is put back"
 rm "$w/root/usr/local/bin/xdesx-libx11.so"; start; runs 4 "a build without it starts too"

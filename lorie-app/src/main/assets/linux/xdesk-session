@@ -153,7 +153,8 @@ mkdir -p /var/lib/dbus && [ -s /var/lib/dbus/machine-id ] || cp /etc/machine-id 
 # BEGIN libX11
 x11=/usr/local/lib/xdesx/x11
 if [ -s /usr/local/bin/xdesx-libx11.so ] &&
-   ! { [ -e $x11/libX11-distribution.so.6 ] && cmp -s /usr/local/bin/xdesx-libx11.so $x11/libX11.so.6 && [ /etc/ld.so.cache -nt $x11/libX11.so.6 ]; }; then
+   ! { [ -e $x11/libX11-distribution.so.6 ] && cmp -s /usr/local/bin/xdesx-libx11.so $x11/libX11.so.6 &&
+       [ -e /etc/ld.so.cache ] && ! [ $x11/libX11.so.6 -nt /etc/ld.so.cache ]; }; then
     mkdir -p $x11 && echo $x11 >/etc/ld.so.conf.d/00-xdesx-x11.conf &&
         ln -sfn /usr/lib/aarch64-linux-gnu/libX11.so.6 $x11/libX11-distribution.so.6 &&
         cp /usr/local/bin/xdesx-libx11.so $x11/libX11.so.6.new && mv -f $x11/libX11.so.6.new $x11/libX11.so.6 && ldconfig
