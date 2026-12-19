@@ -61,14 +61,17 @@ def check(case):
                 retry) if [ ! -f "$LAB/retried" ]; then touch "$LAB/retried"; exit 1; fi ;;
                 dead) exit 1 ;;
                 stale|stalled) exec sleep 15 ;;
-                delayed) sleep 1; unlink "$XDG_RUNTIME_DIR/pulse/native" ;;
+                delayed) sleep 1 ;;
             esac
             exec python3 -c '
 import os, socket, time
 from pathlib import Path
 s = socket.socket(socket.AF_UNIX)
-s.bind(os.environ["XDG_RUNTIME_DIR"] + "/pulse/native")
+# Replace a dead socket in one step: between a removal and a bind the session could query a path that is gone.
+native = os.environ["XDG_RUNTIME_DIR"] + "/pulse/native"
+s.bind(native + ".new")
 s.listen()
+os.rename(native + ".new", native)
 Path(os.environ["LAB"], "serving").touch()
 time.sleep(15)'
         ''')
