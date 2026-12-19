@@ -4,8 +4,8 @@
  * Done inside the X server rather than by an X client: the window manager's EWMH properties are read
  * where they are stored, a change is noticed through PropertyStateCallback as it happens (no client,
  * no connection, no polling), and requests to the window manager are delivered the way a pager's
- * SendEvent would be. While the app does not listen (XWindows.nativeSetWanted), the callback returns
- * after one comparison.
+ * SendEvent would be. While the app does not listen (XWindows.nativeSetWanted), the callback only looks for
+ * a lost pointer grab (lost-grab.h).
  *
  * To Java (com.termux.x11.XWindows, X server thread):
  *   onWindows(byte[]): one line per managed window, see appendWindow
@@ -39,6 +39,7 @@
 #include <mi.h>
 
 #include "lorie.h"
+#include "lost-grab.h"
 
 #define xlog(prio, ...) __android_log_print(ANDROID_LOG_ ## prio, "XdesxWindows", __VA_ARGS__)
 
@@ -328,9 +329,13 @@ static void propertyChanged(CallbackListPtr *list, void *closure, void *data) {
     Atom a;
     int t;
 
-    if (!wanted || !rec || !rec->prop || !rec->win)
+    if (!rec || !rec->prop || !rec->win)
         return;
     a = rec->prop->propertyName;
+    if (a == aClientList && !rec->win->parent)
+        lostGrabCheck(prop(rec->win, aClientList));
+    if (!wanted)
+        return;
     if (!rec->win->parent) {
         if (a == aClientList || a == aActive)
             schedule();
@@ -464,9 +469,9 @@ void lorieInitWindows(void) {
     aCloseWindow = atom("_NET_CLOSE_WINDOW");
     aGtkFrame = atom("_GTK_FRAME_EXTENTS");
     /* A new server generation starts with no timers and no callbacks */
-    timer = NULL;
+    timer = lostGrabTimer = NULL;
     scheduled = FALSE;
-    nTracked = 0;
+    nTracked = nWindowPids = 0;
     sendAllIcons = TRUE;
     if (!AddCallback(&PropertyStateCallback, propertyChanged, NULL))
         xlog(ERROR, "Adding PropertyStateCallback failed");

@@ -14,11 +14,11 @@ public final class DesktopExperimentCheck {
         Path trial=dir.resolve(DesktopExperiment.REQUEST);
         try {
             java.util.Map<String,String> env=new java.util.HashMap<>();
-            expect(DesktopExperiment.acceptsProbe("wm-beta1","1.1.1-beta.1"));
-            expect(!DesktopExperiment.acceptsProbe("wm-beta38","1.1.1-beta.1"));
-            expect(!DesktopExperiment.acceptsProbe("wm-beta1","1.1.0-beta.1"));
-            expect(!DesktopExperiment.acceptsProbe("wm-beta1","1.1.1"));
-            expect(trial.equals(run.resolve("xdesx-wm-b1")));
+            expect(DesktopExperiment.acceptsProbe("wm-beta2","1.1.1-beta.2"));
+            expect(!DesktopExperiment.acceptsProbe("wm-beta38","1.1.1-beta.2"));
+            expect(!DesktopExperiment.acceptsProbe("wm-beta2","1.1.0-beta.2"));
+            expect(!DesktopExperiment.acceptsProbe("wm-beta2","1.1.1"));
+            expect(trial.equals(run.resolve("xdesx-wm-b2")));
             Path previous=run.resolve("xdesx-wm-b38");
             Files.writeString(previous,"layers,gpu,trace");
             expect(DesktopExperiment.begin(dir.toFile(),env).mode.isEmpty() && Files.exists(previous));

@@ -269,7 +269,9 @@ jobs:
     - name: Toolchain
       run: |
         sudo apt-get update -qq
-        sudo apt-get install -y --no-install-recommends gcc pkg-config xvfb xauth x11-utils dbus dbus-x11 python3-gi gir1.2-gtk-3.0 libgtk-3-dev libwnck-3-dev libx11-dev libxtst-dev libxcomposite-dev libxdamage-dev libxfixes-dev libxrender-dev libxext-dev libxres-dev libxcursor-dev libxi-dev
+        sudo apt-get install -y --no-install-recommends gcc pkg-config xvfb xauth x11-utils dbus dbus-x11 python3-gi gir1.2-gtk-3.0 libgtk-3-dev libwnck-3-dev libx11-dev libxtst-dev libxcomposite-dev libxdamage-dev libxfixes-dev libxrender-dev libxext-dev libxres-dev libxcursor-dev libxi-dev xserver-xorg-core xserver-xorg-dev xserver-xorg-video-dummy
+    - name: A hung game lets go of the pointer
+      run: sh lorie/src/test/lost-grab/run.sh
     - name: Window manager
       run: sh tools/xdesx/test-wm.sh
     - name: GTK windows through resize and remap
