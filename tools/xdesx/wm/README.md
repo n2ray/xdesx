@@ -40,6 +40,7 @@ The manager tracks XID, session and creation serial, transient owners, modal act
 - A Linux launch carries the time of the click as `_TIME` in its startup ID. If the window in use has had a key or a click more than half a second after that, the new window opens behind it and asks for attention. This compares `_NET_WM_USER_TIME` of both windows, so it only works for toolkits that set it. The same application, and differences over a minute, are not held back.
 - Motion events that piled up during a move are applied as one, as they already were for a resize.
 - A moved window lines up with the work area when an edge comes within 8 pixels of it at 100% scale.
+- A window is never made smaller than the minimum size it declares. One that does not fit reaches past the work area: its title buttons stay in sight, and it can be moved until its far edges show, upwards too. Without a declared minimum it is made to fit.
 - Hold Alt and drag with the left button to move a window from anywhere, or with the right button to resize its nearest corner. The WM grabs these two combinations on the root window and replays the click for fullscreen windows, panel popups and shared Macs, where Option with a click has a meaning. Android windows move and resize like any other.
 - Right-click a title or press Alt+Space for the window menu, and Alt+F1 for the launcher. The WM writes `_XDESX_PANEL_REQUEST` on the root window (1 menu or 2 launcher, window, x, y) and the panel opens them. Super on its own is not taken, because a shared Mac may need it.
 - A window that names no position opens centered in the work area. Further windows on the same spot step aside by a title height. A saved layout or a position the user asked for is kept.
@@ -97,13 +98,13 @@ The host suite checks all 2,764,800 source pixels. The simulated receiver tests 
 ## Developer trials
 
 Each beta accepts a one-start test configuration through the shell-only frame
-probe, under its own method name (`wm-beta38` here). Save work and exit the desktop normally before testing.
+probe, under its own method name (`wm-beta1` here). Save work and exit the desktop normally before testing.
 It applies to that start only. Check the returned
 `accepted=true` before opening the desktop. Use `cancel` to remove an unused
 request.
 
 ```sh
-adb shell content call --uri content://io.github.n2ray.xdesx.androidframe --method wm-beta38 --arg layers,damage,async,trace
+adb shell content call --uri content://io.github.n2ray.xdesx.androidframe --method wm-beta1 --arg layers,damage,async,trace
 ```
 
 Compare `render`, `layers`, `layers,damage`, `layers,async`, `layers,direct` and

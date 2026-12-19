@@ -470,6 +470,7 @@ static void place_new(Client *c, bool restored) {
         if (hints.flags & USPosition) return;
         r->x=work.x+(work.w-r->w)/2;
         r->y=work.y+(work.h-r->h)/2;
+        keep_reachable(r,work,true);
     }
     int step=(32*panel_scale+50)/100;
     for (size_t n=0;n<desk.count;n++) {
@@ -602,6 +603,7 @@ static void manage(Window w, bool existing) {
  * still needs a ConfigureNotify so a toolkit waiting on it can continue. */
 static void configure(Client *c, unsigned mask, XWindowChanges v) {
     Window w = c->key.xid;
+    Rect before=c->normal;
     if (mask & (CWX|CWY|CWWidth|CWHeight) && !c->layout) c->preferred=(Rect){0};
     if (!(c->layout & (MAX_H|FULL|TILED))) {
         if (mask & CWX) c->normal.x = v.x;
@@ -614,9 +616,11 @@ static void configure(Client *c, unsigned mask, XWindowChanges v) {
     Rect requested=c->normal;
     if (c->role==APP && !c->layout) {
         Rect work=available(c);
-        if ((mask & (CWWidth|CWHeight)) && (c->normal.w>work.w || c->normal.h>work.h))
+        /* Asking again for the size it has must not undo a move. */
+        bool sized=c->normal.w!=before.w || c->normal.h!=before.h;
+        if (sized && (c->normal.w>work.w || c->normal.h>work.h))
             fit_client(c,false);
-        else if (mask & (CWX|CWY)) keep_reachable(&c->normal,work,false);
+        else if (mask & (CWX|CWY)) keep_moved(&c->normal,work);
     }
     bool adjusted=memcmp(&requested,&c->normal,sizeof(Rect))!=0;
     /* A real application-initiated geometry change supersedes a pending

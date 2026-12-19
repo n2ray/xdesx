@@ -319,12 +319,16 @@ static void sync_frame(Client *c, Rect r) {
         c->frame_mapped=c->grips_mapped=false;
         return;
     }
-    int g=(h+3)/4;
-    Rect strips[]={{r.x,r.y-h,r.w,h},{r.x-g,r.y-h,g,r.h+h},
+    int g=(h+3)/4, title=r.w;
+    if (r.w>desk.work.w) { /* keep the buttons of a window wider than the desktop in sight */
+        int visible=desk.work.x+desk.work.w-r.x;
+        title=visible<1 ? 1 : visible<r.w ? visible : r.w;
+    }
+    Rect strips[]={{r.x,r.y-h,title,h},{r.x-g,r.y-h,g,r.h+h},
                   {r.x+r.w,r.y-h,g,r.h+h},{r.x-g,r.y+r.h,r.w+2*g,g},
                   {r.x-g,r.y-h-g,r.w+2*g,g}};
-    bool resized=c->frame_width!=r.w || c->frame_height!=h;
-    c->frame_width=r.w;
+    bool resized=c->frame_width!=title || c->frame_height!=h;
+    c->frame_width=title;
     c->frame_height=h;
     for (int i=0;i<5;i++) {
         Rect t=strips[i];

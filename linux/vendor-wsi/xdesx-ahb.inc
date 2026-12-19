@@ -73,8 +73,6 @@ static VkResult attach_android_buffer(layer::device_private_data &dev, VkImage i
       return VK_ERROR_FORMAT_NOT_SUPPORTED;
    const bool bgra = format == VK_FORMAT_B8G8R8A8_UNORM;
    buffer_descriptor desc{ width, height, 1, bgra ? hal_bgra8 : hal_rgba8, 0x100u | 0x200u, 0, 0, 0 };
-   if (usage & VK_IMAGE_USAGE_STORAGE_BIT)
-      return VK_ERROR_FORMAT_NOT_SUPPORTED;
    AHardwareBuffer *buffer = nullptr;
    if (api.allocate(&desc, &buffer) != 0)
       return VK_ERROR_OUT_OF_DEVICE_MEMORY;
@@ -89,6 +87,10 @@ static VkResult attach_android_buffer(layer::device_private_data &dev, VkImage i
    if (result != VK_SUCCESS)
       return result;
    if (imported_format.format != format || !props.memoryTypeBits)
+      return VK_ERROR_FORMAT_NOT_SUPPORTED;
+   // Not offered in the surface's capabilities, so that applications keep to plain render targets. Wine asks
+   // for it all the same when it scales a program to another display mode with a compute shader.
+   if ((usage & VK_IMAGE_USAGE_STORAGE_BIT) && !(imported_format.formatFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT))
       return VK_ERROR_FORMAT_NOT_SUPPORTED;
    VkMemoryDedicatedAllocateInfo dedicated{};
    dedicated.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO;

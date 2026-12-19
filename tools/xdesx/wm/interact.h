@@ -142,12 +142,13 @@ static void drag_by(Client *c, Rect r, int dx, int dy, bool final) {
         if (left) r.x+=old.w-r.w;
         if (top) r.y+=old.h-r.h;
     }
-    keep_reachable(&r,available(c),false);
     if (resizing()) {
+        keep_reachable(&r,available(c),false);
         drag.pending=r;
         if (!final) outline(drag.edges,c,r,drag.line);
         return;
     }
+    keep_moved(&r,available(c));
     c->normal = r;
     place(c);
 }

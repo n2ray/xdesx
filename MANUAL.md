@@ -106,6 +106,7 @@ Install only software you trust. Linux programs share a user account, display an
 | Android apps open but ignore input | Check **Connection & Permissions**, especially after a reboot. If using Shizuku, check that it is running. |
 | A monitor stays blank | Test the phone desktop first. Verify video output, the cable and the monitor input. |
 | The picture on a monitor has the wrong size | Open **More → Screen** and tap **External display has the wrong size**. |
+| A window is larger than the desktop and its buttons are off screen | Hold **Alt** and drag anywhere in the window to bring the hidden part in. With the phone upright you can also switch to landscape for a wider desktop. |
 | Windows or menus on the desktop look wrong | In **More → Screen**, tap **Windows or menus look wrong**. Your apps stay open, and the next desktop start uses the default again. |
 | A browser cannot open the address | Check the switch in **More → Wireless display** and that both devices are on the same network or Tailscale. A router's guest network may keep devices apart. |
 | The receiver is missing | Keep the receiver open. Check that the network allows devices to reach one another and try **Enter address**. |

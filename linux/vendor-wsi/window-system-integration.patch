@@ -90,18 +90,29 @@ index c017ea7..122c2ae 100644
      * @brief Special-event queue the swapchain's event thread drains for Present Complete/Idle
      * notifications. Null until @ref init succeeds.
 diff --git a/wsi/x11/surface_properties.cpp b/wsi/x11/surface_properties.cpp
-index f5c1d4b..c78a1d0 100644
+index f5c1d4b..369c45c 100644
 --- a/wsi/x11/surface_properties.cpp
 +++ b/wsi/x11/surface_properties.cpp
-@@ -90,6 +90,7 @@ VkResult surface_properties::get_surface_capabilities(VkPhysicalDevice physical_
+@@ -90,10 +90,16 @@ VkResult surface_properties::get_surface_capabilities(VkPhysicalDevice physical_
      * swapchain busy without stalling. Every image beyond that is a frame of latency for applications
      * that ask for minImageCount + 1. */
     surface_capabilities->minImageCount = 3;
 +   if (getenv("XDESK_AHB_WSI")) surface_capabilities->supportedUsageFlags &= ~VkImageUsageFlags(VK_IMAGE_USAGE_STORAGE_BIT);
  
     int depth;
-    specific_surface->get_size_and_depth(&surface_capabilities->currentExtent.width,
-@@ -150,7 +151,8 @@ VkResult surface_properties::get_surface_formats(VkPhysicalDevice physical_devic
+-   specific_surface->get_size_and_depth(&surface_capabilities->currentExtent.width,
+-                                        &surface_capabilities->currentExtent.height, &depth);
++   if (specific_surface->get_size_and_depth(&surface_capabilities->currentExtent.width,
++                                            &surface_capabilities->currentExtent.height, &depth))
++   {
++      /* The specification ties all three to the window's size on X11. Wine takes the minimum as that size. */
++      surface_capabilities->minImageExtent = surface_capabilities->currentExtent;
++      surface_capabilities->maxImageExtent = surface_capabilities->currentExtent;
++   }
+ 
+    /* Composite alpha */
+    surface_capabilities->supportedCompositeAlpha = static_cast<VkCompositeAlphaFlagBitsKHR>(
+@@ -150,7 +156,8 @@ VkResult surface_properties::get_surface_formats(VkPhysicalDevice physical_devic
  {
     UNUSED(physical_device);
     std::vector<surface_format_properties> formats;
@@ -111,7 +122,7 @@ index f5c1d4b..c78a1d0 100644
     {
        if (format != VK_FORMAT_UNDEFINED)
        {
-@@ -188,6 +190,12 @@ VkResult surface_properties::get_required_device_extensions(util::extension_list
+@@ -188,6 +195,12 @@ VkResult surface_properties::get_required_device_extensions(util::extension_list
                                                              const uint32_t api_version)
  {
     UNUSED(api_version);
@@ -125,7 +136,7 @@ index f5c1d4b..c78a1d0 100644
                               sizeof(required_device_extensions) / sizeof(required_device_extensions[0]));
  }
 diff --git a/wsi/x11/swapchain.cpp b/wsi/x11/swapchain.cpp
-index 73c5ae9..2c34c16 100644
+index 73c5ae9..3040679 100644
 --- a/wsi/x11/swapchain.cpp
 +++ b/wsi/x11/swapchain.cpp
 @@ -28,6 +28,10 @@

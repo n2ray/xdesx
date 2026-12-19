@@ -738,6 +738,47 @@ static int grab_kind(Window w) {
     return seen ? (held&(Button1Mask|Button2Mask|Button3Mask))!=0 : -1;
 }
 
+/* A window that cannot get as small as the desktop, as on a phone held upright. */
+static void beyond_the_desktop(Window user, int width, int height) {
+    Window w=create("one size, too wide");
+    XSetClassHint(d,w,&(XClassHint){.res_name="mouse",.res_class="Mouse"});
+    int wide=width+120, tall=height+100;
+    XSizeHints one={.flags=PMinSize|PMaxSize,.min_width=wide,.max_width=wide,.min_height=300,.max_height=300};
+    XSetWMNormalHints(d,w,&one);
+    XResizeWindow(d,w,wide,300);
+    XMapWindow(d,w);
+    AWAIT(focused(w) && title_for(w));
+    settle(w);
+    Window title=title_for(w);
+    XWindowAttributes a;
+    CHECK(XGetWindowAttributes(d,w,&a));
+    int y=a.y;
+    CHECK(geometry(w,0,y,wide,300));
+    CHECK(geometry(title,0,y-32,width,32)); /* its buttons are in sight */
+    modifier(XK_Alt_L,True);
+    press_at(w,600,y+100,Button1);
+    release_at(w,480,y+100);
+    AWAIT(geometry(w,-120,y,wide,300) && geometry(title,-120,y-32,wide,32));
+    XResizeWindow(d,w,wide,300); /* the same size again does not move it back */
+    settle(w);
+    CHECK(geometry(w,-120,y,wide,300));
+    one=(XSizeHints){.flags=PMinSize|PMaxSize,.min_width=400,.max_width=400,.min_height=tall,.max_height=tall};
+    XSetWMNormalHints(d,w,&one);
+    XResizeWindow(d,w,400,tall);
+    AWAIT(geometry(w,0,64,400,tall));
+    press_at(w,200,600,Button1);
+    release_at(w,200,300); /* up to its lower edge and no further */
+    modifier(XK_Alt_L,False);
+    AWAIT(geometry(w,0,height-tall,400,tall));
+    /* Without a minimum size it still has to fit. */
+    XDeleteProperty(d,w,XA_WM_NORMAL_HINTS);
+    XResizeWindow(d,w,wide,300);
+    AWAIT(geometry(w,0,64,width,300));
+    XDestroyWindow(d,w);
+    AWAIT(focused(user));
+    puts("PASS windows with a minimum size beyond the desktop keep it, show their buttons and can be moved");
+}
+
 static void alt_and_menus(Window user, int width) {
     Window w=create("mouse");
     XSetClassHint(d,w,&(XClassHint){.res_name="mouse",.res_class="Mouse"});
@@ -1052,6 +1093,7 @@ int main(int argc, char **argv) {
     puts("PASS show desktop: modal owner, earlier minimized window, focus, shortcut and early end");
     quiet_and_silent(second);
     slow_start(second);
+    beyond_the_desktop(second,width,height);
     alt_and_menus(second,width);
     XDestroyWindow(d, panel);
     AWAIT(value(root, "_NET_WORKAREA", XA_CARDINAL, 3) == (unsigned long)height &&

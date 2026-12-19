@@ -90,6 +90,9 @@ static void test_size(unsigned size) {
     XSync(display, False);
     VkSurfaceCapabilitiesKHR caps;
     CHECK(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu, surface, &caps));
+    const VkExtent2D extents[] = {caps.currentExtent, caps.minImageExtent, caps.maxImageExtent};
+    for (int e = 0; e < 3; ++e)
+        if (extents[e].width != size || extents[e].height != size) fail("Surface extent is not the window's size");
     uint32_t count;
     CHECK(vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, surface, &count, NULL));
     VkSurfaceFormatKHR *formats = calloc(count, sizeof(*formats));

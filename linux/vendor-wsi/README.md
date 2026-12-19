@@ -35,6 +35,12 @@ The X server here never scans our buffer out: it copies the pixmap into the wind
 
 A driver that cannot export a fence (`VK_KHR_external_fence_fd`) keeps the old shape: the base waits before the present and the present carries no fence, which the swapchain's log line says (`xdesx-ahb: present fences: …`). Cost when it is on: two round trips per frame, both `_checked` with the reply discarded, so nothing reaches the application's event queue — the same rule the pixmap and SHM requests follow.
 
+## Wine scales a program with a storage image
+
+When a window's DPI differs from the monitor's raw DPI, as after a change of the desktop's size, Proton draws to its own images and scales them onto the swapchain with a compute shader (`WINE_DISABLE_FULLSCREEN_HACK` turns that off). It takes `minImageExtent` as the window's size and asks for `VK_IMAGE_USAGE_STORAGE_BIT` alone, whatever the surface offers. The layer reported a minimum of 1x1 and refused storage images, so every present failed and Battle.net stayed white in landscape: `create fmt=44 … usage=8`, `attach 1x1`, never `imported`. Turnip was not affected, it uses Mesa's own presentation.
+
+The layer now reports the window's size as current, minimum and maximum extent, as the specification requires on X11, and imports storage images where the driver supports them for the buffer. On the Adreno 830 a compute shader wrote such a buffer and a second import read back every pixel. `vendor-present` checks the three extents. Not yet tested: Proton's scaling on the desktop with this layer.
+
 ## Xiaomi 15 Ultra, Adreno 830
 
 Ubuntu ARM64 Chrome, ANGLE Vulkan, X11, identical launch flags, local [WebGL Aquarium assets](https://github.com/WebGLSamples/WebGLSamples/tree/6d56695888ec72b1ef2674498e307f1ab4310226/aquarium). The WebGL drawing buffer measured 1024 × 1024 and the live scene contained 20,000 fish. The native Chrome X11 swapchain measured 2560 × 1551 on the vendor path. Times below are intervals between page animation callbacks over 20 seconds, including presentation pacing. GPU-only time and power were not measured.

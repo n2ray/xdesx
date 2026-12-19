@@ -61,6 +61,15 @@ static void keep_reachable(Rect *r, Rect work, bool fit) {
     if (r->y<work.y) r->y=work.y;
 }
 
+/* A window taller than the work area may go up until its lower edge shows. */
+static void keep_moved(Rect *r, Rect work) {
+    if (r->h>work.h) {
+        work.y-=r->h-work.h;
+        work.h=r->h;
+    }
+    keep_reachable(r,work,false);
+}
+
 static void fit_client(Client *c, bool center) {
     if (c->role!=APP) return;
     Rect *r=&c->normal, work=available(c);
@@ -72,9 +81,9 @@ static void fit_client(Client *c, bool center) {
             if (r->h>work.h) r->h=work.h;
             bool vertical=(hints.flags & PAspect) &&
                 (int64_t)r->w*hints.max_aspect.y>(int64_t)r->h*hints.max_aspect.x;
+            /* Below its minimum size a program cuts off its own controls. Let
+             * it reach past the work area instead, where it can be moved. */
             constrain_size(r,&hints,vertical);
-            if (r->w>work.w) r->w=work.w;
-            if (r->h>work.h) r->h=work.h;
         }
         if (parent && !(hints.flags & (USPosition|PPosition))) {
             Rect owner=geometry(&desk,parent);
