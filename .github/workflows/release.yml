@@ -56,6 +56,19 @@ jobs:
           xdesk-audiod
           xdesx-libx11.so
 
+  steam-container-test:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v7
+    - name: X11 programs in the container Steam runs games in
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y --no-install-recommends gcc xvfb xz-utils libx11-dev libxi-dev libxtst-dev libgl1-mesa-dri libglx-mesa0
+        # The container needs user namespaces, which Ubuntu keeps from programs it has no profile for
+        sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+        sh linux/x11/test-container.sh
+
   vendor-runtime:
     runs-on: ubuntu-24.04-arm
     steps:
@@ -287,7 +300,7 @@ jobs:
       run: bash tools/xdesx/test-wm-restart.sh
 
   release:
-    needs: [burrow-runtime, burrow-suite, guest-caret, chrome-caret-test, window-manager-test, vendor-runtime, sdl2-runtime]
+    needs: [burrow-runtime, burrow-suite, guest-caret, chrome-caret-test, window-manager-test, steam-container-test, vendor-runtime, sdl2-runtime]
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7

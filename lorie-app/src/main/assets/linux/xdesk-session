@@ -148,12 +148,14 @@ if [ "$1" != --user ]; then
 [ -s /etc/machine-id ] || dbus-uuidgen > /etc/machine-id 2>/dev/null
 mkdir -p /var/lib/dbus && [ -s /var/lib/dbus/machine-id ] || cp /etc/machine-id /var/lib/dbus/machine-id 2>/dev/null
 # A program must not hang when input arrives while it closes its display (linux/x11): this libX11.so.6 is found before
-# the distribution's, which it loads underneath itself. The cache is older than the library after an interrupted install
+# the distribution's, which it loads underneath itself by the second name. The cache is older than the library after an
+# interrupted install
 # BEGIN libX11
 x11=/usr/local/lib/xdesx/x11
 if [ -s /usr/local/bin/xdesx-libx11.so ] &&
-   ! { cmp -s /usr/local/bin/xdesx-libx11.so $x11/libX11.so.6 && [ /etc/ld.so.cache -nt $x11/libX11.so.6 ]; }; then
+   ! { [ -e $x11/libX11-distribution.so.6 ] && cmp -s /usr/local/bin/xdesx-libx11.so $x11/libX11.so.6 && [ /etc/ld.so.cache -nt $x11/libX11.so.6 ]; }; then
     mkdir -p $x11 && echo $x11 >/etc/ld.so.conf.d/00-xdesx-x11.conf &&
+        ln -sfn /usr/lib/aarch64-linux-gnu/libX11.so.6 $x11/libX11-distribution.so.6 &&
         cp /usr/local/bin/xdesx-libx11.so $x11/libX11.so.6.new && mv -f $x11/libX11.so.6.new $x11/libX11.so.6 && ldconfig
 fi
 # END libX11

@@ -24,7 +24,7 @@ rc=0; timeout 5 "$w/close-test" moving >/dev/null 2>&1 || rc=$?
 # xdesk-session's lines, in a copy of the paths they use
 mkdir -p "$w/root/etc/ld.so.conf.d" "$w/root/usr/local/bin" "$w/bin"
 cp "$w/xdesx-libx11.so" "$w/root/usr/local/bin/"
-sed -n '/^# BEGIN libX11$/,/^# END libX11$/p' ../../lorie-app/src/main/assets/linux/xdesk-session | sed "s|/usr/local/|$w/root&|g; s|/etc/|$w/root&|g" >"$w/install"
+sed -n '/^# BEGIN libX11$/,/^# END libX11$/p' ../../lorie-app/src/main/assets/linux/xdesk-session | sed "s|/usr/local/|$w/root&|g; s|/etc/|$w/root&|g; s|aarch64-linux-gnu|$(cc -print-multiarch)|" >"$w/install"
 [ -s "$w/install" ]
 printf '#!/bin/sh\necho run >>"%s/ldconfig.log"\n: >"%s/root/etc/ld.so.cache"\n' "$w" "$w" >"$w/bin/ldconfig"; chmod 755 "$w/bin/ldconfig"
 d="$w/root/usr/local/lib/xdesx/x11"
@@ -34,7 +34,8 @@ start; cmp "$w/xdesx-libx11.so" "$d/libX11.so.6"; [ "$(cat "$w/root/etc/ld.so.co
 start; runs 1 "the next start changes nothing"
 rm "$w/root/etc/ld.so.cache"; start; runs 2 "an interrupted install is finished"
 echo old >"$d/libX11.so.6"; start; cmp "$w/xdesx-libx11.so" "$d/libX11.so.6"; runs 3 "a new version replaces it"
-rm "$w/root/usr/local/bin/xdesx-libx11.so"; start; runs 3 "a build without it starts too"
+rm "$d/libX11-distribution.so.6"; start; [ -e "$d/libX11-distribution.so.6" ]; runs 4 "a lost link is put back"
+rm "$w/root/usr/local/bin/xdesx-libx11.so"; start; runs 4 "a build without it starts too"
 
 export LD_LIBRARY_PATH="$d"
 t 0 "ours, mouse still: closes" "$w/close-test" still

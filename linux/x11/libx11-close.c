@@ -8,7 +8,10 @@
  * and so has their master of December 2026.
  *
  * The close throws pending events away, so from here on nobody gets to decode them. Everything else is the
- * distribution's own libX11, loaded underneath by an absolute NEEDED entry (as linux/hwvideo/libdrm-compat.c does).
+ * distribution's own libX11, loaded underneath as libX11-distribution.so.6: a link in this library's own directory.
+ * Not an absolute path, as linux/hwvideo/libdrm-compat.c has it: Steam's container takes this library from the host,
+ * removes its own libX11 and lays what this one needs next to it, by name. An absolute path leads nowhere in there, and
+ * no Proton game got a window (1.1.1-beta.3).
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
