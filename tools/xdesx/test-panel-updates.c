@@ -27,7 +27,7 @@ static void check_late_catalog(Panel *p) {
     g_signal_connect(monitor,"changed",G_CALLBACK(state_changed),p);
     main_menu(p->main_button,p);
     Launcher *l=g_object_get_data(G_OBJECT(p->launcher),"launcher");
-    g_assert_false(l->apps_loaded);
+    g_assert_null(gtk_flow_box_get_child_at_index(GTK_FLOW_BOX(l->grid),1));
     GtkWidget *linux_tile=tile_at(l,0);
     g_assert_cmpstr(g_object_get_data(G_OBJECT(linux_tile),"app-id"),==,"linux-first");
 
@@ -38,8 +38,8 @@ static void check_late_catalog(Panel *p) {
     const char *apps="1\tEditor\t\tandroid\tapp/Editor\n2\tOther\t\tandroid\tapp/Other\n3\tMac\t\tmac\tmac\n";
     g_assert_true(g_file_set_contents("run/apps.tmp",apps,-1,NULL));
     g_assert_cmpint(g_rename("run/apps.tmp","run/apps.tsv"),==,0);
-    for(int i=0;i<20 && !l->apps_loaded;i++) settle();
-    g_assert_true(l->apps_loaded);
+    for(int i=0;i<20 && !gtk_flow_box_get_child_at_index(GTK_FLOW_BOX(l->grid),3);i++) settle();
+    g_assert_nonnull(gtk_flow_box_get_child_at_index(GTK_FLOW_BOX(l->grid),3));
     GtkWidget *editor=tile_at(l,0);
     g_assert_cmpstr(g_object_get_data(G_OBJECT(editor),"app-id"),==,"1");
     g_assert_cmpstr(g_object_get_data(G_OBJECT(tile_at(l,2)),"app-id"),==,"mac-manager");
@@ -52,7 +52,13 @@ static void check_late_catalog(Panel *p) {
     g_autoptr(GFile) catalog=g_file_get_child(dir,"apps.tsv");
     state_changed(monitor,catalog,NULL,G_FILE_MONITOR_EVENT_CHANGES_DONE_HINT,p);
     state_changed(monitor,catalog,NULL,G_FILE_MONITOR_EVENT_CHANGED,p);
-    g_assert_true(tile_at(l,0)==editor);
+    // A catalog reload rebuilds Android tiles. Only a Linux-only refresh preserves their identity.
+    editor=tile_at(l,0);
+    g_assert_cmpstr(g_object_get_data(G_OBJECT(editor),"app-id"),==,"1");
+    g_assert_true(gtk_widget_get_child_visible(gtk_widget_get_parent(editor)));
+    g_assert_true(tile_at(l,3)==linux_tile);
+    g_assert_cmpstr(gtk_entry_get_text(GTK_ENTRY(l->search)),==,"editor");
+    g_assert_cmpint(l->tab,==,1);
     g_assert_null(gtk_flow_box_get_child_at_index(GTK_FLOW_BOX(l->grid),4));
 
     g_assert_true(g_file_set_contents("run/ubuntu.tmp","Calculator\tsecond\n",-1,NULL));
