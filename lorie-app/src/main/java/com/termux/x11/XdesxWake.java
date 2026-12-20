@@ -24,7 +24,7 @@ final class XdesxWake {
     /** A reason cannot be left on by a bug for longer than this without being renewed (a stuck transfer, a stuck tone). */
     private static final long MAX_HOLD_MS = 60 * 60 * 1000L;
 
-    enum Reason { INSTALL, TRANSFER, AUDIO, KEEP_AWAKE }
+    enum Reason { INSTALL, TRANSFER, UPDATE, AUDIO, KEEP_AWAKE }
 
     private static final EnumSet<Reason> reasons = EnumSet.noneOf(Reason.class);
     private static PowerManager.WakeLock lock;

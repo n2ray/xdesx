@@ -15,6 +15,8 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Installs a new release of xdesx itself when the user asks for it (AppUpdate). Android asks them again -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- The one exemption a desktop in the background needs (Background.java): asked for, never assumed. Not
          granted automatically; the system dialog or the battery-optimisation list decides. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -159,6 +161,7 @@
         <!-- 用户在系统设置里配对时找端口、收配对码。启动 shell 服务不靠它 -->
         <service android:name="com.termux.x11.PairingService" android:exported="false" android:foregroundServiceType="shortService" />
         <receiver android:name="com.termux.x11.TermuxResultReceiver" android:exported="false" />
+        <receiver android:name="com.termux.x11.AppUpdate$Result" android:exported="false" />
         <!-- 电脑端经 USB 调试发来，只有 shell 身份有这个权限 -->
         <!-- 上游给 termux-x11-preference 用的，导出后任何应用都能改设置，比如悄悄打开无障碍服务。xdesx 和 xdesx 命令都不用它 -->
         <receiver android:name="com.termux.x11.LoriePreferences$Receiver" android:exported="false" tools:node="merge" tools:replace="android:exported" />

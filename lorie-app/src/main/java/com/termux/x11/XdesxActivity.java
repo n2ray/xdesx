@@ -1624,6 +1624,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         catch (IOException e) { error(e.toString()); }
         notifications=new XdesxNotifications(this);
         notifications.setOpener(this::openNotification);
+        AppUpdate.get(this).setListener(updateChanged);
+        AppUpdate.get(this).checkIfDue();
         // "End xdesx" on the notification of a web display or an app that outlived this screen: nothing to ask about
         if (endRequested()) endDesktop(); else openDesktop();
     }
@@ -1694,6 +1696,12 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if(focused) { LorieView v=DesktopInput.view(); if(v!=null) v.checkForClipboardChange(); }
     }
     private ActivationPage activation;
+    private final Runnable updateChanged=() -> { controls.updateChanged(); offerUpdate(); };
+    /** Not over the activation page, and not while the phone shows something else: the next chance is as good. */
+    private void offerUpdate() {
+        AppUpdate update=AppUpdate.get(this);
+        if (phoneResumed && activation==null && update.toAnnounce() && controls.offerUpdate()) update.announced();
+    }
     private final PairingNotifications pairingNotifications = new PairingNotifications();
     private static final String PAIRING_PERMISSION_OFFERED = "pairing-notification-offered";
     private boolean offerStartupSetup=true;
@@ -2979,6 +2987,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         }
         if (pairingNotifications.needsCheck()) settingsHandler.post(this::advancePairing);
         restorePhoneIfReady();
+        offerUpdate();
         syncMacKeyboard();
         armPhoneTimeout();if(notifications!=null)notifications.refresh();}
     @Override protected void onDestroy() {
@@ -3007,6 +3016,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         WirelessDisplay.get(this).setWebInput(null);
         if (castCursor != null) { castCursor.close(); castCursor = null; }
         if(cast!=null)cast.close();
+        AppUpdate.get(this).removeListener(updateChanged);
         controls.close();
         AudioRoute.get(this).detachInjector();
         AudioRoute.get(this).setWireless(false);

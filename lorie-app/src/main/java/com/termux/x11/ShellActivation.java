@@ -69,6 +69,8 @@ final class ShellActivation {
     private static final long ANSWER_WAIT_MS = 1500;
     /** app_process loading this APK without compiled code takes a while. */
     private static final long SERVER_START_WAIT_MS = 30000, KNOCK_EVERY_MS = 1000;
+    /** After an update the old server starts the new one, see ShellServer.handOver. It notices the update within 5 s. */
+    private static final long JUST_UPDATED_MS = 60000, HAND_OVER_WAIT_MS = 10000;
     private static final long SHELL_COMMAND_WAIT_MS = 8000, SHELL_POLL_MS = 50;
     private static final long SETTING_SETTLE_MS = 1500, FIND_PORT_MS = 4000, FIND_PORT_AFTER_ENABLE_MS = 8000;
     private static final int SCAN_FIRST_PORT = 30000, SCAN_LAST_PORT = 60999, SCAN_THREADS = 16, SCAN_TIMEOUT_MS = 100, SCAN_MAX_TRIES = 4;
@@ -84,7 +86,7 @@ final class ShellActivation {
     /** Tied to the APK's install time, so an update never talks to an old injector. */
     static int installVersion(Context c) {
         try {
-            return (int) (c.getPackageManager().getPackageInfo(c.getPackageName(), 0).lastUpdateTime / 1000);
+            return ShellServer.installVersion(c.getPackageManager().getPackageInfo(c.getPackageName(), 0));
         } catch (PackageManager.NameNotFoundException e) {
             return 1;
         }
@@ -99,6 +101,8 @@ final class ShellActivation {
     private final Object serverChanged = new Object();
     private volatile IShellServer server;
     private volatile boolean starting, pairing, pairingLost;
+    /** A server from before an update answered and is being replaced by its own successor. */
+    private volatile boolean handingOver;
     /** The user stopped the server in the settings: only a request of theirs starts it again, see startByUser. */
     private volatile boolean stoppedByUser;
     private volatile String problem;
@@ -305,6 +309,7 @@ final class ShellActivation {
         try {
             if (s.version() != version) {
                 Log.i(TAG, "ending a server of another install");
+                handingOver = true;
                 s.exit();
                 return;
             }
@@ -360,6 +365,11 @@ final class ShellActivation {
         if (oldPort > 0) {
             Log.i(TAG, "start: knocking at " + oldPort);
             if (knock(oldPort) && awaitServer(oldPort, ANSWER_WAIT_MS)) return null;
+            if (handingOver || Math.abs(System.currentTimeMillis() / 1000 - version) < JUST_UPDATED_MS / 1000) {
+                Log.i(TAG, "start: xdesx was updated, waiting for its new server");
+                if (awaitServer(oldPort, HAND_OVER_WAIT_MS)) return null;
+                handingOver = false;
+            }
             Log.i(TAG, "start: nothing answers at " + oldPort + " any more");
             // No server of ours there: it ended, or something else has the port now
             prefs.edit().remove(PREF_PORT).apply();
@@ -589,16 +599,15 @@ final class ShellActivation {
     }
 
     /**
-     * Started so that it outlives this connection. adbd only ends the shell it started. The server is a child of a
-     * subshell that exits, setsid gives it its own session, and with stdio on /dev/null it has no link to the stream. The marker comes only once the server runs: the stream closes
+     * Started so that it outlives this connection, see ShellServer.launchCommand: adbd only ends the shell it started.
+     * The marker comes only once the server runs: the stream closes
      * right after it, and with it the shell's session, which used to end a server that had not reached setsid yet. Toybox
      * has setsid and pkill. pkill without -f compares process names, so it does not hit this shell.
      */
     private void launchServer(ShellAdb a) throws IOException, InterruptedException {
-        String apk = context.getApplicationInfo().sourceDir;
-        String command = "pkill " + ShellServer.NICE_NAME + "; (CLASSPATH='" + apk + "' setsid app_process / --nice-name=" + ShellServer.NICE_NAME
-            + " " + ShellServer.class.getName() + " " + context.getApplicationInfo().uid + " " + version
-            + " </dev/null >/dev/null 2>&1 &); sleep 1; pidof " + ShellServer.NICE_NAME + " >/dev/null && echo " + STARTED_MARKER;
+        String command = "pkill " + ShellServer.NICE_NAME + "; "
+            + ShellServer.launchCommand(context.getApplicationInfo().sourceDir, context.getApplicationInfo().uid, version, 0)
+            + "; sleep 1; pidof " + ShellServer.NICE_NAME + " >/dev/null && echo " + STARTED_MARKER;
         AdbStream stream = a.openStream("shell:" + command);
         StringBuilder out = new StringBuilder();
         byte[] buffer = new byte[256];

@@ -54,4 +54,17 @@
     <string name="xu_help_landscape">Switch the phone desktop from portrait to landscape.</string>
     <string name="xu_help_portrait">Switch the phone desktop from landscape to portrait.</string>
     <string name="xu_help_more">Open desktop controls and settings.</string>
+    <string name="xu_update">Updates</string>
+    <string name="xu_update_new">%1$s available</string>
+    <string name="xu_update_detail">xdesx %1$s is available. You have %2$s. The update ends the desktop and its programs, so save your work first. Your Ubuntu environment stays.</string>
+    <string name="xu_update_current">You have xdesx %1$s. No newer release is known.</string>
+    <string name="xu_update_check">Check for updates</string>
+    <string name="xu_update_checking">Checking…</string>
+    <string name="xu_update_install">Download and install</string>
+    <string name="xu_update_downloading">Downloading</string>
+    <string name="xu_update_notes">What is new</string>
+    <string name="xu_update_auto">Check once a day</string>
+    <string name="xu_update_check_failed">Could not check for updates. Check the network connection.</string>
+    <string name="xu_update_download_failed">The download did not finish. Check the network connection and try again.</string>
+    <string name="xu_update_install_failed">Android did not install the update. Try again, or install xdesx.apk from the release page.</string>
 </resources>

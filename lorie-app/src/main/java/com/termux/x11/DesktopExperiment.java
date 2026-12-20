@@ -12,7 +12,7 @@ import java.util.Map;
 /** Private, one-start diagnostics. Not a user setting. */
 final class DesktopExperiment {
     // Keep the shell method, build guard and one-start file on the same beta.
-    private static final int BETA=4;
+    private static final int BETA=1;
     static final String REQUEST="run/xdesx-wm-b"+BETA;
     private static volatile DesktopExperiment current=new DesktopExperiment("");
     final String mode;
@@ -45,7 +45,7 @@ final class DesktopExperiment {
     }
 
     static boolean acceptsProbe(String method,String version) {
-        return ("wm-beta"+BETA).equals(method) && ("1.1.1-beta."+BETA).equals(version);
+        return ("wm-beta"+BETA).equals(method) && ("1.1.2-beta."+BETA).equals(version);
     }
 
     static boolean gpu() { return current.gpu; }

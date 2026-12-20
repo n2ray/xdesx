@@ -54,7 +54,7 @@ final class XdesxPhoneControls {
         void typingChanged();
     }
 
-    private enum Page { MORE, TIMEOUT, KEYS, WIRELESS, AUDIO, SCREEN, HELP, RECOVERY, END }
+    private enum Page { MORE, TIMEOUT, KEYS, WIRELESS, AUDIO, SCREEN, HELP, RECOVERY, UPDATE, END }
     private static final int WRAP = -2, MATCH = -1;
     private static final int[] MINUTES = {1, 5, 10, 15, 0};
     private final Activity host;
@@ -283,6 +283,55 @@ final class XdesxPhoneControls {
         else if (page == Page.WIRELESS || page == Page.MORE) renderSheet();
     }
 
+    /** Says once that there is a new version, unless the user is in the menu already. */
+    boolean offerUpdate() {
+        if (showing() || typing()) return false;
+        show(Page.UPDATE);
+        return true;
+    }
+
+    void updateChanged() {
+        if (showing() && (page == Page.UPDATE || page == Page.MORE)) renderSheet();
+    }
+
+    private String updateStatus() {
+        AppUpdate update = AppUpdate.get(host);
+        String version = update.available();
+        return update.state() == AppUpdate.Phase.DOWNLOADING ? update.percent() + " %" :
+                version != null ? labels.getString(R.string.xu_update_new,version) : AppUpdate.current();
+    }
+
+    private void updatePage(LinearLayout body) {
+        AppUpdate update = AppUpdate.get(host);
+        AppUpdate.Phase state = update.state();
+        String version = update.available();
+        TextView detail = label(version != null ? labels.getString(R.string.xu_update_detail,version,AppUpdate.current()) :
+                labels.getString(R.string.xu_update_current,AppUpdate.current()),15,muted(),false);
+        detail.setPadding(0,dp(4),0,dp(10));
+        body.addView(detail);
+        if (update.problem() != AppUpdate.Problem.NONE) note(body,text(update.problem() == AppUpdate.Problem.CHECK ?
+                R.string.xu_update_check_failed : update.problem() == AppUpdate.Problem.DOWNLOAD ?
+                R.string.xu_update_download_failed : R.string.xu_update_install_failed));
+        if (state == AppUpdate.Phase.DOWNLOADING) {
+            row(body,text(R.string.xu_update_downloading),R.drawable.xu_update,update.percent()+" %",false,() -> {}).setEnabled(false);
+            row(body,text(R.string.xu_cancel),R.drawable.xd_ic_close,null,false,update::cancel);
+        } else if (version != null && state != AppUpdate.Phase.CHECKING) {
+            row(body,text(R.string.xu_update_install),R.drawable.xu_update,null,false,update::update);
+        } else {
+            boolean checking = state == AppUpdate.Phase.CHECKING;
+            row(body,text(checking ? R.string.xu_update_checking : R.string.xu_update_check),R.drawable.xu_update,null,false,
+                    () -> update.check(true)).setEnabled(!checking);
+        }
+        row(body,text(R.string.xu_update_notes),R.drawable.xu_toolbar_help,null,false,() -> run(() -> {
+            try {
+                host.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(update.page())));
+            } catch (android.content.ActivityNotFoundException e) {
+                android.widget.Toast.makeText(host,update.page(),android.widget.Toast.LENGTH_LONG).show();
+            }
+        }));
+        switchRow(body,R.string.xu_update_auto,R.drawable.xu_pad_check,update.automatic(),update::setAutomatic);
+    }
+
     private void barAction(int title, int image, boolean active, Runnable click) {
         int color = title == R.string.xu_quit_app ? (dark ? 0xffff827b : 0xffba322e) : ink();
         if (active) color = dark ? 0xff81d99a : 0xff196b36;
@@ -358,7 +407,7 @@ final class XdesxPhoneControls {
         LinearLayout header = new LinearLayout(host);
         header.setGravity(Gravity.CENTER_VERTICAL);
         body.addView(header, MATCH, WRAP);
-        int title = page == Page.RECOVERY ? R.string.xu_desktop_recovery : page == Page.END ? R.string.xu_end_the_desktop_session :
+        int title = page == Page.RECOVERY ? R.string.xu_desktop_recovery : page == Page.UPDATE ? R.string.xu_update : page == Page.END ? R.string.xu_end_the_desktop_session :
                 page == Page.HELP ? R.string.xu_toolbar_help : page == Page.AUDIO ? R.string.xu_audio_output : page == Page.WIRELESS ? R.string.xu_wireless_display : page == Page.SCREEN ? R.string.xu_screen : page == Page.KEYS ? R.string.xu_customize_keys : page == Page.TIMEOUT ? R.string.xu_pad_dim : R.string.xu_desktop_controls;
         TextView heading = label(text(title), 24, ink(), false);
         heading.setAccessibilityHeading(true);
@@ -445,6 +494,8 @@ final class XdesxPhoneControls {
                 if (restored) sheet.dismiss();
             });
             row(body,text(R.string.xu_cancel),0,null,false,() -> show(Page.SCREEN));
+        } else if (page == Page.UPDATE) {
+            updatePage(body);
         } else if (page == Page.END) {
             TextView detail = label(text(R.string.xu_all_desktop_windows_will_close_save_your_work_before_conti),
                     15, muted(), false);
@@ -474,6 +525,7 @@ final class XdesxPhoneControls {
             });
             row(body,text(R.string.xu_screen),R.drawable.xd_ic_moon,null,false,() -> show(Page.SCREEN));
             row(body,text(R.string.xu_connection_permissions),R.drawable.xd_ic_shield,null,false,() -> run(actions::permissions));
+            row(body,text(R.string.xu_update),R.drawable.xu_update,updateStatus(),false,() -> show(Page.UPDATE));
             row(body,text(R.string.xu_toolbar_help),R.drawable.xu_toolbar_help,null,false,() -> show(Page.HELP));
             row(body,text(R.string.xu_end_session),R.drawable.xu_pad_power,null,true,() -> run(actions::endSession));
         }

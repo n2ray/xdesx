@@ -1,6 +1,8 @@
 package com.termux.x11;
 
 import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.Handler;
@@ -53,11 +55,25 @@ public final class ShellServer extends IShellServer.Stub {
     /** The split-stage prototype's session (SplitStageActivity), see DISPLAY.md §15. */
     private InjectorService splitSession;
     private long lastSent;
+    private ServerSocket knocks;
+    private volatile boolean handedOver;
 
-    /** Arguments: xdesx's uid and its install version. They come from xdesx over its own adb connection. */
+    /**
+     * Starts this class from an APK so that it outlives the shell that runs the command: it is a child of a subshell that
+     * exits, setsid gives it its own session, and its stdio is /dev/null. An update is started by the version before it
+     * (handOver), so this class's name and its arguments have to stay as they are.
+     *
+     * @param port for the knocks, 0 lets the kernel pick
+     */
+    static String launchCommand(String apk, int uid, int version, int port) {
+        return "(CLASSPATH='" + apk + "' setsid app_process / --nice-name=" + NICE_NAME + " " + ShellServer.class.getName()
+            + " " + uid + " " + version + " " + port + " </dev/null >/dev/null 2>&1 &)";
+    }
+
+    /** Arguments: see launchCommand. They come from xdesx over its own adb connection, or from the server before this one. */
     public static void main(String[] args) {
-        if (args.length != 2) {
-            Log.e(TAG, "expected uid and version");
+        if (args.length != 3) {
+            Log.e(TAG, "expected uid, version and port");
             System.exit(2);
         }
         if (Looper.getMainLooper() == null) Looper.prepareMainLooper();
@@ -65,7 +81,7 @@ public final class ShellServer extends IShellServer.Stub {
         CmdEntryPoint.ctx = CmdEntryPoint.createContext();
         ShellServer server = new ShellServer(Integer.parseInt(args[0]), Integer.parseInt(args[1]));
         server.exitWhenApkGoes(System.getenv("CLASSPATH"));
-        server.listenForKnocks();
+        server.listenForKnocks(Integer.parseInt(args[2]));
         new Thread(ShellServer::grantSecureSettings, "xdesk-grant").start();
         server.sendBinder();
         Handler handler = new Handler(Looper.getMainLooper());
@@ -121,14 +137,50 @@ public final class ShellServer extends IShellServer.Stub {
         return splitSession;
     }
 
-    /** Gives back what the session holds first: the sound route and the density outlive this process. */
+    /**
+     * Gives back what the session holds first: the sound route and the density outlive this process. After an update the
+     * new version's server takes over.
+     */
     @Override public void exit() {
         synchronized (this) {
             if (session != null) session.shutdown();
             if (wirelessSession != null) wirelessSession.shutdown();
             if (splitSession != null) splitSession.shutdown();
         }
+        handOver();
         System.exit(0);
+    }
+
+    /** Tied to the APK's install time, so an update never talks to an old injector. */
+    static int installVersion(PackageInfo p) {
+        return (int) (p.lastUpdateTime / 1000);
+    }
+
+    /**
+     * Starts the server of the APK that replaced this one: from here that takes no wireless debugging, and so no Wi-Fi. It
+     * gets the same port, the only one a closed xdesx remembers. Nothing happens when xdesx was not updated, is gone, or
+     * came back as another uid: that one has to be paired by its user.
+     */
+    private synchronized void handOver() {
+        if (handedOver) return;
+        handedOver = true;
+        try {
+            PackageInfo p = CmdEntryPoint.ctx.getPackageManager().getPackageInfo(BuildConfig.APPLICATION_ID, 0);
+            int installed = installVersion(p);
+            if (installed == version || p.applicationInfo.uid != appUid) return;
+            int port = 0;
+            if (knocks != null) {
+                port = knocks.getLocalPort();
+                knocks.close();
+            }
+            String[] r = InjectorService.exec(PM_TIMEOUT_MS, "/system/bin/sh", "-c",
+                launchCommand(p.applicationInfo.sourceDir, appUid, installed, port));
+            Log.i(TAG, r[0] == null ? "handed over to the updated xdesx" : "cannot hand over: " + r[0]);
+        } catch (PackageManager.NameNotFoundException e) {
+            Log.i(TAG, "xdesx is gone");
+        } catch (IOException | RuntimeException e) {
+            Log.w(TAG, "cannot hand over", e);
+        }
     }
 
     /** Its last fallback throws. xdesx knocks again, so that must not end this process. */
@@ -140,16 +192,26 @@ public final class ShellServer extends IShellServer.Stub {
         }
     }
 
-    /** On a port the kernel picks, before the first broadcast, which carries it. */
-    private void listenForKnocks() {
+    /** Before the first broadcast, which carries the port. When the wanted one is taken the kernel picks. */
+    private void listenForKnocks(int wanted) {
         final ServerSocket socket;
         try {
-            socket = new ServerSocket(0, KNOCK_BACKLOG, InetAddress.getByName("127.0.0.1"));
+            InetAddress loopback = InetAddress.getByName("127.0.0.1");
+            ServerSocket s;
+            try {
+                s = new ServerSocket(wanted, KNOCK_BACKLOG, loopback);
+            } catch (IOException e) {
+                if (wanted == 0) throw e;
+                Log.w(TAG, "port " + wanted + " is taken", e);
+                s = new ServerSocket(0, KNOCK_BACKLOG, loopback);
+            }
+            socket = s;
         } catch (IOException e) {
             // xdesx will not find this process after a restart, so it starts a new one and that one kills this one
             Log.w(TAG, "no knock port", e);
             return;
         }
+        knocks = socket;
         binderIntent.putExtra(EXTRA_PORT, socket.getLocalPort());
         new Thread(() -> {
             try {
@@ -161,14 +223,14 @@ public final class ShellServer extends IShellServer.Stub {
                     sendBinder();
                 }
             } catch (IOException e) {
-                Log.w(TAG, "knock port closed", e);
+                if (!handedOver) Log.w(TAG, "knock port closed", e);
             }
         }, "xdesk-knock").start();
     }
 
     /**
-     * An update or uninstall removes the file this process runs from. xdesx would refuse this version anyway, this is for
-     * when xdesx is not opened again. Only watched if it can be seen at all from here.
+     * An update or uninstall removes the file this process runs from. xdesx ends a server of another version anyway, this
+     * is for when xdesx is not opened again. Only watched if it can be seen at all from here.
      */
     private void exitWhenApkGoes(String path) {
         if (path == null || !new File(path).exists()) {
@@ -181,7 +243,7 @@ public final class ShellServer extends IShellServer.Stub {
             @Override public void run() {
                 if (!apk.exists()) {
                     Log.i(TAG, "the APK is gone, exiting");
-                    System.exit(0);
+                    exit();
                 }
                 handler.postDelayed(this, APK_CHECK_MS);
             }
