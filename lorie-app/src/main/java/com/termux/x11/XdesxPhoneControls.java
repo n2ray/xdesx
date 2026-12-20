@@ -58,10 +58,9 @@ final class XdesxPhoneControls {
     private static final int WRAP = -2, MATCH = -1;
     private static final int[] MINUTES = {1, 5, 10, 15, 0};
     private final Activity host;
-    private final LinearLayout bar;
+    private final PhoneControlBar bar;
     private final LinearLayout root;
     private boolean rail,railLeft;
-    private android.graphics.Rect camera=new android.graphics.Rect();
     private final PhoneFunctionKeys functionKeys;
     private final Actions actions;
     private Context labels;
@@ -90,49 +89,7 @@ final class XdesxPhoneControls {
                 android.widget.Toast.makeText(host,message,android.widget.Toast.LENGTH_LONG).show();
             }
         });
-        bar = new LinearLayout(host) {
-            @Override protected void onLayout(boolean changed,int l,int t,int r,int b) {
-                super.onLayout(changed,l,t,r,b);
-                if (getChildCount()==0) return;
-                int[] pos=new int[2];
-                getLocationInWindow(pos);
-                if (!rail) {
-                    // Portrait: a strip along the top edge, the buttons left and right of the camera hole
-                    int w=getWidth(), height=getHeight(), count=getChildCount();
-                    boolean hole=!camera.isEmpty() && camera.top<pos[1]+height && camera.bottom>pos[1];
-                    int start=hole?Math.max(0,Math.min(w,camera.left-pos[0]-dp(6))):w;
-                    int end=hole?Math.max(start,Math.min(w,camera.right-pos[0]+dp(6))):w;
-                    int usable=start+w-end;
-                    int before=usable>0?Math.round(count*(float)start/usable):0;
-                    for (int i=0;i<count;i++) {
-                        boolean lefter=i<before;
-                        int slots=lefter?before:count-before;
-                        int slot=lefter?i:i-before;
-                        int space=lefter?start:w-end;
-                        int size=Math.min(dp(56),space/Math.max(1,slots));
-                        int x=(lefter?0:end)+(space-size*slots)/2+slot*size;
-                        getChildAt(i).layout(x,0,x+size,height);
-                    }
-                    return;
-                }
-                int h=getHeight(), count=getChildCount();
-                boolean intersects=!camera.isEmpty() && camera.left<pos[0]+getWidth() && camera.right>pos[0];
-                int start=intersects?Math.max(0,Math.min(h,camera.top-pos[1]-dp(4))):h;
-                int end=intersects?Math.max(start,Math.min(h,camera.bottom-pos[1]+dp(4))):h;
-                int usable=start+h-end;
-                int before=usable>0?Math.round(count*(float)start/usable):0;
-                for (int i=0;i<count;i++) {
-                    boolean upper=i<before;
-                    int slots=upper?before:count-before;
-                    int slot=upper?i:i-before;
-                    int space=upper?start:h-end;
-                    int size=Math.min(dp(52),space/slots);
-                    int y=(upper?0:end)+(space-size*slots)/2+slot*size;
-                    getChildAt(i).layout(0,y,getWidth(),y+size);
-                }
-            }
-        };
-        bar.setGravity(Gravity.CENTER);
+        bar = new PhoneControlBar(host);
         root.addView(bar, MATCH, WRAP);
         update(null, false, false, false, false, false, 5);
     }
@@ -143,9 +100,9 @@ final class XdesxPhoneControls {
      *  two-handed grip does not reach (the bottom corners did, and opened More by mistake). */
     void placeToolbar(boolean side,boolean left,android.graphics.Rect cutout) {
         boolean moved=rail!=side || railLeft!=left || root.indexOfChild(bar)!=(side && !left?root.getChildCount()-1:0);
-        if (!camera.equals(cutout)) {camera.set(cutout);bar.requestLayout();}
-        int width=side?Math.max(dp(48),camera.width()):MATCH;
-        int height=side?MATCH:Math.max(dp(44),camera.bottom);
+        bar.setCutout(cutout);
+        int width=side?Math.max(dp(ClassicTheme.RAIL_WIDTH_DP),cutout.width()):MATCH;
+        int height=side?MATCH:Math.max(dp(ClassicTheme.STRIP_HEIGHT_DP),cutout.bottom);
         if (!moved) {
             android.view.ViewGroup.LayoutParams lp=bar.getLayoutParams();
             if (lp.width!=width || lp.height!=height) {
@@ -216,7 +173,7 @@ final class XdesxPhoneControls {
     private int muted() { return Style.TEXT_DIM; }
     private int surface() { return Style.BACKGROUND; }
     private int card() { return Style.SURFACE; }
-    private int danger() { return dark ? 0xffffb4ab : 0xffba1a1a; }
+    private int danger() { return ClassicTheme.danger(dark); }
     private String text(int id) { return labels.getString(id); }
     private String interval(int n) {
         return n == 0 ? text(R.string.xu_pad_never) : labels.getString(R.string.xu_pad_minutes, n);
@@ -230,7 +187,7 @@ final class XdesxPhoneControls {
     }
 
     private Drawable ripple(int color, int radius) {
-        return new RippleDrawable(ColorStateList.valueOf(dark ? 0x38ffffff : 0x22000000),
+        return new RippleDrawable(ColorStateList.valueOf(ClassicTheme.press(dark)),
                 shape(color, radius), shape(Color.WHITE, radius));
     }
 
@@ -333,8 +290,8 @@ final class XdesxPhoneControls {
     }
 
     private void barAction(int title, int image, boolean active, Runnable click) {
-        int color = title == R.string.xu_quit_app ? (dark ? 0xffff827b : 0xffba322e) : ink();
-        if (active) color = dark ? 0xff81d99a : 0xff196b36;
+        int color = title == R.string.xu_quit_app ? ClassicTheme.quit(dark) : ink();
+        if (active) color = ClassicTheme.active(dark);
         ImageButton button = new ImageButton(host);
         button.setImageDrawable(icon(image, color, 22));
         button.setSelected(active);
@@ -342,7 +299,7 @@ final class XdesxPhoneControls {
         button.setTooltipText(text(title));
         button.setBackground(ripple(surface(), 10));
         button.setOnClickListener(v -> click.run());
-        bar.addView(button, rail ? new LinearLayout.LayoutParams(MATCH, dp(52)) :
+        bar.addView(button, rail ? new LinearLayout.LayoutParams(MATCH, dp(ClassicTheme.RAIL_BUTTON_DP)) :
                 new LinearLayout.LayoutParams(0, dp(48), 1));
     }
 

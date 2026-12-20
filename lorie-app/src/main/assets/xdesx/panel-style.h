@@ -1,21 +1,19 @@
+#include "panel-theme.h"
+
 static gboolean read_system_palette(Panel *p,const char *wire) {
-    if(strlen(wire)!=54 || strspn(wire,"0123456789abcdefABCDEF")!=54 || !strcmp(wire,p->palette))return FALSE;
+    if(strlen(wire)!=6*G_N_ELEMENTS(panel_roles) || strspn(wire,"0123456789abcdefABCDEF")!=6*G_N_ELEMENTS(panel_roles) || !strcmp(wire,p->palette))return FALSE;
     g_strlcpy(p->palette,wire,sizeof(p->palette));
     return TRUE;
 }
 
-static void style_desktop(Panel *p) {
-    const char *rgb=*p->palette?p->palette:p->dark?
-        "1213181a1b201e1f25e2e2e9c5c6d044464fb0c6ff2f4578d9e2ff":
-        "fffdf8f6f4efedeae3282b30646970d8d5cd235692dce9fa23456d";
-    const char *roles[]={"surface","canvas","side","ink","muted","divider","focus_ring","accent","on_selected"};
+static char *desktop_css(const Panel *p) {
+    const char *rgb=*p->palette?p->palette:panel_defaults[!!p->dark];
     GString *colors=g_string_new(NULL);
-    for(guint i=0;i<G_N_ELEMENTS(roles);i++)
-        g_string_append_printf(colors,"@define-color %s #%.6s; ",roles[i],rgb+6*i);
+    for(guint i=0;i<G_N_ELEMENTS(panel_roles);i++)
+        g_string_append_printf(colors,"@define-color %s #%.6s; ",panel_roles[i],rgb+6*i);
     const char *settings_colors="@define-color card @surface; @define-color hover mix(@surface,@focus_ring,0.09); @define-color switch_on @focus_ring; "
         "@define-color md_surface @canvas; @define-color md_card @surface; @define-color md_ink @ink; @define-color md_muted @muted; "
         "@define-color md_outline @divider; @define-color md_primary @focus_ring; @define-color md_selected @accent;";
-    g_object_set(gtk_settings_get_default(),"gtk-application-prefer-dark-theme",p->dark,NULL);
     char *css=g_strdup_printf("%s %s * {font-family:sans-serif;font-size:%dpx;}"
         "#xdesx-panel,#xdesx-bar,#xdesx-launcher,#xdesx-notifications,#xdesx-volume,#xdesx-settings,menu,popover {background:@surface;color:@ink;}"
         "button,entry,menuitem {color:@ink;} #xdesx-launcher button,#xdesx-notifications button,#xdesx-settings button,popover button,#xdesx-bar button {background:@card;color:@ink;border:0;box-shadow:none;border-radius:6px;padding:4px %dpx;}"
@@ -86,8 +84,14 @@ static void style_desktop(Panel *p) {
         "menu {border-radius:0;box-shadow:none;}"
         "dialog#xdesx-settings {border:1px solid @divider;}"
         "#xdesx-launcher entry:focus {border-color:@focus_ring;}"
-        "menuitem {padding:0.35em 0.65em;}",colors->str,settings_colors,14*p->scale/100,8*p->scale/100,8*p->scale/100,(5*p->scale+50)/100,22*p->scale/100,p->dark?"#ff827b":"#ba322e",7*p->scale/100);
-    gtk_css_provider_load_from_data(p->css,css,-1,NULL);
+        "menuitem {padding:0.35em 0.65em;}",colors->str,settings_colors,14*p->scale/100,8*p->scale/100,8*p->scale/100,(5*p->scale+50)/100,22*p->scale/100,panel_quit[!!p->dark],7*p->scale/100);
     g_string_free(colors,TRUE);
+    return css;
+}
+
+static void style_desktop(Panel *p) {
+    g_object_set(gtk_settings_get_default(),"gtk-application-prefer-dark-theme",p->dark,NULL);
+    char *css=desktop_css(p);
+    gtk_css_provider_load_from_data(p->css,css,-1,NULL);
     g_free(css);
 }

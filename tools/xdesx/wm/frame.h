@@ -9,6 +9,8 @@
 #include "titlebar-rule.h"
 #endif
 
+#include "theme.h"
+
 static int panel_scale=100;
 static bool dark, has_shape, smooth_frames;
 static Cursor resize_cursor[8];
@@ -224,9 +226,10 @@ static void paint_frame(Client *c) {
     Pixmap pm=XCreatePixmap(display,root,w,h,DefaultDepth(display,screen));
     GC gc=XCreateGC(display,pm,0,NULL);
     bool active=desk.active==c;
-    unsigned long bg=dark?(active?0x303238:0x26282c):(active?0xf8f8fa:0xe9eaed);
-    unsigned long fg=dark?0xeeeff2:0x19191b;
-    unsigned long line=dark?(active?0x505359:0x414349):(active?0xc6c8ce:0xcccfd4);
+    const WindowTheme *theme=&window_themes[dark];
+    unsigned long bg=active?theme->active:theme->inactive;
+    unsigned long fg=theme->ink;
+    unsigned long line=active?theme->edge:theme->inactive_edge;
     int radius=frame_radius(c), stroke=(panel_scale+50)/100;
     unsigned long style[]={(unsigned long)radius,(unsigned long)stroke,line,1};
     if (c->layout) clear_frame_style(c);
@@ -236,7 +239,7 @@ static void paint_frame(Client *c) {
         /* The fourth word identifies the title's upper corners. */
         if (smooth_frames) put(c->frame[0],A(_XDESX_FRAME_STYLE),XA_CARDINAL,style,4);
     }
-    if (desk.active!=c) fg=dark?0xa9abb0:0x68696e;
+    if (desk.active!=c) fg=theme->muted;
     XSetForeground(display,gc,bg);
     XFillRectangle(display,pm,gc,0,0,w,h);
     XSetForeground(display,gc,line);

@@ -15,6 +15,7 @@ import android.view.View;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import com.termux.x11.ClassicTheme.Role;
 
 /**
  * 外观集中在这里：近黑的底，稍亮的面，一个蓝色强调色，状态色只用在小圆点上。边框和文字按钮尽量少，常用操作用图标。
@@ -50,31 +51,32 @@ final class Style {
 
     static { applyAppearance(true); }
 
+    // Process bootstrap and static roles. A resolved palette replaces only the shared roles.
     static void applyAppearance(boolean night) {
         dark = night;
-        BACKGROUND = night ? 0xFF111318 : 0xFFF9F9FF;
-        SURFACE = night ? 0xFF1E2025 : 0xFFEDEDF4;
-        SURFACE_RAISED = night ? 0xFF292B31 : 0xFFE3E3EA;
-        LINE = night ? 0xFF242931 : 0xFFD2D5DB;
-        RIPPLE = night ? 0x33FFFFFF : 0x20000000;
-        TEXT = night ? 0xFFE2E2E9 : 0xFF191B20;
-        TEXT_DIM = night ? 0xFFC4C6D0 : 0xFF444751;
-        TEXT_SOFT = night ? 0xFFC9D0D8 : 0xFF394251;
-        FAINT = night ? 0xFF919BA8 : 0xFF5F6877;
-        SHELL_ROW = night ? 0x0DFFFFFF : 0x0D000000;
-        SHELL_TILE = night ? 0x0FFFFFFF : 0x10000000;
-        ACCENT = night ? 0xFFADC6FF : 0xFF375E9D;
-        ACCENT_2 = night ? 0xFFADC6FF : 0xFF375E9D;
-        ACCENT_SOFT = night ? 0xFF30476A : 0xFFD7E3FF;
-        OK = night ? 0xFF3FCF7F : 0xFF187044;
-        WARN = night ? 0xFFF0883E : 0xFF914200;
-        DANGER = night ? 0xFFFFB4AB : 0xFFBA1A1A;
-        SHELL = night ? 0xE011141A : 0xF5F2F3F6;
-        SHELL_LINE = night ? 0x14FFFFFF : 0x24000000;
-        MAC = night ? 0xFF8DB8FF : 0xFF315E9B;
-        LINUX = night ? 0xFF3FCF7F : 0xFF187044;
-        STOP = night ? 0xFFFFDD55 : 0xFF846100;
-        ON_STOP = night ? 0xFF1A1405 : 0xFFFFFFFF;
+        BACKGROUND = ClassicTheme.background(night);
+        SURFACE = ClassicTheme.surface(night);
+        SURFACE_RAISED = ClassicTheme.surfaceRaised(night);
+        LINE = ClassicTheme.line(night);
+        RIPPLE = ClassicTheme.ripple(night);
+        TEXT = ClassicTheme.text(night);
+        TEXT_DIM = ClassicTheme.textDim(night);
+        TEXT_SOFT = ClassicTheme.textSoft(night);
+        FAINT = ClassicTheme.faint(night);
+        SHELL_ROW = ClassicTheme.shellRow(night);
+        SHELL_TILE = ClassicTheme.shellTile(night);
+        ACCENT = ClassicTheme.accent(night);
+        ACCENT_2 = ACCENT;
+        ACCENT_SOFT = ClassicTheme.accentSoft(night);
+        OK = ClassicTheme.ok(night);
+        WARN = ClassicTheme.warn(night);
+        DANGER = ClassicTheme.danger(night);
+        SHELL = ClassicTheme.shell(night);
+        SHELL_LINE = ClassicTheme.shellLine(night);
+        MAC = ClassicTheme.mac(night);
+        LINUX = ClassicTheme.linux(night);
+        STOP = ClassicTheme.stop(night);
+        ON_STOP = ClassicTheme.onStop(night);
     }
 
     // Stable wire order shared with the native GTK panel. Each role is encoded as six RGB digits.
@@ -82,30 +84,22 @@ final class Style {
     static int onSelected;
     static void applyAppearance(Context context, boolean night) {
         applyAppearance(night);
-        android.content.res.Resources res=context.getResources();
-        String suffix=night?"_dark":"_light";
-        String[] roles={"surface","surface_container_low","surface_container","on_surface",
-                "on_surface_variant","outline_variant","primary","primary_container","on_primary_container"};
-        String[] tones=night
-                ? new String[]{"neutral1_900","neutral1_900","neutral1_800","neutral1_100","neutral2_200","neutral2_700","accent1_200","accent1_700","accent1_100"}
-                : new String[]{"neutral1_10","neutral1_50","neutral1_100","neutral1_900","neutral2_700","neutral2_200","accent1_600","accent1_100","accent1_700"};
-        int[] colors=night
-                ? new int[]{0xff121318,0xff1a1b20,0xff1e1f25,0xffe2e2e9,0xffc5c6d0,0xff44464f,0xffb0c6ff,0xff2f4578,0xffd9e2ff}
-                : new int[]{0xfffffdf8,0xfff6f4ef,0xffedeae3,0xff282b30,0xff646970,0xffd8d5cd,0xff235692,0xffdce9fa,0xff23456d};
-        StringBuilder wire=new StringBuilder();
-        for(int i=0;i<colors.length;i++){
-            int id=0;
-            if(android.os.Build.VERSION.SDK_INT>=34)
-                id=res.getIdentifier("system_"+roles[i]+suffix,"color","android");
-            if(id==0 && android.os.Build.VERSION.SDK_INT>=31)
-                id=res.getIdentifier("system_"+tones[i],"color","android");
-            if(id!=0)colors[i]=res.getColor(id,null);
-            wire.append(Integer.toHexString(colors[i]|0xff000000),2,8);
-        }
-        BACKGROUND=colors[1]; SURFACE=colors[0]; SURFACE_RAISED=colors[2];
-        TEXT=colors[3]; TEXT_DIM=colors[4]; LINE=colors[5]; ACCENT=ACCENT_2=colors[6];
-        ACCENT_SOFT=colors[7]; onSelected=colors[8];
-        desktopPalette=wire.toString();
+        android.content.res.Resources res = context.getResources();
+        ThemePalette palette = new ThemePalette(night, android.os.Build.VERSION.SDK_INT, name -> {
+            int id = res.getIdentifier(name, "color", "android");
+            if (id == 0) return null;
+            return res.getColor(id, null);
+        });
+        BACKGROUND = palette.get(Role.CANVAS);
+        SURFACE = palette.get(Role.SURFACE);
+        SURFACE_RAISED = palette.get(Role.SIDE);
+        TEXT = palette.get(Role.INK);
+        TEXT_DIM = palette.get(Role.MUTED);
+        LINE = palette.get(Role.DIVIDER);
+        ACCENT = ACCENT_2 = palette.get(Role.FOCUS_RING);
+        ACCENT_SOFT = palette.get(Role.ACCENT);
+        onSelected = palette.get(Role.ON_SELECTED);
+        desktopPalette = palette.wire;
     }
 
     /**
@@ -114,22 +108,23 @@ final class Style {
      * under HyperOS's automatic dark mode while the desktop's said dark, and the light palette won (owner, 7 December).
      */
     static boolean usesDark(Context c, int choice) {
-        return choice == 2 || (choice == 0 && (android.content.res.Resources.getSystem().getConfiguration().uiMode
+        return ThemePalette.usesDark(choice, (android.content.res.Resources.getSystem().getConfiguration().uiMode
                 & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES);
     }
 
     static int buttonText(int background) {
-        return background == ACCENT || background == DANGER ? (dark ? 0xFF191B20 : Color.WHITE) : background == STOP ? ON_STOP : TEXT;
+        return background == ACCENT || background == DANGER ? ClassicTheme.buttonInk(dark) : background == STOP ? ON_STOP : TEXT;
     }
 
     /** 间距，单位 dp。 */
-    static final int GAP = 6, EDGE = 8;
+    static final int GAP = ClassicTheme.GAP_DP, EDGE = ClassicTheme.EDGE_DP;
     /** 手指目标的最小边长，单位 dp。 */
-    static final int TARGET = 48;
+    static final int TARGET = ClassicTheme.TARGET_DP;
     /** 字号，单位 sp。 */
-    static final float TEXT_TITLE = 20, TEXT_BODY = 15, TEXT_SMALL = 12, TEXT_TINY = 10;
+    static final float TEXT_TITLE = ClassicTheme.TITLE_SP, TEXT_BODY = ClassicTheme.BODY_SP,
+            TEXT_SMALL = ClassicTheme.SMALL_SP, TEXT_TINY = ClassicTheme.TINY_SP;
     /** 圆角，单位 dp。 */
-    static final float RADIUS = 12;
+    static final float RADIUS = ClassicTheme.RADIUS_DP;
 
     private Style() { }
 
@@ -178,7 +173,7 @@ final class Style {
      */
     static void hintCard(TextView t) {
         Context c = t.getContext();
-        t.setBackground(ripple(c, dark ? 0xFF15203A : 0xFFDCEAF9, 14));
+        t.setBackground(ripple(c, ClassicTheme.hintCard(dark), 14));
         t.setTextColor(TEXT);
         t.setTextSize(13);
         t.setLineSpacing(0, 1.15f);

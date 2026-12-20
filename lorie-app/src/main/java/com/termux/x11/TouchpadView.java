@@ -75,7 +75,7 @@ final class TouchpadView extends View {
         desktopStyled=true;
         desktopDark=dark;
         setBackground(new DesktopPadSurface(density,dark));
-        hint.setColor(dark ? 0xffaeb1ba : 0xff5b606b);
+        hint.setColor(ClassicTheme.padHint(dark));
         invalidate();
     }
 

@@ -47,7 +47,7 @@ final class PhoneFunctionKeys extends LinearLayout {
         TextView grip=new TextView(getContext());
         grip.setText("⠿");grip.setGravity(Gravity.CENTER);grip.setContentDescription(moveLabel);
         handle=grip;
-        addView(grip,dp(36),-1);
+        addView(grip,dp(ClassicTheme.KEY_GRIP_DP),-1);
         grip.setOnTouchListener(new OnTouchListener(){
             float dx,dy;
             boolean moved;
@@ -61,7 +61,7 @@ final class PhoneFunctionKeys extends LinearLayout {
                     case MotionEvent.ACTION_MOVE:
                         if(side){
                             View area=floatingArea();
-                            int travelX=area.getWidth()-Math.min(dp(336),area.getWidth());
+                            int travelX=area.getWidth()-Math.min(dp(ClassicTheme.FLOAT_WIDTH_DP),area.getWidth());
                             int travelY=root.getHeight()-getHeight();
                             if(travelX>0)fractionX=unit((e.getRawX()+dx-area.getLeft())/travelX);
                             if(travelY>0)fractionY=unit((e.getRawY()+dy)/travelY);
@@ -128,7 +128,7 @@ final class PhoneFunctionKeys extends LinearLayout {
         // function-key-order: the only one before 1.1.0-beta.33
         profiles=new KeyProfiles(preferences.getString(PROFILES,null),preferences.getString("function-key-order",null));
         showProfile();
-        root.addView(this,new FrameLayout.LayoutParams(-1,dp(46)));
+        root.addView(this,new FrameLayout.LayoutParams(-1,dp(ClassicTheme.KEY_ROW_DP)));
         setVisibility(GONE);
         View.OnLayoutChangeListener reposition=(v,l,t,r,b,ol,ot,or,ob)->place();
         root.addOnLayoutChangeListener(reposition);
@@ -195,11 +195,11 @@ final class PhoneFunctionKeys extends LinearLayout {
     void configure(boolean landscape,boolean night) {
         if(side!=landscape)release();
         side=landscape;dark=night;handle.setVisibility(side?VISIBLE:GONE);
-        GradientDrawable bg=new GradientDrawable();bg.setColor(dark?0xff292b30:0xffeceef2);
-        bg.setAlpha(side?232:255);
-        bg.setCornerRadius(dp(side?10:0));setBackground(bg);
-        for(TextView key:catalog.values())key.setTextColor(dark?Color.WHITE:Color.BLACK);
-        ((TextView)handle).setTextColor(dark?Color.WHITE:Color.DKGRAY);
+        GradientDrawable bg=new GradientDrawable();bg.setColor(ClassicTheme.keySurface(dark));
+        bg.setAlpha(side?ClassicTheme.FLOAT_ALPHA:255);
+        bg.setCornerRadius(dp(side?ClassicTheme.FLOAT_RADIUS_DP:0));setBackground(bg);
+        for(TextView key:catalog.values())key.setTextColor(ClassicTheme.keyText(dark));
+        ((TextView)handle).setTextColor(ClassicTheme.keyGrip(dark));
         for(Key k:keys.values())k.paint();
         place();
     }
@@ -213,13 +213,13 @@ final class PhoneFunctionKeys extends LinearLayout {
     private void place(){
         if(getVisibility()!=VISIBLE || root.getWidth()<=0)return;
         View area=side ? floatingArea() : pad;
-        int left=area.getLeft(),w=side?Math.min(dp(336),area.getWidth()):area.getWidth();
+        int left=area.getLeft(),w=side?Math.min(dp(ClassicTheme.FLOAT_WIDTH_DP),area.getWidth()):area.getWidth();
         if(w<=0)return;
         FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)getLayoutParams();
         if(lp.width!=w){lp.width=w;setLayoutParams(lp);}
         if(side){
             int travelY=Math.max(0,root.getHeight()-lp.height);
-            float y=Float.isNaN(fractionY)?area.getBottom()-dp(54):fractionY*travelY;
+            float y=Float.isNaN(fractionY)?area.getBottom()-dp(ClassicTheme.KEY_ROW_DP + ClassicTheme.FLOAT_MARGIN_DP):fractionY*travelY;
             setX(left+fractionX*(area.getWidth()-w));
             setY(Math.max(0,Math.min(y,travelY)));
         }else{setX(left);setY(pad.getTop());}
@@ -244,7 +244,7 @@ final class PhoneFunctionKeys extends LinearLayout {
         final Runnable hold=this::startHold;
         Key(int scan,String label){super(root.getContext());this.scan=scan;modifier=scan==29||scan==56||scan==42||scan==125||scan!=Router.scan(scan);
             setText(label);setGravity(Gravity.CENTER);setTextSize(14);setClickable(true);setFocusable(false);}
-        void paint(){setTextColor(dark?Color.WHITE:Color.BLACK);setBackgroundColor(down?0x665990db:Color.TRANSPARENT);setSelected(down);}
+        void paint(){setTextColor(ClassicTheme.keyText(dark));setBackgroundColor(down?ClassicTheme.keyDown(dark):Color.TRANSPARENT);setSelected(down);}
         void press(){if(!down){if(shortcut)sink.key(Router.MAC_COMMAND,true);sink.key(scan,true);down=true;}paint();}
         void up(){if(down){sink.key(scan,false);if(shortcut)sink.key(Router.MAC_COMMAND,false);down=false;}paint();}
         void startHold(){if(tracking && !held){tick(this);if(!modifier)promoteModifiers(this);held=true;sticky=false;press();getParent().requestDisallowInterceptTouchEvent(true);}}

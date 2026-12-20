@@ -19,12 +19,12 @@ final class DesktopPadSurface extends Drawable {
     private final int centre,edge;
 
     DesktopPadSurface(float density,boolean dark){
-        centre=dark?0xff2c2e33:0xfff9fafb;
-        edge=dark?0xff202226:0xffeef0f3;
+        centre=ClassicTheme.padCenter(dark);
+        edge=ClassicTheme.padEdge(dark);
         int step=Math.max(2,Math.round(15*density));
         Bitmap tile=Bitmap.createBitmap(step,step,Bitmap.Config.ARGB_8888);
         Paint dot=new Paint(Paint.ANTI_ALIAS_FLAG);
-        dot.setColor(dark?0x16e4e8ef:0x1d435065);
+        dot.setColor(ClassicTheme.padDot(dark));
         new Canvas(tile).drawCircle(step*.5f,step*.5f,.68f*density,dot);
         texture.setShader(new BitmapShader(tile,Shader.TileMode.REPEAT,Shader.TileMode.REPEAT));
     }

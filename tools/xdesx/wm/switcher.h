@@ -112,11 +112,12 @@ static void paint_switcher(void) {
 
     Pixmap pm=XCreatePixmap(display,root,box.w,box.h,DefaultDepth(display,DefaultScreen(display)));
     GC gc=XCreateGC(display,pm,0,NULL);
-    const unsigned long edge=dark?0x505359:0xc6c8ce;
+    const WindowTheme *theme=&window_themes[dark];
+    const unsigned long edge=theme->edge;
     int radius=px(12);
     XSetForeground(display,gc,edge);
     XFillRectangle(display,pm,gc,0,0,box.w,box.h);
-    fill_round(pm,gc,(Rect){line,line,box.w-2*line,box.h-2*line},radius-line,dark?0x303238:0xf8f8fa);
+    fill_round(pm,gc,(Rect){line,line,box.w-2*line,box.h-2*line},radius-line,theme->active);
     if (has_shape) {
         XRectangle rows[97]; /* two corners of up to 48 rows at 400% */
         for (int y=0;y<radius;y++) {
@@ -130,10 +131,10 @@ static void paint_switcher(void) {
     Client *c=cycle_card(cycle.top);
     for (int i=0;c && i<cycle.shown;i++,c=cycle_client(&desk,c,false)) {
         Rect card={pad+i%cols*cycle.w,pad+i/cols*cycle.h,cycle.w,cycle.h};
-        unsigned long fg=c->iconic ? (dark?0xa9abb0:0x68696e) : (dark?0xeeeff2:0x19191b);
+        unsigned long fg=c->iconic ? theme->muted : theme->ink;
         if (c==chosen) {
-            fg=0xffffff;
-            fill_round(pm,gc,card,px(8),0x2f6bc4);
+            fg=theme->on_selection;
+            fill_round(pm,gc,card,px(8),theme->selection);
         }
         char *text=window_title(c->key.xid);
         XClassHint hint={0};
@@ -148,9 +149,9 @@ static void paint_switcher(void) {
             XCopyArea(display,c->thumb,pm,gc,0,0,c->thumb_w,c->thumb_h,x,y);
         } else {
             /* Never shown since it was opened minimized, or no compositor. */
-            fill_round(pm,gc,view,px(6),dark?0x414349:0xdcdee3);
+            fill_round(pm,gc,view,px(6),theme->thumbnail);
             draw_text(pm,gc,label,(Rect){view.x+px(10),view.y,view.w-2*px(10),view.h},px(18),
-                      dark?0xa9abb0:0x68696e,true);
+                      theme->muted,true);
         }
         draw_text(pm,gc,label,(Rect){view.x,view.y+view.h,view.w,name},px(13),fg,true);
         if (hint.res_name) XFree(hint.res_name);
