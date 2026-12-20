@@ -254,8 +254,12 @@ final class XdesxPhoneControls {
     private String updateStatus() {
         AppUpdate update = AppUpdate.get(host);
         String version = update.available();
-        return update.state() == AppUpdate.Phase.DOWNLOADING ? update.percent() + " %" :
-                version != null ? labels.getString(R.string.xu_update_new,version) : AppUpdate.current();
+        switch (update.state()) {
+            case CHECKING: return text(R.string.xu_update_checking);
+            case DOWNLOADING: return update.percent() + " %";
+            case READY: return text(R.string.xu_update_ready);
+            default: return version != null ? labels.getString(R.string.xu_update_new,version) : AppUpdate.current();
+        }
     }
 
     private void updatePage(LinearLayout body) {
@@ -273,7 +277,7 @@ final class XdesxPhoneControls {
             row(body,text(R.string.xu_update_downloading),R.drawable.xu_update,update.percent()+" %",false,() -> {}).setEnabled(false);
             row(body,text(R.string.xu_cancel),R.drawable.xd_ic_close,null,false,update::cancel);
         } else if (version != null && state != AppUpdate.Phase.CHECKING) {
-            row(body,text(R.string.xu_update_install),R.drawable.xu_update,null,false,update::update);
+            row(body,text(state == AppUpdate.Phase.READY ? R.string.xu_update_continue : R.string.xu_update_install),R.drawable.xu_update,null,false,update::update);
         } else {
             boolean checking = state == AppUpdate.Phase.CHECKING;
             row(body,text(checking ? R.string.xu_update_checking : R.string.xu_update_check),R.drawable.xu_update,null,false,
@@ -482,7 +486,7 @@ final class XdesxPhoneControls {
             });
             row(body,text(R.string.xu_screen),R.drawable.xd_ic_moon,null,false,() -> show(Page.SCREEN));
             row(body,text(R.string.xu_connection_permissions),R.drawable.xd_ic_shield,null,false,() -> run(actions::permissions));
-            row(body,text(R.string.xu_update),R.drawable.xu_update,updateStatus(),false,() -> show(Page.UPDATE));
+            row(body,text(R.string.xu_update_check),R.drawable.xu_update,updateStatus(),false,() -> show(Page.UPDATE));
             row(body,text(R.string.xu_toolbar_help),R.drawable.xu_toolbar_help,null,false,() -> show(Page.HELP));
             row(body,text(R.string.xu_end_session),R.drawable.xu_pad_power,null,true,() -> run(actions::endSession));
         }

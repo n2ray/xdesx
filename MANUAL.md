@@ -17,7 +17,7 @@ To send keyboard and pointer input to other Android apps, xdesx needs an input s
 
 On HyperOS, enable **USB debugging (Security settings)** if prompted. After rebooting the phone, reopen xdesx and check **More → Connection & Permissions**. Reactivate the service if necessary. Repeat pairing if Android has forgotten the key.
 
-**Updates.** When you open xdesx, it looks for a new public release at most once a day and tells you about each one once. You can also open **More → Updates** at any time to read what is new or tap **Download and install**, then confirm in Android's own dialog. The first time, Android asks you to allow xdesx to install apps. An update ends the desktop, so save your work first. Your Ubuntu environment stays. The input service moves to the new version by itself, without Wi-Fi or another activation. To stop the automatic check, turn off **Check once a day** on the same page. The wireless receiver is updated separately.
+**Updates.** When you open xdesx, it looks for a new public release at most once a day and tells you about each one once. You can also open **More → Check for updates** at any time to read what is new or tap **Download and install**, then confirm in Android's own dialog. The first time, Android asks you to allow xdesx to install apps. An update ends the desktop, so save your work first. Your Ubuntu environment stays. The input service moves to the new version by itself, without Wi-Fi or another activation. To stop the automatic check, turn off **Check once a day** on the same page. The wireless receiver is updated separately.
 
 ## 2. Choose a screen
 
