@@ -16,7 +16,7 @@
     <string name="xd_act_open_wireless">Open wireless debugging settings</string>
     <string name="xd_act_code_title">Pairing code</string>
     <string name="xd_act_code_hint">6-digit pairing code</string>
-    <string name="xd_act_port_hint">Port after the colon in the pairing dialog</string>
+    <string name="xd_act_port_hint">Port</string>
     <string name="xd_act_pair">Pair</string>
     <string name="xd_act_later_title">From now on</string>
     <string name="xd_act_use_shizuku">Use Shizuku instead</string>
@@ -24,7 +24,7 @@
     <string name="xd_act_code_length">The pairing code has 6 digits.</string>
     <string name="xd_act_pairing">Pairing…</string>
     <string name="xd_act_port_found">Found the pairing port.</string>
-    <string name="xd_act_port_missing">No pairing port found yet. If the pairing dialog is open, you can enter it yourself.</string>
+    <string name="xd_act_port_missing">Port not found. Enter the number after the colon in the pairing dialog.</string>
     <string name="xd_act_pairing_lost">The system no longer has the pairing. Pair again.</string>
 
     <string name="xd_pair_channel">Wireless debugging pairing</string>

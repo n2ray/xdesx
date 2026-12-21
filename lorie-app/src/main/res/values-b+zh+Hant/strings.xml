@@ -12,7 +12,7 @@
     <string name="xd_act_open_wireless">打開無線調試設定</string>
     <string name="xd_act_code_title">配對碼</string>
     <string name="xd_act_code_hint">6 位配對碼</string>
-    <string name="xd_act_port_hint">配對框里冒號後面的端口</string>
+    <string name="xd_act_port_hint">連接埠</string>
     <string name="xd_act_pair">配對</string>
     <string name="xd_act_later_title">以後</string>
     <string name="xd_act_use_shizuku">改用 Shizuku</string>
@@ -20,7 +20,7 @@
     <string name="xd_act_code_length">配對碼是 6 位數字。</string>
     <string name="xd_act_pairing">正在配對…</string>
     <string name="xd_act_port_found">已經找到配對端口。</string>
-    <string name="xd_act_port_missing">還沒有找到配對端口。配對框開著的話，也可以自己填。</string>
+    <string name="xd_act_port_missing">找不到配對連接埠，請輸入配對視窗中冒號後的數字。</string>
     <string name="xd_act_pairing_lost">系統里的配對記錄沒有了，需要重新配對。</string>
 
     <string name="xd_pair_channel">無線調試配對</string>
