@@ -154,7 +154,11 @@ static void update_option(GtkWidget *widget,gpointer unused) {
 }
 static GtkWidget *choice_card(GtkWidget *page,const char *label,const char *verb,const int *values,const char **names,
                               const char **actions,int n,int *current) {
-    GtkWidget *card=settings_card(page);
+    GtkWidget *card=g_object_get_data(G_OBJECT(page),"option-group");
+    if(!card)card=settings_card(page);
+    else if(g_object_get_data(G_OBJECT(card),"has-row"))
+        gtk_box_pack_start(GTK_BOX(card),gtk_separator_new(GTK_ORIENTATION_HORIZONTAL),FALSE,FALSE,0);
+    g_object_set_data(G_OBJECT(card),"has-row",GINT_TO_POINTER(1));
     GtkWidget *row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
     gtk_box_pack_start(GTK_BOX(card),row,FALSE,FALSE,0);
     GtkWidget *title=gtk_label_new(label);
@@ -298,9 +302,12 @@ static void update_ubuntu_controls(Panel *p) {
     g_free(cache_label);
     g_free(size);
     gtk_label_set_text(GTK_LABEL(p->ubuntu_status),status?status+1:T("正在读取安装状态"));
-    gtk_button_set_label(GTK_BUTTON(p->ubuntu_action),downloading?T("取消下载"):ready?T("刷新 Linux 应用列表"):paused?T("继续下载"):T("安装 Ubuntu 核心"));
+    gtk_button_set_label(GTK_BUTTON(p->ubuntu_action),downloading?T("取消下载"):paused?T("继续下载"):T("安装 Ubuntu 核心"));
+    if(busy)gtk_button_set_label(GTK_BUTTON(p->ubuntu_action),T("处理中…"));
     gtk_widget_set_sensitive(p->ubuntu_action,state && !busy);
-    g_object_set_data(G_OBJECT(p->ubuntu_action),"action",downloading?"linux-cancel":ready?"linux-refresh":"linux-install");
+    g_object_set_data(G_OBJECT(p->ubuntu_action),"action",downloading?"linux-cancel":"linux-install");
+    gtk_widget_set_visible(p->ubuntu_action,!ready);
+    gtk_widget_set_sensitive(p->ubuntu_refresh,ready);
     gtk_widget_set_visible(p->ubuntu_restart,ready);
     gtk_widget_set_sensitive(p->ubuntu_manage,ready);
     LinuxControls *c=linux_controls(p);
@@ -408,6 +415,8 @@ static void settings_contents(Panel *p) {
     gtk_box_pack_start(GTK_BOX(display),p->resolution_label,TRUE,TRUE,4);
     const int scales[]={100,125,150,175,200,250,300},renders[]={100,67,50},speed[]={75,100,150},yesno[]={1,0},limits[]={2,3,4,6,0};
     const char *sc[]={"100%","125%","150%","175%","200%","250%","300%"},*rs[]={T("原生"),"67%","50%"},*sp[]={T("慢"),T("标准"),T("快")},*yn[]={T("开"),T("关")},*ls[]={"2","3","4","6",T("不限")};
+    linux_heading(view,T("缩放与分辨率"));
+    g_object_set_data(G_OBJECT(view),"option-group",settings_card(view));
     setting_row(view,T("界面大小"),"scale",scales,sc,7,&p->scale);
     setting_row(view,T("渲染分辨率"),"render",renders,rs,3,&p->render);
     const int filters[]={0,1,2,3};
@@ -415,9 +424,12 @@ static void settings_contents(Panel *p) {
     setting_row(view,T("缩放方式"),"filter",filters,fl,4,&p->filter);
     const int rates[]={0,30,60,120};
     const char *rn[]={T("自动"),"30","60","120"}; // 0: the screen's own refresh rate, not "no limit"
+    linux_heading(view,T("外屏输出"));
+    g_object_set_data(G_OBJECT(view),"option-group",settings_card(view));
     setting_row(view,T("帧率上限"),"fps",rates,rn,4,&p->fps);
     const int rotations[]={0,1,2,3};
     const char *angles[]={"0°","90°","180°","270°"};
+    g_object_set_data(G_OBJECT(view),"option-group",NULL);
     p->rotation_card=choice_card(view,T("外屏旋转"),"rotate",rotations,angles,NULL,4,&p->rotation);
     gtk_widget_show_all(p->rotation_card);
     gtk_widget_set_no_show_all(p->rotation_card,TRUE);
@@ -425,6 +437,8 @@ static void settings_contents(Panel *p) {
     view=page(p,"appearance",T("外观与语言"));
     const int languages[]={0,1,2,3}, appearances[]={0,1,2};
     const char *langs[]={T("系统默认"),"English","简体中文","繁體中文"},*looks[]={T("跟随系统"),T("浅色"),T("深色")};
+    linux_heading(view,T("界面"));
+    g_object_set_data(G_OBJECT(view),"option-group",settings_card(view));
     setting_row(view,T("语言"),"lang",languages,langs,4,&p->language);
     setting_row(view,T("外观"),"appearance",appearances,looks,3,&p->appearance);
     gtk_box_pack_start(GTK_BOX(view),notification_label(T("此设置用于 xdesx 桌面。安卓应用使用手机或应用内的主题。")),FALSE,FALSE,0);
@@ -443,14 +457,12 @@ static void settings_contents(Panel *p) {
     GtkWidget *background=page(p,"wallpaper",T("桌面背景"));
     wallpaper_controls(background,p);
     GtkWidget *widgets=settings_card(background);
-    gtk_box_pack_start(GTK_BOX(widgets),ui_toggle(p,T("时钟与日期"),DESK_CLOCK),FALSE,FALSE,0);
-    gtk_box_pack_start(GTK_BOX(widgets),ui_toggle(p,T("紧凑时钟"),DESK_COMPACT),FALSE,FALSE,0);
-    gtk_box_pack_start(GTK_BOX(widgets),ui_toggle(p,T("媒体控制"),DESK_MUSIC),FALSE,FALSE,0);
+    linux_heading(widgets,T("桌面小组件"));
+    gtk_box_pack_start(GTK_BOX(widgets),notification_label(T("在手机上添加或移除小组件。拖动可自动对齐，单击可操作。")),FALSE,FALSE,0);
+    GtkWidget *manage=notify_button(T("管理 Android 小组件"),"widgets-manage");
+    gtk_widget_set_halign(manage,GTK_ALIGN_START);
+    gtk_box_pack_start(GTK_BOX(widgets),manage,FALSE,FALSE,0);
     gtk_box_pack_start(GTK_BOX(widgets),ui_toggle(p,T("锁定小组件位置"),DESK_LOCK),FALSE,FALSE,0);
-    GtkWidget *home=gtk_button_new_with_label(T("还原小组件位置"));
-    gtk_widget_set_halign(home,GTK_ALIGN_START);
-    g_signal_connect(home,"clicked",G_CALLBACK(clock_home),p);
-    gtk_box_pack_start(GTK_BOX(widgets),home,FALSE,FALSE,0);
     GtkWidget *linux_page=page(p,"linux","Ubuntu / Linux");
     view=page(p,"windows",T("桌面与窗口"));
     GtkWidget *shortcuts=settings_card(view);
@@ -462,6 +474,8 @@ static void settings_contents(Panel *p) {
     setting_row(view,T("记住窗口布局"),"remember",yesno,yn,2,&p->remember);
     GtkWidget *b=gtk_button_new_with_label(T("将窗口移回屏幕内"));g_signal_connect(b,"clicked",G_CALLBACK(bring_back),p);gtk_widget_set_halign(b,GTK_ALIGN_START);gtk_box_pack_start(GTK_BOX(view),b,FALSE,FALSE,0);
     view=page(p,"input",T("输入与触摸板"));
+    linux_heading(view,T("鼠标与触摸板"));
+    g_object_set_data(G_OBJECT(view),"option-group",settings_card(view));
     setting_row(view,T("鼠标速度"),"mouse",speed,sp,3,&p->mouse);
     const char *tracking[]={"MacBook",T("经典")};
     setting_row(view,T("触摸板手感"),"padprofile",yesno,tracking,2,&p->padprofile);
@@ -495,10 +509,76 @@ static void settings_contents(Panel *p) {
     view=choice_card(notices,T("通知内容"),NULL,yesno,notice_names,notice_actions,2,&p->notify_names);
     GtkWidget *access=notify_button(T("手机通知访问设置"),"notify-access");
     gtk_widget_set_halign(access,GTK_ALIGN_START);gtk_box_pack_start(GTK_BOX(view),access,FALSE,FALSE,0);
-    view=settings_card(linux_page);
+    GtkWidget *header=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,12);
+    gtk_box_pack_start(GTK_BOX(settings_card(linux_page)),header,FALSE,FALSE,0);
+    GtkWidget *identity=gtk_box_new(GTK_ORIENTATION_VERTICAL,4);
+    gtk_box_pack_start(GTK_BOX(header),identity,TRUE,TRUE,0);
+    linux_heading(identity,"Ubuntu 26.04 LTS  ·  ARM64  ·  Burrow");
+    p->ubuntu_status=gtk_label_new(NULL);
+    gtk_label_set_line_wrap(GTK_LABEL(p->ubuntu_status),TRUE);
+    gtk_box_pack_start(GTK_BOX(identity),p->ubuntu_status,FALSE,FALSE,0);
+    gtk_label_set_xalign(GTK_LABEL(p->ubuntu_status),0);
+    p->ubuntu_restart=gtk_button_new_with_label(T("重启 Ubuntu"));
+    gtk_widget_set_no_show_all(p->ubuntu_restart,TRUE);
+    gtk_widget_set_halign(p->ubuntu_restart,GTK_ALIGN_START);
+    g_object_set_data(G_OBJECT(p->ubuntu_restart),"action","linux-restart");
+    g_signal_connect(p->ubuntu_restart,"clicked",G_CALLBACK(confirm_linux),p);
+    gtk_box_pack_start(GTK_BOX(header),p->ubuntu_restart,FALSE,FALSE,0);
+    p->ubuntu_action=gtk_button_new();
+    gtk_widget_set_no_show_all(p->ubuntu_action,TRUE);
+    gtk_widget_set_valign(p->ubuntu_action,GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(p->ubuntu_restart,GTK_ALIGN_CENTER);
+    gtk_style_context_add_class(gtk_widget_get_style_context(p->ubuntu_restart),"primary");
+    gtk_style_context_add_class(gtk_widget_get_style_context(p->ubuntu_action),"primary");
+    g_signal_connect(p->ubuntu_action,"clicked",G_CALLBACK(selected),NULL);
+    gtk_box_pack_start(GTK_BOX(header),p->ubuntu_action,FALSE,FALSE,0);
+
+    GtkWidget *sections=gtk_stack_new();
+    gtk_stack_set_homogeneous(GTK_STACK(sections),FALSE);
+    gtk_stack_set_transition_type(GTK_STACK(sections),GTK_STACK_TRANSITION_TYPE_NONE);
+    g_object_set_data(G_OBJECT(s),"linux-pages",sections);
+    GtkWidget *tabs=gtk_stack_switcher_new();
+    gtk_widget_set_name(tabs,"linux-tabs");
+    gtk_stack_switcher_set_stack(GTK_STACK_SWITCHER(tabs),GTK_STACK(sections));
+    GtkWidget *rail=gtk_scrolled_window_new(NULL,NULL);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(rail),GTK_POLICY_AUTOMATIC,GTK_POLICY_NEVER);
+    gtk_container_add(GTK_CONTAINER(rail),tabs);
+    gtk_box_pack_start(GTK_BOX(linux_page),rail,FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(linux_page),sections,FALSE,FALSE,0);
+    const char *ids[]={"system","storage","graphics","region","ssh"};
+    const char *titles[]={T("系统管理"),T("文件与存储"),T("图形驱动"),T("语言与时区"),"SSH"};
+    GtkWidget *parts[G_N_ELEMENTS(ids)];
+    for(unsigned i=0;i<G_N_ELEMENTS(ids);i++){
+        parts[i]=gtk_box_new(GTK_ORIENTATION_VERTICAL,12);
+        gtk_stack_add_titled(GTK_STACK(sections),parts[i],ids[i],titles[i]);
+    }
+    GtkWidget *cache_card=settings_card(parts[0]);
+    linux_heading(cache_card,T("安装与维护"));
+    p->ubuntu_refresh=notify_button(T("刷新 Linux 应用列表"),"linux-refresh");
+    gtk_widget_set_halign(p->ubuntu_refresh,GTK_ALIGN_START);
+    gtk_box_pack_start(GTK_BOX(cache_card),p->ubuntu_refresh,FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(cache_card),notification_label(T("保留安装包可离线重置 Ubuntu。清除后可继续使用已安装的应用，下次重置时会重新下载。")),FALSE,FALSE,0);
+    p->ubuntu_cache=notify_button("","linux-clear-cache");
+    gtk_widget_set_halign(p->ubuntu_cache,GTK_ALIGN_START);
+    gtk_box_pack_start(GTK_BOX(cache_card),p->ubuntu_cache,FALSE,FALSE,0);
+    GtkWidget *recovery=settings_card(parts[0]);
+    linux_heading(recovery,T("系统恢复"));
+    p->ubuntu_manage=gtk_box_new(GTK_ORIENTATION_VERTICAL,8);
+    gtk_box_pack_start(GTK_BOX(recovery),p->ubuntu_manage,FALSE,FALSE,0);
+    for(int i=0;i<2;i++){
+        GtkWidget *button=gtk_button_new_with_label(i?T("删除 Ubuntu…"):T("重置系统…"));
+        gtk_widget_set_halign(button,GTK_ALIGN_START);
+        gtk_style_context_add_class(gtk_widget_get_style_context(button),"destructive");
+        gtk_box_pack_start(GTK_BOX(p->ubuntu_manage),notification_label(i?T("移除系统、主目录和安装包。"):T("清空系统和主目录，恢复为全新 Ubuntu。")),FALSE,FALSE,0);
+        g_object_set_data(G_OBJECT(button),"action",i?"linux-remove":"linux-reset");
+        g_signal_connect(button,"clicked",G_CALLBACK(confirm_linux),p);
+        gtk_box_pack_start(GTK_BOX(p->ubuntu_manage),button,FALSE,FALSE,0);
+    }
+    view=settings_card(parts[1]);
+    linux_heading(view,T("共享文件"));
     GtkWidget *shared_hint=notification_label(T("共享文件：Ubuntu 在 /mnt/xdesx 保存，安卓在系统文件选择器中打开 xdesx。卸载前请另存需要保留的文件。"));
     gtk_box_pack_start(GTK_BOX(view),shared_hint,FALSE,FALSE,0);
-    GtkWidget *storage_card=settings_card(linux_page);
+    GtkWidget *storage_card=settings_card(parts[1]);
     gtk_box_pack_start(GTK_BOX(storage_card),notification_label(T("手机存储")),FALSE,FALSE,0);
     p->storage_status=notification_label("");
     gtk_box_pack_start(GTK_BOX(storage_card),p->storage_status,FALSE,FALSE,0);
@@ -507,39 +587,12 @@ static void settings_contents(Panel *p) {
     gtk_box_pack_start(GTK_BOX(storage_card),p->storage_button,FALSE,FALSE,0);
     update_storage(p);
     gtk_box_pack_start(GTK_BOX(storage_card),notification_label(T("允许 Ubuntu 应用和 SSH 会话读取、修改和删除手机公共文件。更改授权后，请重启 Ubuntu 会话和已开启的 SSH 服务，然后打开 /mnt/phone。Thunar 删除的文件可能无法恢复。安装文件管理器：sudo apt install thunar。")),FALSE,FALSE,0);
-    p->ubuntu_status=gtk_label_new(NULL);
-    gtk_label_set_line_wrap(GTK_LABEL(p->ubuntu_status),TRUE);
-    gtk_box_pack_start(GTK_BOX(view),p->ubuntu_status,FALSE,FALSE,0);
-    gtk_label_set_xalign(GTK_LABEL(p->ubuntu_status),0);
-    p->ubuntu_restart=gtk_button_new_with_label(T("重启 Ubuntu"));
-    gtk_widget_set_no_show_all(p->ubuntu_restart,TRUE);
-    gtk_widget_set_halign(p->ubuntu_restart,GTK_ALIGN_START);
-    g_object_set_data(G_OBJECT(p->ubuntu_restart),"action","linux-restart");
-    g_signal_connect(p->ubuntu_restart,"clicked",G_CALLBACK(confirm_linux),p);
-    gtk_box_pack_start(GTK_BOX(view),p->ubuntu_restart,FALSE,FALSE,0);
-    p->ubuntu_action=gtk_button_new();
-    gtk_widget_set_halign(p->ubuntu_action,GTK_ALIGN_START);
-    g_signal_connect(p->ubuntu_action,"clicked",G_CALLBACK(selected),NULL);
-    gtk_box_pack_start(GTK_BOX(view),p->ubuntu_action,FALSE,FALSE,0);
-    p->ubuntu_manage=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
-    gtk_box_pack_start(GTK_BOX(view),p->ubuntu_manage,FALSE,FALSE,0);
-    for(int i=0;i<2;i++){
-        GtkWidget *button=gtk_button_new_with_label(i?T("删除 Ubuntu…"):T("重置系统…"));
-        g_object_set_data(G_OBJECT(button),"action",i?"linux-remove":"linux-reset");
-        g_signal_connect(button,"clicked",G_CALLBACK(confirm_linux),p);
-        gtk_box_pack_start(GTK_BOX(p->ubuntu_manage),button,FALSE,FALSE,0);
-    }
-    GtkWidget *cache_card=settings_card(linux_page);
-    gtk_box_pack_start(GTK_BOX(cache_card),notification_label(T("保留安装包可离线重置 Ubuntu。清除后可继续使用已安装的应用，下次重置时会重新下载。")),FALSE,FALSE,0);
-    p->ubuntu_cache=notify_button("","linux-clear-cache");
-    gtk_widget_set_halign(p->ubuntu_cache,GTK_ALIGN_START);
-    gtk_box_pack_start(GTK_BOX(cache_card),p->ubuntu_cache,FALSE,FALSE,0);
     LinuxControls *guest_controls=g_new0(LinuxControls,1);
     g_object_set_data_full(G_OBJECT(p->stack),"linux-controls",guest_controls,free_linux_controls);
-    driver_card(linux_page,guest_controls);
+    driver_card(parts[2],guest_controls);
     g_signal_connect(guest_controls->driver_restart,"clicked",G_CALLBACK(confirm_linux),p);
-    region_card(linux_page,guest_controls);
-    ssh_card(linux_page,guest_controls,p);
+    region_card(parts[3],guest_controls);
+    ssh_card(parts[4],guest_controls,p);
     g_signal_connect(s,"notify::visible-child-name",G_CALLBACK(linux_page_selected),NULL);
     update_ubuntu_controls(p);
     view=page(p,"power",T("性能与电源"));
@@ -557,6 +610,7 @@ static void settings_contents(Panel *p) {
     GtkWidget *about_label=gtk_label_new(about);
     gtk_label_set_selectable(GTK_LABEL(about_label),TRUE);
     gtk_box_pack_start(GTK_BOX(view),about_label,FALSE,FALSE,2);
+    gtk_box_pack_start(GTK_BOX(view),notification_label(T("在手机的「更多」中检查更新。")),FALSE,FALSE,0);
     GtkWidget *credits=gtk_expander_new(T("开源项目致谢"));
     gtk_box_pack_start(GTK_BOX(view),credits,FALSE,FALSE,4);
     gchar *projects=NULL;

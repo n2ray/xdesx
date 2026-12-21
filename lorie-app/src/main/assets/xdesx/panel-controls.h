@@ -1,23 +1,19 @@
 /* Per-desktop preferences. No polling and no changes to Android DND or permissions. */
-enum { DESK_DND=1, DESK_BATTERY=2, DESK_NOTICES=4, DESK_CLOCK=8, DESK_COMPACT=16, DESK_LOCK=32, DESK_MUSIC=64 };
+enum { DESK_DND=1, DESK_BATTERY=2, DESK_NOTICES=4, DESK_LOCK=32 };
 static void settings_open(GtkWidget *,Panel *);
 static void notification_refresh(Panel *);
-static void clock_layout(Panel *);
-static void clock_home(GtkButton *,Panel *);
-
 static void load_desktop_options(Panel *p) {
     g_autofree char *data=NULL;
-    p->flags=DESK_BATTERY|DESK_NOTICES|DESK_CLOCK;
-    p->clock_x=.91;p->clock_y=.08;
+    p->flags=DESK_BATTERY|DESK_NOTICES;
     unsigned flags,x,y;
     if(g_file_get_contents("desktop-options",&data,NULL,NULL) &&
        sscanf(data,"1 %u %u %u",&flags,&x,&y)==3 && x<=10000 && y<=10000) {
-        p->flags=flags;p->clock_x=x/10000.;p->clock_y=y/10000.;
+        p->flags=flags&(DESK_DND|DESK_BATTERY|DESK_NOTICES|DESK_LOCK);
     }
 }
 static void save_desktop_options(Panel *p) {
     char text[64];
-    g_snprintf(text,sizeof text,"1 %u %u %u\n",p->flags,(unsigned)round(10000*p->clock_x),(unsigned)round(10000*p->clock_y));
+    g_snprintf(text,sizeof text,"1 %u 0 0\n",p->flags);
     if(!g_file_set_contents("desktop-options",text,-1,NULL))g_printerr("Cannot save desktop options\n");
 }
 static void forget_switch(GtkWidget *w,Panel *p) {
@@ -34,8 +30,6 @@ static void desktop_switch(GtkSwitch *w,GParamSpec *prop,Panel *p) {
     if(flag==DESK_BATTERY)gtk_widget_set_visible(p->percent,on && p->battery>=0);
     if(flag==DESK_DND || flag==DESK_NOTICES)gtk_widget_queue_draw(p->bell_art);
     if(flag==DESK_NOTICES)notification_refresh(p);
-    if(flag==DESK_MUSIC)action(on?"music-on":"music-off");
-    if(flag&(DESK_CLOCK|DESK_COMPACT|DESK_LOCK|DESK_MUSIC))clock_layout(p);
     save_desktop_options(p);
 }
 static GtkWidget *ui_toggle(Panel *p,const char *label,guint flag) {
@@ -173,10 +167,10 @@ static void quick_closed(GtkWidget *w,Panel *p){if(p->quick==w)p->quick=NULL;}
 static void size_controls(Panel *p) {
     GtkWidget *scroll=gtk_bin_get_child(GTK_BIN(p->quick));
     GtkWidget *content=gtk_bin_get_child(GTK_BIN(scroll));
-    GdkRectangle area=dock_geometry();
-    int width=MIN(area.width,380*p->scale/100),height=0;
+    GdkRectangle area=popup_bounds(p,p->controls);
+    int width=MIN(MAX(1,area.width-2),380*p->scale/100),height=0;
     gtk_widget_get_preferred_height_for_width(content,MAX(1,width-4),NULL,&height);
-    int limit=MAX(1,area.height-PANEL_TOP*p->scale/100-12);
+    int limit=MAX(1,area.height-2);
     gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scroll),limit);
     gtk_widget_set_size_request(scroll,width,MIN(height,limit));
 }
@@ -219,6 +213,6 @@ static void show_controls(GtkWidget *button,Panel *p) {
     action("audio-list");
     gtk_widget_show_all(scroll);
     size_controls(p);
-    panel_popup(GTK_WINDOW(w),button);
+    panel_popup(p,GTK_WINDOW(w),button);
     g_signal_connect_after(w,"hide",G_CALLBACK(gtk_widget_destroy),NULL);
 }

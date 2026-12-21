@@ -1,0 +1,8 @@
+<resources>
+    <string name="widget_title">Android widgets</string>
+    <string name="widget_add">Add widget</string>
+    <string name="widget_remove">Remove widget</string>
+    <string name="widget_remove_confirm">Remove this widget from the xdesx desktop?</string>
+    <string name="widget_missing">Widget unavailable</string>
+    <string name="widget_unavailable">Cannot load this widget. Check the provider and try again.</string>
+</resources>

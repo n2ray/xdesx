@@ -151,6 +151,7 @@ static void install_wallpaper(Panel *p,int w,int h,const char *mode,GdkPixbuf *i
     if(p->wallpaper)XFreePixmap(d,p->wallpaper);
     p->wallpaper=pix;p->wallpaper_width=w;p->wallpaper_height=h;
     p->pixmap_width=image?w:1;p->pixmap_height=image?h:1;
+    widgets_repaint(p);
     if(p->settings && p->stack){
         GtkWidget *monitor=g_object_get_data(G_OBJECT(p->stack),"monitor");
         if(monitor)gtk_widget_queue_draw(monitor);

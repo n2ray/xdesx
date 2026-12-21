@@ -134,6 +134,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private XdesxMacProfiles macProfiles;
     private XdesxNotifications notifications;
     private XdesxPanelState panel;
+    private DesktopWidgets widgets;
     private final Handler settingsHandler=new Handler(Looper.getMainLooper());
     private HdmiRotation hdmiRotation;
     private final Runnable revertRotation = () -> {
@@ -1506,6 +1507,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         idleMinutes=getSharedPreferences("xdesx-phone",MODE_PRIVATE).getInt("idle-minutes",5);
         landscapeTrackpad=getSharedPreferences("xdesx-phone",MODE_PRIVATE).getBoolean("landscape-trackpad",false);
         leaveFullscreenOnChange=getSharedPreferences("xdesx-phone",MODE_PRIVATE).getBoolean("leave-fullscreen",false);
+        widgets=new DesktopWidgets(this,layout);
         panel=new XdesxPanelState(this, () -> { if (linux != null) linux.regionSourceChanged(); }, this::keyboardEnvironmentChanged);
         pad.setMacTracking(panel.macTracking);
         functionKeys=new PhoneFunctionKeys(layout,pad,phoneViewport,this::functionKey,this::phoneText,getString(com.termux.x11.app.R.string.xu_move_keys));
@@ -1638,9 +1640,10 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
      */
     private void openDesktop() {
         runtime=XdesxRuntime.get(this,this::error);
-        runtime.start(notifications,
+        runtime.start(notifications,widgets,
             (key,app) -> runOnUiThread(() -> openWindow(key,app,SystemClock.elapsedRealtime()+25000)),
             (key,component,reply) -> runOnUiThread(() -> prepareResizedApp(key,component,reply)));
+        widgets.requestConnection();
     }
     @Override protected void onNewIntent(android.content.Intent intent) {
         super.onNewIntent(intent);
@@ -2295,6 +2298,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
+        if(widgets!=null && widgets.result(request,result))return;
         if (request == REQUEST_PAIRING_SETTINGS) {
             pairingNotifications.settingsReturned();
             settingsHandler.post(this::advancePairing);
@@ -2434,8 +2438,9 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             appDensity();
             return;
         }
-        if (action.startsWith("music-")) {
-            panel.musicAction(action);
+        if (action.startsWith("widgets-")) {
+            if ("widgets-manage".equals(action)) widgets.manage();
+            else widgets.tap(action.split("-"));
             return;
         }
         if (action.startsWith("audio-")) {
@@ -2988,7 +2993,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private void confirmEndDesktop() {
         controls.confirmEnd(this::endDesktop);
     }
-    @Override protected void onResume(){super.onResume();UiFont.publish(this);if(panel!=null){panel.refreshMedia();Style.applyAppearance(this,panel.isDark());panel.publish();refreshPhoneControls();}if(linux!=null)linux.storageStatus();phoneResumed=true;
+    @Override protected void onResume(){super.onResume();UiFont.publish(this);if(panel!=null){Style.applyAppearance(this,panel.isDark());panel.publish();refreshPhoneControls();}if(linux!=null)linux.storageStatus();phoneResumed=true;
         if (connection==null) {
             controllerFailures=0;
             AppSession.get(this).activateIfPaired();
@@ -3000,6 +3005,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         syncMacKeyboard();
         armPhoneTimeout();if(notifications!=null)notifications.refresh();}
     @Override protected void onDestroy() {
+        if(widgets!=null)widgets.close();
         LorieView.hideDesktop(0); // static: must not outlive this controller at 5 fps
         stopWindowCapture();
         ScreenShareActivity.setDesktopMediaPaused(false);

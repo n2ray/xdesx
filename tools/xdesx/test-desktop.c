@@ -29,6 +29,122 @@ static void wait_wall(Panel *p) {
     g_assert_cmpuint(p->wallpaper,!=,0);
     g_assert_null(p->wall_request);
 }
+static void check_popup(GtkWidget *dock,GtkWidget *popup,int edge) {
+    g_assert_true(gtk_widget_get_mapped(popup));
+    GdkWindow *w=gtk_widget_get_window(popup);
+    int x,y,top;
+    gdk_window_get_origin(w,&x,&y);
+    gdk_window_get_origin(gtk_widget_get_window(dock),NULL,&top);
+    g_assert_cmpint(y,==,top+gtk_widget_get_allocated_height(dock)+edge);
+    g_assert_cmpint(x,>=,edge);
+    g_assert_cmpint(x+gdk_window_get_width(w),<=,dock_geometry().width-edge);
+    g_assert_cmpint(y+gdk_window_get_height(w),<=,dock_geometry().height-edge);
+}
+static void check_board(WidgetBoard *b){
+    for(int i=0;i<b->count;i++){
+        GdkRectangle s=b->items[i].slot;
+        g_assert_cmpint((s.x-b->area.x)%b->cell,==,0);
+        g_assert_cmpint((s.y-b->area.y)%b->cell,==,0);
+        g_assert_cmpint(s.x,>=,b->area.x);
+        g_assert_cmpint(s.y,>=,b->area.y);
+        g_assert_cmpint(s.x+s.width,<=,b->area.x+b->area.width);
+        g_assert_cmpint(s.y+s.height,<=,b->area.y+b->area.height);
+        for(int j=0;j<i;j++)g_assert_false(gdk_rectangle_intersect(&s,&b->items[j].slot,NULL));
+    }
+}
+static void check_widgets(Panel *p) {
+    int fd[2];
+    g_assert_cmpint(socketpair(AF_UNIX,SOCK_STREAM,0,fd),==,0);
+    GIOChannel *io=g_io_channel_unix_new(fd[0]);
+    WidgetBoard *b=p->board=g_new0(WidgetBoard,1);
+    guint32 header[]={GUINT32_TO_BE(1),GUINT32_TO_BE(144),GUINT32_TO_BE(144)};
+    g_assert_cmpint(write(fd[1],header,5),==,5);
+    g_assert_true(widgets_read(io,G_IO_IN,p));
+    g_assert_cmpint(b->count,==,0);
+    g_assert_cmpint(write(fd[1],(char*)header+5,7),==,7);
+    guchar pixels[144*4]={0};
+    for(int i=0;i<144;i++){
+        g_assert_cmpint(write(fd[1],pixels,sizeof pixels),==,sizeof pixels);
+        g_assert_true(widgets_read(io,G_IO_IN,p));
+    }
+    g_assert_cmpint(b->count,==,1);
+    for(int i=2;i<=12;i++)g_assert_true(tile_update(p,i,cairo_image_surface_create(CAIRO_FORMAT_ARGB32,464,304)));
+    check_board(b);
+    AndroidTile *t=b->items;
+    GdkEventButton press={.button=1,.x=8,.y=8,.x_root=t->slot.x+8,.y_root=t->slot.y+8};
+    GdkEventMotion move={.state=GDK_BUTTON1_MASK,.x_root=-70,.y_root=3000};
+    tile_press(t->window,&press,t);tile_motion(t->window,&move,t);tile_release(t->window,&press,t);
+    check_board(b);
+    g_assert_cmpint(t->slot.x,==,b->area.x);
+    gtk_switch_set_active(flag_switch(p,DESK_LOCK),TRUE);
+    int old=t->slot.x;
+    move.x_root=9999;
+    tile_press(t->window,&press,t);tile_motion(t->window,&move,t);tile_release(t->window,&press,t);
+    g_assert_cmpint(t->slot.x,==,old);
+    Panel saved={0};load_desktop_options(&saved);
+    g_assert_cmpuint(saved.flags,==,p->flags);
+    int original=p->scale;
+    p->scale=300;widgets_layout(p);check_board(b);
+    p->scale=original;widgets_layout(p);check_board(b);
+    guint32 reset[3]={0};
+    g_assert_cmpint(write(fd[1],reset,sizeof reset),==,sizeof reset);
+    g_assert_true(widgets_read(io,G_IO_IN,p));
+    g_assert_cmpint(b->count,==,0);
+    guint32 invalid[]={GUINT32_TO_BE(3),GUINT32_TO_BE(99999),GUINT32_TO_BE(144)};
+    g_assert_cmpint(write(fd[1],invalid,sizeof invalid),==,sizeof invalid);
+    g_assert_false(widgets_read(io,G_IO_IN,p));
+    g_assert_null(p->board);
+    g_io_channel_unref(io);close(fd[0]);close(fd[1]);
+}
+static void find_render(GtkWidget *w,gpointer data) {
+    Panel *p=data;
+    if(G_TYPE_CHECK_INSTANCE_TYPE(w,setting_choices_get_type()) && ((SettingChoices*)w)->current==&p->render)
+        g_object_set_data(G_OBJECT(p->stack),"test-render",((SettingChoices*)w)->combo);
+    else if(GTK_IS_CONTAINER(w))gtk_container_foreach(GTK_CONTAINER(w),find_render,p);
+}
+static void find_toggle(GtkWidget *w,gpointer data){
+    if(GTK_IS_TOGGLE_BUTTON(w))*(GtkWidget**)data=w;
+    else if(GTK_IS_CONTAINER(w))gtk_container_forall(GTK_CONTAINER(w),find_toggle,data);
+}
+static void check_dropdown(Panel *p){
+    find_render(p->stack,p);
+    GtkWidget *combo=g_object_get_data(G_OBJECT(p->stack),"test-render"),*button=NULL;
+    g_assert_nonnull(combo);
+    find_toggle(combo,&button);
+    g_assert_nonnull(button);
+    int before=gtk_widget_get_allocated_width(combo);
+    gtk_widget_set_state_flags(button,GTK_STATE_FLAG_CHECKED,FALSE);
+    settle(160);
+    g_assert_cmpint(gtk_widget_get_allocated_width(combo),==,before);
+    gtk_widget_unset_state_flags(button,GTK_STATE_FLAG_CHECKED);
+}
+static void check_linux(Panel *p){
+    GtkStack *tabs=g_object_get_data(G_OBJECT(p->stack),"linux-pages");
+    const char *names[]={"system","storage","graphics","region","ssh"};
+    g_file_set_contents("run/ubuntu-state","ready\n@1024\nInstalled",-1,NULL);
+    update_ubuntu_controls(p);
+    g_assert_true(gtk_widget_get_visible(p->ubuntu_restart));
+    g_assert_false(gtk_widget_get_visible(p->ubuntu_action));
+    g_assert_true(gtk_widget_get_sensitive(p->ubuntu_refresh));
+    for(unsigned i=0;i<G_N_ELEMENTS(names);i++){
+        gtk_stack_set_visible_child_name(tabs,names[i]);settle(55);
+        g_assert_cmpstr(gtk_stack_get_visible_child_name(tabs),==,names[i]);
+        if(!i)capture("ubuntu.png");
+        if(i==4)capture("ssh.png");
+    }
+    const char *states[]={"missing","busy-download","paused","busy"};
+    const char *actions[]={"linux-install","linux-cancel","linux-install","linux-install"};
+    for(int i=0;i<4;i++){
+        g_autofree char *state=g_strconcat(states[i],"\n@0\nUbuntu",NULL);
+        g_file_set_contents("run/ubuntu-state",state,-1,NULL);
+        update_ubuntu_controls(p);
+        g_assert_cmpstr(g_object_get_data(G_OBJECT(p->ubuntu_action),"action"),==,actions[i]);
+        g_assert_true(gtk_widget_get_visible(p->ubuntu_action));
+        g_assert_false(gtk_widget_get_visible(p->ubuntu_restart));
+        g_assert_false(gtk_widget_get_sensitive(p->ubuntu_manage));
+        g_assert_cmpint(gtk_widget_get_sensitive(p->ubuntu_action),==,i!=3);
+    }
+}
 int main(int argc,char **argv){
     gtk_init(&argc,&argv);
     snapshot(0,0,100,1);
@@ -42,7 +158,7 @@ int main(int argc,char **argv){
     Panel *p=construct(dock);
     gtk_widget_show(dock);settle(180);wait_wall(p);
     g_assert_true(p->wall_auto);
-    g_assert_nonnull(p->clock_window);
+    g_assert_null(p->board);
     g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(p->percent)),==,"86%");
     Pixmap day=p->wallpaper;
     Window root;
@@ -52,7 +168,25 @@ int main(int argc,char **argv){
     g_assert_cmpuint(width,==,wnck_screen_get_width(p->screen));
     g_assert_cmpuint(height,==,wnck_screen_get_height(p->screen));
     capture("desktop.png");
+    g_file_set_contents("run/apps.tsv","0\tMail\t\tandroid\tmail/Main\n1\tCalendar\t\tandroid\tcalendar/Main\n2\tMac\t\tmac\n",-1,NULL);
+    main_menu(p->main_button,p);settle(180);
+    check_popup(dock,p->launcher,14);capture("launcher.png");
+    Launcher *l=g_object_get_data(G_OBJECT(p->launcher),"launcher");
+    GtkToggleButton *toggle=g_object_get_data(G_OBJECT(p->launcher),"view-switch");
+    gtk_entry_set_text(GTK_ENTRY(l->search),"Mail");filter_apps(NULL,l);
+    gtk_toggle_button_set_active(toggle,TRUE);settle(70);
+    g_assert_cmpstr(l->query,==,"mail");
+    g_assert_cmpint(gtk_flow_box_get_max_children_per_line(GTK_FLOW_BOX(l->grid)),==,1);
+    gtk_widget_hide(p->launcher);settle(80);
+    main_menu(p->main_button,p);settle(140);
+    l=g_object_get_data(G_OBJECT(p->launcher),"launcher");
+    g_assert_true(l->list);capture("list.png");
+    gtk_widget_hide(p->launcher);settle(80);
+    show_volume(GTK_BUTTON(p->volume),p);settle(140);
+    check_popup(dock,p->volume_popup,14);
+    gtk_widget_hide(p->volume_popup);settle(70);
     show_controls(p->controls,p);settle(160);
+    check_popup(dock,p->quick,14);
     g_assert_nonnull(p->quick);
     capture("quick.png");
     gtk_switch_set_active(flag_switch(p,DESK_BATTERY),FALSE);
@@ -62,48 +196,25 @@ int main(int argc,char **argv){
     show_notifications(p->bell,p);settle(130);
     g_assert_nonnull(p->notification_popup);
     g_assert_true(gtk_switch_get_active(flag_switch(p,DESK_DND)));
+    check_popup(dock,p->notification_popup,14);
     capture("notices.png");
     gtk_widget_hide(p->notification_popup);
     settings_open(NULL,p);settle(200);
     capture("display.png");
+    check_dropdown(p);
     const char *names[]={"display","appearance","wallpaper","linux","windows","input","audio","notifications","power","about"};
     for(unsigned i=0;i<G_N_ELEMENTS(names);i++) {
         gtk_stack_set_visible_child_name(GTK_STACK(p->stack),names[i]);
         settle(70);
         g_assert_cmpstr(gtk_stack_get_visible_child_name(GTK_STACK(p->stack)),==,names[i]);
+        if(i==3)check_linux(p);
         if(i==2)capture("wall.png");
         if(i==6)capture("audio.png");
     }
     GtkComboBox *outputs=g_object_get_data(G_OBJECT(p->stack),"outputs");
     g_assert_cmpint(gtk_combo_box_get_active(outputs),==,1);
     g_assert_cmpint(gtk_tree_model_iter_n_children(gtk_combo_box_get_model(outputs),NULL),==,3);
-    gtk_switch_set_active(flag_switch(p,DESK_COMPACT),TRUE);
-    int h=p->clock_height;
-    gtk_switch_set_active(flag_switch(p,DESK_COMPACT),FALSE);
-    g_assert_cmpint(h,<,p->clock_height);
-    GdkEventButton press={.button=1,.x=8,.y=8};
-    GdkEventMotion move={.state=GDK_BUTTON1_MASK,.x=70,.y=41,.x_root=-70,.y_root=3000};
-    clock_press(p->clock_window,&press,p);
-    clock_motion(p->clock_window,&move,p);
-    clock_release(p->clock_window,&press,p);
-    g_assert_cmpfloat(p->clock_x,==,0);
-    g_assert_cmpfloat(p->clock_y,==,1);
-    gtk_switch_set_active(flag_switch(p,DESK_LOCK),TRUE);
-    clock_press(p->clock_window,&press,p);
-    g_assert_false(clock_motion(p->clock_window,&move,p));
-    clock_home(NULL,p);
-    Panel saved={0};load_desktop_options(&saved);
-    g_assert_cmpuint(saved.flags,==,p->flags);
-    gtk_switch_set_active(flag_switch(p,DESK_CLOCK),FALSE);
-    g_assert_null(p->clock_window);
-    gtk_switch_set_active(flag_switch(p,DESK_CLOCK),TRUE);
-    g_assert_cmpint(p->media_state,==,31);
-    gtk_switch_set_active(flag_switch(p,DESK_MUSIC),TRUE);
-    g_assert_cmpint(p->clock_height,>,p->clock_face);
-    gtk_switch_set_active(flag_switch(p,DESK_CLOCK),FALSE);
-    g_assert_nonnull(p->clock_window);
-    g_assert_cmpint(p->clock_face,==,0);
-    gtk_switch_set_active(flag_switch(p,DESK_CLOCK),TRUE);
+    check_widgets(p);
     gtk_switch_set_active(flag_switch(p,DESK_NOTICES),FALSE);
     g_assert_false(p->flags&DESK_NOTICES);
     gtk_switch_set_active(flag_switch(p,DESK_NOTICES),TRUE);
@@ -131,6 +242,7 @@ int main(int argc,char **argv){
     // A pre-1.2 upgrade keeps the low-memory 1x1 background, even at 300%.
     snapshot(0,0,300,1);refresh(p);settle(150);
     show_controls(p->controls,p);settle(120);
+    check_popup(dock,p->quick,24);
     g_assert_cmpint(gtk_widget_get_allocated_height(p->quick),<=,wnck_screen_get_height(p->screen));
     gtk_widget_hide(p->quick);
     g_assert_null(p->quick);

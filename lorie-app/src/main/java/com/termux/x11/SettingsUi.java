@@ -101,7 +101,7 @@ final class SettingsUi {
         d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
         d.getWindow().setStatusBarColor(Style.BACKGROUND);
         d.getWindow().setNavigationBarColor(Style.BACKGROUND);
-        d.getWindow().setWindowAnimations(android.R.style.Animation_Activity);
+        d.getWindow().setWindowAnimations(0);
         // Edge to edge, the camera's cutout too: in landscape the page left the cutout's strip to what was behind it
         // (owner, 24 November). Its own background goes everywhere; the content keeps clear of the bars, the cutout
         // and the keyboard (ADJUST_RESIZE does nothing once the window draws under the bars)
@@ -152,7 +152,7 @@ final class SettingsUi {
         cp.topMargin = dp(8);
         box.addView(content, cp);
         ScrollView scroll = new ScrollView(c);
-        scroll.setBackground(Style.rounded(c, Style.SURFACE, 16));
+        scroll.setBackground(Style.rounded(c, Style.SURFACE, ClassicTheme.SHEET_RADIUS_DP));
         scroll.addView(box);
         if (desktopLogin) {
             MacLogin.PointerFrame frame = new MacLogin.PointerFrame(c);
@@ -161,6 +161,7 @@ final class SettingsUi {
             d.setContentView(frame);
             d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         } else d.setContentView(scroll);
+        d.getWindow().setWindowAnimations(0);
         d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
         d.show();
@@ -196,6 +197,7 @@ final class SettingsUi {
         scroll.addView(box);
         d.setContentView(scroll);
         d.setCanceledOnTouchOutside(true);
+        d.getWindow().setWindowAnimations(0);
         d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
         d.getWindow().setGravity(Gravity.BOTTOM);
@@ -495,7 +497,7 @@ final class SettingsUi {
     LinearLayout card(LinearLayout parent) {
         LinearLayout card = new LinearLayout(c);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(Style.rounded(c, Style.SURFACE, 16));
+        card.setBackground(Style.rounded(c, Style.SURFACE, ClassicTheme.RADIUS_DP));
         card.setPadding(dp(4), dp(4), dp(4), dp(4));
         // The mockups' cards have a 1 dp line between rows, never above the first (xd.css .row)
         GradientDrawable line = new GradientDrawable();
@@ -610,7 +612,7 @@ final class SettingsUi {
         row.addView(labels(label, description), new LinearLayout.LayoutParams(0, -2, 1));
         LinearLayout pill = new LinearLayout(c);
         pill.setGravity(Gravity.CENTER_VERTICAL);
-        pill.setBackground(Style.rounded(c, Style.SURFACE_RAISED, 14));
+        pill.setBackground(Style.rounded(c, Style.SURFACE_RAISED, ClassicTheme.BUTTON_RADIUS_DP));
         pill.setPadding(dp(10), dp(5), dp(8), dp(5));
         final TextView text = Style.label(c, value, valueColor, Style.TEXT_SMALL + 1);
         text.setSingleLine(true);

@@ -19,11 +19,10 @@ static void edit_mac(GtkButton *button,Panel *p) {
     gtk_container_add(GTK_CONTAINER(gtk_dialog_get_content_area(GTK_DIALOG(d))),GTK_WIDGET(grid));
     GtkWidget *name=mac_field(grid,0,T("设备名称"),v[1]),*host=mac_field(grid,1,T("Mac 地址"),v[2]),*account=mac_field(grid,2,T("账户"),v[3]);
     // No size here: a Mac always follows the screen's UI size and render % (ScreenShareSizing.window).
-    GtkWidget *fixed=gtk_check_button_new_with_label(T("固定 1080p")),*measure=gtk_check_button_new_with_label(T("记录性能数据"));
+    GtkWidget *fixed=gtk_check_button_new_with_label(T("固定 1080p"));
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(fixed),atoi(v[5]));
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(measure),atoi(v[6]));
     gtk_widget_set_tooltip_text(fixed,T("下次连接使用 1920×1080 原生桌面，窗口保持 16∶9。"));
-    gtk_grid_attach(grid,fixed,1,3,1,1);gtk_grid_attach(grid,measure,1,4,1,1);
+    gtk_grid_attach(grid,fixed,1,3,1,1);
     gtk_widget_show_all(d);
     for(;;){
         int response=run_dialog(GTK_DIALOG(d));
@@ -40,7 +39,7 @@ static void edit_mac(GtkButton *button,Panel *p) {
             if(!*address || !*user){gtk_widget_grab_focus(!*address?host:account);continue;}
             // The fifth field, once the Mac's size, stays in the record as 0 and is not read.
             gchar *record=g_strdup_printf("%s\t%s\t%s\t%s\t0\t%d\t%d",v[0],gtk_entry_get_text(GTK_ENTRY(name)),address,user,
-                gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(fixed)),gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(measure)));
+                gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(fixed)),0);
             gchar *encoded=g_base64_encode((guchar*)record,strlen(record)),*op=g_strconcat("mac-save-",encoded,NULL);
             action(op);g_free(op);g_free(encoded);g_free(record);
         }

@@ -9,7 +9,7 @@ cd "$tmp"
 mkdir -p share/xdesx run config home
 cp "$root"/tools/xdesx/art/*.png share/xdesx/
 cp "$root"/design/1.2.0/assets/wallpapers/fold-*.webp share/xdesx/
-export GSETTINGS_BACKEND=memory HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" GDK_BACKEND=x11 NO_AT_BRIDGE=1 G_DEBUG=fatal-warnings
+export GDK_SCALE=1 GSETTINGS_BACKEND=memory HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" GDK_BACKEND=x11 NO_AT_BRIDGE=1 G_DEBUG=fatal-warnings
 wm="$root"/tools/xdesx/wm
 cc -std=c11 -O2 "$wm/main.c" "$wm/layers.c" -o manager $(pkg-config --cflags --libs x11 xcursor xcomposite xdamage xfixes xrender xext)
 cc -O2 -Wno-deprecated-declarations -DXDESX_HOST_WEBP -I"$wm" "$root"/tools/xdesx/test-desktop.c \

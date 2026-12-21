@@ -35,7 +35,7 @@ def read_spec():
         if isinstance(source, str):
             spec["metrics"][name] = design["metrics"][source]
     spec["desktop"] = design["metrics"]
-    for key in ("top", "task-icon", "launcher-icon", "body-size", "radius"):
+    for key in ("top", "edge", "task-icon", "launcher-icon", "body-size", "radius"):
         value = spec["desktop"][key]
         if type(value) is not int or value <= 0:
             raise ValueError(f"{key}: invalid desktop metric {value}")
@@ -88,7 +88,7 @@ def android(spec):
 
 def panel(spec):
     out = BANNER + "#pragma once\n"
-    for key in ("top", "task-icon", "launcher-icon", "body-size"):
+    for key in ("top", "edge", "task-icon", "launcher-icon", "body-size"):
         out += f'#define PANEL_{key.upper().replace("-", "_")} {spec["desktop"][key]}\n'
     out += "static const char *const panel_roles[] = {\n    "
     out += ", ".join(f'"{name}"' for name in WIRE) + "\n};\n"

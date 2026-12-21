@@ -138,7 +138,7 @@ final class ActivationPage {
         TextView num = Style.label(c, number, Style.ACCENT_2, 12);
         num.setTypeface(Typeface.DEFAULT_BOLD);
         num.setGravity(Gravity.CENTER);
-        num.setBackground(Style.rounded(c, Style.SURFACE_RAISED, 12));
+        num.setBackground(Style.rounded(c, Style.SURFACE_RAISED, ClassicTheme.RADIUS_DP));
         LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(dp(24), dp(24));
         np.rightMargin = dp(12);
         np.topMargin = dp(1);
@@ -173,7 +173,7 @@ final class ActivationPage {
         f.setGravity(Gravity.CENTER);
         f.setHint(hint);
         f.setPadding(dp(10), 0, dp(10), 0);
-        GradientDrawable bg = Style.rounded(c, Style.BACKGROUND, 12);
+        GradientDrawable bg = Style.rounded(c, Style.BACKGROUND, ClassicTheme.BUTTON_RADIUS_DP);
         if (accent) bg.setStroke(dp(1.5f), Style.ACCENT);
         f.setBackground(bg);
         return f;

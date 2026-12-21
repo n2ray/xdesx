@@ -463,16 +463,9 @@ static gboolean bell_draw(GtkWidget *art,cairo_t *cr,Panel *p){
     return FALSE;
 }
 static void size_notification_popup(Panel *p,GtkWidget *button,GtkWidget *w) {
-    GtkWidget *bar=gtk_widget_get_toplevel(button);
-    GdkWindow *bar_window=gtk_widget_get_window(bar);
-    GdkMonitor *monitor=gdk_display_get_monitor_at_window(gtk_widget_get_display(bar),bar_window);
-    GdkRectangle screen;
-    gdk_monitor_get_geometry(monitor,&screen);
-    int bar_y=0;
-    gdk_window_get_origin(bar_window,NULL,&bar_y);
-    int top=bar_y+gtk_widget_get_allocated_height(bar);
-    gtk_widget_set_size_request(w,MIN(screen.width,400*p->scale/100),
-                                MIN(620*p->scale/100,MAX(1,screen.y+screen.height-top)));
+    GdkRectangle area=popup_bounds(p,button);
+    gtk_widget_set_size_request(w,MIN(area.width,400*p->scale/100),
+                                MIN(area.height,620*p->scale/100));
 }
 static void show_notifications(GtkWidget *button,Panel *p){
     if(p->notification_popup){gtk_widget_hide(p->notification_popup);return;}
@@ -536,6 +529,6 @@ static void show_notifications(GtkWidget *button,Panel *p){
     for(guint i=0;i<G_N_ELEMENTS(conditional);i++)gtk_widget_set_no_show_all(conditional[i],TRUE);
     gtk_widget_hide(v->confirm);
     notification_refresh(p);
-    panel_popup(GTK_WINDOW(w),button);
+    panel_popup(p,GTK_WINDOW(w),button);
     g_signal_connect_after(w,"hide",G_CALLBACK(gtk_widget_destroy),NULL);
 }

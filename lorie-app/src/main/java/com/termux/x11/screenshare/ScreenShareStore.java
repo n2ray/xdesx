@@ -56,7 +56,7 @@ public final class ScreenShareStore {
             for (int i = 0; i < a.length(); i++) {
                 JSONObject o = a.getJSONObject(i);
                 out.add(new Host(o.getString("id"), o.optString("name"), o.getString("host"), o.optString("account"),
-                    o.optBoolean("fixed1080", false), o.optBoolean("measure", false)));
+                    o.optBoolean("fixed1080", false), (c.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0 && o.optBoolean("measure", false)));
             }
         } catch (JSONException ignored) { }
         return out;

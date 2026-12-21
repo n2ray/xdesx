@@ -29,17 +29,28 @@ static void dock_layout(Panel *p) {
     XChangeProperty(d,xid,XInternAtom(d,"_NET_WM_STRUT",False),XA_CARDINAL,32,PropModeReplace,(unsigned char*)strut,4);
 }
 
-static void popup_position(GtkWindow *window,GtkWidget *anchor) {
+// Use the same inset for measuring and placing all dock popups. The X11
+// work area may already exclude the dock, so start with the whole output.
+static GdkRectangle popup_bounds(Panel *p,GtkWidget *anchor) {
+    GdkRectangle area=dock_geometry();
+    int scale=MAX(100,p->scale);
+    int bar=gtk_widget_get_allocated_height(gtk_widget_get_toplevel(anchor));
+    int edge=((area.width*100<=560*scale ? 8 : PANEL_EDGE)*scale+50)/100;
+    edge=MIN(edge,MAX(0,MIN(area.width,area.height-bar)/4));
+    return (GdkRectangle){area.x+edge,area.y+bar+edge,
+                          MAX(1,area.width-2*edge),MAX(1,area.height-bar-2*edge)};
+}
+
+static void popup_position(Panel *p,GtkWindow *window,GtkWidget *anchor) {
     GtkWidget *host=gtk_widget_get_toplevel(anchor);
     if(!gtk_widget_get_realized(host)) return;
-    int x,y,dx=0,dy=0;
-    gdk_window_get_origin(gtk_widget_get_window(host),&x,&y);
-    gtk_widget_translate_coordinates(anchor,host,0,0,&dx,&dy);
-    GdkRectangle area=dock_geometry();
+    int x,dx=0;
+    gdk_window_get_origin(gtk_widget_get_window(host),&x,NULL);
+    gtk_widget_translate_coordinates(anchor,host,0,0,&dx,NULL);
+    GdkRectangle area=popup_bounds(p,anchor);
     GtkRequisition size;
     gtk_widget_get_preferred_size(GTK_WIDGET(window),NULL,&size);
-    gtk_window_move(window,CLAMP(x+dx,area.x,MAX(area.x,area.x+area.width-size.width)),
-                    CLAMP(y+dy+gtk_widget_get_allocated_height(anchor),area.y,MAX(area.y,area.y+area.height-size.height)));
+    gtk_window_move(window,CLAMP(x+dx,area.x,MAX(area.x,area.x+area.width-size.width)),area.y);
 }
 
 static gboolean dismiss_key(GtkWidget *w,GdkEventKey *key,gpointer data) {
@@ -59,19 +70,16 @@ static void popup_shape(GtkWidget *w,GtkAllocation *a,gpointer data) {
     gtk_style_context_get(gtk_widget_get_style_context(w),gtk_widget_get_state_flags(w),
                           "font-size",&font_px,NULL);
     int radius=MIN(MIN(a->width,a->height)/2,(int)round(font_px/2));
-    const char *name=gtk_widget_get_name(w);
-    int bottom_radius=!strcmp(name,"xdesx-notifications") ? 0 : radius;
-    int top_radius=!strcmp(name,"xdesx-launcher") ? 0 : bottom_radius;
     cairo_region_t *region=cairo_region_create();
-    for(int y=0;y<bottom_radius;y++) {
+    for(int y=0;y<radius;y++) {
         double dy=radius-y-.5;
         int inset=(int)floor(radius-sqrt(radius*radius-dy*dy)+.5);
         cairo_rectangle_int_t band={inset,y,a->width-2*inset,1};
-        if(y<top_radius) cairo_region_union_rectangle(region,&band);
+        cairo_region_union_rectangle(region,&band);
         band.y=a->height-y-1;
         cairo_region_union_rectangle(region,&band);
     }
-    cairo_rectangle_int_t center={0,top_radius,a->width,a->height-top_radius-bottom_radius};
+    cairo_rectangle_int_t center={0,radius,a->width,a->height-2*radius};
     cairo_region_union_rectangle(region,&center);
     GdkScreen *screen=gtk_widget_get_screen(w);
     gboolean alpha=gdk_screen_is_composited(screen) &&
@@ -91,7 +99,7 @@ static void refresh_popup_shape(GtkWidget *w,gpointer data) {
     gtk_widget_queue_draw(w);
 }
 
-static void panel_popup(GtkWindow *window,GtkWidget *anchor) {
+static void panel_popup(Panel *p,GtkWindow *window,GtkWidget *anchor) {
     GtkWidget *popup=GTK_WIDGET(window);
     GdkVisual *rgba=gdk_screen_get_rgba_visual(gtk_widget_get_screen(popup));
     if(rgba) gtk_widget_set_visual(popup,rgba);
@@ -106,8 +114,8 @@ static void panel_popup(GtkWindow *window,GtkWidget *anchor) {
     g_signal_connect(window,"size-allocate",G_CALLBACK(popup_shape),NULL);
     g_signal_connect_after(window,"map",G_CALLBACK(refresh_popup_shape),NULL);
     g_signal_connect(window,"composited-changed",G_CALLBACK(refresh_popup_shape),NULL);
-    popup_position(window,anchor);
+    popup_position(p,window,anchor);
     gtk_widget_show(GTK_WIDGET(window));
-    popup_position(window,anchor);
+    popup_position(p,window,anchor);
     gtk_window_present(window);
 }

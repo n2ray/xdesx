@@ -77,6 +77,7 @@ typedef struct {
     Panel *panel;
     GtkWidget *popup, *grid, *search, *empty, *scroll, *gear;
     int tab;
+    gboolean list;
     GKeyFile *favorites;
     gchar *query;
     guint icons_idle;
@@ -92,9 +93,7 @@ static void update_launcher_gear(Launcher *l) {
 static void size_launcher(Panel *p, GtkWidget *scroll) {
     GdkWindow *anchor=gtk_widget_get_window(p->main_button);
     if(!anchor)return;
-    GdkMonitor *monitor=gdk_display_get_monitor_at_window(gtk_widget_get_display(scroll),anchor);
-    GdkRectangle area;
-    gdk_monitor_get_workarea(monitor,&area);
+    GdkRectangle area=popup_bounds(p,p->main_button);
     // Keep room for the search, category tabs and footer even at 300% UI size.
     int chrome=MAX(1,132*p->scale/100);
     gtk_widget_set_size_request(scroll,MAX(1,MIN(area.width-32,520*p->scale/100)),
@@ -346,6 +345,40 @@ static void open_tile(GtkButton *button,Launcher *l) {
     }
     gtk_widget_hide(l->popup);
 }
+static void launcher_layout_tile(GtkWidget *tile,Launcher *l) {
+    GtkWidget *box=gtk_bin_get_child(GTK_BIN(tile));
+    GList *children=gtk_container_get_children(GTK_CONTAINER(box));
+    GtkWidget *picture=children->data,*label=children->next->data;
+    gtk_orientable_set_orientation(GTK_ORIENTABLE(box),l->list?GTK_ORIENTATION_HORIZONTAL:GTK_ORIENTATION_VERTICAL);
+    gtk_box_set_child_packing(GTK_BOX(box),picture,!l->list,TRUE,0,GTK_PACK_START);
+    gtk_box_set_child_packing(GTK_BOX(box),label,l->list,TRUE,0,GTK_PACK_START);
+    gtk_label_set_xalign(GTK_LABEL(label),l->list?0:.5);
+    gtk_label_set_max_width_chars(GTK_LABEL(label),l->list?42:10);
+    gtk_box_set_spacing(GTK_BOX(box),l->list?12:4);
+    g_list_free(children);
+}
+static void launcher_view(GtkToggleButton *button,Launcher *l) {
+    l->list=gtk_toggle_button_get_active(button);
+    gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(l->grid),l->list?1:5);
+    GList *rows=gtk_container_get_children(GTK_CONTAINER(l->grid));
+    for(GList *i=rows;i;i=i->next)launcher_layout_tile(gtk_bin_get_child(GTK_BIN(i->data)),l);
+    g_list_free(rows);
+    g_file_set_contents("config/launcher-view",l->list?"list":"grid",-1,NULL);
+    queue_launcher_icons(l->grid,l);
+}
+static gboolean launcher_view_icon(GtkWidget *w,cairo_t *cr,Launcher *l) {
+    GdkRGBA color;
+    gtk_style_context_get_color(gtk_widget_get_style_context(w),gtk_widget_get_state_flags(w),&color);
+    gdk_cairo_set_source_rgba(cr,&color);
+    cairo_scale(cr,gtk_widget_get_allocated_width(w)/18.,gtk_widget_get_allocated_height(w)/18.);
+    for(int y=2;y<=14;y+=6){
+        cairo_rectangle(cr,1,y,3,3);
+        if(!l->list)cairo_rectangle(cr,6,y,11,2);
+        else{cairo_rectangle(cr,7,y,3,3);cairo_rectangle(cr,13,y,3,3);}
+    }
+    cairo_fill(cr);
+    return TRUE;
+}
 static void app_tile(Launcher *l,const char *name,const char *id,const char *icon,int category,const char *identity,int position) {
     int side=40*l->panel->scale/100;
     GtkWidget *tile=gtk_button_new(), *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,4);
@@ -381,6 +414,7 @@ static void app_tile(Launcher *l,const char *name,const char *id,const char *ico
     g_object_set_data_full(G_OBJECT(tile),"favorite-key",g_compute_checksum_for_string(G_CHECKSUM_SHA256,identity,-1),g_free);
     g_signal_connect(tile,"button-press-event",G_CALLBACK(favorite_menu),l);
     g_signal_connect(tile,"clicked",G_CALLBACK(open_tile),l);
+    if(l->list)launcher_layout_tile(tile,l);
     gtk_flow_box_insert(GTK_FLOW_BOX(l->grid),tile,position);
 }
 static void first_result(GtkEntry *entry,Launcher *l) {
@@ -470,7 +504,21 @@ static void main_menu(GtkWidget *button,Panel *p) {
     gtk_container_set_border_width(GTK_CONTAINER(box),12);
     l->search=gtk_search_entry_new();
     gtk_entry_set_placeholder_text(GTK_ENTRY(l->search),T("搜索应用"));
-    gtk_box_pack_start(GTK_BOX(box),l->search,FALSE,FALSE,0);
+    GtkWidget *search_row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);
+    gtk_box_pack_start(GTK_BOX(box),search_row,FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(search_row),l->search,TRUE,TRUE,0);
+    g_autofree char *mode=NULL;
+    l->list=g_file_get_contents("config/launcher-view",&mode,NULL,NULL) && !strcmp(mode,"list");
+    GtkWidget *toggle=gtk_toggle_button_new(),*symbol=gtk_drawing_area_new();
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(toggle),l->list);
+    gtk_widget_set_tooltip_text(toggle,T("列表视图"));
+    atk_object_set_name(gtk_widget_get_accessible(toggle),T("列表视图"));
+    gtk_widget_set_size_request(symbol,18*p->scale/100,18*p->scale/100);
+    gtk_widget_set_valign(symbol,GTK_ALIGN_CENTER);
+    g_signal_connect(symbol,"draw",G_CALLBACK(launcher_view_icon),l);
+    gtk_container_add(GTK_CONTAINER(toggle),symbol);
+    gtk_box_pack_end(GTK_BOX(search_row),toggle,FALSE,FALSE,0);
+    g_object_set_data(G_OBJECT(l->popup),"view-switch",toggle);
     const char *categories[]={T("全部"),T("收藏"),"Android","Linux",T("其它设备")};
     const int filters[]={0,4,1,2,3};
     GtkRadioButton *group=NULL;
@@ -496,7 +544,8 @@ static void main_menu(GtkWidget *button,Panel *p) {
     l->empty=gtk_label_new(NULL);gtk_box_pack_start(GTK_BOX(content),l->empty,FALSE,FALSE,4);
     l->grid=gtk_flow_box_new();
     gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(l->grid),GTK_SELECTION_NONE);
-    gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(l->grid),5);
+    gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(l->grid),l->list?1:5);
+    g_signal_connect(toggle,"toggled",G_CALLBACK(launcher_view),l);
     gtk_flow_box_set_min_children_per_line(GTK_FLOW_BOX(l->grid),1);
     gtk_flow_box_set_column_spacing(GTK_FLOW_BOX(l->grid),6*p->scale/100);
     gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(l->grid),6*p->scale/100);
@@ -555,6 +604,6 @@ static void main_menu(GtkWidget *button,Panel *p) {
     gtk_widget_show_all(box);
     filter_apps(NULL,l);
     gtk_widget_grab_focus(l->search);
-    panel_popup(GTK_WINDOW(l->popup),button);
+    panel_popup(p,GTK_WINDOW(l->popup),button);
     g_signal_connect_after(l->popup,"hide",G_CALLBACK(gtk_widget_destroy),NULL);
 }

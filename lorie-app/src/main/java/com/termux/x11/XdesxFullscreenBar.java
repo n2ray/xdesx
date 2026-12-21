@@ -44,14 +44,14 @@ final class XdesxFullscreenBar {
         bar = new LinearLayout(dc);
         int inset = Math.round(3 * scale / 100f);
         bar.setPadding(inset, inset, inset, inset);
-        GradientDrawable surface = rounded(dark ? 0xff222326 : 0xfff2f3f6, height / 4f);
-        surface.setStroke(1, dark ? 0xff45474c : 0xffd6d8dd);
+        GradientDrawable surface = rounded(ClassicTheme.surfaceRaised(dark), ClassicTheme.RADIUS_DP * scale / 100f);
+        surface.setStroke(1, ClassicTheme.line(dark));
         bar.setBackground(surface);
-        int ink = dark ? 0xfff2f3f5 : 0xff20232a;
-        int hover = dark ? 0xff41444b : 0xffe4e7ec;
+        int ink = ClassicTheme.text(dark);
+        int hover = ClassicTheme.accentSoft(dark);
         addAction(dc, scale, R.string.xu_exit_fullscreen, R.drawable.xu_bar_window, ink, hover, exit);
         addAction(dc, scale, R.string.xu_direct_game_input, R.drawable.xu_bar_game, ink, hover, play);
-        addAction(dc, scale, R.string.xu_quit_app, R.drawable.xu_bar_quit, dark ? 0xffff827b : 0xffba322e, hover, quit);
+        addAction(dc, scale, R.string.xu_quit_app, R.drawable.xu_bar_quit, ClassicTheme.danger(dark), hover, quit);
         edge = new android.view.View(dc);
         edge.setOnHoverListener((v, event) -> {
             if (event.getActionMasked() == android.view.MotionEvent.ACTION_HOVER_EXIT) {
@@ -94,7 +94,7 @@ final class XdesxFullscreenBar {
         button.setCompoundDrawablePadding(Math.round(6 * scale / 100f));
         StateListDrawable states = new StateListDrawable();
         for (int state : new int[]{android.R.attr.state_pressed, android.R.attr.state_hovered, android.R.attr.state_focused})
-            states.addState(new int[]{state}, rounded(hover, height / 6f));
+            states.addState(new int[]{state}, rounded(hover, ClassicTheme.BUTTON_RADIUS_DP * scale / 100f));
         states.addState(new int[0], rounded(0, 0));
         button.setStateListAnimator(null);
         button.setBackgroundTintList(null);
@@ -182,8 +182,6 @@ final class XdesxFullscreenBar {
         try {
             windows.addView(bar, p);
             attached = true;
-            bar.setTranslationY(-height);
-            bar.animate().translationY(0).setDuration(160).start();
         } catch (RuntimeException e) {
             android.util.Log.w("XDesX", "fullscreen controls unavailable", e);
             failure.run();
@@ -202,7 +200,6 @@ final class XdesxFullscreenBar {
 
     private synchronized void hide() {
         if (!attached) return;
-        bar.animate().cancel();
         windows.removeViewImmediate(bar);
         attached = false;
     }

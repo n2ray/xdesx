@@ -328,6 +328,7 @@ final class XdesxPhoneControls {
         });
         Window window = dialog.getWindow();
         window.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        window.setWindowAnimations(0);
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND | WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
         WindowManager.LayoutParams attrs = window.getAttributes();
