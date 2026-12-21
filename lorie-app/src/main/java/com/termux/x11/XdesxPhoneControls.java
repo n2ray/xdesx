@@ -55,6 +55,7 @@ final class XdesxPhoneControls {
         void typingChanged();
     }
 
+    private enum RowKind { ACTION, PAGE, DESTRUCTIVE }
     private enum Page { MORE, TIMEOUT, KEYS, WIRELESS, AUDIO, SCREEN, HELP, RECOVERY, UPDATE, END }
     private static final int WRAP = -2, MATCH = -1;
     private static final int[] MINUTES = {1, 5, 10, 15, 0};
@@ -276,16 +277,16 @@ final class XdesxPhoneControls {
                 R.string.xu_update_check_failed : update.problem() == AppUpdate.Problem.DOWNLOAD ?
                 R.string.xu_update_download_failed : R.string.xu_update_install_failed));
         if (state == AppUpdate.Phase.DOWNLOADING) {
-            row(body,text(R.string.xu_update_downloading),R.drawable.xu_update,update.percent()+" %",false,() -> {}).setEnabled(false);
-            row(body,text(R.string.xu_cancel),R.drawable.xd_ic_close,null,false,update::cancel);
+            row(body,text(R.string.xu_update_downloading),R.drawable.xu_update,update.percent()+" %",RowKind.ACTION,() -> {}).setEnabled(false);
+            row(body,text(R.string.xu_cancel),R.drawable.xd_ic_close,null,RowKind.ACTION,update::cancel);
         } else if (version != null && state != AppUpdate.Phase.CHECKING) {
-            row(body,text(state == AppUpdate.Phase.READY ? R.string.xu_update_continue : R.string.xu_update_install),R.drawable.xu_update,null,false,update::update);
+            row(body,text(state == AppUpdate.Phase.READY ? R.string.xu_update_continue : R.string.xu_update_install),R.drawable.xu_update,null,RowKind.ACTION,update::update);
         } else {
             boolean checking = state == AppUpdate.Phase.CHECKING;
-            row(body,text(checking ? R.string.xu_update_checking : R.string.xu_update_check),R.drawable.xu_update,null,false,
+            row(body,text(checking ? R.string.xu_update_checking : R.string.xu_update_check),R.drawable.xu_update,null,RowKind.ACTION,
                     () -> update.check(true)).setEnabled(!checking);
         }
-        row(body,text(R.string.xu_update_notes),R.drawable.xu_toolbar_help,null,false,() -> run(() -> {
+        row(body,text(R.string.xu_update_notes),R.drawable.xu_toolbar_help,null,RowKind.ACTION,() -> run(() -> {
             try {
                 host.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(update.page())));
             } catch (android.content.ActivityNotFoundException e) {
@@ -415,11 +416,11 @@ final class XdesxPhoneControls {
         } else if (page == Page.AUDIO) {
             AudioRoute route = AudioRoute.get(host);
             row(body,text(R.string.xd_audio_short_system),!route.failed() && route.selectedKey().isEmpty() ? R.drawable.xu_pad_check : 0,
-                    null,false,() -> route.select(AudioRoute.KEY_SYSTEM));
+                    null,RowKind.ACTION,() -> route.select(AudioRoute.KEY_SYSTEM));
             AudioRoute.Output selected = route.failed() ? null : route.selectedOutput();
             for (AudioRoute.Output output : route.outputs())
                 row(body,output.deviceName,selected != null && output.key.equals(selected.key) ? R.drawable.xu_pad_check : 0,
-                        null,false,() -> route.select(output.key));
+                        null,RowKind.ACTION,() -> route.select(output.key));
             if (route.failed()) body.addView(label(text(R.string.xd_audio_not_honoured),14,muted(),false));
             else if (route.isMissing()) body.addView(label(text(R.string.xd_output_missing),14,muted(),false));
         } else if (page == Page.WIRELESS) {
@@ -430,7 +431,7 @@ final class XdesxPhoneControls {
                     switchRow(body,R.string.xu_web_control,R.drawable.xd_ic_keyboard,cast.control(),cast::setControl);
                     note(body,text(R.string.xu_web_control_note));
                 }
-                row(body,text(R.string.xu_wireless_disconnect),R.drawable.xd_ic_close,null,true,cast::disconnect);
+                row(body,text(R.string.xu_wireless_disconnect),R.drawable.xd_ic_close,null,RowKind.DESTRUCTIVE,cast::disconnect);
             }
             section(body,R.string.xu_web_display);
             switchRow(body,R.string.xu_web_allow,R.drawable.xd_ic_display,cast.web(),on -> { cast.setWeb(on); renderSheet(); });
@@ -439,20 +440,20 @@ final class XdesxPhoneControls {
             section(body,R.string.xd_wireless_nearby);
             if (cast.found().isEmpty()) note(body,text(cast.searched() ? R.string.xd_wireless_none : R.string.xd_wireless_searching));
             for (WirelessFinder.Receiver r : cast.found())
-                row(body,r.name,R.drawable.xd_ic_display,r.host,false,() -> run(() -> cast.connect(r.host,r.port,r.name)));
-            row(body,text(R.string.xd_wireless_address),0,text(R.string.xd_wireless_address_note),false,() -> run(cast::address));
+                row(body,r.name,R.drawable.xd_ic_display,r.host,RowKind.ACTION,() -> run(() -> cast.connect(r.host,r.port,r.name)));
+            row(body,text(R.string.xd_wireless_address),0,text(R.string.xd_wireless_address_note),RowKind.ACTION,() -> run(cast::address));
         } else if (page == Page.SCREEN) {
-            row(body,text(R.string.xu_pad_dim),R.drawable.xd_ic_moon,interval(minutes),false,() -> show(Page.TIMEOUT));
+            row(body,text(R.string.xu_pad_dim),R.drawable.xd_ic_moon,interval(minutes),RowKind.PAGE,() -> show(Page.TIMEOUT));
             switchRow(body,R.string.xu_leave_fullscreen_on_screen_change,R.drawable.xd_ic_fullscreen,
                     actions.leaveFullscreenOnChange(),actions::setLeaveFullscreenOnChange);
             section(body,R.string.xu_screen_trouble);
             if (actions.hasWindowLayers()) row(body,text(R.string.xu_desktop_recovery),
-                    R.drawable.xd_ic_display,null,false,() -> show(Page.RECOVERY));
+                    R.drawable.xd_ic_display,null,RowKind.PAGE,() -> show(Page.RECOVERY));
             row(body,text(R.string.xu_restore_native_display),R.drawable.xd_ic_display,text(R.string.xu_restore_native_value),
-                    false,() -> run(actions::recover));
+                    RowKind.ACTION,() -> run(actions::recover));
         } else if (page == Page.TIMEOUT) {
             for (int n : MINUTES) {
-                row(body, interval(n), n == minutes ? R.drawable.xu_pad_check : 0, null, false, () -> {
+                row(body, interval(n), n == minutes ? R.drawable.xu_pad_check : 0, null, RowKind.ACTION, () -> {
                     actions.idleMinutes(n);
                     minutes = n;
                     show(Page.SCREEN);
@@ -460,13 +461,13 @@ final class XdesxPhoneControls {
             }
         } else if (page == Page.RECOVERY) {
             body.addView(label(text(R.string.xu_desktop_recovery_detail),15,muted(),false));
-            row(body,text(R.string.xu_desktop_restore),R.drawable.xd_ic_display,null,false,() -> {
+            row(body,text(R.string.xu_desktop_restore),R.drawable.xd_ic_display,null,RowKind.ACTION,() -> {
                 boolean restored = actions.restoreDisplay();
                 android.widget.Toast.makeText(host,text(restored ? R.string.xu_desktop_recovery_done :
                         R.string.xu_desktop_recovery_failed),android.widget.Toast.LENGTH_LONG).show();
                 if (restored) sheet.dismiss();
             });
-            row(body,text(R.string.xu_cancel),0,null,false,() -> show(Page.SCREEN));
+            row(body,text(R.string.xu_cancel),0,null,RowKind.ACTION,() -> show(Page.SCREEN));
         } else if (page == Page.UPDATE) {
             updatePage(body);
         } else if (page == Page.END) {
@@ -474,35 +475,43 @@ final class XdesxPhoneControls {
                     15, muted(), false);
             detail.setPadding(0,dp(4),0,dp(10));
             body.addView(detail);
-            row(body,text(R.string.xu_end_session),R.drawable.xu_pad_power,null,true,() -> {
+            row(body,text(R.string.xu_end_session),R.drawable.xu_pad_power,null,RowKind.DESTRUCTIVE,() -> {
                 Runnable confirmed = end;
                 sheet.dismiss();
                 if (confirmed != null) confirmed.run();
             });
-            row(body,text(R.string.xu_cancel),0,null,false,() -> sheet.dismiss());
+            row(body,text(R.string.xu_cancel),0,null,RowKind.ACTION,() -> sheet.dismiss());
         } else {
             LinearLayout devices = moreGroup(body, R.string.xu_devices_input);
-            if (actions.usingPhoneDesktop() || actions.canStartPhoneDesktop()) row(devices,text(actions.usingPhoneDesktop() ? R.string.xu_leave_phone_desktop : R.string.xu_phone_desktop),R.drawable.xd_ic_display,null,false,() -> run(actions::startPhoneDesktop));
+            boolean usingPhone = actions.usingPhoneDesktop();
+            if (usingPhone || actions.canStartPhoneDesktop()) {
+                row(devices,text(usingPhone ? R.string.xu_leave_phone_desktop : R.string.xu_phone_desktop),
+                        R.drawable.xd_ic_display,null,RowKind.ACTION,() -> run(actions::startPhoneDesktop));
+            }
             boolean cable = actions.onCable();
             View wireless = row(devices,text(R.string.xu_wireless_display),R.drawable.xd_ic_display,
-                    cable ? text(R.string.xu_wireless_cable) : wirelessStatus(),false,() -> {
+                    cable ? text(R.string.xu_wireless_cable) : wirelessStatus(),
+                    cable ? RowKind.ACTION : RowKind.PAGE,() -> {
                 if (actions.wirelessReady()) show(Page.WIRELESS);
                 else sheet.dismiss();
             });
             wireless.setEnabled(!cable);
             if (cable) wireless.setAlpha(.5f);
-            row(devices,text(R.string.xu_screen),R.drawable.xd_ic_display,null,false,() -> show(Page.SCREEN));
-            row(devices,text(R.string.xu_customize_keys),R.drawable.xu_fn_keys,profileName(functionKeys.profiles.current()),false,() -> show(Page.KEYS));
-            row(devices,text(R.string.xu_audio_output),R.drawable.xd_ic_sound,AudioRoute.get(host).shortLabel(),false,() -> {
-                if (AudioRoute.get(host).isCar()) android.widget.Toast.makeText(host,text(R.string.xd_output_car),
+            row(devices,text(R.string.xu_screen),R.drawable.xd_ic_display,null,RowKind.PAGE,() -> show(Page.SCREEN));
+            row(devices,text(R.string.xu_customize_keys),R.drawable.xu_fn_keys,profileName(functionKeys.profiles.current()),RowKind.PAGE,() -> show(Page.KEYS));
+            AudioRoute route = AudioRoute.get(host);
+            row(devices,text(R.string.xu_audio_output),R.drawable.xd_ic_sound,route.shortLabel(),
+                    route.isCar() ? RowKind.ACTION : RowKind.PAGE,() -> {
+                if (route.isCar()) android.widget.Toast.makeText(host,text(R.string.xd_output_car),
                         android.widget.Toast.LENGTH_LONG).show();
                 else show(Page.AUDIO);
             });
             LinearLayout system = moreGroup(body, R.string.xu_system_help);
-            row(system,text(R.string.xu_connection_permissions),R.drawable.xd_ic_shield,null,false,() -> run(actions::permissions));
-            row(system,text(R.string.xu_update_check),R.drawable.xu_update,updateStatus(),false,() -> show(Page.UPDATE));
-            row(system,text(R.string.xu_toolbar_help),R.drawable.xu_toolbar_help,null,false,() -> show(Page.HELP));
-            row(system,text(R.string.xu_end_session),R.drawable.xu_pad_power,null,true,() -> run(actions::endSession));
+            row(system,text(R.string.xu_connection_permissions),R.drawable.xd_ic_shield,null,
+                    AppSession.get(host).injectorReady() ? RowKind.ACTION : RowKind.PAGE,() -> run(actions::permissions));
+            row(system,text(R.string.xu_update_check),R.drawable.xu_update,updateStatus(),RowKind.PAGE,() -> show(Page.UPDATE));
+            row(system,text(R.string.xu_toolbar_help),R.drawable.xu_toolbar_help,null,RowKind.PAGE,() -> show(Page.HELP));
+            row(system,text(R.string.xu_end_session),R.drawable.xu_pad_power,null,RowKind.DESTRUCTIVE,() -> run(actions::endSession));
         }
         sheet.setContentView(scroller);
         if (sheet.isShowing()) sizeWindow();
@@ -728,7 +737,8 @@ final class XdesxPhoneControls {
         action.run();
     }
 
-    private View row(LinearLayout parent, String title, int image, String value, boolean destructive, Runnable click) {
+    private View row(LinearLayout parent, String title, int image, String value, RowKind kind, Runnable click) {
+        boolean destructive = kind == RowKind.DESTRUCTIVE;
         int color = destructive ? danger() : ink();
         LinearLayout row = new LinearLayout(host);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -751,7 +761,7 @@ final class XdesxPhoneControls {
             detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
             row.addView(detail);
         }
-        if (page == Page.MORE && !destructive) {
+        if (kind == RowKind.PAGE) {
             android.widget.ImageView arrow = new android.widget.ImageView(host);
             arrow.setImageDrawable(icon(R.drawable.xd_ic_chevron_down, muted(), 16));
             arrow.setRotation(parent.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? 90 : -90);

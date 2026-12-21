@@ -94,7 +94,7 @@ final class ActivationPage {
 
         if (offerShizuku) {
             // A quiet link at the page's bottom (btnq): accent-2 words, no fill
-            TextView shizuku = Style.button(c, c.getString(R.string.xd_act_use_shizuku) + " ›", 0x00000000, 14, 12);
+            TextView shizuku = Style.button(c, c.getString(R.string.xd_act_use_shizuku), 0x00000000, 14, 12);
             shizuku.setTextColor(Style.ACCENT_2);
             shizuku.setPadding(dp(6), 0, dp(6), 0);
             shizuku.setGravity(Gravity.START);

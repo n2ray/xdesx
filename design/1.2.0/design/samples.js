@@ -9,6 +9,7 @@ const pressed = (text,state,cls="",attrs="") =>
 const task = (k,n=1) => taskButton(k,n,k==="steam",false);
 const tile = (key,title,on) => wrap("tile"+(on?" active":""),button("tile",I(key)+`<span class="fill">${title}<small>${on?"已开启":"已关闭"}</small></span>`));
 function demos(){
+  const nextPage = I("chevron-right",16);
   const steam = wrap("caption",icon("steam")+'<span class="ell">Steam</span>'+ib("layout","chevron-down","窗口布局",15)+fill+windowControls("steam",false));
   const bar = `<div id="bar">${button("start",mark,"word","启动菜单")}${sep}${task("files",2)}${task("wechat")}${task("term",10)}${task("steam")}${fill}<span class="optionalStatus demoLine">${button("language","中")}${ib("wifi","wifi","无线网络",17)}${ib("volume","volume-2","音量",17)}${button("power",I("battery-full",17)+" 86%")}${sep}</span>${ib("notifications","bell","通知",17,"badge")}${button("date","14:32","time")}${ib("control","sliders-horizontal","控制中心",17)}</div>`;
   const chips = wrap("chipRow",mapHTML(["全部","收藏","Android","Linux",remoteCategory],(text,i)=>button("cat",text,"chip"+(i?"":" active")))+wrap("switcher",ib("view","layout-grid","网格视图",16,"selected")+ib("view","list","列表视图",17)));
@@ -44,7 +45,12 @@ function demos(){
     sample("开孔工具条",'<div id="phoneTools" class="tools12"></div>',"键盘 Fn 功能键 键鼠直通 旋转 横屏 更多")+
     sample("横屏功能键",wrap("wide",wrap("fn12",'<button class="fnGrip" aria-label="移动功能键条"></button>'+shortcuts)))+
 
-    sample("更多菜单",wrap("pgroup",pr("screenInfo","monitor","屏幕设置与恢复")+pr("edit","fnKeys","编辑功能键","常用")+pr("audio","volume-2","声音输出","系统默认")+pr("update","refresh-cw","检查更新","1.1.2")))+
+    sample("更多菜单",wrap("pgroup",
+      pr("phoneDesktop","monitor","在手机上使用桌面")+
+      pr("screenInfo","monitor","屏幕设置与恢复","",nextPage)+
+      pr("edit","fnKeys","编辑功能键","常用",nextPage)+
+      pr("audio","volume-2","声音输出","系统默认",nextPage)+
+      pr("update","refresh-cw","检查更新","1.1.2",nextPage)))+
     sample("手机操作",phoneMenu("next","下一步","","take primary")+phoneMenu("restore","恢复桌面","","take on")+phoneMenu("end","结束桌面","","take danger"))+
     sample("全部功能键",wrap("keyline allKeys",mapHTML(keyChoices,t=>fnButton(t))))+
     sample("输入法",keyboard12({shift:false})))+

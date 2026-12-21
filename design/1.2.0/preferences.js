@@ -631,7 +631,7 @@ function windowPage() {
     group(
       "窗口布局",
       toggle("restore", "panels-top-left", "记住窗口布局") +
-        row("recover", "panels-top-left", "将窗口移回屏幕内", arrow),
+        row("recover", "panels-top-left", "将窗口移回屏幕内"),
     ) +
     group(
       "窗口快捷键",

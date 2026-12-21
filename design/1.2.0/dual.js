@@ -573,16 +573,16 @@ function sheet12(k) {
             ? pr(null, "cast", "无线显示", "有线外屏使用中")
             : pr("cast", "cast", "无线显示", d.wireless
                 ? d.wireless + (d.control ? " · 可控制" : " · 仅查看")
-                : "未连接")) +
-            pr("screenInfo", "monitor", "屏幕设置与恢复", d.fault ? "显示异常" : "") +
-            pr("edit", "fnKeys", "编辑功能键", d.keys) +
-            pr("audio", soundIcon(), "声音输出", S.out),
+                : "未连接", arrow)) +
+            pr("screenInfo", "monitor", "屏幕设置与恢复", d.fault ? "显示异常" : "", arrow) +
+            pr("edit", "fnKeys", "编辑功能键", d.keys, arrow) +
+            pr("audio", soundIcon(), "声音输出", S.out, arrow),
         ) +
         group(
           "系统与帮助",
-          pr("permissions", "lock-keyhole", "连接权限") +
+          pr(d.service ? "permissions" : "activate", "lock-keyhole", "连接与授权", "", d.service ? "" : arrow) +
             pr("updates", "refresh-cw", "检查更新", "", updateTail()) +
-            pr("guide", "circle-help", "操作说明") +
+            pr("guide", "circle-help", "操作说明", "", arrow) +
             pr("end", "log-out", "结束桌面"),
         ),
     ],
@@ -609,12 +609,8 @@ function sheet12(k) {
         btn("release:install", "模拟安装") +
         btn("back", "稍后安装", "muted"),
     ],
-    permissions: () => [
-      "连接权限",
-      desc("桌面控制已获授权。若输入服务中断，可在手机重新激活。"),
-    ],
     xrender: () => [
-      "切换到 XRender？",
+      "窗口或菜单画面异常",
       desc(
         "切换到 XRender 合成桌面，保留分辨率和窗口。如果只是文字太大，请返回并恢复原生分辨率。",
       ) +
@@ -657,8 +653,9 @@ function sheet12(k) {
               ? pr(
                   "xrender",
                   "layers",
-                  "切换到 XRender",
-                  "使用兼容模式合成窗口和菜单",
+                  "窗口或菜单画面异常",
+                  "",
+                  arrow,
                 )
               : "") +
             pr("rescue", "move", "将窗口移回屏幕内"),
@@ -676,7 +673,7 @@ function sheet12(k) {
     ],
     guide: () => [
       "操作说明",
-      pr("gestures", "mouse", "触控与键鼠", "手势、键鼠直通与功能键") +
+      pr("gestures", "mouse", "触控与键鼠", "手势、键鼠直通与功能键", arrow) +
         group(
           "桌面操作",
           desc("右键点击启动菜单中的应用，可收藏或新建窗口。点击窗口标题旁的箭头，可选择贴靠和全屏。") +
@@ -690,7 +687,7 @@ function sheet12(k) {
     activate: () => [
       "激活 xdesx",
       desc("需要启动输入服务，才能在桌面控制应用。请选择一种激活方式。") +
-        pr("debug", "wifi", "无线调试", "使用 6 位配对码") +
+        pr("debug", "wifi", "无线调试", "使用 6 位配对码", arrow) +
         pr("shizuku", "lock-keyhole", "Shizuku", "已有服务时直接授权") +
         desc("HyperOS 用户请检查开发者选项中的 USB 调试（安全设置）。"),
     ],
@@ -755,8 +752,8 @@ function sheet12(k) {
                 )
               : "") +
             btn("cable", "断开连接", "muted")
-          : pr("receiver", "cast", "连接接收器", "使用 4 位配对码") +
-            pr("browser", "globe", "浏览器访问", "首次连接仅查看"),
+          : pr("receiver", "cast", "连接接收器", "使用 4 位配对码", arrow) +
+            pr("browser", "globe", "浏览器访问", "首次连接仅查看", arrow),
     ],
     receiver: () => [
       "接收器配对",
@@ -766,6 +763,7 @@ function sheet12(k) {
           "monitor",
           "接收器地址",
           d.receiverHost || "客厅接收器 · 自动发现",
+          arrow,
         ) +
         field12(
           "receiverCode",
@@ -796,7 +794,7 @@ function sheet12(k) {
       "Mac 屏幕共享",
       group(
         "已保存的设备",
-        deviceRows() + pr("manage:" + macHosts.length, "plus", "添加 Mac"),
+        deviceRows() + pr("manage:" + macHosts.length, "plus", "添加 Mac", "", arrow),
       ) + (S.mac ? btn("macOff", "断开共享", "muted") : ""),
     ],
     login: () => [
@@ -1173,7 +1171,6 @@ function phoneAction(a) {
       macFail: "mac",
       end: "more",
       screenInfo: "more",
-      permissions: "more",
       updates: "more",
       installRelease: "updates",
       releaseNotes: "updates",
@@ -1189,6 +1186,9 @@ function phoneAction(a) {
     if (!d.service && !d.page)
       d.page = page === "stopped" ? "stopped" : "activate";
     d.mask = 0;
+  } else if (id === "permissions") {
+    d.page = "";
+    say("桌面控制已授权");
   } else if (id === "audioTo") S.out = v;
   else if (id === "exitPref") d.exitOnChange = !d.exitOnChange;
   else if (id === "doRender") {

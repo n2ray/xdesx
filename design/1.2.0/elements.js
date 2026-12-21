@@ -109,7 +109,7 @@ const choose = (key, choices, selected) =>
   `<select aria-label="${key}" data-select="${key}">${choices.map(([v, t]) => `<option value="${v}" ${v == selected ? "selected" : ""}>${t}</option>`).join("")}</select>`;
 const phoneMenu = (id, label, icon, cls = "") =>
   `<button type="button" class="${cls}" data-phone="${id}" aria-label="${label}" title="${label}">${icon ? I(icon, 20) : ""}<span>${label}</span></button>`;
-const pr = (id, icon, label, desc = "", end = I("chevron-right", 16)) => {
+const pr = (id, icon, label, desc = "", end = "") => {
   const content = `${I(icon, 20)}<span class="fill">${label}${desc ? `<small>${esc(desc)}</small>` : ""}</span>`;
   return id
     ? `<button class="phoneRow" data-phone="${id}">${content}${end}</button>`

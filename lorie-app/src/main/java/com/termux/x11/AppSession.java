@@ -657,7 +657,7 @@ final class AppSession {
     /** The current or last injector came from the built-in server, not Shizuku. */
     boolean usesShell() { return viaShell; }
     /** One of the two sources can give an injector right now. */
-    boolean injectorReady() { return shizukuState() == SHIZUKU_READY || shell.isRunning(); }
+    boolean injectorReady() { return shell.isRunning() || shizukuState() == SHIZUKU_READY; }
 
     /**
      * Shizuku is installed and was this app's injector before, but its binder has not arrived in this process yet:
