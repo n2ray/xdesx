@@ -1,5 +1,6 @@
 /* In an isolated working directory under Xvfb with xdesx-wm. */
 #define XDESX_PANEL_TEST
+#include <X11/extensions/XTest.h>
 #include "../../lorie-app/src/main/assets/xdesx/panel.c"
 
 static void settle(int ms) {
@@ -145,6 +146,63 @@ static void check_linux(Panel *p){
         g_assert_cmpint(gtk_widget_get_sensitive(p->ubuntu_action),==,i!=3);
     }
 }
+static void check_desktop_menu(Panel *p) {
+    Display *d=GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
+    XTestFakeMotionEvent(d,DefaultScreen(d),360,244,0);
+    XTestFakeButtonEvent(d,Button3,True,0);
+    XTestFakeButtonEvent(d,Button3,False,0);
+    XFlush(d);settle(160);
+    GtkWidget *menu=gtk_grab_get_current();
+    g_assert_true(GTK_IS_MENU(menu));
+    GList *items=gtk_container_get_children(GTK_CONTAINER(menu));
+    g_assert_cmpuint(g_list_length(items),==,6);
+    capture("rightclick.png");
+    gtk_menu_shell_activate_item(GTK_MENU_SHELL(menu),g_list_nth_data(items,2),TRUE);
+    g_list_free(items);settle(160);
+    g_assert_nonnull(p->stack);
+    g_assert_cmpstr(gtk_stack_get_visible_child_name(GTK_STACK(p->stack)),==,"wallpaper");
+    gtk_switch_set_active(flag_switch(p,DESK_COMPACT),TRUE);
+    g_assert_true((p->flags&DESK_COMPACT)!=0);
+    gtk_switch_set_active(flag_switch(p,DESK_COMPACT),FALSE);
+    gtk_widget_destroy(p->settings);
+    puts("PASS right-click wallpaper -> desktop menu -> wallpaper settings");
+}
+#define TEST_PROVIDER "0123456789abcdef0123456789abcdef"
+static void check_picker(Panel *p) {
+    picker_open(p,0);
+    WidgetPicker *v=p->picker;
+    picker_stop(v);
+    picker_parse(v,"v1\n"
+        "0\t" TEST_PROVIDER "\tmail\tInbox\t4\t2\t4\t4\t2\t2\n"
+        "7\t" TEST_PROVIDER "\tcalendar\tAgenda\t3\t2\t2\t5\t1\t4\n"
+        "0\t" TEST_PROVIDER "\tcalendar\tMonth\t4\t3\t4\t4\t3\t3\n"
+        "0\t" TEST_PROVIDER "\tbad\tOversize\t7\t3\t4\t7\t3\t3\n");
+    settle(120);
+    g_assert_cmpuint(v->choices->len,==,3);
+    g_assert_cmpint(v->installed,==,1);
+    g_assert_nonnull(gtk_list_box_get_row_at_index(GTK_LIST_BOX(v->apps),1));
+    g_assert_null(gtk_list_box_get_row_at_index(GTK_LIST_BOX(v->apps),2));
+    g_assert_cmpstr(v->selection,==,"calendar");
+    WidgetChoice *c=g_ptr_array_index(v->choices,0);
+    g_assert_nonnull(c->width);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(c->width),6);
+    g_assert_cmpint(gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(c->width)),==,5);
+    capture("picker.png");
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(v->added),TRUE);settle(55);
+    g_assert_null(gtk_list_box_get_row_at_index(GTK_LIST_BOX(v->apps),1));
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(v->added),FALSE);
+    gtk_entry_set_text(GTK_ENTRY(v->search),"Month");settle(260);
+    GList *cards=gtk_container_get_children(GTK_CONTAINER(v->cards));
+    g_assert_cmpuint(g_list_length(cards),==,1);
+    g_list_free(cards);
+    gtk_entry_set_text(GTK_ENTRY(v->search),"InBoX");settle(260);
+    g_assert_cmpstr(v->selection,==,"mail");
+    gtk_entry_set_text(GTK_ENTRY(v->search),"missing");settle(260);
+    g_assert_null(gtk_list_box_get_row_at_index(GTK_LIST_BOX(v->apps),0));
+    gtk_widget_destroy(v->window);
+    g_assert_null(p->picker);
+    puts("PASS picker groups, filtering, size bounds, validation and cleanup");
+}
 int main(int argc,char **argv){
     gtk_init(&argc,&argv);
     snapshot(0,0,100,1);
@@ -169,6 +227,7 @@ int main(int argc,char **argv){
     g_assert_cmpuint(height,==,wnck_screen_get_height(p->screen));
     capture("desktop.png");
     g_file_set_contents("run/apps.tsv","0\tMail\t\tandroid\tmail/Main\n1\tCalendar\t\tandroid\tcalendar/Main\n2\tMac\t\tmac\n",-1,NULL);
+    check_desktop_menu(p);check_picker(p);
     main_menu(p->main_button,p);settle(180);
     check_popup(dock,p->launcher,14);capture("launcher.png");
     Launcher *l=g_object_get_data(G_OBJECT(p->launcher),"launcher");

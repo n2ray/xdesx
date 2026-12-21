@@ -87,7 +87,7 @@ static void widgets_layout(Panel *p) {
     }
 }
 static gboolean tile_press(GtkWidget *w,GdkEventButton *e,AndroidTile *t) {
-    if(e->button==3){action("widgets-manage");return TRUE;}
+    if(e->button==3){picker_open(t->panel,t->id);return TRUE;}
     if(e->button!=1)return FALSE;
     t->pressed=TRUE;t->moving=FALSE;
     t->start_x=e->x_root;t->start_y=e->y_root;t->offset_x=e->x;t->offset_y=e->y;

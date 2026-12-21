@@ -106,6 +106,58 @@ static GtkWidget *task_window_menu(WnckWindow *w) {
     if (key) XFree(key);
     return menu;
 }
+static void toggle_desktop(GtkMenuItem *,Panel *);
+static void desktop_apps(GtkMenuItem *entry,Panel *p) {
+    if(!p->launcher || !gtk_widget_get_visible(p->launcher))gtk_button_clicked(GTK_BUTTON(p->main_button));
+}
+static void desktop_section(GtkMenuItem *entry,Panel *p) {
+    settings_open(NULL,p);
+    gtk_stack_set_visible_child_name(GTK_STACK(p->stack),g_object_get_data(G_OBJECT(entry),"section"));
+}
+static gboolean desktop_glyph(GtkWidget *w,cairo_t *cr,Panel *p) {
+    status_canvas(w,cr,p);
+    int icon=GPOINTER_TO_INT(g_object_get_data(G_OBJECT(w),"glyph"));
+    if(icon==0 || icon==1){
+        for(int i=0;i<4;i++)if(icon!=1 || i!=1)cairo_rectangle(cr,2+(i%2)*9,2+(i/2)*9,6.5,6.5);
+        if(icon==1){cairo_move_to(cr,11,5);cairo_line_to(cr,18,5);cairo_move_to(cr,14.5,1.5);cairo_line_to(cr,14.5,8.5);}
+    }else if(icon==2){
+        cairo_rectangle(cr,2,3,16,14);cairo_move_to(cr,2,13);cairo_line_to(cr,7,8);
+        cairo_line_to(cr,15,17);cairo_move_to(cr,15,7);cairo_arc(cr,13.5,7,1.5,0,2*G_PI);
+    }else{
+        cairo_rectangle(cr,2,3,16,12);
+        if(icon==3){cairo_move_to(cr,2,7);cairo_line_to(cr,18,7);cairo_move_to(cr,8,7);cairo_line_to(cr,8,15);}
+        else {cairo_move_to(cr,10,15);cairo_line_to(cr,10,18);cairo_move_to(cr,6,18);cairo_line_to(cr,14,18);}
+    }
+    cairo_stroke(cr);
+    return FALSE;
+}
+static GtkWidget *desktop_item(GtkWidget *menu,Panel *p,const char *label,int glyph) {
+    GtkWidget *entry=gtk_menu_item_new(),*row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,10),*art=gtk_drawing_area_new();
+    gtk_widget_set_size_request(art,20*p->scale/100,20*p->scale/100);
+    g_object_set_data(G_OBJECT(art),"glyph",GINT_TO_POINTER(glyph));
+    g_signal_connect(art,"draw",G_CALLBACK(desktop_glyph),p);
+    gtk_box_pack_start(GTK_BOX(row),art,FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(row),gtk_label_new(label),FALSE,FALSE,0);
+    gtk_container_add(GTK_CONTAINER(entry),row);
+    atk_object_set_name(gtk_widget_get_accessible(entry),label);
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu),entry);
+    return entry;
+}
+static GtkWidget *desktop_menu(Panel *p) {
+    GtkWidget *menu=gtk_menu_new();
+    g_signal_connect(desktop_item(menu,p,T("所有应用"),0),"activate",G_CALLBACK(desktop_apps),p);
+    g_signal_connect(desktop_item(menu,p,T("添加小组件"),1),"activate",G_CALLBACK(widget_manager),p);
+    GtkWidget *bg=desktop_item(menu,p,T("桌面背景"),2);
+    g_object_set_data(G_OBJECT(bg),"section","wallpaper");
+    g_signal_connect(bg,"activate",G_CALLBACK(desktop_section),p);
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu),gtk_separator_menu_item_new());
+    g_signal_connect(desktop_item(menu,p,wnck_screen_get_showing_desktop(p->screen)?T("恢复窗口"):T("显示桌面"),3),
+        "activate",G_CALLBACK(toggle_desktop),p);
+    GtkWidget *display=desktop_item(menu,p,T("显示设置"),4);
+    g_object_set_data(G_OBJECT(display),"section","display");
+    g_signal_connect(display,"activate",G_CALLBACK(desktop_section),p);
+    return menu;
+}
 /* xdesx-wm asks for a window's menu at a point, or for the launcher. */
 static GdkFilterReturn panel_request(GdkXEvent *raw,GdkEvent *unused,gpointer launcher) {
     (void)unused;
@@ -121,8 +173,9 @@ static GdkFilterReturn panel_request(GdkXEvent *raw,GdkEvent *unused,gpointer la
         type==XA_CARDINAL && format==32 && n==4) {
         unsigned long *v=(unsigned long *)data;
         WnckWindow *w=v[0]==1?wnck_window_get(v[1]):NULL;
+        Panel *p=v[0]==3?g_object_get_data(G_OBJECT(launcher),"desktop-panel"):NULL;
         if (v[0]==2) gtk_button_clicked(GTK_BUTTON(launcher));
-        else if (w) {
+        else if (w || p) {
             GdkWindow *root=gdk_get_default_root_window();
             GdkRectangle at={(int)v[2],(int)v[3],1,1};
             /* GTK takes the device and the time to grab with from an event. */
@@ -130,7 +183,7 @@ static GdkFilterReturn panel_request(GdkXEvent *raw,GdkEvent *unused,gpointer la
             event->button.window=g_object_ref(root);
             event->button.time=e->xproperty.time;
             gdk_event_set_device(event,gdk_seat_get_pointer(gdk_display_get_default_seat(gdk_display_get_default())));
-            GtkWidget *menu=task_window_menu(w);
+            GtkWidget *menu=p?desktop_menu(p):task_window_menu(w);
             g_signal_connect_swapped(menu,"selection-done",G_CALLBACK(gtk_widget_destroy),menu);
             gtk_widget_show_all(menu);
             gtk_menu_popup_at_rect(GTK_MENU(menu),root,&at,GDK_GRAVITY_SOUTH_WEST,GDK_GRAVITY_NORTH_WEST,event);

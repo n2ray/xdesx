@@ -294,6 +294,11 @@ final class XdesxPanelState {
         }
     }
 
+    void clockFormat(int mode) {
+        if(mode<0 || mode>2)return;
+        prefs.edit().putInt("clock-format",mode).apply();
+        schedule(false);
+    }
     private void writeState() {
         if (closed) return;
         if (pending) {
@@ -317,8 +322,11 @@ final class XdesxPanelState {
         String power = battery;
         if (effectiveLanguage==1) power=power.replace("充电","Charging").replace("电量未知","Battery unavailable").replace("电量","Battery");
         if (effectiveLanguage==3) power=power.replace("电","電");
+        int clockFormat=prefs.getInt("clock-format",0);
+        java.text.DateFormat clock=clockFormat==0 ? DateFormat.getTimeFormat(context) :
+            new java.text.SimpleDateFormat(clockFormat==1?"HH:mm":"h:mm a",locale);
         String state = scale+"\n"+render+"\n"+indicators.connection+"     "+battery+"     "+date+"\t"+
-            DateFormat.getTimeFormat(context).format(now)+"\n"+mouseSpeed+" "+padSpeed+" "+limit+" "+(reverse?1:0)+" "+(remember?1:0)+" "+opened+" "+returnSequence+" "+language+" "+effectiveLanguage+" "+appearance+" "+(dark?1:0)+" "+(macTracking?1:0)+" "+rotation+" "+fps+" "+filter+"\n"+layoutKey+"\n"+indicators.tooltip+"\n"+imeName.replaceAll("[\r\n]"," ")+"\n"+Style.desktopPalette+"\n"+indicators.bars+" "+volume+" "+max+" "+(audio.isVolumeFixed()?1:0)+"\n"+power;
+            clock.format(now)+"\n"+mouseSpeed+" "+padSpeed+" "+limit+" "+(reverse?1:0)+" "+(remember?1:0)+" "+opened+" "+returnSequence+" "+language+" "+effectiveLanguage+" "+appearance+" "+(dark?1:0)+" "+(macTracking?1:0)+" "+rotation+" "+fps+" "+filter+" "+clockFormat+"\n"+layoutKey+"\n"+indicators.tooltip+"\n"+imeName.replaceAll("[\r\n]"," ")+"\n"+Style.desktopPalette+"\n"+indicators.bars+" "+volume+" "+max+" "+(audio.isVolumeFixed()?1:0)+"\n"+power;
         // Insets keep their 1.1.2 position. Optional output labels follow.
         state += "\n" + endLeft + " " + endRight;
         if (!routeLabels.isEmpty()) state += "\n" + routeGeneration + "\t" + routeLabels;

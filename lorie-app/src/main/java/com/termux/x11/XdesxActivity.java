@@ -2438,9 +2438,12 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             appDensity();
             return;
         }
+        if (action.startsWith("clock-format-")) {
+            panel.clockFormat(Integer.parseInt(action.substring("clock-format-".length())));
+            return;
+        }
         if (action.startsWith("widgets-")) {
-            if ("widgets-manage".equals(action)) widgets.manage();
-            else widgets.tap(action.split("-"));
+            widgets.command(action.split("-"));
             return;
         }
         if (action.startsWith("audio-")) {

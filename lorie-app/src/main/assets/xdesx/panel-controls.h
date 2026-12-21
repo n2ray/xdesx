@@ -1,5 +1,5 @@
 /* Per-desktop preferences. No polling and no changes to Android DND or permissions. */
-enum { DESK_DND=1, DESK_BATTERY=2, DESK_NOTICES=4, DESK_LOCK=32 };
+enum { DESK_DND=1, DESK_BATTERY=2, DESK_NOTICES=4, DESK_LOCK=32, DESK_COMPACT=64 };
 static void settings_open(GtkWidget *,Panel *);
 static void notification_refresh(Panel *);
 static void load_desktop_options(Panel *p) {
@@ -8,7 +8,7 @@ static void load_desktop_options(Panel *p) {
     unsigned flags,x,y;
     if(g_file_get_contents("desktop-options",&data,NULL,NULL) &&
        sscanf(data,"1 %u %u %u",&flags,&x,&y)==3 && x<=10000 && y<=10000) {
-        p->flags=flags&(DESK_DND|DESK_BATTERY|DESK_NOTICES|DESK_LOCK);
+        p->flags=flags&(DESK_DND|DESK_BATTERY|DESK_NOTICES|DESK_LOCK|DESK_COMPACT);
     }
 }
 static void save_desktop_options(Panel *p) {
@@ -30,6 +30,7 @@ static void desktop_switch(GtkSwitch *w,GParamSpec *prop,Panel *p) {
     if(flag==DESK_BATTERY)gtk_widget_set_visible(p->percent,on && p->battery>=0);
     if(flag==DESK_DND || flag==DESK_NOTICES)gtk_widget_queue_draw(p->bell_art);
     if(flag==DESK_NOTICES)notification_refresh(p);
+    if(flag==DESK_COMPACT)style_desktop(p);
     save_desktop_options(p);
 }
 static GtkWidget *ui_toggle(Panel *p,const char *label,guint flag) {

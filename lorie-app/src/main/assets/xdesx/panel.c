@@ -18,6 +18,7 @@
 typedef struct WidgetBoard WidgetBoard;
 typedef struct {
     WidgetBoard *board;
+    gpointer picker;
     GtkWidget *tasks, *task_scroll, *separator, *status, *logo, *network_icon, *power_icon, *settings, *stack, *sidebar;
     GtkWidget *quick,*controls,*controls_art,*percent;
     GSList *switches;
@@ -36,7 +37,7 @@ typedef struct {
     GFileMonitor *monitor;
     GtkCssProvider *css;
     GtkWidget *launcher, *main_button, *bell, *ime_button, *ime_art;
-    int language, appearance, dark;
+    int language, appearance, dark, clock_format;
     GtkWidget *bell_art,*notification_popup;
     GtkWidget *ubuntu_cache,*ubuntu_action,*ubuntu_status,*ubuntu_manage,*ubuntu_refresh,*ubuntu_restart,*storage_status,*storage_button;
     GtkWidget *font_status,*font_button;
@@ -310,11 +311,17 @@ static void launch_window(const char *id,gboolean fixed1080,gboolean fullscreen)
     g_free(title);
 }
 static void launch(GtkMenuItem *i,gpointer data){launch_window(data,FALSE,FALSE);}
+static void style_desktop(Panel *);
+static void pick_ime(GtkButton *,gpointer);
 #include "panel-controls.h"
-#include "panel-widgets.h"
+static void widgets_repaint(Panel *);
+static void picker_open(Panel *,int);
+static void widgets_layout(Panel *);
 #include "panel-wallpaper.h"
 #include "panel-cursor.h"
 #include "panel-notifications.h"
+#include "panel-widgets.h"
+#include "panel-widget-picker.h"
 #include "panel-settings.h"
 
 static void popup(GtkWidget *menu,GtkWidget *button) {
@@ -422,6 +429,7 @@ static void activate_window(GtkWidget *i,WnckWindow *w) {
 #include "panel-anchor.h"
 #include "panel-tasks.h"
 #include "panel-style.h"
+static void style_desktop(Panel *p){apply_desktop_style(p,(p->flags&DESK_COMPACT)!=0);}
 #include "panel-dpi.h"
 static void pick_ime(GtkButton *button, gpointer unused) {
     char *data=NULL;
@@ -492,7 +500,8 @@ static void refresh(Panel *p) {
         p->rotation=-1;
         p->fps=0; // an older line has no limit field: Unlimited, not the previous screen's
         p->filter=1;
-        sscanf(fields[3],"%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d",&p->mouse,&p->pad,&p->limit,&p->reverse,&p->remember,&p->opened,&seq,&p->language,&lang,&p->appearance,&dark,&p->padprofile,&p->rotation,&p->fps,&p->filter);
+        p->clock_format=0;
+        sscanf(fields[3],"%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d",&p->mouse,&p->pad,&p->limit,&p->reverse,&p->remember,&p->opened,&seq,&p->language,&lang,&p->appearance,&dark,&p->padprofile,&p->rotation,&p->fps,&p->filter,&p->clock_format);
         gboolean language_changed=lang!=ui_language;
         gboolean palette_changed=dark!=p->dark;
         const char *wire=g_strv_length(fields)>7?fields[7]:"";
@@ -576,6 +585,7 @@ static void refresh(Panel *p) {
         // side bar and spacing stayed small at 250%; only the CSS text followed). Made again, on the same page
         if(scale_changed && !language_changed && p->launcher) gtk_widget_destroy(p->launcher);
         if(language_changed || scale_changed){
+            if(p->picker)gtk_widget_destroy(((WidgetPicker*)p->picker)->window);
             if(p->quick)gtk_widget_hide(p->quick);
             gtk_widget_set_tooltip_text(p->controls,T("控制中心"));
             atk_object_set_name(gtk_widget_get_accessible(p->controls),T("控制中心"));
@@ -611,6 +621,7 @@ static void refresh(Panel *p) {
 static void state_changed(GFileMonitor *m,GFile *file,GFile *other,GFileMonitorEvent e,Panel *p) {
     char *name=g_file_get_basename(file);
     char *target=other?g_file_get_basename(other):NULL;
+    if (!g_strcmp0(target,"widgets-status") || (!g_strcmp0(name,"widgets-status") && e==G_FILE_MONITOR_EVENT_MOVED_IN)) picker_status(p);
     if (!g_strcmp0(target,"widgets-ready") || (!g_strcmp0(name,"widgets-ready") && e==G_FILE_MONITOR_EVENT_MOVED_IN)) widgets_connect(p);
     if (!g_strcmp0(name,"trim-icons") || !g_strcmp0(target,"trim-icons")) trim_launcher_icons(p);
     if (g_strcmp0(name,"panel-state")==0 || g_strcmp0(target,"panel-state")==0) refresh(p);
@@ -649,6 +660,7 @@ static void state_changed(GFileMonitor *m,GFile *file,GFile *other,GFileMonitorE
 static void destroy(GtkWidget *dock,Panel *p) {
     remove_fullscreen_bar(p);
     if(p->quick)gtk_widget_destroy(p->quick);
+    if(p->picker)gtk_widget_destroy(((WidgetPicker*)p->picker)->window);
     widgets_close(p);
     g_free(p->routes);
     if (p->volume_popup) gtk_widget_destroy(p->volume_popup);
@@ -688,6 +700,7 @@ static Panel *construct(GtkWidget *dock) {
     GtkWidget *bar=p->bar=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,4);
     gtk_widget_set_name(bar,"xdesx-bar");
     GtkWidget *main=p->main_button=gtk_button_new();
+    g_object_set_data(G_OBJECT(main),"desktop-panel",p);
     gtk_widget_set_focus_on_click(main,FALSE);
     p->logo=gtk_drawing_area_new();
     g_signal_connect(p->logo,"draw",G_CALLBACK(draw_logo),p);gtk_container_add(GTK_CONTAINER(main),p->logo);

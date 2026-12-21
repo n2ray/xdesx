@@ -298,6 +298,9 @@ static gboolean favorite_menu(GtkWidget *tile,GdkEventButton *event,Launcher *l)
     GtkWidget *b=gtk_button_new_with_label(g_key_file_has_key(l->favorites,"apps",key,NULL)?T("移除收藏"):T("添加到收藏"));
     GtkWidget *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,2);
     GtkWidget *full=gtk_button_new_with_label(T("直接在外屏全屏打开"));
+    GtkWidget *open=gtk_button_new_with_label(T("打开"));
+    g_signal_connect_swapped(open,"clicked",G_CALLBACK(gtk_button_clicked),tile);
+    gtk_box_pack_start(GTK_BOX(box),open,FALSE,FALSE,0);
     gtk_box_pack_start(GTK_BOX(box),full,FALSE,FALSE,0);
     gtk_box_pack_start(GTK_BOX(box),b,FALSE,FALSE,0);
     if(g_str_has_prefix(g_object_get_data(G_OBJECT(tile),"app-id"),"linux-")){
@@ -487,6 +490,14 @@ static void reload_linux_tiles(Panel *p) {
     filter_apps(NULL,l);
 }
 
+static gboolean launcher_find(GtkWidget *w,GdkEventKey *key,Launcher *l) {
+    if((key->state&(GDK_CONTROL_MASK|GDK_META_MASK)) && gdk_keyval_to_lower(key->keyval)==GDK_KEY_f){
+        gtk_widget_grab_focus(l->search);
+        gtk_editable_select_region(GTK_EDITABLE(l->search),0,-1);
+        return TRUE;
+    }
+    return FALSE;
+}
 static void main_menu(GtkWidget *button,Panel *p) {
     if(p->launcher){gtk_widget_hide(p->launcher);return;}
     if(p->notification_popup)gtk_widget_hide(p->notification_popup);
@@ -503,6 +514,7 @@ static void main_menu(GtkWidget *button,Panel *p) {
     GtkWidget *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,8), *row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);
     gtk_container_set_border_width(GTK_CONTAINER(box),12);
     l->search=gtk_search_entry_new();
+    g_signal_connect(l->popup,"key-press-event",G_CALLBACK(launcher_find),l);
     gtk_entry_set_placeholder_text(GTK_ENTRY(l->search),T("搜索应用"));
     GtkWidget *search_row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);
     gtk_box_pack_start(GTK_BOX(box),search_row,FALSE,FALSE,0);
@@ -548,7 +560,7 @@ static void main_menu(GtkWidget *button,Panel *p) {
     g_signal_connect(toggle,"toggled",G_CALLBACK(launcher_view),l);
     gtk_flow_box_set_min_children_per_line(GTK_FLOW_BOX(l->grid),1);
     gtk_flow_box_set_column_spacing(GTK_FLOW_BOX(l->grid),6*p->scale/100);
-    gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(l->grid),6*p->scale/100);
+    gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(l->grid),(p->flags&DESK_COMPACT?2:6)*p->scale/100);
     gtk_container_set_border_width(GTK_CONTAINER(l->grid),6*p->scale/100);
     gtk_flow_box_set_homogeneous(GTK_FLOW_BOX(l->grid),TRUE);
     gtk_widget_set_valign(l->grid,GTK_ALIGN_START);
@@ -557,6 +569,14 @@ static void main_menu(GtkWidget *button,Panel *p) {
     load_apps(l);
     add_linux_tiles(l);
     row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);
+    g_autofree char *model=NULL;
+    if(g_file_get_contents("run/xdesx-model",&model,NULL,NULL) && *g_strstrip(model)){
+        GtkWidget *device=gtk_label_new(model);
+        gtk_label_set_xalign(GTK_LABEL(device),0);
+        gtk_label_set_ellipsize(GTK_LABEL(device),PANGO_ELLIPSIZE_END);
+        gtk_widget_set_tooltip_text(device,model);
+        gtk_box_pack_start(GTK_BOX(row),device,TRUE,TRUE,4);
+    }
     GtkWidget *settings=gtk_button_new();
     gtk_widget_set_tooltip_text(settings,T("全局设置"));
     atk_object_set_name(gtk_widget_get_accessible(settings),T("全局设置"));
@@ -578,7 +598,7 @@ static void main_menu(GtkWidget *button,Panel *p) {
         gtk_button_set_label(GTK_BUTTON(settings),T("全局设置"));
     gtk_box_pack_end(GTK_BOX(row),exit,FALSE,FALSE,0);
     gtk_box_pack_end(GTK_BOX(row),settings,FALSE,FALSE,0);
-    gtk_box_pack_end(GTK_BOX(row),section_button(p,T("桌面小组件"),"wallpaper"),FALSE,FALSE,0);
+    gtk_box_pack_end(GTK_BOX(row),widget_button(p,T("桌面小组件")),FALSE,FALSE,0);
     gtk_box_pack_end(GTK_BOX(box),row,FALSE,FALSE,0);
     // On small outputs the tabs and action row can themselves exceed the work area.
     GtkWidget *bounds=gtk_scrolled_window_new(NULL,NULL);

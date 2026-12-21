@@ -54,7 +54,7 @@ static void release_drag(XButtonEvent *e) {
 }
 
 /* The panel owns menus and the launcher. A request without one does nothing. */
-enum { ASK_MENU=1, ASK_LAUNCHER };
+enum { ASK_MENU=1, ASK_LAUNCHER, ASK_DESKTOP };
 static void ask_panel(int what, Window w, int x, int y) {
     const unsigned long request[]={what,w,x<0 ? 0 : x,y<0 ? 0 : y};
     put(root,A(_XDESX_PANEL_REQUEST),XA_CARDINAL,request,4);

@@ -442,6 +442,12 @@ static void settings_contents(Panel *p) {
     setting_row(view,T("语言"),"lang",languages,langs,4,&p->language);
     setting_row(view,T("外观"),"appearance",appearances,looks,3,&p->appearance);
     gtk_box_pack_start(GTK_BOX(view),notification_label(T("此设置用于 xdesx 桌面。安卓应用使用手机或应用内的主题。")),FALSE,FALSE,0);
+    GtkWidget *bar_card=settings_card(view);
+    gtk_box_pack_start(GTK_BOX(bar_card),ui_toggle(p,T("紧凑菜单和列表"),DESK_COMPACT),FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(bar_card),ui_toggle(p,T("电量百分比"),DESK_BATTERY),FALSE,FALSE,0);
+    const char *clocks[]={T("跟随系统"),T("24 小时制"),T("12 小时制")};
+    g_object_set_data(G_OBJECT(view),"option-group",bar_card);
+    setting_row(view,T("时间格式"),"clock-format",appearances,clocks,3,&p->clock_format);
     GtkWidget *font_card=settings_card(view);
     GtkWidget *font_title=notification_label(T("小字优化字体"));
     gtk_style_context_add_class(gtk_widget_get_style_context(font_title),"card-title");
@@ -458,8 +464,8 @@ static void settings_contents(Panel *p) {
     wallpaper_controls(background,p);
     GtkWidget *widgets=settings_card(background);
     linux_heading(widgets,T("桌面小组件"));
-    gtk_box_pack_start(GTK_BOX(widgets),notification_label(T("在手机上添加或移除小组件。拖动可自动对齐，单击可操作。")),FALSE,FALSE,0);
-    GtkWidget *manage=notify_button(T("管理 Android 小组件"),"widgets-manage");
+    gtk_box_pack_start(GTK_BOX(widgets),notification_label(T("拖动小组件自动对齐网格，右键管理大小或移除。")),FALSE,FALSE,0);
+    GtkWidget *manage=widget_button(p,T("管理 Android 小组件"));
     gtk_widget_set_halign(manage,GTK_ALIGN_START);
     gtk_box_pack_start(GTK_BOX(widgets),manage,FALSE,FALSE,0);
     gtk_box_pack_start(GTK_BOX(widgets),ui_toggle(p,T("锁定小组件位置"),DESK_LOCK),FALSE,FALSE,0);
@@ -481,6 +487,10 @@ static void settings_contents(Panel *p) {
     setting_row(view,T("触摸板手感"),"padprofile",yesno,tracking,2,&p->padprofile);
     setting_row(view,T("触摸板速度"),"pad",speed,sp,3,&p->pad);
     setting_row(view,T("自然滚动"),"reverse",yesno,yn,2,&p->reverse);
+    GtkWidget *ime=gtk_button_new_with_label(T("切换安卓输入法"));
+    g_signal_connect(ime,"clicked",G_CALLBACK(pick_ime),NULL);
+    gtk_widget_set_halign(ime,GTK_ALIGN_START);
+    gtk_box_pack_start(GTK_BOX(settings_card(view)),ime,FALSE,FALSE,0);
     const char *notice_names[]={T("仅显示应用名"),T("显示通知摘要")},*notice_actions[]={"notify-names","notify-summary"};
     GtkWidget *sound=page(p,"audio",T("声音输出"));
     view=settings_card(sound);
@@ -599,7 +609,6 @@ static void settings_contents(Panel *p) {
     p->count_label=gtk_label_new(NULL);
     gtk_box_pack_start(GTK_BOX(view),p->count_label,FALSE,FALSE,4);
     setting_row(view,T("安卓应用窗口上限"),"limit",limits,ls,5,&p->limit);
-    gtk_box_pack_start(GTK_BOX(settings_card(view)),ui_toggle(p,T("电量百分比"),DESK_BATTERY),FALSE,FALSE,0);
     battery_card(view,guest_controls);
     GtkWidget *about_page=page(p,"about",T("关于与诊断"));
     view=settings_card(about_page);

@@ -1,7 +1,8 @@
 package com.termux.x11;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.graphics.drawable.Drawable;
+import java.nio.charset.StandardCharsets;
 import android.appwidget.*;
 import android.content.*;
 import android.graphics.*;
@@ -26,8 +27,12 @@ final class DesktopWidgets {
     private AppWidgetManager manager;
     private ParcelFileDescriptor.AutoCloseOutputStream output;
     private ExecutorService writer;
-    private boolean listening, closed;
-    private AlertDialog dialog;
+    private boolean listening, binding;
+    private volatile boolean closed;
+    // Preview requests are serialized and never block the menu server or Android UI.
+    private final ThreadPoolExecutor catalogWorker=new ThreadPoolExecutor(0,1,6,TimeUnit.SECONDS,
+        new ArrayBlockingQueue<>(4),r->new Thread(r,"widget-catalog"));
+    private volatile Map<String,AppWidgetProviderInfo> providers=Collections.emptyMap();
 
     DesktopWidgets(Activity activity,FrameLayout root) {
         this.activity=activity;
@@ -38,6 +43,9 @@ final class DesktopWidgets {
         if(host==null) {
             manager=AppWidgetManager.getInstance(activity);
             host=new AppWidgetHost(activity,HOST) {
+                @Override protected AppWidgetHostView onCreateView(Context context,int id,AppWidgetProviderInfo info) {
+                    return new ProviderView(context);
+                }
                 @Override public void onProvidersChanged() {
                     if(!closed) main.post(DesktopWidgets.this::refresh);
                 }
@@ -53,9 +61,9 @@ final class DesktopWidgets {
         return result;
     }
     private void save(List<Integer> ids) {
-        Set<String> entries=new HashSet<>();
-        for(int id:ids)entries.add(String.valueOf(id));
-        prefs.edit().remove("pending").remove("provider").putStringSet("ids",entries).apply();
+        prefs.edit().remove("pending").remove("provider").putStringSet("ids",toSet(ids)).apply();
+        binding=false;
+        status("ok");
         refresh();
     }
     // A controller can be recreated while the same X server and panel keep running.
@@ -73,53 +81,132 @@ final class DesktopWidgets {
     }
     private String label(AppWidgetProviderInfo info) {
         if(info==null)return activity.getString(R.string.widget_missing);
-        String label=info.loadLabel(activity.getPackageManager());
+        // Most providers already supply their display name in the query.
+        // Do not open every package's resources just to populate the app list.
+        String label=info.label;
+        if(label==null || label.isEmpty())label=info.loadLabel(activity.getPackageManager());
         return label==null?info.provider.getPackageName():label;
     }
-    void manage() {
-        if(closed || activity.isFinishing() || (dialog!=null && dialog.isShowing()))return;
+    private static String key(AppWidgetProviderInfo i) {
+        return UUID.nameUUIDFromBytes(i.provider.flattenToString().getBytes(StandardCharsets.UTF_8))
+            .toString().replace("-","");
+    }
+    private static String field(String s) {
+        return s.replace('\n',' ').replace('\r',' ').replace('\t',' ').replace((char)0,' ');
+    }
+    private int[] bounds(AppWidgetProviderInfo i,boolean horizontal) {
+        int base=span(horizontal?i.minWidth:i.minHeight);
+        int axis=horizontal?AppWidgetProviderInfo.RESIZE_HORIZONTAL:AppWidgetProviderInfo.RESIZE_VERTICAL;
+        if((i.resizeMode&axis)==0)return new int[]{base,base,base};
+        int min=horizontal?i.minResizeWidth:i.minResizeHeight;
+        int max=Build.VERSION.SDK_INT>=31?(horizontal?i.maxResizeWidth:i.maxResizeHeight):0;
+        int limit=max<=0?6:(int)((max/activity.getResources().getDisplayMetrics().density+8)/80);
+        return new int[]{base,min>0?Math.min(base,span(min)):base,Math.max(base,Math.min(6,limit))};
+    }
+    private int cells(int id,int[] bounds,boolean horizontal) {
+        int value=prefs.getInt("size-"+id,0);
+        if(value==0)return bounds[0];
+        return Math.max(bounds[1],Math.min(bounds[2],horizontal?value/10:value%10));
+    }
+    private void row(StringBuilder out,int id,AppWidgetProviderInfo info) {
+        if(info==null){
+            out.append(id+"\t-\t-\t"+label(null)+"\t1\t1\t1\t1\t1\t1\n");
+            return;
+        }
+        int[] x=bounds(info,true),y=bounds(info,false);
+        String title;
+        try { title=label(info); } catch(RuntimeException e) { title=info.provider.getShortClassName(); }
+        out.append(id+"\t"+key(info)+"\t"+field(info.provider.getPackageName())+"\t"+field(title)
+            +"\t"+cells(id,x,true)+"\t"+cells(id,y,false)+"\t"+x[1]+"\t"+x[2]+"\t"+y[1]+"\t"+y[2]+"\n");
+    }
+    private void catalog(OutputStream out) throws IOException {
+        AppWidgetManager m=AppWidgetManager.getInstance(activity);
+        Map<String,AppWidgetProviderInfo> found=new LinkedHashMap<>();
+        StringBuilder text=new StringBuilder("v1\n");
+        for(int id:ids())row(text,id,m.getAppWidgetInfo(id));
+        for(AppWidgetProviderInfo i:m.getInstalledProviders()){
+            if((i.widgetCategory&AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN)==0
+                || (i.widgetFeatures&AppWidgetProviderInfo.WIDGET_FEATURE_HIDE_FROM_PICKER)!=0)continue;
+            found.put(key(i),i);
+            row(text,0,i);
+        }
+        providers=found;
+        out.write(text.toString().getBytes(StandardCharsets.UTF_8));
+    }
+    private void preview(OutputStream out,String token) throws IOException {
+        AppWidgetProviderInfo i=providers.get(token);
+        if(i==null)return;
+        if(i.previewImage==0)return;
+        Drawable art=i.loadPreviewImage(activity,160);
+        if(art==null)return; // GTK already has the installed application's icon.
+        int w=Math.max(1,art.getIntrinsicWidth()),h=Math.max(1,art.getIntrinsicHeight());
+        float scale=Math.min(320f/w,168f/h);
+        Bitmap bmp=Bitmap.createBitmap(Math.max(1,Math.round(w*scale)),Math.max(1,Math.round(h*scale)),Bitmap.Config.ARGB_8888);
         try {
+            art.setBounds(0,0,bmp.getWidth(),bmp.getHeight());
+            art.draw(new Canvas(bmp));
+            bmp.compress(Bitmap.CompressFormat.PNG,100,out);
+        } finally {bmp.recycle();}
+    }
+    void query(String request,ParcelFileDescriptor fd) {
+        try {
+            catalogWorker.execute(()->{
+                try(OutputStream out=new ParcelFileDescriptor.AutoCloseOutputStream(fd)){
+                    if(closed)return;
+                    if(request.equals("widgets-catalog"))catalog(out);
+                    else preview(out,request.substring("widgets-preview-".length()));
+                } catch(IOException | RuntimeException ignored) {} // the panel may have closed
+            });
+        } catch(RejectedExecutionException e){try{fd.close();}catch(IOException ignored){}}
+    }
+    private void status(String value) {
+        File dir=new File(activity.getFilesDir(),"xd/run");
+        if(!dir.isDirectory())return;
+        try {
+            File tmp=File.createTempFile("status-",".tmp",dir);
+            try(FileOutputStream file=new FileOutputStream(tmp)){file.write(value.getBytes(StandardCharsets.US_ASCII));}
+            if(!tmp.renameTo(new File(dir,"widgets-status")))tmp.delete();
+        } catch(IOException ignored){}
+    }
+    void command(String[] cmd) {
+        if(closed || activity.isFinishing())return;
+        try{
+            if(cmd[1].equals("tap")){tap(cmd);return;}
             init();
             List<Integer> ids=ids();
-            if(ids.isEmpty()){pick();return;}
-            List<String> rows=new ArrayList<>();
-            for(int id:ids)rows.add(label(manager.getAppWidgetInfo(id)));
-            AlertDialog.Builder ui=new AlertDialog.Builder(activity).setTitle(R.string.widget_title)
-                .setItems(rows.toArray(new String[0]),(d,index)->remove(ids.get(index),rows.get(index)))
-                .setNegativeButton(android.R.string.cancel,null);
-            if(ids.size()<LIMIT)ui.setPositiveButton(R.string.widget_add,(d,i)->pick());
-            dialog=ui.show();
-        } catch(RuntimeException e) { unavailable(); }
-    }
-    private void remove(int id,String name) {
-        dialog=new AlertDialog.Builder(activity).setTitle(name).setMessage(R.string.widget_remove_confirm)
-            .setNegativeButton(android.R.string.cancel,null)
-            .setPositiveButton(R.string.widget_remove,(d,i)->{
-                try {
-                    host.deleteAppWidgetId(id);
-                    List<Integer> ids=ids();
-                    ids.remove(Integer.valueOf(id));
-                    save(ids);
-                } catch(RuntimeException e){unavailable();}
-            }).show();
-    }
-    private void pick() {
-        try {
-            List<AppWidgetProviderInfo> items=new ArrayList<>(manager.getInstalledProviders());
-            items.removeIf(i->(i.widgetCategory&AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN)==0
-                || (i.widgetFeatures&AppWidgetProviderInfo.WIDGET_FEATURE_HIDE_FROM_PICKER)!=0);
-            Map<AppWidgetProviderInfo,String> names=new HashMap<>();
-            for(AppWidgetProviderInfo info:items)names.put(info,label(info));
-            items.sort(Comparator.comparing(names::get,String.CASE_INSENSITIVE_ORDER));
-            if(items.isEmpty()){unavailable();return;}
-            String[] rows=new String[items.size()];
-            for(int i=0;i<rows.length;i++){
-                AppWidgetProviderInfo info=items.get(i);
-                rows[i]=names.get(info)+"   "+span(info.minWidth)+" × "+span(info.minHeight);
+            if(cmd[1].equals("add")){
+                if(binding){status("authorize");return;}
+                AppWidgetProviderInfo info=providers.get(cmd[2]);
+                if(info==null || ids.size()>=LIMIT){status("error");return;}
+                binding=true;
+                bind(info);
+                return;
             }
-            dialog=new AlertDialog.Builder(activity).setTitle(R.string.widget_add)
-                .setItems(rows,(d,i)->bind(items.get(i))).setNegativeButton(android.R.string.cancel,null).show();
-        } catch(RuntimeException e) { unavailable(); }
+            int id=Integer.parseInt(cmd[2]);
+            if(!ids.contains(id)){status("error");return;}
+            if(cmd[1].equals("remove")){
+                host.deleteAppWidgetId(id);
+                ids.remove(Integer.valueOf(id));
+                prefs.edit().remove("size-"+id).apply();
+                new File(activity.getFilesDir(),"xd/config/widget-"+id).delete();
+                prefs.edit().putStringSet("ids",toSet(ids)).apply();
+                refresh();
+            }else if(cmd[1].equals("size")){
+                AppWidgetProviderInfo info=manager.getAppWidgetInfo(id);
+                if(info==null){status("error");return;}
+                int x=Integer.parseInt(cmd[3]),y=Integer.parseInt(cmd[4]);
+                int[] a=bounds(info,true),b=bounds(info,false);
+                if(x<a[1]||x>a[2]||y<b[1]||y>b[2]){status("error");return;}
+                prefs.edit().putInt("size-"+id,x*10+y).apply();
+                refresh();
+            }
+            status("ok");
+        }catch(RuntimeException e){if(cmd[1].equals("add"))binding=false;status("error");}
+    }
+    private Set<String> toSet(List<Integer> ids){
+        Set<String> entries=new HashSet<>();
+        for(int id:ids)entries.add(String.valueOf(id));
+        return entries;
     }
     private void cancelPending() {
         int id=prefs.getInt("pending",-1);
@@ -131,34 +218,35 @@ final class DesktopWidgets {
         try {
             cancelPending();
             int id=host.allocateAppWidgetId();
-            if(id<=0){unavailable();return;}
+            if(id<=0){binding=false;status("error");return;}
             prefs.edit().putInt("pending",id).putString("provider",info.provider.flattenToString()).apply();
             if(manager.bindAppWidgetIdIfAllowed(id,info.provider))result(BIND,Activity.RESULT_OK);
-            else activity.startActivityForResult(new Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+            else { status("authorize"); activity.startActivityForResult(new Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,id)
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER,info.provider)
-                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE,info.getProfile()),BIND);
-        } catch(RuntimeException e) { cancelPending();unavailable(); }
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE,info.getProfile()),BIND); }
+        } catch(RuntimeException e) { cancelPending();binding=false;status("error"); }
     }
     boolean result(int request,int result) {
         if(request!=BIND && request!=CONFIGURE)return false;
         int id=prefs.getInt("pending",-1);
-        if(id<=0)return true;
+        if(id<=0){binding=false;return true;}
         try {
             init();
-            if(result!=Activity.RESULT_OK){cancelPending();return true;}
+            if(result!=Activity.RESULT_OK){cancelPending();binding=false;status("cancel");return true;}
             AppWidgetProviderInfo info=manager.getAppWidgetInfo(id);
             if(info==null || !info.provider.flattenToString().equals(prefs.getString("provider",""))){
-                cancelPending();unavailable();return true;
+                cancelPending();binding=false;status("error");return true;
             }
             if(request==BIND && info.configure!=null) {
+                status("authorize");
                 host.startAppWidgetConfigureActivityForResult(activity,id,0,CONFIGURE,null);
                 return true;
             }
             List<Integer> ids=ids();
             if(!ids.contains(id))ids.add(id);
             save(ids);
-        } catch(RuntimeException e) { cancelPending();unavailable(); }
+        } catch(RuntimeException e) { cancelPending();binding=false;status("error"); }
         return true;
     }
 
@@ -197,7 +285,8 @@ final class DesktopWidgets {
     }
     void close() {
         closed=true;
-        if(dialog!=null)dialog.dismiss();
+        catalogWorker.shutdown();
+        providers=Collections.emptyMap();
         disconnect();
     }
     private void refresh() {
@@ -252,6 +341,38 @@ final class DesktopWidgets {
         }
     }
 
+    // Animated music widgets can deliver dozens of complete RemoteViews per second.
+    // Coalesce before inflation too. Never retain a pending update after detachment.
+    private final class ProviderView extends AppWidgetHostView {
+        private RemoteViews latest;
+        private long next;
+        private final Runnable applyLatest=()->{
+            RemoteViews v=latest;
+            latest=null;
+            if(v!=null && isAttachedToWindow())applyNow(v);
+        };
+        ProviderView(Context context){super(context);}
+        private void applyNow(RemoteViews v) {
+            next=SystemClock.uptimeMillis()+100;
+            super.updateAppWidget(v);
+        }
+        @Override public void updateAppWidget(RemoteViews v) {
+            if(v==null || !isAttachedToWindow() || SystemClock.uptimeMillis()>=next){
+                if(latest!=null)main.removeCallbacks(applyLatest);
+                latest=null;
+                applyNow(v);
+            } else {
+                if(latest==null)main.postAtTime(applyLatest,next);
+                latest=v;
+            }
+        }
+        @Override protected void onDetachedFromWindow(){
+            main.removeCallbacks(applyLatest);
+            latest=null;
+            super.onDetachedFromWindow();
+        }
+    }
+
     // Keep the actual host view attached for RemoteViews, collection adapters and clocks.
     // The phone never paints it. A provider invalidation sends only this tile, with
     // at most one write in flight. Desktop movement does not re-render Android views.
@@ -266,7 +387,7 @@ final class DesktopWidgets {
         Tile(int id,AppWidgetProviderInfo info) {
             super(activity);
             this.id=id;
-            int w=span(info.minWidth)*80-8,h=span(info.minHeight)*80-8;
+            int w=cells(id,bounds(info,true),true)*80-8,h=cells(id,bounds(info,false),false)*80-8;
             float density=getResources().getDisplayMetrics().density;
             width=Math.round(w*density);height=Math.round(h*density);
             frame=Bitmap.createBitmap(w*2,h*2,Bitmap.Config.ARGB_8888);

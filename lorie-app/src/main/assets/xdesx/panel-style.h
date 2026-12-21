@@ -60,6 +60,7 @@ static char *desktop_css(const Panel *p) {
         "#xdesx-launcher button.app-tile:hover,#xdesx-launcher button.app-tile:focus {background:@hover;}"
         "#xdesx-settings {background:@md_surface;color:@md_ink;}"
         "#xdesx-settings #settings-nav {background:@side;} #xdesx-settings stack {background:@canvas;}"
+        "#xdesx-settings .widget-card {background:@md_card;border:1px solid @md_outline;border-radius:0.3em;padding:1em;}"
         "#xdesx-settings #settings-nav row {color:@md_muted;border-radius:0.22em;padding:0.55em 0.85em;margin:2px 4px;}"
         "#xdesx-settings #settings-nav row:selected {background:@md_selected;color:@on_selected;font-weight:600;} "
         "#xdesx-settings .content-card {background:@md_card;color:@md_ink;border:1px solid @divider;border-radius:0.32em;padding:1em;}"
@@ -116,9 +117,17 @@ static char *desktop_css(const Panel *p) {
     return css;
 }
 
-static void style_desktop(Panel *p) {
+static void apply_desktop_style(Panel *p,gboolean compact) {
     g_object_set(gtk_settings_get_default(),"gtk-application-prefer-dark-theme",p->dark,NULL);
     char *css=desktop_css(p);
+    if(compact){
+        char *base=css;
+        css=g_strconcat(base,
+            "menuitem {padding:0.18em 0.55em;} #xdesx-settings #settings-nav row {min-height:1.45em;padding:0.28em 0.7em;}"
+            "#xdesx-settings .content-card,#xdesx-settings .widget-card {padding:0.55em 0.75em;}"
+            "#xdesx-launcher button.app-tile {padding:0.15em 0.3em;} #xdesx-notifications .notify-group {padding:0.35em;}",NULL);
+        g_free(base);
+    }
     gtk_css_provider_load_from_data(p->css,css,-1,NULL);
     g_free(css);
 }

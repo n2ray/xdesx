@@ -778,6 +778,12 @@ static void dispatch(XEvent *e) {
         } else if (!c) frame_hover(e->xmotion.window,e->xmotion.y,e->xmotion.x_root,e->xmotion.y_root);
         break;
     case ButtonRelease:
+        // Open only on a real release over bare wallpaper, after the implicit grab.
+        if (!e->xbutton.send_event && e->xbutton.window==root && e->xbutton.subwindow==None &&
+                e->xbutton.button==Button3 && !drag.target.xid && !(e->xbutton.state & alt_mask)) {
+            ask_panel(ASK_DESKTOP,None,e->xbutton.x_root,e->xbutton.y_root);
+            break;
+        }
         if (drag.target.xid && (!drag.button || drag.button==e->xbutton.button))
             release_drag(&e->xbutton);
         else release_control(&e->xbutton);
@@ -866,7 +872,7 @@ static bool start(void) {
     }
     /* ButtonPressMask is exclusive. A separate desktop client owning it
      * must not prevent the WM from acquiring SubstructureRedirectMask. */
-    XSelectInput(display,root,root_events | ButtonPressMask);
+    XSelectInput(display,root,root_events | ButtonPressMask | ButtonReleaseMask);
 
     XInternAtoms(display,names,NUM_ATOMS,False,atoms);
     int event,error;
