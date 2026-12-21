@@ -59,16 +59,80 @@ static void show_battery(GtkWidget *button,Panel *p) {
     gtk_box_pack_start(GTK_BOX(body),section_button(p,T("性能与电源"),"power"),FALSE,FALSE,0);
     status_present(p,p->detail_popup);
 }
-static void calendar_today(GtkWidget *button,Panel *p) {
-    if(!p->detail_popup)return;
-    GtkCalendar *grid=g_object_get_data(G_OBJECT(p->detail_popup),"calendar");
-    if(!grid)return;
+/* GTK's month names come from the process locale. The desktop language can
+ * change independently, so build a Monday-first month only while it is open. */
+typedef struct {
+    Panel *panel;
+    GtkWidget *title,*prev,*next,*cells[42];
+    int year,month,day;
+} MonthView;
+static void calendar_render(MonthView *v) {
+    static const char *names[]={"January","February","March","April","May","June","July","August","September","October","November","December"};
+    g_autofree char *title=ui_language==1?g_strdup_printf("%s %d",names[v->month-1],v->year):
+        g_strdup_printf("%d年 %d月",v->year,v->month);
+    gtk_label_set_text(GTK_LABEL(v->title),title);
+    gtk_widget_set_sensitive(v->prev,v->year>1 || v->month>1);
+    gtk_widget_set_sensitive(v->next,v->year<9999 || v->month<12);
+    GDate first;
+    g_date_clear(&first,1);
+    g_date_set_dmy(&first,1,v->month,v->year);
+    int offset=g_date_get_weekday(&first)-1,days=g_date_get_days_in_month(v->month,v->year);
+    v->day=MIN(v->day,days);
+    for(int i=0;i<42;i++){
+        GtkWidget *cell=v->cells[i];
+        int n=i-offset+1;
+        gtk_widget_set_visible(cell,n>=1 && n<=days);
+        if(n<1 || n>days)continue;
+        char text[8];g_snprintf(text,sizeof text,"%d",n);
+        gtk_button_set_label(GTK_BUTTON(cell),text);
+        g_autofree char *date=g_strdup_printf("%04d-%02d-%02d",v->year,v->month,n);
+        atk_object_set_name(gtk_widget_get_accessible(cell),date);
+        GtkStyleContext *style=gtk_widget_get_style_context(cell);
+        if(n==v->day)gtk_style_context_add_class(style,"chosen");
+        else gtk_style_context_remove_class(style,"chosen");
+        gtk_widget_set_can_focus(cell,n==v->day);
+    }
+}
+static void calendar_today(GtkWidget *button,MonthView *v) {
+    Panel *p=v->panel;
     GDate date;
     g_date_clear(&date,1);
-    if(g_date_valid_dmy(p->day,p->month,p->year))g_date_set_dmy(&date,p->day,p->month,p->year);
+    if(p->year>0 && p->year<=9999 && g_date_valid_dmy(p->day,p->month,p->year))g_date_set_dmy(&date,p->day,p->month,p->year);
     else g_date_set_time_t(&date,time(NULL));
-    gtk_calendar_select_month(grid,g_date_get_month(&date)-1,g_date_get_year(&date));
-    gtk_calendar_select_day(grid,g_date_get_day(&date));
+    v->year=g_date_get_year(&date);v->month=g_date_get_month(&date);v->day=g_date_get_day(&date);
+    calendar_render(v);
+}
+static void calendar_turn(GtkWidget *button,MonthView *v){
+    if(!gtk_widget_get_sensitive(button))return;
+    v->month+=button==v->prev?-1:1;
+    if(v->month==13){v->month=1;v->year++;}
+    if(v->month==0){v->month=12;v->year--;}
+    calendar_render(v);
+}
+static void calendar_select(GtkButton *button,MonthView *v){
+    int selected=atoi(gtk_button_get_label(button));
+    if(selected==v->day)return;
+    v->day=selected;
+    calendar_render(v);
+    gtk_widget_grab_focus(GTK_WIDGET(button));
+}
+static gboolean calendar_key(GtkWidget *cell,GdkEventKey *event,MonthView *v){
+    int step=event->keyval==GDK_KEY_Left?-1:event->keyval==GDK_KEY_Right?1:
+             event->keyval==GDK_KEY_Up?-7:event->keyval==GDK_KEY_Down?7:0;
+    if(!step)return FALSE;
+    int days=g_date_get_days_in_month(v->month,v->year);
+    int next=v->day+step;
+    if(next<1 || next>days){
+        GtkWidget *arrow=next<1?v->prev:v->next;
+        if(!gtk_widget_get_sensitive(arrow))return TRUE;
+        calendar_turn(arrow,v);
+        next+=next<1?g_date_get_days_in_month(v->month,v->year):-days;
+    }
+    v->day=next;
+    calendar_render(v);
+    for(int i=0;i<42;i++)if(gtk_widget_get_visible(v->cells[i]) && gtk_widget_get_can_focus(v->cells[i]))
+        gtk_widget_grab_focus(v->cells[i]);
+    return TRUE;
 }
 static void launch_calendar(GtkWidget *button,Panel *p) {
     gtk_widget_hide(p->detail_popup);
@@ -77,17 +141,41 @@ static void launch_calendar(GtkWidget *button,Panel *p) {
 static void show_calendar(GtkWidget *button,Panel *p) {
     GtkWidget *body=status_body(p,&p->detail_popup,button,T("日历"));
     if(!body)return;
-    GtkWidget *grid=gtk_calendar_new(),*row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
-    gtk_calendar_set_display_options(GTK_CALENDAR(grid),GTK_CALENDAR_SHOW_HEADING|GTK_CALENDAR_SHOW_DAY_NAMES);
-    g_object_set_data(G_OBJECT(p->detail_popup),"calendar",grid);
-    calendar_today(NULL,p);
+    MonthView *v=g_new0(MonthView,1);v->panel=p;
+    g_object_set_data_full(G_OBJECT(p->detail_popup),"calendar",v,g_free);
+    GtkWidget *grid=gtk_grid_new(),*row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,4);
+    gtk_widget_set_size_request(grid,-1,224*p->scale/100);
+    gtk_grid_set_column_homogeneous(GTK_GRID(grid),TRUE);
+    gtk_grid_set_row_homogeneous(GTK_GRID(grid),TRUE);
+    gtk_widget_set_name(grid,"month-grid");
+    v->title=gtk_label_new(NULL);
+    gtk_label_set_xalign(GTK_LABEL(v->title),0);
+    gtk_style_context_add_class(gtk_widget_get_style_context(v->title),"card-title");
+    v->prev=gtk_button_new_with_label("‹");v->next=gtk_button_new_with_label("›");
+    atk_object_set_name(gtk_widget_get_accessible(v->prev),T("上个月"));
+    atk_object_set_name(gtk_widget_get_accessible(v->next),T("下个月"));
+    g_signal_connect(v->prev,"clicked",G_CALLBACK(calendar_turn),v);
+    g_signal_connect(v->next,"clicked",G_CALLBACK(calendar_turn),v);
     GtkWidget *today=gtk_button_new_with_label(T("今天")),*open=gtk_button_new_with_label(T("打开日历"));
-    g_signal_connect(today,"clicked",G_CALLBACK(calendar_today),p);
+    g_signal_connect(today,"clicked",G_CALLBACK(calendar_today),v);
     g_signal_connect(open,"clicked",G_CALLBACK(launch_calendar),p);
-    gtk_box_pack_start(GTK_BOX(body),grid,TRUE,TRUE,0);
+    gtk_box_pack_start(GTK_BOX(row),v->title,TRUE,TRUE,0);
+    gtk_box_pack_start(GTK_BOX(row),v->prev,FALSE,FALSE,0);
     gtk_box_pack_start(GTK_BOX(row),today,FALSE,FALSE,0);
-    gtk_box_pack_end(GTK_BOX(row),open,FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(row),v->next,FALSE,FALSE,0);
+    const char *en[]={"Mo","Tu","We","Th","Fr","Sa","Su"},*zh[]={"一","二","三","四","五","六","日"};
+    for(int i=0;i<7;i++)gtk_grid_attach(GTK_GRID(grid),gtk_label_new(ui_language==1?en[i]:zh[i]),i,0,1,1);
+    for(int i=0;i<42;i++){
+        GtkWidget *cell=v->cells[i]=gtk_button_new();
+        gtk_widget_set_no_show_all(cell,TRUE);
+        gtk_grid_attach(GTK_GRID(grid),cell,i%7,1+i/7,1,1);
+        g_signal_connect(cell,"clicked",G_CALLBACK(calendar_select),v);
+        g_signal_connect(cell,"key-press-event",G_CALLBACK(calendar_key),v);
+    }
+    calendar_today(NULL,v);
     gtk_box_pack_start(GTK_BOX(body),row,FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(body),grid,TRUE,TRUE,0);
+    gtk_box_pack_start(GTK_BOX(body),open,FALSE,FALSE,0);
     status_present(p,p->detail_popup);
 }
 static void select_route(GtkButton *button,Panel *p){

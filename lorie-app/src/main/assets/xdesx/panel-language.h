@@ -31,6 +31,8 @@ static const char *T(const char *source) {
         {"在手机的「更多」中检查更新。","Check for updates in More on your phone.","在手機的「更多」中檢查更新。"},
         {"打开日历","Open calendar","打開行事曆"},
         {"今天","Today","今天"},
+        {"上个月","Previous month","上個月"},
+        {"下个月","Next month","下個月"},
         {"手机电池","Phone battery","手機電池"},
         {"充电中","Charging","充電中"},
         {"正在使用电池","On battery","正在使用電池"},
