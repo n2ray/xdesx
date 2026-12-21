@@ -44,17 +44,33 @@ static gboolean tile_draw(GtkWidget *w,cairo_t *cr,AndroidTile *t) {
 static void widgets_repaint(Panel *p) {
     if(p->board)for(int i=0;i<p->board->count;i++)gtk_widget_queue_draw(p->board->items[i].window);
 }
+// A span pays only its internal gaps. Spread the remaining travel between
+// anchors, not into the image: Android's pixels and hit bounds keep their size.
+typedef struct { int size,travel,steps; } TileAxis;
+static TileAxis tile_axis(int length,int cell,int span) {
+    int size=span*cell-MAX(1,cell/10),travel=length-size;
+    return (TileAxis){size,travel,travel<0?-1:travel/cell};
+}
+static int tile_origin(TileAxis a,int index) {
+    if(!a.steps)return a.travel/2;
+    return (int)(((gint64)index*a.travel+a.steps/2)/a.steps);
+}
+static int tile_index(TileAxis a,double offset) {
+    if(a.steps<=0)return 0;
+    return lround(CLAMP(offset,0,a.travel)*a.steps/a.travel);
+}
 static gboolean tile_place(WidgetBoard *b,AndroidTile *tile,int before,int x,int y) {
-    int cell=b->cell,gap=MAX(1,cell/10);
-    int nx=b->area.width/cell-tile->cols,ny=b->area.height/cell-tile->rows;
+    TileAxis ax=tile_axis(b->area.width,b->cell,tile->cols);
+    TileAxis ay=tile_axis(b->area.height,b->cell,tile->rows);
+    int nx=ax.steps,ny=ay.steps;
     if(nx<0 || ny<0)return FALSE;
     x=CLAMP(x,0,nx);y=CLAMP(y,0,ny);
     int best=G_MAXINT;
-    GdkRectangle s={0,0,tile->cols*cell-gap,tile->rows*cell-gap};
+    GdkRectangle s={0,0,ax.size,ay.size};
     for(int row=0;row<=ny;row++)for(int col=0;col<=nx;col++){
         int score=(row-y)*(row-y)+(col-x)*(col-x);
         if(score>=best)continue;
-        s.x=b->area.x+col*cell;s.y=b->area.y+row*cell;
+        s.x=b->area.x+tile_origin(ax,col);s.y=b->area.y+tile_origin(ay,row);
         int j=0;
         for(;j<before;j++)if(&b->items[j]!=tile && gdk_rectangle_intersect(&s,&b->items[j].slot,NULL))break;
         if(j==before){tile->slot=s;best=score;if(!score)return TRUE;}
@@ -129,8 +145,8 @@ static gboolean tile_motion(GtkWidget *w,GdkEventMotion *e,AndroidTile *t) {
     t->moving=TRUE;
     if(t->panel->flags&DESK_LOCK)return TRUE;
     WidgetBoard *b=t->panel->board;
-    int x=lround((e->x_root-t->offset_x-b->area.x)/b->cell);
-    int y=lround((e->y_root-t->offset_y-b->area.y)/b->cell);
+    int x=tile_index(tile_axis(b->area.width,b->cell,t->cols),e->x_root-t->offset_x-b->area.x);
+    int y=tile_index(tile_axis(b->area.height,b->cell,t->rows),e->y_root-t->offset_y-b->area.y);
     GdkRectangle old=t->slot;
     if(tile_place(b,t,b->count,x,y) && (old.x!=t->slot.x || old.y!=t->slot.y))tile_apply(t);
     return TRUE;
@@ -141,8 +157,8 @@ static gboolean tile_release(GtkWidget *w,GdkEventButton *e,AndroidTile *t) {
     WidgetBoard *b=t->panel->board;
     if(t->moving){
         if(t->panel->flags&DESK_LOCK)return TRUE;
-        t->preferred_x=(t->slot.x-b->area.x)/b->cell;
-        t->preferred_y=(t->slot.y-b->area.y)/b->cell;
+        t->preferred_x=tile_index(tile_axis(b->area.width,b->cell,t->cols),t->slot.x-b->area.x);
+        t->preferred_y=tile_index(tile_axis(b->area.height,b->cell,t->rows),t->slot.y-b->area.y);
         char path[64],pos[48];
         g_snprintf(path,sizeof path,"config/widget-%d",t->id);
         g_snprintf(pos,sizeof pos,"%d %d",t->preferred_x,t->preferred_y);

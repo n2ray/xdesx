@@ -41,11 +41,48 @@ static void check_popup(GtkWidget *dock,GtkWidget *popup,int edge) {
     g_assert_cmpint(x+gdk_window_get_width(w),<=,dock_geometry().width-edge);
     g_assert_cmpint(y+gdk_window_get_height(w),<=,dock_geometry().height-edge);
 }
+static void check_widget_grid(void) {
+    // 720px phone desktop at 125%: two 15px margins, seven 90px tiles, six 10px gaps.
+    TileAxis phone=tile_axis(690,100,1);
+    g_assert_cmpint(phone.steps,==,6);
+    g_assert_cmpint(tile_origin(phone,6)+phone.size,==,690);
+    const int lengths[]={69,90,137,360,690,717,1014,1416,1896,2536,3816};
+    const int cells[]={2,53,80,100,120,140,160,200,240};
+    for(guint i=0;i<G_N_ELEMENTS(lengths);i++)for(guint j=0;j<G_N_ELEMENTS(cells);j++){
+        int length=lengths[i],cell=cells[j],gap=MAX(1,cell/10);
+        for(int span=1;span<=6;span++){
+            TileAxis a=tile_axis(length,cell,span);
+            g_assert_cmpint(a.size,==,span*cell-gap);
+            if(a.size>length){g_assert_cmpint(a.steps,<,0);continue;}
+            if(!a.steps){
+                g_assert_cmpint(abs(2*tile_origin(a,0)+a.size-length),<=,1);
+                g_assert_cmpint(tile_index(a,9999),==,0);
+                continue;
+            }
+            g_assert_cmpint(tile_origin(a,0),==,0);
+            g_assert_cmpint(tile_origin(a,a.steps)+a.size,==,length);
+            int last=0;
+            for(int k=0;k<=a.steps;k++){
+                int pos=tile_origin(a,k);
+                g_assert_cmpint(tile_index(a,pos),==,k);
+                if(k){
+                    g_assert_cmpint(pos-last,>=,cell);
+                    g_assert_cmpint(pos-last,>=,a.travel/a.steps);
+                    g_assert_cmpint(pos-last,<=,(a.travel+a.steps-1)/a.steps);
+                }
+                last=pos;
+            }
+        }
+    }
+    puts("PASS widget grid: flush edges, equal steps, single-slot centering and snap round trip");
+}
 static void check_board(WidgetBoard *b){
     for(int i=0;i<b->count;i++){
         GdkRectangle s=b->items[i].slot;
-        g_assert_cmpint((s.x-b->area.x)%b->cell,==,0);
-        g_assert_cmpint((s.y-b->area.y)%b->cell,==,0);
+        TileAxis ax=tile_axis(b->area.width,b->cell,b->items[i].cols);
+        TileAxis ay=tile_axis(b->area.height,b->cell,b->items[i].rows);
+        g_assert_cmpint(tile_origin(ax,tile_index(ax,s.x-b->area.x)),==,s.x-b->area.x);
+        g_assert_cmpint(tile_origin(ay,tile_index(ay,s.y-b->area.y)),==,s.y-b->area.y);
         g_assert_cmpint(s.x,>=,b->area.x);
         g_assert_cmpint(s.y,>=,b->area.y);
         g_assert_cmpint(s.x+s.width,<=,b->area.x+b->area.width);
@@ -119,6 +156,7 @@ static void check_wall_page(Panel *p) {
     puts("PASS wallpaper swatches, validation, apply solid and restore");
 }
 static void check_widgets(Panel *p) {
+    check_widget_grid();
     int fd[2];
     g_assert_cmpint(socketpair(AF_UNIX,SOCK_STREAM,0,fd),==,0);
     GIOChannel *io=g_io_channel_unix_new(fd[0]);
@@ -135,6 +173,7 @@ static void check_widgets(Panel *p) {
     }
     g_assert_cmpint(b->count,==,1);
     check_scroll(b->items);
+    g_assert_cmpint(b->items[0].slot.x+b->items[0].slot.width,==,b->area.x+b->area.width);
     for(int i=2;i<=12;i++)g_assert_true(tile_update(p,i,cairo_image_surface_create(CAIRO_FORMAT_ARGB32,464,304)));
     check_board(b);
     AndroidTile *t=b->items;
