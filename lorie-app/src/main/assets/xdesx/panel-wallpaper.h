@@ -55,18 +55,55 @@ static gboolean fold_mode(const char *mode) {
 static gboolean photo_mode(const char *mode){
     return mode && (!strcmp(mode,"fit") || !strcmp(mode,"fill"));
 }
+static const char *wall_titles[]={"跟随系统","折光 · 浅色","折光 · 深色"};
+static const char *wall_modes[]={"auto","light","dark"};
+static const char *wall_tones[]={"#d9d9d7","#c5d9ec","#eadbc6","#a9c7bd","#32619b","#175755","#283343","#000000"};
+static const char *wall_names[]={"浅灰","雾蓝","暖砂","青瓷","海蓝","松石","石墨","纯黑"};
+static gboolean wall_hex(const char *text,char out[8]) {
+    if(*text=='#')text++;
+    if(strlen(text)!=6 || strspn(text,"0123456789abcdefABCDEF")!=6)return FALSE;
+    out[0]='#';
+    for(int i=0;i<6;i++)out[i+1]=g_ascii_tolower(text[i]);
+    out[7]=0;
+    return TRUE;
+}
+static void wall_rgb(GdkRGBA rgb,char hex[8]){
+    g_snprintf(hex,8,"#%02x%02x%02x",(unsigned)(255*CLAMP(rgb.red,0.,1.)+.5),
+               (unsigned)(255*CLAMP(rgb.green,0.,1.)+.5),(unsigned)(255*CLAMP(rgb.blue,0.,1.)+.5));
+}
 static void wallpaper_buttons(Panel *p,const char *mode) {
     if(!p->settings || !p->stack)return;
     GtkWidget *page=gtk_stack_get_child_by_name(GTK_STACK(p->stack),"wallpaper");
     if(!page)return;
+    if(!mode)mode="auto";
+    GtkWidget *entry=g_object_get_data(G_OBJECT(page),"wall-entry");
+    if(!entry)return;
+    char hex[8];wall_rgb(wallpaper_color(mode),hex);
+    gboolean solid=!photo_mode(mode) && !fold_mode(mode);
+    if(solid || !*gtk_entry_get_text(GTK_ENTRY(entry)))gtk_entry_set_text(GTK_ENTRY(entry),solid?hex:wall_tones[4]);
+    const char *name=T("我的图片");
+    for(int i=0;i<3;i++)if(!strcmp(mode,wall_modes[i]))name=i?T(wall_titles[i]):T("折光 · 跟随系统");
+    g_autofree char *text=solid?g_strdup_printf("%s · %s",T("纯色背景"),hex):g_strdup(name);
+    gtk_label_set_text(g_object_get_data(G_OBJECT(page),"wall-title"),text);
+    gboolean saved=g_file_test("wallpaper.jpg",G_FILE_TEST_IS_REGULAR);
     GSList *buttons=g_object_get_data(G_OBJECT(page),"wall-buttons");
     for(GSList *i=buttons;i;i=i->next){
         GtkWidget *b=i->data;
         const char *key=g_object_get_data(G_OBJECT(b),"mode");
-        gboolean chosen=!strcmp(key,mode?mode:"auto") || (!strcmp(key,"color") && mode && mode[0]=='#');
+        gboolean chosen=!strcmp(key,mode) || (solid && !strcmp(key,hex)) || (!strcmp(key,"photo") && photo_mode(mode));
         GtkStyleContext *style=gtk_widget_get_style_context(b);
         if(chosen)gtk_style_context_add_class(style,"chosen");else gtk_style_context_remove_class(style,"chosen");
-        if(!strcmp(key,"forget"))gtk_widget_set_sensitive(b,g_file_test("wallpaper.jpg",G_FILE_TEST_IS_REGULAR));
+        if(!strcmp(key,"forget") || !strcmp(key,"photo"))gtk_widget_set_visible(b,saved);
+        GtkWidget *check=g_object_get_data(G_OBJECT(b),"tick");
+        if(check)gtk_widget_set_opacity(check,chosen?1:0);
+        if(key[0]=='#')gtk_widget_queue_draw(gtk_bin_get_child(GTK_BIN(b)));
+    }
+    GtkWidget *layout=g_object_get_data(G_OBJECT(page),"wall-layout");
+    gtk_widget_set_sensitive(layout,saved);
+    if(photo_mode(mode) || gtk_combo_box_get_active(GTK_COMBO_BOX(layout))<0) {
+        g_object_set_data(G_OBJECT(layout),"sync",GINT_TO_POINTER(1));
+        gtk_combo_box_set_active(GTK_COMBO_BOX(layout),!strcmp(mode,"fit"));
+        g_object_set_data(G_OBJECT(layout),"sync",NULL);
     }
 }
 static void wallpaper_error(Panel *p,gboolean failed){
@@ -151,10 +188,14 @@ static void install_wallpaper(Panel *p,int w,int h,const char *mode,GdkPixbuf *i
     if(p->wallpaper)XFreePixmap(d,p->wallpaper);
     p->wallpaper=pix;p->wallpaper_width=w;p->wallpaper_height=h;
     p->pixmap_width=image?w:1;p->pixmap_height=image?h:1;
+    g_strlcpy(p->painted_mode,mode,sizeof p->painted_mode);
+    wallpaper_buttons(p,mode);
     widgets_repaint(p);
     if(p->settings && p->stack){
         GtkWidget *monitor=g_object_get_data(G_OBJECT(p->stack),"monitor");
         if(monitor)gtk_widget_queue_draw(monitor);
+        GtkWidget *preview=g_object_get_data(G_OBJECT(p->stack),"wall-current");
+        if(preview)gtk_widget_queue_draw(preview);
     }
 }
 typedef struct { int w,h; gboolean dark; char mode[12]; } WallpaperJob;
@@ -191,7 +232,6 @@ static void paint_wallpaper(Panel *p) {
     g_file_get_contents("wallpaper-mode",&mode,NULL,NULL);
     if(!mode)mode=g_strdup("auto");
     p->wall_auto=!strcmp(mode,"auto");
-    wallpaper_buttons(p,mode);
     wallpaper_error(p,FALSE);
     if(!fold_mode(mode) && !photo_mode(mode)){
         install_wallpaper(p,w,h,mode,NULL);
@@ -242,13 +282,14 @@ static void queue_wallpaper(Panel *p,gboolean new_image) {
     if (p->wallpaper_timer) g_source_remove(p->wallpaper_timer);
     p->wallpaper_timer=g_timeout_add(80,wallpaper_resized,p);
 }
-static void wallpaper_choice(GtkButton *button,Panel *p){
-    const char *mode=g_object_get_data(G_OBJECT(button),"mode");
+static void wallpaper_set(Panel *p,const char *mode){
+    GtkWidget *page=p->stack?gtk_stack_get_child_by_name(GTK_STACK(p->stack),"wallpaper"):NULL;
+    GtkEntry *entry=page?g_object_get_data(G_OBJECT(page),"wall-entry"):NULL;
     char hex[8];
     if(!strcmp(mode,"color")){
         g_autofree char *current=NULL;
-        g_file_get_contents("wallpaper-mode",&current,NULL,NULL);
-        GdkRGBA rgb=wallpaper_color(current);
+        if(!entry)g_file_get_contents("wallpaper-mode",&current,NULL,NULL);
+        GdkRGBA rgb=wallpaper_color(entry && wall_hex(gtk_entry_get_text(entry),hex)?hex:current);
         // Keep a reference across the nested loop if the parent closes.
         g_autoptr(GtkWidget) dialog=g_object_ref_sink(gtk_color_chooser_dialog_new(T("自选颜色"),GTK_WINDOW(p->settings)));
         GtkColorChooser *picker=GTK_COLOR_CHOOSER(dialog);
@@ -261,9 +302,17 @@ static void wallpaper_choice(GtkButton *button,Panel *p){
         }
         gtk_color_chooser_get_rgba(picker,&rgb);
         gtk_widget_destroy(dialog);
-        g_snprintf(hex,sizeof hex,"#%02x%02x%02x",(unsigned)(255*CLAMP(rgb.red,0.,1.)+.5),
-                   (unsigned)(255*CLAMP(rgb.green,0.,1.)+.5),(unsigned)(255*CLAMP(rgb.blue,0.,1.)+.5));
+        wall_rgb(rgb,hex);
         mode=hex;
+    }
+    if(!strcmp(mode,"apply")){
+        if(!entry || !wall_hex(gtk_entry_get_text(entry),hex))return;
+        mode=hex;
+    }
+    if(!strcmp(mode,"photo")){
+        if(!page)return;
+        GtkComboBox *layout=g_object_get_data(G_OBJECT(page),"wall-layout");
+        mode=gtk_combo_box_get_active(layout)==1?"fit":"fill";
     }
     if(!strcmp(mode,"forget")){
         g_autoptr(GtkWidget) d=g_object_ref_sink(gtk_message_dialog_new(GTK_WINDOW(p->settings),
@@ -283,37 +332,225 @@ static void wallpaper_choice(GtkButton *button,Panel *p){
     if(g_file_set_contents("wallpaper-mode",mode,-1,NULL)) paint_wallpaper(p);
 }
 static GtkWidget *settings_card(GtkWidget *);
-static void wallpaper_controls(GtkWidget *page,Panel *p){
-    const char *names[]={T("跟随系统"),T("浅色"),T("深色"),T("默认灰"),T("石墨"),T("海蓝"),T("自选颜色"),
-                         T("从手机选择图片…"),T("适应"),T("填满"),T("移除本地壁纸副本")};
-    const char *modes[]={"auto","light","dark","default","slate","blue","color","pick","fit","fill","forget"};
-    GtkWidget *row=NULL,*card=NULL;
-    GSList *buttons=NULL;
-    for(guint i=0;i<G_N_ELEMENTS(modes);i++){
-        if(i==0 || i==3 || i==7) {
-            card=settings_card(page);
-            g_autofree char *heading=g_strdup_printf("%s · %s",T("默认壁纸"),T("折光"));
-            GtkWidget *title=gtk_label_new(i==0?heading:i==3?T("纯色背景"):T("我的图片"));
-            gtk_label_set_xalign(GTK_LABEL(title),0);
-            gtk_style_context_add_class(gtk_widget_get_style_context(title),"card-title");
-            gtk_box_pack_start(GTK_BOX(card),title,FALSE,FALSE,0);
-        }
-        if(!i || i==3 || i==7 || i==10){
-            row=gtk_flow_box_new();
-            gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(row),GTK_SELECTION_NONE);
-            gtk_flow_box_set_min_children_per_line(GTK_FLOW_BOX(row),1);
-            gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(row),4);
-            gtk_flow_box_set_column_spacing(GTK_FLOW_BOX(row),6);
-            gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(row),4);
-            gtk_box_pack_start(GTK_BOX(card),row,FALSE,FALSE,0);
-        }
-        GtkWidget *b=gtk_button_new_with_label(names[i]);
-        g_object_set_data(G_OBJECT(b),"mode",(gpointer)modes[i]);
-        g_signal_connect(b,"clicked",G_CALLBACK(wallpaper_choice),p);
-        gtk_widget_set_halign(b,GTK_ALIGN_START);
-        gtk_flow_box_insert(GTK_FLOW_BOX(row),b,-1);
-        buttons=g_slist_prepend(buttons,b);
+static GtkWidget *settings_combo(GtkWidget *combo);
+static void wallpaper_choice(gpointer button,Panel *p){
+    if(!g_object_get_data(G_OBJECT(button),"sync"))
+        wallpaper_set(p,g_object_get_data(G_OBJECT(button),"mode"));
+}
+static GtkWidget *wall_button(Panel *p,GSList **buttons,const char *mode,const char *label){
+    GtkWidget *b=label?gtk_button_new_with_label(label):gtk_button_new();
+    g_object_set_data(G_OBJECT(b),"mode",(gpointer)mode);
+    g_signal_connect(b,"clicked",G_CALLBACK(wallpaper_choice),p);
+    *buttons=g_slist_prepend(*buttons,b);
+    return b;
+}
+static void wall_heading(GtkWidget *box,const char *text){
+    GtkWidget *heading=gtk_label_new(text);
+    gtk_label_set_xalign(GTK_LABEL(heading),0);
+    gtk_style_context_add_class(gtk_widget_get_style_context(heading),"card-title");
+    gtk_box_pack_start(GTK_BOX(box),heading,FALSE,FALSE,0);
+}
+// Reuse the installed root pixmap, including the 1x1 solid-color case.
+static gboolean wall_current(GtkWidget *view,cairo_t *cr,Panel *p){
+    if(!p->wallpaper || !p->pixmap_width || !p->pixmap_height)return TRUE;
+    Display *d=GDK_DISPLAY_XDISPLAY(gtk_widget_get_display(view));
+    cairo_surface_t *surface=cairo_xlib_surface_create(d,p->wallpaper,DefaultVisual(d,DefaultScreen(d)),
+                                                       p->pixmap_width,p->pixmap_height);
+    cairo_scale(cr,(double)gtk_widget_get_allocated_width(view)/p->pixmap_width,
+                   (double)gtk_widget_get_allocated_height(view)/p->pixmap_height);
+    cairo_set_source_surface(cr,surface,0,0);
+    cairo_pattern_set_extend(cairo_get_source(cr),CAIRO_EXTEND_PAD);
+    cairo_paint(cr);
+    cairo_surface_destroy(surface);
+    return TRUE;
+}
+// Decode only two bounded previews, on first map. A closed page drops the result.
+static void wall_thumbs(GTask *task,gpointer source,gpointer data,GCancellable *cancel){
+    GPtrArray *images=g_ptr_array_new_with_free_func(g_object_unref);
+    for(int i=0;i<2;i++){
+        g_autoptr(GdkPixbuf) raw=fold_image(i,272,112);
+        if(!raw)break;
+        int w=gdk_pixbuf_get_width(raw),h=gdk_pixbuf_get_height(raw);
+        GdkPixbuf *small=gdk_pixbuf_scale_simple(raw,272,MAX(1,272*h/w),GDK_INTERP_BILINEAR);
+        if(!small)break;
+        g_ptr_array_add(images,small);
     }
+    g_task_return_pointer(task,images,(GDestroyNotify)g_ptr_array_unref);
+}
+static void wall_thumbs_ready(GObject *source,GAsyncResult *result,gpointer data){
+    g_autoptr(GPtrArray) images=g_task_propagate_pointer(G_TASK(result),NULL);
+    g_autoptr(GtkWidget) row=g_weak_ref_get(data);
+    g_weak_ref_clear(data);g_free(data);
+    if(!row || !gtk_widget_get_parent(row) || !images || images->len!=2)return;
+    g_object_set_data_full(G_OBJECT(row),"thumbs",g_steal_pointer(&images),(GDestroyNotify)g_ptr_array_unref);
+    gtk_widget_queue_draw(row);
+}
+static void wall_map(GtkWidget *row,gpointer unused){
+    if(g_object_get_data(G_OBJECT(row),"started"))return;
+    g_object_set_data(G_OBJECT(row),"started",GINT_TO_POINTER(1));
+    GWeakRef *ref=g_new0(GWeakRef,1);g_weak_ref_init(ref,row);
+    g_autoptr(GTask) task=g_task_new(NULL,NULL,wall_thumbs_ready,ref);
+    g_task_run_in_thread(task,wall_thumbs);
+}
+static gboolean wall_sample(GtkWidget *area,cairo_t *cr,GtkWidget *row){
+    GPtrArray *images=g_object_get_data(G_OBJECT(row),"thumbs");
+    if(!images)return TRUE;
+    int which=GPOINTER_TO_INT(g_object_get_data(G_OBJECT(area),"index"));
+    int w=gtk_widget_get_allocated_width(area),h=gtk_widget_get_allocated_height(area);
+    // The automatic option shows both appearances using the same two thumbnails.
+    if(!which){
+        cairo_save(cr);
+        wallpaper_paint(cr,w,h,"fill",g_ptr_array_index(images,0));
+        cairo_restore(cr);
+        cairo_move_to(cr,w*.54,0);cairo_line_to(cr,w,0);
+        cairo_line_to(cr,w,h);cairo_line_to(cr,w*.39,h);cairo_close_path(cr);cairo_clip(cr);
+    }
+    wallpaper_paint(cr,w,h,"fill",g_ptr_array_index(images,which==1?0:1));
+    return TRUE;
+}
+static gboolean wall_chip(GtkWidget *w,cairo_t *cr,GtkWidget *button){
+    GdkRGBA rgb=wallpaper_color(g_object_get_data(G_OBJECT(button),"mode"));
+    gdk_cairo_set_source_rgba(cr,&rgb);cairo_paint(cr);
+    if(gtk_style_context_has_class(gtk_widget_get_style_context(button),"chosen")){
+        double ink=rgb.red*.3+rgb.green*.6+rgb.blue*.1>.56?0:1;
+        cairo_set_source_rgb(cr,ink,ink,ink);
+        cairo_translate(cr,gtk_widget_get_allocated_width(w)*.5,gtk_widget_get_allocated_height(w)*.5);
+        cairo_set_line_width(cr,2);cairo_move_to(cr,-6,0);cairo_line_to(cr,-2,4);cairo_line_to(cr,6,-5);cairo_stroke(cr);
+    }
+    return TRUE;
+}
+static gboolean wall_custom(GtkWidget *area,cairo_t *cr,GtkEntry *entry){
+    char hex[8];
+    if(wall_hex(gtk_entry_get_text(entry),hex)){
+        GdkRGBA color=wallpaper_color(hex);
+        gdk_cairo_set_source_rgba(cr,&color);
+        cairo_paint(cr);
+    }
+    return TRUE;
+}
+static void wall_validate(GtkEntry *entry,GtkWidget *apply){
+    char hex[8];
+    gtk_widget_set_sensitive(apply,wall_hex(gtk_entry_get_text(entry),hex));
+}
+static void wallpaper_controls(GtkWidget *page,Panel *p){
+    GSList *buttons=NULL;
+    int scale=MAX(100,p->scale);
+    GtkWidget *row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,18);
+    gtk_box_pack_start(GTK_BOX(settings_card(page)),row,FALSE,FALSE,0);
+    GtkWidget *preview=gtk_drawing_area_new();
+    gtk_widget_set_size_request(preview,224*scale/100,126*scale/100);
+    gtk_widget_set_valign(preview,GTK_ALIGN_CENTER);
+    g_signal_connect(preview,"draw",G_CALLBACK(wall_current),p);
+    g_object_set_data(G_OBJECT(p->stack),"wall-current",preview);
+    gtk_box_pack_start(GTK_BOX(row),preview,FALSE,FALSE,0);
+    GtkWidget *facts=gtk_box_new(GTK_ORIENTATION_VERTICAL,5);
+    gtk_widget_set_valign(facts,GTK_ALIGN_CENTER);
+    gtk_box_pack_start(GTK_BOX(row),facts,TRUE,TRUE,0);
+    GtkWidget *title=gtk_label_new(NULL);
+    gtk_label_set_ellipsize(GTK_LABEL(title),PANGO_ELLIPSIZE_END);
+    gtk_label_set_xalign(GTK_LABEL(title),0);
+    gtk_style_context_add_class(gtk_widget_get_style_context(title),"card-title");
+    g_object_set_data(G_OBJECT(page),"wall-title",title);
+    gtk_box_pack_start(GTK_BOX(facts),title,FALSE,FALSE,0);
+    GtkWidget *hint=gtk_label_new(T("仅用于 xdesx 桌面"));
+    gtk_label_set_xalign(GTK_LABEL(hint),0);
+    gtk_box_pack_start(GTK_BOX(facts),hint,FALSE,FALSE,0);
+    GtkWidget *pick=wall_button(p,&buttons,"pick",T("从手机选择图片…"));
+    gtk_style_context_add_class(gtk_widget_get_style_context(pick),"primary");
+    gtk_widget_set_halign(pick,GTK_ALIGN_START);
+    gtk_box_pack_start(GTK_BOX(facts),pick,FALSE,FALSE,3);
+    wall_heading(page,T("默认壁纸"));
+    row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,10);
+    gtk_box_set_homogeneous(GTK_BOX(row),TRUE);
+    gtk_box_pack_start(GTK_BOX(page),row,FALSE,FALSE,0);
+    g_signal_connect(row,"map",G_CALLBACK(wall_map),NULL);
+    for(int i=0;i<3;i++){
+        GtkWidget *b=wall_button(p,&buttons,wall_modes[i],NULL);
+        gtk_style_context_add_class(gtk_widget_get_style_context(b),"wall-card");
+        GtkWidget *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,5);
+        gtk_container_add(GTK_CONTAINER(b),box);
+        GtkWidget *image=gtk_drawing_area_new();
+        gtk_widget_set_size_request(image,-1,82*scale/100);
+        g_object_set_data(G_OBJECT(image),"index",GINT_TO_POINTER(i));
+        g_signal_connect(image,"draw",G_CALLBACK(wall_sample),row);
+        gtk_box_pack_start(GTK_BOX(box),image,FALSE,FALSE,0);
+        GtkWidget *caption=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,4);
+        GtkWidget *name=gtk_label_new(T(wall_titles[i])),*check=gtk_label_new("✓");
+        gtk_label_set_xalign(GTK_LABEL(name),0);
+        gtk_label_set_ellipsize(GTK_LABEL(name),PANGO_ELLIPSIZE_END);
+        gtk_widget_set_tooltip_text(b,T(wall_titles[i]));
+        atk_object_set_name(gtk_widget_get_accessible(b),T(wall_titles[i]));
+        gtk_box_pack_start(GTK_BOX(caption),name,TRUE,TRUE,3);
+        gtk_box_pack_end(GTK_BOX(caption),check,FALSE,FALSE,3);
+        g_object_set_data(G_OBJECT(b),"tick",check);
+        gtk_box_pack_start(GTK_BOX(box),caption,FALSE,FALSE,0);
+        gtk_box_pack_start(GTK_BOX(row),b,TRUE,TRUE,0);
+    }
+    wall_heading(page,T("纯色背景"));
+    GtkWidget *card=settings_card(page);
+    row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+    gtk_box_set_homogeneous(GTK_BOX(row),TRUE);
+    gtk_box_pack_start(GTK_BOX(card),row,FALSE,FALSE,0);
+    for(int i=0;i<8;i++){
+        GtkWidget *b=wall_button(p,&buttons,wall_tones[i],NULL);
+        gtk_style_context_add_class(gtk_widget_get_style_context(b),"wall-chip");
+        GtkWidget *area=gtk_drawing_area_new();
+        gtk_widget_set_size_request(area,18,32*scale/100);
+        g_signal_connect(area,"draw",G_CALLBACK(wall_chip),b);
+        gtk_container_add(GTK_CONTAINER(b),area);
+        gtk_widget_set_tooltip_text(b,T(wall_names[i]));
+        atk_object_set_name(gtk_widget_get_accessible(b),T(wall_names[i]));
+        gtk_box_pack_start(GTK_BOX(row),b,TRUE,TRUE,0);
+    }
+    row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+    gtk_box_pack_start(GTK_BOX(card),row,FALSE,FALSE,0);
+    GtkWidget *entry=gtk_entry_new();
+    GtkWidget *picker=wall_button(p,&buttons,"color",NULL);
+    GtkWidget *sample=gtk_drawing_area_new();
+    gtk_widget_set_size_request(sample,26*scale/100,22*scale/100);
+    gtk_container_add(GTK_CONTAINER(picker),sample);
+    g_signal_connect_object(sample,"draw",G_CALLBACK(wall_custom),entry,0);
+    g_signal_connect_object(entry,"changed",G_CALLBACK(gtk_widget_queue_draw),sample,G_CONNECT_SWAPPED);
+    gtk_widget_set_tooltip_text(picker,T("自选颜色"));
+    atk_object_set_name(gtk_widget_get_accessible(picker),T("自选颜色"));
+    gtk_box_pack_start(GTK_BOX(row),gtk_label_new(T("自选颜色")),FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(row),picker,FALSE,FALSE,0);
+    gtk_entry_set_max_length(GTK_ENTRY(entry),7);
+    gtk_entry_set_width_chars(GTK_ENTRY(entry),8);
+    gtk_entry_set_max_width_chars(GTK_ENTRY(entry),10);
+    gtk_widget_set_tooltip_text(entry,T("六位十六进制颜色"));
+    atk_object_set_name(gtk_widget_get_accessible(entry),T("六位十六进制颜色"));
+
+    g_object_set_data(G_OBJECT(page),"wall-entry",entry);
+    GtkWidget *apply=wall_button(p,&buttons,"apply",T("应用纯色"));
+
+    g_signal_connect_object(entry,"changed",G_CALLBACK(wall_validate),apply,0);
+    g_object_set_data(G_OBJECT(entry),"mode","apply");
+    g_signal_connect(entry,"activate",G_CALLBACK(wallpaper_choice),p);
+    gtk_box_pack_end(GTK_BOX(row),apply,FALSE,FALSE,0);
+    gtk_box_pack_end(GTK_BOX(row),entry,FALSE,FALSE,0);
+    wall_heading(page,T("我的图片"));
+    card=settings_card(page);
+    GtkWidget *photo=wall_button(p,&buttons,"photo",T("使用本地图片"));
+    gtk_widget_set_no_show_all(photo,TRUE);
+    gtk_box_pack_start(GTK_BOX(card),photo,FALSE,FALSE,0);
+    row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+    gtk_box_pack_start(GTK_BOX(card),row,FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(row),gtk_label_new(T("图片布局")),FALSE,FALSE,0);
+    GtkWidget *layout=settings_combo(gtk_combo_box_text_new());
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(layout),T("填满"));
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(layout),T("适应"));
+    g_object_set_data(G_OBJECT(layout),"mode","photo");
+    g_object_set_data(G_OBJECT(page),"wall-layout",layout);
+    g_signal_connect(layout,"changed",G_CALLBACK(wallpaper_choice),p);
+    gtk_box_pack_end(GTK_BOX(row),layout,FALSE,FALSE,0);
+    hint=gtk_label_new(T("填满会裁切边缘，适应保留整张图片。"));
+    gtk_label_set_line_wrap(GTK_LABEL(hint),TRUE);
+    gtk_label_set_xalign(GTK_LABEL(hint),0);
+    gtk_box_pack_start(GTK_BOX(card),hint,FALSE,FALSE,0);
+    GtkWidget *forget=wall_button(p,&buttons,"forget",T("移除本地壁纸副本"));
+    gtk_widget_set_no_show_all(forget,TRUE);
+    gtk_box_pack_start(GTK_BOX(card),forget,FALSE,FALSE,0);
     g_object_set_data_full(G_OBJECT(page),"wall-buttons",buttons,(GDestroyNotify)g_slist_free);
     GtkWidget *error=gtk_label_new(T("未能读取壁纸，已保留原背景"));
     gtk_widget_set_no_show_all(error,TRUE);
@@ -322,9 +559,5 @@ static void wallpaper_controls(GtkWidget *page,Panel *p){
     g_object_set_data(G_OBJECT(p->stack),"wall-error",error);
     g_autofree char *mode=NULL;
     g_file_get_contents("wallpaper-mode",&mode,NULL,NULL);
-    wallpaper_buttons(p,mode);
-    GtkWidget *heading=gtk_label_new(T("桌面小组件"));
-    gtk_label_set_xalign(GTK_LABEL(heading),0);
-    gtk_style_context_add_class(gtk_widget_get_style_context(heading),"card-title");
-    gtk_box_pack_start(GTK_BOX(page),heading,FALSE,FALSE,0);
+    wallpaper_buttons(p,*p->painted_mode?p->painted_mode:mode);
 }

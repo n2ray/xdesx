@@ -75,7 +75,7 @@ static void picker_status(Panel *p) {
     WidgetPicker *v=p->picker;
     g_autofree char *s=NULL;
     if(!v || !g_file_get_contents("run/widgets-status",&s,NULL,NULL))return;
-    if(!strcmp(s,"ok"))picker_load(v);
+    if(!strcmp(s,"ok") || !strcmp(s,"screen"))picker_load(v);
     else if(!strcmp(s,"authorize"))picker_message(v,T("请在手机上完成系统授权或配置"));
     else if(!strcmp(s,"cancel"))picker_message(v,T("已取消添加"));
     else picker_message(v,T("操作失败，请刷新后重试"));

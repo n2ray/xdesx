@@ -2,6 +2,10 @@
 
 基线为 [v1.1.2](https://github.com/n2ray/xdesx/tree/v1.1.2)。[设计规范](design/index.html)描述目标，下面按实际接入情况跟进。[原生主题维护说明](../../tools/xdesx/theme/README.md)列出了生成和校验命令。
 
+## beta.3 后的原生修订
+
+[按屏保存、组件滚动和十页设置复核](audit-native-after-beta3.md) 更新了 X42–X46 的状态。手机横屏、竖屏和各外屏独立。此前版本的全局集合在升级时迁入首个有效桌面。下方按版本保留当时的实现与限制。
+
 ## 1.2.0-beta.3 桌面交互
 
 [逐项移植审计和待验收场景](audit-native-beta3.md) 按 X01–X46 对照 1.1.2 原能力、HTML 定稿与本版代码。

@@ -10,6 +10,9 @@ typedef struct {
     GdkRectangle slot;
     double start_x,start_y,offset_x,offset_y;
     gboolean pressed,moving;
+    guint wheel_timer;
+    double wheel;
+    int wheel_x,wheel_y;
 } AndroidTile;
 
 struct WidgetBoard {
@@ -86,6 +89,33 @@ static void widgets_layout(Panel *p) {
         if(b->cell>=2)tile_apply(t);else gtk_widget_hide(t->window);
     }
 }
+// Both the physical wheel and two-finger scrolling reach X11 here. Batch
+// smooth motion for one frame; never issue a click or start a desktop drag.
+static gboolean tile_flush(gpointer data) {
+    AndroidTile *t=data;
+    t->wheel_timer=0;
+    int units=lround(CLAMP(t->wheel,-8.,8.)*1000);
+    t->wheel=CLAMP(t->wheel,-8.,8.)-units/1000.;
+    if(units){
+        char op[96];
+        g_snprintf(op,sizeof op,"widgets-scroll-%d-%d-%d-%s-%d",t->id,t->wheel_x,t->wheel_y,
+                   units>0?"down":"up",abs(units));
+        action(op);
+    }
+    return G_SOURCE_REMOVE;
+}
+static gboolean tile_scroll(GtkWidget *w,GdkEventScroll *e,AndroidTile *t) {
+    double delta=0;
+    if(e->direction==GDK_SCROLL_SMOOTH)delta=e->delta_y;
+    else if(e->direction==GDK_SCROLL_UP)delta=-1;
+    else if(e->direction==GDK_SCROLL_DOWN)delta=1;
+    if(!isfinite(delta) || !delta || t->pressed || !t->slot.width || !t->slot.height)return FALSE;
+    t->wheel_x=(int)CLAMP(e->x*10000/t->slot.width,0,9999);
+    t->wheel_y=(int)CLAMP(e->y*10000/t->slot.height,0,9999);
+    t->wheel+=delta;
+    if(!t->wheel_timer)t->wheel_timer=g_timeout_add(16,tile_flush,t);
+    return TRUE;
+}
 static gboolean tile_press(GtkWidget *w,GdkEventButton *e,AndroidTile *t) {
     if(e->button==3){picker_open(t->panel,t->id);return TRUE;}
     if(e->button!=1)return FALSE;
@@ -124,8 +154,16 @@ static gboolean tile_release(GtkWidget *w,GdkEventButton *e,AndroidTile *t) {
     }
     return TRUE;
 }
+static void widget_count(Panel *p,int visible) {
+    GtkButton *button=p->stack?g_object_get_data(G_OBJECT(p->stack),"widget-management"):NULL;
+    if(!button)return;
+    g_autofree char *text=g_strdup_printf("%s (%d)",T("管理小组件"),visible);
+    gtk_button_set_label(button,text);
+}
 static void widgets_reset(WidgetBoard *b) {
+    if(b->count)widget_count(b->items[0].panel,0);
     for(int i=0;i<b->count;i++){
+        if(b->items[i].wheel_timer)g_source_remove(b->items[i].wheel_timer);
         gtk_widget_destroy(b->items[i].window);
         cairo_surface_destroy(b->items[i].image);
     }
@@ -170,12 +208,14 @@ static gboolean tile_update(Panel *p,int id,cairo_surface_t *frame) {
     gtk_window_set_focus_on_map(GTK_WINDOW(w),FALSE);
     gtk_window_set_decorated(GTK_WINDOW(w),FALSE);
     gtk_window_set_deletable(GTK_WINDOW(w),FALSE);
-    gtk_widget_add_events(w,GDK_BUTTON_PRESS_MASK|GDK_BUTTON_RELEASE_MASK|GDK_BUTTON1_MOTION_MASK);
+    gtk_widget_add_events(w,GDK_BUTTON_PRESS_MASK|GDK_BUTTON_RELEASE_MASK|GDK_BUTTON1_MOTION_MASK|GDK_SCROLL_MASK|GDK_SMOOTH_SCROLL_MASK);
+    g_signal_connect(w,"scroll-event",G_CALLBACK(tile_scroll),t);
     g_signal_connect(w,"draw",G_CALLBACK(tile_draw),t);
     g_signal_connect(w,"button-press-event",G_CALLBACK(tile_press),t);
     g_signal_connect(w,"motion-notify-event",G_CALLBACK(tile_motion),t);
     g_signal_connect(w,"button-release-event",G_CALLBACK(tile_release),t);
     widgets_layout(p);
+    widget_count(p,b->count);
     return TRUE;
 }
 // Big-endian id, width, height followed by premultiplied RGBA. Consume at most one

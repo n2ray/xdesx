@@ -53,6 +53,71 @@ static void check_board(WidgetBoard *b){
         for(int j=0;j<i;j++)g_assert_false(gdk_rectangle_intersect(&s,&b->items[j].slot,NULL));
     }
 }
+static void expect_scroll(int server,const char *prefix,const char *suffix) {
+    settle(60);
+    int fd=accept(server,NULL,NULL);
+    g_assert_cmpint(fd,>=,0);
+    char line[128]={0};
+    g_assert_cmpint(read(fd,line,sizeof line-1),>,0);
+    close(fd);
+    g_assert_true(g_str_has_prefix(line,prefix));
+    g_assert_true(g_str_has_suffix(line,suffix));
+}
+static void check_scroll(AndroidTile *t) {
+    int server=socket(AF_UNIX,SOCK_STREAM|SOCK_NONBLOCK,0);
+    struct sockaddr_un a={.sun_family=AF_UNIX};
+    g_snprintf(a.sun_path+1,sizeof(a.sun_path)-1,"scroll-test-%d",getpid());
+    g_assert_cmpint(bind(server,(struct sockaddr *)&a,offsetof(struct sockaddr_un,sun_path)+1+strlen(a.sun_path+1)),==,0);
+    g_assert_cmpint(listen(server,4),==,0);
+    g_setenv("XDESK_MENU",a.sun_path+1,TRUE);
+    Display *d=GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
+    settle(100);
+    XTestFakeMotionEvent(d,-1,t->slot.x+t->slot.width/2,t->slot.y+t->slot.height/2,CurrentTime);
+    XTestFakeButtonEvent(d,5,True,CurrentTime);
+    XTestFakeButtonEvent(d,5,False,CurrentTime);XSync(d,False);
+    expect_scroll(server,"action widgets-scroll-1-","-down-1000\n");
+    GdkEventScroll e={.direction=GDK_SCROLL_SMOOTH,.delta_y=-.25,
+        .x=t->slot.width/2.,.y=t->slot.height/2.};
+    g_assert_true(tile_scroll(t->window,&e,t));
+    g_assert_true(tile_scroll(t->window,&e,t));
+    expect_scroll(server,"action widgets-scroll-1-5000-5000-","-up-500\n");
+    g_assert_false(t->pressed);
+    e.delta_y=.0004;
+    g_assert_true(tile_scroll(t->window,&e,t));
+    settle(50);
+    g_assert_true(tile_scroll(t->window,&e,t));
+    expect_scroll(server,"action widgets-scroll-1-5000-5000-","-down-1\n");
+    e.direction=GDK_SCROLL_LEFT;
+    g_assert_false(tile_scroll(t->window,&e,t));
+    g_unsetenv("XDESK_MENU");
+    close(server);
+    puts("PASS X11 wheel and coalesced smooth scroll with normalized position");
+}
+static void check_wall_page(Panel *p) {
+    GtkWidget *page=gtk_stack_get_child_by_name(GTK_STACK(p->stack),"wallpaper");
+    GtkEntry *entry=g_object_get_data(G_OBJECT(page),"wall-entry");
+    char hex[8];
+    g_assert_true(wall_hex("C5D9EC",hex));
+    g_assert_cmpstr(hex,==,"#c5d9ec");
+    g_assert_false(wall_hex("#fef",hex));
+    g_assert_false(wall_hex("ffgg00",hex));
+    int n=0;
+    for(GSList *i=g_object_get_data(G_OBJECT(page),"wall-buttons");i;i=i->next){
+        const char *name=g_object_get_data(G_OBJECT(i->data),"mode");
+        if(*name=='#')n++;
+    }
+    g_assert_cmpint(n,==,8);
+    gtk_entry_set_text(entry,"zzzzzz");
+    g_signal_emit_by_name(entry,"activate");
+    g_assert_true(p->wall_auto);
+    gtk_entry_set_text(entry,"32619B");
+    g_signal_emit_by_name(entry,"activate");settle(55);
+    g_assert_cmpint(p->pixmap_width,==,1);
+    g_assert_cmpstr(gtk_entry_get_text(entry),==,"#32619b");
+    capture("solid.png");
+    wallpaper_set(p,"auto");wait_wall(p);
+    puts("PASS wallpaper swatches, validation, apply solid and restore");
+}
 static void check_widgets(Panel *p) {
     int fd[2];
     g_assert_cmpint(socketpair(AF_UNIX,SOCK_STREAM,0,fd),==,0);
@@ -69,6 +134,7 @@ static void check_widgets(Panel *p) {
         g_assert_true(widgets_read(io,G_IO_IN,p));
     }
     g_assert_cmpint(b->count,==,1);
+    check_scroll(b->items);
     for(int i=2;i<=12;i++)g_assert_true(tile_update(p,i,cairo_image_surface_create(CAIRO_FORMAT_ARGB32,464,304)));
     check_board(b);
     AndroidTile *t=b->items;
@@ -93,10 +159,13 @@ static void check_widgets(Panel *p) {
     int original=p->scale;
     p->scale=300;widgets_layout(p);check_board(b);
     p->scale=original;widgets_layout(p);check_board(b);
+    GdkEventScroll pending={.direction=GDK_SCROLL_UP};
+    g_assert_true(tile_scroll(t->window,&pending,t));
     guint32 reset[3]={0};
     g_assert_cmpint(write(fd[1],reset,sizeof reset),==,sizeof reset);
     g_assert_true(widgets_read(io,G_IO_IN,p));
     g_assert_cmpint(b->count,==,0);
+    settle(30);
     guint32 invalid[]={GUINT32_TO_BE(3),GUINT32_TO_BE(99999),GUINT32_TO_BE(144)};
     g_assert_cmpint(write(fd[1],invalid,sizeof invalid),==,sizeof invalid);
     g_assert_false(widgets_read(io,G_IO_IN,p));
@@ -138,6 +207,8 @@ static void check_linux(Panel *p){
         g_assert_cmpstr(gtk_stack_get_visible_child_name(tabs),==,names[i]);
         if(!i)capture("ubuntu.png");
         if(i==4)capture("ssh.png");
+        g_autofree char *tab=g_strdup_printf("linux-%s.png",names[i]);
+        capture(tab);
     }
     const char *states[]={"missing","busy-download","paused","busy"};
     const char *actions[]={"linux-install","linux-cancel","linux-install","linux-install"};
@@ -308,7 +379,13 @@ int main(int argc,char **argv){
         gtk_stack_set_visible_child_name(GTK_STACK(p->stack),names[i]);
         settle(70);
         g_assert_cmpstr(gtk_stack_get_visible_child_name(GTK_STACK(p->stack)),==,names[i]);
-        if(i==3)check_linux(p);
+        if(i==3){
+            check_linux(p);
+            gtk_stack_set_visible_child_name(g_object_get_data(G_OBJECT(p->stack),"linux-pages"),"system");
+            settle(80);
+        }
+        g_autofree char *file=g_strdup_printf("settings-%s.png",names[i]);
+        capture(file);
         if(i==2)capture("wall.png");
         if(i==6)capture("audio.png");
     }
@@ -325,10 +402,15 @@ int main(int argc,char **argv){
     g_assert_cmpuint(day,!=,p->wallpaper);
     gtk_stack_set_visible_child_name(GTK_STACK(p->stack),"audio");
     settle(150);capture("dark.png");
+    gtk_stack_set_visible_child_name(GTK_STACK(p->stack),"wallpaper");
+    settle(220);
+    capture("wall-dark.png");
+    check_wall_page(p);
     Pixmap night=p->wallpaper;
     g_file_set_contents("wallpaper-mode","fit",-1,NULL);
     paint_wallpaper(p);wait_wall(p);
     g_assert_cmpuint(p->wallpaper,==,night);
+    g_assert_cmpstr(p->painted_mode,==,"auto");
     g_file_set_contents("wallpaper-mode","light",-1,NULL);
     paint_wallpaper(p);
     g_file_set_contents("wallpaper-mode","#13579b",-1,NULL);

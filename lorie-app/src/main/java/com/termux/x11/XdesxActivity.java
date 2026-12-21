@@ -2245,7 +2245,14 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             if (toolbar!=null) toolbar.geometryChanged();
             updateFullscreenGeometry(px,rotated);
         }
-        if (panel.screen(screenKey(d))) {
+        String profile=screenKey(d);
+        // A temporary phone viewer used to bootstrap a wired display must not
+        // claim the previous single widget set during the first upgrade.
+        if (widgets!=null && !(external==phoneDisplay && wiredRetry.pending())) {
+            String remote=casting()?WirelessDisplay.get(this).screenKey():null;
+            widgets.screen(remote!=null ? remote : profile);
+        }
+        if (panel.screen(profile)) {
             // The screen's own saved values are loaded together with its size: one X resize. A render % still
             // being tried belonged to the screen before and is dropped with it.
             settingsHandler.removeCallbacks(revertRender);

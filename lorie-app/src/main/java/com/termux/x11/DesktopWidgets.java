@@ -28,6 +28,20 @@ final class DesktopWidgets {
     private ParcelFileDescriptor.AutoCloseOutputStream output;
     private ExecutorService writer;
     private boolean listening, binding;
+    // Provider IDs are unique across screens. Size and position remain keyed by ID.
+    private volatile String board;
+    void screen(String identity) {
+        String next="screen-"+UUID.nameUUIDFromBytes(identity.getBytes(StandardCharsets.UTF_8));
+        if(closed || next.equals(board))return;
+        if(prefs.contains("ids")) {
+            Set<String> old=new HashSet<>(prefs.getStringSet("ids",Collections.emptySet()));
+            old.addAll(prefs.getStringSet(next,Collections.emptySet()));
+            prefs.edit().putStringSet(next,old).remove("ids").apply();
+        }
+        board=next;
+        refresh();
+        status("screen");
+    }
     private volatile boolean closed;
     // Preview requests are serialized and never block the menu server or Android UI.
     private final ThreadPoolExecutor catalogWorker=new ThreadPoolExecutor(0,1,6,TimeUnit.SECONDS,
@@ -52,19 +66,24 @@ final class DesktopWidgets {
             };
         }
     }
-    private List<Integer> ids() {
+    private List<Integer> ids() { return ids(board); }
+    private List<Integer> ids(String group) {
+        if(group==null)return Collections.emptyList();
         List<Integer> result=new ArrayList<>();
-        for(String id:prefs.getStringSet("ids",Collections.emptySet())) {
+        for(String id:prefs.getStringSet(group,Collections.emptySet())) {
             try { result.add(Integer.valueOf(id)); } catch(NumberFormatException ignored) {}
         }
         Collections.sort(result);
         return result;
     }
-    private void save(List<Integer> ids) {
-        prefs.edit().remove("pending").remove("provider").putStringSet("ids",toSet(ids)).apply();
+    private void save(String group,List<Integer> ids,int addedId) {
+        prefs.edit().remove("pending").remove("provider").remove("pending-screen").putStringSet(group,toSet(ids)).apply();
         binding=false;
+        if(group.equals(board)) {
+            if(output==null || !listening)refresh();
+            else attach(addedId);
+        }
         status("ok");
-        refresh();
     }
     // A controller can be recreated while the same X server and panel keep running.
     void requestConnection() {
@@ -171,7 +190,9 @@ final class DesktopWidgets {
     void command(String[] cmd) {
         if(closed || activity.isFinishing())return;
         try{
+            if(board==null){status("error");return;}
             if(cmd[1].equals("tap")){tap(cmd);return;}
+            if(cmd[1].equals("scroll")){scroll(cmd);return;}
             init();
             List<Integer> ids=ids();
             if(cmd[1].equals("add")){
@@ -189,16 +210,24 @@ final class DesktopWidgets {
                 ids.remove(Integer.valueOf(id));
                 prefs.edit().remove("size-"+id).apply();
                 new File(activity.getFilesDir(),"xd/config/widget-"+id).delete();
-                prefs.edit().putStringSet("ids",toSet(ids)).apply();
-                refresh();
+                prefs.edit().putStringSet(board,toSet(ids)).apply();
+                detach(id);
+                if(ids.isEmpty())disconnect();
+                else resetDesktop();
             }else if(cmd[1].equals("size")){
                 AppWidgetProviderInfo info=manager.getAppWidgetInfo(id);
                 if(info==null){status("error");return;}
                 int x=Integer.parseInt(cmd[3]),y=Integer.parseInt(cmd[4]);
                 int[] a=bounds(info,true),b=bounds(info,false);
                 if(x<a[1]||x>a[2]||y<b[1]||y>b[2]){status("error");return;}
-                prefs.edit().putInt("size-"+id,x*10+y).apply();
-                refresh();
+                if(x!=cells(id,a,true) || y!=cells(id,b,false)){
+                    prefs.edit().putInt("size-"+id,x*10+y).apply();
+                    if(listening) {
+                        detach(id);
+                        resetDesktop();
+                        attach(id);
+                    } else refresh();
+                }
             }
             status("ok");
         }catch(RuntimeException e){if(cmd[1].equals("add"))binding=false;status("error");}
@@ -212,14 +241,14 @@ final class DesktopWidgets {
         int id=prefs.getInt("pending",-1);
         if(id<=0)return;
         try { host.deleteAppWidgetId(id); } catch(RuntimeException ignored) {}
-        prefs.edit().remove("pending").remove("provider").apply();
+        prefs.edit().remove("pending").remove("provider").remove("pending-screen").apply();
     }
     private void bind(AppWidgetProviderInfo info) {
         try {
             cancelPending();
             int id=host.allocateAppWidgetId();
             if(id<=0){binding=false;status("error");return;}
-            prefs.edit().putInt("pending",id).putString("provider",info.provider.flattenToString()).apply();
+            prefs.edit().putInt("pending",id).putString("pending-screen",board).putString("provider",info.provider.flattenToString()).apply();
             if(manager.bindAppWidgetIdIfAllowed(id,info.provider))result(BIND,Activity.RESULT_OK);
             else { status("authorize"); activity.startActivityForResult(new Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,id)
@@ -243,9 +272,12 @@ final class DesktopWidgets {
                 host.startAppWidgetConfigureActivityForResult(activity,id,0,CONFIGURE,null);
                 return true;
             }
-            List<Integer> ids=ids();
+            // An authorization can return after a cable was unplugged.
+            String group=prefs.getString("pending-screen",board);
+            if(group==null){cancelPending();binding=false;status("error");return true;}
+            List<Integer> ids=ids(group);
             if(!ids.contains(id))ids.add(id);
-            save(ids);
+            save(group,ids,id);
         } catch(RuntimeException e) { cancelPending();binding=false;status("error"); }
         return true;
     }
@@ -301,17 +333,29 @@ final class DesktopWidgets {
             send(null,new byte[12],null); // reset the desktop list, keep saved grid positions
             host.startListening();
             listening=true;
-            for(int id:ids) {
-                AppWidgetProviderInfo info=manager.getAppWidgetInfo(id);
-                if(info==null)continue; // a package may be temporarily unavailable
-                try {
-                    Tile tile=new Tile(id,info);
-                    tiles.put(id,tile);
-                    root.addView(tile,new FrameLayout.LayoutParams(1,1));
-                    tile.changed();
-                } catch(RuntimeException e){unavailable();}
-            }
+            for(int id:ids)attach(id);
         } catch(RuntimeException e){disconnect();unavailable();}
+    }
+    private void attach(int id) {
+        try {
+            AppWidgetProviderInfo info=manager.getAppWidgetInfo(id);
+            if(info==null)return;
+            Tile tile=new Tile(id,info);
+            tiles.put(id,tile);
+            root.addView(tile,new FrameLayout.LayoutParams(1,1));
+            tile.changed();
+        } catch(RuntimeException e){unavailable();}
+    }
+    private void detach(int id) {
+        Tile old=tiles.remove(id);
+        if(old!=null)root.removeView(old);
+    }
+    // Preserve the other providers' adapters and scroll offsets. The v1 desktop
+    // needs a fresh inventory on deletion or resize, but not a host restart.
+    private void resetDesktop() {
+        if(output==null){requestConnection();return;}
+        send(null,new byte[12],null);
+        for(Tile tile:tiles.values())tile.changed();
     }
     private void send(Tile tile,byte[] header,byte[] pixels) {
         OutputStream stream=output;
@@ -325,6 +369,34 @@ final class DesktopWidgets {
     }
     private int span(int px) {
         return Math.max(1,Math.min(6,(int)Math.ceil((px/activity.getResources().getDisplayMetrics().density+8)/80)));
+    }
+    // Coordinates are normalized to the actual desktop tile. Deliver wheel
+    // input, never a fake tap or swipe (which could open a message).
+    private void scroll(String[] cmd) {
+        if(cmd.length!=7)return;
+        Tile tile=tiles.get(Integer.parseInt(cmd[2]));
+        if(tile==null)return;
+        int x=Integer.parseInt(cmd[3]),y=Integer.parseInt(cmd[4]),units=Integer.parseInt(cmd[6]);
+        if(x<0 || y<0 || x>=10000 || y>=10000 || units<=0 || units>8000)return;
+        float steps=units/1000f;
+        if("down".equals(cmd[5]))steps=-steps;
+        else if(!"up".equals(cmd[5]))return;
+        if(wheel(tile.view,tile.width*x/10000f,tile.height*y/10000f,steps))tile.changed();
+    }
+    static boolean wheel(View view,float x,float y,float steps) {
+        MotionEvent.PointerProperties pointer=new MotionEvent.PointerProperties();
+        pointer.id=0;
+        pointer.toolType=MotionEvent.TOOL_TYPE_MOUSE;
+        MotionEvent.PointerCoords point=new MotionEvent.PointerCoords();
+        point.x=x; point.y=y;
+        point.setAxisValue(MotionEvent.AXIS_VSCROLL,steps);
+        long now=SystemClock.uptimeMillis();
+        MotionEvent event=MotionEvent.obtain(now,now,MotionEvent.ACTION_SCROLL,1,
+            new MotionEvent.PointerProperties[]{pointer},new MotionEvent.PointerCoords[]{point},
+            0,0,1f,1f,0,0,InputDevice.SOURCE_MOUSE,0);
+        try {
+            return view.dispatchGenericMotionEvent(event);
+        } finally {event.recycle();}
     }
     void tap(String[] cmd) {
         if(cmd.length!=5 || cmd[2].length()>10)return;

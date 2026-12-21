@@ -25,6 +25,7 @@ typedef struct {
     guint flags,route_generation;
     gchar *routes,*output_info;
     gboolean wall_auto;
+    char painted_mode[12];
     GtkWidget *clock, *volume, *volume_popup, *network_button;
     GtkWidget *date_label, *clock_label, *date_art, *clock_art, *volume_art, *status_strip;
     GtkAdjustment *volume_level;
@@ -502,6 +503,7 @@ static void refresh(Panel *p) {
         gtk_widget_set_tooltip_text(p->clock,T("时钟"));
         const char *ime=g_strv_length(fields)>6?fields[6]:"";
         gchar *tip=g_strdup_printf("%s · %s",T("切换安卓输入法"),ime);
+        g_object_set_data_full(G_OBJECT(p->ime_button),"input-name",g_strdup(ime),g_free);
         gtk_widget_set_tooltip_text(p->ime_button,tip);
         atk_object_set_name(gtk_widget_get_accessible(p->ime_button),tip);
         g_free(tip);
@@ -620,6 +622,7 @@ static void state_changed(GFileMonitor *m,GFile *file,GFile *other,GFileMonitorE
     if (!g_strcmp0(name,"wallpaper-update") || !g_strcmp0(target,"wallpaper-update")) queue_wallpaper(p,TRUE);
     if (!g_strcmp0(name,"notify-state") || !g_strcmp0(target,"notify-state")) {
         int previous=p->notify_names;notification_refresh(p);
+        if(p->settings)sync_access(p);
         if(p->settings && previous!=p->notify_names)update_setting_values(p);
     }
     if (p->mac_manager && (!g_strcmp0(name,"mac-hosts") || !g_strcmp0(target,"mac-hosts")))
