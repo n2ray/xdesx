@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>xdesx 1.2.0 · 双屏界面状态审计</title>
+<style>
+:root{color-scheme:light dark;--bg:#fafbfd;--fg:#172132;--sub:#506078;--line:#dce1ea;--accent:#1256c7;--tray:#ecf0f6}
+@media(prefers-color-scheme:dark){:root{--bg:#191e28;--fg:#f4f6fc;--sub:#b1bed2;--line:#3d4656;--accent:#91baff;--tray:#242b36}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:1076px;padding:24px clamp(18px,4vw,48px) 56px;background:var(--bg);color:var(--fg);font:15px/1.65 system-ui,"PingFang SC",sans-serif}
+header,nav{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap}
+header{justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:16px}
+header,small,figcaption{font-size:14px;color:var(--sub)}
+a{color:var(--accent);text-underline-offset:4px;text-decoration-thickness:1px}
+h1{font-size:clamp(26px,4vw,38px);letter-spacing:-.03em;margin:28px 0 4px}
+h2{font-size:21px;margin:32px 0 10px}
+p{margin:8px 0}li{margin:7px 0}ul{padding-left:20px}
+.lead{font-size:18px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+figure{margin:0}figure>a{display:flex;align-items:center;justify-content:center;height:244px;background:var(--tray);padding:12px;border-radius:6px}
+img{max-width:100%;max-height:100%;object-fit:contain}
+figcaption{margin-top:8px}b{color:var(--fg)}
+table{width:100%;border-collapse:collapse;line-height:1.55}
+td,th{padding:12px 12px 12px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--sub);font-size:14px}td:first-child{width:18%;font-weight:550}td:nth-child(2){width:31%;color:var(--sub)}
+td:last-child{padding-right:0}
+@media(max-width:700px){.grid{grid-template-columns:1fr}figure>a{height:auto}img{max-height:310px}thead{display:none}table,tbody,tr,td{display:block}tr{padding:12px 0;border-bottom:1px solid var(--line)}td,td:first-child,td:nth-child(2){width:100%;border:0;padding:2px 0}td:nth-child(2):before{content:"原有风险 · "}}
+</style>
+<header><b>xdesx　/　1.2.0　设计评审</b><nav><a href="../xdesx.html">双屏原型</a><a href="../updates.html">更新流程</a><a href="../cutouts.html">开孔布局</a></nav></header>
+<main>
+<h1>双屏界面状态审计</h1>
+<p class="lead">常驻入口说明能做什么。只有确认用户需要关注时，才突出显示状态。</p>
+<p>本轮重点修正了三种误导。没有权限时仍能看到手机通知，保存设备后就显示已连接，正常运行时仍提示恢复或重试。下表链接可直接打开相应的模拟场景。</p>
+<small>2026-12-20　·　以 1.1.2 为基线　·　结论适用于 V5 交互原型，未对已发布的应用作故障判定。</small>
+<h2>三处关键变化</h2>
+<div class="grid">
+<figure><a href="../shots/status-permission.png"><img alt="通知中心提示尚未授权，仅显示桌面文件通知" src="../shots/status-permission.png"></a><figcaption><b>未授权</b>　手机消息不参与展示、计数或清除。桌面自己的通知仍可用。</figcaption></figure>
+<figure><a href="../shots/status-mac.png"><img alt="三台已保存的 Mac，只有 Studio.local 显示已连接" src="../shots/status-mac.png"></a><figcaption><b>已保存与已连接</b>　仅实际会话对应的设备显示已连接。切换失败保留原会话。</figcaption></figure>
+<figure><a href="../shots/status-ssh-failure.png"><img alt="SSH 启用开关下方的启动失败状态和重试操作" src="../shots/status-ssh-failure.png"></a><figcaption><b>启动失败</b>　开关表示启用意愿，服务状态单独说明。<a href="../shots/status-ssh-running.png">恢复运行后</a>撤掉重试，显示连接方式。</figcaption></figure>
+</div>
+<h2>逐项复核</h2>
+<table>
+<thead><tr><th>打开场景</th><th>容易造成的误解</th><th>原型中的判断规则</th></tr></thead>
+<tbody>
+<tr><td><a href="../shots/phone-more-wired.png">手机更多</a></td><td>从手机打开全局设置或切换窗口，操作结果却出现在桌面。</td><td>窗口操作和设置留在桌面。手机保留设备、输入、恢复和系统操作。无线显示被有线外屏占用时只显示状态。</td></tr>
+<tr><td><a href="../xdesx.html?demo=updates">软件更新</a></td><td>看到「更新」就以为有新版。</td><td>手机「更多」提供「检查更新」，桌面只显示版本状态。日常只显示当前版本。<a href="../xdesx.html?demo=upgrade">确认有新版</a>才强调版本号。<a href="../xdesx.html?demo=checkFailed">检查失败</a>可重试，不推断已是最新版。下载和待安装分开。</td></tr>
+<tr><td><a href="../xdesx.html?demo=tasks">顶栏与启动器</a></td><td>窗口数字像未读消息，设备名称旁常亮绿点暗示连接正常。</td><td>同应用 2–9 个窗口使用圆形数字角标，10 个起显示中性实心点，悬停与读屏保留准确数量，当前窗口单独标识。设备名为只读信息，底栏只保留齿轮进入设置。弹出菜单的展开状态跟随面板开合。</td></tr>
+<tr><td><a href="../xdesx.html?demo=noticeOff">通知权限</a></td><td>未授权、服务中断和确实没有消息看起来相同。</td><td>未授权显示授权入口，<a href="../xdesx.html?demo=noticeLost">服务断开</a>显示重新连接。两种情况下都只处理桌面通知。连接正常且列表为空，才显示「暂无通知」。</td></tr>
+<tr><td><a href="../xdesx.html?demo=notice">通知与隐私</a></td><td>折叠掩盖未读、隐藏正文后仍写「新通知」、免打扰等同已读。</td><td>折叠优先显示未读项。<a href="../shots/status-private.png">隐私模式</a>只写「内容已隐藏」。免打扰隐藏提醒，保留未读。全部已读后移除批量已读操作。清除在桌面确认，涉及手机通知时明确说明。</td></tr>
+<tr><td><a href="../xdesx.html?demo=fault">显示与恢复</a></td><td>日常设置看起来像画面已出错，移动窗口又会清掉故障。</td><td><a href="../shots/status-display.png">正常时</a>使用「显示与窗口恢复」。故障时才指明异常。移动窗口只处理位置，恢复显示后再清除提示。<a href="../xdesx.html?demo=drop">输入服务断开</a>有独立提示。</td></tr>
+<tr><td><a href="../xdesx.html?demo=themes">外观与系统设置</a></td><td>评审用的主题选项容易被当成正式功能，系统连接设置重复出现。</td><td>产品内采用统一配色，明暗跟随系统。<a href="../shots/status-quick.png">控制中心</a>只提供桌面相关的操作。Wi-Fi 状态只读，网络与蓝牙由 Android 管理。<a href="../shots/status-dropdowns.png">下拉选择框</a>为箭头预留固定间距。</td></tr>
+<tr><td><a href="../xdesx.html?demo=profiles">Mac 屏幕共享</a></td><td>保存、选中、登录成功被当作同一状态。</td><td>从启动菜单的<a href="../shots/status-remote.png">「其它设备」</a>打开 Mac 屏幕共享。<a href="../shots/design-devices.png">设备列表下</a>说明仅支持「高性能」屏幕共享，列出连接要求与操作步骤。<a href="../shots/design-macEdit.png">固定 1080p</a>默认关闭，按设备保存，取消不改原值。性能测量不出现在设备表单中，手机只配合登录，「更多」不重复列出。分开记录已保存列表、登录目标和活动会话。失败不切换连接，断开后手机和外屏同步撤下连接提示。</td></tr>
+<tr><td><a href="../xdesx.html?demo=browser">无线显示</a></td><td>成功投屏就意味着对方能控制手机。</td><td>区分有线占用、未连接、仅查看与可控制。授权和撤回改变控制范围，连接状态另行显示。</td></tr>
+<tr><td><a href="../xdesx.html?demo=ubuntu">Ubuntu 管理</a></td><td>还没装完就显示可启动，例行重启像待办，可续传却叫取消。</td><td>启动器和设置共用安装状态。区分暂停、继续下载、正在安装和已安装。普通重启降低强调，切换驱动有待生效的变更才突出重启。</td></tr>
+<tr><td><a href="../xdesx.html?demo=sshFailed&amp;theme=dark">SSH 服务</a></td><td>启用即视为运行，关闭时仍有连接命令，正常时仍能重试。</td><td>无公钥先引导添加。已请求启用且启动失败时才提供重试。运行后才展示连接命令，并按连接范围更新地址。</td></tr>
+<tr><td><a href="../xdesx.html?demo=quick">控制中心与声音</a></td><td>音量归零后仍显示静音操作，输出偏好像实际路由。</td><td>滑块、图标、提示和静音动作一起变化。<a href="../xdesx.html?demo=fixed">固定音量</a>说明由设备控制，收起不可用滑块。「首选音频输出」保留系统决定实际输出的说明。</td></tr>
+<tr><td><a href="../xdesx.html?demo=ready">桌面小组件</a></td><td>位置已锁定仍提示拖动。</td><td>入口位于启动菜单底部。锁定只说明位置已锁定，解锁后再提示拖动。原型演示桌面布局，未接入 Android Widget 宿主。</td></tr>
+<tr><td><a href="../xdesx.html?demo=passthrough">工具条与输入</a></td><td>激活直通后难以辨认如何退出，横屏拖动和按键容易混淆。</td><td>保留直通时的「退出直通」和溢出菜单。开孔工具条使用 Fn 和带箭头的屏幕图标，激活只变图标色。竖屏功能键紧贴桌面下沿，全屏触控板模式下紧跟开孔工具条。<a href="../xdesx.html?demo=funcWide">横屏浮条</a>左侧抓手与底板一体，拖动抓手移动，按键区横滑，按下状态只跟随实际操作。</td></tr>
+</tbody></table>
+<h2>验证范围</h2>
+<p>十一组浏览器脚本通过，含<a href="gallery.js">壁纸预览与裁切</a>、<a href="components.js">标题栏与组件预览</a>、<a href="design.js">设计规范与交互</a>和<a href="panels.js">手机工具条与启动菜单</a>。<a href="status.js">74 项状态与布局断言</a>覆盖 10 个设置页，检查手机菜单、旋转回退、远程设备筛选、连接说明、下拉控件、通知、连接、恢复、安装、声音和小组件。另有<a href="key-editor.js">功能键编辑</a>、<a href="check.js">双屏主流程</a>、<a href="updates.js">更新流程</a>、<a href="cutout.js">40 种开孔布局</a>、<a href="passthrough.js">直通与最多按钮</a>、<a href="touch-keys.js">浮条拖动与滑动</a>回归。</p>
+<h2>原生移植前还需确认</h2>
+<ul>
+<li>手机撤权、后台服务中断和重连后，外屏应立即丢弃失效的手机通知，重新读取有效列表。系统不可清除的通知需单独验证。</li>
+<li>Mac 切换、SSH 启停、外屏热插拔和输入服务恢复均以实际回调为准。验证较早请求的迟到结果不会覆盖当前会话。</li>
+<li>原型中的网络、电量、设备、版本和安装进度均为演示数据。真机复核固定音量设备、路由权限、系统安装取消和断网恢复。预览不执行安装或连接。</li>
+<li>真机补测字体放大、触控热区、输入法遮挡、明暗对比度及渲染开销。游戏输入、系统标题栏、Mac 高级管理等尚未完整建模的入口继续沿用<a href="基线与迁移.md">迁移清单</a>跟踪。</li>
+</ul>
+</main>
+</html>

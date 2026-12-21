@@ -1,0 +1,52 @@
+v1.1.2 · dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2
+
+sh tools/xdesx/theme/test.sh
+
+PASS appearance choices, classic colors, dynamic roles, tone and per-role fallback
+PASS GTK palette validation, CSS fallback, same-mode recolor and WM colors
+
+sh lorie-app/src/test/keys/run.sh
+
+ShortcutKeysCheck ok
+KeyRowCheck ok
+KeyProfilesCheck ok
+WebTouch: browser touches passed
+
+sh lorie-app/src/test/lifecycle/run.sh
+
+DesktopExperimentCheck ok
+DesktopStateCheck: 424 checks ok
+DesktopStateCheck ok
+DesktopWatchCheck ok
+DirectWindowQueueCheck ok
+KeyRouteCheck ok
+MacPasswordMaskCheck ok
+MemoryPressureCheck ok
+PairingNotificationsCheck ok
+PhantomMonitorCheck ok
+ReleaseTagCheck ok
+ResizeStepCheck ok
+SessionProcessesCheck: 31 checks ok
+SessionProcessesCheck ok
+WebAddressCheck ok
+WebAddressCheck ok
+WiredViewerRetryCheck ok
+
+sh tools/xdesx/test-wm.sh
+
+WM model: 100 replays passed
+PASS 60 frames, delayed release, bad buffer, missing overlay usage, partial setup, disconnect, resize, sequence, stats, stalled fence, late callback
+PASS GPU output slots: overlap, delayed reuse, disconnect, broken fence and cleanup
+PASS live layers: scale/clip, move/restack, release fence, replace, detach, stale mode, stride budget, v2/v3, acquire ownership, invalid rights, trace, direct token
+PASS direct lease: identity, concurrent handoff, same-layer detach, invalid and late release
+_XSERVTransSocketUNIXCreateListener: mkdir(/tmp/.X11-unix) failed, errno = 2
+_XSERVTransmkdir: ERROR: euid != 0,directory /tmp/.X11-unix will not be created.
+_XSERVTransSocketUNIXCreateListener: mkdir(/tmp/.X11-unix) failed, errno = 2
+_XSERVTransmkdir: ERROR: euid != 0,directory /tmp/.X11-unix will not be created.
+_XSERVTransSocketUNIXCreateListener: mkdir(/tmp/.X11-unix) failed, errno = 2
+_XSERVTransmkdir: ERROR: euid != 0,directory /tmp/.X11-unix will not be created.
+_XSERVTransSocketUNIXCreateListener: mkdir(/tmp/.X11-unix) failed, errno = 2
+(EE)
+Fatal server error:
+(EE) Failed to find a socket to listen on(EE)
+Xvfb did not start

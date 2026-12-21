@@ -1,0 +1,143 @@
+body {overflow:auto; background:var(--bg); user-select:text}
+.shell {width:min(1240px,94%); margin:auto; display:grid; grid-template-columns:212px minmax(0,1fr); gap:42px}
+#catalogHead {position:sticky; top:0; z-index:40; border-bottom:1px solid var(--line); background:var(--bar)}
+#catalogHead .shell {grid-template-columns:212px minmax(0,1fr) auto; align-items:center; min-height:64px}
+.identity, .preferences, #categories, .catalogFind, .demoRow, .sample, .groupTitle, .pair, .chipRow, .demoLine {display:flex; align-items:center}
+.identity {font-size:21px; font-weight:710; letter-spacing:-.7px; gap:9px}
+.identity span:last-child {color:var(--sub); font-size:12px; font-weight:500; letter-spacing:0; align-self:center}
+#brand, #brand svg {display:block; width:24px; height:24px}
+#categories {gap:30px}
+#categories a,#sections a {display:flex; align-items:center; gap:10px; text-decoration:none; color:var(--sub); font-weight:560}
+#categories a {height:64px; position:relative; font-size:15px; padding:0 4px; white-space:nowrap}
+#categories a[aria-current], #categories a:hover {color:var(--accent)}
+#categories a[aria-current]:after {content:""; position:absolute; inset:auto 0 0; height:3px; background:var(--action)}
+.preferences {gap:10px}
+.preferences select {min-width:106px; width:auto; font-size:13px; border:1px solid var(--line); background-color:var(--paper)}
+#catalog {padding:32px 0 90px}
+.indexBox {position:sticky; top:94px}
+.indexBox h1 {margin:0 0 20px; font-size:22px; letter-spacing:-.6px}
+.catalogFind {border:1px solid var(--line); background:var(--paper); border-radius:var(--group-radius); gap:8px; padding:0 11px; height:38px; color:var(--sub)}
+.catalogFind:focus-within {border-color:var(--accent)}
+.catalogFind input {background:none; outline:none; width:100%; min-width:0; color:var(--fg); padding:0; font-size:13px}
+.catalogFind input::placeholder {color:var(--sub)}
+#sections {display:grid; gap:4px; margin:18px 0}
+#sections a {padding:10px 12px; border-radius:var(--button-radius)}
+#sections a:hover {background:var(--hover)}
+#sections a[aria-current] {background:var(--on); color:var(--accent)}
+#sections a small {margin-left:auto; color:inherit; font-variant-numeric:tabular-nums}
+.indexBox p {border-top:1px solid var(--line); padding:18px 10px; color:var(--sub); font-size:12px; line-height:1.75}
+#examples {min-width:0}
+#examples section {scroll-margin-top:94px; margin:0 0 32px}
+.groupTitle {gap:10px; margin:0 0 14px; min-height:32px}
+.groupTitle h2 {font-size:18px; font-weight:650; margin:0}
+.groupTitle small {margin-left:auto; text-align:right}
+.sheet, .gridSheet {background:var(--paper); border:1px solid var(--line); border-radius:var(--radius); overflow:hidden}
+.demoRow {gap:18px; padding:20px 24px}
+.demoRow + .demoRow {border-top:1px solid var(--line)}
+.demoRow > b {font-weight:550; color:var(--sub); font-size:13px; width:94px; flex:none}
+.sample {gap:12px; flex-wrap:wrap; flex:1; min-width:0}
+.sample > * {max-width:100%}
+.demoLine,.chipRow {gap:6px; flex-wrap:wrap}
+.demoLine {gap:12px}
+#examples .caption,#examples #bar {width:100%; border:1px solid var(--line); border-radius:var(--group-radius); position:relative; z-index:0; background:var(--bar); cursor:auto}
+#examples .caption {border-color:var(--active-rim)}
+#examples .caption .appicon {flex:none}
+#examples #bar {height:var(--top); overflow-x:auto}
+#examples .focused:after {bottom:0}
+#examples .caption button:focus-visible {outline-offset:-1px}
+.sample .quick, .sample .range, .sample .card, .sample .pgroup, .sample .softKeys {width:min(100%,520px); margin:0}
+.sample .range {display:flex; align-items:center}
+.sample .opt12 {margin:0}
+.sample .take {width:160px; margin:0}
+#examples #phoneTools {flex:none; width:390px; height:44px; outline:1px solid var(--line); border-radius:6px}
+#phoneTools .lens {top:14px}
+.sample .wide {width:100%; padding:16px; background:var(--day) center/cover; border-radius:6px; overflow:hidden}
+.sample .wide .fn12 {position:relative; max-width:100%; z-index:0}
+.sample .keyline.allKeys {flex-wrap:wrap; width:100%}
+.sample .allKeys button {flex-grow:0}
+.previewHover {background:var(--button-hover)!important}
+.previewFocus {outline:var(--focus-width) solid var(--focus); outline-offset:1px}
+.previewPressed {opacity:.76}
+.stateItem {display:grid; justify-items:center; gap:10px; min-width:78px}
+.stateItem button {min-width:78px}
+.gridSheet {display:grid; gap:1px; background:var(--line); grid-template-columns:repeat(auto-fill,minmax(min(126px,100%),1fr))}
+.gridSheet button {gap:5px; border-radius:0; background:var(--paper); padding:19px 6px; min-width:0; flex-direction:column; white-space:normal; font-size:13px}
+.gridSheet button:hover {background:var(--bar); color:var(--accent)}
+.gridSheet button:focus-visible {outline-offset:-3px}
+.gridSheet button small {font-size:11px; overflow-wrap:anywhere; max-width:100%}
+.iconBox {display:grid; place-items:center; height:50px; margin-bottom:6px}
+.iconBox .appicon {width:44px}
+.iconBox > svg {width:30px; height:30px}
+.colorSheet {grid-template-columns:repeat(auto-fill,minmax(min(174px,100%),1fr))}
+.colorSheet button {padding:14px; align-items:stretch; text-align:left}
+.swatch {height:58px; border-radius:5px; border:1px solid var(--line); margin-bottom:6px}
+.colorSheet code {font-size:12px; color:var(--sub)}
+.colorSheet small {white-space:nowrap; text-overflow:ellipsis; overflow:hidden}
+#message:not(:empty) {position:fixed; z-index:45; bottom:22px; left:50%; transform:translateX(-50%); background:var(--fg); color:var(--bg); padding:10px 18px; border-radius:6px; max-width:90vw; width:max-content}
+#examples [hidden] {display:none}
+@media(max-width:980px) {
+  .shell {grid-template-columns:172px minmax(0,1fr); gap:22px}
+  #catalogHead .shell {grid-template-columns:172px 1fr auto}
+  #categories {gap:14px}
+  .demoRow {flex-direction:column; align-items:stretch; gap:12px; padding:16px}
+  .demoRow > b {width:auto}
+}
+@media(max-width:760px) {
+  #catalogHead .shell {grid-template-columns:1fr auto; gap:0; padding-top:9px}
+  #categories {grid-row:2; grid-column:1/-1; justify-content:space-around}
+  #categories a {font-size:14px; height:45px}
+  #catalog {display:block; padding-top:16px}
+  .indexBox {position:static}
+  .indexBox h1,.indexBox p {display:none}
+  #sections {display:flex; overflow:auto; margin:12px 0 18px; scrollbar-width:none}
+  #sections a {white-space:nowrap; font-size:13px; padding:8px}
+  #examples section {scroll-margin-top:105px}
+  .groupTitle h2 {font-size:16px}
+  .demoRow {padding:14px 10px}
+  .sample {gap:9px}
+  .sample .quick {grid-template-columns:1fr}
+  .colorSheet {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .sample .cand button {padding:0 4px; font-size:12px}
+  #examples .caption {padding-left:6px; gap:3px}
+  #examples .caption .ell {min-width:0}
+  .preferences {gap:3px}
+  .identity {font-size:18px; gap:6px}
+  .identity span:last-child {font-size:11px}
+  #examples #bar .optionalStatus {display:none}
+}
+.commandList {display:flex; flex-wrap:wrap; gap:12px; padding:22px}
+.commandList button {max-width:100%; white-space:normal; overflow-wrap:anywhere; min-height:38px; border:1px solid var(--line)}
+.commandList > div {max-width:100%}
+
+#examples .notice12 {display:flex; gap:8px; align-items:center}
+#examples .field12 {margin:0}
+.commandList .fullReturn {position:static; z-index:auto}
+#examples .notice12 {width:min(310px,100%)}
+#examples .notice12 .fill {display:none}
+#examples .notice12 .message {justify-content:start}
+#appSample, .sample .wallset {width:min(100%,620px)}
+#appSample.grid small {display:none}
+.sample .calendar {width:min(360px,100%); margin:0}
+.sample .subnav {margin:0}
+.sample .wallset button {white-space:normal; text-align:left}
+.gridSheet {background:var(--paper); gap:0}
+.gridSheet button {border-right:1px solid var(--line); border-bottom:1px solid var(--line)}
+#examples .sample .wide {background-image:var(--wall)}
+@media(max-width:980px) {
+  #appSample.grid {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .sample .wallset {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+.resources details + details {border-top:1px solid var(--line)}
+.resources summary {cursor:pointer; padding:16px 18px; font-weight:550; color:var(--fg)}
+.resources summary:hover {background:var(--hover)}
+.resources summary::marker {color:var(--sub)}
+.resources summary small {display:inline; margin-left:12px; font-variant-numeric:tabular-nums}
+.resources .gridSheet {border:0; border-top:1px solid var(--line); border-radius:0}
+.colorSheet b {min-height:18px}
+.colorSheet .signal {gap:5px}
+.colorSheet button:hover {color:var(--fg)}
+@media(max-width:600px) {
+  .groupTitle h2 {flex-shrink:0}
+  .groupTitle small {max-width:60%}
+  #sections small {white-space:nowrap}
+}

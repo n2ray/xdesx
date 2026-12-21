@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>xdesx 1.2.0 · 双屏交互预览</title>
+    <link rel="stylesheet" href="design/tokens.css" />
+    <link rel="stylesheet" href="desktop.css" />
+    <link rel="stylesheet" href="dual.css" />
+    <link rel="stylesheet" href="design/select.css" />
+  </head>
+  <body>
+    <div id="lab"></div>
+    <div id="desk">
+      <section id="monitor" aria-label="外屏桌面">
+        <main id="stage">
+          <div id="sky"></div>
+          <div id="widgets"></div>
+          <section id="workspace"></section>
+          <header id="bar"></header>
+          <div id="design"></div>
+          <section id="popup"></section>
+          <section id="dialog"></section>
+          <aside id="toast" role="status"></aside>
+        </main>
+      </section>
+      <section id="phoneShell" aria-label="手机">
+        <div id="phone">
+          <nav id="phoneTools" class="tools12" aria-label="手机控制工具"></nav>
+          <div id="inside"></div>
+          <div id="phoneBody"></div>
+          <div id="phoneOverlay"></div>
+        </div>
+      </section>
+    </div>
+    <div id="feedback" role="status"></div>
+    <script src="assets/symbols.js"></script>
+    <script src="elements.js"></script>
+    <script src="background.js"></script>
+    <input
+      id="upload"
+      type="file"
+      accept="image/png,image/jpeg,image/webp,image/bmp,image/avif"
+      hidden
+    />
+    <script src="preferences.js"></script>
+    <script src="toolbar.js"></script>
+    <script src="updates.js"></script>
+    <script src="flows.js"></script>
+    <script src="dual.js"></script>
+    <script src="desktop.js"></script>
+  </body>
+</html>

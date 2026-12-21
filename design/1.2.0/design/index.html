@@ -1,0 +1,901 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>xdesx 1.2.0 · 双屏设计规范</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        scroll-padding-top: 80px;
+      }
+      body {
+        margin: 0;
+        color: var(--fg);
+        background: var(--bg);
+        font:
+          15px/1.68 system-ui,
+          "PingFang SC",
+          sans-serif;
+      }
+      a {
+        color: var(--accent);
+        text-underline-offset: 4px;
+      }
+      header,
+      .row,
+      .sample,
+      .controls {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      header {
+        background: var(--bar);
+        border-bottom: 1px solid var(--line);
+        position: sticky;
+        top: 0;
+        padding: 13px 4vw;
+        z-index: 2;
+      }
+      header b {
+        font-size: 19px;
+        letter-spacing: -0.6px;
+      }
+      header a {
+        margin-left: auto;
+      }
+      button,
+      select {
+        background: var(--soft);
+        border: 1px solid transparent;
+        border-radius: var(--button-radius);
+        font: inherit;
+        font-size: 14px;
+        color: inherit;
+        padding: 6px 12px;
+        cursor: pointer;
+      }
+      button:hover,
+      .hover {
+        background: var(--hover);
+      }
+      button:active,
+      .pressed {
+        opacity: 0.76;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      button.active {
+        background: var(--selection-fill);
+        color: var(--selection-text);
+      }
+      :focus-visible,
+      .focus {
+        outline: 2px solid var(--focus);
+        outline-offset: 1px;
+      }
+      button.primary {
+        background: var(--button-fill);
+        color: white;
+      }
+      button.primary:hover {
+        background: var(--button-hover);
+      }
+      main {
+        max-width: 1220px;
+        margin: auto;
+        display: grid;
+        grid-template-columns: 190px minmax(0, 1fr);
+        gap: 44px;
+        padding: 24px 4vw 100px;
+      }
+      nav {
+        position: sticky;
+        top: 90px;
+        align-self: start;
+        display: grid;
+        gap: 2px;
+      }
+      nav a {
+        padding: 7px 10px;
+        text-decoration: none;
+        color: var(--sub);
+        border-left: 2px solid transparent;
+      }
+      nav a:hover,
+      nav a.sel {
+        background: var(--on);
+        color: var(--accent);
+        border-color: var(--accent);
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(28px, 4vw, 40px);
+        letter-spacing: -1px;
+      }
+      h2 {
+        font-size: 22px;
+        margin: 36px 0 12px;
+      }
+      h3 {
+        font-size: 16px;
+        margin: 20px 0 6px;
+      }
+      p {
+        margin: 8px 0 14px;
+      }
+      small,
+      .hint,
+      figcaption {
+        color: var(--sub);
+        font-size: 13px;
+      }
+      section {
+        border-bottom: 1px solid var(--line);
+        padding-bottom: 18px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 14px;
+      }
+      td,
+      th {
+        text-align: left;
+        padding: 10px;
+        vertical-align: top;
+        border-bottom: 1px solid var(--line);
+      }
+      tr:last-child td {
+        border-bottom: 0;
+      }
+      td:first-child {
+        width: 21%;
+        font-weight: 550;
+      }
+      td:last-child {
+        width: 40%;
+        color: var(--sub);
+      }
+      th {
+        background: var(--soft);
+        font-size: 13px;
+      }
+      code {
+        overflow-wrap: anywhere;
+        font:
+          13px ui-monospace,
+          monospace;
+      }
+      .row {
+        justify-content: space-between;
+      }
+      .demo {
+        border: 1px solid var(--rim);
+        border-radius: var(--radius);
+        background: var(--paper);
+        overflow: hidden;
+        margin: 16px 0;
+      }
+      .sample {
+        background: var(--panel-fill);
+        padding: 10px 16px;
+        border-bottom: 1px solid var(--line);
+      }
+      .sample b {
+        margin-right: auto;
+      }
+      .demo .row {
+        padding: 16px;
+      }
+      .controls {
+        gap: 14px;
+        padding: 14px 0;
+      }
+      .controls span {
+        font-size: 14px;
+      }
+      .fail {
+        color: var(--danger);
+      }
+      .swatches {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+        gap: 16px 12px;
+      }
+      .color {
+        height: 40px;
+        border-radius: 5px;
+        border: 1px solid var(--rim);
+        margin-bottom: 5px;
+      }
+      .swatches b,
+      .swatches code {
+        display: block;
+        font-size: 13px;
+      }
+      .swatches code {
+        color: var(--sub);
+      }
+      .specimen {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+      }
+      figure {
+        margin: 0;
+      }
+      figure img {
+        display: block;
+        width: 100%;
+        margin-bottom: 5px;
+      }
+      li {
+        margin: 5px 0;
+      }
+      ul,
+      ol {
+        padding-left: 23px;
+      }
+      @media (max-width: 850px) {
+        main {
+          display: block;
+        }
+        nav {
+          position: static;
+          display: flex;
+          overflow: auto;
+          white-space: nowrap;
+          margin-bottom: 12px;
+        }
+        header {
+          position: static;
+        }
+        html {
+          scroll-padding-top: 14px;
+        }
+        header small {
+          display: none;
+        }
+      }
+      @media (max-width: 600px) {
+        table,
+        tbody,
+        tr,
+        td {
+          display: block;
+        }
+        td,
+        td:first-child,
+        td:last-child {
+          width: 100%;
+          padding: 2px 0;
+          border: none;
+        }
+        tr {
+          padding: 8px 0;
+          border-bottom: 1px solid var(--line);
+        }
+        thead {
+          display: none;
+        }
+        .specimen {
+          grid-template-columns: 1fr;
+        }
+        header {
+          gap: 6px;
+        }
+        header a {
+          font-size: 14px;
+        }
+        .sample {
+          padding: 10px;
+        }
+        button,
+        select {
+          padding: 6px 8px;
+        }
+      }
+    </style>
+    <link rel="stylesheet" href="select.css" />
+  </head>
+  <body>
+    <header>
+      <b>xdesx</b><small>1.2.0　/　设计规范</small
+      ><a id="open" href="../index.html">打开双屏原型 ↗</a
+      ><button id="mode">切换深色</button>
+    </header>
+    <main>
+      <nav aria-label="目录"></nav>
+      <article>
+        <section id="rules">
+          <h1>双屏设计规范</h1>
+          <p>
+            手机负责输入、授权与救援，外屏负责工作与窗口管理。两端共享当前状态，一次操作只确认一次。常驻入口说明功能，只有经确认、需要关注的状态才突出提示。
+          </p>
+          <div class="demo">
+            <div class="sample">
+              <b>桌面密度</b><select aria-label="桌面密度示例"><option>标准</option><option>紧凑</option></select>
+            </div>
+            <div class="row">
+              <div>
+                <b>软件更新</b><br /><small id="state" aria-live="polite"
+                  >当前版本 1.1.2</small
+                >
+              </div>
+              <button id="check">检查更新</button>
+            </div>
+          </div>
+          <p class="hint">
+            1.2 使用统一配色，明暗跟随 Android。页顶明暗按钮仅供设计评审。保留主题与动态配色基础设施，产品内不提供切换入口。上方更新示例仅演示离线检查。
+          </p>
+          <div class="row">
+            <a href="../review/界面状态审计.html">状态审计与异常演示</a
+            ><a href="../cutouts.html">开孔布局对照</a
+            ><a href="../components.html">组件预览</a
+            ><a href="../wallpapers.html">壁纸对照</a
+            ><a href="tokens.json">查看设计参数</a>
+          </div>
+        </section>
+        <section id="palette">
+          <h2>01　颜色与主题</h2>
+          <p>
+            从基础色板解析当前明暗和强调色，再给组件分配用途。选中背景、文字和焦点一起变化。危险、警告和成功色独立于强调色。警告用橙色，成功用绿色，图标配合短句表达状态。
+          </p>
+          <p>每套主题维护 17 个基础色位的浅色和深色值。组件直接引用基础色，状态文字和功能键透明色由构建脚本生成。默认壁纸「折光」随系统明暗切换，也可以固定浅色或深色、选择纯色背景或导入本地图片。桌面背景与界面配色独立。<a href="../components.html#colors">查看配色与用途</a></p>
+          <div class="swatches"></div>
+          <p class="hint">
+            色值随上方选择变化。正文目标 ≥ 4.5∶1，关键图形和焦点 ≥ 3∶1。构建检查
+            8
+            套配色组合的常用前景与背景，壁纸及原生合成另测。保留用户壁纸、滚动位置、焦点、搜索词和未提交编辑。
+          </p>
+          <h3>原生映射</h3>
+          <p>
+            沿用 1.1.2 的九个面板色位。Android 在主题或系统色变化时一次解析，GTK
+            和窗口管理器同步更新。系统色缺失、对比不足或旧端未知字段均回退到本主题默认组合。
+          </p>
+          <code
+            >surface → paper · canvas → bg · side → bar · ink → fg · muted → sub
+            · divider → line · focus_ring → focus · accent → selection-fill ·
+            on_selected → selection-text</code
+          >
+        </section>
+        <section id="examples">
+          <h2>双屏实景与组件</h2>
+          <p>
+            点击场景名进入可操作的模拟界面。下图为固定评审样张，实时配色请看上方色板或打开双屏原型。
+          </p>
+          <figure>
+            <a href="../shots/design-pair.png"
+              ><img
+                alt="手机更多菜单和外屏浅色设置"
+                src="../shots/design-pair.png"
+            /></a>
+            <figcaption>
+              <a data-demo="themes">外观与语言 ↗</a
+              >　手机与外屏共享系统明暗状态。桌面密度只改变桌面菜单、导航和列表间距。
+            </figcaption>
+          </figure>
+          <div class="specimen" style="margin-top: 20px">
+            <figure>
+              <a href="../shots/design-themes.png"
+                ><img src="../shots/design-themes.png" alt="深色外观与语言设置"
+              /></a>
+              <figcaption>系统深色 · 外观与语言</figcaption>
+            </figure>
+            <figure>
+              <a href="../shots/design-devices.png"
+                ><img
+                  src="../shots/design-devices.png"
+                  alt="Mac 设备列表、高性能共享要求和连接步骤"
+              /></a>
+              <figcaption>
+                <a data-demo="profiles">设备管理 ↗</a
+                >　设备列表下方常驻显示高性能共享要求和连接步骤。窗口宽度不超过 640 时上下排列。<a href="../shots/design-macEdit.png">设备设置</a>默认自动适配屏幕。「固定 1080p」默认不勾选，按设备保存，下次连接生效。性能测量仅供开发诊断。
+              </figcaption>
+            </figure>
+          </div>
+        </section>
+        <section id="metrics">
+          <h2>02　排版与几何</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>用途</th>
+                <th>基准</th>
+                <th>约束</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>文字</td>
+                <td>
+                  桌面标题 20 / 600，正文 14 / 400，操作 14 / 500，说明 13，角标
+                  11。手机标题 18，正文 16，说明 14。
+                </td>
+                <td>
+                  系统字体，中文使用本地字形，数字等宽对齐，路径与公钥可复制、换行。正文行距
+                  1.45 倍起。
+                </td>
+              </tr>
+              <tr>
+                <td>密度与边界</td>
+                <td>
+                  4 单位网格，间隔 4 / 8 / 12 / 16 / 24。桌面距边 14，顶栏
+                  42。窗口与弹层圆角 9，分组 6，按钮 5。
+                </td>
+                <td>
+                  以 100% 逻辑尺寸为准。手机 dp、文字
+                  sp，桌面倍率独立于渲染比例。边线取整至物理像素，贴靠、最大化无外缝。
+                </td>
+              </tr>
+              <tr>
+                <td>图标与命中</td>
+                <td>
+                  系统线性图标 16–22，线宽 1.8–2，任务 26，启动器
+                  46。桌面一般操作高 34，主操作 38。
+                </td>
+                <td>
+                  图标正放，缺图使用中性替代。图标按钮提供名称和悬停提示。手机目标
+                  48，常规行 54，紧凑行 46，开孔条沿轴最小 44。
+                </td>
+              </tr>
+              <tr>
+                <td>层级</td>
+                <td>
+                  壁纸 → 小组件 → 窗口 → 顶栏 → 浮层 →
+                  确认。全屏隐藏桌面装饰，保留退出路径。
+                </td>
+                <td>
+                  前台单线边框，后台减弱。无外投影、实时模糊或持续动效。遮罩只覆盖当前模态作用域，轻提示不抢焦点。
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+        <section id="states">
+          <h2>03　组件与状态</h2>
+          <div class="controls">
+            <button>默认</button><button class="hover">悬停</button
+            ><button class="pressed">按下</button
+            ><button class="focus">键盘焦点</button
+            ><button class="active" aria-pressed="true">✓ 已选</button
+            ><button disabled>不可用</button
+            ><button class="primary">保存</button
+            ><button class="fail">移除</button>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>组件</th>
+                <th>显示与操作</th>
+                <th>退出与异常</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>下拉选择</td>
+                <td>箭头垂直居中，距右侧 10，文字右侧预留 34。窄屏预览工具条分别为 7 和 28。</td>
+                <td>使用系统选择列表，支持键盘。高对比度模式使用系统箭头。</td>
+              </tr>
+              <tr>
+                <td>按钮与菜单</td>
+                <td>
+                  一个区域最多一个主操作。入口为动词或固定名称，右侧说明当前值、勾选或下一层。
+                </td>
+                <td>
+                  菜单贴近触发点，越界翻转再夹紧。重复点击、外点或 Esc
+                  收起并回到触发项。禁用需说明原因。
+                </td>
+              </tr>
+              <tr>
+                <td>开关与选择</td>
+                <td>
+                  开关表达用户偏好，连接、运行和授权另列。单选互斥，多选保留勾选。即时设置直接生效。
+                </td>
+                <td>
+                  请求中防重复，失败恢复旧值和重试入口。需要重启的选项列出当前值、待生效值及作用范围。
+                </td>
+              </tr>
+              <tr>
+                <td>输入与弹窗</td>
+                <td>
+                  标题说清对象，错误紧邻字段。保存前校验，粘贴失败允许手动输入。长表单滚动时保留返回路径。
+                </td>
+                <td>
+                  取消不写入。危险操作明确对象、损失与影响范围，默认焦点给取消。Esc
+                  或返回逐层退出，禁止穿透。敏感内容关闭即清。
+                </td>
+              </tr>
+              <tr>
+                <td>状态与反馈</td>
+                <td>
+                  动作中写具体进度。空列表说明范围，离线说明限制与恢复入口。新版本只在确实可用时强调。
+                </td>
+                <td>
+                  恢复后移除故障提示。过期回调不得覆盖当前目标。普通成功用原位状态或短提示，不再弹确认。
+                </td>
+              </tr>
+              <tr>
+                <td>徽标与通知</td>
+                <td>
+                  单窗口无角标，2–9 个窗口显示圆形数字角标，10 个起显示中性实心点。悬停、读屏和窗口列表保留实际数量。通知未读用彩色点及可读名称。应用与分身独立分组，隐私模式只留应用名和时间。
+                </td>
+                <td>
+                  免打扰只抑制提醒。撤权立即隐去手机内容和未读数。清除前说明手机影响，保留不可清除项。
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+        <section id="desktop">
+          <h2>04　外屏桌面</h2>
+          <ul>
+            <li>
+              唯一顶栏从左至右为启动图标、运行应用与系统区。无底部程序坞。每应用一个图标，多窗口点击选窗口，空间不足横向滚动。关闭窗口、退出应用和结束桌面分开。
+            </li>
+            <li>
+              启动菜单共享搜索、收藏、来源和网格／列表状态。「其它设备」收纳远程连接应用，1.2 仅列出「Mac 屏幕共享」。本地 Ubuntu 程序仍归入 Linux。底部设备名仅作标识，齿轮是底栏唯一的设置入口。右键或长按打开应用选项。兼容方式、启动尺寸、缩放、标题栏和输入作用于指定应用。
+            </li>
+            <li>
+              标题栏右侧依次为全屏、最小化、最大化（还原）、关闭。退出全屏时恢复原布局。双击标题栏切换最大化，支持最小化、置顶、半屏、四角和还原。超宽窗口提供移回、换侧与
+              Alt 拖动。全屏提供独立退出，关闭另确认。
+            </li>
+            <li>
+              控制中心区分可直接操作、只读和跳到手机的系统项。媒体音量固定时移除滑杆，首选输出与实际输出分开。调暗只针对手机触控板，外屏硬件亮度不提供虚拟控制。
+            </li>
+            <li>
+              静态默认壁纸与用户图分开，载入失败保留旧图。时钟可拖动、锁定和关闭，切屏后夹紧。第三方
+              Android 小组件仅列入独立试验。
+            </li>
+          </ul>
+        </section>
+        <section id="phone">
+          <h2>05　手机与双屏</h2>
+          <ul>
+            <li>
+              竖屏顶部 44、横屏侧边 48。以实际开孔矩形向外扩 6 /
+              4，扣除边缘安全区，分别计算两段容量。沿轴常规 56 / 52，最低
+              44。最满八键，依次将关闭应用、旋转、功能键移入更多。保护退出和更多。无孔居中，反向横屏镜像。
+            </li>
+            <li>
+              开孔工具条沿用 1.1.2 的 Fn 字样和带旋转箭头的屏幕图标，屏幕轮廓随方向切换。激活时只改变图标颜色，保留键盘焦点和读屏状态。
+            </li>
+            <li>
+              手机「更多」保留设备、输入、恢复和系统操作。设置、切换窗口和显示桌面由桌面端处理。从桌面启动菜单的「其它设备」进入「Mac 屏幕共享」，手机配合登录。
+            </li>
+            <li>
+              本地竖屏的功能键位于桌面下方、触控板上方。外接屏竖屏触控板的功能键紧跟开孔工具条。输入法从底部展开，功能键保持原位。横竖屏均无独立左右键，整个触控区支持轻点单击、长按右击。无悬浮设置按钮或方案切换栏。
+            </li>
+            <li>
+              旋转保留功能键条的开合状态，释放按下的修饰键。横屏浮条宽
+              336，左抓手 36，键行 46，背景 232/255，距边
+              8。左侧抓手融入底板，无独立按钮底色，支持拖动、方向键移动和双击复位。本地桌面默认避开顶栏。按键区横滑，轻点发键。输入法出现时限制在剩余区域，收起后恢复。
+            </li>
+            <li>
+              有线外屏优先。拔线释放直通、修饰键和抓取，桌面自动回内屏。旋转不改变输入对象。黑屏仍能在手机恢复原生比例、切换兼容合成或移回窗口。
+            </li>
+            <li>
+              配对码与登录凭据只在手机输入。浏览器默认仅查看，授权控制可撤回。连接中保留旧会话，成功后切换。未授权、被拒绝、断连、重新授权与主动结束分别处理。
+            </li>
+          </ul>
+        </section>
+        <figure>
+          <a href="../shots/design-float.png"
+            ><img
+              src="../shots/design-float.png"
+              alt="横屏浮动功能键和左侧抓手"
+          /></a>
+          <figcaption>
+            <a data-demo="funcWide">横屏功能键 ↗</a
+            >　左侧抓手移动，按键区横滑，双击抓手复位。对照查看
+            <a href="../shots/portrait-ime-light.png">竖屏与输入法</a>、
+            <a href="../shots/fn-overlay-dark.png">横屏本地桌面</a>。
+          </figcaption>
+        </figure>
+        <section id="coverage">
+          <h2>06　页面与任务验收</h2>
+          <p>
+            选中场景直接打开原型。演示数据不会连接设备、启动服务或安装软件。
+          </p>
+          <table>
+            <thead>
+              <tr>
+                <th>起点</th>
+                <th>完成条件</th>
+                <th>反向检查</th>
+              </tr>
+            </thead>
+            <tbody id="paths"></tbody>
+          </table>
+          <p>
+            设置包含 10 个一级分类。显示、外观与语言、桌面背景、Ubuntu /
+            Linux、桌面与窗口、输入与触摸板、声音、通知、性能与电源、关于与诊断。窄屏改为下拉导航。Ubuntu
+            保留系统、文件与存储、图形、区域与 SSH 五页。Wi-Fi 和蓝牙由 Android 管理，桌面顶栏仅显示 Wi-Fi 状态。
+          </p>
+        </section>
+        <section id="qa">
+          <h2>07　交付与验证</h2>
+          <ol>
+            <li>
+              手机宽 320 / 360 / 390 /
+              412，左右、居中及无孔，双向横屏、输入法、带与不带外设。桌面
+              1024×600、1280×720、1366×768、1920×1080 及超宽屏，组合多种缩放。
+            </li>
+            <li>
+              简中、繁中、英文及跟随系统。长文件名、设备名和文字放大时避免截断关键操作。键盘可达、读屏名称、焦点顺序、返回路径和非颜色提示需真机复核。
+            </li>
+            <li>
+              不新增静置轮询、整屏提交或常驻遮罩。主题改变才刷新缓存，拖动复用像素。相同负载实机
+              A/A 后 A/B。静置 CPU 增 0.5 个单核百分点、帧间隔 P95 增
+              5%、漏帧率增 0.5 个百分点、输入多一刷新周期、稳态内存增 8 MiB
+              均需排查。
+            </li>
+            <li>
+              失控、黑屏、误关、错发输入、泄露或数据损失阻断发布。HTML
+              验证交互设计，原生性能、系统权限、旧数据迁移、翻译与真机结果单独签收。
+            </li>
+          </ol>
+        </section>
+      </article>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id),
+        root = document.documentElement;
+      const titles = {
+        rules: "设计原则",
+        palette: "颜色与主题",
+        examples: "双屏实景",
+        metrics: "排版与几何",
+        states: "组件与状态",
+        desktop: "外屏桌面",
+        phone: "手机与双屏",
+        coverage: "页面与任务",
+        qa: "交付与验证",
+      };
+      document.querySelector("nav").innerHTML = Object.entries(titles)
+        .map(
+          ([id, t], i) =>
+            '<a href="#' +
+            id +
+            '">' +
+            (i === 2 ? "　　" : "0" + (i > 2 ? i - 1 : i)) +
+            "　" +
+            t +
+            "</a>",
+        )
+        .join("");
+      function current() {
+        const id =
+          Object.keys(titles)
+            .filter((k) => $(k).getBoundingClientRect().top <= 100)
+            .pop() || "rules";
+        document
+          .querySelectorAll("nav a")
+          .forEach((a) => a.classList.toggle("sel", a.hash === "#" + id));
+      }
+      addEventListener("scroll", current, { passive: true });
+      current();
+      const colors = {
+        bg: "画布",
+        paper: "内容表面",
+        bar: "顶栏与菜单",
+        fg: "正文",
+        sub: "辅助文字",
+        soft: "次级控件",
+        line: "分隔",
+        hover: "悬停",
+        rim: "窗口边线",
+        "active-rim": "活动边线",
+        accent: "强调文字",
+        on: "选中底色",
+        action: "主操作",
+        "action-hover": "主操作悬停",
+        danger: "危险",
+        warn: "警告",
+        ok: "成功",
+      };
+      function update() {
+        const dark = root.classList.contains("dark");
+        $("mode").textContent = dark ? "切换浅色" : "切换深色";
+        const style = getComputedStyle(root);
+        document.querySelector(".swatches").innerHTML = Object.entries(colors)
+          .map(
+            ([key, title]) =>
+              '<div><div class="color" style="background:var(--' +
+              key +
+              ')"></div><b>' +
+              title +
+              "</b><code>" +
+              key +
+              " " +
+              style.getPropertyValue("--" + key) +
+              "</code></div>",
+          )
+          .join("");
+        const url =
+          "../index.html?theme=" +
+          (dark ? "dark" : "light");
+        $("open").href = url;
+        document
+          .querySelectorAll("[data-demo]")
+          .forEach((a) => (a.href = url + "&demo=" + a.dataset.demo));
+      }
+      $("mode").onclick = () => {
+        root.classList.toggle("dark");
+        update();
+      };
+      $("check").onclick = () => {
+        $("check").disabled = true;
+        $("state").textContent = "正在检查…";
+        setTimeout(() => {
+          $("state").textContent = "已是最新版本 · 1.1.2";
+          $("check").disabled = false;
+        }, 850);
+      };
+      const paths = [
+        [
+          "activate",
+          "首次激活",
+          "六位配对码或 Shizuku 授权",
+          "拒绝后可重试、手动指定端口或更换方式",
+        ],
+        [
+          "ready",
+          "双屏工作",
+          "接屏、输入、拔线回手机",
+          "输入服务中断后从手机恢复",
+        ],
+        [
+          "passthrough",
+          "键鼠直通",
+          "进入、退出、旋转与溢出",
+          "退出全屏保留应用，关闭另确认",
+        ],
+        [
+          "funcWide",
+          "功能键",
+          "可移动、横滑、编辑方案",
+          "输入法或旋转不遮住抓手，取消不改方案",
+        ],
+        [
+          "apps",
+          "应用属性",
+          "启动大小、50%–150% 相对大小、跟随桌面缩放或 96–640 DPI",
+          "不同应用与分身的偏好互不覆盖",
+        ],
+        [
+          "linuxApp",
+          "Linux 兼容性",
+          "系统标题栏及 Ubuntu 配置工具入口",
+          "保留 GPU、依赖和导入导出操作的交接位置",
+        ],
+        [
+          "linuxInput",
+          "Linux 游戏",
+          "符合条件的 Linux 窗口可开启直通",
+          "无线投屏、软键盘或失焦时释放",
+        ],
+        [
+          "windowInput",
+          "手机窗口",
+          "手机桌面、外设和 Android 目标均就绪时可直通",
+          "切换对象时释放，登录框不接管",
+        ],
+        [
+          "editKeys",
+          "功能键方案",
+          "方案横滑切换，轻点按键换区，长按拖动排序",
+          "两区可独立滚动和互拖，允许空区，改动即时保存",
+        ],
+        [
+          "pairing",
+          "手动配对",
+          "填写六位配对码和端口",
+          "拒绝无效端口，离开后清除输入",
+        ],
+        [
+          "tasks",
+          "窗口管理",
+          "分组切换、贴靠、最大化与还原",
+          "超宽窗口可移回，前后台状态同步",
+        ],
+        [
+          "settings",
+          "全局设置",
+          "每页可到达，显示比例可回退",
+          "窄屏导航与外屏断开可恢复",
+        ],
+        [
+          "profiles",
+          "Mac 设备",
+          "其它设备 → Mac 屏幕共享。查看高性能要求，编辑设备、登录和恢复连接",
+          "新增设备默认自动适配。取消保留原设置，登录失败不改变活动设备，删除需确认",
+        ],
+        [
+          "cast",
+          "无线显示",
+          "设备发现、手动地址与四位配对",
+          "取消、有线占用与断开可见",
+        ],
+        [
+          "macLost",
+          "Mac 断开",
+          "重新登录或改选设备",
+          "清除上一会话，凭据只在手机输入",
+        ],
+        ["browser", "浏览器授权", "查看、授权控制、撤回", "拒绝不开放输入"],
+        [
+          "noticeLost",
+          "通知服务",
+          "重连、分组、已读与清除",
+          "撤权隐藏手机内容，免打扰保留未读",
+        ],
+        [
+          "noticeClone",
+          "分身通知",
+          "主应用和分身分组处理",
+          "批量清除后保留常驻项",
+        ],
+        [
+          "headset",
+          "耳机拔出",
+          "撤下离线设备，失效偏好回到系统默认",
+          "实际路由由手机确认",
+        ],
+        [
+          "fixed",
+          "声音",
+          "媒体音量和输出偏好",
+          "固定音量无滑杆，耳机断开回系统路由",
+        ],
+        [
+          "ubuntu",
+          "Ubuntu",
+          "安装、暂停、续传、驱动与区域",
+          "删除与重置显示影响范围",
+        ],
+        [
+          "sshFailed",
+          "SSH",
+          "有公钥才可启用，失败可重试",
+          "停止后隐藏命令，扩大连接范围需确认",
+        ],
+        [
+          "updates",
+          "软件更新",
+          "进入检查、版本说明、下载和安装",
+          "网络失败可重试，取消或稍后保留正确状态",
+        ],
+      ];
+      $("paths").innerHTML = paths
+        .map(
+          ([id, t, a, b]) =>
+            '<tr><td><a data-demo="' +
+            id +
+            '">' +
+            t +
+            " ↗</a></td><td>" +
+            a +
+            "</td><td>" +
+            b +
+            "</td></tr>",
+        )
+        .join("");
+      update();
+    </script>
+  </body>
+</html>

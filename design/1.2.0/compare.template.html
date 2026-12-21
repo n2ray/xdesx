@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>xdesx · 摄像头开孔与工具条</title>
+    <link rel="icon" href="data:," />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        color-scheme: light;
+        --bg: #edf1f6;
+        --ink: #172132;
+        --sub: #57667d;
+        --line: #d5dde8;
+        --bar: #fafbfd;
+        --surface: #fff;
+        --blue: #135ed7;
+        --tint: #e1edff;
+        --danger: #bf3340;
+        --frame: #202936;
+        --wall: url(assets/wallpapers/fold-light.webp);
+      }
+      :root.dark {
+        color-scheme: dark;
+        --bg: #0e131c;
+        --ink: #f4f6fc;
+        --sub: #abbad2;
+        --line: #354053;
+        --bar: #191e28;
+        --surface: #202836;
+        --blue: #9cc2ff;
+        --tint: #213d63;
+        --danger: #ff939a;
+        --frame: #3c475a;
+        --wall: url(assets/wallpapers/fold-dark.webp);
+      }
+      body {
+        margin: 0;
+        color: var(--ink);
+        background: var(--bg);
+        font:
+          14px/1.5 -apple-system,
+          BlinkMacSystemFont,
+          "PingFang SC",
+          "Microsoft YaHei",
+          sans-serif;
+      }
+      button {
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+        background: transparent;
+        padding: 0;
+        border: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+      }
+      button:focus-visible {
+        outline: 2px solid var(--blue);
+        outline-offset: -3px;
+      }
+      svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      .ic {
+        display: inline-flex;
+        flex: none;
+        width: var(--sz);
+        height: var(--sz);
+      }
+      main {
+        max-width: 1750px;
+        margin: auto;
+        padding: 30px clamp(16px, 2.4vw, 48px);
+      }
+      header,
+      .brand,
+      .controls,
+      .modes,
+      .legend,
+      .legend button,
+      .subline,
+      .actions {
+        display: flex;
+        align-items: center;
+      }
+      header {
+        gap: 16px;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        margin-bottom: 26px;
+      }
+      .brand {
+        gap: 10px;
+        font-weight: 650;
+        font-size: 19px;
+        letter-spacing: -0.4px;
+      }
+      .brand svg {
+        height: 21px;
+        width: 21px;
+      }
+      .brand i {
+        height: 21px;
+        width: 1px;
+        background: var(--line);
+        margin: 0 6px;
+      }
+      h1 {
+        font-size: 21px;
+        margin: 0;
+        font-weight: 650;
+        letter-spacing: 0;
+      }
+      .controls {
+        gap: 12px;
+        flex-wrap: wrap;
+        font-size: 14px;
+      }
+      .controls > button,
+      .modes {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        height: 40px;
+        padding: 3px;
+      }
+      .controls > button {
+        padding: 0 13px;
+      }
+      .modes button {
+        height: 100%;
+        padding: 0 15px;
+        border-radius: 5px;
+        color: var(--sub);
+      }
+      button:hover {
+        color: var(--blue);
+      }
+      .controls button[aria-pressed="true"] {
+        color: var(--blue);
+        background: var(--tint);
+        font-weight: 600;
+      }
+      #samples {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: clamp(12px, 1.3vw, 24px);
+      }
+      article {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        min-width: 0;
+        padding: 16px clamp(12px, 1.15vw, 20px) 20px;
+      }
+      h2 {
+        font-size: 18px;
+        font-weight: 620;
+        letter-spacing: 0.1px;
+        margin: 0;
+      }
+      .subline {
+        justify-content: space-between;
+        gap: 6px;
+        margin-bottom: 18px;
+      }
+      .subline small {
+        font-size: 12px;
+        color: var(--sub);
+        font-variant-numeric: tabular-nums;
+      }
+      .view {
+        position: relative;
+        width: 100%;
+        height: calc((var(--width) + 202px) * var(--s, 1));
+        overflow: hidden;
+      }
+      .model {
+        position: absolute;
+        width: var(--width);
+        left: 50%;
+        transform: translateX(-50%) scale(var(--s, 1));
+        transform-origin: top center;
+      }
+      .caption {
+        font-size: 16px;
+        line-height: 24px;
+        color: var(--sub);
+        text-align: center;
+        margin: 0 0 11px;
+        font-weight: 500;
+        letter-spacing: 0.02em;
+      }
+      .shell {
+        position: relative;
+        overflow: hidden;
+        border: 5px solid var(--frame);
+        background: var(--bar);
+        display: flex;
+      }
+      .portrait {
+        width: var(--width);
+        height: 102px;
+        flex-direction: column;
+        border-bottom: 0;
+        border-radius: 28px 28px 0 0;
+      }
+      .portrait .wall {
+        background-size: 100% auto;
+        background-position: 50% 46%;
+      }
+      .wall {
+        flex: auto;
+        background: var(--wall) center center/cover no-repeat;
+      }
+      .rails {
+        display: flex;
+        justify-content: space-between;
+        margin-top: 27px;
+      }
+      .land {
+        width: calc((var(--width) - 30px) / 2);
+        height: var(--width);
+        border-radius: 28px 0 0 28px;
+        border-right: none;
+      }
+      .land.reverse {
+        flex-direction: row-reverse;
+        border-radius: 0 28px 28px 0;
+        border-right: 5px solid var(--frame);
+        border-left: none;
+      }
+      .land .wall {
+        background-position: 27% center;
+      }
+      .land.reverse .wall {
+        background-position: 85% center;
+      }
+      .strip {
+        position: relative;
+        flex: 0 0 44px;
+        background: var(--bar);
+      }
+      .land .strip {
+        flex-basis: 48px;
+      }
+      .strip button,
+      .lens {
+        position: absolute;
+      }
+      .strip button {
+        top: 0;
+        height: 100%;
+      }
+      .land button {
+        left: 0;
+        width: 100%;
+      }
+      .strip button[data-phone="quitNative"] {
+        color: var(--danger);
+      }
+      .lens {
+        top: 14px;
+        background: #06090f;
+        outline: 1px solid #838c9c60;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+      }
+      .land .lens {
+        left: 16px;
+      }
+      .zones .strip button {
+        background: var(--tint);
+        outline: 1px solid var(--blue);
+        outline-offset: -1px;
+      }
+      .zones .lens:before {
+        content: "";
+        position: absolute;
+        inset: -14px -6px;
+        border: 1px dashed #d48614;
+        background: #ffb13a22;
+      }
+      .zones .land .lens:before {
+        inset: -4px -16px;
+      }
+      .strip button.active,
+      .strip button:hover {
+        color: var(--blue);
+        background: transparent;
+      }
+      .legend button.active {
+        background: var(--blue);
+        color: var(--surface);
+      }
+      .legend {
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 20px;
+      }
+      .legend button {
+        padding: 7px 12px;
+        color: var(--sub);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--surface);
+      }
+      #info {
+        font-size: 14px;
+        color: var(--sub);
+        margin: 14px 0 0;
+      }
+      @media (max-width: 1110px) {
+        #samples {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        main {
+          max-width: 960px;
+        }
+        .controls {
+          gap: 7px;
+        }
+      }
+      @media (max-width: 640px) {
+        #samples {
+          grid-template-columns: 1fr;
+        }
+        main {
+          max-width: 460px;
+          padding: 16px 12px;
+        }
+        header {
+          margin-bottom: 16px;
+          gap: 12px;
+        }
+        .brand,
+        h1 {
+          font-size: 17px;
+        }
+        .controls {
+          font-size: 13px;
+          gap: 6px;
+        }
+        .modes button {
+          padding: 0 10px;
+        }
+        .controls > button {
+          padding: 0 9px;
+        }
+        #theme span:last-child {
+          display: none;
+        }
+        .subline {
+          margin-bottom: 12px;
+        }
+        .legend {
+          gap: 5px;
+        }
+        article {
+          padding: 15px;
+        }
+      }
+      #span {
+        font: inherit;
+        color: inherit;
+        background-color: var(--surface);
+        height: 40px;
+        padding: 0 34px 0 10px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+      }
+      .moved {
+        margin: 9px 0 0;
+        color: var(--sub);
+        font-size: 13px;
+        line-height: 1.55;
+        border-top: 1px solid var(--line);
+        padding-top: 10px;
+      }
+      .moved.active {
+        color: var(--blue);
+      }
+      .moved b {
+        color: var(--ink);
+        font-weight: 550;
+      }
+      @media (max-width: 400px) {
+        .controls .modes button {
+          padding: 0 7px;
+        }
+      }
+    </style>
+    <link rel="stylesheet" href="design/select.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="brand">
+          <svg viewBox="0 0 48 48" aria-hidden="true">
+            <path
+              d="M5 5L43 43M5 43L16 32M32 16L43 5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="9.3"
+              stroke-linecap="round"
+            /></svg
+          >xdesx<i></i>
+          <h1>摄像头开孔与工具条</h1>
+        </div>
+        <div class="controls">
+          <div class="modes" aria-label="应用状态">
+            <button id="normal" aria-pressed="true">常规</button
+            ><button id="full" aria-pressed="false">应用全屏</button
+            ><button id="max" aria-pressed="false">最多按钮</button>
+          </div>
+          <select id="span" aria-label="手机短边逻辑尺寸">
+            <option value="320">短边 320</option>
+            <option value="360">短边 360</option>
+            <option value="390" selected>短边 390</option>
+            <option value="412">短边 412</option>
+          </select>
+          <button id="zones" aria-pressed="false"></button
+          ><button id="theme"></button>
+        </div>
+      </header>
+      <section id="samples"></section>
+      <div class="legend" aria-label="对照按钮位置"></div>
+      <p id="info" role="status"></p>
+    </main>
+    <script src="assets/symbols.js"></script>
+    <script src="toolbar.js"></script>
+    <script src="compare.js"></script>
+  </body>
+</html>

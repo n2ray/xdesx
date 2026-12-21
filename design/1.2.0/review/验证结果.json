@@ -1,0 +1,535 @@
+{
+  "date": "2026-12-21",
+  "scope": "HTML prototype only",
+  "suites": {
+    "check": {
+      "result": "passed",
+      "checks": [
+        "scales",
+        "flow",
+        "desktop",
+        "input"
+      ]
+    },
+    "components": {
+      "result": "passed",
+      "checks": [
+        "Steam caption controls",
+        "frameless full stage",
+        "Escape restores geometry",
+        "maximized keeps panel",
+        "return restores maximized window",
+        "minimize",
+        "close",
+        "window count 2",
+        "window count 3",
+        "window count 4",
+        "window count 5",
+        "window count 6",
+        "window count 7",
+        "window count 8",
+        "window count 9",
+        "window count 10",
+        "all ten windows selectable",
+        "window count 9",
+        "single window without badge",
+        "secondary window by ID",
+        "split position restored",
+        "command index in flow",
+        "list mode",
+        "solid selection",
+        "wallpaper selection",
+        "button search",
+        "only 17 editable roles",
+        "orange and green signals",
+        "non-theme colors collapsed",
+        "wallpaper colors excluded",
+        "search expands icon colors",
+        "clear restores collapsed groups",
+        "manual disclosure",
+        "light paint",
+        "classic paint",
+        "dark paint",
+        "dynamic paint",
+        "status independent of dynamic accent",
+        "copy color",
+        "all icon sources",
+        "search icons",
+        "buttons layout 320",
+        "colors layout 320",
+        "icons layout 320",
+        "buttons layout 390",
+        "colors layout 390",
+        "icons layout 390",
+        "buttons layout 768",
+        "colors layout 768",
+        "icons layout 768",
+        "buttons layout 1024",
+        "colors layout 1024",
+        "icons layout 1024",
+        "buttons layout 1440",
+        "colors layout 1440",
+        "icons layout 1440",
+        "no page errors"
+      ]
+    },
+    "cutout": {
+      "result": "passed",
+      "checks": {
+        "layouts": 40,
+        "bottomStrip": [
+          "tap",
+          "long press",
+          "pointer movement"
+        ],
+        "examples": [
+          [
+            "portraitcenter",
+            [
+              390,
+              422
+            ],
+            [
+              390,
+              378
+            ],
+            38.49994943311292
+          ],
+          [
+            "keyboard",
+            [
+              390,
+              422
+            ],
+            [
+              390,
+              139
+            ],
+            38.49994943311292
+          ],
+          [
+            "keyboard-fn",
+            [
+              390,
+              422
+            ],
+            [
+              390,
+              93
+            ],
+            38.49994943311292
+          ],
+          [
+            "touch",
+            [
+              796,
+              390
+            ],
+            [
+              796,
+              390
+            ],
+            15.49998731773471
+          ],
+          [
+            "flip-pad",
+            [
+              796,
+              390
+            ],
+            [
+              796,
+              390
+            ],
+            15.499985570402007
+          ],
+          [
+            "externalcenter",
+            [
+              390,
+              0
+            ],
+            [
+              390,
+              800
+            ],
+            38.49990875987279
+          ]
+        ],
+        "minimumGap": 3.999992785201004
+      }
+    },
+    "design": {
+      "result": "passed",
+      "checks": [
+        "guide 360",
+        "guide 465",
+        "guide 768",
+        "guide 1280",
+        "guide images",
+        "guide route activate",
+        "guide route ready",
+        "guide route passthrough",
+        "guide route funcWide",
+        "guide route apps",
+        "guide route linuxApp",
+        "guide route linuxInput",
+        "guide route windowInput",
+        "guide route editKeys",
+        "guide route pairing",
+        "guide route tasks",
+        "guide route settings",
+        "guide route profiles",
+        "guide route cast",
+        "guide route macLost",
+        "guide route browser",
+        "guide route noticeLost",
+        "guide route noticeClone",
+        "guide route headset",
+        "guide route fixed",
+        "guide route ubuntu",
+        "guide route sshFailed",
+        "guide route updates",
+        "guide previews brightness only",
+        "dark preview without theme preferences",
+        "compact desktop",
+        "no preview overrides on reload",
+        "system appearance changes",
+        "dpi invalid",
+        "clear stale error",
+        "app size",
+        "cancel size",
+        "Linux handoff",
+        "launcher arrow focus",
+        "escape return",
+        "Mac defaults and no measurement setting confirm:mac",
+        "Mac defaults and no measurement setting macEdit:1",
+        "Mac defaults and no measurement setting macEdit:0",
+        "no duplicate",
+        "cancelled 1080p change stays off on phone",
+        "device synced",
+        "saved 1080p applied on next connection",
+        "connection lost",
+        "remove cancelled",
+        "remove active",
+        "complete key catalog",
+        "reorder shown",
+        "reorder candidates",
+        "candidate to shown",
+        "shown to candidate",
+        "tap to add",
+        "tap to remove",
+        "key name conflict",
+        "copy both grids",
+        "move profile",
+        "automatic save",
+        "edit keys",
+        "cancel delete",
+        "delete profile",
+        "create from defaults",
+        "allow empty active grid",
+        "drop on empty grid",
+        "six digits",
+        "invalid port",
+        "four digits",
+        "receiver retry",
+        "clear Android notices on desktop",
+        "clone preserved",
+        "ongoing preserved",
+        "headset disconnected",
+        "passthrough shortcut",
+        "capture linuxInput",
+        "release linuxInput",
+        "capture windowInput",
+        "release windowInput",
+        "window switch focus",
+        "window switch release",
+        "device form 390",
+        "device form 844",
+        "device form 1366"
+      ]
+    },
+    "gallery": {
+      "result": "passed",
+      "checks": [
+        "fold light and dark",
+        "desktop preview",
+        "next via keyboard",
+        "wide ratio",
+        "phone ratio",
+        "desktop ratio",
+        "320 phone",
+        "320 desktop",
+        "320 wide",
+        "390 phone",
+        "390 desktop",
+        "390 wide",
+        "768 phone",
+        "768 desktop",
+        "768 wide",
+        "1024 phone",
+        "1024 desktop",
+        "1024 wide",
+        "1943 phone",
+        "1943 desktop",
+        "1943 wide",
+        "gallery color preview",
+        "Fold follows light system",
+        "packed light wallpaper decodes",
+        "Fold follows dark system and decodes",
+        "black desktop and white clock",
+        "custom hex and dark clock",
+        "saved background",
+        "invalid color does not apply",
+        "color picker to text",
+        "apply custom color",
+        "local image",
+        "restore default",
+        "no page errors"
+      ]
+    },
+    "panels": {
+      "result": "passed",
+      "checks": [
+        "portrait rotation light",
+        "Fn light",
+        "between desktop and pad light",
+        "IME stable light pad 93",
+        "active icon only fn light",
+        "active icon only keyboard light",
+        "landscape rotation light",
+        "integrated grip light",
+        "clear desktop panel light",
+        "move grip light",
+        "reset grip light",
+        "one settings shortcut light",
+        "settings works light",
+        "no Mac in More light",
+        "local actions only light",
+        "portrait rotation dark",
+        "Fn dark",
+        "between desktop and pad dark",
+        "IME stable dark pad 93",
+        "active icon only fn dark",
+        "active icon only keyboard dark",
+        "landscape rotation dark",
+        "integrated grip dark",
+        "clear desktop panel dark",
+        "move grip dark",
+        "reset grip dark",
+        "one settings shortcut dark",
+        "settings works dark",
+        "no Mac in More dark",
+        "local actions only dark"
+      ]
+    },
+    "passthrough": {
+      "result": "passed",
+      "checks": {
+        "counts": [
+          [
+            320,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            7,
+            7,
+            7
+          ],
+          [
+            360,
+            6,
+            6,
+            6,
+            7,
+            7,
+            7,
+            7,
+            7,
+            7,
+            7,
+            8,
+            8
+          ],
+          [
+            390,
+            7,
+            8,
+            8,
+            7,
+            7,
+            7,
+            7,
+            7,
+            7,
+            7,
+            8,
+            8
+          ],
+          [
+            412,
+            7,
+            8,
+            8,
+            7,
+            8,
+            8,
+            7,
+            8,
+            8,
+            7,
+            8,
+            8
+          ]
+        ],
+        "active": "退出直通",
+        "errors": []
+      }
+    },
+    "status": {
+      "result": "passed",
+      "checks": [
+        "inset arrows on display and preview controls",
+        "ratio rollback",
+        "rotation confirmation",
+        "rotation restores window geometry",
+        "rotation rollback independent of ratio",
+        "Wi-Fi status only",
+        "inherited settings excluded",
+        "no unsupported shortcuts display",
+        "settings display",
+        "no unsupported shortcuts style",
+        "settings style",
+        "no unsupported shortcuts wallpaper",
+        "settings wallpaper",
+        "no unsupported shortcuts ubuntu",
+        "settings ubuntu",
+        "no unsupported shortcuts windows",
+        "settings windows",
+        "no unsupported shortcuts input",
+        "settings input",
+        "no unsupported shortcuts audio",
+        "audio follows preferred output",
+        "settings audio",
+        "no unsupported shortcuts notify",
+        "settings notify",
+        "no unsupported shortcuts energy",
+        "settings energy",
+        "no unsupported shortcuts about",
+        "settings about",
+        "about details retained",
+        "local exit confirmation",
+        "exit cancellation preserves windows",
+        "unauthorized",
+        "hidden unread excluded",
+        "authorized",
+        "disconnected",
+        "reconnected",
+        "DND preserves unread",
+        "folded unread",
+        "private read",
+        "revoked",
+        "local clear",
+        "local empty",
+        "phone actions only",
+        "wired status and one close button",
+        "guide returns to more",
+        "screen info is read only",
+        "phone dim control",
+        "normal display",
+        "display failure",
+        "move is not recovery",
+        "recovered",
+        "reactivated",
+        "remote devices only",
+        "Mac searchable in remote list",
+        "Mac managed from launcher",
+        "high performance requirements and setup",
+        "saved only",
+        "new Mac connects with automatic sizing",
+        "no Mac shortcut in More",
+        "connected",
+        "login target independent",
+        "disconnected Mac",
+        "SSH failure",
+        "SSH recovered",
+        "scope",
+        "SSH off",
+        "catalog missing",
+        "catalog paused",
+        "zero volume action",
+        "unmute action",
+        "mute",
+        "fixed volume",
+        "locked",
+        "unlocked"
+      ]
+    },
+    "touch-keys": {
+      "result": "passed",
+      "checks": {
+        "before": [
+          278,
+          8,
+          0,
+          0
+        ],
+        "moved": [
+          156,
+          247,
+          0,
+          0
+        ],
+        "slid": [
+          156,
+          247,
+          171,
+          0
+        ],
+        "tapped": [
+          156,
+          247,
+          171,
+          1
+        ],
+        "saved": [
+          156,
+          247,
+          0,
+          0
+        ]
+      }
+    },
+    "updates": {
+      "result": "passed",
+      "checks": "PASS menu fit, neutral label, check, toggle, notes, desktop status only, dual status, cancel, defer, install, retry, landscape"
+    },
+    "key-editor": {
+      "result": "passed",
+      "checks": [
+        "portrait scroll",
+        "portrait scroll does not move",
+        "portrait hold and transfer %",
+        "portrait cancel",
+        "portrait transfer back",
+        "landscape scroll",
+        "landscape scroll does not move",
+        "landscape hold and transfer ^",
+        "landscape cancel",
+        "landscape transfer back",
+        "reveal selected profile",
+        "scroll profiles",
+        "first cannot move left",
+        "legacy IDs",
+        "literal colon",
+        "no page errors"
+      ]
+    }
+  }
+}

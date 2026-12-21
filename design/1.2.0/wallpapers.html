@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>壁纸对照 · xdesx 1.2.0</title>
+  <link rel="stylesheet" href="design/tokens.css">
+  <link rel="stylesheet" href="desktop.css">
+  <link rel="stylesheet" href="design/select.css">
+  <style>
+    body {background:var(--bg);overflow:auto}
+    .wrap {width:min(1580px,93%);margin:auto}
+    header {background:var(--bar);border-bottom:1px solid var(--line)}
+    header .wrap, .heading, .tools, .label, .previewNav, .mockBar {display:flex;align-items:center;gap:12px}
+    header .wrap {height:62px}
+    #brand {display:flex;gap:9px;align-items:center;font-size:21px;font-weight:700;letter-spacing:-.8px}
+    #brand svg {width:23px}
+    header small {margin:0}
+    a {color:var(--accent);text-decoration:none;font-weight:550;display:inline-flex;align-items:center;gap:7px}
+    a:hover {text-decoration:underline}
+    .heading {margin:30px 0 23px;justify-content:space-between;flex-wrap:wrap}
+    h1 {font-size:25px;margin:0}
+    .heading p {font-size:13px;color:var(--sub);margin-top:5px}
+    .tools {flex-wrap:wrap;gap:9px}
+    .tools button,select {background-color:var(--paper);border:1px solid var(--line);font-size:13px;min-height:37px}
+    button[aria-pressed=true] {background:var(--on);color:var(--accent);border-color:var(--accent)}
+    #gallery {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+    .colorHeading {display:flex;justify-content:space-between;align-items:center;margin:15px 0}
+    .colorHeading h2 {font-size:18px}
+    #colorDemo {display:flex;align-items:stretch;gap:22px;padding-bottom:42px}
+    #colorDemo .solidPicker {flex:1;min-width:0}
+    #colorScreen {width:31%;display:grid;place-items:center;min-height:110px;border-radius:7px;border:1px solid var(--line);font-size:20px;letter-spacing:1px}
+    #colorDemo .tones {grid-template-columns:repeat(8,minmax(0,1fr))}
+    #colorDemo .customTone label {margin-right:12px}
+    .imageBtn {width:100%;padding:0;display:block;overflow:hidden;border-radius:8px;cursor:zoom-in}
+    .imageBtn:hover {outline:2px solid var(--accent);outline-offset:2px}
+    .label {justify-content:space-between;min-height:42px;font-size:13px}
+    .label span {display:flex;gap:6px;align-items:center;color:var(--sub)}
+    .label a {padding:8px 0 8px 8px}
+    figure {margin:0 0 16px}
+    .surface {position:relative;display:block;width:100%;aspect-ratio:var(--ratio);margin:auto;container-type:inline-size;overflow:hidden}
+    .surface img {width:100%;height:100%;display:block;object-fit:cover;object-position:center}
+    .surface.dark {color:#f4f6fc;background:#191e28}
+    .surface.light {color:#172132;background:#fafbfd}
+    .mockBar {height:3.25cqw;padding:0 1.2cqw;gap:1.15cqw;position:absolute;inset:0 0 auto;background:inherit;font-size:1.05cqw;font-weight:550}
+    .mockBar > svg {width:1.6cqw;height:1.6cqw}
+    .mockBar .appicon {width:2cqw}
+    .mockBar .ic {--sz:1.35cqw!important}
+    .mockBar .sep {height:1.4cqw;background:currentColor;opacity:.22}
+    .timeWidget {position:absolute;top:15%;right:5%;text-align:center;line-height:1;font-size:5.7cqw;font-weight:430;letter-spacing:-.25cqw}
+    .timeWidget span {display:block;letter-spacing:0;font-size:1.12cqw;font-weight:550;margin-top:.7cqw}
+    body[data-layout="phone"] .mockBar {height:9cqw;padding:0 3cqw;gap:3cqw;font-size:2.8cqw}
+    body[data-layout="phone"] .mockBar > svg {width:4cqw;height:4cqw}
+    body[data-layout="phone"] .mockBar .ic {--sz:3.5cqw!important}
+    body[data-layout="phone"] .mockBar .appicon {width:5.6cqw}
+    body[data-layout="phone"] .timeWidget {font-size:11cqw;top:11%;border-radius:1cqw;padding:2cqw 3cqw;color:white;background:#101b30bd}
+    body[data-layout="phone"] .timeWidget span {font-size:2.7cqw;margin-top:1.6cqw}
+    body[data-layout="phone"] figure {max-width:245px;margin:0 auto 16px}
+    body:not(.overlay) .mockBar,body:not(.overlay) .timeWidget {display:none}
+    dialog {color:var(--fg);background:var(--bg);border:none;max-width:none;max-height:none;width:100%;height:100%;padding:0}
+    dialog[open] {display:flex;flex-direction:column}
+    dialog::backdrop {background:var(--bg)}
+    .previewNav {padding:10px 22px;background:var(--bar);border-bottom:1px solid var(--line);flex-wrap:wrap}
+    .view {flex:1;min-height:0;display:grid;place-items:center;container-type:size;padding:8px}
+    .view .surface {width:min(100cqw,calc(100cqh * var(--ratio)));border-radius:4px}
+    body:has(dialog[open]) {overflow:hidden}
+    .stepper {display:flex;justify-content:center;align-items:center;gap:18px;padding:8px 0 16px}
+    .stepper span {color:var(--sub);font-variant-numeric:tabular-nums}
+    @media(max-width:850px) {
+      #gallery {gap:14px}
+      #colorDemo {flex-direction:column;gap:12px}
+      #colorScreen {width:100%}
+      figure {width:100%}
+      .heading {margin:20px 0}
+      .previewNav {padding:9px 12px;gap:7px}
+      .previewNav .tools {order:4;flex-basis:100%}
+    }
+    @media(max-width:550px) {
+      body:not([data-layout=phone]) #gallery {grid-template-columns:1fr}
+      #colorDemo .tones {grid-template-columns:repeat(4,minmax(0,1fr))}
+      .label {gap:4px;font-size:12px}
+      .label a {padding-left:0}
+      .label a .ic {display:none}
+      .tools {gap:6px}
+    }
+  </style>
+</head>
+<body>
+  <header><div class="wrap"><div id="brand"></div><small>1.2.0</small><span class="fill"></span><a href="components.html#colors">组件配色</a></div></header>
+  <main class="wrap">
+    <div class="heading">
+      <div><h1>折光</h1><p>默认壁纸随系统切换明暗。点击图片可放大，下载保留完整原图。</p></div>
+      <div id="mainTools"><div class="tools" id="tools">
+        <select id="layout" aria-label="预览比例">
+          <option value="desktop">外屏 · 16∶9</option>
+          <option value="wide">超宽屏 · 21∶9</option>
+          <option value="phone">手机竖屏 · 9∶20</option>
+        </select>
+        <button id="overlay" aria-pressed="false">显示顶栏和时钟</button>
+      </div></div>
+    </div>
+    <div id="gallery"></div>
+    <div class="colorHeading"><h2>纯色预览</h2><a href="xdesx.html?demo=wallpaper">打开桌面背景设置 →</a></div>
+    <div id="colorDemo"><div id="colorScreen" aria-live="polite"></div></div>
+  </main>
+  <dialog id="viewer" aria-labelledby="name">
+    <div class="previewNav"><b id="name"></b><span class="fill"></span><a id="download" download>下载原图</a><button class="square" id="close" aria-label="关闭"></button></div>
+    <div class="view" id="view"></div>
+    <div class="stepper"><button id="prev" aria-label="上一张"></button><span id="counter" aria-live="polite"></span><button id="next" aria-label="下一张"></button></div>
+  </dialog>
+  <script src="assets/symbols.js"></script>
+  <script src="elements.js"></script>
+  <script src="background.js"></script>
+  <script>
+    function paintDemo(color){
+      $("colorScreen").style.backgroundColor=color;
+      $("colorScreen").style.color=solidInk(color);
+      $("colorScreen").textContent=color.toUpperCase();
+      $("colorDemo").querySelector("form")?.remove();
+      $("colorDemo").insertAdjacentHTML("beforeend",solidPicker(color,true));
+    }
+    paintDemo(solidPresets.blue[1]);
+    bindSolidPicker($("colorDemo"),paintDemo);
+    const images=[];
+    $("brand").innerHTML=mark+"xdesx";
+    $("close").innerHTML=I("x");
+    $("prev").innerHTML=I("chevron-left");
+    $("next").innerHTML=I("chevron-right");
+    function preview(item){
+      return '<span class="surface '+item.tone+'"><img alt="'+item.title+'" src="'+item.src+'">'+
+        '<span class="mockBar" aria-hidden="true">'+mark+sep+icon("files")+icon("wechat")+icon("term")+fill+I("wifi")+I("battery-full")+I("bell")+'14:32'+I("sliders-horizontal")+'</span>'+
+        '<span class="timeWidget" aria-hidden="true">14:32<span>12月17日　星期四</span></span></span>';
+    }
+    $("gallery").innerHTML=
+      ["light","dark"].map((tone,i)=>{
+        const label=i?"深色":"浅色", title="折光 · "+label;
+        const item={tone,title,src:"assets/wallpapers/fold-"+tone+".webp"};
+        const num=images.push(item)-1;
+        return '<figure><button class="imageBtn" data-id="'+num+'" aria-label="放大 '+title+'">'+preview(item)+'</button>'+
+          '<figcaption class="label"><span>'+I(i?"moon":"sun",15)+label+'</span><a href="'+item.src+'" download aria-label="下载 '+title+'">'+I("download",15)+'下载原图</a></figcaption></figure>';
+      }).join("");
+    const viewer=$("viewer");
+    let active=0;
+    function show(i){
+      active=(i+images.length)%images.length;
+      const item=images[active];
+      $("view").innerHTML=preview(item);
+      $("name").textContent=item.title;
+      $("download").href=item.src;
+      $("counter").textContent=(active+1)+" / "+images.length;
+      if(!viewer.open){
+        $("download").before($("tools"));
+        viewer.showModal();
+        $("close").focus();
+      }
+    }
+    $("gallery").onclick=e=>{
+      const target=e.target.closest("[data-id]");
+      if(target) show(Number(target.dataset.id));
+    };
+    $("prev").onclick=()=>show(active-1);
+    $("next").onclick=()=>show(active+1);
+    $("close").onclick=()=>viewer.close();
+    viewer.onclose=()=>$("mainTools").append($("tools"));
+    viewer.onkeydown=e=>{
+      if(e.target.tagName==="SELECT") return;
+      if(e.key==="ArrowLeft") show(active-1);
+      if(e.key==="ArrowRight") show(active+1);
+    };
+    $("overlay").onclick=()=>{
+      const enabled=document.body.classList.toggle("overlay");
+      $("overlay").setAttribute("aria-pressed",enabled);
+      $("overlay").textContent=enabled?"隐藏顶栏和时钟":"显示顶栏和时钟";
+    };
+    $("layout").onchange=()=>{
+      const layout=$("layout").value;
+      document.body.dataset.layout=layout;
+      root.style.setProperty("--ratio",({desktop:16/9,wide:21/9,phone:9/20})[layout]);
+    };
+    $("layout").onchange();
+  </script>
+</body>
+</html>

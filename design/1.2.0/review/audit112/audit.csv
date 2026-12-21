@@ -1,0 +1,188 @@
+﻿编号,建议优先级,范围,类别,事项,核对结果,建议与验收,v1.1.2 源码,1.2.0 V5 文件,原型场景,取证截图
+X01,P0,手机与会话,入口缺失,无外屏时怎样进入或退出手机桌面,正式版按可用显示器、车载状态及当前模式显示「在手机上使用桌面」或「退出手机桌面」。原型更多菜单只剩结束桌面，画布顶栏的模式切换属于评审工具。,补无屏待机入口及手机桌面退出动作。验证无屏启动、主动退出、再次进入、插拔外屏，退出后不自动弹回，也不误触结束会话。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxPhoneControls.java#L468-L487
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxActivity.java#L1513-L1518
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxActivity.java#L2076",dual.js:546-586,index.html?demo=home&mode=portrait,evidence/more.png
+X02,P1,手机与会话,状态缺口,连接权限与输入服务恢复,已有激活和配对示意。正式版区分已保存配对但暂时找不到服务、服务到达、权限被拒、通知权限及从系统设置返回。,画出可重试、待授权及必须重新配对三种分支。关闭再打开无线调试、拒绝通知后手输六位码、返回前台时应继续原步骤，避免无故清除配对。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxActivity.java#L1726-L1789
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxActivity.java#L1811-L1896
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/ActivationPage.java#L118-L206","dual.js:612-616
+dual.js:718-769
+flows.js:585",index.html?demo=drop,
+X03,P1,手机与会话,适配风险,车载桌面有独立约束,V5 的有线、无线和手机模式不能描述 Android Auto 停车场景、单指路径和由车辆处理的音频。,若沿用车载旧界面，明确隔离范围。否则加车载预览，验停车限制、单指输入、禁用输出切换和车辆断开回退。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxCarActivity.java#L12-L33
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxCarActivity.java#L61-L65
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxPhoneControls.java#L478-L483",dual.js:31-37,index.html?demo=home,
+X04,P0,无线显示,行为冲突,浏览器访问范围与控制授权,原型像逐次批准查看，断开后清空演示控制状态。正式版启用浏览器服务后，能访问地址的人即可查看。已授权的浏览器可以再次获得控制。,区分开放查看、连接中、允许此浏览器控制。明确可见范围与记忆规则。用新浏览器和已授权浏览器分别重连，撤销后释放按键并复连验证仅查看。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxPhoneControls.java#L409-L427
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/WirelessDisplay.java#L145-L165
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/WirelessDisplay.java#L607
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/WirelessDisplay.java#L648
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/res/values-zh-rCN/xdesx_phone_controls.xml#L38-L44","dual.js:772-818
+dual.js:235-240",index.html?demo=browser,evidence/cast.png
+X05,P1,无线显示,入口缺失,服务开关、访问地址与断开动作,正式版有独立服务开关、地址列表及无网络提示。原型只有连接示意，无法判断断开客户端后地址是否仍可访问。,分开「断开当前连接」与「关闭浏览器访问」。按实际网络列 Wi-Fi、热点、USB、以太网和 Tailscale，测试无网、地址变化、有线抢占。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxCast.java#L43-L66
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxCast.java#L72-L112
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxPhoneControls.java#L513-L529",dual.js:772-818,index.html?demo=cast,evidence/cast.png
+X06,P1,无线显示,状态缺口,附近接收器与已配对重连,已有手填地址及配对失败页，但直接展示示例接收器和四位码，未表达发现中、无设备、多设备或已配对的不同路径。,先显示发现结果，保留主机和端口输入，只在回调要求时输入四位码。验证已知设备重连、取消、超时，文案与无线调试六位码区分。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxPhoneControls.java#L420-L427
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxCast.java#L72-L112",dual.js:789-810,index.html?demo=cast,
+X07,P0,显示与恢复,行为冲突,外屏旋转缺少独立确认与回退,实测选 90° 后没有确认框，而选 67% 渲染有 15 秒确认。手机竖屏仍生成外屏旋转选择器。原生仅在支持时预览旋转，并单独执行 keepRotation。,按能力显示旋转。分别处理应用失败、保留、撤销、15 秒超时。试用期间切屏或修改帧率，旧确认不得写入新屏，手机恢复入口始终可用。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-settings.h#L372-L387
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxActivity.java#L2465-L2524","preferences.js:360-388
+desktop.js:1173-1185
+desktop.js:1228-1242",index.html?demo=settings,
+X08,P1,显示与恢复,行为冲突,每块屏幕的配置与全局窗口记忆,原生按手机横竖、车载及外屏标识保存缩放、渲染、过滤、帧率。remember 控制窗口布局。原型另设「记住此显示器的设置」，全局示例值容易相互覆盖。,分离布局偏好与显示配置。新手机用 125% 界面、50% 渲染、60 帧，外屏原生渲染、帧率跟随。交替接两屏并旋转，重开后各自恢复。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxPanelState.java#L66-L78
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxPanelState.java#L138-L181
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxActivity.java#L2492-L2515","preferences.js:360-388
+preferences.js:640
+dual.js:212-253
+desktop.js:24-41",index.html?demo=settings,
+X09,P1,显示与恢复,行为冲突,缩放档位与并发上限默认值,原生有 100、125、150、175、200、250、300% 七个缩放档位，并发上限缺省 3。原型的自动缩放和示例上限 4 不能直接写回旧设置。,以原生可选值生成选择器，若增加自动，定义计算和保存规则。对全新安装、升级及无效旧值逐项比对，打开设置不写入默认值。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxPanelState.java#L66-L75
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxPanelState.java#L135
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-settings.h#L354-L382","preferences.js:11-17
+preferences.js:360-388
+preferences.js:680-706
+desktop.js:24-41",index.html?demo=settings,
+X10,P0,显示与恢复,状态缺口,合成降级、窗口管理器停止与手机救援,原生区分图层连接、临时回退、会话降级和停止。连续异常第三次可进入简化显示，再次失败会停止重启。原型的简化状态不足以判断窗口是否还能操作。,为各状态提供真实原因、可用动作和失败反馈。分清恢复图层与恢复原生比例。模拟连续退出及黑屏，确认手机端不依赖桌面窗口就能救援并提示保存工作。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-wm.h#L40-L73
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-wm.h#L119-L127
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-wm.h#L162-L175
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxPhoneControls.java#L428-L453","preferences.js:730-759
+dual.js:618-665",index.html?demo=fault,
+X11,P0,窗口与启动,状态缺口,原生全屏的退出与输入释放,外屏 Android 全屏是独立覆盖层，有顶边唤出、直通、退出及关闭路径。Linux 窗口全屏与 Mac 会话的输入归属不同。网页全屏按钮不足以验证覆盖权限及失焦。,逐类标明退出路径，直通时保留手机救援。拒绝悬浮窗、边缘层挂载失败、断屏、旋转、失焦时均能退出，释放键鼠捕获与按下的修饰键。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxActivity.java#L212-L230
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxFullscreenBar.java#L19-L67
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxFullscreenBar.java#L113-L116
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxActivity.java#L357-L435","dual.js:1000-1045
+dual.js:1134-1154
+toolbar.js:17-47",index.html?demo=full,
+X12,P1,窗口与启动,行为冲突,标题栏四按钮需要能力判断,原生普通窗口最多四个按钮，设置最多三个，对话框只有关闭，还受宽度限制。原型共用四按钮模板，系统标题栏也有窗口类型条件。,普通窗口保持全屏、最小化、最大化、关闭顺序。为设置、对话框、窄窗和无装饰应用生成能力表，隐藏不可用动作，核对绘制和点击区域。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/tools/xdesx/wm/frame.h#L128-L136
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-tasks.h#L62-L104","desktop.js:980
+elements.js:151-153",index.html?demo=settings,
+X13,P1,窗口与启动,入口缺失,运行任务右键与分组批量操作,右击文件任务得到启动器菜单。原生有逐窗动作、分组子菜单、全部关闭及显示或还原桌面。原型只能切换分组窗口，隐藏后缺少对称恢复。,分离启动项和运行窗口菜单。测单窗、同应用多窗、右击时已有窗口关闭、最小化后显示再还原桌面。保留圆形角标及准确读屏数。,https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-tasks.h#L148-L168,"desktop.js:576-615
+desktop.js:1082-1087
+desktop.js:1540-1555",index.html?demo=tasks,evidence/tasks.png
+X14,P1,窗口与启动,适配风险,启动占位、分身及窗口身份,真实任务会经历正在启动、可见、最小化、跳过任务栏等阶段。演示用应用和序号，无法稳定区分工作资料、分身和同名窗口。,按资料、应用标识与窗口 ID 建表。启动超时清占位，乱序回调不串窗，分身设置独立，10 个窗口显示点且弹出列表仍完整。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-tasks.h#L211-L245
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-tasks.h#L276-L308
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/AppCatalog.java#L39-L73
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/AppCatalog.java#L166-L181","desktop.js:112-148
+elements.js:19-26",index.html?demo=tasks,
+X15,P0,窗口与启动,入口缺失,Linux 应用独立缩放及重启确认,正式版 Linux 启动项也能设相对大小及基础 DPI，按 linux- 标识保存。演示的 Linux 分支提前进入兼容性与标题栏。Android 修改还可能关闭手机和桌面上的同应用窗口。,复用应用大小表单并保留 Linux 兼容性。核对 Linux 96 与 Android 160 的基准、50–150% 每档 5%、96–640 DPI。测试取消重启、保存后重开、失败与重试，先明确受影响窗口。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-launcher.h#L240-L284
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-launcher.h#L304-L312
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-launcher.h#L373-L377
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxActivity.java#L1616-L1623
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxActivity.java#L2704-L2720
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/res/values-zh-rCN/window_restart.xml#L2-L5",flows.js:36-98,index.html?demo=linuxApp,evidence/linux.png
+X16,P1,窗口与启动,状态缺口,启动器真实目录与快捷键,固定样例无法覆盖目录刷新、图标延迟和搜索中卸载。快捷键说明省略了还原桌面、窗口菜单及部分贴靠手势。,保留分页与列表的选择和焦点，按需取图标，测空目录、大量应用和卸载。逐项走 Alt+Tab 取消与反向、Super+D、Alt+空格及边角贴靠。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-launcher.h#L16-L35
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-launcher.h#L115-L155
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-launcher.h#L416-L445
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-settings.h#L409-L413","desktop.js:248-320
+preferences.js:644-648",index.html?demo=home,
+X17,P0,输入与触控,迁移风险,旧 Fn 方案可能整组无法加载,原生目录 70 个标识，浏览器编辑器读取到 35 项，按字面仅 29 项相同。41 个原标识未同名出现，含 F3、F4、F6–F10、Space、退格、Super、⌃、符号和语义快捷键。V5 一项未知就放弃整批加载，旧单方案允许的空名称也过不了原型校验。,继续读原生方案与旧 function-key-order。按稳定标识映射，保留未知项，为无名旧方案补显示名。导入包含 Copy、F10、⌃ 和符号的多套配置，改一项再读回，核对名称、顺序、当前方案及其他方案均未丢。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/PhoneFunctionKeys.java#L105-L130
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/KeyProfiles.java#L12-L30
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/KeyProfiles.java#L46-L54","flows.js:223-246
+dual.js:275-279
+elements.js:118-149",index.html?demo=editKeys,
+X18,P1,输入与触控,行为冲突,快捷键语义、粘滞和长按,原生 Copy 等按目标路由为 Mac Command 或 Ctrl，手动组合键不能代替它。点击修饰键锁存、按住组合、横滑取消及抬起有不同结果。,保留语义键和手动组合键。对 Mac、Linux、Android 分别测单次粘滞、多键按住、横滑不发键、失焦释放。方案从编辑器切换，无需恢复页签。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/PhoneFunctionKeys.java#L109-L117
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/PhoneFunctionKeys.java#L227-L267","dual.js:1047-1066
+elements.js:118-149",index.html?demo=editKeys,
+X19,P1,输入与触控,入口缺失,输入法选择不能写死两种语言,正式版读取实际输入法并可交给系统选择器。原型只有中文拼音、English US 和键盘设置，输入法不等同于界面语言。,根据系统返回的标识与名称更新，枚举失败仍能打开系统选择器。测一项、多项、切换被拒、输入法卸载及手机切换后顶栏同步。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel.c#L412-L431
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxActivity.java#L2399-L2431","desktop.js:535-541
+dual.js:1185",index.html?demo=settings,
+X20,P1,输入与触控,适配风险,开孔、键鼠直通与按钮溢出,正式版依据系统开孔矩形和可用槽位排布。V5 用预设计算，依次将部分操作放入更多，最大按钮组合不能直接用固定宽度照搬。,在真实安全区按 dp 分配点击区域，保留更多及退出路径。测左右旋转、偏心孔、无孔、挖槽、窄屏、字体放大、直通和全屏组合，溢出后每个动作仍可达。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/PhoneControlBar.java#L31-L55
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxPhoneControls.java#L101-L115
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxPhoneControls.java#L210-L235",toolbar.js:17-76,index.html?demo=passthrough,
+X21,P1,输入与触控,适配风险,浮动 Fn 与输入法避让,原生横屏浮条初始靠下、按相对位置恢复，V5 有新的初始位置。竖屏分屏、纯触摸板与横屏浮条的可用区域不同。,竖屏桌面下、触摸板上，纯触摸板置顶。横屏抓手可移、键区横滑。键盘弹出、分屏缩放和反转时夹紧到可视区，收起后恢复用户位置。,https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/PhoneFunctionKeys.java#L195-L225,dual.js:280-338,index.html?demo=editKeys,
+X22,P1,输入与触控,说明缺口,触摸板完整手势仍需保留,原生一、二、三指轻点分别为左、右、中键，长按移动拖动，松开右击，双指滚动或捏合，Alt 双指右键拖动。原型以单指演示为主，帮助将 Alt 双指简化成缩放。,沿用输入核心，补分设备手势说明。真机测长按后移动与松开、三指拖动、四指导航、接收器差异和取消事件。横竖屏均不加独立鼠标按钮。,https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/input-core/src/main/java/io/github/n2ray/xdesx/input/Touchpad.java#L11-L22,"dual.js:1393-1429
+flows.js:542-560",index.html?demo=home,
+X23,P0,Mac 共享,行为冲突,设备保存及旧凭据失效,原型实测改地址并留空账户仍能保存，再打开仍显示清除凭据选项。原生两端要求地址和账户，任何一项改变都会清除已保存密码。,两处表单统一必填并定位错误。改地址或账户后要求重新认证，单改名称不清密码。单独忘记密码需明确原生命令并等结果，取消编辑不修改凭据。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-mac.h#L20-L44
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxMacProfiles.java#L56-L74",flows.js:98-158,index.html?demo=profiles,evidence/mac.png
+X24,P1,Mac 共享,迁移风险,七字段存档与隐藏的性能选项,隐藏「记录性能数据」符合设计。但保存链路要求七字段，第五项为保留位，最后一项 measure 还参与投屏编码路径选择。移除字段会导致拒绝保存。,保留协议结构。新增默认关闭固定 1080p 和记录，旧设备保留分辨率选择。按已有迁移约定，普通版忽略旧 measure=true，第七项写 0。验收时用两种开关的四种组合复测，额外比较投屏时的编码选择。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-mac.h#L40-L44
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxMacProfiles.java#L63-L74
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/screenshare/ScreenShareSession.java#L185-L193
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/screenshare/ScreenShareSession.java#L264-L309",flows.js:119-133,index.html?demo=profiles,
+X25,P1,Mac 共享,适配风险,登录窗口、密码输入与焦点归属,设计为手机输入，外屏不显示凭据。原生已有与目标窗口绑定的登录、密码掩码和输入转交，改变可见位置会影响物理键盘与远程目标。,保持按设备 ID 和窗口绑定。验证两台同名 Mac、断线重试、取消、切换目标和外接键盘。密码不得落入另一窗口、剪贴板、日志或预览截图。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/DesktopMacLogin.java#L42-L56
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/DesktopMacLogin.java#L90-L103
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/DesktopMacLogin.java#L130-L166
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/DesktopMacLogin.java#L187-L192","dual.js:831-849
+flows.js:170-176",index.html?demo=profiles,
+X26,P1,Mac 共享,入口缺失,设备管理器直接全屏启动,原生启动器支持直接全屏入口，V5 的通用菜单没有将这一能力给 Mac 管理器。进入设备列表后仍有逐台全屏按钮。,保留「其它设备」分类及高性能共享说明。补等效快捷动作或明确经列表选择目标的替代路径，测无设备、多设备、已连接三种情况。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-launcher.h#L193-L204
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-launcher.h#L296-L315","desktop.js:576-615
+flows.js:170-176",index.html?demo=profiles,
+X27,P0,Ubuntu 与 SSH,状态缺口,重置前置检查与数据丢失提示,原生会先判断 SSH 是否忙，重置还需通过安装条件检查，失败时保留运行中的程序。重置会清空 Ubuntu 用户数据。原型直接演示成功，缺少失败后保留原状态的路径。,重置和移除分别说明删除范围、先自行备份。测网络不可用且无缓存、空间不足、SSH 忙、取消和重复点击。预检失败不关窗口，不提前显示已清空。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxLinux.java#L379-L396
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-settings.h#L281-L328","preferences.js:442-504
+preferences.js:917-996",index.html?demo=ubuntu,
+X28,P1,Ubuntu 与 SSH,状态缺口,安装、缓存、取消与目录刷新,已有下载、暂停、安装与重启入口，原型依赖计时完成。原生有取消、缓存和应用目录刷新。取消下载不保证支持原位续传。,拆分可取消下载、安装中、停止中、重启失败和目录读取失败。测有缓存离线安装、取消再进、刷新空目录、后台返回，按真实进度恢复按钮。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxLinux.java#L328-L346
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxLinux.java#L391-L404
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-settings.h#L281-L328","preferences.js:435-504
+preferences.js:820-848",index.html?demo=ubuntu,
+X29,P1,Ubuntu 与 SSH,状态缺口,当前驱动、下次启动与区域设置,设置页已有驱动及语言时区。演示成功路径不足以反映探测失败、已选驱动与当前驱动不一致、系统来源改变。,当前、待生效和测试结果分开展示。测试失败保留原值，重启失败不标为生效。系统改语言和时区后分别验证跟随和固定模式。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxLinux.java#L350-L379
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-linux.h#L62-L117
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-linux.h#L131-L171","preferences.js:529-582
+preferences.js:995-997",index.html?demo=ubuntu,
+X30,P1,Ubuntu 与 SSH,行为冲突,手机存储、共享目录与按需授权,手机存储 /mnt/phone 走 Android 设置，共享目录 /mnt/xdesx 用途不同。预览多个入口容易把已配置目录、系统权限和实际可用混成一个开关。,合并重复状态来源，保留两个路径说明。拒绝存储、麦克风和摄像头授权后能继续其他操作，从设置返回时重读真实状态。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-settings.h#L428-L438
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxActivity.java#L1616-L1623
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxActivity.java#L2453-L2455","preferences.js:508-524
+desktop.js:815-824",index.html?demo=ubuntu,
+X31,P0,Ubuntu 与 SSH,行为冲突,删除最后一把公钥不能推断 SSH 已停,实测删除确认承诺关闭 SSH，随后界面清空开关并禁用。正式版删除路径更新公钥列表，没有在该路径发出停止命令。无可用公钥也不能证明监听已关闭。,独立读取密钥数量、启用意图、运行阶段、实际监听与范围。无密钥时仍允许停服。若希望联动，显式请求并等回执，停服失败给重试，已有会话另行说明。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/BuiltinLinux.java#L1796-L1814
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxLinux.java#L303-L318
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-linux.h#L378-L415","preferences.js:587-631
+preferences.js:864-872",index.html?demo=sshFailed,evidence/ssh.png
+X32,P1,Ubuntu 与 SSH,适配风险,公钥长文本与单条提交,保留多行框和粘贴按钮。换行显示与提交多条密钥是两件事，演示校验不能替代原生单条输入和字节限制。,按原生 6144 字节边界复核。测长注释、尾换行、两条公钥、私钥误粘贴和剪贴板不可读。拒绝时保留可修正反馈，不记录内容。,https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-linux.h#L250-L303,"preferences.js:770-812
+preferences.js:1003-1020",index.html?demo=sshFailed,
+X33,P1,通知与系统,行为冲突,可见即读、按组已读与清除快照,原生按可见标题标记已读，支持按组处理，打开前按 ID 验证有效性，成功后才在打开路径标记。原型只有部分操作，停留 1.4 秒文本未变，单凭文本无法断定内部已读状态，但 readOpen 代码会先标已读再尝试打开。,补按组操作，按稳定 ID 而非列表位置提交。测折叠组、离屏、不可打开、已被手机清除、清除确认中新增通知，保护不可清除项及新消息。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-notifications.h#L89-L103
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-notifications.h#L203-L213
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-notifications.h#L291-L303
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxNotifications.java#L83-L109","desktop.js:373-425
+dual.js:1475-1494",index.html?demo=notice,
+X34,P1,通知与系统,新增依赖,通知隐私与桌面免打扰的范围,现有桥接支持访问授权、重新绑定、仅应用名或摘要。V5 增加桌面免打扰及显示 Android 通知；横幅隐藏、历史列表隐藏和撤销系统授权含义不同。,明确仅桌面生效，定义各开关对横幅、历史、计数的影响。撤权后清除缓存及预览，重连前不显示旧摘要；没有实现的开关暂不露出。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-settings.h#L422-L427
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxNotifications.java#L87-L103","desktop.js:343-352
+desktop.js:826-851",index.html?demo=notice,
+X35,P1,通知与系统,适配风险,输出设备、系统音量与路由限制,正式版可调 Android 媒体音量，实际是有限档位。原型已有固定音量和输出失联提示，百分比、路由请求与当前实际设备仍需分开。,滑杆映射到系统档位再回读。测固定音量、蓝牙拔除、车载、无 Shizuku、有线抢占。保持调暗仅作用手机触摸板，不承诺系统亮度控制。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxPanelState.java#L213-L217
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxPanelState.java#L265-L272
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/AudioRoute.java#L17-L29
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxPhoneControls.java#L400-L409
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxPhoneControls.java#L478-L483","desktop.js:323-342
+desktop.js:507-533
+dual.js:680-689",index.html?demo=fixed,
+X36,P2,通知与系统,说明缺口,网络状态继承 Android 的边界,只读网络符合已确认范围。旧版可请求 Wi-Fi 详情，原型使用示例网络名称，未体现位置权限或网络类型不可知。,明确旧详情是否只保留只读提示。无权限、离线、有线、热点时用实际可用状态，不显示虚构 SSID，不新增网络设置页。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxActivity.java#L2440-L2446
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxPanelState.java#L254-L272",desktop.js:166,index.html?demo=home,
+X37,P1,通知与系统,状态缺口,更新失败阶段和安装器回调,已有「检查更新」、可用、下载、待安装。正式版区分检查、下载和安装失败，允许取消，系统确认可能需再次打开。演示通过定时器改版本。,按失败阶段重试，保留待确认入口；取消不报安装失败。切后台再返回、取消确认、下载失败、安装失败都不改已装版本。应用重启后按实际包版本显示，提示只出现一次。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/AppUpdate.java#L19-L35
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/AppUpdate.java#L100-L145
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/AppUpdate.java#L247-L275
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxPhoneControls.java#L243-L289","updates.js:1-45
+updates.js:59-87",index.html?demo=updates,
+X38,P1,通知与系统,新增依赖,未找到对应写入指令的设置,现有面板动作中未找到与「同步 Mac 声音」「Android 和 Linux 共享剪贴板」「接屏自动启动」「轻点点击」「遮挡暂停」「重启桌面」逐项对应的独立指令。已有底层行为不代表可切换。,逐项登记负责人、读值、写入、持久化、失败回执及恢复。纯界面偏好可本地保存。其余补接口或暂不展示。重启桌面需区别于重启 Ubuntu 与结束会话。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxActivity.java#L2448-L2504
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxPanelState.java#L174-L181
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-settings.h#L414-L427","desktop.js:811-839
+preferences.js:650-670
+preferences.js:697-706
+preferences.js:753-759",index.html?demo=quick,
+X39,P2,通知与系统,状态缺口,字体下载、版本与开源致谢,字体页以安装布尔值为主，缺少下载中、失败及重试。原生版本与项目致谢来自构建产物，演示为样例清单。,保留现有来源和重新打开后生效说明。测离线、存储不足、下载失败重试，核对真实版本、完整致谢和可复制文本。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-settings.h#L257-L274
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-settings.h#L483-L501","preferences.js:414-424
+preferences.js:716-738",index.html?demo=settings,
+X40,P1,主题与桌面,迁移风险,17 个设计色与 9 个原生色的协议,已有九色映射，但 Android 至 GTK 的调色板仍为有序的 54 个十六进制字符，无透明度。手机控件与窗口管理器另有生成值。直接传 17 色会破坏校验。,沿用生成器与九色顺序，额外语义色、透明和组件派生值本地生成。验证明暗热切、焦点、状态文字对比度、缺色回退以及 GTK 和 WM 的同一时刻表现。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/tools/xdesx/theme/README.md#L15-L20
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/ThemePalette.java#L13-L37
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-style.h#L3-L14
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-theme.h#L1-L9
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/tools/xdesx/wm/theme.h#L1-L11",tokens.json:1-24,index.html?demo=settings,
+X41,P1,主题与桌面,迁移风险,隐藏主题入口后旧外观值怎么办,原生保存 appearance。新版不开放切换，若直接忽略或沿用旧强制明暗，分别会令旧偏好丢失或用户无法回到跟随系统。,建议保留旧值作为迁移备份，1.2 生效策略统一跟随系统，不改 Android 应用自身主题。测试原先浅色、深色、跟随及系统配色变化，不添加用户主题入口。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxPanelState.java#L66-L78
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-settings.h#L389-L393
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxActivity.java#L2483-L2492","preferences.js:392-430
+tokens.json:1-24",index.html?demo=settings,
+X42,P1,主题与桌面,迁移风险,折光、纯色与原有图片迁移,原生读 wallpaper-mode 与 wallpaper.jpg，旧纯色和 V5 同名预设不完全同色，原型支持的 WebP、AVIF 不能保证目标解码器都支持。,新安装用折光 A，旧 default、slate、blue 按原值保留，区分未设置。保留 fit、fill、自选图片与方向。测试坏图、撤销、解码失败、覆盖升级和暗色切换，失败保留旧图。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-wallpaper.h#L3-L26
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-wallpaper.h#L52-L85
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxActivity.java#L2288-L2327","background.js:1-18
+preferences.js:97-109
+preferences.js:128-183",index.html?demo=wallpaper,
+X43,P1,主题与桌面,新增依赖,小组件需要独立的交互层,1.1.2 的根窗口背景是一张静态位图，不能直接承载可拖动时钟、日程和播放器。所查主模块没有找到完整 Android AppWidgetHost 宿主链路。,先验证内建时钟的桌面层级、点击穿透、拖动、按屏保存和越界复位。日程和媒体按数据权限显示。Android 小组件另验绑定、配置、撤销、进程恢复和多屏触控，未通过前不开放。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-wallpaper.h#L3-L30
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxPanelState.java#L254-L272","desktop.js:236
+desktop.js:653-679
+preferences.js:425-432",index.html?demo=wallpaper,
+X44,P1,主题与桌面,适配风险,4K 背景与频繁重绘的性能预算,旧纯色仅需 1×1 pixmap。3840×2160 的 32 位表面约 31.6 MiB，解码、中间图和独立图层可能叠加。此为单表面估算，不能据此承诺无额外开销。,保留纯色快路径，只在屏幕尺寸稳定、壁纸或明暗变化时重建，按需更新小组件。对照 1.1.2 同机测试静置、拖窗、全屏、热插拔的内存峰值、帧时间与空闲唤醒。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-wallpaper.h#L3-L66
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-style.h#L3-L14
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/tools/xdesx/wm/frame.h#L128-L136","preferences.js:128-183
+tokens.json:1-24",index.html?demo=wallpaper,
+X45,P1,主题与桌面,适配风险,多语言、读屏与原生尺寸,稿件以简中、固定时间及 CSS 像素为主。正式版还涉及繁中、英文、系统时制、GTK 字体度量、Android dp 与 WM 物理边界。,按平台分别换算尺寸，复用翻译键与可访问名称。验英文长词、繁中、12 小时制、放大字体、键盘焦点和读屏。角标为点时仍朗读准确数量，按钮命中与图标一致。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel-language.h#L75-L81
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxPanelState.java#L254-L272
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel.c#L478-L479
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/PhoneControlBar.java#L31-L55","tokens.json:1-24
+preferences.js:392-414
+toolbar.js:48-76",index.html?demo=home,
+X46,P1,主题与桌面,适配风险,跨进程回执与旧面板兼容,原型在同一页面直接改状态。原生由 Android 生成有序的 panel-state，以临时文件原子替换，GTK 监听多个文件，窗口管理器另管窗口。写入请求与最终状态可能跨越一次切屏。,沿用既有字段顺序，新能力另做兼容扩展。把待执行、成功、拒绝及超时分开，每次核对目标屏、会话和窗口。测连续修改、乱序、旧数据、进程重启及混用旧面板，不让过期状态覆盖新操作。,"https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/java/com/termux/x11/XdesxPanelState.java#L254-L281
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel.c#L437-L458
+https://github.com/n2ray/xdesx/blob/dd8f31c454ac0357b8558b59f0a1d4e5b30e0de2/lorie-app/src/main/assets/xdesx/panel.c#L574-L600","preferences.js:97-109
+dual.js:212-253
+updates.js:59-87",index.html?demo=settings,

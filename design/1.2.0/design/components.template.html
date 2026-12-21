@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>组件预览 · xdesx 1.2.0</title>
+  <!--STYLES-->
+</head>
+<body>
+  <header id="catalogHead">
+    <div class="shell">
+      <div class="identity"><span id="brand"></span>xdesx <span>1.2.0</span></div>
+      <nav id="categories" aria-label="组件类别"></nav>
+      <div class="preferences">
+        <select id="skin" aria-label="预览配色">
+          <option value="simple">简约</option><option value="classic">经典</option>
+          <option value="phone">手机取色样本</option>
+        </select>
+        <button id="scheme" class="square"></button>
+      </div>
+    </div>
+  </header>
+  <div id="catalog" class="shell">
+    <aside><div class="indexBox">
+      <h1>组件预览</h1>
+      <label class="catalogFind"><span id="magnifier"></span><input type="search" id="query" aria-label="搜索当前分类" autocomplete="off"></label>
+      <nav id="sections" aria-label="分组"></nav>
+      <p>仅供设计评审<br>操作不会更改设备设置</p>
+    </div></aside>
+    <main id="examples"></main>
+  </div>
+  <output id="message" role="status"></output>
+  <!--SCRIPTS-->
+</body>
+</html>
