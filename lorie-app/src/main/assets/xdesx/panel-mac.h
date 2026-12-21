@@ -6,6 +6,22 @@ static GtkWidget *mac_field(GtkGrid *grid,int row,const char *name,const char *v
     gtk_grid_attach(grid,label,0,row,1,1);gtk_grid_attach(grid,entry,1,row,1,1);
     return entry;
 }
+static gboolean confirm_mac_remove(GtkWidget *parent,const char *id,const char *name) {
+    GtkWidget *confirm=gtk_message_dialog_new(GTK_WINDOW(parent),GTK_DIALOG_MODAL|GTK_DIALOG_DESTROY_WITH_PARENT,
+        GTK_MESSAGE_QUESTION,GTK_BUTTONS_NONE,"%s",T("移除此 Mac 及已保存的凭据？"));
+    gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(confirm),"%s",name);
+    gtk_widget_set_name(confirm,"xdesx-settings");
+    gtk_dialog_add_buttons(GTK_DIALOG(confirm),T("取消"),GTK_RESPONSE_CANCEL,T("移除"),GTK_RESPONSE_OK,NULL);
+    g_object_ref_sink(confirm);
+    int answer=run_dialog(GTK_DIALOG(confirm));gtk_widget_destroy(confirm);g_object_unref(confirm);
+    if(answer!=GTK_RESPONSE_OK)return FALSE;
+    g_autofree char *op=g_strconcat("mac-remove-",id,NULL);
+    return action(op);
+}
+static void remove_mac(GtkButton *button,Panel *p) {
+    g_auto(GStrv) v=g_strsplit(g_object_get_data(G_OBJECT(button),"device"),"\t",-1);
+    confirm_mac_remove(p->mac_manager,v[0],*v[1]?v[1]:v[2]);
+}
 static void edit_mac(GtkButton *button,Panel *p) {
     const char *row=g_object_get_data(G_OBJECT(button),"device");
     gchar **v=g_strsplit(row?row:"new\t\t\t\t0\t0\t0","\t",-1);
@@ -27,12 +43,7 @@ static void edit_mac(GtkButton *button,Panel *p) {
     for(;;){
         int response=run_dialog(GTK_DIALOG(d));
         if(response==GTK_RESPONSE_REJECT){
-            GtkWidget *confirm=gtk_message_dialog_new(GTK_WINDOW(d),GTK_DIALOG_MODAL,GTK_MESSAGE_QUESTION,GTK_BUTTONS_NONE,"%s",T("移除此 Mac 及已保存的凭据？"));
-            gtk_widget_set_name(confirm,"xdesx-settings");
-            gtk_dialog_add_buttons(GTK_DIALOG(confirm),T("取消"),GTK_RESPONSE_CANCEL,T("移除"),GTK_RESPONSE_OK,NULL);
-            int answer=run_dialog(GTK_DIALOG(confirm));gtk_widget_destroy(confirm);
-            if(answer!=GTK_RESPONSE_OK)continue;
-            gchar *op=g_strconcat("mac-remove-",v[0],NULL);action(op);g_free(op);
+            if(!confirm_mac_remove(d,v[0],*v[1]?v[1]:v[2]))continue;
         }
         if(response==GTK_RESPONSE_OK){
             const char *address=gtk_entry_get_text(GTK_ENTRY(host)),*user=gtk_entry_get_text(GTK_ENTRY(account));
@@ -74,7 +85,8 @@ static void connect_mac_clicked(GtkButton *button,Panel *p) {
 static void fullscreen_card(GtkButton *button,GtkWidget *child) {
     launch_window(g_object_get_data(G_OBJECT(child),"session"),
                   GPOINTER_TO_INT(g_object_get_data(G_OBJECT(child),"fixed-1080")),TRUE);
-    gtk_widget_destroy(gtk_widget_get_ancestor(GTK_WIDGET(button),GTK_TYPE_POPOVER));
+    GtkWidget *menu=gtk_widget_get_ancestor(GTK_WIDGET(button),GTK_TYPE_POPOVER);
+    if(menu)gtk_widget_destroy(menu);
 }
 static gboolean mac_card_menu(GtkWidget *child,GdkEventButton *e,gpointer unused) {
     if(e->button!=3)return FALSE;
@@ -85,8 +97,7 @@ static gboolean mac_card_menu(GtkWidget *child,GdkEventButton *e,gpointer unused
     gtk_widget_show_all(menu);
     return TRUE;
 }
-/* Cap the content width on wide monitors. Let the flow box receive the full available
- * width inside these margins so GTK can wrap equal-width cards as the window resizes. */
+/* Keep the device rows readable on wide monitors. */
 typedef struct {GtkBox parent;Panel *panel;} MacPage;
 typedef GtkBoxClass MacPageClass;
 G_DEFINE_TYPE(MacPage,mac_page,GTK_TYPE_BOX)
@@ -118,21 +129,62 @@ static void guide_heading(GtkWidget *guide,const char *text){
     gtk_style_context_add_class(gtk_widget_get_style_context(heading),"guide-heading");
     gtk_container_add(GTK_CONTAINER(guide),heading);
 }
+static gboolean mac_symbol(GtkWidget *w,cairo_t *cr,gpointer value){
+    int kind=GPOINTER_TO_INT(value);
+    double k=MIN(gtk_widget_get_allocated_width(w),gtk_widget_get_allocated_height(w))/20.;
+    cairo_translate(cr,(gtk_widget_get_allocated_width(w)-20*k)/2,(gtk_widget_get_allocated_height(w)-20*k)/2);
+    cairo_scale(cr,k,k);
+    GdkRGBA ink;
+    gtk_style_context_get_color(gtk_widget_get_style_context(w),gtk_widget_get_state_flags(w),&ink);
+    gdk_cairo_set_source_rgba(cr,&ink);
+    cairo_set_line_width(cr,1.6);cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);
+    if(kind==0){
+        for(int i=0;i<4;i++){
+            cairo_move_to(cr,3,7);cairo_line_to(cr,3,3);cairo_line_to(cr,7,3);
+            cairo_translate(cr,20,0);cairo_rotate(cr,G_PI_2);
+        }
+    }else if(kind==1){
+        cairo_arc(cr,10,10,5.8,0,2*G_PI);cairo_new_sub_path(cr);cairo_arc(cr,10,10,2,0,2*G_PI);
+        cairo_translate(cr,10,10);
+        for(int i=0;i<8;i++){cairo_move_to(cr,6,0);cairo_line_to(cr,8,0);cairo_rotate(cr,G_PI_4);}
+    }else{
+        cairo_rectangle(cr,5,6,10,11);cairo_move_to(cr,3,4);cairo_line_to(cr,17,4);
+        cairo_move_to(cr,8,2);cairo_line_to(cr,12,2);
+        for(int x=8;x<=12;x+=4){cairo_move_to(cr,x,9);cairo_line_to(cr,x,14);}
+    }
+    cairo_stroke(cr);return FALSE;
+}
+static GtkWidget *mac_action(Panel *p,const char *title,int kind){
+    GtkWidget *b=gtk_button_new(),*icon=gtk_drawing_area_new();
+    gtk_widget_set_size_request(icon,18*p->scale/100,18*p->scale/100);
+    g_signal_connect(icon,"draw",G_CALLBACK(mac_symbol),GINT_TO_POINTER(kind));
+    gtk_container_add(GTK_CONTAINER(b),icon);
+    gtk_widget_set_tooltip_text(b,title);
+    atk_object_set_name(gtk_widget_get_accessible(b),title);
+    gtk_style_context_add_class(gtk_widget_get_style_context(b),"device-action");
+    return b;
+}
 static void refresh_mac_settings(Panel *p) {
     GtkWidget *page=p->mac_page;
     GList *old=gtk_container_get_children(GTK_CONTAINER(page));
     for(GList *it=old;it;it=it->next)gtk_widget_destroy(it->data);
     g_list_free(old);
-    gtk_box_pack_start(GTK_BOX(page),mac_label(p->mac_open_full?T("选择要全屏连接的 Mac"):T("共享桌面"),"page-title"),FALSE,FALSE,2);
+    GtkWidget *title=mac_label(p->mac_open_full?T("选择要全屏连接的 Mac"):T("我的 Mac"),"page-title");
+    gtk_label_set_xalign(GTK_LABEL(title),0);
+    GtkWidget *head=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8),*count=gtk_label_new(NULL);
+    gtk_box_pack_start(GTK_BOX(head),title,TRUE,TRUE,0);
+    gtk_box_pack_end(GTK_BOX(head),count,FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(page),head,FALSE,FALSE,2);
+    int saved=0;
     GtkWidget *grid=gtk_flow_box_new();
     gtk_flow_box_set_min_children_per_line(GTK_FLOW_BOX(grid),1);
-    gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(grid),3);
-    gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(grid),12);
+    gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(grid),1);
+    gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(grid),0);
     gtk_flow_box_set_column_spacing(GTK_FLOW_BOX(grid),12);
     gtk_flow_box_set_activate_on_single_click(GTK_FLOW_BOX(grid),FALSE);
     gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(grid),GTK_SELECTION_SINGLE);
     g_signal_connect(grid,"child-activated",G_CALLBACK(connect_card),p);
-    gtk_flow_box_set_homogeneous(GTK_FLOW_BOX(grid),TRUE);
+    gtk_flow_box_set_homogeneous(GTK_FLOW_BOX(grid),FALSE);
     gtk_widget_set_halign(grid,GTK_ALIGN_FILL);
     gtk_box_pack_start(GTK_BOX(page),grid,FALSE,FALSE,0);
     gchar *data=NULL;
@@ -141,30 +193,41 @@ static void refresh_mac_settings(Panel *p) {
     for(int i=0;rows[i];i++){
         gchar **v=g_strsplit(rows[i],"\t",-1);
         if(g_strv_length(v)==7){
-            GtkWidget *child=gtk_flow_box_child_new(),*card=gtk_box_new(GTK_ORIENTATION_VERTICAL,5);
+            saved++;
+            GtkWidget *child=gtk_flow_box_child_new(),*card=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
             gtk_style_context_add_class(gtk_widget_get_style_context(card),"content-card");
-            int side=58*p->scale/100;
-            GdkPixbuf *icon=gdk_pixbuf_new_from_file_at_scale("cache/imac-v1.png",side,side,TRUE,NULL);
-            if(icon){gtk_container_add(GTK_CONTAINER(card),gtk_image_new_from_pixbuf(icon));g_object_unref(icon);}
-            GtkWidget *name=mac_label(*v[1]?v[1]:v[2],"card-title");
-            gtk_label_set_ellipsize(GTK_LABEL(name),PANGO_ELLIPSIZE_END);
-            gtk_label_set_max_width_chars(GTK_LABEL(name),18);
-            gtk_widget_set_size_request(child,168*p->scale/100,-1);
-            gtk_container_add(GTK_CONTAINER(card),name);
-            gchar *detail=g_strdup_printf("%s @ %s",v[3],v[2]);
-            GtkWidget *address=mac_label(detail,NULL);g_free(detail);
-            gtk_label_set_max_width_chars(GTK_LABEL(address),18);
-            gtk_label_set_ellipsize(GTK_LABEL(address),PANGO_ELLIPSIZE_MIDDLE);
-            gtk_container_add(GTK_CONTAINER(card),address);
-            GtkWidget *actions=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6*p->scale/100);
-            gtk_widget_set_halign(actions,GTK_ALIGN_CENTER);
-            GtkWidget *connect=gtk_button_new_with_label(T("连接")),*edit=gtk_button_new_with_label(T("设备设置"));
-            gtk_style_context_add_class(gtk_widget_get_style_context(connect),"chosen");
+            gtk_style_context_add_class(gtk_widget_get_style_context(card),"device-row");
+            gtk_widget_set_hexpand(card,TRUE);
+            GtkWidget *icon=control_art(p,"mac");
+            gtk_box_pack_start(GTK_BOX(card),icon,FALSE,FALSE,0);
+            GtkWidget *labels=gtk_box_new(GTK_ORIENTATION_VERTICAL,3);
+            gtk_box_pack_start(GTK_BOX(card),labels,TRUE,TRUE,0);
+            g_autofree gchar *detail=g_strdup_printf("%s @ %s",v[3],v[2]);
+            const char *info[]={*v[1]?v[1]:v[2],detail};
+            for(int n=0;n<2;n++){
+                GtkWidget *line=gtk_label_new(info[n]);
+                gtk_label_set_ellipsize(GTK_LABEL(line),PANGO_ELLIPSIZE_MIDDLE);
+                gtk_label_set_xalign(GTK_LABEL(line),0);
+                gtk_label_set_width_chars(GTK_LABEL(line),6);
+                gtk_widget_set_tooltip_text(line,info[n]);
+                gtk_style_context_add_class(gtk_widget_get_style_context(line),n?"device-host":"card-title");
+                gtk_container_add(GTK_CONTAINER(labels),line);
+            }
+            GtkWidget *actions=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,2);
+            gtk_widget_set_valign(actions,GTK_ALIGN_CENTER);
+            GtkWidget *connect=gtk_button_new_with_label(T("连接")),*edit=mac_action(p,T("设备设置"),1);
+            GtkWidget *full=mac_action(p,T("直接在外屏全屏打开"),0),*remove=mac_action(p,T("移除设备"),2);
+            gtk_style_context_add_class(gtk_widget_get_style_context(connect),"device-action");
             g_signal_connect(connect,"clicked",G_CALLBACK(connect_mac_clicked),p);
             g_object_set_data_full(G_OBJECT(edit),"device",g_strdup(rows[i]),g_free);
+            g_object_set_data_full(G_OBJECT(remove),"device",g_strdup(rows[i]),g_free);
             g_signal_connect(edit,"clicked",G_CALLBACK(edit_mac),p);
+            g_signal_connect(full,"clicked",G_CALLBACK(fullscreen_card),child);
+            g_signal_connect(remove,"clicked",G_CALLBACK(remove_mac),p);
             gtk_container_add(GTK_CONTAINER(actions),connect);
+            gtk_container_add(GTK_CONTAINER(actions),full);
             gtk_container_add(GTK_CONTAINER(actions),edit);
+            gtk_container_add(GTK_CONTAINER(actions),remove);
             gtk_container_add(GTK_CONTAINER(card),actions);
             g_object_set_data(G_OBJECT(child),"fixed-1080",GINT_TO_POINTER(atoi(v[5])));
             g_object_set_data_full(G_OBJECT(child),"session",g_strconcat("mac-",v[0],NULL),g_free);
@@ -176,13 +239,11 @@ static void refresh_mac_settings(Panel *p) {
         g_strfreev(v);
     }
     g_strfreev(rows);g_free(data);
-    GtkWidget *add=gtk_button_new(),*face=gtk_box_new(GTK_ORIENTATION_VERTICAL,6);
-    gtk_widget_set_valign(face,GTK_ALIGN_CENTER);
-    gtk_container_add(GTK_CONTAINER(face),mac_label("+","add-symbol"));
-    gtk_container_add(GTK_CONTAINER(face),mac_label(T("添加 Mac"),"card-title"));
-    gtk_container_add(GTK_CONTAINER(add),face);
-    gtk_style_context_add_class(gtk_widget_get_style_context(add),"add-device");
-    gtk_widget_set_size_request(add,168*p->scale/100,126*p->scale/100);
+    g_autofree char *summary=g_strdup_printf(T("已保存 %d 台设备"),saved);
+    gtk_label_set_text(GTK_LABEL(count),summary);
+    g_autofree char *caption=g_strconcat("+  ",T("添加 Mac"),NULL);
+    GtkWidget *add=gtk_button_new_with_label(caption);
+    gtk_label_set_xalign(GTK_LABEL(gtk_bin_get_child(GTK_BIN(add))),0);
     g_signal_connect(add,"clicked",G_CALLBACK(edit_mac),p);
     gtk_container_add(GTK_CONTAINER(grid),add);
     GtkWidget *guide=settings_card(page);
@@ -191,7 +252,7 @@ static void refresh_mac_settings(Panel *p) {
     guide_line(guide,"2","开启「屏幕共享」，点详情按钮，允许你的 Mac 账户访问。");
     guide_line(guide,"3","点「添加 Mac」，填写地址和账户。保存后点「连接」。");
     GtkWidget *requirements=settings_card(page);
-    guide_heading(requirements,"高性能共享要求");
+    guide_heading(requirements,"仅支持高性能屏幕共享");
     guide_line(requirements,"•","Apple 芯片，macOS Sonoma 14 或更新版本。");
     guide_line(requirements,"•","建议使用低延迟有线网络。每台 Mac 同时支持一个高性能会话。");
     gtk_widget_show_all(page);
@@ -202,9 +263,10 @@ static void mac_manager_open(Panel *p,gboolean fullscreen){
     p->mac_open_full=fullscreen;
     if(!p->mac_manager){
         p->mac_manager=gtk_window_new(GTK_WINDOW_TOPLEVEL);
-        gtk_window_set_title(GTK_WINDOW(p->mac_manager),T("共享桌面"));
+        gtk_window_set_title(GTK_WINDOW(p->mac_manager),T("Mac 屏幕共享"));
         gtk_window_set_wmclass(GTK_WINDOW(p->mac_manager),"xdesx-sharing","XdesxSharing");
-        gtk_window_set_icon_from_file(GTK_WINDOW(p->mac_manager),"cache/imac-v1.png",NULL);
+        if(g_file_test("cache/imac-v1.png",G_FILE_TEST_IS_REGULAR))
+            gtk_window_set_icon_from_file(GTK_WINDOW(p->mac_manager),"cache/imac-v1.png",NULL);
         gtk_widget_set_name(p->mac_manager,"xdesx-settings");
         gtk_window_set_default_size(GTK_WINDOW(p->mac_manager),MIN(wnck_screen_get_width(p->screen)-24,760*p->scale/100),MIN(wnck_screen_get_height(p->screen)-64,540*p->scale/100));
         GtkWidget *scroll=gtk_scrolled_window_new(NULL,NULL);

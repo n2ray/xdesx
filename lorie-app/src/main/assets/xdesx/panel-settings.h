@@ -320,7 +320,14 @@ static void update_ubuntu_controls(Panel *p) {
 static void update_setting_values(Panel *p) {
     update_option(p->stack,NULL);
     gchar *text=g_strdup_printf(T("桌面当前渲染尺寸   %d × %d"),gdk_screen_get_width(gdk_screen_get_default()),gdk_screen_get_height(gdk_screen_get_default()));
-    gtk_label_set_text(GTK_LABEL(p->resolution_label),text);g_free(text);
+    g_auto(GStrv) output=p->output_info?g_strsplit(p->output_info,"\t",2):NULL;
+    GtkLabel *name=g_object_get_data(G_OBJECT(p->stack),"screen-name");
+    const char *title=output && output[0]?output[0]:"";
+    gtk_label_set_text(name,title);
+    gtk_widget_set_visible(GTK_WIDGET(name),*title!=0);
+    gtk_widget_set_tooltip_text(GTK_WIDGET(name),title);
+    g_autofree char *details=output && output[0] && output[1] && *output[1]?g_strconcat(output[1],"\n",text,NULL):g_strdup(text);
+    gtk_label_set_text(GTK_LABEL(p->resolution_label),details);g_free(text);
     text=g_strdup_printf(T("已打开 %d 个安卓应用窗口"),p->opened);
     gtk_label_set_text(GTK_LABEL(p->count_label),text);g_free(text);
 }
@@ -386,7 +393,16 @@ static void settings_contents(Panel *p) {
     p->sidebar=gtk_list_box_new();
     gtk_widget_set_name(p->sidebar,"settings-nav");
 
-    gtk_container_add(GTK_CONTAINER(nav),p->sidebar);
+    GtkWidget *side=gtk_box_new(GTK_ORIENTATION_VERTICAL,4);
+    GtkWidget *heading=gtk_label_new(T("设置"));
+    gtk_label_set_xalign(GTK_LABEL(heading),0);
+    gtk_style_context_add_class(gtk_widget_get_style_context(heading),"page-title");
+    gtk_widget_set_margin_start(heading,16*p->scale/100);
+    gtk_widget_set_margin_top(heading,18*p->scale/100);
+    gtk_widget_set_margin_bottom(heading,10*p->scale/100);
+    gtk_box_pack_start(GTK_BOX(side),heading,FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(side),p->sidebar,TRUE,TRUE,0);
+    gtk_container_add(GTK_CONTAINER(nav),side);
     gtk_stack_set_transition_type(s,GTK_STACK_TRANSITION_TYPE_NONE);
     g_signal_connect_object(body,"size-allocate",G_CALLBACK(size_settings_sidebar),nav,0);
     g_object_set_data(G_OBJECT(nav),"sidebar-width",GINT_TO_POINTER(188*p->scale/100));
@@ -412,7 +428,16 @@ static void settings_contents(Panel *p) {
     p->resolution_label=gtk_label_new(NULL);
     gtk_label_set_line_wrap(GTK_LABEL(p->resolution_label),TRUE);
     gtk_label_set_xalign(GTK_LABEL(p->resolution_label),0);
-    gtk_box_pack_start(GTK_BOX(display),p->resolution_label,TRUE,TRUE,4);
+    GtkWidget *facts=gtk_box_new(GTK_ORIENTATION_VERTICAL,6),*name=gtk_label_new(NULL);
+    gtk_widget_set_valign(facts,GTK_ALIGN_CENTER);
+    gtk_label_set_ellipsize(GTK_LABEL(name),PANGO_ELLIPSIZE_END);
+    gtk_label_set_xalign(GTK_LABEL(name),0);
+    gtk_widget_set_no_show_all(name,TRUE);
+    gtk_style_context_add_class(gtk_widget_get_style_context(name),"card-title");
+    g_object_set_data(G_OBJECT(s),"screen-name",name);
+    gtk_box_pack_start(GTK_BOX(facts),name,FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(facts),p->resolution_label,FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(display),facts,TRUE,TRUE,4);
     const int scales[]={100,125,150,175,200,250,300},renders[]={100,67,50},speed[]={75,100,150},yesno[]={1,0},limits[]={2,3,4,6,0};
     const char *sc[]={"100%","125%","150%","175%","200%","250%","300%"},*rs[]={T("原生"),"67%","50%"},*sp[]={T("慢"),T("标准"),T("快")},*yn[]={T("开"),T("关")},*ls[]={"2","3","4","6",T("不限")};
     linux_heading(view,T("缩放与分辨率"));
@@ -471,14 +496,14 @@ static void settings_contents(Panel *p) {
     gtk_box_pack_start(GTK_BOX(widgets),ui_toggle(p,T("锁定小组件位置"),DESK_LOCK),FALSE,FALSE,0);
     GtkWidget *linux_page=page(p,"linux","Ubuntu / Linux");
     view=page(p,"windows",T("桌面与窗口"));
+    setting_row(view,T("记住窗口布局"),"remember",yesno,yn,2,&p->remember);
+    GtkWidget *b=gtk_button_new_with_label(T("将窗口移回屏幕内"));g_signal_connect(b,"clicked",G_CALLBACK(bring_back),p);gtk_widget_set_halign(b,GTK_ALIGN_START);gtk_box_pack_start(GTK_BOX(view),b,FALSE,FALSE,0);
     GtkWidget *shortcuts=settings_card(view);
     gtk_box_pack_start(GTK_BOX(shortcuts),notification_label(T("窗口快捷键")),FALSE,FALSE,0);
     gtk_box_pack_start(GTK_BOX(shortcuts),notification_label(T("Alt + Tab 按最近使用的顺序切换窗口，松开 Alt 确认，Esc 取消，按住 Shift 反向切换。Alt + F4 关闭窗口。")),FALSE,FALSE,0);
     gtk_box_pack_start(GTK_BOX(shortcuts),notification_label(T("Super + ← / → 贴靠半屏，再按 ↑ 或 ↓ 贴靠四角。未贴靠时，↑ 最大化，↓ 还原或最小化。也可以把窗口拖到屏幕边缘或角落，或右键点击任务栏中的窗口。")),FALSE,FALSE,0);
     gtk_box_pack_start(GTK_BOX(shortcuts),notification_label(T("Super + D 显示桌面，再按一次恢复窗口。")),FALSE,FALSE,0);
     gtk_box_pack_start(GTK_BOX(shortcuts),notification_label(T("Alt + 空格打开窗口菜单，Alt + F1 打开启动器。按住 Alt 用左键拖动可移动窗口，用右键拖动可调整大小。")),FALSE,FALSE,0);
-    setting_row(view,T("记住窗口布局"),"remember",yesno,yn,2,&p->remember);
-    GtkWidget *b=gtk_button_new_with_label(T("将窗口移回屏幕内"));g_signal_connect(b,"clicked",G_CALLBACK(bring_back),p);gtk_widget_set_halign(b,GTK_ALIGN_START);gtk_box_pack_start(GTK_BOX(view),b,FALSE,FALSE,0);
     view=page(p,"input",T("输入与触摸板"));
     linux_heading(view,T("鼠标与触摸板"));
     g_object_set_data(G_OBJECT(view),"option-group",settings_card(view));

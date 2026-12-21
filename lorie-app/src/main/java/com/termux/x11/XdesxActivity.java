@@ -2238,6 +2238,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         boolean same=external==geometryDisplay;
         boolean rotated=same && rotation!=geometryRotation;
         boolean changed=!same || rotated || px.x!=geometryWidth || px.y!=geometryHeight;
+        panel.output(d.getName(),px.x,px.y,Math.round(d.getRefreshRate()));
         if (onlyGeometryChanges && !changed) return;
         geometryDisplay=external; geometryWidth=px.x; geometryHeight=px.y; geometryRotation=rotation;
         if (changed) {

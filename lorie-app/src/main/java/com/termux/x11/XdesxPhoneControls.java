@@ -491,7 +491,7 @@ final class XdesxPhoneControls {
             wireless.setEnabled(!cable);
             if (cable) wireless.setAlpha(.5f);
             row(devices,text(R.string.xu_screen),R.drawable.xd_ic_display,null,false,() -> show(Page.SCREEN));
-            row(devices,text(R.string.xu_customize_keys),R.drawable.xu_fn_keys,null,false,() -> show(Page.KEYS));
+            row(devices,text(R.string.xu_customize_keys),R.drawable.xu_fn_keys,profileName(functionKeys.profiles.current()),false,() -> show(Page.KEYS));
             row(devices,text(R.string.xu_audio_output),R.drawable.xd_ic_sound,AudioRoute.get(host).shortLabel(),false,() -> {
                 if (AudioRoute.get(host).isCar()) android.widget.Toast.makeText(host,text(R.string.xd_output_car),
                         android.widget.Toast.LENGTH_LONG).show();
@@ -749,6 +749,15 @@ final class XdesxPhoneControls {
             detail.setMaxLines(2);
             detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
             row.addView(detail);
+        }
+        if (page == Page.MORE && !destructive) {
+            android.widget.ImageView arrow = new android.widget.ImageView(host);
+            arrow.setImageDrawable(icon(R.drawable.xd_ic_chevron_down, muted(), 16));
+            arrow.setRotation(parent.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? 90 : -90);
+            arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            LinearLayout.LayoutParams end = new LinearLayout.LayoutParams(dp(16),dp(16));
+            end.setMarginStart(dp(6));
+            row.addView(arrow,end);
         }
         row.setContentDescription(value == null ? title : title+", "+value);
         row.setFocusable(true);

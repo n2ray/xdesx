@@ -23,12 +23,13 @@ typedef struct {
     GtkWidget *quick,*controls,*controls_art,*percent;
     GSList *switches;
     guint flags,route_generation;
-    gchar *routes;
+    gchar *routes,*output_info;
     gboolean wall_auto;
     GtkWidget *clock, *volume, *volume_popup, *network_button;
     GtkWidget *date_label, *clock_label, *date_art, *clock_art, *volume_art, *status_strip;
     GtkAdjustment *volume_level;
-    int wifi_bars;
+    int wifi_bars,previous_volume,year,month,day;
+    GtkWidget *detail_popup,*battery_button;
     int mouse,pad,padprofile,limit,reverse,remember,opened,battery,charging;
     char palette[55],network[64],profile[64],options[96];
     char placed[64]; // the layout key (screen) the windows are placed for; profile once a screen change is relaid
@@ -146,27 +147,6 @@ static void volume_changed(GtkAdjustment *level, Panel *p) {
     char command[16];
     snprintf(command,sizeof(command),"volume-%d",(int)round(gtk_adjustment_get_value(level)));
     action(command);
-}
-static void size_volume_slider(Panel *p,GtkWidget *slider) {
-    gtk_widget_set_size_request(slider,MIN(MAX(1,popup_bounds(p,p->volume).width-24),MAX(160,160*p->scale/100)),-1);
-}
-static void show_volume(GtkButton *button, Panel *p) {
-    if (p->volume_popup) { gtk_widget_hide(p->volume_popup); return; }
-    GtkWidget *anchor=GTK_WIDGET(button);
-    GtkWidget *window=p->volume_popup=gtk_window_new(GTK_WINDOW_TOPLEVEL);
-    g_object_add_weak_pointer(G_OBJECT(window),(gpointer*)&p->volume_popup);
-    gtk_widget_set_name(window,"xdesx-volume");
-    gtk_window_set_title(GTK_WINDOW(window),T("媒体音量"));
-    GtkWidget *slider=gtk_scale_new(GTK_ORIENTATION_HORIZONTAL,p->volume_level);
-    gtk_scale_set_draw_value(GTK_SCALE(slider),FALSE);
-    gtk_scale_set_digits(GTK_SCALE(slider),0);
-    size_volume_slider(p,slider);
-    atk_object_set_name(gtk_widget_get_accessible(slider),T("媒体音量"));
-    gtk_container_set_border_width(GTK_CONTAINER(window),10);
-    gtk_container_add(GTK_CONTAINER(window),slider);
-    gtk_widget_show(slider);
-    panel_popup(p,GTK_WINDOW(window),anchor);
-    g_signal_connect_after(window,"hide",G_CALLBACK(gtk_widget_destroy),NULL);
 }
 /* X fullscreen stays inside X, so its edge and button must see X pointer events. */
 static void cancel_timer(guint *timer) {
@@ -313,6 +293,9 @@ static void launch_window(const char *id,gboolean fixed1080,gboolean fullscreen)
 static void launch(GtkMenuItem *i,gpointer data){launch_window(data,FALSE,FALSE);}
 static void style_desktop(Panel *);
 static void pick_ime(GtkButton *,gpointer);
+static void show_volume(GtkButton *,Panel *);
+static void route_rows(Panel *,char **,int);
+static gboolean category_mark(GtkWidget *,cairo_t *,gpointer);
 #include "panel-controls.h"
 static void widgets_repaint(Panel *);
 static void picker_open(Panel *,int);
@@ -362,6 +345,8 @@ static void open_shortcut(GtkWidget *button, gpointer path) {
     }
     if (menu) popup(menu,button);
 }
+#include "panel-status.h"
+static gboolean desktop_glyph(GtkWidget *,cairo_t *,Panel *);
 #include "panel-launcher.h"
 static void reposition_popup(Panel *p,GtkWidget *popup,GtkWidget *button) {
     gtk_window_resize(GTK_WINDOW(popup),1,1);
@@ -374,10 +359,8 @@ static void place_popups(Panel *p) {
     for (GList *l=toplevels;l;l=l->next)
         if (GTK_IS_MENU(l->data) && gtk_widget_get_visible(GTK_WIDGET(l->data))) gtk_menu_popdown(GTK_MENU(l->data));
     g_list_free(toplevels);
-    if (p->volume_popup) {
-        size_volume_slider(p,gtk_bin_get_child(GTK_BIN(p->volume_popup)));
-        reposition_popup(p,p->volume_popup,p->volume);
-    }
+    if(p->volume_popup)status_fit(p,p->volume_popup);
+    if(p->detail_popup)status_fit(p,p->detail_popup);
     if (p->quick) {
         size_controls(p);
         reposition_popup(p,p->quick,p->controls);
@@ -408,6 +391,7 @@ static void queue_popup_placement(Panel *p) {
 
 static void panel_screen_size(GdkScreen *screen,Panel *p) {
     if(p->volume_popup) gtk_widget_hide(p->volume_popup);
+    if(p->detail_popup)gtk_widget_hide(p->detail_popup);
     queue_relayout(p);
     queue_wallpaper(p,FALSE);
     if(p->quick)gtk_widget_hide(p->quick);
@@ -466,13 +450,18 @@ static void refresh(Panel *p) {
         // icons stay inside, computed from the corners themselves on the phone's own screen
         if (g_strv_length(fields)>10) {
             int left=0,right=0;
-            sscanf(fields[10],"%d %d",&left,&right);
+            if(sscanf(fields[10],"%d %d %d %d %d",&left,&right,&p->year,&p->month,&p->day)!=5)
+                p->year=p->month=p->day=0;
             if (left!=p->end_left || right!=p->end_right) {
                 p->end_left=left; p->end_right=right;
                 gtk_widget_set_margin_start(p->main_button,left);
                 gtk_widget_set_margin_end(p->controls,right);
             }
         }
+        const char *info=g_strv_length(fields)>10?strchr(fields[10],'\t'):NULL;
+        if(info)info++;
+        gboolean output_changed=g_strcmp0(info,p->output_info)!=0;
+        if(output_changed){g_free(p->output_info);p->output_info=g_strdup(info);}
         const char *routes=g_strv_length(fields)>11 && *fields[11]?fields[11]:NULL;
         if(g_strcmp0(routes,p->routes)){
             g_free(p->routes);p->routes=g_strdup(routes);
@@ -492,7 +481,7 @@ static void refresh(Panel *p) {
             if ((fixed || maximum<=0) && p->volume_popup) gtk_widget_hide(p->volume_popup);
         }
         int scale=atoi(fields[0]),render=atoi(fields[1]);
-        gboolean settings_changed=scale!=p->scale || render!=p->render || strcmp(fields[3],p->options)!=0;
+        gboolean settings_changed=output_changed || scale!=p->scale || render!=p->render || strcmp(fields[3],p->options)!=0;
         g_strlcpy(p->options,fields[3],sizeof(p->options));
         p->render=render;
         int seq=0;
@@ -548,7 +537,9 @@ static void refresh(Panel *p) {
             gtk_widget_set_tooltip_text(p->network_button,summary);
             atk_object_set_name(gtk_widget_get_accessible(p->network_button),summary);
             const char *power=g_strv_length(fields)>9 ? fields[9] : parts[1];
-            gtk_widget_set_tooltip_text(p->power_icon,power);
+            gtk_widget_set_tooltip_text(p->battery_button,power);
+            atk_object_set_name(gtk_widget_get_accessible(p->battery_button),power);
+            if(old_battery!=p->battery || old_charging!=p->charging)battery_changed(p);
             atk_object_set_name(gtk_widget_get_accessible(p->power_icon),power);
             if (redraw || network_changed) gtk_widget_queue_draw(p->network_icon);
             if (redraw || old_battery!=p->battery || old_charging!=p->charging) gtk_widget_queue_draw(p->power_icon);
@@ -591,8 +582,9 @@ static void refresh(Panel *p) {
             atk_object_set_name(gtk_widget_get_accessible(p->controls),T("控制中心"));
             widgets_layout(p);
             if(p->volume_popup) gtk_widget_hide(p->volume_popup);
+            if(p->detail_popup)gtk_widget_hide(p->detail_popup);
             if(p->mac_manager) {
-                gtk_window_set_title(GTK_WINDOW(p->mac_manager),T("共享桌面"));
+                gtk_window_set_title(GTK_WINDOW(p->mac_manager),T("Mac 屏幕共享"));
                 refresh_mac_settings(p);
             }
             gtk_widget_set_tooltip_text(p->main_button,T("应用"));
@@ -662,8 +654,9 @@ static void destroy(GtkWidget *dock,Panel *p) {
     if(p->quick)gtk_widget_destroy(p->quick);
     if(p->picker)gtk_widget_destroy(((WidgetPicker*)p->picker)->window);
     widgets_close(p);
-    g_free(p->routes);
+    g_free(p->routes);g_free(p->output_info);
     if (p->volume_popup) gtk_widget_destroy(p->volume_popup);
+    if(p->detail_popup)gtk_widget_destroy(p->detail_popup);
     g_object_unref(p->volume_level);
     if(p->launcher) gtk_widget_hide(p->launcher);
     if(p->notification_popup) gtk_widget_destroy(p->notification_popup);
@@ -714,7 +707,7 @@ static Panel *construct(GtkWidget *dock) {
     p->status=panel_icon_button(p,&p->date_art,&p->date_label);
     p->clock=panel_icon_button(p,&p->clock_art,&p->clock_label);
     p->volume=panel_icon_button(p,&p->volume_art,NULL);
-    g_signal_connect(p->status,"clicked",G_CALLBACK(open_shortcut),"run/calendar-apps");
+    g_signal_connect(p->status,"clicked",G_CALLBACK(show_calendar),p);
     g_signal_connect(p->clock,"clicked",G_CALLBACK(open_shortcut),"run/clock-apps");
     p->volume_level=g_object_ref_sink(gtk_adjustment_new(0,0,100,1,10,0));
     g_signal_connect(p->volume_level,"value-changed",G_CALLBACK(volume_changed),p);
@@ -754,7 +747,14 @@ static Panel *construct(GtkWidget *dock) {
     g_signal_connect(p->controls,"clicked",G_CALLBACK(show_controls),p);
     p->percent=gtk_label_new("");
     gtk_widget_set_no_show_all(p->percent,TRUE);
-    GtkWidget *items[]={p->ime_button,p->network_button,p->volume,p->power_icon,p->percent,bell,p->status,p->clock,p->controls};
+    p->battery_button=gtk_button_new();
+    GtkWidget *level=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,3);
+    gtk_container_add(GTK_CONTAINER(level),p->power_icon);
+    gtk_container_add(GTK_CONTAINER(level),p->percent);
+    gtk_container_add(GTK_CONTAINER(p->battery_button),level);
+    gtk_widget_set_focus_on_click(p->battery_button,FALSE);
+    g_signal_connect(p->battery_button,"clicked",G_CALLBACK(show_battery),p);
+    GtkWidget *items[]={p->ime_button,p->network_button,p->volume,p->battery_button,bell,p->status,p->clock,p->controls};
     for (guint i=0;i<G_N_ELEMENTS(items);i++)
         gtk_box_pack_start(GTK_BOX(p->status_strip),items[i],FALSE,FALSE,0);
     g_signal_connect(p->ime_button,"clicked",G_CALLBACK(pick_ime),NULL);

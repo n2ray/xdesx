@@ -245,8 +245,17 @@ final class XdesxPanelState {
         writeState();
     }
 
-    // Send labels and short-lived indices, never hardware addresses. No device
-    // enumeration on clock/volume updates, nor before the first desktop request.
+    private String outputInfo = "";
+    void output(String name,int width,int height,int hz) {
+        String title = name == null ? "" : name.replaceAll("[\r\n\t]", " ").trim();
+        String next = title + "\t" + width + " × " + height + (hz > 0 ? " · " + hz + " Hz" : "");
+        if (!outputInfo.equals(next)) {
+            outputInfo = next;
+            schedule(false);
+        }
+    }
+
+    // Audio labels and short-lived indices only. Do not enumerate on volume ticks.
     private String routeLabels = "";
     private int routeGeneration;
     private final java.util.List<String> routeKeys = new java.util.ArrayList<>();
@@ -328,7 +337,9 @@ final class XdesxPanelState {
         String state = scale+"\n"+render+"\n"+indicators.connection+"     "+battery+"     "+date+"\t"+
             clock.format(now)+"\n"+mouseSpeed+" "+padSpeed+" "+limit+" "+(reverse?1:0)+" "+(remember?1:0)+" "+opened+" "+returnSequence+" "+language+" "+effectiveLanguage+" "+appearance+" "+(dark?1:0)+" "+(macTracking?1:0)+" "+rotation+" "+fps+" "+filter+" "+clockFormat+"\n"+layoutKey+"\n"+indicators.tooltip+"\n"+imeName.replaceAll("[\r\n]"," ")+"\n"+Style.desktopPalette+"\n"+indicators.bars+" "+volume+" "+max+" "+(audio.isVolumeFixed()?1:0)+"\n"+power;
         // Insets keep their 1.1.2 position. Optional output labels follow.
-        state += "\n" + endLeft + " " + endRight;
+        java.util.Calendar local = day.getCalendar();
+        state += "\n" + endLeft + " " + endRight + " " + local.get(java.util.Calendar.YEAR)
+                + " " + (local.get(java.util.Calendar.MONTH)+1) + " " + local.get(java.util.Calendar.DAY_OF_MONTH) + "\t" + outputInfo;
         if (!routeLabels.isEmpty()) state += "\n" + routeGeneration + "\t" + routeLabels;
         if (state.equals(previous)) return;
         Path tmp = new File(dir,"panel-state.tmp").toPath();

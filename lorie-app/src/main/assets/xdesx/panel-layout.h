@@ -83,7 +83,7 @@ static gboolean relayout_candidate(Panel *p,WnckWindow *w) {
     if ((type!=WNCK_WINDOW_NORMAL && type!=WNCK_WINDOW_DIALOG && type!=WNCK_WINDOW_UTILITY) ||
         wnck_window_is_minimized(w) || wnck_window_is_fullscreen(w) ||
         wnck_window_is_maximized_horizontally(w) || wnck_window_is_maximized_vertically(w)) return FALSE;
-    GtkWidget *popups[]={p->volume_popup,p->notification_popup,p->launcher};
+    GtkWidget *popups[]={p->detail_popup,p->quick,p->volume_popup,p->notification_popup,p->launcher};
     for (guint i=0;i<G_N_ELEMENTS(popups);i++) {
         GdkWindow *g=popups[i]?gtk_widget_get_window(popups[i]):NULL;
         if (g && GDK_WINDOW_XID(g)==wnck_window_get_xid(w)) return FALSE;

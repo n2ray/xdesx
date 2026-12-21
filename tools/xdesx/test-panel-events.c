@@ -124,7 +124,9 @@ static void check_mac_connect(void) {
         GList *buttons=gtk_container_get_children(GTK_CONTAINER(actions));
         GtkWidget *connect=buttons->data;
         g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(gtk_bin_get_child(GTK_BIN(connect)))),==,labels[i]);
-        g_assert_nonnull(g_object_get_data(G_OBJECT(buttons->next->data),"device"));
+        g_assert_nonnull(g_object_get_data(G_OBJECT(g_list_nth_data(buttons,2)),"device"));
+        g_assert_cmpuint(g_list_length(buttons),==,4);
+        g_assert_nonnull(g_object_get_data(G_OBJECT(g_list_nth_data(buttons,3)),"device"));
         mac_launches=0;
         gtk_button_clicked(GTK_BUTTON(connect));
         g_assert_cmpuint(mac_launches,==,1);
@@ -135,6 +137,9 @@ static void check_mac_connect(void) {
             g_object_set_data(G_OBJECT(child),"mac-connect-ms",NULL);
             g_signal_emit_by_name(grid,"child-activated",child);
             g_assert_cmpuint(mac_launches,==,2);
+            mac_fullscreen=TRUE;
+            gtk_button_clicked(GTK_BUTTON(g_list_nth_data(buttons,1)));
+            g_assert_cmpuint(mac_launches,==,3);
             gtk_widget_destroy(p.mac_manager);
         }
         g_list_free(buttons);g_list_free(items);g_list_free(tiles);g_list_free(rows);

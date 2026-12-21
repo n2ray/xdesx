@@ -17,7 +17,7 @@ static void capture(const char *file) {
     g_assert_true(gdk_pixbuf_save(shot,file,"png",NULL,NULL));
 }
 static void snapshot(int dark,int fixed,int scale,int lang) {
-    g_autofree char *data=g_strdup_printf("%d\n100\nWi-Fi     电量 86%%     Dec 17 Thu\t14:32\n100 100 3 0 1 2 0 0 %d 0 %d 1 0 60 1\nexternal\nStudio 5G\nIME\n\n3 6 15 %d 31\n86%%\n0 0\n12\t1\tHDMI\tHDMI\tHeadset",scale,lang,dark,fixed);
+    g_autofree char *data=g_strdup_printf("%d\n100\nWi-Fi     电量 86%%     Dec 17 Thu\t14:32\n100 100 3 0 1 2 0 0 %d 0 %d 1 0 60 1\nexternal\nStudio 5G\nIME\n\n3 6 15 %d 31\n86%%\n0 0 2026 12 17\tStudio Display\t1920 × 1200 · 60 Hz\n12\t1\tHDMI\tHDMI\tHeadset",scale,lang,dark,fixed);
     g_assert_true(g_file_set_contents("run/panel-state",data,-1,NULL));
 }
 static GtkSwitch *flag_switch(Panel *p,guint flag) {
@@ -82,6 +82,12 @@ static void check_widgets(Panel *p) {
     move.x_root=9999;
     tile_press(t->window,&press,t);tile_motion(t->window,&move,t);tile_release(t->window,&press,t);
     g_assert_cmpint(t->slot.x,==,old);
+    arrange_widgets(NULL,p);
+    g_assert_cmpint(t->slot.x,==,old);
+    gtk_switch_set_active(flag_switch(p,DESK_LOCK),FALSE);
+    arrange_widgets(NULL,p);check_board(b);
+    g_assert_cmpint(t->preferred_x,==,G_MAXINT);
+    g_assert_false(g_file_test("config/widget-1",G_FILE_TEST_EXISTS));
     Panel saved={0};load_desktop_options(&saved);
     g_assert_cmpuint(saved.flags,==,p->flags);
     int original=p->scale;
@@ -218,6 +224,7 @@ int main(int argc,char **argv){
     g_assert_true(p->wall_auto);
     g_assert_null(p->board);
     g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(p->percent)),==,"86%");
+    g_assert_cmpstr(p->output_info,==,"Studio Display\t1920 × 1200 · 60 Hz");
     Pixmap day=p->wallpaper;
     Window root;
     unsigned width,height,border,depth;
@@ -241,16 +248,42 @@ int main(int argc,char **argv){
     l=g_object_get_data(G_OBJECT(p->launcher),"launcher");
     g_assert_true(l->list);capture("list.png");
     gtk_widget_hide(p->launcher);settle(80);
+    g_assert_true(g_file_set_contents("run/mac-hosts","0123abcd\tOffice laptop\toffice.local\tuser\t0\t0\t0\n",-1,NULL));
+    mac_manager_open(p,FALSE);settle(140);capture("mac.png");
+    gtk_widget_destroy(p->mac_manager);settle(90);
     show_volume(GTK_BUTTON(p->volume),p);settle(140);
     check_popup(dock,p->volume_popup,14);
+    capture("volume.png");
+    GtkWidget *rows=g_object_get_data(G_OBJECT(p->volume_popup),"routes");
+    GList *items=gtk_container_get_children(GTK_CONTAINER(rows));
+    g_assert_cmpuint(g_list_length(items),==,3);
+    g_assert_cmpstr(g_object_get_data(G_OBJECT(items->next->data),"command"),==,"audio-12-1");
+    g_list_free(items);
+    GtkButton *mute=g_object_get_data(G_OBJECT(p->volume_popup),"mute");
+    gtk_button_clicked(mute);g_assert_cmpfloat(gtk_adjustment_get_value(p->volume_level),==,0);
+    gtk_button_clicked(mute);g_assert_cmpfloat(gtk_adjustment_get_value(p->volume_level),==,6);
     gtk_widget_hide(p->volume_popup);settle(70);
+    gtk_button_clicked(GTK_BUTTON(p->status));settle(140);
+    check_popup(dock,p->detail_popup,14);capture("calendar.png");
+    guint year,month,dateNumber;
+    GtkCalendar *grid=g_object_get_data(G_OBJECT(p->detail_popup),"calendar");
+    gtk_calendar_get_date(grid,&year,&month,&dateNumber);
+    g_assert_true(year==2026 && month==11 && dateNumber==17);
+    gtk_calendar_select_month(grid,1,2024);calendar_today(NULL,p);
+    gtk_calendar_get_date(grid,&year,&month,&dateNumber);
+    g_assert_true(year==2026 && month==11 && dateNumber==17);
+    gtk_button_clicked(GTK_BUTTON(p->battery_button));settle(140);
+    check_popup(dock,p->detail_popup,14);capture("battery.png");
+    GtkLabel *charge=g_object_get_data(G_OBJECT(p->detail_popup),"level");
+    g_assert_cmpstr(gtk_label_get_text(charge),==,"86%");
+    puts("PASS calendar, battery, mute/restore, audio routes");
     show_controls(p->controls,p);settle(160);
     check_popup(dock,p->quick,14);
     g_assert_nonnull(p->quick);
     capture("quick.png");
-    gtk_switch_set_active(flag_switch(p,DESK_BATTERY),FALSE);
+    gtk_button_clicked(GTK_BUTTON(g_object_get_data(G_OBJECT(p->quick),"battery-tile")));
     g_assert_false(gtk_widget_get_visible(p->percent));
-    gtk_switch_set_active(flag_switch(p,DESK_DND),TRUE);
+    gtk_button_clicked(GTK_BUTTON(g_object_get_data(G_OBJECT(p->quick),"dnd-tile")));
     gtk_widget_hide(p->quick);
     show_notifications(p->bell,p);settle(130);
     g_assert_nonnull(p->notification_popup);

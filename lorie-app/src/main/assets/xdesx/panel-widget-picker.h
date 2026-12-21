@@ -371,6 +371,20 @@ static gboolean picker_key(GtkWidget *w,GdkEventKey *key,WidgetPicker *v) {
     }
     return FALSE;
 }
+static void arrange_widgets(GtkButton *button,Panel *p){
+    WidgetBoard *b=p->board;
+    if(!b || !b->count || (p->flags&DESK_LOCK))return;
+    gboolean ok=TRUE;
+    for(int i=0;i<b->count;i++){
+        AndroidTile *t=&b->items[i];
+        char path[64];
+        g_snprintf(path,sizeof path,"config/widget-%d",t->id);
+        if(unlink(path)!=0 && errno!=ENOENT){ok=FALSE;continue;}
+        t->preferred_x=G_MAXINT;t->preferred_y=0;
+    }
+    widgets_layout(p);
+    if(!ok && p->picker)picker_message(p->picker,T("操作失败，请刷新后重试"));
+}
 static void picker_open(Panel *p,int target) {
     if(p->launcher)gtk_widget_hide(p->launcher);
     WidgetPicker *v=p->picker;
@@ -415,6 +429,14 @@ static void picker_open(Panel *p,int target) {
         gtk_container_set_border_width(GTK_CONTAINER(v->cards),8);
         gtk_container_add(GTK_CONTAINER(v->scroll),v->cards);
         gtk_paned_pack2(GTK_PANED(content),v->scroll,TRUE,TRUE);
+        GtkWidget *foot=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+        GtkWidget *lock=ui_toggle(p,T("锁定小组件位置"),DESK_LOCK);
+        GtkWidget *reset=gtk_button_new_with_label(T("还原小组件位置"));
+        g_signal_connect(reset,"clicked",G_CALLBACK(arrange_widgets),p);
+        g_object_bind_property(g_object_get_data(G_OBJECT(lock),"switch"),"active",reset,"sensitive",G_BINDING_INVERT_BOOLEAN|G_BINDING_SYNC_CREATE);
+        gtk_box_pack_start(GTK_BOX(foot),lock,FALSE,FALSE,0);
+        gtk_box_pack_end(GTK_BOX(foot),reset,FALSE,FALSE,0);
+        gtk_box_pack_start(GTK_BOX(root),foot,FALSE,FALSE,0);
         g_signal_connect(v->window,"key-press-event",G_CALLBACK(picker_key),v);
         g_signal_connect(v->window,"destroy",G_CALLBACK(picker_destroy),v);
         g_signal_connect(v->apps,"row-selected",G_CALLBACK(picker_select),v);

@@ -19,19 +19,30 @@ static void save_desktop_options(Panel *p) {
 static void forget_switch(GtkWidget *w,Panel *p) {
     p->switches=g_slist_remove(p->switches,w);
 }
-static void desktop_switch(GtkSwitch *w,GParamSpec *prop,Panel *p) {
+static void set_desktop_toggle(GtkWidget *w,gboolean active){
+    if(GTK_IS_SWITCH(w))gtk_switch_set_active(GTK_SWITCH(w),active);
+    else gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(w),active);
+}
+static void desktop_switch(GtkWidget *w,GParamSpec *prop,Panel *p) {
     guint flag=GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(w),"flag"));
-    gboolean on=gtk_switch_get_active(w);
+    gboolean on=FALSE;g_object_get(w,"active",&on,NULL);
     if(!!(p->flags&flag)==on)return;
     if(on)p->flags|=flag;else p->flags&=~flag;
     for(GSList *i=p->switches;i;i=i->next)
         if(GPOINTER_TO_UINT(g_object_get_data(i->data,"flag"))==flag)
-            gtk_switch_set_active(GTK_SWITCH(i->data),on);
+            set_desktop_toggle(i->data,on);
     if(flag==DESK_BATTERY)gtk_widget_set_visible(p->percent,on && p->battery>=0);
     if(flag==DESK_DND || flag==DESK_NOTICES)gtk_widget_queue_draw(p->bell_art);
     if(flag==DESK_NOTICES)notification_refresh(p);
     if(flag==DESK_COMPACT)style_desktop(p);
     save_desktop_options(p);
+}
+static void bind_desktop_switch(Panel *p,GtkWidget *w,guint flag){
+    set_desktop_toggle(w,!!(p->flags&flag));
+    g_object_set_data(G_OBJECT(w),"flag",GUINT_TO_POINTER(flag));
+    p->switches=g_slist_prepend(p->switches,w);
+    g_signal_connect(w,"destroy",G_CALLBACK(forget_switch),p);
+    g_signal_connect(w,"notify::active",G_CALLBACK(desktop_switch),p);
 }
 static GtkWidget *ui_toggle(Panel *p,const char *label,guint flag) {
     GtkWidget *box=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,10);
@@ -41,11 +52,8 @@ static GtkWidget *ui_toggle(Panel *p,const char *label,guint flag) {
     gtk_label_set_xalign(GTK_LABEL(title),0);
     gtk_widget_set_valign(w,GTK_ALIGN_CENTER);
     atk_object_set_name(gtk_widget_get_accessible(w),label);
-    gtk_switch_set_active(GTK_SWITCH(w),!!(p->flags&flag));
-    g_object_set_data(G_OBJECT(w),"flag",GUINT_TO_POINTER(flag));
-    p->switches=g_slist_prepend(p->switches,w);
-    g_signal_connect(w,"destroy",G_CALLBACK(forget_switch),p);
-    g_signal_connect(w,"notify::active",G_CALLBACK(desktop_switch),p);
+    bind_desktop_switch(p,w,flag);
+    g_object_set_data(G_OBJECT(box),"switch",w);
     gtk_box_pack_start(GTK_BOX(box),title,TRUE,TRUE,0);
     gtk_box_pack_end(GTK_BOX(box),w,FALSE,FALSE,0);
     return box;
@@ -53,7 +61,7 @@ static GtkWidget *ui_toggle(Panel *p,const char *label,guint flag) {
 static void open_section(GtkButton *b,Panel *p) {
     const char *id=g_object_get_data(G_OBJECT(b),"section");
     GtkWidget *popup=gtk_widget_get_toplevel(GTK_WIDGET(b));
-    if(popup==p->launcher || popup==p->quick || popup==p->notification_popup)gtk_widget_hide(popup);
+    if(popup==p->detail_popup || popup==p->launcher || popup==p->quick || popup==p->notification_popup)gtk_widget_hide(popup);
     settings_open(NULL,p);
     gtk_stack_set_visible_child_name(GTK_STACK(p->stack),id);
 }
@@ -80,6 +88,18 @@ static GtkWidget *panel_heading(Panel *p,const char *title,const char *id) {
     gtk_box_pack_end(GTK_BOX(box),settings,FALSE,FALSE,0);
     return box;
 }
+static void volume_percent(GtkAdjustment *level,GtkLabel *label){
+    char value[24];
+    g_snprintf(value,sizeof value,"%.0f%%",100*gtk_adjustment_get_value(level)/MAX(1,gtk_adjustment_get_upper(level)));
+    gtk_label_set_text(label,value);
+}
+static GtkWidget *control_art(Panel *p,const char *id){
+    GtkWidget *art=gtk_drawing_area_new();
+    gtk_widget_set_size_request(art,20*p->scale/100,20*p->scale/100);
+    gtk_widget_set_valign(art,GTK_ALIGN_CENTER);
+    g_signal_connect(art,"draw",G_CALLBACK(category_mark),(gpointer)id);
+    return art;
+}
 static GtkWidget *volume_control(Panel *p) {
     GtkWidget *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,4);
     GtkWidget *slider=gtk_scale_new(GTK_ORIENTATION_HORIZONTAL,p->volume_level);
@@ -89,11 +109,20 @@ static GtkWidget *volume_control(Panel *p) {
     gtk_label_set_line_wrap(GTK_LABEL(fixed),TRUE);
     gtk_label_set_xalign(GTK_LABEL(fixed),0);
     atk_object_set_name(gtk_widget_get_accessible(slider),T("媒体音量"));
-    gtk_widget_set_no_show_all(slider,TRUE);
+    GtkWidget *row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6),*number=gtk_label_new(NULL);
+    gtk_label_set_width_chars(GTK_LABEL(number),5);
+    volume_percent(p->volume_level,GTK_LABEL(number));
+    g_signal_connect_object(p->volume_level,"value-changed",G_CALLBACK(volume_percent),number,0);
+    g_signal_connect_object(p->volume_level,"changed",G_CALLBACK(volume_percent),number,0);
+    gtk_box_pack_start(GTK_BOX(row),control_art(p,"audio"),FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(row),slider,TRUE,TRUE,0);
+    gtk_box_pack_start(GTK_BOX(row),number,FALSE,FALSE,0);
+    gtk_widget_show_all(row);
+    gtk_widget_set_no_show_all(row,TRUE);
     gtk_widget_set_no_show_all(fixed,TRUE);
-    g_object_bind_property(p->volume,"sensitive",slider,"visible",G_BINDING_SYNC_CREATE);
+    g_object_bind_property(p->volume,"sensitive",row,"visible",G_BINDING_SYNC_CREATE);
     g_object_bind_property(p->volume,"sensitive",fixed,"visible",G_BINDING_SYNC_CREATE|G_BINDING_INVERT_BOOLEAN);
-    gtk_box_pack_start(GTK_BOX(box),slider,FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(box),row,FALSE,FALSE,0);
     gtk_box_pack_start(GTK_BOX(box),fixed,FALSE,FALSE,0);
     return box;
 }
@@ -105,11 +134,12 @@ static void audio_select(GtkComboBox *combo,Panel *p) {
     if(!action(command))gtk_combo_box_set_active(combo,-1);
 }
 static void update_outputs(Panel *p) {
-    if(!p->quick && !p->settings)return;
+    if(!p->quick && !p->settings && !p->volume_popup)return;
     g_auto(GStrv) fields=p->routes?g_strsplit(p->routes,"\t",-1):NULL;
     gboolean known=fields && g_strv_length(fields)>=3;
     int index=known?atoi(fields[1]):-1;
     p->route_generation=known?(guint)g_ascii_strtoull(fields[0],NULL,10):0;
+    if(p->volume_popup)route_rows(p,known?fields:NULL,index);
     if(p->quick){
         GtkWidget *out=g_object_get_data(G_OBJECT(p->quick),"audio");
         gtk_button_set_label(GTK_BUTTON(out),known?fields[2]:T("声音输出"));
@@ -147,22 +177,30 @@ static gboolean draw_controls(GtkWidget *w,cairo_t *cr,Panel *p) {
     cairo_stroke(cr);
     return FALSE;
 }
-static void tile_color(GtkSwitch *w,GParamSpec *prop,GtkWidget *box) {
-    GtkStyleContext *style=gtk_widget_get_style_context(box);
-    if(gtk_switch_get_active(w))gtk_style_context_add_class(style,"chosen");
-    else gtk_style_context_remove_class(style,"chosen");
+static void tile_changed(GtkToggleButton *button,GParamSpec *prop,GtkLabel *state){
+    gtk_label_set_text(state,gtk_toggle_button_get_active(button)?T("已开启"):T("未开启"));
 }
 static GtkWidget *quick_tile(Panel *p,const char *label,guint flag) {
-    GtkWidget *box=ui_toggle(p,label,flag);
-    gtk_orientable_set_orientation(GTK_ORIENTABLE(box),GTK_ORIENTATION_VERTICAL);
-    gtk_style_context_add_class(gtk_widget_get_style_context(box),"content-card");
-    GList *items=gtk_container_get_children(GTK_CONTAINER(box));
-    GtkWidget *toggle=g_list_last(items)->data;
-    gtk_widget_set_halign(toggle,GTK_ALIGN_START);
-    g_signal_connect(toggle,"notify::active",G_CALLBACK(tile_color),box);
-    tile_color(GTK_SWITCH(toggle),NULL,box);
-    g_list_free(items);
-    return box;
+    GtkWidget *button=gtk_toggle_button_new(),*row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+    GtkWidget *words=gtk_box_new(GTK_ORIENTATION_VERTICAL,3);
+    gtk_container_add(GTK_CONTAINER(button),row);
+    gtk_box_pack_start(GTK_BOX(row),control_art(p,flag==DESK_BATTERY?"power":"notifications"),FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(row),words,TRUE,TRUE,0);
+    GtkWidget *title=gtk_label_new(label),*state=gtk_label_new(NULL);
+    gtk_label_set_line_wrap(GTK_LABEL(title),TRUE);
+    gtk_label_set_line_wrap_mode(GTK_LABEL(title),PANGO_WRAP_WORD_CHAR);
+    gtk_label_set_xalign(GTK_LABEL(title),0);
+    gtk_label_set_xalign(GTK_LABEL(state),0);
+    gtk_style_context_add_class(gtk_widget_get_style_context(state),"tile-state");
+    gtk_box_pack_start(GTK_BOX(words),title,FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(words),state,FALSE,FALSE,0);
+    gtk_style_context_add_class(gtk_widget_get_style_context(button),"quick-tile");
+    atk_object_set_name(gtk_widget_get_accessible(button),label);
+    g_object_set_data(G_OBJECT(p->quick),flag==DESK_BATTERY?"battery-tile":"dnd-tile",button);
+    bind_desktop_switch(p,button,flag);
+    g_signal_connect(button,"notify::active",G_CALLBACK(tile_changed),state);
+    tile_changed(GTK_TOGGLE_BUTTON(button),NULL,GTK_LABEL(state));
+    return button;
 }
 static void quick_closed(GtkWidget *w,Panel *p){if(p->quick==w)p->quick=NULL;}
 static void size_controls(Panel *p) {
@@ -177,6 +215,7 @@ static void size_controls(Panel *p) {
 }
 static void show_controls(GtkWidget *button,Panel *p) {
     if(p->quick){gtk_widget_hide(p->quick);return;}
+    if(p->detail_popup)gtk_widget_hide(p->detail_popup);
     if(p->notification_popup)gtk_widget_hide(p->notification_popup);
     if(p->volume_popup)gtk_widget_hide(p->volume_popup);
     if(p->launcher)gtk_widget_hide(p->launcher);
@@ -203,13 +242,18 @@ static void show_controls(GtkWidget *button,Panel *p) {
     GtkWidget *line=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);
     GtkWidget *label=gtk_label_new(T("媒体音量"));
     gtk_box_pack_start(GTK_BOX(line),label,FALSE,FALSE,0);
-    GtkWidget *audio=section_button(p,T("声音输出"),"audio");
+    GtkWidget *audio=gtk_button_new_with_label(T("声音输出"));
+    g_signal_connect(audio,"clicked",G_CALLBACK(show_volume),p);
+
     g_object_set_data(G_OBJECT(w),"audio",audio);
     gtk_box_pack_end(GTK_BOX(line),audio,FALSE,FALSE,0);
     gtk_label_set_line_wrap(GTK_LABEL(label),TRUE);
     gtk_box_pack_start(GTK_BOX(card),line,FALSE,FALSE,0);
     gtk_box_pack_start(GTK_BOX(card),volume_control(p),FALSE,FALSE,0);
-    gtk_box_pack_start(GTK_BOX(body),section_button(p,T("触摸板设置"),"input"),FALSE,FALSE,0);
+    GtkWidget *pad=section_button(p,T("触摸板设置"),"input");
+    gtk_button_set_image(GTK_BUTTON(pad),control_art(p,"input"));
+    gtk_button_set_always_show_image(GTK_BUTTON(pad),TRUE);
+    gtk_box_pack_start(GTK_BOX(body),pad,FALSE,FALSE,0);
     update_outputs(p);
     action("audio-list");
     gtk_widget_show_all(scroll);
