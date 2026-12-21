@@ -297,7 +297,7 @@ final class XdesxPhoneControls {
 
     private void barAction(int title, int image, boolean active, Runnable click) {
         int color = title == R.string.xu_quit_app ? ClassicTheme.quit(dark) : ink();
-        if (active) color = Style.ACCENT;
+        if (active) color = dark ? ClassicTheme.active(true) : Style.ACCENT;
         ImageButton button = new ImageButton(host);
         button.setImageDrawable(icon(image, color, 22));
         button.setSelected(active);

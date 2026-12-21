@@ -19,6 +19,7 @@
   --ok: #12a15a;
   --warn-text: #b95200;
   --ok-text: #0e8148;
+  --phone-active: #1257bf;
   --fn-surface: #fafbfde8;
   --fn-key: #17213214;
 }
@@ -42,6 +43,7 @@
   --ok: #54db93;
   --warn-text: #ffad54;
   --ok-text: #54db93;
+  --phone-active: #007eff;
   --fn-surface: #191e28e8;
   --fn-key: #f4f6fc26;
 }
@@ -65,6 +67,7 @@
   --ok: #12a15a;
   --warn-text: #b95200;
   --ok-text: #0e8148;
+  --phone-active: #00645c;
   --fn-surface: #fafbfde8;
   --fn-key: #17213214;
 }
@@ -88,6 +91,7 @@
   --ok: #54db93;
   --warn-text: #ffad54;
   --ok-text: #54db93;
+  --phone-active: #007eff;
   --fn-surface: #191e28e8;
   --fn-key: #f4f6fc26;
 }
@@ -111,6 +115,7 @@
   --ok: #15a05a;
   --warn-text: #b65200;
   --ok-text: #118048;
+  --phone-active: #23456d;
   --fn-surface: #fffdf8e8;
   --fn-key: #282b3014;
 }
@@ -134,6 +139,7 @@
   --ok: #6fdda0;
   --warn-text: #ffb35e;
   --ok-text: #6fdda0;
+  --phone-active: #007eff;
   --fn-surface: #121318e8;
   --fn-key: #e2e2e926;
 }
@@ -157,6 +163,7 @@
   --ok: #15a05a;
   --warn-text: #b65200;
   --ok-text: #118048;
+  --phone-active: #00645c;
   --fn-surface: #fffdf8e8;
   --fn-key: #282b3014;
 }
@@ -180,6 +187,7 @@
   --ok: #6fdda0;
   --warn-text: #ffb35e;
   --ok-text: #6fdda0;
+  --phone-active: #007eff;
   --fn-surface: #121318e8;
   --fn-key: #e2e2e926;
 }

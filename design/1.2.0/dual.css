@@ -201,7 +201,7 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 #phoneTools button.selected12 {
-  color: var(--accent);
+  color: var(--phone-active);
 }
 .tools12 button[data-phone="quitNative"] {
   color: var(--danger);

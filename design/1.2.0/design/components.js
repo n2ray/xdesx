@@ -7,7 +7,7 @@ const roles = {
   bg:"页面背景",paper:"内容表面",bar:"面板与标题栏",fg:"主要文字",sub:"辅助文字",soft:"次级背景",
   line:"分隔线",hover:"悬停背景",rim:"窗口边框","active-rim":"活动窗口边框",accent:"强调文字",
   on:"选中背景",action:"主操作","action-hover":"主操作悬停",danger:"危险",warn:"警告",ok:"成功",
-  "warn-text":"警告文字","ok-text":"成功文字","fn-surface":"浮动条底色","fn-key":"功能键底色",
+  "phone-active":"手机工具条激活图标","warn-text":"警告文字","ok-text":"成功文字","fn-surface":"浮动条底色","fn-key":"功能键底色",
   "button-fill":"按钮填充","button-hover":"按钮悬停","selection-text":"选中文字","selection-fill":"选中填充",
   focus:"焦点环","panel-fill":"面板填充","frame-line":"焦点边框",
 };
@@ -34,12 +34,12 @@ function colors(){
   };
   const style=getComputedStyle(root);
   const core=Object.keys(tokens.themes[root.dataset.skin]);
-  const derived={...tokens.component,"warn-text":"warn","ok-text":"ok","fn-surface":"bar","fn-key":"fg"};
+  const derived={...tokens.component,"phone-active":root.classList.contains("dark")?"phone-active":"accent","warn-text":"warn","ok-text":"ok","fn-surface":"bar","fn-key":"fg"};
   const paintRole = (name,ref=name) => paint(style.getPropertyValue("--"+name).trim(),roles[name]||name,"--"+name+(name===ref?"":" ← --"+ref),["warn","ok"].includes(name)?name:"");
   const resources=mapHTML(fixed,({name,colors})=>
     `<details><summary>${esc(name)}<small>${colors.length} 色</small></summary><div class="gridSheet colorSheet">${mapHTML(colors,([hex,key])=>paint(hex,name,key))}</div></details>`);
   return group("roles","主题基础色",mapHTML(core,k=>paintRole(k)),`每套主题配置 ${core.length} 组明暗值 · 点击复制色值`,"gridSheet colorSheet")+
-    group("components","组件用色",mapHTML(Object.entries(derived),([k,v])=>paintRole(k,v)),"根据基础色自动生成，无需单独配置","gridSheet colorSheet")+
+    group("components","组件用色",mapHTML(Object.entries(derived),([k,v])=>paintRole(k,v)),"深色手机工具条使用独立激活色，其余跟随基础色","gridSheet colorSheet")+
     group("paints","非主题用色",resources,"按来源展开，换主题时无需逐项覆盖","sheet resources");
 }
 function icons(){
