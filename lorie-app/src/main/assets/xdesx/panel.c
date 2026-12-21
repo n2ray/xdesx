@@ -17,6 +17,14 @@
 
 typedef struct {
     GtkWidget *tasks, *task_scroll, *separator, *status, *logo, *network_icon, *power_icon, *settings, *stack, *sidebar;
+    GtkWidget *quick,*controls,*controls_art,*percent,*clock_window;
+    GSList *switches;
+    guint flags,route_generation;
+    gchar *routes;
+    double clock_x,clock_y,drag_x,drag_y;
+    int clock_width,clock_height,clock_face,media_state;
+    GdkRectangle clock_area;
+    gboolean clock_drag,clock_moved,wall_auto;
     GtkWidget *clock, *volume, *volume_popup, *network_button;
     GtkWidget *date_label, *clock_label, *date_art, *clock_art, *volume_art, *status_strip;
     GtkAdjustment *volume_level;
@@ -38,9 +46,11 @@ typedef struct {
     int notify_access,notify_ready,notify_names,notify_unread;
     Window dpi_owner;
     guint32 dpi_serial;
+    GCancellable *wall_request;
     Pixmap wallpaper;
     guint wallpaper_timer;
     int wallpaper_width,wallpaper_height;
+    int pixmap_width,pixmap_height;
     int cursor_event;
     int scale, render, return_sequence, rotation, fps, filter;
     // The room the panel's ends need for the phone display's rounded corners: the menu icon's inset on the left,
@@ -301,6 +311,8 @@ static void launch_window(const char *id,gboolean fixed1080,gboolean fullscreen)
     g_free(title);
 }
 static void launch(GtkMenuItem *i,gpointer data){launch_window(data,FALSE,FALSE);}
+#include "panel-controls.h"
+#include "panel-clock.h"
 #include "panel-wallpaper.h"
 #include "panel-cursor.h"
 #include "panel-notifications.h"
@@ -360,6 +372,10 @@ static void place_popups(Panel *p) {
         size_volume_slider(p,gtk_bin_get_child(GTK_BIN(p->volume_popup)));
         reposition_popup(p->volume_popup,p->volume);
     }
+    if (p->quick) {
+        size_controls(p);
+        reposition_popup(p->quick,p->controls);
+    }
     if (p->notification_popup) {
         size_notification_popup(p,p->bell,p->notification_popup);
         reposition_popup(p->notification_popup,p->bell);
@@ -388,6 +404,8 @@ static void panel_screen_size(GdkScreen *screen,Panel *p) {
     if(p->volume_popup) gtk_widget_hide(p->volume_popup);
     queue_relayout(p);
     queue_wallpaper(p,FALSE);
+    if(p->quick)gtk_widget_hide(p->quick);
+    clock_layout(p);
     if (p->settings) update_setting_values(p);  // the resolution shown is the screen's, not the last one's
     if (p->fullscreen_bar) {
         int width=MAX(100,136*p->scale/100);
@@ -445,13 +463,22 @@ static void refresh(Panel *p) {
             if (left!=p->end_left || right!=p->end_right) {
                 p->end_left=left; p->end_right=right;
                 gtk_widget_set_margin_start(p->main_button,left);
-                gtk_widget_set_margin_end(p->bell,right);
+                gtk_widget_set_margin_end(p->controls,right);
             }
         }
-        int volume=0, maximum=0, fixed=0;
+        const char *routes=g_strv_length(fields)>11 && *fields[11]?fields[11]:NULL;
+        if(g_strcmp0(routes,p->routes)){
+            g_free(p->routes);p->routes=g_strdup(routes);
+            update_outputs(p);
+        }
+        int volume=0, maximum=0, fixed=0, media=0;
         int old_bars=p->wifi_bars;
         p->wifi_bars=-1;
-        if (g_strv_length(fields)>8 && sscanf(fields[8],"%d %d %d %d",&p->wifi_bars,&volume,&maximum,&fixed)==4) {
+        if (g_strv_length(fields)>8 && sscanf(fields[8],"%d %d %d %d %d",&p->wifi_bars,&volume,&maximum,&fixed,&media)>=4) {
+            if(p->media_state!=media){
+                p->media_state=media;
+                if((p->flags&DESK_MUSIC) && p->clock_window)gtk_widget_queue_draw(p->clock_window);
+            }
             if (gtk_adjustment_get_value(p->volume_level)!=volume ||
                 gtk_adjustment_get_upper(p->volume_level)!=MAX(1,maximum)) {
                 g_signal_handlers_block_by_func(p->volume_level,volume_changed,p);
@@ -503,10 +530,18 @@ static void refresh(Panel *p) {
             const char *num=strchr(parts[1],' ');
             if(num) p->battery=atoi(num+1);
             char **when=g_strsplit(parts[2],"\t",2);
+            gboolean clock_changed=g_strcmp0(gtk_label_get_text(GTK_LABEL(p->date_label)),when[0]) ||
+                g_strcmp0(gtk_label_get_text(GTK_LABEL(p->clock_label)),when[1]?when[1]:"");
             gtk_label_set_text(GTK_LABEL(p->date_label),when[0]);
             gtk_label_set_text(GTK_LABEL(p->clock_label),when[1]?when[1]:"");
             atk_object_set_name(gtk_widget_get_accessible(p->status),when[0]);
             atk_object_set_name(gtk_widget_get_accessible(p->clock),when[1]?when[1]:T("时钟"));
+            if(clock_changed && p->clock_window)gtk_widget_queue_draw(p->clock_window);
+            if(old_battery!=p->battery || redraw){
+                char level[20];g_snprintf(level,sizeof level,"%d%%",p->battery);
+                gtk_label_set_text(GTK_LABEL(p->percent),level);
+                gtk_widget_set_visible(p->percent,(p->flags&DESK_BATTERY) && p->battery>=0);
+            }
             g_strfreev(when);
             const char *summary=fields[5]?fields[5]:fields[2];
             gtk_widget_set_tooltip_text(p->network_button,summary);
@@ -524,7 +559,7 @@ static void refresh(Panel *p) {
             p->scale=scale;
             int icon=(24*scale+50)/100;
             GtkWidget *art[]={p->ime_art,p->volume_art,p->network_icon,p->power_icon,
-                              p->date_art,p->clock_art,p->bell_art};
+                              p->date_art,p->clock_art,p->bell_art,p->controls_art};
             int size=(20*scale+50)/100, inset=(5*scale+50)/100;
             for (guint i=0;i<G_N_ELEMENTS(art);i++)
                 gtk_widget_set_size_request(art[i],size,size);
@@ -540,6 +575,7 @@ static void refresh(Panel *p) {
             schedule_tasks(p);
         }
         if(colors_changed && !scale_changed && !palette_changed && !language_changed)style_desktop(p);
+        if(palette_changed && p->wall_auto)queue_wallpaper(p,TRUE);
         if(palette_changed){
             if(p->settings) gtk_window_set_icon_from_file(GTK_WINDOW(p->settings),settings_icon_path(p),NULL);
             if(p->launcher) update_launcher_gear(g_object_get_data(G_OBJECT(p->launcher),"launcher"));
@@ -548,6 +584,10 @@ static void refresh(Panel *p) {
         // side bar and spacing stayed small at 250%; only the CSS text followed). Made again, on the same page
         if(scale_changed && !language_changed && p->launcher) gtk_widget_destroy(p->launcher);
         if(language_changed || scale_changed){
+            if(p->quick)gtk_widget_hide(p->quick);
+            gtk_widget_set_tooltip_text(p->controls,T("控制中心"));
+            atk_object_set_name(gtk_widget_get_accessible(p->controls),T("控制中心"));
+            if(p->clock_window)clock_layout(p);
             if(p->volume_popup) gtk_widget_hide(p->volume_popup);
             if(p->mac_manager) {
                 gtk_window_set_title(GTK_WINDOW(p->mac_manager),T("共享桌面"));
@@ -611,6 +651,9 @@ static void state_changed(GFileMonitor *m,GFile *file,GFile *other,GFileMonitorE
 }
 static void destroy(GtkWidget *dock,Panel *p) {
     remove_fullscreen_bar(p);
+    if(p->quick)gtk_widget_destroy(p->quick);
+    if(p->clock_window)gtk_widget_destroy(p->clock_window);
+    g_free(p->routes);
     if (p->volume_popup) gtk_widget_destroy(p->volume_popup);
     g_object_unref(p->volume_level);
     if(p->launcher) gtk_widget_hide(p->launcher);
@@ -621,6 +664,7 @@ static void destroy(GtkWidget *dock,Panel *p) {
     g_signal_handlers_disconnect_by_data(gdk_screen_get_default(),p);
     if(p->dpi_owner)XDestroyWindow(d,p->dpi_owner);
     if (p->wallpaper_timer) g_source_remove(p->wallpaper_timer);
+    cancel_wallpaper(p);
     Pixmap wallpaper=p->wallpaper;
     if(wallpaper) { XDeleteProperty(d,DefaultRootWindow(d),XInternAtom(d,"_XROOTPMAP_ID",False));XFreePixmap(d,wallpaper); }
     if(p->cursor_event) gdk_window_remove_filter(NULL,cursor_event,p);
@@ -639,8 +683,10 @@ static void destroy(GtkWidget *dock,Panel *p) {
     gtk_style_context_remove_provider_for_screen(gdk_screen_get_default(),GTK_STYLE_PROVIDER(p->css));
     g_object_unref(p->css); g_free(p);
 }
-static void construct(GtkWidget *dock) {
+static Panel *construct(GtkWidget *dock) {
     Panel *p=g_new0(Panel,1);
+    load_desktop_options(p);
+    p->battery=-1;
     p->hold=-1; // unknown: the first check tells xdesx either way (a restarted panel must clear a stale hold)
     GtkWidget *bar=p->bar=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,4);
     gtk_widget_set_name(bar,"xdesx-bar");
@@ -688,7 +734,17 @@ static void construct(GtkWidget *dock) {
     gtk_container_add(GTK_CONTAINER(p->ime_button),p->ime_art);
     g_signal_connect(p->ime_art,"draw",G_CALLBACK(draw_keyboard),p);
     gtk_widget_set_focus_on_click(p->ime_button,FALSE);
-    GtkWidget *items[]={p->ime_button,p->volume,p->network_button,p->power_icon,p->status,p->clock,bell};
+    p->controls=gtk_button_new();
+    p->controls_art=gtk_drawing_area_new();
+    gtk_container_add(GTK_CONTAINER(p->controls),p->controls_art);
+    gtk_widget_set_focus_on_click(p->controls,FALSE);
+    gtk_widget_set_tooltip_text(p->controls,T("控制中心"));
+    atk_object_set_name(gtk_widget_get_accessible(p->controls),T("控制中心"));
+    g_signal_connect(p->controls_art,"draw",G_CALLBACK(draw_controls),p);
+    g_signal_connect(p->controls,"clicked",G_CALLBACK(show_controls),p);
+    p->percent=gtk_label_new("");
+    gtk_widget_set_no_show_all(p->percent,TRUE);
+    GtkWidget *items[]={p->ime_button,p->network_button,p->volume,p->power_icon,p->percent,bell,p->status,p->clock,p->controls};
     for (guint i=0;i<G_N_ELEMENTS(items);i++)
         gtk_box_pack_start(GTK_BOX(p->status_strip),items[i],FALSE,FALSE,0);
     g_signal_connect(p->ime_button,"clicked",G_CALLBACK(pick_ime),NULL);
@@ -723,6 +779,8 @@ static void construct(GtkWidget *dock) {
     g_signal_connect(p->screen,"window-opened",G_CALLBACK(watch_window),p);
     for(GList *l=wnck_screen_get_windows(p->screen);l;l=l->next) watch_window(p->screen,l->data,p);
     start_wallpaper(dock,p);watch_cursor(p);
+    if(p->flags&DESK_MUSIC)action("music-on");
+    clock_layout(p);
     p->screen_w=gdk_screen_get_width(gdk_screen_get_default());
     p->screen_h=gdk_screen_get_height(gdk_screen_get_default());
     g_signal_connect(gdk_screen_get_default(),"size-changed",G_CALLBACK(panel_screen_size),p);
@@ -736,6 +794,7 @@ static void construct(GtkWidget *dock) {
     g_signal_connect(dock,"destroy",G_CALLBACK(destroy),p);
     gtk_widget_realize(dock);
     dock_layout(p);
+    return p;
 }
 #ifndef XDESX_PANEL_TEST
 #include "panel-keep.h"

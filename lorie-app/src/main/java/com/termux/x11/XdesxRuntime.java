@@ -84,6 +84,13 @@ final class XdesxRuntime {
         long stamp=context.getPackageManager().getPackageInfo(context.getPackageName(),0).lastUpdateTime;
         File done=path("installed-"+stamp);
         if (done.exists()) return;
+        // Pre-1.2 desktops had an implicit gray background and no widgets.
+        // Preserve that footprint across upgrades, including a retry after an
+        // interrupted unpack. Fresh installations get Refraction and the clock.
+        if (path("session.sh").isFile() && !path("share/xdesx/fold-light.webp").exists()) {
+            if (!path("wallpaper-mode").exists()) text("wallpaper-mode","default");
+            if (!path("desktop-options").exists()) text("desktop-options","1 6 9100 800\n");
+        }
         try (ZipInputStream z=new ZipInputStream(context.getAssets().open("xdesx/runtime.zip"))) {
             ZipEntry e;
             while ((e=z.getNextEntry())!=null) {
@@ -575,7 +582,7 @@ final class XdesxRuntime {
                     try {peer.getOutputStream().write(notifications.rows());} catch(IOException ignored) {}
                     continue;
                 }
-                if(line!=null && line.matches("action (caret -?[0-9]{1,6} -?[0-9]{1,6} [0-9]{1,4}|notify-(access|names|summary|rebind|(open|read|dismiss)-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})|mac-save-[A-Za-z0-9+/=]{1,4096}|mac-remove-[0-9a-f]{8}|app-density|volume-[0-9]{1,3}|wifi-details|cursor-image|wallpaper-pick|font-(get|remove)|battery-exempt|linux-storage|linux-warm|linux-catalog|linux-restart|linux-install|linux-cancel|linux-reset|linux-clear-cache|linux-remove|linux-refresh|linux-status|linux-driver-(turnip|vendor|test)|linux-region-[A-Za-z0-9+/=]{1,512}|linux-ssh-(on|off|lan-on|lan-off|retry|(add|del)-[A-Za-z0-9+/=]{1,8192})|linux-((full|profile|at-[0-9]{1,10})-)?[0-9a-f]{32}|recover|padprofile-[01]|(mouse|pad)-(75|100|150)|(reverse|remember)-(0|1)|limit-(0|2|3|4|6)|ime-picker|ime-set-[0-9a-f]{32}|exit-desktop|x-active-changed|x-fullscreen-(on|off)|x-hold-(on|off)|lang-[0-3]|appearance-[0-2]|scale-(100|125|150|175|200|250|300)|(rotate|keepRotation)-[0-3]|render-(50|67|100)|fps-(0|30|60|120)|filter-[0-3]|confirm-(50|67|100)|full-[0-9a-f]{32})")) {
+                if(line!=null && line.matches("action (caret -?[0-9]{1,6} -?[0-9]{1,6} [0-9]{1,4}|notify-(access|names|summary|rebind|(open|read|dismiss)-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})|mac-save-[A-Za-z0-9+/=]{1,4096}|mac-remove-[0-9a-f]{8}|app-density|volume-[0-9]{1,3}|music-(on|off|prev|next|toggle)|audio-(list|[0-9]{1,10}-[0-9]{1,4})|wifi-details|cursor-image|wallpaper-pick|font-(get|remove)|battery-exempt|linux-storage|linux-warm|linux-catalog|linux-restart|linux-install|linux-cancel|linux-reset|linux-clear-cache|linux-remove|linux-refresh|linux-status|linux-driver-(turnip|vendor|test)|linux-region-[A-Za-z0-9+/=]{1,512}|linux-ssh-(on|off|lan-on|lan-off|retry|(add|del)-[A-Za-z0-9+/=]{1,8192})|linux-((full|profile|at-[0-9]{1,10})-)?[0-9a-f]{32}|recover|padprofile-[01]|(mouse|pad)-(75|100|150)|(reverse|remember)-(0|1)|limit-(0|2|3|4|6)|ime-picker|ime-set-[0-9a-f]{32}|exit-desktop|x-active-changed|x-fullscreen-(on|off)|x-hold-(on|off)|lang-[0-3]|appearance-[0-2]|scale-(100|125|150|175|200|250|300)|(rotate|keepRotation)-[0-3]|render-(50|67|100)|fps-(0|30|60|120)|filter-[0-3]|confirm-(50|67|100)|full-[0-9a-f]{32})")) {
                     menu.selected("action",line.substring(7)); continue;
                 }
                 if(line==null || !line.matches("[0-9a-f]{32} (hdmi:)?(mac-[0-9a-f]{8}|[0-9]{1,6})")) continue;

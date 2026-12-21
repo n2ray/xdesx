@@ -1557,6 +1557,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             public boolean onCable(){return external>0 && TargetDisplay.isWired(displays.getDisplay(external));}
             public void endSession(){confirmEndDesktop();}
             public void menuDismissed(){armPhoneTimeout();}
+            public void outputsChanged(){if(panel!=null)panel.outputsChanged();}
             public void typingChanged(){if(!isDestroyed())syncDesktopKeys();}
             public void idleMinutes(int value){
                 idleMinutes=value;
@@ -2433,6 +2434,14 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             appDensity();
             return;
         }
+        if (action.startsWith("music-")) {
+            panel.musicAction(action);
+            return;
+        }
+        if (action.startsWith("audio-")) {
+            panel.audioAction(action);
+            return;
+        }
         if (action.startsWith("volume-")) {
             panel.mediaVolume(Integer.parseInt(action.substring(7)));
             return;
@@ -2979,7 +2988,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private void confirmEndDesktop() {
         controls.confirmEnd(this::endDesktop);
     }
-    @Override protected void onResume(){super.onResume();UiFont.publish(this);if(panel!=null){Style.applyAppearance(this,panel.isDark());panel.publish();refreshPhoneControls();}if(linux!=null)linux.storageStatus();phoneResumed=true;
+    @Override protected void onResume(){super.onResume();UiFont.publish(this);if(panel!=null){panel.refreshMedia();Style.applyAppearance(this,panel.isDark());panel.publish();refreshPhoneControls();}if(linux!=null)linux.storageStatus();phoneResumed=true;
         if (connection==null) {
             controllerFailures=0;
             AppSession.get(this).activateIfPaired();

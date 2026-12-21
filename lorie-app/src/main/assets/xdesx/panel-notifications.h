@@ -346,7 +346,8 @@ static void notify_set_rows(NotifyPage *v,const char *data) {
         }
         notify_group_view(g);
     }
-    gchar *total_text=g_strdup_printf("%d",total);notify_label_text(v->total,total_text);g_free(total_text);
+    gchar *total_text=g_strdup_printf("%d",total);notify_label_text(v->total,total_text);
+    gtk_widget_set_visible(v->total,total>0);g_free(total_text);
     gtk_widget_set_visible(v->clear,any_clear);gtk_widget_set_visible(v->read_all,any_unread);
     if(!any_clear)notify_cancel_clear(NULL,v);
     if(!v->restore_timer)v->restore_timer=g_timeout_add(40,notify_restore,v);
@@ -397,8 +398,15 @@ static gboolean notify_receive(GIOChannel *channel,GIOCondition condition,gpoint
     return G_SOURCE_REMOVE;
 }
 static void notification_contents(NotifyPage *v,NotifyState state) {
-    if(!v || v->closing || (v->read_watch && same_notifications(v->state,state)))return;
+    if(!v || v->closing || ((v->panel->flags&DESK_NOTICES) && v->read_watch && same_notifications(v->state,state)))return;
     notify_cancel_read(v);
+    if(!(v->panel->flags&DESK_NOTICES)){
+        notify_set_rows(v,"");
+        gtk_widget_hide(v->access);
+        notify_label_text(v->status,T("已关闭手机通知显示"));
+        gtk_widget_show(v->status);
+        return;
+    }
     if(!state.ready || state.names!=v->state.names || !v->state.ready)notify_set_rows(v,"");
     v->state=state;
     gtk_widget_set_visible(v->access,!state.ready);
@@ -449,7 +457,9 @@ static gboolean bell_draw(GtkWidget *art,cairo_t *cr,Panel *p){
     cairo_move_to(cr,2.8,14.4);cairo_curve_to(cr,6.5,11.5,3.4,3.2,10,3.2);
     cairo_curve_to(cr,16.6,3.2,13.5,11.5,17.2,14.4);cairo_close_path(cr);cairo_stroke(cr);
     cairo_arc(cr,10,15.1,2.1,0,G_PI);cairo_stroke(cr);
-    if(p->notify_unread){cairo_set_source_rgb(cr,.82,.23,.21);cairo_arc(cr,16,4,2.7,0,2*G_PI);cairo_fill(cr);}
+    if(p->flags&DESK_DND){
+        cairo_move_to(cr,2,2);cairo_line_to(cr,18,18);cairo_stroke(cr);
+    }else if((p->flags&DESK_NOTICES) && p->notify_unread){cairo_set_source_rgb(cr,.82,.23,.21);cairo_arc(cr,16,4,2.7,0,2*G_PI);cairo_fill(cr);}
     return FALSE;
 }
 static void size_notification_popup(Panel *p,GtkWidget *button,GtkWidget *w) {
@@ -462,10 +472,11 @@ static void size_notification_popup(Panel *p,GtkWidget *button,GtkWidget *w) {
     gdk_window_get_origin(bar_window,NULL,&bar_y);
     int top=bar_y+gtk_widget_get_allocated_height(bar);
     gtk_widget_set_size_request(w,MIN(screen.width,400*p->scale/100),
-                                MAX(1,screen.y+screen.height-top));
+                                MIN(620*p->scale/100,MAX(1,screen.y+screen.height-top)));
 }
 static void show_notifications(GtkWidget *button,Panel *p){
     if(p->notification_popup){gtk_widget_hide(p->notification_popup);return;}
+    if(p->quick)gtk_widget_hide(p->quick);
     if(p->launcher)gtk_widget_hide(p->launcher);
     GtkWidget *w=gtk_window_new(GTK_WINDOW_TOPLEVEL);
     p->notification_popup=w;
@@ -489,10 +500,12 @@ static void show_notifications(GtkWidget *button,Panel *p){
     GtkWidget *clear=v->clear=notify_inline(T("清除全部"),T("清除全部"),G_CALLBACK(notify_ask_clear),v);
     v->read_all=notify_inline("✓",T("全部标为已读"),G_CALLBACK(notify_read_all),v);
     GtkWidget *header=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
-    GtkWidget *title=notification_label(T("通知中心"));
-    gtk_style_context_add_class(gtk_widget_get_style_context(title),"page-title");
-    gtk_box_pack_start(GTK_BOX(header),title,FALSE,FALSE,0);
-    v->total=gtk_label_new("0");gtk_label_set_xalign(GTK_LABEL(v->total),0);
+    gtk_box_pack_start(GTK_BOX(body),panel_heading(p,T("通知中心"),"notifications"),FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(body),ui_toggle(p,T("桌面免打扰"),DESK_DND),FALSE,FALSE,0);
+    GtkWidget *hint=notification_label(T("隐藏桌面未读提示，手机不受影响"));
+    notify_style(hint,"notify-time");
+    gtk_box_pack_start(GTK_BOX(body),hint,FALSE,FALSE,0);
+    v->total=gtk_label_new("");gtk_label_set_xalign(GTK_LABEL(v->total),0);
     notify_style(v->total,"notify-time");
     gtk_box_pack_start(GTK_BOX(header),v->total,TRUE,TRUE,0);
     gtk_box_pack_end(GTK_BOX(header),clear,FALSE,FALSE,0);
@@ -519,7 +532,7 @@ static void show_notifications(GtkWidget *button,Panel *p){
     g_signal_connect(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll)),"value-changed",G_CALLBACK(notify_scrolled),v);
     g_signal_connect(scroll,"scroll-event",G_CALLBACK(notify_wheel),v);
     gtk_widget_show_all(body);
-    GtkWidget *conditional[]={v->status,v->access,v->confirm,v->clear,v->read_all};
+    GtkWidget *conditional[]={v->total,v->status,v->access,v->confirm,v->clear,v->read_all};
     for(guint i=0;i<G_N_ELEMENTS(conditional);i++)gtk_widget_set_no_show_all(conditional[i],TRUE);
     gtk_widget_hide(v->confirm);
     notification_refresh(p);

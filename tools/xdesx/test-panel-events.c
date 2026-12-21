@@ -491,7 +491,7 @@ static void check_layout(Panel *p,Display *d) {
     g_assert_nonnull(pixel);
     g_assert_cmphex(XGetPixel(pixel,0,0),==,0x2167b9);
     XDestroyImage(pixel);
-    unlink("wallpaper-mode");
+    g_assert_true(g_file_set_contents("wallpaper-mode","default",-1,NULL));
     puts("PASS solid wallpaper uses one pixel and retains the selected RGB");
     paint_wallpaper(p);
     Pixmap initial=p->wallpaper;
@@ -554,7 +554,7 @@ int main(int argc,char **argv) {
     int listener=listen_menu();
     gtk_init(&argc,&argv);
     Display *d=GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
-    Panel p={.scale=125,.screen=wnck_screen_get_default()};
+    Panel p={.scale=125,.screen=wnck_screen_get_default(),.flags=DESK_NOTICES};
     check_menu_corners();
     check_probe();
     check_restart();

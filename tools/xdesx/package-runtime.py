@@ -132,7 +132,7 @@ panel=native/"libxdpanel.so"
 subprocess.run([BIN/"aarch64-linux-android30-clang","-O2","-fPIE","-pie",
     *["-I"+str(prefix/i) for i in includes],"-I"+str(HERE/"wm"),assets/"panel.c","-L"+str(prefix/"lib"),
     "-Wl,--allow-shlib-undefined","-latk-1.0","-lpango-1.0","-lwnck-3","-lgtk-3",
-    "-lgdk-3","-lgdk_pixbuf-2.0","-lgio-2.0","-lgobject-2.0","-lglib-2.0","-lX11","-lcairo","-lXcursor","-lXi","-lXfixes","-lm","-o",panel],check=True)
+    "-lgdk-3","-lgdk_pixbuf-2.0","-lgio-2.0","-lgobject-2.0","-lglib-2.0","-lX11","-lcairo","-lXcursor","-lXi","-lXfixes","-lpangocairo-1.0","-ljnigraphics","-lm","-o",panel],check=True)
 links["bin/xdesx-panel"]=panel.name
 # Changes to the dependency graph can leave old numbered runtime libraries
 # behind in an incremental Android build. Only remove our own obsolete outputs.
@@ -170,6 +170,9 @@ with zipfile.ZipFile(assets/"runtime.zip","w",zipfile.ZIP_DEFLATED) as z:
     cursors.write(z)
     z.write(ROOT/"tools/xdesx/art/settings.png","share/xdesx/settings.png")
     z.write(HERE/"art/settings-white.png","share/xdesx/settings-white.png")
+    for tone in ("light","dark"):
+        name=f"fold-{tone}.webp"
+        z.write(ROOT/"design/1.2.0/assets/wallpapers"/name,"share/xdesx/"+name)
     z.write(HERE/"art/power.png","share/xdesx/power.png")
     z.write(HERE/"art/fonts/LICENSE.txt","share/licenses/source-han-sans/LICENSE.txt")
     z.writestr("links.json",json.dumps(links))

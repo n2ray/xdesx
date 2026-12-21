@@ -26,6 +26,11 @@ static gboolean category_mark(GtkWidget *widget,cairo_t *cr,gpointer data) {
     }else if(!strcmp(id,"input")){
         cairo_arc(cr,16,12,8,G_PI,2*G_PI);cairo_arc(cr,16,20,8,0,G_PI);cairo_close_path(cr);
         cairo_move_to(cr,16,8);cairo_line_to(cr,16,13);
+    }else if(!strcmp(id,"audio")){
+        cairo_move_to(cr,4,12);cairo_line_to(cr,9,12);cairo_line_to(cr,16,6);
+        cairo_line_to(cr,16,26);cairo_line_to(cr,9,20);cairo_line_to(cr,4,20);cairo_close_path(cr);
+        cairo_new_sub_path(cr);cairo_arc(cr,16,16,7,-.8,.8);
+        cairo_new_sub_path(cr);cairo_arc(cr,16,16,12,-.8,.8);
     }else if(!strcmp(id,"notifications")){
         cairo_move_to(cr,5,23);cairo_curve_to(cr,11,18,6,6,16,6);cairo_curve_to(cr,26,6,21,18,27,23);cairo_close_path(cr);
         cairo_move_to(cr,14,27);cairo_line_to(cr,18,27);
@@ -149,11 +154,16 @@ static void update_option(GtkWidget *widget,gpointer unused) {
 }
 static GtkWidget *choice_card(GtkWidget *page,const char *label,const char *verb,const int *values,const char **names,
                               const char **actions,int n,int *current) {
-    GtkWidget *row=settings_card(page);
+    GtkWidget *card=settings_card(page);
+    GtkWidget *row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,8);
+    gtk_box_pack_start(GTK_BOX(card),row,FALSE,FALSE,0);
     GtkWidget *title=gtk_label_new(label);
+    gtk_label_set_line_wrap(GTK_LABEL(title),TRUE);
+    gtk_label_set_line_wrap_mode(GTK_LABEL(title),PANGO_WRAP_WORD_CHAR);
+    gtk_label_set_xalign(GTK_LABEL(title),0);
     gtk_widget_set_halign(title,GTK_ALIGN_START);
     gtk_style_context_add_class(gtk_widget_get_style_context(title),"card-title");
-    gtk_box_pack_start(GTK_BOX(row),title,FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(row),title,TRUE,TRUE,0);
     SettingChoices *c=g_object_new(setting_choices_get_type(),NULL);
     c->current=current;
     GtkListStore *model=gtk_list_store_new(3,G_TYPE_STRING,G_TYPE_INT,G_TYPE_STRING);
@@ -166,7 +176,7 @@ static GtkWidget *choice_card(GtkWidget *page,const char *label,const char *verb
     gtk_widget_set_halign(c->combo,GTK_ALIGN_START);
     gtk_stack_add_named(GTK_STACK(c),c->combo,"menu");
     GtkRadioButton *previous=NULL;
-    if(n<=4){
+    if(n==2 && !actions){
         c->strip=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);
         gtk_widget_set_halign(c->strip,GTK_ALIGN_START);
         gtk_stack_add_named(GTK_STACK(c),c->strip,"buttons");
@@ -188,7 +198,7 @@ static GtkWidget *choice_card(GtkWidget *page,const char *label,const char *verb
     g_signal_connect(c->combo,"changed",G_CALLBACK(choice_changed),c);
     gtk_box_pack_start(GTK_BOX(row),GTK_WIDGET(c),FALSE,FALSE,0);
     update_option(GTK_WIDGET(c),NULL);
-    return row;
+    return card;
 }
 static void setting_row(GtkWidget *page,const char *label,const char *verb,const int *values,const char **names,int n,int *current) {
     choice_card(page,label,verb,values,names,NULL,n,current);
@@ -205,16 +215,6 @@ static void sync_sidebar(GtkStack *stack,GParamSpec *spec,GtkListBox *list) {
             gtk_list_box_select_row(list,row);break;
         }
     }
-}
-static void settings_group(GtkListBoxRow *row,GtkListBoxRow *before,gpointer unused) {
-    const char *id=g_object_get_data(G_OBJECT(row),"page-id");
-    const char *name=!g_strcmp0(id,"display")?T("桌面"):!g_strcmp0(id,"input")?T("设备"):!g_strcmp0(id,"linux")?T("系统"):NULL;
-    if(!name || gtk_list_box_row_get_header(row))return;
-    GtkWidget *label=gtk_label_new(name);
-    gtk_widget_set_halign(label,GTK_ALIGN_START);
-    gtk_style_context_add_class(gtk_widget_get_style_context(label),"settings-group");
-    gtk_widget_show(label);
-    gtk_list_box_row_set_header(row,label);
 }
 static GtkWidget *page(Panel *p,const char *id,const char *title) {
     GtkWidget *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,12);
@@ -341,6 +341,33 @@ static void size_settings_sidebar(GtkWidget *body,GtkAllocation *area,GtkWidget 
     if(width!=previous)gtk_widget_set_size_request(nav,width,-1);
 }
 
+// Render the live desktop background only when this settings page is exposed.
+// Keep the original root pixmap, including the 1x1 solid path.
+static gboolean display_preview(GtkWidget *widget,cairo_t *cr,Panel *p){
+    double w=gtk_widget_get_allocated_width(widget),h=gtk_widget_get_allocated_height(widget);
+    double pad=MAX(2.,w/35);
+    GdkRGBA ink;
+    gtk_style_context_get_color(gtk_widget_get_style_context(widget),GTK_STATE_FLAG_NORMAL,&ink);
+    gdk_cairo_set_source_rgba(cr,&ink);
+    cairo_rectangle(cr,0,0,w,h*.87);
+    cairo_rectangle(cr,w*.45,h*.87,w*.1,h*.1);
+    cairo_rectangle(cr,w*.34,h*.97,w*.32,h*.03);
+    cairo_fill(cr);
+    if(!p->wallpaper || !p->pixmap_width || !p->pixmap_height)return TRUE;
+    Display *d=GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
+    cairo_surface_t *image=cairo_xlib_surface_create(d,p->wallpaper,DefaultVisual(d,DefaultScreen(d)),
+                                                     p->pixmap_width,p->pixmap_height);
+    cairo_translate(cr,pad,pad);
+    cairo_rectangle(cr,0,0,w-2*pad,h*.87-2*pad);
+    cairo_clip(cr);
+    cairo_scale(cr,(w-2*pad)/p->pixmap_width,(h*.87-2*pad)/p->pixmap_height);
+    cairo_set_source_surface(cr,image,0,0);
+    cairo_pattern_set_extend(cairo_get_source(cr),CAIRO_EXTEND_PAD);
+    cairo_pattern_set_filter(cairo_get_source(cr),CAIRO_FILTER_BILINEAR);
+    cairo_paint(cr);
+    cairo_surface_destroy(image);
+    return TRUE;
+}
 static void settings_contents(Panel *p) {
     GtkWidget *body=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,1);
     p->stack=gtk_stack_new();
@@ -351,7 +378,7 @@ static void settings_contents(Panel *p) {
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(nav),GTK_POLICY_NEVER,GTK_POLICY_AUTOMATIC);
     p->sidebar=gtk_list_box_new();
     gtk_widget_set_name(p->sidebar,"settings-nav");
-    gtk_list_box_set_header_func(GTK_LIST_BOX(p->sidebar),settings_group,NULL,NULL);
+
     gtk_container_add(GTK_CONTAINER(nav),p->sidebar);
     gtk_stack_set_transition_type(s,GTK_STACK_TRANSITION_TYPE_NONE);
     g_signal_connect_object(body,"size-allocate",G_CALLBACK(size_settings_sidebar),nav,0);
@@ -367,8 +394,18 @@ static void settings_contents(Panel *p) {
     gtk_container_add(GTK_CONTAINER(p->settings),body);
     GtkWidget *view=page(p,"display",T("显示"));
     gtk_list_box_select_row(GTK_LIST_BOX(p->sidebar),GTK_LIST_BOX_ROW(gtk_list_box_get_row_at_index(GTK_LIST_BOX(p->sidebar),0)));
+    GtkWidget *display=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,18*p->scale/100);
+    gtk_box_pack_start(GTK_BOX(settings_card(view)),display,FALSE,FALSE,0);
+    GtkWidget *monitor=gtk_drawing_area_new();
+    gtk_widget_set_size_request(monitor,132*p->scale/100,88*p->scale/100);
+    gtk_widget_set_valign(monitor,GTK_ALIGN_CENTER);
+    g_object_set_data(G_OBJECT(s),"monitor",monitor);
+    g_signal_connect(monitor,"draw",G_CALLBACK(display_preview),p);
+    gtk_box_pack_start(GTK_BOX(display),monitor,FALSE,FALSE,0);
     p->resolution_label=gtk_label_new(NULL);
-    gtk_box_pack_start(GTK_BOX(view),p->resolution_label,FALSE,FALSE,4);
+    gtk_label_set_line_wrap(GTK_LABEL(p->resolution_label),TRUE);
+    gtk_label_set_xalign(GTK_LABEL(p->resolution_label),0);
+    gtk_box_pack_start(GTK_BOX(display),p->resolution_label,TRUE,TRUE,4);
     const int scales[]={100,125,150,175,200,250,300},renders[]={100,67,50},speed[]={75,100,150},yesno[]={1,0},limits[]={2,3,4,6,0};
     const char *sc[]={"100%","125%","150%","175%","200%","250%","300%"},*rs[]={T("原生"),"67%","50%"},*sp[]={T("慢"),T("标准"),T("快")},*yn[]={T("开"),T("关")},*ls[]={"2","3","4","6",T("不限")};
     setting_row(view,T("界面大小"),"scale",scales,sc,7,&p->scale);
@@ -403,7 +440,18 @@ static void settings_contents(Panel *p) {
     g_signal_connect(p->font_button,"clicked",G_CALLBACK(font_clicked),NULL);
     gtk_box_pack_start(GTK_BOX(font_card),p->font_button,FALSE,FALSE,0);
     update_ui_font(p);
-    wallpaper_controls(settings_card(page(p,"wallpaper",T("桌面背景"))),p);
+    GtkWidget *background=page(p,"wallpaper",T("桌面背景"));
+    wallpaper_controls(background,p);
+    GtkWidget *widgets=settings_card(background);
+    gtk_box_pack_start(GTK_BOX(widgets),ui_toggle(p,T("时钟与日期"),DESK_CLOCK),FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(widgets),ui_toggle(p,T("紧凑时钟"),DESK_COMPACT),FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(widgets),ui_toggle(p,T("媒体控制"),DESK_MUSIC),FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(widgets),ui_toggle(p,T("锁定小组件位置"),DESK_LOCK),FALSE,FALSE,0);
+    GtkWidget *home=gtk_button_new_with_label(T("还原小组件位置"));
+    gtk_widget_set_halign(home,GTK_ALIGN_START);
+    g_signal_connect(home,"clicked",G_CALLBACK(clock_home),p);
+    gtk_box_pack_start(GTK_BOX(widgets),home,FALSE,FALSE,0);
+    GtkWidget *linux_page=page(p,"linux","Ubuntu / Linux");
     view=page(p,"windows",T("桌面与窗口"));
     GtkWidget *shortcuts=settings_card(view);
     gtk_box_pack_start(GTK_BOX(shortcuts),notification_label(T("窗口快捷键")),FALSE,FALSE,0);
@@ -420,10 +468,33 @@ static void settings_contents(Panel *p) {
     setting_row(view,T("触摸板速度"),"pad",speed,sp,3,&p->pad);
     setting_row(view,T("自然滚动"),"reverse",yesno,yn,2,&p->reverse);
     const char *notice_names[]={T("仅显示应用名"),T("显示通知摘要")},*notice_actions[]={"notify-names","notify-summary"};
-    view=choice_card(page(p,"notifications",T("通知")),T("通知中心"),NULL,yesno,notice_names,notice_actions,2,&p->notify_names);
+    GtkWidget *sound=page(p,"audio",T("声音输出"));
+    view=settings_card(sound);
+    gtk_box_pack_start(GTK_BOX(view),notification_label(T("首选音频输出")),FALSE,FALSE,0);
+    GtkWidget *outputs=settings_combo(gtk_combo_box_text_new());
+    GList *cells=gtk_cell_layout_get_cells(GTK_CELL_LAYOUT(outputs));
+    for(GList *i=cells;i;i=i->next)
+        if(GTK_IS_CELL_RENDERER_TEXT(i->data))g_object_set(i->data,"ellipsize",PANGO_ELLIPSIZE_END,"max-width-chars",30,NULL);
+    g_list_free(cells);
+    atk_object_set_name(gtk_widget_get_accessible(outputs),T("首选音频输出"));
+    g_object_set_data(G_OBJECT(s),"outputs",outputs);
+    gtk_box_pack_start(GTK_BOX(view),outputs,FALSE,FALSE,0);
+    GtkWidget *info=notification_label("");
+    g_object_set_data(G_OBJECT(s),"output-info",info);
+    gtk_box_pack_start(GTK_BOX(view),info,FALSE,FALSE,0);
+    g_signal_connect(outputs,"changed",G_CALLBACK(audio_select),p);
+    g_signal_connect(s,"notify::visible-child-name",G_CALLBACK(audio_page_selected),p);
+    view=settings_card(sound);
+    gtk_box_pack_start(GTK_BOX(view),notification_label(T("媒体音量")),FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(view),volume_control(p),FALSE,FALSE,0);
+    GtkWidget *notices=page(p,"notifications",T("通知"));
+    view=settings_card(notices);
+    gtk_box_pack_start(GTK_BOX(view),ui_toggle(p,T("桌面免打扰"),DESK_DND),FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(view),notification_label(T("隐藏桌面未读提示，手机不受影响")),FALSE,FALSE,0);
+    gtk_box_pack_start(GTK_BOX(view),ui_toggle(p,T("显示 Android 通知"),DESK_NOTICES),FALSE,FALSE,0);
+    view=choice_card(notices,T("通知内容"),NULL,yesno,notice_names,notice_actions,2,&p->notify_names);
     GtkWidget *access=notify_button(T("手机通知访问设置"),"notify-access");
     gtk_widget_set_halign(access,GTK_ALIGN_START);gtk_box_pack_start(GTK_BOX(view),access,FALSE,FALSE,0);
-    GtkWidget *linux_page=page(p,"linux","Ubuntu / Linux");
     view=settings_card(linux_page);
     GtkWidget *shared_hint=notification_label(T("共享文件：Ubuntu 在 /mnt/xdesx 保存，安卓在系统文件选择器中打开 xdesx。卸载前请另存需要保留的文件。"));
     gtk_box_pack_start(GTK_BOX(view),shared_hint,FALSE,FALSE,0);
@@ -475,6 +546,7 @@ static void settings_contents(Panel *p) {
     p->count_label=gtk_label_new(NULL);
     gtk_box_pack_start(GTK_BOX(view),p->count_label,FALSE,FALSE,4);
     setting_row(view,T("安卓应用窗口上限"),"limit",limits,ls,5,&p->limit);
+    gtk_box_pack_start(GTK_BOX(settings_card(view)),ui_toggle(p,T("电量百分比"),DESK_BATTERY),FALSE,FALSE,0);
     battery_card(view,guest_controls);
     GtkWidget *about_page=page(p,"about",T("关于与诊断"));
     view=settings_card(about_page);
@@ -510,7 +582,7 @@ static void settings_open(GtkWidget *unused,Panel *p) {
         gtk_window_set_wmclass(GTK_WINDOW(p->settings),"xdesx-settings","XdesxSettings");
         gtk_window_set_icon_from_file(GTK_WINDOW(p->settings),settings_icon_path(p),NULL);
         gtk_widget_set_name(p->settings,"xdesx-settings");
-        gtk_window_set_default_size(GTK_WINDOW(p->settings),MIN(wnck_screen_get_width(p->screen)-24,760*p->scale/100),MIN(wnck_screen_get_height(p->screen)-64,470*p->scale/100));
+        gtk_window_set_default_size(GTK_WINDOW(p->settings),MIN(wnck_screen_get_width(p->screen)-24,920*p->scale/100),MIN(wnck_screen_get_height(p->screen)-64,670*p->scale/100));
         g_signal_connect(p->settings,"destroy",G_CALLBACK(settings_closed),p);
         settings_contents(p);
     }

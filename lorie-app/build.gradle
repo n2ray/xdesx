@@ -133,6 +133,7 @@ def nativeDesktop = tasks.register('packageXdesxRuntime', Exec) {
     inputs.files(fileTree('src/main/assets/xdesx') { include '*.h' })
     inputs.dir(rootProject.file('tools/xdesx/wm'))
     inputs.dir(rootProject.file('tools/xdesx/art'))
+    inputs.dir(rootProject.file('design/1.2.0/assets/wallpapers'))
     outputs.file(file('src/main/assets/xdesx/runtime.zip'))
     outputs.files(fileTree('src/main/jniLibs/arm64-v8a') { include 'libxd*.so' })
     environment 'ANDROID_NDK_HOME', System.getenv('ANDROID_NDK_HOME') ?: new File(android.sdkDirectory, 'ndk/' + android.ndkVersion)

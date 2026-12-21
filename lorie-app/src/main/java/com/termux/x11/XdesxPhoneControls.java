@@ -50,6 +50,7 @@ final class XdesxPhoneControls {
         void endSession();
         void idleMinutes(int minutes);
         void menuDismissed();
+        void outputsChanged();
         /** Text entry in a dialog of these controls started or ended. */
         void typingChanged();
     }
@@ -83,6 +84,7 @@ final class XdesxPhoneControls {
         this.root=root;
         AudioRoute.get(host).setListener(new AudioRoute.Listener() {
             public void onOutputsChanged() {
+                actions.outputsChanged();
                 if (showing() && (page == Page.MORE || page == Page.AUDIO)) renderSheet();
             }
             public void onAudioMessage(String message) {

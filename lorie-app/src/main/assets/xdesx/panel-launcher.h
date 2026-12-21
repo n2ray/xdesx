@@ -529,6 +529,7 @@ static void main_menu(GtkWidget *button,Panel *p) {
         gtk_button_set_label(GTK_BUTTON(settings),T("全局设置"));
     gtk_box_pack_end(GTK_BOX(row),exit,FALSE,FALSE,0);
     gtk_box_pack_end(GTK_BOX(row),settings,FALSE,FALSE,0);
+    gtk_box_pack_end(GTK_BOX(row),section_button(p,T("桌面小组件"),"wallpaper"),FALSE,FALSE,0);
     gtk_box_pack_end(GTK_BOX(box),row,FALSE,FALSE,0);
     // On small outputs the tabs and action row can themselves exceed the work area.
     GtkWidget *bounds=gtk_scrolled_window_new(NULL,NULL);

@@ -237,8 +237,12 @@ public final class AudioRoute {
     };
 
     Output selectedOutput() {
+        return selectedKey().isEmpty() ? null : selectedOutput(outputs());
+    }
+
+    Output selectedOutput(List<Output> devices) {
         String k = selectedKey();
-        return k.isEmpty() ? null : match(k, outputs(), OUTPUTS);
+        return k.isEmpty() ? null : match(k, devices, OUTPUTS);
     }
 
     /** 在车机或无线显示上不按选择来，用系统默认。 */
@@ -283,9 +287,12 @@ public final class AudioRoute {
     }
 
     String shortLabel() {
+        return shortLabel(wireless || car ? null : selectedOutput());
+    }
+
+    String shortLabel(Output o) {
         if (wireless) return context.getString(R.string.xd_audio_short_wireless);
         if (car) return context.getString(R.string.xd_audio_short_car);
-        Output o = selectedOutput();
         return o != null ? o.shortLabel : context.getString(R.string.xd_audio_short_system);
     }
 

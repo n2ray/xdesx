@@ -245,6 +245,70 @@ final class XdesxPanelState {
         writeState();
     }
 
+    // Send labels and short-lived indices, never hardware addresses. No device
+    // enumeration on clock/volume updates, nor before the first desktop request.
+    private String routeLabels = "";
+    private DesktopMedia media;
+
+    void refreshMedia() { if (media!=null) media.refresh(); }
+    void musicAction(String action) {
+        if (closed) return;
+        if ("music-off".equals(action)) {
+            if (media!=null) media.close();
+            media=null;
+            schedule(false);
+        } else if ("music-on".equals(action)) {
+            if (media==null) media=new DesktopMedia(context,main,() -> schedule(false));
+            media.refresh();
+        } else if (media!=null) media.control(action);
+    }
+
+    private int routeGeneration;
+    private final java.util.List<String> routeKeys = new java.util.ArrayList<>();
+
+    void outputsChanged() {
+        if (!closed && !routeLabels.isEmpty()) audioAction("audio-list");
+    }
+
+    void audioAction(String action) {
+        if (closed) return;
+        AudioRoute route = AudioRoute.get(context);
+        if (!"audio-list".equals(action)) {
+            String[] parts = action.split("-");
+            if (parts.length != 3) return;
+            int index;
+            try {
+                index = Integer.parseInt(parts[2]);
+                if (Integer.parseInt(parts[1]) != routeGeneration) index = -1;
+            } catch (NumberFormatException ignored) { return; }
+            if (index >= 0 && index < routeKeys.size()) {
+                String key = routeKeys.get(index);
+                if (key.isEmpty() || route.outputs().stream().anyMatch(o -> key.equals(o.key))) {
+                    route.select(key); // onOutputsChanged publishes the new selection
+                    return;
+                }
+            }
+        }
+        java.util.List<String> previousKeys = new java.util.ArrayList<>(routeKeys);
+        routeKeys.clear();
+        routeKeys.add(AudioRoute.KEY_SYSTEM);
+        java.util.List<AudioRoute.Output> devices = route.outputs();
+        AudioRoute.Output selected = route.selectedOutput(devices);
+        int active = route.selectedKey().isEmpty() ? 0 : -1;
+        StringBuilder labels = new StringBuilder();
+        for (AudioRoute.Output output : devices) {
+            if (selected != null && selected.key.equals(output.key)) active = routeKeys.size();
+            routeKeys.add(output.key);
+            labels.append('\t').append(output.label.replaceAll("[\\r\\n\\t]", " "));
+        }
+        String snapshot = active + "\t" + route.shortLabel(selected).replaceAll("[\\r\\n\\t]", " ") + labels;
+        if (!previousKeys.equals(routeKeys) || !snapshot.equals(routeLabels) || !"audio-list".equals(action)) {
+            routeLabels = snapshot;
+            routeGeneration = routeGeneration == Integer.MAX_VALUE ? 1 : routeGeneration + 1;
+            schedule(false);
+        }
+    }
+
     private void writeState() {
         if (closed) return;
         if (pending) {
@@ -269,9 +333,10 @@ final class XdesxPanelState {
         if (effectiveLanguage==1) power=power.replace("充电","Charging").replace("电量未知","Battery unavailable").replace("电量","Battery");
         if (effectiveLanguage==3) power=power.replace("电","電");
         String state = scale+"\n"+render+"\n"+indicators.connection+"     "+battery+"     "+date+"\t"+
-            DateFormat.getTimeFormat(context).format(now)+"\n"+mouseSpeed+" "+padSpeed+" "+limit+" "+(reverse?1:0)+" "+(remember?1:0)+" "+opened+" "+returnSequence+" "+language+" "+effectiveLanguage+" "+appearance+" "+(dark?1:0)+" "+(macTracking?1:0)+" "+rotation+" "+fps+" "+filter+"\n"+layoutKey+"\n"+indicators.tooltip+"\n"+imeName.replaceAll("[\r\n]"," ")+"\n"+Style.desktopPalette+"\n"+indicators.bars+" "+volume+" "+max+" "+(audio.isVolumeFixed()?1:0)+"\n"+power;
-        // The panel's ends (X pixels) on a last line, so the fields before it keep their places
+            DateFormat.getTimeFormat(context).format(now)+"\n"+mouseSpeed+" "+padSpeed+" "+limit+" "+(reverse?1:0)+" "+(remember?1:0)+" "+opened+" "+returnSequence+" "+language+" "+effectiveLanguage+" "+appearance+" "+(dark?1:0)+" "+(macTracking?1:0)+" "+rotation+" "+fps+" "+filter+"\n"+layoutKey+"\n"+indicators.tooltip+"\n"+imeName.replaceAll("[\r\n]"," ")+"\n"+Style.desktopPalette+"\n"+indicators.bars+" "+volume+" "+max+" "+(audio.isVolumeFixed()?1:0)+(media==null?"":" "+media.state())+"\n"+power;
+        // Insets keep their 1.1.2 position. Optional output labels follow.
         state += "\n" + endLeft + " " + endRight;
+        if (!routeLabels.isEmpty()) state += "\n" + routeGeneration + "\t" + routeLabels;
         if (state.equals(previous)) return;
         Path tmp = new File(dir,"panel-state.tmp").toPath();
         try {
@@ -282,6 +347,7 @@ final class XdesxPanelState {
     }
     void close() {
         closed = true;
+        if (media!=null) { media.close(); media=null; }
         main.removeCallbacks(flush);
         context.getContentResolver().unregisterContentObserver(imeObserver);
         context.getContentResolver().unregisterContentObserver(volumeObserver);
