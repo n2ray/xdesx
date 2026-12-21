@@ -167,6 +167,7 @@ static GtkWidget *only_button(Panel *p) {
 }
 static void check_tasks(Panel *p) {
     p->screen=wnck_screen_get_default();
+    p->starting=g_object_ref_sink(gtk_label_new(NULL));
     p->tasks=g_object_ref_sink(gtk_box_new(GTK_ORIENTATION_HORIZONTAL,3));
     p->task_scroll=g_object_ref_sink(gtk_scrolled_window_new(NULL,NULL));
     p->separator=g_object_ref_sink(gtk_separator_new(GTK_ORIENTATION_VERTICAL));
@@ -186,8 +187,23 @@ static void check_tasks(Panel *p) {
     settle();
     g_assert_true(btn==only_button(p));
     g_assert_true(gtk_image_get_pixbuf(picture)==icon);
-    g_assert_cmpstr(gtk_label_get_text(g_object_get_data(G_OBJECT(btn),"label")),==,"Two");
+    g_assert_cmpstr(g_object_get_data(G_OBJECT(btn),"task-title"),==,"Two");
     g_assert_true(gtk_widget_get_has_tooltip(btn));
+    g_assert_true(gtk_bin_get_child(GTK_BIN(btn))==GTK_WIDGET(picture));
+    g_assert_cmpstr(atk_object_get_name(gtk_widget_get_accessible(btn)),==,"Two");
+    for(guint n=2;n<=11;++n) {
+        GtkWidget *face=g_object_ref_sink(task_face(gtk_image_new(),n,p->scale));
+        GList *children=gtk_container_get_children(GTK_CONTAINER(face));
+        GtkWidget *badge=g_list_last(children)->data;
+        g_assert_true(gtk_overlay_get_overlay_pass_through(GTK_OVERLAY(face),badge));
+        g_assert_cmpstr(gtk_widget_get_name(badge),==,n<10?"task-count":"task-dot");
+        const char *label=gtk_label_get_text(GTK_LABEL(badge));
+        if(n<10)g_assert_cmpint(label[0],==,'0'+n);
+        else g_assert_cmpstr(label,==,"");
+        g_list_free(children);
+        gtk_widget_destroy(face);
+        g_object_unref(face);
+    }
     GtkTooltip *tip=g_object_new(GTK_TYPE_TOOLTIP,NULL);
     gboolean handled=FALSE;
     g_signal_emit_by_name(btn,"query-tooltip",0,0,FALSE,tip,&handled);
@@ -207,7 +223,21 @@ static void check_tasks(Panel *p) {
     g_assert_true(btn!=only_button(p));
     g_signal_handlers_disconnect_by_data(window,p);
     g_object_unref(btn);
+    // Keep a button alive past the X window to catch delayed references.
+    GtkWidget *closing=g_object_ref(only_button(p));
+    GPtrArray *members=g_object_get_data(G_OBJECT(closing),"windows");
+    gulong closed=g_signal_connect(p->screen,"window-closed",G_CALLBACK(task_list_changed),p);
+    g_object_add_weak_pointer(G_OBJECT(window),(gpointer *)&window);
     gtk_widget_destroy(w);
+    settle();
+    wnck_screen_force_update(p->screen);
+    settle();
+    g_assert_cmpuint(members->len,==,0);
+    g_assert_null(window);
+    g_signal_handler_disconnect(p->screen,closed);
+    g_object_unref(closing);
+    puts("PASS window lifetime independent of retained task button");
+    g_object_unref(p->starting);
     g_object_unref(p->tasks);
     g_object_unref(p->task_scroll);
     g_object_unref(p->separator);

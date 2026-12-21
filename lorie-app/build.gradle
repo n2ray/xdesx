@@ -111,6 +111,7 @@ androidComponents {
 // The generated Java and C sources are checked in for native and IDE builds.
 def checkTheme = tasks.register('checkXdesxTheme', Exec) {
     inputs.dir(rootProject.file('tools/xdesx/theme'))
+    inputs.file(rootProject.file('design/1.2.0/design/tokens.json'))
     inputs.files(file('src/main/java/com/termux/x11/ClassicTheme.java'),
         file('src/main/assets/xdesx/panel-theme.h'), rootProject.file('tools/xdesx/wm/theme.h'))
     commandLine 'python3', rootProject.file('tools/xdesx/theme/generate.py'), '--check'

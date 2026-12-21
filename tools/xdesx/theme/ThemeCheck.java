@@ -41,10 +41,10 @@ public final class ThemeCheck {
             check(!ThemePalette.usesDark(1, night));
             check(ThemePalette.usesDark(2, night));
         }
-        palette(false, "fffdf8f6f4efedeae3282b30646970d8d5cd235692dce9fa23456d");
-        palette(true, "1213181a1b201e1f25e2e2e9c5c6d044464fb0c6ff2f4578d9e2ff");
-        check(ClassicTheme.keyGrip(false) == 0xff444444);
+        palette(false, "fffffff4f5f7fafbfd172132505e73dce1ea1257bfe0ecff1257bf");
+        palette(true, "2c323d20242e191e28f4f6fcb0bbce3d4656a2c6ff273f65a2c6ff");
+        check(ClassicTheme.keyGrip(false) == 0xff505e73);
         check(ClassicTheme.keyDown(true) == 0x665990db);
-        System.out.println("PASS appearance choices, classic colors, dynamic roles, tone and per-role fallback");
+        System.out.println("PASS appearance choices, 1.2 defaults, dynamic roles, tone and per-role fallback");
     }
 }

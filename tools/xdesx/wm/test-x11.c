@@ -396,7 +396,7 @@ static void decorations(Window previous, int width, int height) {
     CHECK(value(w,"_NET_FRAME_EXTENTS",XA_CARDINAL,2)==40);
     XMoveResizeWindow(d,w,120,160,417,232);
     AWAIT(geometry(w,120,160,417,232) && geometry(title,120,120,417,40));
-    CHECK(value(w,"_XDESX_FRAME_STYLE",XA_CARDINAL,0)==15);
+    CHECK(value(w,"_XDESX_FRAME_STYLE",XA_CARDINAL,0)==11);
     for (int corner=0;corner<4;corner++) {
         int left=corner==0 || corner==3, top=corner<2;
         int x=left?119:538, y=top?119:393;
@@ -430,7 +430,7 @@ static void decorations(Window previous, int width, int height) {
     for (unsigned long ui=100;ui<=300;ui+=50) {
         XChangeProperty(d,root,atom("_XDESX_PANEL_SCALE"),XA_CARDINAL,32,PropModeReplace,
                         (unsigned char *)&ui,1);
-        AWAIT(value(w,"_XDESX_FRAME_STYLE",XA_CARDINAL,0)==32*ui/100*3/8);
+        AWAIT(value(w,"_XDESX_FRAME_STYLE",XA_CARDINAL,0)==(9*ui+50)/100);
         CHECK(value(w,"_XDESX_FRAME_STYLE",XA_CARDINAL,1)==(ui+50)/100);
         XWindowAttributes attr;
         CHECK(XGetWindowAttributes(d,title,&attr));

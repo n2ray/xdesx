@@ -114,7 +114,7 @@ static void paint_switcher(void) {
     GC gc=XCreateGC(display,pm,0,NULL);
     const WindowTheme *theme=&window_themes[dark];
     const unsigned long edge=theme->edge;
-    int radius=px(12);
+    int radius=px(WINDOW_RADIUS);
     XSetForeground(display,gc,edge);
     XFillRectangle(display,pm,gc,0,0,box.w,box.h);
     fill_round(pm,gc,(Rect){line,line,box.w-2*line,box.h-2*line},radius-line,theme->active);

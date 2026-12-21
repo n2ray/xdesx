@@ -1,5 +1,13 @@
 #include <cairo-xlib.h>
 
+static GdkRGBA wallpaper_color(const char *mode) {
+    GdkRGBA color;
+    if (mode && mode[0]=='#' && strlen(mode)==7 && gdk_rgba_parse(&color,mode)) return color;
+    if (!g_strcmp0(mode,"slate")) return (GdkRGBA){.17,.21,.25,1};
+    if (!g_strcmp0(mode,"blue")) return (GdkRGBA){.20,.32,.46,1};
+    return (GdkRGBA){.85,.847,.839,1};
+}
+
 // Keep the rendered image as the X root pixmap. No drawing process runs between changes.
 static void paint_wallpaper(Panel *p) {
     if (p->wallpaper_timer) {g_source_remove(p->wallpaper_timer);p->wallpaper_timer=0;}
@@ -14,9 +22,8 @@ static void paint_wallpaper(Panel *p) {
     Pixmap pix=XCreatePixmap(d,root,image?w:1,image?h:1,DefaultDepth(d,DefaultScreen(d)));
     cairo_surface_t *s=cairo_xlib_surface_create(d,pix,DefaultVisual(d,DefaultScreen(d)),image?w:1,image?h:1);
     cairo_t *cr=cairo_create(s);
-    if(mode && !strcmp(mode,"slate")) cairo_set_source_rgb(cr,.17,.21,.25);
-    else if(mode && !strcmp(mode,"blue")) cairo_set_source_rgb(cr,.20,.32,.46);
-    else cairo_set_source_rgb(cr,.85,.847,.839);
+    GdkRGBA color=wallpaper_color(mode);
+    gdk_cairo_set_source_rgba(cr,&color);
     cairo_paint(cr);
     if(image){
         double iw=gdk_pixbuf_get_width(image),ih=gdk_pixbuf_get_height(image);
@@ -68,6 +75,27 @@ static void queue_wallpaper(Panel *p,gboolean new_image) {
 }
 static void wallpaper_choice(GtkButton *button,Panel *p){
     const char *mode=g_object_get_data(G_OBJECT(button),"mode");
+    char hex[8];
+    if(!strcmp(mode,"color")){
+        g_autofree char *current=NULL;
+        g_file_get_contents("wallpaper-mode",&current,NULL,NULL);
+        GdkRGBA rgb=wallpaper_color(current);
+        // Keep a reference across the nested loop if the parent closes.
+        g_autoptr(GtkWidget) dialog=g_object_ref_sink(gtk_color_chooser_dialog_new(T("自选颜色"),GTK_WINDOW(p->settings)));
+        GtkColorChooser *picker=GTK_COLOR_CHOOSER(dialog);
+        gtk_window_set_destroy_with_parent(GTK_WINDOW(dialog),TRUE);
+        gtk_color_chooser_set_use_alpha(picker,FALSE);
+        gtk_color_chooser_set_rgba(picker,&rgb);
+        if(run_dialog(GTK_DIALOG(dialog))!=GTK_RESPONSE_OK){
+            gtk_widget_destroy(dialog);
+            return;
+        }
+        gtk_color_chooser_get_rgba(picker,&rgb);
+        gtk_widget_destroy(dialog);
+        g_snprintf(hex,sizeof hex,"#%02x%02x%02x",(unsigned)(255*CLAMP(rgb.red,0.,1.)+.5),
+                   (unsigned)(255*CLAMP(rgb.green,0.,1.)+.5),(unsigned)(255*CLAMP(rgb.blue,0.,1.)+.5));
+        mode=hex;
+    }
     if(!strcmp(mode,"pick")) {action("wallpaper-pick");return;}
     if((!strcmp(mode,"fit")||!strcmp(mode,"fill")) && !g_file_test("wallpaper.jpg",G_FILE_TEST_IS_REGULAR)){
         action("wallpaper-pick");return;
@@ -75,11 +103,11 @@ static void wallpaper_choice(GtkButton *button,Panel *p){
     if(g_file_set_contents("wallpaper-mode",mode,-1,NULL)) paint_wallpaper(p);
 }
 static void wallpaper_controls(GtkWidget *page,Panel *p){
-    const char *names[]={T("默认灰"),T("石墨"),T("海蓝"),T("从手机选择图片…"),T("适应"),T("填满")};
-    const char *modes[]={"default","slate","blue","pick","fit","fill"};
+    const char *names[]={T("默认灰"),T("石墨"),T("海蓝"),T("自选颜色"),T("从手机选择图片…"),T("适应"),T("填满")};
+    const char *modes[]={"default","slate","blue","color","pick","fit","fill"};
     GtkWidget *row=NULL;
-    for(int i=0;i<6;i++){
-        if(i%3==0){row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);gtk_box_pack_start(GTK_BOX(page),row,FALSE,FALSE,2);}
+    for(guint i=0;i<G_N_ELEMENTS(modes);i++){
+        if(i%4==0){row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);gtk_box_pack_start(GTK_BOX(page),row,FALSE,FALSE,2);}
         GtkWidget *b=gtk_button_new_with_label(names[i]);
         g_object_set_data(G_OBJECT(b),"mode",(gpointer)modes[i]);
         g_signal_connect(b,"clicked",G_CALLBACK(wallpaper_choice),p);

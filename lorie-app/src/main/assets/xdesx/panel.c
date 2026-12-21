@@ -65,6 +65,7 @@ typedef struct {
     guint reveal_timer, hide_timer;
 } Panel;
 
+#include "panel-theme.h"
 #include "panel-host.h"
 
 /* gtk_dialog_run's modal grab blocks every window in the dialog's window group, by default all of the panel's: a

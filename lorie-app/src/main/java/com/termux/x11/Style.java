@@ -18,7 +18,7 @@ import android.widget.TextView;
 import com.termux.x11.ClassicTheme.Role;
 
 /**
- * 外观集中在这里：近黑的底，稍亮的面，一个蓝色强调色，状态色只用在小圆点上。边框和文字按钮尽量少，常用操作用图标。
+ * 手机和桌面共用语义色。系统提供动态颜色时按角色覆盖，未提供的角色沿用内置值。
  * 手指点的东西至少 TARGET 高，不看也能点到。界面全部用代码构建。
  */
 final class Style {

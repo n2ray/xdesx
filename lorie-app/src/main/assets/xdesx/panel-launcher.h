@@ -356,7 +356,9 @@ static void app_tile(Launcher *l,const char *name,const char *id,const char *ico
         g_object_set_data_full(G_OBJECT(tile),"icon-path",g_strdup(icon),g_free);
         g_object_set_data(G_OBJECT(tile),"picture",picture);
     }else gtk_image_set_from_icon_name(GTK_IMAGE(picture),category==2?"utilities-terminal":"computer",GTK_ICON_SIZE_DIALOG);
-    gtk_widget_set_size_request(picture,side,side);
+    // Keep the 1.1.2 raster/cache budget; only the layout slot grows.
+    int slot=PANEL_LAUNCHER_ICON*l->panel->scale/100;
+    gtk_widget_set_size_request(picture,slot,slot);
     gtk_image_set_pixel_size(GTK_IMAGE(picture),side);
     GtkWidget *label=gtk_label_new(name);
     gtk_label_set_max_width_chars(GTK_LABEL(label),10);
@@ -423,7 +425,7 @@ static gboolean load_apps(Launcher *l) {
         g_auto(GStrv) f=g_strsplit(lines[i],"\t",5);
         if(g_strv_length(f)<4) continue;
         gboolean mac=!strcmp(f[3],"mac");
-        app_tile(l,mac?T("共享桌面"):f[1],mac?"mac-manager":f[0],f[2],mac?3:1,
+        app_tile(l,mac?T("Mac 屏幕共享"):f[1],mac?"mac-manager":f[0],f[2],mac?3:1,
                  mac?"xdesx.mac":f[4]?f[4]:f[1],position++);
     }
     return TRUE;
@@ -469,7 +471,7 @@ static void main_menu(GtkWidget *button,Panel *p) {
     l->search=gtk_search_entry_new();
     gtk_entry_set_placeholder_text(GTK_ENTRY(l->search),T("搜索应用"));
     gtk_box_pack_start(GTK_BOX(box),l->search,FALSE,FALSE,0);
-    const char *categories[]={T("全部"),T("收藏"),T("安卓"),"Linux","Mac"};
+    const char *categories[]={T("全部"),T("收藏"),"Android","Linux",T("其它设备")};
     const int filters[]={0,4,1,2,3};
     GtkRadioButton *group=NULL;
     for(int i=0;i<5;i++){
@@ -506,21 +508,27 @@ static void main_menu(GtkWidget *button,Panel *p) {
     load_apps(l);
     add_linux_tiles(l);
     row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);
-    GtkWidget *settings=gtk_button_new_with_label(T("全局设置"));
+    GtkWidget *settings=gtk_button_new();
+    gtk_widget_set_tooltip_text(settings,T("全局设置"));
+    atk_object_set_name(gtk_widget_get_accessible(settings),T("全局设置"));
     int gear_size=(16*p->scale+50)/100;
     l->gear=gtk_image_new();
     update_launcher_gear(l);
     gtk_button_set_image(GTK_BUTTON(settings),l->gear);
     gtk_button_set_always_show_image(GTK_BUTTON(settings),TRUE);
-    GtkWidget *exit=gtk_button_new_with_label(T("退出 xdesx"));
+    GtkWidget *exit=gtk_button_new();
+    gtk_widget_set_tooltip_text(exit,T("结束桌面"));
+    atk_object_set_name(gtk_widget_get_accessible(exit),T("结束桌面"));
     GdkPixbuf *power=gdk_pixbuf_new_from_file_at_scale("share/xdesx/power.png",gear_size,gear_size,TRUE,NULL);
     if(power){
         gtk_button_set_image(GTK_BUTTON(exit),gtk_image_new_from_pixbuf(power));
         gtk_button_set_always_show_image(GTK_BUTTON(exit),TRUE);
         g_object_unref(power);
-    }
-    gtk_box_pack_start(GTK_BOX(row),settings,FALSE,FALSE,0);
+    } else gtk_button_set_label(GTK_BUTTON(exit),T("结束桌面"));
+    if(gtk_image_get_storage_type(GTK_IMAGE(l->gear))==GTK_IMAGE_EMPTY)
+        gtk_button_set_label(GTK_BUTTON(settings),T("全局设置"));
     gtk_box_pack_end(GTK_BOX(row),exit,FALSE,FALSE,0);
+    gtk_box_pack_end(GTK_BOX(row),settings,FALSE,FALSE,0);
     gtk_box_pack_end(GTK_BOX(box),row,FALSE,FALSE,0);
     // On small outputs the tabs and action row can themselves exceed the work area.
     GtkWidget *bounds=gtk_scrolled_window_new(NULL,NULL);

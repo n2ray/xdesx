@@ -209,7 +209,7 @@ final class XdesxPhoneControls {
 
     private void renderBar() {
         bar.removeAllViews();
-        bar.setBackgroundColor(surface());
+        bar.setBackgroundColor(Style.SURFACE_RAISED);
         if (rail) bar.setPadding(0,0,0,0);
         else bar.setPadding(dp(8), dp(4), dp(8), dp(4));
         barAction(R.string.xu_pad_keyboard, R.drawable.xd_ic_keyboard, keyboardVisible, actions::keyboard);
@@ -295,13 +295,13 @@ final class XdesxPhoneControls {
 
     private void barAction(int title, int image, boolean active, Runnable click) {
         int color = title == R.string.xu_quit_app ? ClassicTheme.quit(dark) : ink();
-        if (active) color = ClassicTheme.active(dark);
+        if (active) color = Style.ACCENT;
         ImageButton button = new ImageButton(host);
         button.setImageDrawable(icon(image, color, 22));
         button.setSelected(active);
         button.setContentDescription(text(title));
         button.setTooltipText(text(title));
-        button.setBackground(ripple(surface(), 10));
+        button.setBackground(ripple(Color.TRANSPARENT, ClassicTheme.BUTTON_RADIUS_DP));
         button.setOnClickListener(v -> click.run());
         bar.addView(button, rail ? new LinearLayout.LayoutParams(MATCH, dp(ClassicTheme.RAIL_BUTTON_DP)) :
                 new LinearLayout.LayoutParams(0, dp(48), 1));
@@ -359,31 +359,39 @@ final class XdesxPhoneControls {
         ScrollView scroller = new ScrollView(host);
         scroller.setFillViewport(false);
         scroller.setVerticalScrollBarEnabled(false);
-        scroller.setBackground(shape(surface(), 28));
+        scroller.setBackground(shape(surface(), ClassicTheme.SHEET_RADIUS_DP));
         scroller.setClipToOutline(true);
         LinearLayout body = new LinearLayout(host);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(20),dp(16),dp(20),dp(20));
+        body.setPadding(dp(16),dp(6),dp(16),dp(14));
         scroller.addView(body);
         LinearLayout header = new LinearLayout(host);
         header.setGravity(Gravity.CENTER_VERTICAL);
         body.addView(header, MATCH, WRAP);
         int title = page == Page.RECOVERY ? R.string.xu_desktop_recovery : page == Page.UPDATE ? R.string.xu_update : page == Page.END ? R.string.xu_end_the_desktop_session :
-                page == Page.HELP ? R.string.xu_toolbar_help : page == Page.AUDIO ? R.string.xu_audio_output : page == Page.WIRELESS ? R.string.xu_wireless_display : page == Page.SCREEN ? R.string.xu_screen : page == Page.KEYS ? R.string.xu_customize_keys : page == Page.TIMEOUT ? R.string.xu_pad_dim : R.string.xu_desktop_controls;
-        TextView heading = label(text(title), 24, ink(), false);
+                page == Page.HELP ? R.string.xu_toolbar_help : page == Page.AUDIO ? R.string.xu_audio_output : page == Page.WIRELESS ? R.string.xu_wireless_display : page == Page.SCREEN ? R.string.xu_screen : page == Page.KEYS ? R.string.xu_customize_keys : page == Page.TIMEOUT ? R.string.xu_pad_dim : R.string.xu_pad_more;
+        TextView heading = label(text(title), ClassicTheme.TITLE_SP, ink(), true);
         heading.setAccessibilityHeading(true);
         header.addView(heading, new LinearLayout.LayoutParams(0, WRAP, 1));
         boolean back = parentPage() != null;
         ImageButton close = new ImageButton(host);
         close.setPadding(dp(12),dp(12),dp(12),dp(12));
-        close.setImageDrawable(icon(back ? R.drawable.xd_ic_back : R.drawable.xd_ic_close, muted(), 22));
-        close.setContentDescription(text(back ? R.string.xd_back : R.string.xd_close));
-        close.setBackground(ripple(surface(),24));
-        close.setOnClickListener(v -> { if (back) show(parentPage()); else sheet.dismiss(); });
+        close.setImageDrawable(icon(R.drawable.xd_ic_close, ink(), 20));
+        close.setContentDescription(text(R.string.xd_close));
+        close.setBackground(ripple(surface(),ClassicTheme.BUTTON_RADIUS_DP));
+        close.setOnClickListener(v -> sheet.dismiss());
+        if (back) {
+            ImageButton previous = new ImageButton(host);
+            previous.setImageDrawable(icon(R.drawable.xd_ic_back, ink(), 20));
+            previous.setContentDescription(text(R.string.xd_back));
+            previous.setBackground(ripple(surface(), ClassicTheme.BUTTON_RADIUS_DP));
+            previous.setOnClickListener(v -> show(parentPage()));
+            header.addView(previous, 0, new LinearLayout.LayoutParams(dp(48),dp(48)));
+        }
         header.addView(close, dp(48), dp(48));
         if (page == Page.KEYS) {
             scroller.removeView(body);
-            body.setBackground(shape(surface(),28));
+            body.setBackground(shape(surface(),ClassicTheme.SHEET_RADIUS_DP));
             body.addView(label(text(R.string.xu_key_gesture),14,muted(),false));
             addProfileTabs(body);
             keyEditor=new PhoneKeyEditor(host,functionKeys,body,text(R.string.xu_visible_keys),text(R.string.xu_candidate_keys),ink(),card());
@@ -469,29 +477,46 @@ final class XdesxPhoneControls {
             });
             row(body,text(R.string.xu_cancel),0,null,false,() -> sheet.dismiss());
         } else {
-            if (actions.usingPhoneDesktop() || actions.canStartPhoneDesktop()) row(body,text(actions.usingPhoneDesktop() ? R.string.xu_leave_phone_desktop : R.string.xu_phone_desktop),R.drawable.xd_ic_display,null,false,() -> run(actions::startPhoneDesktop));
-            row(body,text(R.string.xu_customize_keys),R.drawable.xu_fn_keys,null,false,() -> show(Page.KEYS));
+            LinearLayout devices = moreGroup(body, R.string.xu_devices_input);
+            if (actions.usingPhoneDesktop() || actions.canStartPhoneDesktop()) row(devices,text(actions.usingPhoneDesktop() ? R.string.xu_leave_phone_desktop : R.string.xu_phone_desktop),R.drawable.xd_ic_display,null,false,() -> run(actions::startPhoneDesktop));
             boolean cable = actions.onCable();
-            View wireless = row(body,text(R.string.xu_wireless_display),R.drawable.xd_ic_display,
+            View wireless = row(devices,text(R.string.xu_wireless_display),R.drawable.xd_ic_display,
                     cable ? text(R.string.xu_wireless_cable) : wirelessStatus(),false,() -> {
                 if (actions.wirelessReady()) show(Page.WIRELESS);
                 else sheet.dismiss();
             });
             wireless.setEnabled(!cable);
             if (cable) wireless.setAlpha(.5f);
-            row(body,text(R.string.xu_audio_output),R.drawable.xd_ic_sound,AudioRoute.get(host).shortLabel(),false,() -> {
+            row(devices,text(R.string.xu_screen),R.drawable.xd_ic_display,null,false,() -> show(Page.SCREEN));
+            row(devices,text(R.string.xu_customize_keys),R.drawable.xu_fn_keys,null,false,() -> show(Page.KEYS));
+            row(devices,text(R.string.xu_audio_output),R.drawable.xd_ic_sound,AudioRoute.get(host).shortLabel(),false,() -> {
                 if (AudioRoute.get(host).isCar()) android.widget.Toast.makeText(host,text(R.string.xd_output_car),
                         android.widget.Toast.LENGTH_LONG).show();
                 else show(Page.AUDIO);
             });
-            row(body,text(R.string.xu_screen),R.drawable.xd_ic_moon,null,false,() -> show(Page.SCREEN));
-            row(body,text(R.string.xu_connection_permissions),R.drawable.xd_ic_shield,null,false,() -> run(actions::permissions));
-            row(body,text(R.string.xu_update_check),R.drawable.xu_update,updateStatus(),false,() -> show(Page.UPDATE));
-            row(body,text(R.string.xu_toolbar_help),R.drawable.xu_toolbar_help,null,false,() -> show(Page.HELP));
-            row(body,text(R.string.xu_end_session),R.drawable.xu_pad_power,null,true,() -> run(actions::endSession));
+            LinearLayout system = moreGroup(body, R.string.xu_system_help);
+            row(system,text(R.string.xu_connection_permissions),R.drawable.xd_ic_shield,null,false,() -> run(actions::permissions));
+            row(system,text(R.string.xu_update_check),R.drawable.xu_update,updateStatus(),false,() -> show(Page.UPDATE));
+            row(system,text(R.string.xu_toolbar_help),R.drawable.xu_toolbar_help,null,false,() -> show(Page.HELP));
+            row(system,text(R.string.xu_end_session),R.drawable.xu_pad_power,null,true,() -> run(actions::endSession));
         }
         sheet.setContentView(scroller);
         if (sheet.isShowing()) sizeWindow();
+    }
+
+    private LinearLayout moreGroup(LinearLayout body, int title) {
+        section(body, title);
+        LinearLayout group = new LinearLayout(host);
+        group.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = shape(card(), ClassicTheme.RADIUS_DP);
+        bg.setStroke(1, Style.LINE);
+        group.setBackground(bg);
+        GradientDrawable divider = shape(Style.LINE, 0);
+        divider.setSize(1, 1);
+        group.setDividerDrawable(divider);
+        group.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);
+        body.addView(group, MATCH, WRAP);
+        return group;
     }
 
     private String wirelessStatus() {
@@ -502,9 +527,9 @@ final class XdesxPhoneControls {
     }
 
     private void section(LinearLayout body, int title) {
-        TextView heading = label(text(title),14,Style.ACCENT,true);
+        TextView heading = label(text(title),13,muted(),true);
         heading.setAccessibilityHeading(true);
-        heading.setPaddingRelative(dp(14),dp(16),dp(14),dp(4));
+        heading.setPaddingRelative(dp(4),dp(10),dp(4),dp(5));
         body.addView(heading);
     }
 
@@ -526,7 +551,7 @@ final class XdesxPhoneControls {
         LinearLayout item=new LinearLayout(host);
         item.setOrientation(LinearLayout.VERTICAL);
         item.setPadding(dp(14),dp(8),dp(14),dp(8));
-        item.setBackground(shape(card(),16));
+        item.setBackground(shape(card(),ClassicTheme.RADIUS_DP));
         if (kind!=null) item.addView(label(kind,13,muted(),false));
         TextView address=label(url,17,ink(),false);
         address.setTextIsSelectable(true);
@@ -549,13 +574,13 @@ final class XdesxPhoneControls {
         add.setGravity(Gravity.CENTER);
         add.setContentDescription(text(R.string.xu_profile_new));
         add.setFocusable(true);
-        add.setBackground(ripple(surface(),24));
+        add.setBackground(ripple(surface(),ClassicTheme.BUTTON_RADIUS_DP));
         add.setOnClickListener(this::newProfile);
         line.addView(add,dp(48),dp(48));
         ImageButton more=new ImageButton(host);
         more.setImageDrawable(icon(R.drawable.xu_pad_more,ink(),22));
         more.setContentDescription(text(R.string.xu_profile_edit));
-        more.setBackground(ripple(surface(),24));
+        more.setBackground(ripple(surface(),ClassicTheme.BUTTON_RADIUS_DP));
         more.setOnClickListener(this::editProfile);
         line.addView(more,dp(48),dp(48));
         body.addView(line,MATCH,dp(48));
@@ -578,7 +603,7 @@ final class XdesxPhoneControls {
             tab.setGravity(Gravity.CENTER);
             tab.setMinWidth(dp(56));
             tab.setPadding(dp(14),0,dp(14),0);
-            tab.setBackground(ripple(chosen ? Style.ACCENT_SOFT : card(),12));
+            tab.setBackground(ripple(chosen ? Style.ACCENT_SOFT : card(),ClassicTheme.BUTTON_RADIUS_DP));
             tab.setSelected(chosen);
             tab.setFocusable(true);
             tab.setOnClickListener(v -> { if (index!=profiles.current()) changeProfiles(() -> profiles.select(index)); });
@@ -669,7 +694,7 @@ final class XdesxPhoneControls {
         toggle.setSwitchPadding(dp(12));
         toggle.setPadding(dp(14),dp(8),dp(14),dp(8));
         toggle.setMinHeight(dp(56));
-        toggle.setBackground(ripple(card(),16));
+        toggle.setBackground(ripple(card(),ClassicTheme.RADIUS_DP));
         toggle.setChecked(checked);
         toggle.setOnCheckedChangeListener((button,on) -> changed.accept(on));
         LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(MATCH,WRAP);
@@ -704,22 +729,29 @@ final class XdesxPhoneControls {
         LinearLayout row = new LinearLayout(host);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(14),dp(8),dp(14),dp(8));
-        row.setMinimumHeight(dp(56));
+        row.setMinimumHeight(dp(ClassicTheme.TARGET_DP));
         boolean selected = page == Page.TIMEOUT && image == R.drawable.xu_pad_check;
-        row.setBackground(ripple(selected ? Style.ACCENT_SOFT : card(),16));
-        TextView name = label(title,16,selected ? Style.onSelected : color,selected);
+        row.setBackground(ripple(page == Page.MORE ? Color.TRANSPARENT : selected ? Style.ACCENT_SOFT : card(), ClassicTheme.RADIUS_DP));
+        TextView name = label(title,ClassicTheme.BODY_SP,selected ? Style.onSelected : color,selected || page == Page.MORE);
         name.setGravity(Gravity.CENTER_VERTICAL);
         if (image != 0) {
-            name.setCompoundDrawablesRelative(icon(image,destructive ? danger() : Style.ACCENT,24),null,null,null);
+            name.setCompoundDrawablesRelative(icon(image,destructive ? danger() : Style.ACCENT,20),null,null,null);
             name.setCompoundDrawablePadding(dp(12));
         } else if (page == Page.TIMEOUT) name.setPaddingRelative(dp(32),0,0,0);
         row.addView(name,new LinearLayout.LayoutParams(0,WRAP,1));
-        if (value != null) row.addView(label(value,14,muted(),false));
+        if (value != null) {
+            TextView detail = label(value,13,muted(),false);
+            detail.setPaddingRelative(dp(8),0,0,0);
+            detail.setMaxWidth(Math.min(dp(180), host.getResources().getDisplayMetrics().widthPixels / 2));
+            detail.setMaxLines(2);
+            detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            row.addView(detail);
+        }
         row.setContentDescription(value == null ? title : title+", "+value);
         row.setFocusable(true);
         row.setOnClickListener(v -> click.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH,WRAP);
-        lp.topMargin = dp(4);
+        lp.topMargin = page == Page.MORE ? 0 : dp(4);
         parent.addView(row,lp);
         return row;
     }

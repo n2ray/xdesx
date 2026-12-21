@@ -5,7 +5,11 @@ static gboolean draw_logo(GtkWidget *w,cairo_t *cr,Panel *p) {
     double width=gtk_widget_get_allocated_width(w), size=.85*width, ink=.2*size, edge=ink/2, mid=size/2;
     double gap=(ink+1)/sqrt(2.);
     cairo_translate(cr,(width-size)/2.,(gtk_widget_get_allocated_height(w)-size)/2.);
-    if(p->dark)cairo_set_source_rgb(cr,.93,.94,.96);else cairo_set_source_rgb(cr,.02,.02,.025); cairo_set_line_width(cr,ink);
+    GdkRGBA color;
+    GtkStyleContext *style=gtk_widget_get_style_context(w);
+    gtk_style_context_get_color(style,gtk_style_context_get_state(style),&color);
+    gdk_cairo_set_source_rgba(cr,&color);
+    cairo_set_line_width(cr,ink);
     cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);
     cairo_move_to(cr,edge,edge); cairo_line_to(cr,size-edge,size-edge);
     cairo_move_to(cr,edge,size-edge); cairo_line_to(cr,mid-gap,mid+gap);

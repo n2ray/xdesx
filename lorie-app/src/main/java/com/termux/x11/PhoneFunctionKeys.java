@@ -43,7 +43,7 @@ final class PhoneFunctionKeys extends LinearLayout {
         slop=ViewConfiguration.get(getContext()).getScaledTouchSlop();
         setGravity(Gravity.CENTER_VERTICAL);
         setPadding(dp(3),dp(2),dp(3),dp(2));
-        setElevation(dp(4));setClickable(true);
+        setClickable(true);
         TextView grip=new TextView(getContext());
         grip.setText("⠿");grip.setGravity(Gravity.CENTER);grip.setContentDescription(moveLabel);
         handle=grip;

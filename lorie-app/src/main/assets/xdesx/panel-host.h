@@ -12,7 +12,7 @@ static void dock_layout(Panel *p) {
     GtkWidget *dock=gtk_widget_get_toplevel(p->bar);
     if(!GTK_IS_WINDOW(dock)) return;
     GdkRectangle area=dock_geometry();
-    int height=MAX(1,(36*MAX(100,p->scale)+50)/100);
+    int height=MAX(1,(PANEL_TOP*MAX(100,p->scale)+50)/100);
     gtk_widget_set_size_request(dock,area.width,height);
     gtk_window_move(GTK_WINDOW(dock),area.x,area.y);
     gtk_window_resize(GTK_WINDOW(dock),area.width,height);

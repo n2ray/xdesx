@@ -28,10 +28,10 @@ int main(void) {
         g_assert_false(read_system_palette(&p,custom));
         char *css=desktop_css(&p);
         g_assert_nonnull(strstr(css,"@define-color focus_ring #012345;"));
-        g_assert_nonnull(strstr(css,night?"#ff827b":"#ba322e"));
+        g_assert_nonnull(strstr(css,night?"#ff9c96":"#b22a34"));
         g_free(css);
-        g_assert_cmphex(window_themes[night].active,==,night?0x303238:0xf8f8fa);
-        g_assert_cmphex(window_themes[night].edge,==,night?0x505359:0xc6c8ce);
+        g_assert_cmphex(window_themes[night].active,==,night?0x191e28:0xfafbfd);
+        g_assert_cmphex(window_themes[night].edge,==,night?0x859fc6:0x567099);
     }
     puts("PASS GTK palette validation, CSS fallback, same-mode recolor and WM colors");
 }

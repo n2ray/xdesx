@@ -147,30 +147,30 @@ static void resize_outline(void) {
     XMapWindow(d,w);
     AWAIT(focus()==w);
     expect(396,240,0x86bd54,0,"original frame");
-    expect(100,160,0xc6c8ce,0,"active left edge meets title");
-    expect(399,247,0xc6c8ce,0,"right outline");
-    expect(240,339,0xc6c8ce,0,"bottom outline");
+    expect(100,160,0x567099,0,"active left edge meets title");
+    expect(399,247,0x567099,0,"right outline");
+    expect(240,339,0x567099,0,"bottom outline");
     expect(100,339,0x9260bc,0,"bottom left cutout");
     expect(399,339,0x9260bc,0,"bottom right cutout");
     expect(100,128,0x9260bc,0,"top left cutout");
     expect(399,128,0x9260bc,0,"top right cutout");
-    expect(180,128,0xc6c8ce,0,"title outline");
-    /* Pixel eight is almost half stroke and half wallpaper at radius 12.
+    expect(180,128,0x567099,0,"title outline");
+    /* Pixel six covers 41/64 of the stroke at radius 9.
      * Both fully opaque and fully transparent binary cuts must fail here. */
     for (int i=0;i<2;++i) {
-        int x=i ? 391 : 108;
-        expect(x,128,0xab92c5,2,"smooth title edge");
-        expect(x,339,0xab92c5,2,"smooth content edge");
+        int x=i ? 393 : 106;
+        expect(x,128,0x6c6aa6,2,"smooth title edge");
+        expect(x,339,0x6c6aa6,2,"smooth content edge");
     }
     Atom dark=XInternAtom(d,"_XDESX_PREFER_DARK",False);
     unsigned long on=1;
     XChangeProperty(d,root,dark,XA_CARDINAL,32,PropModeReplace,(unsigned char *)&on,1);
-    expect(180,128,0x505359,0,"dark title outline");
-    expect(240,339,0x505359,0,"dark content outline");
-    expect(108,128,0x725a8c,2,"smooth dark title edge");
-    expect(391,339,0x725a8c,2,"smooth dark content edge");
+    expect(180,128,0x859fc6,0,"dark title outline");
+    expect(240,339,0x859fc6,0,"dark content outline");
+    expect(106,128,0x8a88c2,2,"smooth dark title edge");
+    expect(393,339,0x8a88c2,2,"smooth dark content edge");
     XDeleteProperty(d,root,dark);
-    expect(180,128,0xc6c8ce,0,"light outline restored");
+    expect(180,128,0x567099,0,"light outline restored");
     puts("PASS light/dark title and client outlines, four antialiased corners");
     CHECK(XTestFakeMotionEvent(d,DefaultScreen(d),402,240,0));
     CHECK(XTestFakeButtonEvent(d,Button1,True,0));
@@ -311,7 +311,7 @@ static void tap(KeySym sym, Bool down) {
 
 /* Windows are 400x250, so they fill a 208x130 preview on a 232x176 card. */
 static void previews(void) {
-    const unsigned long red=0xd02030, blue=0x2040d0, back=0xf8f8fa, mark=0x2f6bc4;
+    const unsigned long red=0xd02030, blue=0x2040d0, back=0xfafbfd, mark=0x175ed2;
     Window w[2];
     for (int i=0;i<2;i++) {
         w[i]=XCreateSimpleWindow(d,root,100,100,400,250,0,0,i ? blue : red);

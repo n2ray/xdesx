@@ -434,6 +434,20 @@ static void check_anchor(Panel *p,Display *d) {
     puts("PASS positive and negative caret cache, move, invalidation and click fallback");
 }
 
+static gboolean respond_to_color(gpointer response) {
+    g_autoptr(GList) all=gtk_window_list_toplevels();
+    for (GList *l=all;l;l=l->next) {
+        if (!GTK_IS_COLOR_CHOOSER_DIALOG(l->data)) continue;
+        GtkColorChooser *picker=GTK_COLOR_CHOOSER(l->data);
+        g_assert_false(gtk_color_chooser_get_use_alpha(picker));
+        GdkRGBA color=wallpaper_color("#2167b9");
+        gtk_color_chooser_set_rgba(picker,&color);
+        gtk_dialog_response(GTK_DIALOG(l->data),GPOINTER_TO_INT(response));
+        return G_SOURCE_REMOVE;
+    }
+    g_error("Color chooser missing");
+}
+
 static void check_layout(Panel *p,Display *d) {
     Placement t={.x=3,.y=4,.w=500,.h=300,.hash="app"};
     t.screens=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,g_free);
@@ -451,6 +465,34 @@ static void check_layout(Panel *p,Display *d) {
     g_assert_cmpstr(line,==,"3 4 500 300 1");
     g_hash_table_unref(t.screens);
 
+    GdkRGBA fallback=wallpaper_color("#zzzzzz");
+    g_assert_cmpfloat(fallback.red,==,wallpaper_color(NULL).red);
+    g_autoptr(GtkWidget) choose=g_object_ref_sink(gtk_button_new());
+    g_object_set_data(G_OBJECT(choose),"mode","color");
+    g_assert_true(g_file_set_contents("wallpaper-mode","blue",-1,NULL));
+    g_idle_add(respond_to_color,GINT_TO_POINTER(GTK_RESPONSE_CANCEL));
+    wallpaper_choice(GTK_BUTTON(choose),p);
+    g_autofree char *mode=NULL;
+    g_assert_true(g_file_get_contents("wallpaper-mode",&mode,NULL,NULL));
+    g_assert_cmpstr(mode,==,"blue");
+    g_idle_add(respond_to_color,GINT_TO_POINTER(GTK_RESPONSE_OK));
+    wallpaper_choice(GTK_BUTTON(choose),p);
+    g_autofree char *saved=NULL;
+    g_assert_true(g_file_get_contents("wallpaper-mode",&saved,NULL,NULL));
+    g_assert_cmpstr(saved,==,"#2167b9");
+    paint_wallpaper(p);
+    Window root;
+    int x,y;
+    unsigned width,height,border,depth;
+    g_assert_true(XGetGeometry(d,p->wallpaper,&root,&x,&y,&width,&height,&border,&depth));
+    g_assert_cmpuint(width,==,1);
+    g_assert_cmpuint(height,==,1);
+    XImage *pixel=XGetImage(d,p->wallpaper,0,0,1,1,AllPlanes,ZPixmap);
+    g_assert_nonnull(pixel);
+    g_assert_cmphex(XGetPixel(pixel,0,0),==,0x2167b9);
+    XDestroyImage(pixel);
+    unlink("wallpaper-mode");
+    puts("PASS solid wallpaper uses one pixel and retains the selected RGB");
     paint_wallpaper(p);
     Pixmap initial=p->wallpaper;
     g_assert_cmpuint(initial,!=,0);

@@ -1,14 +1,14 @@
 <resources>
     <string name="xu_pad_keyboard">Keyboard</string>
     <string name="xu_pad_more">More</string>
-    <string name="xu_pad_dim">Dim phone screen</string>
+    <string name="xu_pad_dim">Dim idle touchpad</string>
     <string name="xu_pad_never">Never</string>
     <string name="xu_pad_minutes">%1$d min</string>
     <string name="xu_phone_desktop">Use desktop on phone</string>
     <string name="xu_leave_phone_desktop">Exit phone desktop</string>
     <string name="xu_fn_keys">Function keys</string>
     <string name="xu_move_keys">Move function keys</string>
-    <string name="xu_customize_keys">Customize function keys</string>
+    <string name="xu_customize_keys">Edit function keys</string>
     <string name="xu_visible_keys">On the key bar</string>
     <string name="xu_candidate_keys">Available keys</string>
     <string name="xu_key_undo">Undo</string>
@@ -31,8 +31,8 @@
     <string name="xu_wireless_cable">External display in use</string>
     <string name="xu_wireless_disconnect">Disconnect</string>
     <string name="xu_wireless_yielded">The desktop is on the external display. The wireless display is off.</string>
-    <string name="xu_screen">Screen</string>
-    <string name="xu_screen_trouble">If something looks wrong</string>
+    <string name="xu_screen">Display &amp; recovery</string>
+    <string name="xu_screen_trouble">Display recovery</string>
     <string name="xu_restore_native_value">Back to 100%</string>
     <string name="xu_help_trackpad">In landscape, use the whole screen as a trackpad or touch the desktop directly.</string>
     <string name="xu_web_display">Show in a browser</string>
@@ -45,7 +45,7 @@
     <string name="xu_invalid_receiver">Enter a host name or IP address, optionally followed by a port.</string>
     <string name="xu_switch_landscape">Landscape</string>
     <string name="xu_switch_portrait">Portrait</string>
-    <string name="xu_toolbar_help">Toolbar help</string>
+    <string name="xu_toolbar_help">Controls guide</string>
     <string name="xu_help_keyboard">Show or hide the phone keyboard.</string>
     <string name="xu_help_keys">Show or hide the function key strip.</string>
     <string name="xu_help_fullscreen">Return to the desktop window and keep the app open.</string>
@@ -69,4 +69,6 @@
     <string name="xu_update_check_failed">Could not check for updates. Check the network connection.</string>
     <string name="xu_update_download_failed">The download did not finish. Check the network connection and try again.</string>
     <string name="xu_update_install_failed">Android did not install the update. Try again, or install xdesx.apk from the release page.</string>
+    <string name="xu_devices_input">Devices &amp; input</string>
+    <string name="xu_system_help">System &amp; help</string>
 </resources>

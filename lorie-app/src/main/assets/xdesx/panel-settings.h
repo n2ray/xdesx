@@ -241,7 +241,7 @@ static GtkWidget *page(Panel *p,const char *id,const char *title) {
     return box;
 }
 static void bring_back(GtkButton *b,Panel *p) {
-    int y=p->scale*36/100+12;
+    int y=p->scale*PANEL_TOP/100+12;
     for(GList *l=wnck_screen_get_windows(p->screen);l;l=l->next) {
         WnckWindow *w=l->data;
         if(wnck_window_is_skip_tasklist(w)||wnck_window_is_maximized(w)||wnck_window_is_fullscreen(w)) continue;

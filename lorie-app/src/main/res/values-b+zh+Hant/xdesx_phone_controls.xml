@@ -1,14 +1,14 @@
 <resources>
     <string name="xu_pad_keyboard">鍵盤</string>
     <string name="xu_pad_more">更多</string>
-    <string name="xu_pad_dim">手機螢幕變暗</string>
+    <string name="xu_pad_dim">觸控板閒置時調暗</string>
     <string name="xu_pad_never">永不</string>
     <string name="xu_pad_minutes">%1$d 分鐘</string>
     <string name="xu_phone_desktop">在手機上使用桌面</string>
     <string name="xu_leave_phone_desktop">退出手機桌面</string>
     <string name="xu_fn_keys">功能鍵</string>
     <string name="xu_move_keys">移動功能鍵列</string>
-    <string name="xu_customize_keys">自訂功能鍵列</string>
+    <string name="xu_customize_keys">編輯功能鍵</string>
     <string name="xu_visible_keys">已顯示的按鍵</string>
     <string name="xu_candidate_keys">候選按鍵</string>
     <string name="xu_key_undo">還原</string>
@@ -31,8 +31,8 @@
     <string name="xu_wireless_cable">正在使用外接螢幕</string>
     <string name="xu_wireless_disconnect">中斷連線</string>
     <string name="xu_wireless_yielded">桌面已切換到外接螢幕，無線顯示已關閉。</string>
-    <string name="xu_screen">螢幕</string>
-    <string name="xu_screen_trouble">顯示有問題時</string>
+    <string name="xu_screen">螢幕設定與復原</string>
+    <string name="xu_screen_trouble">顯示復原</string>
     <string name="xu_restore_native_value">恢復到 100%</string>
     <string name="xu_help_trackpad">橫向時，在整個螢幕當觸控板和直接觸控桌面之間切換。</string>
     <string name="xu_web_display">網頁顯示</string>
@@ -46,7 +46,7 @@
     <string name="xu_rotation_failed">無法旋轉此外接螢幕。</string>
     <string name="xu_switch_landscape">橫向</string>
     <string name="xu_switch_portrait">直向</string>
-    <string name="xu_toolbar_help">工具列說明</string>
+    <string name="xu_toolbar_help">操作說明</string>
     <string name="xu_help_keyboard">顯示或收起手機鍵盤。</string>
     <string name="xu_help_keys">顯示或收起浮動功能鍵列。</string>
     <string name="xu_help_fullscreen">返回桌面視窗，應用程式繼續執行。</string>
@@ -70,4 +70,6 @@
     <string name="xu_update_check_failed">檢查更新失敗，請檢查網路連線。</string>
     <string name="xu_update_download_failed">下載沒有完成，請檢查網路連線後重試。</string>
     <string name="xu_update_install_failed">Android 沒有安裝這次更新。請重試，或從發佈頁面下載 xdesx.apk 安裝。</string>
+    <string name="xu_devices_input">裝置與輸入</string>
+    <string name="xu_system_help">系統與說明</string>
 </resources>

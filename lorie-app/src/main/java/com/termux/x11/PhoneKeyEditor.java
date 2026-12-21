@@ -81,7 +81,7 @@ final class PhoneKeyEditor {
             grid.setVerticalSpacing(dp(4));
             GradientDrawable well=new GradientDrawable();
             well.setColor(0x106c8099);
-            well.setCornerRadius(dp(10));
+            well.setCornerRadius(dp(ClassicTheme.RADIUS_DP));
             grid.setBackground(well);
             grid.setPadding(dp(4),dp(4),dp(4),dp(4));
             grid.setContentDescription(title);
@@ -117,7 +117,7 @@ final class PhoneKeyEditor {
 
         private void paint(View tile,boolean marked){
             GradientDrawable bg=new GradientDrawable();
-            bg.setCornerRadius(dp(9));
+            bg.setCornerRadius(dp(ClassicTheme.BUTTON_RADIUS_DP));
             bg.setColor(card);
             tile.setBackground(bg);
             if(!marked){tile.setForeground(null);return;}

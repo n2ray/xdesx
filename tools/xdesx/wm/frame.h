@@ -147,7 +147,7 @@ static char *window_title(Window w) {
 }
 
 static int frame_radius(Client *c) {
-    int radius=c->layout ? 0 : c->title*3/8;
+    int radius=c->layout ? 0 : (WINDOW_RADIUS*panel_scale+50)/100;
     return radius<c->frame_width/2 ? radius : c->frame_width/2;
 }
 
