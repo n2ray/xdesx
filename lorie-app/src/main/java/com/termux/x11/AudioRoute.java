@@ -2,7 +2,11 @@ package com.termux.x11;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.media.AudioAttributes;
+import android.media.AudioTrack;
 import android.media.AudioDeviceCallback;
+import android.os.Build;
+import android.util.Log;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.os.Handler;
@@ -15,9 +19,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * 用户选的声音输出，进程单例。Shizuku 在运行时，所有声音（xdesx 自己的桌面声音也算）都靠注入服务设的系统路由
- * （AudioRouter），会话结束时清除。没有 Shizuku 时只有 AudioPlayer 的 setPreferredDevice，这只是尽力而为：
- * 实测它没法在接着 HDMI 时把声音拉回手机扬声器。
+ * Session-wide media routing, with bounded verification and per-track fallback.
+ * Service and UI transitions run on the main thread. Players read a published request.
  */
 public final class AudioRoute {
     /** Use the same system route and per-track fallback as the other desktop audio sources. */
@@ -27,20 +30,18 @@ public final class AudioRoute {
         return route;
     }
 
-    public AudioDeviceInfo screenSharingDevice() {
-        return coversSystem() ? null : playerDevice();
-    }
-
     interface Listener {
         void onOutputsChanged();
         void onAudioMessage(String message);
     }
 
     static final class Output {
+        final AudioDeviceInfo device;
         final int type;
         final String address, label, deviceName, shortLabel, key;
 
         Output(Context c, AudioDeviceInfo d) {
+            device = d;
             type = d.getType();
             address = d.getAddress();
             key = type + "|" + address;
@@ -72,16 +73,26 @@ public final class AudioRoute {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private Listener listener;
     private IInjector injector;
-    private String appliedKey;
+    // Publish the current device once rather than enumerating outputs from the audio thread.
+    // Identity also invalidates old binder replies, delayed policy probes and track reports.
+    private volatile Request request;
+    private static final class Request {
+        final AudioDeviceInfo target;
+        volatile boolean direct;
+        // Zero while the binder request is outstanding. A playback report and
+        // a delayed policy check must not both consume the same retry.
+        volatile int accepted;
+        boolean failed;
+        Request(AudioDeviceInfo target, boolean direct) { this.target = target; this.direct = direct; }
+    }
+    private final Runnable reconnect = this::devicesChanged;
     private boolean wasMissing;
     /** 注入服务正在启动。这期间不对音轨指定设备，否则会白试几次再报“系统不听”。 */
     private boolean pending;
-    private final Runnable pendingOver = () -> pending = false;
-    /** 注入服务设路由失败过：这个系统版本用不了，退回 setPreferredDevice。 */
-    private boolean systemFailed;
+    private final Runnable pendingOver = () -> setPending(false);
     /** 用的是车机：声音走系统默认的媒体输出，Android Auto 把它送到车里。存的选择不变，回到外接屏时再按它来。 */
     /** On the car or a wireless display: sound goes where that display is, the chosen output does not apply. */
-    private boolean car, wireless;
+    private volatile boolean car, wireless;
 
     private final Context context;
 
@@ -100,9 +111,18 @@ public final class AudioRoute {
         audio = c.getSystemService(AudioManager.class);
         prefs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         audio.registerAudioDeviceCallback(new AudioDeviceCallback() {
-            @Override public void onAudioDevicesAdded(AudioDeviceInfo[] added) { devicesChanged(); }
-            @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] removed) { devicesChanged(); }
+            @Override public void onAudioDevicesAdded(AudioDeviceInfo[] added) { changed(added); }
+            private void changed(AudioDeviceInfo[] devices) {
+                for (AudioDeviceInfo d : devices) if (d.isSink() && usable(d.getType())) {
+                    // HDMI and USB may report several ports before the platform finishes routing.
+                    ui.removeCallbacks(reconnect);
+                    ui.postDelayed(reconnect, 300);
+                    break;
+                }
+            }
+            @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] removed) { changed(removed); }
         }, ui);
+        syncSystem();
     }
 
     void setListener(Listener l) {
@@ -114,12 +134,14 @@ public final class AudioRoute {
         if (prefs.contains(PREF_KEY)) return;
         String key = old == OLD_PHONE ? AudioDeviceInfo.TYPE_BUILTIN_SPEAKER + "|" : old == OLD_EXTERNAL ? AudioDeviceInfo.TYPE_HDMI + "|" : KEY_SYSTEM;
         prefs.edit().putString(PREF_KEY, key).apply();
+        syncSystem();
     }
 
     void setPending(boolean p) {
         pending = p;
         ui.removeCallbacks(pendingOver);
         if (p) ui.postDelayed(pendingOver, PENDING_TIMEOUT_MS);
+        if (injector == null) syncSystem();
     }
 
     private void devicesChanged() {
@@ -127,7 +149,9 @@ public final class AudioRoute {
         boolean missing = isMissing();
         if (missing && !wasMissing && listener != null) listener.onAudioMessage(context.getString(R.string.xd_audio_missing));
         wasMissing = missing;
-        syncSystem();
+        // A speaker stays present across HDMI insertion. Reapply the explicit choice
+        // even if its key is unchanged, without forcing a default on every device event.
+        if (!isRemote() && !selectedKey().isEmpty()) syncSystem();
         if (listener != null) listener.onOutputsChanged();
     }
 
@@ -264,7 +288,6 @@ public final class AudioRoute {
         car = c;
         wireless = w;
         wasMissing = isMissing();
-        appliedKey = null;
         syncSystem();
         if (listener != null) listener.onOutputsChanged();
     }
@@ -293,18 +316,15 @@ public final class AudioRoute {
     String shortLabel(Output o) {
         if (wireless) return context.getString(R.string.xd_audio_short_wireless);
         if (car) return context.getString(R.string.xd_audio_short_car);
+        if (failed()) return context.getString(R.string.xd_audio_failed);
         return o != null ? o.shortLabel : context.getString(R.string.xd_audio_short_system);
     }
 
-    /** 给 AudioPlayer：null 表示走系统默认。 */
-    AudioDeviceInfo playerDevice() {
-        Output o = activeOutput();
-        if (o == null) return null;
-        for (AudioDeviceInfo d : audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
-            if (d.getType() == o.type && d.getAddress().equals(o.address)) return d;
-        }
-        return null;
+    String actualLabel(AudioDeviceInfo device) {
+        return isRemote() ? shortLabel() : context.getString(shortName(device.getType()));
     }
+
+    boolean failed() { return request != null && request.failed; }
 
     /** The device's own mixer buffer in frames (AudioManager's OUTPUT_FRAMES_PER_BUFFER), 0 when the system does not
      *  say: the audio track must hold one of those under the period in flight (AudioBuffer). */
@@ -319,7 +339,6 @@ public final class AudioRoute {
     void select(String key) {
         prefs.edit().putString(PREF_KEY, key).apply();
         wasMissing = isMissing();
-        appliedKey = null;  // 再选一次也要真的设一次，比如清掉别的进程留下的
         syncSystem();
         WirelessDisplay.get(context).updateSound();
         if (listener != null) listener.onOutputsChanged();
@@ -328,56 +347,132 @@ public final class AudioRoute {
     /** 注入服务可用了，能设系统路由。 */
     void attachInjector(IInjector i) {
         injector = i;
-        appliedKey = null;
-        systemFailed = false;
         setPending(false);
         syncSystem();
     }
 
-    /** 注入服务没了或要结束。清除由服务自己做，这样它崩溃或被杀时也有机会清。 */
     void detachInjector() {
         injector = null;
-        appliedKey = null;
         setPending(false);
     }
 
-    /** 系统路由在管声音，不用再对单个音轨指定设备。 */
-    boolean coversSystem() {
-        return (injector != null || pending) && !systemFailed;
-    }
-
-    /** AudioPlayer 试了几次系统都不理。从播放线程调用。 */
-    void reportNotHonoured() {
-        ui.post(() -> {
-            if (listener != null) listener.onAudioMessage(context.getString(R.string.xd_audio_not_honoured));
-        });
-    }
-
-    /**
-     * 不分模式：注入服务在就照设置来，切换桌面和应用时它一直在，设置也就一直有效。选了系统默认或选的设备不在了就清除，
-     * 这也能清掉以前的进程留下的。会话结束时注入服务退出前自己清（InjectorService.shutdown），下次会话再设。
-     */
     private void syncSystem() {
-        final IInjector i = injector;
-        if (i == null) return;
-        // 车机上清掉以前设的路由，媒体声音才会走 Android Auto
-        final Output o = activeOutput();
-        final String want = o != null ? o.key : KEY_SYSTEM;
-        if (want.equals(appliedKey)) return;
-        appliedKey = want;
+        Output choice = activeOutput();
+        Request previous = request;
+        Request next = new Request(choice == null ? null : choice.device, injector == null && !pending);
+        request = next;
+        if (previous != null && previous.failed && listener != null) listener.onOutputsChanged();
+        if (injector != null) apply(next, injector, 1);
+    }
+
+    private void apply(Request r, IInjector service, int attempt) {
+        r.accepted = 0;
         worker.execute(() -> {
+            if (request != r) return;
+            AudioDeviceInfo target = r.target;
             String error;
             try {
-                error = i.setAudioOutput(o != null ? o.type : -1, o != null ? o.address : "");
-            } catch (RemoteException e) {
+                error = service.setAudioOutput(target == null ? -1 : target.getType(),
+                        target == null ? "" : target.getAddress());
+            } catch (RemoteException | RuntimeException e) {
                 error = context.getString(R.string.xd_injector_gone);
             }
-            final boolean failed = error != null;
-            final String message = context.getString(R.string.xd_audio_cannot_switch, ShellText.localize(context, error));
+            final String result = error;
             ui.post(() -> {
-                systemFailed = failed;
-                if (failed && listener != null) listener.onAudioMessage(message);
+                if (request != r) return;
+                if (result != null) {
+                    fail(r, context.getString(R.string.xd_audio_cannot_switch, ShellText.localize(context, result)));
+                } else if (target != null) {
+                    r.accepted = attempt;
+                    // Android reports the default media path, not an individual third-party track.
+                    if (Build.VERSION.SDK_INT >= 33) ui.postDelayed(() -> verifyPolicy(r, attempt), 650);
+                }
             });
         });
+    }
+
+    @android.annotation.TargetApi(33)
+    private void verifyPolicy(Request r, int attempt) {
+        if (request != r || r.direct || r.accepted != attempt) return;
+        worker.execute(() -> {
+            if (request != r) return;
+            try {
+                AudioAttributes media = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build();
+                List<AudioDeviceInfo> devices = audio.getAudioDevicesForAttributes(media);
+                if (devices.isEmpty()) return;
+                for (AudioDeviceInfo d : devices) if (d.getId() == r.target.getId()) return;
+                Log.w("xdesx", "media policy output " + devices.get(0).getType() + ", wanted " + r.target.getType());
+                ui.post(() -> mismatch(r, attempt));
+            } catch (RuntimeException e) {
+                Log.w("xdesx", "media policy unavailable", e);
+            }
+        });
+    }
+
+    // Main thread. At most one extra system request per explicit choice or device change.
+    private void mismatch(Request r, int attempt) {
+        if (request != r || r.direct || injector == null || attempt != r.accepted) return;
+        if (attempt == 1) {
+            apply(r, injector, 2);
+        } else {
+            fail(r, context.getString(R.string.xd_audio_not_honoured));
+        }
+    }
+
+    private void fail(Request r, String message) {
+        if (request != r || r.failed) return;
+        r.failed = true;
+        r.direct = true;
+        if (listener != null) {
+            listener.onOutputsChanged();
+            listener.onAudioMessage(message);
+        }
+    }
+
+    /** One per playing track. Called only at the existing route checks, never per PCM buffer. */
+    public final class Playback {
+        private Request seen;
+        private boolean direct;
+        private int misses, observedAttempt;
+
+        public void check(AudioTrack track, AudioDeviceInfo actual) {
+            Request r = request;
+            boolean local = r.direct;
+            AudioDeviceInfo target = r.target;
+            int attempt = r.accepted;
+            if (r != seen || local != direct) {
+                observedAttempt = attempt;
+                seen = r;
+                direct = local;
+                misses = 0;
+                AudioDeviceInfo wanted = local ? target : null;
+                if (wanted != null || track.getPreferredDevice() != null) track.setPreferredDevice(wanted);
+                return;
+            }
+            if (attempt != observedAttempt) {
+                observedAttempt = attempt;
+                misses = 0;
+            }
+            if ((!local && attempt == 0) || target == null || actual == null || actual.getId() == target.getId()) {
+                misses = 0;
+                return;
+            }
+            if (misses >= (local ? 6 : 3) || ++misses % 3 != 0) return;
+            Log.w("xdesx", "track output " + actual.getType() + ", wanted " + target.getType());
+            if (!local) {
+                ui.post(() -> mismatch(r, attempt));
+            } else if (misses == 3) {
+                track.setPreferredDevice(null);
+                track.setPreferredDevice(target);
+            } else {
+                ui.post(() -> fail(r, context.getString(R.string.xd_audio_not_honoured)));
+            }
+        }
+    }
+
+    public Playback playback(AudioTrack track) {
+        Playback playback = new Playback();
+        playback.check(track, null);
+        return playback;
     }
 }

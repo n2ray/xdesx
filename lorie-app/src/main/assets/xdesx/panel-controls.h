@@ -154,10 +154,10 @@ static void update_outputs(Panel *p) {
     gtk_combo_box_text_remove_all(combo);
     gtk_combo_box_text_append_text(combo,T("系统默认"));
     if(known)for(int i=3;fields[i];i++)gtk_combo_box_text_append_text(combo,fields[i]);
-    gtk_combo_box_set_active(GTK_COMBO_BOX(combo),MAX(0,index));
+    gtk_combo_box_set_active(GTK_COMBO_BOX(combo),index==-2?-1:MAX(0,index));
     gtk_widget_set_sensitive(GTK_WIDGET(combo),known);
     GtkLabel *status=g_object_get_data(G_OBJECT(p->stack),"output-info");
-    gtk_label_set_text(status,!known?T("等待手机提供音频设备"):index<0?T("首选设备未连接，暂用系统默认输出"):T("实际输出由 Android 和应用决定"));
+    gtk_label_set_text(status,!known?T("等待手机提供音频设备"):index==-2?T("未能切换声音输出，请重新选择设备。"):index<0?T("首选设备未连接，暂用系统默认输出"):T("实际输出由 Android 和应用决定"));
     g_signal_handlers_unblock_by_func(combo,audio_select,p);
 }
 static void audio_page_selected(GtkStack *stack,GParamSpec *prop,Panel *p) {

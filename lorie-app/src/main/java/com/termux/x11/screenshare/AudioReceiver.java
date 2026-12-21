@@ -3,7 +3,6 @@ package com.termux.x11.screenshare;
 
 import android.content.Context;
 import android.media.AudioAttributes;
-import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
 import android.media.AudioTimestamp;
@@ -131,7 +130,7 @@ final class AudioReceiver {
                     .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
                     .setBufferSizeInBytes(Math.max(min, (PRIME_FRAMES + FRAME * 4) * CHANNELS * 2)).build();
             AudioRoute route = AudioRoute.forScreenSharing(context);
-            track.setPreferredDevice(route.screenSharingDevice());
+            AudioRoute.Playback playback = route.playback(track);
             boolean playing = false, forwarding = false;
             long relayed = 0;
             long quietSince = 0;
@@ -264,10 +263,7 @@ final class AudioReceiver {
                 }
                 long now = SystemClock.elapsedRealtime();
                 if (now >= nextRoute) {
-                    AudioDeviceInfo want = route.screenSharingDevice();
-                    AudioDeviceInfo pref = track.getPreferredDevice();
-                    if ((want == null ? -1 : want.getId()) != (pref == null ? -1 : pref.getId()))
-                        track.setPreferredDevice(want);
+                    playback.check(track, track.getRoutedDevice());
                     nextRoute = now + 500;
                 }
                 if (now >= nextReport) {

@@ -68,9 +68,8 @@ final class AudioPlayer {
     private volatile boolean running = true;
     private final AudioRoute route;
     private static final int NO_DEVICE = -1;
-    /** 没有 Shizuku 时系统可能一直不理（实测接着 HDMI 时指定手机扬声器就是这样），试这么多次就停。 */
-    private static final int MAX_REROUTES = 5;
-    private int preferredId = NO_DEVICE, reroutes, loggedRoute = NO_DEVICE;
+    private AudioRoute.Playback playback;
+    private int loggedRoute = NO_DEVICE;
     private long lastRouteCheck;
     private volatile AudioTrack track;
     private final Context context;
@@ -134,27 +133,7 @@ final class AudioPlayer {
                     + ", low latency=" + (t.getPerformanceMode() == AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
                     + ", buffer frames=" + t.getBufferSizeInFrames() + ", session=" + t.getAudioSessionId());
         }
-        AudioDeviceInfo want = route.coversSystem() ? null : route.playerDevice();
-        int wantId = want != null ? want.getId() : NO_DEVICE;
-        if (wantId != preferredId) {
-            preferredId = wantId;
-            reroutes = 0;
-            t.setPreferredDevice(want);
-            return;
-        }
-        if (want == null || actualId == wantId) {
-            reroutes = 0;
-            return;
-        }
-        if (reroutes > MAX_REROUTES) return;
-        if (++reroutes > MAX_REROUTES) {
-            Log.w(TAG, "audio stays on type " + (actual != null ? actual.getType() : NO_DEVICE) + ", wanted " + want.getType() + ", giving up");
-            route.reportNotHonoured();
-            return;
-        }
-        Log.i(TAG, "reroute audio to " + want.getType());
-        t.setPreferredDevice(null);
-        t.setPreferredDevice(want);
+        playback.check(t, actual);
     }
 
     /** The track's buffer size in frames, learned per output (AudioRoute keeps it for the next session). */
@@ -197,12 +176,9 @@ final class AudioPlayer {
         // play() comes after the prefill anyway; at the floor this never exceeds the buffer size, which would never start
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
             t.setStartThresholdInFrames(Math.min(MIN_MS * RATE / 1000, t.getBufferSizeInFrames()));
-        AudioDeviceInfo want = route.coversSystem() ? null : route.playerDevice();
-        reroutes = 0;
+        playback = route.playback(t);
         loggedRoute = NO_DEVICE;
         lastRouteCheck = 0;
-        preferredId = want != null ? want.getId() : NO_DEVICE;
-        t.setPreferredDevice(want);
         return t;
     }
 

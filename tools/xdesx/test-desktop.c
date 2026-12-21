@@ -392,6 +392,15 @@ int main(int argc,char **argv){
     GtkComboBox *outputs=g_object_get_data(G_OBJECT(p->stack),"outputs");
     g_assert_cmpint(gtk_combo_box_get_active(outputs),==,1);
     g_assert_cmpint(gtk_tree_model_iter_n_children(gtk_combo_box_get_model(outputs),NULL),==,3);
+    g_autofree char *saved_routes=p->routes;
+    p->routes=g_strdup("13\t-2\tFailed\tSpeaker\tHDMI");
+    update_outputs(p);
+    g_assert_cmpint(gtk_combo_box_get_active(outputs),==,-1);
+    GtkLabel *failure=g_object_get_data(G_OBJECT(p->stack),"output-info");
+    g_assert_cmpstr(gtk_label_get_text(failure),==,T("未能切换声音输出，请重新选择设备。"));
+    g_free(p->routes);
+    p->routes=g_steal_pointer(&saved_routes);
+    update_outputs(p);
     check_widgets(p);
     gtk_switch_set_active(flag_switch(p,DESK_NOTICES),FALSE);
     g_assert_false(p->flags&DESK_NOTICES);

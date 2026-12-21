@@ -187,6 +187,7 @@ static void route_rows(Panel *p,char **fields,int index) {
     GtkWidget *list=g_object_get_data(G_OBJECT(p->volume_popup),"routes");
     GList *rows=gtk_container_get_children(GTK_CONTAINER(list));
     g_list_free_full(rows,(GDestroyNotify)gtk_widget_destroy);
+    if(index==-2)gtk_box_pack_start(GTK_BOX(list),notification_label(T("未能切换声音输出，请重新选择设备。")),FALSE,FALSE,0);
     if(!fields)gtk_container_add(GTK_CONTAINER(list),gtk_label_new(T("等待手机提供音频设备")));
     // Generation, selected index, short label, then devices. Index zero is Android's default.
     else for(int i=0;!i || fields[i+2];i++) {

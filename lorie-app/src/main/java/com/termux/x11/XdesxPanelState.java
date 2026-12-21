@@ -295,6 +295,7 @@ final class XdesxPanelState {
             routeKeys.add(output.key);
             labels.append('\t').append(output.label.replaceAll("[\\r\\n\\t]", " "));
         }
+        if (route.failed()) active = -2; // No checked row, allow retrying the same device.
         String snapshot = active + "\t" + route.shortLabel(selected).replaceAll("[\\r\\n\\t]", " ") + labels;
         if (!previousKeys.equals(routeKeys) || !snapshot.equals(routeLabels) || !"audio-list".equals(action)) {
             routeLabels = snapshot;

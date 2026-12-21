@@ -105,6 +105,7 @@ static const char *T(const char *source) {
         {"触摸板设置", "Touchpad settings", "觸控板設定"},
         {"音量由输出设备控制", "Volume is controlled by the output device", "音量由輸出裝置控制"},
         {"等待手机提供音频设备", "Waiting for audio devices", "等待手機提供音訊裝置"},
+        {"未能切换声音输出，请重新选择设备。", "Audio output did not switch. Select a device to retry.", "未能切換聲音輸出，請重新選擇裝置。"},
         {"首选设备未连接，暂用系统默认输出", "Preferred device unavailable. Using the system default.", "偏好裝置未連接，暫用系統預設輸出"},
         {"实际输出由 Android 和应用决定", "Android and the app determine the actual output.", "實際輸出由 Android 和應用程式決定"},
         {"隐藏桌面未读提示，手机不受影响", "Hide the desktop unread indicator. Phone alerts are unchanged.", "隱藏桌面未讀提示，手機不受影響"},

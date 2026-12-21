@@ -18,27 +18,30 @@ import java.util.List;
  */
 final class AudioRouter {
     private static final String TAG = "XdesxInjector";
-    /** The id of the media strategy on the phone this was first tested on, if the system does not say. */
-    private static final int STRATEGY_MEDIA_FALLBACK = 5;
     private static final int DEVICE_ROLE_PREFERRED_FALLBACK = 1;
     private static final int ROLE_OUTPUT = 2;
     private static final int RESULT_OK = 0;
 
-    private boolean applied;
     private List<Object> lastDevices;
 
-    private static int mediaStrategy() {
+    // Strategy numbers are vendor-specific. Never write another strategy just
+    // because this device does not expose the attributes lookup.
+    private int appliedStrategy = -1;
+    private static int mediaStrategy() throws ReflectiveOperationException {
+        Class<?> c = Class.forName("android.media.audiopolicy.AudioProductStrategy");
+        List<?> all = (List<?>) c.getMethod("getAudioProductStrategies").invoke(null);
+        Method id = c.getMethod("getId");
         try {
-            Class<?> c = Class.forName("android.media.audiopolicy.AudioProductStrategy");
             AudioAttributes media = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build();
-            List<?> all = (List<?>) c.getMethod("getAudioProductStrategies").invoke(null);
             Method supports = c.getMethod("supportsAudioAttributes", AudioAttributes.class);
-            Method id = c.getMethod("getId");
             for (Object s : all) if ((Boolean) supports.invoke(s, media)) return (Integer) id.invoke(s);
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            Log.i(TAG, "no strategy lookup: " + e);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            Log.i(TAG, "checking music stream strategy: " + e);
         }
-        return STRATEGY_MEDIA_FALLBACK;
+        Method music = c.getMethod("getAudioAttributesForLegacyStreamType", int.class);
+        for (Object s : all) if (music.invoke(s, android.media.AudioManager.STREAM_MUSIC) != null)
+            return (Integer) id.invoke(s);
+        throw new IllegalStateException("Media strategy unavailable");
     }
 
     private static int preferredRole(Class<?> audioSystem) {
@@ -82,7 +85,6 @@ final class AudioRouter {
                 return null;
             }
         }
-        lastDevices = null;
         try {
             return (Integer) system.getMethod("removeDevicesRoleForStrategy", int.class, int.class, List.class).invoke(null, strategy, role, devices);
         } catch (NoSuchMethodException e) {
@@ -91,7 +93,7 @@ final class AudioRouter {
     }
 
     /** Returns null, or what went wrong. */
-    String set(int type, String address) {
+    synchronized String set(int type, String address) {
         try {
             Class<?> system = Class.forName("android.media.AudioSystem");
             List<Object> devices = new ArrayList<>();
@@ -101,7 +103,7 @@ final class AudioRouter {
             Log.i(TAG, "media strategy " + strategy + ", output type " + type);
             int result = (Integer) m.invoke(null, strategy, preferredRole(system), devices);
             if (result != RESULT_OK) return ShellText.code(ShellText.AUDIO_RESULT, result);
-            applied = true;
+            appliedStrategy = strategy;
             lastDevices = devices;
             return null;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
@@ -116,13 +118,12 @@ final class AudioRouter {
      * @param force also when this process set nothing: the preference outlives a process, so an earlier one that was
      *              killed may have left it. Without force, only what this process set is cleared.
      */
-    String clear(boolean force) {
-        if (!applied && !force) return null;
-        boolean hadOurs = applied;
-        applied = false;
+    synchronized String clear(boolean force) {
+        boolean hadOurs = appliedStrategy >= 0;
+        if (!hadOurs && !force) return null;
         try {
             Class<?> system = Class.forName("android.media.AudioSystem");
-            int strategy = mediaStrategy(), role = preferredRole(system);
+            int strategy = hadOurs ? appliedStrategy : mediaStrategy(), role = preferredRole(system);
             Integer result = null;
             // The clearing call has had different names and arguments, take what this version has
             for (String name : new String[]{"clearDevicesRoleForStrategy", "removeDevicesRoleForStrategy"}) {
@@ -133,6 +134,10 @@ final class AudioRouter {
             }
             if (result == null) result = removeWithList(system, strategy, role);
             if (result == null) return ShellText.code(ShellText.AUDIO_NO_CLEAR);
+            if (result == RESULT_OK) {
+                appliedStrategy = -1;
+                lastDevices = null;
+            }
             // With nothing set, the system may answer with an error. That is what we wanted anyway.
             return result == RESULT_OK || !hadOurs ? null : ShellText.code(ShellText.AUDIO_CLEAR_RESULT, result);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {

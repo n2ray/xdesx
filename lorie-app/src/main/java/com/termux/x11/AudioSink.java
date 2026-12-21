@@ -58,6 +58,7 @@ final class AudioSink implements AutoCloseable {
     private long written;                               /* frames given to the track */
     private long sendLatency, lastRoute, lastLog;
     private int routedType = -1, reportedType = -1;
+    private AudioRoute.Playback playback;
     private boolean coverQuiet;
 
     AudioSink(File socket, AudioRoute route, Mic mic) {
@@ -144,8 +145,7 @@ final class AudioSink implements AutoCloseable {
         // device holds the delay
         Log.i(TAG, "audio track " + held(t) + " ms (" + buffer.periods() + " x " + period + " frames), native "
                 + route.nativeFrames() + " frames");
-        AudioDeviceInfo want = route.coversSystem() ? null : route.playerDevice();
-        t.setPreferredDevice(want);
+        playback = route.playback(t);
         routedType = -1;
         return t;
     }
@@ -189,20 +189,12 @@ final class AudioSink implements AutoCloseable {
                         + ", buffer frames=" + t.getBufferSizeInFrames());
             }
         }
-        if (type != reportedType) {
+        if (actual != null && type != reportedType) {
             reportedType = type;
-            byte[] name = route.shortLabel().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            byte[] name = route.actualLabel(actual).getBytes(java.nio.charset.StandardCharsets.UTF_8);
             send(out, MSG_ROUTE, name.length, name);
         }
-        AudioDeviceInfo want = route.coversSystem() ? null : route.playerDevice();
-        int wantId = want != null ? want.getId() : -1;
-        int actualId = actual != null ? actual.getId() : -1;
-        if (wantId >= 0 && actualId != wantId) {
-            /* 系统没把声音放到选的那个设备上：重建音轨，设备在什么时候换都要 1 秒内跟过去 */
-            Log.i(TAG, "reroute audio to " + want.getType() + " from " + type);
-            t.setPreferredDevice(null);
-            t.setPreferredDevice(want);
-        }
+        playback.check(t, actual);
     }
 
     // ---- the loop ------------------------------------------------------------------------------------

@@ -116,7 +116,8 @@
     <!-- An output and its product name -->
     <string name="xd_audio_named">%1$s: %2$s</string>
     <string name="xd_audio_missing">The chosen sound output is gone. Using the system default for now</string>
-    <string name="xd_audio_not_honoured">The system ignored xdesx\'s choice, so the output may not be settable while HDMI is connected. Try again once the input service runs</string>
+    <string name="xd_audio_failed">Switch failed</string>
+    <string name="xd_audio_not_honoured">Audio output did not switch. Select a device to retry.</string>
     <string name="xd_audio_cannot_switch">Can\'t switch the system sound: %1$s</string>
 
     <!-- TermuxCommand -->

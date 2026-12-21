@@ -414,13 +414,14 @@ final class XdesxPhoneControls {
             helpRow(body, R.string.xu_pad_more, R.drawable.xu_pad_more, R.string.xu_help_more);
         } else if (page == Page.AUDIO) {
             AudioRoute route = AudioRoute.get(host);
-            row(body,text(R.string.xd_audio_short_system),route.selectedKey().isEmpty() ? R.drawable.xu_pad_check : 0,
+            row(body,text(R.string.xd_audio_short_system),!route.failed() && route.selectedKey().isEmpty() ? R.drawable.xu_pad_check : 0,
                     null,false,() -> route.select(AudioRoute.KEY_SYSTEM));
-            AudioRoute.Output selected = route.selectedOutput();
+            AudioRoute.Output selected = route.failed() ? null : route.selectedOutput();
             for (AudioRoute.Output output : route.outputs())
                 row(body,output.deviceName,selected != null && output.key.equals(selected.key) ? R.drawable.xu_pad_check : 0,
                         null,false,() -> route.select(output.key));
-            if (route.isMissing()) body.addView(label(text(R.string.xd_output_missing),14,muted(),false));
+            if (route.failed()) body.addView(label(text(R.string.xd_audio_not_honoured),14,muted(),false));
+            else if (route.isMissing()) body.addView(label(text(R.string.xd_output_missing),14,muted(),false));
         } else if (page == Page.WIRELESS) {
             XdesxCast cast = actions.wireless();
             if (cast.active()) {

@@ -108,7 +108,8 @@
     <string name="xd_audio_other">其他输出（类型 %1$d）</string>
     <string name="xd_audio_named">%1$s：%2$s</string>
     <string name="xd_audio_missing">选的声音输出断开了，暂时走系统默认</string>
-    <string name="xd_audio_not_honoured">系统没有听 xdesx 的，接着 HDMI 时可能指定不了输出。注入服务运行后再试</string>
+    <string name="xd_audio_failed">切换失败</string>
+    <string name="xd_audio_not_honoured">未能切换声音输出，请重新选择设备。</string>
     <string name="xd_audio_cannot_switch">无法切换系统声音：%1$s</string>
 
     <!-- TermuxCommand -->
