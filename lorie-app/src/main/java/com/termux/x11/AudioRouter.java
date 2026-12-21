@@ -28,20 +28,10 @@ final class AudioRouter {
     // because this device does not expose the attributes lookup.
     private int appliedStrategy = -1;
     private static int mediaStrategy() throws ReflectiveOperationException {
-        Class<?> c = Class.forName("android.media.audiopolicy.AudioProductStrategy");
-        List<?> all = (List<?>) c.getMethod("getAudioProductStrategies").invoke(null);
-        Method id = c.getMethod("getId");
-        try {
-            AudioAttributes media = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build();
-            Method supports = c.getMethod("supportsAudioAttributes", AudioAttributes.class);
-            for (Object s : all) if ((Boolean) supports.invoke(s, media)) return (Integer) id.invoke(s);
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            Log.i(TAG, "checking music stream strategy: " + e);
-        }
-        Method music = c.getMethod("getAudioAttributesForLegacyStreamType", int.class);
-        for (Object s : all) if (music.invoke(s, android.media.AudioManager.STREAM_MUSIC) != null)
-            return (Integer) id.invoke(s);
-        throw new IllegalStateException("Media strategy unavailable");
+        Class<?> strategy = Class.forName("android.media.audiopolicy.AudioProductStrategy");
+        AudioAttributes media = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build();
+        return MediaStrategy.resolve(android.media.AudioManager.class, strategy, media,
+                android.media.AudioManager.STREAM_MUSIC);
     }
 
     private static int preferredRole(Class<?> audioSystem) {
