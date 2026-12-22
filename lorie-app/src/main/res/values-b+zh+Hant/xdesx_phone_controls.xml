@@ -51,7 +51,7 @@
     <string name="xu_help_keys">顯示或收起浮動功能鍵列。</string>
     <string name="xu_help_fullscreen">返回桌面視窗，應用程式繼續執行。</string>
     <string name="xu_help_input">將鍵盤與滑鼠輸入直接傳給應用程式，再點一下退出直通。</string>
-    <string name="xu_help_quit">關閉目前以原生全螢幕顯示的應用程式。</string>
+    <string name="xu_help_quit">在「更多」中關閉目前以原生全螢幕顯示的應用程式。</string>
     <string name="xu_help_landscape">將手機桌面從直向切換到橫向。</string>
     <string name="xu_help_portrait">將手機桌面從橫向切換到直向。</string>
     <string name="xu_help_more">開啟桌面控制選單和設定。</string>

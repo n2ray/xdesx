@@ -165,6 +165,7 @@ final class WirelessDisplay {
                 if (webSocket == null || webLost || !id.equals(webClient)) return;
                 try {
                     webSocket.sendText("{\"status\":\"control\",\"view\":" + !on + "}");
+                    if (on) sendWebFullscreen();
                 } catch (IOException e) {
                     Log.i(TAG, "web control: " + e);
                 }
@@ -590,8 +591,31 @@ final class WirelessDisplay {
     }
 
     /** Where the browser's mouse and keyboard go. Called on the main thread. */
-    void setWebInput(InputSink sink) {
+    void setWebInput(InputSink sink, Runnable returnWindow) {
         webInput = sink;
+        webReturnWindow = returnWindow;
+        if (sink == null) setWebFullscreen(false);
+    }
+
+    private Runnable webReturnWindow;
+    private volatile boolean webFullscreen;
+
+    // Publish only transitions and new control sessions, independently of video and pointer traffic.
+    void setWebFullscreen(boolean active) {
+        if (active == webFullscreen) return;
+        webFullscreen = active;
+        if (webControl() && displayOnly) pointerWriter.execute(this::sendWebFullscreen);
+    }
+
+    private void sendWebFullscreen() {
+        synchronized (writeLock) {
+            if (!displayOnly || !webControl() || webLost || webSocket == null) return;
+            try {
+                webSocket.sendText("{\"appFullscreen\":" + webFullscreen + "}");
+            } catch (IOException e) {
+                Log.i(TAG, "web fullscreen: " + e);
+            }
+        }
     }
 
     /**
@@ -1222,6 +1246,7 @@ final class WirelessDisplay {
             out = new DataOutputStream(ws.output());
             webLost = false;
             restartStream();
+            sendWebFullscreen();
             startReader(new DataInputStream(ws.input()));
             Log.i(TAG, "browser back, same display");
             return true;
@@ -1921,6 +1946,7 @@ final class WirelessDisplay {
             if(displayOnly){
                 writeMessage(FEATURES,ByteBuffer.allocate(4).putInt(FEATURE_PICTURE_CURSOR).array(),0,4);
                 synchronized (writeLock) { sentInputMode = -1; sentCursor = null; }
+                sendWebFullscreen();
                 pointerWriter.execute(this::syncPointer);
             }else{
                 sendFeatures();
@@ -2284,7 +2310,18 @@ final class WirelessDisplay {
     private void webText(WebSocket from, String text) {
         String said;
         try {
-            said = new org.json.JSONObject(text).optString("rtc");
+            org.json.JSONObject message = new org.json.JSONObject(text);
+            if ("returnWindow".equals(message.optString("action"))) {
+                if (displayOnly && webControl() && webSocket == from && webFullscreen && !webLost) {
+                    ui.post(() -> {
+                        // A queued request must not outlive control permission or the browser connection.
+                        if (running && displayOnly && webControl() && webSocket == from && !webLost &&
+                                webFullscreen && webReturnWindow != null) webReturnWindow.run();
+                    });
+                }
+                return;
+            }
+            said = message.optString("rtc");
         } catch (org.json.JSONException e) {
             return;
         }
@@ -2758,6 +2795,7 @@ final class WirelessDisplay {
         @Override public void onTopApp(String packageName) { }
         @Override public void onFingers(float[] x, float[] y) { }
         @Override public void onEdgePush(int edge, int dx, int dy, boolean held, int x, int y, boolean left) { } // empty on purpose: this injector never moves a pointer, only the app session's does
+        @Override public void onReturnToWindow(int window) {}
         @Override public void onGameMode(boolean on) { }  // game passthrough belongs to the app session
         @Override public void onClipboard(String text) {
             ShareHub h = ShareHub.peek();

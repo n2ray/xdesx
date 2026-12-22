@@ -1,7 +1,6 @@
 <resources>
     <string name="xu_all_desktop_windows_will_close_save_your_work_before_conti">All desktop windows will close. Save your work before continuing.</string>
     <string name="xu_pairing_notifications_hint">Allow notifications so you can enter the six-digit code from the notification shade while the system pairing page stays open.</string>
-    <string name="xu_overlay_prompt">Allow xdesx to show the full-screen toolbar on your external display.</string>
     <string name="xu_cancel">Cancel</string>
     <string name="xu_canceling_download">Canceling download…</string>
     <string name="xu_check_the_device_address_and_account">Check the device address and account.</string>
@@ -33,7 +32,6 @@
     <string name="xu_switch_task">Unable to switch the %1$s task.</string>
     <string name="xu_the_desktop_session_has_ended">The desktop session has ended.</string>
     <string name="xu_the_device_has_been_removed">The device has been removed.</string>
-    <string name="xu_toolbar_unavailable">The full-screen toolbar is unavailable. Returning to the window.</string>
     <string name="xu_the_image_could_not_be_saved">The image could not be saved.</string>
     <string name="xu_wallpaper">Wallpaper · </string>
     <string name="xu_window_limit">Android window limit reached (%1$d). Close an Android window or change the limit in Settings.</string>

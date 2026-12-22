@@ -7,6 +7,7 @@
 
 // ---------------------------------------------------------------- text
 const zh = /^zh/i.test(navigator.language || '');
+document.documentElement.lang = zh ? 'zh' : 'en';
 const T = zh ? {
   title: '连接手机', connecting: '正在连接手机…',
   foot: '画面和声音走这个页面 · 同一时间只连一个浏览器',
@@ -14,11 +15,11 @@ const T = zh ? {
   closed: '请在手机上打开 xdesx，打开后会自动连上', version: '手机上的 xdesx 版本不对，请更新', lost: '连接断开，正在重连…',
   noVideo: '这个浏览器不能播放 H.264 视频流，请换 Safari、Chrome、Edge 或 Firefox', connect: '连接',
   noteHttp: '提示：添加到主屏幕后，可以像 App 一样全屏使用。',
-  full: '全屏', kbd: '键盘', sound: '声音', quit: '断开', soundOn: '点一下画面，打开声音并保持屏幕常亮',
+  full: '全屏', exitFull: '退出网页全屏', window: '返回窗口', kbd: '键盘', sound: '开启声音', audioReady: '声音已开启', quit: '断开', soundOn: '点一下画面，打开声音并保持屏幕常亮',
   back: '后退', home: '显示桌面', tools: '工具', finger: '触屏', trackpad: '触控板',
   askControl: '要在这里操作桌面，请在手机的「更多 → 无线显示」里打开「允许它操作桌面」', control: '现在可以在这里操作桌面了',
   fingerHint: '触屏：点哪里就操作哪里，滑动滚动，长按是右键，长按再拖是拖动', trackpadHint: '触控板：单指移动光标，轻点是左键，双指轻点是右键，双指滑动滚动',
-  backBlocked: '已拦住返回，要离开请点右边的蓝条，再点断开', bye: '已断开。', reconnect: '重新连接',
+  backBlocked: '要离开，请点顶部的箭头，再点「断开」', bye: '已断开。', reconnect: '重新连接',
   lockHint: '点一下画面锁定鼠标，按 Esc 解锁', ended: '手机结束了投屏',
   noPicture: '连上了手机，但几次都没有画面，已停止重连。看一下手机上 xdesx 的提示。',
 } : {
@@ -28,11 +29,11 @@ const T = zh ? {
   closed: 'Open xdesx on the phone; this connects once it is open', version: 'xdesx on the phone does not match, update it', lost: 'Connection lost, reconnecting…',
   noVideo: 'This browser cannot play an H.264 stream. Try Safari, Chrome, Edge or Firefox', connect: 'Connect',
   noteHttp: 'Tip: add this page to the home screen to use it full screen like an app.',
-  full: 'Full screen', kbd: 'Keyboard', sound: 'Sound', quit: 'Disconnect', soundOn: 'Tap the picture to turn on sound and keep the screen on',
+  full: 'Full screen', exitFull: 'Exit browser full screen', window: 'Restore window', kbd: 'Keyboard', sound: 'Enable sound', audioReady: 'Sound enabled', quit: 'Disconnect', soundOn: 'Tap the picture to turn on sound and keep the screen on',
   back: 'Back', home: 'Show desktop', tools: 'Tools', finger: 'Touch', trackpad: 'Trackpad',
   askControl: 'To use the desktop from here, turn on "Let it use the desktop" on the phone, under More, Wireless display', control: 'You can use the desktop from here now',
   fingerHint: 'Touch: tap what you want, swipe to scroll, hold for a right click, hold and move to drag', trackpadHint: 'Trackpad: one finger moves the pointer, tap to click, two fingers tap for a right click or scroll',
-  backBlocked: 'Back is blocked; to leave, tap the blue handle on the right, then Disconnect', bye: 'Disconnected.', reconnect: 'Connect again',
+  backBlocked: 'To leave, tap the top arrow, then Disconnect', bye: 'Disconnected.', reconnect: 'Connect again',
   lockHint: 'Click the picture to capture the mouse, Esc to release', ended: 'The phone ended the stream',
   noPicture: 'Connected several times without a picture, so this stopped trying. Look at xdesx on the phone.',
 };
@@ -44,6 +45,7 @@ const IN_MOVE = 20, IN_BUTTON = 21, IN_KEY = 23, IN_TEXT = 24, IN_ABS = 25, IN_A
 
 const $ = id => document.getElementById(id);
 const stage = $('stage'), video = $('video'), rtcVideo = $('rtc'), canvas = $('canvas'), kbd = $('kbd');
+const tools = $('tools'), handle = $('handle');
 const panel = $('panel'), statusEl = $('status'), awake = $('awake'), noteEl = $('note');
 const connectBtn = $('b-connect'), bar = $('bar'), hint = $('hint');
 const titleEl = $('title'), footEl = $('foot');
@@ -55,7 +57,7 @@ let lastSent = 0;
 // Sessions in a row that ended before any picture: stop after 3 rather than reconnecting forever
 let gotPicture = false, noPicture = 0;
 // The phone takes no input from here until its user allows it
-let viewOnly = true;
+let viewOnly = true, appFullscreen = false;
 let player = null, sound = null, streamW = 0, streamH = 0;
 
 const store = {
@@ -138,6 +140,7 @@ function connect(again) {
       try { m = JSON.parse(e.data); } catch (x) { return; }
       if (m.rtc) { openRtc(m.rtc); return; }
       if (m.cursor) { setCursor(m); return; }
+      if (typeof m.appFullscreen === 'boolean') { showWindowAction(m.appFullscreen); return; }
       if (m.status === 'control') { setControl(!m.view); flash(m.view ? T.askControl : T.control, 4000); return; }
       lastStatus = m.status;
       onStatus(m);
@@ -322,6 +325,8 @@ function startSession(control) {
 }
 
 function stopSession() {
+  openBar(false);
+  showWindowAction(false);
   requestedCursor = null;
   cursorCache.clear();
   leaveCursor();
@@ -386,7 +391,9 @@ function setControl(on) {
   viewOnly = !on;
   lastAbs = -1;
   stage.classList.add('picture-cursor');
-  for (const id of ['b-kbd', 'b-back', 'b-home']) $(id).classList.toggle('hidden', viewOnly);
+  tools.classList.toggle('control', on);
+  showWindowAction(on && appFullscreen);
+  for (const id of ['b-kbd', 'b-back']) $(id).classList.toggle('hidden', viewOnly);
   $('b-touch').classList.toggle('hidden', viewOnly || !navigator.maxTouchPoints);
   showTouchMode();
 }
@@ -808,6 +815,12 @@ class Sound {
     if (!this.ctx) {
       try { this.ctx = new AC({ sampleRate: 48000, latencyHint: 'interactive' }); } catch (e) { this.ctx = new AC(); }
     }
+    if (!this.ctx.onstatechange) {
+      this.ctx.onstatechange = () => {
+        if (sound === this) toolLabel('b-sound', 'sound', 'audioReady', this.ctx.state === 'running');
+      };
+      this.ctx.onstatechange();
+    }
     if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
   }
   reset() { this.next = 0; }
@@ -837,7 +850,6 @@ class Sound {
     s.connect(c.destination);
     s.start(this.next);
     this.next += frames / 48000;
-    $('b-sound').classList.add('on');
   }
 }
 
@@ -1013,7 +1025,7 @@ let mouseUnlockedOnPurpose = false;
 // pointermove, not mousemove: the pointerdown above is canceled, and browsers then send no mousemove while a button is down
 document.addEventListener('pointermove', e => {
   if (!live || e.pointerType !== 'mouse') return;
-  if (!locked() && !e.buttons && !stage.contains(e.target)) return;
+  if (!locked() && !stage.contains(e.target) && !buttonsDown.size) return;
   if (!locked()) {
     // A release the page never saw: the button must not stay held on the desktop
     if (!e.buttons && buttonsDown.size) for (const b of [...buttonsDown]) sendButton(b, false);
@@ -1142,7 +1154,12 @@ const typedKeys = new Set(), sentAs = new Map();
 let dead = false;
 
 window.addEventListener('keydown', e => {
-  if (!live || viewOnly) return;
+  if (live && e.key === 'Escape' && !tools.classList.contains('hidden') && !locked()) {
+    e.preventDefault();
+    openBar(false);
+    return;
+  }
+  if (!live || viewOnly || bar.contains(e.target)) return;
   // Input methods and accents need a text field; a key shows that there is a keyboard, so none opens on the screen
   if (document.activeElement !== kbd) kbd.focus({ preventScroll: true });
   if (e.isComposing || e.keyCode === 229) return;   // an input method is composing: its text comes at the end
@@ -1170,6 +1187,7 @@ window.addEventListener('keydown', e => {
 }, true);
 window.addEventListener('keyup', e => {
   if (!live || viewOnly) return;
+  if (bar.contains(e.target) && !sentAs.has(e.code) && !typedKeys.has(e.code || e.key)) return;
   if (typedKeys.delete(e.code || e.key)) { e.preventDefault(); return; }
   const scan = sentAs.get(e.code) || scanOf(e);
   sentAs.delete(e.code);
@@ -1264,21 +1282,32 @@ function toggleFullscreen() {
   };
   if (p && p.then) p.then(after).catch(() => {}); else after();
 }
-function onFullscreen() { $('b-full').classList.toggle('on', !!fullscreenEl()); }
+function toolLabel(id, off, on, active) {
+  const button = $(id);
+  button.title = button.querySelector('span').textContent = T[active ? on : off];
+  button.setAttribute('aria-label', button.title);
+  button.classList.toggle('on', !!active);
+}
+function showWindowAction(active) {
+  appFullscreen = active && !viewOnly;
+  $('b-window').classList.toggle('hidden', !appFullscreen);
+  $('b-home').classList.toggle('hidden', viewOnly || appFullscreen);
+}
+function onFullscreen() { toolLabel('b-full', 'full', 'exitFull', !!fullscreenEl()); }
 document.addEventListener('fullscreenchange', onFullscreen);
 document.addEventListener('webkitfullscreenchange', onFullscreen);
 
-for (const [k, id] of [['back', 'b-back'], ['home', 'b-home'], ['full', 'b-full'], ['kbd', 'b-kbd'], ['sound', 'b-sound'], ['quit', 'b-quit']]) {
-  const button = $(id);
-  button.querySelector('span').textContent = T[k];
-  button.title = T[k];
-  button.setAttribute('aria-label', T[k]);
-}
+for (const key of ['back', 'home', 'window', 'full', 'kbd', 'sound', 'quit']) toolLabel('b-' + key, key);
+onFullscreen();
 $('handle').setAttribute('aria-label', T.tools);
 // The phone does the actions for whatever is on the picture (receiver/PROTOCOL.md ANDROID)
 function sendAndroid(which) { send(IN_ANDROID, new Uint8Array([which])); }
 $('b-back').addEventListener('click', () => sendAndroid(1));
 $('b-home').addEventListener('click', () => sendAndroid(2));
+$('b-window').addEventListener('click', () => {
+  if (live && !viewOnly && appFullscreen && ws && ws.readyState === 1)
+    ws.send(JSON.stringify({ action: 'returnWindow' }));
+});
 $('b-touch').addEventListener('click', () => {
   onPicture = !onPicture;
   store.set('touch', onPicture ? 'finger' : 'trackpad');
@@ -1306,18 +1335,36 @@ $('b-quit').addEventListener('click', () => {
 // Nothing on the bar reaches the picture
 bar.addEventListener('pointerdown', e => e.stopPropagation());
 
-// The handle opens the tools and closes them again; they close by themselves 6 s after the last press, as on
-// xdesx Receiver
-const tools = $('tools');
-let barTimer = 0;
+let barTimer = 0, hoverTimer = 0, overBar = false;
+function idleBar() {
+  clearTimeout(barTimer);
+  if (!overBar && !tools.classList.contains('hidden') && !bar.contains(document.activeElement)) barTimer = setTimeout(() => openBar(false), 6000);
+}
 function openBar(open) {
+  clearTimeout(hoverTimer);
   clearTimeout(barTimer);
   tools.classList.toggle('hidden', !open);
-  bar.classList.toggle('open', open);
-  if (open) barTimer = setTimeout(() => openBar(false), 6000);
+  handle.setAttribute('aria-expanded', String(open));
+  if (open) idleBar();
+  else if (bar.contains(document.activeElement)) document.activeElement.blur();
 }
-$('handle').addEventListener('click', () => openBar(tools.classList.contains('hidden')));
-tools.addEventListener('click', e => { if (e.target.closest('button') && !tools.classList.contains('hidden')) openBar(true); });
+handle.addEventListener('pointerenter', e => {
+  if (e.pointerType === 'mouse' && !e.buttons && tools.classList.contains('hidden'))
+    hoverTimer = setTimeout(() => openBar(true), 350);
+});
+handle.addEventListener('pointerleave', () => clearTimeout(hoverTimer));
+handle.addEventListener('click', () => openBar(tools.classList.contains('hidden')));
+bar.addEventListener('pointerenter', e => {
+  if (e.pointerType === 'mouse') { overBar = true; clearTimeout(barTimer); }
+});
+bar.addEventListener('pointerleave', () => { overBar = false; idleBar(); });
+bar.addEventListener('focusin', () => clearTimeout(barTimer));
+bar.addEventListener('focusout', idleBar);
+bar.addEventListener('mousedown', e => e.preventDefault());
+tools.addEventListener('click', idleBar);
+stage.addEventListener('pointerdown', () => {
+  if (!tools.classList.contains('hidden')) openBar(false);
+}, true);
 // With the mouse captured, Esc releases it: open the tools so they can be used
 document.addEventListener('pointerlockchange', () => {
   if (!locked() && live) { mouseUnlockedOnPurpose = true; openBar(true); setTimeout(() => { mouseUnlockedOnPurpose = false; }, 600); }

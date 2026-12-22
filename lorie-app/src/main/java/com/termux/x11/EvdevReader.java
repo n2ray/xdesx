@@ -32,6 +32,7 @@ final class EvdevReader extends Thread {
          * never grabbed; in passthrough Ctrl+Alt+M comes here as well, as a way out.
          */
         void onGameKey();
+        default void onWindowKey() {}
     }
 
     private static final String TAG = "XdesxInjector";
@@ -43,6 +44,7 @@ final class EvdevReader extends Thread {
     /** One less than the native poll's limit, for the wake pipe's fd. */
     private static final int MAX_DEVICES = 31, BUFFER_EVENTS = 256;
     private static final int REL_X = 0, REL_Y = 1, REL_HWHEEL = 6, REL_WHEEL = 8, SYN_REPORT = 0, SYN_DROPPED = 3;
+    private static final int KEY_LEFTMETA = 125, KEY_RIGHTMETA = 126, KEY_F11 = 87;
     private static final int KEY_LEFTCTRL = 29, KEY_RIGHTCTRL = 97, KEY_LEFTALT = 56, KEY_RIGHTALT = 100, KEY_M = 50, KEY_G = 34;
     private static final int FIRST_BUTTON = 256;
 
@@ -67,6 +69,7 @@ final class EvdevReader extends Thread {
     private long lastScan;
     /** Poll waits without a timeout; closing the write end wakes it for shutdown. */
     private ParcelFileDescriptor wakeRead, wakeWrite;
+    private boolean leftMeta, rightMeta;
     private boolean leftCtrl, rightCtrl, leftAlt, rightAlt, swallowM, swallowG, waitingForModifiers;
     private int dx, dy, wheel, hwheel;
 
@@ -191,7 +194,7 @@ final class EvdevReader extends Thread {
         dropping.remove(fd);
         Log.i(TAG, "device gone: " + found);
         // Its keys will never report going up
-        leftCtrl = rightCtrl = leftAlt = rightAlt = swallowM = swallowG = false;
+        leftMeta = rightMeta = leftCtrl = rightCtrl = leftAlt = rightAlt = swallowM = swallowG = false;
         if (waitingForModifiers) {
             waitingForModifiers = false;
             sink.onModifiersUp();
@@ -336,7 +339,7 @@ final class EvdevReader extends Thread {
         Log.w(TAG, "events lost on a device, releasing all keys and buttons");
         dropping.add(fd);
         dx = dy = wheel = hwheel = 0;
-        leftCtrl = rightCtrl = leftAlt = rightAlt = swallowM = swallowG = false;
+        leftMeta = rightMeta = leftCtrl = rightCtrl = leftAlt = rightAlt = swallowM = swallowG = false;
         if (waitingForModifiers) {
             waitingForModifiers = false;
             sink.onModifiersUp();
@@ -347,6 +350,12 @@ final class EvdevReader extends Thread {
 
     private void handleKey(int fd, int code, int value) {
         boolean down = value != 0;
+        // Native fullscreen keyboards are observed, never grabbed for this shortcut.
+        if (mouseOnly) {
+            if (code == KEY_LEFTMETA) leftMeta = down;
+            else if (code == KEY_RIGHTMETA) rightMeta = down;
+            else if (code == KEY_F11 && value == 1 && hotkeyEnabled && (leftMeta || rightMeta)) sink.onWindowKey();
+        }
         boolean modifier = true;
         switch (code) {
             case KEY_LEFTCTRL: leftCtrl = down; break;

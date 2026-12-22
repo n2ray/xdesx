@@ -25,6 +25,8 @@ static gboolean capture_mac_launch(char **args) {
     return TRUE;
 }
 #define g_spawn_async(cwd,args,...) (capture_mac_launch(args) || g_spawn_async(cwd,args,__VA_ARGS__))
+static WnckWindow *test_fullscreen;
+#define wnck_window_is_fullscreen(w) ((w)==test_fullscreen || wnck_window_is_fullscreen(w))
 #define wnck_screen_get_active_window(s) test_active
 #define wnck_window_get_xid(w) test_client
 #define XGetWindowProperty(...) (++queries,XGetWindowProperty(__VA_ARGS__))
@@ -319,6 +321,34 @@ static int listen_menu(void) {
     return listener;
 }
 
+static void expect_action(int listener,const char *expected) {
+    int fd=accept(listener,NULL,NULL);
+    g_assert_cmpint(fd,>=,0);
+    char request[64]={0};
+    g_assert_cmpint(recv(fd,request,sizeof(request)-1,MSG_WAITALL),>,0);
+    close(fd);
+    g_assert_cmpstr(request,==,expected);
+}
+
+static void check_fullscreen(Panel *p,int listener) {
+    GList *before=gtk_window_list_toplevels();
+    test_active=test_fullscreen=(WnckWindow*)g_object_new(G_TYPE_OBJECT,NULL);
+    update_fullscreen(p);
+    expect_action(listener,"action x-fullscreen-on\n");
+    update_fullscreen(p);
+    GList *after=gtk_window_list_toplevels();
+    g_assert_cmpuint(g_list_length(before),==,g_list_length(after));
+    g_list_free(before);
+    g_list_free(after);
+    test_fullscreen=NULL;
+    g_clear_object(&test_active);
+    update_fullscreen(p);
+    expect_action(listener,"action x-fullscreen-off\n");
+    update_fullscreen(p);
+    g_assert_cmpint(accept(listener,NULL,NULL),==,-1);
+    puts("PASS fullscreen changes notify once and create no overlay");
+}
+
 static int accept_list(int listener) {
     int fd=accept(listener,NULL,NULL);
     g_assert_cmpint(fd,>=,0);
@@ -560,6 +590,7 @@ int main(int argc,char **argv) {
     gtk_init(&argc,&argv);
     Display *d=GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
     Panel p={.scale=125,.screen=wnck_screen_get_default(),.flags=DESK_NOTICES};
+    check_fullscreen(&p,listener);
     check_menu_corners();
     check_probe();
     check_restart();

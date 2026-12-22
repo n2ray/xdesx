@@ -132,7 +132,7 @@ final class XdesxPhoneControls {
         boolean toolbar = appearance || fullscreen != this.fullscreen || nativeApp != this.nativeApp ||
                 gameAvailable != this.gameAvailable || gameActive != this.gameActive || keyboardVisible != this.keyboardVisible ||
                 actions.usingPhoneDesktop() != phoneDesktop;
-        boolean refreshSheet = appearance || minutes != idleMinutes;
+        boolean refreshSheet = appearance || minutes != idleMinutes || (page == Page.MORE && nativeApp != this.nativeApp);
         palette = Style.desktopPalette;
         dark = night;
         locale = l;
@@ -223,7 +223,6 @@ final class XdesxPhoneControls {
         if (fullscreen) barAction(R.string.xu_exit_fullscreen, R.drawable.xu_bar_window, true, actions::exitFullscreen);
         if (gameAvailable) barAction(gameActive ? R.string.xu_pad_exit_game : R.string.xu_direct_game_input,
                 R.drawable.xu_bar_game, gameActive, actions::toggleGame);
-        if (nativeApp) barAction(R.string.xu_quit_app, R.drawable.xu_bar_quit, false, actions::quitApp);
         // Only there does it change anything: the pad has its own half in portrait, and all of the phone with another screen
         if (rail && phoneDesktop) barAction(R.string.xu_phone_landscape_trackpad, R.drawable.xu_trackpad, actions.landscapeTrackpad(),
                 () -> {
@@ -483,6 +482,8 @@ final class XdesxPhoneControls {
             row(body,text(R.string.xu_cancel),0,null,RowKind.ACTION,() -> sheet.dismiss());
         } else {
             LinearLayout devices = moreGroup(body, R.string.xu_devices_input);
+            if (nativeApp) row(devices,text(R.string.xu_quit_app),R.drawable.xu_bar_quit,
+                    null,RowKind.DESTRUCTIVE,() -> run(actions::quitApp));
             boolean usingPhone = actions.usingPhoneDesktop();
             if (usingPhone || actions.canStartPhoneDesktop()) {
                 row(devices,text(usingPhone ? R.string.xu_leave_phone_desktop : R.string.xu_phone_desktop),

@@ -1,7 +1,6 @@
 <resources>
     <string name="xu_all_desktop_windows_will_close_save_your_work_before_conti">所有桌面視窗都將關閉。請先保存正在進行的工作。</string>
     <string name="xu_pairing_notifications_hint">允許 xdesx 發送配對通知後，就能留在系統配對碼頁面，下拉通知欄輸入六位碼。</string>
-    <string name="xu_overlay_prompt">請允許 xdesx 在外接螢幕顯示返回視窗工具條。</string>
     <string name="xu_cancel">取消</string>
     <string name="xu_canceling_download">正在取消下載…</string>
     <string name="xu_check_the_device_address_and_account">請檢查設備地址和帳號</string>
@@ -33,7 +32,6 @@
     <string name="xu_switch_task">無法切換 %1$s 的任務</string>
     <string name="xu_the_desktop_session_has_ended">桌面已關閉</string>
     <string name="xu_the_device_has_been_removed">設備已移除</string>
-    <string name="xu_toolbar_unavailable">外接螢幕工具條無法顯示，正在返回視窗</string>
     <string name="xu_the_image_could_not_be_saved">圖片保存失敗</string>
     <string name="xu_wallpaper">背景圖片 · </string>
     <string name="xu_window_input_unavailable">無法將鍵盤和滑鼠直通到這個視窗。</string>

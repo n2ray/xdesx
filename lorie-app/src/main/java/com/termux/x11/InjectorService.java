@@ -1063,7 +1063,7 @@ public class InjectorService extends IInjector.Stub {
     private volatile int xdesxNativeDisplay=-1;
 
     // Owned by the window whose task is on HDMI, independent of the phone Activity's focus.
-    private int xdesxFullscreenWindow = -1;
+    private volatile int xdesxFullscreenWindow = -1;
     private EvdevReader fullscreenMouse;
     private FullscreenDevices desktopDevices, fullscreenDevices;
     private DesktopMouse desktopPad;
@@ -1392,6 +1392,17 @@ public class InjectorService extends IInjector.Stub {
         }
         public void onModifiersUp() { }
         public void onKeyboardUsed() { }
+        public void onWindowKey() {
+            final int window;
+            synchronized (appDisplays) {
+                if (Thread.currentThread() != fullscreenMouse || xdesxFullscreenWindow < 0) return;
+                window = xdesxFullscreenWindow;
+            }
+            post(() -> {
+                IInjectorListener l = listener;
+                if (l != null && window == xdesxFullscreenWindow) l.onReturnToWindow(window);
+            });
+        }
         public void onGameKey() {
             synchronized (appDisplays) {
                 if (Thread.currentThread()==windowHotkey) endWindowPassthrough();

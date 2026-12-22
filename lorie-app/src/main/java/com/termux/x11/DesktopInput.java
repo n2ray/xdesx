@@ -366,6 +366,10 @@ final class DesktopInput implements InputSink {
 
     boolean altHeld() { return captured.containsKey(56); }
 
+    boolean superHeld() {
+        return captured.containsKey(125) || captured.containsKey(126);
+    }
+
     boolean ctrlAltHeld() {
         return (captured.containsKey(29) || captured.containsKey(97)) && (captured.containsKey(56) || captured.containsKey(100));
     }

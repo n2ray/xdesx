@@ -44,13 +44,15 @@ Wired and wireless displays show the **same external desktop**. A wired display 
 3. On a tablet, the page's toolbar switches between touch and trackpad, with the same gestures as on the phone. On a computer, use its own mouse, keyboard and input method. Shortcuts the browser or system keeps for itself, such as Ctrl+W, Ctrl+T and Alt+Tab, do not reach the desktop.
 4. Turn the switch off when you are done. **There is no pairing code and no encryption.** While it is on, anyone who can reach the address sees the desktop, so use it only on your own network. It also ends with xdesx.
 
+Click the arrow at the top center of the page or hover over it to open the toolbar. When a remote app is fullscreen, **Restore window** replaces **Show desktop**. It restores only the app. The separate fullscreen button controls the browser.
+
 On an iPad, Safari works best. For real full screen in Chrome, add the page to the Home Screen and open it from its icon.
 
 ## 3. Open and manage windows
 
 Open the **X** menu. Choose **Android** and launch Calculator, then open a second app. Drag a title bar to move a window. Select its button in the top panel to switch back. Right-click a launcher entry to add it to **Favorites**. Right-click a task in the panel for window actions.
 
-For an Android app in native fullscreen, **Exit Fullscreen** brings the app back into a window and keeps it running. The close action ends that app. Use **More → Toolbar help** for the controls available in the current mode.
+Tap **Exit Fullscreen** on the phone toolbar or press Super+F11 on a physical keyboard connected to the phone to return to a window and keep the app running. To close a native fullscreen app, use **More → Quit App** on the phone. Use **More → Toolbar help** for the controls available in the current mode.
 
 | Phone touchpad | Action |
 | --- | --- |

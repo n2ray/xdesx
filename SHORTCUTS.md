@@ -17,7 +17,8 @@ xdesx 只占 **Ctrl+Alt+字母** 这一组，其余按键原样交给外屏上�
 | Ctrl+Alt+N | 打开 / 关上通知中心 | 外屏上任何内容 | 📝 没有实现：旧外壳的通知中心随它删掉了，新面板还没有接这个键 | NOTIFY.md §4.1 |
 | Ctrl+Alt+Space | 打开 Mac 应用的菜单 | 外屏上是单个 Mac 窗口或应用时 | 📝 没有实现：旧外壳的 Mac 菜单随它删掉了 | MACMENU.md §3 |
 | Ctrl+Alt+S（暂定） | 打开文件中转架 | 外屏上任何内容 | 📝 | SHELF.md §3 |
-| Ctrl+Alt+G | 键鼠直通：键鼠不经 xdesx，直接交给外屏上全屏的安卓应用或共享的 Mac（顶部的全屏工具条也不再弹出），再按一次或碰一下手机退出 | 外屏上是全屏的安卓应用或共享的 Mac、键鼠在外屏时 | ✅ | `EvdevReader.handleKey`、`InjectorService.game` |
+| Super+F11 | 将全屏应用还原为窗口 | Linux、Android 和 Mac 全屏时 | ✅ | `actions.h`、`EvdevReader`、`XdesxActivity` |
+| Ctrl+Alt+G | 键鼠直通：键鼠不经 xdesx，直接交给外屏上全屏的安卓应用或共享的 Mac，再按一次或碰一下手机退出 | 外屏上是全屏的安卓应用或共享的 Mac、键鼠在外屏时 | ✅ | `EvdevReader.handleKey`、`InjectorService.game` |
 
 已经用掉的 Ctrl+Alt 字母：M、Q、N、Space、G；暂定 S。新的先查这里。
 
@@ -84,7 +85,7 @@ Mac 共享桌面在窗口中获得焦点或全屏时，四指手势使用 Mac �
 | Mac 接收端 App | ⌃⌥B / ⌃⌥H / ⌃⌥R / ⌃⌥F / ⌃⌥D / ⌃⌥L | 返回 / 主页 / 最近任务（新手机上是启动台）/ 全屏 / 延迟面板 / 低延迟模式 | ✅ |
 | Mac 接收端 App | Ctrl+Opt+Esc | 键鼠交还给 Mac | ✅ |
 | XDesk 接收器（平板） | 右边蓝色把手：返回、主页、启动台、切换器、键盘 | 同名 | ✅ |
-| 网页端 | 右边蓝色把手：返回、主页、启动台 | 同名 | ✅ |
+| 网页端 | 点顶部中央箭头或悬停 350 毫秒。可控制时提供键盘、后退、显示桌面（应用全屏时改为返回窗口）和触摸模式（触屏设备） | 网页全屏、开启声音、断开始终可用 | ✅ |
 
 ## 8. 待定和冲突检查
 

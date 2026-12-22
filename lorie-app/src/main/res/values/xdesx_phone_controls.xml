@@ -50,7 +50,7 @@
     <string name="xu_help_keys">Show or hide the function key strip.</string>
     <string name="xu_help_fullscreen">Return to the desktop window and keep the app open.</string>
     <string name="xu_help_input">Send keyboard and mouse input directly to the app. Tap again to exit passthrough.</string>
-    <string name="xu_help_quit">Close the app shown in native fullscreen.</string>
+    <string name="xu_help_quit">In More, close the current native fullscreen app.</string>
     <string name="xu_help_landscape">Switch the phone desktop from portrait to landscape.</string>
     <string name="xu_help_portrait">Switch the phone desktop from landscape to portrait.</string>
     <string name="xu_help_more">Open desktop controls and settings.</string>

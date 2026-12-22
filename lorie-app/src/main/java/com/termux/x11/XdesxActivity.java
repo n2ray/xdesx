@@ -157,7 +157,6 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     };
     private KeyInputView mouse;
     private float restX,restY;
-    private volatile XdesxFullscreenBar toolbar;
     private XdesxWindow fullWindow;
     private boolean switching, gamePassthrough, leavingGameTouch, hideImeOnReturn, phoneImeVisible;
     private void setGame(boolean on) {
@@ -186,11 +185,15 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             ShareHub hub = ShareHub.peek();
             if (hub != null) hub.phone(text);
         }
+        @Override public void onReturnToWindow(int window) {
+            runOnUiThread(() -> {
+                if (fullWindow != null && fullWindow.displayId() == window) returnToWindow();
+            });
+        }
         @Override public void onGameMode(boolean on) {
             runOnUiThread(() -> {
                 if (on) {if(functionKeys!=null)functionKeys.release();releasePhoneKeys(-1);}
                 gamePassthrough = on && fullWindow != null;
-                if (toolbar != null) toolbar.gameMode(gamePassthrough);
                 refreshPhoneControls();
                 if (gamePassthrough) Toast.makeText(XdesxActivity.this,
                     getString(com.termux.x11.app.R.string.xu_game_input_hint), Toast.LENGTH_SHORT).show();
@@ -199,17 +202,18 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         @Override public void onCursor(int x, int y) {
             CastCursor cursor = castCursor;
             if (cursor != null) cursor.position(x, y);
-            XdesxFullscreenBar bar = toolbar;
-            if (bar != null) bar.cursor(y);
         }
     };
 
-    private void closeToolbar() {
-        XdesxFullscreenBar bar = toolbar;
-        toolbar = null;
-        gamePassthrough = false;
-        if (bar != null) bar.close();
+    private void returnToWindow() {
+        if (switching || isFinishing() || isDestroyed()) return;
+        if (fullWindow != null) toggleWindow(fullWindow);
+        else if (xFullscreen) {
+            panel.returnSequence++;
+            panel.publish();
+        }
     }
+
     private void toggleWindow(XdesxWindow w) {
         padCycle.finish(true);
         if (pad!=null) pad.cancel();
@@ -217,11 +221,6 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if (w==null) return;
         if (d==null || switching || (fullWindow!=null && fullWindow!=w)) {
             w.cancelInitialFullscreen();
-            return;
-        }
-        if (fullWindow == null && !android.provider.Settings.canDrawOverlays(this)) {
-            w.cancelInitialFullscreen();
-            new android.app.AlertDialog.Builder(this, Style.dark ? android.R.style.Theme_Material_Dialog_Alert : android.R.style.Theme_Material_Light_Dialog_Alert).setMessage(getString(com.termux.x11.app.R.string.xu_overlay_prompt)).setNegativeButton(getString(com.termux.x11.app.R.string.xu_cancel),null).setPositiveButton(getString(com.termux.x11.app.R.string.xu_open_permissions),(a,b)->startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,android.net.Uri.parse("package:"+getPackageName())))).show();
             return;
         }
         IInjector service = injector;
@@ -267,21 +266,13 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                     onDisplayRemoved(target);
                     return;
                 }
+                if (moved) gamePassthrough = false;
                 refreshPhoneControls();
-                if (moved) {
-                    closeToolbar();
-                    if (fullWindow != null) {
-                        Runnable exit = () -> { if (fullWindow == w) toggleWindow(w); };
-                        toolbar = new XdesxFullscreenBar(this, d, panel, exit, () -> setGame(true),
-                                () -> { if (fullWindow == w && !switching) w.stop(); }, () -> {
-                            error(getString(com.termux.x11.app.R.string.xu_toolbar_unavailable));
-                            exit.run();
-                        });
-                        Display current=displays.getDisplay(target);
-                        if (current!=null) {
-                            android.graphics.Point now=outputSize(current);
-                            updateFullscreenGeometry(now, enteringRotation!=current.getRotation());
-                        }
+                if (moved && fullWindow != null) {
+                    Display current=displays.getDisplay(target);
+                    if (current!=null) {
+                        android.graphics.Point now=outputSize(current);
+                        updateFullscreenGeometry(now, enteringRotation!=current.getRotation());
                     }
                 }
                 syncDesktopKeys();
@@ -346,9 +337,12 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if(injector!=null)try {injector.macKeyboard(desktopKeys);}
         catch(RemoteException e){desktopKeys=null;keyRoute=KeyRoute.ANDROID;Log.w("Xdesx","desktop keyboard route",e);}
     }
-    /** Ctrl+Alt+G (34), and Ctrl+Alt+M (50) to leave, are the only keys a fullscreen Mac does not get. */
+    /** Handle the local fullscreen and passthrough shortcuts before forwarding keys to the Mac. */
     private void fullscreenMacKey(String device,int scan,int value) {
-        if (value==1 && (scan==34 || scan==50 && gamePassthrough) && input.ctrlAltHeld()) {
+        if (value==1 && scan==87 && input.superHeld()) {
+            input.resetCapturedKeys();
+            returnToWindow();
+        } else if (value==1 && (scan==34 || scan==50 && gamePassthrough) && input.ctrlAltHeld()) {
             input.resetCapturedKeys();
             setGame(!gamePassthrough);
         } else input.macKey(ScreenShareActivity.padTarget(external),device,scan,value);
@@ -538,7 +532,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private boolean padInput(int op, float x, float y) {
         if (!switching && fullWindow != null && !fullWindow.androidEditor() &&
                 com.termux.x11.screenshare.ScreenShareActivity.fullscreenPad(external,op,x,y,
-                        toolbar == null ? null : toolbar::padEvent)) return true;
+                        null)) return true;
         return nativeInput(op,x,y);
     }
 
@@ -1025,7 +1019,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private boolean beginPhoneScroll(float x,float y) {
         if (!touchDesktop()) return true;
         if (fullWindow!=null && (fullWindow.androidEditor() || !ScreenShareActivity.beginPictureScroll(
-                external,x,y,toolbar==null?null:toolbar::coversPoint))) return false;
+                external,x,y,null))) return false;
         if (fullWindow==null && !placePhonePointer(x,y)) return true; // Consume a swipe beginning on the border.
         phoneScrollDisplay=external;
         phoneScrollWindow=fullWindow;
@@ -1048,7 +1042,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         float sign=panel!=null && panel.reverse?-1:1;
         float horizontal=sign*dx/step, vertical=sign*dy/step;
         if (phoneScrollWindow!=null) {
-            ScreenShareActivity.scrollPicture(external,horizontal,vertical,toolbar==null?null:toolbar::coversPoint);
+            ScreenShareActivity.scrollPicture(external,horizontal,vertical,null);
         } else {
             // DesktopInput uses 60 wheel units per step; X11 uses 120 per detent.
             input.scrollFine(2*vertical,2*horizontal,0);
@@ -1073,7 +1067,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         }
         WirelessDisplay.get(this).pointerInPicture(true);
         if (fullWindow.androidEditor()) nativeInput(5,x,y);
-        else ScreenShareActivity.picturePointer(external,px,py,toolbar==null?null:toolbar::padEvent);
+        else ScreenShareActivity.picturePointer(external,px,py,null);
     }
     private WebTouch webTouch;
     /** Fingers on a browser's page, 0 to 1 across and down the picture. No fingers: the gesture is over. */
@@ -1294,7 +1288,9 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
 
     private void refreshPhoneControls() {
         updateFullscreenPad();
-        if (controls != null) controls.update(panel, fullWindow != null || xFullscreen, fullWindow != null,
+        boolean fullscreen = fullWindow != null || xFullscreen;
+        WirelessDisplay.get(this).setWebFullscreen(fullscreen);
+        if (controls != null) controls.update(panel, fullscreen, fullWindow != null,
                 (fullWindow != null && (!phoneMode || hasExternalInput())) ||
                         phonePassthroughTarget()!=null || windowCapture!=null || linuxGameAvailable() || linuxGameCapture,
                 gamePassthrough || windowCapture!=null || linuxGameCapture, phoneImeVisible, idleMinutes);
@@ -1407,7 +1403,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 if (fullWindow==null) {
                     if (placePhonePointer(x,y)) input.click(3);
                 } else if (!fullWindow.androidEditor()) {
-                    ScreenShareActivity.pictureContextClick(external,x,y,toolbar==null?null:toolbar::coversPoint);
+                    ScreenShareActivity.pictureContextClick(external,x,y,null);
                 }
             }
             public void cycle(int direction){
@@ -1533,10 +1529,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 lockPhoneOrientation(landscape);
             }
             public void keyboard(){showPhoneKeyboard();}
-            public void exitFullscreen(){
-                if(fullWindow!=null) toggleWindow(fullWindow);
-                else if(xFullscreen){panel.returnSequence++; panel.publish();}
-            }
+            public void exitFullscreen(){ returnToWindow(); }
             public void toggleGame(){
                 XdesxWindow w=phonePassthroughTarget();
                 if(windowCapture!=null) stopWindowCapture();
@@ -1590,7 +1583,9 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         displays = getSystemService(DisplayManager.class);
         castCursor = new CastCursor(WirelessDisplay.get(this));
         input.cursorShown=() -> WirelessDisplay.get(this).pointerInPicture(true);
-        WirelessDisplay.get(this).setWebInput(router.device(Router.REMOTE));
+        WirelessDisplay.get(this).setWebInput(router.device(Router.REMOTE), () -> {
+            if (casting()) returnToWindow();
+        });
         cast=new XdesxCast(this,id->{
             if (isDestroyed() || isFinishing() || id != WirelessDisplay.displayId()) return;
             castDisplay=id;
@@ -2210,8 +2205,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
     int uiScale() { return panel==null ? 100 : panel.scale; }
     boolean directMacFullscreen(int display) {
-        return !switching && display == external && fullWindow != null && !fullWindow.androidEditor()
-                && toolbar != null && !toolbar.visible();
+        return !switching && display == external && fullWindow != null && !fullWindow.androidEditor();
     }
 
     int uiRender() { return panel==null ? 100 : panel.render; }
@@ -2242,7 +2236,6 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if (onlyGeometryChanges && !changed) return;
         geometryDisplay=external; geometryWidth=px.x; geometryHeight=px.y; geometryRotation=rotation;
         if (changed) {
-            if (toolbar!=null) toolbar.geometryChanged();
             updateFullscreenGeometry(px,rotated);
         }
         String profile=screenKey(d);
@@ -2594,7 +2587,6 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 if (host!=null && !host.isFinishing() && !host.isDestroyed())
                     returnViewerToPhoneDesktop(host.getTaskId());
             }
-            closeToolbar();
             gamePassthrough=false;
             external=Display.INVALID_DISPLAY;
             ((XdesxApp)getApplication()).activeDesktopDisplay=external;
@@ -2778,7 +2770,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                     fullWindow=null;
                     applyPhoneDensity(phoneDensity());
                     bindPhoneSurface(false); // the renderer draws into phoneScreen again, as after a toggle
-                    closeToolbar(); refreshPhoneControls(); syncDesktopKeys(); capture();
+                    gamePassthrough=false; refreshPhoneControls(); syncDesktopKeys(); capture();
                 }
                 panel.opened=androidWindowCount(); panel.publish();
             }));
@@ -3040,7 +3032,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         settingsHandler.removeCallbacks(dimPhone);
         ((XdesxApp)getApplication()).activeDesktopDisplay=Display.INVALID_DISPLAY;
         settingsHandler.removeCallbacks(followCastCursor);
-        WirelessDisplay.get(this).setWebInput(null);
+        WirelessDisplay.get(this).setWebInput(null, null);
         if (castCursor != null) { castCursor.close(); castCursor = null; }
         if(cast!=null)cast.close();
         AppUpdate.get(this).removeListener(updateChanged);
@@ -3048,7 +3040,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         AudioRoute.get(this).detachInjector();
         AudioRoute.get(this).setWireless(false);
         AudioRoute.get(this).setCar(false);
-        closeToolbar();
+        gamePassthrough=false;
         if(notifications!=null) notifications.close();
         if(macProfiles!=null) macProfiles.close();
         if(panel!=null) panel.close();
