@@ -175,3 +175,22 @@ Test ordered ten-millisecond input as well as a delayed burst. Compare all
 output timestamps and frame sizes, actual startup time, per-thread CPU time,
 decoder calls and underrun deltas. Replay without an audio device can check
 codec behavior but cannot measure speaker latency or audible interruptions.
+
+### Open follow-up — long delivery gaps (1.2.0-beta.23)
+
+Deferred after the 15 Ultra tests on 2026-12-22. Local polling changes reduce
+avoidable waits but do not prevent starvation on long delivery gaps. Replaying
+three measured arrival traces with synthetic AAC on the phone and a simulated
+200 ms sink produced six underrun events on both builds. A separate steady
+trace had none. This is not a measurement of speaker latency.
+
+An independent UDP probe and the audio reader both stalled for 354 ms.
+Requesting low-latency Wi-Fi on the phone did not reliably remove the gaps.
+Higher Mac-to-gateway round trips coincided with later packet arrivals on
+the phone. The cause of the longest stalls is still unconfirmed.
+
+Next time, compare Mac Wi-Fi with wired Ethernet, keeping the phone, network
+path beyond the gateway, video and pause sequence as similar as possible.
+Correlate sender pacing, both gateway delays, reader and feed peaks, actual
+mixer deficits and A/V timing during audible playback. Keep present latency
+targets and do not conceal late delivery by discarding intact samples.
