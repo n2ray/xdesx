@@ -56,7 +56,6 @@ public final class Touchpad {
     private int state = IDLE;
     private int maxFingers, fingers;
     private long previousMoveAt;
-    private float trackingSpeed; // dp/ms, smoothed across one stroke
     private long downAt, lastTapUp = Long.MIN_VALUE / 2;
     private float downX, downY;
     private float lastX, lastY, travelDp, armedTravelDp, pendingX, pendingY;
@@ -129,7 +128,6 @@ public final class Touchpad {
                 fingers = maxFingers = 1;
                 downAt = t.time;
                 previousMoveAt = downAt;
-                trackingSpeed = 0;
                 travelDp = 0;
                 gestured = scrolled = false;
                 rest.clear();
@@ -213,7 +211,6 @@ public final class Touchpad {
         if (tuning.desktopPad && state == MULTI && !multi.isDone()) {
             if (fingers == 3) {
                 threeDownAt = t.time;
-                trackingSpeed = 0;
                 rest.clear();
             }
             feedMulti(t);
@@ -335,25 +332,10 @@ public final class Touchpad {
             if (rest.add(dxDp * tuning.pointerSpeed, dyDp * tuning.pointerSpeed)) out.move(rest.dx, rest.dy);
             return;
         }
-        if (tuning.macTracking) {
+        if (tuning.desktopPad) {
             float x = dxDp * tuning.physicalX, y = dyDp * tuning.physicalY;
             float gain = tuning.pointerSpeed * MacTracking.gain(Math.hypot(x, y) / interval);
             if (rest.add(x * gain, y * gain)) out.move(rest.dx, rest.dy);
-            return;
-        }
-        if (tuning.desktopPad) {
-            // Gain in output counts per dp. Slow corrections stay precise on high-density phones.
-            float speed = (float) Math.hypot(dxDp, dyDp) / interval;
-            // Filter only the gain, so the pointer still responds to each movement immediately.
-            float weight = (float) -Math.expm1(-interval / 35.0);
-            trackingSpeed += weight * (speed - trackingSpeed);
-            // Leave headroom for the HDMI mouse seat's own acceleration.
-            float excess = Math.max(0f, trackingSpeed - 1f);
-            float fast = excess / (1f + excess);
-            // Squaring the fast portion keeps the slope continuous at the start of a flick.
-            float gain = tuning.pointerSpeed * (1f + 1.25f * trackingSpeed / (1f + trackingSpeed)
-                    - 0.15f * fast * fast);
-            if (rest.add(dxDp * gain, dyDp * gain)) out.move(rest.dx, rest.dy);
             return;
         }
         float gain = tuning.gain((float) Math.hypot(dxDp, dyDp)), d = tuning.density;
@@ -491,15 +473,15 @@ public final class Touchpad {
     private void endScroll(Touches release) {
         emitScroll(Input.END, 0, 0);
         state = DONE;
-        if (tuning.macTracking) velocity.atRelease(release.time, release.centroidX(), release.centroidY());
+        if (tuning.desktopPad) velocity.atRelease(release.time, release.centroidX(), release.centroidY());
         else velocity.compute();
         float d = tuning.density;
         // The coast keeps to the axis the scroll was held to
-        if (!momentum.start(axisLock.freeX() ? velocity.x() : 0, axisLock.freeY() ? velocity.y() : 0, d, tuning.macTracking)) return;
+        if (!momentum.start(axisLock.freeX() ? velocity.x() : 0, axisLock.freeY() ? velocity.y() : 0, d, tuning.desktopPad)) return;
         coasting = true;
         coastAt = scheduler.now();
         emitScroll(Input.MOMENTUM_BEGIN, 0, 0);
-        if (!tuning.macTracking) coastScroll(Input.MOMENTUM, momentum.firstX(), momentum.firstY());
+        if (!tuning.desktopPad) coastScroll(Input.MOMENTUM, momentum.firstX(), momentum.firstY());
         scheduler.post(coast, MOMENTUM_FRAME_MS);
     }
 

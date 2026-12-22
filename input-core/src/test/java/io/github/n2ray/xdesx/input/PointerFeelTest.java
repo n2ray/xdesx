@@ -21,10 +21,6 @@ public class PointerFeelTest {
         return rec;
     }
 
-    private static float desktopGain(float dpPerMs, int interval) {
-        return desktopGain(dpPerMs, interval, false);
-    }
-
     private static float desktopGain(float dpPerMs, int interval, boolean systemPointer) {
         Tuning t = new Tuning();
         t.desktopPad = true;
@@ -47,24 +43,10 @@ public class PointerFeelTest {
                 assertEquals(1f, desktopGain(speed, interval, true), 0.001f);
     }
 
-    @Test public void desktopGainProgressesThroughMidrangeAcrossReportRates() {
-        float previous = 0;
-        for (float speed : new float[]{0.1f, 0.35f, 0.65f, 0.9f, 1.4f, 2f}) {
-            float gain = desktopGain(speed, 8);
-            assertTrue(gain > previous);
-            if (previous > 0) assertTrue(gain - previous < 0.25f);
-            assertEquals(gain, desktopGain(speed, 16), 0.03f);
-            previous = gain;
-        }
-    }
-
-    @Test public void desktopFastSwipesGetAGentleTrim() {
-        for (float speed : new float[]{0.5f, 1f, 2f, 3f, 5f}) {
-            float previousGain = 1f + 1.25f * speed / (1f + speed);
-            float measuredGain = desktopGain(speed, 8);
-            if (speed <= 1f) assertEquals(previousGain, measuredGain, 0.006f);
-            else assertTrue(measuredGain < previousGain * 0.99f && measuredGain > previousGain * 0.94f);
-        }
+    @Test public void desktopDefaultsToMacBookGainAcrossSpeedsAndReportRates() {
+        for (float speed : new float[]{0.1f, 0.35f, 0.65f, 0.9f, 1.4f, 2f, 3f, 5f})
+            for (int interval : new int[]{8, 16})
+                assertEquals(MacTracking.gain(speed), desktopGain(speed, interval, false), 1f / (400 * speed));
     }
 
     @Test public void threeFingerDragMovesImmediatelyAndReleasesOnLiftOrCancel() {

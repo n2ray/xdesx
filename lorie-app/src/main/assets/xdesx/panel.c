@@ -31,7 +31,7 @@ typedef struct {
     GtkAdjustment *volume_level;
     int wifi_bars,previous_volume,year,month,day;
     GtkWidget *detail_popup,*battery_button;
-    int mouse,pad,padprofile,limit,reverse,remember,opened,battery,charging;
+    int mouse,pad,limit,reverse,remember,opened,battery,charging;
     char palette[55],network[64],profile[64],options[96];
     char placed[64]; // the layout key (screen) the windows are placed for; profile once a screen change is relaid
     GtkWidget *mac_manager;
@@ -428,7 +428,8 @@ static void refresh(Panel *p) {
         p->fps=0; // an older line has no limit field: Unlimited, not the previous screen's
         p->filter=1;
         p->clock_format=0;
-        sscanf(fields[3],"%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d",&p->mouse,&p->pad,&p->limit,&p->reverse,&p->remember,&p->opened,&seq,&p->language,&lang,&p->appearance,&dark,&p->padprofile,&p->rotation,&p->fps,&p->filter,&p->clock_format);
+        // Skip the retired tracking slot on both old and new state lines.
+        sscanf(fields[3],"%d %d %d %d %d %d %d %d %d %d %d %*d %d %d %d %d",&p->mouse,&p->pad,&p->limit,&p->reverse,&p->remember,&p->opened,&seq,&p->language,&lang,&p->appearance,&dark,&p->rotation,&p->fps,&p->filter,&p->clock_format);
         gboolean language_changed=lang!=ui_language;
         gboolean palette_changed=dark!=p->dark;
         const char *wire=g_strv_length(fields)>7?fields[7]:"";

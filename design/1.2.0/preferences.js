@@ -14,7 +14,6 @@ const extraState = {
 
   mouseRate: "标准",
   padRate: "标准",
-  padType: "MacBook",
   exempt: false,
   ubuntuPage: "system",
   install: "ready",
@@ -647,8 +646,7 @@ function inputPage() {
     group("鼠标", setting("鼠标速度", pick("mouseRate", speeds))) +
     group(
       "触摸板",
-      setting("触摸板手感", pick("padType", ["MacBook", "经典"])) +
-        setting("触摸板速度", pick("padRate", speeds)) +
+      setting("触摸板速度", pick("padRate", speeds)) +
         toggle("reverse", "arrow-up-down", "自然滚动"),
     ) +
     group(

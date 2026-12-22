@@ -63,13 +63,6 @@ final class TouchpadView extends View {
     /** Its settings, also for fingers on a browser's page (WebTouch). */
     Tuning tuning() { return tuning; }
 
-    void setMacTracking(boolean enabled) {
-        if (tuning.macTracking == enabled) return;
-        pad.cancel();
-        tuning.macTracking = enabled;
-        lastSampleAt = Long.MIN_VALUE;
-    }
-
     void desktopAppearance(boolean dark) {
         if(desktopStyled && desktopDark==dark)return;
         desktopStyled=true;
@@ -119,7 +112,7 @@ final class TouchpadView extends View {
         tuning.rightDrag = rightDrag != null && rightDrag.test(e.getMetaState());
         // UHID stamps reports at delivery. Replaying merged pointer samples there as a burst
         // would change Android's measured velocity; two-finger scroll still uses the actual history.
-        if (tuning.macTracking && (!tuning.systemPointerAcceleration || e.getPointerCount() == 2)
+        if (tuning.desktopPad && (!tuning.systemPointerAcceleration || e.getPointerCount() == 2)
                 && e.getActionMasked() == MotionEvent.ACTION_MOVE) {
             for (int i = 0; i < e.getHistorySize(); i++) {
                 long time = e.getHistoricalEventTime(i);

@@ -38,7 +38,7 @@ final class XdesxPanelState {
     private String profile = "";
     private String battery = "电量未知", previous = "";
     int mouseSpeed,padSpeed,limit,opened,returnSequence;
-    boolean reverse,remember,macTracking;
+    boolean reverse,remember;
     String layoutKey="default";
     int language, appearance;
     int rotation = -1; // Only offered on a wired display with a connected controller.
@@ -68,7 +68,6 @@ final class XdesxPanelState {
         appearance=prefs.getInt("appearance",0);
         mouseSpeed=prefs.getInt("mouse",100);
         padSpeed=prefs.getInt("pad",100);
-        macTracking=prefs.getBoolean("macTracking",true);
         limit=prefs.getInt("limit",3);
         reverse=prefs.getBoolean("reverse",false);
         remember=prefs.getBoolean("remember",true);
@@ -173,7 +172,7 @@ final class XdesxPanelState {
     }
     void saveOptions() {
         prefs.edit().putInt("language",language).putInt("appearance",appearance).putInt("mouse",mouseSpeed).putInt("pad",padSpeed).putInt("limit",limit)
-            .putBoolean("macTracking",macTracking).putBoolean("reverse",reverse).putBoolean("remember",remember).apply();
+            .putBoolean("reverse",reverse).putBoolean("remember",remember).apply();
         publish();
     }
     void save() {
@@ -335,8 +334,9 @@ final class XdesxPanelState {
         int clockFormat=prefs.getInt("clock-format",0);
         java.text.DateFormat clock=clockFormat==0 ? DateFormat.getTimeFormat(context) :
             new java.text.SimpleDateFormat(clockFormat==1?"HH:mm":"h:mm a",locale);
+        // Keep the retired tracking slot at 1 so rotation and subsequent fields stay aligned.
         String state = scale+"\n"+render+"\n"+indicators.connection+"     "+battery+"     "+date+"\t"+
-            clock.format(now)+"\n"+mouseSpeed+" "+padSpeed+" "+limit+" "+(reverse?1:0)+" "+(remember?1:0)+" "+opened+" "+returnSequence+" "+language+" "+effectiveLanguage+" "+appearance+" "+(dark?1:0)+" "+(macTracking?1:0)+" "+rotation+" "+fps+" "+filter+" "+clockFormat+"\n"+layoutKey+"\n"+indicators.tooltip+"\n"+imeName.replaceAll("[\r\n]"," ")+"\n"+Style.desktopPalette+"\n"+indicators.bars+" "+volume+" "+max+" "+(audio.isVolumeFixed()?1:0)+"\n"+power;
+            clock.format(now)+"\n"+mouseSpeed+" "+padSpeed+" "+limit+" "+(reverse?1:0)+" "+(remember?1:0)+" "+opened+" "+returnSequence+" "+language+" "+effectiveLanguage+" "+appearance+" "+(dark?1:0)+" 1 "+rotation+" "+fps+" "+filter+" "+clockFormat+"\n"+layoutKey+"\n"+indicators.tooltip+"\n"+imeName.replaceAll("[\r\n]"," ")+"\n"+Style.desktopPalette+"\n"+indicators.bars+" "+volume+" "+max+" "+(audio.isVolumeFixed()?1:0)+"\n"+power;
         // Insets keep their 1.1.2 position. Optional output labels follow.
         java.util.Calendar local = day.getCalendar();
         state += "\n" + endLeft + " " + endRight + " " + local.get(java.util.Calendar.YEAR)

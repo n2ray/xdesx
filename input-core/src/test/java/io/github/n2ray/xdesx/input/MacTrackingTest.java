@@ -17,7 +17,7 @@ public class MacTrackingTest {
     private int stroke(float density, float xdpi, int period, boolean system) {
         Tuning t = new Tuning();
         t.density = density;
-        t.macTracking = t.desktopPad = true;
+        t.desktopPad = true;
         t.systemPointerAcceleration = system;
         t.physicalX = density * 160 / xdpi;
         Recorder out = new Recorder();

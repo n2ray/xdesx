@@ -167,9 +167,17 @@ public class DesktopPadTest {
                 "button 1 down", "move 0 12", "button 1 up"), rec.raw);
     }
 
-    @Test public void macTrackingAlsoStartsAtFirstDeliberateMove() {
+    @Test public void desktopCoastStartsOnTheNextFrameWithoutAnExtraWheelStep() {
+        land(2);
+        for (int i = 0; i < 10; i++) move(0, 5);
+        lift();
+        assertTrue(rec.raw.get(rec.raw.size() - 1).startsWith("scroll momentumBegin "));
+        clock.advance(time + 16);
+        assertTrue(rec.raw.get(rec.raw.size() - 1).startsWith("scroll momentum "));
+    }
+
+    @Test public void defaultDesktopTrackingStartsAtFirstDeliberateMove() {
         tuning.systemPointerAcceleration = false;
-        tuning.macTracking = true;
         land(3);
         move(0, 7);
         assertTrue(rec.moveY > 0);

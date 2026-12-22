@@ -443,7 +443,6 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     private int phoneInputDisplay(XdesxWindow target) {
         return target==fullWindow ? external : target==null ? -1 : target.displayId();
     }
-    private boolean macPad() {return panel!=null && panel.macTracking;}
     private final Set<Integer> physicalPointers=new HashSet<>();
     private boolean linearFullscreenPad;
     private int linearDisplay=-1;
@@ -465,7 +464,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
 
     private void updateFullscreenPad() {
         int target=injector!=null && !switching && !gamePassthrough && fullWindow!=null?external:-1;
-        boolean wanted=target>=0 && !macStreamPad() && macPad() && physicalPointers.isEmpty();
+        boolean wanted=target>=0 && !macStreamPad() && physicalPointers.isEmpty();
         if(target==linearDisplay && (wanted==linearRequest || padButtons!=0))return;
         linearDisplay=target;
         linearRequest=wanted;
@@ -478,7 +477,6 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
 
     private boolean padUsesSystemCurve() {
         updateFullscreenPad();
-        if(!macPad())return !phoneMode && desktopNative && injector!=null && fullWindow==null;
         return fullWindow!=null && !macStreamPad() && desktopNative && !linearFullscreenPad;
     }
 
@@ -500,10 +498,9 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
 
     private void gestureMove(int x,int y) {
-        float speed=panel==null?1f:panel.padSpeed/100f;
+        if(panel==null || switching || gamePassthrough)return;
+        float speed=panel.padSpeed/100f;
         float dx=x*speed,dy=y*speed;
-        if(!macPad()) {movePointer(dx,dy);return;}
-        if(switching || gamePassthrough)return;
         if(fullWindow==null) {
             if(!phoneMode && !casting()) MainActivity.xdesxPhonePointer();
             input.moveCalibrated(dx*padScale(true),dy*padScale(true));
@@ -514,7 +511,6 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
 
     private boolean gestureInput(int op,float x,float y) {
-        if(!macPad())return padInput(op,x,y);
         if(switching || gamePassthrough)return true;
         updateFullscreenPad();
         if(fullWindow==null) {
@@ -1460,8 +1456,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 if(padButtons==0)updateFullscreenPad();
             }
             public void scroll(int phase,float x,float y) { float sign=panel!=null && panel.reverse?-1:1; if (!gestureInput(3,x*sign,y*sign)) {
-                    float factor=macPad()?2:1;
-                    input.scrollFine(y*sign*factor,x*sign*factor,phase);
+                    input.scrollFine(y*sign*2,x*sign*2,phase);
                 } }
         };
         pad=new TouchpadView(this, padOutput, this::padUsesSystemCurve, this::padRightDrag);
@@ -1505,7 +1500,6 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         leaveFullscreenOnChange=getSharedPreferences("xdesx-phone",MODE_PRIVATE).getBoolean("leave-fullscreen",false);
         widgets=new DesktopWidgets(this,layout);
         panel=new XdesxPanelState(this, () -> { if (linux != null) linux.regionSourceChanged(); }, this::keyboardEnvironmentChanged);
-        pad.setMacTracking(panel.macTracking);
         functionKeys=new PhoneFunctionKeys(layout,pad,phoneViewport,this::functionKey,this::phoneText,getString(com.termux.x11.app.R.string.xu_move_keys));
         controls=new XdesxPhoneControls(this,column,functionKeys,new XdesxPhoneControls.Actions() {
             public boolean canStartPhoneDesktop(){return external<0 && !phoneMode && displays!=null && output()==null;}
@@ -2510,8 +2504,6 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             case "appearance":
                 setAppearance(value); return;
             case "mouse": panel.mouseSpeed=value; panel.saveOptions(); return;
-            case "padprofile":
-                pad.setMacTracking(value==1); panel.macTracking=value==1; updateFullscreenPad(); panel.saveOptions(); return;
             case "pad": panel.padSpeed=value; panel.saveOptions(); return;
             case "limit": panel.limit=value; panel.saveOptions(); return;
             case "filter": if (savedRender!=0) revertRender.run();

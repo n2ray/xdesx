@@ -555,8 +555,6 @@ static void settings_contents(Panel *p) {
     setting_row(view,T("鼠标速度"),"mouse",speed,sp,3,&p->mouse);
     linux_heading(view,T("触摸板"));
     g_object_set_data(G_OBJECT(view),"option-group",settings_card(view));
-    const char *tracking[]={"MacBook",T("经典")};
-    setting_row(view,T("触摸板手感"),"padprofile",yesno,tracking,2,&p->padprofile);
     setting_row(view,T("触摸板速度"),"pad",speed,sp,3,&p->pad);
     setting_row(view,T("自然滚动"),"reverse",yesno,yn,2,&p->reverse);
     linux_heading(view,T("键盘"));

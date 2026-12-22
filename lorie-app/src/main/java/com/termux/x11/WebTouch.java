@@ -85,7 +85,6 @@ final class WebTouch implements Scheduler {
             tuning.pointerSpeed = like.pointerSpeed;
             tuning.scrollStepDp = like.scrollStepDp;
             tuning.naturalScroll = like.naturalScroll;
-            tuning.macTracking = like.macTracking;
         }
         tuning.rightDrag = like.rightDrag;
         tuning.systemPointerAcceleration = like.systemPointerAcceleration;

@@ -347,8 +347,6 @@ static const char *T(const char *source) {
         {"结束外屏桌面？", "End the desktop session?", "結束外接螢幕桌面？"},
         {"结束桌面", "End Session", "結束桌面工作階段"},
         {"继续下载", "Resume Download", "繼續下載"},
-        {"触摸板手感", "Trackpad feel", "觸控板手感"},
-        {"经典", "Classic", "經典"},
         {"触摸板速度", "Trackpad speed", "觸控板速度"},
         {"记住窗口布局", "Remember window layout", "記住視窗佈局"},
         {"设备名称", "Device name", "設備名稱"},
