@@ -1,8 +1,4 @@
 <resources>
-    <string name="widget_title">Android 小工具</string>
-    <string name="widget_add">新增小工具</string>
-    <string name="widget_remove">移除小工具</string>
-    <string name="widget_remove_confirm">從 xdesx 桌面移除此小工具？</string>
     <string name="widget_missing">小工具暫時無法使用</string>
     <string name="widget_unavailable">無法載入小工具，請檢查提供此工具的應用程式後重試。</string>
 </resources>

@@ -65,6 +65,14 @@ With the phone in landscape, the trackpad button on the toolbar switches between
 
 Use **Keyboard** for the phone input method. Customize the function key strip under **More**, where you can also keep several named sets of keys and tap a tab to switch. If audio is playing on the wrong device, check **More → Audio output**.
 
+### Widgets and wallpaper
+
+1. Right-click a blank part of the desktop and choose **Add widget**. Browse by app or search by name, then select a preview. Complete any Android authorization or setup prompts on your phone. The available widgets come from apps installed on the phone.
+2. Drag a widget to a free grid position. Widgets snap into place without overlapping. Use the mouse wheel or scroll with two fingers on the touchpad in lists such as calendars and mail. Open **Desktop widgets** to resize supported widgets, lock their positions or remove them. If a widget will not move, turn off **Lock widget position**.
+3. Portrait and landscape on the phone have separate layouts. External displays keep their own layouts by display identity. Reconnect the original display to change or remove its widgets. Check the visible widgets before sharing a desktop. Other people may see messages or appointments.
+
+In **Settings → Wallpaper**, set Refraction to follow the system, select its light or dark version, or choose a picture or solid color. The touchpad now uses one acceleration curve automatically.
+
 ## 4. Run Ubuntu software on the phone
 
 1. In the desktop's X menu, open **Settings → Ubuntu / Linux → Install Ubuntu**. Use Wi-Fi and leave space for the download, unpacked system and apps.

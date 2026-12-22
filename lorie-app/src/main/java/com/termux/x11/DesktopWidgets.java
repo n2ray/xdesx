@@ -57,6 +57,11 @@ final class DesktopWidgets {
         if(host==null) {
             manager=AppWidgetManager.getInstance(activity);
             host=new AppWidgetHost(activity,HOST) {
+                @Override public void stopListening() {
+                    // Release the previous screen's views and pixel buffers, keeping its bound IDs.
+                    try { super.stopListening(); }
+                    finally { super.clearViews(); }
+                }
                 @Override protected AppWidgetHostView onCreateView(Context context,int id,AppWidgetProviderInfo info) {
                     return new ProviderView(context);
                 }
@@ -477,6 +482,9 @@ final class DesktopWidgets {
             super.onLayout(changed,l,t,r,b);
             if(updated)changed();
         }
+        // This offscreen tile has its own output. Forwarding damage to the phone
+        // would invalidate the activity even though dispatchDraw is empty.
+        @android.annotation.SuppressLint("MissingSuperCall")
         @Override public void onDescendantInvalidated(View child,View target) {
             changed();
         }

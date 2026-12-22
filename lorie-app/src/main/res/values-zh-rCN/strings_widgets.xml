@@ -1,8 +1,4 @@
 <resources>
-    <string name="widget_title">Android 小组件</string>
-    <string name="widget_add">添加小组件</string>
-    <string name="widget_remove">移除小组件</string>
-    <string name="widget_remove_confirm">从 xdesx 桌面移除这个小组件？</string>
     <string name="widget_missing">小组件暂不可用</string>
     <string name="widget_unavailable">无法加载小组件，请检查提供此组件的应用后重试。</string>
 </resources>

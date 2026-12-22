@@ -5,7 +5,6 @@
     <string name="xu_canceling_download">Canceling download…</string>
     <string name="xu_check_the_device_address_and_account">Check the device address and account.</string>
     <string name="xu_connection_permissions">Connection &amp; Permissions</string>
-    <string name="xu_desktop_controls">Desktop Controls</string>
     <string name="xu_desktop_controls_are_authorized">Desktop controls are authorized.</string>
     <string name="xu_pad_exit_game">Exit Passthrough</string>
     <string name="xu_direct_game_input">Input Passthrough</string>
@@ -20,7 +19,6 @@
     <string name="xu_no_image_picker_is_available">No image picker is available.</string>
     <string name="xu_not_installed">Not installed</string>
     <string name="xu_open_notification_settings">Open Notification Settings</string>
-    <string name="xu_open_permissions">Open Permissions</string>
     <string name="xu_refresh_the_linux_application_list">Refresh the Linux application list.</string>
     <string name="xu_desktop_recovery">Windows or menus look wrong</string>
     <string name="xu_desktop_restore">Restore display</string>

@@ -221,6 +221,35 @@ static void find_toggle(GtkWidget *w,gpointer data){
     if(GTK_IS_TOGGLE_BUTTON(w))*(GtkWidget**)data=w;
     else if(GTK_IS_CONTAINER(w))gtk_container_forall(GTK_CONTAINER(w),find_toggle,data);
 }
+static void check_power(void){
+    int saved=ui_language;
+    const char *labels[]={"Request exemption","申请豁免","申請豁免"};
+    const char *status[]={"Battery optimization is off for xdesx","xdesx 已获电池优化豁免","xdesx 已獲電池最佳化豁免"};
+    for(ui_language=1;ui_language<=3;ui_language++){
+        LinuxControls c={0};
+        GtkWidget *page=gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
+        g_object_ref_sink(page);
+        g_assert_true(g_file_set_contents("run/ubuntu-battery","",-1,NULL));
+        battery_card(page,&c);
+        gtk_widget_show_all(page);
+        g_assert_false(gtk_widget_get_visible(c.battery_button));
+        g_assert_cmpstr(gtk_button_get_label(GTK_BUTTON(c.battery_button)),==,labels[ui_language-1]);
+        g_assert_cmpstr(g_object_get_data(G_OBJECT(c.battery_button),"notify-action"),==,"battery-exempt");
+        for(int i=0;i<3;i++){
+            g_assert_true(g_file_set_contents("run/ubuntu-battery",i==1?"1":"0",-1,NULL));
+            load_battery(&c);
+            gtk_widget_show_all(page);
+            g_assert_cmpint(gtk_widget_get_visible(c.battery_button),==,i!=1);
+            g_assert_cmpint(gtk_widget_get_visible(c.battery_help),==,i!=1);
+            if(i==1)g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(c.battery_status)),==,status[ui_language-1]);
+        }
+        gtk_widget_destroy(page);
+        g_object_unref(page);
+    }
+    ui_language=saved;
+    puts("PASS battery exemption status and actions in three languages");
+}
+
 static void check_dropdown(Panel *p){
     find_render(p->stack,p);
     GtkWidget *combo=g_object_get_data(G_OBJECT(p->stack),"test-render"),*button=NULL;
@@ -410,6 +439,7 @@ int main(int argc,char **argv){
     check_popup(dock,p->notification_popup,14);
     capture("notices.png");
     gtk_widget_hide(p->notification_popup);
+    check_power();
     settings_open(NULL,p);settle(200);
     capture("display.png");
     check_dropdown(p);

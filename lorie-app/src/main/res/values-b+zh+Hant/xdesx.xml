@@ -5,7 +5,6 @@
     <string name="xu_canceling_download">正在取消下載…</string>
     <string name="xu_check_the_device_address_and_account">請檢查設備地址和帳號</string>
     <string name="xu_connection_permissions">連接與授權</string>
-    <string name="xu_desktop_controls">桌面控制</string>
     <string name="xu_desktop_controls_are_authorized">桌面控制已授權</string>
     <string name="xu_pad_exit_game">退出直通</string>
     <string name="xu_direct_game_input">鍵鼠直通</string>
@@ -20,7 +19,6 @@
     <string name="xu_no_image_picker_is_available">沒有可用的圖片選擇器</string>
     <string name="xu_not_installed">未安裝</string>
     <string name="xu_open_notification_settings">打開通知設定</string>
-    <string name="xu_open_permissions">打開權限設定</string>
     <string name="xu_refresh_the_linux_application_list">請刷新 Linux 應用程式列表</string>
     <string name="xu_desktop_recovery">視窗或選單畫面異常</string>
     <string name="xu_desktop_restore">恢復顯示</string>

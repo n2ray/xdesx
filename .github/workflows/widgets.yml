@@ -1,0 +1,36 @@
+name: Android widget lifecycle
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/widgets.yml'
+      - 'tools/xdesx/widget-test/**'
+      - 'lorie-app/src/main/java/com/termux/x11/DesktopWidgets.java'
+      - 'lorie-app/src/main/res/values/strings_widgets.xml'
+permissions:
+  contents: read
+jobs:
+  widgets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v7
+    - name: Run widget lifecycle test on a disposable Android 15 emulator
+      run: |
+        export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+        image='system-images;android-35;default;x86_64'
+        sdkmanager 'platforms;android-35' 'build-tools;35.0.0' emulator "$image"
+        sudo setfacl -m "u:$USER:rw" /dev/kvm
+        echo no | avdmanager create avd -n WidgetTest -k "$image"
+        emulator -avd WidgetTest -port 5554 -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -memory 3072 >"$RUNNER_TEMP/emulator.log" 2>&1 &
+        trap 'adb -s emulator-5554 emu kill || true' EXIT
+        for i in {1..120}; do
+          if [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]]; then
+            adb -s emulator-5554 shell wm dismiss-keyguard
+            bash tools/xdesx/widget-test/run.sh emulator-5554
+            exit 0
+          fi
+          sleep 2
+        done
+        tail -40 "$RUNNER_TEMP/emulator.log"
+        exit 1

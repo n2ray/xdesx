@@ -17,6 +17,17 @@ ext.xdesxVersionCode = {
     m.group(1).toInteger() * 10000 + m.group(2).toInteger() * 100 + m.group(3).toInteger()
 }()
 
+// Give both APKs the same upgrade order, including beta -> final of the same version.
+// Preserve the original codes for local development and legacy -xdesx builds.
+ext.xdesxApkVersionCode = {
+    def name = xdesxVersionName
+    if (!project.hasProperty('xdesxVersion') || name.contains('-xdesx.')) return xdesxVersionCode
+    def suffix = name.tokenize('.').last()
+    def prerelease = name.contains('-preview') || name.contains('-beta') || name.contains('-rc')
+    def build = prerelease ? (suffix.isInteger() ? suffix.toInteger() : 1) : 999
+    return 1000000 + xdesxVersionCode * 1000 + build
+}()
+
 // Single source of truth for the NDK version. Anything building :lorie (this repo's own
 // lorie-app, or a host app integrating it) should read this instead of letting AGP pick its
 // own default, otherwise :lorie's CMake config differs between them and its native code gets

@@ -2,6 +2,12 @@
 static int ui_language=2;
 static const char *T(const char *source) {
     static const struct { const char *source,*en,*hant; } catalog[]={
+        {"后台与电量","Background activity and battery","背景活動與電量"},
+        {"正在读取电量优化状态","Checking battery optimization…","正在讀取電池最佳化狀態"},
+        {"xdesx 已获电池优化豁免","Battery optimization is off for xdesx","xdesx 已獲電池最佳化豁免"},
+        {"电池优化可能会暂停后台下载和更新","Battery optimization may pause background downloads and updates","電池最佳化可能會暫停背景下載和更新"},
+        {"申请豁免","Request exemption","申請豁免"},
+        {"请在手机上确认系统请求。","Confirm the request on your phone.","請在手機上確認系統要求。"},
         {"折光 · 跟随系统","Refraction · System","折光 · 跟隨系統"},
         {"折光 · 浅色","Refraction · Light","折光 · 淺色"},
         {"折光 · 深色","Refraction · Dark","折光 · 深色"},

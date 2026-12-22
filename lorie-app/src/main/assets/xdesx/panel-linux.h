@@ -3,7 +3,7 @@ typedef struct {
     GtkWidget *driver, *driver_test, *driver_restart;
     GtkWidget *region, *language, *zone, *region_hint, *save;
     GtkWidget *ssh, *enable, *network, *status, *keys, *retry;
-    GtkWidget *battery, *battery_status, *battery_button;
+    GtkWidget *battery, *battery_status, *battery_button, *battery_help;
     gchar *region_state, *ssh_state;
     gboolean updating, pending_region, ssh_enabled, ssh_lan;
 } LinuxControls;
@@ -449,23 +449,27 @@ static void ssh_card(GtkWidget *page,LinuxControls *c,Panel *panel) {
  * downloads and updates stop. */
 static void load_battery(LinuxControls *c) {
     g_autofree gchar *state=NULL;
-    gboolean known=g_file_get_contents("run/ubuntu-battery",&state,NULL,NULL);
-    gboolean granted=known && !g_strcmp0(state,"1");
+    gboolean known=g_file_get_contents("run/ubuntu-battery",&state,NULL,NULL) &&
+        (!strcmp(state,"0") || !strcmp(state,"1"));
+    gboolean granted=known && state[0]=='1';
     gtk_label_set_text(GTK_LABEL(c->battery_status),!known?T("正在读取电量优化状态"):granted?
-        T("已开启：Doze 不会限制 xdesx"):T("未开启：Doze 会暂停 xdesx 的网络和更新"));
-    gtk_button_set_label(GTK_BUTTON(c->battery_button),granted?T("修改设置"):T("去开启"));
-    gtk_widget_set_sensitive(c->battery_button,!granted);
+        T("xdesx 已获电池优化豁免"):T("电池优化可能会暂停后台下载和更新"));
+    gtk_widget_set_visible(c->battery_button,known && !granted);
+    gtk_widget_set_visible(c->battery_help,known && !granted);
 }
 static void battery_card(GtkWidget *page,LinuxControls *c) {
     c->battery=settings_card(page);
     linux_heading(c->battery,T("后台与电量"));
     c->battery_status=notification_label("");
     gtk_box_pack_start(GTK_BOX(c->battery),c->battery_status,FALSE,FALSE,0);
-    c->battery_button=notify_button("","battery-exempt");
+    c->battery_button=notify_button(T("申请豁免"),"battery-exempt");
     gtk_widget_set_halign(c->battery_button,GTK_ALIGN_START);
+    gtk_widget_show_all(c->battery_button);
+    gtk_widget_set_no_show_all(c->battery_button,TRUE);
     gtk_box_pack_start(GTK_BOX(c->battery),c->battery_button,FALSE,FALSE,0);
-    gtk_box_pack_start(GTK_BOX(c->battery),notification_label(
-        T("电量优化豁免是手机的一项设置：xdesx 只能打开系统的那个对话框，由你确认。")),FALSE,FALSE,0);
+    c->battery_help=notification_label(T("请在手机上确认系统请求。"));
+    gtk_widget_set_no_show_all(c->battery_help,TRUE);
+    gtk_box_pack_start(GTK_BOX(c->battery),c->battery_help,FALSE,FALSE,0);
     load_battery(c);
 }
 

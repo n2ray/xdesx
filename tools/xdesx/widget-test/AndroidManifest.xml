@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.termux.x11.widgetqa">
+<uses-sdk android:minSdkVersion="31" android:targetSdkVersion="34"/>
+<queries><intent><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent></queries>
+<application android:label="Widget QA">
+<activity android:name="com.termux.x11.WidgetQA" android:launchMode="singleTask" android:exported="true"/>
+<receiver android:name="com.termux.x11.WidgetQA$Lists" android:label="QA Tile" android:exported="false">
+<intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+<meta-data android:name="android.appwidget.provider" android:resource="@xml/tile"/>
+</receiver></application></manifest>

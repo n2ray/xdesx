@@ -11,7 +11,7 @@ android {
         minSdkVersion 21
         targetSdkVersion 34
         // Same version as xdesx itself, from -PxdesxVersion (see lorie/version.gradle)
-        versionCode xdesxVersionCode
+        versionCode xdesxApkVersionCode
         versionName xdesxVersionName
     }
 
