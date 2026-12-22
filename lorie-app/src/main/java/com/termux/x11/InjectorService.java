@@ -1244,6 +1244,10 @@ public class InjectorService extends IInjector.Stub {
         }
     }
 
+    @Override public void wiredDisplayChanged(int id) {
+        if (!sessionOver) panels.wiredChanged(id);
+    }
+
     @Override public boolean routeXdesxdesxtop(int id) {
         synchronized(appDisplays) {
             if(sessionOver || xdesxFullscreenWindow>=0) return false;
@@ -1257,6 +1261,7 @@ public class InjectorService extends IInjector.Stub {
                 desktopPad=new DesktopMouse();
                 desktopTarget=id;
                 desktopIme.place(id,true);
+                if (!appDisplays.containsKey(id)) panels.wiredRoute(id);
                 return true;
             } catch(Exception | LinkageError e) {
                 closeDesktopRoute();
@@ -1306,6 +1311,7 @@ public class InjectorService extends IInjector.Stub {
     }
 
     private void closeDesktopRoute() {
+        panels.wiredRoute(-1);
         receiverDisplay = -1;
         endWindowPassthrough();
         if(desktopPad!=null) try {desktopPad.close();} catch(java.io.IOException ignored) {}

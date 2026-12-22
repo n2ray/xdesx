@@ -336,7 +336,10 @@ final class XdesxWindow {
             try { frames.join(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
             if (stream!=null) try { stream.close(); } catch (IOException ignored) {}
             for (ImageReader old:retired) closeReader(old);
-            if (reader!=null) closeReader(reader);
+            if (reader!=null) {
+                reader.setOnImageAvailableListener(null,null);
+                closeReader(reader);
+            }
             if (direct!=null) direct.stop(display);
             finished.run();
         }
@@ -378,6 +381,14 @@ final class XdesxWindow {
     private static final long FIRST_FRAME_TIMEOUT_MS=1500;
 
     private void closeReader(ImageReader source) {
+        // A paused or minimised window can retain a frame even after a resize
+        // retires its reader. Release that reference before Android invalidates it.
+        if (hiddenReader==source && hiddenImage!=null) {
+            hiddenImage.close();
+            hiddenImage=null;
+            hiddenReader=null;
+            hiddenReplay=false;
+        }
         if (direct!=null) direct.closeWhenReleased(source);
         else source.close();
     }
@@ -479,7 +490,8 @@ final class XdesxWindow {
             return null;
         }
         reader=fresh;
-        expected.close();
+        expected.setOnImageAvailableListener(null,null);
+        closeReader(expected);
         Log.w("Xdesx","no initial window frame, rebound surface on display "+display);
         return fresh;
     }

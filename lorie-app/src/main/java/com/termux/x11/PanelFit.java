@@ -48,7 +48,7 @@ final class PanelFit {
     private static Method getToken;
     // Looked up once
     private static java.lang.reflect.Constructor<?> newTransaction;
-    private static Method setProjection, applyTransaction, getDisplayInfo;
+    private static Method setProjection, applyTransaction, closeTransaction, getDisplayInfo;
     private static Object displayManagerGlobal;
 
     /**
@@ -126,6 +126,7 @@ final class PanelFit {
 
     /** Every display fitted gets its own size back, when the session ends. */
     synchronized void clearOurs() {
+        wiredRoute(-1);
         if (timer != null) timer.shutdownNow();
         timer = null;
         seen.clear();
@@ -192,24 +193,113 @@ final class PanelFit {
         timer.scheduleWithFixedDelay(this::check, CHECK_MS, CHECK_MS, TimeUnit.MILLISECONDS);
     }
 
-    /** The panel's size projected onto the whole panel. Null, or what went wrong. */
+    // Native-size desktop: unlike a forced WM size, a projection has no saved
+    // setting. Only check on a new wired route or a configuration change.
+    private int wired = -1;
+    private String checked;
+    private int generation;
+    private IBinder owner;
+    private String ownerKey;
+    private PanelViewport original;
+
+    synchronized void wiredRoute(int display) {
+        if (wired == display) return;
+        ++generation;
+        if (owner != null) {
+            try {
+                if (owner.equals(token(wired)) && ownerKey.equals(infoKey(wired))) {
+                    PanelViewport v = original;
+                    project(owner, v.width, v.height, new Rect(v.left, v.top, v.right, v.bottom));
+                }
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+                Log.w(TAG, "restore display " + wired + " projection: " + e);
+            }
+        }
+        owner = null;
+        original = null;
+        checked = null;
+        wired = display;
+        if (display > 0) wiredChanged(display);
+    }
+
+    synchronized void wiredChanged(int display) {
+        if (display <= 0 || display != wired || fitted.containsKey(display)) return;
+        String key = infoKey(display);
+        if (key == null || key.equals(checked)) return;
+        checked = key;
+        int ticket = ++generation;
+        // Never run dumpsys on the input worker or hold a display lock during it.
+        new Thread(() -> {
+            android.os.SystemClock.sleep(350);
+            synchronized (this) { if (ticket != generation) return; }
+            String id = DensityOverride.uniqueId(display);
+            if (id == null || !id.startsWith("local:")) return;
+            String[] dump = InjectorService.exec(2500, "/system/bin/sh", "-c",
+                    "dumpsys -t 2 display | grep 'mViewports='");
+            if (dump[0] != null) return;
+            PanelViewport v = PanelViewport.squeezed(dump[1], display, id);
+            if (v != null) applyWired(ticket, display, key, id, v);
+        }, "xdesx-panel-fit").start();
+    }
+
+    private void applyWired(int ticket, int display, String key, String id, PanelViewport v) {
+        synchronized (this) {
+            if (ticket != generation || fitted.containsKey(display) || !key.equals(infoKey(display))) return;
+        }
+        try {
+            Point initial = new Point(), base = new Point();
+            Object wm = DensityOverride.windowManager();
+            wm.getClass().getMethod("getInitialDisplaySize", int.class, Point.class).invoke(wm, display, initial);
+            wm.getClass().getMethod("getBaseDisplaySize", int.class, Point.class).invoke(wm, display, base);
+            if (!initial.equals(base) || !initial.equals(v.width, v.height)) return;
+            // Loading DisplayControl on first use can be expensive. Do not
+            // block route teardown or input while this display is being probed.
+            IBinder current = token(display);
+            if (current == null) return;
+            synchronized (this) {
+                if (ticket != generation || fitted.containsKey(display) || !key.equals(infoKey(display))
+                        || !id.equals(DensityOverride.uniqueId(display)) || !current.equals(token(display))) return;
+                project(current, v.width, v.height, new Rect(0, 0, v.width, v.height));
+                owner = current;
+                ownerKey = key;
+                original = v;
+                Log.i(TAG, "display " + display + " projection " + (v.right-v.left) + "x" + (v.bottom-v.top)
+                        + " -> " + v.width + "x" + v.height);
+            }
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            Log.w(TAG, "display " + display + " projection skipped: " + e);
+        }
+    }
+
     private String project(int display, int width, int height) {
         try {
             IBinder token = token(display);
             if (token == null) return "no display token";
-            if (newTransaction == null) {
-                Class<?> tc = Class.forName("android.view.SurfaceControl$Transaction");
-                setProjection = tc.getMethod("setDisplayProjection", IBinder.class, int.class, Rect.class, Rect.class);
-                applyTransaction = tc.getMethod("apply");
-                newTransaction = tc.getConstructor();
-            }
-            Object t = newTransaction.newInstance();
-            Rect r = new Rect(0, 0, width, height);
-            setProjection.invoke(t, token, 0, r, new Rect(r));
-            applyTransaction.invoke(t);
+            project(token, width, height, new Rect(0, 0, width, height));
             return null;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             return String.valueOf(e);
+        }
+    }
+
+    private static void project(IBinder token, int width, int height, Rect output) throws ReflectiveOperationException {
+        if (newTransaction == null) {
+            Class<?> tc = Class.forName("android.view.SurfaceControl$Transaction");
+            setProjection = tc.getMethod("setDisplayProjection", IBinder.class, int.class, Rect.class, Rect.class);
+            applyTransaction = tc.getMethod("apply");
+            try { closeTransaction = tc.getMethod("close"); }
+            catch (NoSuchMethodException ignored) { closeTransaction = null; }
+            newTransaction = tc.getConstructor();
+        }
+        Object t = newTransaction.newInstance();
+        try {
+            setProjection.invoke(t, token, 0, new Rect(0, 0, width, height), output);
+            applyTransaction.invoke(t);
+        } finally {
+            if (closeTransaction != null) {
+                try { closeTransaction.invoke(t); }
+                catch (ReflectiveOperationException e) { Log.w(TAG, "close projection transaction", e); }
+            }
         }
     }
 
@@ -233,7 +323,7 @@ final class PanelFit {
      * private API rule is an app's: this runs as the shell user (app_process), where it is allowed.
      */
     @android.annotation.SuppressLint({"BlockedPrivateApi", "DiscouragedPrivateApi", "PrivateApi"})
-    private static Method tokenMethod() throws ReflectiveOperationException {
+    private static synchronized Method tokenMethod() throws ReflectiveOperationException {
         if (getToken != null) return getToken;
         try {
             getToken = Class.forName("android.view.SurfaceControl").getMethod("getPhysicalDisplayToken", long.class);

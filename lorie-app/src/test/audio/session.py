@@ -38,7 +38,10 @@ def check(case):
             path.write_text("#!/bin/sh\nset -eu\n" + body + "\n")
             path.chmod(0o700)
 
-        for name in ("getent", "wireplumber", "pipewire"):
+        if case != "existing":
+            (lab / "wireplumber.conf").write_text("  policy = {\n  }\n")
+        tool("wireplumber", 'echo "$*" > "$LAB/wp-args"')
+        for name in ("getent", "pipewire"):
             tool(name, ":")
         for name in ("xdesk-audiod", "xdesk-camera"):
             tool(name, 'touch "$LAB/' + name + '.started"')
@@ -85,6 +88,7 @@ time.sleep(15)'
         if case in ("stale", "stalled"):
             # Shorten only the failure deadline. Exercise the real timeout on a hung client.
             isolated = isolated.replace('[ "$i" -lt 150 ]', '[ "$i" -lt 25 ]')
+        isolated = isolated.replace("/usr/share/wireplumber/wireplumber.conf", str(lab / "wireplumber.conf"))
         script.write_text(isolated.replace("/etc/xdesk/", tmp + "/"))
         env = dict(PATH=f"{lab}:/usr/bin:/bin", LAB=tmp, HOME=tmp, CASE=case)
         proc = subprocess.Popen(["sh", script, "--audio"], env=env, start_new_session=True)
@@ -100,6 +104,7 @@ time.sleep(15)'
                 time.sleep(.02)
             assert (lab / "xdesk-camera.started").exists()
             assert (lab / "xdesk-audiod.started").exists()
+            assert (lab / "wp-args").read_text().strip() == ("" if case == "existing" else "--profile=policy")
             assert not (lab / "early").exists()
             assert not (lab / "race").exists()
             starts = (lab / "starts").read_text().count("started") if (lab / "starts").exists() else 0

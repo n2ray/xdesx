@@ -149,6 +149,7 @@ interface IInjector {
     void setVirtualDisplayDensity(int displayId, int dpi) = 91;
     // A cast receiver draws the Android fullscreen cursor independently of the picture.
     boolean xdesxCastCursor(int window, int display, boolean enable) = 92;
+    oneway void wiredDisplayChanged(int display) = 94;
     // Transactions 85–87 retired.
     void phoneLoginKeyboard(boolean active) = 88;
     // The Mac proxy's original virtual display id, also while its task is fullscreen.

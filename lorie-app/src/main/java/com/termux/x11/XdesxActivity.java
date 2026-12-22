@@ -2546,6 +2546,10 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     public void onDisplayChanged(int id) {
         if (id==Display.DEFAULT_DISPLAY) updateDesktopRefresh();
         if(id==external && external>0 && panel!=null) {
+            if (injector!=null && desktopNative && TargetDisplay.isWired(displays.getDisplay(id))) {
+                try { injector.wiredDisplayChanged(id); }
+                catch (RemoteException e) { Log.w("Xdesx","wired display change",e); }
+            }
             applyDisplay(true);
             int angle=hdmiRotation.angle();
             if (angle!=panel.rotation) { panel.rotation=angle; panel.publish(); }

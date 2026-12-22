@@ -85,7 +85,23 @@ public final class AudioRoute {
         boolean failed;
         Request(AudioDeviceInfo target, boolean direct) { this.target = target; this.direct = direct; }
     }
-    private final Runnable reconnect = this::devicesChanged;
+    // Port enumeration can take hundreds of milliseconds while HDMI negotiates.
+    // Share one device snapshot, not translated labels, across every panel and player.
+    private volatile AudioDeviceInfo[] sinks;
+    private int portChange;
+    private final Runnable reconnect = this::refreshOutputs;
+
+    private void refreshOutputs() {
+        int change = portChange;
+        worker.execute(() -> {
+            AudioDeviceInfo[] devices = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS);
+            ui.post(() -> {
+                if (change != portChange) return;
+                sinks = devices;
+                devicesChanged();
+            });
+        });
+    }
     private boolean wasMissing;
     /** 注入服务正在启动。这期间不对音轨指定设备，否则会白试几次再报“系统不听”。 */
     private boolean pending;
@@ -115,6 +131,7 @@ public final class AudioRoute {
             private void changed(AudioDeviceInfo[] devices) {
                 for (AudioDeviceInfo d : devices) if (d.isSink() && usable(d.getType())) {
                     // HDMI and USB may report several ports before the platform finishes routing.
+                    ++portChange;
                     ui.removeCallbacks(reconnect);
                     ui.postDelayed(reconnect, 300);
                     break;
@@ -213,7 +230,9 @@ public final class AudioRoute {
     /** 现在能选的设备，同一个设备只出现一次。 */
     List<Output> outputs() {
         ArrayList<Output> out = new ArrayList<>();
-        for (AudioDeviceInfo d : audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+        AudioDeviceInfo[] devices = sinks;
+        if (devices == null) devices = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS);
+        for (AudioDeviceInfo d : devices) {
             if (!d.isSink() || !usable(d.getType())) continue;
             Output o = new Output(context, d);
             boolean seen = false;
