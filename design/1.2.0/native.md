@@ -4,7 +4,7 @@
 
 ## beta.18 后的发布检查
 
-正式发布需要主应用和 Android 接收端的 Release Lint 同时通过。任一端出现错误或警告，发布流程都会在上传前停止。测试签名构建不能替代这项检查。主应用和接收端用 Android 17 SDK 编译，最低系统分别为 Android 11 和 Android 5.0。主应用独立版的目标版本仍为 Android 14。
+正式发布需要主应用和 Android 接收端的 Release Lint 同时通过。测试签名和正式版均执行检查。保留完整报告，只接受主应用现有的所有文件访问和 ChromeOS 缺少 x86_64 两项警告，逐项核对规则、来源文件和声明。同一警告重复出现、位置不符或任意错误均会阻止上传。主应用和接收端用 Android 17 SDK 编译，最低系统分别为 Android 11 和 Android 5.0。主应用独立版目标版本为 Android 17。
 
 构建脚本里的 Android 配置需要能被 Lint 独立解析。自定义任务放在 `lorie-app/xdesx-tasks.gradle`，主脚本内保留语言资源、权限相关版本和架构配置。切换语言后，核对中英文和繁体中文可离线切换，且桌面会话保持运行。
 
@@ -12,6 +12,7 @@
 
 ```sh
 ./gradlew -PxdesxVersion=1.2.0 -PxdesxStrictReleaseLint :lorie-app:lintStandaloneRelease :receiver:lintRelease --continue
+python3 tools/xdesx/check-release-lint.py
 ```
 
 - Ubuntu 的「手机存储」授权仍由用户控制。允许后，会话里的程序可以直接读写 `/mnt/phone` 下的共享文件，外接卷从 `/mnt/usb` 进入。详见[文件访问范围](../../docs/security.md)。检查时要覆盖未授权、授权后重启 Ubuntu、U 盘热插拔、只读卷和撤销授权。
@@ -140,3 +141,12 @@ Linux ARM64、Xvfb 1600 × 960、24 位色、分层窗口管理器，打开 5 �
 - Linux 上使用 GTK 3、libwnck、Xvfb 运行 `tools/xdesx/test-panel-events.sh`、`tools/xdesx/test-wm.sh`、`tools/xdesx/wm/test-gtk.sh` 和 `tools/xdesx/test-wm-restart.sh`。另用实际窗口管理器运行 `test-panel-updates.c`。关注最后一个窗口关闭时的引用释放、任务栏空状态和面板崩溃重启。
 - 本轮空闲对照使用同一台 Linux ARM64 虚拟机，Xvfb 1600×960、24 位色，开启窗口分层，打开 5 个同进程 GTK 窗口。交替运行两版各 4 次，每次稳定后观察 4 秒，仅取面板子进程。1.1.2 与本批面板 PSS 中位数分别为 46,296 和 46,261 KiB，CPU 用户态与内核态计时增量均为 0 tick。此量级差异不作性能提升结论。取样早于关闭事件修复。
 - 上述测试不覆盖 Android 实机功耗、GPU 合成、持续交互帧时间，也不等同于 [46 项审计](review/audit112/audit.csv) 全部验收。每次移植继续对照原功能、失败路径及恢复动作。
+
+## beta.24 交互验收
+
+- 原生全屏的「退出应用」须确认并绑定原窗口。退出全屏仍单击完成。方向变化、取消、目标消失不能误关另一个窗口。
+- 按开孔两侧分别计算 44 dp 点击容量，优先把旋转和 Fn 收入更多，保留退出直通、退出全屏与更多。Fn 抓手双击回到上方居中，保留手动位置与键区横滑。
+- 手机恢复页展示正在使用的桌面尺寸和独立的窗口移回操作。面板重启不重放上一次移回请求。
+- 标题栏用应用图标和下拉箭头打开原窗口菜单。箭头处起拖仍能移动窗口。窄窗口优先保留已有窗口控制。
+- 启动器按用户和应用身份列出可关闭的 Android 窗口。Linux 只对声明新窗口动作并提供对应启动命令的应用显示新建。Android 保留原单实例激活逻辑。
+- 添加 Mac 需地址和账户。同一主机可有不同账户，避免重复的地址和账户组合。仅清除凭据不会删除设备。确认保存时一次性传递清除请求，设备存档保持七字段。

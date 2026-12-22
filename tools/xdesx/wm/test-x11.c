@@ -881,6 +881,13 @@ static void alt_and_menus(Window user, int width) {
     AWAIT(geometry(w,20,200,440,330));
     XSelectInput(d,w,ButtonPressMask|ButtonReleaseMask);
 
+    /* The Xlib test renderer measures "mouse" at 5 x 8. Arrow follows icon and title. */
+    XStoreName(d,w,"mouse");
+    XDeleteProperty(d,w,atom("_NET_WM_NAME"));
+    settle(w);
+    click_at(w,20+32+40+16,184,Button1);
+    AWAIT(asked(0)==1 && asked(1)==w && asked(2)==108);
+    XDeleteProperty(d,root,atom("_XDESX_PANEL_REQUEST"));
     click_at(w,120,180,Button3);
     AWAIT(asked(0)==1 && asked(1)==w && asked(2)==120 && asked(3)==180);
     XDeleteProperty(d,root,atom("_XDESX_PANEL_REQUEST"));

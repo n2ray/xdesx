@@ -37,7 +37,7 @@ final class XdesxPanelState {
     private final File dir;
     private String profile = "";
     private String battery = "电量未知", previous = "";
-    int mouseSpeed,padSpeed,limit,opened,returnSequence;
+    int mouseSpeed,padSpeed,limit,opened,returnSequence,bringBackSequence;
     boolean reverse,remember;
     String layoutKey="default";
     int language, appearance;
@@ -336,7 +336,7 @@ final class XdesxPanelState {
             new java.text.SimpleDateFormat(clockFormat==1?"HH:mm":"h:mm a",locale);
         // Keep the retired tracking slot at 1 so rotation and subsequent fields stay aligned.
         String state = scale+"\n"+render+"\n"+indicators.connection+"     "+battery+"     "+date+"\t"+
-            clock.format(now)+"\n"+mouseSpeed+" "+padSpeed+" "+limit+" "+(reverse?1:0)+" "+(remember?1:0)+" "+opened+" "+returnSequence+" "+language+" "+effectiveLanguage+" "+appearance+" "+(dark?1:0)+" 1 "+rotation+" "+fps+" "+filter+" "+clockFormat+"\n"+layoutKey+"\n"+indicators.tooltip+"\n"+imeName.replaceAll("[\r\n]"," ")+"\n"+Style.desktopPalette+"\n"+indicators.bars+" "+volume+" "+max+" "+(audio.isVolumeFixed()?1:0)+"\n"+power;
+            clock.format(now)+"\n"+mouseSpeed+" "+padSpeed+" "+limit+" "+(reverse?1:0)+" "+(remember?1:0)+" "+opened+" "+returnSequence+" "+language+" "+effectiveLanguage+" "+appearance+" "+(dark?1:0)+" 1 "+rotation+" "+fps+" "+filter+" "+clockFormat+" "+bringBackSequence+"\n"+layoutKey+"\n"+indicators.tooltip+"\n"+imeName.replaceAll("[\r\n]"," ")+"\n"+Style.desktopPalette+"\n"+indicators.bars+" "+volume+" "+max+" "+(audio.isVolumeFixed()?1:0)+"\n"+power;
         // Insets keep their 1.1.2 position. Optional output labels follow.
         java.util.Calendar local = day.getCalendar();
         state += "\n" + endLeft + " " + endRight + " " + local.get(java.util.Calendar.YEAR)

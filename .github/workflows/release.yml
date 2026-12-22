@@ -436,9 +436,12 @@ jobs:
       # :input-core:test runs the shared gesture table (input-core/src/test/resources/gestures.json). In this step because
       # configuring the other projects needs its version and key settings.
       run: |
-        if [ "$PUBLISH" = true ]; then
-          ./gradlew -PxdesxVersion="$VERSION" -PxdesxStrictReleaseLint :lorie-app:lintStandaloneRelease :receiver:lintRelease --continue
-        fi
+        ./gradlew -PxdesxVersion="$VERSION" -PxdesxStrictReleaseLint :lorie-app:lintStandaloneRelease :receiver:lintRelease --continue
+        python3 tools/xdesx/check-release-lint.py
+        javac -d "$RUNNER_TEMP/phone-slots" lorie-app/src/main/java/com/termux/x11/PhoneSlots.java tools/xdesx/PhoneSlotsCheck.java
+        java -cp "$RUNNER_TEMP/phone-slots" com.termux.x11.PhoneSlotsCheck
+        javac -cp "$ANDROID_HOME/platforms/android-37.0/android.jar" -d "$RUNNER_TEMP/phone-slots" lorie/src/main/java/com/termux/x11/BuiltinApps.java tools/xdesx/LinuxWindowCheck.java
+        java -cp "$RUNNER_TEMP/phone-slots:$ANDROID_HOME/platforms/android-37.0/android.jar" com.termux.x11.LinuxWindowCheck
         ./gradlew -PxdesxVersion="$VERSION" :input-core:test :receiver:testDebugUnitTest :receiver:assembleRelease :lorie-app:assembleStandaloneRelease
     - name: Collect release files
       run: |

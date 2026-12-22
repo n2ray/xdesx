@@ -60,10 +60,11 @@ static void ask_panel(int what, Window w, int x, int y) {
     put(root,A(_XDESX_PANEL_REQUEST),XA_CARDINAL,request,4);
 }
 
-static struct { WindowKey key; int action; } control;
+static struct { WindowKey key; int action,x,y; } control;
 static int control_at(Client *c, XButtonEvent *e) {
     int w=c->frame_width,h=c->title;
     if (!h || e->x<0 || e->x>=w || e->y<h/8 || e->y>=h) return NO_BUTTON;
+    if(c->menu_x && abs(e->x-c->menu_x)<h/3)return MENU_BUTTON;
     int slot=(w-1-e->x)/h;
     return slot<button_count(c) ? slot : NO_BUTTON;
 }
@@ -80,8 +81,10 @@ static void release_control(XButtonEvent *e) {
     Client *c=resolve(&desk,control.key);
     control.key=(WindowKey){0};
     if (c && c==desk.active && e->button==Button1 && c->frame_mapped &&
-            e->window==c->frame[0] && control.action==control_at(c,e))
-        act(c,control.action,e->time);
+            e->window==c->frame[0] && control.action==control_at(c,e)){
+        if(control.action==MENU_BUTTON)ask_panel(ASK_MENU,c->key.xid,e->x_root,e->y_root);
+        else act(c,control.action,e->time);
+    }
 }
 
 static int frame_direction(Client *c,int part,int y,int root_x,int root_y) {
@@ -120,6 +123,8 @@ static bool press_frame(XButtonEvent *e) {
         if (action!=NO_BUTTON) {
             control.key=c->key;
             control.action=action;
+            control.x=e->x_root;
+            control.y=e->y_root;
             return true;
         }
         if (dir==MOVE) {

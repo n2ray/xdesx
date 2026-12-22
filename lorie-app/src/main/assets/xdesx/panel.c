@@ -54,7 +54,8 @@ typedef struct {
     int wallpaper_width,wallpaper_height;
     int pixmap_width,pixmap_height;
     int cursor_event;
-    int scale, render, return_sequence, rotation, fps, filter;
+    int scale, render, return_sequence, bring_sequence, rotation, fps, filter;
+    gboolean bring_initialized;
     // The room the panel's ends need for the phone display's rounded corners: the menu icon's inset on the left,
     // the bell's on the right (X pixels, 0 where no corner is over them)
     int end_left, end_right;
@@ -425,14 +426,18 @@ static void refresh(Panel *p) {
         gboolean settings_changed=output_changed || scale!=p->scale || render!=p->render || strcmp(fields[3],p->options)!=0;
         g_strlcpy(p->options,fields[3],sizeof(p->options));
         p->render=render;
-        int seq=0;
+        int seq=0,bring=0;
         int lang=2, dark=0;
         p->rotation=-1;
         p->fps=0; // an older line has no limit field: Unlimited, not the previous screen's
         p->filter=1;
         p->clock_format=0;
         // Skip the retired tracking slot on both old and new state lines.
-        sscanf(fields[3],"%d %d %d %d %d %d %d %d %d %d %d %*d %d %d %d %d",&p->mouse,&p->pad,&p->limit,&p->reverse,&p->remember,&p->opened,&seq,&p->language,&lang,&p->appearance,&dark,&p->rotation,&p->fps,&p->filter,&p->clock_format);
+        sscanf(fields[3],"%d %d %d %d %d %d %d %d %d %d %d %*d %d %d %d %d %d",&p->mouse,&p->pad,&p->limit,&p->reverse,&p->remember,&p->opened,&seq,&p->language,&lang,&p->appearance,&dark,&p->rotation,&p->fps,&p->filter,&p->clock_format,&bring);
+        /* Ignore an already handled request on panel restart and older state files. */
+        if(p->bring_initialized && bring && bring!=p->bring_sequence)bring_back(NULL,p);
+        p->bring_sequence=bring;
+        p->bring_initialized=TRUE;
         gboolean language_changed=lang!=ui_language;
         gboolean palette_changed=dark!=p->dark;
         const char *wire=g_strv_length(fields)>7?fields[7]:"";

@@ -4,6 +4,7 @@ package com.termux.x11;
 import android.content.Context;
 import android.graphics.Rect;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.LinearLayout;
 
 /** Layout only. The controller supplies actions in their existing order. */
@@ -41,18 +42,39 @@ final class PhoneControlBar extends LinearLayout {
             start = Math.max(0, Math.min(span, near - guard));
             end = Math.max(start, Math.min(span, far + guard));
         }
-        int usable = start + span - end;
-        int before = usable > 0 ? Math.round(count * (float) start / usable) : 0;
+        int minimum=Style.dp(getContext(),PhoneSlots.MIN_DP);
+        int tail=span-end;
+        int keep=Math.max(1,Math.min(count,PhoneSlots.capacity(start,tail,minimum)));
+        int before=PhoneSlots.leading(start,tail,keep,minimum);
+        // Keep children attached so More can invoke the same actions. Re-evaluate only on layout.
+        int hidden=0;
+        for(int rank=0;rank<count-keep;rank++){
+            int candidate=-1;
+            for(int i=0;i<count;i++){
+                if((hidden & (1<<i))==0 && (candidate<0 ||
+                        (Integer)getChildAt(i).getTag()<(Integer)getChildAt(candidate).getTag()))candidate=i;
+            }
+            hidden|=1<<candidate;
+        }
         int maxSize = Style.dp(getContext(), rail ? ClassicTheme.RAIL_BUTTON_DP : ClassicTheme.STRIP_BUTTON_DP);
-        for (int i = 0; i < count; i++) {
+        int i=0;
+        for (int index=0;index<count;index++) {
+            View key=getChildAt(index);
+            if((hidden & (1<<index))!=0){
+                key.setVisibility(INVISIBLE);
+                key.layout(0,0,0,0);
+                continue;
+            }
+            key.setVisibility(VISIBLE);
             boolean first = i < before;
-            int slots = first ? before : count - before;
+            int slots = first ? before : keep - before;
             int slot = first ? i : i - before;
             int space = first ? start : span - end;
             int size = Math.min(maxSize, space / slots);
             int offset = (first ? 0 : end) + (space - size * slots) / 2 + slot * size;
-            if (rail) getChildAt(i).layout(0, offset, getWidth(), offset + size);
-            else getChildAt(i).layout(offset, 0, offset + size, getHeight());
+            if (rail) key.layout(0, offset, getWidth(), offset + size);
+            else key.layout(offset, 0, offset + size, getHeight());
+            i++;
         }
     }
 }

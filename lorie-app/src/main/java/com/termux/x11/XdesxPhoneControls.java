@@ -37,7 +37,9 @@ final class XdesxPhoneControls {
         void rotatePhone(boolean landscape);
         void exitFullscreen();
         void toggleGame();
-        void quitApp();
+        Runnable quitTarget();
+        String displaySummary();
+        void bringBack();
         void recover();
         boolean hasWindowLayers();
         boolean restoreDisplay();
@@ -57,7 +59,7 @@ final class XdesxPhoneControls {
     }
 
     private enum RowKind { ACTION, PAGE, DESTRUCTIVE }
-    private enum Page { MORE, TIMEOUT, KEYS, WIRELESS, AUDIO, SCREEN, HELP, RECOVERY, UPDATE, END }
+    private enum Page { MORE, TIMEOUT, KEYS, WIRELESS, AUDIO, SCREEN, HELP, RECOVERY, UPDATE, END, QUIT }
     private static final int WRAP = -2, MATCH = -1;
     private static final int[] MINUTES = {1, 5, 10, 15, 0};
     private final Activity host;
@@ -74,7 +76,7 @@ final class XdesxPhoneControls {
     private float fontScale;
     private Dialog sheet;
     private Page page;
-    private Runnable end;
+    private Runnable end, quit;
     private LinearLayout profileTabs;
     private PhoneKeyEditor keyEditor;
     private Dialog nameForm;
@@ -153,6 +155,11 @@ final class XdesxPhoneControls {
             labels = host.createConfigurationContext(local);
         }
         if (toolbar) renderBar();
+        if (page==Page.QUIT && !nativeApp) {
+            quit=null;
+            page=Page.MORE;
+            refreshSheet=true;
+        }
         boolean onCable = actions.onCable();
         if (refreshSheet && showing()) renderSheet();
         if (onCable != cable) { cable = onCable; wirelessChanged(); }
@@ -234,6 +241,9 @@ final class XdesxPhoneControls {
         barAction(landscape ? R.string.xu_switch_portrait : R.string.xu_switch_landscape,
                 landscape ? R.drawable.xu_rotate_to_landscape : R.drawable.xu_rotate_to_portrait, false, () -> actions.rotatePhone(!landscape));
         barAction(R.string.xu_pad_more, R.drawable.xu_pad_more, false, () -> show(Page.MORE));
+        if(page==Page.MORE && showing())bar.post(() -> {
+            if(page==Page.MORE && showing())renderSheet();
+        });
     }
 
     /** A wireless display came or went, or a receiver was found. */
@@ -302,6 +312,12 @@ final class XdesxPhoneControls {
         ImageButton button = new ImageButton(host);
         button.setImageDrawable(icon(image, color, 22));
         button.setSelected(active);
+        // Lowest priority moves into More first. Keep the escape routes on the rail.
+        int priority=title==R.string.xu_pad_more ? 7 : title==R.string.xu_pad_exit_game ? 6 :
+                title==R.string.xu_exit_fullscreen ? 5 : title==R.string.xu_direct_game_input ? 4 :
+                title==R.string.xu_pad_keyboard ? 3 : title==R.string.xu_phone_landscape_trackpad ? 2 :
+                title==R.string.xu_fn_keys ? 1 : 0;
+        button.setTag(priority);
         button.setContentDescription(text(title));
         button.setTooltipText(text(title));
         button.setBackground(ripple(Color.TRANSPARENT, ClassicTheme.BUTTON_RADIUS_DP));
@@ -322,7 +338,7 @@ final class XdesxPhoneControls {
         dialog.setOnDismissListener(which -> {
             if (typing()) nameForm.dismiss();
             if (sheet == dialog) {
-                sheet = null; page = null; end = null;
+                sheet = null; page = null; end = null; quit = null;
                 if (actions.wireless() != null) actions.wireless().search(false);
                 actions.menuDismissed();
             }
@@ -372,7 +388,7 @@ final class XdesxPhoneControls {
         LinearLayout header = new LinearLayout(host);
         header.setGravity(Gravity.CENTER_VERTICAL);
         body.addView(header, MATCH, WRAP);
-        int title = page == Page.RECOVERY ? R.string.xu_desktop_recovery : page == Page.UPDATE ? R.string.xu_update : page == Page.END ? R.string.xu_end_the_desktop_session :
+        int title = page == Page.QUIT ? R.string.xu_quit_app : page == Page.RECOVERY ? R.string.xu_desktop_recovery : page == Page.UPDATE ? R.string.xu_update : page == Page.END ? R.string.xu_end_the_desktop_session :
                 page == Page.HELP ? R.string.xu_toolbar_help : page == Page.AUDIO ? R.string.xu_audio_output : page == Page.WIRELESS ? R.string.xu_wireless_display : page == Page.SCREEN ? R.string.xu_screen : page == Page.KEYS ? R.string.xu_customize_keys : page == Page.TIMEOUT ? R.string.xu_pad_dim : R.string.xu_pad_more;
         TextView heading = label(text(title), ClassicTheme.TITLE_SP, ink(), true);
         heading.setAccessibilityHeading(true);
@@ -403,7 +419,17 @@ final class XdesxPhoneControls {
             if(sheet.isShowing())sizeWindow();
             return;
         }
-        if (page == Page.HELP) {
+        if (page == Page.QUIT) {
+            note(body,text(R.string.xu_confirm_quit));
+            row(body,text(R.string.xu_quit_app),R.drawable.xu_bar_quit,null,RowKind.DESTRUCTIVE,() -> {
+                Runnable confirmed=quit;
+                quit=null;
+                if(confirmed!=null)run(confirmed);
+            });
+            row(body,text(R.string.xu_cancel),0,null,RowKind.ACTION,() -> show(Page.MORE));
+        } else if (page == Page.HELP) {
+            note(body,text(R.string.xd_pad_hint_move)+"\n"+text(R.string.xd_pad_hint_two)+"\n"+text(R.string.xd_pad_hint_drag));
+            note(body,text(R.string.xu_fn_reset));
             helpRow(body, R.string.xu_pad_keyboard, R.drawable.xd_ic_keyboard, R.string.xu_help_keyboard);
             helpRow(body, R.string.xu_fn_keys, R.drawable.xu_fn_keys, R.string.xu_help_keys);
             helpRow(body, R.string.xu_exit_fullscreen, R.drawable.xu_bar_window, R.string.xu_help_fullscreen);
@@ -443,10 +469,13 @@ final class XdesxPhoneControls {
                 row(body,r.name,R.drawable.xd_ic_display,r.host,RowKind.ACTION,() -> run(() -> cast.connect(r.host,r.port,r.name)));
             row(body,text(R.string.xd_wireless_address),0,text(R.string.xd_wireless_address_note),RowKind.ACTION,() -> run(cast::address));
         } else if (page == Page.SCREEN) {
+            String screen=actions.displaySummary();
+            if(!screen.isEmpty())note(body,text(R.string.xu_render_screen)+"\n"+screen);
             row(body,text(R.string.xu_pad_dim),R.drawable.xd_ic_moon,interval(minutes),RowKind.PAGE,() -> show(Page.TIMEOUT));
             switchRow(body,R.string.xu_leave_fullscreen_on_screen_change,R.drawable.xd_ic_fullscreen,
                     actions.leaveFullscreenOnChange(),actions::setLeaveFullscreenOnChange);
             section(body,R.string.xu_screen_trouble);
+            row(body,text(R.string.xu_bring_back),R.drawable.xd_ic_display,null,RowKind.ACTION,() -> run(actions::bringBack));
             if (actions.hasWindowLayers()) row(body,text(R.string.xu_desktop_recovery),
                     R.drawable.xd_ic_display,null,RowKind.PAGE,() -> show(Page.RECOVERY));
             row(body,text(R.string.xu_restore_native_display),R.drawable.xd_ic_display,text(R.string.xu_restore_native_value),
@@ -484,7 +513,15 @@ final class XdesxPhoneControls {
         } else {
             LinearLayout devices = moreGroup(body, R.string.xu_devices_input);
             if (nativeApp) row(devices,text(R.string.xu_quit_app),R.drawable.xu_bar_quit,
-                    null,RowKind.DESTRUCTIVE,() -> run(actions::quitApp));
+                    null,RowKind.DESTRUCTIVE,() -> {
+                        quit=actions.quitTarget();
+                        if(quit!=null)show(Page.QUIT);
+                    });
+            for(int i=0;i<bar.getChildCount();i++){
+                View key=bar.getChildAt(i);
+                if(key.getVisibility()==View.INVISIBLE && key.getContentDescription()!=null)
+                    row(devices,key.getContentDescription().toString(),0,null,RowKind.ACTION,() -> run(key::performClick));
+            }
             boolean usingPhone = actions.usingPhoneDesktop();
             if (usingPhone || actions.canStartPhoneDesktop()) {
                 row(devices,text(usingPhone ? R.string.xu_leave_phone_desktop : R.string.xu_phone_desktop),

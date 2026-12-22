@@ -415,6 +415,11 @@ int main(int argc,char **argv){
     g_assert_true(l->list);capture("list.png");
     gtk_widget_hide(p->launcher);settle(80);
     g_assert_true(g_file_set_contents("run/mac-hosts","0123abcd\tOffice laptop\toffice.local\tuser\t0\t0\t0\n",-1,NULL));
+    g_assert_null(mac_conflict("0123abcd","Office laptop","office.local","user"));
+    g_assert_nonnull(mac_conflict("new","Another","OFFICE.local","user"));
+    g_assert_nonnull(mac_conflict("new","Office laptop","other.local","user"));
+    g_assert_null(mac_conflict("new","Another","office.local","another"));
+    puts("PASS Mac profile identity and duplicate validation");
     mac_manager_open(p,FALSE);settle(140);capture("mac.png");
     gtk_widget_destroy(p->mac_manager);settle(90);
     show_volume(GTK_BUTTON(p->volume),p);settle(140);

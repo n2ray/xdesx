@@ -19,7 +19,7 @@ static Window root, check;
 static Desktop desk;
 
 #define PROPERTIES(X) \
-    X(_NET_SUPPORTED) X(_NET_SUPPORTING_WM_CHECK) X(_NET_WM_NAME) \
+    X(_NET_SUPPORTED) X(_NET_SUPPORTING_WM_CHECK) X(_NET_WM_NAME) X(_NET_WM_ICON) \
     X(_NET_CLIENT_LIST) X(_NET_CLIENT_LIST_STACKING) X(_NET_ACTIVE_WINDOW) \
     X(_NET_NUMBER_OF_DESKTOPS) X(_NET_CURRENT_DESKTOP) X(_NET_DESKTOP_VIEWPORT) \
     X(_NET_DESKTOP_GEOMETRY) X(_NET_WORKAREA) X(_NET_WM_DESKTOP) \
@@ -769,6 +769,14 @@ static void dispatch(XEvent *e) {
         frame_hover(e->xcrossing.window,e->xcrossing.y,e->xcrossing.x_root,e->xcrossing.y_root);
         break;
     case MotionNotify:
+        /* An arrow click opens the menu. A drag from the same spot still moves the title. */
+        if(control.key.xid && control.action==MENU_BUTTON && (e->xmotion.state&Button1Mask) &&
+                (abs(e->xmotion.x_root-control.x)>4 || abs(e->xmotion.y_root-control.y)>4)){
+            Client *owner=resolve(&desk,control.key);
+            control.key=(WindowKey){0};
+            if(owner && owner==desk.active && owner->frame[0]==e->xmotion.window)
+                begin_drag(owner,MOVE,control.x,control.y,Button1);
+        }
         c = resolve(&desk,drag.target);
         if (c && drag.direction < KEY_SIZE) {
             /* Coalesce only adjacent motion. Never consume a release, a
@@ -837,6 +845,10 @@ static void dispatch(XEvent *e) {
         c = find(&desk,e->xproperty.window);
         if (!c) break;
         if (a == XA_WM_TRANSIENT_FOR) { read_parent(c); stack_dirty=true; }
+        if (a==A(_NET_WM_ICON)) {
+            drop_frame_icon(c);
+            paint_frame(c);
+        }
         if (a==XA_WM_NAME || a==A(_NET_WM_NAME)) paint_frame(c);
         if (a == XA_WM_HINTS || a == XA_WM_NORMAL_HINTS || a == A(WM_PROTOCOLS)) {
             bool direct = c->direct_input, take = c->take_focus, no_input = c->no_input;

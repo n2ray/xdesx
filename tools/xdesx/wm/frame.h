@@ -116,7 +116,16 @@ static void frame_extents(Window w) {
     put(w,A(_NET_FRAME_EXTENTS),XA_CARDINAL,extents,4);
 }
 
+static void drop_frame_icon(Client *c){
+    if(c->icon_pixmap)XFreePixmap(display,c->icon_pixmap);
+    c->icon_pixmap=None;
+    free(c->frame_icon);
+    c->frame_icon=NULL;
+    c->icon_size=0;
+}
+
 static void destroy_frame(Client *c) {
+    drop_frame_icon(c);
     for (int i=0;i<5;i++) {
         if (c->frame[i]) XDestroyWindow(display,c->frame[i]);
         c->frame[i]=None;
@@ -125,7 +134,7 @@ static void destroy_frame(Client *c) {
     c->frame_width=c->frame_height=0;
 }
 
-enum DecorationAction { CLOSE_BUTTON, MAX_BUTTON, MIN_BUTTON, FULL_BUTTON, NO_BUTTON };
+enum DecorationAction { CLOSE_BUTTON, MAX_BUTTON, MIN_BUTTON, FULL_BUTTON, MENU_BUTTON, NO_BUTTON };
 static int button_count(Client *c) {
     int count=c->dialog ? 1 : c->settings ? 3 : 4;
     int room=c->frame_width/c->title;
@@ -162,8 +171,9 @@ static void clear_frame_style(Client *c) {
 }
 
 /* One line, centered vertically in its box and shortened to fit. */
-static void draw_text(Pixmap to, GC gc, const char *text, Rect box, double size, unsigned long color, bool center) {
-    if (!text || box.w<1) return;
+static int draw_text(Pixmap to, GC gc, const char *text, Rect box, double size, unsigned long color, bool center) {
+    if (!text || box.w<1) return 0;
+    int width=0;
 #ifdef __ANDROID__
     (void)gc;
     cairo_surface_t *surface=cairo_xlib_surface_create(display,to,DefaultVisual(display,DefaultScreen(display)),
@@ -181,7 +191,7 @@ static void draw_text(Pixmap to, GC gc, const char *text, Rect box, double size,
     char *safe=g_utf8_make_valid(text,-1);
     pango_layout_set_text(layout,safe,-1);
     int height;
-    pango_layout_get_pixel_size(layout,NULL,&height);
+    pango_layout_get_pixel_size(layout,&width,&height);
     cairo_move_to(cr,box.x,box.y+(box.h-height)*.5);
     pango_cairo_show_layout(cr,layout);
     g_free(safe);
@@ -193,8 +203,10 @@ static void draw_text(Pixmap to, GC gc, const char *text, Rect box, double size,
     (void)size;
     (void)center;
     XSetForeground(display,gc,color);
-    XDrawString(display,to,gc,box.x,box.y+box.h/2+4,text,(int)strnlen(text,box.w/8));
+    width=8*(int)strnlen(text,box.w/8);
+    XDrawString(display,to,gc,box.x,box.y+box.h/2+4,text,width/8);
 #endif
+    return width<box.w ? width : box.w;
 }
 
 static void fill_round(Pixmap to, GC gc, Rect box, int radius, unsigned long color) {
@@ -215,6 +227,69 @@ static void fill_round(Pixmap to, GC gc, Rect box, int radius, unsigned long col
     XSetForeground(display,gc,color);
     XFillRectangle(display,to,gc,box.x,box.y,box.w,box.h);
 #endif
+}
+
+/* Cache only a title-sized sample, including negative results. Never read unbounded X properties. */
+static void frame_icon_load(Client *c,int side) {
+    drop_frame_icon(c);
+    c->icon_size=side;
+    Atom type;
+    int fmt;
+    unsigned long count,after;
+    unsigned char *data=NULL;
+    if(XGetWindowProperty(display,c->key.xid,A(_NET_WM_ICON),0,65538,False,XA_CARDINAL,
+            &type,&fmt,&count,&after,&data)!=Success)return;
+    if(type==XA_CARDINAL && fmt==32 && data){
+        const unsigned long *v=(const unsigned long *)data,*best=NULL;
+        int size=0;
+        while(count>=2){
+            unsigned long x=v[0],y=v[1];
+            v+=2;count-=2;
+            if(!x || !y || x>count/y)break;
+            if(x==y && (!best || (size<side ? x>(unsigned)size : x>=(unsigned)side && x<(unsigned)size))){
+                best=v;
+                size=(int)x;
+            }
+            v+=x*y;count-=x*y;
+        }
+        if(best && side>0 && side<=128){
+            c->frame_icon=malloc((size_t)side*side*sizeof(uint32_t));
+            if(c->frame_icon)for(int y=0;y<side;y++)for(int x=0;x<side;x++)
+                c->frame_icon[y*side+x]=(uint32_t)best[((2*y+1)*size/(2*side))*size+(2*x+1)*size/(2*side)];
+        }
+    }
+    if(data)XFree(data);
+}
+
+static void frame_icon_draw(Client *c,Pixmap pm,GC gc,int side,int offset,unsigned long bg){
+    if(c->icon_size!=side)frame_icon_load(c,side);
+    if(!c->frame_icon){
+        XDrawRectangle(display,pm,gc,offset,offset,side-1,side-1);
+        XDrawLine(display,pm,gc,offset,offset+side/4,offset+side-1,offset+side/4);
+        return;
+    }
+    if(c->icon_pixmap && c->icon_bg==bg){
+        XCopyArea(display,c->icon_pixmap,pm,gc,0,0,side,side,offset,offset);
+        return;
+    }
+    int screen=DefaultScreen(display);
+    XImage *img=XCreateImage(display,DefaultVisual(display,screen),DefaultDepth(display,screen),
+            ZPixmap,0,NULL,side,side,32,0);
+    if(!img)return;
+    img->data=calloc(side,img->bytes_per_line);
+    if(img->data){
+        for(int y=0;y<side;y++)for(int x=0;x<side;x++){
+            uint32_t argb=c->frame_icon[y*side+x],alpha=argb>>24,rgb=0;
+            for(int s=0;s<24;s+=8)
+                rgb|=((((argb>>s)&255)*alpha+((bg>>s)&255)*(255-alpha)+127)/255)<<s;
+            XPutPixel(img,x,y,rgb);
+        }
+        if(!c->icon_pixmap)c->icon_pixmap=XCreatePixmap(display,root,side,side,DefaultDepth(display,screen));
+        c->icon_bg=bg;
+        XPutImage(display,c->icon_pixmap,gc,img,0,0,0,0,side,side);
+        XCopyArea(display,c->icon_pixmap,pm,gc,0,0,side,side,offset,offset);
+    }
+    XDestroyImage(img);
 }
 
 static void paint_frame(Client *c) {
@@ -260,7 +335,17 @@ static void paint_frame(Client *c) {
         }
     }
     XSetForeground(display,gc,fg);
-    if (space>h) draw_text(pm,gc,text,(Rect){h*.35,0,space-h/2,h},h*.41,fg,false);
+    c->menu_x=0;
+    if(space>=3*h && !c->dialog){
+        int side=h*5/8;
+        frame_icon_draw(c,pm,gc,side,(h-side)/2,bg);
+        int width=draw_text(pm,gc,text,(Rect){h,0,space-2*h,h},h*.41,fg,false);
+        c->menu_x=h+width+h/2;
+        int x=c->menu_x,y=h/2,t=h/8;
+        XSetLineAttributes(display,gc,(unsigned)(h+15)/24,LineSolid,CapRound,JoinRound);
+        XDrawLine(display,pm,gc,x-t,y-t/2,x,y+t/2);
+        XDrawLine(display,pm,gc,x,y+t/2,x+t,y-t/2);
+    }else if(space>h)draw_text(pm,gc,text,(Rect){h*.35,0,space-h/2,h},h*.41,fg,false);
     if (text) XFree(text);
     XSetLineAttributes(display,gc,(unsigned)(h+15)/24,LineSolid,CapRound,JoinRound);
     for (int i=0;i<n;++i) {

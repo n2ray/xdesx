@@ -32,7 +32,10 @@ typedef struct Client {
     unsigned long frame[5]; /* title, left, right, bottom, top */
     unsigned long frame_style[3];
     int hover_dir[5];
-    int frame_width, frame_height;
+    int frame_width, frame_height, menu_x;
+    int icon_size;
+    unsigned long icon_pixmap, icon_bg;
+    uint32_t *frame_icon;
     bool frame_mapped, grips_mapped;
     unsigned long thumb;                 /* pixmap for the window list, or 0 */
     int thumb_w, thumb_h;
@@ -81,6 +84,7 @@ static inline void detach(Desktop *d, Client *c) {
     if (d->active == c) d->active = NULL;
     *item = c->next;
     d->count--;
+    free(c->frame_icon);
     free(c);
 }
 

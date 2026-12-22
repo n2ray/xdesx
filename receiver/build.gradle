@@ -5,7 +5,7 @@ android {
     lint {
         if (project.hasProperty("xdesxStrictReleaseLint")) {
             abortOnError = true
-            warningsAsErrors = true
+            xmlReport = true
         }
     }
     namespace = 'io.github.n2ray.xdesk.receiver'

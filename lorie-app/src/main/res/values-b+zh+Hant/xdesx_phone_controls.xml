@@ -72,4 +72,8 @@
     <string name="xu_update_install_failed">Android 沒有安裝這次更新。請重試，或從發佈頁面下載 xdesx.apk 安裝。</string>
     <string name="xu_devices_input">裝置與輸入</string>
     <string name="xu_system_help">系統與說明</string>
+    <string name="xu_confirm_quit">關閉目前視窗可能遺失未儲存的內容。若要繼續使用，請選擇退出全螢幕。</string>
+    <string name="xu_fn_reset">拖曳 Fn 把手可移動功能鍵列，輕點兩下可重設位置。</string>
+    <string name="xu_render_screen">目前螢幕與桌面算繪尺寸</string>
+    <string name="xu_bring_back">將視窗移回螢幕內</string>
 </resources>

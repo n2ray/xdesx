@@ -45,6 +45,12 @@ public final class BuiltinApps {
         final String id;
         final File file;
         final Map<String, String> keys = new HashMap<>();
+        String windowExec="";
+        String windowAction="";
+
+        boolean canOpenWindow() {
+            return !windowExec.isEmpty() && (";"+get("Actions")+";").contains(";"+windowAction+";");
+        }
 
         Entry(String id, File file) {
             this.id = id;
@@ -94,12 +100,19 @@ public final class BuiltinApps {
     static Entry read(String id, File f) {
         Entry e = new Entry(id, f);
         try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8))) {
-            boolean group = false;
+            boolean group = false, window = false;
+            String actionId="";
             for (String line; (line = r.readLine()) != null; ) {
                 if (line.endsWith("\r")) line = line.substring(0, line.length() - 1);
                 if (line.startsWith("[")) {
                     group = line.equals("[Desktop Entry]");
+                    window = line.equals("[Desktop Action new-window]") || line.equals("[Desktop Action NewWindow]");
+                    if(window)actionId=line.substring("[Desktop Action ".length(),line.length()-1);
                     continue;
+                }
+                if (window && line.startsWith("Exec=") && e.windowExec.isEmpty()) {
+                    e.windowExec=line.substring(5).trim();
+                    e.windowAction=actionId;
                 }
                 if (!group || line.startsWith("#")) continue;
                 int i = line.indexOf('=');
@@ -291,9 +304,13 @@ public final class BuiltinApps {
 
     // The eight lines consumed by xdesk-launch --run. Keep the desktop and XWindows clients in sync.
     List<String> launchArguments(String key, String startupId, boolean editProfile, String size) throws IOException {
+        return launchArguments(key,startupId,editProfile,size,false);
+    }
+
+    List<String> launchArguments(String key,String startupId,boolean editProfile,String size,boolean newWindow) throws IOException {
         Entry e = entry(key);
-        if (e == null) throw new IOException("No app " + key);
-        String cmd = command(e.get("Exec"));
+        if (e == null || (newWindow && !e.canOpenWindow())) throw new IOException("No app action " + key);
+        String cmd = command(newWindow ? e.windowExec : e.get("Exec"));
         if (cmd.isEmpty()) throw new IOException("App " + key + " has no command");
         List<String> argv = new ArrayList<>();
         argv.add(startupId != null ? startupId : "");

@@ -1536,8 +1536,19 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
                 else if(fullWindow!=null && !switching) setGame(!gamePassthrough);
                 else setLinuxGameCapture(!linuxGameCapture);
             }
-            public void quitApp(){
-                if(fullWindow!=null && !switching) fullWindow.stop();
+            public Runnable quitTarget(){
+                XdesxWindow target=fullWindow;
+                return target==null || switching ? null : () -> {
+                    if(fullWindow==target && !switching) target.stop();
+                };
+            }
+            public String displaySummary(){
+                Display d=displays.getDisplay(external);
+                if(d==null || panel==null || xSize==null)return "";
+                return d.getName()+" · "+xSize.replace("x"," × ");
+            }
+            public void bringBack(){
+                if(panel!=null){ panel.bringBackSequence++; panel.publish(); }
             }
             public void recover(){panelAction("recover");}
             public boolean hasWindowLayers(){return runtime!=null && runtime.hasWindowLayers();}
@@ -2317,6 +2328,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
             dpi=xDpi;
         }
         xSize=size;
+        if(pad!=null)pad.setDesktopScreen(d.getName()+" · "+size.replace("x"," × "));
         xDpi=dpi;
         prefs.displayResolutionMode.put("custom");
         prefs.displayResolutionCustom.put(size);

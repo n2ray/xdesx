@@ -22,6 +22,13 @@ final class TouchpadView extends View {
 
     private final Paint hint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final String[] hints;
+    private String screenLabel="";
+
+    void setDesktopScreen(String next){
+        if(screenLabel.equals(next))return;
+        screenLabel=next;
+        if(!used)invalidate();
+    }
     private final float density;
     private final Tuning tuning;
     private Touchpad pad;
@@ -98,6 +105,11 @@ final class TouchpadView extends View {
     @Override protected void onDraw(Canvas c) {
         if (used) return;
         float x = getWidth() / 2f, y = getHeight() / 2f;
+        if(!screenLabel.isEmpty() && getHeight()>160*density){
+            hint.setTextSize(15*density);
+            if(hint.measureText(screenLabel)<getWidth()*.92f)
+                c.drawText(screenLabel,x,y-58*density,hint);
+        }
         Style.fitText(hint, 15 * density, getWidth() * 0.92f, hints);
         c.drawText(hints[0], x, y - 26 * density, hint);
         c.drawText(hints[1], x, y, hint);

@@ -303,6 +303,12 @@ static void edit_linux_profile(GtkButton *button,GtkWidget *tile) {
     gtk_widget_hide(l->popup);
 }
 static void activate_window(GtkWidget *,WnckWindow *);
+static void close_tile_window(GtkButton *button,WnckWindow *w){
+    const char *klass=g_object_get_data(G_OBJECT(button),"exact-class");
+    if(wnck_window_get(wnck_window_get_xid(w))==w && !wnck_window_is_skip_tasklist(w) &&
+            !g_strcmp0(klass,wnck_window_get_class_group_name(w)))
+        wnck_window_close(w,gtk_get_current_event_time());
+}
 static void tile_windows(GtkWidget *box,GtkWidget *tile,Launcher *l) {
     if(GPOINTER_TO_INT(g_object_get_data(G_OBJECT(tile),"category"))!=1)return;
     const char *id=g_object_get_data(G_OBJECT(tile),"app-id");
@@ -320,8 +326,22 @@ static void tile_windows(GtkWidget *box,GtkWidget *tile,Launcher *l) {
         gtk_label_set_ellipsize(text,PANGO_ELLIPSIZE_END);
         g_signal_connect_object(entry,"clicked",G_CALLBACK(activate_window),w,0);
         g_signal_connect_swapped(entry,"clicked",G_CALLBACK(gtk_widget_hide),l->popup);
-        gtk_box_pack_start(GTK_BOX(box),entry,FALSE,FALSE,0);
+        GtkWidget *row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,4);
+        GtkWidget *close=gtk_button_new_with_label(T("关闭窗口"));
+        g_object_set_data_full(G_OBJECT(close),"exact-class",g_strdup(klass),g_free);
+        g_signal_connect_object(close,"clicked",G_CALLBACK(close_tile_window),w,0);
+        g_signal_connect_object(close,"clicked",G_CALLBACK(gtk_widget_hide),l->popup,G_CONNECT_SWAPPED);
+        gtk_box_pack_start(GTK_BOX(row),entry,TRUE,TRUE,0);
+        gtk_box_pack_start(GTK_BOX(row),close,FALSE,FALSE,0);
+        gtk_box_pack_start(GTK_BOX(box),row,FALSE,FALSE,0);
     }
+}
+static void open_linux_window(GtkButton *button,GtkWidget *tile){
+    Launcher *l=g_object_get_data(G_OBJECT(tile),"launcher");
+    const char *id=g_object_get_data(G_OBJECT(tile),"app-id");
+    guint32 stamp=gtk_get_current_event_time();
+    g_autofree char *op=stamp?g_strdup_printf("linux-at-%u-new-%s",stamp,id+6):g_strconcat("linux-new-",id+6,NULL);
+    if(action(op))gtk_widget_hide(l->popup);
 }
 static gboolean favorite_menu(GtkWidget *tile,GdkEventButton *event,Launcher *l) {
     if(event->button!=3)return FALSE;
@@ -333,6 +353,11 @@ static gboolean favorite_menu(GtkWidget *tile,GdkEventButton *event,Launcher *l)
     GtkWidget *open=gtk_button_new_with_label(T("打开"));
     g_signal_connect_swapped(open,"clicked",G_CALLBACK(gtk_button_clicked),tile);
     gtk_box_pack_start(GTK_BOX(box),open,FALSE,FALSE,0);
+    if(g_object_get_data(G_OBJECT(tile),"new-window")){
+        GtkWidget *another=gtk_button_new_with_label(T("新建窗口"));
+        g_signal_connect(another,"clicked",G_CALLBACK(open_linux_window),tile);
+        gtk_box_pack_start(GTK_BOX(box),another,FALSE,FALSE,0);
+    }
     gtk_box_pack_start(GTK_BOX(box),full,FALSE,FALSE,0);
     gtk_box_pack_start(GTK_BOX(box),b,FALSE,FALSE,0);
     tile_windows(box,tile,l);
@@ -421,7 +446,7 @@ static gboolean launcher_view_icon(GtkWidget *w,cairo_t *cr,Launcher *l) {
     cairo_fill(cr);
     return TRUE;
 }
-static void app_tile(Launcher *l,const char *name,const char *id,const char *icon,int category,const char *identity,int position) {
+static GtkWidget *app_tile(Launcher *l,const char *name,const char *id,const char *icon,int category,const char *identity,int position) {
     int side=40*l->panel->scale/100;
     GtkWidget *tile=gtk_button_new(), *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,4);
     gtk_style_context_add_class(gtk_widget_get_style_context(tile),"app-tile");
@@ -458,6 +483,7 @@ static void app_tile(Launcher *l,const char *name,const char *id,const char *ico
     g_signal_connect(tile,"clicked",G_CALLBACK(open_tile),l);
     if(l->list)launcher_layout_tile(tile,l);
     gtk_flow_box_insert(GTK_FLOW_BOX(l->grid),tile,position);
+    return tile;
 }
 static void first_result(GtkEntry *entry,Launcher *l) {
     GList *items=gtk_container_get_children(GTK_CONTAINER(l->grid));
@@ -512,8 +538,12 @@ static void add_linux_tiles(Launcher *l) {
     if(g_file_get_contents("run/ubuntu-apps",&data,NULL,NULL)){
         gchar **lines=g_strsplit(data,"\n",-1);
         for(int i=0;lines[i];i++){
-            gchar **f=g_strsplit(lines[i],"\t",3);
-            if(f[0] && f[1] && *f[1]){gchar *id=g_strconcat("linux-",f[1],NULL);app_tile(l,f[0],id,f[2],2,id,-1);g_free(id);}
+            gchar **f=g_strsplit(lines[i],"\t",4);
+            if(f[0] && f[1] && *f[1]){
+                g_autofree char *id=g_strconcat("linux-",f[1],NULL);
+                GtkWidget *tile=app_tile(l,f[0],id,f[2],2,id,-1);
+                if(f[2] && !g_strcmp0(f[3],"new"))g_object_set_data(G_OBJECT(tile),"new-window",GINT_TO_POINTER(1));
+            }
             g_strfreev(f);
         }
         g_strfreev(lines);g_free(data);

@@ -5,7 +5,7 @@ android {
     lint {
         if (project.hasProperty("xdesxStrictReleaseLint")) {
             abortOnError = true
-            warningsAsErrors = true
+            xmlReport = true
         }
     }
     // Burrow (the built-in Linux) is a program: it runs from the native library directory, so the libraries are

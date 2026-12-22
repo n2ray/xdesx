@@ -169,7 +169,7 @@ final class XdesxLinux implements AutoCloseable {
             try { icon = panelIcon(apps.menuIcon(e.get("Icon"), theme)); }
             catch (IOException | com.caverock.androidsvg.SVGParseException ex) { Log.w("Xdesx","Linux icon: "+e.id,ex); }
             rows.add(BuiltinApps.name(e, locale).replaceAll("[\\t\\r\\n]", " ") + "\t" + id + "\t"
-                    + (icon == null ? "" : icon.getPath()) + "\n");
+                    + (icon == null ? "" : icon.getPath()) + (e.canOpenWindow() ? "\tnew" : "") + "\n");
         }
         java.util.Collections.sort(rows);
         publish("ubuntu-apps", TextUtils.join("", rows));
@@ -407,21 +407,22 @@ final class XdesxLinux implements AutoCloseable {
             if (verb.equals("refresh")) { refreshApps(); return; }
             boolean fullscreen = verb.startsWith("full-");
             boolean editProfile = verb.startsWith("profile-");
-            String key = keys.get(editProfile ? verb.substring(8) : fullscreen ? verb.substring(5) : verb);
+            boolean newWindow=verb.startsWith("new-");
+            String appId=editProfile ? verb.substring(8) : fullscreen ? verb.substring(5) : newWindow ? verb.substring(4) : verb;
+            String key = keys.get(appId);
             if (key == null) throw new IOException(context.getString(com.termux.x11.app.R.string.xu_refresh_the_linux_application_list));
             long start=android.os.SystemClock.elapsedRealtime();
             boolean cold=startSession();
             long ready=android.os.SystemClock.elapsedRealtime();
             String startupId = fullscreen || timed ? "xdesx-"+UUID.randomUUID()+(timed ? "_TIME"+clicked : "") : "";
             String size="";
-            String appId=fullscreen?verb.substring(5):verb;
             File setting=new File(desktop,"config/android-dpi/linux-"+appId);
             if(!editProfile && setting.isFile()){
                 String saved=new String(Files.readAllBytes(setting.toPath()),StandardCharsets.US_ASCII).trim();
                 if(!saved.matches("[0-9]{1,3} [0-9]{2,3} [0-9a-f-]{36}")) throw new IOException("Invalid size adjustment");
                 size=saved+" "+Math.round(96*desktopScale/100f)+(saved.equals(approvedSetting)?" confirm":"");
             }
-            String result = launcher.launch(apps.launchArguments(key, startupId, editProfile, size));
+            String result = launcher.launch(apps.launchArguments(key, startupId, editProfile, size, newWindow));
             Log.i("Xdesx","Linux app launch guest="+(cold?"cold":"warm")+" prepareMs="+(ready-start)
                     +" launchToPidMs="+(android.os.SystemClock.elapsedRealtime()-ready));
             if(result.equals("!SIZE_WINDOW_OPEN")){

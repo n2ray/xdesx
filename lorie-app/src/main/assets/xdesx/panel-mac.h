@@ -22,6 +22,20 @@ static void remove_mac(GtkButton *button,Panel *p) {
     g_auto(GStrv) v=g_strsplit(g_object_get_data(G_OBJECT(button),"device"),"\t",-1);
     confirm_mac_remove(p->mac_manager,v[0],*v[1]?v[1]:v[2]);
 }
+/* Validate on Save, never while typing. Allow existing profiles and different accounts on one host. */
+static const char *mac_conflict(const char *id,const char *name,const char *host,const char *user){
+    g_autofree char *data=NULL;
+    if(!g_file_get_contents("run/mac-hosts",&data,NULL,NULL))return NULL;
+    g_auto(GStrv) rows=g_strsplit(data,"\n",-1);
+    for(int i=0;rows[i];i++){
+        g_auto(GStrv) fields=g_strsplit(rows[i],"\t",-1);
+        if(g_strv_length(fields)!=7 || !strcmp(fields[0],id))continue;
+        if(!g_ascii_strcasecmp(fields[2],host) && !strcmp(fields[3],user))
+            return T("此地址和账户已在列表中");
+        if(*name && !strcmp(fields[1],name))return T("此名称已被其他设备使用");
+    }
+    return NULL;
+}
 static void edit_mac(GtkButton *button,Panel *p) {
     const char *row=g_object_get_data(G_OBJECT(button),"device");
     gchar **v=g_strsplit(row?row:"new\t\t\t\t0\t0\t0","\t",-1);
@@ -39,6 +53,16 @@ static void edit_mac(GtkButton *button,Panel *p) {
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(fixed),atoi(v[5]));
     gtk_widget_set_tooltip_text(fixed,T("下次连接使用 1920×1080 原生桌面，窗口保持 16∶9。"));
     gtk_grid_attach(grid,fixed,1,3,1,1);
+    GtkWidget *forget=NULL;
+    if(row){
+        forget=gtk_check_button_new_with_label(T("清除此设备的已保存凭据"));
+        gtk_grid_attach(grid,forget,1,4,1,1);
+    }
+    GtkWidget *warning=gtk_label_new(NULL);
+    gtk_label_set_line_wrap(GTK_LABEL(warning),TRUE);
+    gtk_label_set_max_width_chars(GTK_LABEL(warning),36);
+    gtk_widget_set_no_show_all(warning,TRUE);
+    gtk_grid_attach(grid,warning,0,5,2,1);
     gtk_widget_show_all(d);
     for(;;){
         int response=run_dialog(GTK_DIALOG(d));
@@ -46,13 +70,29 @@ static void edit_mac(GtkButton *button,Panel *p) {
             if(!confirm_mac_remove(d,v[0],*v[1]?v[1]:v[2]))continue;
         }
         if(response==GTK_RESPONSE_OK){
-            const char *address=gtk_entry_get_text(GTK_ENTRY(host)),*user=gtk_entry_get_text(GTK_ENTRY(account));
-            if(!*address || !*user){gtk_widget_grab_focus(!*address?host:account);continue;}
+            g_autofree char *address=g_strstrip(g_strdup(gtk_entry_get_text(GTK_ENTRY(host))));
+            g_autofree char *user=g_strstrip(g_strdup(gtk_entry_get_text(GTK_ENTRY(account))));
+            g_autofree char *label=g_strstrip(g_strdup(gtk_entry_get_text(GTK_ENTRY(name))));
+            const char *problem=NULL;
+            GtkWidget *focus=host;
+            if(!*address || strpbrk(address," \t\r\n"))problem=T("请填写不含空格的设备地址");
+            else if(!*user || strpbrk(user,"\t\r\n")){problem=T("请填写账户");focus=account;}
+            else if(strpbrk(label,"\t\r\n")){problem=T("请检查设备名称");focus=name;}
+            else if(strcmp(v[1],label) || strcmp(v[2],address) || strcmp(v[3],user))
+                problem=mac_conflict(v[0],label,address,user);
+            if(problem){
+                gtk_label_set_text(GTK_LABEL(warning),problem);
+                gtk_widget_show(warning);
+                gtk_widget_grab_focus(focus);
+                continue;
+            }
             // The fifth field, once the Mac's size, stays in the record as 0 and is not read.
-            gchar *record=g_strdup_printf("%s\t%s\t%s\t%s\t0\t%d\t%d",v[0],gtk_entry_get_text(GTK_ENTRY(name)),address,user,
-                gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(fixed)),0);
+            gchar *record=g_strdup_printf("%s\t%s\t%s\t%s\t0\t%d\t%d%s",v[0],label,address,user,
+                gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(fixed)),atoi(v[6])!=0,
+                forget && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(forget))?"\t1":"");
             gchar *encoded=g_base64_encode((guchar*)record,strlen(record)),*op=g_strconcat("mac-save-",encoded,NULL);
-            action(op);g_free(op);g_free(encoded);g_free(record);
+            gboolean sent=action(op);g_free(op);g_free(encoded);g_free(record);
+            if(!sent){gtk_label_set_text(GTK_LABEL(warning),T("未能保存，请重试"));gtk_widget_show(warning);continue;}
         }
         break;
     }

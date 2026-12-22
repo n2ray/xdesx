@@ -185,6 +185,8 @@ final class PhoneFunctionKeys extends LinearLayout {
     private final class Grip extends androidx.appcompat.widget.AppCompatTextView {
         private float startX, startY, initialX, initialY;
         private boolean moved;
+        private long previousTap;
+        private float tapX, tapY;
 
         Grip(android.content.Context context) {
             super(context);
@@ -212,10 +214,25 @@ final class PhoneFunctionKeys extends LinearLayout {
                     place();
                     break;
                 case MotionEvent.ACTION_UP:
-                    if (moved) savePosition();
-                    else performClick();
+                    if (moved) {
+                        previousTap=0;
+                        savePosition();
+                    } else {
+                        long now=e.getEventTime();
+                        int radius=ViewConfiguration.get(getContext()).getScaledDoubleTapSlop();
+                        float tx=startX-tapX, ty=startY-tapY;
+                        if (previousTap!=0 && now-previousTap<=ViewConfiguration.getDoubleTapTimeout()
+                                && tx*tx+ty*ty<=radius*radius) {
+                            previousTap=0;
+                            performClick();
+                        } else {
+                            previousTap=now;
+                            tapX=startX; tapY=startY;
+                        }
+                    }
                     break;
                 case MotionEvent.ACTION_CANCEL:
+                    previousTap=0;
                     loadPosition();
                     place();
                     break;
@@ -224,7 +241,12 @@ final class PhoneFunctionKeys extends LinearLayout {
         }
 
         @Override public boolean performClick() {
-            return super.performClick();
+            super.performClick();
+            fractionX=.5f;
+            fractionY=Float.NaN;
+            preferences.edit().remove(POSITION_X).remove(POSITION_Y).apply();
+            place();
+            return true;
         }
 
         @Override public void onInitializeAccessibilityNodeInfo(android.view.accessibility.AccessibilityNodeInfo node) {
@@ -269,7 +291,7 @@ final class PhoneFunctionKeys extends LinearLayout {
         if(lp.width!=w){lp.width=w;setLayoutParams(lp);}
         if(side){
             int travelY=Math.max(0,root.getHeight()-lp.height);
-            float y=Float.isNaN(fractionY)?area.getBottom()-dp(ClassicTheme.KEY_ROW_DP + ClassicTheme.FLOAT_MARGIN_DP):fractionY*travelY;
+            float y=Float.isNaN(fractionY)?area.getTop()+dp(ClassicTheme.FLOAT_MARGIN_DP):fractionY*travelY;
             setX(left+fractionX*(area.getWidth()-w));
             setY(Math.max(0,Math.min(y,travelY)));
         }else{setX(left);setY(pad.getTop());}

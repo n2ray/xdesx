@@ -114,7 +114,7 @@ function deviceForm(i) {
       "macUser",
       "账户",
       m.account || "",
-      'maxlength="64" placeholder="登录时填写"',
+      'maxlength="64" placeholder="请输入 Mac 账户" required',
     ) +
     option12(
       "macFixed",
@@ -136,6 +136,7 @@ function saveDevice(i) {
   const address = $("host").value.trim(),
     name = $("macName").value.trim() || address,
     account = $("macUser").value.trim();
+  if (!account) return invalid12("macUser", "请填写账户");
   if (!name) return invalid12("host", "请填写设备地址");
   if (!address || /\s/.test(address))
     return invalid12("host", "请填写不含空格的设备地址");
@@ -143,10 +144,10 @@ function saveDevice(i) {
     return invalid12("macName", "此名称已被其他设备使用");
   if (
     sampleMacs.some(
-      (m, j) => i !== j && m.address.toLowerCase() === address.toLowerCase(),
+      (m, j) => i !== j && m.address.toLowerCase() === address.toLowerCase() && m.account === account,
     )
   )
-    return invalid12("host", "此地址已在列表中");
+    return invalid12("host", "此地址和账户已在列表中");
   if (S.mac && S.host === macHosts[i]) S.host = name;
   macHosts[i] = name;
   sampleMacs[i] = {

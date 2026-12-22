@@ -71,4 +71,8 @@
     <string name="xu_update_install_failed">Android did not install the update. Try again, or install xdesx.apk from the release page.</string>
     <string name="xu_devices_input">Devices &amp; input</string>
     <string name="xu_system_help">System &amp; help</string>
+    <string name="xu_confirm_quit">Closing this window may discard unsaved changes. To keep working in a window, exit fullscreen instead.</string>
+    <string name="xu_fn_reset">Drag the Fn handle to move the bar. Double-tap it to reset the position.</string>
+    <string name="xu_render_screen">Current display and desktop render size</string>
+    <string name="xu_bring_back">Bring windows back on screen</string>
 </resources>
