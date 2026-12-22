@@ -2,6 +2,22 @@
 
 基线为 [v1.1.2](https://github.com/n2ray/xdesx/tree/v1.1.2)。[设计规范](design/index.html)描述目标，下面按实际接入情况跟进。[原生主题维护说明](../../tools/xdesx/theme/README.md)列出了生成和校验命令。
 
+## 产品图标
+
+在本目录运行 `node pack.cjs`，打开 [组件预览 → 产品图标](components.html#icons/products) 可查看并下载各平台的 SVG。品牌底色为 `#11151C`，蓝色为 `#3D7EF5`，白色为 `#FFFFFF`。明暗界面使用同一份彩色图标。
+
+| 入口 | 设计资源 | 实际使用 |
+| --- | --- | --- |
+| Android 主应用 | `assets/brand/phone.svg` | `drawable/xdesx_icon`，保留开口环 |
+| Android Auto | `assets/brand/car.svg` | `XdesxCarActivity` 的普通和圆形入口共用 `mipmap/xdesx_car`，含单色层 |
+| Web | `assets/brand/receiver.svg`、`receiver-maskable.svg` | 连接页与标签页使用矢量图，主屏幕使用预生成的 PNG |
+| Mac | `assets/brand/receiver.svg` | `desktop/packaging/XDesk.icns` |
+| Android 接收端 | `assets/brand/receiver-android.svg` | `receiver/src/main/res/mipmap-anydpi-v26/xdesk_icon.xml` |
+
+车机和 Android 接收端的预览分别模拟圆形与圆角方形裁切。原生背景铺满 108 × 108，前景只画 X，所有笔画均在中央直径 66 的安全区内。不要把预览中的外形烘焙进前景。车机验收时检查 Android Auto 应用列表与快捷栏，确认没有白色外盘、方形内框或笔画裁切。
+
+更新 Web 标志时，同步 `lorie-app/src/main/assets/web/index.html` 内的标签页和连接页矢量图。用 `rsvg-convert` 从 `receiver.svg` 导出 192 和 512 像素的 `icon.png`、`icon-512.png`，从满底的 `receiver-maskable.svg` 导出 512 像素的 `icon-maskable.png`。导出文件放入同一 web 目录。
+
 ## 手机菜单的行尾箭头
 
 只有进入下一级页面的行显示导航箭头。直接操作、选项、确认弹窗、仅提示状态和禁用项不显示箭头。箭头在从右到左的布局中反向。

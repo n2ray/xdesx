@@ -45,7 +45,22 @@ function colors(){
 function icons(){
   const item = (name,key,body,more="") => `<button data-filter="${esc(more)}" data-copy="${esc(key)}" title="复制 ${esc(key)}"><span class="iconBox">${body}</span>${esc(name)}<small>${esc(key)}</small></button>`;
   const entries = Object.entries(apps);
-  return group("applications","应用图标",mapHTML(entries,([k,[name,kind,glyph]])=>item(name,k,icon(k),kind+" "+glyph)),"点击图标复制标识","gridSheet")+
+  const products = [
+    ["phone", "Android 主应用", "手机端", "手机 发送端"],
+    ["car", "Android Auto", "车机启动器", "汽车 车载"],
+    ["web", "Web 接收端", "浏览器与主屏幕", "网页 PWA", "receiver"],
+    ["mac", "Mac 接收端", "macOS 程序坞", "电脑 Dock", "receiver"],
+    ["receiver-android", "Android 接收端", "自适应图标", "平板 电视"],
+  ];
+  const product = ([id,name,usage,tags,key=id]) => {
+    const src=inventory.brand[key];
+    const image=size=>`<img alt="" width="${size}" height="${size}" src="${src}">`;
+    return `<a data-filter="${tags}" href="${src}" download="xdesx-${id}.svg" title="下载 ${name} SVG">
+      ${image(80)}<b>${name}</b><small>${usage}</small>
+      <span class="productSizes">${[16,24,32].map(image).join("")}</span></a>`;
+  };
+  return group("products","产品图标",mapHTML(products,product),"80 / 16 / 24 / 32 px · 点击下载 SVG","gridSheet productSheet")+
+    group("applications","应用图标",mapHTML(entries,([k,[name,kind,glyph]])=>item(name,k,icon(k),kind+" "+glyph)),"点击图标复制标识","gridSheet")+
     group("system","系统与工具条",mapHTML(Object.keys(symbols),k=>item(names[k]||k.replaceAll("-"," "),k,I(k,25))),"包含手机专用图标","gridSheet")+
     group("logos","品牌原图",item("xdesx","mark",mark)+mapHTML(Object.entries(logos),([k,body])=>item(entries.find(([,a])=>a[2]===k)?.[1][0]||k,k,body)),"含备用资源","gridSheet");
 }

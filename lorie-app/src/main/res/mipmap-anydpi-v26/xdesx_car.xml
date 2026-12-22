@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android Auto supplies the mask. Only the X belongs on the foreground layer. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/xdesx_car_background" />
+    <foreground android:drawable="@drawable/xdesx_car_mark" />
+    <monochrome android:drawable="@drawable/xdesx_car_mono" />
+</adaptive-icon>

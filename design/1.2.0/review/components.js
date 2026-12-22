@@ -113,6 +113,14 @@ async (page) => {
   await page.locator('a[href="#icons"]').click();
   await page.locator("#applications").waitFor();
   ok(await page.evaluate(()=>[["applications",apps],["system",symbols],["logos",logos]].every(([section,dict])=>Object.keys(dict).every(k=>document.querySelector("#"+section+' [data-copy="'+k+'"] :is(svg,.calnum)')))),"all icon sources");
+  ok(await page.locator("#products a[download]").count()===5,"five product downloads");
+  ok(await page.locator("#products img").evaluateAll(async images=>{
+    await Promise.all(images.map(i=>i.decode()));
+    return images.length===20 && images.every((i,n)=>i.width===[80,16,24,32][n%4]);
+  }),"product icons at four sizes");
+  await page.locator("#query").fill("车机");
+  ok(await visible('#products a[download="xdesx-car.svg"]') && await page.locator("#products a:visible").count()===1,"find Android Auto");
+  await page.locator("#query").fill("");
   await shot("components-icons");
   await page.locator("#query").fill("直通");
   ok(await visible('#system [data-copy="passthrough"]'),"search icons");

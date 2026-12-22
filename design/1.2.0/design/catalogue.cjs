@@ -45,7 +45,9 @@ module.exports = (read, css) => {
   }
   addPaint(read("elements.js"),"应用图标","icons");
   const fixed = Object.values(resources).map(({name,colors})=>({name,colors:[...colors]}));
-  const data = {tokens:JSON.parse(read("design/tokens.json")), fixed, commands:[...commands.values()]};
+  const brand = Object.fromEntries(["phone", "car", "receiver", "receiver-android"].map(key =>
+    [key, "data:image/svg+xml;base64," + Buffer.from(read("assets/brand/"+key+".svg")).toString("base64")]));
+  const data = {brand, tokens:JSON.parse(read("design/tokens.json")), fixed, commands:[...commands.values()]};
   const scripts = ["assets/symbols.js","toolbar.js","elements.js","background.js","design/samples.js","design/components.js"];
   return read("design/components.template.html")
     .replace("<!--STYLES-->",()=>"<style>"+css+read("design/select.css")+read("design/components.css")+"</style>")

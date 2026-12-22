@@ -57,11 +57,10 @@ function wsFrame(op, payload) {
   return Buffer.concat([head, payload]);
 }
 
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.webmanifest': 'application/manifest+json', '.mp4': 'video/mp4' };
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.webmanifest': 'application/manifest+json', '.mp4': 'video/mp4', '.png': 'image/png' };
 const server = http.createServer((req, res) => {
   const p = req.url.split('?')[0];
   const f = p === '/' ? 'index.html' : p.slice(1);
-  if (f === 'icon.png') { res.writeHead(404); return res.end(); }
   fs.readFile(path.join(web, path.basename(f)), (e, b) => {
     if (e) { res.writeHead(404); return res.end(); }
     res.writeHead(200, { 'Content-Type': types[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });

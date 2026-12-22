@@ -137,7 +137,7 @@ When a Mac window or desktop (from Sill) is what the streamed display shows, and
 
 XDesk can also serve the display to a browser (More → Show in a browser). Here the **phone is the server**:
 it listens on **TCP port 47150** for HTTP/1.1, serves the page (`/`, `/xdesx.js`, `/xdesx.css`, `/manifest.webmanifest`,
-`/icon.png`, `/awake.mp4`) and accepts a WebSocket at `/ws`. There is no pairing: the user turns it on while it is needed, and it is off again when XDesk ends.
+`/icon.png`, `/icon-512.png`, `/icon-maskable.png`, `/awake.mp4`) and accepts a WebSocket at `/ws`. There is no pairing: the user turns it on while it is needed, and it is off again when XDesk ends.
 It answers only on the addresses the switch lists (Wi-Fi, hotspot, USB tethering, Ethernet, Tailscale; IPv4); connections on other interfaces (other VPNs, mobile data, IPv6) are closed at once. A request whose `Host` is not the address it arrived at gets 404, a WebSocket with another `Host` or `Origin` 403, so other web pages cannot use it. Before the stream at most 16 connections, 4 per address; each must finish its requests within a minute and send its hello within 15 seconds; messages are at most 8 KiB.
 
 If a browser's connection is lost without a BYE, the phone keeps the session and its display for 8 seconds. The same browser id then continues it, and the display takes the page's size if that is another one: after `ok` it gets VIDEO_FORMAT, the codec config and a key frame, as at the start.
