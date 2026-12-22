@@ -85,9 +85,8 @@ static gboolean draw_status(GtkWidget *w,cairo_t *cr,Panel *p) {
     }
     return FALSE;
 }
-static void desktop_cursor(Panel *p) {
+static void desktop_cursor(int size) {
     Display *d=GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
-    int size=(24*p->scale+50)/100;
     XcursorSetTheme(d,"Xdesx"); XcursorSetDefaultSize(d,size);
     gdk_x11_display_set_cursor_theme(gdk_display_get_default(),"Xdesx",size);
     const char *names[]={"left_ptr","default","arrow","top_left_arrow","xterm","text","top_left_corner","top_right_corner",

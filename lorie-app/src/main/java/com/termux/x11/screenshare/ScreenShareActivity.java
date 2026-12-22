@@ -605,17 +605,33 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         updateCursor();
     }
 
+    /** UI scale can change without resizing the Mac picture, especially in fixed 1080p mode. */
+    public static void refreshDesktopCursors() {
+        for (ScreenShareActivity a : viewers.values()) {
+            if (a.desktopInput != null && a.arrow != null && a.arrow.u != a.desktopCursorScale())
+                a.updateCursor();
+        }
+    }
+
+    private float desktopCursorScale() {
+        android.view.Display d = getDisplay();
+        return ((com.termux.x11.XdesxApp)getApplication()).desktopCursorScale(d == null ? -1 : d.getDisplayId());
+    }
+
     private void updateCursor() {
         if (arrow==null) return;
         CursorUpdates.Shape shape=arrow.shape;
-        // The Mac sends its cursor in points (the arrow is 17x23 on a HiDPI session too), and the picture shows
-        // desktopW points across the view: drawn 1:1 it stayed the Mac's 1x size next to a desktop scaled for the
-        // screen (half size on a HiDPI picture, unchanged by the UI size). Scale it like the picture, here (pointer
-        // icon) and for the X window's cursor, whose view is in X pixels.
-        ScreenShareSizing z=session==null?null:session.sizing;
-        // The Mac's own desktop when it made another mode than asked: the asked one scaled by the picture it sent
-        float desktopW=z==null || session.width<1 ? 0 : (float)z.desktopW*session.pictureW()/session.width;
-        float picture=desktopW<1 || view==null || view.getWidth()<1 ? 1f : view.getWidth()/desktopW;
+        // A Mac arrow is 17x23 points even on HiDPI. In xdesx it should follow the desktop
+        // controls, not shrink with a small Mac window or grow when a fixed 1080p picture fills the screen.
+        float picture;
+        if (desktopInput != null) {
+            picture = desktopCursorScale();
+            arrow.setScale(picture);
+        } else {
+            ScreenShareSizing z=session==null?null:session.sizing;
+            float desktopW=z==null || session.width<1 ? 0 : (float)z.desktopW*session.pictureW()/session.width;
+            picture=desktopW<1 || view==null || view.getWidth()<1 ? 1f : view.getWidth()/desktopW;
+        }
         if (shape!=null && Math.abs(picture-1f)>0.02f) {
             int w=Math.max(1,Math.round(shape.bitmap.getWidth()*picture)), h=Math.max(1,Math.round(shape.bitmap.getHeight()*picture));
             shape=new CursorUpdates.Shape(android.graphics.Bitmap.createScaledBitmap(shape.bitmap,w,h,true),
@@ -678,7 +694,7 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         // made the system leave the whole window out of the composition) is gathered again only after a layout
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) arrow.getLayoutParams();
         CursorUpdates.Shape shape = shownShape;
-        // shownShape is already in view pixels (updateCursor scales it like the picture)
+        // shownShape is already in view pixels (including the hotspot)
         int w = shape == null ? arrow.w() : shape.bitmap.getWidth();
         int h = shape == null ? arrow.h() : shape.bitmap.getHeight();
         int left = Math.round(view.getLeft() + (float) pointerX * view.getWidth() / session.width - (shape == null ? arrow.tip : shape.hotX));
@@ -697,16 +713,22 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
      * size (u: picture pixels per Mac pixel), its tip at (tip, tip).
      */
     private static final class ArrowView extends View {
-        final int tip;
+        int tip;
         CursorUpdates.Shape shape,displayShape;
         private final android.graphics.Rect bounds = new android.graphics.Rect();
         private final android.graphics.Path path = new android.graphics.Path();
         private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private final float u;
+        private float u;
 
         ArrowView(android.content.Context c, float u) {
             super(c);
+            setScale(u);
+        }
+
+        void setScale(float u) {
+            if (this.u == u) return;
             this.u = u;
+            path.reset();
             tip = Math.round(1.5f * u);
             path.moveTo(1.5f * u, 1.5f * u);
             path.lineTo(1.5f * u, 19f * u);
@@ -850,7 +872,7 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
             com.termux.x11.XdesxApp app=(com.termux.x11.XdesxApp)getApplication();
             int[] px=app.macScreenPixels(getDisplay()!=null?getDisplay().getDisplayId():-1,frame.getWidth(),frame.getHeight());
             ScreenShareSizing next=ScreenShareSizing.window(px[0],px[1],app.desktopScale(),app.desktopRender());
-            s.fitWindow(next); updateCursor(); // the cursor scales by the desktop size, which may change alone
+            s.fitWindow(next); updateCursor();
             view.getHolder().setFixedSize(s.pictureW(),s.pictureH());
             fitPicture.run();
         };
@@ -864,12 +886,12 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
         });
         view.getHolder().setFixedSize(width,height);
         view.getHolder().addCallback(this);
-        view.addOnLayoutChangeListener((lv,l0,t0,r0,b0,l1,t1,r1,b1)->{ if (r0-l0!=r1-l1) updateCursor(); }); // the cursor scales with it
+        view.addOnLayoutChangeListener((lv,l0,t0,r0,b0,l1,t1,r1,b1)->{ if (r0-l0!=r1-l1 || b0-t0!=b1-t1) updateCursor(); });
         // The Mac's own pointer size: its desktop is drawn this many screen pixels per Mac point (twice as many
         // with 大字's HiDPI, a third more with 适度放大), the picture as large as it fits
         android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
         float u = Math.max(1f, Math.min((float) dm.widthPixels / s.sizing.desktopW, (float) dm.heightPixels / s.sizing.desktopH));
-        arrow = new ArrowView(this, u);
+        arrow = new ArrowView(this, desktop ? desktopCursorScale() : u);
         arrow.setVisibility(View.INVISIBLE);
         frame.addView(arrow, new FrameLayout.LayoutParams(arrow.w(), arrow.h(), Gravity.TOP | Gravity.START));
         view.addOnLayoutChangeListener((v, l, t, r, bottom, ol, ot, or, ob) -> {placeArrow();publishWindowCursor();});

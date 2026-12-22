@@ -1196,6 +1196,11 @@ final class BuiltinLinux {
             // APT stages absolute links to guest archives here before calling dpkg --recursive.
             cmd.add("-B"); cmd.add(new File(desktop, "linux-tmp").getPath() + ":/tmp");
             cmd.add("-b"); cmd.add(new File(desktop, "tmp/.X11-unix").getPath() + ":/tmp/.X11-unix");
+            // Let X11 guests resolve the panel's Xcursor theme without installing files into Ubuntu.
+            File cursors = new File(desktop, "share/icons/Xdesx");
+            if (cursors.isDirectory()) {
+                cmd.add("-b"); cmd.add(cursors.getPath() + ":/usr/share/icons/Xdesx");
+            }
             // The phone's cameras in /sys, as the kernel has them: LinuxCamera writes an entry per camera (the name,
             // the device number, the uevent), and Burrow makes the nodes themselves - /dev/video0 and up. -B: the
             // links in the entries are guest paths.

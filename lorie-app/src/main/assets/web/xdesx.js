@@ -322,6 +322,9 @@ function startSession(control) {
 }
 
 function stopSession() {
+  currentCursor = null;
+  cursorCache.clear();
+  stage.style.removeProperty('--cursor');
   clearInterval(pingTimer);
   clearInterval(debugTimer);
   releaseAll();
@@ -888,12 +891,68 @@ function sendAbsolute(e) {
   send(IN_ABS, new Uint8Array([x >> 8, x & 255, y >> 8, y & 255]));
 }
 
-// The desktop's cursor, for this computer's pointer to look like it: x and y are its hot spot, all in the picture's pixels
+// The local pointer is a desktop control, independent of the video resolution, letterbox and page size.
+// Size the visible shape, not its transparent canvas. Keep the hotspot inside the crop, even on an empty edge.
+const cursorCache = new Map();
+const cursor2x = ['image-set', '-webkit-image-set'].find(fn => CSS.supports('cursor', fn + '(url("c.png") 2x) 0 0, default'));
+let currentCursor = null;
+function cursorStyle(image, hotX, hotY) {
+  const w = image.naturalWidth, h = image.naturalHeight;
+  if (!w || !h || w > 1024 || h > 1024 || hotX < 0 || hotY < 0 || hotX >= w || hotY >= h) return 'default';
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(image, 0, 0);
+  const rgba = ctx.getImageData(0, 0, w, h).data;
+  let left = w, top = h, right = -1, bottom = -1, visible = false;
+  for (let y = 0, i = 3; y < h; y++) for (let x = 0; x < w; x++, i += 4) {
+    if (!rgba[i]) continue;
+    visible = true;
+    if (rgba[i] < 96) continue; // ignore shadows and antialiasing when measuring
+    left = Math.min(left, x); top = Math.min(top, y);
+    right = Math.max(right, x); bottom = Math.max(bottom, y);
+  }
+  if (!visible) return 'none';
+  const extent = Math.max(right - left, bottom - top) + 1;
+  // Don't blow a small custom dot up to an arrow. A normal arrow occupies 22 of its 24 logical pixels.
+  const scale = extent >= 8 ? 22 / extent : 1;
+  if (extent >= 8) {
+    const pad = Math.ceil(2 / scale);
+    left = Math.max(0, Math.min(hotX, left - pad));
+    top = Math.max(0, Math.min(hotY, top - pad));
+    right = Math.min(w - 1, Math.max(hotX, right + pad));
+    bottom = Math.min(h - 1, Math.max(hotY, bottom + pad));
+  } else {
+    left = top = 0; right = w - 1; bottom = h - 1;
+  }
+  const width = right - left + 1, height = bottom - top + 1;
+  const k = Math.min(scale, 64 / Math.max(width, height));
+  const density = cursor2x ? 2 : 1;
+  const cw = Math.max(1, Math.round(width * k)), ch = Math.max(1, Math.round(height * k));
+  canvas.width = cw * density; canvas.height = ch * density;
+  ctx.drawImage(image, left, top, width, height, 0, 0, canvas.width, canvas.height);
+  const hx = Math.min(cw - 1, Math.floor((hotX - left + 0.5) * cw / width));
+  const hy = Math.min(ch - 1, Math.floor((hotY - top + 0.5) * ch / height));
+  const url = 'url("' + canvas.toDataURL() + '")';
+  return (cursor2x ? cursor2x + '(' + url + ' 2x)' : url) + ' ' + hx + ' ' + hy + ', default';
+}
 function setCursor(m) {
-  const s = pictureRect().scale || 1;
-  const value = ['image-set', '-webkit-image-set'].map(set => `${set}(url("${m.cursor}") ${1 / s}x) ${Math.round(m.x * s)} ${Math.round(m.y * s)}, default`)
-    .find(v => CSS.supports('cursor', v));
-  if (value) stage.style.setProperty('--cursor', value);
+  if (currentCursor && currentCursor.cursor === m.cursor && currentCursor.x === m.x && currentCursor.y === m.y) return;
+  currentCursor = m;
+  const key = m.x + ',' + m.y + ':' + m.cursor;
+  const cached = cursorCache.get(key);
+  if (cached) { stage.style.setProperty('--cursor', cached); return; }
+  const image = new Image();
+  image.onload = () => {
+    if (currentCursor !== m) return;
+    let value = 'default';
+    try { value = cursorStyle(image, m.x, m.y); } catch (e) { /* unavailable canvas */ }
+    if (cursorCache.size >= 16) cursorCache.delete(cursorCache.keys().next().value);
+    cursorCache.set(key, value);
+    stage.style.setProperty('--cursor', value);
+  };
+  image.onerror = () => { if (currentCursor === m) { currentCursor = null; stage.style.removeProperty('--cursor'); } };
+  image.src = m.cursor;
 }
 
 // Keeps what the hidden text field has: a click would take its focus, and with it the input method

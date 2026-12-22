@@ -2259,6 +2259,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             savedRender=0;
         }
         readCursorShape(); // the hardware cursor's size follows this screen's render %, now loaded
+        if (!windows.isEmpty()) ScreenShareActivity.refreshDesktopCursors();
         appDensity(); // also after a UI size or render % change: unchanged values cost nothing
         capDesktop();
         Prefs prefs=((LorieApp)getApplication()).getPrefs(createDisplayContext(d));

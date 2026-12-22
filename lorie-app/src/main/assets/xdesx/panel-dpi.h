@@ -1,8 +1,11 @@
-/* Publish GTK's live text density and the Xft default to clients on this X display. */
+static int desktop_cursor_size(int scale) { return (24*scale+50)/100; }
+
+/* Publish live GTK settings and X resource defaults to clients on this display. */
 static void publish_desktop_settings(Panel *p,int scale) {
     Display *d=GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
     Window root=DefaultRootWindow(d);
     int dpi=(96*scale+50)/100;
+    int cursor_size=desktop_cursor_size(scale);
     Atom type;
     int format;
     unsigned long size,remaining;
@@ -12,10 +15,12 @@ static void publish_desktop_settings(Panel *p,int scale) {
         GString *resources=g_string_new(NULL);
         gchar **lines=g_strsplit(raw?(char*)raw:"","\n",-1);
         for(int i=0;lines[i];i++) {
-            if (*lines[i] && !g_str_has_prefix(lines[i],"Xft.dpi:"))
+            if (*lines[i] && !g_str_has_prefix(lines[i],"Xft.dpi:") &&
+                    !g_str_has_prefix(lines[i],"Xcursor.size:") && !g_str_has_prefix(lines[i],"Xcursor.theme:"))
                 g_string_append_printf(resources,"%s\n",lines[i]);
         }
         g_string_append_printf(resources,"Xft.dpi:\t%d\n",dpi);
+        g_string_append_printf(resources,"Xcursor.size:\t%d\nXcursor.theme:\tXdesx\n",cursor_size);
         XChangeProperty(d,root,XA_RESOURCE_MANAGER,XA_STRING,8,PropModeReplace,
                         (unsigned char*)resources->str,resources->len);
         g_string_free(resources,TRUE);
@@ -53,23 +58,27 @@ static void publish_desktop_settings(Panel *p,int scale) {
      * Qt read Xft/DPI. xdesx's own GTK (GDK_SCALE=1, session.sh) sizes itself and reads Xft/DPI. */
     guint32 serial=++p->dpi_serial;
     gint32 window_scale=MAX(1,scale/100), unscaled=dpi*1024/window_scale;
-    unsigned char packet[160]={0};
+    unsigned char packet[256]={0};
     gsize at=12;
-    guint32 count=4;
+    guint32 count=6;
     memcpy(packet+4,&serial,4);memcpy(packet+8,&count,4);
     #define XS_INT(name,v) do{ guint16 n=strlen(name); gint32 value=(v); packet[at]=0; memcpy(packet+at+2,&n,2); \
         memcpy(packet+at+4,name,n); at+=4+((n+3)&~3u); memcpy(packet+at,&serial,4); memcpy(packet+at+4,&value,4); at+=8; }while(0)
     XS_INT("Xft/DPI",dpi*1024);
     XS_INT("Gdk/WindowScalingFactor",window_scale);
     XS_INT("Gdk/UnscaledDPI",unscaled);
+    XS_INT("Gtk/CursorThemeSize",cursor_size);
     #undef XS_INT
-    const char *theme=p->dark?"Adwaita-dark":"Adwaita";
-    guint32 theme_len=strlen(theme);
-    guint16 n=13;
-    packet[at]=1; /* XSETTINGS string */
-    memcpy(packet+at+2,&n,2);memcpy(packet+at+4,"Net/ThemeName",n); at+=4+16;
-    memcpy(packet+at,&serial,4);memcpy(packet+at+4,&theme_len,4); at+=8;
-    memcpy(packet+at,theme,theme_len); at+=(theme_len+3)&~3u;
+    const char *names[]={"Net/ThemeName","Gtk/CursorThemeName"};
+    const char *values[]={p->dark?"Adwaita-dark":"Adwaita","Xdesx"};
+    for (guint i=0;i<G_N_ELEMENTS(names);++i) {
+        guint16 n=strlen(names[i]);
+        guint32 len=strlen(values[i]);
+        packet[at]=1; /* XSETTINGS string */
+        memcpy(packet+at+2,&n,2);memcpy(packet+at+4,names[i],n); at+=4+((n+3)&~3u);
+        memcpy(packet+at,&serial,4);memcpy(packet+at+4,&len,4); at+=8;
+        memcpy(packet+at,values[i],len); at+=(len+3)&~3u;
+    }
     Atom prop=XInternAtom(d,"_XSETTINGS_SETTINGS",False);
     XChangeProperty(d,p->dpi_owner,prop,prop,8,PropModeReplace,packet,at);
     if(took){

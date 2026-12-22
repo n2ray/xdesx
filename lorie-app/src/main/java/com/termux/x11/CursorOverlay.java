@@ -331,7 +331,7 @@ final class CursorOverlay {
     private static final class ArrowView extends View {
         /** The arrow on a grid of 24 by 24, with the tip at 0,0. */
         private static final float[][] SHAPE = {
-            {0, 0}, {0, 17.5f}, {4, 13.8f}, {6.6f, 19.8f}, {9.2f, 18.7f}, {6.6f, 12.8f}, {12.3f, 12.8f}};
+            {0, 0}, {0, 19}, {5, 14}, {9, 22}, {12, 20}, {8, 13}, {15, 13}};
         private static final float GRID = 24, OUTLINE_WIDTH = 1.8f, SHADOW_RADIUS = 1.4f, SHADOW_Y = 0.7f;
         private static final int SHADOW_COLOR = 0x66000000;
         /**

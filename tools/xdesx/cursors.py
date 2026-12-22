@@ -1,4 +1,4 @@
-"""Generate sharp Xcursor assets at the three desktop scales."""
+"""Generate sharp Xcursor assets at the desktop UI scales."""
 import struct
 from PIL import Image, ImageDraw
 
@@ -18,6 +18,13 @@ def cursor_images(kind):
             draw.polygon([(x*k,y*k) for x,y in points],fill=INK)
             line(points,"white",1.1)
             tip=(round(k/4),round(k/4))
+        elif kind=="hand":
+            points=[(8,12),(8,3),(9,2),(10,2),(11,3),(11,9),(12,8),(13,8),
+                    (14,9),(14,10),(15,9),(16,9),(17,10),(17,11),(18,10),(19,10),
+                    (20,11),(20,17),(18,22),(9,22),(3,14),(3,13),(4,12),(5,12),(8,15),(8,12)]
+            draw.polygon([(x*k,y*k) for x,y in points],fill=INK)
+            line(points,"white",1.3)
+            tip=(round(9.5*k/4),round(2*k/4))
         else:
             axes={"horizontal":(1,0),"vertical":(0,1),"nwse":(.707,.707),"nesw":(.707,-.707)}
             if kind=="text": lines=[[(12,3),(12,21)],[(8,3),(16,3)],[(8,21),(16,21)]]
@@ -39,7 +46,9 @@ def cursor_images(kind):
     return result+b"".join(data for _,data in entries)
 
 def write(z):
-    for kind,names in {"arrow":"left_ptr default arrow top_left_arrow","text":"xterm text",
+    # Ubuntu can use the same shapes as the panel and inherit the remaining shapes.
+    z.writestr("share/icons/Xdesx/index.theme","[Icon Theme]\nName=Xdesx\nInherits=Adwaita\n")
+    for kind,names in {"arrow":"left_ptr default arrow top_left_arrow","text":"xterm text","hand":"pointer hand1 hand2",
         "horizontal":"xdesx-wm-ew left_side right_side sb_h_double_arrow ew-resize w-resize e-resize",
         "vertical":"xdesx-wm-ns top_side bottom_side sb_v_double_arrow ns-resize n-resize s-resize",
         "nwse":"xdesx-wm-nwse top_left_corner bottom_right_corner nwse-resize nw-resize se-resize",

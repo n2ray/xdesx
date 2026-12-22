@@ -183,6 +183,11 @@ public final class XdesxApp extends LorieApp implements Application.ActivityLife
         if (controller == null || activeDesktopDisplay < 0 || !controller.xWindowDisplay(displayId)) return 0f;
         return controller.uiScale() / 100f;
     }
+    /** Mac cursor points use X pixels inside a window and output pixels after moving to fullscreen. */
+    public float desktopCursorScale(int displayId) {
+        float window = xWindowScale(displayId);
+        return window > 0 ? window : desktopScale() / (float) Math.max(25, desktopRender());
+    }
     public int desktopRender(){
         XdesxActivity controller = desktopController;
         return controller != null && activeDesktopDisplay >= 0 ? controller.uiRender() : 100;

@@ -565,7 +565,7 @@ static void refresh(Panel *p) {
             gtk_widget_set_size_request(p->logo,icon,icon);
             style_desktop(p);
             dock_layout(p);
-            desktop_cursor(p);
+            desktop_cursor(desktop_cursor_size(scale));
             schedule_tasks(p);
         }
         if(colors_changed && !scale_changed && !palette_changed && !language_changed)style_desktop(p);
