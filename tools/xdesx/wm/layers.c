@@ -28,7 +28,7 @@ typedef struct Layer {
     int x, y, width, height, border;
     uint32_t generation;
     uint64_t version;
-    bool opaque;
+    bool opaque, on_root, deferred;
     int opaque_radius; /* -1 for a client-supplied shape, else WM bottom radius. */
     Pixmap pixmap;
     Picture picture;
@@ -49,11 +49,12 @@ struct Layers {
     Atom selection, wallpaper, frame_style;
     int damage_event, shape_event, width, height;
     Layer *bottom;
+    bool (*is_desktop)(Window);
     Picture output, canvas, background;
     XRenderPictFormat *format;
     XserverRegion dirty, scratch;
     uint32_t serial;
-    bool pending, reorder, independent, backdrop;
+    bool pending, reorder, independent, backdrop, root_damage;
 #ifdef LIVE_OUTPUT
     Atom status, proxy_key, frame_for;
     LiveOutput *live;
@@ -70,15 +71,22 @@ static Layer *lookup(Layers *s, Window w) {
     return NULL;
 }
 
-static void invalidate(Layers *s, int x, int y, int width, int height) {
-    s->pending = true;
-    if (s->independent) return;
+static void dirty_rect(Layers *s, int x, int y, int width, int height) {
     XRectangle rect = {x, y, width, height};
     XFixesSetRegion(s->d,s->scratch,&rect,1);
     XFixesUnionRegion(s->d,s->dirty,s->dirty,s->scratch);
 }
 
+static void invalidate(Layers *s, int x, int y, int width, int height) {
+    s->pending = true;
+    if (!s->independent) dirty_rect(s,x,y,width,height);
+}
+
 static void footprint(Layers *s, const Layer *p) {
+    if (s->independent && p->on_root) {
+        dirty_rect(s,p->x,p->y,p->width,p->height);
+        s->root_damage = true;
+    }
 #ifdef LIVE_OUTPUT
     s->layout_changed = true;
 #endif
@@ -179,6 +187,10 @@ static void retire(Layers *s, Window w) {
     if (!*link) return;
     Layer *p = *link;
     *link = p->next;
+#ifdef LIVE_OUTPUT
+    /* Removing an intervening window can reunite the desktop prefix. */
+    if (!p->on_root && p->next && s->is_desktop(p->next->window)) s->reorder = true;
+#endif
     footprint(s,p);
     release_shape(s->d,p);
     release_corners(s->d,&p->corners);
@@ -314,13 +326,32 @@ static void order(Layers *s) {
     unsigned count;
     if (!XQueryTree(s->d,s->root,&r,&parent,&children,&count)) return;
     Layer *sorted = NULL, **tail = &sorted;
+#ifdef LIVE_OUTPUT
+    /* Keep the desktop plane together. A scaled Android layer for each tile
+     * can push an otherwise static app between display pipes and the GPU
+     * whenever the pointer moves. Never flatten across an application.
+     * The optional unified GPU path already owns the entire stack. */
+    bool desktop = !s->gpu;
+#endif
     for (unsigned i=0; i<count; i++) {
         Layer **cur = &s->bottom;
         while (*cur && (*cur)->window != children[i]) cur = &(*cur)->next;
         if (!*cur) continue;
         Layer *p = *cur;
         *cur = p->next;
-        p->below = i ? children[i-1] : None;
+        Window below = i ? children[i-1] : None;
+#ifdef LIVE_OUTPUT
+        desktop = desktop && s->is_desktop(p->window);
+        if (p->on_root != desktop || (desktop && p->below != below)) {
+            p->on_root = desktop;
+            p->deferred = false;
+            if (s->independent) {
+                dirty_rect(s,p->x,p->y,p->width,p->height);
+                s->root_damage = true;
+            }
+        }
+#endif
+        p->below = below;
         *tail = p;
         tail = &p->next;
     }
@@ -379,8 +410,8 @@ static void resize(Layers *s, int w, int h) {
     invalidate(s,0,0,w,h);
 }
 
-/* The fallback is clipped to Damage. Once Android owns the windows, this
- * path only paints the wallpaper on handover, wallpaper change or expose. */
+/* Clip both the fallback and the desktop plane to Damage. Widget input
+ * still goes to its original X window, even while Android owns the apps. */
 static void paint_root(Layers *s) {
     Display *d = s->d;
     XFixesSetPictureClipRegion(d,s->canvas,0,0,s->dirty);
@@ -391,7 +422,7 @@ static void paint_root(Layers *s) {
         XRenderColor bg = {0,0,0,0xffff};
         XRenderFillRectangle(d,PictOpSrc,s->canvas,&bg,0,0,s->width,s->height);
     }
-    for (Layer *p=s->independent ? NULL : s->bottom; p; p=p->next) {
+    for (Layer *p=s->bottom; p && (!s->independent || p->on_root); p=p->next) {
         if (p->shape) {
             XFixesCopyRegion(d,s->scratch,p->shape);
             XFixesTranslateRegion(d,s->scratch,p->x,p->y);
@@ -417,7 +448,7 @@ static void paint_root(Layers *s) {
     }
     XRenderComposite(d,PictOpSrc,s->canvas,None,s->output,0,0,0,0,0,0,s->width,s->height);
     XFixesSetRegion(d,s->dirty,NULL,0);
-    s->backdrop = false;
+    s->backdrop = s->root_damage = false;
     XFlush(d);
 }
 
@@ -518,7 +549,7 @@ static int stack_sources(Layers *s, LiveSource *items, uint64_t *bytes) {
         ++n;
     }
     for (Layer *p=s->bottom; p; p=p->next) {
-        if (!visible(s,p)) {
+        if (p->on_root || !visible(s,p)) {
             if (items) live_reset_damage(s->d,&p->history);
             continue;
         }
@@ -624,13 +655,22 @@ static void service_output(Layers *s) {
 void layers_present(Layers *s) {
     if (s->reorder) order(s);
 #ifdef LIVE_OUTPUT
+    if (s->independent && s->layout_changed) {
+        for (Layer *p=s->bottom; p && p->on_root; p=p->next) {
+            if (p->deferred && visible(s,p)) {
+                p->deferred = false;
+                dirty_rect(s,p->x,p->y,p->width,p->height);
+                s->root_damage = true;
+            }
+        }
+    }
     service_output(s);
 #endif
     if (s->independent && s->backdrop) {
         XRectangle all = {0,0,s->width,s->height};
         XFixesSetRegion(s->d,s->dirty,&all,1);
         paint_root(s);
-    } else if (s->pending && !s->independent) paint_root(s);
+    } else if (s->root_damage || (s->pending && !s->independent)) paint_root(s);
     s->pending = false;
     XFlush(s->d);
 }
@@ -717,19 +757,28 @@ Layers *layers_event(Layers *s, XEvent *e) {
             ++p->version;
             bool collect=false;
 #ifdef LIVE_OUTPUT
+            /* A fully covered widget can update often. Defer the root swap
+             * until exposed, then draw the latest pixmap exactly once. */
+            if (s->independent && p->on_root && !s->reorder && !visible(s,p)) {
+                XDamageSubtract(s->d,p->damage,None,None);
+                p->deferred = true;
+                break;
+            }
             /* The first stack may have been submitted before its ACK.
              * Preserve those changes for both the overlay and live slots. */
             collect=s->partial && s->live && (p->history.stale[0] || p->history.stale[1]);
 #endif
-            XDamageSubtract(s->d,p->damage,None,collect || !s->independent ? s->scratch : None);
+            bool root = !s->independent || p->on_root;
+            XDamageSubtract(s->d,p->damage,None,collect || root ? s->scratch : None);
 #ifdef LIVE_OUTPUT
             if (collect) live_accumulate_damage(s->d,&p->history,s->scratch);
 #endif
-            if (!s->independent) {
+            if (root) {
                 XFixesTranslateRegion(s->d,s->scratch,p->x,p->y);
                 XFixesUnionRegion(s->d,s->dirty,s->dirty,s->scratch);
             }
-            s->pending = true;
+            if (s->independent && p->on_root) s->root_damage = true;
+            else s->pending = true;
             break;
         }
         return s;
@@ -813,7 +862,7 @@ static int startup_error(Display *d, XErrorEvent *e) {
     return 0;
 }
 
-Layers *layers_start(Display *display, Window owner) {
+Layers *layers_start(Display *display, Window owner, bool (*is_desktop)(Window)) {
     int event, error, major, minor;
     int damage, shape;
     if (!XCompositeQueryExtension(display,&event,&error) ||
@@ -830,6 +879,7 @@ Layers *layers_start(Display *display, Window owner) {
     Layers *s = calloc(1,sizeof(*s));
     if (!s) return NULL;
     s->d = display;
+    s->is_desktop = is_desktop;
     s->root = root;
     s->damage_event = damage;
     s->shape_event = shape;

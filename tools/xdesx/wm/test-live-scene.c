@@ -395,6 +395,14 @@ int main(void) {
     assert(live_translation(full,full,full,shifted,100,100));
     assert(!live_translation(clip,full,full,shifted,100,100));
     assert(!live_translation(clip,full,clip,shifted,100,100));
+    /* Phone viewport: a 24 px cursor at 2x, then clipped at the right edge. */
+    ARect src2, dst2;
+    assert(live_placement(301,387,24,24,720,800,0,169,1440,1600,&src,&dst));
+    assert(live_placement(696,388,24,24,720,800,0,169,1440,1600,&src2,&dst2));
+    assert(dst2.left==1392 && dst2.top==945 && live_translation(src,dst,src2,dst2,24,24));
+    assert(live_placement(697,388,24,24,720,800,0,169,1440,1600,&src,&dst));
+    assert(!live_translation(src2,dst2,src,dst,24,24));
+    assert(!live_translation(src,dst,src2,dst2,24,24));
     shifted.right++;
     assert(!live_translation(full,full,full,shifted,100,100));
     signal(SIGPIPE, SIG_IGN);

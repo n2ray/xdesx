@@ -19,7 +19,8 @@ static LiveSource sent[LIVE_MAX];
 static int count, batches, opens;
 static bool limited;
 static Display *d;
-static Window root;
+static Window root, tile, tile2;
+static bool desktop_window(Window w) { return w==tile || w==tile2; }
 static Layers *layers;
 
 LiveOutput *live_open(Display *display) {
@@ -389,6 +390,70 @@ static void settle(void) {
     drain();
 }
 
+static void flush_stack(void) {
+    drain();
+    if (output.state==LIVE_PENDING) acknowledge();
+    assert(output.state==LIVE_PRESENTED);
+}
+
+static void check_desktop(XEvent *request) {
+    /* The application covers our sample point. Once its layer is live the
+     * root underneath should be the desktop, even without another ACK. */
+    tile=XCreateSimpleWindow(d,root,100,100,90,120,0,0,0x224466);
+    tile2=XCreateSimpleWindow(d,root,100,100,60,60,0,0,0x998855);
+    XMapWindow(d,tile);
+    XLowerWindow(d,tile);
+    XMapWindow(d,tile2);
+    XLowerWindow(d,tile2);
+    flush_stack();
+    assert(count==1 && sent[0].width==170 && pixel()==0x224466);
+    int prior=batches;
+    GC gc=XCreateGC(d,tile,0,NULL);
+    XSetForeground(d,gc,0x123456);
+    XFillRectangle(d,tile,gc,20,10,1,1);
+    drain();
+    assert(pixel()==0x123456 && batches==prior);
+    XMoveWindow(d,tile,300,200);
+    flush_stack();
+    assert(pixel()==0x998855 && count==1);
+    XMoveWindow(d,tile,100,100);
+    flush_stack();
+    assert(pixel()==0x123456);
+    /* Keep an intervening app in z order if a desktop is raised. */
+    XRaiseWindow(d,tile);
+    flush_stack();
+    assert(count==2 && pixel()==0x998855);
+    XLowerWindow(d,tile);
+    flush_stack();
+    assert(count==1 && pixel()==0x998855);
+    XDestroyWindow(d,tile2);
+    flush_stack();
+    assert(pixel()==0x123456);
+    notify(request,0);
+    assert(mode()==0 && pixel()==0x345678);
+    notify(request,1);
+    assert(pixel()==0x345678);
+    acknowledge();
+    assert(count==1 && pixel()==0x123456);
+    Window cover=XCreateSimpleWindow(d,root,0,0,500,500,0,0,0xffffff);
+    XMapWindow(d,cover);
+    flush_stack();
+    prior=batches;
+    XSetForeground(d,gc,0x654321);
+    XFillRectangle(d,tile,gc,20,10,1,1);
+    drain();
+    assert(pixel()==0x123456 && batches==prior);
+    XDestroyWindow(d,cover);
+    flush_stack();
+    assert(pixel()==0x654321);
+    XFreeGC(d,gc);
+    XDestroyWindow(d,tile);
+    flush_stack();
+    assert(count==1 && pixel()==0);
+    tile=tile2=None;
+    puts("PASS desktop plane: tile damage, move, overlap, restack, removal and fallback");
+}
+
 int main(void) {
     const char *name=getenv("XDESX_WM_TEST_DISPLAY");
     assert(name && getenv("DISPLAY") && !strcmp(name,getenv("DISPLAY")));
@@ -401,7 +466,7 @@ int main(void) {
     assert(!setenv("XDESX_WM_DIRECT","1",1));
     assert(!setenv("XDESX_WM_COMPACT","1",1));
     assert(!setenv("XDESX_WM_TRIAL","render",1));
-    layers=layers_start(d,owner);
+    layers=layers_start(d,owner,desktop_window);
     assert(!unsetenv("XDESX_WM_TRIAL"));
     assert(layers);
     Window back=XCreateSimpleWindow(d,root,100,100,200,100,0,0,0xff0000);
@@ -495,6 +560,7 @@ int main(void) {
     assert(mode()==2);
 
     check_paired_title();
+    check_desktop(&e);
     Window windows[LIVE_MAX];
     for (int i=0;i<LIVE_MAX;i++) {
         windows[i]=XCreateSimpleWindow(d,root,30+8*i,8,3,3,0,0,0xfefefe);

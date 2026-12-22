@@ -4,7 +4,8 @@
 #ifdef __ANDROID__
 #include <pthread.h>
 #include <dlfcn.h>
-typedef void (*LivePositionFn)(ASurfaceTransaction *, ASurfaceControl *, float, float);
+/* API 31, resolved at runtime for API 30. The NDK takes integer coordinates. */
+typedef void (*LivePositionFn)(ASurfaceTransaction *, ASurfaceControl *, int32_t, int32_t);
 static LivePositionFn live_position_fn;
 static pthread_once_t live_position_once = PTHREAD_ONCE_INIT;
 static void live_find_position(void) {
@@ -30,7 +31,7 @@ static inline bool live_position(ASurfaceTransaction *t, ASurfaceControl *layer,
 #ifdef __ANDROID__
     pthread_once(&live_position_once,live_find_position);
     if (!live_position_fn) return false;
-    live_position_fn(t,layer,(float)dst.left,(float)dst.top);
+    live_position_fn(t,layer,dst.left,dst.top);
     return true;
 #else
     (void)t; (void)layer; (void)dst;

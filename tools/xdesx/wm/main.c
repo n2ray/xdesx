@@ -127,6 +127,11 @@ static void publish_clients(void) {
     free(list);
 }
 
+static bool desktop_window(Window window) {
+    Client *c=find(&desk,window);
+    return c && c->role==BACKGROUND;
+}
+
 /* Read the authoritative X stacking order, including client restacks. Only
  * query on a stack change, never on a stream of window position changes. */
 static bool stack_dirty;
@@ -980,7 +985,7 @@ int main(int argc, char **argv) {
         XCloseDisplay(display);
         return 1;
     }
-    Layers *layers = preview ? layers_start(display,check) : NULL;
+    Layers *layers = preview ? layers_start(display,check,desktop_window) : NULL;
     if (preview && !layers) {
         fputs("xdesx-wm: cannot start isolated window layers\n",stderr);
         XCloseDisplay(display);

@@ -322,9 +322,10 @@ function startSession(control) {
 }
 
 function stopSession() {
-  currentCursor = null;
+  requestedCursor = null;
   cursorCache.clear();
-  stage.style.removeProperty('--cursor');
+  leaveCursor();
+  showCursor(null);
   clearInterval(pingTimer);
   clearInterval(debugTimer);
   releaseAll();
@@ -343,7 +344,7 @@ function onMessage(v) {
       const w = v.getUint16(9), h = v.getUint16(11);
       streamW = w; streamH = h;
       player.format(w, h, v.getUint32(5) === H265);
-      if (currentCursor) setCursor(currentCursor.m);
+      if (sprite) positionCursor(pictureRect().scale);
       break;
     }
     case VIDEO_FRAME: {
@@ -369,7 +370,12 @@ function onMessage(v) {
     case PING: break;
     case TIME: if (len >= 16) onTime(v); break;
     // INPUT_MODE 3: the picture contains the desktop's cursor; this pointer would double it
-    case INPUT_MODE: stage.classList.toggle('picture-cursor', viewOnly || (len >= 1 && p[0] === 3)); break;
+    case INPUT_MODE: {
+      const inPicture = viewOnly || (len >= 1 && p[0] === 3);
+      if (inPicture) lastAbs = -1;
+      stage.classList.toggle('picture-cursor', inPicture);
+      break;
+    }
     case BYE: quitting = true; show(T.ended, { button: T.reconnect }); ws.close(); break;
   }
 }
@@ -875,7 +881,7 @@ function toRemote() { const r = pictureRect(); return r.scale ? 1 / r.scale : 1;
 const locked = () => document.pointerLockElement === stage;
 const BUTTON = [1, 2, 3];   // DOM 0 left, 1 middle, 2 right → X 1, 2, 3
 
-// The computer's own pointer, at its own speed and with no delay: the page sends where it is. ?lock captures the mouse
+// The page sends the computer pointer's absolute position. ?lock captures the mouse
 // instead and sends movement, for games that need it.
 const LOCK = /[?&]lock\b/.test(location.search);
 if (!LOCK) stage.classList.add('free');
@@ -883,6 +889,7 @@ let lastAbs = -1;
 function sendAbsolute(e) {
   const r = pictureRect();
   if (!r.width || !r.height) return;
+  moveCursor(e, r.scale);
   const x = Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * 65535);
   const y = Math.round(Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)) * 65535);
   const both = x * 65536 + y;
@@ -892,46 +899,65 @@ function sendAbsolute(e) {
   send(IN_ABS, new Uint8Array([x >> 8, x & 255, y >> 8, y & 255]));
 }
 
-// The phone touchpad draws the X sprite into the video. For a computer mouse the phone sends
-// that same sprite and hotspot in output pixels. Fit both to the video, including any letterbox.
+// A system cursor can be enlarged by the browser or desktop even if its CSS
+// density is correct. Put the phone's sprite in the same coordinate system as
+// the picture instead. Motion is local: no network round trip or video redraw.
 const cursorCache = new Map();
-const cursorSet = ['image-set', '-webkit-image-set'].find(fn => CSS.supports('cursor', fn + '(url("c.png") 2x) 0 0, default'));
-let currentCursor = null;
-function cursorStyle(image, hotX, hotY, scale) {
-  const w = image.naturalWidth, h = image.naturalHeight;
-  if (!w || !h || w > 1024 || h > 1024 || hotX < 0 || hotY < 0 || hotX >= w || hotY >= h) return 'default';
-  // Keep the original pixels at high density. A plain URL needs a bitmap in CSS pixels.
-  const k = Math.min(scale, 128 / Math.max(w, h));
-  const cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
-  const hx = Math.min(cw - 1, Math.round(hotX * k)), hy = Math.min(ch - 1, Math.round(hotY * k));
-  let url = 'url("' + image.src + '")';
-  if (cursorSet && k < 1) {
-    url = cursorSet + '(' + url + ' ' + (1 / k) + 'x)';
-  } else if (cw !== w || ch !== h) {
-    const canvas = document.createElement('canvas');
-    canvas.width = cw; canvas.height = ch;
-    canvas.getContext('2d').drawImage(image, 0, 0, cw, ch);
-    url = 'url("' + canvas.toDataURL() + '")';
+let requestedCursor = null, sprite = null, mouseX = null, mouseY = null;
+function positionCursor(scale) {
+  if (!sprite || mouseX === null) return;
+  const k = scale || 1 / pixelRatio();
+  const x = mouseX - sprite.x * k, y = mouseY - sprite.y * k;
+  sprite.image.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) scale(' + k + ')';
+}
+function moveCursor(e, scale) {
+  const entering = mouseX === null;
+  mouseX = e.clientX; mouseY = e.clientY;
+  positionCursor(scale);
+  if (entering && sprite) stage.classList.add('mouse-ready');
+}
+function leaveCursor() {
+  mouseX = mouseY = null;
+  stage.classList.remove('mouse-ready');
+}
+stage.addEventListener('pointerenter', e => {
+  if (e.pointerType === 'mouse' && !locked()) moveCursor(e, pictureRect().scale);
+});
+stage.addEventListener('pointerleave', e => {
+  if (e.pointerType === 'mouse') leaveCursor();
+});
+function showCursor(next) {
+  if (sprite) sprite.image.remove();
+  sprite = next;
+  if (sprite) {
+    positionCursor(pictureRect().scale);
+    stage.appendChild(sprite.image);
   }
-  return url + ' ' + hx + ' ' + hy + ', default';
+  stage.classList.toggle('mouse-ready', !!sprite && mouseX !== null);
 }
 function setCursor(m) {
-  const scale = pictureRect().scale || 1 / pixelRatio();
-  const key = scale + ':' + m.x + ',' + m.y + ':' + m.cursor;
-  if (currentCursor && currentCursor.key === key) return;
-  const request = currentCursor = { key, m };
+  const key = m.x + ',' + m.y + ':' + m.cursor;
+  if (requestedCursor && requestedCursor.key === key) return;
+  const request = requestedCursor = { key };
   const cached = cursorCache.get(key);
-  if (cached) { stage.style.setProperty('--cursor', cached); return; }
+  if (cached) { showCursor(cached); return; }
   const image = new Image();
-  image.onload = () => {
-    if (currentCursor !== request) return;
-    let value = 'default';
-    try { value = cursorStyle(image, m.x, m.y, scale); } catch (e) { /* unavailable canvas */ }
-    if (cursorCache.size >= 16) cursorCache.delete(cursorCache.keys().next().value);
-    cursorCache.set(key, value);
-    stage.style.setProperty('--cursor', value);
+  image.id = 'mouse';
+  image.alt = '';
+  const failed = image.onerror = () => {
+    if (requestedCursor === request) { requestedCursor = null; showCursor(null); }
   };
-  image.onerror = () => { if (currentCursor === request) { currentCursor = null; stage.style.removeProperty('--cursor'); } };
+  image.onload = () => {
+    if (requestedCursor !== request) return;
+    const w = image.naturalWidth, h = image.naturalHeight;
+    if (!w || !h || w > 1024 || h > 1024 || !Number.isInteger(m.x) || !Number.isInteger(m.y) ||
+        m.x < 0 || m.y < 0 || m.x >= w || m.y >= h) return failed();
+    image.onload = image.onerror = null;
+    const next = { image, x: m.x, y: m.y };
+    if (cursorCache.size >= 16) cursorCache.delete(cursorCache.keys().next().value);
+    cursorCache.set(key, next);
+    showCursor(next);
+  };
   image.src = m.cursor;
 }
 
@@ -979,7 +1005,7 @@ window.addEventListener('pointerup', e => {
 });
 window.addEventListener('pointercancel', e => {
   if (e.pointerType !== 'mouse') touchUp(e, true);
-  else for (const b of [...buttonsDown]) sendButton(b, false);
+  else { leaveCursor(); for (const b of [...buttonsDown]) sendButton(b, false); }
 });
 // A browser's own drag and drop would swallow the moves and the release, and leave the button held on the desktop
 document.addEventListener('dragstart', e => e.preventDefault());
@@ -998,6 +1024,7 @@ document.addEventListener('pointermove', e => {
   queueMove(e.movementX * f, e.movementY * f);
 });
 document.addEventListener('pointerlockchange', () => {
+  if (locked()) leaveCursor();
   stage.classList.toggle('free', !locked());
   if (!locked()) releaseAll();
 });
@@ -1186,7 +1213,7 @@ for (const ev of ['contextmenu', 'dragstart', 'selectstart', 'gesturestart', 'ge
 // No pinch zoom, pull to refresh or rubber band from the page itself
 document.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
 document.addEventListener('touchstart', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
-window.addEventListener('blur', releaseAll);
+window.addEventListener('blur', () => { leaveCursor(); releaseAll(); });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { releaseAll(); return; }
   if (!live && !quitting && (!ws || ws.readyState > 1)) connect();
@@ -1314,7 +1341,7 @@ noteEl.textContent = standalone ? '' : T.noteHttp;
 // Once the window has its new shape, not on the way there: each size is a new desktop size and a new encoder
 let resizeTimer = 0;
 function resized() {
-  if (currentCursor) setCursor(currentCursor.m);
+  if (sprite) positionCursor(pictureRect().scale);
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => { if (live) send(SIZE, new Uint8Array([...pageSize(), Math.round(160 * pixelRatio())].flatMap(u16))); }, 300);
 }
