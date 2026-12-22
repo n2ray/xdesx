@@ -343,6 +343,7 @@ function onMessage(v) {
       const w = v.getUint16(9), h = v.getUint16(11);
       streamW = w; streamH = h;
       player.format(w, h, v.getUint32(5) === H265);
+      if (currentCursor) setCursor(currentCursor.m);
       break;
     }
     case VIDEO_FRAME: {
@@ -891,67 +892,46 @@ function sendAbsolute(e) {
   send(IN_ABS, new Uint8Array([x >> 8, x & 255, y >> 8, y & 255]));
 }
 
-// The local pointer is a desktop control, independent of the video resolution, letterbox and page size.
-// Size the visible shape, not its transparent canvas. Keep the hotspot inside the crop, even on an empty edge.
+// The phone touchpad draws the X sprite into the video. For a computer mouse the phone sends
+// that same sprite and hotspot in output pixels. Fit both to the video, including any letterbox.
 const cursorCache = new Map();
-const cursor2x = ['image-set', '-webkit-image-set'].find(fn => CSS.supports('cursor', fn + '(url("c.png") 2x) 0 0, default'));
+const cursorSet = ['image-set', '-webkit-image-set'].find(fn => CSS.supports('cursor', fn + '(url("c.png") 2x) 0 0, default'));
 let currentCursor = null;
-function cursorStyle(image, hotX, hotY) {
+function cursorStyle(image, hotX, hotY, scale) {
   const w = image.naturalWidth, h = image.naturalHeight;
   if (!w || !h || w > 1024 || h > 1024 || hotX < 0 || hotY < 0 || hotX >= w || hotY >= h) return 'default';
-  const canvas = document.createElement('canvas');
-  canvas.width = w; canvas.height = h;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(image, 0, 0);
-  const rgba = ctx.getImageData(0, 0, w, h).data;
-  let left = w, top = h, right = -1, bottom = -1, visible = false;
-  for (let y = 0, i = 3; y < h; y++) for (let x = 0; x < w; x++, i += 4) {
-    if (!rgba[i]) continue;
-    visible = true;
-    if (rgba[i] < 96) continue; // ignore shadows and antialiasing when measuring
-    left = Math.min(left, x); top = Math.min(top, y);
-    right = Math.max(right, x); bottom = Math.max(bottom, y);
+  // Keep the original pixels at high density. A plain URL needs a bitmap in CSS pixels.
+  const k = Math.min(scale, 128 / Math.max(w, h));
+  const cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
+  const hx = Math.min(cw - 1, Math.round(hotX * k)), hy = Math.min(ch - 1, Math.round(hotY * k));
+  let url = 'url("' + image.src + '")';
+  if (cursorSet && k < 1) {
+    url = cursorSet + '(' + url + ' ' + (1 / k) + 'x)';
+  } else if (cw !== w || ch !== h) {
+    const canvas = document.createElement('canvas');
+    canvas.width = cw; canvas.height = ch;
+    canvas.getContext('2d').drawImage(image, 0, 0, cw, ch);
+    url = 'url("' + canvas.toDataURL() + '")';
   }
-  if (!visible) return 'none';
-  const extent = Math.max(right - left, bottom - top) + 1;
-  // Don't blow a small custom dot up to an arrow. A normal arrow occupies 22 of its 24 logical pixels.
-  const scale = extent >= 8 ? 22 / extent : 1;
-  if (extent >= 8) {
-    const pad = Math.ceil(2 / scale);
-    left = Math.max(0, Math.min(hotX, left - pad));
-    top = Math.max(0, Math.min(hotY, top - pad));
-    right = Math.min(w - 1, Math.max(hotX, right + pad));
-    bottom = Math.min(h - 1, Math.max(hotY, bottom + pad));
-  } else {
-    left = top = 0; right = w - 1; bottom = h - 1;
-  }
-  const width = right - left + 1, height = bottom - top + 1;
-  const k = Math.min(scale, 64 / Math.max(width, height));
-  const density = cursor2x ? 2 : 1;
-  const cw = Math.max(1, Math.round(width * k)), ch = Math.max(1, Math.round(height * k));
-  canvas.width = cw * density; canvas.height = ch * density;
-  ctx.drawImage(image, left, top, width, height, 0, 0, canvas.width, canvas.height);
-  const hx = Math.min(cw - 1, Math.floor((hotX - left + 0.5) * cw / width));
-  const hy = Math.min(ch - 1, Math.floor((hotY - top + 0.5) * ch / height));
-  const url = 'url("' + canvas.toDataURL() + '")';
-  return (cursor2x ? cursor2x + '(' + url + ' 2x)' : url) + ' ' + hx + ' ' + hy + ', default';
+  return url + ' ' + hx + ' ' + hy + ', default';
 }
 function setCursor(m) {
-  if (currentCursor && currentCursor.cursor === m.cursor && currentCursor.x === m.x && currentCursor.y === m.y) return;
-  currentCursor = m;
-  const key = m.x + ',' + m.y + ':' + m.cursor;
+  const scale = pictureRect().scale || 1 / pixelRatio();
+  const key = scale + ':' + m.x + ',' + m.y + ':' + m.cursor;
+  if (currentCursor && currentCursor.key === key) return;
+  const request = currentCursor = { key, m };
   const cached = cursorCache.get(key);
   if (cached) { stage.style.setProperty('--cursor', cached); return; }
   const image = new Image();
   image.onload = () => {
-    if (currentCursor !== m) return;
+    if (currentCursor !== request) return;
     let value = 'default';
-    try { value = cursorStyle(image, m.x, m.y); } catch (e) { /* unavailable canvas */ }
+    try { value = cursorStyle(image, m.x, m.y, scale); } catch (e) { /* unavailable canvas */ }
     if (cursorCache.size >= 16) cursorCache.delete(cursorCache.keys().next().value);
     cursorCache.set(key, value);
     stage.style.setProperty('--cursor', value);
   };
-  image.onerror = () => { if (currentCursor === m) { currentCursor = null; stage.style.removeProperty('--cursor'); } };
+  image.onerror = () => { if (currentCursor === request) { currentCursor = null; stage.style.removeProperty('--cursor'); } };
   image.src = m.cursor;
 }
 
@@ -1334,6 +1314,7 @@ noteEl.textContent = standalone ? '' : T.noteHttp;
 // Once the window has its new shape, not on the way there: each size is a new desktop size and a new encoder
 let resizeTimer = 0;
 function resized() {
+  if (currentCursor) setCursor(currentCursor.m);
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => { if (live) send(SIZE, new Uint8Array([...pageSize(), Math.round(160 * pixelRatio())].flatMap(u16))); }, 300);
 }
