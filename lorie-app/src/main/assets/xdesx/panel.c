@@ -77,6 +77,7 @@ typedef struct {
 } Panel;
 
 #include "panel-theme.h"
+enum { DESK_DND=1, DESK_BATTERY=2, DESK_NOTICES=4, DESK_LOCK=32, DESK_COMPACT=64 };
 #include "panel-host.h"
 
 /* gtk_dialog_run's modal grab blocks every window in the dialog's window group, by default all of the panel's: a
@@ -313,7 +314,7 @@ static void place_popups(Panel *p) {
     }
     if (p->launcher) {
         Launcher *l=g_object_get_data(G_OBJECT(p->launcher),"launcher");
-        if (l && l->scroll) size_launcher(p,l->scroll);
+        if (l) size_launcher(l);
         reposition_popup(p,p->launcher,p->main_button);
     }
 }
@@ -384,6 +385,7 @@ static void refresh(Panel *p) {
     if (!g_file_get_contents("run/panel-state",&data,NULL,NULL)) return;
     char **fields=g_strsplit(data,"\n",12);
     if (g_strv_length(fields)>=5) {
+        gboolean status_changed=FALSE;
         // The room the phone display's rounded corners need at each end of the panel (X pixels): how far the
         // icons stay inside, computed from the corners themselves on the phone's own screen
         if (g_strv_length(fields)>10) {
@@ -394,6 +396,7 @@ static void refresh(Panel *p) {
                 p->end_left=left; p->end_right=right;
                 gtk_widget_set_margin_start(p->main_button,left);
                 gtk_widget_set_margin_end(p->controls,right);
+                status_changed=TRUE;
             }
         }
         const char *info=g_strv_length(fields)>10?strchr(fields[10],'\t'):NULL;
@@ -463,14 +466,18 @@ static void refresh(Panel *p) {
             const char *num=strchr(parts[1],' ');
             if(num) p->battery=atoi(num+1);
             char **when=g_strsplit(parts[2],"\t",2);
-            gtk_label_set_text(GTK_LABEL(p->date_label),when[0]);
-            gtk_label_set_text(GTK_LABEL(p->clock_label),when[1]?when[1]:"");
-            atk_object_set_name(gtk_widget_get_accessible(p->status),when[0]);
-            atk_object_set_name(gtk_widget_get_accessible(p->clock),when[1]?when[1]:T("时钟"));
+            const char *date=when[0]?when[0]:"";
+            const char *time=when[0] && when[1]?when[1]:"";
+            status_changed |= old_battery!=p->battery ||
+                g_strcmp0(gtk_label_get_text(GTK_LABEL(p->date_label)),date) ||
+                g_strcmp0(gtk_label_get_text(GTK_LABEL(p->clock_label)),time);
+            gtk_label_set_text(GTK_LABEL(p->date_label),date);
+            gtk_label_set_text(GTK_LABEL(p->clock_label),time);
+            atk_object_set_name(gtk_widget_get_accessible(p->status),date);
+            atk_object_set_name(gtk_widget_get_accessible(p->clock),*time?time:T("时钟"));
             if(old_battery!=p->battery || redraw){
                 char level[20];g_snprintf(level,sizeof level,"%d%%",p->battery);
                 gtk_label_set_text(GTK_LABEL(p->percent),level);
-                gtk_widget_set_visible(p->percent,(p->flags&DESK_BATTERY) && p->battery>=0);
             }
             g_strfreev(when);
             const char *summary=fields[5]?fields[5]:fields[2];
@@ -505,7 +512,7 @@ static void refresh(Panel *p) {
             dock_layout(p);
             desktop_cursor(desktop_cursor_size(scale));
             schedule_tasks(p);
-        }
+        } else if(status_changed)fit_status(p,dock_geometry().width);
         if(colors_changed && !scale_changed && !palette_changed && !language_changed)style_desktop(p);
         if(palette_changed && p->wall_auto)queue_wallpaper(p,TRUE);
         if(palette_changed){

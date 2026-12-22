@@ -13,6 +13,8 @@
 #endif
 
 #include <sys/eventfd.h>
+#include <sys/socket.h>
+#include <android/hardware_buffer.h>
 #include <sys/errno.h>
 #include <limits.h>
 #include <stdint.h>
@@ -162,6 +164,7 @@ typedef struct {
     bool dmaBufAccessWrite;
     void *locked;
     void *mem;
+    AHardwareBuffer *androidFrame;  // EXA only. Consumer owns this handle until pixmap destruction.
 } LoriePixmapPriv;
 
 // tod: con glamor EXA non c'è, quindi nessun dato privato di EXA
@@ -1513,6 +1516,11 @@ static Bool lorieScreenInit(ScreenPtr pScreen, unused int argc, unused char **ar
     pScreen->CloseScreen = lorieCloseScreen;
     pScreen->SetWindowPixmap = lorieSetWindowPixmap;
 
+    // Declare the chosen path after glamor initialization (including late fallback).
+    if (!todGlamorAttivo()) {
+        static const char cpuFrames[] = "_XDESX_CPU_FRAMES";
+        MakeAtom(cpuFrames, sizeof(cpuFrames)-1, TRUE);
+    }
     ShmRegisterFbFuncs(pScreen);
     miSyncShmScreenInit(pScreen);
 
@@ -1956,6 +1964,8 @@ void *lorieCreatePixmap(__unused ScreenPtr pScreen, int width, int height, __unu
 
 void lorieExaDestroyPixmap(__unused ScreenPtr pScreen, void *driverPriv) {
     LoriePixmapPriv *priv = driverPriv;
+    if (priv->androidFrame)
+        AHardwareBuffer_release(priv->androidFrame);
     if (priv->buffer) {
         if (priv->locked)
             LorieBuffer_unlock(priv->buffer);
@@ -1986,6 +1996,29 @@ static inline __always_inline Bool lorieKeepLockUntilRequestEnd(PixmapPtr pPix, 
     return index == EXA_PREPARE_DEST && pScreenPtr->GetScreenPixmap(pScreenPtr) == pPix;
 }
 
+// Android recycles the same handle for new frames. Read it at XCopyArea time,
+// never at import time. The ordinary EXA pixmap is also the resize snapshot.
+static Bool readAndroidFrame(PixmapPtr pixmap, LoriePixmapPriv *priv) {
+    AHardwareBuffer_Desc desc;
+    AHardwareBuffer_describe(priv->androidFrame, &desc);
+    if (!priv->locked || desc.width != pixmap->drawable.width ||
+        desc.height != pixmap->drawable.height || pixmap->devKind < (int)desc.width * 4)
+        return FALSE;
+    void *pixels = NULL;
+    if (AHardwareBuffer_lock(priv->androidFrame, AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN, -1, NULL, &pixels))
+        return FALSE;
+    for (unsigned y = 0; y < desc.height; ++y) {
+        const uint32_t *src = (const uint32_t *)pixels + (size_t)y * desc.stride;
+        uint32_t *dst = (uint32_t *)((char *)priv->locked + (size_t)y * pixmap->devKind);
+        for (unsigned x = 0; x < desc.width; ++x) {
+            // RGBA bytes to X's native BGRX, preserving alpha.
+            uint32_t v = __builtin_bswap32(src[x]);
+            dst[x] = (v >> 8) | (v << 24);
+        }
+    }
+    return AHardwareBuffer_unlock(priv->androidFrame, NULL) == 0;
+}
+
 Bool loriePrepareAccess(PixmapPtr pPix, int index) {
     LoriePixmapPriv *priv = exaGetPixmapDriverPrivate(pPix);
     if (lorieNeedsGpuLock(pPix, priv, index)) {
@@ -2004,6 +2037,9 @@ Bool loriePrepareAccess(PixmapPtr pPix, int index) {
         priv->wasLocked = FALSE;
     } else
         priv->wasLocked = TRUE;
+
+    if (priv->androidFrame && index == EXA_PREPARE_SRC && !readAndroidFrame(pPix, priv))
+        return FALSE;
 
     // A DRI3 client renders into its dma-buf with the GPU, and Present hands it to us right after
     // the client submitted the work, not after it finished. Wait for it and sync the CPU caches,
@@ -2079,6 +2115,30 @@ static PixmapPtr loriePixmapFromFds(ScreenPtr screen, CARD8 num_fds, const int *
     PixmapPtr pixmap = NullPixmap;
     LoriePixmapPriv *priv = NULL;
 
+    if (modifier == 0x58443333ULL) {
+        // Unlike the legacy socket protocol, the producer already sent the handle.
+        struct ucred peer;
+        socklen_t len = sizeof(peer);
+        struct timeval timeout = { .tv_usec = 100000 };
+        check(num_fds != 1 || depth != 24 || bpp != 32 || offsets[0] || !width || !height ||
+              getsockopt(fds[0], SOL_SOCKET, SO_PEERCRED, &peer, &len) || peer.uid != getuid() ||
+              setsockopt(fds[0], SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)),
+              "DRI3: invalid EXA Android frame socket or geometry");
+        check(AHardwareBuffer_recvHandleFromUnixSocket(fds[0], &buffer) || !buffer,
+              "DRI3: missing EXA Android frame");
+        AHardwareBuffer_describe(buffer, &desc);
+        check(desc.width != width || desc.height != height || desc.layers != 1 ||
+              desc.stride < width || desc.stride > SIZE_MAX / 4 / height ||
+              desc.format != AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM ||
+              (desc.usage & AHARDWAREBUFFER_USAGE_CPU_READ_MASK) != AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN ||
+              (desc.usage & AHARDWAREBUFFER_USAGE_PROTECTED_CONTENT),
+              "DRI3: invalid EXA Android frame");
+        pixmap = screen->CreatePixmap(screen, width, height, depth, 0);
+        check(!pixmap || !(priv = exaGetPixmapDriverPrivate(pixmap)) || !priv->locked ||
+              pixmap->devKind < (int)width * 4, "DRI3: no EXA Android frame storage");
+        priv->androidFrame = buffer;
+        return pixmap;
+    }
     check(num_fds > 1, "DRI3: More than 1 fd");
     check(modifier != RAW_MMAPPABLE_FD && modifier != AHARDWAREBUFFER_SOCKET_FD && modifier != AHARDWAREBUFFER_FLIPPED_SOCKET_FD &&
           modifier != DRM_FORMAT_MOD_INVALID && modifier != DRM_FORMAT_MOD_LINEAR, "DRI3: Modifier is not RAW_MMAPPABLE_FD or AHARDWAREBUFFER_SOCKET_FD");
@@ -2194,6 +2254,15 @@ static int lorieGetModifiers(__unused ScreenPtr screen, uint32_t format, uint32_
 static int lorieFdsFromPixmap(__unused ScreenPtr screen, PixmapPtr pixmap, int *fds, uint32_t *strides,
                               uint32_t *offsets, uint64_t *modifier) {
     LoriePixmapPriv *priv = exaGetPixmapDriverPrivate(pixmap);
+    // XCopyArea is synchronous on EXA. Use the same already-signalled
+    // release descriptor as glamor's glFinish path, never export the image.
+    if (priv && priv->androidFrame) {
+        fds[0] = open("/dev/null", O_RDONLY | O_CLOEXEC);
+        if (fds[0] < 0) return 0;
+        strides[0] = offsets[0] = 0;
+        *modifier = 0x58443346ULL;
+        return 1;
+    }
     if (!priv || !priv->imported)
         return 0;
 

@@ -284,6 +284,7 @@ final class XdesxWindow {
             while (!stopped) {
                 int op=in.readInt(), x=in.readInt(), y=in.readInt();
                 if (op==14) { proxyCookie=x; continue; }
+                if (op==15) { cpuFrames=x!=0; continue; }
                 if (op==8 && !mac()) setMinimized(x!=0);
                 if (op==7 || (op==10 && !nativeFullscreen)) requestFullscreen.run();
                 if (op==1) resize(x,y);
@@ -393,8 +394,11 @@ final class XdesxWindow {
         else source.close();
     }
 
+    private boolean cpuFrames;
     private ImageReader openReader(int w,int h,Handler handler) {
-        ImageReader next=ImageReader.newInstance(w,h,PixelFormat.RGBA_8888,5,HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE);
+        long usage=HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE;
+        if (cpuFrames) usage|=HardwareBuffer.USAGE_CPU_READ_OFTEN;
+        ImageReader next=ImageReader.newInstance(w,h,PixelFormat.RGBA_8888,5,usage);
         next.setOnImageAvailableListener(this::frame,handler);
         return next;
     }

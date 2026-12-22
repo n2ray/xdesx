@@ -350,7 +350,8 @@ static void check_picker(Panel *p) {
 }
 int main(int argc,char **argv){
     gtk_init(&argc,&argv);
-    snapshot(0,0,100,1);
+    gboolean narrow=argc>1 && !strcmp(argv[1],"--narrow");
+    snapshot(0,0,narrow?125:100,1);
     GtkWidget *dock=gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_widget_set_name(dock,"xdesx-panel");
     gtk_window_set_title(GTK_WINDOW(dock),"xdesx-panel");
@@ -360,6 +361,32 @@ int main(int argc,char **argv){
     gtk_window_set_accept_focus(GTK_WINDOW(dock),FALSE);
     Panel *p=construct(dock);
     gtk_widget_show(dock);settle(180);wait_wall(p);
+    if(narrow){
+        gtk_label_set_text(GTK_LABEL(p->date_label),"Wednesday, December 23");
+        gtk_label_set_text(GTK_LABEL(p->clock_label),"11:59 PM");
+        gtk_label_set_text(GTK_LABEL(p->percent),"100%");
+        dock_layout(p);
+        settle(120);
+        g_assert_cmpint(gtk_widget_get_allocated_width(dock),<=,536);
+        g_assert_true(gtk_widget_get_mapped(p->controls));
+        g_assert_true(gtk_widget_get_mapped(p->clock_label));
+        g_assert_true(gtk_widget_get_mapped(p->status));
+        g_file_set_contents("run/xdesx-model","A very long Android device model name used to exercise ellipsizing",-1,NULL);
+        g_file_set_contents("run/apps.tsv","0\tClock\t\tandroid\tclock/Main\n1\tFiles\t\tandroid\tfiles/Main\n",-1,NULL);
+        main_menu(p->main_button,p);settle(180);
+        Launcher *menu=g_object_get_data(G_OBJECT(p->launcher),"launcher");
+        GtkWidget *bounds=menu->bounds;
+        GtkAdjustment *h=gtk_scrolled_window_get_hadjustment(GTK_SCROLLED_WINDOW(bounds));
+        g_assert_cmpfloat(gtk_adjustment_get_upper(h),<=,gtk_adjustment_get_page_size(h)+1);
+        GtkWidget *views=menu->views;
+        g_assert_true(gtk_widget_get_parent(views)==gtk_widget_get_parent(menu->search));
+        capture("narrow.png");
+        gtk_widget_hide(p->launcher);settle(60);
+        fit_status(p,1440);
+        g_assert_true(gtk_widget_get_visible(p->date_label));
+        puts("PASS narrow bar, launcher controls, date restoration");
+        return 0;
+    }
     g_assert_true(p->wall_auto);
     g_assert_null(p->board);
     g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(p->percent)),==,"86%");

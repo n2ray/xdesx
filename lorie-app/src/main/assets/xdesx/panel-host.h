@@ -8,10 +8,34 @@ static GdkRectangle dock_geometry(void) {
     return area;
 }
 
+// Keep every status action reachable. Drop redundant text before taking
+// space from the running apps, and measure translated strings with GTK.
+static void fit_status(Panel *p, int width) {
+    if(!gtk_widget_get_visible(p->bar))return;
+    int budget=width-(48*MAX(p->scale,100)+50)/100;
+    gtk_widget_show(p->date_label);
+    gtk_widget_set_visible(p->percent,(p->flags&DESK_BATTERY) && p->battery>=0);
+    gtk_widget_show(p->clock_art);
+    gtk_widget_show(p->clock_label);
+    GtkWidget *optional[]={p->date_label,p->percent,p->clock_art};
+    int minimum;
+    for(guint i=0;i<G_N_ELEMENTS(optional);i++){
+        gtk_widget_get_preferred_width(p->bar,&minimum,NULL);
+        if(minimum<=budget)return;
+        gtk_widget_hide(optional[i]);
+    }
+    gtk_widget_get_preferred_width(p->bar,&minimum,NULL);
+    if(minimum>budget){
+        gtk_widget_hide(p->clock_label);
+        gtk_widget_show(p->clock_art);
+    }
+}
+
 static void dock_layout(Panel *p) {
     GtkWidget *dock=gtk_widget_get_toplevel(p->bar);
     if(!GTK_IS_WINDOW(dock)) return;
     GdkRectangle area=dock_geometry();
+    fit_status(p,area.width);
     int height=MAX(1,(PANEL_TOP*MAX(100,p->scale)+50)/100);
     gtk_widget_set_size_request(dock,area.width,height);
     gtk_window_move(GTK_WINDOW(dock),area.x,area.y);

@@ -76,6 +76,7 @@ static GdkPixbuf *launcher_icon(Panel *p,const char *path,int side) {
 typedef struct {
     Panel *panel;
     GtkWidget *popup, *grid, *search, *empty, *scroll, *gear;
+    GtkWidget *views, *tabs, *bounds;
     int tab;
     gboolean list;
     GKeyFile *favorites;
@@ -90,23 +91,33 @@ static void update_launcher_gear(Launcher *l) {
     if(gear) g_object_unref(gear);
 }
 
-static void size_launcher(Panel *p, GtkWidget *scroll) {
+static void size_launcher(Launcher *l) {
+    Panel *p=l->panel;
+    GtkWidget *scroll=l->scroll;
+    if(!l->bounds)return;
     GdkWindow *anchor=gtk_widget_get_window(p->main_button);
     if(!anchor)return;
     GdkRectangle area=popup_bounds(p,p->main_button);
     // Keep room for the search, category tabs and footer even at 300% UI size.
     int chrome=MAX(1,132*p->scale/100);
-    gtk_widget_set_size_request(scroll,MAX(1,MIN(area.width-32,552*p->scale/100)),
+    // Account for the outer viewport, both borders and 12px content insets.
+    int inner=MAX(1,area.width-8-2-24);
+    gtk_widget_set_size_request(scroll,MAX(1,MIN(inner,552*p->scale/100)),
                                 MAX(1,MIN(area.height-chrome,390*p->scale/100)));
-    GtkWidget *bounds=g_object_get_data(G_OBJECT(scroll),"launcher-bounds");
-    if(bounds){
-        // A popup asks for the minimum requisition. Reserve a usable viewport
-        // even on backends where a scroller's natural size is larger.
-        gtk_widget_set_size_request(bounds,MAX(1,MIN(area.width-8,552*p->scale/100+32)),
-                                    MAX(1,MIN(area.height-8,390*p->scale/100+chrome)));
-        gtk_scrolled_window_set_max_content_width(GTK_SCROLLED_WINDOW(bounds),MAX(1,area.width-8));
-        gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(bounds),MAX(1,area.height-8));
+    GtkWidget *bounds=l->bounds;
+    GtkWidget *target=inner<552*p->scale/100?gtk_widget_get_parent(l->search):l->tabs;
+    if(gtk_widget_get_parent(l->views)!=target){
+        g_object_ref(l->views);
+        gtk_container_remove(GTK_CONTAINER(gtk_widget_get_parent(l->views)),l->views);
+        gtk_box_pack_end(GTK_BOX(target),l->views,FALSE,FALSE,0);
+        g_object_unref(l->views);
     }
+    // A popup asks for the minimum requisition. Reserve a usable viewport
+    // even on backends where a scroller's natural size is larger.
+    gtk_widget_set_size_request(bounds,MAX(1,MIN(area.width-8,552*p->scale/100+32)),
+                                MAX(1,MIN(area.height-8,390*p->scale/100+chrome)));
+    gtk_scrolled_window_set_max_content_width(GTK_SCROLLED_WINDOW(bounds),MAX(1,area.width-8));
+    gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(bounds),MAX(1,area.height-8));
 }
 
 // Read the current children each slice. Search, tab changes and a live Linux
@@ -542,6 +553,7 @@ static void main_menu(GtkWidget *button,Panel *p) {
     GtkWidget *box=gtk_box_new(GTK_ORIENTATION_VERTICAL,8), *row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);
     gtk_container_set_border_width(GTK_CONTAINER(box),12);
     l->search=gtk_search_entry_new();
+    gtk_entry_set_width_chars(GTK_ENTRY(l->search),8);
     g_signal_connect(l->popup,"key-press-event",G_CALLBACK(launcher_find),l);
     gtk_entry_set_placeholder_text(GTK_ENTRY(l->search),T("搜索应用"));
     GtkWidget *search_row=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,6);
@@ -576,6 +588,9 @@ static void main_menu(GtkWidget *button,Panel *p) {
     GtkRadioButton *group=NULL;
     for(int i=0;i<5;i++){
         GtkWidget *tab=gtk_radio_button_new_with_label_from_widget(group,categories[i]);
+        GtkWidget *label=gtk_bin_get_child(GTK_BIN(tab));
+        gtk_label_set_ellipsize(GTK_LABEL(label),PANGO_ELLIPSIZE_END);
+        gtk_widget_set_tooltip_text(tab,categories[i]);
         if(!group)group=GTK_RADIO_BUTTON(tab);
         gtk_toggle_button_set_mode(GTK_TOGGLE_BUTTON(tab),FALSE);
         g_object_set_data(G_OBJECT(tab),"tab",GINT_TO_POINTER(filters[i]));
@@ -592,7 +607,8 @@ static void main_menu(GtkWidget *button,Panel *p) {
     GtkWidget *scroll=gtk_scrolled_window_new(NULL,NULL);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),GTK_POLICY_NEVER,GTK_POLICY_AUTOMATIC);
     l->scroll=scroll;
-    size_launcher(p,scroll);
+    l->views=pair;
+    l->tabs=row;
     l->empty=gtk_label_new(NULL);gtk_box_pack_start(GTK_BOX(content),l->empty,FALSE,FALSE,4);
     l->grid=gtk_flow_box_new();
     gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(l->grid),GTK_SELECTION_NONE);
@@ -657,8 +673,8 @@ static void main_menu(GtkWidget *button,Panel *p) {
     gtk_container_add(GTK_CONTAINER(bounds),box);
     gtk_container_add(GTK_CONTAINER(l->popup),bounds);
     gtk_widget_show(bounds);
-    g_object_set_data(G_OBJECT(scroll),"launcher-bounds",bounds);
-    size_launcher(p,scroll);
+    l->bounds=bounds;
+    size_launcher(l);
     GtkAdjustment *adj=gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll));
     g_signal_connect(adj,"value-changed",G_CALLBACK(queue_launcher_icons),l);
     g_signal_connect(adj,"changed",G_CALLBACK(queue_launcher_icons),l);

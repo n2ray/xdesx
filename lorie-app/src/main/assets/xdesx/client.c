@@ -375,11 +375,11 @@ int main(int argc, char **argv) {
     XStoreName(d, win, title);
     XChangeProperty(d, win, XInternAtom(d,"_NET_WM_NAME",False),XInternAtom(d,"UTF8_STRING",False),
                     8, PropModeReplace,(unsigned char *)title,strlen(title));
-    Atom del = XInternAtom(d, "WM_DELETE_WINDOW", False);
-    Atom full=XInternAtom(d,"_XDESX_NATIVE_FULLSCREEN",False), protocols[]={del,full};
-    Atom wm=XInternAtom(d,"WM_PROTOCOLS",False);
+    char *names[]={"WM_DELETE_WINDOW","_XDESX_NATIVE_FULLSCREEN","WM_PROTOCOLS","WM_STATE"};
+    Atom atoms[4];
+    if (!XInternAtoms(d,names,4,False,atoms)) return 1;
+    Atom del=atoms[0],full=atoms[1],wm=atoms[2],wm_state=atoms[3],protocols[]={del,full};
     XSetWMProtocols(d,win,protocols,2);
-    Atom wm_state=XInternAtom(d,"WM_STATE",False);
     int minimized=0, deferred_focus=0;
     struct picture_cursor cursor={0};
     XSelectInput(d, win, ExposureMask | EnterWindowMask | FocusChangeMask | PropertyChangeMask | StructureNotifyMask | PointerMotionMask | ButtonPressMask | ButtonReleaseMask | KeyPressMask | KeyReleaseMask);
@@ -403,6 +403,8 @@ int main(int argc, char **argv) {
                    (uint32_t)random[2]<<8 | (uint32_t)random[3];
     if (!initial_aspect[0] && (int32_t)ntohl(initial_aspect[1])==-14 &&
             !event(ctrl,14,(uint32_t)win ^ nonce,0)) return 1;
+    // Negotiate once, before the first resize creates the ImageReader.
+    if (XInternAtom(d,"_XDESX_CPU_FRAMES",True)!=None && !event(ctrl,15,1,0)) return 1;
     // Reserve the X identity, but let the window manager place the window only when first shown.
     int awaiting_return=fullscreen;
     if (awaiting_return) {
