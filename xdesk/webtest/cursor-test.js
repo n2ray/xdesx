@@ -67,6 +67,12 @@ async function check(browser, dpr) {
   assert.deepEqual(await mouse.boundingBox(), { x: 199, y: 298, width: 12, height: 12 });
   const tools = page.locator('#tools');
   await page.hover('#handle');
+  // Stay past the old 350 ms auto-open interval, including after releasing mouse capture.
+  await page.waitForTimeout(600);
+  assert.equal(await tools.isVisible(), false, 'hover must not open the toolbar');
+  await page.evaluate(() => document.dispatchEvent(new Event('pointerlockchange')));
+  assert.equal(await tools.isVisible(), false, 'unlock must not open the toolbar');
+  await page.click('#handle');
   await tools.waitFor();
   assert.equal((await tools.boundingBox()).y, 50);
   await page.click('#b-home');

@@ -1534,7 +1534,7 @@ hr {
   right: 2px;
 }
 #bar .task.focused {
-  background: var(--on);
+  background: transparent;
 }
 .task.focused:after {
   content: "";
@@ -1672,9 +1672,6 @@ hr {
 .rail {
   background: var(--panel-fill);
   border-right: 1px solid var(--line);
-}
-.rail .menurow.on {
-  box-shadow: inset 3px 0 var(--accent);
 }
 .rail .menurow:not(.on) > .ic:first-child {
   color: var(--sub);

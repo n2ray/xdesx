@@ -1335,24 +1335,18 @@ $('b-quit').addEventListener('click', () => {
 // Nothing on the bar reaches the picture
 bar.addEventListener('pointerdown', e => e.stopPropagation());
 
-let barTimer = 0, hoverTimer = 0, overBar = false;
+let barTimer = 0, overBar = false;
 function idleBar() {
   clearTimeout(barTimer);
   if (!overBar && !tools.classList.contains('hidden') && !bar.contains(document.activeElement)) barTimer = setTimeout(() => openBar(false), 6000);
 }
 function openBar(open) {
-  clearTimeout(hoverTimer);
   clearTimeout(barTimer);
   tools.classList.toggle('hidden', !open);
   handle.setAttribute('aria-expanded', String(open));
   if (open) idleBar();
   else if (bar.contains(document.activeElement)) document.activeElement.blur();
 }
-handle.addEventListener('pointerenter', e => {
-  if (e.pointerType === 'mouse' && !e.buttons && tools.classList.contains('hidden'))
-    hoverTimer = setTimeout(() => openBar(true), 350);
-});
-handle.addEventListener('pointerleave', () => clearTimeout(hoverTimer));
 handle.addEventListener('click', () => openBar(tools.classList.contains('hidden')));
 bar.addEventListener('pointerenter', e => {
   if (e.pointerType === 'mouse') { overBar = true; clearTimeout(barTimer); }
@@ -1365,9 +1359,9 @@ tools.addEventListener('click', idleBar);
 stage.addEventListener('pointerdown', () => {
   if (!tools.classList.contains('hidden')) openBar(false);
 }, true);
-// With the mouse captured, Esc releases it: open the tools so they can be used
+// Leave the pointer free after Esc so the user can click the handle.
 document.addEventListener('pointerlockchange', () => {
-  if (!locked() && live) { mouseUnlockedOnPurpose = true; openBar(true); setTimeout(() => { mouseUnlockedOnPurpose = false; }, 600); }
+  if (!locked() && live) { mouseUnlockedOnPurpose = true; setTimeout(() => { mouseUnlockedOnPurpose = false; }, 600); }
 });
 
 let flashTimer = 0;
