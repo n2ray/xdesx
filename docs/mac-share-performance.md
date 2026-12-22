@@ -3,7 +3,7 @@
 A survey, not a change: where the time and the allocations of the Mac's picture go on the phone, and which
 optimisations are worth their risk. The numbers marked *measured* come from the private prototype's 2026-11-22
 LAN run on the same phone and Mac (`phone-probe/README.md` there), or from a JVM benchmark of the code in this tree
-(reproduced below). Nothing here was measured on a device through xdesx itself.
+(reproduced below). The original survey predates the on-device audio-resume investigation at the end of this document.
 
 ## The path
 
@@ -84,3 +84,35 @@ generation absorbs (the prototype logged 0 queue overflows over 5078 packets).
 Two things the survey rules out as causes of the 78 ms: the audio anchor (`presentAt` may hold a picture up to 500 ms
 behind the sound, but the audio report's `videoWaitMs` was 0–2 ms in the measured session) and the receive queue
 (0 drops, 4 MiB socket buffer).
+
+
+## Local audio resumption in 1.2.0
+
+On the 15 Ultra running beta.20, 15 of 18 local audio starts in a four-minute sample were followed
+by a 251–404 ms gap between video output buffers. The corresponding first-packet intervals were
+0.4–153.3 ms. Several later samples showed the delay building up before decoder input. A ten-second
+snapshot of the most recent wait can miss this entirely. Long intervals where the first packets
+were also far apart need to be investigated separately.
+
+After silence the first usable speaker timestamp changed the reader's deadline from immediate
+to the full audio lead in one picture. The same reader drains the RTP queue and submits decoder
+input. An immediate change in phase therefore held up every picture behind that one.
+
+The local clock now starts at the current picture and corrects its phase by at most one fifth of
+the sender's frame interval, capped at 10 ms per picture. When the anchor expires, queued video
+can catch up at twice its normal cadence. The trade-off is transient skew during acquisition.
+For example, a 350 ms lead at 60 fps takes about 1.75 s to converge under steady input. The
+audio prebuffer, drag override, direct relay timestamps, packet queue and codec settings are unchanged.
+
+Run `sh lorie-app/src/test/screenshare/run.sh` with the Android SDK available. `AudioResumeCheck`
+replays continuous audio and repeated short sounds at 30, 60 and 120 fps, including timestamp wrap,
+clock expiry and source changes. At 60 fps and 350 ms lead, a deterministic replay of the old
+scheduler gave a 366.7 ms peak submission interval. The new scheduler gave 20 ms. These are
+computed deadlines, not display measurements.
+
+For live verification, keep the same Mac, output size and network. Play continuous motion first
+silently, then with short sounds separated by several seconds of silence, then with sustained
+speech. Compare submission gaps against first-packet intervals and check sustained lip sync.
+Repeat while dragging, after hiding and restoring the picture, and across a relay handoff.
+Check for decoder drops, audio underruns and queue overflow. A quiet desktop can legitimately
+send no frames for long periods.

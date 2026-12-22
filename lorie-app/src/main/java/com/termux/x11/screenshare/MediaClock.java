@@ -115,6 +115,11 @@ final class MediaClock {
     }
 
     private long audioNtp, speakerNs, observedNs;
+    private static final long ANCHOR_TTL_NS = 1_000_000_000L;
+    private static final long MAX_LEAD_NS = 500_000_000L;
+    private static final long MAX_CORRECTION_NS = 10_000_000L;
+    private long previousImageNtp, previousDueNs;
+    private int previousSource;
     volatile long lastVideoWaitMs, lastSubmitAgeMs;
     private boolean pressed;
     private int pointerX, pointerY;
@@ -139,16 +144,43 @@ final class MediaClock {
         return Math.min(dueNs, firstPacketNs + Math.max(0, elapsed / 5));
     }
 
-    synchronized void played(int ssrc, int stamp, long presentationNs) {
+    synchronized void played(int ssrc, int stamp, long presentationNs, long now) {
         audioNtp = audio.time(ssrc, stamp, 48000);
         speakerNs = presentationNs;
-        observedNs = System.nanoTime();
+        observedNs = now;
     }
 
+    synchronized void resetPlayout() {
+        audioNtp = previousImageNtp = 0;
+    }
+
+    // Only the local decoder follows the speaker. When the first hardware timestamp
+    // arrives after silence, stepping straight to it parks the RTP reader for the
+    // entire audio lead. Slew the deadline in sender time, not reader time: the
+    // reader itself sleeps until this deadline and may have a backlog afterwards.
     synchronized long presentAt(int ssrc, int stamp, long now) {
+        boolean anchored = audioNtp != 0 && now - observedNs <= ANCHOR_TTL_NS;
+        if (!anchored && previousImageNtp == 0) return now;
         long imageNtp = video.time(ssrc, stamp, 0);
-        if (audioNtp == 0 || imageNtp == 0 || now - observedNs > 1_000_000_000L) return now;
-        long delta = (long)((imageNtp - audioNtp) * (1e9 * 0x1.0p-32));
-        return Math.max(now, Math.min(now + 500_000_000L, speakerNs + delta));
+        long step = (long)((imageNtp - previousImageNtp) * (1e9 * 0x1.0p-32));
+        long due = now;
+        if (imageNtp != 0 && previousImageNtp != 0 && previousSource == ssrc
+                && step >= 0 && step <= ANCHOR_TTL_NS) {
+            long expected = previousDueNs + step;
+            if (anchored) {
+                long target = speakerNs + (long)((imageNtp - audioNtp) * (1e9 * 0x1.0p-32));
+                // Same 1:5 recovery as after a drag. A sparse desktop must not
+                // accumulate a whole buffer's worth of credit during idle time.
+                due = Math.min(target, expected + Math.min(step / 5, MAX_CORRECTION_NS));
+            }
+            // Drain queued pictures at up to twice their cadence on loss of the
+            // anchor, rather than submitting the entire queue in one burst.
+            if (step <= MAX_LEAD_NS) due = Math.max(due, expected - step / 2);
+            due = Math.max(now, Math.min(now + MAX_LEAD_NS, due));
+        }
+        previousImageNtp = (anchored || due > now) ? imageNtp : 0;
+        previousSource = ssrc;
+        previousDueNs = due;
+        return due;
     }
 }

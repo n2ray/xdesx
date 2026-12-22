@@ -85,6 +85,7 @@ final class AudioReceiver {
         incoming=null;
         Thread previous=worker;
         worker=null;
+        clock.resetPlayout();
         if (previous!=null) previous.interrupt();
     }
 
@@ -198,6 +199,9 @@ final class AudioReceiver {
                             if (playing) track.pause();
                             track.flush();
                             decoder.flush();
+                            synchronized (this) {
+                                if (worker == Thread.currentThread()) clock.resetPlayout();
+                            }
                             written = quietSince = 0;
                             playing = false;
                             forwarding = true;
@@ -228,18 +232,22 @@ final class AudioReceiver {
                         // The Mac sends audio all the time: after 1 s of silence stop the track instead of playing
                         // zeros (HyperOS flagged 'long time zero data'); decoding goes on, so timing stays right
                         long quietNow = SystemClock.elapsedRealtime();
-                        if (audible(out)) quietSince = 0;
+                        boolean hasSound = audible(out);
+                        if (hasSound) quietSince = 0;
                         else if (quietSince == 0) quietSince = quietNow;
                         if (quietSince != 0 && quietNow - quietSince >= 1000) {
                             if (playing) { track.pause(); track.flush(); playing = false; written = 0; }
                             continue;
                         }
                         long now = System.nanoTime();
-                        if (playing && now >= nextTiming && audible(out) && track.getTimestamp(hardware)) {
+                        if (playing && now >= nextTiming && hasSound && track.getTimestamp(hardware)) {
                             long due = hardware.nanoTime + (written / 4 - hardware.framePosition) * 1000000000L / RATE;
                             if (Math.abs(due - now) < 500000000L) {
                                 int sample = (int)((info.presentationTimeUs * RATE + 500000) / 1000000);
-                                clock.played(ssrc, sample, due);
+                                // A suspended worker must not re-anchor its replacement.
+                                synchronized (this) {
+                                    if (worker == Thread.currentThread()) clock.played(ssrc, sample, due, now);
+                                }
                             }
                             nextTiming = now + 50000000L;
                         }
@@ -298,6 +306,7 @@ final class AudioReceiver {
         if (Thread.currentThread() != worker) return; // suspend() or a new one was first
         socket.receiver = null;
         worker = null;
+        clock.resetPlayout();
         if (!again || closed) return;
         worker = new Thread(() -> {
             try { Thread.sleep(1000); } catch (InterruptedException suspended) { return; }

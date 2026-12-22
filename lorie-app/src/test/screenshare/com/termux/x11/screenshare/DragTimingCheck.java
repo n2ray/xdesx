@@ -18,8 +18,14 @@ public final class DragTimingCheck {
         clock.audio.update(2, 1L << 32, 0);
         clock.audio.update(2, 2L << 32, 48000);
         expect(clock.presentAt(1, 24000, t), t);
-        clock.played(2, 48000, due);
-        expect(clock.presentAt(1, 24000, t), due);
+        // Acquire the audio clock before testing a drag on a parked picture.
+        for (int i = 0; i <= 60; i++) {
+            long frame = t + i * 20 * MS;
+            clock.played(2, 48000 + i * 960, frame + 200 * MS, frame);
+            due = clock.presentAt(1, 24000 + i * 480, frame);
+        }
+        t += 1200 * MS;
+        expect(due, t + 200 * MS);
         clock.pointer(0, 0, 0, t);
         clock.pointer(1, 5, 6, t);
         clock.pointer(1, 5, 6, t);
