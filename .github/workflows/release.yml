@@ -317,7 +317,8 @@ jobs:
     - uses: actions/setup-java@v6
       with:
         distribution: 'temurin'
-        java-version: '17'
+        # Lint's JavaDocParser calls java.util.List.removeLast().
+        java-version: '21'
     - name: Install Android 17 platform for xdesx and the receiver
       run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0"'
     - name: Fetch submodules
