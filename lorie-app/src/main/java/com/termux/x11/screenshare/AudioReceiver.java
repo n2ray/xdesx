@@ -22,17 +22,21 @@ import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.security.GeneralSecurityException;
 import java.util.TreeMap;
+import java.util.concurrent.ArrayBlockingQueue;
+
+import static com.termux.x11.screenshare.AudioPlayout.FRAME;
+import static com.termux.x11.screenshare.AudioPlayout.MAX_GAP;
+import static com.termux.x11.screenshare.AudioPlayout.PRIME_FRAMES;
+import static com.termux.x11.screenshare.AudioPlayout.RATE;
 
 /** M4 mode 8: a complete 480-sample AAC-ELD/SBR stereo AU per authenticated PT 101 packet. */
 final class AudioReceiver {
-    private static final int RATE = 48000, CHANNELS = 2, FRAME = 480;
+    private static final int CHANNELS = 2, BYTES_PER_FRAME = CHANNELS * 2;
     // AudioSpecificConfig from the M4 aacf@48000#480 stereo encoder.
     private static final byte[] CONFIG = {(byte)0xf8,(byte)0xe6,0x51,0x34,(byte)0xe0,0};
     // One silent AU emitted by the M4 with this format. Preserve sample time on short losses.
     private static final byte[] SILENCE = {0, 0x68, 0x34, 0};
-    // Keep a decoded runway for bursts on Wi-Fi. Video follows the actual track timestamp.
-    private static final int PRIME_FRAMES = RATE * 16 / 100; // 160 ms
-    private static final int REORDER_MS = 60, MAX_GAP = 12, MAX_PENDING = 32;
+    private static final int MAX_PENDING = 32;
     private static final String TAG = "XdesxShareAudio";
     private final Context context;
     private final MacMediaPort socket;
@@ -98,6 +102,30 @@ final class AudioReceiver {
         return false;
     }
 
+    // One writer on the UDP reader. Measure arrivals before the decoder or a
+    // blocking track write can delay the consumer. Never log packet contents.
+    private final class Inbox implements MacMediaPort.Receiver {
+        final ArrayBlockingQueue<byte[]> queue = new ArrayBlockingQueue<>(256);
+        private SrtpStream stream;
+        final AudioPlayout.Arrivals arrivals = new AudioPlayout.Arrivals();
+        volatile long drops;
+
+        @Override public void packet(byte[] buffer, int length, long time) {
+            if (packets == 0) firstNs = time;
+            packets++;
+            bytes += length;
+            if (length >= 23 && (buffer[1] & 127) == 101) {
+                SrtpStream key = incoming;
+                if (stream != key) {
+                    stream = key;
+                    arrivals.resetStream();
+                }
+                arrivals.record((buffer[2] & 255) << 8 | (buffer[3] & 255), time);
+            }
+            if (!queue.offer(java.util.Arrays.copyOf(buffer, length))) drops++;
+        }
+    }
+
     private void receive() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO);
         MediaCodec decoder = null;
@@ -106,14 +134,10 @@ final class AudioReceiver {
         long decoded = 0;
         boolean again = false;
         try {
-            java.util.concurrent.ArrayBlockingQueue<byte[]> incomingAudio=new java.util.concurrent.ArrayBlockingQueue<>(256);
+            Inbox inbox = new Inbox();
             synchronized (this) {
                 if (Thread.currentThread()!=worker) return;
-                socket.receiver=(buffer,length,time)->{
-                    if (packets==0) firstNs=time;
-                    packets++; bytes+=length;
-                    incomingAudio.offer(java.util.Arrays.copyOf(buffer,length));
-                };
+                socket.receiver = inbox;
             }
             MediaFormat format = MediaFormat.createAudioFormat("audio/mp4a-latm", RATE, CHANNELS);
             format.setByteBuffer("csd-0", ByteBuffer.wrap(CONFIG));
@@ -142,13 +166,15 @@ final class AudioReceiver {
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             SrtpStream current = null;
             TreeMap<Long, byte[]> pending = new TreeMap<>();
-            long expected = -1, gapSince = 0, originIndex = 0;
+            long expected = -1, originIndex = 0;
+            AudioPlayout.Gap reorder = new AudioPlayout.Gap();
+            long shortened = 0, concealed = 0, lastFeedNs = 0, maxFeedGapNs = 0;
             int originStamp = 0, ssrc = 0;
             AudioTimestamp hardware = new AudioTimestamp();
             long nextTiming = 0;
             long nextRoute = 0, nextReport = SystemClock.elapsedRealtime()+10000;
             while (Thread.currentThread()==worker) {
-                byte[] storage=incomingAudio.poll(10,java.util.concurrent.TimeUnit.MILLISECONDS);
+                byte[] storage=inbox.queue.poll(10,java.util.concurrent.TimeUnit.MILLISECONDS);
                 boolean received=storage!=null;
                 SrtpStream key = incoming;
                 if (received && key != null && storage.length >= 2
@@ -168,7 +194,7 @@ final class AudioReceiver {
                             ByteBuffer header = ByteBuffer.wrap(storage);
                             originStamp = header.getInt(4);
                             ssrc = header.getInt(8);
-                            gapSince = 0;
+                            reorder.active = false;
                         }
                         if (au.index < expected || pending.putIfAbsent(au.index, au.data) != null) late++;
                         if (pending.size() > MAX_PENDING) {
@@ -176,7 +202,7 @@ final class AudioReceiver {
                             expected = pending.lastKey();
                             pending.headMap(expected).clear();
                             late += skipped;
-                            gapSince = 0;
+                            reorder.active = false;
                         }
                     }
                 }
@@ -184,8 +210,18 @@ final class AudioReceiver {
                     long gap = pending.firstKey() - expected;
                     if (gap > 0) {
                         long now = SystemClock.elapsedRealtime();
-                        if (gapSince == 0) gapSince = now;
-                        if (now - gapSince < (forwarding ? 20 : REORDER_MS) && pending.size() <= MAX_GAP) break;
+                        if (!reorder.active) {
+                            int wait = forwarding ? 20 : AudioPlayout.REORDER_MS;
+                            if (!forwarding && playing) {
+                                wait = AudioPlayout.gapWaitMs(written / BYTES_PER_FRAME,
+                                        track.getPlaybackHeadPosition());
+                                if (wait < AudioPlayout.REORDER_MS) shortened++;
+                            }
+                            reorder.start(now, wait);
+                        }
+                        // A reordered packet may already be in the local FIFO.
+                        // Inspect queued arrivals before declaring a loss.
+                        if (reorder.waitForPacket(now, pending.size(), forwarding ? 0 : inbox.queue.size())) break;
                         if (gap > MAX_GAP) {
                             lost += gap;
                             expected += gap;
@@ -202,7 +238,7 @@ final class AudioReceiver {
                             synchronized (this) {
                                 if (worker == Thread.currentThread()) clock.resetPlayout();
                             }
-                            written = quietSince = 0;
+                            written = quietSince = lastFeedNs = 0;
                             playing = false;
                             forwarding = true;
                         }
@@ -220,8 +256,8 @@ final class AudioReceiver {
                         decoder.queueInputBuffer(index, 0, size, sample * 1000000L / RATE, 0);
                     }
                     if (gap == 0) pending.remove(expected);
-                    if (gap > 0) lost++;
-                    else gapSince = 0;
+                    if (gap > 0) { lost++; concealed++; }
+                    else reorder.active = false;
                     frames++;
                     expected++;
                 }
@@ -231,17 +267,22 @@ final class AudioReceiver {
                         if (info.size > 0) decoded++;
                         // The Mac sends audio all the time: after 1 s of silence stop the track instead of playing
                         // zeros (HyperOS flagged 'long time zero data'); decoding goes on, so timing stays right
+                        // Never start the mixer solely to play the initial silence.
+                        // Once priming begins, include all samples, even a silent tail.
+                        if (!playing && AudioPlayout.skipInitial(out, written, quietSince)) continue;
                         long quietNow = SystemClock.elapsedRealtime();
                         boolean hasSound = audible(out);
                         if (hasSound) quietSince = 0;
                         else if (quietSince == 0) quietSince = quietNow;
                         if (quietSince != 0 && quietNow - quietSince >= 1000) {
-                            if (playing) { track.pause(); track.flush(); playing = false; written = 0; }
+                            if (playing) { track.pause(); track.flush(); playing = false; written = lastFeedNs = 0; }
                             continue;
                         }
                         long now = System.nanoTime();
+                        if (lastFeedNs != 0) maxFeedGapNs = Math.max(maxFeedGapNs, now - lastFeedNs);
+                        lastFeedNs = now;
                         if (playing && now >= nextTiming && hasSound && track.getTimestamp(hardware)) {
-                            long due = hardware.nanoTime + (written / 4 - hardware.framePosition) * 1000000000L / RATE;
+                            long due = hardware.nanoTime + (written / BYTES_PER_FRAME - hardware.framePosition) * 1000000000L / RATE;
                             if (Math.abs(due - now) < 500000000L) {
                                 int sample = (int)((info.presentationTimeUs * RATE + 500000) / 1000000);
                                 // A suspended worker must not re-anchor its replacement.
@@ -255,7 +296,7 @@ final class AudioReceiver {
                             int n = track.write(out, out.remaining(), AudioTrack.WRITE_BLOCKING);
                             if (n <= 0) throw new IOException("AudioTrack write " + n);
                             written += n;
-                            if (!playing && written / (CHANNELS * 2) >= PRIME_FRAMES) {
+                            if (!playing && written / BYTES_PER_FRAME >= PRIME_FRAMES) {
                                 track.play();
                                 playing = true;
                             }
@@ -275,9 +316,14 @@ final class AudioReceiver {
                     nextRoute = now + 500;
                 }
                 if (now >= nextReport) {
-                    Log.i(TAG,"au="+frames+" direct="+forwarding+" direct_au="+relayed+" pcmFrames="+written/4+" lost="+lost+" late="+late
+                    Log.i(TAG,"au="+frames+" direct="+forwarding+" direct_au="+relayed+" pcmFrames="+written/BYTES_PER_FRAME+" lost="+lost+" late="+late
                             +" audioHz="+clock.audio.rateHz()+" videoHz="+clock.video.rateHz()+" videoWaitMs="+clock.lastVideoWaitMs
-                            +" rtpToSubmitMs="+clock.lastSubmitAgeMs+" underruns="+track.getUnderrunCount()+" playHead="+Integer.toUnsignedLong(track.getPlaybackHeadPosition()));
+                            +" rtpToSubmitMs="+clock.lastSubmitAgeMs+" underruns="+track.getUnderrunCount()+" playHead="+Integer.toUnsignedLong(track.getPlaybackHeadPosition())
+                            +" queueDrops="+inbox.drops+" rejected="+rejected+" concealed="+concealed
+                            +" shortWaits="+shortened+" arrivalGaps="+inbox.arrivals.gaps+" reordered="+inbox.arrivals.reordered
+                            +" arrivalStalls="+inbox.arrivals.stalls+" lastStallMs="+inbox.arrivals.lastStallMs
+                            +" maxFeedGapMs="+maxFeedGapNs/1_000_000L);
+                    maxFeedGapNs = 0;
                     nextReport = now + 10000;
                 }
             }

@@ -116,3 +116,37 @@ speech. Compare submission gaps against first-packet intervals and check sustain
 Repeat while dragging, after hiding and restoring the picture, and across a relay handoff.
 Check for decoder drops, audio underruns and queue overflow. A quiet desktop can legitimately
 send no frames for long periods.
+
+## Separating missing audio from playout starvation
+
+A local Mac AAC-ELD unit carries 480 stereo frames (10 ms at 48 kHz). On beta.21 the
+15 Ultra started with 7,680 frames ready, yet the first playback accumulated 2,208
+underrun frames. During a later restart, five additional underruns occurred while
+`lost` stayed at 76 and `late` stayed at zero. A sequence gap alone cannot explain
+this. A ten-second report cannot identify which stage stalled within it.
+
+* Decode continuously. For a fresh local stream, start priming at the first nonzero
+  PCM sample in either channel. Keep the whole block and its tail. The 160 ms prime,
+  200 ms requested buffer (or platform minimum), one-second quiet timeout and
+  forwarded AAC path are unchanged.
+* When a later sequence exposes a hole, allow up to 60 ms for local reordering.
+  During playback reserve 30 ms of the remaining track for polling, decode and
+  mixing. Check up to 12 packets already queued at expiry. Forwarding retains
+  its 20 ms window. A stall with no later packet cannot trigger this mechanism.
+* Read successive `XdesxShareAudio` reports from the same worker. `arrivalGaps` counts
+  forward sequence holes before queueing and authentication. `reordered` includes
+  duplicates. The two are diagnostic hints only. Compare `queueDrops` (full input
+  queue), `rejected` (authentication failures for the current key), `late`, `lost`
+  (unresolved units), and `concealed` (units replaced with silence). No counter
+  measures audible cuts. `shortWaits` counts reduced reorder budgets.
+* `arrivalStalls` counts gaps of at least 60 ms at the socket reader. `lastStallMs`
+  retains the last such interval. `maxFeedGapMs` is the maximum interval between
+  PCM feeds during the report period, excluding intentional pauses. Compare these
+  with deltas in Android's `underruns`. A reader stall can also be local scheduling.
+  Correlate with sender timing before attributing it to the network.
+
+Run the screen-sharing checks above, including `AudioPlayoutCheck`. For a live
+comparison start silently, play a short notification, then sustained audio, and
+repeat after a pause. Verify that silent startup keeps `pcmFrames` at zero, that
+the first note plays, and that underruns, late arrivals and picture delay do not
+increase. Repeat over the same network and with a direct relay.
