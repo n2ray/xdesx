@@ -41,6 +41,58 @@ static void iterate(guint ms) {
     } while(g_get_monotonic_time()<end);
 }
 
+// Render the real task button without artwork: the active mark must be
+// centred with clear space on both sides, even for an urgent grouped task.
+static void check_task_indicator(void) {
+    Panel p={.css=gtk_css_provider_new()};
+    GdkScreen *screen=gdk_screen_get_default();
+    gtk_style_context_add_provider_for_screen(screen,GTK_STYLE_PROVIDER(p.css),GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    for(int dark=0;dark<=1;dark++) for(int scale=100;scale<=300;scale+=(scale<200?25:50)) {
+        p.dark=dark; p.scale=scale;
+        style_desktop(&p);
+        GtkWidget *bar=gtk_window_new(GTK_WINDOW_POPUP),*btn=task_button(&p);
+        gtk_widget_set_name(bar,"xdesx-bar");
+        gtk_widget_set_size_request(btn,42*scale/100,42*scale/100);
+        gtk_container_add(GTK_CONTAINER(bar),btn);
+        gtk_widget_show_all(bar);
+        for(int state=0;state<3;state++) {
+            task_class(btn,"attention",state==1);
+            task_class(btn,"active",state!=2);
+            iterate(35);
+            int w=gtk_widget_get_allocated_width(btn),h=gtk_widget_get_allocated_height(btn);
+            cairo_surface_t *surface=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,w,h);
+            cairo_t *cr=cairo_create(surface);
+            gtk_widget_draw(btn,cr);
+            cairo_surface_flush(surface);
+            int x0=w,x1=-1,y0=h;
+            for(int y=0;y<h;y++) {
+                guint32 *row=(guint32*)(cairo_image_surface_get_data(surface)+y*cairo_image_surface_get_stride(surface));
+                for(int x=0;x<w;x++) if(row[x]>>24) {
+                    x0=MIN(x0,x); x1=MAX(x1,x); y0=MIN(y0,y);
+                }
+            }
+            if(state==2) g_assert_cmpint(x1,==,-1);
+            else {
+                g_assert_cmpint(x0+x1,==,w-1);
+                // Mismatched parity puts both round caps on half pixels.
+                int length=(18*scale+50)/100,thickness=(3*scale+50)/100;
+                g_assert_cmpint(x0,==,(w-length)/2);
+                g_assert_cmpint(h-y0,==,thickness);
+                for(int y=y0;y<h;y++) {
+                    guint32 *row=(guint32*)(cairo_image_surface_get_data(surface)+y*cairo_image_surface_get_stride(surface));
+                    for(int x=x0+thickness;x<=x1-thickness;x++) g_assert_cmpuint(row[x]>>24,==,255);
+                }
+            }
+            cairo_destroy(cr);
+            cairo_surface_destroy(surface);
+        }
+        gtk_widget_destroy(bar);
+    }
+    gtk_style_context_remove_provider_for_screen(screen,GTK_STYLE_PROVIDER(p.css));
+    g_object_unref(p.css);
+    puts("PASS centred active task indicator, light and dark, 100-300%");
+}
+
 static void check_menu_corners(void) {
     Panel p={.css=gtk_css_provider_new()};
     GdkScreen *screen=gdk_screen_get_default();
@@ -591,6 +643,7 @@ int main(int argc,char **argv) {
     Display *d=GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
     Panel p={.scale=125,.screen=wnck_screen_get_default(),.flags=DESK_NOTICES};
     check_fullscreen(&p,listener);
+    check_task_indicator();
     check_menu_corners();
     check_probe();
     check_restart();

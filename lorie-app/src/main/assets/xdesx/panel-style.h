@@ -78,7 +78,7 @@ static char *desktop_css(const Panel *p) {
         "#settings-nav .settings-group {color:@muted;font-size:0.85em;font-weight:600;margin:0.8em 0.9em 0.25em;}"
         "#xdesx-panel,#xdesx-bar,#xdesx-launcher,#xdesx-notifications,#xdesx-volume {background:@side;}"
         "#xdesx-panel {border-bottom:1px solid @divider;}"
-        "#xdesx-bar .task.active {background:transparent;box-shadow:inset 0 -2px @focus_ring;}"
+        "#xdesx-bar .task.active {background:transparent;box-shadow:none;color:@focus_ring;}"
         "#xdesx-bar #task-count,#xdesx-bar #task-dot {background:@ink;color:@surface;border-radius:50%%;padding:0;font-size:0.72em;font-weight:600;}"
         "#xdesx-bar #task-dot {font-size:1px;}"
         "#xdesx-launcher entry {background:@canvas;color:@ink;border:1px solid @divider;border-radius:5px;box-shadow:none;}"

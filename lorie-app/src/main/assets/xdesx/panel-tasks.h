@@ -233,6 +233,31 @@ static gboolean scroll_tasks(GtkWidget *widget,GdkEventScroll *e,gpointer unused
 static gint task_order(gconstpointer a,gconstpointer b) {
     return wnck_window_get_sort_order((WnckWindow*)a)-wnck_window_get_sort_order((WnckWindow*)b);
 }
+// The active mark is independent of the button's rounded hover outline.
+// Match .task.focused:after (18 x 3 including both caps) at desktop scale.
+static gboolean draw_task_indicator(GtkWidget *button,cairo_t *cr,Panel *p) {
+    GtkStyleContext *style=gtk_widget_get_style_context(button);
+    if (!gtk_style_context_has_class(style,"active")) return FALSE;
+    int width=(18*p->scale+50)/100, height=(3*p->scale+50)/100;
+    double left=(gtk_widget_get_allocated_width(button)-width)/2.0;
+    double y=gtk_widget_get_allocated_height(button)-height/2.0;
+    GdkRGBA color;
+    gtk_style_context_get_color(style,gtk_style_context_get_state(style),&color);
+    gdk_cairo_set_source_rgba(cr,&color);
+    cairo_set_line_width(cr,height);
+    cairo_set_line_cap(cr,CAIRO_LINE_CAP_ROUND);
+    cairo_move_to(cr,left+height/2.0,y);
+    cairo_line_to(cr,left+width-height/2.0,y);
+    cairo_stroke(cr);
+    return FALSE;
+}
+static GtkWidget *task_button(Panel *p) {
+    GtkWidget *btn=gtk_button_new();
+    gtk_widget_set_focus_on_click(btn,FALSE);
+    gtk_style_context_add_class(gtk_widget_get_style_context(btn),"task");
+    g_signal_connect_after(btn,"draw",G_CALLBACK(draw_task_indicator),p);
+    return btn;
+}
 static void task_class(GtkWidget *button,const char *name,gboolean on) {
     GtkStyleContext *style=gtk_widget_get_style_context(button);
     if (on) gtk_style_context_add_class(style,name);
@@ -375,9 +400,7 @@ static gboolean rebuild_tasks(gpointer data) {
         gpointer id=(group && *wnck_class_group_get_id(group))?(gpointer)group:(gpointer)w;
         GtkWidget *btn=g_hash_table_lookup(groups,id);
         if (!btn) {
-            btn=gtk_button_new();
-            gtk_widget_set_focus_on_click(btn,FALSE);
-            gtk_style_context_add_class(gtk_widget_get_style_context(btn),"task");
+            btn=task_button(p);
             GPtrArray *members=g_ptr_array_new_with_free_func(g_object_unref);
             g_object_set_data_full(G_OBJECT(btn),"windows",members,(GDestroyNotify)g_ptr_array_unref);
             gtk_widget_set_has_tooltip(btn,TRUE);
