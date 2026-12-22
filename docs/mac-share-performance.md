@@ -150,3 +150,28 @@ comparison start silently, play a short notification, then sustained audio, and
 repeat after a pause. Verify that silent startup keeps `pcmFrames` at zero, that
 the first note plays, and that underruns, late arrivals and picture delay do not
 increase. Repeat over the same network and with a direct relay.
+
+### Distinguishing late delivery from local codec polling
+
+The audio reader reports `peakArrivalStallMs` for the same nominal ten-second
+window as `maxFeedGapMs`. The peak resets on read and is zero if there was no
+reader interval of at least 60 ms. The two peaks can describe different packets.
+Check actual playback first. The reader runs during intentional silence too.
+Compare a separate, regularly paced UDP stream over the same path and scheduler
+waits before blaming the decoder. A 354 ms reader gap also observed by an
+independent socket exceeds a full 200 ms track even with instantaneous decode.
+
+For up to 20 submitted units after a reader stall during local playback,
+the worker can spend up to 2 ms of its ordinary 10 ms
+poll on the first codec output after submitting a batch when both queues
+are empty. On timeout it subtracts this allowance from the next network poll.
+During bursts, after writing PCM, return to an already queued packet when
+at most one input unit remains in the decoder. Only this worker removes
+packets. With a deeper backlog or an empty FIFO, keep draining output.
+Forwarding, priming, the track capacity and reorder policy stay unchanged.
+Do not pad a delayed stream or discard late-but-intact sound to hide stalls.
+
+Test ordered ten-millisecond input as well as a delayed burst. Compare all
+output timestamps and frame sizes, actual startup time, per-thread CPU time,
+decoder calls and underrun deltas. Replay without an audio device can check
+codec behavior but cannot measure speaker latency or audible interruptions.

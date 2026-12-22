@@ -131,7 +131,7 @@ final class AudioReceiver {
         MediaCodec decoder = null;
         AudioTrack track = null;
         long frames = 0, written = 0, lost = 0, late = 0;
-        long decoded = 0;
+        long decoded = 0, lastInputUs = -1;
         boolean again = false;
         try {
             Inbox inbox = new Inbox();
@@ -153,7 +153,7 @@ final class AudioReceiver {
                     .setAudioFormat(new AudioFormat.Builder().setSampleRate(RATE)
                             .setChannelMask(mask).setEncoding(pcm).build())
                     .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
-                    .setBufferSizeInBytes(Math.max(min, (PRIME_FRAMES + FRAME * 4) * CHANNELS * 2)).build();
+                    .setBufferSizeInBytes(Math.max(min, AudioPlayout.TRACK_FRAMES * CHANNELS * 2)).build();
             AudioRoute route = AudioRoute.forScreenSharing(context);
             AudioRoute.Playback playback = route.playback(track);
             boolean playing = false, forwarding = false;
@@ -172,9 +172,13 @@ final class AudioReceiver {
             int originStamp = 0, ssrc = 0;
             AudioTimestamp hardware = new AudioTimestamp();
             long nextTiming = 0;
+            AudioPlayout.Recovery recovery = new AudioPlayout.Recovery();
+            int pollMs = AudioPlayout.POLL_MS;
             long nextRoute = 0, nextReport = SystemClock.elapsedRealtime()+10000;
             while (Thread.currentThread()==worker) {
-                byte[] storage=inbox.queue.poll(10,java.util.concurrent.TimeUnit.MILLISECONDS);
+                byte[] storage=inbox.queue.poll(pollMs,java.util.concurrent.TimeUnit.MILLISECONDS);
+                pollMs = AudioPlayout.POLL_MS;
+                boolean submitted = false;
                 boolean received=storage!=null;
                 SrtpStream key = incoming;
                 if (received && key != null && storage.length >= 2
@@ -235,6 +239,7 @@ final class AudioReceiver {
                             if (playing) track.pause();
                             track.flush();
                             decoder.flush();
+                            lastInputUs = -1;
                             synchronized (this) {
                                 if (worker == Thread.currentThread()) clock.resetPlayout();
                             }
@@ -253,7 +258,12 @@ final class AudioReceiver {
                         ByteBuffer in = decoder.getInputBuffer(index);
                         int size = data.length <= in.remaining() ? data.length : 0;
                         if (size > 0) in.put(data);
-                        decoder.queueInputBuffer(index, 0, size, sample * 1000000L / RATE, 0);
+                        long ptsUs = sample * 1000000L / RATE;
+                        decoder.queueInputBuffer(index, 0, size, ptsUs, 0);
+                        if (size > 0) {
+                            lastInputUs = ptsUs;
+                            submitted = true;
+                        }
                     }
                     if (gap == 0) pending.remove(expected);
                     if (gap > 0) { lost++; concealed++; }
@@ -261,7 +271,15 @@ final class AudioReceiver {
                     frames++;
                     expected++;
                 }
-                for (int i; !forwarding && Thread.currentThread()==worker && (i = decoder.dequeueOutputBuffer(info,0)) >= 0;) {
+                boolean recovering = recovery.active(inbox.arrivals.stalls, frames, playing);
+                int waitMs = AudioPlayout.decoderWaitMs(recovering, submitted, !pending.isEmpty(), inbox.queue);
+                while (!forwarding && Thread.currentThread() == worker) {
+                    int i = decoder.dequeueOutputBuffer(info, waitMs * 1000L);
+                    if (i < 0) {
+                        if (i == MediaCodec.INFO_TRY_AGAIN_LATER) pollMs -= waitMs;
+                        break;
+                    }
+                    waitMs = 0;
                     try {
                         ByteBuffer out = decoder.getOutputBuffer(i);
                         if (info.size > 0) decoded++;
@@ -302,6 +320,8 @@ final class AudioReceiver {
                             }
                         }
                     } finally { decoder.releaseOutputBuffer(i,false); }
+                    if (info.size > 0 && AudioPlayout.feedNext(recovering,
+                            lastInputUs - info.presentationTimeUs, inbox.queue)) break;
                 }
                 // The Mac sends one format (AAC-ELD/SBR, 48 kHz, stereo). Any other decodes to nothing, which used to
                 // show only as a silent session: say it once, with the numbers, instead of leaving it to be guessed.
@@ -322,6 +342,7 @@ final class AudioReceiver {
                             +" queueDrops="+inbox.drops+" rejected="+rejected+" concealed="+concealed
                             +" shortWaits="+shortened+" arrivalGaps="+inbox.arrivals.gaps+" reordered="+inbox.arrivals.reordered
                             +" arrivalStalls="+inbox.arrivals.stalls+" lastStallMs="+inbox.arrivals.lastStallMs
+                            +" peakArrivalStallMs="+inbox.arrivals.takePeakMs()
                             +" maxFeedGapMs="+maxFeedGapNs/1_000_000L);
                     maxFeedGapNs = 0;
                     nextReport = now + 10000;
