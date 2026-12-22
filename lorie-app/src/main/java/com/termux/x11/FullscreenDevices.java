@@ -4,7 +4,6 @@ import android.content.Context;
 import android.hardware.display.DisplayManager;
 import android.hardware.input.InputManager;
 import android.os.Handler;
-import android.os.IBinder;
 import android.os.Looper;
 import android.util.Log;
 import android.view.Display;
@@ -25,8 +24,7 @@ final class FullscreenDevices implements InputManager.InputDeviceListener, Displ
     private final InputManager inputs;
     private final DisplayManager displays;
     private final int displayId;
-    private final Object service;
-    private final Method add, remove;
+    private final InputAssociations routes;
     private final String target;
     private boolean closed;
     private String editorDisplay, loginDisplay, passthroughDisplay;
@@ -81,13 +79,9 @@ final class FullscreenDevices implements InputManager.InputDeviceListener, Displ
         associatedId = InputDevice.class.getMethod("getAssociatedDisplayId");
         target = (String) uniqueId.invoke(d);
         if (target == null || target.isEmpty()) throw new IllegalStateException("missing display unique ID");
-        Class<?> api = Class.forName("android.hardware.input.IInputManager");
-        Object binder = Class.forName("android.os.ServiceManager").getMethod("getService", String.class).invoke(null, "input");
-        service = Class.forName(api.getName() + "$Stub").getMethod("asInterface", IBinder.class).invoke(null, binder);
-        add = api.getMethod("addUniqueIdAssociationByDescriptor", String.class, String.class);
-        remove = api.getMethod("removeUniqueIdAssociationByDescriptor", String.class);
-        initial = associations();
         inputs = context.getSystemService(InputManager.class);
+        routes = InputAssociations.descriptors(inputs);
+        initial = associations();
         Handler handler = new Handler(Looper.getMainLooper());
         inputs.registerInputDeviceListener(this, handler);
         try {
@@ -165,7 +159,7 @@ final class FullscreenDevices implements InputManager.InputDeviceListener, Displ
             Display before = displays.getDisplay(beforeId >= 0 ? beforeId : Display.DEFAULT_DISPLAY);
             if (before != null) returnDisplay.put(descriptor, (String) uniqueId.invoke(before));
         }
-        add.invoke(service, descriptor, destination);
+        routes.route(descriptor, destination);
         if (!previous.containsKey(descriptor)) previous.put(descriptor, initial.get(descriptor));
         assigned.put(descriptor,destination);
     }
@@ -217,14 +211,14 @@ final class FullscreenDevices implements InputManager.InputDeviceListener, Displ
                     String original = returnDisplay.get(old.getKey());
                     try {
                         if (original != null) {
-                            add.invoke(service, old.getKey(), original);
+                            routes.route(old.getKey(), original);
                             awaitViewport(old.getKey(), original);
                         }
                     } finally {
-                        remove.invoke(service, old.getKey());
+                        routes.remove(old.getKey());
                     }
                 }
-                else add.invoke(service, old.getKey(), old.getValue());
+                else routes.route(old.getKey(), old.getValue());
             } catch (ReflectiveOperationException | RuntimeException e) { Log.w("XDesX", "restore input device", e); }
         }
         previous.clear();

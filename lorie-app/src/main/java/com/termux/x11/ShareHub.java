@@ -43,11 +43,11 @@ public final class ShareHub {
     }
 
     public static synchronized ShareHub get(Context c) {
-        if (instance == null) instance = new ShareHub(c.getApplicationContext());
+        if (instance == null) instance = new ShareHub((android.app.Application)c.getApplicationContext());
         return instance;
     }
 
-    private final Context context;
+    private final android.app.Application context;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> new Thread(r, "share-hub"));
     /** A device taking part, and its lasting name ("mac:<id>", a receiver's): what it last had outlives its endpoint. */
@@ -80,7 +80,7 @@ public final class ShareHub {
         return true;  // X asks when it pastes, and desktopShown tells it again
     };
 
-    private ShareHub(Context c) {
+    private ShareHub(android.app.Application c) {
         context = c;
         endpoints.add(new Joined(x, "x"));
         // X copied: LorieView has put it on the phone already

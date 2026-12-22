@@ -233,13 +233,18 @@ public class InjectorService extends IInjector.Stub {
     InjectorService(int onlyUid) {
         this.onlyUid = onlyUid;
         // Grabs end with the process by themselves, the sound route does not
+        Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, e) -> {
             Log.e(TAG, "injector crashed", e);
-            audio.clear(false);
-            imes.restoreAll();
-            density.clearOurs();
-            panels.clearOurs();
-            System.exit(1);
+            try {
+                audio.clear(false);
+                imes.restoreAll();
+                density.clearOurs();
+                panels.clearOurs();
+            } finally {
+                if (previous != null) previous.uncaughtException(thread, e);
+                else System.exit(1);
+            }
         });
         InputInjector i = null;
         String error = null;
@@ -275,47 +280,24 @@ public class InjectorService extends IInjector.Stub {
 
     /** IInjector.destroy: Shizuku itself calls it when it removes the service, so it is not xdesx's alone. */
     private static final int TRANSACTION_DESTROY = 16777114;
-    /** xdesx's app id, looked up once for the Shizuku path, which is handed no uid. 0 unknown, -1 lookup failed. */
-    private static volatile int xdesxAppId;
-
-    /**
-     * Whether this caller is xdesx. Only shell-user processes run this code, so the package manager must be asked;
-     * an unknown answer keeps the Shizuku path working, where Shizuku already gives the Binder to xdesx alone.
-     */
-    private static boolean isxdesx(int uid) {
-        int app = uid % 100000;  // UserHandle.getAppId (hidden): the uid within its user
-        if (xdesxAppId == app) return true;
-        if (xdesxAppId == -1) return true;
-        synchronized (InjectorService.class) {
-            if (xdesxAppId == app) return true;
-            if (xdesxAppId == -1) return true;
-            try {
-                Object binder = Class.forName("android.os.ServiceManager").getMethod("getService", String.class)
-                    .invoke(null, "package");
-                Class<?> ipm = Class.forName("android.content.pm.IPackageManager");
-                Object pm = Class.forName("android.content.pm.IPackageManager$Stub")
-                    .getMethod("asInterface", android.os.IBinder.class).invoke(null, binder);
-                String[] pkgs = (String[]) ipm.getMethod("getPackagesForUid", int.class).invoke(pm, uid);
-                if (pkgs != null) for (String p : pkgs) {
-                    if (BuildConfig.APPLICATION_ID.equals(p)) {
-                        xdesxAppId = app;
-                        return true;
-                    }
-                }
-                return false;
-            } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-                Log.w(TAG, "no package for the caller", e);
-                xdesxAppId = -1;
-                return true;
-            }
+    // Shizuku supplies the Binder, but does not tell us the client UID at startup.
+    private final InjectorCaller verifiedCaller = new InjectorCaller(BuildConfig.APPLICATION_ID, uid -> {
+        long token = Binder.clearCallingIdentity();
+        try {
+            return AppDisplay.shellContext().getPackageManager().getPackagesForUid(uid);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            Log.w(TAG, "Cannot verify injector caller", e);
+            return null;
+        } finally {
+            Binder.restoreCallingIdentity(token);
         }
-    }
+    });
 
     @Override public boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws RemoteException {
         int caller = Binder.getCallingUid();
         if (onlyUid != NO_UID) {
             if (caller != onlyUid) throw new SecurityException("not xdesx");
-        } else if (code != TRANSACTION_DESTROY && !isxdesx(caller)) {
+        } else if (code != TRANSACTION_DESTROY && !verifiedCaller.accepts(caller)) {
             // Defence in depth: Shizuku decides who gets the Binder, but nothing else may use it either
             throw new SecurityException("not xdesx");
         }
@@ -904,7 +886,7 @@ public class InjectorService extends IInjector.Stub {
     // Guarded by appDisplays. A pointer crossing into B must not synthesize key-up in A.
     private final HashMap<Integer,InputInjector> windowInputs = new HashMap<>();
 
-    private InputInjector windowInput(int id) throws ReflectiveOperationException {
+    private InputInjector windowInput(int id) {
         InputInjector target = windowInputs.get(id);
         if (target == null) {
             target = injector.forWindow();

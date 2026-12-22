@@ -575,7 +575,6 @@ final class WirelessDisplay {
         displayId = Display.INVALID_DISPLAY;
         soundCaptured = false;
         keyboardKind = 0;
-        MacInput.setSourceMacKeyboard(false);
         // A drag or a held Ctrl from the browser must not stay pressed on the desktop
         if (web || inputReceiver) ui.post(this::releaseWebInput);
         WebServer.get(context).sessionEnded();
@@ -1784,7 +1783,6 @@ final class WirelessDisplay {
                     else if (type == KEYBOARD && size == 1) {
                         // The receiver's keyboard, once per connection: a Mac keyboard's Command comes as Meta
                         keyboardKind = b[0] & 0xff;
-                        MacInput.setSourceMacKeyboard(keyboardKind == KEYBOARD_MAC);
                     }
                     else if (type >= IN_MOVE) webInput(type, b);
                     else if (type == KEY_FRAME) {

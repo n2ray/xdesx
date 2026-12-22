@@ -52,7 +52,7 @@ final class UhidKeyboard {
                     sameLayout(source,relay);
         } catch (ReflectiveOperationException e) { return false; }
     }
-    private Object inputService;
+    private InputAssociations inputService;
 
     static boolean owned(String name) {
         return NAME.equals(name) || WINDOW_NAME.equals(name);
@@ -61,18 +61,16 @@ final class UhidKeyboard {
     static UhidKeyboard window(InputDevice source, int display) {
         UhidKeyboard result = null;
         String port = "xdesx/window/" + android.os.Process.myPid() + "/" + display + "/" + source.getId() + "/" + made.incrementAndGet();
-        Object service = null;
+        InputAssociations service = null;
         boolean associated = false;
         try {
-            android.view.Display target = AppDisplay.shellContext()
+            android.content.Context context = AppDisplay.shellContext();
+            android.view.Display target = context
                 .getSystemService(android.hardware.display.DisplayManager.class).getDisplay(display);
             if (target == null) return null;
             String uuid = (String) android.view.Display.class.getMethod("getUniqueId").invoke(target);
-            android.os.IBinder binder = (android.os.IBinder)Class.forName("android.os.ServiceManager")
-                .getMethod("getService",String.class).invoke(null,"input");
-            service = Class.forName("android.hardware.input.IInputManager$Stub")
-                .getMethod("asInterface",android.os.IBinder.class).invoke(null,binder);
-            inputApi().getMethod("addUniqueIdAssociationByPort",String.class,String.class).invoke(service,port,uuid);
+            service = InputAssociations.ports(context.getSystemService(android.hardware.input.InputManager.class));
+            service.route(port, uuid);
             associated = true;
             // Keep the same vendor/product for Android's per-keyboard layout selection.
             // The relay has no independent country preference. Verify Android's
@@ -106,18 +104,16 @@ final class UhidKeyboard {
         return null;
     }
 
-    private static Class<?> inputApi() throws ClassNotFoundException {
-        return Class.forName("android.hardware.input.IInputManager");
-    }
-
-    private static void removePort(Object service,String port) {
-        try { inputApi().getMethod("removeUniqueIdAssociationByPort",String.class).invoke(service,port); }
-        catch (ReflectiveOperationException e) { Log.w(TAG,"release window keyboard association",e); }
+    private static void removePort(InputAssociations routes, String port) {
+        try { routes.remove(port); }
+        catch (ReflectiveOperationException | RuntimeException e) {
+            Log.w(TAG,"release window keyboard association",e);
+        }
     }
 
     private static boolean sameLayout(InputDevice src,InputDevice dst) {
         for (int key : InputInjector.KEYS.values()) {
-            if (src.getKeyCodeForKeyLocation(key)!=dst.getKeyCodeForKeyLocation(key)) return false;
+            if (android.os.Build.VERSION.SDK_INT >= 33 && src.getKeyCodeForKeyLocation(key)!=dst.getKeyCodeForKeyLocation(key)) return false;
             for (int[] level:LEVELS)
                 if (src.getKeyCharacterMap().get(key,level[0])!=dst.getKeyCharacterMap().get(key,level[0])) return false;
         }
@@ -265,7 +261,7 @@ final class UhidKeyboard {
             int usage = scan < USAGE.length ? USAGE[scan] : 0;
             if (usage == 0) continue;
             // Two keys share the place BACKSLASH on a US keyboard, and the system answers for just the other one
-            int produced = scan == 43 ? e.getValue() : keyboard.getKeyCodeForKeyLocation(e.getValue());
+            int produced = scan == 43 || android.os.Build.VERSION.SDK_INT < 33 ? e.getValue() : keyboard.getKeyCodeForKeyLocation(e.getValue());
             int keyCode = produced != KeyEvent.KEYCODE_UNKNOWN ? produced : e.getValue();
             for (int[] level : LEVELS) {
                 int c = map.get(keyCode, level[0]);

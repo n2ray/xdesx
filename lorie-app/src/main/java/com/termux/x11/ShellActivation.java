@@ -20,7 +20,6 @@ import android.os.RemoteException;
 import android.provider.Settings;
 import android.util.Log;
 import com.termux.x11.app.R;
-import io.github.muntashirakon.adb.AdbAuthenticationFailedException;
 import io.github.muntashirakon.adb.AdbPairingRequiredException;
 import io.github.muntashirakon.adb.AdbStream;
 import io.github.muntashirakon.adb.AdbTlsProbe;
@@ -36,7 +35,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
-import org.lsposed.hiddenapibypass.HiddenApiBypass;
 
 /**
  * Gets an injector without Shizuku: pairs with this device's own adbd once, then starts ShellServer as the shell user
@@ -62,7 +60,6 @@ final class ShellActivation {
     private static final String SETTING_WIRELESS = "adb_wifi_enabled";
     private static final String LOOPBACK = "127.0.0.1";
     private static final String STARTED_MARKER = "xdesk_started";
-    private static final String CONSCRYPT_PREFIX = "Lcom/android/org/conscrypt/";
     private static final int KNOCK_TIMEOUT_MS = 300;
     private static final int PROBE_TIMEOUT_MS = 2000;
     /** How long a running server gets to answer a knock. */
@@ -106,6 +103,15 @@ final class ShellActivation {
     /** The user stopped the server in the settings: only a request of theirs starts it again, see startByUser. */
     private volatile boolean stoppedByUser;
     private volatile String problem;
+    private volatile boolean discoveryBlocked;
+
+    static boolean networkAllowed(Context context) {
+        return android.os.Build.VERSION.SDK_INT < 37 || context.getApplicationInfo().targetSdkVersion < 37
+                || context.checkSelfPermission(android.Manifest.permission.ACCESS_LOCAL_NETWORK)
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
+    boolean discoveryBlocked() { return discoveryBlocked; }
     private volatile int pairingPort;
     private Runnable listener;
     private ShellAdb adb;
@@ -129,7 +135,8 @@ final class ShellActivation {
         context = c;
         prefs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         version = installVersion(c);
-        c.registerReceiver(binderReceiver, new IntentFilter(ShellServer.ACTION_BINDER), ShellServer.BINDER_PERMISSION, null, Context.RECEIVER_EXPORTED);
+        c.registerReceiver(binderReceiver, new IntentFilter(ShellServer.ACTION_BINDER), ShellServer.BINDER_PERMISSION, null,
+                android.os.Build.VERSION.SDK_INT >= 33 ? Context.RECEIVER_EXPORTED : 0);
     }
 
     void setListener(Runnable l) {
@@ -359,6 +366,7 @@ final class ShellActivation {
 
     /** Returns what the user should know when there is still no server, or null. */
     private String tryStart() throws InterruptedException {
+        discoveryBlocked = false;
         Log.i(TAG, "start: looking for adbd — wireless debugging " + (wirelessOn() ? "on" : "off")
             + ", Wi-Fi " + (wifiConnected() ? "connected" : "not connected"));
         int oldPort = prefs.getInt(PREF_PORT, 0);
@@ -377,6 +385,11 @@ final class ShellActivation {
 
         // adbd takes the key xdesx has, and a refusal from it is about the key. Wireless debugging announces its port
         // only while it is on, so a start on a phone with it off has to wake it first.
+        // The loopback server above may already be alive. Only discovery needs LAN permission.
+        if (!networkAllowed(context)) {
+            discoveryBlocked = true;
+            return context.getString(R.string.xu_local_network_required);
+        }
         List<Integer> ports = adbdPorts(FIND_PORT_MS);
         if (ports.isEmpty() && !wirelessOn()) {
             Log.i(TAG, "start: wireless debugging is off, turning it on");
@@ -401,10 +414,10 @@ final class ShellActivation {
 
         String failure = null;
         for (int candidate : ports.subList(0, Math.min(ports.size(), SCAN_MAX_TRIES))) {
-            // Any app can listen on a port here or announce one over mDNS, so first make sure this is adbd asking for TLS
-            String identity;
+            // Verify continuity across the probe and the authenticated connection.
+            AdbTlsProbe.Peer peer;
             try {
-                identity = AdbTlsProbe.serverIdentity(LOOPBACK, candidate, ShellAdb.API, PROBE_TIMEOUT_MS);
+                peer = AdbTlsProbe.probe(candidate, ShellAdb.API, PROBE_TIMEOUT_MS);
             } catch (IOException e) {
                 Log.i(TAG, "port " + candidate + " is not adbd over TLS: " + e.getMessage());
                 failure = context.getString(R.string.xd_shell_cannot_connect);
@@ -412,8 +425,7 @@ final class ShellActivation {
             }
             try {
                 ShellAdb a = adb();
-                a.disconnect();
-                if (a.connect(LOOPBACK, candidate)) {
+                if (a.connect(candidate, peer)) {
                     Log.i(TAG, "start: adbd on " + candidate + " took the key, starting the server");
                     launchServer(a);
                     if (!awaitServer(0, SERVER_START_WAIT_MS)) {
@@ -421,20 +433,20 @@ final class ShellActivation {
                         return context.getString(R.string.xd_shell_no_answer);
                     }
                     // Only adbd can start a server that reaches xdesx, see ShellServer
-                    rememberAdbd(identity);
+                    rememberAdbd(peer.identity);
                     pairingLost = false;
                     Log.i(TAG, "start: the server is up");
                     return null;
                 }
                 Log.i(TAG, "start: adbd on " + candidate + " did not take the connection");
                 failure = context.getString(R.string.xd_shell_cannot_connect);
-            } catch (AdbPairingRequiredException | AdbAuthenticationFailedException e) {
+            } catch (AdbPairingRequiredException e) {
                 if (!found) {
                     Log.i(TAG, "port " + candidate + " refused us, trying the next", e);
                     failure = context.getString(R.string.xd_shell_cannot_connect);
                     continue;
                 }
-                if (!isKnownAdbd(identity)) {
+                if (!isKnownAdbd(peer.identity)) {
                     // adbd started again with a new key, or this is not adbd at all: not enough to forget the pairing
                     Log.w(TAG, "refused by a port that is not the adbd xdesx knows from this boot", e);
                     failure = context.getString(R.string.xd_shell_refused);
@@ -499,12 +511,6 @@ final class ShellActivation {
     }
 
     private String runPair(int port, String code) {
-        try {
-            // libadb reads the TLS keying material through the platform's hidden Conscrypt class
-            if (!HiddenApiBypass.addHiddenApiExemptions(CONSCRYPT_PREFIX)) Log.w(TAG, "hidden API exemption refused");
-        } catch (RuntimeException | LinkageError e) {
-            Log.w(TAG, "hidden API exemption", e);
-        }
         try {
             adb().pair(LOOPBACK, port, code);
             return null;

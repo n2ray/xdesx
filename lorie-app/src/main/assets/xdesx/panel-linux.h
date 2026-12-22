@@ -462,12 +462,12 @@ static void battery_card(GtkWidget *page,LinuxControls *c) {
     linux_heading(c->battery,T("后台与电量"));
     c->battery_status=notification_label("");
     gtk_box_pack_start(GTK_BOX(c->battery),c->battery_status,FALSE,FALSE,0);
-    c->battery_button=notify_button(T("申请豁免"),"battery-exempt");
+    c->battery_button=notify_button(T("打开电池设置"),"battery-exempt");
     gtk_widget_set_halign(c->battery_button,GTK_ALIGN_START);
     gtk_widget_show_all(c->battery_button);
     gtk_widget_set_no_show_all(c->battery_button,TRUE);
     gtk_box_pack_start(GTK_BOX(c->battery),c->battery_button,FALSE,FALSE,0);
-    c->battery_help=notification_label(T("请在手机上确认系统请求。"));
+    c->battery_help=notification_label(T("请在手机的电池设置中选择 xdesx，关闭电池优化。"));
     gtk_widget_set_no_show_all(c->battery_help,TRUE);
     gtk_box_pack_start(GTK_BOX(c->battery),c->battery_help,FALSE,FALSE,0);
     load_battery(c);

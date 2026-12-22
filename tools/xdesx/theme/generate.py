@@ -60,6 +60,35 @@ def read_spec():
     return spec
 
 
+def system_colors(spec):
+    """Use public SDK IDs and keep the pure Java palette tests independent of Android."""
+    groups = {34: set(), 31: set()}
+    for key in WIRE:
+        _, _, role, day, night = spec["palette"][key]
+        groups[34].update((role + "_light", role + "_dark"))
+        groups[31].update((day, night))
+    out = BANNER + """package com.termux.x11;
+
+final class SystemPalette {
+    private SystemPalette() {}
+
+    static Integer find(android.content.res.Resources res, String name) {
+        try {
+"""
+    for sdk, names in groups.items():
+        out += f"            if (android.os.Build.VERSION.SDK_INT >= {sdk}) switch (name) {{\n"
+        for name in sorted(names):
+            out += f'                case "system_{name}": return res.getColor(android.R.color.system_{name}, null);\n'
+        out += "            }\n"
+    return out + """        } catch (android.content.res.Resources.NotFoundException missing) {
+            // Use the tone or static fallback on devices missing an advertised role.
+        }
+        return null;
+    }
+}
+"""
+
+
 def android(spec):
     roles = []
     for name in WIRE:
@@ -122,6 +151,7 @@ def main():
     spec = read_spec()
     outputs = {
         MAIN / "java/com/termux/x11/ClassicTheme.java": android(spec),
+        MAIN / "java/com/termux/x11/SystemPalette.java": system_colors(spec),
         MAIN / "assets/xdesx/panel-theme.h": panel(spec),
         HERE.parent / "wm/theme.h": window(spec),
     }

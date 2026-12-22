@@ -12,7 +12,7 @@ if (NOT TOD_EPOXY_DIR)
     file(MAKE_DIRECTORY "${TOD_EPOXY_DIR}/src" "${TOD_EPOXY_DIR}/inc/epoxy")
     set(_epoxy "${CMAKE_CURRENT_SOURCE_DIR}/libepoxy")
     set(_unpatch "${CMAKE_CURRENT_SOURCE_DIR}/patches/libepoxy.patch")
-    execute_process(COMMAND bash -c "cp '${_epoxy}/src/gen_dispatch.py' '${TOD_EPOXY_DIR}/src/' && if patch -p1 -d '${TOD_EPOXY_DIR}' -R --dry-run -i '${_unpatch}' > /dev/null 2>&1; then patch -p1 -d '${TOD_EPOXY_DIR}' -R -i '${_unpatch}' > /dev/null; fi"
+    execute_process(COMMAND bash -c "cp '${_epoxy}/src/gen_dispatch.py' '${TOD_EPOXY_DIR}/src/' && if patch -p1 -d '${TOD_EPOXY_DIR}' -R -f --dry-run -i '${_unpatch}' > /dev/null 2>&1; then patch -p1 -d '${TOD_EPOXY_DIR}' -R -i '${_unpatch}' > /dev/null; fi"
             RESULT_VARIABLE _r)
     if (NOT _r EQUAL 0)
         message(FATAL_ERROR "glamor: no original gen_dispatch.py")

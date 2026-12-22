@@ -1,10 +1,12 @@
 package com.termux.x11;
 
+import android.app.IActivityTaskManager;
+import android.os.RemoteException;
+
 import android.app.ActivityManager;
 import android.app.TaskInfo;
 import android.content.ComponentName;
 import android.util.Log;
-import java.lang.reflect.Method;
 import java.util.HashMap;
 import java.util.HashSet;
 
@@ -31,16 +33,16 @@ final class XdesxWindowRecents {
         try {
             int user = "current".equals(userSpec)
                     ? (int) ActivityManager.class.getMethod("getCurrentUser").invoke(null) : Integer.parseInt(userSpec);
-            Object atm = TaskMover.taskManager();
+            IActivityTaskManager atm = TaskMover.taskManager();
             Window w = new Window(pkg, user);
             for (Object item : TaskMover.recentTasks(atm, user)) w.existing.add(((TaskInfo) item).taskId);
-            for (Object item : (java.util.List<?>) atm.getClass().getMethod("getAllRootTaskInfos").invoke(atm)) {
+            for (Object item : TaskMover.allRoots(atm)) {
                 w.existing.add(((TaskInfo) item).taskId);
                 int[] children = (int[]) item.getClass().getField("childTaskIds").get(item);
                 if (children != null) for (int id : children) w.existing.add(id);
             }
             windows.put(display, w);
-        } catch (ReflectiveOperationException | RuntimeException e) { Log.w(TAG, "Cannot track window recents", e); }
+        } catch (ReflectiveOperationException | RemoteException | RuntimeException | LinkageError e) { Log.w(TAG, "Cannot track window recents", e); }
     }
 
     synchronized void observe(TaskInfo task) {
@@ -54,8 +56,7 @@ final class XdesxWindowRecents {
         Window w = windows.remove(display);
         if (w == null) return;
         try {
-            Object atm = TaskMover.taskManager();
-            Method remove = atm.getClass().getMethod("removeTask", int.class);
+            IActivityTaskManager atm = TaskMover.taskManager();
             for (Object item : TaskMover.recentTasks(atm, w.user)) {
                 TaskInfo task = (TaskInfo) item;
                 if (w.existing.contains(task.taskId) || !w.matches(task)) continue;
@@ -64,9 +65,9 @@ final class XdesxWindowRecents {
                 boolean stale = w.owned.contains(task.taskId) && !task.isRunning && task.numActivities == 0;
                 if (location == display || stale) {
                     Log.i(TAG, "Closing desktop recent task " + task.taskId + " display=" + display
-                            + " removed=" + remove.invoke(atm, task.taskId));
+                            + " removed=" + atm.removeTask(task.taskId));
                 }
             }
-        } catch (ReflectiveOperationException | RuntimeException e) { Log.w(TAG, "Cannot close window recents", e); }
+        } catch (ReflectiveOperationException | RemoteException | RuntimeException | LinkageError e) { Log.w(TAG, "Cannot close window recents", e); }
     }
 }

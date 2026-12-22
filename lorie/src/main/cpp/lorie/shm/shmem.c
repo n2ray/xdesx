@@ -159,7 +159,7 @@ error:
     return -1;
 }
 
-static void ashv_check_pid()
+static void ashv_check_pid(void)
 {
 	pid_t mypid = getpid();
 	if (ashv_pid_setup == 0) {

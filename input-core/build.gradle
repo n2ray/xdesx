@@ -2,7 +2,7 @@
 // classes, so the same recorded touch sequences run as plain JVM tests (./gradlew :input-core:test).
 apply plugin: 'java-library'
 
-// The receiver runs on Android 5 and builds with Java 8. release also marks the jar for Java 8 consumers.
+// Keep the shared input engine on the Java 8 API surface for Android 5 receivers and JVM consumers.
 tasks.withType(JavaCompile).configureEach {
     options.release = 8
 }

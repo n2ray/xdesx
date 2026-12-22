@@ -1,0 +1,40 @@
+--- a/glamor/glamor_picture.c
++++ b/glamor/glamor_picture.c
+@@ -245,10 +245,10 @@
+     pixman_image_t *src_image;
+ 
+-    dst_image = pixman_image_create_bits(dst_format, w, h, NULL, 0);
++    dst_image = pixman_image_create_bits((pixman_format_code_t) dst_format, w, h, NULL, 0);
+     if (dst_image == NULL) {
+         return NULL;
+     }
+ 
+-    src_image = pixman_image_create_bits(src_format, w, h, src_bits, src_stride);
++    src_image = pixman_image_create_bits((pixman_format_code_t) src_format, w, h, src_bits, src_stride);
+ 
+     if (src_image == NULL) {
+--- a/glamor/glamor_trapezoid.c
++++ b/glamor/glamor_trapezoid.c
+@@ -129,5 +129,5 @@
+             if (!picture)
+                 return;
+-            image = pixman_image_create_bits(picture->format, width, height, NULL, stride);
++            image = pixman_image_create_bits((pixman_format_code_t) picture->format, width, height, NULL, stride);
+             if (!image) {
+                 FreePicture(picture, 0);
+@@ -149,5 +149,5 @@
+         return;
+ 
+-    image = pixman_image_create_bits(picture->format,
++    image = pixman_image_create_bits((pixman_format_code_t) picture->format,
+                                      width, height, NULL, stride);
+     if (!image) {
+--- a/os/rpcauth.c
++++ b/os/rpcauth.c
+@@ -156,5 +156,5 @@
+ SecureRPCInit(void)
+ {
+-    if (rpc_id == ~0L)
++    if (rpc_id == (XID) ~0L)
+         AddAuthorization(9, "SUN-DES-1", 0, (char *) 0);
+ }

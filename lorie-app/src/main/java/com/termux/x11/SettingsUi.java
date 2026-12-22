@@ -74,7 +74,7 @@ final class SettingsUi {
         LinearLayout head = new LinearLayout(c);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(dp(4), dp(4), dp(16), dp(4));
-        Style.IconButton back = new Style.IconButton(c, R.drawable.xd_ic_back, "", Style.BACKGROUND);
+        Style.IconButton back = new Style.IconButton(c);
         back.setContentDescription(c.getString(R.string.xd_back));
         back.onTap(d::dismiss);
         head.addView(back, new LinearLayout.LayoutParams(dp(Style.TARGET), dp(Style.TARGET)));
@@ -862,7 +862,7 @@ final class SettingsUi {
         bar.setProgressBackgroundTintList(ColorStateList.valueOf(Style.SURFACE_RAISED));
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int p, boolean user) {
-                value.setText((p + min) + "%");
+                value.setText(value.getResources().getString(R.string.xd_percentage, p + min));
                 if (user) onChange.accept(p + min);
             }
             @Override public void onStartTrackingTouch(SeekBar s) { }

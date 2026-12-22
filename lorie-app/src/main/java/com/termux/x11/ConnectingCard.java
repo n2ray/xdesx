@@ -22,6 +22,10 @@ import android.widget.TextView;
 public final class ConnectingCard extends LinearLayout {
     private final TextView step;
 
+    public ConnectingCard(Context c) {
+        this(c, null, c.getString(com.termux.x11.app.R.string.xdesx_name));
+    }
+
     public ConnectingCard(Context c, Display d, String title) {
         super(c);
         Sizing.Shell s = Sizing.content(c, d);

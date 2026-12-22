@@ -1,8 +1,12 @@
 package com.termux.x11;
 
+import android.view.IWindowManager;
+
 import android.graphics.Point;
 import android.graphics.Rect;
+import android.os.Build;
 import android.os.IBinder;
+import android.os.RemoteException;
 import android.util.Log;
 import android.view.Display;
 
@@ -25,14 +29,13 @@ import java.util.concurrent.TimeUnit;
  * panel's size, forced, projected onto the whole panel. Seen on the AOC Q3279WG5B on 17 November: full and sharp.
  *
  * The display service sets its own projection again whenever it reconfigures the display (a density, a mode, a
- * size), so ours is set again then: every CHECK_MS the display's info (one light binder call) is compared with what
+ * size), so ours is set again then: every CHECK_MS the display's info is compared with what
  * it was, and a change sets it again at once and REAPPLY_AGAIN_MS later; after xdesx changes a density too
  * (reapplySoon); and every REAPPLY_MS whatever happened, for a reconfiguration that changes nothing in the info.
  * Measured on 17 November with a projection every second: 0.7% of a core and a composition a second; the reflection
- * is looked up once. The display token comes from services.jar's DisplayControl (Android 14+): that and
- * libandroid_servers stay loaded (about 30 MB more, mostly clean mapped pages), as a library can be opened by one
- * class loader only and a second display needs the lookup again. When the session ends the display gets its own size
- * back, and with it the display service's projection.
+ * is looked up once. Android 14+ exposes the physical display lookup on SurfaceFlingerAIDL.
+ * Only its proxy is retained, never a physical display token across hotplug. When the session ends the display
+ * gets its own size back, and with it the display service's projection.
  */
 final class PanelFit {
     private static final String TAG = "XdesxInjector";
@@ -45,11 +48,13 @@ final class PanelFit {
     private final Map<Integer, String> seen = new HashMap<>();
     private ScheduledExecutorService timer;
     private long lastReapply;
-    private static Method getToken;
+    private static Method legacyGetToken;
+    private static IPhysicalDisplays composer;
     // Looked up once
     private static java.lang.reflect.Constructor<?> newTransaction;
-    private static Method setProjection, applyTransaction, closeTransaction, getDisplayInfo;
-    private static Object displayManagerGlobal;
+    private static Method setProjection, applyTransaction, closeTransaction;
+    private android.hardware.display.DisplayManager displays;
+    private final android.util.DisplayMetrics metrics = new android.util.DisplayMetrics();
 
     /**
      * @param width the panel's mode, in pixels
@@ -59,12 +64,12 @@ final class PanelFit {
     synchronized String fit(int display, int width, int height, boolean ours) {
         if (display == Display.DEFAULT_DISPLAY || width <= 0 || height <= 0) return null;
         Point initial = new Point(), base = new Point();
-        Object wm;
+        IWindowManager wm;
         try {
             wm = DensityOverride.windowManager();
-            wm.getClass().getMethod("getInitialDisplaySize", int.class, Point.class).invoke(wm, display, initial);
-            wm.getClass().getMethod("getBaseDisplaySize", int.class, Point.class).invoke(wm, display, base);
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            wm.getInitialDisplaySize(display, initial);
+            wm.getBaseDisplaySize(display, base);
+        } catch (ReflectiveOperationException | android.os.RemoteException | RuntimeException | LinkageError e) {
             Log.i(TAG, "display sizes not readable: " + e);
             return null;
         }
@@ -88,8 +93,8 @@ final class PanelFit {
                 + ": its size and projection forced to the panel's");
             String error = null;
             try {
-                wm.getClass().getMethod("setForcedDisplaySize", int.class, int.class, int.class).invoke(wm, display, width, height);
-            } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+                wm.setForcedDisplaySize(display, width, height);
+            } catch (android.os.RemoteException | RuntimeException | LinkageError e) {
                 Log.i(TAG, "setForcedDisplaySize failed, trying wm: " + e);
                 error = runWm(width + "x" + height, "-d", String.valueOf(display));
             }
@@ -132,7 +137,7 @@ final class PanelFit {
         seen.clear();
         if (fitted.isEmpty()) return;
         try {
-            Object wm = DensityOverride.windowManager();
+            IWindowManager wm = DensityOverride.windowManager();
             for (int display : fitted.keySet()) {
                 String error = clearSize(wm, display);
                 if (error != null) Log.w(TAG, "display " + display + " size not given back: " + error);
@@ -169,19 +174,15 @@ final class PanelFit {
     }
 
     /** What of a display's info a reconfiguration changes: its size, density, mode, rotation and state. */
-    private static String infoKey(int display) {
+    private String infoKey(int display) {
         try {
-            if (getDisplayInfo == null) {
-                Class<?> global = Class.forName("android.hardware.display.DisplayManagerGlobal");
-                displayManagerGlobal = global.getMethod("getInstance").invoke(null);
-                getDisplayInfo = global.getMethod("getDisplayInfo", int.class);
-            }
-            Object info = getDisplayInfo.invoke(displayManagerGlobal, display);
-            if (info == null) return null;
-            Class<?> c = info.getClass();
-            return c.getField("logicalWidth").get(info) + "x" + c.getField("logicalHeight").get(info) + "@"
-                + c.getField("logicalDensityDpi").get(info) + " m" + c.getField("modeId").get(info) + " r"
-                + c.getField("rotation").get(info) + " s" + c.getField("state").get(info);
+            if (displays == null) displays = AppDisplay.shellContext()
+                    .getSystemService(android.hardware.display.DisplayManager.class);
+            Display d = displays == null ? null : displays.getDisplay(display);
+            if (d == null) return null;
+            d.getRealMetrics(metrics);
+            return metrics.widthPixels + "x" + metrics.heightPixels + "@" + metrics.densityDpi
+                    + " m" + d.getMode().getModeId() + " r" + d.getRotation() + " s" + d.getState();
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             return null;
         }
@@ -248,11 +249,11 @@ final class PanelFit {
         }
         try {
             Point initial = new Point(), base = new Point();
-            Object wm = DensityOverride.windowManager();
-            wm.getClass().getMethod("getInitialDisplaySize", int.class, Point.class).invoke(wm, display, initial);
-            wm.getClass().getMethod("getBaseDisplaySize", int.class, Point.class).invoke(wm, display, base);
+            IWindowManager wm = DensityOverride.windowManager();
+            wm.getInitialDisplaySize(display, initial);
+            wm.getBaseDisplaySize(display, base);
             if (!initial.equals(base) || !initial.equals(v.width, v.height)) return;
-            // Loading DisplayControl on first use can be expensive. Do not
+            // Resolve the display service outside the lock. Do not
             // block route teardown or input while this display is being probed.
             IBinder current = token(display);
             if (current == null) return;
@@ -266,7 +267,7 @@ final class PanelFit {
                 Log.i(TAG, "display " + display + " projection " + (v.right-v.left) + "x" + (v.bottom-v.top)
                         + " -> " + v.width + "x" + v.height);
             }
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+        } catch (ReflectiveOperationException | android.os.RemoteException | RuntimeException | LinkageError e) {
             Log.w(TAG, "display " + display + " projection skipped: " + e);
         }
     }
@@ -315,31 +316,31 @@ final class PanelFit {
         }
         // Asked each time (a fit, or a reapply every 10 s): SurfaceFlinger makes a new token at each hotplug, and an
         // old one held here stays "alive", so a projection sent to it after a replug did nothing (audit, 17 November)
-        return (IBinder) tokenMethod().invoke(null, physical);
+        return physicalToken(physical);
     }
 
-    /**
-     * SurfaceControl.getPhysicalDisplayToken until Android 13, DisplayControl's (in services.jar) since 14. Lint's
-     * private API rule is an app's: this runs as the shell user (app_process), where it is allowed.
-     */
-    @android.annotation.SuppressLint({"BlockedPrivateApi", "DiscouragedPrivateApi", "PrivateApi"})
-    private static synchronized Method tokenMethod() throws ReflectiveOperationException {
-        if (getToken != null) return getToken;
-        try {
-            getToken = Class.forName("android.view.SurfaceControl").getMethod("getPhysicalDisplayToken", long.class);
-            return getToken;
-        } catch (NoSuchMethodException e) {
-            // Android 14+
+    /** Accessed by the wired route worker and the forced-size reapply timer. */
+    static synchronized IBinder physicalToken(long physical) throws ReflectiveOperationException {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            if (legacyGetToken == null) {
+                legacyGetToken = Class.forName("android.view.SurfaceControl")
+                        .getMethod("getPhysicalDisplayToken", long.class);
+            }
+            return (IBinder) legacyGetToken.invoke(null, physical);
         }
-        ClassLoader cl = (ClassLoader) Class.forName("com.android.internal.os.ClassLoaderFactory")
-            .getMethod("createClassLoader", String.class, String.class, String.class, ClassLoader.class, int.class, boolean.class, String.class)
-            .invoke(null, "/system/framework/services.jar", null, null, ClassLoader.getSystemClassLoader(), 0, true, null);
-        Class<?> dc = cl.loadClass("com.android.server.display.DisplayControl");
-        Method load = Runtime.class.getDeclaredMethod("loadLibrary0", Class.class, String.class);
-        load.setAccessible(true);
-        load.invoke(Runtime.getRuntime(), dc, "android_servers");
-        getToken = dc.getMethod("getPhysicalDisplayToken", long.class);
-        return getToken;
+        try {
+            if (composer == null || !composer.asBinder().isBinderAlive()) {
+                IBinder service = ShellServices.get("SurfaceFlingerAIDL");
+                if (service == null || !IPhysicalDisplays.DESCRIPTOR.equals(service.getInterfaceDescriptor())) {
+                    return null;
+                }
+                composer = IPhysicalDisplays.Stub.asInterface(service);
+            }
+            return composer.getPhysicalDisplayToken(physical);
+        } catch (RemoteException e) {
+            composer = null;
+            throw new IllegalStateException("Physical display lookup failed", e);
+        }
     }
 
     /** Within 1%: a 1920x1080 size on a 3840x2160 panel is scaled by Android on purpose, not wrong. */
@@ -353,24 +354,24 @@ final class PanelFit {
      * reset -d 4` left a 2560x1440 monitor at 1440x3200, 17 November), as it gives it the phone's density
      * (DensityOverride.keepOwnDensity): then its own size is forced, which is what clearing means.
      */
-    private static String clearSize(Object wm, int display) {
+    private static String clearSize(IWindowManager wm, int display) {
         String error = null;
         try {
-            wm.getClass().getMethod("clearForcedDisplaySize", int.class).invoke(wm, display);
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            wm.clearForcedDisplaySize(display);
+        } catch (android.os.RemoteException | RuntimeException | LinkageError e) {
             Log.i(TAG, "clearForcedDisplaySize failed, trying wm: " + e);
             error = runWm("reset", "-d", String.valueOf(display));
         }
         if (error != null) return error;
         Point initial = new Point(), base = new Point();
         try {
-            wm.getClass().getMethod("getInitialDisplaySize", int.class, Point.class).invoke(wm, display, initial);
-            wm.getClass().getMethod("getBaseDisplaySize", int.class, Point.class).invoke(wm, display, base);
+            wm.getInitialDisplaySize(display, initial);
+            wm.getBaseDisplaySize(display, base);
             if (initial.x <= 0 || base.equals(initial)) return null;
             Log.i(TAG, "display " + display + " fell back to " + base.x + "x" + base.y + " after clearing, setting its own " + initial.x + "x" + initial.y);
-            wm.getClass().getMethod("setForcedDisplaySize", int.class, int.class, int.class).invoke(wm, display, initial.x, initial.y);
+            wm.setForcedDisplaySize(display, initial.x, initial.y);
             return null;
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+        } catch (android.os.RemoteException | RuntimeException | LinkageError e) {
             return runWm(initial.x + "x" + initial.y, "-d", String.valueOf(display));
         }
     }

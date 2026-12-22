@@ -36,7 +36,7 @@ public class CarActivity extends Activity {
     /** The size of the apps' display while an app session runs on the car, otherwise 0 and the dashboard shows. */
     private static int appWidth, appHeight;
     /** The instance, so that showApps reaches it. */
-    private static CarActivity current;
+    private static java.lang.ref.WeakReference<CarActivity> current = new java.lang.ref.WeakReference<>(null);
     private static boolean started;
     private DashboardView view;
     private SurfaceView appView;
@@ -66,7 +66,8 @@ public class CarActivity extends Activity {
     static void showApps(int width, int height) {
         appWidth = width;
         appHeight = height;
-        if (current != null) current.applyMode();
+        CarActivity activity = current.get();
+        if (activity != null) activity.applyMode();
     }
 
     /** The SurfaceView has a surface only while visible, so this attaches and detaches through its callbacks. */
@@ -80,7 +81,7 @@ public class CarActivity extends Activity {
     }
 
     private SurfaceView buildAppView() {
-        SurfaceView v = new SurfaceView(this);
+        CarTouchSurface v = new CarTouchSurface(this);
         v.setVisibility(View.GONE);
         v.getHolder().addCallback(new SurfaceHolder.Callback() {
             @Override public void surfaceCreated(SurfaceHolder h) {
@@ -95,7 +96,7 @@ public class CarActivity extends Activity {
                 if (appScreen != null) appScreen.onSurface(null);
             }
         });
-        v.setOnTouchListener((touched, e) -> {
+        v.routeTo((touched, e) -> {
             AppScreen s = appScreen;
             if (s == null || appWidth <= 0 || touched.getWidth() <= 0 || touched.getHeight() <= 0) return true;
             float sx = (float) appWidth / touched.getWidth(), sy = (float) appHeight / touched.getHeight();
@@ -130,7 +131,7 @@ public class CarActivity extends Activity {
         root.addView(view, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
         getWindow().getInsetsController().hide(WindowInsets.Type.systemBars());
-        current = this;
+        current = new java.lang.ref.WeakReference<>(this);
         applyMode();
         Log.i(TAG, "onCreate " + describe(getDisplay()) + " density=" + getResources().getConfiguration().densityDpi);
         followDisplay();
@@ -151,7 +152,7 @@ public class CarActivity extends Activity {
     @Override protected void onDestroy() {
         Log.d(TAG, "onDestroy finishing=" + isFinishing());
         if (shownOn == displayId) setDisplayId(Display.INVALID_DISPLAY);
-        if (current == this) current = null;
+        if (current.get() == this) current.clear();
         super.onDestroy();
     }
 

@@ -6,17 +6,19 @@ if (gradle.startParameter.taskNames.isEmpty())
 else
     apply plugin: 'com.android.application'
 
-android.namespace 'com.termux.x11.shell_loader'
+def sourceCommit = providers.exec {
+    commandLine 'git', 'rev-parse', 'HEAD'
+    ignoreExitValue = true
+}.standardOutput.asText.get().trim()
+
+android.namespace = 'com.termux.x11.shell_loader'
 android.defaultConfig.minSdkVersion 24
 android.compileSdkVersion 34
-android.buildTypes.debug.signingConfig null
-android.buildTypes.debug.minifyEnabled true
-android.buildTypes.debug.shrinkResources true
-android.buildTypes.debug.proguardFiles 'proguard-rules.pro'
-android.buildFeatures.buildConfig true
-android.compileOptions.sourceCompatibility JavaVersion.VERSION_1_8
-android.compileOptions.targetCompatibility JavaVersion.VERSION_1_8
-dependencies.compileOnly project(':shell-loader:stub')
+android.buildTypes.debug.signingConfig = null
+android.buildFeatures.buildConfig = true
+android.compileOptions.sourceCompatibility JavaVersion.VERSION_11
+android.compileOptions.targetCompatibility JavaVersion.VERSION_11
+dependencies { compileOnly project(':shell-loader:stub') }
 
 if (!gradle.startParameter.taskNames.isEmpty())
     androidComponents { onVariants(selector().all()) { outputs.forEach { it.outputFileName.set("shell-loader-debug.apk") } } }
@@ -42,6 +44,6 @@ android.defaultConfig.buildConfigField "String", "packageNotInstalledErrorText",
         \"After this you should download \\"xdesx.apk\\" and install it.\\n\""""
 android.defaultConfig.buildConfigField "String", "packageSignatureMismatchErrorText",
         "\"Signature verification of target application $targetApplicationId failed.\\nPlease, reinstall the xdesx command and the xdesx app from the same release\""
-android.defaultConfig.buildConfigField "String", "COMMIT", "\"" + ("git rev-parse HEAD\n".execute().getText().trim() ?: (System.getenv('CURRENT_COMMIT') ?: "NO_COMMIT")) + "\""
+android.defaultConfig.buildConfigField "String", "COMMIT", "\"" + (sourceCommit ?: (System.getenv('CURRENT_COMMIT') ?: "NO_COMMIT")) + "\""
 
 apply from: 'companion-package.gradle'

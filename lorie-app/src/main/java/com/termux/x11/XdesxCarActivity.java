@@ -7,18 +7,17 @@ import android.graphics.Rect;
 import android.os.Bundle;
 import android.view.Display;
 import android.view.SurfaceHolder;
-import android.view.SurfaceView;
 
 /** A parked car hosts a surface of the existing X desktop. Android Auto owns its lifecycle. */
 public final class XdesxCarActivity extends Activity implements SurfaceHolder.Callback {
-    private SurfaceView screen;
+    private CarTouchSurface screen;
     private boolean resumed;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        screen = new SurfaceView(this);
+        screen = new CarTouchSurface(this);
         screen.getHolder().addCallback(this);
-        screen.setOnTouchListener((view, event) -> {
+        screen.routeTo((view, event) -> {
             XdesxActivity controller = ((XdesxApp)getApplication()).desktopController;
             if (!resumed || controller == null) return false;
             int action = event.getActionMasked();

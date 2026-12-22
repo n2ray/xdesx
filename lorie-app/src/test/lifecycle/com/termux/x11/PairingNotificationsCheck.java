@@ -89,5 +89,21 @@ public final class PairingNotificationsCheck {
         queue.answered(733);
         if (queue.busy() || !shown.toString().equals("731notify 734mic 735camera 733coarse+fine "))
             throw new AssertionError(shown);
+
+        StringBuilder ran = new StringBuilder();
+        queue.request(734, "mic");
+        queue.network("wireless", () -> ran.append("denied"), 736, "lan");
+        queue.answered(734);
+        queue.answered(736);
+        queue.networkResult(false);
+        if (ran.length() != 0 || queue.busy()) throw new AssertionError("ran after denial");
+        queue.network("mac", () -> ran.append("mac"), 736, "lan");
+        queue.network("mac", () -> ran.append("duplicate"), 736, "lan");
+        queue.network("ssh", () -> ran.append("ssh"), 736, "lan");
+        queue.answered(736);
+        queue.networkResult(true);
+        queue.networkResult(true);
+        if (!"macssh".equals(ran.toString()) || !shown.toString().endsWith("734mic 736lan 736lan "))
+            throw new AssertionError(shown + " ran " + ran);
     }
 }

@@ -572,7 +572,9 @@ static bool rendererCanRelockWhileLocked() {
     bool coherent = false;
     Dl_info info;
 
-    if (!__builtin_available(android 26, *) || !dladdr((void *) rendererCanRelockWhileLocked, &info) || !info.dli_fname)
+    if (!__builtin_available(android 26, *))
+        return false;
+    if (!dladdr((void *) rendererCanRelockWhileLocked, &info) || !info.dli_fname)
         return false;
     if (AHardwareBuffer_allocate(&desc, &buf) != 0 || !buf)
         return false;
@@ -1471,7 +1473,7 @@ void Renderer::redrawLocked(bool* waitingForBuffers) {
         *waitingForBuffers = true;
     pthread_spin_unlock(&bufferLock);
     if (!buffer) {
-        log("Buffer %llu not found", state->rootWindowTextureID);
+        log("Buffer %llu not found", (unsigned long long) state->rootWindowTextureID);
         // Nothing is going to be drawn on this tick: drain the copies queued for other windows
         // here (the shared lock+fence path below is not reached), instead of doing it twice.
         applyPendingGpuCopies();
@@ -1485,7 +1487,7 @@ void Renderer::redrawLocked(bool* waitingForBuffers) {
     if (!expectedW || !expectedH || desc->height != expectedH ||
         (desc->width != alignedExpectedW && desc->width != expectedW)) {
         log("Buffer %llu is not of expected size, expecting %dx%d or %dx%d, got %dx%d",
-            state->rootWindowTextureID, alignedExpectedW, expectedH, expectedW, expectedH,
+            (unsigned long long) state->rootWindowTextureID, alignedExpectedW, expectedH, expectedW, expectedH,
             desc->width, desc->height);
         // Otherwise rendererShouldWait sees drawRequested or a pending cursor update and busy-spins
         // retrying this same mismatch instead of waiting for the buffer of the requested size.

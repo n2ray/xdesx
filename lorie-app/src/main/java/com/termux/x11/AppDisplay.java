@@ -1,6 +1,6 @@
 package com.termux.x11;
 
-import android.annotation.TargetApi;
+import androidx.annotation.RequiresApi;
 import android.content.AttributionSource;
 import android.content.Context;
 import android.content.ContextWrapper;
@@ -208,7 +208,7 @@ final class AppDisplay {
          * REMOTE_SUBMIX, so the wireless display had no sound. Root keeps the system context's own attribution, which
          * records fine (tested on LineageOS 23).
          */
-        @TargetApi(Build.VERSION_CODES.S)
+        @RequiresApi(Build.VERSION_CODES.S)
         @Override public AttributionSource getAttributionSource() {
             if (Process.myUid() != Process.SHELL_UID) return super.getAttributionSource();
             return new AttributionSource.Builder(Process.myUid()).setPackageName(SHELL_PACKAGE).build();

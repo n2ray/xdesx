@@ -1,5 +1,7 @@
 package com.termux.x11;
 
+import android.view.IWindowManager;
+
 import android.util.Log;
 import android.view.Display;
 import java.util.ArrayList;
@@ -18,9 +20,14 @@ final class DensityOverride {
 
     private final HashSet<Integer> ours = new HashSet<>();
 
-    static Object windowManager() throws ReflectiveOperationException {
-        Object binder = Class.forName("android.os.ServiceManager").getMethod("getService", String.class).invoke(null, "window");
-        return Class.forName("android.view.IWindowManager$Stub").getMethod("asInterface", android.os.IBinder.class).invoke(null, binder);
+    static IWindowManager windowManager() throws ReflectiveOperationException {
+        try {
+            IWindowManager service = IWindowManager.Stub.asInterface(ShellServices.get("window"));
+            if (service == null) throw new IllegalStateException("Window service unavailable");
+            return service;
+        } catch (LinkageError unavailable) {
+            throw new IllegalStateException("Window service incompatible", unavailable);
+        }
     }
 
     private static String runWm(String... args) {
@@ -44,9 +51,9 @@ final class DensityOverride {
     private static String write(int display, int dpi) {
         String error = null;
         try {
-            Object wm = windowManager();
-            wm.getClass().getMethod("setForcedDisplayDensityForUser", int.class, int.class, int.class).invoke(wm, display, dpi, USER_CURRENT);
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            IWindowManager wm = windowManager();
+            wm.setForcedDisplayDensityForUser(display, dpi, USER_CURRENT);
+        } catch (ReflectiveOperationException | android.os.RemoteException | RuntimeException | LinkageError e) {
             Log.i(TAG, "setForcedDisplayDensityForUser failed, trying wm: " + e);
             error = runWm(String.valueOf(dpi), "-d", String.valueOf(display));
         }
@@ -57,16 +64,16 @@ final class DensityOverride {
     static int scoped(int display,String unique,int expected,int target) {
         if (display<=0 || unique==null || !unique.equals(uniqueId(display))) return -1;
         try {
-            Object wm=windowManager();
-            int current=(Integer)wm.getClass().getMethod("getBaseDisplayDensity",int.class).invoke(wm,display);
+            IWindowManager wm=windowManager();
+            int current=wm.getBaseDisplayDensity(display);
             if (target<0 || current!=expected) return current;
             if (target==0) {
                 String err=runWm("reset","-d",String.valueOf(display));
                 if (err!=null) return -1;
                 keepOwnDensity(display);
             } else if (write(display,target)!=null) return -1;
-            return (Integer)wm.getClass().getMethod("getBaseDisplayDensity",int.class).invoke(wm,display);
-        } catch (ReflectiveOperationException | RuntimeException e) {
+            return wm.getBaseDisplayDensity(display);
+        } catch (ReflectiveOperationException | android.os.RemoteException | RuntimeException | LinkageError e) {
             Log.w(TAG,"HDMI fullscreen density",e);
             return -1;
         }
@@ -78,9 +85,9 @@ final class DensityOverride {
         if (!ours.remove(display) && !force) return null;
         String error = null;
         try {
-            Object wm = windowManager();
-            wm.getClass().getMethod("clearForcedDisplayDensityForUser", int.class, int.class).invoke(wm, display, USER_CURRENT);
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            IWindowManager wm = windowManager();
+            wm.clearForcedDisplayDensityForUser(display, USER_CURRENT);
+        } catch (ReflectiveOperationException | android.os.RemoteException | RuntimeException | LinkageError e) {
             Log.i(TAG, "clearForcedDisplayDensityForUser failed, trying wm: " + e);
             error = runWm("reset", "-d", String.valueOf(display));
         }
@@ -97,18 +104,18 @@ final class DensityOverride {
         if (own <= 0) return;
         int now;
         try {
-            Object wm = windowManager();
-            now = (Integer) wm.getClass().getMethod("getBaseDisplayDensity", int.class).invoke(wm, display);
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            IWindowManager wm = windowManager();
+            now = wm.getBaseDisplayDensity(display);
+        } catch (ReflectiveOperationException | android.os.RemoteException | RuntimeException | LinkageError e) {
             Log.i(TAG, "getBaseDisplayDensity failed: " + e);
             return;
         }
         if (now <= 0 || now == own) return;
         Log.i(TAG, "display " + display + " fell back to density " + now + " after clearing, setting its own " + own);
         try {
-            Object wm = windowManager();
-            wm.getClass().getMethod("setForcedDisplayDensityForUser", int.class, int.class, int.class).invoke(wm, display, own, USER_CURRENT);
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            IWindowManager wm = windowManager();
+            wm.setForcedDisplayDensityForUser(display, own, USER_CURRENT);
+        } catch (ReflectiveOperationException | android.os.RemoteException | RuntimeException | LinkageError e) {
             String error = runWm(String.valueOf(own), "-d", String.valueOf(display));
             if (error != null) Log.w(TAG, "cannot restore density on display " + display + ": " + error);
         }
@@ -125,9 +132,9 @@ final class DensityOverride {
     /** The display's own density, or 0 when unknown. */
     static int defaultDensity(int display) {
         try {
-            Object wm = windowManager();
-            return (Integer) wm.getClass().getMethod("getInitialDisplayDensity", int.class).invoke(wm, display);
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            IWindowManager wm = windowManager();
+            return wm.getInitialDisplayDensity(display);
+        } catch (ReflectiveOperationException | android.os.RemoteException | RuntimeException | LinkageError e) {
             Log.i(TAG, "getInitialDisplayDensity failed, trying wm: " + e);
         }
         String[] r = InjectorService.exec(WM_TIMEOUT_MS, "/system/bin/wm", "density", "-d", String.valueOf(display));
@@ -150,10 +157,10 @@ final class DensityOverride {
     /** Stays the same for one physical display across replugging, unlike the display id. Null when unknown. */
     static String uniqueId(int display) {
         try {
-            Class<?> global = Class.forName("android.hardware.display.DisplayManagerGlobal");
-            Object g = global.getMethod("getInstance").invoke(null);
-            Object info = global.getMethod("getDisplayInfo", int.class).invoke(g, display);
-            return info == null ? null : (String) info.getClass().getField("uniqueId").get(info);
+            Display target = AppDisplay.shellContext().getSystemService(android.hardware.display.DisplayManager.class)
+                    .getDisplay(display);
+            // Same non-SDK identifier used for keyboard routing. Never reuse an ID on unplug.
+            return target == null || !target.isValid() ? null : (String) Display.class.getMethod("getUniqueId").invoke(target);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             Log.i(TAG, "no unique id for the display: " + e);
             return null;

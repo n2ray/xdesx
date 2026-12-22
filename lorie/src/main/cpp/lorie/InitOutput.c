@@ -343,9 +343,8 @@ static void lorieScheduleFrame(void) {
     pthread_mutex_lock(&lorieFrameLock);
     if (lorieChoreographer && !lorieFrameScheduled) {
         lorieFrameScheduled = TRUE;
-        AChoreographer_postFrameCallback(lorieChoreographer,
-                                         (AChoreographer_frameCallback) lorieChoreographerFrameCallback,
-                                         lorieChoreographer);
+        AChoreographer_postFrameCallback64(lorieChoreographer, lorieChoreographerFrameCallback,
+                                           lorieChoreographer);
     }
     pthread_mutex_unlock(&lorieFrameLock);
 }
@@ -1403,7 +1402,7 @@ static void lorieWorkingQueueCallback(int fd, int __unused ready, void __unused 
     lorieDrainWindowsRequests();
 }
 
-void lorieChoreographerFrameCallback(long t, __unused AChoreographer* d) {
+void lorieChoreographerFrameCallback(int64_t t, __unused void* data) {
     Bool more;
 
     pthread_mutex_lock(&lorieFrameLock);

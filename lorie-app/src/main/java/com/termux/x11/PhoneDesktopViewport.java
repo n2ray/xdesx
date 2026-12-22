@@ -28,15 +28,25 @@ final class PhoneDesktopViewport extends FrameLayout {
 
     final SurfaceView screen;
     private final Touches sample = new Touches();
-    private final ViewportGestures gestures;
+    private ViewportGestures gestures;
+    private TouchpadView touchpad;
     private float zoom=1, left, top;
 
-    PhoneDesktopViewport(Context context, Touch touch, Scroll scroll, DesktopActions desktop) {
+    public PhoneDesktopViewport(Context context) {
         super(context);
+        setSoundEffectsEnabled(false);
         screen=new SurfaceView(context);
         screen.setPivotX(0);
         screen.setPivotY(0);
         addView(screen,new LayoutParams(-1,-1));
+    }
+
+    void routeToPad(TouchpadView touchpad) {
+        this.touchpad=touchpad;
+    }
+
+    void bind(Touch touch, Scroll scroll, DesktopActions desktop) {
+        Context context=getContext();
         gestures = new ViewportGestures(MotionTouches.scheduler(this), new ViewportGestures.Target() {
             public float zoom() { return zoom; }
             public void transform(float ratio,float fromX,float fromY,float toX,float toY) {
@@ -85,7 +95,7 @@ final class PhoneDesktopViewport extends FrameLayout {
                 Math.round(left+getWidth()*zoom),Math.round(top+getHeight()*zoom));
     }
 
-    void cancelGestures() { gestures.cancel(); }
+    void cancelGestures() { if (gestures!=null) gestures.cancel(); }
 
     private void setTransform(float scale,float x,float y) {
         zoom=scale;
@@ -102,11 +112,20 @@ final class PhoneDesktopViewport extends FrameLayout {
         super.onDetachedFromWindow();
     }
 
+    @Override public boolean performClick() {
+        // The desktop already received the gesture. Notify local accessibility services only.
+        return super.performClick();
+    }
+
     @Override public boolean onTouchEvent(MotionEvent event) {
+        if (touchpad!=null && event.isFromSource(android.view.InputDevice.SOURCE_TOUCHSCREEN)
+                && touchpad.onTouchEvent(event)) return true;
+        if (gestures==null) return super.onTouchEvent(event);
         if (event.getActionMasked() == MotionEvent.ACTION_MOVE)
             for (int i=0; i<event.getHistorySize(); i++)
                 gestures.onTouch(MotionTouches.fill(sample,event,i));
         gestures.onTouch(MotionTouches.fill(sample,event));
+        if (gestures.tapped()) performClick();
         if (event.getActionMasked()==MotionEvent.ACTION_UP && zoom<1.02f && zoom!=1) setTransform(1,0,0);
         return true;
     }

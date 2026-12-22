@@ -300,6 +300,11 @@ final class XdesxLinux implements AutoCloseable {
         }
     }
 
+    boolean needsLocalNetwork(String verb) {
+        return verb.equals("ssh-lan-on") ||
+                ((verb.equals("ssh-on") || verb.equals("ssh-retry")) && linux.sshLan());
+    }
+
     private void sshAction(String command) throws IOException {
         if (linux.sshPhase() != BuiltinLinux.SSH_IDLE) return;
         if (command.equals("on") || command.equals("retry")) {

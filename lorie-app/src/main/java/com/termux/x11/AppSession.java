@@ -88,11 +88,11 @@ final class AppSession {
     }
 
     static synchronized AppSession get(Context c) {
-        if (instance == null) instance = new AppSession(c.getApplicationContext());
+        if (instance == null) instance = new AppSession((android.app.Application)c.getApplicationContext());
         return instance;
     }
 
-    private final Context context;
+    private final android.app.Application context;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final CursorOverlay cursor;
     private final CursorPolicy cursorPolicy = new CursorPolicy();
@@ -433,7 +433,7 @@ final class AppSession {
         }
     };
 
-    private AppSession(Context c) {
+    private AppSession(android.app.Application c) {
         context = c;
         cursor = new CursorOverlay(c);
         touchDots = new TouchDots(c);

@@ -23,4 +23,5 @@
 
 
 
+    <string name="xu_local_network_required">此功能需要存取區域網路。請在應用程式權限中允許後重試。</string>
 </resources>

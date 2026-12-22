@@ -7,7 +7,7 @@
     <string name="xd_bl_downloading_pct">Downloading: %1$d%% (%2$s of %3$s MB)</string>
     <string name="xd_bl_checking">Checking the download…</string>
     <string name="xd_bl_bad_checksum">the download is damaged, try again</string>
-    <string name="xd_bl_unpacking">Unpacking: %1$d%% (%2$d files)</string>
+    <string name="xd_bl_unpacking">Unpacking: %1$d%% (files: %2$d)</string>
     <string name="xd_bl_resetting">Resetting…</string>
     <string name="xd_bl_removing">Removing…</string>
     <string name="xd_bl_install_failed">Could not install</string>

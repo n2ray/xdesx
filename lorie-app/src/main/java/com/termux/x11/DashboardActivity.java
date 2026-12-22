@@ -22,7 +22,7 @@ import java.lang.ref.WeakReference;
  * It is not an app to move to the phone and does not count as an app in front: both follow from it being xdesx's own
  * package (see TaskMover). It is an Activity, not a Presentation, so the Presentation warning does not see it either.
  */
-public class DashboardActivity extends Activity {
+public class DashboardActivity extends DesktopBackActivity {
     private static WeakReference<DashboardActivity> instance = new WeakReference<>(null);
 
     static boolean isAlive() {
@@ -50,7 +50,7 @@ public class DashboardActivity extends Activity {
         }
         instance = new WeakReference<>(this);
         getWindow().setDecorFitsSystemWindows(false);
-        view = new DashboardView(this, getString(R.string.xd_dash_choose), true);
+        view = new DashboardView(this);
         FrameLayout root = new FrameLayout(this);
         root.addView(view, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
@@ -121,5 +121,5 @@ public class DashboardActivity extends Activity {
     }
 
     /** Input can reach this window. Back must not close it, only 结束 xdesx does. */
-    @Override public void onBackPressed() { }
+    @Override protected void desktopBack() { }
 }

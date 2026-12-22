@@ -33,6 +33,23 @@ public class ViewportGesturesTest implements ViewportGestures.Target {
         gestures.onTouch(sample);
     }
 
+    @Test public void onlyCompletedTapAnnouncesClick() {
+        e(0,Touches.DOWN,0,30);
+        assertFalse(gestures.tapped());
+        e(30,Touches.UP,0,30);
+        assertTrue(gestures.tapped());
+        e(80,Touches.DOWN,0,30);
+        assertFalse(gestures.tapped());
+        e(100,Touches.MOVE,0,90);
+        e(120,Touches.UP,0,90);
+        assertFalse(gestures.tapped());
+        e(150,Touches.DOWN,0,30);
+        e(170,Touches.CANCEL,0,30);
+        assertFalse(gestures.tapped());
+        assertEquals(1,downs);
+        assertEquals(1,ups);
+    }
+
     @Test public void doubleTapAnchorsFirstTapAndLongPressDrags() {
         e(0,Touches.DOWN,0,30); e(30,Touches.UP,0,30);
         e(90,Touches.DOWN,0,34); e(120,Touches.UP,0,34);

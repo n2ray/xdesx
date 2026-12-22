@@ -21,7 +21,6 @@
     <string name="ok">OK</string>
     <string name="cancel">Cancel</string>
     <string name="menu_control_on">Control the phone from this device</string>
-    <string name="menu_control_off">Stop controlling the phone from this device</string>
     <string name="control_on">From the next connection, this device\'s touch screen, mouse and keyboard control the phone</string>
     <string name="control_off">From the next connection, this device only shows the picture</string>
     <string name="bar_keyboard">Keyboard</string>
@@ -36,4 +35,8 @@
     <string name="moonlight">Moonlight streaming</string>
     <string name="moonlight_on">Moonlight enabled for the next connection</string>
     <string name="moonlight_off">Next connection will use Xdesx compatibility mode</string>
+    <string name="idle_footer" translatable="false">%1$s · %2$s %3$s</string>
+    <string name="network_reason">Allow local network access so your phone can find and connect to this display.</string>
+    <string name="network_grant">Allow access</string>
+    <string name="network_settings">Open permission settings</string>
 </resources>

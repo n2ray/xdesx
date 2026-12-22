@@ -1,6 +1,8 @@
 # Keeping XDesk's Mac support in step with Sall
 
-> Historical XDesk engineering notes. For the current xdesx app, see the [user manual](MANUAL.md).
+> Historical port notes. The Sill connection and its input adapter were removed in 1.2.0.
+> The current Mac client uses macOS Screen Sharing in `screenshare/`. The shared text bridge and
+> passthrough interface remain in `mac/`. See the [user manual](MANUAL.md).
 
 XDesk shows a Mac through [Sill](https://github.com/Saffsanity/sill) on the Mac. Its client code is a port of
 Sall, the owner's own third-party Android client for Sill (github.com/n2ray/sall, `AndroidClient/`; not an official Sill app), which follows upstream

@@ -4,8 +4,8 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 /**
- * xdesx's two global keyboard settings, for the code that resolves a device's override
- * (MacInput, MacStore, Devices): a device that follows the global setting uses these. They live in the activity's
+ * Default keyboard preferences for a Mac without a per-device override.
+ * They live in the activity's
  * own preferences, the file Activity.getPreferences uses, so this reads the same file from any context.
  */
 public final class KeyboardSettings {

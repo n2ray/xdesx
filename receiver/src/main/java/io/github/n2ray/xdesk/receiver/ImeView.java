@@ -10,22 +10,28 @@ import android.view.inputmethod.InputConnection;
 
 /** An invisible view that takes this device's input method: text goes to the phone as it is committed. */
 final class ImeView extends View {
-    private final Control control;
+    private Control control;
 
-    ImeView(Context c, Control control) {
-        super(c);
+    void bind(Control control) {
         this.control = control;
+        setEnabled(control != null);
+    }
+
+    public ImeView(Context c) {
+        super(c);
+        setEnabled(false);
         setFocusable(true);
         setFocusableInTouchMode(true);
     }
 
     @Override
     public boolean onCheckIsTextEditor() {
-        return true;
+        return control != null;
     }
 
     @Override
     public InputConnection onCreateInputConnection(EditorInfo o) {
+        if (control == null) return null;
         o.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
         o.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN | EditorInfo.IME_ACTION_NONE;
         return new Connection();

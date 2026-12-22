@@ -85,11 +85,7 @@ final class Style {
     static void applyAppearance(Context context, boolean night) {
         applyAppearance(night);
         android.content.res.Resources res = context.getResources();
-        ThemePalette palette = new ThemePalette(night, android.os.Build.VERSION.SDK_INT, name -> {
-            int id = res.getIdentifier(name, "color", "android");
-            if (id == 0) return null;
-            return res.getColor(id, null);
-        });
+        ThemePalette palette = new ThemePalette(night, android.os.Build.VERSION.SDK_INT, name -> SystemPalette.find(res, name));
         BACKGROUND = palette.get(Role.CANVAS);
         SURFACE = palette.get(Role.SURFACE);
         SURFACE_RAISED = palette.get(Role.SIDE);
@@ -245,7 +241,7 @@ final class Style {
 
     /** The same with a caller's factor (Sizing.shell on the external screen), so the corners do not follow the display's override. */
     static Drawable letterIcon(Context c, String label, float density) {
-        final String letter = label == null || label.isEmpty() ? "?" : label.substring(0, label.offsetByCodePoints(0, 1)).toUpperCase();
+        final String letter = label == null || label.isEmpty() ? "?" : label.substring(0, label.offsetByCodePoints(0, 1)).toUpperCase(java.util.Locale.ROOT);
         return wordIcon(c, letter, density);
     }
 
@@ -302,6 +298,10 @@ final class Style {
         private final Paint badgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         /** PermExpired: a red dot on the top-right corner, for a required permission that is off. */
         private boolean badge;
+
+        public IconButton(Context c) {
+            this(c, com.termux.x11.app.R.drawable.xd_ic_back, "", BACKGROUND);
+        }
 
         IconButton(Context c, int iconId, String label, int color) {
             super(c);

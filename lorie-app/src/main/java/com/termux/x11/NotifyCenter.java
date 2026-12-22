@@ -77,11 +77,11 @@ final class NotifyCenter {
     private static NotifyCenter instance;
 
     static synchronized NotifyCenter get(Context c) {
-        if (instance == null) instance = new NotifyCenter(c.getApplicationContext());
+        if (instance == null) instance = new NotifyCenter((android.app.Application)c.getApplicationContext());
         return instance;
     }
 
-    private final Context context;
+    private final android.app.Application context;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final SharedPreferences prefs;
     private final ArrayList<Group> groups = new ArrayList<>();
@@ -114,7 +114,7 @@ final class NotifyCenter {
     /** The phone was unlocked (ACTION_USER_PRESENT): the "unlock the phone" banner goes (NOTIFY.md §5). */
     private boolean lastUnlocked;
 
-    private NotifyCenter(Context c) {
+    private NotifyCenter(android.app.Application c) {
         context = c;
         prefs = c.getSharedPreferences("notify", Context.MODE_PRIVATE);
         refreshBattery();

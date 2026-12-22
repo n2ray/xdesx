@@ -62,7 +62,9 @@ public class InstallService extends Service {
                 .setOnlyAlertOnce(true)
                 .build();
         // specialUse: a user-started install of a system this app owns (Android 14+ requires a declared type)
-        startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        if (android.os.Build.VERSION.SDK_INT >= 34)
+            startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        else startForeground(ID, n);
         XdesxWake.on(this, XdesxWake.Reason.INSTALL);
         if (intent != null && "cancel".equals(intent.getAction())) BuiltinLinux.get(this).cancelDownload();
         return START_NOT_STICKY;

@@ -23,7 +23,7 @@
     <string name="xu_profile_delete">Delete</string>
     <string name="xu_profile_delete_ask">Delete “%1$s”?</string>
     <string name="xu_profile_name">Profile name</string>
-    <string name="xu_profile_name_taken">Use a name no other profile has, up to %1$d characters.</string>
+    <string name="xu_profile_name_taken">Choose a unique profile name. Character limit: %1$d.</string>
     <string name="xu_key_gesture">Tap to add or remove. Hold and drag to reorder or move between grids.</string>
     <string name="xu_wireless_display">Wireless display</string>
     <string name="xu_wireless_off">Off</string>

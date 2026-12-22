@@ -1,0 +1,100 @@
+import groovy.xml.XmlSlurper
+
+abstract class VerifySharedUidProcess extends DefaultTask {
+    @InputFile
+    abstract RegularFileProperty getManifest()
+
+    @TaskAction
+    void verify() {
+        def root = new XmlSlurper(false, false).parse(manifest.get().asFile)
+        def appProcess = root.application.@'android:process'.text()
+        def offenders = ['activity', 'activity-alias', 'service', 'receiver', 'provider'].collectMany { type ->
+            root.application."$type".findAll { (it.@'android:process'.text() ?: appProcess) != 'com.termux' }
+                .collect { "$type ${it.@'android:name'}" }
+        }
+        if (!offenders.isEmpty())
+            throw new GradleException("sharedUid components must run in process com.termux: ${offenders.join(', ')}")
+    }
+}
+
+// Shared-UID and standalone ship with different manifest requirements.
+// Release links and instructions point at this name, it does not follow the module.
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def name = variant.flavorName == 'standalone' ? variant.buildType : "${variant.flavorName}-${variant.buildType}"
+        variant.outputs.each { output ->
+            output.outputFileName.set("termux-x11-universal-${name}.apk")
+        }
+        if (variant.flavorName == 'sharedUid') {
+            def verify = tasks.register("verify${variant.name.capitalize()}Process", VerifySharedUidProcess) {
+                manifest.set(variant.artifacts.get(mergedManifestArtifact))
+            }
+            tasks.matching { it.name == "package${variant.name.capitalize()}" }.configureEach { dependsOn(verify) }
+        }
+    }
+}
+
+// The generated Java and C sources are checked in for native and IDE builds.
+def checkTheme = tasks.register('checkXdesxTheme', Exec) {
+    inputs.dir(rootProject.file('tools/xdesx/theme'))
+    inputs.file(rootProject.file('design/1.2.0/design/tokens.json'))
+    inputs.files(file('src/main/java/com/termux/x11/ClassicTheme.java'),
+        file('src/main/assets/xdesx/panel-theme.h'), rootProject.file('tools/xdesx/wm/theme.h'))
+    commandLine 'python3', rootProject.file('tools/xdesx/theme/generate.py'), '--check'
+}
+
+// All standalone APKs contain the Bionic runtime, including builds made outside CI.
+def nativeDesktop = tasks.register('packageXdesxRuntime', Exec) {
+    dependsOn checkTheme
+    def androidLibraries = providers.provider {
+        configurations.standaloneReleaseRuntimeClasspath.incoming.resolutionResult.allComponents
+            .collect { it.id }.findAll { it instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+            .collect { it.displayName }.sort().join(' · ')
+    }
+    inputs.property('androidLibraries', androidLibraries)
+    doFirst { environment 'XDESX_ANDROID_LIBRARIES', androidLibraries.get() }
+    inputs.files(rootProject.file('tools/xdesx/package-runtime.py'), rootProject.file('tools/xdesx/packages.lock.json'), rootProject.file('tools/xdesx/vte-anchor.c'), rootProject.file('tools/xdesx/cursors.py'),
+        file('src/main/assets/xdesx/panel-anchor.h'),
+        file('src/main/assets/xdesx/client.c'), file('src/main/assets/xdesx/panel.c'))
+    inputs.files(fileTree('src/main/assets/xdesx') { include '*.h' })
+    inputs.dir(rootProject.file('tools/xdesx/wm'))
+    inputs.dir(rootProject.file('tools/xdesx/art'))
+    inputs.dir(rootProject.file('design/1.2.0/assets/wallpapers'))
+    outputs.file(file('src/main/assets/xdesx/runtime.zip'))
+    outputs.files(fileTree('src/main/jniLibs/arm64-v8a') { include 'libxd*.so' })
+    environment 'ANDROID_NDK_HOME', System.getenv('ANDROID_NDK_HOME') ?: new File(android.sdkDirectory, 'ndk/' + android.ndkVersion)
+    commandLine 'python3', rootProject.file('tools/xdesx/package-runtime.py')
+}
+
+tasks.named('preBuild').configure { dependsOn checkTheme, nativeDesktop }
+
+tasks.matching { it.name == 'assembleDebug' }.configureEach { dependsOn ':shell-loader:buildCompanionPackage' }
+
+// Maven bundles the lightweight TLS engine and a separate JSSE provider together.
+// The loopback client uses only the engine. Keep Android's JSSE provider untouched.
+def tlsDistribution = configurations.create('adbTlsDistribution') {
+    canBeConsumed = false
+    canBeResolved = true
+}
+tasks.register('adbTlsProtocol', Jar) {
+    archiveFileName = 'adb-tls-protocol.jar'
+    destinationDirectory = layout.buildDirectory.dir('adb-tls')
+    from(tlsDistribution.elements.map { files -> zipTree(files.iterator().next().asFile) }) {
+        include 'org/bouncycastle/tls/**'
+    }
+    from(rootProject.file('LICENSES/BouncyCastle.txt')) { into 'META-INF' }
+}
+
+// Use the same compiled client and library versions as the app for JVM loopback tests.
+def compileWirelessCheck = tasks.register('compileWirelessCheck', JavaCompile) {
+    def client = tasks.named('compileStandaloneReleaseJavaWithJavac', JavaCompile)
+    source rootProject.file('tools/xdesx/wireless/WirelessTlsCheck.java')
+    classpath = files(client.flatMap { it.destinationDirectory }, client.map { it.classpath })
+    destinationDirectory = layout.buildDirectory.dir('wireless-check')
+    options.release = 11
+}
+tasks.register('checkWirelessTls', JavaExec) {
+    group = 'verification'
+    classpath = files(compileWirelessCheck.flatMap { it.destinationDirectory }, compileWirelessCheck.map { it.classpath })
+    mainClass = 'com.termux.x11.WirelessTlsCheck'
+}

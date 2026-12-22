@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: GPL-3.0-or-later OR Apache-2.0
+
+// Adapted from libadb-android 3.1.1 for the xdesx loopback client. See LICENSES/libadb/README.md.
+package io.github.muntashirakon.adb;
+
+import java.security.PrivateKey;
+import java.security.PublicKey;
+import java.security.cert.Certificate;
+
+final class KeyPair {
+    private final PrivateKey mPrivateKey;
+    private final Certificate mCertificate;
+
+    public KeyPair(PrivateKey privateKey, Certificate certificate) {
+        mPrivateKey = privateKey;
+        mCertificate = certificate;
+    }
+
+    public PrivateKey getPrivateKey() {
+        return mPrivateKey;
+    }
+
+    public PublicKey getPublicKey() {
+        return mCertificate.getPublicKey();
+    }
+
+    public Certificate getCertificate() {
+        return mCertificate;
+    }
+}

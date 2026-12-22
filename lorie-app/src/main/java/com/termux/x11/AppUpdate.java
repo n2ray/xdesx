@@ -40,11 +40,11 @@ final class AppUpdate {
     private static AppUpdate instance;
 
     static synchronized AppUpdate get(Context c) {
-        if (instance == null) instance = new AppUpdate(c.getApplicationContext());
+        if (instance == null) instance = new AppUpdate((android.app.Application)c.getApplicationContext());
         return instance;
     }
 
-    private final Context context;
+    private final android.app.Application context;
     private final SharedPreferences prefs;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final long installed;
@@ -57,7 +57,7 @@ final class AppUpdate {
     private Runnable listener;
     private Download download;
 
-    private AppUpdate(Context c) {
+    private AppUpdate(android.app.Application c) {
         context = c;
         prefs = c.getSharedPreferences("update", Context.MODE_PRIVATE);
         long code = 0;

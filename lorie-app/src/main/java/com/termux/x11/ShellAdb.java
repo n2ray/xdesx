@@ -2,8 +2,11 @@ package com.termux.x11;
 
 import android.content.Context;
 import android.os.Build;
-import androidx.annotation.NonNull;
-import io.github.muntashirakon.adb.AbsAdbConnectionManager;
+import io.github.muntashirakon.adb.AdbConnection;
+import io.github.muntashirakon.adb.AdbPairingRequiredException;
+import io.github.muntashirakon.adb.AdbStream;
+import io.github.muntashirakon.adb.AdbTlsProbe;
+import io.github.muntashirakon.adb.PairingConnectionCtx;
 import io.github.muntashirakon.adb.android.AdbMdns;
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -26,7 +29,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * xdesx's identity towards adbd. Paired once, this key can open a shell whenever wireless debugging is on, so it stays in
  * the app's private no-backup directory. Revoking it is "revoke authorizations" in the developer options.
  */
-final class ShellAdb extends AbsAdbConnectionManager {
+final class ShellAdb {
+    private AdbConnection connection;
     /** What shows in the list of paired devices. */
     private static final String DEVICE_NAME = "xdesx";
     private static final String KEY_FILE = "adb_key", CERT_FILE = "adb_cert";
@@ -49,9 +53,6 @@ final class ShellAdb extends AbsAdbConnectionManager {
     }
 
     ShellAdb(Context context) throws GeneralSecurityException, IOException {
-        setApi(API);
-        setTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS);
-        setThrowOnUnauthorised(true);
         File keyFile = new File(context.getNoBackupFilesDir(), KEY_FILE), certFile = new File(context.getNoBackupFilesDir(), CERT_FILE);
         if (!keyFile.exists() || !certFile.exists()) {
             KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
@@ -70,16 +71,33 @@ final class ShellAdb extends AbsAdbConnectionManager {
         }
     }
 
-    @NonNull @Override protected PrivateKey getPrivateKey() {
-        return privateKey;
+    synchronized boolean connect(int port, AdbTlsProbe.Peer peer)
+            throws IOException, InterruptedException, AdbPairingRequiredException {
+        disconnect();
+        connection = new AdbConnection(port, privateKey, certificate, API, peer.key);
+        return connection.connect(TIMEOUT_MS, TimeUnit.MILLISECONDS);
     }
 
-    @NonNull @Override protected Certificate getCertificate() {
-        return certificate;
+    synchronized AdbStream openStream(String destination) throws IOException, InterruptedException {
+        if (connection == null) throw new IOException("No local debugging connection");
+        try {
+            return connection.open(destination);
+        } catch (AdbPairingRequiredException failed) {
+            throw new IOException(failed);
+        }
     }
 
-    @NonNull @Override protected String getDeviceName() {
-        return DEVICE_NAME;
+    synchronized void disconnect() throws IOException {
+        AdbConnection active = connection;
+        connection = null;
+        if (active != null) active.close();
+    }
+
+    synchronized void pair(String host, int port, String code) throws IOException, GeneralSecurityException {
+        try (PairingConnectionCtx pairing = new PairingConnectionCtx(host, port,
+                code.getBytes(java.nio.charset.StandardCharsets.UTF_8), privateKey, certificate, DEVICE_NAME)) {
+            pairing.start();
+        }
     }
 
     /**

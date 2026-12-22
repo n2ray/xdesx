@@ -75,7 +75,7 @@ final class AppCatalog {
 
         /** 不分大小写，按名字和包名。 */
         boolean matches(String lowerCaseQuery) {
-            return label.toLowerCase().contains(lowerCaseQuery) || packageName.toLowerCase().contains(lowerCaseQuery);
+            return label.toLowerCase(java.util.Locale.ROOT).contains(lowerCaseQuery) || packageName.toLowerCase(java.util.Locale.ROOT).contains(lowerCaseQuery);
         }
     }
 
@@ -90,11 +90,11 @@ final class AppCatalog {
     private static AppCatalog instance;
 
     static synchronized AppCatalog get(Context c) {
-        if (instance == null) instance = new AppCatalog(c.getApplicationContext());
+        if (instance == null) instance = new AppCatalog((android.app.Application)c.getApplicationContext());
         return instance;
     }
 
-    private final Context context;
+    private final android.app.Application context;
     private final PackageManager pm;
     private final File cacheFile;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -107,7 +107,7 @@ final class AppCatalog {
     private final int iconSize;
     private List<App> apps = new ArrayList<>();
 
-    private AppCatalog(Context c) {
+    private AppCatalog(android.app.Application c) {
         context = c;
         pm = c.getPackageManager();
         cacheFile = new File(c.getCacheDir(), CACHE_FILE);

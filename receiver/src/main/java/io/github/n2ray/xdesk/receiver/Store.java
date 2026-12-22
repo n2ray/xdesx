@@ -81,10 +81,11 @@ final class Store {
         }
     }
 
-    synchronized String newToken(String phoneId) {
+    synchronized String newToken(String phoneId) throws java.io.IOException {
         String token = randomHex(32);
         // commit, not apply: the phone keeps this token from the WELCOME we are about to send
-        prefs.edit().putString(TOKEN + phoneId, token).commit();
+        if (!prefs.edit().putString(TOKEN + phoneId, token).commit())
+            throw new java.io.IOException("Could not save pairing");
         return token;
     }
 

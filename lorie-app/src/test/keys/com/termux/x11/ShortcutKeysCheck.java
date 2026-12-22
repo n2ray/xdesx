@@ -118,10 +118,6 @@ final class InputInjector {
     }
 }
 final class UhidKeyboard { static boolean owned(String name) { return false; } }
-final class ScreenShareInput {
-    static int hardwareCharacterKeysym(int ch) { return ch; }
-    void keyWithLayout(int scan, int sym, boolean down) {}
-}
 final class MainActivity {
     private static final MainActivity ONLY = new MainActivity();
     private final LorieView view = new LorieView();

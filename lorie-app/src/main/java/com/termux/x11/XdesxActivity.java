@@ -23,7 +23,7 @@ import java.util.*;
 import org.json.JSONArray;
 
 /** Minimal phone controller for the native Termux energy experiment. */
-public final class XdesxActivity extends Activity implements DisplayManager.DisplayListener, InputManager.InputDeviceListener {
+public final class XdesxActivity extends DesktopBackActivity implements DisplayManager.DisplayListener, InputManager.InputDeviceListener {
     private final WindowInputState.PhoneTargets phoneTargets=new WindowInputState.PhoneTargets();
     private final DesktopInput input = new DesktopInput();
     private final class WindowCycle {
@@ -749,8 +749,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             padCycle.finish(true);
             viewportUsesTrackpad=useTrackpad;
             // Keep the desktop surface full-size. Only the active recognizer receives finger events.
-            phoneViewport.setOnTouchListener(useTrackpad ? (v,event) ->
-                    event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN) && pad.onTouchEvent(event) : null);
+            phoneViewport.routeToPad(useTrackpad ? pad : null);
         }
         int padVisibility=side && phoneMode && !carActive ? View.GONE : View.VISIBLE;
         if (padVisibility==View.GONE && pad.getVisibility()!=View.GONE) {
@@ -805,6 +804,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
     }
     /** How far the corner's arc reaches in from its edge of the display at height y (window pixels), 0 when the
      *  corner ends above it. */
+    @androidx.annotation.RequiresApi(31)
     private static int cornerReach(RoundedCorner corner,int y,int width,boolean left) {
         if (corner==null || corner.getRadius()<=0) return 0;
         int radius=corner.getRadius(),dy=corner.getCenter().y-y;
@@ -1373,7 +1373,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 // the pad turns visible between this pass's measure and layout, it is placed with its portrait
                 // size (1440x1435 on a 3200x1440 screen) and nothing asks for another pass: measure again here.
                 int width=Math.max(0,r-l-controls.railWidth());
-                for (View v:new View[]{pad,phoneViewport}) {
+                for (int i=0;i<2;i++) {
+                    View v=i==0?pad:phoneViewport;
                     if (getOrientation()!=HORIZONTAL || v.getVisibility()==GONE ||
                             (v.getMeasuredWidth()==width && v.getMeasuredHeight()==b-t)) continue;
                     Log.i("Xdesx","landscape remeasure "+v.getMeasuredWidth()+"x"+v.getMeasuredHeight()+" -> "+width+"x"+(b-t));
@@ -1409,7 +1410,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                 viewportCycle.finish(cancel);
             }
         };
-        phoneViewport=new PhoneDesktopViewport(this,this::touchPhoneScreen,desktopScroll,desktopActions);
+        phoneViewport=new PhoneDesktopViewport(this);
+        phoneViewport.bind(this::touchPhoneScreen,desktopScroll,desktopActions);
         phoneScreen=phoneViewport.screen;
         phoneViewport.setVisibility(View.GONE);
         column.addView(phoneViewport,new android.widget.LinearLayout.LayoutParams(-1,0));
@@ -1459,10 +1461,12 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
                     input.scrollFine(y*sign*2,x*sign*2,phase);
                 } }
         };
-        pad=new TouchpadView(this, padOutput, this::padUsesSystemCurve, this::padRightDrag);
+        pad=new TouchpadView(this);
+        pad.bind(padOutput, this::padUsesSystemCurve, this::padRightDrag);
         webTouch=new WebTouch(padOutput,this::touchPhoneScreen,desktopScroll,desktopActions);
         column.addView(pad,new android.widget.LinearLayout.LayoutParams(-1,0,1));
-        mouse=new KeyInputView(this,new KeyInputView.Sink() {
+        mouse=new KeyInputView(this);
+        mouse.bind(new KeyInputView.Sink() {
             public void text(String s) { phoneText(s); }
             public void tapKey(int scan) {
                 if (loginEditorFocused() || switching || gamePassthrough) return;
@@ -1500,7 +1504,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         leaveFullscreenOnChange=getSharedPreferences("xdesx-phone",MODE_PRIVATE).getBoolean("leave-fullscreen",false);
         widgets=new DesktopWidgets(this,layout);
         panel=new XdesxPanelState(this, () -> { if (linux != null) linux.regionSourceChanged(); }, this::keyboardEnvironmentChanged);
-        functionKeys=new PhoneFunctionKeys(layout,pad,phoneViewport,this::functionKey,this::phoneText,getString(com.termux.x11.app.R.string.xu_move_keys));
+        functionKeys=new PhoneFunctionKeys(this);
+        functionKeys.attach(layout,pad,phoneViewport,this::functionKey,this::phoneText);
         controls=new XdesxPhoneControls(this,column,functionKeys,new XdesxPhoneControls.Actions() {
             public boolean canStartPhoneDesktop(){return external<0 && !phoneMode && displays!=null && output()==null;}
             public boolean usingPhoneDesktop(){return phoneMode && !carActive;}
@@ -1542,6 +1547,9 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             public boolean wirelessReady(){
                 if(injector==null)setup();
                 return injector!=null;
+            }
+            public void openWireless(Runnable open) {
+                withLocalNetwork("wireless", open);
             }
             public boolean onCable(){return external>0 && TargetDisplay.isWired(displays.getDisplay(external));}
             public void endSession(){confirmEndDesktop();}
@@ -1716,6 +1724,16 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         }
         ShellActivation shell=session.shell();
         if (!offerStartupSetup || shell.isStarting() || shell.isPairing()) return;
+        if (shell.discoveryBlocked() && !offeredDiscoveryPermission && !ShellActivation.networkAllowed(this)) {
+            if (!phoneResumed) return;
+            offeredDiscoveryPermission = true;
+            offerStartupSetup = false;
+            withLocalNetwork("discovery", () -> {
+                offerStartupSetup = true;
+                session.activateIfPaired();
+            });
+            return;
+        }
         // Shizuku publishes its binder asynchronously. If it never arrives, first-time
         // users still need a way to pair. Shell recovery reports its own terminal state.
         boolean binderPending=session.shizukuArriving();
@@ -1745,7 +1763,12 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         ShellActivation shell=session.shell();
         // With a key that adbd has not refused, a missing server is a start, not a pairing: the page's steps would ask for
         // a pairing the key already has. offerStartupSetup says the outcome of that start, in a line (see refreshActivation).
-        if (shell.hasKey() && !shell.pairingLost()) { offerStartupSetup=true; shell.retry(); return; }
+        if (shell.hasKey() && !shell.pairingLost()) {
+            Runnable retry = () -> { offerStartupSetup = true; shell.retry(); };
+            if (shell.discoveryBlocked()) withLocalNetwork("discovery", retry);
+            else retry.run();
+            return;
+        }
         pairingPage(session);
     }
     /** The panel's connection item: the page itself, without a start first. Whoever gets there may want to pair again. */
@@ -1766,9 +1789,16 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         ShellActivation shell=session.shell();
         offerStartupSetup=false;
         activation=new ActivationPage(this,new SettingsUi(this),shell,session.shizukuInstalled(),new ActivationPage.Actions(){
+            public void withPairingNetwork(Runnable action) {
+                withLocalNetwork("manual-pair", action);
+            }
             public void openPairingSettings(){
-                pairingNotifications.open();
-                advancePairing();
+                ActivationPage requested = activation;
+                withLocalNetwork("pair", () -> {
+                    if (requested == null || activation != requested) return;
+                    pairingNotifications.open();
+                    advancePairing();
+                });
             }
             public void useShizuku(){
                 if(session.shizukuState()==AppSession.SHIZUKU_NO_PERMISSION) session.requestPermission();
@@ -1782,6 +1812,19 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         settingsHandler.post(checkSetup);
         settingsHandler.post(this::advancePairing);
     }
+    private static final int REQUEST_LOCAL_NETWORK = 736;
+    private boolean offeredDiscoveryPermission;
+
+    private void withLocalNetwork(String operation, Runnable action) {
+        if (isFinishing() || isDestroyed()) return;
+        if (android.os.Build.VERSION.SDK_INT < 37 || ShellActivation.networkAllowed(this)) {
+            action.run();
+            return;
+        }
+        runtimePermissions.network(operation, action, REQUEST_LOCAL_NETWORK,
+                android.Manifest.permission.ACCESS_LOCAL_NETWORK);
+    }
+
     private static final int REQUEST_WIFI_NAME = 733;
     private static final int REQUEST_PAIRING_NOTIFICATIONS = 731;
     private static final int REQUEST_PAIRING_SETTINGS = 732;
@@ -1813,7 +1856,8 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             case REQUEST:
                 getSharedPreferences("xdesx-phone", MODE_PRIVATE).edit().putBoolean(PAIRING_PERMISSION_OFFERED, true).apply();
                 try {
-                    runtimePermissions.request(REQUEST_PAIRING_NOTIFICATIONS, android.Manifest.permission.POST_NOTIFICATIONS);
+                    if (Build.VERSION.SDK_INT >= 33)
+                        runtimePermissions.request(REQUEST_PAIRING_NOTIFICATIONS, android.Manifest.permission.POST_NOTIFICATIONS);
                 } catch (RuntimeException e) {
                     Log.w("Xdesx", "pairing notification permission", e);
                     pairingNotifications.permissionAnswered();
@@ -1857,6 +1901,12 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
             if (linux != null) linux.cameraAnswered();
         }
         runtimePermissions.answered(request);
+        if (request == REQUEST_LOCAL_NETWORK) {
+            boolean granted = !isFinishing() && !isDestroyed() && ShellActivation.networkAllowed(this);
+            runtimePermissions.networkResult(granted);
+            if (!granted && !isFinishing() && !isDestroyed())
+                error(getString(com.termux.x11.app.R.string.xu_local_network_required));
+        }
         if (pairingNotifications.needsCheck()) settingsHandler.post(this::advancePairing);
     }
 
@@ -2467,7 +2517,9 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         // The battery exemption: a setting the owner grants in the system's one dialog, offered from 性能与电源
         if (action.equals("battery-exempt")) { Background.requestBatteryExemption(this); return; }
         if (action.startsWith("linux-")) {
-            if (linux != null) linux.action(action.substring(6),panel.scale);
+            if (linux != null && linux.needsLocalNetwork(action.substring(6))) {
+                withLocalNetwork("ssh", () -> linux.action(action.substring(6), panel.scale));
+            } else if (linux != null) linux.action(action.substring(6),panel.scale);
             return;
         }
 
@@ -2747,6 +2799,14 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         if (isDestroyed()) return;
         if ("action".equals(key)) { panelAction(app); return; }
         if (key==null || !key.matches("[0-9a-f]{32}") || app==null || windows.containsKey(key)) return;
+        String mac = "/" + XdesxMacActivity.class.getName();
+        if ((app.endsWith(mac) || app.contains(mac + "#")) && !ShellActivation.networkAllowed(this)) {
+            int display = external;
+            withLocalNetwork(key, () -> {
+                if (external == display) openWindow(key, app, SystemClock.elapsedRealtime() + 25000);
+            });
+            return;
+        }
         openInjector();
         if (injector==null || MainActivity.verifiedServer==null) {
             if (SystemClock.elapsedRealtime()<deadline) {
@@ -2883,7 +2943,7 @@ public final class XdesxActivity extends Activity implements DisplayManager.Disp
         releasePhoneKeys(-1);
         super.onPause();
     }
-    @Override public void onBackPressed() {
+    @Override protected void desktopBack() {
         // Dialogs consume Back themselves. At the touchpad root keep the desktop session alive.
         getWindow().getInsetsController().hide(WindowInsets.Type.ime());
     }

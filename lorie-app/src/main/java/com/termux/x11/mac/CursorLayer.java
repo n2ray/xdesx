@@ -22,6 +22,7 @@ final class CursorLayer {
     private static final String TAG = "XdesxMac";
     private final SurfaceControl parent;
     private final SurfaceControl.Transaction t = new SurfaceControl.Transaction();
+    private final com.termux.x11.CursorPosition position = new com.termux.x11.CursorPosition();
     private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private SurfaceControl layer;
     private Surface surface;
@@ -50,7 +51,7 @@ final class CursorLayer {
             if (layer == null || w != width || h != height) {
                 drop();
                 layer = new SurfaceControl.Builder().setName("xdesx Mac pointer").setParent(parent)
-                        .setBufferSize(Math.max(1, w), Math.max(1, h)).setFormat(PixelFormat.TRANSLUCENT)
+                        .setBufferSize(Math.max(1, w), Math.max(1, h)).setFormat(PixelFormat.RGBA_8888)
                         .setOpaque(false).build();
                 surface = new Surface(layer);
                 width = w;
@@ -79,7 +80,7 @@ final class CursorLayer {
     /** Where its top left goes, in the picture's pixels. */
     void move(float x, float y) {
         if (layer == null) return;
-        t.setPosition(layer, x, y).apply();
+        position.move(t, layer, x, y, width, height).apply();
     }
 
     void show(boolean on) {

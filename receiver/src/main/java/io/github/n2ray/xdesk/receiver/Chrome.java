@@ -181,6 +181,10 @@ final class Chrome {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private boolean on;
 
+        public Toggle(Context c) {
+            this(c, false);
+        }
+
         Toggle(Context c, boolean on) {
             super(c);
             this.on = on;
@@ -198,7 +202,7 @@ final class Chrome {
             float density = getResources().getDisplayMetrics().density;
             float width = getWidth(), height = getHeight(), radius = height / 2f;
             paint.setColor(on ? ACCENT : 0xFF3A414C);
-            canvas.drawRoundRect(new RectF(0, 0, width, height), radius, radius, paint);
+            canvas.drawRoundRect(0, 0, width, height, radius, radius, paint);
             float knob = height / 2f - 3 * density;
             float cx = on ? width - 3 * density - knob : 3 * density + knob;
             paint.setColor(on ? 0xFFFFFFFF : 0xFFC9D0D8);

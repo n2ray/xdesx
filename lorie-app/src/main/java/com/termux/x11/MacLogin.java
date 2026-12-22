@@ -202,10 +202,12 @@ public final class MacLogin {
 
     static volatile Host host;
     private static final Handler UI = new Handler(Looper.getMainLooper());
-    private static Card card;
+    // WindowManager owns the attached root and its Card listeners. Do not retain
+    // a detached display or password editor from a process-wide field.
+    private static java.lang.ref.WeakReference<Card> card = new java.lang.ref.WeakReference<>(null);
 
     static boolean isShown() {
-        return card != null;
+        return card.get() != null;
     }
 
     /**
@@ -227,7 +229,7 @@ public final class MacLogin {
             Log.w(TAG, "can't show the password card", e);
             return false;
         }
-        card = c;
+        card = new java.lang.ref.WeakReference<>(c);
         Log.i(TAG, "password asked on display " + displayId);
         h.loginTaken();
         return true;
@@ -235,9 +237,9 @@ public final class MacLogin {
 
     /** The card goes: given up (Esc, Cancel, the screen went) or after Connect. */
     static void close(boolean cancelled) {
-        Card c = card;
+        Card c = card.get();
         if (c == null) return;
-        card = null;
+        card.clear();
         Arrays.fill(c.pass, (char) 0);
         c.length = 0;
         try {
@@ -253,7 +255,8 @@ public final class MacLogin {
 
     /** The external screen went (or xdesx's window): nothing to type into. */
     static void displayGone(int displayId) {
-        if (card != null && card.displayId == displayId) close(true);
+        Card c = card.get();
+        if (c != null && c.displayId == displayId) close(true);
     }
 
     /**
@@ -261,7 +264,7 @@ public final class MacLogin {
      * phone's layout, Backspace, Enter connects, Esc cancels. Every key is taken: none reaches what is under it.
      */
     static boolean key(KeyEvent e) {
-        Card c = card;
+        Card c = card.get();
         if (c == null) return false;
         if (e.getAction() != KeyEvent.ACTION_DOWN) return true;
         switch (e.getKeyCode()) {
@@ -279,7 +282,7 @@ public final class MacLogin {
 
     private static void onUi(CardAction a) {
         Runnable r = () -> {
-            Card c = card;
+            Card c = card.get();
             if (c != null) a.run(c);
         };
         if (Looper.myLooper() == Looper.getMainLooper()) r.run();
@@ -329,7 +332,18 @@ public final class MacLogin {
             height = size.y;
             density = Sizing.shell(c, d).density;
             canSave = ScreenSharePasswords.canSave(c);
-            root = new FrameLayout(c);
+            root = new FrameLayout(c) {
+                @Override public boolean onTouchEvent(android.view.MotionEvent event) {
+                    place(event.getX(), event.getY());
+                    if (event.getActionMasked() == android.view.MotionEvent.ACTION_UP) performClick();
+                    return true;
+                }
+                @Override public boolean performClick() {
+                    super.performClick();
+                    click(1);
+                    return true;
+                }
+            };
             root.setBackgroundColor(Style.SCRIM);
             LinearLayout box = new LinearLayout(c);
             box.setOrientation(LinearLayout.VERTICAL);
@@ -414,11 +428,7 @@ public final class MacLogin {
                 place(e.getX(), e.getY());
                 return true;
             });
-            root.setOnTouchListener((v, e) -> {
-                place(e.getX(), e.getY());
-                if (e.getActionMasked() == android.view.MotionEvent.ACTION_UP) click(1);
-                return true;
-            });
+            root.setClickable(true);
         }
 
         TextView text(String s, int color, float size) {
@@ -491,12 +501,12 @@ public final class MacLogin {
         }
 
         void submit() {
-            if (length == 0) return;
+            if (card.get() != this || length == 0) return;
             char[] typed = Arrays.copyOf(pass, length);
             boolean keepIt = remember;
             ScreenShareStore.Host m = mac;
             // Gone first, so the input is back on the content before the connection shows it
-            card = null;
+            card.clear();
             Arrays.fill(pass, (char) 0);
             length = 0;
             try {

@@ -1,5 +1,8 @@
 package com.termux.x11;
 
+import android.app.IActivityTaskManager;
+import android.os.RemoteException;
+
 import android.content.ComponentName;
 import android.util.Log;
 import java.lang.reflect.Field;
@@ -20,9 +23,28 @@ final class TaskMover {
 
     private TaskMover() { }
 
-    static Object taskManager() throws ReflectiveOperationException {
-        Object binder = Class.forName("android.os.ServiceManager").getMethod("getService", String.class).invoke(null, "activity_task");
-        return Class.forName("android.app.IActivityTaskManager$Stub").getMethod("asInterface", android.os.IBinder.class).invoke(null, binder);
+    static IActivityTaskManager taskManager() throws ReflectiveOperationException {
+        try {
+            IActivityTaskManager service = IActivityTaskManager.Stub.asInterface(ShellServices.get("activity_task"));
+            if (service == null) throw new IllegalStateException("Activity task service unavailable");
+            return service;
+        } catch (LinkageError unavailable) {
+            throw new IllegalStateException("Activity task service incompatible", unavailable);
+        }
+    }
+
+    static List<?> allRoots(IActivityTaskManager service) throws RemoteException {
+        return android.os.Build.VERSION.SDK_INT >= 31 ? service.getAllRootTaskInfos() : service.getAllStackInfos();
+    }
+
+    static List<?> onDisplay(IActivityTaskManager service, int display) throws RemoteException {
+        return android.os.Build.VERSION.SDK_INT >= 31
+                ? service.getAllRootTaskInfosOnDisplay(display) : service.getAllStackInfosOnDisplay(display);
+    }
+
+    private static void moveTo(IActivityTaskManager service, int task, int display) throws RemoteException {
+        if (android.os.Build.VERSION.SDK_INT >= 31) service.moveRootTaskToDisplay(task, display);
+        else service.moveStackToDisplay(task, display);
     }
 
     /** Skip xdesx's own window and things that are not normal apps, such as a launcher on that display. */
@@ -45,8 +67,8 @@ final class TaskMover {
         }
     }
 
-    private static List<Integer> listFromSystem(Object atm, int display, String ownPackage) throws ReflectiveOperationException {
-        List<?> infos = (List<?>) atm.getClass().getMethod("getAllRootTaskInfosOnDisplay", int.class).invoke(atm, display);
+    private static List<Integer> listFromSystem(IActivityTaskManager atm, int display, String ownPackage) throws ReflectiveOperationException, RemoteException {
+        List<?> infos = onDisplay(atm, display);
         ArrayList<Integer> ids = new ArrayList<>();
         for (Object info : infos) {
             if (movable(info, ownPackage)) ids.add(info.getClass().getField("taskId").getInt(info));
@@ -98,14 +120,13 @@ final class TaskMover {
         int user = at < 0 ? -1 : Integer.parseInt(pkg.substring(at + 1));
         if (at >= 0) pkg = pkg.substring(0, at);
         try {
-            Object atm = taskManager();
-            List<?> infos = (List<?>) atm.getClass().getMethod("getAllRootTaskInfos").invoke(atm);
-            Method remove = atm.getClass().getMethod("removeTask", int.class);
+            IActivityTaskManager atm = taskManager();
+            List<?> infos = allRoots(atm);
             for (Object info : infos) {
-                if (belongsTo(info, pkg) && (user < 0 || info.getClass().getField("userId").getInt(info) == user)) remove.invoke(atm, info.getClass().getField("taskId").getInt(info));
+                if (belongsTo(info, pkg) && (user < 0 || info.getClass().getField("userId").getInt(info) == user)) atm.removeTask(info.getClass().getField("taskId").getInt(info));
             }
             return null;
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+        } catch (ReflectiveOperationException | RemoteException | RuntimeException | LinkageError e) {
             Log.i(TAG, "removeTask failed, force stopping: " + e);
         }
         String[] r = InjectorService.exec(AM_TIMEOUT_MS, "/system/bin/am", "force-stop", "--user", user < 0 ? "all" : String.valueOf(user), pkg);
@@ -127,11 +148,11 @@ final class TaskMover {
 
     static int taskUser(int task,int display) {
         try {
-            Object atm=taskManager();
-            for (Object info:(List<?>)atm.getClass().getMethod("getAllRootTaskInfosOnDisplay",int.class).invoke(atm,display)) {
+            IActivityTaskManager atm=taskManager();
+            for (Object info:onDisplay(atm, display)) {
                 if(info.getClass().getField("taskId").getInt(info)==task) return info.getClass().getField("userId").getInt(info);
             }
-        } catch(ReflectiveOperationException | RuntimeException e) { Log.w(TAG,"identify fullscreen task user",e); }
+        } catch(ReflectiveOperationException | RemoteException | RuntimeException | LinkageError e) { Log.w(TAG,"identify fullscreen task user",e); }
         return -1;
     }
 
@@ -139,49 +160,49 @@ final class TaskMover {
     static void closeOwnedTask(int id,int user,String pkg) {
         if (id<0 || user<0 || pkg==null) return;
         try {
-            Object atm=taskManager();
-            for(Object info:(List<?>)atm.getClass().getMethod("getAllRootTaskInfos").invoke(atm)) {
+            IActivityTaskManager atm=taskManager();
+            for(Object info:allRoots(atm)) {
                 if(info.getClass().getField("taskId").getInt(info)!=id || info.getClass().getField("userId").getInt(info)!=user) continue;
-                if (hasBasePackage(info,pkg)) atm.getClass().getMethod("removeTask",int.class).invoke(atm,id);
+                if (hasBasePackage(info,pkg)) atm.removeTask(id);
                 return;
             }
             // A launcher trampoline may already have finished its last activity, leaving only a recent card.
             for(Object info:recentTasks(atm,user)) {
                 if (info.getClass().getField("taskId").getInt(info)==id && info.getClass().getField("userId").getInt(info)==user
                         && hasBasePackage(info,pkg)) {
-                    atm.getClass().getMethod("removeTask",int.class).invoke(atm,id);
+                    atm.removeTask(id);
                     return;
                 }
             }
-        } catch (ReflectiveOperationException | RuntimeException e) { Log.w(TAG,"close owned task "+id,e); }
+        } catch (ReflectiveOperationException | RemoteException | RuntimeException | LinkageError e) { Log.w(TAG,"close owned task "+id,e); }
     }
 
     static boolean returnDesktopHost(int target, String pkg, int task) {
         try {
-            Object atm=taskManager();
-            for (Object info:(List<?>)atm.getClass().getMethod("getAllRootTaskInfosOnDisplay",int.class).invoke(atm,PHONE_DISPLAY)) {
+            IActivityTaskManager atm=taskManager();
+            for (Object info:onDisplay(atm, PHONE_DISPLAY)) {
                 ComponentName base=(ComponentName)info.getClass().getField("baseActivity").get(info);
                 if (info.getClass().getField("taskId").getInt(info)==task && base!=null &&
                         pkg.equals(base.getPackageName()) && "com.termux.x11.MainActivity".equals(base.getClassName())) {
-                    atm.getClass().getMethod("moveRootTaskToDisplay",int.class,int.class).invoke(atm,task,target);
+                    moveTo(atm, task, target);
                     return true;
                 }
             }
-        } catch (ReflectiveOperationException | RuntimeException e) {Log.w(TAG,"reattach X desktop host",e);}
+        } catch (ReflectiveOperationException | RemoteException | RuntimeException | LinkageError e) {Log.w(TAG,"reattach X desktop host",e);}
         return false;
     }
 
     static int moveWindowTask(int source, int target, String pkg, int expected) {
         try {
-            Object atm=taskManager();
-            List<?> tasks=(List<?>)atm.getClass().getMethod("getAllRootTaskInfosOnDisplay",int.class).invoke(atm,source);
+            IActivityTaskManager atm=taskManager();
+            List<?> tasks=onDisplay(atm, source);
             for (Object info:tasks) {
                 int id=info.getClass().getField("taskId").getInt(info);
                 if ((expected>=0 && expected!=id) || !belongsTo(info,pkg)) continue;
-                atm.getClass().getMethod("moveRootTaskToDisplay",int.class,int.class).invoke(atm,id,target);
+                moveTo(atm, id, target);
                 return id;
             }
-        } catch (ReflectiveOperationException | RuntimeException e) {
+        } catch (ReflectiveOperationException | RemoteException | RuntimeException | LinkageError e) {
             Log.w(TAG,"move window from "+source+" to "+target,e);
         }
         return -1;
@@ -190,14 +211,14 @@ final class TaskMover {
     // Read Android's activity layout, so black pixels inside a video never count as bars.
     static android.graphics.Rect portraitBounds(int display, String pkg, int width, int height) {
         try {
-            Object atm = taskManager();
-            List<?> tasks = (List<?>) atm.getClass().getMethod("getAllRootTaskInfosOnDisplay", int.class).invoke(atm, display);
+            IActivityTaskManager atm = taskManager();
+            List<?> tasks = onDisplay(atm, display);
             for (Object task : tasks) {
                 ComponentName top = (ComponentName) task.getClass().getField("topActivity").get(task);
                 if (top == null || !pkg.equals(top.getPackageName()) || !visible(task)) continue;
                 return PortraitLayout.read(task, width, height);
             }
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
+        } catch (ReflectiveOperationException | RemoteException | RuntimeException | LinkageError ignored) {
             // Older systems may not expose activity-level bounds.
         }
         return null;
@@ -217,8 +238,8 @@ final class TaskMover {
      */
     static String topPackage(int display, String ownPackage) {
         try {
-            Object atm = taskManager();
-            List<?> infos = (List<?>) atm.getClass().getMethod("getAllRootTaskInfosOnDisplay", int.class).invoke(atm, display);
+            IActivityTaskManager atm = taskManager();
+            List<?> infos = onDisplay(atm, display);
             for (Object info : infos) {
                 if (!visible(info)) continue;
                 if (!movable(info, ownPackage)) return "";
@@ -227,7 +248,7 @@ final class TaskMover {
                 return c != null ? c.getPackageName() : "";
             }
             return "";
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+        } catch (ReflectiveOperationException | RemoteException | RuntimeException | LinkageError e) {
             Log.i(TAG, "no top task: " + e);
             return null;
         }
@@ -237,15 +258,15 @@ final class TaskMover {
     static List<String> packagesOn(int display, String ownPackage) {
         List<String> out = new java.util.ArrayList<>();
         try {
-            Object atm = taskManager();
-            List<?> infos = (List<?>) atm.getClass().getMethod("getAllRootTaskInfosOnDisplay", int.class).invoke(atm, display);
+            IActivityTaskManager atm = taskManager();
+            List<?> infos = onDisplay(atm, display);
             for (Object info : infos) {
                 if (!movable(info, ownPackage)) continue;
                 ComponentName c = (ComponentName) info.getClass().getField("topActivity").get(info);
                 if (c == null) c = (ComponentName) info.getClass().getField("baseActivity").get(info);
                 if (c != null && !out.contains(c.getPackageName())) out.add(c.getPackageName());
             }
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+        } catch (ReflectiveOperationException | RemoteException | RuntimeException | LinkageError e) {
             Log.i(TAG, "no tasks on " + display + ": " + e);
         }
         return out;
@@ -262,12 +283,12 @@ final class TaskMover {
 
     /** Returns null when everything on the display went to the phone, otherwise what went wrong. */
     static String moveAllToPhone(int display, String ownPackage) {
-        Object atm = null;
+        IActivityTaskManager atm = null;
         List<Integer> ids;
         try {
             atm = taskManager();
             ids = listFromSystem(atm, display, ownPackage);
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+        } catch (ReflectiveOperationException | RemoteException | RuntimeException | LinkageError e) {
             Log.i(TAG, "no task list from the system, trying am: " + e);
             String[] r = InjectorService.exec(AM_TIMEOUT_MS, "/system/bin/am", "stack", "list");
             if (r[0] != null) return ShellText.code(ShellText.NO_TASK_LIST, r[0]);
@@ -284,12 +305,12 @@ final class TaskMover {
         return error;
     }
 
-    private static String move(Object atm, int id) {
+    private static String move(IActivityTaskManager atm, int id) {
         if (atm != null) {
             try {
-                atm.getClass().getMethod("moveRootTaskToDisplay", int.class, int.class).invoke(atm, id, PHONE_DISPLAY);
+                moveTo(atm, id, PHONE_DISPLAY);
                 return null;
-            } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            } catch (RemoteException | RuntimeException | LinkageError e) {
                 Log.i(TAG, "moveRootTaskToDisplay failed, trying am: " + e);
             }
         }

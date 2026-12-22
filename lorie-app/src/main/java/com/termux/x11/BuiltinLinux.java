@@ -173,7 +173,8 @@ final class BuiltinLinux {
         };
         try {
             bl.c.registerReceiver(r, new android.content.IntentFilter(DEBUG_ACTION), "android.permission.INTERACT_ACROSS_USERS_FULL",
-                    null, Context.RECEIVER_EXPORTED);
+                    null,
+                    android.os.Build.VERSION.SDK_INT >= 33 ? Context.RECEIVER_EXPORTED : 0);
         } catch (RuntimeException e) {
             Log.w(TAG, "debug receiver", e);
         }
@@ -782,7 +783,7 @@ final class BuiltinLinux {
     }
 
     boolean canProbeVendorDriver() {
-        return installed() && gpu() && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R
+        return installed() && gpu()
                 && new File("/dev/kgsl-3d0").exists() && new File("/vendor/lib64/hw/vulkan.adreno.so").canRead();
     }
 

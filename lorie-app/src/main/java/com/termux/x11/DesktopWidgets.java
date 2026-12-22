@@ -482,11 +482,11 @@ final class DesktopWidgets {
             super.onLayout(changed,l,t,r,b);
             if(updated)changed();
         }
-        // This offscreen tile has its own output. Forwarding damage to the phone
-        // would invalidate the activity even though dispatchDraw is empty.
-        @android.annotation.SuppressLint("MissingSuperCall")
         @Override public void onDescendantInvalidated(View child,View target) {
-            changed();
+            // The provider renders into the desktop stream. A local decoration,
+            // if present, still participates in the ordinary phone hierarchy.
+            if (child == view) changed();
+            else super.onDescendantInvalidated(child,target);
         }
         void changed() {
             dirty=true;

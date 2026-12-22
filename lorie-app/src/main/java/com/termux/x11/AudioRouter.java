@@ -2,6 +2,10 @@ package com.termux.x11;
 
 import android.media.AudioAttributes;
 import android.media.AudioDeviceInfo;
+import android.media.AudioDeviceAttributes;
+import android.media.AudioManager;
+import android.media.AudioSystem;
+import android.media.audiopolicy.AudioProductStrategy;
 import android.util.Log;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -12,9 +16,8 @@ import java.util.List;
  * process, which holds MODIFY_AUDIO_ROUTING. This also decides where xdesx's own desktop audio goes: on the test phone
  * AudioTrack.setPreferredDevice could not move a track off HDMI to the speaker, and this could. Do not confirm it with
  * `dumpsys audio`, which did not list the preference even though routing changed: look at the routed device instead.
- * Everything is hidden API with names that changed between Android versions,
- * so each is looked up at run time and a mismatch comes back as an error message, not a crash. The preference probably
- * does not survive a reboot, and it is cleared when xdesx's session ends.
+ * Use the system AudioManager policy API, including on Android 11. Keep the low-level role calls
+ * for devices whose audio service cannot select an output. Clear through the same backend that set it.
  */
 final class AudioRouter {
     private static final String TAG = "XdesxInjector";
@@ -22,34 +25,36 @@ final class AudioRouter {
     private static final int ROLE_OUTPUT = 2;
     private static final int RESULT_OK = 0;
 
-    private List<Object> lastDevices;
+    private List<AudioDeviceAttributes> lastDevices;
 
     // Strategy numbers are vendor-specific. Never write another strategy just
     // because this device does not expose the attributes lookup.
-    private int appliedStrategy = -1;
-    private static int mediaStrategy() throws ReflectiveOperationException {
-        Class<?> strategy = Class.forName("android.media.audiopolicy.AudioProductStrategy");
+    private AudioProductStrategy applied;
+    private AudioManager manager;
+
+    static AudioProductStrategy mediaStrategy() throws ReflectiveOperationException {
         AudioAttributes media = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build();
-        return MediaStrategy.resolve(android.media.AudioManager.class, strategy, media,
-                android.media.AudioManager.STREAM_MUSIC);
+        return MediaStrategy.resolve(AudioManager.class, AudioProductStrategy.class, media, AudioManager.STREAM_MUSIC);
     }
 
-    private static int preferredRole(Class<?> audioSystem) {
+    private AudioManager manager() throws ReflectiveOperationException {
+        if (manager == null) manager = AppDisplay.shellContext().getSystemService(AudioManager.class);
+        return manager;
+    }
+
+    private static int preferredRole() {
         try {
-            return audioSystem.getField("DEVICE_ROLE_PREFERRED").getInt(null);
-        } catch (ReflectiveOperationException e) {
+            return AudioSystem.DEVICE_ROLE_PREFERRED;
+        } catch (NoSuchFieldError absent) {
             return DEVICE_ROLE_PREFERRED_FALLBACK;
         }
     }
 
     /** An app sees anonymised Bluetooth addresses, so find the real address here, by type and then by address. */
-    private static Object attributes(int type, String address) throws ReflectiveOperationException {
-        Class<?> c = Class.forName("android.media.AudioDeviceAttributes");
+    private AudioDeviceAttributes attributes(int type, String address) {
         AudioDeviceInfo sameType = null;
         try {
-            Method m = android.media.AudioManager.class.getMethod("getDevicesStatic", int.class);
-            AudioDeviceInfo[] devices = (AudioDeviceInfo[]) m.invoke(null, android.media.AudioManager.GET_DEVICES_OUTPUTS);
-            for (AudioDeviceInfo d : devices) {
+            for (AudioDeviceInfo d : manager().getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
                 if (d.getType() != type) continue;
                 if (d.getAddress().equals(address)) {
                     sameType = d;
@@ -60,40 +65,72 @@ final class AudioRouter {
         } catch (ReflectiveOperationException | RuntimeException e) {
             Log.i(TAG, "no device list: " + e);
         }
-        String real = sameType != null ? sameType.getAddress() : address;
-        return c.getConstructor(int.class, int.class, String.class).newInstance(ROLE_OUTPUT, type, real);
+        if (sameType != null) {
+            try { return new AudioDeviceAttributes(sameType); }
+            catch (RuntimeException | LinkageError incompatible) { address = sameType.getAddress(); }
+        }
+        return new AudioDeviceAttributes(ROLE_OUTPUT, type, address);
     }
 
-    /** Newer form of the clearing call: it wants the list of devices to remove. */
-    private Integer removeWithList(Class<?> system, int strategy, int role) throws ReflectiveOperationException {
-        List<Object> devices = lastDevices;
-        if (devices == null) {
-            devices = new ArrayList<>();
+    private boolean select(AudioProductStrategy policy, AudioDeviceAttributes output) {
+        try {
+            // Resolve both operations before making any change. Never leave a selection we can't undo.
+            AudioManager.class.getMethod("removePreferredDeviceForStrategy", AudioProductStrategy.class);
+            Method set = AudioManager.class.getMethod("setPreferredDeviceForStrategy",
+                    AudioProductStrategy.class, AudioDeviceAttributes.class);
+            return Boolean.TRUE.equals(set.invoke(manager(), policy, output));
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unsupported) {
+            Log.i(TAG, "preferred device unavailable, trying audio role: " + unsupported);
+            return false;
+        }
+    }
+
+    // A vendor may expose clear, an older remove, or per-device removal only.
+    static Integer clearRole(int strategy, List<AudioDeviceAttributes> devices) {
+        int role = preferredRole();
+        try {
+            return AudioSystem.clearDevicesRoleForStrategy(strategy, role);
+        } catch (NoSuchMethodError absent) {
             try {
-                system.getMethod("getDevicesForRoleAndStrategy", int.class, int.class, List.class).invoke(null, strategy, role, devices);
-            } catch (NoSuchMethodException e) {
-                return null;
+                return AudioSystem.removeDevicesRoleForStrategy(strategy, role);
+            } catch (NoSuchMethodError noBulkRemove) {
+                try {
+                    if (devices == null) {
+                        devices = new ArrayList<>();
+                        AudioSystem.getDevicesForRoleAndStrategy(strategy, role, devices);
+                    }
+                    return AudioSystem.removeDevicesRoleForStrategy(strategy, role, devices);
+                } catch (NoSuchMethodError unsupported) {
+                    return null;
+                }
             }
         }
-        try {
-            return (Integer) system.getMethod("removeDevicesRoleForStrategy", int.class, int.class, List.class).invoke(null, strategy, role, devices);
-        } catch (NoSuchMethodException e) {
-            return null;
-        }
+    }
+
+    static int setRole(int strategy, List<AudioDeviceAttributes> devices) {
+        return AudioSystem.setDevicesRoleForStrategy(strategy, preferredRole(), devices);
     }
 
     /** Returns null, or what went wrong. */
     synchronized String set(int type, String address) {
         try {
-            Class<?> system = Class.forName("android.media.AudioSystem");
-            List<Object> devices = new ArrayList<>();
-            devices.add(attributes(type, address));
-            Method m = system.getMethod("setDevicesRoleForStrategy", int.class, int.class, List.class);
-            int strategy = mediaStrategy();
+            AudioProductStrategy policy = mediaStrategy();
+            AudioDeviceAttributes output = attributes(type, address);
+            int strategy = policy.getId();
             Log.i(TAG, "media strategy " + strategy + ", output type " + type);
-            int result = (Integer) m.invoke(null, strategy, preferredRole(system), devices);
+            if ((applied == null || lastDevices == null) && select(policy, output)) {
+                applied = policy;
+                return null;
+            }
+            if (applied != null && lastDevices == null) {
+                // A failed change must not leave the system service tracking a different device.
+                return ShellText.code(ShellText.AUDIO_UNSUPPORTED, "setPreferredDeviceForStrategy");
+            }
+            List<AudioDeviceAttributes> devices = new ArrayList<>(1);
+            devices.add(output);
+            int result = setRole(strategy, devices);
             if (result != RESULT_OK) return ShellText.code(ShellText.AUDIO_RESULT, result);
-            appliedStrategy = strategy;
+            applied = policy;
             lastDevices = devices;
             return null;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
@@ -109,23 +146,27 @@ final class AudioRouter {
      *              killed may have left it. Without force, only what this process set is cleared.
      */
     synchronized String clear(boolean force) {
-        boolean hadOurs = appliedStrategy >= 0;
+        boolean hadOurs = applied != null;
         if (!hadOurs && !force) return null;
         try {
-            Class<?> system = Class.forName("android.media.AudioSystem");
-            int strategy = hadOurs ? appliedStrategy : mediaStrategy(), role = preferredRole(system);
-            Integer result = null;
-            // The clearing call has had different names and arguments, take what this version has
-            for (String name : new String[]{"clearDevicesRoleForStrategy", "removeDevicesRoleForStrategy"}) {
+            AudioProductStrategy policy = hadOurs ? applied : mediaStrategy();
+            if (lastDevices == null) {
                 try {
-                    result = (Integer) system.getMethod(name, int.class, int.class).invoke(null, strategy, role);
-                    break;
-                } catch (NoSuchMethodException ignored) { }
+                    Method remove = AudioManager.class.getMethod("removePreferredDeviceForStrategy", AudioProductStrategy.class);
+                    if (Boolean.TRUE.equals(remove.invoke(manager(), policy))) {
+                        applied = null;
+                        return null;
+                    }
+                    if (hadOurs) return ShellText.code(ShellText.AUDIO_CLEAR_RESULT, false);
+                } catch (ReflectiveOperationException | RuntimeException | LinkageError unsupported) {
+                    if (hadOurs) throw unsupported;
+                    // A previous process may have used the role fallback.
+                }
             }
-            if (result == null) result = removeWithList(system, strategy, role);
+            Integer result = clearRole(policy.getId(), lastDevices);
             if (result == null) return ShellText.code(ShellText.AUDIO_NO_CLEAR);
             if (result == RESULT_OK) {
-                appliedStrategy = -1;
+                applied = null;
                 lastDevices = null;
             }
             // With nothing set, the system may answer with an error. That is what we wanted anyway.

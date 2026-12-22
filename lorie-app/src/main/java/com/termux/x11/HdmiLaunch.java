@@ -1,5 +1,8 @@
 package com.termux.x11;
 
+import android.app.IActivityTaskManager;
+import android.os.RemoteException;
+
 import android.app.ActivityManager;
 import android.app.ActivityOptions;
 import android.content.ComponentName;
@@ -9,21 +12,20 @@ import android.os.Binder;
 import android.os.IBinder;
 import android.os.SystemClock;
 import android.util.Log;
-import java.lang.reflect.Method;
 import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 
 /** The identities a single explicit launch created, including an app's launcher trampoline. */
 final class HdmiLaunch {
-    private final Object atm;
+    private final IActivityTaskManager atm;
     final int display, user;
     final String pkg;
     private final IBinder cookie=new Binder();
     private final String identifier="xdesx-"+UUID.randomUUID();
     private final HashSet<Integer> previous=new HashSet<>(), owned=new HashSet<>();
     private long started;
-    private HdmiLaunch(Object atm,int display,int user,String pkg) {
+    private HdmiLaunch(IActivityTaskManager atm,int display,int user,String pkg) {
         this.atm=atm;
         this.display=display;
         this.user=user;
@@ -45,7 +47,7 @@ final class HdmiLaunch {
                 if (launch.activeTask()>=0) return launch;
                 SystemClock.sleep(50);
             } while (SystemClock.uptimeMillis()<deadline);
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+        } catch (ReflectiveOperationException | RemoteException | RuntimeException | LinkageError e) {
             Log.w("XDesX","direct HDMI launch",e);
         }
         if (launch!=null) launch.closeExcept(-1);
@@ -56,10 +58,10 @@ final class HdmiLaunch {
         return task.getClass().getField(field).getInt(task);
     }
 
-    private boolean snapshot() throws ReflectiveOperationException {
+    private boolean snapshot() throws ReflectiveOperationException, RemoteException {
         for (Object t:TaskMover.recentTasks(atm,user)) previous.add(number(t,"taskId"));
         boolean live=false;
-        for (Object t:(List<?>)atm.getClass().getMethod("getAllRootTaskInfos").invoke(atm)) {
+        for (Object t:TaskMover.allRoots(atm)) {
             previous.add(number(t,"taskId"));
             int[] children=(int[])t.getClass().getField("childTaskIds").get(t);
             if (children!=null) for (int id:children) previous.add(id);
@@ -68,29 +70,23 @@ final class HdmiLaunch {
         return live;
     }
 
-    private static boolean allowsMultiple(ComponentName target,int user) throws ReflectiveOperationException {
-        Object pm=Class.forName("android.app.AppGlobals").getMethod("getPackageManager").invoke(null);
-        ActivityInfo info;
-        try {
-            info=(ActivityInfo)pm.getClass().getMethod("getActivityInfo",ComponentName.class,long.class,int.class).invoke(pm,target,0L,user);
-        } catch(NoSuchMethodException old) {
-            info=(ActivityInfo)pm.getClass().getMethod("getActivityInfo",ComponentName.class,int.class,int.class).invoke(pm,target,0,user);
-        }
+    private static boolean allowsMultiple(ComponentName target,int user) throws RemoteException {
+        android.content.pm.IPackageManager pm = android.app.ActivityThread.getPackageManager();
+        ActivityInfo info = android.os.Build.VERSION.SDK_INT >= 33
+                ? pm.getActivityInfo(target, 0L, user) : pm.getActivityInfo(target, 0, user);
         return info!=null && (info.launchMode==ActivityInfo.LAUNCH_MULTIPLE || info.launchMode==ActivityInfo.LAUNCH_SINGLE_TOP);
     }
 
-    private void startActivity(ComponentName target) throws ReflectiveOperationException {
+    private void startActivity(ComponentName target) throws ReflectiveOperationException, RemoteException {
         Intent intent=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(target).setIdentifier(identifier)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK |
                         Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS | Intent.FLAG_ACTIVITY_NO_ANIMATION);
         ActivityOptions options=ActivityOptions.makeBasic().setLaunchDisplayId(display);
         ActivityOptions.class.getMethod("setLaunchCookie",IBinder.class).invoke(options,cookie);
         ActivityOptions.class.getMethod("setLaunchWindowingMode",int.class).invoke(options,1);
-        Method start=atm.getClass().getMethod("startActivityAsUser",Class.forName("android.app.IApplicationThread"),String.class,String.class,
-                Intent.class,String.class,IBinder.class,String.class,int.class,int.class,Class.forName("android.app.ProfilerInfo"),
-                android.os.Bundle.class,int.class);
         started=SystemClock.uptimeMillis();
-        int result=(int)start.invoke(atm,null,"com.android.shell",null,intent,null,null,null,0,0,null,options.toBundle(),user);
+        int result = atm.startActivityAsUser(null, "com.android.shell", null, intent, null, null,
+                null, 0, 0, null, options.toBundle(), user);
         if (result<0) throw new IllegalStateException("activity start returned "+result);
     }
 
@@ -98,7 +94,7 @@ final class HdmiLaunch {
     synchronized int activeTask() {
         int active=-1;
         try {
-            List<?> tasks=(List<?>)atm.getClass().getMethod("getAllRootTaskInfosOnDisplay",int.class).invoke(atm,display);
+            List<?> tasks=TaskMover.onDisplay(atm, display);
             int background=-1;
             for(Object t:tasks) {
                 int id=number(t,"taskId");
@@ -120,7 +116,7 @@ final class HdmiLaunch {
                 if (active<0 && TaskMover.visible(t)) active=id;
             }
             return active>=0?active:background;
-        } catch (ReflectiveOperationException | RuntimeException e) {
+        } catch (ReflectiveOperationException | RemoteException | RuntimeException | LinkageError e) {
             Log.w("XDesX","identify HDMI task",e);
             return -1;
         }

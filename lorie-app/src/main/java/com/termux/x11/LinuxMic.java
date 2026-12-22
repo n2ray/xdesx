@@ -77,12 +77,13 @@ final class LinuxMic implements AutoCloseable {
         thread = null;
     }
 
-    @android.annotation.SuppressLint("MissingPermission")  // checked in start()
     private void capture() {
         Thread self = Thread.currentThread();
         LocalSocket s = null;
         AudioRecord rec = null;
         try {
+            // Access may have changed between scheduling the worker and opening the recorder.
+            if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return;
             int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
             rec = new AudioRecord.Builder()
                     .setAudioSource(MediaRecorder.AudioSource.MIC)

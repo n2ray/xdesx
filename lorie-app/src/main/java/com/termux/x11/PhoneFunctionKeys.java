@@ -21,9 +21,11 @@ import android.content.SharedPreferences;
 /** Phone-local shortcut row. A short modifier tap arms one chord, a hold lasts until lift. */
 final class PhoneFunctionKeys extends LinearLayout {
     interface Sink { void key(int scan, boolean down); }
-    private final FrameLayout root;
-    private final View pad,viewport,handle;
-    private final Sink sink;
+    private FrameLayout root;
+    private View pad,viewport;
+    private final View handle;
+    private Sink sink;
+    private Consumer<String> insertText;
     private final LinearLayout row;
     private final Map<String,TextView> catalog=new LinkedHashMap<>();
     private final List<String> visible=new ArrayList<>();
@@ -37,50 +39,17 @@ final class PhoneFunctionKeys extends LinearLayout {
     private float fractionX, fractionY;
     private final int slop;
 
-    PhoneFunctionKeys(FrameLayout root, View pad, View viewport, Sink sink, Consumer<String> insertText, String moveLabel) {
-        super(root.getContext());
-        this.root=root;this.pad=pad;this.viewport=viewport;this.sink=sink;
+    public PhoneFunctionKeys(android.content.Context context) {
+        super(context);
+        String moveLabel=context.getString(com.termux.x11.app.R.string.xu_move_keys);
         slop=ViewConfiguration.get(getContext()).getScaledTouchSlop();
         setGravity(Gravity.CENTER_VERTICAL);
         setPadding(dp(3),dp(2),dp(3),dp(2));
         setClickable(true);
-        TextView grip=new TextView(getContext());
+        TextView grip = new Grip(context);
         grip.setText("⠿");grip.setGravity(Gravity.CENTER);grip.setContentDescription(moveLabel);
         handle=grip;
         addView(grip,dp(ClassicTheme.KEY_GRIP_DP),-1);
-        grip.setOnTouchListener(new OnTouchListener(){
-            float dx,dy;
-            boolean moved;
-            public boolean onTouch(View v,MotionEvent e) {
-                switch(e.getActionMasked()){
-                    case MotionEvent.ACTION_DOWN:
-                        dx=getX()-e.getRawX();
-                        dy=getY()-e.getRawY();
-                        moved=false;
-                        break;
-                    case MotionEvent.ACTION_MOVE:
-                        if(side){
-                            View area=floatingArea();
-                            int travelX=area.getWidth()-Math.min(dp(ClassicTheme.FLOAT_WIDTH_DP),area.getWidth());
-                            int travelY=root.getHeight()-getHeight();
-                            if(travelX>0)fractionX=unit((e.getRawX()+dx-area.getLeft())/travelX);
-                            if(travelY>0)fractionY=unit((e.getRawY()+dy)/travelY);
-                            moved=true;
-                            place();
-                        }
-                        break;
-                    case MotionEvent.ACTION_UP:
-                        if(moved && side)preferences.edit().putFloat(POSITION_X,fractionX)
-                                .putFloat(POSITION_Y,fractionY).apply();
-                        break;
-                    case MotionEvent.ACTION_CANCEL:
-                        loadPosition();
-                        place();
-                        break;
-                }
-                return true;
-            }
-        });
         scroll=new HorizontalScrollView(getContext()) {
             private int tickX;
             private long lastTick;
@@ -106,7 +75,7 @@ final class PhoneFunctionKeys extends LinearLayout {
         String[] labels={"Ctrl","Alt","/","←","↓","↑","→","Tab","Esc","↵","Space","⌫","Del"};
         for(int i=0;i<scans.length;i++) addKey(scans[i],labels[i]);
 
-        addText("@",insertText);
+        addText("@");
         addKey(42,"Shift");
         addKey(Router.MAC_COMMAND,"⌘").setContentDescription("Command");
         addKey(Router.MAC_OPTION,"⌥").setContentDescription("Option");
@@ -122,14 +91,19 @@ final class PhoneFunctionKeys extends LinearLayout {
         addKey(125,"Super");
         addKey(110,"Ins");addKey(58,"Caps");addKey(127,"Menu");
         for(String literal:new String[]{"~","|","\\","-","_","$","#","&","*","[","]","{","}",
-                "`","'","\"","=","+",":",";","<",">","(",")","!","^","%"}) addText(literal,insertText);
-        preferences=root.getContext().getSharedPreferences("xdesx-phone",0);
+                "`","'","\"","=","+",":",";","<",">","(",")","!","^","%"}) addText(literal);
+        preferences=getContext().getSharedPreferences("xdesx-phone",0);
         loadPosition();
         // function-key-order: the only one before 1.1.0-beta.33
         profiles=new KeyProfiles(preferences.getString(PROFILES,null),preferences.getString("function-key-order",null));
         showProfile();
-        root.addView(this,new FrameLayout.LayoutParams(-1,dp(ClassicTheme.KEY_ROW_DP)));
         setVisibility(GONE);
+    }
+
+    void attach(FrameLayout root, View pad, View viewport, Sink sink, Consumer<String> insertText) {
+        if (this.root != null) throw new IllegalStateException("Already attached");
+        this.root=root;this.pad=pad;this.viewport=viewport;this.sink=sink;this.insertText=insertText;
+        root.addView(this,new FrameLayout.LayoutParams(-1,dp(ClassicTheme.KEY_ROW_DP)));
         View.OnLayoutChangeListener reposition=(v,l,t,r,b,ol,ot,or,ob)->place();
         root.addOnLayoutChangeListener(reposition);
         pad.addOnLayoutChangeListener(reposition);
@@ -159,7 +133,7 @@ final class PhoneFunctionKeys extends LinearLayout {
     }
     CharSequence label(String id){return catalog.get(id).getText();}
     CharSequence description(String id){return catalog.get(id).getContentDescription();}
-    private void addText(String literal, Consumer<String> insertText){
+    private void addText(String literal){
         TextView key=new TextView(getContext());
         key.setText(literal);key.setGravity(Gravity.CENTER);key.setTextSize(14);
         key.setFocusable(false);key.setOnClickListener(v -> { tick(v); insertText.accept(literal); });
@@ -204,6 +178,82 @@ final class PhoneFunctionKeys extends LinearLayout {
         place();
     }
     void toggle(){boolean show=getVisibility()!=VISIBLE;release();setVisibility(show?VISIBLE:GONE);if(show)place();}
+    private void savePosition() {
+        preferences.edit().putFloat(POSITION_X,fractionX).putFloat(POSITION_Y,fractionY).apply();
+    }
+
+    private final class Grip extends androidx.appcompat.widget.AppCompatTextView {
+        private float startX, startY, initialX, initialY;
+        private boolean moved;
+
+        Grip(android.content.Context context) {
+            super(context);
+            setSoundEffectsEnabled(false);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            if (!side || root == null) return false;
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    startX=e.getRawX(); startY=e.getRawY();
+                    initialX=PhoneFunctionKeys.this.getX(); initialY=PhoneFunctionKeys.this.getY();
+                    moved=false;
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    float dx=e.getRawX()-startX, dy=e.getRawY()-startY;
+                    if (!moved && dx*dx + dy*dy <= slop*slop) break;
+                    View area=floatingArea();
+                    int travelX=area.getWidth()-PhoneFunctionKeys.this.getWidth();
+                    int travelY=root.getHeight()-PhoneFunctionKeys.this.getHeight();
+                    if (travelX>0) fractionX=unit((initialX+dx-area.getLeft())/travelX);
+                    if (travelY>0) fractionY=unit((initialY+dy)/travelY);
+                    moved=true;
+                    place();
+                    break;
+                case MotionEvent.ACTION_UP:
+                    if (moved) savePosition();
+                    else performClick();
+                    break;
+                case MotionEvent.ACTION_CANCEL:
+                    loadPosition();
+                    place();
+                    break;
+            }
+            return true;
+        }
+
+        @Override public boolean performClick() {
+            return super.performClick();
+        }
+
+        @Override public void onInitializeAccessibilityNodeInfo(android.view.accessibility.AccessibilityNodeInfo node) {
+            super.onInitializeAccessibilityNodeInfo(node);
+            node.setScrollable(true);
+            node.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP);
+            node.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN);
+            node.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT);
+            node.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT);
+        }
+
+        @Override public boolean performAccessibilityAction(int action, android.os.Bundle args) {
+            if (side && root != null) {
+                if (action == android.R.id.accessibilityActionScrollLeft) fractionX=unit(fractionX-.1f);
+                else if (action == android.R.id.accessibilityActionScrollRight) fractionX=unit(fractionX+.1f);
+                else if (action == android.R.id.accessibilityActionScrollUp ||
+                        action == android.R.id.accessibilityActionScrollDown) {
+                    int travel=Math.max(1,root.getHeight()-PhoneFunctionKeys.this.getHeight());
+                    fractionY=unit(PhoneFunctionKeys.this.getY()/travel +
+                            (action == android.R.id.accessibilityActionScrollUp ? -.1f : .1f));
+                } else return super.performAccessibilityAction(action,args);
+                place();
+                savePosition();
+                return true;
+            }
+            return super.performAccessibilityAction(action,args);
+        }
+    }
+
     private void loadPosition(){
         fractionX=preferences.getFloat(POSITION_X,.5f);
         fractionY=preferences.getFloat(POSITION_Y,Float.NaN);
@@ -211,7 +261,7 @@ final class PhoneFunctionKeys extends LinearLayout {
     private static float unit(float n){return Math.max(0f,Math.min(1f,n));}
     private View floatingArea(){return viewport.getVisibility()==VISIBLE ? viewport : pad;}
     private void place(){
-        if(getVisibility()!=VISIBLE || root.getWidth()<=0)return;
+        if(root==null || getVisibility()!=VISIBLE || root.getWidth()<=0)return;
         View area=side ? floatingArea() : pad;
         int left=area.getLeft(),w=side?Math.min(dp(ClassicTheme.FLOAT_WIDTH_DP),area.getWidth()):area.getWidth();
         if(w<=0)return;
@@ -237,12 +287,12 @@ final class PhoneFunctionKeys extends LinearLayout {
         for(Key k:keys.values())if(k.modifier && k.down)return true;
         return false;
     }
-    private final class Key extends TextView {
+    private final class Key extends androidx.appcompat.widget.AppCompatTextView {
         final int scan;final boolean modifier;
         boolean down,sticky,tracking,held,shortcut;
         float x,y;
         final Runnable hold=this::startHold;
-        Key(int scan,String label){super(root.getContext());this.scan=scan;modifier=scan==29||scan==56||scan==42||scan==125||scan!=Router.scan(scan);
+        Key(int scan,String label){super(PhoneFunctionKeys.this.getContext());this.scan=scan;modifier=scan==29||scan==56||scan==42||scan==125||scan!=Router.scan(scan);
             setText(label);setGravity(Gravity.CENTER);setTextSize(14);setClickable(true);setFocusable(false);}
         void paint(){setTextColor(ClassicTheme.keyText(dark));setBackgroundColor(down?ClassicTheme.keyDown(dark):Color.TRANSPARENT);setSelected(down);}
         void press(){if(!down){if(shortcut)sink.key(Router.MAC_COMMAND,true);sink.key(scan,true);down=true;}paint();}

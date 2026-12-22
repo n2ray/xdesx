@@ -20,7 +20,6 @@
     <string name="ok">确定</string>
     <string name="cancel">取消</string>
     <string name="menu_control_on">用这台设备操作手机</string>
-    <string name="menu_control_off">不再用这台设备操作手机</string>
     <string name="control_on">下次连接时，这台设备的触屏、鼠标和键盘可以操作手机</string>
     <string name="control_off">下次连接时只显示画面，不操作手机</string>
     <string name="bar_keyboard">键盘</string>
@@ -35,4 +34,7 @@
     <string name="moonlight">Moonlight 串流</string>
     <string name="moonlight_on">下次连接优先使用 Moonlight 串流</string>
     <string name="moonlight_off">下次连接使用 Xdesx 兼容模式</string>
+    <string name="network_reason">允许访问本地网络，手机才能发现并连接这台显示设备。</string>
+    <string name="network_grant">允许访问</string>
+    <string name="network_settings">打开权限设置</string>
 </resources>

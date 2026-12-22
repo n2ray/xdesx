@@ -20,7 +20,9 @@ find_package(Python3 REQUIRED)
 find_package(BISON REQUIRED)
 
 function(target_apply_patch patch_target d p)
-    execute_process(COMMAND "bash" "-c" "patch -p1 -d ${d} -i ${p} -R --dry-run > /dev/null 2>&1 || patch -p1 -N -d ${d} -i ${p} -r -")
+    # BSD patch may silently turn a failed reverse check into a forward one at EOF.
+    # Only the probe is forced. The real patch still refuses to apply twice.
+    execute_process(COMMAND "bash" "-c" "patch -p1 -d '${d}' -i '${p}' -R -f --dry-run > /dev/null 2>&1 || patch -p1 -N -d '${d}' -i '${p}' -r -")
 endfunction()
 
 set(test_compile_options

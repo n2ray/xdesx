@@ -38,7 +38,7 @@ interface InputSink {
      */
     default boolean pointerPlace(float[] out) { return false; }
     /** As pointerPlace, but both 0 to 1 of the whole screen (the Launchpad's arrow); a picture narrower or shorter
-     * than the screen says where in the picture otherwise (MacInput). */
+     * than the screen says where in the picture otherwise. */
     default boolean screenPlace(float[] out) { return pointerPlace(out); }
     /** That pointer is gone: the display's own cursor comes back. */
     default void pointerGone() { }

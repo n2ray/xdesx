@@ -4,7 +4,7 @@ buildscript {
     repositories {
         google()
         if (System.getenv('GITHUB_ACTIONS') == 'true') {
-            maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }
+            maven { url = 'https://maven-central.storage-download.googleapis.com/maven2/' }
         }
         mavenCentral()
     }
@@ -19,17 +19,16 @@ allprojects {
     repositories {
         google()
         if (System.getenv('GITHUB_ACTIONS') == 'true') {
-            maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }
+            maven { url = 'https://maven-central.storage-download.googleapis.com/maven2/' }
         }
         exclusiveContent {
-            forRepository { maven { url "https://jitpack.io" } }
+            forRepository { maven { url = "https://jitpack.io" } }
             filter {
-                includeModule("com.github.MuntashirAkon", "libadb-android")
                 includeModule("com.github.MuntashirAkon.spake2-java", "spake2-android")
             }
         }
         mavenCentral()
-        maven { url "https://jitpack.io" }
+        maven { url = "https://jitpack.io" }
     }
 }
 

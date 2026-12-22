@@ -2,14 +2,20 @@ apply plugin: 'com.android.application'
 apply from: '../lorie/version.gradle'
 
 android {
-    namespace 'io.github.n2ray.xdesk.receiver'
-    compileSdkVersion 34
+    lint {
+        if (project.hasProperty("xdesxStrictReleaseLint")) {
+            abortOnError = true
+            warningsAsErrors = true
+        }
+    }
+    namespace = 'io.github.n2ray.xdesk.receiver'
+    compileSdk = 37
     buildFeatures { buildConfig = true }
     defaultConfig {
         applicationId "io.github.n2ray.xdesk.receiver"
         // Old projectors and TV boxes run Android 7 or earlier
         minSdkVersion 21
-        targetSdkVersion 34
+        targetSdk = 37
         // Same version as xdesx itself, from -PxdesxVersion (see lorie/version.gradle)
         versionCode xdesxApkVersionCode
         versionName xdesxVersionName
@@ -26,12 +32,12 @@ android {
         }
     }
 
-    compileOptions.sourceCompatibility JavaVersion.VERSION_1_8
-    compileOptions.targetCompatibility JavaVersion.VERSION_1_8
+    compileOptions.sourceCompatibility JavaVersion.VERSION_11
+    compileOptions.targetCompatibility JavaVersion.VERSION_11
     buildTypes.release {
-        signingConfig signingConfigs.findByName('release')
+        signingConfig = signingConfigs.findByName('release')
         minifyEnabled true
-        shrinkResources true
+        shrinkResources = true
         proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
     }
 }

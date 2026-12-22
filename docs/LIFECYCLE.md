@@ -75,10 +75,11 @@ with the notification naming it and the microphone and camera types only while i
 A phone's defaults kill a desktop that nobody is looking at, in two independent ways.
 
 1. **Doze / app standby.** A foreground service keeps the process alive, but Doze suspends the network and the app's
-   jobs, which stops downloads and updates. The exemption is the system's own battery-optimisation one, asked for with
-   one dialog (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`); the app *reads* whether it is in force
-   (`PowerManager.isIgnoringBatteryOptimizations`, published as `battery=ON|OFF` in the status line) and offers the
-   dialog on one screen: **性能与电源 › 后台与电量** (settings › 性能与电源 in the panel), which says 已开启 / 未开启.
+   jobs, which stops downloads and updates. The exemption is controlled by Android's battery optimisation settings.
+   Select xdesx in the system list. On phones without that list, open Battery in the app details.
+   xdesx reads whether the exemption is in force
+   (`PowerManager.isIgnoringBatteryOptimizations`, published as `battery=ON|OFF` in the status line) and links to the
+   system settings from **性能与电源 › 后台与电量** (settings › 性能与电源 in the panel), which says 已开启 / 未开启.
    It is the owner's setting, not the build's: the acceptance check reports it as one.
 2. **Android's child-process limit** ("phantom process killer", Android 12+). Every process the app starts is a
    *phantom process* to ActivityManager (it is in the app's cgroup, but AMS never started it). When the device has more

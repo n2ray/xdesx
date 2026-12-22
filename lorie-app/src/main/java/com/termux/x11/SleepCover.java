@@ -19,6 +19,10 @@ import android.widget.TextView;
 public final class SleepCover extends FrameLayout {
     private final TextView card;
 
+    public SleepCover(Context c) {
+        this(c, null, c.getString(com.termux.x11.app.R.string.xdesx_name));
+    }
+
     public SleepCover(Context c, Display d, String text) {
         super(c);
         setBackgroundColor(Color.BLACK);

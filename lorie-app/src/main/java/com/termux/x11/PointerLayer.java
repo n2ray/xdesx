@@ -24,6 +24,7 @@ import java.lang.reflect.Method;
 final class PointerLayer {
     private static final String TAG = "XdesxInjector";
     private final SurfaceControl.Transaction t = new SurfaceControl.Transaction();
+    private final CursorPosition position = new CursorPosition();
     private SurfaceControl layer;
     private Surface surface;
     private int stack = -1, width, height, offsetX, offsetY, x, y;
@@ -43,7 +44,7 @@ final class PointerLayer {
             if (layer == null) {
                 if (image == null) return false;
                 layer = new SurfaceControl.Builder().setName("xdesx pointer")
-                        .setBufferSize(image.getWidth(), image.getHeight()).setFormat(PixelFormat.TRANSLUCENT)
+                        .setBufferSize(image.getWidth(), image.getHeight()).setFormat(PixelFormat.RGBA_8888)
                         .setOpaque(false).build();
                 Method setStack = SurfaceControl.Transaction.class.getMethod("setLayerStack", SurfaceControl.class, int.class);
                 setStack.invoke(t, layer, s);
@@ -60,8 +61,8 @@ final class PointerLayer {
             visible = show;
             x = atX;
             y = atY;
-            t.setLayer(layer, Integer.MAX_VALUE - 1).setPosition(layer, x - offsetX, y - offsetY)
-                    .setVisibility(layer, visible).apply();
+            t.setLayer(layer, Integer.MAX_VALUE - 1);
+            position.move(t, layer, x - offsetX, y - offsetY, width, height).setVisibility(layer, visible).apply();
             return true;
         } catch (Throwable e) {
             Log.w(TAG, "pointer layer unavailable", e);
@@ -77,7 +78,7 @@ final class PointerLayer {
         y = atY;
         if (layer == null || !visible) return;
         try {
-            t.setPosition(layer, x - offsetX, y - offsetY).apply();
+            position.move(t, layer, x - offsetX, y - offsetY, width, height).apply();
         } catch (RuntimeException e) {
             Log.w(TAG, "pointer layer move", e);
         }
@@ -95,7 +96,7 @@ final class PointerLayer {
 
     synchronized void show(boolean show) {
         visible = show;
-        if (layer != null) t.setPosition(layer, x - offsetX, y - offsetY).setVisibility(layer, show).apply();
+        if (layer != null) position.move(t, layer, x - offsetX, y - offsetY, width, height).setVisibility(layer, show).apply();
     }
 
     synchronized void release() {
@@ -153,12 +154,11 @@ final class PointerLayer {
         Log.i(TAG, "pointer layer: not trusted, at 0.8 opacity so touches pass");
     }
 
-    /** The display's layer stack, from the display manager's hidden DisplayInfo; -1 when the display is gone. */
-    private static int layerStack(int displayId) throws Exception {
-        Class<?> global = Class.forName("android.hardware.display.DisplayManagerGlobal");
-        Object dm = global.getMethod("getInstance").invoke(null);
-        Object info = global.getMethod("getDisplayInfo", int.class).invoke(dm, displayId);
-        if (info == null) return -1;
-        return info.getClass().getField("layerStack").getInt(info);
+    /** DisplayManager owns hotplug state. Only the compositor stack ID still needs a non-SDK getter. */
+    private static int layerStack(int displayId) throws ReflectiveOperationException {
+        android.view.Display display = AppDisplay.shellContext().getSystemService(android.hardware.display.DisplayManager.class)
+                .getDisplay(displayId);
+        if (display == null || !display.isValid()) return -1;
+        return (int) android.view.Display.class.getMethod("getLayerStack").invoke(display);
     }
 }

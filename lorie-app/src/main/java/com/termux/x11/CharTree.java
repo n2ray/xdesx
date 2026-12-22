@@ -5,7 +5,7 @@ import android.util.Log;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.file.Paths;
 
 /**
  * The guest's /sys/dev/char: the character devices a session presents, named as the kernel names them, by the major
@@ -38,7 +38,7 @@ final class CharTree {
         File link = new File(directory(), major + ":" + minor);
         try {
             Files.deleteIfExists(link.toPath());
-            Files.createSymbolicLink(link.toPath(), Path.of(guest));
+            Files.createSymbolicLink(link.toPath(), Paths.get(guest));
         } catch (IOException | RuntimeException e) {
             Log.w("xdesx", "sysfs: " + link, e);
         }

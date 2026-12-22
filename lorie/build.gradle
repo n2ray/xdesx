@@ -21,27 +21,32 @@ if (hostProjects.size() > 1)
 def hostProject = hostProjects[0]
 def hostApplicationId = hostProject.android.defaultConfig.applicationId ?: hostProject.android.namespace
 
+def sourceCommit = providers.exec {
+    commandLine 'git', 'rev-parse', 'HEAD'
+    ignoreExitValue = true
+}.standardOutput.asText.get().trim()
+
 android {
-    namespace 'com.termux.x11'
+    namespace = 'com.termux.x11'
     //noinspection GrDeprecatedAPIUsage
-    compileSdkVersion 34
-    ndkVersion termuxX11NdkVersion
+    compileSdk = 37
+    ndkVersion = termuxX11NdkVersion
     defaultConfig {
         minSdkVersion 30
         targetSdkVersion 34
         buildConfigField "String", "VERSION_NAME", "\"${xdesxVersionName}\""
-        buildConfigField "String", "COMMIT", "\"" + ("git rev-parse HEAD\n".execute().getText().trim() ?: (System.getenv('CURRENT_COMMIT') ?: "NO_COMMIT")) + "\""
+        buildConfigField "String", "COMMIT", "\"" + (sourceCommit ?: (System.getenv('CURRENT_COMMIT') ?: "NO_COMMIT")) + "\""
         buildConfigField "String", "APPLICATION_ID", "\"${hostApplicationId}\""
 
         consumerProguardFiles 'proguard-rules.pro'
     }
 
-    compileOptions.sourceCompatibility JavaVersion.VERSION_1_9
-    compileOptions.targetCompatibility JavaVersion.VERSION_1_9
+    compileOptions.sourceCompatibility JavaVersion.VERSION_11
+    compileOptions.targetCompatibility JavaVersion.VERSION_11
     externalNativeBuild.cmake.path "src/main/cpp/CMakeLists.txt"
-    packagingOptions.jniLibs.useLegacyPackaging false
-    buildFeatures.aidl true
-    buildFeatures.buildConfig true
+    packagingOptions.jniLibs.useLegacyPackaging = false
+    buildFeatures.aidl = true
+    buildFeatures.buildConfig = true
 }
 
 dependencies {
@@ -51,7 +56,7 @@ dependencies {
     implementation 'androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.0'
     implementation 'androidx.preference:preference:1.2.1'
     // MainActivity reads who made the X connection's socket, see madeByXServer
-    implementation "org.lsposed.hiddenapibypass:hiddenapibypass:6.1"
+    implementation "org.lsposed.hiddenapibypass:hiddenapibypass:6.2"
     compileOnly project(':shell-loader:stub')
 }
 afterEvaluate {

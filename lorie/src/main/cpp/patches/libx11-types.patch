@@ -1,0 +1,9 @@
+--- a/src/Xrm.c
++++ b/src/Xrm.c
+@@ -903,5 +903,5 @@
+ 		    table = *(prev = &table->next);
+ 		    if (!table || table->name != q ||
+-			!quarks[2] != table->leaf)
++			(quarks[2] == NULLQUARK) != table->leaf)
+ 			break; /* not found */
+ 		}

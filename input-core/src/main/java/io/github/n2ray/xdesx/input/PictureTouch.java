@@ -46,6 +46,8 @@ public final class PictureTouch implements ViewportGestures.Target {
         this.height = Math.max(1, height);
     }
 
+    public boolean tapped() { return gestures.tapped(); }
+
     public void onTouch(Touches e) {
         gestures.onTouch(e);
     }

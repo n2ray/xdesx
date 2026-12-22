@@ -1,5 +1,6 @@
 package com.termux.x11;
 
+import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
@@ -28,7 +29,7 @@ final class OutputCapture {
 
     synchronized ParcelFileDescriptor start() {
         stop();
-        AudioRecord r;
+        AudioRecord r = null;
         // Called over Binder from xdesx: AudioFlinger would otherwise check xdesx's own uid (an app without
         // CAPTURE_AUDIO_OUTPUT) instead of this process's. Seen as root, where the attribution comes from the
         // system context: "getInputForAttr ... EX_SECURITY ... uid: <xdesx>, packageName: android".
@@ -38,16 +39,32 @@ final class OutputCapture {
             // The system checks the package against the uid on Android 12 and later
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) b.setContext(AppDisplay.shellContext());
             int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT);
-            r = b.setAudioSource(MediaRecorder.AudioSource.REMOTE_SUBMIX)
-                .setAudioFormat(new AudioFormat.Builder()
+            // Use the two platform @SystemApi methods for privileged capture presets.
+            // Unlike the legacy constructor this retains the shell attribution on Android 12+.
+            AudioAttributes.Builder attributes = new AudioAttributes.Builder();
+            AudioAttributes.Builder.class.getMethod("setInternalCapturePreset", int.class)
+                    .invoke(attributes, MediaRecorder.AudioSource.REMOTE_SUBMIX);
+            AudioRecord.Builder.class.getMethod("setAudioAttributes", AudioAttributes.class)
+                    .invoke(b, attributes.build());
+            r = b.setAudioFormat(new AudioFormat.Builder()
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                     .setSampleRate(RATE)
                     .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
                     .build())
                 .setBufferSizeInBytes(Math.max(min, 8 * CHUNK))
                 .build();
+            if (r.getAudioSource() != MediaRecorder.AudioSource.REMOTE_SUBMIX) {
+                throw new IllegalStateException("Output capture source unavailable");
+            }
             r.startRecording();
+            if (r.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
+                throw new IllegalStateException("Output capture did not start");
+            }
+        } catch (SecurityException denied) {
+            if (r != null) r.release();
+            throw new IllegalStateException("Output capture permission denied", denied);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            if (r != null) r.release();
             // As text: Binder only carries some exception types
             throw new IllegalStateException(e.toString());
         } finally {

@@ -426,8 +426,19 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
     private final class PictureSurface extends android.view.View {
         PictureSurface(android.content.Context c) {
             super(c);
+            setSoundEffectsEnabled(false);
             setClickable(true);   // the fingers of one gesture keep coming here
             setWillNotDraw(true); // or the whole window is blended over the picture on every frame (placeArrow)
+        }
+
+        private boolean reportingTap;
+        @Override public boolean performClick() {
+            super.performClick();
+            if (!reportingTap && desktopInput != null) {
+                desktopInput.button(io.github.n2ray.xdesx.input.Input.LEFT, true);
+                desktopInput.button(io.github.n2ray.xdesx.input.Input.LEFT, false);
+            }
+            return true;
         }
 
         @Override public boolean onTouchEvent(android.view.MotionEvent e) {
@@ -443,6 +454,10 @@ public final class ScreenShareActivity extends Activity implements SurfaceHolder
                 for (int i = 0; i < e.getHistorySize(); i++)
                     picture.onTouch(com.termux.x11.MotionTouches.fill(touches, e, i));
             picture.onTouch(com.termux.x11.MotionTouches.fill(touches, e));
+            if (picture.tapped()) {
+                reportingTap = true;
+                try { performClick(); } finally { reportingTap = false; }
+            }
             return true;
         }
     }

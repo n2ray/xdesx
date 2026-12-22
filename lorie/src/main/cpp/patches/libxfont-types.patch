@@ -1,0 +1,9 @@
+--- a/src/bitmap/bitscale.c
++++ b/src/bitmap/bitscale.c
+@@ -1512,5 +1512,5 @@
+     bitmapFont->bitmaps = calloc(1, bytestoalloc);
+     if (!bitmapFont->bitmaps) {
+- fprintf(stderr, "Error: Couldn't allocate bitmaps (%d)\n", bytestoalloc);
++ fprintf(stderr, "Error: Couldn't allocate bitmaps (%zu)\n", bytestoalloc);
+ 	goto bail;
+     }

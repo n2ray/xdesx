@@ -23,7 +23,16 @@ final class TermuxCommand {
     }
 
     private static final String TAG = "xdesx";
-    private static final String BASH = "/data/data/com.termux/files/usr/bin/bash";
+    /** Use the installed package's directory for this Android user/profile. */
+    static String bashPath(Context c) {
+        try {
+            String dir = c.getPackageManager().getApplicationInfo("com.termux", 0).dataDir;
+            return dir == null ? null : new java.io.File(dir, "files/usr/bin/bash").getPath();
+        } catch (android.content.pm.PackageManager.NameNotFoundException | SecurityException unavailable) {
+            return null;
+        }
+    }
+
     static final String EXTRA_ID = "xdesk_command_id";
     /** Termux 结果里的键，见 termux-shared 的 PluginResultsService。err 不是 RESULT_OK 时命令没有运行。 */
     private static final String EXTRA_RESULT = "result", RESULT_STDOUT = "stdout", RESULT_STDERR = "stderr",
@@ -85,6 +94,8 @@ final class TermuxCommand {
      * command; a file that does not exist is not created (xdesk setup writes it).
      */
     static boolean editSession(Context c, String name) {
+        String bash = bashPath(c);
+        if (bash == null) return false;
         if (name == null || !name.matches("[A-Za-z0-9._+-]+")) return false;
         String f = "$HOME/.config/xdesk/sessions/" + name + ".sh";
         String script = "f=" + f + "; if [ ! -e \"$f\" ]; then echo \"No $f: run xdesk setup first\"; read -r _; exit 1; fi; "
@@ -92,7 +103,7 @@ final class TermuxCommand {
                 + "exec $e \"$f\"";
         Intent i = new Intent("com.termux.RUN_COMMAND");
         i.setClassName("com.termux", "com.termux.app.RunCommandService");
-        i.putExtra("com.termux.RUN_COMMAND_PATH", BASH);
+        i.putExtra("com.termux.RUN_COMMAND_PATH", bash);
         i.putExtra("com.termux.RUN_COMMAND_ARGUMENTS", new String[]{"-c", script});
         i.putExtra("com.termux.RUN_COMMAND_BACKGROUND", false);
         // 0: a new terminal session, shown in Termux's window
@@ -117,6 +128,8 @@ final class TermuxCommand {
 
     /** 在 bash -c 里运行。结果回到主线程；Termux 不理就没有回调，调用方自己算超时。 */
     static boolean run(Context c, String script, Callback callback) {
+        String bash = bashPath(c);
+        if (bash == null) return false;
         final int id;
         synchronized (PENDING) {
             id = nextId++;
@@ -135,7 +148,7 @@ final class TermuxCommand {
         PendingIntent pending = PendingIntent.getBroadcast(c, id, result, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
         Intent i = new Intent("com.termux.RUN_COMMAND");
         i.setClassName("com.termux", "com.termux.app.RunCommandService");
-        i.putExtra("com.termux.RUN_COMMAND_PATH", BASH);
+        i.putExtra("com.termux.RUN_COMMAND_PATH", bash);
         i.putExtra("com.termux.RUN_COMMAND_ARGUMENTS", new String[]{"-c", script});
         i.putExtra("com.termux.RUN_COMMAND_BACKGROUND", true);
         i.putExtra("com.termux.RUN_COMMAND_PENDING_INTENT", pending);

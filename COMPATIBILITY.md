@@ -2,6 +2,12 @@
 
 Use this page to look up a symptom, the devices tested and a workaround for installed releases. / 按现象查找已验证的解决办法。下面两项均在小米、Adreno 830、HDMI 和 xdesx 内置 Ubuntu 上复测。
 
+## Android host architecture · 主应用支持的处理器架构
+
+The xdesx Android host APK ships native libraries for ARM64 (`arm64-v8a`). ChromeOS on x86_64 is outside the supported host configurations. This limit applies to the host APK, not to the CPU of a computer using the browser receiver.
+
+xdesx 主应用仅提供 ARM64（`arm64-v8a`）原生库，不支持在 x86_64 ChromeOS 上安装运行。通过浏览器接收无线桌面的电脑不受主应用架构限制。
+
 ## Ubuntu file chooser does not appear · 点击「打开」没有文件选择框
 
 **Symptom / 现象** — SolidCraft’s **File → Open** opens no dialog. The Ubuntu session bus responds, but the desktop portal reports `No such interface “org.freedesktop.portal.FileChooser”`. On the tested Ubuntu apps r1 installation, the portal was installed and its GTK backend was missing.

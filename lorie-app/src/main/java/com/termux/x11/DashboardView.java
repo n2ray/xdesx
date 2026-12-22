@@ -88,6 +88,10 @@ final class DashboardView extends FrameLayout {
         }
     };
 
+    public DashboardView(Context c) {
+        this(c, c.getString(R.string.xd_dash_choose), true);
+    }
+
     DashboardView(Context c, String hintText, boolean showInput) {
         this(c, hintText, showInput, DASHBOARD);
     }
@@ -325,7 +329,7 @@ final class DashboardView extends FrameLayout {
         if (kind == COVER) {
             int level = batteryLevel(c);
             if (level >= 0) status.setText(c.getString(R.string.xd_dash_cover_status, level));
-            else status.setText(c.getString(R.string.xd_dash_sound_paused) + "   ·   " + c.getString(R.string.xd_dash_input_phone));
+            else status.setText(c.getString(R.string.xd_dash_status_pair, c.getString(R.string.xd_dash_sound_paused), c.getString(R.string.xd_dash_input_phone)));
             return;
         }
         if (kind == CAR) {

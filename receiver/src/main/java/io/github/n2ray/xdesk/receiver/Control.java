@@ -60,7 +60,18 @@ final class Control {
     private float wheelX, wheelY;
 
     /** What both engines make: the web display's messages. */
+    private boolean primaryTap;
+    boolean takePrimaryTap() {
+        boolean tap = primaryTap;
+        primaryTap = false;
+        return tap;
+    }
+
     private final GestureOutput out = new GestureOutput() {
+        @Override public void click(int button) {
+            if (button == Input.LEFT) primaryTap = true;
+            else super.click(button);
+        }
         @Override public void move(int dx, int dy) { Control.this.move(dx, dy); }
         @Override public void position(float x, float y) { Control.this.position(x, y); }
         @Override public void button(int b, boolean down) { Control.this.button(b, down); }

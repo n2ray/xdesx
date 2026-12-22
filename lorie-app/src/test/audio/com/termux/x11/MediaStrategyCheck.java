@@ -45,13 +45,13 @@ public final class MediaStrategyCheck {
     }
 
     public static void main(String[] args) throws Exception {
-        if (MediaStrategy.resolve(Manager.class, Strategy.class, MEDIA, MUSIC) != 0)
+        if (MediaStrategy.resolve(Manager.class, Strategy.class, MEDIA, MUSIC).getId() != 0)
             throw new AssertionError("manager-only lookup must accept strategy zero");
-        if (MediaStrategy.resolve(Object.class, OldStrategy.class, MEDIA, MUSIC) != 91)
+        if (MediaStrategy.resolve(Object.class, OldStrategy.class, MEDIA, MUSIC).getId() != 91)
             throw new AssertionError("legacy music strategy");
-        if (MediaStrategy.resolve(Empty.class, OldStrategy.class, MEDIA, MUSIC) != 91)
+        if (MediaStrategy.resolve(Empty.class, OldStrategy.class, MEDIA, MUSIC).getId() != 91)
             throw new AssertionError("empty manager result must try the legacy getter");
-        if (MediaStrategy.resolve(Mixed.class, Strategy.class, MEDIA, MUSIC) != 0)
+        if (MediaStrategy.resolve(Mixed.class, Strategy.class, MEDIA, MUSIC).getId() != 0)
             throw new AssertionError("a broken vendor entry must not hide a later match");
         try {
             MediaStrategy.resolve(Unmatched.class, Strategy.class, MEDIA, MUSIC);

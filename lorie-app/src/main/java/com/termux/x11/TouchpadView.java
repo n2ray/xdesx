@@ -24,22 +24,33 @@ final class TouchpadView extends View {
     private final String[] hints;
     private final float density;
     private final Tuning tuning;
-    private final Touchpad pad;
-    private final java.util.function.BooleanSupplier systemPointerRoute;
-    private final java.util.function.IntPredicate rightDrag;
+    private Touchpad pad;
+    private java.util.function.BooleanSupplier systemPointerRoute;
+    private java.util.function.IntPredicate rightDrag;
     private final Touches touches = new Touches();
     private boolean used, desktopStyled, desktopDark;
     private long lastSampleAt = Long.MIN_VALUE;
 
-    TouchpadView(Context c, final GestureOutput output) {
-        this(c, output, null, null);
-    }
+    private GestureOutput output;
+    private boolean primaryTap;
 
-    TouchpadView(Context c, final GestureOutput output, java.util.function.BooleanSupplier systemPointerRoute,
-                 java.util.function.IntPredicate rightDrag) {
+    public TouchpadView(Context c) {
         super(c);
         density = c.getResources().getDisplayMetrics().density;
         tuning = MotionTouches.tuning(this);
+        setSoundEffectsEnabled(false);
+        setBackground(new PadBackground(c, 16));
+        hint.setColor(Style.TEXT_DIM);
+        hint.setTextSize(15 * density);
+        hint.setTextAlign(Paint.Align.CENTER);
+        hints = new String[]{c.getString(R.string.xd_pad_hint_move), c.getString(R.string.xd_pad_hint_two), c.getString(R.string.xd_pad_hint_drag)};
+    }
+
+    void bind(GestureOutput output, java.util.function.BooleanSupplier systemPointerRoute,
+              java.util.function.IntPredicate rightDrag) {
+        if (pad != null) throw new IllegalStateException("Already bound");
+        this.output = output;
+        setClickable(true);
         this.systemPointerRoute = systemPointerRoute;
         this.rightDrag = rightDrag;
         tuning.desktopPad = systemPointerRoute != null;
@@ -48,16 +59,21 @@ final class TouchpadView extends View {
         pad = new Touchpad(tuning, MotionTouches.scheduler(this), new GestureOutput() {
             @Override public void move(int dx, int dy) { output.move(dx, dy); }
             @Override public void button(int b, boolean down) { output.button(b, down); }
-            @Override public void click(int b) { output.click(b); }
+            @Override public void click(int b) {
+                if (b == Input.LEFT) primaryTap = true;
+                else output.click(b);
+            }
             @Override public void scroll(int phase, float dx, float dy) { output.scroll(phase, dx, dy); }
             @Override public void action(int a, int arg) { output.action(a, arg); }
             @Override public void feedback(int kind) { haptic(TouchpadView.this, kind); }
         });
-        setBackground(new PadBackground(c, 16));
-        hint.setColor(Style.TEXT_DIM);
-        hint.setTextSize(15 * density);
-        hint.setTextAlign(Paint.Align.CENTER);
-        hints = new String[]{c.getString(R.string.xd_pad_hint_move), c.getString(R.string.xd_pad_hint_two), c.getString(R.string.xd_pad_hint_drag)};
+    }
+
+    @Override public boolean performClick() {
+        if (output == null) return super.performClick();
+        super.performClick();
+        output.click(Input.LEFT);
+        return true;
     }
 
     /** Its settings, also for fingers on a browser's page (WebTouch). */
@@ -104,6 +120,7 @@ final class TouchpadView extends View {
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
+        if (pad == null) return super.onTouchEvent(e);
         if (!used && e.getActionMasked() == MotionEvent.ACTION_DOWN) {
             used = true;
             invalidate();
@@ -125,16 +142,20 @@ final class TouchpadView extends View {
         }
         pad.onTouch(MotionTouches.fill(touches, e));
         lastSampleAt = e.getEventTime();
+        if (primaryTap) {
+            primaryTap = false;
+            performClick();
+        }
         return true;
     }
 
     /** 手势做不完了（INPUT.md §2 cancel）：按着的都松开。 */
     void cancel() {
-        pad.cancel();
+        if (pad != null) pad.cancel();
     }
 
     @Override protected void onDetachedFromWindow() {
-        pad.cancel();
+        if (pad != null) pad.cancel();
         super.onDetachedFromWindow();
     }
 }

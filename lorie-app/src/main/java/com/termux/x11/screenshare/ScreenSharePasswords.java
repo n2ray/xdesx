@@ -171,7 +171,8 @@ public final class ScreenSharePasswords {
         Executor main = activity.getMainExecutor();
         BiometricPrompt bp = new BiometricPrompt.Builder(activity)
             .setTitle(title)
-            .setAllowedAuthenticators(AUTH)
+            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG
+                    | BiometricManager.Authenticators.DEVICE_CREDENTIAL)
             .build();
         bp.authenticate(new BiometricPrompt.CryptoObject(cipher), signal, main,
             new BiometricPrompt.AuthenticationCallback() {

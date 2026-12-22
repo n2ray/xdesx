@@ -45,6 +45,7 @@ final class XdesxPhoneControls {
         XdesxCast wireless();
         /** False when the phone has to be set up first, which then has the screen. */
         boolean wirelessReady();
+        void openWireless(Runnable open);
         /** The desktop is on a cable: no wireless display meanwhile. */
         boolean onCable();
         void endSession();
@@ -493,8 +494,11 @@ final class XdesxPhoneControls {
             View wireless = row(devices,text(R.string.xu_wireless_display),R.drawable.xd_ic_display,
                     cable ? text(R.string.xu_wireless_cable) : wirelessStatus(),
                     cable ? RowKind.ACTION : RowKind.PAGE,() -> {
-                if (actions.wirelessReady()) show(Page.WIRELESS);
-                else sheet.dismiss();
+                if (!actions.wirelessReady()) { sheet.dismiss(); return; }
+                Dialog origin = sheet;
+                actions.openWireless(() -> {
+                    if (sheet == origin && showing() && !actions.onCable()) show(Page.WIRELESS);
+                });
             });
             wireless.setEnabled(!cable);
             if (cable) wireless.setAlpha(.5f);

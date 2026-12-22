@@ -62,6 +62,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Re
     private View overlay;
     private LinearLayout idleBox, pairBox, messageBox;
     private TextView idleTitle, idleHint, idleAddress, idleBody, footer;
+    private static final int REQUEST_NETWORK = 17;
+    private android.widget.Button networkButton;
+    private boolean networkGranted;
+    private boolean openPermissionSettings;
     private TextView pairTitle, pairHint, pairBody;
     private Chrome.Code pairCode;
     private TextView messageTitle, messageBody;
@@ -165,6 +169,19 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Re
                 Toast.makeText(this, getString(R.string.file_saved, where), Toast.LENGTH_LONG).show()));
 
         root = new FrameLayout(this) {
+            @Override public boolean onTouchEvent(MotionEvent event) {
+                if (controlling() && control.onTouch(event)) {
+                    if (control.takePrimaryTap()) performClick();
+                    return true;
+                }
+                return super.onTouchEvent(event);
+            }
+            @Override public boolean performClick() {
+                if (!controlling()) return super.performClick();
+                super.performClick();
+                control.click(1);
+                return true;
+            }
             /**
              * Nothing of this window is reported as transparent (as XDesk's MacActivity). A SurfaceView has its
              * window tell the compositor that the picture's rectangle is see-through, minus the views over it where
@@ -189,10 +206,11 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Re
         cursor.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
         cursor.setVisibility(View.GONE);
         root.addView(cursor, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.START));
+        root.setSoundEffectsEnabled(false);
         control = new Control(receiver, view, ui);
-        ime = new ImeView(this, control);
+        ime = new ImeView(this);
+        ime.bind(control);
         root.addView(ime, new FrameLayout.LayoutParams(1, 1));
-        root.setOnTouchListener((v, e) -> controlling() && control.onTouch(e));
         root.setOnHoverListener((v, e) -> controlling() && control.onMouse(e));
         root.setOnGenericMotionListener((v, e) -> controlling() && e.isFromSource(InputDevice.SOURCE_CLASS_POINTER)
                 && control.onMouse(e));
@@ -202,6 +220,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Re
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (r - l != or - ol || b - t != ob - ot) fitVideo();
         });
+        networkGranted = canReceive();
         setContentView(root);
         view.getHolder().addCallback(this);
         render();
@@ -235,6 +254,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Re
         add(idleBox, idleHint, 18);
         add(idleBox, idleAddress, 18);
         add(idleBox, idleBody, 12);
+        networkButton = new android.widget.Button(this);
+        networkButton.setOnClickListener(v -> requestNetwork());
+        add(idleBox, networkButton, 12);
         frame.addView(idleBox, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
 
         // Pairing: the name, four digit boxes and the hint, with a footer of its own (RecvPairing.dc.html)
@@ -400,6 +422,23 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Re
         return state == State.STREAMING && receiver.control;
     }
 
+    // Keep the new platform callback type out of the fields loaded on Android 5 TVs.
+    private Runnable removeRemoteBack;
+    private void updateRemoteBack(boolean active) {
+        if (Build.VERSION.SDK_INT < 33 || active == (removeRemoteBack != null)) return;
+        if (active) {
+            android.window.OnBackInvokedDispatcher dispatcher = getOnBackInvokedDispatcher();
+            android.window.OnBackInvokedCallback back = () -> {
+                if (controlling()) control.android(Control.ANDROID_BACK);
+            };
+            dispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, back);
+            removeRemoteBack = () -> dispatcher.unregisterOnBackInvokedCallback(back);
+        } else {
+            removeRemoteBack.run();
+            removeRemoteBack = null;
+        }
+    }
+
     /** A key on a real keyboard: it goes to the phone by its Linux key code. */
     private static boolean fromKeyboard(KeyEvent e) {
         if (e.getScanCode() <= 0) return false;
@@ -426,7 +465,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Re
                 if (!down || e.getRepeatCount() == 0) control.key(e.getScanCode(), down);
                 return true;
             }
-            if (k == KeyEvent.KEYCODE_BACK) {
+            if (Build.VERSION.SDK_INT < 33 && k == KeyEvent.KEYCODE_BACK) {
                 if (!down && !e.isCanceled()) control.android(Control.ANDROID_BACK);
                 return true;
             }
@@ -458,6 +497,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Re
     @Override
     protected void onStart() {
         super.onStart();
+        networkGranted = canReceive();
         started = true;
         displays.registerDisplayListener(displayListener, ui);
         if (clipboard != null) clipboard.addPrimaryClipChangedListener(clipChanged);
@@ -468,6 +508,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Re
     @Override
     protected void onStop() {
         started = false;
+        updateRemoteBack(false);
         update();
         displays.unregisterDisplayListener(displayListener);
         if (clipboard != null) clipboard.removePrimaryClipChangedListener(clipChanged);
@@ -512,8 +553,49 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Re
     }
 
     /** Runs the receiver exactly while the activity is started and has a surface to draw on */
+    private boolean canReceive() {
+        return Build.VERSION.SDK_INT < 37 ||
+                checkSelfPermission(android.Manifest.permission.ACCESS_LOCAL_NETWORK)
+                        == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void requestNetwork() {
+        if (Build.VERSION.SDK_INT < 37 || networkGranted) return;
+        if (openPermissionSettings) {
+            android.content.Intent details = new android.content.Intent(
+                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.fromParts("package", getPackageName(), null));
+            try {
+                startActivity(details);
+                return;
+            } catch (android.content.ActivityNotFoundException missing) {
+                // Some TV launchers provide only the runtime dialog.
+                openPermissionSettings = false;
+            }
+        }
+        requestPermissions(new String[]{android.Manifest.permission.ACCESS_LOCAL_NETWORK}, REQUEST_NETWORK);
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code != REQUEST_NETWORK || Build.VERSION.SDK_INT < 37) return;
+        networkGranted = canReceive();
+        openPermissionSettings = !networkGranted && results.length > 0 &&
+                !shouldShowRequestPermissionRationale(android.Manifest.permission.ACCESS_LOCAL_NETWORK);
+        update();
+        render();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        networkGranted = canReceive();
+        if (networkGranted) openPermissionSettings = false;
+        update();
+        render();
+    }
+
     private void update() {
-        boolean want = started && holder != null;
+        boolean want = started && holder != null && networkGranted;
         if (want == running) return;
         running = want;
         if (want) {
@@ -599,6 +681,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Re
     private void render() {
         overlay.setVisibility(state == State.STREAMING ? View.GONE : View.VISIBLE);
         boolean working = controlling();
+        updateRemoteBack(working && started);
         if (working != (bar.getVisibility() == View.VISIBLE)) {
             bar.setVisibility(working ? View.VISIBLE : View.GONE);
             openBar(false);
@@ -615,6 +698,15 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Re
         switch (state) {
             case IDLE: {
                 idleTitle.setText(store.name());
+                networkButton.setVisibility(networkGranted ? View.GONE : View.VISIBLE);
+                if (!networkGranted) {
+                    idleHint.setText(R.string.network_reason);
+                    idleAddress.setVisibility(View.GONE);
+                    idleBody.setVisibility(View.GONE);
+                    footer.setVisibility(View.GONE);
+                    networkButton.setText(openPermissionSettings ? R.string.network_settings : R.string.network_grant);
+                    break;
+                }
                 idleHint.setText(R.string.idle_hint);
                 List<String> addrs = Screen.addresses();
                 if (portBusy) {
@@ -638,8 +730,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Re
                     idleBody.setText("");
                     idleBody.setVisibility(View.GONE);
                 }
-                footer.setText(getString(R.string.idle_options) + " · "
-                        + getString(R.string.app_name) + " " + version());
+                footer.setText(getString(R.string.idle_footer, getString(R.string.idle_options),
+                        getString(R.string.app_name), version()));
                 break;
             }
             case PAIRING:

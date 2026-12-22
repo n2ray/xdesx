@@ -29,11 +29,15 @@ final class KeyInputView extends View {
     static final int SCAN_ESC = 1, SCAN_BACKSPACE = 14, SCAN_TAB = 15, SCAN_ENTER = 28, SCAN_CTRL = 29, SCAN_SHIFT = 42,
         SCAN_ALT = 56, SCAN_UP = 103, SCAN_LEFT = 105, SCAN_RIGHT = 106, SCAN_DOWN = 108, SCAN_DELETE = 111, SCAN_SUPER = 125;
 
-    private final Sink sink;
-    private final TextBridge bridge;
+    private Sink sink;
+    private TextBridge bridge;
 
-    KeyInputView(Context c, Sink sink) {
+    public KeyInputView(Context c) {
         super(c);
+    }
+
+    void bind(Sink sink) {
+        if (this.sink != null) throw new IllegalStateException("Already bound");
         this.sink = sink;
         bridge = new TextBridge(this, new TextBridge.Out() {
             @Override public void text(String s) { sink.text(s); }
@@ -124,18 +128,18 @@ final class KeyInputView extends View {
      * one that still carries several is summed in onMouse as before, and buttons do not depend on either.
      */
     private void unbufferedMouse() {
-        if (android.os.Build.VERSION.SDK_INT < 30) return;
         requestUnbufferedDispatch(android.view.InputDevice.SOURCE_CLASS_NONE);
-        requestUnbufferedDispatch(android.view.InputDevice.SOURCE_MOUSE_RELATIVE);
+        requestUnbufferedDispatch(android.view.InputDevice.SOURCE_CLASS_TRACKBALL);
     }
 
     @Override public void onPointerCaptureChange(boolean has) {
+        super.onPointerCaptureChange(has);
         if (has) unbufferedMouse();
-        sink.captureChanged(has);
+        if (sink != null) sink.captureChanged(has);
     }
 
     @Override public boolean onCheckIsTextEditor() {
-        return sink.macField()!=null || sink.phoneEditor();
+        return sink != null && (sink.macField()!=null || sink.phoneEditor());
     }
 
     /**
@@ -143,6 +147,7 @@ final class KeyInputView extends View {
      * so composing stays on the phone and corrections become backspaces and retyping on the target.
      */
     @Override public InputConnection onCreateInputConnection(EditorInfo o) {
+        if (sink == null) return null;
         final long id=++inputGeneration;
         android.widget.EditText field=sink.macField();
         if (field!=null) {

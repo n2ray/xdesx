@@ -7,7 +7,7 @@ import java.util.List;
 final class MediaStrategy {
     private MediaStrategy() {}
 
-    static int resolve(Class<?> manager, Class<?> strategy, Object media, int music)
+    static <T> T resolve(Class<?> manager, Class<T> strategy, Object media, int music)
             throws ReflectiveOperationException {
         // Android 17 on the 15 Ultra exposes the list on AudioManager only.
         // Some earlier frameworks expose it on AudioProductStrategy instead.
@@ -26,7 +26,7 @@ final class MediaStrategy {
                 try {
                     if (Boolean.TRUE.equals(supports.invoke(s, media))) {
                         int value = (Integer) id.invoke(s);
-                        if (value >= 0) return value;
+                        if (value >= 0) return strategy.cast(s);
                     }
                 } catch (ReflectiveOperationException | RuntimeException ignored) {
                     // A vendor strategy may reject the query. Keep checking the rest.
@@ -38,7 +38,7 @@ final class MediaStrategy {
             try {
                 if (legacy.invoke(s, music) != null) {
                     int value = (Integer) id.invoke(s);
-                    if (value >= 0) return value;
+                    if (value >= 0) return strategy.cast(s);
                 }
             } catch (ReflectiveOperationException | RuntimeException ignored) { }
         }

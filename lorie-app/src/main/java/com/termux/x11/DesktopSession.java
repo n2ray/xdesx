@@ -23,8 +23,6 @@ final class DesktopSession {
     }
 
     private static final String TAG = "xdesx";
-    private static final String BASH = "/data/data/com.termux/files/usr/bin/bash";
-    private static final String SCRIPT = "/data/data/com.termux/files/usr/bin/xdesk";
     /** 和 xdesx 命令里的 AUDIO_PORT 一致。 */
     private static final int AUDIO_PORT = 47130;
     /** Slow fallback for a connection change the window's callback did not report; the callback is the normal path. */
@@ -43,11 +41,11 @@ final class DesktopSession {
     private static DesktopSession instance;
 
     static synchronized DesktopSession get(Context c) {
-        if (instance == null) instance = new DesktopSession(c.getApplicationContext());
+        if (instance == null) instance = new DesktopSession((android.app.Application)c.getApplicationContext());
         return instance;
     }
 
-    private final Context context;
+    private final android.app.Application context;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final DesktopInput input = new DesktopInput();
     private Listener listener;
@@ -104,7 +102,7 @@ final class DesktopSession {
         return "export XDESK_NONCE=" + NONCE + "; ";
     }
 
-    private DesktopSession(Context c) {
+    private DesktopSession(android.app.Application c) {
         context = c;
     }
 
@@ -124,7 +122,8 @@ final class DesktopSession {
         audio = new AudioPlayer(AUDIO_PORT, AudioRoute.get(context));
         context.startForegroundService(new Intent(context, DesktopService.class));
         // 只用来区分是不是用户结束的。别的 App 发的没有 NONCE，不算
-        context.registerReceiver(stopped, new IntentFilter(ACTION_STOPPED), Context.RECEIVER_EXPORTED);
+        context.registerReceiver(stopped, new IntentFilter(ACTION_STOPPED),
+                android.os.Build.VERSION.SDK_INT >= 33 ? Context.RECEIVER_EXPORTED : 0);
         MainActivity.desktopConnectionListener = viewConnection;
         ui.post(poll);
     }
@@ -173,7 +172,8 @@ final class DesktopSession {
         if (stopping != null) return;
         if (active) abandon();
         stopping = name != null ? name : "";
-        context.registerReceiver(stopDone, new IntentFilter(ACTION_STOPPED), Context.RECEIVER_EXPORTED);
+        context.registerReceiver(stopDone, new IntentFilter(ACTION_STOPPED),
+                android.os.Build.VERSION.SDK_INT >= 33 ? Context.RECEIVER_EXPORTED : 0);
         ui.postDelayed(stopTimeout, STOP_TIMEOUT_MS);
         if (!run("stop")) stopFinished();
     }
@@ -192,15 +192,17 @@ final class DesktopSession {
     }
 
     private boolean run(String... args) {
+        String bash = TermuxCommand.bashPath(context);
+        if (bash == null) return false;
         // bash -c, so that xdesx gets the nonce in its environment. Arguments stay separate words: "$@"
         String[] argv = new String[args.length + 3];
         argv[0] = "-c";
-        argv[1] = nonceEnv() + "exec " + SCRIPT + " \"$@\"";
-        argv[2] = "xdesk";
+        argv[1] = nonceEnv() + "exec \"$0\" \"$@\"";
+        argv[2] = new java.io.File(new java.io.File(bash).getParentFile(), "xdesk").getPath();
         System.arraycopy(args, 0, argv, 3, args.length);
         Intent i = new Intent("com.termux.RUN_COMMAND");
         i.setClassName("com.termux", "com.termux.app.RunCommandService");
-        i.putExtra("com.termux.RUN_COMMAND_PATH", BASH);
+        i.putExtra("com.termux.RUN_COMMAND_PATH", bash);
         i.putExtra("com.termux.RUN_COMMAND_ARGUMENTS", argv);
         i.putExtra("com.termux.RUN_COMMAND_BACKGROUND", true);
         try {

@@ -706,7 +706,7 @@ void lorieRegisterBuffer(LorieBuffer* buffer) {
         LorieBuffer_sendHandleToUnixSocket(buffer, conn_fd);
         LorieBuffer_addToList(buffer, &registeredBuffers);
         desc = LorieBuffer_description(buffer);
-        log(INFO, "Sent shared buffer width %d stride %d height %d format %d type %d id %llu", desc->width, desc->stride, desc->height, desc->format, desc->type, desc->id);
+        log(INFO, "Sent shared buffer width %d stride %d height %d format %d type %d id %llu", desc->width, desc->stride, desc->height, desc->format, desc->type, (unsigned long long) desc->id);
     }
     lorieEventWriteUnlock();
 }

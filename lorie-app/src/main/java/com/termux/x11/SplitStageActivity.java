@@ -33,7 +33,7 @@ import rikka.shizuku.Shizuku;
  * <p>It does NOT start the injector's evdev reader (no configure): the phone's captured mouse and keys come from
  * the shell as an InputSink, like X and Mac content. The shell routes them here while {@link #isActive()}.
  */
-public final class SplitStageActivity extends Activity {
+public final class SplitStageActivity extends DesktopBackActivity {
     private static final String TAG = "XdesxSplit";
     static final String EXTRA_APPS = "apps", EXTRA_LABELS = "labels";
     private static final int LEFT = 0, RIGHT = 1;
@@ -240,7 +240,7 @@ public final class SplitStageActivity extends Activity {
             }
         };
 
-    @Override public void onBackPressed() {
+    @Override protected void desktopBack() {
         Log.i(TAG, "Back, closing");
         finishAndRemoveTask();
     }
@@ -601,7 +601,7 @@ public final class SplitStageActivity extends Activity {
             if (errorText != null) readout.setText(errorText);
             else {
                 String fps = getString(R.string.xd_split_readout, lastFps, lastFps);
-                readout.setText((activeSide == LEFT ? "◀ " : "") + fps + (activeSide == RIGHT ? " ▶" : ""));
+                readout.setText(getString(R.string.xd_frame_readout, activeSide == LEFT ? "◀ " : "", fps, activeSide == RIGHT ? " ▶" : ""));
             }
             ui.postDelayed(this, READOUT_MS);
         }

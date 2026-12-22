@@ -82,7 +82,7 @@ final class DesktopMacLogin {
         who.setPadding(0,dp(6),0,dp(18));
         box.addView(who);
 
-        secret=new EditText(owner) {
+        secret=new androidx.appcompat.widget.AppCompatEditText(owner) {
             @Override public boolean onTextContextMenuItem(int id) { return false; }
         };
         secret.setSingleLine();

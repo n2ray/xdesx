@@ -144,7 +144,13 @@ public final class ViewportGestures {
         requestFrame();
     }
 
+    private boolean tapped;
+
+    /** Only the last sample, never the end of a drag or a tap that stopped a fling. */
+    public boolean tapped() { return tapped; }
+
     public void onTouch(Touches e) {
+        tapped = false;
         if (e.action == Touches.CANCEL || e.count == 0) { cancel(); return; }
         if (e.action == Touches.DOWN) {
             boolean stopOnly = coast;
@@ -241,6 +247,7 @@ public final class ViewportGestures {
             boolean repeat = target.desktopActions() && previousClick >= 0 && firstDown-previousClick <= doubleTapMs &&
                     Math.hypot(x-clickX,y-clickY) <= slop;
             if (!repeat) { clickX = anchorX; clickY = anchorY; }
+            tapped = true;
             target.touch(Touches.DOWN,clickX,clickY);
             target.touch(Touches.UP,clickX,clickY);
             previousClick = repeat ? -1 : e.time;

@@ -79,12 +79,23 @@ public final class XdesxApp extends LorieApp implements Application.ActivityLife
     }
     private void localize(Context screen) {
         int choice=getSharedPreferences("xdesx-panel",MODE_PRIVATE).getInt("language",0);
-        Locale locale=choice==1?Locale.ENGLISH:choice==2?Locale.SIMPLIFIED_CHINESE:
-            choice==3?Locale.TRADITIONAL_CHINESE:Resources.getSystem().getConfiguration().getLocales().get(0);
+        // Preserve the user's fallback languages in system mode. A single locale loses the
+        // second preferred language when the first one isn't among our three translations.
+        android.os.LocaleList locales = Resources.getSystem().getConfiguration().getLocales();
+        if (choice >= 1 && choice <= 3) {
+            locales = new android.os.LocaleList(choice == 1 ? Locale.ENGLISH :
+                    choice == 2 ? Locale.SIMPLIFIED_CHINESE : Locale.TRADITIONAL_CHINESE);
+        } else if (android.os.Build.VERSION.SDK_INT >= 33) {
+            android.app.LocaleManager manager = screen.getSystemService(android.app.LocaleManager.class);
+            if (manager != null) {
+                android.os.LocaleList appLocales = manager.getApplicationLocales();
+                if (!appLocales.isEmpty()) locales = appLocales;
+            }
+        }
         Resources res=screen.getResources();
         Configuration config=new Configuration(res.getConfiguration());
-        if(locale.equals(config.getLocales().get(0)))return;
-        config.setLocale(locale);
+        if(locales.equals(config.getLocales()))return;
+        config.setLocales(locales);
         res.updateConfiguration(config,res.getDisplayMetrics());
     }
     private IInjector clipboardInjector;

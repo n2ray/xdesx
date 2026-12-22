@@ -318,6 +318,8 @@ jobs:
       with:
         distribution: 'temurin'
         java-version: '17'
+    - name: Install Android 17 platform for xdesx and the receiver
+      run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0"'
     - name: Fetch submodules
       run: |
         if ! git submodule update --init --recursive --jobs 8 --depth 1; then
@@ -428,11 +430,16 @@ jobs:
       run: python3 tools/screenshare/capabilities.py --check
     - name: Build
       env:
+        PUBLISH: ${{ inputs.publish }}
         XDESX_KEYSTORE_PASSWORD: ${{ secrets.XDESK_KEYSTORE_PASSWORD }}
         XDESX_KEY_ALIAS: ${{ secrets.XDESK_KEY_ALIAS }}
       # :input-core:test runs the shared gesture table (input-core/src/test/resources/gestures.json). In this step because
       # configuring the other projects needs its version and key settings.
-      run: ./gradlew -PxdesxVersion="$VERSION" :input-core:test :receiver:testDebugUnitTest :receiver:assembleRelease :lorie-app:assembleStandaloneRelease
+      run: |
+        if [ "$PUBLISH" = true ]; then
+          ./gradlew -PxdesxVersion="$VERSION" -PxdesxStrictReleaseLint :lorie-app:lintStandaloneRelease :receiver:lintRelease --continue
+        fi
+        ./gradlew -PxdesxVersion="$VERSION" :input-core:test :receiver:testDebugUnitTest :receiver:assembleRelease :lorie-app:assembleStandaloneRelease
     - name: Collect release files
       run: |
         mkdir out

@@ -19,6 +19,7 @@ import com.termux.x11.app.R;
 final class ActivationPage {
     interface Actions {
         void openPairingSettings();
+        void withPairingNetwork(Runnable action);
         /** 改用 Shizuku。没装 Shizuku 时这个选项不出现。 */
         void useShizuku();
         /** 用户自己离开了这一页。 */
@@ -196,11 +197,15 @@ final class ActivationPage {
             status.setText(R.string.xd_act_code_length);
             return;
         }
-        status.setTextColor(Style.TEXT_DIM);
-        status.setText(R.string.xd_act_pairing);
-        shell.pair(port, code, error -> {
-            status.setTextColor(Style.DANGER);
-            status.setText(error);
+        int selectedPort = port;
+        actions.withPairingNetwork(() -> {
+            if (!isShowing()) return;
+            status.setTextColor(Style.TEXT_DIM);
+            status.setText(R.string.xd_act_pairing);
+            shell.pair(selectedPort, code, error -> {
+                status.setTextColor(Style.DANGER);
+                status.setText(error);
+            });
         });
     }
 

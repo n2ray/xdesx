@@ -702,8 +702,9 @@ static KeyCode lorieAddKeysym(KeySym keysym, unused unsigned state) {
     if (key < xkb->min_key_code)
         key = getReusableKeycode(xkb);
 
-    if (!key)
+    if (!key) {
         return 0;
+    }
 
 	memset(&changes, 0, sizeof(changes));
 	memset(&cause, 0, sizeof(cause));

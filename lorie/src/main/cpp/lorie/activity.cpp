@@ -594,7 +594,7 @@ int LorieViewResources::xcallback(int fd, int events) {
                     const LorieBuffer_Desc* desc;
                     LorieBuffer_recvHandleFromUnixSocket(connFd, &buffer);
                     desc = LorieBuffer_description(buffer);
-                    log(INFO, "Received shared buffer width %d stride %d height %d format %d type %d id %llu", desc->width, desc->stride, desc->height, desc->format, desc->type, desc->id);
+                    log(INFO, "Received shared buffer width %d stride %d height %d format %d type %d id %llu", desc->width, desc->stride, desc->height, desc->format, desc->type, (unsigned long long) desc->id);
                     renderer.addBuffer(buffer);
                     break;
                 }

@@ -60,7 +60,7 @@ final class WebServer {
 
     private static WebServer instance;
 
-    private final Context context;
+    private final android.app.Application context;
     private final Handler ui = new Handler(Looper.getMainLooper());
     /** Takes messages for the user, on the main thread. Null while xdesx has no desktop open: nothing is served then. */
     private volatile Consumer<String> listener;
@@ -76,11 +76,11 @@ final class WebServer {
     private volatile long allowedAt;
 
     static synchronized WebServer get(Context c) {
-        if (instance == null) instance = new WebServer(c.getApplicationContext());
+        if (instance == null) instance = new WebServer((android.app.Application)c.getApplicationContext());
         return instance;
     }
 
-    private WebServer(Context c) {
+    private WebServer(android.app.Application c) {
         context = c;
     }
 

@@ -1,5 +1,6 @@
 package com.termux.x11;
 
+import android.hardware.input.InputManager;
 import android.os.Build;
 import android.os.SystemClock;
 import android.util.Log;
@@ -113,7 +114,7 @@ final class InputInjector {
         }
     }
 
-    private final Object inputManager;
+    private final InputManager inputManager;
     private final Method inject, setDisplayMotion, setDisplayKey, setActionButton;
     /** See resolveFocus. Only the methods this Android version has are set. */
     private Object taskManager;
@@ -158,25 +159,29 @@ final class InputInjector {
     private float swipeX, swipeY;
     private long lastSwipe;
 
-    /** Hidden APIs: fine here, because a process started through app_process has no hidden API restrictions. */
+    // Obtain the regular system service. The actual cross-app dispatch still needs shell privileges.
     InputInjector(CursorListener cursor) throws ReflectiveOperationException {
         this.cursor = cursor;
-        Class<?> manager;
-        try {
-            manager = Class.forName("android.hardware.input.InputManagerGlobal");  // Android 14 and newer
-        } catch (ClassNotFoundException e) {
-            manager = Class.forName("android.hardware.input.InputManager");
-        }
-        inputManager = manager.getMethod("getInstance").invoke(null);
-        inject = manager.getMethod("injectInputEvent", InputEvent.class, int.class);
+        inputManager = AppDisplay.shellContext().getSystemService(InputManager.class);
+        if (inputManager == null) throw new IllegalStateException("input service unavailable");
+        inject = InputManager.class.getMethod("injectInputEvent", InputEvent.class, int.class);
         setDisplayMotion = MotionEvent.class.getMethod("setDisplayId", int.class);
         setDisplayKey = KeyEvent.class.getMethod("setDisplayId", int.class);
         setActionButton = MotionEvent.class.getMethod("setActionButton", int.class);
     }
 
     /** Each X client keeps its own buttons, held keys and cursor geometry while sharing Android's input service. */
-    InputInjector forWindow() throws ReflectiveOperationException {
-        return new InputInjector(cursor);
+    InputInjector forWindow() {
+        return new InputInjector(this);
+    }
+
+    private InputInjector(InputInjector parent) {
+        cursor = parent.cursor;
+        inputManager = parent.inputManager;
+        inject = parent.inject;
+        setDisplayMotion = parent.setDisplayMotion;
+        setDisplayKey = parent.setDisplayKey;
+        setActionButton = parent.setActionButton;
     }
 
     void setProfile(AppInputProfile p) {
@@ -920,8 +925,8 @@ final class InputInjector {
     private void resolveFocus() {
         focusResolved = true;
         try {
-            Object binder = Class.forName("android.os.ServiceManager").getMethod("getService", String.class).invoke(null, "activity_task");
-            taskManager = Class.forName("android.app.IActivityTaskManager$Stub").getMethod("asInterface", android.os.IBinder.class).invoke(null, binder);
+            taskManager = TaskMover.taskManager();
+            if (taskManager == null) throw new IllegalStateException("activity task service unavailable");
         } catch (ReflectiveOperationException | RuntimeException e) {
             Log.w(TAG, "no activity task manager: keys may not reach the external display", e);
             return;

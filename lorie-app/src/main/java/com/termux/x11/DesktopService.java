@@ -24,6 +24,9 @@ public class DesktopService extends Service {
     private static final int REQUEST_END = 11;
     private static final Object WAKE_GUARD = new Object();
     private static PowerManager.WakeLock wakeLock;
+    private static final long LEASE_MS = 60 * 60 * 1000L;
+    private static final android.os.Handler renewal = new android.os.Handler(android.os.Looper.getMainLooper());
+    private static Runnable renewSession;
     private static boolean ending, running;
 
     static boolean isRunning() {
@@ -48,9 +51,28 @@ public class DesktopService extends Service {
         synchronized (WAKE_GUARD) {
             if (wakeLock == null) return;
             boolean needed = DesktopSession.get(app).isActive() || AppSession.get(app).isActive();
-            if (needed && !wakeLock.isHeld()) wakeLock.acquire();
-            else if (!needed && wakeLock.isHeld()) wakeLock.release();
+            if (needed && (!wakeLock.isHeld() || renewSession == null)) {
+                if (renewSession != null) renewal.removeCallbacks(renewSession);
+                android.content.Context context = app.getApplicationContext();
+                wakeLock.acquire(LEASE_MS);
+                renewSession = new Runnable() {
+                    @Override public void run() {
+                        synchronized (WAKE_GUARD) {
+                            if (renewSession != this) return;
+                            renewSession = null;
+                            updateWakeLock(context);
+                        }
+                    }
+                };
+                renewal.postDelayed(renewSession, LEASE_MS / 2);
+            } else if (!needed) releaseWakeLock();
         }
+    }
+
+    private static void releaseWakeLock() {
+        if (renewSession != null) renewal.removeCallbacks(renewSession);
+        renewSession = null;
+        if (wakeLock.isHeld()) wakeLock.release();
     }
 
     @Override public void onCreate() {
@@ -60,6 +82,7 @@ public class DesktopService extends Service {
         PowerManager pm = getSystemService(PowerManager.class);
         synchronized (WAKE_GUARD) {
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "xdesx:session");
+            wakeLock.setReferenceCounted(false);
         }
         updateWakeLock(this);
         running = true;
@@ -117,8 +140,6 @@ public class DesktopService extends Service {
             android.widget.Toast.makeText(app, app.getString(R.string.xd_service_not_moved), android.widget.Toast.LENGTH_LONG).show();
         }
         for (MainActivity m : new java.util.ArrayList<>(MainActivity.getInstances())) m.finishAndRemoveTask();
-        // A Mac's screen is xdesx's own activity on the external display: it would stay there, streaming
-        com.termux.x11.mac.MacActivity.finishAll();
         // 外接屏上的安卓应用移回手机。车机上的应用在 xdesx 自己的显示器上，AppSession 自己移回；Android Auto 的显示器上的东西不动
         android.view.Display real = TargetDisplay.real(app.getSystemService(android.hardware.display.DisplayManager.class));
         int external = real != null ? real.getDisplayId() : -1;
@@ -134,7 +155,7 @@ public class DesktopService extends Service {
         running = false;
         synchronized (WAKE_GUARD) {
             if (wakeLock != null) {
-                if (wakeLock.isHeld()) wakeLock.release();
+                releaseWakeLock();
                 wakeLock = null;
             }
         }

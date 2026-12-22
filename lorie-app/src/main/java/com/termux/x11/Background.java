@@ -19,8 +19,8 @@ import java.nio.charset.StandardCharsets;
  * (survey 8.4, risks 1 and 5).
  *
  * <p><b>Battery restrictions.</b> Without an exemption, a phone in Doze cuts network and jobs; the desktop survives
- * (a foreground service is exempt from the ordinary background limits) but its download and its updates stop. One
- * exemption, asked for here, one screen.
+ * (a foreground service is exempt from the ordinary background limits) but its download and its updates stop.
+ * The system battery settings control this exemption.
  *
  * <p><b>Android's child-process limit</b> ("phantom process killer", Android 12+). An app's own children are not
  * processes Android knows: it kills them when the device has more than
@@ -59,18 +59,15 @@ final class Background {
         return pm != null && pm.isIgnoringBatteryOptimizations(c.getPackageName());
     }
 
-    /**
-     * Asks for the exemption (one system dialog), or opens the list where it is switched on: the direct request is
-     * only honoured for apps that declare REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, and some ROMs ignore it entirely.
-     */
+    /** Let the user opt out in system settings. Some vendors only expose per-app battery controls. */
     static void requestBatteryExemption(Activity a) {
         try {
-            a.startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                    Uri.parse("package:" + a.getPackageName())));
+            a.startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
         } catch (RuntimeException e) {
             Log.w(TAG, "battery exemption request", e);
             try {
-                a.startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                a.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", a.getPackageName(), null)));
             } catch (RuntimeException again) {
                 Log.w(TAG, "battery exemption list", again);
             }

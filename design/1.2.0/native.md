@@ -2,6 +2,23 @@
 
 基线为 [v1.1.2](https://github.com/n2ray/xdesx/tree/v1.1.2)。[设计规范](design/index.html)描述目标，下面按实际接入情况跟进。[原生主题维护说明](../../tools/xdesx/theme/README.md)列出了生成和校验命令。
 
+## beta.18 后的发布检查
+
+正式发布需要主应用和 Android 接收端的 Release Lint 同时通过。任一端出现错误或警告，发布流程都会在上传前停止。测试签名构建不能替代这项检查。主应用和接收端用 Android 17 SDK 编译，最低系统分别为 Android 11 和 Android 5.0。主应用独立版的目标版本仍为 Android 14。
+
+构建脚本里的 Android 配置需要能被 Lint 独立解析。自定义任务放在 `lorie-app/xdesx-tasks.gradle`，主脚本内保留语言资源、权限相关版本和架构配置。切换语言后，核对中英文和繁体中文可离线切换，且桌面会话保持运行。
+
+输入服务通过系统包管理器核对调用方。验证失败时拒绝本次请求，下一次重试。仅缓存当前服务实例里已验证的完整 UID。输入派发、键鼠路由和显示标识仍有非公开方法，回归时需验证跨应用输入、窗口间按键隔离、外屏重连和直通退出后的设备归属。
+
+```sh
+./gradlew -PxdesxVersion=1.2.0 -PxdesxStrictReleaseLint :lorie-app:lintStandaloneRelease :receiver:lintRelease --continue
+```
+
+- Ubuntu 的「手机存储」授权仍由用户控制。允许后，会话里的程序可以直接读写 `/mnt/phone` 下的共享文件，外接卷从 `/mnt/usb` 进入。详见[文件访问范围](../../docs/security.md)。检查时要覆盖未授权、授权后重启 Ubuntu、U 盘热插拔、只读卷和撤销授权。
+- 电池优化改由系统设置控制。检查三种语言下的「打开电池设置」、手机列表选择和返回后的状态刷新。
+- [Android 接收端](../../receiver/README.md)在 Android 17 上获准访问本地网络后才监听和广播。检查首次拒绝、重试、授权、撤销、返回和遥控器操作。旧系统应直接待机。
+- 外屏尺寸和密度变更后检查铺满及恢复。确认有线显示、键鼠直通、音频路由、无线调试、Mac 配对与重连，不能以静态检查代替真机回归。
+
 ## beta.18 发布前验收
 
 - 切换屏幕和关闭宿主时释放旧视图及像素缓冲，保留绑定和布局。离屏组件更新只通知桌面绘制。用一次性 Android 15 模拟器运行 `bash tools/xdesx/widget-test/run.sh emulator-5554`，传入实际模拟器序列号。需要 JDK 17 或更高、Android SDK 35 和 Build Tools 35.0.0。用例使用独立包和临时证书，验证 12 个列表组件切到空屏后的回收、原 ID 恢复、关闭回收及刷新边界。

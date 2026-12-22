@@ -6,7 +6,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.List;
 
 /**
@@ -47,7 +47,7 @@ final class VideoTree {
             write(new File(node, "dev"), MAJOR + ":" + i + "\n");
             write(new File(node, "uevent"), "MAJOR=" + MAJOR + "\nMINOR=" + i + "\nDEVNAME=video" + i + "\n");
             try {
-                Files.createSymbolicLink(new File(node, "subsystem").toPath(), Path.of("/sys/class/video4linux"));
+                Files.createSymbolicLink(new File(node, "subsystem").toPath(), Paths.get("/sys/class/video4linux"));
             } catch (IOException | RuntimeException e) {
                 Log.w("xdesx", "sysfs: subsystem link", e);
             }

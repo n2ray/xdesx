@@ -12,6 +12,21 @@ final class RuntimePermissions {
         this.launch = launch;
     }
 
+    // A Mac launch and wireless discovery can overlap. Keep one continuation per
+    // operation and never replay a denied operation on a later grant.
+    private final LinkedHashMap<String, Runnable> networkActions = new LinkedHashMap<>();
+
+    void network(String id, Runnable action, int code, String permission) {
+        networkActions.putIfAbsent(id, action);
+        request(code, permission);
+    }
+
+    void networkResult(boolean granted) {
+        Runnable[] actions = networkActions.values().toArray(new Runnable[0]);
+        networkActions.clear();
+        if (granted) for (Runnable action : actions) action.run();
+    }
+
     boolean busy() { return !requests.isEmpty(); }
 
     void request(int code, String... permissions) {

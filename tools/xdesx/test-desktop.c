@@ -223,7 +223,7 @@ static void find_toggle(GtkWidget *w,gpointer data){
 }
 static void check_power(void){
     int saved=ui_language;
-    const char *labels[]={"Request exemption","申请豁免","申請豁免"};
+    const char *labels[]={"Open battery settings","打开电池设置","開啟電池設定"};
     const char *status[]={"Battery optimization is off for xdesx","xdesx 已获电池优化豁免","xdesx 已獲電池最佳化豁免"};
     for(ui_language=1;ui_language<=3;ui_language++){
         LinuxControls c={0};

@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-javac --release 8 -d "$out" lorie-app/src/main/java/com/termux/x11/UdpSender.java lorie-app/src/main/java/com/termux/x11/VideoPump.java lorie-app/src/main/java/com/termux/x11/AudioPacer.java \
+javac --release 11 -d "$out" lorie-app/src/main/java/com/termux/x11/UdpSender.java lorie-app/src/main/java/com/termux/x11/VideoPump.java lorie-app/src/main/java/com/termux/x11/AudioPacer.java \
     moonlight/src/main/java/io/github/rasulnurmamedow/moonlighthost/*.java \
     input-core/src/main/java/io/github/n2ray/xdesx/video/VideoWire.java \
     receiver/src/main/java/io/github/n2ray/xdesk/receiver/RtpVideo.java receiver/check/*.java

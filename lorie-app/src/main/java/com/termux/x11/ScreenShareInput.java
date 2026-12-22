@@ -9,7 +9,7 @@ import java.util.HashMap;
  * xdesx's touchpad and keyboard for a Mac reached through macOS Screen Sharing (ScreenShareSource). Screen Sharing
  * takes an absolute pointer: the touchpad's moves are added up here, in pixels of the Mac's virtual screen, and
  * the buttons and wheel go as the VNC button mask. The Mac receives layout-resolved X keysyms, with a
- * US mapping for sources that only supply scan codes. With xdesx's modifier translation on, Ctrl
+ * US mapping for sources that only supply scan codes. For physical keyboards, Ctrl
  * and Command trade places so the PC keyboard's Ctrl+C is the Mac's ⌘C. Text from the phone's keyboard goes as the
  * characters' keysyms. Keys held when the input leaves are let go (releaseAll).
  */
@@ -65,7 +65,7 @@ public final class ScreenShareInput implements InputSink {
         shown();
     }
 
-    /** A Mac's whole screen: the Dock and the notification centre over it as over a Sill Mac's desktop. */
+    /** The shared display represents the entire Mac desktop. */
     @Override public io.github.n2ray.xdesx.input.Caps caps() {
         return io.github.n2ray.xdesx.input.Caps.MAC_DESKTOP;
     }
@@ -184,7 +184,7 @@ public final class ScreenShareInput implements InputSink {
 
     public boolean deviceKey(int device, int scan, int layoutSym, boolean isDown) {
         long key = ((long) device << 32) | (scan & 0xffffffffL);
-        int sym = layoutSym != 0 ? translateModifier(layoutSym) : keysym(scan, device != PAD_KEYS && MacInput.translateModifiers);
+        int sym = layoutSym != 0 ? translateModifier(layoutSym) : keysym(scan, device != PAD_KEYS);
         if (sym == 0 && !down.containsKey(key)) return false;
         if (isDown) {
             if (down.containsKey(key)) return true;
@@ -210,7 +210,6 @@ public final class ScreenShareInput implements InputSink {
     }
 
     private static int translateModifier(int sym) {
-        if (!MacInput.translateModifiers) return sym;
         switch (sym) {
             case 0xffe3: return 0xffeb;
             case 0xffe4: return 0xffec;

@@ -9,7 +9,7 @@
     <string name="xd_back">Back</string>
     <string name="xd_cancel">Cancel</string>
     <string name="xd_apply">Apply</string>
-    <string name="xd_range">Must be between %1$d and %2$d</string>
+    <string name="xd_range">Allowed range: %1$d–%2$d</string>
 
     <!-- ActivationPage, PairingService, ShellActivation: activating the input service over wireless debugging -->
     <string name="xd_act_title">Activate input service</string>
@@ -241,4 +241,7 @@
 
     <!-- 0.7.0, A5a: the “Use Shizuku” page (Shizuku.dc.html) -->
     <string name="xu_rotation_failed">Could not rotate this display.</string>
+    <string name="xd_dash_status_pair" translatable="false">%1$s   ·   %2$s</string>
+    <string name="xd_percentage" translatable="false">%1$d%%</string>
+    <string name="xd_frame_readout" translatable="false">%1$s%2$s%3$s</string>
 </resources>

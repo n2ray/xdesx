@@ -2,17 +2,17 @@ apply plugin: 'com.android.library'
 apply from: '../lorie/version.gradle'
 
 android {
-    namespace 'io.github.n2ray.xdesx.moonlight'
+    namespace = 'io.github.n2ray.xdesx.moonlight'
     compileSdkVersion 34
-    ndkVersion termuxX11NdkVersion
+    ndkVersion = termuxX11NdkVersion
     defaultConfig {
         minSdkVersion 21
         consumerProguardFiles 'consumer-rules.pro'
     }
     externalNativeBuild.cmake {
         path "src/main/cpp/CMakeLists.txt"
-        version "3.22.1"
+        version = "3.22.1"
     }
-    compileOptions.sourceCompatibility JavaVersion.VERSION_1_8
-    compileOptions.targetCompatibility JavaVersion.VERSION_1_8
+    compileOptions.sourceCompatibility JavaVersion.VERSION_11
+    compileOptions.targetCompatibility JavaVersion.VERSION_11
 }

@@ -699,6 +699,14 @@ final class XdesxWindow {
     private boolean firstFrameSent;
     private int sentFrames;
     private long countedSince;
+    // Older ImageReader implementations acquire the image synchronously.
+    private static boolean readyForRead(Image image) throws java.io.IOException {
+        if (Build.VERSION.SDK_INT < 33) return true;
+        try (SyncFence fence=image.getFence()) {
+            return !fence.isValid() || fence.await(Duration.ofSeconds(1));
+        }
+    }
+
     private void frame(ImageReader src) {
         frame(src,false);
     }
@@ -737,14 +745,14 @@ final class XdesxWindow {
             hiddenReplay=false;
             try {
                 if (direct==null && (nativeFullscreen || minimized)) { image.close(); return; }
-                try (HardwareBuffer buffer=image.getHardwareBuffer(); SyncFence fence=image.getFence()) {
+                try (HardwareBuffer buffer=image.getHardwareBuffer()) {
                     boolean matches=buffer.getWidth()==src.getWidth() && buffer.getHeight()==src.getHeight();
                     if (traceStart!=0 && !matches && ++staleSizes<=3) stage("stale-size");
                     if (traceStart!=0 && !firstSizedImage && matches) {
                         firstSizedImage=true;
                         stage("first-sized-image");
                     }
-                    boolean ready=!fence.isValid() || fence.await(Duration.ofSeconds(1));
+                    boolean ready=readyForRead(image);
                     // A fence from a retired reader must not close a replacement
                     // window or repaint the proxy after a fullscreen switch.
                     if (stopped || src!=reader) { image.close(); return; }
