@@ -21,10 +21,16 @@ jobs:
         image='system-images;android-35;default;x86_64'
         sdkmanager 'platforms;android-35' 'build-tools;35.0.0' emulator "$image"
         sudo setfacl -m "u:$USER:rw" /dev/kvm
-        echo no | avdmanager create avd -n WidgetTest -k "$image"
+        export ANDROID_USER_HOME="$RUNNER_TEMP/widget-android"
+        export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+        mkdir -p "$ANDROID_AVD_HOME"
+        echo no | avdmanager create avd -n WidgetTest -k "$image" -p "$ANDROID_AVD_HOME/WidgetTest.avd"
+        test -f "$ANDROID_AVD_HOME/WidgetTest.ini"
         emulator -avd WidgetTest -port 5554 -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -memory 3072 >"$RUNNER_TEMP/emulator.log" 2>&1 &
+        emulator_pid=$!
         trap 'adb -s emulator-5554 emu kill || true' EXIT
         for i in {1..120}; do
+          kill -0 "$emulator_pid" 2>/dev/null || break
           if [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]]; then
             adb -s emulator-5554 shell wm dismiss-keyguard
             bash tools/xdesx/widget-test/run.sh emulator-5554
