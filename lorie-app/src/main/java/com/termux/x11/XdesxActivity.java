@@ -81,7 +81,10 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         @Override public void move(int dx,int dy) { movePointer(dx,dy); }
         @Override public void moveToFraction(float x,float y) { browserPointer(x,y); }
         @Override public void touches(int action,int[] ids,float[] x,float[] y) { browserTouches(action,ids,x,y); }
-        @Override public void touchMode(boolean tablet) { webTouch.onPicture(tablet); }
+        @Override public void touchMode(boolean tablet) {
+            if (webTouch.onPicture()!=tablet && remoteAppTouch) cancelRemoteTouch();
+            webTouch.onPicture(tablet);
+        }
         @Override public void warpTo(float x,float y) { input.warpTo(x,y); }
         @Override public boolean pointerPlace(float[] out) { return input.pointerPlace(out); }
         @Override public void pointerGone() { input.pointerGone(); }
@@ -230,7 +233,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         if(functionKeys!=null)functionKeys.release();
         releasePhoneKeys(-1);
         mouse.releaseMouse();
-        if (phoneViewport!=null) phoneViewport.cancelGestures();
+        cancelDesktopGestures();
         if (w.mac()) ScreenShareActivity.releaseInput(w.fullscreen()?external:w.displayId());
         switching=true;
         stopWindowCapture();
@@ -640,7 +643,20 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
     private int external = -1;
     private android.widget.LinearLayout column;
     private SurfaceView phoneScreen;
-    private PhoneDesktopViewport phoneViewport;
+    private PhoneDesktopViewport phoneViewport, carViewport;
+    private PhoneDesktopViewport.Scroll desktopScroll;
+    private PhoneDesktopViewport.DesktopActions desktopActions;
+    private WiredTouch wired;
+    private int webWidth,webHeight;
+    private boolean remoteAppTouch;
+    private void cancelRemoteTouch() {
+        if (webTouch!=null) webTouch.cancel();
+        if (!remoteAppTouch) return;
+        remoteAppTouch=false;
+        if (injector!=null) try {
+            injector.screenTouch(MotionEvent.ACTION_CANCEL,new int[0],new float[0],new float[0]);
+        } catch (RemoteException e) { Log.w("Xdesx","cancel app touch",e); }
+    }
     private boolean phoneMode, leavePhoneRequested;
     private int phoneDisplay = -1;
     private int boundPhoneDisplay = Display.INVALID_DISPLAY;
@@ -697,6 +713,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         showPhoneDesktop();
     }
     private void showPhoneDesktop() {
+        if (wired!=null) cancelWiredTouch(wired.view);
         phoneMode=true;
         updateDesktopRefresh();
         phoneViewport.reset();
@@ -853,6 +870,8 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         if (isFinishing() || isDestroyed() || injector == null || displays == null) return;
         if (app.carSurface != null && app.carSurface.isValid() && output() == null && (external < 0 || external == phoneDisplay)) {
             boundPhoneDisplay = Display.INVALID_DISPLAY;
+            if (wired!=null) cancelWiredTouch(wired.view);
+            setCarViewport(app.carViewport());
             carActive = true;
             AudioRoute.get(this).setCar(true);
             phoneMode = true;
@@ -862,7 +881,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
             LorieView.clearPhoneOutput(); // the car shows the display itself
             desktopSurface(app.carSurface, app.carWidth, app.carHeight);
         } else if (carActive) {
-            touchPhoneScreen(MotionEvent.ACTION_CANCEL,0,0);
+            setCarViewport(null);
             carActive = false;
             AudioRoute.get(this).setCar(false);
             if (!phoneMode) return;
@@ -876,8 +895,39 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         updateDesktopRefresh();
     }
 
-    void carTouch(int action,float x,float y) {
-        if (carActive && phoneDesktopActive()) touchPhoneScreen(action,x,y);
+    private void setCarViewport(PhoneDesktopViewport next) {
+        if (carViewport==next && (next==null || next.bound())) return;
+        if (carViewport!=null) carViewport.unbind();
+        carViewport=next;
+        if (next!=null) next.bind(this::touchPhoneScreen,desktopScroll,desktopActions);
+    }
+
+    private void cancelDesktopGestures() {
+        if (phoneViewport!=null) phoneViewport.cancelGestures();
+        if (carViewport!=null) carViewport.cancelGestures();
+        cancelRemoteTouch();
+        if (wired!=null) cancelWiredTouch(wired.view);
+    }
+
+    boolean wiredTouch(LorieView view,MotionEvent event) {
+        if (phoneMode || casting() || switching || gamePassthrough || linuxGameCapture || fullWindow!=null ||
+                external<=0 || view.getDisplay()==null || view.getDisplay().getDisplayId()!=external) return false;
+        if (event.getActionMasked()==MotionEvent.ACTION_DOWN) {
+            if (view!=DesktopInput.view()) return false;
+            if (wired!=null && wired.view!=view) cancelWiredTouch(wired.view);
+            if (wired==null && !TargetDisplay.isReal(view.getDisplay())) return false;
+            if (wired==null) wired=new WiredTouch(view,this::touchPhoneScreen,desktopScroll,desktopActions);
+        }
+        if (wired==null || wired.view!=view) return false;
+        wired.dispatch(event);
+        return true;
+    }
+
+    void cancelWiredTouch(LorieView view) {
+        if (wired!=null && wired.view==view) {
+            wired.close();
+            wired=null;
+        }
     }
     private void bindPhoneSurface(boolean force) {
         if (!phoneMode || carActive || injector == null || isFinishing() || isDestroyed() ||
@@ -994,9 +1044,12 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
     private boolean fingerDragging;
 
     private LorieView mapFinger(float x,float y) {
-        if (!phoneDesktopActive() || carActive || fullWindow!=null || gamePassthrough) return null;
-        // The layout is authoritative during rotation. No display lookup/allocation per move.
-        int width=phoneScreen.getWidth(),height=phoneScreen.getHeight();
+        if (!touchDesktop() || fullWindow!=null || gamePassthrough || linuxGameCapture) return null;
+        if (!phoneMode && !casting() && wired!=null) return input.mapLocalPoint(wired.view,x,y);
+        // A phone/car viewport is local to the visible surface. Insets have already been removed.
+        View surface=carActive ? carViewport : phoneScreen;
+        int width=casting()?webWidth:surface==null?0:surface.getWidth();
+        int height=casting()?webHeight:surface==null?0:surface.getHeight();
         return width>0 && height>0 ? input.mapPoint(external,width,height,x,y) : null;
     }
 
@@ -1007,9 +1060,8 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         return phoneMode && !switching && external>=0 && external==phoneDisplay;
     }
 
-    /** Fingers work the desktop on this phone, or on a browser's page. */
     private boolean touchDesktop() {
-        return phoneDesktopActive() || (casting() && !switching);
+        return !switching && (phoneDesktopActive() || casting() || wired!=null);
     }
     private boolean beginPhoneScroll(float x,float y) {
         if (!touchDesktop()) return true;
@@ -1036,8 +1088,9 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
 
     private void movePhoneScroll(float dx,float dy) {
         if (!touchDesktop() || external!=phoneScrollDisplay || fullWindow!=phoneScrollWindow) return;
-        float step=Tuning.SCROLL_STEP_DP*
-                (casting()?WirelessDisplay.get(this).webScale():getResources().getDisplayMetrics().density);
+        float density=casting()?WirelessDisplay.get(this).webScale():wired!=null?wired.density:
+                carViewport!=null?carViewport.getResources().getDisplayMetrics().density:getResources().getDisplayMetrics().density;
+        float step=Tuning.SCROLL_STEP_DP*density;
         // ViewportGestures delivers raw finger travel, unlike the already signed Touchpad output.
         float sign=pad.tuning().scrollSign();
         float horizontal=sign*dx/step, vertical=sign*dy/step;
@@ -1072,13 +1125,25 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
     /** Fingers on a browser's page, 0 to 1 across and down the picture. No fingers: the gesture is over. */
     private void browserTouches(int action,int[] ids,float[] x,float[] y) {
         Display d=ids.length>0 && casting() && !switching && !gamePassthrough ? displays.getDisplay(external) : null;
-        if (d==null) { webTouch.cancel(); return; }
+        if (d==null) { cancelRemoteTouch(); return; }
         android.graphics.Point size=outputSize(d);
+        if (action==MotionEvent.ACTION_DOWN) {
+            webWidth=size.x;
+            webHeight=size.y;
+        } else if (webWidth!=size.x || webHeight!=size.y) {
+            cancelRemoteTouch();
+            return;
+        }
         for (int i=0; i<ids.length; i++) { x[i]*=size.x-1; y[i]*=size.y-1; }
         if (webTouch.onPicture() && fullWindow!=null && fullWindow.androidEditor()) {
             // An Android app gets the fingers themselves, pinches and all
             webTouch.cancel();
-            try { if (injector!=null) injector.screenTouch(action,ids,x,y); }
+            try {
+                if (injector!=null) {
+                    injector.screenTouch(action,ids,x,y);
+                    remoteAppTouch=action!=MotionEvent.ACTION_UP && action!=MotionEvent.ACTION_CANCEL;
+                }
+            }
             catch(RemoteException e) { error(e.toString()); }
             return;
         }
@@ -1396,12 +1461,12 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         };
         column.setOrientation(android.widget.LinearLayout.VERTICAL);
         layout.addView(column,new android.widget.FrameLayout.LayoutParams(-1,-1));
-        PhoneDesktopViewport.Scroll desktopScroll=new PhoneDesktopViewport.Scroll() {
+        desktopScroll=new PhoneDesktopViewport.Scroll() {
             public boolean begin(float x,float y) {return beginPhoneScroll(x,y);}
             public void move(float dx,float dy) {movePhoneScroll(dx,dy);}
             public void end() {endPhoneScroll();}
         };
-        PhoneDesktopViewport.DesktopActions desktopActions=new PhoneDesktopViewport.DesktopActions() {
+        desktopActions=new PhoneDesktopViewport.DesktopActions() {
             public boolean fingerDown(float x,float y,float pixelsPerDp) {
                 fingerView=mapFinger(x,y);
                 if (fingerView==null) return false;
@@ -2207,6 +2272,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
             } catch(RemoteException e){Log.w("Xdesx","reattach desktop host",e);}
         }
         resumePhoneAfterDenial=false;
+        cancelDesktopGestures();
         external=d.getDisplayId();
         app.activeDesktopDisplay=external;
         if(external==WirelessDisplay.displayId())castDisplay=external;
@@ -2246,6 +2312,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         returningFromHdmi=false;
         returnedViewerTask=-1;
         leavePhoneRequested=false;
+        setCarViewport(null);
         phoneViewport.reset();
         releasePhoneKeys(-1);
         if (screenPressed) { input.button(1,false); screenPressed=false; }
@@ -2669,7 +2736,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         if (wiredRetry.targets(id) || awaitingViewer==id) place();
         updateDesktopRefresh();
         if (id==external) {
-            if (phoneViewport!=null) phoneViewport.cancelGestures();
+            cancelDesktopGestures();
             padCycle.finish(true);
             if (pad!=null) pad.cancel();
             router.cancelAll();
@@ -2886,7 +2953,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
             () -> runOnUiThread(() -> {
                 XdesxWindow closed=windows.remove(key);
                 if (closed!=null && closed==fullWindow) {
-                    if (phoneViewport!=null) phoneViewport.cancelGestures();
+                    cancelDesktopGestures();
                     fullWindow=null;
                     applyPhoneDensity(phoneDensity());
                     bindPhoneSurface(false); // the renderer draws into phoneScreen again, as after a toggle
@@ -3152,6 +3219,8 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         settingsHandler.removeCallbacks(dimPhone);
         ((XdesxApp)getApplication()).activeDesktopDisplay=Display.INVALID_DISPLAY;
         settingsHandler.removeCallbacks(followCastCursor);
+        cancelDesktopGestures();
+        setCarViewport(null);
         WirelessDisplay.get(this).setWebInput(null, null);
         if (castCursor != null) { castCursor.close(); castCursor = null; }
         if(cast!=null)cast.close();

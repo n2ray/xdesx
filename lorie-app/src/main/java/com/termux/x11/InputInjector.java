@@ -432,6 +432,12 @@ final class InputInjector {
             screenActive = true;
         }
         if (!screenActive) return;
+        // A disconnected receiver can no longer supply a final frame. Cancel only its live pointers.
+        if (masked==MotionEvent.ACTION_CANCEL && ids.length==0) {
+            screenActive=false;
+            fingers(MotionEvent.ACTION_CANCEL,screenDown,screenIds.length,screenIds,screenX,screenY);
+            return;
+        }
         screenIds = ids;
         screenX = new float[ids.length];
         screenY = new float[ids.length];

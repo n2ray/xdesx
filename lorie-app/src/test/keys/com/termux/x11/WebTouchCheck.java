@@ -11,7 +11,7 @@ public final class WebTouchCheck {
     private static final int DOWN = 0, UP = 1, MOVE = 2, SECOND_DOWN = 5 | 1 << 8, SECOND_UP = 6 | 1 << 8;
     private static final List<String> sent = new ArrayList<>();
     private static final Tuning like = new Tuning();
-    private static int moves, scrolls;
+    private static int moves, scrolls, target, probes, ends;
     private static float padX, padY;
 
     private static void expect(Object actual, Object wanted) {
@@ -46,6 +46,17 @@ public final class WebTouchCheck {
             @Override public void end() { sent.add("scrolled"); }
         }, new PhoneDesktopViewport.DesktopActions() {
             @Override public boolean available() { return true; }
+            @Override public boolean fingerDown(float x,float y,float density) {
+                expect(density,2f);
+                probes++;
+                return true;
+            }
+            @Override public int fingerTarget() { return target; }
+            @Override public boolean fingerPress(boolean drag,float x,float y) {
+                sent.add((drag?"drag":"button")+"@"+(int)x+","+(int)y);
+                return true;
+            }
+            @Override public void fingerEnd() { ends++; }
             @Override public void contextClick(float x, float y) { sent.add("context@" + (int) x + "," + (int) y); }
             @Override public void cycle(int direction) { }
             @Override public void finishCycle(boolean cancel) { }
@@ -80,6 +91,31 @@ public final class WebTouchCheck {
         expect(taken(), List.of("scrolled"));
         expect(scrolls > 0, true);
 
+        // The desktop answers the probe asynchronously. A control consumes the tap only once.
+        touch(web,DOWN,1,220,70);
+        target=io.github.n2ray.xdesx.input.ViewportGestures.BUTTON;
+        touch(web,UP,1,220,70);
+        expect(taken(),List.of("button@220,70"));
+        target=io.github.n2ray.xdesx.input.ViewportGestures.CORNER;
+        touch(web,DOWN,1,50,70);
+        touch(web,MOVE,1,90,120);
+        touch(web,SECOND_DOWN,2,90,120);
+        touch(web,UP,1,90,120);
+        List<String> resize=taken();
+        expect(resize.get(0),"drag@50,70");
+        expect(resize.get(resize.size()-1).startsWith("3@"),true);
+        expect(ends,probes);
+        touch(web,DOWN,1,50,70);
+        web.cancel();
+        web.cancel();
+        expect(ends,probes);
+        target=0;
+        touch(web,DOWN,1,80,40);
+        web.onPicture(false);
+        expect(ends,probes);
+        touch(web,UP,1,80,40);
+        expect(taken(),List.of());
+        int previous=probes;
         // As a touchpad the same finger moves the pointer, and two that tap are the right button
         web.onPicture(false);
         expect(web.onPicture(), false);
@@ -88,6 +124,7 @@ public final class WebTouchCheck {
         touch(web, UP, 1, 460, 200);
         expect(taken(), List.of());
         expect(moves > 0, true);
+        expect(probes,previous);
         touch(web, DOWN, 1, 300, 200);
         touch(web, SECOND_DOWN, 2, 300, 200);
         touch(web, SECOND_UP, 2, 300, 200);

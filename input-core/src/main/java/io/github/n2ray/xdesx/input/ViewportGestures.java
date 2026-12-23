@@ -8,7 +8,7 @@ public final class ViewportGestures {
         void transform(float ratio, float fromX, float fromY, float toX, float toY);
         void touch(int action, float x, float y);
         boolean beginScroll(float x, float y);
-        // Only the local phone supplies desktop decorations. Never wait for the X server.
+        // Direct desktop surfaces supply decoration targets. Never wait for the X server.
         default int fingerTarget() { return 0; }
         default boolean fingerPress(boolean drag, float x, float y) { return false; }
         void scroll(float dx, float dy);

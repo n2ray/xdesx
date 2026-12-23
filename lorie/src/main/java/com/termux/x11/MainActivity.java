@@ -1375,6 +1375,8 @@ public class MainActivity extends AppCompatActivity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus && getApplication() instanceof DesktopTouch)
+            ((DesktopTouch)getApplication()).cancelTouch(getLorieView());
         KeyInterceptor.recheck();
 
         // Pointer capture ends with focus, and only a focused window can ask for it
@@ -1660,7 +1662,17 @@ public class MainActivity extends AppCompatActivity {
         if(a!=null && a.getLorieView()!=null) a.applyPointerMode();
     }
 
+    /** Optional direct-touch owner in the desktop shell. Other viewers retain their input handler. */
+    public interface DesktopTouch {
+        boolean directTouch(LorieView view,MotionEvent event);
+        void cancelTouch(LorieView view);
+    }
+
     private boolean handleDesktopPointer(View parent,LorieView view,MotionEvent event) {
+        if (!linuxGameCapture && event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)
+                && event.getPointerCount()>0 && event.getToolType(0)==MotionEvent.TOOL_TYPE_FINGER
+                && getApplication() instanceof DesktopTouch
+                && ((DesktopTouch)getApplication()).directTouch(view,event)) return true;
         if(phonePointer && desktopNative && event.isFromSource(InputDevice.SOURCE_MOUSE) &&
                 event.getActionMasked()!=MotionEvent.ACTION_HOVER_EXIT) {
             phonePointer=false;

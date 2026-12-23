@@ -45,6 +45,15 @@ const IN_MOVE = 20, IN_BUTTON = 21, IN_KEY = 23, IN_TEXT = 24, IN_ABS = 25, IN_A
 
 const $ = id => document.getElementById(id);
 const stage = $('stage'), video = $('video'), rtcVideo = $('rtc'), canvas = $('canvas'), kbd = $('kbd');
+// Render feedback on the receiving screen, independent of the video frame rate.
+const tip = document.createElement('div');
+tip.id = 'finger-tip';
+tip.hidden = true;
+stage.appendChild(tip);
+function hideTip() { if (!tip.hidden) tip.hidden = true; }
+function pointTip(e) {
+  tip.style.transform = 'translate3d(' + (e.clientX - 6) + 'px,' + (e.clientY - 6) + 'px,0)';
+}
 const tools = $('tools'), handle = $('handle');
 const panel = $('panel'), statusEl = $('status'), awake = $('awake'), noteEl = $('note');
 const connectBtn = $('b-connect'), bar = $('bar'), hint = $('hint');
@@ -884,6 +893,8 @@ function releaseKeys() {
 function releaseAll() {
   for (const b of [...buttonsDown]) sendButton(b, false);
   releaseKeys();
+  hideTip();
+  stage.classList.remove('finger-active');
   if (fingers.length) sendTouches(3, 0);
   fingers.length = 0;
 }
@@ -923,6 +934,7 @@ function positionCursor(scale) {
   sprite.image.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) scale(' + k + ')';
 }
 function moveCursor(e, scale) {
+  if (mouseX === null) stage.classList.remove('finger-active');
   const entering = mouseX === null;
   mouseX = e.clientX; mouseY = e.clientY;
   positionCursor(scale);
@@ -933,7 +945,7 @@ function leaveCursor() {
   stage.classList.remove('mouse-ready');
 }
 stage.addEventListener('pointerenter', e => {
-  if (e.pointerType === 'mouse' && !locked()) moveCursor(e, pictureRect().scale);
+  if (e.pointerType === 'mouse' && !locked() && !stage.classList.contains('finger-active')) moveCursor(e, pictureRect().scale);
 });
 stage.addEventListener('pointerleave', e => {
   if (e.pointerType === 'mouse') leaveCursor();
@@ -1075,6 +1087,13 @@ function sendTouches(action, index) {
 function touchDown(e) {
   e.preventDefault();
   if (fingers.length >= 10) return;
+  if (e.pointerType === 'touch' && onPicture && !viewOnly && !appFullscreen && !fingers.length) {
+    leaveCursor();
+    lastAbs = -1;
+    stage.classList.add('finger-active');
+    pointTip(e);
+    tip.hidden = false;
+  } else hideTip();
   try { stage.setPointerCapture(e.pointerId); } catch (x) { /* fine */ }
   if (touchQueued) sendTouches(2, 0);
   let slot = 0;
@@ -1087,6 +1106,7 @@ stage.addEventListener('pointermove', e => {
   if (!f) return;
   e.preventDefault();
   f.x = e.clientX; f.y = e.clientY;
+  if (!tip.hidden) pointTip(e);
   if (DEBUG) noteInput();
   // Each finger has its own event: one message for all of them
   if (!touchQueued) { touchQueued = true; requestAnimationFrame(() => { if (touchQueued && fingers.length) sendTouches(2, 0); touchQueued = false; }); }
@@ -1094,6 +1114,7 @@ stage.addEventListener('pointermove', e => {
 function touchUp(e, cancelled) {
   const index = fingers.findIndex(f => f.id === e.pointerId);
   if (index < 0) return;
+  hideTip();
   if (cancelled) { sendTouches(3, 0); fingers.length = 0; return; }
   fingers[index].x = e.clientX; fingers[index].y = e.clientY;
   sendTouches(fingers.length === 1 ? 1 : 6, index);
@@ -1289,6 +1310,7 @@ function toolLabel(id, off, on, active) {
   button.classList.toggle('on', !!active);
 }
 function showWindowAction(active) {
+  hideTip();
   appFullscreen = active && !viewOnly;
   $('b-window').classList.toggle('hidden', !appFullscreen);
   $('b-home').classList.toggle('hidden', viewOnly || appFullscreen);
@@ -1309,6 +1331,9 @@ $('b-window').addEventListener('click', () => {
     ws.send(JSON.stringify({ action: 'returnWindow' }));
 });
 $('b-touch').addEventListener('click', () => {
+  if (fingers.length) sendTouches(3, 0);
+  fingers.length = 0;
+  hideTip();
   onPicture = !onPicture;
   store.set('touch', onPicture ? 'finger' : 'trackpad');
   showTouchMode();

@@ -8,9 +8,8 @@ import android.view.ViewConfiguration;
 import android.widget.FrameLayout;
 
 import io.github.n2ray.xdesx.input.Touches;
-import io.github.n2ray.xdesx.input.ViewportGestures;
 
-/** Magnify the phone's view of the desktop without resizing its virtual display. */
+/** Magnify the local view of the desktop without resizing its virtual display. */
 final class PhoneDesktopViewport extends FrameLayout {
     interface Touch { void send(int action, float x, float y); }
     interface Scroll {
@@ -32,10 +31,8 @@ final class PhoneDesktopViewport extends FrameLayout {
 
     final SurfaceView screen;
     private final Touches sample = new Touches();
-    private ViewportGestures gestures;
-    private DesktopActions actions;
+    private DesktopGestures gestures;
     private final float density=getResources().getDisplayMetrics().density;
-    private boolean finger, dot;
     private final TouchTip tip;
     private TouchpadView touchpad;
     private float zoom=1, left, top;
@@ -57,29 +54,26 @@ final class PhoneDesktopViewport extends FrameLayout {
     }
 
     void bind(Touch touch, Scroll scroll, DesktopActions desktop) {
-        Context context=getContext();
-        actions=desktop;
-        gestures = new ViewportGestures(MotionTouches.scheduler(this), new ViewportGestures.Target() {
-            public float zoom() { return zoom; }
-            public void transform(float ratio,float fromX,float fromY,float toX,float toY) {
-                float next = Math.max(1, Math.min(2.5f, zoom*ratio));
+        unbind();
+        gestures = new DesktopGestures(MotionTouches.scheduler(this),touch,scroll,desktop,
+                density,ViewConfiguration.get(getContext()).getScaledTouchSlop()) {
+            @Override public float zoom() { return PhoneDesktopViewport.this.zoom; }
+            @Override public void transform(float ratio,float fromX,float fromY,float toX,float toY) {
+                float next=Math.max(1,Math.min(2.5f,zoom*ratio));
                 setTransform(next,toX-(fromX-left)*next/zoom,toY-(fromY-top)*next/zoom);
             }
-            public void touch(int action,float x,float y) { touch.send(action,(x-left)/zoom,(y-top)/zoom); }
-            public int fingerTarget() { return dot ? desktop.fingerTarget() : 0; }
-            public boolean fingerPress(boolean drag,float x,float y) {
-                return dot && desktop.fingerPress(drag,(x-left)/zoom,(y-top)/zoom);
-            }
-            public boolean beginScroll(float x,float y) { return scroll.begin((x-left)/zoom,(y-top)/zoom); }
-            public void scroll(float dx,float dy) { scroll.move(dx/zoom,dy/zoom); }
-            public void endScroll() { scroll.end(); }
-            public boolean desktopActions() { return desktop.available(); }
-            public boolean canCycle() { return desktop.canCycle(); }
-            public void context(float x,float y) { desktop.contextClick((x-left)/zoom,(y-top)/zoom); }
-            public void cycle(int step) { desktop.cycle(step); }
-            public void finishCycle(boolean cancel) { desktop.finishCycle(cancel); }
-        },getResources().getDisplayMetrics().density,ViewConfiguration.get(context).getScaledTouchSlop(),
-                ViewConfiguration.getLongPressTimeout(),ViewConfiguration.getDoubleTapTimeout());
+            @Override float localX(float x) { return (x-left)/zoom; }
+            @Override float localY(float y) { return (y-top)/zoom; }
+            @Override void point(float x,float y) { tip.place(x,y,left,top,zoom); }
+            @Override void hide() { tip.hideTip(); }
+        };
+    }
+
+    boolean bound() { return gestures!=null; }
+
+    void unbind() {
+        cancelGestures();
+        gestures=null;
     }
 
     @Override protected void onLayout(boolean changed,int l,int t,int r,int b) {
@@ -107,18 +101,11 @@ final class PhoneDesktopViewport extends FrameLayout {
 
     void cancelGestures() {
         if (gestures!=null) gestures.cancel();
-        endFinger();
-    }
-
-    private void endFinger() {
-        if (finger) actions.fingerEnd();
-        finger=false;
-        if (dot) { dot=false; tip.hideTip(); }
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
-        if (!focused && finger) cancelGestures();
+        if (!focused && gestures!=null && gestures.touching()) cancelGestures();
     }
 
     private void setTransform(float scale,float x,float y) {
@@ -146,25 +133,11 @@ final class PhoneDesktopViewport extends FrameLayout {
                 && touchpad.onTouchEvent(event)) return true;
         if (gestures==null) return super.onTouchEvent(event);
         int action=event.getActionMasked();
-        if (action==MotionEvent.ACTION_DOWN) {
-            if (finger) cancelGestures();
-            finger=event.getToolType(0)==MotionEvent.TOOL_TYPE_FINGER &&
-                    event.isFromSource(android.view.InputDevice.SOURCE_TOUCHSCREEN) &&
-                    actions.fingerDown((event.getX()-left)/zoom,(event.getY()-top)/zoom,density/zoom);
-            dot=finger;
-        } else if (action==MotionEvent.ACTION_POINTER_DOWN && dot) {
-            if (gestures.draggingDecoration()) gestures.cancel();
-            dot=false;
-            tip.hideTip();
-        }
-        if (dot && (action==MotionEvent.ACTION_MOVE || action==MotionEvent.ACTION_DOWN)) {
-            tip.place(event.getX(),event.getY(),left,top,zoom);
-        }
         if (action == MotionEvent.ACTION_MOVE && !gestures.draggingDecoration())
             for (int i=0; i<event.getHistorySize(); i++)
-                gestures.onTouch(MotionTouches.fill(sample,event,i));
-        gestures.onTouch(MotionTouches.fill(sample,event));
-        if (action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL) endFinger();
+                gestures.onTouch(MotionTouches.fill(sample,event,i),true);
+        gestures.onTouch(MotionTouches.fill(sample,event),
+                event.isFromSource(android.view.InputDevice.SOURCE_TOUCHSCREEN));
         if (gestures.tapped()) performClick();
         if (event.getActionMasked()==MotionEvent.ACTION_UP && zoom<1.02f && zoom!=1) setTransform(1,0,0);
         return true;

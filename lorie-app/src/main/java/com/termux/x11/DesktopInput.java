@@ -125,6 +125,12 @@ final class DesktopInput implements InputSink {
         }
         return v.mapViewPointToDesktop(viewPoint) ? v : null;
     }
+    LorieView mapLocalPoint(LorieView v,float x,float y) {
+        if (v!=view()) return null;
+        viewPoint[0]=x;
+        viewPoint[1]=y;
+        return v.mapViewPointToDesktop(viewPoint) ? v : null;
+    }
     float desktopX() { return viewPoint[0]; }
     float desktopY() { return viewPoint[1]; }
 

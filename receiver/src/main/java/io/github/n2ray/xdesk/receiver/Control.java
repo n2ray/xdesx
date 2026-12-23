@@ -30,6 +30,7 @@ final class Control {
     /** The phone's switchboard and its app switcher, only for a phone that said FEATURES bit 0 (PROTOCOL.md). */
     static final int ANDROID_OVERVIEW = 4, ANDROID_SWITCHER = 5;
     /** FEATURES bit 0: the phone handles ANDROID 4 and 5. */
+    static final int FEATURE_DESKTOP_TOUCH = 128;
     private static final int FEATURE_ACTIONS = 1;
     /** FEATURES bit 4: the phone takes SCROLL_FINE (33), fractions of a wheel step with their phase. */
     private static final int FEATURE_SCROLL_FINE = 16, SCROLL_FINE = 33;
@@ -120,6 +121,10 @@ final class Control {
     /** A touch on the screen, or a mouse with a button down. */
     boolean onTouch(MotionEvent e) {
         if (e.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) return onMouse(e);
+        if (desktopFingers() && e.getToolType(0)==MotionEvent.TOOL_TYPE_FINGER) {
+            sendTouches(e);
+            return true;
+        }
         // The phone's keyboard on the picture is pressed where the finger is, even when the rest is a touchpad
         if (e.getActionMasked() == MotionEvent.ACTION_DOWN) onKeys = onKeyboard(e.getY());
         if (onKeys) return onKeys(e);
@@ -201,6 +206,7 @@ final class Control {
         if (on == touchpad) return;
         release();
         touchpad = on;
+        if (desktopFingers()) touchMode(!on);
     }
 
     boolean touchpad() {
@@ -209,7 +215,7 @@ final class Control {
 
     /** The phone's app takes fingers (像平板, input mode 2): direct touch passes a finger, not a mouse. */
     void setFingers(boolean on) {
-        if (!on) cancelTouches();
+        if (!on && !desktopFingers()) cancelTouches();
         direct.setFingers(on);
     }
 
@@ -408,7 +414,9 @@ final class Control {
     }
 
     /** What the phone said in FEATURES (Session): bit 0 it handles ANDROID 4 and 5. */
+    boolean desktopFingers() { return (features & FEATURE_DESKTOP_TOUCH)!=0; }
     void setFeatures(int bits) {
+        if (((features ^ bits) & FEATURE_DESKTOP_TOUCH)!=0) release();
         if (((features ^ bits) & FEATURE_SCROLL_FINE) != 0) mouseWheel.clear();
         features = bits;
     }

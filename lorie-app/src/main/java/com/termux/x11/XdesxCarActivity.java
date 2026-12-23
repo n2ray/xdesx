@@ -12,24 +12,17 @@ import android.view.WindowInsetsController;
 
 /** A parked car hosts a surface of the existing X desktop. Android Auto owns its lifecycle. */
 public final class XdesxCarActivity extends Activity implements SurfaceHolder.Callback {
-    private CarTouchSurface screen;
+    PhoneDesktopViewport viewport;
+    private android.view.SurfaceView screen;
     private boolean resumed;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        screen = new CarTouchSurface(this);
+        viewport = new PhoneDesktopViewport(this);
+        screen = viewport.screen;
         screen.getHolder().addCallback(this);
-        screen.routeTo((view, event) -> {
-            XdesxActivity controller = ((XdesxApp)getApplication()).desktopController;
-            if (!resumed || controller == null) return false;
-            int action = event.getActionMasked();
-            if (action == android.view.MotionEvent.ACTION_POINTER_DOWN) action = android.view.MotionEvent.ACTION_CANCEL;
-            if (event.getPointerCount() == 1 || action == android.view.MotionEvent.ACTION_CANCEL)
-                controller.carTouch(action, event.getX(), event.getY());
-            return true;
-        });
         getWindow().setDecorFitsSystemWindows(false);
-        setContentView(screen.inSafeArea());
+        setContentView(CarTouchSurface.inSafeArea(viewport));
     }
 
     @Override protected void onResume() {
@@ -66,19 +59,23 @@ public final class XdesxCarActivity extends Activity implements SurfaceHolder.Ca
         Rect frame = screen.getHolder().getSurfaceFrame();
         if (frame.isEmpty()) return;
         android.util.Log.i("Xdesx","car surface "+frame.width()+"x"+frame.height()
-                +" at "+screen.getLeft()+","+screen.getTop());
+                +" at "+viewport.getLeft()+","+viewport.getTop());
         ((XdesxApp)getApplication()).carOutput(this, screen.getHolder().getSurface(), frame.width(), frame.height());
     }
 
     @Override protected void onPause() {
         resumed = false;
-        ((XdesxApp)getApplication()).carOutput(this, null, 0, 0);
+        detachOutput();
         super.onPause();
     }
 
     @Override public void surfaceCreated(SurfaceHolder holder) {}
     @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) { publish(); }
-    @Override public void surfaceDestroyed(SurfaceHolder holder) {
+    @Override public void surfaceDestroyed(SurfaceHolder holder) { detachOutput(); }
+
+    private void detachOutput() {
+        // The controller can be between service connections and unable to process a surface update.
+        viewport.unbind();
         ((XdesxApp)getApplication()).carOutput(this, null, 0, 0);
     }
 }

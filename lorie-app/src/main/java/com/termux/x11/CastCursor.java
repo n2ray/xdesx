@@ -151,7 +151,7 @@ final class CastCursor {
         if (screen.x <= 0 || screen.y <= 0) return;
         float x = (origin[0] + viewport.left + (p.x - source.left) * viewport.width() / source.width()) / screen.x;
         float y = (origin[1] + viewport.top + (p.y - source.top) * viewport.height() / source.height()) / screen.y;
-        boolean inside = source.contains(p.x, p.y);
+        boolean inside = !view.isFingerCursorHidden() && source.contains(p.x, p.y);
         Bitmap changed = image == sent ? null : image;
         if (changed == null && x == lastX && y == lastY && visible == inside) return;
         active = epoch;

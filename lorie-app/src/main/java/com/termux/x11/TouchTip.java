@@ -13,7 +13,7 @@ import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
 
-/** Phone-only finger indicator. Moving a normal child view submits a new
+/** Local finger indicator. Moving a normal child view submits a new
  * controller frame on every swipe. Instead move one pre-painted buffer.
  * Use the view itself only if the device won't give us a child layer. */
 final class TouchTip extends View implements SurfaceHolder.Callback {
@@ -38,6 +38,13 @@ final class TouchTip extends View implements SurfaceHolder.Callback {
     void attach(SurfaceView screen) {
         this.screen=screen;
         screen.getHolder().addCallback(this);
+    }
+
+    void detach() {
+        hideTip();
+        screen.getHolder().removeCallback(this);
+        drop();
+        screen=null;
     }
 
     @Override protected void onDraw(Canvas c) { drawTip(c); }

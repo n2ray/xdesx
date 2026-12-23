@@ -26,8 +26,12 @@ final class CarTouchSurface extends SurfaceView {
     // Inset the parent, not the SurfaceView. Its buffer and local touch coordinates
     // must both start at the first pixel outside Android Auto's controls.
     FrameLayout inSafeArea() {
-        FrameLayout host = new FrameLayout(getContext());
-        host.addView(this, new FrameLayout.LayoutParams(
+        return inSafeArea(this);
+    }
+
+    static FrameLayout inSafeArea(android.view.View content) {
+        FrameLayout host = new FrameLayout(content.getContext());
+        host.addView(content, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         host.setOnApplyWindowInsetsListener((view, insets) -> {
             Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());

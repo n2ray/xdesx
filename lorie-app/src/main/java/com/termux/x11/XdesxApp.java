@@ -10,7 +10,14 @@ import java.util.Locale;
 import java.util.WeakHashMap;
 
 /** Apply desktop language inside our process. A framework locale relaunch tears down the X session. */
-public final class XdesxApp extends LorieApp implements Application.ActivityLifecycleCallbacks {
+public final class XdesxApp extends LorieApp implements Application.ActivityLifecycleCallbacks, MainActivity.DesktopTouch {
+    @Override public boolean directTouch(LorieView view,android.view.MotionEvent event) {
+        return desktopController!=null && desktopController.wiredTouch(view,event);
+    }
+    @Override public void cancelTouch(LorieView view) {
+        if (desktopController!=null) desktopController.cancelWiredTouch(view);
+    }
+
     private final WeakHashMap<Activity,Boolean> screens=new WeakHashMap<>();
     private final MemoryPressure memory = new MemoryPressure();
 
@@ -145,6 +152,7 @@ public final class XdesxApp extends LorieApp implements Application.ActivityLife
 
     XdesxActivity desktopController;
     private XdesxCarActivity carOwner;
+    PhoneDesktopViewport carViewport() { return carOwner==null ? null : carOwner.viewport; }
     android.view.Surface carSurface;
     int carWidth, carHeight;
 

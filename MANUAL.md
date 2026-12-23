@@ -37,6 +37,8 @@ Wired and wireless displays show the **same external desktop**. A wired display 
 3. Enter the **four digits on the receiver** on the phone. The six-digit code from Android settings is only for initial activation.
 4. To disconnect, return to **Wireless display** and tap **Disconnect**, or exit the receiver. To remove an old pairing, open the receiver's options. [Receiver instructions](receiver/README.md)
 
+To touch the desktop directly, update both apps and enable return input on the Android receiver. After connecting, turn on **More → Wireless display → Allow receiver touch** on the phone for this session. Use the receiver toolbar to switch between direct touch and touchpad mode.
+
 ### Show and use the desktop in a browser
 
 1. In **More → Wireless display**, turn on **Allow a browser to connect**. Open one of the listed addresses in a browser on the same network or your Tailscale. The desktop takes the shape of the browser's window, up to 2560 pixels wide or high. Tap the picture once for sound.

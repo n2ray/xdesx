@@ -8,7 +8,7 @@
 
 - **启动菜单与设置**　重新设计顶栏、启动菜单、控制中心、通知和全局设置，并更新车机、网页和接收端图标。点击顶栏中带数字的应用图标可切换同一应用的多个窗口。图标下的短横线标记当前应用。「自然滚动」和「记住窗口布局」在窄窗口里也使用滑动开关。
 - **小组件与背景**　右键桌面空白处，按应用浏览或搜索 Android 原生小组件。可直接在桌面移动、调整大小或移除，放置时吸附网格并避开其他组件。手机横屏、竖屏和各外屏分别保存布局。背景可选内置明暗壁纸、自选图片或纯色。共享屏幕前请检查小组件里的私人信息。
-- **直接触屏**　手指按下时以小圆点提示落点，抬手后圆点消失，移动触摸板或鼠标即可恢复箭头。更容易拖动窗口边角和点中桌面小按钮，关闭按钮保留原来的点击范围。顶栏和启动菜单不再弹出重复的文字提示。
+- **直接触屏**　手机、车机、触控外屏和获准控制的浏览器、Android 接收端共用桌面触控逻辑。接收端需更新两端并在手机「无线显示」中允许本次触控。手指按下时以小圆点提示落点，抬手后圆点消失，移动触摸板或鼠标即可恢复箭头。更容易拖动窗口边角和点中桌面小按钮，关闭按钮保留原来的点击范围。顶栏和启动菜单不再弹出重复的文字提示。
 - **手机工具条**　按钮避开摄像头开孔，浅色和深色模式下都更容易辨认激活状态。竖屏功能键条位于触摸板上方，横屏时可拖动左侧抓手移动。横滑可查看更多按键。
 - **全屏与网页控制**　应用全屏时移除了顶部下拉菜单。点手机工具条的「退出全屏」，或在连接手机的实体键盘上按 Super + F11 返回窗口。使用浏览器无线显示时，点击页面顶部中央的箭头展开工具条，鼠标经过时保持收起。
 
@@ -32,7 +32,7 @@
 
 - **Launcher and settings** — The top panel, launcher, Control Center, notifications and settings have a new layout. The car, web and receiver icons have been updated. Select a numbered app icon to switch between its windows. A short line marks the active app. Natural scrolling and Remember window layout now use switches even in narrow windows.
 - **Widgets and backgrounds** — Right-click the desktop to browse Android widgets by app or search for one. Move, resize or remove widgets on the desktop. They snap to a grid and avoid overlaps. Portrait, landscape and each external display keep separate layouts. Choose the built-in light or dark wallpaper, your own image or a solid color. Check widgets for private information before sharing your screen.
-- **Direct touch** — A dot marks your fingertip while you touch the desktop. The pointer stays hidden until you move the mouse or use the touchpad. Window edges, corners and small desktop buttons are easier to hit. The close button keeps its original target size. The top panel and launcher no longer show redundant tooltips.
+- **Direct touch** — The same desktop gestures work on the phone, Android Auto, external touchscreens and authorized browsers and Android receivers. For receiver touch, update both apps and allow touch in Wireless display for this connection. A dot marks your fingertip while you touch the desktop. The pointer stays hidden until you move the mouse or use the touchpad. Window edges, corners and small desktop buttons are easier to hit. The close button keeps its original target size. The top panel and launcher no longer show redundant tooltips.
 - **Phone toolbar** — Controls fit around the camera cutout. Active icons are easier to see in both light and dark modes. The function key strip sits above the touchpad in portrait. In landscape, drag its left handle to move it. Swipe horizontally for more keys.
 - **Full-screen apps and browser controls** — The pull-down menu in full-screen apps has been removed. Tap **Exit Fullscreen** on the phone toolbar or press Super + F11 on a physical keyboard connected to the phone to return to a window. On the wireless display page, click the top-center arrow to open the toolbar. Hovering leaves it closed.
 

@@ -88,6 +88,35 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Re
     // This device working the phone: touch, mouse and keyboard, the input method, the toolbar and the clipboard
     private static final long BAR_OPEN_MS = 6000;
     private Control control;
+    private View fingerTip;
+
+    private void fingerFeedback(MotionEvent event) {
+        int action=event.getActionMasked();
+        if (action==MotionEvent.ACTION_DOWN && event.getToolType(0)==MotionEvent.TOOL_TYPE_FINGER) {
+            if (fingerTip==null) {
+                fingerTip=new View(this);
+                fingerTip.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                android.graphics.drawable.GradientDrawable dot=new android.graphics.drawable.GradientDrawable();
+                dot.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                dot.setColor(0xd9006aff);
+                dot.setStroke(dp(1),0xe6ffffff);
+                fingerTip.setBackground(dot);
+                root.addView(fingerTip,root.indexOfChild(view)+1,new FrameLayout.LayoutParams(dp(12),dp(12)));
+            }
+            if (cursor.getVisibility()==View.VISIBLE) cursor.setVisibility(View.GONE);
+            fingerTip.setVisibility(View.VISIBLE);
+        } else if (action!=MotionEvent.ACTION_MOVE) {
+            hideFingerFeedback();
+            return;
+        }
+        if (fingerTip!=null && fingerTip.getVisibility()==View.VISIBLE) {
+            fingerTip.setX(event.getX()-dp(6));
+            fingerTip.setY(event.getY()-dp(6));
+        }
+    }
+    private void hideFingerFeedback() {
+        if (fingerTip!=null) fingerTip.setVisibility(View.INVISIBLE);
+    }
     private ImeView ime;
     private TextView modeTool;
     private Chrome.Icon modeIcon;
@@ -171,6 +200,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Re
         root = new FrameLayout(this) {
             @Override public boolean onTouchEvent(MotionEvent event) {
                 if (controlling() && control.onTouch(event)) {
+                    if (control.desktopFingers() && !control.touchpad()) fingerFeedback(event);
                     if (control.takePrimaryTap()) performClick();
                     return true;
                 }
@@ -520,7 +550,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Re
     public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
         // Nothing stays held on the phone while a dialog or the notification shade has the input
-        if (!focus) control.release();
+        if (!focus) { hideFingerFeedback(); control.release(); }
         if (focus) {
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                     | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
@@ -878,6 +908,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Re
         ui.post(() -> {
             state = State.IDLE;
             videoWidth = videoHeight = 0;
+            hideFingerFeedback();
             features = 0;
             control.setFeatures(0);
             applyFeatures();
@@ -925,6 +956,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Re
     public void streaming() {
         ui.post(() -> {
             state = State.STREAMING;
+            hideFingerFeedback();
             control.setImeTop(0xFFFF);
             padOverride = null;
             phoneWantsTouch = false;
@@ -966,8 +998,14 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Re
     @Override
     public void features(int bits) {
         ui.post(() -> {
+            boolean changed=((bits^features)&Control.FEATURE_DESKTOP_TOUCH)!=0;
             features = bits;
             control.setFeatures(bits);
+            if (changed) {
+                hideFingerFeedback();
+                padOverride=null;
+                applyPadMode();
+            }
             applyFeatures();
             // FEATURES bit 3 decides whether INPUT_MODE 3 means the picture has a cursor
             applyPointerIcon();
@@ -997,7 +1035,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Re
     }
 
     private void applyPadMode() {
-        boolean pad = padOverride != null ? padOverride : !phoneWantsTouch;
+        boolean pad = padOverride != null ? padOverride : !phoneWantsTouch && !control.desktopFingers();
+        if (pad || !control.desktopFingers()) hideFingerFeedback();
         // 像平板 on the phone: direct touch passes a finger; otherwise direct touch is the mouse-only kind (INPUT.md §3.2)
         control.setFingers(phoneWantsTouch);
         control.setTouchpad(pad);

@@ -39,6 +39,8 @@
     <string name="xu_web_allow">Allow a browser to connect</string>
     <string name="xu_web_hotspot">Hotspot</string>
     <string name="xu_web_no_network">This phone is not on a network a browser can reach.</string>
+    <string name="xu_receiver_touch">Allow receiver touch</string>
+    <string name="xu_receiver_touch_note">For this connection only. Use the latest Android receiver with return input enabled.</string>
     <string name="xu_web_control">Let it use the desktop</string>
     <string name="xu_web_control_note">Mouse, keyboard and touch on that page work the desktop. Remembered for this browser.</string>
     <string name="xu_web_note">Open one of the addresses in a browser on the same network or your Tailscale. Anyone who can reach it sees the desktop, so turn this off when you are done.</string>

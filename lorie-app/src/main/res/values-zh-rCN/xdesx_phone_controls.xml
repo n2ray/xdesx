@@ -39,6 +39,8 @@
     <string name="xu_web_allow">允许浏览器连接</string>
     <string name="xu_web_hotspot">热点</string>
     <string name="xu_web_no_network">手机没有连接可用的网络。</string>
+    <string name="xu_receiver_touch">允许接收端触控</string>
+    <string name="xu_receiver_touch_note">仅本次连接有效。请使用新版 Android 接收端，并在接收端开启反向控制。</string>
     <string name="xu_web_control">允许它操作桌面</string>
     <string name="xu_web_control_note">那个网页上的鼠标、键盘和触摸可以操作桌面。这个浏览器下次连接时仍然有效。</string>
     <string name="xu_web_note">在同一网络或你的 Tailscale 里，用浏览器打开列出的网址。能访问它的人都能看到桌面，用完请关掉。</string>

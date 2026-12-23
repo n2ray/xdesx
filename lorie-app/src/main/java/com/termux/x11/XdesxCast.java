@@ -47,6 +47,9 @@ final class XdesxCast implements WirelessDisplay.Listener {
     void disconnect(){wireless.stop();}
 
     /** The connected browser works the desktop too, see WirelessDisplay. */
+    boolean offersReceiverTouch(){return wireless.offersReceiverTouch();}
+    boolean receiverTouch(){return wireless.receiverTouch();}
+    void setReceiverTouch(boolean on){wireless.setReceiverTouch(on);}
     boolean control(){return wireless.webControl();}
     void setControl(boolean on){wireless.setWebControl(on);}
 

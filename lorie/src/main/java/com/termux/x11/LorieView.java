@@ -1413,6 +1413,8 @@ public class LorieView extends SurfaceView implements InputStub {
     private boolean receiverCursor, localCursorHidden, browserCursor, fingerCursorHidden;
 
     /** A mouse routed straight to the virtual desktop bypasses the controller activity. */
+    public boolean isFingerCursorHidden() { return fingerCursorHidden; }
+
     public void setFingerCursorHidden(boolean hidden) {
         if (fingerCursorHidden==hidden) return;
         fingerCursorHidden=hidden;

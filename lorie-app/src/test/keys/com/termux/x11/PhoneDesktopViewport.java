@@ -10,6 +10,10 @@ final class PhoneDesktopViewport {
     }
     interface DesktopActions {
         boolean available();
+        boolean fingerDown(float x,float y,float pixelsPerDp);
+        int fingerTarget();
+        boolean fingerPress(boolean drag,float x,float y);
+        void fingerEnd();
         default boolean canCycle() { return available(); }
         void contextClick(float x, float y);
         void cycle(int direction);

@@ -459,6 +459,9 @@ final class XdesxPhoneControls {
                 if (cast.web()) {
                     switchRow(body,R.string.xu_web_control,R.drawable.xd_ic_keyboard,cast.control(),cast::setControl);
                     note(body,text(R.string.xu_web_control_note));
+                } else if (cast.offersReceiverTouch()) {
+                    switchRow(body,R.string.xu_receiver_touch,R.drawable.xd_ic_keyboard,cast.receiverTouch(),cast::setReceiverTouch);
+                    note(body,text(R.string.xu_receiver_touch_note));
                 }
                 row(body,text(R.string.xu_wireless_disconnect),R.drawable.xd_ic_close,null,RowKind.DESTRUCTIVE,cast::disconnect);
             }

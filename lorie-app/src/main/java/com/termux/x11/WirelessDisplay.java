@@ -141,6 +141,39 @@ final class WirelessDisplay {
     /** What a receiver or browser sends is ignored: the desktop is worked from the phone. */
     /** The browser with the stream may work the desktop, as the user allowed on the phone. */
     private volatile boolean webControl;
+    // A native receiver may return only finger frames, and only for this explicitly approved connection.
+    private static final int FEATURE_DESKTOP_TOUCH=128;
+    private volatile Socket touchSocket;
+    private volatile int touchGeneration;
+
+    boolean offersReceiverTouch() {
+        int mask=CODECS_SENDS_INPUT | CODECS_NOT_COMPUTER;
+        return displayOnly && !web && !webLost && running && state==STREAMING && receiverId!=null &&
+                socket!=null && (receiverCodecs & mask)==mask;
+    }
+    boolean receiverTouch() { return touchSocket!=null && touchSocket==socket && !web; }
+
+    void setReceiverTouch(boolean on) {
+        Socket peer=socket;
+        if (!offersReceiverTouch() || peer==null || on==receiverTouch()) return;
+        touchGeneration++;
+        touchSocket=on?peer:null;
+        releaseWebInput(false);
+        if (webInput!=null) webInput.touchMode(true);
+        pointerWriter.execute(() -> {
+            synchronized (writeLock) {
+                if (peer!=socket || web || on!=receiverTouch()) return;
+                try { desktopFeatures(); }
+                catch (IOException e) { Log.w(TAG,"Sending receiver touch mode failed",e); }
+            }
+        });
+    }
+
+    private void desktopFeatures() throws IOException {
+        int bits=FEATURE_PICTURE_CURSOR | (receiverTouch()?FEATURE_DESKTOP_TOUCH:0);
+        writeMessage(FEATURES,ByteBuffer.allocate(4).putInt(bits).array(),0,4);
+    }
+
     private android.content.SharedPreferences webBrowsers() {
         return context.getSharedPreferences("xdesx-web-control", Context.MODE_PRIVATE);
     }
@@ -576,7 +609,8 @@ final class WirelessDisplay {
         soundCaptured = false;
         keyboardKind = 0;
         // A drag or a held Ctrl from the browser must not stay pressed on the desktop
-        if (web || inputReceiver) ui.post(this::releaseWebInput);
+        if (web || inputReceiver || touchSocket!=null) ui.post(this::releaseWebInput);
+        touchSocket=null;
         WebServer.get(context).sessionEnded();
         // A start() waiting for this session goes on from here, in CONNECTING
         if (starting == null) setState(IDLE);
@@ -746,10 +780,15 @@ final class WirelessDisplay {
         }
     }
 
-    /** Browser → phone input, inside the same framing; only a browser sends these. */
-    private void webInput(int type, byte[] b) {
+    /** Browser input, plus touch-only messages from a receiver authorized for this socket. */
+    private void webInput(int type, byte[] b,Socket peer) {
         final InputSink sink = webInput;
-        if (sink == null || !(web || inputReceiver)) return;
+        boolean receiverFinger=displayOnly && !web;
+        int generation=touchGeneration;
+        if (sink==null) return;
+        if (receiverFinger) {
+            if (peer==null || peer!=socket || peer!=touchSocket || webLost || (type!=IN_TOUCH && type!=IN_TOUCH_MODE)) return;
+        } else if (!(web || inputReceiver)) return;
         final ByteBuffer p = ByteBuffer.wrap(b);
         Runnable r;
         switch (type) {
@@ -829,11 +868,15 @@ final class WirelessDisplay {
                 if (b.length < 3) return;
                 int masked = b[0] & 0xff, index = b[1] & 0xff, n = b[2] & 0xff;
                 if (n == 0 || n > 10 || b.length < 3 + 5 * n || index >= n) return;
+                if (masked>6 || masked==4 || (masked<=1 && n!=1) || (masked>=5 && n<2)) return;
                 final int[] ids = new int[n];
                 final float[] tx = new float[n], ty = new float[n];
                 p.position(3);
+                int seen=0;
                 for (int k = 0; k < n; k++) {
                     ids[k] = p.get() & 0xff;
+                    if (ids[k]>31 || (seen & (1<<ids[k]))!=0) return;
+                    seen |= 1<<ids[k];
                     tx[k] = (p.getShort() & 0xffff) / 65535f;
                     ty[k] = (p.getShort() & 0xffff) / 65535f;
                 }
@@ -857,7 +900,11 @@ final class WirelessDisplay {
         }
         boolean plainInput = type == IN_MOVE || type == IN_ABS || type == IN_BUTTON || type == IN_SCROLL || type == IN_SCROLL_FINE
                 || type == IN_KEY || type == IN_TEXT;
-        if (plainInput && inputReceiver && sink.anyThread()) r.run();
+        if (receiverFinger) {
+            ui.post(() -> {
+                if (generation==touchGeneration && peer==touchSocket && peer==socket && sink==webInput && !web && !webLost) r.run();
+            });
+        } else if (plainInput && inputReceiver && sink.anyThread()) r.run();
         else ui.post(r);
     }
 
@@ -1200,6 +1247,7 @@ final class WirelessDisplay {
             if (macPass != null) { macPass.dead = true; macPass.closeLane(); macPass = null; }
             firstOutputDeadline = 0;
             webLost = true;
+            touchSocket=null;
             long grace = web ? GRACE_MS : RECEIVER_GRACE_MS;
             graceUntil = SystemClock.uptimeMillis() + grace;
             Log.i(TAG, (web ? "browser" : "receiver") + " gone, keeping the display for " + grace + " ms");
@@ -1774,7 +1822,9 @@ final class WirelessDisplay {
                         }
                         continue;
                     }
-                    if(displayOnly && type!=KEY_FRAME && type!=SIZE && type!=TIME && type!=BYE && !(webControl() && webInputType(type)))continue;
+                    if (displayOnly && type!=KEY_FRAME && type!=SIZE && type!=TIME && type!=BYE &&
+                            !(webControl() && webInputType(type)) &&
+                            !(mine==touchSocket && !web && (type==IN_TOUCH || type==IN_TOUCH_MODE))) continue;
                     if (type == FILE_START && inputReceiver) fileStart(new String(b, StandardCharsets.UTF_8));
                     else if (type == FILE_DATA && inputReceiver) fileData(b);
                     else if (type == FILE_END && inputReceiver) fileEnd(true);
@@ -1782,7 +1832,7 @@ final class WirelessDisplay {
                         // The receiver's keyboard, once per connection: a Mac keyboard's Command comes as Meta
                         keyboardKind = b[0] & 0xff;
                     }
-                    else if (type >= IN_MOVE) webInput(type, b);
+                    else if (type >= IN_MOVE) webInput(type, b, mine);
                     else if (type == KEY_FRAME) {
                         MacPass p = macPass;
                         if (p != null) p.askKeyframe.run();
@@ -1940,7 +1990,7 @@ final class WirelessDisplay {
             });
             synchronized (writeLock) { videoFormat(desktopCodec, width, height, false); }
             if(displayOnly){
-                writeMessage(FEATURES,ByteBuffer.allocate(4).putInt(FEATURE_PICTURE_CURSOR).array(),0,4);
+                desktopFeatures();
                 synchronized (writeLock) { sentInputMode = -1; sentCursor = null; }
                 sendWebFullscreen();
                 pointerWriter.execute(this::syncPointer);
