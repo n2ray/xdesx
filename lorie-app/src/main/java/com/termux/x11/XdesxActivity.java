@@ -359,7 +359,11 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         KeyRoute route=wantedRoute();
         syncPhoneImeFocus(route);
         if (!linuxGameAvailable()) setLinuxGameCapture(false);
-        if(route==keyRoute)return;
+        if(route==keyRoute) {
+            // Leaving an Android window need not change the physical key route.
+            if (keyboardEditorPending && route==KeyRoute.DESKTOP) bindPendingDesktopEditor(DesktopInput.view());
+            return;
+        }
         Log.i("Xdesx","keyboard goes to "+route+(phoneImeVisible?", phone keyboard up":""));
         keyRoute=route;
         input.resetCapturedKeys();
@@ -644,15 +648,18 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         if (devices==null || isDestroyed() || isFinishing()) return;
         LorieView view=DesktopInput.view();
         watchKeyboardEditor(view);
-        if (keyboardEditorPending && !keyboards.isEmpty() && view!=null && view.hasFocus() &&
-                view.hasWindowFocus() && fullWindow==null && !phoneImeVisible) {
-            // Bind the already-selected Android IME to the desktop editor once.
-            view.getContext().getSystemService(android.view.inputmethod.InputMethodManager.class).restartInput(view);
-            keyboardEditorPending=false;
-        }
+        bindPendingDesktopEditor(view);
         input.refreshLayouts();
         if (injector!=null) try { injector.refreshWindowKeyboard(); }
         catch (RemoteException e) { Log.w("Xdesx","refresh physical keyboard",e); }
+    }
+    private void bindPendingDesktopEditor(LorieView view) {
+        if (!keyboardEditorPending || keyboards.isEmpty() || view==null || !view.hasFocus() ||
+                !view.hasWindowFocus() || manualIme!=null) return;
+        XdesxWindow active=XdesxWindow.focused();
+        if (!keyRoute.bindDesktopEditor(active!=null && active.ownsAndroidEditor(),fullWindow!=null,phoneImeVisible)) return;
+        keyboardEditorPending=false;
+        view.getContext().getSystemService(android.view.inputmethod.InputMethodManager.class).restartInput(view);
     }
     private void keyboardEnvironmentChanged() {
         keyboardEditorPending=true;
@@ -1740,6 +1747,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
             boolean visible=insets.isVisible(WindowInsets.Type.ime());
             if (manualIme!=null && visible) manualIme.visible();
             if (phoneImeVisible!=visible) {
+                lastPhoneImeChange=SystemClock.uptimeMillis();
                 phoneImeVisible=visible;
                 XdesxWindow editor=XdesxWindow.focused();
                 if (visible && phoneImeFocus.lent() && editor!=null && editor.ownsAndroidEditor() && !editor.mac())
@@ -3180,6 +3188,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
             cancelManualIme();
             restorePhoneIme();
         }
+        lastPhoneImeChange=SystemClock.uptimeMillis();
         phoneResumed=false; touching=false; waking=false;
         phoneImeFocus.sync(getWindow(),false);
         visibleIme.keepOwner(-1);
@@ -3264,9 +3273,22 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         catch(RemoteException e){Log.w("Xdesx","restore input method route",e);}
     }
 
+    private long lastPhoneImeChange;
+
+    void recoverPhoneIme(XdesxWindow owner,long pressedAt) {
+        if (owner!=phoneInputTarget() || !phoneResumed || !phoneImeFocus.lent() ||
+                switching || manualIme!=null || gamePassthrough || windowCapture!=null ||
+                !KeyRoute.recoverIme(pressedAt,lastPhoneImeChange,SystemClock.uptimeMillis(),
+                        phoneImeVisible,!keyboards.isEmpty())) return;
+        // Never toggle an already-visible keyboard, including during an insets transition.
+        WindowInsets current=getWindow().getDecorView().getRootWindowInsets();
+        if (current!=null && !current.isVisible(WindowInsets.Type.ime())) showPhoneKeyboard();
+    }
+
     private void showPhoneKeyboard() {
         if (switching || gamePassthrough || external<0) return;
         if (manualIme!=null) return;
+        lastPhoneImeChange=SystemClock.uptimeMillis();
         if (phoneImeVisible) {
             macKeyboardPending=false;
             // The phone owns a toolbar show request even after focus returns to

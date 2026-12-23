@@ -501,6 +501,14 @@ final class XdesxWindow {
     }
     private void watchTask() throws RemoteException {
         injector.watchXdesxWindow(display,new IXdesxWindowListener.Stub() {
+            public void editorRequested(int id,long pressedAt) {
+                if (display!=id || !ownsAndroidEditor() || mac()) return;
+                XdesxApp app=(XdesxApp)context.getApplicationContext();
+                app.getMainExecutor().execute(()->{
+                    if (display==id && ownsAndroidEditor() && app.desktopController!=null)
+                        app.desktopController.recoverPhoneIme(XdesxWindow.this,pressedAt);
+                });
+            }
             public void taskEnded(int fullscreenTask) {
                 synchronized (XdesxWindow.this) { if (nativeFullscreen ? task==fullscreenTask : fullscreenTask<0) stop(); }
             }

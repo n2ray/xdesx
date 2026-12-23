@@ -35,6 +35,32 @@ final class XdesxTaskWatch {
     private TaskStackListener listener;
     private final Runnable check=this::checkEmpty;
 
+    private final KeyRoute.EditorPress editorPress = new KeyRoute.EditorPress();
+    private final Runnable checkEditor = this::checkEditor;
+
+    void editorPressed(int display) {
+        editorPress.press(display, SystemClock.uptimeMillis());
+    }
+
+    // Only after a press AND a task transition. Allow ordinary automatic shows
+    // to settle first. Never poll, inspect editor contents or replay the tap.
+    private void checkEditor() {
+        IActivityTaskManager tasks;
+        synchronized (this) { tasks = atm; }
+        if (tasks == null) return;
+        try {
+            android.app.ActivityTaskManager.RootTaskInfo top = tasks.getFocusedRootTaskInfo();
+            if (top == null || top.displayId <= 0) return;
+            long press = editorPress.take(top.displayId, SystemClock.uptimeMillis());
+            if (press < 0 || (top.requestedVisibleTypes & android.view.WindowInsets.Type.ime()) == 0) return;
+            IXdesxWindowListener callback;
+            synchronized (this) { callback = windows.get(top.displayId); }
+            if (callback != null) callback.editorRequested(top.displayId, press);
+        } catch (RemoteException | RuntimeException | LinkageError ignored) {
+            // ROM without this task metadata: leave the normal IME and toolbar unchanged.
+        }
+    }
+
     synchronized void add(int display,IXdesxWindowListener callback) {
         windows.put(display,callback);
         if (display==nativeWindow && direct!=null) handler.post(check);
@@ -44,6 +70,13 @@ final class XdesxTaskWatch {
             // Let the platform decode its own task events. A system update can change
             // transaction numbers and the parcel layout without changing these callbacks.
             TaskStackListener next = new TaskStackListener() {
+                @Override public void onTaskStackChanged() {
+                    if (Build.VERSION.SDK_INT >= 37 && editorPress.schedule(SystemClock.uptimeMillis())) {
+                        handler.removeCallbacks(checkEditor);
+                        handler.postDelayed(checkEditor, KeyRoute.EditorPress.SETTLE_MS);
+                    }
+                }
+
                 @Override public void onTaskMovedToFront(android.app.ActivityManager.RunningTaskInfo info) {
                     if (info != null) recents.observe(info);
                     Runnable checkGame = gameFrontChanged;
@@ -99,6 +132,8 @@ final class XdesxTaskWatch {
     synchronized void clear() {
         fullscreen(-1,-1,-1,null);
         windows.clear();
+        editorPressed(-1);
+        handler.removeCallbacks(checkEditor);
         handler.removeCallbacks(check);
         if (listener==null) return;
         try { atm.unregisterTaskStackListener(listener); }

@@ -1083,6 +1083,8 @@ public class InjectorService extends IInjector.Stub {
                 }
                 target.moveTo((float)x/Math.max(1,w-1),(float)y/Math.max(1,h-1));
                 if (op==6) return;
+                if (op==17 && id==xdesxEditor && android.os.Build.VERSION.SDK_INT>=37 &&
+                        imes.onPhone(id) && !macWindow(appDisplays.get(id))) xdesxTasks.editorPressed(id);
                 int b=op & 15;
                 boolean down=op<32;
                 if (b<=3) target.button(b==1?1:b==2?4:2,down);
@@ -1821,6 +1823,7 @@ public class InjectorService extends IInjector.Stub {
                     if (phoneDesktopBlurredEditor != id) injector.focus(id);
                     phoneDesktopBlurredEditor = -1;
                 } else if (xdesxEditor == id) {
+                    xdesxTasks.editorPressed(-1);
                     VirtualDisplay desktop=appDisplays.get(desktopTarget);
                     boolean phoneDesktop=desktop!=null && AppDisplay.PHONE_DESKTOP.equals(desktop.getDisplay().getName());
                     // The internal desktop doesn't raise an Android task on blur. Defer

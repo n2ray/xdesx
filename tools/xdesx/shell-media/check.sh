@@ -27,7 +27,7 @@ d8 --min-api 30 --lib "$sdk" --classpath "$classes" --classpath "$stubs" --outpu
     "$out"/com/termux/x11/*.class "$pkg/DensityOverride.class" "$pkg/ShellClipboard.class" \
     "$pkg/AudioRouter.class" "$pkg/MediaStrategy.class" "$pkg/ShellText.class" "$pkg/TaskMover.class" \
     "$pkg/HdmiLaunch.class" "$pkg"/IXdesxWindowListener*.class "$pkg"/XdesxWindowRecents*.class \
-    "$pkg"/XdesxTaskWatch*.class "$pkg"/PortraitLayout*.class \
+    "$pkg"/KeyRoute*.class "$pkg"/XdesxTaskWatch*.class "$pkg"/PortraitLayout*.class \
      "$pkg/PanelFit.class" "$pkg/PanelViewport.class" \
     "$pkg/OutputCapture.class" "$pkg"/AppDisplay*.class "$pkg/ShellServices.class" "$pkg"/IPhysicalDisplays*.class
 adb push "$out/test.jar" "$remote" >/dev/null
