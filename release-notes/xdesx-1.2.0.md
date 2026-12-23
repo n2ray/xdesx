@@ -14,6 +14,7 @@
 
 ### 显示、输入与连接
 
+- **键盘输入**　点击 Android 应用的输入框后，如果软键盘没有自动弹出，可点手机工具条的「键盘」按钮手动打开，再点一次收起。改善了切换窗口时的输入焦点交接。蓝牙或 USB 键盘断开后，xdesx 会清理旧窗口关联，避免重连后按键仍发往已关闭的窗口。
 - **无线激活**　找不到无线调试连接端口时会保留配对，可更换 Wi-Fi 后重试。若 Shizuku 已运行，可直接使用已有授权或点「改用 Shizuku」授权。
 - **滚动方向**　在「全局设置 → 输入与触摸板」中关闭「自然滚动」，双指下滑可查看下方内容。开启后内容跟手移动。该偏好同步到 Android 接收端，也适用于 Mac 共享窗口。鼠标滚轮和电脑已处理的滚动沿用原方向。触摸板统一使用优化后的加速曲线，鼠标和触摸板速度仍可分别调整。
 - **显示**　调整 Android 应用窗口大小、最小化或关闭窗口时，及时释放不再使用的画面资源。改善部分有线外屏的上下黑边、手机竖屏低分辨率下的明暗闪烁和放大桌面后返回时的顶栏布局。统一网页端电脑鼠标与手机触摸板的光标大小。
@@ -39,6 +40,7 @@
 
 ### Display, input and connections
 
+- **Keyboard input** — If the on-screen keyboard doesn’t appear when you tap a text field in an Android app, tap **Keyboard** on the phone toolbar to open it. Tap again to hide it. This release improves input focus when switching windows. When a Bluetooth or USB keyboard disconnects, xdesx clears stale window associations so keystrokes won’t go to a closed window on reconnection.
 - **Wireless activation** — If the wireless debugging connection port is unavailable, xdesx keeps your pairing. Retry on another Wi-Fi network or authorize a running Shizuku instance. Existing Shizuku access works automatically.
 - **Scrolling** — In Settings → Mouse & Trackpad, turn Natural scrolling off to swipe down with two fingers and see content farther down the page. Turn it on to move content with your fingers. This preference syncs to the Android receiver and applies to Mac sharing windows. Mouse wheels and scroll events already processed by the computer keep their direction. The touchpad uses one tuned acceleration curve. Mouse and trackpad speeds remain independent.
 - **Displays** — Resizing, minimizing or closing an Android app window now releases unused graphics resources promptly. Reduced black bars on affected wired monitors and flicker in portrait at reduced resolution. Fixed panel layout when returning to a zoomed desktop. The browser pointer stays the same size when switching between a computer mouse and the phone touchpad.
