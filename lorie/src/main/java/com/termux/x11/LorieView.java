@@ -1410,8 +1410,15 @@ public class LorieView extends SurfaceView implements InputStub {
         setRendererZoom(mNativeContext, isInPictureInPictureMode ? 100 : Math.round(rendererZoom));
     }
 
-    private boolean receiverCursor, localCursorHidden, browserCursor;
-    private void hideCursor() { setCursorHidden(mNativeContext, localCursorHidden || receiverCursor || browserCursor); }
+    private boolean receiverCursor, localCursorHidden, browserCursor, fingerCursorHidden;
+
+    /** A mouse routed straight to the virtual desktop bypasses the controller activity. */
+    public void setFingerCursorHidden(boolean hidden) {
+        if (fingerCursorHidden==hidden) return;
+        fingerCursorHidden=hidden;
+        hideCursor();
+    }
+    private void hideCursor() { setCursorHidden(mNativeContext, localCursorHidden || receiverCursor || browserCursor || fingerCursorHidden); }
     /** Hides the X cursor while Android's own pointer stands in for it. */
     public void setCursorHidden(boolean hidden) {
         localCursorHidden = hidden;

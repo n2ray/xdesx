@@ -1022,10 +1022,16 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
     }
 
     private boolean placePhonePointer(float x,float y) {
+        if (directFinger) {
+            // Track the original view, independently of which device last moved the cursor.
+            if (fingerView==null || mapFinger(x,y)!=fingerView) return false;
+            fingerView.sendMouseEvent(input.desktopX(),input.desktopY(),com.termux.x11.input.InputStub.BUTTON_UNDEFINED,false,false);
+            return true;
+        }
         Display d=displays.getDisplay(external);
         if (d==null) return false;
         android.graphics.Point size=outputSize(d);
-        return input.warpToDisplayPoint(external,size.x,size.y,x,y,directFinger && phoneDesktopActive());
+        return input.warpToDisplayPoint(external,size.x,size.y,x,y,false);
     }
 
     private void movePhoneScroll(float dx,float dy) {
@@ -1400,7 +1406,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
                 fingerView=mapFinger(x,y);
                 if (fingerView==null) return false;
                 directFinger=true;
-                input.fingerCursor();
+                input.fingerCursor(fingerView);
                 fingerView.probeFinger(input.desktopX(),input.desktopY(),pixelsPerDp);
                 return true;
             }

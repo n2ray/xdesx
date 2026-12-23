@@ -16,14 +16,17 @@ final class DesktopInput implements InputSink {
     private static final float WHEEL_STEP = 120f;
     private static final long RESAY_HIDDEN_MS = 1000;
     private boolean cursorHidden;
-    private boolean fingerHidden;
+    private LorieView fingerOwner;
 
-    void fingerCursor() {
-        fingerHidden=true;
-        setCursorHidden(view(),true);
+    void fingerCursor(LorieView v) {
+        if (fingerOwner!=v) restoreFingerCursor();
+        fingerOwner=v;
+        v.setFingerCursorHidden(true);
     }
     void restoreFingerCursor() {
-        if (fingerHidden) setCursorHidden(view(),false);
+        if (fingerOwner==null) return;
+        fingerOwner.setFingerCursorHidden(false);
+        fingerOwner=null;
     }
     private LorieView cursorView;
     private long cursorSaidAt;
@@ -39,7 +42,7 @@ final class DesktopInput implements InputSink {
 
     /** The browser's pointer is on top: the X cursor stays hidden until another pointer moves, or it leaves. */
     private void setCursorHidden(LorieView v, boolean hidden) {
-        if (!hidden) fingerHidden=false;
+        if (!hidden) restoreFingerCursor();
         if (v == null) return;
         long now = android.os.SystemClock.uptimeMillis();
         // The same view may be connected to a new X server by now (an app update restarts it), which shows its
@@ -74,7 +77,6 @@ final class DesktopInput implements InputSink {
     }
 
     @Override public void moveToFraction(float x, float y) {
-        fingerHidden=false;
         LorieView v = view();
         if (v == null) return;
         setCursorHidden(v, true);

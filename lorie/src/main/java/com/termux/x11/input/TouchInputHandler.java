@@ -1038,6 +1038,11 @@ public class TouchInputHandler {
                 return true;
             }
 
+            int action=e.getActionMasked();
+            if (v instanceof LorieView && (action==MotionEvent.ACTION_MOVE || action==MotionEvent.ACTION_HOVER_MOVE ||
+                    action==MotionEvent.ACTION_DOWN || action==MotionEvent.ACTION_BUTTON_PRESS))
+                ((LorieView)v).setFingerCursorHidden(false);
+
             if (!hasPointerCapture(v)) {
                 mRenderData.mapScreenPoint(e.getX(), e.getY(), mappedPoint);
                 if (mRenderData.setCursorPosition(mappedPoint[0], mappedPoint[1]))
