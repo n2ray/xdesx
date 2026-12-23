@@ -90,7 +90,7 @@ static void check_board(WidgetBoard *b){
         for(int j=0;j<i;j++)g_assert_false(gdk_rectangle_intersect(&s,&b->items[j].slot,NULL));
     }
 }
-static void expect_scroll(int server,const char *prefix,const char *suffix) {
+static void expect_action(int server,const char *prefix,const char *suffix) {
     settle(60);
     int fd=accept(server,NULL,NULL);
     g_assert_cmpint(fd,>=,0);
@@ -100,30 +100,34 @@ static void expect_scroll(int server,const char *prefix,const char *suffix) {
     g_assert_true(g_str_has_prefix(line,prefix));
     g_assert_true(g_str_has_suffix(line,suffix));
 }
-static void check_scroll(AndroidTile *t) {
+static int action_server(void) {
     int server=socket(AF_UNIX,SOCK_STREAM|SOCK_NONBLOCK,0);
     struct sockaddr_un a={.sun_family=AF_UNIX};
-    g_snprintf(a.sun_path+1,sizeof(a.sun_path)-1,"scroll-test-%d",getpid());
+    g_snprintf(a.sun_path+1,sizeof(a.sun_path)-1,"desktop-test-%d",getpid());
     g_assert_cmpint(bind(server,(struct sockaddr *)&a,offsetof(struct sockaddr_un,sun_path)+1+strlen(a.sun_path+1)),==,0);
     g_assert_cmpint(listen(server,4),==,0);
     g_setenv("XDESK_MENU",a.sun_path+1,TRUE);
+    return server;
+}
+static void check_scroll(AndroidTile *t) {
+    int server=action_server();
     Display *d=GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
     settle(100);
     XTestFakeMotionEvent(d,-1,t->slot.x+t->slot.width/2,t->slot.y+t->slot.height/2,CurrentTime);
     XTestFakeButtonEvent(d,5,True,CurrentTime);
     XTestFakeButtonEvent(d,5,False,CurrentTime);XSync(d,False);
-    expect_scroll(server,"action widgets-scroll-1-","-down-1000\n");
+    expect_action(server,"action widgets-scroll-1-","-down-1000\n");
     GdkEventScroll e={.direction=GDK_SCROLL_SMOOTH,.delta_y=-.25,
         .x=t->slot.width/2.,.y=t->slot.height/2.};
     g_assert_true(tile_scroll(t->window,&e,t));
     g_assert_true(tile_scroll(t->window,&e,t));
-    expect_scroll(server,"action widgets-scroll-1-5000-5000-","-up-500\n");
+    expect_action(server,"action widgets-scroll-1-5000-5000-","-up-500\n");
     g_assert_false(t->pressed);
     e.delta_y=.0004;
     g_assert_true(tile_scroll(t->window,&e,t));
     settle(50);
     g_assert_true(tile_scroll(t->window,&e,t));
-    expect_scroll(server,"action widgets-scroll-1-5000-5000-","-down-1\n");
+    expect_action(server,"action widgets-scroll-1-5000-5000-","-down-1\n");
     e.direction=GDK_SCROLL_LEFT;
     g_assert_false(tile_scroll(t->window,&e,t));
     g_unsetenv("XDESK_MENU");
@@ -211,11 +215,54 @@ static void check_widgets(Panel *p) {
     g_assert_null(p->board);
     g_io_channel_unref(io);close(fd[0]);close(fd[1]);
 }
-static void find_render(GtkWidget *w,gpointer data) {
-    Panel *p=data;
-    if(G_TYPE_CHECK_INSTANCE_TYPE(w,setting_choices_get_type()) && ((SettingChoices*)w)->current==&p->render)
-        g_object_set_data(G_OBJECT(p->stack),"test-render",((SettingChoices*)w)->combo);
-    else if(GTK_IS_CONTAINER(w))gtk_container_foreach(GTK_CONTAINER(w),find_render,p);
+static GtkWidget *find_setting(GtkWidget *w,int *current) {
+    if(g_object_get_data(G_OBJECT(w),"setting-current")==current)return w;
+    if(!GTK_IS_CONTAINER(w))return NULL;
+    GList *children=gtk_container_get_children(GTK_CONTAINER(w));
+    GtkWidget *result=NULL;
+    for(GList *i=children;i && !result;i=i->next)result=find_setting(i->data,current);
+    g_list_free(children);
+    return result;
+}
+static void check_switches(Panel *p) {
+    settings_open(NULL,p);settle(200);
+    int server=action_server();
+    g_assert_true(GTK_IS_COMBO_BOX(find_setting(p->stack,&p->notify_names)));
+    int *values[]={&p->remember,&p->reverse};
+    const char *verbs[]={"remember","reverse"};
+    for(unsigned i=0;i<G_N_ELEMENTS(values);i++){
+        GtkWidget *widget=find_setting(p->stack,values[i]);
+        g_assert_true(GTK_IS_SWITCH(widget));
+        GtkSwitch *w=GTK_SWITCH(widget);
+        int initial=*values[i];
+        g_assert_cmpint(gtk_switch_get_active(w),==,initial);
+        g_assert_cmpint(gtk_switch_get_state(w),==,initial);
+        gtk_switch_set_active(w,!initial);
+        gtk_switch_set_active(w,initial);
+        for(int j=0;j<2;j++){
+            g_autofree char *line=g_strdup_printf("action %s-%d\n",verbs[i],j?initial:!initial);
+            expect_action(server,line,"\n");
+        }
+        *values[i]=!initial;
+        update_option(p->stack,NULL);
+        g_assert_cmpint(gtk_switch_get_active(w),==,!initial);
+        g_assert_cmpint(gtk_switch_get_state(w),==,!initial);
+        *values[i]=initial;
+        update_option(p->stack,NULL);
+        g_assert_cmpint(gtk_switch_get_active(w),==,initial);
+        g_assert_cmpint(gtk_switch_get_state(w),==,initial);
+        g_assert_cmpint(accept(server,NULL,NULL),==,-1);
+        g_assert_cmpint(errno,==,EAGAIN);
+    }
+    g_unsetenv("XDESK_MENU");
+    close(server);
+    for(unsigned i=0;i<G_N_ELEMENTS(values);i++){
+        GtkSwitch *w=GTK_SWITCH(find_setting(p->stack,values[i]));
+        gtk_switch_set_active(w,!*values[i]);
+        g_assert_cmpint(gtk_switch_get_active(w),==,*values[i]);
+        g_assert_cmpint(gtk_switch_get_state(w),==,*values[i]);
+    }
+    puts("PASS settings switches, action order, silent refresh and offline rollback");
 }
 static void find_toggle(GtkWidget *w,gpointer data){
     if(GTK_IS_TOGGLE_BUTTON(w))*(GtkWidget**)data=w;
@@ -251,8 +298,7 @@ static void check_power(void){
 }
 
 static void check_dropdown(Panel *p){
-    find_render(p->stack,p);
-    GtkWidget *combo=g_object_get_data(G_OBJECT(p->stack),"test-render"),*button=NULL;
+    GtkWidget *combo=find_setting(p->stack,&p->render),*button=NULL;
     g_assert_nonnull(combo);
     find_toggle(combo,&button);
     g_assert_nonnull(button);
@@ -382,6 +428,10 @@ int main(int argc,char **argv){
         g_assert_true(gtk_widget_get_parent(views)==gtk_widget_get_parent(menu->search));
         capture("narrow.png");
         gtk_widget_hide(p->launcher);settle(60);
+        check_switches(p);
+        gtk_stack_set_visible_child_name(GTK_STACK(p->stack),"input");
+        settle(120);
+        capture("narrow-switch.png");
         fit_status(p,1440);
         g_assert_true(gtk_widget_get_visible(p->date_label));
         puts("PASS narrow bar, launcher controls, date restoration");
@@ -472,7 +522,7 @@ int main(int argc,char **argv){
     capture("notices.png");
     gtk_widget_hide(p->notification_popup);
     check_power();
-    settings_open(NULL,p);settle(200);
+    check_switches(p);
     capture("display.png");
     check_dropdown(p);
     const char *names[]={"display","appearance","wallpaper","linux","windows","input","audio","notifications","power","about"};

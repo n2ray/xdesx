@@ -43,7 +43,7 @@ static void bind_desktop_switch(Panel *p,GtkWidget *w,guint flag){
     g_signal_connect(w,"destroy",G_CALLBACK(forget_switch),p);
     g_signal_connect(w,"notify::active",G_CALLBACK(desktop_switch),p);
 }
-static GtkWidget *ui_toggle(Panel *p,const char *label,guint flag) {
+static GtkWidget *switch_row(const char *label) {
     GtkWidget *box=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,10);
     GtkWidget *title=gtk_label_new(label),*w=gtk_switch_new();
     gtk_label_set_line_wrap(GTK_LABEL(title),TRUE);
@@ -51,11 +51,15 @@ static GtkWidget *ui_toggle(Panel *p,const char *label,guint flag) {
     gtk_label_set_xalign(GTK_LABEL(title),0);
     gtk_widget_set_valign(w,GTK_ALIGN_CENTER);
     atk_object_set_name(gtk_widget_get_accessible(w),label);
-    bind_desktop_switch(p,w,flag);
     g_object_set_data(G_OBJECT(box),"switch",w);
     gtk_box_pack_start(GTK_BOX(box),title,TRUE,TRUE,0);
     gtk_box_pack_end(GTK_BOX(box),w,FALSE,FALSE,0);
     return box;
+}
+static GtkWidget *ui_toggle(Panel *p,const char *label,guint flag) {
+    GtkWidget *row=switch_row(label);
+    bind_desktop_switch(p,g_object_get_data(G_OBJECT(row),"switch"),flag);
+    return row;
 }
 static void open_section(GtkButton *b,Panel *p) {
     const char *id=g_object_get_data(G_OBJECT(b),"section");
