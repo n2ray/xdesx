@@ -18,7 +18,7 @@ final class PhoneImeFocus {
     static final class Manual implements Runnable {
         private final View view;
         private final Runnable requestHost, finish;
-        private boolean showing, ended;
+        private boolean showing, requested, ended;
 
         Manual(View view, Runnable requestHost, Runnable finish) {
             this.view = view;
@@ -45,10 +45,14 @@ final class PhoneImeFocus {
             if (ended || showing) return;
             showing = true;
             view.post(() -> {
-                if (!ended && view.hasWindowFocus() && view.isAttachedToWindow())
+                if (!ended && view.hasWindowFocus() && view.isAttachedToWindow()) {
+                    requested = true;
                     view.getWindowInsetsController().show(WindowInsets.Type.ime());
+                }
             });
         }
+
+        boolean requested() { return requested; }
 
         void visible() {
             if (!ended) view.post(finish);

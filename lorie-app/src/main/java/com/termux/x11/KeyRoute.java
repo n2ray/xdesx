@@ -43,8 +43,14 @@ enum KeyRoute {
         private int owner=-1;
         private long requestedAt=-1;
 
-        void shown(int display) { owner=display; requestedAt=-1; }
-        void keepOwner(int display) { if (owner!=display) owner=-1; }
+        private boolean manual;
+
+        void shown(int display) { owner=display; requestedAt=-1; manual=false; }
+        void shownManually(int display) { shown(display); manual=true; }
+        boolean manual() { return manual && owner>0; }
+        void keepOwner(int display) {
+            if (owner!=display) { owner=-1; manual=false; }
+        }
         boolean dismiss(int display,long now) {
             if (display<=0 || display!=owner || (requestedAt>=0 && now-requestedAt<750)) return false;
             requestedAt=now;

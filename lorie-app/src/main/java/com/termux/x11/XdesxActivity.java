@@ -330,10 +330,14 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         }
         if (!toPhone || !current) {
             int display=manualDisplay;
+            boolean requested=manualIme.requested();
             cancelManualIme();
             syncPhoneImeFocus(wantedRoute());
-            if (current && phoneImeVisible && phoneImeFocus.lent())
-                visibleIme.shown(display);
+            if (current && phoneImeVisible && phoneImeFocus.lent()) {
+                // An automatic show can finish before our posted request runs.
+                if (requested) visibleIme.shownManually(display);
+                else visibleIme.shown(display);
+            }
             if (current && !phoneImeVisible) restorePhoneIme();
         }
     }
@@ -3265,8 +3269,8 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         if (manualIme!=null) return;
         if (phoneImeVisible) {
             macKeyboardPending=false;
-            // Only the owning app can dismiss its IME. A non-focusable
-            // controller's insets.hide is ignored. Never send a global Back.
+            // The phone owns a toolbar show request even after focus returns to
+            // the editor. Only app-initiated keyboards need a scoped dismissal.
             if (phoneImeFocus.lent()) {
                 XdesxWindow editor=XdesxWindow.focused();
                 WindowInsets current=getWindow().getDecorView().getRootWindowInsets();
@@ -3274,8 +3278,11 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
                 if (injector!=null && editor!=null && editor.ownsAndroidEditor() && !editor.mac() &&
                         current!=null && current.isVisible(WindowInsets.Type.ime()) &&
                         current.getInsets(WindowInsets.Type.ime()).bottom>0 && visibleIme.dismiss(editor.displayId(),now)) {
-                    try {injector.xdesxDismissWindowIme(editor.displayId(),now);}
-                    catch(RemoteException e){Log.w("Xdesx","dismiss window keyboard",e);}
+                    if (visibleIme.manual()) getWindow().getInsetsController().hide(WindowInsets.Type.ime());
+                    else {
+                        try {injector.xdesxDismissWindowIme(editor.displayId(),now);}
+                        catch(RemoteException e){Log.w("Xdesx","dismiss window keyboard",e);}
+                    }
                 } else getWindow().getInsetsController().hide(WindowInsets.Type.ime());
                 return;
             }

@@ -34,6 +34,17 @@ public final class KeyRouteCheck {
         if (ime.dismiss(38,100) || ime.hidden()) throw new AssertionError("stale editor after resume");
         ime.shown(39);
         if (!ime.hidden() || ime.hidden()) throw new AssertionError("IME hid itself");
+        ime.shownManually(38);
+        ime.keepOwner(38);
+        if (!ime.manual() || ime.dismiss(39,100) || !ime.dismiss(38,100) || ime.dismiss(38,101))
+            throw new AssertionError("manual hide must stay with current controller");
+        if (!ime.hidden() || ime.manual()) throw new AssertionError("manual hide leaked into next session");
+        ime.shownManually(38);
+        ime.keepOwner(39);
+        if (ime.manual() || ime.dismiss(38,200)) throw new AssertionError("stale manual owner");
+        ime.shownManually(39);
+        ime.shown(39);
+        if (ime.manual() || !ime.dismiss(39,300)) throw new AssertionError("app show must reclaim dismissal");
         KeyRoute desktop = KeyRoute.of(true, false, false, false, false, true);
         if (!desktop.yieldPhoneIme(true, true, true)) throw new AssertionError("Android window");
         if (desktop.yieldPhoneIme(true, true, false)) throw new AssertionError("desktop, grab or Mac");
