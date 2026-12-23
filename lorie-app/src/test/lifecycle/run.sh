@@ -21,3 +21,7 @@ for check in $checks; do
     java -cp "$out" "com.termux.x11.$name"
     echo "$name ok"
 done
+
+# Compile the injector's surface ownership logic against isolated display doubles.
+javac -d "$out" "$src/DisplaySurfaces.java" "$here"/../../../../tools/xdesx/display-surfaces/*.java
+java -ea -cp "$out" com.termux.x11.DisplaySurfacesCheck

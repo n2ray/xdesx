@@ -812,20 +812,30 @@ public class InjectorService extends IInjector.Stub {
     }
 
     @Override public int createVirtualDisplay(String name, int width, int height, int dpi, Surface surface, float refreshRate) {
-        if (sessionOver) throw new IllegalStateException(OVER);
-        VirtualDisplay d = AppDisplay.create(name, width, height, dpi, surface, refreshRate);
+        VirtualDisplay d = null;
+        try {
+            if (sessionOver) throw new IllegalStateException(OVER);
+            d = AppDisplay.create(name, width, height, dpi, surface, refreshRate);
+        } finally {
+            if (surface != null && (d == null || d.getSurface() != surface)) surface.release();
+        }
         synchronized (appDisplays) {
             if (sessionOver) {
-                d.release();
+                DisplaySurfaces.close(d);
                 throw new IllegalStateException(OVER);
             }
             int id = d.getDisplay().getDisplayId();
             appDisplays.put(id, d);
-            if (name.startsWith(AppDisplay.WINDOW_PREFIX) && !name.endsWith("/" + XdesxMacActivity.class.getName())) {
-                String component = name.substring(AppDisplay.WINDOW_PREFIX.length());
-                int profile = component.lastIndexOf('@');
-                windowRecents.begin(id, component.split("/", 2)[0], profile < 0 ? "current" : component.substring(profile + 1));
-                setWindowKeyboard(id,ImePlacement.hasPhysicalKeyboard());
+            try {
+                if (name.startsWith(AppDisplay.WINDOW_PREFIX) && !name.endsWith("/" + XdesxMacActivity.class.getName())) {
+                    String component = name.substring(AppDisplay.WINDOW_PREFIX.length());
+                    int profile = component.lastIndexOf('@');
+                    windowRecents.begin(id, component.split("/", 2)[0], profile < 0 ? "current" : component.substring(profile + 1));
+                    setWindowKeyboard(id,ImePlacement.hasPhysicalKeyboard());
+                }
+            } catch (RuntimeException | Error failure) {
+                releaseXdesxDisplay(id);
+                throw failure;
             }
             Log.i(TAG, "display " + id + " made, " + width + "x" + height + " " + dpi + " dpi");
             return id;
@@ -834,9 +844,7 @@ public class InjectorService extends IInjector.Stub {
 
     @Override public void setVirtualDisplaySurface(int id, Surface surface) {
         synchronized (appDisplays) {
-            VirtualDisplay d = appDisplays.get(id);
-            if (d == null) throw new IllegalArgumentException("no display " + id);
-            d.setSurface(surface);
+            DisplaySurfaces.set(appDisplays.get(id), id, surface);
         }
     }
 
@@ -866,9 +874,7 @@ public class InjectorService extends IInjector.Stub {
 
     @Override public void resizeVirtualDisplay(int id, int width, int height, int dpi, Surface surface) {
         synchronized (appDisplays) {
-            VirtualDisplay d = appDisplays.get(id);
-            if (d == null) throw new IllegalArgumentException("no display " + id);
-            AppDisplay.resize(d, width, height, dpi, surface);
+            DisplaySurfaces.resize(appDisplays.get(id), id, width, height, dpi, surface);
         }
     }
 
@@ -1773,19 +1779,22 @@ public class InjectorService extends IInjector.Stub {
             xdesxTasks.remove(id);
             VirtualDisplay d = appDisplays.remove(id);
             if (d != null) {
-                if (phoneImeDisplay == id) phoneImeDisplay = -1;
-                imes.place(id, false);
-                if (xdesxEditor == id) {
-                    if (desktopDevices!=null) desktopDevices.keyboardEditor(-1);
-                    xdesxEditor = -1;
-                    post(() -> {
-                        synchronized (appDisplays) {
-                            if (xdesxEditor < 0 && xdesxNativeDisplay < 0 && desktopTarget > 0)
-                                injector.focus(desktopTarget);
-                        }
-                    });
+                try {
+                    if (phoneImeDisplay == id) phoneImeDisplay = -1;
+                    imes.place(id, false);
+                    if (xdesxEditor == id) {
+                        if (desktopDevices!=null) desktopDevices.keyboardEditor(-1);
+                        xdesxEditor = -1;
+                        post(() -> {
+                            synchronized (appDisplays) {
+                                if (xdesxEditor < 0 && xdesxNativeDisplay < 0 && desktopTarget > 0)
+                                    injector.focus(desktopTarget);
+                            }
+                        });
+                    }
+                } finally {
+                    DisplaySurfaces.close(d);
                 }
-                d.release();
             }
         }
     }
@@ -1801,10 +1810,20 @@ public class InjectorService extends IInjector.Stub {
             phoneDesktopBlurredEditor = -1;
             xdesxEditor = -1;
             for (VirtualDisplay d : appDisplays.values()) {
-                windowRecents.close(d.getDisplay().getDisplayId());
-                releaseWindowInput(d.getDisplay().getDisplayId());
-                imes.place(d.getDisplay().getDisplayId(), false);
-                d.release();
+                int id = d.getDisplay().getDisplayId();
+                try {
+                    windowRecents.close(id);
+                    releaseWindowInput(id);
+                    imes.place(id, false);
+                } catch (RuntimeException e) {
+                    Log.w(TAG, "cleaning up display " + id, e);
+                }
+                try {
+                    DisplaySurfaces.close(d);
+                } catch (RuntimeException e) {
+                    // A failed system call must not strand the other displays.
+                    Log.w(TAG, "releasing display " + id, e);
+                }
             }
             appDisplays.clear();
         }
