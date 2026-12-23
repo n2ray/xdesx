@@ -39,7 +39,7 @@ async (page) => {
     if (n===1) return ok(!await badge.count(),"single window without badge");
     const digits=n<10;
     const label="文件 · "+n+" 个窗口";
-    ok(await files.getAttribute("title")===label && await files.getAttribute("aria-label")===label &&
+    ok(await files.getAttribute("title")===null && await files.getAttribute("aria-label")===label &&
       await badge.evaluate((el,text)=>el.textContent===text && el.offsetWidth===el.offsetHeight &&
         el.offsetWidth===(text?16:9) && getComputedStyle(el).borderRadius==="50%",digits?String(n):""),"window count "+n);
   };
@@ -59,6 +59,10 @@ async (page) => {
   await press("task:files");
   for(let n=9;n>1;n--) await press("dismisswin:files-"+n);
   await verifyBadge(1);
+  await press("menu:launch");
+  ok(await visible(".launch") && !await page.locator("#bar [title], .launch [title]").count(),"panel and launcher without tooltips");
+  await press("list");
+  ok(await visible(".launch .listmode") && !await page.locator(".launch [title]").count(),"list without tooltips");
   await page.goto(base+"xdesx.html?demo=tasks&theme=light");
   await press("switch:files-2");
   await page.locator('[data-a="fullscreen:files-2"]').press("Enter");
@@ -73,7 +77,7 @@ async (page) => {
   await page.goto(base+"components.html");
   ok(await page.locator("#commands button").count()>100 && await page.locator(".commandList .fullReturn").evaluate(n=>getComputedStyle(n).position==="static"),"command index in flow");
   await shot("components-buttons");
-  await page.locator('.switcher [title="列表视图"]').click();
+  await page.locator('.switcher [aria-label="列表视图"]').click();
   ok(await visible("#appSample.listmode"),"list mode");
   await page.locator('.solidPicker .tone').first().click();
   ok(!await visible(".wallset button.on") && await visible('.solidPicker [aria-pressed=true]'),"solid selection");

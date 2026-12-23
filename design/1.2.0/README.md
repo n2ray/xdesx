@@ -12,7 +12,7 @@
 | [显示设置](shots/status-dropdowns.png) · [控制中心](shots/status-quick.png) · [Mac 设备管理](shots/design-devices.png) | 桌面设置分为 10 类，网络由 Android 管理，从[其它设备](shots/status-remote.png)打开 Mac 屏幕共享，列表下方可查看高性能共享要求和连接步骤 |
 | [摄像头与工具条](cutouts.html) | 常规、全屏和最多按钮，比较短边宽度、开孔、双向横屏和溢出项 |
 | [更新流程](updates.html) | 进入检查更新，查看下载、取消、重试和等待安装状态 |
-| [任务栏窗口分组](shots/task-overflow.png) | 单窗口无角标，2–9 个窗口显示圆形数字角标，10 个起显示实心点。悬停、读屏或打开窗口列表可查看准确数量 |
+| [任务栏窗口分组](shots/task-overflow.png) | 单窗口无角标，2–9 个窗口显示圆形数字角标，10 个起显示实心点。读屏或打开窗口列表可查看准确数量 |
 | [竖屏键盘](shots/portrait-ime-light.png) · [横屏触控板](shots/controller-wide.png) · [横屏浮条](shots/fn-overlay-dark.png) · [启动菜单](shots/launcher-light.png) · [手机更多](shots/more.png) · [双屏入口分工](shots/phone-more-wired.png) | 查看 Fn 布局、工具条状态及手机与桌面的入口分工 |
 | [浅色](shots/design-pair.png) · [深色](shots/design-pair-dark.png) | 双屏固定评审样张 |
 | [基线与迁移](review/基线与迁移.md) | 已覆盖入口、原生移植约束和待真机核验项 |

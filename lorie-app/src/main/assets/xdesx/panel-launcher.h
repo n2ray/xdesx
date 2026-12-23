@@ -404,8 +404,8 @@ static void open_tile(GtkButton *button,Launcher *l) {
             action(op);
         }else if(g_str_has_prefix(id,"linux-")) action(id);
         else launch(NULL,(gpointer)id);
-        g_autofree gchar *name=gtk_widget_get_tooltip_text(GTK_WIDGET(button));
-        task_starting(l->panel,name);
+        GtkLabel *label=g_object_get_data(G_OBJECT(button),"app-label");
+        task_starting(l->panel,gtk_label_get_text(label));
     }
     gtk_widget_hide(l->popup);
 }
@@ -463,7 +463,8 @@ static GtkWidget *app_tile(Launcher *l,const char *name,const char *id,const cha
     GtkWidget *label=gtk_label_new(name);
     gtk_label_set_max_width_chars(GTK_LABEL(label),10);
     gtk_label_set_ellipsize(GTK_LABEL(label),PANGO_ELLIPSIZE_END);
-    gtk_widget_set_tooltip_text(tile,name);
+    g_object_set_data(G_OBJECT(tile),"app-label",label);
+    atk_object_set_name(gtk_widget_get_accessible(tile),name);
     gtk_box_pack_start(GTK_BOX(box),picture,TRUE,TRUE,0);
     gtk_box_pack_start(GTK_BOX(box),label,FALSE,FALSE,0);
     gtk_container_add(GTK_CONTAINER(tile),box);
@@ -600,7 +601,6 @@ static void main_menu(GtkWidget *button,Panel *p) {
         GtkWidget *symbol=gtk_drawing_area_new();
         const char *hint=i?T("列表视图"):T("网格视图");
         gtk_toggle_button_set_mode(GTK_TOGGLE_BUTTON(views[i]),FALSE);
-        gtk_widget_set_tooltip_text(views[i],hint);
         atk_object_set_name(gtk_widget_get_accessible(views[i]),hint);
         gtk_widget_set_size_request(symbol,17*p->scale/100,17*p->scale/100);
         gtk_widget_set_valign(symbol,GTK_ALIGN_CENTER);
@@ -620,7 +620,6 @@ static void main_menu(GtkWidget *button,Panel *p) {
         GtkWidget *tab=gtk_radio_button_new_with_label_from_widget(group,categories[i]);
         GtkWidget *label=gtk_bin_get_child(GTK_BIN(tab));
         gtk_label_set_ellipsize(GTK_LABEL(label),PANGO_ELLIPSIZE_END);
-        gtk_widget_set_tooltip_text(tab,categories[i]);
         if(!group)group=GTK_RADIO_BUTTON(tab);
         gtk_toggle_button_set_mode(GTK_TOGGLE_BUTTON(tab),FALSE);
         g_object_set_data(G_OBJECT(tab),"tab",GINT_TO_POINTER(filters[i]));
@@ -661,11 +660,9 @@ static void main_menu(GtkWidget *button,Panel *p) {
         GtkWidget *device=gtk_label_new(model);
         gtk_label_set_xalign(GTK_LABEL(device),0);
         gtk_label_set_ellipsize(GTK_LABEL(device),PANGO_ELLIPSIZE_END);
-        gtk_widget_set_tooltip_text(device,model);
         gtk_box_pack_start(GTK_BOX(row),device,TRUE,TRUE,4);
     }
     GtkWidget *settings=gtk_button_new();
-    gtk_widget_set_tooltip_text(settings,T("全局设置"));
     atk_object_set_name(gtk_widget_get_accessible(settings),T("全局设置"));
     int gear_size=(16*p->scale+50)/100;
     l->gear=gtk_image_new();
@@ -673,7 +670,6 @@ static void main_menu(GtkWidget *button,Panel *p) {
     gtk_button_set_image(GTK_BUTTON(settings),l->gear);
     gtk_button_set_always_show_image(GTK_BUTTON(settings),TRUE);
     GtkWidget *exit=gtk_button_new();
-    gtk_widget_set_tooltip_text(exit,T("结束桌面"));
     atk_object_set_name(gtk_widget_get_accessible(exit),T("结束桌面"));
     GdkPixbuf *power=gdk_pixbuf_new_from_file_at_scale("share/xdesx/power.png",gear_size,gear_size,TRUE,NULL);
     if(power){
@@ -690,7 +686,6 @@ static void main_menu(GtkWidget *button,Panel *p) {
     g_object_set_data(G_OBJECT(symbol),"glyph",GINT_TO_POINTER(1));
     g_signal_connect(symbol,"draw",G_CALLBACK(desktop_glyph),p);
     gtk_container_add(GTK_CONTAINER(widgets),symbol);
-    gtk_widget_set_tooltip_text(widgets,T("桌面小组件"));
     atk_object_set_name(gtk_widget_get_accessible(widgets),T("桌面小组件"));
     g_signal_connect(widgets,"clicked",G_CALLBACK(widget_manager),p);
     gtk_box_pack_end(GTK_BOX(row),widgets,FALSE,FALSE,0);

@@ -14,13 +14,15 @@ const esc = (s) =>
         c
       ],
   );
-const button = (a, label, cls = "", title = "") =>
-  `<button data-a="${a}" class="${cls}" ${title ? `title="${esc(title)}" aria-label="${esc(title)}"` : ""}>${label}</button>`;
+const button = (a, label, cls = "", name = "", tooltip = name) =>
+  `<button data-a="${a}" class="${cls}" ${name ? `aria-label="${esc(name)}"` : ""}${tooltip ? ` title="${esc(tooltip)}"` : ""}>${label}</button>`;
+const panelButton = (a, label, cls, name) => button(a, label, cls, name, "");
+const panelIcon = (a, i, name, s = 19, c = "") => panelButton(a, I(i, s), "square " + c, name);
 function taskButton(app, count, active, open) {
   const group = count > 1;
   const label = apps[app][0] + (group ? " · " + count + " 个窗口" : "");
   const badge = group ? `<span class="count" aria-hidden="true">${count < 10 ? count : ""}</span>` : "";
-  return `<button data-a="task:${app}" class="task${active ? " focused" : ""}${open ? " on" : ""}${group ? " grouped" : ""}" aria-label="${esc(label)}" title="${esc(label)}" ${group ? `aria-haspopup="true" aria-expanded="${!!open}"` : ""}>${icon(app)}${badge}</button>`;
+  return `<button data-a="task:${app}" class="task${active ? " focused" : ""}${open ? " on" : ""}${group ? " grouped" : ""}" aria-label="${esc(label)}" ${group ? `aria-haspopup="true" aria-expanded="${!!open}"` : ""}>${icon(app)}${badge}</button>`;
 }
 const ib = (a, i, t, s = 19, c = "") => button(a, I(i, s), "square " + c, t);
 const sep = '<span class="sep"></span>',

@@ -444,14 +444,10 @@ static void refresh(Panel *p) {
         const char *wire=g_strv_length(fields)>7?fields[7]:"";
         gboolean colors_changed=read_system_palette(p,wire);
         ui_language=lang; p->dark=dark;
-        gtk_widget_set_tooltip_text(p->volume,T("媒体音量"));
         atk_object_set_name(gtk_widget_get_accessible(p->volume),T("媒体音量"));
-        gtk_widget_set_tooltip_text(p->status,T("日历"));
-        gtk_widget_set_tooltip_text(p->clock,T("时钟"));
         const char *ime=g_strv_length(fields)>6?fields[6]:"";
         gchar *tip=g_strdup_printf("%s · %s",T("切换安卓输入法"),ime);
         g_object_set_data_full(G_OBJECT(p->ime_button),"input-name",g_strdup(ime),g_free);
-        gtk_widget_set_tooltip_text(p->ime_button,tip);
         atk_object_set_name(gtk_widget_get_accessible(p->ime_button),tip);
         g_free(tip);
         if(seq!=p->return_sequence) {
@@ -484,7 +480,7 @@ static void refresh(Panel *p) {
                 g_strcmp0(gtk_label_get_text(GTK_LABEL(p->clock_label)),time);
             gtk_label_set_text(GTK_LABEL(p->date_label),date);
             gtk_label_set_text(GTK_LABEL(p->clock_label),time);
-            atk_object_set_name(gtk_widget_get_accessible(p->status),date);
+            atk_object_set_name(gtk_widget_get_accessible(p->status),*date?date:T("日历"));
             atk_object_set_name(gtk_widget_get_accessible(p->clock),*time?time:T("时钟"));
             if(old_battery!=p->battery || redraw){
                 char level[20];g_snprintf(level,sizeof level,"%d%%",p->battery);
@@ -492,10 +488,8 @@ static void refresh(Panel *p) {
             }
             g_strfreev(when);
             const char *summary=fields[5]?fields[5]:fields[2];
-            gtk_widget_set_tooltip_text(p->network_button,summary);
             atk_object_set_name(gtk_widget_get_accessible(p->network_button),summary);
             const char *power=g_strv_length(fields)>9 ? fields[9] : parts[1];
-            gtk_widget_set_tooltip_text(p->battery_button,power);
             atk_object_set_name(gtk_widget_get_accessible(p->battery_button),power);
             if(old_battery!=p->battery || old_charging!=p->charging)battery_changed(p);
             atk_object_set_name(gtk_widget_get_accessible(p->power_icon),power);
@@ -536,7 +530,6 @@ static void refresh(Panel *p) {
         if(language_changed || scale_changed){
             if(p->picker)gtk_widget_destroy(((WidgetPicker*)p->picker)->window);
             if(p->quick)gtk_widget_hide(p->quick);
-            gtk_widget_set_tooltip_text(p->controls,T("控制中心"));
             atk_object_set_name(gtk_widget_get_accessible(p->controls),T("控制中心"));
             widgets_layout(p);
             if(p->volume_popup) gtk_widget_hide(p->volume_popup);
@@ -545,8 +538,8 @@ static void refresh(Panel *p) {
                 gtk_window_set_title(GTK_WINDOW(p->mac_manager),T("Mac 屏幕共享"));
                 refresh_mac_settings(p);
             }
-            gtk_widget_set_tooltip_text(p->main_button,T("应用"));
-            gtk_widget_set_tooltip_text(p->bell,T("通知中心"));
+            atk_object_set_name(gtk_widget_get_accessible(p->main_button),T("应用"));
+            atk_object_set_name(gtk_widget_get_accessible(p->bell),T("通知中心"));
             if(p->launcher) gtk_widget_hide(p->launcher);
             if(p->notification_popup) gtk_widget_hide(p->notification_popup);
             if(p->settings){
@@ -657,7 +650,7 @@ static Panel *construct(GtkWidget *dock) {
     gtk_widget_set_focus_on_click(main,FALSE);
     p->logo=gtk_drawing_area_new();
     g_signal_connect(p->logo,"draw",G_CALLBACK(draw_logo),p);gtk_container_add(GTK_CONTAINER(main),p->logo);
-    gtk_widget_set_tooltip_text(main,T("xdesx 菜单"));
+    atk_object_set_name(gtk_widget_get_accessible(main),T("xdesx 菜单"));
     p->network_icon=gtk_drawing_area_new();g_signal_connect(p->network_icon,"draw",G_CALLBACK(draw_status),p);
     p->power_icon=gtk_drawing_area_new();g_signal_connect(p->power_icon,"draw",G_CALLBACK(draw_status),p);
     p->network_button=gtk_button_new();
@@ -688,7 +681,7 @@ static Panel *construct(GtkWidget *dock) {
     g_signal_connect(p->task_scroll,"scroll-event",G_CALLBACK(scroll_tasks),NULL);
     GtkWidget *bell=p->bell=gtk_button_new();p->bell_art=gtk_drawing_area_new();
     gtk_widget_set_focus_on_click(bell,FALSE);
-    gtk_widget_set_tooltip_text(bell,T("通知中心"));gtk_container_add(GTK_CONTAINER(bell),p->bell_art);
+    atk_object_set_name(gtk_widget_get_accessible(bell),T("通知中心"));gtk_container_add(GTK_CONTAINER(bell),p->bell_art);
     p->status_strip=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,0);
     gtk_widget_set_name(p->status_strip,"xdesx-status-strip");
     gtk_box_pack_end(GTK_BOX(bar),p->status_strip,FALSE,FALSE,0);
@@ -701,7 +694,6 @@ static Panel *construct(GtkWidget *dock) {
     p->controls_art=gtk_drawing_area_new();
     gtk_container_add(GTK_CONTAINER(p->controls),p->controls_art);
     gtk_widget_set_focus_on_click(p->controls,FALSE);
-    gtk_widget_set_tooltip_text(p->controls,T("控制中心"));
     atk_object_set_name(gtk_widget_get_accessible(p->controls),T("控制中心"));
     g_signal_connect(p->controls_art,"draw",G_CALLBACK(draw_controls),p);
     g_signal_connect(p->controls,"clicked",G_CALLBACK(show_controls),p);

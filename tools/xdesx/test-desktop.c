@@ -30,6 +30,13 @@ static void wait_wall(Panel *p) {
     g_assert_cmpuint(p->wallpaper,!=,0);
     g_assert_null(p->wall_request);
 }
+static void check_no_tooltips(GtkWidget *widget,gpointer unused) {
+    (void)unused;
+    if(GTK_IS_BUTTON(widget)||GTK_IS_LABEL(widget))
+        g_assert_false(gtk_widget_get_has_tooltip(widget));
+    if(GTK_IS_CONTAINER(widget))
+        gtk_container_foreach(GTK_CONTAINER(widget),check_no_tooltips,NULL);
+}
 static void check_popup(GtkWidget *dock,GtkWidget *popup,int edge) {
     g_assert_true(gtk_widget_get_mapped(popup));
     GdkWindow *w=gtk_widget_get_window(popup);
@@ -433,6 +440,8 @@ int main(int argc,char **argv){
         g_file_set_contents("run/xdesx-model","A very long Android device model name used to exercise ellipsizing",-1,NULL);
         g_file_set_contents("run/apps.tsv","0\tClock\t\tandroid\tclock/Main\n1\tFiles\t\tandroid\tfiles/Main\n",-1,NULL);
         main_menu(p->main_button,p);settle(180);
+        check_no_tooltips(p->bar,NULL);
+        check_no_tooltips(p->launcher,NULL);
         Launcher *menu=g_object_get_data(G_OBJECT(p->launcher),"launcher");
         GtkWidget *bounds=menu->bounds;
         GtkAdjustment *h=gtk_scrolled_window_get_hadjustment(GTK_SCROLLED_WINDOW(bounds));
@@ -465,6 +474,8 @@ int main(int argc,char **argv){
     g_file_set_contents("run/apps.tsv","0\tMail\t\tandroid\tmail/Main\n1\tCalendar\t\tandroid\tcalendar/Main\n2\tMac\t\tmac\n",-1,NULL);
     check_desktop_menu(p);check_picker(p);
     main_menu(p->main_button,p);settle(180);
+    check_no_tooltips(p->bar,NULL);
+    check_no_tooltips(p->launcher,NULL);
     check_popup(dock,p->launcher,14);capture("launcher.png");
     Launcher *l=g_object_get_data(G_OBJECT(p->launcher),"launcher");
     GtkToggleButton *toggle=g_object_get_data(G_OBJECT(p->launcher),"view-switch");
@@ -472,7 +483,11 @@ int main(int argc,char **argv){
     gtk_toggle_button_set_active(toggle,TRUE);settle(70);
     g_assert_cmpstr(l->query,==,"mail");
     g_assert_cmpint(gtk_flow_box_get_max_children_per_line(GTK_FLOW_BOX(l->grid)),==,1);
-    gtk_widget_hide(p->launcher);settle(80);
+    check_no_tooltips(p->launcher,NULL);
+    first_result(NULL,l);settle(80);
+    g_assert_null(p->launcher);
+    g_assert_nonnull(strstr(gtk_label_get_text(GTK_LABEL(p->starting)),"Mail"));
+    starting_done(p);
     main_menu(p->main_button,p);settle(140);
     l=g_object_get_data(G_OBJECT(p->launcher),"launcher");
     g_assert_true(l->list);capture("list.png");

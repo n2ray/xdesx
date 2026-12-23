@@ -129,7 +129,7 @@ function taskIcon(app) {
 function windowPicker() {
   const ids = idsFor(ctx);
   return panel(
-    `<div class="row taskhead">${icon(ctx)}<b>${apps[ctx][0]}</b><span class="sublabel">${ids.length} 个窗口</span>${fill}${ib("new:" + ctx, "plus", "新建窗口", 18)}</div><hr>` +
+    `<div class="row taskhead">${icon(ctx)}<b>${apps[ctx][0]}</b><span class="sublabel">${ids.length} 个窗口</span>${fill}${panelIcon("new:" + ctx, "plus", "新建窗口", 18)}</div><hr>` +
       ids
         .map((id) => {
           const w = runningWindows[id],
@@ -139,7 +139,7 @@ function windowPicker() {
               : id === S.active
                 ? "当前窗口"
                 : "已打开";
-          return `<div class="row taskrow">${button("switch:" + id, `<span class="number">${w.num}</span><span class="fill"><b class="ell">${title}</b><small>${status}</small></span>${tick(id === S.active)}`, "menurow fill " + (id === S.active ? "on" : ""), "切换到 " + windowTitle(w) + " · " + w.num)}${ib("dismisswin:" + id, "x", "关闭第 " + w.num + " 个窗口", 16)}</div>`;
+          return `<div class="row taskrow">${panelButton("switch:" + id, `<span class="number">${w.num}</span><span class="fill"><b class="ell">${title}</b><small>${status}</small></span>${tick(id === S.active)}`, "menurow fill " + (id === S.active ? "on" : ""), "切换到 " + windowTitle(w) + " · " + w.num)}${panelIcon("dismisswin:" + id, "x", "关闭第 " + w.num + " 个窗口", 16)}</div>`;
         })
         .join(""),
     "taskmenu left",
@@ -150,7 +150,7 @@ function renderBar() {
   const oldScroll = $("running")?.scrollLeft || 0;
   const unread = visibleNotices().filter((n) => !n.read).length;
   $("bar").innerHTML =
-    button(
+    panelButton(
       "menu:launch",
       mark,
       "word " + (S.menu === "launch" ? "on" : ""),
@@ -160,14 +160,14 @@ function renderBar() {
     '<nav id="running" aria-label="运行中的应用">' +
     appIds().map(taskIcon).join("") +
     "</nav>" +
-    button(
+    panelButton(
       "menu:input",
       S.lang,
       "wideOnly",
       S.lang === "中" ? "输入法 · 中文拼音" : "输入法 · English US",
     ) +
-    `<span class="wifiStatus hideSmall" role="img" aria-label="Wi-Fi · ${esc(S.net)}" title="${esc(S.net)} · 由 Android 管理">${I("wifi", 18)}</span>` +
-    ib(
+    `<span class="wifiStatus hideSmall" role="img" aria-label="Wi-Fi · ${esc(S.net)} · 由 Android 管理">${I("wifi", 18)}</span>` +
+    panelIcon(
       "menu:sound",
       soundIcon(),
       dual.fixed
@@ -178,14 +178,14 @@ function renderBar() {
       18,
       "wideOnly",
     ) +
-    button(
+    panelButton(
       "menu:battery",
       `${I("battery-full", 21)}${S.battery ? "86%" : ""}`,
       "battery hideSmall",
       "手机电池 · 86%",
     ) +
     sep +
-    ib(
+    panelIcon(
       "menu:notice",
       S.dnd ? "bell-off" : "bell",
       "通知中心" +
@@ -194,13 +194,13 @@ function renderBar() {
       18,
       (unread && !S.dnd ? "badge " : "") + (S.menu === "notice" ? "on" : ""),
     ) +
-    button(
+    panelButton(
       "menu:calendar",
       `<span class="dateFull">12月17日 &nbsp;周四</span>${time()}`,
       "time",
       "日历与日程",
     ) +
-    ib(
+    panelIcon(
       "menu:quick",
       "sliders-horizontal",
       "控制中心",
@@ -286,7 +286,7 @@ function catalog() {
     ? `<div class="${S.list ? "listmode" : S.category === remoteCategory ? "grid remoteApps" : "grid"}">${keys
         .slice(S.page * n, S.page * n + n)
         .map((k) =>
-          button(
+          panelButton(
             "open:" + k,
             icon(k) +
               `<span class="ell">${apps[k][0]}${S.list ? `<small>${apps[k][1]}</small>` : ""}</span>`,
@@ -296,14 +296,14 @@ function catalog() {
         )
         .join("")}</div>`
     : !S.linux && S.category === "Linux"
-      ? `<div class="empty">${I("terminal", 29)}Ubuntu · ${ubuntuStatus()}${button("settings:ubuntu", "管理 Ubuntu", "on")}</div>`
+      ? `<div class="empty">${I("terminal", 29)}Ubuntu · ${ubuntuStatus()}${panelButton("settings:ubuntu", "管理 Ubuntu", "on")}</div>`
       : S.category === "收藏" && !S.q
-        ? `<div class="empty">${I("star", 29)}暂无可用的收藏应用${button("cat:全部", "浏览所有应用", "on")}</div>`
-        : `<div class="empty">${I("search", 29)}没有找到应用${button("resetQuery", "清除筛选", "on")}</div>`;
+        ? `<div class="empty">${I("star", 29)}暂无可用的收藏应用${panelButton("cat:全部", "浏览所有应用", "on")}</div>`
+        : `<div class="empty">${I("search", 29)}没有找到应用${panelButton("resetQuery", "清除筛选", "on")}</div>`;
   $("pager").innerHTML =
     cnt > 1
       ? Array.from({ length: cnt }, (_, i) =>
-          button(
+          panelButton(
             "page:" + i,
             "<i></i>",
             i === S.page ? "current" : "",
@@ -315,7 +315,7 @@ function catalog() {
 }
 function launch() {
   return panel(
-    `<div class="launchTop"><label class="find">${I("search", 20)}<input autocomplete="off" type="search" id="query" aria-label="搜索应用" value="${esc(S.q)}" placeholder="搜索应用"><kbd>⌘ F</kbd></label><div class="filters">${["全部", "收藏", "Android", "Linux", remoteCategory].map((k) => button("cat:" + k, k, "chip " + (k === S.category ? "active" : ""))).join("")}${fill}<div class="switcher">${ib("grid", "layout-grid", "网格视图", 16, S.list ? "" : "selected")}${ib("list", "list", "列表视图", 17, S.list ? "selected" : "")}</div></div></div><div class="catalog" id="results"></div><div class="pages" id="pager"></div><div class="launchFoot"><span class="device">${I("smartphone", 17)}Xiaomi 15 Ultra</span>${fill}${ib("menu:widgets", "blocks", "桌面小组件")}${ib("settings:display", "settings", "全局设置")}${sep}${ib("confirm:exit", "power", "结束桌面")}</div>`,
+    `<div class="launchTop"><label class="find">${I("search", 20)}<input autocomplete="off" type="search" id="query" aria-label="搜索应用" value="${esc(S.q)}" placeholder="搜索应用"><kbd>⌘ F</kbd></label><div class="filters">${["全部", "收藏", "Android", "Linux", remoteCategory].map((k) => panelButton("cat:" + k, k, "chip " + (k === S.category ? "active" : ""))).join("")}${fill}<div class="switcher">${panelIcon("grid", "layout-grid", "网格视图", 16, S.list ? "" : "selected")}${panelIcon("list", "list", "列表视图", 17, S.list ? "selected" : "")}</div></div></div><div class="catalog" id="results"></div><div class="pages" id="pager"></div><div class="launchFoot"><span class="device">${I("smartphone", 17)}Xiaomi 15 Ultra</span>${fill}${panelIcon("menu:widgets", "blocks", "桌面小组件")}${panelIcon("settings:display", "settings", "全局设置")}${sep}${panelIcon("confirm:exit", "power", "结束桌面")}</div>`,
     "launch left",
   );
 }

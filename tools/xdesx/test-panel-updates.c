@@ -187,8 +187,7 @@ static void check_tasks(Panel *p) {
     settle();
     g_assert_true(btn==only_button(p));
     g_assert_true(gtk_image_get_pixbuf(picture)==icon);
-    g_assert_cmpstr(g_object_get_data(G_OBJECT(btn),"task-title"),==,"Two");
-    g_assert_true(gtk_widget_get_has_tooltip(btn));
+    g_assert_false(gtk_widget_get_has_tooltip(btn));
     g_assert_true(gtk_bin_get_child(GTK_BIN(btn))==GTK_WIDGET(picture));
     g_assert_cmpstr(atk_object_get_name(gtk_widget_get_accessible(btn)),==,"Two");
     for(guint n=2;n<=11;++n) {
@@ -207,7 +206,7 @@ static void check_tasks(Panel *p) {
     GtkTooltip *tip=g_object_new(GTK_TYPE_TOOLTIP,NULL);
     gboolean handled=FALSE;
     g_signal_emit_by_name(btn,"query-tooltip",0,0,FALSE,tip,&handled);
-    g_assert_true(handled);
+    g_assert_false(handled);
     g_object_unref(tip);
     task_icon_changed(window,p);
     guint pending=p->tasks_idle;

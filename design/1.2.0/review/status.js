@@ -192,9 +192,9 @@ async (page) => {
   await slider.press("End");
   check(await el("mute").getAttribute("title") === "静音", "unmute action");
   await act("mute");
-  check((await el("menu:sound").getAttribute("title")).includes("静音"), "mute");
+  check((await el("menu:sound").getAttribute("aria-label")).includes("静音"), "mute");
   await demo("fixed");
-  check(!await page.locator('[data-range="vol"]:visible').count() && (await el("menu:sound").getAttribute("title")).includes("由输出设备控制"), "fixed volume");
+  check(!await page.locator('[data-range="vol"]:visible').count() && (await el("menu:sound").getAttribute("aria-label")).includes("由输出设备控制"), "fixed volume");
   await act("menu:launch");
   await act("menu:widgets");
   if (!(await text("#popup")).includes("位置已锁定")) await act("toggle:locked");

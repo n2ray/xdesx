@@ -282,12 +282,6 @@ static void active_task_changed(WnckScreen *screen,WnckWindow *previous,Panel *p
     gtk_container_foreach(GTK_CONTAINER(p->tasks),highlight_task,wnck_screen_get_active_window(screen));
 }
 enum { TASK_TITLE=1, TASK_ICON=2 };
-// Setting a tooltip on an already visible button queues a display-wide pointer
-// query. Read the cached name on hover instead of doing that on every title event.
-static gboolean task_tooltip(GtkWidget *button,gint x,gint y,gboolean keyboard,GtkTooltip *tooltip,gpointer unused) {
-    gtk_tooltip_set_text(tooltip,g_object_get_data(G_OBJECT(button),"task-title"));
-    return TRUE;
-}
 static void tasks_visible(Panel *p) {
     g_autoptr(GList) tasks=gtk_container_get_children(GTK_CONTAINER(p->tasks));
     gboolean any=tasks || gtk_widget_get_visible(p->starting);
@@ -335,12 +329,9 @@ static void refresh_task(GtkWidget *btn,gpointer data) {
             group_title=g_strdup_printf("%s (%u)",wnck_class_group_get_name(wnck_window_get_class_group(w)),members->len);
         const char *title=group_title?group_title:wnck_window_get_name(w);
         if(!title)title="";
-        if (g_strcmp0(g_object_get_data(G_OBJECT(btn),"task-title"),title)) {
-            g_object_set_data_full(G_OBJECT(btn),"task-title",g_strdup(title),g_free);
-            atk_object_set_name(gtk_widget_get_accessible(btn),title);
-            if (gtk_widget_get_state_flags(btn)&GTK_STATE_FLAG_PRELIGHT)
-                gtk_widget_trigger_tooltip_query(btn);
-        }
+        AtkObject *accessible=gtk_widget_get_accessible(btn);
+        if (g_strcmp0(atk_object_get_name(accessible),title))
+            atk_object_set_name(accessible,title);
     }
     if (changes & TASK_ICON) {
         GtkWidget *image=g_object_get_data(G_OBJECT(btn),"image");
@@ -403,8 +394,6 @@ static gboolean rebuild_tasks(gpointer data) {
             btn=task_button(p);
             GPtrArray *members=g_ptr_array_new_with_free_func(g_object_unref);
             g_object_set_data_full(G_OBJECT(btn),"windows",members,(GDestroyNotify)g_ptr_array_unref);
-            gtk_widget_set_has_tooltip(btn,TRUE);
-            g_signal_connect(btn,"query-tooltip",G_CALLBACK(task_tooltip),NULL);
             g_object_set_data(G_OBJECT(btn),"task-changes",GUINT_TO_POINTER(TASK_TITLE|TASK_ICON));
             g_signal_connect(btn,"clicked",G_CALLBACK(task_click),p);
             g_signal_connect(btn,"button-press-event",G_CALLBACK(task_context),p);
