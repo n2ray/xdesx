@@ -102,7 +102,7 @@ final class ShellActivation {
     private volatile boolean handingOver;
     /** The user stopped the server in the settings: only a request of theirs starts it again, see startByUser. */
     private volatile boolean stoppedByUser;
-    private volatile String problem;
+    private volatile ActivationProblem problem;
     private volatile boolean discoveryBlocked;
 
     static boolean networkAllowed(Context context) {
@@ -151,7 +151,7 @@ final class ShellActivation {
     /** adbd refused the key, so only a pairing can help. Cleared again by the next start that works. */
     boolean pairingLost() { return pairingLost; }
     /** What the user has to do before it can start, or null. */
-    String problem() { return problem; }
+    ActivationProblem problem() { return problem; }
     /** From the pairing service's search, 0 when nothing is found. */
     int pairingPort() { return pairingPort; }
 
@@ -207,8 +207,8 @@ final class ShellActivation {
     /**
      * Main thread.
      *
-     * @param done gets null, or why pairing failed, on the main thread. Starting the server comes after that with its own
-     *             outcome, see problem().
+     * @param done gets null, or why pairing failed, on the main thread after the start attempt.
+     *             A successful pairing can still have a separate activation problem.
      */
     void pair(final int port, final String code, final Consumer<String> done) {
         if (pairing) return;
@@ -219,9 +219,9 @@ final class ShellActivation {
             final String error = runPair(port, code);
             if (error == null) {
                 pairingLost = false;
+                problem = null;
                 if (!isRunning()) {
                     starting = true;
-                    problem = null;
                     runStart();
                 }
             }
@@ -348,24 +348,29 @@ final class ShellActivation {
     // --- Worker thread ---
 
     private void runStart() {
-        String result;
+        ActivationProblem result;
         try {
             result = tryStart();
         } catch (InterruptedException e) {
-            result = context.getString(R.string.xd_shell_interrupted);
+            result = failure(R.string.xd_shell_interrupted);
         } finally {
             restoreWireless();
         }
-        starting = false;
-        if (!isRunning()) {
+        if (!isRunning() && !stoppedByUser) {
             problem = result;
-            Log.i(TAG, "start: no server" + (result == null ? ", the key was refused" : ": " + result));
+            Log.i(TAG, "start: no server" + (result == null ? ", the key was refused" : ": " + result.message));
         }
+        // Observers must see the completed attempt's result before they can retry.
+        starting = false;
         changed();
     }
 
+    private ActivationProblem failure(int message) {
+        return new ActivationProblem(context.getString(message));
+    }
+
     /** Returns what the user should know when there is still no server, or null. */
-    private String tryStart() throws InterruptedException {
+    private ActivationProblem tryStart() throws InterruptedException {
         discoveryBlocked = false;
         Log.i(TAG, "start: looking for adbd — wireless debugging " + (wirelessOn() ? "on" : "off")
             + ", Wi-Fi " + (wifiConnected() ? "connected" : "not connected"));
@@ -388,7 +393,7 @@ final class ShellActivation {
         // The loopback server above may already be alive. Only discovery needs LAN permission.
         if (!networkAllowed(context)) {
             discoveryBlocked = true;
-            return context.getString(R.string.xu_local_network_required);
+            return failure(R.string.xu_local_network_required);
         }
         List<Integer> ports = adbdPorts(FIND_PORT_MS);
         if (ports.isEmpty() && !wirelessOn()) {
@@ -396,7 +401,7 @@ final class ShellActivation {
             String why = turnWirelessOn();
             if (why != null) {
                 Log.i(TAG, "start: wireless debugging cannot be turned on: " + why);
-                return why;
+                return new ActivationProblem(why);
             }
             ports = adbdPorts(FIND_PORT_AFTER_ENABLE_MS);
         }
@@ -406,18 +411,15 @@ final class ShellActivation {
             Log.i(TAG, "start: nothing announced itself, " + ports.size() + " loopback ports answer");
         }
         ports.remove(Integer.valueOf(oldPort));
-        if (ports.isEmpty()) {
-            Log.i(TAG, "start: no port to try");
-            return context.getString(R.string.xd_shell_no_port);
-        }
         Log.i(TAG, "start: trying " + ports);
-
+        boolean reachedTls = false;
         String failure = null;
         for (int candidate : ports.subList(0, Math.min(ports.size(), SCAN_MAX_TRIES))) {
             // Verify continuity across the probe and the authenticated connection.
             AdbTlsProbe.Peer peer;
             try {
                 peer = AdbTlsProbe.probe(candidate, ShellAdb.API, PROBE_TIMEOUT_MS);
+                reachedTls = true;
             } catch (IOException e) {
                 Log.i(TAG, "port " + candidate + " is not adbd over TLS: " + e.getMessage());
                 failure = context.getString(R.string.xd_shell_cannot_connect);
@@ -430,7 +432,7 @@ final class ShellActivation {
                     launchServer(a);
                     if (!awaitServer(0, SERVER_START_WAIT_MS)) {
                         Log.i(TAG, "start: the server did not reach xdesx in " + SERVER_START_WAIT_MS / 1000 + " s");
-                        return context.getString(R.string.xd_shell_no_answer);
+                        return failure(R.string.xd_shell_no_answer);
                     }
                     // Only adbd can start a server that reaches xdesx, see ShellServer
                     rememberAdbd(peer.identity);
@@ -463,7 +465,7 @@ final class ShellActivation {
                 disconnectQuietly();
             }
         }
-        return failure;
+        return ActivationProblem.afterDiscovery(found, reachedTls, failure, context.getString(R.string.xd_shell_no_port));
     }
 
     /**

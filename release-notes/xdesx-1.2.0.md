@@ -14,6 +14,7 @@
 
 ### 显示、输入与连接
 
+- **无线激活**　找不到无线调试连接端口时会保留配对，可更换 Wi-Fi 后重试。若 Shizuku 已运行，可直接使用已有授权或点「改用 Shizuku」授权。
 - **滚动方向**　在「全局设置 → 输入与触摸板」中关闭「自然滚动」，双指下滑可查看下方内容。开启后内容跟手移动。该偏好同步到 Android 接收端，也适用于 Mac 共享窗口。鼠标滚轮和电脑已处理的滚动沿用原方向。触摸板统一使用优化后的加速曲线，鼠标和触摸板速度仍可分别调整。
 - **显示**　调整 Android 应用窗口大小、最小化或关闭窗口时，及时释放不再使用的画面资源。改善部分有线外屏的上下黑边、手机竖屏低分辨率下的明暗闪烁和放大桌面后返回时的顶栏布局。统一网页端电脑鼠标与手机触摸板的光标大小。
 - **Android Auto**　打开或返回桌面时会请求全屏。若车机保留系统导航栏，桌面和触控区域会按系统提供的边距避让。仅在安全停车时使用。
@@ -38,6 +39,7 @@
 
 ### Display, input and connections
 
+- **Wireless activation** — If the wireless debugging connection port is unavailable, xdesx keeps your pairing. Retry on another Wi-Fi network or authorize a running Shizuku instance. Existing Shizuku access works automatically.
 - **Scrolling** — In Settings → Mouse & Trackpad, turn Natural scrolling off to swipe down with two fingers and see content farther down the page. Turn it on to move content with your fingers. This preference syncs to the Android receiver and applies to Mac sharing windows. Mouse wheels and scroll events already processed by the computer keep their direction. The touchpad uses one tuned acceleration curve. Mouse and trackpad speeds remain independent.
 - **Displays** — Resizing, minimizing or closing an Android app window now releases unused graphics resources promptly. Reduced black bars on affected wired monitors and flicker in portrait at reduced resolution. Fixed panel layout when returning to a zoomed desktop. The browser pointer stays the same size when switching between a computer mouse and the phone touchpad.
 - **Android Auto** — xdesx requests full screen when opening or returning to the desktop. If the car keeps its navigation bar visible, the desktop and touch coordinates follow the insets reported by the host. Use only while safely parked.

@@ -121,9 +121,12 @@ public final class PairingService extends Service {
     }
 
     private void pair(int port, String code) {
-        ShellActivation.get(this).pair(port, code, error -> {
+        ShellActivation shell = ShellActivation.get(this);
+        shell.pair(port, code, error -> {
+            ActivationProblem problem = shell.problem();
+            String next = problem == null ? getString(R.string.xd_pair_ok) : problem.message;
             Notification result = error == null
-                ? message(getString(R.string.xd_pair_ok_title), getString(R.string.xd_pair_ok))
+                ? message(getString(R.string.xd_pair_ok_title), next)
                 : message(getString(R.string.xd_pair_failed_title), getString(R.string.xd_pair_failed, error));
             notifications().notify(RESULT_NOTIFICATION, result);
             if (error != null) stopSelf();

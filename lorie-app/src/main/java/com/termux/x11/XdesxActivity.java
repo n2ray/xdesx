@@ -1813,11 +1813,12 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         if(focused) { LorieView v=DesktopInput.view(); if(v!=null) v.checkForClipboardChange(); }
     }
     private ActivationPage activation;
+    private ActivationPage.Recovery recovery;
     private final Runnable updateChanged=() -> { controls.updateChanged(); offerUpdate(); };
     /** Not over the activation page, and not while the phone shows something else: the next chance is as good. */
     private void offerUpdate() {
         AppUpdate update=AppUpdate.get(this);
-        if (phoneResumed && activation==null && update.toAnnounce() && controls.offerUpdate()) update.announced();
+        if (phoneResumed && activation==null && recovery==null && update.toAnnounce() && controls.offerUpdate()) update.announced();
     }
     private final PairingNotifications pairingNotifications = new PairingNotifications();
     private static final String PAIRING_PERMISSION_OFFERED = "pairing-notification-offered";
@@ -1830,6 +1831,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         AppSession session=AppSession.get(this);
         if (session.injectorReady()) {
             offerStartupSetup=false;
+            dismissRecovery();
             if (activation!=null) {
                 activation.close();
                 activation=null;
@@ -1839,6 +1841,11 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
             return;
         }
         ShellActivation shell=session.shell();
+        if (recovery != null) {
+            // The Shizuku binder can arrive or disappear while the sheet is open.
+            recovery.showShizuku(session.shizukuState() == AppSession.SHIZUKU_NO_PERMISSION);
+            return;
+        }
         if (!offerStartupSetup || shell.isStarting() || shell.isPairing()) return;
         if (shell.discoveryBlocked() && !offeredDiscoveryPermission && !ShellActivation.networkAllowed(this)) {
             if (!phoneResumed) return;
@@ -1857,12 +1864,51 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
             settingsHandler.postAtTime(activationChanged,shizukuArrivalDeadline);
             return;
         }
+        ActivationProblem problem = shell.problem();
+        if (problem != null && problem.noPort && !phoneResumed) return;
         offerStartupSetup=false;
         if (binderPending && session.previouslyUsedShizuku() && !shell.hasKey()) {
             error(getString(com.termux.x11.app.R.string.xu_start_shizuku_then_return_to_xdesx));
         } else if (!shell.hasKey() || shell.pairingLost()) setup();
-        else if (shell.problem()!=null) error(ShellText.localize(this,shell.problem()));
+        else if (problem != null && problem.noPort) {
+            recovery = new ActivationPage.Recovery(this, session.shizukuState() == AppSession.SHIZUKU_NO_PERMISSION,
+                    () -> useShizuku(session), () -> {
+                        dismissRecovery();
+                        offerStartupSetup = true;
+                        session.activateIfPaired();
+                        refreshActivation();
+                    });
+            ActivationPage.Recovery shown = recovery;
+            shown.dialog.setOnDismissListener(d -> { if (recovery == shown) recovery = null; });
+        } else if (problem != null) error(ShellText.localize(this, problem.message));
     }
+
+    private void dismissRecovery() {
+        if (recovery == null) return;
+        recovery.dialog.dismiss();
+        recovery = null;
+    }
+
+    private void useShizuku(AppSession session) {
+        if (session.injectorReady()) {
+            refreshActivation();
+            return;
+        }
+        if (session.shizukuState() == AppSession.SHIZUKU_NO_PERMISSION) {
+            if (session.permissionDeniedForGood()) {
+                error(getString(com.termux.x11.app.R.string.xd_act_shizuku_settings));
+                return;
+            }
+            try {
+                session.requestPermission();
+                return;
+            } catch (RuntimeException e) {
+                Log.w("Xdesx", "Shizuku permission request failed", e);
+            }
+        }
+        error(getString(com.termux.x11.app.R.string.xu_start_shizuku_then_return_to_xdesx));
+    }
+
     private final Runnable checkSetup=new Runnable() {
         public void run() {
             if(activation==null || isDestroyed() || isFinishing()) return;
@@ -1878,7 +1924,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         if(openAuthorizedIfReady(session)) return;
         ShellActivation shell=session.shell();
         // With a key that adbd has not refused, a missing server is a start, not a pairing: the page's steps would ask for
-        // a pairing the key already has. offerStartupSetup says the outcome of that start, in a line (see refreshActivation).
+        // a pairing the key already has. refreshActivation reports the outcome of that start.
         if (shell.hasKey() && !shell.pairingLost()) {
             Runnable retry = () -> { offerStartupSetup = true; shell.retry(); };
             if (shell.discoveryBlocked()) withLocalNetwork("discovery", retry);
@@ -1917,8 +1963,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
                 });
             }
             public void useShizuku(){
-                if(session.shizukuState()==AppSession.SHIZUKU_NO_PERMISSION) session.requestPermission();
-                else error(getString(com.termux.x11.app.R.string.xu_start_shizuku_then_return_to_xdesx));
+                XdesxActivity.this.useShizuku(session);
             }
             public void cancelled(){activation=null;settingsHandler.removeCallbacks(checkSetup);}
         });
@@ -3187,7 +3232,8 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
     @Override protected void onResume(){super.onResume();UiFont.publish(this);if(panel!=null){Style.applyAppearance(this,panel.isDark());panel.publish();refreshPhoneControls();}if(linux!=null)linux.storageStatus();phoneResumed=true;
         if (connection==null) {
             controllerFailures=0;
-            AppSession.get(this).activateIfPaired();
+            // Returning from Shizuku's permission prompt must not start another wireless attempt.
+            if (recovery == null) AppSession.get(this).activateIfPaired();
             refreshActivation();
         }
         if (pairingNotifications.needsCheck()) settingsHandler.post(this::advancePairing);
@@ -3259,6 +3305,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         }
         if (phoneSink!=null) phoneSink.close();
         if (connection!=null) { connection.close(); connection=null; }
+        dismissRecovery();
         AppSession.get(this).removeSourceObserver(activationChanged);
         settingsHandler.removeCallbacks(activationChanged);
         settingsHandler.removeCallbacks(checkSetup);if(activation!=null) activation.close();

@@ -100,7 +100,25 @@ public final class WirelessTlsCheck {
         return task;
     }
 
+    private static void activationProblems() {
+        // A missing announcement and an unrelated local listener are both common
+        // on a local-only car network. Neither is evidence of a revoked pairing.
+        for (String lastFailure : new String[]{null, "unrelated listener"}) {
+            ActivationProblem missing = ActivationProblem.afterDiscovery(false, false, lastFailure, "no port");
+            if (!missing.noPort || !"no port".equals(missing.message)) throw new AssertionError("Missing port");
+        }
+        // Don't replace a specific failure after discovery with advice to switch Wi-Fi.
+        for (ActivationProblem problem : new ActivationProblem[]{
+                ActivationProblem.afterDiscovery(true, false, "advertised", "no port"),
+                ActivationProblem.afterDiscovery(false, true, "local TLS", "no port"),
+                ActivationProblem.afterDiscovery(true, true, "refused", "no port"),
+                new ActivationProblem("permission required")}) {
+            if (problem.noPort || "no port".equals(problem.message)) throw new AssertionError(problem.message);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        activationProblems();
         Identity client = new Identity(), service = new Identity();
         SSLContext valid = service.server(client), changed = new Identity().server(client);
         try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
@@ -149,6 +167,6 @@ public final class WirelessTlsCheck {
                 if (reply == STLS) changed = null;
             }
         }
-        System.out.println("PASS credential-free probe, reject AUTH, cleartext CNXN and changed key, revoked client, mutual TLS, partial reads after disconnect and EOF twice");
+        System.out.println("PASS activation error classification, credential-free probe, reject AUTH, cleartext CNXN and changed key, revoked client, mutual TLS, partial reads after disconnect and EOF twice");
     }
 }

@@ -16,6 +16,8 @@
     <string name="xd_act_pair">配对</string>
     <string name="xd_act_later_title">以后</string>
     <string name="xd_act_use_shizuku">改用 Shizuku</string>
+    <string name="xd_act_retry_wireless">重试无线激活</string>
+    <string name="xd_act_shizuku_settings">请在 Shizuku 中授权 xdesx，然后返回。</string>
     <string name="xd_act_need_port">还不知道配对端口，填配对框里冒号后面的数字。</string>
     <string name="xd_act_code_length">配对码是 6 位数字。</string>
     <string name="xd_act_pairing">正在配对…</string>
@@ -40,7 +42,7 @@
     <string name="xd_pair_enter">输入配对码</string>
 
     <string name="xd_shell_interrupted">启动被打断了，再试一次。</string>
-    <string name="xd_shell_no_port">找不到无线调试的端口。到开发者选项里确认无线调试开着，再回到这里。</string>
+    <string name="xd_shell_no_port">当前网络下未找到无线调试连接端口，暂时无法无线激活。配对已保留，可换用其他 Wi-Fi 后重试。</string>
     <string name="xd_shell_cannot_connect">连不上无线调试。</string>
     <string name="xd_shell_cannot_connect_detail">连不上无线调试：%1$s</string>
     <string name="xd_shell_no_answer">注入服务启动了但没有回应，再试一次。</string>
@@ -210,7 +212,7 @@
     <string name="xd_act_manual">手动配对</string>
     <string name="xd_act_step2">点下方按钮，允许发送通知。在开发者选项中打开「无线调试」，再点「使用配对码配对设备」。</string>
     <string name="xd_act_step3">下拉通知栏，在 xdesx 通知中输入 6 位配对码。若无法输入，请保持配对框打开，用小窗或分屏在下方填写配对码和端口。</string>
-    <string name="xd_act_later_short">打开 xdesx 时，只要无线调试开着，它会自己启动服务。重启手机后要重新激活：系统允许的话，xdesx 会在连着 Wi-Fi 时自己打开无线调试。</string>
+    <string name="xd_act_later_short">重启后，无线调试可用时，xdesx 会沿用已有配对自动激活。若 Shizuku 已启动并授权，xdesx 可直接使用。</string>
     <string name="xd_dash_cover_note">内容每分钟轻微挪动，防烧屏</string>
     <string name="xd_dash_cover_status">电量 %1$d%% · 声音已暂停 · 键鼠在手机</string>
     <string name="xd_dash_sound_paused">声音已暂停</string>

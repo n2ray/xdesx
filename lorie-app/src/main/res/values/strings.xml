@@ -20,6 +20,8 @@
     <string name="xd_act_pair">Pair</string>
     <string name="xd_act_later_title">From now on</string>
     <string name="xd_act_use_shizuku">Use Shizuku instead</string>
+    <string name="xd_act_retry_wireless">Retry wireless activation</string>
+    <string name="xd_act_shizuku_settings">Allow xdesx in Shizuku, then return to xdesx.</string>
     <string name="xd_act_need_port">The pairing port is not known yet. Enter the number after the colon in the pairing dialog.</string>
     <string name="xd_act_code_length">The pairing code has 6 digits.</string>
     <string name="xd_act_pairing">Pairing…</string>
@@ -44,7 +46,7 @@
     <string name="xd_pair_enter">Enter pairing code</string>
 
     <string name="xd_shell_interrupted">Starting was interrupted. Try again.</string>
-    <string name="xd_shell_no_port">Can\'t find the wireless debugging port. Check in Developer options that wireless debugging is on, then come back.</string>
+    <string name="xd_shell_no_port">No wireless debugging connection port was found on this network. Your pairing is saved. Try another Wi-Fi network and retry.</string>
     <string name="xd_shell_cannot_connect">Can\'t connect to wireless debugging.</string>
     <string name="xd_shell_cannot_connect_detail">Can\'t connect to wireless debugging: %1$s</string>
     <string name="xd_shell_no_answer">The input service started but does not answer. Try again.</string>
@@ -234,7 +236,7 @@
     <string name="xd_act_manual">Pair manually</string>
     <string name="xd_act_step2">Tap the button below and allow notifications. In Developer options, turn on “Wireless debugging” and tap “Pair device with pairing code”.</string>
     <string name="xd_act_step3">Enter the 6-digit code in the xdesx notification. If you cannot, keep the pairing dialog open and use split screen or a floating window to enter the code and port below.</string>
-    <string name="xd_act_later_short">When you open xdesx with wireless debugging on, it starts the service by itself. After a restart, activate again: if the system allows it, xdesx turns on wireless debugging by itself while on Wi-Fi.</string>
+    <string name="xd_act_later_short">After a restart, xdesx reuses your pairing when wireless debugging is available. If Shizuku is running and authorized, xdesx can use it directly.</string>
     <string name="xd_dash_cover_note">Content moves slightly every minute, against burn-in</string>
     <string name="xd_dash_cover_status">Battery %1$d%% · Sound paused · Mouse &amp; keyboard on the phone</string>
     <string name="xd_dash_sound_paused">Sound paused</string>

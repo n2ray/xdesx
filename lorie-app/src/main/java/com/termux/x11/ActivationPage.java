@@ -26,6 +26,36 @@ final class ActivationPage {
         void cancelled();
     }
 
+    /** A paired device with no connection port needs a retry, not another pairing code. */
+    static final class Recovery {
+        final Dialog dialog;
+        private final TextView shizuku;
+
+        Recovery(Context c, boolean offerShizuku, Runnable useShizuku, Runnable retry) {
+            SettingsUi ui = new SettingsUi(c);
+            LinearLayout body = new LinearLayout(c);
+            body.setOrientation(LinearLayout.VERTICAL);
+            int height = Style.dp(c, 48);
+            shizuku = ui.pill(c.getString(R.string.xd_act_use_shizuku), Style.ACCENT);
+            shizuku.setOnClickListener(v -> { Style.tick(v); useShizuku.run(); });
+            showShizuku(offerShizuku);
+            body.addView(shizuku, new LinearLayout.LayoutParams(-1, height));
+            TextView again = ui.pill(c.getString(R.string.xd_act_retry_wireless), Style.SURFACE_RAISED);
+            again.setOnClickListener(v -> { Style.tick(v); retry.run(); });
+            LinearLayout.LayoutParams row = new LinearLayout.LayoutParams(-1, height);
+            row.topMargin = Style.dp(c, 6);
+            body.addView(again, row);
+            TextView cancel = ui.pill(c.getString(R.string.xd_cancel), 0);
+            body.addView(cancel, new LinearLayout.LayoutParams(-1, height));
+            dialog = ui.sheet(c.getString(R.string.xd_act_title), c.getString(R.string.xd_shell_no_port), body);
+            cancel.setOnClickListener(v -> dialog.dismiss());
+        }
+
+        void showShizuku(boolean show) {
+            shizuku.setVisibility(show ? View.VISIBLE : View.GONE);
+        }
+    }
+
     private static final int CODE_LENGTH = 6;
 
     private final Context c;
@@ -34,7 +64,7 @@ final class ActivationPage {
     private final Dialog dialog;
     private Dialog notificationHelp;
     private final EditText codeField, portField;
-    private final TextView portNote, status, pairButton;
+    private final TextView portNote, status, pairButton, notice;
     private boolean closing;
 
     ActivationPage(Context context, SettingsUi ui, ShellActivation shell, boolean offerShizuku, Actions actions) {
@@ -44,6 +74,12 @@ final class ActivationPage {
         LinearLayout content = new LinearLayout(c);
         content.setOrientation(LinearLayout.VERTICAL);
 
+        // Keep manual pairing available via Connection & Permissions, even after a failed reconnect.
+        ActivationProblem problem = shell.problem();
+        boolean reconnect = problem != null && problem.noPort && !shell.pairingLost();
+        notice = Style.label(c, c.getString(R.string.xd_shell_no_port), Style.TEXT, 14);
+        notice.setPadding(dp(6), 0, dp(6), dp(6));
+        content.addView(notice);
         // The intro line, then the three steps in one card (Activation.dc.html)
         TextView intro = Style.label(c, c.getString(R.string.xd_act_intro), Style.TEXT_SOFT, 13);
         intro.setPadding(dp(6), 0, dp(6), dp(6));
@@ -94,7 +130,7 @@ final class ActivationPage {
         later.addView(laterText);
 
         if (offerShizuku) {
-            // A quiet link at the page's bottom (btnq): accent-2 words, no fill
+            // Surface the alternative beside the notice when reopening after a failed reconnect.
             TextView shizuku = Style.button(c, c.getString(R.string.xd_act_use_shizuku), 0x00000000, 14, 12);
             shizuku.setTextColor(Style.ACCENT_2);
             shizuku.setPadding(dp(6), 0, dp(6), 0);
@@ -105,7 +141,7 @@ final class ActivationPage {
             });
             LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, dp(44));
             sp.topMargin = dp(8);
-            content.addView(shizuku, sp);
+            content.addView(shizuku, reconnect ? 1 : -1, sp);
         }
 
         dialog = ui.page(c.getString(R.string.xd_act_title), content);
@@ -203,8 +239,15 @@ final class ActivationPage {
             status.setTextColor(Style.TEXT_DIM);
             status.setText(R.string.xd_act_pairing);
             shell.pair(selectedPort, code, error -> {
-                status.setTextColor(Style.DANGER);
-                status.setText(error);
+                ActivationProblem problem = shell.problem();
+                if (error == null && problem != null && problem.noPort) {
+                    status.setTextColor(Style.OK);
+                    status.setText(R.string.xd_pair_ok_title);
+                } else {
+                    status.setTextColor(Style.DANGER);
+                    status.setText(error == null && problem != null ? problem.message : error);
+                }
+                refresh();
             });
         });
     }
@@ -220,6 +263,9 @@ final class ActivationPage {
     }
 
     void refresh() {
+        ActivationProblem problem = shell.problem();
+        notice.setVisibility(problem != null && problem.noPort && !shell.pairingLost() && !shell.isPairing()
+                ? View.VISIBLE : View.GONE);
         boolean found = shell.pairingPort() > 0;
         portNote.setTextColor(found ? Style.OK : Style.TEXT_DIM);
         portNote.setText(found ? R.string.xd_act_port_found : R.string.xd_act_port_missing);
