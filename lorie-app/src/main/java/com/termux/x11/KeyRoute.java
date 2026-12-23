@@ -13,6 +13,12 @@ enum KeyRoute {
     /** Straight to the shared Mac in fullscreen, with passthrough or without. */
     MAC;
 
+    // Independent of the physical key route: switching from Linux to an Android
+    // window keeps DESKTOP, but only the latter has its own Android input connection.
+    boolean yieldPhoneIme(boolean resumed, boolean nativePointer, boolean appEditor) {
+        return this == DESKTOP && resumed && nativePointer && appEditor;
+    }
+
     static KeyRoute of(boolean ready, boolean nativeField, boolean windowPassthrough,
                        boolean fullscreen, boolean mac, boolean desktopVisible) {
         if (!ready || nativeField || windowPassthrough) return ANDROID;

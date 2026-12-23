@@ -8,6 +8,13 @@ public final class KeyRouteCheck {
     }
 
     public static void main(String[] args) {
+        KeyRoute desktop = KeyRoute.of(true, false, false, false, false, true);
+        if (!desktop.yieldPhoneIme(true, true, true)) throw new AssertionError("Android window");
+        if (desktop.yieldPhoneIme(true, true, false)) throw new AssertionError("desktop, grab or Mac");
+        if (desktop.yieldPhoneIme(false, true, true)) throw new AssertionError("paused controller");
+        if (desktop.yieldPhoneIme(true, false, true)) throw new AssertionError("pointer capture fallback");
+        if (KeyRoute.ANDROID.yieldPhoneIme(true, true, true) ||
+                KeyRoute.MAC.yieldPhoneIme(true, true, true)) throw new AssertionError("non-desktop route");
         expect(KeyRoute.DESKTOP, true, false, false, false, false, true);  // a Linux, Android or Mac window, or none
         expect(KeyRoute.ANDROID, true, false, false, false, false, false); // the desktop is not up
         expect(KeyRoute.MAC, true, false, false, true, true, true);

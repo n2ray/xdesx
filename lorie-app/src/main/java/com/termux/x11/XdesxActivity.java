@@ -300,12 +300,22 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
                 windowCapture!=null, fullWindow!=null, fullWindow!=null && fullWindow.mac(),
                 ((XdesxApp)getApplication()).desktopVisible(external));
     }
+    private final PhoneImeFocus phoneImeFocus=new PhoneImeFocus();
+
+    private void syncPhoneImeFocus(KeyRoute route) {
+        if (isDestroyed()) return;
+        XdesxWindow active=XdesxWindow.focused();
+        boolean appEditor=active!=null && !active.mac() && active.ownsAndroidEditor();
+        phoneImeFocus.sync(getWindow(),route.yieldPhoneIme(phoneResumed,desktopNative,appEditor));
+    }
+
     // Android consumes system shortcuts before Activity key dispatch. The existing external
     // keyboard reader sends physical scan codes straight to their owner (KeyRoute).
     private void syncDesktopKeys() {
         ((XdesxApp)getApplication()).editorHostDisplay(injector!=null && !switching && fullWindow==null &&
                 !isFinishing() && !isDestroyed() ? external : -1);
         KeyRoute route=wantedRoute();
+        syncPhoneImeFocus(route);
         if (!linuxGameAvailable()) setLinuxGameCapture(false);
         if(route==keyRoute)return;
         Log.i("Xdesx","keyboard goes to "+route+(phoneImeVisible?", phone keyboard up":""));
@@ -1709,7 +1719,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
             place();
             settingsHandler.removeCallbacks(followCastCursor);
             settingsHandler.post(followCastCursor);
-        },() -> controls.wirelessChanged());
+        },() -> controls.wirelessChanged(),() -> {if(!isDestroyed())syncDesktopKeys();});
         XdesxApp desktopApp=(XdesxApp)getApplication();
         resumePhoneAfterDenial=!desktopApp.deniedDesktopOutputs.isEmpty();
         desktopApp.desktopController=this;
@@ -1803,9 +1813,13 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         } else {
             leavingGameTouch=false;
             releasePhoneKeys(-1);
-            if (pad!=null) pad.cancel();
-            padCycle.finish(true);
-            router.cancelAll();
+            // A focus handoff can occur mid-drag. Touch still gets UP/CANCEL
+            // and onPause releases all devices if the controller goes away.
+            if (!phoneImeFocus.lent()) {
+                if (pad!=null) pad.cancel();
+                padCycle.finish(true);
+                router.cancelAll();
+            }
             if (mouse!=null) mouse.releaseMouse();
         }
         // Android lets only the focused window read the clipboard, and on the phone that is this one, not the
@@ -2341,7 +2355,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         if (!physical && !reused) launchViewer(external);
         mouse.postDelayed(() -> {
             if(isDestroyed() || isFinishing() || external!=d.getDisplayId()) return;
-            if (!returningFromHdmi && (!phoneResumed || !hasWindowFocus())) showPhoneController();
+            if (!returningFromHdmi && (!phoneResumed || (!phoneImeFocus.lent() && !hasWindowFocus()))) showPhoneController();
             capture();
         },400);
     }
@@ -3112,6 +3126,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         router.cancelAll();
         if(phoneViewport!=null)phoneViewport.cancelGestures();
         phoneResumed=false; touching=false; waking=false;
+        phoneImeFocus.sync(getWindow(),false);
         releaseMacKeyboard();
         settingsHandler.removeCallbacks(dimPhone);
         wakePhone();
@@ -3238,6 +3253,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         }
         if (pairingNotifications.needsCheck()) settingsHandler.post(this::advancePairing);
         restorePhoneIfReady();
+        syncPhoneImeFocus(wantedRoute());
         offerUpdate();
         syncMacKeyboard();
         armPhoneTimeout();if(notifications!=null)notifications.refresh();}

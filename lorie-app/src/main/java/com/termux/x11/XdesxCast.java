@@ -18,7 +18,7 @@ final class XdesxCast implements WirelessDisplay.Listener {
     private final SettingsUi ui;
     private final WirelessDisplay wireless;
     private final IntConsumer output;
-    private final Runnable changed;
+    private final Runnable changed, typingChanged;
     private final WirelessFinder finder;
     private final android.os.Handler later=new android.os.Handler(android.os.Looper.getMainLooper());
     private final LinkedHashMap<String,WirelessFinder.Receiver> found=new LinkedHashMap<>();
@@ -26,7 +26,8 @@ final class XdesxCast implements WirelessDisplay.Listener {
     private Dialog dialog, form;
     private boolean closed, searching, searched;
 
-    XdesxCast(Activity host,IntConsumer output,Runnable changed){
+    XdesxCast(Activity host,IntConsumer output,Runnable changed,Runnable typingChanged){
+        this.typingChanged=typingChanged;
         this.host=host;
         this.output=output;
         this.changed=changed;
@@ -96,9 +97,13 @@ final class XdesxCast implements WirelessDisplay.Listener {
                                 || endpoint.getQuery()!=null || endpoint.getFragment()!=null || port==0 || port>65535)
                             throw new IllegalArgumentException();
                         connect(name,port<0?WirelessDisplay.PORT:port,null);
+                        later.post(typingChanged);
                         return true;
                     }catch(Exception invalid){onWirelessMessage(host.getString(R.string.xu_invalid_receiver));return false;}
-                },null);
+                },typingChanged);
+        // The controller may already have yielded focus, so opening the form
+        // does not necessarily trigger an Activity window focus callback.
+        typingChanged.run();
     }
     void connect(String name,int port,String label){
         dismiss();
@@ -110,7 +115,12 @@ final class XdesxCast implements WirelessDisplay.Listener {
         dismiss();
         dialog=form=ui.codeInput(host.getString(R.string.xd_wireless_pair_title,name),
                 host.getString(retry?R.string.xd_wireless_code_wrong:R.string.xd_wireless_code_note,name),
-                4,host.getString(R.string.xd_wireless_pair),code->{reply.answer(code);return true;},()->reply.answer(null));
+                4,host.getString(R.string.xd_wireless_pair),code->{
+                    reply.answer(code);
+                    later.post(typingChanged);
+                    return true;
+                },()->{reply.answer(null);typingChanged.run();});
+        typingChanged.run();
     }
     @Override public void onWirelessDisplay(int id){output.accept(id);}
     @Override public void onWirelessChanged(){
