@@ -2,6 +2,8 @@
 static int ui_language=2;
 static const char *T(const char *source) {
     static const struct { const char *source,*en,*hant; } catalog[]={
+        {"已安装","Installed","已安裝"},
+        {"下载已暂停，可继续下载","Download paused. You can resume it at any time.","下載已暫停，可繼續下載"},
         {"后台与电量","Background activity and battery","背景活動與電量"},
         {"正在读取电量优化状态","Checking battery optimization…","正在讀取電池最佳化狀態"},
         {"xdesx 已获电池优化豁免","Battery optimization is off for xdesx","xdesx 已獲電池最佳化豁免"},

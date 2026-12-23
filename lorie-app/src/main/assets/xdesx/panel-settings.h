@@ -243,7 +243,12 @@ static void update_ubuntu_controls(Panel *p) {
     gtk_widget_set_sensitive(p->ubuntu_cache,bytes>0 && !busy && !downloading);
     g_free(cache_label);
     g_free(size);
-    gtk_label_set_text(GTK_LABEL(p->ubuntu_status),status?status+1:T("正在读取安装状态"));
+    const char *label=status && status[1]?status+1:NULL;
+    if(ready)label=T("已安装");
+    else if(paused)label=T("下载已暂停，可继续下载");
+    else if(state && g_str_has_prefix(state,"available\n"))label=T("未安装");
+    else if(!label)label=busy || downloading?T("处理中…"):T("正在读取安装状态");
+    gtk_label_set_text(GTK_LABEL(p->ubuntu_status),label);
     gtk_button_set_label(GTK_BUTTON(p->ubuntu_action),downloading?T("取消下载"):paused?T("继续下载"):T("安装 Ubuntu 核心"));
     if(busy)gtk_button_set_label(GTK_BUTTON(p->ubuntu_action),T("处理中…"));
     gtk_widget_set_sensitive(p->ubuntu_action,state && !busy);

@@ -62,8 +62,8 @@ for (const [theme, palette] of entries(data.themes)) {
           throw Error(selector+" "+key+" symbol contrast below 3");
         values[key+"-text"] = statusInk(values[key],surfaces,dark);
       }
-      values["phone-active"] = dark ? data.phoneActiveDark : values.accent;
-      if (dark && [values.bar,values.fg].some(c=>ratio(values["phone-active"],c)<3))
+      values["phone-active"] = dark ? data.phoneActiveDark : data.phoneActiveLight;
+      if ([values.bar,values.fg].some(c=>ratio(values["phone-active"],c)<3))
         throw Error(selector+" phone toolbar active icon contrast below 3");
       // 232/255 matches the Android floating function bar.
       values["fn-surface"] = values.bar+"e8";

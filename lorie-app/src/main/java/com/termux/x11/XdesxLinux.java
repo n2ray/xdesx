@@ -90,14 +90,13 @@ final class XdesxLinux implements AutoCloseable {
             boolean installed = linux.installed();
             BuiltinLinux.State state = linux.state();
             boolean installing = state == BuiltinLinux.State.INSTALLING || state == BuiltinLinux.State.STOPPING;
-            String status = installed ? context.getString(com.termux.x11.app.R.string.xu_installed) : context.getString(com.termux.x11.app.R.string.xu_not_installed);
-            if (installing && linux.progress() != null) status = linux.progress();
-            else if (!installed && linux.error() != null) status = linux.error();
+            // The panel translates stable states when it renders them, including after a language change.
+            String detail = installing ? linux.progress() : installed ? null : linux.error();
             boolean cancelled = linux.downloadCancelled();
-            if (cancelled) status = installing ? context.getString(com.termux.x11.app.R.string.xu_canceling_download) : context.getString(com.termux.x11.app.R.string.xu_download_paused_you_can_resume_it_at_any_time);
+            if (cancelled && installing) detail = context.getString(com.termux.x11.app.R.string.xu_canceling_download);
             String phase = linux.canCancelDownload() ? "busy-download" : installing ? "busy"
-                    : installed ? "ready" : cancelled ? "paused" : "available";
-            publish("ubuntu-state", phase + "\n@" + linux.imageCacheBytes() + "\n" + status);
+                    : installed ? "ready" : cancelled ? "paused" : detail != null ? "error" : "available";
+            publish("ubuntu-state", phase + "\n@" + linux.imageCacheBytes() + "\n" + (detail == null ? "" : detail));
             if (installed && !installing && !checkedSshStartup) {
                 checkedSshStartup = true;
                 if (linux.sshEnabled() && !linux.sshKeys().isEmpty()) linux.startSsh();

@@ -37,7 +37,7 @@ function renderPhoneTools(p, wide, native) {
           [
             "pad",
             p.pad ? "直接触摸" : "触控板",
-            p.pad ? "touchpad-off" : "touchpad",
+            p.pad ? "touchpad" : "touchpad-off",
             p.pad,
           ],
         ]

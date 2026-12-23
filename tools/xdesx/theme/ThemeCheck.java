@@ -44,7 +44,7 @@ public final class ThemeCheck {
         palette(false, "fffffff4f5f7fafbfd172132505e73dce1ea1257bfe0ecff1257bf");
         palette(true, "2c323d20242e191e28f4f6fcb0bbce3d4656a2c6ff273f65a2c6ff");
         check(ClassicTheme.active(true) == 0xff007eff);
-        check(ClassicTheme.active(false) == ClassicTheme.accent(false));
+        check(ClassicTheme.active(false) == 0xff006aff);
         check(ClassicTheme.keyGrip(false) == 0xff505e73);
         check(ClassicTheme.keyDown(true) == 0x665990db);
         System.out.println("PASS appearance choices, 1.2 defaults, dynamic roles, tone and per-role fallback");

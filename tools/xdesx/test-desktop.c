@@ -311,7 +311,20 @@ static void check_dropdown(Panel *p){
 static void check_linux(Panel *p){
     GtkStack *tabs=g_object_get_data(G_OBJECT(p->stack),"linux-pages");
     const char *names[]={"system","storage","graphics","region","ssh"};
-    g_file_set_contents("run/ubuntu-state","ready\n@1024\nInstalled",-1,NULL);
+    int saved=ui_language;
+    const char *installed[]={"Installed","已安装","已安裝"};
+    const char *available[]={"Not installed","未安装","未安裝"};
+    const char *paused[]={"Download paused. You can resume it at any time.","下载已暂停，可继续下载","下載已暫停，可繼續下載"};
+    for(ui_language=1;ui_language<=3;ui_language++){
+        const char *files[]={"available\n@0\n","paused\n@0\n旧文字","error\n@0\nEIO","busy-download\n@1\n42%","ready\n@1024\n已安装"};
+        const char *labels[]={available[ui_language-1],paused[ui_language-1],"EIO","42%",installed[ui_language-1]};
+        for(unsigned j=0;j<G_N_ELEMENTS(files);j++){
+            g_file_set_contents("run/ubuntu-state",files[j],-1,NULL);
+            update_ubuntu_controls(p);
+            g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(p->ubuntu_status)),==,labels[j]);
+        }
+    }
+    ui_language=saved;
     update_ubuntu_controls(p);
     g_assert_true(gtk_widget_get_visible(p->ubuntu_restart));
     g_assert_false(gtk_widget_get_visible(p->ubuntu_action));

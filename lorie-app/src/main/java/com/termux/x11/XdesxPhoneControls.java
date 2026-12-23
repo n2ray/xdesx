@@ -232,11 +232,14 @@ final class XdesxPhoneControls {
         if (gameAvailable) barAction(gameActive ? R.string.xu_pad_exit_game : R.string.xu_direct_game_input,
                 R.drawable.xu_bar_game, gameActive, actions::toggleGame);
         // Only there does it change anything: the pad has its own half in portrait, and all of the phone with another screen
-        if (rail && phoneDesktop) barAction(R.string.xu_phone_landscape_trackpad, R.drawable.xu_trackpad, actions.landscapeTrackpad(),
-                () -> {
-            actions.setLandscapeTrackpad(!actions.landscapeTrackpad());
-            renderBar();
-        });
+        if (rail && phoneDesktop) {
+            boolean enabled = actions.landscapeTrackpad();
+            barAction(R.string.xu_phone_landscape_trackpad, enabled ? R.drawable.xu_trackpad : R.drawable.xu_trackpad_off,
+                    enabled, () -> {
+                actions.setLandscapeTrackpad(!actions.landscapeTrackpad());
+                renderBar();
+            });
+        }
         boolean landscape = host.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
         barAction(landscape ? R.string.xu_switch_portrait : R.string.xu_switch_landscape,
                 landscape ? R.drawable.xu_rotate_to_landscape : R.drawable.xu_rotate_to_portrait, false, () -> actions.rotatePhone(!landscape));
@@ -308,7 +311,7 @@ final class XdesxPhoneControls {
 
     private void barAction(int title, int image, boolean active, Runnable click) {
         int color = title == R.string.xu_quit_app ? ClassicTheme.quit(dark) : ink();
-        if (active) color = dark ? ClassicTheme.active(true) : Style.ACCENT;
+        if (active) color = ClassicTheme.active(dark);
         ImageButton button = new ImageButton(host);
         button.setImageDrawable(icon(image, color, 22));
         button.setSelected(active);

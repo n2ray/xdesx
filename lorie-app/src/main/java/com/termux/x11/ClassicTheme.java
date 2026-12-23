@@ -73,7 +73,7 @@ final class ClassicTheme {
     static int buttonInk(boolean night) { return night ? 0xff191b20 : 0xffffffff; }
     static int hintCard(boolean night) { return night ? 0xff273f65 : 0xffe0ecff; }
     static int quit(boolean night) { return night ? 0xffff9c96 : 0xffb22a34; }
-    static int active(boolean night) { return night ? 0xff007eff : 0xff1257bf; }
+    static int padCorner(boolean night) { return night ? 0xff4a5568 : 0xffaab4c2; }
     static int press(boolean night) { return night ? 0x38ffffff : 0x22000000; }
     static int padCenter(boolean night) { return night ? 0xff2c323d : 0xffffffff; }
     static int padDot(boolean night) { return night ? 0x344f86c6 : 0x334b86d3; }
@@ -82,4 +82,5 @@ final class ClassicTheme {
     static int keyText(boolean night) { return night ? 0xfff4f6fc : 0xff172132; }
     static int keyGrip(boolean night) { return night ? 0xffb0bbce : 0xff505e73; }
     static int keyDown(boolean night) { return night ? 0x665990db : 0x665990db; }
+    static int active(boolean night) { return night ? 0xff007eff : 0xff006aff; }
 }

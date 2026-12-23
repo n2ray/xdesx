@@ -8,16 +8,13 @@
     <string name="xu_desktop_controls_are_authorized">Desktop controls are authorized.</string>
     <string name="xu_pad_exit_game">Exit Passthrough</string>
     <string name="xu_direct_game_input">Input Passthrough</string>
-    <string name="xu_download_paused_you_can_resume_it_at_any_time">Download paused. You can resume it at any time.</string>
     <string name="xu_enable_pairing_notifications">Enable Pairing Notifications</string>
     <string name="xu_end_session">End Session</string>
     <string name="xu_end_the_desktop_session">End the desktop session?</string>
     <string name="xu_game_input_hint">Keyboard and mouse passthrough enabled. Press Ctrl+Alt+G or tap the phone to exit.</string>
     <string name="xu_install_ubuntu_in_settings_first">Install Ubuntu in Settings first.</string>
-    <string name="xu_installed">Installed</string>
     <string name="xu_mac_screen_sharing">Mac Screen Sharing</string>
     <string name="xu_no_image_picker_is_available">No image picker is available.</string>
-    <string name="xu_not_installed">Not installed</string>
     <string name="xu_open_notification_settings">Open Notification Settings</string>
     <string name="xu_refresh_the_linux_application_list">Refresh the Linux application list.</string>
     <string name="xu_desktop_recovery">Windows or menus look wrong</string>

@@ -247,6 +247,7 @@ body {
   min-height: 0;
   touch-action: none;
   cursor: crosshair;
+  container-type: size;
   display: grid;
   place-items: center;
   position: relative;
@@ -266,6 +267,7 @@ body {
   font-size: 16px;
 }
 .padCorner {
+  pointer-events: none;
   position: absolute;
   width: 15px;
   height: 15px;
@@ -273,7 +275,10 @@ body {
   border-width: 2px 0 0 2px;
   left: 14px;
   top: 14px;
-  border-radius: 3px 0 0;
+  border-radius: 6px 0 0;
+}
+@container (height < 64px) or (width < 64px) {
+  .padCorner { display: none; }
 }
 .padCorner:nth-of-type(2) {
   left: auto;
@@ -409,8 +414,7 @@ body {
   color: white;
 }
 
-.local.keyOpen .padGlyph,
-.local.keyOpen .padCorner {
+.local.keyOpen .padGlyph {
   display: none;
 }
 #phone.wide {
@@ -460,8 +464,7 @@ body {
 .wide.outside.keyOpen .softKeys {
   padding: 0 12% 6px;
 }
-.wide.outside.keyOpen .padGlyph,
-.wide.outside.keyOpen .padCorner {
+.wide.outside.keyOpen .padGlyph {
   display: none;
 }
 .wide.outside.keyOpen .keys12 button {

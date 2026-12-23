@@ -31,8 +31,9 @@ def read_spec():
         for name, source in spec[group].items():
             if isinstance(source, str):
                 spec[group][name] = colors(source, "ff" if group == "controls" else "")
-    # The system primary can be almost white on a dark phone toolbar.
-    spec["controls"]["active"][1] = "ff" + design["phoneActiveDark"].removeprefix("#")
+    # Keep both toolbar states distinct even when the system accent is close to the icon ink.
+    spec["controls"]["active"] = ["ff" + design["phoneActive" + mode].removeprefix("#")
+                                 for mode in ("Light", "Dark")]
     for name, source in spec["metrics"].items():
         if isinstance(source, str):
             spec["metrics"][name] = design["metrics"][source]

@@ -36,7 +36,7 @@
     "buttonInk": ["ffffffff", "ff191b20"],
     "hintCard": "on",
     "quit": "danger",
-    "active": "accent",
+    "padCorner": "rim",
     "press": ["22000000", "38ffffff"],
     "padCenter": "paper",
     "padDot": ["334b86d3", "344f86c6"],

@@ -34,7 +34,7 @@ function colors(){
   };
   const style=getComputedStyle(root);
   const core=Object.keys(tokens.themes[root.dataset.skin]);
-  const derived={...tokens.component,"phone-active":root.classList.contains("dark")?"phone-active":"accent","warn-text":"warn","ok-text":"ok","fn-surface":"bar","fn-key":"fg"};
+  const derived={...tokens.component,"phone-active":"phone-active","warn-text":"warn","ok-text":"ok","fn-surface":"bar","fn-key":"fg"};
   const paintRole = (name,ref=name) => paint(style.getPropertyValue("--"+name).trim(),roles[name]||name,"--"+name+(name===ref?"":" ← --"+ref),["warn","ok"].includes(name)?name:"");
   const resources=mapHTML(fixed,({name,colors})=>
     `<details><summary>${esc(name)}<small>${colors.length} 色</small></summary><div class="gridSheet colorSheet">${mapHTML(colors,([hex,key])=>paint(hex,name,key))}</div></details>`);

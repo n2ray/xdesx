@@ -8,16 +8,13 @@
     <string name="xu_desktop_controls_are_authorized">桌面控制已授权</string>
     <string name="xu_pad_exit_game">退出直通</string>
     <string name="xu_direct_game_input">键鼠直通</string>
-    <string name="xu_download_paused_you_can_resume_it_at_any_time">下载已取消，可继续下载</string>
     <string name="xu_enable_pairing_notifications">开启配对通知</string>
     <string name="xu_end_session">结束桌面</string>
     <string name="xu_end_the_desktop_session">结束外屏桌面？</string>
     <string name="xu_game_input_hint">键鼠直通 · Ctrl+Alt+G 或轻触手机退出</string>
     <string name="xu_install_ubuntu_in_settings_first">请先在全局设置中安装 Ubuntu 核心</string>
-    <string name="xu_installed">已安装</string>
     <string name="xu_mac_screen_sharing">Mac 屏幕共享</string>
     <string name="xu_no_image_picker_is_available">没有可用的图片选择器</string>
-    <string name="xu_not_installed">未安装</string>
     <string name="xu_open_notification_settings">打开通知设置</string>
     <string name="xu_refresh_the_linux_application_list">请刷新 Linux 应用列表</string>
     <string name="xu_desktop_recovery">窗口或菜单画面异常</string>
