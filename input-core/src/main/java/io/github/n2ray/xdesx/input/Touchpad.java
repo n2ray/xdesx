@@ -462,7 +462,7 @@ public final class Touchpad {
 
     /** Finger travel in dp to wheel steps. Natural: fingers up push the content up, which is the wheel turning down. */
     private void scrollFinger(float dxDp, float dyDp, int phase) {
-        float sign = tuning.naturalScroll ? -1 : 1;
+        float sign = tuning.scrollSign();
         emitScroll(phase, sign * dxDp / tuning.scrollStepDp, sign * dyDp / tuning.scrollStepDp);
     }
 

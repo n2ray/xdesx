@@ -137,7 +137,8 @@ final class LorieView {
     static boolean onDesktop;
     void setBrowserCursor(boolean shown) { browser = shown; }
     void sendMouseEvent(float x, float y, int button, boolean down, boolean relative) {}
-    void sendMouseWheelEvent(float x, float y) {}
+    float wheelX, wheelY;
+    void sendMouseWheelEvent(float x, float y) { wheelX = x; wheelY = y; }
     void sendTextEvent(byte[] text) {}
     android.graphics.Point screenSize() { return null; }
     android.graphics.PointF getRealCursorPosition() { return null; }

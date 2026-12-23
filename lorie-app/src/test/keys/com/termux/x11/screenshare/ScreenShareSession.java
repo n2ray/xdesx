@@ -14,8 +14,8 @@ public final class ScreenShareSession {
     public int pictureW() { return width; }
     public int pictureH() { return height; }
     public final List<Integer> keys = new ArrayList<>();
-    public int buttons, direction;
+    public int buttons, direction, points;
     public void key(boolean down, int key) { keys.add(down ? key : -key); }
     public void pointer(int mask, int x, int y) { buttons = mask; }
-    public void wheel(int mask, int bit, int x, int y, int count) { direction = bit; }
+    public void wheel(int mask, int bit, int x, int y, int count) { direction = bit; points = count; }
 }

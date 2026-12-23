@@ -596,7 +596,7 @@ final class Session extends Thread implements Video.Listener {
                                 org.json.JSONObject j = new org.json.JSONObject(new String(b, StandardCharsets.UTF_8));
                                 float pointer = (float) j.optDouble("pointerSpeed", 1);
                                 float scroll = (float) j.optDouble("scrollSpeed", 1);
-                                r.ui.settings(pointer, scroll, j.optBoolean("naturalScroll", true));
+                                r.ui.settings(pointer, scroll, j.optBoolean("naturalScroll", false));
                             } catch (org.json.JSONException e) {
                                 Log.i(MainActivity.TAG, "settings: " + e);
                             }

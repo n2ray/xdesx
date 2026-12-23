@@ -12,7 +12,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** 把输入直接交给外屏 MainActivity 里的 LorieView。桌面没连上时丢弃。 */
 final class DesktopInput implements InputSink {
-    private static final float WHEEL_STEP = 60f;
+    // Lorie divides each X scroll valuator by 120. All callers supply logical notches.
+    private static final float WHEEL_STEP = 120f;
     private static final long RESAY_HIDDEN_MS = 1000;
     private boolean cursorHidden;
     private LorieView cursorView;
@@ -131,8 +132,7 @@ final class DesktopInput implements InputSink {
     }
 
     @Override public void scroll(int dy, int dx) {
-        LorieView v = view();
-        if (v != null) v.sendMouseWheelEvent(dx * WHEEL_STEP, dy * WHEEL_STEP);
+        scrollFine(dy, dx, io.github.n2ray.xdesx.input.Input.WHEEL);
     }
 
     @Override public Caps caps() {

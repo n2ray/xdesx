@@ -57,7 +57,7 @@ final class Control {
     private boolean touchpad = true;
     // Mouse
     private int mouseButtons;
-    private float wheelX, wheelY;
+    private final WheelSteps mouseWheel = new WheelSteps();
 
     /** What both engines make: the web display's messages. */
     private boolean primaryTap;
@@ -109,6 +109,7 @@ final class Control {
         this.r = r;
         this.picture = picture;
         this.ui = ui;
+        resetSettings();
         tuning.density = picture.getResources().getDisplayMetrics().density;
         tuning.longPressMs = ViewConfiguration.getLongPressTimeout();
         tuning.doubleTapMs = ViewConfiguration.getDoubleTapTimeout();
@@ -231,21 +232,23 @@ final class Control {
     void resetSettings() {
         tuning.pointerSpeed = 1;
         tuning.setScrollSpeed(1);
-        tuning.naturalScroll = true;
+        tuning.naturalScroll = false;
+        mouseWheel.clear();
+        wheelSteps.clear();
     }
 
     /** Hover, wheel and buttons of a mouse; touches with a mouse come here from onTouch too. */
     boolean onMouse(MotionEvent e) {
         int a = e.getActionMasked();
         if (a == MotionEvent.ACTION_SCROLL) {
-            wheelY -= e.getAxisValue(MotionEvent.AXIS_VSCROLL);
-            wheelX += e.getAxisValue(MotionEvent.AXIS_HSCROLL);
-            int sy = (int) wheelY, sx = (int) wheelX;
-            if (sx != 0 || sy != 0) {
-                wheelX -= sx;
-                wheelY -= sy;
+            // Keep sub-notch movement separate from finger momentum, in negotiated wire units.
+            boolean fine = (features & FEATURE_SCROLL_FINE) != 0;
+            int units = fine ? 120 : 1;
+            if (mouseWheel.add(units * e.getAxisValue(MotionEvent.AXIS_HSCROLL),
+                    -units * e.getAxisValue(MotionEvent.AXIS_VSCROLL))) {
                 position(e.getX(), e.getY());
-                scroll(sy, sx);
+                if (fine) sendFine(Input.WHEEL, mouseWheel.x(), mouseWheel.y());
+                else scroll(mouseWheel.y(), mouseWheel.x());
             }
             return true;
         }
@@ -349,7 +352,11 @@ final class Control {
 
     /** In 1/120 of a wheel step, dy > 0 down, with input-core's phase (0 a wheel). */
     private void scrollFine(int phase, float dx, float dy) {
-        int y = clamp16(Math.round(dy * 120)), x = clamp16(Math.round(dx * 120));
+        sendFine(phase, Math.round(dx * 120), Math.round(dy * 120));
+    }
+
+    private void sendFine(int phase, int xUnits, int yUnits) {
+        int y = clamp16(yUnits), x = clamp16(xUnits);
         r.send(SCROLL_FINE, new byte[] { (byte) (y >> 8), (byte) y, (byte) (x >> 8), (byte) x, (byte) phase });
     }
 
@@ -402,6 +409,7 @@ final class Control {
 
     /** What the phone said in FEATURES (Session): bit 0 it handles ANDROID 4 and 5. */
     void setFeatures(int bits) {
+        if (((features ^ bits) & FEATURE_SCROLL_FINE) != 0) mouseWheel.clear();
         features = bits;
     }
 }

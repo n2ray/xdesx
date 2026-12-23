@@ -87,10 +87,9 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         @Override public void pointerGone() { input.pointerGone(); }
         @Override public void button(int button,boolean down) { if (!gestureInput(2,button,down?1:0)) input.button(button,down); }
         @Override public void click(int button) { button(button,true); button(button,false); }
-        @Override public void scroll(int dy,int dx) { if (!padInput(3,dx,dy)) input.scroll(dy,dx); }
+        @Override public void scroll(int dy,int dx) { scrollFine(dy,dx,Input.WHEEL); }
         @Override public boolean scrollFine(float dy,float dx,int phase) {
-            // DesktopInput uses 60 wheel units per step; X11 uses 120 per detent.
-            return padInput(3,dx,dy) || input.scrollFine(2*dy,2*dx,phase);
+            return padInput(3,dx,dy) || input.scrollFine(dy,dx,phase);
         }
         @Override public void key(int scan,boolean down) { phoneKey(scan,down); }
         @Override public boolean takesRepeats() { return false; } // X repeats a held key by itself (INPUT.md §5.4)
@@ -1018,15 +1017,13 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         if (!touchDesktop() || external!=phoneScrollDisplay || fullWindow!=phoneScrollWindow) return;
         float step=Tuning.SCROLL_STEP_DP*
                 (casting()?WirelessDisplay.get(this).webScale():getResources().getDisplayMetrics().density);
-        // 自然滚动 is every device's one setting (§3.1): the content follows the finger, as on the phone's touchpad —
-        // a finger moving down is a wheel turning up. The sign is the touchpad's (XdesxActivity, the pad's scroll).
-        float sign=panel!=null && panel.reverse?-1:1;
+        // ViewportGestures delivers raw finger travel, unlike the already signed Touchpad output.
+        float sign=pad.tuning().scrollSign();
         float horizontal=sign*dx/step, vertical=sign*dy/step;
         if (phoneScrollWindow!=null) {
             ScreenShareActivity.scrollPicture(external,horizontal,vertical,null);
         } else {
-            // DesktopInput uses 60 wheel units per step; X11 uses 120 per detent.
-            input.scrollFine(2*vertical,2*horizontal,0);
+            input.scrollFine(vertical,horizontal,Input.WHEEL);
         }
     }
 
@@ -1445,9 +1442,9 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
                 if(down)padButtons|=1<<b;else padButtons&=~(1<<b);
                 if(padButtons==0)updateFullscreenPad();
             }
-            public void scroll(int phase,float x,float y) { float sign=panel!=null && panel.reverse?-1:1; if (!gestureInput(3,x*sign,y*sign)) {
-                    input.scrollFine(y*sign*2,x*sign*2,phase);
-                } }
+            public void scroll(int phase,float x,float y) {
+                if (!gestureInput(3,x,y)) input.scrollFine(y,x,phase);
+            }
         };
         pad=new TouchpadView(this);
         pad.bind(padOutput, this::padUsesSystemCurve, this::padRightDrag);
@@ -1466,7 +1463,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
                 movePointer(dx*gain,dy*gain);
             }
             public void mouseButton(int b,boolean down) { if (!padInput(2,b,down?1:0)) input.button(b,down); }
-            public void mouseScroll(float v,float h) { float k=panel!=null && panel.reverse?-1:1; if (!padInput(3,h*k,-v*k)) input.scrollFine(-2*v*k,2*h*k,0); } // a notch is 2 DesktopInput units, one X step
+            public void mouseScroll(float v,float h) { content.scrollFine(-v,h,Input.WHEEL); }
             public void captureChanged(boolean has) { if(!has) { mouse.releaseMouse(); mouse.postDelayed(XdesxActivity.this::capture,200); } }
             public Object target() {
                 XdesxWindow target=phoneInputTarget();
@@ -1492,6 +1489,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         leaveFullscreenOnChange=getSharedPreferences("xdesx-phone",MODE_PRIVATE).getBoolean("leave-fullscreen",false);
         widgets=new DesktopWidgets(this,layout);
         panel=new XdesxPanelState(this, () -> { if (linux != null) linux.regionSourceChanged(); }, this::keyboardEnvironmentChanged);
+        pad.setNaturalScroll(panel.reverse);
         functionKeys=new PhoneFunctionKeys(this);
         functionKeys.attach(layout,pad,phoneViewport,this::functionKey,this::phoneText);
         controls=new XdesxPhoneControls(this,column,functionKeys,new XdesxPhoneControls.Actions() {
@@ -2562,7 +2560,12 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
                 panel.filter=value; panel.save(); applyDisplay(); panel.publish(); return;
             case "fps": if (savedRender!=0) revertRender.run(); // save() must not keep a render % on trial
                 panel.fps=value; panel.save(); capDesktop(); return;
-            case "reverse": panel.reverse=value==1; panel.saveOptions(); return;
+            case "reverse":
+                panel.reverse=value==1;
+                pad.setNaturalScroll(panel.reverse);
+                panel.saveOptions();
+                WirelessDisplay.get(this).scrollDirectionChanged();
+                return;
             case "remember": panel.remember=value==1; panel.saveOptions(); return;
         }
         if (parts[0].equals("confirm")) {

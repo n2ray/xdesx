@@ -32,6 +32,9 @@ public final class Tuning {
     /** Content follows the fingers (§3.1). Off is the old wheel direction. */
     public boolean naturalScroll = true;
 
+    /** Only for raw finger displacement. Wheel steps already have a direction. */
+    public float scrollSign() { return naturalScroll ? -1 : 1; }
+
     /** 1 is the default. The finger travels the same distance, each step is shorter. */
     public void setScrollSpeed(float speed) {
         scrollStepDp = SCROLL_STEP_DP / (speed > 0 ? speed : 1);

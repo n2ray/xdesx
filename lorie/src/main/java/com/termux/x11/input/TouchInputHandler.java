@@ -121,6 +121,8 @@ public class TouchInputHandler {
      * or swipe-down.
      */
     private float mTotalMotionY;
+    // GestureDetector measures previous minus current. Only raw fingers use the desktop preference.
+    private float fingerScrollSign = 1;
 
     /**
      * Distance in pixels beyond which a motion gesture is considered to be a swipe. This is
@@ -307,6 +309,12 @@ public class TouchInputHandler {
                 && (event.getToolType(event.getActionIndex()) == MotionEvent.TOOL_TYPE_FINGER);
     }
 
+    // A physical wheel is already directional. Android reports up/right, X expects down/right in 120ths.
+    private void sendWheel(MotionEvent event) {
+        mInjector.sendMouseWheelEvent(120 * event.getAxisValue(MotionEvent.AXIS_HSCROLL),
+                -120 * event.getAxisValue(MotionEvent.AXIS_VSCROLL));
+    }
+
     public boolean handleTouchEvent(View view0, View view, MotionEvent event) {
         if (ignoreGamepadEvents && (event.isFromSource(InputDevice.SOURCE_GAMEPAD) || event.isFromSource(InputDevice.SOURCE_JOYSTICK)))
             return true;
@@ -351,6 +359,11 @@ public class TouchInputHandler {
             return mHMListener.onTouch(view, event);
 
         if (event.getToolType(event.getActionIndex()) == MotionEvent.TOOL_TYPE_FINGER) {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                boolean desktop = mActivity.getIntent().getBooleanExtra("xdesx_quiet", false);
+                fingerScrollSign = desktop && !mActivity.getSharedPreferences("xdesx-panel", Context.MODE_PRIVATE)
+                        .getBoolean("reverse", false) ? -1 : 1;
+            }
             // Dex touchpad (in non-captured mode) sends events as finger, but it should be considered as a mouse.
             if (isDexEvent(event) && mDexListener.onTouch(view, event))
                 return true;
@@ -389,11 +402,7 @@ public class TouchInputHandler {
                     break;
 
                 case MotionEvent.ACTION_SCROLL:
-                    // X takes 120 per step: one notch (axis 1.0) is exactly one step, fractions stay smooth
-                    float scrollY = -120 * event.getAxisValue(MotionEvent.AXIS_VSCROLL);
-                    float scrollX = -120 * event.getAxisValue(MotionEvent.AXIS_HSCROLL);
-
-                    mInjector.sendMouseWheelEvent(scrollX, scrollY);
+                    sendWheel(event);
                     return true;
 
                 case MotionEvent.ACTION_POINTER_DOWN:
@@ -710,7 +719,7 @@ public class TouchInputHandler {
             }
 
             if (pointerCount == 2 && mSwipePinchDetector.isSwiping()) {
-                mInputStrategy.onScroll(distanceX, distanceY);
+                mInputStrategy.onScroll(fingerScrollSign * distanceX, fingerScrollSign * distanceY);
 
                 // Prevent the cursor being moved or flung by the gesture.
                 mSuppressCursorMovement = true;
@@ -1025,11 +1034,7 @@ public class TouchInputHandler {
         @SuppressLint("ClickableViewAccessibility")
         boolean onTouch(View v, MotionEvent e) {
             if (e.getAction() == MotionEvent.ACTION_SCROLL) {
-                // X takes 120 per step: one notch (axis 1.0) is exactly one step, fractions stay smooth
-                float scrollY = -120 * e.getAxisValue(MotionEvent.AXIS_VSCROLL);
-                float scrollX = -120 * e.getAxisValue(MotionEvent.AXIS_HSCROLL);
-
-                mInjector.sendMouseWheelEvent(scrollX, scrollY);
+                sendWheel(e);
                 return true;
             }
 
@@ -1285,7 +1290,7 @@ public class TouchInputHandler {
 
         @Override
         public boolean onScroll(MotionEvent e1, MotionEvent e2, float distanceX, float distanceY) {
-            mInjector.sendMouseWheelEvent(distanceX, distanceY);
+            mInjector.sendMouseWheelEvent(fingerScrollSign * distanceX, fingerScrollSign * distanceY);
             return true;
         }
 

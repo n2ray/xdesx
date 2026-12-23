@@ -27,8 +27,22 @@ public final class ScreenShareInputCheck {
         input.deviceButton(2, 3, true);
         input.releaseDevice(1);
         if (session.buttons != 2) throw new AssertionError("button ownership");
-        input.scroll(2, 0);
-        if (session.direction != 16) throw new AssertionError("scroll direction");
+        // Windowed input goes through X's 120 units per notch, fullscreen goes straight to the Mac.
+        DesktopInput desktop = new DesktopInput();
+        LorieView x = MainActivity.getInstance("").getLorieView();
+        for (int[] axis : new int[][] {{1,0,16}, {-1,0,8}, {0,1,64}, {0,-1,32}}) {
+            int dy = axis[0], dx = axis[1], bit = axis[2];
+            desktop.scroll(dy, dx);
+            if (x.wheelY != 120 * dy || x.wheelX != 120 * dx) throw new AssertionError("X wheel");
+            input.scrollAt(.5f, .5f, x.wheelY / 120, x.wheelX / 120);
+            if (session.direction != bit || session.points != 36) throw new AssertionError("window wheel");
+            desktop.scrollFine(dy * .25f, dx * .25f, 0);
+            if (x.wheelY != 30 * dy || x.wheelX != 30 * dx) throw new AssertionError("X fine wheel");
+            input.scrollFine(dy * .25f, dx * .25f, 0);
+            if (session.direction != bit || session.points != 9) throw new AssertionError("Mac fine wheel");
+            input.scroll(dy, dx);
+            if (session.direction != bit || session.points != 36) throw new AssertionError("Mac wheel");
+        }
         input.key(42, true);
         input.releaseAll();
         expect(session, 0xffe1, -0xffe1);

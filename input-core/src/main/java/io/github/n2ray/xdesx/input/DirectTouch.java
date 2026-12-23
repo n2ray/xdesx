@@ -207,7 +207,7 @@ public final class DirectTouch {
 
     /** Finger travel in pixels to wheel steps, content following the finger when natural. */
     private void scrollPx(float dx, float dy, int phase) {
-        float sign = tuning.naturalScroll ? -1 : 1, step = tuning.scrollStepDp * tuning.density;
+        float sign = tuning.scrollSign(), step = tuning.scrollStepDp * tuning.density;
         out.scroll(phase, sign * dx / step, sign * dy / step);
     }
 

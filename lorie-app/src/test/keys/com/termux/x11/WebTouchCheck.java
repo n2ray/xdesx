@@ -12,6 +12,7 @@ public final class WebTouchCheck {
     private static final List<String> sent = new ArrayList<>();
     private static final Tuning like = new Tuning();
     private static int moves, scrolls;
+    private static float padX, padY;
 
     private static void expect(Object actual, Object wanted) {
         if (!wanted.equals(actual)) throw new AssertionError("got " + actual + ", not " + wanted);
@@ -37,6 +38,7 @@ public final class WebTouchCheck {
     public static void main(String[] args) {
         WebTouch web = new WebTouch(new GestureOutput() {
             @Override public void move(int dx, int dy) { moves += dx; }
+            @Override public void scroll(int phase, float dx, float dy) { padX += dx; padY += dy; }
             @Override public void button(int button, boolean down) { sent.add((down ? "+" : "-") + button); }
         }, (action, x, y) -> sent.add(action + "@" + (int) x + "," + (int) y), new PhoneDesktopViewport.Scroll() {
             @Override public boolean begin(float x, float y) { return true; }
@@ -94,6 +96,26 @@ public final class WebTouchCheck {
         List<String> right = taken();
         expect(right.size(), 2);
         expect(right.get(0).startsWith("+") && right.get(1).equals("-" + right.get(0).substring(1)), true);
+        // The next stroke must pick up a live toggle. Both axes and the coast use the same direction.
+        for (boolean natural : new boolean[] {false, true, false}) {
+            like.naturalScroll = natural;
+            for (int[] axis : new int[][] {{0,1}, {0,-1}, {1,0}, {-1,0}}) {
+                padX = padY = 0;
+                int dx = axis[0], dy = axis[1], sign = natural ? -1 : 1;
+                touch(web, DOWN, 1, 300, 300);
+                touch(web, SECOND_DOWN, 2, 300, 300);
+                for (int i = 1; i <= 8; i++) touch(web, MOVE, 2, 300 + 24*i*dx, 300 + 24*i*dy);
+                float before = sign * (dx*padX + dy*padY);
+                expect(before > 0, true);
+                touch(web, SECOND_UP, 2, 300 + 192*dx, 300 + 192*dy);
+                touch(web, UP, 1, 300 + 192*dx, 300 + 192*dy);
+                Handler.advance(200);
+                expect(sign * (dx*padX + dy*padY) > before, true);
+                expect(dx*padY + dy*padX == 0f, true);
+                web.cancel();
+                Handler.advance(500);
+            }
+        }
         System.out.println("WebTouch: browser touches passed");
     }
 }

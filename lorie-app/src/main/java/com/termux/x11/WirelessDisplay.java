@@ -1301,27 +1301,27 @@ final class WirelessDisplay {
         prefs.edit().putBoolean("clipboard_sync", on).apply();
     }
 
-    /** Main thread. The input settings (INPUT.md §12) as SETTINGS JSON; sent now, and again at each session start. */
-    void setSettings(String json) {
-        settingsJson = json;
-        if (state != STREAMING) return;
-        // A write may block on a slow network: off the main thread
-        new Thread(() -> {
+    /** Android receivers interpret their own fingers. Browser gestures run here, computers send wheel steps. */
+    void scrollDirectionChanged() {
+        if (state != STREAMING || !inputReceiver || computer) return;
+        pointerWriter.execute(() -> {
             try {
-                byte[] b = json.getBytes(StandardCharsets.UTF_8);
-                writeMessage(SETTINGS, b, 0, b.length);
+                sendSettings();
             } catch (IOException e) {
                 Log.i(TAG, "settings: " + e);
             }
-        }, "xdesk-wireless-settings").start();
+        });
     }
 
-    /** Right after the stream begins, so a receiver never keeps the settings of an earlier one. */
+    /** At stream start, reconnect and live changes, including sessions started before the desktop UI. */
     private void sendSettings() throws IOException {
-        String json = settingsJson;
-        if (json == null) return;
-        byte[] b = json.getBytes(StandardCharsets.UTF_8);
-        writeMessage(SETTINGS, b, 0, b.length);
+        if (!inputReceiver || computer) return;
+        SharedPreferences panel = context.getSharedPreferences("xdesx-panel", Context.MODE_PRIVATE);
+        synchronized (writeLock) {
+            boolean natural = panel.getBoolean("reverse", false);
+            byte[] b = ("{\"naturalScroll\":" + natural + "}").getBytes(StandardCharsets.UTF_8);
+            writeMessage(SETTINGS, b, 0, b.length);
+        }
     }
 
     /** A computer that was connected to and may be again without asking. Null if there is none or it was disconnected by hand. */
@@ -1337,8 +1337,6 @@ final class WirelessDisplay {
     /** Whether the computer is looking at the Termux desktop, which takes any text, or at Android apps. */
     private volatile boolean desktopShown;
     private volatile int sentInputMode = -1;
-    /** The input settings of INPUT.md §12 as SETTINGS (type 19) JSON, sent on change and at every session start. */
-    private volatile String settingsJson;
 
     // Where the phone's input method is on a tablet's picture: there a tablet touches the keys, elsewhere it may be a
     // touchpad. Android says nothing about it, so a tap is followed by a few looks, and while it shows it is looked at

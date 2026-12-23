@@ -79,7 +79,7 @@ public final class PictureTouch implements ViewportGestures.Target {
 
     /** Finger travel in pixels to wheel steps, the content following the finger when natural (§3.1). */
     public void scroll(float dx, float dy) {
-        float sign = tuning.naturalScroll ? -1 : 1, step = tuning.scrollStepDp * tuning.density;
+        float sign = tuning.scrollSign(), step = tuning.scrollStepDp * tuning.density;
         sink.scroll(sign * dy / step, sign * dx / step);
     }
 
