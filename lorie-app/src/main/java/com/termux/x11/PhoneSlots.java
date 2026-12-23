@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.termux.x11;
 
-/** Capacities on opposite sides of a cutout cannot be pooled. */
+/** Phone toolbar and desktop panel geometry. */
 final class PhoneSlots {
     static final int MIN_DP=44;
+    // Only physical corner overlap consumes desktop space. Offscreen pixels never add padding.
+    static int panelInset(int reach,int gap,int renderPercent){
+        int overlap=Math.max(0,reach-Math.max(0,gap));
+        return (overlap*renderPercent+99)/100;
+    }
     static int capacity(int start,int tail,int minimum){
         return start/minimum + tail/minimum;
     }

@@ -770,15 +770,10 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         if(functionKeys!=null)functionKeys.configure(bounds.width()>bounds.height(),panel.isDark());
         updatePanelEnds();
     }
-    /** An icon's top edge, in UI pixels below the X screen's top: the panel is 36 UI px tall with 24 UI px icons
-     *  centred in it (panel.c), so a rounded corner only reaches the icons' top rows. */
+    // Conservative top edge of the panel icons, in desktop UI pixels.
     private static final int PANEL_ICON_TOP = 6;
 
-    /** The room the panel's two ends need to clear the phone display's rounded corners in the current rotation, in
-     *  X pixels: how far a corner's arc reaches in at the icons' top line, less what the picture is already kept
-     *  from the display's edge (panned, zoomed or letterboxed). 0 for an end with no corner over it, and everywhere
-     *  the desktop is not on the phone's own screen: an external display, the Mac viewer and the car have no
-     *  rounded corners. */
+    // Insets belong to the viewport. Pinch and pan transform only its child SurfaceView.
     private void updatePanelEnds() {
         if (!phoneDesktopActive() || carActive || phoneViewport==null || Build.VERSION.SDK_INT<Build.VERSION_CODES.S) {
             panel.panelEnds(0,0);
@@ -787,20 +782,15 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         WindowMetrics metrics=getWindowManager().getCurrentWindowMetrics();
         WindowInsets insets=metrics.getWindowInsets();
         int width=metrics.getBounds().width();
-        // The panel's ends are the picture's top corners, not the window's: the picture is what the desktop is on.
-        // Before the first layout it has no size yet and the desktop fills the phone's screen, as it does then.
-        android.graphics.Rect picture=phoneViewport.picture();
-        if (picture.width()<=0) picture.set(0,0,width,metrics.getBounds().height());
-        else {
-            int[] at=new int[2];
-            phoneViewport.getLocationInWindow(at);
-            picture.offset(at[0],at[1]);
-        }
-        // The icons' top line, in window pixels: X pixels are 100/render of the screen's
-        int y=picture.top+Math.round(PANEL_ICON_TOP*panel.scale/100f*100f/panel.render);
+        int[] at=new int[2];
+        int span=phoneViewport.getWidth();
+        if (span>0) phoneViewport.getLocationInWindow(at);
+        else span=width; // First layout will supply the phone toolbar's actual position.
+        int y=at[1]+Math.round(PANEL_ICON_TOP*panel.scale/(float)panel.render);
         int reachLeft=cornerReach(insets.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT),y,width,true);
         int reachRight=cornerReach(insets.getRoundedCorner(RoundedCorner.POSITION_TOP_RIGHT),y,width,false);
-        panel.panelEnds(xEnd(reachLeft-picture.left),xEnd(reachRight-(width-picture.right)));
+        panel.panelEnds(PhoneSlots.panelInset(reachLeft,at[0],panel.render),
+                PhoneSlots.panelInset(reachRight,width-at[0]-span,panel.render));
     }
     /** How far the corner's arc reaches in from its edge of the display at height y (window pixels), 0 when the
      *  corner ends above it. */
@@ -812,11 +802,6 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         double arc=Math.sqrt((double)radius*radius-(double)dy*dy);
         int edge=left?corner.getCenter().x:width-corner.getCenter().x;
         return (int)Math.ceil(Math.max(0,edge-arc));
-    }
-    /** Screen pixels as X pixels - the desktop is the screen at render % - rounded up so the icons never end a
-     *  pixel under the corner. */
-    private int xEnd(int screenPixels) {
-        return (int)Math.ceil(Math.max(0,screenPixels)*panel.render/100.0);
     }
     private boolean carActive;
     private boolean phoneVisible, refreshPaused;
@@ -1411,6 +1396,9 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
             }
         };
         phoneViewport=new PhoneDesktopViewport(this);
+        phoneViewport.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            if ((l!=ol || t!=ot || r!=or) && phoneDesktopActive()) updatePanelEnds();
+        });
         phoneViewport.bind(this::touchPhoneScreen,desktopScroll,desktopActions);
         phoneScreen=phoneViewport.screen;
         phoneViewport.setVisibility(View.GONE);
