@@ -26,6 +26,7 @@ import android.util.AttributeSet;
 import android.util.Log;
 import android.util.Rational;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.Display;
 import android.view.Surface;
 import android.view.SurfaceHolder;
@@ -1283,6 +1284,32 @@ public class LorieView extends SurfaceView implements InputStub {
     @FastNative private native void setFollowCursorPan(long ptr, boolean enabled);
     @FastNative private native long getCursorPosition(long ptr);
     @FastNative private native void sendSync(long ptr, int serial);
+    private native void sendFinger(long ptr,int op,int serial,float x,float y,float scale);
+
+    private int fingerSerial, fingerKind;
+
+    public void probeFinger(float x,float y,float surfacePixelsPerDp) {
+        if (++fingerSerial==0) ++fingerSerial;
+        fingerKind=0;
+        float scale=surfacePixelsPerDp*Math.min(inputSourceWidth/inputViewport.width(),
+                                               inputSourceHeight/inputViewport.height());
+        sendFinger(mNativeContext,0,fingerSerial,x,y,scale);
+    }
+
+    @Keep private void onFingerTarget(int serial,int kind) {
+        if (serial!=fingerSerial) return;
+        fingerKind=kind;
+    }
+
+    public int fingerTarget() { return fingerKind; }
+    public void dragFinger(int action,float x,float y) {
+        int op=action==MotionEvent.ACTION_MOVE?3:action==MotionEvent.ACTION_UP?4:5;
+        sendFinger(mNativeContext,op,fingerSerial,x,y,0);
+    }
+
+    public void pressFinger(boolean drag,float x,float y) {
+        sendFinger(mNativeContext,drag?2:1,fingerSerial,x,y,0);
+    }
 
     // Public API stays free of the native pointer; it's threaded through to an overload below.
     /** Returns false when the view is detached and has no native side to take the socket; the fd is then closed. */

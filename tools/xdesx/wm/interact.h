@@ -11,6 +11,7 @@ static struct {
     bool moved;
     int direction, x, y, last_x, last_y;
     unsigned button;
+    uint32_t finger;
     XSizeHints hints;
 } drag;
 
@@ -25,8 +26,10 @@ static void hide_outline(void) {
 static void end_drag(void) {
     if (!drag.target.xid) return;
     hide_outline();
-    XUngrabPointer(display,CurrentTime);
-    XUngrabKeyboard(display,CurrentTime);
+    if (!drag.finger) {
+        XUngrabPointer(display,CurrentTime);
+        XUngrabKeyboard(display,CurrentTime);
+    }
     memset(&drag,0,sizeof(drag));
 }
 
@@ -56,6 +59,19 @@ static void cancel_drag(void) {
     end_drag();
 }
 
+static void drag_origin(Client *c, long direction, int x, int y, unsigned button) {
+    drag.target = c->key;
+    drag.start=drag.original=drag.pending=c->normal;
+    drag.line=(panel_scale*3+50)/100;
+    drag.layout=c->layout;
+    drag.preferred=c->preferred;
+    drag.moved=false;
+    drag.direction = (int)direction;
+    drag.button = button;
+    drag.x=drag.last_x=x;
+    drag.y=drag.last_y=y;
+}
+
 static void begin_drag(Client *c, long direction, int x, int y, unsigned button) {
     if (direction == CANCEL) {
         if (resolve(&desk,drag.target) == c) cancel_drag();
@@ -70,16 +86,7 @@ static void begin_drag(Client *c, long direction, int x, int y, unsigned button)
         XUngrabKeyboard(display,CurrentTime);
         return;
     }
-    drag.target = c->key;
-    drag.start=drag.original=drag.pending=c->normal;
-    drag.line=(panel_scale*3+50)/100;
-    drag.layout=c->layout;
-    drag.preferred=c->preferred;
-    drag.moved=false;
-    drag.direction = (int)direction;
-    drag.button = button;
-    drag.x=drag.last_x=x;
-    drag.y=drag.last_y=y;
+    drag_origin(c,direction,x,y,button);
     if (direction < KEY_SIZE && button >= 1 && button <= 5) {
         /* The client releases its grab before requesting ours. A fast click
          * can have ended in this gap, leaving no ButtonRelease for the WM. */

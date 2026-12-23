@@ -149,6 +149,7 @@ typedef enum {
     EVENT_HEARTBEAT,
     EVENT_CURSOR_HIDDEN,
     EVENT_LAYOUT_KEY,
+    EVENT_FINGER,
 } eventType;
 
 typedef union {
@@ -231,7 +232,15 @@ typedef union {
         uint8_t t;
         uint32_t serial;
     } sync;
+    /* Existing 24-byte wire envelope (including on mixed-version reconnect).
+     * 0 query, 1 tap, 2/3/4/5 drag begin/move/end/cancel. Reply carries kind. */
+    struct {
+        uint8_t t, op, kind;
+        uint32_t serial;
+        float x, y, scale;
+    } finger;
 } lorieEvent;
+bool lorieFingerTarget(lorieEvent *e);
 
 /*
  * One event socket has more than one writer in a process (the UI thread and the renderer

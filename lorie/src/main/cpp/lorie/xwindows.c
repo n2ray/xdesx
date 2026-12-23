@@ -101,6 +101,116 @@ static PropertyPtr prop(WindowPtr w, Atom name) {
     return p;
 }
 
+#include "finger-hit.h"
+static Atom touchFrame,touchButtons,fingerDrag;
+static void sendToWindowManager(Window,Atom,CARD32,CARD32,CARD32,CARD32);
+
+static WindowPtr finger_window(Window id) {
+    WindowPtr w=NULL;
+    return dixLookupWindow(&w,id,serverClient,DixGetAttrAccess)==Success && w->mapped ? w : NULL;
+}
+
+static bool finger_contains(WindowPtr w,int x,int y) {
+    BoxRec box;
+    return finger_rect(x,y,w->drawable.x,w->drawable.y,w->drawable.x+w->drawable.width,
+                       w->drawable.y+w->drawable.height) &&
+        (!wInputShape(w) || RegionContainsPoint(wInputShape(w),x-w->drawable.x,y-w->drawable.y,&box));
+}
+
+/* Root children are front to back. Stop at unrelated content (including
+ * override-redirect popups). Don't walk the tree during pointer motion. */
+static FingerHit finger_pick(int x,int y,float dp) {
+    WindowPtr root=screenInfo.numScreens ? screenInfo.screens[0]->root : NULL;
+    if (!root || !touchFrame || !(dp>0 && dp<=16)) return (FingerHit){0};
+    for (WindowPtr w=root->firstChild;w;w=w->nextSib) {
+        if (!w->mapped) continue;
+        bool inside=finger_contains(w,x,y);
+        PropertyPtr p=prop(w,touchFrame);
+        if (p && p->format==32 && p->type==XA_WINDOW && p->size==1) continue; /* WM grip */
+        if (p && p->format==32 && p->type==XA_CARDINAL && p->size==4) {
+            CARD32 *a=p->data;
+            WindowPtr body=finger_window(a[0]);
+            if (body && body->parent==root && body->drawable.x==w->drawable.x &&
+                body->drawable.y==w->drawable.y+w->drawable.height && body->drawable.width==w->drawable.width) {
+                FingerHit hit=finger_frame(w->drawable.id,x,y,dp,w->drawable.x,w->drawable.y,
+                    w->drawable.width,w->drawable.height,body->drawable.y+body->drawable.height,a[1],a[2],a[3]!=0);
+                if (hit.kind) {
+                    /* The border may be flush with a screen edge. Test
+                     * visibility at the last pixel inside the window. */
+                    int hx=finger_bound(hit.x,w->drawable.x,w->drawable.x+w->drawable.width-1);
+                    int hy=finger_bound(hit.y,w->drawable.y,body->drawable.y+body->drawable.height-1);
+                    for (WindowPtr above=root->firstChild;above!=w;above=above->nextSib) {
+                        if (!above->mapped || !finger_contains(above,hx,hy)) continue;
+                        PropertyPtr grip=prop(above,touchFrame);
+                        if (!grip || grip->type!=XA_WINDOW || grip->format!=32 || grip->size!=1 ||
+                            *(CARD32*)grip->data!=hit.id) return (FingerHit){0};
+                    }
+                    return hit;
+                }
+            }
+        }
+        if (!inside) continue;
+        p=prop(w,touchButtons);
+        if (p && p->type==XA_CARDINAL && p->format==32 && p->size<=512 && !(p->size%4))
+            return finger_controls(w->drawable.id,x,y,dp,w->drawable.x,w->drawable.y,p->data,p->size);
+        break;
+    }
+    return (FingerHit){0};
+}
+
+/* Only the X thread accesses this state. A newer finger or stale target
+ * never commits a press to a replacement or to a different button. */
+bool lorieFingerTarget(lorieEvent *e) {
+    static FingerHit hit;
+    static uint32_t serial;
+    static Window moving;
+    static int x,y;
+    static float dp;
+    // A drag can leave the viewport. Never lose its terminal event.
+    if (!(e->finger.x>=0 && e->finger.x<65536 && e->finger.y>=0 && e->finger.y<65536)) {
+        if (e->finger.op<3) return false;
+        e->finger.op=5;
+        e->finger.x=e->finger.y=0;
+    }
+    if (!e->finger.op) {
+        if (moving) sendToWindowManager(moving,fingerDrag,11,0,0,serial);
+        moving=None;
+        x=(int)e->finger.x; y=(int)e->finger.y; dp=e->finger.scale; serial=e->finger.serial;
+        hit=finger_pick(x,y,dp);
+        e->finger.kind=hit.kind;
+        return hit.kind!=0;
+    }
+    if (serial!=e->finger.serial) return false;
+    if (e->finger.op>=3) {
+        if (moving) sendToWindowManager(moving,fingerDrag,6+e->finger.op,
+                    (int)e->finger.x,(int)e->finger.y,serial);
+        if (e->finger.op!=3) moving=None;
+        return false;
+    }
+    if (!hit.kind) return false;
+    FingerHit now=finger_pick(x,y,dp);
+    if (memcmp(&now,&hit,sizeof(hit))) return false;
+    if (e->finger.op==1) {
+        if ((hit.kind!=FINGER_BUTTON && hit.kind!=FINGER_CONTROL) || !finger_rect((int)e->finger.x,(int)e->finger.y,
+                hit.left,hit.top,hit.right,hit.bottom)) return false;
+    } else {
+        if (e->finger.op!=2 || hit.kind==FINGER_BUTTON || hit.kind==FINGER_CONTROL) return false;
+        WindowPtr title=finger_window(hit.id);
+        if (!title) return false;
+        bool left=hit.x<title->drawable.x+title->drawable.width/2;
+        bool top=hit.y<title->drawable.y;
+        int direction=hit.kind==FINGER_TITLE ? 8 : hit.kind==FINGER_X ? (left?7:3) :
+                      hit.kind==FINGER_Y ? (top?1:5) : top ? (left?0:2) : (left?6:4);
+        moving=hit.id;
+        sendToWindowManager(moving,fingerDrag,direction,x,y,serial);
+        hit.kind=0;
+        return false;
+    }
+    e->finger.x=hit.x; e->finger.y=hit.y;
+    hit.kind=0;
+    return true;
+}
+
 static Bool hasAtom(PropertyPtr p, Atom a) {
     if (!p || p->format != 32)
         return FALSE;
@@ -447,6 +557,9 @@ static void setWanted(Bool on) {
 
 void lorieInitWindows(void) {
     aClientList = atom("_NET_CLIENT_LIST");
+    fingerDrag=atom("_XDESX_FINGER_DRAG");
+    touchFrame=atom("_XDESX_TOUCH_FRAME");
+    touchButtons=atom("_XDESX_TOUCH_BUTTONS");
     aActive = atom("_NET_ACTIVE_WINDOW");
     aName = atom("_NET_WM_NAME");
     aUtf8 = atom("UTF8_STRING");

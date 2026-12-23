@@ -383,6 +383,8 @@ static void settings_contents(Panel *p) {
     gtk_container_add(GTK_CONTAINER(scroll),p->stack);
     gtk_box_pack_start(GTK_BOX(body),scroll,TRUE,TRUE,0);
     gtk_container_add(GTK_CONTAINER(p->settings),body);
+    finger_scroll(p->settings,scroll);
+    finger_scroll(p->settings,nav);
     GtkWidget *view=page(p,"display",T("显示"));
     gtk_list_box_select_row(GTK_LIST_BOX(p->sidebar),GTK_LIST_BOX_ROW(gtk_list_box_get_row_at_index(GTK_LIST_BOX(p->sidebar),0)));
     GtkWidget *display=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,18*p->scale/100);
@@ -575,6 +577,7 @@ static void settings_contents(Panel *p) {
     GtkWidget *rail=gtk_scrolled_window_new(NULL,NULL);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(rail),GTK_POLICY_AUTOMATIC,GTK_POLICY_NEVER);
     gtk_container_add(GTK_CONTAINER(rail),tabs);
+    finger_scroll(p->settings,rail);
     gtk_box_pack_start(GTK_BOX(linux_page),rail,FALSE,FALSE,0);
     gtk_box_pack_start(GTK_BOX(linux_page),sections,FALSE,FALSE,0);
     const char *ids[]={"system","storage","graphics","region","ssh"};
@@ -672,6 +675,7 @@ static void settings_closed(GtkWidget *w,Panel *p) { p->settings=NULL;p->stack=N
 static void settings_open(GtkWidget *unused,Panel *p) {
     if(!p->settings) {
         p->settings=gtk_window_new(GTK_WINDOW_TOPLEVEL);
+        finger_host(p->settings,p);
         gtk_window_set_title(GTK_WINDOW(p->settings),T("全局设置"));
         gtk_window_set_wmclass(GTK_WINDOW(p->settings),"xdesx-settings","XdesxSettings");
         gtk_window_set_icon_from_file(GTK_WINDOW(p->settings),settings_icon_path(p),NULL);

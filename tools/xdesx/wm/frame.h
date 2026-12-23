@@ -370,6 +370,13 @@ static void paint_frame(Client *c) {
             }
         }
     }
+    /* Geometry itself is already in the X tree. Only publish the absent
+     * semantics, never on a stream of cursor moves or window translations. */
+    unsigned long hints[]={c->key.xid,n,c->menu_x,!c->fixed && !c->layout};
+    if (memcmp(c->touch_frame,hints,sizeof(hints))) {
+        memcpy(c->touch_frame,hints,sizeof(hints));
+        put(c->frame[0],A(_XDESX_TOUCH_FRAME),XA_CARDINAL,hints,4);
+    }
     XCopyArea(display,pm,c->frame[0],gc,0,0,w,h,0,0);
     XFreeGC(display,gc);
     XFreePixmap(display,pm);
@@ -426,7 +433,10 @@ static void sync_frame(Client *c, Rect r) {
             c->frame[i]=XCreateWindow(display,root,t.x,t.y,t.w,t.h,0,CopyFromParent,
                 i ? InputOnly : InputOutput,CopyFromParent,CWOverrideRedirect|CWEventMask,&a);
             c->hover_dir[i]=-1;
-            if (!i) put(c->frame[i],A(_XDESX_FRAME_FOR),XA_WINDOW,&c->key.xid,1);
+            if (!i) {
+                c->touch_frame[0]=0;
+                put(c->frame[i],A(_XDESX_FRAME_FOR),XA_WINDOW,&c->key.xid,1);
+            } else put(c->frame[i],A(_XDESX_TOUCH_FRAME),XA_WINDOW,c->frame,1);
         } else XMoveResizeWindow(display,c->frame[i],t.x,t.y,t.w,t.h);
         if (!i && !c->frame_mapped) XMapWindow(display,c->frame[i]);
         if (i && c->grips_mapped != !c->layout) {
@@ -438,7 +448,7 @@ static void sync_frame(Client *c, Rect r) {
     c->grips_mapped=!c->layout;
     c->frame_mapped=true;
     if (mapped) stack_frame(c);
-    if (mapped || resized) {
+    if (mapped || resized || c->touch_frame[3]!=(unsigned long)(!c->fixed && !c->layout)) {
         round_title(c);
         paint_frame(c);
     }

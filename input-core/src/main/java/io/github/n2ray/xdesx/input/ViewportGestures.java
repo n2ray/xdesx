@@ -8,6 +8,9 @@ public final class ViewportGestures {
         void transform(float ratio, float fromX, float fromY, float toX, float toY);
         void touch(int action, float x, float y);
         boolean beginScroll(float x, float y);
+        // Only the local phone supplies desktop decorations. Never wait for the X server.
+        default int fingerTarget() { return 0; }
+        default boolean fingerPress(boolean drag, float x, float y) { return false; }
         void scroll(float dx, float dy);
         void endScroll();
         boolean desktopActions();
@@ -17,6 +20,8 @@ public final class ViewportGestures {
         void finishCycle(boolean cancel);
     }
 
+    // Also used by the X server's direct-touch hit test.
+    public static final int EDGE_X=1, EDGE_Y=2, CORNER=3, TITLE=4, BUTTON=5, CONTROL=6;
     private enum Mode { IDLE, ONE, HOLD, DRAG, SCROLL, PAIR, PAIR_SCROLL, PAN, PINCH, THREE, TAIL }
     private final Scheduler clock;
     private final Target target;
@@ -144,7 +149,8 @@ public final class ViewportGestures {
         requestFrame();
     }
 
-    private boolean tapped;
+    private boolean tapped, decoration;
+    public boolean draggingDecoration() { return decoration && mode==Mode.DRAG; }
 
     /** Only the last sample, never the end of a drag or a tap that stopped a fling. */
     public boolean tapped() { return tapped; }
@@ -158,6 +164,7 @@ public final class ViewportGestures {
             closeScroll(false);
             brakeTap = stopOnly;
             mode = Mode.ONE;
+            decoration=false;
             firstDown = e.time;
             anchor(e.x[0], e.y[0], e.time);
             ids[0] = e.id[0];
@@ -232,7 +239,18 @@ public final class ViewportGestures {
         else if (mode == Mode.ONE && Math.hypot(x-anchorX,y-anchorY) > slop) {
             clock.cancel(hold);
             previousClick = -1;
-            if (target.beginScroll(anchorX,anchorY)) {
+            int hit = target.fingerTarget();
+            boolean across = hit == EDGE_X ? Math.abs(x-anchorX) > Math.abs(y-anchorY)
+                    : hit == EDGE_Y && Math.abs(y-anchorY) > Math.abs(x-anchorX);
+            // Title buttons cancel. A swipe starting on a settings control can still scroll.
+            if (hit == BUTTON) {
+                mode = lifting ? Mode.IDLE : Mode.TAIL;
+                return;
+            }
+            if ((across || hit == CORNER || hit == TITLE) && target.fingerPress(true,anchorX,anchorY)) {
+                mode = Mode.DRAG;
+                decoration=true;
+            } else if (target.beginScroll(anchorX,anchorY)) {
                 mode = Mode.SCROLL;
                 scrolling = true;
             } else startDrag();
@@ -243,6 +261,10 @@ public final class ViewportGestures {
             target.touch(lifting ? Touches.UP : Touches.MOVE, x, y);
         } else if (mode == Mode.HOLD) {
             if (lifting) longPressed();
+        } else if (lifting && !brakeTap && (target.fingerTarget()==BUTTON || target.fingerTarget()==CONTROL)) {
+            // If the surface changed, don't retarget this tap to whatever replaced it.
+            tapped = target.fingerPress(false,x,y);
+            previousClick = -1;
         } else if (lifting && !brakeTap) {
             boolean repeat = target.desktopActions() && previousClick >= 0 && firstDown-previousClick <= doubleTapMs &&
                     Math.hypot(x-clickX,y-clickY) <= slop;

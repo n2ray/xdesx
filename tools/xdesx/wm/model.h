@@ -31,6 +31,7 @@ typedef struct Client {
     int title;                           /* title height, retained in fullscreen */
     unsigned long frame[5]; /* title, left, right, bottom, top */
     unsigned long frame_style[3];
+    unsigned long touch_frame[4];
     int hover_dir[5];
     int frame_width, frame_height, menu_x;
     int icon_size;

@@ -15,6 +15,8 @@ trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
 cc=${CC:-cc}
+"$cc" -std=c11 -Wall -Wextra -Werror wm/test-finger.c -o "$tmp/test-finger"
+"$tmp/test-finger"
 "$cc" -std=c11 -Wall -Wextra -Werror wm/test-model.c -o "$tmp/test-model"
 "$tmp/test-model"
 "$cc" -std=gnu11 -Wall -Wextra -Werror -pthread wm/test-surface.c -o "$tmp/test-surface"

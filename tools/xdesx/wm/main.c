@@ -35,7 +35,7 @@ static Desktop desk;
     X(_NET_WM_STATE_DEMANDS_ATTENTION) X(_NET_WM_USER_TIME) X(_NET_WM_PING) \
     X(_NET_WM_ACTION_ABOVE) X(_NET_SHOWING_DESKTOP) \
     X(_NET_WM_WINDOW_TYPE_NORMAL) X(_NET_WM_WINDOW_TYPE_DIALOG) X(_NET_WM_WINDOW_TYPE_UTILITY) \
-    X(_XDESX_TILE_WINDOW) X(UTF8_STRING) X(_MOTIF_WM_HINTS) X(_XDESX_FRAME_FOR) X(_XDESX_FRAME_STYLE) X(_XDESX_LAYOUT) X(_XDESX_PANEL_SCALE) X(_XDESX_PREFER_DARK) \
+    X(_XDESX_TILE_WINDOW) X(UTF8_STRING) X(_MOTIF_WM_HINTS) X(_XDESX_FRAME_FOR) X(_XDESX_TOUCH_FRAME) X(_XDESX_FINGER_DRAG) X(_XDESX_FRAME_STYLE) X(_XDESX_LAYOUT) X(_XDESX_PANEL_SCALE) X(_XDESX_PREFER_DARK) \
     X(_XDESX_TITLEBAR_RULE) X(_XDESX_NATIVE_FULLSCREEN) X(_GTK_FRAME_EXTENTS) X(WM_PROTOCOLS) X(WM_DELETE_WINDOW) \
     X(WM_TAKE_FOCUS) X(WM_STATE) X(WM_CHANGE_STATE) X(_XDESX_RESIZE_PREVIEW) \
     X(_XDESX_SWITCHER) X(_XDESX_CLOSE_PENDING) X(_XDESX_PANEL_REQUEST)
@@ -659,6 +659,32 @@ static void request(XClientMessageEvent *m) {
         return;
     }
     long *data = m->data.l;
+    if (m->message_type==A(_XDESX_FINGER_DRAG)) {
+        /* Direct touch owns its stream, including cancel. No X grabs or
+         * synthetic clicks on applications under an off-screen grip. */
+        int part,op=data[0],x=data[1],y=data[2];
+        uint32_t serial=(uint32_t)data[3];
+        Client *c=frame_owner(m->window,&part);
+        if (!serial || !c || part || !c->frame_mapped || !focusable(c) || op<0 ||
+                x<0 || y<0 || x>65535 || y>65535) return;
+        if (op<=MOVE) {
+            if (drag.finger) cancel_drag();
+            if (drag.target.xid || (c->layout & FULL) || (op<MOVE && (c->layout || c->fixed))) return;
+            focus(c,CurrentTime);
+            if (desk.active!=c) return;
+            drag_origin(c,op,x,y,0);
+            drag.finger=serial;
+            drag.hints=size_hints(c->key.xid);
+        } else if (serial==drag.finger && c==resolve(&desk,drag.target)) {
+            if (op==9) drag_pointer(c,x,y,false);
+            if (op==10) {
+                if (drag.direction==MOVE) drag_pointer(c,x,y,true);
+                release_drag(&(XButtonEvent){.x_root=x,.y_root=y});
+            }
+            if (op==11) cancel_drag();
+        }
+        return;
+    }
     if (m->message_type == A(_NET_SHOWING_DESKTOP)) {
         show_desktop(data[0]!=0);
         return;
@@ -778,7 +804,7 @@ static void dispatch(XEvent *e) {
                 begin_drag(owner,MOVE,control.x,control.y,Button1);
         }
         c = resolve(&desk,drag.target);
-        if (c && drag.direction < KEY_SIZE) {
+        if (c && !drag.finger && drag.direction < KEY_SIZE) {
             /* Coalesce only adjacent motion. Never consume a release, a
              * keyboard adjustment or a client request out of order. */
             while (XEventsQueued(display,QueuedAlready)) {
@@ -797,11 +823,12 @@ static void dispatch(XEvent *e) {
             ask_panel(ASK_DESKTOP,None,e->xbutton.x_root,e->xbutton.y_root);
             break;
         }
-        if (drag.target.xid && (!drag.button || drag.button==e->xbutton.button))
+        if (!drag.finger && drag.target.xid && (!drag.button || drag.button==e->xbutton.button))
             release_drag(&e->xbutton);
         else release_control(&e->xbutton);
         break;
     case ButtonPress:
+        if (drag.finger) cancel_drag();
         if (drag.target.xid) {
             if (drag.direction>=KEY_SIZE) commit_drag();
             else end_drag();

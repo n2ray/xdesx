@@ -16,6 +16,15 @@ final class DesktopInput implements InputSink {
     private static final float WHEEL_STEP = 120f;
     private static final long RESAY_HIDDEN_MS = 1000;
     private boolean cursorHidden;
+    private boolean fingerHidden;
+
+    void fingerCursor() {
+        fingerHidden=true;
+        setCursorHidden(view(),true);
+    }
+    void restoreFingerCursor() {
+        if (fingerHidden) setCursorHidden(view(),false);
+    }
     private LorieView cursorView;
     private long cursorSaidAt;
     /** The X cursor is in the picture again. */
@@ -30,6 +39,7 @@ final class DesktopInput implements InputSink {
 
     /** The browser's pointer is on top: the X cursor stays hidden until another pointer moves, or it leaves. */
     private void setCursorHidden(LorieView v, boolean hidden) {
+        if (!hidden) fingerHidden=false;
         if (v == null) return;
         long now = android.os.SystemClock.uptimeMillis();
         // The same view may be connected to a new X server by now (an app update restarts it), which shows its
@@ -64,6 +74,7 @@ final class DesktopInput implements InputSink {
     }
 
     @Override public void moveToFraction(float x, float y) {
+        fingerHidden=false;
         LorieView v = view();
         if (v == null) return;
         setCursorHidden(v, true);
@@ -86,28 +97,34 @@ final class DesktopInput implements InputSink {
 
     /** The phone viewport already removed its own pan/zoom; remove the X renderer's letterbox and crop too. */
     boolean warpToDisplayPoint(int displayId,int surfaceWidth,int surfaceHeight,float x,float y,boolean hideCursor) {
+        LorieView v=mapPoint(displayId,surfaceWidth,surfaceHeight,x,y);
+        if (v==null) return false;
+        setCursorHidden(v,hideCursor);
+        v.sendMouseEvent(viewPoint[0],viewPoint[1],InputStub.BUTTON_UNDEFINED,false,false);
+        return true;
+    }
+    LorieView mapPoint(int displayId,int surfaceWidth,int surfaceHeight,float x,float y) {
         LorieView v=view();
         android.view.Display d=v==null ? null : v.getDisplay();
-        if (d==null || d.getDisplayId()!=displayId) return false;
+        if (d==null || d.getDisplayId()!=displayId) return null;
         if (LorieView.usesPhoneOutput(d)) {
             // Direct output starts at the phone surface's origin. The hidden
             // virtual display can still report its pre-rotation bounds.
-            if (!v.matchesPhoneSurface(surfaceWidth,surfaceHeight)) return false;
+            if (!v.matchesPhoneSurface(surfaceWidth,surfaceHeight)) return null;
             viewPoint[0]=x;
             viewPoint[1]=y;
         } else {
             // When Android composites the display, wait for the display to catch up.
             d.getRealSize(displayPixels);
-            if (displayPixels.x!=surfaceWidth || displayPixels.y!=surfaceHeight) return false;
+            if (displayPixels.x!=surfaceWidth || displayPixels.y!=surfaceHeight) return null;
             v.getLocationOnScreen(viewOrigin);
             viewPoint[0]=x-viewOrigin[0];
             viewPoint[1]=y-viewOrigin[1];
         }
-        if (!v.mapViewPointToDesktop(viewPoint)) return false;
-        setCursorHidden(v,hideCursor);
-        v.sendMouseEvent(viewPoint[0],viewPoint[1],InputStub.BUTTON_UNDEFINED,false,false);
-        return true;
+        return v.mapViewPointToDesktop(viewPoint) ? v : null;
     }
+    float desktopX() { return viewPoint[0]; }
+    float desktopY() { return viewPoint[1]; }
 
     /** The X server's own pointer, as the renderer last had it: a move just sent may not be in it yet. */
     @Override public boolean pointerPlace(float[] out) {

@@ -10,6 +10,71 @@ public class ViewportGesturesTest implements ViewportGestures.Target {
     private boolean desktop=true, cycleAllowed=true;
     private int starts, ends, downs, ups, cancels, menus, cycles, finishes;
 
+    private int decoration, begins, taps;
+    private boolean stale;
+    @Override public int fingerTarget() { return decoration; }
+    @Override public boolean fingerPress(boolean drag,float x,float y) {
+        if (stale) return false;
+        if (drag) begins++; else { taps++;clickX=x; }
+        return true;
+    }
+
+    @Test public void acrossEdgeDragsWithoutLongPressOrCoasting() {
+        decoration=ViewportGestures.EDGE_X;
+        e(0,Touches.DOWN,0,20);
+        e(10,Touches.MOVE,0,26);
+        assertEquals(0,begins);
+        e(20,Touches.MOVE,0,45);
+        e(40,Touches.UP,0,75);
+        assertEquals(1,begins);assertEquals(1,ups);assertEquals(0,starts);
+        assertEquals(0,downs);
+    }
+    @Test public void alongEdgeStillScrolls() {
+        decoration=ViewportGestures.EDGE_Y;
+        e(0,Touches.DOWN,0,10);
+        e(20,Touches.MOVE,0,40);
+        e(30,Touches.UP,0,50);
+        assertEquals(0,begins);assertEquals(1,starts);
+    }
+    @Test public void assistedTapUsesReleasePointAndCannotBecomeADrag() {
+        decoration=ViewportGestures.BUTTON;
+        e(0,Touches.DOWN,0,30);
+        e(20,Touches.UP,0,34);
+        assertEquals(1,taps);assertEquals(34f,clickX,0);
+        e(50,Touches.DOWN,0,34);
+        e(65,Touches.MOVE,0,56);
+        e(90,Touches.UP,0,34);
+        assertEquals(1,taps);assertEquals(0,starts);assertEquals(0,downs);
+    }
+    @Test public void replacedControlCannotFallThroughToAnotherWindow() {
+        decoration=ViewportGestures.BUTTON;
+        e(0,Touches.DOWN,0,30);
+        stale=true;
+        e(20,Touches.UP,0,31);
+        assertFalse(gestures.tapped());
+        assertEquals(0,downs);assertEquals(0,taps);
+    }
+    @Test public void settingsControlAllowsScrollWithoutClicking() {
+        decoration=ViewportGestures.CONTROL;
+        e(0,Touches.DOWN,0,30);
+        e(20,Touches.UP,0,32);
+        assertEquals(1,taps);
+        e(60,Touches.DOWN,0,30);
+        e(90,Touches.MOVE,0,60);
+        e(120,Touches.UP,0,80);
+        assertEquals(1,starts);assertEquals(1,taps);assertEquals(0,downs);
+    }
+    @Test public void cornerCancelReleasesAndPinchDoesNotResize() {
+        decoration=ViewportGestures.CORNER;
+        e(0,Touches.DOWN,0,10);
+        e(20,Touches.MOVE,0,40);
+        gestures.cancel();
+        assertEquals(1,begins);assertEquals(1,cancels);
+        e(50,Touches.DOWN,0,20);
+        e(60,Touches.POINTER_DOWN,1,20,60);
+        e(90,Touches.MOVE,0,10,75);
+        assertTrue(zoom>1);assertEquals(1,begins);
+    }
     public float zoom() { return zoom; }
     public void transform(float r,float fx,float fy,float tx,float ty) { zoom*=r; pan+=tx-fx; }
     public void touch(int action,float x,float y) {

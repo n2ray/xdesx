@@ -611,6 +611,11 @@ int LorieViewResources::xcallback(int fd, int events) {
                         env->SetLongField(activity, MainActivity.lastServerHeartbeat, nowMs());
                     break;
                 }
+                case EVENT_FINGER: {
+                    jmethodID id=env->GetMethodID(env->GetObjectClass(thiz),"onFingerTarget","(II)V");
+                    env->CallVoidMethod(thiz,id,(jint)e.finger.serial,(jint)e.finger.kind);
+                    break;
+                }
                 case EVENT_SYNC_REPLY: {
                     jmethodID id = env->GetMethodID(env->GetObjectClass(thiz), "onSyncReply", "(I)V");
                     env->CallVoidMethod(thiz, id, (jint) e.sync.serial);
@@ -787,6 +792,15 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, __unused void *reserved) {
                 auto &cursor = r->renderer.state->cursor;
                 return ((jlong) __atomic_load_n(&cursor.x, __ATOMIC_RELAXED) << 32) |
                        (jlong) __atomic_load_n(&cursor.y, __ATOMIC_RELAXED);
+            }},
+            {"sendFinger", "(JIIFFF)V", (void *) +[](JNIEnv* env, __unused jobject cls, jlong ptr, jint op, jint serial, jfloat x, jfloat y, jfloat scale) {
+                auto* r=(LorieViewResources*)ptr;
+                if (!r || r->connFd==-1) return;
+                if (op==1 || op==2) {
+                    lastInputTimestampMs=nowMs();
+                    env->CallVoidMethod(r->thiz,MainActivity.resetIme);
+                }
+                sendEvent(r, .finger = { .t=EVENT_FINGER,.op=(uint8_t)op,.serial=(uint32_t)serial,.x=x,.y=y,.scale=scale });
             }},
             {"sendSync", "(JI)V", (void *) +[](__unused JNIEnv *env, __unused jobject thiz, jlong ptr, jint serial) {
                 auto* r = (LorieViewResources*) ptr;

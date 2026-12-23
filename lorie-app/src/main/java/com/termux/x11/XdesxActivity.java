@@ -85,7 +85,10 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         @Override public void warpTo(float x,float y) { input.warpTo(x,y); }
         @Override public boolean pointerPlace(float[] out) { return input.pointerPlace(out); }
         @Override public void pointerGone() { input.pointerGone(); }
-        @Override public void button(int button,boolean down) { if (!gestureInput(2,button,down?1:0)) input.button(button,down); }
+        @Override public void button(int button,boolean down) {
+            if (down) input.restoreFingerCursor();
+            if (!gestureInput(2,button,down?1:0)) input.button(button,down);
+        }
         @Override public void click(int button) { button(button,true); button(button,false); }
         @Override public void scroll(int dy,int dx) { scrollFine(dy,dx,Input.WHEEL); }
         @Override public boolean scrollFine(float dy,float dx,int phase) {
@@ -748,6 +751,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
             padCycle.finish(true);
             viewportUsesTrackpad=useTrackpad;
             // Keep the desktop surface full-size. Only the active recognizer receives finger events.
+            if (useTrackpad) input.restoreFingerCursor();
             phoneViewport.routeToPad(useTrackpad ? pad : null);
         }
         int padVisibility=side && phoneMode && !carActive ? View.GONE : View.VISIBLE;
@@ -985,6 +989,17 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         for (XdesxWindow w:windows.values()) w.density(dpi,panel.render);
         applyPhoneDensity(phoneDensity());
     }
+    private boolean directFinger;
+    private LorieView fingerView;
+    private boolean fingerDragging;
+
+    private LorieView mapFinger(float x,float y) {
+        if (!phoneDesktopActive() || carActive || fullWindow!=null || gamePassthrough) return null;
+        // The layout is authoritative during rotation. No display lookup/allocation per move.
+        int width=phoneScreen.getWidth(),height=phoneScreen.getHeight();
+        return width>0 && height>0 ? input.mapPoint(external,width,height,x,y) : null;
+    }
+
     private int phoneScrollDisplay=Display.INVALID_DISPLAY;
     private XdesxWindow phoneScrollWindow;
 
@@ -1010,7 +1025,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         Display d=displays.getDisplay(external);
         if (d==null) return false;
         android.graphics.Point size=outputSize(d);
-        return input.warpToDisplayPoint(external,size.x,size.y,x,y,false);
+        return input.warpToDisplayPoint(external,size.x,size.y,x,y,directFinger && phoneDesktopActive());
     }
 
     private void movePhoneScroll(float dx,float dy) {
@@ -1067,6 +1082,12 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         webTouch.touch(action,ids,x,y,WirelessDisplay.get(this).webScale(),like);
     }
     private void touchPhoneScreen(int action,float x,float y) {
+        if (fingerDragging) {
+            if (action==MotionEvent.ACTION_CANCEL || mapFinger(x,y)!=fingerView) action=MotionEvent.ACTION_CANCEL;
+            fingerView.dragFinger(action,input.desktopX(),input.desktopY());
+            fingerDragging=action==MotionEvent.ACTION_MOVE;
+            return;
+        }
         if (action==MotionEvent.ACTION_CANCEL && screenPressed) {
             input.button(1,false);
             screenPressed=false;
@@ -1375,6 +1396,28 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
             public void end() {endPhoneScroll();}
         };
         PhoneDesktopViewport.DesktopActions desktopActions=new PhoneDesktopViewport.DesktopActions() {
+            public boolean fingerDown(float x,float y,float pixelsPerDp) {
+                fingerView=mapFinger(x,y);
+                if (fingerView==null) return false;
+                directFinger=true;
+                input.fingerCursor();
+                fingerView.probeFinger(input.desktopX(),input.desktopY(),pixelsPerDp);
+                return true;
+            }
+            public int fingerTarget() {
+                return fingerView==null ? 0 : fingerView.fingerTarget();
+            }
+            public boolean fingerPress(boolean drag,float x,float y) {
+                if (fingerView==null || mapFinger(x,y)!=fingerView) return false;
+                fingerDragging=drag;
+                fingerView.pressFinger(drag,input.desktopX(),input.desktopY());
+                return true;
+            }
+            public void fingerEnd() {
+                if (fingerDragging) fingerView.dragFinger(MotionEvent.ACTION_CANCEL,0,0);
+                fingerDragging=directFinger=false;
+                fingerView=null;
+            }
             public boolean available(){return touchDesktop() && (fullWindow==null || macStreamPad());}
             public boolean canCycle(){return touchDesktop() && fullWindow==null;}
             public void contextClick(float x,float y){
@@ -1405,6 +1448,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
             public void surfaceChanged(SurfaceHolder h,int format,int w,int height){bindPhoneSurface(true);}
             public void surfaceDestroyed(SurfaceHolder h){
                 LorieView.clearPhoneOutput(); // the renderer lets go before it is gone
+                input.restoreFingerCursor();
                 phoneViewport.cancelGestures();
                 if(screenPressed){input.button(1,false);screenPressed=false;}
                 int attached = boundPhoneDisplay;
@@ -1462,7 +1506,10 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
                 float gain=panel==null?1f:panel.mouseSpeed/100f;
                 movePointer(dx*gain,dy*gain);
             }
-            public void mouseButton(int b,boolean down) { if (!padInput(2,b,down?1:0)) input.button(b,down); }
+            public void mouseButton(int b,boolean down) {
+                if (down) input.restoreFingerCursor();
+                if (!padInput(2,b,down?1:0)) input.button(b,down);
+            }
             public void mouseScroll(float v,float h) { content.scrollFine(-v,h,Input.WHEEL); }
             public void captureChanged(boolean has) { if(!has) { mouse.releaseMouse(); mouse.postDelayed(XdesxActivity.this::capture,200); } }
             public Object target() {
@@ -1653,6 +1700,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         return end;
     }
     private void movePointer(float dx,float dy) {
+        input.restoreFingerCursor();
         if (!padInput(1,dx,dy)) moveXPointer(dx,dy);
     }
     private void moveXPointer(float dx,float dy) {

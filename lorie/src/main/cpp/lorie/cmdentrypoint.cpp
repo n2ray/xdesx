@@ -454,6 +454,37 @@ void handleLorieEvents(int fd, __unused int ready, __unused void *ignored) {
                 lorieWakeServer();
                 break;
             }
+            case EVENT_FINGER: {
+                // Inspect the stack on its owning thread. Never block Android
+                // for a result. Subsequent motion must stay behind the press.
+                auto *copy=(lorieEvent*)malloc(sizeof(e));
+                if (!copy) break;
+                *copy=e;
+                pendingInput++;
+                if (!QueueWorkProc(+[](__unused ClientPtr client,void *closure)->Bool {
+                    auto event=*(lorieEvent*)closure;
+                    free(closure);
+                    if (lorieFingerTarget(&event)) {
+                        if (!event.finger.op) sendEventToApp(&event,nullptr,0);
+                        else {
+                            lorieEvent mouse={.mouse={.t=EVENT_MOUSE,.x=event.finger.x,.y=event.finger.y}};
+                            queuePointerEvent(mouse);
+                            mouse.mouse.detail=1;
+                            mouse.mouse.down=1;
+                            queuePointerEvent(mouse);
+                            mouse.mouse.down=0;
+                            queuePointerEvent(mouse);
+                            mieqProcessInputEvents();
+                        }
+                    }
+                    pendingInput--;
+                    return TRUE;
+                },nullptr,copy)) {
+                    pendingInput--;
+                    free(copy);
+                } else lorieWakeServer();
+                break;
+            }
             case EVENT_TOUCH: {
                 auto *copy = (lorieEvent*) calloc(1, sizeof(lorieEvent));
                 memcpy(copy, &e, sizeof(e));

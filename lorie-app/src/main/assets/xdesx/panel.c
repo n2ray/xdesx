@@ -240,6 +240,7 @@ static void pick_ime(GtkButton *,gpointer);
 static void show_volume(GtkButton *,Panel *);
 static void route_rows(Panel *,char **,int);
 static gboolean category_mark(GtkWidget *,cairo_t *,gpointer);
+#include "panel-finger.h"
 #include "panel-controls.h"
 static void widgets_repaint(Panel *);
 static void picker_open(Panel *,int);
@@ -458,7 +459,12 @@ static void refresh(Panel *p) {
             WnckWindow *w=wnck_screen_get_active_window(p->screen);
             if(w && wnck_window_is_fullscreen(w)) wnck_window_set_fullscreen(w,FALSE);
         }
+        gboolean finger_changed=strcmp(p->profile,fields[4])!=0;
         g_strlcpy(p->profile,fields[4],sizeof(p->profile));
+        if (finger_changed && p->bar) {
+            finger_refresh(gtk_widget_get_toplevel(p->bar));
+            if (p->settings) finger_refresh(p->settings);
+        }
         if (!p->placed[0]) g_strlcpy(p->placed,p->profile,sizeof(p->placed));
         else if (strcmp(p->placed,p->profile)!=0) screen_changed(p);
         gchar **parts=g_strsplit(fields[2],"     ",3);
@@ -644,6 +650,7 @@ static Panel *construct(GtkWidget *dock) {
     p->battery=-1;
     p->hold=-1; // unknown: the first check tells xdesx either way (a restarted panel must clear a stale hold)
     GtkWidget *bar=p->bar=gtk_box_new(GTK_ORIENTATION_HORIZONTAL,4);
+    finger_host(dock,p);
     gtk_widget_set_name(bar,"xdesx-bar");
     GtkWidget *main=p->main_button=gtk_button_new();
     g_object_set_data(G_OBJECT(main),"desktop-panel",p);
