@@ -3,6 +3,7 @@ package com.termux.x11;
 import android.util.Log;
 import android.view.InputDevice;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 
 /**
@@ -19,6 +20,8 @@ final class ImePlacement {
     /** The policy each changed display had before. */
     private final HashMap<Integer, Integer> before = new HashMap<>();
     private final HashMap<Integer, Integer> applied = new HashMap<>();
+    // Also track unchanged FALLBACK policies, which don't need a restore entry.
+    private final HashSet<Integer> phoneTargets = new HashSet<>();
 
     /** A keyboard with letters that is not the phone's own: the soft keyboard on the phone stays for touch typing. */
     static boolean hasPhysicalKeyboard() {
@@ -40,7 +43,17 @@ final class ImePlacement {
 
     /** Keep the focused editor as Android's IME client. Only move where its IME is drawn. */
     synchronized boolean target(int display, boolean phone) {
-        return apply(display, phone ? 1 : LOCAL);
+        boolean ok = apply(display, phone ? 1 : LOCAL);
+        // A failed refresh must not erase the last confirmed assignment.
+        if (ok) {
+            if (phone) phoneTargets.add(display);
+            else phoneTargets.remove(display);
+        }
+        return ok;
+    }
+
+    synchronized boolean onPhone(int display) {
+        return phoneTargets.contains(display);
     }
 
     private boolean apply(int display, int desired) {
@@ -65,6 +78,7 @@ final class ImePlacement {
             target(display, false);
             return;
         }
+        phoneTargets.remove(display);
         Integer old = before.get(display);
         if (old == null) return;
         try {
@@ -83,5 +97,6 @@ final class ImePlacement {
         for (Map.Entry<Integer, Integer> e : new HashMap<>(before).entrySet()) place(e.getKey(), false);
         before.clear();
         applied.clear();
+        phoneTargets.clear();
     }
 }

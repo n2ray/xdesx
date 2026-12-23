@@ -8,6 +8,13 @@ public final class KeyRouteCheck {
     }
 
     public static void main(String[] args) {
+        if (KeyRoute.sharedEditorFocus(36, false) || !KeyRoute.sharedEditorFocus(37, false)
+                || KeyRoute.sharedEditorFocus(37, true)) throw new AssertionError("display focus policy");
+        if (KeyRoute.outgoingEditor(43, -1, 44) != 43 || KeyRoute.outgoingEditor(44, 43, 45) != 44
+                || KeyRoute.outgoingEditor(-1, 43, 44) != 43) throw new AssertionError("wrong outgoing display");
+        if (KeyRoute.outgoingEditor(43, -1, 43) != -1 || KeyRoute.outgoingEditor(-1, 43, 43) != -1
+                || KeyRoute.outgoingEditor(-1, -1, 44) != -1 || KeyRoute.outgoingEditor(0, -1, 44) != -1)
+            throw new AssertionError("same editor, pop-up return or first focus");
         KeyRoute.VisibleIme ime = new KeyRoute.VisibleIme();
         if (ime.dismiss(38,100) || ime.dismiss(-1,100)) throw new AssertionError("no keyboard");
         ime.shown(38);

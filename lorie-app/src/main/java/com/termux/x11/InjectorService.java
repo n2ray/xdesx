@@ -1746,6 +1746,20 @@ public class InjectorService extends IInjector.Stub {
         desktopDevices.keyboardEditor(androidEditor?id:-1,login);
     }
 
+    // Called on the input queue under appDisplays, before raising the next task.
+    // Only the outgoing app's display may relinquish a phone IME. Never synthesize
+    // Back here: a stale event can navigate the user's app or dismiss a dialog.
+    private final WindowImeHandoff windowIme = new WindowImeHandoff();
+
+    private void relinquishWindowIme(int next) {
+        int old = KeyRoute.outgoingEditor(xdesxEditor, phoneDesktopBlurredEditor, next);
+        if (old <= 0 || xdesxNativeDisplay >= 0 || !imes.onPhone(old)) return;
+        VirtualDisplay source = appDisplays.get(old);
+        if (source == null || !source.getDisplay().getName().startsWith(AppDisplay.WINDOW_PREFIX)
+                || !KeyRoute.sharedEditorFocus(android.os.Build.VERSION.SDK_INT, macWindow(source))) return;
+        windowIme.hide(old);
+    }
+
     @Override public void xdesxWindowFocus(int id, boolean focused) {
         post(() -> {
             synchronized (appDisplays) {
@@ -1754,6 +1768,7 @@ public class InjectorService extends IInjector.Stub {
                     endWindowPassthrough();
                 if (focused) {
                     if (xdesxEditor != id) {
+                        relinquishWindowIme(id);
                         restorePhoneIme();
                         releaseWindowInput(xdesxEditor);
                         Log.i(TAG, "X editor focus: display " + id);
@@ -1765,14 +1780,17 @@ public class InjectorService extends IInjector.Stub {
                     if (phoneDesktopBlurredEditor != id) injector.focus(id);
                     phoneDesktopBlurredEditor = -1;
                 } else if (xdesxEditor == id) {
+                    VirtualDisplay desktop=appDisplays.get(desktopTarget);
+                    boolean phoneDesktop=desktop!=null && AppDisplay.PHONE_DESKTOP.equals(desktop.getDisplay().getName());
+                    // The internal desktop doesn't raise an Android task on blur. Defer
+                    // the handoff so returning from an X grab keeps the same editor.
+                    if (desktopTarget > 0 && !phoneDesktop) relinquishWindowIme(desktopTarget);
                     if (desktopDevices!=null) desktopDevices.keyboardEditor(-1);
                     xdesxEditor = -1;
                     restorePhoneIme();
                     releaseWindowInput(id);
                     // The phone desktop handles launcher focus inside X. Raising its Android
                     // task as well can relaunch the previous activity on a uiMode change.
-                    VirtualDisplay desktop=appDisplays.get(desktopTarget);
-                    boolean phoneDesktop=desktop!=null && AppDisplay.PHONE_DESKTOP.equals(desktop.getDisplay().getName());
                     phoneDesktopBlurredEditor = phoneDesktop ? id : -1;
                     if (desktopTarget > 0 && !phoneDesktop) injector.focus(desktopTarget);
                 }

@@ -19,6 +19,18 @@ enum KeyRoute {
         return this == DESKTOP && resumed && nativePointer && appEditor;
     }
 
+    // Android 17 can restore the next editor while the previous display is still
+    // requesting a hide. Ordinary app windows share focus. The Mac viewer must
+    // retain its own focus and must not take the desktop's physical keyboard.
+    static boolean sharedEditorFocus(int sdk, boolean mac) {
+        return sdk >= 37 && !mac;
+    }
+
+    static int outgoingEditor(int current, int blurred, int next) {
+        int old = current > 0 ? current : blurred;
+        return old > 0 && old != next ? old : -1;
+    }
+
     /** Never carry a keyboard dismissal across editor changes or repeat during its animation. */
     static final class VisibleIme {
         private int owner=-1;

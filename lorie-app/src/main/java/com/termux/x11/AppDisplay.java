@@ -45,7 +45,7 @@ final class AppDisplay {
      * Not set: DESTROY_CONTENT_ON_REMOVAL, so apps go to the phone when it ends, as from an unplugged display. SECURE,
      * which the shell may not ask for, so DRM video may be black. ROTATES_WITH_CONTENT, because the car's screen does not
      * turn: a portrait app gets bars instead of a sideways picture. PRESENTATION, so apps do not put their own
-     * presentations there. OWN_FOCUS, so focus moves between displays as it does for an external display.
+     * presentations there. Android 17 editors share focus to keep a single phone IME owner.
      */
     private static int flags(String name) {
         int f = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY | FLAG_SUPPORTS_TOUCH;
@@ -54,10 +54,9 @@ final class AppDisplay {
         }
         if (name.startsWith(AppDisplay.WINDOW_PREFIX) || PHONE_DESKTOP.equals(name)) f |= FLAG_DESTROY_CONTENT_ON_REMOVAL;
         if (name.startsWith(AppDisplay.WINDOW_PREFIX) && Build.VERSION.SDK_INT >= 34) {
-            f |= 1 << 14; // OWN_FOCUS
-            // A click in an Android editor must be able to make this display the IME target.
-            // The Mac viewer forwards raw input; keep its display from taking top focus.
-            if (name.endsWith("/" + XdesxMacActivity.class.getName())) f |= 1 << 16;
+            boolean mac = name.endsWith("/" + XdesxMacActivity.class.getName());
+            if (!KeyRoute.sharedEditorFocus(Build.VERSION.SDK_INT, mac)) f |= 1 << 14; // OWN_FOCUS
+            if (mac) f |= 1 << 16; // STEAL_TOP_FOCUS_DISABLED requires OWN_FOCUS
         }
         if (name.startsWith(AppDisplay.WINDOW_PREFIX)) f |= resizeWithoutAnimation();
         return f;
