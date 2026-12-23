@@ -261,6 +261,9 @@ the fourth: `frame clock: N callbacks ... M ticks ... on a 60 Hz screen` every f
 adb logcat -d | grep -E 'LorieNative.*(frame clock|frames in)'
 ```
 
+Both interval triples give the mean, minimum and maximum in nanoseconds. For example, `8333333 ns` is about
+8.33 ms at 120 Hz. Older builds labeled these same nanosecond values as `us` until the fix for 1.2.0.
+
 The tick interval in that line is what the X screen's rate really is: above the screen's own interval means the
 looper did not deliver a callback for the tick, and the callback interval next to it says which.
 

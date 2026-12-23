@@ -1122,8 +1122,8 @@ static CARD32 lorieFramecounter(unused OsTimerPtr timer, unused CARD32 time, unu
     if (callbacks) {
         unsigned callbackGaps = __atomic_exchange_n(&clockCallbackGaps, 0, __ATOMIC_ACQ_REL);
         unsigned tickGaps = __atomic_exchange_n(&clockTickGaps, 0, __ATOMIC_ACQ_REL);
-        log(INFO, "frame clock: %u callbacks in 5.0 seconds, %llu/%llu/%llu us apart (mean/min/max), and "
-                  "%u ticks, %llu/%llu/%llu us apart, on a %u Hz screen",
+        log(INFO, "frame clock: %u callbacks in 5.0 seconds, %llu/%llu/%llu ns apart (mean/min/max), and "
+                  "%u ticks, %llu/%llu/%llu ns apart, on a %u Hz screen",
             callbacks,
             (unsigned long long) (callbackGaps ? callbackSum / callbackGaps : 0),
             (unsigned long long) (callbackGaps ? callbackMin : 0),
