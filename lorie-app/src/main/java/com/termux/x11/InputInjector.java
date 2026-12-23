@@ -833,11 +833,15 @@ final class InputInjector {
 
     /** A key with no key code of its own on a keyboard, such as Back: down and up on the display. */
     void androidKey(int keyCode) throws ReflectiveOperationException {
+        androidKeyOnDisplay(display,keyCode);
+    }
+
+    void androidKeyOnDisplay(int target,int keyCode) throws ReflectiveOperationException {
         long now = SystemClock.uptimeMillis();
         for (int action : new int[]{KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) {
             KeyEvent e = new KeyEvent(now, SystemClock.uptimeMillis(), action, keyCode, 0, 0,
                 KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_FROM_SYSTEM, InputDevice.SOURCE_KEYBOARD);
-            setDisplayKey.invoke(e, display);
+            setDisplayKey.invoke(e, target);
             send(e);
         }
     }

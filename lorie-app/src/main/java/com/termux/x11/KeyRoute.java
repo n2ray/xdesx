@@ -19,6 +19,25 @@ enum KeyRoute {
         return this == DESKTOP && resumed && nativePointer && appEditor;
     }
 
+    /** Never carry a keyboard dismissal across editor changes or repeat during its animation. */
+    static final class VisibleIme {
+        private int owner=-1;
+        private long requestedAt=-1;
+
+        void shown(int display) { owner=display; requestedAt=-1; }
+        void keepOwner(int display) { if (owner!=display) owner=-1; }
+        boolean dismiss(int display,long now) {
+            if (display<=0 || display!=owner || (requestedAt>=0 && now-requestedAt<750)) return false;
+            requestedAt=now;
+            return true;
+        }
+        boolean hidden() {
+            boolean restore=requestedAt>=0 || owner>0;
+            shown(-1);
+            return restore;
+        }
+    }
+
     static KeyRoute of(boolean ready, boolean nativeField, boolean windowPassthrough,
                        boolean fullscreen, boolean mac, boolean desktopVisible) {
         if (!ready || nativeField || windowPassthrough) return ANDROID;

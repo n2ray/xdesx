@@ -8,6 +8,19 @@ public final class KeyRouteCheck {
     }
 
     public static void main(String[] args) {
+        KeyRoute.VisibleIme ime = new KeyRoute.VisibleIme();
+        if (ime.dismiss(38,100) || ime.dismiss(-1,100)) throw new AssertionError("no keyboard");
+        ime.shown(38);
+        ime.keepOwner(38);
+        if (ime.dismiss(39,100) || !ime.dismiss(38,100) || ime.dismiss(38,100)) throw new AssertionError("duplicate or misrouted hide");
+        if (ime.dismiss(38,300) || !ime.dismiss(38,1000)) throw new AssertionError("manual retry");
+        if (!ime.hidden() || ime.hidden() || ime.dismiss(38,1100)) throw new AssertionError("restore once");
+        ime.shown(38);
+        ime.keepOwner(-1);
+        ime.keepOwner(38);
+        if (ime.dismiss(38,100) || ime.hidden()) throw new AssertionError("stale editor after resume");
+        ime.shown(39);
+        if (!ime.hidden() || ime.hidden()) throw new AssertionError("IME hid itself");
         KeyRoute desktop = KeyRoute.of(true, false, false, false, false, true);
         if (!desktop.yieldPhoneIme(true, true, true)) throw new AssertionError("Android window");
         if (desktop.yieldPhoneIme(true, true, false)) throw new AssertionError("desktop, grab or Mac");

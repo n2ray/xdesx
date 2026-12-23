@@ -938,6 +938,20 @@ public class InjectorService extends IInjector.Stub {
         return true;
     }
 
+    @Override public void xdesxDismissWindowIme(int window,long observedAt) {
+        post(() -> {
+            synchronized (appDisplays) {
+                // A late Back could navigate the app. Never redirect it to a new
+                // editor, the phone display, a fullscreen task or a captured window.
+                long age=SystemClock.uptimeMillis()-observedAt;
+                if (age<0 || age>100 || window<=0 || xdesxNativeDisplay>=0 ||
+                        !ownsEditorDisplay(window,window) || window==passthroughWindow ||
+                        macLoginEditors.contains(window) || injector==null) return;
+                injector.androidKeyOnDisplay(window,android.view.KeyEvent.KEYCODE_BACK);
+            }
+        });
+    }
+
     @Override public void xdesxRestorePhoneIme() {
         synchronized (appDisplays) { restorePhoneIme(); }
     }

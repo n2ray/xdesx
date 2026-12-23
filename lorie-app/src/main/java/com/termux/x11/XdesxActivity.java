@@ -301,12 +301,14 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
                 ((XdesxApp)getApplication()).desktopVisible(external));
     }
     private final PhoneImeFocus phoneImeFocus=new PhoneImeFocus();
+    private final KeyRoute.VisibleIme visibleIme=new KeyRoute.VisibleIme();
 
     private void syncPhoneImeFocus(KeyRoute route) {
         if (isDestroyed()) return;
         XdesxWindow active=XdesxWindow.focused();
         boolean appEditor=active!=null && !active.mac() && active.ownsAndroidEditor();
         phoneImeFocus.sync(getWindow(),route.yieldPhoneIme(phoneResumed,desktopNative,appEditor));
+        visibleIme.keepOwner(phoneImeFocus.lent() && active!=null ? active.displayId() : -1);
     }
 
     // Android consumes system shortcuts before Activity key dispatch. The existing external
@@ -1698,6 +1700,10 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
             boolean visible=insets.isVisible(WindowInsets.Type.ime());
             if (phoneImeVisible!=visible) {
                 phoneImeVisible=visible;
+                XdesxWindow editor=XdesxWindow.focused();
+                if (visible && phoneImeFocus.lent() && editor!=null && editor.ownsAndroidEditor() && !editor.mac())
+                    visibleIme.shown(editor.displayId());
+                if (!visible && visibleIme.hidden()) restorePhoneIme();
                 refreshPhoneControls();
                 if(visible) wakePhone();
                 armPhoneTimeout();
@@ -3127,6 +3133,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         if(phoneViewport!=null)phoneViewport.cancelGestures();
         phoneResumed=false; touching=false; waking=false;
         phoneImeFocus.sync(getWindow(),false);
+        visibleIme.keepOwner(-1);
         releaseMacKeyboard();
         settingsHandler.removeCallbacks(dimPhone);
         wakePhone();
@@ -3203,13 +3210,31 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         getWindow().getInsetsController().show(WindowInsets.Type.ime());
     }
 
+    private void restorePhoneIme() {
+        if (injector!=null) try {injector.xdesxRestorePhoneIme();}
+        catch(RemoteException e){Log.w("Xdesx","restore input method route",e);}
+    }
+
     private void showPhoneKeyboard() {
         if (switching || gamePassthrough || external<0) return;
         if (phoneImeVisible) {
             macKeyboardPending=false;
+            // Only the owning app can dismiss its IME. A non-focusable
+            // controller's insets.hide is ignored. Never send a global Back.
+            if (phoneImeFocus.lent()) {
+                XdesxWindow editor=XdesxWindow.focused();
+                WindowInsets current=getWindow().getDecorView().getRootWindowInsets();
+                long now=SystemClock.uptimeMillis();
+                if (injector!=null && editor!=null && editor.ownsAndroidEditor() && !editor.mac() &&
+                        current!=null && current.isVisible(WindowInsets.Type.ime()) &&
+                        current.getInsets(WindowInsets.Type.ime()).bottom>0 && visibleIme.dismiss(editor.displayId(),now)) {
+                    try {injector.xdesxDismissWindowIme(editor.displayId(),now);}
+                    catch(RemoteException e){Log.w("Xdesx","dismiss window keyboard",e);}
+                } else getWindow().getInsetsController().hide(WindowInsets.Type.ime());
+                return;
+            }
             getWindow().getInsetsController().hide(WindowInsets.Type.ime());
-            if (injector!=null) try {injector.xdesxRestorePhoneIme();}
-            catch(RemoteException e){Log.w("Xdesx","restore input method route",e);}
+            restorePhoneIme();
             return;
         }
         XdesxWindow target=phoneInputTarget();
