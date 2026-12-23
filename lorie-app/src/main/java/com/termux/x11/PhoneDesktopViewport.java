@@ -2,8 +2,6 @@
 package com.termux.x11;
 
 import android.content.Context;
-import android.graphics.Canvas;
-import android.graphics.Paint;
 import android.view.MotionEvent;
 import android.view.SurfaceView;
 import android.view.ViewConfiguration;
@@ -36,10 +34,9 @@ final class PhoneDesktopViewport extends FrameLayout {
     private final Touches sample = new Touches();
     private ViewportGestures gestures;
     private DesktopActions actions;
-    private final Paint ink=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float density=getResources().getDisplayMetrics().density;
     private boolean finger, dot;
-    private final android.view.View tip;
+    private final TouchTip tip;
     private TouchpadView touchpad;
     private float zoom=1, left, top;
 
@@ -50,20 +47,9 @@ final class PhoneDesktopViewport extends FrameLayout {
         screen.setPivotX(0);
         screen.setPivotY(0);
         addView(screen,new LayoutParams(-1,-1));
-        // A tiny display list translated above SurfaceView, never a desktop-size redraw.
-        tip=new android.view.View(context) {
-            @Override protected void onDraw(Canvas canvas) {
-                float cx=getWidth()/2f,cy=getHeight()/2f;
-                ink.setColor(0xe6ffffff);
-                canvas.drawCircle(cx,cy,6*density,ink);
-                ink.setColor(0xd9006aff);
-                canvas.drawCircle(cx,cy,4.5f*density,ink);
-            }
-        };
-        tip.setVisibility(INVISIBLE);
-        tip.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        int size=(int)Math.ceil(12*density);
-        addView(tip,new LayoutParams(size,size));
+        tip=new TouchTip(context);
+        tip.attach(screen);
+        addView(tip,new LayoutParams(tip.size,tip.size));
     }
 
     void routeToPad(TouchpadView touchpad) {
@@ -127,7 +113,7 @@ final class PhoneDesktopViewport extends FrameLayout {
     private void endFinger() {
         if (finger) actions.fingerEnd();
         finger=false;
-        if (dot) { dot=false; tip.setVisibility(INVISIBLE); }
+        if (dot) { dot=false; tip.hideTip(); }
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {
@@ -169,12 +155,10 @@ final class PhoneDesktopViewport extends FrameLayout {
         } else if (action==MotionEvent.ACTION_POINTER_DOWN && dot) {
             if (gestures.draggingDecoration()) gestures.cancel();
             dot=false;
-            tip.setVisibility(INVISIBLE);
+            tip.hideTip();
         }
         if (dot && (action==MotionEvent.ACTION_MOVE || action==MotionEvent.ACTION_DOWN)) {
-            tip.setX(event.getX()-tip.getWidth()/2f);
-            tip.setY(event.getY()-tip.getHeight()/2f);
-            if (action==MotionEvent.ACTION_DOWN) tip.setVisibility(VISIBLE);
+            tip.place(event.getX(),event.getY(),left,top,zoom);
         }
         if (action == MotionEvent.ACTION_MOVE && !gestures.draggingDecoration())
             for (int i=0; i<event.getHistorySize(); i++)
