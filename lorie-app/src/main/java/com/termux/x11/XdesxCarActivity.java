@@ -7,6 +7,8 @@ import android.graphics.Rect;
 import android.os.Bundle;
 import android.view.Display;
 import android.view.SurfaceHolder;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 
 /** A parked car hosts a surface of the existing X desktop. Android Auto owns its lifecycle. */
 public final class XdesxCarActivity extends Activity implements SurfaceHolder.Callback {
@@ -36,12 +38,26 @@ public final class XdesxCarActivity extends Activity implements SurfaceHolder.Ca
             finish();
             return;
         }
+        requestImmersiveMode();
         resumed = true;
         publish();
         if (((XdesxApp)getApplication()).desktopController == null) {
             ActivityOptions options = ActivityOptions.makeBasic();
             options.setLaunchDisplayId(Display.DEFAULT_DISPLAY);
             startActivity(new Intent(this, XdesxActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), options.toBundle());
+        }
+    }
+
+    // Ask once per entry. The host can keep its controls visible, and the user
+    // can reveal them by swiping. Only actual insets determine the desktop size.
+    private void requestImmersiveMode() {
+        WindowInsetsController controller = getWindow().getInsetsController();
+        if (controller == null) return;
+        try {
+            controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            controller.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+        } catch (SecurityException denied) {
+            android.util.Log.i("Xdesx", "Car host requires visible system bars");
         }
     }
 
