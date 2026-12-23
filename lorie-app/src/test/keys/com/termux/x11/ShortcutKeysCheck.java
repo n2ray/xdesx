@@ -57,6 +57,23 @@ public final class ShortcutKeysCheck {
         check(!v.browser && shown[0], "the phone's touchpad shows the desktop's cursor, and says so");
         input.keepCursorHidden();
         check(!v.browser, "nothing hides it again");
+
+        input.fingerCursor(v);
+        input.click(1); // The synthetic tap and its release must leave the arrow hidden.
+        input.scroll(1, 0);
+        check(v.finger && !v.browser, "direct touch owns only its own cursor flag");
+        input.moveCalibrated(1, 1);
+        check(!v.finger, "touchpad movement restores the arrow");
+        input.fingerCursor(v);
+        v.setFingerCursorHidden(false); // Mouse delivered straight to the virtual desktop.
+        input.keepCursorHidden();
+        check(!v.finger && !v.browser, "a mouse can take over without a controller event");
+        input.fingerCursor(v);
+        check(v.finger, "the next contact hides the arrow again");
+        input.warpToDisplayPoint(2, 10, 10, 5, 5, true);
+        input.restoreFingerCursor();
+        check(!v.finger && v.browser, "finger cleanup must not reveal a second browser cursor");
+        input.pointerGone();
     }
 
     private static void expect(X x, String wanted, int[] keys) {
@@ -133,7 +150,8 @@ final class LorieView {
     void sendKeyboardKey(int scan, boolean down) { ShortcutKeysCheck.X.now.key(scan, down); }
     void sendLayoutKey(int sym, boolean down) { ShortcutKeysCheck.X.now.symbol(sym, down); }
     // Not for keys
-    boolean browser;
+    boolean browser, finger;
+    void setFingerCursorHidden(boolean hidden) { finger = hidden; }
     static boolean onDesktop;
     void setBrowserCursor(boolean shown) { browser = shown; }
     void sendMouseEvent(float x, float y, int button, boolean down, boolean relative) {}
