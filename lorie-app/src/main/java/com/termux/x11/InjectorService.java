@@ -930,6 +930,47 @@ public class InjectorService extends IInjector.Stub {
         }
     }
 
+    @Override public void xdesxManualImeFocus(int window, int display, int phoneTask,
+                                                boolean toPhone, long observedAt) {
+        post(() -> {
+            // Task enumeration may block in system_server. Keep it outside the display lock.
+            int controller = visibleControllerTask();
+            synchronized (appDisplays) {
+                VirtualDisplay vd = appDisplays.get(window);
+                if (vd == null || injector == null || !ownsEditorDisplay(window, display)
+                        || macWindow(vd) || window == passthroughWindow || fullscreenPassthrough
+                        || !vd.getDisplay().getName().startsWith(AppDisplay.WINDOW_PREFIX)) return;
+                int target = xdesxNativeDisplay >= 0 ? xdesxNativeDisplay : window;
+                if (!KeyRoute.manualImeTarget(window, display, target, phoneTask,
+                        controller, SystemClock.uptimeMillis() - observedAt)) return;
+                if (toPhone) {
+                    if (phoneImeDisplay != display && !restorePhoneIme()) return;
+                    if (!imes.target(display, true)) return;
+                    phoneImeDisplay = display;
+                    injector.focus(0);
+                } else {
+                    injector.focus(display);
+                }
+            }
+        });
+    }
+
+    private int visibleControllerTask() {
+        try {
+            for (Object info : TaskMover.onDisplay(TaskMover.taskManager(), 0)) {
+                if (!TaskMover.visible(info)) continue;
+                android.content.ComponentName top = (android.content.ComponentName)
+                        info.getClass().getField("topActivity").get(info);
+                if (top == null || !top.getPackageName().equals(ownPackage)
+                        || !top.getClassName().equals(XdesxActivity.class.getName())) return -1;
+                return info.getClass().getField("taskId").getInt(info);
+            }
+        } catch (ReflectiveOperationException | RemoteException | RuntimeException | LinkageError e) {
+            Log.w(TAG, "Cannot verify keyboard controller", e);
+        }
+        return -1;
+    }
+
     private boolean restorePhoneIme() {
         if (phoneImeDisplay < 0) return true;
         boolean restored=setWindowKeyboard(phoneImeDisplay,ImePlacement.hasPhysicalKeyboard());

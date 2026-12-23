@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.termux.x11;
 
+import android.view.View;
+import android.view.WindowInsets;
 import android.view.Window;
 import android.view.WindowManager.LayoutParams;
 
@@ -11,6 +13,53 @@ final class PhoneImeFocus {
     private int added;
 
     boolean lent() { return lent; }
+
+    /** One explicit request. The controller never supplies an InputConnection for the app. */
+    static final class Manual implements Runnable {
+        private final View view;
+        private final Runnable requestHost, finish;
+        private boolean showing, ended;
+
+        Manual(View view, Runnable requestHost, Runnable finish) {
+            this.view = view;
+            this.requestHost = requestHost;
+            this.finish = finish;
+        }
+
+        void start() {
+            // Clear the controller's previous requested bit only while actually hidden.
+            view.getWindowInsetsController().hide(WindowInsets.Type.ime());
+            view.requestFocus();
+            view.post(this);
+            // Failure cleanup only. No polling, simulated taps or scheduled show retries.
+            view.postDelayed(finish, 1200);
+        }
+
+        @Override public void run() {
+            if (ended || !view.isAttachedToWindow()) return;
+            if (view.hasWindowFocus()) focused();
+            else requestHost.run();
+        }
+
+        void focused() {
+            if (ended || showing) return;
+            showing = true;
+            view.post(() -> {
+                if (!ended && view.hasWindowFocus() && view.isAttachedToWindow())
+                    view.getWindowInsetsController().show(WindowInsets.Type.ime());
+            });
+        }
+
+        void visible() {
+            if (!ended) view.post(finish);
+        }
+
+        void cancel() {
+            ended = true;
+            view.removeCallbacks(this);
+            view.removeCallbacks(finish);
+        }
+    }
 
     void sync(Window window, boolean lend) {
         if (lent == lend) return;

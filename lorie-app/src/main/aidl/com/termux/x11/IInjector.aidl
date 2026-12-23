@@ -131,6 +131,8 @@ interface IInjector {
     oneway void xdesxWindowFocus(int display, boolean focused) = 70;
     oneway void xdesxWindowText(int display, String text) = 71;
     int xdesxRequestPhoneIme(int window) = 72;
+    // Explicit keyboard button only. Both tasks are checked again on the input queue.
+    oneway void xdesxManualImeFocus(int window, int display, int phoneTask, boolean toPhone, long observedAt) = 96;
     void xdesxRestorePhoneIme() = 73;
     oneway void xdesxDismissWindowIme(int window, long observedAt) = 95;
     // Transaction 69 retired: desktop appearance no longer writes global night mode.

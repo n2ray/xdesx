@@ -8,6 +8,12 @@ public final class KeyRouteCheck {
     }
 
     public static void main(String[] args) {
+        if (!KeyRoute.manualImeTarget(55,55,55,7,7,0) || !KeyRoute.manualImeTarget(55,60,60,7,7,5))
+            throw new AssertionError("manual IME window or fullscreen");
+        if (KeyRoute.manualImeTarget(55,55,56,7,7,1) || KeyRoute.manualImeTarget(55,55,55,7,8,1)
+                || KeyRoute.manualImeTarget(55,55,55,-1,-1,1) || KeyRoute.manualImeTarget(55,55,55,7,7,-1)
+                || KeyRoute.manualImeTarget(55,55,55,7,7,501) || KeyRoute.manualImeTarget(55,0,0,7,7,1))
+            throw new AssertionError("stale manual IME focus");
         if (KeyRoute.sharedEditorFocus(36, false) || !KeyRoute.sharedEditorFocus(37, false)
                 || KeyRoute.sharedEditorFocus(37, true)) throw new AssertionError("display focus policy");
         if (KeyRoute.outgoingEditor(43, -1, 44) != 43 || KeyRoute.outgoingEditor(44, 43, 45) != 44

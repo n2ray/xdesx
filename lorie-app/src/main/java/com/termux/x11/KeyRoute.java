@@ -31,6 +31,13 @@ enum KeyRoute {
         return old > 0 && old != next ? old : -1;
     }
 
+    // A queued manual keyboard transfer must not follow the user to another task.
+    static boolean manualImeTarget(int window, int display, int current, int hostTask,
+                                   int visibleTask, long ageMs) {
+        return window > 0 && display > 0 && display == current && hostTask > 0 &&
+                hostTask == visibleTask && ageMs >= 0 && ageMs <= 500;
+    }
+
     /** Never carry a keyboard dismissal across editor changes or repeat during its animation. */
     static final class VisibleIme {
         private int owner=-1;
