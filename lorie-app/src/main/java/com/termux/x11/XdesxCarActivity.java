@@ -26,7 +26,8 @@ public final class XdesxCarActivity extends Activity implements SurfaceHolder.Ca
                 controller.carTouch(action, event.getX(), event.getY());
             return true;
         });
-        setContentView(screen);
+        getWindow().setDecorFitsSystemWindows(false);
+        setContentView(screen.inSafeArea());
     }
 
     @Override protected void onResume() {
@@ -48,6 +49,8 @@ public final class XdesxCarActivity extends Activity implements SurfaceHolder.Ca
         if (!resumed || !screen.getHolder().getSurface().isValid()) return;
         Rect frame = screen.getHolder().getSurfaceFrame();
         if (frame.isEmpty()) return;
+        android.util.Log.i("Xdesx","car surface "+frame.width()+"x"+frame.height()
+                +" at "+screen.getLeft()+","+screen.getTop());
         ((XdesxApp)getApplication()).carOutput(this, screen.getHolder().getSurface(), frame.width(), frame.height());
     }
 

@@ -2,9 +2,12 @@
 package com.termux.x11;
 
 import android.content.Context;
+import android.graphics.Insets;
 import android.view.MotionEvent;
 import android.view.SurfaceView;
 import android.view.ViewConfiguration;
+import android.view.WindowInsets;
+import android.widget.FrameLayout;
 
 /** Raw car display touches. A completed single tap also sends the local accessibility event. */
 final class CarTouchSurface extends SurfaceView {
@@ -18,6 +21,20 @@ final class CarTouchSurface extends SurfaceView {
         super(context);
         slop = ViewConfiguration.get(context).getScaledTouchSlop();
         setSoundEffectsEnabled(false);
+    }
+
+    // Inset the parent, not the SurfaceView. Its buffer and local touch coordinates
+    // must both start at the first pixel outside Android Auto's controls.
+    FrameLayout inSafeArea() {
+        FrameLayout host = new FrameLayout(getContext());
+        host.addView(this, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        host.setOnApplyWindowInsetsListener((view, insets) -> {
+            Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+            return WindowInsets.CONSUMED;
+        });
+        return host;
     }
 
     void routeTo(Target target) {
