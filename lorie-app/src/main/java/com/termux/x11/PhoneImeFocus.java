@@ -9,7 +9,17 @@ import android.view.WindowManager.LayoutParams;
 /** Keep the controller touchable below the IME without becoming the editor on display 0. */
 final class PhoneImeFocus {
     private static final int FLAGS = LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_ALT_FOCUSABLE_IM;
-    private boolean lent;
+    private boolean lent, reclaimed;
+
+    // A shared-focus virtual editor can stop accepting focus while still visible.
+    // If Android selects the controller again, it needs a real key target until
+    // the editor takes over. Never interrupt a manual transfer to the phone.
+    boolean topChanged(boolean top) {
+        boolean next = top && (lent || reclaimed);
+        if (next == reclaimed) return false;
+        reclaimed = next;
+        return true;
+    }
     private int added;
 
     boolean lent() { return lent; }
@@ -66,6 +76,8 @@ final class PhoneImeFocus {
     }
 
     void sync(Window window, boolean lend) {
+        if (!lend) reclaimed = false;
+        if (reclaimed) lend = false;
         if (lent == lend) return;
         lent = lend;
         if (lend) {

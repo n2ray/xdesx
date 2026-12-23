@@ -21,33 +21,6 @@ public final class KeyRouteCheck {
         if (KeyRoute.outgoingEditor(43, -1, 43) != -1 || KeyRoute.outgoingEditor(-1, 43, 43) != -1
                 || KeyRoute.outgoingEditor(-1, -1, 44) != -1 || KeyRoute.outgoingEditor(0, -1, 44) != -1)
             throw new AssertionError("same editor, pop-up return or first focus");
-        KeyRoute.EditorPress press = new KeyRoute.EditorPress();
-        if (press.schedule(100)) throw new AssertionError("no user press");
-        press.press(55, 100);
-        if (!press.schedule(150) || press.schedule(175) || press.take(55, 425) >= 0
-                || press.take(55, 430) != 100 || press.take(55, 500) >= 0 || press.schedule(505))
-            throw new AssertionError("only one settled check per press");
-        press.press(55, 600);
-        press.schedule(650);
-        press.press(56, 750);
-        if (!press.schedule(800) || press.take(56, 930) >= 0 || press.take(55, 1080) >= 0
-                || press.take(56, 1090) >= 0) throw new AssertionError("stale callback or different owner");
-        press.press(55, 1200);
-        if (press.schedule(1851)) throw new AssertionError("late task event");
-        press.press(55, 2000);
-        press.schedule(2400);
-        if (press.take(55, 3101) >= 0) throw new AssertionError("stalled handler");
-        press.press(55, 3200);
-        press.schedule(3300);
-        press.press(-1, 3350);
-        if (press.take(55, 3600) >= 0 || press.schedule(3610)) throw new AssertionError("cancelled");
-        if (!KeyRoute.recoverIme(500, 400, 900, false, false)
-                || KeyRoute.recoverIme(500, 500, 900, false, false)
-                || KeyRoute.recoverIme(500, 600, 900, false, false)
-                || KeyRoute.recoverIme(500, 400, 900, true, false)
-                || KeyRoute.recoverIme(500, 400, 900, false, true)
-                || KeyRoute.recoverIme(500, 400, 1601, false, false))
-            throw new AssertionError("respect toolbar, dismissal, hardware and visible IME");
         if (!KeyRoute.DESKTOP.bindDesktopEditor(false, false, false)
                 || KeyRoute.DESKTOP.bindDesktopEditor(true, false, false)
                 || KeyRoute.DESKTOP.bindDesktopEditor(false, true, false)

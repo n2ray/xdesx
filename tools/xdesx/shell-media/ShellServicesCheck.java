@@ -23,7 +23,6 @@ public final class ShellServicesCheck {
         System.out.println("PASS root tasks, default display and package lookup");
         XdesxTaskWatch watch = new XdesxTaskWatch(new XdesxWindowRecents());
         watch.add(0, new IXdesxWindowListener.Stub() {
-            @Override public void editorRequested(int display, long pressedAt) { throw new AssertionError("unsolicited keyboard"); }
             @Override public void taskEnded(int id) { throw new AssertionError("default display empty"); }
         });
         checkRouting();

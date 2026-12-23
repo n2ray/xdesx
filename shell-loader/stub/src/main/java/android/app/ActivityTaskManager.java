@@ -4,6 +4,5 @@ package android.app;
 public class ActivityTaskManager {
     public static class RootTaskInfo {
         public int displayId;
-        public int requestedVisibleTypes;
     }
 }

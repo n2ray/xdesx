@@ -1690,7 +1690,7 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
             public void rotatePhone(boolean landscape){
                 lockPhoneOrientation(landscape);
             }
-            public void keyboard(){showPhoneKeyboard();}
+            public void keyboard(){togglePhoneKeyboardFromToolbar();}
             public void exitFullscreen(){ returnToWindow(); }
             public void toggleGame(){
                 XdesxWindow w=phonePassthroughTarget();
@@ -1747,7 +1747,6 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
             boolean visible=insets.isVisible(WindowInsets.Type.ime());
             if (manualIme!=null && visible) manualIme.visible();
             if (phoneImeVisible!=visible) {
-                lastPhoneImeChange=SystemClock.uptimeMillis();
                 phoneImeVisible=visible;
                 XdesxWindow editor=XdesxWindow.focused();
                 if (visible && phoneImeFocus.lent() && editor!=null && editor.ownsAndroidEditor() && !editor.mac())
@@ -1855,6 +1854,12 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
             if(!desktopNative && !mouse.hasPointerCapture()) mouse.requestPointerCapture();
         }
     }
+    @Override public void onTopResumedActivityChanged(boolean top) {
+        super.onTopResumedActivityChanged(top);
+        if (Build.VERSION.SDK_INT >= 37 && phoneImeFocus.topChanged(top) && phoneResumed)
+            syncPhoneImeFocus(wantedRoute());
+    }
+
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         // The viewer passing through this display on unplug takes the focus for a moment, and the system then shows
@@ -3188,7 +3193,6 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
             cancelManualIme();
             restorePhoneIme();
         }
-        lastPhoneImeChange=SystemClock.uptimeMillis();
         phoneResumed=false; touching=false; waking=false;
         phoneImeFocus.sync(getWindow(),false);
         visibleIme.keepOwner(-1);
@@ -3273,22 +3277,11 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
         catch(RemoteException e){Log.w("Xdesx","restore input method route",e);}
     }
 
-    private long lastPhoneImeChange;
-
-    void recoverPhoneIme(XdesxWindow owner,long pressedAt) {
-        if (owner!=phoneInputTarget() || !phoneResumed || !phoneImeFocus.lent() ||
-                switching || manualIme!=null || gamePassthrough || windowCapture!=null ||
-                !KeyRoute.recoverIme(pressedAt,lastPhoneImeChange,SystemClock.uptimeMillis(),
-                        phoneImeVisible,!keyboards.isEmpty())) return;
-        // Never toggle an already-visible keyboard, including during an insets transition.
-        WindowInsets current=getWindow().getDecorView().getRootWindowInsets();
-        if (current!=null && !current.isVisible(WindowInsets.Type.ime())) showPhoneKeyboard();
-    }
-
-    private void showPhoneKeyboard() {
+    // Only the toolbar may initiate this focus transfer. Android apps keep
+    // their own IME behavior, including when a show request is cancelled.
+    private void togglePhoneKeyboardFromToolbar() {
         if (switching || gamePassthrough || external<0) return;
         if (manualIme!=null) return;
-        lastPhoneImeChange=SystemClock.uptimeMillis();
         if (phoneImeVisible) {
             macKeyboardPending=false;
             // The phone owns a toolbar show request even after focus returns to

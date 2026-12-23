@@ -43,43 +43,6 @@ enum KeyRoute {
         return this == DESKTOP && !appEditor && !fullscreen && !phoneIme;
     }
 
-    // A user action followed by a new Activity can leave a late IME request
-    // pending on the virtual display. Consume each action at most once.
-    static final class EditorPress {
-        private long pressedAt = -1;
-        private int display = -1;
-        private long dueAt = -1;
-
-        synchronized void press(int id, long now) {
-            display = id;
-            pressedAt = now;
-            dueAt = -1;
-        }
-
-        static final int SETTLE_MS = 280;
-
-        synchronized boolean schedule(long now) {
-            if (dueAt >= 0 || display <= 0 || now < pressedAt || now - pressedAt > 650) return false;
-            dueAt = now + SETTLE_MS;
-            return true;
-        }
-
-        synchronized long take(int focused, long now) {
-            if (dueAt < 0 || now < dueAt || display <= 0) return -1;
-            dueAt = -1;
-            if (focused != display || now - pressedAt > 1100) {
-                display = -1;
-                return -1;
-            }
-            display = -1;
-            return pressedAt;
-        }
-    }
-
-    static boolean recoverIme(long press, long lastChange, long now, boolean visible, boolean hardware) {
-        return press > lastChange && now >= press && now - press <= 1100 && !visible && !hardware;
-    }
-
     /** Never carry a keyboard dismissal across editor changes or repeat during its animation. */
     static final class VisibleIme {
         private int owner=-1;

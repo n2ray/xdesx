@@ -11,13 +11,12 @@ import android.view.InputDevice;
 import java.lang.reflect.Method;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.HashSet;
+import java.util.Set;
 
 /** Descriptor associations are system-wide. Only restore entries this session actually changed. */
 final class FullscreenDevices implements InputManager.InputDeviceListener, DisplayManager.DisplayListener, AutoCloseable {
-    private static final Pattern ENTRY = Pattern.compile("(?m)^\\s*descriptor: (\\S+)\\s+uniqueId: (\\S+)");
-    private final Map<String,String> previous = new HashMap<>();
+    private final DeviceRoutes devices = new DeviceRoutes();
     private final Map<String,String> initial;
     private final Map<String,String> returnDisplay = new HashMap<>();
     private final Method uniqueId, associatedId;
@@ -82,6 +81,7 @@ final class FullscreenDevices implements InputManager.InputDeviceListener, Displ
         inputs = context.getSystemService(InputManager.class);
         routes = InputAssociations.descriptors(inputs);
         initial = associations();
+        discardStaleRoutes();
         Handler handler = new Handler(Looper.getMainLooper());
         inputs.registerInputDeviceListener(this, handler);
         try {
@@ -98,10 +98,33 @@ final class FullscreenDevices implements InputManager.InputDeviceListener, Displ
         String[] output = InjectorService.exec(3000, "/system/bin/dumpsys", "input");
         if (output[0] != null || !output[1].contains("Input Reader State"))
             throw new IllegalStateException("cannot read previous input routes");
-        Matcher matches = ENTRY.matcher(output[1]);
-        Map<String,String> routes = new HashMap<>();
-        while (matches.find()) routes.put(matches.group(1), matches.group(2));
-        return routes;
+        return DeviceRoutes.parse(output[1]);
+    }
+
+    // A killed session has no close callback. Never save a dead xdesx display as
+    // the original owner, even if its keyboard is absent at desktop startup.
+    private void discardStaleRoutes() {
+        if (initial.isEmpty()) return;
+        Set<String> live = new HashSet<>();
+        try {
+            for (Display d : displays.getDisplays()) {
+                String id = (String) uniqueId.invoke(d);
+                if (id == null || id.isEmpty()) return;
+                live.add(id);
+            }
+            if (!live.contains(target)) return;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            Log.w("XDesX", "read live displays", e);
+            return;
+        }
+        initial.entrySet().removeIf(entry -> {
+            if (!DeviceRoutes.stale(entry.getValue(), live)) return false;
+            try { routes.remove(entry.getKey()); }
+            catch (ReflectiveOperationException | RuntimeException e) {
+                Log.w("XDesX", "remove expired input route", e);
+            }
+            return true;
+        });
     }
 
     synchronized void phoneLogin(boolean active) {
@@ -141,6 +164,7 @@ final class FullscreenDevices implements InputManager.InputDeviceListener, Displ
               d.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC)) return;
         String descriptor = d.getDescriptor();
         if (descriptor == null || UhidKeyboard.owned(d.getName())) return;
+        devices.connected(id, descriptor);
         // Keep composite pointers on HDMI except while the focused Mac editor needs
         // the whole descriptor. Android cannot split the keys off the pointer.
         boolean keyboard = d.getKeyboardType()==InputDevice.KEYBOARD_TYPE_ALPHABETIC &&
@@ -154,13 +178,13 @@ final class FullscreenDevices implements InputManager.InputDeviceListener, Displ
         if (loginDisplay!=null && d.getKeyboardType()==InputDevice.KEYBOARD_TYPE_ALPHABETIC)
             destination=loginDisplay;
         if (destination.equals(assigned.getOrDefault(descriptor,initial.get(descriptor)))) return;
-        if (!previous.containsKey(descriptor)) {
+        if (!assigned.containsKey(descriptor)) {
             int beforeId = (int) associatedId.invoke(d);
             Display before = displays.getDisplay(beforeId >= 0 ? beforeId : Display.DEFAULT_DISPLAY);
+            if (before == null) before = displays.getDisplay(Display.DEFAULT_DISPLAY);
             if (before != null) returnDisplay.put(descriptor, (String) uniqueId.invoke(before));
         }
         routes.route(descriptor, destination);
-        if (!previous.containsKey(descriptor)) previous.put(descriptor, initial.get(descriptor));
         assigned.put(descriptor,destination);
     }
 
@@ -170,9 +194,35 @@ final class FullscreenDevices implements InputManager.InputDeviceListener, Displ
         catch (ReflectiveOperationException | RuntimeException e) { Log.w("XDesX", "route input device", e); }
     }
     public synchronized void onInputDeviceRemoved(int id) {
-        if (closed || id!=standInSource) return;
+        if (closed) return;
+        String descriptor = devices.disconnected(id);
+        if (descriptor != null && assigned.containsKey(descriptor)) {
+            // Read the global table off the input listener thread, never on a key event.
+            new Thread(() -> restoreDisconnected(descriptor), "xdesx-input-release").start();
+        }
+        if (id != standInSource) return;
         dropStandIn();
         for (int other:inputs.getInputDeviceIds()) onInputDeviceChanged(other); // another keyboard may still be there
+    }
+
+    private void restoreDisconnected(String descriptor) {
+        Map<String,String> current;
+        try { current = associations(); }
+        catch (RuntimeException e) { Log.w("XDesX", "read disconnected input route", e); return; }
+        synchronized (this) {
+            if (closed || devices.connected(descriptor) || !assigned.containsKey(descriptor)) return;
+            String owner = current.get(descriptor);
+            if (assigned.get(descriptor).equals(owner)) {
+                try { restore(descriptor, false); }
+                catch (ReflectiveOperationException | RuntimeException e) {
+                    Log.w("XDesX", "restore disconnected input device", e);
+                    return;
+                }
+            } else if (owner == null) initial.remove(descriptor);
+            else initial.put(descriptor, owner);
+            assigned.remove(descriptor);
+            returnDisplay.remove(descriptor);
+        }
     }
 
     public void onDisplayAdded(int id) { }
@@ -202,25 +252,29 @@ final class FullscreenDevices implements InputManager.InputDeviceListener, Displ
         displays.unregisterDisplayListener(this);
         Map<String,String> current=null;
         try { current=associations(); } catch(RuntimeException e) { Log.w("XDesX","read routes on exit",e); }
-        for (Map.Entry<String,String> old : previous.entrySet()) {
-            if(current!=null && !java.util.Objects.equals(assigned.get(old.getKey()),current.get(old.getKey()))) continue;
-            try {
-                if (old.getValue() == null) {
-                    // Some InputReader versions retain the last viewport after removing the mapping.
-                    // Deliver the former viewport first, then remove the system-wide override.
-                    String original = returnDisplay.get(old.getKey());
-                    try {
-                        if (original != null) {
-                            routes.route(old.getKey(), original);
-                            awaitViewport(old.getKey(), original);
-                        }
-                    } finally {
-                        routes.remove(old.getKey());
-                    }
-                }
-                else routes.route(old.getKey(), old.getValue());
-            } catch (ReflectiveOperationException | RuntimeException e) { Log.w("XDesX", "restore input device", e); }
+        for (Map.Entry<String,String> entry : assigned.entrySet()) {
+            if (current != null && !entry.getValue().equals(current.get(entry.getKey()))) continue;
+            try { restore(entry.getKey(), devices.connected(entry.getKey())); }
+            catch (ReflectiveOperationException | RuntimeException e) { Log.w("XDesX", "restore input device", e); }
         }
-        previous.clear();
+        assigned.clear();
+    }
+
+    private void restore(String descriptor, boolean connected) throws ReflectiveOperationException {
+        String old = initial.get(descriptor);
+        if (old != null) {
+            routes.route(descriptor, old);
+            return;
+        }
+        try {
+            // Only a connected device can retain a cached viewport.
+            String original = returnDisplay.get(descriptor);
+            if (connected && original != null) {
+                routes.route(descriptor, original);
+                awaitViewport(descriptor, original);
+            }
+        } finally {
+            routes.remove(descriptor);
+        }
     }
 }
