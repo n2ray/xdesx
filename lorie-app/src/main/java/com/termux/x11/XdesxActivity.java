@@ -1974,8 +1974,15 @@ public final class XdesxActivity extends DesktopBackActivity implements DisplayM
     private void launchViewer(int display) {
         ActivityOptions opts=ActivityOptions.makeBasic();
         opts.setLaunchDisplayId(display);
+        int flags=Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_NO_ANIMATION;
+        // An APK replacement can leave the singleInstance viewer task on display 0 after its
+        // virtual display is gone. Reusing that record can attach the SurfaceView there before
+        // the move and leave the renderer without a target. Only recreate a cold phone viewer:
+        // a live viewer (including one in transit from HDMI) must keep its session.
+        if (phoneMode && display==phoneDisplay && MainActivity.getInstance("")==null)
+            flags|=Intent.FLAG_ACTIVITY_CLEAR_TASK;
         startActivity(new Intent(this,MainActivity.class).putExtra("xdesx_quiet",true)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_NO_ANIMATION),opts.toBundle());
+                .addFlags(flags),opts.toBundle());
     }
 
     private static MainActivity liveViewer() {
